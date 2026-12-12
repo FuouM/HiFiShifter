@@ -187,6 +187,8 @@ export const zhTW = {
     action_metronome: "節拍器",
     action_refresh: "重新整理",
     common_dialog_action_failed: "操作失敗",
+    common_spin_increase: "增加",
+    common_spin_decrease: "減少",
     common_loading: "載入中...",
     common_rendering: "算繪中...",
 

@@ -198,6 +198,8 @@ export const jaJP = {
     action_metronome: "メトロノーム",
     action_refresh: "更新",
     common_dialog_action_failed: "操作に失敗しました",
+    common_spin_increase: "増やす",
+    common_spin_decrease: "減らす",
     common_loading: "読み込み中...",
     common_rendering: "レンダリング中...",
 

@@ -23,7 +23,6 @@
  * 只是值为整数倍时才碰巧不触发。因此数值合法性只由「输入即夹紧 + 单位步长」表达，
  * 原生 step 一律 `any`；方向键的步进改由本组件自己按单位语义实现（见下方 onKeyDown）。
  */
-import { TextField } from "@radix-ui/themes";
 import { useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 
@@ -32,7 +31,9 @@ import { stepFor, stepValue, type StepUnit } from "./stepPolicy";
 import { useFineAdjustModifier } from "./useFineAdjustModifier";
 import { useNonPassiveWheel } from "../utils/useNonPassiveWheel";
 import { useFrameCommitter, useWheelStepAccumulator } from "./useFrameCommit";
-import { radixSizeFor, useDensity, type AppDensity } from "./density";
+import { useDensity, type AppDensity } from "./density";
+import { useRepeatPress } from "./useRepeatPress";
+import { translateOutsideReact } from "../i18n/I18nProvider";
 
 export interface AppNumberFieldProps {
     value: number;
@@ -210,17 +211,15 @@ export function AppNumberField({
      * 默认步长是 1，对"占用上限"这种 GB 量级的字段等于没动。因此这里接管方向键，
      * 让键盘与滚轮给出同一种手感 —— 也与 `AppSlider` 的方向键语义对齐。
      */
-    const stepByArrow = (event: KeyboardEvent<HTMLInputElement>, direction: 1 | -1) => {
+    const stepBy = (direction: 1 | -1, fine: boolean) => {
         if (disabled) return;
-        // 必须拦下默认行为：否则光标会移动、原生也会再走一格（步长 1）。
-        event.preventDefault();
         const parsed = Number(text);
-        const base = Number.isFinite(parsed) ? parsed : value;
+        const base = text.trim() !== "" && Number.isFinite(parsed) ? parsed : value;
         const next = stepValue({
             value: base,
             direction,
             unit,
-            fine: isFine(event),
+            fine,
             min: min ?? Number.NEGATIVE_INFINITY,
             max: max ?? Number.POSITIVE_INFINITY,
         });
@@ -229,6 +228,20 @@ export function AppNumberField({
         onChange?.(next);
         committer.schedule(next);
     };
+    const stepByArrow = (event: KeyboardEvent<HTMLInputElement>, direction: 1 | -1) => {
+        if (disabled) return;
+        // 必须拦下默认行为：否则光标会移动、原生也会再走一格（步长 1）。
+        event.preventDefault();
+        stepBy(direction, isFine(event));
+    };
+
+    /*
+     * SoulWindow 的 NumericUpDown 外观（`.sw-spin`）：输入框右侧一对上下小按钮，
+     * 按住连发（`useRepeatPress`）。按钮不进 Tab 顺序、按下不抢焦点 —— 键盘用户
+     * 已有方向键，焦点留在输入框里，草稿与提交语义不变。步长与方向键同一份单位语义。
+     */
+    const upPress = useRepeatPress({ onTrigger: () => stepBy(1, false), disabled });
+    const downPress = useRepeatPress({ onTrigger: () => stepBy(-1, false), disabled });
 
     return (
         <div
@@ -236,52 +249,76 @@ export function AppNumberField({
             className={cx("flex items-center gap-1", className)}
             style={{ width: suffix || resolvedWidth === undefined ? undefined : resolvedWidth }}
         >
-            <TextField.Root
-                type="number"
-                size={radixSizeFor(resolvedDensity)}
-                value={text}
-                min={min}
-                max={max}
-                // 见文件头：原生 step 是取值约束，会把合法值判成 stepMismatch 并拦下
-                // 对话框的提交。步进语义由滚轮与方向键各自按单位实现。
-                step="any"
-                disabled={disabled}
-                aria-label={ariaLabel}
-                onChange={(event) => {
-                    const raw = event.target.value;
-                    setDraft({ source: draft.source, text: raw });
-                    const parsed = Number(raw);
-                    if (onChange && raw.trim() !== "" && Number.isFinite(parsed)) {
-                        onChange(clamp(parsed, min, max));
-                    }
-                }}
-                onBlur={() => {
-                    setFocused(false);
-                    commitText();
-                }}
-                onFocus={() => setFocused(true)}
-                onKeyDown={(event) => {
-                    if (event.key === "ArrowUp") {
-                        stepByArrow(event, 1);
-                        return;
-                    }
-                    if (event.key === "ArrowDown") {
-                        stepByArrow(event, -1);
-                        return;
-                    }
-                    if (event.key !== "Enter") return;
-                    // Enter 提交本字段；不 `preventDefault` 的话会继续冒泡触发
-                    // 对话框表单的默认动作（AppDialog 已在 submitter 层拦一道，
-                    // 这里再拦一道保证"改完按 Enter 不会顺手关窗"）。
-                    event.preventDefault();
-                    commitText();
-                }}
+            <div
+                className={cx("sw-spin app-number-field", disabled && "is-disabled")}
                 style={
                     suffix && resolvedWidth !== undefined
                         ? { width: resolvedWidth }
                         : { width: "100%" }
                 }
-            />
+            >
+                <input
+                    type="number"
+                    className="input-field sw-spin-input"
+                    value={text}
+                    min={min}
+                    max={max}
+                    // 见文件头：原生 step 是取值约束，会把合法值判成 stepMismatch 并拦下
+                    // 对话框的提交。步进语义由滚轮、方向键与上下按钮各自按单位实现。
+                    step="any"
+                    disabled={disabled}
+                    aria-label={ariaLabel}
+                    onChange={(event) => {
+                        const raw = event.target.value;
+                        setDraft({ source: draft.source, text: raw });
+                        const parsed = Number(raw);
+                        if (onChange && raw.trim() !== "" && Number.isFinite(parsed)) {
+                            onChange(clamp(parsed, min, max));
+                        }
+                    }}
+                    onBlur={() => {
+                        setFocused(false);
+                        commitText();
+                    }}
+                    onFocus={() => setFocused(true)}
+                    onKeyDown={(event) => {
+                        if (event.key === "ArrowUp") {
+                            stepByArrow(event, 1);
+                            return;
+                        }
+                        if (event.key === "ArrowDown") {
+                            stepByArrow(event, -1);
+                            return;
+                        }
+                        if (event.key !== "Enter") return;
+                        // Enter 提交本字段；不 `preventDefault` 的话会继续冒泡触发
+                        // 对话框表单的默认动作（AppDialog 已在 submitter 层拦一道，
+                        // 这里再拦一道保证"改完按 Enter 不会顺手关窗"）。
+                        event.preventDefault();
+                        commitText();
+                    }}
+                />
+                <span className="sw-spin-btns">
+                    <button
+                        type="button"
+                        className="sw-spin-btn sw-spin-up"
+                        tabIndex={-1}
+                        aria-label={translateOutsideReact("common_spin_increase")}
+                        disabled={disabled}
+                        onMouseDown={(event) => event.preventDefault()}
+                        {...upPress}
+                    />
+                    <button
+                        type="button"
+                        className="sw-spin-btn sw-spin-down"
+                        tabIndex={-1}
+                        aria-label={translateOutsideReact("common_spin_decrease")}
+                        disabled={disabled}
+                        onMouseDown={(event) => event.preventDefault()}
+                        {...downPress}
+                    />
+                </span>
+            </div>
             {suffix ? <span className="hs-type-caption shrink-0">{suffix}</span> : null}
         </div>
     );

@@ -186,6 +186,8 @@ export const zhCN = {
     action_metronome: "节拍器",
     action_refresh: "刷新",
     common_dialog_action_failed: "操作失败",
+    common_spin_increase: "增加",
+    common_spin_decrease: "减少",
     common_loading: "加载中...",
     common_rendering: "渲染中...",
 
