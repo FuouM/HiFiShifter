@@ -106,14 +106,14 @@ test("新增「导出音频时复用渲染缓存」开关，默认开启且可�
     const row = [...document.body.querySelectorAll("span")].find((el) => el.textContent === text);
     expect(row, `找不到开关文案：${text}`).toBeTruthy();
 
-    const checkbox = row!.parentElement!.querySelector("button[role=checkbox]");
+    const checkbox = row!.parentElement!.querySelector<HTMLInputElement>("input[type=checkbox]");
     expect(checkbox, "开关应渲染为 checkbox").toBeTruthy();
-    expect(checkbox!.getAttribute("aria-checked"), "默认开启").toBe("true");
+    expect(checkbox!.checked, "默认开启").toBe(true);
 
     await act(async () => {
         checkbox!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
-    expect(checkbox!.getAttribute("aria-checked"), "点击后关闭").toBe("false");
+    expect(checkbox!.checked, "点击后关闭").toBe(false);
     void label;
 });
 

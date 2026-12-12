@@ -43,6 +43,14 @@ export {
     type AppSwitchRowProps,
 } from "./Field";
 
+export {
+    AppCheckbox,
+    AppSwitch,
+    type AppCheckboxProps,
+    type AppCheckedState,
+    type AppSwitchProps,
+} from "./Toggle";
+
 export { AppChoiceList, type AppChoiceListProps, type AppChoiceOption } from "./ChoiceList";
 
 export {

@@ -16,7 +16,6 @@
  * 【为什么不做页签】设置项之间有关联（"独立吸附间距"开关决定下面的间距下拉
  * 是否有意义），页签会把上下文藏起来。用分组 + 留白解决扫读，而不是用导航。
  */
-import { Checkbox } from "@radix-ui/themes";
 import { useAppDispatch, useAppSelector } from "../../app/hooks";
 import { shallowEqual } from "react-redux";
 import type { RootState } from "../../app/store";
@@ -35,6 +34,7 @@ import { alignClipsToSwingGrid } from "../../utils/timelineSnapping";
 import { useDebouncedCallback } from "../../utils/useDebouncedCallback";
 import { AppDialog } from "../../ui/Dialog";
 import { AppField, AppForm, AppFormSection, AppSwitchRow } from "../../ui/Field";
+import { AppCheckbox } from "../../ui/Toggle";
 import { AppNumberField } from "../../ui/NumberField";
 import { AppSelect } from "../../ui/Select";
 import { AppSlider, AppSliderReadout } from "../../ui/Slider";
@@ -381,7 +381,7 @@ export function SnapGridSettingsDialog({ open, onOpenChange }: Props) {
                                 {row.label}
                             </span>
                             <div className="flex flex-1 items-center">
-                                <Checkbox
+                                <AppCheckbox
                                     checked={row.toMarkersCursor}
                                     aria-label={`${row.label} — ${t("snap_to_selection_markers_cursor")}`}
                                     onCheckedChange={(v) => {
@@ -394,7 +394,7 @@ export function SnapGridSettingsDialog({ open, onOpenChange }: Props) {
                                 className="flex shrink-0 items-center justify-center"
                                 style={{ width: MATRIX_GRID_COLUMN_WIDTH }}
                             >
-                                <Checkbox
+                                <AppCheckbox
                                     checked={row.toGrid}
                                     aria-label={`${row.label} — ${t("snap_to_grid")}`}
                                     onCheckedChange={(v) => {

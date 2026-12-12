@@ -267,9 +267,13 @@ test("AppSwitchRow 的 control 决定控件类型，两种共用同一排版", a
         </div>,
     );
 
-    // Radix 的 Switch 与 Checkbox 都渲染 button[role]
-    const controls = container.querySelectorAll("button");
-    expect(controls.length).toBeGreaterThanOrEqual(2);
+    // 开关是 button[role="switch"]，复选框是原生 input[type="checkbox"]（SoulWindow 样式）
+    const toggle = container.querySelector('button[role="switch"]');
+    const box = container.querySelector<HTMLInputElement>('input[type="checkbox"]');
+    expect(toggle?.getAttribute("aria-checked")).toBe("true");
+    expect(toggle?.classList.contains("ds-switch")).toBe(true);
+    expect(box?.checked).toBe(true);
+    expect(box?.classList.contains("sw-check-input")).toBe(true);
 
     // 两条标签必须同号 —— 这正是"同一表单两种标签字号"的回归点
     const labels = [...container.querySelectorAll(".hs-type-body")].map(

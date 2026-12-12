@@ -1,7 +1,8 @@
 // hs-interaction-exempt: 标尺行内的内联控件（尺寸与行高耦合、随标尺滚动重建），已有正确的原生非被动滚轮接线；表单尺寸的原语不适用。
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { registerDragAbort } from "../../../utils/gestureFocusGuard";
-import { Checkbox, Flex, Select, TextField } from "@radix-ui/themes";
+import { Flex, Select, TextField } from "@radix-ui/themes";
+import { AppCheckbox } from "../../../ui/Toggle";
 import { shallowEqual } from "react-redux";
 import type { GridSize, TimelineSnapSettings } from "../../../features/session/sessionTypes";
 import type { ScaleLike } from "../../../utils/musicalScales";
@@ -455,8 +456,7 @@ function TempoPointDialog({
                 )}
                 {!isFirst ? (
                     <Flex gap="2" align="center" style={{ marginTop: -8 }}>
-                        <Checkbox
-                            size="1"
+                        <AppCheckbox
                             checked={sigFollow}
                             disabled={isFirst || !tempoEditable}
                             onCheckedChange={(checked) => {

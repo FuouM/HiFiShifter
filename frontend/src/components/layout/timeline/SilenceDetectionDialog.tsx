@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Flex, Checkbox } from "@radix-ui/themes";
+import { Flex } from "@radix-ui/themes";
 import { useI18n } from "../../../i18n/I18nProvider";
 import { useAppDispatch, useAppSelector } from "../../../app/hooks";
 import {
@@ -15,7 +15,7 @@ import {
 } from "../../../features/session/sessionTypes";
 import type { ClipSilenceReport } from "../../../types/api";
 import { timelineApi } from "../../../services/api";
-import { AppSelect, AppSlider, AppSliderReadout } from "../../../ui";
+import { AppCheckbox, AppSelect, AppSlider, AppSliderReadout } from "../../../ui";
 import { AppDialog } from "../../../ui/Dialog";
 import { AppField, AppForm } from "../../../ui/Field";
 import { useShortcutSuppression } from "../../../ui/shortcutScope";
@@ -207,7 +207,7 @@ export const SilenceDetectionDialog: React.FC<{
                                 update({ adaptive: SILENCE_DETECT_DEFAULTS.adaptive })
                             }
                         >
-                            <Checkbox
+                            <AppCheckbox
                                 checked={options.adaptive}
                                 onCheckedChange={(v) => update({ adaptive: v === true })}
                             />
@@ -327,7 +327,7 @@ export const SilenceDetectionDialog: React.FC<{
                         update({ deleteSilentClips: SILENCE_DETECT_DEFAULTS.deleteSilentClips })
                     }
                 >
-                    <Checkbox
+                    <AppCheckbox
                         checked={options.deleteSilentClips}
                         onCheckedChange={(v) => update({ deleteSilentClips: v === true })}
                     />
@@ -340,7 +340,7 @@ export const SilenceDetectionDialog: React.FC<{
                         update({ syncAllTakes: SILENCE_DETECT_DEFAULTS.syncAllTakes })
                     }
                 >
-                    <Checkbox
+                    <AppCheckbox
                         checked={options.syncAllTakes}
                         onCheckedChange={(v) => update({ syncAllTakes: v === true })}
                     />
