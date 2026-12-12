@@ -194,6 +194,9 @@
        与 `--qt-hover` / `--qt-button-hover` 分开，是因为后两者当前**恰好同值**
        却语义不同：菜单的悬停底色不该随按钮的悬停底色一起改。 */
     --qt-menu-item-hover: var(--qt-hover, #484848);
+    /* SoulWindow 菜单的高亮项：系统高亮底色 + 反白文字（`.daw-menu-item` 同款）。 */
+    --qt-menu-item-highlight: var(--sys-highlight-bg, #3b82f6);
+    --qt-menu-item-highlight-text: var(--sys-highlight-text, #ffffff);
     --qt-menu-item-active: var(--qt-highlight, #3b82f6);
     --qt-menu-item-disabled: var(--qt-text-muted, #909090);
     --qt-danger-bg: var(--ds-danger-bg, #4a1a1a);
@@ -273,6 +276,9 @@
     --qt-hover: var(--sys-hover-bg, #dde1e8);
     /* 上下文菜单的项级语义色（见深色主题同名令牌的说明）。 */
     --qt-menu-item-hover: var(--qt-hover, #dde1e8);
+    /* SoulWindow 菜单的高亮项：系统高亮底色 + 反白文字（`.daw-menu-item` 同款）。 */
+    --qt-menu-item-highlight: var(--sys-highlight-bg, #4b68d1);
+    --qt-menu-item-highlight-text: var(--sys-highlight-text, #ffffff);
     --qt-menu-item-active: var(--qt-highlight, #4b68d1);
     --qt-menu-item-disabled: var(--qt-text-muted, #666d79);
     --qt-danger-bg: var(--ds-danger-bg, #ffe6ea);
@@ -505,9 +511,16 @@
        "贴边距离"是同一件事，两处各写一个数就会在窗口边缘露出 3px 差异。 */
     --qt-menu-edge-gap: 8px;
     --qt-menu-max-h: calc(100vh - var(--qt-menu-edge-gap) * 2);
-    --qt-menu-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
+    /* SoulWindow 移植：取 `--sw-menu-shadow`，没有 SoulWindow 令牌时退回原来的 Tailwind 取值。 */
+    --qt-menu-shadow: var(
+        --sw-menu-shadow,
+        0 10px 15px -3px rgb(0 0 0 / 0.1),
+        0 4px 6px -4px rgb(0 0 0 / 0.1)
+    );
     /* 项高复用控件高度：菜单项与工具栏按钮同高，菜单与周围 chrome 的行距才对齐 */
-    --qt-menu-item-h: var(--qt-ctl-md, 24px);
+    /* SoulWindow 移植：项高取 `--sw-menu-item-h`（22px，与 `.daw-menu-item` 同高）；
+       触摸形态在后面仍覆写成 44px。 */
+    --qt-menu-item-h: var(--sw-menu-item-h, var(--qt-ctl-md, 24px));
     /* 前导图标列宽：有图标才占位，保证"有的项有图标、有的没有"时文字仍左对齐 */
     --qt-menu-icon-w: 16px;
     /* 提示行高度：18px ≈ 0.75 个菜单项 —— 够画出渐变与箭头，又不至于让一张
@@ -1462,6 +1475,40 @@ html[data-form="mobile"]
     border-top: 1px solid var(--qt-border);
 }
 
+/* SoulWindow 菜单外观（对应 `.daw-menu-pop` / `.daw-menu-item` / `.daw-menu-sep`）：方角、
+ * 1px 菜单边框、2px 内边距、高亮项用系统高亮色**并反白文字**。行为与结构不变。
+ * 未分层：上面的 `.hs-menu*` 规则也是未分层的，这里靠源序（同特异度在后）覆盖；
+ * 危险项排除在高亮之外，保留它自己的红底。 */
+.hs-menu {
+    background: var(--sys-menu-bg, var(--qt-window));
+    color: var(--sys-control-text, var(--qt-text));
+    border-color: var(--sys-menu-border, var(--qt-border));
+    border-radius: 0;
+}
+
+.hs-menu__content {
+    padding: 2px;
+}
+
+.hs-menu__item:hover:not(:disabled):not([aria-disabled="true"]):not([data-danger="1"]),
+.hs-menu__item:focus-visible:not([data-danger="1"]),
+.hs-menu__item[data-active="1"]:not([data-danger="1"]) {
+    background: var(--qt-menu-item-highlight);
+    color: var(--qt-menu-item-highlight-text);
+}
+
+.hs-menu__item:is(:hover, :focus-visible, [data-active="1"]):not(:disabled):not(
+        [aria-disabled="true"]
+    )
+    :is(.hs-menu__trail, .hs-menu__check, .hs-menu__description) {
+    color: inherit;
+}
+
+.hs-menu__separator {
+    margin: 3px 2px;
+    border-top-color: var(--sys-border-medium, var(--qt-border));
+}
+
 /*
  * 对话框的滚动契约：**内容框永不滚动，只有 body 滚动**。
  *
@@ -2323,6 +2370,86 @@ html[data-form="mobile"] .app-dialog__footer .app-button {
     }
     .app-slider .rt-SliderThumb[data-disabled]::after {
         background: var(--sys-control-bg);
+    }
+    /* SoulWindow 文本框（对应 `.input-field`）：Radix TextField / TextArea 的 surface 变体
+     * 改成窗口底色 + 1px 按钮边框 + 2px 圆角，聚焦时边框换成焦点色。只改外观；
+     * 焦点环（outline）仍由上方未分层的 `.rt-TextFieldRoot:focus-within` 规则着色。 */
+    .rt-TextFieldRoot.rt-variant-surface {
+        --text-field-border-radius: var(--sw-radius-1, 2px);
+        background-color: var(--sys-window-bg);
+        box-shadow: inset 0 0 0 1px var(--sys-button-border);
+        color: var(--sys-window-text);
+    }
+    .rt-TextAreaRoot.rt-variant-surface {
+        background-color: var(--sys-window-bg);
+        box-shadow: inset 0 0 0 1px var(--sys-button-border);
+        color: var(--sys-window-text);
+    }
+    :is(.rt-TextFieldRoot, .rt-TextAreaRoot).rt-variant-surface:focus-within {
+        box-shadow: inset 0 0 0 1px var(--sys-border-focus);
+    }
+    :is(.rt-TextFieldRoot, .rt-TextAreaRoot).rt-variant-surface:has(:disabled) {
+        background-color: var(--sys-button-disabled-bg);
+        box-shadow: inset 0 0 0 1px var(--sys-button-disabled-border);
+        color: var(--sys-button-disabled-text);
+    }
+    /* SoulWindow 滚动条与分隔线：Radix ScrollArea 的轨道 / 滑块与 Separator 取系统令牌，方角。 */
+    .rt-ScrollAreaScrollbar {
+        background-color: var(--sys-scrollbar-track);
+        border-radius: 0;
+    }
+    .rt-ScrollAreaThumb {
+        background-color: var(--sys-scrollbar-thumb);
+    }
+    .rt-ScrollAreaThumb:hover {
+        background-color: var(--sys-scrollbar-thumb-hover);
+    }
+    .rt-Separator {
+        background-color: var(--sys-border-medium);
+    }
+    /* 仍直接使用 Radix `Button` / `IconButton` 的少数调用点（对话框里的小按钮、文件浏览器
+     * 与快捷键表的图标按钮）：外观对齐 `.win-button`。实心变体 = 主按钮，ghost = 无底无边、
+     * 悬停才出现（`.daw-btn-ghost`），红色 = `.daw-btn-err`。只改颜色与形状，尺寸不动。 */
+    .rt-BaseButton:is(
+        .rt-variant-soft,
+        .rt-variant-surface,
+        .rt-variant-outline,
+        .rt-variant-classic
+    ) {
+        background-color: var(--sys-button-bg);
+        color: var(--sys-control-text);
+        box-shadow: inset 0 0 0 1px var(--sys-button-border);
+        border-radius: 0;
+    }
+    .rt-BaseButton.rt-variant-solid {
+        background-color: var(--sys-button-primary-bg);
+        color: var(--sys-highlight-text);
+        box-shadow: inset 0 0 0 1px var(--sys-button-primary-border);
+        border-radius: 0;
+    }
+    .rt-BaseButton.rt-variant-ghost {
+        color: var(--sys-control-text);
+        border-radius: 0;
+    }
+    .rt-BaseButton:not(.rt-variant-solid):not(:disabled, [data-disabled]):hover {
+        background-color: var(--sys-button-hover);
+        box-shadow: inset 0 0 0 1px var(--sys-border-focus);
+    }
+    .rt-BaseButton.rt-variant-solid:not(:disabled, [data-disabled]):hover {
+        background-color: var(--sys-button-primary-hover);
+    }
+    .rt-BaseButton[data-accent-color="red"]:not(.rt-variant-solid):not(:disabled, [data-disabled]) {
+        background-color: var(--sw-err-bg);
+        color: var(--sw-err);
+        box-shadow: inset 0 0 0 1px var(--sw-err);
+    }
+    .rt-BaseButton:is(:disabled, [data-disabled]):not(.rt-variant-ghost) {
+        background-color: var(--sys-button-disabled-bg);
+        color: var(--sys-button-disabled-text);
+        box-shadow: inset 0 0 0 1px var(--sys-button-disabled-border);
+    }
+    .rt-BaseButton.rt-variant-ghost:is(:disabled, [data-disabled]) {
+        color: var(--sys-button-disabled-text);
     }
     .sw-spin.app-number-field .sw-spin-input {
         appearance: textfield;
