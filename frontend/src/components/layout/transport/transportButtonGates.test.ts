@@ -48,11 +48,11 @@ describe("传输按钮盒模型 CSS", () => {
     test("对所有变体归一化，而不只是 ghost", async () => {
         const css = await read("src/index.css");
         const rule =
-            css.match(/\[data-hs-transport-button\]\.rt-IconButton \{([^}]*)\}/)?.[1] ?? "";
+            css.match(/\[data-hs-transport-button\]\.app-icon-button \{([^}]*)\}/)?.[1] ?? "";
         expect(rule).not.toBe("");
         expect(rule).toContain("box-sizing: border-box");
-        expect(rule).toContain("width: var(--base-button-height)");
-        expect(rule).toContain("height: var(--base-button-height)");
+        expect(rule).toContain("width: var(--sw-icon-btn)");
+        expect(rule).toContain("height: var(--sw-icon-btn)");
         expect(rule).toContain("padding: 0");
     });
 });

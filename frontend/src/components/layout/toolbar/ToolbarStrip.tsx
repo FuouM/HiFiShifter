@@ -1383,7 +1383,7 @@ export function ToolbarStrip({ variant }: ToolbarStripProps) {
                                        曾把这里固定成 solid 来治"填充边界不齐"——那是**诊断错了
                                        病**：不齐来自三个按钮各用一套盒模型，不是来自 soft/solid
                                        的填充色。盒模型现在由 index.css 的
-                                       `[data-hs-transport-button].rt-IconButton` 对所有变体归一化，
+                                       `[data-hs-transport-button].app-icon-button` 对所有变体归一化，
                                        因此变体可以自由切换而盒子不动。 */
                                     tone="danger"
                                     fill="soft"

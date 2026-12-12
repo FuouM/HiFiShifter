@@ -52,6 +52,7 @@ function renderButton(props: {
     onContextMenu?: (event: React.MouseEvent<HTMLButtonElement>) => void;
 }): {
     className: string;
+    variant: string | undefined;
     transport: string | undefined;
     toolbarControl: string | undefined;
     ariaPressed: string | null;
@@ -68,6 +69,7 @@ function renderButton(props: {
     if (!button) throw new Error("transport button did not render");
     return {
         className: button.className,
+        variant: button.dataset.variant,
         transport: button.dataset.hsTransportButton,
         toolbarControl: button.dataset.hsToolbarControl,
         ariaPressed: button.getAttribute("aria-pressed"),
@@ -82,15 +84,15 @@ test("三种 fill 都渲染同一个盒模型标记", () => {
         const snapshot = renderButton({ fill });
         expect(snapshot.transport).toBe("");
         expect(snapshot.toolbarControl).toBe("");
-        expect(snapshot.className).toContain(`rt-variant-${fill}`);
+        expect(snapshot.variant).toBe(fill);
     }
 });
 
 test("active 强制实心，但不改变盒模型标记", () => {
     const idle = renderButton({ fill: "soft", active: false });
     const active = renderButton({ fill: "soft", active: true });
-    expect(idle.className).toContain("rt-variant-soft");
-    expect(active.className).toContain("rt-variant-solid");
+    expect(idle.variant).toBe("soft");
+    expect(active.variant).toBe("solid");
     expect(active.transport).toBe(idle.transport);
     expect(active.ariaPressed).toBe("true");
 });
@@ -103,8 +105,11 @@ test("active 强制实心，但不改变盒模型标记", () => {
 test("录音键：待机 soft 红，录制中 solid 红，盒模型标记不变", () => {
     const idle = renderButton({ tone: "danger", fill: "soft", active: false });
     const armed = renderButton({ tone: "danger", fill: "soft", active: true });
-    expect(idle.className).toContain("rt-variant-soft");
-    expect(armed.className).toContain("rt-variant-solid");
+    expect(idle.variant).toBe("soft");
+    expect(armed.variant).toBe("solid");
+    // 待机是红色调（daw-btn-err），录制中是红色实心（ds-btn-danger）。
+    expect(idle.className.split(" ")).toContain("daw-btn-err");
+    expect(armed.className.split(" ")).toContain("ds-btn-danger");
     // 变体变了，但"这是传输按钮"的盒模型标记没变 —— 归一化规则照旧命中。
     expect(idle.transport).toBe("");
     expect(armed.transport).toBe("");

@@ -15,10 +15,19 @@
  * 抹掉 Radix 的组件样式），**低于** `utilities`（工具类仍能覆盖 Radix），而应用
  * 自己的未分层样式（本文件后半、dock.css、notebook.css）依旧压过两者。
  * 层顺序由首次声明决定，所以这行必须写在 `@import` 之前。
+ *
+ * 【SoulWindow 的层】SoulWindow（FuouM/soulwindow，本应用正在迁往的 WinForms 风格设计系统）
+ * 自带一条层顺序：tokens → themes → density → reset → base → layout → components → pro
+ * → app → utilities → mobile。两条顺序合并成下面这一行：同名层（base / components /
+ * utilities）合而为一；SoulWindow 的令牌与主题层排在最前；Radix 仍夹在 base 与
+ * components 之间（语义同上）；`mobile` 最后，让 SoulWindow 的触摸布局压过工具类。
+ * 本应用自己的未分层样式依旧压过所有层。
  */
-@layer theme, base, radix, components, utilities;
+@layer theme, tokens, themes, density, reset, base, radix, layout, components, pro, app, utilities, mobile;
 @import "tailwindcss";
 @import "@radix-ui/themes/styles.css" layer(radix);
+@import "soulwindow/css";
+@import "soulwindow/css/pro/daw.css";
 
 @theme {
     --color-qt-window: var(--qt-window);
@@ -165,67 +174,67 @@
 
 .qt-theme.dark,
 :root[data-theme="dark"] {
-    --qt-window: #353535;
-    --qt-base: #2d2d2d;
-    --qt-panel: #2a2a2a;
-    --qt-surface: #404040;
+    --qt-window: var(--sys-control-bg, #353535);
+    --qt-base: var(--sys-window-bg, #2d2d2d);
+    --qt-panel: var(--sys-window-bg, #2a2a2a);
+    --qt-surface: var(--sys-button-bg, #404040);
     --qt-clip-bg: #343434;
     --qt-clip-border: rgba(255, 255, 255, 0.14);
     /* Clip 是明亮色块，选中描边一律深色实线（半透明白在彩色块上发灰） */
     --qt-clip-selected-border: rgba(24, 28, 35, 0.95);
-    --qt-text: #d0d0d0;
-    --qt-text-muted: #909090;
-    --qt-highlight: #3b82f6;
-    --qt-playhead: #f05a5a;
-    --qt-button: #3d3d3d;
-    --qt-button-hover: #484848;
-    --qt-border: #505050;
-    --qt-hover: #484848;
+    --qt-text: var(--sys-text-primary, #d0d0d0);
+    --qt-text-muted: var(--sys-text-muted, #909090);
+    --qt-highlight: var(--sys-highlight-bg, #3b82f6);
+    --qt-playhead: var(--tl-playhead, #f05a5a);
+    --qt-button: var(--sys-button-bg, #3d3d3d);
+    --qt-button-hover: var(--sys-button-hover, #484848);
+    --qt-border: var(--sys-border-dark, #505050);
+    --qt-hover: var(--sys-hover-bg, #484848);
     /* 上下文菜单的项级语义色（表面与结构见下方「上下文菜单样式模型」块）。
        与 `--qt-hover` / `--qt-button-hover` 分开，是因为后两者当前**恰好同值**
        却语义不同：菜单的悬停底色不该随按钮的悬停底色一起改。 */
     --qt-menu-item-hover: var(--qt-hover, #484848);
     --qt-menu-item-active: var(--qt-highlight, #3b82f6);
     --qt-menu-item-disabled: var(--qt-text-muted, #909090);
-    --qt-danger-bg: #4a1a1a;
-    --qt-danger-text: #fca5a5;
-    --qt-danger-border: #ef4444;
-    --qt-warning-bg: #3d2a0a;
-    --qt-warning-text: #fcd34d;
-    --qt-warning-border: #f59e0b;
+    --qt-danger-bg: var(--ds-danger-bg, #4a1a1a);
+    --qt-danger-text: var(--ds-danger-text, #fca5a5);
+    --qt-danger-border: var(--ds-danger-border, #ef4444);
+    --qt-warning-bg: var(--sw-warn-bg, #3d2a0a);
+    --qt-warning-text: var(--ds-partial-text, #fcd34d);
+    --qt-warning-border: var(--ds-partial-border, #f59e0b);
     /* 成功 / 信息：与 danger/warning 同构的第三、四组语义色。
        此前"成功"只能写死 `text-green-600`、"处理中"只能写死 `text-blue-600` ——
        于是这两类状态在浅色主题下要么对比度不足、要么和强调色打架，而且
        主题定制（AppearanceWindow）完全管不到它们。 */
-    --qt-success-bg: #14351f;
-    --qt-success-text: #86efac;
-    --qt-success-border: #22c55e;
+    --qt-success-bg: var(--sw-ok-bg, #14351f);
+    --qt-success-text: var(--ds-status-fresh-text, #86efac);
+    --qt-success-border: var(--sys-success-accent, #22c55e);
     --qt-info-bg: #10243d;
     --qt-info-text: #93c5fd;
     --qt-info-border: #3b82f6;
     /* 画布区（时间线轨道/参数编辑器）比 chrome 区（window/panel）深一档，
        让工具栏/标尺/画布靠明度而不是仅靠 1px 细线分区 */
-    --qt-graph-bg: #1f1f1f;
+    --qt-graph-bg: var(--tl-bg, #1f1f1f);
     /* 半透明白：在泳道和彩色 clip 上都呈同色调细线，
        不会在波形上切出生硬的条纹 */
     --qt-graph-grid-strong: rgba(255, 255, 255, 0.22);
     --qt-graph-grid-weak: rgba(255, 255, 255, 0.1);
-    --qt-scrollbar-thumb: #555555;
+    --qt-scrollbar-thumb: var(--sys-scrollbar-thumb, #555555);
     /* 此前 tailwind.config.js 映射了这个 token 但 CSS 从未定义它，
        `scrollbar-thumb-hover:` 类因此静默失效。补上定义而不是删掉映射：
        hover 是滚动条唯一的价格反馈。 */
-    --qt-scrollbar-thumb-hover: #6b6b6b;
+    --qt-scrollbar-thumb-hover: var(--sys-scrollbar-thumb-hover, #6b6b6b);
     /* 强调色的语义别名。此前两处 `text-qt-accent` 因为无此 token 而取不到颜色。
        注意这只是一个"就近声明"：真正能正确求值的位置在下方 `.radix-themes` 规则
        （本令牌引用了 `--accent-9`，必须在拥有该变量的元素上声明）。 */
-    --qt-accent: var(--accent-9, var(--qt-highlight));
+    --qt-accent: var(--sys-highlight-bg, var(--accent-9, var(--qt-highlight)));
     /* 强调色的**底色档**与**文字档**：`--qt-accent` 是强调色的中间档（accent-9），
        不适合当文字色（偏暗）也不适合当大面积底色（偏亮）。这两条把"强调色的
        低对比底"与"高对比文字"显式命名，替代直接写 `var(--accent-3)` /
        `var(--accent-12)` —— 后者是 Radix 内部变量，不表达语义且不随主题令牌走。 */
     --qt-accent-subtle: var(--accent-3, var(--qt-subtle-2));
     --qt-accent-text: var(--accent-12, var(--qt-text));
-    --qt-overlay: rgba(0, 0, 0, 0.35);
+    --qt-overlay: var(--sw-backdrop, rgba(0, 0, 0, 0.35));
     --qt-divider: rgba(255, 255, 255, 0.04);
     --qt-subtle-1: rgba(255, 255, 255, 0.025);
     --qt-subtle-2: rgba(255, 255, 255, 0.045);
@@ -247,52 +256,52 @@
 
 .qt-theme.light,
 :root[data-theme="light"] {
-    --qt-window: #f2f3f6;
-    --qt-base: #ebedf1;
-    --qt-panel: #f8f9fb;
-    --qt-surface: #e1e4ea;
+    --qt-window: var(--sys-control-bg, #f2f3f6);
+    --qt-base: var(--sys-window-bg, #ebedf1);
+    --qt-panel: var(--sys-window-bg, #f8f9fb);
+    --qt-surface: var(--sys-button-bg, #e1e4ea);
     --qt-clip-bg: #dde1e8;
     --qt-clip-border: rgba(32, 38, 52, 0.18);
     --qt-clip-selected-border: rgba(24, 28, 35, 0.95);
-    --qt-text: #1f232b;
-    --qt-text-muted: #666d79;
-    --qt-highlight: #4b68d1;
-    --qt-playhead: #de4f5d;
-    --qt-button: #e3e6ec;
-    --qt-button-hover: #d7dbe4;
-    --qt-border: #b8bdc9;
-    --qt-hover: #dde1e8;
+    --qt-text: var(--sys-text-primary, #1f232b);
+    --qt-text-muted: var(--sys-text-muted, #666d79);
+    --qt-highlight: var(--sys-highlight-bg, #4b68d1);
+    --qt-playhead: var(--tl-playhead, #de4f5d);
+    --qt-button: var(--sys-button-bg, #e3e6ec);
+    --qt-button-hover: var(--sys-button-hover, #d7dbe4);
+    --qt-border: var(--sys-border-dark, #b8bdc9);
+    --qt-hover: var(--sys-hover-bg, #dde1e8);
     /* 上下文菜单的项级语义色（见深色主题同名令牌的说明）。 */
     --qt-menu-item-hover: var(--qt-hover, #dde1e8);
     --qt-menu-item-active: var(--qt-highlight, #4b68d1);
     --qt-menu-item-disabled: var(--qt-text-muted, #666d79);
-    --qt-danger-bg: #ffe6ea;
-    --qt-danger-text: #b53a49;
-    --qt-danger-border: #df6674;
-    --qt-warning-bg: #fff1dc;
-    --qt-warning-text: #9b5f13;
-    --qt-warning-border: #d59140;
-    --qt-success-bg: #e2f7e8;
-    --qt-success-text: #1f6b3a;
-    --qt-success-border: #4aa96c;
+    --qt-danger-bg: var(--ds-danger-bg, #ffe6ea);
+    --qt-danger-text: var(--ds-danger-text, #b53a49);
+    --qt-danger-border: var(--ds-danger-border, #df6674);
+    --qt-warning-bg: var(--sw-warn-bg, #fff1dc);
+    --qt-warning-text: var(--ds-partial-text, #9b5f13);
+    --qt-warning-border: var(--ds-partial-border, #d59140);
+    --qt-success-bg: var(--sw-ok-bg, #e2f7e8);
+    --qt-success-text: var(--ds-status-fresh-text, #1f6b3a);
+    --qt-success-border: var(--sys-success-accent, #4aa96c);
     --qt-info-bg: #e4eefc;
     --qt-info-text: #2a5aa8;
     --qt-info-border: #6d9bd8;
-    --qt-graph-bg: #edf0f5;
+    --qt-graph-bg: var(--tl-bg, #edf0f5);
     /* 半透明蓝灰：在泳道上与旧实色等效，在 clip 色块/波形上则化为
        同色调的细线，不再切出高对比条纹 */
     --qt-graph-grid-strong: rgba(74, 88, 112, 0.55);
     --qt-graph-grid-weak: rgba(74, 88, 112, 0.3);
-    --qt-scrollbar-thumb: #b4bac7;
-    --qt-scrollbar-thumb-hover: #9aa1b1;
-    --qt-accent: var(--accent-9, var(--qt-highlight));
+    --qt-scrollbar-thumb: var(--sys-scrollbar-thumb, #b4bac7);
+    --qt-scrollbar-thumb-hover: var(--sys-scrollbar-thumb-hover, #9aa1b1);
+    --qt-accent: var(--sys-highlight-bg, var(--accent-9, var(--qt-highlight)));
     /* 强调色的**底色档**与**文字档**：`--qt-accent` 是强调色的中间档（accent-9），
        不适合当文字色（偏暗）也不适合当大面积底色（偏亮）。这两条把"强调色的
        低对比底"与"高对比文字"显式命名，替代直接写 `var(--accent-3)` /
        `var(--accent-12)` —— 后者是 Radix 内部变量，不表达语义且不随主题令牌走。 */
     --qt-accent-subtle: var(--accent-3, var(--qt-subtle-2));
     --qt-accent-text: var(--accent-12, var(--qt-text));
-    --qt-overlay: rgba(20, 24, 32, 0.22);
+    --qt-overlay: var(--sw-backdrop, rgba(20, 24, 32, 0.22));
     --qt-divider: rgba(32, 38, 52, 0.1);
     --qt-subtle-1: rgba(28, 36, 52, 0.025);
     --qt-subtle-2: rgba(28, 36, 52, 0.04);
@@ -341,14 +350,14 @@
  * 的 `--qt-*` 令牌，必须声明在本规则的选择器下，或自带 fallback。
  */
 .radix-themes {
-    --qt-accent: var(--accent-9, var(--qt-highlight));
+    --qt-accent: var(--sys-highlight-bg, var(--accent-9, var(--qt-highlight)));
     /* 强调色的**底色档**与**文字档**：`--qt-accent` 是强调色的中间档（accent-9），
        不适合当文字色（偏暗）也不适合当大面积底色（偏亮）。这两条把"强调色的
        低对比底"与"高对比文字"显式命名，替代直接写 `var(--accent-3)` /
        `var(--accent-12)` —— 后者是 Radix 内部变量，不表达语义且不随主题令牌走。 */
     --qt-accent-subtle: var(--accent-3, var(--qt-subtle-2));
     --qt-accent-text: var(--accent-12, var(--qt-text));
-    --qt-focus-ring: var(--accent-9, #3b82f6);
+    --qt-focus-ring: var(--sw-focus-ring, var(--accent-9, #3b82f6));
 }
 
 :root {
@@ -527,7 +536,7 @@
     --qt-z-fullscreen: 9999;
 
     /* 焦点环：键盘可达性的唯一视觉凭据（见下方 :focus-visible 规则） */
-    --qt-focus-ring: var(--accent-9, #3b82f6);
+    --qt-focus-ring: var(--sw-focus-ring, var(--accent-9, #3b82f6));
     --qt-focus-ring-width: 2px;
 
     /* 动效时长 */
@@ -1684,16 +1693,18 @@ html[data-form="mobile"]
  * 负 margin 全部取同一个值。新加的传输按钮只要带 data-hs-transport-button 就自动
  * 继承，不需要再记一遍。
  */
-[data-hs-transport-button].rt-IconButton {
+/*
+ * 【SoulWindow 迁移】传输按钮现在由 AppIconButton 渲染成 `.win-button.ds-btn-icon`，
+ * 不再带 `.rt-IconButton`；边长取 SoulWindow 的 `--sw-icon-btn`（随密度变化），
+ * 三种填充仍共用同一个盒子。
+ */
+[data-hs-transport-button].app-icon-button {
     box-sizing: border-box;
-    width: var(--base-button-height);
-    height: var(--base-button-height);
-    min-width: var(--base-button-height);
+    width: var(--sw-icon-btn);
+    height: var(--sw-icon-btn);
+    min-width: var(--sw-icon-btn);
+    min-height: var(--sw-icon-btn);
     padding: 0;
-    --margin-top-override: var(--margin-top);
-    --margin-right-override: var(--margin-right);
-    --margin-bottom-override: var(--margin-bottom);
-    --margin-left-override: var(--margin-left);
 }
 
 /*
@@ -2175,4 +2186,49 @@ html[data-form="mobile"] .app-dialog__footer .app-button {
 .hs-modifier-chip {
     font-size: var(--qt-fs-sm);
     line-height: 1;
+}
+
+/*
+ * ── SoulWindow 迁移：本应用对 SoulWindow 原语的补充 ──────────────────────────
+ *
+ * 按 SoulWindow 的约定，应用自己的补充写在 `@layer app` 里（它排在 SoulWindow 的
+ * components / pro 之后、utilities 之前）。带 `TODO(soulwindow)` 的条目是 SoulWindow
+ * 目前缺的东西：等它进了上游，这里就删掉。
+ */
+@layer app {
+    /* 命中面积：`--qt-hit-min` 在桌面是紧凑控件高度，在触摸形态是 44px（见度量令牌）。
+       按钮本身的高度仍来自 SoulWindow 的 `--sw-control-h` / `--sw-icon-btn`。 */
+    .app-button {
+        min-height: var(--qt-hit-min);
+    }
+    .app-icon-button {
+        min-width: var(--qt-hit-min);
+        min-height: var(--qt-hit-min);
+    }
+
+    /* TODO(soulwindow): 中性的"按下"切换态（WinForms 的 CheckBox Appearance=Button）。
+       `.active` 是强调色实心，表达的是"已启用的开关"；不带强调色的激活图标按钮用这一档。 */
+    .app-icon-button--pressed {
+        background-color: var(--sys-button-active);
+        border-color: var(--sys-button-border);
+    }
+
+    /* 带右键菜单提示的图标按钮：图标居中，右下角一枚小三角。 */
+    .app-icon-button__caret-host {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 15px;
+        height: 15px;
+    }
+    .app-icon-button__caret {
+        position: absolute;
+        right: -1px;
+        bottom: -1px;
+        display: flex;
+        width: 6px;
+        height: 6px;
+        opacity: 0.7;
+    }
 }
