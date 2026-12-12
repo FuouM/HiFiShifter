@@ -126,10 +126,10 @@ test("渲染中片跟随用户自定义的强调色，而不是灰色", async ()
         element.textContent?.includes(enUS.common_rendering),
     );
     expect(chip).toBeTruthy();
-    // 状态片的颜色令牌必须仍是 accent 档；写成 neutral 会让所有「渲染中 / 分析中 /
-    // 导入中」提示里唯独这一片变灰，与用户设置的强调色脱节。
-    expect(chip?.style.background).toContain("--accent-3");
-    expect(chip?.style.color).toContain("--accent-11");
+    // 状态片必须仍是 accent 档；写成 neutral 会让所有「渲染中 / 分析中 /
+    // 导入中」提示里唯独这一片变灰，与用户设置的强调色脱节。accent 档是 SoulWindow 的
+    // `.daw-chip--accent`，底色取 `--sys-highlight-bg`，后者跟随应用的强调色设置。
+    expect(chip?.classList.contains("daw-chip--accent")).toBe(true);
 });
 
 test("stale 时左侧仍然显示百分比（百分比只有一个来源）", async () => {
