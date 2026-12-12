@@ -171,6 +171,8 @@ export function AppSlider({
             )}
         >
             <Slider
+                // `app-slider`：SoulWindow 的扁平轨道与方形滑块头（见 index.css）。
+                className="app-slider"
                 value={[value]}
                 size={size}
                 min={min}

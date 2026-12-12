@@ -17,17 +17,19 @@ import type { ReactNode } from "react";
 import { cx } from "./cx";
 
 /**
- * 状态语义。与 Radix 主题色阶一一对应，因此会跟随明暗主题自动取到
- * 对比度合适的色号（`:root[data-theme]` 切换时无需额外处理）。
+ * 状态语义。每一档对应 SoulWindow `.daw-chip` 的一个色调修饰（见 `TONE_CLASS`），
+ * 颜色取 SoulWindow 令牌，因此跟随明暗主题（`:root[data-theme]` 切换时无需额外处理）。
  */
 export type AppStatusTone = "neutral" | "accent" | "success" | "warning" | "danger";
 
-const TONE_STYLE: Record<AppStatusTone, { background: string; color: string }> = {
-    neutral: { background: "var(--gray-3)", color: "var(--gray-11)" },
-    accent: { background: "var(--accent-3)", color: "var(--accent-11)" },
-    success: { background: "var(--green-3)", color: "var(--green-11)" },
-    warning: { background: "var(--amber-3)", color: "var(--amber-11)" },
-    danger: { background: "var(--red-3)", color: "var(--red-11)" },
+// SoulWindow 的 `.daw-chip` 色调修饰（pro 层）：颜色、边框与底色都来自 SoulWindow 令牌，
+// 因此跟随明暗主题与高对比度主题。`neutral` 就是不带修饰的 `.daw-chip`。
+const TONE_CLASS: Record<AppStatusTone, string | undefined> = {
+    neutral: undefined,
+    accent: "daw-chip--accent",
+    success: "daw-chip--ok",
+    warning: "daw-chip--warn",
+    danger: "daw-chip--err",
 };
 
 export interface AppStatusChipProps {
@@ -67,7 +69,6 @@ export function AppStatusChip({
     tooltip,
     title,
 }: AppStatusChipProps) {
-    const { background, color } = TONE_STYLE[tone];
     return (
         <span
             title={title}
@@ -77,12 +78,11 @@ export function AppStatusChip({
             // undefined 都不写，免得"命中了一个空元素"让气泡反复显示空内容。
             data-tooltip={tooltip || undefined}
             className={cx(
-                "hs-type-mono shrink-0 rounded px-1 py-0 font-medium leading-4",
+                "daw-chip shrink-0",
+                TONE_CLASS[tone],
                 tabular && "tabular-nums",
                 className,
             )}
-            // 状态片比正文小一档：恢复迁移前 11px（hs-type-mono 是 12px）
-            style={{ background, color, fontSize: "var(--qt-fs-xs)" }}
         >
             {children}
         </span>

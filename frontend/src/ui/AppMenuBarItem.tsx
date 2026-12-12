@@ -38,8 +38,9 @@ export interface AppMenuBarItemProps {
 }
 
 /** 菜单栏触发器的默认外观（与统一前逐字一致，只是元素从 `<span>` 换成了真按钮）。 */
-const TRIGGER_CLASS =
-    "shrink-0 rounded px-2 py-1 text-qt-xs text-qt-text hover:bg-qt-highlight hover:text-white";
+// SoulWindow 菜单栏按钮（`.daw-menu-btn`）：透明底、悬停与展开时出现按钮底色和焦点边框，
+// 方角。展开态由 `daw-menu-btn--open` 表达，与悬停同款。
+const TRIGGER_CLASS = "daw-menu-btn shrink-0";
 
 export function AppMenuBarItem({
     children,
@@ -79,7 +80,7 @@ export function AppMenuBarItem({
                 // 声明 `aria-expanded` 之后读屏才知道这一项是展开着的。
                 aria-haspopup="menu"
                 aria-expanded={open}
-                className={cx(TRIGGER_CLASS, triggerClassName)}
+                className={cx(TRIGGER_CLASS, open && "daw-menu-btn--open", triggerClassName)}
                 onClick={() => {
                     // 鼠标路径：清掉上一次"键盘打开"留下的标记，否则用鼠标打开
                     // 也会把焦点搬进菜单（与 VS Code / Windows 菜单栏的手感不符）。

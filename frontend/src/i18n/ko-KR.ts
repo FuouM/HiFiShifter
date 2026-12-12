@@ -265,6 +265,8 @@ export const koKR = {
     action_metronome: "메트로놈",
     action_refresh: "새로고침",
     common_dialog_action_failed: "작업 실패",
+    common_spin_increase: "증가",
+    common_spin_decrease: "감소",
     common_loading: "로딩 중...",
     common_rendering: "렌더링 중...",
 

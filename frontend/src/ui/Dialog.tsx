@@ -400,7 +400,7 @@ export function AppDialog({
         <Dialog.Root open={open} onOpenChange={requestClose}>
             <Dialog.Content
                 className={cx(
-                    "app-dialog flex flex-col",
+                    "app-dialog ds-modal-window flex flex-col",
                     isMobileSheet && "hs-dialog-sheet",
                     themeScopeClass,
                     className,
@@ -472,98 +472,107 @@ export function AppDialog({
                         />
                     ) : null}
 
-                    <Dialog.Title className="app-dialog__title hs-type-display">
-                        {title}
-                    </Dialog.Title>
-                    {description ? (
-                        <Dialog.Description className="app-dialog__description hs-type-muted mt-1">
-                            {description}
-                        </Dialog.Description>
-                    ) : (
-                        /*
-                         * 无描述时仍渲染 `Dialog.Description`（视觉上隐藏）。
-                         *
-                         * 不能只挂一个 `aria-describedby` 指向自己的 span：
-                         * Radix 是通过 `Dialog.Description` 这个**组件**在
-                         * 上下文里打标记的，缺了它会在控制台报
-                         * "Missing Description"。用组件 + sr-only 既满足
-                         * 无障碍（屏幕阅读器读到标题），又不显示多余文字。
-                         */
-                        <Dialog.Description className="sr-only">{title}</Dialog.Description>
-                    )}
-
-                    {message ? (
-                        <div
-                            className={cx(
-                                // 字号/行高/颜色来自角色层；本类只管图标与文字的排列。
-                                // 严重度的配色只作用于下面的图标（见 index.css 的 data-tone 规则）。
-                                "hs-type-body app-dialog__message mt-2",
-                                tone !== "default" && "app-dialog__message--tone",
-                            )}
+                    {/*
+                     * SoulWindow 的窗口外观：标题住在带下分割线的标题栏里（`.ds-modal-header`），
+                     * 正文在 `.app-dialog__main` 里留出内边距，页脚是带上分割线的按钮带
+                     * （`.ds-modal-footer`）。行为（Enter / Esc / 焦点 / 快捷键抑制）不变。
+                     */}
+                    <div className="ds-modal-header">
+                        <Dialog.Title className="app-dialog__title ds-modal-title hs-type-display">
+                            {title}
+                        </Dialog.Title>
+                    </div>
+                    <div className="app-dialog__main flex min-h-0 flex-1 flex-col">
+                        {description ? (
+                            <Dialog.Description className="app-dialog__description hs-type-muted mt-1">
+                                {description}
+                            </Dialog.Description>
+                        ) : (
                             /*
-                             * 带严重度时，消息块自己就是可读描述；否则它仍是
-                             * 描述的一部分。两种都由 Radix 的 Description
-                             * 承载（上面已渲染），这里不再重复挂 aria 属性。
+                             * 无描述时仍渲染 `Dialog.Description`（视觉上隐藏）。
+                             *
+                             * 不能只挂一个 `aria-describedby` 指向自己的 span：
+                             * Radix 是通过 `Dialog.Description` 这个**组件**在
+                             * 上下文里打标记的，缺了它会在控制台报
+                             * "Missing Description"。用组件 + sr-only 既满足
+                             * 无障碍（屏幕阅读器读到标题），又不显示多余文字。
                              */
-                            data-tone={tone === "default" ? undefined : tone}
-                        >
-                            {tone === "default" ? null : (
+                            <Dialog.Description className="sr-only">{title}</Dialog.Description>
+                        )}
+
+                        {message ? (
+                            <div
+                                className={cx(
+                                    // 字号/行高/颜色来自角色层；本类只管图标与文字的排列。
+                                    // 严重度的配色只作用于下面的图标（见 index.css 的 data-tone 规则）。
+                                    "hs-type-body app-dialog__message mt-2",
+                                    tone !== "default" && "app-dialog__message--tone",
+                                )}
+                                /*
+                                 * 带严重度时，消息块自己就是可读描述；否则它仍是
+                                 * 描述的一部分。两种都由 Radix 的 Description
+                                 * 承载（上面已渲染），这里不再重复挂 aria 属性。
+                                 */
+                                data-tone={tone === "default" ? undefined : tone}
+                            >
+                                {tone === "default" ? null : (
+                                    <ExclamationTriangleIcon
+                                        className="app-dialog__tone-icon"
+                                        width="16"
+                                        height="16"
+                                        aria-hidden
+                                    />
+                                )}
+                                <div className="min-w-0">{message}</div>
+                            </div>
+                        ) : null}
+
+                        {/*
+                         * 正文区**只在有内容时渲染**。
+                         *
+                         * 此前无条件渲染：一个 `mt-3`（12px）+ `flex-1` 的空 div，加上
+                         * 页脚的 `mt-4`（16px），在"只有 title + message"的确认框里
+                         * 制造出 28px 的空白 —— 而消息**上方**只有 4px。间距本该表达
+                         * "谁和谁是一组"，28px 比 4px 大 7 倍等于把分组说反了。
+                         */}
+                        {children ? (
+                            <div
+                                className={cx(
+                                    "app-dialog__body mt-3 min-h-0 flex-1",
+                                    bodyLayout === "pane"
+                                        ? "flex flex-col overflow-hidden"
+                                        : "hs-scroll-gutter overflow-y-auto",
+                                )}
+                            >
+                                {children}
+                            </div>
+                        ) : null}
+
+                        {/*
+                         * 异步动作失败的内联提示。role="alert"：出现即被读屏打断朗读，
+                         * 无需焦点移动 —— 用户按了按钮却"什么都没发生"是最需要被
+                         * 告知的时刻。配色走 danger 语义令牌（与 App.tsx 的错误条同款）。
+                         */}
+                        {actionError ? (
+                            <div
+                                role="alert"
+                                className="hs-type-caption mt-3 flex items-start gap-1.5 rounded border border-qt-danger-border bg-qt-danger-bg px-2 py-1.5 text-qt-danger-text"
+                            >
                                 <ExclamationTriangleIcon
-                                    className="app-dialog__tone-icon"
-                                    width="16"
-                                    height="16"
+                                    className="mt-[1px] shrink-0"
+                                    width="14"
+                                    height="14"
                                     aria-hidden
                                 />
-                            )}
-                            <div className="min-w-0">{message}</div>
-                        </div>
-                    ) : null}
-
-                    {/*
-                     * 正文区**只在有内容时渲染**。
-                     *
-                     * 此前无条件渲染：一个 `mt-3`（12px）+ `flex-1` 的空 div，加上
-                     * 页脚的 `mt-4`（16px），在"只有 title + message"的确认框里
-                     * 制造出 28px 的空白 —— 而消息**上方**只有 4px。间距本该表达
-                     * "谁和谁是一组"，28px 比 4px 大 7 倍等于把分组说反了。
-                     */}
-                    {children ? (
-                        <div
-                            className={cx(
-                                "app-dialog__body mt-3 min-h-0 flex-1",
-                                bodyLayout === "pane"
-                                    ? "flex flex-col overflow-hidden"
-                                    : "hs-scroll-gutter overflow-y-auto",
-                            )}
-                        >
-                            {children}
-                        </div>
-                    ) : null}
-
-                    {/*
-                     * 异步动作失败的内联提示。role="alert"：出现即被读屏打断朗读，
-                     * 无需焦点移动 —— 用户按了按钮却"什么都没发生"是最需要被
-                     * 告知的时刻。配色走 danger 语义令牌（与 App.tsx 的错误条同款）。
-                     */}
-                    {actionError ? (
-                        <div
-                            role="alert"
-                            className="hs-type-caption mt-3 flex items-start gap-1.5 rounded border border-qt-danger-border bg-qt-danger-bg px-2 py-1.5 text-qt-danger-text"
-                        >
-                            <ExclamationTriangleIcon
-                                className="mt-[1px] shrink-0"
-                                width="14"
-                                height="14"
-                                aria-hidden
-                            />
-                            <span className="min-w-0 break-words">{actionError}</span>
-                        </div>
-                    ) : null}
+                                <span className="min-w-0 break-words">{actionError}</span>
+                            </div>
+                        ) : null}
+                    </div>
 
                     {actions?.length ? (
                         <div
                             className={cx(
-                                "app-dialog__footer mt-4 flex shrink-0 items-center gap-2",
+                                "app-dialog__footer ds-modal-footer flex shrink-0 items-center gap-2",
                                 footerDivider && "app-dialog__footer--divided",
                             )}
                         >

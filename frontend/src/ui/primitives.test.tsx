@@ -37,29 +37,31 @@ function render(node: React.ReactNode) {
     });
 }
 
-test("AppButton 语义映射：primary 走 solid、默认走 soft+gray、danger 走 soft+red", async () => {
+test("AppButton 语义映射：primary 走 SoulWindow primary、默认走 win-button、danger 走 daw-btn-err", async () => {
     await render(
         <div>
             <AppButton intent="primary">P</AppButton>
             <AppButton>D</AppButton>
             <AppButton intent="subtle">S</AppButton>
             <AppButton intent="danger">X</AppButton>
+            <AppButton intent="danger" emphasis="solid">
+                XX
+            </AppButton>
         </div>,
     );
 
     const buttons = Array.from(container.querySelectorAll("button"));
-    const [primary, fallback, subtle, danger] = buttons;
+    const [primary, fallback, subtle, danger, dangerSolid] = buttons;
 
-    expect(primary.className).toContain("rt-variant-solid");
-    expect(fallback.className).toContain("rt-variant-soft");
-    expect(subtle.className).toContain("rt-variant-ghost");
-    expect(danger.className).toContain("rt-variant-soft");
-    // Radix 用 `data-accent-color` 承载颜色（而非 class）
-    expect(fallback.getAttribute("data-accent-color")).toBe("gray");
-    expect(danger.getAttribute("data-accent-color")).toBe("red");
+    for (const b of buttons) expect(b.classList.contains("win-button")).toBe(true);
+    expect(primary.classList.contains("primary")).toBe(true);
+    expect(fallback.classList.contains("primary")).toBe(false);
+    expect(subtle.classList.contains("daw-btn-ghost")).toBe(true);
+    expect(danger.classList.contains("daw-btn-err")).toBe(true);
+    expect(dangerSolid.classList.contains("ds-btn-danger")).toBe(true);
 });
 
-test("AppButton 默认尺寸为 md（对齐 Radix size=2，32px）", async () => {
+test("AppButton 默认尺寸为 md（SoulWindow ds-btn-compact）", async () => {
     /*
      * 这条曾经断言默认是 `sm`（24px）—— 那个默认值把全部 42 个对话框的页脚按钮
      * 从重构前的 32px 压小了 25%，用户实测反馈"下方的按钮过小"。
@@ -67,12 +69,13 @@ test("AppButton 默认尺寸为 md（对齐 Radix size=2，32px）", async () =>
      */
     await render(<AppButton>x</AppButton>);
     const button = container.querySelector("button")!;
-    expect(button.className).toContain("rt-r-size-2");
+    expect(button.classList.contains("ds-btn-compact")).toBe(true);
+    expect(button.classList.contains("ds-btn-sm")).toBe(false);
 });
 
-test("AppButton 显式 size=sm 时才是 24px 档（行内动作用）", async () => {
+test("AppButton 显式 size=sm 时才是小档（行内动作用，ds-btn-sm）", async () => {
     await render(<AppButton size="sm">x</AppButton>);
-    expect(container.querySelector("button")!.className).toContain("rt-r-size-1");
+    expect(container.querySelector("button")!.classList.contains("ds-btn-sm")).toBe(true);
 });
 
 test("AppField 的标签宽度只允许三档令牌值", async () => {
@@ -264,9 +267,13 @@ test("AppSwitchRow 的 control 决定控件类型，两种共用同一排版", a
         </div>,
     );
 
-    // Radix 的 Switch 与 Checkbox 都渲染 button[role]
-    const controls = container.querySelectorAll("button");
-    expect(controls.length).toBeGreaterThanOrEqual(2);
+    // 开关是 button[role="switch"]，复选框是原生 input[type="checkbox"]（SoulWindow 样式）
+    const toggle = container.querySelector('button[role="switch"]');
+    const box = container.querySelector<HTMLInputElement>('input[type="checkbox"]');
+    expect(toggle?.getAttribute("aria-checked")).toBe("true");
+    expect(toggle?.classList.contains("ds-switch")).toBe(true);
+    expect(box?.checked).toBe(true);
+    expect(box?.classList.contains("sw-check-input")).toBe(true);
 
     // 两条标签必须同号 —— 这正是"同一表单两种标签字号"的回归点
     const labels = [...container.querySelectorAll(".hs-type-body")].map(

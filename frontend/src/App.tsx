@@ -3470,7 +3470,7 @@ function AppInner() {
                 <Flex
                     align="center"
                     justify="between"
-                    className="h-qt-bar-status bg-qt-window border-t border-qt-border px-1 select-none gap-2"
+                    className="daw-statusbar h-qt-bar-status border-t border-qt-border px-1 select-none gap-2"
                 >
                     {desktopStatusBarContent}
                 </Flex>

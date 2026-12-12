@@ -39,6 +39,7 @@ import {
 import { isValidCssColor, loadAppearance, saveAppearance, loadCustomThemes } from "./themeStorage";
 import { appForm } from "../services/hostDetect";
 import { invoke } from "../services/invoke";
+import { syncSoulWindow } from "./soulwindow";
 
 /** 实际渲染用的主题模式（由设置解析而来；auto 已解析为当前系统偏好）。 */
 export type ThemeMode = "dark" | "light";
@@ -216,6 +217,12 @@ export function AppThemeProvider({ children }: PropsWithChildren) {
     // 才变色。渲染期写入保证后代的一切 layout effect 读到的都是新主题。
     // （写入是幂等的：无关重渲染重复写同一值无副作用。）
     document.documentElement.dataset.theme = mode;
+    /*
+     * 同一时机把深浅色与强调色交给 SoulWindow 控制器（见 `./soulwindow`）：它派生
+     * `--sys-*` 令牌，而 `index.css` 的 `--qt-*` 桥接令牌读取它们。写在渲染期的理由同上
+     * —— 画布在后代的 layout effect 里读取令牌，必须当帧拿到新值。控制器的写入是幂等的。
+     */
+    syncSoulWindow(mode, accentColor);
     /*
      * 圆角档位同样写到 `<html>` 上。
      *

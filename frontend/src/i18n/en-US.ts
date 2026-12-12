@@ -338,6 +338,8 @@ export const enUS = {
     action_metronome: "Metronome",
     action_refresh: "Refresh",
     common_dialog_action_failed: "Action failed",
+    common_spin_increase: "Increase",
+    common_spin_decrease: "Decrease",
     common_loading: "Loading...",
     common_rendering: "Rendering...",
 

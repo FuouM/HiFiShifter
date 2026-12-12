@@ -21,9 +21,6 @@
  * `AppButton`，就自动跟随主题与尺寸体系；若坚持自造按钮，则消费
  * `--qt-*` 令牌同样能继承主题（见 `src/index.css` 的度量令牌块）。
  */
-import { Box, Button, IconButton } from "@radix-ui/themes";
-
-import { useDensity, radixSizeFor } from "./density";
 import {
     cloneElement,
     isValidElement,
@@ -57,17 +54,26 @@ export type AppButtonIntent =
  */
 export type AppButtonSize = "sm" | "md";
 
-const INTENT_PROPS: Record<
-    AppButtonIntent,
-    Pick<ComponentPropsWithoutRef<typeof Button>, "variant" | "color">
-> = {
-    // 裸 Button 即 Radix 默认的 solid + accent —— 与现有确认按钮逐字节一致。
-    primary: { variant: "solid" },
-    // 与现有 83 处 `variant="soft" color="gray"` 一致。
-    default: { variant: "soft", color: "gray" },
-    subtle: { variant: "ghost", color: "gray" },
-    danger: { variant: "soft", color: "red" },
-};
+/**
+ * 语义 → SoulWindow 类名。
+ *
+ * 【SoulWindow 迁移】按钮外观不再来自 Radix 的 variant/color，而是 SoulWindow
+ * （`soulwindow/css`）的 `.win-button` 词汇表：`primary` 是强调色实心按钮，
+ * `.ds-btn-danger` 是红色实心按钮，`.daw-btn-err` / `.daw-btn-ghost` 是 pro 层的
+ * 色调与幽灵修饰（它们按约定就挂在 `.win-button` 上）。调用方仍然只选语义。
+ */
+function intentClass(intent: AppButtonIntent, emphasis: AppButtonEmphasis): string | undefined {
+    switch (intent) {
+        case "primary":
+            return emphasis === "solid" ? "primary" : undefined;
+        case "danger":
+            return emphasis === "solid" ? "ds-btn-danger" : "daw-btn-err";
+        case "subtle":
+            return "daw-btn-ghost";
+        default:
+            return undefined;
+    }
+}
 
 /**
  * 强调程度。
@@ -84,10 +90,7 @@ const INTENT_PROPS: Record<
  */
 export type AppButtonEmphasis = "solid" | "soft";
 
-export interface AppButtonProps extends Omit<
-    ComponentPropsWithoutRef<typeof Button>,
-    "variant" | "color" | "size"
-> {
+export interface AppButtonProps extends ComponentPropsWithoutRef<"button"> {
     intent?: AppButtonIntent;
     size?: AppButtonSize;
     emphasis?: AppButtonEmphasis;
@@ -100,6 +103,8 @@ export interface AppButtonProps extends Omit<
      * 锚定菜单要把这个按钮当锚点。
      */
     ref?: Ref<HTMLButtonElement>;
+    /** 进行中：按钮禁用并显示 SoulWindow 的按钮转圈（`.ds-btn-spinner`）。 */
+    loading?: boolean;
 }
 
 /**
@@ -114,25 +119,37 @@ export function AppButton({
     intent = "default",
     size = "md",
     emphasis,
+    loading = false,
     className,
+    type = "button",
+    disabled,
+    children,
     ...rest
 }: AppButtonProps) {
-    const base = INTENT_PROPS[intent];
     /*
-     * 尺寸仍由调用方的语义档决定，但**触摸形态下会被密度层抬到 40px**（Radix size="3"）。
-     * 【为什么不再写死 `size="2" | "1"`】触摸上 24/32px 都点不中（iOS HIG 的下限是
-     * 44px，Radix size=3 是 40px + 4px 内边距，实测命中区足够）。密度层是唯一判据，
-     * 于是"哪些按钮该变大"不需要在这里逐个判断 —— 见 `ui/density.ts`。
+     * 尺寸档 → SoulWindow 的尺寸修饰。高度统一来自 `--sw-control-h`（密度令牌）；
+     * 触摸形态由 `.app-button` 的 `min-height: var(--qt-hit-min)` 抬到 44px
+     * （见 `index.css` 的 SoulWindow 段），不再按 Radix 的 size 档逐个放大。
      */
-    const density = useDensity(size === "md" ? "form" : "compact");
+    const resolvedEmphasis = emphasis ?? (intent === "primary" ? "solid" : "soft");
     return (
-        <Button
-            {...base}
-            variant={emphasis === undefined ? base.variant : emphasis}
-            size={radixSizeFor(density)}
-            className={cx("app-button", className)}
+        <button
+            type={type}
+            disabled={disabled || loading}
+            aria-busy={loading || undefined}
+            className={cx(
+                "win-button",
+                size === "sm" ? "ds-btn-sm" : "ds-btn-compact",
+                intentClass(intent, resolvedEmphasis),
+                loading && "ds-btn-loading",
+                "app-button",
+                className,
+            )}
             {...rest}
-        />
+        >
+            {loading ? <span className="ds-btn-spinner" aria-hidden="true" /> : null}
+            {children}
+        </button>
     );
 }
 
@@ -178,10 +195,7 @@ function withIconSize(icon: ReactNode, size: AppIconSize): ReactNode {
     return cloneElement(icon, { style: { width: px, height: px, ...icon.props.style } });
 }
 
-export interface AppIconButtonProps extends Omit<
-    ComponentPropsWithoutRef<typeof IconButton>,
-    "variant" | "color" | "size" | "children"
-> {
+export interface AppIconButtonProps extends Omit<ComponentPropsWithoutRef<"button">, "children"> {
     /**
      * 转发到原生 `<button>` 的 ref。
      *
@@ -259,65 +273,65 @@ export function AppIconButton({
     size = "md",
     menuCaret = false,
     className,
+    type = "button",
     ...rest
 }: AppIconButtonProps) {
     /*
-     * 强调色 = **不传 `color`**，让 Radix 回落到主题强调色（`--accent-9`）。
-     * 这与它替换掉的旧写法逐字节一致，因此那 18 个开关恢复原色。
+     * 【SoulWindow 迁移】方形图标按钮 = `.win-button.ds-btn-icon`（边长 `--sw-icon-btn`）。
+     *   - 未激活：`surface` 决定填充 —— ghost（默认）挂 `.daw-btn-ghost`（悬停才出底与边），
+     *     soft 是普通按钮底，solid 是强调色实心。
+     *   - 激活：`emphasis="accent"` 用 `.active`（强调色实心，即它替换掉的 Radix solid +
+     *     主题强调色）；中性激活用"按下"底色（`.app-icon-button--pressed`）。
+     *   - `intent="danger"` 叠加 `.daw-btn-err` 色调；激活时改为红色实心 `.ds-btn-danger`
+     *     （录音键：待机 soft 红、录制中实心红）。
+     *   - `data-variant` 记录实际生效的填充家族（激活即 solid），供测试与样式选择器使用，
+     *     不再依赖 Radix 的 `rt-variant-*` 类名。
      */
-    const color = intent === "danger" ? "red" : emphasis === "accent" ? undefined : "gray";
-    /*
-     * 【为什么图标按钮也读密度】它的硬编码 `size="1"`（24px）是桌面上的正确值，
-     * 但在触摸上 24px 的图标按钮**必然点错** —— 而它恰恰是移动端最主要的控件
-     * （传输栏、工具栏、抽屉）。"图标按钮固定 24px"这条约定只在有光标精度的设备上成立。
-     */
-    const density = useDensity("compact");
+    const fill = active
+        ? intent === "danger"
+            ? "ds-btn-danger"
+            : emphasis === "accent"
+              ? "active"
+              : "app-icon-button--pressed"
+        : surface === "ghost"
+          ? "daw-btn-ghost"
+          : surface === "solid"
+            ? "primary"
+            : undefined;
     return (
-        <IconButton
-            variant={active ? "solid" : surface}
-            color={color}
-            size={radixSizeFor(density)}
+        <button
+            type={type}
             data-tooltip={tooltip}
             aria-label={tooltip}
             aria-pressed={active || undefined}
-            className={cx("app-icon-button", className)}
+            data-variant={active ? "solid" : surface}
+            className={cx(
+                "win-button",
+                "ds-btn-icon",
+                fill,
+                intent === "danger" && !active && "daw-btn-err",
+                "app-icon-button",
+                className,
+            )}
             {...rest}
         >
             {menuCaret ? (
-                // 15×15 的相对容器：图标居中，三角贴在右下角（右/下各外扩 1px，
-                // 落在按钮自身的留白里，不改变图标本体的包围盒）。
-                <Box style={{ position: "relative", width: 15, height: 15 }}>
-                    <Box
-                        style={{
-                            position: "absolute",
-                            inset: 0,
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                        }}
-                    >
-                        {withIconSize(icon, size)}
-                    </Box>
-                    <Box
+                // 图标居中，三角贴在右下角（落在按钮自身的留白里，不改变图标本体的包围盒）。
+                <span className="app-icon-button__caret-host">
+                    {withIconSize(icon, size)}
+                    <span
                         data-hs-menu-caret="1"
                         aria-hidden="true"
-                        style={{
-                            position: "absolute",
-                            right: -1,
-                            bottom: -1,
-                            width: 6,
-                            height: 6,
-                            opacity: 0.7,
-                        }}
+                        className="app-icon-button__caret"
                     >
                         <svg width="6" height="6" viewBox="0 0 6 6" fill="none">
                             <path d="M0 6L6 0V6Z" fill="currentColor" />
                         </svg>
-                    </Box>
-                </Box>
+                    </span>
+                </span>
             ) : (
                 withIconSize(icon, size)
             )}
-        </IconButton>
+        </button>
     );
 }

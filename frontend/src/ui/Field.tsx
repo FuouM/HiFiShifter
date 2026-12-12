@@ -16,7 +16,7 @@
  * 天然对齐，各行的作者根本不需要（也无法）表达宽度。
  */
 import { createContext, useContext, useId, type ReactNode } from "react";
-import { Checkbox, Switch } from "@radix-ui/themes";
+import { AppCheckbox, AppSwitch } from "./Toggle";
 
 import { cx } from "./cx";
 
@@ -218,7 +218,7 @@ export function AppSwitchRow({
     control = "switch",
     className,
 }: AppSwitchRowProps) {
-    const Control = control === "checkbox" ? Checkbox : Switch;
+    const Control = control === "checkbox" ? AppCheckbox : AppSwitch;
     const layout = useContext(BooleanRowLayoutContext);
     const inheritedLabelWidth = useContext(LabelWidthContext);
 
@@ -242,7 +242,7 @@ export function AppSwitchRow({
         <Control
             id={controlId}
             checked={checked}
-            onCheckedChange={(value) => onCheckedChange(Boolean(value))}
+            onCheckedChange={onCheckedChange}
             disabled={disabled}
             // 有可见标签时不再给 aria-label（避免可访问名重复）；仅 aria-only 行才用
             aria-label={label == null ? ariaLabel : undefined}

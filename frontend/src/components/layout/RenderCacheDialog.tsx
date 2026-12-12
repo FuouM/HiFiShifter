@@ -15,7 +15,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type ReactNode } from "react";
-import { Checkbox, Flex, Separator, TextField } from "@radix-ui/themes";
+import { Flex, Separator, TextField } from "@radix-ui/themes";
 import { useAppDispatch, useAppSelector } from "../../app/hooks";
 import { useI18n } from "../../i18n/I18nProvider";
 import {
@@ -33,7 +33,7 @@ import { persistUiSettings } from "../../features/session/thunks/runtimeThunks";
 import { setRenderCacheSettings } from "../../features/session/sessionSlice";
 import { AppDialog } from "../../ui/Dialog";
 import { AppForm } from "../../ui/Field";
-import { AppButton, AppNumberField, AppSelect } from "../../ui";
+import { AppButton, AppCheckbox, AppNumberField, AppSelect } from "../../ui";
 
 interface RenderCacheDialogProps {
     open: boolean;
@@ -270,21 +270,21 @@ export function RenderCacheDialog({ open, onOpenChange }: RenderCacheDialogProps
 
                 {/* ── 开关 ─────────────────────────────────────────────── */}
                 <Flex align="center" gap="2">
-                    <Checkbox
+                    <AppCheckbox
                         checked={draft.enabled}
                         onCheckedChange={(v) => patch({ enabled: Boolean(v) })}
                     />
                     <span className="hs-type-label">{tf("render_cache_enable")}</span>
                 </Flex>
                 <Flex align="center" gap="2">
-                    <Checkbox
+                    <AppCheckbox
                         checked={draft.showHitStats}
                         onCheckedChange={(v) => patch({ showHitStats: Boolean(v) })}
                     />
                     <span className="hs-type-label">{tf("render_cache_show_hit_stats")}</span>
                 </Flex>
                 <Flex align="center" gap="2">
-                    <Checkbox
+                    <AppCheckbox
                         checked={draft.exportReuseEnabled}
                         onCheckedChange={(v) => patch({ exportReuseEnabled: Boolean(v) })}
                     />
@@ -451,7 +451,7 @@ export function RenderCacheDialog({ open, onOpenChange }: RenderCacheDialogProps
                 ) : null}
 
                 <Flex align="center" gap="2">
-                    <Checkbox
+                    <AppCheckbox
                         checked={draft.verifyChecksum}
                         onCheckedChange={(v) => patch({ verifyChecksum: Boolean(v) })}
                     />

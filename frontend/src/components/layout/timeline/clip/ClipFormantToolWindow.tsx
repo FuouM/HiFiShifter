@@ -1,6 +1,6 @@
 import React from "react";
-import { Flex, Switch } from "@radix-ui/themes";
-import { AppButton } from "../../../../ui";
+import { Flex } from "@radix-ui/themes";
+import { AppButton, AppSwitch } from "../../../../ui";
 import { useAppDispatch, useAppSelector } from "../../../../app/hooks";
 import type {
     ClipFormantAnalysisState,
@@ -300,7 +300,7 @@ export const ClipFormantToolWindow: React.FC<{
             <Flex direction="column" gap="3" className="bg-qt-base px-3 py-3">
                 <Flex align="center" justify="between">
                     <Flex align="center" gap="2">
-                        <Switch
+                        <AppSwitch
                             checked={draft.enabled}
                             disabled={status === "failed"}
                             onCheckedChange={(checked) => updateDraft({ enabled: checked })}
