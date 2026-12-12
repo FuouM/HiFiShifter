@@ -1905,6 +1905,57 @@ html[data-form="mobile"]
     background: var(--qt-divider) !important;
 }
 
+/* SoulWindow 下拉（`AppSelect`）：触发器是 WinForms 输入框外观，弹层是 `.daw-menu-pop`
+ * 的菜单外观（方角、1px 边框、22px 条目、系统高亮色）。行为仍是 Radix Select。
+ * 不放进 `@layer app`：上面几条 `.rt-Select*` 规则是**未分层**的 `!important`，
+ * 分层规则压不过它们，所以这里同样未分层、用更高的选择器特异性（类名组合）覆盖。 */
+.rt-SelectTrigger.app-select {
+    height: var(--sw-control-h, 24px);
+    padding: 0 4px 0 6px;
+    background: var(--sys-window-bg);
+    color: var(--sys-window-text);
+    border: 1px solid var(--sys-button-border);
+    border-radius: var(--sw-radius-1, 2px);
+    box-shadow: none;
+    font-size: var(--font-md);
+}
+
+.rt-SelectTrigger.app-select:where(:hover):not([data-disabled]) {
+    border-color: var(--sys-border-focus);
+}
+
+.rt-SelectTrigger.app-select[data-disabled] {
+    background: var(--sys-control-bg);
+    color: var(--sys-button-disabled-text);
+}
+
+.rt-SelectContent.app-select-content {
+    background: var(--sys-menu-bg) !important;
+    border: 1px solid var(--sys-menu-border) !important;
+    border-radius: 0 !important;
+    box-shadow: var(--sw-menu-shadow) !important;
+}
+
+.app-select-content .rt-SelectViewport {
+    padding: 2px;
+}
+
+.app-select-content .rt-SelectItem {
+    height: var(--sw-menu-item-h, 22px);
+    border-radius: 0 !important;
+    color: var(--sys-control-text);
+    font-size: var(--font-md);
+}
+
+.app-select-content .rt-SelectItem[data-highlighted] {
+    background: var(--sys-highlight-bg) !important;
+    color: var(--sys-highlight-text) !important;
+}
+
+.app-select-content .rt-SelectSeparator {
+    background: var(--sys-menu-border) !important;
+}
+
 /* Unified app tooltip (shared by gain knobs and all data-tooltip elements) */
 .app-tooltip {
     position: fixed;
@@ -2242,6 +2293,37 @@ html[data-form="mobile"] .app-dialog__footer .app-button {
     /* AppNumberField 用 SoulWindow 的 `.sw-spin`：宽度由组件给（默认铺满控件列），
        输入框仍是 type="number"（保留数字键盘与原生取值语义），因此藏起浏览器自带的
        上下箭头 —— 上下按钮由 `.sw-spin-btns` 提供。 */
+    /* SoulWindow 滑块（`AppSlider`，对应 `.daw-range`）：4px 扁平凹槽 + 8px 宽方形滑块头。
+     * 只改外观变量与装饰：可见滑块头仍在 `DECORATION_BOX_PX` 的盒高之内（size 2 为 16px、
+     * size 1 为 13px），焦点环仍由 `.hs-slider-box` 那条规则叠在 `--slider-thumb-box-shadow` 上。 */
+    .rt-SliderRoot.app-slider {
+        --slider-track-size: 4px;
+        --slider-thumb-size: 8px;
+    }
+    .app-slider .rt-SliderTrack {
+        background: var(--sys-window-bg);
+        border-radius: 0;
+        box-shadow: inset 0 0 0 1px var(--sys-border-dark);
+    }
+    .app-slider .rt-SliderRange {
+        background: var(--sys-highlight-bg);
+        border-radius: 0;
+        box-shadow: none;
+    }
+    .app-slider .rt-SliderThumb {
+        --slider-thumb-box-shadow: inset 0 0 0 1px var(--sys-button-border);
+    }
+    .app-slider .rt-SliderThumb::after {
+        inset: -4px 0;
+        background: var(--sys-button-bg);
+        border-radius: 0;
+    }
+    .rt-SliderRoot.rt-r-size-1.app-slider .rt-SliderThumb::after {
+        inset: -2px 0;
+    }
+    .app-slider .rt-SliderThumb[data-disabled]::after {
+        background: var(--sys-control-bg);
+    }
     .sw-spin.app-number-field .sw-spin-input {
         appearance: textfield;
         padding: 0 4px;

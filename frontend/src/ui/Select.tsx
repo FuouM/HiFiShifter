@@ -150,10 +150,11 @@ export function AppSelect({
                  * 收回手势所有权只会让"从触发器上起手滑动"不再能滚动面板，
                  * 没有任何收益。该类的适用范围是**自己实现拖拽**的表面。
                  */
-                className={cx(fullWidth && "w-full", className)}
+                // `app-select`：SoulWindow 的输入框外观（见 index.css 的 SoulWindow 下拉块）。
+                className={cx("app-select", fullWidth && "w-full", className)}
                 style={minWidth === undefined ? undefined : { minWidth }}
             />
-            <Select.Content>
+            <Select.Content className="app-select-content">
                 {options.map((entry, index) =>
                     isSeparator(entry) ? (
                         // 分隔线用索引做 key：它没有稳定标识，且位置固定
