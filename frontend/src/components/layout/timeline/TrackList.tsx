@@ -108,12 +108,13 @@ function formatPeakLabel(maxPeakLinear: number, clipped: boolean): string {
     return db.toFixed(1);
 }
 
-function meterFillClass(peakLinear: number, clipped: boolean): string {
-    if (clipped || peakLinear >= 1) return "bg-red-500";
+/** SoulWindow `.daw-meter` zone class: the fill takes the colour of the zone the peak is in. */
+function meterZoneClass(peakLinear: number, clipped: boolean): string {
+    if (clipped || peakLinear >= 1) return "is-clip";
     const db = linearToDb(peakLinear);
-    if (db >= -6) return "bg-orange-400";
-    if (db >= -18) return "bg-yellow-400";
-    return "bg-emerald-400";
+    if (db >= -6) return "is-hot";
+    if (db >= -18) return "is-warn";
+    return "";
 }
 
 type TrackListProps = {
@@ -1813,7 +1814,16 @@ const TrackListInner: React.FC<TrackListProps> = ({
                                                     <Flex align="center" gap="2">
                                                         <button
                                                             type="button"
-                                                            className="relative w-8 h-8 rounded-full border border-qt-border bg-qt-window hover:bg-qt-surface transition-colors shrink-0"
+                                                            className="daw-knob"
+                                                            style={
+                                                                {
+                                                                    "--daw-knob-angle": knobDeg,
+                                                                    "--daw-knob-origin": 0,
+                                                                } as React.CSSProperties
+                                                            }
+                                                            aria-disabled={
+                                                                !volumeEditable || undefined
+                                                            }
                                                             aria-label={volumeTooltip}
                                                             data-track-volume-knob
                                                             data-track-id={track.id}
@@ -1844,20 +1854,11 @@ const TrackListInner: React.FC<TrackListProps> = ({
                                                                 )
                                                             }
                                                         >
-                                                            {/* 指针的平移由内联 `transform` 承担（它必须与
-                                                                `rotate` 同处一条 transform 列表，才能让
-                                                                `transformOrigin` 的"底边中点"正好落在旋钮
-                                                                圆心）。Tailwind 4 把 `-translate-*` 编译成独立的
-                                                                `translate` 属性 —— 它作用在 `transform` 之前，
-                                                                会把旋转中心再上移 12px，指针因此绕着圆心之外的
-                                                                一点转。这里不能再挂那两个类。 */}
-                                                            <span
-                                                                className="absolute left-1/2 top-1/2 w-[2px] h-3 rounded-full bg-qt-highlight"
-                                                                style={{
-                                                                    transform: `translate(-50%, -100%) rotate(${knobDeg}deg)`,
-                                                                    transformOrigin: "50% 100%",
-                                                                }}
-                                                            />
+                                                            {/* SoulWindow `.daw-knob`：角度来自 `--daw-knob-angle`
+                                                                （0 dB = 0°，±135°），弧线从 0 dB（origin 0）向两侧填充。 */}
+                                                            <span className="daw-knob-face">
+                                                                <span className="daw-knob-pointer" />
+                                                            </span>
                                                         </button>
                                                         {editingGainTrackId === track.id ? (
                                                             <input
@@ -1932,12 +1933,10 @@ const TrackListInner: React.FC<TrackListProps> = ({
                                                 className="w-[22px] shrink-0"
                                             >
                                                 {isRoot ? (
-                                                    <IconButton
-                                                        size="1"
-                                                        variant={
-                                                            composeEnabled ? "solid" : "surface"
-                                                        }
-                                                        color={composeEnabled ? "iris" : "gray"}
+                                                    <button
+                                                        type="button"
+                                                        className="win-button daw-toggle"
+                                                        aria-pressed={composeEnabled}
                                                         data-tooltip={t("common_compose")}
                                                         onPointerDown={(e) => e.stopPropagation()}
                                                         onClick={(e) => {
@@ -1947,22 +1946,16 @@ const TrackListInner: React.FC<TrackListProps> = ({
                                                                 !composeEnabled,
                                                             );
                                                         }}
-                                                        style={{
-                                                            fontWeight: 700,
-                                                            fontSize: "var(--qt-fs-xs)",
-                                                            width: 20,
-                                                            height: 20,
-                                                        }}
                                                     >
                                                         C
-                                                    </IconButton>
+                                                    </button>
                                                 ) : (
                                                     <div className="w-5 h-5" />
                                                 )}
-                                                <IconButton
-                                                    size="1"
-                                                    variant={muted ? "solid" : "surface"}
-                                                    color={muted ? "red" : "gray"}
+                                                <button
+                                                    type="button"
+                                                    className="win-button daw-toggle daw-toggle--mute"
+                                                    aria-pressed={muted}
                                                     data-tooltip={
                                                         muted ? t("clip_unmute") : t("clip_mute")
                                                     }
@@ -1971,34 +1964,22 @@ const TrackListInner: React.FC<TrackListProps> = ({
                                                         e.stopPropagation();
                                                         onToggleMute(track.id, !muted);
                                                     }}
-                                                    style={{
-                                                        fontWeight: 700,
-                                                        fontSize: "var(--qt-fs-xs)",
-                                                        width: 20,
-                                                        height: 20,
-                                                    }}
                                                 >
                                                     M
-                                                </IconButton>
-                                                <IconButton
-                                                    size="1"
-                                                    variant={solo ? "solid" : "surface"}
-                                                    color={solo ? "amber" : "gray"}
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    className="win-button daw-toggle daw-toggle--solo"
+                                                    aria-pressed={solo}
                                                     data-tooltip={t("common_solo")}
                                                     onPointerDown={(e) => e.stopPropagation()}
                                                     onClick={(e) => {
                                                         e.stopPropagation();
                                                         onToggleSolo(track.id, !solo);
                                                     }}
-                                                    style={{
-                                                        fontWeight: 700,
-                                                        fontSize: "var(--qt-fs-xs)",
-                                                        width: 20,
-                                                        height: 20,
-                                                    }}
                                                 >
                                                     S
-                                                </IconButton>
+                                                </button>
                                             </Flex>
 
                                             <div
@@ -2023,22 +2004,22 @@ const TrackListInner: React.FC<TrackListProps> = ({
                                                     >
                                                         {formatPeakLabel(maxPeakLinear, clipped)}
                                                     </span>
+                                                    {/* SoulWindow `.daw-meter`：填充高度来自 `--daw-meter-level`（0..1），
+                                                        颜色来自分区类（is-warn / is-hot / is-clip）。 */}
                                                     <div
-                                                        className="relative h-full w-full"
-                                                        style={{
-                                                            background: "var(--qt-meter-well)",
-                                                        }}
+                                                        className={`daw-meter h-full w-full ${meterZoneClass(peakLinear, clipped)}`}
+                                                        style={
+                                                            {
+                                                                "--daw-meter-level":
+                                                                    meterHeightPercent(peakLinear) /
+                                                                    100,
+                                                            } as React.CSSProperties
+                                                        }
+                                                        aria-hidden="true"
                                                     >
-                                                        <div
-                                                            className={`absolute inset-x-0 bottom-0 transition-[height] duration-75 ${meterFillClass(
-                                                                peakLinear,
-                                                                clipped,
-                                                            )}`}
-                                                            style={{
-                                                                height: `${meterHeightPercent(peakLinear)}%`,
-                                                                maxHeight: "100%",
-                                                            }}
-                                                        />
+                                                        <span className="daw-meter-rail">
+                                                            <span className="daw-meter-fill" />
+                                                        </span>
                                                     </div>
                                                 </Flex>
                                             </div>

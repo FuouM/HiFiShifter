@@ -2197,6 +2197,12 @@ html[data-form="mobile"] .app-dialog__footer .app-button {
  */
 @layer app {
     /* AppSegmentedControl size="md"（页签行）：比表单内的 sm 高一档。 */
+    /* 轨道增益旋钮仍是 <button>（承载拖拽与悬停读数）：去掉按钮自身的底色与边框，外观全由 .daw-knob 绘制。 */
+    button.daw-knob {
+        padding: 0;
+        border: 0;
+        background: none;
+    }
     .ds-segmented-switch.app-segmented--md {
         height: var(--sw-control-h, 28px);
     }
