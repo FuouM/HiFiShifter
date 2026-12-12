@@ -1345,7 +1345,7 @@ export const AppearanceSettingsPanel: React.FC<AppearanceSettingsPanelProps> = (
                             >
                                 <AppSegmentedControl
                                     size="md"
-                                    className="w-full"
+                                    fill
                                     value={activePaletteGroup}
                                     options={PALETTE_GROUPS.map((group) => ({
                                         value: group.labelKey,

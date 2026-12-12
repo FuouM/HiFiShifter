@@ -13,8 +13,12 @@
  * （激活项），方向键在组内循环移动并直接选中 —— 与 DockTabBar / 菜单同一套
  * 约定，也让全局快捷键分发器自动让出方向键。
  *
- * 【宽度】容器默认 `inline-flex`（跟随内容，页签场景）；传 `w-full` 让它铺满
- * 表单行（导出格式场景）。按钮本身始终 `flex-1` 均分容器。
+ * 【宽度】容器默认 `inline-flex`（跟随内容，页签场景）；传 `fill` 让它铺满
+ * 表单行（导出格式场景），各段均分容器。
+ *
+ * 【SoulWindow 迁移】外观来自 SoulWindow 的 `.ds-segmented-switch` /
+ * `.ds-segmented-btn.win-button`（相连的按钮组，激活段用 `.active` 高亮色）。
+ * `fill` 对应 `.ds-segmented-switch--fill`。`md` 尺寸在 app 层只加高度。
  */
 import { useRef, type KeyboardEvent, type ReactNode } from "react";
 
@@ -32,6 +36,8 @@ export interface AppSegmentedControlProps<T extends string> {
     onChange: (value: T) => void;
     /** `sm`（表单字段内）/ `md`（页签行）。默认 `sm`。 */
     size?: "sm" | "md";
+    /** 铺满容器宽度，各段均分（SoulWindow `.ds-segmented-switch--fill`）。 */
+    fill?: boolean;
     /** 无障碍名称：radiogroup 需要可读名称。 */
     ariaLabel?: string;
     className?: string;
@@ -42,6 +48,7 @@ export function AppSegmentedControl<T extends string>({
     options,
     onChange,
     size = "sm",
+    fill = false,
     ariaLabel,
     className,
 }: AppSegmentedControlProps<T>) {
@@ -71,7 +78,9 @@ export function AppSegmentedControl<T extends string>({
             role="radiogroup"
             aria-label={ariaLabel}
             className={cx(
-                "inline-flex gap-1 rounded border border-qt-border bg-qt-panel p-1",
+                "ds-segmented-switch",
+                fill && "ds-segmented-switch--fill",
+                size === "md" && "app-segmented--md",
                 className,
             )}
             onKeyDown={onKeyDown}
@@ -89,15 +98,9 @@ export function AppSegmentedControl<T extends string>({
                         aria-checked={active}
                         tabIndex={active ? 0 : -1}
                         onClick={() => onChange(option.value)}
-                        className={cx(
-                            "flex-1 rounded px-2.5 text-qt-xs font-semibold cursor-pointer select-none whitespace-nowrap transition-colors",
-                            size === "md" ? "py-1.5" : "py-1",
-                            active
-                                ? "bg-qt-accent text-white"
-                                : "text-qt-text-muted hover:bg-qt-hover hover:text-qt-text",
-                        )}
+                        className={cx("win-button", "ds-segmented-btn", active && "active")}
                     >
-                        {option.label}
+                        <span className="ds-btn-text">{option.label}</span>
                     </button>
                 );
             })}

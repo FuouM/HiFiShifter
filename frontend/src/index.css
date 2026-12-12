@@ -2196,6 +2196,13 @@ html[data-form="mobile"] .app-dialog__footer .app-button {
  * 目前缺的东西：等它进了上游，这里就删掉。
  */
 @layer app {
+    /* AppSegmentedControl size="md"（页签行）：比表单内的 sm 高一档。 */
+    .ds-segmented-switch.app-segmented--md {
+        height: var(--sw-control-h, 28px);
+    }
+}
+
+@layer app {
     /* 命中面积：`--qt-hit-min` 在桌面是紧凑控件高度，在触摸形态是 44px（见度量令牌）。
        按钮本身的高度仍来自 SoulWindow 的 `--sw-control-h` / `--sw-icon-btn`。 */
     .app-button {
