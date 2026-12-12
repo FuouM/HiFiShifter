@@ -44,7 +44,9 @@ test("AppButton 语义映射：primary 走 SoulWindow primary、默认走 win-bu
             <AppButton>D</AppButton>
             <AppButton intent="subtle">S</AppButton>
             <AppButton intent="danger">X</AppButton>
-            <AppButton intent="danger" emphasis="solid">XX</AppButton>
+            <AppButton intent="danger" emphasis="solid">
+                XX
+            </AppButton>
         </div>,
     );
 

@@ -319,7 +319,11 @@ export function AppIconButton({
                 // 图标居中，三角贴在右下角（落在按钮自身的留白里，不改变图标本体的包围盒）。
                 <span className="app-icon-button__caret-host">
                     {withIconSize(icon, size)}
-                    <span data-hs-menu-caret="1" aria-hidden="true" className="app-icon-button__caret">
+                    <span
+                        data-hs-menu-caret="1"
+                        aria-hidden="true"
+                        className="app-icon-button__caret"
+                    >
                         <svg width="6" height="6" viewBox="0 0 6 6" fill="none">
                             <path d="M0 6L6 0V6Z" fill="currentColor" />
                         </svg>
