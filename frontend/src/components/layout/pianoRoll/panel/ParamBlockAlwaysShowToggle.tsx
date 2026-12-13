@@ -11,11 +11,11 @@
  * 三条在常显开启时实心、关闭时空心，与按钮的 `aria-pressed` 同源。
  */
 import { AppIconButton } from "../../../../ui";
-import type { PianoRollPanelModel } from "./usePianoRollPanelModel";
+import type { PianoRollToolbarModel } from "./usePianoRollPanelModel";
 import { buildParamBlocksAlwaysShowIcon } from "./toolIcons";
 
 type Props = {
-    m: Pick<PianoRollPanelModel, "alwaysShowParamBlocks" | "toggleAlwaysShowParamBlocks" | "tf">;
+    m: Pick<PianoRollToolbarModel, "alwaysShowParamBlocks" | "toggleAlwaysShowParamBlocks" | "tf">;
 };
 
 export function ParamBlockAlwaysShowToggle({ m }: Props) {

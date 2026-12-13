@@ -18,13 +18,13 @@ import { chooseVibratoPreset } from "../../../../features/vibrato/vibratoPresetL
 import { vibratoPresetLabel } from "../../vibrato/vibratoDialogLogic";
 import { AppAnchoredMenu, AppSubMenu } from "../../../../ui";
 import { ToolFamilyButton } from "./ToolFamilyButton";
-import type { PianoRollPanelModel } from "./usePianoRollPanelModel";
+import type { PianoRollToolbarModel } from "./usePianoRollPanelModel";
 import { VibratoPresetGlyph } from "../../vibrato/VibratoPresetGlyph";
 
 /** 本文件用到的模型字段（AST 扫描得出）。 */
 type Props = {
     m: Pick<
-        PianoRollPanelModel,
+        PianoRollToolbarModel,
         | "activeVibratoPreset"
         | "activeVibratoPresetId"
         | "currentDrawTool"

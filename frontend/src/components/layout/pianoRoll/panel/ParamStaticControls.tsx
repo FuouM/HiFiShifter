@@ -7,13 +7,13 @@ import { Button, Flex } from "@radix-ui/themes";
 import { setTrackStateRemote } from "../../../../features/session/sessionSlice";
 import { resolvePitchAlgoSelectValue } from "../../../../features/tracks/pitchAlgoOptions";
 import { AppSelect } from "../../../../ui";
-import type { PianoRollPanelModel } from "./usePianoRollPanelModel";
+import type { PianoRollToolbarModel } from "./usePianoRollPanelModel";
 import { ToolbarSlot } from "./toolbarParts";
 
 /** 本文件用到的模型字段（AST 扫描得出）。 */
 type Props = {
     m: Pick<
-        PianoRollPanelModel,
+        PianoRollToolbarModel,
         | "dispatch"
         | "getProcessorParamLabel"
         | "getStaticOptionLabel"

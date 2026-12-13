@@ -25,7 +25,7 @@ import { settingsApi } from "../../../../services/api";
 import { webApi } from "../../../../services/webviewApi";
 import { AppThemeProvider } from "../../../../theme/AppThemeProvider";
 import { PitchBridgeMenu } from "./PitchBridgeMenu";
-import type { PianoRollPanelModel } from "./usePianoRollPanelModel";
+import type { PianoRollToolbarModel } from "./usePianoRollPanelModel";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -62,7 +62,7 @@ async function mount(scopes: typeof SCOPES = SCOPES) {
                                 // `buildStore` 用 `combineReducers` 建的 store 丢了 thunk 的
                                 // dispatch 类型；这里只是把它交回面板模型本身的口径。
                                 dispatch:
-                                    store.dispatch as unknown as PianoRollPanelModel["dispatch"],
+                                    store.dispatch as unknown as PianoRollToolbarModel["dispatch"],
                                 s: store.getState().session,
                                 pitchBridgeScopes: scopes,
                             }}

@@ -28,11 +28,11 @@ interface PianoRollPanelProps {
 
 const PianoRollPanelImpl: React.FC<PianoRollPanelProps> = ({ dockFormId }) => {
     const m = usePianoRollPanelModel(dockFormId);
-    const { paramEditorRef } = m;
+    const { view } = m;
 
     return (
         <Flex
-            ref={paramEditorRef}
+            ref={view.paramEditorRef}
             direction="column"
             className="relative h-full w-full bg-qt-graph-bg border-t border-qt-border"
             // 编辑表面声明：文档级 pointerdown/focusin 捕获据此把整个参数
@@ -42,16 +42,16 @@ const PianoRollPanelImpl: React.FC<PianoRollPanelProps> = ({ dockFormId }) => {
             data-panel-hairline="pianoRoll"
         >
             <PianoRollPlayheadBridge
-                visualPlayheadSecRef={m.visualPlayheadSecRef}
-                hostRef={m.hostRef}
-                scrollerRef={m.scrollerRef}
-                pxPerSecRef={m.pxPerSecRef}
-                contentWidth={m.contentWidth}
-                invalidate={m.invalidate}
+                visualPlayheadSecRef={view.visualPlayheadSecRef}
+                hostRef={view.hostRef}
+                scrollerRef={view.scrollerRef}
+                pxPerSecRef={view.pxPerSecRef}
+                contentWidth={view.contentWidth}
+                invalidate={view.invalidate}
             />
-            <ParamToolbar m={m} />
-            <EditorArea m={m} />
-            <PanelOverlays m={m} />
+            <ParamToolbar m={m.toolbar} />
+            <EditorArea m={m.editor} />
+            <PanelOverlays m={m.overlays} />
         </Flex>
     );
 };

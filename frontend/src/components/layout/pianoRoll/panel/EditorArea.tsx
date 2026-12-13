@@ -32,12 +32,12 @@ import {
     dispatchPinchWheel,
 } from "../../../../features/touch/useViewportGestures";
 import { surfaceProfile, subscribeSurfaceProfile } from "../../../../services/surfaceProfileStore";
-import type { PianoRollPanelModel } from "./usePianoRollPanelModel";
+import type { PianoRollEditorModel } from "./usePianoRollPanelModel";
 
 /** 本文件用到的模型字段（AST 扫描得出）；`Pick<>` 保证它不会悄悄变宽。 */
 type Props = {
     m: Pick<
-        PianoRollPanelModel,
+        PianoRollEditorModel,
         | "attachHorizontalScrollbarTrack"
         | "attachRulerPlayheadHead"
         | "attachRulerPlayheadLine"

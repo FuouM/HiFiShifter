@@ -8,12 +8,12 @@ import { isEffectParamGated, SEPARATION_PARAM_ID } from "../../../../features/pi
 import { setEditParam } from "../../../../features/session/sessionSlice";
 import { BreathAirIcon, ParamGroupButton, ParamToolbarPill, ToolbarSlot } from "./toolbarParts";
 import { gatedPillHideAt } from "../toolbarOverflow";
-import type { PianoRollPanelModel } from "./usePianoRollPanelModel";
+import type { PianoRollToolbarModel } from "./usePianoRollPanelModel";
 
 /** 本文件用到的模型字段（AST 扫描得出）；`Pick<>` 保证它不会悄悄变宽。 */
 type Props = {
     m: Pick<
-        PianoRollPanelModel,
+        PianoRollToolbarModel,
         | "childFormantOffsetParam"
         | "composeEnabled"
         | "dispatch"

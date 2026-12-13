@@ -6,7 +6,7 @@
  * 参考轨道、导入入口、让位层级全在这里。它最初埋在近万行面板文件的中段，
  * "工具栏上多一个按钮要改哪儿"每次都要靠搜索。
  *
- * 【它拿到的字段是显式的】`Pick<PianoRollPanelModel, …>` 由 AST 扫描得出 ——
+ * 【它拿到的字段是显式的】`Pick<PianoRollToolbarModel, …>` 由 AST 扫描得出 ——
  * 工具栏能碰到的东西一目了然，越界即类型错误。
  */
 import { PitchSnapSettingsDialog } from "../../PitchSnapSettingsDialog";
@@ -35,7 +35,7 @@ import { SmoothingSlider } from "./SmoothingSlider";
 import { ParamStaticControls } from "./ParamStaticControls";
 import { ToolbarOverflowMenu } from "./ToolbarOverflowMenu";
 import { TIER_ALL_PILLS, TIER_STATIC_PARAMS } from "../toolbarOverflow";
-import type { PianoRollPanelModel } from "./usePianoRollPanelModel";
+import type { PianoRollToolbarModel } from "./usePianoRollPanelModel";
 
 /**
  * 本文件用到的模型字段（AST 扫描得出）；`Pick<>` 保证它不会悄悄变宽。
@@ -45,7 +45,7 @@ import type { PianoRollPanelModel } from "./usePianoRollPanelModel";
  */
 export type Props = {
     m: Pick<
-        PianoRollPanelModel,
+        PianoRollToolbarModel,
         | "activeDragDirection"
         | "activeDragDirectionTool"
         | "activeVibratoPreset"

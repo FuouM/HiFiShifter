@@ -19,12 +19,12 @@ import {
 import type { DragDirection } from "../../../../features/session/sessionTypes";
 import type { MessageKey } from "../../../../i18n/messages";
 import { AppAnchoredMenu, AppIconButton } from "../../../../ui";
-import type { PianoRollPanelModel } from "./usePianoRollPanelModel";
+import type { PianoRollToolbarModel } from "./usePianoRollPanelModel";
 
 /** 本文件用到的模型字段（AST 扫描得出）。 */
 type Props = {
     m: Pick<
-        PianoRollPanelModel,
+        PianoRollToolbarModel,
         | "activeDragDirection"
         | "activeDragDirectionTool"
         | "cycleDragDirectionKb"

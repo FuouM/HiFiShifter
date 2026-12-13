@@ -10,12 +10,12 @@ import { MidiTrackSelectDialog } from "../../MidiTrackSelectDialog";
 import { EditContextMenu } from "../../../editDialogs/EditContextMenu";
 import { ParamBlockContextMenu } from "./ParamBlockContextMenu";
 
-import type { PianoRollPanelModel } from "./usePianoRollPanelModel";
+import type { PianoRollOverlaysModel } from "./usePianoRollPanelModel";
 
 /** 本文件用到的模型字段（AST 扫描得出）；`Pick<>` 保证它不会悄悄变宽。 */
 type Props = {
     m: Pick<
-        PianoRollPanelModel,
+        PianoRollOverlaysModel,
         | "canFlipParam"
         | "clipboardGuid"
         | "closeLeadingGap"

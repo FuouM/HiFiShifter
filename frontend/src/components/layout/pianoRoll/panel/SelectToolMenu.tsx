@@ -20,12 +20,12 @@ import {
     setToolModePersistent,
 } from "../../../../features/session/thunks/toolModeThunks";
 import { AppAnchoredMenu } from "../../../../ui";
-import type { PianoRollPanelModel } from "./usePianoRollPanelModel";
+import type { PianoRollToolbarModel } from "./usePianoRollPanelModel";
 import { ToolFamilyButton } from "./ToolFamilyButton";
 
 type Props = {
     m: Pick<
-        PianoRollPanelModel,
+        PianoRollToolbarModel,
         | "blockSelectionKb"
         | "currentSelectToolIcon"
         | "dispatch"

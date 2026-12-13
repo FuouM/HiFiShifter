@@ -13,13 +13,13 @@ import { AppButton } from "../../../../ui";
 import { AppAnchoredMenu, type AppMenuItemSpec } from "../../../../ui/Menu";
 import { buildReferencePitchStrokeColor } from "../referenceRootTracks";
 import { buildReferenceRootTrackTriggerElement } from "../referenceRootTrackTrigger";
-import type { PianoRollPanelModel } from "./usePianoRollPanelModel";
+import type { PianoRollToolbarModel } from "./usePianoRollPanelModel";
 import { ToolbarSlot } from "./toolbarParts";
 
 /** 本文件用到的模型字段（AST 扫描得出）。 */
 type Props = {
     m: Pick<
-        PianoRollPanelModel,
+        PianoRollToolbarModel,
         | "dispatch"
         | "editParam"
         | "handleOpenMidiDialog"

@@ -19,11 +19,11 @@ import { useI18n } from "../../../../i18n/I18nProvider";
 import type { MessageKey } from "../../../../i18n/messages";
 import type { AppMenuItemSpec } from "../../../../ui";
 import { AppAnchoredMenu, AppIconButton } from "../../../../ui";
-import type { PianoRollPanelModel } from "./usePianoRollPanelModel";
+import type { PianoRollToolbarModel } from "./usePianoRollPanelModel";
 
 type Props = {
     /** `s` / `dispatch` 只为底部那条"自动写入"开关服务（见模块头最后一段）。 */
-    m: Pick<PianoRollPanelModel, "dispatch" | "pitchBridgeScopes" | "s">;
+    m: Pick<PianoRollToolbarModel, "dispatch" | "pitchBridgeScopes" | "s">;
 };
 
 /** 作用域的显示顺序：由窄到宽（与"我改动了多少东西"的直觉一致）。 */
