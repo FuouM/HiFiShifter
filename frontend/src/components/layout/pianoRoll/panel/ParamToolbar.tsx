@@ -9,6 +9,7 @@
  * 【它拿到的字段是显式的】`Pick<PianoRollToolbarModel, …>` 由 AST 扫描得出 ——
  * 工具栏能碰到的东西一目了然，越界即类型错误。
  */
+import { memo } from "react";
 import { PitchSnapSettingsDialog } from "../../PitchSnapSettingsDialog";
 import { Flex, Box } from "@radix-ui/themes";
 import { Link2Icon, LinkBreak2Icon } from "@radix-ui/react-icons";
@@ -135,7 +136,7 @@ export type Props = {
 /** 工具栏能拿到的模型字段集合（子组件与「⋯」菜单共用这一份）。 */
 export type ParamToolbarModel = Props["m"];
 
-export function ParamToolbar({ m }: Props) {
+function ParamToolbarImpl({ m }: Props) {
     const {
         devicePixelRatio,
         dispatch,
@@ -354,3 +355,6 @@ export function ParamToolbar({ m }: Props) {
         </Flex>
     );
 }
+
+/** Memoized: re-renders only when its model group object changes (see `usePianoRollPanelModel`). */
+export const ParamToolbar = memo(ParamToolbarImpl);

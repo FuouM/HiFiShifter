@@ -4,6 +4,7 @@
  * 【为什么单独成文件】它们都是"盖在编辑面上"的东西，与画布宿主、工具栏的布局
  * 无关；放在一起也让"面板会弹出什么"可以一屏读完。
  */
+import { memo } from "react";
 import { planParamConversion } from "../paramConversion";
 import { VibratoDialog } from "../../VibratoDialog";
 import { MidiTrackSelectDialog } from "../../MidiTrackSelectDialog";
@@ -79,7 +80,7 @@ type Props = {
     >;
 };
 
-export function PanelOverlays({ m }: Props) {
+function PanelOverlaysImpl({ m }: Props) {
     const {
         canFlipParam,
         clipboardGuid,
@@ -266,3 +267,6 @@ export function PanelOverlays({ m }: Props) {
         </>
     );
 }
+
+/** Memoized: re-renders only when its model group object changes (see `usePianoRollPanelModel`). */
+export const PanelOverlays = memo(PanelOverlaysImpl);

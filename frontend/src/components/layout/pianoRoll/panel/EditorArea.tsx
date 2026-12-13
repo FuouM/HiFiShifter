@@ -7,7 +7,7 @@
  * 【ref 全部来自模型】DOM 节点由模型里的 ref 持有（内核通过同一批 ref 绘制），
  * 本文件只负责把它们摆到正确的层级上。
  */
-import React from "react";
+import React, { memo } from "react";
 import { Flex, Box } from "@radix-ui/themes";
 import { BackgroundGrid, TimeRuler } from "../../timeline";
 import { timeRulerHeightPx } from "../../timeline/rulerHeight";
@@ -95,7 +95,7 @@ type Props = {
     >;
 };
 
-export function EditorArea({ m }: Props) {
+function EditorAreaImpl({ m }: Props) {
     const {
         attachHorizontalScrollbarTrack,
         attachRulerPlayheadHead,
@@ -627,3 +627,6 @@ export function EditorArea({ m }: Props) {
         </Flex>
     );
 }
+
+/** Memoized: re-renders only when its model group object changes (see `usePianoRollPanelModel`). */
+export const EditorArea = memo(EditorAreaImpl);
