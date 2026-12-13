@@ -13,8 +13,7 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
-
-const TOKEN_CSS = join("src", "index.css");
+import { readIndexCss } from "../test/indexCssSource.ts";
 
 interface CssBlock {
     readonly selector: string;
@@ -44,7 +43,7 @@ function cssBlocks(source: string): CssBlock[] {
     return blocks;
 }
 
-const CSS = readFileSync(TOKEN_CSS, "utf8");
+const CSS = readIndexCss();
 const BLOCKS = cssBlocks(CSS);
 
 /** 菜单样式模型块（`.hs-menu` 及其元素/变体）。 */
@@ -219,7 +218,7 @@ describe("菜单样式模型不能空转", () => {
  * 注意 `:focus-visible` 本身包含 `:focus` 子串，所以要按逗号切分后**整段**比较。
  */
 test("菜单项高亮的键盘焦点用 :focus-visible 而不是 :focus", () => {
-    const blocks = cssBlocks(readFileSync(TOKEN_CSS, "utf8"));
+    const blocks = cssBlocks(readIndexCss());
     const block = blocks.find(
         (entry) =>
             entry.body.includes("--qt-menu-item-hover") &&

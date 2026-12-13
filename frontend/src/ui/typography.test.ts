@@ -11,13 +11,14 @@
  */
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { describe, expect, test } from "vitest";
+import { readIndexCss } from "../test/indexCssSource.ts";
 
 /*
  * 读 `src/index.css` 的真实文本。不用 `?raw`：vitest 把 `.css` 一律替换成
  * 空模块（已实测），因此 `?raw` 与 `import.meta.glob(query: "?raw")` 都拿不到内容。
  * 类型由同目录的 `nodeFsShim.d.ts` 提供（只声明用到的那一个函数）。
  */
-const css = readFileSync(new URL("../index.css", import.meta.url), "utf8");
+const css = readIndexCss();
 
 /** 取某个类名的规则体。 */
 function ruleBody(selector: string): string {

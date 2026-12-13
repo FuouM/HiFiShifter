@@ -1,0 +1,184 @@
+/*
+ * App additions to SoulWindow primitives (`@layer app`).
+ * Partial of `src/index.css`: imported there in a fixed order; that order is the cascade order.
+ */
+/*
+ * ── SoulWindow 迁移：本应用对 SoulWindow 原语的补充 ──────────────────────────
+ *
+ * 按 SoulWindow 的约定，应用自己的补充写在 `@layer app` 里（它排在 SoulWindow 的
+ * components / pro 之后、utilities 之前）。带 `TODO(soulwindow)` 的条目是 SoulWindow
+ * 目前缺的东西：等它进了上游，这里就删掉。
+ */
+@layer app {
+    /* AppSegmentedControl size="md"（页签行）：比表单内的 sm 高一档。 */
+    /* 轨道增益旋钮仍是 <button>（承载拖拽与悬停读数）：去掉按钮自身的底色与边框，外观全由 .daw-knob 绘制。 */
+    button.daw-knob {
+        padding: 0;
+        border: 0;
+        background: none;
+    }
+    .ds-segmented-switch.app-segmented--md {
+        height: var(--sw-control-h, 28px);
+    }
+    /* AppNumberField 用 SoulWindow 的 `.sw-spin`：宽度由组件给（默认铺满控件列），
+       输入框仍是 type="number"（保留数字键盘与原生取值语义），因此藏起浏览器自带的
+       上下箭头 —— 上下按钮由 `.sw-spin-btns` 提供。 */
+    /* SoulWindow 滑块（`AppSlider`，对应 `.daw-range`）：4px 扁平凹槽 + 8px 宽方形滑块头。
+     * 只改外观变量与装饰：可见滑块头仍在 `DECORATION_BOX_PX` 的盒高之内（size 2 为 16px、
+     * size 1 为 13px），焦点环仍由 `.hs-slider-box` 那条规则叠在 `--slider-thumb-box-shadow` 上。 */
+    .rt-SliderRoot.app-slider {
+        --slider-track-size: 4px;
+        --slider-thumb-size: 8px;
+    }
+    .app-slider .rt-SliderTrack {
+        background: var(--sys-window-bg);
+        border-radius: 0;
+        box-shadow: inset 0 0 0 1px var(--sys-border-dark);
+    }
+    .app-slider .rt-SliderRange {
+        background: var(--sys-highlight-bg);
+        border-radius: 0;
+        box-shadow: none;
+    }
+    .app-slider .rt-SliderThumb {
+        --slider-thumb-box-shadow: inset 0 0 0 1px var(--sys-button-border);
+    }
+    .app-slider .rt-SliderThumb::after {
+        inset: -4px 0;
+        background: var(--sys-button-bg);
+        border-radius: 0;
+    }
+    .rt-SliderRoot.rt-r-size-1.app-slider .rt-SliderThumb::after {
+        inset: -2px 0;
+    }
+    .app-slider .rt-SliderThumb[data-disabled]::after {
+        background: var(--sys-control-bg);
+    }
+    /* SoulWindow 文本框（对应 `.input-field`）：Radix TextField / TextArea 的 surface 变体
+     * 改成窗口底色 + 1px 按钮边框 + 2px 圆角，聚焦时边框换成焦点色。只改外观；
+     * 焦点环（outline）仍由上方未分层的 `.rt-TextFieldRoot:focus-within` 规则着色。 */
+    .rt-TextFieldRoot.rt-variant-surface {
+        --text-field-border-radius: var(--sw-radius-1, 2px);
+        background-color: var(--sys-window-bg);
+        box-shadow: inset 0 0 0 1px var(--sys-button-border);
+        color: var(--sys-window-text);
+    }
+    .rt-TextAreaRoot.rt-variant-surface {
+        background-color: var(--sys-window-bg);
+        box-shadow: inset 0 0 0 1px var(--sys-button-border);
+        color: var(--sys-window-text);
+    }
+    :is(.rt-TextFieldRoot, .rt-TextAreaRoot).rt-variant-surface:focus-within {
+        box-shadow: inset 0 0 0 1px var(--sys-border-focus);
+    }
+    :is(.rt-TextFieldRoot, .rt-TextAreaRoot).rt-variant-surface:has(:disabled) {
+        background-color: var(--sys-button-disabled-bg);
+        box-shadow: inset 0 0 0 1px var(--sys-button-disabled-border);
+        color: var(--sys-button-disabled-text);
+    }
+    /* SoulWindow 滚动条与分隔线：Radix ScrollArea 的轨道 / 滑块与 Separator 取系统令牌，方角。 */
+    .rt-ScrollAreaScrollbar {
+        background-color: var(--sys-scrollbar-track);
+        border-radius: 0;
+    }
+    .rt-ScrollAreaThumb {
+        background-color: var(--sys-scrollbar-thumb);
+    }
+    .rt-ScrollAreaThumb:hover {
+        background-color: var(--sys-scrollbar-thumb-hover);
+    }
+    .rt-Separator {
+        background-color: var(--sys-border-medium);
+    }
+    /* 仍直接使用 Radix `Button` / `IconButton` 的少数调用点（对话框里的小按钮、文件浏览器
+     * 与快捷键表的图标按钮）：外观对齐 `.win-button`。实心变体 = 主按钮，ghost = 无底无边、
+     * 悬停才出现（`.daw-btn-ghost`），红色 = `.daw-btn-err`。只改颜色与形状，尺寸不动。 */
+    .rt-BaseButton:is(
+        .rt-variant-soft,
+        .rt-variant-surface,
+        .rt-variant-outline,
+        .rt-variant-classic
+    ) {
+        background-color: var(--sys-button-bg);
+        color: var(--sys-control-text);
+        box-shadow: inset 0 0 0 1px var(--sys-button-border);
+        border-radius: 0;
+    }
+    .rt-BaseButton.rt-variant-solid {
+        background-color: var(--sys-button-primary-bg);
+        color: var(--sys-highlight-text);
+        box-shadow: inset 0 0 0 1px var(--sys-button-primary-border);
+        border-radius: 0;
+    }
+    .rt-BaseButton.rt-variant-ghost {
+        color: var(--sys-control-text);
+        border-radius: 0;
+    }
+    .rt-BaseButton:not(.rt-variant-solid):not(:disabled, [data-disabled]):hover {
+        background-color: var(--sys-button-hover);
+        box-shadow: inset 0 0 0 1px var(--sys-border-focus);
+    }
+    .rt-BaseButton.rt-variant-solid:not(:disabled, [data-disabled]):hover {
+        background-color: var(--sys-button-primary-hover);
+    }
+    .rt-BaseButton[data-accent-color="red"]:not(.rt-variant-solid):not(:disabled, [data-disabled]) {
+        background-color: var(--sw-err-bg);
+        color: var(--sw-err);
+        box-shadow: inset 0 0 0 1px var(--sw-err);
+    }
+    .rt-BaseButton:is(:disabled, [data-disabled]):not(.rt-variant-ghost) {
+        background-color: var(--sys-button-disabled-bg);
+        color: var(--sys-button-disabled-text);
+        box-shadow: inset 0 0 0 1px var(--sys-button-disabled-border);
+    }
+    .rt-BaseButton.rt-variant-ghost:is(:disabled, [data-disabled]) {
+        color: var(--sys-button-disabled-text);
+    }
+    .sw-spin.app-number-field .sw-spin-input {
+        appearance: textfield;
+        padding: 0 4px;
+    }
+    .sw-spin.app-number-field .sw-spin-input::-webkit-inner-spin-button,
+    .sw-spin.app-number-field .sw-spin-input::-webkit-outer-spin-button {
+        appearance: none;
+        margin: 0;
+    }
+}
+
+@layer app {
+    /* 命中面积：`--qt-hit-min` 在桌面是紧凑控件高度，在触摸形态是 44px（见度量令牌）。
+       按钮本身的高度仍来自 SoulWindow 的 `--sw-control-h` / `--sw-icon-btn`。 */
+    .app-button {
+        min-height: var(--qt-hit-min);
+    }
+    .app-icon-button {
+        min-width: var(--qt-hit-min);
+        min-height: var(--qt-hit-min);
+    }
+
+    /* TODO(soulwindow): 中性的"按下"切换态（WinForms 的 CheckBox Appearance=Button）。
+       `.active` 是强调色实心，表达的是"已启用的开关"；不带强调色的激活图标按钮用这一档。 */
+    .app-icon-button--pressed {
+        background-color: var(--sys-button-active);
+        border-color: var(--sys-button-border);
+    }
+
+    /* 带右键菜单提示的图标按钮：图标居中，右下角一枚小三角。 */
+    .app-icon-button__caret-host {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 15px;
+        height: 15px;
+    }
+    .app-icon-button__caret {
+        position: absolute;
+        right: -1px;
+        bottom: -1px;
+        display: flex;
+        width: 6px;
+        height: 6px;
+        opacity: 0.7;
+    }
+}

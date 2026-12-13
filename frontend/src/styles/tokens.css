@@ -1,0 +1,716 @@
+/*
+ * Qt-like design tokens (dark/light), base element styles, focus rings and scrollbars.
+ * Partial of `src/index.css`: imported there in a fixed order; that order is the cascade order.
+ */
+/*
+  Qt-like design tokens as CSS variables.
+  - Dark uses the legacy Qt hex colors.
+  - Light derives from Radix Theme tokens to avoid inventing a new palette.
+*/
+
+.qt-theme.dark,
+:root[data-theme="dark"] {
+    --qt-window: var(--sys-control-bg, #353535);
+    --qt-base: var(--sys-window-bg, #2d2d2d);
+    --qt-panel: var(--sys-window-bg, #2a2a2a);
+    --qt-surface: var(--sys-button-bg, #404040);
+    --qt-clip-bg: #343434;
+    --qt-clip-border: rgba(255, 255, 255, 0.14);
+    /* Clip 是明亮色块，选中描边一律深色实线（半透明白在彩色块上发灰） */
+    --qt-clip-selected-border: rgba(24, 28, 35, 0.95);
+    --qt-text: var(--sys-text-primary, #d0d0d0);
+    --qt-text-muted: var(--sys-text-muted, #909090);
+    --qt-highlight: var(--sys-highlight-bg, #3b82f6);
+    --qt-playhead: var(--tl-playhead, #f05a5a);
+    --qt-button: var(--sys-button-bg, #3d3d3d);
+    --qt-button-hover: var(--sys-button-hover, #484848);
+    --qt-border: var(--sys-border-dark, #505050);
+    --qt-hover: var(--sys-hover-bg, #484848);
+    /* 上下文菜单的项级语义色（表面与结构见下方「上下文菜单样式模型」块）。
+       与 `--qt-hover` / `--qt-button-hover` 分开，是因为后两者当前**恰好同值**
+       却语义不同：菜单的悬停底色不该随按钮的悬停底色一起改。 */
+    --qt-menu-item-hover: var(--qt-hover, #484848);
+    /* SoulWindow 菜单的高亮项：系统高亮底色 + 反白文字（`.daw-menu-item` 同款）。 */
+    --qt-menu-item-highlight: var(--sys-highlight-bg, #3b82f6);
+    --qt-menu-item-highlight-text: var(--sys-highlight-text, #ffffff);
+    --qt-menu-item-active: var(--qt-highlight, #3b82f6);
+    --qt-menu-item-disabled: var(--qt-text-muted, #909090);
+    --qt-danger-bg: var(--ds-danger-bg, #4a1a1a);
+    --qt-danger-text: var(--ds-danger-text, #fca5a5);
+    --qt-danger-border: var(--ds-danger-border, #ef4444);
+    --qt-warning-bg: var(--sw-warn-bg, #3d2a0a);
+    --qt-warning-text: var(--ds-partial-text, #fcd34d);
+    --qt-warning-border: var(--ds-partial-border, #f59e0b);
+    /* 成功 / 信息：与 danger/warning 同构的第三、四组语义色。
+       此前"成功"只能写死 `text-green-600`、"处理中"只能写死 `text-blue-600` ——
+       于是这两类状态在浅色主题下要么对比度不足、要么和强调色打架，而且
+       主题定制（AppearanceWindow）完全管不到它们。 */
+    --qt-success-bg: var(--sw-ok-bg, #14351f);
+    --qt-success-text: var(--ds-status-fresh-text, #86efac);
+    --qt-success-border: var(--sys-success-accent, #22c55e);
+    --qt-info-bg: #10243d;
+    --qt-info-text: #93c5fd;
+    --qt-info-border: #3b82f6;
+    /* 画布区（时间线轨道/参数编辑器）比 chrome 区（window/panel）深一档，
+       让工具栏/标尺/画布靠明度而不是仅靠 1px 细线分区 */
+    --qt-graph-bg: var(--tl-bg, #1f1f1f);
+    /* 半透明白：在泳道和彩色 clip 上都呈同色调细线，
+       不会在波形上切出生硬的条纹 */
+    --qt-graph-grid-strong: rgba(255, 255, 255, 0.22);
+    --qt-graph-grid-weak: rgba(255, 255, 255, 0.1);
+    --qt-scrollbar-thumb: var(--sys-scrollbar-thumb, #555555);
+    /* 此前 tailwind.config.js 映射了这个 token 但 CSS 从未定义它，
+       `scrollbar-thumb-hover:` 类因此静默失效。补上定义而不是删掉映射：
+       hover 是滚动条唯一的价格反馈。 */
+    --qt-scrollbar-thumb-hover: var(--sys-scrollbar-thumb-hover, #6b6b6b);
+    /* 强调色的语义别名。此前两处 `text-qt-accent` 因为无此 token 而取不到颜色。
+       注意这只是一个"就近声明"：真正能正确求值的位置在下方 `.radix-themes` 规则
+       （本令牌引用了 `--accent-9`，必须在拥有该变量的元素上声明）。 */
+    --qt-accent: var(--sys-highlight-bg, var(--accent-9, var(--qt-highlight)));
+    /* 强调色的**底色档**与**文字档**：`--qt-accent` 是强调色的中间档（accent-9），
+       不适合当文字色（偏暗）也不适合当大面积底色（偏亮）。这两条把"强调色的
+       低对比底"与"高对比文字"显式命名，替代直接写 `var(--accent-3)` /
+       `var(--accent-12)` —— 后者是 Radix 内部变量，不表达语义且不随主题令牌走。 */
+    --qt-accent-subtle: var(--accent-3, var(--qt-subtle-2));
+    --qt-accent-text: var(--accent-12, var(--qt-text));
+    --qt-overlay: var(--sw-backdrop, rgba(0, 0, 0, 0.35));
+    --qt-divider: rgba(255, 255, 255, 0.04);
+    --qt-subtle-1: rgba(255, 255, 255, 0.025);
+    --qt-subtle-2: rgba(255, 255, 255, 0.045);
+    --qt-subtle-3: rgba(255, 255, 255, 0.07);
+    --qt-subtle-hover: rgba(255, 255, 255, 0.04);
+    --qt-meter-rail: #2a2a2a;
+    --qt-meter-well: #1d1d1d;
+    /* 吸附竖线高亮：按吸附目标类型区分颜色 */
+    --qt-snap-grid: #3b82f6;
+    --qt-snap-clip: #f59e0b;
+    --qt-snap-offset: #ec4899;
+    --qt-snap-source: #a855f7;
+    --qt-snap-selection: #22d3ee;
+    --qt-snap-cursor: #f05a5a;
+    --qt-snap-sample: #94a3b8;
+    --qt-snap-loop: #22c55e;
+    --qt-snap-origin: #fb7185;
+}
+
+.qt-theme.light,
+:root[data-theme="light"] {
+    --qt-window: var(--sys-control-bg, #f2f3f6);
+    --qt-base: var(--sys-window-bg, #ebedf1);
+    --qt-panel: var(--sys-window-bg, #f8f9fb);
+    --qt-surface: var(--sys-button-bg, #e1e4ea);
+    --qt-clip-bg: #dde1e8;
+    --qt-clip-border: rgba(32, 38, 52, 0.18);
+    --qt-clip-selected-border: rgba(24, 28, 35, 0.95);
+    --qt-text: var(--sys-text-primary, #1f232b);
+    --qt-text-muted: var(--sys-text-muted, #666d79);
+    --qt-highlight: var(--sys-highlight-bg, #4b68d1);
+    --qt-playhead: var(--tl-playhead, #de4f5d);
+    --qt-button: var(--sys-button-bg, #e3e6ec);
+    --qt-button-hover: var(--sys-button-hover, #d7dbe4);
+    --qt-border: var(--sys-border-dark, #b8bdc9);
+    --qt-hover: var(--sys-hover-bg, #dde1e8);
+    /* 上下文菜单的项级语义色（见深色主题同名令牌的说明）。 */
+    --qt-menu-item-hover: var(--qt-hover, #dde1e8);
+    /* SoulWindow 菜单的高亮项：系统高亮底色 + 反白文字（`.daw-menu-item` 同款）。 */
+    --qt-menu-item-highlight: var(--sys-highlight-bg, #4b68d1);
+    --qt-menu-item-highlight-text: var(--sys-highlight-text, #ffffff);
+    --qt-menu-item-active: var(--qt-highlight, #4b68d1);
+    --qt-menu-item-disabled: var(--qt-text-muted, #666d79);
+    --qt-danger-bg: var(--ds-danger-bg, #ffe6ea);
+    --qt-danger-text: var(--ds-danger-text, #b53a49);
+    --qt-danger-border: var(--ds-danger-border, #df6674);
+    --qt-warning-bg: var(--sw-warn-bg, #fff1dc);
+    --qt-warning-text: var(--ds-partial-text, #9b5f13);
+    --qt-warning-border: var(--ds-partial-border, #d59140);
+    --qt-success-bg: var(--sw-ok-bg, #e2f7e8);
+    --qt-success-text: var(--ds-status-fresh-text, #1f6b3a);
+    --qt-success-border: var(--sys-success-accent, #4aa96c);
+    --qt-info-bg: #e4eefc;
+    --qt-info-text: #2a5aa8;
+    --qt-info-border: #6d9bd8;
+    --qt-graph-bg: var(--tl-bg, #edf0f5);
+    /* 半透明蓝灰：在泳道上与旧实色等效，在 clip 色块/波形上则化为
+       同色调的细线，不再切出高对比条纹 */
+    --qt-graph-grid-strong: rgba(74, 88, 112, 0.55);
+    --qt-graph-grid-weak: rgba(74, 88, 112, 0.3);
+    --qt-scrollbar-thumb: var(--sys-scrollbar-thumb, #b4bac7);
+    --qt-scrollbar-thumb-hover: var(--sys-scrollbar-thumb-hover, #9aa1b1);
+    --qt-accent: var(--sys-highlight-bg, var(--accent-9, var(--qt-highlight)));
+    /* 强调色的**底色档**与**文字档**：`--qt-accent` 是强调色的中间档（accent-9），
+       不适合当文字色（偏暗）也不适合当大面积底色（偏亮）。这两条把"强调色的
+       低对比底"与"高对比文字"显式命名，替代直接写 `var(--accent-3)` /
+       `var(--accent-12)` —— 后者是 Radix 内部变量，不表达语义且不随主题令牌走。 */
+    --qt-accent-subtle: var(--accent-3, var(--qt-subtle-2));
+    --qt-accent-text: var(--accent-12, var(--qt-text));
+    --qt-overlay: var(--sw-backdrop, rgba(20, 24, 32, 0.22));
+    --qt-divider: rgba(32, 38, 52, 0.1);
+    --qt-subtle-1: rgba(28, 36, 52, 0.025);
+    --qt-subtle-2: rgba(28, 36, 52, 0.04);
+    --qt-subtle-3: rgba(28, 36, 52, 0.06);
+    --qt-subtle-hover: rgba(28, 36, 52, 0.04);
+    --qt-meter-rail: #d6dbe5;
+    --qt-meter-well: #c8ceda;
+    /* 吸附竖线高亮：按吸附目标类型区分颜色（浅色主题取更深的可读色） */
+    --qt-snap-grid: #2563eb;
+    --qt-snap-clip: #d97706;
+    --qt-snap-offset: #db2777;
+    --qt-snap-source: #9333ea;
+    --qt-snap-selection: #0891b2;
+    --qt-snap-cursor: #de4f5d;
+    --qt-snap-sample: #64748b;
+    --qt-snap-loop: #16a34a;
+    --qt-snap-origin: #be123c;
+}
+
+/*
+ * 派生令牌（值引用其它自定义属性）的**求值作用域**。
+ *
+ * 【为什么必须单独声明在 `.radix-themes` 上】自定义属性在**声明它的元素**上求值，
+ * 不是在"使用它的元素"上求值。`--qt-accent: var(--accent-9)` 写在 `:root`/`<html>`
+ * 时，`<html>` 上并没有 `--accent-9`（Radix 只把它定义在 `.radix-themes` 元素上，
+ * 见 @radix-ui/themes 的 `.radix-themes:where(.accent-*)` 规则），于是这个自定义属性
+ * 计算为**无效值**，并被后代按无效值继承 —— 用到它的声明（`background: var(--qt-accent)`）
+ * 随之整条失效，回落到初始值 `transparent`。
+ *
+ * 应用外壳恰好还有一个"更近"的声明（外壳元素同时带 `.qt-theme` 与 `.radix-themes`），
+ * 因此外壳内看起来一切正常；而 **Dialog / Select / Tooltip / 右键菜单等 Radix portal
+ * 的内容挂在 `<body>` 下**，Radix 只把 `radix-themes` 类挂到 portal 包裹层（不带本应用
+ * 的 `qt-theme`），拿到的就是无效值：
+ *   - 导出进度条的**填充条**一直不可见（`bg-qt-accent`，它也是全仓唯一的 ProgressBar，
+ *     且唯一使用点就在对话框里）—— 用户报告的"进度条不更新"；
+ *   - `AboutDialog` 的链接色（`text-qt-accent`）、`SegmentedControl` 的激活底色
+ *     在对话框内同样失效（在面板里正常）。
+ *
+ * 声明在 `.radix-themes` 上即可一次覆盖外壳与所有 portal；两处 `.qt-theme.*` / `:root`
+ * 上的声明保留为"就近值 + fallback"，供不在 Radix 主题内的元素兜底。
+ *
+ * 【同类前科】`--default-font-family` 被 Radix 在 `.radix-themes` 上遮蔽过
+ * （见 `AppThemeProvider` 的注释）——同一个陷阱的另一个实例。
+ *
+ * 【防回归】`src/ui/designSystemGates.test.ts` 有一条门禁：任何"值引用其它自定义属性"
+ * 的 `--qt-*` 令牌，必须声明在本规则的选择器下，或自带 fallback。
+ */
+.radix-themes {
+    --qt-accent: var(--sys-highlight-bg, var(--accent-9, var(--qt-highlight)));
+    /* 强调色的**底色档**与**文字档**：`--qt-accent` 是强调色的中间档（accent-9），
+       不适合当文字色（偏暗）也不适合当大面积底色（偏亮）。这两条把"强调色的
+       低对比底"与"高对比文字"显式命名，替代直接写 `var(--accent-3)` /
+       `var(--accent-12)` —— 后者是 Radix 内部变量，不表达语义且不随主题令牌走。 */
+    --qt-accent-subtle: var(--accent-3, var(--qt-subtle-2));
+    --qt-accent-text: var(--accent-12, var(--qt-text));
+    --qt-focus-ring: var(--sw-focus-ring, var(--accent-9, #3b82f6));
+}
+
+:root {
+    --qt-font-family: "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    --default-font-family: var(--qt-font-family);
+    font-family: var(--qt-font-family);
+}
+
+/*
+ * 度量令牌（design tokens）。
+ *
+ * 【为什么单独成层】颜色令牌（--qt-* 色值）解决主题，度量令牌解决
+ * "同一个语义在不同文件里各写各的数字"。此前 chrome 条有 6 种高度
+ * （20/24/26/28/32/48）、图标有 9 种尺寸（4/6/7/8/9/10/12/14/15）、
+ * 设置行标签宽度有 12 个魔法值 —— 全部靠作者纪律维持，不靠机制。
+ *
+ * 本层与颜色层同级（挂在 `:root`，不做主题分支：度量不分明暗），
+ * 但**优先级更高**：新增/修改的样式一律取令牌值，禁止再写裸 px。
+ * 旧代码不强制一次性迁移，被触及时就地迁移即可（避免巨型 diff）。
+ *
+ * 前缀沿用 `--qt-*`：颜色令牌名已被用户导出的自定义主题 JSON 持久化
+ * （`QT_COLOR_TOKENS`），前缀不可更换，度量令牌与它们并列最自然。
+ */
+:root {
+    /* 空间阶梯：单一 4px 栅格。避免 3/4/5px 混用时按控件开关产生的 off-by-one */
+    --qt-space-0: 0px;
+    --qt-space-1: 2px;
+    --qt-space-2: 4px;
+    --qt-space-3: 6px;
+    --qt-space-4: 8px;
+    --qt-space-5: 12px;
+    --qt-space-6: 16px;
+    --qt-space-7: 24px;
+
+    /* 控件高度：三档。桌面端 chrome 只用前两档 */
+    --qt-ctl-sm: 20px; /* 紧凑面板：文件浏览器 / Notebook 工具栏 */
+    --qt-ctl-md: 24px; /* 主工具栏按钮、对话框按钮（对齐 Radix size="1"） */
+    --qt-ctl-lg: 32px; /* 菜单栏 / ActionBar 容器高 */
+
+    /*
+     * 滚动条让位：内容与滚动条槽位之间的呼吸（槽位本身由 `scrollbar-gutter`
+     * 预留，实测 10px）。见 `.hs-scroll-y` 的说明 —— 此前全仓 51 个滚动容器里
+     * 只有 2 个有右侧留白，内容右缘紧贴滑块，用户报的"右侧很挤"即此。
+     */
+    --qt-scrollbar-gutter: 8px;
+
+    /* chrome 条高度：与上面的控件高度解耦（条要容纳 1px 边框与内边距） */
+    /* 最小命中面积（WCAG 2.5.5 的下限 = 44px）。桌面取紧凑控件高度；
+     * 触摸形态在下面覆写成 44（见 `html[data-input="touch"]` 的同一段）。 */
+    --qt-hit-min: var(--qt-ctl-sm, 20px);
+    --qt-bar-title: 28px; /* 浮动窗标题栏 */
+    --qt-bar-compact: 26px; /* PanelToolbar / dock 标签栏 */
+    --qt-bar-main: 32px; /* MenuBar / ActionBar / PianoRoll 头部 */
+    --qt-bar-status: 24px; /* 状态栏 */
+
+    /* 圆角：三档 + 一档药丸，**全部由外观设置的「圆角风格」推导**。
+     *
+     * 【为什么不是像素】上一版这里是写死的 4/6/10px，且**一个消费者都没有** ——
+     * 需要圆角的地方各自写 px（对话框 10px、菜单项 7px、提示与参数胶囊 6px），
+     * 于是"圆角风格"只影响 Radix 自己的控件，应用自己的表面（对话框、菜单、
+     * 参数编辑器工具栏的参数胶囊、停靠浮窗…）完全不跟随。用户报告的
+     * "参数编辑器工具栏的参数胶囊没有适配圆角风格"就是其中一处。
+     *
+     * 【取值口径】按 Radix 的标尺分档，语义与它的同名控件对齐：
+     *   sm   = --radius-2 → 小控件 / 标签 / 菜单项 / 提示
+     *   md   = --radius-3 → 卡片 / 列表行 / 分段控件底
+     *   lg   = --radius-5 → 对话框 / 浮窗 / 弹出层容器
+     *   pill = max(--radius-2, --radius-full) → 药丸型控件（与 Radix 分段控件同一公式：
+     *          "全圆"档下才真的变胶囊）
+     * 中档下依次是 4 / 6 / 12 / 4px。
+     *
+     * 【fallback 与求值位置】自定义属性在**声明处**求值：写在 `:root` 上就用
+     * `<html>` 的变量求值。`AppThemeProvider` 会把 `data-radius` 写到 `<html>`，
+     * 因此 Radix 的 `[data-radius]` 标尺在文档根上成立、这里能正确解析；
+     * 三个 fallback 是给"没有该属性"的环境（jsdom、独立测试）兜底为**中档**像素，
+     * 而不是让圆角塌成 0。`--scaling` 同理必须先给值，否则 Radix 的
+     * `calc(px * var(--scaling) * var(--radius-factor))` 整档失效。 */
+    --scaling: 1;
+    --qt-radius-sm: var(--radius-2, 4px);
+    --qt-radius-md: var(--radius-3, 6px);
+    --qt-radius-lg: var(--radius-5, 12px);
+    --qt-radius-pill: max(var(--radius-2, 4px), var(--radius-full, 0px));
+
+    /*
+     * 字号阶梯：统一为 px 绝对量，终结 text-xs（0.7rem = 11.2px）≠ text-[11px] 的双轨。
+     *
+     * 【为什么上限拉到 20px】上一版阶梯最高只到 13px，容不下"标题"这个角色 ——
+     * 于是对话框标题被压到 13px，反而比 14px 的正文标签还小（层级倒挂）。
+     * 阶梯必须覆盖全部角色，否则作者只能拿最接近的数值凑。
+     *
+     * 【为什么下探到 9px】标尺旗帜、时间轴/钢琴卷帘角标这一档确实是 9px ——
+     * 它们此前散落成 9 处 `text-[9px]` 字面量，而 9px 与 10px 在"旗帜贴着刻度线
+     * 对齐"的语境里是两个不同的设计意图（见 TimeRuler 里"与变化点旗帜同款尺寸"
+     * 的注释），不能就近归并。把它命名出来，是为了让**这一档只在这里被决定**：
+     * 门禁禁止任何裸 `text-[Npx]`，下一档要加就得改这个文件。
+     */
+    --qt-fs-3xs: 9px;
+    --qt-fs-micro: 10px;
+    --qt-fs-xs: 11px;
+    --qt-fs-sm: 12px;
+    --qt-fs-md: 13px;
+    --qt-fs-lg: 15px;
+    --qt-fs-xl: 17px;
+    --qt-fs-2xl: 20px;
+
+    /*
+     * 行高阶梯：与字号成对使用。此前各处要么不写行高（继承，随上下文跳变），
+     * 要么写死 20px（与 11px 字搭配时过于松散）。
+     */
+    --qt-lh-tight: 16px;
+    --qt-lh-base: 18px;
+    --qt-lh-relaxed: 20px;
+    --qt-lh-display: 26px;
+
+    /* 图标尺寸：由 AppIconButton 等原语注入，禁止调用方再写 width="15" */
+    --qt-icon-sm: 12px;
+    --qt-icon-md: 14px;
+    --qt-icon-lg: 15px;
+
+    /*
+     * 上下文菜单的度量（样式见下方「上下文菜单样式模型」块）。
+     *
+     * 【最小宽度为什么必须成令牌】统一前有 140 / 190 / 200 / 220 / 248 五档 ——
+     * 同一个"右键弹出的菜单"在不同位置宽度不同，用户看到的是不稳定。现在只有
+     * 一档；需要更宽的表单型菜单（如倍率编辑器）显式给 `width`，而不是把最小
+     * 宽度调大。
+     *
+     * 【最大高度 = 视口预算，不是视口的一个比例】曾经是 `60vh`，那是"菜单最多
+     * 占屏幕六成"的观感约定，与"这张菜单到底放不放得下"无关：900px 高的窗口里
+     * 60vh = 540px，而多选音频块时的右键菜单实测 574px —— 差 34px 就开始滚，
+     * 哪怕视口还剩 360px 没用上。用户看到的是"多选时菜单总是有滚动条，无论空间
+     * 够不够"。
+     *
+     * 现在的判据只有一条：菜单最多和视口一样高（两侧各留一个 EDGE_GAP）。真装
+     * 不下时（矮窗口、超长 Take 列表）才滚动，而滚动由两条提示行承担。
+     *
+     * 【为什么是 100vh 而不是 dvh】夹紧用的是 `window.innerHeight`，两者必须是
+     * 同一个口径，否则"夹到贴边"和 max-height 会差出一条地址栏。
+     *
+     * 【阴影为什么是字面量】它就是 Tailwind `shadow-lg` 的既有取值（两条投影
+     * 叠加）。收进令牌只是让"菜单阴影"有一个可改的地方，观感与统一前完全一致。
+     */
+    --qt-menu-min-w: 190px;
+    /* 必须等于 `components/appTooltipPosition.ts` 的 EDGE_GAP：菜单与气泡的
+       "贴边距离"是同一件事，两处各写一个数就会在窗口边缘露出 3px 差异。 */
+    --qt-menu-edge-gap: 8px;
+    --qt-menu-max-h: calc(100vh - var(--qt-menu-edge-gap) * 2);
+    /* SoulWindow 移植：取 `--sw-menu-shadow`，没有 SoulWindow 令牌时退回原来的 Tailwind 取值。 */
+    --qt-menu-shadow: var(
+        --sw-menu-shadow,
+        0 10px 15px -3px rgb(0 0 0 / 0.1),
+        0 4px 6px -4px rgb(0 0 0 / 0.1)
+    );
+    /* 项高复用控件高度：菜单项与工具栏按钮同高，菜单与周围 chrome 的行距才对齐 */
+    /* SoulWindow 移植：项高取 `--sw-menu-item-h`（22px，与 `.daw-menu-item` 同高）；
+       触摸形态在后面仍覆写成 44px。 */
+    --qt-menu-item-h: var(--sw-menu-item-h, var(--qt-ctl-md, 24px));
+    /* 前导图标列宽：有图标才占位，保证"有的项有图标、有的没有"时文字仍左对齐 */
+    --qt-menu-icon-w: 16px;
+    /* 提示行高度：18px ≈ 0.75 个菜单项 —— 够画出渐变与箭头，又不至于让一张
+       10 项的菜单被吃掉两行。触摸形态覆写成 28px（手指按不准 18px）。 */
+    --qt-menu-scroll-hint-h: 18px;
+
+    /*
+     * 层级阶梯。原来是 index.css 里一段注释约定 + 各处的 z-[999]/z-[9999]
+     * 字面量，实测已漂移（EditContextMenu / DockTabMenu 用 z-[9999]，
+     * 反而高过对话框层）。现在把约定变成可引用的量。
+     *
+     * 高 → 低：
+     *   tooltip       2147483647
+     *   全屏选择菜单    9999
+     *   模态弹窗       1000
+     *   右键/上下文菜单 999   ← 必须低于弹窗：弹窗打开时不应被菜单盖住
+     *   工具栏浮层     600
+     *   常驻面板       500   ← 「操作记录」等
+     *   时间轴瞬态     ≤60
+     */
+    --qt-z-transient: 60;
+    --qt-z-panel: 500;
+    --qt-z-popover: 600;
+    --qt-z-menu: 999;
+    --qt-z-dialog: 1000;
+    --qt-z-fullscreen: 9999;
+
+    /* 焦点环：键盘可达性的唯一视觉凭据（见下方 :focus-visible 规则） */
+    --qt-focus-ring: var(--sw-focus-ring, var(--accent-9, #3b82f6));
+    --qt-focus-ring-width: 2px;
+
+    /* 动效时长 */
+    --qt-dur-fast: 0.12s;
+    --qt-dur-mid: 0.18s;
+}
+
+:root[data-theme="dark"] {
+    color-scheme: dark;
+}
+
+:root[data-theme="light"] {
+    color-scheme: light;
+}
+
+html,
+body,
+#root {
+    margin: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden; /* Prevent scrolling on body */
+}
+
+/*
+ * DAW-style interaction baseline: the app itself is not selectable text.
+ * This is especially important on Linux/WebKitGTK, where `selectstart`
+ * suppression alone does not always stop mouse-drag text selection.
+ * Editable controls and explicit `data-hs-selectable` surfaces opt back in.
+ */
+html,
+body,
+#root,
+body * {
+    -webkit-user-select: none;
+    user-select: none;
+}
+
+body input,
+body textarea,
+body select,
+body [contenteditable="true"],
+/* 可编辑区域的**内容**同样要可选中：文本都在 <p>/<li>/<td> 里，只放开
+   contenteditable 根节点本身，等于让整篇可编辑文本落在 user-select:none 上。 */
+body [contenteditable="true"] *,
+body [data-hs-selectable="true"],
+body [data-hs-selectable="true"] * {
+    -webkit-user-select: text;
+    user-select: text;
+}
+
+body {
+    background: var(--qt-window, #353535);
+    color: var(--qt-text, #cccccc);
+    font-family: var(--qt-font-family);
+}
+
+/*
+ * 「这个表面自己实现拖拽」的显式声明。
+ *
+ * 触摸设备上，浏览器默认会把一次手指拖动解释成页面滚动 / 捏合，并在它接管手势
+ * 的那一刻给元素派发 `pointercancel` —— 自定义拖拽因此会**中途静默中断**，
+ * 表现为"拖到一半就不动了"。`touch-action: none` 把该元素的手势所有权收回来。
+ *
+ * 【为什么必须是"逐个显式声明"而不是全局 `*`】
+ * 设成 `none` 的表面同时也失去了原生的单指滚动。`PianoRollPanel.tsx` 的滚动容器
+ * 就因此**刻意不设**（见那里的注释）：一旦连滚动容器也设成 `none`，单指滚动整个
+ * 面板就废了。所以正确的默认是"不设"，由真正实现拖拽的能力层（滑块 / 分隔条 /
+ * 画布 / 按住重复的按钮）显式登记。
+ *
+ * 【为什么下拉与数值框不登记】它们只有点按与滚轮，没有拖拽手势；设成 `none` 只会
+ * 让"从控件上起手滑动"不再能滚动面板，没有任何收益。
+ *
+ * 【为什么用工具类而不是 Tailwind 的 `touch-none`】
+ * 与上面的 `-webkit-user-select` 同一考虑：这是**行为**约定，需要一段 rationale
+ * 与唯一的定义处；散落的 `touch-none` 会让"为什么这里要设"无从追溯。
+ */
+.hs-touch-none {
+    touch-action: none;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+button,
+input,
+select,
+textarea {
+    font-family: inherit;
+}
+
+/*
+ * 焦点可见性。
+ *
+ * 【曾经的做法与它的问题】此前这里无条件移除 focus-visible 的 outline 与
+ * box-shadow，但没有提供任何替代品 —— 全应用只剩 4 处裸 input 有自绘焦点环，
+ * 因此 **Tab 键走遍界面，任何控件都不显示焦点**。这是桌面端应用的硬伤：
+ * 键盘用户完全失去位置感。而当时代码库普遍存在的"hover 变色"不能替代它，
+ * 因为悬停与焦点是两个独立通道。
+ *
+ * 【现在的做法】统一给一个高对比焦点环：实心按钮用 2px 外偏移避免与底色粘连，
+ * 其余控件 1px 偏移。焦点环取 `--accent-9`（跟随用户的强调色设置），
+ * 与 `.param-pill` / `.qt-range` 等既有强调色用法一致。
+ *
+ * 仅在 `:focus-visible` 触发（键盘导航），鼠标点击不会画出焦点环，
+ * 因此不影响现有的点按手感。第三方控件只要不显式移除 outline，即自动继承。
+ *
+ * 【为什么 Radix 的输入内层要单独排除】`input` / `textarea` 这两个通用选择器同样
+ * 命中 Radix 文本字段与多行文本的**内层**元素（`.rt-TextFieldInput` /
+ * `.rt-TextAreaInput`）。而 Radix 已经把环画在**外层容器**上
+ * （`.rt-TextFieldRoot:focus-within`，内嵌 2px）—— 两者叠加，带插槽的搜索框会同时
+ * 出现两个环：一个套住整块（对），另一个只套住中间那段输入（错，看起来就是
+ * "输入框那一段的高亮明显更粗"）。带插槽的字段是**一个**控件，环由外层表达。
+ */
+:where(
+    button,
+    [role="button"],
+    [role="tab"],
+    a[href],
+    summary,
+    input,
+    textarea,
+    select
+):focus-visible,
+.rt-BaseButton:focus-visible,
+.rt-SelectTrigger:focus-visible {
+    outline: var(--qt-focus-ring-width) solid var(--qt-focus-ring);
+    outline-offset: 1px;
+}
+
+/* Radix 字段的内层不画自己的环：外层容器已经画了（见上）。 */
+.rt-TextFieldInput:focus-visible,
+.rt-TextAreaInput:focus-visible {
+    outline: none;
+}
+
+/*
+ * Radix 的字段容器自己画环（内嵌 2px），这里只把**颜色**对齐到本应用的焦点令牌 ——
+ * 否则同一屏里搜索框（Radix 的 `--focus-8`）与其余控件（`--accent-9`）是两个色阶，
+ * 看起来像两套焦点样式。宽度与内嵌偏移沿用 Radix 的取值。
+ *
+ * `:not(:has(...))` 让不可编辑字段继续用 Radix 的灰色环。这条 `:has()` 若不被引擎
+ * 支持，规则整体失效、退回 Radix 自己的颜色 —— 降级是"颜色没对齐"，不是"没有环"。
+ */
+.rt-TextFieldRoot:where(:focus-within):not(:has(:disabled)):not(:has([readonly])),
+.rt-TextAreaRoot:where(:focus-within):not(:has(:disabled)):not(:has([readonly])) {
+    outline-color: var(--qt-focus-ring);
+}
+
+/* 实心按钮底色与强调色同系，焦点环紧贴会糊成一团：外挪 2px 拉开 */
+.rt-variant-solid:focus-visible {
+    outline-offset: 2px;
+}
+
+/*
+ * 列表行的键盘光标（`AppListRow` 的 `active` → `[data-active]`）。
+ *
+ * 【为什么是一条独立规则，而不是行原语上的 Tailwind 工具类】
+ * 上一版把环写成 `outline outline-1 outline-offset-[-1px] outline-[color:…]`，
+ * 同时用 `focus:outline-none` 关掉浏览器默认描边。问题在于后者编译成
+ * `outline: 2px solid transparent` 这个**简写**，而它带 `:focus`，优先级高于
+ * 那四个单类 —— 于是光标行的描边被整体改写成透明，键盘移动**完全看不到高亮**。
+ * 一条显式规则不存在这种相互覆盖。
+ *
+ * 【为什么是 `:focus` 而不是 `:focus-visible`】行是通过脚本 `.focus()` 拿到焦点的，
+ * `:focus-visible` 是否命中取决于"上一次交互是不是键盘"这一浏览器启发式：在
+ * "先点一下行、再按方向键"这类混合序列里并不确定，一旦不命中，键盘用户就又失去
+ * 位置提示。`:focus` 是确定性的 —— 有焦点就画、焦点离开就收，没有猜测。
+ *
+ * 【为什么内嵌（负偏移）】行是整宽的、彼此紧贴，外扩的环会压到相邻行上、
+ * 也会被滚动容器裁掉。负偏移把环画在行自己的盒内 —— 与
+ * `.hs-slider-box` 滑块拇指的内嵌环、notebook 的 `outline-offset: -3px` 同一手法。
+ */
+[data-active]:focus {
+    outline: var(--qt-focus-ring-width) solid var(--qt-focus-ring);
+    outline-offset: calc(-1 * var(--qt-focus-ring-width));
+}
+
+/*
+ * Qt/DAW 风格滚动条（标准 CSS 滚动条属性）。
+ *
+ * 不用 ::-webkit-scrollbar 自绘：WebView2/Chromium 在分数设备缩放
+ * （Windows 125%/150%、浏览器缩放）下，作者自绘滚动条的滑块命中与
+ * 拖拽映射有缺陷 —— 实测拖拽滑块时内容滚动速度被放大约 dpr² 倍，滑块
+ * 直接飞离指针（同页对照：原生滚动条映射正确）。标准属性走引擎原生
+ * 主题渲染，任意缩放下命中与拖拽映射都正确，也是各引擎的标准化方向
+ * （::-webkit-scrollbar 非标准且已废弃）。主题色经 scrollbar-color
+ * 保留；hover 变色与圆角自绘无法用标准属性表达，让位给交互正确性。
+ *
+ * 两个属性都是**继承**的（CSS Scrollbars L1）：挂在 `:root` 即可全局生效，
+ * 通配选择器只是保守起见保持显式（旧的全局 ::-webkit-scrollbar 语义）。
+ * 标准滚动条属性 Chromium 121+ 才支持；此前的 WebView2 会回退到无样式的
+ * 默认滚动条（可接受：Tauri WebView2 是常青更新）。
+ */
+* {
+    scrollbar-width: thin;
+    scrollbar-color: var(--qt-scrollbar-thumb, #555555) var(--qt-base, #303030);
+}
+
+.qt-overlay {
+    background: var(--qt-overlay);
+    backdrop-filter: blur(2px);
+}
+
+/* 紧凑面板变体：透明轨道（时间轴 / 参数编辑器 / 列表等自定义容器沿用） */
+.custom-scrollbar {
+    scrollbar-width: thin;
+    scrollbar-color: var(--qt-scrollbar-thumb, #555555) transparent;
+}
+
+/*
+ * 滚动让位：让滚动条拥有自己的位置，而不是紧贴内容。
+ *
+ * 【实测（本引擎：WebView2/Chromium + `scrollbar-width: thin`）】
+ *   - `overflow-y: auto` 且内容溢出时，滚动条**占 10px 布局宽**（并非覆盖式）；
+ *   - `scrollbar-gutter: stable` 在**不溢出时也预留**这 10px（实测 clientWidth
+ *     200 → 190），因此内容宽度不会在滚动条出现/消失时跳 10px；
+ *   - 全仓 51 个滚动容器里只有 2 个写了右侧留白 —— 其余容器的内容右缘直接贴着
+ *     滚动条，这正是用户报告的"右侧看上去很挤"。
+ *
+ * 【为什么既留 gutter 又给 padding】gutter 是滚动条自己的槽位（10px），padding 是
+ * 内容与槽位之间的呼吸（8px）。只做前者，内容仍紧贴滑块；只做后者，滚动条会画在
+ * padding 上但内容宽度仍会跳。
+ *
+ * 【为什么**不**接管 `overflow`】本类只负责让位，滚动轴由调用方自己的
+ * `overflow-y-auto` / `overflow-auto` 决定 —— 否则 `overflow-auto`（两轴）会被
+ * 悄悄收窄成只纵向可滚。两者是正交的，叠加即用。
+ *
+ * 【与 `.custom-scrollbar` 的分工】那条只负责配色（透明轨道），本类负责让位；两者可叠加。
+ */
+.hs-scroll-gutter {
+    scrollbar-gutter: stable;
+    padding-right: var(--qt-scrollbar-gutter);
+}
+
+/* 容器自身已有右侧留白（本来就与滚动条保持距离）：只预留槽位，不再叠加 padding。 */
+.hs-scroll-gutter-flush {
+    scrollbar-gutter: stable;
+}
+
+/*
+ * Radix `ScrollArea`：它**自绘滑块**（原生滚动条被隐藏），因此 `scrollbar-gutter`
+ * 对它无效 —— 滑块绝对定位在 root 的 padding box 右缘，给 root 留出右侧内边距，
+ * 滑块就落在那条带子里，内容自然让开。
+ */
+.hs-scroll-area {
+    padding-right: var(--qt-scrollbar-gutter);
+}
+
+/*
+ * Radix `ScrollArea`：它**自绘滑块**（原生滚动条被隐藏），因此 `scrollbar-gutter`
+ * 对它无效 —— 滑块绝对定位在 root 的 padding box 右缘，给 root 留出右侧内边距，
+ * 滑块就落在那条带子里，内容自然让开。
+ */
+.hs-scroll-area {
+    padding-right: var(--qt-scrollbar-gutter);
+}
+
+/*
+ * 滑块包装盒：把 Radix 滑块头的**装饰溢出**收在自己的盒子里（见 `ui/Slider.tsx`
+ * 的说明）。盒高由组件的 `style.minHeight` 按 Radix 尺寸下发，这里负责裁切，
+ * 并为**可见**装饰留出横向余量。
+ *
+ * 【删掉裁切的后果】含滑块的对话框会重新长出那条滚不动的竖直滚动条 ——
+ * 滑块头的装饰是绝对定位的，会被祖先的滚动容器算成可滚动溢出。
+ *
+ * 【为什么还需要横向内边距】盒高按「滑块头 + 半个轨道」下发，但滑块头**可见**的
+ * 部分是 `::after`，它比滑块头本体大：每边多 0.25 × 轨道（size 2 = 2px，size 1 =
+ * 1.5px）。于是滑块头在 0% / 100% 时向外越过轨道两端，而裁切线贴齐盒边 ——
+ * 那 2px 被削平，表现是「滑块头滑到最右时右边像被切了一刀」（实测 dpr 2 下
+ * 16px 的圆只画出 14px）。留 3px 横向内边距后，轨道两端各内缩 3px，整圆落在盒内 ——
+ * 代价是滑块的左缘比同一表单里其它控件的左缘内缩 3px（小于同一行的行内间隙）。
+ *
+ * 【为什么焦点环改成内嵌】Radix 的环是 `::after` 向外 3px + 5px 的 box-shadow，
+ * 需要 26px 高，而盒高只有 16px（= 行高，见 `DECORATION_BOX_PX`）—— 外扩的环被
+ * 整条裁掉，只剩左右两段竖边，看上去像给滑块头套了个方框。盒高不能涨（涨了每行
+ * 滑块都会变高、整页行距跟着变），所以把环画进滑块头内部；宽度与颜色取应用令牌，
+ * 与按钮 / 输入框的焦点环同源。
+ */
+.hs-slider-box {
+    overflow: clip;
+    overflow-clip-margin: 0;
+    padding-inline: 3px;
+}
+
+.hs-slider-box .rt-SliderThumb:focus-visible::after {
+    box-shadow:
+        var(--slider-thumb-box-shadow),
+        inset 0 0 0 var(--qt-focus-ring-width) var(--qt-focus-ring);
+}
+
+/* 隐藏纵向滚动条（保留滚动功能）用于左侧轨道头。
+ * 置于 .custom-scrollbar 之后：同类选择器按源序覆盖 scrollbar-width。 */
+.hide-v-scrollbar {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+}
+
+/* 隐藏两轴原生滚动条但**保留滚动能力**（`scrollbar-width: none` 只改渲染，
+ * 不改变可滚动范围，程序化 scrollLeft/scrollTop 与原生滚动都照常工作）。
+ *
+ * 用途：渲染内核自绘滚动条的面板（参数编辑器）。内核模式下滚动位置由内核持有，
+ * 原生滚动条只是**被动镜像**——镜像需要保留滚动范围才能接受程序化写入，但它的
+ * 滚动条本身必须隐藏，否则会与自绘滚动条重复显示。
+ * 与 `.hide-v-scrollbar` 的区别：本类同时隐藏水平与竖直。 */
+.hide-scrollbar {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+}
+
+/* 轨道头滚动容器：禁用浏览器滚动锚定（scroll anchoring）。
+ *
+ * 内核模式下竖直缩放会改写视口（行高 + 锚点位置），而行高变化时 Chromium 默认会为
+ * "保持锚点行视觉稳定"自动改写容器 scrollTop。该改写产生的 scroll 事件与宿主"上次
+ * 写入值"不符，会被回声判定当成用户输入反灌内核，把视口从锚点位置拽回。轨道头
+ * 自己的缩放路径本就显式计算锚点（TrackList 的 layout effect），不依赖浏览器锚定，
+ * 因此禁用无害。
+ *
+ * 特殊说明：主路径已改为"请求 → React 落地 → 同一次提交原子应用"（内核不领先
+ * React，DOM 与内核一起变），本规则挡的是浏览器自作主张的那一次改写，与
+ * `verticalZoomInFlight`（只服务未接线宿主的兜底路径）无关。 */
+.no-scroll-anchor {
+    overflow-anchor: none;
+}
+.hide-scrollbar::-webkit-scrollbar {
+    display: none;
+}

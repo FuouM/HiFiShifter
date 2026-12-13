@@ -6,6 +6,7 @@
  * `IconButton`"是**代码形态**的问题 —— 它会在下一次改动时悄悄回来。
  */
 import { describe, expect, test } from "vitest";
+import { readIndexCss } from "../../../test/indexCssSource.ts";
 
 const read = (file: string) => import("node:fs").then((fs) => fs.readFileSync(file, "utf8"));
 
@@ -46,7 +47,7 @@ describe("ActionBar 传输组", () => {
 
 describe("传输按钮盒模型 CSS", () => {
     test("对所有变体归一化，而不只是 ghost", async () => {
-        const css = await read("src/index.css");
+        const css = readIndexCss();
         const rule =
             css.match(/\[data-hs-transport-button\]\.app-icon-button \{([^}]*)\}/)?.[1] ?? "";
         expect(rule).not.toBe("");

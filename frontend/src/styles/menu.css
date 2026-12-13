@@ -1,0 +1,566 @@
+/*
+ * Context menu surface model (`.hs-menu*`) and the SoulWindow menu look.
+ * Partial of `src/index.css`: imported there in a fixed order; that order is the cascade order.
+ */
+/* ===========================================================================
+ * 上下文菜单样式模型（menu surface）
+ *
+ * 【为什么是一组 CSS 类，而不是一个菜单项组件】菜单的**内容**差异是产品决定
+ * 的、不是缺陷：淡入淡出菜单要双列 + 可拖拽的曲率预览，节拍器菜单要一个夹在
+ * 两组单选之间的音量滑杆，倍率编辑器要三个联动的输入框，颤音菜单要波形缩略图。
+ * 用 props 表达这些内容只能一路加逃生舱（`children`、`renderRow`…），最终比
+ * 类名更难用；而"壳长什么样、一行多高、悬停什么色"**本来就是挂在同一个元素上
+ * 的类名**。所以本层只固定壳与项，内容（`.hs-menu__body`）留给调用方。
+ *
+ * 【与 .hs-type-* 同构】调用方只说"这是菜单项"，不说"这是 12px、悬停 #484848"。
+ * 层级与取值写死在这里，而不是靠每个作者的自觉 —— 与 `.hs-type-*` 角色层、
+ * `AppButton` 的 intent 收掉 Radix 变体词汇表是同一个做法。
+ *
+ * 【统一前实测的漂移】最小宽度 5 档（140/190/200/220/248）、层级 3 档
+ * （z-qt-menu / z-qt-popover / z-30）、悬停两套令牌（--qt-hover 与
+ * --qt-button-hover）、禁用态两种表达（opacity-40 与弱化色）、分组标题三种写法
+ * （heading / uppercase 手写 / `disabled: true` 冒充）。全部收敛到本块。
+ *
+ * 【本块不锁字重】`index.css` 在未分层的样式表里晚于 Tailwind utilities，锁死
+ * 字重会把调用方的 `font-semibold` 静默吃掉（`index.css` 的排版角色层记录过这个
+ * 教训）。需要加粗的地方由调用方用工具类表达。
+ * ======================================================================== */
+
+/*
+ * 菜单表面。
+ *
+ * 【为什么定位是 fixed】菜单是**视口级**弹出面，必须相对视口定位 —— 见下方
+ * `.hs-menu--submenu` 对"留在布局盒里会被裁掉"的说明。
+ *
+ * 【为什么壳自己滚动，而不是让内容块各自滚动】菜单的定位夹紧（在 layout effect
+ * 里测 `getBoundingClientRect`）依赖壳的最终尺寸。内容块各自滚动时壳的高度随内容
+ * 变化，夹紧结果不稳定；壳滚动时高度恒为 `min(内容高, --qt-menu-max-h)`，测量与
+ * 夹紧都是确定的。
+ *
+ * 【为什么没有竖直滚动条】菜单是瞬态表面，滚动条是常驻机械装置；它还偷宽度
+ * （原生条 10px）—— 出现时内容右缘整体左移，右对齐的快捷键列立刻不在同一列。
+ * 唯一的竖直滚动装置是两条 `.hs-menu__scroll-hint`（见下方）。
+ *
+ * `scrollbar-width: none` 只改**渲染**，不改可滚范围：滚轮、方向键、程序化
+ * `scrollTop` 全部照常。不用 `::-webkit-scrollbar` 自绘 —— 本仓实测分数 DPR 下
+ * 拖拽映射会放大 dpr² 倍。
+ *
+ * 【为什么 padding 是 0，内边距搬到 `.hs-menu__content`】提示行是
+ * `position: sticky`，它的约束盒是父元素的**内容盒**：壳若留 4px 内边距，提示行
+ * 会跟着内缩 4px，边缘露出一条没被渐变的空白（实测 165 vs 期望 161）。
+ *
+ * 【为什么不预留滚动条槽位】条目自带 12px 横向内边距，滚动条压上来时文字与它之间
+ * 仍有那 12px 呼吸，因此不需要额外让位（与 `.hs-scroll-gutter-flush` 的判据同源：
+ * 容器本来就有留白）。反过来若写 `scrollbar-gutter: stable`，**每一张菜单**都会在
+ * 不滚动时也空出一条槽位的宽度，左右内边距立刻不对称。
+ *
+ * 【不要给壳加 transform / filter / contain / will-change】子面板是
+ * `position: fixed`（`.hs-menu--submenu`），任何建立包含块的属性都会把它钉回壳里、
+ * 被 `overflow` 裁掉 —— 历史事故：子菜单可见宽度 5px。
+ */
+.hs-menu {
+    position: fixed;
+    z-index: var(--qt-z-menu);
+    min-width: var(--qt-menu-min-w);
+    max-height: var(--qt-menu-max-h);
+    /* 只裁圆角，不产生横向滚动条（`overflow-y: auto` 会把 `overflow-x` 也变成
+       auto，一个超长标签就能让菜单长出一条横向滚动条）。 */
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    padding: 0;
+    scrollbar-width: none;
+    background: var(--qt-window);
+    color: var(--qt-text);
+    border: 1px solid var(--qt-border);
+    border-radius: var(--qt-radius-sm);
+    box-shadow: var(--qt-menu-shadow);
+}
+
+/* 内容层：内边距的持有者，也是"内容高度变化"的观测点。
+ *
+ * 【为什么内边距必须在这一层】见 `.hs-menu` 的说明：sticky 提示行的约束盒是父级
+ * 的内容盒，壳留内边距会让提示行内缩，边缘露出一条没被渐变的空白。 */
+.hs-menu__content {
+    padding: var(--qt-space-2) 0;
+}
+
+/* ── 提示行 ────────────────────────────────────────────────────────────────
+ *
+ * 【它表达什么】"这个方向还有内容，而且可以滚"。两个手段叠在一起：
+ *   ① 渐变：内容在边缘**溶进**菜单底色 —— 这是"下面还有"的语法；
+ *   ② 三角：唯一的可操作暗示 —— 这是"可以滚"的语法。
+ * 只做渐变，用户不知道能点；只做三角，菜单边缘会出现一条生硬的切线。
+ *
+ * 【为什么不是 REAPER 那种实心灰条】那是把提示做成"另一行菜单项"。菜单项的语法
+ * 是"点一下执行一个命令"，而这里点一下只是滚动 —— 同一套语法会让人以为它是一条
+ * 命令。渐变 + 小箭头是"表面边缘"的语法。
+ *
+ * 【零占位】`height: 0` + 内部绝对定位：菜单高度、内容位置、`scrollHeight` 在
+ * 提示行出现 / 消失时都不变（实测 574 → 574）。
+ *
+ * 【可见性写在自己身上】控制器把 `data-visible` 写到提示行元素本身，而不是祖先壳
+ * 上：子面板是父壳的 DOM 后代，写祖先会让"父菜单在滚"把"子面板的提示行"一起点亮。
+ */
+.hs-menu__scroll-hint {
+    position: sticky;
+    /* 【不写 left / right】对 sticky 元素而言它们是**吸附阈值**而不是布局偏移。
+       块级元素本来就占满宽度，不需要它们。 */
+    height: 0;
+    z-index: 1;
+    cursor: default;
+    user-select: none;
+    /* 手指按下不能变成页面滚动，否则按住快滚会被 `pointercancel` 打断。 */
+    touch-action: none;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--qt-dur-fast) linear;
+}
+
+.hs-menu__scroll-hint--up {
+    top: 0;
+}
+
+.hs-menu__scroll-hint--down {
+    bottom: 0;
+}
+
+/* 真正画出来的条：绝对定位，不参与流。
+ *
+ * 【命中区在 `::after` 上，不在宿主上】宿主的盒高是 0 —— 0 高的元素永远打不中。
+ * 真正 18px 高的命中区是 `::after`：它属于宿主这个元素，所以指针事件仍然派发到
+ * 宿主（实测 `elementFromPoint` 在条中心返回的正是提示行宿主，菜单中部返回的是
+ * `.hs-menu__item`）。 */
+.hs-menu__scroll-hint::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: var(--qt-menu-scroll-hint-h);
+    pointer-events: none;
+}
+
+.hs-menu__scroll-hint--up::after {
+    top: 0;
+    background-image: linear-gradient(to bottom, var(--qt-window) 45%, transparent);
+}
+
+.hs-menu__scroll-hint--down::after {
+    bottom: 0;
+    background-image: linear-gradient(to top, var(--qt-window) 45%, transparent);
+}
+
+/* 可见的那一条：整条（含箭头）淡入，命中区打开。 */
+.hs-menu__scroll-hint[data-visible="1"] {
+    opacity: 1;
+}
+
+.hs-menu__scroll-hint[data-visible="1"]::after {
+    pointer-events: auto;
+}
+
+/* 悬停 / 按下：在渐变**之下**叠一层底色，渐变的透明那一半透出它 ——
+ * 读起来是"这条边被激活了"，而不是"这里有一条命令"。 */
+.hs-menu__scroll-hint:hover::after {
+    background-color: color-mix(in oklab, var(--qt-menu-item-hover) 60%, transparent);
+}
+
+.hs-menu__scroll-hint[data-pressed="1"]::after {
+    background-color: color-mix(in oklab, var(--qt-menu-item-active) 22%, transparent);
+}
+
+/* 三角：与子菜单的右箭头同一支笔画（1.4px、圆头、`currentColor`）。
+ * 用 stroke 而不是填充三角形 —— 填充三角是"工具提示箭头"的语汇。 */
+.hs-menu__scroll-caret {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    color: var(--qt-text-muted);
+    pointer-events: none;
+    transition: color var(--qt-dur-fast) linear;
+    /* 【必须在渐变之上】渐变条是宿主的 `::after`，生成内容在**子元素之后**绘制 ——
+       不给箭头抬一层，它的下半截会被 `--qt-window` 那段不透明渐变盖住，看起来像
+       一支褪色的、断掉的箭头。 */
+    z-index: 1;
+}
+
+.hs-menu__scroll-hint--up .hs-menu__scroll-caret {
+    top: calc((var(--qt-menu-scroll-hint-h) - 6px) / 2);
+    transform: translateX(-50%) rotate(180deg);
+}
+
+.hs-menu__scroll-hint--down .hs-menu__scroll-caret {
+    bottom: calc((var(--qt-menu-scroll-hint-h) - 6px) / 2);
+}
+
+.hs-menu__scroll-hint:hover .hs-menu__scroll-caret,
+.hs-menu__scroll-hint[data-pressed="1"] .hs-menu__scroll-caret {
+    color: var(--qt-text);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .hs-menu__scroll-hint,
+    .hs-menu__scroll-caret {
+        transition: none;
+    }
+}
+
+/*
+ * 子菜单面板：贴着触发项展开（翻转 / 收宽 / 上提由 `AppSubMenu` 按触发项的
+ * 视口矩形实测决定，见 `ui/Menu.tsx`）。
+ *
+ * 【为什么定位是 fixed 而不是 absolute】absolute 面板是父壳里的后代，而壳默认
+ * `max-height` + `overflow-y: auto` 会**把它裁掉**：`overflow-y: auto` 会把
+ * `overflow-x` 一并变成 `auto`，伸出壳右边的子面板被裁到只剩贴着壳右缘的几像素。
+ * 实测（表格菜单 + 「行」子菜单）：壳右缘 1332px、子面板左缘 1327px —— **可见
+ * 宽度 5px**，子面板中心点上命中的是它背后的面板工具栏，也就是**子菜单完全
+ * 看不见**。`getBoundingClientRect()` 给的是布局几何，量不出裁切 —— 只有
+ * `elementFromPoint` 能证实。
+ *
+ * 改为 fixed 后子面板脱离壳的裁切上下文，**带子菜单的壳也能保持滚动**：窗口
+ * 高度不够时整张菜单可滚（`AppContextMenu` 与手写壳都不再需要为子菜单挂
+ * `--no-scroll`）。面板不随壳滚动由 `AppSubMenu` 的"滚动即收起"兜住 —— 原生
+ * 菜单在宿主滚动时同样收起子菜单。
+ *
+ * 【其余菜单一律挂到 `document.body`，不得留在布局盒里】弹出面只要留在触发它的
+ * 布局盒内，就会被沿途**任何一层** `overflow: hidden` 裁掉（fixed 唯独躲不开
+ * `transform` 祖先建立的包含块 —— 因此菜单表面不得放进带 transform 的容器）。
+ * 实测参数编辑器工具栏的工具按钮下拉要穿过 9 层 `overflow: hidden`（面板工具栏 →
+ * 停靠 slot/tabset/pane/split/root → 应用外壳 → body）：菜单被排布在 y 483–541，
+ * 而裁切窗口止于 y 484 —— 可视高度 **0px**，用户看到的就是"右键完全没反应"。
+ * 因此"锚定在某个控件下方"是**坐标算法**（由 `AppAnchoredMenu` 按锚点矩形算），
+ * 不是一种 CSS 定位变体 —— 把它当成变体正是那个 bug 的来源。
+ */
+.hs-menu--submenu {
+    position: fixed;
+    left: 0;
+    top: 0;
+}
+
+/*
+ * 移动端：对象菜单改成**底部 sheet**。
+ *
+ * 【为什么只改 CSS】菜单的 40+ 个条目、分组、禁用条件、子菜单全部由
+ * `clipMenuModel` 生成，与形态无关；在 390px 上真正难受的是**表面**——
+ * 一列 24px 行高的条目排下来是一屏半，贴着手指弹出还会被屏幕边缘截断。
+ * 换成一个从底部升起、最高 70dvh、内部可滚的面板，内容一行都不用改。
+ *
+ * 【为什么可以只靠 `html[data-form]`】形态是 CSS 令牌层的一等公民（见
+ * `services/hostDetect.ts` 与 `check-mobile-form-gate.py`）。用一个 JS 分支去
+ * 选两套布局，等于给「这是哪种形态」开第二个答案 —— 而那正是本仓明令禁止的。
+ *
+ * 【为什么要 !important】菜单的锚点坐标由组件以**内联样式**写在壳上
+ * （`style={{ left: x, top: y }}`），内联样式只有 !important 能覆盖。
+ * 这两个属性在 sheet 里本来就没有意义（sheet 贴底、通栏），覆盖掉不会丢失
+ * 任何信息 —— 桌面形态下这条规则根本不命中。
+ *
+ * 【为什么选择器必须是 `[data-hs-context-menu="1"]`】这个属性有**两种**写法：
+ * `="1"` 是"已打开的菜单表面"，**无值**是常驻的锚点容器（工具栏按钮的
+ * `position: relative` 外壳）。写成不带值的 `[data-hs-context-menu]` 会把
+ * 8 个锚点容器一起套上 sheet 装饰 —— 实测（`?mock=1&form=mobile`）它们全部
+ * 带上了 `radius 16px` + `shadow 0 -12px` + `bottom: 0`，而那正是本仓在
+ * `ui/Menu.tsx` 顶部专门警告过的"两种写法不能混为一谈"。
+ *
+ * 【为什么排除 `[data-hs-menu-inline="1"]`】"住在 sheet 里的菜单"（移动形态的
+ * 菜单栏，见 `shell/MobileChrome.tsx`）与"子菜单面板"都不该再升起一层 sheet：
+ * 前者会叠出两层 sheet，后者会脱离它的触发项、跑到屏幕底部。它们由组件按
+ * **结构事实**（锚点是否在 sheet 里 / 是不是子面板）打上这个标记 —— 不是按
+ * `isMobileForm()` 分支，形态判据仍然只有 CSS 令牌层那一处。
+ */
+html[data-form="mobile"] [data-hs-context-menu="1"]:not([data-hs-menu-inline="1"]) {
+    left: 0 !important;
+    right: 0;
+    top: auto !important;
+    bottom: 0;
+    min-width: 0;
+    max-height: 70dvh;
+    border-radius: 16px 16px 0 0;
+    border-bottom: 0;
+    box-shadow: 0 -12px 32px rgb(0 0 0 / 45%);
+    /* 底部 sheet 从下往上滑入：120ms 足够"是它出现了"，再长就像卡了。 */
+    animation: hs-menu-sheet-in 120ms ease-out;
+}
+
+/* 安全区的内边距跟着内边距一起搬进内容层：壳的内边距必须是 0（见 `.hs-menu`），
+   否则 sticky 提示行会内缩、在 sheet 内缘露出一条没被渐变的空白。 */
+html[data-form="mobile"]
+    [data-hs-context-menu="1"]:not([data-hs-menu-inline="1"])
+    > .hs-menu__content {
+    padding-bottom: calc(var(--qt-space-2) + env(safe-area-inset-bottom, 0px));
+}
+
+@keyframes hs-menu-sheet-in {
+    from {
+        transform: translateY(24px);
+        opacity: 0;
+    }
+    to {
+        transform: translateY(0);
+        opacity: 1;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    html[data-form="mobile"] [data-hs-context-menu="1"]:not([data-hs-menu-inline="1"]) {
+        animation: none;
+    }
+}
+
+/*
+ * 壳不接管滚动的例外。
+ *
+ * 两种情形用同一条：① 面板/菜单内部自带滚动区，且需要固定页脚不随列表滚动
+ * （颤音预设飞行面板的「管理预设…」）；② 内容本身就是一张紧凑表单，不会溢出
+ * （倍率编辑器）。此时若壳仍然 `overflow-y: auto`，前者会叠出两层滚动条、且壳
+ * 预留的滚动条槽位把内部内容再往左挤一次，后者则可能因为内部绝对定位的隐藏
+ * 元素（Radix 复选框的 `<input>` 等）长出一条滚不动的滚动条。
+ *
+ * 【它不再为"带子菜单"服务】子面板已改为 fixed 定位（见 `.hs-menu--submenu`），
+ * 不再被壳的 `overflow-y: auto` 裁切 —— 带子菜单的壳保持滚动，窗口高度不够时
+ * 整张菜单可滚。
+ *
+ * 【为什么不需要再撤销滚动条槽位】壳已经不预留槽位（没有 `scrollbar-gutter`），
+ * 那行 `scrollbar-gutter: auto` 随本次改动一起删掉。
+ *
+ * 【它同时关掉了提示行】`overflow: visible` 让 `MenuScrollScope` 找不到滚动容器，
+ * 于是整段自动滚动与提示行逻辑关闭 —— 这是"内容有界"的**运行期**判据，静态的
+ * `scrollable={false}` 只是让 DOM 更干净。
+ */
+.hs-menu--no-scroll {
+    max-height: none;
+    overflow: visible;
+}
+
+/*
+ * 表单型菜单（倍率编辑器）：内容是一列带标签的输入框，需要横向内边距。
+ * 与条目型菜单的区别**只在内容层的内边距** —— 表面、边框、圆角、阴影仍然共用。
+ */
+.hs-menu--form .hs-menu__content {
+    padding: var(--qt-space-2) var(--qt-space-5);
+}
+
+/* 顶部自定义区（内联重命名输入框等）。与 `.hs-menu__body` 的分工：这里是
+   菜单的"头部"（贴顶、带下边框），后者是条目之间的内容块。 */
+.hs-menu__header {
+    padding: var(--qt-space-2) var(--qt-space-5);
+    border-bottom: 1px solid var(--qt-border);
+}
+
+/*
+ * 分组标题 / 非交互标签行（"已选择 3 项""排序"这类）。
+ *
+ * 【为什么不大写】11px + 弱化色已经是比正文低两档的层级，再加大写与字距会让它
+ * 变成第三种视觉重量，比它下面的项更抢眼；而且大写对中文 locale 完全无效果、
+ * 只让英文 locale 变成喊叫 —— 是 locale 之间的不一致来源。
+ */
+.hs-menu__label {
+    padding: var(--qt-space-1) var(--qt-space-5);
+    font-size: var(--qt-fs-xs);
+    line-height: var(--qt-lh-tight);
+    font-weight: 600;
+    color: var(--qt-text-muted);
+    user-select: none;
+}
+
+/*
+ * 脚注 / 行为说明（"切换形状会重置曲率"这类）。
+ *
+ * 【与 `.hs-menu__label` 的分工】标题是**分组名**（半粗，用字重与下方条目分层）；
+ * 脚注是一句**说明**，不该比它解释的条目更抢眼，因此不加粗、贴底、无上边距。
+ */
+.hs-menu__hint {
+    padding: 0 var(--qt-space-5) var(--qt-space-1);
+    font-size: var(--qt-fs-xs);
+    line-height: var(--qt-lh-tight);
+    color: var(--qt-text-muted);
+    user-select: none;
+}
+
+/*
+ * 一条可点击的菜单项。
+ *
+ * 【为什么字号/行高写在这里，而不是要求调用方再挂 `.hs-type-label`】菜单项的字号
+ * 是菜单的一部分。要求每处菜单项都记得再挂一个角色类，漏一处就分叉 —— 而"漏一处"
+ * 正是本次要消除的问题（统一前有 text-qt-sm / text-qt-md / hs-type-label /
+ * hs-type-body 四种）。
+ *
+ * 【为什么同时支持 :disabled 与 [aria-disabled]】原语用真实 `<button disabled>`，
+ * 而带尾随按钮的复合行（Take 行）整行是 `<div>`，只能用 `aria-disabled` 表达。
+ * 两者必须同款，否则"禁用"在同一张菜单里长成两样。
+ *
+ * 【为什么禁用态是弱化色而不是 opacity】不透明度会同时削弱文字与底色的对比度，
+ * 浅色主题下不可控；直接给弱化色是"这一项不可点"的诚实表达。
+ */
+.hs-menu__item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--qt-space-5);
+    width: 100%;
+    min-height: var(--qt-menu-item-h);
+    padding: 0 var(--qt-space-5);
+    font-size: var(--qt-fs-sm);
+    line-height: var(--qt-lh-base);
+    color: inherit;
+    text-align: left;
+    background: none;
+    border: 0;
+    border-radius: 0;
+    outline: none;
+    cursor: pointer;
+}
+
+/* 悬停、键盘高亮、键盘焦点**同色**：鼠标划过去、方向键走过去、键盘焦点落上去，
+   必须是同一种反馈，否则键盘用户看到的是另一套界面。
+
+   `:focus-visible`（而不是 `:focus`）这一条是给**子菜单**用的：`AppSubMenu` 的子
+   面板由 `useMenuKeyboard` 导航，而它用真实 DOM 焦点表示"当前项"（外层
+   `AppContextMenu` 用的是 `data-active`）。少了它，子菜单里按方向键会
+   **焦点在动、界面毫无反应**。
+
+   必须是 `:focus-visible` 而不是 `:focus`：鼠标点击也会让按钮获得 `:focus`，
+   而它**不会自己消失** —— 点过的触发项从此一直亮着，指针再划到别的项上就是
+   两条同时高亮（实测：点「格式」后划进它的子菜单，「格式」与子项一起亮）。
+   `:focus-visible` 只在键盘交互导致的焦点上生效，鼠标点击不匹配。 */
+.hs-menu__item:hover:not(:disabled):not([aria-disabled="true"]),
+.hs-menu__item:focus-visible,
+.hs-menu__item[data-active="1"] {
+    background: var(--qt-menu-item-hover);
+}
+
+.hs-menu__item:disabled,
+.hs-menu__item[aria-disabled="true"] {
+    color: var(--qt-menu-item-disabled);
+    cursor: default;
+}
+
+.hs-menu__item[data-danger="1"]:hover:not(:disabled):not([aria-disabled="true"]),
+.hs-menu__item[data-danger="1"][data-active="1"] {
+    background: var(--qt-danger-bg);
+    color: var(--qt-danger-text);
+}
+
+/* 项内三栏：图标列（有图标才占位）/ 文字列（可截断）/ 尾部列（勾选、快捷键、箭头） */
+.hs-menu__icon {
+    display: flex;
+    flex: none;
+    width: var(--qt-menu-icon-w);
+    align-items: center;
+    justify-content: center;
+}
+
+.hs-menu__label-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/*
+ * 禁用项的理由（第二行弱化小字）。
+ *
+ * 【为什么是常驻文字而不是 tooltip】菜单弹出期间 `AppTooltipProvider` 全局抑制气泡
+ * （见 docs/i18n/style-guide.md §3.5），所以挂在菜单项上的 tooltip **一次都不会显示** ——
+ * 而"为什么点不了"恰恰是最需要被看见的一句话。第二行多占一行高度，但它真的看得见。
+ * 只在 `disabled` 时渲染：可用项不需要解释。
+ */
+.hs-menu__description {
+    color: var(--qt-text-muted);
+    font-size: var(--qt-fs-xs);
+    line-height: 1.25;
+    white-space: normal;
+}
+
+.hs-menu__trail {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--qt-space-4);
+    color: var(--qt-text-muted);
+}
+
+/* 勾选标记用强调色：它是"当前选中项"的唯一视觉凭据，必须比快捷键提示更显眼。
+   放在 `.hs-menu__trail` 之后，同特异度下由后者让位。 */
+.hs-menu__check {
+    color: var(--qt-menu-item-active);
+}
+
+/* 条目之间的内容块（滑杆、输入框、波形行、双列面板…）。不参与键盘导航 ——
+   里面的控件自己负责方向键与 Enter。 */
+.hs-menu__body {
+    padding: var(--qt-space-2) var(--qt-space-5);
+}
+
+/*
+ * 组分隔线。
+ *
+ * 【为什么是独立元素而不是给首项加边框】统一前是 `mt-1 border-t pt-2.5` 加在
+ * **项自己**身上：分隔线下面那一项因此比别的项高一截（4 + 1 + 10px 对比 6px），
+ * 整张菜单的行距在分隔处鼓包。独立元素让两侧行距对称，而且"组"成为结构、
+ * 不再是某一项的私有属性。
+ */
+.hs-menu__separator {
+    margin: var(--qt-space-2) 0;
+    border-top: 1px solid var(--qt-border);
+}
+
+/* SoulWindow 菜单外观（对应 `.daw-menu-pop` / `.daw-menu-item` / `.daw-menu-sep`）：方角、
+ * 1px 菜单边框、2px 内边距、高亮项用系统高亮色**并反白文字**。行为与结构不变。
+ * 未分层：上面的 `.hs-menu*` 规则也是未分层的，这里靠源序（同特异度在后）覆盖；
+ * 危险项排除在高亮之外，保留它自己的红底。 */
+.hs-menu {
+    background: var(--sys-menu-bg, var(--qt-window));
+    color: var(--sys-control-text, var(--qt-text));
+    border-color: var(--sys-menu-border, var(--qt-border));
+    border-radius: 0;
+}
+
+.hs-menu__content {
+    padding: 2px;
+}
+
+.hs-menu__item:hover:not(:disabled):not([aria-disabled="true"]):not([data-danger="1"]),
+.hs-menu__item:focus-visible:not([data-danger="1"]),
+.hs-menu__item[data-active="1"]:not([data-danger="1"]) {
+    background: var(--qt-menu-item-highlight);
+    color: var(--qt-menu-item-highlight-text);
+}
+
+.hs-menu__item:is(:hover, :focus-visible, [data-active="1"]):not(:disabled):not(
+        [aria-disabled="true"]
+    )
+    :is(.hs-menu__trail, .hs-menu__check, .hs-menu__description) {
+    color: inherit;
+}
+
+.hs-menu__separator {
+    margin: 3px 2px;
+    border-top-color: var(--sys-border-medium, var(--qt-border));
+}
+
+/*
+ * 对话框的滚动契约：**内容框永不滚动，只有 body 滚动**。
+ *
+ * 【为什么必须显式写】Radix 的 `.rt-BaseDialogContent` 自带 `position: relative`
+ * **且** `overflow: auto`。而 body 只写了 `overflow-y: auto`、**没有 `position`** ——
+ * 于是 body 内那些**绝对定位**的隐藏元素（`Checkbox` 的 `<input>`、`Select` 的原生
+ * `<select>`、`Slider` 的 thumb `<span>` 等，由 Radix 内部渲染）的包含块是**内容框**
+ * 而不是 body。包含块不是 body ⇒ 它们**不受 body 的 `overflow-y` 裁剪**，而是把溢出
+ * 算到内容框上 ⇒ 内容框产生可滚动溢出。
+ *
+ * 实测（吸附/网格设置，1280×720）：内容框 618/1303 渲染出 12px 滚动条，body 455/1230
+ * 渲染出 10px 滚动条 —— **两层竖直滚动条**，而内容框那条滚下去看不到任何东西（它的
+ * 子元素加起来正好等于可视高度），用户只会以为下面还有内容。
+ *
+ * 两处缺一不可：
+ * - `overflow: hidden` 让内容框**永不**滚动（兜底）；
+ * - body 的 `position: relative` 把那些隐藏元素的包含块改回 body，使它们**随内容滚动
+ *   并被 body 裁剪**。若只做前者，隐藏输入会被裁掉但不跟随内容 —— Radix 的复选框
+ *   点击转发与键盘聚焦依赖这些元素的位置，滚动后就会点不中。
+ */
+.app-dialog {
+    overflow: hidden;
+}
+
+.app-dialog__body {
+    position: relative;
+}

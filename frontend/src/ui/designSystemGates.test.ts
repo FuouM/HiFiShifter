@@ -18,6 +18,7 @@
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
+import { readIndexCss } from "../test/indexCssSource.ts";
 
 const UI_DIR = join("src", "ui");
 const SDK_BARREL = join("src", "sdk", "index.ts");
@@ -212,9 +213,6 @@ function stripCommentsAndStrings(source: string, keepStrings = false): string {
     }
     return out;
 }
-
-/** 样式表路径（颜色令牌与主题作用域的唯一真值源）。 */
-const TOKEN_CSS = join("src", "index.css");
 
 /** 样式表里的一个规则块（`选择器 { 体 }`；`context` 为祖先选择器链，便于报错定位）。 */
 interface CssBlock {
@@ -627,7 +625,7 @@ describe("抽象层不能空转（采用率）", () => {
          * 【判据】要么声明在与来源变量相同的作用域（选择器含 `.radix-themes` —— 每个
          * Radix portal 包裹层都有这个类），要么给 `var()` 提供 fallback。
          */
-        const blocks = cssBlocks(readFileSync(TOKEN_CSS, "utf8"));
+        const blocks = cssBlocks(readIndexCss());
         /*
          * `:root` 里声明的自定义属性在**任何**后代元素上都解析得到（它们沿 DOM 继承），
          * 因此引用它们是安全的。Radix 的 `--accent-9` 之类只声明在 `.radix-themes`
@@ -744,7 +742,7 @@ describe("抽象层不能空转（采用率）", () => {
          * 26px 高，而盒高只有 16px（= 行高，不能涨）—— 外扩的环会被整条裁掉，
          * 只剩左右两段竖边，看上去像给滑块头套了个方框。因此环必须画成 `inset`。
          */
-        const css = stripCommentsAndStrings(readFileSync(join("src", "index.css"), "utf8"), true);
+        const css = stripCommentsAndStrings(readIndexCss(), true);
         const box = css.match(/\.hs-slider-box\s*\{([^}]*)\}/)?.[1] ?? "";
         const padInline = box.match(/padding-inline:\s*([\d.]+)px/);
         expect(
@@ -934,7 +932,7 @@ describe("列表行键盘光标环", () => {
     }
 
     test("光标环由 index.css 的 [data-active] 规则提供", () => {
-        const css = stripCommentsOnly(readFileSync(join("src", "index.css"), "utf8"));
+        const css = stripCommentsOnly(readIndexCss());
         const blocks = css.match(/\[data-active\][^{}]*\{[^}]*\}/g) ?? [];
         const ring = blocks.find((block) => block.includes("outline"));
         expect(ring, "index.css 里没有给 [data-active] 画描边的规则").toBeTruthy();
@@ -961,7 +959,7 @@ describe("Radix 字段的焦点环", () => {
      * 看上去就是"输入框那一段的高亮明显更粗"。环应当只由外层容器表达。
      */
     const readCss = (): string =>
-        readFileSync(join("src", "index.css"), "utf8")
+        readIndexCss()
             .replace(/\/\*[\s\S]*?\*\//g, "")
             .replace(/^[ \t]*\/\/.*$/gm, "");
 
@@ -1097,11 +1095,7 @@ describe("上下文菜单共用同一个样式模型", () => {
     test("每个 --qt-menu-* 令牌都有真实消费者", () => {
         // 与 `--qt-bar-*` 那条同一判据：只认 `var(--qt-menu-x)` 形式的**使用**，
         // 定义本身（`--qt-menu-x:`）不算消费者，否则令牌层空转也查不出来。
-        const defined = [
-            ...new Set(
-                readFileSync(TOKEN_CSS, "utf8").match(/--qt-menu-[a-z0-9-]+(?=\s*:)/g) ?? [],
-            ),
-        ];
+        const defined = [...new Set(readIndexCss().match(/--qt-menu-[a-z0-9-]+(?=\s*:)/g) ?? [])];
         expect(defined.length, "没有找到任何 --qt-menu-* 令牌，正则已失效").toBeGreaterThan(5);
 
         /*
@@ -1122,7 +1116,7 @@ describe("上下文菜单共用同一个样式模型", () => {
         // sheet 与动作抽屉），所以"按钮太小"从来没有人报 —— 报的是"功能用不了"。
         // 把 44px 收进令牌之后，"这个可点区域够不够大"只在一处决定；这条测试钉住
         // 两件事：令牌存在，且触摸形态真的覆写成 44（桌面仍是紧凑值）。
-        const css = readFileSync(TOKEN_CSS, "utf8");
+        const css = readIndexCss();
         // fallback 是**必须**的：派生令牌在 `:root` 声明，而 portal 里的内容
         // 不一定继承得到 `--qt-ctl-sm`（见上面"派生令牌在 portal 安全的作用域声明"
         // 那条门禁）；没有 fallback 时它会静默解析成 0。
@@ -1148,7 +1142,7 @@ describe("上下文菜单共用同一个样式模型", () => {
          * 一条浅色条 —— 而那正是"内容溶进边缘"这个语法的全部内容。
          */
         const offenders: string[] = [];
-        for (const block of cssBlocks(readFileSync(TOKEN_CSS, "utf8"))) {
+        for (const block of cssBlocks(readIndexCss())) {
             if (!/(^|[\s,])\.hs-menu/.test(block.selector)) continue;
             for (const declaration of block.body.split(";")) {
                 const text = declaration.trim();
@@ -1268,7 +1262,7 @@ describe("菜单 portal 与 .qt-range fallback", () => {
     });
 
     test(".qt-range 的 thumb 背景引用 Radix 变量时必须自带 fallback", () => {
-        const css = readFileSync(TOKEN_CSS, "utf8");
+        const css = readIndexCss();
         const offenders: string[] = [];
         for (const block of cssBlocks(css)) {
             if (!block.selector.includes(".qt-range")) continue;
@@ -1299,9 +1293,7 @@ describe("菜单 portal 与 .qt-range fallback", () => {
 describe("菜单滚动模型的门禁", () => {
     /** 取某个选择器**完全相等**的规则块。 */
     function blockOf(selector: string) {
-        return cssBlocks(readFileSync(TOKEN_CSS, "utf8")).find(
-            (block) => block.selector === selector,
-        );
+        return cssBlocks(readIndexCss()).find((block) => block.selector === selector);
     }
 
     /** 规则块里某条声明的取值。 */
@@ -1328,7 +1320,7 @@ describe("菜单滚动模型的门禁", () => {
              *      会被当成壳。
              */
             /(^|[\s,])\.hs-menu(?!__|--)[^{}]*::-webkit-scrollbar/.test(
-                readFileSync(TOKEN_CSS, "utf8").replace(/\/\*[\s\S]*?\*\//g, ""),
+                readIndexCss().replace(/\/\*[\s\S]*?\*\//g, ""),
             ),
             "不得用 ::-webkit-scrollbar 自绘菜单滚动条",
         ).toBe(false);
@@ -1360,7 +1352,7 @@ describe("菜单滚动模型的门禁", () => {
          * 常驻的锚点容器。写成不带值的属性选择器会把 8 个锚点容器一起套上 sheet 装饰
          * （实测：radius 16px + shadow 0 -12px + bottom: 0）。
          */
-        const css = readFileSync(TOKEN_CSS, "utf8");
+        const css = readIndexCss();
         expect(css).toContain('html[data-form="mobile"] [data-hs-context-menu="1"]');
         expect(css).not.toMatch(/\[data-form="mobile"\] \[data-hs-context-menu\]\s*\{/);
         // 住在 sheet 里的菜单与子面板不做 sheet 变换。
