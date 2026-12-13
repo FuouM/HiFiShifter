@@ -21,6 +21,8 @@ import { AppTooltipProvider } from "./components/AppTooltip";
 import { AppRootErrorBoundary } from "./components/AppRootErrorBoundary";
 import { BrowserDefaultGuards } from "./hooks/BrowserDefaultGuards";
 import { I18nProvider } from "./i18n/I18nProvider";
+import { resolveInitialLocale } from "./i18n/initialLocale";
+import { loadLocale } from "./i18n/messages";
 import { AppThemeProvider } from "./theme/AppThemeProvider";
 import { installGlobalErrorReporting, installFrontendLogPolicy } from "./services/frontendErrorLog";
 import { installWindowEventBridge } from "./features/dock/windowEventBridge";
@@ -57,6 +59,9 @@ installTimelineViewportBridge();
  */
 registerBuiltinPanels();
 attachBuiltinPanelComponents();
+
+// Non-default locales are separate chunks; the provider reads the dictionary synchronously.
+await loadLocale(resolveInitialLocale());
 
 createRoot(document.getElementById("root")!).render(
     <StrictMode>

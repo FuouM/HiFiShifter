@@ -13,6 +13,7 @@ import { createRoot } from "react-dom/client";
 import { expect, test } from "vitest";
 
 import { I18nProvider, useI18n } from "./I18nProvider";
+import { loadLocale } from "./messages";
 
 // React 19 要求显式声明这是 act() 环境。
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -54,6 +55,7 @@ test("原型链上的存储值不会被当成语言", async () => {
 
 test("合法的存储值仍被采用", async () => {
     localStorage.setItem(STORAGE_KEY, "ja-JP");
+    await loadLocale("ja-JP");
     try {
         expect(await renderLocale()).toBe("ja-JP");
     } finally {

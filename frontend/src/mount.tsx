@@ -29,6 +29,8 @@ import { AppTooltipProvider } from "./components/AppTooltip";
 import { AppRootErrorBoundary } from "./components/AppRootErrorBoundary";
 import { fadeToolTipSuppress } from "./components/layout/timeline/FadeContextMenu";
 import { I18nProvider } from "./i18n/I18nProvider";
+import { resolveInitialLocale } from "./i18n/initialLocale";
+import { loadLocale } from "./i18n/messages";
 import { AppThemeProvider } from "./theme/AppThemeProvider";
 import { SessionUnavailable } from "./features/ara/SessionUnavailable";
 import { probeSession } from "./services/sessionProbe";
@@ -62,6 +64,8 @@ function applySurfaceMarkers(): void {
 }
 
 export async function mountApp(): Promise<void> {
+    // Non-default locales are separate chunks; the provider reads the dictionary synchronously.
+    await loadLocale(resolveInitialLocale());
     // dev-only 性能工程脚手架：动态 import 保证生产构建完全不打包该模块。
     // 用法：`?perf=400`（clip 总数，按 10 轨均分）或 `?perf=10x40`（轨数 × 每轨
     // clip 数）冷启动即全览；运行时也可用控制台 `window.__hsPerf({...})` 重生成。

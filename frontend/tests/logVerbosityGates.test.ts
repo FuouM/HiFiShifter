@@ -11,7 +11,8 @@ const ROOT = join(HERE, "..");
 const REPO = join(ROOT, "..");
 import { expect, test } from "vitest";
 
-import { messages, type Locale } from "../src/i18n/messages";
+import { messages } from "../src/i18n/allMessages";
+import type { Locale } from "../src/i18n/messages";
 
 const KEYS = [
     "menu_log_verbosity",

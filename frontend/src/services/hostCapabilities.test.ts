@@ -1,6 +1,7 @@
 // 插件共享粘贴按最终目标授权：换轨不禁参数粘贴，但仍禁止宿主片段写操作。
 // @vitest-environment jsdom
 import { afterEach, expect, test } from "vitest";
+import { loadLocale } from "../i18n/messages";
 import {
     historyBackend,
     hostKind,
@@ -315,8 +316,10 @@ test("tempo map splits by axis: BPM/time signature stay host-owned in the plugin
     expect(canEditTempoMapTempo()).toBe(true);
 });
 
-test("dawControlledReason follows the current locale instead of freezing at module load", () => {
+test("dawControlledReason follows the current locale instead of freezing at module load", async () => {
     const stored = localStorage.getItem("hifishifter.locale");
+    // In the app the stored locale is always loaded first (entry points, setLocale).
+    await loadLocale("zh-CN");
     try {
         localStorage.setItem("hifishifter.locale", "en-US");
         const en = dawControlledReason();

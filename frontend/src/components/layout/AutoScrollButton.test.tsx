@@ -18,7 +18,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { I18nProvider } from "../../i18n/I18nProvider";
-import { messages } from "../../i18n/messages";
+import { messages } from "../../i18n/allMessages";
 import { AppThemeProvider } from "../../theme/AppThemeProvider";
 import { AutoScrollButton } from "./AutoScrollButton";
 import type { AutoScrollMode } from "../../utils/autoFollowScroll";

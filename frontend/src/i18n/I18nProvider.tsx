@@ -8,7 +8,8 @@ import {
     useSyncExternalStore,
     type PropsWithChildren,
 } from "react";
-import { messages, type Locale, type MessageKey } from "./messages";
+import { englishMessages, loadLocale, messagesFor, type Locale, type MessageKey } from "./messages";
+import { LOCALE_STORAGE_KEY, resolveInitialLocale } from "./initialLocale";
 import {
     formatNumber,
     formatShortcutLabel,
@@ -23,7 +24,7 @@ import {
 } from "./extensionMessages";
 import { coreApi } from "../services/api/core";
 import { isTauriRuntime } from "../services/hostDetect";
-import { readUiValue, writeUiValue } from "../services/uiStorage";
+import { writeUiValue } from "../services/uiStorage";
 
 interface I18nContextValue {
     locale: Locale;
@@ -59,37 +60,8 @@ interface I18nContextValue {
 
 const I18nContext = createContext<I18nContextValue | null>(null);
 
-const STORAGE_KEY = "hifishifter.locale";
-
-function getDefaultLocale(): Locale {
-    const stored = readUiValue(STORAGE_KEY);
-    // 用 hasOwnProperty 而不是 `in`：`in` 会命中 `Object.prototype` 上的继承键
-    // （"toString" / "constructor" 等），一个损坏的存储值会让 locale 变成一个
-    // 查不到任何文案的"语言"，整个界面静默回落到 en-US。
-    if (stored && Object.prototype.hasOwnProperty.call(messages, stored)) {
-        return stored as Locale;
-    }
-    const lang = navigator.language.toLowerCase();
-    if (lang.startsWith("zh")) {
-        // 區分繁體中文地區（台灣、香港、澳門）與簡體中文
-        if (
-            lang === "zh-tw" ||
-            lang === "zh-hk" ||
-            lang === "zh-mo" ||
-            lang === "zh-hant" ||
-            lang.includes("hant")
-        ) {
-            return "zh-TW";
-        }
-        return "zh-CN";
-    }
-    if (lang.startsWith("ja")) return "ja-JP";
-    if (lang.startsWith("ko")) return "ko-KR";
-    return "en-US";
-}
-
 export function I18nProvider({ children }: PropsWithChildren) {
-    const [localeState, setLocaleState] = useState<Locale>(getDefaultLocale);
+    const [localeState, setLocaleState] = useState<Locale>(resolveInitialLocale);
 
     useEffect(() => {
         // `<html lang>` 必须跟随界面语言：屏幕阅读器按它决定发音规则（切到
@@ -122,7 +94,7 @@ export function I18nProvider({ children }: PropsWithChildren) {
     );
 
     const value = useMemo<I18nContextValue>(() => {
-        const dict = messages[localeState] as Record<MessageKey, string>;
+        const dict = messagesFor(localeState);
         /*
          * 解析顺序：静态词典（当前语系）→ 扩展层（当前语系）→ 静态词典（en-US）。
          *
@@ -130,12 +102,15 @@ export function I18nProvider({ children }: PropsWithChildren) {
          * 否则一个面板注册 `ok` 就能改掉全应用的「确定」按钮。
          */
         const lookup = (key: MessageKey): string =>
-            dict[key] ?? lookupExtensionMessage(localeState, key) ?? messages["en-US"][key];
+            dict[key] ?? lookupExtensionMessage(localeState, key) ?? englishMessages[key];
         return {
             locale: localeState,
+            // Non-default locales are separate chunks: switch once the dictionary is in.
             setLocale: (nextLocale: Locale) => {
-                setLocaleState(nextLocale);
-                writeUiValue(STORAGE_KEY, nextLocale);
+                void loadLocale(nextLocale).then(() => {
+                    setLocaleState(nextLocale);
+                    writeUiValue(LOCALE_STORAGE_KEY, nextLocale);
+                });
             },
             t: lookup,
             tVars: (key, vars) => formatTemplate(lookup(key), vars),
@@ -156,8 +131,8 @@ export function I18nProvider({ children }: PropsWithChildren) {
             unit: (value, unit, options) => formatUnit(localeState, value, unit, options),
             tf: (key) =>
                 lookupExtensionMessage(localeState, key) ??
-                (messages[localeState] as Record<string, string>)[key] ??
-                (messages["en-US"] as Record<string, string>)[key] ??
+                (dict as Record<string, string>)[key] ??
+                (englishMessages as Record<string, string>)[key] ??
                 key,
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps -- extensionMessagesVersion 不被 memo 体**引用**，但它是注册事件的重渲染扳机（见上方注释）：语境 value 按 Object.is 判等，不进依赖时消费方拿不到"重新取值"
@@ -187,12 +162,12 @@ export function useI18n() {
 export function translateOutsideReact(key: string): string {
     // 无浏览器环境（单测、SSR 探针）时 `localStorage` 不存在：回落到英文词典，
     // 而不是抛错 —— 取一条文案不该让调用方崩掉。
-    const locale: Locale = typeof localStorage === "undefined" ? "en-US" : getDefaultLocale();
-    const dict = messages[locale] as Record<string, string | undefined>;
+    const locale: Locale = typeof localStorage === "undefined" ? "en-US" : resolveInitialLocale();
+    const dict = messagesFor(locale) as Record<string, string | undefined>;
     return (
         dict[key] ??
         lookupExtensionMessage(locale, key) ??
-        (messages["en-US"] as Record<string, string | undefined>)[key] ??
+        (englishMessages as Record<string, string | undefined>)[key] ??
         key
     );
 }
@@ -205,12 +180,12 @@ export function translateOutsideReact(key: string): string {
  * 两边因此不会分叉。查不到的键原样返回（复数形态无从选择，保持原样最诚实）。
  */
 export function pluralOutsideReact(key: MessageKey, count: number): string {
-    const locale: Locale = typeof localStorage === "undefined" ? "en-US" : getDefaultLocale();
-    const dict = messages[locale] as Record<string, string | undefined>;
+    const locale: Locale = typeof localStorage === "undefined" ? "en-US" : resolveInitialLocale();
+    const dict = messagesFor(locale) as Record<string, string | undefined>;
     const raw =
         dict[key] ??
         lookupExtensionMessage(locale, key) ??
-        (messages["en-US"] as Record<string, string | undefined>)[key] ??
+        (englishMessages as Record<string, string | undefined>)[key] ??
         key;
     return formatTemplate(selectPluralForm(locale, count, raw), {
         count: formatNumber(locale, count),

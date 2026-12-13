@@ -5,7 +5,8 @@ import { describe, expect, it } from "vitest";
 // 本测试会自动覆盖到，不需要手工维护一份副本。
 import backendStateSource from "../../../backend/hifishifter-kernel/src/state/model.rs?raw";
 
-import { messages, type Locale } from "./messages";
+import { messages } from "./allMessages";
+import type { Locale } from "./messages";
 
 /**
  * 撤销记录标签的本地化穷举防回归测试。

@@ -19,7 +19,8 @@
  */
 import { describe, expect, test } from "vitest";
 
-import { messages, type Locale } from "./messages";
+import { messages } from "./allMessages";
+import type { Locale } from "./messages";
 
 const LOCALES = Object.keys(messages) as Locale[];
 const REFERENCE: Locale = "en-US";

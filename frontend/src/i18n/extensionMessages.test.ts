@@ -16,7 +16,7 @@ import {
     resetExtensionMessagesForTests,
     subscribeExtensionMessages,
 } from "./extensionMessages";
-import { messages } from "./messages";
+import { messages } from "./allMessages";
 
 afterEach(() => {
     resetExtensionMessagesForTests();
