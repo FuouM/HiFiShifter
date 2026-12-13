@@ -55,9 +55,11 @@ import {
 } from "./exportAudio/useExportProgress";
 import { useExportDefaultsLoader } from "./exportAudio/useExportDefaultsLoader";
 import { ExportFormatFields } from "./exportAudio/ExportFormatFields";
-import { EncoderParamsSection } from "./exportAudio/EncoderParamsSection";
-import { ProjectOutputSection } from "./exportAudio/ProjectOutputSection";
-import { SeparatedOutputSection } from "./exportAudio/SeparatedOutputSection";
+import {
+    EncoderParamsSection,
+    ProjectOutputSection,
+    SeparatedOutputSection,
+} from "./exportAudio/ExportFormSections";
 import {
     ExportConflictDialog,
     type ExportConflictDialogState,
