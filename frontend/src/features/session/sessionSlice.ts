@@ -325,36 +325,6 @@ const sessionSlice = createSlice({
             state.project.notesMarkdown = next;
             state.project.dirty = true;
         },
-        setSelectedClipPreservingTrack(state, action: PayloadAction<string | null>) {
-            state.selectedClipId = action.payload;
-            state.selectionContext = "clips";
-        },
-        setMultiSelectedClipIds(state, action: PayloadAction<string[]>) {
-            state.multiSelectedClipIds = action.payload;
-            // 本 action 是**用户显式选择**的入口（框选 / 修饰键点击 / 范围选择 /
-            // 全选 / 取消选择），因此标记为有意图。
-            state.multiSelectionIntentional = true;
-            state.selectionContext = "clips";
-        },
-        /**
-         * 动作驱动的批量选中（粘贴 / 复制拖拽 / 分割 / 导入等）。
-         *
-         * 与 `setMultiSelectedClipIds` 的唯一差别是把
-         * `multiSelectionIntentional` 置为 `false`：这些动作只是"把新产生的东西
-         * 设为当前选中"，用户并未表达"我要整组拖动"，因此内核拖拽起手会收敛选区。
-         */
-        setMultiSelectedClipIdsFromAction(state, action: PayloadAction<string[]>) {
-            state.multiSelectedClipIds = action.payload;
-            state.multiSelectionIntentional = false;
-            state.selectionContext = "clips";
-        },
-        /** 参数线选区存在性同步（PianoRollPanel 在 selectionUi 变化时派发），
-         *  同时把剪贴板上下文标记为参数侧。拖拽期间的重复派发值不变，
-         *  immer 判定无修改直接跳过，不触发重渲染。 */
-        setParamSelectionActive(state, action: PayloadAction<boolean>) {
-            state.paramSelectionActive = action.payload;
-            state.selectionContext = "param";
-        },
         moveClipStart(state, action: PayloadAction<{ clipId: string; startSec: number }>) {
             const clip = state.clips.find((entry) => entry.id === action.payload.clipId);
             if (clip) {
@@ -569,10 +539,6 @@ export const {
     setAudioPath,
     setProjectNotesMarkdown,
     setSilencePreview,
-    setSelectedClipPreservingTrack,
-    setMultiSelectedClipIds,
-    setMultiSelectedClipIdsFromAction,
-    setParamSelectionActive,
     moveClipStart,
     moveClipsStartBulk,
     moveClipTrack,

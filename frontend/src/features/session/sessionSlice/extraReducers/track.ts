@@ -31,20 +31,20 @@ export function registerTrack(builder: ActionReducerMapBuilder<SessionDrafts>) {
     builder
         .addCase(selectClipRemote.pending, (state, action) => {
             const { clipId, preserveTrackFocus } = parseSelectClipRemoteArg(action.meta.arg);
-            state.session.selectedClipId = clipId;
+            state.selection.selectedClipId = clipId;
             // 与 setSelectedClip 一致：点选 Clip 即把复制/剪切路由的上下文
             // 仲裁切换到 Clip 侧，否则上一次参数选区遗留的 "param" 会让
             // Ctrl+C/Ctrl+X 错误路由到参数编辑器。
-            state.session.selectionContext = "clips";
+            state.selection.selectionContext = "clips";
             if (clipId) {
                 const nextTrackId = resolveTrackIdForClipSelection({
-                    currentTrackId: state.session.selectedTrackId,
+                    currentTrackId: state.selection.selectedTrackId,
                     clips: state.session.clips,
                     clipId,
                     preserveTrackFocus,
                 });
-                if (nextTrackId !== state.session.selectedTrackId) {
-                    state.session.selectedTrackId = nextTrackId;
+                if (nextTrackId !== state.selection.selectedTrackId) {
+                    state.selection.selectedTrackId = nextTrackId;
                 }
             }
         })
@@ -57,12 +57,12 @@ export function registerTrack(builder: ActionReducerMapBuilder<SessionDrafts>) {
             if (!payload.ok) {
                 return;
             }
-            const currentSelectedTrackId = state.session.selectedTrackId;
-            state.session.selectedClipId = payload.selected_clip_id;
+            const currentSelectedTrackId = state.selection.selectedTrackId;
+            state.selection.selectedClipId = payload.selected_clip_id;
             if (payload.__preserveTrackFocus) {
-                state.session.selectedTrackId = currentSelectedTrackId;
+                state.selection.selectedTrackId = currentSelectedTrackId;
             } else if (payload.selected_track_id !== undefined) {
-                state.session.selectedTrackId = payload.selected_track_id;
+                state.selection.selectedTrackId = payload.selected_track_id;
             }
         })
 
@@ -214,7 +214,7 @@ export function registerTrack(builder: ActionReducerMapBuilder<SessionDrafts>) {
         })
 
         .addCase(selectTrackRemote.pending, (state, action) => {
-            state.session.selectedTrackId =
+            state.selection.selectedTrackId =
                 typeof action.meta.arg === "string" ? action.meta.arg : action.meta.arg.trackId;
             // 换轨手势（轨道头 / 时间轴行 / 键盘）即参数编辑器重定向：
             // 剪贴板上下文记为参数侧。
@@ -223,7 +223,7 @@ export function registerTrack(builder: ActionReducerMapBuilder<SessionDrafts>) {
             // `selectTrackRemote` 调用点都传 `{ applySelectedClip: false }`
             // （见 fulfilled 分支的闸门）。后端的选中记忆是全工程唯一的、
             // 不是每轨一份，因此"恢复该轨道记住的 Clip"并非真实语义。
-            state.session.selectionContext = "param";
+            state.selection.selectionContext = "param";
         })
 
         .addCase(selectTrackRemote.fulfilled, (state, action) => {
@@ -241,7 +241,7 @@ export function registerTrack(builder: ActionReducerMapBuilder<SessionDrafts>) {
             const applySelectedClip =
                 typeof action.meta.arg !== "object" || action.meta.arg.applySelectedClip !== false;
             if (applySelectedClip && payload.selected_clip_id !== undefined) {
-                state.session.selectedClipId = payload.selected_clip_id;
+                state.selection.selectedClipId = payload.selected_clip_id;
             }
             state.session.playheadSec = currentPlayheadSec;
         })
@@ -266,7 +266,7 @@ export function registerTrack(builder: ActionReducerMapBuilder<SessionDrafts>) {
             }
             // 过期响应丢弃：快速连续切轨时，旧轨道的迟到摘要不得覆盖
             // 当前选中轨道。
-            if (payload.track_id !== state.session.selectedTrackId) {
+            if (payload.track_id !== state.selection.selectedTrackId) {
                 return;
             }
             state.session.selectedTrackSummary = {

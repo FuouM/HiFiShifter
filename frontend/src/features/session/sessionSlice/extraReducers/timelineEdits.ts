@@ -88,9 +88,9 @@ export function registerTimelineEdits(builder: ActionReducerMapBuilder<SessionDr
             }
             applyTimelineState(state, payload.timeline, { force: true });
             if (payload.newClipIds && payload.newClipIds.length > 0) {
-                state.session.multiSelectedClipIds = payload.newClipIds;
-                state.session.multiSelectionIntentional = false;
-                state.session.selectedClipId = payload.newClipIds[0] ?? null;
+                state.selection.multiSelectedClipIds = payload.newClipIds;
+                state.selection.multiSelectionIntentional = false;
+                state.selection.selectedClipId = payload.newClipIds[0] ?? null;
             }
             // 粘贴后光标跳到所有新 Clip 中最靠右的结束位置
             // （transport 已由 thunk 同步，这里对齐本地状态）。
@@ -276,14 +276,14 @@ export function registerTimelineEdits(builder: ActionReducerMapBuilder<SessionDr
                 state.session.clips.some((c) => c.id === id),
             );
             if (kept.length > 0) {
-                state.session.multiSelectedClipIds = kept;
-                state.session.selectedClipId = kept[0];
+                state.selection.multiSelectedClipIds = kept;
+                state.selection.selectedClipId = kept[0];
                 // 动作驱动的选区（用户没表达"整组拖动"），必须与 split /
                 // 导入的 fulfilled 分支一样清掉意图标记，否则拖 kept 中的
                 // 一个 clip 会把整组一起拖走；同时把复制/剪切的路由仲裁
                 // 切回 Clip 侧（见 selectionContext 的注释）。
-                state.session.multiSelectionIntentional = false;
-                state.session.selectionContext = "clips";
+                state.selection.multiSelectionIntentional = false;
+                state.selection.selectionContext = "clips";
             }
         })
 

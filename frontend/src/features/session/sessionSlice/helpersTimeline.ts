@@ -281,8 +281,8 @@ export function applyTimelineState(
         state.paramEditorPrefs.clipFormantToolWindow.clipId = null;
     }
 
-    state.session.selectedTrackId = timeline.selected_track_id;
-    state.session.selectedClipId = timeline.selected_clip_id;
+    state.selection.selectedTrackId = timeline.selected_track_id;
+    state.selection.selectedClipId = timeline.selected_clip_id;
     // 与 Tempo Map 变化点一致的 BPM 范围（10-960）。
     state.session.bpm = clamp(Number(timeline.bpm ?? state.session.bpm), 10, 960);
     // 播放头归传输层（轮询 / seek / stop_audio / 显式跳转）所有。编辑命令
@@ -433,8 +433,8 @@ export function applyTimelineState(
         }
     }
     // 清理已删除 clip 的多选 ID，避免删除轨道组后残留无效的 clip 引用
-    if (state.session.multiSelectedClipIds.length > 0) {
-        state.session.multiSelectedClipIds = state.session.multiSelectedClipIds.filter((id) =>
+    if (state.selection.multiSelectedClipIds.length > 0) {
+        state.selection.multiSelectedClipIds = state.selection.multiSelectedClipIds.filter((id) =>
             availableClipIds.has(id),
         );
     }
@@ -459,7 +459,7 @@ export function upsertImportedClip(
 ) {
     const existing = state.session.clips.find((clip) => clip.sourcePath === audioPath);
     if (existing) {
-        state.session.selectedClipId = existing.id;
+        state.selection.selectedClipId = existing.id;
         if (meta?.pitchRange) {
             state.session.clipPitchRanges[existing.id] = meta.pitchRange;
         }
@@ -516,7 +516,7 @@ export function upsertImportedClip(
         fadeInDir: 0,
         fadeOutDir: 0,
     });
-    state.session.selectedClipId = newClipId;
+    state.selection.selectedClipId = newClipId;
     // 新建片段的落点也是**意图**：宿主拥有光标时，插件不能把光标搬到这里。
     intentPlayheadSec(state.session, startSec);
     state.session.clipPitchRanges[newClipId] = meta?.pitchRange ?? {

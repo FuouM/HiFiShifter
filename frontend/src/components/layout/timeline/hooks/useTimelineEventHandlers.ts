@@ -14,8 +14,8 @@ import {
     seekPlayhead,
     selectTrackRemote,
     setPlayheadSec,
-    setSelectedClipPreservingTrack,
 } from "../../../../features/session/sessionSlice";
+import { setSelectedClipPreservingTrack } from "../../../../features/session/slices/selectionSlice";
 import { setSelectedClip } from "../../../../features/session/sessionActions";
 import { getActiveSurface } from "../../../../features/uiFocus/focusSurface";
 import { resolveHorizontalWheelZoom } from "../runtime/timelineScrollRange";

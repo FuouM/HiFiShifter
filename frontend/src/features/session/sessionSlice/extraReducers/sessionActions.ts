@@ -151,16 +151,16 @@ export function registerSessionActions(builder: ActionReducerMapBuilder<SessionD
             }
         })
         .addCase(setSelectedClip, (state, action) => {
-            state.session.selectedClipId = action.payload;
-            state.session.selectionContext = "clips";
+            state.selection.selectedClipId = action.payload;
+            state.selection.selectionContext = "clips";
             if (action.payload) {
                 const nextTrackId = resolveTrackIdForClipSelection({
-                    currentTrackId: state.session.selectedTrackId,
+                    currentTrackId: state.selection.selectedTrackId,
                     clips: state.session.clips,
                     clipId: action.payload,
                 });
-                if (nextTrackId !== state.session.selectedTrackId) {
-                    state.session.selectedTrackId = nextTrackId;
+                if (nextTrackId !== state.selection.selectedTrackId) {
+                    state.selection.selectedTrackId = nextTrackId;
                 }
             }
         })
@@ -175,7 +175,7 @@ export function registerSessionActions(builder: ActionReducerMapBuilder<SessionD
             }
             const track = state.session.tracks.find((t) => t.id === trackId);
             if (!track || track.parentId) return;
-            let currentRootId: string | null = state.session.selectedTrackId;
+            let currentRootId: string | null = state.selection.selectedTrackId;
             if (currentRootId) {
                 let cursor: { id: string; parentId?: string | null } | undefined =
                     state.session.tracks.find((t) => t.id === currentRootId);

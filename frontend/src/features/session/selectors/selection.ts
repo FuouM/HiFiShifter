@@ -2,19 +2,19 @@
 import { selectClips } from "./document";
 import { createFieldBundleSelector, type SessionRoot } from "./sessionRoot";
 
-export const selectSelectedTrackId = (state: SessionRoot) => state.session.selectedTrackId;
-export const selectSelectedClipId = (state: SessionRoot) => state.session.selectedClipId;
+export const selectSelectedTrackId = (state: SessionRoot) => state.selection.selectedTrackId;
+export const selectSelectedClipId = (state: SessionRoot) => state.selection.selectedClipId;
 export const selectMultiSelectedClipIds = (state: SessionRoot) =>
-    state.session.multiSelectedClipIds;
+    state.selection.multiSelectedClipIds;
 export const selectMultiSelectionIntentional = (state: SessionRoot) =>
-    state.session.multiSelectionIntentional;
+    state.selection.multiSelectionIntentional;
 export const selectParamSelectionActive = (state: SessionRoot) =>
-    state.session.paramSelectionActive;
-export const selectSelectionContext = (state: SessionRoot) => state.session.selectionContext;
+    state.selection.paramSelectionActive;
+export const selectSelectionContext = (state: SessionRoot) => state.selection.selectionContext;
 export const selectPendingParamSelectionRestore = (state: SessionRoot) =>
-    state.session.pendingParamSelectionRestore;
+    state.selection.pendingParamSelectionRestore;
 export const selectParamSelectionRestoreSeq = (state: SessionRoot) =>
-    state.session._paramSelectionRestoreSeq;
+    state.selection._paramSelectionRestoreSeq;
 
 /** The clips together with the clip selection that refers to them. */
 export const selectClipSelection = createFieldBundleSelector({

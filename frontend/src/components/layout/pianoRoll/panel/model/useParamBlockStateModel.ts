@@ -9,8 +9,8 @@ import {
     persistUiSettings,
     markProjectEdited,
     isParamBlockLayerVisible,
-    setParamSelectionActive,
 } from "../../../../../features/session/sessionSlice";
+import { setParamSelectionActive } from "../../../../../features/session/slices/selectionSlice";
 import { toggleAlwaysShowParamBlocks as toggleAlwaysShowParamBlocksAction } from "../../../../../features/session/slices/paramEditorPrefsSlice";
 import { type ParamSelection } from "../../paramSelection";
 import {

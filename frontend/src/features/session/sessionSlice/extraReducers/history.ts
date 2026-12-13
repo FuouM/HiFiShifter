@@ -125,7 +125,7 @@ export function registerHistory(builder: ActionReducerMapBuilder<SessionDrafts>)
             );
             // 被撤销的那一步若登记过选区（「边缘拉伸」），载荷会带回它拉伸前的
             // 选区，这里恢复；未携带则不动用户当前选区。
-            applyParamSelectionRestoreFromPayload(state.session, payload);
+            applyParamSelectionRestoreFromPayload(state.selection, payload);
             // 撤销把时间线（含 playhead_sec）整体回退到上一个检查点：快照里
             // 的 playhead_sec 就是该状态形成时的播放光标位置，也是回退之后
             // 一切以光标为锚点的编辑操作（粘贴/分割/录音起点等）在后端的
@@ -195,7 +195,7 @@ export function registerHistory(builder: ActionReducerMapBuilder<SessionDrafts>)
             );
             // 被重做的那一步若登记过选区（「边缘拉伸」），载荷会带回它拉伸后的
             // 选区，这里恢复；未携带则不动用户当前选区。
-            applyParamSelectionRestoreFromPayload(state.session, payload);
+            applyParamSelectionRestoreFromPayload(state.selection, payload);
             // 与 undoRemote.fulfilled 对称：重做恢复的时间线快照携带的
             // playhead_sec 是该状态（被撤销暂存时）的光标位置，即重做后
             // 后端的实际操作点 —— 采纳它，视觉光标与实际编辑点保持一致。
@@ -255,7 +255,7 @@ export function registerHistory(builder: ActionReducerMapBuilder<SessionDrafts>)
                     : state.session.historyRedoDepth,
             );
             // 跳到的那一步若登记过选区，载荷会带回该状态下的选区。
-            applyParamSelectionRestoreFromPayload(state.session, payload);
+            applyParamSelectionRestoreFromPayload(state.selection, payload);
             // 与撤销/重做一致：快照携带的 playhead_sec 即该状态形成时的
             // 光标位置（该状态下的实际操作点），播放中由传输层所有。
             const prevPlayheadSec = state.session.playheadSec;
@@ -447,9 +447,9 @@ export function registerHistory(builder: ActionReducerMapBuilder<SessionDrafts>)
             });
             const newClipIds = payload.newClipIds;
             if (newClipIds && newClipIds.length > 0) {
-                state.session.multiSelectedClipIds = newClipIds;
-                state.session.multiSelectionIntentional = false;
-                state.session.selectedClipId = newClipIds[0] ?? null;
+                state.selection.multiSelectedClipIds = newClipIds;
+                state.selection.multiSelectionIntentional = false;
+                state.selection.selectedClipId = newClipIds[0] ?? null;
             }
             state.jobs.status = "Project imported";
         })
@@ -485,9 +485,9 @@ export function registerHistory(builder: ActionReducerMapBuilder<SessionDrafts>)
             });
             const newClipIds = payload.newClipIds;
             if (newClipIds && newClipIds.length > 0) {
-                state.session.multiSelectedClipIds = newClipIds;
-                state.session.multiSelectionIntentional = false;
-                state.session.selectedClipId = newClipIds[0] ?? null;
+                state.selection.multiSelectedClipIds = newClipIds;
+                state.selection.multiSelectionIntentional = false;
+                state.selection.selectedClipId = newClipIds[0] ?? null;
             }
             const skippedFiles = payload.skippedFiles;
             state.jobs.vocalShifterSkippedFilesDialog =
@@ -526,9 +526,9 @@ export function registerHistory(builder: ActionReducerMapBuilder<SessionDrafts>)
             });
             const newClipIds = payload.newClipIds;
             if (newClipIds && newClipIds.length > 0) {
-                state.session.multiSelectedClipIds = newClipIds;
-                state.session.multiSelectionIntentional = false;
-                state.session.selectedClipId = newClipIds[0] ?? null;
+                state.selection.multiSelectedClipIds = newClipIds;
+                state.selection.multiSelectionIntentional = false;
+                state.selection.selectedClipId = newClipIds[0] ?? null;
             }
             const skippedFiles = payload.skippedFiles;
             state.jobs.vocalShifterSkippedFilesDialog =
@@ -567,9 +567,9 @@ export function registerHistory(builder: ActionReducerMapBuilder<SessionDrafts>)
             });
             const newClipIds = payload.newClipIds;
             if (newClipIds && newClipIds.length > 0) {
-                state.session.multiSelectedClipIds = newClipIds;
-                state.session.multiSelectionIntentional = false;
-                state.session.selectedClipId = newClipIds[0] ?? null;
+                state.selection.multiSelectedClipIds = newClipIds;
+                state.selection.multiSelectionIntentional = false;
+                state.selection.selectedClipId = newClipIds[0] ?? null;
             }
             const skippedFiles = payload.skippedFiles;
             state.jobs.reaperSkippedFilesDialog =
@@ -608,9 +608,9 @@ export function registerHistory(builder: ActionReducerMapBuilder<SessionDrafts>)
             });
             const newClipIds = payload.newClipIds;
             if (newClipIds && newClipIds.length > 0) {
-                state.session.multiSelectedClipIds = newClipIds;
-                state.session.multiSelectionIntentional = false;
-                state.session.selectedClipId = newClipIds[0] ?? null;
+                state.selection.multiSelectedClipIds = newClipIds;
+                state.selection.multiSelectionIntentional = false;
+                state.selection.selectedClipId = newClipIds[0] ?? null;
             }
             const skippedFiles = payload.skippedFiles;
             state.jobs.reaperSkippedFilesDialog =

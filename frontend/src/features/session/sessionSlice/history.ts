@@ -1,5 +1,6 @@
 // Session 撤销/重做深度与参数选区恢复 helper。拆自 sessionSlice。
 import type { ParamSelectionSnapshot, SessionState } from "./types";
+import type { SelectionState } from "../slices/selectionSlice";
 
 export function applyHistoryDepths(
     state: SessionState,
@@ -25,7 +26,7 @@ export function historyPayloadPresent(payload: unknown): boolean {
 
 /** 登记一次选区恢复请求（requestId 单调，消费方按 id 幂等应用一次）。 */
 export function requestParamSelectionRestore(
-    state: SessionState,
+    state: SelectionState,
     selection: ParamSelectionSnapshot | null,
 ): void {
     state._paramSelectionRestoreSeq = (Number(state._paramSelectionRestoreSeq) || 0) + 1;
@@ -57,7 +58,7 @@ export function requestParamSelectionRestore(
  * @param payload 撤销/重做/跳转响应载荷。
  */
 export function applyParamSelectionRestoreFromPayload(
-    state: SessionState,
+    state: SelectionState,
     payload: { param_selection_restore?: [number, number][] | null },
 ): void {
     const ranges = payload.param_selection_restore;

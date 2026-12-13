@@ -7,6 +7,7 @@ import presetsReducer from "../features/session/slices/presetsSlice";
 import timelinePrefsReducer from "../features/session/slices/timelinePrefsSlice";
 import paramEditorPrefsReducer from "../features/session/slices/paramEditorPrefsSlice";
 import appPrefsReducer from "../features/session/slices/appPrefsSlice";
+import selectionReducer from "../features/session/slices/selectionSlice";
 import { coordinateSession } from "../features/session/coordinator";
 import dockReducer from "../features/dock/dockSlice";
 import fileBrowserReducer from "../features/fileBrowser/fileBrowserSlice";
@@ -20,6 +21,7 @@ const rootReducer = combineReducers({
     session: sessionReducer,
     jobs: jobsReducer,
     presets: presetsReducer,
+    selection: selectionReducer,
     appPrefs: appPrefsReducer,
     paramEditorPrefs: paramEditorPrefsReducer,
     timelinePrefs: timelinePrefsReducer,

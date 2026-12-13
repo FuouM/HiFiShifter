@@ -4,7 +4,7 @@
  * Design notes: docs/frontend/components/layout/pianoRoll/panel/usePianoRollEditSession.md
  */
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { setParamSelectionActive } from "../../../../features/session/sessionSlice";
+import { setParamSelectionActive } from "../../../../features/session/slices/selectionSlice";
 import { normalizeSelection, type ParamSelection } from "../paramSelection";
 import { createLiveEditFlag } from "../liveEditFlag";
 import type { ParamClipboardData } from "../paramClipboardMapping";

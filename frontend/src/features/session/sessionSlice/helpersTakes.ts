@@ -304,8 +304,8 @@ export function applySplitSelection(
     action: { meta: { arg: { clipId?: string; clipIds?: string[] } } },
     payload: { created_clip_ids?: string[] | null } & TimelineState,
 ) {
-    const prevSelectedClipId = state.session.selectedClipId;
-    const prevMultiSelectedClipIds = state.session.multiSelectedClipIds;
+    const prevSelectedClipId = state.selection.selectedClipId;
+    const prevMultiSelectedClipIds = state.selection.multiSelectedClipIds;
     applyTimelineState(state, payload, { force: true });
 
     const arg = action.meta.arg ?? {};
@@ -317,15 +317,15 @@ export function applySplitSelection(
     if (rightIds.length === 0) {
         return;
     }
-    state.session.multiSelectedClipIds = [
+    state.selection.multiSelectedClipIds = [
         ...prevMultiSelectedClipIds.filter((id) => !splitOriginals.has(id)),
         ...rightIds,
     ];
     // 分割把右段设为选中，属动作驱动（用户没表达"整组拖动"）。
-    state.session.multiSelectionIntentional = false;
+    state.selection.multiSelectionIntentional = false;
     if (prevSelectedClipId && splitOriginals.has(prevSelectedClipId)) {
         const selectedIndex = argIds.indexOf(prevSelectedClipId);
-        state.session.selectedClipId =
+        state.selection.selectedClipId =
             selectedIndex >= 0 && argIds.length === rightIds.length
                 ? rightIds[selectedIndex]
                 : rightIds[0];

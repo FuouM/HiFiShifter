@@ -15,6 +15,7 @@ import type { TimelinePrefsState } from "./slices/timelinePrefsSlice";
 import type { ParamEditorPrefsState } from "./slices/paramEditorPrefsSlice";
 import type { AppPrefsState } from "./slices/appPrefsSlice";
 import type { FileBrowserState } from "../fileBrowser/fileBrowserSlice";
+import type { SelectionState } from "./slices/selectionSlice";
 import { registerRuntime } from "./sessionSlice/extraReducers/runtime";
 import { registerAudio } from "./sessionSlice/extraReducers/audio";
 import { registerTransport } from "./sessionSlice/extraReducers/transport";
@@ -35,6 +36,7 @@ export interface SessionDrafts {
     paramEditorPrefs: ParamEditorPrefsState;
     appPrefs: AppPrefsState;
     fileBrowser: FileBrowserState;
+    selection: SelectionState;
 }
 
 function pickDrafts(root: SessionDrafts): SessionDrafts {
@@ -46,6 +48,7 @@ function pickDrafts(root: SessionDrafts): SessionDrafts {
         paramEditorPrefs: root.paramEditorPrefs,
         appPrefs: root.appPrefs,
         fileBrowser: root.fileBrowser,
+        selection: root.selection,
     };
 }
 

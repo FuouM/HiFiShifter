@@ -157,31 +157,6 @@ export interface SessionState {
      * 需要源音频的后续动作等到真正就绪的那一刻再做，而不是在回执里静默跳过。
      */
     pendingImports: PendingImportRecord[];
-    selectedTrackId: string | null;
-    selectedClipId: string | null;
-    /** 多选 clip 的 id 列表（框选 / 主修饰键 + 点击） */
-    multiSelectedClipIds: string[];
-    /**
-     * 多选集合是否来自**用户显式选择**。
-     *
-     * 【为什么需要它】集合有两种来源，用户意图完全不同：
-     * - `true`（框选 / 主修饰键点击 / Shift 范围选择 / 全选）="我要操作这几个"，
-     *   拖动其中任一成员时**整组一起移动**是正确行为；
-     * - `false`（多文件导入 / 打开工程 / 粘贴 / 分割 / 复制拖拽）=只是"把新产生的
-     *   东西设为当前选中"，**不表示**想整组拖动。
-     *
-     * 时间轴内核据此决定拖拽起手是否收敛选区：不区分来源时，导入后同轨相邻的
-     * 多个 clip 都在集合里，用户随手抓一个拖，右邻就跟着走——这正是
-     * 「拖一个 clip，右边的 clip 也跟着动」的根因（多选描边仅 2px，看不出来）。
-     */
-    multiSelectionIntentional: boolean;
-    /** 参数编辑器当前是否存在参数线选区（PianoRollPanel selectionUi 同步；
-     *  复制/剪切路由依据之一，见 focusRouting.resolveCopyCutRoute） */
-    paramSelectionActive: boolean;
-    /** 最近被触碰的选区上下文：轨道选中变化（换轨 = 参数编辑器重定向）与
-     *  参数线选区变化记 "param"，Clip 选中变化记 "clips"。两者并存时由它
-     *  仲裁复制/剪切的归属。 */
-    selectionContext: "param" | "clips" | null;
     clipPitchRanges: Record<string, { min: number; max: number }>;
 
     /**
@@ -330,18 +305,6 @@ export interface SessionState {
      * 可重做的部分；`records[0]` 是初始状态行。
      */
     historyRecords: HistoryRecordSummary[];
-
-    /**
-     * 待参数编辑器消费的选区恢复请求（撤销/重做命中拉伸步骤时登记）。
-     * requestId 单调递增，消费方按 id 幂等应用一次即可（无需回写清除）。
-     */
-    pendingParamSelectionRestore: {
-        requestId: number;
-        selection: ParamSelectionSnapshot | null;
-    } | null;
-
-    /** 选区恢复请求序号（单调递增）。 */
-    _paramSelectionRestoreSeq: number;
 
     /**
      * 宿主音频读数（插件模式；`null` = 未知或不适用）。

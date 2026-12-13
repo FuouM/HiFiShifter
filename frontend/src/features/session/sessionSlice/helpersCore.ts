@@ -203,7 +203,7 @@ export function mapTimelineTracks(tracks: TimelineState["tracks"]): TrackInfo[] 
 
 export function applyTimelineTracksOnly(state: SessionDrafts, timeline: TimelineState) {
     state.session.tracks = mapTimelineTracks(timeline.tracks);
-    state.session.selectedTrackId = timeline.selected_track_id;
+    state.selection.selectedTrackId = timeline.selected_track_id;
 }
 
 /** 建轨回执的形状（插件自己的轨道与宿主轨道共用）。 */
@@ -271,10 +271,10 @@ export function applyTimelineStatePreservingPitchVisuals(
     // 语义不该走本 helper），仍按后端快照切换，避免留下指向不存在轨道的选择。
     const currentRootTrackId = resolveRootTrackId(
         state.session.tracks,
-        state.session.selectedTrackId,
+        state.selection.selectedTrackId,
     );
-    const currentEditorTrackId = state.session.selectedTrackId;
-    const currentEditorClipId = state.session.selectedClipId;
+    const currentEditorTrackId = state.selection.selectedTrackId;
+    const currentEditorClipId = state.selection.selectedClipId;
     // 必须捕获浅拷贝快照：在 Immer producer 内直接持有 state.clipPitchCurves
     // 得到的是 draft 代理，applyTimelineState 随后的 prune（delete 缺失 clip）
     // 会透过代理可见，"恢复"赋值等于把已删空的 draft 原样写回。
@@ -282,14 +282,14 @@ export function applyTimelineStatePreservingPitchVisuals(
     applyTimelineState(state, timeline, { force: true });
     const nextTrackIds = new Set(timeline.tracks.map((track) => track.id));
     if (currentEditorTrackId !== null && nextTrackIds.has(currentEditorTrackId)) {
-        state.session.selectedTrackId = currentEditorTrackId;
-        state.session.selectedClipId =
+        state.selection.selectedTrackId = currentEditorTrackId;
+        state.selection.selectedClipId =
             currentEditorClipId !== null &&
             timeline.clips.some((clip) => clip.id === currentEditorClipId)
                 ? currentEditorClipId
-                : state.session.selectedClipId;
+                : state.selection.selectedClipId;
     } else if (currentRootTrackId !== null && nextTrackIds.has(currentRootTrackId)) {
-        state.session.selectedTrackId = currentRootTrackId;
+        state.selection.selectedTrackId = currentRootTrackId;
     }
     state.session.paramsEpoch = currentParamsEpoch;
     restoreClipPitchCurves(state.session, currentClipPitchCurves);

@@ -112,13 +112,13 @@ export function registerAudio(builder: ActionReducerMapBuilder<SessionDrafts>) {
                 if (payload.imported?.ok) {
                     applyTimelineStatePreservingPitchVisuals(state, payload.imported);
                     if (payload.newClipIds && payload.newClipIds.length > 0) {
-                        state.session.multiSelectedClipIds = payload.newClipIds;
-                        state.session.multiSelectionIntentional = false;
+                        state.selection.multiSelectedClipIds = payload.newClipIds;
+                        state.selection.multiSelectionIntentional = false;
                         // 导入不夺取参数编辑器的“根轨道组”所有权。新 Clip 可以进
                         // 多选，但只有用户明确点选它时才切换 selectedTrackId。
-                        state.session.selectedClipId =
-                            state.session.selectedTrackId !== null
-                                ? state.session.selectedClipId
+                        state.selection.selectedClipId =
+                            state.selection.selectedTrackId !== null
+                                ? state.selection.selectedClipId
                                 : (payload.newClipIds[0] ?? null);
                     }
                 }
@@ -154,7 +154,7 @@ export function registerAudio(builder: ActionReducerMapBuilder<SessionDrafts>) {
                 if (payload.imported?.ok) {
                     applyTimelineStatePreservingPitchVisuals(state, payload.imported);
                     if (payload.newClipIds && payload.newClipIds.length > 0) {
-                        applyImportSelection(state.session, payload.newClipIds);
+                        applyImportSelection(state.selection, payload.newClipIds);
                     }
                 }
             }
@@ -212,7 +212,7 @@ export function registerAudio(builder: ActionReducerMapBuilder<SessionDrafts>) {
                 }
                 if (payload.newClipIds && payload.newClipIds.length > 0) {
                     applyAutoCrossfadeInReducer(state, payload.newClipIds);
-                    applyImportSelection(state.session, payload.newClipIds);
+                    applyImportSelection(state.selection, payload.newClipIds);
                 }
             }
         })
@@ -254,7 +254,7 @@ export function registerAudio(builder: ActionReducerMapBuilder<SessionDrafts>) {
                 }
                 if (payload.newClipIds && payload.newClipIds.length > 0) {
                     applyAutoCrossfadeInReducer(state, payload.newClipIds);
-                    applyImportSelection(state.session, payload.newClipIds);
+                    applyImportSelection(state.selection, payload.newClipIds);
                 }
             }
         })
@@ -300,7 +300,7 @@ export function registerAudio(builder: ActionReducerMapBuilder<SessionDrafts>) {
                 }
                 if (payload.newClipIds && payload.newClipIds.length > 0) {
                     applyAutoCrossfadeInReducer(state, payload.newClipIds);
-                    applyImportSelection(state.session, payload.newClipIds);
+                    applyImportSelection(state.selection, payload.newClipIds);
                 }
             }
         })
@@ -367,7 +367,7 @@ export function registerAudio(builder: ActionReducerMapBuilder<SessionDrafts>) {
                 }
                 if (payload.newClipIds && payload.newClipIds.length > 0) {
                     applyAutoCrossfadeInReducer(state, payload.newClipIds);
-                    applyImportSelection(state.session, payload.newClipIds);
+                    applyImportSelection(state.selection, payload.newClipIds);
                 }
             }
         })
@@ -431,7 +431,7 @@ export function registerAudio(builder: ActionReducerMapBuilder<SessionDrafts>) {
                 }
                 // select all imported clips
                 if (payload.newClipIds && payload.newClipIds.length > 0) {
-                    applyImportSelection(state.session, payload.newClipIds);
+                    applyImportSelection(state.selection, payload.newClipIds);
                 }
             }
         })
@@ -462,9 +462,9 @@ export function registerAudio(builder: ActionReducerMapBuilder<SessionDrafts>) {
             if (ok && payload.imported && payload.imported.tracks) {
                 applyTimelineStatePreservingPitchVisuals(state, payload.imported);
                 if (payload.newClipIds && payload.newClipIds.length > 0) {
-                    state.session.multiSelectedClipIds = payload.newClipIds;
-                    state.session.multiSelectionIntentional = false;
-                    state.session.selectedClipId = payload.newClipIds[0] ?? null;
+                    state.selection.multiSelectedClipIds = payload.newClipIds;
+                    state.selection.multiSelectionIntentional = false;
+                    state.selection.selectedClipId = payload.newClipIds[0] ?? null;
                 }
             }
         })
@@ -597,9 +597,9 @@ export function registerAudio(builder: ActionReducerMapBuilder<SessionDrafts>) {
             if (payload?.tracks) {
                 applyTimelineState(state, payload as TimelineState, { force: true });
                 if (payload.newClipIds && payload.newClipIds.length > 0) {
-                    state.session.multiSelectedClipIds = payload.newClipIds;
-                    state.session.multiSelectionIntentional = false;
-                    state.session.selectedClipId = payload.newClipIds[0] ?? null;
+                    state.selection.multiSelectedClipIds = payload.newClipIds;
+                    state.selection.multiSelectionIntentional = false;
+                    state.selection.selectedClipId = payload.newClipIds[0] ?? null;
                 }
                 // 粘贴后光标跳到所有新 Clip 中最靠右的结束位置
                 // （transport 已由 thunk 同步，这里对齐本地状态）。
@@ -639,9 +639,9 @@ export function registerAudio(builder: ActionReducerMapBuilder<SessionDrafts>) {
             if (payload?.timeline) {
                 applyTimelineState(state, payload.timeline, { force: true });
                 if (payload.newClipIds && payload.newClipIds.length > 0) {
-                    state.session.multiSelectedClipIds = payload.newClipIds;
-                    state.session.multiSelectionIntentional = false;
-                    state.session.selectedClipId = payload.newClipIds[0] ?? null;
+                    state.selection.multiSelectedClipIds = payload.newClipIds;
+                    state.selection.multiSelectionIntentional = false;
+                    state.selection.selectedClipId = payload.newClipIds[0] ?? null;
                 }
                 // 粘贴后光标跳到所有新 Clip 中最靠右的结束位置
                 // （transport 已由 thunk 同步，这里对齐本地状态）。

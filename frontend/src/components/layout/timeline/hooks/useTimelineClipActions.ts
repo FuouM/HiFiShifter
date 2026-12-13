@@ -14,21 +14,11 @@ import { selectClipActionsSession, type TimelineLiveSession } from "./timelineSe
 import { useAppSelector, useAppStore } from "../../../../app/hooks";
 import { emitWindowEvent } from "../../../../features/dock/windowEventBridge";
 import {
-    pasteTimelineClipboardRemote,
-    removeClipsRemote,
-    selectClipRemote,
     setClipGain,
     setClipMuted,
-    setClipStateRemote,
-    setClipsStateBulkRemote,
-    setMultiSelectedClipIds as setMultiSelectedClipIdsAction,
-    setMultiSelectedClipIdsFromAction as setMultiSelectedClipIdsFromActionThunk,
-    setSelectedClipPreservingTrack,
-    replaceClipSourceRemote,
-    renameClipTakeRemote,
-    splitClipsAtRemote,
     bumpParamsEpoch,
 } from "../../../../features/session/sessionSlice";
+import * as selectionActions from "../../../../features/session/slices/selectionSlice";
 import { setSelectedClip } from "../../../../features/session/sessionActions";
 import { setClipboardOperationFailed } from "../../../../features/session/slices/jobsSlice";
 import { resolveRootTrackId } from "../../../../features/session/trackUtils";
@@ -37,6 +27,14 @@ import {
     groupClipsRemote,
     ungroupClipsRemote,
     toggleGroupDisabledRemote,
+    pasteTimelineClipboardRemote,
+    removeClipsRemote,
+    selectClipRemote,
+    setClipStateRemote,
+    setClipsStateBulkRemote,
+    replaceClipSourceRemote,
+    renameClipTakeRemote,
+    splitClipsAtRemote,
 } from "../../../../features/session/thunks/timelineThunks";
 import { webApi } from "../../../../services/webviewApi";
 import {
@@ -270,9 +268,9 @@ export function useTimelineClipActions(
         (ids: string[] | ((prev: string[]) => string[])) => {
             if (typeof ids === "function") {
                 const next = ids(multiSelectedClipIdsRef.current);
-                dispatch(setMultiSelectedClipIdsAction(next));
+                dispatch(selectionActions.setMultiSelectedClipIds(next));
             } else {
-                dispatch(setMultiSelectedClipIdsAction(ids));
+                dispatch(selectionActions.setMultiSelectedClipIds(ids));
             }
         },
         [dispatch],
@@ -288,7 +286,7 @@ export function useTimelineClipActions(
      */
     const setMultiSelectedClipIdsFromAction = React.useCallback(
         (ids: string[]) => {
-            dispatch(setMultiSelectedClipIdsFromActionThunk(ids));
+            dispatch(selectionActions.setMultiSelectedClipIdsFromAction(ids));
         },
         [dispatch],
     );
@@ -296,7 +294,7 @@ export function useTimelineClipActions(
     // 切换工具时清除多选
     const toolMode = clipActionsSession.toolMode;
     useEffect(() => {
-        dispatch(setMultiSelectedClipIdsAction([]));
+        dispatch(selectionActions.setMultiSelectedClipIds([]));
     }, [toolMode, dispatch]);
 
     const multiSelectedSet = useMemo(() => new Set(multiSelectedClipIds), [multiSelectedClipIds]);
@@ -867,7 +865,7 @@ export function useTimelineClipActions(
             return;
         }
         setMultiSelectedClipIds([]);
-        dispatch(setSelectedClipPreservingTrack(null));
+        dispatch(selectionActions.setSelectedClipPreservingTrack(null));
     }, [dispatch, setMultiSelectedClipIds, sessionRef]);
 
     const toggleTrackLaneCtrlSelection = React.useCallback(
@@ -889,7 +887,7 @@ export function useTimelineClipActions(
             setMultiSelectedClipIds(nextSelectionIds);
 
             if (nextSelectionIds.length === 0) {
-                dispatch(setSelectedClipPreservingTrack(null));
+                dispatch(selectionActions.setSelectedClipPreservingTrack(null));
                 return;
             }
 
@@ -897,7 +895,7 @@ export function useTimelineClipActions(
                 ? (nextSelectionIds[nextSelectionIds.length - 1] ?? null)
                 : clipId;
             if (!nextPrimaryClipId) {
-                dispatch(setSelectedClipPreservingTrack(null));
+                dispatch(selectionActions.setSelectedClipPreservingTrack(null));
                 return;
             }
 

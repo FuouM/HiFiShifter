@@ -18,6 +18,7 @@ import type { TimelinePrefsState } from "../features/session/slices/timelinePref
 import type { ParamEditorPrefsState } from "../features/session/slices/paramEditorPrefsSlice";
 import type { AppPrefsState } from "../features/session/slices/appPrefsSlice";
 import type { FileBrowserState } from "../features/fileBrowser/fileBrowserSlice";
+import type { SelectionState } from "../features/session/slices/selectionSlice";
 
 /** The persisted preference fields of the `fileBrowser` slice (the rest is browsing state). */
 const FILE_BROWSER_FIELDS = [
@@ -33,6 +34,7 @@ export type SessionFixture = SessionState &
     TimelinePrefsState &
     ParamEditorPrefsState &
     AppPrefsState &
+    SelectionState &
     Pick<FileBrowserState, (typeof FILE_BROWSER_FIELDS)[number]>;
 
 const SESSION_SLICES = [
@@ -42,6 +44,7 @@ const SESSION_SLICES = [
     "timelinePrefs",
     "paramEditorPrefs",
     "appPrefs",
+    "selection",
 ] as const;
 type SessionSliceKey = (typeof SESSION_SLICES)[number] | "fileBrowser";
 
