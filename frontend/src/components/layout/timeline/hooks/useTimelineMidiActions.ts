@@ -9,7 +9,7 @@ import { coreApi } from "../../../../services/api/core";
 import { paramsApi } from "../../../../services/api/params";
 import { resolveRootTrackId } from "../../../../features/session/trackUtils";
 import { SCALE_NOTES } from "../../../../utils/musicalScales";
-import type { TimelineSessionSlice } from "./useTimelineState";
+import type { TimelineSessionSlice } from "./timelineSessionSelectors";
 import type { AppDispatch } from "../../../../app/store";
 import React from "react";
 

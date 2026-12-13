@@ -71,6 +71,12 @@ import {
     useKernelInteractions,
     type KernelClipPointerDownArgs,
 } from "./timelinePanel/useKernelInteractions";
+import {
+    selectDisabledGroupIds,
+    selectSilencePreviewSegments,
+} from "../../features/session/selectors/document";
+import { selectIgnoreGrouping } from "../../features/session/selectors/editorPrefs";
+import { selectIsPlaying } from "../../features/session/selectors/transport";
 
 export const TimelinePanel: React.FC<TimelinePanelProps> = (props) => {
     const {
@@ -97,15 +103,15 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = (props) => {
         (state) => state.dock.layout.gutters.timelineTrackHeaderPx,
     );
     const trackHeaderRef = React.useRef<HTMLDivElement | null>(null);
-    const ignoreGrouping = useAppSelector((state) => state.session.ignoreGrouping);
-    const disabledGroupIds = useAppSelector((state) => state.session.disabledGroupIds);
+    const ignoreGrouping = useAppSelector(selectIgnoreGrouping);
+    const disabledGroupIds = useAppSelector(selectDisabledGroupIds);
     /**
      * 静音检测预览区段（内核模式用）。
      *
      * 由静音检测对话框实时写入；内核把它画成半透明红色覆盖层。`TimelineSessionSlice`
      * 不含该字段，因此在这里单独选择（与旧实现 `ClipItem` 的取值方式一致）。
      */
-    const silencePreviewSegments = useAppSelector((state) => state.session.silencePreviewSegments);
+    const silencePreviewSegments = useAppSelector(selectSilencePreviewSegments);
     // 时间轴 scroller 水平滚动条的占用高度（offsetHeight - clientHeight）。
     // 轨道头底部按此留出同高占位（bottomGutterHeightPx），保证轨道头与
     // 时间轴区域的竖直滚动范围严格一致。
@@ -190,7 +196,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = (props) => {
     // 播放开始（键盘快捷键 / 播放按钮 / 远端传输皆可触发）＝拖拽视觉语境终止：
     // 按住鼠标拖拽期间开始播放时，吸附竖线高亮必须立即消失，而不是冻结在原地
     // 直到松手才被手势结束逻辑清理。
-    const timelineRuntimeIsPlaying = useAppSelector((state) => state.session.runtime.isPlaying);
+    const timelineRuntimeIsPlaying = useAppSelector(selectIsPlaying);
     React.useEffect(() => {
         if (timelineRuntimeIsPlaying) {
             clearSnapHighlights();

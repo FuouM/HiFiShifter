@@ -6,7 +6,7 @@
 import { createDebugLogger } from "../../../../utils/debugLog";
 import { useEffect, useRef } from "react";
 import type { AppDispatch } from "../../../../app/store";
-import type { RootState } from "../../../../app/store";
+import type { TimelineLiveSession } from "./timelineSessionSelectors";
 import {
     importAudioAtPosition,
     importMultipleAudioAtPosition,
@@ -37,7 +37,7 @@ export interface UseTimelineDragDropArgs {
      * 时注册一次，监听回调内现读 ref，不依赖该对象的身份变化。
      */
     viewport: TimelineViewportAccess;
-    sessionRef: React.MutableRefObject<RootState["session"]>;
+    sessionRef: React.MutableRefObject<TimelineLiveSession>;
     pxPerSecRef: React.MutableRefObject<number>;
     rowHeightRef: React.MutableRefObject<number>;
     dropPreviewRef: React.MutableRefObject<HTMLDivElement | null>;

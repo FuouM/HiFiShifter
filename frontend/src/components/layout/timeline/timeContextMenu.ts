@@ -24,6 +24,11 @@ import type { AppMenuItemSpec } from "../../../ui/Menu";
 import { usePlayheadTimeSlotAvailability } from "../transport/playheadTimeSlots";
 import { TIME_UNITS, TIME_UNIT_CHOICES, timeUnitLabelKey } from "./timeFormat";
 import type { TimeUnit, TimeUnitChoice } from "./timeFormat";
+import {
+    selectPlayheadTimePlacement,
+    selectPrimaryTimeUnit,
+    selectSecondaryTimeUnit,
+} from "../../../features/session/selectors/editorPrefs";
 
 export interface TimeContextMenuInput {
     t: (key: string) => string;
@@ -130,9 +135,9 @@ export function useTimeContextMenuItems(handlers: TimeContextMenuHandlers): AppM
     const dispatch = useAppDispatch();
     const { primaryUnit, secondaryUnit, placement } = useAppSelector(
         (state) => ({
-            primaryUnit: state.session.primaryTimeUnit,
-            secondaryUnit: state.session.secondaryTimeUnit,
-            placement: state.session.playheadTimePlacement,
+            primaryUnit: selectPrimaryTimeUnit(state),
+            secondaryUnit: selectSecondaryTimeUnit(state),
+            placement: selectPlayheadTimePlacement(state),
         }),
         shallowEqual,
     );

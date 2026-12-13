@@ -19,6 +19,11 @@ import { AppCheckbox, AppSelect, AppSlider, AppSliderReadout } from "../../../ui
 import { AppDialog } from "../../../ui/Dialog";
 import { AppField, AppForm } from "../../../ui/Field";
 import { useShortcutSuppression } from "../../../ui/shortcutScope";
+import {
+    selectClips,
+    selectSilencePreviewSegments,
+} from "../../../features/session/selectors/document";
+import { selectSilenceDetectOptions } from "../../../features/session/selectors/editorPrefs";
 
 /** 预览分析的防抖时间（ms）。 */
 const PREVIEW_DEBOUNCE_MS = 300;
@@ -38,9 +43,9 @@ export const SilenceDetectionDialog: React.FC<{
 }> = ({ open, onOpenChange, clipIds }) => {
     const { tf } = useI18n();
     const dispatch = useAppDispatch();
-    const storedOptions = useAppSelector((s) => s.session.silenceDetectOptions);
-    const clips = useAppSelector((s) => s.session.clips);
-    const preview = useAppSelector((s) => s.session.silencePreviewSegments);
+    const storedOptions = useAppSelector(selectSilenceDetectOptions);
+    const clips = useAppSelector(selectClips);
+    const preview = useAppSelector(selectSilencePreviewSegments);
 
     const [options, setOptions] = useState<SilenceDetectSettings>(storedOptions);
     const [reports, setReports] = useState<ClipSilenceReport[]>([]);

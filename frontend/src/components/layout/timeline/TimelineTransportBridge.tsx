@@ -11,6 +11,12 @@ import { useVisualPlayhead } from "../../../hooks/useVisualPlayhead";
 import { isTransportAdvancing } from "../../../features/session/selectors/transport";
 import { publishVisualPlayheadSec } from "../../../features/capture/visualPlayheadBus";
 import { resolveAutoScrollTarget, type AutoScrollMode } from "../../../utils/autoFollowScroll";
+import {
+    selectIsPlaying,
+    selectPlayheadSampledAtMs,
+    selectPlayheadSec,
+    selectRuntime,
+} from "../../../features/session/selectors/transport";
 
 export const TimelineTransportBridge = React.memo(function TimelineTransportBridge(props: {
     pxPerSecRef: React.MutableRefObject<number>;
@@ -44,15 +50,15 @@ export const TimelineTransportBridge = React.memo(function TimelineTransportBrid
     } = props;
     const transport = useAppSelector(
         (state) => ({
-            playheadSec: state.session.playheadSec,
-            playheadSampledAtMs: state.session.playheadSampledAtMs,
-            isPlaying: state.session.runtime.isPlaying,
+            playheadSec: selectPlayheadSec(state),
+            playheadSampledAtMs: selectPlayheadSampledAtMs(state),
+            isPlaying: selectIsPlaying(state),
             // 【为什么要带上它】`isPlaying` 是镜像，起播第一条采样到达之前是假的；
             // 而"位置真的在前进"可以由两条采样直接算出来（见 applyTransportSample）。
-            positionAdvancing: state.session.runtime.positionAdvancing,
+            positionAdvancing: selectRuntime(state).positionAdvancing,
             // 读数的年龄："宿主说在播"必须与"这个说法有多旧"一起读（见 selector）。
-            positionAgeMs: state.session.runtime.positionAgeMs,
-            playbackWaitingForRender: state.session.runtime.playbackWaitingForRender,
+            positionAgeMs: selectRuntime(state).positionAgeMs,
+            playbackWaitingForRender: selectRuntime(state).playbackWaitingForRender,
         }),
         // 无 shallowEqual 时每次 dispatch 都产生新对象引用，
         // 该桥接组件会在任意 store 更新（含 33Hz 播放轮询）时重渲染。

@@ -11,7 +11,7 @@ import {
     endClipGeometryPreview,
 } from "../../../../features/session/interactionSlice";
 import { buildClipGeometryPreview, createClipGeometryPreviewToken } from "../clipGeometryPreview";
-import type { TimelineSessionSlice } from "./useTimelineState";
+import type { TimelineSessionSlice } from "./timelineSessionSelectors";
 import type { AppDispatch } from "../../../../app/store";
 
 /**

@@ -16,7 +16,8 @@ import { timelineViewportBus } from "../../../../utils/timelineViewportBus";
 import type { TimelineKernelHost } from "../kernel/host/timelineKernelHost";
 import type { AppDispatch } from "../../../../app/store";
 import React from "react";
-import type { TimelineSessionSlice } from "./useTimelineState";
+import type { TimelineSessionSlice } from "./timelineSessionSelectors";
+import { selectIsPlaying } from "../../../../features/session/selectors/transport";
 
 type Deps = {
     state: ReturnType<typeof useTimelineState>;
@@ -125,7 +126,7 @@ export function useTimelineRuler({
             // 套阶段策略（`planSeekGesture`）—— 播放中按下与拖拽都不写播放头，
             // 只有松手才提交落点并延续播放。标尺若不共用，从标尺开始拖拽仍会
             // 出现完全相同的闪回（按下把光标拉到指针处、下一帧被播放轮询拽回）。
-            const isPlayingNow = (): boolean => Boolean(store.getState().session.runtime.isPlaying);
+            const isPlayingNow = (): boolean => Boolean(selectIsPlaying(store.getState()));
 
             // 标尺没有其他编辑操作需要区分：未播放时按下立即提交一次 seek
             // （既有行为）；播放中按下不写播放头，落点延后到松手那一拍。

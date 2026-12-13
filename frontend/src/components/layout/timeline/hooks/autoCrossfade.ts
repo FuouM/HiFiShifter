@@ -282,7 +282,10 @@ function computeAutoCrossfadeCore(
     return updates;
 }
 
-function sessionClipsToLike(session: SessionState): AutoCrossfadeClipLike[] {
+/** The session fields the auto-crossfade helpers read. */
+export type AutoCrossfadeSession = Pick<SessionState, "clips">;
+
+function sessionClipsToLike(session: AutoCrossfadeSession): AutoCrossfadeClipLike[] {
     return session.clips.map((c) => ({
         id: c.id,
         trackId: String(c.trackId),
@@ -304,7 +307,7 @@ export type AutoFadePersistOutcome = "ok" | "transient" | "permanent";
  * 没有的淡化，用户下次打开工程才发现"淡化全没了"。
  */
 export function autoFadeSnapshot(
-    session: SessionState,
+    session: AutoCrossfadeSession,
     clipIds: readonly string[],
 ): Map<string, { in: number; out: number }> {
     const byId = new Map(session.clips.map((clip) => [clip.id, clip] as const));
@@ -414,7 +417,7 @@ export async function persistAutoFadeUpdates(
  * 只影响“因本次编辑而受影响”的淡入淡出侧；无关侧保持原值。
  */
 export function computeAutoCrossfadeUpdates(
-    session: SessionState,
+    session: AutoCrossfadeSession,
     movedIds: string[],
     affectedSides?: Record<string, CrossfadeAffectedClip>,
     editSides?: Record<string, CrossfadeAffectedClip>,
@@ -439,7 +442,7 @@ export function computeAutoCrossfadeUpdates(
  * `checkpoint` 默认 false：这些改动必须并入调用方已开启的 undo group。
  */
 export function applyAutoCrossfade(
-    session: SessionState,
+    session: AutoCrossfadeSession,
     movedIds: string[],
     dispatch: AppDispatch,
     opts?: {
@@ -475,7 +478,7 @@ export function applyAutoCrossfade(
  * 本函数**只清除、绝不创建/更新**自动淡化。
  */
 export function computeDetachedAutoCrossfadeClears(
-    session: SessionState,
+    session: AutoCrossfadeSession,
     movedIds: string[],
     affectedSides?: Record<string, CrossfadeAffectedClip>,
     editSides?: Record<string, CrossfadeAffectedClip>,
@@ -496,7 +499,7 @@ export function computeDetachedAutoCrossfadeClears(
  * 能恢复显示；不会创建新的自动交叉淡化。
  */
 export function applyDetachedAutoCrossfadeClears(
-    session: SessionState,
+    session: AutoCrossfadeSession,
     movedIds: string[],
     dispatch: AppDispatch,
     affectedSides?: Record<string, CrossfadeAffectedClip>,
@@ -516,7 +519,7 @@ export function applyDetachedAutoCrossfadeClears(
  * 自动交叉淡化（拖拽实时预览）：仅本地乐观更新“自动 fade”，不持久化。
  */
 export function previewAutoCrossfade(
-    session: SessionState,
+    session: AutoCrossfadeSession,
     movedIds: string[],
     dispatch: AppDispatch,
     affectedSides?: Record<string, CrossfadeAffectedClip>,

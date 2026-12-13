@@ -7,6 +7,7 @@ import { getSnapHighlightSnapshot, subscribeSnapHighlight } from "../../../utils
 import { useDevicePixelRatio } from "../../../hooks/useDevicePixelRatio";
 import { SnapGuideOverlay } from "./SnapGuideOverlay";
 import { NEW_TRACK_SENTINEL } from "./constants";
+import { selectTimelineSnap } from "../../../features/session/selectors/editorPrefs";
 
 /**
  * Timeline adapter for the shared snap-guide renderer.
@@ -25,7 +26,7 @@ export const SnapHighlightLayer: React.FC<{
 }> = ({ pxPerSec, rowHeight, tracks, contentHeight, viewportHeightPx = 0, layerWidth = 0 }) => {
     const snapshot = useSyncExternalStore(subscribeSnapHighlight, getSnapHighlightSnapshot);
     const snapHighlightEnabled = useAppSelector(
-        (state: RootState) => state.session.timelineSnap.snapHighlightEnabled !== false,
+        (state: RootState) => selectTimelineSnap(state).snapHighlightEnabled !== false,
     );
     const rowIndexById = useMemo(() => {
         const map = new Map<string, number>();

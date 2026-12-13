@@ -10,6 +10,7 @@ import type { WaveformSceneClip, WaveformSceneRow } from "../../../waveform/scen
 import { CLIP_BODY_PADDING_Y, CLIP_HEADER_HEIGHT } from "./constants";
 import { compareClipLayerOrder, computeLeadingOverlapSecByClipId } from "./trackOverlap";
 import { clipToSceneClip, expandClipToTakeSceneClips } from "./takeLanes";
+import { selectShowAllTakes } from "../../../features/session/selectors/editorPrefs";
 
 /**
  * 时间线轨道波形面适配层。
@@ -64,7 +65,7 @@ export const TimelineWaveformSurface = React.memo(function TimelineWaveformSurfa
     const { mode } = useAppTheme();
     // 与内核 clip 面（host 的 buildSparseClipRenderModel 参数）同一份持久化设置：
     // 开关切换即重建场景。
-    const showAllTakes = useAppSelector((state) => state.session.showAllTakes);
+    const showAllTakes = useAppSelector(selectShowAllTakes);
     const color = React.useMemo(() => getWaveformColors(mode, "timeline").stroke, [mode]);
     const rows = React.useMemo<WaveformSceneRow[]>(
         () =>

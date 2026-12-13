@@ -14,7 +14,7 @@ import {
     setPlayheadSec,
     selectClipRemote,
 } from "../../../../features/session/sessionSlice";
-import type { TimelineSessionSlice } from "./useTimelineState";
+import type { TimelineSessionSlice } from "./timelineSessionSelectors";
 import type { useTimelineClipActions } from "./useTimelineClipActions";
 import { computeTimelineRectSelection } from "../useTimelineSelectionRect";
 import type { TimeValueFormatContext } from "../timeValueText";

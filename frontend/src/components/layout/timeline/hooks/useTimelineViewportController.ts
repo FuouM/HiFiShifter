@@ -5,7 +5,8 @@ import { createTimelineAxis, playheadLineLeftPx } from "../../renderKernel/timel
 import { computeFocusCursorScrollLeft } from "../../../../utils/autoFollowScroll";
 import { setPendingPlayheadReveal } from "../../../../features/session/sessionSlice";
 import type { TimelineKernelHost } from "../kernel/host/timelineKernelHost";
-import type { TimelineSessionSlice, useTimelineState } from "./useTimelineState";
+import type { useTimelineState } from "./useTimelineState";
+import type { TimelineSessionSlice } from "./timelineSessionSelectors";
 import type { AppDispatch } from "../../../../app/store";
 
 type Deps = {

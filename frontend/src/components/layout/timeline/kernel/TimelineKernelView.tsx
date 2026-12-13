@@ -33,6 +33,7 @@ import {
 } from "../../../../features/touch/useViewportGestures";
 import { resolveTouchIntent } from "../../../../features/touch/touchIntent";
 import { surfaceProfile, subscribeSurfaceProfile } from "../../../../services/surfaceProfileStore";
+import { selectTimelineKernelViewSession } from "../hooks/timelineSessionSelectors";
 
 /** `activeGroupIds` / `disabledGroupIds` 缺省时的稳定空数组（`?? []` 每渲染换新引用）。 */
 const NO_GROUP_IDS: readonly string[] = [];
@@ -368,34 +369,27 @@ export const TimelineKernelView: React.FC<TimelineKernelViewProps> = (props) => 
     const [waveformAxis, setWaveformAxis] = React.useState<TimelineAxis | null>(null);
     const [viewportSize, setViewportSize] = React.useState({ width: 0, height: 0 });
 
-    const tracks = useAppSelector((state) => state.session.tracks);
-    const clips = useAppSelector((state) => state.session.clips);
+    const kernelSession = useAppSelector(selectTimelineKernelViewSession);
+    const { tracks, clips } = kernelSession;
     // 可滚域时长必须与参数编辑器**同源**（见 `resolveScrollableProjectSec`）：
     // 两处各取一个来源时内容宽会分叉，同步 scrollLeft 会被浏览器钳制而错位（缺陷 7）。
     // 捕获中的实时位置不在 session.projectSec 里，必须单独并入，否则内容宽在工程
     // 末端就被截断，滚动条到不了当前捕获点、CaptureRangeLayer 也会被裁掉。
-    const sessionProjectSec = useAppSelector((state) => state.session.projectSec);
+    const sessionProjectSec = kernelSession.projectSec;
     const captureExtentSec = useCaptureScrollExtent(sessionProjectSec);
     const projectSec = React.useMemo(
         () => resolveScrollableProjectSec(sessionProjectSec, clips, captureExtentSec),
         [sessionProjectSec, clips, captureExtentSec],
     );
-    const bpm = useAppSelector((state) => state.session.bpm);
-    const beatsPerBar = useAppSelector((state) => state.session.beats);
-    const grid = useAppSelector((state) => state.session.grid);
-    const primaryTimeUnit = useAppSelector((state) => state.session.primaryTimeUnit);
-    const secondaryTimeUnit = useAppSelector((state) => state.session.secondaryTimeUnit);
-    const minLabelSpacingPx = useAppSelector((state) => state.session.rulerLabelSpacingPx);
+    const { bpm, beats: beatsPerBar, grid, primaryTimeUnit, secondaryTimeUnit } = kernelSession;
+    const minLabelSpacingPx = kernelSession.rulerLabelSpacingPx;
     // 网格密度 / Swing 与 DOM 标尺**同源**（`useTimelineState` 用同一对字段）。
     // 内核此前漏传这两个值，GL 网格便按默认值取步长、且不做 swing 位移，与标尺
     // 的刻度档位和位置分叉 —— 表现为"网格线与标尺刻度对不上"。
-    const timelineSnap = useAppSelector((state) => state.session.timelineSnap);
+    const timelineSnap = kernelSession.timelineSnap;
     const minGridSpacingPx = timelineSnap.gridMinSpacingPx;
     const swingPercent = timelineSnap.swingEnabled ? timelineSnap.swingPercent : 0;
-    const tempoMap = useAppSelector((state) => state.session.tempoMap);
-    const playheadZoomEnabled = useAppSelector((state) => state.session.playheadZoomEnabled);
-    const selectedClipId = useAppSelector((state) => state.session.selectedClipId);
-    const multiSelectedClipIds = useAppSelector((state) => state.session.multiSelectedClipIds);
+    const { tempoMap, playheadZoomEnabled, selectedClipId, multiSelectedClipIds } = kernelSession;
     const horizontalZoomKb = useAppSelector((state) =>
         selectKeybinding(state, "modifier.horizontalZoom"),
     );

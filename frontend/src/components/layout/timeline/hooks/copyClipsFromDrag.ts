@@ -9,7 +9,7 @@ import { isPluginMode } from "../../../../services/hostCapabilities";
 import { frontendLog } from "../../../../services/frontendLog";
 
 import type { AppDispatch } from "../../../../app/store";
-import type { SessionState } from "../../../../features/session/sessionSlice";
+import type { TimelineLiveSession } from "./timelineSessionSelectors";
 import {
     checkpointHistory,
     duplicateClipsBulkRemote,
@@ -45,7 +45,7 @@ export interface CopyClipsFromDragDeps {
     readonly hasMixedTrackSelection: boolean;
     readonly autoCrossfadeEnabled: boolean;
     readonly dispatch: AppDispatch;
-    readonly sessionRef: React.RefObject<SessionState>;
+    readonly sessionRef: React.RefObject<TimelineLiveSession>;
     /** 把新副本设为多选（由调用方提供，见 `useClipDrag` 的 deps）。 */
     readonly setMultiSelectedClipIds: (ids: string[]) => void;
     /**

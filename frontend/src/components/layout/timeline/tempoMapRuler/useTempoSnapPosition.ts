@@ -14,6 +14,12 @@ import {
     publishSingleTargetSnapHighlight,
 } from "../../../../utils/snapHighlight";
 import { useAppSelector, useAppStore } from "../../../../app/hooks";
+import { selectClips, selectTracks } from "../../../../features/session/selectors/document";
+import {
+    selectMultiSelectedClipIds,
+    selectSelectedClipId,
+} from "../../../../features/session/selectors/selection";
+import { selectPlayheadSec } from "../../../../features/session/selectors/transport";
 
 /** Inputs of `useTempoSnapPosition` (the ruler row's snap settings and zoom). */
 export interface TempoSnapPositionArgs {
@@ -32,20 +38,17 @@ export function useTempoSnapPosition({
 }: TempoSnapPositionArgs) {
     // Tempo Map 标签拖动使用与 Clip 相同的吸附候选/阈值逻辑，因此直接读取
     // 当前时间轴中的 Clip / 轨道 / 选区 / 播放头作为候选目标。
-    const timelineClips = useAppSelector((state) => state.session.clips);
-    const timelineTracks = useAppSelector((state) => state.session.tracks);
+    const timelineClips = useAppSelector(selectClips);
+    const timelineTracks = useAppSelector(selectTracks);
     // shallowEqual 阻断无关 dispatch 的重渲染：选择器每次通知都返回新数组
     // （[selectedClipId] 或 []，引用永远不等），播放期间 30Hz 的播放头提交会以
     // 相同元素反复触发本行重渲染。元素相等时保持旧引用。
-    const selectedClipIds = useAppSelector(
-        (state) =>
-            state.session.multiSelectedClipIds.length > 0
-                ? state.session.multiSelectedClipIds
-                : state.session.selectedClipId
-                  ? [state.session.selectedClipId]
-                  : [],
-        shallowEqual,
-    );
+    const selectedClipIds = useAppSelector((state) => {
+        const multiSelectedClipIds = selectMultiSelectedClipIds(state);
+        if (multiSelectedClipIds.length > 0) return multiSelectedClipIds;
+        const selectedClipId = selectSelectedClipId(state);
+        return selectedClipId ? [selectedClipId] : [];
+    }, shallowEqual);
     /**
      * 播放头**不进 React**。
      *
@@ -114,7 +117,7 @@ export function useTempoSnapPosition({
                     clips: timelineClips,
                     tracks: timelineTracks,
                     selectedClipIds,
-                    playheadSec: appStore.getState().session.playheadSec,
+                    playheadSec: selectPlayheadSec(appStore.getState()),
                     object: "clip",
                     originSec,
                     anchorTrackId: null,

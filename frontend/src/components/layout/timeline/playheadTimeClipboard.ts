@@ -12,18 +12,29 @@
 import { store } from "../../../app/store";
 import { copyTextToClipboard } from "../../../utils/clipboard";
 import { formatCursorTime } from "./timeFormat";
+import {
+    selectBeats,
+    selectBpm,
+    selectGrid,
+    selectTempoMap,
+} from "../../../features/session/selectors/document";
+import { selectPlayheadSec } from "../../../features/session/selectors/transport";
+import {
+    selectPrimaryTimeUnit,
+    selectSecondaryTimeUnit,
+} from "../../../features/session/selectors/editorPrefs";
 
 export function copyPlayheadTimeToClipboard(): void {
-    const session = store.getState().session;
+    const state = store.getState();
     const text = formatCursorTime(
-        session.primaryTimeUnit,
-        session.secondaryTimeUnit,
-        session.playheadSec,
+        selectPrimaryTimeUnit(state),
+        selectSecondaryTimeUnit(state),
+        selectPlayheadSec(state),
         {
-            bpm: session.bpm,
-            beatsPerBar: Math.max(1, Math.round(session.beats || 4)),
-            grid: session.grid,
-            tempoMap: session.tempoMap,
+            bpm: selectBpm(state),
+            beatsPerBar: Math.max(1, Math.round(selectBeats(state) || 4)),
+            grid: selectGrid(state),
+            tempoMap: selectTempoMap(state),
         },
     ).combined;
     void copyTextToClipboard(text);

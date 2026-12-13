@@ -28,6 +28,13 @@ import {
     scaleLikeToScaleData,
 } from "../../../utils/tempoMap";
 import { AppDialog } from "../../../ui/Dialog";
+import {
+    selectBeats,
+    selectBpm,
+    selectProject,
+    selectTempoMap,
+} from "../../../features/session/selectors/document";
+import { selectTempoMapVisible } from "../../../features/session/selectors/editorPrefs";
 
 /** “显示/创建”模式图标：空心四分音符 + 右上角加号（表示“显示并创建”）。 */
 function TempoShowIcon() {
@@ -87,11 +94,11 @@ export const TempoMapCornerButton: React.FC = () => {
     const { tf } = useI18n();
     // 只订阅本组件真正消费的字段：整片 session 切片会在播放期间（约 30Hz 提交
     // playhead）以及每次 clip/表计更新时触发本叶子按钮重渲。
-    const tempoMap = useAppSelector((state) => state.session.tempoMap);
-    const tempoMapVisible = useAppSelector((state) => state.session.tempoMapVisible);
-    const bpm = useAppSelector((state) => state.session.bpm);
-    const beats = useAppSelector((state) => state.session.beats);
-    const project = useAppSelector((state) => state.session.project);
+    const tempoMap = useAppSelector(selectTempoMap);
+    const tempoMapVisible = useAppSelector(selectTempoMapVisible);
+    const bpm = useAppSelector(selectBpm);
+    const beats = useAppSelector(selectBeats);
+    const project = useAppSelector(selectProject);
     const [dialogOpen, setDialogOpen] = useState(false);
 
     const hasMap = tempoMap != null && tempoMap.points.length > 0;

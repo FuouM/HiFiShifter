@@ -9,7 +9,8 @@
  * - TrackLane 操作回调（ensureSelected, selectClip, toggleMuted, rename, gain ...）
  */
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import type { AppDispatch, RootState } from "../../../../app/store";
+import type { AppDispatch } from "../../../../app/store";
+import { selectClipActionsSession, type TimelineLiveSession } from "./timelineSessionSelectors";
 import { useAppSelector, useAppStore } from "../../../../app/hooks";
 import { emitWindowEvent } from "../../../../features/dock/windowEventBridge";
 import {
@@ -64,7 +65,7 @@ import type { TimelineViewportAccess } from "./timelineViewportAccess";
 // ── Args / Result 类型 ────────────────────────────────────────
 
 export interface UseTimelineClipActionsArgs {
-    sessionRef: React.MutableRefObject<RootState["session"]>;
+    sessionRef: React.MutableRefObject<TimelineLiveSession>;
     scrollRef: React.MutableRefObject<HTMLDivElement | null>;
     /**
      * 模式无关的视口访问器（可选）。
@@ -248,10 +249,8 @@ export function useTimelineClipActions(
     const store = useAppStore();
 
     // ── multiSelectedClipIds ─────────────────────────────────
-    const multiSelectedClipIds = useAppSelector(
-        (state: RootState) => state.session.multiSelectedClipIds,
-    );
-    const selectedClipId = useAppSelector((state: RootState) => state.session.selectedClipId);
+    const clipActionsSession = useAppSelector(selectClipActionsSession);
+    const { multiSelectedClipIds, selectedClipId } = clipActionsSession;
     const [rangeSelectAnchorClipIdState, setRangeSelectAnchorClipIdState] = useState<string | null>(
         null,
     );
@@ -295,7 +294,7 @@ export function useTimelineClipActions(
     );
 
     // 切换工具时清除多选
-    const toolMode = useAppSelector((state: RootState) => state.session.toolMode);
+    const toolMode = clipActionsSession.toolMode;
     useEffect(() => {
         dispatch(setMultiSelectedClipIdsAction([]));
     }, [toolMode, dispatch]);
@@ -398,7 +397,7 @@ export function useTimelineClipActions(
         async (ids: string[], op: "copy" | "cut" = "copy"): Promise<boolean> => {
             // 只复制当前仍存在的 Clip：失效 id（删除/胶合/拆分替换后的残留）
             // 会被过滤，避免后端 no_clips_selected 静默失败。
-            const currentClips = store.getState().session.clips;
+            const currentClips = selectClipActionsSession(store.getState()).clips;
             const liveIds = ids.filter((id) => currentClips.some((clip) => clip.id === id));
             if (liveIds.length === 0) return false;
 

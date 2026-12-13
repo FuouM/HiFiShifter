@@ -6,7 +6,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { useAppDispatch, useAppSelector } from "../../../../app/hooks";
-import { store, type RootState } from "../../../../app/store";
+import { store } from "../../../../app/store";
 import { timelineViewportBus } from "../../../../utils/timelineViewportBus";
 import { timelineViewportSync } from "../../../../utils/timelineViewportSync";
 import { readUiValue } from "../../../../services/uiStorage";
@@ -55,6 +55,12 @@ import {
     snapHighlightKindFromCandidate,
     type SnapHighlightSourceSpec,
 } from "../../../../utils/snapHighlight";
+import {
+    selectTimelineLiveSession,
+    selectTimelineSession,
+    type TimelineLiveSession,
+    type TimelineSessionSlice,
+} from "./timelineSessionSelectors";
 
 // ── 吸附入口类型 ─────────────────────────────────────────────────
 /** snapTimeline 附加选项。 */
@@ -106,39 +112,6 @@ export type SnapTimelineFn = (
 ) => number;
 
 // ── 返回类型 ─────────────────────────────────────────────────────
-export type TimelineSessionSlice = Pick<
-    RootState["session"],
-    | "autoCrossfadeEnabled"
-    | "autoScrollEnabled"
-    | "autoScrollMode"
-    | "beats"
-    | "bpm"
-    | "clips"
-    | "clipFormantStatus"
-    | "clipFormantToolWindow"
-    | "customScalePresets"
-    | "grid"
-    | "snapEnabled"
-    | "timelineSnap"
-    | "paramEditorSyncTimeline"
-    | "paramEditorTimelineClickSelectTrackEnabled"
-    | "playheadSec"
-    | "pendingPlayheadRevealSec"
-    | "primaryTimeUnit"
-    | "project"
-    | "projectSec"
-    | "secondaryTimeUnit"
-    | "rulerLabelSpacingPx"
-    | "showPlayheadTimeInTrackHeader"
-    | "playheadZoomEnabled"
-    | "selectedClipId"
-    | "selectedTrackId"
-    | "multiSelectionIntentional"
-    | "showAllTakes"
-    | "tempoMap"
-    | "tempoMapVisible"
-    | "tracks"
->;
 
 /**
  * 本面板在共享视口中的来源标识。
@@ -152,7 +125,7 @@ export interface TimelineStateResult {
     // Redux
     dispatch: ReturnType<typeof useAppDispatch>;
     s: TimelineSessionSlice;
-    sessionRef: React.MutableRefObject<RootState["session"]>;
+    sessionRef: React.MutableRefObject<TimelineLiveSession>;
 
     // DOM refs
     scrollRef: React.MutableRefObject<HTMLDivElement | null>;
@@ -322,49 +295,6 @@ export interface UseTimelineStateArgs {
     readonly kernelHostRef?: React.MutableRefObject<TimelineKernelHost | null>;
 }
 
-/** 面板级会话选集：字段与 [`selectTimelineSession`] 一一对应。 */
-export type TimelineSessionSelection = ReturnType<typeof selectTimelineSession>;
-
-/**
- * 面板的会话选集。字段清单与参数编辑器的整会话订阅
- * （`pianoRoll/panel/panelSessionSubscription.ts`）各自维护，剔除口径见
- * [`timelineSessionEqual`]。
- */
-const selectTimelineSession = (state: RootState) => ({
-    autoCrossfadeEnabled: state.session.autoCrossfadeEnabled,
-    showAllTakes: state.session.showAllTakes,
-    autoScrollEnabled: state.session.autoScrollEnabled,
-    autoScrollMode: state.session.autoScrollMode,
-    beats: state.session.beats,
-    bpm: state.session.bpm,
-    clips: state.session.clips,
-    clipFormantStatus: state.session.clipFormantStatus,
-    clipFormantToolWindow: state.session.clipFormantToolWindow,
-    customScalePresets: state.session.customScalePresets,
-    grid: state.session.grid,
-    snapEnabled: state.session.snapEnabled,
-    timelineSnap: state.session.timelineSnap,
-    playheadSec: state.session.playheadSec,
-    pendingPlayheadRevealSec: state.session.pendingPlayheadRevealSec,
-    playheadZoomEnabled: state.session.playheadZoomEnabled,
-    paramEditorSyncTimeline: state.session.paramEditorSyncTimeline,
-    projectSec: state.session.projectSec,
-    paramEditorTimelineClickSelectTrackEnabled:
-        state.session.paramEditorTimelineClickSelectTrackEnabled,
-    primaryTimeUnit: state.session.primaryTimeUnit,
-    playbackRateVersion: state.session.playbackRateVersion,
-    project: state.session.project,
-    rulerLabelSpacingPx: state.session.rulerLabelSpacingPx,
-    secondaryTimeUnit: state.session.secondaryTimeUnit,
-    selectedClipId: state.session.selectedClipId,
-    selectedTrackId: state.session.selectedTrackId,
-    multiSelectionIntentional: state.session.multiSelectionIntentional,
-    showPlayheadTimeInTrackHeader: state.session.showPlayheadTimeInTrackHeader,
-    tempoMap: state.session.tempoMap,
-    tempoMapVisible: state.session.tempoMapVisible,
-    tracks: state.session.tracks,
-});
-
 /**
  * 高频会话字段的剔除口径：`playheadSec` 在播放时约 30Hz 更新（轮询 / 插件形态的
  * `transportPushed`），面板有数百个 hook 与子树，若随它重渲染，60Hz 的光标与自动
@@ -377,11 +307,11 @@ const selectTimelineSession = (state: RootState) => ({
  * 剔除后，菜单打开本身触发的重渲染仍会拿到打开时刻的值）。电平表同理不在这里：
  * `trackMeters` 由 `TrackList` 自行订阅 —— 电平条是唯一消费方，整面板不必陪跑。
  */
-const TIMELINE_VOLATILE_SESSION_KEYS = new Set<keyof TimelineSessionSelection>(["playheadSec"]);
+const TIMELINE_VOLATILE_SESSION_KEYS = new Set<keyof TimelineSessionSlice>(["playheadSec"]);
 
-const timelineSessionEqual = (left: TimelineSessionSelection, right: TimelineSessionSelection) => {
+const timelineSessionEqual = (left: TimelineSessionSlice, right: TimelineSessionSlice) => {
     if (left === right) return true;
-    for (const key of Object.keys(left) as Array<keyof TimelineSessionSelection>) {
+    for (const key of Object.keys(left) as Array<keyof TimelineSessionSlice>) {
         if (TIMELINE_VOLATILE_SESSION_KEYS.has(key)) continue;
         if (left[key] !== right[key]) return false;
     }
@@ -391,11 +321,11 @@ const timelineSessionEqual = (left: TimelineSessionSelection, right: TimelineSes
 export function useTimelineState(args: UseTimelineStateArgs = {}): TimelineStateResult {
     const dispatch = useAppDispatch();
     const s = useAppSelector(selectTimelineSession, timelineSessionEqual);
-    const sessionRef = useRef(store.getState().session);
+    const sessionRef = useRef(selectTimelineLiveSession(store.getState()));
     useEffect(() => {
-        sessionRef.current = store.getState().session;
+        sessionRef.current = selectTimelineLiveSession(store.getState());
         return store.subscribe(() => {
-            sessionRef.current = store.getState().session;
+            sessionRef.current = selectTimelineLiveSession(store.getState());
         });
     }, []);
 

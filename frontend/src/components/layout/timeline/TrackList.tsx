@@ -49,6 +49,8 @@ import {
 import { useTrackListScrollInput } from "./trackList/useTrackListScrollInput";
 import { useTrackReorderDrag } from "./trackList/useTrackReorderDrag";
 import { useTrackVolumeControls } from "./trackList/useTrackVolumeControls";
+import { selectTrackMeters } from "../../../features/session/selectors/document";
+import { selectVslibAvailable } from "../../../features/session/selectors/editorPrefs";
 
 type TrackListProps = {
     t: (key: MessageKey) => string;
@@ -138,14 +140,14 @@ const TrackListInner: React.FC<TrackListProps> = ({
     // 浅比较 —— 每次事件连 2000 行的面板主体一起重渲染。改成本组件叶子订阅后
     // （同文件电平表叶子订阅的先例），重渲染范围收敛到轨道头本身，
     // 面板主体不再陪跑。
-    const trackMeters = useAppSelector((state) => state.session.trackMeters, shallowEqual);
+    const trackMeters = useAppSelector(selectTrackMeters, shallowEqual);
     /** 当前 dpr：渲染期写出的物理像素细线用它，并在 dpr 变化时触发重渲染。 */
     const dpr = useDevicePixelRatio();
     // 轨道头色条/取色预览需要和时间线画布同一套主题化轨道色。
     const { mode, fontFamily } = useAppTheme();
     const darkMode = mode === "dark";
     // vslib 可用性：不可用（或尚未探测到）时算法下拉里不出现 vslib。
-    const vslibAvailable = useAppSelector((state) => state.session.vslibAvailable);
+    const vslibAvailable = useAppSelector(selectVslibAvailable);
 
     // 轨道颜色选择器弹出状态。
     const [colorPickerTrackId, setColorPickerTrackId] = useState<string | null>(null);

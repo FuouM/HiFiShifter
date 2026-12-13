@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { registerDragAbort } from "../../../../utils/gestureFocusGuard";
 import type { AppDispatch } from "../../../../app/store";
-import type { SessionState } from "../../../../features/session/sessionSlice";
+import type { TimelineLiveSession } from "./timelineSessionSelectors";
 import { bumpParamsEpoch } from "../../../../features/session/sessionSlice";
 import { resolveRootTrackId } from "../../../../features/session/trackUtils";
 import { webApi } from "../../../../services/webviewApi";
@@ -59,7 +59,7 @@ interface ClipPitchDragState {
  * ToolTips 文案由调用方注入（i18n 模板 + formatPitchDragCents）。
  */
 export function useClipPitchDrag(deps: {
-    sessionRef: React.RefObject<SessionState>;
+    sessionRef: React.RefObject<TimelineLiveSession>;
     dispatch: AppDispatch;
     /** 微调修饰键绑定（modifier.paramFineAdjust） */
     fineAdjustKb: Keybinding;

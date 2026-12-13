@@ -18,7 +18,7 @@ import {
     checkpointHistory,
     setClipSourceRange,
 } from "../../../../features/session/sessionSlice";
-import type { TimelineSessionSlice } from "./useTimelineState";
+import { selectTimelineLiveSession, type TimelineSessionSlice } from "./timelineSessionSelectors";
 import { batch } from "react-redux";
 import {
     moveClipRemote,
@@ -64,6 +64,7 @@ import { computeSlipWindow, toBoundarySnapClip } from "../hooks/slipWindow";
 import type { TimelineKernelHost } from "../kernel/host/timelineKernelHost";
 import type { useTimelineClipActions } from "../hooks/useTimelineClipActions";
 import type { AppDispatch } from "../../../../app/store";
+import { selectIsPlaying } from "../../../../features/session/selectors/transport";
 
 type Deps = {
     state: ReturnType<typeof useTimelineState>;
@@ -178,7 +179,7 @@ export function useTimelineKernelSeekDrag({
             // 否则乐观值与 30Hz 轮询（用引擎真实播放位置覆写 playheadSec）
             // 反复争夺同一字段，视觉插值在"硬复位"与"按采样外推"之间交替
             // ——表现就是播放光标闪回（按下跳到指针处、下一帧又被拽回引擎位置）。
-            const isPlayingNow = Boolean(store.getState().session.runtime.isPlaying);
+            const isPlayingNow = Boolean(selectIsPlaying(store.getState()));
             const plan = planSeekGesture(phase, isPlayingNow);
 
             if (plan.blankClickSemantics) {
@@ -788,7 +789,7 @@ export function useTimelineKernelSeekDrag({
             // 位置，会让"拖开瞬间"的预览滞留最后一帧自动淡化长度。
             if (s.autoCrossfadeEnabled) {
                 previewAutoCrossfade(
-                    store.getState().session,
+                    selectTimelineLiveSession(store.getState()),
                     origin.editedXfadeClipIds,
                     dispatch,
                     origin.initialCrossfadeSides,

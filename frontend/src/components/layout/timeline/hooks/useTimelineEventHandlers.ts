@@ -5,7 +5,8 @@
  */
 import { useEffect } from "react";
 import { flushSync } from "react-dom";
-import type { AppDispatch, RootState } from "../../../../app/store";
+import type { AppDispatch } from "../../../../app/store";
+import { selectTimelineLiveSession, type TimelineLiveSession } from "./timelineSessionSelectors";
 import { useAppStore } from "../../../../app/hooks";
 import {
     cycleClipTakesRemote,
@@ -29,7 +30,7 @@ import type { TimelineViewportAccess } from "./timelineViewportAccess";
 // ── Args 类型 ─────────────────────────────────────────────────
 export interface UseTimelineEventHandlersArgs {
     dispatch: AppDispatch;
-    sessionRef: React.MutableRefObject<RootState["session"]>;
+    sessionRef: React.MutableRefObject<TimelineLiveSession>;
     /**
      * 读取当前播放头（秒）。播放中必须返回与绘制同源的视觉插值值
      * （rAF 逐帧更新），不能用 33Hz 轮询的 store 滞后值——以滞后值锚定
@@ -153,7 +154,7 @@ export function useTimelineEventHandlers(args: UseTimelineEventHandlersArgs): vo
         function onTimelineEditOp(e: Event) {
             const op = (e as CustomEvent<{ op?: string }>).detail?.op;
             if (!op) return;
-            const session = store.getState().session;
+            const session = selectTimelineLiveSession(store.getState());
             const rawSelectedIds =
                 session.multiSelectedClipIds.length > 0
                     ? [...session.multiSelectedClipIds]

@@ -19,7 +19,7 @@ import {
     setClipSourceRange,
     setClipSnapOffset,
 } from "../../../../features/session/sessionSlice";
-import type { TimelineSessionSlice } from "./useTimelineState";
+import { selectTimelineLiveSession, type TimelineSessionSlice } from "./timelineSessionSelectors";
 import { beginSnapGesture, endSnapGesture } from "../../../../utils/timelineSnapping";
 import { batch } from "react-redux";
 import { holdLoudnessFetch, releaseLoudnessFetch } from "../loudnessFetchGate";
@@ -230,7 +230,7 @@ export function useTimelineKernelTrim({
             const rippleRightDelta = computeRegionRightEdgeDelta({
                 clipIds: origin.participants.map((item) => item.clipId),
                 baseById,
-                clips: store.getState().session.clips,
+                clips: selectTimelineLiveSession(store.getState()).clips,
             });
             // 位移为 0 时也要执行：它等价于"把跟随集恢复到初始位置"，正是取消 /
             // 拖回原位所需要的（旧实现同样无条件调用）。
@@ -456,7 +456,7 @@ export function useTimelineKernelTrim({
                     applyKernelTrimRipplePreview(origin);
                     if (s.autoCrossfadeEnabled) {
                         previewAutoCrossfade(
-                            store.getState().session,
+                            selectTimelineLiveSession(store.getState()),
                             origin.xfadeClipIds,
                             dispatch,
                             origin.initialCrossfadeSides,
@@ -505,7 +505,7 @@ export function useTimelineKernelTrim({
                 // 自动交叉淡化实时预览（拉伸改变重叠 → 自动 fade 随之变化）。
                 if (s.autoCrossfadeEnabled) {
                     previewAutoCrossfade(
-                        store.getState().session,
+                        selectTimelineLiveSession(store.getState()),
                         origin.xfadeClipIds,
                         dispatch,
                         origin.initialCrossfadeSides,
@@ -715,7 +715,7 @@ export function useTimelineKernelTrim({
             // `editSides` 限定只动本次拖拽的那一侧（裁切左缘不得改右缘的交叉淡化）。
             if (s.autoCrossfadeEnabled) {
                 previewAutoCrossfade(
-                    store.getState().session,
+                    selectTimelineLiveSession(store.getState()),
                     origin.xfadeClipIds,
                     dispatch,
                     origin.initialCrossfadeSides,
@@ -1038,7 +1038,7 @@ export function useTimelineKernelTrim({
                         // 自动交叉淡化回到按下时的重叠关系（按已还原的几何重算）。
                         if (s.autoCrossfadeEnabled) {
                             previewAutoCrossfade(
-                                store.getState().session,
+                                selectTimelineLiveSession(store.getState()),
                                 origin.xfadeClipIds,
                                 dispatch,
                                 origin.initialCrossfadeSides,
@@ -1266,7 +1266,7 @@ export function useTimelineKernelTrim({
                 // 自动交叉淡化也要回到按下时的重叠关系（按已还原的几何重算即可）。
                 if (s.autoCrossfadeEnabled) {
                     previewAutoCrossfade(
-                        store.getState().session,
+                        selectTimelineLiveSession(store.getState()),
                         origin.xfadeClipIds,
                         dispatch,
                         origin.initialCrossfadeSides,

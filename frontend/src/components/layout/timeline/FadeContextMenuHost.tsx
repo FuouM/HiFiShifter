@@ -14,6 +14,8 @@ import { hostFadeDisplayShape } from "./hostFadeDisplay";
 import { FadeContextMenu, type FadeContextSide } from "./FadeContextMenu";
 import { onFadeContextMenuRequest, onFadeCurvatureReset } from "./fadeContextMenuBus";
 import { getBulkEditableClipIds } from "./hooks/bulkClipEdit";
+import { selectClips } from "../../../features/session/selectors/document";
+import { selectMultiSelectedClipIds } from "../../../features/session/selectors/selection";
 
 const remoteDebounceMs = 120;
 
@@ -62,10 +64,10 @@ export const FadeContextMenuHost: React.FC = () => {
     const dispatch = useAppDispatch();
     const [menu, setMenu] = React.useState<MenuState | null>(null);
     const lastRemoteRef = React.useRef<Record<string, number>>({});
-    const clips = useAppSelector((state) => state.session.clips);
+    const clips = useAppSelector(selectClips);
 
     // ── 多选展开（Redux 选区；ref 镜像避免事件回调读到过期选区）──────
-    const multiSelectedClipIds = useAppSelector((state) => state.session.multiSelectedClipIds);
+    const multiSelectedClipIds = useAppSelector(selectMultiSelectedClipIds);
     const multiSelectedRef = React.useRef(multiSelectedClipIds);
     multiSelectedRef.current = multiSelectedClipIds;
     const multiSelectedSet = React.useMemo(

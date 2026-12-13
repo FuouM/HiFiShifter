@@ -19,6 +19,7 @@ import {
     shouldSuppressFormantToolSpaceDefault,
 } from "./clipFormantInteractionGuards";
 import { AppNumberField, AppSlider } from "../../../../ui";
+import { selectClipFormantAnalysis } from "../../../../features/session/selectors/document";
 
 function clamp(value: number, min: number, max: number): number {
     return Math.min(max, Math.max(min, value));
@@ -40,7 +41,7 @@ export const ClipFormantToolWindow: React.FC<{
     const dispatch = useAppDispatch();
     const analysis = useAppSelector(
         (state) =>
-            state.session.clipFormantAnalysis[clip.id] as ClipFormantAnalysisState | undefined,
+            selectClipFormantAnalysis(state)[clip.id] as ClipFormantAnalysisState | undefined,
     );
     const { draft, updateDraft, flush } = useClipFormantEditor({
         clipId: clip.id,

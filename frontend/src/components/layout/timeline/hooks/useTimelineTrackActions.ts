@@ -18,7 +18,7 @@ import {
 } from "../../../../features/session/sessionSlice";
 import { getInsertBelowTargetIndex } from "../trackContextMenuPlacement";
 import { isMirrorEcho } from "../scrollEcho";
-import type { TimelineSessionSlice } from "./useTimelineState";
+import type { TimelineSessionSlice } from "./timelineSessionSelectors";
 import type { TimelineKernelHost } from "../kernel/host/timelineKernelHost";
 import type { AppDispatch } from "../../../../app/store";
 import React from "react";

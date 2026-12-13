@@ -23,7 +23,7 @@ import {
     setClipSourceRange,
     setClipAutoFades,
 } from "../../../../features/session/sessionSlice";
-import type { TimelineSessionSlice } from "./useTimelineState";
+import type { TimelineSessionSlice } from "./timelineSessionSelectors";
 import type { HostFadeMetadata } from "../../../../types/api";
 import type { FadeInfoDelta } from "../fadeTooltipText";
 

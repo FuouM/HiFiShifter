@@ -7,7 +7,7 @@
 import type React from "react";
 
 import type { AppDispatch } from "../../../../app/store";
-import type { SessionState } from "../../../../features/session/sessionSlice";
+import type { TimelineLiveSession } from "./timelineSessionSelectors";
 import {
     addTrackRemote,
     moveClipRemote,
@@ -21,7 +21,7 @@ import { computeSelectedTrackSpan, type DropMoveInitial } from "./clipDropMoveUt
 /** 纯建轨的依赖集合。 */
 export interface CreateTrackIdsDeps {
     readonly dispatch: AppDispatch;
-    readonly sessionRef: React.RefObject<SessionState>;
+    readonly sessionRef: React.RefObject<TimelineLiveSession>;
 }
 
 /**
@@ -97,7 +97,7 @@ export interface CreateNewTrackForDropDeps {
      */
     readonly trackIndexById: Readonly<Record<string, number>>;
     readonly dispatch: AppDispatch;
-    readonly sessionRef: React.RefObject<SessionState>;
+    readonly sessionRef: React.RefObject<TimelineLiveSession>;
     /** 锁定的参数线是否随 clip 一起移动。 */
     readonly moveLinkedParams: boolean;
 }
