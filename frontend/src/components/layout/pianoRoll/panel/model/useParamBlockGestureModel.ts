@@ -14,15 +14,7 @@ import { reportParamBlockWriteFailure } from "../paramBlockFailureReporting";
 import type { ParamBlockWritePreparation } from "../../paramBlockWritePlan";
 import { logicalBlockId } from "../../paramBlockTypes";
 import { fetchFullResCurve } from "../../selectionEditData";
-import {
-    hitTestParamBlockTransitionHandles,
-    hitTestParamBlocks,
-    setParamBlockTransition,
-    PARAM_BLOCK_TRANSITION_HANDLE_OUTSET_X_PX,
-    PARAM_BLOCK_TRANSITION_HANDLE_OUTSET_Y_PX,
-    sortParamBlocksByTime,
-    type ParamBlock,
-} from "../../paramBlocks";
+import { type ParamBlock } from "../../paramBlocks";
 import { resolveParamBlockFrameView } from "../../paramBlockFrame";
 import {
     isParamBlockPreviewGeometrySettled,
@@ -30,10 +22,10 @@ import {
     resolveParamBlockRelease,
     shouldReleaseParamBlockPreview,
 } from "../../paramBlockPreviewRelease";
-import { normalizePitchToNearestSemitone } from "../../paramBlockPitch";
-import { viewportPxToSec } from "../../../renderKernel/timelineAxis.js";
+import { preparePitchNormalizeSegments } from "../../controllers/paramBlockPitchNormalize";
 import type { PianoRollParamBlockSpec } from "../../kernel/host/pianoRollKernelData";
 import { handleParamBlockHover } from "../paramBlockHover";
+import { handleParamBlockDoubleClick } from "../../controllers/paramBlockDoubleClick";
 import { useParamBlockEditOpChannel } from "../useParamBlockEditOpChannel";
 import { useParamBlockRenderSpec } from "../useParamBlockRenderSpec";
 import {
@@ -316,33 +308,18 @@ export function useParamBlockGestureModel(
                  * CAS 提交 —— 旧实现正是这样把「归一化音高」变成概率性失败的。
                  */
                 const prepareNormalize = async (): Promise<ParamBlockWritePreparation> => {
-                    const ranges = paramBlockLogicalFrameRanges(selectionFrameBlocks, block.id);
-                    const segments: Array<{ startFrame: number; values: number[] }> = [];
-                    let modeCenter = block.averageValue;
-                    for (const range of ranges) {
-                        const startFrame = Math.max(0, range.startFrame);
-                        const endFrame = Math.max(
-                            startFrame,
-                            range.startFrame + range.frameCount - 1,
-                        );
-                        const curve = await fetchFullResCurve({
-                            trackId: rootTrackId,
-                            param: "pitch",
-                            startFrame,
-                            endFrame,
-                            paramView,
-                        });
-                        if (modeCenter === null && curve.values.length > 0) {
-                            modeCenter = curve.values.find((value) => value > 0) ?? null;
-                        }
-                        const normalized = normalizePitchToNearestSemitone({
-                            values: curve.values,
-                            modeCenter,
-                        });
-                        if (normalized.every((value, index) => value === curve.values[index]))
-                            continue;
-                        segments.push({ startFrame: curve.startFrame, values: normalized });
-                    }
+                    const segments = await preparePitchNormalizeSegments({
+                        ranges: paramBlockLogicalFrameRanges(selectionFrameBlocks, block.id),
+                        modeCenter: block.averageValue,
+                        fetchCurve: (startFrame, endFrame) =>
+                            fetchFullResCurve({
+                                trackId: rootTrackId,
+                                param: "pitch",
+                                startFrame,
+                                endFrame,
+                                paramView,
+                            }),
+                    });
                     return {
                         state: paramBlockStateRef.current,
                         checkpoint: true,
@@ -380,111 +357,28 @@ export function useParamBlockGestureModel(
         );
         if (block !== undefined) void normalizeParamBlockPitch(block);
     });
-    /**
-     * 双击块 = 把整块音高归一到最近半音。切分保留右键菜单 / S 键。
-     *
-     * 参数块选择模式下 pointerdown 会接管指针，但左键不能调用 preventDefault，
-     * 否则兼容 mouse 事件被抑制、dblclick 永远不派发。
-     */
+    // Hit testing and the transition reset live in `controllers/paramBlockDoubleClick.ts`.
     const onCanvasDoubleClick = useCallback(
-        (event: React.MouseEvent<HTMLCanvasElement>) => {
-            if (!paramBlockToolActive) return;
-            if (performance.now() < suppressBlockDoubleClickUntilRef.current) {
-                event.preventDefault();
-                return;
-            }
-            const rect = event.currentTarget.getBoundingClientRect();
-            const axis = hostRef.current?.getAxis();
-            if (axis === undefined) return;
-            const localX = event.clientX - rect.left;
-            const localY = event.clientY - rect.top;
-            /*
-             * 双击手柄 = 恢复原始状态：
-             * 1. 删除这条相接关系的 transitionSec 覆盖，块回到默认硬切换；
-             * 2. 从当前相接点向两侧写回**提交态原曲线**，撤掉手柄扭曲。
-             *
-             * 必须先判手柄、再判块，否则手柄位于块顶上方，会被块体双击
-             * 分支漏掉（或误当成“音高归一化”）。
-             */
-            const transitionHandle = hitTestParamBlockTransitionHandles({
-                blocks: sortParamBlocksByTime(hostRef.current?.getParamBlockHitRects() ?? []),
-                clientX: localX,
-                localY,
-                secToX: (value) => value * axis.pxPerSec - axis.scrollLeftPx,
-                outsetPx: PARAM_BLOCK_TRANSITION_HANDLE_OUTSET_X_PX,
-                outsetYPx: PARAM_BLOCK_TRANSITION_HANDLE_OUTSET_Y_PX,
-            });
-            if (transitionHandle !== null) {
-                const leftBlock = paramBlocksWithValues.find(
-                    (item) => item.id === transitionHandle.leftId,
-                );
-                const rightBlock = paramBlocksWithValues.find(
-                    (item) => item.id === transitionHandle.rightId,
-                );
-                if (leftBlock !== undefined && rightBlock !== undefined) {
-                    event.preventDefault();
-                    paramBlockClickCandidateRef.current = null;
-                    // 块层没有根轨道时没有可持久化的编辑集：只改本地状态。
-                    if (paramBlockViewRef.current === null)
-                        applyParamBlockEditRef.current?.(
-                            setParamBlockTransition({
-                                state: paramBlockStateRef.current,
-                                left: leftBlock,
-                                right: rightBlock,
-                                transitionSec: 0,
-                                clips: paramBlockSourceClipsRef.current,
-                            }),
-                        );
-                    /*
-                     * 过渡曲线不是音频数据，撤销它需要写回提交态原值；
-                     * 宽度 0 的提交函数会同时清空 live 覆盖并按帧恢复
-                     * 相接点两侧的曲线。
-                     */
-                    if (editParam === "pitch") {
-                        void persistPitchTransitionCurve(leftBlock, rightBlock, 0, {
-                            restoreOriginal: true,
-                        });
-                    } else {
-                        void persistBlockTransition(leftBlock, rightBlock, 0);
-                    }
-                    invalidateParamBlockSpec();
-                    return;
-                }
-            }
-            const sec = viewportPxToSec(axis, localX);
-            /*
-             * 双击事件在参数块选择模式里可能被 pointerdown 的“选中 + 捕获”抢先处理；
-             * 这里同时接受“本次指针下的实时矩形命中”和“刚刚按下的块候选”，
-             * 后者只按稳定 block id 找到当前派生块，绝不使用过期的几何。
-             */
-            const framedHits = sortParamBlocksByTime(
-                hostRef.current?.getParamBlockHitRects() ?? [],
-            );
-            const hit = hitTestParamBlocks({
-                blocks: framedHits,
-                sec,
-                localY,
-                slopPx: paramBlockHitSlopPx,
-            });
-            const candidate = paramBlockClickCandidateRef.current;
-            const candidateBlock =
-                candidate === null || performance.now() - candidate.at > 700
-                    ? null
-                    : (paramBlocksWithValues.find((item) => item.id === candidate.blockId) ?? null);
-            const candidateHit =
-                candidateBlock !== null &&
-                sec >= candidateBlock.startSec &&
-                sec <= candidateBlock.endSec
-                    ? candidateBlock
-                    : null;
-            if (hit === null && candidateHit === null) return;
-            /*
-             * 双击块 = **无操作**。旧实现双击就做音高归一化 —— 一条不可逆的曲线
-             * 重写：块内每个音高事件被拉到块均值，没有确认、没有预览，只能撤销
-             * 找回。归一化仍保留在右键菜单与快捷键里（显式意图）。
-             */
-            paramBlockClickCandidateRef.current = null;
-        },
+        (event: React.MouseEvent<HTMLCanvasElement>) =>
+            handleParamBlockDoubleClick(
+                {
+                    paramBlockToolActive,
+                    suppressBlockDoubleClickUntilRef,
+                    hostRef,
+                    paramBlocksWithValues,
+                    paramBlockClickCandidateRef,
+                    paramBlockViewRef,
+                    applyParamBlockEditRef,
+                    paramBlockStateRef,
+                    paramBlockSourceClipsRef,
+                    editParam,
+                    persistBlockTransition,
+                    persistPitchTransitionCurve,
+                    invalidateParamBlockSpec,
+                    paramBlockHitSlopPx,
+                },
+                event,
+            ),
         [
             applyParamBlockEditRef,
             editParam,
