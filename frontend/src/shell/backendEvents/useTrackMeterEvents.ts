@@ -4,7 +4,7 @@
  */
 import { useRef } from "react";
 import { useAppDispatch } from "../../app/hooks";
-import { setTrackMeters } from "../../features/session/sessionSlice";
+import { setTrackMeters } from "../../features/session/slices/documentSlice";
 import type { TrackMeterInfo } from "../../features/session/sessionTypes";
 import { useHostEvent } from "./useHostEvent";
 

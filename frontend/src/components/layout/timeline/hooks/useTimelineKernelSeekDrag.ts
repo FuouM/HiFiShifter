@@ -10,11 +10,10 @@ import { resolveKernelDropTarget } from "../hooks/kernelDropCommit";
 import { planSeekGesture, type SeekGesturePhase } from "../kernel/interaction/seekGesture";
 import {
     selectTrackRemote,
-    seekPlayhead,
     setClipsStateBulkRemote,
-    moveClipStart,
-    moveClipTrack,
-} from "../../../../features/session/sessionSlice";
+} from "../../../../features/session/thunks/timelineThunks";
+import { seekPlayhead } from "../../../../features/session/thunks/transportThunks";
+import { moveClipStart, moveClipTrack } from "../../../../features/session/slices/documentSlice";
 import { setPlayheadSec } from "../../../../features/session/slices/transportSlice";
 import { checkpointHistory, setClipSourceRange } from "../../../../features/session/sessionActions";
 import { selectTimelineLiveSession, type TimelineSessionSlice } from "./timelineSessionSelectors";
@@ -783,7 +782,7 @@ export function useTimelineKernelSeekDrag({
                 applyRippleFollowerShift(dispatch, origin.rippleFollowers, deltaStartSec);
             });
             // 自动交叉淡化实时预览：按当前（乐观）位置重算重叠并更新自动 fade。
-            // 必须用 `store.getState().session`（同步新鲜）而不是 sessionRef——
+            // 必须用 `store.getState()`（同步新鲜）而不是 sessionRef——
             // react-redux 的 batch 会延迟订阅回调，batch 内 sessionRef 仍是上一帧
             // 位置，会让"拖开瞬间"的预览滞留最后一帧自动淡化长度。
             if (s.autoCrossfadeEnabled) {

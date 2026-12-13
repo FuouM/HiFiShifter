@@ -5,7 +5,7 @@
 import { store } from "../../../app/store";
 import { openCaptureSettings } from "../../../features/capture/captureSettingsBus";
 import { togglePanelVisible } from "../../../features/dock/dockApi";
-import { persistUiSettings, refreshRuntime } from "../../../features/session/sessionSlice";
+import { persistUiSettings, refreshRuntime } from "../../../features/session/thunks/runtimeThunks";
 import {
     setPrimaryTimeUnit,
     setSecondaryTimeUnit,

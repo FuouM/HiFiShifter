@@ -4,7 +4,7 @@
  * Design notes: docs/frontend/components/layout/pianoRoll/panel/SmoothingSlider.md
  */
 import { Flex } from "@radix-ui/themes";
-import { persistUiSettings } from "../../../../features/session/sessionSlice";
+import { persistUiSettings } from "../../../../features/session/thunks/runtimeThunks";
 import { setEdgeSmoothnessPercent } from "../../../../features/session/slices/paramEditorPrefsSlice";
 import type { PianoRollToolbarModel } from "./usePianoRollPanelModel";
 import { ToolbarSlot } from "./toolbarParts";

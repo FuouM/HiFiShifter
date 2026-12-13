@@ -8,7 +8,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useAppDispatch } from "../../app/hooks";
-import { stopAudioPlayback } from "../../features/session/sessionSlice";
+import { stopAudioPlayback } from "../../features/session/thunks/transportThunks";
 import { Flex } from "@radix-ui/themes";
 import type { BenchmarkResult } from "../../types/api";
 import { coreApi } from "../../services/api/core";

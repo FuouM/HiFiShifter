@@ -6,7 +6,7 @@
 import { useEffect, useRef } from "react";
 import type { AppDispatch } from "../../../../app/store";
 import type { PianoRollSession } from "./panelSessionSubscription";
-import { persistUiSettings } from "../../../../features/session/sessionSlice";
+import { persistUiSettings } from "../../../../features/session/thunks/runtimeThunks";
 import {
     toggleParamAxisDirection,
     toggleParamAxisUnit,

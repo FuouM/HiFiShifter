@@ -7,15 +7,14 @@ import React from "react";
 import { isClipSplittableAtSec } from "../timeline/splitTargets";
 import { defaultFadeDirFor } from "../timeline/reaperFade";
 import {
-    setClipMuted,
     setClipsStateBulkRemote,
     scanAndConvertFakeStereoRemote,
-    setClipFades,
     glueClipsRemote,
     convertClipsToPitchReferenceRemote,
     updatePitchReferenceRemote,
     removeClipsRemote,
-} from "../../../features/session/sessionSlice";
+} from "../../../features/session/thunks/timelineThunks";
+import { setClipMuted, setClipFades } from "../../../features/session/slices/documentSlice";
 import { batch } from "react-redux";
 import { collectFadeContextClips } from "../timeline/clipFadeContext";
 import { webApi } from "../../../services/webviewApi";

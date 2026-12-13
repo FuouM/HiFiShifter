@@ -9,14 +9,13 @@ import { shallowEqual } from "react-redux";
 import type { RootState } from "../../../app/store";
 import { useI18n } from "../../../i18n/I18nProvider";
 import { useDevicePixelRatio } from "../../../hooks/useDevicePixelRatio";
+import { updateTransportBpm } from "../../../features/session/thunks/transportThunks";
 import {
-    setBpm,
-    updateTransportBpm,
     setProjectTimelineSettingsRemote,
     setProjectBaseScaleRemote,
     setProjectCustomScaleRemote,
-    setTempoMap,
-} from "../../../features/session/sessionSlice";
+} from "../../../features/session/thunks/projectThunks";
+import { setBpm, setTempoMap } from "../../../features/session/slices/documentSlice";
 import { setTempoMapRemote } from "../../../features/session/thunks/tempoMapThunks";
 import {
     computeEffectiveSnap,
@@ -122,7 +121,7 @@ export function useToolbarStripModel(variant: "desktop" | "sheet") {
     const dpr = useDevicePixelRatio();
     // 只选取本组件实际消费的字段子集并以 shallowEqual 比较：播放期间
     // runtime.playbackPositionSec 每 ~33ms 变一次，整片 session 的对象引用
-    // 随之失效，若直接订阅 state.session，本组件（含全部子菜单定义）会以
+    // 随之失效，若直接订阅整片会话状态，本组件（含全部子菜单定义）会以
     // ≥30Hz 重渲染。
     const s = useAppSelector(selectActionBarSession, shallowEqual);
     // runtime 的两个标量单独订阅：runtime 对象随播放轮询每 tick 新建，

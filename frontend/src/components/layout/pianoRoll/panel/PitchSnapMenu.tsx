@@ -4,7 +4,7 @@
  * Design notes: docs/frontend/components/layout/pianoRoll/panel/PitchSnapMenu.md
  */
 import { Box } from "@radix-ui/themes";
-import { persistUiSettings } from "../../../../features/session/sessionSlice";
+import { persistUiSettings } from "../../../../features/session/thunks/runtimeThunks";
 import {
     setPitchSnapUnit,
     togglePitchSnap,

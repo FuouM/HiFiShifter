@@ -186,7 +186,7 @@ export const PARAM_BLOCK_ACTION_TO_OP: Partial<Record<ActionId, ParamBlockEditOp
  * 而 `string` 让这个错误在类型上完全合法。改成两根轴之后，唯一能通过编译的调用
  * 方式就是把两个真实字段一起交进来。
  *
- * 【为什么用结构类型而不是 SessionState】本模块属于 keybindings 层，不应依赖
+ * 【为什么用结构类型而不是切片状态类型】本模块属于 keybindings 层，不应依赖
  * session 切片；结构类型只要求它真正需要的两个字段。
  */
 export function resolveParamBlockEditChannel(

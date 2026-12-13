@@ -5,7 +5,7 @@
 import { useCallback, useEffect } from "react";
 
 import { useAppDispatch } from "../../app/hooks";
-import { setHistoryState } from "../../features/session/sessionSlice";
+import { setHistoryState } from "../../features/session/slices/editPipelineSlice";
 import { timelineApi } from "../../services/api";
 import type { HistoryStateResult } from "../../types/api";
 import { useHostEvent } from "./useHostEvent";

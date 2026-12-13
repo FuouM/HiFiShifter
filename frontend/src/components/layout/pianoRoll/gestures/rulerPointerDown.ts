@@ -7,7 +7,7 @@
  * 【依赖怎么拿】上下文由调用方打包传入（`Pick<PointerDeps, …>`，字段清单由 AST
  * 扫描得出），函数体原样搬过来，开头解构回局部变量。
  */
-import { seekPlayhead } from "../../../../features/session/sessionSlice";
+import { seekPlayhead } from "../../../../features/session/thunks/transportThunks";
 import { setPlayheadSec } from "../../../../features/session/slices/transportSlice";
 import { isLegacyMouseEventFromStylus } from "../../../../utils/penInput";
 import { registerDragAbort } from "../../../../utils/gestureFocusGuard";

@@ -1,15 +1,9 @@
 import type { TimelineState } from "../../../../types/api";
-import { loadDefaultModel, loadModel } from "../../thunks/modelThunks";
 import {
-    applyPitchShift,
-    exportAudio,
-    exportAudioAdvanced,
-    exportSeparated,
     pasteVocalShifterClipboard,
     pasteReaperClipboard,
     pickOutputPath,
     processAudio,
-    synthesizeAudio,
 } from "../../thunks/audioThunks";
 import {
     importAudioAtPosition,
@@ -34,29 +28,7 @@ import type { SessionDrafts } from "../../coordinator";
 
 export function registerAudio(builder: ActionReducerMapBuilder<SessionDrafts>) {
     builder
-        .addCase(loadDefaultModel.pending, (state) =>
-            setPending(state.jobs, "Loading default model..."),
-        )
-        .addCase(loadDefaultModel.fulfilled, (state, action) => {
-            state.jobs.busy = false;
-            state.jobs.lastResult = action.payload;
-            state.jobs.status = (action.payload as { ok?: boolean }).ok
-                ? "Default model loaded"
-                : "Load default model failed";
-        })
-        .addCase(loadDefaultModel.rejected, (state, action) => setRejected(state.jobs, action))
 
-        .addCase(loadModel.pending, (state) => setPending(state.jobs, "Loading model..."))
-        .addCase(loadModel.fulfilled, (state, action) => {
-            state.jobs.busy = false;
-            state.jobs.lastResult = action.payload;
-            state.jobs.status = (action.payload as { ok?: boolean }).ok
-                ? "Model loaded"
-                : "Load model failed";
-        })
-        .addCase(loadModel.rejected, (state, action) => setRejected(state.jobs, action))
-
-        .addCase(processAudio.pending, (state) => setPending(state.jobs, "Processing audio..."))
         .addCase(processAudio.fulfilled, (state, action) => {
             state.jobs.busy = false;
             state.jobs.lastResult = action.payload;
@@ -69,7 +41,7 @@ export function registerAudio(builder: ActionReducerMapBuilder<SessionDrafts>) {
                 timeline?: TimelineState;
             };
             if (payload.ok && payload.audio?.path) {
-                state.session.audioPath = payload.audio.path;
+                state.document.audioPath = payload.audio.path;
                 if (payload.timeline) {
                     applyTimelineState(state, payload.timeline, { force: true });
                 } else {
@@ -81,7 +53,6 @@ export function registerAudio(builder: ActionReducerMapBuilder<SessionDrafts>) {
             }
             state.jobs.status = payload.ok ? "Audio processed" : "Process audio failed";
         })
-        .addCase(processAudio.rejected, (state, action) => setRejected(state.jobs, action))
 
         .addCase(importAudioFromDialog.pending, (state) =>
             setPending(state.jobs, "Importing audio..."),
@@ -108,7 +79,7 @@ export function registerAudio(builder: ActionReducerMapBuilder<SessionDrafts>) {
                 return;
             }
             if (payload.path) {
-                state.session.audioPath = payload.path;
+                state.document.audioPath = payload.path;
                 if (payload.imported?.ok) {
                     applyTimelineStatePreservingPitchVisuals(state, payload.imported);
                     if (payload.newClipIds && payload.newClipIds.length > 0) {
@@ -150,7 +121,7 @@ export function registerAudio(builder: ActionReducerMapBuilder<SessionDrafts>) {
                 return;
             }
             if (payload.path) {
-                state.session.audioPath = payload.path;
+                state.document.audioPath = payload.path;
                 if (payload.imported?.ok) {
                     applyTimelineStatePreservingPitchVisuals(state, payload.imported);
                     if (payload.newClipIds && payload.newClipIds.length > 0) {
@@ -439,9 +410,6 @@ export function registerAudio(builder: ActionReducerMapBuilder<SessionDrafts>) {
             setRejected(state.jobs, action),
         )
 
-        .addCase(importMidiAsClip.pending, (state) =>
-            setPending(state.jobs, "Importing MIDI clip..."),
-        )
         .addCase(importMidiAsClip.fulfilled, (state, action) => {
             state.jobs.busy = false;
             state.jobs.lastResult = action.payload;
@@ -468,11 +436,7 @@ export function registerAudio(builder: ActionReducerMapBuilder<SessionDrafts>) {
                 }
             }
         })
-        .addCase(importMidiAsClip.rejected, (state, action) => setRejected(state.jobs, action))
 
-        .addCase(pickOutputPath.pending, (state) =>
-            setPending(state.jobs, "Selecting output path..."),
-        )
         .addCase(pickOutputPath.fulfilled, (state, action) => {
             state.jobs.busy = false;
             state.jobs.lastResult = action.payload;
@@ -485,108 +449,11 @@ export function registerAudio(builder: ActionReducerMapBuilder<SessionDrafts>) {
                 return;
             }
             if (payload.path) {
-                state.session.outputPath = payload.path;
+                state.document.outputPath = payload.path;
                 state.jobs.status = "Output path selected";
             }
         })
-        .addCase(pickOutputPath.rejected, (state, action) => setRejected(state.jobs, action))
 
-        .addCase(applyPitchShift.pending, (state) =>
-            setPending(state.jobs, "Applying pitch shift..."),
-        )
-        .addCase(applyPitchShift.fulfilled, (state, action) => {
-            state.jobs.busy = false;
-            state.jobs.lastResult = action.payload;
-            state.jobs.status = (action.payload as { ok?: boolean }).ok
-                ? "Pitch shift applied"
-                : "Pitch shift failed";
-        })
-        .addCase(applyPitchShift.rejected, (state, action) => setRejected(state.jobs, action))
-
-        .addCase(synthesizeAudio.pending, (state) => setPending(state.jobs, "Synthesizing..."))
-        .addCase(synthesizeAudio.fulfilled, (state, action) => {
-            state.jobs.busy = false;
-            state.jobs.lastResult = action.payload;
-            state.jobs.status = (action.payload as { ok?: boolean }).ok
-                ? "Synthesis done"
-                : "Synthesis failed";
-        })
-        .addCase(synthesizeAudio.rejected, (state, action) => setRejected(state.jobs, action))
-
-        .addCase(exportAudio.pending, (state) => setPending(state.jobs, "Exporting WAV..."))
-        .addCase(exportAudio.fulfilled, (state, action) => {
-            state.jobs.busy = false;
-            state.jobs.lastResult = action.payload;
-            const payload = action.payload as {
-                ok?: boolean;
-                path?: string;
-            };
-            if (payload.ok) {
-                // 状态栏文本会先匹配 statusKey 前缀 "Export done"，
-                // 再把路径附加在后面，用户能看到 "导出完成 — D:\xxx.wav"。
-                const suffix = payload.path ? ` — ${payload.path}` : "";
-                state.jobs.status = `Export done${suffix}`;
-            } else {
-                state.jobs.status = "Export failed";
-            }
-        })
-        .addCase(exportAudio.rejected, (state, action) => setRejected(state.jobs, action))
-
-        .addCase(exportSeparated.pending, (state) =>
-            setPending(state.jobs, "Exporting separated tracks..."),
-        )
-        .addCase(exportSeparated.fulfilled, (state, action) => {
-            state.jobs.busy = false;
-            state.jobs.lastResult = action.payload;
-            const payload = action.payload as {
-                ok?: boolean;
-                count?: number;
-                output_dir?: string;
-            };
-            if (payload.ok) {
-                const suffix = payload.output_dir
-                    ? ` — ${payload.output_dir} (${payload.count ?? 0} tracks)`
-                    : "";
-                state.jobs.status = `Export separated done${suffix}`;
-            } else {
-                state.jobs.status = "Export separated failed";
-            }
-        })
-        .addCase(exportSeparated.rejected, (state, action) => setRejected(state.jobs, action))
-
-        .addCase(exportAudioAdvanced.pending, (state) =>
-            setPending(state.jobs, "Exporting audio..."),
-        )
-        .addCase(exportAudioAdvanced.fulfilled, (state, action) => {
-            state.jobs.busy = false;
-            state.jobs.lastResult = action.payload;
-            const payload = action.payload as {
-                ok?: boolean;
-                mode?: "project" | "separated";
-                path?: string;
-                output_dir?: string;
-                count?: number;
-            };
-            if (!payload.ok) {
-                state.jobs.status =
-                    payload.mode === "separated" ? "Export separated failed" : "Export failed";
-                return;
-            }
-            if (payload.mode === "separated") {
-                const suffix = payload.output_dir
-                    ? ` — ${payload.output_dir} (${payload.count ?? 0} tracks)`
-                    : "";
-                state.jobs.status = `Export separated done${suffix}`;
-                return;
-            }
-            const suffix = payload.path ? ` — ${payload.path}` : "";
-            state.jobs.status = `Export done${suffix}`;
-        })
-        .addCase(exportAudioAdvanced.rejected, (state, action) => setRejected(state.jobs, action))
-
-        .addCase(pasteVocalShifterClipboard.pending, (state) =>
-            setPending(state.jobs, "Pasting VocalShifter clipboard data..."),
-        )
         .addCase(pasteVocalShifterClipboard.fulfilled, (state, action) => {
             state.jobs.busy = false;
             const payload = action.payload as {
@@ -615,19 +482,10 @@ export function registerAudio(builder: ActionReducerMapBuilder<SessionDrafts>) {
                 }
             }
             state.jobs.lastResult = payload;
-            state.session.paramsEpoch = (Number(state.session.paramsEpoch) || 0) + 1;
+            state.editPipeline.paramsEpoch = (Number(state.editPipeline.paramsEpoch) || 0) + 1;
             state.jobs.status = "Pasted VocalShifter clipboard data";
         })
-        .addCase(pasteVocalShifterClipboard.rejected, (state, action) => {
-            state.jobs.busy = false;
-            state.jobs.error =
-                (action.payload as string) ?? action.error?.message ?? "Request failed";
-            state.jobs.status = "Failed";
-        })
 
-        .addCase(pasteReaperClipboard.pending, (state) =>
-            setPending(state.jobs, "Pasting Reaper clipboard data..."),
-        )
         .addCase(pasteReaperClipboard.fulfilled, (state, action) => {
             state.jobs.busy = false;
             const payload = action.payload as {
@@ -660,13 +518,5 @@ export function registerAudio(builder: ActionReducerMapBuilder<SessionDrafts>) {
             state.jobs.reaperSkippedFilesDialog =
                 Array.isArray(skippedFiles) && skippedFiles.length > 0 ? skippedFiles : null;
             state.jobs.status = "Pasted Reaper clipboard data";
-        })
-        .addCase(pasteReaperClipboard.rejected, (state, action) => {
-            state.jobs.busy = false;
-            state.jobs.error =
-                (action.payload as string) ??
-                action.error?.message ??
-                "Paste Reaper clipboard failed";
-            state.jobs.status = "Failed";
         });
 }

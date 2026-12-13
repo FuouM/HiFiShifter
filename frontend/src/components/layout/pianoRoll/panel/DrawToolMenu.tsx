@@ -9,7 +9,7 @@ import {
     isNoneBindingList,
     formatKeybindingList,
 } from "../../../../features/keybindings/keybindingsSlice";
-import { persistUiSettings } from "../../../../features/session/sessionSlice";
+import { persistUiSettings } from "../../../../features/session/thunks/runtimeThunks";
 import { setActiveVibratoPreset } from "../../../../features/session/slices/presetsSlice";
 import { setToolModePersistent } from "../../../../features/session/thunks/toolModeThunks";
 import { chooseVibratoPreset } from "../../../../features/vibrato/vibratoPresetList";

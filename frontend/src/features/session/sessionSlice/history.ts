@@ -1,9 +1,10 @@
 // Session 撤销/重做深度与参数选区恢复 helper。拆自 sessionSlice。
-import type { ParamSelectionSnapshot, SessionState } from "./types";
+import type { ParamSelectionSnapshot } from "./types";
+import type { EditPipelineState } from "../slices/editPipelineSlice";
 import type { SelectionState } from "../slices/selectionSlice";
 
 export function applyHistoryDepths(
-    state: SessionState,
+    state: EditPipelineState,
     undoDepth: number,
     redoDepth: number,
 ): void {

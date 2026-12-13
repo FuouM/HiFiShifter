@@ -4,7 +4,7 @@
  * Design notes: docs/frontend/components/layout/pianoRoll/panel/ParamStaticControls.md
  */
 import { Button, Flex } from "@radix-ui/themes";
-import { setTrackStateRemote } from "../../../../features/session/sessionSlice";
+import { setTrackStateRemote } from "../../../../features/session/thunks/trackThunks";
 import { resolvePitchAlgoSelectValue } from "../../../../features/tracks/pitchAlgoOptions";
 import { AppSelect } from "../../../../ui";
 import type { PianoRollToolbarModel } from "./usePianoRollPanelModel";

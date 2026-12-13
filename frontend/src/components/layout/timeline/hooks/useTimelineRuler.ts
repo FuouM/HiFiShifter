@@ -1,7 +1,7 @@
 // 时间轴标尺：时间格式上下文、主/副单位、Tempo Map、播放头复制与拖拽 seek。
 import { type TimeValueFormatContext } from "../timeValueText";
 import { planSeekGesture } from "../kernel/interaction/seekGesture";
-import { setTempoMap } from "../../../../features/session/sessionSlice";
+import { setTempoMap } from "../../../../features/session/slices/documentSlice";
 import { setTempoMapRemote } from "../../../../features/session/thunks/tempoMapThunks";
 import { registerDragAbort } from "../../../../utils/gestureFocusGuard";
 import type { TimeFormatContext } from "../../timeline";

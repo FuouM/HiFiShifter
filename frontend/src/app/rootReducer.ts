@@ -1,7 +1,6 @@
 // Root reducer: the combined slice reducers, the session coordinator and the cross-window
 // snapshot action. `store.ts` builds the store from `appReducer`; tests build stores from it too.
 import { combineReducers } from "@reduxjs/toolkit";
-import sessionReducer from "../features/session/sessionSlice";
 import jobsReducer from "../features/session/slices/jobsSlice";
 import presetsReducer from "../features/session/slices/presetsSlice";
 import timelinePrefsReducer from "../features/session/slices/timelinePrefsSlice";
@@ -9,6 +8,8 @@ import paramEditorPrefsReducer from "../features/session/slices/paramEditorPrefs
 import appPrefsReducer from "../features/session/slices/appPrefsSlice";
 import selectionReducer from "../features/session/slices/selectionSlice";
 import transportReducer from "../features/session/slices/transportSlice";
+import documentReducer from "../features/session/slices/documentSlice";
+import editPipelineReducer from "../features/session/slices/editPipelineSlice";
 import { coordinateSession } from "../features/session/coordinator";
 import dockReducer from "../features/dock/dockSlice";
 import fileBrowserReducer from "../features/fileBrowser/fileBrowserSlice";
@@ -19,16 +20,18 @@ import interactionReducer from "../features/session/interactionSlice";
 import { BRIDGE_SNAPSHOT_ACTION } from "../features/dock/detachBridge";
 
 const rootReducer = combineReducers({
-    session: sessionReducer,
+    // 工程会话：跨切片的事务（撤销/重做、时间线快照等）由 coordinator 统一处理。
+    document: documentReducer,
+    selection: selectionReducer,
+    transport: transportReducer,
+    editPipeline: editPipelineReducer,
     jobs: jobsReducer,
     presets: presetsReducer,
-    transport: transportReducer,
-    selection: selectionReducer,
-    appPrefs: appPrefsReducer,
-    paramEditorPrefs: paramEditorPrefsReducer,
     timelinePrefs: timelinePrefsReducer,
+    paramEditorPrefs: paramEditorPrefsReducer,
+    appPrefs: appPrefsReducer,
     // 停靠布局独立成切片：它不参与工程会话（不写工程文件、不进工程撤销），
-    // 放进 session 只会让它跟着 `persistUiSettings` 的大 payload 一起流动，
+    // 放进会话切片只会让它跟着 `persistUiSettings` 的大 payload 一起流动，
     // 还会与工程切换耦合。
     dock: dockReducer,
     fileBrowser: fileBrowserReducer,

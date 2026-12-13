@@ -2,14 +2,43 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { rootStateOf, type SessionFixture } from "../../test/sessionFixture";
 
-vi.mock("../session/sessionSlice", async (importOriginal) => ({
-    ...(await importOriginal<typeof import("../session/sessionSlice")>()),
-    playOriginal: () => ({ type: "test/playOriginal" }),
-    stopAudioPlayback: (arg?: unknown) => ({ type: "test/stopAudioPlayback", arg }),
-    removeTrackRemote: (id: string) => ({ type: "test/removeTrack", id }),
-    setTrackStateRemote: (arg: unknown) => ({ type: "test/setTrackState", arg }),
-    duplicateTrackRemote: (id: string) => ({ type: "test/duplicateTrack", id }),
-}));
+// The fakes keep the real thunks' lifecycle creators (`.pending` / `.fulfilled` / ...):
+// the reducers register cases for them when the test builds root state.
+vi.mock("../session/thunks/transportThunks", async (importOriginal) => {
+    const real = await importOriginal<typeof import("../session/thunks/transportThunks")>();
+    return {
+        ...real,
+        playOriginal: Object.assign(() => ({ type: "test/playOriginal" }), real.playOriginal),
+        stopAudioPlayback: Object.assign(
+            (arg?: unknown) => ({ type: "test/stopAudioPlayback", arg }),
+            real.stopAudioPlayback,
+        ),
+    };
+});
+vi.mock("../session/thunks/timelineThunks", async (importOriginal) => {
+    const real = await importOriginal<typeof import("../session/thunks/timelineThunks")>();
+    return {
+        ...real,
+        removeTrackRemote: Object.assign(
+            (id: string) => ({ type: "test/removeTrack", id }),
+            real.removeTrackRemote,
+        ),
+        duplicateTrackRemote: Object.assign(
+            (id: string) => ({ type: "test/duplicateTrack", id }),
+            real.duplicateTrackRemote,
+        ),
+    };
+});
+vi.mock("../session/thunks/trackThunks", async (importOriginal) => {
+    const real = await importOriginal<typeof import("../session/thunks/trackThunks")>();
+    return {
+        ...real,
+        setTrackStateRemote: Object.assign(
+            (arg: unknown) => ({ type: "test/setTrackState", arg }),
+            real.setTrackStateRemote,
+        ),
+    };
+});
 vi.mock("../session/thunks/toolModeThunks", () => ({
     setToolModePersistent: (mode: string) => ({ type: "test/setToolMode", mode }),
     setSelectToolModePersistent: (mode: string) => ({ type: "test/setSelectToolMode", mode }),

@@ -7,11 +7,11 @@ import type { RootState } from "../../app/store";
 import { useI18n } from "../../i18n/I18nProvider";
 import { AppForm, AppSwitchRow } from "../../ui/Field";
 import { isPluginMode } from "../../services/hostCapabilities";
+import { persistUiSettings } from "../../features/session/thunks/runtimeThunks";
 import {
-    persistUiSettings,
     setHistoryPositionRemote,
     setProjectSaveUndoHistoryRemote,
-} from "../../features/session/sessionSlice";
+} from "../../features/session/thunks/projectThunks";
 import { setSaveUndoHistoryByDefault } from "../../features/session/slices/appPrefsSlice";
 import { selectProject } from "../../features/session/selectors/document";
 import {

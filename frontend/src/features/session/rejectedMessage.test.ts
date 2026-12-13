@@ -8,7 +8,7 @@
  */
 import { describe, expect, test } from "vitest";
 
-import { rejectedMessage } from "./sessionSlice";
+import { rejectedMessage } from "./sessionSlice/helpersCore";
 
 describe("rejectedMessage", () => {
     test("rejectWithValue 的字符串原因优先于 RTK 的占位符", () => {

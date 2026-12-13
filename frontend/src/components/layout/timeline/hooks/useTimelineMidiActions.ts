@@ -1,9 +1,7 @@
 // 时间轴 MIDI 导入 / 替换 / 导出与 Compose 联动。拆自 TimelinePanel。
-import {
-    setTrackStateRemote,
-    importMidiAsClip,
-    replaceMidiClipDataRemote,
-} from "../../../../features/session/sessionSlice";
+import { setTrackStateRemote } from "../../../../features/session/thunks/trackThunks";
+import { importMidiAsClip } from "../../../../features/session/thunks/importThunks";
+import { replaceMidiClipDataRemote } from "../../../../features/session/thunks/timelineThunks";
 import { webApi } from "../../../../services/webviewApi";
 import { coreApi } from "../../../../services/api/core";
 import { paramsApi } from "../../../../services/api/params";

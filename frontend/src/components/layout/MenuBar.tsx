@@ -92,7 +92,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
     const runCommand = useRunAppCommand();
     // 只选取本组件实际消费的字段子集并以 shallowEqual 比较：播放期间
     // runtime.playbackPositionSec 每 ~33ms 变一次，整片 session 的对象引用
-    // 随之失效，若直接订阅 state.session，全部菜单定义会以 ≥30Hz 重建。
+    // 随之失效，若直接订阅整片会话状态，全部菜单定义会以 ≥30Hz 重建。
     const s = useAppSelector(selectMenuBarSession, shallowEqual);
     const gpuBackend = useAppSelector((state: RootState) => selectRuntime(state).gpuBackend);
     const theme = useAppTheme();

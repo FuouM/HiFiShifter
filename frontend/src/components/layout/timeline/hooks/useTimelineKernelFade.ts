@@ -31,11 +31,8 @@ import {
 import { effectiveFadeSec } from "../kernel/interaction/fadeTargets";
 import type { ClipHitRegion } from "../kernel/interaction/hitTest";
 import type { ClipHeaderControl } from "../kernel/interaction/clipHeaderControls";
-import {
-    setClipsStateBulkRemote,
-    setClipFades,
-    setClipAutoFades,
-} from "../../../../features/session/sessionSlice";
+import { setClipsStateBulkRemote } from "../../../../features/session/thunks/timelineThunks";
+import { setClipFades, setClipAutoFades } from "../../../../features/session/slices/documentSlice";
 import { checkpointHistory } from "../../../../features/session/sessionActions";
 import { batch } from "react-redux";
 import { formatGainDbLabel } from "../../../../utils/gainDb";

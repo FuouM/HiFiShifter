@@ -10,7 +10,7 @@ import { useMenuShortcut } from "../../../ui/useMenuShortcut";
 import {
     importAudioAtPosition,
     importMultipleAudioAtPosition,
-} from "../../../features/session/sessionSlice";
+} from "../../../features/session/thunks/importThunks";
 import { emitExternalFileAction } from "../../../features/session/projectOpenEvents";
 import type { TimelineStateResult } from "../timeline/hooks/useTimelineState";
 import type { UseTimelineClipActionsResult } from "../timeline/hooks/useTimelineClipActions";

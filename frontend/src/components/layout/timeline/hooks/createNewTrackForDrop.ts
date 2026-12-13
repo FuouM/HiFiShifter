@@ -12,10 +12,9 @@ import {
     addTrackRemote,
     moveClipRemote,
     moveClipsRemote,
-    moveClipStart,
-    moveClipTrack,
     selectTrackRemote,
-} from "../../../../features/session/sessionSlice";
+} from "../../../../features/session/thunks/timelineThunks";
+import { moveClipStart, moveClipTrack } from "../../../../features/session/slices/documentSlice";
 import { computeSelectedTrackSpan, type DropMoveInitial } from "./clipDropMoveUtils";
 
 /** 纯建轨的依赖集合。 */

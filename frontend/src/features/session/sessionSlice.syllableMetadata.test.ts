@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, test } from "vitest";
-import { fetchTimeline } from "./sessionSlice";
+import { fetchTimeline } from "./thunks/transportThunks";
 import { applyClipSyllableAnalysis, setClipSourceRange } from "./sessionActions";
 import type { TimelineResult } from "../../types/api";
 import { reduceSession } from "../../test/sessionFixture";

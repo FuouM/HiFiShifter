@@ -11,7 +11,7 @@ import {
     isNoneBindingList,
 } from "../../../../features/keybindings/keybindingsSlice";
 import { DRAG_DIRECTIONS_BY_TOOL } from "../../../../features/session/dragDirection";
-import { persistUiSettings } from "../../../../features/session/sessionSlice";
+import { persistUiSettings } from "../../../../features/session/thunks/runtimeThunks";
 import {
     cycleDragDirection,
     setDragDirection,

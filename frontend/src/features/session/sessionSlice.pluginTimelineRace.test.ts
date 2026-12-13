@@ -2,7 +2,8 @@
 // @vitest-environment jsdom
 import { configureStore } from "@reduxjs/toolkit";
 import { afterEach, expect, test, vi } from "vitest";
-import { beginInteraction, fetchTimeline } from "./sessionSlice";
+import { fetchTimeline } from "./thunks/transportThunks";
+import { beginInteraction } from "./slices/editPipelineSlice";
 import { endInteraction } from "./sessionActions";
 import {
     moveClipRemote,

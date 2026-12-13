@@ -4,7 +4,7 @@
  * Design notes: docs/frontend/components/layout/timeline/hooks/slipWindow.md
  */
 
-import type { SessionState } from "../../../../features/session/sessionSlice";
+import type { ClipInfo } from "../../../../features/session/sessionTypes";
 import { resolveClipContentDurationSec } from "../../../../utils/loopRender";
 import type { BoundarySnapClip } from "../../../../utils/loopSnap";
 
@@ -21,12 +21,12 @@ export interface SlipClipView {
 }
 
 /**
- * 从 SessionState 的 ClipInfo 提取 slip 所需字段（缺省值归一化）。
+ * 从文档切片的 ClipInfo 提取 slip 所需字段（缺省值归一化）。
  *
  * 特殊说明：旧实现的拖拽起点需要**按下时**的这几个字段（倒放 / 循环 / 速率 /
  * 长度）做快照，因此本函数对外导出，避免调用方再抄一份归一化规则。
  */
-export function readSlipClip(clip: SessionState["clips"][number]): SlipClipView {
+export function readSlipClip(clip: ClipInfo): SlipClipView {
     const playbackRate = Number(clip.playbackRate ?? 1) || 1;
     return {
         playbackRate: playbackRate > 0 && Number.isFinite(playbackRate) ? playbackRate : 1,
@@ -65,7 +65,7 @@ export function readSlipClip(clip: SessionState["clips"][number]): SlipClipView 
  *   无源媒体的空 Clip 不参与边界吸附）。
  */
 export function toBoundarySnapClip(
-    clip: SessionState["clips"][number],
+    clip: ClipInfo,
 ): BoundarySnapClip & { readonly isContentBearing: boolean } {
     const v = readSlipClip(clip);
     return {
@@ -109,7 +109,7 @@ export function toBoundarySnapClip(
  * @returns 新的源窗口；输入非法时返回 null（调用方跳过该帧）。
  */
 export function computeSlipWindow(
-    clip: SessionState["clips"][number],
+    clip: ClipInfo,
     deltaSec: number,
 ): { sourceStartSec: number; sourceEndSec: number } | null {
     if (!Number.isFinite(deltaSec)) return null;

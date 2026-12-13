@@ -5,7 +5,7 @@
  */
 import React, { useRef, useState } from "react";
 import { ChevronDownIcon } from "@radix-ui/react-icons";
-import { persistUiSettings } from "../../../../features/session/sessionSlice";
+import { persistUiSettings } from "../../../../features/session/thunks/runtimeThunks";
 import { toggleVisibleReferenceRootTrackId } from "../../../../features/session/sessionActions";
 import { AppButton } from "../../../../ui";
 import { AppAnchoredMenu, type AppMenuItemSpec } from "../../../../ui/Menu";

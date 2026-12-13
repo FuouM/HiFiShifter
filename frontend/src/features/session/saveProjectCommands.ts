@@ -3,7 +3,7 @@
  *
  * 【为什么集中在这里】同一条流程有五个入口：文件菜单的子项、三个可绑定快捷键、
  * `project.saveAs`、首次保存（还没有工程路径）、版本冲突里的「另存为」。
- * 让每个入口各自拼一遍 `getState().session.project.lastSaveFormat ?? "hshp"`
+ * 让每个入口各自拼一遍 `selectProject(getState()).lastSaveFormat ?? "hshp"`
  * 与派发，就会出现"某个入口忘了带格式"这一类静默分叉 —— 而格式正是这条流程
  * 唯一的必填参数。
  */

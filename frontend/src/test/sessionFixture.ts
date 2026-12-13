@@ -11,15 +11,16 @@ import { configureStore, createNextState, type UnknownAction } from "@reduxjs/to
 import { appReducer } from "../app/rootReducer";
 import type { RootState } from "../app/store";
 import type { SessionDrafts } from "../features/session/coordinator";
-import type { SessionState } from "../features/session/sessionSlice/types";
+import type { DocumentState } from "../features/session/slices/documentSlice";
+import type { SelectionState } from "../features/session/slices/selectionSlice";
+import type { TransportState } from "../features/session/slices/transportSlice";
+import type { EditPipelineState } from "../features/session/slices/editPipelineSlice";
 import type { JobsState } from "../features/session/slices/jobsSlice";
 import type { PresetsState } from "../features/session/slices/presetsSlice";
 import type { TimelinePrefsState } from "../features/session/slices/timelinePrefsSlice";
 import type { ParamEditorPrefsState } from "../features/session/slices/paramEditorPrefsSlice";
 import type { AppPrefsState } from "../features/session/slices/appPrefsSlice";
 import type { FileBrowserState } from "../features/fileBrowser/fileBrowserSlice";
-import type { SelectionState } from "../features/session/slices/selectionSlice";
-import type { TransportState } from "../features/session/slices/transportSlice";
 
 /** The persisted preference fields of the `fileBrowser` slice (the rest is browsing state). */
 const FILE_BROWSER_FIELDS = [
@@ -29,25 +30,27 @@ const FILE_BROWSER_FIELDS = [
 ] as const;
 
 /** Every session-derived slice, flattened. */
-export type SessionFixture = SessionState &
+export type SessionFixture = DocumentState &
+    SelectionState &
+    TransportState &
+    EditPipelineState &
     JobsState &
     PresetsState &
     TimelinePrefsState &
     ParamEditorPrefsState &
     AppPrefsState &
-    SelectionState &
-    TransportState &
     Pick<FileBrowserState, (typeof FILE_BROWSER_FIELDS)[number]>;
 
 const SESSION_SLICES = [
-    "session",
+    "document",
+    "selection",
+    "transport",
+    "editPipeline",
     "jobs",
     "presets",
     "timelinePrefs",
     "paramEditorPrefs",
     "appPrefs",
-    "selection",
-    "transport",
 ] as const;
 type SessionSliceKey = (typeof SESSION_SLICES)[number] | "fileBrowser";
 

@@ -2,7 +2,7 @@
 import { Fragment } from "react";
 import { ShuffleIcon } from "@radix-ui/react-icons";
 import { Box, Flex, ScrollArea, TextField } from "@radix-ui/themes";
-import { persistUiSettings } from "../../features/session/sessionSlice";
+import { persistUiSettings } from "../../features/session/thunks/runtimeThunks";
 import { setVibratoBaseline } from "../../features/session/slices/presetsSlice";
 import { shapeUsesSkew } from "../../features/vibrato/vibratoCycle";
 import { VIBRATO_LIMITS } from "../../features/vibrato/vibratoPresets";

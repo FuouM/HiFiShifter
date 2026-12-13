@@ -80,8 +80,8 @@ export function registerMatchers(builder: ActionReducerMapBuilder<SessionDrafts>
             ),
             (state, action) => {
                 if (!isPluginMode()) return;
-                state.session._pluginTimelineEpoch += 1;
-                state.session._pluginClipEditRequests[action.meta.requestId] = true;
+                state.editPipeline._pluginTimelineEpoch += 1;
+                state.editPipeline._pluginClipEditRequests[action.meta.requestId] = true;
             },
         )
         .addMatcher(
@@ -121,8 +121,8 @@ export function registerMatchers(builder: ActionReducerMapBuilder<SessionDrafts>
             ),
             (state, action) => {
                 if (!isPluginMode()) return;
-                delete state.session._pluginClipEditRequests[action.meta.requestId];
-                state.session._pluginTimelineEpoch += 1;
+                delete state.editPipeline._pluginClipEditRequests[action.meta.requestId];
+                state.editPipeline._pluginTimelineEpoch += 1;
             },
         );
     builder

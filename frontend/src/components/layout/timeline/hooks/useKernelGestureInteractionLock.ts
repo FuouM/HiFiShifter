@@ -5,7 +5,7 @@
  */
 import React from "react";
 
-import { beginInteraction } from "../../../../features/session/sessionSlice";
+import { beginInteraction } from "../../../../features/session/slices/editPipelineSlice";
 import { endInteraction } from "../../../../features/session/sessionActions";
 import {
     beginClipGeometryPreview,

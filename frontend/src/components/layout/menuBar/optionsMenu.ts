@@ -2,10 +2,8 @@
  * "Options" menu definition: project / global stretch settings, inference
  * device, editing toggles and the settings dialogs.
  */
-import {
-    persistUiSettings,
-    setProjectStretchSettingsRemote,
-} from "../../../features/session/sessionSlice";
+import { persistUiSettings } from "../../../features/session/thunks/runtimeThunks";
+import { setProjectStretchSettingsRemote } from "../../../features/session/thunks/projectThunks";
 import {
     setDefaultHifiganMelStretch,
     setDefaultStretchAlgorithm,

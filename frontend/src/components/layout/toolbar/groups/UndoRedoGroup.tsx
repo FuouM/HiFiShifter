@@ -3,7 +3,7 @@
  */
 import { TransportIconButton } from "../../transport/TransportIconButton";
 import { AppToolbarGroup } from "../../../../ui/Toolbar";
-import { undoRemote, redoRemote } from "../../../../features/session/sessionSlice";
+import { undoRemote, redoRemote } from "../../../../features/session/thunks/projectThunks";
 import { formatKeybindingList } from "../../../../features/keybindings/keybindingsSlice";
 import { UndoIcon } from "./toolbarIcons";
 import { RedoIcon } from "./toolbarIcons";

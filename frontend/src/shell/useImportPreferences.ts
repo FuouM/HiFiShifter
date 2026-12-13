@@ -9,7 +9,7 @@ import { useAppDispatch } from "../app/hooks";
 import { store } from "../app/store";
 import type { TimelinePanelProps } from "../components/layout/timeline/TimelinePanelProps";
 import type { ImportMidiRequestDetail } from "../features/session/projectOpenEvents";
-import { loadUiSettings } from "../features/session/sessionSlice";
+import { loadUiSettings } from "../features/session/thunks/runtimeThunks";
 import { settingsApi, type UiSettings } from "../services/api/settings";
 import { selectPlayheadSec } from "../features/session/selectors/transport";
 import { selectSelectedTrackId } from "../features/session/selectors/selection";

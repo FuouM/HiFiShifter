@@ -11,9 +11,9 @@ import { useAppStore } from "../../../../app/hooks";
 import {
     cycleClipTakesRemote,
     removeClipsRemote,
-    seekPlayhead,
     selectTrackRemote,
-} from "../../../../features/session/sessionSlice";
+} from "../../../../features/session/thunks/timelineThunks";
+import { seekPlayhead } from "../../../../features/session/thunks/transportThunks";
 import { setPlayheadSec } from "../../../../features/session/slices/transportSlice";
 import { setSelectedClipPreservingTrack } from "../../../../features/session/slices/selectionSlice";
 import { setSelectedClip } from "../../../../features/session/sessionActions";

@@ -15,7 +15,7 @@ import {
     type EditOpChannel,
 } from "../keybindings/focusRouting";
 import type { ActionId } from "../keybindings/types";
-import { redoRemote, undoRemote } from "../session/sessionSlice";
+import { redoRemote, undoRemote } from "../session/thunks/projectThunks";
 import {
     emitWindowCommand,
     fireWithHoldRepeat,

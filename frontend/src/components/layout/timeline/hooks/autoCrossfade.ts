@@ -1,7 +1,7 @@
 import type { AppDispatch } from "../../../../app/store";
 import { classifyClipEditFailure } from "../../../../features/session/clipEditFailure";
-import type { SessionState } from "../../../../features/session/sessionSlice";
-import { setClipAutoFades } from "../../../../features/session/sessionSlice";
+import type { DocumentState } from "../../../../features/session/slices/documentSlice";
+import { setClipAutoFades } from "../../../../features/session/slices/documentSlice";
 import { setClipsStateBulkRemote } from "../../../../features/session/thunks/timelineThunks";
 import { frontendLog } from "../../../../services/frontendLog";
 
@@ -283,7 +283,7 @@ function computeAutoCrossfadeCore(
 }
 
 /** The session fields the auto-crossfade helpers read. */
-export type AutoCrossfadeSession = Pick<SessionState, "clips">;
+export type AutoCrossfadeSession = Pick<DocumentState, "clips">;
 
 function sessionClipsToLike(session: AutoCrossfadeSession): AutoCrossfadeClipLike[] {
     return session.clips.map((c) => ({

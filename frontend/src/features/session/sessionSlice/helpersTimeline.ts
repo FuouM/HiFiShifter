@@ -55,12 +55,12 @@ export function applyTimelineState(
     const revision = readPayloadRevision(timeline);
 
     // ① 手势会话期间：只推迟，不落地。
-    if (!opts?.force && isGestureActive(state.session)) {
-        const replaced = deferSnapshot(state.session, { revision, payload: timeline });
+    if (!opts?.force && isGestureActive(state.editPipeline)) {
+        const replaced = deferSnapshot(state.editPipeline, { revision, payload: timeline });
         emitEditTelemetry("debug", "snapshot.deferred", {
             revision: revision ?? -1,
-            gestureKind: state.session._gestureKind ?? "none",
-            depth: state.session._gestureDepth,
+            gestureKind: state.editPipeline._gestureKind ?? "none",
+            depth: state.editPipeline._gestureDepth,
             replaced,
         });
         return;
@@ -68,24 +68,24 @@ export function applyTimelineState(
 
     // ② 版本号仲裁：旧快照直接丢弃（这就是「迟到的旧回包不能覆盖新状态」）。
     if (revision != null) {
-        if (revision < state.session.timelineRevision) {
+        if (revision < state.editPipeline.timelineRevision) {
             emitEditTelemetry("warn", "snapshot.dropped", {
                 revision,
-                currentRevision: state.session.timelineRevision,
+                currentRevision: state.editPipeline.timelineRevision,
                 reason: "stale-revision",
             });
             return;
         }
-        state.session.timelineRevision = revision;
+        state.editPipeline.timelineRevision = revision;
     } else if (
         // ③ 兼容分支：旧后端不带版本号时，退回「最近一次编辑请求」的单槽比对。
         opts?.requestId != null &&
-        state.session._latestEditRequestId != null &&
-        state.session._latestEditRequestId !== opts.requestId
+        state.editPipeline._latestEditRequestId != null &&
+        state.editPipeline._latestEditRequestId !== opts.requestId
     ) {
         emitEditTelemetry("debug", "snapshot.dropped", {
             revision: -1,
-            currentRevision: state.session.timelineRevision,
+            currentRevision: state.editPipeline.timelineRevision,
             reason: "stale-request-id",
         });
         return;
@@ -97,14 +97,14 @@ export function applyTimelineState(
     // 请求 id 必须随之作废：否则在途分析的 fulfilled 只比对 id（ id 未变），
     // 会把按**旧剪辑布局**算出的静音段重新画回时间线（甚至画到切除后的新剪辑上）
     // —— 与 `setSilencePreview` 手动清空时的口径一致。
-    state.session.silencePreviewSegments = null;
-    state.session._silencePreviewRequestId = null;
+    state.document.silencePreviewSegments = null;
+    state.document._silencePreviewRequestId = null;
 
     // 旧 clips 的 id 索引：playback_rate 缺失时的回退查询需要 O(1) 命中，
     // 否则 per-clip find 会让千级 clip 工程的全量快照应用退化为 O(n²)。
-    const oldClipsById = new Map(state.session.clips.map((c) => [c.id, c]));
+    const oldClipsById = new Map(state.document.clips.map((c) => [c.id, c]));
 
-    state.session.clips = timeline.clips.map((clip: TimelineClip) => {
+    state.document.clips = timeline.clips.map((clip: TimelineClip) => {
         // 【active take 只查一次】下面对 active take 的六个字段读取共享同一次
         // `takes.find`：此前每处都内联同一条表达式，其中两条还挂在逐 span 的
         // `.map()` 里 —— 每个快照应用（每次编辑 / 撤销 / 保存回包 / 导入）都是
@@ -262,14 +262,14 @@ export function applyTimelineState(
     // 剪枝孤儿条目：先建一次 Set（O(clips)），逐条 O(1) 查询 —— `.some()` 内层
     // 线性扫描是 O(entries × clips)，本函数在每个编辑 / 撤销 / 保存回包上都会跑，
     // 千级 clip 下那是每次数百万次比较。
-    const availableClipIds = new Set(state.session.clips.map((clip) => clip.id));
-    state.session.clipFormantStatus = Object.fromEntries(
-        Object.entries(state.session.clipFormantStatus).filter(([clipId]) =>
+    const availableClipIds = new Set(state.document.clips.map((clip) => clip.id));
+    state.document.clipFormantStatus = Object.fromEntries(
+        Object.entries(state.document.clipFormantStatus).filter(([clipId]) =>
             availableClipIds.has(clipId),
         ),
     ) as Record<string, "ready" | "rebuilding" | "failed">;
-    state.session.clipFormantAnalysis = Object.fromEntries(
-        Object.entries(state.session.clipFormantAnalysis).filter(([clipId]) =>
+    state.document.clipFormantAnalysis = Object.fromEntries(
+        Object.entries(state.document.clipFormantAnalysis).filter(([clipId]) =>
             availableClipIds.has(clipId),
         ),
     );
@@ -284,7 +284,7 @@ export function applyTimelineState(
     state.selection.selectedTrackId = timeline.selected_track_id;
     state.selection.selectedClipId = timeline.selected_clip_id;
     // 与 Tempo Map 变化点一致的 BPM 范围（10-960）。
-    state.session.bpm = clamp(Number(timeline.bpm ?? state.session.bpm), 10, 960);
+    state.document.bpm = clamp(Number(timeline.bpm ?? state.document.bpm), 10, 960);
     // 播放头归传输层（轮询 / seek / stop_audio / 显式跳转）所有。编辑命令
     // 返回的全量快照携带的 playhead_sec 是编辑未触及的旧值（播放期间停留
     // 在本次播放的起始位置），无条件采纳会让光标跳回起点——尤其在播放中
@@ -294,11 +294,11 @@ export function applyTimelineState(
     if (opts?.adoptPlayhead) {
         state.transport.playheadSec = Math.max(0, Number(timeline.playhead_sec ?? 0));
     }
-    state.session.projectSec = Math.max(
+    state.document.projectSec = Math.max(
         4,
-        Number(timeline.project_sec ?? state.session.projectSec),
+        Number(timeline.project_sec ?? state.document.projectSec),
     );
-    state.session.disabledGroupIds = Array.isArray(timeline.disabled_group_ids)
+    state.document.disabledGroupIds = Array.isArray(timeline.disabled_group_ids)
         ? [...timeline.disabled_group_ids]
         : [];
 
@@ -325,12 +325,12 @@ export function applyTimelineState(
           }
         | undefined;
     if (project) {
-        const nextBaseScaleRaw = String(project.base_scale ?? state.session.project.baseScale);
+        const nextBaseScaleRaw = String(project.base_scale ?? state.document.project.baseScale);
         const nextBaseScale = (SCALE_KEYS as readonly string[]).includes(nextBaseScaleRaw)
-            ? (nextBaseScaleRaw as typeof state.session.project.baseScale)
+            ? (nextBaseScaleRaw as typeof state.document.project.baseScale)
             : "C";
         const nextBeatsPerBar = clamp(
-            Number(project.beats_per_bar ?? state.session.project.beatsPerBar),
+            Number(project.beats_per_bar ?? state.document.project.beatsPerBar),
             1,
             32,
         );
@@ -338,18 +338,18 @@ export function applyTimelineState(
             Number(project.time_signature_denominator),
         )
             ? Number(project.time_signature_denominator)
-            : clampDenominator(state.session.project.timeSignatureDenominator);
-        const nextGridSizeRaw = String(project.grid_size ?? state.session.project.gridSize);
+            : clampDenominator(state.document.project.timeSignatureDenominator);
+        const nextGridSizeRaw = String(project.grid_size ?? state.document.project.gridSize);
         const nextGridSize = VALID_GRID_SIZES.has(nextGridSizeRaw as GridSize)
             ? (nextGridSizeRaw as GridSize)
             : "1/4";
 
-        state.session.project = {
-            name: String(project.name ?? state.session.project.name ?? "Untitled"),
-            path: project.path === undefined ? state.session.project.path : (project.path ?? null),
-            lastSaveFormat: state.session.project.lastSaveFormat,
+        state.document.project = {
+            name: String(project.name ?? state.document.project.name ?? "Untitled"),
+            path: project.path === undefined ? state.document.project.path : (project.path ?? null),
+            lastSaveFormat: state.document.project.lastSaveFormat,
             dirty: Boolean(project.dirty),
-            recent: Array.isArray(project.recent) ? project.recent : state.session.project.recent,
+            recent: Array.isArray(project.recent) ? project.recent : state.document.project.recent,
             // 记事本：只有**该步本身是记事本编辑**时后端才会带回文本。
             //
             // 早期实现在每次撤销/重做都用 `project.notes_markdown` 覆盖前端值，
@@ -369,7 +369,7 @@ export function applyTimelineState(
                     ? timeline.notes_markdown
                     : opts?.preserveProjectNotes === false
                       ? String(project.notes_markdown ?? "")
-                      : state.session.project.notesMarkdown,
+                      : state.document.project.notesMarkdown,
             baseScale: nextBaseScale,
             useCustomScale: Boolean(project.use_custom_scale),
             customScale: project.custom_scale
@@ -380,19 +380,19 @@ export function applyTimelineState(
             gridSize: nextGridSize,
             stretchAlgorithmOverride:
                 project.stretch_algorithm_override === undefined
-                    ? state.session.project.stretchAlgorithmOverride
+                    ? state.document.project.stretchAlgorithmOverride
                     : (project.stretch_algorithm_override ?? null),
             hifiganMelStretchOverride:
                 project.hifigan_mel_stretch_override === undefined
-                    ? state.session.project.hifiganMelStretchOverride
+                    ? state.document.project.hifiganMelStretchOverride
                     : (project.hifigan_mel_stretch_override ?? null),
             saveUndoHistory:
                 project.save_undo_history === undefined
-                    ? state.session.project.saveUndoHistory
+                    ? state.document.project.saveUndoHistory
                     : Boolean(project.save_undo_history),
         };
-        state.session.beats = nextBeatsPerBar;
-        state.session.grid = nextGridSize;
+        state.document.beats = nextBeatsPerBar;
+        state.document.grid = nextGridSize;
     }
 
     // Tempo Map（后端载荷始终带 tempo_map 字段；旧后端无此字段时保持现值）。
@@ -400,36 +400,38 @@ export function applyTimelineState(
     const rawTempoMap = (timeline as unknown as { tempo_map?: unknown }).tempo_map;
     if (rawTempoMap !== undefined) {
         const projectScale: ScaleLike | null =
-            state.session.project.useCustomScale && state.session.project.customScale
-                ? state.session.project.customScale.notes
-                : state.session.project.baseScale;
-        state.session.tempoMap = fromBackendTempoMap(
+            state.document.project.useCustomScale && state.document.project.customScale
+                ? state.document.project.customScale.notes
+                : state.document.project.baseScale;
+        state.document.tempoMap = fromBackendTempoMap(
             rawTempoMap,
-            state.session.bpm,
-            state.session.beats || 4,
+            state.document.bpm,
+            state.document.beats || 4,
             {
                 projectScale: projectScale ?? undefined,
-                projectScaleName: state.session.project.useCustomScale
-                    ? (state.session.project.customScale?.name ?? undefined)
+                projectScaleName: state.document.project.useCustomScale
+                    ? (state.document.project.customScale?.name ?? undefined)
                     : undefined,
-                projectDenominator: state.session.project.timeSignatureDenominator,
+                projectDenominator: state.document.project.timeSignatureDenominator,
             },
         );
-        if (state.session.tempoMap) {
+        if (state.document.tempoMap) {
             // 0 位置点与工程基准 BPM/拍号保持一致（后端同步保证）。
-            const first = state.session.tempoMap.points[0];
-            state.session.bpm = clamp(first.bpm, 10, 960);
+            const first = state.document.tempoMap.points[0];
+            state.document.bpm = clamp(first.bpm, 10, 960);
             const firstSig = first.timeSignature ?? { numerator: 4, denominator: 4 };
-            state.session.beats = Math.min(32, Math.max(1, Math.round(firstSig.numerator)));
-            state.session.project.timeSignatureDenominator = clampDenominator(firstSig.denominator);
+            state.document.beats = Math.min(32, Math.max(1, Math.round(firstSig.numerator)));
+            state.document.project.timeSignatureDenominator = clampDenominator(
+                firstSig.denominator,
+            );
         }
     }
 
     // availableClipIds 已在上方 formant 剪枝处构建（同一次剪枝共用），此处直接复用。
     // 清理已删除 clip 的音高曲线数据，避免 PianoRoll 残留已删除 clip 的 detectedPitchCurve
-    for (const clipId of Object.keys(state.session.clipPitchCurves)) {
+    for (const clipId of Object.keys(state.document.clipPitchCurves)) {
         if (!availableClipIds.has(clipId)) {
-            delete state.session.clipPitchCurves[clipId];
+            delete state.document.clipPitchCurves[clipId];
         }
     }
     // 清理已删除 clip 的多选 ID，避免删除轨道组后残留无效的 clip 引用
@@ -443,10 +445,10 @@ export function applyTimelineState(
     for (const clip of timeline.clips) {
         nextPitchRanges[clip.id] = clip.pitch_range ?? { min: -24, max: 24 };
     }
-    state.session.clipPitchRanges = nextPitchRanges;
+    state.document.clipPitchRanges = nextPitchRanges;
 
     // Any timeline refresh may change pitch analysis inputs and therefore param curves.
-    state.session.paramsEpoch = (Number(state.session.paramsEpoch) || 0) + 1;
+    state.editPipeline.paramsEpoch = (Number(state.editPipeline.paramsEpoch) || 0) + 1;
 }
 
 export function upsertImportedClip(
@@ -457,18 +459,18 @@ export function upsertImportedClip(
         pitchRange?: { min: number; max: number };
     },
 ) {
-    const existing = state.session.clips.find((clip) => clip.sourcePath === audioPath);
+    const existing = state.document.clips.find((clip) => clip.sourcePath === audioPath);
     if (existing) {
         state.selection.selectedClipId = existing.id;
         if (meta?.pitchRange) {
-            state.session.clipPitchRanges[existing.id] = meta.pitchRange;
+            state.document.clipPitchRanges[existing.id] = meta.pitchRange;
         }
         return;
     }
 
-    const targetTrackId = state.session.tracks[0]?.id ?? "track_imported";
-    if (!state.session.tracks[0]) {
-        state.session.tracks.push({
+    const targetTrackId = state.document.tracks[0]?.id ?? "track_imported";
+    if (!state.document.tracks[0]) {
+        state.document.tracks.push({
             id: targetTrackId,
             name: "Imported",
             muted: false,
@@ -480,14 +482,14 @@ export function upsertImportedClip(
         });
     }
 
-    const maxEndSec = state.session.clips.reduce(
+    const maxEndSec = state.document.clips.reduce(
         (maxSec, clip) => Math.max(maxSec, clip.startSec + clip.lengthSec),
         0,
     );
     const startSec = Math.max(0, Math.ceil(maxEndSec));
     const newClipId = importedClipId(audioPath);
     const lengthSec = Math.max(1, meta?.durationSec ?? 4);
-    state.session.clips.push({
+    state.document.clips.push({
         id: newClipId,
         trackId: targetTrackId,
         name: basenameFromPath(audioPath),
@@ -519,13 +521,13 @@ export function upsertImportedClip(
     state.selection.selectedClipId = newClipId;
     // 新建片段的落点也是**意图**：宿主拥有光标时，插件不能把光标搬到这里。
     intentPlayheadSec(state.transport, startSec);
-    state.session.clipPitchRanges[newClipId] = meta?.pitchRange ?? {
+    state.document.clipPitchRanges[newClipId] = meta?.pitchRange ?? {
         min: -24,
         max: 24,
     };
     // 导入后自动扩展工程边界
     const clipEnd = startSec + lengthSec;
-    if (clipEnd > state.session.projectSec) {
-        state.session.projectSec = Math.ceil(clipEnd);
+    if (clipEnd > state.document.projectSec) {
+        state.document.projectSec = Math.ceil(clipEnd);
     }
 }

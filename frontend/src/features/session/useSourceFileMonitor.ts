@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { useAppDispatch } from "../../app/hooks";
 import { useI18n } from "../../i18n/I18nProvider";
-import { replaceClipSourceRemote } from "./sessionSlice";
+import { replaceClipSourceRemote } from "./thunks/timelineThunks";
 import { webApi } from "../../services/webviewApi";
 import { fileBrowserApi } from "../../services/api/fileBrowser";
 import { coreApi } from "../../services/api/core";

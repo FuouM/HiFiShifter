@@ -13,14 +13,14 @@ import {
 import { hostFadeGainForAxes } from "../hostFadeDisplay";
 import { publishFadeRichTooltip } from "../fadeTooltipText";
 import { effectiveFadeSec } from "../kernel/interaction/fadeTargets";
+import { setClipsStateBulkRemote } from "../../../../features/session/thunks/timelineThunks";
 import {
-    setClipsStateBulkRemote,
     setClipFades,
     setClipGain,
     moveClipStart,
     setClipLength,
     setClipAutoFades,
-} from "../../../../features/session/sessionSlice";
+} from "../../../../features/session/slices/documentSlice";
 import { checkpointHistory, setClipSourceRange } from "../../../../features/session/sessionActions";
 import type { TimelineSessionSlice } from "./timelineSessionSelectors";
 import type { HostFadeMetadata } from "../../../../types/api";

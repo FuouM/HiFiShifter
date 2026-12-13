@@ -1,6 +1,6 @@
 import { test } from "vitest";
 
-import { bumpParamsEpoch } from "./sessionSlice.ts";
+import { bumpParamsEpoch } from "./slices/editPipelineSlice";
 import { reduceSession } from "../../test/sessionFixture";
 
 test("features/session/sessionSlice.paramsEpoch.test.ts scripted checks", async () => {

@@ -5,7 +5,8 @@
 
 import React from "react";
 import { canEditFadeShape } from "../../../services/hostCapabilities";
-import { setClipsStateBulkRemote, setClipFades } from "../../../features/session/sessionSlice";
+import { setClipsStateBulkRemote } from "../../../features/session/thunks/timelineThunks";
+import { setClipFades } from "../../../features/session/slices/documentSlice";
 import { getBulkEditableClipIds } from "../timeline/hooks/bulkClipEdit";
 import { webApi } from "../../../services/webviewApi";
 import type { TimelineStateResult } from "../timeline/hooks/useTimelineState";

@@ -17,7 +17,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { ClipInfo, TrackInfo } from "../features/session/sessionTypes";
-import { createDefaultTimelineSnapSettings } from "../features/session/sessionSlice";
+import { createDefaultTimelineSnapSettings } from "../features/session/sessionSlice/settings";
 import { snapTimelinePosition, type TimelineSnapContext } from "./timelineSnapping";
 
 const track: TrackInfo = {

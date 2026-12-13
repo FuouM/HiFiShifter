@@ -10,7 +10,7 @@ import type { TimelineLiveSession } from "./timelineSessionSelectors";
 import {
     importAudioAtPosition,
     importMultipleAudioAtPosition,
-} from "../../../../features/session/sessionSlice";
+} from "../../../../features/session/thunks/importThunks";
 import { emitExternalFileAction } from "../../../../features/session/projectOpenEvents";
 import { emitFolderImportRequest } from "../../../../features/fileBrowser/folderImportEvents";
 import { rootIndexAtDrop } from "../../../../features/session/trackUtils";

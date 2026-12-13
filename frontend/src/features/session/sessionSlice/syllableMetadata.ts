@@ -66,7 +66,7 @@ export function applyClipSyllableAnalysisReducer(
         reject("analysis_window_stale");
         return;
     }
-    const clip = state.session.clips.find((clip) => clip.id === result.clipId);
+    const clip = state.document.clips.find((clip) => clip.id === result.clipId);
     const take = clip?.takes?.find((take) => take.id === result.takeId);
     if (
         !clip ||
@@ -113,5 +113,5 @@ export function applyClipSyllableAnalysisReducer(
     }
     // A timeline request issued before this receipt may still contain
     // the old Take cache. Reject it without resetting any curve cache.
-    state.session._pluginTimelineEpoch += 1;
+    state.editPipeline._pluginTimelineEpoch += 1;
 }

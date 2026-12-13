@@ -10,7 +10,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { configureStore } from "@reduxjs/toolkit";
 
-import { setProjectLastSaveFormat } from "../sessionSlice";
+import { setProjectLastSaveFormat } from "../slices/documentSlice";
 import { saveProjectAsFormat } from "./projectThunks";
 import { webApi } from "../../../services/webviewApi";
 import { settingsApi } from "../../../services/api/settings";

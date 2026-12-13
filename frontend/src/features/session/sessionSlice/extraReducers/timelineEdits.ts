@@ -7,7 +7,6 @@ import {
     pasteTimelineClipboardRemote,
     duplicateClipsBulkRemote,
     duplicateTrackRemote,
-    analyzeSilenceRemote,
     removeSilenceRemote,
     glueClipsRemote,
     groupClipsRemote,
@@ -30,9 +29,6 @@ import type { SessionDrafts } from "../../coordinator";
 
 export function registerTimelineEdits(builder: ActionReducerMapBuilder<SessionDrafts>) {
     builder
-        .addCase(addClipOnTrack.pending, (state, action) => {
-            state.session._latestEditRequestId = action.meta.requestId;
-        })
         .addCase(addClipOnTrack.fulfilled, (state, action) => {
             const payload = action.payload as {
                 ok?: boolean;
@@ -54,9 +50,6 @@ export function registerTimelineEdits(builder: ActionReducerMapBuilder<SessionDr
             applyTimelineState(state, payload, { force: true });
         })
 
-        .addCase(createClipsRemote.pending, (state, action) => {
-            state.session._latestEditRequestId = action.meta.requestId;
-        })
         .addCase(createClipsRemote.fulfilled, (state, action) => {
             const payload = action.payload as {
                 ok?: boolean;
@@ -70,7 +63,7 @@ export function registerTimelineEdits(builder: ActionReducerMapBuilder<SessionDr
 
         .addCase(pasteTimelineClipboardRemote.pending, (state, action) => {
             setPending(state.jobs, "Pasting timeline clipboard...");
-            state.session._latestEditRequestId = action.meta.requestId;
+            state.editPipeline._latestEditRequestId = action.meta.requestId;
         })
         .addCase(pasteTimelineClipboardRemote.fulfilled, (state, action) => {
             state.jobs.busy = false;
@@ -114,7 +107,7 @@ export function registerTimelineEdits(builder: ActionReducerMapBuilder<SessionDr
         })
 
         .addCase(duplicateClipsBulkRemote.pending, (state, action) => {
-            state.session._latestEditRequestId = action.meta.requestId;
+            state.editPipeline._latestEditRequestId = action.meta.requestId;
         })
         .addCase(duplicateClipsBulkRemote.fulfilled, (state, action) => {
             const payload = action.payload as {
@@ -128,7 +121,7 @@ export function registerTimelineEdits(builder: ActionReducerMapBuilder<SessionDr
         })
 
         .addCase(removeClipRemote.pending, (state, action) => {
-            state.session._latestEditRequestId = action.meta.requestId;
+            state.editPipeline._latestEditRequestId = action.meta.requestId;
         })
         .addCase(removeClipRemote.fulfilled, (state, action) => {
             const payload = action.payload as {
@@ -141,7 +134,7 @@ export function registerTimelineEdits(builder: ActionReducerMapBuilder<SessionDr
         })
 
         .addCase(removeClipsRemote.pending, (state, action) => {
-            state.session._latestEditRequestId = action.meta.requestId;
+            state.editPipeline._latestEditRequestId = action.meta.requestId;
         })
         .addCase(removeClipsRemote.fulfilled, (state, action) => {
             const payload = action.payload as {
@@ -153,9 +146,6 @@ export function registerTimelineEdits(builder: ActionReducerMapBuilder<SessionDr
             applyTimelineState(state, payload, { force: true });
         })
 
-        .addCase(removeSelectedClipRemote.pending, (state, action) => {
-            state.session._latestEditRequestId = action.meta.requestId;
-        })
         .addCase(removeSelectedClipRemote.fulfilled, (state, action) => {
             const payload = action.payload as {
                 ok?: boolean;
@@ -167,7 +157,7 @@ export function registerTimelineEdits(builder: ActionReducerMapBuilder<SessionDr
         })
 
         .addCase(moveClipRemote.pending, (state, action) => {
-            state.session._latestEditRequestId = action.meta.requestId;
+            state.editPipeline._latestEditRequestId = action.meta.requestId;
         })
         .addCase(moveClipRemote.fulfilled, (state, action) => {
             const payload = action.payload as {
@@ -193,7 +183,7 @@ export function registerTimelineEdits(builder: ActionReducerMapBuilder<SessionDr
             }
         })
         .addCase(moveClipsRemote.pending, (state, action) => {
-            state.session._latestEditRequestId = action.meta.requestId;
+            state.editPipeline._latestEditRequestId = action.meta.requestId;
         })
         .addCase(moveClipsRemote.fulfilled, (state, action) => {
             const payload = action.payload as {
@@ -215,9 +205,6 @@ export function registerTimelineEdits(builder: ActionReducerMapBuilder<SessionDr
             }
         })
 
-        .addCase(closeTrackGapsRemote.pending, (state, action) => {
-            state.session._latestEditRequestId = action.meta.requestId;
-        })
         .addCase(closeTrackGapsRemote.fulfilled, (state, action) => {
             const payload = action.payload as {
                 ok?: boolean;
@@ -228,37 +215,6 @@ export function registerTimelineEdits(builder: ActionReducerMapBuilder<SessionDr
             // 关闭间隙由后端一次性计算并应用（含“锁定参数线”联动结果），
             // 这里整包采纳快照即可。
             applyTimelineState(state, payload, { force: true });
-        })
-        .addCase(analyzeSilenceRemote.pending, (state, action) => {
-            state.session._silencePreviewRequestId = action.meta.requestId;
-        })
-        .addCase(analyzeSilenceRemote.rejected, (state, action) => {
-            // 失败：与最新请求匹配时清掉过期预览（旧参数的区域不能再
-            // 停留在覆盖层上误导用户）；非最新请求直接忽略。
-            if (state.session._silencePreviewRequestId !== action.meta.requestId) {
-                return;
-            }
-            state.session._silencePreviewRequestId = null;
-            state.session.silencePreviewSegments = null;
-        })
-        .addCase(analyzeSilenceRemote.fulfilled, (state, action) => {
-            // 乱序守卫：只采纳最近一次预览请求（防抖后旧响应覆盖新参数结果）。
-            if (state.session._silencePreviewRequestId !== action.meta.requestId) {
-                return;
-            }
-            state.session._silencePreviewRequestId = null;
-            const map: Record<string, Array<[number, number]>> = {};
-            for (const report of action.payload.reports) {
-                if (report.ok && report.regions.length > 0) {
-                    map[report.clipId] = report.regions.map(
-                        (g) => [g.startSec, g.endSec] as [number, number],
-                    );
-                }
-            }
-            state.session.silencePreviewSegments = map;
-        })
-        .addCase(removeSilenceRemote.pending, (state, action) => {
-            state.session._latestEditRequestId = action.meta.requestId;
         })
         .addCase(removeSilenceRemote.fulfilled, (state, action) => {
             const payload = action.payload as unknown as {
@@ -273,7 +229,7 @@ export function registerTimelineEdits(builder: ActionReducerMapBuilder<SessionDr
             applyTimelineState(state, payload.timeline, { force: true });
             // 恢复选区为处理后的发声片段（与 split 的“选中结果”惯例一致）。
             const kept = (payload.keptClipIds ?? []).filter((id) =>
-                state.session.clips.some((c) => c.id === id),
+                state.document.clips.some((c) => c.id === id),
             );
             if (kept.length > 0) {
                 state.selection.multiSelectedClipIds = kept;
@@ -288,7 +244,7 @@ export function registerTimelineEdits(builder: ActionReducerMapBuilder<SessionDr
         })
 
         .addCase(splitClipRemote.pending, (state, action) => {
-            state.session._latestEditRequestId = action.meta.requestId;
+            state.editPipeline._latestEditRequestId = action.meta.requestId;
         })
         .addCase(splitClipRemote.fulfilled, (state, action) => {
             const payload = action.payload as {
@@ -302,7 +258,7 @@ export function registerTimelineEdits(builder: ActionReducerMapBuilder<SessionDr
         })
 
         .addCase(splitClipsAtRemote.pending, (state, action) => {
-            state.session._latestEditRequestId = action.meta.requestId;
+            state.editPipeline._latestEditRequestId = action.meta.requestId;
         })
         .addCase(splitClipsAtRemote.fulfilled, (state, action) => {
             const payload = action.payload as {
@@ -315,9 +271,6 @@ export function registerTimelineEdits(builder: ActionReducerMapBuilder<SessionDr
             applySplitSelection(state, action, payload);
         })
 
-        .addCase(glueClipsRemote.pending, (state, action) => {
-            state.session._latestEditRequestId = action.meta.requestId;
-        })
         .addCase(glueClipsRemote.fulfilled, (state, action) => {
             const payload = action.payload as {
                 ok?: boolean;
@@ -329,9 +282,6 @@ export function registerTimelineEdits(builder: ActionReducerMapBuilder<SessionDr
             state.jobs.status = "Glue done";
         })
 
-        .addCase(groupClipsRemote.pending, (state, action) => {
-            state.session._latestEditRequestId = action.meta.requestId;
-        })
         .addCase(groupClipsRemote.fulfilled, (state, action) => {
             const payload = action.payload as {
                 ok?: boolean;
@@ -342,9 +292,6 @@ export function registerTimelineEdits(builder: ActionReducerMapBuilder<SessionDr
             applyTimelineState(state, payload, { force: true });
         })
 
-        .addCase(ungroupClipsRemote.pending, (state, action) => {
-            state.session._latestEditRequestId = action.meta.requestId;
-        })
         .addCase(ungroupClipsRemote.fulfilled, (state, action) => {
             const payload = action.payload as {
                 ok?: boolean;
@@ -355,9 +302,6 @@ export function registerTimelineEdits(builder: ActionReducerMapBuilder<SessionDr
             applyTimelineState(state, payload, { force: true });
         })
 
-        .addCase(toggleGroupDisabledRemote.pending, (state, action) => {
-            state.session._latestEditRequestId = action.meta.requestId;
-        })
         .addCase(toggleGroupDisabledRemote.fulfilled, (state, action) => {
             const payload = action.payload as {
                 ok?: boolean;

@@ -5,8 +5,8 @@
  */
 import type { AppDispatch } from "../../app/store";
 import type { TimelinePrefsState } from "./slices/timelinePrefsSlice";
-import { moveClipsStartBulk } from "./sessionSlice";
-import type { SessionState } from "./sessionSlice";
+import { moveClipsStartBulk } from "./slices/documentSlice";
+import type { DocumentState } from "./slices/documentSlice";
 import { resolveRippleMode } from "./rippleMode";
 
 /** clipId → 该 clip 在本次拖拽开始时的初始起点（秒）。 */
@@ -18,7 +18,7 @@ export type RippleFollowerMap = Record<string, number>;
  * @returns 空对象 = 波纹关闭或没有跟随对象。
  */
 export function buildRippleFollowers(
-    session: Pick<SessionState, "clips"> &
+    session: Pick<DocumentState, "clips"> &
         Pick<TimelinePrefsState, "rippleEnabled" | "rippleScope">,
     editedIds: ReadonlySet<string>,
     origin: number,

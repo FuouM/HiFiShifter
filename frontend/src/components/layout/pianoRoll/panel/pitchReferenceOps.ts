@@ -3,11 +3,11 @@
  * Read-only counterpart of `editOperations`; return types must be annotated explicitly.
  * Design notes: docs/frontend/components/layout/pianoRoll/panel/pitchReferenceOps.md
  */
+import { persistUiSettings } from "../../../../features/session/thunks/runtimeThunks";
 import {
-    persistUiSettings,
     createClipsRemote,
     addTrackRemote,
-} from "../../../../features/session/sessionSlice";
+} from "../../../../features/session/thunks/timelineThunks";
 import { setActiveVibratoPreset } from "../../../../features/session/slices/presetsSlice";
 import { paramsApi } from "../../../../services/api/params";
 import { coreApi } from "../../../../services/api/core";

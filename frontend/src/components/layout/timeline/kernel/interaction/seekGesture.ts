@@ -32,7 +32,7 @@ export interface SeekGesturePlan {
  *
  * @param phase seek 手势阶段。
  * @param isPlaying 当前是否播放中。调用方应传 store 的**实时**值
- *   （`store.getState().session.runtime.isPlaying`），而不是 effect 提交后
+ *   （`selectIsPlaying(store.getState())`），而不是 effect 提交后
  *   才刷新的镜像。
  * @returns 执行计划；详见 `SeekGesturePlan`。
  */

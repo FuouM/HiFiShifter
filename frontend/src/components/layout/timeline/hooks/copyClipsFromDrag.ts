@@ -13,8 +13,8 @@ import type { TimelineLiveSession } from "./timelineSessionSelectors";
 import {
     duplicateClipsBulkRemote,
     selectClipRemote,
-    seekPlayhead,
-} from "../../../../features/session/sessionSlice";
+} from "../../../../features/session/thunks/timelineThunks";
+import { seekPlayhead } from "../../../../features/session/thunks/transportThunks";
 import { setPlayheadSec } from "../../../../features/session/slices/transportSlice";
 import { checkpointHistory } from "../../../../features/session/sessionActions";
 import { webApi } from "../../../../services/webviewApi";

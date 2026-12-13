@@ -2,7 +2,7 @@
 // @vitest-environment jsdom
 import { expect, test } from "vitest";
 
-import { fetchTimeline } from "./sessionSlice";
+import { fetchTimeline } from "./thunks/transportThunks";
 import type { TimelineResult } from "../../types/api";
 import { reduceSession } from "../../test/sessionFixture";
 

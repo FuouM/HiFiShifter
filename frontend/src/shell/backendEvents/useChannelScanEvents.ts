@@ -4,7 +4,7 @@
  */
 import { useCallback, useEffect, useRef } from "react";
 import { useAppDispatch } from "../../app/hooks";
-import { fetchTimeline } from "../../features/session/sessionSlice";
+import { fetchTimeline } from "../../features/session/thunks/transportThunks";
 import { useI18n } from "../../i18n/I18nProvider";
 import type { ShowNotice } from "../useStatusNotice";
 import { useHostEvent } from "./useHostEvent";

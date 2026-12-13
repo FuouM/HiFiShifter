@@ -11,11 +11,10 @@ import {
     duplicateTrackRemote,
     removeTrackRemote,
     selectTrackRemote,
-    setTrackStateRemote,
     moveTrackRemote,
-    setTrackName,
-    setTrackVolume,
-} from "../../../../features/session/sessionSlice";
+} from "../../../../features/session/thunks/timelineThunks";
+import { setTrackStateRemote } from "../../../../features/session/thunks/trackThunks";
+import { setTrackName, setTrackVolume } from "../../../../features/session/slices/documentSlice";
 import { getInsertBelowTargetIndex } from "../trackContextMenuPlacement";
 import { isMirrorEcho } from "../scrollEcho";
 import type { TimelineSessionSlice } from "./timelineSessionSelectors";

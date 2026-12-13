@@ -231,7 +231,7 @@ export interface UseVisualPlayheadArgs {
     /**
      * syncedPlayheadSec 的采样时刻（performance.now() 毫秒时钟，与 RAF 同源）。
      *
-     * 只由播放轮询 reducer 在写入 playheadSec 时更新（state.session
+     * 只由播放轮询 reducer 在写入 playheadSec 时更新（state.transport
      * .playheadSampledAtMs）。轮询载荷是"后端执行命令那一刻"的位置，reducer
      * 已把它按时延外推到该时刻 —— 锚定采样时刻（而非 effect 运行时刻），
      * React 提交延迟就不再引入滞后/抖动；effect 内部会先外推到当前时刻，

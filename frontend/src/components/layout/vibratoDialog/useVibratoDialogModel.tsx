@@ -7,7 +7,7 @@ import { shallowEqual } from "react-redux";
 import type { RootState } from "../../../app/store";
 import { isModifierActive, selectKeybinding } from "../../../features/keybindings/keybindingsSlice";
 import { useI18n } from "../../../i18n/I18nProvider";
-import { persistUiSettings } from "../../../features/session/sessionSlice";
+import { persistUiSettings } from "../../../features/session/thunks/runtimeThunks";
 import {
     removeVibratoPreset,
     reorderBuiltinVibratoPreset,
@@ -102,7 +102,7 @@ export function useVibratoDialogModel({
     const dispatch = useAppDispatch();
     const { t, plural } = useI18n();
     // 只选取本组件实际消费的字段子集并以 shallowEqual 比较：播放期间 playheadSec
-    // 每 ~33ms 变一次、session 对象引用随之失效，直接订阅 state.session 会让整个
+    // 每 ~33ms 变一次、session 对象引用随之失效，直接订阅整片会话状态 会让整个
     // 对话框（含预设列表 / 周期编辑器 / 预览画布）以 ≥30Hz 空转重渲。
     const session = useAppSelector(selectVibratoDialogSession, shallowEqual);
     /** 「精细调整」修饰键（默认 `Ctrl` / macOS `Command`）：预览拖拽时缩到 1/10。 */

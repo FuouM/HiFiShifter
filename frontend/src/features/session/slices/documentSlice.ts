@@ -1,174 +1,194 @@
-// Session 同步 reducers。拆自 sessionSlice，按原顺序汇总。
-import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
-import { isPluginMode } from "../../services/hostCapabilities";
-import { beginGestureReducer } from "./sessionSlice/gestureReducers";
-import { beginGestureSession } from "./gestureSession";
-import type { HistoryRecordSummary } from "../../types/api";
-import type { ClipFormantAnalysisState, GridSize, TrackMeterInfo } from "./sessionTypes";
-import { clampGain } from "../../utils/gainDb";
-import type { ScaleLike } from "../../utils/musicalScales";
-import type { TempoMap } from "../../utils/tempoMap";
-import { clampDenominator, normalizeTempoMap } from "../../utils/tempoMap";
-import { markProjectDirty } from "./sessionDirtyState";
-import type { ClipColor } from "./sessionSlice/types";
-import type { ProjectSaveFormat } from "../../services/api/project";
-import { applyHistoryDepths } from "./sessionSlice/history";
-import { MAX_TRACK_VOLUME } from "./sessionSlice/settings";
-import { clamp, normalizeClipColor } from "./sessionSlice/helpersCore";
-import { applyHostFadeAxesPreviewToClip } from "./fadeAxesPreview";
-import { initialState } from "./sessionSlice/initialState";
-export { rejectedMessage } from "./sessionSlice/helpersCore";
-export type { FadeCurveType } from "./sessionTypes";
-export type {
+// The project document: tracks, clips, tempo, project metadata and per-clip analysis caches.
+import type { HostAudioPayload } from "../../../types/api";
+import { registerDocumentCases } from "./documentCases";
+import type {
     ClipInfo,
-    ClipTemplate,
-    DrawToolMode,
-    DragDirection,
-    DrawDragDirection,
-    EditParam,
+    ClipFormantAnalysisState,
     GridSize,
-    SelectToolMode,
-    ToolMode,
+    TrackMeterInfo,
     TrackInfo,
-} from "./sessionTypes";
-export type {
-    ParamSelectionSnapshot,
-    PendingImportRecord,
-    SessionState,
-} from "./sessionSlice/types";
-export {
-    undoRemote,
-    redoRemote,
-    setHistoryPositionRemote,
-    setProjectSaveUndoHistoryRemote,
-    newProjectRemote,
-    openProjectFromDialog,
-    openProjectFromPath,
-    openProjectFromPathForced,
-    pickProjectToImport,
-    importProjectFromPath,
-    openVocalShifterFromDialog,
-    openVocalShifterFromPath,
-    openReaperFromDialog,
-    openReaperFromPath,
-    saveProjectRemote,
-    saveProjectAsFormat,
-    saveProjectToPathRemote,
-    setProjectBaseScaleRemote,
-    setProjectCustomScaleRemote,
-    setProjectStretchSettingsRemote,
-    setProjectTimelineSettingsRemote,
-} from "./thunks/projectThunks";
-export {
-    fetchTimeline,
-    seekPlayhead,
-    updateTransportBpm,
-    syncPlaybackState,
-    playOriginal,
-    stopAudioPlayback,
-} from "./thunks/transportThunks";
-export {
-    addTrackRemote,
-    createHostTrackRemote,
-    removeTrackRemote,
-    moveTrackRemote,
-    selectTrackRemote,
-    setProjectLengthRemote,
-    fetchSelectedTrackSummary,
-    addClipOnTrack,
-    createClipsRemote,
-    pasteTimelineClipboardRemote,
-    removeClipRemote,
-    removeClipsRemote,
-    moveClipRemote,
-    moveClipsRemote,
-    closeTrackGapsRemote,
-    analyzeSilenceRemote,
-    removeSilenceRemote,
-    duplicateClipsBulkRemote,
-    duplicateTrackRemote,
-    setClipStateRemote,
-    setClipsStateBulkRemote,
-    setClipActiveTakeRemote,
-    cycleClipTakesRemote,
-    packClipsIntoTakesRemote,
-    explodeClipTakesRemote,
-    duplicateClipTakeRemote,
-    removeClipTakeRemote,
-    renameClipTakeRemote,
-    setClipTakeReversedRemote,
-    setClipTakeChannelModeRemote,
-    scanAndConvertFakeStereoRemote,
-    addClipTakeFromMediaRemote,
-    replaceClipSourceRemote,
-    replaceMidiClipDataRemote,
-    splitClipRemote,
-    splitClipsAtRemote,
-    convertClipsToPitchReferenceRemote,
-    updatePitchReferenceRemote,
-    glueClipsRemote,
-    selectClipRemote,
-} from "./thunks/timelineThunks";
-export { setTrackStateRemote, removeSelectedClipRemote } from "./thunks/trackThunks";
-export {
-    refreshRuntime,
-    clearWaveformCacheRemote,
-    clearRenderCacheRemote,
-    loadUiSettings,
-    persistUiSettings,
-} from "./thunks/runtimeThunks";
-export { updateMetronome } from "./thunks/transportThunks";
-export { loadModel, loadDefaultModel } from "./thunks/modelThunks";
+} from "../sessionTypes";
+import type { ProjectSaveFormat } from "../../../services/api/project";
+import type { CustomScalePreset } from "../../../utils/customScales";
+import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
+import { isPluginMode } from "../../../services/hostCapabilities";
+import { clampGain } from "../../../utils/gainDb";
+import type { ScaleLike } from "../../../utils/musicalScales";
+import { type TempoMap, clampDenominator, normalizeTempoMap } from "../../../utils/tempoMap";
+import { markProjectDirty } from "../sessionDirtyState";
+import type { ClipColor, StretchAlgorithmOption, PendingImportRecord } from "../sessionSlice/types";
+import { MAX_TRACK_VOLUME } from "../sessionSlice/settings";
+import { clamp, normalizeClipColor } from "../sessionSlice/helpersCore";
+import { applyHostFadeAxesPreviewToClip } from "../fadeAxesPreview";
 
-export {
-    processAudio,
-    pickOutputPath,
-    applyPitchShift,
-    synthesizeAudio,
-    exportAudio,
-    exportAudioAdvanced,
-    exportSeparated,
-    pasteVocalShifterClipboard,
-    pasteReaperClipboard,
-} from "./thunks/audioThunks";
+export interface DocumentState {
+    bpm: number;
+    beats: number;
+    projectSec: number;
+    grid: GridSize;
+    /**
+     * Tempo Map 数据（null = 无 Tempo Map，使用工程全局 BPM/拍号/音阶）。
+     * 变化点按秒锚定；0 位置点始终存在。
+     */
+    tempoMap: import("../../../utils/tempoMap").TempoMap | null;
+    /** 被禁用的编组 ID 列表（禁用后该编组内同步编辑不生效） */
+    disabledGroupIds: string[];
 
-export {
-    importAudioFromDialog,
-    importAudioFromPath,
-    importAudioAtPosition,
-    importAudioFileAtPosition,
-    importMidiAsClip,
-    importMultipleAudioAtPosition,
-    importMultipleAudioFilesAtPosition,
-} from "./thunks/importThunks";
+    /** 静音检测预览：clipId → 检测到的静音区间（时间线秒），由设置对话框管理生命周期 */
+    silencePreviewSegments: Record<string, Array<[number, number]>> | null;
+    /** 最近一次静音预览请求 id（乱序守卫） */
+    _silencePreviewRequestId: string | null;
+    tracks: TrackInfo[];
+    trackMeters: Record<string, TrackMeterInfo>;
+    clips: ClipInfo[];
+    /**
+     * 还在等宿主交付音频的导入（item 已建成，ARA 还没认领）。
+     *
+     * 【为什么放在会话状态里】它跨越多条命令的生命周期：回执只活几十毫秒，而宿主
+     * 发布 ARA 图要几百毫秒（现场实测 212~299 ms）。这份账本让「导入后规格化」这类
+     * 需要源音频的后续动作等到真正就绪的那一刻再做，而不是在回执里静默跳过。
+     */
+    pendingImports: PendingImportRecord[];
+    clipPitchRanges: Record<string, { min: number; max: number }>;
 
-export {
-    createDefaultTimelineSnapSettings,
-    isParamBlockLayerVisible,
-} from "./sessionSlice/settings";
+    /**
+     * 后端推送的 per-clip 音高检测结果（MIDI 曲线）。
+     *
+     * 同时服务两条只读链路：
+     * - 时间轴 MIDI 参考块在 midiNoteData 缺失时的回退；
+     * - 参数编辑器的 Clip 源音高参考线（重合 / 音高参考块覆盖时仍保留每个
+     *   Clip 自己的曲线，与根轨道合成的 pv.orig 不同）。
+     *
+     * key: clip_id
+     * value: { curveStartSec, midiCurve, framePeriodMs }
+     */
+    clipPitchCurves: Record<
+        string,
+        {
+            /** MIDI 曲线第 0 帧对应的 timeline 绝对时间（秒） */
+            curveStartSec: number;
+            midiCurve: number[];
+            framePeriodMs: number;
+        }
+    >;
+    clipFormantStatus: Record<string, "ready" | "rebuilding" | "failed">;
+    /** Clip 源共振峰分析结果（共振峰工具窗口可视化用） */
+    clipFormantAnalysis: Record<string, ClipFormantAnalysisState>;
+    audioPath: string;
+    outputPath: string;
 
-const sessionSlice = createSlice({
-    name: "session",
-    initialState: () =>
-        isPluginMode() ? { ...initialState, tracks: [], selectedTrackId: null } : initialState,
-    reducers: {
+    selectedTrackSummary: {
+        trackId: string | null;
+        clipCount: number;
+        waveformPreview: number[];
+        pitchRange: { min: number; max: number };
+    };
+
+    project: {
+        name: string;
+        path: string | null;
+        /** 上次“另存为”选择的格式（默认 hshp）。 */
+        lastSaveFormat: ProjectSaveFormat;
+        dirty: boolean;
+        recent: string[];
+        notesMarkdown: string;
+        baseScale: import("../../../utils/musicalScales").ScaleKey;
+        useCustomScale: boolean;
+        customScale: CustomScalePreset | null;
+        beatsPerBar: number;
+        /** 工程基准拍号分母（1/2/4/8/16/32）。 */
+        timeSignatureDenominator: number;
+        gridSize: GridSize;
+        stretchAlgorithmOverride: StretchAlgorithmOption | null;
+        hifiganMelStretchOverride: boolean | null;
         /**
-         * 标记连续交互开始（拖动/滑动等）。
-         * 在交互期间，连续操作类 thunk 的 fulfilled handler 会跳过 applyTimelineState()。
+         * 保存本工程时是否一并写出 UNDO 操作记录数据（工程级开关，随工程
+         * 文件持久化）。打开工程时总是尝试读取 UNDO 数据，与本开关无关。
          */
-        beginInteraction(state) {
-            state._interactionLockCount = Math.max(0, state._interactionLockCount) + 1;
-            if (isPluginMode()) state._pluginTimelineEpoch += 1;
-            // 交互锁与手势会话是**同一段生命周期**的两个视角：前者给「哪些回包要
-            // 跳过」用（轨道列表、插件纪元等旁路），后者给「快照推迟到何时」用。
-            // 一起入账，才不会出现「锁在但会话不在」的半开状态。
-            beginGestureSession(state, { kind: "interaction" }, state.timelineRevision);
+        saveUndoHistory: boolean;
+    };
+
+    /**
+     * 宿主音频读数（插件模式；`null` = 未知或不适用）。
+     *
+     * 【为什么必须进 Redux 而不是就地轮询】它是**时间线内容**的解释：同一批片段
+     * 有没有音频，取决于宿主有没有把 region 交给插件。放在会话状态里，`HostAudioNotice`
+     * 与片段渲染都读同一份读数，不会出现"提示条说有音频、片段却没有"的错位。
+     *
+     * 独立 App 从不产生该字段，因此缺省 `null` 即"不显示任何宿主音频提示"。
+     */
+    hostAudio: HostAudioPayload | null;
+}
+
+const initialDocumentState: DocumentState = {
+    bpm: 120,
+    beats: 4,
+    projectSec: 30, // 默认 30 秒工程边界
+    grid: "1/4",
+    tempoMap: null,
+    disabledGroupIds: [],
+    silencePreviewSegments: null,
+    _silencePreviewRequestId: null,
+    tracks: [
+        {
+            id: "track_main",
+            name: "Main",
+            muted: false,
+            solo: false,
+            volume: 1,
+            // 与后端 TRACK_COLOR_PALETTE[0]（TimelineState::default 的初始
+            // Main 轨道色）保持一致：灰色。前端最初始状态（未加载/未新建
+            // 工程）必须与"新建工程"看到同一个颜色，否则轨道头缺色回退
+            // 会显示成旧版高亮蓝。
+            color: "#74787e",
+
+            composeEnabled: false,
+            pitchAnalysisAlgo: "nsf_hifigan_onnx",
         },
-        /**
-         * 开始一次手势会话（任意画布）。参数编辑器用它声明「正在画参数线」，
-         * 从而让 `applyTimelineState` 在笔画期间不落地任何后端快照。
-         */
-        beginGesture: beginGestureReducer,
+    ],
+    trackMeters: {},
+    clips: [],
+    // 还没有任何导入在等宿主交付音频（见 DocumentState.pendingImports）。
+    pendingImports: [],
+    clipPitchRanges: {},
+    clipPitchCurves: {},
+    clipFormantStatus: {},
+    clipFormantAnalysis: {},
+
+    audioPath: "",
+    outputPath: "outputs/webview_synth.wav",
+
+    selectedTrackSummary: {
+        trackId: null,
+        clipCount: 0,
+        waveformPreview: [],
+        pitchRange: { min: -24, max: 24 },
+    },
+    project: {
+        name: "Untitled",
+        lastSaveFormat: "hshp",
+        path: null,
+        dirty: false,
+        recent: [],
+        notesMarkdown: "",
+        baseScale: "C",
+        useCustomScale: false,
+        customScale: null,
+        beatsPerBar: 4,
+        timeSignatureDenominator: 4,
+        gridSize: "1/4",
+        stretchAlgorithmOverride: null,
+        hifiganMelStretchOverride: null,
+        saveUndoHistory: true,
+    },
+    hostAudio: null,
+};
+
+const documentSlice = createSlice({
+    name: "document",
+    initialState: () =>
+        isPluginMode() ? { ...initialDocumentState, tracks: [] } : initialDocumentState,
+    reducers: {
         /** 乐观更新轨道名称（立即反映到 UI，不等后端响应） */
         setTrackName(state, action: PayloadAction<{ trackId: string; name: string }>) {
             const track = state.tracks.find((entry) => entry.id === action.payload.trackId);
@@ -184,38 +204,9 @@ const sessionSlice = createSlice({
         clearTrackMeters(state) {
             state.trackMeters = {};
         },
-        /**
-         * 同步「操作记录」与撤销/重做可用性（`history_state` 后端事件 /
-         * 挂载时的 get_history_state）。深度为 0 时对应的菜单项置灰、
-         * 快捷键静默失败。
-         */
-        setHistoryState(
-            state,
-            action: PayloadAction<{
-                undoDepth: number;
-                redoDepth: number;
-                backend?: "local" | "host";
-                records?: HistoryRecordSummary[];
-            }>,
-        ) {
-            applyHistoryDepths(state, action.payload.undoDepth, action.payload.redoDepth);
-            const records = action.payload.records;
-            if (Array.isArray(records)) {
-                // 把顶层 `backend` 盖到每条记录上：`labelOf` 要按**记录来源**决定是否
-                // 加 `history_op_` 前缀（宿主字符串原样显示，本地 op key 才查表）。
-                const backend = action.payload.backend ?? "local";
-                state.historyRecords = records.map((record) => ({
-                    ...record,
-                    backend: record.backend ?? backend,
-                }));
-            }
-        },
 
         markProjectEdited(state) {
             markProjectDirty(state.project);
-        },
-        bumpParamsEpoch(state) {
-            state.paramsEpoch = (Number(state.paramsEpoch) || 0) + 1;
         },
         setBpm(state, action: PayloadAction<number>) {
             // 与 Tempo Map 变化点一致的 BPM 范围（10-960）。
@@ -477,24 +468,23 @@ const sessionSlice = createSlice({
             state.clipFormantAnalysis[action.payload.clipId] = action.payload.analysis;
         },
     },
+    extraReducers: (builder) => registerDocumentCases(builder),
 });
 
 export const {
-    beginInteraction,
-    beginGesture,
     setTrackName,
     setTrackMeters,
     clearTrackMeters,
-    setHistoryState,
     markProjectEdited,
     setBpm,
     setBeats,
     setGrid,
     setTempoMap,
+    setSilencePreview,
+    toggleGroupDisabledLocal,
     setProjectLastSaveFormat,
     setAudioPath,
     setProjectNotesMarkdown,
-    setSilencePreview,
     moveClipStart,
     moveClipsStartBulk,
     moveClipTrack,
@@ -510,7 +500,6 @@ export const {
     setTrackVolume,
     setClipFormantStatus,
     setClipFormantAnalysis,
-    bumpParamsEpoch,
-} = sessionSlice.actions;
+} = documentSlice.actions;
 
-export default sessionSlice.reducer;
+export default documentSlice.reducer;

@@ -3,7 +3,7 @@
  */
 import { AppToolbarGroup } from "../../../../ui/Toolbar";
 import { AppIconButton } from "../../../../ui";
-import { persistUiSettings } from "../../../../features/session/sessionSlice";
+import { persistUiSettings } from "../../../../features/session/thunks/runtimeThunks";
 import {
     toggleParamEditorSeekPlayhead,
     toggleParamEditorTimelineClickSelectTrack,

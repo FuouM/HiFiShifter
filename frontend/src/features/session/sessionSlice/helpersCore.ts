@@ -1,5 +1,6 @@
 // Session 核心乐观编辑 helper（轨道/Clip/自动交叉淡化）。
 import type { TimelineState } from "../../../types/api";
+import type { DocumentState } from "../slices/documentSlice";
 import type { SessionDrafts } from "../coordinator";
 import type { ClipInfo, ClipFormantMorph, TrackInfo } from "../sessionTypes";
 import { resolveLoopMediaDurationSec } from "../../../utils/loopRender";
@@ -7,7 +8,7 @@ import { clampGain, clampTakeGain } from "../../../utils/gainDb";
 import { normalizeChannelMode } from "../../../utils/channelMode";
 import { markProjectDirty } from "../sessionDirtyState";
 import { resolveRootTrackId } from "../trackUtils";
-import type { ClipColor, SessionState } from "./types";
+import type { ClipColor } from "./types";
 import { MAX_TRACK_VOLUME } from "./settings";
 import { applyTimelineState } from "./helpersTimeline";
 import { applyHostFadeAxesPreviewToClip } from "../fadeAxesPreview";
@@ -93,7 +94,7 @@ export function applyAutoCrossfadeInReducer(state: SessionDrafts, movedIds: stri
     const clipMap: Record<string, ClipInfo> = {};
 
     // 一次性建立轨道分组和全局 ID 索引，时间复杂度 O(N)
-    for (const clip of state.session.clips) {
+    for (const clip of state.document.clips) {
         clipMap[clip.id] = clip;
         if (!trackClipsMap[clip.trackId]) trackClipsMap[clip.trackId] = [];
         trackClipsMap[clip.trackId].push(clip);
@@ -202,7 +203,7 @@ export function mapTimelineTracks(tracks: TimelineState["tracks"]): TrackInfo[] 
 }
 
 export function applyTimelineTracksOnly(state: SessionDrafts, timeline: TimelineState) {
-    state.session.tracks = mapTimelineTracks(timeline.tracks);
+    state.document.tracks = mapTimelineTracks(timeline.tracks);
     state.selection.selectedTrackId = timeline.selected_track_id;
 }
 
@@ -224,8 +225,8 @@ export function applyAddedTrack(state: SessionDrafts, payload: AddedTrackPayload
     if (!payload.ok) {
         return;
     }
-    markProjectDirty(state.session.project);
-    if (state.session._interactionLockCount > 0) {
+    markProjectDirty(state.document.project);
+    if (state.editPipeline._interactionLockCount > 0) {
         applyTimelineTracksOnly(state, payload);
         return;
     }
@@ -244,11 +245,11 @@ export function applyAddedTrack(state: SessionDrafts, payload: AddedTrackPayload
  * 直接持有 draft 代理会被随后的 prune 透过修改，"恢复"等于写回已删空的 map。
  */
 export function restoreClipPitchCurves(
-    state: SessionState,
-    snapshot: SessionState["clipPitchCurves"],
+    state: DocumentState,
+    snapshot: DocumentState["clipPitchCurves"],
 ): void {
     const survivingClipIds = new Set(state.clips.map((clip) => clip.id));
-    const restored: SessionState["clipPitchCurves"] = {};
+    const restored: DocumentState["clipPitchCurves"] = {};
     for (const [clipId, curve] of Object.entries(snapshot)) {
         if (survivingClipIds.has(clipId)) {
             restored[clipId] = curve;
@@ -261,7 +262,7 @@ export function applyTimelineStatePreservingPitchVisuals(
     state: SessionDrafts,
     timeline: TimelineState,
 ) {
-    const currentParamsEpoch = state.session.paramsEpoch;
+    const currentParamsEpoch = state.editPipeline.paramsEpoch;
     // 参数编辑器的“作用域”是 root track + 当前参数。导入只新增媒体，不得把用户
     // 正在编辑的轨道组参数当成新 Clip 的上下文重取：后端快照可能把
     // selected_track_id 切到新 Clip 所在轨，前端若无条件采纳，参数编辑器会突然
@@ -270,7 +271,7 @@ export function applyTimelineStatePreservingPitchVisuals(
     // 只在当前 root track 仍然存在时保留。若导入真的删除了该 root（替换工程等
     // 语义不该走本 helper），仍按后端快照切换，避免留下指向不存在轨道的选择。
     const currentRootTrackId = resolveRootTrackId(
-        state.session.tracks,
+        state.document.tracks,
         state.selection.selectedTrackId,
     );
     const currentEditorTrackId = state.selection.selectedTrackId;
@@ -278,7 +279,7 @@ export function applyTimelineStatePreservingPitchVisuals(
     // 必须捕获浅拷贝快照：在 Immer producer 内直接持有 state.clipPitchCurves
     // 得到的是 draft 代理，applyTimelineState 随后的 prune（delete 缺失 clip）
     // 会透过代理可见，"恢复"赋值等于把已删空的 draft 原样写回。
-    const currentClipPitchCurves = { ...state.session.clipPitchCurves };
+    const currentClipPitchCurves = { ...state.document.clipPitchCurves };
     applyTimelineState(state, timeline, { force: true });
     const nextTrackIds = new Set(timeline.tracks.map((track) => track.id));
     if (currentEditorTrackId !== null && nextTrackIds.has(currentEditorTrackId)) {
@@ -291,12 +292,12 @@ export function applyTimelineStatePreservingPitchVisuals(
     } else if (currentRootTrackId !== null && nextTrackIds.has(currentRootTrackId)) {
         state.selection.selectedTrackId = currentRootTrackId;
     }
-    state.session.paramsEpoch = currentParamsEpoch;
-    restoreClipPitchCurves(state.session, currentClipPitchCurves);
+    state.editPipeline.paramsEpoch = currentParamsEpoch;
+    restoreClipPitchCurves(state.document, currentClipPitchCurves);
 }
 
 export function applyOptimisticTrackState(
-    state: SessionState,
+    state: DocumentState,
     payload: {
         trackId: string;
         muted?: boolean;
@@ -372,7 +373,7 @@ export function applyOptimisticClipState(
         formantMorph?: ClipFormantMorph;
     },
 ) {
-    const clip = state.session.clips.find((entry) => entry.id === payload.clipId);
+    const clip = state.document.clips.find((entry) => entry.id === payload.clipId);
     if (!clip) return;
     if (payload.name !== undefined) {
         clip.name = String(payload.name || clip.name);
@@ -496,8 +497,8 @@ export function applyOptimisticClipState(
     updateTakesFromFlatWithSync(state.timelinePrefs, clip);
 
     const clipEnd = clip.startSec + clip.lengthSec;
-    if (clipEnd > state.session.projectSec) {
-        state.session.projectSec = Math.ceil(clipEnd);
+    if (clipEnd > state.document.projectSec) {
+        state.document.projectSec = Math.ceil(clipEnd);
     }
 }
 
@@ -534,7 +535,7 @@ export function applyOptimisticBulkClipState(
 ) {
     // 多选批量拖拽每帧都会带 K 个 update 进来，逐 update 全量 find 是
     // O(K·N)；先建一次 id 索引把复杂度压回 O(N+K)。
-    const clipsById = new Map(state.session.clips.map((c) => [c.id, c]));
+    const clipsById = new Map(state.document.clips.map((c) => [c.id, c]));
     for (const update of updates) {
         const clip = clipsById.get(update.clipId);
         if (!clip) continue;

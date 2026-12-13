@@ -17,8 +17,8 @@ import type {
     ImportMidiRequestDetail,
 } from "../features/session/projectOpenEvents";
 import { saveProjectAsWithLastFormat } from "../features/session/saveProjectCommands";
+import { importAudioFromPath } from "../features/session/thunks/importThunks";
 import {
-    importAudioFromPath,
     importProjectFromPath,
     newProjectRemote,
     openProjectFromDialog,
@@ -28,7 +28,7 @@ import {
     openVocalShifterFromPath,
     pickProjectToImport,
     saveProjectRemote,
-} from "../features/session/sessionSlice";
+} from "../features/session/thunks/projectThunks";
 import { useExternalFileEvents } from "../features/session/useExternalFileEvents";
 import { useExternalProjectOpen } from "../features/session/useExternalProjectOpen";
 import { useSaveVersionConflictActions } from "../features/session/useSaveVersionConflictActions";

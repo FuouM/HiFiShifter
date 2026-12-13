@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 
 import type { ClipInfo } from "./sessionTypes";
 import type { HostFadeMetadata } from "../../types/api";
-import { setClipFades } from "./sessionSlice";
+import { setClipFades } from "./slices/documentSlice";
 import { initialSessionFixture, reduceSession } from "../../test/sessionFixture";
 
 const continuous: HostFadeMetadata = {

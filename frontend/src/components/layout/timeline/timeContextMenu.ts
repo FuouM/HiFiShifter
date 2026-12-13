@@ -14,7 +14,7 @@ import {
     type PlayheadTimePlacement,
     type PlayheadTimeSlot,
 } from "../../../features/session/playheadTimePlacement";
-import { persistUiSettings } from "../../../features/session/sessionSlice";
+import { persistUiSettings } from "../../../features/session/thunks/runtimeThunks";
 import {
     setPlayheadTimePlacement,
     setPrimaryTimeUnit,

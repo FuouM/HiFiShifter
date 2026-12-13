@@ -1,5 +1,7 @@
 // Session Take / 源窗口 / 回滚快照 helper。
 import type { TimelineClip, TimelineClipTake, TimelineState } from "../../../types/api";
+import type { EditPipelineState } from "../slices/editPipelineSlice";
+import type { DocumentState } from "../slices/documentSlice";
 import type { TimelinePrefsState } from "../slices/timelinePrefsSlice";
 import type { SessionDrafts } from "../coordinator";
 import type { ClipInfo, ClipTakeInfo } from "../sessionTypes";
@@ -8,7 +10,6 @@ import { clampTakeGain } from "../../../utils/gainDb";
 import { normalizeChannelMode } from "../../../utils/channelMode";
 import { clamp } from "./helpersCore";
 import { applyTimelineState } from "./helpersTimeline";
-import type { SessionState } from "./types";
 export function parseSelectClipRemoteArg(
     arg:
         | string
@@ -312,7 +313,7 @@ export function applySplitSelection(
     const argIds = arg.clipIds ?? (arg.clipId ? [arg.clipId] : []);
     const splitOriginals = new Set(argIds);
     const rightIds = (payload.created_clip_ids ?? []).filter((id) =>
-        state.session.clips.some((clip) => clip.id === id),
+        state.document.clips.some((clip) => clip.id === id),
     );
     if (rightIds.length === 0) {
         return;
@@ -421,7 +422,7 @@ export function snapshotTakeValue(value: unknown): unknown {
 }
 
 export function captureTakeRollback(
-    state: SessionState,
+    state: DocumentState,
     clipIds: readonly string[],
     takeId?: string,
 ): void {
@@ -451,7 +452,7 @@ export function captureTakeRollback(
     }
 }
 
-export function restoreTakeRollback(state: SessionState, clipIds: readonly string[]): void {
+export function restoreTakeRollback(state: DocumentState, clipIds: readonly string[]): void {
     for (const clipId of clipIds) {
         const snapshot = pendingTakeRollbacks.get(clipId);
         if (!snapshot) continue;
@@ -487,7 +488,7 @@ export function clearTakeRollback(clipIds: readonly string[]): void {
  * 每个 take 族 thunk 在 `.pending` 登记 `requestId`，`.fulfilled`/`.rejected`
  * 只采纳仍是最新的那份。
  */
-export function takeRequestIsStale(state: SessionState, requestId: string): boolean {
+export function takeRequestIsStale(state: EditPipelineState, requestId: string): boolean {
     return state._latestEditRequestId !== requestId;
 }
 

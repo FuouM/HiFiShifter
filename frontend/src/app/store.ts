@@ -27,12 +27,14 @@ export function createAppStore() {
         reducer: appReducer,
         middleware: (getDefaultMiddleware) =>
             getDefaultMiddleware({
-                // session 切片包含 Tauri 后端返回的大体积纯数据 payload（波形数组、
-                // 参数曲线），序列化检查只在 dev 下运行，但整切片逐字段深检在高频
-                // 播放轮询下开销可观，故按路径豁免。新增非序列化字段前请三思。
+                // 工程会话各切片（document / selection / transport / editPipeline /
+                // jobs / presets / 编辑器偏好）包含 Tauri 后端返回的大体积纯数据 payload
+                // （波形数组、参数曲线），序列化检查只在 dev 下运行，但整切片逐字段深检在
+                // 高频播放轮询下开销可观，故按路径豁免。新增非序列化字段前请三思。
                 serializableCheck: {
                     ignoredPaths: [
-                        "session",
+                        "document",
+                        "editPipeline",
                         "jobs",
                         "presets",
                         "timelinePrefs",
@@ -59,7 +61,8 @@ export function createAppStore() {
                 // 同一组路径也要豁免不可变性检查：它同样是 dev 下的**每 action 深走**。
                 immutableCheck: {
                     ignoredPaths: [
-                        "session",
+                        "document",
+                        "editPipeline",
                         "jobs",
                         "presets",
                         "timelinePrefs",
@@ -75,8 +78,6 @@ export function createAppStore() {
                         "fileBrowser.searchResults",
                     ],
                 },
-                // 注意：此前豁免的 "session.timeline" 并不存在于 SessionState
-                // （状态是 tracks/clips 等平铺字段），属死配置，已移除。
             })
                 .prepend(keybindingsPersistenceMiddleware.middleware)
                 .concat(createStoreBridgeMiddleware(satellite ? "satellite" : "main")),

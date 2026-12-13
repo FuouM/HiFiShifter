@@ -1,7 +1,7 @@
 // 插件初始化必须等待真实宿主轨道，不能先向ARA请求独立app的默认Main参数。
 // @vitest-environment jsdom
 import { afterEach, expect, test } from "vitest";
-import { fetchTimeline } from "./sessionSlice";
+import { fetchTimeline } from "./thunks/transportThunks";
 import type { TimelineResult } from "../../types/api";
 import { reduceSession } from "../../test/sessionFixture";
 

@@ -5,7 +5,7 @@
  * 生效的策略，改动即写 UI 设置并持久化。
  */
 import { useAppDispatch, useAppSelector } from "../../app/hooks";
-import { persistUiSettings } from "../../features/session/sessionSlice";
+import { persistUiSettings } from "../../features/session/thunks/runtimeThunks";
 import { setParamBlockFollowPitch } from "../../features/session/slices/paramEditorPrefsSlice";
 import { useI18n } from "../../i18n/I18nProvider";
 import { AppDialog } from "../../ui/Dialog";

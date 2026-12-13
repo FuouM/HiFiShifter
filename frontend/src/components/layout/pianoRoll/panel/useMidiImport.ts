@@ -5,7 +5,7 @@
  */
 import { loadStandaloneWindowApi } from "../../../../services/hostWindow";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { importMidiAsClip } from "../../../../features/session/sessionSlice";
+import { importMidiAsClip } from "../../../../features/session/thunks/importThunks";
 import { findFirstExternalPathAction } from "../../timeline/dnd";
 import { selectionToFrameRanges, type ParamSelection } from "../paramSelection";
 import { settingsApi } from "../../../../services/api/settings";

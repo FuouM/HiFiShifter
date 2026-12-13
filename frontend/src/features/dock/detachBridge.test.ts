@@ -230,7 +230,7 @@ describe("detachBridge（跨窗口状态桥）", () => {
 describe("快照投影（detachBridge 的重载荷裁剪）", () => {
     it("★ 剔除逐 clip 的波形数组（快照体积的决定项）", () => {
         const state = {
-            session: {
+            document: {
                 bpm: 120,
                 clips: [
                     { id: "c0", waveform: [0.1, 0.2], waveformPreview: [0.3], gain: 1 },
@@ -240,21 +240,21 @@ describe("快照投影（detachBridge 的重载荷裁剪）", () => {
             fileBrowser: { root: "/x" },
         };
         const projected = projectSnapshot(state) as {
-            session: { bpm: number; clips: Array<Record<string, unknown>> };
+            document: { bpm: number; clips: Array<Record<string, unknown>> };
             fileBrowser: unknown;
         };
-        expect(projected.session.clips).toEqual([
+        expect(projected.document.clips).toEqual([
             { id: "c0", gain: 1 },
             { id: "c1", gain: 2 },
         ]);
         // 其余字段原样保留。
-        expect(projected.session.bpm).toBe(120);
+        expect(projected.document.bpm).toBe(120);
         expect(projected.fileBrowser).toEqual({ root: "/x" });
     });
 
     it("interaction 切片随快照保留（手势 / 选区 / 闸门跨窗口）", () => {
         const state = {
-            session: { clips: [] },
+            document: { clips: [] },
             interaction: {
                 clipGeometryPreview: null,
                 loudnessFetchHeld: true,
@@ -267,11 +267,11 @@ describe("快照投影（detachBridge 的重载荷裁剪）", () => {
 
     it("结构异常时不抛错（投影是尽力而为）", () => {
         expect(projectSnapshot(null)).toBeNull();
-        expect(projectSnapshot({ session: null })).toEqual({ session: null });
+        expect(projectSnapshot({ document: null })).toEqual({ document: null });
         // 已知重载荷字段即使输入结构异常也会被归一化（clipPitchCurves 置空、
         // 静音预览清空）——投影从不抛错，多余字段无害。
-        expect(projectSnapshot({ session: { clips: "nope" } })).toEqual({
-            session: { clips: "nope", clipPitchCurves: {}, silencePreviewSegments: null },
+        expect(projectSnapshot({ document: { clips: "nope" } })).toEqual({
+            document: { clips: "nope", clipPitchCurves: {}, silencePreviewSegments: null },
         });
     });
 });

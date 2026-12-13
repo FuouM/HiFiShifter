@@ -1,6 +1,7 @@
 import { test } from "vitest";
 
-import { setHistoryState, type ParamSelectionSnapshot } from "./sessionSlice.js";
+import { type ParamSelectionSnapshot } from "./sessionSlice/types";
+import { setHistoryState } from "./slices/editPipelineSlice";
 import { redoRemote, setHistoryPositionRemote, undoRemote } from "./thunks/projectThunks.js";
 import { reduceSession, type SessionFixture } from "../../test/sessionFixture";
 

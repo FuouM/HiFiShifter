@@ -61,7 +61,7 @@ export function nextDragDirection(tool: DragDirectionTool, current: DragDirectio
     return order[(index + 1) % order.length];
 }
 
-/** 解析"当前工具读哪份方向"所需的字段（`SessionState` 结构上满足它）。 */
+/** 解析"当前工具读哪份方向"所需的字段（`ParamEditorPrefsState` 结构上满足它）。 */
 type DragDirectionScope = {
     toolMode: ToolMode;
     drawToolMode: DrawToolMode;

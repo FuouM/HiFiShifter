@@ -39,7 +39,7 @@ export function registerTrack(builder: ActionReducerMapBuilder<SessionDrafts>) {
             if (clipId) {
                 const nextTrackId = resolveTrackIdForClipSelection({
                     currentTrackId: state.selection.selectedTrackId,
-                    clips: state.session.clips,
+                    clips: state.document.clips,
                     clipId,
                     preserveTrackFocus,
                 });
@@ -47,27 +47,6 @@ export function registerTrack(builder: ActionReducerMapBuilder<SessionDrafts>) {
                     state.selection.selectedTrackId = nextTrackId;
                 }
             }
-        })
-
-        .addCase(selectClipRemote.fulfilled, (state, action) => {
-            const payload = action.payload as {
-                ok?: boolean;
-                __preserveTrackFocus?: boolean;
-            } & TimelineState;
-            if (!payload.ok) {
-                return;
-            }
-            const currentSelectedTrackId = state.selection.selectedTrackId;
-            state.selection.selectedClipId = payload.selected_clip_id;
-            if (payload.__preserveTrackFocus) {
-                state.selection.selectedTrackId = currentSelectedTrackId;
-            } else if (payload.selected_track_id !== undefined) {
-                state.selection.selectedTrackId = payload.selected_track_id;
-            }
-        })
-
-        .addCase(setTrackStateRemote.pending, (state, action) => {
-            applyOptimisticTrackState(state.session, action.meta.arg);
         })
 
         .addCase(setTrackStateRemote.fulfilled, (state, action) => {
@@ -80,18 +59,18 @@ export function registerTrack(builder: ActionReducerMapBuilder<SessionDrafts>) {
             // 保留当前播放头位置，避免 mute/solo 操作时播放头跳变
             const currentPlayheadSec = state.transport.playheadSec;
             // 保留 paramsEpoch 和 clipPitchCurves，避免触发钢琴窗音高曲线重新渲染
-            const currentParamsEpoch = state.session.paramsEpoch;
+            const currentParamsEpoch = state.editPipeline.paramsEpoch;
             // 浅拷贝快照：restoreClipPitchCurves 需遍历原始条目重建 map。
-            const currentClipPitchCurves = { ...state.session.clipPitchCurves };
+            const currentClipPitchCurves = { ...state.document.clipPitchCurves };
             applyTimelineTracksOnly(state, payload);
             state.transport.playheadSec = currentPlayheadSec;
-            state.session.paramsEpoch = currentParamsEpoch;
-            restoreClipPitchCurves(state.session, currentClipPitchCurves);
+            state.editPipeline.paramsEpoch = currentParamsEpoch;
+            restoreClipPitchCurves(state.document, currentClipPitchCurves);
         })
         .addCase(setTrackStateRemote.rejected, (state, action) => {
             // 后端拒绝：保留乐观值（用户意图可见），给出非致命反馈 ——
             // 与 setClipStateRemote.rejected 的 clip 侧策略一致。
-            applyOptimisticTrackState(state.session, action.meta.arg);
+            applyOptimisticTrackState(state.document, action.meta.arg);
             state.jobs.status = "Track edit rejected";
         })
 
@@ -118,10 +97,10 @@ export function registerTrack(builder: ActionReducerMapBuilder<SessionDrafts>) {
             const echoedBpm = clamp(Number(payload.bpm ?? requestedBpm), 10, 960);
             const EPS_BPM = 1e-9;
             if (
-                Math.abs(state.session.bpm - requestedBpm) <= EPS_BPM &&
+                Math.abs(state.document.bpm - requestedBpm) <= EPS_BPM &&
                 Math.abs(echoedBpm - requestedBpm) > EPS_BPM
             ) {
-                state.session.bpm = echoedBpm;
+                state.document.bpm = echoedBpm;
             }
             if (payload.tracks && payload.clips) {
                 // 传输 / Tempo 路径不是手势驱动的编辑：它们各有自己的乱序守卫，
@@ -130,20 +109,6 @@ export function registerTrack(builder: ActionReducerMapBuilder<SessionDrafts>) {
             }
         })
 
-        .addCase(seekPlayhead.pending, (state) => {
-            // seek 交接播放头所有权：seek 之前派发的在途播放轮询采样的是
-            // seek 前的引擎位置，其迟到响应会把光标拽回旧位置（先跳回再
-            // 被 seek 后的轮询拉回 —— 播放中点击标尺/拖拽时的可见跳变）。
-            //
-            // 【为什么不再有 `_pluginSeekRequestId`】"这次定位落地了没有"现在是
-            // **后端**的事实（`SeekIntent` 窗口，见 `render/transport.rs`）。前端
-            // 替权威猜"再压多久"只会在命令回执早于宿主落地时把旧读数放进来 ——
-            // 那正是"跳过去又跳回来"。多一个在途 id 只会多一处会漂移的状态。
-            state.transport._transportEpoch = (Number(state.transport._transportEpoch) || 0) + 1;
-        })
-        .addCase(seekPlayhead.rejected, (state) => {
-            state.transport._transportEpoch += 1;
-        })
         .addCase(seekPlayhead.fulfilled, (state, action) => {
             state.transport._transportEpoch += 1;
             const payload = action.payload as {
@@ -199,7 +164,7 @@ export function registerTrack(builder: ActionReducerMapBuilder<SessionDrafts>) {
             if (!payload.ok) {
                 return;
             }
-            markProjectDirty(state.session.project);
+            markProjectDirty(state.document.project);
             applyTimelineState(state, payload, { force: true });
         })
 
@@ -211,19 +176,6 @@ export function registerTrack(builder: ActionReducerMapBuilder<SessionDrafts>) {
                 return;
             }
             applyTimelineState(state, payload, { force: true });
-        })
-
-        .addCase(selectTrackRemote.pending, (state, action) => {
-            state.selection.selectedTrackId =
-                typeof action.meta.arg === "string" ? action.meta.arg : action.meta.arg.trackId;
-            // 换轨手势（轨道头 / 时间轴行 / 键盘）即参数编辑器重定向：
-            // 剪贴板上下文记为参数侧。
-            //
-            // 特殊说明：换轨**不**恢复后端记住的 `selected_clip_id`——所有
-            // `selectTrackRemote` 调用点都传 `{ applySelectedClip: false }`
-            // （见 fulfilled 分支的闸门）。后端的选中记忆是全工程唯一的、
-            // 不是每轨一份，因此"恢复该轨道记住的 Clip"并非真实语义。
-            state.selection.selectionContext = "param";
         })
 
         .addCase(selectTrackRemote.fulfilled, (state, action) => {
@@ -246,9 +198,6 @@ export function registerTrack(builder: ActionReducerMapBuilder<SessionDrafts>) {
             state.transport.playheadSec = currentPlayheadSec;
         })
 
-        .addCase(setProjectLengthRemote.pending, (state, action) => {
-            state.session._latestEditRequestId = action.meta.requestId;
-        })
         .addCase(setProjectLengthRemote.fulfilled, (state, action) => {
             const payload = action.payload as {
                 ok?: boolean;
@@ -269,7 +218,7 @@ export function registerTrack(builder: ActionReducerMapBuilder<SessionDrafts>) {
             if (payload.track_id !== state.selection.selectedTrackId) {
                 return;
             }
-            state.session.selectedTrackSummary = {
+            state.document.selectedTrackSummary = {
                 trackId: payload.track_id,
                 clipCount: payload.clip_count,
                 waveformPreview: payload.waveform_preview,

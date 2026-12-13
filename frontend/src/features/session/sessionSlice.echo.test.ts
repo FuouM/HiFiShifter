@@ -50,7 +50,7 @@ test("features/session/sessionSlice.echo.test.ts scripted checks", async () => {
     // ── BPM 回声 ────────────────────────────────────────────────
     {
         const base = reduceSession(createState(), { type: "@@INIT" });
-        const withBpm = reduceSession(base, { type: "session/setBpm", payload: 121 });
+        const withBpm = reduceSession(base, { type: "document/setBpm", payload: 121 });
         assertEqual(withBpm.bpm, 121, "乐观写入生效");
 
         // 后端确认同一个值：不得产生新的状态引用。
@@ -78,7 +78,7 @@ test("features/session/sessionSlice.echo.test.ts scripted checks", async () => {
     {
         const base = reduceSession(createState(), { type: "@@INIT" });
         // 手势推进到 125（本地乐观值）。
-        const advanced = reduceSession(base, { type: "session/setBpm", payload: 125 });
+        const advanced = reduceSession(base, { type: "document/setBpm", payload: 125 });
         assertEqual(advanced.bpm, 125, "乐观值已前进");
 
         // 一个"121"的迟到回声（它对应更早的那次请求）。
@@ -91,7 +91,7 @@ test("features/session/sessionSlice.echo.test.ts scripted checks", async () => {
 
         // 同一请求若后端确实修正（clamp 到 960），仍要采纳。
         const clamped = reduceSession(
-            reduceSession(base, { type: "session/setBpm", payload: 125 }),
+            reduceSession(base, { type: "document/setBpm", payload: 125 }),
             updateTransportBpm.fulfilled({ ok: true, bpm: 960 } as never, "req-new", 125),
         );
         assertEqual(clamped.bpm, 960, "本次请求被后端修正时采纳");
@@ -113,7 +113,7 @@ test("features/session/sessionSlice.echo.test.ts scripted checks", async () => {
             ],
         };
         // 手势已推进到 mapB（本地乐观值）。
-        const advanced = reduceSession(base, { type: "session/setTempoMap", payload: mapB });
+        const advanced = reduceSession(base, { type: "document/setTempoMap", payload: mapB });
         const stalePayload = {
             ok: true,
             tracks: [],
@@ -142,7 +142,7 @@ test("features/session/sessionSlice.echo.test.ts scripted checks", async () => {
     // ── Tempo Map 回声 ─────────────────────────────────────────
     {
         const base = reduceSession(createState(), { type: "@@INIT" });
-        const withMap = reduceSession(base, { type: "session/setTempoMap", payload: tempoMap });
+        const withMap = reduceSession(base, { type: "document/setTempoMap", payload: tempoMap });
         const previousMap = withMap.tempoMap;
         assertTrue(previousMap !== null, "地图已写入");
 

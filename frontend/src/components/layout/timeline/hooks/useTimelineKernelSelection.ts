@@ -9,9 +9,9 @@ import { effectiveFadeSec } from "../kernel/interaction/fadeTargets";
 import { requestOpenFadeContextMenu, type FadeContextMenuRequest } from "../fadeContextMenuBus";
 import {
     selectTrackRemote,
-    seekPlayhead,
     selectClipRemote,
-} from "../../../../features/session/sessionSlice";
+} from "../../../../features/session/thunks/timelineThunks";
+import { seekPlayhead } from "../../../../features/session/thunks/transportThunks";
 import { setPlayheadSec } from "../../../../features/session/slices/transportSlice";
 import { openClipFormantToolWindow } from "../../../../features/session/slices/paramEditorPrefsSlice";
 import type { TimelineSessionSlice } from "./timelineSessionSelectors";

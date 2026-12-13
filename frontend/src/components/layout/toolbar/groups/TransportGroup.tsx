@@ -9,7 +9,10 @@ import { TransportIconButton } from "../../transport/TransportIconButton";
 import { AppAnchoredMenu } from "../../../../ui/Menu";
 import { AppToolbarGroup } from "../../../../ui/Toolbar";
 import { SlotText } from "../../../../ui";
-import { playOriginal, stopAudioPlayback } from "../../../../features/session/sessionSlice";
+import {
+    playOriginal,
+    stopAudioPlayback,
+} from "../../../../features/session/thunks/transportThunks";
 import {
     cancelRecordingCountdown,
     loadRecordingApps,

@@ -10,17 +10,15 @@ import {
 import {
     setClipStateRemote,
     setClipsStateBulkRemote,
+} from "../../../../features/session/thunks/timelineThunks";
+import { bumpParamsEpoch } from "../../../../features/session/slices/editPipelineSlice";
+import {
     setClipFades,
     moveClipStart,
-    bumpParamsEpoch,
     setClipLength,
     setClipSnapOffset,
-} from "../../../../features/session/sessionSlice";
-import {
-    setClipPlaybackRate,
-    checkpointHistory,
-    setClipSourceRange,
-} from "../../../../features/session/sessionActions";
+} from "../../../../features/session/slices/documentSlice";
+import * as sessionActions from "../../../../features/session/sessionActions";
 import { selectTimelineLiveSession, type TimelineSessionSlice } from "./timelineSessionSelectors";
 import { beginSnapGesture, endSnapGesture } from "../../../../utils/timelineSnapping";
 import { batch } from "react-redux";
@@ -214,7 +212,7 @@ export function useTimelineKernelTrim({
      * - 位移取区域右缘而不是锚点右缘：与后端区域化波纹一致，多成员编辑时以整个
      *   区域的最右缘为准（`computeRegionRightEdgeDelta` 是共享纯函数）；
      * - 位移带符号，向左收拢时为负——跟随集必须跟着向左（对 0 取 max 会吞掉负位移）；
-     * - 用 `store.getState().session`（同步新鲜）：react-redux 的 batch 会延迟订阅
+     * - 用 `store.getState()`（同步新鲜）：react-redux 的 batch 会延迟订阅
      *   回调，batch 内 `sessionRef` 仍是上一帧位置。
      *
      * @param origin 本次边缘手势的按下时快照（含 `rippleFollowers` 与参与者几何）。
@@ -422,7 +420,7 @@ export function useTimelineKernelTrim({
                             dispatch(moveClipStart({ clipId, startSec: next.startSec }));
                             dispatch(setClipLength({ clipId, lengthSec: next.lengthSec }));
                             dispatch(
-                                setClipPlaybackRate({
+                                sessionActions.setClipPlaybackRate({
                                     clipId,
                                     clipPlaybackRate: next.clipPlaybackRate,
                                 }),
@@ -481,7 +479,7 @@ export function useTimelineKernelTrim({
                     dispatch(moveClipStart({ clipId: args.clipId, startSec: result.startSec }));
                     dispatch(setClipLength({ clipId: args.clipId, lengthSec: result.lengthSec }));
                     dispatch(
-                        setClipPlaybackRate({
+                        sessionActions.setClipPlaybackRate({
                             clipId: args.clipId,
                             clipPlaybackRate: result.clipPlaybackRate,
                         }),
@@ -618,7 +616,7 @@ export function useTimelineKernelTrim({
                 });
                 if (anchorWindow !== null) {
                     dispatch(
-                        setClipSourceRange({
+                        sessionActions.setClipSourceRange({
                             clipId: args.clipId,
                             sourceStartSec: anchorWindow.sourceStartSec,
                             sourceEndSec: anchorWindow.sourceEndSec,
@@ -681,7 +679,7 @@ export function useTimelineKernelTrim({
                     });
                     if (window !== null) {
                         dispatch(
-                            setClipSourceRange({
+                            sessionActions.setClipSourceRange({
                                 clipId: participant.clipId,
                                 sourceStartSec: window.sourceStartSec,
                                 sourceEndSec: window.sourceEndSec,
@@ -708,7 +706,7 @@ export function useTimelineKernelTrim({
             // 波纹（自动跟进）实时预览：以编辑区域**右缘净位移**为准驱动跟随集，
             // 与旧实现 `useEditDrag` 同源（同一个纯函数）。必须在三种模式（拉伸 /
             // 组拉伸 / 裁切）之后统一执行——只在某一个分支里做会让其余分支漏掉波纹。
-            // 用 `store.getState().session`（同步新鲜）而不是 `sessionRef`：batch 内
+            // 用 `store.getState()`（同步新鲜）而不是 `sessionRef`：batch 内
             // ref 仍停在上一帧位置，会让位移滞后一帧。
             applyKernelTrimRipplePreview(origin);
             // 自动交叉淡化实时预览：裁切改变重叠 → 按当前乐观位置重算自动 fade。
@@ -788,7 +786,7 @@ export function useTimelineKernelTrim({
                     snapOffsetSec: Math.max(0, Number(clip.snapOffsetSec) || 0),
                 };
                 beginKernelGestureInteraction();
-                dispatch(checkpointHistory());
+                dispatch(sessionActions.checkpointHistory());
                 beginSnapGesture();
             }
             // 手柄必须留在 Clip 内：**先把查询位置钳进** [clipStart, clipStart+clipLen]，
@@ -936,7 +934,7 @@ export function useTimelineKernelTrim({
             editSides: Record<string, { fadeIn: boolean; fadeOut: boolean }>;
         }): Promise<void> => {
             for (const writeback of opts.rateWritebacks) {
-                dispatch(setClipPlaybackRate(writeback));
+                dispatch(sessionActions.setClipPlaybackRate(writeback));
             }
             if (opts.rewriteParamLines !== null) {
                 await opts.rewriteParamLines();
@@ -1014,7 +1012,7 @@ export function useTimelineKernelTrim({
                                 dispatch(moveClipStart({ clipId, startSec: initial.startSec }));
                                 dispatch(setClipLength({ clipId, lengthSec: initial.lengthSec }));
                                 dispatch(
-                                    setClipPlaybackRate({
+                                    sessionActions.setClipPlaybackRate({
                                         clipId,
                                         clipPlaybackRate: initial.clipPlaybackRate,
                                     }),
@@ -1051,7 +1049,7 @@ export function useTimelineKernelTrim({
                         endKernelGestureInteraction();
                         return;
                     }
-                    dispatch(checkpointHistory());
+                    dispatch(sessionActions.checkpointHistory());
                     // 提交值取 Redux 当前值（预览已写入钳制后的结果）。
                     const groupSession = sessionRef.current;
                     const updates = group.clipIds.flatMap((clipId) => {
@@ -1158,7 +1156,7 @@ export function useTimelineKernelTrim({
                             setClipLength({ clipId: origin.clipId, lengthSec: origin.lengthSec }),
                         );
                         dispatch(
-                            setClipPlaybackRate({
+                            sessionActions.setClipPlaybackRate({
                                 clipId: origin.clipId,
                                 clipPlaybackRate: origin.basePlaybackRate,
                             }),
@@ -1180,7 +1178,7 @@ export function useTimelineKernelTrim({
                     endKernelGestureInteraction();
                     return;
                 }
-                dispatch(checkpointHistory());
+                dispatch(sessionActions.checkpointHistory());
                 // 提交值取 Redux 当前值（预览已写入钳制后的结果）——用基准 + 位移
                 // 重算会绕开速率钳制与长度回算，表现为"预览到上限、落库却超出"。
                 const clip = sessionRef.current.clips.find((item) => item.id === origin.clipId);
@@ -1246,7 +1244,7 @@ export function useTimelineKernelTrim({
                         dispatch(moveClipStart({ clipId, startSec: base.startSec }));
                         dispatch(setClipLength({ clipId, lengthSec: base.lengthSec }));
                         dispatch(
-                            setClipSourceRange({
+                            sessionActions.setClipSourceRange({
                                 clipId,
                                 sourceStartSec: base.sourceStartSec,
                                 sourceEndSec: base.sourceEndSec,
@@ -1276,7 +1274,7 @@ export function useTimelineKernelTrim({
                 endKernelGestureInteraction();
                 return;
             }
-            dispatch(checkpointHistory());
+            dispatch(sessionActions.checkpointHistory());
             // 同拖拽：提交值取 Redux 当前值（预览已写入吸附后的结果）。
             const session = sessionRef.current;
             const updates = origin.participants.flatMap((participant) => {

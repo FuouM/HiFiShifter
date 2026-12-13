@@ -26,7 +26,7 @@ import {
     importAudioAtPosition,
     importMultipleAudioAtPosition,
 } from "../../../features/session/thunks/importThunks";
-import { persistUiSettings } from "../../../features/session/sessionSlice";
+import { persistUiSettings } from "../../../features/session/thunks/runtimeThunks";
 import {
     setFileBrowserFavorites,
     setFileBrowserView,

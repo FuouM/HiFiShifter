@@ -17,7 +17,7 @@ import {
     setClipStateRemote,
     setClipActiveTakeRemote,
     closeTrackGapsRemote,
-} from "../../features/session/sessionSlice";
+} from "../../features/session/thunks/timelineThunks";
 import {
     closeClipFormantToolWindow,
     setClipFormantToolWindowPosition,

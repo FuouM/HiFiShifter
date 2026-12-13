@@ -10,7 +10,7 @@
 import { expect, test } from "vitest";
 
 import type { AppDispatch } from "../../app/store";
-import { moveClipsStartBulk } from "./sessionSlice.js";
+import { moveClipsStartBulk } from "./slices/documentSlice";
 import { applyRippleFollowerShift } from "./ripplePreview.js";
 import { reduceSession, type SessionFixture } from "../../test/sessionFixture";
 

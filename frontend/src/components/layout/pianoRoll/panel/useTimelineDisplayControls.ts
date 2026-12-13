@@ -4,7 +4,7 @@
  * Design notes: docs/frontend/components/layout/pianoRoll/panel/useTimelineDisplayControls.md
  */
 import { useCallback, useMemo } from "react";
-import { setTempoMap } from "../../../../features/session/sessionSlice";
+import { setTempoMap } from "../../../../features/session/slices/documentSlice";
 import { setTempoMapRemote } from "../../../../features/session/thunks/tempoMapThunks";
 import type { TempoMap } from "../../../../utils/tempoMap";
 import { buildTimelineTicks } from "../../timeline/runtime/buildTimelineTicks.js";

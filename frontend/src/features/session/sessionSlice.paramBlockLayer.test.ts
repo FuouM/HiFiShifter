@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import { isParamBlockLayerVisible } from "./sessionSlice";
+import { isParamBlockLayerVisible } from "./sessionSlice/settings";
 import {
     setAlwaysShowParamBlocks,
     setSelectToolMode,

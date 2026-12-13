@@ -41,7 +41,7 @@ import {
     setClipActiveTakeRemote,
     setClipTakeChannelModeRemote,
     setClipTakeReversedRemote,
-} from "../../../features/session/sessionSlice";
+} from "../../../features/session/thunks/timelineThunks";
 import {
     channelModeI18nKey,
     channelModeShortLabel,

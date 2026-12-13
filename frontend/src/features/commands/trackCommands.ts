@@ -7,8 +7,8 @@ import {
     addTrackRemote,
     duplicateTrackRemote,
     removeTrackRemote,
-    setTrackStateRemote,
-} from "../session/sessionSlice";
+} from "../session/thunks/timelineThunks";
+import { setTrackStateRemote } from "../session/thunks/trackThunks";
 import { computeInsertBelowPlacement } from "../session/trackUtils";
 import { emitWindowCommand, fireWithHoldRepeat, type AppCommand } from "./commandContext";
 import { selectSelectedTrackId } from "../session/selectors/selection";

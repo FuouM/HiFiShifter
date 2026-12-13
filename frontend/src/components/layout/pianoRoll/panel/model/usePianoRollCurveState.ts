@@ -4,10 +4,8 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAppSelector } from "../../../../../app/hooks";
-import {
-    setTrackStateRemote,
-    isParamBlockLayerVisible,
-} from "../../../../../features/session/sessionSlice";
+import { setTrackStateRemote } from "../../../../../features/session/thunks/trackThunks";
+import { isParamBlockLayerVisible } from "../../../../../features/session/sessionSlice/settings";
 import { resolvePitchBridgeScopes } from "../../../../../features/hostPitchBridge/scope";
 import { clipWaveformGain } from "../../../timeline/clipGain";
 import { selectionBoundingSpan } from "../../paramSelection";
@@ -131,7 +129,7 @@ export function usePianoRollCurveState(
         secondaryParamIds: visibleSecondaryParamIds,
         referenceRootTrackIds: visibleReferenceRootTrackIds,
         pitchEnabled,
-        // SessionState 已正式声明 paramsEpoch；此前经 `as unknown as` 鸭子类型
+        // EditPipelineState 已正式声明 paramsEpoch；此前经 `as unknown as` 鸭子类型
         // 读取，字段一旦改名就静默退化成 0、曲线不再跟随时间线重取。
         paramsEpoch: s.paramsEpoch,
         rootTrackId,

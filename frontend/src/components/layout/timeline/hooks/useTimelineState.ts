@@ -17,7 +17,7 @@ import { rulerLayerTranslatePx } from "../../renderKernel/timelineAxis.js";
 import { readDevicePixelRatio } from "../../../../utils/devicePixelLine";
 import { waveformMipmapStore } from "../../../../utils/waveformMipmapStore";
 import { fileBrowserApi } from "../../../../services/api/fileBrowser";
-import { seekPlayhead } from "../../../../features/session/sessionSlice";
+import { seekPlayhead } from "../../../../features/session/thunks/transportThunks";
 import { setPlayheadSec } from "../../../../features/session/slices/transportSlice";
 import { selectKeybinding } from "../../../../features/keybindings/keybindingsSlice";
 import type { Keybinding } from "../../../../features/keybindings/types";

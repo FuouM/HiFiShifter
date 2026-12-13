@@ -31,12 +31,12 @@ export function registerSessionActions(builder: ActionReducerMapBuilder<SessionD
          * 标记连续交互结束。计数器归零后恢复正常的后端状态同步。
          */
         .addCase(endInteraction, (state) => {
-            state.session._interactionLockCount = Math.max(
+            state.editPipeline._interactionLockCount = Math.max(
                 0,
-                state.session._interactionLockCount - 1,
+                state.editPipeline._interactionLockCount - 1,
             );
-            if (isPluginMode()) state.session._pluginTimelineEpoch += 1;
-            const deferred = endGestureSession(state.session);
+            if (isPluginMode()) state.editPipeline._pluginTimelineEpoch += 1;
+            const deferred = endGestureSession(state.editPipeline);
             if (deferred) {
                 // 交互锁已归零，此时落地不再被手势会话挡住。
                 flushDeferredSnapshot(state, deferred);
@@ -44,7 +44,7 @@ export function registerSessionActions(builder: ActionReducerMapBuilder<SessionD
         })
         /** 供录音等后端直接导入时间轴的命令同步完整快照。 */
         .addCase(applyTimelinePayload, (state, action) => {
-            if (isPluginMode()) state.session._pluginTimelineEpoch += 1;
+            if (isPluginMode()) state.editPipeline._pluginTimelineEpoch += 1;
             // 后端直接导入的权威快照（如录音导入）：采纳其后端播放头。
             applyTimelineState(state, action.payload, { force: true, adoptPlayhead: true });
         })
@@ -55,8 +55,8 @@ export function registerSessionActions(builder: ActionReducerMapBuilder<SessionD
             // 旧状态、再被后端快照纠正，造成轨道视图闪屏。此 action 现在
             // 仅负责：1) 标记工程已修改；2) 递增 paramsEpoch 让参数编辑器
             // 重新取数（如 shiftParam 系列直接写曲线后的刷新）。
-            markProjectDirty(state.session.project);
-            state.session.paramsEpoch = (Number(state.session.paramsEpoch) || 0) + 1;
+            markProjectDirty(state.document.project);
+            state.editPipeline.paramsEpoch = (Number(state.editPipeline.paramsEpoch) || 0) + 1;
         })
         /**
          * 记下一条「item 已建成、等宿主交付音频」的导入。
@@ -65,20 +65,20 @@ export function registerSessionActions(builder: ActionReducerMapBuilder<SessionD
          * 记两次会让「导入后规格化」执行两遍，用户看到的是增益被叠了两次。
          */
         .addCase(importPendingAdded, (state, action) => {
-            const index = state.session.pendingImports.findIndex(
+            const index = state.document.pendingImports.findIndex(
                 (entry) => entry.item === action.payload.item,
             );
-            if (index >= 0) state.session.pendingImports[index] = action.payload;
-            else state.session.pendingImports.push(action.payload);
+            if (index >= 0) state.document.pendingImports[index] = action.payload;
+            else state.document.pendingImports.push(action.payload);
             state.jobs.status = "Import waiting for the host";
         })
         /** 宿主终于认领了它：清掉待定记录（此刻 clip 已经能解析出真 clip id）。 */
         .addCase(importReady, (state, action) => {
             if (!action.payload.item) {
-                state.session.pendingImports = [];
+                state.document.pendingImports = [];
                 return;
             }
-            state.session.pendingImports = state.session.pendingImports.filter(
+            state.document.pendingImports = state.document.pendingImports.filter(
                 (entry) => entry.item !== action.payload.item,
             );
             state.jobs.status = "Import done";
@@ -86,16 +86,16 @@ export function registerSessionActions(builder: ActionReducerMapBuilder<SessionD
         /** 更新某个 clip 的音高曲线（来自后端 clip_pitch_data 事件）*/
         .addCase(setClipPitchData, (state, action) => {
             const { clipId, curveStartSec, midiCurve, framePeriodMs } = action.payload;
-            state.session.clipPitchCurves[clipId] = {
+            state.document.clipPitchCurves[clipId] = {
                 curveStartSec,
                 midiCurve,
                 framePeriodMs,
             };
             // 同步触发轨道总体音高线刷新
-            state.session.paramsEpoch = (Number(state.session.paramsEpoch) || 0) + 1;
+            state.editPipeline.paramsEpoch = (Number(state.editPipeline.paramsEpoch) || 0) + 1;
         })
         .addCase(setClipPlaybackRate, (state, action) => {
-            const clip = state.session.clips.find((entry) => entry.id === action.payload.clipId);
+            const clip = state.document.clips.find((entry) => entry.id === action.payload.clipId);
             if (!clip) return;
             const takes = clip.takes ?? [];
             const activeTake = takes.find((entry) => entry.id === clip.activeTakeId) ?? takes[0];
@@ -117,7 +117,7 @@ export function registerSessionActions(builder: ActionReducerMapBuilder<SessionD
                 (Number(state.transport.playbackRateVersion) || 0) + 1;
         })
         .addCase(setClipSourceRange, (state, action) => {
-            const clip = state.session.clips.find((entry) => entry.id === action.payload.clipId);
+            const clip = state.document.clips.find((entry) => entry.id === action.payload.clipId);
             if (!clip) return;
             if (action.payload.sourceStartSec !== undefined) {
                 // 与 sourceEndSec 同一口径：**不得钳制到 ≥0**（Slip 向左滑出媒体
@@ -156,7 +156,7 @@ export function registerSessionActions(builder: ActionReducerMapBuilder<SessionD
             if (action.payload) {
                 const nextTrackId = resolveTrackIdForClipSelection({
                     currentTrackId: state.selection.selectedTrackId,
-                    clips: state.session.clips,
+                    clips: state.document.clips,
                     clipId: action.payload,
                 });
                 if (nextTrackId !== state.selection.selectedTrackId) {
@@ -173,14 +173,14 @@ export function registerSessionActions(builder: ActionReducerMapBuilder<SessionD
                     );
                 return;
             }
-            const track = state.session.tracks.find((t) => t.id === trackId);
+            const track = state.document.tracks.find((t) => t.id === trackId);
             if (!track || track.parentId) return;
             let currentRootId: string | null = state.selection.selectedTrackId;
             if (currentRootId) {
                 let cursor: { id: string; parentId?: string | null } | undefined =
-                    state.session.tracks.find((t) => t.id === currentRootId);
+                    state.document.tracks.find((t) => t.id === currentRootId);
                 while (cursor?.parentId) {
-                    cursor = state.session.tracks.find((t) => t.id === cursor!.parentId);
+                    cursor = state.document.tracks.find((t) => t.id === cursor!.parentId);
                 }
                 currentRootId = cursor?.id ?? null;
             }

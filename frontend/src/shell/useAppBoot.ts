@@ -6,7 +6,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAppDispatch, useAppSelector } from "../app/hooks";
 import { loadRecordingSettings } from "../features/recording/recordingSlice";
-import { fetchTimeline, refreshRuntime } from "../features/session/sessionSlice";
+import { fetchTimeline } from "../features/session/thunks/transportThunks";
+import { refreshRuntime } from "../features/session/thunks/runtimeThunks";
 import { setVslibAvailable } from "../features/session/slices/appPrefsSlice";
 import { useAutoBackupScheduler } from "../hooks/useAutoBackupScheduler";
 import { projectApi, type AutoBackupSettings } from "../services/api/project";

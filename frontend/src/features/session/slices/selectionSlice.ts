@@ -1,5 +1,6 @@
 // Track, clip and parameter selection (plus the pending parameter-selection restore).
 import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
+import { registerSelectionCases } from "./selectionCases";
 import { isPluginMode } from "../../../services/hostCapabilities";
 import type { ParamSelectionSnapshot } from "../sessionSlice/types";
 
@@ -92,6 +93,7 @@ const selectionSlice = createSlice({
             state.selectionContext = "param";
         },
     },
+    extraReducers: (builder) => registerSelectionCases(builder),
 });
 
 export const {

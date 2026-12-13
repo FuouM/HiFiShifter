@@ -19,11 +19,8 @@ import {
     patchNotebookSettings,
     type NotebookMode,
 } from "../../../features/notebook/notebookSlice";
-import {
-    redoRemote,
-    setProjectNotesMarkdown,
-    undoRemote,
-} from "../../../features/session/sessionSlice";
+import { redoRemote, undoRemote } from "../../../features/session/thunks/projectThunks";
+import { setProjectNotesMarkdown } from "../../../features/session/slices/documentSlice";
 import { setPlayheadSec } from "../../../features/session/slices/transportSlice";
 import { selectClipRemote } from "../../../features/session/thunks/timelineThunks";
 import { seekPlayhead } from "../../../features/session/thunks/transportThunks";

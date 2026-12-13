@@ -7,9 +7,10 @@ import { useCallback, type Dispatch, type RefObject, type SetStateAction } from 
 import type { SelectionState } from "../../../../features/session/slices/selectionSlice";
 import type { TimelinePrefsState } from "../../../../features/session/slices/timelinePrefsSlice";
 import { useAppStore } from "../../../../app/hooks";
-import { markProjectEdited, seekPlayhead } from "../../../../features/session/sessionSlice";
+import { seekPlayhead } from "../../../../features/session/thunks/transportThunks";
+import { markProjectEdited } from "../../../../features/session/slices/documentSlice";
 import { setPlayheadSec } from "../../../../features/session/slices/transportSlice";
-import type { SessionState } from "../../../../features/session/sessionSlice";
+import type { DocumentState } from "../../../../features/session/slices/documentSlice";
 import { timelineApi } from "../../../../services/api";
 import { frontendLog } from "../../../../services/frontendLog";
 import { backendDetail } from "../../../../services/invoke";
@@ -60,9 +61,9 @@ export interface ParamBlockEditOpsDeps {
     /** 参与吸附上下文的会话字段（时间轴吸附 / 网格 / BPM / 拍号 / Tempo Map / 轨道 / 多选）。 */
     session: Pick<TimelinePrefsState, "timelineSnap"> &
         Pick<SelectionState, "multiSelectedClipIds"> &
-        Pick<SessionState, "project" | "bpm" | "beats" | "tempoMap" | "tracks">;
+        Pick<DocumentState, "project" | "bpm" | "beats" | "tempoMap" | "tracks">;
     /** 当前根下参与块几何的 clip（含 GAME / take 投影）。 */
-    paramBlockClips: SessionState["clips"];
+    paramBlockClips: DocumentState["clips"];
     paramBlockStateRef: RefObject<ParamBlockState>;
     setParamBlockState: Dispatch<SetStateAction<ParamBlockState>>;
     paramBlockSourceClipsRef: RefObject<readonly ParamBlockSourceClip[]>;

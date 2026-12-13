@@ -2,7 +2,7 @@
  * Backend `clip_formant_status` → per-clip formant rebuild status in the store.
  */
 import { useAppDispatch } from "../../app/hooks";
-import { setClipFormantStatus } from "../../features/session/sessionSlice";
+import { setClipFormantStatus } from "../../features/session/slices/documentSlice";
 import { useHostEvent } from "./useHostEvent";
 
 interface ClipFormantStatusPayload {

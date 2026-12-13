@@ -8,7 +8,7 @@ import { useEffect, useRef } from "react";
 import { useAppDispatch } from "../../app/hooks";
 import { store } from "../../app/store";
 import { getPluginApplySnapshot, subscribePluginApply } from "../../features/ara/pluginApplyStore";
-import { syncPlaybackState } from "../../features/session/sessionSlice";
+import { syncPlaybackState } from "../../features/session/thunks/transportThunks";
 import { setPlaybackRenderingState } from "../../features/session/slices/transportSlice";
 import { isPluginMode } from "../../services/hostCapabilities";
 import { appStatusProgressBus } from "../../utils/appStatusProgressBus";

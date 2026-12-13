@@ -12,7 +12,7 @@ import {
     type SearchMode,
     type SearchSettings,
 } from "../../features/search/searchSettings";
-import { persistUiSettings } from "../../features/session/sessionSlice";
+import { persistUiSettings } from "../../features/session/thunks/runtimeThunks";
 import { setSearchSettings } from "../../features/session/slices/appPrefsSlice";
 import { AppSelect } from "../../ui";
 import { AppDialog } from "../../ui/Dialog";

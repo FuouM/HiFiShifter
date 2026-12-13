@@ -1,5 +1,6 @@
 // Background job status: busy flag, status line, errors and job-result dialogs.
 import type { ProjectSaveFormat } from "../../../services/api/project";
+import { registerJobsCases } from "./jobsCases";
 import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
 
 export interface JobsState {
@@ -80,6 +81,7 @@ const jobsSlice = createSlice({
             state.saveVersionConflictDialog = null;
         },
     },
+    extraReducers: (builder) => registerJobsCases(builder),
 });
 
 export const {

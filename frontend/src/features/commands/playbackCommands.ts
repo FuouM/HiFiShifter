@@ -8,7 +8,11 @@ import {
     startRecordingFlow,
     stopRecordingFlow,
 } from "../recording/recordingSlice";
-import { playOriginal, stopAudioPlayback, updateMetronome } from "../session/sessionSlice";
+import {
+    playOriginal,
+    stopAudioPlayback,
+    updateMetronome,
+} from "../session/thunks/transportThunks";
 import {
     resolveTransportShortcutCommand,
     type TransportShortcutActionId,

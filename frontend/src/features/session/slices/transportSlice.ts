@@ -1,5 +1,6 @@
 // Transport: playhead, host transport runtime mirror and playback bookkeeping.
 import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
+import { registerTransportCases } from "./transportCases";
 import { intentPlayheadSec } from "../sessionSlice/playheadIntent";
 
 export interface TransportState {
@@ -230,6 +231,7 @@ const transportSlice = createSlice({
             state.pendingPlayheadRevealSec = action.payload;
         },
     },
+    extraReducers: (builder) => registerTransportCases(builder),
 });
 
 export const { setPlaybackRenderingState, setPlayheadSec, setPendingPlayheadReveal } =

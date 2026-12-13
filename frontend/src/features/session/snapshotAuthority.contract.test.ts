@@ -4,7 +4,7 @@
 // 「分割/撤销的回包会不会被别的动作挤掉」。因此断言必须落在**可观察的状态**上
 // （`clips[i].startSec` / `timelineRevision`），而不是某个内部标志位。
 import { describe, expect, it } from "vitest";
-import { beginGesture } from "./sessionSlice";
+import { beginGesture } from "./slices/editPipelineSlice";
 import { endGesture } from "./sessionActions";
 import { applyTimelineState } from "./sessionSlice/helpersTimeline";
 import type { TimelineState } from "../../types/api";

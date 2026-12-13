@@ -69,7 +69,7 @@ describe("persistAutoFadeUpdates", () => {
         const { dispatch, actions } = recordingDispatch("permanent");
         const outcome = await persistAutoFadeUpdates(UPDATES, dispatch, { previous: PREVIOUS });
         expect(outcome).toBe("permanent");
-        const rollbacks = actions.filter((a) => a.type === "session/setClipAutoFades").slice(-3);
+        const rollbacks = actions.filter((a) => a.type === "document/setClipAutoFades").slice(-3);
         expect(rollbacks.map((a) => a.payload?.autoFadeInSec)).toEqual([0, 0, 0.05]);
         expect(rollbacks.map((a) => a.payload?.autoFadeOutSec)).toEqual([0, 0, 0.05]);
     });
@@ -78,7 +78,7 @@ describe("persistAutoFadeUpdates", () => {
         const { dispatch, actions } = recordingDispatch("transient");
         const outcome = await persistAutoFadeUpdates(UPDATES, dispatch, { previous: PREVIOUS });
         expect(outcome).toBe("transient");
-        const applied = actions.filter((a) => a.type === "session/setClipAutoFades");
+        const applied = actions.filter((a) => a.type === "document/setClipAutoFades");
         expect(applied.map((a) => a.payload?.autoFadeInSec)).toEqual([0.1, 0, 0.3]);
     });
 
@@ -89,7 +89,7 @@ describe("persistAutoFadeUpdates", () => {
         });
         expect(outcome).toBe("ok");
         expect(writes).toHaveLength(1);
-        expect(actions.filter((a) => a.type === "session/setClipAutoFades")).toHaveLength(1);
+        expect(actions.filter((a) => a.type === "document/setClipAutoFades")).toHaveLength(1);
     });
 
     test("空更新不产生任何写回", async () => {

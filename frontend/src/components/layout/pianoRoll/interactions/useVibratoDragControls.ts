@@ -4,7 +4,7 @@
  */
 
 import { useCallback, useRef } from "react";
-import { persistUiSettings } from "../../../../features/session/sessionSlice";
+import { persistUiSettings } from "../../../../features/session/thunks/runtimeThunks";
 import { setActiveVibratoPreset } from "../../../../features/session/slices/presetsSlice";
 import { setToolModePersistent } from "../../../../features/session/thunks/toolModeThunks";
 import { createPinchStepState, type PinchStepState } from "../../../../utils/pinchGesture";

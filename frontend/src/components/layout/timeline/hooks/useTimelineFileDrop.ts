@@ -5,7 +5,7 @@ import {
     importAudioAtPosition,
     importAudioFileAtPosition,
     importMultipleAudioFilesAtPosition,
-} from "../../../../features/session/sessionSlice";
+} from "../../../../features/session/thunks/importThunks";
 import { emitExternalFileAction } from "../../../../features/session/projectOpenEvents";
 import {
     detectExternalPathAction,

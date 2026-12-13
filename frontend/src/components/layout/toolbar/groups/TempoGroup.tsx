@@ -10,7 +10,7 @@ import { PlayheadTimeReadoutSlot } from "../../transport/PlayheadTimeReadoutSlot
 import { AppAnchoredMenu } from "../../../../ui/Menu";
 import { AppToolbarGroup } from "../../../../ui/Toolbar";
 import { AppIconButton, AppSlider, AppSliderReadout } from "../../../../ui";
-import { setProjectTimelineSettingsRemote } from "../../../../features/session/sessionSlice";
+import { setProjectTimelineSettingsRemote } from "../../../../features/session/thunks/projectThunks";
 import { updateMetronome } from "../../../../features/session/thunks/transportThunks";
 import { TEMPO_DENOMINATORS } from "../../../../utils/tempoMap";
 import { SCALE_KEYS, SCALE_LABELS } from "../../../../utils/musicalScales";

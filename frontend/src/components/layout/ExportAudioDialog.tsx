@@ -9,7 +9,7 @@ import { useI18n } from "../../i18n/I18nProvider";
 import { useAppDispatch, useAppSelector } from "../../app/hooks";
 import { shallowEqual } from "react-redux";
 import type { RootState } from "../../app/store";
-import { exportAudioAdvanced } from "../../features/session/sessionSlice";
+import { exportAudioAdvanced } from "../../features/session/thunks/audioThunks";
 import { fileBrowserApi } from "../../services/api/fileBrowser";
 import {
     coreApi,
@@ -92,7 +92,7 @@ export function ExportAudioDialog({ open, onOpenChange }: ExportAudioDialogProps
     const { tf } = useI18n();
     const dispatch = useAppDispatch();
     // 只选取本组件实际消费的字段子集并以 shallowEqual 比较：播放期间 playheadSec
-    // 每 ~33ms 变一次、session 对象引用随之失效，直接订阅 state.session 会让整个
+    // 每 ~33ms 变一次、session 对象引用随之失效，直接订阅整片会话状态 会让整个
     // 导出对话框（常驻挂载、关闭时不卸载）以 ≥30Hz 空转重渲。
     const session = useAppSelector(selectExportDialogSession, shallowEqual);
 

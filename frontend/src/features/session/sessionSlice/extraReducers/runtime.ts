@@ -16,12 +16,7 @@ import {
     normalizeFileBrowserViewOptions,
 } from "../../../fileBrowser/fileBrowserViewOptions";
 import { normalizeFolderImportOptions } from "../../../fileBrowser/folderImportOptions";
-import {
-    clearRenderCacheRemote,
-    clearWaveformCacheRemote,
-    loadUiSettings,
-    refreshRuntime,
-} from "../../thunks/runtimeThunks";
+import { loadUiSettings, refreshRuntime } from "../../thunks/runtimeThunks";
 import {
     DEFAULT_CHANNEL_IMPORT_POLICY,
     DEFAULT_PEN_INPUT_SETTINGS,
@@ -52,13 +47,11 @@ import {
     applyToolMode,
     normalizeSelectToolMode,
 } from "../settings";
-import { setPending, setRejected } from "./shared";
 import type { ActionReducerMapBuilder } from "@reduxjs/toolkit";
 import type { StretchAlgorithmOption } from "../types";
 
 export function registerRuntime(builder: ActionReducerMapBuilder<SessionDrafts>) {
     builder
-        .addCase(refreshRuntime.pending, (state) => setPending(state.jobs, "Refreshing runtime..."))
         .addCase(refreshRuntime.fulfilled, (state, action) => {
             state.jobs.busy = false;
             if ((action.payload as { ok?: boolean }).ok) {
@@ -110,50 +103,6 @@ export function registerRuntime(builder: ActionReducerMapBuilder<SessionDrafts>)
             }
             state.jobs.lastResult = action.payload;
         })
-        .addCase(refreshRuntime.rejected, (state, action) => setRejected(state.jobs, action))
-
-        .addCase(clearWaveformCacheRemote.pending, (state) =>
-            setPending(state.jobs, "Clearing waveform cache..."),
-        )
-        .addCase(clearWaveformCacheRemote.fulfilled, (state, action) => {
-            state.jobs.busy = false;
-            const payload = action.payload as {
-                ok?: boolean;
-                removed_files?: number;
-                removed_bytes?: number;
-                dir?: string;
-            };
-            if (payload.ok) {
-                const n = Number(payload.removed_files ?? 0) || 0;
-                state.jobs.status = `Waveform cache cleared (${n} files)`;
-            } else {
-                state.jobs.status = "Clear waveform cache failed";
-            }
-        })
-        .addCase(clearWaveformCacheRemote.rejected, (state, action) =>
-            setRejected(state.jobs, action),
-        )
-
-        .addCase(clearRenderCacheRemote.pending, (state) =>
-            setPending(state.jobs, "Clearing render cache..."),
-        )
-        .addCase(clearRenderCacheRemote.fulfilled, (state, action) => {
-            state.jobs.busy = false;
-            const payload = action.payload as {
-                ok?: boolean;
-                removedFiles?: number;
-                error?: string;
-            };
-            if (payload.ok) {
-                const n = Number(payload.removedFiles ?? 0) || 0;
-                state.jobs.status = `Render cache cleared (${n} entries)`;
-            } else {
-                state.jobs.status = "Clear render cache failed";
-            }
-        })
-        .addCase(clearRenderCacheRemote.rejected, (state, action) =>
-            setRejected(state.jobs, action),
-        )
 
         .addCase(loadUiSettings.fulfilled, (state, action) => {
             const s = action.payload;
@@ -289,7 +238,7 @@ export function registerRuntime(builder: ActionReducerMapBuilder<SessionDrafts>)
             state.paramEditorPrefs.paramAxisDirections = normalizePanAxisDirections(
                 s.paramAxisDirections,
             );
-            state.session.project.lastSaveFormat =
+            state.document.project.lastSaveFormat =
                 s.lastProjectSaveFormat === "json" || s.lastProjectSaveFormat === "zip"
                     ? s.lastProjectSaveFormat
                     : "hshp";

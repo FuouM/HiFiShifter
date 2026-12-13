@@ -13,7 +13,7 @@
 import { test } from "vitest";
 
 import { removeTempoPoint, type TempoMap } from "./tempoMap.js";
-import { createDefaultTimelineSnapSettings } from "../features/session/sessionSlice";
+import { createDefaultTimelineSnapSettings } from "../features/session/sessionSlice/settings";
 import { snapTimelinePosition, type TimelineSnapContext } from "./timelineSnapping.js";
 
 test("utils/tempoMapDragSnap.test.ts scripted checks", async () => {

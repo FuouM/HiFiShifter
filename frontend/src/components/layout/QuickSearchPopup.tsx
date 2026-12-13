@@ -20,7 +20,7 @@ import { DEFAULT_SORT_DESCENDING } from "../../features/fileBrowser/fileBrowserV
 import { emitImportMidiRequest } from "../../features/session/projectOpenEvents";
 import { FileKindIcon } from "./fileBrowser/fileIcons";
 import { importAudioAtPosition } from "../../features/session/thunks/importThunks";
-import { persistUiSettings } from "../../features/session/sessionSlice";
+import { persistUiSettings } from "../../features/session/thunks/runtimeThunks";
 import {
     setSearchSettings,
     setSearchSettingsDialogOpen,

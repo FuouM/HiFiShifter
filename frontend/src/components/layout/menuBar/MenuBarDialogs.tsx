@@ -5,7 +5,7 @@
  */
 import { lazy, Suspense } from "react";
 import { useAppDispatch } from "../../../app/hooks";
-import { clearWaveformCacheRemote } from "../../../features/session/sessionSlice";
+import { clearWaveformCacheRemote } from "../../../features/session/thunks/runtimeThunks";
 import { setSearchSettingsDialogOpen } from "../../../features/session/slices/appPrefsSlice";
 import { useI18n } from "../../../i18n/I18nProvider";
 import type { AutoBackupSettings } from "../../../services/api/project";

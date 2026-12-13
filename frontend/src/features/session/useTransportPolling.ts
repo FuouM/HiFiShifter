@@ -9,7 +9,7 @@ import { store } from "../../app/store";
 import { isPluginMode } from "../../services/hostCapabilities";
 import { getSessionGateSnapshot, subscribeSessionGate } from "../../services/sessionGate";
 import { stopRecordingFlow } from "../recording/recordingSlice";
-import { syncPlaybackState } from "./sessionSlice";
+import { syncPlaybackState } from "./thunks/transportThunks";
 import {
     selectIsPlaying,
     selectPlaybackBlockingRenderActive,

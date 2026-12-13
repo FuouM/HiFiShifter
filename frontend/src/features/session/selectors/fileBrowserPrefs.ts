@@ -1,4 +1,4 @@
-/** File browser preferences that still live in the session slice. Every read of these session fields goes through here. */
+/** File browser preferences (persisted with the UI settings) in the `fileBrowser` slice. */
 import type { SessionRoot } from "./sessionRoot";
 
 export const selectFileBrowserView = (state: SessionRoot) => state.fileBrowser.fileBrowserView;

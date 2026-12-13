@@ -176,7 +176,7 @@ function hasLiveSatellites(getState: () => unknown): boolean {
 /**
  * 快照投影：剔掉**重载荷**字段。
  *
- * 【为什么要瘦身】`session` 切片携带逐 clip 的波形数组（`waveform` /
+ * 【为什么要瘦身】`document` 切片携带逐 clip 的波形数组（`waveform` /
  * `waveformPreview`）、逐 clip 的检测音高曲线（`clipPitchCurves[*].midiCurve`，
  * 每 clip 数百到上千个浮点）与静音预览段，一个真实工程的快照轻易到几 MB ——
  * 跨窗口事件传这么大的 JSON 又慢又容易被序列化问题绊倒。独立窗口的纯 DOM
@@ -192,10 +192,10 @@ function hasLiveSatellites(getState: () => unknown): boolean {
 export function projectSnapshot(state: unknown): unknown {
     if (!state || typeof state !== "object") return state;
     const root = state as Record<string, unknown>;
-    const session = root.session;
-    if (!session || typeof session !== "object") return state;
-    const sessionRecord = session as Record<string, unknown>;
-    const clips = sessionRecord.clips;
+    const document = root.document;
+    if (!document || typeof document !== "object") return state;
+    const documentRecord = document as Record<string, unknown>;
+    const clips = documentRecord.clips;
     const projectedClips = Array.isArray(clips)
         ? clips.map((clip) => {
               if (!clip || typeof clip !== "object") return clip;
@@ -205,8 +205,8 @@ export function projectSnapshot(state: unknown): unknown {
               return rest;
           })
         : clips;
-    const projectedSession: Record<string, unknown> = {
-        ...sessionRecord,
+    const projectedDocument: Record<string, unknown> = {
+        ...documentRecord,
         clips: projectedClips,
         // 检测音高曲线（每 clip 一条大数组）：卫星窗口由参数编辑器按需调用
         // get_clip_pitch_data 懒取；快照里不带，避免每次拆窗都复制数 MB。
@@ -215,15 +215,15 @@ export function projectSnapshot(state: unknown): unknown {
         silencePreviewSegments: null,
     };
     if (
-        sessionRecord.selectedTrackSummary &&
-        typeof sessionRecord.selectedTrackSummary === "object"
+        documentRecord.selectedTrackSummary &&
+        typeof documentRecord.selectedTrackSummary === "object"
     ) {
-        projectedSession.selectedTrackSummary = {
-            ...(sessionRecord.selectedTrackSummary as Record<string, unknown>),
+        projectedDocument.selectedTrackSummary = {
+            ...(documentRecord.selectedTrackSummary as Record<string, unknown>),
             waveformPreview: null,
         };
     }
-    return { ...root, session: projectedSession };
+    return { ...root, document: projectedDocument };
 }
 
 /** 动态导入宿主事件API；原独立窗口广播行为保持不变。 */

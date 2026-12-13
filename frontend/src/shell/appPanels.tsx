@@ -19,7 +19,7 @@ import { UndoHistoryPanel } from "../components/layout/UndoHistoryPanel";
 import type { TimelinePanelProps } from "../components/layout/timeline/TimelinePanelProps";
 import { setPanelRenderer } from "../features/dock/panelRenderer";
 import { HostLinkPanel } from "../features/hostLink/HostLinkPanel";
-import { fetchTimeline } from "../features/session/sessionSlice";
+import { fetchTimeline } from "../features/session/thunks/transportThunks";
 
 const TimelinePanel = lazy(() =>
     import("../components/layout/TimelinePanel").then((module) => ({

@@ -14,7 +14,7 @@ import { ParamBlockFeedbackChip } from "../components/layout/pianoRoll/panel/Par
 import { PlayheadTimeReadoutSlot } from "../components/layout/transport/PlayheadTimeReadoutSlot";
 import { PluginApplyStatus } from "../features/ara/PluginApplyStatus";
 import { CaptureHostLinkExportControl } from "../features/hostLink/HostLinkExportControl";
-import { fetchTimeline } from "../features/session/sessionSlice";
+import { fetchTimeline } from "../features/session/thunks/transportThunks";
 import { useI18n } from "../i18n/I18nProvider";
 import type { MessageKey } from "../i18n/messages";
 import { isPluginMode } from "../services/hostCapabilities";

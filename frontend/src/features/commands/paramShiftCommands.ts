@@ -10,7 +10,7 @@ import { resolveParamShiftIntent } from "../keybindings/paramShiftActions";
 import type { ActionId } from "../keybindings/types";
 import { resolveDragDirectionTool } from "../session/dragDirection";
 import { isSelectionParamEditInFlight } from "../session/selectionEditInFlight";
-import { persistUiSettings } from "../session/sessionSlice";
+import { persistUiSettings } from "../session/thunks/runtimeThunks";
 import { cycleDragDirection } from "../session/slices/paramEditorPrefsSlice";
 import { checkpointHistory } from "../session/sessionActions";
 import { resolveRootTrackId } from "../session/trackUtils";

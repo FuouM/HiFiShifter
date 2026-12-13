@@ -13,11 +13,8 @@ import type { AppDispatch } from "../../../../app/store";
 import { selectClipActionsSession, type TimelineLiveSession } from "./timelineSessionSelectors";
 import { useAppSelector, useAppStore } from "../../../../app/hooks";
 import { emitWindowEvent } from "../../../../features/dock/windowEventBridge";
-import {
-    setClipGain,
-    setClipMuted,
-    bumpParamsEpoch,
-} from "../../../../features/session/sessionSlice";
+import { bumpParamsEpoch } from "../../../../features/session/slices/editPipelineSlice";
+import { setClipGain, setClipMuted } from "../../../../features/session/slices/documentSlice";
 import * as selectionActions from "../../../../features/session/slices/selectionSlice";
 import { setSelectedClip } from "../../../../features/session/sessionActions";
 import { setClipboardOperationFailed } from "../../../../features/session/slices/jobsSlice";

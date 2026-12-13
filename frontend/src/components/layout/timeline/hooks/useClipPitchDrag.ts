@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { registerDragAbort } from "../../../../utils/gestureFocusGuard";
 import type { AppDispatch } from "../../../../app/store";
 import type { TimelineLiveSession } from "./timelineSessionSelectors";
-import { bumpParamsEpoch } from "../../../../features/session/sessionSlice";
+import { bumpParamsEpoch } from "../../../../features/session/slices/editPipelineSlice";
 import { resolveRootTrackId } from "../../../../features/session/trackUtils";
 import { webApi } from "../../../../services/webviewApi";
 import type { ClipInfo } from "../../../../features/session/sessionTypes";

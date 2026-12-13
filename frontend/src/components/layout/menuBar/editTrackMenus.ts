@@ -1,11 +1,8 @@
 /**
  * "Edit" and "Track" menu definitions.
  */
-import {
-    createHostTrackRemote,
-    redoRemote,
-    undoRemote,
-} from "../../../features/session/sessionSlice";
+import { createHostTrackRemote } from "../../../features/session/thunks/timelineThunks";
+import { redoRemote, undoRemote } from "../../../features/session/thunks/projectThunks";
 import { canCreateHostTracks, isPluginMode } from "../../../services/hostCapabilities";
 import type { AppMenuItemSpec } from "../../../ui";
 import { IS_WINDOWS } from "../../../utils/platform";

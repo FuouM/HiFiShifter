@@ -5,11 +5,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAppSelector } from "../../../../../app/hooks";
 import { emitWindowEvent } from "../../../../../features/dock/windowEventBridge";
-import {
-    persistUiSettings,
-    markProjectEdited,
-    isParamBlockLayerVisible,
-} from "../../../../../features/session/sessionSlice";
+import { persistUiSettings } from "../../../../../features/session/thunks/runtimeThunks";
+import { isParamBlockLayerVisible } from "../../../../../features/session/sessionSlice/settings";
+import { markProjectEdited } from "../../../../../features/session/slices/documentSlice";
 import { setParamSelectionActive } from "../../../../../features/session/slices/selectionSlice";
 import { toggleAlwaysShowParamBlocks as toggleAlwaysShowParamBlocksAction } from "../../../../../features/session/slices/paramEditorPrefsSlice";
 import { type ParamSelection } from "../../paramSelection";

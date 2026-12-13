@@ -6,7 +6,7 @@
 import React from "react";
 import { batch } from "react-redux";
 import { useAppDispatch, useAppSelector } from "../../../app/hooks";
-import { setClipFades } from "../../../features/session/sessionSlice";
+import { setClipFades } from "../../../features/session/slices/documentSlice";
 import { webApi } from "../../../services/webviewApi";
 import type { ClipInfo } from "../../../features/session/sessionTypes";
 import { defaultFadeDirFor } from "./reaperFade";

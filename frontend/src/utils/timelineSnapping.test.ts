@@ -1,7 +1,7 @@
 import { test } from "vitest";
 
 import type { ClipInfo, TrackInfo } from "../features/session/sessionTypes";
-import { createDefaultTimelineSnapSettings } from "../features/session/sessionSlice";
+import { createDefaultTimelineSnapSettings } from "../features/session/sessionSlice/settings";
 import {
     alignClipsToSwingGrid,
     snapStepBeats,

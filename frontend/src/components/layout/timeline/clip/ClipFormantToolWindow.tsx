@@ -7,7 +7,7 @@ import type {
     ClipInfo,
     ClipFormantMorph,
 } from "../../../../features/session/sessionTypes";
-import { setClipFormantAnalysis } from "../../../../features/session/sessionSlice";
+import { setClipFormantAnalysis } from "../../../../features/session/slices/documentSlice";
 import { timelineApi } from "../../../../services/api/timeline";
 import { useI18n } from "../../../../i18n/I18nProvider";
 import { VowelChart } from "./VowelChart";

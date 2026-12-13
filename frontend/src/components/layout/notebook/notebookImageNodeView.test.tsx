@@ -48,11 +48,11 @@ afterEach(() => {
 
 /** 挂一张图片卡片，返回右键后菜单里的条目文案。 */
 async function openImageMenu(): Promise<{ items: string[]; host: HTMLElement }> {
-    // 图片卡片只从 session 读一个 `project.path`（决定相对路径的基准目录），
-    // 因此这里给一个够用的桩，而不是把整个 session 切片拖进来。
-    const sessionStub = (state = { project: { path: null } }) => state;
+    // 图片卡片只从 document 读一个 `project.path`（决定相对路径的基准目录），
+    // 因此这里给一个够用的桩，而不是把整个 document 切片拖进来。
+    const documentStub = (state = { project: { path: null } }) => state;
     const store = configureStore({
-        reducer: { notebook: notebookReducer, session: sessionStub },
+        reducer: { notebook: notebookReducer, document: documentStub },
     });
     const editor = new Editor({
         element: document.createElement("div"),

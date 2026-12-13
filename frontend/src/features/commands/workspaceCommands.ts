@@ -15,7 +15,7 @@ import {
     openReaperFromDialog,
     openVocalShifterFromDialog,
     saveProjectRemote,
-} from "../session/sessionSlice";
+} from "../session/thunks/projectThunks";
 import * as toolModeThunks from "../session/thunks/toolModeThunks";
 import { emitWindowCommand, type AppCommand } from "./commandContext";
 

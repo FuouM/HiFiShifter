@@ -10,6 +10,7 @@
 // 里就要先读再写，中间夹一次 React 渲染就可能读到已被替换的旧值。
 
 import type { PayloadAction } from "@reduxjs/toolkit";
+import type { EditPipelineState } from "../slices/editPipelineSlice";
 import type { SessionDrafts } from "../coordinator";
 import type { TimelineState } from "../../../types/api";
 import {
@@ -20,11 +21,10 @@ import {
     type GestureKind,
 } from "../gestureSession";
 import { applyTimelineState } from "./helpersTimeline";
-import type { SessionState } from "./types";
 
 /** 手势会话开始。 */
 export function beginGestureReducer(
-    state: SessionState,
+    state: EditPipelineState,
     action: PayloadAction<{ kind?: GestureKind } | undefined>,
 ) {
     beginGestureSession(state, action.payload ?? undefined, state.timelineRevision);
@@ -39,13 +39,13 @@ export function beginGestureReducer(
  */
 export function flushDeferredSnapshot(state: SessionDrafts, deferred: DeferredSnapshot) {
     const revision = deferred.revision ?? readPayloadRevision(deferred.payload);
-    if (revision != null && revision <= state.session.timelineRevision) return;
+    if (revision != null && revision <= state.editPipeline.timelineRevision) return;
     applyTimelineState(state, deferred.payload as TimelineState, { force: true });
 }
 
 /** 手势会话结束：深度归零时把推迟的快照落地一次。 */
 export function endGestureReducer(state: SessionDrafts) {
-    const deferred = endGestureSession(state.session);
+    const deferred = endGestureSession(state.editPipeline);
     if (!deferred) return;
     flushDeferredSnapshot(state, deferred);
 }
