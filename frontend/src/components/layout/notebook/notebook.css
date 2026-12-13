@@ -709,21 +709,6 @@
     overflow-x: auto;
 }
 
-/* 停靠壳的宽度拖拽条（面板贴右边缘，向左拖变宽）。 */
-.hs-notebook-resizer {
-    flex: none;
-    width: 5px;
-    cursor: ew-resize;
-    background: transparent;
-    border-left: 1px solid var(--qt-border);
-}
-
-.hs-notebook-resizer:hover,
-.hs-notebook-resizer[data-dragging="true"] {
-    background: var(--accent-9, #4f8ef7);
-    opacity: 0.5;
-}
-
 /* 编辑器内的交互控件不参与文本选择：拖过卡片上的按钮时不该选中按钮文字。
    （编辑器整体是 data-hs-selectable 区域，后代默认可选中，这里逐项收回来。） */
 .hs-notebook-prose button,
