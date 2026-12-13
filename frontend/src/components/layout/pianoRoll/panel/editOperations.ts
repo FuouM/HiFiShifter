@@ -10,10 +10,14 @@ import { webApi } from "../../../../services/webviewApi";
 import type { ParamFramesPayload } from "../../../../types/api";
 import {
     degreeInputToScaleSteps,
-    snapToScale,
-    snapToSemitone,
     transposePitchByScaleSteps,
 } from "../../../../utils/musicalScales";
+import {
+    meanQuantizePitch,
+    meanQuantizeToGrid,
+    quantizePitch,
+    quantizeToGrid,
+} from "../controllers/paramQuantize";
 import { setActiveSurfaceExplicit } from "../../../../features/uiFocus/focusSurface";
 import type { ScaleLike } from "../../../../utils/musicalScales";
 import {
@@ -1081,18 +1085,15 @@ export async function runEditOp(
                 const tolerance = Math.abs(
                     Number(data?.tolerance ?? data?.toleranceCents ?? 0) || 0,
                 );
-                const defaultValue = currentParamDefaultValue;
+                const grid = {
+                    defaultValue: currentParamDefaultValue,
+                    unit: quantizeUnit,
+                    tolerance,
+                };
                 // 走统一选区编辑编排（含边缘淡化，平滑度取对话框/全局设置；
                 // 强度为 0 时与旧的纯选区写入逐字节一致）。量化 delta 在选区
                 // 外的延拓用缺省规则：边界帧实际 delta 常数延拓。
-                await runSelectionEdit((vals) =>
-                    vals.map((v) => {
-                        const stepCount = Math.round((v - defaultValue) / quantizeUnit);
-                        const snapped = defaultValue + stepCount * quantizeUnit;
-                        if (Math.abs(v - snapped) <= tolerance) return v;
-                        return snapped + (v > snapped ? 1 : -1) * tolerance;
-                    }),
-                );
+                await runSelectionEdit((vals) => quantizeToGrid(vals, grid));
                 break;
             }
 
@@ -1107,28 +1108,9 @@ export async function runEditOp(
             const fpMs = Number(paramView?.framePeriodMs ?? fp) || fp;
             const scaleAt = (i: number, range: FrameRange): ScaleLike =>
                 fixedScale ?? projectScaleAtSec(((range.startFrame + i) * fpMs) / 1000) ?? "C";
+            // Only pitch reaches here, so `0` (unvoiced) frames are kept.
             await runSelectionEdit((vals, range) =>
-                unit === "semitone"
-                    ? vals.map((v) =>
-                          editParam === "pitch" && v === 0
-                              ? 0
-                              : (() => {
-                                    const snapped = snapToSemitone(v);
-                                    return Math.abs(v - snapped) <= toleranceSemitone
-                                        ? v
-                                        : snapped + (v - snapped > 0 ? 1 : -1) * toleranceSemitone;
-                                })(),
-                      )
-                    : vals.map((v, i) =>
-                          editParam === "pitch" && v === 0
-                              ? 0
-                              : (() => {
-                                    const snapped = snapToScale(v, scaleAt(i, range));
-                                    return Math.abs(v - snapped) <= toleranceSemitone
-                                        ? v
-                                        : snapped + (v - snapped > 0 ? 1 : -1) * toleranceSemitone;
-                                })(),
-                      ),
+                quantizePitch(vals, unit, toleranceSemitone, (i) => scaleAt(i, range)),
             );
             break;
         }
@@ -1142,22 +1124,19 @@ export async function runEditOp(
                 const tolerance = Math.abs(
                     Number(data?.tolerance ?? data?.toleranceCents ?? 0) || 0,
                 );
-                const defaultValue = currentParamDefaultValue;
+                const grid = {
+                    defaultValue: currentParamDefaultValue,
+                    unit: quantizeUnit,
+                    tolerance,
+                };
                 // 均值量化是整体平移：delta 在 editSelection 内计算并捕获，
                 // 选区外按同一 delta 延拓（保持均值量化语义）。
                 let valueMeanDelta = 0;
                 await runSelectionEdit(
                     (vals) => {
-                        if (vals.length === 0) return vals;
-                        const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
-                        const stepCount = Math.round((avg - defaultValue) / quantizeUnit);
-                        const quantizedAvg = defaultValue + stepCount * quantizeUnit;
-                        valueMeanDelta = quantizedAvg - avg;
-                        return vals.map((v) => {
-                            const moved = v + valueMeanDelta;
-                            if (Math.abs(moved - v) <= tolerance) return v;
-                            return moved + (v > moved ? 1 : -1) * tolerance;
-                        });
+                        const result = meanQuantizeToGrid(vals, grid);
+                        if (result.delta !== null) valueMeanDelta = result.delta;
+                        return result.values;
                     },
                     { kind: "deltaAt", deltaAt: () => valueMeanDelta },
                 );
@@ -1179,25 +1158,19 @@ export async function runEditOp(
                     // pitch=0 视为未编辑，不参与均值；全部未浊时 delta=0，
                     // 结果与输入逐帧相同（相比旧的直接 return 会多一个
                     // 无变化的撤销点，无副作用，可接受）。
-                    const nonZero = vals.filter((v) => v !== 0);
-                    if (nonZero.length === 0) return vals.slice();
-                    const avg = nonZero.reduce((a, b) => a + b, 0) / nonZero.length;
-                    const midScale =
-                        fixedScale ??
-                        projectScaleAtSec(
-                            ((range.startFrame + Math.floor(vals.length / 2)) * fpMs) / 1000,
-                        ) ??
-                        "C";
-                    const quantizedAvg =
-                        unit === "semitone" ? snapToSemitone(avg) : snapToScale(avg, midScale);
-                    meanDelta = quantizedAvg - avg;
-                    return vals.map((v) => {
-                        if (v === 0) return 0;
-                        const moved = v + meanDelta;
-                        return Math.abs(moved - v) <= toleranceSemitone
-                            ? v
-                            : moved + (v - moved > 0 ? 1 : -1) * toleranceSemitone;
-                    });
+                    const result = meanQuantizePitch(
+                        vals,
+                        unit,
+                        toleranceSemitone,
+                        () =>
+                            fixedScale ??
+                            projectScaleAtSec(
+                                ((range.startFrame + Math.floor(vals.length / 2)) * fpMs) / 1000,
+                            ) ??
+                            "C",
+                    );
+                    if (result.delta !== null) meanDelta = result.delta;
+                    return result.values;
                 },
                 { kind: "deltaAt", deltaAt: () => meanDelta },
             );
