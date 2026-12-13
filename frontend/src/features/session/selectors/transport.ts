@@ -15,7 +15,7 @@ import type { SessionRoot } from "./sessionRoot";
  */
 export const TRANSPORT_ADVANCE_MAX_AGE_MS = 250;
 
-/** 判据的输入（`state.session.runtime` 的一个子集，便于单测）。 */
+/** 判据的输入（`state.transport.runtime` 的一个子集，便于单测）。 */
 export interface TransportAdvanceInput {
     isPlaying: boolean;
     positionAdvancing: boolean;
@@ -59,23 +59,25 @@ export const isTransportAdvancing = (runtime: TransportAdvanceInput): boolean =>
 };
 
 // Field selectors for the transport fields of the session slice.
-export const selectPlayheadSec = (state: SessionRoot) => state.session.playheadSec;
-export const selectPlayheadLocalAtMs = (state: SessionRoot) => state.session.playheadLocalAtMs;
-export const selectPlayheadSampledAtMs = (state: SessionRoot) => state.session.playheadSampledAtMs;
+export const selectPlayheadSec = (state: SessionRoot) => state.transport.playheadSec;
+export const selectPlayheadLocalAtMs = (state: SessionRoot) => state.transport.playheadLocalAtMs;
+export const selectPlayheadSampledAtMs = (state: SessionRoot) =>
+    state.transport.playheadSampledAtMs;
 export const selectPendingPlayheadRevealSec = (state: SessionRoot) =>
-    state.session.pendingPlayheadRevealSec;
-export const selectRuntime = (state: SessionRoot) => state.session.runtime;
-export const selectPlaybackClipId = (state: SessionRoot) => state.session.playbackClipId;
-export const selectPlaybackAnchorSec = (state: SessionRoot) => state.session.playbackAnchorSec;
-export const selectTransportEpoch = (state: SessionRoot) => state.session._transportEpoch;
+    state.transport.pendingPlayheadRevealSec;
+export const selectRuntime = (state: SessionRoot) => state.transport.runtime;
+export const selectPlaybackClipId = (state: SessionRoot) => state.transport.playbackClipId;
+export const selectPlaybackAnchorSec = (state: SessionRoot) => state.transport.playbackAnchorSec;
+export const selectTransportEpoch = (state: SessionRoot) => state.transport._transportEpoch;
 export const selectStopInterruptedPlayback = (state: SessionRoot) =>
-    state.session._stopInterruptedPlayback;
+    state.transport._stopInterruptedPlayback;
 export const selectPlaybackRenderingActive = (state: SessionRoot) =>
-    state.session.playbackRenderingActive;
+    state.transport.playbackRenderingActive;
 export const selectPlaybackRenderingTarget = (state: SessionRoot) =>
-    state.session.playbackRenderingTarget;
+    state.transport.playbackRenderingTarget;
 export const selectPlaybackBlockingRenderActive = (state: SessionRoot) =>
-    state.session.playbackBlockingRenderActive;
-export const selectPlaybackRateVersion = (state: SessionRoot) => state.session.playbackRateVersion;
+    state.transport.playbackBlockingRenderActive;
+export const selectPlaybackRateVersion = (state: SessionRoot) =>
+    state.transport.playbackRateVersion;
 
-export const selectIsPlaying = (state: SessionRoot) => state.session.runtime.isPlaying;
+export const selectIsPlaying = (state: SessionRoot) => state.transport.runtime.isPlaying;

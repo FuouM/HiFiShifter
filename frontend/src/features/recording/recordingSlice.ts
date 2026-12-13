@@ -10,7 +10,7 @@ import {
 } from "../../services/api/recording";
 import { webApi } from "../../services/webviewApi";
 import { playOriginal, stopAudioPlayback } from "../session/thunks/transportThunks";
-import { setPendingPlayheadReveal } from "../session/sessionSlice";
+import { setPendingPlayheadReveal } from "../session/slices/transportSlice";
 import { applyTimelinePayload } from "../session/sessionActions";
 import { selectPlayheadSec } from "../session/selectors/transport";
 

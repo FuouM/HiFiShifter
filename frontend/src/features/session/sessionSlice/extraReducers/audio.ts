@@ -206,8 +206,8 @@ export function registerAudio(builder: ActionReducerMapBuilder<SessionDrafts>) {
                 // 导入定位光标：thunk 以独立字段带回的导入起始位置
                 // （对应旧乐观路径 upsertImportedClip 的 playheadSec=startSec）。
                 if (typeof payload.playheadSec === "number") {
-                    if (intentPlayheadSec(state.session, payload.playheadSec)) {
-                        state.session.pendingPlayheadRevealSec = state.session.playheadSec;
+                    if (intentPlayheadSec(state.transport, payload.playheadSec)) {
+                        state.transport.pendingPlayheadRevealSec = state.transport.playheadSec;
                     }
                 }
                 if (payload.newClipIds && payload.newClipIds.length > 0) {
@@ -248,8 +248,8 @@ export function registerAudio(builder: ActionReducerMapBuilder<SessionDrafts>) {
                 applyTimelineStatePreservingPitchVisuals(state, payload.imported);
                 // 导入定位光标：thunk 以独立字段带回的导入起始位置。
                 if (typeof payload.playheadSec === "number") {
-                    if (intentPlayheadSec(state.session, payload.playheadSec)) {
-                        state.session.pendingPlayheadRevealSec = state.session.playheadSec;
+                    if (intentPlayheadSec(state.transport, payload.playheadSec)) {
+                        state.transport.pendingPlayheadRevealSec = state.transport.playheadSec;
                     }
                 }
                 if (payload.newClipIds && payload.newClipIds.length > 0) {
@@ -294,8 +294,8 @@ export function registerAudio(builder: ActionReducerMapBuilder<SessionDrafts>) {
                 applyTimelineStatePreservingPitchVisuals(state, payload.imported);
                 // 导入定位光标：thunk 以独立字段带回的导入起始位置。
                 if (typeof payload.playheadSec === "number") {
-                    if (intentPlayheadSec(state.session, payload.playheadSec)) {
-                        state.session.pendingPlayheadRevealSec = state.session.playheadSec;
+                    if (intentPlayheadSec(state.transport, payload.playheadSec)) {
+                        state.transport.pendingPlayheadRevealSec = state.transport.playheadSec;
                     }
                 }
                 if (payload.newClipIds && payload.newClipIds.length > 0) {
@@ -361,8 +361,8 @@ export function registerAudio(builder: ActionReducerMapBuilder<SessionDrafts>) {
             if (ok && payload.imported && payload.imported.tracks) {
                 applyTimelineStatePreservingPitchVisuals(state, payload.imported);
                 if (typeof payload.playheadSec === "number") {
-                    if (intentPlayheadSec(state.session, payload.playheadSec)) {
-                        state.session.pendingPlayheadRevealSec = state.session.playheadSec;
+                    if (intentPlayheadSec(state.transport, payload.playheadSec)) {
+                        state.transport.pendingPlayheadRevealSec = state.transport.playheadSec;
                     }
                 }
                 if (payload.newClipIds && payload.newClipIds.length > 0) {
@@ -422,8 +422,8 @@ export function registerAudio(builder: ActionReducerMapBuilder<SessionDrafts>) {
                 applyTimelineStatePreservingPitchVisuals(state, payload.imported);
                 // 导入定位光标：thunk 以独立字段带回的导入起始位置。
                 if (typeof payload.playheadSec === "number") {
-                    if (intentPlayheadSec(state.session, payload.playheadSec)) {
-                        state.session.pendingPlayheadRevealSec = state.session.playheadSec;
+                    if (intentPlayheadSec(state.transport, payload.playheadSec)) {
+                        state.transport.pendingPlayheadRevealSec = state.transport.playheadSec;
                     }
                 }
                 if (payload.newClipIds && payload.newClipIds.length > 0) {
@@ -609,8 +609,8 @@ export function registerAudio(builder: ActionReducerMapBuilder<SessionDrafts>) {
                     typeof payload.pasteEndSec === "number" &&
                     Number.isFinite(payload.pasteEndSec)
                 ) {
-                    if (intentPlayheadSec(state.session, payload.pasteEndSec)) {
-                        state.session.pendingPlayheadRevealSec = state.session.playheadSec;
+                    if (intentPlayheadSec(state.transport, payload.pasteEndSec)) {
+                        state.transport.pendingPlayheadRevealSec = state.transport.playheadSec;
                     }
                 }
             }
@@ -651,8 +651,8 @@ export function registerAudio(builder: ActionReducerMapBuilder<SessionDrafts>) {
                     typeof payload.pasteEndSec === "number" &&
                     Number.isFinite(payload.pasteEndSec)
                 ) {
-                    if (intentPlayheadSec(state.session, payload.pasteEndSec)) {
-                        state.session.pendingPlayheadRevealSec = state.session.playheadSec;
+                    if (intentPlayheadSec(state.transport, payload.pasteEndSec)) {
+                        state.transport.pendingPlayheadRevealSec = state.transport.playheadSec;
                     }
                 }
             }

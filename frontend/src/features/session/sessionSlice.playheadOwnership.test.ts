@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, expect, test } from "vitest";
 
-import { setPlayheadSec } from "./sessionSlice";
+import { setPlayheadSec } from "./slices/transportSlice";
 import { pasteTimelineClipboardRemote } from "./thunks/timelineThunks";
 import { seekPlayhead } from "./thunks/transportThunks";
 import { reduceSession, type SessionFixture } from "../../test/sessionFixture";

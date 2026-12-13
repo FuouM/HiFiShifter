@@ -3,7 +3,7 @@ import React from "react";
 import { useCaptureReveal } from "./useCaptureReveal";
 import { createTimelineAxis, playheadLineLeftPx } from "../../renderKernel/timelineAxis";
 import { computeFocusCursorScrollLeft } from "../../../../utils/autoFollowScroll";
-import { setPendingPlayheadReveal } from "../../../../features/session/sessionSlice";
+import { setPendingPlayheadReveal } from "../../../../features/session/slices/transportSlice";
 import type { TimelineKernelHost } from "../kernel/host/timelineKernelHost";
 import type { useTimelineState } from "./useTimelineState";
 import type { TimelineSessionSlice } from "./timelineSessionSelectors";

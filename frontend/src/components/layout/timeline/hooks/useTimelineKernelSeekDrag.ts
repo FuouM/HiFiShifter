@@ -12,10 +12,10 @@ import {
     selectTrackRemote,
     seekPlayhead,
     setClipsStateBulkRemote,
-    setPlayheadSec,
     moveClipStart,
     moveClipTrack,
 } from "../../../../features/session/sessionSlice";
+import { setPlayheadSec } from "../../../../features/session/slices/transportSlice";
 import { checkpointHistory, setClipSourceRange } from "../../../../features/session/sessionActions";
 import { selectTimelineLiveSession, type TimelineSessionSlice } from "./timelineSessionSelectors";
 import { batch } from "react-redux";

@@ -7,6 +7,7 @@ import type { ParamEditorPrefsState } from "../slices/paramEditorPrefsSlice";
 import type { AppPrefsState } from "../slices/appPrefsSlice";
 import type { FileBrowserState } from "../../fileBrowser/fileBrowserSlice";
 import type { SelectionState } from "../slices/selectionSlice";
+import type { TransportState } from "../slices/transportSlice";
 
 /**
  * The part of the root state that session selectors read. `RootState` satisfies it;
@@ -21,6 +22,7 @@ export interface SessionRoot {
     appPrefs: AppPrefsState;
     fileBrowser: FileBrowserState;
     selection: SelectionState;
+    transport: TransportState;
 }
 
 type FieldSelectors = Record<string, (state: SessionRoot) => unknown>;

@@ -26,7 +26,7 @@
 import { describe, expect, test } from "vitest";
 
 import dockReducer, { saveDockPreset } from "../dock/dockSlice";
-import { setPlayheadSec } from "./sessionSlice";
+import { setPlayheadSec } from "./slices/transportSlice";
 import { transportPushed, type TransportSample } from "./sessionSlice/extraReducers/transport";
 import { reduceSession } from "../../test/sessionFixture";
 

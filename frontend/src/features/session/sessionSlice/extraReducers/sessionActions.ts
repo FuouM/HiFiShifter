@@ -113,8 +113,8 @@ export function registerSessionActions(builder: ActionReducerMapBuilder<SessionD
                     take.playbackRate = mirrored;
                 }
             }
-            state.session.playbackRateVersion =
-                (Number(state.session.playbackRateVersion) || 0) + 1;
+            state.transport.playbackRateVersion =
+                (Number(state.transport.playbackRateVersion) || 0) + 1;
         })
         .addCase(setClipSourceRange, (state, action) => {
             const clip = state.session.clips.find((entry) => entry.id === action.payload.clipId);

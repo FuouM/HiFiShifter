@@ -13,8 +13,8 @@ import {
     removeClipsRemote,
     seekPlayhead,
     selectTrackRemote,
-    setPlayheadSec,
 } from "../../../../features/session/sessionSlice";
+import { setPlayheadSec } from "../../../../features/session/slices/transportSlice";
 import { setSelectedClipPreservingTrack } from "../../../../features/session/slices/selectionSlice";
 import { setSelectedClip } from "../../../../features/session/sessionActions";
 import { getActiveSurface } from "../../../../features/uiFocus/focusSurface";

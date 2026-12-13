@@ -78,13 +78,13 @@ export function registerTrack(builder: ActionReducerMapBuilder<SessionDrafts>) {
                 return;
             }
             // 保留当前播放头位置，避免 mute/solo 操作时播放头跳变
-            const currentPlayheadSec = state.session.playheadSec;
+            const currentPlayheadSec = state.transport.playheadSec;
             // 保留 paramsEpoch 和 clipPitchCurves，避免触发钢琴窗音高曲线重新渲染
             const currentParamsEpoch = state.session.paramsEpoch;
             // 浅拷贝快照：restoreClipPitchCurves 需遍历原始条目重建 map。
             const currentClipPitchCurves = { ...state.session.clipPitchCurves };
             applyTimelineTracksOnly(state, payload);
-            state.session.playheadSec = currentPlayheadSec;
+            state.transport.playheadSec = currentPlayheadSec;
             state.session.paramsEpoch = currentParamsEpoch;
             restoreClipPitchCurves(state.session, currentClipPitchCurves);
         })
@@ -139,13 +139,13 @@ export function registerTrack(builder: ActionReducerMapBuilder<SessionDrafts>) {
             // **后端**的事实（`SeekIntent` 窗口，见 `render/transport.rs`）。前端
             // 替权威猜"再压多久"只会在命令回执早于宿主落地时把旧读数放进来 ——
             // 那正是"跳过去又跳回来"。多一个在途 id 只会多一处会漂移的状态。
-            state.session._transportEpoch = (Number(state.session._transportEpoch) || 0) + 1;
+            state.transport._transportEpoch = (Number(state.transport._transportEpoch) || 0) + 1;
         })
         .addCase(seekPlayhead.rejected, (state) => {
-            state.session._transportEpoch += 1;
+            state.transport._transportEpoch += 1;
         })
         .addCase(seekPlayhead.fulfilled, (state, action) => {
-            state.session._transportEpoch += 1;
+            state.transport._transportEpoch += 1;
             const payload = action.payload as {
                 ok?: boolean;
                 playhead_sec?: number;
@@ -164,16 +164,16 @@ export function registerTrack(builder: ActionReducerMapBuilder<SessionDrafts>) {
             // 会把光标从新位置拖回旧位置。
             const EPS = 0.001;
             if (
-                Math.abs(state.session.playheadSec - requestedSec) <= EPS &&
+                Math.abs(state.transport.playheadSec - requestedSec) <= EPS &&
                 Math.abs(backendSec - requestedSec) > EPS &&
                 !isPluginMode()
             ) {
                 // 后端对位置做了修正（如 clamp），采纳后端值
-                state.session.playheadSec = Math.max(0, backendSec);
+                state.transport.playheadSec = Math.max(0, backendSec);
             }
             // 否则保持前端已同步设好的 state.playheadSec，不再覆盖
-            if (state.session.runtime.isPlaying) {
-                state.session.playbackAnchorSec = state.session.playheadSec;
+            if (state.transport.runtime.isPlaying) {
+                state.transport.playbackAnchorSec = state.transport.playheadSec;
             }
             if (payload.tracks && payload.clips) {
                 // 传输 / Tempo 路径不是手势驱动的编辑：它们各有自己的乱序守卫，
@@ -233,7 +233,7 @@ export function registerTrack(builder: ActionReducerMapBuilder<SessionDrafts>) {
             if (!payload.ok) {
                 return;
             }
-            const currentPlayheadSec = state.session.playheadSec;
+            const currentPlayheadSec = state.transport.playheadSec;
             applyTimelineTracksOnly(state, payload);
             // applySelectedClip: false（点击轨道空白切轨）时不得恢复后端
             // 记住的 selected_clip_id —— 否则异步 fulfilled 会把刚完成的
@@ -243,7 +243,7 @@ export function registerTrack(builder: ActionReducerMapBuilder<SessionDrafts>) {
             if (applySelectedClip && payload.selected_clip_id !== undefined) {
                 state.selection.selectedClipId = payload.selected_clip_id;
             }
-            state.session.playheadSec = currentPlayheadSec;
+            state.transport.playheadSec = currentPlayheadSec;
         })
 
         .addCase(setProjectLengthRemote.pending, (state, action) => {

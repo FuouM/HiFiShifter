@@ -75,7 +75,7 @@ export function registerHistory(builder: ActionReducerMapBuilder<SessionDrafts>)
                 preserveProjectNotes: false,
                 // 启动同步采纳后端播放头；播放中的回滚式重取（如 Tempo Map
                 // 提交失败）保留本地播放头，避免跳回旧的起始位置。
-                adoptPlayhead: !isPluginMode() && !state.session.runtime.isPlaying,
+                adoptPlayhead: !isPluginMode() && !state.transport.runtime.isPlaying,
             });
         })
 
@@ -135,20 +135,20 @@ export function registerHistory(builder: ActionReducerMapBuilder<SessionDrafts>)
             // 在视觉之外的位置（视觉编辑点 ≠ 实际编辑点）。
             // 播放中例外：光标归传输层（音频时钟）所有，检查点值停留在
             // 本次播放的起始位置已过期，且轮询会持续覆写，不做本地改写。
-            const prevPlayheadSec = state.session.playheadSec;
+            const prevPlayheadSec = state.transport.playheadSec;
             applyTimelineState(state, payload, {
                 force: true,
                 preserveProjectNotes: false,
-                adoptPlayhead: !state.session.runtime.isPlaying,
+                adoptPlayhead: !state.transport.runtime.isPlaying,
             });
             // 光标随回退真实挪动时登记"聚焦播放光标"：离屏时由
             // TimelinePanel 的 useLayoutEffect 滚动到可见（画面内不扰动），
             // 保证用户看得到回退后的实际操作点。
             if (
-                !state.session.runtime.isPlaying &&
-                Math.abs(state.session.playheadSec - prevPlayheadSec) > PLAYHEAD_MOVE_EPS_SEC
+                !state.transport.runtime.isPlaying &&
+                Math.abs(state.transport.playheadSec - prevPlayheadSec) > PLAYHEAD_MOVE_EPS_SEC
             ) {
-                state.session.pendingPlayheadRevealSec = state.session.playheadSec;
+                state.transport.pendingPlayheadRevealSec = state.transport.playheadSec;
             }
         })
 
@@ -200,17 +200,17 @@ export function registerHistory(builder: ActionReducerMapBuilder<SessionDrafts>)
             // playhead_sec 是该状态（被撤销暂存时）的光标位置，即重做后
             // 后端的实际操作点 —— 采纳它，视觉光标与实际编辑点保持一致。
             // 播放中例外同 undoRemote.fulfilled：光标归传输层所有。
-            const prevPlayheadSec = state.session.playheadSec;
+            const prevPlayheadSec = state.transport.playheadSec;
             applyTimelineState(state, payload, {
                 force: true,
                 preserveProjectNotes: false,
-                adoptPlayhead: !state.session.runtime.isPlaying,
+                adoptPlayhead: !state.transport.runtime.isPlaying,
             });
             if (
-                !state.session.runtime.isPlaying &&
-                Math.abs(state.session.playheadSec - prevPlayheadSec) > PLAYHEAD_MOVE_EPS_SEC
+                !state.transport.runtime.isPlaying &&
+                Math.abs(state.transport.playheadSec - prevPlayheadSec) > PLAYHEAD_MOVE_EPS_SEC
             ) {
-                state.session.pendingPlayheadRevealSec = state.session.playheadSec;
+                state.transport.pendingPlayheadRevealSec = state.transport.playheadSec;
             }
         })
 
@@ -258,17 +258,17 @@ export function registerHistory(builder: ActionReducerMapBuilder<SessionDrafts>)
             applyParamSelectionRestoreFromPayload(state.selection, payload);
             // 与撤销/重做一致：快照携带的 playhead_sec 即该状态形成时的
             // 光标位置（该状态下的实际操作点），播放中由传输层所有。
-            const prevPlayheadSec = state.session.playheadSec;
+            const prevPlayheadSec = state.transport.playheadSec;
             applyTimelineState(state, payload, {
                 force: true,
                 preserveProjectNotes: false,
-                adoptPlayhead: !state.session.runtime.isPlaying,
+                adoptPlayhead: !state.transport.runtime.isPlaying,
             });
             if (
-                !state.session.runtime.isPlaying &&
-                Math.abs(state.session.playheadSec - prevPlayheadSec) > PLAYHEAD_MOVE_EPS_SEC
+                !state.transport.runtime.isPlaying &&
+                Math.abs(state.transport.playheadSec - prevPlayheadSec) > PLAYHEAD_MOVE_EPS_SEC
             ) {
-                state.session.pendingPlayheadRevealSec = state.session.playheadSec;
+                state.transport.pendingPlayheadRevealSec = state.transport.playheadSec;
             }
         })
 

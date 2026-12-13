@@ -64,14 +64,14 @@ export function registerProject(builder: ActionReducerMapBuilder<SessionDrafts>)
             }
 
             // 保留播放头位置和音高曲线，避免 UI 跳变
-            const currentPlayheadSec = state.session.playheadSec;
+            const currentPlayheadSec = state.transport.playheadSec;
             const currentParamsEpoch = state.session.paramsEpoch;
             // 浅拷贝快照：draft 代理会被 applyTimelineState 的 prune 透过修改（见 applyTimelineStatePreservingPitchVisuals）
             const currentClipPitchCurves = { ...state.session.clipPitchCurves };
 
             if (payload?.ok && payload?.timeline?.ok) {
                 applyTimelineState(state, payload.timeline as TimelineState, { force: true });
-                state.session.playheadSec = currentPlayheadSec;
+                state.transport.playheadSec = currentPlayheadSec;
                 state.session.paramsEpoch = currentParamsEpoch;
                 restoreClipPitchCurves(state.session, currentClipPitchCurves);
                 state.jobs.status = "Project saved";
@@ -80,7 +80,7 @@ export function registerProject(builder: ActionReducerMapBuilder<SessionDrafts>)
 
             if (payload?.ok && payload?.tracks && payload?.clips) {
                 applyTimelineState(state, payload as TimelineState, { force: true });
-                state.session.playheadSec = currentPlayheadSec;
+                state.transport.playheadSec = currentPlayheadSec;
                 state.session.paramsEpoch = currentParamsEpoch;
                 restoreClipPitchCurves(state.session, currentClipPitchCurves);
                 state.jobs.status = "Project saved";
@@ -127,14 +127,14 @@ export function registerProject(builder: ActionReducerMapBuilder<SessionDrafts>)
             }
 
             // 保留播放头位置和音高曲线，避免 UI 跳变
-            const currentPlayheadSec = state.session.playheadSec;
+            const currentPlayheadSec = state.transport.playheadSec;
             const currentParamsEpoch = state.session.paramsEpoch;
             // 浅拷贝快照：draft 代理会被 applyTimelineState 的 prune 透过修改（见 applyTimelineStatePreservingPitchVisuals）
             const currentClipPitchCurves = { ...state.session.clipPitchCurves };
 
             if (payload?.ok && payload?.timeline?.ok) {
                 applyTimelineState(state, payload.timeline as TimelineState, { force: true });
-                state.session.playheadSec = currentPlayheadSec;
+                state.transport.playheadSec = currentPlayheadSec;
                 state.session.paramsEpoch = currentParamsEpoch;
                 restoreClipPitchCurves(state.session, currentClipPitchCurves);
                 state.jobs.status = "Project saved";
@@ -143,7 +143,7 @@ export function registerProject(builder: ActionReducerMapBuilder<SessionDrafts>)
 
             if (payload?.ok && payload?.tracks && payload?.clips) {
                 applyTimelineState(state, payload as TimelineState, { force: true });
-                state.session.playheadSec = currentPlayheadSec;
+                state.transport.playheadSec = currentPlayheadSec;
                 state.session.paramsEpoch = currentParamsEpoch;
                 restoreClipPitchCurves(state.session, currentClipPitchCurves);
                 state.jobs.status = "Project saved";
@@ -191,14 +191,14 @@ export function registerProject(builder: ActionReducerMapBuilder<SessionDrafts>)
             }
 
             // 保留播放头位置和音高曲线，避免 UI 跳变
-            const currentPlayheadSec = state.session.playheadSec;
+            const currentPlayheadSec = state.transport.playheadSec;
             const currentParamsEpoch = state.session.paramsEpoch;
             // 浅拷贝快照：draft 代理会被 applyTimelineState 的 prune 透过修改（见 applyTimelineStatePreservingPitchVisuals）
             const currentClipPitchCurves = { ...state.session.clipPitchCurves };
 
             if (payload?.ok && payload?.timeline?.ok) {
                 applyTimelineState(state, payload.timeline as TimelineState, { force: true });
-                state.session.playheadSec = currentPlayheadSec;
+                state.transport.playheadSec = currentPlayheadSec;
                 state.session.paramsEpoch = currentParamsEpoch;
                 restoreClipPitchCurves(state.session, currentClipPitchCurves);
                 state.jobs.status = "Project saved";
@@ -207,7 +207,7 @@ export function registerProject(builder: ActionReducerMapBuilder<SessionDrafts>)
 
             if (payload?.ok && payload?.tracks && payload?.clips) {
                 applyTimelineState(state, payload as TimelineState, { force: true });
-                state.session.playheadSec = currentPlayheadSec;
+                state.transport.playheadSec = currentPlayheadSec;
                 state.session.paramsEpoch = currentParamsEpoch;
                 restoreClipPitchCurves(state.session, currentClipPitchCurves);
                 state.jobs.status = "Project saved";

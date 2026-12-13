@@ -13,7 +13,6 @@ import { markProjectDirty } from "./sessionDirtyState";
 import type { ClipColor } from "./sessionSlice/types";
 import type { ProjectSaveFormat } from "../../services/api/project";
 import { applyHistoryDepths } from "./sessionSlice/history";
-import { intentPlayheadSec } from "./sessionSlice/playheadIntent";
 import { MAX_TRACK_VOLUME } from "./sessionSlice/settings";
 import { clamp, normalizeClipColor } from "./sessionSlice/helpersCore";
 import { applyHostFadeAxesPreviewToClip } from "./fadeAxesPreview";
@@ -262,23 +261,6 @@ const sessionSlice = createSlice({
                 state._silencePreviewRequestId = null;
             }
         },
-        /** 镜像后端 `playback_rendering_state` 事件的 active/target（进度走 App 本地状态）。
-         *  `blocking` 为阻塞式前台预渲染（target="original"）的独立镜像；缺省时按
-         *  active+target 推导（测试夹具与旧调用方的兼容路径）。 */
-        setPlaybackRenderingState(
-            state,
-            action: PayloadAction<{
-                active: boolean;
-                target: string | null;
-                blocking?: boolean;
-            }>,
-        ) {
-            state.playbackRenderingActive = action.payload.active;
-            state.playbackRenderingTarget = action.payload.target;
-            state.playbackBlockingRenderActive =
-                action.payload.blocking ??
-                (action.payload.active && action.payload.target === "original");
-        },
         toggleGroupDisabledLocal(state, action: PayloadAction<string>) {
             const idx = state.disabledGroupIds.indexOf(action.payload);
             if (idx >= 0) {
@@ -290,29 +272,6 @@ const sessionSlice = createSlice({
         /** 切换 pan 纵轴方向；其它参数静默忽略。 */
         setProjectLastSaveFormat(state, action: PayloadAction<ProjectSaveFormat>) {
             state.project.lastSaveFormat = action.payload;
-        },
-        setPlayheadSec: {
-            reducer(state, action: PayloadAction<{ sec: number; atMs: number }>) {
-                // 【为什么这里是全仓的单一闸门】乐观写播放光标只有这一个入口，而"跳转"
-                // 在非 ARA 宿主里必然失败（`set_transport` 需要 ARA 播放请求）。闸在
-                // 入口上，十几处"先写乐观值再打后端"的调用点就一起被覆盖 —— 否则每一处
-                // 都要自己判一次，而漏掉任何一处都会重现"先跳过去再跳回来"。
-                if (!intentPlayheadSec(state, action.payload.sec)) return;
-                state.playheadLocalAtMs = action.payload.atMs;
-            },
-            // 【为什么时间戳走 `prepare`】reducer 必须纯：卫星窗口会重放广播动作
-            // （detachBridge），"同一 action 对象必须得到同一新状态"。此前在 reducer
-            // 里读时钟，两个窗口为同一条跳转算出不同的避让窗口。墙钟（而非
-            // performance.now()）是因为它跨窗口可比 —— 比较对象是轮询采样携带的
-            // 到达时刻（见 transport.ts 的 localWriteRecent），两者必须同一时间基
-            // （与 saveDockPreset 的 createdAtMs 同一模式）。
-            prepare(sec: number) {
-                return { payload: { sec, atMs: Date.now() } };
-            },
-        },
-        /** 设置/清除待执行的“聚焦播放光标”请求（见 pendingPlayheadRevealSec 注释）。 */
-        setPendingPlayheadReveal(state, action: PayloadAction<number | null>) {
-            state.pendingPlayheadRevealSec = action.payload;
         },
         setAudioPath(state, action: PayloadAction<string>) {
             state.audioPath = action.payload;
@@ -533,9 +492,6 @@ export const {
     setGrid,
     setTempoMap,
     setProjectLastSaveFormat,
-    setPlayheadSec,
-    setPlaybackRenderingState,
-    setPendingPlayheadReveal,
     setAudioPath,
     setProjectNotesMarkdown,
     setSilencePreview,

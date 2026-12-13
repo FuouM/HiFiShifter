@@ -336,9 +336,9 @@ export function applyTimelineStatePreservingPlayhead(
     state: SessionDrafts,
     timeline: TimelineState,
 ): void {
-    const playheadSec = state.session.playheadSec;
+    const playheadSec = state.transport.playheadSec;
     applyTimelineState(state, timeline, { force: true });
-    state.session.playheadSec = Math.max(0, Number(playheadSec ?? 0) || 0);
+    state.transport.playheadSec = Math.max(0, Number(playheadSec ?? 0) || 0);
 }
 
 // ── Take 乐观切换的回滚支持 ─────────────────────────────────────────────

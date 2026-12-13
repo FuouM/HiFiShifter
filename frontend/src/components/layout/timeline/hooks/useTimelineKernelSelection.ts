@@ -10,9 +10,9 @@ import { requestOpenFadeContextMenu, type FadeContextMenuRequest } from "../fade
 import {
     selectTrackRemote,
     seekPlayhead,
-    setPlayheadSec,
     selectClipRemote,
 } from "../../../../features/session/sessionSlice";
+import { setPlayheadSec } from "../../../../features/session/slices/transportSlice";
 import { openClipFormantToolWindow } from "../../../../features/session/slices/paramEditorPrefsSlice";
 import type { TimelineSessionSlice } from "./timelineSessionSelectors";
 import type { useTimelineClipActions } from "./useTimelineClipActions";

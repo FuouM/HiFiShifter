@@ -3,7 +3,7 @@ import { test } from "vitest";
 /* eslint-disable @typescript-eslint/no-explicit-any -- 测试夹具：
    reducer 初始化 action 与全量时间线载荷无法在不使用 any 的情况下构造 */
 
-import { setPlaybackRenderingState } from "./sessionSlice.ts";
+import { setPlaybackRenderingState } from "./slices/transportSlice";
 import { moveClipRemote } from "./thunks/timelineThunks.ts";
 import { undoRemote, redoRemote } from "./thunks/projectThunks.ts";
 import { playOriginal, stopAudioPlayback, syncPlaybackState } from "./thunks/transportThunks.ts";

@@ -4,7 +4,8 @@
  */
 
 import type { ParamSelection } from "../../paramSelection";
-import { seekPlayhead, setPlayheadSec } from "../../../../../features/session/sessionSlice";
+import { seekPlayhead } from "../../../../../features/session/sessionSlice";
+import { setPlayheadSec } from "../../../../../features/session/slices/transportSlice";
 import { normalizeSelection } from "../../paramSelection";
 import { expandParamBlockSelection, paramBlockLogicalFrameRanges } from "../../paramBlockSelection";
 import { resolveBlockAnchor } from "../../paramBlockSelectionGesture";

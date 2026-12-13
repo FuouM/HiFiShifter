@@ -1,5 +1,6 @@
 import { startPointerGesture, type PointerGesture } from "./pointerGesture";
-import { seekPlayhead, setPlayheadSec } from "../../../../features/session/sessionSlice";
+import { seekPlayhead } from "../../../../features/session/sessionSlice";
+import { setPlayheadSec } from "../../../../features/session/slices/transportSlice";
 import {
     isEraserButton,
     isStylusLike,

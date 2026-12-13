@@ -73,13 +73,13 @@ export function registerRuntime(builder: ActionReducerMapBuilder<SessionDrafts>)
                     gpu_backend?: string;
                 };
                 const nextIsPlaying = payload.is_playing ?? false;
-                if (nextIsPlaying !== state.session.runtime.isPlaying) {
+                if (nextIsPlaying !== state.transport.runtime.isPlaying) {
                     // 播放状态被权威刷新翻转时推进传输纪元，使在途播放轮询
                     // 的迟到响应（采样于翻转前的另一侧）被丢弃。
-                    state.session._transportEpoch =
-                        (Number(state.session._transportEpoch) || 0) + 1;
+                    state.transport._transportEpoch =
+                        (Number(state.transport._transportEpoch) || 0) + 1;
                 }
-                state.session.runtime = {
+                state.transport.runtime = {
                     device: payload.device,
                     modelLoaded: payload.model_loaded,
                     audioLoaded: payload.audio_loaded,
@@ -87,18 +87,18 @@ export function registerRuntime(builder: ActionReducerMapBuilder<SessionDrafts>)
                     isPlaying: nextIsPlaying,
                     playbackWaitingForRender: false,
                     playbackTarget: payload.playback_target ?? null,
-                    playbackPositionSec: state.session.runtime.playbackPositionSec,
-                    positionAdvancing: state.session.runtime.positionAdvancing,
+                    playbackPositionSec: state.transport.runtime.playbackPositionSec,
+                    positionAdvancing: state.transport.runtime.positionAdvancing,
                     // 【这两项必须跟着走】整份替换 `runtime` 时漏掉它们会让"读数有多旧"
                     // 与乱序判据一起归零：前者会让停播后的光标重新按 1x 外推，后者会
                     // 让已经丢过的旧读数重新被采纳。
-                    positionAgeMs: state.session.runtime.positionAgeMs,
-                    transportSource: state.session.runtime.transportSource,
-                    lastTransportSeq: state.session.runtime.lastTransportSeq,
-                    playbackDurationSec: state.session.runtime.playbackDurationSec,
+                    positionAgeMs: state.transport.runtime.positionAgeMs,
+                    transportSource: state.transport.runtime.transportSource,
+                    lastTransportSeq: state.transport.runtime.lastTransportSeq,
+                    playbackDurationSec: state.transport.runtime.playbackDurationSec,
                     // 整份替换这个子对象时必须显式带上它，否则"宿主受控"这条读数
                     // 会被一次设备刷新静默清成 false（轮询节奏随之退回 400 ms）。
-                    hostAuthoritative: state.session.runtime.hostAuthoritative,
+                    hostAuthoritative: state.transport.runtime.hostAuthoritative,
                     gpuBackend: payload.gpu_backend ?? "",
                 };
                 if (payload.timeline) {

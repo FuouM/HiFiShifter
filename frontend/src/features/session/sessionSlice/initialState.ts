@@ -10,22 +10,8 @@ export const initialState: SessionState = {
     disabledGroupIds: [],
     _silencePreviewRequestId: null,
     silencePreviewSegments: null,
-    playbackRenderingActive: false,
-    playbackRenderingTarget: null,
-    playbackBlockingRenderActive: false,
 
     paramsEpoch: 0,
-    playbackRateVersion: 0,
-
-    playheadSec: 0,
-    // 【为什么不是 0】这个字段是"本地最后一次写光标的时刻"（performance.now() 的毫秒数），
-    // 停止态采样用它判断"用户刚拖过/刚 seek 过"，300 ms 内不改写光标。初值 0 会让
-    // **进程启动后的前 300 ms** 一律被当成"刚写过"：宿主在启动时给的定位被静默丢掉，
-    // 而这段窗口恰好是测试与首帧最容易落进去的地方（CI 上这条用例因此稳定失败）。
-    // 负无穷表示"从来没有写过"，差值恒为正无穷，判据只在真的写过之后才成立。
-    playheadLocalAtMs: Number.NEGATIVE_INFINITY,
-    playheadSampledAtMs: 0,
-    pendingPlayheadRevealSec: null,
     tracks: [
         {
             id: "track_main",
@@ -54,26 +40,6 @@ export const initialState: SessionState = {
 
     audioPath: "",
     outputPath: "outputs/webview_synth.wav",
-    playbackClipId: null,
-    playbackAnchorSec: 0,
-
-    runtime: {
-        device: "unknown",
-        modelLoaded: false,
-        audioLoaded: false,
-        hasSynthesized: false,
-        isPlaying: false,
-        playbackWaitingForRender: false,
-        playbackTarget: null,
-        playbackPositionSec: 0,
-        positionAdvancing: false,
-        playbackDurationSec: 0,
-        hostAuthoritative: false,
-        positionAgeMs: null,
-        transportSource: "stale",
-        lastTransportSeq: 0,
-        gpuBackend: "",
-    },
 
     selectedTrackSummary: {
         trackId: null,
@@ -113,6 +79,4 @@ export const initialState: SessionState = {
     _gestureKind: null,
     _gestureBaseRevision: -1,
     _deferredSnapshot: null,
-    _transportEpoch: 0,
-    _stopInterruptedPlayback: false,
 };

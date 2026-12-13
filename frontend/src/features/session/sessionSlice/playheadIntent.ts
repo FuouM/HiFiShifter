@@ -1,5 +1,5 @@
 import { playheadIsHostOwned } from "../../../services/hostCapabilities";
-import type { SessionState } from "./types";
+import type { TransportState } from "../slices/transportSlice";
 
 /**
  * 用户意图：把播放光标放到 `sec`。返回是否真的写了。
@@ -16,7 +16,7 @@ import type { SessionState } from "./types";
  * （`applyTimelineState`）、以及"保留原值"式的回写（tracks-only 刷新、take 投影）。
  * 它们写的是**事实**，不是意图 —— 闸住它们会让界面与宿主分叉。
  */
-export function intentPlayheadSec(state: SessionState, sec: number): boolean {
+export function intentPlayheadSec(state: TransportState, sec: number): boolean {
     if (playheadIsHostOwned()) return false;
     state.playheadSec = Math.max(0, sec);
     return true;

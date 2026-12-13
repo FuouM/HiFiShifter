@@ -98,8 +98,8 @@ export function registerTimelineEdits(builder: ActionReducerMapBuilder<SessionDr
             // useLayoutEffect 依据 pendingPlayheadRevealSec 执行，
             // 避免在工程全长扩充前被旧滚动上限钳制。
             if (typeof payload.pasteEndSec === "number" && Number.isFinite(payload.pasteEndSec)) {
-                if (intentPlayheadSec(state.session, payload.pasteEndSec)) {
-                    state.session.pendingPlayheadRevealSec = state.session.playheadSec;
+                if (intentPlayheadSec(state.transport, payload.pasteEndSec)) {
+                    state.transport.pendingPlayheadRevealSec = state.transport.playheadSec;
                 }
             }
             state.jobs.status = "Timeline clipboard pasted";

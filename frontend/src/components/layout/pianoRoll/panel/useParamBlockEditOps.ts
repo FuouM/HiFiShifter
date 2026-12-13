@@ -7,11 +7,8 @@ import { useCallback, type Dispatch, type RefObject, type SetStateAction } from 
 import type { SelectionState } from "../../../../features/session/slices/selectionSlice";
 import type { TimelinePrefsState } from "../../../../features/session/slices/timelinePrefsSlice";
 import { useAppStore } from "../../../../app/hooks";
-import {
-    markProjectEdited,
-    seekPlayhead,
-    setPlayheadSec,
-} from "../../../../features/session/sessionSlice";
+import { markProjectEdited, seekPlayhead } from "../../../../features/session/sessionSlice";
+import { setPlayheadSec } from "../../../../features/session/slices/transportSlice";
 import type { SessionState } from "../../../../features/session/sessionSlice";
 import { timelineApi } from "../../../../services/api";
 import { frontendLog } from "../../../../services/frontendLog";

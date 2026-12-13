@@ -3,7 +3,8 @@
  * to size) or start a range selection.
  */
 
-import { seekPlayhead, setPlayheadSec } from "../../../../../features/session/sessionSlice";
+import { seekPlayhead } from "../../../../../features/session/sessionSlice";
+import { setPlayheadSec } from "../../../../../features/session/slices/transportSlice";
 import {
     firstBinding,
     isModifierActive,

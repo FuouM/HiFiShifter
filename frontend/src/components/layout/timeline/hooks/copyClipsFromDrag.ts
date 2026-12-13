@@ -14,8 +14,8 @@ import {
     duplicateClipsBulkRemote,
     selectClipRemote,
     seekPlayhead,
-    setPlayheadSec,
 } from "../../../../features/session/sessionSlice";
+import { setPlayheadSec } from "../../../../features/session/slices/transportSlice";
 import { checkpointHistory } from "../../../../features/session/sessionActions";
 import { webApi } from "../../../../services/webviewApi";
 import {

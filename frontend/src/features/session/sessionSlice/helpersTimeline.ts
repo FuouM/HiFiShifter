@@ -292,7 +292,7 @@ export function applyTimelineState(
     // 工程生命周期载入流程才采纳。需要移动光标的操作（如粘贴跳转
     // pasteEndSec）在本函数之后显式设置，不受影响。
     if (opts?.adoptPlayhead) {
-        state.session.playheadSec = Math.max(0, Number(timeline.playhead_sec ?? 0));
+        state.transport.playheadSec = Math.max(0, Number(timeline.playhead_sec ?? 0));
     }
     state.session.projectSec = Math.max(
         4,
@@ -518,7 +518,7 @@ export function upsertImportedClip(
     });
     state.selection.selectedClipId = newClipId;
     // 新建片段的落点也是**意图**：宿主拥有光标时，插件不能把光标搬到这里。
-    intentPlayheadSec(state.session, startSec);
+    intentPlayheadSec(state.transport, startSec);
     state.session.clipPitchRanges[newClipId] = meta?.pitchRange ?? {
         min: -24,
         max: 24,

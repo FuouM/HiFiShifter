@@ -17,7 +17,7 @@ import { Provider } from "react-redux";
 import { configureStore } from "@reduxjs/toolkit";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import { setPlaybackRenderingState } from "../../features/session/sessionSlice";
+import { setPlaybackRenderingState } from "../../features/session/slices/transportSlice";
 import { I18nProvider } from "../../i18n/I18nProvider";
 import { enUS } from "../../i18n/en-US";
 import { AppThemeProvider } from "../../theme/AppThemeProvider";

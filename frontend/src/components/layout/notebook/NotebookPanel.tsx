@@ -22,9 +22,9 @@ import {
 import {
     redoRemote,
     setProjectNotesMarkdown,
-    setPlayheadSec,
     undoRemote,
 } from "../../../features/session/sessionSlice";
+import { setPlayheadSec } from "../../../features/session/slices/transportSlice";
 import { selectClipRemote } from "../../../features/session/thunks/timelineThunks";
 import { seekPlayhead } from "../../../features/session/thunks/transportThunks";
 import {
