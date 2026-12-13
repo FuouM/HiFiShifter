@@ -13,11 +13,8 @@
 import { useCallback, useMemo, useState } from "react";
 import { useAppDispatch, useAppSelector } from "../../../app/hooks";
 import { useI18n } from "../../../i18n/I18nProvider";
-import {
-    persistUiSettings,
-    setTempoMap,
-    setTempoMapVisible,
-} from "../../../features/session/sessionSlice";
+import { persistUiSettings, setTempoMap } from "../../../features/session/sessionSlice";
+import { setTempoMapVisible } from "../../../features/session/slices/timelinePrefsSlice";
 import { setTempoMapRemote } from "../../../features/session/thunks/tempoMapThunks";
 import type { ScaleLike } from "../../../utils/musicalScales";
 import {

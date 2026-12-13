@@ -86,7 +86,7 @@ export function normalizeClipColor(color: string | undefined): ClipColor {
  * never a valid crossfade relationship, so its auto fade is cleared instead.
  */
 export function applyAutoCrossfadeInReducer(state: SessionDrafts, movedIds: string[]) {
-    if (!state.session.autoCrossfadeEnabled || movedIds.length === 0) return;
+    if (!state.timelinePrefs.autoCrossfadeEnabled || movedIds.length === 0) return;
 
     const movedSet = new Set(movedIds);
     const trackClipsMap: Record<string, ClipInfo[]> = {};
@@ -493,7 +493,7 @@ export function applyOptimisticClipState(
     if (payload.formantMorph !== undefined) {
         clip.formantMorph = payload.formantMorph ? { ...payload.formantMorph } : undefined;
     }
-    updateTakesFromFlatWithSync(state.session, clip);
+    updateTakesFromFlatWithSync(state.timelinePrefs, clip);
 
     const clipEnd = clip.startSec + clip.lengthSec;
     if (clipEnd > state.session.projectSec) {
@@ -648,6 +648,6 @@ export function applyOptimisticBulkClipState(
         if (update.channelMode !== undefined) {
             clip.channelMode = normalizeChannelMode(update.channelMode);
         }
-        updateTakesFromFlatWithSync(state.session, clip);
+        updateTakesFromFlatWithSync(state.timelinePrefs, clip);
     }
 }

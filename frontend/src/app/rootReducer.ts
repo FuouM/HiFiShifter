@@ -4,6 +4,9 @@ import { combineReducers } from "@reduxjs/toolkit";
 import sessionReducer from "../features/session/sessionSlice";
 import jobsReducer from "../features/session/slices/jobsSlice";
 import presetsReducer from "../features/session/slices/presetsSlice";
+import timelinePrefsReducer from "../features/session/slices/timelinePrefsSlice";
+import paramEditorPrefsReducer from "../features/session/slices/paramEditorPrefsSlice";
+import appPrefsReducer from "../features/session/slices/appPrefsSlice";
 import { coordinateSession } from "../features/session/coordinator";
 import dockReducer from "../features/dock/dockSlice";
 import fileBrowserReducer from "../features/fileBrowser/fileBrowserSlice";
@@ -17,6 +20,9 @@ const rootReducer = combineReducers({
     session: sessionReducer,
     jobs: jobsReducer,
     presets: presetsReducer,
+    appPrefs: appPrefsReducer,
+    paramEditorPrefs: paramEditorPrefsReducer,
+    timelinePrefs: timelinePrefsReducer,
     // 停靠布局独立成切片：它不参与工程会话（不写工程文件、不进工程撤销），
     // 放进 session 只会让它跟着 `persistUiSettings` 的大 payload 一起流动，
     // 还会与工程切换耦合。

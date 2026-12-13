@@ -8,10 +8,10 @@ import { emitWindowEvent } from "../../../../../features/dock/windowEventBridge"
 import {
     persistUiSettings,
     markProjectEdited,
-    toggleAlwaysShowParamBlocks as toggleAlwaysShowParamBlocksAction,
     isParamBlockLayerVisible,
     setParamSelectionActive,
 } from "../../../../../features/session/sessionSlice";
+import { toggleAlwaysShowParamBlocks as toggleAlwaysShowParamBlocksAction } from "../../../../../features/session/slices/paramEditorPrefsSlice";
 import { type ParamSelection } from "../../paramSelection";
 import {
     expandParamBlockSelection,

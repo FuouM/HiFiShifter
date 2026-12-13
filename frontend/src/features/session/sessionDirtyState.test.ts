@@ -22,14 +22,9 @@
 import { describe, expect, test } from "vitest";
 
 import { markProjectDirty } from "./sessionDirtyState.js";
-import {
-    setTrackName,
-    setTempoMap,
-    setMetronomeConfig,
-    setTempoMapVisible,
-    setTrackVolume,
-    markProjectEdited,
-} from "./sessionSlice";
+import { setTrackName, setTempoMap, setTrackVolume, markProjectEdited } from "./sessionSlice";
+import { setMetronomeConfig } from "./slices/appPrefsSlice";
+import { setTempoMapVisible } from "./slices/timelinePrefsSlice";
 import { setTempoMapRemote } from "./thunks/tempoMapThunks";
 import { addTrackRemote } from "./thunks/timelineThunks";
 import { reduceSession } from "../../test/sessionFixture";

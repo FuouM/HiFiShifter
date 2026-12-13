@@ -16,7 +16,7 @@ import {
     type ChannelImportPolicy,
 } from "../../services/api/settings";
 import { persistUiSettings } from "../../features/session/thunks/runtimeThunks";
-import { setChannelImportPolicy } from "../../features/session/sessionSlice";
+import { setChannelImportPolicy } from "../../features/session/slices/appPrefsSlice";
 import { AppNumberField, AppSelect } from "../../ui";
 import { AppDialog } from "../../ui/Dialog";
 import { AppField, AppForm } from "../../ui/Field";

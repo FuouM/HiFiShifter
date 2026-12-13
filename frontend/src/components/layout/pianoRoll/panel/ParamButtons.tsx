@@ -5,7 +5,7 @@
  */
 import React from "react";
 import { isEffectParamGated, SEPARATION_PARAM_ID } from "../../../../features/pitch/separationGate";
-import { setEditParam } from "../../../../features/session/sessionSlice";
+import { setEditParam } from "../../../../features/session/slices/paramEditorPrefsSlice";
 import { BreathAirIcon, ParamGroupButton, ParamToolbarPill, ToolbarSlot } from "./toolbarParts";
 import { gatedPillHideAt } from "../toolbarOverflow";
 import type { PianoRollToolbarModel } from "./usePianoRollPanelModel";

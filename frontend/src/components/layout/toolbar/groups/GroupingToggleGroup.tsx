@@ -3,7 +3,8 @@
  */
 import { AppToolbarGroup } from "../../../../ui/Toolbar";
 import { AppIconButton } from "../../../../ui";
-import { toggleIgnoreGrouping, persistUiSettings } from "../../../../features/session/sessionSlice";
+import { persistUiSettings } from "../../../../features/session/sessionSlice";
+import { toggleIgnoreGrouping } from "../../../../features/session/slices/timelinePrefsSlice";
 import type { ToolbarStripModel } from "../useToolbarStripModel";
 
 export function GroupingToggleGroup({ model }: { model: ToolbarStripModel }) {

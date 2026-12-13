@@ -35,6 +35,12 @@ export function createAppStore() {
                         "session",
                         "jobs",
                         "presets",
+                        "timelinePrefs",
+                        "paramEditorPrefs",
+                        "appPrefs",
+                        "fileBrowser.fileBrowserView",
+                        "fileBrowser.fileBrowserFavorites",
+                        "fileBrowser.folderImportOptions",
                         // 目录列表与搜索结果：一次列出两万个文件时，这两个数组
                         // 本身就是两万个对象。dev 下两条检查中间件**每个 action**
                         // 都要深走一遍状态 —— 播放时每秒几十个 action，于是一次
@@ -54,6 +60,12 @@ export function createAppStore() {
                         "session",
                         "jobs",
                         "presets",
+                        "timelinePrefs",
+                        "paramEditorPrefs",
+                        "appPrefs",
+                        "fileBrowser.fileBrowserView",
+                        "fileBrowser.fileBrowserFavorites",
+                        "fileBrowser.folderImportOptions",
                         "interaction",
                         "fileBrowser.entries",
                         "fileBrowser.searchResults",

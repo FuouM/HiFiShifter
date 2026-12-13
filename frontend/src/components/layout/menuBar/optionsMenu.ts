@@ -4,15 +4,17 @@
  */
 import {
     persistUiSettings,
+    setProjectStretchSettingsRemote,
+} from "../../../features/session/sessionSlice";
+import {
     setDefaultHifiganMelStretch,
     setDefaultStretchAlgorithm,
     setOrtDeviceKey,
     setOrtEp,
-    setProjectStretchSettingsRemote,
     setSearchSettingsDialogOpen,
     toggleAutoBackgroundRender,
-    toggleSyncEditsAcrossTakes,
-} from "../../../features/session/sessionSlice";
+} from "../../../features/session/slices/appPrefsSlice";
+import { toggleSyncEditsAcrossTakes } from "../../../features/session/slices/timelinePrefsSlice";
 import { isPluginMode } from "../../../services/hostCapabilities";
 import type { AppMenuItemSpec } from "../../../ui";
 import type { MenuBuildContext } from "./menuContext";

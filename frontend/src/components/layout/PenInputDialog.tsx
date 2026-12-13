@@ -15,7 +15,7 @@ import {
     type PointerDeviceDeclaration,
 } from "../../services/api/settings";
 import { persistUiSettings } from "../../features/session/thunks/runtimeThunks";
-import { setPenInputSettings } from "../../features/session/sessionSlice";
+import { setPenInputSettings } from "../../features/session/slices/appPrefsSlice";
 import { AppNumberField, AppSelect, AppSwitchRow } from "../../ui";
 import { AppDialog } from "../../ui/Dialog";
 import { AppField, AppForm } from "../../ui/Field";

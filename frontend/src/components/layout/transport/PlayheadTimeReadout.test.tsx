@@ -9,6 +9,8 @@ import { I18nProvider } from "../../../i18n/I18nProvider";
 import { formatCursorTime } from "../timeline/timeFormat";
 import { PlayheadTimeReadout } from "./PlayheadTimeReadout";
 import { appReducer } from "../../../app/rootReducer";
+import type { RootState } from "../../../app/store";
+import { sessionFixtureOf } from "../../../test/sessionFixture";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 class ResizeObserverStub {
@@ -39,7 +41,7 @@ function expectedLabels(store: ReturnType<typeof configureStore>): {
     primary: string;
     secondary: string;
 } {
-    const s = (store.getState() as { session: Record<string, unknown> }).session;
+    const s = sessionFixtureOf(store.getState() as RootState);
     const formatted = formatCursorTime(
         s.primaryTimeUnit as never,
         s.secondaryTimeUnit as never,

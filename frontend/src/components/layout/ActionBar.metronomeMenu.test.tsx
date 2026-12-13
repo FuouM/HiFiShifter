@@ -123,7 +123,7 @@ test("wheel steps the metronome volume by 5 percent, and by 1 with the fine modi
     await openMetronomeMenu();
     const slider = document.body.querySelector<HTMLElement>(".hs-slider-box");
     expect(slider, "slider box must exist").toBeTruthy();
-    store.dispatch({ type: "session/setMetronomeConfig", payload: { metronomeGain: 0.5 } });
+    store.dispatch({ type: "appPrefs/setMetronomeConfig", payload: { metronomeGain: 0.5 } });
     await act(async () => {});
 
     const wheel = (init: WheelEventInit) =>

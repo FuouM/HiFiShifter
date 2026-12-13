@@ -11,11 +11,11 @@ import {
     isNoneBindingList,
 } from "../../../../features/keybindings/keybindingsSlice";
 import { DRAG_DIRECTIONS_BY_TOOL } from "../../../../features/session/dragDirection";
+import { persistUiSettings } from "../../../../features/session/sessionSlice";
 import {
     cycleDragDirection,
-    persistUiSettings,
     setDragDirection,
-} from "../../../../features/session/sessionSlice";
+} from "../../../../features/session/slices/paramEditorPrefsSlice";
 import type { DragDirection } from "../../../../features/session/sessionTypes";
 import type { MessageKey } from "../../../../i18n/messages";
 import { AppAnchoredMenu, AppIconButton } from "../../../../ui";

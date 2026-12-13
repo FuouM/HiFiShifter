@@ -4,12 +4,12 @@
 import { AutoScrollButton } from "../../AutoScrollButton";
 import { AppToolbarGroup } from "../../../../ui/Toolbar";
 import { AppIconButton } from "../../../../ui";
+import { persistUiSettings } from "../../../../features/session/sessionSlice";
 import {
     togglePlayheadZoom,
     toggleAutoScroll,
     setAutoScrollMode,
-    persistUiSettings,
-} from "../../../../features/session/sessionSlice";
+} from "../../../../features/session/slices/timelinePrefsSlice";
 import type { ToolbarStripModel } from "../useToolbarStripModel";
 
 export function ViewTogglesGroup({ model }: { model: ToolbarStripModel }) {

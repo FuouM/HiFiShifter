@@ -1,11 +1,11 @@
 import { expect, test } from "vitest";
 
+import { isParamBlockLayerVisible } from "./sessionSlice";
 import {
-    isParamBlockLayerVisible,
     setAlwaysShowParamBlocks,
     setSelectToolMode,
     setToolMode,
-} from "./sessionSlice";
+} from "./slices/paramEditorPrefsSlice";
 import type { SelectToolMode, ToolMode } from "./sessionTypes";
 import { reduceSession } from "../../test/sessionFixture";
 

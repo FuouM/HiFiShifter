@@ -1,5 +1,6 @@
 // Session Take / 源窗口 / 回滚快照 helper。
 import type { TimelineClip, TimelineClipTake, TimelineState } from "../../../types/api";
+import type { TimelinePrefsState } from "../slices/timelinePrefsSlice";
 import type { SessionDrafts } from "../coordinator";
 import type { ClipInfo, ClipTakeInfo } from "../sessionTypes";
 import { modEuclid, resolveLoopMediaDurationSec } from "../../../utils/loopRender";
@@ -238,7 +239,7 @@ export function updateActiveTakeFromFlat(clip: ClipInfo): void {
  * 写入各 Take 前按倍率反推 —— 与后端 from_clip 口径一致。
  *
  */
-export function updateTakesFromFlatWithSync(state: SessionState, clip: ClipInfo): void {
+export function updateTakesFromFlatWithSync(state: TimelinePrefsState, clip: ClipInfo): void {
     updateActiveTakeFromFlat(clip);
     if (!state.syncEditsAcrossTakes) return;
     const takes = clip.takes ?? [];

@@ -12,12 +12,13 @@
  */
 // @vitest-environment jsdom
 import { act, type ComponentProps } from "react";
+import { selectDragDirectionScope } from "../../../../features/session/selectors/editorPrefs";
 import { createRoot, type Root } from "react-dom/client";
 import { Provider } from "react-redux";
 import { configureStore } from "@reduxjs/toolkit";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import { setToolMode } from "../../../../features/session/sessionSlice";
+import { setToolMode } from "../../../../features/session/slices/paramEditorPrefsSlice";
 import {
     resolveDragDirection,
     resolveDragDirectionTool,
@@ -47,7 +48,7 @@ function buildStore() {
 /** 组件吃的是面板模型切片；这里只喂它真正读的那几项（方向 / 作用域按模型同一条派生）。 */
 function Harness() {
     const dispatch = useAppDispatch();
-    const s = useAppSelector((state) => state.session);
+    const s = useAppSelector(selectDragDirectionScope);
     const { tf } = useI18n();
 
     const m = {

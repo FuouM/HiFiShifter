@@ -16,7 +16,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { Provider } from "react-redux";
 import { afterEach, beforeEach, expect, test } from "vitest";
 
-import { setPlayheadTimePlacement } from "../../../features/session/sessionSlice";
+import { setPlayheadTimePlacement } from "../../../features/session/slices/timelinePrefsSlice";
 import type { PlayheadTimePlacement } from "../../../features/session/playheadTimePlacement";
 import { I18nProvider } from "../../../i18n/I18nProvider";
 import { PlayheadTimeReadoutSlot } from "./PlayheadTimeReadoutSlot";

@@ -20,7 +20,7 @@ import {
     resolveDragDirectionTool,
 } from "./dragDirection";
 import { DRAG_DIRECTION_TOOLS } from "./sessionTypes";
-import { cycleDragDirection, setDragDirection } from "./sessionSlice";
+import { cycleDragDirection, setDragDirection } from "./slices/paramEditorPrefsSlice";
 import { reduceSession } from "../../test/sessionFixture";
 
 const base = reduceSession(undefined, { type: "@@INIT" });

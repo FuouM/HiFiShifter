@@ -8,12 +8,12 @@ import {
 import { effectiveFadeSec } from "../kernel/interaction/fadeTargets";
 import { requestOpenFadeContextMenu, type FadeContextMenuRequest } from "../fadeContextMenuBus";
 import {
-    openClipFormantToolWindow,
     selectTrackRemote,
     seekPlayhead,
     setPlayheadSec,
     selectClipRemote,
 } from "../../../../features/session/sessionSlice";
+import { openClipFormantToolWindow } from "../../../../features/session/slices/paramEditorPrefsSlice";
 import type { TimelineSessionSlice } from "./timelineSessionSelectors";
 import type { useTimelineClipActions } from "./useTimelineClipActions";
 import { computeTimelineRectSelection } from "../useTimelineSelectionRect";

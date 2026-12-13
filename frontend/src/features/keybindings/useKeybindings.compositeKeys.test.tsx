@@ -20,7 +20,7 @@ import { createRoot } from "react-dom/client";
 import { Provider } from "react-redux";
 import { afterAll, afterEach, expect, test } from "vitest";
 
-import { setToolMode } from "../session/sessionSlice";
+import { setToolMode } from "../session/slices/paramEditorPrefsSlice";
 import { useKeybindings } from "./useKeybindings";
 import type { ActionId } from "./types";
 import { createPluginHost, type WebViewMessagePort } from "../../services/pluginHost";

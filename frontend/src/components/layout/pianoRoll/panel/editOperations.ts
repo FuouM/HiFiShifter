@@ -3,7 +3,7 @@
  * Pure execution; captured values arrive as `Pick<ModelDeps, …>`.
  * Design notes: docs/frontend/components/layout/pianoRoll/panel/editOperations.md
  */
-import { setEditParam } from "../../../../features/session/sessionSlice";
+import { setEditParam } from "../../../../features/session/slices/paramEditorPrefsSlice";
 import { resolveRootTrackId } from "../../../../features/session/trackUtils";
 import { paramsApi } from "../../../../services/api/params";
 import { webApi } from "../../../../services/webviewApi";

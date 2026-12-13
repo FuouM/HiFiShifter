@@ -13,12 +13,12 @@ import { memo } from "react";
 import { PitchSnapSettingsDialog } from "../../PitchSnapSettingsDialog";
 import { Flex, Box } from "@radix-ui/themes";
 import { Link2Icon, LinkBreak2Icon } from "@radix-ui/react-icons";
+import { persistUiSettings } from "../../../../features/session/sessionSlice";
 import {
     setScaleHighlightMode,
     toggleLockParamLines,
-    persistUiSettings,
     setParamEditorSyncTimeline,
-} from "../../../../features/session/sessionSlice";
+} from "../../../../features/session/slices/paramEditorPrefsSlice";
 import { TimelineDisplaySettingsDialog } from "../../TimelineDisplaySettingsDialog";
 import { wholeDevicePxLength } from "../../../../utils/devicePixelLine";
 import { AppIconButton } from "../../../../ui";

@@ -3,14 +3,14 @@
  */
 import { AppToolbarGroup } from "../../../../ui/Toolbar";
 import { AppIconButton } from "../../../../ui";
+import { persistUiSettings } from "../../../../features/session/sessionSlice";
 import {
     toggleAutoCrossfade,
     toggleSplitTransition,
     toggleSnap,
     toggleRippleEnabled,
     setRippleScope,
-    persistUiSettings,
-} from "../../../../features/session/sessionSlice";
+} from "../../../../features/session/slices/timelinePrefsSlice";
 import { RippleButton } from "./RippleButton";
 import type { ToolbarStripModel } from "../useToolbarStripModel";
 

@@ -4,12 +4,12 @@
  * Design notes: docs/frontend/features/session/sessionSlice/autoScroll.md
  */
 import type { PayloadAction } from "@reduxjs/toolkit";
+import type { TimelinePrefsState } from "../slices/timelinePrefsSlice";
 
 import { isAutoScrollMode, type AutoScrollMode } from "../../../utils/autoFollowScroll";
-import type { SessionState } from "./types";
 
 /** 翻转自动滚屏开关（不触碰模式）。 */
-export function toggleAutoScrollReducer(state: SessionState) {
+export function toggleAutoScrollReducer(state: TimelinePrefsState) {
     state.autoScrollEnabled = !state.autoScrollEnabled;
 }
 
@@ -25,7 +25,7 @@ export function toggleAutoScrollReducer(state: SessionState) {
  * 这个动作产生第二个副作用，而它无法从 action 名字上看出来。
  */
 export function setAutoScrollModeReducer(
-    state: SessionState,
+    state: TimelinePrefsState,
     action: PayloadAction<AutoScrollMode>,
 ) {
     if (isAutoScrollMode(action.payload)) {

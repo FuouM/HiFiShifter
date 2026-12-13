@@ -7,7 +7,7 @@
  */
 import { createAsyncThunk } from "@reduxjs/toolkit";
 import type { SelectToolMode, ToolMode } from "../sessionTypes";
-import { setSelectToolMode, setToolMode } from "../sessionSlice";
+import { setSelectToolMode, setToolMode } from "../slices/paramEditorPrefsSlice";
 import { persistUiSettings } from "./runtimeThunks";
 import { toggleSelectToolMode } from "../toolMode";
 import { selectSelectToolMode, selectToolMode } from "../selectors/editorPrefs";

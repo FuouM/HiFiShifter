@@ -11,8 +11,8 @@ import {
     persistUiSettings,
     setHistoryPositionRemote,
     setProjectSaveUndoHistoryRemote,
-    setSaveUndoHistoryByDefault,
 } from "../../features/session/sessionSlice";
+import { setSaveUndoHistoryByDefault } from "../../features/session/slices/appPrefsSlice";
 import { selectProject } from "../../features/session/selectors/document";
 import {
     selectHistoryRecords,

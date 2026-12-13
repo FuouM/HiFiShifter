@@ -3,12 +3,12 @@ import { Flex } from "@radix-ui/themes";
 import { useI18n } from "../../../i18n/I18nProvider";
 import { useAppDispatch, useAppSelector } from "../../../app/hooks";
 import {
-    setSilenceDetectOptions,
     setSilencePreview,
     persistUiSettings,
     analyzeSilenceRemote,
     removeSilenceRemote,
 } from "../../../features/session/sessionSlice";
+import { setSilenceDetectOptions } from "../../../features/session/slices/appPrefsSlice";
 import {
     SILENCE_DETECT_DEFAULTS,
     type SilenceDetectSettings,

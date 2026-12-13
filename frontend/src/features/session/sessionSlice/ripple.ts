@@ -4,12 +4,12 @@
  * Design notes: docs/frontend/features/session/sessionSlice/ripple.md
  */
 import type { PayloadAction } from "@reduxjs/toolkit";
+import type { TimelinePrefsState } from "../slices/timelinePrefsSlice";
 
 import { isRippleScope, type RippleScope } from "../rippleMode";
-import type { SessionState } from "./types";
 
 /** 翻转波纹编辑开关（不触碰方向）。 */
-export function toggleRippleEnabledReducer(state: SessionState) {
+export function toggleRippleEnabledReducer(state: TimelinePrefsState) {
     state.rippleEnabled = !state.rippleEnabled;
 }
 
@@ -23,7 +23,10 @@ export function toggleRippleEnabledReducer(state: SessionState) {
  * 【为什么不在这里顺手开启开关】"选方向即开启"是**交互策略**，住在调用方
  * （`ActionBar`）里；reducer 只负责状态本身。
  */
-export function setRippleScopeReducer(state: SessionState, action: PayloadAction<RippleScope>) {
+export function setRippleScopeReducer(
+    state: TimelinePrefsState,
+    action: PayloadAction<RippleScope>,
+) {
     if (isRippleScope(action.payload)) {
         state.rippleScope = action.payload;
     }

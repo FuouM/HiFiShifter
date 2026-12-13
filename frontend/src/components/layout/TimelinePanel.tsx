@@ -14,12 +14,14 @@ import { resolveSplitTargetsAtSec } from "./timeline/splitTargets";
 import { FadeContextMenuHost } from "./timeline/FadeContextMenuHost";
 import { createPortal } from "react-dom";
 import {
-    closeClipFormantToolWindow,
-    setClipFormantToolWindowPosition,
     setClipStateRemote,
     setClipActiveTakeRemote,
     closeTrackGapsRemote,
 } from "../../features/session/sessionSlice";
+import {
+    closeClipFormantToolWindow,
+    setClipFormantToolWindowPosition,
+} from "../../features/session/slices/paramEditorPrefsSlice";
 import { AppTooltipBubble } from "../AppTooltip";
 import { QuickClipExportDialog } from "./QuickClipExportDialog";
 import { SilenceDetectionDialog } from "./timeline/SilenceDetectionDialog";

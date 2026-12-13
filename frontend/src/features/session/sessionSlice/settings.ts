@@ -7,7 +7,7 @@ import type {
     TimelineSnapSettings,
     ToolMode,
 } from "../sessionTypes";
-import type { SessionState } from "./types";
+import type { ParamEditorPrefsState } from "../slices/paramEditorPrefsSlice";
 import { isBlockSelectionActive } from "../toolMode";
 import { GAIN_MAX_LINEAR } from "../../../utils/gainDb";
 
@@ -182,13 +182,13 @@ export function normalizeTimelineSnapSettings(
  * 回到选择族时才能恢复上次的 range / block。块是否**正在**激活只看
  * `isBlockSelectionActive(toolMode, selectToolMode)`，不由这里另存布尔值。
  */
-export function applyToolMode(state: SessionState, mode: ToolMode): void {
+export function applyToolMode(state: ParamEditorPrefsState, mode: ToolMode): void {
     state.toolMode = mode;
     if (mode !== "select") state.drawToolMode = mode;
 }
 
 /** 写入选择族子模式（连带把工具族切到选择族）；不碰任何设置。 */
-export function applySelectToolMode(state: SessionState, mode: SelectToolMode): void {
+export function applySelectToolMode(state: ParamEditorPrefsState, mode: SelectToolMode): void {
     state.toolMode = "select";
     state.selectToolMode = mode;
 }
@@ -217,7 +217,7 @@ export function isParamBlockLayerVisible(args: {
  * 关闭时把 selectToolMode 收回 range，那是「图层被工具强制打开」这一设计的补丁；
  * 该设计已删除，补丁一并删除。
  */
-export function applyAlwaysShowParamBlocks(state: SessionState, value: boolean): void {
+export function applyAlwaysShowParamBlocks(state: ParamEditorPrefsState, value: boolean): void {
     state.alwaysShowParamBlocks = value;
 }
 

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { rootStateOf, type SessionFixture } from "../../test/sessionFixture";
 
 vi.mock("../session/sessionSlice", async (importOriginal) => ({
     ...(await importOriginal<typeof import("../session/sessionSlice")>()),
@@ -36,12 +37,12 @@ function makeDeps(session: Record<string, unknown> = {}, ui: Partial<AppCommandU
         return action;
     }) as unknown as AppDispatch;
     const state = {
-        session: {
+        ...rootStateOf({
             runtime: { isPlaying: false },
             tracks: [] as FakeTrack[],
             selectedTrackId: null,
             ...session,
-        },
+        } as Partial<SessionFixture>),
         recording: { active: false, countdownRemaining: 0 },
         keybindings: {},
     } as unknown as RootState;

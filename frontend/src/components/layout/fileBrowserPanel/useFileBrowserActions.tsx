@@ -26,11 +26,11 @@ import {
     importAudioAtPosition,
     importMultipleAudioAtPosition,
 } from "../../../features/session/thunks/importThunks";
+import { persistUiSettings } from "../../../features/session/sessionSlice";
 import {
-    persistUiSettings,
     setFileBrowserFavorites,
     setFileBrowserView,
-} from "../../../features/session/sessionSlice";
+} from "../../../features/fileBrowser/fileBrowserSlice";
 import type { FileBrowserViewOptions } from "../../../features/fileBrowser/fileBrowserViewOptions";
 import { locationLabel, parentDirOf } from "../../../features/fileBrowser/fileBrowserPaths";
 import { fileBrowserApi, type FileEntry } from "../../../services/api/fileBrowser";

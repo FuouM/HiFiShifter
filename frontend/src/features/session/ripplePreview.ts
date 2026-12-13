@@ -4,6 +4,7 @@
  * Design notes: docs/frontend/features/session/ripplePreview.md
  */
 import type { AppDispatch } from "../../app/store";
+import type { TimelinePrefsState } from "./slices/timelinePrefsSlice";
 import { moveClipsStartBulk } from "./sessionSlice";
 import type { SessionState } from "./sessionSlice";
 import { resolveRippleMode } from "./rippleMode";
@@ -17,7 +18,8 @@ export type RippleFollowerMap = Record<string, number>;
  * @returns 空对象 = 波纹关闭或没有跟随对象。
  */
 export function buildRippleFollowers(
-    session: Pick<SessionState, "clips" | "rippleEnabled" | "rippleScope">,
+    session: Pick<SessionState, "clips"> &
+        Pick<TimelinePrefsState, "rippleEnabled" | "rippleScope">,
     editedIds: ReadonlySet<string>,
     origin: number,
     editedTracks: ReadonlySet<string>,

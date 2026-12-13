@@ -20,12 +20,12 @@ import { DEFAULT_SORT_DESCENDING } from "../../features/fileBrowser/fileBrowserV
 import { emitImportMidiRequest } from "../../features/session/projectOpenEvents";
 import { FileKindIcon } from "./fileBrowser/fileIcons";
 import { importAudioAtPosition } from "../../features/session/thunks/importThunks";
+import { persistUiSettings } from "../../features/session/sessionSlice";
 import {
-    persistUiSettings,
     setSearchSettings,
     setSearchSettingsDialogOpen,
     toggleQuickSearchAutoNormalize,
-} from "../../features/session/sessionSlice";
+} from "../../features/session/slices/appPrefsSlice";
 import type { FileEntry } from "../../services/api/fileBrowser";
 import {
     getQuickSearchInitialPosition,

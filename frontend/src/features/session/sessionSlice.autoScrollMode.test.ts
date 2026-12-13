@@ -7,7 +7,7 @@
  */
 import { expect, test } from "vitest";
 
-import { setAutoScrollMode, toggleAutoScroll } from "./sessionSlice.ts";
+import { setAutoScrollMode, toggleAutoScroll } from "./slices/timelinePrefsSlice";
 import { loadUiSettings } from "./thunks/runtimeThunks.ts";
 import type { UiSettings } from "../../services/api/settings.ts";
 import { reduceSession } from "../../test/sessionFixture";

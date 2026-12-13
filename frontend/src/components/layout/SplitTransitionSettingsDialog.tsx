@@ -3,6 +3,7 @@ import { useAppDispatch, useAppSelector } from "../../app/hooks";
 import { shallowEqual } from "react-redux";
 import type { RootState } from "../../app/store";
 import { useI18n } from "../../i18n/I18nProvider";
+import { persistUiSettings } from "../../features/session/sessionSlice";
 import {
     setSplitTransitionMode,
     setSplitTransitionDurationUnit,
@@ -10,8 +11,7 @@ import {
     setSplitTransitionDurationPercent,
     setSplitTransitionCurve,
     setSplitTransitionOverlapCrossfade,
-    persistUiSettings,
-} from "../../features/session/sessionSlice";
+} from "../../features/session/slices/timelinePrefsSlice";
 import type { SplitTransitionCurveType } from "../../features/session/sessionTypes";
 import { FADE_PRESETS } from "./timeline/reaperFade";
 import { SHAPE_LABEL_KEYS } from "./timeline/fadeTooltipText";

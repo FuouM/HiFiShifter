@@ -40,7 +40,7 @@ function buildStore() {
 /** 组件吃的是面板模型切片；这里只喂它真正读的那几项。 */
 function Harness() {
     const dispatch = useAppDispatch();
-    const s = useAppSelector((state) => state.session);
+    const s = useAppSelector((state) => state.paramEditorPrefs);
     const { t, tf } = useI18n();
     const [menuOpen, setMenuOpen] = useState(false);
     const anchorRef = useRef<HTMLDivElement | null>(null);

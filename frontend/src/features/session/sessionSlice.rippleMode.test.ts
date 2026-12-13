@@ -7,7 +7,7 @@
  */
 import { expect, test } from "vitest";
 
-import { setRippleScope, toggleRippleEnabled } from "./sessionSlice.ts";
+import { setRippleScope, toggleRippleEnabled } from "./slices/timelinePrefsSlice";
 import { loadUiSettings } from "./thunks/runtimeThunks.ts";
 import type { UiSettings } from "../../services/api/settings.ts";
 import { reduceSession } from "../../test/sessionFixture";

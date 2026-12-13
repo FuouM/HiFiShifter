@@ -11,6 +11,10 @@ import { createReducer, type Action } from "@reduxjs/toolkit";
 import type { SessionState } from "./sessionSlice/types";
 import type { JobsState } from "./slices/jobsSlice";
 import type { PresetsState } from "./slices/presetsSlice";
+import type { TimelinePrefsState } from "./slices/timelinePrefsSlice";
+import type { ParamEditorPrefsState } from "./slices/paramEditorPrefsSlice";
+import type { AppPrefsState } from "./slices/appPrefsSlice";
+import type { FileBrowserState } from "../fileBrowser/fileBrowserSlice";
 import { registerRuntime } from "./sessionSlice/extraReducers/runtime";
 import { registerAudio } from "./sessionSlice/extraReducers/audio";
 import { registerTransport } from "./sessionSlice/extraReducers/transport";
@@ -27,10 +31,22 @@ export interface SessionDrafts {
     session: SessionState;
     jobs: JobsState;
     presets: PresetsState;
+    timelinePrefs: TimelinePrefsState;
+    paramEditorPrefs: ParamEditorPrefsState;
+    appPrefs: AppPrefsState;
+    fileBrowser: FileBrowserState;
 }
 
 function pickDrafts(root: SessionDrafts): SessionDrafts {
-    return { session: root.session, jobs: root.jobs, presets: root.presets };
+    return {
+        session: root.session,
+        jobs: root.jobs,
+        presets: root.presets,
+        timelinePrefs: root.timelinePrefs,
+        paramEditorPrefs: root.paramEditorPrefs,
+        appPrefs: root.appPrefs,
+        fileBrowser: root.fileBrowser,
+    };
 }
 
 const coordinatorReducer = createReducer({} as SessionDrafts, (builder) => {

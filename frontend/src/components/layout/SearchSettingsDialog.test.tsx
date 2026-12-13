@@ -76,7 +76,7 @@ describe("SearchSettingsDialog", () => {
         expect(bodyText()).toContain("Smart (pinyin and romaji)");
 
         act(() => {
-            store.dispatch({ type: "session/setSearchSettings", payload: { translit: false } });
+            store.dispatch({ type: "appPrefs/setSearchSettings", payload: { translit: false } });
         });
         // 总开关关掉后，即使 mode 仍是 smart，界面也必须读作 Off。
         expect(bodyText()).toContain("Off (literal only)");

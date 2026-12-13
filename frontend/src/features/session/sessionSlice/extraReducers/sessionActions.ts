@@ -107,7 +107,7 @@ export function registerSessionActions(builder: ActionReducerMapBuilder<SessionD
             // "同步编辑所有 Take"开启时，后端会把全部 take 的速率统一为
             // 有效速率 ÷ 倍率；乐观阶段同步镜像，否则拖拽期间 inactive lane
             // 按旧速率渲染、persist+fulfilled 才收敛（视觉瞬态失真）。
-            if (state.session.syncEditsAcrossTakes && takes.length > 1) {
+            if (state.timelinePrefs.syncEditsAcrossTakes && takes.length > 1) {
                 const mirrored = clamp(clip.playbackRate / getClipRateMultiplier(clip), 0.1, 10);
                 for (const take of takes) {
                     take.playbackRate = mirrored;
@@ -139,7 +139,7 @@ export function registerSessionActions(builder: ActionReducerMapBuilder<SessionD
             // Slip 的实时预览写在 active-take 投影上；展开全部 Take 时，
             // 必须同步对应 lane，否则拖拽期间波形不会移动。
             updateActiveTakeFromFlat(clip);
-            if (state.session.syncEditsAcrossTakes) {
+            if (state.timelinePrefs.syncEditsAcrossTakes) {
                 for (const take of clip.takes ?? []) {
                     if (action.payload.sourceStartSec !== undefined) {
                         take.sourceStartSec = clip.sourceStartSec;
@@ -166,9 +166,11 @@ export function registerSessionActions(builder: ActionReducerMapBuilder<SessionD
         })
         .addCase(toggleVisibleReferenceRootTrackId, (state, action) => {
             const trackId = action.payload;
-            if (state.session.visibleReferenceRootTrackIds.includes(trackId)) {
-                state.session.visibleReferenceRootTrackIds =
-                    state.session.visibleReferenceRootTrackIds.filter((id) => id !== trackId);
+            if (state.paramEditorPrefs.visibleReferenceRootTrackIds.includes(trackId)) {
+                state.paramEditorPrefs.visibleReferenceRootTrackIds =
+                    state.paramEditorPrefs.visibleReferenceRootTrackIds.filter(
+                        (id) => id !== trackId,
+                    );
                 return;
             }
             const track = state.session.tracks.find((t) => t.id === trackId);
@@ -183,8 +185,8 @@ export function registerSessionActions(builder: ActionReducerMapBuilder<SessionD
                 currentRootId = cursor?.id ?? null;
             }
             if (trackId === currentRootId) return;
-            state.session.visibleReferenceRootTrackIds = [
-                ...state.session.visibleReferenceRootTrackIds,
+            state.paramEditorPrefs.visibleReferenceRootTrackIds = [
+                ...state.paramEditorPrefs.visibleReferenceRootTrackIds,
                 trackId,
             ];
         })

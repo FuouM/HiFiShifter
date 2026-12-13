@@ -274,11 +274,11 @@ export function applyTimelineState(
         ),
     );
     if (
-        state.session.clipFormantToolWindow.clipId &&
-        !availableClipIds.has(state.session.clipFormantToolWindow.clipId)
+        state.paramEditorPrefs.clipFormantToolWindow.clipId &&
+        !availableClipIds.has(state.paramEditorPrefs.clipFormantToolWindow.clipId)
     ) {
-        state.session.clipFormantToolWindow.open = false;
-        state.session.clipFormantToolWindow.clipId = null;
+        state.paramEditorPrefs.clipFormantToolWindow.open = false;
+        state.paramEditorPrefs.clipFormantToolWindow.clipId = null;
     }
 
     state.session.selectedTrackId = timeline.selected_track_id;
@@ -504,7 +504,7 @@ export function upsertImportedClip(
         reversed: false,
         // 乐观创建的导入 Clip：Loop 跟随"为新的音频块启用循环"设置
         //（默认开启；后端权威载荷返回后会覆盖该值）。
-        loopEnabled: state.session.loopNewClipsEnabled !== false,
+        loopEnabled: state.timelinePrefs.loopNewClipsEnabled !== false,
         channelMode: 0,
         sourceChannels: undefined,
         snapOffsetSec: 0,

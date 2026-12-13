@@ -4,7 +4,7 @@
  * Design notes: docs/frontend/components/layout/pianoRoll/panel/ChildPitchGroup.md
  */
 import { useRef, useState } from "react";
-import { setEditParam } from "../../../../features/session/sessionSlice";
+import { setEditParam } from "../../../../features/session/slices/paramEditorPrefsSlice";
 import { AppAnchoredMenu, type AppMenuItemSpec } from "../../../../ui/Menu";
 import type { PianoRollToolbarModel } from "./usePianoRollPanelModel";
 import { ParamToolbarPill } from "./toolbarParts";

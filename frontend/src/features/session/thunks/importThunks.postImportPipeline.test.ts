@@ -20,7 +20,7 @@ vi.mock("../clipNormalization", () => ({ computeClipNormalizationGain }));
 
 import { webApi } from "../../../services/webviewApi";
 import { araOnlyCaps } from "../../../services/pluginBootstrapFixtures";
-import { toggleAutoCrossfade } from "../sessionSlice";
+import { toggleAutoCrossfade } from "../slices/timelinePrefsSlice";
 import { applyTimelinePayload } from "../sessionActions";
 import { completePendingImport, importAudioAtPosition } from "./importThunks";
 import { sessionFixtureOf } from "../../../test/sessionFixture";

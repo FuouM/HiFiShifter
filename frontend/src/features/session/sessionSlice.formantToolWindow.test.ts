@@ -13,7 +13,7 @@ test("features/session/sessionSlice.formantToolWindow.test.ts scripted checks", 
     const baseState = reduceSession(undefined, { type: "@@INIT" });
 
     const opened = reduceSession(baseState, {
-        type: "session/openClipFormantToolWindow",
+        type: "paramEditorPrefs/openClipFormantToolWindow",
         payload: {
             clipId: "clip-a",
             anchor: { x: 180, y: 96 },
@@ -33,7 +33,7 @@ test("features/session/sessionSlice.formantToolWindow.test.ts scripted checks", 
     );
 
     const moved = reduceSession(opened, {
-        type: "session/setClipFormantToolWindowPosition",
+        type: "paramEditorPrefs/setClipFormantToolWindowPosition",
         payload: { x: 420, y: 260 },
     });
 
@@ -50,7 +50,7 @@ test("features/session/sessionSlice.formantToolWindow.test.ts scripted checks", 
     );
 
     const switched = reduceSession(moved, {
-        type: "session/openClipFormantToolWindow",
+        type: "paramEditorPrefs/openClipFormantToolWindow",
         payload: {
             clipId: "clip-b",
             anchor: { x: 20, y: 30 },
@@ -62,7 +62,7 @@ test("features/session/sessionSlice.formantToolWindow.test.ts scripted checks", 
     assertEqual(switched.clipFormantToolWindow.y, 260, "keeps shared y after moving");
 
     const closed = reduceSession(switched, {
-        type: "session/closeClipFormantToolWindow",
+        type: "paramEditorPrefs/closeClipFormantToolWindow",
     });
 
     assertEqual(closed.clipFormantToolWindow.open, false, "close hides tool window");

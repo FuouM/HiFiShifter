@@ -2,9 +2,10 @@
  * Test helpers for the session-derived state slices.
  *
  * Reducer tests describe session state as one flat object (`SessionFixture`): every
- * session-derived slice merged, which works because their field names are unique. The
- * helpers split such an object into root-state slices, run the real app reducer (slice
- * reducers plus the session coordinator), and flatten the result again.
+ * session-derived slice merged (plus the persisted preference fields of `fileBrowser`),
+ * which works because their field names are unique. The helpers split such an object into
+ * root-state slices, run the real app reducer (slice reducers plus the session
+ * coordinator), and flatten the result again.
  */
 import { configureStore, createNextState, type UnknownAction } from "@reduxjs/toolkit";
 import { appReducer } from "../app/rootReducer";
@@ -13,12 +14,43 @@ import type { SessionDrafts } from "../features/session/coordinator";
 import type { SessionState } from "../features/session/sessionSlice/types";
 import type { JobsState } from "../features/session/slices/jobsSlice";
 import type { PresetsState } from "../features/session/slices/presetsSlice";
+import type { TimelinePrefsState } from "../features/session/slices/timelinePrefsSlice";
+import type { ParamEditorPrefsState } from "../features/session/slices/paramEditorPrefsSlice";
+import type { AppPrefsState } from "../features/session/slices/appPrefsSlice";
+import type { FileBrowserState } from "../features/fileBrowser/fileBrowserSlice";
+
+/** The persisted preference fields of the `fileBrowser` slice (the rest is browsing state). */
+const FILE_BROWSER_FIELDS = [
+    "fileBrowserView",
+    "fileBrowserFavorites",
+    "folderImportOptions",
+] as const;
 
 /** Every session-derived slice, flattened. */
-export type SessionFixture = SessionState & JobsState & PresetsState;
+export type SessionFixture = SessionState &
+    JobsState &
+    PresetsState &
+    TimelinePrefsState &
+    ParamEditorPrefsState &
+    AppPrefsState &
+    Pick<FileBrowserState, (typeof FILE_BROWSER_FIELDS)[number]>;
 
-const SESSION_SLICES = ["session", "jobs", "presets"] as const;
-type SessionSliceKey = (typeof SESSION_SLICES)[number];
+const SESSION_SLICES = [
+    "session",
+    "jobs",
+    "presets",
+    "timelinePrefs",
+    "paramEditorPrefs",
+    "appPrefs",
+] as const;
+type SessionSliceKey = (typeof SESSION_SLICES)[number] | "fileBrowser";
+
+/** The fields each slice contributes to the fixture; `null` = all of them. */
+function fixtureFields(key: SessionSliceKey): readonly string[] | null {
+    return key === "fileBrowser" ? FILE_BROWSER_FIELDS : null;
+}
+
+const FIXTURE_SLICES: readonly SessionSliceKey[] = [...SESSION_SLICES, "fileBrowser"];
 
 /** Optional fields that the initial state leaves out, with the slice that owns them. */
 const OPTIONAL_FIELD_OWNERS: Record<string, SessionSliceKey> = {
@@ -31,9 +63,20 @@ export function initialRootState(): RootState {
     return appReducer(undefined, { type: "@@test/init" });
 }
 
+function sliceFixtureFields(root: Pick<RootState, SessionSliceKey>, key: SessionSliceKey) {
+    const slice = root[key];
+    const fields = fixtureFields(key);
+    return fields
+        ? Object.fromEntries(Object.entries(slice).filter(([field]) => fields.includes(field)))
+        : slice;
+}
+
 /** Flattens the session-derived slices of `root`. */
 export function sessionFixtureOf(root: Pick<RootState, SessionSliceKey>): SessionFixture {
-    return Object.assign({}, ...SESSION_SLICES.map((key) => root[key])) as SessionFixture;
+    return Object.assign(
+        {},
+        ...FIXTURE_SLICES.map((key) => sliceFixtureFields(root, key)),
+    ) as SessionFixture;
 }
 
 /** The initial session state, flattened. */
@@ -43,8 +86,9 @@ export function initialSessionFixture(): SessionFixture {
 
 function ownerOf(field: string, base: RootState): SessionSliceKey {
     const owner =
-        SESSION_SLICES.find((key) => Object.hasOwn(base[key], field)) ??
-        OPTIONAL_FIELD_OWNERS[field];
+        FIXTURE_SLICES.find((key) =>
+            (fixtureFields(key) ?? Object.keys(base[key])).includes(field),
+        ) ?? OPTIONAL_FIELD_OWNERS[field];
     if (!owner) throw new Error(`sessionFixture: no slice owns field "${field}"`);
     return owner;
 }
@@ -57,11 +101,9 @@ export function rootStateOf(
     fixture: Partial<SessionFixture>,
     base: RootState = initialRootState(),
 ): RootState {
-    const slices: Record<SessionSliceKey, Record<string, unknown>> = {
-        session: { ...base.session },
-        jobs: { ...base.jobs },
-        presets: { ...base.presets },
-    };
+    const slices = Object.fromEntries(
+        FIXTURE_SLICES.map((key) => [key, { ...base[key] }]),
+    ) as unknown as Record<SessionSliceKey, Record<string, unknown>>;
     for (const [field, value] of Object.entries(fixture)) {
         slices[ownerOf(field, base)][field] = value;
     }
@@ -78,7 +120,8 @@ export function reduceSession(
 ): SessionFixture {
     const root = fixture ? rootStateOf(fixture) : initialRootState();
     const next = appReducer(root, action);
-    if (fixture && SESSION_SLICES.every((key) => next[key] === root[key])) return fixture;
+    const unchanged = FIXTURE_SLICES.every((key) => next[key] === root[key]);
+    if (fixture && unchanged) return fixture;
     return sessionFixtureOf(next);
 }
 

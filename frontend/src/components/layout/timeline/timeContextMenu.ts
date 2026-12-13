@@ -14,12 +14,12 @@ import {
     type PlayheadTimePlacement,
     type PlayheadTimeSlot,
 } from "../../../features/session/playheadTimePlacement";
+import { persistUiSettings } from "../../../features/session/sessionSlice";
 import {
-    persistUiSettings,
     setPlayheadTimePlacement,
     setPrimaryTimeUnit,
     setSecondaryTimeUnit,
-} from "../../../features/session/sessionSlice";
+} from "../../../features/session/slices/timelinePrefsSlice";
 import type { AppMenuItemSpec } from "../../../ui/Menu";
 import { usePlayheadTimeSlotAvailability } from "../transport/playheadTimeSlots";
 import { TIME_UNITS, TIME_UNIT_CHOICES, timeUnitLabelKey } from "./timeFormat";

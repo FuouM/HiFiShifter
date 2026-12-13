@@ -3,13 +3,13 @@ import { useAppDispatch, useAppSelector } from "../../app/hooks";
 import { shallowEqual } from "react-redux";
 import type { RootState } from "../../app/store";
 import { useI18n } from "../../i18n/I18nProvider";
+import { persistUiSettings } from "../../features/session/sessionSlice";
 import {
-    persistUiSettings,
     setPlayheadTimePlacement,
     setPrimaryTimeUnit,
     setRulerLabelSpacingPx,
     setSecondaryTimeUnit,
-} from "../../features/session/sessionSlice";
+} from "../../features/session/slices/timelinePrefsSlice";
 import {
     PLAYHEAD_TIME_PLACEMENTS,
     playheadTimePlacementLabelKey,

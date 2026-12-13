@@ -4,11 +4,11 @@ import {
     selectPitchSnapUnit,
 } from "../../features/session/selectors/editorPrefs";
 import { useI18n } from "../../i18n/I18nProvider";
+import { persistUiSettings } from "../../features/session/sessionSlice";
 import {
     setPitchSnapUnit,
     setPitchSnapToleranceCents,
-    persistUiSettings,
-} from "../../features/session/sessionSlice";
+} from "../../features/session/slices/paramEditorPrefsSlice";
 import type { PitchSnapUnit } from "../../features/session/sessionTypes";
 import { AppDialog } from "../../ui/Dialog";
 import { AppField, AppForm } from "../../ui/Field";

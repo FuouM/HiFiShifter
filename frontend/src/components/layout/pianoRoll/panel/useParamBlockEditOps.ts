@@ -4,6 +4,7 @@
  * Design notes: docs/frontend/components/layout/pianoRoll/panel/useParamBlockEditOps.md
  */
 import { useCallback, type Dispatch, type RefObject, type SetStateAction } from "react";
+import type { TimelinePrefsState } from "../../../../features/session/slices/timelinePrefsSlice";
 import { useAppStore } from "../../../../app/hooks";
 import {
     markProjectEdited,
@@ -59,16 +60,11 @@ export interface ParamBlockEditOpsDeps {
     rootTrackIdRef: RefObject<string | null>;
     editParam: string;
     /** 参与吸附上下文的会话字段（时间轴吸附 / 网格 / BPM / 拍号 / Tempo Map / 轨道 / 多选）。 */
-    session: Pick<
-        SessionState,
-        | "timelineSnap"
-        | "project"
-        | "bpm"
-        | "beats"
-        | "tempoMap"
-        | "tracks"
-        | "multiSelectedClipIds"
-    >;
+    session: Pick<TimelinePrefsState, "timelineSnap"> &
+        Pick<
+            SessionState,
+            "project" | "bpm" | "beats" | "tempoMap" | "tracks" | "multiSelectedClipIds"
+        >;
     /** 当前根下参与块几何的 clip（含 GAME / take 投影）。 */
     paramBlockClips: SessionState["clips"];
     paramBlockStateRef: RefObject<ParamBlockState>;

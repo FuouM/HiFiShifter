@@ -4,11 +4,11 @@
  * Design notes: docs/frontend/components/layout/pianoRoll/panel/PitchSnapMenu.md
  */
 import { Box } from "@radix-ui/themes";
+import { persistUiSettings } from "../../../../features/session/sessionSlice";
 import {
-    persistUiSettings,
     setPitchSnapUnit,
     togglePitchSnap,
-} from "../../../../features/session/sessionSlice";
+} from "../../../../features/session/slices/paramEditorPrefsSlice";
 import { AppAnchoredMenu, AppIconButton } from "../../../../ui";
 import type { PianoRollToolbarModel } from "./usePianoRollPanelModel";
 

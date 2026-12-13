@@ -20,7 +20,8 @@ import {
     type FileBrowserSortKey,
     type FileBrowserViewOptions,
 } from "../../../features/fileBrowser/fileBrowserViewOptions";
-import { persistUiSettings, setFileBrowserView } from "../../../features/session/sessionSlice";
+import { persistUiSettings } from "../../../features/session/sessionSlice";
+import { setFileBrowserView } from "../../../features/fileBrowser/fileBrowserSlice";
 import { AppSelect } from "../../../ui";
 import { AppDialog } from "../../../ui/Dialog";
 import { AppField, AppForm, AppSwitchRow } from "../../../ui/Field";

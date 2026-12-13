@@ -1,4 +1,15 @@
 import { createSlice, createAsyncThunk, type PayloadAction } from "@reduxjs/toolkit";
+import {
+    DEFAULT_FILE_BROWSER_VIEW_OPTIONS,
+    DEFAULT_SORT_DESCENDING,
+    normalizeFileBrowserViewOptions,
+    type FileBrowserViewOptions,
+} from "./fileBrowserViewOptions";
+import {
+    DEFAULT_FOLDER_IMPORT_OPTIONS,
+    normalizeFolderImportOptions,
+    type FolderImportOptions,
+} from "./folderImportOptions";
 import { fileBrowserApi, type FileEntry } from "../../services/api/fileBrowser";
 import { readUiValue, writeUiValue } from "../../services/uiStorage";
 import type { SearchOptionsPayload } from "../search/searchSettings";
@@ -20,10 +31,10 @@ export const FILE_BROWSER_COMPUTER_PATH = "computer://";
  * 导出是因为 `RootState` 由它组合而成 —— SDK 的声明产出需要能命名它
  * （否则 `tsc --emitDeclarationOnly` 报 TS4023「cannot be named」）。
  *
- * 【为什么这里没有排序 / 仅媒体 / 隐藏文件】它们是**用户偏好**，随
- * `app_config.json` 一起备份与迁移，因此住在 `session.fileBrowserView`
- * （见 `features/fileBrowser/fileBrowserViewOptions.ts`）。本分片只保留
- * "当前这一次浏览"的状态：在哪个目录、列表内容、搜索词、试听对象。
+ * 视图选项（排序 / 仅媒体 / 隐藏文件）、常用位置与目录导入选项是**用户偏好**：
+ * 随 `app_config.json` 一起备份与迁移（`persistUiSettings` / `loadUiSettings`，
+ * 见 `features/fileBrowser/fileBrowserViewOptions.ts`）。其余字段是"当前这一次
+ * 浏览"的状态：在哪个目录、列表内容、搜索词、试听对象。
  */
 export interface FileBrowserState {
     currentPath: string;
@@ -40,6 +51,33 @@ export interface FileBrowserState {
     // 响应若不丢弃，会把面板拉回用户已离开的目录或过期的搜索结果。
     latestLoadRequestId: string | null;
     latestSearchRequestId: string | null;
+    /**
+     * 文件浏览器视图选项（排序 / 密度 / 隐藏文件 / 详情列 …，持久化到
+     * UiSettings.fileBrowser）。
+     *
+     * 【为什么在 session 而不在 fileBrowser 切片】它随 `app_config.json` 一起备份
+     * 与迁移，与 `searchSettings` 同类；放进 fileBrowser 切片会与
+     * `persistUiSettings` 的大 payload 分家，保存路径变成两条。
+     */
+    fileBrowserView: FileBrowserViewOptions;
+    /**
+     * 目录导入的选项（排布方式 / 递归 / 建轨道组）。
+     *
+     * 【为什么放在这里而不是 fileBrowser 切片】与 `fileBrowserView` 同一条理由：
+     * 它随 `app_config.json` 一起备份与迁移，保存路径也只有一条。
+     *
+     * 【为什么"记住上次的选择"是必要的】它是**对话框的预填**：目录导入一律弹窗
+     * （见 `FolderImportHost`），每次都从上次的选择起手，用户多数时候只需按回车。
+     */
+    folderImportOptions: FolderImportOptions;
+    /**
+     * 文件浏览器的常用位置（用户固定的目录）。
+     *
+     * 【为什么与视图选项分开存】前者是"视图怎么画"（受白名单约束的枚举），
+     * 这是"常去哪里"（任意路径）。变更原因与校验规则都不同，混在一个对象里会让
+     * `normalizeFileBrowserViewOptions` 同时管两件不相干的事。
+     */
+    fileBrowserFavorites: string[];
 }
 
 const STORAGE_KEY = "hifishifter.fileBrowser.lastPath";
@@ -82,6 +120,9 @@ const initialState: FileBrowserState = {
     regexEnabled: false,
     latestLoadRequestId: null,
     latestSearchRequestId: null,
+    fileBrowserView: { ...DEFAULT_FILE_BROWSER_VIEW_OPTIONS },
+    folderImportOptions: { ...DEFAULT_FOLDER_IMPORT_OPTIONS },
+    fileBrowserFavorites: [],
 };
 
 /**
@@ -144,6 +185,49 @@ const fileBrowserSlice = createSlice({
     name: "fileBrowser",
     initialState,
     reducers: {
+        /**
+         * 更新文件浏览器视图选项（部分字段；持久化由调用方走 `persistUiSettings`）。
+         *
+         * 合并后统一过一遍 `normalizeFileBrowserViewOptions`：调用点只传改动的那一项，
+         * 非法值（旧配置 / 手改文件）在这里被收敛。
+         *
+         * 【切换排序依据时为什么要连带改方向】"按日期"几乎总是想看最新的，
+         * 沿用上一次的方向会让它默认排成最旧在前。见 `DEFAULT_SORT_DESCENDING`。
+         */
+        setFileBrowserView(state, action: PayloadAction<Partial<FileBrowserViewOptions>>) {
+            const patch = action.payload;
+            const next = normalizeFileBrowserViewOptions({
+                ...state.fileBrowserView,
+                ...patch,
+            });
+            if (patch.sortMode !== undefined && patch.sortDescending === undefined) {
+                next.sortDescending = DEFAULT_SORT_DESCENDING[patch.sortMode];
+            }
+            state.fileBrowserView = next;
+        },
+        /**
+         * 目录导入选项（部分覆盖）。
+         *
+         * 【为什么与视图选项一样"改动即生效"】它们是**下次导入的默认值**，没有
+         * "应用"这一步可言 —— 用户改完就关掉对话框，不该还需要再点一次确定。
+         */
+        setFolderImportOptions(state, action: PayloadAction<Partial<FolderImportOptions>>) {
+            state.folderImportOptions = normalizeFolderImportOptions({
+                ...state.folderImportOptions,
+                ...action.payload,
+            });
+        },
+        /** 覆盖常用位置列表（顺序即显示顺序；去重与去空白在此收口）。 */
+        setFileBrowserFavorites(state, action: PayloadAction<string[]>) {
+            const seen = new Set<string>();
+            state.fileBrowserFavorites = action.payload
+                .map((path) => path.trim())
+                .filter((path) => {
+                    if (!path || seen.has(path)) return false;
+                    seen.add(path);
+                    return true;
+                });
+        },
         /** 原生选择器失败必须可见，不能让用户点击文件夹后没有任何反应。 */
         setFileBrowserError(state, action: PayloadAction<string | null>) {
             state.error = action.payload;
@@ -211,6 +295,9 @@ export const {
     setSearchQuery,
     toggleRegex,
     setFileBrowserError,
+    setFileBrowserView,
+    setFolderImportOptions,
+    setFileBrowserFavorites,
 } = fileBrowserSlice.actions;
 
 export default fileBrowserSlice.reducer;

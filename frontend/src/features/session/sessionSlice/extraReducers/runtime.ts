@@ -160,56 +160,56 @@ export function registerRuntime(builder: ActionReducerMapBuilder<SessionDrafts>)
             // 配置文件是**运行时不可信输入**（旧版本后端可能不带这一项）：
             // 与相邻字段的守卫同口径 —— 缺省时保留状态里的默认值，不写 undefined。
             if (s.autoCrossfade != null)
-                state.session.autoCrossfadeEnabled = Boolean(s.autoCrossfade);
-            state.session.showAllTakes = Boolean(s.showAllTakes ?? true);
-            state.session.syncEditsAcrossTakes = Boolean(s.syncEditsAcrossTakes ?? true);
-            state.session.loopNewClipsEnabled = s.loopNewClips ?? true;
-            state.session.splitTransitionEnabled = Boolean(s.splitTransitionEnabled ?? true);
-            state.session.splitTransitionMode =
+                state.timelinePrefs.autoCrossfadeEnabled = Boolean(s.autoCrossfade);
+            state.timelinePrefs.showAllTakes = Boolean(s.showAllTakes ?? true);
+            state.timelinePrefs.syncEditsAcrossTakes = Boolean(s.syncEditsAcrossTakes ?? true);
+            state.timelinePrefs.loopNewClipsEnabled = s.loopNewClips ?? true;
+            state.timelinePrefs.splitTransitionEnabled = Boolean(s.splitTransitionEnabled ?? true);
+            state.timelinePrefs.splitTransitionMode =
                 s.splitTransitionMode === "fade" ? "fade" : "overlap";
-            state.session.splitTransitionDurationUnit =
+            state.timelinePrefs.splitTransitionDurationUnit =
                 s.splitTransitionDurationUnit === "percent" ? "percent" : "seconds";
             const splitDuration = Number(s.splitTransitionDurationSec);
             if (Number.isFinite(splitDuration)) {
-                state.session.splitTransitionDurationSec = clamp(splitDuration, 0.001, 10);
+                state.timelinePrefs.splitTransitionDurationSec = clamp(splitDuration, 0.001, 10);
             }
             const splitPercent = Number(s.splitTransitionDurationPercent);
             if (Number.isFinite(splitPercent)) {
-                state.session.splitTransitionDurationPercent = clamp(splitPercent, 0.01, 100);
+                state.timelinePrefs.splitTransitionDurationPercent = clamp(splitPercent, 0.01, 100);
             }
             const splitCurve = s.splitTransitionCurve as string;
             // 旧命名曲线在加载期迁移为新版预设 id；未知值回退 "keep"
             //（保留原 Clip 曲线，不再改写）。
-            state.session.splitTransitionCurve = normalizeSplitTransitionCurve(splitCurve);
-            state.session.splitTransitionOverlapCrossfade =
+            state.timelinePrefs.splitTransitionCurve = normalizeSplitTransitionCurve(splitCurve);
+            state.timelinePrefs.splitTransitionOverlapCrossfade =
                 s.splitTransitionOverlapCrossfade === "always" ? "always" : "auto";
             const loadedSnapEnabled = s.snapEnabled ?? s.gridSnap ?? true;
-            state.session.snapEnabled = loadedSnapEnabled;
+            state.timelinePrefs.snapEnabled = loadedSnapEnabled;
             if (s.timelineSnap && typeof s.timelineSnap === "object") {
-                state.session.timelineSnap = normalizeTimelineSnapSettings(
+                state.timelinePrefs.timelineSnap = normalizeTimelineSnapSettings(
                     createDefaultTimelineSnapSettings(),
                     s.timelineSnap as Partial<TimelineSnapSettings>,
                 );
-                state.session.timelineSnap.enabled = Boolean(loadedSnapEnabled);
-                state.session.snapEnabled = state.session.timelineSnap.enabled;
+                state.timelinePrefs.timelineSnap.enabled = Boolean(loadedSnapEnabled);
+                state.timelinePrefs.snapEnabled = state.timelinePrefs.timelineSnap.enabled;
             }
             if (s.tempoMapVisible != null) {
-                state.session.tempoMapVisible = Boolean(s.tempoMapVisible);
+                state.timelinePrefs.tempoMapVisible = Boolean(s.tempoMapVisible);
             }
             const loadedPrimaryUnit = s.primaryTimeUnit as unknown;
             if (VALID_TIME_UNITS.has(loadedPrimaryUnit as TimeUnit)) {
-                state.session.primaryTimeUnit = loadedPrimaryUnit as TimeUnit;
+                state.timelinePrefs.primaryTimeUnit = loadedPrimaryUnit as TimeUnit;
             }
             const loadedSecondaryUnit = s.secondaryTimeUnit as unknown;
             if (
                 loadedSecondaryUnit === "none" ||
                 VALID_TIME_UNITS.has(loadedSecondaryUnit as TimeUnit)
             ) {
-                state.session.secondaryTimeUnit = loadedSecondaryUnit as TimeUnitChoice;
+                state.timelinePrefs.secondaryTimeUnit = loadedSecondaryUnit as TimeUnitChoice;
             }
             const loadedSpacing = Number(s.rulerLabelSpacingPx);
             if (Number.isFinite(loadedSpacing)) {
-                state.session.rulerLabelSpacingPx = Math.max(
+                state.timelinePrefs.rulerLabelSpacingPx = Math.max(
                     40,
                     Math.min(320, Math.round(loadedSpacing)),
                 );
@@ -219,102 +219,110 @@ export function registerRuntime(builder: ActionReducerMapBuilder<SessionDrafts>)
             // 新字段合法时以它为准；非法值（手改坏的配置 / 旧后端）同样回退到迁移，
             // 而不是把读数藏起来 —— "看不见"永远不该是脏数据的默认结果。
             if (isPlayheadTimePlacement(s.playheadTimePlacement)) {
-                state.session.playheadTimePlacement = s.playheadTimePlacement;
-                state.session.showPlayheadTimeInTrackHeader =
+                state.timelinePrefs.playheadTimePlacement = s.playheadTimePlacement;
+                state.timelinePrefs.showPlayheadTimeInTrackHeader =
                     resolvePlayheadTimePlacement(s.playheadTimePlacement) === "trackHeader";
             } else if (s.showPlayheadTimeInTrackHeader != null) {
-                state.session.playheadTimePlacement = s.showPlayheadTimeInTrackHeader
+                state.timelinePrefs.playheadTimePlacement = s.showPlayheadTimeInTrackHeader
                     ? "trackHeader"
                     : "auto";
-                state.session.showPlayheadTimeInTrackHeader = Boolean(
+                state.timelinePrefs.showPlayheadTimeInTrackHeader = Boolean(
                     s.showPlayheadTimeInTrackHeader,
                 );
             }
             if (s.paramEditorSyncTimeline != null) {
-                state.session.paramEditorSyncTimeline = Boolean(s.paramEditorSyncTimeline);
+                state.paramEditorPrefs.paramEditorSyncTimeline = Boolean(s.paramEditorSyncTimeline);
             }
-            if (s.pitchSnap != null) state.session.pitchSnapEnabled = Boolean(s.pitchSnap);
+            if (s.pitchSnap != null) state.paramEditorPrefs.pitchSnapEnabled = Boolean(s.pitchSnap);
             // Validate pitchSnapUnit
             const validUnits: PitchSnapUnit[] = ["semitone", "scale"];
-            state.session.pitchSnapUnit = validUnits.includes(s.pitchSnapUnit as PitchSnapUnit)
+            state.paramEditorPrefs.pitchSnapUnit = validUnits.includes(
+                s.pitchSnapUnit as PitchSnapUnit,
+            )
                 ? (s.pitchSnapUnit as PitchSnapUnit)
                 : "semitone";
             // Validate pitchSnapScale
-            state.session.pitchSnapScale = (SCALE_KEYS as readonly string[]).includes(
+            state.paramEditorPrefs.pitchSnapScale = (SCALE_KEYS as readonly string[]).includes(
                 s.pitchSnapScale ?? "C",
             )
-                ? ((s.pitchSnapScale ?? "C") as typeof state.session.pitchSnapScale)
+                ? ((s.pitchSnapScale ?? "C") as typeof state.paramEditorPrefs.pitchSnapScale)
                 : "C";
             // Load pitch snap tolerance (cents) if present in saved settings
             if (s.pitchSnapToleranceCents != null) {
-                state.session.pitchSnapToleranceCents = clamp(
+                state.paramEditorPrefs.pitchSnapToleranceCents = clamp(
                     Number(s.pitchSnapToleranceCents) || 0,
                     0,
                     1000,
                 );
             }
             if (s.paramBlockFollowPitch != null) {
-                state.session.paramBlockFollowPitch = Boolean(s.paramBlockFollowPitch);
+                state.paramEditorPrefs.paramBlockFollowPitch = Boolean(s.paramBlockFollowPitch);
             }
             if (s.alwaysShowParamBlocks != null) {
-                state.session.alwaysShowParamBlocks = Boolean(s.alwaysShowParamBlocks);
+                state.paramEditorPrefs.alwaysShowParamBlocks = Boolean(s.alwaysShowParamBlocks);
             }
-            if (s.playheadZoom != null) state.session.playheadZoomEnabled = Boolean(s.playheadZoom);
-            if (s.autoScroll != null) state.session.autoScrollEnabled = s.autoScroll;
+            if (s.playheadZoom != null)
+                state.timelinePrefs.playheadZoomEnabled = Boolean(s.playheadZoom);
+            if (s.autoScroll != null) state.timelinePrefs.autoScrollEnabled = s.autoScroll;
             // 自动滚屏模式：旧配置没有这一项、插件形态返回脏值、mock 返回 undefined，
             // 全部回落"滚动式"（与升级前的行为逐值一致）。
-            state.session.autoScrollMode = normalizeAutoScrollMode(s.autoScrollMode);
+            state.timelinePrefs.autoScrollMode = normalizeAutoScrollMode(s.autoScrollMode);
             if (s.paramEditorSeekPlayhead != null)
-                state.session.paramEditorSeekPlayheadEnabled = Boolean(s.paramEditorSeekPlayhead);
+                state.paramEditorPrefs.paramEditorSeekPlayheadEnabled = Boolean(
+                    s.paramEditorSeekPlayhead,
+                );
             if (s.paramEditorTimelineClickSelectTrack != null) {
-                state.session.paramEditorTimelineClickSelectTrackEnabled = Boolean(
+                state.paramEditorPrefs.paramEditorTimelineClickSelectTrackEnabled = Boolean(
                     s.paramEditorTimelineClickSelectTrack,
                 );
             }
             if (s.showClipboardPreview != null)
-                state.session.showClipboardPreview = s.showClipboardPreview;
+                state.timelinePrefs.showClipboardPreview = s.showClipboardPreview;
             if (s.showParamValuePopup != null)
-                state.session.showParamValuePopup = Boolean(s.showParamValuePopup);
+                state.paramEditorPrefs.showParamValuePopup = Boolean(s.showParamValuePopup);
             if (s.showClipPitchOverlay != null)
-                state.session.showClipPitchOverlay = Boolean(s.showClipPitchOverlay);
+                state.paramEditorPrefs.showClipPitchOverlay = Boolean(s.showClipPitchOverlay);
             // 自动写入 Take 音高：缺省（旧配置 / mock）一律按"关"，与磁盘上的出厂默认一致。
-            state.session.reaperAutoTakePitchWrite = Boolean(s.reaperAutoTakePitchWrite);
+            state.paramEditorPrefs.reaperAutoTakePitchWrite = Boolean(s.reaperAutoTakePitchWrite);
             // 纵轴单位映射：手改坏配置（未知参数 / 非法取值）在这里被过滤掉。
-            state.session.paramAxisUnits = normalizeParamAxisUnits(s.paramAxisUnits);
-            state.session.paramAxisDirections = normalizePanAxisDirections(s.paramAxisDirections);
+            state.paramEditorPrefs.paramAxisUnits = normalizeParamAxisUnits(s.paramAxisUnits);
+            state.paramEditorPrefs.paramAxisDirections = normalizePanAxisDirections(
+                s.paramAxisDirections,
+            );
             state.session.project.lastSaveFormat =
                 s.lastProjectSaveFormat === "json" || s.lastProjectSaveFormat === "zip"
                     ? s.lastProjectSaveFormat
                     : "hshp";
             if (s.scaleHighlightMode != null)
-                state.session.scaleHighlightMode =
+                state.paramEditorPrefs.scaleHighlightMode =
                     s.scaleHighlightMode === "always" ? "always" : "off";
-            if (s.ignoreGrouping != null) state.session.ignoreGrouping = Boolean(s.ignoreGrouping);
+            if (s.ignoreGrouping != null)
+                state.timelinePrefs.ignoreGrouping = Boolean(s.ignoreGrouping);
             // 波纹编辑：开关与方向是两根轴，而旧配置里只有一个三值字符串
             // （off / track / all）—— 由 hydrateRippleState 统一折算。它同时守住
             // 插件形态与 mock 返回的脏值：认不出旧编码就会把老用户的"开着"读成"关着"。
             const ripple = hydrateRippleState(s);
-            state.session.rippleEnabled = ripple.enabled;
-            state.session.rippleScope = ripple.scope;
+            state.timelinePrefs.rippleEnabled = ripple.enabled;
+            state.timelinePrefs.rippleScope = ripple.scope;
             if (s.lockParamLines != null)
-                state.session.lockParamLinesEnabled = Boolean(s.lockParamLines);
+                state.paramEditorPrefs.lockParamLinesEnabled = Boolean(s.lockParamLines);
             if (s.metronomeEnabled != null)
-                state.session.metronomeEnabled = Boolean(s.metronomeEnabled);
+                state.appPrefs.metronomeEnabled = Boolean(s.metronomeEnabled);
             if (s.metronomeGain != null) {
                 const gain = Number(s.metronomeGain);
                 if (Number.isFinite(gain))
-                    state.session.metronomeGain = Math.min(1, Math.max(0, gain));
+                    state.appPrefs.metronomeGain = Math.min(1, Math.max(0, gain));
             }
             if (s.metronomeMode != null) {
-                state.session.metronomeMode =
+                state.appPrefs.metronomeMode =
                     s.metronomeMode === "beat" || s.metronomeMode === "bar"
                         ? s.metronomeMode
                         : "grid";
             }
             if (s.metronomeAccent != null)
-                state.session.metronomeAccent = Boolean(s.metronomeAccent);
+                state.appPrefs.metronomeAccent = Boolean(s.metronomeAccent);
             if (s.metronomeSound != null) {
-                state.session.metronomeSound =
+                state.appPrefs.metronomeSound =
                     s.metronomeSound === "woodblock" || s.metronomeSound === "beep"
                         ? s.metronomeSound
                         : "click";
@@ -322,13 +330,13 @@ export function registerRuntime(builder: ActionReducerMapBuilder<SessionDrafts>)
             if (s.silenceDetectOptions != null) {
                 const o = s.silenceDetectOptions as Partial<SilenceDetectSettings>;
                 const method = o.method === "peak" || o.method === "note_blocks" ? o.method : "rms";
-                state.session.silenceDetectOptions = {
-                    ...state.session.silenceDetectOptions,
+                state.appPrefs.silenceDetectOptions = {
+                    ...state.appPrefs.silenceDetectOptions,
                     ...o,
                     method,
                 };
             }
-            if (s.search != null) state.session.searchSettings = normalizeSearchSettings(s.search);
+            if (s.search != null) state.appPrefs.searchSettings = normalizeSearchSettings(s.search);
             /*
              * 视图选项：先补一次旧 localStorage 的迁移，再归一化。
              *
@@ -336,22 +344,24 @@ export function registerRuntime(builder: ActionReducerMapBuilder<SessionDrafts>)
              * `migrateLegacyMediaOnly`）—— 否则用户改过新设置后，旧键还在，
              * 下次启动又被打回旧值。
              */
-            state.session.fileBrowserView = normalizeFileBrowserViewOptions(
+            state.fileBrowser.fileBrowserView = normalizeFileBrowserViewOptions(
                 migrateLegacyMediaOnly(s.fileBrowser, readLegacyMediaOnly()),
             );
-            state.session.folderImportOptions = normalizeFolderImportOptions(s.folderImport);
+            state.fileBrowser.folderImportOptions = normalizeFolderImportOptions(s.folderImport);
             if (Array.isArray(s.fileBrowserFavorites)) {
-                state.session.fileBrowserFavorites = s.fileBrowserFavorites
+                state.fileBrowser.fileBrowserFavorites = s.fileBrowserFavorites
                     .filter((path: unknown): path is string => typeof path === "string")
                     .map((path: string) => path.trim())
                     .filter((path: string) => path.length > 0);
             }
             if (s.quickSearchAutoNormalize != null)
-                state.session.quickSearchAutoNormalizeEnabled = Boolean(s.quickSearchAutoNormalize);
+                state.appPrefs.quickSearchAutoNormalizeEnabled = Boolean(
+                    s.quickSearchAutoNormalize,
+                );
             if (s.saveUndoHistoryByDefault != null)
-                state.session.saveUndoHistoryByDefault = Boolean(s.saveUndoHistoryByDefault);
+                state.appPrefs.saveUndoHistoryByDefault = Boolean(s.saveUndoHistoryByDefault);
             if (Array.isArray(s.visibleReferenceRootTrackIds)) {
-                state.session.visibleReferenceRootTrackIds = s.visibleReferenceRootTrackIds
+                state.paramEditorPrefs.visibleReferenceRootTrackIds = s.visibleReferenceRootTrackIds
                     .filter((id: unknown): id is string => typeof id === "string")
                     .map((id: string) => id.trim())
                     .filter((id: string) => id.length > 0);
@@ -361,39 +371,39 @@ export function registerRuntime(builder: ActionReducerMapBuilder<SessionDrafts>)
                 defaultStretchAlgorithm != null &&
                 ["linear", "signalsmith", "soundtouch"].includes(defaultStretchAlgorithm)
             ) {
-                state.session.defaultStretchAlgorithm =
+                state.appPrefs.defaultStretchAlgorithm =
                     defaultStretchAlgorithm as StretchAlgorithmOption;
             }
             if (s.defaultHifiganMelStretch != null) {
-                state.session.defaultHifiganMelStretch = Boolean(s.defaultHifiganMelStretch);
+                state.appPrefs.defaultHifiganMelStretch = Boolean(s.defaultHifiganMelStretch);
             }
             if (s.ortEp != null) {
                 const normalized = String(s.ortEp).toLowerCase();
-                state.session.ortEp = ["auto", "cpu", "gpu"].includes(normalized)
+                state.appPrefs.ortEp = ["auto", "cpu", "gpu"].includes(normalized)
                     ? normalized
                     : "auto";
             }
             if (s.ortDeviceKey !== undefined) {
                 const val = s.ortDeviceKey;
-                state.session.ortDeviceKey = val == null ? null : String(val);
+                state.appPrefs.ortDeviceKey = val == null ? null : String(val);
             }
             if (s.autoBackgroundRender != null) {
-                state.session.autoBackgroundRender = Boolean(s.autoBackgroundRender);
+                state.appPrefs.autoBackgroundRender = Boolean(s.autoBackgroundRender);
             }
             if (s.renderCache) {
-                state.session.renderCache = {
+                state.appPrefs.renderCache = {
                     ...DEFAULT_RENDER_CACHE_SETTINGS,
                     ...s.renderCache,
                 };
             }
             if (s.channelImportPolicy) {
-                state.session.channelImportPolicy = {
+                state.appPrefs.channelImportPolicy = {
                     ...DEFAULT_CHANNEL_IMPORT_POLICY,
                     ...s.channelImportPolicy,
                 };
             }
             if (s.penInput) {
-                state.session.penInput = {
+                state.appPrefs.penInput = {
                     ...DEFAULT_PEN_INPUT_SETTINGS,
                     ...s.penInput,
                 };
@@ -402,19 +412,23 @@ export function registerRuntime(builder: ActionReducerMapBuilder<SessionDrafts>)
             // 不再各写一遍白名单字面量。
             const selectDir = s.selectDragDirection;
             if (isDragDirectionForTool("select", selectDir)) {
-                state.session.selectDragDirection = selectDir;
+                state.paramEditorPrefs.selectDragDirection = selectDir;
             }
             const drawDir = s.drawDragDirection;
             if (isDragDirectionForTool("draw", drawDir)) {
-                state.session.drawDragDirection = drawDir;
+                state.paramEditorPrefs.drawDragDirection = drawDir;
             }
             const lineVibratoDir = s.lineVibratoDragDirection;
             if (isDragDirectionForTool("vibrato", lineVibratoDir)) {
-                state.session.lineVibratoDragDirection = lineVibratoDir;
+                state.paramEditorPrefs.lineVibratoDragDirection = lineVibratoDir;
             }
             const smoothness = s.smoothnessPercent ?? s.edgeSmoothnessPercent;
             if (smoothness != null) {
-                state.session.edgeSmoothnessPercent = clamp(Number(smoothness) || 0, 0, 100);
+                state.paramEditorPrefs.edgeSmoothnessPercent = clamp(
+                    Number(smoothness) || 0,
+                    0,
+                    100,
+                );
             }
             if (Array.isArray(s.customScalePresets)) {
                 state.presets.customScalePresets = s.customScalePresets.map((preset: unknown) =>
@@ -459,7 +473,9 @@ export function registerRuntime(builder: ActionReducerMapBuilder<SessionDrafts>)
             // 只恢复**工具身份**：块图层是否可见由 isParamBlockLayerVisible 派生，
             // 水合不再代写任何设置 —— 旧实现在这里把图层强制打开，于是「上次是
             // 块模式」会永久留下一个用户没开过的图层开关。
-            state.session.selectToolMode = normalizeSelectToolMode(s.paramEditorSelectionMode);
+            state.paramEditorPrefs.selectToolMode = normalizeSelectToolMode(
+                s.paramEditorSelectionMode,
+            );
             // 上次使用的工具族：只认四个合法成员（旧配置里的 `"block"` 是未知值，
             // 回落出厂默认的绘制工具）。放在最后：`applyToolMode` 还会同步
             // `drawToolMode`。
@@ -467,7 +483,7 @@ export function registerRuntime(builder: ActionReducerMapBuilder<SessionDrafts>)
                 typeof s.paramEditorTool === "string" &&
                 (TOOL_MODES as readonly string[]).includes(s.paramEditorTool)
             ) {
-                applyToolMode(state.session, s.paramEditorTool as ToolMode);
+                applyToolMode(state.paramEditorPrefs, s.paramEditorTool as ToolMode);
             }
         });
 }

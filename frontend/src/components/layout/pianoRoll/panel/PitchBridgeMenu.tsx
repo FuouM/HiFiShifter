@@ -6,10 +6,8 @@
 import { useCallback, useRef, useState } from "react";
 import { Box } from "@radix-ui/themes";
 
-import {
-    persistUiSettings,
-    toggleReaperAutoTakePitchWrite,
-} from "../../../../features/session/sessionSlice";
+import { persistUiSettings } from "../../../../features/session/sessionSlice";
+import { toggleReaperAutoTakePitchWrite } from "../../../../features/session/slices/paramEditorPrefsSlice";
 import {
     useHostPitchBridge,
     type PitchBridgeDirection,

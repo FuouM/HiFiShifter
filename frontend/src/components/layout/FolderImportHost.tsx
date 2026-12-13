@@ -25,7 +25,8 @@ import {
     importFolderAtPosition,
     type FolderImportTreeNode,
 } from "../../features/session/thunks/importThunks";
-import { persistUiSettings, setFolderImportOptions } from "../../features/session/sessionSlice";
+import { persistUiSettings } from "../../features/session/sessionSlice";
+import { setFolderImportOptions } from "../../features/fileBrowser/fileBrowserSlice";
 import { canCreateHostTrackGroups } from "../../services/hostCapabilities";
 import { FolderImportDialog } from "./FolderImportDialog";
 import {

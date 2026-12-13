@@ -5,17 +5,18 @@
 import { store } from "../../../app/store";
 import { openCaptureSettings } from "../../../features/capture/captureSettingsBus";
 import { togglePanelVisible } from "../../../features/dock/dockApi";
+import { persistUiSettings, refreshRuntime } from "../../../features/session/sessionSlice";
 import {
-    persistUiSettings,
-    refreshRuntime,
     setPrimaryTimeUnit,
     setSecondaryTimeUnit,
     toggleClipboardPreview,
-    toggleClipPitchOverlay,
-    toggleParamValuePopup,
     toggleShowAllTakes,
     toggleTempoMapVisible,
-} from "../../../features/session/sessionSlice";
+} from "../../../features/session/slices/timelinePrefsSlice";
+import {
+    toggleClipPitchOverlay,
+    toggleParamValuePopup,
+} from "../../../features/session/slices/paramEditorPrefsSlice";
 import type { TimeUnit } from "../../../features/session/sessionTypes";
 import { isPluginMode } from "../../../services/hostCapabilities";
 import type {

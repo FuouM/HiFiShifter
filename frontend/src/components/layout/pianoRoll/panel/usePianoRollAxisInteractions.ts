@@ -6,11 +6,11 @@
 import { useEffect, useRef } from "react";
 import type { AppDispatch } from "../../../../app/store";
 import type { PianoRollSession } from "./panelSessionSubscription";
+import { persistUiSettings } from "../../../../features/session/sessionSlice";
 import {
-    persistUiSettings,
     toggleParamAxisDirection,
     toggleParamAxisUnit,
-} from "../../../../features/session/sessionSlice";
+} from "../../../../features/session/slices/paramEditorPrefsSlice";
 import { pianoKeySound } from "../../../../utils/PianoKeySound";
 import { clamp } from "../../timeline";
 import { PITCH_MAX_MIDI, PITCH_MIN_MIDI } from "../constants";

@@ -3,7 +3,8 @@ import { createAsyncThunk } from "@reduxjs/toolkit";
 import { webApi } from "../../../services/webviewApi";
 import { isPluginMode, playheadIsHostOwned } from "../../../services/hostCapabilities";
 
-import { setMetronomeConfig, persistUiSettings } from "../sessionSlice";
+import { persistUiSettings } from "../sessionSlice";
+import { setMetronomeConfig } from "../slices/appPrefsSlice";
 import { frontendLog } from "../../../services/frontendLog";
 import {
     selectIsPlaying,

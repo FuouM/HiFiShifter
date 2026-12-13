@@ -4,7 +4,7 @@
  * value projection.
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { setEditParam } from "../../../../../features/session/sessionSlice";
+import { setEditParam } from "../../../../../features/session/slices/paramEditorPrefsSlice";
 import { resolveRootTrackId } from "../../../../../features/session/trackUtils";
 import {
     buildPitchAlgoOptions,

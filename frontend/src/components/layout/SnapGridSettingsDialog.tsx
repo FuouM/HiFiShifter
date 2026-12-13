@@ -12,8 +12,8 @@ import {
     persistUiSettings,
     setGrid,
     setProjectTimelineSettingsRemote,
-    setTimelineSnapSettings,
 } from "../../features/session/sessionSlice";
+import { setTimelineSnapSettings } from "../../features/session/slices/timelinePrefsSlice";
 import { checkpointHistory } from "../../features/session/sessionActions";
 import type { GridSize, TimelineSnapSettings } from "../../features/session/sessionTypes";
 import { alignClipsToSwingGrid } from "../../utils/timelineSnapping";

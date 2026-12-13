@@ -3,10 +3,8 @@
  * canvas interaction hook and scroller wiring.
  */
 import { useCallback, useEffect, useRef } from "react";
-import {
-    cycleDragDirection,
-    persistUiSettings,
-} from "../../../../../features/session/sessionSlice";
+import { persistUiSettings } from "../../../../../features/session/sessionSlice";
+import { cycleDragDirection } from "../../../../../features/session/slices/paramEditorPrefsSlice";
 import type { ParamBlockSelectionAnchor } from "../../paramBlockSelectionGesture";
 import { shouldUseParamBlockDragSnapshotForRender, splitParamBlock } from "../../paramBlocks";
 import { type ParamBlockVisualTransaction } from "../../paramBlockVisualTransaction";

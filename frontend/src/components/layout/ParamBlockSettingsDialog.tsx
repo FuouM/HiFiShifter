@@ -6,7 +6,7 @@
  */
 import { useAppDispatch, useAppSelector } from "../../app/hooks";
 import { persistUiSettings } from "../../features/session/sessionSlice";
-import { setParamBlockFollowPitch } from "../../features/session/sessionSlice";
+import { setParamBlockFollowPitch } from "../../features/session/slices/paramEditorPrefsSlice";
 import { useI18n } from "../../i18n/I18nProvider";
 import { AppDialog } from "../../ui/Dialog";
 import { AppForm, AppSwitchRow } from "../../ui/Field";

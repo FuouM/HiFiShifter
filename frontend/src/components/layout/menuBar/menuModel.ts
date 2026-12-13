@@ -4,7 +4,6 @@
  * No React, no dispatch — menu builders and MenuBar consume these.
  */
 import type { RootState } from "../../../app/store";
-import type { SessionState } from "../../../features/session/sessionSlice/types";
 import type { TimeUnit } from "../../../features/session/sessionTypes";
 import type { ScaleLike } from "../../../utils/musicalScales";
 import { scaleChangesInRange, scaleLikeEquals } from "../../../utils/tempoMap";
@@ -51,43 +50,9 @@ import {
     selectTracks,
 } from "../../../features/session/selectors/document";
 
-/** Session fields the menu bar consumes. */
-export type MenuBarSession = Pick<
-    SessionState,
-    | "autoBackgroundRender"
-    | "defaultHifiganMelStretch"
-    | "defaultStretchAlgorithm"
-    | "edgeSmoothnessPercent"
-    | "editParam"
-    | "historyRedoDepth"
-    | "historyUndoDepth"
-    | "multiSelectedClipIds"
-    | "ortDeviceKey"
-    | "ortEp"
-    | "paramSelectionActive"
-    | "pitchSnapToleranceCents"
-    | "primaryTimeUnit"
-    | "project"
-    | "projectSec"
-    | "searchSettingsDialogOpen"
-    | "secondaryTimeUnit"
-    | "selectedClipId"
-    | "selectedTrackId"
-    | "selectionContext"
-    | "showAllTakes"
-    | "showClipboardPreview"
-    | "showParamValuePopup"
-    | "showClipPitchOverlay"
-    | "syncEditsAcrossTakes"
-    | "tempoMap"
-    | "tempoMapVisible"
-    | "toolMode"
-    | "tracks"
->;
-
 /** MenuBar 实际消费的 session 字段子集（配合 shallowEqual 阻断播放轮询的重渲染）。
  *  新增消费字段时必须同步补充到这里。 */
-export const selectMenuBarSession = (state: RootState): MenuBarSession => {
+export const selectMenuBarSession = (state: RootState) => {
     return {
         autoBackgroundRender: selectAutoBackgroundRender(state),
         defaultHifiganMelStretch: selectDefaultHifiganMelStretch(state),
@@ -120,6 +85,9 @@ export const selectMenuBarSession = (state: RootState): MenuBarSession => {
         tracks: selectTracks(state),
     };
 };
+
+/** Session fields the menu bar consumes. */
+export type MenuBarSession = ReturnType<typeof selectMenuBarSession>;
 
 /** Radio-like menu label: filled dot when active. */
 export const withCheck = (active: boolean, label: string) => `${active ? "●" : "○"} ${label}`;

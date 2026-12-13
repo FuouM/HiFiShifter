@@ -10,32 +10,13 @@ import type {
     DrawDragDirection,
     EditParam,
     GridSize,
-    PitchSnapUnit,
     SelectToolMode,
-    SplitTransitionCurveType,
-    TimelineSnapSettings,
-    TimeUnit,
-    TimeUnitChoice,
-    SilenceDetectSettings,
     TrackMeterInfo,
     ToolMode,
     TrackInfo,
 } from "../sessionTypes";
-import type { SearchSettings } from "../../search/searchSettings";
-import type { PlayheadTimePlacement } from "../playheadTimePlacement";
-import type { FileBrowserViewOptions } from "../../fileBrowser/fileBrowserViewOptions";
-import type { FolderImportOptions } from "../../fileBrowser/folderImportOptions";
-import type {
-    ChannelImportPolicy,
-    PenInputSettings,
-    RenderCacheSettings,
-} from "../../../services/api/settings";
-import type { ParamAxisUnits } from "../../../components/layout/pianoRoll/paramAxisUnits";
-import type { PanAxisDirections } from "../../../components/layout/pianoRoll/paramPan";
 import type { ProjectSaveFormat } from "../../../services/api/project";
 import type { CustomScalePreset } from "../../../utils/customScales";
-import type { AutoScrollMode } from "../../../utils/autoFollowScroll";
-import type { RippleScope } from "../rippleMode";
 
 export type { FadeCurveType } from "../sessionTypes";
 export type {
@@ -53,14 +34,6 @@ export type {
 
 export type ClipColor = ClipInfo["color"];
 export type StretchAlgorithmOption = "linear" | "signalsmith" | "soundtouch";
-type ClipFormantToolWindowState = {
-    open: boolean;
-    clipId: string | null;
-    x: number;
-    y: number;
-    hasMoved: boolean;
-};
-
 /**
  * 参数编辑器选区快照（**帧**单位：`[startFrame, frameCount]`）。
  *
@@ -87,250 +60,22 @@ export interface PendingImportRecord {
 }
 
 export interface SessionState {
-    toolMode: ToolMode;
-    /** 选择族的当前 / 上次子模式；block 只在选择族激活时参与派生。 */
-    selectToolMode: SelectToolMode;
-    drawToolMode: DrawToolMode;
-    editParam: EditParam;
     bpm: number;
     beats: number;
     projectSec: number;
     grid: GridSize;
-    primaryTimeUnit: TimeUnit;
-    secondaryTimeUnit: TimeUnitChoice;
-    rulerLabelSpacingPx: number;
-    /**
-     * 播放光标时间读数放在哪里。
-     *
-     * 【为什么是"放置"而不是一个布尔】旧字段只能表达"轨道头里显不显示"，而读数的
-     * 主实例一直在工具栏 —— 用户既不能把它挪走，也不能关掉。放置策略是一个用户偏好，
-     * 取值见 `playheadTimePlacement.ts`。
-     */
-    playheadTimePlacement: PlayheadTimePlacement;
-    /** 旧字段：只作为**迁移来源**与写回兼容保留，不再是主判据。 */
-    showPlayheadTimeInTrackHeader: boolean;
-    paramEditorSyncTimeline: boolean;
-
-    autoCrossfadeEnabled: boolean;
-    /** 空间足够时显示 Clip 内全部 Take 波形。 */
-    showAllTakes: boolean;
-    /** 同步编辑所有 Take：内容级编辑同步到同一 Clip 的全部 Take。 */
-    syncEditsAcrossTakes: boolean;
-    /** 为新的音频块启用循环（Loop / 循环源，默认开启；仅影响新建 Clip）。 */
-    loopNewClipsEnabled: boolean;
-    /** 分割过渡 */
-    splitTransitionEnabled: boolean;
-    splitTransitionMode: "fade" | "overlap";
-    splitTransitionDurationUnit: "seconds" | "percent";
-    splitTransitionDurationSec: number;
-    splitTransitionDurationPercent: number;
-    /** 淡化曲线（新版 REAPER 预设；"keep" = 分割后保留原 Clip 曲线，默认）。 */
-    splitTransitionCurve: SplitTransitionCurveType;
-    splitTransitionOverlapCrossfade: "auto" | "always";
-    /** 吸附总开关（兼容旧字段 gridSnapEnabled）。 */
-    snapEnabled: boolean;
-    /** 完整的时间轴吸附/网格设置（snapEnabled 仅作为旧字段镜像 enabled）。 */
-    timelineSnap: TimelineSnapSettings;
     /**
      * Tempo Map 数据（null = 无 Tempo Map，使用工程全局 BPM/拍号/音阶）。
      * 变化点按秒锚定；0 位置点始终存在。
      */
     tempoMap: import("../../../utils/tempoMap").TempoMap | null;
-    /** Tempo Map 标尺行可见性（视图菜单开关，默认开启）。 */
-    tempoMapVisible: boolean;
-    /** 音高吸附 */
-    pitchSnapEnabled: boolean;
-    pitchSnapUnit: PitchSnapUnit;
-    /** 音高吸附容差（分）用于微调吸附强度 */
-    pitchSnapToleranceCents: number;
-    /** 基准音阶键名，如 "C" "Db" 等 */
-    pitchSnapScale: import("../../../utils/musicalScales").ScaleKey;
-    /** 新建块后把音高按原曲线形状归一化到音阶。 */
-    paramBlockFollowPitch: boolean;
-    /**
-     * 参数块图层是否**始终**显示（功能设置，随 UiSettings 落盘，默认关）。
-     *
-     * 【为什么不是「当前是否可见」】可见性是 alwaysShowParamBlocks 与
-     * isBlockSelectionActive(...) 的派生结果。把它存成状态就会出现三个写入者
-     * （用户 / 进块模式 / 水合），并且必须靠「关图层就收回 range」来维持自洽 ——
-     * 一个视图开关反向改工具状态。见 isParamBlockLayerVisible。
-     */
-    alwaysShowParamBlocks: boolean;
-    /** 音阶高亮模式：始终 / 关闭 */
-    scaleHighlightMode: "always" | "off";
-    /** 播放头缩放 */
-    playheadZoomEnabled: boolean;
-    /** 自动滚动（播放时跟随播放头） */
-    autoScrollEnabled: boolean;
-    /**
-     * 自动滚屏模式：
-     * - `scroll`：滚动式（实时跟随，默认）；
-     * - `page`：翻页式（光标越出可见范围才整页翻一次）。
-     *
-     * 与 `autoScrollEnabled` 是**两根正交的轴**：开关决定"要不要滚"，模式决定"怎么滚"。
-     * 取值语义与几何都在 `utils/autoFollowScroll`，这里只存一个枚举。
-     */
-    autoScrollMode: AutoScrollMode;
-    /** 忽略编组（启用后编组同步编辑操作不生效） */
-    ignoreGrouping: boolean;
-    /**
-     * 波纹编辑（自动跟进）总开关。
-     *
-     * 与 `rippleScope` 是**两根正交的轴**（与相邻的"自动滚屏"同构）：开关决定
-     * "要不要跟进"，方向决定"跟进谁"。旧版把两者压成三值的 `rippleMode`，于是
-     * 左键只能在三档之间循环 —— 从"全部轨道"关掉要先绕到"按轨道"。
-     */
-    rippleEnabled: boolean;
-    /**
-     * 波纹编辑方向（开关打开时才有意义）：
-     * - `"track"`：仅被编辑的轨道上的后续剪辑一起跟进（默认）。
-     * - `"all"`：所有轨道上位于编辑点之后的剪辑一起跟进。
-     *
-     * 关闭时仍然保留 —— 用户下次打开开关应当回到他上次选的方向，而不是被重置。
-     */
-    rippleScope: RippleScope;
     /** 被禁用的编组 ID 列表（禁用后该编组内同步编辑不生效） */
     disabledGroupIds: string[];
-    /** 允许参数编辑器点击时调整播放头 */
-    paramEditorSeekPlayheadEnabled: boolean;
-    /** 允许时间轴上的点击操作自动切换当前轨道 */
-    paramEditorTimelineClickSelectTrackEnabled: boolean;
-    /** 剪贴板预览（在参数编辑器选区内显示剪贴板曲线预览） */
-    showClipboardPreview: boolean;
-    /** 参数线附近显示参数值浮窗 */
-    showParamValuePopup: boolean;
-    /**
-     * 音高模式下是否绘制各 Clip 自己的源音高参考线。
-     *
-     * 与 `pv.orig`（根轨道组的单值合成基线）互补：Clip 重合、音高参考块覆盖时，
-     * 只有它还能表达「每个 Clip 原本的音高」。纯展示开关，不进工程、不进 undo。
-     */
-    showClipPitchOverlay: boolean;
-    /**
-     * 「自动写入 Take 音高」：插件里每一次音高参数的编辑是否自动写成 REAPER 的 take
-     * 音高包络（入口在参数编辑器的「Take 音高互转」按钮右键菜单里）。
-     *
-     * 【为什么它是会话状态而不是纯设置】菜单要画勾选态，而菜单拿不到「设置」——
-     * 仓库里所有用户可见的开关都走这条（读取时由设置水合，切换时落盘）。
-     *
-     * 【默认关】它会在用户没点任何东西的时候改写宿主工程；判据在插件侧（会话 actor
-     * 读的是进程级设置副本），前端这份只负责显示与切换。
-     */
-    reaperAutoTakePitchWrite: boolean;
-    /**
-     * 纵轴标尺的展示单位（参数 id → `"ratio"` | `"db"`）。
-     *
-     * 只对音量 / 动态这类**线性幅值倍率**参数有意义（`1× = 0 dB`）：同一个值既能
-     * 读成倍率也能读成 dB，用户需要按习惯切换读法。缺项 = 倍率（默认）。
-     * 换算与解析见 `components/layout/pianoRoll/paramAxisUnits`。
-     */
-    paramAxisUnits: ParamAxisUnits;
-    /**
-     * 参数编辑器纵轴方向（参数 id → `"left-bottom"` | `"left-top"`）。
-     *
-     * 目前只有 pan 使用；缺项 = left-bottom。与 paramAxisUnits 同构，
-     * 合法性由 normalizePanAxisDirections 收口。
-     */
-    paramAxisDirections: PanAxisDirections;
-    /** 参数编辑器（选择工具）拖动方向限制 */
-    selectDragDirection: DragDirection;
-    /** 参数编辑器（绘制工具）拖动方向限制 */
-    drawDragDirection: DrawDragDirection;
-    /** 参数编辑器（直线工具与颤音工具共用）拖动方向限制 */
-    lineVibratoDragDirection: DrawDragDirection;
-
-    /** 参数编辑器选区拖拽时的边缘平滑度（0-100%） */
-    edgeSmoothnessPercent: number;
-
-    /** 在粘贴/创建时是否锁定参数线以应用 linked params */
-    lockParamLinesEnabled: boolean;
-
-    /** 节拍器：是否启用（跟随网格标尺发出节拍器声音） */
-    metronomeEnabled: boolean;
-    /** 节拍器音量 0..1 */
-    metronomeGain: number;
-    /** 节拍器细分模式：grid（跟随网格标尺）/ beat（仅每拍）/ bar（仅小节首） */
-    metronomeMode: "grid" | "beat" | "bar";
-    /** 节拍器音色（程序化合成预设） */
-    metronomeSound: "click" | "woodblock" | "beep";
-    /** 节拍器是否强调小节首（重音音色） */
-    metronomeAccent: boolean;
 
     /** 静音检测预览：clipId → 检测到的静音区间（时间线秒），由设置对话框管理生命周期 */
     silencePreviewSegments: Record<string, Array<[number, number]>> | null;
     /** 最近一次静音预览请求 id（乱序守卫） */
     _silencePreviewRequestId: string | null;
-    /** 静音检测对话框的上次使用参数（持久化到 UiSettings） */
-    silenceDetectOptions: SilenceDetectSettings;
-    /** 搜索匹配设置（转写 / 宽严 / 各语言子开关，持久化到 UiSettings.search） */
-    searchSettings: SearchSettings;
-    /**
-     * 文件浏览器视图选项（排序 / 密度 / 隐藏文件 / 详情列 …，持久化到
-     * UiSettings.fileBrowser）。
-     *
-     * 【为什么在 session 而不在 fileBrowser 切片】它随 `app_config.json` 一起备份
-     * 与迁移，与 `searchSettings` 同类；放进 fileBrowser 切片会与
-     * `persistUiSettings` 的大 payload 分家，保存路径变成两条。
-     */
-    fileBrowserView: FileBrowserViewOptions;
-    /**
-     * 目录导入的选项（排布方式 / 递归 / 建轨道组）。
-     *
-     * 【为什么放在这里而不是 fileBrowser 切片】与 `fileBrowserView` 同一条理由：
-     * 它随 `app_config.json` 一起备份与迁移，保存路径也只有一条。
-     *
-     * 【为什么"记住上次的选择"是必要的】它是**对话框的预填**：目录导入一律弹窗
-     * （见 `FolderImportHost`），每次都从上次的选择起手，用户多数时候只需按回车。
-     */
-    folderImportOptions: FolderImportOptions;
-    /**
-     * 文件浏览器的常用位置（用户固定的目录）。
-     *
-     * 【为什么与视图选项分开存】前者是"视图怎么画"（受白名单约束的枚举），
-     * 这是"常去哪里"（任意路径）。变更原因与校验规则都不同，混在一个对象里会让
-     * `normalizeFileBrowserViewOptions` 同时管两件不相干的事。
-     */
-    fileBrowserFavorites: string[];
-    /**
-     * 「搜索与匹配设置」对话框是否打开。
-     *
-     * 【为什么放在切片里】三个地方都要能把它打开：选项菜单、文件浏览器与快速搜索
-     * 各自的「文A」右键菜单。各自持一份 `useState` 就会出现三个窗口实例 ——
-     * 对话框是单例，开关状态也只能有一份。
-     */
-    searchSettingsDialogOpen: boolean;
-    /** 快速搜索放置音频时自动规格化 */
-    quickSearchAutoNormalizeEnabled: boolean;
-    /**
-     * **新建工程**默认是否保存 UNDO 操作记录数据（全局设置的初值，默认关闭）。
-     *
-     * 保存时是否写出 UNDO 由工程级开关（`project.saveUndoHistory`）决定；
-     * 打开工程时后端总是尝试读取伴生文件（静默失败即无历史）。
-     */
-    saveUndoHistoryByDefault: boolean;
-    /** PianoRoll 中显示的其他 root track 参考线 */
-    visibleReferenceRootTrackIds: string[];
-    /** 全局默认外部拉伸算法 */
-    defaultStretchAlgorithm: StretchAlgorithmOption;
-    /** 全局默认 HiFiGAN mel stretch 开关 */
-    defaultHifiganMelStretch: boolean;
-    ortEp: string;
-    ortDeviceKey: string | null;
-    /**
-     * vslib 是否可用（启动时经 `get_vslib_status` 探测）。
-     *
-     * `null` = 尚未取到后端状态 —— 算法列表按"不可用"处理（隐藏 vslib），
-     * 详见 `features/tracks/pitchAlgoOptions.ts` 的说明。
-     */
-    vslibAvailable: boolean | null;
-    /** 后台预渲染：编辑后立即在后台渲染，无需等待播放触发 */
-    autoBackgroundRender: boolean;
-    /** 渲染缓存设置：把合成结果落盘，重新打开工程时直接复用。 */
-    renderCache: RenderCacheSettings;
-    /** 导入媒体时的声道处理策略（假立体声 → 单声道）。 */
-    channelImportPolicy: ChannelImportPolicy;
-    /** 指针设备（触控板 / 数位板 / 触控笔 / 触摸）的输入偏好。 */
-    penInput: PenInputSettings;
     /**
      * 后端"播放/预渲染"状态镜像（`playback_rendering_state` 事件）——只镜像
      * 播放轮询 reducer 需要的 active/target 两个原始值字段（变化低频，且
@@ -462,7 +207,6 @@ export interface SessionState {
     clipFormantStatus: Record<string, "ready" | "rebuilding" | "failed">;
     /** Clip 源共振峰分析结果（共振峰工具窗口可视化用） */
     clipFormantAnalysis: Record<string, ClipFormantAnalysisState>;
-    clipFormantToolWindow: ClipFormantToolWindowState;
     audioPath: string;
     outputPath: string;
     playbackClipId: string | null;

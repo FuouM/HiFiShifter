@@ -16,7 +16,7 @@ vi.mock("../../../services/api", async (importOriginal) => {
 
 import { configureStore } from "@reduxjs/toolkit";
 
-import { setAlwaysShowParamBlocks, setEditParam } from "../sessionSlice";
+import { setAlwaysShowParamBlocks, setEditParam } from "../slices/paramEditorPrefsSlice";
 import {
     setSelectToolModePersistent,
     setToolModePersistent,

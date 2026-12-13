@@ -3,11 +3,11 @@
  */
 import { AppToolbarGroup } from "../../../../ui/Toolbar";
 import { AppIconButton } from "../../../../ui";
+import { persistUiSettings } from "../../../../features/session/sessionSlice";
 import {
     toggleParamEditorSeekPlayhead,
     toggleParamEditorTimelineClickSelectTrack,
-    persistUiSettings,
-} from "../../../../features/session/sessionSlice";
+} from "../../../../features/session/slices/paramEditorPrefsSlice";
 import type { ToolbarStripModel } from "../useToolbarStripModel";
 
 export function SelectionTogglesGroup({ model }: { model: ToolbarStripModel }) {

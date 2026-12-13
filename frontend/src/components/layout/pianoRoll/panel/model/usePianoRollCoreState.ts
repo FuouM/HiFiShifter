@@ -6,10 +6,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAppDispatch, useAppSelector, useAppStore } from "../../../../../app/hooks";
 import { useI18n } from "../../../../../i18n/I18nProvider";
-import {
-    setEdgeSmoothnessPercent,
-    persistUiSettings,
-} from "../../../../../features/session/sessionSlice";
+import { persistUiSettings } from "../../../../../features/session/sessionSlice";
+import { setEdgeSmoothnessPercent } from "../../../../../features/session/slices/paramEditorPrefsSlice";
 import {
     resolveDragDirection,
     resolveDragDirectionTool,

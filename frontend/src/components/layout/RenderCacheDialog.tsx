@@ -19,7 +19,7 @@ import {
     type RenderCacheWriteMode,
 } from "../../services/api/settings";
 import { persistUiSettings } from "../../features/session/thunks/runtimeThunks";
-import { setRenderCacheSettings } from "../../features/session/sessionSlice";
+import { setRenderCacheSettings } from "../../features/session/slices/appPrefsSlice";
 import { AppDialog } from "../../ui/Dialog";
 import { AppForm } from "../../ui/Field";
 import { AppButton, AppCheckbox, AppNumberField, AppSelect } from "../../ui";

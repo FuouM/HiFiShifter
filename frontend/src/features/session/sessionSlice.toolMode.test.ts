@@ -1,6 +1,10 @@
 import { test } from "vitest";
 
-import { setAlwaysShowParamBlocks, setSelectToolMode, setToolMode } from "./sessionSlice.ts";
+import {
+    setAlwaysShowParamBlocks,
+    setSelectToolMode,
+    setToolMode,
+} from "./slices/paramEditorPrefsSlice";
 import { loadUiSettings } from "./thunks/runtimeThunks.ts";
 import type { UiSettings } from "../../services/api/settings.ts";
 import type { ToolMode } from "./sessionTypes.ts";

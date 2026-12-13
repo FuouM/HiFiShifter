@@ -1,109 +1,15 @@
 // Session 初始状态。拆自 sessionSlice。
-import { DEFAULT_SEARCH_SETTINGS } from "../../search/searchSettings";
-import { DEFAULT_FILE_BROWSER_VIEW_OPTIONS } from "../../fileBrowser/fileBrowserViewOptions";
-import { DEFAULT_FOLDER_IMPORT_OPTIONS } from "../../fileBrowser/folderImportOptions";
-import {
-    DEFAULT_CHANNEL_IMPORT_POLICY,
-    DEFAULT_PEN_INPUT_SETTINGS,
-    DEFAULT_RENDER_CACHE_SETTINGS,
-} from "../../../services/api/settings";
-import { DEFAULT_AUTO_SCROLL_MODE } from "../../../utils/autoFollowScroll";
-import { DEFAULT_RIPPLE_SCOPE } from "../rippleMode";
-import { DEFAULT_DRAG_DIRECTION_BY_TOOL } from "../dragDirection";
-import {
-    DEFAULT_PRIMARY_TIME_UNIT,
-    DEFAULT_SECONDARY_TIME_UNIT,
-    DEFAULT_RULER_LABEL_SPACING_PX,
-} from "./settings";
-import { createDefaultTimelineSnapSettings } from "./settings";
-import { SILENCE_DETECT_DEFAULTS } from "../sessionTypes";
 import type { SessionState } from "./types";
 
 export const initialState: SessionState = {
-    toolMode: "draw",
-    selectToolMode: "range",
-    drawToolMode: "draw",
-    editParam: "pitch",
     bpm: 120,
     beats: 4,
     projectSec: 30, // 默认 30 秒工程边界
     grid: "1/4",
-    primaryTimeUnit: DEFAULT_PRIMARY_TIME_UNIT,
-    secondaryTimeUnit: DEFAULT_SECONDARY_TIME_UNIT,
-    rulerLabelSpacingPx: DEFAULT_RULER_LABEL_SPACING_PX,
-    playheadTimePlacement: "auto",
-    showPlayheadTimeInTrackHeader: true,
-    paramEditorSyncTimeline: true,
-
-    autoCrossfadeEnabled: true,
-    showAllTakes: true,
-    syncEditsAcrossTakes: true,
-    loopNewClipsEnabled: true,
-    splitTransitionEnabled: true,
-    splitTransitionMode: "overlap",
-    splitTransitionDurationUnit: "seconds",
-    splitTransitionDurationSec: 0.01,
-    splitTransitionDurationPercent: 1,
-    splitTransitionCurve: "keep",
-    splitTransitionOverlapCrossfade: "auto",
-    snapEnabled: true,
-    timelineSnap: createDefaultTimelineSnapSettings(),
     tempoMap: null,
-    tempoMapVisible: true,
-    pitchSnapEnabled: false,
-    pitchSnapUnit: "semitone",
-    pitchSnapScale: "C",
-    pitchSnapToleranceCents: 0,
-    paramBlockFollowPitch: false,
-    alwaysShowParamBlocks: false,
-    scaleHighlightMode: "off",
-    playheadZoomEnabled: false,
-    autoScrollEnabled: false,
-    autoScrollMode: DEFAULT_AUTO_SCROLL_MODE,
-    ignoreGrouping: false,
-    rippleEnabled: false,
-    rippleScope: DEFAULT_RIPPLE_SCOPE,
     disabledGroupIds: [],
-    paramEditorSeekPlayheadEnabled: true,
-    paramEditorTimelineClickSelectTrackEnabled: true,
-    showClipboardPreview: true,
-    showParamValuePopup: true,
-    showClipPitchOverlay: true,
-    // 自动改写宿主工程的功能默认关（见 SessionState 上的字段说明）。
-    reaperAutoTakePitchWrite: false,
-    // 空映射 = 全部参数按倍率显示（历史行为）。
-    paramAxisUnits: {},
-    paramAxisDirections: {},
-    selectDragDirection: DEFAULT_DRAG_DIRECTION_BY_TOOL.select,
-    drawDragDirection: DEFAULT_DRAG_DIRECTION_BY_TOOL.draw,
-    lineVibratoDragDirection: DEFAULT_DRAG_DIRECTION_BY_TOOL.vibrato,
-    edgeSmoothnessPercent: 0,
-    lockParamLinesEnabled: true,
-    metronomeEnabled: false,
-    metronomeGain: 0.5,
-    metronomeMode: "grid",
-    metronomeSound: "click",
-    metronomeAccent: true,
     _silencePreviewRequestId: null,
     silencePreviewSegments: null,
-    silenceDetectOptions: { ...SILENCE_DETECT_DEFAULTS },
-    searchSettings: { ...DEFAULT_SEARCH_SETTINGS },
-    fileBrowserView: { ...DEFAULT_FILE_BROWSER_VIEW_OPTIONS },
-    folderImportOptions: { ...DEFAULT_FOLDER_IMPORT_OPTIONS },
-    fileBrowserFavorites: [],
-    searchSettingsDialogOpen: false,
-    quickSearchAutoNormalizeEnabled: false,
-    saveUndoHistoryByDefault: false,
-    visibleReferenceRootTrackIds: [],
-    defaultStretchAlgorithm: "signalsmith",
-    defaultHifiganMelStretch: true,
-    ortEp: "auto",
-    ortDeviceKey: null,
-    vslibAvailable: null,
-    autoBackgroundRender: true,
-    renderCache: { ...DEFAULT_RENDER_CACHE_SETTINGS },
-    channelImportPolicy: { ...DEFAULT_CHANNEL_IMPORT_POLICY },
-    penInput: { ...DEFAULT_PEN_INPUT_SETTINGS },
     playbackRenderingActive: false,
     playbackRenderingTarget: null,
     playbackBlockingRenderActive: false,
@@ -151,13 +57,6 @@ export const initialState: SessionState = {
     clipPitchCurves: {},
     clipFormantStatus: {},
     clipFormantAnalysis: {},
-    clipFormantToolWindow: {
-        open: false,
-        clipId: null,
-        x: 160,
-        y: 120,
-        hasMoved: false,
-    },
 
     audioPath: "",
     outputPath: "outputs/webview_synth.wav",

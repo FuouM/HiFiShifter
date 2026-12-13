@@ -26,12 +26,12 @@ import {
     rowDensityOf,
     type FileBrowserViewOptions,
 } from "../../features/fileBrowser/fileBrowserViewOptions";
+import { persistUiSettings } from "../../features/session/sessionSlice";
+import { setFileBrowserView } from "../../features/fileBrowser/fileBrowserSlice";
 import {
-    persistUiSettings,
-    setFileBrowserView,
     setSearchSettings,
     setSearchSettingsDialogOpen,
-} from "../../features/session/sessionSlice";
+} from "../../features/session/slices/appPrefsSlice";
 import type { FileEntry } from "../../services/api/fileBrowser";
 import { SearchTranslitToggle } from "./search/SearchTranslitToggle";
 import { PanelToolbar, PanelToolbarButton } from "./shared/PanelToolbar";
