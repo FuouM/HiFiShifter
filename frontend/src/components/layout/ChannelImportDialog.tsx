@@ -20,6 +20,7 @@ import { setChannelImportPolicy } from "../../features/session/sessionSlice";
 import { AppNumberField, AppSelect } from "../../ui";
 import { AppDialog } from "../../ui/Dialog";
 import { AppField, AppForm } from "../../ui/Field";
+import { selectChannelImportPolicy } from "../../features/session/selectors/editorPrefs";
 
 interface ChannelImportDialogProps {
     open: boolean;
@@ -42,7 +43,7 @@ const TARGET_MODE_OPTIONS: ReadonlyArray<{ value: string; labelKey: string }> = 
 export function ChannelImportDialog({ open, onOpenChange }: ChannelImportDialogProps) {
     const dispatch = useAppDispatch();
     const { tf } = useI18n();
-    const saved = useAppSelector((state) => state.session.channelImportPolicy);
+    const saved = useAppSelector(selectChannelImportPolicy);
 
     const [draft, setDraft] = useState<ChannelImportPolicy>(saved);
     const [saving, setSaving] = useState(false);

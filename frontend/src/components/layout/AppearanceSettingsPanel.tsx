@@ -5,7 +5,6 @@
 
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAppDispatch, useAppSelector } from "../../app/hooks";
-import type { RootState } from "../../app/store";
 import { closeForm } from "../../features/dock/dockSlice";
 import { broadcastAppearanceToSatellites } from "../../features/dock/detachBridge";
 import { useI18n } from "../../i18n/I18nProvider";
@@ -60,6 +59,7 @@ import {
     uniqueSortedStrings,
 } from "./appearance/systemFonts";
 import { useSystemFonts } from "./appearance/useSystemFonts";
+import { selectSearchSettings } from "../../features/session/selectors/editorPrefs";
 
 /* ═══════════════════════════════════════════════════════════
  * 主组件
@@ -82,7 +82,7 @@ export const AppearanceSettingsPanel: React.FC<AppearanceSettingsPanelProps> = (
      * 字体列表的过滤要读搜索设置（转写开关与宽严）。设置本身在**独立的
      * 「搜索与匹配设置」对话框**里改 —— 它不是外观的一部分。
      */
-    const searchSettings = useAppSelector((state: RootState) => state.session.searchSettings);
+    const searchSettings = useAppSelector(selectSearchSettings);
 
     /**
      * 关闭本面板。

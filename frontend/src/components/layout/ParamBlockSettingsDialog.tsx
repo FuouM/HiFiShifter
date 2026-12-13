@@ -10,6 +10,7 @@ import { setParamBlockFollowPitch } from "../../features/session/sessionSlice";
 import { useI18n } from "../../i18n/I18nProvider";
 import { AppDialog } from "../../ui/Dialog";
 import { AppForm, AppSwitchRow } from "../../ui/Field";
+import { selectParamBlockFollowPitch } from "../../features/session/selectors/editorPrefs";
 
 interface Props {
     open: boolean;
@@ -18,7 +19,7 @@ interface Props {
 
 export function ParamBlockSettingsDialog({ open, onOpenChange }: Props) {
     const dispatch = useAppDispatch();
-    const followPitch = useAppSelector((state) => state.session.paramBlockFollowPitch);
+    const followPitch = useAppSelector(selectParamBlockFollowPitch);
     const { tf } = useI18n();
 
     return (

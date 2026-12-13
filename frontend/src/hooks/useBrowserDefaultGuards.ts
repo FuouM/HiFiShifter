@@ -13,11 +13,12 @@ import {
     installRightDragContextMenuGuard,
 } from "../utils/rightDragContextMenuGuard";
 import { emitPinch, pinchDeltaFromWheel } from "../utils/pinchGesture";
+import { selectPenInput } from "../features/session/selectors/editorPrefs";
 
 export function useBrowserDefaultGuards(): void {
     // 触控板捏合是否接管缩放（设置项）。全局监听只挂载一次，直接闭包会永远
     // 读到初始值 —— 经 ref 转发后设置一改即生效，不必重挂监听器。
-    const pinchZoomEnabled = useAppSelector((state) => state.session.penInput.trackpadPinchZoom);
+    const pinchZoomEnabled = useAppSelector((state) => selectPenInput(state).trackpadPinchZoom);
     const pinchZoomEnabledRef = useRef(pinchZoomEnabled);
     useEffect(() => {
         pinchZoomEnabledRef.current = pinchZoomEnabled;

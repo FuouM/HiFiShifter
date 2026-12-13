@@ -26,6 +26,7 @@ import { copyPlayheadTimeToClipboard } from "../timeline/playheadTimeClipboard";
 import { useTimeContextMenuItems } from "../timeline/timeContextMenu";
 import { PlayheadTimeReadout } from "./PlayheadTimeReadout";
 import { usePlayheadTimeSlotAvailability, useRegisterPlayheadTimeSlot } from "./playheadTimeSlots";
+import { selectPlayheadTimePlacement } from "../../../features/session/selectors/editorPrefs";
 
 export interface PlayheadTimeReadoutSlotProps {
     slot: PlayheadTimeSlot;
@@ -33,7 +34,7 @@ export interface PlayheadTimeReadoutSlotProps {
 
 export function PlayheadTimeReadoutSlot({ slot }: PlayheadTimeReadoutSlotProps) {
     const { t, tf } = useI18n();
-    const placement = useAppSelector((state) => state.session.playheadTimePlacement);
+    const placement = useAppSelector(selectPlayheadTimePlacement);
     const availability = usePlayheadTimeSlotAvailability();
     // 无条件登记：轮不到自己时本组件返回 null，但它仍然"在那儿"，仍然算这一级可用
     // （见 playheadTimeSlots 的同名说明）。

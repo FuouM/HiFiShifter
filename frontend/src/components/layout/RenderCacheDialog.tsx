@@ -23,6 +23,7 @@ import { setRenderCacheSettings } from "../../features/session/sessionSlice";
 import { AppDialog } from "../../ui/Dialog";
 import { AppForm } from "../../ui/Field";
 import { AppButton, AppCheckbox, AppNumberField, AppSelect } from "../../ui";
+import { selectRenderCache } from "../../features/session/selectors/editorPrefs";
 
 interface RenderCacheDialogProps {
     open: boolean;
@@ -71,7 +72,7 @@ const FieldGroup: React.FC<{
 export function RenderCacheDialog({ open, onOpenChange }: RenderCacheDialogProps) {
     const dispatch = useAppDispatch();
     const { tf, tVars } = useI18n();
-    const saved = useAppSelector((state) => state.session.renderCache);
+    const saved = useAppSelector(selectRenderCache);
 
     const [draft, setDraft] = useState<RenderCacheSettings>(saved);
     const [stats, setStats] = useState<RenderCacheStats | null>(null);

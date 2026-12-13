@@ -25,6 +25,7 @@ import { buildNotebookContextMenu, type NotebookMenuActions } from "./notebookMe
 import { resolveImage, subscribeAssetInvalidation } from "./notebookImageCache";
 import { registerDragAbort } from "../../../utils/gestureFocusGuard";
 import { dirName } from "./notebookPaths";
+import { selectProject } from "../../../features/session/selectors/document";
 
 const MIN_WIDTH = 48;
 
@@ -32,7 +33,7 @@ export function NotebookImageNodeView(props: NodeViewProps) {
     const { node, updateAttributes, deleteNode, selected, editor, getPos } = props;
     const { t } = useI18n();
     const settings = useAppSelector((state) => state.notebook.settings);
-    const projectPath = useAppSelector((state) => state.session.project.path);
+    const projectPath = useAppSelector((state) => selectProject(state).path);
     const allowRemoteImages = useAppSelector((state) => state.notebook.settings.allowRemoteImages);
     const src = String(node.attrs.src ?? "");
     const width = typeof node.attrs.width === "number" ? node.attrs.width : null;

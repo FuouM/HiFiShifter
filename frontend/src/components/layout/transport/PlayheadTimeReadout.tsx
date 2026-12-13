@@ -11,6 +11,12 @@ import { useI18n } from "../../../i18n/I18nProvider";
 import { useVisualPlayhead } from "../../../hooks/useVisualPlayhead";
 import { SlotText } from "../../../ui/SlotText";
 import { usePlayheadTimeFormat } from "./usePlayheadTimeFormat";
+import {
+    selectIsPlaying,
+    selectPlayheadSampledAtMs,
+    selectPlayheadSec,
+    selectRuntime,
+} from "../../../features/session/selectors/transport";
 
 export interface PlayheadTimeReadoutProps {
     variant: "toolbar" | "statusBar" | "trackHeader" | "detached";
@@ -28,13 +34,13 @@ export function PlayheadTimeReadout({
     const { t } = useI18n();
     const selector = useAppSelector(
         (state) => ({
-            playheadSec: state.session.playheadSec,
-            playheadSampledAtMs: state.session.playheadSampledAtMs,
-            isPlaying: state.session.runtime.isPlaying,
-            playbackWaitingForRender: state.session.runtime.playbackWaitingForRender,
-            playbackPositionSec: state.session.runtime.playbackPositionSec,
-            positionAdvancing: state.session.runtime.positionAdvancing,
-            positionAgeMs: state.session.runtime.positionAgeMs,
+            playheadSec: selectPlayheadSec(state),
+            playheadSampledAtMs: selectPlayheadSampledAtMs(state),
+            isPlaying: selectIsPlaying(state),
+            playbackWaitingForRender: selectRuntime(state).playbackWaitingForRender,
+            playbackPositionSec: selectRuntime(state).playbackPositionSec,
+            positionAdvancing: selectRuntime(state).positionAdvancing,
+            positionAgeMs: selectRuntime(state).positionAgeMs,
         }),
         shallowEqual,
     );

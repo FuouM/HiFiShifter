@@ -10,7 +10,6 @@
  */
 
 import { useAppDispatch, useAppSelector } from "../../../app/hooks";
-import type { RootState } from "../../../app/store";
 import { useI18n } from "../../../i18n/I18nProvider";
 import {
     FILE_BROWSER_DENSITY_LABEL_KEY,
@@ -25,6 +24,7 @@ import { persistUiSettings, setFileBrowserView } from "../../../features/session
 import { AppSelect } from "../../../ui";
 import { AppDialog } from "../../../ui/Dialog";
 import { AppField, AppForm, AppSwitchRow } from "../../../ui/Field";
+import { selectFileBrowserView } from "../../../features/session/selectors/fileBrowserPrefs";
 
 const SORT_KEYS: readonly FileBrowserSortKey[] = ["name", "date", "size"];
 const DENSITIES: readonly FileBrowserDensity[] = ["compact", "comfortable"];
@@ -37,7 +37,7 @@ interface Props {
 
 export function FileBrowserViewOptionsDialog({ open, onOpenChange }: Props) {
     const dispatch = useAppDispatch();
-    const view = useAppSelector((state: RootState) => state.session.fileBrowserView);
+    const view = useAppSelector(selectFileBrowserView);
     const { t } = useI18n();
 
     /** 改动即写入全局设置并持久化。 */

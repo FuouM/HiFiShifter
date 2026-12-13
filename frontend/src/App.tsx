@@ -33,6 +33,13 @@ import { useEditTelemetryFlush } from "./shell/useEditTelemetryFlush";
 import { useImportPreferences } from "./shell/useImportPreferences";
 import { useProjectLifecycle } from "./shell/useProjectLifecycle";
 import { useStatusNotice } from "./shell/useStatusNotice";
+import { selectHostAudio, selectProject } from "./features/session/selectors/document";
+import {
+    selectHistoryRedoDepth,
+    selectHistoryUndoDepth,
+} from "./features/session/selectors/editPipeline";
+import { selectStatus } from "./features/session/selectors/jobs";
+import { selectIsPlaying } from "./features/session/selectors/transport";
 
 // 面板注册必须在首次渲染前完成：布局归一化要按注册表判定"这个面板还在不在"。
 registerBuiltinPanels();
@@ -43,15 +50,15 @@ function AppInner() {
     const notice = useStatusNotice();
     const { showNotice } = notice;
 
-    const runtimeIsPlaying = useAppSelector((state) => state.session.runtime.isPlaying);
-    const projectDirty = useAppSelector((state) => state.session.project.dirty);
+    const runtimeIsPlaying = useAppSelector(selectIsPlaying);
+    const projectDirty = useAppSelector((state) => selectProject(state).dirty);
     // 移动外壳的顶栏标题：工程名。空名按 "Untitled" 显示（与窗口标题同一口径）。
-    const projectName = useAppSelector((state) => state.session.project.name || "Untitled");
+    const projectName = useAppSelector((state) => selectProject(state).name || "Untitled");
     // 撤销/重做可用性。移动端没有菜单栏，按钮的置灰状态是**唯一**的可用性提示 ——
     // 桌面还能靠菜单项灰掉来表达，移动端只能靠这两枚按钮。
-    const historyUndoDepth = useAppSelector((state) => state.session.historyUndoDepth);
-    const historyRedoDepth = useAppSelector((state) => state.session.historyRedoDepth);
-    const status = useAppSelector((state) => state.session.status);
+    const historyUndoDepth = useAppSelector(selectHistoryUndoDepth);
+    const historyRedoDepth = useAppSelector(selectHistoryRedoDepth);
+    const status = useAppSelector(selectStatus);
     // 注意（订阅纪律）：
     // - playbackPositionSec 以 ~30Hz 持续变化，不能订阅 —— 需要它的地方（录音
     //   自动停止）在回调内经 store.getState() 同步读取最新值。
@@ -63,9 +70,9 @@ function AppInner() {
      * 宿主音频读数（仅插件模式产生）。它只在"插件挂在 REAPER 轨道组父轨上"时
      * 变成一条可见提示，因此这里订阅的代价只有一次浅比较。
      */
-    const hostAudio = useAppSelector((state) => state.session.hostAudio);
+    const hostAudio = useAppSelector(selectHostAudio);
     // 参数/曲线恢复读数：恢复失败时必须连同真因一起显示（见 `HostAudioNotice`）。
-    const hostAudioRestore = useAppSelector((state) => state.session.hostAudio?.restore ?? null);
+    const hostAudioRestore = useAppSelector((state) => selectHostAudio(state)?.restore ?? null);
 
     // 当前会话中已忽略的缺失媒体路径集合（用户点击"忽略"后不再重复弹窗）
     const ignoredSourcePathsRef = useRef<Set<string>>(new Set());

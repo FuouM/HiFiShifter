@@ -53,6 +53,7 @@ import type { MenuBuildContext } from "./menuBar/menuContext";
 import { selectMenuBarSession, withCheck } from "./menuBar/menuModel";
 import { buildOptionsMenu, type DmlAdapterEntry } from "./menuBar/optionsMenu";
 import { buildViewMenu } from "./menuBar/viewMenu";
+import { selectPlayheadSec, selectRuntime } from "../../features/session/selectors/transport";
 
 interface MenuBarProps {
     onNewProject: () => void;
@@ -93,7 +94,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
     // runtime.playbackPositionSec 每 ~33ms 变一次，整片 session 的对象引用
     // 随之失效，若直接订阅 state.session，全部菜单定义会以 ≥30Hz 重建。
     const s = useAppSelector(selectMenuBarSession, shallowEqual);
-    const gpuBackend = useAppSelector((state: RootState) => state.session.runtime.gpuBackend);
+    const gpuBackend = useAppSelector((state: RootState) => selectRuntime(state).gpuBackend);
     const theme = useAppTheme();
     const keybindings = useAppSelector(selectMergedKeybindings);
     const dialogs = useMenuBarDialogState();
@@ -263,7 +264,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                     startSec:
                         typeof res.startSec === "number"
                             ? res.startSec
-                            : (store.getState().session.playheadSec ?? 0),
+                            : (selectPlayheadSec(store.getState()) ?? 0),
                 });
                 return;
             }
@@ -279,7 +280,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                 startSec:
                     typeof res.startSec === "number"
                         ? res.startSec
-                        : (store.getState().session.playheadSec ?? 0),
+                        : (selectPlayheadSec(store.getState()) ?? 0),
             });
         } catch {
             // Error state is already handled by session thunk reducers.

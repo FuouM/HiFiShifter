@@ -19,6 +19,12 @@ import { TIME_UNITS, TIME_UNIT_CHOICES, timeUnitLabelKey } from "./timeline/time
 import { AppSelect, AppSlider, AppSliderReadout } from "../../ui";
 import { AppDialog } from "../../ui/Dialog";
 import { AppField, AppForm } from "../../ui/Field";
+import {
+    selectPlayheadTimePlacement,
+    selectPrimaryTimeUnit,
+    selectRulerLabelSpacingPx,
+    selectSecondaryTimeUnit,
+} from "../../features/session/selectors/editorPrefs";
 
 interface Props {
     open: boolean;
@@ -33,10 +39,10 @@ export function TimelineDisplaySettingsDialog({ open, onOpenChange }: Props) {
     // `shallowEqual` 比较（与 `ActionBar` / `MenuBar` 同口径）。
     const s = useAppSelector(
         (state: RootState) => ({
-            primaryTimeUnit: state.session.primaryTimeUnit,
-            secondaryTimeUnit: state.session.secondaryTimeUnit,
-            rulerLabelSpacingPx: state.session.rulerLabelSpacingPx,
-            playheadTimePlacement: state.session.playheadTimePlacement,
+            primaryTimeUnit: selectPrimaryTimeUnit(state),
+            secondaryTimeUnit: selectSecondaryTimeUnit(state),
+            rulerLabelSpacingPx: selectRulerLabelSpacingPx(state),
+            playheadTimePlacement: selectPlayheadTimePlacement(state),
         }),
         shallowEqual,
     );

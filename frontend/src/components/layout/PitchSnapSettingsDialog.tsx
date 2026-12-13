@@ -1,5 +1,8 @@
 import { useAppDispatch, useAppSelector } from "../../app/hooks";
-import type { RootState } from "../../app/store";
+import {
+    selectPitchSnapToleranceCents,
+    selectPitchSnapUnit,
+} from "../../features/session/selectors/editorPrefs";
 import { useI18n } from "../../i18n/I18nProvider";
 import {
     setPitchSnapUnit,
@@ -18,9 +21,8 @@ interface Props {
 
 export function PitchSnapSettingsDialog({ open, onOpenChange }: Props) {
     const dispatch = useAppDispatch();
-    const { pitchSnapUnit, pitchSnapToleranceCents } = useAppSelector(
-        (state: RootState) => state.session,
-    );
+    const pitchSnapUnit = useAppSelector(selectPitchSnapUnit);
+    const pitchSnapToleranceCents = useAppSelector(selectPitchSnapToleranceCents);
     const { tf } = useI18n();
 
     // 容差提交：输入后按 Enter / 点遮罩关闭也应生效（与

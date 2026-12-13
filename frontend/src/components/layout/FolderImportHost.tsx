@@ -28,6 +28,10 @@ import {
 import { persistUiSettings, setFolderImportOptions } from "../../features/session/sessionSlice";
 import { canCreateHostTrackGroups } from "../../services/hostCapabilities";
 import { FolderImportDialog } from "./FolderImportDialog";
+import {
+    selectFileBrowserView,
+    selectFolderImportOptions,
+} from "../../features/session/selectors/fileBrowserPrefs";
 
 /** 计划节点 → thunk 载荷（去掉 `dir`：导入不需要它）。 */
 function toPayloadNode(node: {
@@ -44,10 +48,8 @@ function toPayloadNode(node: {
 
 export function FolderImportHost() {
     const dispatch = useAppDispatch();
-    const options = useAppSelector((state) => state.session.folderImportOptions);
-    const showHiddenFiles = useAppSelector(
-        (state) => state.session.fileBrowserView.showHiddenFiles,
-    );
+    const options = useAppSelector(selectFolderImportOptions);
+    const showHiddenFiles = useAppSelector((state) => selectFileBrowserView(state).showHiddenFiles);
 
     const [request, setRequest] = useState<FolderImportRequestDetail | null>(null);
     const [scanning, setScanning] = useState(false);

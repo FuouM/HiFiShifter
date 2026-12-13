@@ -24,6 +24,15 @@ import { AppCheckbox } from "../../ui/Toggle";
 import { AppNumberField } from "../../ui/NumberField";
 import { AppSelect } from "../../ui/Select";
 import { AppSlider, AppSliderReadout } from "../../ui/Slider";
+import {
+    selectBeats,
+    selectBpm,
+    selectClips,
+    selectGrid,
+    selectProject,
+    selectTempoMap,
+} from "../../features/session/selectors/document";
+import { selectTimelineSnap } from "../../features/session/selectors/editorPrefs";
 
 interface Props {
     open: boolean;
@@ -71,13 +80,13 @@ export function SnapGridSettingsDialog({ open, onOpenChange }: Props) {
     // `shallowEqual` 比较（与 `ActionBar` / `MenuBar` 同口径）。
     const session = useAppSelector(
         (state: RootState) => ({
-            beats: state.session.beats,
-            bpm: state.session.bpm,
-            clips: state.session.clips,
-            grid: state.session.grid,
-            project: state.session.project,
-            tempoMap: state.session.tempoMap,
-            timelineSnap: state.session.timelineSnap,
+            beats: selectBeats(state),
+            bpm: selectBpm(state),
+            clips: selectClips(state),
+            grid: selectGrid(state),
+            project: selectProject(state),
+            tempoMap: selectTempoMap(state),
+            timelineSnap: selectTimelineSnap(state),
         }),
         shallowEqual,
     );

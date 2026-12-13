@@ -98,6 +98,9 @@ import {
 import { runNotebookRedo, runNotebookUndo, useNotebookEditor } from "./useNotebookEditor";
 import { copyTextToClipboard } from "../../../utils/copyText";
 import "./notebook.css";
+import { selectClipSelection } from "../../../features/session/selectors/selection";
+import { selectPlayheadSec } from "../../../features/session/selectors/transport";
+import { selectNotebookSession } from "./notebookSession";
 
 export function NotebookPanel() {
     const dispatch = useAppDispatch();
@@ -105,12 +108,8 @@ export function NotebookPanel() {
     const mode = useAppSelector((state) => state.notebook.mode);
     const settings = useAppSelector((state) => state.notebook.settings);
     const assetIndex = useAppSelector((state) => state.notebook.assetIndex);
-    const markdown = useAppSelector((state) => state.session.project.notesMarkdown);
-    const projectPath = useAppSelector((state) => state.session.project.path);
-    const projectName = useAppSelector((state) => state.session.project.name);
-    const baseScale = useAppSelector((state) => state.session.project.baseScale);
-    const dirty = useAppSelector((state) => state.session.project.dirty);
-    const bpm = useAppSelector((state) => state.session.bpm);
+    const notebookSession = useAppSelector(selectNotebookSession);
+    const { markdown, projectPath, projectName, baseScale, dirty, bpm } = notebookSession;
     // 注意（订阅纪律，与 App.tsx 同一条）：playheadSec 以 ~30Hz 持续变化、clips
     // 是拖拽热路径（pointermove 每帧写），selectedClipId 也随点选高频翻转 —— 它们
     // 在本面板的全部消费方都在**事件回调**里（插入动作、右键菜单快照、内链跳转），
@@ -374,7 +373,8 @@ export function NotebookPanel() {
                 notify(`${t("notebook_seek_jump")} ${formatTimecode(link.seconds)}`);
                 return;
             }
-            const clip = store.getState().session.clips.find((entry) => entry.id === link.clipId);
+            const { clips } = selectClipSelection(store.getState());
+            const clip = clips.find((entry) => entry.id === link.clipId);
             if (clip) {
                 dispatch(setPlayheadSec(clip.startSec));
                 void dispatch(seekPlayhead(clip.startSec));
@@ -545,12 +545,12 @@ export function NotebookPanel() {
             insertImage: () => fileInputRef.current?.click(),
             insertTimecode: () => {
                 if (!insertContext) return;
-                const { playheadSec } = store.getState().session;
+                const playheadSec = selectPlayheadSec(store.getState());
                 insertMarkdown(insertContext, buildSeekLink(playheadSec) + " ");
             },
             insertClipReference: () => {
                 if (!insertContext) return;
-                const { clips, selectedClipId } = store.getState().session;
+                const { clips, selectedClipId } = selectClipSelection(store.getState());
                 const clip = clips.find((entry) => entry.id === selectedClipId);
                 if (!clip) {
                     notify(t("notebook_clip_ref_none"));
@@ -799,7 +799,7 @@ export function NotebookPanel() {
             // 置灰并说明原因更省事（tooltip 就是为"为什么点不了"准备的）。
             // clips / selectedClipId 经 store 现读（见上方订阅纪律）：菜单本来
             // 就是"打开那一刻一次性算完"的快照，读实时值正合语义。
-            const { clips, selectedClipId } = store.getState().session;
+            const { clips, selectedClipId } = selectClipSelection(store.getState());
             const hasClip =
                 selectedClipId !== null && clips.some((entry) => entry.id === selectedClipId);
             if (!hasClip) disabled.insertClipReference = t("notebook_clip_ref_none");

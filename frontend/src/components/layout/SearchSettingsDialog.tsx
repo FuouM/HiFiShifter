@@ -4,7 +4,6 @@
  */
 
 import { useAppDispatch, useAppSelector } from "../../app/hooks";
-import type { RootState } from "../../app/store";
 import { useI18n } from "../../i18n/I18nProvider";
 import {
     SEARCH_MODE_LABEL_KEY,
@@ -17,6 +16,7 @@ import { persistUiSettings, setSearchSettings } from "../../features/session/ses
 import { AppSelect } from "../../ui";
 import { AppDialog } from "../../ui/Dialog";
 import { AppField, AppForm, AppSwitchRow } from "../../ui/Field";
+import { selectSearchSettings } from "../../features/session/selectors/editorPrefs";
 
 const MODES: readonly SearchMode[] = ["off", "smart", "fuzzy"];
 
@@ -27,7 +27,7 @@ interface Props {
 
 export function SearchSettingsDialog({ open, onOpenChange }: Props) {
     const dispatch = useAppDispatch();
-    const settings = useAppSelector((state: RootState) => state.session.searchSettings);
+    const settings = useAppSelector(selectSearchSettings);
     const { tf } = useI18n();
 
     /** 改动即写入全局设置并持久化（与其它设置对话框一致，不需要「应用」按钮）。 */

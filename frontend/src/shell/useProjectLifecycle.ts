@@ -34,6 +34,8 @@ import { useExternalProjectOpen } from "../features/session/useExternalProjectOp
 import { useSaveVersionConflictActions } from "../features/session/useSaveVersionConflictActions";
 import { appForm } from "../services/hostDetect";
 import { useWindowLifecycle } from "./useWindowLifecycle";
+import { selectProject } from "../features/session/selectors/document";
+import { selectSaveVersionConflictDialog } from "../features/session/selectors/jobs";
 
 export interface ProjectImportPick {
     open: boolean;
@@ -73,11 +75,9 @@ export interface ProjectLifecycle {
 
 export function useProjectLifecycle({ onImportMidi }: ProjectLifecycleOptions): ProjectLifecycle {
     const dispatch = useAppDispatch();
-    const projectDirty = useAppSelector((state) => state.session.project.dirty);
-    const projectPath = useAppSelector((state) => state.session.project.path);
-    const saveVersionConflictDialog = useAppSelector(
-        (state) => state.session.saveVersionConflictDialog,
-    );
+    const projectDirty = useAppSelector((state) => selectProject(state).dirty);
+    const projectPath = useAppSelector((state) => selectProject(state).path);
+    const saveVersionConflictDialog = useAppSelector(selectSaveVersionConflictDialog);
 
     const [unsavedDialog, setUnsavedDialog] = useState<UnsavedDialogState>({
         open: false,

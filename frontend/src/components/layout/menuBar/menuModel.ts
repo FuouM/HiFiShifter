@@ -13,6 +13,43 @@ import {
     isChildPitchOffsetDegreesParam,
 } from "../pianoRoll/childPitchOffsetParams";
 import { isDynParam } from "../pianoRoll/paramRanges";
+import {
+    selectAutoBackgroundRender,
+    selectDefaultHifiganMelStretch,
+    selectDefaultStretchAlgorithm,
+    selectEdgeSmoothnessPercent,
+    selectEditParam,
+    selectOrtDeviceKey,
+    selectOrtEp,
+    selectPitchSnapToleranceCents,
+    selectPrimaryTimeUnit,
+    selectSearchSettingsDialogOpen,
+    selectSecondaryTimeUnit,
+    selectShowAllTakes,
+    selectShowClipPitchOverlay,
+    selectShowClipboardPreview,
+    selectShowParamValuePopup,
+    selectSyncEditsAcrossTakes,
+    selectTempoMapVisible,
+    selectToolMode,
+} from "../../../features/session/selectors/editorPrefs";
+import {
+    selectHistoryRedoDepth,
+    selectHistoryUndoDepth,
+} from "../../../features/session/selectors/editPipeline";
+import {
+    selectMultiSelectedClipIds,
+    selectParamSelectionActive,
+    selectSelectedClipId,
+    selectSelectedTrackId,
+    selectSelectionContext,
+} from "../../../features/session/selectors/selection";
+import {
+    selectProject,
+    selectProjectSec,
+    selectTempoMap,
+    selectTracks,
+} from "../../../features/session/selectors/document";
 
 /** Session fields the menu bar consumes. */
 export type MenuBarSession = Pick<
@@ -51,37 +88,36 @@ export type MenuBarSession = Pick<
 /** MenuBar 实际消费的 session 字段子集（配合 shallowEqual 阻断播放轮询的重渲染）。
  *  新增消费字段时必须同步补充到这里。 */
 export const selectMenuBarSession = (state: RootState): MenuBarSession => {
-    const session = state.session;
     return {
-        autoBackgroundRender: session.autoBackgroundRender,
-        defaultHifiganMelStretch: session.defaultHifiganMelStretch,
-        defaultStretchAlgorithm: session.defaultStretchAlgorithm,
-        edgeSmoothnessPercent: session.edgeSmoothnessPercent,
-        editParam: session.editParam,
-        historyRedoDepth: session.historyRedoDepth,
-        historyUndoDepth: session.historyUndoDepth,
-        multiSelectedClipIds: session.multiSelectedClipIds,
-        ortDeviceKey: session.ortDeviceKey,
-        ortEp: session.ortEp,
-        paramSelectionActive: session.paramSelectionActive,
-        pitchSnapToleranceCents: session.pitchSnapToleranceCents,
-        primaryTimeUnit: session.primaryTimeUnit,
-        project: session.project,
-        projectSec: session.projectSec,
-        searchSettingsDialogOpen: session.searchSettingsDialogOpen,
-        secondaryTimeUnit: session.secondaryTimeUnit,
-        selectedClipId: session.selectedClipId,
-        selectedTrackId: session.selectedTrackId,
-        selectionContext: session.selectionContext,
-        showAllTakes: session.showAllTakes,
-        showClipboardPreview: session.showClipboardPreview,
-        showParamValuePopup: session.showParamValuePopup,
-        showClipPitchOverlay: session.showClipPitchOverlay,
-        syncEditsAcrossTakes: session.syncEditsAcrossTakes,
-        tempoMap: session.tempoMap,
-        tempoMapVisible: session.tempoMapVisible,
-        toolMode: session.toolMode,
-        tracks: session.tracks,
+        autoBackgroundRender: selectAutoBackgroundRender(state),
+        defaultHifiganMelStretch: selectDefaultHifiganMelStretch(state),
+        defaultStretchAlgorithm: selectDefaultStretchAlgorithm(state),
+        edgeSmoothnessPercent: selectEdgeSmoothnessPercent(state),
+        editParam: selectEditParam(state),
+        historyRedoDepth: selectHistoryRedoDepth(state),
+        historyUndoDepth: selectHistoryUndoDepth(state),
+        multiSelectedClipIds: selectMultiSelectedClipIds(state),
+        ortDeviceKey: selectOrtDeviceKey(state),
+        ortEp: selectOrtEp(state),
+        paramSelectionActive: selectParamSelectionActive(state),
+        pitchSnapToleranceCents: selectPitchSnapToleranceCents(state),
+        primaryTimeUnit: selectPrimaryTimeUnit(state),
+        project: selectProject(state),
+        projectSec: selectProjectSec(state),
+        searchSettingsDialogOpen: selectSearchSettingsDialogOpen(state),
+        secondaryTimeUnit: selectSecondaryTimeUnit(state),
+        selectedClipId: selectSelectedClipId(state),
+        selectedTrackId: selectSelectedTrackId(state),
+        selectionContext: selectSelectionContext(state),
+        showAllTakes: selectShowAllTakes(state),
+        showClipboardPreview: selectShowClipboardPreview(state),
+        showParamValuePopup: selectShowParamValuePopup(state),
+        showClipPitchOverlay: selectShowClipPitchOverlay(state),
+        syncEditsAcrossTakes: selectSyncEditsAcrossTakes(state),
+        tempoMap: selectTempoMap(state),
+        tempoMapVisible: selectTempoMapVisible(state),
+        toolMode: selectToolMode(state),
+        tracks: selectTracks(state),
     };
 };
 

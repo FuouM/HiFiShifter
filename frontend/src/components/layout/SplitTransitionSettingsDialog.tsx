@@ -18,6 +18,15 @@ import { SHAPE_LABEL_KEYS } from "./timeline/fadeTooltipText";
 import { AppNumberField, AppSelect } from "../../ui";
 import { AppDialog } from "../../ui/Dialog";
 import { AppField, AppForm } from "../../ui/Field";
+import {
+    selectSplitTransitionCurve,
+    selectSplitTransitionDurationPercent,
+    selectSplitTransitionDurationSec,
+    selectSplitTransitionDurationUnit,
+    selectSplitTransitionEnabled,
+    selectSplitTransitionMode,
+    selectSplitTransitionOverlapCrossfade,
+} from "../../features/session/selectors/editorPrefs";
 
 interface Props {
     open: boolean;
@@ -45,13 +54,13 @@ export function SplitTransitionSettingsDialog({ open, onOpenChange }: Props) {
         splitTransitionOverlapCrossfade,
     } = useAppSelector(
         (state: RootState) => ({
-            splitTransitionEnabled: state.session.splitTransitionEnabled,
-            splitTransitionMode: state.session.splitTransitionMode,
-            splitTransitionDurationUnit: state.session.splitTransitionDurationUnit,
-            splitTransitionDurationSec: state.session.splitTransitionDurationSec,
-            splitTransitionDurationPercent: state.session.splitTransitionDurationPercent,
-            splitTransitionCurve: state.session.splitTransitionCurve,
-            splitTransitionOverlapCrossfade: state.session.splitTransitionOverlapCrossfade,
+            splitTransitionEnabled: selectSplitTransitionEnabled(state),
+            splitTransitionMode: selectSplitTransitionMode(state),
+            splitTransitionDurationUnit: selectSplitTransitionDurationUnit(state),
+            splitTransitionDurationSec: selectSplitTransitionDurationSec(state),
+            splitTransitionDurationPercent: selectSplitTransitionDurationPercent(state),
+            splitTransitionCurve: selectSplitTransitionCurve(state),
+            splitTransitionOverlapCrossfade: selectSplitTransitionOverlapCrossfade(state),
         }),
         shallowEqual,
     );

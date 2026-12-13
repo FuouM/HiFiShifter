@@ -89,18 +89,7 @@ import {
 } from "../dragReorder";
 import type { PresetGroup, VibratoDialogProps } from "./types";
 import { frontendLog } from "../../../services/frontendLog";
-
-const selectVibratoDialogSession = (state: RootState) => {
-    const session = state.session;
-    return {
-        activeVibratoPresetId: session.activeVibratoPresetId,
-        builtinVibratoPresetOrder: session.builtinVibratoPresetOrder,
-        disabledVibratoPresetIds: session.disabledVibratoPresetIds,
-        penInput: session.penInput,
-        vibratoBaseline: session.vibratoBaseline,
-        vibratoPresets: session.vibratoPresets,
-    };
-};
+import { selectVibratoDialogSession } from "./vibratoDialogSession";
 
 export function useVibratoDialogModel({
     open,

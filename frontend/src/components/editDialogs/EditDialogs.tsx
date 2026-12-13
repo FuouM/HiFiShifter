@@ -7,6 +7,7 @@ import { buildScaleSelectGroups } from "../../utils/scaleSelection";
 import { AppNumberField, AppSelect, AppSlider, AppSliderReadout, useDialogDraft } from "../../ui";
 import { AppDialog } from "../../ui/Dialog";
 import { AppField, AppForm } from "../../ui/Field";
+import { selectCustomScalePresets } from "../../features/session/selectors/presets";
 
 interface Props {
     open: boolean;
@@ -103,7 +104,7 @@ export function TransposeDegreesDialog({
     const [smoothness, setSmoothness] = useDialogDraft(open, () =>
         String(Math.round(defaultSmoothness)),
     );
-    const customScalePresets = useAppSelector((state) => state.session.customScalePresets);
+    const customScalePresets = useAppSelector(selectCustomScalePresets);
     const scaleSelectGroups = useMemo(
         () =>
             buildScaleSelectGroups(
@@ -488,7 +489,7 @@ export function QuantizeDialog({
     const [scaleValue, setScaleValue] = useDialogDraft<string>(open, () =>
         defaultUseProjectScale ? "__project__" : defaultScale,
     );
-    const customScalePresets = useAppSelector((state) => state.session.customScalePresets);
+    const customScalePresets = useAppSelector(selectCustomScalePresets);
     const scaleSelectGroups = useMemo(
         () =>
             buildScaleSelectGroups(
@@ -636,7 +637,7 @@ export function MeanQuantizeDialog({
     const [scaleValue, setScaleValue] = useDialogDraft<string>(open, () =>
         defaultUseProjectScale ? "__project__" : defaultScale,
     );
-    const customScalePresets = useAppSelector((state) => state.session.customScalePresets);
+    const customScalePresets = useAppSelector(selectCustomScalePresets);
     const scaleSelectGroups = useMemo(
         () =>
             buildScaleSelectGroups(

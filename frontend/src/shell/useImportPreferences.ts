@@ -11,6 +11,8 @@ import type { TimelinePanelProps } from "../components/layout/timeline/TimelineP
 import type { ImportMidiRequestDetail } from "../features/session/projectOpenEvents";
 import { loadUiSettings } from "../features/session/sessionSlice";
 import { settingsApi, type UiSettings } from "../services/api/settings";
+import { selectPlayheadSec } from "../features/session/selectors/transport";
+import { selectSelectedTrackId } from "../features/session/selectors/selection";
 
 /** State + setter that also writes `key` to the UI settings file. */
 function usePersistedUiSetting<T>(key: keyof UiSettings, initial: T) {
@@ -168,12 +170,12 @@ export function useImportPreferences(): ImportPreferences {
     // playheadSec / selectedTrackId 均只在打开对话框的瞬间需要快照，经
     // store.getState() 读取即可 —— 订阅它们会让外壳随播放头移动 / seek 高频重渲。
     const openMidiImportFromMenu = useCallback(() => {
-        const session = store.getState().session;
+        const state = store.getState();
         setMidiDialogSource("menu");
         setMidiClipPath(null);
         setMidiClipClipboardGuid(null);
-        setMidiClipStartSec(session.playheadSec ?? 0);
-        setMidiClipTrackId(session.selectedTrackId ?? null);
+        setMidiClipStartSec(selectPlayheadSec(state) ?? 0);
+        setMidiClipTrackId(selectSelectedTrackId(state) ?? null);
         openMidiClipDialog(true);
     }, [openMidiClipDialog]);
 

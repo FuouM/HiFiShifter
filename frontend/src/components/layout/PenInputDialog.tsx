@@ -19,6 +19,7 @@ import { setPenInputSettings } from "../../features/session/sessionSlice";
 import { AppNumberField, AppSelect, AppSwitchRow } from "../../ui";
 import { AppDialog } from "../../ui/Dialog";
 import { AppField, AppForm } from "../../ui/Field";
+import { selectPenInput } from "../../features/session/selectors/editorPrefs";
 
 interface PenInputDialogProps {
     open: boolean;
@@ -42,7 +43,7 @@ const READOUT_OPTIONS: ReadonlyArray<{ value: ContactReadoutMode; labelKey: stri
 export function PenInputDialog({ open, onOpenChange }: PenInputDialogProps) {
     const dispatch = useAppDispatch();
     const { tf } = useI18n();
-    const saved = useAppSelector((state) => state.session.penInput);
+    const saved = useAppSelector(selectPenInput);
 
     const [draft, setDraft] = useState<PenInputSettings>(saved);
     const [saving, setSaving] = useState(false);

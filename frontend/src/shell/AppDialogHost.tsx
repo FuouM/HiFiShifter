@@ -13,6 +13,12 @@ import { ProjectLibrarySheet } from "../components/layout/ProjectLibrarySheet";
 import { QuickSearchPopup } from "../components/layout/QuickSearchPopup";
 import type { SourceFileMonitor } from "../features/session/useSourceFileMonitor";
 import type { ProjectLifecycle } from "./useProjectLifecycle";
+import { selectTempoMap } from "../features/session/selectors/document";
+import {
+    selectReaperSkippedFilesDialog,
+    selectSaveVersionConflictDialog,
+    selectVocalShifterSkippedFilesDialog,
+} from "../features/session/selectors/jobs";
 
 export interface AppDialogHostProps {
     project: ProjectLifecycle;
@@ -30,16 +36,10 @@ export function AppDialogHost({
     onCloseQuickSearch,
     children,
 }: AppDialogHostProps) {
-    const hasExistingTempoMap = useAppSelector((state) => Boolean(state.session.tempoMap));
-    const vocalShifterSkippedFilesDialog = useAppSelector(
-        (state) => state.session.vocalShifterSkippedFilesDialog,
-    );
-    const reaperSkippedFilesDialog = useAppSelector(
-        (state) => state.session.reaperSkippedFilesDialog,
-    );
-    const saveVersionConflictDialog = useAppSelector(
-        (state) => state.session.saveVersionConflictDialog,
-    );
+    const hasExistingTempoMap = useAppSelector((state) => Boolean(selectTempoMap(state)));
+    const vocalShifterSkippedFilesDialog = useAppSelector(selectVocalShifterSkippedFilesDialog);
+    const reaperSkippedFilesDialog = useAppSelector(selectReaperSkippedFilesDialog);
+    const saveVersionConflictDialog = useAppSelector(selectSaveVersionConflictDialog);
     const { projectImportPick, setProjectImportPick, setProjectLibraryOpen } = project;
     return (
         <>

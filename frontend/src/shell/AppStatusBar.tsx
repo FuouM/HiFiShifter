@@ -23,6 +23,12 @@ import { clipboardErrorKey } from "../utils/clipboardError";
 import { resolveStatusText } from "../utils/statusText";
 import { errorCodeKey, statusKey } from "./statusMessages";
 import type { StatusNotice } from "./useStatusNotice";
+import {
+    selectError,
+    selectImportInFlight,
+    selectStatus,
+    selectStatusDetail,
+} from "../features/session/selectors/jobs";
 
 // ── 导入等待提示（延迟点亮）────────────────────────────────────────────
 // 导入走的是盘 IO + 容器探测 + 声道判定，正常只在毫秒级结束，因此**不能**
@@ -31,7 +37,7 @@ import type { StatusNotice } from "./useStatusNotice";
 const IMPORT_BUSY_DELAY_MS = 300;
 
 function useImportBusy(): boolean {
-    const importInFlight = useAppSelector((state) => state.session.importInFlight);
+    const importInFlight = useAppSelector(selectImportInFlight);
     const importGenerationRef = useRef(0);
     const [slowImportGeneration, setSlowImportGeneration] = useState(0);
     useEffect(() => {
@@ -46,13 +52,13 @@ function useImportBusy(): boolean {
 /** Status line text: the mapped error when there is one, otherwise the status. */
 function useStatusLine() {
     const { t, tVars, plural } = useI18n();
-    const status = useAppSelector((state) => state.session.status);
-    const error = useAppSelector((state) => state.session.error);
+    const status = useAppSelector(selectStatus);
+    const error = useAppSelector(selectError);
     /**
      * 当前状态行的补充说明（后端原文）。只在"音频块编辑被拒绝"时展示 ——
      * 那一条本身没有信息量，而原文能直接指出是宿主还没追上、还是某个字段被拒。
      */
-    const statusDetail = useAppSelector((state) => state.session.statusDetail);
+    const statusDetail = useAppSelector(selectStatusDetail);
     const statusDetailText =
         status === "Clip edit rejected" && statusDetail ? statusDetail : undefined;
     const statusText = useMemo(

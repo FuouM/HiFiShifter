@@ -16,6 +16,7 @@ import { projectApi } from "../services/api/project";
 import { loadStandaloneWindowApi } from "../services/hostWindow";
 import { installTimelineViewportBridge } from "../utils/timelineViewportBridge";
 import { createWindowCloseGuard } from "../windowCloseGuard";
+import { selectProject } from "../features/session/selectors/document";
 
 export interface WindowLifecycleOptions {
     /** Shows the unsaved-changes dialog; `action` runs once the user chose. */
@@ -71,7 +72,7 @@ export function useWindowLifecycle({
                             allowWindowCloseRef.current = false;
                             return allowed;
                         },
-                        isProjectDirty: () => store.getState().session.project.dirty,
+                        isProjectDirty: () => selectProject(store.getState()).dirty,
                         getProjectMeta: projectApi.getProjectMeta,
                         promptSave: () => promptUnsavedAction("exit", closeWindowNow),
                         closeWindow: closeWindowNow,

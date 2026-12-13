@@ -12,6 +12,18 @@ import { shallowEqual } from "react-redux";
 import { useAppSelector } from "../../../app/hooks";
 import { formatCursorTime, formatCursorUnit } from "../timeline/timeFormat";
 import type { TimeFormatContext } from "../timeline/timeFormat";
+import {
+    selectBeats,
+    selectBpm,
+    selectGrid,
+    selectProjectSec,
+    selectTempoMap,
+} from "../../../features/session/selectors/document";
+import {
+    selectPrimaryTimeUnit,
+    selectSecondaryTimeUnit,
+} from "../../../features/session/selectors/editorPrefs";
+import { selectPlayheadSec } from "../../../features/session/selectors/transport";
 
 /** 预留宽度的下限：一小时。见下方 `reserveSec`。 */
 const MIN_RESERVE_SEC = 3600;
@@ -29,14 +41,14 @@ export interface PlayheadTimeFormatState {
 export function usePlayheadTimeFormat(sec: number): PlayheadTimeFormatState {
     const s = useAppSelector(
         (state) => ({
-            primaryUnit: state.session.primaryTimeUnit,
-            secondaryUnit: state.session.secondaryTimeUnit,
-            bpm: state.session.bpm,
-            beats: state.session.beats,
-            grid: state.session.grid,
-            tempoMap: state.session.tempoMap,
-            projectSec: state.session.projectSec,
-            playheadSec: state.session.playheadSec,
+            primaryUnit: selectPrimaryTimeUnit(state),
+            secondaryUnit: selectSecondaryTimeUnit(state),
+            bpm: selectBpm(state),
+            beats: selectBeats(state),
+            grid: selectGrid(state),
+            tempoMap: selectTempoMap(state),
+            projectSec: selectProjectSec(state),
+            playheadSec: selectPlayheadSec(state),
         }),
         shallowEqual,
     );

@@ -49,38 +49,67 @@ import {
 import { store } from "../../../app/store";
 import { saveRecordingSettings } from "../../../features/recording/recordingSlice";
 import type { RecordingSettings } from "../../../services/api/recording";
+import { selectIsPlaying, selectPlayheadSec } from "../../../features/session/selectors/transport";
+import {
+    selectAutoCrossfadeEnabled,
+    selectAutoScrollEnabled,
+    selectAutoScrollMode,
+    selectIgnoreGrouping,
+    selectMetronomeAccent,
+    selectMetronomeEnabled,
+    selectMetronomeGain,
+    selectMetronomeMode,
+    selectMetronomeSound,
+    selectParamEditorSeekPlayheadEnabled,
+    selectParamEditorTimelineClickSelectTrackEnabled,
+    selectPlayheadZoomEnabled,
+    selectRippleEnabled,
+    selectRippleScope,
+    selectSnapEnabled,
+    selectSplitTransitionEnabled,
+} from "../../../features/session/selectors/editorPrefs";
+import {
+    selectBeats,
+    selectBpm,
+    selectGrid,
+    selectProject,
+    selectTempoMap,
+} from "../../../features/session/selectors/document";
+import {
+    selectHistoryRedoDepth,
+    selectHistoryUndoDepth,
+} from "../../../features/session/selectors/editPipeline";
 
 /** ActionBar 实际消费的 session 字段子集（配合 shallowEqual 阻断播放轮询的重渲染）。
  *  新增消费字段时必须同步补充到这里。 */
 const selectActionBarSession = (state: RootState) => {
-    const session = state.session;
     return {
         // 撤销/重做按钮的可用性（后端 history_state 事件驱动的镜像）
-        historyRedoDepth: session.historyRedoDepth,
-        historyUndoDepth: session.historyUndoDepth,
-        autoCrossfadeEnabled: session.autoCrossfadeEnabled,
-        autoScrollEnabled: session.autoScrollEnabled,
-        autoScrollMode: session.autoScrollMode,
-        beats: session.beats,
-        bpm: session.bpm,
-        grid: session.grid,
-        ignoreGrouping: session.ignoreGrouping,
-        metronomeAccent: session.metronomeAccent,
-        metronomeEnabled: session.metronomeEnabled,
-        metronomeGain: session.metronomeGain,
-        metronomeMode: session.metronomeMode,
-        metronomeSound: session.metronomeSound,
-        paramEditorSeekPlayheadEnabled: session.paramEditorSeekPlayheadEnabled,
+        historyRedoDepth: selectHistoryRedoDepth(state),
+        historyUndoDepth: selectHistoryUndoDepth(state),
+        autoCrossfadeEnabled: selectAutoCrossfadeEnabled(state),
+        autoScrollEnabled: selectAutoScrollEnabled(state),
+        autoScrollMode: selectAutoScrollMode(state),
+        beats: selectBeats(state),
+        bpm: selectBpm(state),
+        grid: selectGrid(state),
+        ignoreGrouping: selectIgnoreGrouping(state),
+        metronomeAccent: selectMetronomeAccent(state),
+        metronomeEnabled: selectMetronomeEnabled(state),
+        metronomeGain: selectMetronomeGain(state),
+        metronomeMode: selectMetronomeMode(state),
+        metronomeSound: selectMetronomeSound(state),
+        paramEditorSeekPlayheadEnabled: selectParamEditorSeekPlayheadEnabled(state),
         paramEditorTimelineClickSelectTrackEnabled:
-            session.paramEditorTimelineClickSelectTrackEnabled,
-        playheadSec: session.playheadSec,
-        playheadZoomEnabled: session.playheadZoomEnabled,
-        project: session.project,
-        rippleEnabled: session.rippleEnabled,
-        rippleScope: session.rippleScope,
-        snapEnabled: session.snapEnabled,
-        splitTransitionEnabled: session.splitTransitionEnabled,
-        tempoMap: session.tempoMap,
+            selectParamEditorTimelineClickSelectTrackEnabled(state),
+        playheadSec: selectPlayheadSec(state),
+        playheadZoomEnabled: selectPlayheadZoomEnabled(state),
+        project: selectProject(state),
+        rippleEnabled: selectRippleEnabled(state),
+        rippleScope: selectRippleScope(state),
+        snapEnabled: selectSnapEnabled(state),
+        splitTransitionEnabled: selectSplitTransitionEnabled(state),
+        tempoMap: selectTempoMap(state),
     };
 };
 
@@ -98,7 +127,7 @@ export function useToolbarStripModel(variant: "desktop" | "sheet") {
     const s = useAppSelector(selectActionBarSession, shallowEqual);
     // runtime 的两个标量单独订阅：runtime 对象随播放轮询每 tick 新建，
     // 但 isPlaying 本身只在播放/暂停时变化。
-    const isPlaying = useAppSelector((state: RootState) => state.session.runtime.isPlaying);
+    const isPlaying = useAppSelector(selectIsPlaying);
     const fileBrowserVisible = useAppSelector(selectPanelVisible(PANEL_FILE_BROWSER));
     const notebookVisible = useAppSelector(selectPanelVisible(PANEL_NOTEBOOK));
     const recording = useAppSelector((state: RootState) => state.recording);

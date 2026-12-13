@@ -21,21 +21,28 @@ import { compareFileNames } from "../../../features/fileBrowser/fileNameCompare"
 import type { FileEntry } from "../../../services/api/fileBrowser";
 import { fileBrowserApi } from "../../../services/api/fileBrowser";
 import { matchReasonOf } from "../search/matchReason";
+import { selectTracks } from "../../../features/session/selectors/document";
+import { selectSearchSettings } from "../../../features/session/selectors/editorPrefs";
+import {
+    selectFileBrowserFavorites,
+    selectFileBrowserView,
+} from "../../../features/session/selectors/fileBrowserPrefs";
+import { selectSelectedTrackId } from "../../../features/session/selectors/selection";
 
 export function useFileBrowserListing() {
     const dispatch = useAppDispatch();
     const { t, tf, tVars, plural, number } = useI18n();
     const fb = useAppSelector((state: RootState) => state.fileBrowser);
-    const searchSettings = useAppSelector((state: RootState) => state.session.searchSettings);
-    const view = useAppSelector((state: RootState) => state.session.fileBrowserView);
-    const favorites = useAppSelector((state: RootState) => state.session.fileBrowserFavorites);
-    const selectedTrackId = useAppSelector((state: RootState) => state.session.selectedTrackId);
+    const searchSettings = useAppSelector(selectSearchSettings);
+    const view = useAppSelector(selectFileBrowserView);
+    const favorites = useAppSelector(selectFileBrowserFavorites);
+    const selectedTrackId = useAppSelector(selectSelectedTrackId);
     // 注意（订阅纪律，与 App.tsx 同一条）：playheadSec 以 ~30Hz 持续变化，而它在
     // 文件浏览器的唯一消费方是导入/双击动作（见 useFileBrowserActions 的 startSec）
     // —— 那些回调经 store.getState() 现读即可。订阅它会让整个列表（含虚拟化与
     // 搜索 UI）随播放头移动每帧重渲。
     /** 轨道列表（DFS 显示顺序）：算目录导入的落点用。 */
-    const tracks = useAppSelector((state: RootState) => state.session.tracks);
+    const tracks = useAppSelector(selectTracks);
 
     const searchInputRef = useRef<HTMLInputElement>(null);
     const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);

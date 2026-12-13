@@ -15,7 +15,6 @@ import { Flex, TextField, IconButton, Button } from "@radix-ui/themes";
 import { Cross2Icon, MagnifyingGlassIcon } from "@radix-ui/react-icons";
 import { useI18n } from "../../i18n/I18nProvider";
 import { useAppDispatch, useAppSelector } from "../../app/hooks";
-import type { RootState } from "../../app/store";
 import { IS_MAC } from "../../utils/platform";
 import {
     selectMergedKeybindings,
@@ -56,6 +55,7 @@ import {
     resolveGroupNavLabel,
 } from "./keybindings/keybindingRowShared";
 import { KeybindingsNavRail, type KeybindingsNavItem } from "./keybindings/KeybindingsNavRail";
+import { selectSearchSettings } from "../../features/session/selectors/editorPrefs";
 
 /**
  * 预设名 → 词典键的**显式**映射。
@@ -122,7 +122,7 @@ export const KeybindingsDialog: React.FC<KeybindingsDialogProps> = ({ open, onOp
     useShortcutSuppression(open);
 
     // 搜索匹配设置（转写开关与宽严），与文件浏览器、快速搜索共用同一份。
-    const searchSettings = useAppSelector((state: RootState) => state.session.searchSettings);
+    const searchSettings = useAppSelector(selectSearchSettings);
 
     // 当前处于"录入模式"的槽位（动作 + 槽位下标）。一个动作可绑多个键，因此
     // 录入必须指名道姓到槽位，不能只记 actionId。

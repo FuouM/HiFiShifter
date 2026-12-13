@@ -11,6 +11,10 @@ import { useAutoBackupScheduler } from "../hooks/useAutoBackupScheduler";
 import { projectApi, type AutoBackupSettings } from "../services/api/project";
 import { isPluginMode } from "../services/hostCapabilities";
 import { webApi } from "../services/webviewApi";
+import { selectProject } from "../features/session/selectors/document";
+import { selectParamsEpoch } from "../features/session/selectors/editPipeline";
+import { selectAutoBackgroundRender } from "../features/session/selectors/editorPrefs";
+import { selectStatus } from "../features/session/selectors/jobs";
 
 const DEFAULT_AUTO_BACKUP_SETTINGS: AutoBackupSettings = {
     saveOnSaveEnabled: true,
@@ -27,9 +31,9 @@ export interface AppBoot {
 
 export function useAppBoot(): AppBoot {
     const dispatch = useAppDispatch();
-    const status = useAppSelector((state) => state.session.status);
-    const projectDirty = useAppSelector((state) => state.session.project.dirty);
-    const paramsEpoch = useAppSelector((state) => state.session.paramsEpoch);
+    const status = useAppSelector(selectStatus);
+    const projectDirty = useAppSelector((state) => selectProject(state).dirty);
+    const paramsEpoch = useAppSelector(selectParamsEpoch);
 
     /*
      * vslib 能力探测：启动时问一次后端，供算法列表过滤掉不可用的 vslib。
@@ -109,7 +113,7 @@ export function useAppBoot(): AppBoot {
     }, [handleAutoBackupSettingsSaved]);
 
     // ── 后台预渲染：paramsEpoch 变更时自动触发 ──────────────────────────────────
-    const autoBackgroundRender = useAppSelector((state) => state.session.autoBackgroundRender);
+    const autoBackgroundRender = useAppSelector(selectAutoBackgroundRender);
     const prevParamsEpochRef = useRef(paramsEpoch);
     useEffect(() => {
         if (isPluginMode() || !autoBackgroundRender) return;

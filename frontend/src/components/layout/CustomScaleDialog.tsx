@@ -22,6 +22,8 @@ import { getSelectedCustomScaleId } from "./customScaleDialogLogic";
 import { AppSelect } from "../../ui";
 import { AppDialog } from "../../ui/Dialog";
 import { AppField, AppForm } from "../../ui/Field";
+import { selectProject } from "../../features/session/selectors/document";
+import { selectCustomScalePresets } from "../../features/session/selectors/presets";
 
 interface Props {
     open: boolean;
@@ -40,8 +42,8 @@ export function CustomScaleDialog({ open, onOpenChange }: Props) {
     // `shallowEqual` 比较（与 `ActionBar` / `MenuBar` 同口径）。
     const s = useAppSelector(
         (state: RootState) => ({
-            customScalePresets: state.session.customScalePresets,
-            project: state.session.project,
+            customScalePresets: selectCustomScalePresets(state),
+            project: selectProject(state),
         }),
         shallowEqual,
     );

@@ -12,6 +12,7 @@ import { setPlaybackRenderingState, syncPlaybackState } from "../../features/ses
 import { isPluginMode } from "../../services/hostCapabilities";
 import { appStatusProgressBus } from "../../utils/appStatusProgressBus";
 import { useHostEvent } from "./useHostEvent";
+import { selectTransportEpoch } from "../../features/session/selectors/transport";
 
 interface PlaybackRenderingPayload {
     active?: boolean;
@@ -133,7 +134,7 @@ export function usePlaybackRenderingEvents(): void {
                 deferredSyncTimerRef.current = null;
                 dispatch(
                     syncPlaybackState({
-                        epoch: store.getState().session._transportEpoch,
+                        epoch: selectTransportEpoch(store.getState()),
                         dispatchedAtMs: Date.now(),
                     }),
                 );

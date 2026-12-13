@@ -13,6 +13,12 @@ import {
     setProjectSaveUndoHistoryRemote,
     setSaveUndoHistoryByDefault,
 } from "../../features/session/sessionSlice";
+import { selectProject } from "../../features/session/selectors/document";
+import {
+    selectHistoryRecords,
+    selectHistoryUndoDepth,
+} from "../../features/session/selectors/editPipeline";
+import { selectSaveUndoHistoryByDefault } from "../../features/session/selectors/editorPrefs";
 
 /**
  * 「操作记录」面板（REAPER Undo History 风格）。
@@ -196,10 +202,10 @@ export const UndoHistoryPanel: React.FC = () => {
 
 /** 面板只消费「操作记录」与当前位置：其余 session 变化（播放轮询等）不重渲染。 */
 const selectHistoryPanelState = (state: RootState) => ({
-    records: state.session.historyRecords,
-    position: state.session.historyUndoDepth,
+    records: selectHistoryRecords(state),
+    position: selectHistoryUndoDepth(state),
     /** 工程级开关：保存本工程时是否写出 UNDO 数据。 */
-    saveUndoHistory: state.session.project.saveUndoHistory,
+    saveUndoHistory: selectProject(state).saveUndoHistory,
     /** 全局默认：新工程是否默认保存 UNDO 数据。 */
-    saveUndoHistoryByDefault: state.session.saveUndoHistoryByDefault,
+    saveUndoHistoryByDefault: selectSaveUndoHistoryByDefault(state),
 });

@@ -41,6 +41,7 @@ import { TYPE_AHEAD_RESET_MS, nextTypeAhead } from "../fileBrowserKeyboardNav";
 import { resolveFileBrowserDeleteAction } from "./fileBrowserDeleteKey";
 import type { FileBrowserListing } from "./useFileBrowserListing";
 import type { FileBrowserSelection } from "./useFileBrowserSelection";
+import { selectPlayheadSec } from "../../../features/session/selectors/transport";
 
 /** 面板内的行内编辑状态。 */
 type EditingState =
@@ -466,7 +467,7 @@ export function useFileBrowserActions(
                 } else if (isMidiFile(entry)) {
                     emitImportMidiRequest({
                         path: entry.path,
-                        startSec: store.getState().session.playheadSec,
+                        startSec: selectPlayheadSec(store.getState()),
                         trackId: selectedTrackId,
                     });
                 } else if (isReaperFile(entry)) {
@@ -486,7 +487,7 @@ export function useFileBrowserActions(
                             audioPath: paths[0],
                             // 未选中轨 = 未指定（不是"新建"）；`null` 专指显式新建。
                             trackId: selectedTrackId ?? undefined,
-                            startSec: store.getState().session.playheadSec,
+                            startSec: selectPlayheadSec(store.getState()),
                         }),
                     );
                 } else {
@@ -495,7 +496,7 @@ export function useFileBrowserActions(
                             audioPaths: paths,
                             mode: "across-time",
                             trackId: selectedTrackId ?? undefined,
-                            startSec: store.getState().session.playheadSec,
+                            startSec: selectPlayheadSec(store.getState()),
                         }),
                     );
                 }
@@ -509,7 +510,7 @@ export function useFileBrowserActions(
                         importAudioAtPosition({
                             audioPath: paths[0],
                             trackId: null,
-                            startSec: store.getState().session.playheadSec,
+                            startSec: selectPlayheadSec(store.getState()),
                         }),
                     );
                 } else {
@@ -518,7 +519,7 @@ export function useFileBrowserActions(
                             audioPaths: paths,
                             mode: "across-tracks",
                             trackId: null,
-                            startSec: store.getState().session.playheadSec,
+                            startSec: selectPlayheadSec(store.getState()),
                         }),
                     );
                 }
@@ -531,7 +532,7 @@ export function useFileBrowserActions(
                         audioPaths: paths,
                         mode,
                         trackId: selectedTrackId ?? undefined,
-                        startSec: store.getState().session.playheadSec,
+                        startSec: selectPlayheadSec(store.getState()),
                     }),
                 );
             },
@@ -545,7 +546,7 @@ export function useFileBrowserActions(
                     dirs,
                     looseFiles: [],
                     trackId: selectedTrackId,
-                    startSec: store.getState().session.playheadSec,
+                    startSec: selectPlayheadSec(store.getState()),
                     insertIndex: rootIndexAtDrop(tracks, selectedTrackId),
                     fromExplicitRequest: true,
                 });
@@ -567,7 +568,7 @@ export function useFileBrowserActions(
             importMidi: (path) =>
                 emitImportMidiRequest({
                     path,
-                    startSec: store.getState().session.playheadSec,
+                    startSec: selectPlayheadSec(store.getState()),
                     trackId: selectedTrackId,
                 }),
             openContainingFolder: (entry) => {

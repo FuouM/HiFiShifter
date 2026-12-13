@@ -65,6 +65,12 @@ import {
     type ExportConflictDialogState,
     type ExportConflictResolution,
 } from "./exportAudio/ExportConflictDialog";
+import { selectBusy } from "../../features/session/selectors/jobs";
+import {
+    selectClips,
+    selectProjectSec,
+    selectTracks,
+} from "../../features/session/selectors/document";
 
 interface ExportAudioDialogProps {
     open: boolean;
@@ -74,12 +80,11 @@ interface ExportAudioDialogProps {
 /** ExportAudioDialog 实际消费的 session 字段子集（配合 shallowEqual 阻断播放轮询的重渲染）。
  *  新增消费字段时必须同步补充到这里。 */
 const selectExportDialogSession = (state: RootState) => {
-    const session = state.session;
     return {
-        busy: session.busy,
-        clips: session.clips,
-        projectSec: session.projectSec,
-        tracks: session.tracks,
+        busy: selectBusy(state),
+        clips: selectClips(state),
+        projectSec: selectProjectSec(state),
+        tracks: selectTracks(state),
     };
 };
 

@@ -6,11 +6,12 @@ import { useAppSelector } from "../../app/hooks";
 import { useI18n } from "../../i18n/I18nProvider";
 import type { ShowNotice } from "../useStatusNotice";
 import { useHostEvent } from "./useHostEvent";
+import { selectRenderCache } from "../../features/session/selectors/editorPrefs";
 
 export function useRenderCacheSummaryEvents(showNotice: ShowNotice): void {
     const { tf } = useI18n();
     const renderCacheShowHitStats = useAppSelector(
-        (state) => state.session.renderCache.showHitStats,
+        (state) => selectRenderCache(state).showHitStats,
     );
     useHostEvent<{ diskHits?: number; total?: number }>(
         "render_cache_summary",

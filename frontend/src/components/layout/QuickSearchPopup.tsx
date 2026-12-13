@@ -35,6 +35,12 @@ import {
 import { AppBusy, AppEmptyState, AppIconButton, AppSelect } from "../../ui";
 import { AppForm, AppSwitchRow } from "../../ui/Field";
 import { useShortcutSuppression } from "../../ui/shortcutScope";
+import {
+    selectQuickSearchAutoNormalizeEnabled,
+    selectSearchSettings,
+} from "../../features/session/selectors/editorPrefs";
+import { selectSelectedTrackId } from "../../features/session/selectors/selection";
+import { selectPlayheadSec } from "../../features/session/selectors/transport";
 
 interface QuickSearchPopupProps {
     open: boolean;
@@ -54,14 +60,12 @@ export const QuickSearchPopup: React.FC<QuickSearchPopupProps> = ({ open, onClos
     const keybindings = useAppSelector(selectMergedKeybindings);
 
     const currentPath = useAppSelector((state: RootState) => state.fileBrowser.currentPath);
-    const selectedTrackId = useAppSelector((state: RootState) => state.session.selectedTrackId);
+    const selectedTrackId = useAppSelector(selectSelectedTrackId);
     // 注意（订阅纪律，与 App.tsx 同一条）：playheadSec 以 ~30Hz 持续变化，唯一消费方
     // 是 handleConfirm 的放置动作 —— 在回调内经 store.getState() 现读。订阅会让这个
     // 常驻组件（关闭时渲染 null，但仍挂载）随播放头移动每帧重渲。
-    const quickSearchAutoNormalizeEnabled = useAppSelector(
-        (state: RootState) => state.session.quickSearchAutoNormalizeEnabled,
-    );
-    const searchSettings = useAppSelector((state: RootState) => state.session.searchSettings);
+    const quickSearchAutoNormalizeEnabled = useAppSelector(selectQuickSearchAutoNormalizeEnabled);
+    const searchSettings = useAppSelector(selectSearchSettings);
 
     const [query, setQuery] = useState("");
     const [results, setResults] = useState<FileEntry[]>([]);
@@ -287,7 +291,7 @@ export const QuickSearchPopup: React.FC<QuickSearchPopupProps> = ({ open, onClos
     const handleConfirm = useCallback(
         (entry: FileEntry) => {
             stopPreview();
-            const { playheadSec } = store.getState().session;
+            const playheadSec = selectPlayheadSec(store.getState());
             if (isMidiFile(entry)) {
                 emitImportMidiRequest({
                     path: entry.path,

@@ -26,6 +26,7 @@ import {
     type PressureConfig,
     type PressureSpread,
 } from "../utils/pressureCurve";
+import { selectPenInput } from "../features/session/selectors/editorPrefs";
 
 /** 倍率计算所需的指针事件字段（原生与 React 事件都满足）。 */
 export interface InputGainEvent {
@@ -104,7 +105,7 @@ function pressureConfigFrom(settings: {
 }
 
 export function useInputModifiers(): InputGainController {
-    const settings = useAppSelector((state) => state.session.penInput);
+    const settings = useAppSelector(selectPenInput);
 
     /*
      * 设置经 ref 转发：控制器的方法在事件/帧回调里执行，那时本次渲染的闭包可能
