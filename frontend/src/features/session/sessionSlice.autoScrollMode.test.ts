@@ -7,29 +7,35 @@
  */
 import { expect, test } from "vitest";
 
-import reducer, { setAutoScrollMode, toggleAutoScroll } from "./sessionSlice.ts";
+import { setAutoScrollMode, toggleAutoScroll } from "./sessionSlice.ts";
 import { loadUiSettings } from "./thunks/runtimeThunks.ts";
 import type { UiSettings } from "../../services/api/settings.ts";
+import { reduceSession } from "../../test/sessionFixture";
 
 test("auto scroll mode: 初始值、写入白名单、与开关正交", () => {
-    const base = reducer(undefined, { type: "@@INIT" });
+    const base = reduceSession(undefined, { type: "@@INIT" });
     expect(base.autoScrollMode).toBe("scroll");
 
-    expect(reducer(base, setAutoScrollMode("page")).autoScrollMode).toBe("page");
+    expect(reduceSession(base, setAutoScrollMode("page")).autoScrollMode).toBe("page");
     // 非法值静默忽略，不改变现状
-    expect(reducer(base, setAutoScrollMode("teleport" as never)).autoScrollMode).toBe("scroll");
+    expect(reduceSession(base, setAutoScrollMode("teleport" as never)).autoScrollMode).toBe(
+        "scroll",
+    );
 
     // 开关不碰模式，模式不碰开关
-    const on = reducer(base, toggleAutoScroll());
+    const on = reduceSession(base, toggleAutoScroll());
     expect(on.autoScrollEnabled).toBe(true);
     expect(on.autoScrollMode).toBe("scroll");
-    expect(reducer(on, setAutoScrollMode("page")).autoScrollEnabled).toBe(true);
+    expect(reduceSession(on, setAutoScrollMode("page")).autoScrollEnabled).toBe(true);
 });
 
 test("auto scroll mode: 水合按白名单回落", () => {
-    const base = reducer(undefined, { type: "@@INIT" });
+    const base = reduceSession(undefined, { type: "@@INIT" });
     const hydrate = (autoScrollMode: unknown) =>
-        reducer(base, loadUiSettings.fulfilled({ autoScrollMode } as UiSettings, "req", undefined));
+        reduceSession(
+            base,
+            loadUiSettings.fulfilled({ autoScrollMode } as UiSettings, "req", undefined),
+        );
 
     expect(hydrate("page").autoScrollMode).toBe("page");
     expect(hydrate("scroll").autoScrollMode).toBe("scroll");

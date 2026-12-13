@@ -11,13 +11,10 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { Provider } from "react-redux";
-import { combineReducers, configureStore } from "@reduxjs/toolkit";
+import { configureStore } from "@reduxjs/toolkit";
 import type { Store } from "@reduxjs/toolkit";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import sessionReducer from "../../../../features/session/sessionSlice";
-import dockReducer from "../../../../features/dock/dockSlice";
-import keybindingsReducer from "../../../../features/keybindings/keybindingsSlice";
 import { enUS } from "../../../../i18n/en-US";
 import { I18nProvider } from "../../../../i18n/I18nProvider";
 import { writableHostCaps, type HostCaps } from "../../../../services/pluginBootstrapFixtures";
@@ -26,6 +23,8 @@ import { webApi } from "../../../../services/webviewApi";
 import { AppThemeProvider } from "../../../../theme/AppThemeProvider";
 import { PitchBridgeMenu } from "./PitchBridgeMenu";
 import type { PianoRollToolbarModel } from "./usePianoRollPanelModel";
+import { sessionFixtureOf } from "../../../../test/sessionFixture";
+import { appReducer } from "../../../../app/rootReducer";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -35,11 +34,7 @@ let store: Store;
 
 function buildStore() {
     return configureStore({
-        reducer: combineReducers({
-            session: sessionReducer,
-            dock: dockReducer,
-            keybindings: keybindingsReducer,
-        }),
+        reducer: appReducer,
         middleware: (getDefault) => getDefault({ serializableCheck: false, immutableCheck: false }),
     });
 }
@@ -63,7 +58,7 @@ async function mount(scopes: typeof SCOPES = SCOPES) {
                                 // dispatch 类型；这里只是把它交回面板模型本身的口径。
                                 dispatch:
                                     store.dispatch as unknown as PianoRollToolbarModel["dispatch"],
-                                s: store.getState().session,
+                                s: sessionFixtureOf(store.getState()),
                                 pitchBridgeScopes: scopes,
                             }}
                         />
@@ -218,7 +213,7 @@ test("the auto-write switch sits at the bottom of the menu and flips the session
     // 【为什么钉"在最后"】上面六项都会立刻改写东西；这一项只改一个开关。混在同一组里会让
     // 一次右键出现七件"看起来一样"的事，其中一件点了没有任何可见变化。
     expect(labels[labels.length - 1]).toBe(enUS.pitch_bridge_auto_write);
-    expect(store.getState().session.reaperAutoTakePitchWrite).toBe(false);
+    expect(sessionFixtureOf(store.getState()).reaperAutoTakePitchWrite).toBe(false);
 
     const entry = Array.from(
         document.body.querySelectorAll<HTMLButtonElement>("button.hs-menu__item"),
@@ -228,7 +223,7 @@ test("the auto-write switch sits at the bottom of the menu and flips the session
         entry!.click();
     });
 
-    expect(store.getState().session.reaperAutoTakePitchWrite).toBe(true);
+    expect(sessionFixtureOf(store.getState()).reaperAutoTakePitchWrite).toBe(true);
     expect(saved).toHaveBeenCalledTimes(1);
     expect(saved.mock.calls[0][0]).toMatchObject({ reaperAutoTakePitchWrite: true });
     saved.mockRestore();

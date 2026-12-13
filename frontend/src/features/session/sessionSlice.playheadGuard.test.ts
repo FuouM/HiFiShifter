@@ -3,10 +3,11 @@ import { test } from "vitest";
 /* eslint-disable @typescript-eslint/no-explicit-any -- 测试夹具：
    reducer 初始化 action 与全量时间线载荷无法在不使用 any 的情况下构造 */
 
-import reducer, { setPlaybackRenderingState } from "./sessionSlice.ts";
+import { setPlaybackRenderingState } from "./sessionSlice.ts";
 import { moveClipRemote } from "./thunks/timelineThunks.ts";
 import { undoRemote, redoRemote } from "./thunks/projectThunks.ts";
 import { playOriginal, stopAudioPlayback, syncPlaybackState } from "./thunks/transportThunks.ts";
+import { reduceSession } from "../../test/sessionFixture";
 
 /**
  * 播放头所有权回归测试：
@@ -36,7 +37,7 @@ test("features/session/sessionSlice.playheadGuard.test.ts applyTimelineState nev
     } as any;
 
     function initState(overrides: { playheadSec: number; isPlaying: boolean }) {
-        const base = reducer(undefined, { type: "@@INIT" }) as any;
+        const base = reduceSession(undefined, { type: "@@INIT" }) as any;
         return {
             ...base,
             playheadSec: overrides.playheadSec,
@@ -46,7 +47,7 @@ test("features/session/sessionSlice.playheadGuard.test.ts applyTimelineState nev
 
     // 暂停中：编辑回灌不改写光标（编辑不拥有播放头）。
     {
-        const next = reducer(
+        const next = reduceSession(
             initState({ playheadSec: 50, isPlaying: false }),
             moveClipRemote.fulfilled(timelinePayload, "req", {
                 clipId: "clip-a",
@@ -59,7 +60,7 @@ test("features/session/sessionSlice.playheadGuard.test.ts applyTimelineState nev
 
     // 播放中：光标由轮询驱动，同样不被编辑快照改写。
     {
-        const next = reducer(
+        const next = reduceSession(
             initState({ playheadSec: 50, isPlaying: true }),
             moveClipRemote.fulfilled(timelinePayload, "req", {
                 clipId: "clip-a",
@@ -85,13 +86,13 @@ test("features/session/sessionSlice.playheadGuard.test.ts pause aligns the playh
     }
 
     function initState(playheadSec: number) {
-        const base = reducer(undefined, { type: "@@INIT" }) as any;
+        const base = reduceSession(undefined, { type: "@@INIT" }) as any;
         return { ...base, playheadSec };
     }
 
     // 暂停（无锚点恢复）：视觉光标对齐到引擎的精确停止位置。
     {
-        const next = reducer(
+        const next = reduceSession(
             initState(42.3),
             stopAudioPlayback.fulfilled(
                 {
@@ -110,7 +111,7 @@ test("features/session/sessionSlice.playheadGuard.test.ts pause aligns the playh
 
     // 停止（恢复锚点）：锚点优先，不采用停止位置。
     {
-        const next = reducer(
+        const next = reduceSession(
             initState(42.3),
             stopAudioPlayback.fulfilled(
                 {
@@ -129,7 +130,7 @@ test("features/session/sessionSlice.playheadGuard.test.ts pause aligns the playh
 
     // 引擎本就未在播放（如录音收尾的 stop）：无停止位置，光标原地不动。
     {
-        const next = reducer(
+        const next = reduceSession(
             initState(42.3),
             stopAudioPlayback.fulfilled(
                 {
@@ -168,7 +169,7 @@ test("features/session/sessionSlice.playheadGuard.test.ts sync aligns the playhe
     }
 
     function playingState(playheadSec: number) {
-        const base = reducer(undefined, { type: "@@INIT" }) as any;
+        const base = reduceSession(undefined, { type: "@@INIT" }) as any;
         return {
             ...base,
             playheadSec,
@@ -194,7 +195,7 @@ test("features/session/sessionSlice.playheadGuard.test.ts sync aligns the playhe
     // 播放中：轮询推进光标。播放分支的采样会按"派发→到达"时延外推，因此
     // 用容差断言（测试里时延 ≈ 0）。
     {
-        const next = reducer(
+        const next = reduceSession(
             playingState(50),
             syncPlaybackState.fulfilled(syncPayload(true, 50.02, performance.now()), "req", {
                 epoch: 0,
@@ -209,7 +210,7 @@ test("features/session/sessionSlice.playheadGuard.test.ts sync aligns the playhe
     // 应落在 采样值+0.1s。两个时刻都随动作携带（墙钟），重放确定。
     {
         const dispatchedAtMs = performance.now() - 100;
-        const next = reducer(
+        const next = reduceSession(
             playingState(50),
             syncPlaybackState.fulfilled(syncPayload(true, 50.0, dispatchedAtMs + 100), "req", {
                 epoch: 0,
@@ -227,7 +228,7 @@ test("features/session/sessionSlice.playheadGuard.test.ts sync aligns the playhe
 
     // 播放→停止跃迁：光标对齐到引擎冻结的精确停止位置（冻结位置不外推）。
     {
-        const next = reducer(
+        const next = reduceSession(
             playingState(50.02),
             syncPlaybackState.fulfilled(syncPayload(false, 50.09), "req", {
                 epoch: 0,
@@ -245,14 +246,14 @@ test("features/session/sessionSlice.playheadGuard.test.ts sync aligns the playhe
     // 跃迁应用时会推进传输纪元，因此第二次轮询必须携带最新纪元才被应用 ——
     // 这同时验证了纪元防护不会误伤"当前"轮询。
     {
-        const stopped = reducer(
+        const stopped = reduceSession(
             playingState(50.02),
             syncPlaybackState.fulfilled(syncPayload(false, 50.09), "req", {
                 epoch: 0,
                 dispatchedAtMs: performance.now(),
             }),
         );
-        const next = reducer(
+        const next = reduceSession(
             stopped,
             syncPlaybackState.fulfilled(syncPayload(false, 0), "req", {
                 epoch: stopped._transportEpoch,
@@ -302,7 +303,7 @@ test("features/session/sessionSlice.playheadGuard.test.ts undo/redo adopt the ch
     }
 
     function initState(overrides: { playheadSec: number; isPlaying: boolean }) {
-        const base = reducer(undefined, { type: "@@INIT" }) as any;
+        const base = reduceSession(undefined, { type: "@@INIT" }) as any;
         return {
             ...base,
             playheadSec: overrides.playheadSec,
@@ -313,11 +314,11 @@ test("features/session/sessionSlice.playheadGuard.test.ts undo/redo adopt the ch
     // 暂停中撤销 B→A：视觉光标跟随回退后的快照光标（9 → 5），并登记
     // "聚焦播放光标"，离屏时由 TimelinePanel 滚动到可见。
     {
-        const pended = reducer(
+        const pended = reduceSession(
             initState({ playheadSec: 9, isPlaying: false }),
             undoRemote.pending("req-undo", undefined),
         );
-        const next = reducer(
+        const next = reduceSession(
             pended,
             undoRemote.fulfilled(timelinePayload(5), "req-undo", undefined),
         );
@@ -327,11 +328,11 @@ test("features/session/sessionSlice.playheadGuard.test.ts undo/redo adopt the ch
 
     // 重做 A→B：对称地跟随恢复快照的光标（5 → 9）。
     {
-        const pended = reducer(
+        const pended = reduceSession(
             initState({ playheadSec: 5, isPlaying: false }),
             redoRemote.pending("req-redo", undefined),
         );
-        const next = reducer(
+        const next = reduceSession(
             pended,
             redoRemote.fulfilled(timelinePayload(9), "req-redo", undefined),
         );
@@ -341,11 +342,11 @@ test("features/session/sessionSlice.playheadGuard.test.ts undo/redo adopt the ch
 
     // 光标未挪动（该状态形成后光标未变）：不登记聚焦请求，无谓滚动。
     {
-        const pended = reducer(
+        const pended = reduceSession(
             initState({ playheadSec: 5, isPlaying: false }),
             undoRemote.pending("req-undo-2", undefined),
         );
-        const next = reducer(
+        const next = reduceSession(
             pended,
             undoRemote.fulfilled(timelinePayload(5), "req-undo-2", undefined),
         );
@@ -360,11 +361,11 @@ test("features/session/sessionSlice.playheadGuard.test.ts undo/redo adopt the ch
     // 播放中撤销：光标归传输层（音频时钟）所有，检查点值停留在本次播放的
     // 起始位置已过期 —— 保持轮询位置，不采纳快照值。
     {
-        const pended = reducer(
+        const pended = reduceSession(
             initState({ playheadSec: 50, isPlaying: true }),
             undoRemote.pending("req-undo-3", undefined),
         );
-        const next = reducer(
+        const next = reduceSession(
             pended,
             undoRemote.fulfilled(timelinePayload(7), "req-undo-3", undefined),
         );
@@ -374,11 +375,11 @@ test("features/session/sessionSlice.playheadGuard.test.ts undo/redo adopt the ch
 
     // 乱序防护：过期 undo 响应（requestId 不匹配）不得改写光标。
     {
-        const pended = reducer(
+        const pended = reduceSession(
             initState({ playheadSec: 9, isPlaying: false }),
             undoRemote.pending("req-undo-new", undefined),
         );
-        const next = reducer(
+        const next = reduceSession(
             pended,
             undoRemote.fulfilled(timelinePayload(5), "req-undo-stale", undefined),
         );
@@ -400,7 +401,7 @@ test("features/session/sessionSlice.playheadGuard.test.ts sync responses crossin
     }
 
     function playingState(playheadSec: number, epoch: number) {
-        const base = reducer(undefined, { type: "@@INIT" }) as any;
+        const base = reduceSession(undefined, { type: "@@INIT" }) as any;
         return {
             ...base,
             playheadSec,
@@ -425,11 +426,11 @@ test("features/session/sessionSlice.playheadGuard.test.ts sync responses crossin
 
     // 停止前的播放采样迟到：不得复活 isPlaying、不得把光标推回旧播放位置。
     {
-        const stopped = reducer(
+        const stopped = reduceSession(
             playingState(50, 0),
             stopAudioPlayback.pending("req-stop", undefined),
         );
-        const next = reducer(
+        const next = reduceSession(
             stopped,
             syncPlaybackState.fulfilled(syncPayload(true, 53), "req", {
                 epoch: 0,
@@ -443,8 +444,11 @@ test("features/session/sessionSlice.playheadGuard.test.ts sync responses crossin
     // 停止→播放间隙采样（引擎已归零 base/position）迟到：不得把光标写成 0、
     // 不得掐灭刚建立的播放状态。
     {
-        const pended = reducer(playingState(50, 0), playOriginal.pending("req-play", undefined));
-        const played = reducer(
+        const pended = reduceSession(
+            playingState(50, 0),
+            playOriginal.pending("req-play", undefined),
+        );
+        const played = reduceSession(
             pended,
             playOriginal.fulfilled(
                 { ok: true, clipId: null, anchorSec: 42, playing: "original" },
@@ -453,7 +457,7 @@ test("features/session/sessionSlice.playheadGuard.test.ts sync responses crossin
             ),
         );
         assertEqual(played.playheadSec, 50, "play adopts the anchor at dispatch, not the payload");
-        const next = reducer(
+        const next = reduceSession(
             played,
             syncPlaybackState.fulfilled(syncPayload(false, 0), "req", {
                 epoch: 1,
@@ -466,7 +470,7 @@ test("features/session/sessionSlice.playheadGuard.test.ts sync responses crossin
 
     // 纪元匹配的轮询照常推进光标。
     {
-        const next = reducer(
+        const next = reduceSession(
             playingState(50, 7),
             syncPlaybackState.fulfilled(syncPayload(true, 50.02), "req", {
                 epoch: 7,
@@ -494,7 +498,7 @@ test("features/session/sessionSlice.playheadGuard.test.ts zero frozen position n
     }
 
     function playingState(playheadSec: number) {
-        const base = reducer(undefined, { type: "@@INIT" }) as any;
+        const base = reduceSession(undefined, { type: "@@INIT" }) as any;
         return {
             ...base,
             playheadSec,
@@ -519,7 +523,7 @@ test("features/session/sessionSlice.playheadGuard.test.ts zero frozen position n
 
     // 0/0（引擎被 handle_stop 归零后）：跃迁应用，但光标原地不动。
     {
-        const next = reducer(
+        const next = reduceSession(
             playingState(50.02),
             syncPlaybackState.fulfilled(syncPayload(0, 0), "req", {
                 epoch: 3,
@@ -532,7 +536,7 @@ test("features/session/sessionSlice.playheadGuard.test.ts zero frozen position n
 
     // 真实冻结点 > 0（后台渲染自动暂停）：照常对齐。
     {
-        const next = reducer(
+        const next = reduceSession(
             playingState(50.02),
             syncPlaybackState.fulfilled(syncPayload(0, 50.09), "req", {
                 epoch: 3,
@@ -558,7 +562,7 @@ test("features/session/sessionSlice.playheadGuard.test.ts pause keeps the playba
     }
 
     function playingState(playheadSec: number, anchorSec: number) {
-        const base = reducer(undefined, { type: "@@INIT" }) as any;
+        const base = reduceSession(undefined, { type: "@@INIT" }) as any;
         return {
             ...base,
             playheadSec,
@@ -573,7 +577,7 @@ test("features/session/sessionSlice.playheadGuard.test.ts pause keeps the playba
 
     // 暂停（无锚点恢复）：光标对齐精确停止点，锚点保留。
     {
-        const next = reducer(
+        const next = reduceSession(
             playingState(42.3, 10),
             stopAudioPlayback.fulfilled(
                 {
@@ -593,7 +597,7 @@ test("features/session/sessionSlice.playheadGuard.test.ts pause keeps the playba
 
     // 暂停后按 Stop（锚点恢复）：回到最近一次播放的起点（而不是 0）。
     {
-        const next = reducer(
+        const next = reduceSession(
             playingState(42.3, 10),
             stopAudioPlayback.fulfilled(
                 {
@@ -629,7 +633,7 @@ test("features/session/sessionSlice.playheadGuard.test.ts polls are refused whil
     }
 
     function playingState(playheadSec: number) {
-        const base = reducer(undefined, { type: "@@INIT" }) as any;
+        const base = reduceSession(undefined, { type: "@@INIT" }) as any;
         return {
             ...base,
             playheadSec,
@@ -659,11 +663,11 @@ test("features/session/sessionSlice.playheadGuard.test.ts polls are refused whil
 
     // 阻塞式预渲染进行中：陈旧"未播放"采样被拒采，播放状态与光标不受影响。
     {
-        const started = reducer(
+        const started = reduceSession(
             playingState(50),
             setPlaybackRenderingState({ active: true, target: "original" }),
         );
-        const next = reducer(
+        const next = reduceSession(
             started,
             syncPlaybackState.fulfilled(syncPayload(false, 50), "req", syncArgs()),
         );
@@ -673,11 +677,11 @@ test("features/session/sessionSlice.playheadGuard.test.ts polls are refused whil
 
     // 后台预渲染（target="background"）不拒采：播放是实时的，轮询照常推进。
     {
-        const started = reducer(
+        const started = reduceSession(
             playingState(50),
             setPlaybackRenderingState({ active: true, target: "background" }),
         );
-        const next = reducer(
+        const next = reduceSession(
             started,
             syncPlaybackState.fulfilled(syncPayload(true, 50.02), "req", syncArgs()),
         );
@@ -690,15 +694,15 @@ test("features/session/sessionSlice.playheadGuard.test.ts polls are refused whil
 
     // 渲染结束（active=false）：恢复采信，跃迁对齐照常工作。
     {
-        const started = reducer(
+        const started = reduceSession(
             playingState(50),
             setPlaybackRenderingState({ active: true, target: "original" }),
         );
-        const ended = reducer(
+        const ended = reduceSession(
             started,
             setPlaybackRenderingState({ active: false, target: "original" }),
         );
-        const next = reducer(
+        const next = reduceSession(
             ended,
             syncPlaybackState.fulfilled(syncPayload(false, 50.09), "req", syncArgs()),
         );
@@ -721,7 +725,7 @@ test("features/session/sessionSlice.playheadGuard.test.ts background render even
     }
 
     function playingState(playheadSec: number) {
-        const base = reducer(undefined, { type: "@@INIT" }) as any;
+        const base = reduceSession(undefined, { type: "@@INIT" }) as any;
         return {
             ...base,
             playheadSec,
@@ -752,15 +756,15 @@ test("features/session/sessionSlice.playheadGuard.test.ts background render even
     // 前台预渲染 active 期间，后台渲染完成（active=false, target=background）：
     // 拒采窗口必须保持关闭，陈旧"未播放"采样不得应用。
     {
-        const started = reducer(
+        const started = reduceSession(
             playingState(50),
             setPlaybackRenderingState({ active: true, target: "original", blocking: true }),
         );
-        const bgDone = reducer(
+        const bgDone = reduceSession(
             started,
             setPlaybackRenderingState({ active: false, target: "background", blocking: true }),
         );
-        const next = reducer(
+        const next = reduceSession(
             bgDone,
             syncPlaybackState.fulfilled(syncPayload(false, 50), "req", syncArgs()),
         );
@@ -778,15 +782,15 @@ test("features/session/sessionSlice.playheadGuard.test.ts background render even
 
     // 前台预渲染完成（active=false, target=original）：窗口关闭，恢复采信。
     {
-        const started = reducer(
+        const started = reduceSession(
             playingState(50),
             setPlaybackRenderingState({ active: true, target: "original", blocking: true }),
         );
-        const fgDone = reducer(
+        const fgDone = reduceSession(
             started,
             setPlaybackRenderingState({ active: false, target: "original", blocking: false }),
         );
-        const next = reducer(
+        const next = reduceSession(
             fgDone,
             syncPlaybackState.fulfilled(syncPayload(false, 50.09), "req", syncArgs()),
         );
@@ -796,11 +800,11 @@ test("features/session/sessionSlice.playheadGuard.test.ts background render even
     // 兼容路径：未携带 blocking 的旧载荷按 active+target 推导
     //（active + target="original" → 拒采窗口开启）。
     {
-        const started = reducer(
+        const started = reduceSession(
             playingState(50),
             setPlaybackRenderingState({ active: true, target: "original" }),
         );
-        const next = reducer(
+        const next = reduceSession(
             started,
             syncPlaybackState.fulfilled(syncPayload(false, 50), "req", syncArgs()),
         );
@@ -825,7 +829,7 @@ test("features/session/sessionSlice.playheadGuard.test.ts starting playback clea
     }
 
     function autoPausedState(playheadSec: number) {
-        const base = reducer(undefined, { type: "@@INIT" }) as any;
+        const base = reduceSession(undefined, { type: "@@INIT" }) as any;
         return {
             ...base,
             playheadSec,
@@ -839,7 +843,7 @@ test("features/session/sessionSlice.playheadGuard.test.ts starting playback clea
         };
     }
 
-    const next = reducer(
+    const next = reduceSession(
         autoPausedState(50.09),
         playOriginal.fulfilled(
             { ok: true, clipId: null, anchorSec: 50.09, playing: "original" },
@@ -883,8 +887,8 @@ test("features/session/sessionSlice.playheadGuard.test.ts transport waits in pla
     }
 
     // 起播位置落在未渲染 Clip 内（前一场自动暂停残留位置 50.09）。
-    const base = reducer(undefined, { type: "@@INIT" }) as any;
-    const started = reducer(
+    const base = reduceSession(undefined, { type: "@@INIT" }) as any;
+    const started = reduceSession(
         {
             ...base,
             playheadSec: 50.09,
@@ -915,7 +919,7 @@ test("features/session/sessionSlice.playheadGuard.test.ts transport waits in pla
         }) as any;
 
     // 等待采样 #1：引擎位置冻结在起播点（50.02 仅为采样值，位置不前进）。
-    const waiting = reducer(
+    const waiting = reduceSession(
         started,
         syncPlaybackState.fulfilled(syncPayload(true, 50.02, true), "req", {
             epoch: started._transportEpoch,
@@ -936,7 +940,7 @@ test("features/session/sessionSlice.playheadGuard.test.ts transport waits in pla
     );
 
     // 等待采样 #2（多个等待周期）：继续冻结，不得漂移。
-    const waiting2 = reducer(
+    const waiting2 = reduceSession(
         waiting,
         syncPlaybackState.fulfilled(syncPayload(true, 50.02, true), "req", {
             epoch: waiting._transportEpoch,
@@ -946,7 +950,7 @@ test("features/session/sessionSlice.playheadGuard.test.ts transport waits in pla
     assertEqual(waiting2.playheadSec, 50.09, "repeated waiting samples never drift the playhead");
 
     // 渲染完成：首个前进采样正常应用（含时延外推）并清除等待标志。
-    const resumed = reducer(
+    const resumed = reduceSession(
         waiting2,
         syncPlaybackState.fulfilled(syncPayload(true, 50.09, false), "req", {
             epoch: waiting2._transportEpoch,
@@ -975,7 +979,7 @@ test("features/session/sessionSlice.playheadGuard.test.ts repeated play while pl
         }
     }
 
-    const base = reducer(undefined, { type: "@@INIT" }) as any;
+    const base = reduceSession(undefined, { type: "@@INIT" }) as any;
     const waiting = {
         ...base,
         playheadSec: 42.5,
@@ -987,7 +991,7 @@ test("features/session/sessionSlice.playheadGuard.test.ts repeated play while pl
         },
     };
 
-    const next = reducer(
+    const next = reduceSession(
         waiting,
         playOriginal.fulfilled(
             { ok: true, clipId: null, anchorSec: 7.25, noop: true },
@@ -1034,7 +1038,7 @@ test("features/session/sessionSlice.playheadGuard.test.ts case-a wait zeroes the
         }
     }
 
-    const base = reducer(undefined, { type: "@@INIT" }) as any;
+    const base = reduceSession(undefined, { type: "@@INIT" }) as any;
     const syncPayload = (isPlaying: boolean, positionSec: number, waiting: boolean) =>
         ({
             ok: true,
@@ -1052,7 +1056,7 @@ test("features/session/sessionSlice.playheadGuard.test.ts case-a wait zeroes the
     const syncArgs = () => ({ epoch: 0, dispatchedAtMs: performance.now() });
 
     // 播放中正常前进（positionSec=50.6 已应用）。
-    const playing = reducer(
+    const playing = reduceSession(
         {
             ...base,
             playheadSec: 50.5,
@@ -1063,7 +1067,7 @@ test("features/session/sessionSlice.playheadGuard.test.ts case-a wait zeroes the
     assertEqual(playing.runtime.playbackPositionSec, 50.6, "playing poll advances position");
 
     // 引擎冻结（等待采样）：positionSec 归零、标志置位、光标原地冻结。
-    const waited = reducer(
+    const waited = reduceSession(
         playing,
         syncPlaybackState.fulfilled(syncPayload(true, 50.62, true), "req", syncArgs()),
     );
@@ -1077,7 +1081,7 @@ test("features/session/sessionSlice.playheadGuard.test.ts case-a wait zeroes the
     assertEqual(waited.runtime.isPlaying, true, "waiting keeps the playing state");
 
     // 恢复采样：等待标志清除、光标从冻结位置继续推进。
-    const resumed = reducer(
+    const resumed = reduceSession(
         waited,
         syncPlaybackState.fulfilled(syncPayload(true, 50.62, false), "req", syncArgs()),
     );
@@ -1086,11 +1090,11 @@ test("features/session/sessionSlice.playheadGuard.test.ts case-a wait zeroes the
 
     // 竞态采样（等待标志翻转窗口内的 waiting=false 采样）之后紧跟等待采样：
     // 冻结必须恢复（positionSec 重新归零）。
-    const raced = reducer(
+    const raced = reduceSession(
         resumed,
         syncPlaybackState.fulfilled(syncPayload(true, 50.63, false), "req", syncArgs()),
     );
-    const refrozen = reducer(
+    const refrozen = reduceSession(
         raced,
         syncPlaybackState.fulfilled(syncPayload(true, 50.63, true), "req", syncArgs()),
     );
@@ -1113,12 +1117,12 @@ test("features/session/sessionSlice.playheadGuard.test.ts case-a wait zeroes the
  * 失败时是 resolve 成 rejected action，错误是经这个 reducer 冒出来的。
  */
 test("features/session/sessionSlice.playheadGuard.test.ts a quiet stop swallows the failure, a user stop does not", async () => {
-    const init = reducer(undefined, { type: "@@INIT" }) as any;
+    const init = reduceSession(undefined, { type: "@@INIT" }) as any;
     const args = { restoreAnchor: true, quiet: true };
-    const pending = reducer(init, stopAudioPlayback.pending("req-quiet", args));
+    const pending = reduceSession(init, stopAudioPlayback.pending("req-quiet", args));
     if (pending.busy !== true) throw new Error("pending must mark the session busy");
 
-    const quiet = reducer(
+    const quiet = reduceSession(
         pending,
         stopAudioPlayback.rejected(
             new Error("Backend invoke failed: plugin:stop_audio"),
@@ -1132,7 +1136,7 @@ test("features/session/sessionSlice.playheadGuard.test.ts a quiet stop swallows 
     if (quiet.busy !== false) throw new Error("quiet stop must clear busy");
 
     // 用户按 Stop（没有 quiet）时必须照旧报错 —— 否则"按了没反应"更难排查。
-    const loud = reducer(
+    const loud = reduceSession(
         pending,
         stopAudioPlayback.rejected(
             new Error("Backend invoke failed: plugin:stop_audio"),
@@ -1157,10 +1161,10 @@ test("features/session/sessionSlice.playheadGuard.test.ts a quiet stop swallows 
  * （起播瞬间引擎尚未推进），它必须被正常采纳（光标停在锚点），而不是被当垃圾丢掉。
  */
 test("features/session/sessionSlice.playheadGuard.test.ts playback advances monotonically from the engine-reported anchor", async () => {
-    const base = reducer(undefined, { type: "@@INIT" }) as any;
+    const base = reduceSession(undefined, { type: "@@INIT" }) as any;
     let state = { ...base, playheadSec: 3 };
-    state = reducer(state, playOriginal.pending("req", undefined));
-    state = reducer(
+    state = reduceSession(state, playOriginal.pending("req", undefined));
+    state = reduceSession(
         state,
         playOriginal.fulfilled(
             // 引擎实际起播点：与本地光标（3s）**不同**。以引擎为准。
@@ -1171,7 +1175,7 @@ test("features/session/sessionSlice.playheadGuard.test.ts playback advances mono
     );
 
     const feed = (positionSec: number, isPlaying: boolean) => {
-        state = reducer(
+        state = reduceSession(
             state,
             syncPlaybackState.fulfilled(
                 {

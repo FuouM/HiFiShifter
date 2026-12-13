@@ -4,7 +4,7 @@
  */
 
 import { store } from "../app/store";
-import { applyTimelinePayload } from "../features/session/sessionSlice";
+import { applyTimelinePayload } from "../features/session/sessionActions";
 import type { TimelineClip, TimelineState, TimelineTrack } from "../types/api";
 import { waveformMipmapStore } from "../utils/waveformMipmapStore";
 import { startFrameProfiler, stopFrameProfiler } from "./frameProfiler";

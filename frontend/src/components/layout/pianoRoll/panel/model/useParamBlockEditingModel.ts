@@ -3,7 +3,7 @@
  * visual preview invalidation, blocks with values, selection sets, colors and block drag.
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
-import { applyClipSyllableAnalysis } from "../../../../../features/session/sessionSlice";
+import { applyClipSyllableAnalysis } from "../../../../../features/session/sessionActions";
 import { timelineApi } from "../../../../../services/api";
 import {
     firstBinding,

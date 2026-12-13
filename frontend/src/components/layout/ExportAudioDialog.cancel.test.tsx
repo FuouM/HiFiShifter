@@ -17,10 +17,10 @@ import { createRoot, type Root } from "react-dom/client";
 import { Provider } from "react-redux";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import sessionReducer from "../../features/session/sessionSlice";
 import { I18nProvider } from "../../i18n/I18nProvider";
 import { AppThemeProvider } from "../../theme/AppThemeProvider";
 import { ExportAudioDialog } from "./ExportAudioDialog";
+import { appReducer } from "../../app/rootReducer";
 
 // React 19 要求显式声明这是 act() 环境，否则每次 act 都会打印一条警告。
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -87,7 +87,7 @@ afterEach(async () => {
 /** 挂载对话框；返回 `onOpenChange` 替身与若干查询助手。 */
 async function mountDialog() {
     const onOpenChange = vi.fn();
-    const store = configureStore({ reducer: { session: sessionReducer } });
+    const store = configureStore({ reducer: appReducer });
     await act(async () => {
         root.render(
             <Provider store={store}>

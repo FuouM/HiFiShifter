@@ -31,19 +31,19 @@ vi.mock("../../../../services/webviewApi", () => ({
 }));
 
 import type { AppDispatch } from "../../../../app/store";
-import type { SessionState } from "../../../../features/session/sessionSlice";
 import { useClipPitchDrag } from "./useClipPitchDrag";
+import { type SessionFixture } from "../../../../test/sessionFixture";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const CLIP_ID = "clip-1";
 const TRACK_ID = "track-1";
 
-function makeSession(): SessionState {
+function makeSession(): SessionFixture {
     return {
         clips: [{ id: CLIP_ID, trackId: TRACK_ID, startSec: 1, lengthSec: 2 }],
         tracks: [{ id: TRACK_ID, composeEnabled: true, pitchAnalysisAlgo: "lpc" }],
-    } as unknown as SessionState;
+    } as unknown as SessionFixture;
 }
 
 type StartFn = (e: React.PointerEvent, clipId: string) => void;
@@ -51,7 +51,7 @@ type StartFn = (e: React.PointerEvent, clipId: string) => void;
 let start: StartFn | null = null;
 
 function Harness(): null {
-    const sessionRef = React.useRef<SessionState>(makeSession());
+    const sessionRef = React.useRef<SessionFixture>(makeSession());
     const { startClipPitchDrag } = useClipPitchDrag({
         sessionRef,
         dispatch: vi.fn() as unknown as AppDispatch,

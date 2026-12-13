@@ -5,10 +5,10 @@ import { createRoot, type Root } from "react-dom/client";
 import { Provider } from "react-redux";
 import { afterEach, beforeEach, expect, test } from "vitest";
 
-import sessionReducer from "../../../features/session/sessionSlice";
 import { I18nProvider } from "../../../i18n/I18nProvider";
 import { formatCursorTime } from "../timeline/timeFormat";
 import { PlayheadTimeReadout } from "./PlayheadTimeReadout";
+import { appReducer } from "../../../app/rootReducer";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 class ResizeObserverStub {
@@ -55,7 +55,7 @@ function expectedLabels(store: ReturnType<typeof configureStore>): {
 }
 
 function renderReadout(variant: Variant): ReturnType<typeof configureStore> {
-    const store = configureStore({ reducer: { session: sessionReducer } });
+    const store = configureStore({ reducer: appReducer });
     act(() => {
         root.render(
             <Provider store={store}>

@@ -5,8 +5,6 @@ import { createRoot } from "react-dom/client";
 import { Provider } from "react-redux";
 import { afterAll, afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import keybindingsReducer from "./keybindingsSlice";
-import sessionReducer from "../session/sessionSlice";
 import { useKeybindings } from "./useKeybindings";
 import type { ActionId } from "./types";
 import {
@@ -14,6 +12,7 @@ import {
     resetActiveSurfaceForTests,
     setActiveSurfaceExplicit,
 } from "../uiFocus/focusSurface";
+import { appReducer } from "../../app/rootReducer";
 
 vi.mock("../../utils/platform", async (importOriginal) => {
     const actual = await importOriginal<typeof import("../../utils/platform")>();
@@ -38,7 +37,7 @@ beforeEach(() => {
     const host = document.createElement("div");
     document.body.append(host);
     const store = configureStore({
-        reducer: { keybindings: keybindingsReducer, session: sessionReducer },
+        reducer: appReducer,
     });
     root = createRoot(host);
     act(() => {

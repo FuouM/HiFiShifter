@@ -10,7 +10,8 @@ import {
 } from "../../services/api/recording";
 import { webApi } from "../../services/webviewApi";
 import { playOriginal, stopAudioPlayback } from "../session/thunks/transportThunks";
-import { applyTimelinePayload, setPendingPlayheadReveal } from "../session/sessionSlice";
+import { setPendingPlayheadReveal } from "../session/sessionSlice";
+import { applyTimelinePayload } from "../session/sessionActions";
 import { selectPlayheadSec } from "../session/selectors/transport";
 
 const delay = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));

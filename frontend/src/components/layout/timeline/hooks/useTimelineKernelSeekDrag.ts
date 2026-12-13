@@ -15,9 +15,8 @@ import {
     setPlayheadSec,
     moveClipStart,
     moveClipTrack,
-    checkpointHistory,
-    setClipSourceRange,
 } from "../../../../features/session/sessionSlice";
+import { checkpointHistory, setClipSourceRange } from "../../../../features/session/sessionActions";
 import { selectTimelineLiveSession, type TimelineSessionSlice } from "./timelineSessionSelectors";
 import { batch } from "react-redux";
 import {

@@ -25,26 +25,26 @@ import {
 import { applyTimelineState } from "../helpersTimeline";
 import type { AddedTrackPayload } from "../helpersCore";
 import type { ActionReducerMapBuilder } from "@reduxjs/toolkit";
-import type { SessionState } from "../types";
+import type { SessionDrafts } from "../../coordinator";
 
-export function registerTrack(builder: ActionReducerMapBuilder<SessionState>) {
+export function registerTrack(builder: ActionReducerMapBuilder<SessionDrafts>) {
     builder
         .addCase(selectClipRemote.pending, (state, action) => {
             const { clipId, preserveTrackFocus } = parseSelectClipRemoteArg(action.meta.arg);
-            state.selectedClipId = clipId;
+            state.session.selectedClipId = clipId;
             // 与 setSelectedClip 一致：点选 Clip 即把复制/剪切路由的上下文
             // 仲裁切换到 Clip 侧，否则上一次参数选区遗留的 "param" 会让
             // Ctrl+C/Ctrl+X 错误路由到参数编辑器。
-            state.selectionContext = "clips";
+            state.session.selectionContext = "clips";
             if (clipId) {
                 const nextTrackId = resolveTrackIdForClipSelection({
-                    currentTrackId: state.selectedTrackId,
-                    clips: state.clips,
+                    currentTrackId: state.session.selectedTrackId,
+                    clips: state.session.clips,
                     clipId,
                     preserveTrackFocus,
                 });
-                if (nextTrackId !== state.selectedTrackId) {
-                    state.selectedTrackId = nextTrackId;
+                if (nextTrackId !== state.session.selectedTrackId) {
+                    state.session.selectedTrackId = nextTrackId;
                 }
             }
         })
@@ -57,17 +57,17 @@ export function registerTrack(builder: ActionReducerMapBuilder<SessionState>) {
             if (!payload.ok) {
                 return;
             }
-            const currentSelectedTrackId = state.selectedTrackId;
-            state.selectedClipId = payload.selected_clip_id;
+            const currentSelectedTrackId = state.session.selectedTrackId;
+            state.session.selectedClipId = payload.selected_clip_id;
             if (payload.__preserveTrackFocus) {
-                state.selectedTrackId = currentSelectedTrackId;
+                state.session.selectedTrackId = currentSelectedTrackId;
             } else if (payload.selected_track_id !== undefined) {
-                state.selectedTrackId = payload.selected_track_id;
+                state.session.selectedTrackId = payload.selected_track_id;
             }
         })
 
         .addCase(setTrackStateRemote.pending, (state, action) => {
-            applyOptimisticTrackState(state, action.meta.arg);
+            applyOptimisticTrackState(state.session, action.meta.arg);
         })
 
         .addCase(setTrackStateRemote.fulfilled, (state, action) => {
@@ -78,21 +78,21 @@ export function registerTrack(builder: ActionReducerMapBuilder<SessionState>) {
                 return;
             }
             // 保留当前播放头位置，避免 mute/solo 操作时播放头跳变
-            const currentPlayheadSec = state.playheadSec;
+            const currentPlayheadSec = state.session.playheadSec;
             // 保留 paramsEpoch 和 clipPitchCurves，避免触发钢琴窗音高曲线重新渲染
-            const currentParamsEpoch = state.paramsEpoch;
+            const currentParamsEpoch = state.session.paramsEpoch;
             // 浅拷贝快照：restoreClipPitchCurves 需遍历原始条目重建 map。
-            const currentClipPitchCurves = { ...state.clipPitchCurves };
+            const currentClipPitchCurves = { ...state.session.clipPitchCurves };
             applyTimelineTracksOnly(state, payload);
-            state.playheadSec = currentPlayheadSec;
-            state.paramsEpoch = currentParamsEpoch;
-            restoreClipPitchCurves(state, currentClipPitchCurves);
+            state.session.playheadSec = currentPlayheadSec;
+            state.session.paramsEpoch = currentParamsEpoch;
+            restoreClipPitchCurves(state.session, currentClipPitchCurves);
         })
         .addCase(setTrackStateRemote.rejected, (state, action) => {
             // 后端拒绝：保留乐观值（用户意图可见），给出非致命反馈 ——
             // 与 setClipStateRemote.rejected 的 clip 侧策略一致。
-            applyOptimisticTrackState(state, action.meta.arg);
-            state.status = "Track edit rejected";
+            applyOptimisticTrackState(state.session, action.meta.arg);
+            state.jobs.status = "Track edit rejected";
         })
 
         .addCase(updateTransportBpm.fulfilled, (state, action) => {
@@ -118,10 +118,10 @@ export function registerTrack(builder: ActionReducerMapBuilder<SessionState>) {
             const echoedBpm = clamp(Number(payload.bpm ?? requestedBpm), 10, 960);
             const EPS_BPM = 1e-9;
             if (
-                Math.abs(state.bpm - requestedBpm) <= EPS_BPM &&
+                Math.abs(state.session.bpm - requestedBpm) <= EPS_BPM &&
                 Math.abs(echoedBpm - requestedBpm) > EPS_BPM
             ) {
-                state.bpm = echoedBpm;
+                state.session.bpm = echoedBpm;
             }
             if (payload.tracks && payload.clips) {
                 // 传输 / Tempo 路径不是手势驱动的编辑：它们各有自己的乱序守卫，
@@ -139,13 +139,13 @@ export function registerTrack(builder: ActionReducerMapBuilder<SessionState>) {
             // **后端**的事实（`SeekIntent` 窗口，见 `render/transport.rs`）。前端
             // 替权威猜"再压多久"只会在命令回执早于宿主落地时把旧读数放进来 ——
             // 那正是"跳过去又跳回来"。多一个在途 id 只会多一处会漂移的状态。
-            state._transportEpoch = (Number(state._transportEpoch) || 0) + 1;
+            state.session._transportEpoch = (Number(state.session._transportEpoch) || 0) + 1;
         })
         .addCase(seekPlayhead.rejected, (state) => {
-            state._transportEpoch += 1;
+            state.session._transportEpoch += 1;
         })
         .addCase(seekPlayhead.fulfilled, (state, action) => {
-            state._transportEpoch += 1;
+            state.session._transportEpoch += 1;
             const payload = action.payload as {
                 ok?: boolean;
                 playhead_sec?: number;
@@ -164,16 +164,16 @@ export function registerTrack(builder: ActionReducerMapBuilder<SessionState>) {
             // 会把光标从新位置拖回旧位置。
             const EPS = 0.001;
             if (
-                Math.abs(state.playheadSec - requestedSec) <= EPS &&
+                Math.abs(state.session.playheadSec - requestedSec) <= EPS &&
                 Math.abs(backendSec - requestedSec) > EPS &&
                 !isPluginMode()
             ) {
                 // 后端对位置做了修正（如 clamp），采纳后端值
-                state.playheadSec = Math.max(0, backendSec);
+                state.session.playheadSec = Math.max(0, backendSec);
             }
             // 否则保持前端已同步设好的 state.playheadSec，不再覆盖
-            if (state.runtime.isPlaying) {
-                state.playbackAnchorSec = state.playheadSec;
+            if (state.session.runtime.isPlaying) {
+                state.session.playbackAnchorSec = state.session.playheadSec;
             }
             if (payload.tracks && payload.clips) {
                 // 传输 / Tempo 路径不是手势驱动的编辑：它们各有自己的乱序守卫，
@@ -199,7 +199,7 @@ export function registerTrack(builder: ActionReducerMapBuilder<SessionState>) {
             if (!payload.ok) {
                 return;
             }
-            markProjectDirty(state.project);
+            markProjectDirty(state.session.project);
             applyTimelineState(state, payload, { force: true });
         })
 
@@ -214,7 +214,7 @@ export function registerTrack(builder: ActionReducerMapBuilder<SessionState>) {
         })
 
         .addCase(selectTrackRemote.pending, (state, action) => {
-            state.selectedTrackId =
+            state.session.selectedTrackId =
                 typeof action.meta.arg === "string" ? action.meta.arg : action.meta.arg.trackId;
             // 换轨手势（轨道头 / 时间轴行 / 键盘）即参数编辑器重定向：
             // 剪贴板上下文记为参数侧。
@@ -223,7 +223,7 @@ export function registerTrack(builder: ActionReducerMapBuilder<SessionState>) {
             // `selectTrackRemote` 调用点都传 `{ applySelectedClip: false }`
             // （见 fulfilled 分支的闸门）。后端的选中记忆是全工程唯一的、
             // 不是每轨一份，因此"恢复该轨道记住的 Clip"并非真实语义。
-            state.selectionContext = "param";
+            state.session.selectionContext = "param";
         })
 
         .addCase(selectTrackRemote.fulfilled, (state, action) => {
@@ -233,7 +233,7 @@ export function registerTrack(builder: ActionReducerMapBuilder<SessionState>) {
             if (!payload.ok) {
                 return;
             }
-            const currentPlayheadSec = state.playheadSec;
+            const currentPlayheadSec = state.session.playheadSec;
             applyTimelineTracksOnly(state, payload);
             // applySelectedClip: false（点击轨道空白切轨）时不得恢复后端
             // 记住的 selected_clip_id —— 否则异步 fulfilled 会把刚完成的
@@ -241,13 +241,13 @@ export function registerTrack(builder: ActionReducerMapBuilder<SessionState>) {
             const applySelectedClip =
                 typeof action.meta.arg !== "object" || action.meta.arg.applySelectedClip !== false;
             if (applySelectedClip && payload.selected_clip_id !== undefined) {
-                state.selectedClipId = payload.selected_clip_id;
+                state.session.selectedClipId = payload.selected_clip_id;
             }
-            state.playheadSec = currentPlayheadSec;
+            state.session.playheadSec = currentPlayheadSec;
         })
 
         .addCase(setProjectLengthRemote.pending, (state, action) => {
-            state._latestEditRequestId = action.meta.requestId;
+            state.session._latestEditRequestId = action.meta.requestId;
         })
         .addCase(setProjectLengthRemote.fulfilled, (state, action) => {
             const payload = action.payload as {
@@ -266,10 +266,10 @@ export function registerTrack(builder: ActionReducerMapBuilder<SessionState>) {
             }
             // 过期响应丢弃：快速连续切轨时，旧轨道的迟到摘要不得覆盖
             // 当前选中轨道。
-            if (payload.track_id !== state.selectedTrackId) {
+            if (payload.track_id !== state.session.selectedTrackId) {
                 return;
             }
-            state.selectedTrackSummary = {
+            state.session.selectedTrackSummary = {
                 trackId: payload.track_id,
                 clipCount: payload.clip_count,
                 waveformPreview: payload.waveform_preview,

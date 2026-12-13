@@ -7,12 +7,8 @@ import { createAsyncThunk } from "@reduxjs/toolkit";
 import { webApi } from "../../../../services/webviewApi";
 import { fileBrowserApi } from "../../../../services/api";
 import { isVideoFilePath } from "../../../../components/layout/timeline/dnd";
-import {
-    applyTimelinePayload,
-    importPendingAdded,
-    importReady,
-    setAudioPath,
-} from "../../sessionSlice";
+import { setAudioPath } from "../../sessionSlice";
+import { applyTimelinePayload, importPendingAdded, importReady } from "../../sessionActions";
 import {
     currentImportGeneration,
     isImportCancelled,

@@ -17,9 +17,9 @@ import { configureStore } from "@reduxjs/toolkit";
 
 import { KeybindingsDialog } from "./KeybindingsDialog";
 import { I18nProvider } from "../../i18n/I18nProvider";
-import keybindingsReducer, { setKeybindings } from "../../features/keybindings/keybindingsSlice";
-import sessionReducer from "../../features/session/sessionSlice";
+import { setKeybindings } from "../../features/keybindings/keybindingsSlice";
 import { ACTION_GROUP_ORDER, ALL_ACTION_IDS } from "../../features/keybindings/defaultKeybindings";
+import { appReducer } from "../../app/rootReducer";
 
 /*
  * jsdom 没有 `ResizeObserver`，而 Radix 的 ScrollArea 在布局副作用里会用它。
@@ -43,7 +43,7 @@ class ResizeObserverStub {
  */
 function createTestStore() {
     return configureStore({
-        reducer: { keybindings: keybindingsReducer, session: sessionReducer },
+        reducer: appReducer,
     });
 }
 

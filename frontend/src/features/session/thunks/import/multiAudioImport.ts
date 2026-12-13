@@ -5,7 +5,7 @@
 
 import { createAsyncThunk } from "@reduxjs/toolkit";
 import { webApi } from "../../../../services/webviewApi";
-import { checkpointHistory, applyTimelinePayload } from "../../sessionSlice";
+import { checkpointHistory, applyTimelinePayload } from "../../sessionActions";
 import {
     currentImportGeneration,
     isImportCancelled,

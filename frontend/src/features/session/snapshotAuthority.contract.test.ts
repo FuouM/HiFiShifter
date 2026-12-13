@@ -4,11 +4,16 @@
 // 「分割/撤销的回包会不会被别的动作挤掉」。因此断言必须落在**可观察的状态**上
 // （`clips[i].startSec` / `timelineRevision`），而不是某个内部标志位。
 import { describe, expect, it } from "vitest";
-import reducer, { beginGesture, endGesture } from "./sessionSlice";
+import { beginGesture } from "./sessionSlice";
+import { endGesture } from "./sessionActions";
 import { applyTimelineState } from "./sessionSlice/helpersTimeline";
-import { initialState } from "./sessionSlice/initialState";
-import type { SessionState } from "./sessionSlice/types";
 import type { TimelineState } from "../../types/api";
+import {
+    initialSessionFixture,
+    reduceSession,
+    type SessionFixture,
+    produceSession,
+} from "../../test/sessionFixture";
 
 /** 造一份最小可用载荷；`revision` 缺省时不带该字段（模拟旧后端）。 */
 function payload(startSec: number, revision?: number): TimelineState {
@@ -53,26 +58,20 @@ function payload(startSec: number, revision?: number): TimelineState {
 }
 
 /** 从零态构造一份干净的会话状态（避免测试间互相污染）。 */
-function freshState(): SessionState {
-    return JSON.parse(JSON.stringify(initialState)) as SessionState;
+function freshState(): SessionFixture {
+    return JSON.parse(JSON.stringify(initialSessionFixture())) as SessionFixture;
 }
 
-/**
- * 应用一份快照并返回**新的顶层对象**。
- *
- * 【为什么要浅拷贝】RTK/Immer 产出的 state 是冻结的，而 `applyTimelineState`
- * 直接对入参赋值（它平时拿到的是 Immer draft）。测试里用浅拷贝模拟 draft 的
- * 「顶层可写」语义，被改写的嵌套容器也全都是整块重新赋值，不会碰到冻结子对象。
- */
-function apply(state: SessionState, startSec: number, revision?: number) {
-    const next = { ...state };
-    applyTimelineState(next, payload(startSec, revision), {});
-    return next;
+/** 在切片草稿上应用一份快照并返回新的会话夹具（与 coordinator 的 case 同一形态）。 */
+function apply(state: SessionFixture, startSec: number, revision?: number) {
+    return produceSession(state, (drafts) =>
+        applyTimelineState(drafts, payload(startSec, revision), {}),
+    );
 }
 
 /** 派发一个 slice action，并把结果解冻成可继续改写的普通对象。 */
-function dispatch(state: SessionState, action: { type: string }): SessionState {
-    return { ...(reducer(state, action as never) as SessionState) };
+function dispatch(state: SessionFixture, action: { type: string }): SessionFixture {
+    return { ...(reduceSession(state, action as never) as SessionFixture) };
 }
 
 describe("版本号仲裁（替代单槽 _latestEditRequestId）", () => {
@@ -142,8 +141,9 @@ describe("手势会话：推迟而不是丢弃", () => {
         state = dispatch(state, beginGesture({ kind: "param-paint" }));
         state = apply(state, 5, 2); // 被推迟
         // 手势期间一条**权威**载荷落地（force：工程生命周期 / 撤销重做）。
-        state = { ...state };
-        applyTimelineState(state, payload(8, 3), { force: true });
+        state = produceSession(state, (drafts) =>
+            applyTimelineState(drafts, payload(8, 3), { force: true }),
+        );
         expect(state.clips[0].startSec).toBe(8);
         state = dispatch(state, endGesture());
         // 推迟项版本 2 < 已落地 3 ⇒ 不落地，界面不会退回 5。

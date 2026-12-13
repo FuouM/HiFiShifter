@@ -8,7 +8,6 @@
 
 import { expect, test } from "vitest";
 
-import reducer from "./sessionSlice.js";
 import {
     importAudioAtPosition,
     importAudioFileAtPosition,
@@ -18,18 +17,19 @@ import {
     importMultipleAudioAtPosition,
     importMultipleAudioFilesAtPosition,
 } from "./thunks/importThunks.js";
+import { reduceSession, type SessionFixture } from "../../test/sessionFixture";
 
-type State = ReturnType<typeof reducer>;
+type State = SessionFixture;
 
 function createState(): State {
-    return reducer(undefined, { type: "@@INIT" });
+    return reduceSession(undefined, { type: "@@INIT" });
 }
 
 const canceledPayload = { ok: true, canceled: true, imported: null, newClipIds: [] };
 
 test("importFolderAtPosition：取消 → 状态栏显示已取消，不套用快照", () => {
     const before = createState();
-    const after = reducer(
+    const after = reduceSession(
         before,
         importFolderAtPosition.fulfilled(canceledPayload, "req", {} as never),
     );
@@ -42,7 +42,7 @@ test("importFolderAtPosition：取消 → 状态栏显示已取消，不套用�
 
 test("importMultipleAudioAtPosition：取消 → 已取消，不套用快照", () => {
     const before = createState();
-    const after = reducer(
+    const after = reduceSession(
         before,
         importMultipleAudioAtPosition.fulfilled(canceledPayload, "req", {} as never),
     );
@@ -52,7 +52,7 @@ test("importMultipleAudioAtPosition：取消 → 已取消，不套用快照", (
 
 test("importMultipleAudioFilesAtPosition：取消 → 已取消，不套用快照", () => {
     const before = createState();
-    const after = reducer(
+    const after = reduceSession(
         before,
         importMultipleAudioFilesAtPosition.fulfilled(canceledPayload, "req", {} as never),
     );
@@ -69,7 +69,7 @@ for (const thunk of [
 ]) {
     test(`${thunk.typePrefix}：取消 → 已取消，不套用快照`, () => {
         const before = createState();
-        const after = reducer(before, thunk.fulfilled(canceledPayload, "req", {} as never));
+        const after = reduceSession(before, thunk.fulfilled(canceledPayload, "req", {} as never));
         expect((after as { status?: string }).status).toBe("Import canceled");
         expect((after as { clips?: unknown[] }).clips).toEqual(
             (before as { clips?: unknown[] }).clips,
@@ -79,7 +79,7 @@ for (const thunk of [
 
 test("importMultipleAudioFilesAtPosition：部分失败写进五语汇总状态", () => {
     const before = createState();
-    const after = reducer(
+    const after = reduceSession(
         before,
         importMultipleAudioFilesAtPosition.fulfilled(
             {

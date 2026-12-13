@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, expect, test } from "vitest";
 
-import reducer, { setPlayheadSec } from "./sessionSlice";
+import { setPlayheadSec } from "./sessionSlice";
 import { pasteTimelineClipboardRemote } from "./thunks/timelineThunks";
 import { seekPlayhead } from "./thunks/transportThunks";
-import type { SessionState } from "./sessionSlice/types";
+import { reduceSession, type SessionFixture } from "../../test/sessionFixture";
 
 /**
  * 播放光标**所有权**回归：宿主拥有它时，插件不写它。
@@ -22,11 +22,11 @@ afterEach(() => {
 });
 
 /** 初始状态（reducer 自带完整默认值，这里只覆盖与本文件相关的两项）。 */
-function initialState(): SessionState {
-    return reducer(undefined, { type: "@@INIT" }) as SessionState;
+function initialState(): SessionFixture {
+    return reduceSession(undefined, { type: "@@INIT" }) as SessionFixture;
 }
 
-function withPlayhead(sec: number): SessionState {
+function withPlayhead(sec: number): SessionFixture {
     const base = initialState();
     return { ...base, playheadSec: sec, playheadLocalAtMs: 111 };
 }
@@ -42,13 +42,13 @@ function pluginBootstrap(transportControl: boolean): void {
 }
 
 test("standalone keeps writing the playhead: the engine really does move", () => {
-    const next = reducer(withPlayhead(1), setPlayheadSec(4.5)) as SessionState;
+    const next = reduceSession(withPlayhead(1), setPlayheadSec(4.5)) as SessionFixture;
     expect(next.playheadSec).toBe(4.5);
 });
 
 test("a host-owned playhead is never written by an intent", () => {
     pluginBootstrap(false);
-    const next = reducer(withPlayhead(1), setPlayheadSec(4.5)) as SessionState;
+    const next = reduceSession(withPlayhead(1), setPlayheadSec(4.5)) as SessionFixture;
     expect(next.playheadSec).toBe(1);
     // 乐观写同时会给视觉插值打一个本地锚点；闸住时它也不能前进，
     // 否则"最后一次本地写入"的时间戳会骗过播放轮询的 300ms 避让窗口。
@@ -57,7 +57,7 @@ test("a host-owned playhead is never written by an intent", () => {
 
 test("an ARA host that can seek keeps the optimistic write", () => {
     pluginBootstrap(true);
-    const next = reducer(withPlayhead(1), setPlayheadSec(4.5)) as SessionState;
+    const next = reduceSession(withPlayhead(1), setPlayheadSec(4.5)) as SessionFixture;
     expect(next.playheadSec).toBe(4.5);
 });
 
@@ -72,9 +72,9 @@ test("paste does not drag a host-owned playhead to the pasted range", () => {
         bpm: 120,
         disabled_group_ids: [],
     } as never;
-    const paste = (state: SessionState) =>
-        reducer(
-            reducer(state, pasteTimelineClipboardRemote.pending("paste-1", undefined)),
+    const paste = (state: SessionFixture) =>
+        reduceSession(
+            reduceSession(state, pasteTimelineClipboardRemote.pending("paste-1", undefined)),
             pasteTimelineClipboardRemote.fulfilled(
                 {
                     ok: true,
@@ -85,7 +85,7 @@ test("paste does not drag a host-owned playhead to the pasted range", () => {
                 "paste-1",
                 undefined,
             ),
-        ) as SessionState;
+        ) as SessionFixture;
 
     pluginBootstrap(false);
     const owned = paste(withPlayhead(1));

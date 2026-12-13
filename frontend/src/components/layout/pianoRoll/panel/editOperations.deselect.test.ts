@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import type { RefObject } from "react";
 
-import type { SessionState } from "../../../../features/session/sessionSlice";
 import type { ParamSelection } from "../paramSelection";
 import { runEditOp } from "./editOperations";
+import { type SessionFixture } from "../../../../test/sessionFixture";
 
 /** 只构造 `deselect` 分支触达的字段，其余以类型断言豁免。 */
 function deselectDeps(toolMode: string, selection: ParamSelection | null) {
@@ -12,7 +12,7 @@ function deselectDeps(toolMode: string, selection: ParamSelection | null) {
     const invalidate = vi.fn();
     const deps = {
         rootTrackId: "root-1",
-        s: { toolMode } as unknown as SessionState,
+        s: { toolMode } as unknown as SessionFixture,
         selectionRef,
         setSelectionUi,
         invalidate,

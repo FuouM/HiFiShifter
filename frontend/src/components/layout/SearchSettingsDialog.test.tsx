@@ -15,7 +15,8 @@ import { configureStore } from "@reduxjs/toolkit";
 
 import { SearchSettingsDialog } from "./SearchSettingsDialog";
 import { I18nProvider } from "../../i18n/I18nProvider";
-import sessionReducer from "../../features/session/sessionSlice";
+import { sessionFixtureOf } from "../../test/sessionFixture";
+import { appReducer } from "../../app/rootReducer";
 
 /*
  * jsdom 没有 `ResizeObserver`，而 Radix 的下拉（`AppSelect`）在布局副作用里会用它。
@@ -32,7 +33,7 @@ class ResizeObserverStub {
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 function mount() {
-    const store = configureStore({ reducer: { session: sessionReducer } });
+    const store = configureStore({ reducer: appReducer });
     const container = document.createElement("div");
     document.body.appendChild(container);
     const root = createRoot(container);
@@ -71,7 +72,7 @@ describe("SearchSettingsDialog", () => {
     it("模式下拉展示的是生效模式（总开关关闭时显示 Off）", () => {
         const { store } = mount();
         // 默认开启、smart。
-        expect(store.getState().session.searchSettings.translit).toBe(true);
+        expect(sessionFixtureOf(store.getState()).searchSettings.translit).toBe(true);
         expect(bodyText()).toContain("Smart (pinyin and romaji)");
 
         act(() => {

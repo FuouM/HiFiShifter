@@ -7,8 +7,9 @@
  * `getState().session`, `(getState() as RootState).session`, ...) and the type
  * `RootState["session"]`. Comments are ignored.
  *
- * Exempt: the selectors themselves, the session reducers (`sessionSlice*`), the store
- * setup (`app/store.ts`) and the detached-window snapshot projection
+ * Exempt: the selectors themselves, the session reducers (`sessionSlice*`, the
+ * cross-slice `coordinator.ts`), the store setup (`app/store.ts`), the test fixture
+ * (`src/test/sessionFixture.ts`) and the detached-window snapshot projection
  * (`features/dock/detachBridge.ts`), which Phase 6.2+ rewrites with the split.
  */
 import { readdirSync, readFileSync } from "node:fs";
@@ -26,6 +27,8 @@ const EXEMPT_PREFIXES = [
     "src/features/session/sessionSlice",
     "src/app/store.ts",
     "src/features/dock/detachBridge.ts",
+    "src/features/session/coordinator.ts",
+    "src/test/sessionFixture.ts",
 ];
 
 const READ_PATTERN = /(?<=[\w$)\]?])\.session\b(?![\w$])|\[\s*["']session["']\s*\]/g;

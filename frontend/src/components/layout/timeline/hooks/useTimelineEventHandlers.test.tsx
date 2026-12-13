@@ -12,17 +12,13 @@
  * （App 的键盘路径，那里确实有键按着）的责任。
  */
 
-import { configureStore } from "@reduxjs/toolkit";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { Provider } from "react-redux";
 import { afterEach, expect, test, vi } from "vitest";
 
-import {
-    isHoldRepeatActive,
-    keybindingsReducer,
-    stopHoldRepeat,
-} from "../../../../features/keybindings";
+import { isHoldRepeatActive, stopHoldRepeat } from "../../../../features/keybindings";
+import { createSessionTestStore } from "../../../../test/sessionFixture";
 import {
     useTimelineEventHandlers,
     type UseTimelineEventHandlersArgs,
@@ -88,23 +84,16 @@ function Harness({ args }: { args: UseTimelineEventHandlersArgs }) {
 
 /** 挂载消费端，返回卸载函数。 */
 async function mount(args: UseTimelineEventHandlersArgs): Promise<() => Promise<void>> {
-    // keybindings 用真实 reducer：消费端的粘贴分支会读 `clip.paste` 的绑定，
+    // 用真实 reducer（含 keybindings）：消费端的粘贴分支会读 `clip.paste` 的绑定，
     // 用傀儡 store 会让那段代码抛错并被事件派发吞掉 —— 测试就会对着一个
-    // "看起来通过"的假象放行。
-    const store = configureStore({
-        reducer: {
-            session: (state: typeof SESSION_STUB = SESSION_STUB) => state,
-            keybindings: keybindingsReducer,
-        },
-    });
+    // "看起来通过"的假象放行。会话字段按 SESSION_STUB 预置。
+    const store = createSessionTestStore(SESSION_STUB);
     const host = document.createElement("div");
     document.body.append(host);
     const root = createRoot(host);
     await act(async () => {
         root.render(
-            // 运行期只需要一个能回答 `store.getState().session` 的 store；
-            // 类型上它与应用的 RootState 无关，故在此收敛掉。
-            <Provider store={store as never}>
+            <Provider store={store}>
                 <Harness args={args} />
             </Provider>,
         );

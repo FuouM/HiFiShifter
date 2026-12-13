@@ -13,8 +13,8 @@ vi.mock("../../../services/webviewApi", () => ({
 }));
 import { webApi } from "../../../services/webviewApi";
 import { araOnlyCaps } from "../../../services/pluginBootstrapFixtures";
-import reducer from "../sessionSlice";
 import { importAudioAtPosition } from "./importThunks";
+import { appReducer } from "../../../app/rootReducer";
 
 beforeEach(() => {
     vi.clearAllMocks();
@@ -48,7 +48,7 @@ afterEach(() => {
 });
 
 function store() {
-    return configureStore({ reducer: { session: reducer } });
+    return configureStore({ reducer: appReducer });
 }
 
 /**

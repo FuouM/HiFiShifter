@@ -2,8 +2,8 @@ import { expect, test } from "vitest";
 
 import type { ClipInfo } from "./sessionTypes";
 import type { HostFadeMetadata } from "../../types/api";
-import sessionReducer, { setClipFades } from "./sessionSlice";
-import { initialState } from "./sessionSlice/initialState";
+import { setClipFades } from "./sessionSlice";
+import { initialSessionFixture, reduceSession } from "../../test/sessionFixture";
 
 const continuous: HostFadeMetadata = {
     curve_mode: "continuous",
@@ -27,11 +27,11 @@ function stateWith(hostFades?: HostFadeMetadata) {
         fadeOutS: 0,
         hostFades,
     } as unknown as ClipInfo;
-    return { ...initialState, clips: [clip] };
+    return { ...initialSessionFixture(), clips: [clip] };
 }
 
 test("continuous 上 dir/S 写入时同步镜像到 hostFades", () => {
-    const next = sessionReducer(
+    const next = reduceSession(
         stateWith(continuous),
         setClipFades({ clipId: "clip-1", fadeInDir: 0.4, fadeInS: 0.2 }),
     );
@@ -41,7 +41,7 @@ test("continuous 上 dir/S 写入时同步镜像到 hostFades", () => {
 });
 
 test("continuous 上形状 5/6 同时纠正本地 dir/S，下一次拖拽从预设轴起步", () => {
-    const shaped = sessionReducer(
+    const shaped = reduceSession(
         stateWith(continuous),
         setClipFades({ clipId: "clip-1", fadeInShape: 5 }),
     );
@@ -50,14 +50,14 @@ test("continuous 上形状 5/6 同时纠正本地 dir/S，下一次拖拽从预�
     expect(shaped.clips[0].hostFades?.in_curvature).toBe(0);
     expect(shaped.clips[0].hostFades?.in_s).toBe(0.5);
 
-    const dragged = sessionReducer(shaped, setClipFades({ clipId: "clip-1", fadeInDir: -0.3 }));
+    const dragged = reduceSession(shaped, setClipFades({ clipId: "clip-1", fadeInDir: -0.3 }));
     expect(dragged.clips[0].hostFades?.in_curvature).toBe(-0.3);
     expect(dragged.clips[0].hostFades?.in_s).toBe(0.5);
 });
 
 test("legacy 上任何 patch 都不改 hostFades", () => {
     const legacy: HostFadeMetadata = { ...continuous, curve_mode: "legacy" };
-    const next = sessionReducer(
+    const next = reduceSession(
         stateWith(legacy),
         setClipFades({ clipId: "clip-1", fadeInShape: 6, fadeInDir: -0.4 }),
     );
@@ -67,7 +67,7 @@ test("legacy 上任何 patch 都不改 hostFades", () => {
 });
 
 test("仅长度 patch 不动轴值", () => {
-    const next = sessionReducer(
+    const next = reduceSession(
         stateWith(continuous),
         setClipFades({ clipId: "clip-1", fadeInSec: 1 }),
     );

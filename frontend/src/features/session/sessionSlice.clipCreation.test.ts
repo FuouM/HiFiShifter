@@ -1,8 +1,8 @@
 import { test } from "vitest";
 
-import reducer from "./sessionSlice.ts";
 import { importAudioAtPosition } from "./thunks/importThunks.ts";
 import type { TimelineResult } from "../../types/api";
+import { reduceSession, type SessionFixture } from "../../test/sessionFixture";
 
 test("features/session/sessionSlice.clipCreation.test.ts scripted checks", async () => {
     function assertEqual(actual: unknown, expected: unknown, label: string): void {
@@ -14,7 +14,7 @@ test("features/session/sessionSlice.clipCreation.test.ts scripted checks", async
     }
 
     const baseState = {
-        ...reducer(undefined, { type: "@@INIT" }),
+        ...reduceSession(undefined, { type: "@@INIT" }),
         paramsEpoch: 7,
         clipPitchCurves: {
             "clip-a": {
@@ -30,9 +30,9 @@ test("features/session/sessionSlice.clipCreation.test.ts scripted checks", async
                 framePeriodMs: 5,
             },
         },
-    } as unknown as ReturnType<typeof reducer>;
+    } as unknown as SessionFixture;
 
-    const next = reducer(
+    const next = reduceSession(
         baseState,
         importAudioAtPosition.fulfilled(
             {

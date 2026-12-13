@@ -22,8 +22,8 @@ import { zhCN } from "../../i18n/zh-CN";
 import { I18nProvider } from "../../i18n/I18nProvider";
 import { AppThemeProvider } from "../../theme/AppThemeProvider";
 import type { BenchmarkResult } from "../../types/api";
-import sessionReducer from "../../features/session/sessionSlice";
 import { BenchmarkDialog } from "./BenchmarkDialog";
+import { appReducer } from "../../app/rootReducer";
 
 // React 19 要求显式声明这是 act() 环境，否则每次 act 都会打印一条警告。
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -110,7 +110,7 @@ function deferred<T>() {
  */
 async function mountDialog() {
     const onOpenChange = vi.fn();
-    const store = configureStore({ reducer: { session: sessionReducer } });
+    const store = configureStore({ reducer: appReducer });
     const render = (open: boolean) => {
         root.render(
             <Provider store={store}>

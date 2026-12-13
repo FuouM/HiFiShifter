@@ -10,7 +10,6 @@
 import { configureStore } from "@reduxjs/toolkit";
 import { describe, expect, test } from "vitest";
 
-import sessionReducer from "./sessionSlice";
 import { loadUiSettings } from "./thunks/runtimeThunks";
 import {
     AUTO_PLACEMENT_PRIORITY,
@@ -20,6 +19,8 @@ import {
     resolvePlayheadTimePlacement,
     type PlayheadTimeSlotAvailability,
 } from "./playheadTimePlacement";
+import { sessionFixtureOf } from "../../test/sessionFixture";
+import { appReducer } from "../../app/rootReducer";
 
 const ALL_SLOTS: PlayheadTimeSlotAvailability = {
     toolbar: true,
@@ -90,9 +91,9 @@ describe("resolvePlayheadTimePlacement", () => {
 
 describe("旧配置迁移", () => {
     function hydrate(settings: Record<string, unknown>) {
-        const store = configureStore({ reducer: { session: sessionReducer } });
+        const store = configureStore({ reducer: appReducer });
         store.dispatch(loadUiSettings.fulfilled(settings as never, "req", undefined));
-        return store.getState().session.playheadTimePlacement;
+        return sessionFixtureOf(store.getState()).playheadTimePlacement;
     }
 
     test("旧布尔 true ⇒ 轨道头（与升级前一致）", () => {

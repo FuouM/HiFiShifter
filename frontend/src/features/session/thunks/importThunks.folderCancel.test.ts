@@ -29,16 +29,16 @@ vi.mock("../../../services/webviewApi", () => ({
 }));
 
 import { webApi } from "../../../services/webviewApi";
-import sessionReducer from "../sessionSlice";
 import { cancelActiveImports, resetImportCancellationForTests } from "./importCancellation";
 import { importFolderAtPosition } from "./importThunks";
+import { appReducer } from "../../../app/rootReducer";
 
 const addTrackTree = webApi.addTrackTree as unknown as ReturnType<typeof vi.fn>;
 const beginUndoGroup = webApi.beginUndoGroup as unknown as ReturnType<typeof vi.fn>;
 const importAudioItem = webApi.importAudioItem as unknown as ReturnType<typeof vi.fn>;
 
 function createStore() {
-    return configureStore({ reducer: { session: sessionReducer } });
+    return configureStore({ reducer: appReducer });
 }
 
 /** 一个文件夹 + 其中 3 个媒体文件 → specs = 文件夹轨道 + 3 条文件轨道。 */

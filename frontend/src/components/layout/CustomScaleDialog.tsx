@@ -6,11 +6,13 @@ import type { RootState } from "../../app/store";
 import { useI18n } from "../../i18n/I18nProvider";
 import {
     persistUiSettings,
-    removeCustomScalePreset,
     setProjectBaseScaleRemote,
     setProjectCustomScaleRemote,
-    upsertCustomScalePreset,
 } from "../../features/session/sessionSlice";
+import {
+    removeCustomScalePreset,
+    upsertCustomScalePreset,
+} from "../../features/session/slices/presetsSlice";
 import {
     CHROMATIC_NOTE_LABELS,
     createCustomScaleId,

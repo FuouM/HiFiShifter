@@ -10,6 +10,7 @@
 // 里就要先读再写，中间夹一次 React 渲染就可能读到已被替换的旧值。
 
 import type { PayloadAction } from "@reduxjs/toolkit";
+import type { SessionDrafts } from "../coordinator";
 import type { TimelineState } from "../../../types/api";
 import {
     beginGestureSession,
@@ -36,15 +37,15 @@ export function beginGestureReducer(
  * 权威快照；被推迟的那份通常已经被它取代。无条件落地会让界面先退回手势中
  * 间态、再被提交回包纠正一次 —— 那正是用户描述的「回弹」。
  */
-export function flushDeferredSnapshot(state: SessionState, deferred: DeferredSnapshot) {
+export function flushDeferredSnapshot(state: SessionDrafts, deferred: DeferredSnapshot) {
     const revision = deferred.revision ?? readPayloadRevision(deferred.payload);
-    if (revision != null && revision <= state.timelineRevision) return;
+    if (revision != null && revision <= state.session.timelineRevision) return;
     applyTimelineState(state, deferred.payload as TimelineState, { force: true });
 }
 
 /** 手势会话结束：深度归零时把推迟的快照落地一次。 */
-export function endGestureReducer(state: SessionState) {
-    const deferred = endGestureSession(state);
+export function endGestureReducer(state: SessionDrafts) {
+    const deferred = endGestureSession(state.session);
     if (!deferred) return;
     flushDeferredSnapshot(state, deferred);
 }

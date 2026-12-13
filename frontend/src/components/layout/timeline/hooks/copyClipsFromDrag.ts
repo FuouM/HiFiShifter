@@ -11,12 +11,12 @@ import { frontendLog } from "../../../../services/frontendLog";
 import type { AppDispatch } from "../../../../app/store";
 import type { TimelineLiveSession } from "./timelineSessionSelectors";
 import {
-    checkpointHistory,
     duplicateClipsBulkRemote,
     selectClipRemote,
     seekPlayhead,
     setPlayheadSec,
 } from "../../../../features/session/sessionSlice";
+import { checkpointHistory } from "../../../../features/session/sessionActions";
 import { webApi } from "../../../../services/webviewApi";
 import {
     autoFadeSnapshot,

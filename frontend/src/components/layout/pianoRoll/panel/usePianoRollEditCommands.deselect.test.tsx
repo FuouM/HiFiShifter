@@ -15,9 +15,9 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 
-import type { SessionState } from "../../../../features/session/sessionSlice";
 import type { ParamSelection } from "../paramSelection";
 import { usePianoRollEditCommands } from "./usePianoRollEditCommands";
+import { type SessionFixture } from "../../../../test/sessionFixture";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -49,7 +49,7 @@ function Harness({
     usePianoRollEditCommands({
         ...inputs,
         paramBlockToolActive: inputs.paramBlockToolActive ?? false,
-        s: { toolMode } as unknown as SessionState,
+        s: { toolMode } as unknown as SessionFixture,
         handleEditActionRef,
         openVibratoDialog: () => {},
     } as unknown as Parameters<typeof usePianoRollEditCommands>[0]);

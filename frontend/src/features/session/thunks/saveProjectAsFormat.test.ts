@@ -10,7 +10,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { configureStore } from "@reduxjs/toolkit";
 
-import reducer, { setProjectLastSaveFormat } from "../sessionSlice";
+import { setProjectLastSaveFormat } from "../sessionSlice";
 import { saveProjectAsFormat } from "./projectThunks";
 import { webApi } from "../../../services/webviewApi";
 import { settingsApi } from "../../../services/api/settings";
@@ -19,9 +19,11 @@ import {
     subscribeSaveProjectAsFailure,
 } from "../saveProjectAsNotice";
 import type { ProjectSaveFormat } from "../../../services/api/project";
+import { sessionFixtureOf } from "../../../test/sessionFixture";
+import { appReducer } from "../../../app/rootReducer";
 
 function makeStore(lastSaveFormat: ProjectSaveFormat = "hshp") {
-    const store = configureStore({ reducer: { session: reducer } });
+    const store = configureStore({ reducer: appReducer });
     store.dispatch(setProjectLastSaveFormat(lastSaveFormat));
     return store;
 }
@@ -58,7 +60,7 @@ describe("saveProjectAsFormat", () => {
             expect(pick).toHaveBeenCalledWith(format, "Untitled");
             expect(save).toHaveBeenCalledWith(path, "", false, format);
             // 上次格式被记住（`project.saveAs` 与首次保存都读它）。
-            expect(store.getState().session.project.lastSaveFormat).toBe(format);
+            expect(sessionFixtureOf(store.getState()).project.lastSaveFormat).toBe(format);
         },
     );
 
@@ -70,7 +72,7 @@ describe("saveProjectAsFormat", () => {
         const result = await store.dispatch(saveProjectAsFormat("json")).unwrap();
 
         expect(result).toEqual({ ok: true, canceled: true });
-        expect(store.getState().session.project.lastSaveFormat).toBe("json");
+        expect(sessionFixtureOf(store.getState()).project.lastSaveFormat).toBe("json");
         expect(save).not.toHaveBeenCalled();
     });
 
@@ -138,7 +140,7 @@ describe("saveProjectAsFormat", () => {
         expect(result.versionConflict).toBe(true);
         expect(seen).toEqual([]);
         // reducer 必须把冲突落到确认框状态（用户在这里选「另存为」或「覆盖」）。
-        expect(store.getState().session.saveVersionConflictDialog?.path).toBe(
+        expect(sessionFixtureOf(store.getState()).saveVersionConflictDialog?.path).toBe(
             "D:/Projects/demo-project.hshp",
         );
     });

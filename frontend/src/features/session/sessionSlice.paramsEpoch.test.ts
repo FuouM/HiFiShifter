@@ -1,6 +1,7 @@
 import { test } from "vitest";
 
-import reducer, { bumpParamsEpoch } from "./sessionSlice.ts";
+import { bumpParamsEpoch } from "./sessionSlice.ts";
+import { reduceSession } from "../../test/sessionFixture";
 
 test("features/session/sessionSlice.paramsEpoch.test.ts scripted checks", async () => {
     function assertEqual(actual: unknown, expected: unknown, label: string): void {
@@ -11,8 +12,8 @@ test("features/session/sessionSlice.paramsEpoch.test.ts scripted checks", async 
         }
     }
 
-    const base = reducer(undefined, { type: "@@INIT" });
-    const next = reducer(base, bumpParamsEpoch());
+    const base = reduceSession(undefined, { type: "@@INIT" });
+    const next = reduceSession(base, bumpParamsEpoch());
 
     assertEqual(
         next.paramsEpoch,

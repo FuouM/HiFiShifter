@@ -14,11 +14,10 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { Provider } from "react-redux";
-import { combineReducers, configureStore } from "@reduxjs/toolkit";
+import { configureStore } from "@reduxjs/toolkit";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import sessionReducer, { setPlaybackRenderingState } from "../../features/session/sessionSlice";
-import interactionReducer from "../../features/session/interactionSlice";
+import { setPlaybackRenderingState } from "../../features/session/sessionSlice";
 import { I18nProvider } from "../../i18n/I18nProvider";
 import { enUS } from "../../i18n/en-US";
 import { AppThemeProvider } from "../../theme/AppThemeProvider";
@@ -29,6 +28,7 @@ import {
     type PluginApplyState,
 } from "../../features/ara/pluginApplyStore";
 import { AppStatusProgressChips } from "./AppStatusProgressChips";
+import { appReducer } from "../../app/rootReducer";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -39,10 +39,7 @@ let store: ReturnType<typeof buildStore>;
 
 function buildStore() {
     return configureStore({
-        reducer: combineReducers({
-            session: sessionReducer,
-            interaction: interactionReducer,
-        }),
+        reducer: appReducer,
         middleware: (getDefault) => getDefault({ serializableCheck: false, immutableCheck: false }),
     });
 }

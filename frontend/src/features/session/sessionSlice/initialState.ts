@@ -10,8 +10,6 @@ import {
 import { DEFAULT_AUTO_SCROLL_MODE } from "../../../utils/autoFollowScroll";
 import { DEFAULT_RIPPLE_SCOPE } from "../rippleMode";
 import { DEFAULT_DRAG_DIRECTION_BY_TOOL } from "../dragDirection";
-import { DEFAULT_VIBRATO_BASELINE } from "../../vibrato/vibratoPresets";
-import { DEFAULT_ACTIVE_VIBRATO_PRESET_ID } from "../../vibrato/systemPresets";
 import {
     DEFAULT_PRIMARY_TIME_UNIT,
     DEFAULT_SECONDARY_TIME_UNIT,
@@ -106,7 +104,6 @@ export const initialState: SessionState = {
     renderCache: { ...DEFAULT_RENDER_CACHE_SETTINGS },
     channelImportPolicy: { ...DEFAULT_CHANNEL_IMPORT_POLICY },
     penInput: { ...DEFAULT_PEN_INPUT_SETTINGS },
-    importInFlight: 0,
     playbackRenderingActive: false,
     playbackRenderingTarget: null,
     playbackBlockingRenderActive: false,
@@ -191,13 +188,6 @@ export const initialState: SessionState = {
         waveformPreview: [],
         pitchRange: { min: -24, max: 24 },
     },
-
-    customScalePresets: [],
-    vibratoPresets: [],
-    activeVibratoPresetId: DEFAULT_ACTIVE_VIBRATO_PRESET_ID,
-    disabledVibratoPresetIds: [],
-    vibratoBaseline: DEFAULT_VIBRATO_BASELINE,
-    builtinVibratoPresetOrder: [],
     project: {
         name: "Untitled",
         lastSaveFormat: "hshp",
@@ -215,13 +205,6 @@ export const initialState: SessionState = {
         hifiganMelStretchOverride: null,
         saveUndoHistory: true,
     },
-
-    busy: false,
-    status: "Ready",
-    statusDetail: null,
-    vocalShifterSkippedFilesDialog: null,
-    reaperSkippedFilesDialog: null,
-    saveVersionConflictDialog: null,
     _interactionLockCount: 0,
     _pluginTimelineEpoch: 0,
     _pluginTimelineFetchEpochs: {},

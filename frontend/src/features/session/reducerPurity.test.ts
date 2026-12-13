@@ -26,8 +26,9 @@
 import { describe, expect, test } from "vitest";
 
 import dockReducer, { saveDockPreset } from "../dock/dockSlice";
-import reducer, { setPlayheadSec } from "./sessionSlice";
+import { setPlayheadSec } from "./sessionSlice";
 import { transportPushed, type TransportSample } from "./sessionSlice/extraReducers/transport";
+import { reduceSession } from "../../test/sessionFixture";
 
 const dockInitial = dockReducer(undefined, { type: "@@init" });
 
@@ -47,9 +48,9 @@ describe("dock reducer 纯度", () => {
 describe("session reducer 纯度", () => {
     test("setPlayheadSec 的本地写入时刻由 action 携带，重放结果一致", () => {
         const action = setPlayheadSec(3.5);
-        const base = reducer(undefined, { type: "@@INIT" });
-        const first = reducer(base, action);
-        const second = reducer(base, action);
+        const base = reduceSession(undefined, { type: "@@INIT" });
+        const first = reduceSession(base, action);
+        const second = reduceSession(base, action);
 
         expect(first.playheadLocalAtMs).toBe(second.playheadLocalAtMs);
         expect(action.payload.atMs).toBe(first.playheadLocalAtMs);
@@ -67,9 +68,9 @@ describe("session reducer 纯度", () => {
             host_authoritative: false,
         };
         const action = transportPushed(payload);
-        const base = reducer(undefined, { type: "@@INIT" });
-        const first = reducer(base, action);
-        const second = reducer(base, action);
+        const base = reduceSession(undefined, { type: "@@INIT" });
+        const first = reduceSession(base, action);
+        const second = reduceSession(base, action);
 
         expect(first.playheadSec).toBe(second.playheadSec);
         expect(action.meta.receivedAtMs).toBeGreaterThan(0);

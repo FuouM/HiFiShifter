@@ -20,9 +20,10 @@ import {
     resolveDragDirectionTool,
 } from "./dragDirection";
 import { DRAG_DIRECTION_TOOLS } from "./sessionTypes";
-import reducer, { cycleDragDirection, setDragDirection } from "./sessionSlice";
+import { cycleDragDirection, setDragDirection } from "./sessionSlice";
+import { reduceSession } from "../../test/sessionFixture";
 
-const base = reducer(undefined, { type: "@@INIT" });
+const base = reduceSession(undefined, { type: "@@INIT" });
 
 test("模式表自洽：以自由打头、出厂方向在表内、方向集随工具收窄", () => {
     for (const tool of DRAG_DIRECTION_TOOLS) {
@@ -54,43 +55,45 @@ test("循环：走完一圈回到原点，未知当前值从表头重新开始",
 test("★ 左键循环覆盖全部方向：选择工具三步一圈，绘制工具两步一圈", () => {
     expect(base.selectDragDirection).toBe("y-only");
 
-    const step1 = reducer(base, cycleDragDirection("select"));
+    const step1 = reduceSession(base, cycleDragDirection("select"));
     expect(step1.selectDragDirection).toBe("free");
-    const step2 = reducer(step1, cycleDragDirection("select"));
+    const step2 = reduceSession(step1, cycleDragDirection("select"));
     expect(step2.selectDragDirection).toBe("x-only");
-    const step3 = reducer(step2, cycleDragDirection("select"));
+    const step3 = reduceSession(step2, cycleDragDirection("select"));
     expect(step3.selectDragDirection).toBe("y-only");
 
     // 绘制工具没有仅 Y：两态一圈，不会卡在一个走不到的状态上。
-    const draw1 = reducer(base, cycleDragDirection("draw"));
+    const draw1 = reduceSession(base, cycleDragDirection("draw"));
     expect(draw1.drawDragDirection).toBe("x-only");
-    const draw2 = reducer(draw1, cycleDragDirection("draw"));
+    const draw2 = reduceSession(draw1, cycleDragDirection("draw"));
     expect(draw2.drawDragDirection).toBe("free");
 });
 
 test("循环只动它自己那一份方向，不碰别的工具、也不碰工具本身", () => {
-    const cycled = reducer(base, cycleDragDirection("select"));
+    const cycled = reduceSession(base, cycleDragDirection("select"));
     expect(cycled.toolMode).toBe(base.toolMode);
     expect(cycled.drawToolMode).toBe(base.drawToolMode);
     expect(cycled.drawDragDirection).toBe(base.drawDragDirection);
     expect(cycled.lineVibratoDragDirection).toBe(base.lineVibratoDragDirection);
 
     // 直线与颤音共用一份方向：只动颤音那一份。
-    const vibrato = reducer(base, cycleDragDirection("vibrato"));
+    const vibrato = reduceSession(base, cycleDragDirection("vibrato"));
     expect(vibrato.lineVibratoDragDirection).toBe("x-only");
     expect(vibrato.drawDragDirection).toBe(base.drawDragDirection);
 });
 
 test("直设：白名单拦下本工具不支持的方向", () => {
     expect(
-        reducer(base, setDragDirection({ tool: "draw", direction: "y-only" })).drawDragDirection,
+        reduceSession(base, setDragDirection({ tool: "draw", direction: "y-only" }))
+            .drawDragDirection,
     ).toBe(base.drawDragDirection);
     expect(
-        reducer(base, setDragDirection({ tool: "select", direction: "y-only" }))
+        reduceSession(base, setDragDirection({ tool: "select", direction: "y-only" }))
             .selectDragDirection,
     ).toBe("y-only");
     expect(
-        reducer(base, setDragDirection({ tool: "select", direction: "free" })).selectDragDirection,
+        reduceSession(base, setDragDirection({ tool: "select", direction: "free" }))
+            .selectDragDirection,
     ).toBe("free");
 });
 

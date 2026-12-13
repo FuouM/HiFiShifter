@@ -2,7 +2,8 @@
 // @vitest-environment jsdom
 import { configureStore } from "@reduxjs/toolkit";
 import { afterEach, expect, test, vi } from "vitest";
-import reducer, { beginInteraction, endInteraction, fetchTimeline } from "./sessionSlice";
+import { beginInteraction, fetchTimeline } from "./sessionSlice";
+import { endInteraction } from "./sessionActions";
 import {
     moveClipRemote,
     moveTrackRemote,
@@ -15,6 +16,8 @@ import { writableHostCaps } from "../../services/pluginBootstrapFixtures";
 import { seekPlayhead, syncPlaybackState } from "./thunks/transportThunks";
 import { importAudioFileAtPosition } from "./thunks/importThunks";
 import type { TimelineResult } from "../../types/api";
+import { reduceSession, sessionFixtureOf, rootStateOf } from "../../test/sessionFixture";
+import { appReducer } from "../../app/rootReducer";
 
 const move = { clipId: "host-clip", startSec: 5, trackId: "host-track", moveLinkedParams: true };
 /** 只造真实字段形状的最小快照，不把fake当REAPER验收。 */
@@ -62,7 +65,7 @@ function initial() {
         viewId: "race",
         hostCapabilities: writableHostCaps(),
     };
-    return reducer(undefined, fetchTimeline.fulfilled(timeline(0), "initial", undefined));
+    return reduceSession(undefined, fetchTimeline.fulfilled(timeline(0), "initial", undefined));
 }
 afterEach(() => {
     delete window.__HFS_PLUGIN_BOOTSTRAP__;
@@ -74,21 +77,21 @@ test("private track group acknowledgement cannot be flattened by an older host r
     const args = { trackId: "child", targetIndex: 0, parentTrackId: "host-track" };
     const grouped = timeline(0);
     grouped.tracks.push({ ...grouped.tracks[0], id: "child", parent_id: "host-track" });
-    state = reducer(state, fetchTimeline.pending("before-group", undefined));
-    state = reducer(state, moveTrackRemote.pending("group", args));
-    state = reducer(state, moveTrackRemote.fulfilled(grouped, "group", args));
-    state = reducer(state, fetchTimeline.fulfilled(timeline(0), "before-group", undefined));
+    state = reduceSession(state, fetchTimeline.pending("before-group", undefined));
+    state = reduceSession(state, moveTrackRemote.pending("group", args));
+    state = reduceSession(state, moveTrackRemote.fulfilled(grouped, "group", args));
+    state = reduceSession(state, fetchTimeline.fulfilled(timeline(0), "before-group", undefined));
     expect(state.tracks.find((track) => track.id === "child")?.parentId).toBe("host-track");
     expect(state._pluginClipEditRequests).toEqual({});
 });
 
 test("paste receipt displays new clip in the current UI and releases the refresh guard", () => {
     let state = initial();
-    state = reducer(state, fetchTimeline.pending("before-paste", undefined));
-    state = reducer(state, pasteTimelineClipboardRemote.pending("paste", "selected"));
+    state = reduceSession(state, fetchTimeline.pending("before-paste", undefined));
+    state = reduceSession(state, pasteTimelineClipboardRemote.pending("paste", "selected"));
     const pasted = timeline(0);
     pasted.clips.push({ ...pasted.clips[0], id: "pasted", start_sec: 3 });
-    state = reducer(
+    state = reduceSession(
         state,
         pasteTimelineClipboardRemote.fulfilled(
             {
@@ -104,27 +107,27 @@ test("paste receipt displays new clip in the current UI and releases the refresh
             "selected",
         ),
     );
-    state = reducer(state, fetchTimeline.fulfilled(timeline(0), "before-paste", undefined));
+    state = reduceSession(state, fetchTimeline.fulfilled(timeline(0), "before-paste", undefined));
     expect(state.clips.map((clip) => clip.id)).toEqual(["host-clip", "pasted"]);
     expect(state.selectedClipId).toBe("pasted");
     expect(state._pluginClipEditRequests).toEqual({});
     const external = { ...pasted, clips: [pasted.clips[1]] };
-    state = reducer(state, fetchTimeline.pending("after-paste", undefined));
-    state = reducer(state, fetchTimeline.fulfilled(external, "after-paste", undefined));
+    state = reduceSession(state, fetchTimeline.pending("after-paste", undefined));
+    state = reduceSession(state, fetchTimeline.fulfilled(external, "after-paste", undefined));
     expect(state.clips.map((clip) => clip.id)).toEqual(["pasted"]);
 });
 
 test("split receipt keeps both clips when an old one-clip refresh arrives late", () => {
     let state = initial();
     const arg = { clipIds: ["host-clip"], splitSec: 0.5 };
-    state = reducer(state, fetchTimeline.pending("before-split", undefined));
-    state = reducer(state, splitClipsAtRemote.pending("split", arg));
+    state = reduceSession(state, fetchTimeline.pending("before-split", undefined));
+    state = reduceSession(state, splitClipsAtRemote.pending("split", arg));
     const split = timeline(0);
     split.clips[0].length_sec = 0.5;
     split.clips.push({ ...split.clips[0], id: "right", start_sec: 0.5, source_start_sec: 0.5 });
     const payload = { ...split, created_clip_ids: ["right"] };
-    state = reducer(state, splitClipsAtRemote.fulfilled(payload, "split", arg));
-    state = reducer(state, fetchTimeline.fulfilled(timeline(0), "before-split", undefined));
+    state = reduceSession(state, splitClipsAtRemote.fulfilled(payload, "split", arg));
+    state = reduceSession(state, fetchTimeline.fulfilled(timeline(0), "before-split", undefined));
     expect(state.clips.map((clip) => clip.id)).toEqual(["host-clip", "right"]);
     expect(state.selectedClipId).toBe("right");
     expect(state._pluginClipEditRequests).toEqual({});
@@ -134,7 +137,7 @@ test("plugin seek is not undone by a poll that was dispatched before it", () => 
     let state = { ...initial(), playheadSec: 5 };
     // seek 之前派发的那条采样携带旧纪元 ⇒ 迟到响应必须被丢弃。
     const beforeSeek = state._transportEpoch;
-    state = reducer(state, seekPlayhead.pending("seek-b", 5));
+    state = reduceSession(state, seekPlayhead.pending("seek-b", 5));
     const oldPoll = {
         ok: true as const,
         is_playing: false,
@@ -145,7 +148,7 @@ test("plugin seek is not undone by a poll that was dispatched before it", () => 
         duration_sec: 10,
         receivedAtMs: 0,
     };
-    state = reducer(
+    state = reduceSession(
         state,
         syncPlaybackState.fulfilled(oldPoll, "poll", {
             epoch: beforeSeek,
@@ -153,7 +156,10 @@ test("plugin seek is not undone by a poll that was dispatched before it", () => 
         }),
     );
     expect(state.playheadSec).toBe(5);
-    state = reducer(state, seekPlayhead.fulfilled({ ok: true, playhead_sec: 1 }, "seek-b", 5));
+    state = reduceSession(
+        state,
+        seekPlayhead.fulfilled({ ok: true, playhead_sec: 1 }, "seek-b", 5),
+    );
     expect(state.playheadSec).toBe(5);
 });
 
@@ -161,7 +167,7 @@ test("★ 定位窗口内的读数就是目标：一条「宿主还在旧位置�
     // 后端在宿主落地之前把读数钉在目标上（position_source = "seek"），
     // 前端只需要照抄 —— 它没有任何观测宿主的能力。
     let state = { ...initial(), playheadSec: 20 };
-    state = reducer(
+    state = reduceSession(
         state,
         syncPlaybackState.fulfilled(
             {
@@ -185,12 +191,12 @@ test("★ 定位窗口内的读数就是目标：一条「宿主还在旧位置�
 
 test("import acknowledgement cannot be removed by a read started before import", () => {
     let state = initial();
-    state = reducer(state, fetchTimeline.pending("before-import", undefined));
+    state = reduceSession(state, fetchTimeline.pending("before-import", undefined));
     const args = { file: new File(["fixture"], "voice.wav"), trackId: "host-track", startSec: 5 };
-    state = reducer(state, importAudioFileAtPosition.pending("import", args));
+    state = reduceSession(state, importAudioFileAtPosition.pending("import", args));
     const imported = timeline(0);
     imported.clips.push({ ...imported.clips[0], id: "imported", start_sec: 5 });
-    state = reducer(
+    state = reduceSession(
         state,
         importAudioFileAtPosition.fulfilled(
             { ok: true, imported, newClipIds: ["imported"], playheadSec: undefined },
@@ -198,24 +204,24 @@ test("import acknowledgement cannot be removed by a read started before import",
             args,
         ),
     );
-    state = reducer(state, fetchTimeline.fulfilled(timeline(0), "before-import", undefined));
+    state = reduceSession(state, fetchTimeline.fulfilled(timeline(0), "before-import", undefined));
     expect(state.clips.some((clip) => clip.id === "imported")).toBe(true);
 });
 
 test("old refresh is discarded during drag and after the B commit releases its lock", () => {
     let state = initial();
-    state = reducer(state, fetchTimeline.pending("old", undefined));
-    state = reducer(state, beginInteraction());
-    state = reducer(state, moveClipRemote.pending("move", move));
-    state = reducer(state, moveClipRemote.fulfilled(timeline(5), "move", move));
-    state = reducer(state, fetchTimeline.fulfilled(timeline(0), "old", undefined));
+    state = reduceSession(state, fetchTimeline.pending("old", undefined));
+    state = reduceSession(state, beginInteraction());
+    state = reduceSession(state, moveClipRemote.pending("move", move));
+    state = reduceSession(state, moveClipRemote.fulfilled(timeline(5), "move", move));
+    state = reduceSession(state, fetchTimeline.fulfilled(timeline(0), "old", undefined));
     expect(state.clips[0].startSec).toBe(5);
-    state = reducer(state, fetchTimeline.pending("inside-drag", undefined));
-    state = reducer(state, endInteraction());
-    state = reducer(state, fetchTimeline.fulfilled(timeline(0), "inside-drag", undefined));
+    state = reduceSession(state, fetchTimeline.pending("inside-drag", undefined));
+    state = reduceSession(state, endInteraction());
+    state = reduceSession(state, fetchTimeline.fulfilled(timeline(0), "inside-drag", undefined));
     expect(state.clips[0].startSec).toBe(5);
-    state = reducer(state, fetchTimeline.pending("external", undefined));
-    state = reducer(state, fetchTimeline.fulfilled(timeline(7), "external", undefined));
+    state = reduceSession(state, fetchTimeline.pending("external", undefined));
+    state = reduceSession(state, fetchTimeline.fulfilled(timeline(7), "external", undefined));
     expect(state.clips[0].startSec).toBe(7);
     expect(state._pluginTimelineFetchEpochs).toEqual({});
 });
@@ -223,24 +229,24 @@ test("old refresh is discarded during drag and after the B commit releases its l
 test("width edits without a gesture lock defer refresh; rejection releases the guard", () => {
     let state = initial();
     const arg = { updates: [{ clipId: "host-clip", fadeInSec: 0.3 }] };
-    state = reducer(state, setClipsStateBulkRemote.pending("width", arg));
-    state = reducer(state, fetchTimeline.pending("old", undefined));
-    state = reducer(state, fetchTimeline.fulfilled(timeline(0), "old", undefined));
+    state = reduceSession(state, setClipsStateBulkRemote.pending("width", arg));
+    state = reduceSession(state, fetchTimeline.pending("old", undefined));
+    state = reduceSession(state, fetchTimeline.fulfilled(timeline(0), "old", undefined));
     expect(state.clips[0].fadeInSec).toBe(0.3);
-    state = reducer(
+    state = reduceSession(
         state,
         setClipsStateBulkRemote.rejected(new Error("host changed"), "width", arg),
     );
     expect(state._pluginClipEditRequests).toEqual({});
-    state = reducer(state, fetchTimeline.pending("recover", undefined));
-    state = reducer(state, fetchTimeline.fulfilled(timeline(2), "recover", undefined));
+    state = reduceSession(state, fetchTimeline.pending("recover", undefined));
+    state = reduceSession(state, fetchTimeline.fulfilled(timeline(2), "recover", undefined));
     expect(state.clips[0].startSec).toBe(2);
 });
 
 test("async stale refresh rejects so the apply panel does not consume the host version", async () => {
     const store = configureStore({
-        reducer: { session: reducer },
-        preloadedState: { session: initial() },
+        reducer: appReducer,
+        preloadedState: rootStateOf(initial()),
     });
     let reply!: (value: TimelineResult) => void;
     vi.spyOn(webApi, "getTimelineState").mockImplementationOnce(
@@ -254,14 +260,14 @@ test("async stale refresh rejects so the apply panel does not consume the host v
     store.dispatch(moveClipRemote.fulfilled(timeline(5), "move", move));
     reply(timeline(0));
     await expect(refresh.unwrap()).rejects.toContain("Stale host timeline");
-    expect(store.getState().session.clips[0].startSec).toBe(5);
-    expect(store.getState().session._pluginTimelineFetchEpochs).toEqual({});
+    expect(sessionFixtureOf(store.getState()).clips[0].startSec).toBe(5);
+    expect(sessionFixtureOf(store.getState())._pluginTimelineFetchEpochs).toEqual({});
 });
 
 test("standalone fetch retains its original authoritative force semantics", () => {
-    let state = reducer(undefined, fetchTimeline.fulfilled(timeline(0), "init", undefined));
-    state = reducer(state, beginInteraction());
-    state = reducer(state, fetchTimeline.pending("fetch", undefined));
-    state = reducer(state, fetchTimeline.fulfilled(timeline(3), "fetch", undefined));
+    let state = reduceSession(undefined, fetchTimeline.fulfilled(timeline(0), "init", undefined));
+    state = reduceSession(state, beginInteraction());
+    state = reduceSession(state, fetchTimeline.pending("fetch", undefined));
+    state = reduceSession(state, fetchTimeline.fulfilled(timeline(3), "fetch", undefined));
     expect(state.clips[0].startSec).toBe(3);
 });

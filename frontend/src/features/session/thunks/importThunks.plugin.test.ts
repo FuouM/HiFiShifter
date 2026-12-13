@@ -12,8 +12,8 @@ vi.mock("../../../services/webviewApi", () => ({
 }));
 import { webApi } from "../../../services/webviewApi";
 import { araOnlyCaps } from "../../../services/pluginBootstrapFixtures";
-import reducer from "../sessionSlice";
 import { importMultipleAudioAtPosition } from "./importThunks";
+import { appReducer } from "../../../app/rootReducer";
 beforeEach(() => {
     vi.clearAllMocks();
     window.__HFS_PLUGIN_BOOTSTRAP__ = {
@@ -53,7 +53,7 @@ function backend() {
             imported_clip_id: id,
         } as never;
     });
-    return configureStore({ reducer: { session: reducer } });
+    return configureStore({ reducer: appReducer });
 }
 test("empty plugin track imports through direct parent then reuses its returned ID and actual clip length", async () => {
     const store = backend();

@@ -26,26 +26,26 @@ import {
 import { PLAYHEAD_MOVE_EPS_SEC } from "../settings";
 import { setPending } from "./shared";
 import type { ActionReducerMapBuilder } from "@reduxjs/toolkit";
-import type { SessionState } from "../types";
+import type { SessionDrafts } from "../../coordinator";
 
-export function registerHistory(builder: ActionReducerMapBuilder<SessionState>) {
+export function registerHistory(builder: ActionReducerMapBuilder<SessionDrafts>) {
     builder
         .addCase(fetchTimeline.pending, (state, action) => {
             if (isPluginMode())
-                state._pluginTimelineFetchEpochs[action.meta.requestId] =
-                    state._pluginTimelineEpoch;
+                state.session._pluginTimelineFetchEpochs[action.meta.requestId] =
+                    state.session._pluginTimelineEpoch;
         })
         .addCase(fetchTimeline.rejected, (state, action) => {
-            delete state._pluginTimelineFetchEpochs[action.meta.requestId];
+            delete state.session._pluginTimelineFetchEpochs[action.meta.requestId];
         })
         .addCase(fetchTimeline.fulfilled, (state, action) => {
-            const epoch = state._pluginTimelineFetchEpochs[action.meta.requestId];
-            delete state._pluginTimelineFetchEpochs[action.meta.requestId];
+            const epoch = state.session._pluginTimelineFetchEpochs[action.meta.requestId];
+            delete state.session._pluginTimelineFetchEpochs[action.meta.requestId];
             if (
                 isPluginMode() &&
-                (state._interactionLockCount > 0 ||
-                    Object.keys(state._pluginClipEditRequests).length > 0 ||
-                    (epoch !== undefined && epoch !== state._pluginTimelineEpoch))
+                (state.session._interactionLockCount > 0 ||
+                    Object.keys(state.session._pluginClipEditRequests).length > 0 ||
+                    (epoch !== undefined && epoch !== state.session._pluginTimelineEpoch))
             )
                 return;
             const payload = action.payload as {
@@ -69,13 +69,13 @@ export function registerHistory(builder: ActionReducerMapBuilder<SessionState>) 
             if (nextHostAudio && payload.ara_restore) {
                 nextHostAudio.restore = payload.ara_restore;
             }
-            if (nextHostAudio) state.hostAudio = nextHostAudio;
+            if (nextHostAudio) state.session.hostAudio = nextHostAudio;
             applyTimelineState(state, payload, {
                 force: true,
                 preserveProjectNotes: false,
                 // 启动同步采纳后端播放头；播放中的回滚式重取（如 Tempo Map
                 // 提交失败）保留本地播放头，避免跳回旧的起始位置。
-                adoptPlayhead: !isPluginMode() && !state.runtime.isPlaying,
+                adoptPlayhead: !isPluginMode() && !state.session.runtime.isPlaying,
             });
         })
 
@@ -85,13 +85,13 @@ export function registerHistory(builder: ActionReducerMapBuilder<SessionState>) 
             // 与内容上都可能错位，造成轨道视图闪现任意旧状态后再被
             // fulfilled 的后端快照纠正）。这里仅记录最新请求，乱序到达
             // 的旧响应在 fulfilled/rejected 中被丢弃。
-            state._latestHistoryOpRequestId = action.meta.requestId;
+            state.session._latestHistoryOpRequestId = action.meta.requestId;
             // 作废在途编辑响应：迟到的编辑快照不得覆盖撤销结果。
-            state._latestEditRequestId = null;
+            state.session._latestEditRequestId = null;
         })
 
         .addCase(undoRemote.fulfilled, (state, action) => {
-            if (state._latestHistoryOpRequestId !== action.meta.requestId) return;
+            if (state.session._latestHistoryOpRequestId !== action.meta.requestId) return;
             // 【为什么必须判空】本地权威栈（`undo_stack=false`，例如 ARA-only 宿主）
             // 在 UI 线程返回 `Ok(Value::Null)` —— 撤销结果由随后推送的完整时间线
             // 快照带回，这里没有可套用的载荷。此前直接解引用 `payload.undo_depth`
@@ -110,20 +110,22 @@ export function registerHistory(builder: ActionReducerMapBuilder<SessionState>) 
             // 权威深度同步进镜像。
             if (!payload.ok) {
                 if (Number.isFinite(payloadUndoDepth) && Number.isFinite(payloadRedoDepth)) {
-                    applyHistoryDepths(state, payloadUndoDepth, payloadRedoDepth);
+                    applyHistoryDepths(state.session, payloadUndoDepth, payloadRedoDepth);
                 }
                 return;
             }
             // 撤销前的位置：被撤销的正是「产生该位置」的那一步。
-            const depthBefore = state.historyUndoDepth;
+            const depthBefore = state.session.historyUndoDepth;
             applyHistoryDepths(
-                state,
+                state.session,
                 Number.isFinite(payloadUndoDepth) ? payloadUndoDepth : Math.max(0, depthBefore - 1),
-                Number.isFinite(payloadRedoDepth) ? payloadRedoDepth : state.historyRedoDepth + 1,
+                Number.isFinite(payloadRedoDepth)
+                    ? payloadRedoDepth
+                    : state.session.historyRedoDepth + 1,
             );
             // 被撤销的那一步若登记过选区（「边缘拉伸」），载荷会带回它拉伸前的
             // 选区，这里恢复；未携带则不动用户当前选区。
-            applyParamSelectionRestoreFromPayload(state, payload);
+            applyParamSelectionRestoreFromPayload(state.session, payload);
             // 撤销把时间线（含 playhead_sec）整体回退到上一个检查点：快照里
             // 的 playhead_sec 就是该状态形成时的播放光标位置，也是回退之后
             // 一切以光标为锚点的编辑操作（粘贴/分割/录音起点等）在后端的
@@ -133,38 +135,38 @@ export function registerHistory(builder: ActionReducerMapBuilder<SessionState>) 
             // 在视觉之外的位置（视觉编辑点 ≠ 实际编辑点）。
             // 播放中例外：光标归传输层（音频时钟）所有，检查点值停留在
             // 本次播放的起始位置已过期，且轮询会持续覆写，不做本地改写。
-            const prevPlayheadSec = state.playheadSec;
+            const prevPlayheadSec = state.session.playheadSec;
             applyTimelineState(state, payload, {
                 force: true,
                 preserveProjectNotes: false,
-                adoptPlayhead: !state.runtime.isPlaying,
+                adoptPlayhead: !state.session.runtime.isPlaying,
             });
             // 光标随回退真实挪动时登记"聚焦播放光标"：离屏时由
             // TimelinePanel 的 useLayoutEffect 滚动到可见（画面内不扰动），
             // 保证用户看得到回退后的实际操作点。
             if (
-                !state.runtime.isPlaying &&
-                Math.abs(state.playheadSec - prevPlayheadSec) > PLAYHEAD_MOVE_EPS_SEC
+                !state.session.runtime.isPlaying &&
+                Math.abs(state.session.playheadSec - prevPlayheadSec) > PLAYHEAD_MOVE_EPS_SEC
             ) {
-                state.pendingPlayheadRevealSec = state.playheadSec;
+                state.session.pendingPlayheadRevealSec = state.session.playheadSec;
             }
         })
 
         .addCase(undoRemote.rejected, (state, action) => {
             // 无乐观本地变更需要回滚：后端 undo 失败时时间线未变，
             // 前端保持现状即可（仅丢弃过期响应）。
-            if (state._latestHistoryOpRequestId !== action.meta.requestId) return;
+            if (state.session._latestHistoryOpRequestId !== action.meta.requestId) return;
         })
 
         .addCase(redoRemote.pending, (state, action) => {
             // 同 undoRemote.pending：以后端为唯一权威，不做本地快照回放。
-            state._latestHistoryOpRequestId = action.meta.requestId;
+            state.session._latestHistoryOpRequestId = action.meta.requestId;
             // 作废在途编辑响应：迟到的编辑快照不得覆盖重做结果。
-            state._latestEditRequestId = null;
+            state.session._latestEditRequestId = null;
         })
 
         .addCase(redoRemote.fulfilled, (state, action) => {
-            if (state._latestHistoryOpRequestId !== action.meta.requestId) return;
+            if (state.session._latestHistoryOpRequestId !== action.meta.requestId) return;
             // 同 `undoRemote.fulfilled`：本地权威栈返回 null 载荷，必须判空。
             if (!historyPayloadPresent(action.payload)) return;
             const payload = action.payload as {
@@ -178,54 +180,54 @@ export function registerHistory(builder: ActionReducerMapBuilder<SessionState>) 
             // 空栈（后端 ok = false）：同 undoRemote.fulfilled —— 静默跳过。
             if (!payload.ok) {
                 if (Number.isFinite(payloadUndoDepth) && Number.isFinite(payloadRedoDepth)) {
-                    applyHistoryDepths(state, payloadUndoDepth, payloadRedoDepth);
+                    applyHistoryDepths(state.session, payloadUndoDepth, payloadRedoDepth);
                 }
                 return;
             }
             // 重做前的位置：被重做的正是「产生下一位置」的那一步。
-            const depthBefore = state.historyUndoDepth;
+            const depthBefore = state.session.historyUndoDepth;
             applyHistoryDepths(
-                state,
+                state.session,
                 Number.isFinite(payloadUndoDepth) ? payloadUndoDepth : depthBefore + 1,
                 Number.isFinite(payloadRedoDepth)
                     ? payloadRedoDepth
-                    : Math.max(0, state.historyRedoDepth - 1),
+                    : Math.max(0, state.session.historyRedoDepth - 1),
             );
             // 被重做的那一步若登记过选区（「边缘拉伸」），载荷会带回它拉伸后的
             // 选区，这里恢复；未携带则不动用户当前选区。
-            applyParamSelectionRestoreFromPayload(state, payload);
+            applyParamSelectionRestoreFromPayload(state.session, payload);
             // 与 undoRemote.fulfilled 对称：重做恢复的时间线快照携带的
             // playhead_sec 是该状态（被撤销暂存时）的光标位置，即重做后
             // 后端的实际操作点 —— 采纳它，视觉光标与实际编辑点保持一致。
             // 播放中例外同 undoRemote.fulfilled：光标归传输层所有。
-            const prevPlayheadSec = state.playheadSec;
+            const prevPlayheadSec = state.session.playheadSec;
             applyTimelineState(state, payload, {
                 force: true,
                 preserveProjectNotes: false,
-                adoptPlayhead: !state.runtime.isPlaying,
+                adoptPlayhead: !state.session.runtime.isPlaying,
             });
             if (
-                !state.runtime.isPlaying &&
-                Math.abs(state.playheadSec - prevPlayheadSec) > PLAYHEAD_MOVE_EPS_SEC
+                !state.session.runtime.isPlaying &&
+                Math.abs(state.session.playheadSec - prevPlayheadSec) > PLAYHEAD_MOVE_EPS_SEC
             ) {
-                state.pendingPlayheadRevealSec = state.playheadSec;
+                state.session.pendingPlayheadRevealSec = state.session.playheadSec;
             }
         })
 
         .addCase(redoRemote.rejected, (state, action) => {
             // 同 undoRemote.rejected：无乐观本地变更需要回滚。
-            if (state._latestHistoryOpRequestId !== action.meta.requestId) return;
+            if (state.session._latestHistoryOpRequestId !== action.meta.requestId) return;
         })
 
         .addCase(setHistoryPositionRemote.pending, (state, action) => {
             // 「操作记录」跳转与撤销/重做同源：以后端快照为唯一权威，
             // pending 阶段不做任何本地回放。
-            state._latestHistoryOpRequestId = action.meta.requestId;
-            state._latestEditRequestId = null;
+            state.session._latestHistoryOpRequestId = action.meta.requestId;
+            state.session._latestEditRequestId = null;
         })
 
         .addCase(setHistoryPositionRemote.fulfilled, (state, action) => {
-            if (state._latestHistoryOpRequestId !== action.meta.requestId) return;
+            if (state.session._latestHistoryOpRequestId !== action.meta.requestId) return;
             // 同 `undoRemote.fulfilled`：本地权威栈返回 null 载荷，必须判空。
             if (!historyPayloadPresent(action.payload)) return;
             const payload = action.payload as {
@@ -239,41 +241,45 @@ export function registerHistory(builder: ActionReducerMapBuilder<SessionState>) 
             // 越界 / 原地不动（后端 ok = false）：静默跳过，界面零变化。
             if (!payload.ok) {
                 if (Number.isFinite(payloadUndoDepth) && Number.isFinite(payloadRedoDepth)) {
-                    applyHistoryDepths(state, payloadUndoDepth, payloadRedoDepth);
+                    applyHistoryDepths(state.session, payloadUndoDepth, payloadRedoDepth);
                 }
                 return;
             }
             applyHistoryDepths(
-                state,
-                Number.isFinite(payloadUndoDepth) ? payloadUndoDepth : state.historyUndoDepth,
-                Number.isFinite(payloadRedoDepth) ? payloadRedoDepth : state.historyRedoDepth,
+                state.session,
+                Number.isFinite(payloadUndoDepth)
+                    ? payloadUndoDepth
+                    : state.session.historyUndoDepth,
+                Number.isFinite(payloadRedoDepth)
+                    ? payloadRedoDepth
+                    : state.session.historyRedoDepth,
             );
             // 跳到的那一步若登记过选区，载荷会带回该状态下的选区。
-            applyParamSelectionRestoreFromPayload(state, payload);
+            applyParamSelectionRestoreFromPayload(state.session, payload);
             // 与撤销/重做一致：快照携带的 playhead_sec 即该状态形成时的
             // 光标位置（该状态下的实际操作点），播放中由传输层所有。
-            const prevPlayheadSec = state.playheadSec;
+            const prevPlayheadSec = state.session.playheadSec;
             applyTimelineState(state, payload, {
                 force: true,
                 preserveProjectNotes: false,
-                adoptPlayhead: !state.runtime.isPlaying,
+                adoptPlayhead: !state.session.runtime.isPlaying,
             });
             if (
-                !state.runtime.isPlaying &&
-                Math.abs(state.playheadSec - prevPlayheadSec) > PLAYHEAD_MOVE_EPS_SEC
+                !state.session.runtime.isPlaying &&
+                Math.abs(state.session.playheadSec - prevPlayheadSec) > PLAYHEAD_MOVE_EPS_SEC
             ) {
-                state.pendingPlayheadRevealSec = state.playheadSec;
+                state.session.pendingPlayheadRevealSec = state.session.playheadSec;
             }
         })
 
         .addCase(setHistoryPositionRemote.rejected, (state, action) => {
             // 无乐观本地变更需要回滚（同撤销/重做）。
-            if (state._latestHistoryOpRequestId !== action.meta.requestId) return;
+            if (state.session._latestHistoryOpRequestId !== action.meta.requestId) return;
         })
 
         .addCase(newProjectRemote.pending, (state) => {
             // 新建工程为权威替换：作废一切在途编辑响应。
-            state._latestEditRequestId = null;
+            state.session._latestEditRequestId = null;
         })
         .addCase(newProjectRemote.fulfilled, (state, action) => {
             const payload = action.payload as {
@@ -285,16 +291,16 @@ export function registerHistory(builder: ActionReducerMapBuilder<SessionState>) 
                 preserveProjectNotes: false,
                 adoptPlayhead: true,
             });
-            state.status = "New project";
+            state.jobs.status = "New project";
         })
 
         .addCase(openProjectFromDialog.pending, (state) => {
-            setPending(state, "Opening project...");
+            setPending(state.jobs, "Opening project...");
             // 工程载入为权威替换：作废一切在途编辑响应。
-            state._latestEditRequestId = null;
+            state.session._latestEditRequestId = null;
         })
         .addCase(openProjectFromDialog.fulfilled, (state, action) => {
-            state.busy = false;
+            state.jobs.busy = false;
             const payload = action.payload as
                 | { ok: true; canceled: true }
                 | {
@@ -305,17 +311,17 @@ export function registerHistory(builder: ActionReducerMapBuilder<SessionState>) 
                       projectVersionTooNew?: boolean;
                   };
             if (!payload || payload.canceled) {
-                state.status = "Open canceled";
+                state.jobs.status = "Open canceled";
                 return;
             }
             if ((payload as { projectVersionTooNew?: boolean }).projectVersionTooNew) {
-                state.status = "Project version confirmation required";
+                state.jobs.status = "Project version confirmation required";
                 return;
             }
             if (payload.ok === false) {
                 // 后端返回了明确的失败原因（文件不存在/解析失败等）。
-                state.error = payload.error ?? "Open project failed";
-                state.status = "Open failed";
+                state.jobs.error = payload.error ?? "Open project failed";
+                state.jobs.status = "Open failed";
                 return;
             }
             applyTimelineState(state, payload.timeline as TimelineState, {
@@ -323,33 +329,33 @@ export function registerHistory(builder: ActionReducerMapBuilder<SessionState>) 
                 preserveProjectNotes: false,
                 adoptPlayhead: true,
             });
-            state.status = "Project opened";
+            state.jobs.status = "Project opened";
         })
         .addCase(openProjectFromDialog.rejected, (state, action) => {
-            state.busy = false;
-            state.error = action.error?.message ?? "Open project failed";
-            state.status = "Open failed";
+            state.jobs.busy = false;
+            state.jobs.error = action.error?.message ?? "Open project failed";
+            state.jobs.status = "Open failed";
         })
 
         .addCase(openProjectFromPath.pending, (state) => {
-            setPending(state, "Opening project...");
+            setPending(state.jobs, "Opening project...");
             // 工程载入为权威替换：作废一切在途编辑响应。
-            state._latestEditRequestId = null;
+            state.session._latestEditRequestId = null;
         })
         .addCase(openProjectFromPath.fulfilled, (state, action) => {
-            state.busy = false;
+            state.jobs.busy = false;
             const payload = action.payload as {
                 ok?: boolean;
                 error?: string;
                 projectVersionTooNew?: boolean;
             } & TimelineState;
             if (!payload.ok) {
-                state.error = payload.error ?? "Open project failed";
-                state.status = "Open failed";
+                state.jobs.error = payload.error ?? "Open project failed";
+                state.jobs.status = "Open failed";
                 return;
             }
             if (payload.projectVersionTooNew) {
-                state.status = "Project version confirmation required";
+                state.jobs.status = "Project version confirmation required";
                 return;
             }
             applyTimelineState(state, payload, {
@@ -357,33 +363,33 @@ export function registerHistory(builder: ActionReducerMapBuilder<SessionState>) 
                 preserveProjectNotes: false,
                 adoptPlayhead: true,
             });
-            state.status = "Project opened";
+            state.jobs.status = "Project opened";
         })
         .addCase(openProjectFromPath.rejected, (state, action) => {
-            state.busy = false;
-            state.error = action.error?.message ?? "Open project failed";
-            state.status = "Open failed";
+            state.jobs.busy = false;
+            state.jobs.error = action.error?.message ?? "Open project failed";
+            state.jobs.status = "Open failed";
         })
 
         .addCase(openProjectFromPathForced.pending, (state) => {
-            setPending(state, "Opening project...");
+            setPending(state.jobs, "Opening project...");
             // 工程载入为权威替换：作废一切在途编辑响应（与其它 openProject* 一致）。
-            state._latestEditRequestId = null;
+            state.session._latestEditRequestId = null;
         })
         .addCase(openProjectFromPathForced.fulfilled, (state, action) => {
-            state.busy = false;
+            state.jobs.busy = false;
             const payload = action.payload as {
                 ok?: boolean;
                 error?: string;
                 projectVersionTooNew?: boolean;
             } & TimelineState;
             if (!payload.ok) {
-                state.error = payload.error ?? "Open project failed";
-                state.status = "Open failed";
+                state.jobs.error = payload.error ?? "Open project failed";
+                state.jobs.status = "Open failed";
                 return;
             }
             if (payload.projectVersionTooNew) {
-                state.status = "Project version confirmation required";
+                state.jobs.status = "Project version confirmation required";
                 return;
             }
             applyTimelineState(state, payload, {
@@ -391,36 +397,36 @@ export function registerHistory(builder: ActionReducerMapBuilder<SessionState>) 
                 preserveProjectNotes: false,
                 adoptPlayhead: true,
             });
-            state.status = "Project opened";
+            state.jobs.status = "Project opened";
         })
         .addCase(openProjectFromPathForced.rejected, (state, action) => {
-            state.busy = false;
-            state.error = action.error?.message ?? "Open project failed";
-            state.status = "Open failed";
+            state.jobs.busy = false;
+            state.jobs.error = action.error?.message ?? "Open project failed";
+            state.jobs.status = "Open failed";
         })
 
         .addCase(pickProjectToImport.pending, (state) =>
-            setPending(state, "Picking project to import..."),
+            setPending(state.jobs, "Picking project to import..."),
         )
         .addCase(pickProjectToImport.fulfilled, (state, action) => {
-            state.busy = false;
+            state.jobs.busy = false;
             const payload = action.payload as
                 { ok: true; canceled: true } | { ok: true; canceled: false; path: string };
             if (!payload || (payload as { canceled?: boolean }).canceled) {
-                state.status = "Import canceled";
+                state.jobs.status = "Import canceled";
             }
         })
         .addCase(pickProjectToImport.rejected, (state, action) => {
-            state.busy = false;
-            state.error = action.error?.message ?? "Import project failed";
-            state.status = "Import failed";
+            state.jobs.busy = false;
+            state.jobs.error = action.error?.message ?? "Import project failed";
+            state.jobs.status = "Import failed";
         })
 
         .addCase(importProjectFromPath.pending, (state) =>
-            setPending(state, "Importing project..."),
+            setPending(state.jobs, "Importing project..."),
         )
         .addCase(importProjectFromPath.fulfilled, (state, action) => {
-            state.busy = false;
+            state.jobs.busy = false;
             const payload = action.payload as
                 | { ok: true; canceled: true }
                 | {
@@ -431,7 +437,7 @@ export function registerHistory(builder: ActionReducerMapBuilder<SessionState>) 
                       sourceProject?: string;
                   };
             if (!payload || payload.canceled) {
-                state.status = "Import canceled";
+                state.jobs.status = "Import canceled";
                 return;
             }
             applyTimelineState(state, payload.timeline, {
@@ -441,24 +447,24 @@ export function registerHistory(builder: ActionReducerMapBuilder<SessionState>) 
             });
             const newClipIds = payload.newClipIds;
             if (newClipIds && newClipIds.length > 0) {
-                state.multiSelectedClipIds = newClipIds;
-                state.multiSelectionIntentional = false;
-                state.selectedClipId = newClipIds[0] ?? null;
+                state.session.multiSelectedClipIds = newClipIds;
+                state.session.multiSelectionIntentional = false;
+                state.session.selectedClipId = newClipIds[0] ?? null;
             }
-            state.status = "Project imported";
+            state.jobs.status = "Project imported";
         })
         .addCase(importProjectFromPath.rejected, (state, action) => {
-            state.busy = false;
-            state.error =
+            state.jobs.busy = false;
+            state.jobs.error =
                 (action.payload as string) ?? action.error?.message ?? "Import project failed";
-            state.status = "Import failed";
+            state.jobs.status = "Import failed";
         })
 
         .addCase(openVocalShifterFromDialog.pending, (state) =>
-            setPending(state, "Importing VocalShifter project..."),
+            setPending(state.jobs, "Importing VocalShifter project..."),
         )
         .addCase(openVocalShifterFromDialog.fulfilled, (state, action) => {
-            state.busy = false;
+            state.jobs.busy = false;
             const payload = action.payload as
                 | { ok: true; canceled: true }
                 | {
@@ -469,7 +475,7 @@ export function registerHistory(builder: ActionReducerMapBuilder<SessionState>) 
                       skippedFiles?: string[];
                   };
             if (!payload || payload.canceled) {
-                state.status = "Import canceled";
+                state.jobs.status = "Import canceled";
                 return;
             }
             applyTimelineState(state, payload.timeline, {
@@ -479,27 +485,27 @@ export function registerHistory(builder: ActionReducerMapBuilder<SessionState>) 
             });
             const newClipIds = payload.newClipIds;
             if (newClipIds && newClipIds.length > 0) {
-                state.multiSelectedClipIds = newClipIds;
-                state.multiSelectionIntentional = false;
-                state.selectedClipId = newClipIds[0] ?? null;
+                state.session.multiSelectedClipIds = newClipIds;
+                state.session.multiSelectionIntentional = false;
+                state.session.selectedClipId = newClipIds[0] ?? null;
             }
             const skippedFiles = payload.skippedFiles;
-            state.vocalShifterSkippedFilesDialog =
+            state.jobs.vocalShifterSkippedFilesDialog =
                 Array.isArray(skippedFiles) && skippedFiles.length > 0 ? skippedFiles : null;
-            state.status = "VocalShifter project imported";
+            state.jobs.status = "VocalShifter project imported";
         })
         .addCase(openVocalShifterFromDialog.rejected, (state, action) => {
-            state.busy = false;
-            state.error =
+            state.jobs.busy = false;
+            state.jobs.error =
                 (action.payload as string) ?? action.error?.message ?? "Import VocalShifter failed";
-            state.status = "Import failed";
+            state.jobs.status = "Import failed";
         })
 
         .addCase(openVocalShifterFromPath.pending, (state) =>
-            setPending(state, "Importing VocalShifter project..."),
+            setPending(state.jobs, "Importing VocalShifter project..."),
         )
         .addCase(openVocalShifterFromPath.fulfilled, (state, action) => {
-            state.busy = false;
+            state.jobs.busy = false;
             const payload = action.payload as
                 | { ok: true; canceled: true }
                 | {
@@ -510,7 +516,7 @@ export function registerHistory(builder: ActionReducerMapBuilder<SessionState>) 
                       skippedFiles?: string[];
                   };
             if (!payload || payload.canceled) {
-                state.status = "Import canceled";
+                state.jobs.status = "Import canceled";
                 return;
             }
             applyTimelineState(state, payload.timeline, {
@@ -520,27 +526,27 @@ export function registerHistory(builder: ActionReducerMapBuilder<SessionState>) 
             });
             const newClipIds = payload.newClipIds;
             if (newClipIds && newClipIds.length > 0) {
-                state.multiSelectedClipIds = newClipIds;
-                state.multiSelectionIntentional = false;
-                state.selectedClipId = newClipIds[0] ?? null;
+                state.session.multiSelectedClipIds = newClipIds;
+                state.session.multiSelectionIntentional = false;
+                state.session.selectedClipId = newClipIds[0] ?? null;
             }
             const skippedFiles = payload.skippedFiles;
-            state.vocalShifterSkippedFilesDialog =
+            state.jobs.vocalShifterSkippedFilesDialog =
                 Array.isArray(skippedFiles) && skippedFiles.length > 0 ? skippedFiles : null;
-            state.status = "VocalShifter project imported";
+            state.jobs.status = "VocalShifter project imported";
         })
         .addCase(openVocalShifterFromPath.rejected, (state, action) => {
-            state.busy = false;
-            state.error =
+            state.jobs.busy = false;
+            state.jobs.error =
                 (action.payload as string) ?? action.error?.message ?? "Import VocalShifter failed";
-            state.status = "Import failed";
+            state.jobs.status = "Import failed";
         })
 
         .addCase(openReaperFromDialog.pending, (state) =>
-            setPending(state, "Importing Reaper project..."),
+            setPending(state.jobs, "Importing Reaper project..."),
         )
         .addCase(openReaperFromDialog.fulfilled, (state, action) => {
-            state.busy = false;
+            state.jobs.busy = false;
             const payload = action.payload as
                 | { ok: true; canceled: true }
                 | {
@@ -551,7 +557,7 @@ export function registerHistory(builder: ActionReducerMapBuilder<SessionState>) 
                       skippedFiles?: string[];
                   };
             if (!payload || payload.canceled) {
-                state.status = "Import canceled";
+                state.jobs.status = "Import canceled";
                 return;
             }
             applyTimelineState(state, payload.timeline, {
@@ -561,27 +567,27 @@ export function registerHistory(builder: ActionReducerMapBuilder<SessionState>) 
             });
             const newClipIds = payload.newClipIds;
             if (newClipIds && newClipIds.length > 0) {
-                state.multiSelectedClipIds = newClipIds;
-                state.multiSelectionIntentional = false;
-                state.selectedClipId = newClipIds[0] ?? null;
+                state.session.multiSelectedClipIds = newClipIds;
+                state.session.multiSelectionIntentional = false;
+                state.session.selectedClipId = newClipIds[0] ?? null;
             }
             const skippedFiles = payload.skippedFiles;
-            state.reaperSkippedFilesDialog =
+            state.jobs.reaperSkippedFilesDialog =
                 Array.isArray(skippedFiles) && skippedFiles.length > 0 ? skippedFiles : null;
-            state.status = "Reaper project imported";
+            state.jobs.status = "Reaper project imported";
         })
         .addCase(openReaperFromDialog.rejected, (state, action) => {
-            state.busy = false;
-            state.error =
+            state.jobs.busy = false;
+            state.jobs.error =
                 (action.payload as string) ?? action.error?.message ?? "Import Reaper failed";
-            state.status = "Import failed";
+            state.jobs.status = "Import failed";
         })
 
         .addCase(openReaperFromPath.pending, (state) =>
-            setPending(state, "Importing Reaper project..."),
+            setPending(state.jobs, "Importing Reaper project..."),
         )
         .addCase(openReaperFromPath.fulfilled, (state, action) => {
-            state.busy = false;
+            state.jobs.busy = false;
             const payload = action.payload as
                 | { ok: true; canceled: true }
                 | {
@@ -592,7 +598,7 @@ export function registerHistory(builder: ActionReducerMapBuilder<SessionState>) 
                       skippedFiles?: string[];
                   };
             if (!payload || payload.canceled) {
-                state.status = "Import canceled";
+                state.jobs.status = "Import canceled";
                 return;
             }
             applyTimelineState(state, payload.timeline, {
@@ -602,19 +608,19 @@ export function registerHistory(builder: ActionReducerMapBuilder<SessionState>) 
             });
             const newClipIds = payload.newClipIds;
             if (newClipIds && newClipIds.length > 0) {
-                state.multiSelectedClipIds = newClipIds;
-                state.multiSelectionIntentional = false;
-                state.selectedClipId = newClipIds[0] ?? null;
+                state.session.multiSelectedClipIds = newClipIds;
+                state.session.multiSelectionIntentional = false;
+                state.session.selectedClipId = newClipIds[0] ?? null;
             }
             const skippedFiles = payload.skippedFiles;
-            state.reaperSkippedFilesDialog =
+            state.jobs.reaperSkippedFilesDialog =
                 Array.isArray(skippedFiles) && skippedFiles.length > 0 ? skippedFiles : null;
-            state.status = "Reaper project imported";
+            state.jobs.status = "Reaper project imported";
         })
         .addCase(openReaperFromPath.rejected, (state, action) => {
-            state.busy = false;
-            state.error =
+            state.jobs.busy = false;
+            state.jobs.error =
                 (action.payload as string) ?? action.error?.message ?? "Import Reaper failed";
-            state.status = "Import failed";
+            state.jobs.status = "Import failed";
         });
 }

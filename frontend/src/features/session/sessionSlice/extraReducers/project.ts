@@ -1,4 +1,5 @@
 import type { TimelineState } from "../../../../types/api";
+import type { SessionDrafts } from "../../coordinator";
 import type { ProjectSaveFormat } from "../../../../services/api/project";
 import type { GridSize } from "../../sessionTypes";
 import {
@@ -28,9 +29,9 @@ import { restoreClipPitchCurves, clamp } from "../helpersCore";
 import { VALID_GRID_SIZES } from "../settings";
 import { setRejected } from "./shared";
 import type { ActionReducerMapBuilder } from "@reduxjs/toolkit";
-import type { SessionState, StretchAlgorithmOption } from "../types";
+import type { StretchAlgorithmOption } from "../types";
 
-export function registerProject(builder: ActionReducerMapBuilder<SessionState>) {
+export function registerProject(builder: ActionReducerMapBuilder<SessionDrafts>) {
     builder
         .addCase(saveProjectRemote.fulfilled, (state, action) => {
             const payload = action.payload as {
@@ -47,52 +48,52 @@ export function registerProject(builder: ActionReducerMapBuilder<SessionState>) 
                 clips?: unknown;
             };
             if (payload?.versionConflict) {
-                state.saveVersionConflictDialog = {
+                state.jobs.saveVersionConflictDialog = {
                     path: payload.path as string,
                     format: payload.format ?? "hshp",
                     existingVersion: Number(payload.existingVersion ?? 0),
                     currentVersion: Number(payload.currentVersion ?? 0),
                     existingIsNewer: Boolean(payload.existingIsNewer),
                 };
-                state.status = "Save version confirmation required";
+                state.jobs.status = "Save version confirmation required";
                 return;
             }
             if (payload?.ok && payload?.canceled) {
-                state.status = "Save canceled";
+                state.jobs.status = "Save canceled";
                 return;
             }
 
             // 保留播放头位置和音高曲线，避免 UI 跳变
-            const currentPlayheadSec = state.playheadSec;
-            const currentParamsEpoch = state.paramsEpoch;
+            const currentPlayheadSec = state.session.playheadSec;
+            const currentParamsEpoch = state.session.paramsEpoch;
             // 浅拷贝快照：draft 代理会被 applyTimelineState 的 prune 透过修改（见 applyTimelineStatePreservingPitchVisuals）
-            const currentClipPitchCurves = { ...state.clipPitchCurves };
+            const currentClipPitchCurves = { ...state.session.clipPitchCurves };
 
             if (payload?.ok && payload?.timeline?.ok) {
                 applyTimelineState(state, payload.timeline as TimelineState, { force: true });
-                state.playheadSec = currentPlayheadSec;
-                state.paramsEpoch = currentParamsEpoch;
-                restoreClipPitchCurves(state, currentClipPitchCurves);
-                state.status = "Project saved";
+                state.session.playheadSec = currentPlayheadSec;
+                state.session.paramsEpoch = currentParamsEpoch;
+                restoreClipPitchCurves(state.session, currentClipPitchCurves);
+                state.jobs.status = "Project saved";
                 return;
             }
 
             if (payload?.ok && payload?.tracks && payload?.clips) {
                 applyTimelineState(state, payload as TimelineState, { force: true });
-                state.playheadSec = currentPlayheadSec;
-                state.paramsEpoch = currentParamsEpoch;
-                restoreClipPitchCurves(state, currentClipPitchCurves);
-                state.status = "Project saved";
+                state.session.playheadSec = currentPlayheadSec;
+                state.session.paramsEpoch = currentParamsEpoch;
+                restoreClipPitchCurves(state.session, currentClipPitchCurves);
+                state.jobs.status = "Project saved";
                 return;
             }
 
             if (payload?.ok) {
-                state.project.dirty = false;
-                state.status = "Project saved";
+                state.session.project.dirty = false;
+                state.jobs.status = "Project saved";
                 return;
             }
 
-            state.status = "Save failed";
+            state.jobs.status = "Save failed";
         })
 
         .addCase(saveProjectAsFormat.fulfilled, (state, action) => {
@@ -110,52 +111,52 @@ export function registerProject(builder: ActionReducerMapBuilder<SessionState>) 
                 clips?: unknown;
             };
             if (payload?.versionConflict) {
-                state.saveVersionConflictDialog = {
+                state.jobs.saveVersionConflictDialog = {
                     path: payload.path as string,
                     format: payload.format ?? "hshp",
                     existingVersion: Number(payload.existingVersion ?? 0),
                     currentVersion: Number(payload.currentVersion ?? 0),
                     existingIsNewer: Boolean(payload.existingIsNewer),
                 };
-                state.status = "Save version confirmation required";
+                state.jobs.status = "Save version confirmation required";
                 return;
             }
             if (payload?.ok && payload?.canceled) {
-                state.status = "Save As canceled";
+                state.jobs.status = "Save As canceled";
                 return;
             }
 
             // 保留播放头位置和音高曲线，避免 UI 跳变
-            const currentPlayheadSec = state.playheadSec;
-            const currentParamsEpoch = state.paramsEpoch;
+            const currentPlayheadSec = state.session.playheadSec;
+            const currentParamsEpoch = state.session.paramsEpoch;
             // 浅拷贝快照：draft 代理会被 applyTimelineState 的 prune 透过修改（见 applyTimelineStatePreservingPitchVisuals）
-            const currentClipPitchCurves = { ...state.clipPitchCurves };
+            const currentClipPitchCurves = { ...state.session.clipPitchCurves };
 
             if (payload?.ok && payload?.timeline?.ok) {
                 applyTimelineState(state, payload.timeline as TimelineState, { force: true });
-                state.playheadSec = currentPlayheadSec;
-                state.paramsEpoch = currentParamsEpoch;
-                restoreClipPitchCurves(state, currentClipPitchCurves);
-                state.status = "Project saved";
+                state.session.playheadSec = currentPlayheadSec;
+                state.session.paramsEpoch = currentParamsEpoch;
+                restoreClipPitchCurves(state.session, currentClipPitchCurves);
+                state.jobs.status = "Project saved";
                 return;
             }
 
             if (payload?.ok && payload?.tracks && payload?.clips) {
                 applyTimelineState(state, payload as TimelineState, { force: true });
-                state.playheadSec = currentPlayheadSec;
-                state.paramsEpoch = currentParamsEpoch;
-                restoreClipPitchCurves(state, currentClipPitchCurves);
-                state.status = "Project saved";
+                state.session.playheadSec = currentPlayheadSec;
+                state.session.paramsEpoch = currentParamsEpoch;
+                restoreClipPitchCurves(state.session, currentClipPitchCurves);
+                state.jobs.status = "Project saved";
                 return;
             }
 
             if (payload?.ok) {
-                state.project.dirty = false;
-                state.status = "Project saved";
+                state.session.project.dirty = false;
+                state.jobs.status = "Project saved";
                 return;
             }
 
-            state.status = "Save As failed";
+            state.jobs.status = "Save As failed";
         })
 
         .addCase(saveProjectToPathRemote.fulfilled, (state, action) => {
@@ -174,55 +175,55 @@ export function registerProject(builder: ActionReducerMapBuilder<SessionState>) 
             };
             if (payload?.versionConflict) {
                 // 理论上 force 保存不会再冲突；兜底再次弹出确认框。
-                state.saveVersionConflictDialog = {
+                state.jobs.saveVersionConflictDialog = {
                     path: payload.path as string,
                     format: payload.format ?? "hshp",
                     existingVersion: Number(payload.existingVersion ?? 0),
                     currentVersion: Number(payload.currentVersion ?? 0),
                     existingIsNewer: Boolean(payload.existingIsNewer),
                 };
-                state.status = "Save version confirmation required";
+                state.jobs.status = "Save version confirmation required";
                 return;
             }
             if (payload?.ok && payload?.canceled) {
-                state.status = "Save canceled";
+                state.jobs.status = "Save canceled";
                 return;
             }
 
             // 保留播放头位置和音高曲线，避免 UI 跳变
-            const currentPlayheadSec = state.playheadSec;
-            const currentParamsEpoch = state.paramsEpoch;
+            const currentPlayheadSec = state.session.playheadSec;
+            const currentParamsEpoch = state.session.paramsEpoch;
             // 浅拷贝快照：draft 代理会被 applyTimelineState 的 prune 透过修改（见 applyTimelineStatePreservingPitchVisuals）
-            const currentClipPitchCurves = { ...state.clipPitchCurves };
+            const currentClipPitchCurves = { ...state.session.clipPitchCurves };
 
             if (payload?.ok && payload?.timeline?.ok) {
                 applyTimelineState(state, payload.timeline as TimelineState, { force: true });
-                state.playheadSec = currentPlayheadSec;
-                state.paramsEpoch = currentParamsEpoch;
-                restoreClipPitchCurves(state, currentClipPitchCurves);
-                state.status = "Project saved";
+                state.session.playheadSec = currentPlayheadSec;
+                state.session.paramsEpoch = currentParamsEpoch;
+                restoreClipPitchCurves(state.session, currentClipPitchCurves);
+                state.jobs.status = "Project saved";
                 return;
             }
 
             if (payload?.ok && payload?.tracks && payload?.clips) {
                 applyTimelineState(state, payload as TimelineState, { force: true });
-                state.playheadSec = currentPlayheadSec;
-                state.paramsEpoch = currentParamsEpoch;
-                restoreClipPitchCurves(state, currentClipPitchCurves);
-                state.status = "Project saved";
+                state.session.playheadSec = currentPlayheadSec;
+                state.session.paramsEpoch = currentParamsEpoch;
+                restoreClipPitchCurves(state.session, currentClipPitchCurves);
+                state.jobs.status = "Project saved";
                 return;
             }
 
             if (payload?.ok) {
-                state.project.dirty = false;
-                state.status = "Project saved";
+                state.session.project.dirty = false;
+                state.jobs.status = "Project saved";
                 return;
             }
 
-            state.status = "Save failed";
+            state.jobs.status = "Save failed";
         })
         .addCase(saveProjectToPathRemote.rejected, (state) => {
-            state.status = "Save failed";
+            state.jobs.status = "Save failed";
         })
 
         .addCase(setProjectSaveUndoHistoryRemote.fulfilled, (state, action) => {
@@ -232,13 +233,15 @@ export function registerProject(builder: ActionReducerMapBuilder<SessionState>) 
             };
             if (!payload.ok || !payload.project) return;
             if (payload.project.save_undo_history != null) {
-                state.project.saveUndoHistory = Boolean(payload.project.save_undo_history);
+                state.session.project.saveUndoHistory = Boolean(payload.project.save_undo_history);
             }
             if (payload.project.dirty != null) {
-                state.project.dirty = Boolean(payload.project.dirty);
+                state.session.project.dirty = Boolean(payload.project.dirty);
             }
         })
-        .addCase(setProjectSaveUndoHistoryRemote.rejected, setRejected)
+        .addCase(setProjectSaveUndoHistoryRemote.rejected, (state, action) =>
+            setRejected(state.jobs, action),
+        )
 
         .addCase(setProjectBaseScaleRemote.fulfilled, (state, action) => {
             const payload = action.payload as {
@@ -259,45 +262,45 @@ export function registerProject(builder: ActionReducerMapBuilder<SessionState>) 
             }
             const next = payload.project?.base_scale;
             if (next && (SCALE_KEYS as readonly string[]).includes(next)) {
-                state.project.baseScale = next as typeof state.project.baseScale;
+                state.session.project.baseScale = next as typeof state.session.project.baseScale;
             }
             if (typeof payload.project?.use_custom_scale === "boolean") {
-                state.project.useCustomScale = payload.project.use_custom_scale;
+                state.session.project.useCustomScale = payload.project.use_custom_scale;
             }
             if (payload.project?.custom_scale != null) {
-                state.project.customScale = payload.project.custom_scale
+                state.session.project.customScale = payload.project.custom_scale
                     ? sanitizeCustomScalePreset(payload.project.custom_scale)
                     : null;
             }
             if (typeof payload.project?.dirty === "boolean") {
-                state.project.dirty = payload.project.dirty;
+                state.session.project.dirty = payload.project.dirty;
             }
             // 后端会把工程音阶同步到 Tempo Map 初始点（初始点即工程基准记录）：
             // 前端镜像该同步，避免 effectiveScaleAtSec 等 UI 计算使用过期音阶
             // （钢琴卷帘高亮、音高吸附会与音频渲染不一致）。
-            if (state.tempoMap && state.tempoMap.points.length > 0) {
+            if (state.session.tempoMap && state.session.tempoMap.points.length > 0) {
                 const projectScale: ScaleLike | null =
-                    state.project.useCustomScale && state.project.customScale
-                        ? state.project.customScale.notes
-                        : state.project.baseScale;
-                state.tempoMap = {
-                    ...state.tempoMap,
+                    state.session.project.useCustomScale && state.session.project.customScale
+                        ? state.session.project.customScale.notes
+                        : state.session.project.baseScale;
+                state.session.tempoMap = {
+                    ...state.session.tempoMap,
                     points: [
                         {
-                            ...state.tempoMap.points[0],
+                            ...state.session.tempoMap.points[0],
                             scale: scaleLikeToScaleData(
                                 projectScale ?? undefined,
-                                state.project.useCustomScale
-                                    ? (state.project.customScale?.name ?? undefined)
+                                state.session.project.useCustomScale
+                                    ? (state.session.project.customScale?.name ?? undefined)
                                     : undefined,
                             ),
                         },
-                        ...state.tempoMap.points.slice(1),
+                        ...state.session.tempoMap.points.slice(1),
                     ],
                 };
             }
             // 工程音阶变化会影响子轨道“度数差”等依赖音阶的渲染，触发参数曲线/渲染缓存失效。
-            state.paramsEpoch = (Number(state.paramsEpoch) || 0) + 1;
+            state.session.paramsEpoch = (Number(state.session.paramsEpoch) || 0) + 1;
         })
 
         .addCase(setProjectCustomScaleRemote.fulfilled, (state, action) => {
@@ -315,41 +318,41 @@ export function registerProject(builder: ActionReducerMapBuilder<SessionState>) 
             };
             if (!payload.ok) return;
             if (typeof payload.project?.use_custom_scale === "boolean") {
-                state.project.useCustomScale = payload.project.use_custom_scale;
+                state.session.project.useCustomScale = payload.project.use_custom_scale;
             }
             if (payload.project?.custom_scale != null) {
-                state.project.customScale = payload.project.custom_scale
+                state.session.project.customScale = payload.project.custom_scale
                     ? sanitizeCustomScalePreset(payload.project.custom_scale)
                     : null;
             }
             if (typeof payload.project?.dirty === "boolean") {
-                state.project.dirty = payload.project.dirty;
+                state.session.project.dirty = payload.project.dirty;
             }
             // 与 setProjectBaseScaleRemote 一致：镜像后端对 Tempo Map 初始点
             // 音阶的同步（初始点即工程基准记录）。
-            if (state.tempoMap && state.tempoMap.points.length > 0) {
+            if (state.session.tempoMap && state.session.tempoMap.points.length > 0) {
                 const projectScale: ScaleLike | null =
-                    state.project.useCustomScale && state.project.customScale
-                        ? state.project.customScale.notes
-                        : state.project.baseScale;
-                state.tempoMap = {
-                    ...state.tempoMap,
+                    state.session.project.useCustomScale && state.session.project.customScale
+                        ? state.session.project.customScale.notes
+                        : state.session.project.baseScale;
+                state.session.tempoMap = {
+                    ...state.session.tempoMap,
                     points: [
                         {
-                            ...state.tempoMap.points[0],
+                            ...state.session.tempoMap.points[0],
                             scale: scaleLikeToScaleData(
                                 projectScale ?? undefined,
-                                state.project.useCustomScale
-                                    ? (state.project.customScale?.name ?? undefined)
+                                state.session.project.useCustomScale
+                                    ? (state.session.project.customScale?.name ?? undefined)
                                     : undefined,
                             ),
                         },
-                        ...state.tempoMap.points.slice(1),
+                        ...state.session.tempoMap.points.slice(1),
                     ],
                 };
             }
             // 工程音阶变化会影响子轨道“度数差”等依赖音阶的渲染，触发参数曲线/渲染缓存失效。
-            state.paramsEpoch = (Number(state.paramsEpoch) || 0) + 1;
+            state.session.paramsEpoch = (Number(state.session.paramsEpoch) || 0) + 1;
         })
 
         .addCase(setProjectTimelineSettingsRemote.fulfilled, (state, action) => {
@@ -365,23 +368,27 @@ export function registerProject(builder: ActionReducerMapBuilder<SessionState>) 
             if (!payload.ok) {
                 return;
             }
-            const beats = clamp(Number(payload.project?.beats_per_bar ?? state.beats), 1, 32);
+            const beats = clamp(
+                Number(payload.project?.beats_per_bar ?? state.session.beats),
+                1,
+                32,
+            );
             const denominator = (TEMPO_DENOMINATORS as readonly number[]).includes(
                 Number(payload.project?.time_signature_denominator),
             )
                 ? Number(payload.project?.time_signature_denominator)
-                : clampDenominator(state.project.timeSignatureDenominator);
-            const gridRaw = String(payload.project?.grid_size ?? state.grid);
+                : clampDenominator(state.session.project.timeSignatureDenominator);
+            const gridRaw = String(payload.project?.grid_size ?? state.session.grid);
             const valid = VALID_GRID_SIZES.has(gridRaw as GridSize);
             const grid = (valid ? gridRaw : "1/4") as GridSize;
 
-            state.beats = beats;
-            state.grid = grid;
-            state.project.beatsPerBar = beats;
-            state.project.timeSignatureDenominator = denominator;
-            state.project.gridSize = grid;
+            state.session.beats = beats;
+            state.session.grid = grid;
+            state.session.project.beatsPerBar = beats;
+            state.session.project.timeSignatureDenominator = denominator;
+            state.session.project.gridSize = grid;
             if (typeof payload.project?.dirty === "boolean") {
-                state.project.dirty = payload.project.dirty;
+                state.session.project.dirty = payload.project.dirty;
             }
         })
 
@@ -399,7 +406,7 @@ export function registerProject(builder: ActionReducerMapBuilder<SessionState>) 
             // 网格就平移），与用户报告的"抽搐"完全一致。判据：**当前地图仍等于
             // 本次请求送出的地图**（没有被更新的写入覆盖）才采纳。
             const requestedMap = action.meta.arg as TempoMap | null;
-            if (!isSameTempoMap(state.tempoMap, requestedMap)) {
+            if (!isSameTempoMap(state.session.tempoMap, requestedMap)) {
                 return;
             }
             // 后端为权威来源：应用完整快照（含 tempo_map 与工程基准值）。
@@ -409,14 +416,14 @@ export function registerProject(builder: ActionReducerMapBuilder<SessionState>) 
             // 提交都会因此多出一次全量重算（标尺"抽搐"的放大器之一）。后端没有
             // 改动地图时（本次提交的内容就是它已有的），保留旧引用即可 ——
             // 其余字段照常应用，不牺牲任何同步语义。
-            const previousTempoMap = state.tempoMap;
+            const previousTempoMap = state.session.tempoMap;
             applyTimelineState(state, payload, { force: true });
             const tempoMapChanged =
                 !previousTempoMap ||
-                !state.tempoMap ||
-                !isSameTempoMap(previousTempoMap, state.tempoMap);
+                !state.session.tempoMap ||
+                !isSameTempoMap(previousTempoMap, state.session.tempoMap);
             if (!tempoMapChanged && previousTempoMap) {
-                state.tempoMap = previousTempoMap;
+                state.session.tempoMap = previousTempoMap;
             }
             // 显式触发后台预渲染：Tempo Map 音阶变化会影响子轨道“度数差”等
             // 依赖音阶的渲染。applyTimelineState 已使 paramsEpoch 递增，
@@ -426,7 +433,7 @@ export function registerProject(builder: ActionReducerMapBuilder<SessionState>) 
             //
             // 地图未变（纯回声）时不再递增：没有任何音阶变化需要重渲染。
             if (tempoMapChanged) {
-                state.paramsEpoch = (Number(state.paramsEpoch) || 0) + 1;
+                state.session.paramsEpoch = (Number(state.session.paramsEpoch) || 0) + 1;
             }
             /*
              * 【为什么必须在**接受分支**里标脏，而不是用 `tempoMapChanged`】
@@ -437,13 +444,13 @@ export function registerProject(builder: ActionReducerMapBuilder<SessionState>) 
              * 就以它为准（与基础音阶/时间线设置那几条一致），否则视为已修改。
              */
             if (typeof payload.project?.dirty === "boolean") {
-                state.project.dirty = payload.project.dirty;
+                state.session.project.dirty = payload.project.dirty;
             } else {
-                markProjectDirty(state.project);
+                markProjectDirty(state.session.project);
             }
-            state.status = "Tempo map updated";
+            state.jobs.status = "Tempo map updated";
         })
-        .addCase(setTempoMapRemote.rejected, setRejected)
+        .addCase(setTempoMapRemote.rejected, (state, action) => setRejected(state.jobs, action))
 
         .addCase(setProjectStretchSettingsRemote.fulfilled, (state, action) => {
             const payload = action.payload as {
@@ -458,15 +465,15 @@ export function registerProject(builder: ActionReducerMapBuilder<SessionState>) 
                 return;
             }
             if (payload.project?.stretch_algorithm_override !== undefined) {
-                state.project.stretchAlgorithmOverride =
+                state.session.project.stretchAlgorithmOverride =
                     payload.project.stretch_algorithm_override ?? null;
             }
             if (payload.project?.hifigan_mel_stretch_override !== undefined) {
-                state.project.hifiganMelStretchOverride =
+                state.session.project.hifiganMelStretchOverride =
                     payload.project.hifigan_mel_stretch_override ?? null;
             }
             if (typeof payload.project?.dirty === "boolean") {
-                state.project.dirty = payload.project.dirty;
+                state.session.project.dirty = payload.project.dirty;
             }
         });
 }

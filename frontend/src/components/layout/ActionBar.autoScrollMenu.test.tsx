@@ -14,18 +14,14 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { Provider } from "react-redux";
-import { combineReducers, configureStore } from "@reduxjs/toolkit";
+import { configureStore } from "@reduxjs/toolkit";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import sessionReducer from "../../features/session/sessionSlice";
-import dockReducer from "../../features/dock/dockSlice";
-import fileBrowserReducer from "../../features/fileBrowser/fileBrowserSlice";
-import keybindingsReducer from "../../features/keybindings/keybindingsSlice";
-import notebookReducer from "../../features/notebook/notebookSlice";
-import recordingReducer from "../../features/recording/recordingSlice";
 import { I18nProvider } from "../../i18n/I18nProvider";
 import { AppThemeProvider } from "../../theme/AppThemeProvider";
 import { ActionBar } from "./ActionBar";
+import { sessionFixtureOf } from "../../test/sessionFixture";
+import { appReducer } from "../../app/rootReducer";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -43,14 +39,7 @@ let store: ReturnType<typeof buildStore>;
 
 function buildStore() {
     return configureStore({
-        reducer: combineReducers({
-            session: sessionReducer,
-            dock: dockReducer,
-            fileBrowser: fileBrowserReducer,
-            keybindings: keybindingsReducer,
-            notebook: notebookReducer,
-            recording: recordingReducer,
-        }),
+        reducer: appReducer,
         middleware: (getDefault) => getDefault({ serializableCheck: false, immutableCheck: false }),
     });
 }
@@ -121,8 +110,8 @@ test("出厂：滚动式图标、未激活、未设置过", async () => {
     const button = autoScrollButton();
     expect(container.querySelector('[data-hs-auto-scroll-icon="continuous"]')).toBeTruthy();
     expect(button.getAttribute("aria-pressed")).toBeNull();
-    expect(store.getState().session.autoScrollMode).toBe("scroll");
-    expect(store.getState().session.autoScrollEnabled).toBe(false);
+    expect(sessionFixtureOf(store.getState()).autoScrollMode).toBe("scroll");
+    expect(sessionFixtureOf(store.getState()).autoScrollEnabled).toBe(false);
 });
 
 test("★ 选模式 = 立即生效：写入模式、同时开启、图标随之切换", async () => {
@@ -133,7 +122,7 @@ test("★ 选模式 = 立即生效：写入模式、同时开启、图标随之�
         menuItem(menu, "Page").dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
 
-    const session = store.getState().session;
+    const session = sessionFixtureOf(store.getState());
     expect(session.autoScrollMode).toBe("page");
     // 这条就是"选模式即开启"：少了它，用户点完菜单会觉得什么都没发生。
     expect(session.autoScrollEnabled).toBe(true);
@@ -143,14 +132,14 @@ test("★ 选模式 = 立即生效：写入模式、同时开启、图标随之�
 
 test("左键仍只是开关：不弹菜单、不改模式", async () => {
     await renderActionBar();
-    const before = store.getState().session.autoScrollMode;
+    const before = sessionFixtureOf(store.getState()).autoScrollMode;
 
     await act(async () => {
         autoScrollButton().dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
 
-    expect(store.getState().session.autoScrollEnabled).toBe(true);
-    expect(store.getState().session.autoScrollMode).toBe(before);
+    expect(sessionFixtureOf(store.getState()).autoScrollEnabled).toBe(true);
+    expect(sessionFixtureOf(store.getState()).autoScrollMode).toBe(before);
     expect(document.body.querySelector('[data-hs-context-menu="1"]')).toBeNull();
 });
 
@@ -159,13 +148,13 @@ test("已开启时选模式不会把它关掉", async () => {
     await act(async () => {
         autoScrollButton().dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
-    expect(store.getState().session.autoScrollEnabled).toBe(true);
+    expect(sessionFixtureOf(store.getState()).autoScrollEnabled).toBe(true);
 
     const menu = await openModeMenu();
     await act(async () => {
         menuItem(menu, "Continuous").dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
 
-    expect(store.getState().session.autoScrollMode).toBe("scroll");
-    expect(store.getState().session.autoScrollEnabled).toBe(true);
+    expect(sessionFixtureOf(store.getState()).autoScrollMode).toBe("scroll");
+    expect(sessionFixtureOf(store.getState()).autoScrollEnabled).toBe(true);
 });

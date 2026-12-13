@@ -1,6 +1,5 @@
 import { test } from "vitest";
 
-import reducer from "./sessionSlice.js";
 import {
     selectClipRemote,
     selectTrackRemote,
@@ -10,6 +9,7 @@ import {
 } from "./thunks/timelineThunks.js";
 import { undoRemote } from "./thunks/projectThunks.js";
 import { setTrackStateRemote } from "./thunks/trackThunks.js";
+import { reduceSession, type SessionFixture } from "../../test/sessionFixture";
 
 test("features/session/sessionSlice.optimistic.test.ts scripted checks", async () => {
     function assertEqual(actual: unknown, expected: unknown, label: string): void {
@@ -20,8 +20,8 @@ test("features/session/sessionSlice.optimistic.test.ts scripted checks", async (
         }
     }
 
-    function createState(): ReturnType<typeof reducer> {
-        const base = reducer(undefined, {
+    function createState(): SessionFixture {
+        const base = reduceSession(undefined, {
             type: "@@INIT",
         });
 
@@ -101,11 +101,14 @@ test("features/session/sessionSlice.optimistic.test.ts scripted checks", async (
             ],
             selectedTrackId: "track-a",
             selectedClipId: "clip-a",
-        } as unknown as ReturnType<typeof reducer>;
+        } as unknown as SessionFixture;
     }
 
     {
-        const next = reducer(createState(), selectTrackRemote.pending("req-track", "track-b"));
+        const next = reduceSession(
+            createState(),
+            selectTrackRemote.pending("req-track", "track-b"),
+        );
         assertEqual(next.selectedTrackId, "track-b", "track selection updates on pending");
     }
 
@@ -118,11 +121,11 @@ test("features/session/sessionSlice.optimistic.test.ts scripted checks", async (
     // 这两个用例是该缺陷最便宜的守卫（纯 reducer，无 DOM）。
     {
         // 纯字符串 = 旧行为：恢复后端记住的 clip（这正是缺陷的机制）。
-        const pendingState = reducer(
+        const pendingState = reduceSession(
             createState(),
             selectTrackRemote.pending("req-track-restore", "track-b"),
         );
-        const next = reducer(
+        const next = reduceSession(
             { ...pendingState, selectedClipId: null },
             selectTrackRemote.fulfilled(
                 {
@@ -170,11 +173,11 @@ test("features/session/sessionSlice.optimistic.test.ts scripted checks", async (
 
     {
         // 对象形式 + applySelectedClip:false = 契约：不得恢复（保住本地清空）。
-        const pendingState = reducer(
+        const pendingState = reduceSession(
             createState(),
             selectTrackRemote.pending("req-track-preserve", "track-b"),
         );
-        const next = reducer(
+        const next = reduceSession(
             { ...pendingState, selectedClipId: null },
             selectTrackRemote.fulfilled(
                 {
@@ -218,7 +221,7 @@ test("features/session/sessionSlice.optimistic.test.ts scripted checks", async (
     }
 
     {
-        const next = reducer(
+        const next = reduceSession(
             createState(),
             selectClipRemote.pending("req-clip", {
                 clipId: "clip-b",
@@ -230,7 +233,7 @@ test("features/session/sessionSlice.optimistic.test.ts scripted checks", async (
     }
 
     {
-        const next = reducer(
+        const next = reduceSession(
             createState(),
             selectClipRemote.pending("req-clip-preserve", {
                 clipId: "clip-b",
@@ -241,7 +244,7 @@ test("features/session/sessionSlice.optimistic.test.ts scripted checks", async (
     }
 
     {
-        const next = reducer(
+        const next = reduceSession(
             createState(),
             setTrackStateRemote.pending("req-track-state", {
                 trackId: "track-a",
@@ -253,7 +256,7 @@ test("features/session/sessionSlice.optimistic.test.ts scripted checks", async (
         assertEqual(next.tracks[0].color, "#00ffaa", "track color updates on pending");
 
         // 失败：保留乐观值并给出可见反馈（不得静默吞掉）。
-        const rejected = reducer(
+        const rejected = reduceSession(
             next,
             setTrackStateRemote.rejected(new Error("boom"), "req-track-state", {
                 trackId: "track-a",
@@ -266,7 +269,7 @@ test("features/session/sessionSlice.optimistic.test.ts scripted checks", async (
     }
 
     {
-        const next = reducer(
+        const next = reduceSession(
             createState(),
             setClipStateRemote.pending("req-clip-state", {
                 clipId: "clip-a",
@@ -285,7 +288,7 @@ test("features/session/sessionSlice.optimistic.test.ts scripted checks", async (
     {
         // 载荷键名带层 ⇒ 状态字段按层落位：itemGain 只写 `clip_gain`。
         // 这条断言就是"两个旋钮互为镜像"的客户端一侧回归测试。
-        const next = reducer(
+        const next = reduceSession(
             createState(),
             setClipStateRemote.pending("req-clip-state-item", {
                 clipId: "clip-a",
@@ -297,7 +300,7 @@ test("features/session/sessionSlice.optimistic.test.ts scripted checks", async (
     }
 
     {
-        const next = reducer(
+        const next = reduceSession(
             createState(),
             setClipsStateBulkRemote.pending("req-clips-bulk", {
                 updates: [
@@ -318,7 +321,7 @@ test("features/session/sessionSlice.optimistic.test.ts scripted checks", async (
         // 方向翻转的乐观换算：非 Loop 正放 Clip 的存储 se 是陈旧值（8）时，
         // 翻转必须以消费窗口 [ss, ss+len·r) = [0, 2) 推导新锚点 se —— 直接
         // 翻布尔会让倒放锚到陈旧 se，波形/音频跳到文件末段。
-        const next = reducer(
+        const next = reduceSession(
             createState(),
             setClipsStateBulkRemote.pending("req-reverse", {
                 updates: [{ clipId: "clip-a", reversed: true }],
@@ -334,7 +337,7 @@ test("features/session/sessionSlice.optimistic.test.ts scripted checks", async (
         assertEqual(next.clips[0].sourceStartSec, 0, "bulk reverse pending keeps window start");
 
         // 翻回正放：以倒放消费窗口 [se−span, se) = [0, 2) 的起点换算 ss。
-        const back = reducer(
+        const back = reduceSession(
             next,
             setClipsStateBulkRemote.pending("req-unreverse", {
                 updates: [{ clipId: "clip-a", reversed: false }],
@@ -346,7 +349,7 @@ test("features/session/sessionSlice.optimistic.test.ts scripted checks", async (
         assertEqual(back.clips[0].sourceEndSec, 2, "unreverse keeps window end");
 
         // 显式携带源窗口的请求（粘贴/导入模板等）以调用方窗口为准，不做换算。
-        const explicit = reducer(
+        const explicit = reduceSession(
             createState(),
             setClipsStateBulkRemote.pending("req-reverse-explicit", {
                 updates: [{ clipId: "clip-a", reversed: true, sourceStartSec: 1, sourceEndSec: 3 }],
@@ -368,7 +371,7 @@ test("features/session/sessionSlice.optimistic.test.ts scripted checks", async (
         loopState.clips[0].sourceStartSec = 2;
         loopState.clips[0].sourceEndSec = 10;
         loopState.clips[0].durationSec = 10;
-        const loopFlip = reducer(
+        const loopFlip = reduceSession(
             loopState,
             setClipsStateBulkRemote.pending("req-reverse-loop", {
                 updates: [{ clipId: "clip-a", reversed: true }],
@@ -379,7 +382,7 @@ test("features/session/sessionSlice.optimistic.test.ts scripted checks", async (
         assertEqual(loopFlip.clips[0].sourceEndSec, 4, "loop reverse anchors at consumption end");
         assertEqual(loopFlip.clips[0].sourceStartSec, 2, "loop reverse keeps window start");
         // 翻回正放：ss := mod(4 − 2, 10) = 2，还原原消费区间起点。
-        const loopBack = reducer(
+        const loopBack = reduceSession(
             loopFlip,
             setClipsStateBulkRemote.pending("req-unreverse-loop", {
                 updates: [{ clipId: "clip-a", reversed: false }],
@@ -425,7 +428,7 @@ test("features/session/sessionSlice.optimistic.test.ts scripted checks", async (
                 midiFillGaps: false,
             },
         ];
-        const flipInactive = reducer(
+        const flipInactive = reduceSession(
             state,
             setClipTakeReversedRemote.pending("req-take-reverse", {
                 clipId: "clip-a",
@@ -450,7 +453,7 @@ test("features/session/sessionSlice.optimistic.test.ts scripted checks", async (
         assertEqual(take2Inactive.sourceEndSec, 9, "inactive take window converted with own rate");
         assertEqual(take1Inactive.reversed, false, "other take untouched");
 
-        const flipActive = reducer(
+        const flipActive = reduceSession(
             flipInactive,
             setClipTakeReversedRemote.pending("req-take-reverse-active", {
                 clipId: "clip-a",
@@ -472,7 +475,7 @@ test("features/session/sessionSlice.optimistic.test.ts scripted checks", async (
     {
         // 撤销以后端为唯一权威：pending 阶段不做本地快照回放，状态保持不变
         // （旧实现会乐观渲染与后端检查点错位的前端快照，造成轨道视图闪屏）。
-        const next = reducer(createState(), undoRemote.pending("req-undo", undefined));
+        const next = reduceSession(createState(), undoRemote.pending("req-undo", undefined));
         assertEqual(next.clips[0].startSec, 4, "undo pending leaves state untouched");
         assertEqual(
             next._latestHistoryOpRequestId,

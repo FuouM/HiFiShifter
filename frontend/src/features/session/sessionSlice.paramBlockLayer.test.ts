@@ -1,12 +1,13 @@
 import { expect, test } from "vitest";
 
-import reducer, {
+import {
     isParamBlockLayerVisible,
     setAlwaysShowParamBlocks,
     setSelectToolMode,
     setToolMode,
 } from "./sessionSlice";
 import type { SelectToolMode, ToolMode } from "./sessionTypes";
+import { reduceSession } from "../../test/sessionFixture";
 
 /**
  * 块层可见性：**纯派生**，没有状态位。
@@ -56,23 +57,23 @@ test("块选择模式下关掉常显设置，图层仍然可见", () => {
 });
 
 test("设置只写设置：任何工具切换都不写常显字段", () => {
-    const base = reducer(undefined, { type: "@@INIT" });
+    const base = reduceSession(undefined, { type: "@@INIT" });
     expect(base.alwaysShowParamBlocks).toBe(false);
     for (const mode of ["select", "draw", "line", "vibrato"] as const) {
-        expect(reducer(base, setToolMode(mode)).alwaysShowParamBlocks).toBe(false);
+        expect(reduceSession(base, setToolMode(mode)).alwaysShowParamBlocks).toBe(false);
     }
-    expect(reducer(base, setSelectToolMode("block")).alwaysShowParamBlocks).toBe(false);
-    expect(reducer(base, setSelectToolMode("range")).alwaysShowParamBlocks).toBe(false);
+    expect(reduceSession(base, setSelectToolMode("block")).alwaysShowParamBlocks).toBe(false);
+    expect(reduceSession(base, setSelectToolMode("range")).alwaysShowParamBlocks).toBe(false);
 });
 
 test("工具只写工具：常显开关不改 toolMode / selectToolMode", () => {
-    const block = reducer(undefined, { type: "@@INIT" });
-    const inBlock = reducer(block, setSelectToolMode("block"));
-    const enabled = reducer(inBlock, setAlwaysShowParamBlocks(true));
+    const block = reduceSession(undefined, { type: "@@INIT" });
+    const inBlock = reduceSession(block, setSelectToolMode("block"));
+    const enabled = reduceSession(inBlock, setAlwaysShowParamBlocks(true));
     expect(enabled.alwaysShowParamBlocks).toBe(true);
     expect(enabled.toolMode).toBe("select");
     expect(enabled.selectToolMode).toBe("block");
-    const disabled = reducer(enabled, setAlwaysShowParamBlocks(false));
+    const disabled = reduceSession(enabled, setAlwaysShowParamBlocks(false));
     expect(disabled.alwaysShowParamBlocks).toBe(false);
     expect(disabled.selectToolMode).toBe("block");
 });

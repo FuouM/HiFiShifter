@@ -1,7 +1,8 @@
 import { test } from "vitest";
 
-import reducer, { setHistoryState, type ParamSelectionSnapshot } from "./sessionSlice.js";
+import { setHistoryState, type ParamSelectionSnapshot } from "./sessionSlice.js";
 import { redoRemote, setHistoryPositionRemote, undoRemote } from "./thunks/projectThunks.js";
+import { reduceSession, type SessionFixture } from "../../test/sessionFixture";
 
 /**
  * 撤销/重做的前端侧契约：
@@ -25,8 +26,8 @@ test("features/session/sessionSlice.history.test.ts scripted checks", async () =
         }
     }
 
-    function createState(): ReturnType<typeof reducer> {
-        return reducer(undefined, { type: "@@INIT" });
+    function createState(): SessionFixture {
+        return reduceSession(undefined, { type: "@@INIT" });
     }
 
     /** 撤销/重做响应：后端权威快照（这里只关心 ok、深度与选区恢复字段）。 */
@@ -48,24 +49,24 @@ test("features/session/sessionSlice.history.test.ts scripted checks", async () =
         selection.map((range) => [range.startFrame, range.frameCount]);
 
     function applyUndo(
-        state: ReturnType<typeof reducer>,
+        state: SessionFixture,
         payload: Record<string, unknown>,
         requestId: string,
-    ): ReturnType<typeof reducer> {
-        const pending = reducer(state, undoRemote.pending(requestId, undefined));
-        return reducer(
+    ): SessionFixture {
+        const pending = reduceSession(state, undoRemote.pending(requestId, undefined));
+        return reduceSession(
             pending,
             undoRemote.fulfilled(timelinePayload(payload), requestId, undefined),
         );
     }
 
     function applyRedo(
-        state: ReturnType<typeof reducer>,
+        state: SessionFixture,
         payload: Record<string, unknown>,
         requestId: string,
-    ): ReturnType<typeof reducer> {
-        const pending = reducer(state, redoRemote.pending(requestId, undefined));
-        return reducer(
+    ): SessionFixture {
+        const pending = reduceSession(state, redoRemote.pending(requestId, undefined));
+        return reduceSession(
             pending,
             redoRemote.fulfilled(timelinePayload(payload), requestId, undefined),
         );
@@ -77,14 +78,20 @@ test("features/session/sessionSlice.history.test.ts scripted checks", async () =
 
     // ── 深度镜像 ──
     {
-        const seeded = reducer(createState(), setHistoryState({ undoDepth: 3, redoDepth: 1 }));
+        const seeded = reduceSession(
+            createState(),
+            setHistoryState({ undoDepth: 3, redoDepth: 1 }),
+        );
         assertEqual(seeded.historyUndoDepth, 3, "undo depth mirrored");
         assertEqual(seeded.historyRedoDepth, 1, "redo depth mirrored");
     }
 
     // ── 空栈撤销：不套用快照、界面零变更（仅同步深度），无选区恢复请求 ──
     {
-        const seeded = reducer(createState(), setHistoryState({ undoDepth: 0, redoDepth: 2 }));
+        const seeded = reduceSession(
+            createState(),
+            setHistoryState({ undoDepth: 0, redoDepth: 2 }),
+        );
         const next = applyUndo(
             seeded,
             { ok: false, tracks: [], clips: [], undo_depth: 0, redo_depth: 2 },
@@ -98,7 +105,7 @@ test("features/session/sessionSlice.history.test.ts scripted checks", async () =
 
     // ── 拉伸步骤：撤销恢复拉伸前、重做恢复拉伸后的选区 ──
     {
-        const state = reducer(createState(), setHistoryState({ undoDepth: 4, redoDepth: 0 }));
+        const state = reduceSession(createState(), setHistoryState({ undoDepth: 4, redoDepth: 0 }));
 
         const undone = applyUndo(
             state,
@@ -152,7 +159,7 @@ test("features/session/sessionSlice.history.test.ts scripted checks", async () =
     // 被裁掉、新登记的步骤又可能先于广播落地而被裁，撤销便再也找不到步骤。
     // 现在选区快照由后端随步骤持有，撤销只需套用载荷 —— 反复迭代都成立。
     {
-        let state = reducer(createState(), setHistoryState({ undoDepth: 1, redoDepth: 0 }));
+        let state = reduceSession(createState(), setHistoryState({ undoDepth: 1, redoDepth: 0 }));
         const firstBefore: ParamSelectionSnapshot = [{ startFrame: 0, frameCount: 1000 }];
         const secondAfter: ParamSelectionSnapshot = [{ startFrame: 0, frameCount: 1800 }];
 
@@ -210,7 +217,7 @@ test("features/session/sessionSlice.history.test.ts scripted checks", async () =
 
     // ── 其它步骤的撤销/重做不触碰选区（载荷不带该字段） ──
     {
-        const state = reducer(createState(), setHistoryState({ undoDepth: 2, redoDepth: 0 }));
+        const state = reduceSession(createState(), setHistoryState({ undoDepth: 2, redoDepth: 0 }));
         const undone = applyUndo(state, { undo_depth: 1, redo_depth: 1 }, "req-undo-other");
         assertEqual(
             undone.pendingParamSelectionRestore,
@@ -221,7 +228,7 @@ test("features/session/sessionSlice.history.test.ts scripted checks", async () =
 
     // ── 拉伸前本来就没有选区：载荷带空数组 → 恢复请求要求"清空" ──
     {
-        const state = reducer(createState(), setHistoryState({ undoDepth: 1, redoDepth: 0 }));
+        const state = reduceSession(createState(), setHistoryState({ undoDepth: 1, redoDepth: 0 }));
         const undone = applyUndo(
             state,
             { undo_depth: 0, redo_depth: 1, param_selection_restore: [] },
@@ -241,9 +248,9 @@ test("features/session/sessionSlice.history.test.ts scripted checks", async () =
 
     // ── 「操作记录」跳转：落到拉伸步骤的状态恢复选区；越界静默跳过 ──
     {
-        const state = reducer(createState(), setHistoryState({ undoDepth: 2, redoDepth: 0 }));
-        const pending = reducer(state, setHistoryPositionRemote.pending("req-jump", 2));
-        const jumped = reducer(
+        const state = reduceSession(createState(), setHistoryState({ undoDepth: 2, redoDepth: 0 }));
+        const pending = reduceSession(state, setHistoryPositionRemote.pending("req-jump", 2));
+        const jumped = reduceSession(
             pending,
             setHistoryPositionRemote.fulfilled(
                 timelinePayload({
@@ -262,8 +269,11 @@ test("features/session/sessionSlice.history.test.ts scripted checks", async () =
         );
 
         const requestIdBefore = jumped.pendingParamSelectionRestore?.requestId ?? 0;
-        const pendingOob = reducer(jumped, setHistoryPositionRemote.pending("req-jump-oob", 9));
-        const jumpedOob = reducer(
+        const pendingOob = reduceSession(
+            jumped,
+            setHistoryPositionRemote.pending("req-jump-oob", 9),
+        );
+        const jumpedOob = reduceSession(
             pendingOob,
             setHistoryPositionRemote.fulfilled(
                 timelinePayload({ ok: false, undo_depth: 2, redo_depth: 0 }),
@@ -280,8 +290,8 @@ test("features/session/sessionSlice.history.test.ts scripted checks", async () =
 
     // ── 历史清空（新建 / 打开工程）：深度归零 ──
     {
-        const state = reducer(createState(), setHistoryState({ undoDepth: 2, redoDepth: 0 }));
-        const cleared = reducer(state, setHistoryState({ undoDepth: 0, redoDepth: 0 }));
+        const state = reduceSession(createState(), setHistoryState({ undoDepth: 2, redoDepth: 0 }));
+        const cleared = reduceSession(state, setHistoryState({ undoDepth: 0, redoDepth: 0 }));
         assertEqual(cleared.historyUndoDepth, 0, "history reset clears undo depth");
         assertEqual(cleared.historyRedoDepth, 0, "history reset clears redo depth");
     }
@@ -289,7 +299,7 @@ test("features/session/sessionSlice.history.test.ts scripted checks", async () =
     // ── `backend` 判别式：记录要带上来源，前端据此决定是否本地化 label ──
     {
         // 宿主（REAPER）栈：label 是宿主自己的可读字符串，原样显示。
-        const host = reducer(
+        const host = reduceSession(
             createState(),
             setHistoryState({
                 undoDepth: 1,
@@ -302,7 +312,7 @@ test("features/session/sessionSlice.history.test.ts scripted checks", async () =
         assertEqual(host.historyRecords[0].atMs, null, "host records may have no timestamp");
 
         // 本地栈：label 是 op key，前端按 `history_op_<key>` 本地化。
-        const local = reducer(
+        const local = reduceSession(
             createState(),
             setHistoryState({
                 undoDepth: 1,
@@ -314,7 +324,7 @@ test("features/session/sessionSlice.history.test.ts scripted checks", async () =
         assertEqual(local.historyRecords[0].backend, "local", "local records are tagged local");
 
         // 缺省（独立 App / 旧后端不带该字段）按 local 处理。
-        const legacy = reducer(
+        const legacy = reduceSession(
             createState(),
             setHistoryState({
                 undoDepth: 1,

@@ -34,13 +34,13 @@ vi.mock("../../../services/webviewApi", () => {
 });
 
 import { webApi } from "../../../services/webviewApi";
-import sessionReducer from "../sessionSlice";
 import { importAudioAtPosition, importMultipleAudioAtPosition } from "./importThunks";
+import { appReducer } from "../../../app/rootReducer";
 
 const addTrackNested = webApi.addTrackNested as unknown as ReturnType<typeof vi.fn>;
 
 function createStore() {
-    return configureStore({ reducer: { session: sessionReducer } });
+    return configureStore({ reducer: appReducer });
 }
 
 /** 每次用例开始清掉调用记录（`addTrackNested` 内部序号可继续递增，无碍）。 */

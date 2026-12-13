@@ -1,8 +1,8 @@
 import { test } from "vitest";
 
-import reducer from "./sessionSlice.ts";
 import { fetchTimeline } from "./thunks/transportThunks.ts";
 import type { TimelineResult } from "../../types/api";
+import { reduceSession } from "../../test/sessionFixture";
 
 test("features/session/sessionSlice.formantMorph.test.ts scripted checks", async () => {
     function assertEqual(actual: unknown, expected: unknown, label: string): void {
@@ -11,9 +11,9 @@ test("features/session/sessionSlice.formantMorph.test.ts scripted checks", async
         }
     }
 
-    const baseState = reducer(undefined, { type: "@@INIT" });
+    const baseState = reduceSession(undefined, { type: "@@INIT" });
 
-    const next = reducer(
+    const next = reduceSession(
         baseState,
         fetchTimeline.fulfilled(
             {

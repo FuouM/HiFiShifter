@@ -22,11 +22,10 @@ import { createRoot, type Root } from "react-dom/client";
 import { Provider } from "react-redux";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import keybindingsReducer from "../../features/keybindings/keybindingsSlice";
-import sessionReducer from "../../features/session/sessionSlice";
 import { I18nProvider } from "../../i18n/I18nProvider";
 import { AppThemeProvider } from "../../theme/AppThemeProvider";
 import { RenderCacheDialog } from "./RenderCacheDialog";
+import { appReducer } from "../../app/rootReducer";
 
 // React 19 要求显式声明这是 act() 环境，否则每次 act 都会打印一条警告。
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -76,7 +75,7 @@ afterEach(async () => {
 async function mountDialog() {
     // `keybindings` 是必需的：`useFineAdjustModifier` 从它读"精细调整"修饰键。
     const store = configureStore({
-        reducer: { session: sessionReducer, keybindings: keybindingsReducer },
+        reducer: appReducer,
     });
     await act(async () => {
         root.render(

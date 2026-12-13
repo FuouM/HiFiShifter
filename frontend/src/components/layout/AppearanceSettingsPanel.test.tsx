@@ -18,9 +18,9 @@ import { Provider } from "react-redux";
 import { expect, test } from "vitest";
 
 import { I18nProvider } from "../../i18n/I18nProvider";
-import sessionReducer from "../../features/session/sessionSlice";
 import { AppThemeProvider } from "../../theme/AppThemeProvider";
 import { AppearanceSettingsPanel } from "./AppearanceSettingsPanel";
+import { appReducer } from "../../app/rootReducer";
 
 // React 19 要求显式声明这是 act() 环境，否则每次 act 都会打印一条警告。
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -40,7 +40,7 @@ async function mountPanel() {
      * 因此挂上真实的 session 切片而不是哑 reducer。
      */
     const store = configureStore({
-        reducer: { session: sessionReducer },
+        reducer: appReducer,
     });
     const host = document.createElement("div");
     document.body.append(host);

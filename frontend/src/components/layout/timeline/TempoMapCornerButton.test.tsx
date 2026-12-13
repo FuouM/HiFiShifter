@@ -11,19 +11,14 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { Provider } from "react-redux";
-import { combineReducers, configureStore } from "@reduxjs/toolkit";
+import { configureStore } from "@reduxjs/toolkit";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import sessionReducer from "../../../features/session/sessionSlice";
-import dockReducer from "../../../features/dock/dockSlice";
-import fileBrowserReducer from "../../../features/fileBrowser/fileBrowserSlice";
-import keybindingsReducer from "../../../features/keybindings/keybindingsSlice";
-import notebookReducer from "../../../features/notebook/notebookSlice";
-import recordingReducer from "../../../features/recording/recordingSlice";
 import { enUS } from "../../../i18n/en-US";
 import { I18nProvider } from "../../../i18n/I18nProvider";
 import { AppThemeProvider } from "../../../theme/AppThemeProvider";
 import { TempoMapCornerButton } from "./TempoMapCornerButton";
+import { appReducer } from "../../../app/rootReducer";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -33,14 +28,7 @@ let root: Root;
 
 function buildStore() {
     return configureStore({
-        reducer: combineReducers({
-            session: sessionReducer,
-            dock: dockReducer,
-            fileBrowser: fileBrowserReducer,
-            keybindings: keybindingsReducer,
-            notebook: notebookReducer,
-            recording: recordingReducer,
-        }),
+        reducer: appReducer,
         middleware: (getDefault) => getDefault({ serializableCheck: false, immutableCheck: false }),
     });
 }

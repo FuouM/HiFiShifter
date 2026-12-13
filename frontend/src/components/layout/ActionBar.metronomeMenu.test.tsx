@@ -13,18 +13,14 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { Provider } from "react-redux";
-import { combineReducers, configureStore } from "@reduxjs/toolkit";
+import { configureStore } from "@reduxjs/toolkit";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import sessionReducer from "../../features/session/sessionSlice";
-import dockReducer from "../../features/dock/dockSlice";
-import fileBrowserReducer from "../../features/fileBrowser/fileBrowserSlice";
-import keybindingsReducer from "../../features/keybindings/keybindingsSlice";
-import notebookReducer from "../../features/notebook/notebookSlice";
-import recordingReducer from "../../features/recording/recordingSlice";
 import { I18nProvider } from "../../i18n/I18nProvider";
 import { AppThemeProvider } from "../../theme/AppThemeProvider";
 import { ActionBar } from "./ActionBar";
+import { sessionFixtureOf } from "../../test/sessionFixture";
+import { appReducer } from "../../app/rootReducer";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -42,14 +38,7 @@ let store: ReturnType<typeof buildStore>;
 
 function buildStore() {
     return configureStore({
-        reducer: combineReducers({
-            session: sessionReducer,
-            dock: dockReducer,
-            fileBrowser: fileBrowserReducer,
-            keybindings: keybindingsReducer,
-            notebook: notebookReducer,
-            recording: recordingReducer,
-        }),
+        reducer: appReducer,
         middleware: (getDefault) => getDefault({ serializableCheck: false, immutableCheck: false }),
     });
 }
@@ -147,12 +136,12 @@ test("wheel steps the metronome volume by 5 percent, and by 1 with the fine modi
     await wheel({});
     await nextFrame();
     // `percent` 单位语义：粗调 5%。
-    expect(store.getState().session.metronomeGain).toBeCloseTo(0.55, 6);
+    expect(sessionFixtureOf(store.getState()).metronomeGain).toBeCloseTo(0.55, 6);
 
     // 按住精细调整修饰键（默认是主修饰键）→ 精调 1%。
     await wheel({ ctrlKey: true });
     await nextFrame();
-    expect(store.getState().session.metronomeGain).toBeCloseTo(0.56, 6);
+    expect(sessionFixtureOf(store.getState()).metronomeGain).toBeCloseTo(0.56, 6);
 });
 
 test("the metronome menu renders inside the theme scope (Radix tokens reach it)", async () => {

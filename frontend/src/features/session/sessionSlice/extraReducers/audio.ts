@@ -30,34 +30,36 @@ import {
 import { applyImportSelection } from "../importSelection";
 import { setPending, setRejected } from "./shared";
 import type { ActionReducerMapBuilder } from "@reduxjs/toolkit";
-import type { SessionState } from "../types";
+import type { SessionDrafts } from "../../coordinator";
 
-export function registerAudio(builder: ActionReducerMapBuilder<SessionState>) {
+export function registerAudio(builder: ActionReducerMapBuilder<SessionDrafts>) {
     builder
-        .addCase(loadDefaultModel.pending, (state) => setPending(state, "Loading default model..."))
+        .addCase(loadDefaultModel.pending, (state) =>
+            setPending(state.jobs, "Loading default model..."),
+        )
         .addCase(loadDefaultModel.fulfilled, (state, action) => {
-            state.busy = false;
-            state.lastResult = action.payload;
-            state.status = (action.payload as { ok?: boolean }).ok
+            state.jobs.busy = false;
+            state.jobs.lastResult = action.payload;
+            state.jobs.status = (action.payload as { ok?: boolean }).ok
                 ? "Default model loaded"
                 : "Load default model failed";
         })
-        .addCase(loadDefaultModel.rejected, setRejected)
+        .addCase(loadDefaultModel.rejected, (state, action) => setRejected(state.jobs, action))
 
-        .addCase(loadModel.pending, (state) => setPending(state, "Loading model..."))
+        .addCase(loadModel.pending, (state) => setPending(state.jobs, "Loading model..."))
         .addCase(loadModel.fulfilled, (state, action) => {
-            state.busy = false;
-            state.lastResult = action.payload;
-            state.status = (action.payload as { ok?: boolean }).ok
+            state.jobs.busy = false;
+            state.jobs.lastResult = action.payload;
+            state.jobs.status = (action.payload as { ok?: boolean }).ok
                 ? "Model loaded"
                 : "Load model failed";
         })
-        .addCase(loadModel.rejected, setRejected)
+        .addCase(loadModel.rejected, (state, action) => setRejected(state.jobs, action))
 
-        .addCase(processAudio.pending, (state) => setPending(state, "Processing audio..."))
+        .addCase(processAudio.pending, (state) => setPending(state.jobs, "Processing audio..."))
         .addCase(processAudio.fulfilled, (state, action) => {
-            state.busy = false;
-            state.lastResult = action.payload;
+            state.jobs.busy = false;
+            state.jobs.lastResult = action.payload;
             const payload = action.payload as {
                 ok?: boolean;
                 audio?: { path?: string; duration_sec?: number };
@@ -67,7 +69,7 @@ export function registerAudio(builder: ActionReducerMapBuilder<SessionState>) {
                 timeline?: TimelineState;
             };
             if (payload.ok && payload.audio?.path) {
-                state.audioPath = payload.audio.path;
+                state.session.audioPath = payload.audio.path;
                 if (payload.timeline) {
                     applyTimelineState(state, payload.timeline, { force: true });
                 } else {
@@ -77,14 +79,16 @@ export function registerAudio(builder: ActionReducerMapBuilder<SessionState>) {
                     });
                 }
             }
-            state.status = payload.ok ? "Audio processed" : "Process audio failed";
+            state.jobs.status = payload.ok ? "Audio processed" : "Process audio failed";
         })
-        .addCase(processAudio.rejected, setRejected)
+        .addCase(processAudio.rejected, (state, action) => setRejected(state.jobs, action))
 
-        .addCase(importAudioFromDialog.pending, (state) => setPending(state, "Importing audio..."))
+        .addCase(importAudioFromDialog.pending, (state) =>
+            setPending(state.jobs, "Importing audio..."),
+        )
         .addCase(importAudioFromDialog.fulfilled, (state, action) => {
-            state.busy = false;
-            state.lastResult = action.payload;
+            state.jobs.busy = false;
+            state.jobs.lastResult = action.payload;
             const payload = action.payload as {
                 canceled?: boolean;
                 path?: string;
@@ -94,46 +98,46 @@ export function registerAudio(builder: ActionReducerMapBuilder<SessionState>) {
                 requiresStreamChoice?: boolean;
             };
             if (payload.canceled) {
-                state.status = "Import canceled";
+                state.jobs.status = "Import canceled";
                 return;
             }
             // 多文件/多音轨流程在这里只是"等待用户下一步选择"，并没有
             // imported 载荷 —— 不能落入下面的 else 分支误报导入失败。
             if (payload.requiresModeChoice || payload.requiresStreamChoice) {
-                state.status = "Waiting for import options";
+                state.jobs.status = "Waiting for import options";
                 return;
             }
             if (payload.path) {
-                state.audioPath = payload.path;
+                state.session.audioPath = payload.path;
                 if (payload.imported?.ok) {
                     applyTimelineStatePreservingPitchVisuals(state, payload.imported);
                     if (payload.newClipIds && payload.newClipIds.length > 0) {
-                        state.multiSelectedClipIds = payload.newClipIds;
-                        state.multiSelectionIntentional = false;
+                        state.session.multiSelectedClipIds = payload.newClipIds;
+                        state.session.multiSelectionIntentional = false;
                         // 导入不夺取参数编辑器的“根轨道组”所有权。新 Clip 可以进
                         // 多选，但只有用户明确点选它时才切换 selectedTrackId。
-                        state.selectedClipId =
-                            state.selectedTrackId !== null
-                                ? state.selectedClipId
+                        state.session.selectedClipId =
+                            state.session.selectedTrackId !== null
+                                ? state.session.selectedClipId
                                 : (payload.newClipIds[0] ?? null);
                     }
                 }
             }
             if (payload.imported?.ok) {
-                state.status = "Audio imported";
+                state.jobs.status = "Audio imported";
             } else {
-                state.status = "Import audio failed";
-                state.error = "import_audio_failed";
+                state.jobs.status = "Import audio failed";
+                state.jobs.error = "import_audio_failed";
             }
         })
-        .addCase(importAudioFromDialog.rejected, setRejected)
+        .addCase(importAudioFromDialog.rejected, (state, action) => setRejected(state.jobs, action))
 
         .addCase(importAudioFromPath.pending, (state) =>
-            setPending(state, "Importing dropped audio..."),
+            setPending(state.jobs, "Importing dropped audio..."),
         )
         .addCase(importAudioFromPath.fulfilled, (state, action) => {
-            state.busy = false;
-            state.lastResult = action.payload;
+            state.jobs.busy = false;
+            state.jobs.lastResult = action.payload;
             const payload = action.payload as {
                 canceled?: boolean;
                 path?: string;
@@ -142,31 +146,33 @@ export function registerAudio(builder: ActionReducerMapBuilder<SessionState>) {
             };
             // 用户在导入在途时撤销 / 切换工程 → thunk 回取消结果且不带快照。
             if (payload.canceled) {
-                state.status = "Import canceled";
+                state.jobs.status = "Import canceled";
                 return;
             }
             if (payload.path) {
-                state.audioPath = payload.path;
+                state.session.audioPath = payload.path;
                 if (payload.imported?.ok) {
                     applyTimelineStatePreservingPitchVisuals(state, payload.imported);
                     if (payload.newClipIds && payload.newClipIds.length > 0) {
-                        applyImportSelection(state, payload.newClipIds);
+                        applyImportSelection(state.session, payload.newClipIds);
                     }
                 }
             }
             if (payload.imported?.ok) {
-                state.status = "Dropped audio imported";
+                state.jobs.status = "Dropped audio imported";
             } else {
-                state.status = "Import audio failed";
-                state.error = "import_audio_failed";
+                state.jobs.status = "Import audio failed";
+                state.jobs.error = "import_audio_failed";
             }
         })
-        .addCase(importAudioFromPath.rejected, setRejected)
+        .addCase(importAudioFromPath.rejected, (state, action) => setRejected(state.jobs, action))
 
-        .addCase(importAudioAtPosition.pending, (state) => setPending(state, "Importing audio..."))
+        .addCase(importAudioAtPosition.pending, (state) =>
+            setPending(state.jobs, "Importing audio..."),
+        )
         .addCase(importAudioAtPosition.fulfilled, (state, action) => {
-            state.busy = false;
-            state.lastResult = action.payload;
+            state.jobs.busy = false;
+            state.jobs.lastResult = action.payload;
             const payload = action.payload as {
                 ok?: boolean;
                 canceled?: boolean;
@@ -178,18 +184,18 @@ export function registerAudio(builder: ActionReducerMapBuilder<SessionState>) {
             };
             // 用户在导入在途时撤销 / 切换工程 → thunk 回取消结果且不带快照。
             if (payload.canceled) {
-                state.status = "Import canceled";
+                state.jobs.status = "Import canceled";
                 return;
             }
             const ok = Boolean(payload.ok);
             if (ok) {
                 // 【待定 ≠ 失败】item 已经建成，只是宿主还没建 region —— 状态栏如实说"在等"，
                 // 而不是"完成"（用户会以为音频已经可用）或"失败"（那是上一轮的错）。
-                state.status = payload.pending ? "Import waiting for the host" : "Import done";
+                state.jobs.status = payload.pending ? "Import waiting for the host" : "Import done";
             } else {
-                state.status = "Import failed";
+                state.jobs.status = "Import failed";
                 // 合成错误码：让状态栏走红色 error 通道（原版失败只写灰色 status）
-                state.error = "import_audio_failed";
+                state.jobs.error = "import_audio_failed";
             }
             // 【待定导入不许把回执当最终快照】回执里的 `clips` 是"导入请求的回声"：
             // 这一刻宿主还没建 region，这条 clip 还没进图（现场 101~107 ms 后才发布）。
@@ -200,24 +206,24 @@ export function registerAudio(builder: ActionReducerMapBuilder<SessionState>) {
                 // 导入定位光标：thunk 以独立字段带回的导入起始位置
                 // （对应旧乐观路径 upsertImportedClip 的 playheadSec=startSec）。
                 if (typeof payload.playheadSec === "number") {
-                    if (intentPlayheadSec(state, payload.playheadSec)) {
-                        state.pendingPlayheadRevealSec = state.playheadSec;
+                    if (intentPlayheadSec(state.session, payload.playheadSec)) {
+                        state.session.pendingPlayheadRevealSec = state.session.playheadSec;
                     }
                 }
                 if (payload.newClipIds && payload.newClipIds.length > 0) {
                     applyAutoCrossfadeInReducer(state, payload.newClipIds);
-                    applyImportSelection(state, payload.newClipIds);
+                    applyImportSelection(state.session, payload.newClipIds);
                 }
             }
         })
-        .addCase(importAudioAtPosition.rejected, setRejected)
+        .addCase(importAudioAtPosition.rejected, (state, action) => setRejected(state.jobs, action))
 
         .addCase(importAudioFileAtPosition.pending, (state) =>
-            setPending(state, "Importing audio..."),
+            setPending(state.jobs, "Importing audio..."),
         )
         .addCase(importAudioFileAtPosition.fulfilled, (state, action) => {
-            state.busy = false;
-            state.lastResult = action.payload;
+            state.jobs.busy = false;
+            state.jobs.lastResult = action.payload;
             const payload = action.payload as {
                 ok?: boolean;
                 canceled?: boolean;
@@ -227,39 +233,41 @@ export function registerAudio(builder: ActionReducerMapBuilder<SessionState>) {
             };
             // 用户在导入在途时撤销 / 切换工程 → thunk 回取消结果且不带快照。
             if (payload.canceled) {
-                state.status = "Import canceled";
+                state.jobs.status = "Import canceled";
                 return;
             }
             const ok = Boolean(payload.ok);
             if (ok) {
-                state.status = "Import done";
+                state.jobs.status = "Import done";
             } else {
-                state.status = "Import failed";
+                state.jobs.status = "Import failed";
                 // 合成错误码：让状态栏走红色 error 通道（原版失败只写灰色 status）
-                state.error = "import_audio_failed";
+                state.jobs.error = "import_audio_failed";
             }
             if (ok && payload.imported && payload.imported.tracks) {
                 applyTimelineStatePreservingPitchVisuals(state, payload.imported);
                 // 导入定位光标：thunk 以独立字段带回的导入起始位置。
                 if (typeof payload.playheadSec === "number") {
-                    if (intentPlayheadSec(state, payload.playheadSec)) {
-                        state.pendingPlayheadRevealSec = state.playheadSec;
+                    if (intentPlayheadSec(state.session, payload.playheadSec)) {
+                        state.session.pendingPlayheadRevealSec = state.session.playheadSec;
                     }
                 }
                 if (payload.newClipIds && payload.newClipIds.length > 0) {
                     applyAutoCrossfadeInReducer(state, payload.newClipIds);
-                    applyImportSelection(state, payload.newClipIds);
+                    applyImportSelection(state.session, payload.newClipIds);
                 }
             }
         })
-        .addCase(importAudioFileAtPosition.rejected, setRejected)
+        .addCase(importAudioFileAtPosition.rejected, (state, action) =>
+            setRejected(state.jobs, action),
+        )
 
         .addCase(importMultipleAudioAtPosition.pending, (state) =>
-            setPending(state, "Importing multiple audio files..."),
+            setPending(state.jobs, "Importing multiple audio files..."),
         )
         .addCase(importMultipleAudioAtPosition.fulfilled, (state, action) => {
-            state.busy = false;
-            state.lastResult = action.payload;
+            state.jobs.busy = false;
+            state.jobs.lastResult = action.payload;
             const payload = action.payload as {
                 ok?: boolean;
                 canceled?: boolean;
@@ -271,32 +279,34 @@ export function registerAudio(builder: ActionReducerMapBuilder<SessionState>) {
             // 必须早返回：否则会显示"Import done"，而且 `imported` 为空虽会跳过
             // 套用，状态栏却在骗人。
             if (payload.canceled) {
-                state.status = "Import canceled";
+                state.jobs.status = "Import canceled";
                 return;
             }
             const ok = Boolean(payload.ok);
             if (ok) {
-                state.status = "Import done";
+                state.jobs.status = "Import done";
             } else {
-                state.status = "Import failed";
+                state.jobs.status = "Import failed";
                 // 合成错误码：让状态栏走红色 error 通道（原版失败只写灰色 status）
-                state.error = "import_audio_failed";
+                state.jobs.error = "import_audio_failed";
             }
             if (ok && payload.imported && payload.imported.tracks) {
                 applyTimelineStatePreservingPitchVisuals(state, payload.imported);
                 // 导入定位光标：thunk 以独立字段带回的导入起始位置。
                 if (typeof payload.playheadSec === "number") {
-                    if (intentPlayheadSec(state, payload.playheadSec)) {
-                        state.pendingPlayheadRevealSec = state.playheadSec;
+                    if (intentPlayheadSec(state.session, payload.playheadSec)) {
+                        state.session.pendingPlayheadRevealSec = state.session.playheadSec;
                     }
                 }
                 if (payload.newClipIds && payload.newClipIds.length > 0) {
                     applyAutoCrossfadeInReducer(state, payload.newClipIds);
-                    applyImportSelection(state, payload.newClipIds);
+                    applyImportSelection(state.session, payload.newClipIds);
                 }
             }
         })
-        .addCase(importMultipleAudioAtPosition.rejected, setRejected)
+        .addCase(importMultipleAudioAtPosition.rejected, (state, action) =>
+            setRejected(state.jobs, action),
+        )
 
         /*
          * 目录导入。与 `importMultipleAudioAtPosition` 同一套收尾 —— 不创建
@@ -304,11 +314,11 @@ export function registerAudio(builder: ActionReducerMapBuilder<SessionState>) {
          * 时多带回 `failedFiles` / `attempted`，由调用方汇总提示（状态栏 + 临时提示）。
          */
         .addCase(importFolderAtPosition.pending, (state) =>
-            setPending(state, "Importing folder..."),
+            setPending(state.jobs, "Importing folder..."),
         )
         .addCase(importFolderAtPosition.fulfilled, (state, action) => {
-            state.busy = false;
-            state.lastResult = action.payload;
+            state.jobs.busy = false;
+            state.jobs.lastResult = action.payload;
             const payload = action.payload as {
                 ok?: boolean;
                 canceled?: boolean;
@@ -320,15 +330,15 @@ export function registerAudio(builder: ActionReducerMapBuilder<SessionState>) {
             // 必须在这里早返回：否则会落进下面的 `ok` 分支显示"Import done"，
             // 而且 `imported` 为空会跳过时间线套用 —— 但状态栏会骗人。
             if (payload.canceled) {
-                state.status = "Import canceled";
+                state.jobs.status = "Import canceled";
                 return;
             }
             const ok = Boolean(payload.ok);
             if (ok) {
-                state.status = "Import done";
+                state.jobs.status = "Import done";
             } else {
-                state.status = "Import failed";
-                state.error = "import_audio_failed";
+                state.jobs.status = "Import failed";
+                state.jobs.error = "import_audio_failed";
             }
             // 目录导入的汇总：成功数 / 失败数。状态行按这个格式翻译
             // （见 `resolveStatusText` 的 "Folder import:" 分支）。
@@ -346,29 +356,31 @@ export function registerAudio(builder: ActionReducerMapBuilder<SessionState>) {
             ) {
                 const failed = summary.failedFiles.length;
                 const imported = Math.max(0, attempted - failed);
-                state.status = `Folder import: ${imported} imported, ${failed} failed`;
+                state.jobs.status = `Folder import: ${imported} imported, ${failed} failed`;
             }
             if (ok && payload.imported && payload.imported.tracks) {
                 applyTimelineStatePreservingPitchVisuals(state, payload.imported);
                 if (typeof payload.playheadSec === "number") {
-                    if (intentPlayheadSec(state, payload.playheadSec)) {
-                        state.pendingPlayheadRevealSec = state.playheadSec;
+                    if (intentPlayheadSec(state.session, payload.playheadSec)) {
+                        state.session.pendingPlayheadRevealSec = state.session.playheadSec;
                     }
                 }
                 if (payload.newClipIds && payload.newClipIds.length > 0) {
                     applyAutoCrossfadeInReducer(state, payload.newClipIds);
-                    applyImportSelection(state, payload.newClipIds);
+                    applyImportSelection(state.session, payload.newClipIds);
                 }
             }
         })
-        .addCase(importFolderAtPosition.rejected, setRejected)
+        .addCase(importFolderAtPosition.rejected, (state, action) =>
+            setRejected(state.jobs, action),
+        )
 
         .addCase(importMultipleAudioFilesAtPosition.pending, (state) =>
-            setPending(state, "Importing multiple audio files..."),
+            setPending(state.jobs, "Importing multiple audio files..."),
         )
         .addCase(importMultipleAudioFilesAtPosition.fulfilled, (state, action) => {
-            state.busy = false;
-            state.lastResult = action.payload;
+            state.jobs.busy = false;
+            state.jobs.lastResult = action.payload;
             const payload = action.payload as {
                 ok?: boolean;
                 canceled?: boolean;
@@ -377,16 +389,16 @@ export function registerAudio(builder: ActionReducerMapBuilder<SessionState>) {
                 playheadSec?: number;
             };
             if (payload.canceled) {
-                state.status = "Import canceled";
+                state.jobs.status = "Import canceled";
                 return;
             }
             const ok = Boolean(payload.ok);
             if (ok) {
-                state.status = "Import done";
+                state.jobs.status = "Import done";
             } else {
-                state.status = "Import failed";
+                state.jobs.status = "Import failed";
                 // 合成错误码：让状态栏走红色 error 通道（原版失败只写灰色 status）
-                state.error = "import_audio_failed";
+                state.jobs.error = "import_audio_failed";
             }
             // 无路径的多文件导入复用目录导入的五语汇总模板；failedFiles 是
             // 文件名数组，状态栏以 length 求失败数。
@@ -404,14 +416,14 @@ export function registerAudio(builder: ActionReducerMapBuilder<SessionState>) {
             ) {
                 const failed = summary.failedFiles.length;
                 const imported = Math.max(0, attempted - failed);
-                state.status = `Folder import: ${imported} imported, ${failed} failed`;
+                state.jobs.status = `Folder import: ${imported} imported, ${failed} failed`;
             }
             if (ok && payload.imported && payload.imported.tracks) {
                 applyTimelineStatePreservingPitchVisuals(state, payload.imported);
                 // 导入定位光标：thunk 以独立字段带回的导入起始位置。
                 if (typeof payload.playheadSec === "number") {
-                    if (intentPlayheadSec(state, payload.playheadSec)) {
-                        state.pendingPlayheadRevealSec = state.playheadSec;
+                    if (intentPlayheadSec(state.session, payload.playheadSec)) {
+                        state.session.pendingPlayheadRevealSec = state.session.playheadSec;
                     }
                 }
                 if (payload.newClipIds && payload.newClipIds.length > 0) {
@@ -419,16 +431,20 @@ export function registerAudio(builder: ActionReducerMapBuilder<SessionState>) {
                 }
                 // select all imported clips
                 if (payload.newClipIds && payload.newClipIds.length > 0) {
-                    applyImportSelection(state, payload.newClipIds);
+                    applyImportSelection(state.session, payload.newClipIds);
                 }
             }
         })
-        .addCase(importMultipleAudioFilesAtPosition.rejected, setRejected)
+        .addCase(importMultipleAudioFilesAtPosition.rejected, (state, action) =>
+            setRejected(state.jobs, action),
+        )
 
-        .addCase(importMidiAsClip.pending, (state) => setPending(state, "Importing MIDI clip..."))
+        .addCase(importMidiAsClip.pending, (state) =>
+            setPending(state.jobs, "Importing MIDI clip..."),
+        )
         .addCase(importMidiAsClip.fulfilled, (state, action) => {
-            state.busy = false;
-            state.lastResult = action.payload;
+            state.jobs.busy = false;
+            state.jobs.lastResult = action.payload;
             const payload = action.payload as {
                 ok?: boolean;
                 canceled?: boolean;
@@ -438,65 +454,69 @@ export function registerAudio(builder: ActionReducerMapBuilder<SessionState>) {
             };
             // 用户在导入在途时撤销 / 切换工程 → thunk 回取消结果且不带快照。
             if (payload.canceled) {
-                state.status = "Import canceled";
+                state.jobs.status = "Import canceled";
                 return;
             }
             const ok = Boolean(payload.ok);
-            state.status = ok ? "MIDI clip created" : "MIDI import failed";
+            state.jobs.status = ok ? "MIDI clip created" : "MIDI import failed";
             if (ok && payload.imported && payload.imported.tracks) {
                 applyTimelineStatePreservingPitchVisuals(state, payload.imported);
                 if (payload.newClipIds && payload.newClipIds.length > 0) {
-                    state.multiSelectedClipIds = payload.newClipIds;
-                    state.multiSelectionIntentional = false;
-                    state.selectedClipId = payload.newClipIds[0] ?? null;
+                    state.session.multiSelectedClipIds = payload.newClipIds;
+                    state.session.multiSelectionIntentional = false;
+                    state.session.selectedClipId = payload.newClipIds[0] ?? null;
                 }
             }
         })
-        .addCase(importMidiAsClip.rejected, setRejected)
+        .addCase(importMidiAsClip.rejected, (state, action) => setRejected(state.jobs, action))
 
-        .addCase(pickOutputPath.pending, (state) => setPending(state, "Selecting output path..."))
+        .addCase(pickOutputPath.pending, (state) =>
+            setPending(state.jobs, "Selecting output path..."),
+        )
         .addCase(pickOutputPath.fulfilled, (state, action) => {
-            state.busy = false;
-            state.lastResult = action.payload;
+            state.jobs.busy = false;
+            state.jobs.lastResult = action.payload;
             const payload = action.payload as {
                 canceled?: boolean;
                 path?: string;
             };
             if (payload.canceled) {
-                state.status = "Pick output canceled";
+                state.jobs.status = "Pick output canceled";
                 return;
             }
             if (payload.path) {
-                state.outputPath = payload.path;
-                state.status = "Output path selected";
+                state.session.outputPath = payload.path;
+                state.jobs.status = "Output path selected";
             }
         })
-        .addCase(pickOutputPath.rejected, setRejected)
+        .addCase(pickOutputPath.rejected, (state, action) => setRejected(state.jobs, action))
 
-        .addCase(applyPitchShift.pending, (state) => setPending(state, "Applying pitch shift..."))
+        .addCase(applyPitchShift.pending, (state) =>
+            setPending(state.jobs, "Applying pitch shift..."),
+        )
         .addCase(applyPitchShift.fulfilled, (state, action) => {
-            state.busy = false;
-            state.lastResult = action.payload;
-            state.status = (action.payload as { ok?: boolean }).ok
+            state.jobs.busy = false;
+            state.jobs.lastResult = action.payload;
+            state.jobs.status = (action.payload as { ok?: boolean }).ok
                 ? "Pitch shift applied"
                 : "Pitch shift failed";
         })
-        .addCase(applyPitchShift.rejected, setRejected)
+        .addCase(applyPitchShift.rejected, (state, action) => setRejected(state.jobs, action))
 
-        .addCase(synthesizeAudio.pending, (state) => setPending(state, "Synthesizing..."))
+        .addCase(synthesizeAudio.pending, (state) => setPending(state.jobs, "Synthesizing..."))
         .addCase(synthesizeAudio.fulfilled, (state, action) => {
-            state.busy = false;
-            state.lastResult = action.payload;
-            state.status = (action.payload as { ok?: boolean }).ok
+            state.jobs.busy = false;
+            state.jobs.lastResult = action.payload;
+            state.jobs.status = (action.payload as { ok?: boolean }).ok
                 ? "Synthesis done"
                 : "Synthesis failed";
         })
-        .addCase(synthesizeAudio.rejected, setRejected)
+        .addCase(synthesizeAudio.rejected, (state, action) => setRejected(state.jobs, action))
 
-        .addCase(exportAudio.pending, (state) => setPending(state, "Exporting WAV..."))
+        .addCase(exportAudio.pending, (state) => setPending(state.jobs, "Exporting WAV..."))
         .addCase(exportAudio.fulfilled, (state, action) => {
-            state.busy = false;
-            state.lastResult = action.payload;
+            state.jobs.busy = false;
+            state.jobs.lastResult = action.payload;
             const payload = action.payload as {
                 ok?: boolean;
                 path?: string;
@@ -505,19 +525,19 @@ export function registerAudio(builder: ActionReducerMapBuilder<SessionState>) {
                 // 状态栏文本会先匹配 statusKey 前缀 "Export done"，
                 // 再把路径附加在后面，用户能看到 "导出完成 — D:\xxx.wav"。
                 const suffix = payload.path ? ` — ${payload.path}` : "";
-                state.status = `Export done${suffix}`;
+                state.jobs.status = `Export done${suffix}`;
             } else {
-                state.status = "Export failed";
+                state.jobs.status = "Export failed";
             }
         })
-        .addCase(exportAudio.rejected, setRejected)
+        .addCase(exportAudio.rejected, (state, action) => setRejected(state.jobs, action))
 
         .addCase(exportSeparated.pending, (state) =>
-            setPending(state, "Exporting separated tracks..."),
+            setPending(state.jobs, "Exporting separated tracks..."),
         )
         .addCase(exportSeparated.fulfilled, (state, action) => {
-            state.busy = false;
-            state.lastResult = action.payload;
+            state.jobs.busy = false;
+            state.jobs.lastResult = action.payload;
             const payload = action.payload as {
                 ok?: boolean;
                 count?: number;
@@ -527,17 +547,19 @@ export function registerAudio(builder: ActionReducerMapBuilder<SessionState>) {
                 const suffix = payload.output_dir
                     ? ` — ${payload.output_dir} (${payload.count ?? 0} tracks)`
                     : "";
-                state.status = `Export separated done${suffix}`;
+                state.jobs.status = `Export separated done${suffix}`;
             } else {
-                state.status = "Export separated failed";
+                state.jobs.status = "Export separated failed";
             }
         })
-        .addCase(exportSeparated.rejected, setRejected)
+        .addCase(exportSeparated.rejected, (state, action) => setRejected(state.jobs, action))
 
-        .addCase(exportAudioAdvanced.pending, (state) => setPending(state, "Exporting audio..."))
+        .addCase(exportAudioAdvanced.pending, (state) =>
+            setPending(state.jobs, "Exporting audio..."),
+        )
         .addCase(exportAudioAdvanced.fulfilled, (state, action) => {
-            state.busy = false;
-            state.lastResult = action.payload;
+            state.jobs.busy = false;
+            state.jobs.lastResult = action.payload;
             const payload = action.payload as {
                 ok?: boolean;
                 mode?: "project" | "separated";
@@ -546,7 +568,7 @@ export function registerAudio(builder: ActionReducerMapBuilder<SessionState>) {
                 count?: number;
             };
             if (!payload.ok) {
-                state.status =
+                state.jobs.status =
                     payload.mode === "separated" ? "Export separated failed" : "Export failed";
                 return;
             }
@@ -554,19 +576,19 @@ export function registerAudio(builder: ActionReducerMapBuilder<SessionState>) {
                 const suffix = payload.output_dir
                     ? ` — ${payload.output_dir} (${payload.count ?? 0} tracks)`
                     : "";
-                state.status = `Export separated done${suffix}`;
+                state.jobs.status = `Export separated done${suffix}`;
                 return;
             }
             const suffix = payload.path ? ` — ${payload.path}` : "";
-            state.status = `Export done${suffix}`;
+            state.jobs.status = `Export done${suffix}`;
         })
-        .addCase(exportAudioAdvanced.rejected, setRejected)
+        .addCase(exportAudioAdvanced.rejected, (state, action) => setRejected(state.jobs, action))
 
         .addCase(pasteVocalShifterClipboard.pending, (state) =>
-            setPending(state, "Pasting VocalShifter clipboard data..."),
+            setPending(state.jobs, "Pasting VocalShifter clipboard data..."),
         )
         .addCase(pasteVocalShifterClipboard.fulfilled, (state, action) => {
-            state.busy = false;
+            state.jobs.busy = false;
             const payload = action.payload as {
                 tracks?: unknown;
                 newClipIds?: string[];
@@ -575,9 +597,9 @@ export function registerAudio(builder: ActionReducerMapBuilder<SessionState>) {
             if (payload?.tracks) {
                 applyTimelineState(state, payload as TimelineState, { force: true });
                 if (payload.newClipIds && payload.newClipIds.length > 0) {
-                    state.multiSelectedClipIds = payload.newClipIds;
-                    state.multiSelectionIntentional = false;
-                    state.selectedClipId = payload.newClipIds[0] ?? null;
+                    state.session.multiSelectedClipIds = payload.newClipIds;
+                    state.session.multiSelectionIntentional = false;
+                    state.session.selectedClipId = payload.newClipIds[0] ?? null;
                 }
                 // 粘贴后光标跳到所有新 Clip 中最靠右的结束位置
                 // （transport 已由 thunk 同步，这里对齐本地状态）。
@@ -587,26 +609,27 @@ export function registerAudio(builder: ActionReducerMapBuilder<SessionState>) {
                     typeof payload.pasteEndSec === "number" &&
                     Number.isFinite(payload.pasteEndSec)
                 ) {
-                    if (intentPlayheadSec(state, payload.pasteEndSec)) {
-                        state.pendingPlayheadRevealSec = state.playheadSec;
+                    if (intentPlayheadSec(state.session, payload.pasteEndSec)) {
+                        state.session.pendingPlayheadRevealSec = state.session.playheadSec;
                     }
                 }
             }
-            state.lastResult = payload;
-            state.paramsEpoch = (Number(state.paramsEpoch) || 0) + 1;
-            state.status = "Pasted VocalShifter clipboard data";
+            state.jobs.lastResult = payload;
+            state.session.paramsEpoch = (Number(state.session.paramsEpoch) || 0) + 1;
+            state.jobs.status = "Pasted VocalShifter clipboard data";
         })
         .addCase(pasteVocalShifterClipboard.rejected, (state, action) => {
-            state.busy = false;
-            state.error = (action.payload as string) ?? action.error?.message ?? "Request failed";
-            state.status = "Failed";
+            state.jobs.busy = false;
+            state.jobs.error =
+                (action.payload as string) ?? action.error?.message ?? "Request failed";
+            state.jobs.status = "Failed";
         })
 
         .addCase(pasteReaperClipboard.pending, (state) =>
-            setPending(state, "Pasting Reaper clipboard data..."),
+            setPending(state.jobs, "Pasting Reaper clipboard data..."),
         )
         .addCase(pasteReaperClipboard.fulfilled, (state, action) => {
-            state.busy = false;
+            state.jobs.busy = false;
             const payload = action.payload as {
                 timeline?: TimelineState;
                 newClipIds?: string[];
@@ -616,9 +639,9 @@ export function registerAudio(builder: ActionReducerMapBuilder<SessionState>) {
             if (payload?.timeline) {
                 applyTimelineState(state, payload.timeline, { force: true });
                 if (payload.newClipIds && payload.newClipIds.length > 0) {
-                    state.multiSelectedClipIds = payload.newClipIds;
-                    state.multiSelectionIntentional = false;
-                    state.selectedClipId = payload.newClipIds[0] ?? null;
+                    state.session.multiSelectedClipIds = payload.newClipIds;
+                    state.session.multiSelectionIntentional = false;
+                    state.session.selectedClipId = payload.newClipIds[0] ?? null;
                 }
                 // 粘贴后光标跳到所有新 Clip 中最靠右的结束位置
                 // （transport 已由 thunk 同步，这里对齐本地状态）。
@@ -628,22 +651,22 @@ export function registerAudio(builder: ActionReducerMapBuilder<SessionState>) {
                     typeof payload.pasteEndSec === "number" &&
                     Number.isFinite(payload.pasteEndSec)
                 ) {
-                    if (intentPlayheadSec(state, payload.pasteEndSec)) {
-                        state.pendingPlayheadRevealSec = state.playheadSec;
+                    if (intentPlayheadSec(state.session, payload.pasteEndSec)) {
+                        state.session.pendingPlayheadRevealSec = state.session.playheadSec;
                     }
                 }
             }
             const skippedFiles = payload?.skippedFiles;
-            state.reaperSkippedFilesDialog =
+            state.jobs.reaperSkippedFilesDialog =
                 Array.isArray(skippedFiles) && skippedFiles.length > 0 ? skippedFiles : null;
-            state.status = "Pasted Reaper clipboard data";
+            state.jobs.status = "Pasted Reaper clipboard data";
         })
         .addCase(pasteReaperClipboard.rejected, (state, action) => {
-            state.busy = false;
-            state.error =
+            state.jobs.busy = false;
+            state.jobs.error =
                 (action.payload as string) ??
                 action.error?.message ??
                 "Paste Reaper clipboard failed";
-            state.status = "Failed";
+            state.jobs.status = "Failed";
         });
 }

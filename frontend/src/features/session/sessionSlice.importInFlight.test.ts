@@ -9,7 +9,6 @@
  */
 import { test } from "vitest";
 
-import reducer from "./sessionSlice.js";
 import {
     importAudioAtPosition,
     importAudioFileAtPosition,
@@ -20,11 +19,12 @@ import {
     importMultipleAudioFilesAtPosition,
 } from "./thunks/importThunks.js";
 import { updateTransportBpm } from "./thunks/transportThunks.js";
+import { reduceSession, type SessionFixture } from "../../test/sessionFixture";
 
 test("features/session/sessionSlice.importInFlight.test.ts scripted checks", () => {
-    type State = ReturnType<typeof reducer>;
+    type State = SessionFixture;
     function createState(): State {
-        return reducer(undefined, { type: "@@INIT" });
+        return reduceSession(undefined, { type: "@@INIT" });
     }
 
     function assertEqual(actual: unknown, expected: unknown, label: string): void {
@@ -41,12 +41,12 @@ test("features/session/sessionSlice.importInFlight.test.ts scripted checks", () 
     assertEqual(inFlight(createState()), 0, "初始在途计数");
 
     // 单个导入：pending 加一，fulfilled 回到 0。
-    let state = reducer(
+    let state = reduceSession(
         createState(),
         importAudioAtPosition.pending("req-1", { audioPath: "a.wav" }),
     );
     assertEqual(inFlight(state), 1, "pending 后计数");
-    state = reducer(
+    state = reduceSession(
         state,
         importAudioAtPosition.fulfilled(
             { ok: true, imported: {} as never, newClipIds: [], playheadSec: undefined },
@@ -57,16 +57,16 @@ test("features/session/sessionSlice.importInFlight.test.ts scripted checks", () 
     assertEqual(inFlight(state), 0, "fulfilled 后计数");
 
     // rejected 同样要收尾，否则一次失败的导入会让提示永久停留。
-    state = reducer(createState(), importAudioFromPath.pending("req-2", "a.wav"));
+    state = reduceSession(createState(), importAudioFromPath.pending("req-2", "a.wav"));
     assertEqual(inFlight(state), 1, "rejected 用例的 pending");
-    state = reducer(state, importAudioFromPath.rejected(new Error("boom"), "req-2", "a.wav"));
+    state = reduceSession(state, importAudioFromPath.rejected(new Error("boom"), "req-2", "a.wav"));
     assertEqual(inFlight(state), 0, "rejected 后计数");
 
     // 嵌套：对话框导入转派位置导入 ⇒ 两条同时在途，用布尔会提前清零。
-    state = reducer(createState(), importAudioFromDialog.pending("req-3", undefined));
-    state = reducer(state, importAudioAtPosition.pending("req-4", { audioPath: "b.wav" }));
+    state = reduceSession(createState(), importAudioFromDialog.pending("req-3", undefined));
+    state = reduceSession(state, importAudioAtPosition.pending("req-4", { audioPath: "b.wav" }));
     assertEqual(inFlight(state), 2, "嵌套导入的在途计数");
-    state = reducer(
+    state = reduceSession(
         state,
         importAudioAtPosition.fulfilled(
             { ok: true, imported: {} as never, newClipIds: [], playheadSec: undefined },
@@ -75,7 +75,7 @@ test("features/session/sessionSlice.importInFlight.test.ts scripted checks", () 
         ),
     );
     assertEqual(inFlight(state), 1, "内层结束后仍认为在导入");
-    state = reducer(
+    state = reduceSession(
         state,
         importAudioFromDialog.fulfilled({ ok: true, canceled: false }, "req-3", undefined),
     );
@@ -91,13 +91,16 @@ test("features/session/sessionSlice.importInFlight.test.ts scripted checks", () 
         importFolderAtPosition,
     ];
     for (const thunk of covered) {
-        const opened = reducer(createState(), thunk.pending("req-x", undefined as never));
+        const opened = reduceSession(createState(), thunk.pending("req-x", undefined as never));
         assertEqual(inFlight(opened), 1, `${thunk.typePrefix} 必须计入在途`);
-        const closed = reducer(opened, thunk.rejected(new Error("x"), "req-x", undefined as never));
+        const closed = reduceSession(
+            opened,
+            thunk.rejected(new Error("x"), "req-x", undefined as never),
+        );
         assertEqual(inFlight(closed), 0, `${thunk.typePrefix} 必须能收尾`);
     }
 
     // 无关操作不得影响计数，否则提示会误报。
-    const untouched = reducer(createState(), updateTransportBpm.pending("req-9", 140));
+    const untouched = reduceSession(createState(), updateTransportBpm.pending("req-9", 140));
     assertEqual(inFlight(untouched), 0, "无关 thunk 不得影响在途计数");
 });

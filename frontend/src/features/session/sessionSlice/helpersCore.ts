@@ -1,5 +1,6 @@
 // Session 核心乐观编辑 helper（轨道/Clip/自动交叉淡化）。
 import type { TimelineState } from "../../../types/api";
+import type { SessionDrafts } from "../coordinator";
 import type { ClipInfo, ClipFormantMorph, TrackInfo } from "../sessionTypes";
 import { resolveLoopMediaDurationSec } from "../../../utils/loopRender";
 import { clampGain, clampTakeGain } from "../../../utils/gainDb";
@@ -84,15 +85,15 @@ export function normalizeClipColor(color: string | undefined): ClipColor {
  * A clip fully contained inside another (start/end coincident or inside) is
  * never a valid crossfade relationship, so its auto fade is cleared instead.
  */
-export function applyAutoCrossfadeInReducer(state: SessionState, movedIds: string[]) {
-    if (!state.autoCrossfadeEnabled || movedIds.length === 0) return;
+export function applyAutoCrossfadeInReducer(state: SessionDrafts, movedIds: string[]) {
+    if (!state.session.autoCrossfadeEnabled || movedIds.length === 0) return;
 
     const movedSet = new Set(movedIds);
     const trackClipsMap: Record<string, ClipInfo[]> = {};
     const clipMap: Record<string, ClipInfo> = {};
 
     // 一次性建立轨道分组和全局 ID 索引，时间复杂度 O(N)
-    for (const clip of state.clips) {
+    for (const clip of state.session.clips) {
         clipMap[clip.id] = clip;
         if (!trackClipsMap[clip.trackId]) trackClipsMap[clip.trackId] = [];
         trackClipsMap[clip.trackId].push(clip);
@@ -200,9 +201,9 @@ export function mapTimelineTracks(tracks: TimelineState["tracks"]): TrackInfo[] 
     }));
 }
 
-export function applyTimelineTracksOnly(state: SessionState, timeline: TimelineState) {
-    state.tracks = mapTimelineTracks(timeline.tracks);
-    state.selectedTrackId = timeline.selected_track_id;
+export function applyTimelineTracksOnly(state: SessionDrafts, timeline: TimelineState) {
+    state.session.tracks = mapTimelineTracks(timeline.tracks);
+    state.session.selectedTrackId = timeline.selected_track_id;
 }
 
 /** 建轨回执的形状（插件自己的轨道与宿主轨道共用）。 */
@@ -219,12 +220,12 @@ export type AddedTrackPayload = {
  * 【为什么交互锁期间只同步轨道】拖拽中整包应用后端快照会覆盖前端的 clip 乐观位置，
  * 产生闪烁。
  */
-export function applyAddedTrack(state: SessionState, payload: AddedTrackPayload): void {
+export function applyAddedTrack(state: SessionDrafts, payload: AddedTrackPayload): void {
     if (!payload.ok) {
         return;
     }
-    markProjectDirty(state.project);
-    if (state._interactionLockCount > 0) {
+    markProjectDirty(state.session.project);
+    if (state.session._interactionLockCount > 0) {
         applyTimelineTracksOnly(state, payload);
         return;
     }
@@ -257,10 +258,10 @@ export function restoreClipPitchCurves(
 }
 
 export function applyTimelineStatePreservingPitchVisuals(
-    state: SessionState,
+    state: SessionDrafts,
     timeline: TimelineState,
 ) {
-    const currentParamsEpoch = state.paramsEpoch;
+    const currentParamsEpoch = state.session.paramsEpoch;
     // 参数编辑器的“作用域”是 root track + 当前参数。导入只新增媒体，不得把用户
     // 正在编辑的轨道组参数当成新 Clip 的上下文重取：后端快照可能把
     // selected_track_id 切到新 Clip 所在轨，前端若无条件采纳，参数编辑器会突然
@@ -268,27 +269,30 @@ export function applyTimelineStatePreservingPitchVisuals(
     //
     // 只在当前 root track 仍然存在时保留。若导入真的删除了该 root（替换工程等
     // 语义不该走本 helper），仍按后端快照切换，避免留下指向不存在轨道的选择。
-    const currentRootTrackId = resolveRootTrackId(state.tracks, state.selectedTrackId);
-    const currentEditorTrackId = state.selectedTrackId;
-    const currentEditorClipId = state.selectedClipId;
+    const currentRootTrackId = resolveRootTrackId(
+        state.session.tracks,
+        state.session.selectedTrackId,
+    );
+    const currentEditorTrackId = state.session.selectedTrackId;
+    const currentEditorClipId = state.session.selectedClipId;
     // 必须捕获浅拷贝快照：在 Immer producer 内直接持有 state.clipPitchCurves
     // 得到的是 draft 代理，applyTimelineState 随后的 prune（delete 缺失 clip）
     // 会透过代理可见，"恢复"赋值等于把已删空的 draft 原样写回。
-    const currentClipPitchCurves = { ...state.clipPitchCurves };
+    const currentClipPitchCurves = { ...state.session.clipPitchCurves };
     applyTimelineState(state, timeline, { force: true });
     const nextTrackIds = new Set(timeline.tracks.map((track) => track.id));
     if (currentEditorTrackId !== null && nextTrackIds.has(currentEditorTrackId)) {
-        state.selectedTrackId = currentEditorTrackId;
-        state.selectedClipId =
+        state.session.selectedTrackId = currentEditorTrackId;
+        state.session.selectedClipId =
             currentEditorClipId !== null &&
             timeline.clips.some((clip) => clip.id === currentEditorClipId)
                 ? currentEditorClipId
-                : state.selectedClipId;
+                : state.session.selectedClipId;
     } else if (currentRootTrackId !== null && nextTrackIds.has(currentRootTrackId)) {
-        state.selectedTrackId = currentRootTrackId;
+        state.session.selectedTrackId = currentRootTrackId;
     }
-    state.paramsEpoch = currentParamsEpoch;
-    restoreClipPitchCurves(state, currentClipPitchCurves);
+    state.session.paramsEpoch = currentParamsEpoch;
+    restoreClipPitchCurves(state.session, currentClipPitchCurves);
 }
 
 export function applyOptimisticTrackState(
@@ -330,7 +334,7 @@ export function applyOptimisticTrackState(
 }
 
 export function applyOptimisticClipState(
-    state: SessionState,
+    state: SessionDrafts,
     payload: {
         clipId: string;
         name?: string;
@@ -368,7 +372,7 @@ export function applyOptimisticClipState(
         formantMorph?: ClipFormantMorph;
     },
 ) {
-    const clip = state.clips.find((entry) => entry.id === payload.clipId);
+    const clip = state.session.clips.find((entry) => entry.id === payload.clipId);
     if (!clip) return;
     if (payload.name !== undefined) {
         clip.name = String(payload.name || clip.name);
@@ -489,16 +493,16 @@ export function applyOptimisticClipState(
     if (payload.formantMorph !== undefined) {
         clip.formantMorph = payload.formantMorph ? { ...payload.formantMorph } : undefined;
     }
-    updateTakesFromFlatWithSync(state, clip);
+    updateTakesFromFlatWithSync(state.session, clip);
 
     const clipEnd = clip.startSec + clip.lengthSec;
-    if (clipEnd > state.projectSec) {
-        state.projectSec = Math.ceil(clipEnd);
+    if (clipEnd > state.session.projectSec) {
+        state.session.projectSec = Math.ceil(clipEnd);
     }
 }
 
 export function applyOptimisticBulkClipState(
-    state: SessionState,
+    state: SessionDrafts,
     updates: Array<{
         clipId: string;
         /** Take 级增益（take 面板；写入 `clip.gain`）。 */
@@ -530,7 +534,7 @@ export function applyOptimisticBulkClipState(
 ) {
     // 多选批量拖拽每帧都会带 K 个 update 进来，逐 update 全量 find 是
     // O(K·N)；先建一次 id 索引把复杂度压回 O(N+K)。
-    const clipsById = new Map(state.clips.map((c) => [c.id, c]));
+    const clipsById = new Map(state.session.clips.map((c) => [c.id, c]));
     for (const update of updates) {
         const clip = clipsById.get(update.clipId);
         if (!clip) continue;
@@ -644,6 +648,6 @@ export function applyOptimisticBulkClipState(
         if (update.channelMode !== undefined) {
             clip.channelMode = normalizeChannelMode(update.channelMode);
         }
-        updateTakesFromFlatWithSync(state, clip);
+        updateTakesFromFlatWithSync(state.session, clip);
     }
 }

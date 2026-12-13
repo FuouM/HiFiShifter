@@ -29,8 +29,9 @@ vi.mock("../clipNormalization", () => ({ computeClipNormalizationGain }));
 
 import { webApi } from "../../../services/webviewApi";
 import { araOnlyCaps } from "../../../services/pluginBootstrapFixtures";
-import reducer from "../sessionSlice";
 import { completePendingImport, importAudioAtPosition } from "./importThunks";
+import { sessionFixtureOf } from "../../../test/sessionFixture";
+import { appReducer } from "../../../app/rootReducer";
 
 const ITEM = "{IMPORT-1}";
 const CLIP = "hfs-ui-1-ara-item-{IMPORT-1}";
@@ -49,7 +50,7 @@ function timeline(clips: Array<Record<string, unknown>>) {
 }
 
 function store() {
-    return configureStore({ reducer: { session: reducer } });
+    return configureStore({ reducer: appReducer });
 }
 
 beforeEach(() => {
@@ -114,7 +115,7 @@ test("a pending reply fulfils, records the item, and does not normalize yet", as
         .unwrap()) as { ok?: boolean; pending?: boolean };
     expect(result.ok).toBe(true);
     expect(result.pending).toBe(true);
-    const session = state.getState().session;
+    const session = sessionFixtureOf(state.getState());
     expect(session.pendingImports).toHaveLength(1);
     expect(session.pendingImports[0].item).toBe(ITEM);
     expect(session.pendingImports[0].normalizeAfterImport).toBe(true);
@@ -143,7 +144,7 @@ test("import_ready clears the pending record, refetches once, and normalizes the
     computeClipNormalizationGain.mockReturnValue(null);
     await state.dispatch(completePendingImport({ item: ITEM, clipId: CLIP })).unwrap();
     expect(webApi.getTimelineState).toHaveBeenCalledTimes(1);
-    expect(state.getState().session.pendingImports).toHaveLength(0);
+    expect(sessionFixtureOf(state.getState()).pendingImports).toHaveLength(0);
     // 转正那一刻才有 source_path，规格化必须在这时才算得出来。
     expect(computeClipNormalizationGain).toHaveBeenCalledTimes(1);
 });

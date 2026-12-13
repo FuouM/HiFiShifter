@@ -11,14 +11,16 @@ import {
     setClipStateRemote,
     setClipsStateBulkRemote,
     setClipFades,
-    setClipPlaybackRate,
     moveClipStart,
-    checkpointHistory,
     bumpParamsEpoch,
     setClipLength,
-    setClipSourceRange,
     setClipSnapOffset,
 } from "../../../../features/session/sessionSlice";
+import {
+    setClipPlaybackRate,
+    checkpointHistory,
+    setClipSourceRange,
+} from "../../../../features/session/sessionActions";
 import { selectTimelineLiveSession, type TimelineSessionSlice } from "./timelineSessionSelectors";
 import { beginSnapGesture, endSnapGesture } from "../../../../utils/timelineSnapping";
 import { batch } from "react-redux";
@@ -47,7 +49,7 @@ import {
     previewAutoCrossfade,
 } from "../hooks/autoCrossfade";
 import { computeEffectiveSnap } from "../../../../utils/timelineSnapping";
-import { store } from "../../../../app/store";
+import { store, type AppDispatch } from "../../../../app/store";
 import {
     buildStretchGroupState,
     computeClipStretch,
@@ -64,7 +66,6 @@ import {
 import { toBoundarySnapClip } from "../hooks/slipWindow";
 import type { useTimelineState } from "../hooks/useTimelineState";
 import type { useI18n } from "../../../../i18n/I18nProvider";
-import type { AppDispatch } from "../../../../app/store";
 
 type Deps = {
     state: ReturnType<typeof useTimelineState>;
@@ -382,7 +383,6 @@ export function useTimelineKernelTrim({
                 s.snapEnabled,
                 isModifierActive(noSnapKb, args.modifiers),
             );
-
             if (origin.mode === "stretch") {
                 // Alt + 拖边缘 = **拉伸**：对侧边缘固定、改播放速率（内容不被裁掉）。
                 // 被吸附对象是**正在拖的那条边**（左缘 / 右缘），与裁切一致；

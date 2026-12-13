@@ -14,9 +14,9 @@ import {
     seekPlayhead,
     selectTrackRemote,
     setPlayheadSec,
-    setSelectedClip,
     setSelectedClipPreservingTrack,
 } from "../../../../features/session/sessionSlice";
+import { setSelectedClip } from "../../../../features/session/sessionActions";
 import { getActiveSurface } from "../../../../features/uiFocus/focusSurface";
 import { resolveHorizontalWheelZoom } from "../runtime/timelineScrollRange";
 import { gridStepBeats, MIN_PX_PER_SEC, MAX_PX_PER_SEC } from "../";

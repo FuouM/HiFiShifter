@@ -20,8 +20,11 @@ vi.mock("../clipNormalization", () => ({ computeClipNormalizationGain }));
 
 import { webApi } from "../../../services/webviewApi";
 import { araOnlyCaps } from "../../../services/pluginBootstrapFixtures";
-import reducer, { applyTimelinePayload, toggleAutoCrossfade } from "../sessionSlice";
+import { toggleAutoCrossfade } from "../sessionSlice";
+import { applyTimelinePayload } from "../sessionActions";
 import { completePendingImport, importAudioAtPosition } from "./importThunks";
+import { sessionFixtureOf } from "../../../test/sessionFixture";
+import { appReducer } from "../../../app/rootReducer";
 
 const ITEM = "{IMPORT-1}";
 const EXISTING = "existing-clip";
@@ -74,7 +77,7 @@ function receiptTimeline() {
 }
 
 function store() {
-    return configureStore({ reducer: { session: reducer } });
+    return configureStore({ reducer: appReducer });
 }
 
 /**
@@ -202,11 +205,11 @@ test("a pending import does not apply a timeline without its clip", async () => 
             }),
         )
         .unwrap();
-    const ids = state.getState().session.clips.map((clip) => clip.id);
+    const ids = sessionFixtureOf(state.getState()).clips.map((clip) => clip.id);
     expect(ids).not.toContain(CLIP);
     expect(ids).not.toContain(EXISTING);
     // 账本仍然记得这条待定导入 —— 它要靠 `import_ready` 收尾。
-    expect(state.getState().session.pendingImports).toHaveLength(1);
+    expect(sessionFixtureOf(state.getState()).pendingImports).toHaveLength(1);
 });
 
 /** 【与 §5 同一条】关闭自动交叉淡化时，管线一次都不许写 autoFade。 */

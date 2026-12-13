@@ -15,7 +15,7 @@ import {
     closeReaperSkippedFilesDialog,
     closeSaveVersionConflictDialog,
     closeVocalShifterSkippedFilesDialog,
-} from "../../features/session/sessionSlice";
+} from "../../features/session/slices/jobsSlice";
 import type { SourceFileMonitor } from "../../features/session/useSourceFileMonitor";
 import { WheelSelect } from "./WheelSelect";
 import type { Dispatch, SetStateAction } from "react";

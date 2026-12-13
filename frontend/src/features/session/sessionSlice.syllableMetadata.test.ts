@@ -1,11 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, expect, test } from "vitest";
-import reducer, {
-    applyClipSyllableAnalysis,
-    fetchTimeline,
-    setClipSourceRange,
-} from "./sessionSlice";
+import { fetchTimeline } from "./sessionSlice";
+import { applyClipSyllableAnalysis, setClipSourceRange } from "./sessionActions";
 import type { TimelineResult } from "../../types/api";
+import { reduceSession } from "../../test/sessionFixture";
 
 function timeline(): TimelineResult {
     return {
@@ -55,7 +53,7 @@ function timeline(): TimelineResult {
 }
 function initial() {
     window.__HFS_PLUGIN_BOOTSTRAP__ = { version: 1, viewId: "metadata" };
-    return reducer(undefined, fetchTimeline.fulfilled(timeline(), "init", undefined));
+    return reduceSession(undefined, fetchTimeline.fulfilled(timeline(), "init", undefined));
 }
 const result: Parameters<typeof applyClipSyllableAnalysis>[0] = {
     clipId: "a",
@@ -75,7 +73,7 @@ afterEach(() => {
 
 test("GAME updates only its Take and block metadata without invalidating curves", () => {
     const before = initial();
-    const after = reducer(before, applyClipSyllableAnalysis(result));
+    const after = reduceSession(before, applyClipSyllableAnalysis(result));
     expect(after.clips[0].takes?.[0].syllableSpansSec).toEqual([
         { startSec: 0, endSec: 0.4, note: 60, eventId: "0.000000000:0.400000000" },
         { startSec: 0.4, endSec: 1, note: 62, eventId: "0.400000000:1.000000000" },
@@ -88,14 +86,14 @@ test("GAME updates only its Take and block metadata without invalidating curves"
     expect(after.clipPitchCurves).toBe(before.clipPitchCurves);
     expect(after.tracks).toBe(before.tracks);
     expect(after.clips[1]).toBe(before.clips[1]);
-    expect(reducer(after, applyClipSyllableAnalysis(result))).toBe(after);
+    expect(reduceSession(after, applyClipSyllableAnalysis(result))).toBe(after);
 });
 
 test("a timeline response issued before GAME completion cannot remove its blocks", () => {
     let state = initial();
-    state = reducer(state, fetchTimeline.pending("old", undefined));
-    state = reducer(state, applyClipSyllableAnalysis(result));
-    state = reducer(state, fetchTimeline.fulfilled(timeline(), "old", undefined));
+    state = reduceSession(state, fetchTimeline.pending("old", undefined));
+    state = reduceSession(state, applyClipSyllableAnalysis(result));
+    state = reduceSession(state, fetchTimeline.fulfilled(timeline(), "old", undefined));
     expect(state.clips[0].syllableSpansSec).toEqual([
         { startSec: 0, endSec: 0.4, note: 60, eventId: "0.000000000:0.400000000" },
         { startSec: 0.4, endSec: 1, note: 62, eventId: "0.400000000:1.000000000" },
@@ -103,7 +101,7 @@ test("a timeline response issued before GAME completion cannot remove its blocks
 });
 
 test("late, failed, or invalid GAME results cannot overwrite a different source", () => {
-    const state = reducer(initial(), applyClipSyllableAnalysis(result));
+    const state = reduceSession(initial(), applyClipSyllableAnalysis(result));
     for (const changed of [
         { ...result, sourcePath: "changed.wav" },
         { ...result, takeId: "removed" },
@@ -115,11 +113,11 @@ test("late, failed, or invalid GAME results cannot overwrite a different source"
         { ...result, sourceSpansSec: [{ startSec: 0, endSec: 0.4 }], sourceNotes: [] },
         { ...result, sourceNotes: [60, Number.NaN] },
     ])
-        expect(reducer(state, applyClipSyllableAnalysis(changed))).toBe(state);
+        expect(reduceSession(state, applyClipSyllableAnalysis(changed))).toBe(state);
 });
 
 test("GAME commits the analyzed window and parallel source notes", () => {
-    const state = reducer(initial(), applyClipSyllableAnalysis(result));
+    const state = reduceSession(initial(), applyClipSyllableAnalysis(result));
     expect(state.clips[0].takes?.[0].syllableAnalysisWindowSec).toEqual([0, 1]);
     expect(state.clips[0].takes?.[0].syllableNotes).toEqual([60, 62]);
     expect(state.clips[0].syllableSpansSec).toEqual([
@@ -131,7 +129,7 @@ test("GAME commits the analyzed window and parallel source notes", () => {
 test("a malformed analyzed window is rejected", () => {
     const state = initial();
     expect(
-        reducer(
+        reduceSession(
             state,
             applyClipSyllableAnalysis({
                 ...result,
@@ -142,7 +140,7 @@ test("a malformed analyzed window is rejected", () => {
 });
 
 test("a full-source note crossing the covered window keeps its identity", () => {
-    const state = reducer(
+    const state = reduceSession(
         initial(),
         applyClipSyllableAnalysis({
             ...result,
@@ -163,8 +161,11 @@ test("a full-source note crossing the covered window keeps its identity", () => 
 });
 
 test("geometry edits preserve Take analysis metadata", () => {
-    const analyzed = reducer(initial(), applyClipSyllableAnalysis(result));
-    const state = reducer(analyzed, setClipSourceRange({ clipId: "a", sourceStartSec: 0.25 }));
+    const analyzed = reduceSession(initial(), applyClipSyllableAnalysis(result));
+    const state = reduceSession(
+        analyzed,
+        setClipSourceRange({ clipId: "a", sourceStartSec: 0.25 }),
+    );
     expect(state.clips[0].takes?.[0].syllableSpansSec).toEqual(
         analyzed.clips[0].takes?.[0].syllableSpansSec,
     );

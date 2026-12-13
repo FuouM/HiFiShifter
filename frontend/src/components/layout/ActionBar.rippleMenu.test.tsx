@@ -14,18 +14,14 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { Provider } from "react-redux";
-import { combineReducers, configureStore } from "@reduxjs/toolkit";
+import { configureStore } from "@reduxjs/toolkit";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import sessionReducer from "../../features/session/sessionSlice";
-import dockReducer from "../../features/dock/dockSlice";
-import fileBrowserReducer from "../../features/fileBrowser/fileBrowserSlice";
-import keybindingsReducer from "../../features/keybindings/keybindingsSlice";
-import notebookReducer from "../../features/notebook/notebookSlice";
-import recordingReducer from "../../features/recording/recordingSlice";
 import { I18nProvider } from "../../i18n/I18nProvider";
 import { AppThemeProvider } from "../../theme/AppThemeProvider";
 import { ActionBar } from "./ActionBar";
+import { sessionFixtureOf } from "../../test/sessionFixture";
+import { appReducer } from "../../app/rootReducer";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -43,14 +39,7 @@ let store: ReturnType<typeof buildStore>;
 
 function buildStore() {
     return configureStore({
-        reducer: combineReducers({
-            session: sessionReducer,
-            dock: dockReducer,
-            fileBrowser: fileBrowserReducer,
-            keybindings: keybindingsReducer,
-            notebook: notebookReducer,
-            recording: recordingReducer,
-        }),
+        reducer: appReducer,
         middleware: (getDefault) => getDefault({ serializableCheck: false, immutableCheck: false }),
     });
 }
@@ -131,8 +120,8 @@ test("出厂：按轨道图标、未激活", async () => {
     // 右下角小三角：告诉用户"右键还有方向可选"。
     expect(rippleButton().querySelector("[data-hs-menu-caret]")).toBeTruthy();
     expect(rippleButton().getAttribute("aria-pressed")).toBeNull();
-    expect(store.getState().session.rippleEnabled).toBe(false);
-    expect(store.getState().session.rippleScope).toBe("track");
+    expect(sessionFixtureOf(store.getState()).rippleEnabled).toBe(false);
+    expect(sessionFixtureOf(store.getState()).rippleScope).toBe("track");
 });
 
 test("右键菜单只有两个方向项，没有「关闭」", async () => {
@@ -153,8 +142,8 @@ test("左键只做开关：不弹菜单、不改方向", async () => {
     await act(async () => {
         rippleButton().dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
-    expect(store.getState().session.rippleEnabled).toBe(true);
-    expect(store.getState().session.rippleScope).toBe("track");
+    expect(sessionFixtureOf(store.getState()).rippleEnabled).toBe(true);
+    expect(sessionFixtureOf(store.getState()).rippleScope).toBe("track");
     expect(document.body.querySelector('[data-hs-context-menu="1"]')).toBeNull();
     expect(rippleButton().getAttribute("aria-pressed")).toBe("true");
 });
@@ -167,7 +156,7 @@ test("★ 选方向 = 立即生效：写入方向、同时开启、图标随之�
         menuItem(menu, "All Tracks").dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
 
-    const session = store.getState().session;
+    const session = sessionFixtureOf(store.getState());
     expect(session.rippleScope).toBe("all");
     // 这条就是"选方向即开启"：少了它，用户点完菜单会觉得什么都没发生。
     expect(session.rippleEnabled).toBe(true);
@@ -180,13 +169,13 @@ test("已开启时选方向不会把它关掉", async () => {
     await act(async () => {
         rippleButton().dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
-    expect(store.getState().session.rippleEnabled).toBe(true);
+    expect(sessionFixtureOf(store.getState()).rippleEnabled).toBe(true);
 
     const menu = await openScopeMenu();
     await act(async () => {
         menuItem(menu, "All Tracks").dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
 
-    expect(store.getState().session.rippleScope).toBe("all");
-    expect(store.getState().session.rippleEnabled).toBe(true);
+    expect(sessionFixtureOf(store.getState()).rippleScope).toBe("all");
+    expect(sessionFixtureOf(store.getState()).rippleEnabled).toBe(true);
 });

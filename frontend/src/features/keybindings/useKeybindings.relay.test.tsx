@@ -12,12 +12,11 @@ import { createRoot } from "react-dom/client";
 import { Provider } from "react-redux";
 import { afterAll, afterEach, expect, test } from "vitest";
 
-import keybindingsReducer from "./keybindingsSlice";
-import sessionReducer from "../session/sessionSlice";
 import { useKeybindings } from "./useKeybindings";
 import type { ActionId } from "./types";
 import type { HostKeyStroke } from "../../services/hostKeyRelay";
 import { installFocusSurfaceTracking, resetActiveSurfaceForTests } from "../uiFocus/focusSurface";
+import { appReducer } from "../../app/rootReducer";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -43,7 +42,7 @@ afterAll(() => {
 
 async function mount() {
     const store = configureStore({
-        reducer: { keybindings: keybindingsReducer, session: sessionReducer },
+        reducer: appReducer,
     });
     const host = document.createElement("div");
     document.body.append(host);

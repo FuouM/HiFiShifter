@@ -1,23 +1,26 @@
 import type { PayloadAction } from "@reduxjs/toolkit";
-import type { SessionState } from "./types";
+import type { SessionDrafts } from "../coordinator";
 import { reportParamBlockDiagnostic } from "../../../components/layout/pianoRoll/paramBlockDiagnostics";
+
+/** Payload of `applyClipSyllableAnalysis`: one GAME analysis result for a clip take. */
+export interface ClipSyllableAnalysisPayload {
+    clipId: string;
+    takeId: string;
+    sourcePath?: string;
+    analyzed: boolean;
+    sourceSpansSec: Array<{ startSec: number; endSec: number }>;
+    /** Parallel source notes; one entry per span. */
+    sourceNotes: Array<number | null>;
+    /** Stable full-source event ids; one entry per span. */
+    sourceEventIds?: string[];
+    /** Source-domain window covered by this analysis. */
+    analyzedWindowSec: [number, number];
+}
 
 /** GAME changes block metadata, never the parameter/audio revision. */
 export function applyClipSyllableAnalysisReducer(
-    state: SessionState,
-    action: PayloadAction<{
-        clipId: string;
-        takeId: string;
-        sourcePath?: string;
-        analyzed: boolean;
-        sourceSpansSec: Array<{ startSec: number; endSec: number }>;
-        /** Parallel source notes; one entry per span. */
-        sourceNotes: Array<number | null>;
-        /** Stable full-source event ids; one entry per span. */
-        sourceEventIds?: string[];
-        /** Source-domain window covered by this analysis. */
-        analyzedWindowSec: [number, number];
-    }>,
+    state: SessionDrafts,
+    action: PayloadAction<ClipSyllableAnalysisPayload>,
 ) {
     const result = action.payload;
     const reject = (code: string) => {
@@ -63,7 +66,7 @@ export function applyClipSyllableAnalysisReducer(
         reject("analysis_window_stale");
         return;
     }
-    const clip = state.clips.find((clip) => clip.id === result.clipId);
+    const clip = state.session.clips.find((clip) => clip.id === result.clipId);
     const take = clip?.takes?.find((take) => take.id === result.takeId);
     if (
         !clip ||
@@ -110,5 +113,5 @@ export function applyClipSyllableAnalysisReducer(
     }
     // A timeline request issued before this receipt may still contain
     // the old Take cache. Reject it without resetting any curve cache.
-    state._pluginTimelineEpoch += 1;
+    state.session._pluginTimelineEpoch += 1;
 }

@@ -8,14 +8,14 @@
  */
 import { test } from "vitest";
 
-import reducer from "./sessionSlice.js";
 import { updateTransportBpm } from "./thunks/transportThunks.js";
 import { setTempoMapRemote } from "./thunks/tempoMapThunks.js";
 import type { TempoMap } from "../../utils/tempoMap.js";
+import { reduceSession, type SessionFixture } from "../../test/sessionFixture";
 
 test("features/session/sessionSlice.echo.test.ts scripted checks", async () => {
-    function createState(): ReturnType<typeof reducer> {
-        return reducer(undefined, { type: "@@INIT" });
+    function createState(): SessionFixture {
+        return reduceSession(undefined, { type: "@@INIT" });
     }
 
     function assertTrue(condition: boolean, label: string): void {
@@ -49,19 +49,19 @@ test("features/session/sessionSlice.echo.test.ts scripted checks", async () => {
 
     // ── BPM 回声 ────────────────────────────────────────────────
     {
-        const base = reducer(createState(), { type: "@@INIT" });
-        const withBpm = reducer(base, { type: "session/setBpm", payload: 121 });
+        const base = reduceSession(createState(), { type: "@@INIT" });
+        const withBpm = reduceSession(base, { type: "session/setBpm", payload: 121 });
         assertEqual(withBpm.bpm, 121, "乐观写入生效");
 
         // 后端确认同一个值：不得产生新的状态引用。
-        const echoed = reducer(
+        const echoed = reduceSession(
             withBpm,
             updateTransportBpm.fulfilled({ ok: true, bpm: 121 } as never, "req-1", 121),
         );
         assertTrue(echoed === withBpm, "同值回声不产生新状态（无第二次提交）");
 
         // 后端确实钳到另一个值：必须采纳。
-        const corrected = reducer(
+        const corrected = reduceSession(
             withBpm,
             updateTransportBpm.fulfilled({ ok: true, bpm: 960 } as never, "req-2", 121),
         );
@@ -76,13 +76,13 @@ test("features/session/sessionSlice.echo.test.ts scripted checks", async () => {
     // 反复被拽回，刻度时间（sec = beat×60/bpm）与网格随之来回平移 = 用户报告的
     // "标尺和网格抽搐"。判据与 seekPlayhead 一致：前端值仍等于本次请求值才采纳。
     {
-        const base = reducer(createState(), { type: "@@INIT" });
+        const base = reduceSession(createState(), { type: "@@INIT" });
         // 手势推进到 125（本地乐观值）。
-        const advanced = reducer(base, { type: "session/setBpm", payload: 125 });
+        const advanced = reduceSession(base, { type: "session/setBpm", payload: 125 });
         assertEqual(advanced.bpm, 125, "乐观值已前进");
 
         // 一个"121"的迟到回声（它对应更早的那次请求）。
-        const stale = reducer(
+        const stale = reduceSession(
             advanced,
             updateTransportBpm.fulfilled({ ok: true, bpm: 121 } as never, "req-old", 121),
         );
@@ -90,8 +90,8 @@ test("features/session/sessionSlice.echo.test.ts scripted checks", async () => {
         assertEqual(stale.bpm, 125, "BPM 保持最新乐观值");
 
         // 同一请求若后端确实修正（clamp 到 960），仍要采纳。
-        const clamped = reducer(
-            reducer(base, { type: "session/setBpm", payload: 125 }),
+        const clamped = reduceSession(
+            reduceSession(base, { type: "session/setBpm", payload: 125 }),
             updateTransportBpm.fulfilled({ ok: true, bpm: 960 } as never, "req-new", 125),
         );
         assertEqual(clamped.bpm, 960, "本次请求被后端修正时采纳");
@@ -99,7 +99,7 @@ test("features/session/sessionSlice.echo.test.ts scripted checks", async () => {
 
     // ── Tempo Map：迟到的地图回声整份忽略 ──────────────────────
     {
-        const base = reducer(createState(), { type: "@@INIT" });
+        const base = reduceSession(createState(), { type: "@@INIT" });
         const mapA: TempoMap = {
             points: [
                 { id: "a", positionSec: 0, bpm: 120, timeSignature: null, scale: null },
@@ -113,7 +113,7 @@ test("features/session/sessionSlice.echo.test.ts scripted checks", async () => {
             ],
         };
         // 手势已推进到 mapB（本地乐观值）。
-        const advanced = reducer(base, { type: "session/setTempoMap", payload: mapB });
+        const advanced = reduceSession(base, { type: "session/setTempoMap", payload: mapB });
         const stalePayload = {
             ok: true,
             tracks: [],
@@ -132,7 +132,7 @@ test("features/session/sessionSlice.echo.test.ts scripted checks", async () => {
             })),
         } as never;
         // 迟到回声携带的是 mapA：当前地图（mapB）不等于本次请求值 ⇒ 整份忽略。
-        const stale = reducer(
+        const stale = reduceSession(
             advanced,
             setTempoMapRemote.fulfilled(stalePayload, "req-old-map", mapA),
         );
@@ -141,8 +141,8 @@ test("features/session/sessionSlice.echo.test.ts scripted checks", async () => {
 
     // ── Tempo Map 回声 ─────────────────────────────────────────
     {
-        const base = reducer(createState(), { type: "@@INIT" });
-        const withMap = reducer(base, { type: "session/setTempoMap", payload: tempoMap });
+        const base = reduceSession(createState(), { type: "@@INIT" });
+        const withMap = reduceSession(base, { type: "session/setTempoMap", payload: tempoMap });
         const previousMap = withMap.tempoMap;
         assertTrue(previousMap !== null, "地图已写入");
 
@@ -166,7 +166,7 @@ test("features/session/sessionSlice.echo.test.ts scripted checks", async () => {
                 scale: null,
             })),
         } as never;
-        const echoed = reducer(
+        const echoed = reduceSession(
             withMap,
             setTempoMapRemote.fulfilled(echoedPayload, "req-3", tempoMap),
         );

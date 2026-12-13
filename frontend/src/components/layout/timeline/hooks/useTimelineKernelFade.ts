@@ -34,9 +34,9 @@ import type { ClipHeaderControl } from "../kernel/interaction/clipHeaderControls
 import {
     setClipsStateBulkRemote,
     setClipFades,
-    checkpointHistory,
     setClipAutoFades,
 } from "../../../../features/session/sessionSlice";
+import { checkpointHistory } from "../../../../features/session/sessionActions";
 import { batch } from "react-redux";
 import { formatGainDbLabel } from "../../../../utils/gainDb";
 import { resolveKernelEditParticipants, type KernelEditParticipant } from "../hooks/kernelEditSet";

@@ -1,5 +1,6 @@
 // Session Take / 源窗口 / 回滚快照 helper。
 import type { TimelineClip, TimelineClipTake, TimelineState } from "../../../types/api";
+import type { SessionDrafts } from "../coordinator";
 import type { ClipInfo, ClipTakeInfo } from "../sessionTypes";
 import { modEuclid, resolveLoopMediaDurationSec } from "../../../utils/loopRender";
 import { clampTakeGain } from "../../../utils/gainDb";
@@ -298,32 +299,32 @@ export function applyActiveTakeToFlat(clip: ClipInfo, take: ClipTakeInfo): void 
  *   一一对应；数量不一致时回退到第一个右段）。
  */
 export function applySplitSelection(
-    state: SessionState,
+    state: SessionDrafts,
     action: { meta: { arg: { clipId?: string; clipIds?: string[] } } },
     payload: { created_clip_ids?: string[] | null } & TimelineState,
 ) {
-    const prevSelectedClipId = state.selectedClipId;
-    const prevMultiSelectedClipIds = state.multiSelectedClipIds;
+    const prevSelectedClipId = state.session.selectedClipId;
+    const prevMultiSelectedClipIds = state.session.multiSelectedClipIds;
     applyTimelineState(state, payload, { force: true });
 
     const arg = action.meta.arg ?? {};
     const argIds = arg.clipIds ?? (arg.clipId ? [arg.clipId] : []);
     const splitOriginals = new Set(argIds);
     const rightIds = (payload.created_clip_ids ?? []).filter((id) =>
-        state.clips.some((clip) => clip.id === id),
+        state.session.clips.some((clip) => clip.id === id),
     );
     if (rightIds.length === 0) {
         return;
     }
-    state.multiSelectedClipIds = [
+    state.session.multiSelectedClipIds = [
         ...prevMultiSelectedClipIds.filter((id) => !splitOriginals.has(id)),
         ...rightIds,
     ];
     // 分割把右段设为选中，属动作驱动（用户没表达"整组拖动"）。
-    state.multiSelectionIntentional = false;
+    state.session.multiSelectionIntentional = false;
     if (prevSelectedClipId && splitOriginals.has(prevSelectedClipId)) {
         const selectedIndex = argIds.indexOf(prevSelectedClipId);
-        state.selectedClipId =
+        state.session.selectedClipId =
             selectedIndex >= 0 && argIds.length === rightIds.length
                 ? rightIds[selectedIndex]
                 : rightIds[0];
@@ -331,12 +332,12 @@ export function applySplitSelection(
 }
 
 export function applyTimelineStatePreservingPlayhead(
-    state: SessionState,
+    state: SessionDrafts,
     timeline: TimelineState,
 ): void {
-    const playheadSec = state.playheadSec;
+    const playheadSec = state.session.playheadSec;
     applyTimelineState(state, timeline, { force: true });
-    state.playheadSec = Math.max(0, Number(playheadSec ?? 0) || 0);
+    state.session.playheadSec = Math.max(0, Number(playheadSec ?? 0) || 0);
 }
 
 // ── Take 乐观切换的回滚支持 ─────────────────────────────────────────────

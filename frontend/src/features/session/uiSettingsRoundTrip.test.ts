@@ -14,7 +14,6 @@ import { expect, test, vi } from "vitest";
 
 import type * as ApiModule from "../../services/api";
 import type { UiSettings } from "../../services/api/settings";
-import type { SessionState } from "./sessionSlice";
 
 const saved = vi.hoisted(() => ({ payloads: [] as Record<string, unknown>[] }));
 
@@ -32,14 +31,15 @@ vi.mock("../../services/api", async (importOriginal) => {
     };
 });
 
-import sessionReducer from "./sessionSlice";
 import { loadUiSettings, persistUiSettings } from "./thunks/runtimeThunks";
+import { reduceSession, type SessionFixture, rootStateOf } from "../../test/sessionFixture";
+import { appReducer } from "../../app/rootReducer";
 
 /** Runs `persistUiSettings` on a store holding `session` and returns what it saved. */
-async function persist(session?: SessionState): Promise<Record<string, unknown>> {
+async function persist(session?: SessionFixture): Promise<Record<string, unknown>> {
     const store = configureStore({
-        reducer: { session: sessionReducer },
-        preloadedState: session ? { session } : undefined,
+        reducer: appReducer,
+        preloadedState: session ? rootStateOf(session) : undefined,
     });
     saved.payloads.length = 0;
     await store.dispatch(persistUiSettings());
@@ -148,7 +148,7 @@ test("persisted UI settings load back unchanged", async () => {
     const input = { ...d, ...overrides(d) };
 
     // The backend hands back exactly what was saved, so the saved payload is the loaded one.
-    const loaded = sessionReducer(
+    const loaded = reduceSession(
         undefined,
         loadUiSettings.fulfilled(input as unknown as UiSettings, "req", undefined),
     );

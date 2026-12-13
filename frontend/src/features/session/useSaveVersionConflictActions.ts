@@ -7,7 +7,7 @@
  */
 import { useCallback } from "react";
 import type { AppDispatch } from "../../app/store";
-import { closeSaveVersionConflictDialog } from "./sessionSlice";
+import { closeSaveVersionConflictDialog } from "./slices/jobsSlice";
 import { saveProjectToPathRemote } from "./thunks/projectThunks";
 import { saveProjectAsWithFormat } from "./saveProjectCommands";
 import type { ProjectSaveFormat } from "../../services/api/project";

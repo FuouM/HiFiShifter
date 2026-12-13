@@ -14,18 +14,19 @@
 import { act, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { Provider } from "react-redux";
-import { combineReducers, configureStore } from "@reduxjs/toolkit";
+import { configureStore } from "@reduxjs/toolkit";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import sessionReducer, { setToolMode } from "../../../../features/session/sessionSlice";
+import { setToolMode } from "../../../../features/session/sessionSlice";
 import {
     resolveDragDirection,
     resolveDragDirectionTool,
 } from "../../../../features/session/dragDirection";
-import dockReducer from "../../../../features/dock/dockSlice";
 import { I18nProvider, useI18n } from "../../../../i18n/I18nProvider";
 import { useAppDispatch, useAppSelector } from "../../../../app/hooks";
 import { DragDirectionButton } from "./DragDirectionButton";
+import { sessionFixtureOf } from "../../../../test/sessionFixture";
+import { appReducer } from "../../../../app/rootReducer";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -38,7 +39,7 @@ let cycleKb: { key: string }[] = [{ key: "d" }];
 
 function buildStore() {
     return configureStore({
-        reducer: combineReducers({ session: sessionReducer, dock: dockReducer }),
+        reducer: appReducer,
         middleware: (getDefault) => getDefault({ serializableCheck: false, immutableCheck: false }),
     });
 }
@@ -155,33 +156,33 @@ test("自由：图标画自由、按钮熄灭（高亮只属于受限取值）",
 test("★ 左键循环三态：仅 Y → 自由 → 仅 X → 仅 Y，图标与 tooltip 一路跟随", async () => {
     await render();
     await click();
-    expect(store.getState().session.selectDragDirection).toBe("free");
+    expect(sessionFixtureOf(store.getState()).selectDragDirection).toBe("free");
     expect(iconDirection()).toBe("free");
     expect(button().getAttribute("aria-label")).toBe("Drag Direction: Free (D)");
     expect(button().getAttribute("aria-pressed")).toBeNull();
 
     await click();
-    expect(store.getState().session.selectDragDirection).toBe("x-only");
+    expect(sessionFixtureOf(store.getState()).selectDragDirection).toBe("x-only");
     expect(iconDirection()).toBe("x-only");
     expect(button().getAttribute("aria-label")).toBe("Drag Direction: X Only (D)");
     expect(button().getAttribute("aria-pressed")).toBe("true");
 
     await click();
-    expect(store.getState().session.selectDragDirection).toBe("y-only");
+    expect(sessionFixtureOf(store.getState()).selectDragDirection).toBe("y-only");
     expect(iconDirection()).toBe("y-only");
 
     // 左键从不弹菜单，也不改工具。
     expect(document.body.querySelector('[data-hs-context-menu="1"]')).toBeNull();
-    expect(store.getState().session.toolMode).toBe("select");
+    expect(sessionFixtureOf(store.getState()).toolMode).toBe("select");
 });
 
 test("绘制工具两态循环：自由 → 仅 X → 自由", async () => {
     await render("draw");
     await click();
-    expect(store.getState().session.drawDragDirection).toBe("x-only");
+    expect(sessionFixtureOf(store.getState()).drawDragDirection).toBe("x-only");
     expect(iconDirection()).toBe("x-only");
     await click();
-    expect(store.getState().session.drawDragDirection).toBe("free");
+    expect(sessionFixtureOf(store.getState()).drawDragDirection).toBe("free");
     expect(iconDirection()).toBe("free");
 });
 
@@ -211,14 +212,14 @@ test("右键菜单（绘制工具）：只有自由 / 仅 X —— 纵向约束�
 test("★ 选方向 = 立即生效：一步到位，图标与 tooltip 跟随、菜单关闭", async () => {
     await render();
     await pick(await openMenu(), "X Only");
-    expect(store.getState().session.selectDragDirection).toBe("x-only");
+    expect(sessionFixtureOf(store.getState()).selectDragDirection).toBe("x-only");
     expect(iconDirection()).toBe("x-only");
     expect(button().getAttribute("aria-label")).toBe("Drag Direction: X Only (D)");
     expect(document.body.querySelector('[data-hs-context-menu="1"]')).toBeNull();
 
     // 选「自由」也是同一条路径：它就是第三种取值，不是"关"。
     await pick(await openMenu(), "Free");
-    expect(store.getState().session.selectDragDirection).toBe("free");
+    expect(sessionFixtureOf(store.getState()).selectDragDirection).toBe("free");
     expect(iconDirection()).toBe("free");
 });
 

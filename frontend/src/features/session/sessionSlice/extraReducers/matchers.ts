@@ -24,9 +24,9 @@ import {
     importMultipleAudioFilesAtPosition,
 } from "../../thunks/importThunks";
 import type { ActionReducerMapBuilder } from "@reduxjs/toolkit";
-import type { SessionState } from "../types";
+import type { SessionDrafts } from "../../coordinator";
 
-export function registerMatchers(builder: ActionReducerMapBuilder<SessionState>) {
+export function registerMatchers(builder: ActionReducerMapBuilder<SessionDrafts>) {
     // ── 在途导入计数 ──────────────────────────────────────────────────
     // 【必须在所有 addCase 之后】RTK 要求 `addMatcher` 只能排在 `addCase`
     // 之后，提前调用会直接抛错。
@@ -54,8 +54,8 @@ export function registerMatchers(builder: ActionReducerMapBuilder<SessionState>)
     ];
     const isAudioImportStep = (action: { type?: string }, step: string) =>
         audioImportPrefixes.some((prefix) => action.type === `${prefix}/${step}`);
-    const settleImport = (state: SessionState) => {
-        state.importInFlight = Math.max(0, state.importInFlight - 1);
+    const settleImport = (state: SessionDrafts) => {
+        state.jobs.importInFlight = Math.max(0, state.jobs.importInFlight - 1);
     };
     // 宿主写入开始/结束都废弃旧刷新，覆盖键盘编辑（没有拖动锁）的同类竞态。
     builder
@@ -80,8 +80,8 @@ export function registerMatchers(builder: ActionReducerMapBuilder<SessionState>)
             ),
             (state, action) => {
                 if (!isPluginMode()) return;
-                state._pluginTimelineEpoch += 1;
-                state._pluginClipEditRequests[action.meta.requestId] = true;
+                state.session._pluginTimelineEpoch += 1;
+                state.session._pluginClipEditRequests[action.meta.requestId] = true;
             },
         )
         .addMatcher(
@@ -121,15 +121,15 @@ export function registerMatchers(builder: ActionReducerMapBuilder<SessionState>)
             ),
             (state, action) => {
                 if (!isPluginMode()) return;
-                delete state._pluginClipEditRequests[action.meta.requestId];
-                state._pluginTimelineEpoch += 1;
+                delete state.session._pluginClipEditRequests[action.meta.requestId];
+                state.session._pluginTimelineEpoch += 1;
             },
         );
     builder
         .addMatcher(
             (action: { type?: string }) => isAudioImportStep(action, "pending"),
-            (state: SessionState) => {
-                state.importInFlight += 1;
+            (state: SessionDrafts) => {
+                state.jobs.importInFlight += 1;
             },
         )
         .addMatcher(

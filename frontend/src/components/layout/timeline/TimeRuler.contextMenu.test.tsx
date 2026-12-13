@@ -13,10 +13,9 @@ import { createRoot, type Root } from "react-dom/client";
 import { Provider } from "react-redux";
 import { afterEach, beforeEach, expect, test } from "vitest";
 
-import keybindingsReducer from "../../../features/keybindings/keybindingsSlice";
-import sessionReducer from "../../../features/session/sessionSlice";
 import { I18nProvider } from "../../../i18n/I18nProvider";
 import { TimeRuler } from "./TimeRuler";
+import { appReducer } from "../../../app/rootReducer";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 class ResizeObserverStub {
@@ -43,7 +42,7 @@ afterEach(() => {
 /** 文案用恒等 `t`：断言直接对着 i18n 键，不依赖当前语言。 */
 function renderRuler(): void {
     const store = configureStore({
-        reducer: { session: sessionReducer, keybindings: keybindingsReducer },
+        reducer: appReducer,
     });
     act(() => {
         root.render(

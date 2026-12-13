@@ -16,10 +16,11 @@ import { createRoot, type Root } from "react-dom/client";
 import { Provider } from "react-redux";
 import { afterEach, beforeEach, expect, test } from "vitest";
 
-import sessionReducer, { setPlayheadTimePlacement } from "../../../features/session/sessionSlice";
+import { setPlayheadTimePlacement } from "../../../features/session/sessionSlice";
 import type { PlayheadTimePlacement } from "../../../features/session/playheadTimePlacement";
 import { I18nProvider } from "../../../i18n/I18nProvider";
 import { PlayheadTimeReadoutSlot } from "./PlayheadTimeReadoutSlot";
+import { appReducer } from "../../../app/rootReducer";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 class ResizeObserverStub {
@@ -46,7 +47,7 @@ afterEach(() => {
 type SlotName = "toolbar" | "statusBar" | "trackHeader";
 
 function renderSlots(placement: PlayheadTimePlacement, slots: SlotName[]): void {
-    const store = configureStore({ reducer: { session: sessionReducer } });
+    const store = configureStore({ reducer: appReducer });
     store.dispatch(setPlayheadTimePlacement(placement));
     act(() => {
         root.render(

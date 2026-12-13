@@ -2,7 +2,7 @@
  * Backend `clip_pitch_data` → per-clip MIDI curve in the session store.
  */
 import { useAppDispatch } from "../../app/hooks";
-import { setClipPitchData } from "../../features/session/sessionSlice";
+import { setClipPitchData } from "../../features/session/sessionActions";
 import { useHostEvent } from "./useHostEvent";
 
 /**

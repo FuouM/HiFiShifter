@@ -1,13 +1,10 @@
 import { test } from "vitest";
 
-import reducer, {
-    setAlwaysShowParamBlocks,
-    setSelectToolMode,
-    setToolMode,
-} from "./sessionSlice.ts";
+import { setAlwaysShowParamBlocks, setSelectToolMode, setToolMode } from "./sessionSlice.ts";
 import { loadUiSettings } from "./thunks/runtimeThunks.ts";
 import type { UiSettings } from "../../services/api/settings.ts";
 import type { ToolMode } from "./sessionTypes.ts";
+import { reduceSession } from "../../test/sessionFixture";
 
 /**
  * 参数编辑器的工具状态：
@@ -23,48 +20,48 @@ test("features/session/sessionSlice.toolMode.test.ts tool family state and hydra
         }
     }
 
-    const base = reducer(undefined, { type: "@@INIT" });
+    const base = reduceSession(undefined, { type: "@@INIT" });
     assertEqual(base.toolMode, "draw", "初始工具族是绘制");
     assertEqual(base.selectToolMode, "range", "初始选择子模式是 range");
     assertEqual(base.drawToolMode, "draw", "初始绘制工具是绘制");
 
     // ── 切换绘制族成员：只改当前工具与绘制记忆 ──
     for (const mode of ["draw", "line", "vibrato"] as const) {
-        const next = reducer(base, setToolMode(mode));
+        const next = reduceSession(base, setToolMode(mode));
         assertEqual(next.toolMode, mode, `${mode}：toolMode`);
         assertEqual(next.selectToolMode, "range", `${mode}：不污染选择子模式`);
         assertEqual(next.drawToolMode, mode, `${mode}：记住绘制工具`);
     }
 
     // ── 切到选择族：只改族，不改"上次用的绘制工具" ──
-    const toVibrato = reducer(base, setToolMode("vibrato"));
-    const toSelect = reducer(toVibrato, setToolMode("select"));
+    const toVibrato = reduceSession(base, setToolMode("vibrato"));
+    const toSelect = reduceSession(toVibrato, setToolMode("select"));
     assertEqual(toSelect.toolMode, "select", "选择族：toolMode");
     assertEqual(toSelect.selectToolMode, "range", "选择族：保留 range");
     assertEqual(toSelect.drawToolMode, "vibrato", "选择族：保留上次绘制工具（供 Tab 回跳）");
 
     // ── 设置选择族子模式：只写工具身份，不写任何设置 ──
-    const toBlock = reducer(toSelect, setSelectToolMode("block"));
+    const toBlock = reduceSession(toSelect, setSelectToolMode("block"));
     assertEqual(toBlock.toolMode, "select", "块选择：toolMode 仍是 select");
     assertEqual(toBlock.selectToolMode, "block", "块选择：子模式");
     assertEqual(toBlock.alwaysShowParamBlocks, false, "块选择：不代写「永远显示参数块」设置");
 
     // ── 关掉常显设置：选择子模式不受影响（工具与设置是两根轴）──
-    const off = reducer(toBlock, setAlwaysShowParamBlocks(false));
+    const off = reduceSession(toBlock, setAlwaysShowParamBlocks(false));
     assertEqual(off.alwaysShowParamBlocks, false, "关闭常显：设置值");
     assertEqual(off.selectToolMode, "block", "关闭常显：块子模式保持不变");
-    const on = reducer(toSelect, setAlwaysShowParamBlocks(true));
+    const on = reduceSession(toSelect, setAlwaysShowParamBlocks(true));
     assertEqual(on.alwaysShowParamBlocks, true, "开启常显：设置值");
     assertEqual(on.selectToolMode, "range", "开启常显：不改选择子模式");
 
     // ── 从绘制族切到 block：可见性由派生得到，设置仍然不动 ──
-    const fromDraw = reducer(toVibrato, setSelectToolMode("block"));
+    const fromDraw = reduceSession(toVibrato, setSelectToolMode("block"));
     assertEqual(fromDraw.toolMode, "select", "从绘制族进入块选择：选择族");
     assertEqual(fromDraw.alwaysShowParamBlocks, false, "从绘制族进入块选择：不写常显设置");
 
     // ── 水合：工具族与选择子模式分别读取、各自白名单校验 ──
     const hydrate = (paramEditorTool: unknown, paramEditorSelectionMode?: unknown) =>
-        reducer(
+        reduceSession(
             base,
             loadUiSettings.fulfilled(
                 { paramEditorTool, paramEditorSelectionMode } as UiSettings,
@@ -95,7 +92,7 @@ test("features/session/sessionSlice.toolMode.test.ts tool family state and hydra
     assertEqual(unknownSelection.alwaysShowParamBlocks, false, "未知选择子模式不打开常显");
 
     // ── 水合常显设置：只有显式给出才写 ──
-    const hydratedAlwaysShow = reducer(
+    const hydratedAlwaysShow = reduceSession(
         base,
         loadUiSettings.fulfilled({ alwaysShowParamBlocks: true } as UiSettings, "req", undefined),
     );
@@ -121,11 +118,11 @@ test("features/session/sessionSlice.toolMode.test.ts tool family state and hydra
  * 那个工具的选择就无法在重启后恢复，且不会有任何报错。
  */
 test("features/session/sessionSlice.toolMode.test.ts every tool survives a round trip", () => {
-    const base = reducer(undefined, { type: "@@INIT" });
+    const base = reduceSession(undefined, { type: "@@INIT" });
     const all: ToolMode[] = ["select", "draw", "line", "vibrato"];
     for (const mode of all) {
-        const persisted = reducer(base, setToolMode(mode));
-        const restored = reducer(
+        const persisted = reduceSession(base, setToolMode(mode));
+        const restored = reduceSession(
             base,
             loadUiSettings.fulfilled(
                 {
@@ -141,8 +138,8 @@ test("features/session/sessionSlice.toolMode.test.ts every tool survives a round
         }
     }
 
-    const block = reducer(base, setSelectToolMode("block"));
-    const restoredBlock = reducer(
+    const block = reduceSession(base, setSelectToolMode("block"));
+    const restoredBlock = reduceSession(
         base,
         loadUiSettings.fulfilled(
             {

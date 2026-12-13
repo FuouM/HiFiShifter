@@ -20,8 +20,7 @@ import { createRoot } from "react-dom/client";
 import { Provider } from "react-redux";
 import { afterAll, afterEach, expect, test } from "vitest";
 
-import keybindingsReducer from "./keybindingsSlice";
-import sessionReducer, { setToolMode } from "../session/sessionSlice";
+import { setToolMode } from "../session/sessionSlice";
 import { useKeybindings } from "./useKeybindings";
 import type { ActionId } from "./types";
 import { createPluginHost, type WebViewMessagePort } from "../../services/pluginHost";
@@ -30,6 +29,7 @@ import {
     resetActiveSurfaceForTests,
     setActiveSurfaceExplicit,
 } from "../uiFocus/focusSurface";
+import { appReducer } from "../../app/rootReducer";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -38,7 +38,7 @@ const disposeFocusSurface = installFocusSurfaceTracking();
 
 function createTestStore() {
     return configureStore({
-        reducer: { keybindings: keybindingsReducer, session: sessionReducer },
+        reducer: appReducer,
     });
 }
 

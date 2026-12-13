@@ -1,6 +1,5 @@
 import { test } from "vitest";
-
-import reducer from "./sessionSlice.ts";
+import { reduceSession } from "../../test/sessionFixture";
 
 test("features/session/sessionSlice.formantToolWindow.test.ts scripted checks", async () => {
     function assertEqual(actual: unknown, expected: unknown, label: string): void {
@@ -11,9 +10,9 @@ test("features/session/sessionSlice.formantToolWindow.test.ts scripted checks", 
         }
     }
 
-    const baseState = reducer(undefined, { type: "@@INIT" });
+    const baseState = reduceSession(undefined, { type: "@@INIT" });
 
-    const opened = reducer(baseState, {
+    const opened = reduceSession(baseState, {
         type: "session/openClipFormantToolWindow",
         payload: {
             clipId: "clip-a",
@@ -33,7 +32,7 @@ test("features/session/sessionSlice.formantToolWindow.test.ts scripted checks", 
         "opens formant tool window at anchor position",
     );
 
-    const moved = reducer(opened, {
+    const moved = reduceSession(opened, {
         type: "session/setClipFormantToolWindowPosition",
         payload: { x: 420, y: 260 },
     });
@@ -50,7 +49,7 @@ test("features/session/sessionSlice.formantToolWindow.test.ts scripted checks", 
         "moving tool window updates shared position",
     );
 
-    const switched = reducer(moved, {
+    const switched = reduceSession(moved, {
         type: "session/openClipFormantToolWindow",
         payload: {
             clipId: "clip-b",
@@ -62,7 +61,7 @@ test("features/session/sessionSlice.formantToolWindow.test.ts scripted checks", 
     assertEqual(switched.clipFormantToolWindow.x, 420, "keeps shared x after moving");
     assertEqual(switched.clipFormantToolWindow.y, 260, "keeps shared y after moving");
 
-    const closed = reducer(switched, {
+    const closed = reduceSession(switched, {
         type: "session/closeClipFormantToolWindow",
     });
 

@@ -7,32 +7,36 @@
  */
 import { expect, test } from "vitest";
 
-import reducer, { setRippleScope, toggleRippleEnabled } from "./sessionSlice.ts";
+import { setRippleScope, toggleRippleEnabled } from "./sessionSlice.ts";
 import { loadUiSettings } from "./thunks/runtimeThunks.ts";
 import type { UiSettings } from "../../services/api/settings.ts";
+import { reduceSession } from "../../test/sessionFixture";
 
 test("ripple: 初始值、写入白名单、两根轴正交", () => {
-    const base = reducer(undefined, { type: "@@INIT" });
+    const base = reduceSession(undefined, { type: "@@INIT" });
     expect(base.rippleEnabled).toBe(false);
     expect(base.rippleScope).toBe("track");
 
     // 方向写入白名单：非法值静默忽略。
-    expect(reducer(base, setRippleScope("all")).rippleScope).toBe("all");
-    expect(reducer(base, setRippleScope("off" as never)).rippleScope).toBe("track");
+    expect(reduceSession(base, setRippleScope("all")).rippleScope).toBe("all");
+    expect(reduceSession(base, setRippleScope("off" as never)).rippleScope).toBe("track");
 
     // 开关不碰方向，方向不碰开关。
-    const on = reducer(base, toggleRippleEnabled());
+    const on = reduceSession(base, toggleRippleEnabled());
     expect(on.rippleEnabled).toBe(true);
     expect(on.rippleScope).toBe("track");
-    const allButOff = reducer(reducer(on, setRippleScope("all")), toggleRippleEnabled());
+    const allButOff = reduceSession(
+        reduceSession(on, setRippleScope("all")),
+        toggleRippleEnabled(),
+    );
     expect(allButOff.rippleEnabled).toBe(false);
     expect(allButOff.rippleScope).toBe("all");
 });
 
 test("ripple: 水合认新字段，也认旧的三值编码", () => {
-    const base = reducer(undefined, { type: "@@INIT" });
+    const base = reduceSession(undefined, { type: "@@INIT" });
     const hydrate = (settings: UiSettings) =>
-        reducer(base, loadUiSettings.fulfilled(settings, "req", undefined));
+        reduceSession(base, loadUiSettings.fulfilled(settings, "req", undefined));
 
     // 新配置：开关与方向各取各的，关闭时方向仍然记得。
     const modern = hydrate({ rippleEnabled: false, rippleMode: "all" } as UiSettings);

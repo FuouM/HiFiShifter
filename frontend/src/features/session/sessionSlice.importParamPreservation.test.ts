@@ -10,9 +10,9 @@
  */
 import { test } from "vitest";
 
-import reducer from "./sessionSlice.ts";
 import { importAudioAtPosition } from "./thunks/importThunks.ts";
 import type { TimelineResult } from "../../types/api";
+import { reduceSession, type SessionFixture } from "../../test/sessionFixture";
 
 test("导入新 Clip 不夺取参数编辑器锚点、不清空既有曲线", () => {
     function assertEqual(actual: unknown, expected: unknown, label: string): void {
@@ -24,7 +24,7 @@ test("导入新 Clip 不夺取参数编辑器锚点、不清空既有曲线", ()
     }
 
     const base = {
-        ...reducer(undefined, { type: "@@INIT" }),
+        ...reduceSession(undefined, { type: "@@INIT" }),
         paramsEpoch: 11,
         editParam: "pitch",
         selectedTrackId: "root-a",
@@ -80,7 +80,7 @@ test("导入新 Clip 不夺取参数编辑器锚点、不清空既有曲线", ()
                 framePeriodMs: 5,
             },
         },
-    } as unknown as ReturnType<typeof reducer>;
+    } as unknown as SessionFixture;
 
     const incomingTimeline = {
         ok: true,
@@ -154,7 +154,7 @@ test("导入新 Clip 不夺取参数编辑器锚点、不清空既有曲线", ()
         ],
     } as unknown as TimelineResult;
 
-    const next = reducer(
+    const next = reduceSession(
         base,
         importAudioAtPosition.fulfilled(
             {

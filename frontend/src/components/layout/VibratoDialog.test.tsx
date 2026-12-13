@@ -22,17 +22,18 @@ import { Provider } from "react-redux";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import keybindingsReducer from "../../features/keybindings/keybindingsSlice";
-import sessionReducer, {
+import {
     setActiveVibratoPreset,
     upsertVibratoPreset,
-} from "../../features/session/sessionSlice";
+} from "../../features/session/slices/presetsSlice";
 import { sanitizeVibratoPreset } from "../../features/vibrato/vibratoPresets";
 import { SYSTEM_VIBRATO_PRESETS } from "../../features/vibrato/systemPresets";
 import type { VibratoPreset } from "../../features/vibrato/vibratoTypes";
 import { I18nProvider } from "../../i18n/I18nProvider";
 import { AppThemeProvider } from "../../theme/AppThemeProvider";
 import { VibratoDialog } from "./VibratoDialog";
+import { sessionFixtureOf } from "../../test/sessionFixture";
+import { appReducer } from "../../app/rootReducer";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -87,7 +88,7 @@ async function mountDialog(
     options: MountOptions = {},
 ) {
     const store = configureStore({
-        reducer: { session: sessionReducer, keybindings: keybindingsReducer },
+        reducer: appReducer,
     });
     prepare?.(store);
     const target = options.applyTarget;
@@ -180,7 +181,7 @@ function presetListViewport(): HTMLElement {
 
 /** 库里当前的自定义预设（不含系统预设 —— 它们不在 store 里）。 */
 function userPresets(store: Awaited<ReturnType<typeof mountDialog>>) {
-    return store.getState().session.vibratoPresets;
+    return sessionFixtureOf(store.getState()).vibratoPresets;
 }
 
 /**
@@ -401,7 +402,7 @@ test("参数表单里的并排控件行都允许换行（源码级约束）", ()
 test("导入：选中的文件经净化入库，列表出现新预设，反馈可见", async () => {
     const store = await mountDialog();
 
-    const before = store.getState().session.vibratoPresets.length;
+    const before = sessionFixtureOf(store.getState()).vibratoPresets.length;
     const input = document.querySelector<HTMLInputElement>('input[type="file"]');
     expect(input, "隐藏文件输入应已挂载").toBeTruthy();
 
@@ -425,7 +426,7 @@ test("导入：选中的文件经净化入库，列表出现新预设，反馈�
         await Promise.resolve();
     });
 
-    const after = store.getState().session.vibratoPresets;
+    const after = sessionFixtureOf(store.getState()).vibratoPresets;
     expect(after.length).toBe(before + 1);
     const added = after[after.length - 1];
     // 文件里的 builtin. id 被重写为用户 id —— 否则 upsert 拒收、静默丢条目。
@@ -556,7 +557,7 @@ test("摆放方式就地改：写进设置，且不进预设载荷", async () =>
         native!.dispatchEvent(new Event("change", { bubbles: true }));
     });
 
-    expect(store.getState().session.vibratoBaseline, "应当写进设置").toBe("holdStart");
+    expect(sessionFixtureOf(store.getState()).vibratoBaseline, "应当写进设置").toBe("holdStart");
     expect(trigger.textContent, "选完立刻回显").toContain("Hold start");
 
     await clickButton("Apply");
@@ -921,7 +922,9 @@ test("切换预设时把未保存的改动写回库（编辑途中可换预设�
     });
 
     // 改动已写回库，而不是被丢弃。
-    const saved = store.getState().session.vibratoPresets.find((p) => p.id === "custom_edit");
+    const saved = sessionFixtureOf(store.getState()).vibratoPresets.find(
+        (p) => p.id === "custom_edit",
+    );
     expect(saved?.cycle.kind).toBe("table");
 });
 
@@ -991,7 +994,9 @@ test("右键拖拽整体旋转手绘曲线，落地仍是 table 波形", async (
         straightRow!.click();
     });
 
-    const saved = store.getState().session.vibratoPresets.find((p) => p.id === "custom_rotate");
+    const saved = sessionFixtureOf(store.getState()).vibratoPresets.find(
+        (p) => p.id === "custom_rotate",
+    );
     expect(saved?.cycle.kind).toBe("table");
     const table = (saved!.cycle as { kind: "table"; table: number[] }).table;
     expect(table.length).toBe(64);
@@ -1083,7 +1088,9 @@ test("预设行有启用 / 停用按钮，点击写进停用名单", async () =>
     });
 
     // 出厂顺序首位是「直线」。
-    expect(store.getState().session.disabledVibratoPresetIds).toEqual(["builtin.straight"]);
+    expect(sessionFixtureOf(store.getState()).disabledVibratoPresetIds).toEqual([
+        "builtin.straight",
+    ]);
 });
 
 /*
@@ -1142,7 +1149,9 @@ test("右键预设行打开上下文菜单", async () => {
     await act(async () => {
         menuDisable!.click();
     });
-    expect(store.getState().session.disabledVibratoPresetIds).toContain("builtin.straight");
+    expect(sessionFixtureOf(store.getState()).disabledVibratoPresetIds).toContain(
+        "builtin.straight",
+    );
 });
 
 /*
@@ -1188,7 +1197,7 @@ test("拖拽用户预设行可以调整顺序", async () => {
         store.dispatch(upsertVibratoPreset(b));
         store.dispatch(setActiveVibratoPreset(a.id));
     });
-    expect(store.getState().session.vibratoPresets.map((preset) => preset.id)).toEqual([
+    expect(sessionFixtureOf(store.getState()).vibratoPresets.map((preset) => preset.id)).toEqual([
         "custom_drag_a",
         "custom_drag_b",
     ]);
@@ -1209,7 +1218,7 @@ test("拖拽用户预设行可以调整顺序", async () => {
         window.dispatchEvent(new PointerEvent("pointerup", { clientY: 40 }));
     });
 
-    expect(store.getState().session.vibratoPresets.map((preset) => preset.id)).toEqual([
+    expect(sessionFixtureOf(store.getState()).vibratoPresets.map((preset) => preset.id)).toEqual([
         "custom_drag_b",
         "custom_drag_a",
     ]);
@@ -1305,7 +1314,7 @@ test("拖到列表下缘会自动滚动", async () => {
  */
 test("拖拽系统预设行可以调整顺序", async () => {
     const store = await mountDialog();
-    expect(store.getState().session.builtinVibratoPresetOrder).toEqual([]);
+    expect(sessionFixtureOf(store.getState()).builtinVibratoPresetOrder).toEqual([]);
 
     const row = document.querySelector<HTMLElement>('[data-preset-row="builtin.straight"]');
     expect(row, "系统预设行应已渲染").toBeTruthy();
@@ -1324,7 +1333,7 @@ test("拖拽系统预设行可以调整顺序", async () => {
     });
 
     // jsdom 没有排版：所有行中线都是 0，"向下拖"必然落到末尾。
-    const order = store.getState().session.builtinVibratoPresetOrder;
+    const order = sessionFixtureOf(store.getState()).builtinVibratoPresetOrder;
     expect(order).toHaveLength(12);
     expect(order).toContain("builtin.straight");
     expect(order[order.length - 1]).toBe("builtin.straight");
@@ -1365,8 +1374,9 @@ test("有未保存改动时切换预设：改动写回库，且选中确实切�
 
     // 改动已写回库。
     expect(
-        store.getState().session.vibratoPresets.find((preset) => preset.id === "custom_sw_a")?.cycle
-            .kind,
+        sessionFixtureOf(store.getState()).vibratoPresets.find(
+            (preset) => preset.id === "custom_sw_a",
+        )?.cycle.kind,
     ).toBe("table");
 
     // 选中的确实是 B，而不是被播种逻辑弹回 A。
@@ -1455,7 +1465,9 @@ test("右键菜单重命名：输入框覆盖在名字上，Enter 提交", async
     });
 
     expect(
-        store.getState().session.vibratoPresets.find((preset) => preset.id === "custom_rn")?.name,
+        sessionFixtureOf(store.getState()).vibratoPresets.find(
+            (preset) => preset.id === "custom_rn",
+        )?.name,
     ).toBe("New Name");
     expect(document.querySelector('input[aria-label="Rename"]')).toBeNull();
 });
@@ -1494,7 +1506,9 @@ test("右键菜单重命名：Esc 取消，名字不变", async () => {
 
     expect(document.querySelector('input[aria-label="Rename"]')).toBeNull();
     expect(
-        store.getState().session.vibratoPresets.find((preset) => preset.id === "custom_rn2")?.name,
+        sessionFixtureOf(store.getState()).vibratoPresets.find(
+            (preset) => preset.id === "custom_rn2",
+        )?.name,
     ).toBe("Keep Me");
 });
 
@@ -1517,7 +1531,7 @@ test("复制为自定义：按显示名预填编号，且不会叠成「2 2」",
         duplicateButton()!.click();
     });
     // 窗口打开时编辑的是**活动预设**，而出厂默认是「自然」。
-    expect(store.getState().session.vibratoPresets.map((preset) => preset.name)).toEqual([
+    expect(sessionFixtureOf(store.getState()).vibratoPresets.map((preset) => preset.name)).toEqual([
         "Natural 2",
     ]);
 
@@ -1525,7 +1539,7 @@ test("复制为自定义：按显示名预填编号，且不会叠成「2 2」",
     await act(async () => {
         duplicateButton()!.click();
     });
-    expect(store.getState().session.vibratoPresets.map((preset) => preset.name)).toEqual([
+    expect(sessionFixtureOf(store.getState()).vibratoPresets.map((preset) => preset.name)).toEqual([
         "Natural 2",
         "Natural 3",
     ]);
@@ -1691,7 +1705,7 @@ test("删除正在编辑的预设：草稿切到迁移后的预设", async () =>
         deleteButtons().at(-1)!.click();
     });
 
-    expect(store.getState().session.vibratoPresets.map((preset) => preset.id)).toEqual([
+    expect(sessionFixtureOf(store.getState()).vibratoPresets.map((preset) => preset.id)).toEqual([
         "custom_del_a",
     ]);
 
@@ -1819,9 +1833,9 @@ test("应用：把（含未保存微调的）完整草稿交给编辑管线、�
     expect(onApply.mock.calls[0][0].id).toBe("custom_apply");
     expect(onApply.mock.calls[0][0].depthCents, "本地微调必须传过去").toBe(77);
     expect(onOpenChange, "应用之后应当请求关闭窗口").toHaveBeenCalledWith(false);
-    const stored = store
-        .getState()
-        .session.vibratoPresets.find((preset) => preset.id === "custom_apply");
+    const stored = sessionFixtureOf(store.getState()).vibratoPresets.find(
+        (preset) => preset.id === "custom_apply",
+    );
     expect(stored?.depthCents, "应用不该顺手改库").toBe(40);
 });
 
@@ -1996,7 +2010,7 @@ test("编辑系统预设：立刻生成自定义副本并跳过去，且不打�
     const store = await mountDialog();
     // 出厂默认的活动预设是「自然」，它是一条**系统**预设：库里本来什么都没有。
     expect(userPresets(store)).toHaveLength(0);
-    expect(store.getState().session.activeVibratoPresetId).toBe("builtin.natural");
+    expect(sessionFixtureOf(store.getState()).activeVibratoPresetId).toBe("builtin.natural");
     const viewport = presetListViewport();
 
     await typeNumber("Depth", 77);
@@ -2017,7 +2031,7 @@ test("编辑系统预设：立刻生成自定义副本并跳过去，且不打�
     ).toBe("77");
 
     // 活动预设不动：副本只是"让你看得见"，要不要用它由用户决定。
-    expect(store.getState().session.activeVibratoPresetId).toBe("builtin.natural");
+    expect(sessionFixtureOf(store.getState()).activeVibratoPresetId).toBe("builtin.natural");
 
     // 副本在列表末尾，要滚过去 —— 这是替代提示语的"看得见"。
     expect(viewport.scrollTop, "新副本应滚入视野").toBe(SCROLL_HEIGHT);
@@ -2087,7 +2101,7 @@ test("编辑系统预设后再切换预设：不会再多出一份副本", async
  */
 test("设为当前使用：列表行的圆点与编辑器顶部的按钮都能一键切换", async () => {
     const store = await mountDialog();
-    const activeId = () => store.getState().session.activeVibratoPresetId;
+    const activeId = () => sessionFixtureOf(store.getState()).activeVibratoPresetId;
     // 出厂默认的活动预设是「自然」。
     expect(activeId()).toBe("builtin.natural");
 

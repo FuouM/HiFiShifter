@@ -1,14 +1,9 @@
 // Session 同步 reducers。拆自 sessionSlice，按原顺序汇总。
 import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
 import { isPluginMode } from "../../services/hostCapabilities";
-import {
-    beginGestureReducer,
-    endGestureReducer,
-    flushDeferredSnapshot,
-} from "./sessionSlice/gestureReducers";
-import { beginGestureSession, endGestureSession } from "./gestureSession";
-import type { HistoryRecordSummary, TimelineState } from "../../types/api";
-import type { PendingImportRecord } from "./sessionSlice/types";
+import { beginGestureReducer } from "./sessionSlice/gestureReducers";
+import { beginGestureSession } from "./gestureSession";
+import type { HistoryRecordSummary } from "../../types/api";
 import type {
     ClipFormantAnalysisState,
     EditParam,
@@ -55,32 +50,12 @@ import {
     nextPanAxisDirection,
     resolvePanAxisDirection,
 } from "../../components/layout/pianoRoll/paramPan";
-import type { CustomScalePreset } from "../../utils/customScales";
-import { sanitizeCustomScalePreset } from "../../utils/customScales";
-import {
-    MAX_VIBRATO_PRESETS,
-    isBuiltinVibratoPresetId,
-    sanitizeVibratoPreset,
-} from "../../features/vibrato/vibratoPresets";
-import {
-    activeIdAfterRemoval,
-    cycleVibratoPresetId,
-    effectiveBuiltinPresetOrder,
-    enabledVibratoPresets,
-    reorderBuiltinPresetIds,
-    reorderUserVibratoPresets,
-    resolveVibratoPresets,
-} from "../../features/vibrato/vibratoPresetList";
-import { SYSTEM_VIBRATO_PRESETS } from "../../features/vibrato/systemPresets";
-import type { BaselineMode, VibratoPreset } from "../../features/vibrato/vibratoTypes";
 import type { TempoMap } from "../../utils/tempoMap";
 import { clampDenominator, normalizeTempoMap } from "../../utils/tempoMap";
 import { markProjectDirty } from "./sessionDirtyState";
 import type { ClipColor, StretchAlgorithmOption } from "./sessionSlice/types";
 import type { ProjectSaveFormat } from "../../services/api/project";
-import { resolveTrackIdForClipSelection } from "./selectionFocus";
 import { applyHistoryDepths } from "./sessionSlice/history";
-import { applyTimelineState } from "./sessionSlice/helpersTimeline";
 import { intentPlayheadSec } from "./sessionSlice/playheadIntent";
 import {
     applyAlwaysShowParamBlocks,
@@ -92,21 +67,10 @@ import {
 } from "./sessionSlice/settings";
 import { clamp, normalizeClipColor } from "./sessionSlice/helpersCore";
 import { applyHostFadeAxesPreviewToClip } from "./fadeAxesPreview";
-import { getClipRateMultiplier, updateActiveTakeFromFlat } from "./sessionSlice/helpersTakes";
 import { initialState } from "./sessionSlice/initialState";
-import { applyClipSyllableAnalysisReducer } from "./sessionSlice/syllableMetadata";
 import { setAutoScrollModeReducer, toggleAutoScrollReducer } from "./sessionSlice/autoScroll";
 import { setRippleScopeReducer, toggleRippleEnabledReducer } from "./sessionSlice/ripple";
 import { cycleDragDirectionReducer, setDragDirectionReducer } from "./sessionSlice/dragDirection";
-import { registerRuntime } from "./sessionSlice/extraReducers/runtime";
-import { registerAudio } from "./sessionSlice/extraReducers/audio";
-import { registerTransport } from "./sessionSlice/extraReducers/transport";
-import { registerHistory } from "./sessionSlice/extraReducers/history";
-import { registerProject } from "./sessionSlice/extraReducers/project";
-import { registerTimelineEdits } from "./sessionSlice/extraReducers/timelineEdits";
-import { registerClipState } from "./sessionSlice/extraReducers/clipState";
-import { registerTrack } from "./sessionSlice/extraReducers/track";
-import { registerMatchers } from "./sessionSlice/extraReducers/matchers";
 export { rejectedMessage } from "./sessionSlice/helpersCore";
 export type { FadeCurveType } from "./sessionTypes";
 export type {
@@ -242,7 +206,6 @@ const sessionSlice = createSlice({
     initialState: () =>
         isPluginMode() ? { ...initialState, tracks: [], selectedTrackId: null } : initialState,
     reducers: {
-        applyClipSyllableAnalysis: applyClipSyllableAnalysisReducer,
         /**
          * 标记连续交互开始（拖动/滑动等）。
          * 在交互期间，连续操作类 thunk 的 fulfilled handler 会跳过 applyTimelineState()。
@@ -256,24 +219,10 @@ const sessionSlice = createSlice({
             beginGestureSession(state, { kind: "interaction" }, state.timelineRevision);
         },
         /**
-         * 标记连续交互结束。计数器归零后恢复正常的后端状态同步。
-         */
-        endInteraction(state) {
-            state._interactionLockCount = Math.max(0, state._interactionLockCount - 1);
-            if (isPluginMode()) state._pluginTimelineEpoch += 1;
-            const deferred = endGestureSession(state);
-            if (deferred) {
-                // 交互锁已归零，此时落地不再被手势会话挡住。
-                flushDeferredSnapshot(state, deferred);
-            }
-        },
-        /**
          * 开始一次手势会话（任意画布）。参数编辑器用它声明「正在画参数线」，
          * 从而让 `applyTimelineState` 在笔画期间不落地任何后端快照。
          */
         beginGesture: beginGestureReducer,
-        /** 结束一次手势会话；深度归零时落地被推迟的最新快照。 */
-        endGesture: endGestureReducer,
         /** 乐观更新轨道名称（立即反映到 UI，不等后端响应） */
         setTrackName(state, action: PayloadAction<{ trackId: string; name: string }>) {
             const track = state.tracks.find((entry) => entry.id === action.payload.trackId);
@@ -315,59 +264,9 @@ const sessionSlice = createSlice({
                 }));
             }
         },
-        /**
-         * 记下一条「item 已建成、等宿主交付音频」的导入。
-         *
-         * 【为什么按 item 去重】回执可能被重投（视图重连、媒体文档重开）；同一个 item
-         * 记两次会让「导入后规格化」执行两遍，用户看到的是增益被叠了两次。
-         */
-        importPendingAdded(state, action: PayloadAction<PendingImportRecord>) {
-            const index = state.pendingImports.findIndex(
-                (entry) => entry.item === action.payload.item,
-            );
-            if (index >= 0) state.pendingImports[index] = action.payload;
-            else state.pendingImports.push(action.payload);
-            state.status = "Import waiting for the host";
-        },
-        /** 宿主终于认领了它：清掉待定记录（此刻 clip 已经能解析出真 clip id）。 */
-        importReady(state, action: PayloadAction<{ item?: string; clipId?: string }>) {
-            if (!action.payload.item) {
-                state.pendingImports = [];
-                return;
-            }
-            state.pendingImports = state.pendingImports.filter(
-                (entry) => entry.item !== action.payload.item,
-            );
-            state.status = "Import done";
-        },
-        /**
-         * 等太久（60 s）：升级成错误条。
-         *
-         * 【为什么不删记录、不删占位】宿主的 Item 是既成事实，插件没有资格替它撤回；
-         * 能做的只有把「音频没来」这件事说出来，让用户去宿主里重做一次编辑或撤销。
-         */
-        importStalled(state, _action: PayloadAction<{ item?: string }>) {
-            state.error = "import_audio_stalled";
-        },
 
         markProjectEdited(state) {
             markProjectDirty(state.project);
-        },
-        checkpointHistory(state) {
-            // 撤销/重做由后端权威管理（undo_timeline / redo_timeline 返回完整
-            // 时间线快照）。前端不再维护平行的快照栈——旧实现的本检查点与
-            // 后端检查点在深度与内容上都可能错位，撤销时会先乐观渲染出任意
-            // 旧状态、再被后端快照纠正，造成轨道视图闪屏。此 action 现在
-            // 仅负责：1) 标记工程已修改；2) 递增 paramsEpoch 让参数编辑器
-            // 重新取数（如 shiftParam 系列直接写曲线后的刷新）。
-            markProjectDirty(state.project);
-            state.paramsEpoch = (Number(state.paramsEpoch) || 0) + 1;
-        },
-        /** 供录音等后端直接导入时间轴的命令同步完整快照。 */
-        applyTimelinePayload(state, action: PayloadAction<TimelineState>) {
-            if (isPluginMode()) state._pluginTimelineEpoch += 1;
-            // 后端直接导入的权威快照（如录音导入）：采纳其后端播放头。
-            applyTimelineState(state, action.payload, { force: true, adoptPlayhead: true });
         },
         bumpParamsEpoch(state) {
             state.paramsEpoch = (Number(state.paramsEpoch) || 0) + 1;
@@ -514,119 +413,6 @@ const sessionSlice = createSlice({
         },
         toggleTempoMapVisible(state) {
             state.tempoMapVisible = !state.tempoMapVisible;
-        },
-        upsertCustomScalePreset(state, action: PayloadAction<CustomScalePreset>) {
-            const incoming = sanitizeCustomScalePreset(action.payload);
-            const idx = state.customScalePresets.findIndex((preset) => preset.id === incoming.id);
-            if (idx >= 0) {
-                state.customScalePresets[idx] = incoming;
-            } else {
-                state.customScalePresets.push(incoming);
-            }
-        },
-        removeCustomScalePreset(state, action: PayloadAction<string>) {
-            const presetId = action.payload;
-            state.customScalePresets = state.customScalePresets.filter(
-                (preset) => preset.id !== presetId,
-            );
-        },
-        /** 新增或覆盖一个用户颤音预设（按 id 匹配）。 */
-        upsertVibratoPreset(state, action: PayloadAction<VibratoPreset>) {
-            const incoming = sanitizeVibratoPreset(action.payload);
-            // 系统预设只能来自代码；混进用户列表会让"只读"失效。
-            if (isBuiltinVibratoPresetId(incoming.id)) return;
-            const idx = state.vibratoPresets.findIndex((preset) => preset.id === incoming.id);
-            if (idx >= 0) {
-                state.vibratoPresets[idx] = incoming;
-                return;
-            }
-            if (state.vibratoPresets.length >= MAX_VIBRATO_PRESETS) return;
-            state.vibratoPresets.push(incoming);
-        },
-        /**
-         * 删除一个用户颤音预设，并把活动 id 迁移到一个仍然存在的预设上。
-         *
-         * 【为什么在这里迁移】活动 id 指向被删的预设会让"当前预设"悬空。迁移
-         * 规则收在 `activeIdAfterRemoval` 里（纯函数、可单测），与预设编辑器
-         * 各自维护一份相比不会漂移。
-         */
-        removeVibratoPreset(state, action: PayloadAction<string>) {
-            const presetId = action.payload;
-            const all = [...SYSTEM_VIBRATO_PRESETS, ...state.vibratoPresets];
-            state.vibratoPresets = state.vibratoPresets.filter((preset) => preset.id !== presetId);
-            state.activeVibratoPresetId = activeIdAfterRemoval(
-                all,
-                state.activeVibratoPresetId,
-                presetId,
-            );
-            // 顺手把停用名单里的这条清掉：id 是随机生成的，留着不会误伤别的预设，
-            // 但会让持久化的名单随着"建了又删"一直变长。
-            state.disabledVibratoPresetIds = state.disabledVibratoPresetIds.filter(
-                (id) => id !== presetId,
-            );
-        },
-        /** 移动用户颤音预设的位置（仅用户段内部）。 */
-        reorderVibratoPreset(state, action: PayloadAction<{ id: string; toIndex: number }>) {
-            state.vibratoPresets = reorderUserVibratoPresets(
-                state.vibratoPresets,
-                action.payload.id,
-                action.payload.toIndex,
-            );
-        },
-        /**
-         * 移动**系统预设**的位置。
-         *
-         * 顺序以 id 列表持久化：先取当前有效顺序（含出厂顺序兜底），再移动一项后整体
-         * 写回 —— 这样"从未排过序"与"排过序"最终都落在同一份完整列表上。
-         */
-        reorderBuiltinVibratoPreset(state, action: PayloadAction<{ id: string; toIndex: number }>) {
-            state.builtinVibratoPresetOrder = reorderBuiltinPresetIds(
-                effectiveBuiltinPresetOrder(state.builtinVibratoPresetOrder),
-                action.payload.id,
-                action.payload.toIndex,
-            );
-        },
-        /** 设定当前活动颤音预设。 */
-        setActiveVibratoPreset(state, action: PayloadAction<string>) {
-            state.activeVibratoPresetId = action.payload;
-        },
-        /**
-         * 启用 / 停用一条颤音预设。
-         *
-         * 停用只影响本地的工具栏列表与循环切换，预设本身、以及"当前使用"的选择都
-         * 不受影响 —— 停用正在用的那一条是允许的，它仍然是当前预设。
-         */
-        /**
-         * 设置「摆放方式」（添加颤音时的参数）。
-         *
-         * 与预设无关，因此不碰任何预设数据；调用方随后 `persistUiSettings()` 落盘。
-         */
-        setVibratoBaseline(state, action: PayloadAction<BaselineMode>) {
-            state.vibratoBaseline = action.payload;
-        },
-        toggleVibratoPresetEnabled(state, action: PayloadAction<string>) {
-            const id = action.payload;
-            const index = state.disabledVibratoPresetIds.indexOf(id);
-            if (index >= 0) state.disabledVibratoPresetIds.splice(index, 1);
-            else state.disabledVibratoPresetIds.push(id);
-        },
-        /**
-         * 环绕切换活动颤音预设。
-         *
-         * `delta` 的语义与 `clip.cycleTake`、`layout.focusNext` 一致：一个实现
-         * 同时服务"上一个"与"下一个"。被停用的预设**跳过**。
-         */
-        cycleActiveVibratoPreset(state, action: PayloadAction<1 | -1>) {
-            const all = resolveVibratoPresets(
-                state.vibratoPresets,
-                state.builtinVibratoPresetOrder,
-            ).all;
-            const next = cycleVibratoPresetId(
-                enabledVibratoPresets(all, state.disabledVibratoPresetIds),
-                state.activeVibratoPresetId,
-                action.payload,
-            );
-            if (next) state.activeVibratoPresetId = next;
         },
         togglePlayheadZoom(state) {
             state.playheadZoomEnabled = !state.playheadZoomEnabled;
@@ -806,28 +592,6 @@ const sessionSlice = createSlice({
                 ),
             );
         },
-        toggleVisibleReferenceRootTrackId(state, action: PayloadAction<string>) {
-            const trackId = action.payload;
-            if (state.visibleReferenceRootTrackIds.includes(trackId)) {
-                state.visibleReferenceRootTrackIds = state.visibleReferenceRootTrackIds.filter(
-                    (id) => id !== trackId,
-                );
-                return;
-            }
-            const track = state.tracks.find((t) => t.id === trackId);
-            if (!track || track.parentId) return;
-            let currentRootId: string | null = state.selectedTrackId;
-            if (currentRootId) {
-                let cursor: { id: string; parentId?: string | null } | undefined =
-                    state.tracks.find((t) => t.id === currentRootId);
-                while (cursor?.parentId) {
-                    cursor = state.tracks.find((t) => t.id === cursor!.parentId);
-                }
-                currentRootId = cursor?.id ?? null;
-            }
-            if (trackId === currentRootId) return;
-            state.visibleReferenceRootTrackIds = [...state.visibleReferenceRootTrackIds, trackId];
-        },
         toggleAutoScroll: toggleAutoScrollReducer,
         setAutoScrollMode: setAutoScrollModeReducer,
         toggleIgnoreGrouping(state) {
@@ -941,29 +705,6 @@ const sessionSlice = createSlice({
             state.project.notesMarkdown = next;
             state.project.dirty = true;
         },
-        closeVocalShifterSkippedFilesDialog(state) {
-            state.vocalShifterSkippedFilesDialog = null;
-        },
-        closeReaperSkippedFilesDialog(state) {
-            state.reaperSkippedFilesDialog = null;
-        },
-        closeSaveVersionConflictDialog(state) {
-            state.saveVersionConflictDialog = null;
-        },
-        setSelectedClip(state, action: PayloadAction<string | null>) {
-            state.selectedClipId = action.payload;
-            state.selectionContext = "clips";
-            if (action.payload) {
-                const nextTrackId = resolveTrackIdForClipSelection({
-                    currentTrackId: state.selectedTrackId,
-                    clips: state.clips,
-                    clipId: action.payload,
-                });
-                if (nextTrackId !== state.selectedTrackId) {
-                    state.selectedTrackId = nextTrackId;
-                }
-            }
-        },
         setSelectedClipPreservingTrack(state, action: PayloadAction<string | null>) {
             state.selectedClipId = action.payload;
             state.selectionContext = "clips";
@@ -993,11 +734,6 @@ const sessionSlice = createSlice({
         setParamSelectionActive(state, action: PayloadAction<boolean>) {
             state.paramSelectionActive = action.payload;
             state.selectionContext = "param";
-        },
-        /** 复制/剪切失败（系统剪贴板被占用等）时在状态栏给出可见反馈。 */
-        setClipboardOperationFailed(state, action: PayloadAction<{ op: "copy" | "cut" }>) {
-            state.status =
-                action.payload.op === "cut" ? "Clipboard cut failed" : "Clipboard copy failed";
         },
         moveClipStart(state, action: PayloadAction<{ clipId: string; startSec: number }>) {
             const clip = state.clips.find((entry) => entry.id === action.payload.clipId);
@@ -1059,71 +795,6 @@ const sessionSlice = createSlice({
             // 与后端一致：偏移必须落在 [0, length] 内。
             const offset = Math.max(0, Number(action.payload.snapOffsetSec) || 0);
             clip.snapOffsetSec = Math.min(offset, clip.lengthSec);
-        },
-        setClipPlaybackRate(
-            state,
-            action: PayloadAction<{ clipId: string; clipPlaybackRate: number }>,
-        ) {
-            const clip = state.clips.find((entry) => entry.id === action.payload.clipId);
-            if (!clip) return;
-            const takes = clip.takes ?? [];
-            const activeTake = takes.find((entry) => entry.id === clip.activeTakeId) ?? takes[0];
-            const takeRate = activeTake
-                ? activeTake.playbackRate
-                : clamp(clip.playbackRate / getClipRateMultiplier(clip), 0.1, 10);
-            clip.clipPlaybackRate = clamp(action.payload.clipPlaybackRate, 0.1, 10);
-            clip.playbackRate = clamp(clip.clipPlaybackRate * takeRate, 0.1, 10);
-            // "同步编辑所有 Take"开启时，后端会把全部 take 的速率统一为
-            // 有效速率 ÷ 倍率；乐观阶段同步镜像，否则拖拽期间 inactive lane
-            // 按旧速率渲染、persist+fulfilled 才收敛（视觉瞬态失真）。
-            if (state.syncEditsAcrossTakes && takes.length > 1) {
-                const mirrored = clamp(clip.playbackRate / getClipRateMultiplier(clip), 0.1, 10);
-                for (const take of takes) {
-                    take.playbackRate = mirrored;
-                }
-            }
-            state.playbackRateVersion = (Number(state.playbackRateVersion) || 0) + 1;
-        },
-        setClipSourceRange(
-            state,
-            action: PayloadAction<{
-                clipId: string;
-                sourceStartSec?: number;
-                sourceEndSec?: number;
-            }>,
-        ) {
-            const clip = state.clips.find((entry) => entry.id === action.payload.clipId);
-            if (!clip) return;
-            if (action.payload.sourceStartSec !== undefined) {
-                // 与 sourceEndSec 同一口径：**不得钳制到 ≥0**（Slip 向左滑出媒体
-                // 起点 ⇒ 负起点 = 前导静音，是既定合法状态；见下方注释）。这里用
-                // `Number.isFinite` 而不是 `Number(x) || 0`：后者虽然也保留负数
-                // （-3 是真值），但会把 NaN 静默变成 0，与对侧行为不一致。
-                const value = Number(action.payload.sourceStartSec);
-                clip.sourceStartSec = Number.isFinite(value) ? value : clip.sourceStartSec;
-            }
-            if (action.payload.sourceEndSec !== undefined) {
-                // 注意：**不得钳制到 ≥0**。倒放 Clip 的消费窗口锚定 se，
-                // 合法状态包含 se<0（整窗在媒体下方的纯静音段）与 se>D
-                // （前导静音）；此处一旦拍扁，渲染/音频/后续编辑全部基于
-                // 被摧毁的窗口工作。
-                const value = Number(action.payload.sourceEndSec);
-                clip.sourceEndSec = Number.isFinite(value) ? value : clip.sourceEndSec;
-            }
-
-            // Slip 的实时预览写在 active-take 投影上；展开全部 Take 时，
-            // 必须同步对应 lane，否则拖拽期间波形不会移动。
-            updateActiveTakeFromFlat(clip);
-            if (state.syncEditsAcrossTakes) {
-                for (const take of clip.takes ?? []) {
-                    if (action.payload.sourceStartSec !== undefined) {
-                        take.sourceStartSec = clip.sourceStartSec;
-                    }
-                    if (action.payload.sourceEndSec !== undefined) {
-                        take.sourceEndSec = clip.sourceEndSec;
-                    }
-                }
-            }
         },
         setClipFades(
             state,
@@ -1240,25 +911,6 @@ const sessionSlice = createSlice({
                 markProjectDirty(state.project);
             }
         },
-        /** 更新某个 clip 的音高曲线（来自后端 clip_pitch_data 事件）*/
-        setClipPitchData(
-            state,
-            action: PayloadAction<{
-                clipId: string;
-                curveStartSec: number;
-                midiCurve: number[];
-                framePeriodMs: number;
-            }>,
-        ) {
-            const { clipId, curveStartSec, midiCurve, framePeriodMs } = action.payload;
-            state.clipPitchCurves[clipId] = {
-                curveStartSec,
-                midiCurve,
-                framePeriodMs,
-            };
-            // 同步触发轨道总体音高线刷新
-            state.paramsEpoch = (Number(state.paramsEpoch) || 0) + 1;
-        },
         setClipFormantStatus(
             state,
             action: PayloadAction<{
@@ -1306,32 +958,17 @@ const sessionSlice = createSlice({
             state.clipFormantToolWindow.clipId = null;
         },
     },
-    extraReducers: (builder) => {
-        registerRuntime(builder);
-        registerAudio(builder);
-        registerTransport(builder);
-        registerHistory(builder);
-        registerProject(builder);
-        registerTimelineEdits(builder);
-        registerClipState(builder);
-        registerTrack(builder);
-        registerMatchers(builder);
-    },
 });
 
 export const {
     setParamBlockFollowPitch,
     beginInteraction,
-    endInteraction,
     beginGesture,
-    endGesture,
     setTrackName,
     setTrackMeters,
     clearTrackMeters,
     setHistoryState,
-    checkpointHistory,
     markProjectEdited,
-    applyTimelinePayload,
     setToolMode,
     setSelectToolMode,
     setEditParam,
@@ -1387,21 +1024,8 @@ export const {
     setPendingPlayheadReveal,
     setAudioPath,
     setProjectNotesMarkdown,
-    closeVocalShifterSkippedFilesDialog,
-    closeReaperSkippedFilesDialog,
-    closeSaveVersionConflictDialog,
     setPitchSnapToleranceCents,
     setScaleHighlightMode,
-    upsertCustomScalePreset,
-    removeCustomScalePreset,
-    upsertVibratoPreset,
-    removeVibratoPreset,
-    reorderVibratoPreset,
-    reorderBuiltinVibratoPreset,
-    setActiveVibratoPreset,
-    cycleActiveVibratoPreset,
-    setVibratoBaseline,
-    toggleVibratoPresetEnabled,
     toggleLockParamLines,
     setMetronomeConfig,
     setSilencePreview,
@@ -1423,20 +1047,15 @@ export const {
     setChannelImportPolicy,
     setPenInputSettings,
     setVisibleReferenceRootTrackIds,
-    toggleVisibleReferenceRootTrackId,
-    setSelectedClip,
     setSelectedClipPreservingTrack,
     setMultiSelectedClipIds,
     setMultiSelectedClipIdsFromAction,
     setParamSelectionActive,
-    setClipboardOperationFailed,
     moveClipStart,
     moveClipsStartBulk,
     moveClipTrack,
     setClipLength,
     setClipSnapOffset,
-    setClipPlaybackRate,
-    setClipSourceRange,
     setClipFades,
     setClipAutoFades,
     setClipGain,
@@ -1445,17 +1064,12 @@ export const {
     optimisticUpdateClipColor,
     rollbackClipColor,
     setTrackVolume,
-    setClipPitchData,
-    applyClipSyllableAnalysis,
     setClipFormantStatus,
     setClipFormantAnalysis,
     openClipFormantToolWindow,
     setClipFormantToolWindowPosition,
     closeClipFormantToolWindow,
     bumpParamsEpoch,
-    importPendingAdded,
-    importReady,
-    importStalled,
 } = sessionSlice.actions;
 
 export default sessionSlice.reducer;

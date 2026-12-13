@@ -13,14 +13,14 @@
 import { act, useRef, useState, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { Provider } from "react-redux";
-import { combineReducers, configureStore } from "@reduxjs/toolkit";
+import { configureStore } from "@reduxjs/toolkit";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import sessionReducer from "../../../../features/session/sessionSlice";
-import dockReducer from "../../../../features/dock/dockSlice";
 import { I18nProvider, useI18n } from "../../../../i18n/I18nProvider";
 import { useAppDispatch, useAppSelector } from "../../../../app/hooks";
 import { PitchSnapMenu } from "./PitchSnapMenu";
+import { sessionFixtureOf } from "../../../../test/sessionFixture";
+import { appReducer } from "../../../../app/rootReducer";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -32,7 +32,7 @@ let settingsOpened = 0;
 
 function buildStore() {
     return configureStore({
-        reducer: combineReducers({ session: sessionReducer, dock: dockReducer }),
+        reducer: appReducer,
         middleware: (getDefault) => getDefault({ serializableCheck: false, immutableCheck: false }),
     });
 }
@@ -146,8 +146,8 @@ test("左键只做开关：不弹菜单、不改模式、tooltip 不变", async 
     await act(async () => {
         button().dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
-    expect(store.getState().session.pitchSnapEnabled).toBe(true);
-    expect(store.getState().session.pitchSnapUnit).toBe("semitone");
+    expect(sessionFixtureOf(store.getState()).pitchSnapEnabled).toBe(true);
+    expect(sessionFixtureOf(store.getState()).pitchSnapUnit).toBe("semitone");
     expect(button().getAttribute("aria-label")).toBe("Pitch Snap: Semitone");
     expect(button().getAttribute("aria-pressed")).toBe("true");
     expect(document.body.querySelector('[data-hs-context-menu="1"]')).toBeNull();
@@ -172,7 +172,7 @@ test("★ 选模式 = 立即生效：写入模式、同时开启、图标与 too
         menuItem(menu, "Scale").dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
 
-    const session = store.getState().session;
+    const session = sessionFixtureOf(store.getState());
     expect(session.pitchSnapUnit).toBe("scale");
     expect(session.pitchSnapEnabled).toBe(true);
     expect(button().querySelector('[data-hs-test-icon="scale"]')).toBeTruthy();

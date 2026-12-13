@@ -12,18 +12,16 @@
 import { act, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { Provider } from "react-redux";
-import { combineReducers, configureStore } from "@reduxjs/toolkit";
+import { configureStore } from "@reduxjs/toolkit";
 import { afterEach, beforeEach, expect, test } from "vitest";
 
-import sessionReducer from "../../../features/session/sessionSlice";
-import dockReducer from "../../../features/dock/dockSlice";
-import keybindingsReducer from "../../../features/keybindings/keybindingsSlice";
 import { enUS } from "../../../i18n/en-US";
 import { I18nProvider } from "../../../i18n/I18nProvider";
 import { writableHostCaps, type HostCaps } from "../../../services/pluginBootstrapFixtures";
 import { AppThemeProvider } from "../../../theme/AppThemeProvider";
 import type { ClipInfo } from "../../../features/session/sessionTypes";
 import { ClipContextMenu } from "./ClipContextMenu";
+import { appReducer } from "../../../app/rootReducer";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -32,11 +30,7 @@ let root: Root;
 
 function buildStore() {
     return configureStore({
-        reducer: combineReducers({
-            session: sessionReducer,
-            dock: dockReducer,
-            keybindings: keybindingsReducer,
-        }),
+        reducer: appReducer,
         middleware: (getDefault) => getDefault({ serializableCheck: false, immutableCheck: false }),
     });
 }

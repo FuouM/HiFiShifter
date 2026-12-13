@@ -3,7 +3,7 @@
  * import, or took too long to do so.
  */
 import { useAppDispatch } from "../../app/hooks";
-import { importStalled } from "../../features/session/sessionSlice";
+import { importStalled } from "../../features/session/slices/jobsSlice";
 import { completePendingImport } from "../../features/session/thunks/importThunks";
 import { useHostEvent } from "./useHostEvent";
 

@@ -36,7 +36,6 @@ import type { ProjectSaveFormat } from "../../../services/api/project";
 import type { CustomScalePreset } from "../../../utils/customScales";
 import type { AutoScrollMode } from "../../../utils/autoFollowScroll";
 import type { RippleScope } from "../rippleMode";
-import type { BaselineMode, VibratoPreset } from "../../vibrato/vibratoTypes";
 
 export type { FadeCurveType } from "../sessionTypes";
 export type {
@@ -333,14 +332,6 @@ export interface SessionState {
     /** 指针设备（触控板 / 数位板 / 触控笔 / 触摸）的输入偏好。 */
     penInput: PenInputSettings;
     /**
-     * 在途的导入任务数（>0 = 正在导入）。
-     *
-     * 只用于状态栏的**延迟**等待提示：导入变快之后绝大多数情况都不会亮起，
-     * 它存在的意义是慢盘 / 网络盘 / 超大文件时不至于让界面看起来毫无反应。
-     * 因此这里只记"有没有"，不记进度 —— 导入本身没有可汇报的粒度。
-     */
-    importInFlight: number;
-    /**
      * 后端"播放/预渲染"状态镜像（`playback_rendering_state` 事件）——只镜像
      * 播放轮询 reducer 需要的 active/target 两个原始值字段（变化低频，且
      * 订阅全量 session 的组件以 shallowEqual 比较，原始值不会因高频 progress
@@ -537,43 +528,6 @@ export interface SessionState {
         pitchRange: { min: number; max: number };
     };
 
-    customScalePresets: CustomScalePreset[];
-
-    /**
-     * 用户自定义颤音预设。系统预设在代码里（`features/vibrato/systemPresets.ts`），
-     * 不在这份列表里 —— 两者合成"可用预设列表"的逻辑见
-     * `features/vibrato/vibratoPresetList.ts`。
-     */
-    vibratoPresets: VibratoPreset[];
-    /** 当前活动颤音预设的 id（系统预设的 `builtin.*` 也合法）。 */
-    activeVibratoPresetId: string;
-    /**
-     * 被停用的颤音预设 id（系统与用户预设共用一份名单）。
-     *
-     * 【为什么单独存一份名单，而不是给预设加 `enabled` 字段】系统预设在代码里、
-     * 用户预设在设置里，两者都要能被停用；而预设对象还会被导出成预设文件，往里塞
-     * 一个"本地是否启用"的字段会让文件携带与它无关的本地状态。停用只影响本地的
-     * 工具栏列表与循环切换，因此单独记一份 id 名单最干净。
-     */
-    disabledVibratoPresetIds: string[];
-    /**
-     * 「摆放方式」：添加颤音时，颤音围绕哪条曲线摆。
-     *
-     * 【为什么在设置里，而不是预设字段】它回答的是"这一次把颤音挂到哪条线上"，
-     * 与"颤音长什么样"无关：用户先定摆放方式、再挑预设，换预设不该把它换掉；
-     * 预设库、拖拽工具、预设文件也都用不到它（见 `BaselineMode` 的说明）。
-     * 于是它作为**本地记忆**存在设置里，下次打开「添加颤音」还是上次选的那个。
-     */
-    vibratoBaseline: BaselineMode;
-    /**
-     * 系统预设的自定义顺序（id 列表）。
-     *
-     * 【为什么单独存】系统预设在代码里（`systemPresets.ts` 的出厂顺序），要允许用户
-     * 排序就只能把顺序记在设置里。空数组 = 用出厂顺序；缺项（新版本新增的出厂预设）
-     * 与无效项（旧版本删过的）由 `effectiveBuiltinPresetOrder` 兜底，因此不需要迁移。
-     */
-    builtinVibratoPresetOrder: string[];
-
     project: {
         name: string;
         path: string | null;
@@ -597,34 +551,6 @@ export interface SessionState {
          */
         saveUndoHistory: boolean;
     };
-
-    busy: boolean;
-    status: string;
-    /**
-     * 状态行的**补充说明**（后端原文），渲染为状态文字的 ToolTip。
-     *
-     * 【为什么需要它】"音频块编辑被拒绝"这句话本身零信息：到底是宿主还没追上、
-     * 是宿主拒绝了某个字段，还是校验失败？用户报障时只能截一句无信息的话，
-     * 开发者只能靠日志猜。原文放进 ToolTip 之后，截图本身就能定位。
-     * 只在下一条状态覆盖 `status` 时一起清掉，避免旧原因挂在新的状态上。
-     */
-    statusDetail: string | null;
-    error?: string;
-    lastResult?: unknown;
-    vocalShifterSkippedFilesDialog: string[] | null;
-    reaperSkippedFilesDialog: string[] | null;
-
-    /**
-     * 保存/另存为目标位置已存在版本不一致的工程文件时，弹出的覆盖确认对话框。
-     * 为 null 表示没有待确认的覆盖。
-     */
-    saveVersionConflictDialog: {
-        path: string;
-        format: ProjectSaveFormat;
-        existingVersion: number;
-        currentVersion: number;
-        existingIsNewer: boolean;
-    } | null;
 
     /**
      * 交互锁计数器：当用户正在进行连续操作（拖动、滑动等）时 > 0。

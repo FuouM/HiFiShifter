@@ -1,8 +1,8 @@
 import { test } from "vitest";
 
-import reducer from "./sessionSlice.js";
 import { splitClipRemote, splitClipsAtRemote } from "./thunks/timelineThunks.js";
 import type { TimelineResult } from "../../types/api";
+import { reduceSession, type SessionFixture } from "../../test/sessionFixture";
 
 /**
  * DAW 惯例回归：分割后选中右段、取消左段。
@@ -41,9 +41,7 @@ test("features/session/sessionSlice.splitSelection.test.ts split selects the rig
     }
 
     function createState() {
-        const base = reducer(undefined, { type: "@@INIT" }) as unknown as ReturnType<
-            typeof reducer
-        >;
+        const base = reduceSession(undefined, { type: "@@INIT" }) as unknown as SessionFixture;
         return {
             ...base,
             selectedTrackId: "track-a",
@@ -73,11 +71,11 @@ test("features/session/sessionSlice.splitSelection.test.ts split selects the rig
     // 单 clip 分割：选中右段，取消左段。
     {
         // 先派发 pending 登记请求 id（fulfilled 有乱序守卫，见 sessionSlice）。
-        const pending = reducer(
+        const pending = reduceSession(
             createState(),
             splitClipRemote.pending("req", { clipId: "clip-a", splitSec: 5 }),
         );
-        const next = reducer(
+        const next = reduceSession(
             pending,
             splitClipRemote.fulfilled(splitPayload(["clip-a-right"]), "req", {
                 clipId: "clip-a",
@@ -97,11 +95,11 @@ test("features/session/sessionSlice.splitSelection.test.ts split selects the rig
     {
         const state = createState();
         state.multiSelectedClipIds = ["clip-a", "clip-b"];
-        const pending = reducer(
+        const pending = reduceSession(
             state,
             splitClipsAtRemote.pending("req", { clipIds: ["clip-a", "clip-b"], splitSec: 5 }),
         );
-        const next = reducer(
+        const next = reduceSession(
             pending,
             splitClipsAtRemote.fulfilled(
                 splitPayload(["clip-a-right", "clip-b-right"], [makeClip("clip-b", 8)]),
@@ -121,11 +119,11 @@ test("features/session/sessionSlice.splitSelection.test.ts split selects the rig
     {
         const state = createState();
         state.multiSelectedClipIds = ["clip-a", "clip-z"];
-        const pending = reducer(
+        const pending = reduceSession(
             state,
             splitClipsAtRemote.pending("req", { clipIds: ["clip-a"], splitSec: 5 }),
         );
-        const next = reducer(
+        const next = reduceSession(
             pending,
             splitClipsAtRemote.fulfilled(splitPayload(["clip-a-right"]), "req", {
                 clipIds: ["clip-a"],
@@ -147,11 +145,11 @@ test("features/session/sessionSlice.splitSelection.test.ts split selects the rig
             selected_clip_id: "clip-a",
             clips: [makeClip("clip-a", 4)],
         } as unknown as TimelineResult;
-        const pending = reducer(
+        const pending = reduceSession(
             createState(),
             splitClipsAtRemote.pending("req", { clipIds: ["clip-a"], splitSec: 5 }),
         );
-        const next = reducer(
+        const next = reduceSession(
             pending,
             splitClipsAtRemote.fulfilled(payload, "req", { clipIds: ["clip-a"], splitSec: 5 }),
         );

@@ -2,8 +2,9 @@
 // @vitest-environment jsdom
 import { expect, test } from "vitest";
 
-import reducer, { fetchTimeline } from "./sessionSlice";
+import { fetchTimeline } from "./sessionSlice";
 import type { TimelineResult } from "../../types/api";
+import { reduceSession } from "../../test/sessionFixture";
 
 /** 只造真实字段形状的最小快照，不把 fake 当 REAPER 验收。 */
 function timeline(extra: Record<string, unknown> = {}): TimelineResult {
@@ -23,7 +24,7 @@ function timeline(extra: Record<string, unknown> = {}): TimelineResult {
 
 function loaded(extra: Record<string, unknown> = {}) {
     window.__HFS_PLUGIN_BOOTSTRAP__ = { version: 1, viewId: "host-audio" };
-    return reducer(undefined, fetchTimeline.fulfilled(timeline(extra), "req", undefined));
+    return reduceSession(undefined, fetchTimeline.fulfilled(timeline(extra), "req", undefined));
 }
 
 test("the folder-parent reading reaches the session state", () => {
@@ -40,7 +41,7 @@ test("a snapshot without the field keeps the last known reading", () => {
     const first = loaded({ host_audio: { state: "awaiting_regions", waiting_clips: 1 } });
     expect(first.hostAudio).toEqual({ state: "awaiting_regions", waiting_clips: 1 });
     // 普通编辑类响应不带该字段（它只由时间线快照装饰），读数不能被清空。
-    const second = reducer(first, fetchTimeline.fulfilled(timeline(), "req2", undefined));
+    const second = reduceSession(first, fetchTimeline.fulfilled(timeline(), "req2", undefined));
     expect(second.hostAudio).toEqual({ state: "awaiting_regions", waiting_clips: 1 });
 });
 
@@ -51,7 +52,7 @@ test("a snapshot without the field keeps the last known reading", () => {
  */
 test("an unknown classification never overwrites a known reading", () => {
     const first = loaded({ host_audio: { state: "ready", waiting_clips: 0 } });
-    const second = reducer(
+    const second = reduceSession(
         first,
         fetchTimeline.fulfilled(
             timeline({ host_audio: { state: "some_future_state", waiting_clips: 9 } }),
@@ -63,6 +64,6 @@ test("an unknown classification never overwrites a known reading", () => {
 });
 
 test("the standalone app never grows a host reading", () => {
-    const state = reducer(undefined, fetchTimeline.fulfilled(timeline(), "req", undefined));
+    const state = reduceSession(undefined, fetchTimeline.fulfilled(timeline(), "req", undefined));
     expect(state.hostAudio).toBeNull();
 });

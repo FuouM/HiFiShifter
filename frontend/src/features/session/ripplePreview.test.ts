@@ -10,8 +10,9 @@
 import { expect, test } from "vitest";
 
 import type { AppDispatch } from "../../app/store";
-import reducer, { moveClipsStartBulk } from "./sessionSlice.js";
+import { moveClipsStartBulk } from "./sessionSlice.js";
 import { applyRippleFollowerShift } from "./ripplePreview.js";
+import { reduceSession, type SessionFixture } from "../../test/sessionFixture";
 
 test("applyRippleFollowerShift：每帧只派发一次批量动作", () => {
     const dispatched: unknown[] = [];
@@ -42,7 +43,7 @@ test("applyRippleFollowerShift：空跟随集不派发", () => {
 });
 
 test("moveClipsStartBulk：钳零并自动扩展工程时长（与 moveClipStart 同口径）", () => {
-    const base = reducer(undefined, { type: "@@INIT" });
+    const base = reduceSession(undefined, { type: "@@INIT" });
     const state = {
         ...base,
         projectSec: 4,
@@ -50,9 +51,9 @@ test("moveClipsStartBulk：钳零并自动扩展工程时长（与 moveClipStart
             { id: "clip-a", startSec: 1, lengthSec: 2, trackId: "t1" },
             { id: "clip-b", startSec: 2, lengthSec: 2, trackId: "t1" },
         ],
-    } as unknown as ReturnType<typeof reducer>;
+    } as unknown as SessionFixture;
 
-    const next = reducer(
+    const next = reduceSession(
         state,
         moveClipsStartBulk([
             { clipId: "clip-a", startSec: -3 },

@@ -16,14 +16,16 @@ vi.mock("../../../services/api", async (importOriginal) => {
 
 import { configureStore } from "@reduxjs/toolkit";
 
-import sessionReducer, { setAlwaysShowParamBlocks, setEditParam } from "../sessionSlice";
+import { setAlwaysShowParamBlocks, setEditParam } from "../sessionSlice";
 import {
     setSelectToolModePersistent,
     setToolModePersistent,
     toggleSelectToolModePersistent,
 } from "./toolModeThunks";
+import { sessionFixtureOf } from "../../../test/sessionFixture";
+import { appReducer } from "../../../app/rootReducer";
 
-const makeStore = () => configureStore({ reducer: { session: sessionReducer } });
+const makeStore = () => configureStore({ reducer: appReducer });
 
 /**
  * 工具切换的落盘语义。
@@ -43,15 +45,15 @@ describe("setToolModePersistent", () => {
             const store = makeStore();
             store.dispatch(setEditParam(param));
             await store.dispatch(toggleSelectToolModePersistent());
-            expect(store.getState().session.toolMode).toBe("select");
-            expect(store.getState().session.selectToolMode).toBe("block");
+            expect(sessionFixtureOf(store.getState()).toolMode).toBe("select");
+            expect(sessionFixtureOf(store.getState()).selectToolMode).toBe("block");
             // 工具切换不写设置：可见性由 isParamBlockLayerVisible 派生。
-            expect(store.getState().session.alwaysShowParamBlocks).toBe(false);
+            expect(sessionFixtureOf(store.getState()).alwaysShowParamBlocks).toBe(false);
             await store.dispatch(toggleSelectToolModePersistent());
-            expect(store.getState().session.toolMode).toBe("select");
-            expect(store.getState().session.selectToolMode).toBe("range");
-            expect(store.getState().session.editParam).toBe(param);
-            expect(store.getState().session.project.dirty).toBe(false);
+            expect(sessionFixtureOf(store.getState()).toolMode).toBe("select");
+            expect(sessionFixtureOf(store.getState()).selectToolMode).toBe("range");
+            expect(sessionFixtureOf(store.getState()).editParam).toBe(param);
+            expect(sessionFixtureOf(store.getState()).project.dirty).toBe(false);
             expect(saveMock).toHaveBeenCalledTimes(2);
             expect(saveMock).toHaveBeenLastCalledWith(
                 expect.objectContaining({
@@ -65,9 +67,9 @@ describe("setToolModePersistent", () => {
     it("选择 block 子模式只落盘工具身份，不代写常显设置", async () => {
         const store = makeStore();
         await store.dispatch(setSelectToolModePersistent("block"));
-        expect(store.getState().session.toolMode).toBe("select");
-        expect(store.getState().session.selectToolMode).toBe("block");
-        expect(store.getState().session.alwaysShowParamBlocks).toBe(false);
+        expect(sessionFixtureOf(store.getState()).toolMode).toBe("select");
+        expect(sessionFixtureOf(store.getState()).selectToolMode).toBe("block");
+        expect(sessionFixtureOf(store.getState()).alwaysShowParamBlocks).toBe(false);
         expect(saveMock).toHaveBeenCalledWith(
             expect.objectContaining({
                 paramEditorTool: "select",
@@ -83,16 +85,16 @@ describe("setToolModePersistent", () => {
 
         store.dispatch(setAlwaysShowParamBlocks(false));
 
-        expect(store.getState().session.alwaysShowParamBlocks).toBe(false);
+        expect(sessionFixtureOf(store.getState()).alwaysShowParamBlocks).toBe(false);
         // 旧实现在这里把子模式收回 range —— 那是「图层被工具强制打开」的补丁。
-        expect(store.getState().session.selectToolMode).toBe("block");
+        expect(sessionFixtureOf(store.getState()).selectToolMode).toBe("block");
         // 这个 reducer 本身不写盘；调用方（工具栏）会派发 persistUiSettings。
     });
 
     it("切换工具：写状态并落盘", async () => {
         const store = makeStore();
         await store.dispatch(setToolModePersistent("line"));
-        expect(store.getState().session.toolMode).toBe("line");
+        expect(sessionFixtureOf(store.getState()).toolMode).toBe("line");
         expect(saveMock).toHaveBeenCalledTimes(1);
         expect(saveMock).toHaveBeenLastCalledWith(
             expect.objectContaining({ paramEditorTool: "line" }),
@@ -106,19 +108,19 @@ describe("setToolModePersistent", () => {
 
         await store.dispatch(setToolModePersistent("line"));
 
-        expect(store.getState().session.toolMode).toBe("line");
+        expect(sessionFixtureOf(store.getState()).toolMode).toBe("line");
         expect(saveMock).not.toHaveBeenCalled();
     });
 
     it("绘制类工具会一并同步「上次用的绘制工具」，选择族保留它", async () => {
         const store = makeStore();
         await store.dispatch(setToolModePersistent("vibrato"));
-        expect(store.getState().session.drawToolMode).toBe("vibrato");
-        expect(store.getState().session.toolMode).toBe("vibrato");
+        expect(sessionFixtureOf(store.getState()).drawToolMode).toBe("vibrato");
+        expect(sessionFixtureOf(store.getState()).toolMode).toBe("vibrato");
 
         // 切到选择工具后，绘制工具的记忆留着（Tab 回跳要靠它）。
         await store.dispatch(setToolModePersistent("select"));
-        expect(store.getState().session.toolMode).toBe("select");
-        expect(store.getState().session.drawToolMode).toBe("vibrato");
+        expect(sessionFixtureOf(store.getState()).toolMode).toBe("select");
+        expect(sessionFixtureOf(store.getState()).drawToolMode).toBe("vibrato");
     });
 });

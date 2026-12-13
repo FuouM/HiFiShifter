@@ -4,7 +4,7 @@
  * resulting session action through detachBridge (avoiding duplicate dispatch).
  */
 import { useAppDispatch } from "../../app/hooks";
-import { applyClipSyllableAnalysis } from "../../features/session/sessionSlice";
+import { applyClipSyllableAnalysis } from "../../features/session/sessionActions";
 import { useHostEvent } from "./useHostEvent";
 
 export function useClipSyllablesEvents(): void {

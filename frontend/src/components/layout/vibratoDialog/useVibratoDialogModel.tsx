@@ -7,15 +7,15 @@ import { shallowEqual } from "react-redux";
 import type { RootState } from "../../../app/store";
 import { isModifierActive, selectKeybinding } from "../../../features/keybindings/keybindingsSlice";
 import { useI18n } from "../../../i18n/I18nProvider";
+import { persistUiSettings } from "../../../features/session/sessionSlice";
 import {
-    persistUiSettings,
     removeVibratoPreset,
     reorderBuiltinVibratoPreset,
     reorderVibratoPreset,
     setActiveVibratoPreset,
     toggleVibratoPresetEnabled,
     upsertVibratoPreset,
-} from "../../../features/session/sessionSlice";
+} from "../../../features/session/slices/presetsSlice";
 import {
     MAX_VIBRATO_PRESETS,
     VIBRATO_LIMITS,

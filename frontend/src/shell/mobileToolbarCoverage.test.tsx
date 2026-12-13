@@ -18,16 +18,10 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { Provider } from "react-redux";
-import { combineReducers, configureStore } from "@reduxjs/toolkit";
+import { configureStore } from "@reduxjs/toolkit";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import dockReducer from "../features/dock/dockSlice";
-import fileBrowserReducer from "../features/fileBrowser/fileBrowserSlice";
-import keybindingsReducer from "../features/keybindings/keybindingsSlice";
 import { ACTION_META } from "../features/keybindings/defaultKeybindings";
-import notebookReducer from "../features/notebook/notebookSlice";
-import recordingReducer from "../features/recording/recordingSlice";
-import sessionReducer from "../features/session/sessionSlice";
 import { I18nProvider } from "../i18n/I18nProvider";
 import {
     DESKTOP_FALLBACK_PROFILE,
@@ -41,6 +35,7 @@ import {
     TOOLBAR_CONTROL_IDS,
 } from "../components/layout/toolbar/toolbarControls";
 import { AppChrome } from "./AppChrome";
+import { appReducer } from "../app/rootReducer";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -57,14 +52,7 @@ let root: ReturnType<typeof createRoot>;
 
 function buildStore() {
     return configureStore({
-        reducer: combineReducers({
-            session: sessionReducer,
-            dock: dockReducer,
-            fileBrowser: fileBrowserReducer,
-            keybindings: keybindingsReducer,
-            notebook: notebookReducer,
-            recording: recordingReducer,
-        }),
+        reducer: appReducer,
         middleware: (getDefault) => getDefault({ serializableCheck: false, immutableCheck: false }),
     });
 }

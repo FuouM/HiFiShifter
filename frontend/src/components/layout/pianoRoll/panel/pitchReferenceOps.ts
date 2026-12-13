@@ -5,10 +5,10 @@
  */
 import {
     persistUiSettings,
-    setActiveVibratoPreset,
     createClipsRemote,
     addTrackRemote,
 } from "../../../../features/session/sessionSlice";
+import { setActiveVibratoPreset } from "../../../../features/session/slices/presetsSlice";
 import { paramsApi } from "../../../../services/api/params";
 import { coreApi } from "../../../../services/api/core";
 import type { ParamFramesPayload } from "../../../../types/api";
@@ -18,7 +18,7 @@ import { isDynParam } from "../paramRanges";
 import { framesToTime } from "../utils";
 import { extractVibratoPreset } from "../../../../features/vibrato/vibratoExtract";
 import type { VibratoPreset } from "../../../../features/vibrato/vibratoTypes";
-import { upsertVibratoPreset } from "../../../../features/session/sessionSlice";
+import { upsertVibratoPreset } from "../../../../features/session/slices/presetsSlice";
 import { VIBRATO_APPLY_PREVIEW_FRAMES } from "./panelHelpers";
 
 import type { ModelDeps } from "./modelDeps";

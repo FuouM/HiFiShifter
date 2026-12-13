@@ -10,7 +10,7 @@ import { useEffect, useRef, useState } from "react";
 
 import type { AppDispatch } from "../../../../app/store";
 import type { ClipInfo } from "../../../../features/session/sessionTypes";
-import { setClipPitchData } from "../../../../features/session/sessionSlice";
+import { setClipPitchData } from "../../../../features/session/sessionActions";
 import { paramsApi } from "../../../../services/api";
 
 export function useClipPitchHydration(args: {

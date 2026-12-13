@@ -17,9 +17,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { Provider } from "react-redux";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import keybindingsReducer from "../features/keybindings/keybindingsSlice";
-import sessionReducer from "../features/session/sessionSlice";
 import { AppNumberField } from "./NumberField";
+import { appReducer } from "../app/rootReducer";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -45,7 +44,7 @@ afterEach(async () => {
 });
 
 const store = configureStore({
-    reducer: { session: sessionReducer, keybindings: keybindingsReducer },
+    reducer: appReducer,
 });
 
 async function render(node: React.ReactNode) {

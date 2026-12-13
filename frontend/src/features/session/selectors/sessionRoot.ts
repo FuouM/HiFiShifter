@@ -1,5 +1,7 @@
 import { createSelector } from "@reduxjs/toolkit";
 import type { SessionState } from "../sessionSlice/types";
+import type { JobsState } from "../slices/jobsSlice";
+import type { PresetsState } from "../slices/presetsSlice";
 
 /**
  * The part of the root state that session selectors read. `RootState` satisfies it;
@@ -7,6 +9,8 @@ import type { SessionState } from "../sessionSlice/types";
  */
 export interface SessionRoot {
     session: SessionState;
+    jobs: JobsState;
+    presets: PresetsState;
 }
 
 type FieldSelectors = Record<string, (state: SessionRoot) => unknown>;

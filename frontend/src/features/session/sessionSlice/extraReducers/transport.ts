@@ -3,6 +3,7 @@ import { isPluginMode } from "../../../../services/hostCapabilities";
 import { playOriginal, stopAudioPlayback, syncPlaybackState } from "../../thunks/transportThunks";
 import { setPending, setRejected } from "./shared";
 import type { ActionReducerMapBuilder } from "@reduxjs/toolkit";
+import type { SessionDrafts } from "../../coordinator";
 import type { SessionState } from "../types";
 
 /**
@@ -69,18 +70,18 @@ interface TransportPushMeta {
     receivedAtMs: number;
 }
 
-export function registerTransport(builder: ActionReducerMapBuilder<SessionState>) {
+export function registerTransport(builder: ActionReducerMapBuilder<SessionDrafts>) {
     builder
         .addCase(playOriginal.pending, (state) => {
-            setPending(state, "Playing original...");
+            setPending(state.jobs, "Playing original...");
             // 播放操作开始即交接播放头所有权：在途播放轮询（采样于本次
             // 播放序列之前，可能携带停止间隙的 0 位置或旧播放位置）的
             // 迟到响应按乱序丢弃，防止光标被拽回旧位置/0。
-            state._transportEpoch = (Number(state._transportEpoch) || 0) + 1;
+            state.session._transportEpoch = (Number(state.session._transportEpoch) || 0) + 1;
         })
         .addCase(playOriginal.fulfilled, (state, action) => {
-            state.busy = false;
-            state.lastResult = action.payload;
+            state.jobs.busy = false;
+            state.jobs.lastResult = action.payload;
             const payload = action.payload as {
                 ok?: boolean;
                 clipId?: string | null;
@@ -97,12 +98,12 @@ export function registerTransport(builder: ActionReducerMapBuilder<SessionState>
             const ok = Boolean(payload.ok);
             // ARA的void请求只能确认已送达；实际播放态由宿主process时钟轮询确认。
             if (!payload.host_request) {
-                state.runtime.isPlaying = ok;
-                state.runtime.playbackTarget = ok ? "original" : null;
+                state.session.runtime.isPlaying = ok;
+                state.session.runtime.playbackTarget = ok ? "original" : null;
             }
             // 新播放会话：清除上一场遗留的"起点等待"标志（引擎侧由
             // set_playing 同步重置，此处保持两侧一致）。
-            state.runtime.playbackWaitingForRender = false;
+            state.session.runtime.playbackWaitingForRender = false;
             // 新一次播放会话开始：引擎位置报告（playbackPositionSec）
             // 已是上一场播放/自动暂停的陈旧残留，必须归零。它驱动
             // isTransportAdvancing 代理（isPlaying && positionSec > ε），
@@ -111,57 +112,57 @@ export function registerTransport(builder: ActionReducerMapBuilder<SessionState>
             // 轮询采样到达才弹回（后台预渲染自动暂停后再次播放时的
             // 典型光标跳变）。归零后 advancing 保持 false，光标原地等待
             // 首个轮询采样建立新锚点。
-            state.runtime.playbackPositionSec = 0;
-            state.playbackClipId = ok ? (payload.clipId ?? null) : null;
+            state.session.runtime.playbackPositionSec = 0;
+            state.session.playbackClipId = ok ? (payload.clipId ?? null) : null;
             // Store the playhead position at which playback started,
             // so Play/Stop can restore it.
-            state.playbackAnchorSec = ok ? (payload.anchorSec ?? 0) : 0;
+            state.session.playbackAnchorSec = ok ? (payload.anchorSec ?? 0) : 0;
             if (ok) {
                 // 传输层接管（引擎随即开始播放/进入预渲染等待）后推进纪元：
                 // 播放命令序列期间（set_transport 与引擎真正 set_playing 之间）
                 // 派发的轮询采样到"尚未播放"的引擎态，其迟到响应不得在
                 // isPlaying 已翻转之后应用（否则会把光标写成 0/旧位置并
                 // 短暂掐灭播放状态）。
-                state._transportEpoch = (Number(state._transportEpoch) || 0) + 1;
+                state.session._transportEpoch = (Number(state.session._transportEpoch) || 0) + 1;
             }
-            state.status = payload.host_request
+            state.jobs.status = payload.host_request
                 ? "Playback requested"
                 : ok
                   ? "Playing original"
                   : "Play original failed";
         })
         .addCase(playOriginal.rejected, (state, action) => {
-            setRejected(state, action);
+            setRejected(state.jobs, action);
         })
 
         .addCase(stopAudioPlayback.pending, (state) => {
-            setPending(state, "Stopping audio...");
+            setPending(state.jobs, "Stopping audio...");
             // 捕获"翻转前"的真实播放状态供 thunk 判定 wasPlaying：
             // pending 先于 thunk 体运行，thunk 里读到的 runtime.isPlaying
             // 已被本 reducer 置 false；停止是否真的打断了播放（决定
             // Stop 是否恢复锚点）只能在此处留下快照。旧实现用
             // playheadSec/anchor 差值推断，会在"暂停后按 Stop"、"只 seek
             // 过就按 Stop"时误判，把光标恢复到 0（跳变）。
-            state._stopInterruptedPlayback = state.runtime.isPlaying;
+            state.session._stopInterruptedPlayback = state.session.runtime.isPlaying;
             // Pause UI immediately on user stop/pause command; backend sync will
             // confirm the final transport state shortly after.
-            state.runtime.isPlaying = false;
+            state.session.runtime.isPlaying = false;
             // 【为什么必须在这里清】用户按下暂停/停止的同一拍就要冻结视觉播放头。
             // 只清 isPlaying 不够：宿主分支的 isTransportAdvancing 还看 positionAdvancing，
             // 而它要等下一条轮询采样才会翻 false —— 中间那一个 IPC 周期就是
             // “光标还要往前跑一段才停”的来源。
-            state.runtime.positionAdvancing = false;
-            state.runtime.playbackTarget = null;
+            state.session.runtime.positionAdvancing = false;
+            state.session.runtime.playbackTarget = null;
             // 停止/暂停操作开始即交接播放头所有权：在途播放轮询（采样于
             // 本次停止之前、携带旧播放位置）的迟到响应按乱序丢弃 —— 否则
             // 它会把 isPlaying 复活并把光标推回旧播放位置，随后的下一次
             // 轮询发现引擎已停（base/position 归零）再经跃迁分支把光标
             // 写成 0。这是后台预渲染负载下 IPC 延迟放大后最明显的跳变。
-            state._transportEpoch = (Number(state._transportEpoch) || 0) + 1;
+            state.session._transportEpoch = (Number(state.session._transportEpoch) || 0) + 1;
         })
         .addCase(stopAudioPlayback.fulfilled, (state, action) => {
-            state.busy = false;
-            state.lastResult = action.payload;
+            state.jobs.busy = false;
+            state.jobs.lastResult = action.payload;
             const payload = action.payload as {
                 ok?: boolean;
                 restoreAnchor?: boolean;
@@ -176,7 +177,7 @@ export function registerTransport(builder: ActionReducerMapBuilder<SessionState>
                 typeof payload.anchorSec === "number" &&
                 Number.isFinite(payload.anchorSec)
             ) {
-                state.playheadSec = Math.max(0, payload.anchorSec);
+                state.session.playheadSec = Math.max(0, payload.anchorSec);
             } else if (
                 typeof payload.stopped_at_sec === "number" &&
                 Number.isFinite(payload.stopped_at_sec)
@@ -186,16 +187,16 @@ export function registerTransport(builder: ActionReducerMapBuilder<SessionState>
                 // 前进；后端记录的暂停点是这个精确位置。若不同步，视觉
                 // 位置会落后于真实位置，后续任何编辑回灌快照都会让光标
                 // 再次右跳。
-                state.playheadSec = Math.max(0, payload.stopped_at_sec);
+                state.session.playheadSec = Math.max(0, payload.stopped_at_sec);
             }
-            state.runtime.isPlaying = false;
+            state.session.runtime.isPlaying = false;
             // 等待中的用户停止立即生效：清除"起点等待"标志（引擎侧
             // handle_stop 同步清除，此处保持两侧一致）。
-            state.runtime.playbackWaitingForRender = false;
-            state.runtime.playbackTarget = null;
-            state.runtime.playbackPositionSec = 0;
-            state.runtime.playbackDurationSec = 0;
-            state.playbackClipId = null;
+            state.session.runtime.playbackWaitingForRender = false;
+            state.session.runtime.playbackTarget = null;
+            state.session.runtime.playbackPositionSec = 0;
+            state.session.runtime.playbackDurationSec = 0;
+            state.session.playbackClipId = null;
             // ★ 保留锚点：暂停只结束"进行中的播放"，不清除"本次播放的起始
             // 位置"。旧行为在暂停时把锚点清零，让"最近一次播放起点"信息
             // 丢失（配合旧 wasPlaying 启发式会把 播放→暂停→停止 的光标
@@ -203,26 +204,26 @@ export function registerTransport(builder: ActionReducerMapBuilder<SessionState>
             // 起点（与播放中按 Stop 的行为一致，也是 REAPER 语义）；是否
             // 恢复由 thunk 的 wasPlaying（_stopInterruptedPlayback 快照）
             // 把关，已停止后的重复 Stop 不会再次恢复，天然幂等。
-            state.status = payload.ok ? "Audio stopped" : "Stop audio failed";
+            state.jobs.status = payload.ok ? "Audio stopped" : "Stop audio failed";
             // 权威停止已应用，推进传输纪元：丢弃停止命令序列期间派发的
             // 轮询响应（其采样可能来自停止前后的任意一侧）。
-            state._transportEpoch = (Number(state._transportEpoch) || 0) + 1;
+            state.session._transportEpoch = (Number(state.session._transportEpoch) || 0) + 1;
         })
         .addCase(stopAudioPlayback.rejected, (state, action) => {
             // `quiet`：调用方只是"尽力停一下"（基准测试），宿主不提供 ARA 播放
             // 控制时不该把"停不了"变成用户可见的错误 —— 那与它要做的事无关。
             // 其余情况（用户按 Stop）照旧报错。
             if ((action.meta.arg as { quiet?: boolean } | undefined)?.quiet) {
-                state.busy = false;
-                state.status = "Ready";
+                state.jobs.busy = false;
+                state.jobs.status = "Ready";
                 return;
             }
-            setRejected(state, action);
+            setRejected(state.jobs, action);
         })
 
         .addCase(syncPlaybackState.fulfilled, (state, action) => {
             applyTransportSample(
-                state,
+                state.session,
                 action.payload as TransportSample,
                 action.meta.arg as TransportSampleMeta | undefined,
                 (action.payload as TransportSample).receivedAtMs,
@@ -231,7 +232,7 @@ export function registerTransport(builder: ActionReducerMapBuilder<SessionState>
         .addCase(transportPushed, (state, action) => {
             // 推送没有"派发时刻"：它由宿主侧的视图定时器产生，到达即代表此刻。
             applyTransportSample(
-                state,
+                state.session,
                 action.payload,
                 undefined,
                 (action.meta as TransportPushMeta | undefined)?.receivedAtMs,

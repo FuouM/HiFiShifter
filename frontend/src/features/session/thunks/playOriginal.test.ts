@@ -12,23 +12,27 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { configureStore } from "@reduxjs/toolkit";
 
-import reducer from "../sessionSlice";
 import { playOriginal } from "./transportThunks";
 import { webApi } from "../../../services/webviewApi";
-
-type SessionState = ReturnType<typeof reducer>;
+import {
+    reduceSession,
+    sessionFixtureOf,
+    type SessionFixture,
+    rootStateOf,
+} from "../../../test/sessionFixture";
+import { appReducer } from "../../../app/rootReducer";
 
 /** 造一个只带会话切片的 store；播放相关字段用 preloadedState 精确摆位。 */
 function makeStore(options: { playheadSec: number; isPlaying?: boolean }) {
-    const base = reducer(undefined, { type: "@@INIT" }) as SessionState;
-    const preloaded: SessionState = {
+    const base = reduceSession(undefined, { type: "@@INIT" }) as SessionFixture;
+    const preloaded: SessionFixture = {
         ...base,
         playheadSec: options.playheadSec,
         runtime: { ...base.runtime, isPlaying: Boolean(options.isPlaying) },
     };
     return configureStore({
-        reducer: { session: reducer },
-        preloadedState: { session: preloaded },
+        reducer: appReducer,
+        preloadedState: rootStateOf(preloaded),
     });
 }
 
@@ -50,7 +54,7 @@ describe("playOriginal", () => {
         expect(spy.mock.calls[0]).toEqual([]);
         // 锚点来自引擎回执（12.5），而不是本地状态（3）。
         expect(result.anchorSec).toBe(12.5);
-        expect(store.getState().session.playbackAnchorSec).toBe(12.5);
+        expect(sessionFixtureOf(store.getState()).playbackAnchorSec).toBe(12.5);
     });
 
     it("引擎回执缺少位置时退回本地光标（仅用于 Stop 的锚点恢复）", async () => {

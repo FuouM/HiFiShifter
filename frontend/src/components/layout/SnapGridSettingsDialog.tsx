@@ -7,7 +7,6 @@ import { shallowEqual } from "react-redux";
 import type { RootState } from "../../app/store";
 import { useI18n } from "../../i18n/I18nProvider";
 import {
-    checkpointHistory,
     moveClipStart,
     moveClipsRemote,
     persistUiSettings,
@@ -15,6 +14,7 @@ import {
     setProjectTimelineSettingsRemote,
     setTimelineSnapSettings,
 } from "../../features/session/sessionSlice";
+import { checkpointHistory } from "../../features/session/sessionActions";
 import type { GridSize, TimelineSnapSettings } from "../../features/session/sessionTypes";
 import { alignClipsToSwingGrid } from "../../utils/timelineSnapping";
 import { useDebouncedCallback } from "../../utils/useDebouncedCallback";

@@ -21,16 +21,16 @@ import {
     setClipMuted,
     setClipStateRemote,
     setClipsStateBulkRemote,
-    setClipboardOperationFailed,
     setMultiSelectedClipIds as setMultiSelectedClipIdsAction,
     setMultiSelectedClipIdsFromAction as setMultiSelectedClipIdsFromActionThunk,
-    setSelectedClip,
     setSelectedClipPreservingTrack,
     replaceClipSourceRemote,
     renameClipTakeRemote,
     splitClipsAtRemote,
     bumpParamsEpoch,
 } from "../../../../features/session/sessionSlice";
+import { setSelectedClip } from "../../../../features/session/sessionActions";
+import { setClipboardOperationFailed } from "../../../../features/session/slices/jobsSlice";
 import { resolveRootTrackId } from "../../../../features/session/trackUtils";
 import { paramsApi } from "../../../../services/api";
 import {

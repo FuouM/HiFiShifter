@@ -22,7 +22,7 @@
 import { describe, expect, test } from "vitest";
 
 import { markProjectDirty } from "./sessionDirtyState.js";
-import sessionReducer, {
+import {
     setTrackName,
     setTempoMap,
     setMetronomeConfig,
@@ -32,13 +32,14 @@ import sessionReducer, {
 } from "./sessionSlice";
 import { setTempoMapRemote } from "./thunks/tempoMapThunks";
 import { addTrackRemote } from "./thunks/timelineThunks";
+import { reduceSession } from "../../test/sessionFixture";
 
-const initial = sessionReducer(undefined, { type: "@@init" });
+const initial = reduceSession(undefined, { type: "@@init" });
 const trackId = initial.tracks[0]?.id ?? "track-1";
 
 /** 用给定状态跑一条 action（本测试只关心 `project.dirty` 的翻转）。 */
 function run(state: typeof initial, action: { type: string }) {
-    return sessionReducer(state, action as never);
+    return reduceSession(state, action as never);
 }
 
 test("markProjectDirty 只做一件事：把标记置为 true", () => {
