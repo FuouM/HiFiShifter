@@ -7,7 +7,7 @@
  * （用户画了没效果）或"UI 置灰但实际生效"（用户以为没效果却听到了）。
  */
 
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -245,10 +245,18 @@ describe("门禁不负责点亮曲线（渲染口径的回归护栏）", () => {
      * 代码。副参数可见性的推导与两道门禁一起搬进了 `usePianoRollParamGates.ts`，因此
      * 两个文件都在扫描范围内 —— 护栏跟着代码走，否则它会变成"扫一个已经不存在的
      * 文件"（这条约定见本块的上一段）。
+     *
+     * The model body was split into section hooks under `panel/model/`; every source
+     * there is scanned too, so the guard covers the same code as before the split.
      */
+    const modelDir = "../../components/layout/pianoRoll/panel/model/";
+    const modelSources = readdirSync(new URL(modelDir, import.meta.url))
+        .filter((name) => /\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name))
+        .map((name) => modelDir + name);
     const panelSources = [
         "../../components/layout/pianoRoll/panel/usePianoRollPanelModel.tsx",
         "../../components/layout/pianoRoll/panel/usePianoRollParamGates.ts",
+        ...modelSources,
     ].map((relative) => ({
         relative,
         source: readFileSync(new URL(relative, import.meta.url), "utf8"),
