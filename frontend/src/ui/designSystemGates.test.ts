@@ -477,7 +477,7 @@ describe("抽象层不能空转（采用率）", () => {
             // 导出的独立 HTML 模板（自带一套固定样式）。
             join("src", "components", "layout", "notebook", "NotebookDialogs.tsx"),
             // 圆角档位的**示意**磁贴：它画的正是"每个选项长什么样"，因此不能取当前值。
-            join("src", "components", "layout", "AppearanceSettingsPanel.tsx"),
+            join("src", "components", "layout", "appearance", "RadiusSection.tsx"),
         ]);
         const offenders: string[] = [];
         for (const file of sourceFiles(/\.(tsx?|css)$/)) {
@@ -678,7 +678,7 @@ describe("抽象层不能空转（采用率）", () => {
          * 内层是有界的列表滚动，两条都各自有用（见该处注释）。
          */
         const ALLOWED = new Set([
-            join("src", "components", "layout", "AppearanceSettingsPanel.tsx"),
+            join("src", "components", "layout", "appearance", "SystemFontsSection.tsx"),
         ]);
         const BOUNDED_SCROLL =
             /["'`](?=[^"'`]*max-h-\[\d+px\])(?=[^"'`]*overflow-(?:x|y)?-auto)[^"'`]*["'`]/g;
