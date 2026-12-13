@@ -79,6 +79,26 @@ const NON_GESTURE: Record<string, string> = {
     [join("src", "components", "layout", "pianoRoll", "gestures", "pointerGesture.ts")]:
         "手势协议本身（它替调用方装 pointermove）；失焦收尾由调用方传 registerEnd 接上，" +
         "本文件不产生任何拖拽态",
+    [join(
+        "src",
+        "components",
+        "layout",
+        "pianoRoll",
+        "interactions",
+        "useModifierPointerSynthesis.ts",
+    )]:
+        "Passive pointer-position tracker split out of usePianoRollInteractions; it owns no drag " +
+        "state, and the drags it replays end on blur/visibilitychange in usePianoRollInteractions",
+    [join(
+        "src",
+        "components",
+        "layout",
+        "pianoRoll",
+        "interactions",
+        "useViewportPointerReplay.ts",
+    )]:
+        "Replays the last pointer position when the viewport moves mid-drag; the drag itself and its " +
+        "blur/visibilitychange cleanup live in usePianoRollInteractions",
 };
 
 function scan(): { offenders: string[]; scanned: number } {
