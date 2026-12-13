@@ -18,9 +18,14 @@ const SRC = ".";
 /** 每个条目：文件 + 它必须包含的片段（说明它为什么是必经之路）。 */
 const CHOKEPOINTS: Array<{ file: string; must: string[]; why: string }> = [
     {
-        file: "src/components/layout/timeline/kernel/host/timelineKernelHost.ts",
+        file: "src/components/layout/timeline/kernel/host/gestures/dragModifiers.ts",
         must: ["modifierView(event)", "const view = modifierView(event);"],
-        why: "内核所有拖拽（移动 / 修剪 / 淡变 / 增益 / 交叉淡化）的修饰键快照都在这里；还有重叠区按下与选择修饰键",
+        why: "内核所有拖拽（移动 / 修剪 / 淡变 / 增益 / 交叉淡化）的修饰键快照都在这里",
+    },
+    {
+        file: "src/components/layout/timeline/kernel/host/gestures/press.ts",
+        must: ["const pressModifiers = modifierView(event);", "event: modifierView(event),"],
+        why: "内核的重叠区按下与选择修饰键（多选切换 / 范围选择）",
     },
     {
         file: "src/components/layout/timeline/fadeShapeCycle.ts",

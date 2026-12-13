@@ -1,6 +1,7 @@
 /**
- * Timeline kernel host · pointer gesture state machine type (`Gesture`).
- * Exactly one gesture is active at a time; it lives in `TimelineHostState.gesture`.
+ * Timeline kernel host · pointer gesture state machine type (`Gesture`), its variants,
+ * and the event shape gesture finalizers read. Exactly one gesture is active at a
+ * time; it lives in `TimelineHostState.gesture`.
  */
 import type { resolveClipSelectionModifiers } from "../../../../../../features/keybindings/clipSelectionModifiers";
 import type { ClipHitRegion } from "../../interaction/hitTest";
@@ -235,3 +236,33 @@ export type Gesture =
           started: boolean;
       }
     | { kind: "seek" };
+
+/** A press on a clip that has not yet become a click or a drag. */
+export type PendingSelectGesture = Extract<Gesture, { kind: "pending-select" }>;
+/** Fade corner / envelope drag. */
+export type ClipFadeGesture = Extract<Gesture, { kind: "clip-fade" }>;
+/** Crossfade grip drag (moves two clip edges together). */
+export type CrossfadeGripGesture = Extract<Gesture, { kind: "crossfade-grip" }>;
+/** Snap offset handle drag. */
+export type SnapOffsetGesture = Extract<Gesture, { kind: "snap-offset-drag" }>;
+/** Right-button box selection. */
+export type BoxSelectGesture = Extract<Gesture, { kind: "box-select" }>;
+/** Clip edge trim. */
+export type ClipTrimGesture = Extract<Gesture, { kind: "clip-trim" }>;
+/** Clip move. */
+export type ClipDragGesture = Extract<Gesture, { kind: "clip-drag" }>;
+/** Gain knob drag. */
+export type GainDragGesture = Extract<Gesture, { kind: "gain-drag" }>;
+
+/**
+ * Event shape read when a gesture ends: a real pointer event, or the synthetic
+ * all-false / zero-coordinate object used by window blur.
+ */
+export interface GestureEndEvent {
+    readonly clientX: number;
+    readonly clientY: number;
+    readonly ctrlKey: boolean;
+    readonly shiftKey: boolean;
+    readonly altKey: boolean;
+    readonly metaKey: boolean;
+}

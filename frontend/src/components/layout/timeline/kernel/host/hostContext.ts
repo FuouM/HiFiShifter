@@ -22,6 +22,15 @@ import type { HitIndexOps } from "./hitIndex";
 import type { SceneOps } from "./scene";
 import type { ScrollZoomOps } from "./scrollZoom";
 import type { ElementValueWriter } from "./timelineDomWriteGuards";
+import type { BoxSelectGestureOps } from "./gestures/boxSelect";
+import type { CrossfadeGripGestureOps } from "./gestures/crossfade";
+import type { FadeGestureOps } from "./gestures/fade";
+import type { GainGestureOps } from "./gestures/gain";
+import type { MoveGestureOps } from "./gestures/move";
+import type { GesturePointerOps } from "./gestures/pointer";
+import type { PressGestureOps } from "./gestures/press";
+import type { SnapOffsetGestureOps } from "./gestures/snapOffset";
+import type { TrimGestureOps } from "./gestures/trim";
 
 /** Immutable wiring created once by `createTimelineKernelHost`. */
 export interface TimelineHostDeps {
@@ -66,9 +75,23 @@ export interface TimelineHostDeps {
 /** Operations still defined inside the factory that extracted modules call. */
 export interface TimelineHostFactoryOps {
     readPlayheadSec(): number;
-    replayGesturePreviewAtLastPointer(): void;
+    dispatchContextMenuAt(clientX: number, clientY: number): void;
 }
 
 /** The host context: wiring plus every module's operations. */
 export interface TimelineHostContext
-    extends TimelineHostDeps, SceneOps, HitIndexOps, ScrollZoomOps, TimelineHostFactoryOps {}
+    extends
+        TimelineHostDeps,
+        SceneOps,
+        HitIndexOps,
+        ScrollZoomOps,
+        PressGestureOps,
+        GesturePointerOps,
+        MoveGestureOps,
+        TrimGestureOps,
+        FadeGestureOps,
+        CrossfadeGripGestureOps,
+        GainGestureOps,
+        SnapOffsetGestureOps,
+        BoxSelectGestureOps,
+        TimelineHostFactoryOps {}

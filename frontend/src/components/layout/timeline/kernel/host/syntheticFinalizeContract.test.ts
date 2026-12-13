@@ -11,50 +11,46 @@
  * 对应的 clip 范围并入 / 挖掉参数编辑器选区。这是用户没有发出的编辑。
  *
  * 用文本事实做门禁：派发 `onClipParamSelectionGesture` 的分支必须同时带
- * `!synthetic` 守卫，与同函数的 seek 分支口径一致。新增"收尾时读坐标"的
- * 分支时，本文件与 `finalizeActiveGesture` 一起改。
+ * `!synthetic` 守卫，与 seek 分支口径一致。box-select 的收尾在
+ * `gestures/boxSelect.ts` 的 `finalizeBoxSelectGesture`，seek 的收尾在
+ * `gestures/pointer.ts` 的 `finalizeActiveGesture`。新增"收尾时读坐标"的
+ * 分支时，本文件与对应的收尾函数一起改。
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-const SOURCE = readFileSync(
-    join("src", "components", "layout", "timeline", "kernel", "host", "timelineKernelHost.ts"),
-    "utf8",
-);
+const GESTURES_DIR = join("src", "components", "layout", "timeline", "kernel", "host", "gestures");
 
 /** 去掉注释：注释里引用的符号名不得计入文本事实。 */
 function stripComments(text: string): string {
     return text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
 }
 
-const CODE = stripComments(SOURCE);
-
-/** 取出 `function finalizeActiveGesture(` 的函数体。 */
-function finalizeBody(): string {
-    const start = CODE.indexOf("function finalizeActiveGesture(");
-    expect(start, "找不到 finalizeActiveGesture —— 函数改名后请同步本门禁").toBeGreaterThanOrEqual(
-        0,
-    );
-    // 签名里第一个参数是对象类型 `{ readonly clientX... }`，不能直接找第一个
+/** 取出 `file` 中 `function <name>(` 的函数体（从返回类型后的 `): void {` 起）。 */
+function functionBody(file: string, name: string): string {
+    const code = stripComments(readFileSync(join(GESTURES_DIR, file), "utf8"));
+    const start = code.indexOf(`function ${name}(`);
+    expect(start, `找不到 ${name} —— 函数改名后请同步本门禁`).toBeGreaterThanOrEqual(0);
+    // 签名里的参数可能是对象类型 `{ readonly clientX... }`，不能直接找第一个
     // `{`；用返回类型后的函数体起始花括号。
-    const open = CODE.indexOf("): void {", start);
+    const open = code.indexOf("): void {", start);
     expect(open, "找不到函数体起始").toBeGreaterThanOrEqual(0);
-    const bodyOpen = CODE.indexOf("{", open);
+    const bodyOpen = code.indexOf("{", open);
     let depth = 0;
-    for (let at = bodyOpen; at < CODE.length; at += 1) {
-        if (CODE[at] === "{") depth += 1;
-        else if (CODE[at] === "}") {
+    for (let at = bodyOpen; at < code.length; at += 1) {
+        if (code[at] === "{") depth += 1;
+        else if (code[at] === "}") {
             depth -= 1;
-            if (depth === 0) return CODE.slice(open, at + 1);
+            if (depth === 0) return code.slice(open, at + 1);
         }
     }
-    throw new Error("finalizeActiveGesture 函数体未闭合");
+    throw new Error(`${name} 函数体未闭合`);
 }
 
 describe("合成收尾（失焦 / 页面隐藏）不得派发坐标相关的编辑", () => {
     it("★ Alt 单块手势的 box-select 分支必须带 !synthetic 守卫", () => {
-        const body = finalizeBody();
+        const body = functionBody("boxSelect.ts", "finalizeBoxSelectGesture");
         // 定位派发 onClipParamSelectionGesture 的那段 else-if：从它往前找到分支头。
         const dispatch = body.indexOf("onClipParamSelectionGesture");
         expect(dispatch, "找不到单块参数选区手势的派发点").toBeGreaterThanOrEqual(0);
@@ -65,8 +61,13 @@ describe("合成收尾（失焦 / 页面隐藏）不得派发坐标相关的编�
         expect(branchHead).toContain("!cancelled");
     });
 
+    it("★ finalizeActiveGesture 把 synthetic 交给 box-select 收尾", () => {
+        const body = functionBody("pointer.ts", "finalizeActiveGesture");
+        expect(body).toContain("finalizeBoxSelectGesture(event, cancelled, synthetic)");
+    });
+
     it("★ seek 分支同样跳过 synthetic（口径对照）", () => {
-        const body = finalizeBody();
+        const body = functionBody("pointer.ts", "finalizeActiveGesture");
         const seek = body.indexOf('gesture.kind === "seek"');
         expect(seek).toBeGreaterThanOrEqual(0);
         const seekBranch = body.slice(seek, body.indexOf("}", body.indexOf("if", seek)) + 1);
