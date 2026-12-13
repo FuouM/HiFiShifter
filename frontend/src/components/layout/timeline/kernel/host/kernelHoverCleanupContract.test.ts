@@ -8,7 +8,7 @@
  * （用户报告的那类"高亮没清掉"）。淡变通道早就这么做了（`onPointerLeave` 里
  * `onFadeHover(null)`），clip 通道是漏的那一个。
  *
- * 宿主里有三个模块级悬停变量，全部必须在 `onPointerLeave` 里复位：
+ * 宿主状态里有三个悬停变量，全部必须在 `onPointerLeave`（`input.ts`）里复位：
  * - `hoveredClipId` —— 提示环（细节层据此画 1px 深色描边）；
  * - `lastClipHoverKey` —— clip 浮标的去重键；清掉它才能让**再次进入**同一 clip
  *   时重新发布一次（读数不会停在离开前的旧值上）；
@@ -22,7 +22,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const SOURCE = readFileSync(
-    join("src", "components", "layout", "timeline", "kernel", "host", "timelineKernelHost.ts"),
+    join("src", "components", "layout", "timeline", "kernel", "host", "input.ts"),
     "utf8",
 );
 

@@ -18,7 +18,9 @@ import type {
     TimelineKernelDomSync,
     TimelineKernelHostArgs,
 } from "./hostTypes";
+import type { FrameOps } from "./frame";
 import type { HitIndexOps } from "./hitIndex";
+import type { InputOps } from "./input";
 import type { SceneOps } from "./scene";
 import type { ScrollZoomOps } from "./scrollZoom";
 import type { ElementValueWriter } from "./timelineDomWriteGuards";
@@ -72,12 +74,6 @@ export interface TimelineHostDeps {
     readonly wheelZoomAccumulator: WheelZoomAccumulator;
 }
 
-/** Operations still defined inside the factory that extracted modules call. */
-export interface TimelineHostFactoryOps {
-    readPlayheadSec(): number;
-    dispatchContextMenuAt(clientX: number, clientY: number): void;
-}
-
 /** The host context: wiring plus every module's operations. */
 export interface TimelineHostContext
     extends
@@ -85,6 +81,8 @@ export interface TimelineHostContext
         SceneOps,
         HitIndexOps,
         ScrollZoomOps,
+        FrameOps,
+        InputOps,
         PressGestureOps,
         GesturePointerOps,
         MoveGestureOps,
@@ -93,5 +91,4 @@ export interface TimelineHostContext
         CrossfadeGripGestureOps,
         GainGestureOps,
         SnapOffsetGestureOps,
-        BoxSelectGestureOps,
-        TimelineHostFactoryOps {}
+        BoxSelectGestureOps {}
