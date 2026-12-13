@@ -39,7 +39,8 @@ const EXEMPT_MARKER = "hs-interaction-exempt";
 const ACCEPTED_EXEMPTIONS = [
     // 主工具栏的渲染体在 `toolbar/ToolbarStrip.tsx`（桌面与移动共用同一份）；
     // `ActionBar.tsx` 只剩一行薄壳，不再含任何取值控件。
-    join("src", "components", "layout", "toolbar", "ToolbarStrip.tsx"),
+    // Its value controls (BPM, time signature, scale selects) live in the tempo group.
+    join("src", "components", "layout", "toolbar", "groups", "TempoGroup.tsx"),
     // The tempo ruler row's dialog moved to `tempoMapRuler/TempoPointDialog.tsx`.
     join("src", "components", "layout", "timeline", "tempoMapRuler", "TempoPointDialog.tsx"),
     join("src", "components", "layout", "pianoRoll", "panel", "ParamToolbar.tsx"),

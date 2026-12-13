@@ -5,10 +5,22 @@
  * 不许再出现第二套盒模型"。渲染测试只能看见被渲染的那一棵树，而"有人又写了一个裸
  * `IconButton`"是**代码形态**的问题 —— 它会在下一次改动时悄悄回来。
  */
+import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { readIndexCss } from "../../../test/indexCssSource.ts";
 
 const read = (file: string) => import("node:fs").then((fs) => fs.readFileSync(file, "utf8"));
+
+/** The whole toolbar render body: `ToolbarStrip.tsx` plus its per-group components. */
+function readToolbarSource(): string {
+    const groupsDir = "src/components/layout/toolbar/groups";
+    return [
+        readFileSync("src/components/layout/toolbar/ToolbarStrip.tsx", "utf8"),
+        ...readdirSync(groupsDir)
+            .sort()
+            .map((name) => readFileSync(`${groupsDir}/${name}`, "utf8")),
+    ].join("\n");
+}
 
 /** 去掉注释，避免"注释里提到 <IconButton>"被误判成真实用法。 */
 function stripComments(source: string): string {
@@ -17,7 +29,7 @@ function stripComments(source: string): string {
 
 describe("ActionBar 传输组", () => {
     test("stop / play / record / undo / redo 都走 TransportIconButton", async () => {
-        const source = stripComments(await read("src/components/layout/toolbar/ToolbarStrip.tsx"));
+        const source = stripComments(readToolbarSource());
         expect(source).toContain("<TransportIconButton");
         // 传输栏里不再出现裸的 Radix 按钮：那是"三套盒模型"的直接来源。
         expect(source).not.toMatch(/<IconButton[\s>]/);
@@ -34,7 +46,9 @@ describe("ActionBar 传输组", () => {
      * 常态 soft、`active` 交给原语强制实心。
      */
     test("录音键：常态 soft 红，录制中由 active 转实心", async () => {
-        const source = stripComments(await read("src/components/layout/toolbar/ToolbarStrip.tsx"));
+        const source = stripComments(
+            await read("src/components/layout/toolbar/groups/TransportGroup.tsx"),
+        );
         const recordAt = source.indexOf('tone="danger"');
         expect(recordAt).toBeGreaterThan(-1);
         const record = source.slice(recordAt, recordAt + 400);
