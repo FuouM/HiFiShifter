@@ -30,7 +30,6 @@ import {
 } from "./features/session/thunks/importThunks";
 import { getSessionGateSnapshot, subscribeSessionGate } from "./services/sessionGate";
 import { isPluginMode } from "./services/hostCapabilities";
-import { loadStandaloneWindowApi } from "./services/hostWindow";
 const TimelinePanel = lazy(() =>
     import("./components/layout/TimelinePanel").then((module) => ({
         default: module.TimelinePanel,
@@ -67,7 +66,7 @@ import {
     setVslibAvailable,
 } from "./features/session/sessionSlice";
 import { useI18n } from "./i18n/I18nProvider";
-import { useBrowserDefaultGuards } from "./hooks/useBrowserDefaultGuards";
+import { useWindowLifecycle } from "./shell/useWindowLifecycle";
 import { PitchAnalysisProvider } from "./contexts/PitchAnalysisContext";
 import { PitchAnalysisStatusChip } from "./components/layout/PitchAnalysisStatusChip";
 import { ParamDataLoadingChip } from "./components/layout/ParamDataLoadingChip";
@@ -135,16 +134,9 @@ import { selectMergedKeybindings } from "./features/keybindings/keybindingsSlice
 import { ProjectLibrarySheet } from "./components/layout/ProjectLibrarySheet";
 import { useEditTelemetryFlush } from "./shell/useEditTelemetryFlush";
 import { appForm } from "./services/hostDetect";
-import { installFocusSurfaceTracking } from "./features/uiFocus/focusSurface";
-import { installWindowEventBridge } from "./features/dock/windowEventBridge";
-import { installTimelineViewportBridge } from "./utils/timelineViewportBridge";
-import { setActiveEditorWindow } from "./features/session/interactionSlice";
 import { collectOwnedStrokes, hostKeyRelayEnv, publishOwnedStrokes } from "./services/hostKeyRelay";
 import { subscribeEditorRouteNotice } from "./services/editorRoute";
 import { store } from "./app/store";
-import { runConfirmedExitClose } from "./confirmedExitClose";
-import { createWindowCloseGuard } from "./windowCloseGuard";
-import { coreApi } from "./services/api/core";
 import { AppDialogs } from "./components/layout/AppDialogs";
 import { useSourceFileMonitor } from "./features/session/useSourceFileMonitor";
 import { useExternalFileEvents } from "./features/session/useExternalFileEvents";
@@ -379,7 +371,6 @@ function AppInner() {
     }>({ open: false, path: null });
     // 检测/处理互斥：避免窗口 focus、工程打开、文件选择对话框等事件叠加触发重复检测。
     const pendingUnsavedActionRef = useRef<null | (() => Promise<void>)>(null);
-    const allowWindowCloseRef = useRef(false);
 
     // MIDI clip import dialog state (lifted from TimelinePanel)
     const [midiClipDialogOpen, setMidiClipDialogOpen] = useState(false);
@@ -609,11 +600,6 @@ function AppInner() {
         [status, t, plural],
     );
 
-    // 浏览器默认行为守卫（Ctrl+F/P/G、页面缩放、右键菜单、文本选取、中键、
-    // 触控板捏合）：抽到 useBrowserDefaultGuards，主窗口与独立窗口共用同一套
-    //（独立窗口此前完全没有这层守卫 —— 见该 hook 的头注释）。
-    useBrowserDefaultGuards();
-
     // 剪贴板错误码可能带回退链后缀/细节，先经 token 精确映射为 i18n key
     // （未收录的码回退显示原文，保留诊断信息）。
     const mappedErrorKey = error ? (errorCodeKey[error] ?? clipboardErrorKey(error)) : "";
@@ -676,27 +662,6 @@ function AppInner() {
      */
     const PLAYBACK_SYNC_DEADLINE_MS = 1000;
 
-    const closeWindowNow = useCallback(async () => {
-        try {
-            await runConfirmedExitClose({
-                markAllowClose: () => {
-                    allowWindowCloseRef.current = true;
-                },
-                destroyWindow: async () => {
-                    const mod = await loadStandaloneWindowApi();
-                    const currentWindow = mod.getCurrentWindow();
-                    await currentWindow.destroy();
-                },
-                closeWindow: async () => {
-                    await coreApi.closeWindow();
-                },
-            });
-        } catch (error) {
-            allowWindowCloseRef.current = false;
-            throw error;
-        }
-    }, []);
-
     const promptUnsavedAction = useCallback(
         (mode: "switch" | "exit", action: () => Promise<void>) => {
             pendingUnsavedActionRef.current = action;
@@ -704,6 +669,8 @@ function AppInner() {
         },
         [],
     );
+    // 关闭守卫、跨窗口事件桥、视口桥、焦点表面跟踪、浏览器默认行为守卫。
+    const { closeWindowNow } = useWindowLifecycle({ promptUnsavedAction });
 
     const runOrPromptUnsavedAction = useCallback(
         (mode: "switch" | "exit", action: () => Promise<void>) => {
@@ -1031,45 +998,6 @@ function AppInner() {
         },
     });
 
-    useEffect(() => {
-        let disposed = false;
-        let unlisten: null | (() => void) = null;
-
-        async function setup() {
-            try {
-                const mod = await loadStandaloneWindowApi();
-                if (disposed) return;
-                const currentWindow = mod.getCurrentWindow();
-                unlisten = await currentWindow.onCloseRequested(
-                    createWindowCloseGuard({
-                        isDisposed: () => disposed,
-                        consumeAllowClose: () => {
-                            const allowed = allowWindowCloseRef.current;
-                            allowWindowCloseRef.current = false;
-                            return allowed;
-                        },
-                        isProjectDirty: () => store.getState().session.project.dirty,
-                        getProjectMeta: projectApi.getProjectMeta,
-                        promptSave: () => promptUnsavedAction("exit", closeWindowNow),
-                        closeWindow: closeWindowNow,
-                    }),
-                );
-                if (disposed) {
-                    unlisten();
-                    unlisten = null;
-                }
-            } catch {
-                // 非 Tauri 环境：忽略窗口关闭事件监听失败
-            }
-        }
-
-        void setup();
-        return () => {
-            disposed = true;
-            if (unlisten) unlisten();
-        };
-    }, [closeWindowNow, promptUnsavedAction]);
-
     // 源文件监控（缺失/被外部修改的媒体）：状态、检测触发与对话框动作，见 useSourceFileMonitor。
     const sourceFileMonitor = useSourceFileMonitor({
         status,
@@ -1279,20 +1207,6 @@ function AppInner() {
             unsubscribe?.();
         };
     }, [dispatch]);
-
-    // 活动编辑表面跟踪：document 捕获阶段解析 pointerdown / focusin 落点，
-    // 为编辑快捷键（复制/剪切/粘贴等）的归属裁决提供单一事实源 —— 捕获
-    // 阶段位于传播链最前端，子元素的 preventDefault / stopPropagation 均
-    // 无法逃过解析（时间轴正是靠 preventDefault 自管焦点的）。
-    useEffect(() => installWindowEventBridge(), []);
-    useEffect(() => installTimelineViewportBridge(), []);
-    useEffect(
-        () =>
-            installFocusSurfaceTracking(() => {
-                dispatch(setActiveEditorWindow("main"));
-            }),
-        [dispatch],
-    );
 
     /*
      * 会话闸门快照：后端编辑会话是否已进入**终态**（文档已关闭 / 宿主从未绑定 ARA）。
