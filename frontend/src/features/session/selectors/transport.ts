@@ -4,6 +4,8 @@
  * Design notes: docs/frontend/features/session/selectors/transport.md
  */
 
+import type { SessionRoot } from "./sessionRoot";
+
 /**
  * 播放位允许的最大读数年龄（毫秒）。
  *
@@ -55,3 +57,25 @@ export const isTransportAdvancing = (runtime: TransportAdvanceInput): boolean =>
     // 若这里不要求它，旧的 positionAdvancing 会让视觉播放头继续外推一个 IPC 周期。
     return runtime.isPlaying && runtime.positionAdvancing && fresh;
 };
+
+// Field selectors for the transport fields of the session slice.
+export const selectPlayheadSec = (state: SessionRoot) => state.session.playheadSec;
+export const selectPlayheadLocalAtMs = (state: SessionRoot) => state.session.playheadLocalAtMs;
+export const selectPlayheadSampledAtMs = (state: SessionRoot) => state.session.playheadSampledAtMs;
+export const selectPendingPlayheadRevealSec = (state: SessionRoot) =>
+    state.session.pendingPlayheadRevealSec;
+export const selectRuntime = (state: SessionRoot) => state.session.runtime;
+export const selectPlaybackClipId = (state: SessionRoot) => state.session.playbackClipId;
+export const selectPlaybackAnchorSec = (state: SessionRoot) => state.session.playbackAnchorSec;
+export const selectTransportEpoch = (state: SessionRoot) => state.session._transportEpoch;
+export const selectStopInterruptedPlayback = (state: SessionRoot) =>
+    state.session._stopInterruptedPlayback;
+export const selectPlaybackRenderingActive = (state: SessionRoot) =>
+    state.session.playbackRenderingActive;
+export const selectPlaybackRenderingTarget = (state: SessionRoot) =>
+    state.session.playbackRenderingTarget;
+export const selectPlaybackBlockingRenderActive = (state: SessionRoot) =>
+    state.session.playbackBlockingRenderActive;
+export const selectPlaybackRateVersion = (state: SessionRoot) => state.session.playbackRateVersion;
+
+export const selectIsPlaying = (state: SessionRoot) => state.session.runtime.isPlaying;
