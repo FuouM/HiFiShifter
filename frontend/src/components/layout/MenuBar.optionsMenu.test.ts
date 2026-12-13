@@ -12,7 +12,15 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 
-const source = readFileSync(join("src", "components", "layout", "MenuBar.tsx"), "utf8");
+// The menu definition and the dialog host moved into `menuBar/` (menus are data).
+const menuSource = readFileSync(
+    join("src", "components", "layout", "menuBar", "optionsMenu.ts"),
+    "utf8",
+);
+const dialogSource = readFileSync(
+    join("src", "components", "layout", "menuBar", "MenuBarDialogs.tsx"),
+    "utf8",
+);
 
 test("选项菜单有「分割过渡设置」项，且打开的是同一个对话框", () => {
     /*
@@ -20,11 +28,11 @@ test("选项菜单有「分割过渡设置」项，且打开的是同一个对�
      * 条目只有一个渲染路径。判据因此从 `onSelect={...}` 变成 `onSelect: ...`，
      * 但守的东西没变 —— 菜单项置位 → 同一个状态 → 对话框真的被渲染。
      */
-    expect(source).toContain("onSelect: () => setSplitTransitionSettingsOpen(true)");
+    expect(menuSource).toContain('onSelect: () => openDialog("splitTransitionSettings")');
     // 菜单文案复用对话框标题（与吸附/网格、参数块、搜索设置同一口径）。
-    expect(source).toContain('tf("split_transition_settings_title")');
+    expect(menuSource).toContain('tf("split_transition_settings_title")');
     // 对话框渲染，且 open 受同一个状态控制。
-    expect(source).toMatch(
-        /<SplitTransitionSettingsDialog\s+open=\{splitTransitionSettingsOpen\}\s+onOpenChange=\{setSplitTransitionSettingsOpen\}/,
+    expect(dialogSource).toMatch(
+        /<SplitTransitionSettingsDialog\s+\{\.\.\.dialogProps\("splitTransitionSettings"\)\}/,
     );
 });

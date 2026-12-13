@@ -20,6 +20,7 @@ import { registerBuiltinPanels } from "./components/dock/registerBuiltinPanels";
 import { attachBuiltinPanelComponents } from "./components/dock/attachBuiltinPanelComponents";
 import { useDockPersistence } from "./features/dock/useDockPersistence";
 import { useAppCommands } from "./features/commands/useAppCommands";
+import { AppCommandRunnerContext } from "./features/commands/AppCommandRunner";
 import { isPluginMode } from "./services/hostCapabilities";
 import { AppChrome } from "./shell/AppChrome";
 import { AppDialogHost } from "./shell/AppDialogHost";
@@ -94,7 +95,7 @@ function AppInner() {
 
     const openQuickSearch = useCallback(() => setQuickSearchOpen(true), []);
     // The single action dispatcher (shortcuts / detached-window relays / mobile drawer).
-    const { handleMobileAction } = useAppCommands({
+    const { handleKeybindingAction, handleMobileAction } = useAppCommands({
         showNotice,
         t,
         newProject: project.handleNewProject,
@@ -141,65 +142,68 @@ function AppInner() {
     );
 
     return (
-        <AppChrome
-            /*
-             * 【为什么外壳只有一个装配点】见 `shell/AppChrome.tsx` 的说明：
-             * 形态分支、根容器度量（dvh / 安全区 / overflow）、抽屉生命周期必须同时
-             * 成立。分散在三处时，漏掉任何一条的症状都是"底部工具栏被手势条盖住 8px"
-             * 这种肉眼要盯很久才发现的问题。
-             */
-            mobileMenu={menuBarNode}
-            /*
-             * 工具栏的两个宿主：桌面在 `DesktopChrome` 的第二层（菜单与宿主提示条之间），
-             * 移动端在工具栏 sheet 里。**同一个组件**，只是 `variant` 不同 —— 控件定义
-             * 只有一份，所以"桌面有、手机没有"这类分叉不可能再长出来。
-             */
-            mobileToolbar={<ToolbarStrip variant="sheet" />}
-            desktopHeader={
-                <DesktopChrome
-                    menuBar={menuBarNode}
-                    actionBar={<ActionBar />}
-                    notice={
-                        isPluginMode() ? (
-                            <HostAudioNotice status={hostAudio} restore={hostAudioRestore} />
-                        ) : null
-                    }
-                />
-            }
-            desktopFooter={<DesktopStatusBar {...notice} />}
-            mobileTitle={projectName}
-            mobileDirty={projectDirty}
-            canUndo={historyUndoDepth > 0}
-            canRedo={historyRedoDepth > 0}
-            isPlaying={Boolean(runtimeIsPlaying)}
-            onTogglePlay={() => handleMobileAction("playback.toggle")}
-            onStop={() => handleMobileAction("playback.stop")}
-            onMobileAction={handleMobileAction}
-            mobileStatusBar={<MobileStatusBar {...notice} />}
-        >
-            {/*
-             * 菜单栏 / 动作栏 / 宿主提示条已经搬到 `desktopHeader`（见 return 处）。
-             * 移动形态根本不渲染它们 —— 移动端的外壳是顶栏 + 抽屉 + 底栏。
-             */}
-            <AppDialogHost
-                project={project}
-                sourceFiles={sourceFileMonitor}
-                quickSearchOpen={quickSearchOpen}
-                onCloseQuickSearch={() => setQuickSearchOpen(false)}
+        // Menus run app commands through the same dispatcher as the shortcuts.
+        <AppCommandRunnerContext.Provider value={handleKeybindingAction}>
+            <AppChrome
+                /*
+                 * 【为什么外壳只有一个装配点】见 `shell/AppChrome.tsx` 的说明：
+                 * 形态分支、根容器度量（dvh / 安全区 / overflow）、抽屉生命周期必须同时
+                 * 成立。分散在三处时，漏掉任何一条的症状都是"底部工具栏被手势条盖住 8px"
+                 * 这种肉眼要盯很久才发现的问题。
+                 */
+                mobileMenu={menuBarNode}
+                /*
+                 * 工具栏的两个宿主：桌面在 `DesktopChrome` 的第二层（菜单与宿主提示条之间），
+                 * 移动端在工具栏 sheet 里。**同一个组件**，只是 `variant` 不同 —— 控件定义
+                 * 只有一份，所以"桌面有、手机没有"这类分叉不可能再长出来。
+                 */
+                mobileToolbar={<ToolbarStrip variant="sheet" />}
+                desktopHeader={
+                    <DesktopChrome
+                        menuBar={menuBarNode}
+                        actionBar={<ActionBar />}
+                        notice={
+                            isPluginMode() ? (
+                                <HostAudioNotice status={hostAudio} restore={hostAudioRestore} />
+                            ) : null
+                        }
+                    />
+                }
+                desktopFooter={<DesktopStatusBar {...notice} />}
+                mobileTitle={projectName}
+                mobileDirty={projectDirty}
+                canUndo={historyUndoDepth > 0}
+                canRedo={historyRedoDepth > 0}
+                isPlaying={Boolean(runtimeIsPlaying)}
+                onTogglePlay={() => handleMobileAction("playback.toggle")}
+                onStop={() => handleMobileAction("playback.stop")}
+                onMobileAction={handleMobileAction}
+                mobileStatusBar={<MobileStatusBar {...notice} />}
             >
                 {/*
-                 * 工作区：全部可停靠窗体由布局树驱动。
-                 *
-                 * 这里取代了原先写死的"时间轴 / 分隔条 / 参数编辑器 + 右侧固定宽度栏"
-                 * 结构。每个面板的组件实例只挂载一次，靠搬 DOM 宿主换位置（见
-                 * `components/dock/panelHostRegistry`），因此停靠重排不会重建
-                 * WebGL 上下文、不会丢滚动位置。面板自己的 props 由
-                 * `useAppPanelRenderers` 注入，App 仍是这些状态的唯一所有者。
+                 * 菜单栏 / 动作栏 / 宿主提示条已经搬到 `desktopHeader`（见 return 处）。
+                 * 移动形态根本不渲染它们 —— 移动端的外壳是顶栏 + 抽屉 + 底栏。
                  */}
-                <DockRoot />
-            </AppDialogHost>
-            {/* 状态栏内容已上移到 `desktopFooter` / `mobileStatusBar`（见 return 处）。 */}
-        </AppChrome>
+                <AppDialogHost
+                    project={project}
+                    sourceFiles={sourceFileMonitor}
+                    quickSearchOpen={quickSearchOpen}
+                    onCloseQuickSearch={() => setQuickSearchOpen(false)}
+                >
+                    {/*
+                     * 工作区：全部可停靠窗体由布局树驱动。
+                     *
+                     * 这里取代了原先写死的"时间轴 / 分隔条 / 参数编辑器 + 右侧固定宽度栏"
+                     * 结构。每个面板的组件实例只挂载一次，靠搬 DOM 宿主换位置（见
+                     * `components/dock/panelHostRegistry`），因此停靠重排不会重建
+                     * WebGL 上下文、不会丢滚动位置。面板自己的 props 由
+                     * `useAppPanelRenderers` 注入，App 仍是这些状态的唯一所有者。
+                     */}
+                    <DockRoot />
+                </AppDialogHost>
+                {/* 状态栏内容已上移到 `desktopFooter` / `mobileStatusBar`（见 return 处）。 */}
+            </AppChrome>
+        </AppCommandRunnerContext.Provider>
     );
 }
 

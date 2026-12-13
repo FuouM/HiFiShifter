@@ -80,7 +80,11 @@ test("the only UI entry is one lean Help submenu", () => {
 });
 
 test("the Help menu lists verbosity, log folder and diagnostics in that order", () => {
-    const menuBar = readFileSync(join(ROOT, "src/components/layout/MenuBar.tsx"), "utf8");
+    // The Help menu definition lives in `menuBar/` (menus are data).
+    const menuBar = readFileSync(
+        join(ROOT, "src/components/layout/menuBar/helpLanguageMenus.ts"),
+        "utf8",
+    );
     const start = menuBar.indexOf("const helpMenuItems");
     expect(start, "帮助菜单必须以 helpMenuItems 的形式定义").toBeGreaterThanOrEqual(0);
     const help = menuBar.slice(start, menuBar.indexOf("const languageMenuItems"));
