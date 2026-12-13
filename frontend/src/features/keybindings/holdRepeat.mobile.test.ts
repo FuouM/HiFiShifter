@@ -6,10 +6,10 @@
 // 用户报的「撤销/重做几乎不可用」，一半来自这里：一次点击撤掉了整个历史。
 //
 // 行为断言只能覆盖到"当前存在的那几个调用点"，而**新加一条合成入口**时它会
-// 静默地退回旧行为。因此这里再加一条源码断言：App.tsx 里每一个
+// 静默地退回旧行为。因此这里再加一条源码断言：动作派发器（features/commands）里每一个
 // `beginHoldRepeat(` 调用都必须被 `allowHoldRepeat` 挡住。
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import {
     DEFAULT_DISPATCH,
     KEYBOARD_DISPATCH,
@@ -31,8 +31,12 @@ describe("shouldArmHoldRepeat", () => {
     });
 });
 
-describe("App.tsx 的源码契约", () => {
-    const source = readFileSync("src/App.tsx", "utf8");
+describe("动作派发器（features/commands）的源码契约", () => {
+    const dir = "src/features/commands";
+    const source = readdirSync(dir)
+        .filter((name) => name.endsWith(".ts") && !name.includes(".test."))
+        .map((name) => readFileSync(`${dir}/${name}`, "utf8"))
+        .join("\n");
 
     it("★ 每一处 beginHoldRepeat 都被 allowHoldRepeat 挡住", () => {
         const lines = source.split("\n");

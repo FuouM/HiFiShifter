@@ -30,12 +30,7 @@ import {
     importMultipleAudioAtPosition,
 } from "./features/session/thunks/importThunks";
 import { getSessionGateSnapshot, subscribeSessionGate } from "./services/sessionGate";
-import {
-    isPluginMode,
-    capabilityDeniedText,
-    pluginAllowsAction,
-    pluginAllowsEditChannel,
-} from "./services/hostCapabilities";
+import { isPluginMode } from "./services/hostCapabilities";
 import { loadStandaloneWindowApi } from "./services/hostWindow";
 const TimelinePanel = lazy(() =>
     import("./components/layout/TimelinePanel").then((module) => ({
@@ -48,10 +43,7 @@ const PianoRollPanel = lazy(() =>
     })),
 );
 import { useAppDispatch, useAppSelector } from "./app/hooks";
-import {
-    runSaveAsFormatAction,
-    saveProjectAsWithLastFormat,
-} from "./features/session/saveProjectCommands";
+import { saveProjectAsWithLastFormat } from "./features/session/saveProjectCommands";
 import { useSaveProjectAsNotice } from "./features/session/useSaveProjectAsNotice";
 import { useSaveVersionConflictActions } from "./features/session/useSaveVersionConflictActions";
 import { webApi } from "./services/webviewApi";
@@ -63,11 +55,6 @@ import {
     refreshRuntime,
     loadUiSettings,
     syncPlaybackState,
-    stopAudioPlayback,
-    playOriginal,
-    updateMetronome,
-    undoRemote,
-    redoRemote,
     newProjectRemote,
     openProjectFromDialog,
     openProjectFromPath,
@@ -75,26 +62,14 @@ import {
     pickProjectToImport,
     importProjectFromPath,
     openVocalShifterFromPath,
-    openVocalShifterFromDialog,
     openReaperFromPath,
-    openReaperFromDialog,
     importAudioFromPath,
     saveProjectRemote,
     importStalled,
     setTrackMeters,
     setVslibAvailable,
     setPlaybackRenderingState,
-    checkpointHistory,
-    addTrackRemote,
-    duplicateTrackRemote,
-    removeTrackRemote,
-    setTrackStateRemote,
-    cycleDragDirection,
-    persistUiSettings,
 } from "./features/session/sessionSlice";
-import { resolveTransportShortcutCommand } from "./features/session/transportShortcuts";
-import { resolveDragDirectionTool } from "./features/session/dragDirection";
-import * as toolModeThunks from "./features/session/thunks/toolModeThunks";
 import { useI18n } from "./i18n/I18nProvider";
 import { useClipPitchDataListener } from "./hooks/useClipPitchDataListener";
 import { useHistoryStateListener } from "./hooks/useHistoryStateListener";
@@ -133,13 +108,6 @@ import {
     PANEL_APPEARANCE,
 } from "./components/dock/registerBuiltinPanels";
 import { setPanelRenderer } from "./features/dock/panelRenderer";
-import {
-    addEmptyPanel,
-    cycleFocus,
-    dissolvePanelCommand,
-    maximizeActive,
-    toggleFloatActive,
-} from "./features/dock/dockApi";
 import { hydrateDock } from "./features/dock/dockSlice";
 import {
     finalizeDockHydration,
@@ -170,57 +138,21 @@ import { AppStatusChip } from "./ui";
 import type { AppStatusTone } from "./ui/StatusChip";
 import { QuickSearchPopup } from "./components/layout/QuickSearchPopup";
 import { FolderImportHost } from "./components/layout/FolderImportHost";
-import { useKeybindings } from "./features/keybindings/useKeybindings";
+import { useAppCommands } from "./features/commands/useAppCommands";
 import { selectMergedKeybindings } from "./features/keybindings/keybindingsSlice";
-import { beginHoldRepeat } from "./features/keybindings/holdRepeat";
 import { ProjectLibrarySheet } from "./components/layout/ProjectLibrarySheet";
 import { useEditTelemetryFlush } from "./shell/useEditTelemetryFlush";
 import { appForm } from "./services/hostDetect";
-import {
-    DEFAULT_DISPATCH,
-    MOBILE_DISPATCH,
-    type ActionDispatchContext,
-} from "./features/keybindings/dispatchContext";
-import {
-    ACTION_TO_EDIT_OP,
-    PARAM_BLOCK_ACTION_TO_OP,
-    resolveCopyCutRoute,
-    resolveEditOpRoute,
-    resolveParamBlockEditChannel,
-    resolvePasteRoute,
-    type EditOpChannel,
-} from "./features/keybindings/focusRouting";
-import {
-    installFocusSurfaceTracking,
-    getActiveSurface,
-    type EditSurfaceId,
-} from "./features/uiFocus/focusSurface";
-import {
-    installWindowEventBridge,
-    KEYBINDING_ACTION_EVENT,
-} from "./features/dock/windowEventBridge";
+import { installFocusSurfaceTracking } from "./features/uiFocus/focusSurface";
+import { installWindowEventBridge } from "./features/dock/windowEventBridge";
 import { installTimelineViewportBridge } from "./utils/timelineViewportBridge";
 import { setActiveEditorWindow } from "./features/session/interactionSlice";
-import {
-    classifyHostKeyRelay,
-    collectOwnedStrokes,
-    handKeyboardToHost,
-    hostKeyRelayEnv,
-    publishOwnedStrokes,
-    relayHostKey,
-    type HostKeyStroke,
-} from "./services/hostKeyRelay";
+import { collectOwnedStrokes, hostKeyRelayEnv, publishOwnedStrokes } from "./services/hostKeyRelay";
 import { subscribeEditorRouteNotice } from "./services/editorRoute";
-import type { ActionId } from "./features/keybindings/types";
 import { store } from "./app/store";
-import { resolveRootTrackId, computeInsertBelowPlacement } from "./features/session/trackUtils";
-import { getParamShiftStep } from "./components/layout/pianoRoll/paramShiftStep";
-import { resolveParamShiftIntent } from "./features/keybindings/paramShiftActions";
-import { isSelectionParamEditInFlight } from "./features/session/selectionEditInFlight";
 import { trackNameForMedia } from "./features/session/mediaTrackName";
 import { runConfirmedExitClose } from "./confirmedExitClose";
 import { createWindowCloseGuard } from "./windowCloseGuard";
-import { paramsApi } from "./services/api";
 import { coreApi } from "./services/api/core";
 import { AppDialogs } from "./components/layout/AppDialogs";
 import { useSourceFileMonitor } from "./features/session/useSourceFileMonitor";
@@ -231,18 +163,12 @@ import type {
 } from "./features/session/projectOpenEvents";
 import { waveformMipmapStore } from "./utils/waveformMipmapStore";
 import { projectApi, type AutoBackupSettings } from "./services/api/project";
-import type { ParamFramesPayload, ProcessorParamDescriptor } from "./types/api";
 import { useExternalProjectOpen } from "./features/session/useExternalProjectOpen";
 import type { MessageKey } from "./i18n/messages";
 import { useAutoBackupScheduler } from "./hooks/useAutoBackupScheduler";
 import { useClipFormantStatusListener } from "./hooks/useClipFormantStatusListener";
 import { useRecordingListener } from "./hooks/useRecordingListener";
-import {
-    cancelRecordingCountdown,
-    loadRecordingSettings,
-    startRecordingFlow,
-    stopRecordingFlow,
-} from "./features/recording/recordingSlice";
+import { loadRecordingSettings, stopRecordingFlow } from "./features/recording/recordingSlice";
 
 const statusKey: Record<string, string> = {
     Ready: "status_ready",
@@ -413,26 +339,6 @@ function sameMeterContents(
     });
 }
 
-/**
- * 移动外壳派发动作时用的**合成按键**。
- *
- * 【为什么需要一个假的 stroke】动作的派发器（`handleKeybindingAction`）签名要求一个
- * 按键，因为它需要知道"用户按的是哪个键"来决定要不要把这次操作让给宿主
- * （见 `hostKeyRelay`）。移动端没有按键 —— 而这个入口**永远不需要让路**：插件形态
- * 不可能跑在移动端（插件由 DAW 加载，DAW 只在桌面）。
- *
- * 用一个显式的 `"__mobile__"` 而不是随便造一个 `"Space"`：万一将来有按 code 分支的
- * 逻辑，它读到的会是一个一眼能看出"这不是键盘"的值，而不是一个会被误当成空格键的
- * 字符串。
- */
-const MOBILE_ACTION_STROKE: HostKeyStroke = {
-    code: "__mobile__",
-    ctrl: false,
-    shift: false,
-    alt: false,
-    meta: false,
-};
-
 function AppInner() {
     useSyllableAnalysisEvents();
     const dispatch = useAppDispatch();
@@ -443,9 +349,6 @@ function AppInner() {
 
     const runtimeIsPlaying = useAppSelector((state) => state.session.runtime.isPlaying);
     const hostAuthoritative = useAppSelector((state) => state.session.runtime.hostAuthoritative);
-    const runtimeHasSynthesized = useAppSelector((state) => state.session.runtime.hasSynthesized);
-    const toolMode = useAppSelector((state) => state.session.toolMode);
-    const drawToolMode = useAppSelector((state) => state.session.drawToolMode);
     const projectDirty = useAppSelector((state) => state.session.project.dirty);
     // 移动外壳的顶栏标题：工程名。空名按 "Untitled" 显示（与窗口标题同一口径）。
     const projectName = useAppSelector((state) => state.session.project.name || "Untitled");
@@ -517,7 +420,6 @@ function AppInner() {
     // 检测/处理互斥：避免窗口 focus、工程打开、文件选择对话框等事件叠加触发重复检测。
     const pendingUnsavedActionRef = useRef<null | (() => Promise<void>)>(null);
     const allowWindowCloseRef = useRef(false);
-    const processorParamCacheRef = useRef(new Map<string, ProcessorParamDescriptor[]>());
 
     // MIDI clip import dialog state (lifted from TimelinePanel)
     const [midiClipDialogOpen, setMidiClipDialogOpen] = useState(false);
@@ -1578,13 +1480,6 @@ function AppInner() {
         };
     }, [flushChannelScanFeedback]);
 
-    const runtimeRef = useRef({
-        isPlaying: false,
-        hasSynthesized: false,
-        toolMode: "draw" as import("./features/session/sessionTypes").ToolMode,
-        drawToolMode: "draw" as import("./features/session/sessionTypes").DrawToolMode,
-    });
-
     const playbackSyncInFlightRef = useRef(false);
     /** 在途采样的派发时刻（performance.now()）。见 `PLAYBACK_SYNC_DEADLINE_MS`。 */
     const playbackSyncSinceRef = useRef(0);
@@ -1968,15 +1863,6 @@ function AppInner() {
     });
 
     useEffect(() => {
-        runtimeRef.current = {
-            isPlaying: Boolean(runtimeIsPlaying),
-            hasSynthesized: Boolean(runtimeHasSynthesized),
-            toolMode,
-            drawToolMode,
-        };
-    }, [runtimeIsPlaying, runtimeHasSynthesized, toolMode, drawToolMode]);
-
-    useEffect(() => {
         let disposed = false;
         let unlisten: null | (() => void) = null;
 
@@ -2022,853 +1908,17 @@ function AppInner() {
         ignoredSourcePathsRef,
     });
 
-    // 参数线上移/下移的长按重复：上一拍尚未完成（后端请求仍在途中）时
-    // 跳过本拍，避免 50ms 节奏下 IPC 与历史检查点堆积。
-    const paramShiftBusyRef = useRef(false);
-
-    // 统一快捷键处理（通过 keybindings 模块管理，用户可自定义）
-    const handleKeybindingAction = useCallback(
-        (
-            actionId: ActionId,
-            stroke: HostKeyStroke,
-            surfaceOverride?: EditSurfaceId | null,
-            dispatchContext: ActionDispatchContext = DEFAULT_DISPATCH,
-        ) => {
-            // 【长按重复只属于真键盘】合成派发（菜单 / 抽屉 / 快捷面板 / 独立窗口）
-            // 没有 `keyup` 可等，一旦布防就永不停止 —— 用户「点一下撤销」会变成
-            // 「每 50ms 撤一次」。判据集中在 dispatchContext，不散在 8 个调用点。
-            const allowHoldRepeat = dispatchContext.repeat;
-            // 独立窗口交回的快捷键带 sourceSurface：不能再用主窗口自己的 getActiveSurface，
-            // 否则会把卫星参数编辑器的操作误路由到主窗口时间轴。
-            const activeSurface = surfaceOverride ?? getActiveSurface();
-            if (!pluginAllowsAction(actionId, activeSurface)) {
-                // 【为什么不再静默】快捷键被拒此前是彻底的 no-op：菜单项上有 tooltip 说明，
-                // 键盘却没有任何可以挂说明的表面 —— 用户按了没反应，只能当成 bug。
-                // 状态栏是现成的短时效提示位（渲染缓存统计 / 自动声道折叠都在用它），
-                // 因此这里只补一句"为什么"，不引入新的 UI 表面。
-                //
-                // 【但"为什么"要分两类】插件用不上的键里有一类，用户的本意压根不是让插件
-                // 去做 —— 典型是不支持 ARA 的宿主里按 Space：他想让**宿主**播放。对这类键
-                // 说"当前宿主没有提供这个接口"是把他往死路上指。所以先问让路判定：
-                // 能还的就还给宿主，还成了就什么都不说。
-                const relay = classifyHostKeyRelay(
-                    actionId,
-                    activeSurface,
-                    stroke,
-                    hostKeyRelayEnv(),
-                );
-                if (relay) {
-                    void relayHostKey(relay).then((outcome) => {
-                        // 只有"连让都没让成"（键不在让路键表里）才回落旧文案；
-                        // 其余情况按设计保持沉默 —— 让路成没成的证据在 `[relay]`
-                        // 诊断日志与诊断包读数里（提示事件已随 17d6f2cf 删除）。
-                        if (outcome !== "unsupported") return;
-                        const text = capabilityDeniedText(actionId, activeSurface);
-                        if (text) showNotice(text, 4000, "warning");
-                    });
-                    return false;
-                }
-                const deniedText = capabilityDeniedText(actionId, activeSurface);
-                if (deniedText) showNotice(deniedText, 4000, "warning");
-                return false;
-            }
-            // ── 参数块动作通道 ──
-            // 块动作拥有独立的 ActionId 与 paramEditorBlock 作用域；这里只负责
-            // 在正确的活动表面/工具下派发，具体编辑由面板消费。
-            const blockOp = PARAM_BLOCK_ACTION_TO_OP[actionId];
-            if (blockOp) {
-                const channel = resolveParamBlockEditChannel(
-                    activeSurface,
-                    store.getState().session,
-                );
-                if (channel) {
-                    window.dispatchEvent(
-                        new CustomEvent(channel, { detail: { op: blockOp, stroke } }),
-                    );
-                }
-                return;
-            }
-            // ── 编辑操作统一路由 ──
-            // clip.* 与 pianoRoll.* 的同义绑定（Ctrl+C/X/V）归一为同一编辑 op
-            // 后定向派发到唯一执行者 —— 事件名即契约：hifi:editOp 只属于
-            // 参数编辑器，hifi:timelineEditOp 只属于时间轴，消费者不再自行
-            // 判断焦点。裁决规则见 focusRouting：复制/剪切按活动编辑表面
-            // （focusSurface，由最后一次 pointerdown 落点驱动）；粘贴按剪贴板
-            // 载荷类型（last-copy-wins，内容路由见 resolvePasteRoute），槽位
-            // 为空/外来数据时才按活动表面兜底。
-            const editOp = ACTION_TO_EDIT_OP[actionId];
-            if (editOp) {
-                if (editOp === "paste") {
-                    // 内容路由（last-copy-wins）：探测剪贴板载荷类型后定向派发。
-                    // 键盘事件已在 useKeybindings 同步消费，此处异步探测不影响
-                    // 焦点语义；探测失败按外来源/空处理，回退表面裁决。
-                    //
-                    // 长按重复在这里布防，且**必须与 keydown 同步**（所以在探测
-                    // 之前）：holdRepeat 只靠 keyup / blur 终止，若等异步探测返回
-                    // 再布防，用户"快速点按"（keyup 早于探测返回）就会留下一个
-                    // 永远等不到松键的计时器 —— 一次点按变成无限粘贴。合成派发方
-                    // （菜单项、记事本暂存块）不经过这里，因此不会被误装长按。
-                    // 重复的每一拍只在通道确认为时间轴时派发，保持"参数编辑器
-                    // 粘贴不重复"的既有语义。
-                    let channel: EditOpChannel | null = null;
-                    const pasteKb = selectMergedKeybindings(store.getState())["clip.paste"];
-                    if (pasteKb) {
-                        if (allowHoldRepeat)
-                            beginHoldRepeat(pasteKb, () => {
-                                if (
-                                    channel === "hifi:timelineEditOp" &&
-                                    pluginAllowsEditChannel(channel, "paste")
-                                ) {
-                                    window.dispatchEvent(
-                                        new CustomEvent(channel, { detail: { op: "paste" } }),
-                                    );
-                                }
-                            });
-                    }
-                    void (async () => {
-                        let kind: string | null = null;
-                        try {
-                            kind = (await webApi.clipboardKind()).kind ?? null;
-                        } catch {
-                            // 探测失败不阻塞粘贴。
-                        }
-                        channel = resolvePasteRoute(kind, activeSurface);
-                        if (pluginAllowsEditChannel(channel, "paste")) {
-                            window.dispatchEvent(
-                                new CustomEvent(channel, { detail: { op: "paste" } }),
-                            );
-                        }
-                    })();
-                    return;
-                }
-                if (editOp === "copy" || editOp === "cut") {
-                    // 选择路由（复制时内容尚不存在，看"当前选中了什么"）：仅
-                    // 参数线选区 → 参数复制；仅 Clip 选区 → Clip 复制；两者并存
-                    // 按 selectionContext（最近被触碰的选区上下文，换轨计入参数
-                    // 侧）仲裁；皆空 → 无操作。
-                    const session = store.getState().session;
-                    const channel = resolveCopyCutRoute({
-                        surface: activeSurface,
-                        clipSelectionActive:
-                            session.multiSelectedClipIds.length > 0 || !!session.selectedClipId,
-                        paramSelectionActive: session.paramSelectionActive,
-                        selectionContext: session.selectionContext,
-                    });
-                    if (pluginAllowsEditChannel(channel, editOp)) {
-                        window.dispatchEvent(new CustomEvent(channel, { detail: { op: editOp } }));
-                    }
-                    return;
-                }
-                if (
-                    editOp === "addClipsToParamSelection" ||
-                    editOp === "removeClipsFromParamSelection"
-                ) {
-                    // 音频块范围 → 参数编辑器选区：消费端**只有**参数编辑器，
-                    // 因此不按活动表面裁决 —— 焦点在时间轴上时按快捷键同样生效。
-                    // 选中了哪些音频块由消费端从 session 读取（选区是权威来源），
-                    // 与右键菜单传 clipIds 的路径共用同一实现。
-                    window.dispatchEvent(
-                        new CustomEvent("hifi:editOp", { detail: { op: editOp } }),
-                    );
-                    return;
-                }
-                const channel = resolveEditOpRoute(
-                    activeSurface,
-                    editOp,
-                    store.getState().session.toolMode,
-                );
-                if (pluginAllowsEditChannel(channel, editOp)) {
-                    window.dispatchEvent(new CustomEvent(channel, { detail: { op: editOp } }));
-                }
-                return;
-            }
-            // 三种「另存为指定格式」由同一张表驱动（与文件菜单子项共用映射）。
-            if (runSaveAsFormatAction(dispatch, actionId)) return;
-            switch (actionId) {
-                case "playback.toggle":
-                case "playback.stop": {
-                    // 以 store 实时状态判定播放态：runtimeRef 在 effect 提交后才
-                    // 刷新，快速连续按键（播放/停止连打）时会基于过期值对同一
-                    // 状态双重派发（连按两次 Space 派发两次 play/两次 stop），
-                    // 第二次会把刚建立的播放重新拉回起点（光标小跳）。
-                    //
-                    // 语义（与 DAW 惯例严格对齐，裁决表见 transportShortcuts）：
-                    // - toggle（Space）= 播放 / **暂停**：播放中暂停，光标留在当前
-                    //   播放位置；空闲时从光标起播。
-                    // - stop（Enter）= 播放 / **停止**：播放中停止，光标回到本次
-                    //   起播位置（restoreAnchor）；空闲时同样从光标起播。
-                    //
-                    // 空闲时的起播分支必须保留：`playOriginal` 已幂等（播放中调用
-                    // 为完全 no-op，见 transportThunks），所以这里不会再产生 77553e61
-                    // 要修的那种"重复触发把传输层拽回起点"——但缺了它，默认 Enter
-                    // 在空闲时什么都不做，与标签「播放 / 停止」和手册相矛盾。
-                    const isPlayingNow = Boolean(store.getState().session.runtime.isPlaying);
-                    const command = resolveTransportShortcutCommand(actionId, isPlayingNow);
-                    if (command === "play") {
-                        void dispatch(playOriginal());
-                    } else if (command === "stop") {
-                        void dispatch(stopAudioPlayback({ restoreAnchor: true }));
-                    } else {
-                        void dispatch(stopAudioPlayback());
-                    }
-                    break;
-                }
-                case "playback.metronome":
-                    void dispatch(
-                        updateMetronome({
-                            metronomeEnabled: !store.getState().session.metronomeEnabled,
-                        }),
-                    );
-                    break;
-                case "playback.focusCursor":
-                    window.dispatchEvent(new CustomEvent("hifi:focusCursor"));
-                    break;
-                case "playback.seekLeft":
-                    window.dispatchEvent(
-                        new CustomEvent("hifi:nudgePlayhead", {
-                            detail: { direction: -1 },
-                        }),
-                    );
-                    break;
-                case "playback.seekRight":
-                    window.dispatchEvent(
-                        new CustomEvent("hifi:nudgePlayhead", {
-                            detail: { direction: 1 },
-                        }),
-                    );
-                    break;
-                case "host.handKeyboardToHost":
-                    /*
-                     * 把键盘交还宿主：一次性、低频、破坏性（焦点走了要再点回来）。
-                     *
-                     * 【为什么成功不说话】焦点已经肉眼可见地移到了宿主窗口；再加一条
-                     * 绿色状态片只是噪声。失败才说一句 —— 三种失败原因（找不到窗口 /
-                     * 系统拒绝 / 本平台没有接口）对用户意味着同一个下一步：点一下宿主。
-                     */
-                    void handKeyboardToHost().then((outcome) => {
-                        if (!outcome.ok) showNotice(t("host_key_focus_failed"), 4000, "warning");
-                    });
-                    break;
-                case "timeline.zoomIn":
-                    window.dispatchEvent(
-                        new CustomEvent("hifi:zoomTimelineFocus", {
-                            detail: { factor: 1.1 },
-                        }),
-                    );
-                    break;
-                case "timeline.zoomOut":
-                    window.dispatchEvent(
-                        new CustomEvent("hifi:zoomTimelineFocus", {
-                            detail: { factor: 0.9 },
-                        }),
-                    );
-                    break;
-                case "edit.undo": {
-                    // 空栈时静默失败：后端回 ok=false，前端不套用任何快照 ——
-                    // 界面零刷新零变更、无任何提示（见 sessionSlice 的
-                    // undoRemote.fulfilled 空栈分支）。这里仍照常派发，绝不
-                    // 用前端镜像把撤销「挡」在门外：镜像万一滞后，被吞掉的
-                    // 是用户真实的撤销意图，而多一次空往返没有代价。
-                    // 长按 Ctrl+Z = 连续撤销（每拍撤销一步；后端按消息队列
-                    // 串行处理，无需忙守卫）；深度镜像（history_state 事件）
-                    // 仅用于撤到空栈后停止长按重复。
-                    const fire = () => {
-                        const hasUndoableStep = store.getState().session.historyUndoDepth > 0;
-                        void dispatch(
-                            undoRemote({
-                                parametersOnly: isPluginMode() && activeSurface === "pianoRoll",
-                            }),
-                        );
-                        return hasUndoableStep;
-                    };
-                    if (fire() && allowHoldRepeat) {
-                        beginHoldRepeat(
-                            selectMergedKeybindings(store.getState())["edit.undo"],
-                            fire,
-                        );
-                    }
-                    break;
-                }
-                case "edit.redo": {
-                    // 空栈时同样静默失败；长按 Ctrl+Y = 连续重做（同上）。
-                    const fire = () => {
-                        const hasRedoableStep = store.getState().session.historyRedoDepth > 0;
-                        void dispatch(
-                            redoRemote({
-                                parametersOnly: isPluginMode() && activeSurface === "pianoRoll",
-                            }),
-                        );
-                        return hasRedoableStep;
-                    };
-                    if (fire() && allowHoldRepeat) {
-                        beginHoldRepeat(
-                            selectMergedKeybindings(store.getState())["edit.redo"],
-                            fire,
-                        );
-                    }
-                    break;
-                }
-                // edit.selectAll / edit.deselect 由顶部「编辑操作统一路由」按
-                // 活动编辑表面定向派发（select 工具下的参数编辑器全选走
-                // hifi:editOp，其余走 hifi:timelineEditOp），此处不再重复派发。
-                // 布局：全部走 dockApi，与「布局」菜单共用同一份行为实现。
-                case "layout.toggleFloat":
-                    toggleFloatActive(dispatch, store.getState);
-                    break;
-                case "layout.focusNext":
-                    cycleFocus(dispatch, store.getState, 1);
-                    break;
-                case "layout.focusPrev":
-                    cycleFocus(dispatch, store.getState, -1);
-                    break;
-                case "layout.maximize":
-                    maximizeActive(dispatch);
-                    break;
-                case "layout.newPanel":
-                    addEmptyPanel(dispatch);
-                    break;
-                case "layout.dissolvePanel":
-                    dissolvePanelCommand(dispatch, store.getState);
-                    break;
-                case "project.new":
-                    handleNewProject();
-                    break;
-                case "project.open":
-                    handleOpenProject();
-                    break;
-                case "project.save":
-                    void dispatch(saveProjectRemote());
-                    break;
-                case "project.saveAs":
-                    void saveProjectAsWithLastFormat(dispatch, store.getState);
-                    break;
-                case "project.export":
-                    window.dispatchEvent(
-                        new CustomEvent("hifi:openEditDialog", {
-                            detail: { dialog: "exportAudio" },
-                        }),
-                    );
-                    break;
-                case "project.importMedia":
-                    // 多文件/多音轨选择等交互由 MenuBar 的流程处理（与菜单项一致）。
-                    window.dispatchEvent(new CustomEvent("hifi:importMediaFromMenu"));
-                    break;
-                case "project.importMidi":
-                    handleImportMidiFromMenu();
-                    break;
-                case "project.importHifishifter":
-                    void handleImportProject();
-                    break;
-                case "project.importReaper":
-                    void dispatch(openReaperFromDialog());
-                    break;
-                case "project.importVocalShifter":
-                    void dispatch(openVocalShifterFromDialog());
-                    break;
-                case "mode.toggle": {
-                    // 工具族切换：选择族 ↔ 上次的绘制族成员。选择族子模式
-                    // （range / block）留在 `selectToolMode` 里，由 Tab 回来时恢复。
-                    const cur = runtimeRef.current.toolMode;
-                    const next = cur === "select" ? runtimeRef.current.drawToolMode : "select";
-                    void dispatch(toolModeThunks.setToolModePersistent(next));
-                    break;
-                }
-                case "mode.selectTool":
-                    // F7 是参数线选择的直达键：不只是进入选择族，还要强制 range。
-                    void dispatch(toolModeThunks.setSelectToolModePersistent("range"));
-                    break;
-                case "mode.toggleBlockSelection": {
-                    // `~` 只管理选择族子模式；从绘制族进入时直达 block。
-                    void dispatch(toolModeThunks.toggleSelectToolModePersistent());
-                    break;
-                }
-                case "mode.drawTool":
-                    void dispatch(toolModeThunks.setToolModePersistent("draw"));
-                    break;
-                case "mode.lineTool":
-                    void dispatch(toolModeThunks.setToolModePersistent("line"));
-                    break;
-                case "mode.vibratoTool":
-                    void dispatch(toolModeThunks.setToolModePersistent("vibrato"));
-                    break;
-                case "quickSearch.open":
-                    setQuickSearchOpen(true);
-                    break;
-                case "track.add": {
-                    // 新建轨道继承当前选中轨道的轨道层级（同 parentId），
-                    // 并紧跟在选中轨道下方插入（同级列表紧后一位）。
-                    // 长按 Ctrl+T = 连续添加（每拍读取最新选区，轨道依次向下排）。
-                    const fire = () => {
-                        const ss = store.getState().session;
-                        const placement = computeInsertBelowPlacement(
-                            ss.tracks,
-                            ss.selectedTrackId,
-                        );
-                        void dispatch(
-                            addTrackRemote({
-                                parentTrackId: placement.parentTrackId,
-                                index: placement.index,
-                            }),
-                        );
-                        return true;
-                    };
-                    fire();
-                    if (allowHoldRepeat) {
-                        beginHoldRepeat(
-                            selectMergedKeybindings(store.getState())["track.add"],
-                            fire,
-                        );
-                    }
-                    break;
-                }
-                case "track.clone": {
-                    // 长按 Ctrl+D = 连续克隆（每拍克隆当前选中轨道；克隆后后端
-                    // 会选中新克隆，因此连续克隆依次向下堆叠）。
-                    const fire = () => {
-                        const ss = store.getState().session;
-                        const selectedId = ss.selectedTrackId;
-                        if (!selectedId) return false;
-                        void dispatch(duplicateTrackRemote(selectedId));
-                        return true;
-                    };
-                    if (fire() && allowHoldRepeat) {
-                        beginHoldRepeat(
-                            selectMergedKeybindings(store.getState())["track.clone"],
-                            fire,
-                        );
-                    }
-                    break;
-                }
-                case "track.delete": {
-                    const ss = store.getState().session;
-                    const selectedId = ss.selectedTrackId;
-                    if (!selectedId) break;
-                    const selected = ss.tracks.find((t) => t.id === selectedId);
-                    // 与菜单一致：只剩下最后一个根轨道时禁止删除根轨道。
-                    if (!selected) break;
-                    if (!selected.parentId && ss.tracks.filter((t) => !t.parentId).length <= 1) {
-                        break;
-                    }
-                    void dispatch(removeTrackRemote(selectedId));
-                    break;
-                }
-                case "track.selectUp":
-                    window.dispatchEvent(
-                        new CustomEvent("hifi:selectAdjacentTrack", {
-                            detail: { direction: -1 },
-                        }),
-                    );
-                    break;
-                case "track.selectDown":
-                    window.dispatchEvent(
-                        new CustomEvent("hifi:selectAdjacentTrack", {
-                            detail: { direction: 1 },
-                        }),
-                    );
-                    break;
-                case "track.toggleMute": {
-                    // 默认无键位：由用户在快捷键设置中自行绑定。作用于当前
-                    // 选中轨道（与轨道头 M 按钮同一后端命令）。
-                    const ss = store.getState().session;
-                    const trackId = ss.selectedTrackId;
-                    const track = trackId ? ss.tracks.find((t) => t.id === trackId) : null;
-                    if (!track) break;
-                    void dispatch(setTrackStateRemote({ trackId: track.id, muted: !track.muted }));
-                    break;
-                }
-                case "track.toggleSolo": {
-                    const ss = store.getState().session;
-                    const trackId = ss.selectedTrackId;
-                    const track = trackId ? ss.tracks.find((t) => t.id === trackId) : null;
-                    if (!track) break;
-                    void dispatch(setTrackStateRemote({ trackId: track.id, solo: !track.solo }));
-                    break;
-                }
-                case "pianoRoll.cycleDragDirection": {
-                    // 与工具栏方向按钮同源（`resolveDragDirectionTool`：直线 / 颤音共用
-                    // vibrato 档，它们是同一条"起点 → 终点"手势）。
-                    const ss = store.getState().session;
-                    dispatch(cycleDragDirection(resolveDragDirectionTool(ss)));
-                    void dispatch(persistUiSettings());
-                    break;
-                }
-                case "pianoRoll.shiftParamUp":
-                case "pianoRoll.shiftParamDown":
-                case "pianoRoll.shiftParamUpLarge":
-                case "pianoRoll.shiftParamDownLarge":
-                case "pianoRoll.shiftParamUpSmall":
-                case "pianoRoll.shiftParamDownSmall": {
-                    // 三档幅度：默认 / 大幅（Shift，音高 = 一个八度等）/
-                    // 微调（Ctrl，音高 = 1 音分等），步长见 getParamShiftStep。
-                    // 方向/幅度由 resolveParamShiftIntent 统一解析（变体 id
-                    // 以 Large/Small 结尾，方向判定不能用 endsWith）。
-                    const intent = resolveParamShiftIntent(actionId);
-                    if (!intent || intent.selectionOp) break;
-                    const isUp = intent.isUp;
-                    const magnitude = intent.magnitude;
-                    const busyRef = paramShiftBusyRef;
-                    // 长按 "=" / "-" / Shift+=" / Ctrl+=" = 连续上移/下移
-                    // 参数线。异步链路进行中时跳过本拍，避免 50ms 节奏下
-                    // IPC 与历史检查点堆积。
-                    const fire = (): boolean => {
-                        if (busyRef.current) return false;
-                        const ss = store.getState().session;
-                        const rootTrkId = resolveRootTrackId(ss.tracks, ss.selectedTrackId);
-                        if (!rootTrkId) return false;
-                        const editP = ss.editParam;
-                        const rootTrk = ss.tracks.find((tr) => tr.id === rootTrkId);
-                        // pitch 参数需要 pitch 分析可用才能操作
-                        if (editP === "pitch") {
-                            if (!rootTrk?.composeEnabled || rootTrk.pitchAnalysisAlgo === "none") {
-                                return false;
-                            }
-                        }
-                        const selClipId = ss.selectedClipId;
-                        // 优先使用多选 clip 列表，否则 fallback 到单选
-                        const multiIds = ss.multiSelectedClipIds;
-                        const clipIds =
-                            multiIds.length >= 1 ? multiIds : selClipId ? [selClipId] : [];
-                        if (clipIds.length === 0) return false;
-                        const selClips = ss.clips.filter((c) => clipIds.includes(c.id));
-                        if (selClips.length === 0) return false;
-                        const minSec = Math.min(...selClips.map((c) => c.startSec));
-                        const maxSec = Math.max(...selClips.map((c) => c.startSec + c.lengthSec));
-                        // 默认 framePeriodMs = 5
-                        const fp = 5;
-                        const startFrame = Math.max(0, Math.floor((minSec * 1000) / fp));
-                        const frameCount = Math.max(
-                            1,
-                            Math.min(200_000, Math.ceil(((maxSec - minSec) * 1000) / fp)),
-                        );
-                        busyRef.current = true;
-                        void (async () => {
-                            try {
-                                let descriptor: ProcessorParamDescriptor | undefined;
-                                if (editP !== "pitch" && rootTrk?.pitchAnalysisAlgo) {
-                                    const algo = rootTrk.pitchAnalysisAlgo;
-                                    let descriptors = processorParamCacheRef.current.get(algo);
-                                    if (!descriptors) {
-                                        try {
-                                            descriptors = await paramsApi.getProcessorParams(algo);
-                                            processorParamCacheRef.current.set(algo, descriptors);
-                                        } catch {
-                                            descriptors = undefined;
-                                        }
-                                    }
-                                    descriptor = descriptors?.find((param) => param.id === editP);
-                                }
-                                const step = getParamShiftStep(editP, descriptor, magnitude);
-                                const delta = isUp ? step : -step;
-                                const clampNum = (v: number, minV: number, maxV: number) =>
-                                    Math.min(maxV, Math.max(minV, v));
-                                const smoothness = clampNum(
-                                    Number(ss.edgeSmoothnessPercent) || 0,
-                                    0,
-                                    100,
-                                );
-                                const maxTransitionFrames = Math.floor(frameCount / 2);
-                                const transitionFrames =
-                                    smoothness > 0 && maxTransitionFrames > 0
-                                        ? Math.round((smoothness / 100) * maxTransitionFrames)
-                                        : 0;
-                                const halfSpan = transitionFrames > 0 ? transitionFrames / 2 : 0;
-                                const extend = Math.max(0, Math.ceil(halfSpan));
-                                const extStart = Math.max(0, startFrame - extend);
-                                const extCount =
-                                    frameCount + Math.max(0, startFrame - extStart) + extend;
-                                const selOffset = startFrame - extStart;
-
-                                const extRes = await paramsApi.getParamFrames(
-                                    rootTrkId,
-                                    editP,
-                                    extStart,
-                                    extCount,
-                                    1,
-                                );
-                                if (!extRes?.ok) return;
-                                const extPayload = extRes as ParamFramesPayload;
-                                const beforeDense = (extPayload.edit ?? []).map(
-                                    (v) => Number(v) || 0,
-                                );
-                                if (beforeDense.length === 0) return;
-
-                                const selEnd = Math.min(
-                                    beforeDense.length - 1,
-                                    selOffset + frameCount - 1,
-                                );
-                                if (
-                                    selOffset < 0 ||
-                                    selOffset >= beforeDense.length ||
-                                    selEnd < selOffset
-                                ) {
-                                    return;
-                                }
-                                const actualSelLen = selEnd - selOffset + 1;
-                                const editedDense = beforeDense.slice();
-                                for (let i = 0; i < actualSelLen; i += 1) {
-                                    const orig = beforeDense[selOffset + i] ?? 0;
-                                    editedDense[selOffset + i] = orig + delta;
-                                }
-
-                                if (smoothness > 0 && transitionFrames > 0) {
-                                    const calcMean = (arr: number[]) => {
-                                        let sum = 0;
-                                        let count = 0;
-                                        for (let i = 0; i < actualSelLen; i += 1) {
-                                            const v = Number(arr[selOffset + i] ?? 0);
-                                            if (editP === "pitch" && v === 0) continue;
-                                            sum += v;
-                                            count += 1;
-                                        }
-                                        return { sum, count };
-                                    };
-
-                                    const beforeMean = calcMean(beforeDense);
-                                    const afterMean = calcMean(editedDense);
-                                    const meanDelta =
-                                        beforeMean.count > 0 && afterMean.count > 0
-                                            ? Math.abs(
-                                                  afterMean.sum / afterMean.count -
-                                                      beforeMean.sum / beforeMean.count,
-                                              )
-                                            : 0;
-
-                                    let boundaryDelta = 0;
-                                    let boundaryCount = 0;
-                                    if (selOffset > 0) {
-                                        boundaryDelta += Math.abs(
-                                            Number(beforeDense[selOffset] ?? 0) -
-                                                Number(beforeDense[selOffset - 1] ?? 0),
-                                        );
-                                        boundaryCount += 1;
-                                    }
-                                    if (selEnd < beforeDense.length - 1) {
-                                        boundaryDelta += Math.abs(
-                                            Number(beforeDense[selEnd] ?? 0) -
-                                                Number(beforeDense[selEnd + 1] ?? 0),
-                                        );
-                                        boundaryCount += 1;
-                                    }
-                                    const boundaryMean =
-                                        boundaryCount > 0 ? boundaryDelta / boundaryCount : 0;
-                                    const changeFactor = clampNum(
-                                        meanDelta / (meanDelta + boundaryMean + 1e-6),
-                                        0,
-                                        1,
-                                    );
-
-                                    if (changeFactor > 0) {
-                                        const snapshot = editedDense.slice();
-                                        const span = Math.max(1e-9, 2 * halfSpan);
-                                        if (selOffset > 0) {
-                                            const left = Math.max(
-                                                0,
-                                                Math.floor(selOffset - halfSpan),
-                                            );
-                                            const right = Math.min(
-                                                editedDense.length - 1,
-                                                Math.ceil(selOffset + halfSpan),
-                                            );
-                                            for (let idx = left; idx <= right; idx += 1) {
-                                                const t = clampNum(
-                                                    (idx - (selOffset - halfSpan)) / span,
-                                                    0,
-                                                    1,
-                                                );
-                                                const outsideIdx = Math.min(selOffset - 1, idx);
-                                                const insideIdx = Math.max(selOffset, idx);
-                                                const outsideVal =
-                                                    snapshot[outsideIdx] ?? editedDense[idx];
-                                                const insideVal =
-                                                    snapshot[insideIdx] ?? editedDense[idx];
-                                                const smoothed =
-                                                    outsideVal + (insideVal - outsideVal) * t;
-                                                editedDense[idx] =
-                                                    snapshot[idx] +
-                                                    (smoothed - snapshot[idx]) * changeFactor;
-                                            }
-                                        }
-                                        if (selEnd < editedDense.length - 1) {
-                                            const left = Math.max(0, Math.floor(selEnd - halfSpan));
-                                            const right = Math.min(
-                                                editedDense.length - 1,
-                                                Math.ceil(selEnd + halfSpan),
-                                            );
-                                            for (let idx = left; idx <= right; idx += 1) {
-                                                const t = clampNum(
-                                                    (idx - (selEnd - halfSpan)) / span,
-                                                    0,
-                                                    1,
-                                                );
-                                                const insideIdx = Math.min(selEnd, idx);
-                                                const outsideIdx = Math.max(selEnd + 1, idx);
-                                                const insideVal =
-                                                    snapshot[insideIdx] ?? editedDense[idx];
-                                                const outsideVal =
-                                                    snapshot[outsideIdx] ?? editedDense[idx];
-                                                const smoothed =
-                                                    insideVal + (outsideVal - insideVal) * t;
-                                                editedDense[idx] =
-                                                    snapshot[idx] +
-                                                    (smoothed - snapshot[idx]) * changeFactor;
-                                            }
-                                        }
-                                    }
-                                }
-
-                                await paramsApi.setParamFrames(
-                                    rootTrkId,
-                                    editP,
-                                    extStart,
-                                    editedDense,
-                                    true,
-                                    // 这一笔整段都改过（选区平滑），每一帧都是显式编辑。
-                                    new Array<boolean>(editedDense.length).fill(true),
-                                );
-                                // 通知 PianoRoll 刷新曲线
-                                dispatch(checkpointHistory());
-                            } finally {
-                                busyRef.current = false;
-                            }
-                        })();
-                        return true;
-                    };
-                    if (fire() && allowHoldRepeat) {
-                        beginHoldRepeat(selectMergedKeybindings(store.getState())[actionId], fire);
-                    }
-                    break;
-                }
-                case "pianoRoll.shiftParamUpSelection":
-                case "pianoRoll.shiftParamDownSelection":
-                case "pianoRoll.shiftParamUpSelectionLarge":
-                case "pianoRoll.shiftParamDownSelectionLarge":
-                case "pianoRoll.shiftParamUpSelectionSmall":
-                case "pianoRoll.shiftParamDownSelectionSmall": {
-                    // 选择范围平移同样分三档幅度；op 名沿用消费端（PianoRollPanel）
-                    // 的既有契约，幅度经事件 detail 透传（解析同上）。
-                    const intent = resolveParamShiftIntent(actionId);
-                    if (!intent || !intent.selectionOp) break;
-                    const op = intent.selectionOp;
-                    const magnitude = intent.magnitude;
-                    // 长按 "]" / "["（及 Shift/Ctrl 变体）= 连续上移/下移选区
-                    // 范围参数线。执行体在 PianoRollPanel，在途标记经
-                    // selectionEditInFlight 共享 —— 上一拍未完成时跳过本拍。
-                    // 首拍与音频块范围平移同构的守卫：无选区 / 无根轨道 /
-                    // pitch 不可用时不布防长按（否则空转重复直至松键）。
-                    const fire = (): boolean => {
-                        if (isSelectionParamEditInFlight()) return false;
-                        const ss = store.getState().session;
-                        if (!ss.paramSelectionActive) return false;
-                        const rootTrkId = resolveRootTrackId(ss.tracks, ss.selectedTrackId);
-                        if (!rootTrkId) return false;
-                        if (ss.editParam === "pitch") {
-                            const rootTrk = ss.tracks.find((tr) => tr.id === rootTrkId);
-                            if (!rootTrk?.composeEnabled || rootTrk.pitchAnalysisAlgo === "none") {
-                                return false;
-                            }
-                        }
-                        window.dispatchEvent(
-                            new CustomEvent("hifi:editOp", {
-                                detail: { op, magnitude },
-                            }),
-                        );
-                        return true;
-                    };
-                    if (fire() && allowHoldRepeat) {
-                        beginHoldRepeat(selectMergedKeybindings(store.getState())[actionId], fire);
-                    }
-                    break;
-                }
-                case "edit.pasteVocalShifter":
-                    window.dispatchEvent(
-                        new CustomEvent("hifi:editOp", {
-                            detail: { op: "pasteVocalShifter" },
-                        }),
-                    );
-                    break;
-                case "recording.toggle": {
-                    const rec = store.getState().recording;
-                    if (rec.active) {
-                        void dispatch(stopRecordingFlow());
-                    } else if (rec.countdownRemaining > 0) {
-                        void dispatch(cancelRecordingCountdown());
-                    } else {
-                        void dispatch(startRecordingFlow());
-                    }
-                    break;
-                }
-                case "edit.pasteTracks": {
-                    // 长按 = 连续作为新轨道组粘贴。接收端 pasteClipsAtPlayhead
-                    // 自带粘贴链守卫（busy/queued），重复事件排队处理、不会并发。
-                    // pasteTracks 是时间轴专有操作，固定路由到时间轴通道。
-                    const op = "pasteTracks" as const;
-                    const fire = () => {
-                        window.dispatchEvent(
-                            new CustomEvent("hifi:timelineEditOp", { detail: { op } }),
-                        );
-                        return true;
-                    };
-                    fire();
-                    if (allowHoldRepeat) {
-                        beginHoldRepeat(
-                            selectMergedKeybindings(store.getState())["edit.pasteTracks"],
-                            fire,
-                        );
-                    }
-                    break;
-                }
-                // 注：edit.pasteVocalShifter（文件型剪贴板）未启用长按重复 ——
-                // 其接收端（钢琴卷帘）无粘贴链守卫，50ms 节奏下重复导入同一
-                // 剪贴板文件可能并发；且该操作边际收益低。
-                // 注：clip.* / pianoRoll.copy|cut|paste / edit.selectAll 等
-                // 编辑操作已在函数顶部按活动编辑表面统一路由（focusRouting）。
-                default:
-                    break;
-            }
-        },
-        [
-            dispatch,
-            handleNewProject,
-            handleOpenProject,
-            handleImportMidiFromMenu,
-            handleImportProject,
-            // 被拒快捷键的说明要写进状态栏提示位（见函数顶部）。`showNotice` 本身是
-            // 空依赖的 useCallback，引用恒定，放进依赖不会引起额外重渲染。
-            showNotice,
-            // 「把键盘交给宿主」失败时要说一句；`t` 只在切换语言时换引用。
-            t,
-        ],
-    );
-
-    useKeybindings(handleKeybindingAction);
-
-    // 独立窗口的全局快捷键没有在主窗口按下的焦点，卫星只负责识别，执行交回这里。
-    // 事件 detail 带 sourceWindow/surface，保证编辑目标仍按卫星窗口的实际焦点裁决。
-    useEffect(() => {
-        const onDetachedShortcut = (event: Event) => {
-            const detail = (
-                event as CustomEvent<{
-                    actionId?: ActionId;
-                    stroke?: HostKeyStroke;
-                    surface?: EditSurfaceId | null;
-                }>
-            ).detail;
-            if (!detail?.actionId || !detail.stroke) return;
-            // 独立窗口转发：**不布防长按重复**。`holdRepeat` 的终止靠主窗口的
-            // `keyup`，而用户是在**那个**窗口按的键 —— 松手事件永远到不了这里，
-            // 布防就等于一次点击变无限重复（与移动端抽屉同一类缺陷）。
-            handleKeybindingAction(detail.actionId, detail.stroke, detail.surface ?? null, {
-                source: "shortcut",
-                repeat: false,
-            });
-        };
-        window.addEventListener(KEYBINDING_ACTION_EVENT, onDetachedShortcut as EventListener);
-        return () =>
-            window.removeEventListener(
-                KEYBINDING_ACTION_EVENT,
-                onDetachedShortcut as EventListener,
-            );
-    }, [handleKeybindingAction]);
+    const openQuickSearch = useCallback(() => setQuickSearchOpen(true), []);
+    // 统一动作派发器（快捷键 / 独立窗口转发 / 移动抽屉），见 features/commands。
+    const { handleMobileAction } = useAppCommands({
+        showNotice,
+        t,
+        newProject: handleNewProject,
+        openProject: handleOpenProject,
+        importMidi: handleImportMidiFromMenu,
+        importProject: handleImportProject,
+        openQuickSearch,
+    });
 
     /*
      * 宿主专属快捷键：把"插件自己占用"的按键集合推给原生。
@@ -3320,23 +2370,6 @@ function AppInner() {
     ));
 
     // ── 外壳装配（见 `shell/AppChrome.tsx`）─────────────────────────────────
-    /**
-     * 移动外壳派发一条动作。
-     *
-     * 【为什么复用 `handleKeybindingAction`】它是全仓**唯一**的动作派发器：
-     * 快捷键、独立窗口的转发、以及现在的移动抽屉，走的都是同一条路径。
-     * 另写一个"执行动作"的 switch 会让移动端与桌面端在某些动作上分叉 ——
-     * 而那类分叉只会表现为"这个功能在手机上行为不一样"，很难被注意到。
-     */
-    const handleMobileAction = useCallback(
-        // 移动端抽屉 / 顶栏按钮：合成派发，**永不**布防长按重复。
-        // 这正是用户报的「点一下撤销，它自己一直撤」的直接成因：抽屉走的是
-        // 同一条派发器，而 `beginHoldRepeat` 只由 `keyup`/`blur` 终止 ——
-        // 触摸屏上没有 `keyup`。
-        (actionId: ActionId) =>
-            handleKeybindingAction(actionId, MOBILE_ACTION_STROKE, null, MOBILE_DISPATCH),
-        [handleKeybindingAction],
-    );
 
     /*
      * 状态栏内容。
