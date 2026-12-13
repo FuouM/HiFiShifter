@@ -23,6 +23,14 @@ export function shouldWrite(next: number, previous: number, epsilon = 0.01): boo
     return !(Math.abs(next - previous) <= epsilon);
 }
 
+/** Writer returned by `createElementValueWriter`: `(slot, element, value, apply)`. */
+export type ElementValueWriter<T> = (
+    slot: string,
+    element: HTMLElement | null,
+    value: T,
+    apply: (target: HTMLElement, value: T) => void,
+) => void;
+
 /**
  * 「元素身份 + 值」双键去重的 DOM 写入器。
  *
@@ -38,12 +46,7 @@ export function shouldWrite(next: number, previous: number, epsilon = 0.01): boo
  */
 export function createElementValueWriter<T>(
     equals: (a: T, b: T) => boolean = Object.is,
-): (
-    slot: string,
-    element: HTMLElement | null,
-    value: T,
-    apply: (target: HTMLElement, value: T) => void,
-) => void {
+): ElementValueWriter<T> {
     const slots = new Map<string, { element: HTMLElement; value: T }>();
     return (slot, element, value, apply) => {
         if (element === null) {
