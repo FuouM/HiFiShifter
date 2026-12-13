@@ -1,23 +1,18 @@
 // 原轨道列表；插件保留选择/混音/算法控制，轨道结构与命名由宿主拥有。
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
     isPluginMode,
-    canGroupPluginTracks,
     canCreateHostTracks,
     canEditTrackVolume,
 } from "../../../services/hostCapabilities";
-import { registerDragAbort } from "../../../utils/gestureFocusGuard";
-import { formatEditNumber } from "./math";
-import { measureTextWidth } from "./runtime/timelineCanvasStyle";
 import { Flex, Box, IconButton } from "@radix-ui/themes";
 import { Cross2Icon, PlusIcon } from "@radix-ui/react-icons";
 import { shallowEqual } from "react-redux";
-import type { TrackInfo, TrackMeterInfo } from "../../../features/session/sessionTypes";
+import type { TrackInfo } from "../../../features/session/sessionTypes";
 import {
     buildPitchAlgoOptions,
     resolvePitchAlgoSelectValue,
 } from "../../../features/tracks/pitchAlgoOptions";
-import { isNoneBinding, isModifierActive } from "../../../features/keybindings/keybindingsSlice";
 import type { Keybinding } from "../../../features/keybindings/types";
 import type { MessageKey } from "../../../i18n/messages";
 import { formatTemplate } from "../../../i18n/format";
@@ -26,30 +21,11 @@ import { useDevicePixelRatio } from "../../../hooks/useDevicePixelRatio";
 import { wholeDevicePxLength } from "../../../utils/devicePixelLine";
 import {
     GAIN_MAX_LINEAR,
-    clampGainDb,
-    dbOrFloor,
-    dbToGain,
     formatGainDbLabel,
     gainKnobAngleDeg,
     gainToDb,
-    resolveGainDrag,
 } from "../../../utils/gainDb";
-import {
-    MAX_ROW_HEIGHT,
-    MIN_ROW_HEIGHT,
-    TRACK_ADD_ROW_HEIGHT,
-    WHEEL_ZOOM_IN_FACTOR,
-    WHEEL_ZOOM_OUT_FACTOR,
-} from "./constants";
-import {
-    createWheelZoomAccumulator,
-    resolveWheelZoomStep,
-    type WheelZoomAccumulator,
-} from "./kernel/input/wheelZoomIntent";
-import { normalizeWheelDelta } from "./kernel/input/normalizeWheel";
-import { WHEEL_LINE_HEIGHT_PX } from "../../../utils/pinchGesture";
-import { advanceFineAxisDrag, type FineAxisDragState } from "../../../utils/fineAxisDrag";
-import { shouldSuppressHoverSideEffects } from "../../../utils/penInput";
+import { TRACK_ADD_ROW_HEIGHT } from "./constants";
 import { AppTooltipBubble } from "../../AppTooltip";
 import { TempoMapCornerButton } from "./TempoMapCornerButton";
 import { PlayheadTimeReadoutSlot } from "../transport/PlayheadTimeReadoutSlot";
@@ -60,62 +36,19 @@ import { useAppTheme } from "../../../theme/AppThemeProvider";
 import { AppContextMenu } from "../../../ui/Menu";
 import { AppSelect, useMenuShortcut } from "../../../ui";
 import type { GainAudition } from "../../../features/session/gainAudition";
-
-/** Color palette options shown when creating a new track.
- * 色值选取与归一化带（s 0.30-0.46、感知亮度 0.50-0.60）对齐：暖色系
- * （橙/黄/红）取更亮的原色，避免亮度归一化把它们抬成"洗白"的粉调；
- * 灰色为默认轨道色。 */
-const TRACK_COLOR_PALETTE_KEYS: { value: string; key: MessageKey }[] = [
-    { value: "#74787e", key: "color_gray" },
-    { value: "#4a8fd1", key: "color_blue" },
-    { value: "#7b6bc4", key: "color_purple" },
-    { value: "#43a875", key: "color_green" },
-    { value: "#d68a52", key: "color_orange" },
-    { value: "#d982a8", key: "color_pink" },
-    { value: "#bb5fae", key: "color_magenta" },
-    { value: "#d4bc55", key: "color_yellow" },
-    { value: "#cf5252", key: "color_red" },
-];
-const TRACK_METER_MIN_DB = -48;
-const TRACK_METER_MAX_DB = 3;
-// 推子与 clip 增益共用同一个值域（见 `utils/gainDb`）。此前这里的上界是 12，
-// 而混音侧按 4.0 线性（= +12.04 dB）钳制 —— 两处都写死，改一处就会分叉。
-const TRACK_GAIN_WHEEL_STEP_DB = 0.5;
-const TRACK_GAIN_WHEEL_FINE_STEP_DB = 0.1;
-const TRACK_GAIN_WHEEL_COMMIT_DEBOUNCE_MS = 120;
-
-function linearToDb(linear: number): number {
-    if (!Number.isFinite(linear) || linear <= 1e-6) return -Infinity;
-    return 20 * Math.log10(linear);
-}
-
-function meterHeightPercent(linear: number): number {
-    const db = linearToDb(linear);
-    if (!Number.isFinite(db)) return 0;
-    const normalized =
-        (Math.min(TRACK_METER_MAX_DB, Math.max(TRACK_METER_MIN_DB, db)) - TRACK_METER_MIN_DB) /
-        (TRACK_METER_MAX_DB - TRACK_METER_MIN_DB);
-    return normalized * 100;
-}
-
-function formatPeakLabel(maxPeakLinear: number, clipped: boolean): string {
-    if (clipped || maxPeakLinear >= 1) {
-        const overDb = linearToDb(Math.max(1, maxPeakLinear));
-        return Number.isFinite(overDb) ? `+${Math.max(0, overDb).toFixed(1)}` : "+0.0";
-    }
-    const db = linearToDb(maxPeakLinear);
-    if (!Number.isFinite(db)) return "-inf";
-    return db.toFixed(1);
-}
-
-/** SoulWindow `.daw-meter` zone class: the fill takes the colour of the zone the peak is in. */
-function meterZoneClass(peakLinear: number, clipped: boolean): string {
-    if (clipped || peakLinear >= 1) return "is-clip";
-    const db = linearToDb(peakLinear);
-    if (db >= -6) return "is-hot";
-    if (db >= -18) return "is-warn";
-    return "";
-}
+import {
+    aggregateTrackMeters,
+    formatPeakLabel,
+    isArrowNavigationKey,
+    isEditableTarget,
+    meterHeightPercent,
+    meterZoneClass,
+    resolveTrackMeterDisplay,
+    TRACK_COLOR_PALETTE_KEYS,
+} from "./trackList/trackListModel";
+import { useTrackListScrollInput } from "./trackList/useTrackListScrollInput";
+import { useTrackReorderDrag } from "./trackList/useTrackReorderDrag";
+import { useTrackVolumeControls } from "./trackList/useTrackVolumeControls";
 
 type TrackListProps = {
     t: (key: MessageKey) => string;
@@ -213,80 +146,6 @@ const TrackListInner: React.FC<TrackListProps> = ({
     const darkMode = mode === "dark";
     // vslib 可用性：不可用（或尚未探测到）时算法下拉里不出现 vslib。
     const vslibAvailable = useAppSelector((state) => state.session.vslibAvailable);
-    const rowHeightRef = useRef(rowHeight);
-    const pendingVerticalZoomRef = useRef<{
-        nextRowHeight: number;
-        nextScrollTop: number;
-    } | null>(null);
-    // 纵向缩放的「主轴 + 死区」累积器（组件生命周期内持续有效）。
-    //
-    // 【为什么不能用 `deltaY < 0 ? in : out`】该写法把 `deltaY = 0`（纯横向手势 /
-    // 纵向噪声归零）判成缩小，且对 precision touchpad 的变号小幅增量逐事件翻转
-    // 方向 —— 内核侧（timelineKernelHost 的 onWheel）已按 Windows 实测（行高
-    // 88 → 80 → 88 → 80 往复）改为带死区的累积判定；轨道头这块画布左邻的同一条
-    // Ctrl+滚轮缩放路径必须走同一判定，否则同一手势两半 UI 缩放手感不同。
-    const wheelZoomAccumulatorRef = useRef<WheelZoomAccumulator | null>(null);
-    if (wheelZoomAccumulatorRef.current === null) {
-        wheelZoomAccumulatorRef.current = createWheelZoomAccumulator();
-    }
-    const panRef = useRef<{
-        pointerId: number | null;
-        startY: number;
-        scrollTop: number;
-    } | null>(null);
-    const dragRef = useRef<{
-        pointerId: number;
-        trackId: string;
-        startClientX: number;
-        startClientY: number;
-        hasMoved: boolean;
-        originalParentId: string | null;
-        originalIndexSelf: number;
-    } | null>(null);
-
-    const [dragUi, setDragUi] = useState<{
-        draggingTrackId: string;
-        overTrackId: string | null;
-        mode: "reorder" | "nest";
-        indicatorY: number | null;
-    } | null>(null);
-    const volumeCommitTimersRef = useRef<Record<string, number>>({});
-    const [volumeHoveredTrackId, setVolumeHoveredTrackId] = useState<string | null>(null);
-    const [volumeTooltipPos, setVolumeTooltipPos] = useState<{ x: number; y: number } | null>(null);
-    // tooltip 位置合帧：setVolumeTooltipPos 每次都会让整个 TrackList（含全部轨道
-    // 行）重渲，悬停 onPointerMove 在高刷鼠标上逐事件执行纯属浪费（拖拽路径的
-    // 同款问题已在 beginVolumeKnobDrag 内局部合帧）。
-    const volumeTooltipRafRef = useRef<number | null>(null);
-    const volumeTooltipQueuedRef = useRef<{ x: number; y: number } | null>(null);
-    useEffect(() => {
-        return () => {
-            if (volumeTooltipRafRef.current != null) {
-                cancelAnimationFrame(volumeTooltipRafRef.current);
-                volumeTooltipRafRef.current = null;
-            }
-            volumeTooltipQueuedRef.current = null;
-        };
-    }, []);
-    const queueVolumeTooltipPos = useCallback((pos: { x: number; y: number }) => {
-        volumeTooltipQueuedRef.current = pos;
-        if (volumeTooltipRafRef.current != null) return;
-        volumeTooltipRafRef.current = requestAnimationFrame(() => {
-            volumeTooltipRafRef.current = null;
-            const queued = volumeTooltipQueuedRef.current;
-            volumeTooltipQueuedRef.current = null;
-            if (queued) setVolumeTooltipPos(queued);
-        });
-    }, []);
-    const [volumeDrag, setVolumeDrag] = useState<{ trackId: string; baseDb: number } | null>(null);
-    const [editingGainTrackId, setEditingGainTrackId] = useState<string | null>(null);
-    const editingGainTrackIdRef = useRef<string | null>(null);
-    const [editingGainValue, setEditingGainValue] = useState("");
-    // 轨道增益编辑框宽度：按当前（可自定义）字体实测，保证完整展示。
-    const editingGainWidthPx = Math.max(
-        56,
-        Math.ceil(measureTextWidth(editingGainValue, "12px", fontFamily)) + 12,
-    );
-    const editingGainInputRef = useRef<HTMLInputElement | null>(null);
 
     // 轨道颜色选择器弹出状态。
     const [colorPickerTrackId, setColorPickerTrackId] = useState<string | null>(null);
@@ -392,93 +251,21 @@ const TrackListInner: React.FC<TrackListProps> = ({
         return out;
     }, [tracks, trackVolumeUi]);
 
-    const aggregatedTrackMeters = useMemo(() => {
-        const childrenByParent = new Map<string | null, string[]>();
-        for (const tr of tracks) {
-            const parentId = tr.parentId ?? null;
-            const list = childrenByParent.get(parentId);
-            if (list) {
-                list.push(tr.id);
-            } else {
-                childrenByParent.set(parentId, [tr.id]);
-            }
-        }
+    const aggregatedTrackMeters = useMemo(
+        () => aggregateTrackMeters(tracks, trackMeters),
+        [tracks, trackMeters],
+    );
 
-        const cache = new Map<string, TrackMeterInfo>();
-        const visiting = new Set<string>();
-
-        const visit = (trackId: string): TrackMeterInfo => {
-            const cached = cache.get(trackId);
-            if (cached) return cached;
-
-            if (visiting.has(trackId)) {
-                return { peakLinear: 0, maxPeakLinear: 0, clipped: false };
-            }
-            visiting.add(trackId);
-
-            const own = trackMeters[trackId] ?? {
-                peakLinear: 0,
-                maxPeakLinear: 0,
-                clipped: false,
-            };
-            const merged: TrackMeterInfo = {
-                peakLinear: own.peakLinear,
-                maxPeakLinear: own.maxPeakLinear,
-                clipped: own.clipped,
-            };
-
-            for (const childId of childrenByParent.get(trackId) ?? []) {
-                const child = visit(childId);
-                if (child.peakLinear > merged.peakLinear) merged.peakLinear = child.peakLinear;
-                if (child.maxPeakLinear > merged.maxPeakLinear)
-                    merged.maxPeakLinear = child.maxPeakLinear;
-                if (child.clipped) merged.clipped = true;
-            }
-
-            visiting.delete(trackId);
-            cache.set(trackId, merged);
-            return merged;
-        };
-
-        const out: Record<string, TrackMeterInfo> = {};
-        for (const tr of tracks) {
-            out[tr.id] = visit(tr.id);
-        }
-        return out;
-    }, [tracks, trackMeters]);
-
-    const meterDisplayByTrackId = useMemo(() => {
-        const out: Record<string, TrackMeterInfo> = {};
-        for (const tr of tracks) {
-            const postGroup = aggregatedTrackMeters[tr.id] ?? {
-                peakLinear: 0,
-                maxPeakLinear: 0,
-                clipped: false,
-            };
-
-            let ancestorGain = 1;
-            let cur = tr.parentId ?? null;
-            let guard = 0;
-            while (cur && guard++ < 2048) {
-                ancestorGain *= backendTrackVolumeById[cur] ?? 1;
-                cur = parentById.get(cur) ?? null;
-            }
-
-            if ((tr.parentId ?? null) == null || ancestorGain <= 1e-6) {
-                out[tr.id] = postGroup;
-                continue;
-            }
-
-            const peakLinear = Math.max(0, postGroup.peakLinear / ancestorGain);
-            const maxPeakLinear = Math.max(0, postGroup.maxPeakLinear / ancestorGain);
-            out[tr.id] = {
-                peakLinear,
-                maxPeakLinear,
-                clipped: peakLinear >= 1 || maxPeakLinear >= 1,
-            };
-        }
-        return out;
-    }, [aggregatedTrackMeters, backendTrackVolumeById, parentById, tracks]);
+    const meterDisplayByTrackId = useMemo(
+        () =>
+            resolveTrackMeterDisplay(
+                tracks,
+                aggregatedTrackMeters,
+                backendTrackVolumeById,
+                parentById,
+            ),
+        [aggregatedTrackMeters, backendTrackVolumeById, parentById, tracks],
+    );
 
     /**
      * 判断是否不允许删除该轨道。
@@ -490,6 +277,59 @@ const TrackListInner: React.FC<TrackListProps> = ({
         const track = tracks.find((t) => t.id === trackId);
         return !!track && (track.parentId ?? null) == null;
     }
+
+    const { dragRef, dragUi, setDragUi, startTrackReorderDrag } = useTrackReorderDrag({
+        listRef,
+        tracks,
+        parentById,
+        rowHeight,
+        copyDragKb,
+        onMoveTrack,
+        onDuplicateTrackTo,
+    });
+    const {
+        volumeCommitTimersRef,
+        volumeTooltipPos,
+        setVolumeHoveredTrackId,
+        setVolumeTooltipPos,
+        queueVolumeTooltipPos,
+        editingGainTrackId,
+        editingGainValue,
+        setEditingGainValue,
+        editingGainWidthPx,
+        editingGainInputRef,
+        clearPendingVolumeCommit,
+        scheduleVolumeCommit,
+        beginTrackGainEdit,
+        commitTrackGainEdit,
+        cancelTrackGainEdit,
+        beginVolumeKnobDrag,
+        buildVolumeTooltip,
+        volumeTooltipText,
+        showVolumeTooltip,
+    } = useTrackVolumeControls({
+        t,
+        tracks,
+        fontFamily,
+        paramFineAdjustKb,
+        currentTrackVolumeById,
+        onVolumeUiChange,
+        onVolumeCommit,
+        audition,
+    });
+    const { startPanPointerLocal } = useTrackListScrollInput({
+        listRef,
+        rowHeight,
+        setRowHeight,
+        verticalZoomKb,
+        paramFineAdjustKb,
+        currentTrackVolumeById,
+        onVolumeUiChange,
+        onVolumeCommit,
+        audition,
+        scheduleVolumeCommit,
+        onScrollTopChange,
+    });
 
     useEffect(() => {
         return () => {
@@ -503,99 +343,8 @@ const TrackListInner: React.FC<TrackListProps> = ({
             volumeCommitTimersRef.current = {};
             audition?.cancel();
         };
-    }, [audition]);
-
-    function clearPendingVolumeCommit(trackId: string) {
-        const timerId = volumeCommitTimersRef.current[trackId];
-        if (typeof timerId === "number") {
-            window.clearTimeout(timerId);
-            delete volumeCommitTimersRef.current[trackId];
-        }
-    }
-
-    function commitVolumeWithAudition(trackId: string, nextVolume: number) {
-        const result = onVolumeCommit(trackId, nextVolume, audition?.gestureId ?? undefined);
-        if (audition) void audition.commit(Promise.resolve(result));
-    }
-
-    function scheduleVolumeCommit(trackId: string, nextVolume: number) {
-        clearPendingVolumeCommit(trackId);
-        const timerId = window.setTimeout(() => {
-            delete volumeCommitTimersRef.current[trackId];
-            commitVolumeWithAudition(trackId, nextVolume);
-        }, TRACK_GAIN_WHEEL_COMMIT_DEBOUNCE_MS);
-        volumeCommitTimersRef.current[trackId] = timerId;
-    }
-
-    function beginTrackGainEdit(trackId: string, volume: number) {
-        if (!canEditTrackVolume()) return;
-        const db = clampGainDb(dbOrFloor(volume));
-        editingGainTrackIdRef.current = trackId;
-        setEditingGainTrackId(trackId);
-        setEditingGainValue(formatEditNumber(db));
-    }
-
-    function commitTrackGainEdit() {
-        // 幂等：文档级捕获与 onBlur 可能先后到达，只有第一次生效。
-        const trackId = editingGainTrackIdRef.current;
-        if (!trackId) return;
-        editingGainTrackIdRef.current = null;
-        const parsed = parseFloat(editingGainValue);
-        if (!isNaN(parsed)) {
-            const nextDb = clampGainDb(parsed);
-            const nextVolume = dbToGain(nextDb);
-            clearPendingVolumeCommit(trackId);
-            onVolumeUiChange(trackId, nextVolume);
-            onVolumeCommit(trackId, nextVolume);
-        }
-        setEditingGainTrackId(null);
-    }
-
-    function cancelTrackGainEdit() {
-        editingGainTrackIdRef.current = null;
-        setEditingGainTrackId(null);
-    }
-
-    // 轨道增益输入框的滚轮步进：普通 0.5 dB / 精细 0.1 dB（与增益旋钮同一
-    // 精细修饰键）。★ 非被动原生监听挂在输入框自身——先于列表级 wheel 处理
-    // 器（缩放/滚动）触发，stopPropagation + preventDefault 完全拦截；
-    // 仅编辑态挂载，一般状态滚轮仍走列表的缩放/滚动。
-    useEffect(() => {
-        const input = editingGainInputRef.current;
-        if (!input || !editingGainTrackId) return;
-        const onWheel = (e: WheelEvent) => {
-            e.preventDefault();
-            e.stopPropagation();
-            const fine = isModifierActive(paramFineAdjustKb, e);
-            const direction = e.deltaY < 0 ? 1 : -1;
-            const step = fine ? TRACK_GAIN_WHEEL_FINE_STEP_DB : TRACK_GAIN_WHEEL_STEP_DB;
-            const parsed = parseFloat(editingGainValue);
-            const current = Number.isFinite(parsed) ? parsed : 0;
-            const next = clampGainDb(current + direction * step);
-            setEditingGainValue(formatEditNumber(next));
-        };
-        input.addEventListener("wheel", onWheel, { passive: false });
-        return () => input.removeEventListener("wheel", onWheel);
-    }, [editingGainTrackId, editingGainValue, paramFineAdjustKb]);
-
-    // 点击输入框以外的任何位置（含轨道列表背景/时间线）→ 提交并退出编辑。
-    // ★ 文档级捕获：不依赖 blur（背景 pointerdown 会 preventDefault，焦点不
-    //   转移则 blur 不触发）——保证退出。
-    useEffect(() => {
-        if (!editingGainTrackId) return;
-        const onDocPointerDown = (e: PointerEvent) => {
-            const target = e.target instanceof Element ? e.target : null;
-            if (target && editingGainInputRef.current?.contains(target)) return;
-            commitTrackGainEdit();
-        };
-        document.addEventListener("pointerdown", onDocPointerDown, true);
-        return () => document.removeEventListener("pointerdown", onDocPointerDown, true);
-        // eslint-disable-next-line react-hooks/exhaustive-deps -- 每编辑会话挂载一次；editingGainValue 变化时重挂保持闭包新鲜
-    }, [editingGainTrackId, editingGainValue]);
-
-    useEffect(() => {
-        rowHeightRef.current = rowHeight;
-    }, [rowHeight]);
+        // Refs and the state setter from the hooks are stable; only `audition` re-runs this.
+    }, [audition, dragRef, setDragUi, volumeCommitTimersRef]);
 
     useEffect(() => {
         const el = listRef.current;
@@ -622,468 +371,6 @@ const TrackListInner: React.FC<TrackListProps> = ({
             window.removeEventListener("resize", updateViewportHeight);
         };
     }, []);
-
-    useLayoutEffect(() => {
-        const el = listRef.current;
-        const pending = pendingVerticalZoomRef.current;
-        if (!el || !pending) return;
-        if (Math.abs(pending.nextRowHeight - rowHeight) > 1e-9) return;
-
-        pendingVerticalZoomRef.current = null;
-        const maxScrollTop = Math.max(0, el.scrollHeight - el.clientHeight);
-        const nextScrollTop = Math.max(0, Math.min(maxScrollTop, pending.nextScrollTop));
-        el.scrollTop = nextScrollTop;
-        onScrollTopChange?.(nextScrollTop);
-    }, [rowHeight, onScrollTopChange]);
-
-    function isEditableTarget(target: EventTarget | null) {
-        const el = target as HTMLElement | null;
-        if (!el) return false;
-        const tag = (el.tagName ?? "").toLowerCase();
-        if (tag === "input" || tag === "textarea" || tag === "select") return true;
-        if (el.isContentEditable) return true;
-        if (el.closest?.('input,textarea,select,[contenteditable="true"]')) return true;
-        return false;
-    }
-
-    function isArrowNavigationKey(key: string): boolean {
-        return (
-            key === "arrowup" || key === "arrowdown" || key === "arrowleft" || key === "arrowright"
-        );
-    }
-
-    function startPanPointerLocal(e: React.PointerEvent) {
-        // Intercept middle-button mouse to prevent browser native autoscroll
-        if (e.pointerType === "mouse" && e.button === 1) {
-            e.preventDefault();
-            e.stopPropagation();
-        }
-        if (e.pointerType !== "mouse") return;
-        if (e.button !== 1) return;
-        if (isEditableTarget(e.target)) return;
-        const el = listRef.current;
-        if (!el) return;
-
-        panRef.current = {
-            pointerId: e.pointerId,
-            startY: e.clientY,
-            scrollTop: el.scrollTop,
-        };
-
-        const prevCursor = document.body.style.cursor;
-        const prevSelect = document.body.style.userSelect;
-        document.body.style.cursor = "grabbing";
-        document.body.style.userSelect = "none";
-
-        try {
-            (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-        } catch {
-            // Pointer capture can fail in some WebView/edge cases; panning still works.
-        }
-
-        function onMove(ev: PointerEvent) {
-            const pan = panRef.current;
-            const cur = listRef.current;
-            if (!pan || !cur) return;
-            if (pan.pointerId != null && ev.pointerId !== pan.pointerId) return;
-            cur.scrollTop = pan.scrollTop - (ev.clientY - pan.startY);
-            onScrollTopChange?.(cur.scrollTop);
-        }
-
-        function finish() {
-            const pan = panRef.current;
-            if (!pan) return;
-            panRef.current = null;
-            unregisterAbort(); // 收尾第一步注销失焦守卫（幂等防双触发）
-            document.body.style.cursor = prevCursor;
-            document.body.style.userSelect = prevSelect;
-            window.removeEventListener("pointermove", onMove);
-            window.removeEventListener("pointerup", end);
-            window.removeEventListener("pointercancel", end);
-        }
-
-        function end(ev: PointerEvent) {
-            const pan = panRef.current;
-            if (!pan) return;
-            if (pan.pointerId != null && ev.pointerId !== pan.pointerId) return;
-            finish();
-        }
-
-        // 失焦取消：切屏期间 pointerup/pointercancel 不送达本窗口，blur 时
-        // 走与 end 相同的收尾 —— 关键：复位 body 的 grabbing 光标与 userSelect。
-        const unregisterAbort = registerDragAbort(finish);
-
-        window.addEventListener("pointermove", onMove);
-        window.addEventListener("pointerup", end);
-        window.addEventListener("pointercancel", end);
-    }
-
-    useEffect(() => {
-        const el = listRef.current;
-        if (!el) return;
-
-        const handler: EventListener = (evt) => {
-            const e = evt as WheelEvent;
-            const volumeKnobEl = (e.target as HTMLElement | null)?.closest(
-                "[data-track-volume-knob]",
-            ) as HTMLElement | null;
-            if (volumeKnobEl && canEditTrackVolume()) {
-                const trackId = volumeKnobEl.dataset.trackId;
-                if (trackId) {
-                    const currentVolume = currentTrackVolumeById[trackId];
-                    if (Number.isFinite(currentVolume)) {
-                        const rawDelta =
-                            Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
-                        if (Number.isFinite(rawDelta) && Math.abs(rawDelta) >= 0.01) {
-                            const direction = rawDelta < 0 ? 1 : -1;
-                            const notches = Math.max(1, Math.round(Math.abs(rawDelta) / 100));
-                            const wheelStepDb = isModifierActive(paramFineAdjustKb, e)
-                                ? TRACK_GAIN_WHEEL_FINE_STEP_DB
-                                : TRACK_GAIN_WHEEL_STEP_DB;
-                            const currentDb = dbOrFloor(currentVolume);
-                            const nextDb = clampGainDb(
-                                currentDb + direction * wheelStepDb * notches,
-                            );
-                            const nextVolume = dbToGain(nextDb);
-                            onVolumeUiChange(trackId, nextVolume);
-                            audition?.preview([{ kind: "track", trackId, volume: nextVolume }]);
-                            scheduleVolumeCommit(trackId, nextVolume);
-                            e.preventDefault();
-                            e.stopPropagation();
-                            return;
-                        }
-                    }
-                }
-            }
-
-            const noModifierPressed = !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey;
-            const verticalZoomRequested = (() => {
-                if (!verticalZoomKb) return false;
-                if (isNoneBinding(verticalZoomKb)) return noModifierPressed;
-                return isModifierActive(verticalZoomKb, e);
-            })();
-
-            if (verticalZoomRequested && setRowHeight) {
-                e.preventDefault();
-                const bounds = el.getBoundingClientRect();
-                // 与内核同一判定：死区累积 + 主轴方向，方向为 0（噪声）不触发。
-                // 增量先按 deltaMode 归一（Firefox 的 line/page 量纲不同），与
-                // timelineKernelHost.onWheel 同一套换算。
-                const wheelDeltaContext = {
-                    lineHeightPx: WHEEL_LINE_HEIGHT_PX,
-                    pageHeightPx: Math.max(1, bounds.height),
-                };
-                const zoomStep = resolveWheelZoomStep({
-                    accumulator: wheelZoomAccumulatorRef.current!,
-                    deltaX: normalizeWheelDelta(e.deltaX, e.deltaMode, wheelDeltaContext),
-                    deltaY: normalizeWheelDelta(e.deltaY, e.deltaMode, wheelDeltaContext),
-                });
-                // resolveWheelZoomStep 是纯函数：返回**新的**累积状态。不写回 ref
-                // 就等于把「死区累积」整个丢掉 —— 触摸板的小幅同向增量永远到不了
-                // 死区，轨道头纵向缩放对此完全无响应（内核宿主已在写回，见
-                // timelineKernelHost 的 wheelZoomAccumulator.pending 赋值）。
-                wheelZoomAccumulatorRef.current = zoomStep.accumulator;
-                if (zoomStep.direction === 0) return;
-                const factor =
-                    zoomStep.direction < 0 ? WHEEL_ZOOM_IN_FACTOR : WHEEL_ZOOM_OUT_FACTOR;
-                const baseRowHeight =
-                    pendingVerticalZoomRef.current?.nextRowHeight ?? rowHeightRef.current;
-                const pointerY = Math.max(
-                    0,
-                    Math.min(Math.max(1, bounds.height), e.clientY - bounds.top),
-                );
-                const rowUnitAtPointer = (el.scrollTop + pointerY) / Math.max(1e-9, baseRowHeight);
-                const nextRowHeight = Math.round(
-                    Math.max(MIN_ROW_HEIGHT, Math.min(MAX_ROW_HEIGHT, baseRowHeight * factor)),
-                );
-                if (Math.abs(nextRowHeight - baseRowHeight) < 1e-9) {
-                    return;
-                }
-
-                pendingVerticalZoomRef.current = {
-                    nextRowHeight,
-                    nextScrollTop: Math.max(0, rowUnitAtPointer * nextRowHeight - pointerY),
-                };
-                setRowHeight(nextRowHeight);
-                return;
-            }
-
-            const useY = Math.abs(e.deltaY) >= Math.abs(e.deltaX);
-            const delta = useY ? e.deltaY : e.deltaX;
-            if (!Number.isFinite(delta) || Math.abs(delta) < 0.01) return;
-
-            const maxScrollTop = Math.max(0, el.scrollHeight - el.clientHeight);
-            if (maxScrollTop <= 0) return;
-
-            const nextScrollTop = Math.max(0, Math.min(maxScrollTop, el.scrollTop + delta));
-            if (Math.abs(nextScrollTop - el.scrollTop) < 0.5) return;
-
-            e.preventDefault();
-            el.scrollTop = nextScrollTop;
-            onScrollTopChange?.(nextScrollTop);
-        };
-
-        el.addEventListener("wheel", handler, {
-            passive: false,
-        } as AddEventListenerOptions);
-        return () => {
-            el.removeEventListener("wheel", handler);
-        };
-        // eslint-disable-next-line react-hooks/exhaustive-deps -- scheduleVolumeCommit 为渲染期新建的普通函数，加入依赖会让 wheel 监听每次渲染重建（既有模式）
-    }, [
-        currentTrackVolumeById,
-        audition,
-        onScrollTopChange,
-        onVolumeCommit,
-        onVolumeUiChange,
-        paramFineAdjustKb,
-        setRowHeight,
-        verticalZoomKb,
-    ]);
-
-    function wouldCreateCycle(trackId: string, parentTrackId: string | null) {
-        let cur = parentTrackId;
-        let guard = 0;
-        while (cur && guard++ < 1000) {
-            if (cur === trackId) return true;
-            cur = parentById.get(cur) ?? null;
-        }
-        return false;
-    }
-
-    function siblingsOf(parentTrackId: string | null): string[] {
-        const out: string[] = [];
-        for (const tr of tracks) {
-            if ((tr.parentId ?? null) === parentTrackId) out.push(tr.id);
-        }
-        return out;
-    }
-
-    function trackAtClientY(clientY: number): {
-        track: TrackInfo | null;
-        yInRow: number;
-        index: number;
-    } {
-        const el = listRef.current;
-        if (!el) return { track: null, yInRow: 0, index: -1 };
-        const bounds = el.getBoundingClientRect();
-        const y = clientY - bounds.top + el.scrollTop;
-        const rawIdx = Math.floor(y / rowHeight);
-        // 当鼠标在列表上方时，clamp 到第一个轨道（yInRow=0），使拖拽可以插入到顶部
-        if (rawIdx < 0) {
-            return { track: tracks[0] ?? null, yInRow: 0, index: 0 };
-        }
-        const yInRow = y - rawIdx * rowHeight;
-        if (rawIdx >= tracks.length) return { track: null, yInRow, index: rawIdx };
-        return { track: tracks[rawIdx] ?? null, yInRow, index: rawIdx };
-    }
-
-    function beginVolumeKnobDrag(
-        e: React.PointerEvent<HTMLButtonElement>,
-        trackId: string,
-        volume: number,
-    ) {
-        // 数位笔 / 触摸不拖增益旋钮：零阈值按下即生效，滑动画线时极易误触。
-        if (shouldSuppressHoverSideEffects(e.nativeEvent)) return;
-        e.preventDefault();
-        e.stopPropagation();
-        clearPendingVolumeCommit(trackId);
-
-        const knobEl = e.currentTarget;
-        if (!canEditTrackVolume()) return;
-        const startY = e.clientY;
-        const startGain = Math.max(0, Math.min(GAIN_MAX_LINEAR, Number(volume) || 0));
-        const startDb = clampGainDb(dbOrFloor(startGain));
-        setVolumeDrag({ trackId, baseDb: startDb });
-        setVolumeHoveredTrackId(trackId);
-        setVolumeTooltipPos({ x: e.clientX, y: e.clientY });
-        let lastGain = startGain;
-        const fineAxisState: FineAxisDragState = {
-            raw: startY,
-            adjusted: startY,
-            fineActive: isModifierActive(paramFineAdjustKb, e.nativeEvent),
-        };
-
-        // tooltip 位置 rAF 合帧：setVolumeTooltipPos 每次都会让整个 TrackList
-        // （含全部轨道行）重渲，pointermove 频率下逐事件执行纯属浪费。
-        let tooltipRafId: number | null = null;
-        let queuedTooltip: { x: number; y: number } | null = null;
-        const onMove = (ev: PointerEvent) => {
-            queuedTooltip = { x: ev.clientX, y: ev.clientY };
-            if (tooltipRafId == null) {
-                tooltipRafId = requestAnimationFrame(() => {
-                    tooltipRafId = null;
-                    const queued = queuedTooltip;
-                    queuedTooltip = null;
-                    if (queued) setVolumeTooltipPos(queued);
-                });
-            }
-            const adjustedY = advanceFineAxisDrag(
-                fineAxisState,
-                ev.clientY,
-                isModifierActive(paramFineAdjustKb, ev),
-            );
-            const deltaY = startY - adjustedY;
-            const next = resolveGainDrag({
-                anchorBaseLinear: startGain,
-                deltaPx: deltaY,
-                fine: false,
-                participants: [{ clipId: trackId, baseLinear: startGain }],
-                anchorId: trackId,
-            }).anchorLinear;
-            if (Math.abs(gainToDb(next) - gainToDb(lastGain)) < 0.01) return;
-            lastGain = next;
-            onVolumeUiChange(trackId, next);
-            audition?.preview([{ kind: "track", trackId, volume: next }]);
-        };
-
-        // 失焦取消：切屏期间 pointerup/pointercancel 不送达本窗口，blur 时以
-        // 最后一次音量值收尾提交（与 pointerup 语义一致），并复位悬停/拖拽态。
-        let finished = false;
-        const tearDown = () => {
-            unregisterAbort();
-            window.removeEventListener("pointermove", onMove);
-            window.removeEventListener("pointerup", onEnd);
-            window.removeEventListener("pointercancel", onEnd);
-            if (tooltipRafId != null) {
-                cancelAnimationFrame(tooltipRafId);
-                tooltipRafId = null;
-            }
-            setVolumeDrag(null);
-            commitVolumeWithAudition(trackId, lastGain);
-        };
-        const finish = () => {
-            if (finished) return;
-            finished = true;
-            // 失去焦点时指针必然离开旋钮，按"不在旋钮上"处理。
-            setVolumeHoveredTrackId(null);
-            tearDown();
-        };
-        const onEnd = (ev: PointerEvent) => {
-            if (finished) return;
-            finished = true;
-            const knobRect = knobEl.getBoundingClientRect();
-            const stillOverKnob =
-                ev.clientX >= knobRect.left &&
-                ev.clientX <= knobRect.right &&
-                ev.clientY >= knobRect.top &&
-                ev.clientY <= knobRect.bottom;
-            setVolumeHoveredTrackId(stillOverKnob ? trackId : null);
-            tearDown();
-        };
-        const unregisterAbort = registerDragAbort(finish);
-
-        window.addEventListener("pointermove", onMove);
-        window.addEventListener("pointerup", onEnd);
-        window.addEventListener("pointercancel", onEnd);
-    }
-
-    function computeDropSpec(
-        draggingTrackId: string,
-        clientX: number,
-        clientY: number,
-        copyMode = false,
-    ): {
-        parentTrackId: string | null;
-        targetIndex: number;
-        mode: "reorder" | "nest";
-    } {
-        const el = listRef.current;
-        const bounds = el?.getBoundingClientRect();
-
-        // 复制模式下源轨道原地不动、仍在列表中，因此同级列表不做剔除，
-        // 插入索引直接对应可见行缝；后端“先克隆（紧贴源）再移动到
-        // target_index”的组合会把它映射到完全相同的位置。
-
-        // 当鼠标在列表容器上方时，直接插入到顶层第一个位置。
-        if (bounds && clientY < bounds.top && tracks.length > 0) {
-            return {
-                parentTrackId: null,
-                targetIndex: 0,
-                mode: "reorder",
-            };
-        }
-
-        const { track: over, yInRow } = trackAtClientY(clientY);
-
-        // Dropping outside -> append as root.
-        if (!over) {
-            const roots = copyMode
-                ? siblingsOf(null)
-                : siblingsOf(null).filter((id) => id !== draggingTrackId);
-            return {
-                parentTrackId: null,
-                targetIndex: roots.length,
-                mode: "reorder",
-            };
-        }
-
-        const overIndent = Math.max(0, (over.depth ?? 0) * 16);
-        const localX = bounds ? clientX - bounds.left : clientX;
-        const nest = over.id !== draggingTrackId && localX > 24 + overIndent + 40;
-
-        if (nest) {
-            const parentTrackId = over.id;
-            // 复制模式不存在自嵌套环（克隆尚未入树），无需环检测。
-            if (!copyMode && wouldCreateCycle(draggingTrackId, parentTrackId)) {
-                const roots = siblingsOf(null).filter((id) => id !== draggingTrackId);
-                return {
-                    parentTrackId: null,
-                    targetIndex: roots.length,
-                    mode: "reorder",
-                };
-            }
-            const children = copyMode
-                ? siblingsOf(parentTrackId)
-                : siblingsOf(parentTrackId).filter((id) => id !== draggingTrackId);
-            return {
-                parentTrackId,
-                targetIndex: children.length,
-                mode: "nest",
-            };
-        }
-
-        let parentTrackId = over.parentId ?? null;
-        if (!copyMode && wouldCreateCycle(draggingTrackId, parentTrackId)) {
-            parentTrackId = null;
-        }
-
-        if (over.id === draggingTrackId && !copyMode) {
-            const siblingsIncl = siblingsOf(parentTrackId);
-            const indexSelf = Math.max(0, siblingsIncl.indexOf(draggingTrackId));
-            return { parentTrackId, targetIndex: indexSelf, mode: "reorder" };
-        }
-
-        const siblings = copyMode
-            ? siblingsOf(parentTrackId)
-            : siblingsOf(parentTrackId).filter((id) => id !== draggingTrackId);
-        const baseIndex = Math.max(0, siblings.indexOf(over.id));
-        // 使用 35% 边缘区域：上 35% 插入到上方，下 35% 插入到下方，中间 30% 保持不动
-        const edgeZone = rowHeight * 0.35;
-        const insertAfter = yInRow > rowHeight - edgeZone;
-        const insertBefore = yInRow < edgeZone;
-
-        if (copyMode) {
-            // 复制模式：每次放置都产生一个克隆。落在目标行上缘 → 插到它前面；
-            // 中间与下缘 → 插到它后面（含源轨道自身行，即“复制到源下方”）。
-            return {
-                parentTrackId,
-                targetIndex: Math.min(siblings.length, baseIndex + (insertBefore ? 0 : 1)),
-                mode: "reorder",
-            };
-        }
-
-        // 如果鼠标在中间区域，保持原位不触发重排。
-        if (!insertAfter && !insertBefore) {
-            const siblingsIncl = siblingsOf(parentTrackId);
-            const indexSelf = Math.max(0, siblingsIncl.indexOf(draggingTrackId));
-            // 如果不在同一层级，则追加到末尾。
-            const targetIndex = indexSelf >= 0 ? indexSelf : siblings.length;
-            return { parentTrackId, targetIndex, mode: "reorder" };
-        }
-        const targetIndex = Math.min(siblings.length, baseIndex + (insertAfter ? 1 : 0));
-        return { parentTrackId, targetIndex, mode: "reorder" };
-    }
 
     /**
      * 行窗口化使用的 overscan 行数。
@@ -1113,32 +400,6 @@ const TrackListInner: React.FC<TrackListProps> = ({
         () => tracks.slice(visibleTrackWindow.startIndex, visibleTrackWindow.endIndex + 1),
         [tracks, visibleTrackWindow.endIndex, visibleTrackWindow.startIndex],
     );
-
-    const buildVolumeTooltip = (trackId: string, volume: number): string => {
-        if (!canEditTrackVolume()) return t("gain_host_controlled");
-        if (volumeDrag && volumeDrag.trackId === trackId) {
-            return t("gain_value_tooltip_drag")
-                .replace("{gain}", formatGainDbLabel(volume))
-                .replace(
-                    "{delta}",
-                    formatGainDbLabel(dbToGain(dbOrFloor(volume) - volumeDrag.baseDb)),
-                );
-        }
-        return t("gain_value_tooltip").replace("{gain}", formatGainDbLabel(volume));
-    };
-
-    const volumeTooltipTrackId = volumeDrag?.trackId ?? volumeHoveredTrackId;
-    const volumeTooltipTrack = volumeTooltipTrackId
-        ? tracks.find((tr) => tr.id === volumeTooltipTrackId)
-        : null;
-    const volumeTooltipText =
-        volumeTooltipTrackId && volumeTooltipTrack
-            ? buildVolumeTooltip(
-                  volumeTooltipTrackId,
-                  currentTrackVolumeById[volumeTooltipTrackId] ?? 1,
-              )
-            : "";
-    const showVolumeTooltip = volumeTooltipTrackId != null && volumeTooltipPos != null;
 
     return (
         // 编辑表面声明：文档级 pointerdown/focusin 捕获据此把轨道列解析为
@@ -1305,240 +566,7 @@ const TrackListInner: React.FC<TrackListProps> = ({
                                             trackId: track.id,
                                         });
                                     }}
-                                    onPointerDown={(e) => {
-                                        if (isPluginMode() && !canGroupPluginTracks()) return;
-                                        // 数位笔 / 触摸不触发轨道拖动排序 / 嵌套：
-                                        // 行高窄 + 3px 阈值，画线式滑动即重排轨道。
-                                        if (shouldSuppressHoverSideEffects(e.nativeEvent)) {
-                                            return;
-                                        }
-                                        if (e.button !== 0) return;
-
-                                        // If the pointer down starts on an interactive control, do not start a drag.
-                                        const target = e.target as HTMLElement | null;
-                                        if (
-                                            target?.closest?.(
-                                                "button,[role='slider'],input,textarea,select,a",
-                                            )
-                                        ) {
-                                            return;
-                                        }
-
-                                        const overSiblings = siblingsOf(track.parentId ?? null);
-                                        const originalIndexSelf = Math.max(
-                                            0,
-                                            overSiblings.indexOf(track.id),
-                                        );
-
-                                        dragRef.current = {
-                                            pointerId: e.pointerId,
-                                            trackId: track.id,
-                                            startClientX: e.clientX,
-                                            startClientY: e.clientY,
-                                            hasMoved: false,
-                                            originalParentId: track.parentId ?? null,
-                                            originalIndexSelf,
-                                        };
-
-                                        const el = e.currentTarget as HTMLDivElement;
-                                        el.setPointerCapture(e.pointerId);
-
-                                        const prevCursor = document.body.style.cursor;
-                                        const prevSelect = document.body.style.userSelect;
-
-                                        let lastClientX = e.clientX;
-                                        let lastClientY = e.clientY;
-
-                                        // 拖放指示重算 rAF 合帧：onMove 的 computeDropSpec
-                                        // + trackAtClientY + 指示线求值是数百 Hz 的纯浪费，
-                                        // 整行列表也随 setDragUi 逐事件重渲；合帧到每帧
-                                        // 一次（与 useClipDrag 的 ticking 模式一致）。
-                                        let dragUiRafId: number | null = null;
-                                        let queuedMoveEvent: PointerEvent | null = null;
-                                        function scheduleDragUi() {
-                                            if (dragUiRafId != null) return;
-                                            dragUiRafId = requestAnimationFrame(() => {
-                                                dragUiRafId = null;
-                                                const pending = queuedMoveEvent;
-                                                queuedMoveEvent = null;
-                                                if (pending != null) applyDragUi(pending);
-                                            });
-                                        }
-
-                                        function onMove(ev: PointerEvent) {
-                                            const drag = dragRef.current;
-                                            if (!drag || drag.pointerId !== e.pointerId) return;
-
-                                            lastClientX = ev.clientX;
-                                            lastClientY = ev.clientY;
-
-                                            if (!drag.hasMoved) {
-                                                const dx = ev.clientX - drag.startClientX;
-                                                const dy = ev.clientY - drag.startClientY;
-                                                if (dx * dx + dy * dy < 9) {
-                                                    return;
-                                                }
-                                                drag.hasMoved = true;
-                                                document.body.style.cursor = "grabbing";
-                                                document.body.style.userSelect = "none";
-                                            }
-
-                                            scheduleDragUi();
-                                        }
-
-                                        function applyDragUi(ev: PointerEvent) {
-                                            const drag = dragRef.current;
-                                            if (!drag || drag.pointerId !== e.pointerId) return;
-                                            // 复制拖动修饰键按住时：预览与放置都按
-                                            // “源轨道不剔除”的复制索引计算。
-                                            const copyMode = Boolean(
-                                                !isPluginMode() &&
-                                                copyDragKb &&
-                                                isModifierActive(copyDragKb, ev) &&
-                                                onDuplicateTrackTo,
-                                            );
-                                            const spec = computeDropSpec(
-                                                drag.trackId,
-                                                ev.clientX,
-                                                ev.clientY,
-                                                copyMode,
-                                            );
-                                            const overInfo = trackAtClientY(ev.clientY);
-                                            const over = overInfo.track;
-
-                                            let indicatorY: number | null = null;
-                                            if (spec.mode === "reorder") {
-                                                const listBounds =
-                                                    listRef.current?.getBoundingClientRect();
-                                                // 鼠标在列表上方时，指示线固定在顶部。
-                                                if (listBounds && ev.clientY < listBounds.top) {
-                                                    indicatorY = 0;
-                                                } else {
-                                                    const idx = overInfo.index;
-                                                    const edgeZone = rowHeight * 0.35;
-                                                    if (!Number.isFinite(idx)) {
-                                                        indicatorY = null;
-                                                    } else if (!over) {
-                                                        indicatorY = tracks.length * rowHeight;
-                                                    } else {
-                                                        const insertAfter =
-                                                            overInfo.yInRow > rowHeight - edgeZone;
-                                                        const insertBefore =
-                                                            overInfo.yInRow < edgeZone;
-                                                        if (insertAfter) {
-                                                            indicatorY =
-                                                                idx * rowHeight + rowHeight;
-                                                        } else if (insertBefore) {
-                                                            indicatorY = idx * rowHeight;
-                                                        } else {
-                                                            // 中间区域不显示指示线
-                                                            indicatorY = null;
-                                                        }
-                                                    }
-                                                }
-                                            }
-
-                                            setDragUi({
-                                                draggingTrackId: drag.trackId,
-                                                overTrackId: over?.id ?? null,
-                                                mode: spec.mode,
-                                                indicatorY,
-                                            });
-                                        }
-
-                                        function finish() {
-                                            // 无条件收尾：组件卸载时 unmount effect 会把
-                                            // dragRef 置空，若仍以"drag 存在"为收尾前提，
-                                            // window 监听与 body 光标将永久残留。因此先做
-                                            // 与 drag 无关的清理（幂等），drag 提交逻辑再按需早退。
-                                            const drag = dragRef.current;
-                                            dragRef.current = null;
-                                            unregisterAbort(); // 收尾第一步注销失焦守卫
-                                            window.removeEventListener("pointermove", onMove);
-                                            window.removeEventListener("pointerup", end);
-                                            window.removeEventListener("pointercancel", end);
-                                            if (dragUiRafId != null) {
-                                                cancelAnimationFrame(dragUiRafId);
-                                                dragUiRafId = null;
-                                            }
-                                            queuedMoveEvent = null;
-
-                                            document.body.style.cursor = prevCursor;
-                                            document.body.style.userSelect = prevSelect;
-
-                                            if (!drag) {
-                                                return;
-                                            }
-
-                                            const moved = drag.hasMoved;
-                                            setDragUi(null);
-
-                                            if (!moved) {
-                                                return;
-                                            }
-
-                                            // 与预览一致：按复制/移动语义计算放置位置
-                                            // （blur 收尾用最后一次已知指针位置；修饰键
-                                            // 以按下瞬间的状态为准 —— 失焦时没有可信的实时按键）。
-                                            const copyActive = Boolean(
-                                                !isPluginMode() &&
-                                                copyDragKb &&
-                                                isModifierActive(copyDragKb, e),
-                                            );
-                                            const spec = computeDropSpec(
-                                                drag.trackId,
-                                                lastClientX,
-                                                lastClientY,
-                                                copyActive && onDuplicateTrackTo != null,
-                                            );
-
-                                            // “复制拖动”修饰键按住时：在放置位置克隆轨道
-                                            // （克隆子树移动到拖放位置），源轨道保持原位。
-                                            if (copyActive && onDuplicateTrackTo) {
-                                                onDuplicateTrackTo({
-                                                    trackId: drag.trackId,
-                                                    targetIndex: spec.targetIndex,
-                                                    parentTrackId: spec.parentTrackId,
-                                                });
-                                                return;
-                                            }
-
-                                            if (
-                                                spec.parentTrackId === drag.originalParentId &&
-                                                spec.targetIndex === drag.originalIndexSelf
-                                            ) {
-                                                return;
-                                            }
-
-                                            onMoveTrack({
-                                                trackId: drag.trackId,
-                                                targetIndex: spec.targetIndex,
-                                                parentTrackId: spec.parentTrackId,
-                                            });
-                                        }
-
-                                        function end(ev: PointerEvent) {
-                                            const drag = dragRef.current;
-                                            if (!drag) {
-                                                // 组件已卸载：dragRef 被 unmount effect 清空，
-                                                // 但 window 监听仍在，这里兜底收尾摘除监听。
-                                                finish();
-                                                return;
-                                            }
-                                            if (drag.pointerId !== e.pointerId) return;
-                                            lastClientX = ev.clientX;
-                                            lastClientY = ev.clientY;
-                                            finish();
-                                        }
-
-                                        // 失焦取消：切屏期间 pointerup/pointercancel 不送达
-                                        // 本窗口，blur 时走与 end 相同的收尾（含光标复位）。
-                                        const unregisterAbort = registerDragAbort(finish);
-
-                                        window.addEventListener("pointermove", onMove);
-                                        window.addEventListener("pointerup", end);
-                                        window.addEventListener("pointercancel", end);
-                                    }}
+                                    onPointerDown={(e) => startTrackReorderDrag(e, track)}
                                 >
                                     {/* Always-visible left accent bar (pinned to list edge).
                                         显示归一化轨道色：与时间线 Clip 色块同源，
