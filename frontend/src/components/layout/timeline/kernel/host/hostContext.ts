@@ -18,6 +18,7 @@ import type {
     TimelineKernelDomSync,
     TimelineKernelHostArgs,
 } from "./hostTypes";
+import type { HitIndexOps } from "./hitIndex";
 import type { SceneOps } from "./scene";
 import type { ElementValueWriter } from "./timelineDomWriteGuards";
 
@@ -67,4 +68,5 @@ export interface TimelineHostFactoryOps {
 }
 
 /** The host context: wiring plus every module's operations. */
-export interface TimelineHostContext extends TimelineHostDeps, SceneOps, TimelineHostFactoryOps {}
+export interface TimelineHostContext
+    extends TimelineHostDeps, SceneOps, HitIndexOps, TimelineHostFactoryOps {}
