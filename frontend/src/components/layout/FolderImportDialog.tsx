@@ -1,15 +1,6 @@
 /**
- * 「导入文件夹」选项对话框。
- *
- * 【为什么目录导入需要一个对话框，而多文件导入不需要】多文件导入的选择只有"怎么排"
- * 一件事，三个选项一句话说得完，用菜单点一下最快。目录导入多出两个**正交**的问题：
- * 要不要下钻子目录（决定"要导入的文件集合是什么"）、要不要为文件夹建轨道组
- * （决定"落位时反不反映目录结构"）。后者还只在"跨轨道添加"下有效。这不是菜单能
- * 表达的形状，而 REAPER 在这件事上也是弹对话框 —— 用户对它的预期就是"问一次"。
- *
- * 【为什么两个选项的条件显隐不同】递归是"这次没得选"（没有子目录），直接不显示；
- * 建轨道组是"这个模式下调不了"，显示但禁用 —— 让用户看得见它、也看得见为什么。
- * ARA 插件模式下它还多一个"这个功能本身不在插件里"的原因（见 `canCreateHostTrackGroups`）。
+ * "Import folder" options dialog (recurse into subfolders / create track groups).
+ * Design notes: docs/frontend/components/layout/FolderImportDialog.md
  */
 
 import { useI18n } from "../../i18n/I18nProvider";

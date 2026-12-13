@@ -1,25 +1,7 @@
 /**
- * 时间轴渲染内核 · 命中测试
- *
- * 【主要内容】
- * 把「内容坐标下的指针位置」换算为工程时间，并判定命中的轨道与 clip 分区
- * （header / body）。
- *
- * 【作用】
- * 新内核的轨道区**没有任何 DOM 内容层**，命中必须由几何计算得出。本模块是
- * 「看到的 = 可点的」这条不变式的落点：几何常量与绘制端同源（`rowHeight`、
- * `pxPerSec`、`CLIP_HEADER_HEIGHT`），因此不存在 DOM 命中区与 canvas 视觉漂移。
- *
- * 【与其他模块的关系】
- * - 上游：内核宿主在手势开始时调用（见 `host/timelineKernelHost`）。
- * - 下游：手势状态机据命中结果进入「选中 / 拖拽 / seek」分支。
- * - 独立性：纯函数，无 DOM / React 依赖，可直接单测。
- *
- * 【设计约束】
- * 1. 轨道内 clip 按 `startSec` **升序**（调用方保证），二分缩小起点范围后，
- *    在仍覆盖该点的片段里按图层取最上层，避免漏掉较早长 clip。
- * 2. 命中判定使用**半开区间** `[startSec, startSec + lengthSec)`：相邻紧贴的
- *    两个 clip 在交界处只命中右侧那个，与旧实现的 DOM 层叠顺序一致。
+ * Timeline render kernel · hit testing (content-coordinate pointer → project time, track, clip zone header/body).
+ * Rule: geometry constants share the drawing side's source, so what you see is what you can click.
+ * Design notes: docs/frontend/components/layout/timeline/kernel/interaction/hitTest.md
  */
 
 import {

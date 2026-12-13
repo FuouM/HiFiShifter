@@ -1,25 +1,7 @@
 /**
- * 时间轴渲染内核 · GL 光栅化参数
- *
- * 【主要内容】
- * 由「CSS 尺寸 + devicePixelRatio」算出画布物理尺寸与绘制坐标系尺寸：
- * 物理尺寸 = `round(css × dpr)`（画布真实像素），绘制坐标系尺寸 = `物理 / dpr`。
- *
- * 【作用】
- * 与既有 `runtime/canvasRaster.rasterize` 保持同一契约（物理尺寸取整到整数），
- * 但把「绘制坐标系尺寸」显式回算为 `物理 / dpr`：WebGL 的 `u_resolution` 必须用
- * 这个值，才能保证顶点坐标（CSS px）与物理像素 1:1 对应。若直接用传入的 CSS 尺寸，
- * 在分数 DPR 下会出现半个物理像素的累积偏移（网格线相位漂移）。
- *
- * 同一个回算值也用于写回 `canvas.style.width`（见 `cssWidthPx` 的说明）：
- * 布局盒必须与 backing store 严格成 `dpr` 倍关系，否则合成器重采样会让整块
- * 画面发虚。
- *
- * 【与其他模块的关系】
- * - 上游：宿主视图在 `ResizeObserver` 回调里调用；
- * - 下游：`glContext` 用它设置 `canvas.width/height` 与 `gl.viewport`，
- *   program 用它设置 `u_resolution`。
- * - 独立性：纯函数，不依赖 DOM / WebGL，可直接单测。
+ * Timeline render kernel: GL rasterisation parameters from CSS size + devicePixelRatio.
+ * Physical = `round(css × dpr)`; drawing size = `physical / dpr`, also written back to `canvas.style.width`.
+ * Design notes: docs/frontend/components/layout/renderKernel/gl/glRaster.md
  */
 
 /** 光栅化目标：画布物理尺寸与绘制坐标系尺寸。 */

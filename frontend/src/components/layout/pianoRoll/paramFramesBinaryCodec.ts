@@ -1,23 +1,7 @@
 /**
- * 参数曲线二进制协议解析器
- *
- * 解析后端 `get_param_frames`（`binary=true`）返回的曲线数据。
- * 后端以 Base64 编码传输，本模块解码后按以下协议解析：
- *
- * 协议格式：
- *   PFB2: [magic "PFB2"][count u32][flags u32][reserved u32][orig f32[count]][edit f32[count]][edited u8[count]]
- *   PFB1: [magic "PFB1"][count u32][orig f32[count]][edit f32[count]]（只读兼容）
- *
- * 与后端 `commands/params.rs::encode_param_frames_binary` 配套，
- * 改动任一侧必须同步另一侧。
- *
- * 为什么用二进制
- * --------------
- * 参数曲线按帧存储（fp 约 5~6ms），长音频低缩放下一次取数可达几十万帧。
- * JSON number[] 方案下这是几十万个数字字面量：序列化慢、体积约为二进制的
- * 4 倍、解析还会长时间阻塞主线程。改为 Base64 + Float32Array 后：
- *   · 体积约缩小 4 倍（f32 定点 vs 数字字面量）；
- *   · 解码用 DataView 一次性建 Float32Array 视图，接近零拷贝。
+ * Binary protocol parser for parameter curves returned by backend `get_param_frames` (PFB2, PFB1 read-only).
+ * Must change in sync with `encode_param_frames_binary`.
+ * Design notes: docs/frontend/components/layout/pianoRoll/paramFramesBinaryCodec.md
  */
 
 /** PFB1 Header 字节数 */

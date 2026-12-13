@@ -1,32 +1,7 @@
 /**
- * 时间轴渲染内核 · clip 实例构建
- *
- * 【主要内容】
- * 把已投影到**内容坐标**的 clip 模型数组转成 GL 实例缓冲（每个 clip 25 个 float，
- * 布局见 `runtime/timelineClipGlRenderer`）：逐 clip 计算视觉样式、判定相邻分隔缝、
- * 写入实例数据；缓冲跨帧复用（按需倍增），避免每帧分配。
- *
- * 【作用】
- * 单 WebGL2 渲染器的 clip 块面由「一批实例 + 一次 draw call」绘制。几何以内容坐标
- * 产出、与视口无关，因此滚动帧只需更新 `u_viewOrigin` uniform——**不需要重建实例**。
- * 只有内容编辑 / 缩放 / 超出横向余量时才重新调用本构建器。
- *
- * 【与其他模块的关系】
- * - 上游：调用方用 `runtime/timelineCanvasModel.buildSparseClipRenderModel` 产出
- *   `TimelineCanvasClipModel[]`（本模块的 `ClipInstanceClip` 与其结构兼容），
- *   再交给本模块构建实例。
- * - 横向复用（**Spike 的明确例外**）：视觉样式复用 `runtime/timelineCanvasStyle`
- *   的 `buildTimelineClipVisualStyle`，实例写入复用 `runtime/timelineClipGlRenderer`
- *   的 `buildClipBodyInstance`——两者是既有已验证的绘制契约，重写会引入视觉漂移。
- * - 下游：GL 渲染器的 BOX 模式把实例缓冲上传并绘制。
- *
- * 【设计约束】
- * 1. 缓冲**跨帧复用**：`build()` 返回的 `instances` 是内部缓冲的切片视图（`count`
- *    之前的有效区间），调用方必须在下一次 `build()` 前消费完毕（上传 GPU 后即可）。
- * 2. 分隔缝只画 0.5px（与既有 Canvas2D / GL 路径一致）：右半边会被下一个 clip 覆盖，
- *    画满会产生 1px 粗缝。
- * 3. 编组激活的 clip 在既有实现中因外圈描边伸出矩形而退回 Canvas2D；Spike 无 2D
- *    兜底，此处**仍走 GL 画块面**（仅缺少外圈描边），差异记录在 Spike 报告中。
+ * Timeline render kernel · clip instance building (content-coordinate models → GL instance buffer, 25 floats per clip).
+ * Rule: the returned `instances` is a view of a reused buffer; consume it before the next `build()`.
+ * Design notes: docs/frontend/components/layout/timeline/kernel/scene/clipInstances.md
  */
 
 import { buildClipBodyInstance, CLIP_INSTANCE_FLOATS } from "../../runtime/timelineClipGlRenderer";

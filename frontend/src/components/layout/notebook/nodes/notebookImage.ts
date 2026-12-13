@@ -1,15 +1,7 @@
 /*
- * `image` 节点（记事本版）。
- *
- * 在 TipTap 官方 `image` 之上做三件事：
- *
- * 1. **宽度只保留一份真源**。文档内 `src` 不含 `#w=`，宽度是节点的 `width`
- *    属性；序列化成 Markdown 时才拼回 `src#w=<px>`（见 `assetRef`）。
- *    官方的 markdown 序列化不认 width，所以这里覆盖它的 `serialize`。
- * 2. **允许 `data:` 图片**（`allowBase64`）："内嵌"存储模式与网页粘贴都会
- *    产生 data URI。
- * 3. **自定义 NodeView**：`hifi-asset://` 与本地相对路径都要经后端取字节再
- *    转 blob URL，还要有"附件缺失"占位、替代文本编辑、右键菜单与拖拽改宽。
+ * `image` node (notebook version) on top of the official TipTap `image`.
+ * Width has a single source (the `width` attr); `#w=<px>` is added back only when serialising.
+ * Design notes: docs/frontend/components/layout/notebook/nodes/notebookImage.md
  */
 
 import Image, { type ImageOptions } from "@tiptap/extension-image";

@@ -1,73 +1,7 @@
 /**
- * 拖拽期间的**响度时域映射**（把"按下之前"的基线/曲线搬到"现在"的位置）。
- *
- * ## 问题
- *
- * 参数编辑器的波形乘数是 `volume(t) × dyn增益(t)`，而
- * `dyn增益(t) = 目标电平(t) / 原声电平基线(t)`。基线是 **clip 几何的函数**：
- * clip 从 0s 移到 3s，同一段素材的基线就从帧 `[0, 200)` 挪到 `[600, 800)`。
- *
- * 时间轴拖拽期间几何只在 Redux 里乐观更新（不写后端），响度快照却要等提交
- * （`paramsEpoch` 递增）才重取。于是整个手势期间「旧位置的基线 × 新位置的峰值」：
- * 响段高度乱跳，静段被"无内容淡出"压平或被放大成满高平台。这就是用户报告的
- * 「拖拽过程中波形有很大问题，松手才恢复」。
- *
- * ## 本模块的核心：**源坐标**，不是时间轴范围
- *
- * 上一版把映射表达成「旧时间轴范围 → 新时间轴范围」的仿射重采样。它能表达移动与
- * 拉伸，但表达不了 Slip（源窗口平移）与延伸/截短（内容揭示），而且它套用拉伸时用的是
- * 后端 `resample_curve` 的 `(旧长−1)/(新长−1)` 口径，而不是**音频内容的消费**口径
- * —— 二者仅在 Alt 拉伸下巧合一致。
- *
- * 后端的真相在 `pitch_clip::assemble_nonloop_pitch_from_window`：
- *
- * ```text
- * src_f = win_start_frame_f + i · rate      // i = clip 内的时间线帧下标
- * ```
- *
- * 即 **某时间线帧播放哪段素材，只由「消费锚点、起点、速率」决定，与 clip 多长无关**。
- * 记 `srcF(f) = anchorF + (f − startF) · rate`（帧域，可为负速率 = 倒放），要求同一段
- * 素材在新旧几何下的时间线帧 `f` / `g`：
- *
- * ```text
- * srcF_old(g) = srcF_new(f)
- * ⟹ g(f) = startF_old + ( anchorF_new − anchorF_old + (f − startF_new)·rate_new ) / rate_old
- * ```
- *
- * 这一个仿射公式**同时精确表达四种手势**，而且「延伸/截短 ⟹ 恒等」是被**推导出来的**：
- *
- * | 手势 | 几何变化 | 代入结果 |
- * |---|---|---|
- * | 移动 | 仅 `startF` 变 | `g(f) = f − Δ` 刚性平移 |
- * | Slip | 仅 `anchorF` 变 | `g(f) = f + Δ/anchor` 刚性平移 |
- * | 拉伸/缩短 | `rate` 变（源跨度不变） | 仿射缩放，全程有定义 |
- * | 延伸/截短 | `anchorF` 与 `startF` 同步变 | **`g(f) ≡ f`** —— 内容位置根本没动 |
- *
- * 最后一行正是用户报告的「延伸/截短看起来像拉伸/缩短」的根因：旧模型把 `lengthSec`
- * 的变化一律当作时间缩放，而物理真相是"露出/藏起"。
- *
- * ## 用户曲线走另一条口径（与后端提交路径一致）
- *
- * 后端只在 **移动**（`move_clips` 携带参数线）与 **拉伸**（`stretch_linked_params`）
- * 时搬移用户画的曲线，**裁切 / Slip / 增益 / 淡化 / 吸附偏移一律不动**曲线。因此
- * 曲线的映射按手势分类产出：移动 → 同一个平移仿射；拉伸 → `resample_curve` 的
- * `(旧长−1)/(新长−1)`（逐字镜像后端）；其余 → 恒等。
- *
- * ## 近似边界（已知且可接受）
- *
- * - 基线是**能量域融合**（`sqrt(Σ(电平ᵢ×增益ᵢ)²)`）后的曲线，前端只有融合结果、
- *   没有逐 clip 分量，因此映射是对**整条曲线**逐 clip 做的。单 clip 精确；多个 clip
- *   在新区间重叠时无法分解，是近似（错峰处高度略有偏差，松手由权威快照纠正）。
- * - **Loop 回绕**：消费函数带 `floor_mod`，但仿射映射仍然**精确** —— 仿射解出的
- *   `g` 使 `srcOld(g)` 与 `srcNew(f)` 的**未回绕**源位置相等，而 `rem_euclid` 施加在
- *   同一个值上；基线是源位置的周期函数（周期 D），故取模后的等价解给出同一个基线值。
- *   前提有三条，缺一不可：锚点与方向与后端一致（正放 `source_start`、倒放
- *   `min(source_end, D)` 且方向为负，见 `resolveClipConsumption`）；**锚点差按相位取**
- *   （`mod n` 的最小剩余，否则跨过媒体端点时会偏出整整一个周期）；**映射值按周期折回**
- *   旧范围（否则越界帧会被误判为"未知"）。后两条见 `createLoudnessGeometryWarp` 的
- *   段构造与 `mapBaselineFrame`。**媒体时长 D 未知时**才退化为正放仿射近似。
- * - 淡化的变化只影响"该帧是否计入能量"的门限（后端 `fade_weight_at > 0`），不影响
- *   电平位置；忽略。
+ * Loudness time-domain mapping during drags: moves the pre-press baseline / curves to their current position.
+ * Expressed in source coordinates (consumption anchor, start, rate), not timeline ranges.
+ * Design notes: docs/frontend/components/layout/pianoRoll/loudnessGeometryWarp.md
  */
 
 import { resolveClipContentDurationSec } from "../../../utils/loopRender";

@@ -1,19 +1,7 @@
 /**
- * 菜单提示行的自动滚动引擎（悬停慢滚 / 点击翻页 / 长按快滚）。
- *
- * 【为什么三种手势共用一个 rAF 循环】三种输入产生的是**同一种结果**：把
- * `scrollTop` 沿某个方向推一段距离。分成三套定时器就会出现三个"什么时候停"的
- * 答案 —— 而"停"恰恰是最容易错的地方（到边界、抬起手指、指针离开、滚轮介入、
- * 卸载、窗口失焦）。这里只有一个 `Motion` 描述 + 一个循环，停止条件写一遍。
- *
- * 【为什么"像素累积"而不是"每帧取整"】220 px/s 在 60fps 下是每帧 3.67px。直接
- * 取整会让实际速度变成 3px/帧（180 px/s，慢 18%），而慢速滚动时（30 px/s）
- * 会**一帧都不动**。累积余数之后，速度与帧率解耦。
- *
- * 【为什么"按下期间"要单独记】提示行滚到尽头会隐藏（`data-visible` 被清掉 →
- * `pointer-events: none`）。若手指还按着，元素变成不可命中会让 `pointerup` 落到
- * 别处 —— 于是"按住快滚到底"会留下一个永远收不到抬起的按下态。因此按下期间
- * 冻结可见性，抬起后再补写一次。
+ * Auto-scroll engine for menu hint rows (hover slow scroll / click page / long-press fast scroll) in one rAF loop.
+ * Pixels accumulate instead of rounding per frame; visibility is frozen while pressed.
+ * Design notes: docs/frontend/ui/useMenuAutoScroll.md
  */
 import { useCallback, useEffect, useRef } from "react";
 import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";

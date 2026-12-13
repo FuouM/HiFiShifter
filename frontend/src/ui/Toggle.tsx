@@ -1,16 +1,6 @@
 /**
- * 布尔控件原语：`AppCheckbox` 与 `AppSwitch`。
- *
- * 【为什么不再用 Radix 的 Checkbox / Switch】两者的外观来自 SoulWindow 的
- * `.sw-check-input` 与 `.ds-switch`（见 `soulwindow/css` 的 components 层），
- * 与按钮、分段开关同属一套 WinForms 风格的控件。Radix 版本自带一套圆角与
- * 强调色，和周围的 SoulWindow 控件放在一起会显得不是同一个应用。
- *
- * 【契约与 Radix 保持一致】`checked` / `onCheckedChange` / `disabled` / `id` /
- * `aria-label` 的名字与语义沿用 Radix，调用方只需换组件名：
- * - 复选框是原生 `<input type="checkbox">`（`appearance: none`），因此放进
- *   `<label>` 里点文案即可切换，`id` + `htmlFor` 也照常工作；
- * - 开关是 `<button role="switch" aria-checked>`，与 Radix 的可访问结构相同。
+ * Boolean control primitives `AppCheckbox` and `AppSwitch`, styled from SoulWindow with a Radix-compatible contract.
+ * Design notes: docs/frontend/ui/Toggle.md
  */
 import { useEffect, useRef, type CSSProperties } from "react";
 

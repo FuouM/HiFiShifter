@@ -1,17 +1,6 @@
 /**
- * 把自包含内置面板的**组件实现**装配到注册中心。
- *
- * 【为什么与 `registerBuiltinPanels` 分开】那个模块只放元数据（id / 标题键 /
- * 默认尺寸 / 落点），因此可以被 `dockSchema` 依赖而不拖入组件依赖链 ——
- * 布局函数的单测在 node 环境里跑，一旦经由此处 import 面板组件，
- * `localStorage` 之类的 DOM API 就会让纯布局测试崩掉。
- *
- * 本模块只在**渲染入口**调用：主窗口 `App.tsx` 与独立窗口 `detachedMain.tsx`。
- * 独立窗口是另一个 JS 上下文，必须自己装配一次。
- *
- * 文件浏览器 / 记事本 / 撤销历史是自包含的；参数编辑器额外有一个只接
- * `formId` 的卫星包装（`PianoRollPanel` 的状态来自 Redux）。时间轴需要
- * `App.tsx` 提供的约 40 个 props，仍只能走 `setPanelRenderer`。
+ * Attaches the component implementations of the self-contained built-in panels to the registry; call only from render entry points.
+ * Design notes: docs/frontend/components/dock/attachBuiltinPanelComponents.md
  */
 import { createElement, lazy } from "react";
 

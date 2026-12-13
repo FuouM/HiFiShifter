@@ -1,26 +1,7 @@
 /**
- * 时间轴内核 · 场景（GPU 几何）重建判定
- *
- * 【主要内容】`shouldRebuildScene()`：把"本帧要不要重建网格 / 行分界线 / clip 实例"
- * 的全部条件收敛成一个纯函数。
- *
- * 【作用：为什么必须抽出来】宿主的绘制路径（WebGL2 + 容器量测）在 node 环境的 vitest
- * 里构造不出来，而本判定里**恰好藏着一条曾经出错的承重不变式**：
- *
- * > 判据里的行高必须与**几何构建所用**的行高同源。
- *
- * 几何是用内核行高（`ScrollKernel` 的 `view.rowHeight`）构建的，但历史上这里比较的是
- * **React 镜像行高**（`data().rowHeight`）。两者在内核先行的那一帧不同：内核当帧就
- * 改了行高，镜像要等下一次提交。于是该帧判为"不用重建"，`draw()` 便用**旧行高的几何**
- * 配上**新的视口偏移**重绘一帧 —— 用户看到的就是"竖直缩放之后竖直方向抽动一下"
- * （以指针为锚时，指针处的行号被算成 `anchorRowUnit × 新/旧`，偏差随指针行号线性增大）。
- * 抽出来单测，才能把"判据不含 React 镜像"这条不变式钉死（与 `scrollEcho`、
- * `wheelZoomIntent`、`verticalZoomSettle` 同一模式）。
- *
- * 【与其他模块的关系】
- * - 上游：宿主 `ensureScene` 每帧调用；入参里的标量都在调用处现读。
- * - 下游：为 true 时宿主调用 `rebuildInstances`。
- * - 独立性：纯函数，不依赖 DOM / React / GL。
+ * Timeline kernel · decision for rebuilding the scene (GPU geometry).
+ * Rule: the row height in the criterion must come from the same source as the one the geometry was built with (never the React mirror).
+ * Design notes: docs/frontend/components/layout/timeline/kernel/input/sceneRebuildPolicy.md
  */
 
 /** 场景重建判定入参（全部为标量，调用处现读）。 */

@@ -1,17 +1,7 @@
 /**
- * FadeContextMenu — 淡入淡出包络专属上下文菜单。
- *
- * 与 Clip 上下文菜单完全独立：**只**包含当前聚焦侧的
- *   1. 七个 REAPER 形状预设（图标 + data-tooltip 名称，选中态高亮）；
- *   2. 曲率滑块（AppSlider；支持小数步长、滚轮粗调/精调与键盘方向键，
- *      onChange 实时提交）。
- *
- * 右键目标为交叉点抓手时同时渲染两列 —— 前者淡出、后者淡入，
- * 各自独立的形状行与滑块。
- *
- * 悬浮 ToolTips 抑制：菜单打开期间设置全局抑制标志
- * （HS_FADE_TOOLTIP_SUPPRESS），AppTooltipProvider 看到它即不再显示
- * 淡变信息浮标，避免与菜单互相遮挡。
+ * FadeContextMenu: the context menu dedicated to fade in/out envelopes.
+ * Independent of the clip context menu; contains only the focused side's shape presets and curvature slider.
+ * Design notes: docs/frontend/components/layout/timeline/FadeContextMenu.md
  */
 /* eslint-disable react-refresh/only-export-components -- 文件同时导出组件与 Hook/常量（刷新边界按文件粒度接受） */
 import React, { useEffect, useLayoutEffect, useRef } from "react";

@@ -1,23 +1,6 @@
 /**
- * 播放光标时间读数。
- *
- * 四个挂载槽位（同一时刻**只有一个**主实例，由 `PlayheadTimeReadoutSlot` 决定）：
- * - toolbar：主窗口 ActionBar 的 BPM & Time 组；
- * - statusBar：主窗口底部状态栏右侧；
- * - trackHeader：轨道头的紧凑副本（字号更小，但**同样显示主副两段**）；
- * - detached：独立窗口顶部条，直接用 30Hz Redux 采样，不做跨窗口视觉插值。
- *
- * 【为什么改成单行】两行块在工具栏里是**高度**上的浪费：主工具栏按功能组换行，
- * 一个两行读数会把整条工具栏顶高一行，而它显示的信息与一行完全相同。单行还让
- * "主单位 · 副单位"读起来是一句话，而不是两段互不相干的数字。
- *
- * 【为什么副单位不再用 `text-qt-text-muted`】它此前被压到近背景色：用户看到的是
- * "副单位不见了"，而不是"它是次要信息"。次要由**分隔符**表达，不由降低对比度表达 ——
- * 低对比度在这个界面上已经承担了"禁用"的语义。
- *
- * 【为什么轨道头也显示副单位】主/副单位是用户**分别**设定的：设了两段就说明两段都
- * 要看。曾经轨道头只显示主单位（当时叫 `compact`），结果是同一个偏好在不同位置
- * 给出不同的信息 —— 用户挪一下读数就少了一半内容，却没有任何提示说这是故意的。
+ * Playhead time readout: single-line, shown in four mount slots (only one primary instance at a time).
+ * Design notes: docs/frontend/components/layout/transport/PlayheadTimeReadout.md
  */
 import { useCallback, useState } from "react";
 import { shallowEqual } from "react-redux";

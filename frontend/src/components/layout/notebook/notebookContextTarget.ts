@@ -1,22 +1,7 @@
 /*
- * 右键落点的解析与菜单开关（flags）的快照。
- *
- * ## 为什么与菜单内容分开
- *
- * `notebookContextMenu.ts` 是纯函数：给它一个目标与一组开关，返回菜单项数组。
- * 但"目标是什么"必须问 ProseMirror 要（几何 + schema），"开关是什么"必须问
- * 编辑器状态要 —— 这两件事都依赖真实编辑器，塞进纯函数就没法单测了。
- *
- * 因此本文件是**唯一**接触编辑器实例的一层：它把编辑器状态翻译成两个可序列化
- * 的数据结构，交给纯函数去决定菜单长什么样。测试分成两边：落点解析用 jsdom +
- * 真编辑器测（本文件），菜单内容用纯数据测（builder 文件）。
- *
- * ## 顺序不能颠倒
- *
- * `applyContextSelection` 是**唯一会改编辑器状态**的步骤（把光标移到落点），
- * 而 flags 必须在它之后读 —— 否则读到的是"上一次的选区"，菜单里就会出现
- * "选中了三段却显示未选中"这类错位。这个顺序约束被编码进 `prepareNotebookContext`
- * 一个函数里，调用方无法弄错。
+ * Resolves the right-click target and snapshots the menu flags (the only layer that touches the editor instance).
+ * Selection is applied first, then flags are read; `prepareNotebookContext` enforces this order.
+ * Design notes: docs/frontend/components/layout/notebook/notebookContextTarget.md
  */
 
 import type { Editor } from "@tiptap/core";

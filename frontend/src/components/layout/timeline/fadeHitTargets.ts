@@ -1,21 +1,7 @@
 /**
- * fadeHitTargets.ts — 淡入淡出"拖拽命中目标"几何计算。
- *
- * 交互模型对齐主流 DAW（如 REAPER）：拖拽控件不是"整片淡入淡出区域"，
- * 而是画面上真正可见的两条线：
- *   1. 包络线：淡入=从左下到右上的斜线；淡出=从左上到右下的斜线；
- *   2. 淡化区域的边缘竖线：淡入区域最右侧 / 淡出区域最左侧。
- *
- * 本模块把这两条线离散化为小块 axis-aligned Hit 矩形，交给 DOM 层直接渲染为
- * 可按下/拖拽的透明手柄；未命中区域的事件可自然穿透到 clip body（拖拽移动 clip）。
- *
- * 几何与 timelineCanvasRenderer.drawFadeCurveStroke 完全一致（**同一个**
- * `visualFadeGain` + bodyTop/bodyHeight 约定），保证"视觉画在哪、就能在哪抓住"。
- *
- * 【为什么必须走 `visualFadeGain` 而不是 `fadeGainSigned`】宿主是 7.81+ 时画布画的
- * 是宿主的 `(curvature, S)` 两轴曲线，而 `fadeGainSigned` 算的是 HiFiShifter 自己的
- * `(shape, dir)` 曲线 —— 两者不是同一套参数化（真机实测）。用后者铺命中块，用户就得**离开看得见的曲线**
- * 去抓，且抓取点会随曲率变化漂移。这正是"看到的 = 可点的"这条不变量被破坏的形态。
+ * fadeHitTargets.ts: geometry of the fade in/out "drag hit targets".
+ * Rule: hit blocks use the same `visualFadeGain` as drawing, so what you see is what you can grab.
+ * Design notes: docs/frontend/components/layout/timeline/fadeHitTargets.md
  */
 import { visualFadeGain } from "./hostFadeDisplay";
 import type { HostFadeMetadata } from "../../../types/api";

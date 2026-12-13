@@ -1,18 +1,7 @@
 /*
- * 记事本格式化工具栏 + `/` 斜杠插入菜单。
- *
- * 【两套符号，各有理由】Markdown 的标记型按钮刻意用**文字字形**
- * （B / I / S / `<>` / H1 / • / 1. / { } / ―）：标记本身就是文字，字形与
- * "这段会变成什么语法"一一对应。
- *
- * 而**图示型动作**（链接 / 图片 / 表格 / 时间码 / 片段引用 / 暂存到暂存区 /
- * 工程信息 / 任务清单 / 引用）此前用 emoji（🔗 🖼 ▦ ⏱ ✂ 📋 ℹ ☑ ❝）——
- * emoji 的渲染随平台与字体变化（Windows 上是彩色字形、macOS 上是另一套），
- * 同一排按钮里深浅与尺寸都不齐，和其余按钮的线性图标语言也冲突。它们没有
- * "语法自示"的价值，改用 `@radix-ui/react-icons`。
- *
- * 所有按钮都走 `editor.chain()` 命令，因此在源码视图（不挂编辑器）下工具栏
- * 会被整体隐藏 —— 面板负责这件事。
+ * Notebook formatting toolbar and the `/` slash insert menu.
+ * Markup buttons use text glyphs; icon-type actions use `@radix-ui/react-icons`, not emoji.
+ * Design notes: docs/frontend/components/layout/notebook/NotebookToolbar.md
  */
 
 import type { Editor } from "@tiptap/core";

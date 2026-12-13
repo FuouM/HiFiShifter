@@ -1,28 +1,7 @@
 /*
- * 把记事本选区写进系统剪贴板（供右键菜单的"剪切 / 复制"使用）。
- *
- * ## 为什么不复用编辑器自己的 copy 事件
- *
- * 正文里 Ctrl+C 走的是浏览器原生复制：ProseMirror 写 `text/html` 与
- * `text/plain`，`installClipboardFlavorWriter` 再补 `text/markdown` 并按设置
- * 裁剪。那条路径的前提是**编辑器持有焦点且存在原生选区**。
- *
- * 右键菜单不满足这个前提：点菜单按钮会把焦点移到按钮上（Chromium 上按钮
- * 点击即聚焦），此时 `document.execCommand("copy")` 复制的是"当前文档选区"，
- * 而在菜单项上按下的那一刻它可能已经空了 —— 表现为"点了复制，粘出来什么都没有"。
- *
- * 所以这里**不依赖焦点、不依赖 DOM 选区**：直接读 ProseMirror 的 state
- * （选区存在 state 里，不受焦点影响），自己算出三种 flavor 再写出去。
- * 语义与 `installClipboardFlavorWriter` 完全一致 —— 同一个
- * `computeClipboardFlavors`，因此"复制格式"设置对两条路径同样生效。
- *
- * ## 为什么优先 `navigator.clipboard.write`
- *
- * 它是唯一能一次写入多个 flavor 的通道（`writeText` 只能写 `text/plain`，
- * 粘进 Word 会丢掉格式）。本仓已有先例证明这条路在 WebView2 下可用：
- * `NotebookImageNodeView` 用 `navigator.clipboard.write` 写 PNG。
- * 不可用时退回 `copyTextToClipboard`（`utils/copyText.ts` 的两级兜底），
- * 代价是只剩纯文本 —— 但"复制成功但没格式"远好于"复制失败"。
+ * Writes the notebook selection to the system clipboard for the context menu's "Cut / Copy".
+ * Reads ProseMirror state (not focus or DOM selection); prefers `navigator.clipboard.write`.
+ * Design notes: docs/frontend/components/layout/notebook/notebookClipboardWrite.md
  */
 
 import { getHTMLFromFragment, type Editor } from "@tiptap/core";

@@ -1,19 +1,7 @@
 /**
- * 时间轴渲染内核 · 实例缓冲容量策略
- *
- * 【主要内容】
- * 计算实例缓冲（`Float32Array`）在需要容纳 `neededFloats` 时的目标容量：
- * 容量足够则保持不变，不足则倍增（`max(needed, current × 2)`）。
- *
- * 【作用】
- * 滚动 / 缩放过程中可见 clip 数会小幅波动（窗口化边界），若每次精确分配，
- * GC 压力会回到「每帧一次大分配」；倍增策略把稳态分配次数降到 O(log n)。
- * 这是渲染热路径的容量契约，单独成模块以便单测。
- *
- * 【与其他模块的关系】
- * - 上游：`scene/clipInstances`（clip 实例）与后续的网格/字形实例共用同一策略；
- * - 下游：GL 渲染器据此决定是否重新分配 `Float32Array` 并上传。
- * - 独立性：纯函数，不依赖 DOM / WebGL。
+ * Timeline render kernel: capacity policy for the instance buffer (`Float32Array`).
+ * Keep if large enough, else grow to `max(needed, current × 2)`.
+ * Design notes: docs/frontend/components/layout/renderKernel/gl/instanceBuffer.md
  */
 
 /**

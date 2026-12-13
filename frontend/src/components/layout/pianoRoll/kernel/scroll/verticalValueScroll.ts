@@ -1,25 +1,7 @@
 /**
- * 参数编辑器内核 · 竖向「值域 ↔ 像素滚动」适配。
- *
- * 【主要内容】
- * 把内核 `ScrollKernel` 的像素 `scrollTop` 与参数编辑器的**值域**视口
- * （`center` / `span`）互相转换，并给出两侧共用的滚动范围常量。
- *
- * 【作用】
- * 参数编辑器的竖向滚动语义与时间轴**根本不同**：时间轴滚的是像素行，
- * 而参数编辑器滚的是参数值域——`center` 是视口中心的值、`span` 是可见值跨度。
- * 内核的 `ScrollKernel` 只认像素，因此两者之间必须有一层适配。
- *
- * 【为什么不重写映射】
- * 真实换算仍是 `components/layout/pianoRoll/verticalScrollMapping.ts` 里的
- * `verticalScrollTopFromCenter` / `centerFromVerticalScrollTop`（既有实现、
- * 已被拖拽与滚轮路径调参验证过）。本模块只是把它接到内核像素域上：
- * 另写一套比值公式会让滚轮步进与拖拽比例的手感在两个渲染模式下分叉。
- *
- * 【与其他模块的关系】
- * - 上游：`pianoRollKernelHost` 在滚动条拖拽 / 滚轮 / 视口命令时调用。
- * - 下游：`verticalScrollMapping` 提供真正的映射算术。
- * - 独立性：纯函数，不依赖 DOM / React，可直接单测。
+ * Parameter-editor kernel: adapter between vertical value range (`center` / `span`) and the kernel's pixel `scrollTop`.
+ * The real mapping stays in `verticalScrollMapping`.
+ * Design notes: docs/frontend/components/layout/pianoRoll/kernel/scroll/verticalValueScroll.md
  */
 
 import {

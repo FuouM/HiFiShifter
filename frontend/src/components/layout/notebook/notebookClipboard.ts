@@ -1,16 +1,6 @@
 /*
- * 记事本与系统剪贴板之间的双向搬运。
- *
- * 三件事：
- *
- * 1. **复制**（写出多 flavor）：`text/html` 给 Word/网页，`text/plain` 放
- *    Markdown 源码（粘回 Markdown 编辑器/聊天窗口都不丢结构），额外再写一个
- *    `text/markdown`（少数应用认它）。ProseMirror 自己会写 html 与 plain，
- *    这里只补 Markdown 那一份、并按设置裁剪不需要的 flavor。
- * 2. **粘贴**（读入并分流）：图片文件 → 插图片；HiFiShifter 载荷 → 暂存块；
- *    HTML → 消毒后转 Markdown；纯文本 → 按设置决定是否当 Markdown 解析。
- * 3. **暂存块与系统剪贴板的互转**：把载荷字节取出来存进工程附件，或把暂存的
- *    字节原样写回剪贴板，再复用既有的粘贴链路插进时间轴。
+ * Two-way transfer between the notebook and the system clipboard: copy (multi-flavor), paste (routed by content type), and staging block ↔ clipboard conversion.
+ * Design notes: docs/frontend/components/layout/notebook/notebookClipboard.md
  */
 
 import type { Editor } from "@tiptap/core";

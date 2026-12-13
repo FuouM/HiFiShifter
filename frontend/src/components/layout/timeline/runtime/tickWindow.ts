@@ -1,23 +1,7 @@
 /**
- * 刻度窗口的共享常量与缓冲公式。
- *
- * 【为什么单独成模块】这几个值被四处引用：
- * - **生成刻度**：`buildTimelineTicks` 按窗口加缓冲生成；
- * - **取刻度窗口**：`tickAxis.createTickAxis` 按量化锚点构造轴；
- * - **标尺切片**：`TimeRulerMarks` 从刻度数组里切出可见部分；
- * - **内核滚动提交**：`timelineKernelHost` 决定多久把水平位置提回 React。
- *
- * 此前它们是四个各自写死的字面量/公式，彼此之间的**约束关系**——"提交死区必须
- * 被窗口缓冲吸收，否则可见范围会有一部分没有刻度"——没有任何地方表达，也没有
- * 测试锁定。任何一处被改动（例如把提交步长调大以省重渲染）都会让标尺在滚动或
- * 缩放后露出空白段，而症状只在特定缩放值下出现、滚动一下又消失，极难归因。
- *
- * 收敛到一处之后，约束成为结构性的：内核的提交步长与窗口缓冲引用同一个
- * `TICK_WINDOW_LAG_PX`，`buildTimelineTicks.windowing.test.ts` 再把
- * "滞后 ≤ 缓冲" 钉成不变量。
- *
- * 【依赖约定】本模块**不导入任何其它模块**，因此可被上述四处任意引用而不产生
- * 循环依赖（`buildTimelineTicks` ↔ `tickAxis` 之间存在既有的相互引用关系）。
+ * Shared constants and buffer formula for the tick window.
+ * Rule: the kernel's commit dead zone (`TICK_WINDOW_LAG_PX`) must be absorbed by the window buffer; this module imports nothing.
+ * Design notes: docs/frontend/components/layout/timeline/runtime/tickWindow.md
  */
 
 /**

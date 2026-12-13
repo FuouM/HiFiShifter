@@ -1,24 +1,7 @@
 /**
- * 片段编辑失败分类：区分"后端正在自行收敛"与"需要用户处置"。
- *
- * 【为什么需要分类】此前 `setClipStateRemote` / `setClipsStateBulkRemote` 的
- * `.rejected` 一律把状态置成 `"Clip edit rejected"`（"音频块编辑被拒绝"），而任何
- * 失败模式都走同一条路 —— 包括**瞬时**的"宿主还在追上几何/媒体"（后端会自己重试并
- * 收敛，不需要用户做任何事）。结果用户每做一次编辑都被报一次错，即使编辑其实生效了。
- *
- * 【为什么按文案匹配而不是后端给 code】这些字符串由后端在宿主回调边界产出，是既有的
- * 稳定契约（且都有对应测试钉住）。
- *
- * 【为什么入参是一个结构而不是一个字符串（这是一个真实缺陷的根因）】此前调用方传的是
- * `action.error.message` —— 而那是 Tauri/插件的**通用包装文案**
- * （`Backend invoke failed: plugin:set_clip_state`），后端原文在 `cause` 里，
- * `kind` / `code` 在 RTK 的 `miniSerializeError`（只复制 name/message/stack/code
- * 四个字符串属性）里被丢掉。于是白名单**永远匹配不到任何一条**，所有失败都被判成
- * 永久 —— 用户看到的正是"编辑明明生效了，却报音频块编辑被拒绝"。
- * 现在入参带上后端原文（`detail`）与协议分类（`kind`），白名单才真正生效。
- *
- * 【默认必须偏"永久"】未知文案判为 `permanent`：宁可多报一次可见错误，也不能把一个
- * 真正需要处置的失败静默掉。
+ * Clip-edit failure classification: backend self-converging vs. needs user action.
+ * Unknown text defaults to `permanent`.
+ * Design notes: docs/frontend/features/session/clipEditFailure.md
  */
 export type ClipEditFailureKind = "transient" | "permanent";
 

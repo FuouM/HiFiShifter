@@ -1,15 +1,7 @@
 /**
- * 插件侧"导出到 HiFiShifter"的状态拉取点。
- *
- * 【为什么是轮询】导出在插件后端是**异步**的（要写音频，可能上百 MB），命令分发与
- * actor 循环是同一个线程；同步写完会让 UI 在整个导出期间无响应。因此 `host_link_export`
- * 立刻返回，真正的进度与结果由 `host_link_status` 轮询。
- *
- * 【为什么是模块级 store】控件挂在状态栏上，而状态栏属于 `AppInner`；把 250ms 级的
- * 轮询 setState 放进去，等于每轮拖着重渲染整棵应用树（与 `pluginApplyStore` 同一取舍）。
- *
- * 【为什么终态要停止轮询】会话终结后后端会把同一个错误答给每一次轮询；实测一个终态
- * 错误被答了上万次、把日志刷满（见 `pluginApplyStore`）。终态据此**停止**。
+ * Pull point for the plugin-side "export to HiFiShifter" state.
+ * Polling stops once the state is terminal.
+ * Design notes: docs/frontend/features/hostLink/hostLinkPluginStore.md
  */
 import { useSyncExternalStore } from "react";
 

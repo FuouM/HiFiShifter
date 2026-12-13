@@ -1,53 +1,7 @@
 /**
- * 原生滚动容器的**镜像回声**判定（时间轴轨道头 + 参数编辑器 scroller 共用）。
- *
- * 【主要内容】
- * 判定「容器报来的原生滚动偏移（`scrollLeft` / `scrollTop`）」是否只是镜像回写
- * 造成的回声，因而不应被当成用户输入采纳（尤其不应据此推回共享视口）。
- *
- * 【作用：为什么需要它——这是纵向"卡卡的、像被吸附"的根因】
- * 内核模式下原生滚动容器只是**被动镜像**：真值在内核（`ScrollKernel`），由宿主 /
- * 面板每帧把真值写回容器的 `scrollLeft` / `scrollTop`。这次写入会触发原生 `scroll`
- * 事件，而事件不带来源。以时间轴轨道头为例，该事件的链路是：
- *
- * ```
- * syncDom 写 trackList.scrollTop（未量化）
- *   → 原生 scroll 事件（TrackList.tsx 的 onScroll）
- *   → 读回**量化、且滞后一帧**的 el.scrollTop
- *   → onScrollTopChange → TimelinePanel → host.setScrollTop(滞后值)
- * ```
- *
- * 实测（1920×1200，40 步拖竖向滚动条）：`setScrollTop` 被调 19 次，**19 次全部**
- * 来自上述 `onScroll` 链路，每次 `delta` 都是负数（−9.1 … −9.5）——内核正前进却被
- * 每次拉回约 9px；入参是量化值（9.5 / 28 / 46.5 / 65.5），而内核此刻在
- * 18.65 / 37.3 / 55.95。逐帧往复即用户报告的"卡卡的、像被吸附"。
- *
- * 【为什么不能简单删掉这条链路】
- * 原生容器**确实**承载一类不经任何 JS 的真实输入：
- * - 轨道头：焦点在容器内的控件上时，浏览器原生 **scroll-into-view**（Tab / 方向键
- *   切换焦点）会改变 `el.scrollTop`（实测：聚焦最后一个控件 → 0 → 308；PageDown →
- *   132；End → 361）；
- * - 参数编辑器 scroller：触摸拖拽、触控板惯性与焦点滚入视口同理。
- * 这些只能靠原生 `scroll` 事件到达。因此必须**区分来源**，而不是一刀切忽略。
- *
- * 【判据：与「上次镜像写入值」比，而不是与「内核当前值」比】
- * 曾经的做法是拿事件值和**内核当前值**比（`Math.abs(内核位置 - 原生位置) < 0.5`），
- * 这在连续滚动 / 缩放时必然失效：内核每帧都在前进，事件报来的是**上一帧**镜像的
- * 值，两者可差一整帧的位移，于是回声被当成用户输入收下。后果不止本容器抖动——
- * 参数编辑器一旦把这种量化误差推回共享视口（`syncScrollLeft`），时间轴也会被推着
- * 走，两个面板进入亚像素级往复（"启用同步后滚轮缩放仍然抽动"的根因）。
- *
- * 正确的比较基准是**上次写进容器的值**：回声报告的就是那个值（浏览器按设备像素
- * 量化，误差有界），而真实输入会把容器带到**别的**值上。这与横向轴的解
- * （`onUserScrollLeft` 的来源标记）同一思路：**判来源，不判与当前真值的距离**。
- *
- * 【与其他模块的关系】
- * - 上游：镜像写入方提供「上次写入值」——时间轴是宿主（`syncDom` 的去重变量，经
- *   `TimelineKernelHost.getMirroredTrackListScrollTop()` 暴露）；参数编辑器是面板
- *   自身（`onFrame` 里写容器的那两行，见 `PianoRollPanel` 的镜像 ref）。
- * - 消费者：`TimelinePanel.handleTrackListScrollTopChange`（纵向）与
- *   `PianoRollPanel.onScrollerScroll`（两轴）。
- * - 独立性：纯函数，不依赖 DOM / React，可直接单测。
+ * Mirror-echo decision for native scroll containers (shared by the timeline track header and the parameter editor scroller).
+ * Rule: compare the reported offset with the last mirror-written value, not with the kernel's current value; decide the source, not the distance to the truth.
+ * Design notes: docs/frontend/components/layout/timeline/scrollEcho.md
  */
 
 /** 镜像回声判定入参。 */

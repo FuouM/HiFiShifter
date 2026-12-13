@@ -1,19 +1,7 @@
 /**
- * 表单行原语 —— 设置类界面里「标签 + 控件」的唯一排布来源。
- *
- * 【为什么需要它】审查发现设置行的标签宽度有 **12 个不同的魔法值**
- * （40 / 72 / 80 / 96 / 100 / 108 / 110 / 112 / 118 / 120 / 132 / 220），
- * 而且同一个概念被声明成 **3 个各自独立的常量**：
- * `DockLayoutSettingsDialog.LABEL_STYLE = 118`、
- * `NotebookDialogs.SETTING_LABEL_STYLE = 132`、
- * `TimelineDisplaySettingsDialog` 里三处内联 118。
- *
- * 更糟的是这些常量靠"沿用同一套排布约定"维持，代码注释自己都承认：
- * "一致性靠沿用同一套约定，而不是各自调参"。约定不是机制——第 13 个
- * 作者写出 119 时不会有任何东西阻止他。
- *
- * 现在标签宽度只有三档，且**由表单容器统一下发**：同一张表单里的所有行
- * 天然对齐，各行的作者根本不需要（也无法）表达宽度。
+ * Form row primitive: the only layout source of "label + control" in settings UIs.
+ * Label width has three tiers, distributed by the form container.
+ * Design notes: docs/frontend/ui/Field.md
  */
 import { createContext, useContext, useId, type ReactNode } from "react";
 import { AppCheckbox, AppSwitch } from "./Toggle";

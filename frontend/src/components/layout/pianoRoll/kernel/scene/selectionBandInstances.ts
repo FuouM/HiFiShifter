@@ -1,40 +1,7 @@
 /**
- * 参数编辑器内核 · 选区块实例构建（纯函数）
- *
- * 【主要内容】
- * 把选区的时间段（秒）投影成**视口坐标**下的矩形实例：每个时间段产出一个整高的
- * 半透明填充矩形 + 四条 1 CSS px 的边框。
- *
- * 【为什么选区块必须画在这个（GL 场景）层】
- * 层序契约是「选区在曲线**之下**」——`render.ts` 里那段注释写得很明确。但曲线早已
- * 迁上 GL，而选区块还留在 Canvas2D 主画布上；主画布的 DOM 顺序在 GL 场景画布**之后**，
- * 浏览器按"后画的在上"合成，层序因此被**反转**：8% 的蓝色填充盖到了曲线上，
- * 未被选中的参数线也在选区内泛蓝（用户报告"未被选择的参数线的下半部分染上了
- * 跟已选参数线一样的蓝色"）。把选区块搬进 GL 场景层、在 `drawGlCurves` **之前**
- * 发射，就恢复了迁移前的层序。
- *
- * 【为什么与网格共用同一个 GL 上下文、但用独立 program】
- * 网格几何按内容签名缓存（滚动是零重建的），而选区块**每帧都变**（选区被拖拽、
- * 滚动改变它的视口 x）。若塞进网格的实例缓冲，"几何未变就 repaint"的优化会把
- * 它冻住；共用上下文但独立缓冲则各司其职，且不必再申请一个 WebGL context
- * （上下文数量有上限）。
- *
- * 【几何与 Canvas2D 旧实现的等价性】
- * 旧代码（`render.ts`，已随本迁移删除）写作：
- * ```
- * ctx.fillRect(x0, 0, x1 - x0, h);
- * ctx.strokeRect(x0 + 0.5, 0.5, max(0, x1 - x0 - 1), h - 1);
- * ```
- * `strokeRect` 的路径以 0.5 偏移 + 1px 线宽展开后，四条边恰好各自覆盖
- * `[x0, x0+1]`、`[x1-1, x1]`（横向）与 `[0, 1]`、`[h-1, h]`（纵向）。
- * 因此这里用四个 1 CSS px 的实心矩形逐条复刻，视觉逐像素一致。
- *
- * 【与其他模块的关系】
- * - 上游：`pianoRollKernelHost` 每帧读取数据镜像的选区块字段后调用。
- * - 依赖：`renderKernel/timelineAxis`（唯一横向投影来源）、`scene/gridInstances`
- *   的 `GridInstance` 形状（复用平面矩形实例，避免再定义一套等价类型）。
- * - 下游：`writeFlatInstance` → WebGL2。
- * - 独立性：纯函数，不依赖 DOM / WebGL / React，可在 node 环境单测。
+ * Parameter-editor kernel: builds selection-block rect instances in viewport coordinates (pure).
+ * Drawn in the GL scene layer before curves so selection stays below them.
+ * Design notes: docs/frontend/components/layout/pianoRoll/kernel/scene/selectionBandInstances.md
  */
 
 import { secToViewportPx, type TimelineAxis } from "../../../renderKernel/timelineAxis";

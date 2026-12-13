@@ -1,24 +1,7 @@
 /**
- * 触控板捏合手势的识别与累积（纯函数，可单测）。
- *
- * 【它解决什么】Web 平台上报触控板捏合的**唯一**方式是 `ctrlKey`（macOS 上是
- * `metaKey`）+ `wheel`。本工程此前在 `App.tsx` 里对这类事件无条件
- * `preventDefault()`（为了禁用 WebView 的页面缩放），于是**手势被静默丢弃**：
- * 触控板用户既没有浏览器缩放，也没有应用内缩放，捏合完全没反应。
- *
- * 正确做法是继续阻止页面缩放，但把同一批事件**识别成缩放手势**派发给当前表面。
- *
- * 【为什么不能只看 `ctrlKey`】真实鼠标按住 Ctrl 滚轮也会带 `ctrlKey`。两者在
- * Web 层**无法区分**（`WheelEvent` 不带 `pointerType`），因此这里不做区分 ——
- * 而是让"捏合 = 缩放"这件事对两者都成立：Ctrl+滚轮本来就该是缩放。
- *
- * 【单位与锚点】内部以"格"为单位，`PINCH_UNITS_PER_NOTCH = 100` 与既有滚轮路径
- * 的 `Math.max(1, Math.round(|delta| / 100))` 同源；每格的比例系数
- * `PINCH_FACTOR_PER_NOTCH = 1.1` 与 `PianoRollPanel` 既有的 `0.9 / 1.1` 一致。
- * 于是连续捏合在"一格"的粒度上**恰好复现**既有手感，只是不再有台阶。
- *
- * 【设计约束】纯函数 + 常量，不接触 DOM / React（总线除外 —— 它只做订阅转发），
- * 可在 node 环境完整单测。
+ * Recognition and accumulation of touchpad pinch gestures (pure functions): `ctrlKey`/`metaKey` + wheel is treated as zoom.
+ * Units are notches: `PINCH_UNITS_PER_NOTCH = 100`, `PINCH_FACTOR_PER_NOTCH = 1.1`.
+ * Design notes: docs/frontend/utils/pinchGesture.md
  */
 
 /** 一格捏合对应的 wheel delta 单位数（与既有滚轮步进同源）。 */

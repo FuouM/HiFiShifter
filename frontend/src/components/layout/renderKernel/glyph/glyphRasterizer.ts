@@ -1,26 +1,7 @@
 /**
- * 时间轴渲染内核 · 字形光栅化（离屏 Canvas2D → 图集）
- *
- * 【主要内容】
- * 用离屏 Canvas2D 把单个字符按 `dpr` 放大绘制到图集的指定槽位，并提供文本测量
- * （供 `glyphLayout` 使用）与页像素读取（供纹理上传）。字形以**白色**绘制，
- * 颜色由渲染端实例决定（见 `gl/glyphProgram` 的文件头约束 2）。
- *
- * 【作用】
- * 单 WebGL2 渲染器没有 `fillText`，文字质量只能靠「Canvas2D 光栅化 + 纹理采样」
- * 保住：把浏览器已验证的字形渲染结果搬进图集，从而与既有实现的文字观感一致。
- *
- * 【与其他模块的关系】
- * - 上游：内核渲染器在装配阶段创建本实例；`glyph/glyphLayout` 用 `measure` 注入测量。
- * - 下游：`gl/glyphProgram.uploadAtlas` 消费 `readPage` 的像素数据。
- * - 依赖：`glyph/glyphAtlas` 提供槽位分配。
- *
- * 【设计约束】
- * 1. **按 dpr 光栅化**：dpr 变化后必须整体重建（字形位图与物理像素一一对应，
- *    换 dpr 后旧图集会被采样成模糊字形）。调用方负责在 dpr 变化时丢弃本实例。
- * 2. 缓存 key 为 `(字符, 字体)`，与 `glyphLayout` 的测量缓存键空间一致。
- * 3. 图集满（`allocate` 返回 null）时 `acquire` 返回 null，调用方应跳过该字形
- *    并停止继续申请——本模块不做淘汰（淘汰会破坏已上传的 uv）。
+ * Timeline render kernel: rasterises glyphs with an offscreen Canvas2D into the atlas, in white, at `dpr` scale.
+ * Must be rebuilt when dpr changes; no eviction when the atlas is full.
+ * Design notes: docs/frontend/components/layout/renderKernel/glyph/glyphRasterizer.md
  */
 
 import { createGlyphAtlas, type AtlasSlot } from "./glyphAtlas";

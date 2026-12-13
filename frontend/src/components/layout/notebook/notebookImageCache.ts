@@ -1,32 +1,7 @@
 /*
- * 图片 src 的解析与缓存。
- *
- * 正文里的 `src` 有四种形态，渲染前都要变成 WebView 能加载的 URL：
- *
- * | 正文里的 src | 解析方式 |
- * |---|---|
- * | `hifi-asset://<id>` | 后端 `readAsset` 取字节 → blob URL（CSP 允许 `blob:`） |
- * | `data:image/...` | 直接用（CSP 允许 `data:`） |
- * | `https://...` | 受 `allowRemoteImages` 开关控制；**当前 App 的 CSP 不放行任何远程图源**（`img-src` 只有 `self`/`data:`/`blob:`/`asset:`），因此即便开关打开也会被引擎拦下 —— 见 `src-tauri/tauri.conf.json` |
- * | 相对 / 绝对路径 | 相对工程目录解析为绝对路径 → 后端读文件 → blob URL |
- *
- * 第四种让用户手写的 `![](./素材/截图.png)` 也能显示 —— 记事本首先是
- * Markdown，不能只认自己生成的那一种引用。
- *
- * ## 通知模型（这里曾经导致整窗崩溃，改动前请读完）
- *
- * 缓存只在**被作废**时通知订阅者（整体清空 / 单条失效），**成功写入新条目时
- * 不通知**。原因：
- *
- * - 需要新条目的调用方本来就从 `resolveImage` 的 promise 里拿到 URL，不需要
- *   额外通知；
- * - 而"解析失败"的 src 不会进缓存，若在解析结束时通知订阅者，订阅者会立刻
- *   再解析一次 → 再失败 → 再通知 …… 形成**无界递归**。对同步返回失败的分支
- *   （远程图被禁用、未落盘工程里的相对路径）它是同步递归，直接从 `useEffect`
- *   里抛 `RangeError` 打掉整个 React 树；对要走 IPC 的分支（附件缺失）它变成
- *   无界的 IPC + setState 风暴。
- *
- * 一句话：**通知是"缓存作废"信号，不是"解析完成"信号**。
+ * Resolution and caching of image `src` values (hifi-asset, data, https, paths → loadable URLs).
+ * The cache notifies subscribers only on invalidation, never on a successful write, to avoid unbounded recursion.
+ * Design notes: docs/frontend/components/layout/notebook/notebookImageCache.md
  */
 
 import { notebookApi } from "../../../services/api/notebook";

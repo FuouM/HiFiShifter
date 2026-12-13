@@ -27,8 +27,7 @@
 @import "tailwindcss";
 @import "@radix-ui/themes/styles.css" layer(radix);
 @import "soulwindow/css";
-/* Pruned to the rules this app can render; regenerate with scripts/prune-soulwindow-daw-css.mjs. */
-@import "./theme/soulwindow-daw.pruned.css";
+@import "./theme/soulwindow-daw.pruned.css"; /* regenerate: scripts/prune-soulwindow-daw-css.mjs */
 
 @theme {
     --color-qt-window: var(--qt-window);

@@ -1,34 +1,6 @@
 /**
- * 触摸手势：单指平移 + 双指捏合缩放 + 惯性。
- *
- * ## 为什么不用现成的捏合实现（也不照抄常见写法）
- *
- * 常见的捏合实现是**比值律**：`factor = spreadNow / spreadBefore`。它在两根手指近乎
- * 平行时（spread 接近 0）会**爆炸** —— 分母趋零，一帧内缩放几十倍，画面直接跳到
- * 一个不可能的位置。而"两指靠近"恰恰是缩小手势最常见的收尾姿势。
- *
- * 这里用**绝对缩放律**：`factor = e^(k · Δspread)`。它只依赖"这一帧两根手指的距离
- * 变化了多少像素"，与当前距离无关：
- * - 永远不会爆炸（`e^0 = 1`，Δ 有界则 factor 有界）；
- * - 缩放速率与手势速度成正比，手感与手指移动的**物理距离**一致；
- * - 两指缓慢靠近时是平滑的指数衰减，不会突然停住。
- *
- * ## 为什么必须"同帧提交"
- *
- * 缩放的语义是"锚点像素不动"：`scrollLeft' = anchorSec · pxPerSec' - anchorX`。
- * 若 `pxPerSec` 与 `scrollLeft` 分两次提交（例如一个走 dispatch、一个走 ref），
- * 中间那一帧的视口是不自洽的 —— 画面会先缩放、再跳回，用户看到的是**振荡**。
- * 因此本模块只产出"一次调用里同时给出 factor 与锚点"，由调用方在同一个
- * `setViewport` 里提交两者。
- *
- * ## 为什么需要 2→1 手指的冷却
- *
- * 双指捏合结束时，通常是**先抬起一根**。剩下那根手指的位置与捏合中心不同，若立刻
- * 转成平移，画面会"跳一下"再跟着手指走 —— 用户以为手势失控了。150ms 冷却让那次
- * 抬起被完全忽略，只有用户**重新**移动时才进入平移。
- *
- * ## 设计约束
- * 纯状态机 + 纯函数，不碰 DOM / React，可在 node 环境完整单测。
+ * Touch gestures: one-finger pan + two-finger pinch zoom + inertia; pure state machine. Zoom uses an absolute law and commits in the same frame.
+ * Design notes: docs/frontend/components/layout/gestures/touchGesture.md
  */
 
 /** 捏合的绝对缩放系数：`factor = e^(k · Δspread)`。 */

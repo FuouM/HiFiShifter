@@ -1,47 +1,7 @@
 /**
- * 上下文菜单原语 —— 全应用手写右键菜单的**唯一**实现。
- *
- * 【为什么手写而不是用 Radix ContextMenu】这是既有决策，保留：时间轴与
- * 记事本的菜单需要与画布的手势系统协同（例如指针捕获、右键拖拽守卫），
- * Radix 的 portal 菜单会打断这条链路。项目已把该决策写在 `DockTabMenu` 头部。
- *
- * 【它解决的三个问题】
- *
- * 1. **漂移的菜单项外观**。审查发现同一个"菜单项"在 6 个文件里有 6 套
- *    class：`text-qt-sm` / `text-qt-md` / `text-qt-xs`，`hover:bg-qt-button-hover` /
- *    `hover:bg-qt-hover` / `hover:bg-qt-highlight hover:text-white`，
- *    以及 `py-1` / `py-1.5` / `py-2` 三种行内边距。
- *
- * 2. **缺失的键盘可达性**。12 个手写菜单**没有一个有方向键导航**，只有 Esc。
- *    键盘用户打开右键菜单后只能再按 Esc 关掉，无法选择任何一项。
- *
- * 3. **各不相同的定位与层级**。有的按估算尺寸夹紧、有的不夹紧，
- *    z-index 从 `z-50` 到 `z-9999` 有 4 档（其中两处反而高过对话框）。
- *
- * 本组件把这三件事各做一次：单一 class 来源、完整键盘模型、按实测尺寸夹紧 +
- * `--qt-z-menu` 层级。
- *
- * 【壳与项的样式来源】本文件的 className 只剩结构类：壳 `hs-menu`、项
- * `hs-menu__item`、标题 `hs-menu__label`、分隔 `hs-menu__separator`。取值
- * （底色 / 圆角 / 阴影 / 行高 / 悬停色 / 禁用色）全部由 `src/index.css` 的
- * 「上下文菜单样式模型」块决定 —— 手写菜单（需要内联滑杆 / 输入框 / 双列的那些）
- * 挂同一套类，因此两边不可能再漂移。这也是 `ITEM_BASE` 常量被删掉的原因：
- * 它把取值复制到了 TypeScript 里，CSS 那份改不到它。
- *
- * 【滚动】三个原语的内容都包在 `<MenuScrollScope>` 里：壳没有滚动条，只有两条
- * sticky 提示行。内边距因此搬到了 `.hs-menu__content`（见 `index.css` 的说明）。
- *
- * 【两个 data 标记的分工】`data-hs-context-menu` 有**两种**写法，含义不同：
- *   - `="1"`：这是一个**已打开**的菜单表面。时间轴的关闭逻辑据此判断"点在菜单
- *     里面"，别处不得用它当"菜单开着"的判据（常驻元素带这个值会让判据永远为真）。
- *   - 无值：常驻的**锚点**容器（工具栏按钮的 `position: relative` 外壳），只表示
- *     "这里会长出菜单"。`AppTooltip` 的注释记录了为什么不能把两者混为一谈。
- *
- * 【菜单表面必须挂在主题作用域、且在文档流之外】`AppContextMenu` 由调用方 portal，
- * `AppAnchoredMenu` 自己 portal。留在触发它的布局盒里会被沿途任何一层
- * `overflow: hidden` 裁掉 —— 实测参数编辑器工具栏下拉要穿过 9 层，可视高度 0px
- * （详见 `src/index.css` 的 `.hs-menu--submenu`）。挂载目标用
- * `menuPortalContainer()`：优先 `.radix-themes` 以拿全 Radix 令牌，无主题时退回 body。
+ * Context-menu primitive: the only implementation of hand-written right-click menus.
+ * Class names are structural only (`hs-menu*`); values come from `src/index.css`; surfaces must be portalled into the theme scope.
+ * Design notes: docs/frontend/ui/Menu.md
  */
 import {
     Fragment,

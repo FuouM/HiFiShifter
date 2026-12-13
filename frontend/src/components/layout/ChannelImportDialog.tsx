@@ -1,19 +1,6 @@
 /*
- * 导入声道策略设置对话框。
- *
- * 背景：真立体声源在渲染时会把整条处理器链按声道跑两遍，耗时翻倍。大量
- * "人力"素材实际是单声道内容被混流成双声道（两声道逐样本相同），折叠为
- * 单声道后听感不变、耗时减半。
- *
- * 本对话框编辑的是**导入策略**（作用于无声道权威来源的新建 Take：媒体导入、
- * VocalShifter 导入、v4 及更早工程升级）。REAPER 导入导出自带 CHANMODE，
- * 不受影响。对已导入的素材可用右键菜单的"扫描假立体声"手动重跑。
- *
- * 交互约定（与其它设置对话框一致）：
- * - 设置以草稿形式编辑，点「保存」才落盘；
- * - 草稿只在"打开"这一时机初始化一次，避免保存后 effect 重跑清掉提示；
- * - 下拉框与数字输入框统一走 `AppSelect` / `AppNumberField` 原语，滚轮
- *   步进与「精细调整」修饰键由原语内建（不再逐控件手写）。
+ * Import channel policy settings dialog (draft-edited, saved on "Save").
+ * Design notes: docs/frontend/components/layout/ChannelImportDialog.md
  */
 
 import { useEffect, useRef, useState } from "react";

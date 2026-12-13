@@ -1,47 +1,7 @@
 /*
- * 记事本右键菜单的**内容**（纯函数，不渲染、不碰编辑器）。
- *
- * 【文件名的由来：不能叫 `notebookContextMenu.ts`】本目录里已经有一个
- * `NotebookContextMenu.tsx`（渲染壳）。**Windows 与 macOS 的默认文件系统不区分
- * 大小写**，而模块解析在补扩展名之前就做大小写不敏感匹配 —— 于是
- * `import { NotebookContextMenu } from "./NotebookContextMenu"` 会解析到这个
- * 纯逻辑文件，拿到 `undefined`，运行时报"Element type is invalid"（React 只会
- * 说某个组件是 undefined，不会告诉你是名字撞了）。实测踩过一次：全量测试里
- * 只有"打开 `⋯` 菜单"的那一条挂掉，其余三条照常通过。
- * 因此纯逻辑这层取名 `notebookMenu`，与 `features/fileBrowser/fileBrowserMenu.ts`
- * 的命名也正好对齐。
- *
- * 【为什么拆成纯函数】菜单内容取决于"右键点在什么上"（链接 / 表格 / 列表 /
- * 图片 / 暂存块 / 文本 / 空白）、"编辑器现在能不能编辑"、"有没有选中东西"，
- * 以及"菜单要多全"。把这些判断留在面板组件里，就只能靠渲染整个面板来测 ——
- * 而面板依赖 Redux、Tauri 与 AudioContext。抽成"给定目标与开关，返回菜单项
- * 数组"之后，每一条分派规则都能直接单测（见 `notebookMenu.test.ts`）。
- *
- * 【为什么用平铺 + `heading` 而不是子菜单】`AppContextMenu` 的 items API 不支持
- * 嵌套子菜单（`AppSubMenu` 是给手写 JSX 菜单用的另一个组件）。`AppMenuItemSpec`
- * 自带 `heading`（不可选中的分组小标题），正是为"平面菜单里的分段"准备的。
- *
- * 【actions 全部可选 —— 这是本设计的枢纽】builder 只发出"调用方提供了动作"的
- * 项。于是同一份规则可以同时服务三种调用方：
- *   - 正文面板：提供全部动作（它有 Redux、有 insertContext）；
- *   - 图片 / 暂存块 NodeView：只提供自己知道的动作（复制图片、另存为、重命名…），
- *     自然就不会出现"插入播放头时间"这种它做不到的项。
- * 若 actions 是必填的，NodeView 就得为了复用去接一整套用不到的依赖 —— 那才是
- * 真正的耦合。
- *
- * 【分隔线为什么用标记而不是 `separatorBefore`】`AppMenuItemSpec` 的分隔线挂在
- * "某一项"上，而这里的项是**条件产出**的：某组首项因为调用方没给动作而消失时，
- * 挂在它身上的分隔线会一起消失（菜单里出现两组黏在一起），或者更糟 —— 留在
- * 一个空组前面。因此这里用显式的 `SEPARATOR` 标记，由 `assemble()` 统一解析：
- * 空组前后的分隔线会被吞掉，相邻分隔线合并，首尾不留线。调用方不必再操心
- * "这一项到底会不会出现"。
- *
- * 【快捷键提示为什么不走 `useMenuShortcut`】那个钩子读的是**快捷键注册表**，
- * 而本菜单里的编辑键（Ctrl+B/I/E、Ctrl+Z、Ctrl+C/X/V/A）全部是 ProseMirror /
- * StarterKit 自己的 keymap，不在注册表里、也不可重绑。若去读注册表里同名的
- * `edit.undo` / `clip.copy`，用户一旦改绑那两项，菜单就会显示一个**在记事本里
- * 按了没反应**的键。因此这里只声明编辑器真实的键位，并用全应用唯一的格式化器
- * `formatKeybinding` 渲染（它负责 ⌘ / Ctrl 的平台差异），不另写一套拼接。
+ * Contents of the notebook context menu (pure function: no rendering, no editor access).
+ * The file is named `notebookMenu` to avoid a case-insensitive clash with `NotebookContextMenu.tsx`; actions are all optional.
+ * Design notes: docs/frontend/components/layout/notebook/notebookMenu.md
  */
 
 import { formatKeybinding } from "../../../features/keybindings/keybindingsSlice";

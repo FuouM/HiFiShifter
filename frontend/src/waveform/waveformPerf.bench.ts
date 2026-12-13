@@ -1,32 +1,6 @@
 /**
- * 波形渲染性能基准。
- *
- * 【主要内容】对「scene 构建 → geometry 构建 → 线段展开」三个阶段分别计时，
- * 并给出一帧完整绘制的合计耗时。
- *
- * 【作用】定位「10 轨 / 400 clip / 小缩放」下卡顿的真正瓶颈。这三个阶段都是
- * 纯函数（不依赖 DOM / React / WebGL），因此可以脱离浏览器在 Node 下计时，
- * 既能指导优化优先级，又能进 CI 防回归。
- *
- * 【本基准**不**测什么】平移帧（`repaint()`）不在这里测——它是一次 uniform
- * 更新加一次 `drawArrays`，需要真实 GL 上下文才能计时，而它的正确性前提
- * （「视口仍在构建窗口内、且 rows 水平完整时才能复用几何」）是纯逻辑，由
- * `geometryCache.test.ts` 单测钉住。本文件负责的是「必须重建时」的成本，
- * 也就是滚动跨过余量窗口、缩放、行窗口切换、clip 编辑时的单帧开销。
- *
- * 【与其他模块的关系】
- * - 输入：`runtime/timelinePerfScenario.ts` 提供 clip 分布与坐标投影，
- *   `perfFixtures.ts` 提供合成峰值与 `WaveformSceneRow[]`。
- * - 被测：`sceneBuilder.buildWaveformScene` / `geometry.buildWaveformGeometry` /
- *   `surfaceRenderer.expandLineSegmentsToQuads`。
- *
- * 【运行】`npm run bench`（等价于 `vitest bench`），或
- * `npx vitest bench waveformPerf` 只跑本文件。
- *
- * 【为什么分多个缩放档】UI 的缩放下限由 `resolveTimelineMinPxPerSec` 决定：
- * 内容装不下视口时固定在 4 px/s。因此"缩到能看全 400 个 clip"在 UI 中未必
- * 可达。这里同时测量 `"fitContent"`（理论最坏）与 `"zoomFloor"`（UI 可达
- * 最坏），避免基于错误前提做优化决策。
+ * Waveform render performance benchmark: times scene build → geometry build → line-segment expansion separately (`npm run bench`).
+ * Design notes: docs/frontend/waveform/waveformPerf.bench.md
  */
 
 import { describe, test } from "vitest";

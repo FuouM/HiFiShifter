@@ -1,26 +1,7 @@
 /**
- * 时间轴渲染内核 · WebGL2 上下文封装
- *
- * 【主要内容】
- * 创建并持有内核唯一的 WebGL2 上下文：按 CSS 尺寸 + dpr 设置画布物理尺寸与
- * `gl.viewport`，提供透明清屏与资源释放。
- *
- * 【作用】
- * 单 WebGL2 渲染器的全部绘制共享一个上下文——避免多上下文（每个都有独立状态机与
- * 显存开销，浏览器还有上下文数量上限），也让「一次提交按层序 draw call」成为可能。
- *
- * 【与其他模块的关系】
- * - 上游：宿主视图在挂载时创建、在 `ResizeObserver` 回调里 `resize`；
- * - 下游：`sdfBoxProgram` / `glyphProgram` 等 program 共用本上下文的 gl 对象。
- * - 依赖：`glRaster.ts` 提供光栅化参数（纯逻辑，已单测）。
- *
- * 【设计约束】
- * 1. `alpha: true` + `premultipliedAlpha: true`：画布叠在 DOM 之上，必须透明；
- *    预乘 alpha 与既有 GL 渲染器一致（片元着色器输出预乘色）。
- * 2. `antialias: false`：内核所有边缘由 SDF / 设备像素吸附保证锐利，MSAA 只会
- *    增加带宽开销并让 1 物理像素的线变虚。
- * 3. `preserveDrawingBuffer: false`：允许浏览器丢弃后台缓冲，降低合成开销；
- *    内核每帧全量重绘，不依赖上一帧内容。
+ * Timeline render kernel: encapsulation of the single WebGL2 context.
+ * It is transparent, premultiplied, non-antialiased and fully redrawn every frame.
+ * Design notes: docs/frontend/components/layout/renderKernel/gl/glContext.md
  */
 
 import { writeCanvasCssSize } from "../canvasRaster";

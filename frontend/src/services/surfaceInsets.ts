@@ -1,19 +1,6 @@
 /**
- * 安全区内边距：把**真实**的系统栏高度写进 CSS 自定义属性。
- *
- * 【为什么 CSS 的 `env(safe-area-inset-*)` 不够】那条规范只承诺两件事：刘海
- * （display cutout）与 iOS 的安全区。Android WebView 把它实现成"只反映刘海" ——
- * 状态栏与导航栏的高度**不在其中**。而 Tauri 的 Android 模板从 2.4 起就调
- * `enableEdgeToEdge()`（Android 15+ 更是强制边到边），WebView 铺满整屏、
- * 内容直接画到状态栏底下。
- *
- * 两者相加的结果是：`env(safe-area-inset-top)` 在绝大多数 Android 设备上等于 0，
- * 而汉堡菜单、抽屉的关闭按钮、对话框标题正好落在状态栏那一条上 —— 既被系统栏
- * 盖住、又因为系统栏吃掉触摸而**点不到**。这不是"样式不好看"，是入口不可达。
- *
- * 因此真实值由原生侧（`WindowInsets`）给出，经后端剖面 `viewport.insets` 送到
- * 这里，写成 `--qt-inset-*`；`index.css` 再把它与 `env()` 取较大者得到
- * `--qt-safe-*`。两端各管一件事：原生给系统栏，CSS 给刘海。
+ * Safe-area insets: writes the REAL system-bar heights (from native `WindowInsets`) into `--qt-inset-*`; CSS `env()` only covers the notch.
+ * Design notes: docs/frontend/services/surfaceInsets.md
  */
 import { invoke } from "./invoke";
 

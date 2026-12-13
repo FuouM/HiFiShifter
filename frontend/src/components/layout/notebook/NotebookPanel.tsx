@@ -1,17 +1,7 @@
 /*
- * 记事本面板。
- *
- * 三视图（富文本 / Markdown 源码 / 分栏）+ 格式化工具栏 + 查找 + 附件管理 +
- * 导出，外加图片拖放/粘贴与剪贴板暂存块。
- *
- * 【与旧版的区别】旧版是"textarea 编辑 + 只读预览"，现在是**以 Markdown 为
- * 唯一真源的富文本编辑器**：默认打开就是可交互编辑的富文本视图，源码视图
- * 退居"专家模式"。
- *
- * 【状态边界】
- * - 正文只在 `session.project.notesMarkdown`（与后端同名字段，随工程保存）；
- * - 视图模式与设置在本面板的 `notebook` 切片里；
- * - 附件索引只存摘要（id/大小/元数据），字节永远留在后端磁盘上。
+ * The notebook panel: three views (rich text / Markdown source / split), toolbar, find, attachments, export.
+ * Markdown is the single source of truth; body lives only in `session.project.notesMarkdown`.
+ * Design notes: docs/frontend/components/layout/notebook/NotebookPanel.md
  */
 
 import { EditorContent } from "@tiptap/react";

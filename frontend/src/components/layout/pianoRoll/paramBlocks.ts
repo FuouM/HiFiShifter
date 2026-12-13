@@ -1,15 +1,7 @@
 /**
- * 参数编辑器「音节块」的纯派生模型。
- *
- * 【为什么块不进工程文件】音节边界最终应由音高分析 / 分词结果给出；第一版先在
- * 前端从现有 Clip + MIDI 音符 / 曲线推导，保证工具、显示、多选、合并这些交互
- * 可以先被真实使用和验证。用户手动合并的选择保存在会话内的 `ParamBlockState`，
- * 不复制参数数组，也不改写 Clip 几何。
- *
- * 【坐标】一律用**工程秒**。参数曲线本身是帧域，但这里只做“这一块覆盖哪段时间”，
- * 绘制时再经 `TimelineAxis` 投影；块高则由当前参数曲线在成员范围内的均值求值。
- *
- * 【作用域】只在当前根轨道组内建块。跨组块没有唯一参数所有者，第一版直接拒绝。
+ * Pure derivation model of the parameter editor's "syllable blocks".
+ * Works in project seconds; blocks are built only within the current root-track group.
+ * Design notes: docs/frontend/components/layout/pianoRoll/paramBlocks.md
  */
 
 import {

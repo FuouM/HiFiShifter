@@ -1,26 +1,6 @@
 /**
- * 用户界面偏好的持久化出口。
- *
- * 【为什么需要它】这些值原先只存在 WebView 的 `localStorage` 里。独立 App 的
- * WebView2 用户数据目录是稳定的，所以那边一直"能用"；而插件窗口的用户数据目录
- * 是**每进程**的临时目录，退出 REAPER 即丢 —— 用户改的语言、快捷键、外观、
- * 时间轴缩放每次都回到出厂默认。把同一批键同时写进后端的配置文件后，两个形态
- * 还能共用一份偏好：在 App 里调好的外观，进插件就是调好的样子。
- *
- * 【为什么读仍然走 `localStorage`】读取点大量是同步的，而且有些发生在**模块加载期**
- * （`keybindingsSlice` 建 store 时读覆盖项、`themeStorage` 读外观）。把读改成异步会
- * 迫使这些调用点重排时序。因此启动时先 `hydrateUiStorage()` 把后端快照**灌回**
- * `localStorage`，之后所有同步读取照旧；写入则同时落 `localStorage`（同步缓存）
- * 与后端（耐久 + 共享）。
- *
- * 【为什么只同步列在白名单里的键】`localStorage` 里还有一堆本地诊断/性能键，
- * 它们属于本次调试，不该跟着用户配置走；日志诊断已改由「帮助 → 日志详细程度」
- * 的档位驱动，不再依赖任何 localStorage 开关。
- *
- * 【为什么本模块不 import `hostCapabilities`】它间接依赖 i18n 提供者（React 组件
- * 链），而本模块会被 `keybindingStorage` 这类**叶子模块**引用 —— 那些模块的 node
- * 单测不装 jsdom，多引一层就会在 `import` 那一刻炸掉。判据走**零依赖**的
- * `hostDetect`（与 `isPluginMode()` 同一来源），不再本地复制判据。
+ * Persistence outlet for UI preferences: reads stay on `localStorage` (hydrated at startup), writes go to both `localStorage` and the backend; whitelisted keys only.
+ * Design notes: docs/frontend/services/uiStorage.md
  */
 
 import { isPluginMode } from "./hostDetect";

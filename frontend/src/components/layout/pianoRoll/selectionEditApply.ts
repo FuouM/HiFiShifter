@@ -1,17 +1,6 @@
-// 选区编辑（移调/设音高/shift± 等对话框 op）的「取数 → 编辑 → 边缘淡化 → 回写」
-// 编排模块。
-//
-// 从 PianoRollPanel.tsx 的内联闭包抽出（原实现约 140 行，与
-// usePianoRollInteractions.applyEdgeSmoothingToDense 逐行重复）。边缘淡化统一走
-// paramSmoothing.applyEdgeBlend（delta 空间交叉淡化）。
-//
-// 关键语义（相对旧实现的差异，均为方案既定修复）：
-//   1. 过渡带宽度以毫秒定标（每侧 ≤ strength% × 60ms，上限选区/4），
-//      不再随选区长度线性放大；
-//   2. 删除 changeFactor 启发式（旧实现用"编辑前边界跳变"压制淡化，
-//      素材越不连续淡化越弱，与目标背道而驰）；
-//   3. 未浊哨兵帧（pitch=0）绝不写非零值（旧实现的 bug）；
-//   4. 选区外写入量 = w × 本次编辑的延拓 delta（可组合，重复编辑不累积失真）。
+// Orchestration of selection edits (transpose / set pitch / shift± dialog ops): fetch → edit → edge fade → write back.
+// Edge fade uses `paramSmoothing.applyEdgeBlend`.
+// Design notes: docs/frontend/components/layout/pianoRoll/selectionEditApply.md
 
 import { paramsApi } from "../../../services/api";
 import type { ParamFramesPayload } from "../../../types/api";

@@ -1,20 +1,7 @@
 /**
- * 参数编辑器**左轴列**（音高参数是琴键列，其余参数是数值刻度）的三个交互。
- *
- * 三条通路共用同一个宿主元素（`axisWrapRef`）和同一套"y → 参数值"投影
- * （分母一律是**绘图区**高度 `viewSize.h`，不是轴列高度）：
- *
- * 1. **试听**：音高参数下按琴键发声（按下 / 拖动换键 / 抬起停止；窗口失焦也停止，
- *    见该 effect 里的说明）；非音高参数直接不注册监听——对着数值刻度发声是纯噪声。
- * 2. **单位切换**：支持线性倍率 ↔ dB 的参数，点击左轴切换展示单位并持久化。
- *    不支持时同样不注册监听，点击保持"无操作"。
- * 3. **悬浮读数**：指针在轴上时给出该 y 处的读数（音高只给音名，数值刻度给参数
- *    值），按帧合并 setState。
- *
- * 【为什么从面板模型里搬出来】这三段原本夹在滚动 / 同步 / 渲染内核的 effect 之间，
- * 但它们只读 `editParam` / `axisWrapRef` / `viewSizeRef` / `pitchViewRef`，
- * 不写任何面板状态（只通过传入的 setter 写一个浮窗），因此是**纯输入接线**，
- * 可以整体搬走而不牵动任何其它功能。
+ * The three interactions of the parameter editor's left axis column: audition, unit toggle, hover readout.
+ * Pure input wiring; shares one host element and one y → value projection.
+ * Design notes: docs/frontend/components/layout/pianoRoll/panel/usePianoRollAxisInteractions.md
  */
 import { useEffect, useRef } from "react";
 import type { AppDispatch, RootState } from "../../../../app/store";

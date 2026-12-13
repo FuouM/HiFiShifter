@@ -1,20 +1,7 @@
 /**
- * 长按 → 上下文菜单。
- *
- * 【为什么是"合成 contextmenu"而不是给 136 个处理器各加一条触摸分支】全仓有 136 处
- * `onContextMenu`（52 个文件），它们覆盖了片段、轨道、参数块、停靠标签、文件行…
- * 逐处改写意味着 136 次机会漏掉一处，而漏掉的症状是"这个对象在手机上不能右键"，
- * 没有任何报错。
- *
- * 合成事件的思路：长按触发时，向 `document.elementFromPoint(x, y)` **派发一个真正的
- * `contextmenu` 事件**。浏览器随后按正常的捕获/冒泡路径把它送到那个元素上，
- * 于是**每一个** `onContextMenu` 处理器都会像桌面右键一样被调用 —— 一行都不用改。
- *
- * 【为什么不是 `el.dispatchEvent`】React 17+ 把事件监听挂在根容器上，事件必须**从
- * 目标元素冒泡到根**才会被 React 接住。`elementFromPoint` 给出的是最深的目标，
- * 在它上面 `dispatchEvent`（`bubbles: true`）正好走完整条路径。
- *
- * 【为什么需要仲裁】见 `longPressArbiter`：长按与拖动重排的起始姿势完全相同。
+ * Long press → context menu, by dispatching a real synthetic `contextmenu` event at the pressed element.
+ * All existing `onContextMenu` handlers work unchanged; arbitrated by `longPressArbiter`.
+ * Design notes: docs/frontend/utils/useLongPress.md
  */
 
 import { claimLongPress, releaseLongPress, resetLongPressArbiter } from "./longPressArbiter";

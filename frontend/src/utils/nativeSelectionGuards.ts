@@ -1,37 +1,7 @@
 /*
- * WebView 原生选择/拖拽的准入判定。
- *
- * ## 背景
- *
- * 这是一个 DAW 风格的应用：默认**整页都不可选中文本**（见 index.css 的
- * `body * { user-select: none }`），只对可编辑控件与显式声明
- * `data-hs-selectable="true"` 的表面放行。App 在 document 上装了三个守卫：
- *
- * - `selectstart` → 不允许则 `preventDefault()`；
- * - `pointerdown` / `mouseup` → 不允许则清空已形成的选区；
- * - `dragstart` → 不允许则阻止原生拖拽。
- *
- * ## 为什么这里要专门处理"文本节点"
- *
- * `selectstart` 的 **target 是文本节点**（nodeType 3），不是元素 —— 这是
- * 浏览器规范行为。早先的实现直接把 target 当 Element 用：
- *
- * ```js
- * const tag = (el.tagName ?? "").toLowerCase();   // 文本节点 → ""
- * if (el.isContentEditable) return true;          // 文本节点 → undefined
- * return el.closest?.(...) != null;               // 文本节点没有 closest → false
- * ```
- *
- * 于是"在 contenteditable 里选中文字"被判成"不可选中"，`selectstart` 被
- * preventDefault，选区被 mouseup 守卫清掉 —— 表现为**在富文本编辑器里既不能
- * 拖选文字、点击文字也不落光标**。
- *
- * 旧的记事本用 `<textarea>`，它的 `selectstart` target 就是 textarea 元素本身
- * （命中 `tag === "textarea"` 分支），因此一直没暴露这个问题；富文本编辑器是
- * 应用里**第一个 contenteditable**，正好踩中。
- *
- * 修法：所有判定先把 target 归一成元素（文本节点取 `parentElement`），再做
- * 后续判断。这样与引擎无关，也不依赖 contenteditable 在各引擎里的特殊行为。
+ * Admission checks for WebView native selection / drag (selectstart, pointerdown/mouseup, dragstart guards).
+ * Targets are normalised to elements first, because `selectstart`'s target is a text node.
+ * Design notes: docs/frontend/utils/nativeSelectionGuards.md
  */
 
 /** 把事件目标归一成元素：文本节点（含注释等）取其父元素。 */

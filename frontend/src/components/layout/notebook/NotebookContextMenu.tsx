@@ -1,24 +1,7 @@
 /*
- * 记事本的右键菜单**表面**。
- *
- * 壳层（定位夹紧 / 外部点击与 Esc 关闭 / 方向键与 Home/End 导航 / 层级与
- * role）统一委托给共享原语 `AppContextMenu`（见 src/ui/Menu.tsx）；菜单**内容**
- * 由 `notebookMenu.ts` 决定。本文件只负责一件事：把菜单挂到 `document.body`。
- *
- * 【为什么必须 portal】菜单留在触发它的布局盒里，会被沿途任何一层
- * `overflow: hidden` 裁掉。记事本正文外面套着 `.hs-scroll-gutter`（`overflow:
- * auto`），卡片菜单还要再穿过几层 —— 挂到 body 之后这些都不再影响它。
- * `designSystemGates.test.ts` 也把这条写成了门禁（渲染 `hs-menu` 壳的文件必须
- * 出现 `createPortal(`）。
- *
- * 【不设 `floating`】那是"挂在时间轴/剪辑上的浮动菜单"契约，有三个独立读取方
- * （`AppTooltip` 的悬停抑制、`TimelinePanel` 的内联编辑失焦提交、`ClipHeader`
- * 的角标编辑守卫）。记事本是普通面板，套上它只会误伤。
- *
- * 【项类型直接用 `AppMenuItemSpec`】此前这里有一个更窄的本地 `NotebookMenuItem`
- * （少了 `icon` / `checked` / `tooltip` / `heading` / `ariaLabel`），而右键菜单
- * 恰恰要用到后四个 —— 再包一层只会让"能表达什么"取决于包在哪。直接沿用原语的
- * 类型，调用方与 `AppContextMenu` 的文档示例完全一致。
+ * The notebook context-menu surface: portals the menu to `document.body`.
+ * The shell is delegated to `AppContextMenu`; contents come from `notebookMenu.ts`.
+ * Design notes: docs/frontend/components/layout/notebook/NotebookContextMenu.md
  */
 
 import { createPortal } from "react-dom";

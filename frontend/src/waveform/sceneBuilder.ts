@@ -1,22 +1,6 @@
 /**
- * 波形场景构建：把 clip 元数据投影为「屏幕矩形 + 源时间区间」的绘制段。
- *
- * 【主要内容】按当前视口裁剪每个 clip 的可见部分，按 loop 展开成若干
- * source tile，再产出 `WaveformSceneSegment[]`（屏幕矩形 + 对应源音频区间）
- * 与 `WaveformSceneMarker[]`（loop 边界 / 媒体边界标记）。
- *
- * 【作用】波形几何层（`geometry.ts`）只消费本文件产出的屏幕矩形，不再接触
- * clip 的时间语义；loop、reverse、playbackRate、多 take lane 的复杂性全部
- * 收敛在这里。
- *
- * 【与其他模块的关系】
- * - 上游：`WaveformSurface` 在每次绘制时用 `TimelineAxis` 调用
- *   `buildWaveformScene()`；`TimelineWaveformSurface` / `PianoRollWaveformSurface`
- *   负责组装 `WaveformSceneRow[]`。
- * - 横向：**所有时间↔像素换算必须走 `timelineAxis.ts`**。本文件使用视口
- *   坐标系（`secToViewportPx`），与 clip 体画布的内容坐标系相差一个
- *   `scrollLeftPx`，二者由 axis 保证严格同源。
- * - 下游：`geometry.ts` 按像素列采样 mipmap 生成顶点。
+ * Waveform scene building: projects clip metadata into draw segments (screen rect + source time range); loop/reverse/rate/take-lane complexity ends here.
+ * Design notes: docs/frontend/waveform/sceneBuilder.md
  */
 
 import {

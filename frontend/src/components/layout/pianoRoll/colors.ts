@@ -1,31 +1,7 @@
 /**
- * 参数编辑器（Piano Roll）主题配色表
- *
- * 【主要内容】
- * 集中定义参数编辑器画布的全部颜色：琴键区、网格线、钢琴背景（黑键行背景带）、
- * 音阶高亮、曲线、叠加文字与播放头，按深色 / 浅色两套主题给出。
- *
- * 【作用】
- * 这些颜色此前**内联在** `render.ts` 的 `drawPianoRoll` 里。阶段 2 起同一份配色
- * 要被两条渲染路径消费（Canvas2D 细节层、GL 静态层），内联会立刻产生"两份配色
- * 各自演进"的风险——而颜色分叉的表现是"某个图层在两种模式下色值差一点点"，
- * 极难归因。因此提取为单一来源。
- *
- * 【取值未必是字面色值：可能是 CSS 变量】{@link PLAYHEAD_COLOR_TOKEN} 是
- * `var(--qt-playhead)`，两套主题共用——播放头必须与时间轴标尺（同一个变量）同色，
- * 写死字面色值会让用户一改主题色两处就分叉（曾实际发生）。因此**消费方必须先
- * 归一化**：GL 走 `parseRgbaColor(normalizeCssColor(css))`，Canvas2D 的
- * `strokeStyle` 也必须过一遍 `normalizeCssColor`（它同样不解析 `var(...)`，
- * 且非法值是**静默忽略**而非报错）。
- *
- * 【与其他模块的关系】
- * - 上游：`render.ts` 的 `drawPianoRoll`（Canvas2D 路径，音阶高亮已迁走、只余非网格
- *   图层）与 `PianoRollPanel` 在构建 GL 场景层的网格输入时调用。
- * - 下游：`PianoRollPanel.buildGridSpec` 把本表的 CSS 颜色经 `parseRgbaColor` 转成
- *   数值 RGBA，交给 `kernel/scene/gridInstances` 构建 GL 实例（含黑键行背景带与
- *   音阶高亮强调线）；`PianoRollPanel.resolvePlayheadRgba` 另取 `playheadLine` 喂给
- *   GL 叠加层的播放头（经 `normalizeCssColor` 解析变量，带缓存）。
- * - 独立性：纯函数 + 常量，不依赖 DOM / React / WebGL（变量只是字符串，解析由消费方负责）。
+ * Theme color tables (dark / light) for the parameter editor (Piano Roll) canvas.
+ * Single source shared by the Canvas2D and GL render paths; values may be CSS variables.
+ * Design notes: docs/frontend/components/layout/pianoRoll/colors.md
  */
 
 /** 参数编辑器画布配色。 */

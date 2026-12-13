@@ -1,25 +1,7 @@
 /**
- * holdRepeat.ts — 长按重复执行管理器
- *
- * 提供与「粘贴」（clip.paste）一致的长按节奏：
- * 按下快捷键立即执行一次 → 停顿 `initialDelayMs` → 之后每
- * `repeatIntervalMs` 重复执行一次，直到松开按键 / 窗口失焦 /
- * 按下其它按键（= 意图变化，终止长按）。
- *
- * 供「添加轨道」「克隆选中轨道」「参数线上移/下移」等动作共用，
- * 也替换 TimelinePanel 中粘贴内嵌的长按逻辑 —— 所有长按重复动作
- * 共用一个管理器、一套节奏与一套终止规则。
- *
- * 与 OS 自动重复的关系：长按进行中，同键的 OS 自动重复事件会被
- * `consumeHoldRepeatKeyDown` 吞掉（节奏完全由计时器控制，避免
- * 双触发）；未进行长按时，OS 自动重复由各调用方自行决定
- * （如方向键类导航仍在 REPEATABLE_ACTIONS 中走系统重复）。
- *
- * 多监听器安全：全局 keydown 只由 App（useKeybindings）这一个捕获
- * 监听器消费并调用 `consumeHoldRepeatKeyDown`（时间轴的独立快捷键
- * 监听已并入全局路由）。因此"非重复按键 = 终止"的规则只对**异键**
- * 生效：同键真重按仍由动作路径的 `begin`（内部先 stop 再布防）重建，
- * 与粘贴的重启语义等价。
+ * holdRepeat.ts — manager for hold-to-repeat execution.
+ * One manager, one rhythm and one termination rule for all hold-repeat actions.
+ * Design notes: docs/frontend/features/keybindings/holdRepeat.md
  */
 
 import type { Keybinding } from "./types";

@@ -1,15 +1,7 @@
 /*
- * 停靠设置的读写。
- *
- * 【为什么写入要去抖】拖动分隔条、移动浮窗这类操作会在松手瞬间触发一次布局
- * 变化；但"松手"本身可能连续发生（拖几下、调几次宽度）。后端
- * `save_ui_settings` 是"读-改-写整个配置文件 + 原子替换 + 备份副本"，约 8 次
- * 文件操作，是明确的昂贵调用（见 `config.rs::save_config` 的注释）。因此布局
- * 变化合并到一个去抖窗口里写入。
- *
- * 【为什么必须先 hydrate 再允许写入】切片初始状态是出厂布局。若在读到磁盘
- * 内容之前就因为任何原因触发一次写入，用户的布局会被默认值覆盖 —— 这是
- * "打开应用发现界面被重置"这类最恼人的故障。`hydrated` 标志就是这道闸门。
+ * Reading and writing of dock settings.
+ * Writes are debounced and gated by `hydrated`.
+ * Design notes: docs/frontend/features/dock/dockThunks.md
  */
 
 import { createAsyncThunk } from "@reduxjs/toolkit";

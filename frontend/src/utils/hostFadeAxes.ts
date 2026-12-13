@@ -1,20 +1,7 @@
 /**
- * 宿主淡化轴：七个形状预设 ↔ REAPER `(curvature, S)` 的**实测**映射。
- *
- * 与 Rust 侧 `backend/hifishifter-kernel/src/fade_axes.rs` 是同一张表，两边各有一条
- * 钉住同一组数值的测试（`hostFadeAxes.test.ts` ↔ `fade_axes.rs::preset_table_matches_the_capture`）。
- * 改任一侧必须同步另一侧。
- *
- * ## 为什么是量出来的
- *
- * 官方头文件（`sdk/reaper_plugin_functions.h:2006-2015`）把两套轴标成互补区间
- * （`C_FADE*SHAPE`/`D_FADE*DIR` 是 v7.80 and earlier，`D_FADE*DIR_NEW`/
- * `D_FADE*DIR2_NEW` 是 v7.81 and later），并注明 7.81+ 由后两个轴决定形状 ——
- * 但**没有**公开 fade 求值函数，也没说七个预设各自对应哪一组坐标。
- * 原始数据在内核侧的 `tests/fixtures/fade-axis-7.82.json`（REAPER 7.82/x64，50 个采样），
- * 映射表与内核 `hifishifter_kernel::fade_axes` 同源。
- *
- * 表里的七个点落在两条**正交**的轴上：0/1/2/3/4 只用 curvature，5/6 只用 S。
+ * Host fade axes: the measured mapping of seven shape presets ↔ REAPER `(curvature, S)`.
+ * Same table as the Rust `fade_axes.rs`; changing either side requires changing the other.
+ * Design notes: docs/frontend/utils/hostFadeAxes.md
  */
 
 /**

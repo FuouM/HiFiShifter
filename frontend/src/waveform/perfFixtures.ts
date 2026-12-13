@@ -1,28 +1,6 @@
 /**
- * 波形性能基准的合成数据源与场景行构造器。
- *
- * 【主要内容】
- * - `createSyntheticPeakSource()`：生成确定性的 min/max 峰值数据，并实现
- *   `WaveformPeakResolver` 接口，供 `buildWaveformGeometry` 直接消费；
- * - `buildSceneRows()`：把 `buildTimelinePerfScenario` 产出的纯数据 clip
- *   转换成 `WaveformSceneRow[]`。
- *
- * 【作用】让波形渲染链路（scene → geometry → quads）能在 Node 下**脱离
- * React / DOM / WebGL** 单独计时。三个核心函数都是纯函数，只要喂入形状正确
- * 的数据即可，无需真实音频与 mipmap 缓存。
- *
- * 【与其他模块的关系】
- * - 输入：`runtime/timelinePerfScenario.ts` 的 tracks / clips（纯数据）。
- * - 输出：`waveform/sceneBuilder.ts` 的 `WaveformSceneRow[]` 与
- *   `waveform/geometry.ts` 的 `WaveformPeakResolver`。
- * - 仅供基准与测试使用，**严禁**被生产代码引用。
- *
- * 【数据真实性约定】
- * 峰值密度与选级必须复刻生产行为：默认按 L2（divisionFactor = 4096）生成，
- * 44.1 kHz 下约 10.8 peaks/s——这正是"全览 / 小缩放"档位
- * `selectLevel()` 会选中的级别。切片索引与 `dataStartSec` / `dataDurationSec`
- * 的计算与 `waveformMipmapStore.getBestSliceView()` 逐字一致，
- * 否则基准测到的扫描量会失真。
+ * Synthetic data source and scene-row builder for waveform perf benchmarks; benchmark/test use only, never referenced by production code.
+ * Design notes: docs/frontend/waveform/perfFixtures.md
  */
 
 import type { WaveformPeakResolver, WaveformPeakView } from "./geometry.js";

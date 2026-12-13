@@ -1,43 +1,7 @@
 /**
- * 参数编辑器内核 · 拖拽算术（纯函数）
- *
- * 【主要内容】
- * 参数编辑器里重复出现的两处坐标换算：
- * 1. 选区的帧区间 → 采样下标（`selectionIndexRange`，含 clamp）；
- * 2. 帧号 → 采样下标（`frameToIndex`）。
- *
- * （边缘自动滚屏的几何曾在这里，现已与时间轴内核共用
- * `components/layout/shared/edgeAutoScroll.ts`，见文件末尾的说明。）
- *
- * 【单位】选区本身已经是**帧**（见 `paramSelection.ts`），所以这里不再有
- * beat → 帧的换算：那一层（`selectionFrameRange` / `beatToFrameDelta` /
- * `frameDeltaToBeat`）随单位改造一并删除。附带好处是"拍 → 帧两端取整不对称"这类
- * 半格错位风险整体消失 —— 选区给过来的就是整数帧，这里只做帧 → 下标投影。
- *
- * 【作用】
- * 这段算术此前在 `usePianoRollInteractions` 里被**抄了 3 遍**：
- * 选区拉伸的 `buildDense`、拉伸起点快照、morph 叠加层构造。三处必须对"选区覆盖
- * 哪些采样点"给出**完全一致**的答案——否则拉伸预览与最终提交会错位，而错位量
- * 只有半格、肉眼难察，属于最难排查的一类缺陷。抽成单一实现后由单测钉住语义。
- *
- * 【与其他模块的关系】
- * - 上游：`usePianoRollInteractions` 的手势路径（选区拉伸 / 形变 / 复制剪切）。
- * - 下游：`selectionEditData`（按 slice 取全分辨率数据）、`polylineGeometry`
- *   （不直接消费，但绘制路径的帧↔下标换算必须与这里同一规则）。
- * - 独立性：纯函数，不依赖 DOM / WebGL / React。
- *
- * 【设计约束（逐条都有单测）】
- * 1. **末帧取 `frameCount - 1`**。选区是半开区间 `[startFrame, start+count)`，
- *    而采样下标是闭区间，因此右端必须退一帧 —— 不退会把选区外的一帧拉进窗口，
- *    正是旧实现（beat 端点 `ceil` 后再投影）那半格错位的来源。
- * 2. **下标必须 clamp 到 `[0, len-1]` 且保证 `startIdx <= endIdx`**。曲线数据的
- *    覆盖窗口由后端按请求给出，选区可能超出它；不 clamp 会 slice 出空数组，让整个
- *    功能**静默失效**（不报错，只是没反应）。
- * 3. **`stride` 归一为 ≥1**。与既有实现的 `Math.max(1, stride)` 一致：
- *    `stride = 0` 会让下标除零得 Infinity，clamp 后落到末位——看似"无害"，语义却
- *    完全错误。
- * 4. **非法输入返回 `null`**，而不是空范围。调用方据此提前退出；返回空范围会让
- *    "没有数据"与"选区为空"混为一谈。
+ * Parameter-editor kernel: pure drag arithmetic (selection frame range → sample indices, frame → index).
+ * One implementation so stretch preview and commit agree exactly.
+ * Design notes: docs/frontend/components/layout/pianoRoll/kernel/dragArithmetic.md
  */
 
 /** 选区覆盖的采样下标范围。 */

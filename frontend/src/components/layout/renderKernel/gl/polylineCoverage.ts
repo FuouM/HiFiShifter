@@ -1,28 +1,7 @@
 /**
- * 折线覆盖率计算（纯函数，着色器数学的参考实现）
- *
- * 【主要内容】
- * 把 `polylineProgram` 片元着色器里的两段覆盖率数学提取为 TypeScript 纯函数：
- * 1. **横向覆盖率**：由「到中心线的有符号距离」得到亚像素抗锯齿；
- * 2. **虚线覆盖率**：由「沿线的累积弧长」得到虚线图案（含端点抗锯齿）。
- *
- * 【作用】
- * 着色器里的数学无法在 node 环境单测（无 WebGL），但它恰恰是"曲线看起来对不对"
- * 的核心：抗锯齿过渡宽度、虚线疏密、边界处的半覆盖值。把同一套数学写成 TS 参考
- * 实现后可以完整单测，GLSL 里保留逐行等价的副本并在此注明——这是本工程对
- * "无法直接测试的着色器数学"的既有处理方式（对照 `sdfBoxProgram` 的注释约定）。
- *
- * 【为什么不做成"着色器读 TS"】GLSL 无法 import TS；把公式生成成字符串再拼接
- * 会让着色器失去可读性与编译期检查。因此选择"两份等价实现 + 参考实现有测试 +
- * 顶部注明同步义务"。
- *
- * 【同步义务】修改本文件的公式时，**必须**同步修改 `polylineProgram.ts` 的
- * `FRAGMENT_SHADER` 中对应段落，否则两者会静默分叉。
- *
- * 【与其他模块的关系】
- * - 上游：无（纯数学）。
- * - 下游：`polylineProgram`（GLSL 副本）；单测直接覆盖本文件。
- * - 独立性：纯函数，不依赖 DOM / WebGL / React。
+ * Reference TypeScript implementation of the polyline shader's coverage math (cross-line AA and dash coverage).
+ * Any formula change must be mirrored in `polylineProgram.ts` `FRAGMENT_SHADER`.
+ * Design notes: docs/frontend/components/layout/renderKernel/gl/polylineCoverage.md
  */
 
 /** 覆盖率结果，取值为 `[0, 1]`。 */

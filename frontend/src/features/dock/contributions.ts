@@ -1,22 +1,7 @@
 /**
- * 贡献点注册中心 —— 扩展可以向宿主 chrome 添加条目。
- *
- * 【为什么需要它】审查时第三方能碰到 chrome 的地方**只有 Window 菜单**
- * （那条路径是数据驱动的：`listPanelEntries` 遍历注册表）。其余全是硬编码：
- * `ActionBar` 直接写死 `PANEL_FILE_BROWSER` / `PANEL_NOTEBOOK` /
- * `PANEL_UNDO_HISTORY`，`DockTabMenu` 是固定项集，菜单栏 187 个手写 item。
- * 也就是说一个第三方面板**注册了却无处可点** —— 用户只能从 Window 菜单里找到它。
- *
- * 本模块提供与 `panelRegistry` **同构**的三个贡献点（Map + 版本号 + 订阅）。
- * 沿用同一套形状是有意的：那套机制已经在面板注册上跑过生产，证明可用，
- * 不必为贡献点另发明一种。
- *
- * 【与面板注册的关键差异：作用域】面板是全局单例，贡献项通常属于某个面板
- * （"我这个面板的工具栏按钮"）或某个上下文（"剪辑右键菜单"）。因此每项带
- * `scope` 字段，宿主按 scope 取用。
- *
- * 【为什么不在这里做权限】本轮不引入权限模型（见方案 §3.5 E9）。但所有贡献都
- * 经由本模块登记，因此将来接权限层只需在这一个文件里加过滤，不必改各个宿主。
+ * Contribution-point registry: extensions add entries to host chrome.
+ * Isomorphic to panelRegistry (Map + version + subscribe); each entry carries a `scope`.
+ * Design notes: docs/frontend/features/dock/contributions.md
  */
 import { useSyncExternalStore } from "react";
 import type { ReactNode } from "react";

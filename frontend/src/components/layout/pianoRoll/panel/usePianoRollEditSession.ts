@@ -1,19 +1,7 @@
 /**
- * 参数编辑器的**编辑会话状态**：此刻选中了什么、正在画什么、手里拿着什么。
- *
- * 【为什么是独立的一个 hook】这一段原本夹在竖向滚动条换算与取数 hook 之间（模型的
- * 靠近模型前段）。它是一组**互不相干的名字，但同一个语义**：编辑会话的可变状态 ——
- * 多选区、变形预览叠加、画布光标、进行中的笔画与平移手势、参数线剪贴板槽位、以及
- * "笔画进行中"标志。它们全都只在**一次编辑会话内**有意义，也全都在面板卸载时一起
- * 消失。
- *
- * 【所有权不变】状态仍然属于面板（面板重挂载即归零，与拆分前一致），这里只是把
- * 声明搬进了子 hook，并由它交还给面板。hook 的调用点就是原来第一条语句的位置，
- * 因此内部两个 effect 的注册顺序与拆分前**逐条相同**。
- *
- * 【为什么 `liveEditActiveRef` 是带边沿回调的受控标志】写它的有十余处手势收尾分支，
- * 任何 `= false` 的写入都要补触发一次推迟的刷新 —— 做成受控标志后，不需要在十余处
- * 逐一记得调用（漏一处曲线就会停在旧数据上）。
+ * Edit-session state of the parameter editor: what is selected, being drawn, and held (clipboard).
+ * State still belongs to the panel; effect registration order is identical to before the split.
+ * Design notes: docs/frontend/components/layout/pianoRoll/panel/usePianoRollEditSession.md
  */
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { setParamSelectionActive } from "../../../../features/session/sessionSlice";

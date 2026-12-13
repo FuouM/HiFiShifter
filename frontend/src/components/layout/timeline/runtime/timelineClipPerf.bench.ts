@@ -1,29 +1,7 @@
 /**
- * clip 体渲染链路的离线性能基准。
- *
- * 【主要内容】对「可见集合分组 → 稀疏渲染模型 → 逐 clip 视觉样式」三阶段
- * 分别计时，并给出一帧的完整合计。
- *
- * 【作用】波形那侧的链路已有 `waveform/waveformPerf.bench.ts` 覆盖，但
- * **clip 体画布一直没有可复现的量化手段**，而它每帧要对每个可见 clip 依次
- * 执行 roundRect + clip + 多次 fillRect/stroke + 文本测量。本基准测的是其中
- * 能在 Node 下跑的**纯计算部分**，用来判断优化该往哪儿使劲。
- *
- * 【覆盖范围与局限】
- * - 已覆盖：`buildTimelineRenderModel`（全 clip 分组 + 窗口裁剪）、
- *   `buildSparseClipRenderModel`（几何投影 + 重叠检测）、
- *   `buildTimelineClipVisualStyle`（样式对象与标签字符串）。
- * - **未覆盖**：`drawTimelineCanvas` 里真正的 Canvas2D 绘制调用（需要 DOM）。
- *   因此本基准是下界——真实帧耗时只会更高。
- * - `measureText` 在 Node 下退化为固定字宽估算（见 timelineCanvasStyle 的
- *   getMeasureCtx），所以文字测量的真实成本也未被计入，同样是下界。
- *
- * 【与其他模块的关系】
- * - 被测：`timelineRenderModel.ts` / `timelineCanvasModel.ts` /
- *   `timelineCanvasStyle.ts`。
- * - 参照：`waveform/waveformPerf.bench.ts`（同样的场景与写法）。
- *
- * 【运行】`npm run bench`，或 `npx vitest bench timelineClipPerf`。
+ * Offline performance benchmark of the clip body render chain (pure-compute part, runs under Node).
+ * Run: `npm run bench`, or `npx vitest bench timelineClipPerf`. Results are a lower bound.
+ * Design notes: docs/frontend/components/layout/timeline/runtime/timelineClipPerf.bench.md
  */
 
 import { describe, test } from "vitest";

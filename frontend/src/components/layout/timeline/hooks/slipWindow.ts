@@ -1,29 +1,7 @@
 /**
- * slipWindow.ts — Slip（内部偏移）拖拽的源窗口平移几何。
- *
- * 【主要内容】
- * 把「指针的水平位移」换算为 clip 的**源窗口**（`sourceStartSec` / `sourceEndSec`）
- * 平移量：长度与时间轴位置都不变，只挪动 clip 内部取用的素材区间。
- *
- * 【为什么单独成模块】
- * 这段逻辑原先只存在于旧实现的 `useSlipDrag` 内。渲染内核的「Alt + 拖 clip 中部 =
- * 调整内部偏移」需要**同一份**语义；两处各写一份会在倒放 / 循环 / 非内容承载
- * （MIDI 或空素材）这几条分支上分叉——而这些分支的差异只在听感/波形上体现，
- * 极难归因。
- *
- * 【三条分支（与旧实现逐条一致）】
- * 1. `loopEnabled`：窗口两端对内容时长取模环绕（floor_mod），与渲染/引擎的回绕
- *    映射一致；内容时长未知时保持平移（避免卡死）。
- * 2. 非 Loop **正放**且内容承载：窗口按派生模型给出 —— 终点 = 起点 + 长度 × 速率，
- *    越出媒体的部分渲染静音（前导/尾部对称无界）。
- * 3. 其余（非 Loop 倒放 / 非内容承载）：只做整体平移，保持跨度不变
- *    （倒放的 `sourceEndSec` 是反向锚点，跨度可合法大于 长度 × 速率）。
- *
- * 【方向语义】倒放的播放时间轴是镜像的，源窗口必须沿指针**反方向**平移。
- *
- * 【与其他模块的关系】
- * - 上游：`useSlipDrag`（旧实现 DOM 拖拽）与 `TimelinePanel`（内核手势）。
- * - 依赖：`utils/loopRender` 的内容时长解析、`features/session` 的 ClipInfo 类型。
+ * slipWindow.ts: source-window shifting geometry for Slip (internal offset) drags.
+ * Rule: length and timeline position stay fixed; only the source interval used inside the clip moves, opposite to the pointer for reverse.
+ * Design notes: docs/frontend/components/layout/timeline/hooks/slipWindow.md
  */
 
 import type { SessionState } from "../../../../features/session/sessionSlice";

@@ -1,27 +1,7 @@
 /**
- * 数字输入原语 —— 数值型字段的**唯一**实现。
- *
- * 【它内建了什么】审查发现 34 个数字输入里只有 6 个支持滚轮、其中 12 个支持
- * 精细调整修饰键；另有 2 个各写一份的本地 `NumberField` 完全没有这两样。
- * 逐个补 `onWheel` 治标不治本 —— 下一处新字段还是会忘。
- *
- * 本组件把三件事内建，调用方无法遗漏：
- *   1. **滚轮步进**（`useNonPassiveWheel`，因此不会连带滚动祖先容器）；
- *   2. **精细调整修饰键**（走 `stepPolicy` 的粗/精二元组）；
- *   3. **步长按单位语义**（`unit="bpm"` 而不是 `step={1}`）。
- *
- * 【提交语义】打字过程中只更新本地草稿，**blur 或 Enter 才提交**；
- * 滚轮与方向键每格是离散动作，立即提交。这与设置类表单的心智一致：改到一半不会
- * 每敲一个字符就往 Redux / 后端写一次。
- *
- * 【为什么原生 `step` 是 `any` 而不是单位步长】原生 `step` 是**取值约束**，不是
- * "滚轮走多远"：`<input type="number" step="16">` 会把 4 判成 `stepMismatch`，
- * 于是提交表单时浏览器弹出"请输入一个有效的值。最接近的两个有效值为 0 和 16。"
- * 并**拦下提交** —— 用户看到的是一句与本应用无关的原生提示（实测：渲染缓存的
- * 「音频块大小下限」默认 4、步长 16，一按保存就触发）。任何 coarse 步长 > 1 的
- * 单位（percent 5、levelDb 3、milliseconds 10、kilobytes 16…）都有这个隐患，
- * 只是值为整数倍时才碰巧不触发。因此数值合法性只由「输入即夹紧 + 单位步长」表达，
- * 原生 step 一律 `any`；方向键的步进改由本组件自己按单位语义实现（见下方 onKeyDown）。
+ * Number input primitive: the only implementation of numeric fields.
+ * Built-in wheel stepping, fine-adjust modifier and unit-based steps; native `step` is always `any`.
+ * Design notes: docs/frontend/ui/NumberField.md
  */
 import { useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";

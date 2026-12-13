@@ -1,21 +1,7 @@
 /**
- * 参数编辑器的**门禁与可见性**：哪些参数此刻可以编辑、哪些曲线该被画出来。
- *
- * 【为什么是独立的一个 hook】这一段原本夹在工具栏溢出分级与视口测量之间（模型的
- * 模型前段），但它描述的是同一个判断链：轨道级的 Compose 开关与分离开关
- * 决定"参数是否生效"，工具栏横向放不下决定"药丸是否让位"，而用户的"眼睛"开关
- * 决定"曲线是否绘制"。三者曾被混成一件（把让位当成可见），导致画布上凭空多出
- * 一条用户从未打开过的副参数曲线——文件里那段说明就是在钉住这条界线。
- *
- * 【让位为什么只剩"顺序"在这里】"让几个"曾经由本 hook 用 `clamp(toolbarTier - 2)`
- * 算出来，视图据此 `return null`。但层级正是按**内容宽度**量出来的 —— 内容随层级
- * 增减就是自反馈（2⇄3 级之间每帧翻转）。现在本 hook 只提供顺序，层级到槽位
- * `hideAt` 的换算在视图里做（`gatedPillHideAt`），内容与层级彻底解耦。
- *
- * 【所有权不变】所有状态仍属于面板（`editParam` / `secondaryParamVisible` /
- * `hoveredReferenceRootTrackId` 的声明位置、两个 `useEffect` 的注册顺序全部留在
- * 原相对位置），这里只是把语句搬进了子 hook，因此 hook 顺序与依赖数组与拆分前
- * 逐条相同。
+ * Gates and visibility of the parameter editor: which params are editable now and which curves get drawn.
+ * Only the yielding *order* lives here; tier → slot `hideAt` conversion is in the view.
+ * Design notes: docs/frontend/components/layout/pianoRoll/panel/usePianoRollParamGates.md
  */
 import { useCallback, useEffect, useMemo, type Dispatch, type SetStateAction } from "react";
 import {

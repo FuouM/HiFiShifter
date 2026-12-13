@@ -1,27 +1,7 @@
 /**
- * 参数编辑器波形的**每帧重建成本**回归基准（真实调用形态）。
- *
- * 【为什么单独一份】几何层按**列内增益切片**调用幅度映射 —— 一次典型重建
- * （1 行 × 2624px 窗口 × L0 峰值密度）会产生数万次询问。任何在询问里做
- * "本可缓存"的工作（字符串解析、对象分配、重复曲线取样）都会被放大成
- * 每帧数十毫秒的卡顿（用户报告的「编辑音量/动态时卡顿」）。本基准把三条
- * 路径钉在同一场景里对比，防止这类回归重新引入。
- *
- * 【两个场景：细缩放与粗缩放】缩放等级改变的不只是峰值密度：
- *
- * - **细缩放**（150 px/s，L0 密度）列最多、每列窗口最窄，是"列数 × 切片数"
- *   主导的情形（2112 列 × 16 切片）；
- * - **粗缩放**（6 px/s）列少、每列窗口宽，**上界钳制**的逐帧枚举窗口随之变宽
- *   （`levelCeilingOverWindow` 的窗口 = 列宽 / 16），是另一条成本曲线 ——
- *   查表实现若只对细缩放友好，这里会立刻暴露。
- *
- * 【每帧几次重建不在此处钉】"一帧内多次请求只重建一次"由绘制调度保证
- * （`PianoRollPanel` 的 `waveformRepaintLoop` → `renderKernel/renderLoop`），
- * 其不变量由 `renderKernel/renderLoop.test.ts`（"同一帧内多次 invalidate 只
- * 调度一次、只绘制一次"）与 `loudnessLutEquivalence.test.ts`（查表不随查询
- * 次数增长）覆盖。本基准只负责**单次重建**的成本。
- *
- * 【运行】`npx vitest bench src/components/layout/pianoRoll/loudnessPerf.bench.ts`
+ * Regression benchmark for the parameter-editor waveform's per-frame rebuild cost (real call shape).
+ * Pins three paths in fine-zoom and coarse-zoom scenarios; run with `npx vitest bench`.
+ * Design notes: docs/frontend/components/layout/pianoRoll/loudnessPerf.bench.md
  */
 
 // vitest 5 起基准不再是顶层 `bench()`，而是 `test` 回调上的 `bench` fixture：

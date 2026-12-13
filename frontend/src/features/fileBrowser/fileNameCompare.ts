@@ -1,25 +1,7 @@
 /**
- * 文件名的自然序比较 —— 目标是与 Windows 资源管理器的顺序一致。
- *
- * 【为什么不能用 `Intl.Collator` 直接排】实测（Node/ICU，与 WebView2 同源）：
- *
- * 1. **汉字与拉丁的先后相反**。`Intl.Collator("zh-CN").compare("a", "中")` 返回 1 ——
- *    ICU 的 zh 排序把汉字排在拉丁字母**之前**，而资源管理器把拉丁排在前面。
- *    于是"先英文后中文"变成了"先中文后英文"。
- * 2. **标点顺序不同**。`compare("_", ".")` 返回 -1（ICU 的 DUCET 把下划线排在句点
- *    之前），而资源管理器按码点把 `.` 排在 `_` 之前。后果是 `song.wav` 排到了
- *    `song_extra.wav` **之后** —— 前缀更短的文件反而在后面，整组看上去像是倒序。
- *
- * 这两条都不是"配置一下 collator 就能改"的选项：ICU 的标点权重与脚本先后是
- * 排序表的固定内容。因此这里自己做逐字符比较，只在**字母之间**借语系排序器
- * （中文按拼音、忽略大小写与变音符号），其余按明确规则处理。
- *
- * 规则（对齐资源管理器）：
- *   - 字符分三类，符号/空白 < 数字 < 字母；
- *   - 符号之间按**码点**（`.` 在 `_` 之前）；
- *   - 数字串按**数值**（`2` 在 `10` 之前）；
- *   - 字母之间：非 CJK 在 CJK 之前，同类内交给语系排序器；
- *   - 一方是另一方的前缀时，短的在前。
+ * Natural-order file name comparison matching Windows Explorer.
+ * Per-character comparison; the locale collator is used only between letters.
+ * Design notes: docs/frontend/features/fileBrowser/fileNameCompare.md
  */
 
 /**

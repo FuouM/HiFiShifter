@@ -1,17 +1,7 @@
 /**
- * useTimelineState — Timeline 面板的所有 state / ref / viewport / scroll 逻辑
- *
- * 从 TimelinePanel.tsx 拆分而来，集中管理：
- * - useState / useRef 声明
- * - pxPerSec / rowHeight 持久化 & 缩放
- * - viewport 尺寸监测（ResizeObserver）
- * - syncScrollLeft → DOM 直通 + timelineViewportBus
- * - secFromClientX / trackIdFromClientY / rowTopForTrackId 坐标转换
- * - snapSec / isEditableTarget 工具函数
- * - setPlayheadFromClientX 播放头拖拽落点
- * - altPressed (stretch modifier) 键盘监听
- * - bars / contentWidth/Height 派生计算
- * - Mipmap 预加载
+ * useTimelineState: all state / ref / viewport / scroll logic of the Timeline panel.
+ * Split out of TimelinePanel.tsx; see the design notes for the full list.
+ * Design notes: docs/frontend/components/layout/timeline/hooks/useTimelineState.md
  */
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 

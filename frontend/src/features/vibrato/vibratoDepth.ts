@@ -1,36 +1,7 @@
 /**
- * 深度的规范单位与按参数换算。
- *
- * 【为什么需要这一层】预设内部只存一个数（`depthCents`），但同一个 `30`
- * 在不同参数上是完全不同的量：音高上是 ±0.3 半音，动态上是 ±30% 倍率，
- * 张力（±100）上是 ±30 单位，气息（±10000）上是 ±3000。若不做换算，
- * 预设就只能在单一参数上可用。
- *
- * 【换算表】`factor` 与 `mode` 两个量就能覆盖全部情形：
- * ```
- * additive       : value = base + depthCents * factor * wave
- * multiplicative : value = base * (1 + depthCents * factor * wave)
- * ```
- *
- * | 参数族 | 例 | mode | factor | 依据 |
- * | - | - | - | - | - |
- * | 音高（半音值） | `pitch` | additive | 0.01 | 1 半音 = 100 cents |
- * | cents 类参数 | `child_pitch_offset_cents@*` | additive | 1 | 值本身就是 cents |
- * | 音级类参数 | `child_pitch_offset_degrees@*` | additive | 0.01 | 1 音级名义 = 100 cents |
- * | 乘性增益 | `dyn` / `volume` / `breath_gain` | multiplicative | 0.01 | cents/100 即深度比 |
- * | 其余原始值域 | `hifigan_tension` / `hifigan_growl` / `breathiness` / `pan` | additive | 半量程/100 | 按量程百分比 |
- *
- * 【乘性族的静音保护】`dyn` / `volume` / `breath_gain` 都是增益：乘性调制下
- * `base = 0` 恒为 `0`，静音帧不会被"抬起来"。历史实现在 `volume` /
- * `breath_gain` 上误用了加性，静音段会出现呼吸感。
- *
- * 【换算之外还有两件事要按参数定】同一个 `depthCents` 落在不同参数上是完全
- * 不同的量，因此除了"cents → 原生单位"，本文件还负责：
- * - {@link fullSwingCentsFor}：这个参数的"满摆幅"是多少分 —— 深度钳在它之内，
- *   否则写入口会把超出量程的部分钳平，波形顶部出现平顶；
- * - {@link depthStepCentsFor}：一个调整格走多少分 —— 恒为满摆幅的
- *   {@link FULL_SWING_DIVISIONS} 分之一，于是"从零调到满幅"在每个参数上都是
- *   同样多格，而不是音高 100 格、声像 400 格。
+ * Canonical unit of depth and per-parameter conversion.
+ * `factor` and `mode` cover all cases; multiplicative gains protect silence.
+ * Design notes: docs/frontend/features/vibrato/vibratoDepth.md
  */
 
 import {

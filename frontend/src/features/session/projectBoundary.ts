@@ -1,19 +1,7 @@
 /**
- * 工程边界（时长）求解。
- *
- * 【主要内容】
- * 1. `getDynamicProjectSec`：由 clip 列表求最后一个 clip 的末端；
- * 2. `resolveScrollableProjectSec`：求**可滚域**使用的工程时长（权威值 与 clip 末端取大）。
- *
- * 【作用】
- * 时间轴与参数编辑器的水平内容宽 / 可滚上限都由工程时长推出。两处若各取一个
- * 来源，共享 `scrollLeft` 的同步就会因上限不同而被浏览器钳制、永久错位
- * （缺陷 7：打开「同步时间轴视图」后对不上并抽搐）。本模块是**唯一来源**。
- *
- * 【与其他模块的关系】
- * - 上游：`PianoRollPanel`（`dynamicProjectSec`）与 `TimelineKernelView`
- *   （喂给 `ScrollKernel` 的 `projectSec`）。
- * - 独立性：纯函数，无 React / DOM / Redux 依赖，可在 node 环境单测。
+ * Project boundary (duration) solving.
+ * Single source of the project duration used by the scrollable domain.
+ * Design notes: docs/frontend/features/session/projectBoundary.md
  */
 
 import type { ClipInfo } from "./sessionTypes";

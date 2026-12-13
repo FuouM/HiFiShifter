@@ -1,25 +1,6 @@
-// 底部参数面板「平滑度」的统一算法层。
-//
-// 背景
-// ----
-// 「平滑度」滑杆（edgeSmoothnessPercent，0-100）原本同时驱动三套互不一致的实现：
-//   1. 选区编辑（移调/设音高等）的边缘淡化 —— PianoRollPanel 内联的「锚点直线滑移」；
-//   2. 选区拖拽路径的边缘淡化 —— usePianoRollInteractions 里逐行重复的第二份实现；
-//   3. 「平滑化」op / 右拖下压 / 绘制后自动平滑 —— 矩形核（box）多遍均值。
-// 三者在量纲（% 选区长度 vs 帧数）、核形状（直线/矩形）、边界行为（截断窗、
-// 跨未浊桥接）上互不一致，且存在「把未浊帧 pitch=0 混成非零」的哨兵破坏 bug。
-//
-// 本模块收敛为两个原语：
-//   - applyEdgeBlend：delta 空间的边缘交叉淡化（曲线×曲线，C¹/C² 权重剖面）；
-//   - smoothCurveGaussian：单次高斯核卷积（镜像边界、未浊分段、中值预清）。
-// 所有时间参数以毫秒定义，经 framePeriodMs 换算为帧，与工程/模型的帧周期解耦。
-//
-// 组合性
-// ------
-// 边缘淡化在 delta 空间表达：out(f) = base(f) + w(f)·(edited(f) − base(f))，
-// 其中 w 是以边界为中心、两侧各 halfSpan 帧的单调权重剖面（选区内侧 → 1，
-// 外侧 → 0）。重复对同一选区做相同编辑时，各次的 w·delta 线性叠加 —— k 次 +2
-// 移调与 1 次 +2k 移调在选区外产生完全相同的过渡带（旧锚点滑移会累积失真）。
+// Unified algorithm layer for the bottom parameter panel's "smoothness".
+// Two primitives: `applyEdgeBlend` (delta-space edge crossfade) and `smoothCurveGaussian`.
+// Design notes: docs/frontend/components/layout/pianoRoll/paramSmoothing.md
 
 /** 每侧过渡带最大宽度（毫秒）。100% 强度时选区边界两侧各 60ms 过渡（总带宽 ≤120ms）。 */
 export const EDGE_HALF_SPAN_MAX_MS = 60;

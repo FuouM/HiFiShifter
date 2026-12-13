@@ -1,33 +1,7 @@
 /**
- * 时间线统一坐标投影（TimelineAxis）
- *
- * 【主要内容】
- * 定义时间线的唯一坐标投影对象 `TimelineAxis`，以及在该投影下全部的时间↔像素
- * 换算函数。整个前端只允许在本文件内出现「时间 × pxPerSec」这一乘法。
- *
- * 【作用】
- * 为网格、标尺、clip 体画布、波形、播放头提供**同一份**缩放与位置基准，消除
- * 各图层各自换算造成的错位。历史问题是：波形走「先除后乘」`(t − s/p)·p`、
- * 其余图层走「先乘后减」`t·p − s`，二者在 IEEE754 下不等价；且各层的取整与
- * 宽度下限各不相同。详见
- * `docs/plans/2026-08-29-timeline-unified-axis-design.md`。
- *
- * 【与其他模块的关系】
- * - 生产方：`TimelinePanel` / `PianoRollPanel` 在渲染期用当前的 pxPerSec、
- *   scrollLeftPx、scrollTopPx、viewportWidthPx、dpr 构造 axis 向下传递；
- *   `timelineViewportBus` / `pianoRollViewportBus` 的快照在滚动期覆盖
- *   scrollLeftPx / pxPerSec 后重建 axis。
- * - 消费方：`runtime/timelineCanvasModel.ts`（clip 几何）、
- *   `waveform/sceneBuilder.ts`（波形几何）、`BackgroundGrid` / `TimeRuler`（标尺与网格）
- *   与 Piano Roll 主画布（`PianoRollPanel` / `pianoRollViewportBus` 等）。
- *   旧消费方 `TimelineSurface.tsx`（播放头）已随旧渲染路径删除，其播放头现由内核绘制。
- *
- * 【强制约束（评审检查项）】
- * 1. 任何图层不得直接读取 pxPerSec / scrollLeft 做乘法或减法，一律走本模块。
- * 2. 禁止用 `scrollLeft / pxPerSec` 还原成秒——这是历史错位根因之一。
- *    需要秒区间做可见性裁剪时，用 `viewportStartSec()` / `viewportEndSec()`。
- * 3. 像素位置与线宽必须经 `snapPx()` / `strokePx()` 对齐到设备像素栅格。
- * 4. axis 只接受「绘制坐标」；原生 DOM 坐标只在量测边界转换。
+ * Unified timeline coordinate projection (`TimelineAxis`) and all time↔pixel conversions.
+ * The only place in the frontend where "time × pxPerSec" may be multiplied; positions/widths snap via `snapPx()` / `strokePx()`.
+ * Design notes: docs/frontend/components/layout/renderKernel/timelineAxis.md
  */
 
 /** 时间轴投影：描述「一秒画多少像素」以及「视口左上角落在内容何处」。 */

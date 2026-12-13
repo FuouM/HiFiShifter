@@ -1,26 +1,7 @@
 /**
- * 音量（volume）↔ 动态（dyn）曲线互转 —— UI 侧的方向规划与可用性判定。
- *
- * ## 为什么需要互转
- *
- * 已经用音量画了一条包络、后来意识到它其实该是"动态"（或反之）时，
- * 用户不必重画 —— 一次菜单操作即可搬迁。
- *
- * ## 换算在哪里做（重要：不在前端！）
- *
- * 两者虽然同值域（0..4 倍率），但**语义不同量纲**：
- * - `volume` 是乘性增益：最终增益 = 值本身；
- * - `dyn` 是目标电平：最终增益 = 值 / 原声基线（`compute_dyn_gain`）。
- *
- * 因此"纯搬迁 = 无损"的假设是**错误的**（增益会变成 原值/基线 ≠ 原值）。
- * 等效互转需要逐帧基线补偿（`dyn_target = volume × orig`、
- * `volume = target/orig`），而权威基线与"曲线哪些帧有数据"只有后端知道，
- * 所以往返换算、哨兵帧与静音保护帧的处理全部在**后端命令**
- * `convert_mix_param`（`commands/params.rs`）内完成，前端不做任何算术。
- *
- * 本模块只负责：
- * 1. 方向规划（编辑的是哪个参数 → 命令方向与切换目标）；
- * 2. 菜单项可用性（必须有选区）。
+ * Volume ↔ dynamics (dyn) curve conversion: UI-side direction planning and availability.
+ * The conversion math lives in the backend command `convert_mix_param`, not here.
+ * Design notes: docs/frontend/components/layout/pianoRoll/paramConversion.md
  */
 
 import type { ParamName } from "./types";

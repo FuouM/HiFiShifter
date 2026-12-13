@@ -1,17 +1,7 @@
 /**
- * Tempo Map 工具模块。
- *
- * HiFiShifter 的时间轴以“秒”为绝对坐标（clip 位置、播放头、参数帧都是秒/帧），
- * 因此 Tempo Map 采用“时间锚定”模型：
- * - 每个变化点（TempoPoint）锚定在一个绝对秒位置上；
- * - 点携带 BPM、拍号（分子/分母）与可选的音阶（key signature）数据；
- * - 从该秒位置起生效，直到下一个变化点；
- * - 音乐时间（拍 / 小节.拍）完全由 Tempo Map 推导，编辑变化点不会移动任何音频。
- *
- * 拍号为“每小节拍数”的概念：一小节的拍数 = numerator * 4 / denominator。
- * 变化点处的音阶为 null 时表示“跟随之前的音阶”（透明：继续使用之前最近的
- * 显式音阶，全无显式音阶时使用工程音阶）；
- * 变化点处的拍号为 null 时表示“跟随之前的拍号”（0 位置初始点必须显式携带拍号）。
+ * Tempo Map utilities: a time-anchored model (change points anchored at absolute seconds with BPM, time signature, key signature).
+ * Musical time is derived entirely from the Tempo Map; editing change points moves no audio.
+ * Design notes: docs/frontend/utils/tempoMap.md
  */
 
 import type { ScaleLike } from "./musicalScales.ts";

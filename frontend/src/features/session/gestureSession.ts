@@ -1,21 +1,6 @@
-// 手势会话：把「用户正按着手指」这件事变成 Redux 里可被 reducer 看见的状态。
-//
-// 【为什么必须进 store】回包乱序仲裁发生在 reducer 里（`applyTimelineState`），
-// 而「现在是不是正拖着一个 Clip」这件事此前只存在于 React 组件的 ref 里。
-// 于是 reducer 只能靠 `_interactionLockCount` 猜，而那个计数器在参数编辑器、
-// 在触摸平移、在「按下但还没位移」的窗口里都是 0 —— 迟到的旧快照照样能盖掉
-// 正在进行的编辑，用户看到的就是「拖着拖着弹回去了」。
-//
-// 本模块是**纯逻辑**（不 import store / 不 import React），因此三条规则可以被
-// 单测钉死：
-//   1. 深度 0 → 1 时记录基线版本号；
-//   2. 会话期间到达的快照**不落地**，只保留最新一份（按 revision 比较）；
-//   3. 深度 1 → 0 时把那份交回去，由调用方决定是否落地。
-//
-// 【为什么是「推迟」而不是「过滤冲突实体」】时间线的波纹编辑没有局部性：
-// 右缘一拖，后续所有 Clip 全部平移。按实体做 diff 既算不对也说不清，
-// 而「整份推迟到手势结束」是唯一既简单又正确的做法 —— 而且手势结束时后端
-// 必然还会再回一份提交后的快照，被推迟的那份通常已经被它取代。
+// Gesture session: makes "the user is holding a finger down" visible to reducers.
+// Pure logic: defer snapshots arriving during a session and hand back the newest at the end.
+// Design notes: docs/frontend/features/session/gestureSession.md
 
 import type { TimelineState } from "../../types/api";
 

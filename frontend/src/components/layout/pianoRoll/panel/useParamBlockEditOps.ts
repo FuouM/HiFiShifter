@@ -1,17 +1,7 @@
 /*
- * 参数块（ParamBlock）的**编辑命令族**：编组 / 拆组 / 创建 / 删除 / 恢复删除 /
- * 应用分割结果 / 按位置分割 / 按播放头分割 / GAME 区间还原。
- *
- * 【为什么单独一个 hook】这些命令曾内联在 `usePianoRollPanelModel` 的 7.2k 行装配
- * 体里（约 600 行）。它们是**一次性用户命令**（菜单 / 快捷键触发，写完即落库），
- * 与手势的逐帧状态机没有交集 —— 依赖全部可以通过一个 deps 对象注入，是装配体里
- * 边界最干净的一族（对应 param-blocks.md 分层里的"提交事务 / 持久化"一侧）。
- *
- * 【为什么 ref 接线留在模型】手势层需要经 `xxxRef` 稳定地取用这些命令（不随渲染
- * 换绑），`useLatestRefValue` 的接线因此留在模型里紧跟调用点 —— 语义与拆分前
- * 完全一致。
- *
- * 函数体自模型机械搬家而来 —— 零行为变化。
+ * Edit-command family of ParamBlocks: group / ungroup / create / delete / restore / split / GAME interval restore.
+ * Mechanically moved from the model; zero behavior change.
+ * Design notes: docs/frontend/components/layout/pianoRoll/panel/useParamBlockEditOps.md
  */
 import { useCallback, type Dispatch, type RefObject, type SetStateAction } from "react";
 import { useAppStore } from "../../../../app/hooks";

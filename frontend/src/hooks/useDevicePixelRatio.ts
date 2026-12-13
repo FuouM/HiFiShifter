@@ -1,22 +1,6 @@
 /**
- * 设备像素比（DPR）的订阅入口。
- *
- * 【主要内容】提供两种形态的同一个能力：
- * - `subscribeDevicePixelRatio(cb)`：命令式订阅（供内核宿主这类非 React 渲染路径使用）；
- * - `useDevicePixelRatio()`：React 形态，返回当前 dpr 并在变化时重渲染。
- *
- * 【作用】DPR 变化（浏览器缩放 / 窗口拖到不同缩放率的显示器 / 改系统缩放）**不会**
- * 触发 `ResizeObserver` —— 后者观察的是 CSS 布局盒，而纯 DPR 变化不改变 CSS 尺寸。
- * 因此所有"按 dpr 光栅化"的画布都必须额外订阅一次，否则会停留在旧 dpr 的 backing
- * store 与几何上（画面发虚），直到下一次交互或滚动才恢复。
- *
- * 【实现要点：为什么必须换绑】`(resolution: N dppx)` 查询只在 dpr **离开** N 时
- * 触发一次；回调里若继续用旧 query，第二次缩放就永远收不到通知。故每次触发后都用
- * 新 dpr 重新订阅。
- *
- * 【与其他模块的关系】`readDevicePixelRatio` 来自 `utils/devicePixelLine`（同一份
- * 回退语义）。波形面、时间轴内核宿主、参数编辑器面板、颤音画布共用本模块，取代各自
- * 手写的 matchMedia 逻辑。
+ * Device pixel ratio (DPR) subscription: imperative `subscribeDevicePixelRatio` and React `useDevicePixelRatio`; re-subscribes after every change.
+ * Design notes: docs/frontend/hooks/useDevicePixelRatio.md
  */
 
 import React from "react";

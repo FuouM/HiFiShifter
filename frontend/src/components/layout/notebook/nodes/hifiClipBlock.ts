@@ -1,26 +1,7 @@
 /*
- * `hifiClipBlock` 节点：HiFiShifter 剪贴板载荷的暂存块。
- *
- * ## 设计要点
- *
- * 节点只保存**一段 Markdown 围栏正文文本**（attr `body`），而不是把
- * kind/title/clips/... 拆成十来个属性。三个好处：
- *
- * 1. **往返绝对无损**：序列化就是把 `body` 原样写回围栏，不需要逐字段
- *    重排；未来新增字段（比如载荷版本）不会被旧代码吃掉。
- * 2. **单一真源**：`body` 就是用户能在源码视图里看到、能直接改的那段文本，
- *    不存在"属性与文本不一致"的可能。
- * 3. **HTML 表示同构**：`renderHTML` 产出 `<div data-hifi-clip="<body>">`，
- *    markdown-it 的围栏渲染规则也产出同一个 div —— 因此
- *    "Markdown → HTML → ProseMirror" 与 "ProseMirror → HTML → 再解析"
- *    两条路径完全一致，不需要额外的 DOM 变换钩子。
- *
- * ## NodeView 是必需的，不是锦上添花
- *
- * `renderHTML` 只产出**一个空的 div**（正文全在 `data-hifi-clip` 属性里），
- * 而这个节点是 `atom: true` 的叶子 —— 没有 NodeView 时，正文里明明有一块
- * 暂存载荷，用户看到的却是一片空白。因此 `addNodeView` 是让这个节点
- * "存在得可见"的唯一途径，见 `HifiClipNodeView`。
+ * `hifiClipBlock` node: staging block for a HiFiShifter clipboard payload.
+ * It stores one Markdown fence body (attr `body`) and needs a NodeView to be visible.
+ * Design notes: docs/frontend/components/layout/notebook/nodes/hifiClipBlock.md
  */
 
 import { Node } from "@tiptap/core";

@@ -1,16 +1,7 @@
 /**
- * 参数块写入失败的**分类**。
- *
- * 【为什么需要】旧实现把所有失败压成一句「参数块操作失败」，并且靠
- * `message.includes(...)` 猜原因。于是：CAS 冲突（"世界变了"）与非法编辑集
- * （"操作非法"）与 IPC 断开（"环境坏了"）在用户眼里是同一件事，也都不可重试。
- *
- * 【分类协议】后端的两类前缀是**协议**，不是文案：
- * - `Conflict: ` —— CAS 失败。世界变了，**可以**刷新基准后重试；
- * - `Invalid: ` —— 校验失败。操作非法，重试只会再失败一次。
- * 其余一律视为传输层问题（IPC 断开 / 序列化失败），最多对账后重试一次。
- *
- * 【它不做什么】不决定文案、不发提示、不重试 —— 只回答"这是什么失败"。
+ * Classification of parameter-block write failures (conflict / invalid / transport).
+ * Backend prefixes `Conflict: ` and `Invalid: ` are protocol, not text.
+ * Design notes: docs/frontend/components/layout/pianoRoll/paramBlockCommitError.md
  */
 import { backendDetail } from "../../../services/invoke";
 

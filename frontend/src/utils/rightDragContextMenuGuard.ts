@@ -1,32 +1,7 @@
 /**
- * 全局「右键拖拽收尾不得弹菜单」守卫。
- *
- * 【要修的问题】在任一处右键拖拽（时间轴内框选音频块、参数编辑器内右键拖拽
- * 调整曲线等），把指针移到**另一个表面**（左侧轨道头、时间轴标尺、参数编辑器
- * 标尺）再松开右键时，会弹出**那个表面**的右键菜单。
- *
- * 【根因：菜单由「松开时指针所在的元素」决定，而抑制标记只覆盖发起手势的表面】
- * Windows/WebView2 在**松开**右键时才派发 `contextmenu`，其 target 是指针松开
- * 位置下的元素 —— 也就是被划过的那个表面。各发起方本来都装了抑制（时间轴内核
- * 的 `suppressNextContextMenu` 挂在轨道区容器上、参数编辑器的 `suppressOnce`
- * 挂在 window 上且只活到 `setTimeout(0)`），但：
- * - 容器范围的监听收不到落在兄弟子树（标尺 / 轨道头）的事件；
- * - `setTimeout(0)` 拆除的监听在 Linux/WebKitGTK 上会输给 App.tsx
- *   `flushLinuxDeferredContextMenu` 的 `setTimeout(0)` **重派发**（同一宏任务
- *   队列，拆除先于重派发执行），于是抑制失效。
- *
- * 【为什么在 window 捕获阶段统一拦截】`contextmenu` 的传播顺序是
- * window → document → … → target。在 window 捕获阶段 `stopImmediatePropagation`
- * 能同时挡掉 App.tsx 的 document 级处理与目标表面的 React 处理器 —— 与手势
- * 从哪个组件发起无关，因此本守卫是**跨表面**的，不需要每个表面各自加判断。
- *
- * 【闸门如何收口（为什么不用定时器）】拖拽收尾时"武装"守卫，命中一次即吞掉并
- * 解除武装；**下一次 `pointerdown` 无条件解除武装**。右键拖拽的事件序列是
- * pointerdown → pointermove… → pointerup → contextmenu，因此"收尾到下一次
- * 按下之间"恰好就是要吞掉的那一次事件；而用户之后真正想开菜单的右键点击必然
- * 先经过 pointerdown（解除武装），不会被误吞。这比时间窗更确定：不依赖平台
- * 派发 `contextmenu` 的时机（按下即派发 / 松开即派发 / 延迟重派发都能覆盖），
- * 也不存在与 `setTimeout(0)` 抢跑的竞态。
+ * Global guard: a right-drag that ends over another surface must not open that surface's context menu.
+ * Armed at drag end, swallows one `contextmenu` at window capture, disarmed by the next `pointerdown`.
+ * Design notes: docs/frontend/utils/rightDragContextMenuGuard.md
  */
 
 /**

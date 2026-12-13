@@ -1,15 +1,7 @@
 /**
- * 插件宿主「自动应用」状态的模块级 store。
- *
- * 【为什么不是组件里的 useState】这段状态显示在**状态栏**里，而状态栏属于
- * `AppInner` —— 把 250 ms 轮询的 setState 放进去，等于每 250 ms 重渲染整棵
- * 应用树（时间轴、参数编辑器、全部面板）。抽成外部 store 后，重渲染被限制在
- * 订阅它的那一个状态片上，与 `ParamDataLoadingChip` / `AppStatusProgressChips`
- * 是同一取舍。
- *
- * 【为什么状态是"快照对象"而不是散装 getter】`useSyncExternalStore` 靠引用相等
- * 判断"变了没有"，因此 `publish` 会在内容相同时**保留旧引用** —— 250 ms 一次的
- * 轮询里绝大多数回调其实什么都没变，不比较就等于每 250 ms 白重渲染一次。
+ * Module-level store for the plugin host's "auto apply" state.
+ * Publish keeps the old reference when content is equal.
+ * Design notes: docs/frontend/features/ara/pluginApplyStore.md
  */
 import { useSyncExternalStore } from "react";
 

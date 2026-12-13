@@ -1,25 +1,7 @@
 /**
- * 参数编辑器的**滚动容器与轴列接线**：把原生 DOM 事件接到模型上。
- *
- * 【为什么是独立的一个 hook】这一段原本夹在悬停浮窗重算与编辑命令分发之间（模型的
- * 模型后段），内容是同一件事的各个面：原生 `scroll` 事件的采纳（其中绝大部分是
- * 内核镜像回写造成的**回声**）、自绘滚动条的滚轮/翻页/拖拽接线、标尺滚轮、轴列的两个
- * 交互 hook，以及工具模式切换时光标与右键菜单的复位。
- *
- * 【所有权不变】所有状态仍属于面板：`scrollerRef` / 各滚动条 ref 来自
- * `usePianoRollViewport`，`setCanvasCursor` / `setCtxMenu` / `setAxisValuePreview`
- * 是面板自己的 state setter。本 hook 只是把语句搬进子 hook，因此 hook 顺序、
- * effect 注册顺序与依赖数组与拆分前逐条相同 —— 调用点必须固定在模型原处。
- *
- * 【坐标约定】原生 `scroll` 事件报的是**原生坐标**，内核与各图层用**绘制坐标**；
- * 换算在 `syncScrollLeft` 与宿主的 `horizontalOffsetPx` 边界完成（见
- * `usePianoRollViewport` 文件头）。
- *
- * 【对 lint 的已知影响】ref 与 state setter 从"本函数里的 `useRef` / `useState` 结果"
- * 变成"另一个 hook 经参数传进来的值"之后，`react-hooks/exhaustive-deps` 无法再证明
- * 它们的引用稳定性，于是这些 effect 会各多一条 missing-dependency 警告。那是**误报**
- * —— 它们的身份与拆分前完全相同（同一次渲染内恒等）。为了不让真实的依赖问题淹没在
- * 噪声里，这几处各带一条写明理由的豁免注释（与 `usePianoRollViewport` 的说明同源）。
+ * Scroll-container and axis-column wiring of the parameter editor: connects native DOM events to the model.
+ * Native `scroll` events are mostly echoes of kernel mirror writes; call site must stay fixed in the model.
+ * Design notes: docs/frontend/components/layout/pianoRoll/panel/usePianoRollScrollerWiring.md
  */
 import {
     useCallback,

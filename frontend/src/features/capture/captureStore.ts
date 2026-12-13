@@ -1,17 +1,7 @@
 /**
- * Capture 状态的**唯一**拉取点。
- *
- * 【为什么是一个共享 store 而不是各自 useState】Capture 现在有两个消费方：传输栏上的
- * 录制控件（主入口）与「Capture 设置与诊断」面板。各拉各的会让同一条 200ms 轮询
- * 跑两遍（插件 webview 的每次往返都要过宿主消息循环），而且两处的读数会**错开一帧**
- * —— 控件显示"录制中"、面板显示"已录好"这种事，用户会当成 bug。
- *
- * 【为什么是轮询】录制进度每 100ms 变一次，宿主不会推送；后端 `capture_status` 不取
- * 渲染锁，代价只是一个整数读取。
- *
- * 【为什么订阅判据是引用相等】轮询每 200ms 产生一个新对象。`useSyncExternalStore`
- * 按返回值是否相等决定要不要重渲染，所以内容没变时必须保留旧引用 —— 否则整个
- * 传输栏每 200ms 重渲染一次。
+ * The single pull point for Capture state.
+ * Subscription criterion is reference equality; keep the old reference when unchanged.
+ * Design notes: docs/frontend/features/capture/captureStore.md
  */
 import { useSyncExternalStore } from "react";
 

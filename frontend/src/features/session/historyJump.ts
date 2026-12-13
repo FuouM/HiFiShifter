@@ -1,15 +1,7 @@
 /**
- * 「历史位置被整体改变」的统一入口。
- *
- * 【什么时候算】撤销 / 重做 / 跳转到「操作记录」里的某一步，以及打开 / 新建工程
- * —— 它们都会把时间线整体换成另一份快照（而不是在上面做一处小改动）。
- *
- * 【为什么必须收口到一个函数】这些入口都要做同样两件事，而两件事都必须做：
- *   ① 否决在途的多步骤导入（`importCancellation`）—— 否则循环会继续往已消失的
- *      trackId 上灌 clip，把撤销栈写坏；
- *   ② 通知 UI 层复位那些"描述旧时间线"的瞬时状态（音高分析进度）—— 否则状态栏
- *      会一直停在"正在分析音高"，而分析的对象已经不存在了。
- * 散在各处各写一遍，漏一处就是"撤销之后状态栏卡住"。
+ * Unified entry for "history position was changed wholesale".
+ * Covers undo / redo / history jump and open / new project.
+ * Design notes: docs/frontend/features/session/historyJump.md
  */
 
 import { cancelActiveImportsAndDrain } from "./thunks/importCancellation";

@@ -1,22 +1,7 @@
 /**
- * 颤音拖拽时的调参映射与步进计算。
- *
- * 【直线工具也在本文件的管辖内】直线工具就是"颤音工具 + 直线预设"（见
- * `STRAIGHT_VIBRATO_PRESET_ID`），因此它走的是同一套拖拽与调参逻辑，只是起手
- * 预设固定。本文件不为它开第二套规则。
- *
- * 【本文件负责什么】把"滚轮 / 方向键 / 侧键 / 预设切换"这几个输入，映射成
- * 拖拽工作副本（`VibratoDragWorking`）上的深度、速率与预设变化。纯函数，
- * 不碰 React、不碰画布 —— 手感规则因此可以单测。
- *
- * 【工作副本的语义】拖拽永远在活动预设之上维护一份**工作副本**：
- * - 起手时从活动预设取深度与速率；
- * - 拖拽中滚轮 / 方向键改的是副本，**不改预设本身**，也不跨手势保留；
- * - 切换预设时副本整体换成新预设 —— 用户换的是"音色"，把上一个预设的调整
- *   叠加到新预设上会得到一个既不是 A 也不是 B 的东西。
- *
- * 预设本身只能在预设编辑器里改。拖拽悄悄改写预设是这类工具最恼人的错法：
- * 用户下次用同一个预设时，音色已经和上次不一样了，且无从察觉。
+ * Parameter mapping and step computation for adjusting vibrato while dragging.
+ * Wheel / arrow / side-button / preset inputs change a working copy, never the preset itself.
+ * Design notes: docs/frontend/components/layout/pianoRoll/vibratoDragAdjust.md
  */
 
 import type { Keybinding } from "../../../features/keybindings/types";

@@ -1,32 +1,7 @@
 /**
- * 拖动方向按钮：左键循环切换方向（自由 → 仅 X → 仅 Y），右键直接选择。
- *
- * 【它为什么不是"开关 × 模式"】拖动方向是**一根轴上的互斥取值**：自由 / 仅 X / 仅 Y。
- * 三者穷尽且互斥，不存在与它们正交的"开 / 关" —— "自由"本身就是其中一种取值，不是
- * "关"。所以状态里只有一个方向字段、**没有第二个布尔**：左键依次循环（与 `D` 键、拖拽
- * 中右键逐字同义），右键在菜单里直接挑一个。
- *
- * 【高亮仍然要有，但它是派生的】`仅 X` / `仅 Y` 时按钮亮（强调色实心），`自由` 时熄灭 ——
- * 这是"当前是否落在受限取值上"的**渲染结论**，由方向字段当场算出，不是另存一个开关量。
- * 相邻的"自动滚屏""波纹编辑""音高吸附"之所以真有开关，是因为它们的状态模型里确实多
- * 一根正交的轴（要不要跟随 / 要不要吸附）；这里没有那根轴，所以也不存它。
- *
- * 【图标画方向】三段内联 SVG 共用同一个 15×15 网格：双向斜箭头 / 水平双向箭头 /
- * 垂直双向箭头。tooltip 固定是「功能名：方向名」（`拖动方向：仅 X`），它同时是
- * aria-label —— 循环按钮的可访问状态靠这个名字传达，高亮只是同一条信息的视觉复述。
- *
- * 【与兄弟按钮的两处差异】
- * 1. **方向集随工具变化**：绘制 / 直线 / 颤音只有 `自由` / `仅 X`（横向位移本身就是
- *    时间推进，锁掉纵向只剩一条水平线；反过来锁掉横向则画不出东西），选择工具多一个
- *    `仅 Y`。菜单项因此由 `activeDragDirectionTool` 决定，模式表在
- *    `features/session/dragDirection`。
- * 2. **气泡尾巴上的 `(D)`**：左键与 `D` 键在这里是**同一个动作**（都循环），所以这条
- *    提示字面准确；它是工具栏里唯一带快捷键的方向按钮（撤销 / 重做的气泡同样带括号
- *    快捷键）。
- *
- * 【为什么状态住在本组件里】菜单只有"开着吗"一件事，关闭完全由 `AppAnchoredMenu`
- * 的 `onClose` 接管（与 `AutoScrollButton` 同一写法）。放进面板模型只会给那个已到
- * 行数预算的文件多加三行状态，而模型里没有任何其它代码需要知道菜单开着。
+ * Drag-direction button: left click cycles free → X only → Y only, right click picks directly.
+ * Single direction field in state; highlight is derived, not a second boolean.
+ * Design notes: docs/frontend/components/layout/pianoRoll/panel/DragDirectionButton.md
  */
 import { useRef, useState } from "react";
 import { Box } from "@radix-ui/themes";

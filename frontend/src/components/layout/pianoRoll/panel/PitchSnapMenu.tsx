@@ -1,22 +1,7 @@
 /**
- * 音高吸附按钮与它的右键菜单（半音 / 音阶，以及"设置…"）。
- *
- * 【交互与"自动滚屏""波纹编辑"同构】这是本应用里**所有"开关 × 模式"按钮**的统一形状：
- * - 左键 = 开关（`togglePitchSnap`）；
- * - 右键 = 在按钮下方展开模式菜单（半音 / 音阶）；
- * - **图标画模式，不画开关**：开关由按钮的实心/强调态（`active`）+ `aria-pressed`
- *   表达。旧版把"关闭"也画成一个图标（半音图标压暗 + 一道斜杠），于是同一枚按钮
- *   有三种图形，而其中两种只差一个开关量 —— 用户得先分辨"这是关着还是半音模式"。
- * - **tooltip 固定是「功能名：模式名」**（`音高吸附：半音`）。旧版在关闭时换成
- *   "音高吸附：禁用"，那是把开关塞进了一个只该说模式的位置。
- * - 右下角小三角由 `AppIconButton` 的 `menuCaret` 画（与工具栏其它按钮同源）。
- *
- * 【与绘制工具菜单同构】两者都是"锚点外壳 + AppAnchoredMenu"：菜单本体挂到主题作用域，
- * 外壳只提供矩形，因此外壳必须始终挂载。区别只在菜单内容与激活态来源。
- *
- * 【激活态为什么读 `effectivePitchSnapVisual`】拖动中按住"临时反转吸附"修饰键时，
- * 按钮要显示反转后的状态（与时间轴吸附按钮同一手法）。那是**开关**的临时反转，
- * 与"当前是半音还是音阶"无关，因此只影响 `active`，不影响图标与 tooltip。
+ * Pitch-snap button with its right-click menu (semitone / scale, and "Settings…").
+ * Left click toggles, right click picks the mode; the icon draws the mode only.
+ * Design notes: docs/frontend/components/layout/pianoRoll/panel/PitchSnapMenu.md
  */
 import { Box } from "@radix-ui/themes";
 import {

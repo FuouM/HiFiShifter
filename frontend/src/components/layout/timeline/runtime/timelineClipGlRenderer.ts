@@ -1,38 +1,7 @@
 /**
- * clip 体的 WebGL2 实例化渲染器（P3）。
- *
- * 【主要内容】把 clip 的**主体块面**（header / body / 前导重叠半透区 /
- * 分隔线 / 相邻分隔缝 / 描边）用一个**实例化**的 SDF 圆角盒画出来：
- * 每个 clip 一条实例数据，整帧一次 `drawArraysInstanced`。
- *
- * 【作用】`drawTimelineCanvas` 的 Canvas2D 路径即便已经合批（见
- * `ac303963`），每帧仍要发几十次 path 填充与描边，且圆角、描边、分隔缝都要
- * 靠 CPU 生成几何。实例化后：
- * - CPU 侧只填一条条实例数据（纯 Float32Array 写入，无 path 构建）；
- * - GPU 侧一次 draw call 完成全部 clip 的块面；
- * - 平移可直接复用已上传的实例缓冲，只更新视口原点（与波形 P2c 同机制）。
- *
- * 【覆盖范围】**只画块面**。旋钮 / 徽标 / 文字 / 淡变曲线 / 吸附三角仍走
- * Canvas2D 细节层（它们是逐 clip 的、且数量受尺寸门控，不是瓶颈）。
- *
- * 【与其他模块的关系】（以下为**当前**状态，已按"渲染内核唯一路径"改造更新）
- * - 上游：`timeline/kernel/scene/clipInstances.ts`（内核的 clip 实例构建器）导入
- *   `buildClipBodyInstance` 与 `CLIP_INSTANCE_FLOATS`，把实例交给本渲染器绘制。
- *   **不是** `timelineCanvasRenderer.drawTimelineCanvas`：那条 Canvas2D 细节层路径
- *   在内核模式下以 `NOOP_GL_BODY_SINK` 调用（见 `timelineKernelHost`），即内核自己
- *   就是 block 面的生产者。
- * - 横向：坐标与内核视口一致——内容绝对坐标，视口位移由 `originXPx / originYPx`
- *   给出（与波形 P2c 的 `u_viewOrigin` 同约定）。
- * - 另有三个消费者共用本模块：`PianoRollPanel` 与 `timelineKernelHost` 用
- *   `parseRgbaColor`；`clipInstances` 用 `buildClipBodyInstance` / `CLIP_INSTANCE_FLOATS`。
- *   注意 `OFF_X/Y/W/H` 等偏移常量是**模块私有**（未导出），仅供本文件内部使用。
- * - 开关：**无**。GL clip 体是唯一路径，不存在运行期开关或 Canvas2D 回退；文件内保留的
- *   `PERF_GL_CLIP_BODIES_KEY` 是已失效的旧逃生门 key（见其文档块）。
- *
- * 【历史（勿删）】本模块引入时是**视觉**重写（着色器重画圆角、描边、分隔缝），离线
- * 无法验证外观，因此当时默认走既有 Canvas2D 路径、由真机 A/B 确认后再切换。旧实现
- * （含 `TimelineCanvasViewport` / `TimelineSurface` / `drawTimelineCanvas` 的 block
- * 面路径）已随"渲染内核唯一路径"改造删除。
+ * WebGL2 instanced renderer for clip bodies (P3): one SDF rounded-box instance per clip, one `drawArraysInstanced` per frame.
+ * Rule: block faces only; knobs / badges / text / fade curves / snap triangles stay on the Canvas2D detail layer; the GL path is the only path.
+ * Design notes: docs/frontend/components/layout/timeline/runtime/timelineClipGlRenderer.md
  */
 
 import { rasterize } from "../../renderKernel/canvasRaster.js";

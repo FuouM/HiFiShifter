@@ -1,38 +1,7 @@
 /**
- * 「气声分离」开关对其它参数的依赖门禁。
- *
- * # 主要内容
- * - `SEPARATION_GATED_PARAMS`：被门禁的参数 id 列表。
- * - `isGatedBySeparation()`：某参数当前是否因开关关闭而不可用。
- * - `findBlockedEditParam()`：`editParam` 是否停在被门禁的参数上（需回退）。
- *
- * # 作用
- * `breath_enabled`（UI 名「气声分离」）是**气声音量与张力共同的前提**：
- *
- * - `breath_gain`（气声音量）：噪声支只存在于 HNSEP 分离路径；
- * - `hifigan_tension`（张力）：Rd 张力只重塑**谐波**支，同样依赖分离。
- * - `hifigan_growl`（怒音）：GRWC 怒音只调制**谐波**支，同样依赖分离。
- *
- * 开关关闭时，这两个参数在 UI 上置灰、不可选中，其曲线**不可编辑**；
- * 已经显示出来的曲线不会因为开关关闭而消失（见 `paramNeedingVisibilityOnGate`），
- * 但**门禁本身不负责点亮任何曲线** —— 曲线画不画始终由用户的"眼睛"开关决定，
- * 与横向空间是否够用无关。
- * 同时后端会把这两条曲线从下发数据中剥离，使其**不参与合成**且**不触发 HNSEP**
- * （见 `backend/src-tauri/src/pitch_editing.rs` 的 `gate_separation_curves`）。
- *
- * `formant_shift_cents`（共振峰）**不**被门禁：它走 mel 阶段的 `keyShift`，
- * 与 HNSEP 无关，关闭分离时照常可用。
- *
- * # 与其他模块的关系
- * - 消费方：`PianoRollPanel`（药丸置灰、`editParam` 回退、参数下拉置灰）。
- * - 后端对应实现：`pitch_editing::gate_separation_curves`（合成侧剥离）与
- *   `hifigan_tension_active_for_clip`（决策侧判定）。两侧判据同源，
- *   都归结为「开关是否为开」，因此本文件不重复实现阈值语义。
- *
- * # 维护说明
- * 新增"依赖分离"的参数时，只需加入 `SEPARATION_GATED_PARAMS`；
- * 后端的曲线剥离列表 `HIFIGAN_SEPARATION_GATED_CURVES` 需同步更新
- * （两侧列表必须一致，否则会出现"UI 置灰但实际生效"或反之）。
+ * Gate of the "breath separation" switch over other parameters.
+ * Add dependent params to `SEPARATION_GATED_PARAMS` and keep the backend list in sync.
+ * Design notes: docs/frontend/features/pitch/separationGate.md
  */
 
 /** 分离开关的静态参数 id（与后端 `HIFIGAN_SEPARATION_PARAM_ID` 一致）。 */

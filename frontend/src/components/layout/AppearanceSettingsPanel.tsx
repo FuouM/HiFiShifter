@@ -1,23 +1,6 @@
 /**
- * 外观设置面板。
- *
- * 【为什么从独立 OS 窗口改成停靠面板】它此前是一个单独的 Tauri 窗口
- * （`appearance.html` + 独立 React 根），于是完全落在 UI 系统之外：自带 15px 标题、
- * 自造按钮类（11px 字、`bg-qt-highlight`），而对话框标题是 20px、按钮是 32px
- * `--qt-accent`。它是全仓库**唯一**还有自造按钮类的文件。
- *
- * 现在它复用停靠机制，并声明为：
- * - `openAsFloating: { anchor: "center" }` —— 默认在主窗口**正中**浮出
- *   （不是右下角：它不是"瞥一眼"的辅助面板，而是接下来一段时间的主焦点）；
- * - `dockable: false` —— 拖得动，但停不进去。设置界面被编入工作布局占一格
- *   既无意义又会污染用户排好的布局；
- * - `excludeFromWindowMenu: true` —— 不进「视图 → 窗口」。那个菜单列的是日常
- *   切换的工作面板，低频设置入口混进去只会稀释常用项。
- *
- * 【为什么不再需要 Tauri 事件】主窗口与面板现在是**同一个 React 树**，
- * `AppThemeProvider` 是同一个实例：预览直接改它，应用直接落盘。原先那套
- * `appearance-preview / -applied / -reverted` 事件是为跨窗口通信存在的，
- * 跨窗口消失了，事件也就没有存在理由。
+ * Appearance settings panel: a floating, non-dockable dock panel (formerly a separate OS window).
+ * Design notes: docs/frontend/components/layout/AppearanceSettingsPanel.md
  */
 
 import React, {

@@ -1,18 +1,7 @@
 /**
- * 参数编辑器的命令执行体：`handleEditOp` 的那一千行 `switch`。
- *
- * 【为什么单独成文件】它是面板里最大的一块**纯执行**逻辑：一条 op 进来，算出要写
- * 哪些帧、走哪个编排（选区变换 / 剪贴板 / 颤音 / 转换），然后把结果交给后端。
- * 它不看 JSX、不摆布局，与"面板怎么排"毫无关系 —— 却和视图、滚动、绘制挤在
- * 同一个 hook 里，翻到它要滚过七千行。
- *
- * 【依赖怎么拿】33 个捕获值（store 快照、ref、setState、派生值）由调用方打包成
- * 一个对象传进来，类型是 `Pick<ModelDeps, …>` —— 字段清单由 AST 扫描
- * 得出，不是手抄。函数体一字未改：开头把那 33 个名字解构回局部变量，下面就是
- * 原样搬过来的实现。
- *
- * 【边界】只做"op → 编辑指令"的翻译与派发。它不写 React 状态之外的任何东西，
- * 也不绘制。撤销 / 重做的登记、快照刷新仍由模型侧的回调负责。
+ * Execution body of parameter-editor commands: the thousand-line `switch` of `handleEditOp`.
+ * Pure execution; captured values arrive as `Pick<ModelDeps, …>`.
+ * Design notes: docs/frontend/components/layout/pianoRoll/panel/editOperations.md
  */
 import { setEditParam } from "../../../../features/session/sessionSlice";
 import { resolveRootTrackId } from "../../../../features/session/trackUtils";

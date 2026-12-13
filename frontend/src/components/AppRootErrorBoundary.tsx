@@ -1,19 +1,6 @@
 /**
- * 根级错误边界 —— 兜住面板子树之外抛出的异常。
- *
- * 【为什么必须有】应用此前**没有任何根级 ErrorBoundary**（`App.tsx` 与
- * `NotebookErrorBoundary.tsx` 的注释都各自承认这一点）。停靠层给每个面板包了
- * `PanelErrorBoundary`，因此单个面板崩溃不会拖垮别人 —— 但**面板之外的**渲染期
- * 异常（构建菜单项时、停靠布局归一化时、任何贡献点回调里）会一路冒到 React 根，
- * 卸载整棵树，留下一片空白窗口。用户看到的只有"应用打不开"，没有任何线索。
- *
- * 【为什么放在 Provider 之内、App 之外】边界要能用到主题与语言（界面文案、
- * 配色），因此必须在 `I18nProvider` / `AppThemeProvider` 内侧；但要包住 `App`
- * 整体，因此在外侧。
- *
- * 【为什么不用类组件的 getDerivedStateFromError 就够】React 只提供类组件的
- * `componentDidCatch` / `getDerivedStateFromError`，函数组件无法捕获子树的
- * 渲染异常，因此这里必须是类。
+ * Root error boundary: catches exceptions thrown outside the panel subtrees.
+ * Design notes: docs/frontend/components/AppRootErrorBoundary.md
  */
 import { Component, type ErrorInfo, type ReactNode } from "react";
 

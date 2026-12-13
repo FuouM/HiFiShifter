@@ -1,27 +1,7 @@
 /**
- * 参数编辑器内核 · 钢琴键盘轴实例构建（纯函数）
- *
- * 【主要内容】
- * 把左侧键盘轴（白键 / 黑键 / 黑键右缘渐变 / 键分隔线）计算为**视口坐标**下的
- * 矩形实例，供 WebGL2 实例化渲染上传。
- *
- * 【作用】
- * 键盘轴是最大的静态图层之一（最多 60 个键 × 若干图元），而它**只依赖 pitchView**
- * ——播放与横向滚动都不会改变它。阶段 2 把它搬上 GL 后，播放帧不必再重绘这几百个
- * 图元。
- *
- * 【与 render.ts 的对应关系】
- * - 白键 / 黑键底色 → `render.ts:445-461`
- * - 黑键右缘渐变   → `render.ts:455-460`
- * - 键分隔线       → `render.ts:488-495`
- *
- * 【坐标约定】全部是**视口坐标**：键盘轴不参与横向滚动，`valueToY` 直接给出视口 y，
- * 因此 GL 侧的 `u_viewOrigin` 必须传 (0, 0)（与网格层同一约定）。
- *
- * 【与其他模块的关系】
- * - 上游：`pianoRollKernelHost` 在几何变化时调用。
- * - 下游：实例缓冲（`writeFlatInstance`）→ WebGL2。
- * - 独立性：纯函数，不依赖 DOM / WebGL / React。
+ * Parameter-editor kernel: builds piano keyboard axis rect instances in viewport coordinates (pure).
+ * Depends only on pitchView, so playback never redraws it.
+ * Design notes: docs/frontend/components/layout/pianoRoll/kernel/scene/keyboardInstances.md
  */
 
 import type { Rgba } from "../../../renderKernel/instanceTypes";

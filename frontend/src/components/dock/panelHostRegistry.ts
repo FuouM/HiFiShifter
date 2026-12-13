@@ -1,22 +1,6 @@
 /*
- * 面板 DOM 宿主的注册表 —— 停靠系统"不重挂载"的关键。
- *
- * 【要解决的问题】时间轴轨道区走 WebGL2 自绘内核（`timelineKernelHost`）。
- * 如果停靠重排导致 React 卸载再挂载这个组件，代价是：GL 上下文销毁重建、
- * 波形 mipmap 缓存全部失效、滚动位置与缩放丢失，用户会看到数秒卡顿。参数
- * 编辑器同理（自带重试收敛循环）。
- *
- * 【解法】每个窗体的 React 子树**全局只挂载一次**，渲染进一个由本模块创建、
- * 并由本模块搬来搬去的 `<div>`。布局树变化时只把这个 div `appendChild` 到
- * 新的槽位 —— React 组件从不卸载，GL 上下文、滚动位置、内部状态全部幸存。
- * 因为节点是带着 `data-hs-surface` 一起搬的，`uiFocus/focusSurface` 的
- * `closest()` 就近解析也天然继续正确。
- *
- * 【停泊区为什么要保留尺寸】非活动标签的宿主被移进停泊区。若停泊区用
- * `display:none`，面板的 `clientWidth` 会变成 0，ResizeObserver 报 0×0 ——
- * 内核按 0 视口计算滚动范围与最小缩放，容易算出退化值。因此停泊区放在视口外
- * （`left:-20000px`）并给宿主写上**最后一次实测尺寸**，让面板始终看到合理的
- * 尺寸；`visibility:hidden` 保证它不参与绘制。
+ * Registry of panel DOM hosts — the key to the dock system never remounting panels.
+ * Design notes: docs/frontend/components/dock/panelHostRegistry.md
  */
 
 const hosts = new Map<string, HTMLDivElement>();

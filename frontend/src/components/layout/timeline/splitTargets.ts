@@ -1,15 +1,7 @@
 /**
- * 「在播放头处分割」的操作数解析 —— 全应用唯一一份。
- *
- * 【为什么必须是独立模块】这个判定有三个消费点，且分处三种执行时机：
- * - `useTimelineClipActions`（回调期，真正派发后端）；
- * - `useTimelineEventHandlers`（事件期，键盘 op）；
- * - `TimelinePanel`（渲染期，菜单项的 `disabled`）。
- * 三者此前各写一遍区间比较，并且**精度不一致**：菜单用闭区间
- * `>= start && <= end`，执行端用开区间 `> start + 1e-6 && < end - 1e-6`。
- * 于是播放头恰好落在 Clip 边缘时，菜单项是亮的、点下去却什么都不发生
- * （`eligibleIds` 为空，后端根本没被调用）。收成纯函数后，判定只有一份，
- * 可以在单测里直接锁住，也不会再漂移。
+ * Operand resolution for "split at playhead", the only copy in the whole app.
+ * Rule: menu enablement, key ops and execution all share one interval comparison with one precision.
+ * Design notes: docs/frontend/components/layout/timeline/splitTargets.md
  */
 
 /**

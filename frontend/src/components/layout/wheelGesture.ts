@@ -1,23 +1,6 @@
 /**
- * wheelGesture.ts - 滚轮/触摸板手势 → 动作语义解析。
- *
- * 主要内容：
- * - 区分鼠标滚轮、触摸板的轴向特征（getWheelGestureAxis、isLikelyTouchpadWheelGesture）。
- * - 将原始 deltaX/deltaY + 修饰键（zoom/scroll/pan request）映射到具体动作：
- *   getParamEditorWheelAction（参数编辑器）、getTimelineWheelAction（Timeline）、
- *   getVibratoDragWheelTarget（颤音拖拽幅度/频率）。
- *
- * 与其他模块的关系：
- * - 被 PianoRollPanel.tsx、usePianoRollInteractions.ts 与内核宿主
- *   `timeline/kernel/host/timelineKernelHost.ts` 调用，将解析得到的动作分发给具体的
- *   scroll/zoom 实现。
- *   旧调用方 `TimelineScrollArea.tsx` 已随旧渲染路径删除（内核模式下滚轮手势由内核
- *   宿主自行解析）。
- *
- * 维护说明：
- * - "horizontal/vertical scroll request" 与 "free-scroll"（双轴自由滚动）必须明确区分；
- *   首条 free-scroll 分支只能用 `&&`（同时按下），不能用 `||`（任一按下），否则会
- *   吞掉单独的横向/纵向快捷键，造成"快捷键有时失效"。详见各函数头部注释。
+ * wheelGesture.ts: wheel / touchpad gesture → action semantics resolution; free-scroll must use `&&`, never `||`.
+ * Design notes: docs/frontend/components/layout/wheelGesture.md
  */
 
 const WHEEL_AXIS_EPSILON = 0.5;

@@ -1,18 +1,7 @@
 /**
- * 滑块原语 —— 滑块的**唯一**实现。
- *
- * 【它内建了什么】
- *   1. **滚轮步进**：20 个滑块里有 4 个（全是 Radix `Slider`）完全不能滚轮调值；
- *   2. **精细调整修饰键**：5 个 Radix `Slider` 全部不支持；
- *   3. **统一外观**：15 个裸 `range` 里有 14 个没带 `.qt-range`，渲染成浏览器
- *      默认样式 —— 与应用其余部分格格不入。
- *
- * 统一走 Radix `Slider`（自带主题适配与键盘支持），因此不再需要 `.qt-range`
- * 这个为裸 `range` 准备的类。已有的裸 `range` 迁过来即可，不必逐个补 class。
- *
- * 【为什么不用裸 `range`】Radix `Slider` 已支持方向键/Home/End 与正确的
- * 无障碍角色；裸 `range` 的样式与键盘行为都要自己补，正是当初 14 处漏掉
- * `.qt-range` 的原因。
+ * Slider primitive: the only slider implementation (Radix `Slider`) with wheel stepping and fine-adjust modifier built in.
+ * Replaces bare `range` inputs and the `.qt-range` class.
+ * Design notes: docs/frontend/ui/Slider.md
  */
 import { Slider } from "@radix-ui/themes";
 import type { ReactNode } from "react";

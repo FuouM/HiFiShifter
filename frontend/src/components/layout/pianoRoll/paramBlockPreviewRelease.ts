@@ -1,23 +1,7 @@
 /**
- * 参数块预览的**唯一**释放判据。
- *
- * 【它解决什么问题】
- * 旧实现按「本地派生几何是否已经等于预览几何」判断预览可以撤下了。这个条件在
- * pointerup 之后**一次渲染**就成立（`setParamBlockState` 是同步提交），于是：
- * 预览被撤下 → 曲线回到旧值 → 块按旧曲线重新采样 → 用户看到「先回弹旧参数」；
- * 等权威窗口到了才跳到新值 —— 即「再生效为新参数」。过渡手柄更糟：它的几何
- * 根本不变化，所以同一次渲染就满足判据。
- *
- * 【现在的判据】只有一条：**这次提交产生的权威已经可见**。
- * - 带曲线补丁的提交：曲线 revision 前进 ∧ 权威水位已确认 ∧ 当前窗口包含
- *   提交的片段 —— 三者必须同时成立（缺一条就说明我们看到的还是旧曲线）；
- * - 纯布局提交：几何已包含新值即可（没有曲线可回弹）。
- *
- * 【超时】超时不是「可以不等了」，而是「先把权威读回来再撤」：调用方必须先
- * `flushReadback()` + `clearLiveEditOverride()`，否则撤下预览的第一帧仍然是
- * 旧曲线 —— 那正是本模块要消灭的现象。
- *
- * 【边界】纯函数：不读 React、不发请求、不改任何 ref。
+ * The single release criterion for parameter-block previews: the authority produced by this commit is visible.
+ * On timeout, read back the authority first, then drop the preview.
+ * Design notes: docs/frontend/components/layout/pianoRoll/paramBlockPreviewRelease.md
  */
 import type { ParamBlockVisualTransaction } from "./paramBlockVisualTransaction";
 import { paramViewContainsCommittedSegments } from "./paramBlocks";

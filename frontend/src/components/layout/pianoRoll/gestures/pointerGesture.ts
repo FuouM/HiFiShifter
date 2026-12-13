@@ -1,31 +1,7 @@
 /**
- * 一次指针手势的**注册 / 注销协议**。
- *
- * # 它解决的是什么
- *
- * 参数编辑器里有十余处「按下之后接管指针，直到松手」的手势。每一处都要做同样五件事：
- * 在 window 上装 pointermove / pointerup / pointercancel、setPointerCapture、把收尾登记
- * 给面板（失焦时会被调用）、收尾时把上面全部撤销、并且**只能收尾一次**。
- *
- * 手写这五件事已经出过一次事故：`710ff764` 把指针按下拆成两个模块时，自由绘制那一支
- * 整块丢失 —— 没有 pointermove、没有 pointerup、从不 commitStroke。当时没有任何测试
- * 驱动过完整的 down→move→up 序列（那条缺口现在由 freehandPointerDown.test.ts 与
- * gestureLifecycle.adoption.test.ts 补上）。
- *
- * 本模块把五件事收成一次调用：漏掉任何一件都不再可能，因为调用方**拿不到**那些
- * addEventListener。
- *
- * # 为什么 end 是幂等的
- *
- * 三条收尾路径会竞争：真实 pointerup、pointercancel、以及各手势自己的「按键已松开 /
- * 换工具 / 失焦」分支。它们都会调 end；重复执行会把提交跑两遍（例如同一笔画提交两次）。
- * 因此 active 标志在**进入**时就置位，后来者直接返回。
- *
- * # 为什么把注册函数本身传给面板
- *
- * `setActivePointerGestureEnd` / `clearActivePointerGestureEnd` 按**函数身份**配对
- * （见 usePianoRollInteractions：身份不匹配时不清除，避免后来的手势把前一个的登记抹掉）。
- * 因此这里固定一个 endFromFocus，注册与注销用的是同一个引用。
+ * Register / unregister protocol for one pointer gesture.
+ * Callers never get the raw addEventListener; `end` is idempotent.
+ * Design notes: docs/frontend/components/layout/pianoRoll/gestures/pointerGesture.md
  */
 
 /** 收尾原因：正常松手，还是 OS / 浏览器取消（触摸被打断、指针被抢）。 */

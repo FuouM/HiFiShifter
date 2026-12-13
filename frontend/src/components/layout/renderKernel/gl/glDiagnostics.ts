@@ -1,24 +1,7 @@
 /**
- * 渲染内核 · WebGL 可用性诊断
- *
- * 【主要内容】
- * 在**已经失败**的环境里收集可展示的排障信息：WebGL2 / WebGL1 是否可用、
- * userAgent、devicePixelRatio。
- *
- * 【作用】
- * 时间轴内核是唯一渲染路径，WebGL2 不可用时没有回退，用户看到的失败界面就是唯一
- * 出口——它必须给出能自助排障的信息。
- *
- * 【为什么拿不到显卡型号（重要）】
- * renderer / vendor 需要创建 `webgl2` 上下文并读 `WEBGL_debug_renderer_info`，而在
- * 本函数运行的环境里这次探测**同样返回 null**。因此本模块**不提供**该字段，而不是
- * 给一个 undefined 让人误以为拿到了。
- *
- * 【与其他模块的关系】
- * - 上游：`KernelUnavailableNotice` 在渲染时调用。
- * - 下游：纯探测，不做任何写入或渲染。
- * - 独立性：只依赖 `document`（可缺失），不依赖 React；`document` 缺失或
- *   `getContext` 抛异常时按"不可用"处理，绝不向上抛错——它本就运行在有问题的机器上。
+ * Render kernel: WebGL availability diagnostics, collected in an environment that has already failed.
+ * Never throws; does not report GPU model because that probe also returns null there.
+ * Design notes: docs/frontend/components/layout/renderKernel/gl/glDiagnostics.md
  */
 
 /** 诊断结果。 */

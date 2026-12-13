@@ -1,24 +1,7 @@
 /**
- * 参数编辑器的**滚动提交与内核宿主**：各图层的同帧落地 + 原生位置的采纳 + 宿主生命周期。
- *
- * 【为什么是独立的一个 hook】这一组原本散落在面板模型的中段，被视口状态
- * （`usePianoRollViewport`）与绘制装配夹在中间。但它们其实是**同一台机器的两端**：
- * 一端是「把一次位置变化同时落到标尺 / 网格 / 画布 / 波形」(`applyScrollLayers`)，
- * 另一端是「创建那个每帧驱动这些落地的内核宿主」。中间那些 `applyEdgeScrollLeft` /
- * `syncScrollLeft` 全都是这两端之间的接线——任何一处改动都要同时照顾另外几处。
- *
- * 【所有权不变】宿主引用、滚动位置、镜像 ref 仍然属于**面板**（面板重挂载即归零，
- * 与拆分前一致），这里只是把声明与装配搬进了子 hook：调用点、hook 顺序、依赖数组
- * 全部保持原位，因此渲染行为与拆分前逐字节相同。
- *
- * 【坐标约定】**绘制坐标**是参数编辑器画布里的 x 对应的位置，**原生坐标**是原生
- * scroller 的 `scrollLeft`；两者相差一个 `timelineOffset`。跨面板的写入必须先换算回
- * 原生坐标（见 `usePianoRollViewport` 文件头）。
- *
- * 【本文件不负责什么】`paintNow` 与 `commitViewportNow` 留在面板模型里：前者被
- * `setPitchView` / `setParamViewport` 在**本 hook 调用之前**的闭包里引用，后者以
- * 函数声明形式提前交给 `usePianoRollViewport`（见模型里的说明）。它们都只读 ref，
- * 因此留在原地不需要任何额外接线。
+ * Scroll commit and kernel host of the parameter editor: same-frame layer landing, native position adoption, host lifecycle.
+ * Ownership unchanged; `paintNow` and `commitViewportNow` stay in the model.
+ * Design notes: docs/frontend/components/layout/pianoRoll/panel/usePianoRollScrollKernel.md
  */
 import { useCallback, useEffect } from "react";
 import type { RootState } from "../../../../app/store";

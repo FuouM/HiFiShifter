@@ -1,15 +1,6 @@
 /**
- * 搜索与匹配设置。
- *
- * 【为什么是独立对话框】这份设置同时作用于文件浏览器、快速搜索、快捷键面板与
- * 字体列表 —— 它不属于任何**一个**面板，因此不挂在某个面板的设置页里，而是与
- * 「吸附/网格设置」「时间显示设置」同级的全局设置：选项菜单里一个入口，
- * 打开后是一个小对话框。
- *
- * 【为什么「关闭」与「智能/模糊」共处一个下拉】内部状态确实是两个字段
- * （`translit` 总开关 + `mode` 宽严），但用户脑子里只有「关 / 智能 / 模糊」三档。
- * 合并后：选「关闭」只关总开关、`mode` 原样保留，再打开时回到用户上次的宽严 ——
- * 这比把两件事拆成两个控件更好回答「关闭到底该不该清掉 mode」。
+ * Search and matching settings: a global dialog (not tied to any one panel).
+ * Design notes: docs/frontend/components/layout/SearchSettingsDialog.md
  */
 
 import { useAppDispatch, useAppSelector } from "../../app/hooks";

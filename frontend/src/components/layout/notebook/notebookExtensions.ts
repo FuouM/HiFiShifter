@@ -1,22 +1,7 @@
 /*
- * 记事本的 TipTap 扩展装配。
- *
- * ## 为什么 `html: false`
- *
- * `tiptap-markdown` 的 `html` 开关决定 markdown-it 是否放行裸 HTML。这里关掉
- * 它，理由有三：
- *
- * 1. **可预测**：裸 HTML 会原样显示为文本，用户立刻看到"这段没被解析"，
- *    而不是被悄悄解释成半成品结构；
- * 2. **零 XSS 面**：正文不经过任何 HTML 解释，编辑器的 schema 就是唯一白名单；
- * 3. **往返诚实**：不支持的结构在源码视图里保持原样，富文本视图只呈现它
- *    真正理解的部分 —— 保真度提示（见 `notebookFidelity`）会告诉用户哪里
- *    被规范化了。
- *
- * 代价是**表格**：`tiptap-markdown` 内置的表格序列化在遇到跨行/跨列或多段落
- * 单元格时会退化成裸 HTML 节点标记（`[markdownHTMLNode]`），在 html:false
- * 下等于内容消失。因此这里用 `NotebookTable` 覆盖它，把任意表格都写成 GFM
- * 表格（多段落用 `<br>` 连接，跨行跨列信息丢弃并在保真度提示里说明）。
+ * Assembly of the notebook's TipTap extensions.
+ * `html: false` keeps raw HTML as text; `NotebookTable` overrides table serialisation to always write GFM tables.
+ * Design notes: docs/frontend/components/layout/notebook/notebookExtensions.md
  */
 
 import { Markdown } from "tiptap-markdown";

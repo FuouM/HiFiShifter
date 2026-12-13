@@ -1,19 +1,5 @@
-// 工程库：移动端「打开工程」的入口。
-//
-// 【为什么需要一个新的表面】移动端的「保存 / 打开」此前是**不对称**的：保存
-// 写死到一个固定目录，打开却要用户自己走 SAF 找一个 `.hshp`。用户看不到那个
-// 固定目录，于是「我保存的工程去哪了」与「我该打开哪个文件」两个问题都无法
-// 回答 —— 这不是"难用"，是**模型错了**：手机上的工程不是"一个文件"，是
-// "库里的一个条目"。
-//
-// 【为什么用 `AppDialog` 而不是自绘底部 sheet】模态表面必须走共享壳
-// （`src/ui/interactionCoverage.test.ts` 会拦手写的 `fixed inset-0`）：滚动契约、
-// 焦点陷阱、Esc / 外部点击、安全区让位全部由壳负责，自绘一份必然漏掉其中几条
-// —— 而漏掉的那几条正是"手机上弹窗关不掉 / 被手势条盖住"的来源。
-//
-// 【为什么列表不解析工程内容】20 个几 MB 的 MessagePack 工程逐个解包要 1–2 秒。
-// 名字取文件名、时间取 mtime —— 三个字段全部来自目录元数据（见后端
-// `project_library_entries`），20 个工程在 200ms 内出结果。
+// Project library: the mobile entry for "open project" (an `AppDialog`; list built from directory metadata only).
+// Design notes: docs/frontend/components/layout/ProjectLibrarySheet.md
 import { useCallback, useEffect, useState } from "react";
 
 import { webApi } from "../../services/webviewApi";

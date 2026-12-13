@@ -1,16 +1,7 @@
 /**
- * 参数编辑器**左轴列**（琴键列 / 数值刻度）的滚轮路由。
- *
- * 轴列在滚动容器**之外**，但滚轮语义必须与主画布完全一致：同一个
- * `getParamEditorWheelAction` 判定（keybinding 命中 → 动作），同一套 y 投影
- * （分母是**绘图区**高度 `viewSize.h`，不是轴列高度），同一组上下限
- * （`clampViewport`）。轴列因此**不定义第二种语义**：它只把事件翻译成
- * "水平滚动 / 竖直平移 / 竖直缩放 / 水平缩放（仅拦截）" 四选一。
- *
- * 【为什么从面板模型里搬出来】这段 172 行的 handler 原本夹在自动跟随、试听、
- * 读数三条 effect 之间，但它的输入全部是只读的（视口 ref + 两个 setter + 一个
- * 标脏入口），输出为零——是一段**纯路由**。搬走后，模型里只剩"这四条 effect 的
- * 调用点"，而轴列的滚轮语义第一次可以单独读完。
+ * Wheel routing for the parameter editor's left axis column.
+ * Same action decision, y projection and limits as the main canvas; no second semantics.
+ * Design notes: docs/frontend/components/layout/pianoRoll/panel/usePianoRollAxisWheel.md
  */
 import { useEffect } from "react";
 import { isModifierActive, isNoneBinding } from "../../../../features/keybindings/keybindingsSlice";

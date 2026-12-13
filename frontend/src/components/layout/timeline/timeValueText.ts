@@ -1,32 +1,7 @@
 /**
- * timeValueText — 时间量 Tooltip 的**主/副单位**组合。
- *
- * ## 为什么单独成模块
- *
- * 时间轴上"把某个时间量按用户的主/副时间单位显示"这件事，此前在四个地方各写了一遍：
- *
- * - `timeFormat.formatFadeLengthTooltip`（淡化长度）
- * - `TempoMapRulerRow` 的纯文本版与富内容版（逐字重复）
- * - `TimeRuler` 的 Tempo Map 变化点提示
- *
- * 判据 `副单位 !== "none" && 副单位 !== 主单位` 与 `{主} / {副}` 的拼接散落各处，
- * 每新增一个"显示时间量"的 UI 就要再抄一次 —— 本模块是这一层的唯一落点。
- *
- * ## 两种时间量的口径**不同**，不得抹平
- *
- * | | 时长（零基点） | 时刻（绝对位置） |
- * |---|---|---|
- * | 例 | 淡化长度、**吸附偏移** | 播放头、Tempo Map 变化点、**吸附偏移的位置** |
- * | 函数 | {@link formatDurationText} → `formatDurationUnit` | {@link formatPositionText} → `formatCursorUnit` |
- * | Tempo Map | **不感知** | **感知** |
- *
- * - 时长**不该**做 Tempo Map 分段积分：时长的音乐学定义依赖它所在的起点，而相对
- *   时长 UI 一律按工程全局 BPM 静态折算（见 `formatDurationUnit` 的论证）。
- *   因此 {@link formatDurationText} 的签名里**根本没有** `tempoMap` —— 从类型上
- *   断掉"顺手把绝对位置当长度显示"这一类误用。
- * - 时刻**必须**感知 Tempo Map，否则与标尺 / 光标显示对不上。
- *
- * @see TimeValueFormatContext
+ * timeValueText: primary/secondary unit combination for time-quantity tooltips.
+ * Rule: durations (zero-based, tempo-map unaware) and positions (absolute, tempo-map aware) use different formatters and must not be merged.
+ * Design notes: docs/frontend/components/layout/timeline/timeValueText.md
  */
 import { formatCursorUnit, formatDurationUnit } from "./timeFormat";
 import type { FadeLengthFormatContext, TimeUnit } from "./timeFormat";

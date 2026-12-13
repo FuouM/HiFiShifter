@@ -1,25 +1,7 @@
 /**
- * 时间线统一刻度源（网格线与标尺刻度的唯一来源）。
- *
- * 【主要内容】按当前投影生成可见范围内的刻度序列，每个刻度同时携带：时间、
- * 内容坐标 x、是否小节起点、是否作为强网格线、是否显示标签、主/副标签文本。
- *
- * 【作用】消除网格与标尺"各自算一套"的错位。历史问题是两者用不同的步长选择
- * 入口，且分属不同坐标系：
- * - 网格走 `resolveGridLineSamplingPlan`（beat 域，按 pxPerBeat 推算步长），
- *   Tempo Map 下另有 `buildTempoGridLineXsForViewport` 一条路径；
- * - 标尺走 `buildRulerTicks`（时间域，按 sec 生成，`sec * pxPerSec` 定位）。
- * Tempo Map 下 beat 与像素不再是线性关系，两条路径必然分叉。
- *
- * 现在两者消费同一份 tick：网格画出全部刻度，标尺只渲染其中标记了
- * `showLabel` 的部分。标尺刻度因此天然是网格线的子集，不可能错位。
- *
- * 【与其他模块的关系】
- * - 上游：`useTimelineState` 在渲染期生成，供 `TimeRuler` 与 `BackgroundGrid`
- *   同时使用；参数编辑器在接入 axis 后复用同一函数（P3）。
- * - 复用：`buildTempoGridLines()` 负责逐段生成（Tempo Map 与均匀网格都支持），
- *   `selectUniformGridStepBeats` / `selectRulerStep` 负责步长选择。
- * - 依赖：`timelineAxis.ts` 提供内容坐标投影。
+ * Unified timeline tick source: the only origin of grid lines and ruler ticks.
+ * Rule: grid and ruler consume the same ticks; ruler ticks are a subset of the grid (`showLabel`).
+ * Design notes: docs/frontend/components/layout/timeline/runtime/buildTimelineTicks.md
  */
 
 import type { GridSize } from "../../../../features/session/sessionTypes.ts";

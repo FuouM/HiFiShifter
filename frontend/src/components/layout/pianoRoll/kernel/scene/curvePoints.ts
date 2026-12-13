@@ -1,37 +1,7 @@
 /**
- * 参数编辑器内核 · 曲线采样点投影（纯函数）
- *
- * 【主要内容】
- * 把一条参数曲线的**采样值序列**投影为视口坐标点序列，复刻 `render.ts` 的
- * `drawCurveTimed` 循环语义：帧 → 秒 → 视口 x，以及值 → 视口 y（pitch 曲线带
- * `+0.5` 半音偏移）。
- *
- * 【作用】
- * 阶段 3 把曲线搬上 GL 后，几何构建需要"先得到点序列"这一步。把它抽成纯函数
- * 有两个好处：一是可在 node 环境完整单测（GL 与 Canvas2D 两条路径共用同一份投影，
- * 杜绝分叉）；二是让"只返回可见点"这个契约显式化——它直接决定虚线相位是否正确
- * （见下）。
- *
- * 【为什么必须只返回**可见**点（而不是整条曲线）】
- * 采样点数可能上万（实测最小缩放下视口覆盖 466 秒），每帧把整条曲线投影成
- * 顶点是纯粹的浪费；只投影可见段是性能契约，与虚线相位无关。
- *
- * 【虚线相位锚在**数据**上，不锚在视口上】
- * 返回值额外带一个 `dashPhasePx`：曲线起点到首个可见点的**真实弧长**（相邻
- * 采样点的欧氏距离之和，含纵向走势）。调用方把它作为弧长累加的初值，于是
- * `mod(along + phase, period)` 的零点始终落在曲线自身起点上 —— 横向滚动时
- * 相位与 `along` 同步变化、其和不变，虚线在屏幕上是"跟着内容移动"，而不是
- * 原地重排。
- *
- * 历史契约恰好相反：早期要求"弧长从索引 0（首个可见点）开始累加"，理由是
- * 与 Canvas2D 的 `lineDashOffset = 0` 对齐。那其实是把 Canvas2D 的缺陷当成了
- * 目标 —— 相位从视口左缘重启，滚动时虚线就会"蠕动"。现在 GL 路径按数据锚定，
- * Canvas2D 路径经 `lineDashOffset` 做同样的补偿，两条路径观感一致。
- *
- * 【与其他模块的关系】
- * - 上游：面板提供的曲线采样值 + `TimelineAxis` + `valueToY`。
- * - 下游：`renderKernel/gl/polylineGeometry`（点 → 三角形）。
- * - 独立性：纯函数，不依赖 DOM / WebGL / React。
+ * Parameter-editor kernel: projects a curve's sample values into viewport-coordinate points (pure).
+ * Returns only visible points plus `dashPhasePx`, anchored on the data, not the viewport.
+ * Design notes: docs/frontend/components/layout/pianoRoll/kernel/scene/curvePoints.md
  */
 
 import {

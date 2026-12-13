@@ -1,29 +1,7 @@
 /**
- * paramClipboardMapping.ts — 参数线剪贴板的载荷格式与「剪贴板 → 目标选区」映射。
- *
- * 为什么剪贴板要带偏移
- * --------------------
- * 多选区复制时，被复制的是**若干互不相连的段**（如 0~1s、2~3s）。若像旧实现
- * 那样只存一维 `values[]`，1~2s 的断层信息就丢失了 —— 粘贴时会把两段首尾
- * 相接压成 0~2s。因此载荷升级为 `segments: [{startFrame, values}]`，
- * `startFrame` 是**相对复制起点**的帧偏移，断层以偏移空洞的形式被完整保留。
- *
- * 唯一的映射规则（预览 / 粘贴 / 剪切后映射共用，见 mapClipboardToTargetRanges）
- * ---------------------------------------------------------------------------
- * 设目标选区（多段）的帧区间集合为 T，O = T 中第一段的起点帧（**选区整体
- * 起点**，不是每段各自起点）；剪贴板第 j 段占据偏移区间 C_j。
- * 对每个目标帧 f ∈ T，令 off = f − O：
- *   - off 落在某个 C_j 内 → 该帧写入 values[off − C_j.startFrame]；
- *   - 否则（落在剪贴板空洞里，或超出剪贴板范围）→ **不写**。
- *
- * 这条规则同时满足需求里的两个方向：
- *   - 复制 0~1s、2~3s → 目标 0~3s：只写 0~1s 与 2~3s，1~2s 保持原值（不合并）；
- *   - 复制 0~3s → 目标 0~1s、2~3s：第一段取剪贴板开头 1s，第二段取剪贴板
- *     最后 1s（因为该段相对选区起点偏移 2s），1~2s 既无预览也无写入。
- * 单段 ↔ 单段时退化为改造前的行为（对齐到选区起点 + 超出选区长度即截断）。
- *
- * 帧率不做重采样（与改造前一致）：帧号即写入位置的下标，`framePeriodMs` 只
- * 用于诊断与预览的时长换算。
+ * Payload format of the param-line clipboard and the "clipboard → target selection" mapping.
+ * One mapping rule shared by preview / paste / post-cut mapping.
+ * Design notes: docs/frontend/components/layout/pianoRoll/paramClipboardMapping.md
  */
 
 import type { ParamName } from "./types";

@@ -1,30 +1,7 @@
 /**
- * 时间轴渲染内核 · React 外壳
- *
- * 【主要内容】
- * 承载新内核的 React 外壳：提供容器 / 画布 / 自绘滚动条 DOM，把 session 数据与
- * 键位绑定以「镜像 ref」形式喂给命令式宿主（`createTimelineKernelHost`），并把
- * 标尺 / 轨道头 / 播放头等**保留为 DOM** 的外部元素交给宿主在 rAF 内同步。
- * 播放头位置另以实时 getter（`getPlayheadSec`）注入宿主：镜像滞后一次提交，
- * 只有 getter 读得到当帧真值（见 `readPlayheadSec`）。
- *
- * 【作用】
- * React 只做三件事：提供 DOM、提供低频数据、接收低频回调（行高 / 缩放 / 场景标脏）；
- * 高频滚动、渲染、DOM 同步全部由宿主在 rAF 内完成，不经 React。
- * 宿主句柄经 `hostRef` 外泄给面板，供播放头桥接每帧请求重绘
- * （`invalidatePlayhead`：镜像变化不会自动标脏）。
- *
- * 【与其他模块的关系】
- * - 上游：`TimelinePanel` 在开关开启时渲染本组件（替换旧轨道区）。
- * - 下游：`host/timelineKernelHost` 持有全部 GL 与输入资源。
- * - 数据：`useAppSelector` 读 session（tracks / clips / 网格参数 / 主题）与
- *   keybindings（滚轮手势语义）。
- *
- * 【边界（为什么标尺与轨道头不是自绘）】
- * 标尺（含 Tempo Map 行）与左侧轨道头是重交互、低频变化的 DOM 子树：搬进 canvas
- * 等于重写 Tempo 旗帜拖拽、内联编辑、右键菜单与电平表。这里只把「跟随视口」的部分
- * 收敛为每帧一次 transform / scrollTop 写入——成本与图层数无关，且视觉天然与旧实现
- * 一致。轨道区（网格 / clip / 波形 / 交互）才是滚动性能的瓶颈所在，由内核自绘。
+ * Timeline render kernel · React shell: provides DOM (container / canvas / custom scrollbar) and mirror refs to the imperative host.
+ * Rule: React only supplies DOM, low-frequency data and low-frequency callbacks; scrolling, rendering and DOM sync run in rAF in the host.
+ * Design notes: docs/frontend/components/layout/timeline/kernel/TimelineKernelView.md
  */
 
 import React from "react";

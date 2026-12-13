@@ -1,15 +1,7 @@
 /**
- * 时间显示菜单项：**主/副单位 + 读数位置 + 复制光标时间 + 显示设置**。
- *
- * 【为什么抽成一份】标尺右键菜单与播放光标时间读数的右键菜单要给的正是同一组
- * 设置。各写一遍的下场是"两处都能改单位，但只有一处会把结果持久化"，或者两处的
- * 勾选态对不上 —— 用户看到的两个入口描述的不是同一件事。这里只有一个构建函数：
- * 纯函数 [buildTimeContextMenuItems] 负责形状，hook [useTimeContextMenuItems] 负责
- * 接线（读 Redux、写回并持久化）。
- *
- * 【为什么标尺的"速度映射"那一组不在这里】那组项是**在标尺上按坐标**成立的
- * （点在哪、命中哪个变化点），读数没有坐标可用；把它塞进共享构建器只会让每个
- * 调用点都要伪造一个 `clickedSec`。共享的是"时间显示"这一组，不是整张菜单。
+ * Time display menu items: primary/secondary unit + readout position + copy cursor time + display settings.
+ * Rule: one shared builder (pure `buildTimeContextMenuItems` + wiring hook `useTimeContextMenuItems`) for the ruler menu and the cursor-time readout menu.
+ * Design notes: docs/frontend/components/layout/timeline/timeContextMenu.md
  */
 import { useCallback, useMemo } from "react";
 import { shallowEqual } from "react-redux";

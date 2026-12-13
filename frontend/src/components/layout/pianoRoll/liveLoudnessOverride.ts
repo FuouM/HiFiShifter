@@ -1,32 +1,7 @@
 /**
- * 绘制中的 live 覆盖 → 波形幅度映射可消费的「响度曲线视图」。
- *
- * ## 为什么需要单独一个模块
- *
- * 参数编辑器波形的幅度映射是**延迟取值**的：几何层在为每一列构建包络时会反复
- * 询问当前 live 覆盖（编辑中的音量 / 动态曲线）。列内增益切片把询问次数提到
- * 每列最多 32 次 —— 2112 列的典型窗口下，**一次几何重建约 6.8 万次**。
- *
- * 天真的实现（每次询问都重新投影、再新建一个视图对象）在这条路径上要花掉
- * ~26ms/帧，正是用户报告的「编辑音量/动态时卡顿」的根因。本模块把它收敛为：
- *
- * - **投影按 (覆盖对象, 窗口, 缓冲版本) 缓存**：三者都没变时直接返回上一次的数组
- *   （`projectLiveEdit` 内部已按同样口径缓存，这里再比一次**数组身份**即可，
- *   零分配、零字符串操作）；
- * - **视图对象复用**：稳态下每次询问只做几次身份比较；
- * - **视图持有投影数组本身**，因此缓冲的原地更新对采样**立即可见** —— 波形不会停在
- *   拖动起点。
- *
- * ## 语义
- *
- * 投影数组与**当前参数窗口**对齐（起点与步长取自窗口），而映射要按绝对帧采样，故两者
- * 都必须解析出来。编辑结束后本视图返回 null，调用方回退到整工程快照曲线。
- *
- * ## 与其他模块的关系
- * - 参数归属规则（volume 字面量、dyn 的历史别名）收口在 `useLoudnessCurves`
- *   （`liveOverrideParamMatches`），本模块只负责"按身份缓存 + 惰性失效"。
- * - 投影本身收口在 `strokeBuffer`（绝对帧缓冲），本模块不碰坐标换算。
- * - 消费方：`PianoRollPanel.readLiveOverrideFor` → `makeLoudnessAmplitudeMap`。
+ * Turns the in-progress live override into a loudness-curve view consumable by the waveform amplitude map.
+ * Caches projection by (override, window, buffer version) identity; zero allocation in steady state.
+ * Design notes: docs/frontend/components/layout/pianoRoll/liveLoudnessOverride.md
  */
 
 import type { LoudnessLiveCurve } from "./PianoRollWaveformSurface";

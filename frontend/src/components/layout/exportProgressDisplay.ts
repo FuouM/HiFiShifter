@@ -1,20 +1,6 @@
 /**
- * 导出进度条的显示推进（纯函数 + 常量）
- *
- * 【为什么单独成模块】显示推进的正确性此前依赖"事件节奏"：缓动计时器建在一个依赖
- * 事件派生值的 effect 里，事件一密（后端节流后约 50ms 一次）计时器就被反复重建，
- * 180ms 的周期永远够不到，显示值因而冻结。把推进规则抽成纯函数后：计时器只负责
- * **按固定节拍**调用它，规则本身可单测，也不再与事件频率耦合。
- *
- * 【两条保证】
- * 1. **正确性优先**：只要拿到过真实进度，显示值就单调跟随它（事件到达时立即推进，
- *    计时器只做事件之间的插值）；即便计时器因任何原因停摆，显示也不会偏离真实进度。
- * 2. **单调不减**：显示值永不回退（进度回退在导出语义里没有意义，回退会造成视觉抖动）。
- *
- * 【与其他模块的关系】
- * - 上游：`ExportAudioDialog` 的事件回调写入目标值（ref），计时器按
- *   {@link DISPLAY_TICK_MS} 调用 {@link nextDisplayProgress}。
- * - 独立性：纯函数，不依赖 DOM / React，可直接单测。
+ * Display advance of the export progress bar (pure functions + constants); never goes backwards, always follows real progress.
+ * Design notes: docs/frontend/components/layout/exportProgressDisplay.md
  */
 
 /** 显示推进节拍（毫秒）。≈8Hz：视觉足够平滑，且与后端约 50ms 的上报节流不同频。 */

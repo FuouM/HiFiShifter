@@ -1,35 +1,7 @@
 /**
- * createNewTrackForDrop.ts — 拖到轨道区下方「新建轨道并落库」的共享编排。
- *
- * 【主要内容】
- * 两条建轨路径的共享编排：
- * 1. `createNewTrackForKernelDrop`：新建一条轨道 → 把待落库的 clip 移到该轨 →
- *    选中新轨（服务 **move** 路径：拖到全部轨道之下）。
- * 2. `createTrackIdsForDrop`：只新建 `count` 条**空**轨道并返回其 id（服务 **copy**
- *    路径：副本位置随后由 `duplicate_clips_bulk` 决定，建轨本身不能搬动原 clip）。
- *
- * 【作用】
- * 旧实现把这段逻辑内联在 `useClipDrag` 的 `createNewTrackForDrop` /
- * `createNewTracksForDrop` 里（依赖该 hook 的事件闭包），内核的手势拿不到那些
- * 闭包。若在内核侧重写一遍，就会出现**两份建轨语义**——本工程已因同类重复吃过
- * 亏（`copyClipsFromDrag` 的抽取原因与此完全相同）。
- *
- * 【与其他模块的关系】
- * - 上游：`TimelinePanel` 的内核拖拽提交分支（`targetTrackId === NEW_TRACK_SENTINEL`）
- *   与 `copyClipsFromDrag` 注入的 `createNewTrack(s)ForDrop` 依赖。
- * - 复用：`addTrackRemote`（后端建轨）与 `moveClipsRemote` / `moveClipRemote`
- *   （批量 / 单条移动），落库语义与旧实现一致。
- * - 独立性：不依赖 React 状态，依赖以参数注入，便于调用方复用其 `sessionRef`。
- *
- * 【设计约束】
- * 1. **建轨失败必须回滚**：先把 clip 还原到原轨 / 原起点（乐观位置已在预览期被
- *    改写成哨兵轨），否则 Redux 会停在一个不存在的哨兵轨道上——表现为 clip
- *    从画面上消失（画在最后一行下方，滚不到也点不到）。回滚用同步的乐观 reducer，
- *    不用异步 thunk。
- * 2. 新轨 id 从后端回包里**按差集**解析，而不是取"最后一条轨道"——并发建轨或
- *    后端返回顺序变化时，取末条会拿到别人的轨道。
- * 3. copy 路径**不得**复用 `createNewTrackForKernelDrop`：后者会把原 clip 移到新轨，
- *    与随后的复制叠加，等于把原 clip 搬走（详见 `createTrackIdsForDrop` 注释）。
+ * createNewTrackForDrop.ts: shared orchestration for "drag below the track area to create a new track and commit".
+ * Rule: creation failure must roll back; resolve the new track id by set difference; the copy path must not reuse the move path.
+ * Design notes: docs/frontend/components/layout/timeline/hooks/createNewTrackForDrop.md
  */
 
 import type React from "react";

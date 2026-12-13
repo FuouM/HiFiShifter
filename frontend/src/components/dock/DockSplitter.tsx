@@ -1,15 +1,6 @@
 /*
- * 分隔条：把指针位移换算成"两侧目标尺寸"，交给 `DockSplit` 落样式。
- *
- * 【为什么样式不由这里写】拖拽期间的直写样式必须与 React 最终写入的样式**完全
- * 一致**，否则 React 的差异更新（只写变化过的属性）会与直写打架：曾经在松手时
- * `style.flex = ""` 清空行内样式，被清掉的 `flex-basis` 落回 `auto`，而 React 只
- * 重写 `flexGrow`，最终成了 `flex: <ratio> 1 auto` —— 不是按比例分配，分界线
- * 因此"拖了却没正确生效"。样式规则（含 `paneStyle`）属于 `DockSplit`，所以由它
- * 负责写，这里只报告目标尺寸。
- *
- * 【为什么拖动期间只改 DOM】与仓库既有的时间轴/参数编辑器分隔条同一策略：每帧
- * 走 React 会让整个停靠树重渲染。尺寸在松手时才进 Redux。
+ * Splitter: converts pointer displacement into target sizes for both sides and hands them to `DockSplit`, which writes the styles.
+ * Design notes: docs/frontend/components/dock/DockSplitter.md
  */
 
 import { useCallback, useRef, useState } from "react";

@@ -1,25 +1,7 @@
 /*
- * HiFiShifter 剪贴板暂存块的 Markdown 表示。
- *
- * 正文里长这样：
- *
- * ```hifi-clip
- * id: 7c1e9a4b2d
- * kind: clips
- * title: 副歌 A
- * source: 我的歌
- * clips: 3
- * tracks: 1
- * duration: 4.820
- * captured: 2026-09-23T10:04:11Z
- * ```
- *
- * 【为什么用围栏而不是自定义语法】围栏是标准 Markdown，任何别的编辑器打开
- * 这篇笔记都会把它显示成一个代码块 —— 内容不会丢、不会把文档搞乱。载荷
- * 字节本身存在工程附件表里（正文只放引用），所以这里非常轻。
- *
- * 本文件是纯字符串编解码（无 DOM、无 TipTap），可被 vitest 直接测试；
- * 节点扩展、markdown-it 渲染规则都复用它。
+ * Markdown representation of a HiFiShifter clipboard staging block (a `hifi-clip` fence).
+ * Pure string codec; the payload bytes live in the project attachment table.
+ * Design notes: docs/frontend/components/layout/notebook/hifiClipBlock.md
  */
 
 import { pluralOutsideReact, translateOutsideReact } from "../../../i18n/I18nProvider";

@@ -1,15 +1,7 @@
 /**
- * 时间轴 Clip header 的可视布局。
- *
- * 【重叠语义】同轨重叠时，后一个 Clip 的 header 显示在重叠区上方；前一个
- * Clip 只在它未被覆盖的宽度里排版。前者的名称与右侧 dB / 倍率信息必须整体
- * 向左移动并截断，不能伸进重叠区被后一个块面盖住。
- *
- * 【为什么需要纯函数】绘制端、命中端与行内编辑定位都用这一份结果。三处各自
- * 计算边界，迟早会出现“文字左移了，但点击区还在原处”的漂移。
- *
- * 【坐标系】所有值都是 clip 内相对坐标。`trailingOverlapPx` 从右缘向左量；
- * 返回的 `visibleRightPx` 是第一个被后序 Clip 覆盖的 x。
+ * Visual layout of the timeline Clip header.
+ * Rule: one pure function shared by drawing, hit testing and inline-edit positioning; text must stop at the first x covered by a later clip.
+ * Design notes: docs/frontend/components/layout/timeline/kernel/interaction/clipHeaderLayout.md
  */
 
 export interface ClipHeaderLayoutArgs {

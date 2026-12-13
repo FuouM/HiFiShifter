@@ -1,16 +1,7 @@
 /*
- * 面板（容器窗体）的派生属性。
- *
- * 【为什么面板不注册进 `panelRegistry`】注册表的每一项都带组件与静态声明
- * （`detachable` 等），而面板恰恰在这两点上都是**派生**的：它渲染的不是组件
- * 而是自己的树，能否拆独立窗口取决于全体子窗体。把它塞进注册表就得给注册表
- * 加"动态字段"，让最简单的扩展点背上布局相关的复杂性。于是面板走保留 id
- * （`DOCK_PANEL_FORM`）+ 本模块派生的路径；`synthesizePanelDefinition` 把
- * 派生结果包成一份普通的 `PanelDefinition`，供既有的消费方（浮动标题栏、
- * 独立窗口命令）零改动地使用。
- *
- * 全部是纯函数：输入布局 → 输出判定。没有 Redux、没有 DOM、没有 React，
- * 与 `dockTree` 同一套可单测纪律。
+ * Derived properties of a panel (container form).
+ * Pure functions: layout in, verdict out; no Redux, DOM or React.
+ * Design notes: docs/frontend/features/dock/dockPanel.md
  */
 
 import type { MessageKey } from "../../i18n/messages";

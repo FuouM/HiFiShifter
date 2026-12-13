@@ -1,26 +1,7 @@
 /*
- * 「点选即执行」的选项列表。
- *
- * 【它解决的问题】三处手写了同一个形态：导入文件的模式选择、多音轨媒体的音轨
- * 选择、外观设置的主题选择。三处都是"一列可点的卡片、点下去直接执行"，也都各自
- * 写了一遍同样的 class（`w-full text-left px-3 py-2 rounded-lg border
- * hover:bg-qt-hover`），以及各自漏掉同样的键盘契约 —— 前两处连 Esc 都没有，
- * 更不用说方向键。
- *
- * 【与 `AppSelect` 的分工】这是本原语存在的前提，不是重复建设：
- *   - `AppSelect`：**先选后确认**。值先落到控件上，由对话框页脚的按钮提交。
- *     适合表单字段（"导出格式"）。
- *   - `AppChoiceList`：**点选即执行**。不落值，选中立刻触发回调。
- *     适合"你要怎么做"这类一次性的分岔（"按时间铺开 / 按轨道铺开 / 作为 Take"）。
- *
- * 把"点选即执行"塞进 `AppSelect` 会让用户以为还要再按一次确定；反过来把表单字段
- * 做成 `AppChoiceList` 会让用户以为选了就生效。两者不可互相替代。
- *
- * 【键盘】复用 `useMenuKeyboard`：方向键循环、Home/End 到两端、Enter/Space 由真实
- * `<button>` 原生处理、焦点在输入框时不抢键。`role="menu"` + `role="menuitem"` 是
- * 诚实的语义 —— 每一项都是一个**动作**，而且选完不会留下"选中态"（`listbox` 的
- * `aria-selected` 在这里会撒谎）。这个角色也让全局快捷键分发器自动让出方向键
- * （见 `useKeybindings` 的复合控件让路规则）。
+ * "Click to execute" option list primitive (`AppChoiceList`), as opposed to `AppSelect`'s select-then-confirm.
+ * Reuses `useMenuKeyboard`; `role="menu"` + `menuitem`.
+ * Design notes: docs/frontend/ui/ChoiceList.md
  */
 import { useRef } from "react";
 import type { ReactNode } from "react";

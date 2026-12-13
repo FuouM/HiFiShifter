@@ -1,17 +1,7 @@
 /**
- * 下拉选择原语 —— ComboBox 的**唯一**实现。
- *
- * 【它内建了什么】审查发现 65 个 Radix `Select.Root` 里只有 36 个接了滚轮
- * （55%），另外 29 个（录音设置 7 个、记事本设置 10 个、渲染缓存 4 个、
- * 吸附设置 3 个…）**完全没接**。原因是滚轮不是 `Select` 自带能力，而要每个
- * 调用点自己写 `onWheel` 并自己找 options 列表 —— 忘掉是常态。
- *
- * 本组件把滚轮内建：调用方给出 `options`，滚轮换项自动生效，且用
- * `useNonPassiveWheel` 保证不会连带滚动祖先容器。
- *
- * 【为什么 options 用数组而不是 children】滚轮换项需要知道"下一个选项是什么"，
- * 而 children 是 React 节点树，拿不到有序的值列表。`options` 同时承担渲染与
- * 换项两件事，因此二者不可能不一致。
+ * Dropdown select primitive: the only ComboBox implementation, with built-in wheel item switching.
+ * `options` is an array so wheel switching and rendering cannot disagree.
+ * Design notes: docs/frontend/ui/Select.md
  */
 import { Select } from "@radix-ui/themes";
 import type { ReactNode } from "react";

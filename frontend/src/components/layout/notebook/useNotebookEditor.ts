@@ -1,31 +1,7 @@
 /*
- * 记事本编辑器内核的挂载与同步。
- *
- * ## 数据流（单向，无双份状态）
- *
- * ```
- * 用户输入 → TipTap 事务 → 序列化 Markdown
- *          ├─ dispatch(setProjectNotesMarkdown)   // Redux 立即更新（保存路径读它）
- *          └─ debounce → webApi.setProjectNotes   // 后端登记为一步可撤销操作
- *
- * 外来更新（工程加载 / 应用级撤销重做）→ 与"上次自己发出的值"不同才
- * replaceDocumentWithoutHistory()：一条带 `preventUpdate` + `addToHistory:
- * false` 的事务整体替换（见函数注释），避免打字过程中被自己回写打断，也避免
- * 外来更新混进编辑器的撤销栈。
- * ```
- *
- * ## 撤销
- *
- * 编辑器内 Ctrl+Z 先走 ProseMirror 自己的历史（细粒度、保留光标位置）；
- * 历史耗尽才回落到应用级撤销（跨过整步"编辑记事本"）。这样两个栈的语义是
- * 明确的"先细后粗"，而不是互相打架。
- *
- * ## 与后端历史的衔接
- *
- * 后端把连续的记事本写入**结构性合并**成一步（无论打字多久）。切模式、
- * 失焦、关闭面板、编辑停顿超过 `historySplitIdleMs` 时调用
- * `seal_project_notes_history`，让下一步另起 —— 这是"这一节到此为止"的
- * 显式信号，而不是靠猜。
+ * Mounts and syncs the notebook editor kernel (TipTap ↔ Redux ↔ backend).
+ * Data flow is one-way; external updates replace the document without history.
+ * Design notes: docs/frontend/components/layout/notebook/useNotebookEditor.md
  */
 
 import { Extension, createNodeFromContent, type Editor } from "@tiptap/core";

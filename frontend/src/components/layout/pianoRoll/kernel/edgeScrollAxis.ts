@@ -1,28 +1,7 @@
 /**
- * 参数编辑器内核 · 边缘自动滚屏的轴抽象。
- *
- * 【主要内容】
- * 1. `EdgeScrollAxis`：一个轴只需要回答「带内比例 + 本帧时长 → 本帧位移」；
- * 2. `EdgeScrollAxisPolicy`：带宽 / 比例上限 / 软启动指数；
- * 3. `resolveEdgeScrollRatio`：指针位置 → 带内比例的**唯一**几何（转发
- *    `shared/edgeAutoScroll` 的实现，几何本身只有一份）；
- * 4. `createHorizontalEdgeScrollAxis`：水平轴（像素域）的标准实现。
- *
- * 【为什么把单位交给轴】
- * 水平轴的单位是 CSS px（`scrollLeft`），竖直轴的单位是**参数值**（值域中心）。
- * 旧实现要求两个轴都先换算成 px，于是值轴被迫借道 1600px 的 `scrollTop` 代理域，
- * 单帧步长在「值」这个单位上完全没有上限 —— 一次卡顿帧能跨过好几个像素对应的
- * 参数值，放大后甚至跨过 0.4 个半音。轴自己持有单位之后，驱动不需要知道任何换算，
- * 值轴也能直接表达「这一帧最多走 0.0015 个视口」。
- *
- * 【它不做什么】
- * - 不排帧、不读时钟（那是 `edgeScrollDriver` 的事）；
- * - 不碰 React state、不认识工具与参数块；
- * - 不决定「滚了之后要重算什么」（调用方通过 `onScrolled` 决定）。
- *
- * 【违反边界的症状】
- * 若某个轴又开始返回「像素」而不是自己的单位，症状是：缩放后滚动手感随缩放变化
- * （值域越窄滚得越快），或者「指针停在边缘不动，视图却在几帧后突然跳一段」。
+ * Parameter-editor kernel: axis abstraction for edge auto-scroll.
+ * Each axis owns its unit: ratio in band + frame time → frame displacement.
+ * Design notes: docs/frontend/components/layout/pianoRoll/kernel/edgeScrollAxis.md
  */
 import {
     EDGE_SCROLL_BAND_PX,

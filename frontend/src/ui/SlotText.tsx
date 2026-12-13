@@ -1,16 +1,7 @@
 /**
- * 固定槽位读数 —— 会让数字逐帧变化的文本必须用它，而不是自然宽度。
- *
- * 【它解决什么】时间、捕获计时、录音倒计时这类读数每多一位数字，整段文本就变宽；
- * 放在 shrink-0 的工具栏组里时，组宽随内容变化，后续所有控件一起移动。人眼把这读成
- * "整个菜单在抖"，而不是"数字变长了"。
- *
- * 【做法】把连续数字拆成等宽槽位，并用一段**隐藏的预留文本**按真实字体量出最长宽度；
- * 容器始终按最长文本占位。数字只在槽位里变化，非数字字符（小数点、冒号、负号、单位）
- * 保持自然宽度，因此 "12.3s" 与 "9.9s" 的总宽完全相同。
- *
- * 【为什么不用 tabular-nums 就够了】等宽数字只让每个数字等宽，不会为"未来可能出现的
- * 位数"预留空间；1 位变 2 位仍然会让容器变宽。槽位 + reserveText 才真正把宽度钉死。
+ * Fixed-slot readout: text whose digits change every frame must use it instead of natural width.
+ * Digits go in equal-width slots and a hidden reserve text pins the container to the longest width.
+ * Design notes: docs/frontend/ui/SlotText.md
  */
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 

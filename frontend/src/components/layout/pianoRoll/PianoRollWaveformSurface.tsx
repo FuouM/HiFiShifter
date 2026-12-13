@@ -1,17 +1,7 @@
 /**
- * 参数编辑器（Piano Roll）波形面适配层。
- *
- * 【主要内容】把 clip 峰值条目组装成单行 `WaveformSceneRow[]`，并把参数编辑器
- * 的水平缩放 / 滚动位置包装成 `TimelineAxis` 交给共享的 `WaveformSurface`。
- *
- * 【作用】参数编辑器与时间线共用同一块波形面，本组件只负责「单波形带」这一
- * 布局差异与坐标投影的构造。
- *
- * 【与其他模块的关系】
- * - 上游：`PianoRollPanel` 传入 clip 峰值、宽度与 scrollLeft / pxPerSec。
- * - 横向：视口实时同步走 `pianoRollViewportBus`；时间↔像素换算一律由
- *   `timelineAxis.ts` 提供。
- * - 下游：`waveform/WaveformSurface`。
+ * Waveform-surface adapter of the parameter editor (Piano Roll).
+ * Builds single-row `WaveformSceneRow[]` and wraps zoom / scroll into a `TimelineAxis` for the shared `WaveformSurface`.
+ * Design notes: docs/frontend/components/layout/pianoRoll/PianoRollWaveformSurface.md
  */
 
 import React from "react";

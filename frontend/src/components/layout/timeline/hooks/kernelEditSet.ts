@@ -1,36 +1,7 @@
 /**
- * 内核编辑手势 · 参与集合解析（纯函数）
- *
- * 【主要内容】
- * 把「内核回调给出的锚点 clip + 面板的多选集合 + 编组状态」解析成本次编辑
- * **实际作用于哪些 clip**，并把「锚点位移」换算成每个参与者的绝对几何。
- *
- * 【作用】
- * 旧实现的拖拽 / 裁切 / 淡变都由 `useClipDrag`、`useEditDrag` 在 DOM 事件里
- * 就地展开参与集合（多选集合 + 编组展开），因此一次手势会同时移动整组。内核
- * 的手势只回调**锚点 clip** 的位移，若不在这里展开，就会出现
- * 「选中多个 clip 却只移动了一个」「同组 clip 不联动」——属于数据语义错误，
- * 不只是缺视觉。
- *
- * 【与其他模块的关系】
- * - 上游：`TimelinePanel` 的内核手势回调（拖拽 / 裁切 / 淡变 / snap offset）。
- * - 依赖：`./useGroupExpansion` 的编组展开（与旧实现同一份实现，避免规则分叉）。
- * - 独立性：无 React / DOM / Redux 依赖，可直接单测。
- *
- * 【与旧实现的规则对齐（逐条）】
- * 1. 参与集合的起点：命中 clip **在多选集合内**时用整个多选集合，否则只有它自己
- *    （旧实现 `useClipDrag` 同源）。
- * 2. 编组展开：`ignoreGrouping`（全局「忽略编组」）为真时不展开；被禁用联动的组
- *    （`disabledGroupIds`）也不展开。**淡变 / 增益手势刻意不展开编组**
- *    （旧实现 `useEditDrag` 的 `supportsGroupExpansion` 明确排除 fade_in /
- *    fade_out / gain），由调用方的 `expandGroups` 决定。
- * 3. 水平钳制：起点不早于 0（`Math.max(0, …)`）。
- * 4. 跨轨：先按**选区最上/最下两条轨道**算出整组可用的轨道偏移区间
- *    （`computeTrackMoveBounds`，与旧实现同一份实现），把**整组共用的那个偏移量**
- *    钳进区间，再逐个参与者套用——每个参与者按各自的初始轨道序号 + 同一偏移量
- *    移动。**不是**逐参与者各自钳到 `[0, 轨道数 − 1]`：那样在轨道列表两端的
- *    越界量对每个成员不同，成员会先被挤到同一轨，整组的相对轨道布局被压扁
- *    （旧实现靠"整组一个偏移量"保持布局）。
+ * Kernel edit gestures · participant-set resolution (pure function).
+ * Rule: expand anchor clip + multi-selection + groups into the real edit set; apply ONE shared track offset clamped by the selection's top/bottom tracks.
+ * Design notes: docs/frontend/components/layout/timeline/hooks/kernelEditSet.md
  */
 
 import { NEW_TRACK_SENTINEL } from "../constants";

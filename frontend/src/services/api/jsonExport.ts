@@ -1,15 +1,6 @@
 /**
- * jsonExportApi — 「把一段 JSON 存成文件」的唯一前端入口。
- *
- * 【为什么必须走后端命令】Tauri 的 WebView（wry）默认拦截页面发起的下载，
- * Blob + `<a download>` 的浏览器方案在壳内**静默失败** —— 用户点「导出」什么都
- * 不会发生。布局导出早已因此改走后端（原生保存对话框 + 写文件），而外观主题导出
- * 当时漏了这一步，于是它单独坏掉了：点「导出」没有任何反应，也不会有任何报错。
- * 现在两者共用后端 `commands/json_export.rs` 的同一份实现。
- *
- * 【为什么后端是两条命令而不是一条通用的】命令名是 invoke 的稳定契约，也让
- * `invoke.wiring.test.ts` 能穷举核对；真正会重复的部分（选路径 / 写字节 / 定位 /
- * 报错）只有一份实现，随业务变化的只有标题与默认文件名。
+ * jsonExportApi: the only frontend entry for "save a JSON as a file" (goes through backend commands, not Blob downloads).
+ * Design notes: docs/frontend/services/api/jsonExport.md
  */
 
 import { invoke } from "../invoke";

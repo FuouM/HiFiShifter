@@ -1,16 +1,6 @@
-// 编辑链路的结构化埋点：低频、有界、可丢弃。
-//
-// 【为什么需要它】用户报「撤销/分割在手机上不可用」，而诊断包里 `split` /
-// `undo` / `redo` 的命中数是 **0** —— 不是没发生，而是**没有任何一处代码
-// 在记录它们**。于是「用户说按了十次撤销」与「后端说只收到一次」之间没有任何
-// 可以对齐的证据，只能靠猜。
-//
-// 【为什么不在 reducer 里直接写日志】拖动期间 reducer 每帧都跑，直接调
-// `frontendLog` 会把去重表、策略矩阵、IPC 序列化全部拖进热路径。这里只做一次
-// 数组 push（O(1)、无分配除对象本身），由 UI 侧的低频 flush 统一出口。
-//
-// 【为什么要限制容量】埋点是为了诊断，不是为了留存。缓冲区满就丢最旧的 ——
-// 一次手势刷出上千条 `gesture.frame` 只会把真正有用的那几条挤掉。
+// Structured telemetry for the edit pipeline: low-frequency, bounded, droppable.
+// One array push on the hot path; a low-frequency UI flush is the single exit.
+// Design notes: docs/frontend/features/session/editTelemetry.md
 
 export type EditTelemetryLevel = "debug" | "warn";
 

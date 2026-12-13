@@ -1,32 +1,7 @@
 /**
- * crossfadeGripWindow.ts — 交叉点抓手拖拽的几何（共享纯函数）。
- *
- * 【主要内容】
- * 把「交叉点抓手的水平位移」换算为**两侧 clip** 的目标几何（起点 / 长度 /
- * 源窗口），并在反向模式下额外给出两侧淡变长度的按比例缩放结果。
- *
- * 【为什么单独成模块】
- * 这段逻辑原先只存在于旧实现的 `useEditDrag` 内（`type === "crossfade_edges"`）。
- * 渲染内核的抓手手势需要**同一份**语义；两处各写一份会在「循环 / 倒放 / 非 Loop
- * 派生窗口」这几条分支上分叉——而这些差异只在波形与听感上体现（源窗口错了但
- * 长度是对的，画面上完全看不出来），极难归因。
- *
- * 【两种模式（与旧实现逐条一致）】
- * - **默认**：A 的右缘与 B 的左缘**同向**移动同一位移，重叠长度不变。
- * - **反向**（`modifier.crossfadeGrip`，默认 Ctrl/⌘ 按住）：两侧向**相反**方向
- *   移动，重叠长度改变，两侧淡变长度按「新重叠 / 原重叠」比例缩放。
- *
- * 【源窗口的三条分支（两侧各自判定，与 slip 手势同一套语义）】
- * 1. `loopEnabled`：只改长度（内容按周期回绕）或把锚点在媒体域内环绕推进；
- * 2. 非 Loop **正放**：派生窗口 —— `sourceEndSec = sourceStartSec + 长度 × 速率`，
- *    越出媒体的部分渲染静音（尾静音 / 前导静音）；
- * 3. 非 Loop **倒放**：`sourceStartSec`（右缘）或 `sourceEndSec`（左缘）是反向
- *    锚点，按位移反方向推进，越界部分同样是静音。
- *
- * 【与其他模块的关系】
- * - 上游：`TimelinePanel` 的 `handleKernelCrossfadeGripPreview/Commit`。
- * - 依赖：`slipWindow` 的 `readSlipClip`（源窗口字段归一化，单一事实来源）。
- * - 独立性：纯函数，无 React / DOM / Redux 依赖，可直接单测。
+ * crossfadeGripWindow.ts: geometry of the crossfade grip drag (shared pure function).
+ * Rule: converts horizontal displacement to target geometry of both clips; shares the slip gesture's source-window semantics.
+ * Design notes: docs/frontend/components/layout/timeline/hooks/crossfadeGripWindow.md
  */
 
 /** 抓手拖拽两侧的**按下时**几何快照。 */

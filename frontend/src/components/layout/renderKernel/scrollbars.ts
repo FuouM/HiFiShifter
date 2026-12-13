@@ -1,24 +1,7 @@
 /**
- * 时间轴渲染内核 · 自绘滚动条几何
- *
- * 【主要内容】
- * 由「内容尺寸 / 视口尺寸 / 当前滚动位置 / 滚动上限」算出滚动条的轨道与 thumb 几何，
- * 并提供 thumb 命中测试、thumb 拖拽位移换算与轨道点击跳转。滚动条本体用 DOM 绘制
- * （拖拽命中与悬停态成本最低），但几何是纯计算，单独成模块以便单测。
- *
- * 【作用】
- * 自绘滚动取代原生 scroller 后，滚动条也必须自绘。几何计算里最容易出错的是两个
- * 边界：`maxScrollPx = 0`（内容不足一屏，thumb 应占满轨道且不可拖）与
- * `contentSize` 非法（除零）。本模块把这两类情况收敛成显式分支。
- *
- * 除几何外还承担「原生滚动条的等效交互」：拖 thumb、**点轨道翻页**——旧实现用
- * 原生滚动条时这些由浏览器提供，自绘后必须逐条补上。
- *
- * 【与其他模块的关系】
- * - 上游：宿主视图从 `ScrollKernel` 读 `contentWidthPx()/maxScrollLeft()` 等值后调用。
- * - 下游：宿主把几何写到滚动条 DOM 的 `style`，并用 `hitTestScrollbarThumb` 判定拖拽
- *   起点、用 `scrollTargetFromTrackClick` 处理轨道点击。
- * - 独立性：纯函数，不依赖 DOM / React。
+ * Timeline render kernel: geometry for self-drawn scrollbars (track, thumb, hit test, drag, track click).
+ * Pure functions; handles `maxScrollPx = 0` and invalid `contentSize` explicitly.
+ * Design notes: docs/frontend/components/layout/renderKernel/scrollbars.md
  */
 
 /** 滚动条几何（CSS px，均为相对轨道起点的坐标）。 */

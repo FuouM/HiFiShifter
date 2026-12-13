@@ -1,27 +1,7 @@
 /**
- * 时间轴渲染内核 · 拖拽落点解析（纯函数）
- *
- * 【主要内容】
- * 把内核手势回调给出的 `targetTrackId` 解析为提交落库所需的三元组：
- * 是否新建轨道、相对锚点的轨道偏移量、目标轨道下标。
- *
- * 【作用】
- * 内核拖拽的回调把落点作为 `targetTrackId` 传回面板（拖到全部轨道之下时是
- * `NEW_TRACK_SENTINEL` 哨兵）。**预览分支与提交分支都必须用同一份解析**——
- * 原实现里预览分支老老实实按 `args.targetTrackId` 算，提交分支却把
- * `dropToNewTrack` / `trackOffset` 写死成 `false` / `0`，于是「幽灵预览能到新轨道
- * 和其他轨道，落库却永远留在原轨」。两处各写一份必然分叉，本模块是唯一来源。
- *
- * 【与其他模块的关系】
- * - 上游：`TimelinePanel` 的 `handleKernelDragCommit`（copy 分支与 move 分支）。
- * - 下游：`copyClipsFromDrag` 依据 `dropToNewTrack` / `trackOffset` 解析目标轨。
- * - 独立性：纯函数，无 React / DOM / Redux 依赖，可在 node 环境单测。
- *
- * 【设计约束】
- * 1. 落点不在轨道列表中**且不是哨兵**时按"回落原轨"处理（`trackOffset = 0`）：
- *    这既覆盖手指/指针落在轨道区之外的情形，也覆盖重名 id 之类的异常输入。
- * 2. 锚点下标非法（< 0，例如该 clip 的轨道已被删除）时不跨轨，避免用一个
- *    无意义的差值把 clip 甩到别的轨道上。
+ * Timeline render kernel · drag drop-target resolution (pure function).
+ * Rule: preview and commit branches must both use this single resolution of `targetTrackId`.
+ * Design notes: docs/frontend/components/layout/timeline/hooks/kernelDropCommit.md
  */
 
 /** 解析入参。 */

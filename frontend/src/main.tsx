@@ -1,15 +1,6 @@
 /**
- * 入口：先让用户偏好就位，再加载并挂载应用。
- *
- * 【为什么是"先 hydrate 再 import"】偏好（语言 / 快捷键 / 外观 / 时间轴缩放…）
- * 由后端的共享配置文件持有，而它们的读取点大量是同步的、有些还发生在**模块加载期**
- * （`keybindingsSlice` 建 store 时读覆盖项、`themeStorage` 读外观、
- * `fileBrowserSlice` 读上次目录）。如果先静态 import 应用再 hydrate，那些读取已经
- * 按空值定型了 —— 界面会以默认外观与默认快捷键起手，用户会看到"设置没保存"。
- *
- * 因此本文件**只做两件事**：灌数据、动态加载 `./mount`。所有应用模块都在
- * `hydrateUiStorage()` 之后才被求值。顶层的 `await` 由构建目标支持
- * （`import.meta.env` 与 `await import` 已在既有代码里使用）。
+ * Entry: hydrate user preferences first, then dynamically load and mount the app (`./mount`).
+ * Design notes: docs/frontend/main.md
  */
 
 import { installGlobalErrorReporting, installFrontendLogPolicy } from "./services/frontendErrorLog";

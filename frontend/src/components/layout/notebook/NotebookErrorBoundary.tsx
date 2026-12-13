@@ -1,15 +1,7 @@
 /*
- * 记事本的错误边界。
- *
- * 【为什么必须有】应用没有任何 ErrorBoundary：渲染期或 effect 体里抛出的异常
- * 会**卸载整个 React 根**，用户看到的是空白窗口，只能强杀进程。记事本是个
- * 重面板（编辑器内核 + 图片解码 + IPC），把它隔离在一个边界里，最坏情况只是
- * 这个面板坏掉，时间轴和参数编辑器照常可用。
- *
- * 边界还负责两件事：
- * - 把异常上报到前端错误日志（与全局兜底同一入口）；
- * - 提供"以 Markdown 源码模式打开"的退路 —— 富文本视图出问题时，源码视图
- *   仍能让人看到并取回自己的笔记。
+ * Error boundary for the notebook panel.
+ * Isolates a notebook crash from the rest of the app and offers a Markdown source-mode fallback.
+ * Design notes: docs/frontend/components/layout/notebook/NotebookErrorBoundary.md
  */
 
 import { Component, type ErrorInfo, type ReactNode } from "react";

@@ -1,25 +1,7 @@
 /**
- * 传输栏上的捕获控件（插件形态的主入口）。
- *
- * 【为什么入口在传输栏而不是一个面板】用户对"录制"这件事的心智模型就是传输栏上的
- * 一个键：Melodyne 的 Capture 也长在那里。
- *
- * # 这里只回答"现在按这个键会发生什么"
- *
- * 主工具栏是**按功能组换行**的容器（见 `ui/Toolbar` 的 `AppToolbarGroup`），而插件
- * 形态下它的宽度由宿主的窗口决定 —— 实测可能很窄。所以：
- *
- * - **组内绝不换行**。此前录制中会多出一行读数，那一行把整个工具栏撑高，而当时的条形
- *   只有固定高度、纵向裁切，于是读数被切掉，表现为"点了录制排版就乱"。读数全部收进
- *   图标与状态片，组本身保持单行（`AppToolbarGroup` 的 `whitespace-nowrap`）。
- * - **键用图标而不是文字**。图标的 `tooltip` 同时是 `aria-label`，所以无文字不等于
- *   无名称。
- * - **tooltip 只写一句短语**。"为什么现在不能用"、"峰值多少"、"宿主在不在播放"
- *   这些属于**设置窗口**（右键或菜单进入），不属于悬停气泡 —— 悬停是"我现在要按
- *   这个键，它会做什么"，不是一篇说明书。
- *
- * 【为什么读数取工程秒而不是"帧数"】用户看到的时间轴单位是秒；后端给的是工程帧
- * （那才是唯一无歧义的量），换算只发生在 `framesToSeconds` / `frameToSec` 两处。
+ * Capture control on the transport bar (main entry in plugin form).
+ * Answers only "what happens if I press this key now".
+ * Design notes: docs/frontend/features/capture/CaptureControl.md
  */
 import { useEffect, useSyncExternalStore } from "react";
 import { Flex } from "@radix-ui/themes";

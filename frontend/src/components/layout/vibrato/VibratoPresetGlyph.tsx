@@ -1,17 +1,6 @@
 /**
- * 颤音预设的波形缩略图。
- *
- * 【用途】凡是展示预设名的地方都配上它 —— 工具栏按钮的图标、下拉菜单项、
- * 管理器与弹窗的列表行、拖拽 HUD。用户扫一眼缩略图的形状就能认出预设，
- * 不必逐个读名字或回忆"演歌是哪一条"。
- *
- * 【为什么是 SVG 而不是 canvas】一个列表同时渲染几十个缩略图：SVG polyline
- * 不需要每行一个绘制上下文与 ResizeObserver，路径字符串可按预设缓存；
- * `stroke="currentColor"` 让它直接跟随主题色与选中态颜色。
- *
- * 【定标】按预设自身峰值（`previewScaleCents` 同理），不是固定尺度 —— 选择
- * 场景里"形状可辨"优先于"深度可比"，精确幅度由 tooltip / 读数表达。深度差异
- * 用线宽（1 → 1.6px）作辅助暗示。
+ * Waveform thumbnail of a vibrato preset (SVG polyline, scaled to the preset's own peak).
+ * Design notes: docs/frontend/components/layout/vibrato/VibratoPresetGlyph.md
  */
 
 import { useMemo } from "react";

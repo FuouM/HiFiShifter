@@ -1,18 +1,7 @@
 /**
- * 「REAPER 音高互转」的一次执行：分批、串成一步撤销、汇总、反馈。
- *
- * 【为什么要有这个 hook】参数编辑器里的入口不止一处（当前轨道 / 选区内 / 全部），
- * 而"执行一次互转"的步骤在每一处都必须**逐字一致**：分批大小、撤销分组、结果汇总、
- * 失败措辞。抄三份的下场是这个仓库反复吃过的那种：三个入口对同一条片段给出三种结果。
- *
- * 【为什么撤销必须在这里收口】"全部片段"会分成多条命令（每批 128 条）。每条命令自己
- * 会压一个撤销点，于是用户按一次撤销只退回 128 条 —— 而他是**一次点击**触发的。
- * `begin_undo_group` / `end_undo_group` 是仓库既有的收口方式（目录导入也用它）：
- * 组内写入不再各自压点，组结束只留一步。
- *
- * 【为什么反馈走状态栏单槽位】这个操作没有自己的窗口，也不该有：它是一次性的转换，
- * 结果是"转了几条、跳过几条"。状态栏是仓库里"操作做完了，顺带说一声"的唯一去处
- * （与参数块写入失败共用同一个槽位，见 `paramBlockFeedback`）。
+ * One execution of "REAPER pitch exchange": batch, single undo step, aggregate, feedback.
+ * All entry points share this hook so they behave identically.
+ * Design notes: docs/frontend/features/hostPitchBridge/useHostPitchBridge.md
  */
 import { useCallback, useMemo, useState } from "react";
 

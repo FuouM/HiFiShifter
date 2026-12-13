@@ -1,17 +1,7 @@
 /*
- * 粘贴富文本 → Markdown。
- *
- * 需求是"剪贴板里有富文本时，粘贴需正确转换为合适的 Markdown"。实现分两步：
- *
- * 1. **DOMPurify 消毒**：从 Word / 网页 / 邮件复制来的 HTML 里混着
- *    `<script>`、`onclick`、`style` 乃至 `javascript:` 链接。Turndown 自己
- *    会丢掉一部分，但"消毒"应当是显式的、单一职责的一步，而不是依赖转换器
- *    的副作用。
- * 2. **Turndown 转换**：HTML → Markdown。表格、任务列表、代码块由
- *    `turndown-plugin-gfm` 补齐（GFM 表格是本 app 的高频场景：从文档里粘
- *    参数对照表）。
- *
- * 结果再交给 TipTap 解析入库，因此最终落到正文里的一定是规范 Markdown。
+ * Converts pasted rich text (HTML) to Markdown: DOMPurify sanitising, then Turndown.
+ * Sanitising is an explicit step of its own; the result is parsed by TipTap, so the stored body is always canonical Markdown.
+ * Design notes: docs/frontend/components/layout/notebook/htmlToMarkdown.md
  */
 
 import DOMPurify from "dompurify";

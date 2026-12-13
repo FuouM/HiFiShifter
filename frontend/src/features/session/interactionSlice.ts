@@ -1,16 +1,7 @@
 /**
- * 跨窗口瞬态交互状态。
- *
- * 【为什么需要这一片】独立窗口是另一个 JS 上下文：模块级 bus / Map / boolean
- * 在卫星窗口里各有一份。此前「时间轴发布手势快照 → 参数编辑器读取」走
- * clipGeometryPreviewBus，内置窗口正确、独立窗口永远读不到。把需要跨窗口的
- * 瞬态状态放进 Redux 后，它自然复用 detachBridge 的快照与动作复制：
- * - 动作顺序与乐观 clip 更新在同一队列里，begin preview 先于第一次几何写入；
- * - 卫星晚加入时，快照自带当前手势；
- * - 不需要第二条 IPC 协议，也不需要回声/重试逻辑。
- *
- * 【什么不该放这里】持久 / 可撤销 / 工程数据仍归 session；同窗口逐帧视觉信号
- * （视口、播放头插值）仍归模块级 bus。这里只放「跨窗口且短生命周期」的状态。
+ * Cross-window transient interaction state.
+ * Only short-lived state that must cross windows; persistent data stays in session.
+ * Design notes: docs/frontend/features/session/interactionSlice.md
  */
 
 import { createSlice, type PayloadAction } from "@reduxjs/toolkit";

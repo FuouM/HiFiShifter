@@ -1,30 +1,7 @@
 /**
- * 对话框组合壳 —— 全应用 42 个对话框的**唯一**结构来源。
- *
- * 【现状与问题】审查时全仓有 42 处 `<Dialog.Root>` / `<Dialog.Content>`，全部
- * 手写，没有共享外壳。手写本身不是问题，**规格散落才是**：
- *
- *   - 宽度用了 14 个不同的字面量（340/360/380/400/420/440/460/480/520/560/
- *     620/720/760/860），且一半走 `maxWidth="620px"`、一半走
- *     `style={{ maxWidth: 460 }}`；
- *   - **Enter 从不确认**：全仓 `<form>` 与 `type="submit"` 数量为 0，
- *     因此 42 个对话框里约 38 个按 Enter 毫无反应 —— 桌面端最基础的
- *     默认按钮约定缺失，只有 5 处手工接了 Enter；
- *   - **Esc 与外部点击没有任何未保存护栏**：42 个里只有 1 个守卫了
- *     外部点击、1 个屏蔽了 Esc，其余 40 个转瞬即关；
- *   - **高度上限有 5 种做法**：Radix ScrollArea、内联 maxHeight+flex、
- *     Tailwind `max-h-[240px]`、`max-h-[50vh]`，以及约 30 个完全没做上限
- *     的（含 400 行的录音设置、8 个编辑对话框）—— 小窗口上内容溢出屏幕；
- *   - **关闭方式不统一**：32 处用 `<Dialog.Close>`，另约 22 处用
- *     `onClick={() => onOpenChange(false)}`；
- *   - `onKeyDown` 冒泡阻断 32/42 有、10 处漏（漏的 6 处都在 `App.tsx`，
- *     会导致对话框内按空格触发播放）。
- *
- * 本壳把这 9 件事各做一次，并且**新对话框默认就是对的** —— 作者不需要
- * 知道 Enter 要接 form、Esc 要护栏、快捷键要抑制。
- *
- * 【对扩展 API 的意义】第三方面板开对话框时，直接得到与内置一致的
- * 交互协议（Enter/Esc/焦点/快捷键抑制），不必重新发明。
+ * Dialog composition shell: the only structural source of the app's 42 dialogs.
+ * Gives Enter-to-confirm, Esc/outside-click guard, height cap, uniform close and shortcut suppression by default.
+ * Design notes: docs/frontend/ui/Dialog.md
  */
 import { Dialog } from "@radix-ui/themes";
 import { ExclamationTriangleIcon } from "@radix-ui/react-icons";

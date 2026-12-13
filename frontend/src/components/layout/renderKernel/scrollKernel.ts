@@ -1,43 +1,7 @@
 /**
- * 时间轴渲染内核 · 滚动内核（ScrollKernel）
- *
- * 【主要内容】
- * 持有新内核唯一的视口真值（scrollLeft / scrollTop / pxPerSec / rowHeight），并提供
- * 两个写入入口：直接滚动（setScrollLeft / setScrollTop）与锚点缩放（setZoom）。
- * 内容尺寸不缓存，而是每次读取时经注入的 projectSec / trackCount / viewportHeightPx
- * 现算——增删轨道、改工程时长、宿主 resize 都无需重建内核。
- *
- * 【作用】
- * 自绘滚动取代原生 scroller 后，滚动位置不再由浏览器维护，边界必须由内核自己负责。
- * 本模块是内核里**唯一做钳制的地方**：写入时即钳到 [0, maxScroll]，读到的值恒为真值，
- * 从根上消除「写原生 scrollLeft 被浏览器钳制后回读」导致的视口状态与渲染不一致
- * （sticky 层错位、缩放锚点漂移）这一类历史问题。
- *
- * 【与其他模块的关系】
- * - 上游（输入）：wheel / 自绘滚动条 / 键盘 / 中键平移把归一化后的像素增量交给
- *   setScrollLeft / setScrollTop / setZoom。
- * - 下游（消费）：RenderLoop、SceneBuilder、GeometryStore、HitTestIndex 从 get() 读
- *   视口，据此算可见窗口与 viewOrigin uniform；变更经 subscribe 通知标脏。
- * - 独立性：Spike 期间不引用 `runtime/` 下任何模块，也不依赖 React；本模块是纯 TS
- *   状态容器，可在任意环境（含测试）构造。
- *
- * 【水平上限语义（与既有实现对齐）】
- * maxScrollLeft() = **工程宽度**（不是「工程宽 − 视口宽」），与既有
- * `runtime/timelineScrollRange.resolveTimelineScrollRange` 的语义一致：允许把工程右端
- * 滚到视口左缘，使「以指针 / 播放头为锚点」的缩放在任意缩放下都能成立，且上限随缩放
- * **连续变化**、不会在「工程宽 = 视口宽」处骤降产生跳变。竖直方向无此需求，沿用标准
- * 语义「内容高 − 视口高」。
- *
- * 【生命周期】
- * 内核持有滚动状态，必须**长生命周期创建一次**（宿主用 ref / 模块级持有），
- * 不得随 React 渲染重建，否则滚动位置会静默归零。
- *
- * 【强制约束（评审检查项）】
- * 1. 钳制只在本文件做一次；外部不得再钳制，也不得依赖「写入后回读被修正的值」。
- *    外部边界（宿主尺寸 / 工程时长 / 轨道数）变化后，宿主必须调用 reclamp()。
- * 2. get() 返回的引用在字段未变化时保持稳定（冻结对象 + 变更时整体替换）：下游每帧
- *    读取不产生分配，且可用引用比较判定「视口是否变化」。
- * 3. 只有状态真正变化才通知订阅者；滚轮亚像素噪声不得触发空重绘。
+ * Timeline render kernel: ScrollKernel, the single source of viewport truth (scroll, zoom, clamping).
+ * The only place that clamps; must be created once with a long lifetime.
+ * Design notes: docs/frontend/components/layout/renderKernel/scrollKernel.md
  */
 
 /**

@@ -1,22 +1,7 @@
 /**
- * 工具栏尾部：**静态枚举参数**（含 vslib 合成模式下拉）与**算法下拉**。
- *
- * 这些参数没有曲线可画（后端标成 `static_enum`），它们的值只有"选哪一个"——
- * 因此渲染成按钮组或下拉，写回走 `handleStaticParamChange`（fire-and-forget）。
- *
- * 【气声分离为什么不在这里】`breath_enabled` 以纯图标分段渲染在**动态参数区**
- * 被门禁组（气声 + 张力）的组首，因为它是那组的开关。若留在本段（算法下拉之前），
- * 切换算法时会把音量 / 声像 / 算法整段推移——那正是之前的病根。这里因此显式
- * `return null`，避免落到下面的通用分支又画出一个带文本的按钮。
- *
- * 【算法下拉为什么跟静态参数放一起】两者都是"当前算法的配置"，且都要在轨道
- * 存在时才有意义（`rootTrack` 为空时整段不渲染）。
- *
- * 【为什么这里仍然直用 Radix `Button`】选中态是 `solid + color="blue"`（硬编码
- * 蓝），而 `AppButton` 的选中态走主题强调色（本项目默认 iris）——迁移会改变色相，
- * 属于视觉决策，不在"拆文件"的范围内。设计系统门禁因此按**文件数量**结算：这段
- * 控件原本就是 `ParamToolbar.tsx` 里唯一的 `Button` 使用者，整体搬走后原文件
- * 不再引用它，**计数不变**（见 `araConformanceGates` 的棘轮）。
+ * Toolbar tail: static enum parameters (including the vslib synthesis-mode dropdown) and the algorithm dropdown.
+ * Breath separation is deliberately not here; it renders `null` in this branch.
+ * Design notes: docs/frontend/components/layout/pianoRoll/panel/ParamStaticControls.md
  */
 import { Button, Flex } from "@radix-ui/themes";
 import { setTrackStateRemote } from "../../../../features/session/sessionSlice";

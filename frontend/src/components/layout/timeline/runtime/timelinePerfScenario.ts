@@ -1,27 +1,7 @@
 /**
- * 时间线性能场景生成器。
- *
- * 【主要内容】按给定规模合成「轨道 + clip」测试数据，并派生一个坐标投影
- * （`TimelineAxis`）供渲染链路直接消费。
- *
- * 【作用】为离线基准与性能回归提供**可复现、可参数化**的输入。此前 clip 的
- * 时长与间距被写死（`lengthSec: 1.2`、`startSec = clipIndex * 1.5`），无法表达
- * 「10 轨 / 400 clip / 1 分钟音频」这类真实规模，因此这里把时长、间距、视口
- * 宽度与缩放模式全部开放为参数。
- *
- * 【投影模式的必要性】UI 的缩放下限由 `resolveTimelineMinPxPerSec` 决定：
- * 内容装不下视口时取 `base`（4 px/s），装得下才降到 0.5 px/s。这意味着
- * 「长时间轴缩到能看全」在 UI 中往往**不可达**。为了同时覆盖「UI 可达的
- * 最坏情况」与「理论最坏情况」，本文件提供三种模式：
- * - `"fitContent"`：把所有内容压进视口（可能低于 UI 下限，用于探底）；
- * - `"zoomFloor"`：UI 真实可缩到的最小值（经 `resolveTimelineMinPxPerSec`）；
- * - 数值：直接指定 pxPerSec。
- *
- * 【与其他模块的关系】
- * - 产出被 `frontend/src/waveform/waveformPerf.bench.ts` 消费，并在那里转换为
- *   `WaveformSceneRow[]`（反向依赖 `waveform/` 会形成循环，故此处只产出
- *   纯数据的 tracks / clips）。
- * - 坐标投影一律由 `timelineAxis.ts` 构造，本文件不做任何乘法换算。
+ * Timeline performance scenario generator: synthesizes tracks + clips and derives a `TimelineAxis` projection.
+ * Rule: all coordinate projection comes from `timelineAxis.ts`; no multiplication conversions here.
+ * Design notes: docs/frontend/components/layout/timeline/runtime/timelinePerfScenario.md
  */
 
 import { createTimelineAxis, type TimelineAxis } from "../../renderKernel/timelineAxis.js";

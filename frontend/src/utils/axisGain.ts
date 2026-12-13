@@ -1,26 +1,7 @@
 /**
- * 「设备手感倍率」的轴向累加器。
- *
- * 【它与 `fineAxisDrag.ts` 是同一族，但管的是另一个倍率】那个管"精细调整修饰键"
- * （布尔、用户按下的），这里管**设备带来的倍率**：压感强度、触摸的前置精细斜坡、
- * 触控板的低速补偿。三者都要求同一条不变量 ——
- *
- *   **只缩放这一帧新走的那一段，绝不重算已经累计的总量。**
- *
- * 否则倍率一变，数值就会瞬间跳回某个旧位置（"闪回"），正在进行的拖拽被打断。
- * `fineAxisDrag.ts:1-18` 已经完整论证过这条规则，本模块只是把它推广到连续倍率。
- *
- * 【为什么不直接改 `fineAxisDrag` 接受连续倍率】它被 8 个文件、14 个调用点共用，
- * 且行为被 `fineAxisDrag.test.ts` 与 `VibratoDialog.test.tsx` 钉住（含"修饰键刚
- * 按下那一帧走 0.65"这条特定手感）。改签名会波及全部调用点并动摇既有断言。
- * 组合则完全不动它：设备倍率先过一次本模块，再把结果喂给它 —— 两级串联，
- * 每一级都满足"只乘增量"，因此整体也满足。
- *
- * 【为什么不需要过渡帧】`fineAxisDrag` 的过渡帧（0.65）是为了避免"倍率骤降时
- * 指针突然拽不动"的卡顿感。本模块的倍率要么连续变化（压感），要么只会**变快**
- * （触摸斜坡 0.35 → 1.0）—— 变快永远不会让人以为"拖不动了"，因此不需要过渡。
- *
- * 【设计约束】纯函数 + 纯数据，不接触 DOM / React，可在 node 环境完整单测。
+ * Per-axis accumulator for the device-feel multiplier (pressure, touch ramp, touchpad compensation).
+ * Scales only the newly travelled segment of this frame; composed in series before `fineAxisDrag`.
+ * Design notes: docs/frontend/utils/axisGain.md
  */
 
 export interface AxisGainState {

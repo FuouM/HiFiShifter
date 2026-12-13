@@ -1,16 +1,6 @@
-// 动作派发上下文：**谁**在派发这条动作。
-//
-// 【它解决的是什么】"长按重复"（`holdRepeat`）此前只由 `keyup` / `blur` 终止，
-// 而移动端抽屉、菜单、独立窗口转发走的是**同一条** `handleKeybindingAction` ——
-// 于是"点一下撤销"会在 400ms 后变成"每 50ms 撤一次，永不停止"。用户报的
-// "撤销/重做几乎不可用"，一半来自这里：一次点击撤掉了整个工程的历史。
-//
-// 【为什么不给 `beginHoldRepeat` 加超时兜底】兜底时长只能猜。用户真的按住
-// Ctrl+Z 三秒时，兜底会把长按切断；而合成派发根本没有"按住"这回事。把
-// 「有没有键可按」这件事**显式建模**，是唯一不会误伤的解法。
-//
-// 【默认值为什么是键盘】所有既有调用点（`useKeybindings` 的真键盘、独立窗口
-// 转发）都保持原行为，改动只落在**合成派发**那几处 —— 因此桌面零回归。
+// Action dispatch context: **who** is dispatching this action.
+// Defaults to keyboard; only synthetic dispatches opt out of hold-repeat.
+// Design notes: docs/frontend/features/keybindings/dispatchContext.md
 
 /** 谁发起的这次动作。 */
 export type ActionDispatchSource = "keyboard" | "menu" | "mobile" | "plugin" | "shortcut";

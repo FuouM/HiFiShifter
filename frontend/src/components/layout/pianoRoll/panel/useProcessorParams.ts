@@ -1,21 +1,7 @@
 /**
- * 声码器**参数描述符**，以及"当前参数"的取值域 / 默认值 / 量化单位 / 标签。
- *
- * 这些值有一个共同的真值来源：后端按算法返回的参数描述符列表
- * （`paramsApi.getProcessorParams`）。面板里几乎所有与参数有关的东西都从这里派生：
- *
- * - `orderedProcessorParams`：工具栏按钮的顺序（音高 → 算法参数 → 音量/声像）；
- * - `currentParamRange` / `currentParamDefaultValue` / `currentParamQuantizeUnit`：
- *   当前参数的上下限、默认值与拖拽量化步长（选区吸附、双击复位、滚轮步进都用它）；
- * - `getProcessorParamLabel` / `getProcessorParamShortLabel` / `getStaticOptionLabel`：
- *   三个 i18n 映射（全称给 ToolTip，短标签给按钮，静态枚举值给选项文字）；
- * - `handleStaticParamChange`：静态枚举参数的写回（fire-and-forget，失败必须兜底）。
- *
- * 【为什么连 state 一起搬】`processorParams` / `processorStaticParams` /
- * `processorStaticValues` 三份 state 只有一个写入者（下面那条按 algo 重新抓取的
- * effect），读取者全部在同一个派生链里。把 state 留在面板、只搬派生值，会让"谁负责
- * 在算法切换时清空视口"重新变得模糊——那正是这段代码以前最容易出错的地方
- * （旧算法残留的视口会让新参数画在错误的纵轴范围里）。
+ * Vocoder parameter descriptors plus the current parameter's range / default / quantize unit / labels.
+ * Single truth source is the backend descriptor list; state moves along with derivations.
+ * Design notes: docs/frontend/components/layout/pianoRoll/panel/useProcessorParams.md
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { RootState } from "../../../../app/store";

@@ -1,15 +1,7 @@
 /*
- * 停靠布局树的纯操作。
- *
- * 全部是纯函数：输入树 + 参数 → 新树。没有 Redux、没有 DOM、没有 React。
- * 这样"停靠/拆分/合并/重排"这些最容易出错的几何逻辑可以在无 jsdom 的环境下
- * 直接单测（本仓库 vitest 未配置 jsdom，纯逻辑测试是唯一可行的自动化测试面）。
- *
- * 不变式（由 `normalizeTree` 保证，每次修改后都跑一遍）：
- * 1. 不存在空标签组 —— 摘掉最后一个标签的组会被剪掉；
- * 2. 不存在单子分割 —— 一侧被剪掉后，父分割塌缩为幸存的那一侧；
- * 3. `active` 必定是 `tabs` 的成员；
- * 4. `ratio` 已钳制到 [0.05, 0.95]（极端比例会让一侧退化成不可用的窄条）。
+ * Pure operations on the dock layout tree.
+ * Invariants enforced by `normalizeTree` after every modification.
+ * Design notes: docs/frontend/features/dock/dockTree.md
  */
 
 import type { CSSProperties } from "react";

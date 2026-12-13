@@ -1,35 +1,7 @@
 /**
- * 时间轴渲染内核 · sdf-box program（实例化圆角盒 / 平面矩形）
- *
- * 【主要内容】
- * 封装「单位四边形 + 实例化」的 WebGL2 program：顶点着色器按实例矩形展开四边形并
- * 减去视口原点（`u_viewOrigin`）；片元着色器用圆角盒 SDF 画分区色块 / 描边 / 分隔缝，
- * 平面矩形模式（`i_mode > 0.5`）直接输出颜色。
- *
- * 【作用】
- * 网格线、轨道分界线、clip 块面共用同一个 program 与同一份实例缓冲——网格与 clip
- * 的层叠顺序由「实例在缓冲中的先后」表达，因此一次 `drawArraysInstanced` 就能完成
- * 整个底层（< 10 draw call 目标的主要贡献者）。
- *
- * 【与其他模块的关系】
- * - 上游：`scene/clipInstances` 产出 25 float/实例的 clip 实例；网格实例（`FlatInstance`）
- *   由调用方按同一布局写入。
- * - 依赖：`glContext` 提供 gl 对象与光栅化目标；`instanceBuffer` 提供容量策略。
- * - 下游：`renderLoop` 在 rAF 内调用 `render` / `repaint`。
- *
- * 【设计约束（与既有 runtime/timelineClipGlRenderer 的一致性）】
- * 1. 实例布局（25 float/实例，偏移见 OFF_* 常量）与既有 GL 渲染器一致；着色器以既有
- *    实现为蓝本，但**已修正一处 GLSL ES 3.00 违规**：顶点输入不能声明为数组
- *    （`in float i_rect[4]`），改为 `in vec4 i_rect` 打包——macOS 的 ANGLE/Metal 后端
- *    会直接拒绝编译（`cannot declare arrays of this qualifier`），使整个 program
- *    创建失败。既有实现存在同一问题（失败后被上层 catch 静默回退 Canvas2D），
- *    阶段 1 合并为单一来源时须一并修正。
- * 2. 滚动帧只调用 `repaint()`：实例缓冲**不重新上传**，只更新 `u_viewOrigin`
- *    uniform——这是"滚动零重绘"在 GL 层的落点。
- * 3. `u_resolution` 用光栅化目标回算的绘制坐标系尺寸（见 glRaster），保证坐标与
- *    物理像素 1:1。
- * 4. 混合状态由本 program 在每次 draw 前设置（预乘 alpha + `ONE, ONE_MINUS_SRC_ALPHA`）：
- *    WebGL 的 BLEND 默认关闭，不设置会让半透明色块变成实色、层叠顺序失效。
+ * Timeline render kernel: instanced rounded-box / flat-rect WebGL2 program (grid, track dividers, clip bodies).
+ * Scroll frames call only `repaint()`, updating `u_viewOrigin` without re-uploading instances.
+ * Design notes: docs/frontend/components/layout/renderKernel/gl/sdfBoxProgram.md
  */
 
 import type { GlRasterTarget } from "./glRaster";

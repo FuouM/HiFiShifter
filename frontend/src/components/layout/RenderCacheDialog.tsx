@@ -1,17 +1,6 @@
 /*
- * 渲染缓存管理对话框。
- *
- * 功能：
- * - 展示缓存占用 / 条目数 / 分类占用 / 本次会话命中率与**未落盘原因**
- * - 编辑渲染缓存设置（开关、容量上限、超龄清理、片段时长下限、片段大小下限、
- *   单条上限、磁盘保留空间、写入模式、缓存位置、完整性校验、命中统计）
- * - 分作用域清理（全部 / 仅当前工程 / 超期 / 其它采样率）并即时反馈释放空间
- * - 在系统文件管理器中打开缓存目录
- *
- * 设计要点：
- * - 清理只删磁盘文件，不动内存缓存 —— 正在播放的内容不受影响；
- * - 「清理全部」需要二次确认（内联确认行），避免误点导致重建成本；
- * - 设置以草稿形式编辑，点「保存」才落盘（与自动备份/录音设置对话框一致）。
+ * Render cache management dialog (stats, draft-edited settings, scoped cleanup).
+ * Design notes: docs/frontend/components/layout/RenderCacheDialog.md
  */
 
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type ReactNode } from "react";

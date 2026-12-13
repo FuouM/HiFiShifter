@@ -1,37 +1,7 @@
 /**
- * 参数编辑器内核 · 值轴边缘滚动积分器。
- *
- * 【主要内容】
- * 1. 值轴专用手感常量（带宽 / 满带速度 / 软启动 / **单帧上限**）；
- * 2. `resolveValueAxisEdgeStep`：比例 + 帧时长 + span → Δ值（纯函数）；
- * 3. `createValueAxisEdgeScrollAxis`：把值域中心包装成 `EdgeScrollAxis`；
- * 4. `valueAxisScrollable`：值域是否还有可移动的居中范围。
- *
- * 【为什么单位必须是「值」】
- * 值轴的物理刻度是参数值。旧实现把它翻译成 1600px 的 `scrollTop` 再翻译回来，
- * 于是「单帧最多走多远」这件事在值域上没有任何约束：一次卡顿帧可以跨过 7px，
- * 放大后甚至跨过 0.4 个半音。用户报告的「步进太大、抓不住位置」就是它。
- *
- * 【手感标定（视口 600px、pitch span=24、25px/半音）】
- * | 距边缘 | ratio | 屏幕速度 | 说明 |
- * | 20px（刚进带） | 1.00 | 60 px/s | 满带：10 秒走完一屏 |
- * | 10px | 0.50 | 15 px/s | 中段 |
- * | 4px | 0.20 | 2.4 px/s | 微调区入口 |
- * | 2px | 0.10 | 0.6 px/s | 几乎静止，可精确停位 |
- * 旧实现（18px / 1.6 / 0.12）在 2px 处是 2.2 px/s、在 10px 处是 28.6 px/s。
- *
- * 【为什么单帧上限用「视口比例」而不是像素】
- * 视口高会变、值域 span 会变，只有「占视口的比例」能保证任何缩放下的最大跳跃
- * 都是同一段视觉距离。
- *
- * 【它不做什么】
- * - 不排帧、不读时钟（`edgeScrollDriver` 的事）；
- * - 不把中心换算成 `scrollTop`（滚动条自己按 `verticalScrollMapping` 同步）；
- * - 不决定可滚范围（调用方给 `canScroll`）。
- *
- * 【违反边界的症状】
- * 若这里重新引入 `scrollTop`，症状是「缩放后上下滚动的速度跟着变」以及
- * 「拖动时视图突然跳一段」—— 因为 `scrollTop` 代理域与值域不是线性同构。
+ * Parameter-editor kernel: edge-scroll integrator for the value axis.
+ * Its unit is the parameter value, with a per-frame cap expressed as a viewport fraction.
+ * Design notes: docs/frontend/components/layout/pianoRoll/kernel/valueAxisEdgeScroller.md
  */
 import {
     EDGE_SCROLL_MAX_AXIS_FRAME_MS,

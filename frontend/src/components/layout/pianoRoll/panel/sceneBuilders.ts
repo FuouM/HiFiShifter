@@ -1,20 +1,7 @@
 /**
- * 参数编辑器的"画什么"：网格规格、曲线图层、选区与块的矩形、纵轴取值换算。
- *
- * 【为什么单独成文件】这些函数是**纯计算**：给一组参数，算出该往画布上放什么。
- * 它们不写 React 状态、不碰 DOM（除读画布尺寸）、也不发请求。此前它们与状态、
- * 副作用、命令分发混在同一个 hook 里 —— 一个"纵轴怎么把值映射成像素"的问题
- * 要在几千行里找。
- *
- * 【依赖怎么拿】每个函数需要的捕获值由调用方打包传入（`Pick<ModelDeps, …>`，
- * 字段清单由 AST 扫描得出；函数体自己声明的同名局部变量不算依赖）。函数体原样
- * 搬过来，开头解构回局部变量。
- *
- * 【为什么有的函数还要收参数】`buildCurveLayers(axis)` 这类是被"当次绘制"调用的，
- * 参数是当次的数据；捕获值是跨渲染稳定的那部分。两者分开传，避免每次绘制都
- * 重建一个大对象。
- *
- * 【边界】只算不画：把结果交给画布的是 `drawFrame.ts`。
+ * Parameter editor "what to draw": grid spec, curve layers, selection and block rects, vertical-axis value conversion.
+ * Pure computation; only `drawFrame.ts` hands results to the canvas.
+ * Design notes: docs/frontend/components/layout/pianoRoll/panel/sceneBuilders.md
  */
 import { resolveScaleNotes, transposePitchByScaleSteps } from "../../../../utils/musicalScales";
 import type { ScaleLike } from "../../../../utils/musicalScales";

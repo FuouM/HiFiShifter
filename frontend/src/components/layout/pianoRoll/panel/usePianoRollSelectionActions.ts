@@ -1,15 +1,7 @@
 /**
- * 以**选区为作用域**的面板动作：提取颤音预设、套用颤音、另存为音高参考、导出 MIDI。
- *
- * 【为什么是独立的一个 hook】这四个动作原本夹在编辑命令分发与工具图标之间（模型的
- * 模型尾部）。它们形状一致：都是把"当前选区 + 当前参数 + 根轨道"交给
- * `pitchReferenceOps` 里的实现，再由实现决定怎么读写；共同的前提也是同一条 ——
- * **没有选区时先做一次隐式全选**（作用域 = 整条参数曲线），与右键菜单里其它以选区为
- * 作用域的操作保持同一口径。
- *
- * 【所有权不变】`selectionRef` / `paramView` / `editParam` 仍然属于面板与取数 hook，
- * 这里只是把六个 `useCallback` / `useMemo` 的声明搬进子 hook：调用点、hook 顺序与
- * 依赖数组全部保持原位，因此渲染行为与拆分前逐字节相同。
+ * Selection-scoped panel actions: extract vibrato preset, apply vibrato, save as pitch reference, export MIDI.
+ * With no selection, an implicit select-all runs first.
+ * Design notes: docs/frontend/components/layout/pianoRoll/panel/usePianoRollSelectionActions.md
  */
 import { useCallback, useMemo } from "react";
 import type { VibratoPreset } from "../../../../features/vibrato/vibratoTypes";

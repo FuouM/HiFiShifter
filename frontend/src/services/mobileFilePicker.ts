@@ -1,17 +1,6 @@
 /**
- * 移动端的"选一个文件读进内存"。
- *
- * 【为什么需要它】`<input type="file">` 在 Android 上**点了没有任何反应**：
- * wry 0.57 的 `RustWebChromeClient` 没有实现 `onShowFileChooser`，而系统文件
- * 选择器只有宿主能发起。桌面不受影响（`<input>` 由浏览器原生接管、零 IPC），
- * 所以这里是**移动形态专属**的替代路径。
- *
- * 三处调用点（导入外观主题 / 导入布局 / 往记事本插入图片）要的都是"字节 + 文件名"，
- * 与 `<input>` 给出的 `File` 完全同形 —— 于是调用方一行都不用改，
- * `AppFileInput` 内部换成这条路即可。
- *
- * 【为什么限制大小】它是"把整个文件塞进一次 IPC 的 base64 字符串"的形状。
- * 误选一个几百 MB 的音频时，明确报错远好过让 WebView 因为一个巨大的字符串而 OOM。
+ * Mobile "pick a file and read it into memory" (Android `<input type=file>` does nothing); size-limited because it goes through one base64 IPC string.
+ * Design notes: docs/frontend/services/mobileFilePicker.md
  */
 import { isMobileForm } from "./hostDetect";
 import { invoke } from "./invoke";

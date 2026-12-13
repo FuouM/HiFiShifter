@@ -1,31 +1,7 @@
 /**
- * 时间轴内核 · 竖直缩放的「请求」解析
- *
- * 【主要内容】
- * - `resolveVerticalZoomStep()`：把一次竖直缩放手势解析成一条**请求**
- *   （目标行高 + 锚点不变式），或 `null`（本步不产生缩放）；
- * - `resolveVerticalZoomScrollTop()`：请求落地时，按已提交的行高反算竖直位置。
- *
- * 【作用：为什么竖直缩放要变成"请求"而不是"内核立即生效"】
- * 行高的真值源在 React（左侧轨道头与内核必须同源）。若内核**先行**改行高，镜像要等
- * 下一次提交才落地，于是必然存在一帧"内核已是新行高、而 React 侧（波形行几何、标尺
- * 派生量、滚动条口径）还是旧行高"的窗口；用户看到的就是"竖直缩放之后竖直方向抽动
- * 一下"。水平缩放早已按同一理由改成请求式（见宿主 `applyHorizontalWheelZoom` 的说明：
- * 标尺是 DOM、用 React 的 `pxPerSec` 布局，不同帧切缩放就会抽动），轨道头路径同理
- * （`TrackList` 的 `pendingVerticalZoomRef` + 行高落地后的 layout effect）。
- * 本模块把"要缩放多少、锚在哪"算成一条可传递、可延迟落地的请求，让画布路径也收编到
- * 同一条契约上。
- *
- * 【锚点为什么记"行号"而不是"像素"】
- * 请求提出时还不知道 React 最终会提交哪个行高（连续滚轮会被合并成最后一次提交），
- * 因此不能先把 scrollTop 算死。记下"指针处的行位置（行单位）"这个**缩放不变式**，
- * 落地时再乘以真正生效的行高即可 —— 这样连续手势与合并提交天然正确。
- *
- * 【与其他模块的关系】
- * - 上游：宿主 `onWheel` 的竖直缩放分支（手势解析与方向判定在 `wheelZoomIntent`）。
- * - 下游：宿主把请求交给 React（`onRowHeightChange`），行高落地后由
- *   `applyPendingVerticalZoom` 调 `resolveVerticalZoomScrollTop` 反算位置并原子提交。
- * - 独立性：纯函数，不依赖 DOM / React / GL，可在 node 环境直接单测。
+ * Timeline kernel · resolving a vertical zoom into a "request" (target row height + anchor invariant).
+ * Rule: the anchor is stored as a row position (row units), not pixels, so coalesced commits stay correct.
+ * Design notes: docs/frontend/components/layout/timeline/kernel/input/verticalZoomRequest.md
  */
 
 /** 一次竖直缩放的请求（可延迟落地）。 */

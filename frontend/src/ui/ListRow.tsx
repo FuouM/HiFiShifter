@@ -1,23 +1,7 @@
 /**
- * 列表行原语 —— 紧凑列表（文件浏览器 / 快速搜索 / 操作记录 / 轨道头）的行外观与选中态。
- *
- * 【它解决的问题】审查发现"选中"和"悬停"这两个状态在四个列表里有**三种互不相认的
- * 编码方式**：
- *   - `color-mix(in oklab, var(--qt-highlight) N%, transparent)`，N 取 10/12/20/25
- *     （文件浏览器、快速搜索）
- *   - `bg-qt-highlight/20` + `font-medium`（操作记录）
- *   - `bg-qt-button-hover` **同时用于悬停与选中**（轨道头）—— 于是轨道头里
- *     "选中"与"悬停"在视觉上完全无法区分，只能靠一条 4px 色条的透明度暗示
- *
- * 以及行内边距三种：`py-[3px]`、`py-[4px]`、Radix `py="1"`。
- *
- * 本原语把这两个状态各归一为一档：悬停 10%、选中 22%，行高与内边距取令牌。
- * 选中态额外加 `data-selected` 供外部样式挂钩。
- *
- * 【键盘光标是第三个状态，走另一条通道】`active` 表示"键盘现在停在哪一行"
- * （roving tabindex 的活动行），它**不是**选中态：选中可能是 0..N 个，光标恒为
- * 一个。背景通道已被 hover/selected/playing 占满，再挤一档就分不出来，因此
- * 光标用 1px 内嵌强调色描边（边框通道）表达 —— 与背景正交，可叠加且各自可辨。
+ * List-row primitive: row appearance and selected/hover/active states for compact lists.
+ * Hover 10%, selected 22%; the keyboard cursor `active` is a separate inset outline.
+ * Design notes: docs/frontend/ui/ListRow.md
  */
 import { forwardRef } from "react";
 import type {

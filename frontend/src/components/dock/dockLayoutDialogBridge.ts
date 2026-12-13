@@ -1,16 +1,6 @@
 /*
- * 「布局」菜单 → 对话框宿主的通信桥。
- *
- * 【为什么单独成文件】二级菜单在菜单关闭时卸载，持有不了对话框的开关状态；
- * 把状态提升到 `MenuBar` 又会让停靠 UI 的细节漏进菜单栏。这里用模块级单值桥接：
- * 菜单项置位、常驻宿主（`DockLayoutDialogs`）订阅。快照是原始值，
- * `useSyncExternalStore` 不会抖。
- *
- * 【为什么从 `DockLayoutMenu.tsx` 里搬出来】那个文件只导出组件；再导出一个
- * 普通函数会破坏 React Fast Refresh 的"文件只导出组件"约定（eslint
- * `react-refresh/only-export-components` 会拦下）。移动端抽屉需要
- * `openDockLayoutSettingsDialog`，因此把这份共享状态放到这里 —— 两边引用的是
- * **同一个模块实例**，开关状态只有一份。
+ * Module-level bridge from the Layout menu to the dialog host (menu items set, `DockLayoutDialogs` subscribes).
+ * Design notes: docs/frontend/components/dock/dockLayoutDialogBridge.md
  */
 
 import { useSyncExternalStore } from "react";

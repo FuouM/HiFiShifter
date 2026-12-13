@@ -1,32 +1,7 @@
 /**
- * fadeTooltipText — 淡入淡出编辑悬停浮标的共享内容拼装。
- *
- * 使用场景：包络线命中块、淡化区域边缘竖线、重叠区淡化控件、交叉点抓手
- * —— 一切"可被视为在编辑淡入淡出包络"的悬停目标。双侧一致的信息结构：
- *
- *   {淡入|淡出}类型：{REAPER 曲线图标}
- *   长度：{主时间单位}[ / {副时间单位}][ [±位移]]   ← 相对时长（零基点）
- *   曲率：{±0.00}[ [±增量]]
- *
- * 两个版本：
- * - `buildSingleFadeInfoText` / `buildCrossfadeGripInfoText`：纯文本，
- *   写入元素的 `data-tooltip` 属性即可（AppTooltipProvider 常规路径）；
- * - `buildSingleFadeInfoContent` / `buildCrossfadeGripInfoContent`：
- *   ReactNode 版，类型行以 FadeShapeIcon 内联 SVG 图标替代文字名称。
- *   经 `publishFadeRichTooltip` 注册到 AppTooltipProvider 的富内容表，
- *   元素自身带 `data-hs-rich-tooltip` 标记以便悬停命中。
- *
- * **拖拽期间逐帧发布富内容版**（面板的 fade 预览回调）：传入 `delta` 后长度与曲率
- * 两行各追加 `[±增量]`，读数随指针实时更新 —— 与吸附偏移 / 增益旋钮同一取舍。
- *
- * 长度格式化走 `timeValueText.formatDurationText`（相对时长，无工程原点
- * 偏移；主副单位来自时间轴显示设置）。
- *
- * 【为什么插件里也是这三行】曾经在插件（新轴宿主）里换成"REAPER c=… S=…"加一句
- * "HiFiShifter 示意曲线；声音由 REAPER 控制"。那是**给实现者看的**读数，对用户没有
- * 任何用：他既不知道 `c`/`S` 是什么，也不知道该拿它们怎么办。淡变在插件里同样是
- * "形状 + 长度 + 曲率"三个量，与独立 App 同一套说法（`hostFadeDisplayShape` 负责把
- * 宿主两轴翻译成画布上那一族曲线的名字）。
+ * fadeTooltipText: shared content assembly for fade-editing hover tooltips.
+ * Rule: every fade hover target shows the same three rows: type, length, curvature.
+ * Design notes: docs/frontend/components/layout/timeline/fadeTooltipText.md
  */
 import type { ReactNode } from "react";
 import { createElement } from "react";

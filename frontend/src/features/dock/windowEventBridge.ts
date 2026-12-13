@@ -1,17 +1,7 @@
 /**
- * 跨窗口 UI 命令桥。
- *
- * DOM CustomEvent 只在一个 window 内传播：独立窗口里的文件浏览器发出「打开工程 /
- * 导入 MIDI / 导入文件夹」时，主窗口的 App 收不到；主窗口 MenuBar 发出的编辑
- * 操作也到不了卫星窗口里的参数编辑器。
- *
- * 本模块把「窗口目标」显式化：
- * - main：只由主窗口消费（文件打开、导入、对话框宿主）；
- * - activeEditor：由最近获得焦点的编辑窗口消费（参数编辑命令）；
- * - all：仅用于明确的广播型通知。
- *
- * 投递方式是 Tauri 全局 emit + 本窗口即时 dispatch；收到远端信封后只做本地
- * DOM dispatch，绝不再次 emit（origin + targetWindow 双重过滤防回声）。
+ * Cross-window UI command bridge with explicit window targets (main / activeEditor / all).
+ * Remote envelopes are only dispatched locally, never re-emitted.
+ * Design notes: docs/frontend/features/dock/windowEventBridge.md
  */
 
 import { store } from "../../app/store";

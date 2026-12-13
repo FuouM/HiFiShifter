@@ -1,15 +1,6 @@
 /**
- * 面板工具条原语 —— 面板头部**唯一**的共享外观定义。
- *
- * 【为什么需要它】`文件浏览器` 与 `记事本` 各自手写了一套头部：一个用 Radix
- * `Text size="2"` + `IconButton` + `h-8`，另一个用原生 `span text-qt-xs` + emoji 字形
- * + `py-1.5`。结果是一大一小、一粗一细、图标与 emoji 混排，同一屏里看得出不协调。
- * 把度量收进一个原语后，"像不像一家人"就不再依赖每个面板作者的自觉。
- *
- * 【为什么没有标题槽】标题与关闭属于**窗框**（停靠时是标签行、浮动时是浮动标题栏、
- * 独立窗口时是操作系统标题栏），不属于面板。面板在这里重复画一遍就是三处重复。
- * 因此本组件只承载**面板独有的功能按钮**——那些窗框不可能知道的东西
- * （打开目录 / 刷新 / 富文本-源码-分屏切换 / 附件 / 设置）。
+ * Panel toolbar primitive: the ONLY shared look of panel headers; holds panel-specific function buttons only (no title/close).
+ * Design notes: docs/frontend/components/layout/shared/PanelToolbar.md
  */
 import type { ReactNode } from "react";
 

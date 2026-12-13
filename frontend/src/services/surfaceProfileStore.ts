@@ -1,17 +1,6 @@
 /**
- * 形态剖面的进程内副本：**同步可读、异步初始化**。
- *
- * 【为什么需要一份"副本"而不是每次问后端】形态决定了太多**模块加载期**就要定型的
- * 东西：停靠布局的出厂值、控件密度、CSS 令牌层、输入剖面。这些读取点全是同步的
- * （见 `mount.tsx` 的说明），改成异步会迫使它们全部重排时序 —— 而那正是本仓在
- * `uiStorage` 上已经吃过一次的亏。
- *
- * 因此形态与偏好走同一条路：`main.tsx` 在**动态 import 应用之前**把数据灌进来，
- * 之后任何模块读到的都是已经就位的值。
- *
- * 【为什么后备值是"桌面"】这是零回归的锚点：后端不可用（纯浏览器预览、mock 后端
- * 未安装、命令失败）时，一切按桌面行为运行 —— 与引入本模块之前**逐字节相同**。
- * 反过来（后备成移动）会让开发者在浏览器里莫名其妙地看到移动外壳。
+ * In-process copy of the surface profile: synchronously readable, asynchronously initialized; fallback is "desktop" (zero regression).
+ * Design notes: docs/frontend/services/surfaceProfileStore.md
  */
 
 /** 后端声明的形态。插件形态由 `hostDetect` 叠加，不在这里。 */

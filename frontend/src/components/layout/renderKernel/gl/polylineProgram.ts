@@ -1,36 +1,7 @@
 /**
- * 渲染内核 · polyline program（折线描边）
- *
- * 【主要内容】
- * 封装「顶点缓冲 + 距离场」的 WebGL2 program：顶点着色器按视口原点投影，片元着色器
- * 用顶点携带的**到中心线距离**做亚像素抗锯齿、用**累积弧长**做虚线相位，并支持
- * 矩形裁剪（`gl.scissor`）与预乘 alpha 混合。
- *
- * 【作用】
- * 参数编辑器的曲线图层（检测曲线、原始 / 编辑包络、副参数、参考线、选区高亮、
- * 剪贴板预览）原先每帧对每个采样点调用一次 `lineTo`——实测单条曲线每帧 1648 次
- * JS→原生调用。本 program 把它们变成"一次顶点上传 + 一次 draw call"。
- *
- * 【与其他模块的关系】
- * - 上游：`gl/polylineGeometry` 产出顶点缓冲（每顶点 `[x, y, along, across]`）。
- * - 依赖：`glContext` 提供 gl 与光栅化目标；`instanceBuffer` 提供容量策略。
- *
- * 【设计约束】
- * 1. **`u_halfWidth` 必须由调用方显式传入**：顶点里 `across` 的范围是
- *    `±(线宽/2 + AA 余量)`，比几何边缘更宽，因此覆盖率阈值**不能**从
- *    `max|across|` 反推（见 `polylineGeometry` 文件头）。
- * 2. **抗锯齿宽度取 1 个设备像素**（`1/dpr` CSS px），与 Canvas2D 的边缘过渡
- *    尺度一致；这正是"非整数线宽（1.8 / 2.6 / 3.2 / 3.6）也要看起来一样粗"的前提。
- * 3. **虚线相位按弧长推进**，零点由调用方经 `u_dashPhase` 给出并锚在**数据**上
- *    （曲线起点的内容坐标距离）：横向滚动时相位不随视口变化，虚线跟着内容走。
- *    投影层（`projectCurvePoints`）负责算这个偏移。
- * 4. 预乘 alpha 输出 + `blendFunc(ONE, ONE_MINUS_SRC_ALPHA)`，与其余 program 一致；
- *    混合状态在每次 draw 前设置（各 program 自负其责，避免跨 program 状态泄漏）。
- * 5. 裁剪用 `gl.scissor`：两个需要裁剪的曲线图层（选区高亮、剪贴板预览）的裁剪区
- *    都是**轴对齐矩形**，正好落在 scissor 的能力范围内，无需模板缓冲。
- * 6. **覆盖率公式与 `gl/polylineCoverage.ts` 是两份等价实现**：GLSL 无法 import TS，
- *    而着色器数学在 node 环境（无 WebGL）无法单测。因此把公式提取为可测的 TS 参考
- *    实现，本文件的 `FRAGMENT_SHADER` 保留逐行等价副本。**改一处必须改另一处**。
+ * Render kernel: polyline stroke WebGL2 program (distance-field AA, arc-length dashes, scissor).
+ * The coverage formula has a twin in `gl/polylineCoverage.ts`; change both together.
+ * Design notes: docs/frontend/components/layout/renderKernel/gl/polylineProgram.md
  */
 
 import type { Rgba } from "../instanceTypes";

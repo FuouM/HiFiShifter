@@ -1,20 +1,7 @@
 /**
- * 新建块的**写入计划**（队列槽内的准备阶段）。
- *
- * 【为什么单独成文件】这段逻辑要读全分辨率曲线、算补丁、挑 authority —— 它与
- * 手势状态机无关，只依赖几个快照值。放在面板模型里会让那个文件继续膨胀，也会让
- * 「读基准到底发生在队列槽内还是槽外」变得难以审计。
- *
- * 【为什么读也在这里】读与写必须在同一个队列槽里，否则 `param_curve_revision`
- * 会在两者之间被别人推进，这次提交的 `expectedCurveRevision` 立刻过期 ——
- * 旧实现正是这样把「新建块」变成概率性失败的。冲突时写队列会**再调一次**
- * `prepare`，那就是重基。
- *
- * 【三条分支（与旧实现一一对应，不得合并）】
- * 1. 没有曲线窗口 ⇒ 纯布局提交（块必须落盘，否则是静默丢数据）；
- * 2. 有曲线但没有块图层（`layoutBasis === null`）⇒ 只写曲线（无 CAS），
- *    仍然进队列，因为它同样推进曲线代次；
- * 3. 正常 ⇒ 布局 + 曲线补丁 + authority 一次提交。
+ * Write plan for creating a new block (the prepare phase inside a queue slot).
+ * Read and write must share one queue slot; three branches must not be merged.
+ * Design notes: docs/frontend/components/layout/pianoRoll/panel/paramBlockCreateWritePlan.md
  */
 import type { ParamBlockView } from "../paramBlockTypes";
 import type { ParamBlockState } from "../paramBlocks";

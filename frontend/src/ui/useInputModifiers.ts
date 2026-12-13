@@ -1,25 +1,7 @@
 /**
- * 拖拽手势的「设备手感倍率」。
- *
- * 【它把三件独立的事收成一处】
- *   1. **压感**：数位笔轻按 = 精细、重按 = 快速（连续）；
- *   2. **触摸前置斜坡**：手指刚落下的一小段按 0.35 倍走，补上触屏"没有修饰键
- *      也没有第二根手指"造成的精细模式缺口；
- *   3. **触控板低速补偿**：抵消操作系统加速度曲线在慢速段的掉速。
- *
- * 【为什么收进一处】三者的乘积就是"本帧走多快"。散在各调用点算，一定会漏掉几处
- * （这正是 `penInput.ts` 只接进了 6 个调用点的老问题）。而且它们必须**同时**
- * 遵守同一条不变量 —— 只乘在这一帧的增量上（见 `utils/axisGain.ts`）。
- *
- * 【为什么放在 `src/ui` 且读 Redux】与 `useFineAdjustModifier` 同一个理由：
- * `src/ui` 是本应用共生的设计系统层，读一个设置换来的"能力无法被忘记"是划算的。
- *
- * 【与 `useFineAdjustModifier` 的关系】两者互补、可叠加：那个是用户按下的
- * **离散**修饰键（键盘），这个是设备自带的**连续**信号。本模块**不**碰修饰键，
- * 因此调用方仍按原样先过 `advanceFineAxisDrag`。
- *
- * 【设计约束】倍率的计算是纯函数（`pressureCurve` / `inputProfile`），本 hook 只
- * 负责"读设置 + 持有每段手势的状态"。
+ * Device-feel multiplier for drag gestures: pressure, touch lead-in ramp (0.35×) and touchpad low-speed compensation.
+ * Multiplies only this frame's increment; leaves the fine-adjust modifier to `advanceFineAxisDrag`.
+ * Design notes: docs/frontend/ui/useInputModifiers.md
  */
 import { useEffect, useMemo, useRef } from "react";
 

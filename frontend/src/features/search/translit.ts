@@ -1,15 +1,7 @@
 /**
- * 前端侧的匹配判定：与后端 `search::matcher` 同规则、同档位。
- *
- * 【为什么这里要再写一份】文件搜索在后端（目录遍历没法搬到前端），快捷键面板在
- * 前端（上百条动作名，每次击键都走 IPC 会让输入变得粘滞）。**转写规则只有一份**
- * —— 由后端 `transliterate` 命令产出形态；前端只做「对这些形态做字符串比较」，
- * 也就是本文件。它不含任何语言知识（没有拼音表、没有假名表），因此不会漂移。
- *
- * 【为什么规则要照抄而不是「大致类似」】两处对同一个查询给出不同的命中集合，是
- * 最难排查的一类不一致（用户只会觉得「这个搜索时灵时不灵」）。因此本文件的档位
- * 常量、长度门槛、判定顺序都与 `matcher.rs` 逐条对应，测试用例也共用同一组向量
- * （见 `translit.test.ts` 与 `matcher.rs` 的 `tests` 模块）。
+ * Frontend match judgement: same rules and tiers as backend `search::matcher`.
+ * No language knowledge here; only string comparison over backend-produced forms.
+ * Design notes: docs/frontend/features/search/translit.md
  */
 
 import type { SearchMode } from "./searchSettings";

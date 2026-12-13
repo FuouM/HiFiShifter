@@ -1,19 +1,7 @@
 /**
- * 插件里的「导出到 HiFiShifter」控件（状态栏）。
- *
- * 【为什么入口在状态栏】导出之后用户要去**独立 App** 里编辑 —— 也就是离开这个插件
- * 窗口。它不属于编辑工作流，而是一句"我把工作区放在哪了"。状态栏右侧本来就是插件
- * 自己的读数槽（`PluginApplyStatus` 就在那里）。
- *
- * 【为什么只在 Capture 形态挂载】ARA 文档的时间线、几何与 PCM 由宿主拥有，本仓明确
- * 不为 ARA 适配这条交接。父组件按 `plugin_get_apply_state.mode` 做门控，本控件不会
- * 在 ARA 会话里启动轮询或发出导出命令。
- *
- * 【为什么状态来自 store 而不是 useState】这段读数挂在 `AppInner` 上；把 750ms 一次的
- * 轮询 setState 放进去，等于每轮重渲染整棵应用树（见 `hostLinkPluginStore`）。
- *
- * 【为什么要显示目录路径】这是这条通路唯一需要用户手动完成的一步：导出的工作区在磁盘
- * 上，用户必须把它的**路径**交给独立 App。路径因此放在明面上，并配一个复制按钮。
+ * "Export to HiFiShifter" control in the plugin (status bar).
+ * Mounted only in Capture mode; state comes from a store, not useState.
+ * Design notes: docs/frontend/features/hostLink/HostLinkExportControl.md
  */
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Flex } from "@radix-ui/themes";

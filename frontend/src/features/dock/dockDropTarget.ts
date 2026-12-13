@@ -1,18 +1,7 @@
 /*
- * 拖拽落点判定 —— 纯几何。
- *
- * 渲染层（DockDropOverlay）与拖拽逻辑（useDockDrag）共用这里的函数：如果两边
- * 各算一次，"看到的高亮"与"实际落点"必然会在某些尺寸下漂移，而这类漂移用户
- * 一眼就能看出、却极难复现描述。
- *
- * 落点规则（对齐 REAPER / VEGAS 的直觉）：
- * - 指针在某个 Zone 的**中央区**（距四边都超过感应带）→ 并入该 Zone 的标签组；
- * - 否则落到**最近的那条边** → 在该边方向拆出新组；
- * - 指针不在任何 Zone 内 → 由调用方决定浮动。
- *
- * 分割产生的标签组 Zone 矩形互不重叠（分割即划分）；根级边缘带是有意叠加在
- * 外缘之上的合成 Zone，重叠时按"面积最小者优先"取最具体的落点（见
- * `pickDropTarget`）。
+ * Drag drop-target resolution — pure geometry.
+ * Shared by DockDropOverlay and useDockDrag so the highlight and the real drop never drift.
+ * Design notes: docs/frontend/features/dock/dockDropTarget.md
  */
 
 import type { DockDropZone, DockRect } from "./dockTypes";

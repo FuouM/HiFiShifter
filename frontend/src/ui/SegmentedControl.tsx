@@ -1,24 +1,7 @@
 /*
- * 段控原语 —— 「一组互斥选项里选一个」的紧凑控件。
- *
- * 【为什么必须有它】此前同一控件有**两种视觉语言**：ExportAudioDialog /
- * QuickClipExportDialog 用 Radix `SegmentedControl`（灰色激活块），外观设置
- * 面板手写了一个 accent 激活段控 —— 同一个 app 里"选中"长两种样子。根因是
- * 没有原语，作者只能各找各的路。
- *
- * 【激活态用 --qt-accent】与 `AppButton` 的 primary 同源（`var(--accent-9)`）：
- * "激活"与"主操作"都是"当前生效"的语义，颜色系统不应给出第二种答案。
- *
- * 【键盘】`role="radiogroup"` + roving tabindex：整组只占一个 Tab 停留点
- * （激活项），方向键在组内循环移动并直接选中 —— 与 DockTabBar / 菜单同一套
- * 约定，也让全局快捷键分发器自动让出方向键。
- *
- * 【宽度】容器默认 `inline-flex`（跟随内容，页签场景）；传 `fill` 让它铺满
- * 表单行（导出格式场景），各段均分容器。
- *
- * 【SoulWindow 迁移】外观来自 SoulWindow 的 `.ds-segmented-switch` /
- * `.ds-segmented-btn.win-button`（相连的按钮组，激活段用 `.active` 高亮色）。
- * `fill` 对应 `.ds-segmented-switch--fill`。`md` 尺寸在 app 层只加高度。
+ * Segmented control primitive: pick one of a mutually exclusive group, accent-coloured active segment.
+ * `role="radiogroup"` with roving tabindex; `fill` stretches it across a form row.
+ * Design notes: docs/frontend/ui/SegmentedControl.md
  */
 import { useRef, type KeyboardEvent, type ReactNode } from "react";
 

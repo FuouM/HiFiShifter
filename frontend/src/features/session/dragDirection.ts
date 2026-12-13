@@ -1,32 +1,7 @@
 /**
- * 拖动方向的模式表与切换规则 —— 工具栏「拖动方向」按钮的唯一事实来源。
- *
- * 【主要内容】
- * - `DRAG_DIRECTIONS_BY_TOOL`：每个工具**实际可用**的方向；顺序即左键 / `D` 键的循环顺序；
- * - `DEFAULT_DRAG_DIRECTION_BY_TOOL`：出厂方向（`initialState` 直接取用）；
- * - `nextDragDirection`：循环到下一个方向（工具栏左键、全局 `D` 键、拖拽中右键 / `D`）；
- * - `isDragDirectionForTool`：写入前的白名单（reducer 与设置水合共用这一份）；
- * - `resolveDragDirectionTool` / `resolveDragDirection`：当前工具读哪份方向字段。
- *
- * 【为什么状态里**没有**一个布尔】拖动方向不是"一个功能 + 一个模式"，而是**一根轴上的
- * 互斥取值**：自由 / 仅 X / 仅 Y。三个方向穷尽且互斥，不存在与它们正交的"开 / 关" ——
- * "自由"本身就是其中一种取值，不是"关"。因此状态只有一个方向字段；左键依次循环（与
- * `D` 键逐字同义），右键直接挑一个。按钮在 `仅 X` / `仅 Y` 时高亮，那是由方向当场派生的
- * 渲染结论（见 `panel/DragDirectionButton`），不是第二个状态。
- *
- * 【对比自动滚屏】那边的"关"是另一根轴（要不要跟随），与模式正交，所以按钮有开关态、
- * 菜单只列模式。两者的形状差异来自**状态模型的差异**，不是风格漂移。
- *
- * 【为什么方向集随工具变化】`y-only` 只在选择工具下有意义：绘制 / 直线 / 颤音工具的
- * 横向位移本身就是"时间推进"，锁掉纵向只剩一条水平线（这正是 `x-only` 的语义），
- * 反过来锁掉横向则会在同一帧反复写同一个值、画不出任何东西。所以那两个工具只有
- * `free` / `x-only` 两种，菜单也就只有两项 —— 这是工具能力差异，不是遗漏。
- *
- * 【与其他模块的关系】
- * - 上游：`sessionSlice/dragDirection`（两个 reducer）、`sessionSlice/initialState`
- *   （出厂值）、`sessionSlice/extraReducers/runtime`（设置水合的白名单）。
- * - 下游：`panel/DragDirectionButton`（图标 / 菜单 / tooltip）、
- *   `usePianoRollPanelModel`（把当前工具解析成方向与作用域，喂给手势层）。
+ * Mode table and switching rules for drag direction — single source for the toolbar button.
+ * Direction is one axis of mutually exclusive values (free / x-only / y-only), not a boolean.
+ * Design notes: docs/frontend/features/session/dragDirection.md
  */
 import type {
     DragDirection,

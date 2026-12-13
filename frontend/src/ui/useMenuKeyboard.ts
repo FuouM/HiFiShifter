@@ -1,21 +1,7 @@
 /*
- * 弹出菜单的方向键导航。
- *
- * 【为什么需要它】本仓库的菜单分两族实现：`AppContextMenu`（声明式项列表，自带
- * 方向键、Home/End、Enter 激活）与**焦点导航**的表面（`AppAnchoredMenu`、
- * `AppSubMenu` 的子面板、以及若干手写菜单）。后者此前只处理 Escape —— 也就是说
- * 它们声明了 `role="menu"` / `role="menuitem"`，却没有实现菜单的键盘契约：
- * 方向键不动、Home/End 不动，键盘用户只能靠 Tab 逐个走。
- *
- * 【与 `AppContextMenu` 的行为对齐】语义完全一致：方向键在项之间循环、
- * Home/End 到两端、PageUp/PageDown 跨一页、打字跳项、Enter/Space 由 `<button>`
- * 原生处理。区别只是这里用**焦点**表示当前项（手写菜单的项本来就是真实
- * `<button>`，可以聚焦），而 `AppContextMenu` 用 `activeIndex` 表示。两者对用户
- * 是同一套手感 —— 而且现在连"打字跳项"这种细节也一致。
- *
- * 【为什么监听 document 而不是容器】右键菜单是"右键点开、焦点还在被点的元素上"
- * —— 焦点根本不在菜单里，监听容器就收不到第一个方向键。这与 `AppContextMenu`
- * 的捕获阶段 document 监听是同一个理由。
+ * Arrow-key navigation for popup menus with focus-based items (anchored menus, submenu panels, hand-written menus).
+ * Matches `AppContextMenu`'s behaviour; listens on `document` because focus is not inside the menu.
+ * Design notes: docs/frontend/ui/useMenuKeyboard.md
  */
 import { useEffect, useLayoutEffect, useRef } from "react";
 import type { RefObject } from "react";

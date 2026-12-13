@@ -1,15 +1,7 @@
 /**
- * **子轨道音高组**：只在选中子轨道时出现，一个带下拉的药丸 + 一只眼睛。
- *
- * 子轨道把音高分成了两种口径：`childPitchOffsetCentsParam`（音分偏移）与
- * `childPitchOffsetDegreesParam`（音级偏移）。下拉在两者之间切换，药丸本身显示
- * 当前口径（`pitchGroupLabel` / `pitchGroupTooltip` 由工具栏算好传下来）；
- * 眼睛切换该口径的副参数叠加曲线。
- *
- * 【为什么单独成文件】它和 `ParamButtons` 里的"共振峰组"是同一个交互形状
- * （药丸 + 下拉 + 眼睛），但触发条件完全不同（这条只看"选中的是不是子轨道"，
- * 不看参数描述符）。放在一起时，"为什么有时多出一个药丸"要靠读两个不相邻的
- * 条件表达式才能回答。
+ * Child-track pitch group: a pill with dropdown + an eye, shown only when a child track is selected.
+ * Switches between cents-offset and degrees-offset param semantics.
+ * Design notes: docs/frontend/components/layout/pianoRoll/panel/ChildPitchGroup.md
  */
 import { useRef, useState } from "react";
 import { setEditParam } from "../../../../features/session/sessionSlice";

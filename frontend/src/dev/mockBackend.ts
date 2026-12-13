@@ -1,33 +1,6 @@
 /**
- * mockBackend — 纯浏览器开发模式下的后端替身（仅 dev，仅显式开启）。
- *
- * 【主要内容】
- * 在 `window.pywebview.api` 上安装一套假后端实现：启动路径（运行时信息 / UI 设置 /
- * 时间轴状态 / 播放状态）返回构造好的假工程数据，其余未显式实现的方法由 Proxy
- * 兜底返回 `{ ok: true }`，避免任何一次 invoke 抛错中断启动。
- * `select_clip` / `select_track` 与 `get_timeline_state` 同形：三者都返回全量时间轴
- * 快照，并共享一份模块级的"记住的选中"（选中 clip / 当前轨道）——这是复现
- * 「点空白切轨时选中被后端快照复活」类缺陷的前提。
- *
- * 【作用】
- * 本项目前端依赖 pywebview / Tauri 后端（`services/invoke.ts` 的 pywebview 分支），
- * 直接 `npm run dev` 在浏览器里打开会因 `Python API not available` 而无法进入界面，
- * 使得「改渲染 / 调样式」这类纯前端工作无法在浏览器里快速迭代与截图验证。
- * 本模块提供最小可用的后端替身，让时间轴面板能在浏览器里完整渲染。
- * 已显式实现的方法必须与真实后端的**载荷形状**保持一致：返回 `{ ok: true }` 这类
- * 缺字段的替身会让依赖具体字段的前端分支永不触发，从而把真实缺陷掩盖成"已修好"。
- *
- * 【开启方式】
- * URL 追加 `?mock=1`（`main.tsx` 在 dev 下按该参数动态 import 本模块）。
- *
- * 【与其他模块的关系】
- * - 被 `main.tsx` 动态加载（生产构建完全不打包）。
- * - 依赖契约：`services/invoke.ts` 的 pywebview 分支——`window.pywebview.api[method]`
- *   按**位置参数**调用，返回 Promise。
- *
- * 【边界】
- * 只保证「界面能起来 + 时间轴有内容可看」；不模拟真实音频处理、不模拟文件对话框、
- * 不模拟导出。未实现的方法返回 `{ ok: true }`，调用方若依赖具体字段会走各自的兜底分支。
+ * mockBackend: browser-only dev stand-in for the backend (dev only, explicit opt-in via `?mock=1`); payload shapes must match the real backend.
+ * Design notes: docs/frontend/dev/mockBackend.md
  */
 
 /** 假工程总时长（秒）。 */

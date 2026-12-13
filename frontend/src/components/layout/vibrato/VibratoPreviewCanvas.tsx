@@ -1,16 +1,6 @@
 /**
- * 颤音预设的波形预览画布。
- *
- * 【为什么必须有】没有它，用户在预设编辑器里是在**盲调**：深度、速率、渐入、
- * 不规则度这几个参数两两耦合，只看数字无法预判听感。这里把
- * `buildVibratoCurve` 的真实输出画出来，参数一改立刻重画。
- *
- * 纵轴按预设**自身**的幅度定标（见 `previewScaleCents`）：按参数值域定标的话，
- * 30 cents 的颤音会是一条直线。真实幅度由旁边的读数表达。
- *
- * 【可编辑】传入 `handles` 与手势回调后，画布从"只读渲染"升级为"所见即所编"：
- * 左右手柄拖动改渐入 / 渐出，主体拖动改相位与深度。手势只上报**区域与像素位移**，
- * 具体的字段换算由 `vibratoPreviewGestures.ts` 的纯函数完成 —— 画布不持有草稿。
+ * Waveform preview canvas of a vibrato preset (draws the real `buildVibratoCurve` output; optionally editable via handles).
+ * Design notes: docs/frontend/components/layout/vibrato/VibratoPreviewCanvas.md
  */
 
 import { useEffect, useRef } from "react";

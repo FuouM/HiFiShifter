@@ -1,20 +1,7 @@
 /**
- * 时间轴渲染内核 · 实例缓冲布局（唯一来源）
- *
- * 【主要内容】
- * 定义 25 float/实例的字段偏移、实例模式常量，以及「平面矩形实例」的写入函数。
- *
- * 【作用】
- * 实例缓冲是裸 `Float32Array`：字段偏移一旦在写入端与读取端（GL 属性绑定）之间漂移，
- * 不会报错、只会画错。因此偏移必须只有一个来源——本文件。偏移值与既有
- * `runtime/timelineClipGlRenderer` 的 `OFF_*` 常量**逐项一致**（Spike 阶段复制，
- * 阶段 1 合并为单一来源）。
- *
- * 【与其他模块的关系】
- * - 上游：`scene/gridInstances` 产出 `FlatInstance`，本文件负责写入缓冲；
- *   `scene/clipInstances` 复用既有的 `buildClipBodyInstance` 写 BOX 实例。
- * - 下游：`gl/sdfBoxProgram` 用同一组偏移绑定属性指针。
- * - 独立性：纯逻辑，不依赖 WebGL / DOM，可直接单测。
+ * Timeline render kernel: the single source of the instance buffer layout (25 floats per instance).
+ * Field offsets must match `runtime/timelineClipGlRenderer`'s `OFF_*` constants.
+ * Design notes: docs/frontend/components/layout/renderKernel/gl/instanceLayout.md
  */
 
 import type { FlatInstance } from "../instanceTypes";

@@ -1,27 +1,7 @@
 /**
- * 渲染内核 · 竖向键盘滚动目标解析（时间轴与参数编辑器**共用**）
- *
- * 【主要内容】
- * 把 PageUp / PageDown / Home / End 四个按键解析成目标竖向滚动位置。
- *
- * 【作用：为什么必须由内核自己实现】
- * 内核模式下原生 scroller 是**被动镜像**，其 `scroll` 事件会被当作回声忽略
- * （宿主每帧把内核真值写回 DOM，事件不带来源，无法与用户输入区分）。
- * 旧实现里这四个键是靠**浏览器的原生滚动**生效的——忽略回声后
- * 原生滚动的那次变化就没人采纳了，键盘翻页会**彻底失效**。因此必须把键盘滚动
- * 收进内核：参数编辑器内核与时间轴内核都监听这四个键，共用本模块的解析。
- *
- * 【翻页量为什么是「视口高 − 20」而不是「视口高」】
- * 这是 Chromium 自身的翻页量（`kPageOverlap = 20`，留 20px 重叠便于连续阅读）。
- * 参数编辑器旧实现走原生滚动，实测（5 组视口高度，误差 0）就是该式：
- * 视口高 823 → 步进 803；623 → 603；323 → 303；423 → 403；1023 → 1003。
- * 用整屏会与迁移前的位移不一致，属手感变更，不在迁移范围。
- *
- * 【与其他模块的关系】
- * - 上游：`pianoRollKernelHost` 与 `timelineKernelHost` 的 keydown 监听都调用它。
- * - 下游：目标值交给各自的 `ScrollKernel.setScrollTop`（钳制在那里统一做）。
- * - 独立性：纯函数，不依赖 DOM / React。因此放在共享的 `renderKernel` 目录，
- *   而不是任一面板目录下——否则 `timeline` 要反向依赖 `pianoRoll`，形成横向耦合。
+ * Render kernel: resolves PageUp / PageDown / Home / End into vertical scroll targets, shared by the timeline and the parameter editor.
+ * Page step is viewport height − 20 (Chromium's page overlap).
+ * Design notes: docs/frontend/components/layout/renderKernel/keyboardScroll.md
  */
 
 /** 与 Chromium 原生翻页量对齐的视口重叠量（CSS px）。 */

@@ -1,36 +1,7 @@
 /**
- * 参数编辑器波形的「响度自动化快照」数据层。
- *
- * ## 为什么需要这个独立数据源
- *
- * 参数编辑器的波形要画成**可听结果**：`源峰值 × clip增益 × volume(t) × dyn增益(t)`。
- * 这条映射与「当前编辑的是哪个参数」无关（编辑音量、动态、音高……波形都该是
- * 同一个可听结果，见 PianoRollPanel 的 amplitudeMap 说明）—— 因此它不能复用
- * `usePianoRollData` 的 `paramView`（那只覆盖当前参数、且随视口窗口化）。
- *
- * 本 hook 为**当前根轨道组**一次性拉取整条工程的：
- * - `volume` 曲线（用户画的音量包络；无数据帧由后端填默认 1.0）；
- * - `dyn` 曲线（用户目标电平；哨兵已在后端出口解析成原声基线，
- *   没有 clip 覆盖的帧为 0）；
- * - `dyn` 的 `orig`（原声电平基线；分析未就绪时为空数组）。
- *
- * 取数用自适应 stride（全工程点数封顶 {@link MAX_SNAPSHOT_FRAMES}），一次请求
- * 体积可控，且**横向滚动 / 缩放不触发重取** —— 波形形变跟随滚动零延迟。
- *
- * ## 刷新时机
- *
- * - `rootTrackId` / 工程帧数 / 帧周期变化；
- * - `paramsEpoch`（任何 timeline 更新都递增 —— set_param_frames / 移动 clip /
- *   撤销重做都会经过这里）与 `refreshToken`（usePianoRollData 的显式刷新令牌，
- *   其 dyn_orig_updated 监听器对**所有参数**生效 —— 原声电平分析完成时基线
- *   从空到有，波形随之更新）。
- *
- * 附带收益：本 hook 取 `dyn` 帧会触发后端的基线组装/调度（get_param_frames 的
- * dyn 分支），因此音量面板打开时动态基线也会在后台就绪。
- *
- * ## 与其他模块的关系
- * - 消费方：`PianoRollPanel` 用快照 + live 覆盖构造 `makeLoudnessAmplitudeMap`；
- * - 后端：`get_param_frames`（binary 模式，API 层统一解码）。
+ * Data layer of the parameter-editor waveform's "loudness automation snapshot" for the current root-track group.
+ * Whole-project adaptive-stride fetch; scroll / zoom do not refetch.
+ * Design notes: docs/frontend/components/layout/pianoRoll/useLoudnessCurves.md
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";

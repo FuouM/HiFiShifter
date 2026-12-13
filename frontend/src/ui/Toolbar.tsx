@@ -1,19 +1,7 @@
 /**
- * 工具栏原语 —— chrome 横条与其按钮的唯一外观来源。
- *
- * 【它解决的问题】审查发现 chrome 横条有 **6 种高度**（32 / 28 / 26 / 48 / 24 / 20px）、
- * **4 种按钮尺寸**（24 / 20 / 18 / 16 / 20-文字），以及 **5 种分隔线做法**：
- * Radix `<Separator size="2">`（ActionBar 7 处）、手搓 `Box` 1×18px（PianoRoll）、
- * CSS 类 `.hs-notebook-toolbar-sep`（记事本）、每标签的 `border-right`（dock 标签栏）、
- * 以及菜单里的 `my-1 border-t`。
- *
- * 这些数字本身不一定错 —— 26px 的面板条与 32px 的主工具栏是不同语境，强行拉平
- * 可能更难看。**问题在于它们是散落的魔法数字**：第 7 个横条的作者无从知道该取哪个值，
- * 于是又发明一个。本原语把高度收进 `--qt-bar-*` 令牌，分隔线收进一个组件，
- * 于是"该取哪个值"有了唯一答案，而语境差异仍可表达。
- *
- * 【为什么不像 PanelToolbar 那样只有固定高度】横条高度是**语境**属性（主工具栏 /
- * 紧凑面板 / 状态栏），不是组件的私有常量。因此由调用方从枚举里选，而不是由组件写死。
+ * Toolbar primitive: the only appearance source of chrome bars and their buttons (height tokens, one separator component).
+ * Bar height is a context chosen from an enum by the caller.
+ * Design notes: docs/frontend/ui/Toolbar.md
  */
 import type { CSSProperties, ReactNode } from "react";
 

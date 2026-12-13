@@ -1,16 +1,7 @@
 /*
- * `link` mark（记事本版）。
- *
- * tiptap-markdown 内置的链接序列化器直接写 `[text](href "title")`，对 href
- * 不做任何转义：带空格或圆括号的地址（`a b`、`a)b`）会生成解析不回来的
- * Markdown，链接 mark 在下次加载时静默丢失。这里覆盖它的 `markdown`
- * storage（tiptap-markdown 的 `getMarkdownSpec` 会用扩展自己的 storage 覆盖
- * 内置 spec，因此不需要动它的源码）。
- *
- * 目标含空格/圆括号/反斜杠/尖括号时按 CommonMark 包一层尖括号 `<...>`：
- * 角括号目标里空格与不平衡的圆括号都是合法字符，内部的 `\` `<` `>` 用反斜杠
- * 转义、换行按 URL 百分号编码兜底（目标里不允许裸换行）。其余地址原样写出，
- * 不引入无谓的编码。
+ * `link` mark (notebook version) with a safe Markdown serialiser.
+ * Targets with spaces/parentheses/backslashes/angle brackets are wrapped in `<...>` (CommonMark).
+ * Design notes: docs/frontend/components/layout/notebook/nodes/notebookLink.md
  */
 
 import { Link } from "@tiptap/extension-link";

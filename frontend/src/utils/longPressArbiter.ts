@@ -1,17 +1,7 @@
 /**
- * 长按仲裁器：一个时刻只能有一个长按消费者。
- *
- * 【为什么必须有它】触摸上没有"右键"，于是三件事都想抢同一段"按住不放"：
- * 1. **上下文菜单**（合成 `contextmenu`）—— 136 个 `onContextMenu` 处理器靠它复活；
- * 2. **拖动重排**（按住轨道头往上拖）—— 它的起始姿势与长按完全相同；
- * 3. **双指手势的起点**（第一根手指落下后 100ms 内落下第二根）。
- *
- * 三者同时生效的症状不是崩溃，而是**动作打架**：用户想拖轨道，结果弹出了菜单，
- * 而菜单弹出后拖动仍在继续，松手时轨道跳到了别处。这类故障极难归因，因为它只在
- * "手抖了一下"时出现。
- *
- * 因此：谁先到谁声明，其余一律放弃。声明是**单槽**的 —— 不需要计数，因为触摸上
- * 同时只可能有一个手指主导（第二根手指落下即取消第一根的长按，见 `useLongPress`）。
+ * Long-press arbiter: only one long-press consumer at a time (context menu, drag reorder, two-finger gesture start).
+ * Single slot: first to claim wins, the others give up.
+ * Design notes: docs/frontend/utils/longPressArbiter.md
  */
 
 /** 长按的消费方。 */

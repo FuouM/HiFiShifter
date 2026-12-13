@@ -1,19 +1,6 @@
 /*
- * 指针设备（触控板 / 数位板 / 触控笔 / 触摸）输入设置对话框。
- *
- * 背景：手势层原先只按"鼠标 + 键盘修饰键"设计 —— 精细调整必须另一只手按 Ctrl、
- * 次级手势只能靠右键、连续调节只有滚轮。这在触控板（没有侧键 / 中键）、数位笔
- * （另一只手扶着板子）、触屏（根本没有修饰键）上分别是难用、不实用、不存在。
- *
- * 本对话框把那些设备专属的补偿**集中暴露并可关**：任何一项关掉后，行为退回
- * "和鼠标一样"。设备**能力**（有没有压感通道）不在这里配，而是由
- * `utils/inputProfile.ts` 在运行时按事件判定。
- *
- * 交互约定（与其它设置对话框一致）：
- * - 设置以草稿形式编辑，点「保存」才落盘；
- * - 草稿只在"打开"这一时机初始化一次，避免保存后 effect 重跑清掉提示；
- * - 下拉框与数字输入框统一走 `AppSelect` / `AppNumberField` 原语，滚轮步进与
- *   「精细调整」修饰键由原语内建。
+ * Pointer-device (touchpad / tablet / pen / touch) input settings dialog (draft-edited, saved on "Save").
+ * Design notes: docs/frontend/components/layout/PenInputDialog.md
  */
 
 import { useEffect, useRef, useState } from "react";

@@ -1,18 +1,7 @@
 /**
- * 标尺与时间显示的**派生值**：刻度、时间格式上下文与"复制播放头时间"。
- *
- * 时间单位与读数位置的切换不在这里：它们由右键菜单的共享构建器
- * （`timeline/timeContextMenu`）直接接会话切片，两个面板因此不可能各写一份。
- *
- * 【为什么是独立的一个 hook】这一组原本是模型尾部的七个绑定，全部
- * 由同一份会话切片（BPM / 拍号 / 网格 / Tempo Map / 时间单位）推出，没有一条读写
- * 面板的其它状态。它们此前散在工具图标与返回对象之间，读起来像"顺手放在这里"。
- *
- * 【刻度与网格同源】`timelineTicks` 是标尺刻度与背景网格线的**唯一**来源，与时间线
- * 面板走同一个 `buildTimelineTicks`；两个面板的刻度因此严格同源于 axis 投影。
- *
- * 【所有权不变】会话状态与 dispatch 仍属于面板，这里只是把七个声明搬进子 hook：
- * 调用点、hook 顺序与依赖数组全部保持原位。
+ * Derived values for ruler and time display: ticks, time-format context and "copy playhead time".
+ * Ticks share one source (`buildTimelineTicks`) with the timeline panel.
+ * Design notes: docs/frontend/components/layout/pianoRoll/panel/useTimelineDisplayControls.md
  */
 import { useCallback, useMemo } from "react";
 import { setTempoMap } from "../../../../features/session/sessionSlice";

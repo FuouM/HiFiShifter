@@ -1,18 +1,7 @@
 /**
- * 参数编辑器纵轴标尺的**展示单位**（倍率 ↔ dB）。
- *
- * 【为什么需要这个文件】音量（volume）与动态（dyn）的曲线值是**线性幅值倍率**
- * （1.0 = 数字满量程）。用户读曲线时常常更需要 dB —— 而 1× 恰为 0 dB，两者是
- * 同一个量的两种读法，可以无损互转。把"用哪种单位读"做成用户设置后，刻度标签
- * 与悬浮浮窗必须**同源**地换算，否则同一个位置会出现"刻度写 −6、浮窗写 0.501"
- * 这类自相矛盾的读数。换算与解析收在本模块（纯函数，有单测）避免分叉。
- *
- * 【为什么只是显示单位，不动刻度位置】刻度线的**值**（及其在轴上的位置）描述的是
- * 数据本身，与读法无关；切单位只换标签文本。刻度几何因此完全不重建，只重算文字，
- * 也让"用户切单位"与"数据没变"的直觉一致（曲线不会跳动）。
- *
- * 【与后端的关系】纯前端显示换算，不参与渲染：音频侧始终按线性倍率求值。
- * 唯一的持久化是用户设置里的 `paramAxisUnits` 映射（见 sessionSlice）。
+ * Display units for the parameter editor's vertical axis (gain ratio ↔ dB).
+ * Only labels and readouts change, never tick positions; persisted in user settings `paramAxisUnits`.
+ * Design notes: docs/frontend/components/layout/pianoRoll/paramAxisUnits.md
  */
 
 import { isDynParam, VOLUME_PARAM_ID } from "./paramRanges";

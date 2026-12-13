@@ -1,17 +1,6 @@
 /**
- * 步长策略 —— 滚轮/方向键调值的**唯一**取值来源。
- *
- * 【为什么需要它】审查发现同一个概念在不同控件里步长不同：BPM 在
- * `ActionBar` / `TempoMapRulerRow` / `ClipRateEditorDialog` 都是 1/0.1，
- * 但 `MidiTrackSelectDialog` 的 BPM 没有精细调整；滑块 `step={1}` 而滚轮粗调
- * 步长是 5（拖动与滚轮手感不一致）。
- *
- * 根因与排版那一轮相同：每个作者自己挑一个数字。这里把步长按**单位语义**
- * 固定下来，控件只说"这是 BPM"，不说"每次滚 1"。
- *
- * 【为什么 coarse/fine 成对给】精细调整修饰键（默认 Ctrl）的语义是"更细一档"，
- * 若只在个别控件实现，用户按 Ctrl 滚轮时行为就会时有时无。成对定义让
- * "有没有精细调整"不再是可选项。
+ * Step policy: the only source of wheel/arrow-key step values, fixed by unit semantics as coarse/fine pairs.
+ * Design notes: docs/frontend/ui/stepPolicy.md
  */
 import type { ActionId } from "../features/keybindings/types";
 

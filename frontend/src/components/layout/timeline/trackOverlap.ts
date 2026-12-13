@@ -1,29 +1,7 @@
 /**
- * 时间轴 · clip 前置重叠计算
- *
- * 【主要内容】
- * 由一组 clip 计算每个 clip 在"自身左侧前导区"的重叠时长（秒），以及判定 clip
- * 渲染顺序的比较函数。
- *
- * 【作用】
- * 重叠区需要做等权可视化混合，避免后绘制的 clip 完全盖住前一个 —— 因此必须知道
- * 每个 clip 左侧被前序 clip 覆盖了多长。渲染顺序（`startSec` 升序、同起点按 id
- * 字典序）决定哪些 clip 算"前序"，故两个函数必须放在一起。
- *
- * 【为什么独立成模块】
- * 原本定义在 `TrackLane.tsx`（旧的轨道 DOM 组件）。旧渲染路径移除后，`TrackLane`
- * 组件被删除，但本函数**仍被使用**：`TimelineWaveformSurface`（波形层，内核视图
- * `TimelineKernelView` 自行挂载，是内核模式下唯一挂载点）导入它，把
- * `leadingOverlapSecByClipId` 交给 `waveform/sceneBuilder` 计算重叠区的等权混合。
- * 因此从组件文件里拆出，避免"删组件顺带删掉活代码"。
- *
- * 【性能约束】本函数在**竖直滚动每跨一行**都会因 rows 重建而重跑（见
- * `TimelineKernelView.handleVisibleRowsChange`），因此必须是 O(n log n)
- * 而不是 O(n²)，且比较器不能走 `localeCompare`。详见两个函数各自的说明。
- *
- * 【与其他模块的关系】
- * - 上游：`TimelineWaveformSurface` 传入 `ClipInfo[]`。
- * - 下游：纯计算，返回 `clipId -> 重叠秒数`，无副作用、不依赖 DOM / React。
+ * Timeline · clip leading-overlap computation and render-order comparator.
+ * Rule: O(n log n), comparator without `localeCompare` (runs on every vertical scroll row crossing).
+ * Design notes: docs/frontend/components/layout/timeline/trackOverlap.md
  */
 import type { ClipInfo } from "../../../features/session/sessionTypes";
 

@@ -1,65 +1,7 @@
 /**
- * paramSelection.ts — 参数编辑器（钢琴卷帘）多选区模型。
- *
- * 【单位是帧，不是拍】选区一律用**工程级参数帧栅格**表达：`frame_period_ms` 是
- * 工程级常量（后端 `state.rs` 的 `frame_period_ms()` 恒返回 5.0，忽略 per-track
- * 状态），所以帧号是**与 bpm / Tempo Map 无关**的绝对时间坐标，换算唯一：
- * `sec = frame × framePeriodMs / 1000`。
- *
- * 此前选区存的是**拍**（`beat × secPerBeat`，`secPerBeat = 60 / bpm`）。于是"改 bpm"
- * 会把同一个选区重新解释到另一个时刻 —— 选区在画面上跟着 bpm 移动，并且它实际作用
- * 的帧区间也跟着变。这不是预期交互：选区只应由指针像素、缩放与滚动决定。帧号没有
- * 这个隐含依赖。
- *
- * 【类型就是后端的 FrameRange】`{startFrame, frameCount}`（半开区间
- * `[startFrame, startFrame + frameCount)`）正是 `get/set_param_frames`、
- * `mapClipboardToTargetRanges`、`applySelectionEditOverRanges` 已经在用的类型，
- * 因此选区可以**直接透传**给这些消费者，不再需要一层换算。
- *
- * 【指针 → 边界：两条规则，落在"两帧中间"】指针给的是**连续帧坐标**，选区存的是
- * 整数帧。第 k 帧的采样点画在 `x = framesToTime(k)`，视觉上它占据左右各半帧的领地，
- * 所以两条边界画在**两帧中间**（`k ± 0.5`），并各由一条规则定出：
- *   - **左**边界 = 指针**最近**的那一帧（`frameBoundLeftFromPointer`）：指针在
- *     `[0, 0.5)` → 第 0 帧（左缘切点 `-0.5`）→ **第 0 帧可以选中**；指针在
- *     `[0.5, 1.5)` → 第 1 帧（左缘切点 `0.5`）。
- *   - **右**边界 = 指针**所在帧之后**（`frameBoundRightFromPointer`）：指针在
- *     `[k, k+1)` → 到第 k 帧为止（右缘切点 `k + 0.5`）。
- * 两条规则**刻意不对称**（起点纳入手按下的那一帧，终点停在手停下的地方），
- * {@link frameRangeFromPointers} 是它们唯一的配对处（并保证至少选中一帧），
- * {@link resizeFrameRangeEdge} 按抓住的是哪条边界选用对应的那一条。
- *
- * 【合法选择区域 = 第 0 帧及以后】**工程起点之前没有帧可选**，因此：
- *   - 左边界下钳到 0：指针落在起点左侧那段额外空间（同步到时间轴时与轨道头等宽的
- *     负时间区）时，选区停在工程起点上，不会把负帧选进来；
- *   - 两次指针都落在起点之前时**不产生选区** —— 在那片空白里拖拽既不建新选区，
- *     也不动原选区。
- * 于是那段额外空间最多只能贡献"工程起点"这一个位置，**不会**让第 0 帧的判定范围
- * 膨胀成整片空间（它与其他帧一样，就是自己那半帧 + 下一帧的前半帧）。
- *
- * 切点是**渲染/命中**口径：{@link frameRangeStartCut} / {@link frameRangeEndCut}
- * 是唯一的"帧边界 → 切点"回算处，{@link rangeIndexAtFrame} 也按切点区间判定，
- * 于是"指针在段内"与"画出来的带"逐像素一致。
- *
- * 【数据路径不经过指针规则】全选、剪贴板推导、拉伸窗口这些本来就是整数帧的量，走
- * {@link frameRangeFromFrames} 直接构造 —— 它们不该被"最近帧 / 所在帧之后"再挪半帧。
- *
- * 【不变式】本模块返回的选区一律满足：
- *   1. 段按 `startFrame` 升序；
- *   2. 任意两段互不相交、也不相接（相接即合并）—— 这是"每段独立计算统计量"
- *      语义成立的前提：若相邻两段并存，某段的边缘淡化会跨进另一段的起点；
- *   3. `frameCount >= 0`，非有限值不参与；
- *   4. `frameCount === 0` = 单击留下的**零长选区**（两条切点重合）：画出来没有宽度，
- *      边缘命中带（`SELECTION_EDGE_MIN_WIDTH_PX`）也据此判定"没有可抓的边缘"。
- *
- * 归一化**不夹负值**：拖拽到 0 左侧时选区随数据一起越界（渲染自然裁掉），与改造前
- * 一致 —— 若在此夹到 0，选区宽度会在越界期间被永久吃掉。夹取只发生在
- * {@link selectionToFrameRanges}（交给后端的帧区间：起点夹 `>= 0`，并截掉越界部分）。
- *
- * 【两套区间约定刻意并存】各有一处明确用途，交界处都有注释：
- *   - `FrameRange`（半开 `[start, start + count)`）—— 选区本身，以及所有交给后端的
- *     帧区间。`frameCount` 就是"要写几帧"，没有 +1/-1 的换算。
- *   - `FrameSpan`（闭区间 `[start, end]`）—— 编辑窗口：{@link mergeFrameWindows}
- *     按"相邻帧即合并"合并窗口，供 `selectionEditData` 的多段编辑计划复用。
+ * Multi-selection model of the parameter editor (piano roll), in parameter frames rather than beats.
+ * Segments sorted, disjoint and non-adjacent; pointer rules deliberately asymmetric at half-frame cuts.
+ * Design notes: docs/frontend/components/layout/pianoRoll/paramSelection.md
  */
 
 /** 帧区间（半开）：`[startFrame, startFrame + frameCount)`，与后端契约一致。 */

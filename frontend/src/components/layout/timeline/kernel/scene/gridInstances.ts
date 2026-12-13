@@ -1,33 +1,7 @@
 /**
- * 时间轴渲染内核 · 网格实例构建
- *
- * 【主要内容】
- * 把刻度数组（`buildTimelineTicks` 产出的强 / 弱网格线，其 `contentPx` 已是内容坐标）
- * 裁剪到**构建窗口**并转成平面矩形实例：竖线位置吸附到设备像素栅格，线宽按物理像素
- * 折算（弱线 1 物理像素、强线 2 物理像素），竖直方向覆盖 `[0, contentBottomPx]`。
- *
- * 【作用】
- * 单 WebGL2 渲染器的网格由「一批纯色矩形实例 + 一次 draw call」绘制，取代既有的
- * SVG path 重建。几何以**内容坐标**产出、与视口无关（竖直方向不做视口裁剪），
- * 因此滚动帧只需更新 `u_viewOrigin` uniform，**不需要重建几何**——这是"滚动零重绘"
- * 在网格层的落点。
- *
- * 【与其他模块的关系】
- * - 上游：调用方（宿主视图）用 `buildTimelineTicks` 产出的刻度数组调用本模块，
- *   并负责按「视口 ± 横向余量」算好构建窗口（本模块只做窗口内裁剪）。
- * - 下游：GL 渲染器的 FLAT 模式把 `FlatInstance[]` 写入实例缓冲。
- * - 独立性：不依赖 DOM / React；刻度以结构化最小接口（`GridTickLike`）接收，
- *   与 `TimelineTick` 结构兼容但无编译期耦合。
- *
- * 【设计约束（与旧实现对齐，评审检查项）】
- * 1. 竖直方向恒为 `[0, contentBottomPx]`，**不按视口裁剪**：裁剪会让几何随滚动变化，
- *    破坏「滚动零重建」。屏幕外部分由 GPU 光栅化裁剪，成本可忽略。
- * 2. 线宽按 **CSS 像素**（弱 1 / 强 2），与旧实现 SVG 的 `strokeWidth` 同源。
- *    **不要**改成物理像素——Retina（dpr=2）下会只有旧实现的一半粗，观感明显偏细。
- * 3. **居中**语义：矩形左缘 = `x − 宽/2`，对应旧实现 SVG 的居中描边（`crispEdges`）。
- *    左缘仍吸附设备像素栅格（`round(left × dpr) / dpr`），保证线宽恒为整数物理像素。
- * 4. 颜色之外再叠一层整体透明度（旧实现 SVG 的 `opacity` 属性，默认 0.9）：
- *    只取颜色 alpha 会略亮。
+ * Timeline render kernel · grid instance building (ticks → flat rectangle instances in content coordinates).
+ * Rule: vertical extent is always `[0, contentBottomPx]` (no viewport clipping); line width in CSS px, centered, left edge snapped to the device pixel grid.
+ * Design notes: docs/frontend/components/layout/timeline/kernel/scene/gridInstances.md
  */
 
 import type { FlatInstance, Rgba } from "../../../renderKernel/instanceTypes";

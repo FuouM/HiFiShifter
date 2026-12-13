@@ -1,22 +1,7 @@
 /**
- * 颤音预设文件（导入 / 导出）的序列化与解析。
- *
- * 【格式】
- * ```json
- * { "kind": "hifishifter-vibrato-presets", "version": 1, "presets": [ ... ] }
- * ```
- *
- * 【为什么有 `kind`】这个应用的 `.json` 文件至少有三种（布局 / 外观主题 / 预设），
- * 用户拿错文件是最常见的失误。外观主题导入当时只靠"字段形状像不像"来判断，
- * 一个恰好有 `name`/`colors` 的别的文件会被误收。显式的 kind 让"这是不是我们的
- * 文件"成为一次精确比较。
- *
- * 【为什么有 `version`】主题格式经历过 v1→v2 演进，预设大概率也会。有版本号，
- * 将来加字段时才能区分"旧文件补默认值"与"新文件比应用新"——两者的提示语完全
- * 不同（后者是"请升级应用"，不是"文件不对"）。
- *
- * 【单预设与多预设同一格式】导出当前预设 = 数组里一个元素。一个解析器吃两种
- * 文件，不存在两套代码。
+ * Serialization and parsing of vibrato preset files (import / export).
+ * Format carries `kind` and `version`; one parser handles single and multiple presets.
+ * Design notes: docs/frontend/features/vibrato/vibratoPresetFile.md
  */
 
 import { createVibratoPresetId, sanitizeVibratoPreset } from "./vibratoPresets";

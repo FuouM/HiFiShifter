@@ -1,24 +1,6 @@
 /**
- * 波形几何缓存的**复用判定**（纯函数）。
- *
- * 【主要内容】给出「上一帧构建的几何能否直接平移复用（`repaint()`）」的判定，
- * 以及该判定所依赖的两份数据：几何的**构建锚点**与本次绘制的**查询**。
- *
- * 【作用：为什么这段逻辑必须独立成模块】它是波形性能的命门——判定为真时，
- * 一帧的成本是「一次 uniform 更新 + `drawArrays`」，与 clip 数、像素列数
- * **完全无关**；判定为假时则要重建场景与几何（实测 400 clip / 全览 ≈ 10.8 ms）。
- * 这样一段决定 10 ms 级差异的逻辑，不能藏在 React 组件的 `useCallback` 里
- * 靠肉眼推演——必须能被单测钉住。
- *
- * 【与其他模块的关系】
- * - 上游：`WaveformSurface.draw()` 用当前 props 组装 `WaveformReuseQuery`。
- * - 生产：`buildWaveformScene` + `buildWaveformGeometry` 之后由
- *   `WaveformSurface` 记录 `WaveformGeometryAnchor`。
- * - 依赖：`sceneBuilder` 的行类型与 `geometry` 的幅度映射类型（仅类型）。
- *
- * 【几何坐标系回顾（判定成立的前提）】顶点是**窗口局部坐标** =
- * 内容坐标 − 构建窗口左上角；屏幕位置 = 局部坐标 − 视口原点。因此只要视口
- * 仍落在构建窗口内，平移就只是改一次 `u_viewOrigin`，几何一行都不用重算。
+ * Reuse decision (pure function) for the waveform geometry cache: whether last frame's geometry can be reused by translation (`repaint()`).
+ * Design notes: docs/frontend/waveform/geometryCache.md
  */
 
 import type { WaveformAmplitudeMap } from "./geometry.ts";

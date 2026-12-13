@@ -1,17 +1,7 @@
 /**
- * 参数块提交契约。
- *
- * 【为什么需要】
- * 后端 `set_param_block_edits` 对任何非空 `curve_patches` 都要求
- * `expected_curve_revision == 当前权威曲线 revision`，否则整笔事务返回
- * `Conflict: parameter curve changed`。前端曾把`expectedCurveRevision`写成
- * 可选位置参数，过渡手柄 / 幅度提交都漏传，于是“每次操作都失败”。本模块把
- * “有曲线补丁就必须有权威 revision”从注释约定升级成运行时守卫。
- *
- * 【调用关系】
- * - `useParamBlockPersistence.commit` 在入口调用 `assertCurveCommitAuthority`；
- * - 过渡、幅度、创建、块拖动等所有带 patches 的路径都从这里取类型；
- * - 无 patches 的纯布局提交仍允许不携带 authority。
+ * Parameter-block commit contract: any commit with curve patches must carry the authoritative curve revision.
+ * Enforced by the runtime guard `assertCurveCommitAuthority`.
+ * Design notes: docs/frontend/components/layout/pianoRoll/paramBlockCommitPolicy.md
  */
 
 import { ParamBlockCommitError } from "./paramBlockCommitError";

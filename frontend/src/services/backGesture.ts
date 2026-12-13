@@ -1,26 +1,6 @@
 /**
- * Android 的返回键 / 返回手势。
- *
- * 【为什么需要它】Tauri 的 `TauriActivity` 把 `handleBackNavigation` 关掉了
- * （它只在多页 WebView 里有意义），于是返回键直接走系统默认 —— `finish()`，
- * **整个应用退出**，哪怕用户正开着对话框、抽屉或快速搜索。移动端的约定是
- * "返回键先关掉最上面那一层"，而"最上面那一层是什么"只有 DOM 知道。
- *
- * 因此判定放在网页里：原生侧按返回键时执行 `window.__HFS_HANDLE_BACK__()`，
- * 返回 `"exit"` 才真的退出（见 `MainActivity.kt`）。原生侧不再维护第二份
- * "打开了什么"的栈 —— 那必然与真实界面分叉。
- *
- * ## 三层判定，顺序即优先级
- *
- * 1. **Radix 浮层**（对话框 / 菜单 / 下拉 / 快速搜索）：给它们发一次 Escape。
- *    这是它们的原生关闭手势，会走各自的 `onOpenChange` 与未保存护栏 ——
- *    比我们自己去找"关闭按钮在哪"可靠得多。
- * 2. **注册过的处理器**（抽屉这类自绘浮层）：见 `registerBackHandler`。
- * 3. 都没有 → 退出。
- *
- * 【为什么不做"再按一次退出"】应用已有自动备份与显式保存，而 Android 的返回键
- * 在根界面上就是"离开应用"。多一次按键会把这个最常用的手势变成两下，
- * 却换不来任何数据安全 —— 真正的护栏在保存路径上，不在返回键上。
+ * Android back key / back gesture: the web page decides (Radix overlays → registered handlers → exit).
+ * Design notes: docs/frontend/services/backGesture.md
  */
 
 /** 自绘浮层注册的返回键处理器；返回 `true` 表示"我处理掉了"。 */

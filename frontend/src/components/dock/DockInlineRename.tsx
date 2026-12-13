@@ -1,15 +1,6 @@
 /*
- * 行内重命名输入框 —— 停靠标签与浮动标题条共用。
- *
- * 【交互约定】与时间轴 Clip 名称的行内重命名同一套原则：
- * - 进入编辑时预填当前自定义标题并全选：直接输入即整体覆盖，点击可局部修改；
- * - Enter 提交，Esc 取消，点击输入框以外 = 提交。提交监听走**捕获阶段**的
- *   window pointerdown，而不是失焦 —— 失焦在 portal/卸载场景下不可靠（与
- *   `DockTabMenu` 的 RenameInput 同一款结论）；
- * - 提交空串 = 清除自定义标题：面板退回"从内容派生"的标题（`renameForm`
- *   对空串即清 title）；
- * - 输入框吃掉自己的 pointerdown / keydown / dblclick：标签的拖拽启动、双击、
- *   键盘模型不得被编辑态打断。
+ * Inline rename input shared by dock tabs and floating title bars.
+ * Design notes: docs/frontend/components/dock/DockInlineRename.md
  */
 
 import { useEffect, useRef, useState } from "react";

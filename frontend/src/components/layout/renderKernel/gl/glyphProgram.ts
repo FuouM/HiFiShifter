@@ -1,32 +1,7 @@
 /**
- * 时间轴渲染内核 · glyph-quad program（字形纹理四边形）
- *
- * 【主要内容】
- * 封装「单位四边形 + 实例化 + 图集纹理」的 WebGL2 program：顶点着色器按实例矩形
- * 展开并减去视口原点；片元着色器用纹理 alpha 作为覆盖度、乘以实例颜色输出**预乘**
- * 结果（与 sdf-box program 的混合方式一致）。
- *
- * program 与创建它的 WebGL 上下文绑定；`GlRasterTarget` 只描述尺寸，不切换上下文。
- *
- * 【作用】
- * 全部文字（clip 名、增益 / 速率、badge 标签、标尺刻度、轨道头文字）由本 program
- * 一次 draw call 绘制。滚动帧只需更新 `u_viewOrigin`——与块面、网格一致，
- * 文字也是"滚动零重绘"的一部分。
- *
- * 【与其他模块的关系】
- * - 上游：`gl/glyphQuads` 产出四边形；`glyph/glyphRasterizer` 提供图集像素数据。
- * - 依赖：`glContext` 提供 gl 与光栅化目标；`instanceBuffer` 提供容量策略。
- *
- * 【设计约束】
- * 1. **单页图集**（Spike 限制）：本 program 持有一张纹理；多页图集（Task 4 的
- *    `maxPages > 1`）暂不支持，超出页容量时调用方应停止新增字形（记录在 Spike 报告）。
- * 2. 纹理格式：光栅化端用白色绘制字形（见 glyphRasterizer），因此片元只需
- *    `tex.a × color` —— 颜色完全由实例决定，同一字形可复用于不同颜色文本。
- * 3. 预乘 alpha 输出 + `blendFunc(ONE, ONE_MINUS_SRC_ALPHA)`，与 sdf-box 一致；
- *    混合状态在每次 draw 前设置（program 各自负责，避免跨 program 状态泄漏）。
- * 4. **页边长一致性**：`uploadAtlas` 的 `sizePx` 必须等于 `buildGlyphQuads` 的
- *    `atlasPageSizePx`（唯一来源是 `GlyphRasterizer.pageSizePx()`）；不一致时 uv 会
- *    整体偏移、采样到邻居字形（乱码），因此这里直接抛错而不是静默接受。
+ * Timeline render kernel: glyph-quad WebGL2 program (instanced atlas-textured quads).
+ * All text is drawn in one draw call; `uploadAtlas.sizePx` must equal the quads' `atlasPageSizePx`.
+ * Design notes: docs/frontend/components/layout/renderKernel/gl/glyphProgram.md
  */
 
 import { resolveBufferFloats } from "./instanceBuffer";

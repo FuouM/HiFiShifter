@@ -1,15 +1,7 @@
 /**
- * 「REAPER 音高互转」的分批与结果汇总（纯逻辑，便于单测）。
- *
- * 【为什么要分批】一条命令最多带 512 个片段（后端 `pitch_bridge_clip_ids` 的硬上限），
- * 而"全部片段"在真实工程里轻松过千。分批本身不难，难的是**分批之后仍是一次操作**：
- * 撤销栈上必须只有一步、报告里必须只有一组数。前者由 `begin_undo_group` 收口
- * （见 `useHostPitchBridge`），后者就是本模块的汇总。
- *
- * 【为什么每批是 128 而不是 512】每条片段都要在 actor 线程上读一次宿主 chunk
- * （导出还要写回 + 让宿主重建 item）。512 条挤在一条命令里，actor 会在一次心跳里
- * 卡住几秒 —— 那期间参数线拖动、播放头轮询全部排队。128 条是"少几轮往返"与
- * "心跳不被卡住"之间的折中，分批的代价只有一次 IPC。
+ * Batching and result aggregation for "REAPER pitch exchange" (pure logic).
+ * Batches of 128 clips; must still count as one operation.
+ * Design notes: docs/frontend/features/hostPitchBridge/run.md
  */
 
 /** 单条命令携带的片段数上限。 */

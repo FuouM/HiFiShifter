@@ -1,18 +1,7 @@
 /**
- * 自由绘制（含右键 / 笔杆键擦除）的指针按下。
- *
- * 【为什么单独成文件】它原本是 `canvasPointerDown.ts` 里 `if (usesVibratoPath) … else …`
- * 的 **else 分支**，263 行。上一轮把指针按下拆成「选择分支 / 颤音分支」两个模块时，
- * 这一支没有跟着搬走，而是**整块消失了** —— 于是自由绘制只剩落笔那一下：
- * 没有 `pointermove`、没有 `pointerup`、从不调用 `commitStroke`。
- * 用户看到的是"按住拖拽只有按下那一刻生效"。本文件把它原样搬回。
- *
- * 【与颤音分支的关系】两者互斥：`usesVibratoPath`（直线 / 颤音工具）走
- * `vibratoPointerDown`，其余（自由绘制 / 擦除）走这里。分支判断留在调用方，
- * 本文件只负责"按下之后这一笔怎么走"。
- *
- * 【为什么边缘滚屏要经 `onEdgeScrolledRef`】驱动在 `canvasPointerDown` 里构造时就闭包读了
- * 那个槽位；按值传进来会得到一份副本，写入到不了驱动的闭包。与颤音分支同一约定。
+ * Pointer-down for freehand drawing (including right-click / pen-barrel erase).
+ * Exclusive with the vibrato branch; the branch decision stays with the caller.
+ * Design notes: docs/frontend/components/layout/pianoRoll/gestures/freehandPointerDown.md
  */
 import { modifierView } from "../../../../features/keybindings/modifierState";
 import { startPointerGesture, type PointerGesture } from "./pointerGesture";

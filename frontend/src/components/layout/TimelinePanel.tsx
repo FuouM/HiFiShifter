@@ -1,33 +1,6 @@
 /**
- * TimelinePanel — Timeline 面板 UI 组件（精简后）
- *
- * 所有业务逻辑已拆分至 4 个 hook：
- * - useTimelineState        → state / ref / viewport / scroll / 坐标转换
- * - useTimelineDragDrop     → Tauri 原生拖放 + 文件浏览器面板自定义拖拽
- * - useTimelineClipActions  → Clip 多选 + 操作回调
- * - useTimelineEventHandlers→ 全局事件监听
- *
- * 此文件只保留：JSX 渲染 + 胶水 + 拖拽 hooks 桥接
- *
- * 【播放头桥接】`TimelineTransportBridge` 逐帧写标尺播放头（React 声明式元素），
- * 并调用 `kernelHostRef.invalidatePlayhead()` 请求内核重绘**轨道区**播放头——
- * 后者只在宿主 `draw()` 内被写，而内核渲染循环是纯脏标记驱动的，镜像变化不会
- * 自动标脏（不请求就永不重绘）。
- *
- * 【渲染路径】轨道区**恒由** `TimelineKernelView`（WebGL2 渲染内核）承载。
- * 旧实现（原生滚动 + Canvas2D 的 `TimelineScrollArea` / `TimelineSurface` /
- * `TrackLane` / `ClipItem` 等）已随"唯一路径"改造删除，此处**没有运行期二选一、
- * 也没有可回退的第二条路径**。
- *
- * 【失败处理】WebGL2 不可用时内核视图回报失败（`handleKernelUnavailable`），本面板改
- * 渲染 `KernelUnavailableNotice` —— 一个可自助排障的界面（原因 + 排查清单 + 可复制的
- * 诊断信息）。实测 WebGL2 在纯 CPU 环境（含无 GPU）可用（ANGLE + SwiftShader），只有
- * 显式禁止软件光栅一类配置才会失败。
- *
- * 【历史背景（勿删）】内核曾是 opt-in 且默认值跟随 `import.meta.env.DEV`，导致打包后
- * **静默退回旧渲染器**（Phase 3 计划 R8）。结论是"绝不静默降级"：失败必须显式告知。
- *
- * @see docs/superpowers/specs/2026-09-13-timeline-single-path-design.md
+ * TimelinePanel: Timeline panel UI component (slimmed down); logic lives in 4 hooks. The track area is always hosted by the WebGL2 kernel — no fallback path.
+ * Design notes: docs/frontend/components/layout/TimelinePanel.md
  */
 import React, { useMemo, Profiler } from "react";
 import {

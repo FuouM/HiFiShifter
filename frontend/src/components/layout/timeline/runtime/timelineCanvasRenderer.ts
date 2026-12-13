@@ -1,22 +1,7 @@
 /**
- * Clip 细节层（Canvas2D）渲染器。
- *
- * 【主要内容】在**内容坐标**下绘制 clip 的细节，并按批次合批提交块面：
- * 旋钮 / 徽标 / 名称 / 淡入淡出曲线 / 吸附三角 / 静音覆盖 / lane 分界线，
- * 以及 MIDI / 音高参考块的音高折线与 "▽" 回绕标记。
- *
- * 【作用】内核把 clip 的**主体块面**交给 GL（`glBodies`）后，本函数仍作为
- * Canvas2D 细节层被每帧调用（`kernel/host/timelineKernelHost.redrawDetails`）。
- * 需要压在块面之上的内容一律走"**最后一遍落笔**"模式：收集 → 等全部块面
- * 提交完 → 统一绘制（否则重叠区里后续批次的块面会把先画的内容盖掉）。
- *
- * 【与其他模块的关系】
- * - 上游：`timelineCanvasModel.buildSparseClipRenderModel` 产出几何与可选
- *   细节字段（`silenceSpansPx` / `takeLaneSeparatorOffsetsPx` /
- *   `midiPitchCurvePx` / `midiLoopMarkerOffsetsPx`）。
- * - 横向：样式一律走 `timelineCanvasStyle`；音高折线的数学走
- *   `midiPitchCurve`；回绕标记的绘制走 `utils/loopRender.drawLoopMarkers`。
- * - 本文件**不得**自行做时间↔像素换算（模型侧已投影；拿到的是 CSS 像素）。
+ * Clip detail layer (Canvas2D) renderer, drawing in content coordinates.
+ * Rule: content that goes above the block faces uses the "last pass" pattern; no time↔pixel conversion here.
+ * Design notes: docs/frontend/components/layout/timeline/runtime/timelineCanvasRenderer.md
  */
 
 import {

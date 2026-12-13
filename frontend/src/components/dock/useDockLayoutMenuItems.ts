@@ -1,27 +1,6 @@
 /*
- * 「视图」菜单里的「窗口 / 布局」二级菜单（条目数据）。
- *
- * 独立成模块而不是把条目塞进 `MenuBar`：菜单项需要读一批停靠状态（面板清单、
- * 预设、是否最大化），而 `MenuBar` 已经用 `shallowEqual` 窄订阅来避免被 33Hz
- * 的播放轮询拖着重渲染。把这些订阅收在独立模块里，`MenuBar` 的订阅面就不会
- * 因为新增功能而扩大。
- *
- * 【订阅形状】只订阅 `state.dock.layout` 这一个引用，其余（面板清单、预设名）
- * 在模块内派生。若把它们写进选择器，每次都会返回新数组，`useSyncExternalStore`
- * 会因快照不稳定而反复重渲染。布局对象的引用只在真正变化时才变，因此"订阅布局
- * + 就地派生"是这里唯一正确的形状。
- *
- * 【为什么产出的是条目数据而不是 JSX】菜单表面只有一套（`.hs-menu`），条目只有
- * 一个渲染路径。做成组件时它们只能渲染成 Radix 的 `DropdownMenu.Sub`，于是「视图」
- * 这一张菜单里混着两种条目来源 —— 键盘、滚动、勾选语义都要各写一遍。
- *
- * 【为什么与对话框宿主分成两个文件】对话框是常驻组件，本模块只导出 hook。
- * 混在一个文件里会破坏 React Fast Refresh 的"文件只导出组件"约定
- * （eslint `react-refresh/only-export-components` 会拦下）—— 与
- * `dockLayoutDialogBridge` 当初从 `DockLayoutMenu.tsx` 搬出来是同一条理由。
- *
- * 所有动作都走 `dockApi`，与快捷键、工具栏按钮共用同一份实现 —— "菜单能做的
- * 快捷键做不了"这类分叉从结构上不会出现。
+ * Item data for the View menu's "Window / Layout" submenu; narrow subscription to `state.dock.layout` only.
+ * Design notes: docs/frontend/components/dock/useDockLayoutMenuItems.md
  */
 import { useCallback, useMemo } from "react";
 

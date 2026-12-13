@@ -1,17 +1,7 @@
 /**
- * 从一段已有曲线里**反推**颤音预设。
- *
- * 【用途】用户手绘（或用别的工具导入）出一段自己满意的颤音后，不必再对着
- * 五个数字猜怎么复现它 —— 直接把这段曲线拟合成预设，再在预设编辑器里微调。
- * 这是"手动绘制 → 预设"的通路。
- *
- * 【算法顺序】去趋势 → 测周期 → 测深度 → 折叠出单周期波形 → 测包络与不规则度。
- * 每一步都只用前面的结果，因此任何一步失败都能给出**具体原因**而不是笼统的
- * "没识别出来"。
- *
- * 【为什么折叠出采样表而不是只挑一个形状】手绘的颤音往往不严格是正弦；把
- * 实际的一个周期平均下来存成 `table`，比强行套一个"最接近的形状"保真得多。
- * 同时仍然给出形状提示（相关性最高的参数式形状），用户想换成参数式时一键可切。
+ * Reverse-engineers a vibrato preset from an existing curve.
+ * Detrend → period → depth → fold one cycle → envelope and irregularity.
+ * Design notes: docs/frontend/features/vibrato/vibratoExtract.md
  */
 
 import { smoothCurveGaussian } from "../../components/layout/pianoRoll/paramSmoothing";

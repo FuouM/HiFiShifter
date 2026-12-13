@@ -1,29 +1,7 @@
 /**
- * 时间轴渲染内核 · 字形布局（文本切分与测量缓存）
- *
- * 【主要内容】
- * 把一段文本切分为「逐字符 + x 偏移 + 宽度」的字形序列，供 glyph-quad 实例化渲染
- * 使用；超宽时截断并追加省略号。测量结果按 `(字符, 字体)` 缓存，避免每帧对同一
- * 批文本重复调用 `measureText`。
- *
- * 【作用】
- * 单 WebGL2 渲染器没有 `fillText`，文字必须由字形四边形拼出——因此需要一个
- * 与 Canvas2D 排版结果等价的布局层：宽度来源仍是注入的 `measure`（生产环境为
- * 离屏 Canvas2D 的 `measureText`），从而保持与既有实现的文字宽度逐像素一致。
- *
- * 【与其他模块的关系】
- * - 上游：场景构建（clip 名称、增益/速率、徽标标签、标尺刻度、轨道头文字）提供文本；
- *   渲染器装配阶段注入 `measure`。
- * - 下游：`glyphProgram` 把字形序列 + 图集分配结果转成实例；`glyphRasterizer`
- *   按同一 `(字符, 字体)` 键缓存字形位图（两者键空间一致，便于共用失效策略）。
- * - 独立性：纯逻辑，不依赖 DOM / Canvas / React；测量函数由调用方注入。
- *
- * 【强制约束】
- * 1. 字符切分按 Unicode 码点（`for...of`），不处理字素簇组合（emoji ZWJ、变音符号）：
- *    clip 名称与 UI 文案不依赖组合字形，拆开渲染与浏览器排版差异可忽略（YAGNI）。
- * 2. 布局结果宽度恒 <= maxWidthPx；截断时末尾字形必为省略号（除非连省略号都放不下）。
- * 3. 缓存 key 为 `(字符, 字体)`，字体变化不会读到旧值；调用方可整体丢弃布局器
- *    实现失效（dpr 变化时字体 key 应包含 dpr，见 glyphRasterizer 的约定）。
+ * Timeline render kernel: splits text into glyphs with x offsets and widths, with a measurement cache.
+ * Result width is always ≤ maxWidthPx; truncation ends with an ellipsis.
+ * Design notes: docs/frontend/components/layout/renderKernel/glyph/glyphLayout.md
  */
 
 /** 截断标记。用单字符省略号（U+2026）而非三个点：宽度更小且与既有 UI 一致。 */

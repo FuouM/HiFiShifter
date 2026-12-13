@@ -1,27 +1,6 @@
 /**
- * dev-only：帧率与分图层耗时探针。
- *
- * 【为什么需要它】用户环境没有 Chrome DevTools 的 Performance 面板，而渲染
- * 链路里**真正剩余的大头（React 提交、浏览器 layout/paint）没有离线基准
- * 可测**——此前两次基于推理的优化一次押错方向（波形 per-clip 开销）、一次
- * 直接导致缩放抖动（flushSync）。没有数据就继续动手，等于继续盲打。
- *
- * 【主要内容】
- * - rAF 循环测帧间隔（FPS / p50 / p95）；
- * - `recordLayer(name, ms)`：由帧提交器按图层上报绘制耗时；
- * - `recordReact(ms)`：由 React `<Profiler>` 上报提交耗时；
- * - 自渲染一个小浮层（右上角），每 500ms 刷新一次聚合快照。
- *
- * 【开销】每层每帧 2 次 `performance.now()` + 尾部一次聚合，量级在微秒，
- * 相对被测对象可忽略。但仍是 dev-only：由 `main.tsx` 在
- * `import.meta.env.DEV` 下启动，生产构建不打包。
- *
- * 【与其他模块的关系】
- * - 数据生产方：`timelineFrameCommitter.commit()`（图层耗时）、
- *   `TimelinePanel` 的 `<Profiler>`（React 提交耗时）。
- * - 通过 `globalThis.__hfsFrameProfiler` 挂钩，**不与生产模块建立静态
- *   import 依赖**——生产模块只做一次属性查找，未启用时为零成本。
- * - 开关：localStorage "hifishifter.frameProfiler" === "1"，PERF 面板有按钮。
+ * dev-only: frame-rate and per-layer timing probe (self-rendered overlay; zero-cost hook via `globalThis.__hfsFrameProfiler`).
+ * Design notes: docs/frontend/dev/frameProfiler.md
  */
 
 /** 每项保留的采样数（约 180 帧 ≈ 3 秒 @60fps）。 */

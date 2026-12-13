@@ -1,18 +1,7 @@
 /**
- * 「宿主时间此刻是否在走」的**唯一**判据。
- *
- * 【为什么必须收敛成一个函数】此前全仓有**三处三个公式**（`TimelineTransportBridge`、
- * `usePianoRollPanelModel`、`TrackList`），各写了一遍 `isPlaying || positionAdvancing`。
- * 它们恰好在"位置冻结"这个场景互相分歧 —— 而那正是用户报的"停止后光标还要往前多走
- * 一小段"。
- *
- * 【为什么不能只看 isPlaying】后端的 `isPlaying` 曾经是一个**永不过期的闩锁**：VEGAS
- * 停播时直接停止调用 `process()`、不发 `kPlaying=0` 的块，于是它永远为真，视觉插值
- * 按 1x 无界外推。后端现在给了播放位寿命（`block_playing_ttl_ms`），前端仍要用读数
- * 年龄兜一层 —— **两个独立的地方都错**才会出错。
- *
- * 【为什么 age 缺失时按"新鲜"处理】没有年龄字段说明是旧后端或测试夹具；那时退回
- * 原来的判据（只看 isPlaying），行为与改动前一致，不会把正常播放误判成停止。
+ * The single criterion for "is host time moving right now".
+ * Reading age is a second guard on top of `isPlaying`; a missing age counts as fresh.
+ * Design notes: docs/frontend/features/session/selectors/transport.md
  */
 
 /**

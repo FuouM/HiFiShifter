@@ -1,48 +1,7 @@
 /**
- * 画布 DPR 光栅化契约。
- *
- * 【主要内容】提供 `rasterize()` 一个函数：把 CSS 尺寸 + 设备像素比换算成画布
- * 的物理尺寸，并给出 WebGL 着色器所需的 `u_resolution`。
- *
- * 【作用】消除各画布自行处理 DPR 造成的**缩放比不一致**。历史问题：
- * - Clip 体画布用 `Math.floor(w*dpr)` + `setTransform(dpr,…)`，缩放比严格 = dpr；
- * - 波形 WebGL2 用 `Math.round(w*dpr)` 做 `gl.viewport`，却把 CSS 尺寸传进
- *   `u_resolution`，于是 NDC 被拉伸到 `round(w*dpr)` 个物理像素，实际缩放比
- *   变成 `round(w*dpr)/w`，**不等于 dpr**，在 dpr=1.25/1.5 或宽度为奇数时
- *   边缘偏差可达半像素，且随窗口宽度变化跳动；
- * - 参数编辑器主画布又用第三种取整（`Math.floor`）。
- *
- * 【契约（唯一）】
- * 1. 绘制坐标一律是 **CSS 像素**；
- * 2. 物理尺寸一律 `Math.round(css * dpr)`；
- * 3. WebGL 的 `u_resolution` 必须传 `physical / dpr`，**不是** CSS 尺寸。
- * 4. 清屏必须覆盖整个物理 backing store（`clearCanvasPhysical`），不能沿用
- *    `clearRect(0,0,cssW,cssH)`：当 `round(cssH*dpr)` 向上取整时，底部
- *    0~0.5 物理行永远不被清除，贴底绘制的内容会永久残留在画布最底边。
- * 5. **CSS 布局尺寸必须回算为 `physical / dpr`**，不能沿用入参的原始 CSS 尺寸。
- *
- * 推导：顶点在 CSS 空间 → NDC = `pos / (physical/dpr) * 2 - 1` → 物理像素
- * = `pos * dpr`，与 Canvas2D 的 `setTransform(dpr,…)` 严格等价。
- *
- * 【第 5 条为什么是硬要求（历史 bug 的根因）】
- * 物理尺寸取整后若仍把**未取整**的 CSS 尺寸写回 `style.width`，浏览器会把
- * `physical` 个物理像素的 backing store 铺到 `css * dpr` 个物理像素的布局盒上，
- * 合成器据此做一次**非整数倍重采样**：
- * ```
- * 实际缩放比 = (css * dpr) / round(css * dpr)  ≠  1
- * ```
- * 误差最大 0.5 物理像素，且随 `frac(css * dpr)` 变化 —— 表现为"窗口拖到某些
- * 宽度波形发虚、另一些宽度清晰"，dpr=1.25/1.5 时按宽度奇偶交替，dpr=2 时
- * 恰好消失（用户报告过的现象）。回写 `physical / dpr` 后 `style × dpr` 严格
- * 等于 `physical`，缩放比恒为 1，重采样与模糊一并消失。
- *
- * 代价是 CSS 布局尺寸与入参最多差 `0.5 / dpr` CSS px；调用方的画布均为
- * 绝对定位且父容器 `overflow: hidden`，该亚像素差被裁掉，不产生滚动条、
- * 不挤压兄弟元素。
- *
- * 【与其他模块的关系】
- * 被时间线 Clip 体画布、波形 WebGL2 与 Canvas2D 回退、参数编辑器主画布与轴
- * 画布共同使用；不依赖任何业务逻辑，可独立测试。
+ * Canvas DPR rasterisation contract: `rasterize()` converts CSS size + DPR to physical canvas size and `u_resolution`.
+ * Physical = `Math.round(css * dpr)`; CSS layout size must be written back as `physical / dpr`.
+ * Design notes: docs/frontend/components/layout/renderKernel/canvasRaster.md
  */
 
 /**

@@ -1,44 +1,7 @@
 /**
- * 时间轴内核 · 轨道头「窗口化滚动位置」的量化提交。
- *
- * 【主要内容】
- * 给出轨道头（`TrackList`）行窗口化所用的 `scrollTop` **提交步长**，以及"本帧是否
- * 值得提交"的判定。
- *
- * 【作用：为什么需要它——这是纵向拖动残留顿挫的根因】
- * 轨道头容器在内核模式下每帧都被镜像回写，其原生 `scroll` 事件因此**每帧都触发**。
- * 事件处理里直接 `setListScrollTop(el.scrollTop)` 会让 `TrackList` 每帧重渲染一次。
- *
- * 实测（1920×1200，80 步拖竖向滚动条）：
- * - React 提交 **130 次**（约每帧一次）；
- * - 阻断该事件后提交降到 **1 次**，帧时间最大值从 **49.9ms → 16.8ms**、>25ms 的
- *   长帧从 1 个降到 0 个。
- *
- * 也就是说：滚动**位置**已经是准的（无回退），残留的是"每帧重渲染"造成的顿挫——
- * 用户感受为「改善很多但还有一点吸附感」。
- *
- * 【为什么可以量化：窗口化自带 overscan 余量】
- * 该 state 的唯一消费者是 `computeVisibleTrackWindow`（见 `TrackList`），它按
- * `overscanRows` 在可视区间上下各多渲染若干行。因此渲染所用的 `scrollTop` 允许
- * **滞后**，只要滞后不超过 overscan 预算，窗口就仍然覆盖真正可见的行。
- *
- * 推导（`rh` = 行高，`K` = overscanRows，阈值 `step`，滞后 `δ`）：
- * 以 `S' = S − δ` 计算窗口时，下边界为
- * `floor(S'/rh) + ceil(vh/rh) + K ≥ floor(S/rh) − ceil(δ/rh) + vh/rh + K`，
- * 要覆盖真正可见的最后一行 `floor((S + vh)/rh)`，只需 `K ≥ ceil(δ/rh)`，
- * 即 **`δ ≤ K × rh`**。上边界恒成立（滞后只会让窗口起点更高，不会漏顶部）。
- *
- * 【为什么取安全预算的一半】
- * 上述是**临界**条件（`δ = K × rh` 时刚好卡住边界）。取一半留出 2× 余量，
- * 使边界行不会因为 rAF 时序抖动而闪缺。
- *
- * 【与其他模块的关系】
- * - 上游：`TrackList` 的原生 `onScroll` 每帧拿到新的 `el.scrollTop`。
- * - 消费者：判定结果决定是否 `setListScrollTop`（驱动行窗口化）。
- * - 同源先例：`TimelinePanel` 曾有一个 `commitTimelineScrollTop` 用同一套「rAF +
- *   步长」思路，但它只服务旧的时间线原生滚动容器，已随"渲染内核唯一路径"改造删除
- *   （内核自持滚动真值、不再需要该量化）。此处保留记录以免后人重复推导。
- * - 独立性：纯函数，不依赖 DOM / React，可直接单测。
+ * Timeline kernel · quantized commit of the track header's "windowed scroll position".
+ * Rule: the commit step must stay within the overscan budget (δ ≤ K × rh); use half of it for a 2× margin.
+ * Design notes: docs/frontend/components/layout/timeline/scrollCommit.md
  */
 
 /** 量化步长的入参。 */

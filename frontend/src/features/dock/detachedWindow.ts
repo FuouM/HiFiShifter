@@ -1,18 +1,7 @@
 /**
- * 独立窗口的生命周期管理（把一个窗体拆到主窗口之外）。
- *
- * 【为什么可行】创建第二个 webview 的能力在本项目里已经存在并且在用 —— 外观设置
- * 窗口就是前端 `new WebviewWindow(...)` 建出来的独立窗口（独立 Vite 入口 + 独立
- * JS 上下文），`capabilities/default.json` 里也已放行
- * `core:webview:allow-create-webview-window`。因此这里不需要任何 Rust 侧改动。
- *
- * 【代价与边界】独立窗口是**另一个 JS 上下文**：面板必须在那边重新挂载，且状态
- * 需要跨窗口同步（见 `detachBridge`）。因此只有声明了 `detachable` 的面板才会被
- * 拆出去（时间轴带着 WebGL 上下文与波形缓存，仍不在可拆列表；参数编辑器自
- * 35db0a1b4 起 opt-in 可拆）。
- *
- * 【失败即降级】任何一步失败（权限、平台限制、label 冲突）都返回失败原因，调用方
- * 回退为进程内浮窗 —— 用户不会因为"窗口没开出来"而丢掉面板。
+ * Lifecycle management of detached windows (moving a form out of the main window).
+ * Any failure returns a reason and the caller falls back to an in-process floating window.
+ * Design notes: docs/frontend/features/dock/detachedWindow.md
  */
 
 import type { GeometryRect, MainWindowFrame } from "./detachedGeometry";

@@ -1,26 +1,7 @@
 /**
- * 参数编辑器“交互视口”总线。
- *
- * 与只服务 sticky 图层的 `pianoRollViewportBus` 分开：交互重放需要同时知道
- * 水平投影与竖直值域（center / span / 高度）。拖拽中任一字段变化都必须按
- * 最近指针位置重放一次 pointermove，否则块/选区会停在旧内容坐标。
- *
- * 【它不做什么】不判「该不该重放」（那是 `viewportReplay` 的纯函数），
- * 不读 React state，不排帧。
- *
- * 【为什么发布是**微任务**而不是同步】值轴的 `apply()` 在滚动帧内部调用发布，
- * 而订阅者（`viewportReplay`）会**同步**合成一个 `pointermove`。手势的 `onMove`
- * 收到它就会重入 `edgeScrollDriver.track()` —— 那正是「每帧多排一个 rAF」的引信
- * （见 `kernel/edgeScrollDriver` 的 `ticking` 说明）。改成微任务后，重入发生在
- * 本帧 tick 返回之后，帧令牌已经重新就位；同时同一帧内的多次发布被合并成一次。
- *
- * 【为什么 get() 仍然同步】新订阅者必须能立刻拿到当前值。只有**通知**被推迟，
- * 状态本身不推迟。
- *
- * 【违反边界的症状】
- * - 发布改回同步：拖得越久越卡（每帧多排一个 rAF，见 driver 模块头）；
- * - 去掉「值不变不广播」：同一帧里三处提交各触发一次重放，采样跑三遍；
- * - 把 `get()` 也改成异步：挂载瞬间读到 EMPTY，拖拽中的块闪一下。
+ * Parameter-editor "interaction viewport" bus (horizontal projection + vertical value range).
+ * Publishing is a microtask, `get()` stays synchronous; unchanged values are not broadcast.
+ * Design notes: docs/frontend/components/layout/pianoRoll/pianoRollInteractionViewportBus.md
  */
 export interface PianoRollInteractionViewport {
     readonly scrollLeftPx: number;

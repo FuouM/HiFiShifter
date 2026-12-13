@@ -1,15 +1,7 @@
 /**
- * 不规则度的确定性种子。
- *
- * 【为什么需要它】不规则度用值噪声抖动相位与深度（见 `vibratoCurve.ts`），
- * 而噪声必须是**确定性**的：预览与提交要逐帧一致，否则松手瞬间波形会跳。
- *
- * 【为什么是预设字段】种子曾经由预设 id 派生 —— 用户只能接受预设"摇成什么样"。
- * 成为 `VibratoPreset.seed` 字段后，管理器里的骰子按钮就能换图案；而它仍是
- * 确定的数字，同一预设的每次渲染 / 试听 / 提交逐帧一致。
- *
- * 【为什么不用随机数】`Math.random()` 会让同一次拖拽的每一帧都换一个图案
- * （预览闪烁），也会让"预览与提交一致"这条约束无法成立。
+ * Deterministic seed for irregularity.
+ * Stored as the `VibratoPreset.seed` field; never `Math.random()`.
+ * Design notes: docs/frontend/features/vibrato/vibratoSeed.md
  */
 
 /** 种子的合法区间（与 `VIBRATO_LIMITS.seed` 同源）。 */

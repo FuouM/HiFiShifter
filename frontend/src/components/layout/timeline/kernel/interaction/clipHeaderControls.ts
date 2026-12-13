@@ -1,34 +1,7 @@
 /**
- * 时间轴渲染内核 · clip header 控件命中
- *
- * 【主要内容】
- * 把「clip header 内的局部坐标」映射为具体控件（静音 / 链 / 共振峰 / 增益旋钮 /
- * 增益标签 / 速率标签 / 名称区）。
- *
- * 【作用】
- * 内核模式下 clip 是**自绘**的（GL 块面 + Canvas2D 细节层），header 控件没有 DOM
- * 可点。本模块让「**看到的 = 可点的**」成立：它**直接消费
- * `buildTimelineClipVisualStyle` 的返回值**（绘制端也用同一个函数），而不是另抄
- * 一套偏移量——两份位置常量迟早漂移，而漂移的表现是「点不准」这种极难归因的问题。
- *
- * 【与其他模块的关系】
- * - 上游：宿主在 `hitTest` 判定为 `header` 分区后调用（见 `host/timelineKernelHost`）。
- * - 依赖：`ClipHeaderControlStyle` 是 `buildTimelineClipVisualStyle` 返回值的
- *   **结构化子集**（只声明本模块用到的字段），因此不需要导入运行时值，本模块保持
- *   纯函数、可直接单测。
- * - 独立性：无 DOM / React 依赖。
- *
- * 【坐标系】
- * `localX` 以 **clip 左边缘**为原点，`localY` 以 **clip 顶边**为原点——与
- * `buildTimelineClipVisualStyle` 的偏移常量同一坐标系（渲染器里是
- * `clipLeft + style.xxxOffsetX`）。
- *
- * 【判定优先级】
- * 纵向越界 → 左侧徽标（矩形）→ 增益旋钮（圆形）→ 速率标签 → 增益标签 → 名称区。
- *
- * 两个刻意的顺序决定：
- * 1. **徽标先于旋钮**：旋钮的圆形判定带容差，若先判旋钮会吃掉紧邻的链徽标左缘。
- * 2. **速率先于增益**：两个标签相邻且速率在增益左侧，先判增益会把速率的左半边吞掉。
+ * Timeline render kernel · clip header control hit testing.
+ * Rule: consume the return value of `buildTimelineClipVisualStyle` directly (never copy offsets) so what you see is what you can click.
+ * Design notes: docs/frontend/components/layout/timeline/kernel/interaction/clipHeaderControls.md
  */
 
 import { resolveClipHeaderLayout } from "./clipHeaderLayout";

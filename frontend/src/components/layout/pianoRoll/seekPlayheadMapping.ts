@@ -1,17 +1,7 @@
 /**
- * Parameter editor playhead seek mapping helpers.
- *
- * 【主要内容】把视口内的客户端 X 坐标换算成工程时间（秒）与**参数帧号**，即统一
- * 投影的**逆**映射。
- *
- * 【作用】语义刻意绕开 beat 换算（避免 BPM 变更造成拖动漂移），但逆投影一律
- * 走 `viewportPxToSec`：与时间线侧共用同一个 axis 换算，避免两侧各自实现
- * `(x + scrollLeft) / pxPerSec` 而在边界处差半像素。
- *
- * 【与其他模块的关系】
- * - 依赖：`renderKernel/timelineAxis.ts`（唯一投影）。
- * - 消费方：`usePianoRollInteractions.ts` 的 `pointerSec` / `pointerFrame`
- *   与标尺点击定位。
+ * Playhead seek mapping helpers of the parameter editor.
+ * Inverse of the unified projection: viewport client X → project seconds and parameter frame, via `viewportPxToSec`.
+ * Design notes: docs/frontend/components/layout/pianoRoll/seekPlayheadMapping.md
  */
 
 import { viewportPxToSec, type TimelineAxis } from "../renderKernel/timelineAxis";

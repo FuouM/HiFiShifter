@@ -1,26 +1,7 @@
 /**
- * REAPER 风格 Clip 淡入淡出曲线数学核心（与 Rust `fade_curves.rs` 公式级一致）。
- *
- * 修改任一侧必须同步另一侧，并更新两侧的黄金锚点测试：
- * - Rust: `backend/src-tauri/src/fade_curves.rs`
- * - TS  : `reaperFade.test.ts` → `golden values match rust anchor set`
- *
- * ## 模型（依据 REAPER 实测反推，经七组默认曲率 + 视觉线性点交叉验证）
- *
- * 七个预设本质上是**同一条连续弯曲轴上的命名锚点**：
- *   g_in(t) = t^e，指数 e ∈ (0.08, 16] 沿轴滑动 ——
- *   e < 1 凸（快起向）、e = 1 直线、e > 1 凹（快收向）；
- *   S 族为对称比值曲线 g(t)=t^a/(t^a+(1-t)^a)（a≥1）。
- *
- * 曲率 dir ∈ [-1,1]（REAPER D_FADEINDIR/OUTDIR）通过方向镜像 σ
- * （淡入 +1 / 淡出 −1）归一到统一参数 u = σ·dir 再驱动轴：
- *   log2(e) = log2(p0) + k·(u − u0)
- * 其中 (p0, u0) 是该预设的锚点形态，k 是轴斜率，z 是它的视觉线性点
- * （由 log2(p0) + k·(z − u0) = 0 反解约束）。这精确复现了实测行为：
- * - 快起锚在 u=0（弯 p≈0.45），线性点在 dir≈±0.33，拉满 ±1 仍是深弯；
- * - 快收/陡峭快收锚在 |u|=1 且线性点恰在 dir=0；
- * - 线性预设自身就是这条轴的全量程视图（端点近似快起形态）。
- * 切换形状时必须把 dir 重置为新形状的方向相关默认值（DEFAULT_FADE_DIR_BY_SHAPE）。
+ * Mathematical core of REAPER-style Clip fade in/out curves (formula-level identical to Rust `fade_curves.rs`).
+ * Rule: change both sides together and update both sides' golden anchor tests.
+ * Design notes: docs/frontend/components/layout/timeline/reaperFade.md
  */
 
 /** REAPER 标准形状 id。 */

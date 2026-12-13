@@ -1,15 +1,7 @@
 /**
- * 参数编辑器工具栏的展示型零件。
- *
- * 【为什么单独成文件】这几个组件只依赖 props —— 不看 store、不碰 ref、不测量 DOM。
- * 它们曾经和近万行的面板挤在同一个文件里，"工具栏上的一个药丸长什么样"要翻到
- * 面板文件的第 600 多行才找得到。
- *
- * 【`ToolbarSlot` 为什么不是条件渲染】层级判据要靠"在真实行上逐级试显隐"
- * （见 `toolbarGauge`）：被让位的项若直接从 DOM 消失，判据就变成**自反馈** ——
- * 藏得越多内容越少，越少越不用藏，于是"降级 → 内容变窄 → 升级"每帧一轮，永不收敛
- * （用户看到的就是控件反复横跳）。常挂载 + 只改 `display` 之后，"同一层级的内容"
- * 与"层级本身"无关，判据才是宽度的纯函数。
+ * Presentational parts of the parameter-editor toolbar (props only; no store, refs or DOM measurement).
+ * `ToolbarSlot` must stay mounted and change only `display`.
+ * Design notes: docs/frontend/components/layout/pianoRoll/panel/toolbarParts.md
  */
 import React, { useRef, useState } from "react";
 import { ChevronDownIcon, EyeOpenIcon, EyeClosedIcon } from "@radix-ui/react-icons";

@@ -1,20 +1,7 @@
 /**
- * 捕获中的工程秒区间 —— 时间轴与参数编辑器**共用的唯一来源**。
- *
- * 【域】这里的所有帧号/秒数都是**宿主光标域**：后端在 `capture_status` 里已经把
- * 喂入域（磁带记账）减掉了 UI 播放头修正量（VEGAS 渲染缓存造成的领先量），与
- * `visualPlayheadBus` 的视觉播放头是同一把尺子。前端**不要**再减一次，否则带子会
- * 整体左偏。
- *
- * 【为什么它必须与"某一层组件"解耦】捕获范围在插件里是**主工作面**（参数编辑器）
- * 也要看到的信息，而两个面板可能不在同一时刻可见（并列标签页）。把这段换算藏在
- * 时间轴那一层里，参数编辑器就永远看不到它 —— 用户只开着参数编辑器时，捕获过程中
- * 界面上完全没有任何东西在动。
- *
- * 【为什么是派生函数而不是第二个 store】真值已经在 `captureStore` 里（`capture` 与
- * `span` 两组帧号）。再开一份状态就必须有第二个发布点，而两个发布点必然会有先后
- * 与遗漏 —— 表现为"时间轴上的带子在动、参数编辑器里的不动"。派生 + 订阅同一份快照
- * 在结构上排除了这种分叉。
+ * Project-second interval being captured: the single source shared by timeline and parameter editor.
+ * All values are in the host cursor domain; never subtract the playhead correction again.
+ * Design notes: docs/frontend/features/capture/captureRange.md
  */
 import { useSyncExternalStore } from "react";
 

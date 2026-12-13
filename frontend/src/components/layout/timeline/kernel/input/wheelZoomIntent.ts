@@ -1,40 +1,7 @@
 /**
- * 时间轴渲染内核 · 滚轮缩放意图判定
- *
- * 【主要内容】
- * 把滚轮的双轴增量解析为**单调、无抖动**的缩放进 / 出意图：
- * - `resolveWheelZoomStep()` 用「主轴 + 死区累积」判定单次事件是否产生一步缩放；
- * - `WHEEL_ZOOM_DEADZONE_PX` 给出死区（CSS px）。
- *
- * 【作用：为什么不能只看 deltaY 的符号】
- * 旧实现是 `factor = deltaY < 0 ? 1.1 : 0.9`，这条规则有两个缺陷，两者都会
- * 在 Windows 上表现为**剧烈抖动**（实测：行高在同一位置 `88 → 80 → 88 → 80`
- * 往复，见下）：
- *
- * 1. **`deltaY = 0` 被判为缩小**。`0 < 0` 为假 → 取 `0.9`。而 `deltaY = 0`
- *    恰恰是「纯横向手势」（触摸板横滑）与「纵向噪声归零」的常见取值，于是
- *    一个本该缩放的横向手势被稳定地判成**缩小**。
- * 2. **没有任何幅度门限**。precision touchpad 的 ctrl+捏合会派发**小幅、
- *    逐帧变号**的增量（实测 ±0.4 ~ ±3）。逐事件取符号 ⇒ 方向逐事件翻转 ⇒
- *    缩放来回抵消，画面表现为抖动而非缩放。
- *
- * 修正分两层，且都必须有：
- * - **主轴选择**：取 `|deltaX|` 与 `|deltaY|` 的较大者定方向。纯横向手势因此
- *   按横向自身的符号缩放（单调），不再被"deltaY = 0 → 缩小"劫持。
- * - **死区 + 累积**：小于死区的增量先累积、不立即出手；**反向输入先清零累积**
- *   （真实反向立刻生效），因此对称噪声永远累积不到死区 ⇒ 完全不缩放（稳定），
- *   而真实滚轮（一格 ±100）远超死区 ⇒ 每格恰好一步。
- *
- * 【与其他模块的关系】
- * - 上游：`host/timelineKernelHost` 的 `onWheel` 每帧调用，把结果映射为
- *   `WHEEL_ZOOM_IN_FACTOR` / `WHEEL_ZOOM_OUT_FACTOR`。
- * - 下游：竖直缩放改行高（`onRowHeightChange`），水平缩放走
- *   `resolveHorizontalWheelZoom`。
- * - 独立性：纯函数 + 显式状态对象，不依赖 DOM / React / 真实 `WheelEvent`，
- *   因此可在 node 环境的 vitest 中直接驱动（本缺陷的回归测试正是靠它）。
- *
- * 【维护说明】方向约定与旧实现一致：**负增量 = 放大**（滚轮向上）。
- * `direction: -1` 放大、`1` 缩小、`0` 不变。
+ * Timeline render kernel · wheel zoom intent resolution (monotonic, jitter-free).
+ * Rule: choose the dominant axis, accumulate inside a dead zone, and reset the accumulation on reverse input.
+ * Design notes: docs/frontend/components/layout/timeline/kernel/input/wheelZoomIntent.md
  */
 
 /**

@@ -1,16 +1,7 @@
 /**
- * useTimelineDragDrop — Tauri 原生拖放 + 文件浏览器面板自定义拖拽
- *
- * 从 TimelinePanel.tsx 拆分而来，负责：
- * - Tauri onDragDropEvent（enter / over / leave / drop）
- * - hifi-file-drag 自定义事件（文件浏览器面板）
- * - tauriDraggedPathRef / tauriLastDropPathRef / tauriDropHandledAtRef 管理
- *
- * 【视口来源必须模式无关】
- * 落点换算需要「容器矩形 + 横向滚动量」。旧实现直接读原生 scroller，但渲染内核
- * 模式下旧容器不挂载（`scrollRef.current === null`），会让**所有**拖入路径静默
- * 失效（落点回退到播放头、预览消失）。因此本 hook 只接受
- * `TimelineViewportAccess`，由它内部区分「原生 scroller / 内核自绘滚动」。
+ * useTimelineDragDrop: Tauri native drag-drop + file-browser-panel custom drag.
+ * Rule: the viewport source must be mode-agnostic; only accept `TimelineViewportAccess`.
+ * Design notes: docs/frontend/components/layout/timeline/hooks/useTimelineDragDrop.md
  */
 import { createDebugLogger } from "../../../../utils/debugLog";
 import { useEffect, useRef } from "react";

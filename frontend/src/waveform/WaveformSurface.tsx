@@ -1,18 +1,6 @@
 /**
- * 波形画布（WebGL2 主路径 + Canvas2D 回退）的 React 入口。
- *
- * 【主要内容】组装波形绘制所需的视口状态、调度场景与几何构建、管理渲染器
- * 生命周期（含 WebGL 上下文丢失恢复）、并在视口变化时同步重绘。
- *
- * 【作用】时间线与参数编辑器共用同一块波形面，本组件是它们与底层渲染器
- * 之间唯一的适配层：把「行数据 + 坐标投影」翻译成「场景 → 几何 → 顶点」。
- *
- * 【与其他模块的关系】
- * - 上游：`TimelineWaveformSurface` / `PianoRollWaveformSurface` 组装
- *   `WaveformSceneRow[]` 并传入 `TimelineAxis`。
- * - 横向：所有时间↔像素换算由 `timelineAxis.ts` 提供；本组件在总线驱动时用
- *   总线快照派生 axis（`withAxis`），保证与 DOM 内容层同帧。
- * - 下游：`sceneBuilder.ts` → `geometry.ts` → `surfaceRenderer.ts`。
+ * React entry of the waveform canvas (WebGL2 main path + Canvas2D fallback); the single adapter between rows+projection and the renderer.
+ * Design notes: docs/frontend/waveform/WaveformSurface.md
  */
 
 import { PANEL_REATTACHED_EVENT } from "../components/dock/useDockSlot";

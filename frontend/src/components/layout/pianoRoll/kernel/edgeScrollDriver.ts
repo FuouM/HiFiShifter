@@ -1,56 +1,7 @@
 /**
- * 参数编辑器内核 · 拖拽边缘自动滚屏驱动。
- *
- * 【主要内容】
- * 1. 时钟：本帧时长按「距**上一帧**」计算，离开触发带即复位；
- * 2. rAF 循环：指针停在边缘不动也持续滚，离开带 / 到边界 / 松手即停；
- * 3. 分派：把「指针位置 + 边界 + 帧时长」交给每个轴的 `apply`。
- *
- * 【它不做什么】
- * - 不知道单位（px 还是参数值）—— 那是 `EdgeScrollAxis` 的事；
- * - 不知道工具、不知道参数块、不写 React state；
- * - 不自己算速度、带宽、软启动（`edgeScrollAxis` / `valueAxisEdgeScroller` 的事）。
- *
- * 【为什么时钟必须「距上一帧」而不是「距上一次 step」】
- * 旧实现在 `step()` 里推进时钟。指针离开触发带时驱动**不排帧**，于是
- * `lastStepAtMs` 停在最后一次真正滚动的那一刻；指针重新进带的第一帧会拿到
- * 「带外空闲时长」（最多 200ms，被 `GESTURE_GAP_RESET_MS` 截断），一次补一大段。
- * 用户来回蹭边缘时看到的"每蹭一次跳一下"就是它。现在的规则是：
- * - 时钟只在带内推进；
- * - 离开带 ⇒ `lastFrameAtMs = null`；
- * - 复位后的第一帧 `frameMs = 0`（位移恒为 0），第二帧才是真实帧时长。
- * 代价是每次进带晚一帧起步（约 16ms），换来的是一条**连续**的速度曲线。
- *
- * 【为什么帧时长每帧只算一次】
- * `frameMsFor` 会推进 `lastFrameAtMs`。若每个轴各调一次，第二个轴永远拿到 0
- * —— 症状是"只有横向会滚、竖向怎么拖都不动"，或反之（取决于轴顺序）。
- *
- * 【为什么时钟之外还需要 `ticking`：帧令牌的两个职责】
- * `rafId` 同时表达两件事：「已经排了一帧」与「这一帧正在执行」。旧实现在
- * `tick()` **入口**就把它置空，只完成了前者；于是任何在 `apply()` 内部发生的
- * 重入 `track()` 都会把「正在执行」误读成「空闲」，再排一帧，而 `tick()` 末尾
- * 又排一帧 —— 每帧**净增一个无人取消的孤儿回调**，且没有上界。
- *
- * 生产代码里这条重入是**必然发生**的：值轴的 `apply` → 提交值域视口 → 发布
- * 交互视口 → 订阅者合成 `pointermove` → 手势 `onMove` → 同一个驱动的 `track()`。
- * （Task 1 同时把那条广播改成微任务合帧，见 `pianoRollInteractionViewportBus`；
- * 但驱动本身必须自己站得住 —— 任何轴、任何调用方都可能重入。）
- *
- * 症状：拖得越久越卡。第 N 帧要跑 N 次 `tick()`，每次至少两回 `getBounds()`
- * （= `getBoundingClientRect()`，强制同步布局）⇒ O(N²)。
- *
- * 现在的规则（**不变式**，改代码前先读这三条）：
- * - **I-1** `rafId !== null` ⟺ **恰好一个**待执行帧；执行期间（`ticking`）不接受
- *   新的排帧请求，唯一的排帧入口是 `schedule()`。
- * - **I-2** 一帧只取一次 `getBounds()`，两轴与带内判定共用同一份矩形。
- * - **I-3** `stop()` 递增取消代次；`tick()` 收尾时若代次已变就不再续帧 ——
- *   这样「在 `apply()` 内部被 stop()」也不会留下一帧。
- *
- * 【违反边界的症状】
- * - 时钟按 step 计：来回蹭边缘时视图一跳一跳；
- * - 帧时长每轴各算一次：只有一个轴生效；
- * - 到达边界后仍排帧：松手前 CPU 空转、每帧标脏重绘；
- * - `tick()` 入口提前清 `rafId` 却不设 `ticking`：拖得越久越卡（见上）。
+ * Parameter-editor kernel: drag edge auto-scroll driver (clock, rAF loop, per-axis dispatch).
+ * Keeps invariants I-1..I-3; it knows no units, tools or React state.
+ * Design notes: docs/frontend/components/layout/pianoRoll/kernel/edgeScrollDriver.md
  */
 import type { EdgeScrollBounds } from "../../shared/edgeAutoScroll";
 import {

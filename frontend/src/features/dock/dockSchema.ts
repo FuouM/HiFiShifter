@@ -1,20 +1,7 @@
 /*
- * 布局的默认值、归一化与迁移。
- *
- * 【为什么后端只存原始 JSON、校验全放这里】布局 schema 会在功能演进中反复
- * 增删字段。若后端用强类型 struct 承接，每次演进都要改 Rust、加 serde default、
- * 处理旧文件迁移 —— 而这份数据的使用者自始至终只有前端。与 `paramAxisUnits`
- * 的既有决策一致（后端只做透传存储，取值合法性由前端收口）。
- *
- * 【归一化为什么不"整体回退默认"】用户可能花了十分钟排出满意的布局，任何
- * 一个字段坏掉都不该让它全丢。这里逐项修补：剔除未注册面板、修 active、
- * 剪空组、钳制越界尺寸，只有在**树彻底不可用**时才回退默认。配置文件损坏
- * 时保留 `.bak` 兜底是同一套思路（见 `config.rs` 的 `save_config`）。
- *
- * 【为什么默认布局只含两个主窗体】面板注册发生在模块加载期，而 Redux 的
- * 初始状态在更早的模块求值期就算好了 —— 这里若去读注册表，很可能读到空表，
- * 得到一个没有时间轴的界面。因此默认布局只写死两个主窗体的常量 id，其余
- * 面板由 `ensureRegisteredPanels()` 在注册完成后补齐为"已关闭"的窗体记录。
+ * Layout defaults, normalization and migration.
+ * Repair item by item; fall back to default only when the tree is wholly unusable.
+ * Design notes: docs/frontend/features/dock/dockSchema.md
  */
 
 import {

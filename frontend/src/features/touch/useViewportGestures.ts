@@ -1,25 +1,6 @@
-// 视口手势：把 `gestures/touchGesture.ts` 的识别器接到画布视口上。
-//
-// 【为什么复用识别器而不重写】那份 287 行的实现已经把三件容易写错的事做对了：
-// 绝对缩放律（不会在两指平行时爆炸）、2→1 手指冷却（抬一根手指不会让画面跳）、
-// 指数惯性。它此前是**死代码**（只被自己的单测引用）—— 本模块就是它的第一个
-// 真实消费者。
-//
-// 【为什么捏合走「合成 ctrl+wheel」而不是直接改缩放】
-// 两块画布都已有成熟的滚轮缩放通道（锚点换算、上下限钳制、与另一面板的同步、
-// 同帧提交）。捏合与 ctrl+滚轮在语义上本来就是同一件事（浏览器自己也这么映射：
-// 触控板捏合 = ctrl+wheel），`pinchDeltaFromWheel` / `accumulatePinchSteps`
-// 已在仓库里按这个等价关系写好。合成一个事件交给既有通道，等于免费得到
-// 「锚点不漂移」与「两个面板同步」这两条已经调好的行为；自己再写一遍缩放数学，
-// 就是给同一个语义开第二个真值源。
-//
-// 【为什么在 capture 阶段拦】内核宿主与画布的编辑手势都挂在冒泡阶段。平移一旦
-// 成立，就必须让编辑手势**完全看不到**这次按下 —— 否则会出现「边滚边拖 Clip」。
-// capture 阶段 stopPropagation 是唯一能保证这件事的时机。
-//
-// 【为什么桌面必须逐字节不变】监听器在桌面上也装着（触摸屏笔记本会发
-// pointerType === "touch"）。`enabled` 为假时本模块不注册任何监听器，
-// 桌面路径因此完全没有变化。
+// Viewport gestures: wires the `gestures/touchGesture.ts` recognizer onto canvas viewports.
+// Pinch is a synthetic ctrl+wheel; listeners are installed only when `enabled`.
+// Design notes: docs/frontend/features/touch/useViewportGestures.md
 
 import React from "react";
 

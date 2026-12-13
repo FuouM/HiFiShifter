@@ -1,26 +1,7 @@
 /**
- * 非被动滚轮监听。
- *
- * React 17+ 在 root 上把 `wheel` 注册为 passive 监听：合成事件里的
- * `event.preventDefault()` 是空操作（浏览器会打干预警告），导致"滚轮调值"
- * 的控件同时滚动可滚动容器。需要阻止滚动的地方必须用原生
- * `addEventListener("wheel", ..., { passive: false })`（与时间轴/
- * 钢琴卷帘的做法一致）。
- *
- * 【为什么返回回调 ref 而不是 `RefObject`】曾经它返回一个普通 ref 对象，并在
- * `useEffect(..., [])` 里读 `ref.current` 挂监听。那条路径**只对无条件挂载的
- * 元素有效**：条件挂载的控件（如双击才出现的 Tempo Map 内联输入框）在 effect
- * 运行时还不存在，`ref.current` 是 null，而 effect 不会重跑 —— 监听器永远挂不上；
- * 调用方此时往往已经删掉了 React 的 `onWheel`，于是滚轮**完全没反应**。
- *
- * 回调 ref 把"元素出现"本身当作挂载时机：一出现就挂、一移除就摘，与元素何时出现
- * 无关。挂载逻辑抽成纯工厂 `createWheelAttacher`，便于直接单测（见同名测试）。
- *
- * 【处理器收到的是**原生** `WheelEvent`，不是 React 合成事件】这条曾经在类型上被写错
- * （声明成 `ReactWheelEvent`），于是调用方按合成事件去取 `e.nativeEvent` —— 而原生事件
- * 没有这个属性，取到 `undefined`，再交给读 `ctrlKey` 的函数就抛异常。参数编辑器的
- * 平滑度滑块因此**滚轮完全无效**：处理器在第一行就炸了，后面的 dispatch 从未执行。
- * 类型现在如实声明为原生事件，误用会直接变成编译错误。
+ * Non-passive wheel listener hook, returning a callback ref; handlers receive the native `WheelEvent`.
+ * React 17+ registers `wheel` as passive, so `preventDefault()` in synthetic events is a no-op.
+ * Design notes: docs/frontend/utils/useNonPassiveWheel.md
  */
 
 import { useEffect, useRef, useState } from "react";

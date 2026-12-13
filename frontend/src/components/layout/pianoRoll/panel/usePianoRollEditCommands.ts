@@ -1,18 +1,7 @@
 /**
- * 参数编辑器的**编辑命令**：全选、命令分发、以及剪贴板的键盘与外部同步接线。
- *
- * 【为什么是独立的一个 hook】这一段原本夹在交互回调与选区动作之间（模型的
- * 在面板模型的中段），但它是一条完整的链路：命令从哪来（右键菜单 / MenuBar 事件 /
- * 键盘 / 宿主转发）、怎么被解析成一次参数写入（`runEditOp` 的路由表）、以及
- * 剪贴板槽位在"本面板复制"与"别的面板/记事本复制"之间如何保持一致。
- *
- * 【为什么 `handleEditOp` 要经 ref 转交】交互层（`usePianoRollInteractions`）在
- * 本 hook **之前**就构造好了，它拿到的是一枚稳定的 `stableEditAction`，真正的实现
- * 通过 `handleEditActionRef` 在渲染期刷新 —— 于是命令的实现可以随渲染更新，而
- * 交互层的回调引用保持恒定（否则每次渲染都会重建整条手势链）。
- *
- * 【所有权不变】选区、剪贴板、参数视图仍属于面板与取数 hook，这里只是把语句搬进
- * 子 hook：调用点、hook 顺序与依赖数组全部保持原位。
+ * Parameter-editor edit commands: select all, command dispatch, clipboard keyboard and external-sync wiring.
+ * Ownership unchanged; only statements moved, with hook order and deps kept in place.
+ * Design notes: docs/frontend/components/layout/pianoRoll/panel/usePianoRollEditCommands.md
  */
 import { useCallback, useEffect } from "react";
 import type { RefObject } from "react";

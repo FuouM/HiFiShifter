@@ -1,25 +1,7 @@
 /**
- * 波纹编辑（自动跟进）的**模式词汇表** —— 纯函数，无 DOM、无 React。
- *
- * 【主要内容】
- * - `RippleScope` / `RIPPLE_SCOPES`：用户可选的两个**方向**（按轨道 / 全部轨道）；
- * - `RippleMode`：引擎认的**生效模式**三值（off / track / all）；
- * - `resolveRippleMode`：把"开关 × 方向"折算成生效模式；
- * - `hydrateRippleState`：把持久化设置（含旧版三值编码）折算回开关与方向。
- *
- * 【为什么要区分"方向"与"模式"】
- * 旧版把开关与方向塞进同一个三值字符串 `rippleMode: "off" | "track" | "all"`，
- * 于是工具栏左键只能在三者之间循环 —— 想从"全部轨道"关掉，必须先绕到"按轨道"。
- * 现在拆成两根**正交**的轴（与相邻的"自动滚屏"同构）：
- * - 开关（`rippleEnabled`）决定"要不要跟进"；
- * - 方向（`rippleScope`）决定"跟进谁"，且**关闭时仍然记得**上次选的方向。
- * 引擎那一侧不需要知道这个拆分：它只吃 `RippleMode`，由 `resolveRippleMode` 折算。
- *
- * 【与其他模块的关系】
- * - 上游：`ActionBar` 的波纹按钮（左键开关 / 右键选方向）；
- * - 下游：`ripplePreview.buildRippleFollowers`（拖拽预览）与后端 `ripple_settings`
- *   （提交时的权威行为）—— 两者必须拿到**同一个**生效模式，否则预览与提交会跳变；
- * - 持久化：`SessionState.rippleEnabled` / `rippleScope` → `UiSettings` 同名字段。
+ * Mode vocabulary of ripple editing (auto follow): pure functions, no DOM, no React.
+ * Scope (direction) and enabled switch are orthogonal; the engine only eats `RippleMode`.
+ * Design notes: docs/frontend/features/session/rippleMode.md
  */
 
 /**

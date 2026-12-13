@@ -1,30 +1,7 @@
 /**
- * 参数编辑器内核 · 手势命中测试（纯函数）
- *
- * 【主要内容】
- * 把参数编辑器里"指针落在哪个可交互目标上"的判定抽成纯函数：
- * 曲线邻域、选区左右边缘、选区主体。判定只依赖指针位置与**序列化的几何输入**
- * （值→y 投影、选区边界像素坐标、曲线采样数组），不接触 DOM / React。
- *
- * 【作用】
- * 本工程的参数编辑器交互此前集中在一个近四千行的 hook
- * （`usePianoRollInteractions`）里，命中判定与手势状态机混在一起：既无法单测，
- * 也无法在迁移中复用。按 `timeline/kernel/interaction/` 的既有做法抽成纯模块后，
- * 每条判定都有单测，hook 只负责"取几何量 → 问命中 → 分发手势"。
- *
- * 【与其他模块的关系】
- * - 上游：`usePianoRollInteractions` 在 pointerdown / pointermove 时调用。
- * - 下游：手势状态机据命中结果进入「拖动选区 / 拉伸边缘 / 拖动曲线 / 画线」分支。
- * - 独立性：纯函数，不依赖 DOM / WebGL / React，可在 node 环境完整单测。
- *
- * 【设计约束】
- * 1. **命中半径与投影必须同源**。曲线邻域判定用 `valueToY` 把值换算为 y 再比距离，
- *    不能用"值差 × 某个系数"——后者在缩放/换参数后与看到的曲线分离。
- * 2. **pitch 的 +0.5 偏移必须施加**。`render.ts` 绘制 pitch 曲线时对 MIDI 值加 0.5
- *    使曲线居于琴键中心（与 `curvePoints` 同源）；命中测试若不加，指针要偏离曲线
- *    半个键高才能命中。该偏移在本工程里出现过多次不一致，故在此显式集中。
- * 3. **非有限输入一律判定为不命中**。`Math.abs(NaN - x) <= w` 恒为 `false`，看似
- *    已是安全侧，但依赖这个隐式行为会让"为什么没命中"难以排查；显式拒绝更可靠。
+ * Parameter-editor kernel: pure gesture hit tests (curve neighborhood, selection edges, selection body).
+ * Depends only on pointer position and serialized geometry inputs.
+ * Design notes: docs/frontend/components/layout/pianoRoll/kernel/gestureHitTest.md
  */
 
 /** 曲线邻域命中半径（CSS px）。与 `usePianoRollInteractions` 的既有阈值一致。 */

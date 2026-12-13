@@ -1,23 +1,7 @@
 /**
- * 视口总线工厂。
- *
- * 【主要内容】把一个「投影 + 帧提交器」打包成总线：外部只管提交投影变更，
- * 总线负责广播给所有已注册图层。
- *
- * 【作用】时间线与参数编辑器此前各自复制了一份总线实现，且快照字段不一致
- * （时间线有 scrollTopPx / revision，参数编辑器没有，导致新挂载的波形面会读到
- * 上一个面板实例遗留的快照）。现在两侧共用同一个实现与同一份契约。
- *
- * 【契约】
- * - 提交是**同步**的：滚动事件在浏览器 paint 前触发，只有同步派发才能保证
- *   sticky 图层与原生滚动的 DOM 内容层落在同一帧。任何 rAF / 微任务延迟都会
- *   造成可见的一帧以上错位。
- * - 投影相同则跳过整轮重绘（由帧提交器去重）。
- *
- * 【与其他模块的关系】
- * - 门面：`utils/timelineViewportBus.ts`、`pianoRoll/pianoRollViewportBus.ts`
- *   各自持有一个实例，并保留本面板的兼容 API。
- * - 依赖：`timelineAxis.ts`（投影）、`timelineFrameCommitter.ts`（派发）。
+ * Viewport bus factory: packages a "projection + frame committer" into a bus.
+ * Rule: commits are synchronous (scroll events fire before paint); identical projections skip the whole redraw.
+ * Design notes: docs/frontend/components/layout/timeline/runtime/viewportBus.md
  */
 
 import {

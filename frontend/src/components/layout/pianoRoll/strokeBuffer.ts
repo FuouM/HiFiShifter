@@ -1,45 +1,7 @@
 /**
- * 笔画的**绝对帧**缓冲：把"正在画的那一笔"从"参数窗口的下标数组"里解放出来。
- *
- * ## 这个模块解决什么
- *
- * 参数编辑器的实时预览（live override）此前是**按窗口下标寻址**的：覆盖层是
- * `paramView.edit` 的一份副本，写入靠"绝对帧 → 下标"的反解
- * （`f = startFrame + i·stride`），提交靠把窗口切片出来再逐帧查表。窗口因此成了
- * 笔画的坐标系 —— 而窗口是**后端驱动**的：滚动、缩放、`paramsEpoch`、音高分析
- * 完成，任何一件事都会换掉它。
- *
- * 于是整条链路上长出了两处补丁：
- *
- * - 笔画期间**冻结取数**（`liveEditDeferral`），否则换窗口会让正在画的轨迹消失；
- * - 边缘滚屏的上界被硬夹在"已取数窗口末端"，否则"提交会写进后端，画面上却什么都不会
- *   出现"。
- *
- * 两处补丁合起来正是用户报告的缺陷：**绘制工具拖到水平边缘自动滚屏，滚过一定距离后
- * 参数线不再更新**。"一定距离"就是那个夹紧上界；而夹紧一旦被绕过（用户就是要画长线），
- * 提交会把窗口外的那段**写成 0** —— 它按 `pv.edit[i]` 查表，越界即 0，同时
- * `present` 位图却声明"这些帧我都改过"。
- *
- * ## 不变式
- *
- * > **笔画的坐标是绝对帧；窗口只是投影。**
- *
- * 缓冲只认帧号，所以换窗口、换步长、换快照都不影响它。渲染层要"某个窗口的稠密数组"
- * 时调用 {@link StrokeBuffer.project}，提交时用 {@link StrokeBuffer.segments}。
- * `liveEditDeferral` 与"滚屏夹紧"随之消失 —— 它们本来就是在替这套坐标系统
- * 打补丁。
- *
- * ## 存储
- *
- * 有序、互不重叠、已合并的**连续段**（{@link StrokeRun}）。常见路径（向右连续落笔）
- * 是 O(1) 摊销追加：段内数组带 headroom，左右两侧都能原地生长；只有真正回溯、擦除或
- * 与旧段合并时才走"重建受影响区间"的一般路径，成本与受影响帧数成正比 —— 而不是与
- * 窗口大小或笔画总长成正比（后者会退化成 O(n²)，这正是不能简单地"每次写都重建整段"
- * 的原因）。
- *
- * 内存上界：5 ms 帧周期画 10 分钟 = 12 万个数 ≈ 1 MB。超过 {@link MAX_STROKE_FRAMES}
- * 后停止接受新帧并置 {@link StrokeBuffer.truncated}，由调用方提示一次 —— 静默丢弃
- * 比截断更糟：用户会以为那一笔生效了。
+ * Absolute-frame buffer for the stroke being drawn: strokes are addressed by frame, windows are only projections.
+ * Bounded by `MAX_STROKE_FRAMES`; sets `truncated` instead of silently dropping.
+ * Design notes: docs/frontend/components/layout/pianoRoll/strokeBuffer.md
  */
 
 import type { ParamViewSegment } from "./types";

@@ -1,25 +1,7 @@
 /**
- * 时间轴渲染内核 · 框选几何
- *
- * 【主要内容】
- * 提供框选矩形的规范化（拖拽方向无关）与「clip 是否落在框内」的判定。
- *
- * 【作用】
- * 内核的轨道区没有 DOM 内容层，框选必须由几何计算得出。本模块只做**几何**：
- * 选择的合并语义（是否保留原有选择、主修饰键切换）复用既有
- * `useTimelineSelectionRect.computeTimelineRectSelection`——两处各写一份合并规则
- * 会让「按修饰键框选」的行为在两种渲染模式下分叉。
- *
- * 【与其他模块的关系】
- * - 上游：`host/timelineKernelHost` 的 `box-select` 手势在每帧调用。
- * - 下游：回调把命中的 clip id 列表交给 React 侧合并与提交。
- * - 独立性：纯函数，无 DOM / React 依赖，可直接单测。
- *
- * 【设计约束】
- * 1. 矩形一律**规范化**（`left <= right`、`top <= bottom`）：用户可能从右下往
- *    左上拖，若各处自行比较起止点，判定会散落成四种方向分支。
- * 2. 相交判定用**闭区间**（相切即算命中）：与拖拽选择的手感一致——框刚好压住
- *    clip 边缘时用户期望它被选中。
+ * Timeline render kernel · box-selection geometry.
+ * Rule: rectangles are normalized (direction-independent) and intersection is a closed interval (touching counts as a hit).
+ * Design notes: docs/frontend/components/layout/timeline/kernel/interaction/boxSelection.md
  */
 
 /** 内容坐标下的矩形边界。 */

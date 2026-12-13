@@ -1,42 +1,7 @@
 /**
- * 音高参数的「未设置」哨兵在颤音链路上的适配。
- *
- * 【语义】`pitch` 的参数值里 **0 = 未检测到音高**（未浊 / 静音帧）；真实音高是
- * 1..127 的半音值。后端（`commands/params.rs` 的读写两侧）与前端写入口
- * （`paramRanges.clampParamWriteValue`）都以此为准，参数编辑器里每个变换也都遵守
- * 「0 进 0 出」。
- *
- * 【为什么颤音必须单独适配】颤音的基线锚点是**从选区两端读出来的**。首 / 末帧
- * 一旦不是真正的音符，锚点就被它带偏：`baseline: "line"` 会把整条选区拉向那个错值，
- * 中间真实唱出来的音高被整段抹掉。而"选一整句"几乎必然包含句首句尾的气口，所以
- * 这是常态而不是边角。
- *
- * 【"不是真正的音符"有两种，只判 `== 0` 会漏掉第二种】
- *
- * 1. **未检测**：值为 0。判据是 `> 0`（后端四处一致：`renderer/utils.rs`、
- *    `pitch_editing.rs::is_voiced_at_time`、`params.rs`、`midi_export.rs`）。
- * 2. **浊清边界的过渡帧**：音高跟踪器在起声 / 收声处常给出**低而非零**的 f0 估计
- *    （20~40 Hz → MIDI 15~28）。它们既躲过 `== 0`，又通过写入口的 `1..127`
- *    合法性检查，于是被当成"正常音高"。只加 `> 0` 也治不了它们。
- *
- * 因此这里不逐帧判断，而是**按音符段**判断，判据取自 MIDI 导出的既有做法
- * （`commands/midi_export.rs::pitch_curve_to_track_events` 的"候选音符"阶段）：
- * 一段连续有声帧要**够长**才算一个音符，短抹痕一律不成其为音符。导出那边用它决定
- * "哪些段值得导成一个 MIDI 音符"，这里用它决定"哪些段值得加颤音" —— 同一个问题的
- * 两种消费。
- *
- * 【刻意不抄导出的两条】导出还会按"跨度超过 1 半音"和"在某个半音上稳定 8 帧"把
- * 连续段切成多个音符**事件**。那对锚点只有坏处：颤音选区常跨几个音、本身还可能带
- * 大颤音（摆动幅度轻松超过 1 半音），照抄会把锚点切进颤音内部。
- *
- * 【锚点为什么取音符段的代表值（中位数）】音符的**边界帧**恰恰是跟踪器最不可靠的
- * 地方（起声 / 收声的衰减尾巴就贴着气口）。取代表值，锚点才会稳定落在音符本身上；
- * 导出侧同样是取中心值（`round((min+max)/2)`）而不是边界采样。一个可见的推论：
- * `baseline: "line"` 落在**单个**音符上时两端锚点相同，于是把这段拉平到该音符的
- * 代表音高 —— 这正是"直线"该有的意思（把音高拉直），而不是"跟随音头到音尾"。
- *
- * 调用方只需一对函数：{@link planVibratoTarget} 规划落点，
- * {@link suppressNonTargetFrames} 在写回前把不该动的帧还原成哨兵。
+ * Adapts the pitch parameter's "unset" sentinel (0) to the vibrato pipeline.
+ * Judged per note segment (not per frame); anchors use the segment's median.
+ * Design notes: docs/frontend/features/vibrato/vibratoPitch.md
  */
 
 import { PITCH_PARAM_ID } from "./vibratoDepth";

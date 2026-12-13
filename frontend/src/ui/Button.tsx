@@ -1,25 +1,7 @@
 /**
- * 按钮原语 —— 全应用按钮外观的**唯一**来源。
- *
- * 【为什么需要它】审查时统计：全仓 133 处 `<Button>`、32 处 `<IconButton>`、
- * 97 处裸 `<button>`。这些调用点大多数其实只在重复同一件事——
- * "灰色的次要按钮"（`size="1" variant="soft" color="gray"`，83 次）、
- * "强调色的确认按钮"（裸 `<Button>`，靠 Radix 默认的 solid+accent）、
- * "开关按钮"（`variant={on ? "solid" : "ghost"}`，约 20 处，散落成三元式）。
- *
- * 重复本身不是问题，**漂移才是**：同一个语义在不同文件里写出不同的
- * variant 组合，于是出现了 `variant="surface"` 只出现 1 次、
- * `size="2"` 只出现 4 次、`AboutDialog` 把次要动作放到 Cancel 左边这类
- * 一次性例外。把语义收进 `intent` 后，调用方不再需要知道 Radix 的
- * variant 词汇表，也就无从写出新的例外。
- *
- * 【为什么不用一个"控件基类"】度量（令牌）、交互协议（组合壳）、视觉状态
- * （本层）三者变更频率相差一个数量级。混进一个基类后，改任一层都会迫使
- * 另外两层跟着动。本层只负责第三件事。
- *
- * 【对扩展 API 的意义】本文件同时是第三方控件的视觉契约：只要用
- * `AppButton`，就自动跟随主题与尺寸体系；若坚持自造按钮，则消费
- * `--qt-*` 令牌同样能继承主题（见 `src/index.css` 的度量令牌块）。
+ * Button primitive: the only source of button appearance in the app, driven by `intent`.
+ * Callers no longer need Radix's variant vocabulary, so one-off exceptions cannot be written.
+ * Design notes: docs/frontend/ui/Button.md
  */
 import {
     cloneElement,

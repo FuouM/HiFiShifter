@@ -1,26 +1,7 @@
 /**
- * 时间轴渲染内核 · 淡变命中目标
- *
- * 【主要内容】
- * 判定点是否落在某个 clip 的淡变命中区内（包络线小块 / 区域边缘竖线），并给出
- * 命中的是哪一侧（淡入 / 淡出）。
- *
- * 【作用】
- * 旧实现的 `FadeHitLayer`（在 `ClipItem` 内）为**每个 clip** 提供「画线即控件」：
- * 沿包络线任意位置都能抓住并拖动调长度。内核原先只有**角部小方块**
- * （`fade-in-corner` / `fade-out-corner`）能抓——长淡变的曲线中段完全抓不到，
- * 用户只能去顶角那个小方块上碰运气。
- *
- * 【与其他模块的关系】
- * - 几何来源：`timeline/fadeHitTargets` 的 `buildFadeHitTargets`（它保证与绘制端
- *   `drawFadeCurveStroke` 逐像素一致——这是「看到的 = 可点的」的前提）。
- * - 两个消费方：内核的通用命中（本模块）与重叠区解析（`overlapControls`，它会
- *   额外把命中区裁剪到重叠区）。两者共用同一套几何，避免两份实现漂移。
- * - 独立性：纯函数，无 DOM / React 依赖。
- *
- * 【坐标系】
- * `clipLeftPx` / `contentX` 都是**内容坐标**（与 `buildFadeHitTargets` 的入参一致），
- * `localY` 以**行顶**为 0（函数内部换算为 body 内的相对位置）。
+ * Timeline render kernel · fade hit targets (envelope-line blocks / region-edge vertical lines, fade-in or fade-out side).
+ * Rule: geometry comes from `buildFadeHitTargets`, pixel-identical to drawing; shared by general hit testing and overlap resolution.
+ * Design notes: docs/frontend/components/layout/timeline/kernel/interaction/fadeTargets.md
  */
 
 import { CLIP_BODY_PADDING_Y, CLIP_HEADER_HEIGHT } from "../../constants";

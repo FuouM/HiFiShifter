@@ -1,19 +1,7 @@
 /*
- * 链接地址的归一化（记事本）。
- *
- * 【要解决的问题】用户在"链接地址"里填 `www.bilibili.com`，这个字符串会被原样
- * 存进链接标记。而它没有协议，浏览器/WebView 会把它当**相对地址**，按当前页面
- * 的 origin 解析 —— 于是点开跑到 `tauri.localhost/www.bilibili.com`。导出成
- * HTML 之后同样坏掉（相对导出文件的位置）。
- *
- * 【为什么不能只靠 Link 扩展的 `defaultProtocol`】那个选项只作用于
- * **自动识别**路径（粘贴、输入规则里的 linkify），`setLink` 存的是调用方给的
- * 原字符串，一个字符都不会补。因此补协议这件事必须由写入方自己做。
- *
- * 【判定顺序】先认"明确的相对写法"（`/` `#` `?` `.` 开头），再认协议，最后才
- * 猜测裸主机名。顺序不能反：`example.com:8080` 里的 `example.com:` 长得像一个
- * 协议（`^[a-z][a-z0-9+-]*:`），先认协议就会把它放过去；而协议名按 RFC 不含
- * 点，因此"带点的冒号前缀"不算协议 —— 这条区别正是顺序的判据。
+ * Normalisation of link addresses in the notebook (adds a protocol to bare hostnames).
+ * Decision order matters: explicit relative forms, then protocol, then bare hostname guess.
+ * Design notes: docs/frontend/components/layout/notebook/notebookLinkUrl.md
  */
 
 /** 明确带层级协议的写法（`http://`、`hifi://`…）。 */

@@ -1,38 +1,7 @@
 /**
- * 数位板 / 压感笔（stylus / pen）输入语义的集中判定。
- *
- * 【主要内容】
- * 把"这个 PointerEvent 是不是数位笔产生"的判断抽成纯函数：pointerType 归类、
- * 橡皮 / 笔杆键识别、悬停副作用门控、并发指针（掌压拒识）判定。全部只读输入
- * 事件的字段，不接触 DOM / React，可在 node 环境完整单测。
- *
- * 【为什么必须有这一层】
- * WebView（Chromium）里 pen 与 mouse 的 `button` 语义几乎一致（笔尖 = 0），
- * 但 pen 还有鼠标没有的维度：
- * - **感应高度悬停**：笔尖未接触就持续上报 `pointerType:"pen", buttons:0` 的
- *   pointermove / pointerover——若把这些事件当"鼠标移动"处理，时间轴的悬停
- *   光标 / 预览会在用户落笔前乱跳；
- * - **橡皮端**：笔尾橡皮接触上报 `button:5`（`buttons` 位 32），旧代码只认
- *   0/1/2，橡皮会被静默丢弃；
- * - **笔杆键**：上报 `button:2`，与鼠标右键同语义；
- * - **掌压**：书写时手掌落在触屏上会产生第二个指针（pointerType:"touch"），
- *   若不拒识，会中止并接管正在进行的笔手势。
- *
- * 【与其他模块的关系】
- * - 上游：`usePianoRollInteractions`、`timelineKernelHost`、`pianoRollKernelHost`、
- *   `App`（分割条）、`TrackList` 等所有指针入口在分派手势前调用本模块。
- * - 下游：无。本模块是纯判定，不保存状态。
- * - 独立性：纯函数 + 常量，不依赖 DOM / WebGL / React。
- *
- * 【设计约束】
- * 1. **未知 pointerType 按鼠标对待**（宽松回退）：`pointerType` 为空字符串的
- *    合成事件（见 `usePianoRollInteractions` 的修饰键合成 pointermove）与旧
- *    测试桩必须保持原有行为，不能因为本模块而被意外拦截。
- * 2. **一切判定只读事件字段**。`pointerType` 缺省时降级到压力/倾斜探测：
- *    真实硬件 pen 事件总带 `pressure > 0` 或非零 `tiltX/tiltY`，而 mouse 的
- *    `pressure` 恒为 0.5（按下时）。据此可以在驱动上报 `pointerType:"mouse"`
- *    （WinTab 直通模式）时仍识别出笔——保守起见只在 `pointerType` 明确缺失
- *    （合成事件）时才做压力探测，避免把压住左键的真鼠标误判为笔。
+ * Centralised decisions about digitiser / stylus input semantics: pointerType classification, eraser/barrel button, hover gating, palm rejection.
+ * Unknown pointerType is treated as mouse; all decisions read only event fields.
+ * Design notes: docs/frontend/utils/penInput.md
  */
 
 /** 指针设备的归类。`"unknown"` 表示字段缺失（合成事件 / 测试桩）。 */

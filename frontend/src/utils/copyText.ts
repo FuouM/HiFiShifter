@@ -1,21 +1,7 @@
 /**
- * 把纯文本写进系统剪贴板。
- *
- * 【为什么优先原生通道】`navigator.clipboard.writeText` 需要 transient user
- * activation 与剪贴板权限。「复制路径 / 复制链接」排在动态 import + 若干 IPC
- * 之后，手势早已过期；Tauri 自定义协议与 WebView2 也不保证给权限。原生通道
- * 不需要手势，避免复制静默失败。
- *
- * `write_clipboard_text` 走 `hifishifter-clipboard` 的原生实现：无需手势，
- * Windows 下共用 `CLIPBOARD_LOCK` + 真实睡眠退避的 `OpenClipboard` 重试，
- * 外部程序短暂独占时最多约 800ms 后自动成功；macOS/Linux 用同一会话写纯文本。
- *
- * 【为什么保留两级浏览器兜底】纯浏览器预览（没有 App / 插件宿主）以及尚未注入
- * `__TAURI__` 的启动竞态下仍需可用；`execCommand("copy")` 是安全上下文里
- * 无需权限的最后一条路。结构化对象剪贴板仍走 `utils/systemClipboard.ts`，
- * 互不干扰：两者共用后端的同一把进程锁。
- *
- * @returns 是否写入成功。失败不抛 —— 调用方通常只想静默忽略。
+ * Writes plain text to the system clipboard, native channel first, then two browser fallbacks.
+ * Returns success; never throws.
+ * Design notes: docs/frontend/utils/copyText.md
  */
 import { buildTauriArgs } from "../services/invoke";
 import { getPluginHost } from "../services/pluginHost";

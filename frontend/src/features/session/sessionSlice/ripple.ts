@@ -1,18 +1,7 @@
 /**
- * 波纹编辑的两个 reducer（开关 + 方向）。
- *
- * 【主要内容】
- * - `toggleRippleEnabledReducer`：开关（工具栏左键）。
- * - `setRippleScopeReducer`：方向（工具栏右键菜单）。
- *
- * 【为什么单独成文件】与 `./autoScroll` 同一条理由：两者是同一族状态的两根正交轴，
- * 放在一起才能一眼看出它们互不影响；而 `sessionSlice.ts` 有**硬性行数预算**
- * （`tests/fileSizeBudget.test.ts`，只降不升），把"为什么拆轴""为什么静默忽略非法值"
- * 这类设计记录写在主文件里会立刻顶破预算。
- *
- * 【为什么不再有 `cycleRippleMode`】旧版左键在三值（off / track / all）之间循环，
- * 于是"从全部轨道关掉"要绕两步，且循环顺序把两个正交维度混成了一条线。
- * 现在左键只做开关 —— 与相邻的"自动滚屏"完全同构，肌肉记忆也一致。
+ * The two reducers of ripple editing (switch + direction).
+ * Isomorphic to auto scroll; left-click only toggles.
+ * Design notes: docs/frontend/features/session/sessionSlice/ripple.md
  */
 import type { PayloadAction } from "@reduxjs/toolkit";
 

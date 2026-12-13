@@ -1,16 +1,7 @@
 /**
- * 文件类型判定 —— 扩展名白名单与"这是什么文件"的唯一来源。
- *
- * 【为什么单独成模块】这些白名单此前只存在于 `FileBrowserPanel.tsx`，而
- * `QuickSearchPopup.tsx` 又抄了一份 `AUDIO_EXTENSIONS`。两份名单一旦漂移，
- * 同一份文件在"文件浏览器里能拖"和"快速搜索里搜不到"之间就会给出两种答案 ——
- * 这正是本项目在 `.hshp-bak` 上踩过的坑（拖放准入与面板白名单不一致）。
- *
- * 现在名单只有一处：面板、快速搜索、右键菜单都从这里取。
- *
- * 【与后端的对齐】`MIDI_EXTENSIONS` 必须与拖放准入（`timeline/dnd.ts`）和后端
- * `SUPPORTED_MIDI_EXTS` 一致；`PROJECT_EXTENSIONS` 必须与拖放准入含同一批
- * `-bak` 备份后缀。新增格式时三处一起改。
+ * File kind detection: extension whitelists, the single source of "what file is this".
+ * MIDI / project lists must match drag-drop admission and the backend.
+ * Design notes: docs/frontend/features/fileBrowser/fileKinds.md
  */
 
 import type { FileEntry } from "../../services/api/fileBrowser";

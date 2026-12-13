@@ -1,22 +1,6 @@
 /**
- * 宿主专属快捷键的让路判定（Host Key Relay）。
- *
- * 【要解决的问题】在不支持 ARA 的宿主里，插件拿不到 `ARAPlaybackControllerInterface`，
- * 于是 `playback.toggle` / `playback.stop` 必然被能力矩阵拒绝，只弹一句
- * 「当前宿主没有提供这个接口」。可用户按 Space 的本意就是**让宿主播放** —— 而 Windows
- * 的键盘消息不向父窗口冒泡，宿主根本收不到这个键。结果是死角：插件没能力做，宿主没收到键。
- *
- * 【本模块只回答"这一次按键该不该让"】"怎么让"（重投窗口消息 / 合成事件）与
- * "让成了没有"都在原生侧（见 `backend/hifishifter-plugin/src/editor/host_key_relay/`）。
- * 两边各答一半，判据不重复。
- *
- * 【铁律：只转交按下的那个键，绝不翻译意图】插件不猜宿主的键位表 —— 它只是"不吞掉"。
- * 用户按 Space，宿主收到的就是 Space。因此本模块也**不做**"给宿主发某个动作 ID"的映射。
- *
- * 【一条规则，两个入口】
- * - 入口 A（`denied`）：插件**认识**这个键（命中过绑定），但能力矩阵说它不归插件做；
- * - 入口 B（`unbound`）：一条绑定都没命中 —— 插件本来就不处理它。
- * 两者合起来就是那条规则：**插件只拥有它的键位表，其余是宿主的。**
+ * Host Key Relay: decides whether a key press should be handed to the host (plugin owns only its own keymap; never translates intent).
+ * Design notes: docs/frontend/services/hostKeyRelay.md
  */
 import {
     canControlHostTransport,

@@ -1,21 +1,7 @@
 /**
- * 波形 Mipmap 缓存管理器（整文件级）
- *
- * 每个音频文件缓存三级 Float32Array 数据：
- * - L0 (div=16):   精细级，近距离对轨，spp ≤ 512
- * - L1 (div=512):  中间级，日常编辑，512 < spp ≤ 1024
- * - L2 (div=4096): 全局级，预览/导航，spp > 1024
- *
- * 状态管理策略：
- * - 波形二进制数据存在外部 Map（不放 Redux，避免序列化开销）
- * - 文件加载状态可通过回调通知 UI
- *
- * 内存安全（2026-06-30 加固）：
- * - 文件级 cache 限定最多 MAX_FILE_CACHE_SIZE 个条目（一首歌的 3 级 mipmap
- *   通常占数 MB），通过 LRU 淘汰最久未访问的条目，防止长时间使用后
- *   内存无界增长导致的前端卡顿/泄漏。
- * - 缓存读写统一走 cacheGet/cacheSet/touchLru 三个 helper, 集中维护 LRU
- *   顺序与容量。Map 自身的"插入顺序 = LRU 顺序"是该实现的基础。
+ * Whole-file waveform mipmap cache manager: three Float32Array levels per audio file, LRU-bounded.
+ * Data lives in an external Map (not Redux); cache access goes through `cacheGet`/`cacheSet`/`touchLru`.
+ * Design notes: docs/frontend/utils/waveformMipmapStore.md
  */
 
 import { waveformApi } from "../services/api/waveform";

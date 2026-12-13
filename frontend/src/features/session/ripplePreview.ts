@@ -1,26 +1,7 @@
 /**
- * 实时波纹编辑（自动跟进）预览辅助。
- *
- * 设计：后端在编辑提交时才是波纹的唯一真源（`commands/timeline.rs` →
- * `state.rs::ripple_shift_clips`）。拖拽过程中无法逐帧走 IPC（延迟过大、
- * 全量时间线载荷过重），因此前端用与本文件相同的算法做**乐观预览**：
- * 把“编辑点之后的后续剪辑”按统一平移量实时更新，让用户像 REAPER 一样
- * 在拖拽时就看到波纹效果；松手提交时由后端权威结果（`sessionSlice` 中
- * `moveClipRemote / moveClipsRemote / setClipStateRemote /
- * setClipsStateBulkRemote` 的 fulfilled 均以 `force` 应用）覆盖校正到
- * 与后端一致的精确位置。
- *
- * 上下两侧判定必须与后端保持一致，避免“预览→提交”时跳变：
- * - 排除被编辑集合；
- * - `track` 模式：只取被编辑剪辑**原轨道**上的后续剪辑；
- *   `all` 模式：所有轨道；`off`：无；
- * - 只取**初始起点 >= 波纹原点**（被编辑剪辑的最早起点）的后续剪辑；
- * - 平移量 = 右缘位移（对移动为 drag 位移量，对右缘重设为长度变化量）。
- *
- * 【为什么入口收 `session` 而不是"剪辑数组 + 模式"】生效模式是"开关 × 方向"折算
- * 出来的（见 `./rippleMode`）。让调用方各自折算，就等于把同一个公式抄到两个手势
- * 文件里 —— 抄错一格，预览与提交就会各按各的语义推。收整个会话切片后，折算只在
- * 本函数里发生一次。
+ * Live ripple-editing (auto follow) preview helper.
+ * Must match the backend's judgement so preview does not jump at commit.
+ * Design notes: docs/frontend/features/session/ripplePreview.md
  */
 import type { AppDispatch } from "../../app/store";
 import { moveClipsStartBulk } from "./sessionSlice";

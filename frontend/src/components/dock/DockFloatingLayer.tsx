@@ -1,15 +1,6 @@
 /*
- * 浮动层：浮在主界面之上的窗体。
- *
- * 【为什么默认不做成独立 OS 窗口】真实的 `WebviewWindow` 是另一个 JS 上下文，
- * 不共享 Redux / Context / 主题（独立窗口是另一个 JS 上下文，这正是
- * 这个原因）。要让时间轴或参数编辑器在独立窗口里工作，就得为每个面板重建
- * 状态桥 —— 而这两个面板恰恰是本应用最重的部分。走主窗口内的 portal 浮层
- * 则完全共享一切，且因为宿主是同一个 DOM 节点（见 `panelHostRegistry`），
- * 停靠 ⇄ 浮动切换是零成本的。
- *
- * 代价：浮窗不能拖到第二块显示器。这是刻意的取舍 —— 需要跨屏时，把整个主
- * 窗口拖过去即可；等状态桥成熟后再补 `floatMode: "osWindow"`。
+ * Floating layer: windows floating above the main UI (in-window portal, not OS windows).
+ * Design notes: docs/frontend/components/dock/DockFloatingLayer.md
  */
 
 import { useCallback, useRef, useState, useSyncExternalStore } from "react";

@@ -1,22 +1,7 @@
 /**
- * 捕获设置。
- *
- * 【为什么是一个对话框，而不是原来那个浮动面板】旧面板（`CapturePanel`）把两件完全
- * 不同的事挤在一张 460×320 的浮窗里：**改变行为**（监听、区间外处理、单次上限）与
- * **刚发生了什么**（分段数、跳跃次数、剩余缓冲、峰值、take 列表、宿主观察位）。
- * 前者是用户会反复回来调的设置，后者是排查时才看的读数 —— 混在一起的结果是两边都
- * 不顺手，而且它用的是自造的排布，与本项目其它设置界面（`RecordingSettingsDialog`、
- * `TimelineDisplaySettingsDialog`）长得完全不一样。
- *
- * 现在：设置走 `AppDialog` + `AppForm`（与全站设置同一套排布），诊断读数搬去
- * 诊断包（`plugin_diagnostics` 的 system_info 里已经有捕获读数）。
- *
- * # 为什么"为什么现在不能用"住在这里
- *
- * 传输栏那个按钮的悬停气泡只能放一句短语 —— 而"宿主没把播放位置交给插件"这件事
- * 需要一整句才能说清，且用户需要据此决定下一步（去按播放？去检查路由？去改宿主
- * 精度？）。这里就是读那句话的地方：三条入口（右键按钮、「视图」菜单、出错图标）
- * 都指向同一个窗口。
+ * Capture settings dialog.
+ * Also the one place that explains "why capture cannot be used now".
+ * Design notes: docs/frontend/features/capture/CaptureSettingsDialog.md
  */
 import { useEffect } from "react";
 import { Flex } from "@radix-ui/themes";

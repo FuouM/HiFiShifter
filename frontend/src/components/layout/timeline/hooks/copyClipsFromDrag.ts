@@ -1,22 +1,7 @@
 /**
- * 时间轴 · copy 拖拽的落库编排（共享函数）
- *
- * 【为什么单独抽出来】
- * 这段编排原先只存在于 `useClipDrag` 内部（事件驱动、依赖 `drag` 局部状态），
- * 而时间轴渲染内核的 `clip-drag` 手势走 `onDragPreview` / `onDragCommit`，
- * 拿不到 `drag`。若在内核侧重写一遍，就会出现**两份复制语义**——本工程已经
- * 吃过两次同类苦头（`snapTimelineDetailed` 的 `highlight` 漏传、`moveSnapOffsetSec`
- * 硬编码 0），所以这里抽成单一事实来源，旧 hook 与内核面板都调用它。
- *
- * 【边界】
- * 覆盖「目标轨解析 → 复制 → 选中 / 播放光标 / 自动交叉淡化」这一段。
- * **不含**调用方的状态机收尾（`useClipDrag` 里"拖拽中途从移动切到复制"的回滚、
- * 波纹跟随复位等）——那些只对同一次手势里的中间态有意义，内核手势没有该中间态。
- *
- * 【依赖注入而非直接闭包】
- * `createNewTrackForDrop` / `maybeSelectTargetTrack` 等在 `useClipDrag` 里是局部
- * 闭包（依赖该 hook 的其他状态），因此以 deps 传入。这样本模块保持可单测、
- * 且不反向依赖 hook。
+ * Timeline copy-drag commit orchestration (shared function) used by `useClipDrag` and the kernel panel.
+ * Rule: single source of truth for copy semantics; covers target-track resolution through select/cursor/auto-crossfade, not state-machine cleanup.
+ * Design notes: docs/frontend/components/layout/timeline/hooks/copyClipsFromDrag.md
  */
 
 import type React from "react";

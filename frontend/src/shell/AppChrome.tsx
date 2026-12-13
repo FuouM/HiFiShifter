@@ -1,18 +1,6 @@
 /**
- * 应用外壳的**唯一**装配点。
- *
- * 【它解决的三个问题】
- *
- * 1. **形态分支只有一处**。此前"这个界面在移动端长什么样"没有任何地方回答 ——
- *    每个组件各自判断。现在只有这里读 `appForm()`。
- * 2. **根容器的度量只有一处**。`100dvh`（而不是 `100vh`）、安全区内边距、
- *    `overflow: hidden`、`relative`（抽屉的定位基准）—— 这些必须同时成立，
- *    分开写就会漏掉一条（典型症状：底部工具栏被手势条盖住 8px）。
- * 3. **抽屉的生命周期与外壳同级**。抽屉要盖住顶栏与底栏，因此它的状态不能住在
- *    底栏里（底栏被抽屉盖住时状态还在，但定位基准错了）。
- *
- * 【为什么 `App.tsx` 只换 render 尾部】它有 4800 行、持有约 40 个对话框状态与 20+
- * 个 effect。抽状态是高风险无收益的重构；抽外壳是低风险高收益 —— 见设计文档 §5.5。
+ * The ONLY assembly point of the app shell: form branching, root container metrics and drawer lifecycle live here.
+ * Design notes: docs/frontend/shell/AppChrome.md
  */
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 

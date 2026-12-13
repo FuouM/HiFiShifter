@@ -1,20 +1,6 @@
 /*
- * 吸附 / 网格设置。
- *
- * 【为什么重写结构】上一版是 25 行挤在一条长滚动里（内容 1175px、视口 492px，
- * 约 2.4 屏），而且：
- *   - 节标题 12px/700 比它统领的 14px 复选框行**还小**，滚动时没有路标；
- *   - 同一张表单里两种标签：`AppField` 是 11px muted、裸复选框行是 14px；
- *   - 3 个下拉、4 个数字框、1 个滑块**全部不能滚轮调值**；
- *   - 5 条 Radix `Separator`（全仓第四种分隔线做法）；
- *   - 矩阵区用内联 130/90 像素宽度，与标签列错位。
- *
- * 现在：五个 `AppFormSection` 分组（节标题 13px/600，靠字重与留白分层），
- * 布尔行统一 `AppSwitchRow`，取值控件统一走能力层原语（滚轮与精细调整内建），
- * 矩阵列与 `AppField` 的标签列同宽。
- *
- * 【为什么不做页签】设置项之间有关联（"独立吸附间距"开关决定下面的间距下拉
- * 是否有意义），页签会把上下文藏起来。用分组 + 留白解决扫读，而不是用导航。
+ * Snap / grid settings: five `AppFormSection` groups, capability-layer primitives, no tabs.
+ * Design notes: docs/frontend/components/layout/SnapGridSettingsDialog.md
  */
 import { useAppDispatch, useAppSelector } from "../../app/hooks";
 import { shallowEqual } from "react-redux";

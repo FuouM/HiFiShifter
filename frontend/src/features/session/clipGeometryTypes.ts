@@ -1,16 +1,7 @@
 /**
- * 跨窗口手势快照所用的 Clip 源几何类型。
- *
- * 【为什么独立成模块】同一份投影同时服务两件事：
- * 1. 参数编辑器的响度基线与动态增益映射（只需要「素材落在哪一刻」的标量字段）；
- * 2. 参数块冻结（还需要 takes / 音节 / MIDI 等源域结构）。
- *
- * 发布方（时间轴）与消费方（可能位于另一个 WebView 的参数编辑器）必须使用
- * **同一份字段口径**。若把字段清单写在两个面板里，新增一个 Take 字段时必然
- * 只改一边，最终表现为「内置窗口正确、独立窗口缺一块」。
- *
- * 本模块只描述可序列化的纯数据；不得引入 waveform / waveformPreview、函数或
- * 任何与具体窗口绑定的对象。手势快照会作为 Redux action 经 detachBridge 发送。
+ * Clip source geometry types used by cross-window gesture snapshots.
+ * Pure serializable data only; no waveform, functions or window-bound objects.
+ * Design notes: docs/frontend/features/session/clipGeometryTypes.md
  */
 
 /** 源域音符/音节片段（参数块投影与 GAME 基线共用）。 */

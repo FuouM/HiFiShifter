@@ -1,19 +1,6 @@
 /**
- * 手绘单周期编辑器。
- *
- * 【为什么需要它】`table` 波形此前只能由「从选区提取」产生 —— 用户想手捏一个
- * 周期没有入口。这里补上：横轴 = 一个周期（64 格），纵轴 = −1..1，带中线与四分
- * 线网格；按住拖动即以画笔落点写入，松手完成一次笔画。
- *
- * 【两种手势，互补】左键 = 逐格画笔（改形状）；**右键拖拽 = 整体变换**
- * （水平 → 相位旋转，垂直 → 幅度缩放），不改变形状、只调整它摆放的位置与幅度。
- * 逐格画完整条曲线之后"形状对了但整体偏了半个周期"是常态，没有整体手段就只能
- * 靠平滑（会改形）或复位（丢掉整个手绘）来近似。见 `vibratoCycleEdit.ts` 的
- * `transformCycleTable` 及其上方注释（为什么不是纵向平移）。
- *
- * 【与渲染的关系】写进草稿的是 `cycle: { kind: "table", table }` —— 预览、试听、
- * 拖拽、应用全管线无差别支持（这是统一周期模型当初的承诺）。首尾相接由渲染端
- * 保证（`sampleCycle` 把表当循环），编辑器只把左右缘各画一格高亮作视觉提示。
+ * Hand-drawn single-cycle editor (64 cells): left button draws per cell, right-button drag transforms the whole cycle.
+ * Design notes: docs/frontend/components/layout/vibrato/VibratoCycleEditor.md
  */
 
 import { useEffect, useRef, useState } from "react";

@@ -1,27 +1,7 @@
 /**
- * Loop（循环源）渲染共享工具
- *
- * Loop 语义（对齐 REAPER / VEGAS 的 item LOOP）：
- *   - 音频 Clip（含由音频转换来的音高参考块）：回绕发生在**整个原始媒体
- *     文件**上（floor_mod 映射，D = 媒体总时长），与后端引擎 / 离线渲染
- *     一致 —— 波形按"头部进入段 + 整文件重复段"分片渲染，回绕节点位于
- *     头部段结束处及此后每个整文件周期边界；
- *   - 纯音高参考块（Pitch Reference，无源媒体）：与普通媒体 Clip 完全
- *     一致 —— 回绕周期 D = **音符内容的最大结束时间**（整个内容），
- *     窗口之外为静音；
- *   - 循环周期（时间线时间）= 周期源秒 / |playbackRate|；
- *   - 回绕节点在 clip 局部时间 t = k·周期（k = 1, 2, …）处绘制
- *     "倒三角"标记；恰好在 clip 起点 / 终点的回绕点不绘制。
- *
- * 周期解析逻辑见 `timeline/runtime/midiPitchCurve.ts` 的
- * `resolveLoopCycleDescriptor`（原在 `MidiPitchTrackCanvas` 中，该组件随内核
- * 改造成为孤儿后已删除，数学搬进前者）——有源媒体 → D；无源媒体 → 窗口跨度，
- * 与音频波形画布的推导保持一致。
- *
- * 【合并说明】feature/tools 分支另有一份 `timelinePitchLineRenderer.ts` 携带
- * 同名数学（那是它把音高线迁到独立 sticky 层时的产物）。两条实现**只能留一条**：
- * 本分支的音高线由细节层（`timelineCanvasRenderer`）绘制，故保留
- * `midiPitchCurve.ts`，那一份已随该分支的组件一并删除。
+ * Shared Loop (looping source) rendering utilities: loop semantics aligned with REAPER/VEGAS item LOOP.
+ * Wrap period D = whole media duration (audio) or max note end (pitch reference).
+ * Design notes: docs/frontend/utils/loopRender.md
  */
 
 /**

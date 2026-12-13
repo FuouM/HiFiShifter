@@ -1,15 +1,7 @@
 /*
- * 源文件监控 hook：检测已导入的媒体源文件是否被外部修改或删除，
- * 并持有「重新捕获缺失媒体」对话框的全部状态与动作。
- *
- * 【为什么单独一个 hook】这套逻辑曾内联在 `App.tsx` 的 4.4k 行 `AppInner` 里
- * （5 个 ref + 3 个 state + 1 个焦点监听 + 15 个回调），是装配函数里最大的
- * 单一关注点。抽出后 `AppInner` 只留一行装配；对话框本体见
- * `components/layout/AppDialogs.tsx`，纯函数（合并/归一化/重置）见
- * `sourceFileChanges.ts`。
- *
- * 【触发时机】窗口重新获得焦点，以及工程/导入内容刚替换完成时（后者不依赖
- * focus——例如启动时通过命令行打开工程时窗口可能一直保持聚焦）。
+ * Source-file monitor hook: detects external modification/deletion of imported media.
+ * Owns all state and actions of the "recapture missing media" dialog.
+ * Design notes: docs/frontend/features/session/useSourceFileMonitor.md
  */
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { useAppDispatch } from "../../app/hooks";

@@ -1,35 +1,7 @@
 /**
- * 参数编辑器内核 · 字形渲染适配层
- *
- * 【主要内容】
- * 把参数编辑器需要的文字（键盘音名、数值轴刻度标签、画布中央提示文字）接到时间轴
- * 内核那套**已存在但未接线**的字形管线：光栅化器（离屏 Canvas2D → 字形图集）+
- * 布局器（按字符测量 + 截断）+ 四边形构建 + GL program。
- *
- * 【作用】
- * 阶段 2 要把所有 `fillText` 搬到 GL。文字从"每帧调用 `ctx.fillText`"变成"字形
- * 光栅化一次进图集、之后每帧只提交四边形"，因此播放帧不再重排文字。
- *
- * 【与 Canvas2D 的语义对齐（本模块最容易出错的地方）】
- * `fillText` 的垂直定位依赖 `ctx.textBaseline`，而字形管线用的是"槽位左上角"
- * 语义（光栅化时 `textBaseline = "top"`）。两者的换算关系是本模块的核心职责：
- *
- * - Canvas2D `textBaseline = "top"`：y 是**em 盒顶部**。
- * - Canvas2D `textBaseline = "middle"`：y 是**em 盒中线**。
- * - 字形管线：`originY` 是**槽位顶部**，槽位高 = `字号 × GLYPH_LINE_HEIGHT_RATIO`
- *   （1.2），而字形墨迹落在槽位顶部的 em 盒内（即 `[槽位顶, 槽位顶 + 字号]`）。
- *
- * 因此：
- * - 对齐 `"top"`    → `originY = y`
- * - 对齐 `"middle"` → `originY = y − 字号 / 2`（em 盒中线对齐到 y）
- *
- * 参数编辑器的全部 `fillText` 都用 `"middle"`，因此这两种已覆盖现有需求。
- *
- * 【与其他模块的关系】
- * - 上游：`pianoRollKernelHost` 在几何变化时构建文字四边形并上传。
- * - 横向：复用 `renderKernel/glyph/*` 与 `renderKernel/gl/glyphProgram`。
- * - 独立性：除测量 / 光栅化依赖 Canvas2D 外无 DOM 耦合；无 DOM 环境下
- *   `createPianoRollGlyphs` 返回 null，调用方跳过文字（不崩）。
+ * Parameter-editor kernel: glyph rendering adapter onto the timeline kernel's glyph pipeline.
+ * Converts Canvas2D `fillText` baseline semantics to slot-top `originY`.
+ * Design notes: docs/frontend/components/layout/pianoRoll/kernel/glyph/pianoRollGlyphs.md
  */
 
 import type { Rgba } from "../../../renderKernel/instanceTypes";

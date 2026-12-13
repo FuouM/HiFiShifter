@@ -1,34 +1,7 @@
 /**
- * 时间轴渲染内核 · 拖拽边缘自动滚屏
- *
- * 【主要内容】
- * 把「拖拽期间指针停在视口边缘」解析为**每帧的水平滚屏步长**，并驱动
- * `ScrollKernel` 滚屏：
- * - `resolveDragEdgeScroll()`：指针位置 + 容器边界 + 每帧毫秒 → 步长（CSS px）；
- * - `DRAG_EDGE_SCROLL_BAND_PX` / `DRAG_EDGE_SCROLL_MAX_SPEED_PX_PER_SEC` 常量；
- * - `shouldAutoScrollForGesture()`：哪些手势需要自动滚屏。
- *
- * 【作用：为什么必须有它】
- * 内核自绘滚动没有原生滚动容器，浏览器**不会**在拖拽靠近边缘时自动滚屏。
- * 没有这一层时，clip 一旦被拖到指针所能到达的视口边缘就再也无法继续右移——
- * 「使劲向右拖会被卡住」的第二个成因（第一个是已移除的 `projectSec` 自指上界，
- * 见 `interaction/dragGeometry` 的说明）。设计文档
- * `docs/plans/2026-09-11-timeline-unified-render-kernel-design.md` 早已写明
- * 「拖拽到边缘时驱动 ScrollKernel 自动滚动」，但一直未实现。
- *
- * 【几何现在与参数编辑器共用】
- * 步长公式、边缘带宽与比例上限都搬到了
- * `components/layout/shared/edgeAutoScroll.ts` —— 此前两个内核各写一份**实现**，
- * 是同一个公式的两个副本。共享之后公式只有一个定义处。
- * 两边保留各自的速度常量是**有意的**：时间轴 720 px/秒（clip 更宽，滚太快难以
- * 精确落点），参数编辑器 1080 px/秒（曲线编辑需要更快跨过工程）。
- * 本模块的 `DRAG_EDGE_SCROLL_*` 名字不变，时间轴侧的调用点与单测因此零改动。
- *
- * 【与其他模块的关系】
- * - 上游：宿主 `host/timelineKernelHost` 在 `clip-drag` / `clip-trim` /
- *   `clip-fade` 等手势的拖拽帧里调用（见 `applyDragPreview` 调用点）。
- * - 下游：宿主把步长交给 `ScrollKernel.setScrollLeft`（钳制在那里统一做）。
- * - 独立性：纯函数，不依赖 DOM / React，可直接单测（本模块的测试即回归锁）。
+ * Timeline render kernel · edge auto-scroll while dragging.
+ * Rule: resolves the pointer-at-edge position into a per-frame horizontal step and drives `ScrollKernel`; geometry is shared with the parameter editor.
+ * Design notes: docs/frontend/components/layout/timeline/kernel/input/dragAutoScroll.md
  */
 
 import {

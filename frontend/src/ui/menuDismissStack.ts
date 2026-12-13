@@ -1,23 +1,7 @@
 /**
- * 菜单的 dismiss 层栈。
- *
- * 【它解决的问题】"菜单里住着另一个菜单的触发器"不是假想场景：参数编辑器工具栏
- * 的「⋯」溢出菜单里放着 `ReferenceTrackGroup` / `ChildPitchGroup` 两个组件，
- * 而它们各自带一个下拉。点开里层下拉再点它的条目时，**外层菜单会先关掉** ——
- * 因为外层判"点在菜单外面"只看自己的 DOM 子树，而里层面板是 portal 到 body 的
- * 独立节点。
- *
- * Radix 靠 `DismissableLayer` 的层栈解决这件事。我们的原语没有层栈，于是"嵌套
- * 菜单"在迁移后必定回归。本模块补上这一层，语义与 Radix 一致：
- *
- *   **点在某处时，只有"比包含该处的最深一层更浅"的层被关掉。**
- *
- * 也就是：点在里层菜单里 → 外层不动；点在所有菜单之外 → 全关。
- *
- * 【为什么是模块级而不是 Context】层栈是**跨 portal** 的：里层面板挂在 body 下、
- * 与外层菜单没有任何 DOM 或 React 父子关系（那正是问题所在）。Context 传不过去，
- * 而"谁在上面"是全局事实。与 `useMenuKeyboard` 的 `menuStack`（键盘归属）互为
- * 镜像：一个管按键给谁，一个管点击关谁。
+ * Dismiss layer stack for menus: a click closes only layers shallower than the deepest layer containing it.
+ * Module-level because it spans portals; mirror of `useMenuKeyboard`'s `menuStack`.
+ * Design notes: docs/frontend/ui/menuDismissStack.md
  */
 
 interface MenuDismissLayer {

@@ -1,26 +1,7 @@
 /**
- * FadeContextMenuHost — 淡变上下文菜单的宿主。
- *
- * 挂在 TimelinePanel 内；监听全局打开事件，渲染 FadeContextMenu，并把
- * 形状/曲率修改提交到 Redux（乐观）与后端。
- *
- * ## 快照过期问题（重要）
- * 打开事件载荷只携带 `{clipId, isOut}` 标识——**不能**携带 shape/dir 的
- * 静态快照。否则曲率滑块每次提交虽更新了 Redux，菜单渲染仍引用打开
- * 瞬间的冻结对象，受控 `value` 永远回弹 = "滑块无法调整"。因此每帧
- * 渲染时按标识从 Redux 实时解析形状/曲率/有效长度。
- *
- * ## 多选（问题 4）
- * 右键命中的 clip 属于多选集合时，形状/曲率/重置应用到**全部选中 clip**
- * （与 gain/静音等批量编辑同一判定：getBulkEditableClipIds）。
- *
- * ## 撤销管理（问题 3）
- * 后端为撤销权威。菜单会话采用**惰性 undo group**：首次提交时才
- * beginUndoGroup（压入"会话前"快照），会话内全部写入 checkpoint:false，
- * 菜单关闭（任何路径）时 flush 节流尾值并 endUndoGroup —— 整个会话 =
- * 单个撤销步，且不会在"只打开未修改"时产生空撤销步。
- * 双击重置曲率可能发生在菜单外（直接双击包络线）：无活动会话时自行
- * 开/关一个 undo group，保证重置也可单步撤销。
+ * FadeContextMenuHost: host of the fade context menu, mounted inside TimelinePanel.
+ * Rule: resolve shape/curvature live from Redux by id (never a snapshot); one menu session = one undo step.
+ * Design notes: docs/frontend/components/layout/timeline/FadeContextMenuHost.md
  */
 import React from "react";
 import { batch } from "react-redux";

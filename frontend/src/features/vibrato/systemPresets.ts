@@ -1,16 +1,7 @@
 /**
- * 出厂颤音预设。
- *
- * 【命名原则】按**听感**命名而不是按波形命名 —— 用户找的是"演歌那种颤音"，
- * 不是"梯形波"。波形只是实现细节，在预设编辑器里可见可改。
- *
- * 【只读】系统预设的 `builtin` 为 true，编辑器里禁用一切字段，只能
- * 「复制为自定义」后再改。这样既保证出厂预设永远可复原，又不会让"改坏了"
- * 变成不可逆。
- *
- * 【i18n】名称走显式 `Record` 映射（`BUILTIN_VIBRATO_PRESET_NAME_KEYS`），
- * 不做模板拼接 —— `keyReferenceIntegrity.test.ts` 要求 `labelKey` 的字面量
- * 必须真实存在于词条中，`` `vibrato_preset_${id}` `` 这类拼接过不了校验。
+ * Factory vibrato presets.
+ * Named by how they sound, read-only (`builtin`), i18n via an explicit `Record` map.
+ * Design notes: docs/frontend/features/vibrato/systemPresets.md
  */
 
 import type { MessageKey } from "../../i18n/messages";

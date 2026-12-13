@@ -1,32 +1,7 @@
 /**
- * Timeline 视口事件总线
- *
- * 时间线的 sticky 图层（背景网格 / clip 体画布 / 波形面 / 网格覆盖层）都不随
- * 滚动容器原生移动，必须与原生 DOM 内容层在**同一帧**内提交位移（水平与竖直
- * 两个轴），否则滚动过程中会出现"Clip/波形与网格分离"的分层漂移。
- *
- * 因此所有派发都是**同步**的：滚动事件处理器内提交时，所有图层在浏览器绘制
- * 前完成重绘（scroll 事件在 paint 前触发）。任何 rAF / state 延迟都会造成可见
- * 的一帧以上错位，严禁改回异步派发。
- *
- * 数据流（渲染内核唯一路径下，水平与竖直滚动都由内核自绘维护，原生 scroller
- * 已删除，`syncScrollTop` 随之不存在）：
- *   水平滚动/缩放 → useTimelineState.syncScrollLeft() / syncScrollLeftFrame()
- *     → scrollLeftRef/pxPerSecRef 立即更新（内核真值经 liveReadersRef 回读）
- *     → timelineViewportBus.emit(...)（同步，竖直轴携带内核视口的 scrollTopPx）
- *       → 帧提交器按固定层序同步调用所有已注册图层（见 timelineFrameCommitter）
- *     → rAF/React state 仅驱动裁剪/窗口化等非视觉更新
- *
- * 迁移说明：
- * 新代码请用 `register(layer, order)` 注册图层并消费 `TimelineAxis`，坐标一律走
- * `timelineAxis.ts`。`subscribe()` / `getSnapshot()` 是为尚未迁移的旧订阅方保留的
- * 兼容层，它们排在 LAYER_ORDER.legacy，会在所有已迁移图层之后绘制。
- *
- * 【跨工程契约（显式）】总线投影**跨工程保留**：面板不随工程切换卸载，滚动容
- * 器的 DOM 滚动位置即权威，因此打开新工程后视口延续（新工程内容变短时浏览器
- * 的钳制滚动会自然触发 emit 校正）。晚挂载图层读 `getAxis()` 与 DOM 一致；
- * 工程会话切换时面板会调用 `invalidate()` 强制按当前工程内容重绘一次（见
- * 该方法说明）。
+ * Timeline viewport event bus: synchronous dispatch so sticky layers commit in the same frame as native content.
+ * Layers register with `register(layer, order)`; `subscribe()` / `getSnapshot()` are a legacy compatibility layer.
+ * Design notes: docs/frontend/utils/timelineViewportBus.md
  */
 
 import {

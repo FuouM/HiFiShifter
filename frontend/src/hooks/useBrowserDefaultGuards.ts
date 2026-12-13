@@ -1,19 +1,6 @@
 /*
- * 浏览器默认行为守卫：Ctrl/Cmd+F/P/G（查找/打印）、Ctrl+R 刷新、页面缩放键、
- * Ctrl+滚轮缩放（含触控板捏合派发）、原生右键菜单、原生文本选取/拖拽、中键
- * 自动滚动、Alt 单击。
- *
- * 【为什么抽成 hook】这组守卫原来只住在主窗口的 AppInner 里 —— 但独立窗口
- * （detached.html，另一个 JS 上下文）同样是 WebView 页面，一模一样的默认行为
- * 在那边全都存在：Ctrl+滚轮会页面缩放、F5 会刷新、右键会弹原生菜单。抽出来
- * 让两个入口都挂载，行为不再分叉。
- *
- * 【为什么全部 preventDefault 而不阻断传播】只调用 preventDefault：
- * 应用内基于同一事件的自定义逻辑（快捷键、右键拖拽、缩放滚轮）仍会收到事件。
- *
- * 【Linux 右键时序】WebKitGTK 在右键**按下**时就发 contextmenu（Windows 语义
- * 是松开）。Linux 下先扣住，pointerup 重放 —— 本地右键拖拽处理器自己
- * preventDefault/stopPropagation 的仍完全掌控自己的流程。
+ * Browser default-behavior guards (find/print, reload, page zoom, native context menu, etc.); `preventDefault` only, never stops propagation.
+ * Design notes: docs/frontend/hooks/useBrowserDefaultGuards.md
  */
 
 import { useEffect, useRef } from "react";

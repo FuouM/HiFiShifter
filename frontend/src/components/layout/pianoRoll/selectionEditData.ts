@@ -1,22 +1,6 @@
-// 底部参数面板「选区拖动编辑」的数据层。
-//
-// 为什么需要这个模块
-// ------------------
-// 参数曲线不是全量加载的：`usePianoRollData` 每次只向后端拉一个「可见 ±1 视口」的
-// 窗口，并且在低缩放时会按画布宽度做降采样（自适应 stride），否则长音频会拉回
-// 几十万个采样点。这个窗口（`paramView`，下文简称 pv）**只用于显示**。
-//
-// 一旦把降采样后的 pv 直接写回后端，全分辨率曲线就被覆盖了 —— 这是不可接受的
-// 数据失真。所以编辑必须走另一条路：
-//
-//   显示：pv（可能降采样）      —— 只画，不回写
-//   编辑：本模块取全分辨率数据  —— 变换后逐帧回写，不失真
-//
-// 同时「全选」的选区可以覆盖整个工程，一次性拉全量会阻塞主线程。这里统一按
-// `CHUNK_FRAMES` 分块收发，块之间让出事件循环，保证再长的工程也不会卡死。
-//
-// 与 usePianoRollInteractions 的关系：交互 hook 负责手势与状态，本模块只负责
-// 「取数 / 回写」两件事，不持有任何 UI 状态，便于单独测试。
+// Data layer for the bottom parameter panel's "drag-edit selection": full-resolution fetch and write-back in chunks.
+// The display window `paramView` (possibly downsampled) is never written back.
+// Design notes: docs/frontend/components/layout/pianoRoll/selectionEditData.md
 
 import { paramsApi } from "../../../services/api";
 import type { ParamName, ParamViewSegment } from "./types";

@@ -1,23 +1,7 @@
 /**
- * 参数块写入的「计划」。
- *
- * 【为什么需要这一层】后端 `set_param_block_edits` 的 CAS 同时校验编辑集代次、
- * 曲线代次与几何签名。前端只要**先读基准、后写**，中间任何一个别的写入都会让基准
- * 过期。旧实现里这段读-写横跨两条互不相识的队列（`useParamBlockPersistence` 的
- * `queues` 与面板的 `paramBlockCommitQueueRef`），交错是结构性的，不是概率事件 ——
- * 用户看到的就是「各种编辑场景下仍有概率报参数块操作失败」。
- *
- * 现在「读基准 → 算补丁 → 写」整体在**同一个队列槽**里执行，而这个槽跑的就是
- * `prepare()`：它可以在任意时刻被再调一次，等于「重新读一遍世界、按同一个意图
- * 重算补丁」。于是冲突的正确修复（重基）不需要调用方再实现一份逻辑。
- *
- * 【它不做什么】不排队、不发 IPC、不认识 React。队列与 IPC 在
- * `useParamBlockPersistence.commitPlan` 里。
- *
- * 【违反边界的症状】
- * - 在 `prepare()` 之外读基准再塞进 `state` / `patches`：冲突重新变成常态；
- * - 让 `prepare()` 有跨次副作用（例如每次都 `+1` 某个计数）：重基会重复施加；
- * - 在 `prepare()` 里再调 `commitPlan`：自己等自己，写入永久挂起。
+ * The "plan" for parameter-block writes: read baseline → compute patch → write, all inside one queue slot.
+ * `prepare()` may be re-invoked on conflict, so it must have no cross-call side effects.
+ * Design notes: docs/frontend/components/layout/pianoRoll/paramBlockWritePlan.md
  */
 import type { ParamBlockState } from "./paramBlocks";
 import type { ParamBlockCommitKind } from "./paramBlockCommitCoordinator";

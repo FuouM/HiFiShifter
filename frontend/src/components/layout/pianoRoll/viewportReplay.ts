@@ -1,32 +1,7 @@
 /**
- * 视口总线**重放**的纯判定（从 `usePianoRollInteractions` 抽出）。
- *
- * ## 重放是干什么的
- *
- * 各手势的落点由「实时内核视口 + 指针位置」决定。拖拽期间用滚轮滚动 / 缩放时，
- * 视口变了而指针没动；不重放的话被拖对象会停在旧落点上、与光标脱开，直到用户再动
- * 一下鼠标才归位（用户报告的"拖拽中滚动 / 缩放导致偏移"）。因此视口提交后按最近
- * 一次指针位置补发一个 `pointermove`。
- *
- * ## 为什么必须把判定独立出来
- *
- * 重放是**合成**事件，它必须"看起来像"一次真实输入，否则手势会做出错误判断。
- * 这里踩过两个坑，都表现为「用绘制工具画 `音量` / `动态` 时按下那一点在、拖拽轨迹
- * 完全不画」：
- *
- * 1. **按键状态撒谎**：重放曾沿用"最近一次 `pointermove` 事件"的 `buttons`。而按下
- *    之后、第一次真实移动之前，那个"最近一次"是**按下之前的悬停事件**
- *    （`buttons === 0`）。各手势的移动处理器把 `buttons` 当作"键还按着吗"的判据
- *    （如 `(ev.buttons & 1) !== 1 → onUp()`），于是重放被判成"用户松手了"：笔画当场
- *    收尾、监听器全部移除，只剩按下那一点被提交。**按键状态只能取"此刻"，不能取
- *    某个事件自带的**（见 {@link ViewportReplayInput.pressedButtons}）。
- * 2. **把"重绘"当成"视口变化"**：重放挂在总线的 `subscribe()` 上，而
- *    `invalidate()`（强制重绘，投影不变）同样会 paint 所有订阅者。于是任何强制重绘
- *    都可能注入一次重放 —— 绘制 `音量` / `动态` 时**每帧**一次的波形重绘必然注入，
- *    并构成 `invalidate → 重放 → 移动 → invalidate` 的自激环。
- *
- * 两条判定都收口在这里并由单测钉住（见 viewportReplay.test.ts）：这类问题不会报错，
- * 只会"偶尔画不出来"，靠肉眼回归守不住。
+ * Pure decision for replaying a synthetic `pointermove` after a viewport-bus commit (extracted from `usePianoRollInteractions`).
+ * Button state must be "now"; redraws must not count as viewport changes.
+ * Design notes: docs/frontend/components/layout/pianoRoll/viewportReplay.md
  */
 
 import { warnDev } from "./devWarn";

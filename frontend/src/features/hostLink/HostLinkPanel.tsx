@@ -1,16 +1,7 @@
 /**
- * 宿主链接面板（独立 App）。
- *
- * 【为什么是面板而不是常驻横条】打开宿主会话是一次长活：打开之后要反复提交 / 重新
- * 导入 / 断开。但它在独立 App 里又是低频入口 —— 多数用户根本不连宿主。因此做成
- * **默认关闭的浮出面板**：入口在「视图」菜单，需要时打开，不用时不占任何空间
- * （与「外观设置」同一取舍）。
- *
- * 【为什么状态来自模块级 store】会话的寿命不该等于面板的挂载周期：用户关掉面板再
- * 打开，工作区其实还开着。状态因此放在 `hostLinkStore`，面板只是它的一个视图。
- *
- * 【为什么状态读数用 `AppStatusChip`】它与修订号是同一类信息，全应用的状态片已经
- * 有一套语义色（见 `ui/StatusChip.tsx`）；自绘会让它在暗色主题下与其余状态片不一致。
+ * Host link panel (standalone App).
+ * A default-closed floating panel; state lives in the module-level `hostLinkStore`.
+ * Design notes: docs/frontend/features/hostLink/HostLinkPanel.md
  */
 import { useEffect, useState } from "react";
 import { Flex } from "@radix-ui/themes";

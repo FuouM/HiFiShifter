@@ -1,18 +1,7 @@
 /*
- * 记事本附件引用的编解码。
- *
- * Markdown 正文里用 `hifi-asset://<id>[.<ext>][#w=<px>]` 引用附件（图片），
- * 用 ```hifi-clip 围栏引用剪贴板暂存块。两种引用都只带 id，字节**内嵌在
- * 工程文件里** —— 见后端 `notebook_assets` 模块的说明。
- *
- * 本文件只做纯字符串处理（无 DOM、无 TipTap），因此可以在 vitest 的 node
- * 环境里直接测；后端 `notebook_assets::scan_asset_refs` 是同一套语法的
- * Rust 实现，两边必须保持一致（导出、清理都依赖它）。
- *
- * 【与后端 scan 的已知差别】`id:` 行的扫描：前端**围栏感知**（只在
- * `hifi-clip` 围栏内取），后端 `referenced_asset_ids` 对每一行都取 —— 后端
- * 偏宽是安全方向（最多是多留一条本可清理的附件），但两边将来仍应收敛到
- * 同一语义。
+ * Encoding and decoding of notebook attachment references (pure string handling).
+ * Must stay in sync with the backend `notebook_assets::scan_asset_refs`.
+ * Design notes: docs/frontend/components/layout/notebook/assetRef.md
  */
 
 import { HIFI_CLIP_FENCE_LANG } from "./hifiClipBlock";

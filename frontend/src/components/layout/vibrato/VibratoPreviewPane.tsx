@@ -1,18 +1,6 @@
 /**
- * 颤音窗口的预览区：页签 + 画布 + 读数 + 试听。
- *
- * 【为什么单独一个组件】它同时服务两件事（"这个预设长什么样"与"套到选区上长
- * 什么样"），两块的采样、标尺、试听按钮都不一样，但**画布是同一块** —— 页签切换
- * 时元素位置不变，React 按同型同位置复用，画布不重挂载、不跳高。把这段留在窗口
- * 里会让那个 2000 行的组件再长 200 行，且页签逻辑与预设库逻辑完全无关。
- *
- * 【为什么不用库、不用 store】它只吃"算好的采样 + 回调"：采样由窗口用
- * `buildVibratoPreview` / `buildAppliedPreview` 算（两条路径的口径差别留在那边，
- * 与"应用"落盘同源），这里只负责画与转发手势。于是它可以单独渲染、单独测。
- *
- * 【两把标尺】两个页签各带一个 `halfCents`：预设波形只有几十分，套用预览要容下
- * 素材轮廓，量纲差两个数量级。各自固定（编辑期间不重算）才能让"高度 = 幅度"成立 ——
- * 具体规则见窗口里那两处拟合点。
+ * Preview area of the vibrato window: tabs + canvas + readout + audition; takes precomputed samples and callbacks only.
+ * Design notes: docs/frontend/components/layout/vibrato/VibratoPreviewPane.md
  */
 
 import { Box, Flex } from "@radix-ui/themes";

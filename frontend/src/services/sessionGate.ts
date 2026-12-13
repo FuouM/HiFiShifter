@@ -1,19 +1,6 @@
 /**
- * 会话闸门 —— 后端编辑会话的**终态**判定与全局停止。
- *
- * 【为什么需要它，而不是让每个轮询点各自判断】
- * 终态（"编辑文档已关闭"、"宿主从未绑定 ARA"…）是**会话级**事实，不是每条命令各自的
- * 属性。此前后端已经随回执给出 `errorKind: "terminal"`，但只有 `pluginApplyStore`
- * 一个轮询点采纳了它 —— App 的常驻播放轮询完全不看，于是实测在 Cubase 上同一个终态
- * 错误被问 750 次（`get_playback_state` 每 400ms 一次，持续 5 分钟以上），每次都要跨
- * 一次 IPC 并把整条错误对象（含最长 4000 字符的栈）序列化过去。
- *
- * 只要还有**任何一个**轮询点不看 `kind`，缺陷就以另一种形式回来。因此这里做一次判定、
- * 全局生效：闸门一落，后续所有插件调用**本地失败**，不再跨 IPC。
- *
- * 【为什么不可逆】终态不会自行恢复 —— 恢复路径是"用户关窗重开"，那会重建 bootstrap
- * 与全新的 `PluginHostBridge`（见 `pluginHost.ts` 的 `getPluginHost`）。让闸门可逆只会
- * 制造一个"看起来还能用、实际每次都在失败"的界面。
+ * Session gate: one-way, global terminal-state stop for the backend edit session; after it falls, plugin calls fail locally without IPC.
+ * Design notes: docs/frontend/services/sessionGate.md
  */
 
 /**

@@ -1,27 +1,7 @@
 /**
- * 时间轴渲染内核 · 字形图集分配器（shelf packing，多页）
- *
- * 【主要内容】
- * 把「宽 × 高」矩形装箱到一页或多页固定边长的纹理空间中，返回可用的页索引与
- * 矩形位置。采用 shelf packing（货架装箱）：每页维护若干条等高货架，货架内沿 x
- * 依次放置；当前货架放不下就起新货架；整页放不下就开新页。
- *
- * 【作用】
- * 单 WebGL2 渲染器没有 `fillText`，字形位图必须预渲染到纹理图集再由四边形采样。
- * 图集分配是纯装箱问题，与 WebGL / Canvas 无关，因此单独成模块以便完整单测。
- *
- * 【与其他模块的关系】
- * - 上游：`glyphRasterizer` 在需要某个 `(字符, 字体)` 的位图时，先向本模块申请槽位，
- *   再把位图写入对应页的纹理区域。
- * - 下游：`glyphProgram` 用槽位算出纹理坐标（uv）组装实例。
- * - 独立性：纯逻辑，不依赖 DOM / WebGL / React；单位由调用方统一（本模块只做算术）。
- *
- * 【设计约束】
- * 1. **不做淘汰**：本模块只负责装箱；`(字符, 字体) → 槽位` 的映射与 LRU 淘汰由
- *    调用方（字形缓存）负责——装箱算法与缓存策略分离，便于各自单测。
- * 2. 槽位之间保留 `paddingPx` 间隔：相邻字形若紧贴，纹理双线性采样会在边缘串色。
- * 3. 分配是**只增不减**的：已分配的槽位在本模块生命周期内保持有效（调用方换页
- *    或重建图集时必须整体丢弃本实例）。
+ * Timeline render kernel: multi-page shelf-packing glyph atlas allocator.
+ * Packing only; no eviction, allocation is grow-only, slots are separated by `paddingPx`.
+ * Design notes: docs/frontend/components/layout/renderKernel/glyph/glyphAtlas.md
  */
 
 /**

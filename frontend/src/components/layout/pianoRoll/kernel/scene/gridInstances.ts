@@ -1,43 +1,7 @@
 /**
- * 参数编辑器内核 · 网格实例构建（纯函数）
- *
- * 【主要内容】
- * 把参数编辑器的横向网格线（音高半音线 / 各类非音高参数的刻度线）、**钢琴背景的
- * 黑键行背景带**与**音阶高亮强调线**计算为**内容坐标**下的矩形实例，供 WebGL2
- * 实例化渲染直接上传。
- *
- * 【作用】
- * 阶段 2 要把静态图层搬上 GL，前提是几何能脱离 Canvas 与 DOM 独立计算、独立测试。
- * 本模块只做算术：值域 → 视口 y → 设备像素对齐 → 实例矩形。它与 `render.ts`
- * 的 Canvas2D 路径**必须逐值等价**（包括两种不同的半像素取向），否则迁移后网格
- * 会整体偏移半个设备像素——表现为线条"发虚"，很难归因。
- *
- * 【实例顺序即合成顺序】`INSTANCE_MODE_FLAT` 按缓冲顺序合成，后写的盖住先写的。
- * 音高分支的顺序固定为「黑键背景带 → 网格线 → 音阶强调线」（见
- * `buildPitchGridInstances` 特殊说明 3）——顺序错了不会报错，只会画错。
- *
- * 【与 render.ts 的对应关系】
- * - 音高分支   → 原 `render.ts` 的音高网格分支，**已随该分支删除而成为唯一实现**
- *   （Canvas2D 侧 `skipGrid` 恒为 true，那段代码不可达）。网格线本身逐值等价于
- *   旧实现的行循环，等价性由 `gridInstances.test.ts` 末节的组合比对守护。
- * - cents 分支 → `render.ts:741-766`（原行号；该文件已因删除音高分支而整体前移）
- * - degrees 分支 → 原 `render.ts:767-793`
- * - formant 分支 → 原 `render.ts:794-821`
- * - 钢琴背景 / 音阶高亮 → **无 Canvas2D 对应物**（新增能力；旧 Canvas2D 高亮
- *   只有单音阶与 Tempo Map 分段两条路径，后者未迁移，见下）
- *
- * 【已知限制】音阶高亮只支持**单一音阶**：GL 网格几何是视口坐标、不含时间轴，
- * 无法表达 Tempo Map 的分段音阶。详见 `buildPitchGridInstances` 特殊说明 5。
- *
- * 【为什么要显式防御 NaN / Infinity】原实现的 span 由调用方保证有限，因此直接进
- * `for` 循环。本模块跑在渲染热路径上，一旦上界为 `Infinity` 会**死循环卡死面板**，
- * 故对非有限 span 直接返回空数组。
- *
- * 【与其他模块的关系】
- * - 上游：`pianoRollKernelHost` 在几何变化时调用。
- * - 依赖：`../../utils` 的 `isBlackKey`（无依赖叶子模块，node 单测可安全引用）。
- * - 下游：实例缓冲（`writeFlatInstance`）→ WebGL2。
- * - 独立性：纯函数，不依赖 DOM / WebGL / React，可在 node 环境单测。
+ * Parameter-editor kernel: builds grid / black-key band / scale-highlight rect instances in content coordinates (pure).
+ * Instance order is compositing order; must match render.ts value for value.
+ * Design notes: docs/frontend/components/layout/pianoRoll/kernel/scene/gridInstances.md
  */
 
 import type { Rgba } from "../../../renderKernel/instanceTypes";

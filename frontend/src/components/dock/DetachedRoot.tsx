@@ -1,23 +1,6 @@
 /**
- * 独立窗口的根组件：渲染**一个**被拆出去的面板。
- *
- * 【为什么这里不能直接按 id 硬编码组件映射】此前这里是一个 `switch (panelId)`，
- * 只认三个内置面板，`default` 返回 `null`。后果是：任何走注册中心
- * `component` 通道的面板（也就是第三方面板唯一可用的通道）即使声明了
- * `detachable`，被拖出成独立窗口后也会**静默渲染成空白** —— 连"面板不可用"
- * 都不显示。而 `PanelDefinition.detachable` 是公开字段，等于对外承诺了一件
- * 做不到的事。
- *
- * 现在改为查注册中心：`getPanel(panelId)?.component`。内置的三个自包含面板
- * 也改走同一条通道（见 `registerBuiltinPanels`），因此这条分支有真实用例。
- *
- * 【为什么独立窗口要自己注册面板】独立窗口是另一个 JS 上下文，`App.tsx` 的
- * 模块级 `registerBuiltinPanels()` 不会执行到。因此 `detachedMain.tsx` 里也要
- * 注册一次；两处调用是幂等的（`registerPanel` 对同 id 覆盖）。
- *
- * 【为什么先等快照】面板读的是 Redux 状态（工程、剪贴板、文件浏览器目录…）。快照
- * 到达前渲染会读到空状态（例如记事本会以为工程没有笔记），因此先显示一行"正在连接
- * 主窗口"，等状态就位再挂载面板 —— 面板的首次渲染就是完整状态。
+ * Root component of a detached window: renders ONE detached panel, looked up via the panel registry.
+ * Design notes: docs/frontend/components/dock/DetachedRoot.md
  */
 
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";

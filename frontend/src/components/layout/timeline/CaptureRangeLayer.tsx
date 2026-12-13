@@ -1,25 +1,7 @@
 /**
- * 时间轴上的**实时捕获带**：捕获中那些正在长出来的工程区间。
- *
- * 【为什么必须有它】捕获期间界面上必须**有东西在动**。后端每 200 ms 把捕获带的几何
- * 发出来，如果一处都不画，用户看到的是传输栏上一个"已捕获 0.0 秒"的数字加一条完全
- * 静止的时间轴 —— 这正是"不知道自己捕获了什么"这个失败感的来源。
- *
- * 【为什么是**多条**带】用户在捕获过程中可以把播放光标跳到任意位置再继续录。并集会
- * 把"录了 0..3 秒、跳到 30 秒、又录了 30..33 秒"画成一条 0..33 秒的连续带子，而中间
- * 27 秒什么都没录到 —— 那是撒谎。后端因此给"已覆盖区间列表"，这里逐段画。
- *
- * 【为什么右缘要逐帧跟光标】后端读数是 **5 Hz**（`captureStore.POLL_MS = 200`），而光标
- * 是「宿主推送 + rAF 插值」。只按读数画，带子每 200 ms 往前跳一格 —— 用户说的
- * "一顿一顿"就是它。现在右缘与位置线都读**同一份视觉播放头**（60 Hz，见
- * `visualPlayheadBus`），并以 `MAX_LEAD_SEC` 为上限，不会跑到空洞里去。
- *
- * 【为什么是内容坐标系】层内元素用 `sec × pxPerSec` 布局（与吸附高亮层同一约定），
- * 滚动由宿主整层 translate 跟随 —— 层内不重排。
- *
- * 【为什么边缘必须走 `devicePixelLine`】带子与位置线此前用 CSS `width: 1` 与
- * `borderRadius: pill`：在 dpr = 1.25 / 1.5 下 1 CSS px 是 1.25 / 1.5 物理像素，
- * 边缘落在半个物理像素上被抗锯齿 —— 用户报的"边缘线宽度在 1px~2px 之间浮动"就是它。
+ * Live capture bands on the timeline: the project ranges that are growing while capture runs.
+ * Rule: draw one band per covered range, in content coordinates, with edges via `devicePixelLine`.
+ * Design notes: docs/frontend/components/layout/timeline/CaptureRangeLayer.md
  */
 import React from "react";
 

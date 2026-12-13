@@ -1,26 +1,7 @@
 /**
- * 参数编辑器的**视口**：滚动位置 / 缩放 / 与轨道时间轴的同步。
- *
- * 【为什么是独立的一个 hook】这一组状态原本散落在面板模型的前段，被
- * 十来个彼此无关的功能（选区、绘制、剪贴板、颤音…）夹在中间，但它们其实是
- * 一台机器：`scrollLeft` / `pxPerSec` 两个 state、四个镜像 ref、一条共享视口
- * 订阅、一条"测量两面板水平偏移"的布局 effect、以及缩放的 rAF 原子提交。
- * 它们之间互相写 ref、互相读"内核真值"，任何一处改动都要同时照顾另外几处；
- * 拆出来之后，这条链路第一次可以整块读。
- *
- * 【所有权不变】状态仍然属于**面板**（面板重挂载即归零，与拆分前一致），
- * 这里只是把声明搬进了子 hook：调用点、hook 顺序、依赖数组全部保持原位，
- * 因此渲染行为与拆分前逐字节相同。
- *
- * 【对 lint 的已知影响】ref 从"本函数里的 `useRef` 结果"变成"另一个 hook 的返回值"
- * 之后，`react-hooks/exhaustive-deps` 无法再证明它们的引用稳定性，于是面板模型里
- * 用到这些 ref 的 effect 会各多一条 missing-dependency 警告。那是**误报**：ref 对象
- * 的身份与拆分前完全相同（同一次渲染内恒等），不必为了消警告去改依赖数组。
- *
- * 【坐标约定（读这个文件前必须先知道）】**绘制坐标**是参数编辑器画布里的 x
- * 对应的位置，**原生坐标**是轨道时间轴的滚动位置；两者相差一个 `timelineOffset`
- * （见下方测量 effect）。所有跨面板的写入都必须先换算回原生坐标，否则两个面板
- * 会永久错位。
+ * Viewport of the parameter editor: scroll position / zoom / sync with the track timeline.
+ * Draw vs native coordinates differ by `timelineOffset`; cross-panel writes must convert back to native.
+ * Design notes: docs/frontend/components/layout/pianoRoll/panel/usePianoRollViewport.md
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";

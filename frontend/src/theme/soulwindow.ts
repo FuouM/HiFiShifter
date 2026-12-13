@@ -1,15 +1,6 @@
 /**
- * SoulWindow controller (theme + accent tokens).
- *
- * 【这一层是什么】SoulWindow（FuouM/soulwindow）是作者几个应用共用的 WinForms 风格
- * 设计系统：`--sys-*` / `--sw-*` / `--tl-*` 令牌与 `.win-button`、`.ds-modal-*` 等类名。
- * 本应用的 `--qt-*` 语义令牌在 `index.css` 里桥接到这些令牌（每条都保留旧值作 fallback），
- * 于是全部现有样式（Tailwind 的 `qt-*` 工具类与手写 CSS）自动换上 SoulWindow 的配色。
- *
- * 【谁是主题的主人】迁移期间仍是 `AppThemeProvider`：它决定深浅色与强调色，
- * 并把结果转交给这里的控制器 —— 控制器只负责按 SoulWindow 的规则派生令牌
- * （强调色的 hover / active / 文字对比色、焦点环…）。外观设置里的 Radix 强调色名
- * 通过 `RADIX_ACCENT_HEX` 换成十六进制交给 SoulWindow 的配色工具。
+ * SoulWindow controller (theme + accent tokens): derives SoulWindow tokens from `AppThemeProvider`'s theme/accent.
+ * Design notes: docs/frontend/theme/soulwindow.md
  */
 import { createSoulWindow, DEFAULT_THEMES } from "soulwindow/runtime";
 

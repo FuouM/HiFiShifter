@@ -1,22 +1,7 @@
 /**
- * crossfadeGrip.ts — 交叉淡化「交点抓手」的几何计算。
- *
- * 【主要内容】
- * 求前一个 clip 的淡出包络线与后一个 clip 的淡入包络线在重叠区内的**真实曲线
- * 交点**（不是两条端点连线的交点）。
- *
- * 【作用】
- * 交叉点抓手（拖动它 = 同时移动前 clip 的右缘与后 clip 的左缘，保持重叠长度
- * 不变）必须落在用户**看到的**交叉处。画布上用 `fadeGainIn` / `fadeGainOut` 绘制的是曲线
- * （sine / exponential / scurve 等），直接用两端点连线求交点会在 Y 轴明显偏离。
- * 这里用二分法精确求解。
- *
- * 【与其他模块的关系】
- * - 消费方：旧实现的 `OverlapEditLayer`（DOM 命中层）与内核的重叠区解析
- *   （`kernel/interaction/overlapControls`）。抽成共享模块是为了让两者用**同一份
- *   几何**——两份实现迟早漂移，而漂移的表现是「抓手画在这里、却在那里才抓得住」。
- * - 依赖：`hostFadeDisplay.visualFadeGain`（与绘制端**同一个**求值器）。
- * - 独立性：纯函数，无 DOM / React 依赖。
+ * crossfadeGrip.ts: geometry of the crossfade "intersection grip".
+ * Rule: solve the real curve intersection (bisection), not the intersection of the endpoint chords.
+ * Design notes: docs/frontend/components/layout/timeline/crossfadeGrip.md
  */
 
 import { visualFadeGain } from "./hostFadeDisplay";

@@ -1,18 +1,7 @@
 /*
- * 往记事本正文里插入内容：图片、时间码、Clip 引用、项目信息。
- *
- * 图片插入是这里的重点，三条来源（拖入文件 / 粘贴位图 / 工具栏选文件）都
- * 收敛到同一个流程：
- *
- * ```
- * Blob → prepareImage（解码/缩放/编码/哈希）
- *      → putAsset（字节内嵌进工程文件的附件表）
- *      → src = hifi-asset://<id>.<ext>
- *      → 插入 image 节点
- * ```
- *
- * 字节内嵌而不是写旁挂目录：工程自包含，拷走/分享/打包都不会丢图。代价是
- * 工程文件变大，抵消手段在写入前（长边缩放 + WebP/JPEG 重编码 + 内容哈希去重）。
+ * Inserts content into the notebook body: images, timecodes, clip references, project info.
+ * All image sources go through prepareImage → putAsset → `hifi-asset://<id>.<ext>` → image node.
+ * Design notes: docs/frontend/components/layout/notebook/notebookInsert.md
  */
 
 import type { Editor } from "@tiptap/core";

@@ -1,16 +1,6 @@
 /**
- * 帧合并提交。
- *
- * 【要解决的问题】滚轮 / 拖拽这类**连续手势**在单位时间内会产生几十个事件，而每个
- * 事件都触发一次完整的状态提交。提交的代价不只是"写一个数"：订阅方会重算整条派生
- * 链（标尺刻度、网格、波形）并重渲染。一次滚轮手势因此产生几十次全量重算，用户看到
- * 的就是"抽搐"，且**滚得越快越明显**。
- *
- * 本模块把一段手势里的多次写入合并成**每帧最多一次**：中间值只记录、不提交，帧到达
- * 时提交最后一个值。语义上等价于"只关心手势当前落在哪里"，这正是连续调值想要的。
- *
- * 特殊说明：**不能只在结束时提交一次**——那样拖动过程中画面完全不跟随，手感崩掉。
- * 合并的粒度必须是帧，而不是手势。
+ * Frame-coalesced commit: at most one commit per frame during continuous gestures, committing the last value.
+ * Design notes: docs/frontend/utils/commitOncePerFrame.md
  */
 export interface FrameCommitter<T> {
     /** 记下最新值，并确保本帧会有一次提交（同一帧内的多次调用只提交最后一次）。 */

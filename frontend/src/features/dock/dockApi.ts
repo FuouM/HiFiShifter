@@ -1,17 +1,7 @@
 /*
- * 停靠系统的命令式 API。
- *
- * 【为什么要单独一层】菜单、快捷键、工具栏按钮，以及将来的公开插件 API，
- * 需要的是"打开记事本""把当前窗体浮起来""套用混音布局"这类动作，而不是
- * Redux action 的形状。把它们收在这里，有三点好处：
- *
- * 1. 菜单与快捷键共享同一份行为，"菜单能做的快捷键做不了"这类分叉不会出现；
- * 2. 需要多步的动作用函数表达（如"最大化"要记住原树），不必往 reducer 里塞
- *    临时字段；
- * 3. 将来开放 API 时，暴露的就是这几个函数 —— 内部实现不需要为 API 再改一次。
- *
- * 所有函数都接受 `dispatch` / `getState` 而不是自己 import store，便于测试与
- * 复用（例如在一个未挂载到主 store 的场景里）。
+ * Imperative API of the docking system.
+ * Functions take `dispatch` / `getState` instead of importing the store.
+ * Design notes: docs/frontend/features/dock/dockApi.md
  */
 
 import type { AppDispatch, RootState } from "../../app/store";

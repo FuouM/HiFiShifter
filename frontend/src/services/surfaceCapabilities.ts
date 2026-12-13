@@ -1,16 +1,6 @@
 /**
- * 形态能力的**唯一**读取入口。
- *
- * 【为什么需要它】移动端"没有右键、没有滚轮、没有悬停、没有修饰键"这四条，如果不
- * 收成一张表，就必然会在每个交互面各写一次判断 —— 而新增一个交互面时一定会漏掉
- * 一次。漏掉的症状是"这个按钮在手机上点了没反应"，且没有任何报错。
- *
- * 形状与 `hostCapabilities.ts` 逐条对应（`CapabilityId` / `{allowed, reason}` /
- * `capabilityDeniedText`）：能力是"能不能做"，理由是"为什么不能"。缺了理由，界面
- * 只能退化成一句通用文案 —— 插件侧已经踩过一次。
- *
- * 【为什么 id 是字符串而不是枚举】它们跨越 IPC 边界，后端 `platform/mod.rs` 里
- * 是同一批字符串常量。联合类型在这里提供编译期保护，运行期就是那几个字面量。
+ * The ONLY read entry for surface (form) capabilities: `{allowed, reason}` per capability id, mirroring `hostCapabilities.ts`.
+ * Design notes: docs/frontend/services/surfaceCapabilities.md
  */
 
 import type { MessageKey } from "../i18n/messages";

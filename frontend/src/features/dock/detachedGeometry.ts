@@ -1,17 +1,7 @@
 /**
- * 独立窗口与"界面内浮窗"之间的几何换算。
- *
- * 【为什么需要】独立窗口不是"另一份位置"，而是同一个浮窗的**另一种呈现**：把浮窗
- * 拆出去时窗口落在原处（原地转换），关掉时浮窗继承窗口的位置与大小。两者坐标系不同：
- *
- * - 界面内浮窗：相对主窗口**客户区**（webview）的 CSS 像素；
- * - 独立窗口：屏幕坐标（逻辑像素），且创建参数 `x/y` 是**外框**左上角，而
- *   `width/height` 是**客户区**尺寸（tauri 侧 `inner_size(config.width, config.height)`）。
- *
- * 因此换算必须显式带上"客户区原点"与"外框厚度"：少了前者窗口会跑到屏幕角落，
- * 少了后者每拆一次偏一个标题栏、每关一次缩一圈（棘轮效应）。
- *
- * 纯函数、无 Tauri 依赖 —— 见同名测试。
+ * Geometry conversion between detached windows and in-UI floating windows.
+ * Pure functions, no Tauri dependency; must carry client origin and frame thickness.
+ * Design notes: docs/frontend/features/dock/detachedGeometry.md
  */
 
 /** 逻辑像素矩形（浮窗坐标或屏幕坐标，取决于上下文）。 */

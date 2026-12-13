@@ -1,21 +1,7 @@
 /*
- * 停靠窗体系统的类型定义。
- *
- * 【布局模型为什么是二叉树 + 标签组】每个容器矩形要么被一条分割线切成两半
- * （`split`），要么是一组以标签页共享同一矩形的窗体（`tabset`）。这恰好覆盖
- * REAPER / VEGAS / VS Code 用户的心智模型：任意嵌套的分割 + 任意合并的标签页，
- * 而模型本身小到可以整体序列化、整体校验、整体复原。
- *
- * 【为什么窗体状态与布局树分离】树只记录"哪些窗体在哪个标签组里、顺序如何"，
- * 窗体的身份、标题、浮动几何、面板私有 props 都在 `forms` 里。这样：
- * - 关闭一个窗体 = 把它从树里摘掉，`forms` 记录保留 → 重开时标题与 props 还在；
- * - 浮动 = 树里没有它，`float` 有几何 → 树操作完全不需要知道浮动的存在；
- * - 可见性是**派生**的（在树里 ∨ 有浮动几何），不存冗余布尔值，也就不会出现
- *   "树说它在 A 组、标志位说它隐藏"这种自相矛盾的状态。
- *
- * 【为什么布局树是持久化格式本身】`DockLayout` 直接就是落盘的 JSON —— 未来
- * 开放 API 时，用户拿到的那份 JSON 与内部状态是同一份，不需要第二套 schema
- * 与随之而来的转换/漂移问题。
+ * Type definitions of the docking form system.
+ * Binary tree + tab groups; the layout JSON is the persisted format itself.
+ * Design notes: docs/frontend/features/dock/dockTypes.md
  */
 
 /** 分割方向：`row` = 左右并排（分割线竖直），`col` = 上下堆叠（分割线水平）。 */

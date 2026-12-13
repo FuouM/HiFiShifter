@@ -1,26 +1,7 @@
 /**
- * 参考轨道组下拉 + 「导入 MIDI」（只在当前参数是**音高**时出现）。
- *
- * 参考轨道组决定画布上叠加哪些轨道的参考音高曲线：下拉里是"全部 / 清空 / 逐轨
- * 复选"，复选项带该轨道的描边颜色圆点，指针悬停时高亮那条参考线
- * （`setHoveredReferenceRootTrackId`）。
- *
- * 【为什么单独成文件】这段只在 `editParam === "pitch"` 时渲染，位置固定在
- * "音高"按钮左侧；它夹在工具栏里时，"为什么切到张力这些按钮就消失"这件事
- * 只能靠读一个内联三元表达式才知道。
- *
- * 【两个按钮的样式来源】都改用设计系统原语 `AppButton`（门禁要求，见
- * `araConformanceGates` 的"表单控件走设计系统原语"）：
- * - 参考轨道组：`variant="soft" color="gray"` → `intent="default"`（原语的默认值
- *   就是 soft + gray）；
- * - 导入 MIDI：`variant="soft"` 且不指定 color（= 强调色）→
- *   `intent="primary" emphasis="soft"`（primary 的底色是强调色，emphasis 把实心压成
- *   浅色）。两者与迁移前的渲染结果逐属性一致，`size="1"` 对应原语的 `size="sm"`。
- *
- * 【菜单内容为什么是数据而不是手写行】这里曾经手写 `DropdownMenu.CheckboxItem`
- * （颜色圆点 + 悬停联动）。迁移到共享表面后，圆点交给条目的 `icon` 列 —— 那一列
- * 本来就是"前导图形"的位置，于是 6 条轨道的圆点自动对齐成一列，而"全部 / 清空"
- * 两行也自动让位对齐。手写行的唯一理由（Radix 的条目表达不了圆点）消失了。
+ * Reference-track group dropdown + "Import MIDI", shown only when the current parameter is pitch.
+ * Menu content is data; the dots go in the item `icon` column.
+ * Design notes: docs/frontend/components/layout/pianoRoll/panel/ReferenceTrackGroup.md
  */
 import React, { useRef, useState } from "react";
 import { ChevronDownIcon } from "@radix-ui/react-icons";

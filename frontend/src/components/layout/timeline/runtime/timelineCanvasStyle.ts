@@ -1,22 +1,7 @@
 /**
- * timelineCanvasStyle.ts - Timeline Clip 视觉样式与文字标签计算。
- *
- * 主要内容：
- * - 计算 Clip 头部各种 badge / label 的可见性、宽度、坐标。
- * - 根据 gain / playbackRate / 名称等数据生成显示文本与字号宽度。
- *
- * 与其他模块的关系：
- * - 被 `TrackList` / `TimelinePanel` / `ClipRateEditorDialog`（`measureTextWidth` /
- *   `normalizedTrackColorCss` / `parsePlaybackRateInput`）、`kernel/scene/clipInstances`
- *   （`buildTimelineClipVisualStyle`）与基准脚本调用消费。
- *   旧消费者 `ClipHeader.tsx` 与 `timelineCanvasRenderer.ts` 已随旧渲染路径删除。
- * - 依赖 timelineClipHeaderVisibility.ts 决定哪些元素在当前宽度下可见。
- *
- * 维护说明：
- * - playbackRate 显示走 `formatPlaybackRateLabel`，统一规则：保留至多 2 位小数，
- *   再去除末尾多余的 0；这样 1 → "x1"、1.5 → "x1.5"、1.23 → "x1.23"，
- *   避免出现 "x1.50" 这种带冗余尾零或 "x1.0" 让用户误以为没拉伸的情况
- *   （Bug 修复，2026-06-30）。
+ * timelineCanvasStyle.ts: Timeline Clip visual style and text label computation.
+ * Rule: playbackRate label keeps at most 2 decimals then strips trailing zeros (1 → "x1", 1.5 → "x1.5").
+ * Design notes: docs/frontend/components/layout/timeline/runtime/timelineCanvasStyle.md
  */
 import { formatGainDbLabel, gainKnobAngleDeg } from "../../../../utils/gainDb";
 import { canEditItemGain } from "../../../../services/hostCapabilities";

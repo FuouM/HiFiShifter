@@ -1,18 +1,6 @@
 /**
- * 帮助菜单里的「日志详细程度」**子菜单**（唯一入口）。
- *
- * 【为什么收进子菜单】一级菜单里平铺四档会压低信息密度。这里与
- * 「选项 → 推理设备」同形：一级只有一行带当前值的触发项，展开后**只有四个互斥
- * 档位**；不放重复的标题、当前值、说明或分隔线。
- *
- * 改动即写档；失败复用 MenuBar 既有的 setNotice / AppNoticeDialog，并把选中项
- * 回滚到原档位。
- *
- * 【为什么是 hook 而不是组件】它产出的是一段**菜单条目数据**（一级的触发项 +
- * 四个单选项），而不是一张独立的菜单表面。做成组件时它只能渲染成 Radix 的
- * `DropdownMenu.Sub`，于是"帮助菜单"这一张菜单里混着两种条目来源；做成 hook 之后
- * 它返回 `AppMenuItemSpec`，与其它菜单走同一条渲染路径 —— 键盘、滚动、勾选语义
- * 全都自动一致。
+ * The Help menu's "log verbosity" submenu, produced as menu item data (`AppMenuItemSpec`) by a hook.
+ * Design notes: docs/frontend/components/layout/useLogVerbosityMenu.md
  */
 import { useCallback, useEffect, useState } from "react";
 

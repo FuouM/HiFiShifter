@@ -1,24 +1,7 @@
 /**
- * 时间轴渲染内核 · 字形四边形构建
- *
- * 【主要内容】
- * 把「已布局的字形序列」（`glyphLayout` 的输出）与「图集槽位」组合成可实例化绘制的
- * 纹理四边形：内容坐标位置 + 归一化 uv + 颜色。
- *
- * 【作用】
- * 单 WebGL2 渲染器没有 `fillText`，文字必须由纹理四边形拼出。本模块是「排版结果 →
- * GPU 实例」的纯转换层：不查表、不分配图集，槽位查询由调用方注入（因此可在无 DOM
- * 环境单测）。
- *
- * 【与其他模块的关系】
- * - 上游：`glyph/glyphLayout` 产出字形序列；`glyph/glyphRasterizer` 提供槽位查询。
- * - 下游：`gl/glyphProgram` 把四边形写入实例缓冲并绘制。
- * - 独立性：纯函数，不依赖 DOM / WebGL。
- *
- * 【设计约束】
- * 1. uv 由槽位坐标除以**页边长**得到（图集坐标与纹理坐标的唯一换算点）。
- * 2. 槽位缺失（字形尚未光栅化 / 图集已满被淘汰）时**跳过该字形**：宁可少画一个字，
- *    也不要为它分配占位纹理（会导致采样到别的字形，出现乱码）。
+ * Timeline render kernel: builds glyph texture quads from laid-out glyphs and atlas slots.
+ * Missing slots skip the glyph; uv = slot coordinate / page edge length.
+ * Design notes: docs/frontend/components/layout/renderKernel/gl/glyphQuads.md
  */
 
 import type { AtlasSlot } from "../glyph/glyphAtlas";

@@ -1,43 +1,7 @@
 /**
- * 工具栏「放不放得下」的判据：在**真实行**上、一个同步任务里逐级试一遍。
- *
- * # 为什么需要它
- * 旧实现把"测量"和"呈现"绑在同一个 state 上：内容一变就把层级**重置为 0**，再指望
- * 逐帧收敛（每次只肯藏一级）。用户看到的就是"先撑成完整长度、再一级一级收回去"——
- * 最多 9 帧、约 150ms 的可见抽动，且期间被让位的药丸会重新点亮（副参数曲线跟着闪）。
- *
- * # 为什么不再用"不可见的克隆"
- *
- * 上一版把行克隆到视口外，撑到 `max-content` 再读 `scrollWidth` 当"这一级需要多宽"。
- * 两条都错，且实测差 ~100px：
- *
- * 1. `max-content` 对 `flex: 1 1 0` 的子项（平滑度滑块）与 `full-width` 的下拉给出 0，
- *    判据因此永远觉得"还放得下"；
- * 2. 克隆与真实行的布局并不等价（实测同一宽度下左 / 右簇的分配差 10px），
- *    于是量到的是"另一个页面"的答案。
- *
- * 现在直接量真实行：**所有层级在同一个同步任务里试完**。浏览器只在任务结束时绘制，
- * 因此中间态一次都不会出现在屏幕上 —— 这正是原设计想要的性质，而且不需要克隆。
- *
- * # 三条必须守住的约束
- *
- * 1. **判据只能有一份**：显隐规则来自 `toolbarOverflow.slotDisplay`，与渲染侧的
- *    `ToolbarSlot` 是同一个函数。各写一份迟早会分叉，而分叉的表现是"量到的不是用户
- *    看到的那一页"。
- * 2. **预算必须固定**：可用宽度在测量开始时取一次，全程用同一个数。若在测量途中
- *    重新读 `row.clientWidth`，一张表就横跨了多个宽度，对不上任何一帧。
- * 3. **内容不得依赖层级**：见 `toolbarOverflow` 模块头的铁律。测量只负责"试显隐"，
- *    一旦某一级会改变内容（例如把控件从 DOM 摘掉），判据就变成自反馈并开始振荡。
- *
- * # 判据：溢出，而不是"内容宽度"
- *
- * 把可用宽度摆好之后问：**它溢出吗？** 两处都要看：
- *
- * 1. 行本身 `scrollWidth > 可用宽度` —— 右簇（`min-width: auto`）放不下；
- * 2. **任一直接子项** `scrollWidth > clientWidth` —— 左簇（`min-width: 0`）被压到
- *    内容宽度以下。这一条是上一版完全看不见的那一半，也正是"控件互相重叠"的直接成因。
- *
- * 两者合起来 = "用户会看到重叠或裁切"，这才是"放不下"的定义。
+ * Toolbar "does it fit" criterion: try every tier on the real row inside one synchronous task.
+ * Measures overflow (row and direct children), with one visibility rule and one fixed budget.
+ * Design notes: docs/frontend/components/layout/pianoRoll/toolbarGauge.md
  */
 
 import { TOOLBAR_MAX_TIER, slotDisplay, type SlotRange } from "./toolbarOverflow";

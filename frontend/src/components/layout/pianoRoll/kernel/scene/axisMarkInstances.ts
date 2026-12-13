@@ -1,28 +1,7 @@
 /**
- * 参数编辑器内核 · 数值轴刻度实例构建（纯函数）
- *
- * 【主要内容】
- * 把左侧数值轴（非音高参数）的**刻度线**计算为视口坐标下的矩形实例，以及每个
- * 刻度对应的**标签文本**（文本本身由字形管线绘制，见 `pianoRollGlyphs`）。
- *
- * 【作用】
- * 数值轴刻度是静态图层：只随参数与值域视口变化，播放与横向滚动都不影响它。
- * 阶段 2 把它搬上 GL 后，播放帧只需重绘播放头。
- *
- * 【与 render.ts 的对应关系】
- * - cents 分支         → `render.ts:507-562`
- * - formant 分支       → `render.ts:563-586`
- * - degrees 分支       → `render.ts:587-613`
- * - 回退（nice step）  → `render.ts:614-628`
- *
- * 【为什么要抽出"步长选择"】原实现把候选步长表与选择循环内联在四个分支里，
- * 且 **GL 侧必须做出完全相同的选择**——否则两条路径的刻度密度会不同。把选择
- * 逻辑收敛到本模块，Canvas2D 与 GL 共用同一份，杜绝分叉。
- *
- * 【与其他模块的关系】
- * - 上游：`pianoRollKernelHost` 在几何变化时调用；`render.ts` 复用 `resolveAxisStep`。
- * - 下游：实例缓冲（`writeFlatInstance`）→ WebGL2；标签文本 → 字形管线。
- * - 独立性：纯函数，不依赖 DOM / WebGL / React。
+ * Parameter-editor kernel: builds value-axis tick-line rect instances and label texts (pure).
+ * Step selection is shared by Canvas2D and GL so tick density never diverges.
+ * Design notes: docs/frontend/components/layout/pianoRoll/kernel/scene/axisMarkInstances.md
  */
 
 import {

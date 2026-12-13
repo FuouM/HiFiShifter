@@ -1,15 +1,7 @@
 /**
- * 菜单栏的一个下拉项：触发器 + 锚定菜单的**三件套**（anchor ref / menu ref / open 状态）。
- *
- * 【为什么必须有这个小组件】菜单栏有 8 个下拉。让每个作者各写一遍
- * `useRef` + `useState` + `<AppAnchoredMenu>`，就是 8 份"照着旁边抄"的代码 ——
- * 而本仓反复吃过这个亏（菜单项 class 曾经在 6 个文件里长出 6 套）。收敛到一处
- * 之后，"菜单栏的下拉怎么开、怎么关、键盘怎么进去"只有一个答案。
- *
- * 【为什么 open 是受控的】同一时刻只能有一张下拉展开。若每个下拉各持一份
- * `useState`，用键盘打开第二个时第一个不会关（指针打开时靠"点外面关闭"侥幸正确，
- * 键盘路径没有 pointerdown）。把"当前展开的是哪一个"收在菜单栏自己的一个 state 里，
- * 这条约束从结构上成立。
+ * One menu-bar dropdown: trigger plus the anchored-menu trio (anchor ref / menu ref / open state).
+ * `open` is controlled so only one dropdown is expanded at a time.
+ * Design notes: docs/frontend/ui/AppMenuBarItem.md
  */
 import { useRef } from "react";
 import type { ReactNode } from "react";

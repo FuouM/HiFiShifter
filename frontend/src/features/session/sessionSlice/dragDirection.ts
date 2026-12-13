@@ -1,18 +1,7 @@
 /**
- * 拖动方向的两个 reducer（循环 / 直设）。
- *
- * 【主要内容】
- * - `cycleDragDirectionReducer`：工具栏左键、全局 `D` 键、拖拽中右键 / `D` —— 四处入口
- *   是**同一个动作**（依次遍历本工具的全部方向），因此只有一份实现；
- * - `setDragDirectionReducer`：工具栏右键菜单（直接挑一个方向）。
- *
- * 【为什么单独成文件】`sessionSlice.ts` 有**硬性行数预算**（`tests/fileSizeBudget.test.ts`，
- * 只降不升）。这两个 reducer 本来就在主文件里，但"为什么方向集随工具变化""为什么非法值
- * 静默忽略"这类设计记录必须写在代码旁边，塞回主文件会立刻顶破预算。
- *
- * 【为什么没有"开关" reducer】拖动方向是**一根轴上的互斥取值**（自由 / 仅 X / 仅 Y），
- * 不存在与它们正交的开 / 关 —— "自由"本身就是其中一个取值。所以左键是循环而不是开关，
- * 状态里也就不需要第二个布尔（见 `features/session/dragDirection` 的文件头）。
+ * The two reducers of drag direction (cycle / set directly).
+ * Separate file to keep `sessionSlice.ts` within its line budget.
+ * Design notes: docs/frontend/features/session/sessionSlice/dragDirection.md
  */
 import type { PayloadAction } from "@reduxjs/toolkit";
 

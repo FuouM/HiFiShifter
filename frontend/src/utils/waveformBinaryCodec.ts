@@ -1,25 +1,7 @@
 /**
- * 波形二进制协议解析器
- *
- * 解析后端 get_waveform_mipmap_binary 返回的二进制数据。
- * 后端以 Base64 编码传输，前端解码后按以下协议解析：
- *
- * 协议格式 v2（当前）：[Header 28B] [ch0_min f32[]] [ch0_max f32[]] [ch1_min] [ch1_max] ...
- *
- * Header:
- *   bytes 0-3:   magic "WFPK" (4 bytes)
- *   bytes 4-7:   format_version = 2 (u32, little-endian)
- *   bytes 8-11:  sample_rate (u32, little-endian)
- *   bytes 12-15: division_factor (u32, little-endian)
- *   bytes 16-19: peak_count (u32, little-endian)
- *   bytes 20-23: level (u32, little-endian)
- *   bytes 24-27: channels (u32, little-endian)
- *
- * 峰值数据按**声道分块**排列（ch0_min → ch0_max → ch1_min → ch1_max …），
- * 每块 peak_count × f32。
- *
- * 协议格式 v1（旧后端兜底）：[Header 20B] [min f32[]] [max f32[]]，无
- * format_version/channels 字段；数据是跨声道合并的单组包络，按 channels=1 解析。
+ * Parser for the waveform binary protocol returned by the backend `get_waveform_mipmap_binary` (Base64-transported).
+ * Current format v2 (28-byte header, per-channel min/max blocks); v1 is a legacy fallback.
+ * Design notes: docs/frontend/utils/waveformBinaryCodec.md
  */
 
 /** v2 Header 字节数 */

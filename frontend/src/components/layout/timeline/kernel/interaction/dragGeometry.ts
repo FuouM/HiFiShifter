@@ -1,37 +1,7 @@
 /**
- * 时间轴渲染内核 · 拖拽几何换算
- *
- * 【主要内容】
- * 把「指针在内容坐标下的水平位移」换算为 clip 的新起始时间，并钳制到工程范围；
- * 把纵向位置换算为目标轨道下标，并判定「是否落在全部轨道之下」（新建轨道哨兵）。
- *
- * 【作用】
- * 内核手势只负责**几何**：命中、位移换算、目标轨道判定。编辑语义（吸附、事务、
- * 乐观更新、后端提交）一律留在 React 侧复用既有实现——两处都做吸附会让规则分叉
- * （旧实现的吸附点是 `snapTimelineDetailed`，带轨道间避让与网格步长等上下文）。
- *
- * 【与其他模块的关系】
- * - 上游：`host/timelineKernelHost` 的 `clip-drag` 手势在每帧调用。
- * - 下游：回调把结果交给 React 侧（`TimelinePanel` 的拖拽提交链路）。
- * - 独立性：纯函数，无 DOM / React 依赖，可直接单测。
- *
- * 【设计约束】
- * 1. 钳制在**写入时一次算清**（与 `ScrollKernel` 同一约定）：调用方拿到的
- *    `startSec` 恒为合法值，不存在「先写越界值、读回被修正」的中间态。
- * 2. 移动（`resolveDragDelta`）**只受下界 0 约束，没有上界**：右移应能越过当前
- *    工程末端，由 `moveClipStart` 的自动扩展与后端 `ensure_project_end_sec` 增长
- *    工程时长。旧的「工程长度 − clip 长度」上界是自指边界（被拖 clip 自己定义上界），
- *    会让自动扩展永不触发，表现为"向右拖有隐形边界"——见该函数注释。
- *
- *    裁切 / 拉伸（`resolveTrimEdge`）同样**不按工程末端钳制**：它改的是**长度**，
- *    没有"自动扩展工程"的语义承接，因此与旧实现一致，上界只保留
- *    `TRIM_MAX_LENGTH_SEC` 这个防呆值（旧实现 `useEditDrag` 的
- *    `clamp(…, minLen, 10_000)` 同源）；越出工程末端的部分由渲染管线按尾静音处理，
- *    工程时长按 `resolveScrollableProjectSec`（后端时长与最右 clip 末端的较大者）
- *    自然增长。把这里钳到 `projectSec` 会让「把 clip 裁/拉到工程外」整体失效，
- *    且用户看不到任何提示（与"向右拖有隐形边界"同类）。
- * 3. `pxPerSec` 非法（0 / NaN / 负数）时退化为「不产生位移」而不是产生 `NaN`
- *    ——拖拽热路径上一旦出现 `NaN`，几何与命中会同时失效且难以定位。
+ * Timeline render kernel · drag geometry conversion.
+ * Rule: move is bounded below by 0 only (no upper bound); trim/stretch are not clamped to the project end; invalid pxPerSec yields no displacement.
+ * Design notes: docs/frontend/components/layout/timeline/kernel/interaction/dragGeometry.md
  */
 
 /**

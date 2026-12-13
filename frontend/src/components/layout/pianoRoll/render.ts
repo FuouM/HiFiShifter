@@ -1,21 +1,7 @@
 /**
- * PianoRoll 渲染模块 · Canvas2D 主画布层
- *
- * 【主要内容】
- * 负责参数编辑器主画布上的 Canvas2D 绘制：非音高参数的刻度线、选区块、曲线图层
- * （参考线 / Clip 源音高 / 副参数 / 原始与编辑曲线 / 选区高亮 / 剪贴板预览）、morph
- * 手柄与中央提示文字。
- *
- * 【作用】本模块是**残留的 Canvas2D 路径**：网格、钢琴键盘几何、轴文字、轴画布、
- * 播放头、曲线均已迁到 GL（各自的 `skip*` 入参在生产环境恒为 `true`）。本文件只
- * 保留尚未迁移、或作为无 GL 时回退的绘制。
- *
- * 【与其他模块的关系】
- * - 上游：`PianoRollPanel.drawRef.current`（唯一生产调用方）。
- * - 配色：`./colors`（与 GL 层共用同一份表，杜绝两种模式色值分叉）。
- * - 坐标：`../renderKernel/timelineAxis` 的 `secToViewportPx` 是**唯一**横向投影来源。
- *
+ * Canvas2D main-canvas layer of the PianoRoll (residual path; grid, keyboard, playhead, curves are on GL).
  * @module render
+ * Design notes: docs/frontend/components/layout/pianoRoll/render.md
  */
 
 import { createDebugLogger } from "../../../utils/debugLog";

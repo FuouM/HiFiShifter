@@ -1,25 +1,7 @@
 /**
- * 时间轴 · 拖动目标轨道解析（纯函数）
- *
- * 【主要内容】把「本次拖拽移动了哪些 clip、它们从哪来、是否落到新建轨道哨兵、
- * 这一刻是否**被拖拽起点吸附钉住了**」解析成目标轨道描边的载荷。
- *
- * 【为什么判据是 originPinned 而不是「有没有吸附命中」】
- * 描边表达的是「这一趟只换了轨道，时间没动」。而 `snapTimelineDetailed` 的命中
- * 候选是整个时间轴吸附体系（网格 / 相邻 Clip 边缘 / 播放头 / 选区标记 / 采样率
- * / 循环边界）：只要吸附开着，跨轨拖动几乎**必然**命中其中之一，于是描边几乎恒亮
- * ——用户报告的就是「什么情况下只要是吸附都会高亮」。
- *
- * 用户要的判据是「被拖的 Clip 被吸回**它自己的原始位置**」。那正是
- * `resolveClipOriginSnap().active` 的定义域（跨轨 + 横向漂移落在 24~32px 阈值内），
- * 也正好是竖向对齐线 `publishClipOriginSnapHighlight` 的触发条件。判据、吸附、
- * 对齐线三者同源：**描边与竖线是同一件事的两种投影**，必须同时出现、同时消失。
- *
- * 【为什么不再有 snapped 这个入参】它除了喂描边之外没有任何消费者（落点由
- * `applyKernelEditDelta` 单独决定）。删掉它，「用错判据」在类型上不可能发生。
- *
- * 【边界】只决定「哪些现有轨道应该被描边」；不参与吸附计算、不参与行命中、
- * 不决定落点。
+ * Timeline · drag target track resolution (pure function) into the payload for the target-track outline.
+ * Rule: the outline criterion is `originPinned` (snapped back to the clip's own origin), not "any snap hit".
+ * Design notes: docs/frontend/components/layout/timeline/trackDropTargetDrag.md
  */
 import { NEW_TRACK_SENTINEL } from "./constants";
 

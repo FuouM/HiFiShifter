@@ -1,18 +1,7 @@
 /**
- * 时间轴的播放头桥接：逐帧写视觉播放头、按当前自动滚屏模式跟随滚动、并请求内核重绘。
- *
- * 【主要内容】把共享视觉时钟（`useVisualPlayhead`）的每帧结果落到三处：捕获带右缘
- * 读的 `visualPlayheadRef`、时间轴视口（自动滚屏）、轨道区播放头（经内核重绘）。
- *
- * 【作用】播放期间的高频通路必须绕开 React：本组件只返回 null，因此 60Hz 的
- * `onFrame` 不会让时间轴面板重渲染。
- *
- * 【与其他模块的关系】
- * - 自动滚屏的几何与模式判定在 `utils/autoFollowScroll`（`resolveAutoScrollTarget`）；
- *   本组件只负责把结果写进 `TimelineViewportAccess` 并广播实际生效值。
- * - 视口真值在 `ScrollKernel`（内核模式）或原生 scroller（挂载期兜底），见 `viewport`。
- * - 与参数编辑器那条同构：`PianoRollPlayheadBridge`。两者共用同一个入口函数，
- *   因此"滚动式 / 翻页式"的语义不可能在两个面板之间漂移。
+ * Timeline playhead bridge: writes the visual playhead every frame, follows via the current auto-scroll mode, and requests a kernel repaint.
+ * Rule: returns null so the 60Hz `onFrame` never re-renders the timeline panel.
+ * Design notes: docs/frontend/components/layout/timeline/TimelineTransportBridge.md
  */
 import React from "react";
 import { useAppSelector } from "../../../app/hooks";

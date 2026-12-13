@@ -1,20 +1,7 @@
 /**
- * 边缘平滑度：标签 + 滑块 + 百分比读数。
- *
- * 三者是一组**按工具栏层级依次让位**的控件（见各 `ToolbarSlot` 的 `hideAt`）：
- * 全称（5）→ 百分比读数（6）→ 滑块（7）。顺序是按"信息价值"排的：名字可以省，
- * 读数不能省，控件留到最后。
- *
- * 【为什么单独成文件】这组控件里塞着工具栏最密集的一段布局知识：
- * - 滑块 `flex-basis` 必须是 0（不是 `auto`），否则收缩量按基准比例分摊，
- *   窄容器下它只缩到 102px，仍占着大头；基准为 0 时它只取"别人用剩下的"；
- * - 下限 16px 是**实际能到的最小宽度**（0 × shrink 恒为 0），再窄就只剩滑块、
- *   看不到轨道；
- * - 百分比读数标了 `data-toolbar-volatile`：它拖滑块时每帧都变，布局签名对它
- *   只记长度，否则每帧触发一次测量。
- *
- * 这些约束混在工具栏行内布局里时，任何一处改动都可能把"滑块无法缩小"的老缺陷
- * 重新引回来（见滑块上的注释）。
+ * Edge smoothness control: label + slider + percentage readout.
+ * The three yield in order by toolbar tier; slider flex-basis must be 0.
+ * Design notes: docs/frontend/components/layout/pianoRoll/panel/SmoothingSlider.md
  */
 import { Flex } from "@radix-ui/themes";
 import {

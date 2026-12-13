@@ -1,17 +1,6 @@
 /**
- * 修饰键行：把"按住 Ctrl 再拖"搬到屏幕上。
- *
- * 【为什么这是移动端**能不能用**的分水岭】全仓 29 条纯修饰键动作（`modifier.*`）
- * 覆盖了 slip 编辑、复制拖动、范围选择、不吸附、精细调整、参数形变这六类操作 ——
- * 它们是这个编辑器区别于"剪一段音频"的核心能力。触摸屏上没有第二个输入通道可以
- * "按住"，因此不做这一行，移动端就只剩"选、拖、删"三件事。
- *
- * 【为什么是两态（一次性 / 锁定）】见 `features/keybindings/modifierState.ts`。
- * 交互：**点按** = 一次性，**长按** = 锁定。这两个手势在芯片上是同一块区域，
- * 因此长按必须明显长于点按的抖动（500ms，且位移超过 8px 即取消）。
- *
- * 【为什么横向滚动而不是换行】29 条芯片换行会吃掉半个屏幕高度，而它们的使用场景
- * 是"我要拖了，先选一个修饰"—— 一行、可滑、按使用频率排序即可。
+ * Modifier-key row: brings "hold Ctrl and drag" onto the screen (tap = one-shot, long press = lock).
+ * Design notes: docs/frontend/shell/ModifierRail.md
  */
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 

@@ -1,24 +1,7 @@
 /**
- * focusRouting.ts — 快捷键的焦点感知路由（冲突解决核心）
- *
- * 设计目标：不同"焦点域 / 作用域"的快捷键可以善意地共用同一组按键，
- * 由当前焦点决定期望的编辑目标 —— 与复制/粘贴（clip.copy 与
- * pianoRoll.copy 共绑 Ctrl+C，参数编辑器焦点优先参数粘贴）同一套思路。
- *
- * 匹配顺序（同一按键事件命中多个绑定时）：
- *  0. 当前焦点域内激活的作用域操作（如参数编辑器选择族下的
- *     paramEditorSelect 操作；轨道头内的 trackHeaderFocus 操作）—— 最高优先。
- *  0.5. 选择族块子模式下的共享操作：paramEditorSelect 仍可执行复制、粘贴、
- *     初始化、移调等标准参数命令，但要低于块专用的 paramEditorBlock。
- *  1. 全局（无 scopedContext）操作 —— 例如 track.add / clip.* / edit.*。
- *  2. 其它焦点域的作用域操作 —— 仅在没有更优匹配时兜底（例如在时间轴
- *     按 Ctrl+D，轨道头专用的 track.clone 仍是唯一匹配时也照常生效）。
- *  Infinity. 硬排除：当前焦点域下明确不应响应的作用域
- *     （paramEditorSelect 仅在参数编辑器选择族下响应；
- *     quickSearch / pianoRollVibratoDrag 由各自的弹窗与拖拽表面接管）。
- *
- * 这样两个绑定键值相同但作用域不同的操作不再互相"抢占"，也不会被
- * 赋值时的冲突检测拦截（见 keybindingsSlice.findConflicts 的作用域规则）。
+ * focusRouting.ts — focus-aware routing of shortcuts (core of conflict resolution).
+ * Scoped and global actions may share keys; the current focus domain decides the target.
+ * Design notes: docs/frontend/features/keybindings/focusRouting.md
  */
 
 import type { ActionId, Keybinding } from "./types";

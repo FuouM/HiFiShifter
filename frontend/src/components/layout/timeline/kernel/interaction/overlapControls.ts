@@ -1,31 +1,7 @@
 /**
- * 时间轴渲染内核 · 重叠区控件解析
- *
- * 【为什么需要】
- * 内核的命中测试用二分查找定位 clip，取「最后一个 `startSec <= sec`」的那个——
- * 在重叠区里这**永远是后一个** clip。于是：
- * - 后一个 clip 的左边缘**可达**（它正好落在重叠区左缘）✓
- * - **前一个 clip 的右边缘与淡出控件完全不可达** ✗（点下去命中的是后一个 clip
- *   的 body，用户根本抓不到前一个 clip 的右缘）
- *
- * 旧实现用一个独立的 DOM 层（`OverlapEditLayer`，`z-200`）解决这个问题：它在
- * 重叠区**按位置**提供双方的控件——
- * - 重叠区左缘 → 后一个 clip 的左边缘 + 其淡入控件；
- * - 重叠区右缘 → 前一个 clip 的右边缘 + 其淡出控件。
- *
- * 本模块把这条「按位置解析」的规则搬进纯函数，供内核在通用命中之后改写结果。
- *
- * 【判定优先级】
- * 与旧实现的 DOM 层叠顺序一致（它**后 push 的在上**，因此这里按同样的顺序
- * 覆盖式赋值，最后命中的获胜）：
- * 1. clip 边缘（向 Clip 内部 10px 带、**整行高**）最优先——淡变包络线的端点常与
- *    相邻 clip 的边缘重合，此时必须判为边缘，否则用户想裁短却改成了淡化长度；
- * 2. 淡变包络线 / 区域边缘竖线其次。
- *
- * 【几何来源】
- * 淡变命中区复用 `fadeTargets`（内部走旧实现的 `buildFadeHitTargets`，与绘制端
- * 逐像素一致）；clip 边缘命中带向 Clip 内部延伸，宽度与通用命中共享
- * `inwardEdgeWidthPx`，不再以边界为中心向两侧各取一半。
+ * Timeline render kernel · overlap-region control resolution (rewrites the general hit result by position).
+ * Rule: clip edges (10px inward band, full row height) take priority over fade envelope / region-edge lines.
+ * Design notes: docs/frontend/components/layout/timeline/kernel/interaction/overlapControls.md
  */
 
 import { CLIP_BODY_PADDING_Y, CLIP_HEADER_HEIGHT } from "../../constants";

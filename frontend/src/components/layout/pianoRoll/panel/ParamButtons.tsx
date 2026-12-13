@@ -1,25 +1,7 @@
 /**
- * 参数工具栏里**由后端描述符驱动**的那一串药丸（含两个复合组）。
- *
- * 三条分支：
- * - `formant_shift_cents`：共振峰位移有"轨道级 / 子轨道级"两个参数，合成一个
- *   带下拉的药丸（`ParamGroupButton`）；
- * - `volume`：音量与动态同量纲、同混音级，合成一个药丸 + 下拉，眼睛对整组生效；
- * - 其余参数：普通 `ParamToolbarPill`，外加"效果参数门禁"（Compose 关闭 / 气声
- *   分离开关闭时置灰不可编辑）与"气声组首的开关"（分离开关的唯一入口）。
- *
- * 【为什么单独成文件】这段 map 里有三套互不相同的渲染规则，而且**渲染顺序**就是
- * 工具栏从左到右的顺序（`orderedProcessorParams` 已按音高 → 算法参数 → 音量/声像
- * 排好）。它夹在参考轨道组、子轨道音高组和算法下拉之间时，工具栏的可读性是断的；
- * 拆出来后"参数按钮怎么来"只剩这一个地方。
- *
- * 【门禁的两级让位】第 3/4 级工具栏宽度不够时，被门禁的药丸按 `gatedPillHideOrder`
- * 逐个移入槽位（第 0 个在第 3 级、第 1 个在第 4 级），组首的药丸**也让位**，但它
- * 左侧的分离开关保留 —— 它是重新打开气声/张力的唯一入口。
- *
- * 让位一律走 `ToolbarSlot`（只改 `display`），**绝不 `return null`**：层级是按内容
- * 宽度量出来的，内容若随层级变化就成了自反馈 —— 藏一个 → 变窄 → 不用藏 → 又显示，
- * 每帧一轮，用户看到的就是控件反复横跳（见 `toolbarOverflow` 模块头的铁律）。
+ * The run of backend-descriptor-driven pills in the param toolbar (including two composite groups).
+ * Hiding goes through `ToolbarSlot` (display only), never `return null`.
+ * Design notes: docs/frontend/components/layout/pianoRoll/panel/ParamButtons.md
  */
 import React from "react";
 import { isEffectParamGated, SEPARATION_PARAM_ID } from "../../../../features/pitch/separationGate";

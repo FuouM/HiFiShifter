@@ -1,19 +1,7 @@
 /**
- * 参数编辑器的 **MIDI 导入**：对话框状态、导入参数、拖放接入与"导入为 Clip"。
- *
- * 【为什么是一个独立的 hook】这块功能有一整套自己的状态（导入位置、填缝、BPM 来源、
- * 多轨合并、速度/拍号/调号映射、目标参数…共 15 个 useState）和一整条自己的通路
- * （工具栏按钮 → 文件对话框 → 拖放 → 预览选区 → 写入）。它与画布、滚动、绘制
- * 没有交集，却把这些状态和面板的其它 380 个绑定摊在同一层里。
- *
- * 【它自己拥有状态】与前面几刀（把纯函数搬走）不同，这里 `useState` 也一起搬进来了。
- * 这是可以的：hook 的调用顺序只要求**跨渲染稳定**，不要求与原文件里的位置一致；
- * 本 hook 在模型里只被调用一次，位置固定。
- *
- * 【依赖怎么拿】5 个输入由模型传入（`Pick<ModelDeps, …>`），其余全靠自己的状态与
- * import。函数体原样搬过来，开头解构回局部变量。
- *
- * 【边界】只负责"导入这件事"的状态与指令；真正落库的 `importMidiAsClip` 走后端。
+ * MIDI import for the parameter editor: dialog state, import params, drag-drop intake and "import as Clip".
+ * Owns its own state; call order only needs to be stable across renders.
+ * Design notes: docs/frontend/components/layout/pianoRoll/panel/useMidiImport.md
  */
 import { loadStandaloneWindowApi } from "../../../../services/hostWindow";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";

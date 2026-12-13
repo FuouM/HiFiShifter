@@ -1,17 +1,7 @@
 /**
- * 去抖回调。
- *
- * 【为什么需要】有些控件的变更处理会 dispatch 一个**同步 Tauri 命令**。Tauri 2.10 里
- * 只有 `async fn` 命令会进线程池 —— 普通 `fn` 命令的**命令体在 UI 线程上内联执行**
- * （`tauri-macros` 的 `ExecutionContext::Blocking` / `body_blocking`），因此任何后端耗时
- * 都会阻塞窗口消息泵。逐格调用这类命令（滚轮、连续点选）累计约 5s 饥饿即被判"未响应"。
- *
- * 帧合并（`useFrameCommit`）解决的是"同一帧内合并"；跨帧的连续操作还需要**去抖**：
- * 只有在操作停止后才真正下发一次。
- *
- * 【与 `useDebouncedPersist` 的区别】那个是 localStorage 专用（同步磁盘 I/O），
- * 且其文档已注明当前无使用者。本 hook 面向"下发命令"，并在卸载时**补发**
- * 最后一次 —— 用户改完就关窗是常见操作，丢掉那次改动等于改了不生效。
+ * Debounced callback that flushes the last call on unmount, for handlers that dispatch synchronous Tauri commands.
+ * Complements `useFrameCommit` (same-frame coalescing) for cross-frame operations.
+ * Design notes: docs/frontend/utils/useDebouncedCallback.md
  */
 import { useCallback, useEffect, useRef } from "react";
 

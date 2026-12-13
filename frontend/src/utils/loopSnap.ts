@@ -1,22 +1,6 @@
 /**
- * Loop（循环源）/ 内容边界 吸附工具。
- *
- * ── 循环节的统一定义 ─────────────────────────────────────────────
- * 引擎对 Clip 内容的映射（与渲染/混音/引擎一致）：
- *   正放 s(t) = floor_mod(source_start + t·rate, D)      （Loop）
- *   倒放 s(t) = floor_mod(min(source_end, D) − t·rate, D)（Loop）
- *   非 Loop：s(t) = source_start ± t·r（不回绕；s ∉ [0, D) 为静音，
- *           包括右缘延伸产生的"尾部静音"与 REAPER 左延伸的前导静音）
- * 其中 D = 源媒体总时长。
- *
- * "循环节位置"= 媒体边界（s=0 与 s=D）在时间线上投影出的相位点：
- * - Loop：每过一个周期 D/rate 就重复一次 → 无穷等差候选族；
- * - 非 Loop：只有一次穿越 → 有限候选。特别地，未循环 Clip 的
- *   "循环节"就是**原始媒体内容在 Clip 内的终止位置**（s=D 的投影）。
- *
- * 两类操作共用同一套候选（offset 均为相对 Clip 基准起点的有符号秒）：
- * - edge（trim_left / trim_right 拖边）：移动边缘恰好落在媒体边界上；
- * - slip（内容平移）：媒体边界恰好对齐 Clip 起点（T=0）或终点（T=len）。
+ * Snapping utilities for Loop (looping source) / content boundaries: a unified definition of cycle positions for edge trims and slips.
+ * Design notes: docs/frontend/utils/loopSnap.md
  */
 
 /** Clip 源媒体总时长（秒）：优先 durationFrames/sourceSampleRate，回退 durationSec。 */

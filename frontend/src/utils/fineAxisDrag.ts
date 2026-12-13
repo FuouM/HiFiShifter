@@ -1,21 +1,6 @@
 /**
- * 「精细调整」修饰键的轴向拖拽累计器。
- *
- * 【它解决什么】拖拽途中按下 / 松开精细调整修饰键时，**不能**把已经累计的位移
- * 按新比例重算一遍 —— 那会让数值（增益、音分、深度…）在一瞬间跳回某个旧位置，
- * 用户看到的是"闪回"，正在进行的拖拽被打断。
- *
- * 正确的做法是**只按增量缩放**：整段手势维护一个累计量，每帧只把"这一帧新走的
- * 那一小段"按当前比例加进去。比例变了，改变的只是**此后**每帧走多少，已经走过
- * 的部分原封不动 —— 于是切换修饰键时数值连续、不跳。
- *
- * 【输入是坐标还是增量都行】状态只比较相邻两次 `nextRaw` 的差，因此 `raw` 既可
- * 以是绝对的指针坐标（增益旋钮直接喂 `clientY`），也可以是"相对按下点的累计
- * 位移"（内核手势喂累计 delta）。两种喂法等价。
- *
- * 【为什么单独成文件】它是时间轴（轨道 / Clip 增益、Clip 音高拖拽）与颤音预设
- * 预览画布共用的手感规则；"修饰键中途切换会不会闪回"这类缺陷不会抛错，只能靠
- * 单测钉住（见 `fineAxisDrag.test.ts`）。
+ * Axis drag accumulator for the "fine adjust" modifier: scales only per-frame increments, so toggling the modifier never jumps the value.
+ * Design notes: docs/frontend/utils/fineAxisDrag.md
  */
 
 export type FineAxisDragState = {

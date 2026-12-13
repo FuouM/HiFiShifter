@@ -1,20 +1,7 @@
 /**
- * 参数编辑器的**帧装配**：坐标投影、波形 peaks、live 覆盖、曲线图层与唯一的绘制入口。
- *
- * 【为什么是独立的一个 hook】这一段原本是面板模型里最长的一整块（2241-2726），而它
- * 描述的其实只有一件事：**一帧画面由什么组成**。轴投影 → 可见窗口 → per-clip 峰值
- * → 绘制中的 live 覆盖 → 曲线 / 选区 / 剪贴板图层描述符 → `drawRef.current`。
- * 这些量彼此之间全是"下一层读上一层"，与模型里其余的功能（工具栏、MIDI 导入、
- * 编辑命令分发）没有交集；拆出来之后，"一帧怎么组装"第一次可以整块读。
- *
- * 【所有权不变】所有状态仍在面板（`useLiveParamEditing` / `useClipsPeaksForPianoRoll`
- * 的调用点、各 ref、`drawRef` 的写入时机全部留在原来的相对位置）。本 hook 只是把
- * 这些语句搬进了一个子 hook，因此 hook 顺序、effect 注册顺序、依赖数组与拆分前
- * **逐条相同** —— 这也是调用点必须固定在模型原处的原因。
- *
- * 【与模型的分工】模型负责"哪些数据存在"，这里负责"这一帧画什么"。模型把轴投影、
- * 图层描述符构造函数与绘制入口原样透出给视图层（`sceneBuilders` / `drawFrame`
- * 仍从模型返回值取用），因此视图侧的契约没有变化。
+ * Frame assembly of the parameter editor: axis projection, waveform peaks, live override, curve layers and the sole draw entry.
+ * Ownership unchanged; hook order, effect order and deps identical to before the split.
+ * Design notes: docs/frontend/components/layout/pianoRoll/panel/usePianoRollFrameAssembly.md
  */
 import { useCallback, useEffect, useMemo, useRef, type RefObject } from "react";
 import type { TimelineAxis } from "../../renderKernel/timelineAxis.js";

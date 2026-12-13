@@ -1,17 +1,7 @@
 /**
- * 文件浏览器的视图选项 —— 类型、默认值、归一化与标签表的唯一来源。
- *
- * 【为什么要单独成文件】这套选项有 10 个字段，且要从用户配置（`app_config.json`，
- * 运行期是 `unknown`）读回来。把"合法取值是什么、缺项落到哪"和"界面怎么渲染"
- * 混在面板组件里，等于让每个字段的默认值散落在 JSX 里 —— 一旦后端返回了旧版本
- * 的配置（少字段）或手改过的配置（错类型），表现是面板静默变形而不是回落默认。
- *
- * 本文件模仿 `features/search/searchSettings.ts` 的形状：
- * 类型 → 默认值 → 白名单守卫 → `normalize*` → 派生值 → 标签表。
- *
- * 【与 `audioOnly` 的历史关系】此前"仅显示媒体文件"与"上次目录"用 localStorage
- * 存在 `fileBrowserSlice` 里，`sortMode` 甚至没持久化。现在视图选项统一进这里，
- * 由 `normalize*` 负责把旧的 localStorage 布尔值迁移进来（见 `migrateLegacy*`）。
+ * File-browser view options: single source of types, defaults, normalization and label tables.
+ * Modelled on `features/search/searchSettings.ts`.
+ * Design notes: docs/frontend/features/fileBrowser/fileBrowserViewOptions.md
  */
 
 import type { MessageKey } from "../../i18n/messages";

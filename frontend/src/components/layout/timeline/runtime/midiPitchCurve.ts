@@ -1,28 +1,7 @@
 /**
- * MIDI / 音高参考块的音高曲线数学（纯函数，无 React、无 DOM）。
- *
- * 【主要内容】把 MIDI 音符事件（`MidiNoteEvent[]`）铺放成**逐帧音高数组**，
- * 以及 Loop 回绕描述与回绕/媒体边界标记的 clip 局部时间求解。
- *
- * 【作用】时间线 clip 细节层据此在 MIDI / 音高参考块的 body 内画出音高折线
- * 与"▽"回绕标记（音频 clip 画波形，MIDI clip 画折线）。
- *
- * 【与其他模块的关系】
- * - 这些算法**逐字来自 `components/waveform/MidiPitchTrackCanvas.tsx`**（该组件
- *   随内核改造成为孤儿：唯一挂载点 `TrackLane` 被删除，曲线因此一度丢失）。
- *   **不要重写**：`generateMidiCurveFromNotes` 与后端
- *   `audio_engine::engine::emit_clip_pitch_data_for_clip` 的 MIDI 分支逐帧对齐
- *   （帧周期、trim 窗口、playbackRate 拉伸、reversed 镜像、Loop 锚点回绕、
- *   fillGaps 全部同一套数学）。任何"等价重写"都不会报错，只会让轨道折线与
- *   后端推送曲线 / 实际音频之间出现**恒定相位差**——极难归因。
- * - 回绕/边界标记的锚点数学与 `utils/loopRender.ts` 的 `modEuclid` /
- *   `resolveClipContentDurationSec` 是**同一套**（消费窗口的派生源终点
- *   `resolveSourceEndSec` 由模型侧 `timelineCanvasModel` 在调用本模块前求出）：
- *   周期 D 的取值链必须与波形分段、引擎音符放置保持一致（三条路径各推一份
- *   就会相位错开）。本模块只负责"求解标记位置"，绘制仍走
- *   `loopRender.drawLoopMarkers`。
- * - 上游消费者：`runtime/timelineCanvasModel.ts`（投影为像素）→
- *   `runtime/timelineCanvasRenderer.ts`（细节层落笔）。
+ * Pitch-curve math for MIDI / pitch-reference blocks (pure functions, no React, no DOM).
+ * Rule: copied verbatim from `MidiPitchTrackCanvas.tsx` and aligned frame-by-frame with the backend; never rewrite it "equivalently".
+ * Design notes: docs/frontend/components/layout/timeline/runtime/midiPitchCurve.md
  */
 
 import { modEuclid, resolveClipContentDurationSec } from "../../../../utils/loopRender.js";

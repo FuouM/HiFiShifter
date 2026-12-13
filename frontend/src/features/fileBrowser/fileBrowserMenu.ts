@@ -1,16 +1,7 @@
 /**
- * 文件浏览器右键菜单的**结构**（纯函数，不渲染）。
- *
- * 【为什么把菜单拆出来】菜单内容取决于"点的是什么"（目录 / 音频 / MIDI / 工程 /
- * 多选 / 空白区）与"当前在哪"（计算机虚拟层 / 搜索模式 / 是否正在试听）。
- * 把这些判断留在面板组件里，就只能靠渲染整个面板来测 —— 而面板依赖 Redux、
- * Tauri 与 AudioContext。抽成"给定目标与上下文，返回菜单项数组"的纯函数后，
- * 每一条分派规则都能直接单测（见 `fileBrowserMenu.test.ts`）。
- *
- * 【为什么用平铺 + `heading` 而不是子菜单】`AppContextMenu` 的 items API 不支持
- * 嵌套子菜单（`AppSubMenu` 是给手写 JSX 菜单用的另一个组件）。`AppMenuItemSpec`
- * 自带 `heading`（不可选中的分组小标题），正是为这种"平面菜单里的分段"准备的。
- * 用它与用子菜单表达同一件事，且不必为此改动菜单原语。
+ * Structure of the file-browser context menu (pure function, renders nothing).
+ * Flat items with `heading` instead of submenus.
+ * Design notes: docs/frontend/features/fileBrowser/fileBrowserMenu.md
  */
 
 import type { FileEntry } from "../../services/api/fileBrowser";

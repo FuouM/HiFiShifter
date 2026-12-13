@@ -1,38 +1,6 @@
 /**
- * 拖拽边缘自动滚屏 · 几何（纯函数，跨内核共享）
- *
- * 【主要内容】
- * 1. `resolveEdgeScrollRatio()`：指针位置 + 视口边界 → 带内归一化比例。
- *    这是全仓**唯一**一份边缘几何；单位由消费方自己乘（像素或参数值）；
- * 2. `resolveAxisEdgeScrollDeltaPx()` / `resolveEdgeScrollDeltaPx()`：
- *    比例 × 速度 × 帧时长 → 本帧像素步长（时间轴的直接消费口）；
- * 3. `edgeScrollMaxLeftPx()`：视口能滚到的最右位置（`scrollLeft` 上界）；
- * 4. 两个与速度无关的常量：边缘带宽、比例上限。
- *
- * 【为什么单独成模块】
- * 时间轴内核（`timeline/kernel/input/dragAutoScroll.ts`）与参数编辑器内核
- *（`pianoRoll/kernel/dragArithmetic.ts` 的调用方）都需要这段几何，此前两边各写了
- * 一份**实现**。两份实现意味着调手感时要改两处，而漏改一处的表现是"两个面板的
- * 滚屏行为不一样"—— 没有任何理由让同一个公式存在两个副本。
- *
- * 本模块只依赖算术，不依赖 DOM / React / 任一内核，因此两边都可以直接依赖它，
- * 不构成内核之间的耦合。
- *
- * 【为什么速度是入参而不是常量】
- * 两个面板的**最大速度**是有意不同的：时间轴 720 px/秒（clip 更宽，全览时一个 clip
- * 可能横跨半个视口，滚太快难以精确落点），参数编辑器 1080 px/秒
- *（= 它原有的"每帧 18px" @60Hz，曲线编辑需要更快地跨过工程）。共享的是**公式**，
- * 手感参数各归其主 —— 把速度也统一成同一个值会改变其中一个面板的既有手感，
- * 那不是本次修复的目的。
- *
- * 【为什么按"每秒速度"而不是"每帧步长"】
- * 逐帧步长会让滚屏速度随刷新率（或事件频率）变化：60Hz 与 120Hz 差一倍；
- * 而按"每 pointermove 事件滚 N 像素"的旧实现更糟 —— 1000Hz 轮询率的鼠标会把
- * 18px/事件放大到 18000 px/秒，同一个手势在不同鼠标上快慢相差一个数量级。
- * 这里以 px/秒 表达、乘以本帧实际时长，速度与帧率、事件频率都解耦。
- *
- * 【维护说明】调整手感**只改调用方传入的速度常量**，不要改公式结构 —— 带宽内
- * 线性加速、比例上限 1.5、"步长与帧时长成正比"三点都有单测钉住。
+ * Drag edge auto-scroll geometry (pure functions shared across kernels); speed is a caller parameter, tune feel only via the speed constants.
+ * Design notes: docs/frontend/components/layout/shared/edgeAutoScroll.md
  */
 
 /** 边缘触发带宽（CSS px）：指针进入距视口边缘这么近时开始自动滚屏。 */

@@ -1,45 +1,7 @@
 /**
- * 参数块编辑集 / 视图的**前端**校验端口（与 Rust `param_blocks/validate.rs` 逐条同构）。
- *
- * 【为什么必须在前端再实现一遍】
- * 后端 `ParamBlockEditSet::replace` 会先 `validate()`，而前端唯一的"校验"是
- * `composeParamBlockView` —— 它用 subtract 静默裁掉重叠。于是"前端看起来正常、
- * 后端 `Invalid:` 拒绝"成为一类**确定性**失败，用户感知为随机。
- * 把规则搬到前端之后：非法编辑集在离开浏览器之前就被挡住，并且能给出具体 code。
- *
- * 【它不做什么】
- * - 不改写编辑集（不裁剪、不补默认值）—— 规范化是 `normalizeParamBlockEditSet` 的事；
- * - 不判断"业务上是否合理"（例如块是否与素材重叠）—— 那属于投影。
- *
- * ⚠ 后端改动本组规则时必须同步本文件（与 `paramRanges::clampParamWriteValue` 同一约定）。
- *
- * 【错误码 ↔ Rust 原文】
- * | code | Rust |
- * | --- | --- |
- * | schema_version | Invalid: parameter block schema version |
- * | block_count | Invalid: parameter block count exceeded |
- * | block_id | Invalid: parameter block id |
- * | block_members | Invalid: parameter block members |
- * | block_source_span | Invalid: parameter block source span |
- * | block_member_overlap | Invalid: parameter block overlapping members |
- * | block_root_span | Invalid: parameter block root span |
- * | block_root_base_cover | Invalid: parameter block root base cover |
- * | block_group_members | Invalid: parameter block group members |
- * | block_group_base_cover | Invalid: parameter block group base cover |
- * | block_group_mixed | Invalid: mixed parameter block group geometry |
- * | block_deleted_group | Invalid: deleted grouped block |
- * | block_deleted_root | Invalid: deleted root block |
- * | block_deleted_child | Invalid: deleted group child |
- * | block_transition | Invalid: parameter block transition |
- * | block_value | Invalid: parameter block value |
- * | block_base_cover | Invalid: parameter block base cover |
- * | block_base_cover_span | Invalid: parameter block base cover span |
- * | block_base_cover_duplicate | Invalid: parameter block base cover duplicate |
- * | group_depth | Invalid: parameter block group depth |
- * | view_schema | Invalid: parameter block view schema |
- * | view_count | Invalid: parameter block view count |
- * | view_interval | Invalid: parameter block view interval |
- * | view_transition | Invalid: parameter block view transition |
+ * Frontend validation port for parameter-block edit sets / views (mirrors Rust `param_blocks/validate.rs` rule for rule).
+ * Backend rule changes must be mirrored here.
+ * Design notes: docs/frontend/components/layout/pianoRoll/paramBlockValidate.md
  */
 import type {
     BlockGeometry,

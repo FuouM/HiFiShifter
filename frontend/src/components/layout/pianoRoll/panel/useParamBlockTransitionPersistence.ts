@@ -1,20 +1,7 @@
 /**
- * 参数块过渡持久化。
- *
- * 从 `usePianoRollPanelModel` 拆出：过渡手柄的提交同时涉及布局、曲线补丁、
- * 权威 watermark 与视觉预览归属，集中在一个 hook 里比继续膨胀面板模型更
- * 容易审计。对外只暴露两个稳定入口：布局过渡 / Pitch 曲线过渡。
- *
- * 【关键约束】带 curve patches 的提交必须携带 `expectedCurveRevision`；否则
- * 后端会以 `Conflict: parameter curve changed` 拒绝整笔事务。
- *
- * 【为什么读基准在队列槽里】曲线代次是进程全局计数，任何无关写入都会让它前进。
- * 旧实现先 `fetchFullResCurve` 拿 authority、再调 `commit` 排队，两者之间只要
- * 有一次别的写入，这次过渡就必然以 `curve` 冲突失败 —— 而旧的重试只会原样重放
- * 同一份 authority，重试也救不回来。现在整段（读基准 → 算补丁 → 写）都在
- * `commitPlan` 的槽内，冲突时队列会再调一次 `prepare` 完成重基。
- *
- * 【违反边界的症状】把读挪回槽外 ⇒ 拖完块立刻拖过渡手柄会偶发「参数块操作失败」。
+ * Parameter-block transition persistence (layout transition / Pitch curve transition).
+ * Patches with curves must carry `expectedCurveRevision`; the baseline read stays inside the queue slot.
+ * Design notes: docs/frontend/components/layout/pianoRoll/panel/useParamBlockTransitionPersistence.md
  */
 import { useCallback } from "react";
 import type { Dispatch, SetStateAction } from "react";

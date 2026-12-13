@@ -1,30 +1,7 @@
 /**
- * 参数块渲染规格（PianoRollParamBlockSpec）的唯一派生点。
- *
- * 【为什么是一个 hook 而不是纯函数】输入里有 9 个 ref（拖拽快照 / 伸缩手势 /
- * 视觉事务 / 值缓存 …）。它们由命令式路径写入，**不触发渲染** —— 所以必须由
- * paramBlockStructureTick 这个显式闸门把 memo 打开一次。把这段留在这里，而不是
- * 散回面板模型，是为了让「块几何从哪里来」只有一个答案。
- *
- * 【优先级顺序（不可调整）】
- *   1. 视觉事务（且 epoch 仍然有效）
- *   2. 边缘伸缩 / 新建预览
- *   3. 拖拽快照（且 key / 手势 / 提交三者允许）
- *   4. canonical（由 canonicalBlocks 现算）
- * 调换 2 与 3 会让「松手才跳到位、不跟手」复发。
- *
- * 【为什么 framePeriodMs / curveOwned 传值而不是传 ref】它们在渲染期被读一次，
- * 与 memo 求值同一时刻；传 ref 只会让依赖数组无法表达「这两个字段变了」。
- *
- * 【新增命令式写入点必须 bump】任何在 React 之外写这些 ref 的路径（拖拽快照 /
- * 伸缩 / 新建 / 视觉事务 / 值缓存）都**必须**同时调用 `bumpParamBlockStructure()`，
- * 否则 memo 不会重算 —— 症状是「块不动」或「松手后块停在旧位置」。当前清单：
- *   - 面板的 `invalidateParamBlockSpec`（每次都 bump）；
- *   - `invalidateParamBlockVisualPreviews`（撤预览时 bump）；
- *   - 拖块提交 / 取消（`paramBlockDrag` 的 finally 与 catch）；
- *   - 伸缩 / 新建的 pointerup；
- *   - `useParamBlockState` 的每一次 `setParamBlockState`。
- * 新增路径漏掉这一条不会报错，只会让画面停住 —— 这是本模块唯一的隐性契约。
+ * The single derivation point of the param-block render spec (PianoRollParamBlockSpec).
+ * Priority order is fixed; every imperative ref writer must call `bumpParamBlockStructure()`.
+ * Design notes: docs/frontend/components/layout/pianoRoll/panel/useParamBlockRenderSpec.md
  */
 import { useLayoutEffect, useMemo, type MutableRefObject } from "react";
 import {

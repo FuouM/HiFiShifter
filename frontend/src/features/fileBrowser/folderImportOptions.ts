@@ -1,17 +1,7 @@
 /**
- * 目录导入选项：类型、默认值与归一化。
- *
- * 【为什么单独成文件】这三个选项被两处消费 —— 导入选项对话框（用户改）与拖放落点
- * （直接执行时读上一次的值），并且要持久化到 `app_config.json`。类型与"缺字段算什么"
- * 集中在这里，两处才不会各自解释。
- *
- * 【为什么 mode 与两个开关是分开的字段】它们回答的是两个正交的问题：
- *   - `mode`：文件**怎么落到轨道上**（首尾相接 / 一条一条 / 叠成 Take）；
- *   - `recursive`：要导入的**文件集合是什么**（只本层 / 含子目录）；
- *   - `createFolderTracks`：落位时**要不要反映目录结构**（仅 `across-tracks` 有效）。
- *
- * 合成一个枚举会让它们变成 2×3 的组合值，而其中一维只对三分之一的取值有效 ——
- * 正是那种半年后没人敢动的枚举。
+ * Folder-import options: types, defaults and normalization.
+ * `mode`, `recursive` and `createFolderTracks` are separate orthogonal fields.
+ * Design notes: docs/frontend/features/fileBrowser/folderImportOptions.md
  */
 
 import type { MessageKey } from "../../i18n/messages";

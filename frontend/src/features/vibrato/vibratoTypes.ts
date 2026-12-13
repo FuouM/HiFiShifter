@@ -1,16 +1,7 @@
 /**
- * 颤音预设的类型定义。
- *
- * 【核心抽象】任何颤音波形都归一化为「单位周期上的采样函数」
- * （`CycleSource`）—— 参数式（形状 + 偏斜）与采样式（手绘折叠出的周期表）
- * 共用同一条下游管线：渲染、包络、应用、拖拽预览都不需要区分二者。
- *
- * 单位约定：
- * - 深度一律以 **cents** 为规范单位存储，落到具体参数时按参数族换算
- *   （见 `vibratoDepth.ts`）。这样同一个预设套到音高、动态、共振峰上
- *   都有可解释的含义。
- * - 速率有「按 Hz」与「按整段周期数」两种模式：前者给固定听感（拖多长
- *   都是同一个音色），后者给固定个数（"这一段打 6 个颤音"）。
+ * Type definitions of vibrato presets.
+ * Every waveform normalizes to a sampling function over a unit cycle (`CycleSource`).
+ * Design notes: docs/frontend/features/vibrato/vibratoTypes.md
  */
 
 /** 参数式波形的形状。`skew` 的含义随形状变化，见 `vibratoCycle.ts`。 */

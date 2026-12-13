@@ -1,27 +1,6 @@
 /**
- * 快捷键设置窗口里的一行：操作名 + 绑定 chip 列表（每个 chip 也是录入触发器）+ 追加按钮。
- *
- * 【为什么单独成文件】`KeybindingsDialog` 原先把这一整块内联在分组地图里
- * （约 100 行 JSX），加上搜索框与分类导航后会逼近 700 行。本组件是纯展示 +
- * 回调，是最自然的切分点：抽出去之后主文件只剩编排。
- *
- * 这里只有"一行长什么样"，不含"哪些行被筛出来" —— 后者在 `keybindingSearch.ts`。
- *
- * 【一个动作可以绑多个键】行内渲染 `bindings` 的**全部** chip：
- * - 左键点某个 chip → 录入进**那个槽位**；
- * - 录入中左键点该 chip → 清空该槽位（多于一个槽位时即删除，只剩一个时设为"无"）；
- * - 右键点某个 chip → 删除该槽位（只剩一个时由调用方改为重置为默认）；
- * - 尾部 `+` → 追加一个槽位并立即录入。
- *
- * 交互刻意只用左右键 + 一个显式的 `+`：这是既有的两种手势（左键录入 / 右键重置）
- * 在多绑定下的自然推广，不需要再引入拖拽或下拉。
- *
- * 【为什么 chip 与 `+` 的尺寸都是固定的】录入时 chip 的文字会从"当前键位"变成
- * "请按键…"，`+` 也会因为不能追加而禁用 —— 若宽度随内容走，整行会在点击的瞬间
- * 左右跳动（用户报告的正是这个"按钮不对齐"）。所以：
- * - chip **固定宽度** + 省略号（完整文本放 `title`，悬停可见）；
- * - `+` 的**位置常驻**（非修饰键动作永远占这一格），只在不能追加时禁用。
- * 于是进入 / 离开录入态、追加 / 删除槽位都不会移动任何已有元素。
+ * One row in the shortcuts settings window: action name + binding chips (each chip is also a record trigger) + add button.
+ * Design notes: docs/frontend/components/layout/keybindings/KeybindingsActionRow.md
  */
 import { Box, Flex } from "@radix-ui/themes";
 import { PlusIcon } from "@radix-ui/react-icons";

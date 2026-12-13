@@ -1,25 +1,7 @@
 /**
- * 颤音曲线生成内核。
- *
- * 【与既有实现的关系】签名与返回形状沿用 `buildVibratoDense`
- * （`{ minF, maxF, dense }`），因此可以直接塞进 `applyDenseToLiveEdit`，
- * 调用方不需要改写入路径。
- *
- * 【本文件修掉的两个缺陷】
- *
- * 1. **速率不再是"整段周期数"**。历史实现里 `t` 是 0..1 的归一化进度，
- *    `sin(2π·f·t)` 中的 `f` 因此是"整段几个周期"—— 同一段颤音拖得越长，
- *    听感越慢（拖 0.2 s 得到 15 Hz，拖 1 s 得到 3 Hz）。这里改成**按秒累积
- *    相位**：
- *    ```
- *    φ[i] = φ[i-1] + 2π · f(t) · framePeriodMs / 1000
- *    ```
- *    必须累积而不能写成 `sin(2π·f(t)·t)` —— 变速率下后者会产生相位跳变，
- *    听感是周期性的"咔哒"。
- *
- * 2. **乘性参数不再用加性调制**。`dyn` / `volume` / `breath_gain` 都是增益，
- *    乘性调制下 `base = 0` 恒为 `0`，静音帧不会被抬起来。判定见
- *    `vibratoDepth.ts`。
+ * Vibrato curve generation kernel.
+ * Phase is accumulated per second; multiplicative parameters use multiplicative modulation.
+ * Design notes: docs/frontend/features/vibrato/vibratoCurve.md
  */
 
 import { sampleCycle, wrap01 } from "./vibratoCycle";

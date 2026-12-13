@@ -1,19 +1,6 @@
 /**
- * 防抖持久化 hook：把高频变化的值延迟写入 `localStorage`。
- *
- * 【主要内容】值变化后延迟 `delayMs` 落盘；期间若值再次变化则重置计时，
- * 只在变更停止后写一次。组件卸载时若仍有未落盘的值，会立即补写。
- *
- * 【作用】`localStorage.setItem` 是**同步**且落盘的 I/O。把它放在依赖
- * `pxPerSec` / `rowHeight` 的 effect 里，会让滚轮缩放的**每一帧**都触发一次
- * 同步磁盘写入，与同帧的 React 渲染、画布重绘挤在一起，表现为明显卡顿。
- * 防抖后，一次连续缩放手势只写一次。
- *
- * 【与其他模块的关系】
- * - 使用者：`components/layout/TimelinePanel`（持久化 `pxPerSec` / `rowHeight`）。
- *   曾随旧时间线滚动容器的删除一度成为死代码，内核化改造后由 TimelinePanel
- *   恢复使用——读取侧（`useTimelineState` 初始化时读这两个键）语义不变：
- *   防抖只推迟写入时机、不改变键名与取值。
+ * Debounced persistence hook: delays high-frequency value changes before writing to `localStorage` (flushes on unmount).
+ * Design notes: docs/frontend/hooks/useDebouncedPersist.md
  */
 
 import { useEffect, useRef } from "react";

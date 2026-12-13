@@ -1,43 +1,7 @@
 /**
- * 折线抽稀（纯函数）
- *
- * 【主要内容】
- * 把一条按时间单调递增的曲线点序列，按**设备像素列**抽稀到肉眼可分辨的密度：
- * 每个物理像素列最多保留 2 个点（该列的 y 最小值与最大值），并携带每个点在
- * **原始序列**中的累积弧长。
- *
- * 【作用（解决什么问题）】
- * 最小缩放下参数编辑器视口 1864 CSS px 覆盖 466 秒，而曲线按 200 点/秒采样
- * （`usePianoRollData.ts` 的 `stride = 1`）：
- *
- * | 量 | 值 |
- * |---|---|
- * | 可见采样点 | ~93,200 |
- * | 物理像素列（dpr 2） | 3,728 |
- * | **每列点数** | **25** |
- *
- * 同列的点渲染在**同一个像素**上，视觉完全冗余，但下游要为每个点付钱：
- * Canvas2D 是逐点 `lineTo`（实测净 30.3 ms/帧），GL 是逐点展开 9 个顶点
- * （实测 213,595 点 → 1,922,315 顶点 → 32 ms/帧）。按列抽稀把成本从
- * **随点数**变成**随像素列**，两条路径同时受益。
- *
- * 【为什么不改成后端降采样（stride > 1）】
- * `selectionEditData.ts` 的零 IPC 快路径要求 `stride === 1`——**编辑**依赖全分辨率
- * 数据。抽稀只能发生在渲染层，取数必须保持全分辨率。
- *
- * 【精度契约（"保持一定的精度"的可验证形式）】
- * 1. **包络**：每列的 y 极值都保留。曲线在同列内折返时，只留首末点会把极值削平，
- *    表现为 pitch 曲线的八度跳变被磨圆。这是抽稀唯一真正会丢信息的地方，故必须保住。
- * 2. **弧长**：`along` 取自**原始**序列。虚线相位按弧长推进（见
- *    `polylineGeometry` 的文件头），若按抽稀后的折线重新累加，弧长变短会让
- *    虚线图案随缩放漂移。
- * 3. **端点**：整条曲线的首末点始终保留，否则曲线两端被截短。
- * 4. **顺序**：结果 x 单调不减，折线不会自交或倒退。
- *
- * 【与其他模块的关系】
- * - 上游：`pianoRoll/kernel/scene/curvePoints` 的投影结果（视口坐标，x 单调不减）。
- * - 下游：`polylineGeometry.buildPolylineVertices`（点 → 三角形）。
- * - 独立性：纯函数，不依赖 DOM / WebGL / React。
+ * Polyline decimation per device-pixel column: at most 2 points (y min and max) per column.
+ * Arc length `along` comes from the original sequence; first/last points are always kept.
+ * Design notes: docs/frontend/components/layout/renderKernel/gl/polylineDecimation.md
  */
 
 import type { PolylinePoint } from "./polylineGeometry";

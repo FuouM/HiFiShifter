@@ -1,16 +1,7 @@
 /**
- * 独立窗口的快捷键执行器。
- *
- * useKeybindings 只在窗口内识别「按了什么」；真正的副作用大多属于主窗口
- * （播放、工程、轨道、导出…）。这里把命令分成三类：
- *
- * 1. 本窗口就能完成的编辑：参数块 / 参数线 / 编辑器本地 Clipboard 事件；
- * 2. 时间轴操作：通过 windowEventBridge 送回 main；
- * 3. 其余动作：同样送回 main 的 handleKeybindingAction，由它按 sourceSurface
- *    路由；这样独立窗口不会拥有一套与主窗口分叉的业务实现。
- *
- * 布局中只有 maximize 在卫星窗口内有意义；toggleFloat / newPanel / dissolve
- * 会把窗体移出本窗口或改变主窗口的布局，明确拒绝并让调用方提示。
+ * Shortcut executor for detached windows.
+ * Only maximize is meaningful in a satellite window; other layout-changing actions are rejected.
+ * Design notes: docs/frontend/features/keybindings/useDetachedKeybindingAction.md
  */
 
 import { useCallback } from "react";

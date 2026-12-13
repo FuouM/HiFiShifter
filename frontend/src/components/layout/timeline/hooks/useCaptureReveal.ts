@@ -1,16 +1,7 @@
 /**
- * 录完之后把视口移到刚录好的区间。
- *
- * 【为什么必须有这一步】Capture 的片段落在**宿主的绝对工程时间**上：用户从 1:23 开始
- * 录，片段就在 1:23，而视口停在 0:00 —— 用户看到的是"时间轴是空的"，于是以为录制失败。
- * 后端把录制区间报出来（`status.span` → store 的 `recordedSpanSec`），这里负责把视口
- * 移过去。这一条单独就能消掉"时间轴没有出现我录的内容"这个观感。
- *
- * 【为什么只缩小不放大】缩放是用户的视图选择。录制区间装不下时才缩小到装得下；装得下
- * 就保持当前缩放，只滚动（并把区间居中）。
- *
- * 【为什么要吃掉初始票据】控件先于时间轴挂载，store 里可能已经有一次"录制完成"的票据。
- * 不吃掉它，打开工程就会莫名其妙地跳一次视口。
+ * After recording, move the viewport to the span just recorded.
+ * Rule: only zoom out when the span does not fit; never zoom in; consume the initial ticket on mount.
+ * Design notes: docs/frontend/components/layout/timeline/hooks/useCaptureReveal.md
  */
 import { useEffect, useRef } from "react";
 import type React from "react";

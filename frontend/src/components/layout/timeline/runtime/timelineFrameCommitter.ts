@@ -1,21 +1,7 @@
 /**
- * 时间线帧提交器。
- *
- * 【主要内容】把一次视口变更（滚动 / 缩放）派发给所有已注册的图层，按固定
- * 顺序、同步执行，并对完全相同的投影做去重。
- *
- * 【作用】此前每个图层各有各的触发方式：clip 体画布与波形订阅视口总线、背景
- * 网格由 `useTimelineState` 手写调用命令式桥接、标尺与播放头直接改 DOM。只要
- * 新增一条视口变更路径而漏掉其中某一个，该图层就会与其它层分叉——而现在只能
- * 靠"每帧对账"在下一帧救回来，表现为一帧错位。
- *
- * 提交器把入口收敛为一个：任何视口变更只管 `commit(axis)`，所有图层同帧、
- * 按序重绘。
- *
- * 【与其他模块的关系】
- * - 生产方：`timelineViewportBus` / `pianoRollViewportBus` 在 emit 时调用。
- * - 消费方：背景网格、clip 体画布、波形面、网格覆盖层等注册为图层。
- * - 依赖：`timelineAxis.ts` 提供的投影与 `axisEquals` 去重。
+ * Timeline frame committer: dispatches one viewport change to all registered layers synchronously, in fixed order, deduplicating identical projections.
+ * Rule: `commit(axis)` is the single entry point for any viewport change.
+ * Design notes: docs/frontend/components/layout/timeline/runtime/timelineFrameCommitter.md
  */
 
 import { axisEquals, type TimelineAxis } from "../../renderKernel/timelineAxis.js";

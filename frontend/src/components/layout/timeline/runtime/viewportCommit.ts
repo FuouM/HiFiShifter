@@ -1,19 +1,7 @@
 /**
- * 视口提交判据（内核 → React）。
- *
- * 【为什么必须单独成模块并可测】标尺的**刻度窗口**由 React 侧
- * `(pxPerSec, scrollLeft)` 生成（`useTimelineState` 的 `tickAxis`），而**屏幕位置**
- * 由内核视口决定（标尺内容层的 transform 与 GL 都按它画）。两者必须是**同一个**
- * 视口对：
- *
- * - 只提交位置、不提交缩放 ⇒ React 拿到"新缩放 + 旧像素位置"。同一像素值在新缩放
- *   下对应的时间完全不同，刻度窗口的锚点因此错位 —— 标尺某段既没有刻度线也没有
- *   文本（用户报告的"缩放时标尺文本闪烁 / 消失"）。
- * - 只提交缩放、不提交位置 ⇒ 同上，方向相反。
- *
- * 因此判据把 `pxPerSec` 与 `scrollLeft` 放在**同一个提交**里：任一发生变化就提交
- * 整对。这样"内核换了缩放 ⇒ React 在同一帧收到成对视口"是**结构性**保证，新增
- * 视口变更路径不可能再漏掉其中一项。
+ * Viewport commit criterion (kernel → React).
+ * Rule: commit `pxPerSec` and `scrollLeft` as one pair whenever either changes.
+ * Design notes: docs/frontend/components/layout/timeline/runtime/viewportCommit.md
  */
 
 /** 可提交的视口对。 */

@@ -1,46 +1,7 @@
 /**
- * 时间轴渲染内核 · 命令式宿主
- *
- * 【主要内容】
- * 把内核各模块装配成一个可运行的宿主：创建 WebGL2 上下文、滚动内核与渲染循环；
- * 绑定 wheel / 中键平移 / 滚动条拖拽 / 键盘输入；在 rAF 内按层序绘制
- * 「网格 → 轨道行分界线 → clip 块面」（一次 draw call）并同步细节层、
- * 播放头、标尺与轨道头；在内容 / 缩放 / 行高变化时重建几何。
- * 波形层经 `viewportLayers` 插槽绘制（`TimelineWaveformSurface` 注册），
- * 命中测试由 `hitAt()` 调用 `kernel/interaction/*` 完成。
- *
- * 【作用】
- * 这是「自绘滚动 + 单 WebGL2」的运行时载体：
- * - 没有任何随原生滚动移动的 DOM **内容**层 → 不需要同帧同步提交，渲染完全由 rAF 调度；
- * - 块面几何以内容坐标常驻 GPU → 滚动帧只更新 `u_viewOrigin`（`repaint`，零重建）；
- * - clip 细节（旋钮 / 徽标 / 标签 / 淡变曲线 / 吸附三角）由 Canvas2D 覆盖层承担，
- *   同样采用「内容坐标 + 窗口平移」策略，滚动在窗口余量内只移动画布、不重绘。
- *
- * 【与其他模块的关系】
- * - 上游：React 外壳（`TimelineKernelView`）提供 DOM 节点与数据镜像；播放头位置
- *   另经 `args.playheadSec` getter 直连面板的视觉插值 ref（镜像滞后一次提交，
- *   见 `readPlayheadSec`）。
- * - 复用：`runtime/timelineAxis`（坐标投影）、`runtime/buildTimelineTicks`（刻度）、
- *   `runtime/timelineCanvasModel`（clip 几何）、`runtime/timelineCanvasStyle`（样式 / 字体）、
- *   `runtime/timelineCanvasRenderer`（细节层绘制）、`runtime/timelineScrollRange`（缩放解析）。
- * - 独立性：纯 TS（无 React）；GL 资源、事件监听与细节画布在 `dispose` 中全部释放。
- *
- * 【两条标脏通道（勿混用）】
- * - `invalidateScene()`：内容 / 缩放 / 主题变化 → 下一帧重建**全部** GPU 几何；
- * - `invalidatePlayhead()`：播放头逐帧移动（60fps）→ **仅重绘**，不碰几何。
- *   播放头若误用前者，等于每帧重传顶点缓冲，会抵消内核存在的意义。
- *
- * 【坐标系约定（评审检查项）】
- * - 块面实例与细节层绘制**都用内容坐标**；前者靠 `u_viewOrigin` uniform 平移，
- *   后者靠画布元素的 `left/top` 平移，两者共用同一个窗口原点，滚动时不会分离。
- * - 标尺播放头位于标尺内容层内（用内容坐标 `left`）；轨道区播放头位于内核视口
- *   容器内（用视口坐标 `translateX`）。混用会导致双重计滚动或粘屏。
- *
- * 【边界：标尺与轨道头保留 DOM】
- * 标尺（含 Tempo Map 行）与左侧轨道头是重交互、低频变化的 DOM 子树，**有意**不搬进
- * canvas（搬进去等于重写 Tempo 旗帜拖拽、内联编辑、右键菜单与电平表）；本宿主只在
- * rAF 内同步它们跟随视口的部分（见 `syncDom`）。轨道区（网格 / clip 波形 / 交互命中）
- * 才由内核自绘。
+ * Timeline render kernel · imperative host: WebGL2 + ScrollKernel + rAF loop, pure TS (no React).
+ * Rule: `invalidateScene()` rebuilds all GPU geometry; the playhead must only use `invalidatePlayhead()`.
+ * Design notes: docs/frontend/components/layout/timeline/kernel/host/timelineKernelHost.md
  */
 
 import { PANEL_REATTACHED_EVENT } from "../../../../dock/useDockSlot";

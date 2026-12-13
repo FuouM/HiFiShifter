@@ -1,21 +1,6 @@
 /**
- * 自动滚屏工具栏按钮：左键开关，右键选择模式（滚动式 / 翻页式）。
- *
- * 【为什么单独一个文件】主工具栏（`ActionBar.tsx`）已经 2000+ 行；本按钮自带两枚
- * 图标、一份菜单与一条"选模式即开启"的策略，塞回去只会让那个文件更难读。
- *
- * 【交互协议】与 `RippleModeButton` 完全同构（左键动作 + 右键菜单），只是这里左键是
- * **开关**而不是"循环" —— 开关与模式是两根正交的轴，把模式塞进左键会毁掉肌肉记忆。
- *
- * 【两枚图标为什么必须是新的】旧图标（`@radix-ui/react-icons` 的
- * `DoubleArrowRightIcon`，两个右向雪佛龙）表达的是"继续向右"这一件事，无法承载
- * "两种跟随语义"。它已随本次改动**彻底弃用**（全仓不再引用）。新的一对在构图上
- * 刻意不同：滚动式 = 一个视口窗口 + 播放头 + 窗内连续位移；翻页式 = 当前页 →
- * 跨页箭头 → 下一页。二者共享 15×15 视框、`currentColor`、圆角端点，与相邻按钮
- * 同族但**一眼可分**。
- *
- * 【为什么把图标挂在菜单项上】用户是在菜单里做"图标 ↔ 模式"这个配对的；在选项旁边
- * 再画一次，选完回看按钮时不需要重新推断。
+ * Auto-scroll toolbar button: left click toggles, right click chooses the mode (scrolling / paging).
+ * Design notes: docs/frontend/components/layout/AutoScrollButton.md
  */
 import { useRef, useState } from "react";
 import { Box } from "@radix-ui/themes";

@@ -1,25 +1,7 @@
 /**
- * 时间轴渲染内核 · wheel 输入归一化
- *
- * 【主要内容】
- * 把 `WheelEvent` 的原始增量归一化为 CSS 像素：
- * - `deltaMode = 0`（DOM_DELTA_PIXEL）原样返回；
- * - `deltaMode = 1`（DOM_DELTA_LINE）按行高换算；
- * - `deltaMode = 2`（DOM_DELTA_PAGE）按视口高度换算。
- * 另提供 `readWheelPixels()` 一次性取出水平 / 竖直两轴。
- *
- * 【作用】
- * 自绘滚动不再有浏览器的默认滚动行为兜底，滚轮增量必须由内核自己解释。
- * 部分浏览器（如 Firefox）对鼠标滚轮派发 `deltaMode = 1` 的事件：不换算会让
- * 「滚一格」在时间轴上只移动几个像素（或反之过冲），与触摸板手感差异巨大。
- * 归一化后所有输入源产出同一量纲（CSS px），`ScrollKernel` 无需关心来源。
- *
- * 【与其他模块的关系】
- * - 上游：输入层（宿主视图的 wheel 监听）在事件回调内调用；
- * - 下游：归一化结果交给 `ScrollKernel.setScrollLeft` / `setScrollTop` / `setZoom`
- *   （缩放路径只需竖直增量乘以缩放因子，同样以本模块输出为基准）。
- * - 独立性：纯函数，不依赖 DOM 类型与 React；`WheelEvent` 仅以结构化最小字段接收，
- *   便于单测直接传字面量。
+ * Timeline render kernel · wheel input normalization to CSS pixels.
+ * Rule: line mode scales by line height, page mode by viewport height, pixel mode passes through.
+ * Design notes: docs/frontend/components/layout/timeline/kernel/input/normalizeWheel.md
  */
 
 import { WHEEL_LINE_HEIGHT_PX } from "../../../../../utils/pinchGesture";

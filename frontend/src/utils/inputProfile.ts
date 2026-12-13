@@ -1,28 +1,7 @@
 /**
- * 指针设备的**能力剖面**：把"设备之间的差异"收成一张数据表。
- *
- * 【为什么是数据表而不是 if 分支】
- * 每引入一种设备就在手势代码里加一个 `if (isPen) … else if (isTouch) …`，会让
- * 每个交互面各自长出一套判断，且必然漏掉几处（现状正是如此：`penInput.ts` 的
- * 判定只接进了 6 个调用点）。这里把差异写成常量，交互面统一问"这个设备是什么
- * 剖面"，于是新增设备 = 新增一行，而不是新增一批分支。
- *
- * 【它和 `penInput.ts` 的分工】
- * - `penInput.ts`：**判定**一次事件属于哪类设备（纯布尔 / 归类），无状态。
- * - 本文件：**描述**这类设备有哪些能力、容差该放多大、有没有另一只手可用。
- *   前者是输入，后者是策略。
- *
- * 【与 `fineAxisDrag.ts` 的关系】
- * 本文件只产出"倍率"（`dragGain` 等），不自己做位移缩放 —— 缩放必须由调用方
- * **乘在增量上**（见 `fineAxisDrag.ts` 头部：只按增量缩放，绝不重算累计量）。
- * 本文件是那条规则的**数据来源**，不是它的替代品。
- *
- * 【设计约束】
- * 1. **mouse 剖面必须与引入本文件之前的行为逐字节一致**：所有 scale 为 1、
- *    threshold 为原值。这是零回归的保证，也由单测钉住。
- * 2. **未知设备按鼠标对待**（沿用 `penInput.ts:28-30` 的宽松回退）：合成事件与
- *    测试桩不能因为本文件被意外拦截。
- * 3. 纯数据 + 纯查询，不接触 DOM / React，可在 node 环境完整单测。
+ * Capability profile of pointer devices as a data table (mouse / pen / touch) giving multipliers, tolerances and second-hand availability.
+ * Mouse profile must stay identical to pre-profile behaviour; unknown devices are treated as mouse.
+ * Design notes: docs/frontend/utils/inputProfile.md
  */
 
 import { pointerKindOf, type PointerKind } from "./penInput";

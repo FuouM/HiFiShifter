@@ -1,23 +1,7 @@
 /**
- * 菜单的**滚动作用域**：两条 sticky 提示行 + 一层内容容器 + 自动滚动控制器。
- *
- * 【为什么菜单不用滚动条】菜单是瞬态表面，滚动条是常驻机械装置。它还偷宽度
- * （原生条 10px）：出现时内容右缘整体左移，右对齐的快捷键列立刻不在同一列。
- * 而它给出的语义只是"能滚"，不说"这个方向还有几项"。
- *
- * 替代品是两条**渐变 + 三角**的提示行：内容在边缘溶进菜单底色（这是"下面还有"
- * 的语法），中间一支小箭头（这是"可以滚"的语法）。悬停慢滚、点击翻页、长按快滚。
- *
- * 【为什么提示行是 `position: sticky`】它必须钉在滚动视口边缘又不随内容移动。
- * 做成"壳 + 内部视口 + 兄弟提示行"要给**每个**菜单表面加一层结构，还会多出一条
- * "内容变化 → 提示行重算"的链路；sticky 只需两个 0 高元素，实测零布局代价
- * （`scrollHeight` 574 → 574）、精确钉边、伪元素命中有效。
- *
- * 【为什么壳的 `padding` 搬到了内容层】sticky 的约束盒是父元素的**内容盒**：
- * 壳若留 4px 内边距，提示行会跟着内缩 4px，边缘露出一条没被渐变的空白。
- *
- * 【为什么可见性写在提示行自己身上】子面板是父壳的 DOM 后代。把状态写到祖先壳上
- * 会让"父菜单在滚"把"子面板的提示行"一起点亮 —— 两层的提示行不该联动。
+ * Menu scroll scope: two sticky hint rows + a content container + an auto-scroll controller.
+ * Menus have no scrollbar; the shell's padding lives on the content layer.
+ * Design notes: docs/frontend/ui/MenuScrollScope.md
  */
 import { useCallback, useLayoutEffect, useRef } from "react";
 import type { ReactNode } from "react";

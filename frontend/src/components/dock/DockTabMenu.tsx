@@ -1,17 +1,6 @@
 /*
- * 标签右键菜单。
- *
- * 【收编自手写壳】本菜单曾是 `AppContextMenu` 之外的第二套手写实现，卡点是
- * 菜单第一行的**重命名输入框**（自带 Enter/blur 提交、Esc 退回菜单的模式机）。
- * `AppContextMenu` 增加 `header` 槽并把 keydown 监听挪到冒泡阶段后，输入框可以
- * 优先于菜单的全局处理吃到按键，卡点消除 —— 条目、贡献项、危险项全部走壳。
- *
- * 【它是贡献点的第一个生产用例】第三方 / 内置面板可以往这里加自己的标签菜单项
- * （见 `features/dock/contributions.ts` 的 `registerPanelTabMenuItem`）——
- * 此前面板注册了却只能在 Window 菜单里被找到。
- *
- * 【重命名模式的行为】点「重命名」后整份菜单变成输入框（items 清空、只留
- * header）：Enter 或失焦提交、Esc 退回条目列表、点外面提交 —— 与收编前一致。
+ * Tab context menu, built on the shared `AppContextMenu` shell; first production user of the tab-menu contribution point.
+ * Design notes: docs/frontend/components/dock/DockTabMenu.md
  */
 
 import { useEffect, useRef, useState } from "react";

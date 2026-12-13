@@ -1,25 +1,7 @@
 /**
- * 滚轮调值的帧合并提交。
- *
- * 【为什么能力层必须内建它】`AppSelect` / `AppNumberField` / `AppSlider` 把"滚轮调值"
- * 变成了所有控件的默认能力 —— 但没有问过"这个控件的变更代价是多少"。
- *
- * 代价可以很大：`吸附/网格设置` 的「网格间距」下拉的 `onValueChange` 会 dispatch 一个
- * **同步 Tauri 命令**（`set_project_timeline_settings`），而该命令会全量重建节拍器响点表
- * （最多 200 万项 + 稳定排序），带 Tempo Map 时还会整份克隆时间轴并压一条撤销记录。
- * 同步命令跑在 **UI 线程**上（Tauri 2.10：只有 `async fn` 才进线程池），于是
- * **一次滚轮手势 = 每格一次 UI 线程阻塞**，累计到约 5s 消息泵饥饿，Windows 就判定
- * "未响应"。实测可复现。
- *
- * 旧实现里这个下拉**根本没有 `onWheel`** —— 是能力层把它接上的，也就把这条路径从
- * 不可达变成了默认可达。所以节流不能靠调用方自觉，必须由能力层承担。
- *
- * 【做法】每帧最多提交一次，且手势内**累积步进**：连续 N 格只产生 1 次提交，值一次走
- * 到位。累积值放在 ref 里而**不进 state** —— 显示值始终来自外部真值，因此后端拒绝时
- * 不会出现"界面显示 A、工程实际是 B"的分裂。
- *
- * 与 `ActionBar` 的 BPM 字段同源（`utils/commitOncePerFrame.ts` + 手势累加器），
- * 只是收进能力层后所有控件都自动获得。
+ * Frame-coalesced commit for wheel value changes: at most one commit per frame, with steps accumulated within a gesture.
+ * Built into the capability layer so costly commits (e.g. synchronous Tauri commands) cannot be forgotten.
+ * Design notes: docs/frontend/ui/useFrameCommit.md
  */
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 

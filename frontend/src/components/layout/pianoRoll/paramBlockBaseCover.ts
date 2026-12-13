@@ -1,16 +1,7 @@
 /**
- * 参数块 base cover · 源域裁剪
- *
- * 【职责】把一个 baseCover 裁剪到“当前 run / fragment 实际拥有的源域成员”。
- *
- * 【为什么必须裁剪】baseCover 表达“我替代了哪一段基块”。多 run 的 Loop 块在
- * 合成时会把同一份父 baseCover 复制给每个 run；若不裁剪，只编辑第 2 个 run 也会
- * 抑制第 1 / 3 个 run 下的基块，画面上出现无缘无故的空白。
- *
- * 【规则】
- * - 只保留与成员同 clip / take / cycle 且有源域交集的 span；
- * - `full:true` 仅当原 cover 是 full **且**每个 cover span 都被成员完整覆盖；
- *   任何裁剪都会降为 `full:false`，避免“半个基块仍宣称整块被替代”。
+ * Param block base cover: clipping a baseCover to the source-domain members a run / fragment actually owns.
+ * Any clipping downgrades `full` to false.
+ * Design notes: docs/frontend/components/layout/pianoRoll/paramBlockBaseCover.md
  */
 import type { BaseCover, TakeSpan } from "./paramBlockTypes";
 

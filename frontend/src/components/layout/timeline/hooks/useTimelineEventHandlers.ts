@@ -1,25 +1,7 @@
 /**
- * useTimelineEventHandlers — 全局自定义事件监听
- *
- * 从 TimelinePanel.tsx 拆分而来，负责：
- * - hifi:timelineEditOp（时间轴编辑操作唯一入口：copy/cut/paste/pasteTracks/
- *   split/delete/normalize/group/ungroup/cycleTake/selectAll/deselect ——
- *   由全局路由 focusRouting.resolveEditOpRoute 按活动编辑表面定向派发，
- *   事件名即契约，消费者不再自行判断焦点）
- * - hifi:nudgePlayhead（播放头微移）
- * - hifi:selectAdjacentTrack（上/下切换当前轨道；换轨只改轨道焦点，不带
- *   `applySelectedClip` 恢复后端记住的 clip 选中，见该监听内的说明）
- * - hifi:zoomTimelineFocus（聚焦缩放）
- * - context menu dismiss（pointerdown 外部关闭）
- * - hifi:focusCursor（滚动到播放头中心；粘贴后的聚焦由
- *   pendingPlayheadRevealSec + TimelinePanel useLayoutEffect 驱动）
- *
- * 【视口来源必须模式无关】
- * 本模块的缩放与聚焦都要「读当前视口 + 写横向滚动」。渲染内核模式下旧滚动容器
- * 不挂载（`scrollRef.current === null`），因此统一经 `TimelineViewportAccess`：
- * 读走 `getScrollLeft/getViewportWidth`，写走 `setScrollLeft`（两种模式通用）；
- * 只有「缩放落地」需要区分模式（旧模式必须先提交 React state 重排内容宽度，
- * 内核模式可一次原子提交）。
+ * useTimelineEventHandlers: global custom event listeners for the timeline panel.
+ * Rule: the viewport source must be mode-agnostic; go through `TimelineViewportAccess`.
+ * Design notes: docs/frontend/components/layout/timeline/hooks/useTimelineEventHandlers.md
  */
 import { useEffect } from "react";
 import { flushSync } from "react-dom";

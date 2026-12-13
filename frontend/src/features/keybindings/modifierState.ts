@@ -1,24 +1,7 @@
 /**
- * 虚拟修饰键：把"按住修饰键"这件事从键盘搬到屏幕上。
- *
- * 【为什么必须有它】全仓有 29 条纯修饰键动作（`modifier.*`）与 160 处修饰键读取。
- * 它们在桌面上的表达是"按住 Ctrl 再拖"，而触摸屏上**没有第二个输入通道**可以按住。
- * 没有等价物意味着：slip 编辑、复制拖动、范围选择、不吸附、精细调整这五类操作在
- * 移动端**完全不可达** —— 不是"难用"，是"不存在"。
- *
- * 【为什么是 store 而不是 React state】读取点大量在事件处理器与手势代码里（不是组件
- * 渲染路径），它们需要**同步**读。`useSyncExternalStore` 只用在需要重渲染的
- * `ModifierRail` 上。
- *
- * 【为什么分成"一次性"与"锁定"两态】两者都是真实需求：
- * - **一次性**（点一下 = 下一次手势生效，随后自动复位）：与物理修饰键的语义一致，
- *   不会在用户忘记关掉时把后续所有拖动都变成 slip 编辑；
- * - **锁定**（长按 = 一直生效，再点取消）：连续做十次范围选择时，每次都要先点一下
- *   是灾难。
- *
- * 【为什么按 `ActionId` 索引而不是 ctrl/shift/alt】修饰键的**物理身份**与**语义**在
- * 本仓早已解耦：`modifier.clipSlipEdit` 默认绑 Ctrl，但用户可以把它改绑到 Alt。
- * 若这里按 `ctrl` 索引，用户在设置里改键之后屏幕上的芯片就会指错动作。
+ * Virtual modifier keys: hold-modifier on screen instead of on the keyboard.
+ * Module store keyed by `ActionId`, with one-shot and locked states.
+ * Design notes: docs/frontend/features/keybindings/modifierState.md
  */
 
 import type { ActionId } from "./types";

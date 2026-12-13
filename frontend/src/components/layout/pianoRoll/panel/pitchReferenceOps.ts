@@ -1,15 +1,7 @@
 /**
- * 参考音高、颤音提取与 MIDI 导出：几条"把当前编辑结果交出去"的命令。
- *
- * 【为什么单独成文件】它们的共同点是**读一大片当前状态、产出一样东西**（一条参考
- * 曲线 / 一个预设 / 一个 MIDI 文件），而不是改状态或摆布局。与 `editOperations` 的
- * 区别是：那边写参数帧，这边只读。
- *
- * 【依赖怎么拿】捕获值由模型打包传入（`Pick<ModelDeps, …>`，AST 扫描得出），
- * 函数体原样搬过来。
- *
- * 【返回值为什么必须显式标注】模型类型与本文件的入参类型之间不能成环，否则
- * TS 会把整条链退化成 `any`（详见 `modelDeps.ts`）。标注返回值即切断环。
+ * Reference pitch, vibrato extraction and MIDI export: commands that hand the current edit result out.
+ * Read-only counterpart of `editOperations`; return types must be annotated explicitly.
+ * Design notes: docs/frontend/components/layout/pianoRoll/panel/pitchReferenceOps.md
  */
 import {
     persistUiSettings,

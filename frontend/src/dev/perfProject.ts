@@ -1,30 +1,6 @@
 /**
- * dev-only：一键生成大规模「性能工程」，供真机 Profile 时间线缩放/平移。
- *
- * 【主要内容】
- * - `buildPerfTimeline()`：按给定规模合成一份后端 `TimelineState` 快照
- *   （若干轨道 × 每轨若干 clip，等长、首尾相接）；
- * - `installSyntheticPeakSource()`：把 `waveformMipmapStore` 对 `hs-perf://`
- *   前缀的取数短路到合成 peaks，掐断指向后端的 IPC；
- * - `generatePerfProject()`：dispatch `applyTimelinePayload` 落地并返回规模摘要。
- *
- * 【作用】真机 Performance 录制需要「10 轨 / 400 clip / 全览缩放」这种规模，
- * 而手工导入 400 个音频文件不现实；且在没有真实音频文件时，mipmap store 会
- * 把假路径当作"尚未就绪"、按 3 秒冷却反复重试 IPC。本模块用合成 peaks 让
- * **波形开销与真实数据一致**（峰值密度与切片公式与
- * `waveformMipmapStore.getBestSliceView()` 逐字一致），Profile 结果才可信。
- *
- * 【与其他模块的关系】
- * - 上游：`main.tsx` 在 `import.meta.env.DEV` 下动态 import，生产构建不打包。
- * - 横向：`features/session/sessionSlice.applyTimelinePayload`（唯一写入口）、
- *   `utils/waveformMipmapStore`（运行时猴补丁短路）、
- *   `waveform/perfFixtures.createSyntheticPeakSource`（合成数据源）。
- * - 消费方：无生产消费方。仅经 `window.__hsPerf` 或 `?perf=N` 触发。
- *
- * 【重要约束】生成的工程是**只读观测态**：后端并不认识这些 clip / track，
- * 任何触发 remote thunk 的操作（点选、拖动、Ctrl+Z、播放、录音、fetchTimeline…）
- * 都会用后端快照整体覆写 `state.clips`，把性能工程抹掉。
- * **测量期间只做滚动与缩放，不要编辑。**
+ * dev-only: generates a large synthetic "perf project" for profiling timeline zoom/pan; the result is a read-only observation state — do not edit while measuring.
+ * Design notes: docs/frontend/dev/perfProject.md
  */
 
 import { store } from "../app/store";

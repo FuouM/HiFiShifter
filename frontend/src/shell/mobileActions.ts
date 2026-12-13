@@ -1,26 +1,6 @@
 /**
- * 移动端抽屉的条目来源。
- *
- * 【为什么不抄一份 `MenuBar` 的菜单定义】`MenuBar` 有 700+ 行手写菜单树，每一项都
- * 带着自己的 onClick、禁用条件与图标。再抄一份给移动端，意味着**每个新功能都要在
- * 两个地方登记**，而漏掉的那一处只会表现为"手机上找不到这个功能"—— 没有任何报错。
- *
- * 这里改从 `ACTION_META` 生成：它是全仓**唯一**的动作注册表（135 条），快捷键、
- * 设置页、菜单栏的快捷键提示全都读它。移动端读同一份，于是"新增动作"这件事只需要
- * 加一条 `ACTION_META` 记录。
- *
- * 【为什么按 `group` 分段】`ACTION_META.group` 本来就是"按使用场景分组"（播放 / 模式 /
- * 编辑 / 片段 / 工程…），与设置页的分组一致。移动端抽屉直接复用这个分组，用户在两处
- * 看到的是同一个心智模型。
- *
- * 【为什么要有排除表】有些动作在移动端**结构上做不到**，而不是"暂时没接"：
- * 从 VocalShifter 剪贴板粘贴（移动端还没有系统剪贴板通道）、把键盘交给宿主
- * （没有宿主）。把它们摆出来，用户点下去只会得到一个失败或一条静默 no-op ——
- * 本仓明令禁止的形状。
- *
- * 【为什么"从任意路径导入"不在排除表里了】它此前被排除的理由是"移动端没有可浏览
- * 的目录树"。现在导入走系统选择器（SAF），选中的文件被收编进工作区，路径对下游
- * 完全有效 —— 继续排除等于把已经能用的功能藏起来。
+ * Item source of the mobile drawer: generated from `ACTION_META` (the single action registry), grouped by `group`, with an explicit structural exclusion list.
+ * Design notes: docs/frontend/shell/mobileActions.md
  */
 
 import { ACTION_META } from "../features/keybindings/defaultKeybindings";

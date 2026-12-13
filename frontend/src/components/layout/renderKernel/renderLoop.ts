@@ -1,36 +1,7 @@
 /**
- * 时间轴渲染内核 · 渲染循环（脏标记 + rAF）
- *
- * 【主要内容】
- * 提供 `invalidate()` 标脏 + rAF 合并的绘制调度：同一帧内多次标脏只触发一次
- * `draw()`；无标脏时不调度任何帧（空闲零 CPU）。
- *
- * 【作用】
- * 自绘滚动取代原生 scroller 后，渲染不再由「滚动事件必须同帧提交」约束——
- * 没有随原生滚动移动的 DOM 内容层需要对齐，绘制可以完全交给 rAF 调度。
- * 本模块把这个调度收敛成唯一入口：所有会改变画面的操作只需 `invalidate()`，
- * 由循环负责合并与执行。
- *
- * 【唯一例外：`flush()`】面板的输入路径若在事件任务里**同步**写了 DOM / Canvas2D
- * （参数编辑器的缩放落地、值域滚动条等），就把那次绘制改为 `flush()`——否则同一份
- * 视口会被两套图层分两帧呈现（用户报告"参数线 / 原始音高线 / 播放头迟缓几帧"）。
- * 见 `flush` 的说明。
- *
- * 【与其他模块的关系】
- * - 上游：`scrollKernel.subscribe`（滚动 / 缩放）、交互 controller（手势预览）、
- *   内容变更（Redux 提交后的场景重建）都会调用 `invalidate()`；需要同任务提交的
- *   输入路径调用 `flush()`。
- * - 下游：`draw` 回调由宿主视图提供，内部按层序提交各 program 的绘制。
- * - 独立性：不依赖 DOM（rAF 通过参数注入，测试可传同步实现）。
- *
- * 【设计约束】
- * 1. **按需调度**：`start()` 本身不绘制，也不常驻 rAF——只有标脏才调度。
- *    播放头等逐帧动画由调用方每帧标脏自然形成连续绘制，不需要循环自身常驻。
- * 2. `draw()` 在 `dirty = false` **之后**执行：回调内再次 `invalidate()`
- *    （例如绘制过程中发现新的变更）会正确调度下一帧，而不是被本次清理吞掉。
- *    `flush()` 保持同一顺序，因此绘制内的标脏同样不会被吞掉。
- * 3. `stop()` 取消未执行的帧并清空脏标记；停止后 `invalidate()` / `flush()`
- *   都不再绘制（防止卸载后仍持有回调）。
+ * Timeline render kernel: dirty-flag + rAF render loop (`invalidate()` coalesces, `flush()` draws synchronously).
+ * Idle costs zero CPU; `draw()` runs after `dirty = false`.
+ * Design notes: docs/frontend/components/layout/renderKernel/renderLoop.md
  */
 
 /** 渲染循环构造参数。 */

@@ -1,27 +1,7 @@
 /**
- * Clip 体画布的稀疏渲染模型。
- *
- * 【主要内容】把窗口内可见的 clip 元数据转换为画布绘制所需的像素几何
- * （`TimelineCanvasClipModel[]`），并判定哪些 clip 需要额外的 DOM 覆盖层。
- * 同时产出**可选**的 per-clip 细节（静音区段 / lane 分界线 / MIDI 音高折线与
- * 回绕标记）——它们的像素投影必须与 clip 几何同源，故一并在此完成。
- *
- * 【作用】clip **本体**由 canvas 绘制（数量多、重绘频繁），只有选中/悬停/
- * 重命名/重叠的 clip 才额外渲染 DOM 覆盖层以获得交互手柄。本文件负责这条
- * 分工的判定与几何产出。
- *
- * 【与其他模块的关系】（已按"渲染内核唯一路径"改造更新）
- * - 上游：`timeline/kernel/host/timelineKernelHost` 在构建帧时调用
- *   `buildSparseClipRenderModel()`，把 `drawClips` 交给
- *   `kernel/scene/clipInstances` 转成 GL 实例。
- *   旧消费者 `TimelineCanvasViewport`（绘制）与 `TrackLane`（决定 DOM 覆盖层）
- *   **已随旧渲染路径删除**；`overlayClipIdsByTrackId` 因此**无生产消费者**，仅基准脚本
- *   仍在读取（内核模式下不再有 DOM 覆盖层这一层分工）。
- *   同一改造删除了 `components/waveform/MidiPitchTrackCanvas.tsx`——MIDI 音高
- *   折线一度因此丢失，其纯数学现落在 `runtime/midiPitchCurve.ts`，由本文件投影、
- *   由 `runtime/timelineCanvasRenderer` 落笔。
- * - 横向：所有时间↔像素换算一律走 `timelineAxis.ts`，本文件不得自行
- *   执行 `sec * pxPerSec`，否则会与波形、网格产生错位。
+ * Sparse render model for the Clip body canvas: visible clip metadata → pixel geometry (`TimelineCanvasClipModel[]`).
+ * Rule: every time↔pixel conversion goes through `timelineAxis.ts`; never do `sec * pxPerSec` here.
+ * Design notes: docs/frontend/components/layout/timeline/runtime/timelineCanvasModel.md
  */
 
 import { clipItemGain } from "../clipGain";

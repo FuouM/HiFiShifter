@@ -1,22 +1,7 @@
 /**
- * 颤音试听播放器。
- *
- * 【为什么不用钢琴卷帘的 `PianoKeySound`】它的 API 是为琴键设计的：
- * `osc.frequency.value` 是静态的，塞不进一条随时间变化的音高曲线；`activeOscillators`
- * 以 `midiNote` 为键、`play` 对同一键直接 `return`，生命周期是"按住即响、松手才停"。
- * 试听要的是"一次调度、自动结束、可被下一次播放打断"——硬扩展会破坏那两条语义。
- * 因此这里**新建播放器、照抄它的音色配方**（triangle + lowpass + 压缩器 + 起音 ramp），
- * 听感与琴键一致 —— 正是"像钢琴卷帘的 MIDI 声"的要求。
- *
- * 【三条不变量】照抄 `features/fileBrowser/audioPreview.ts` 头部注释（那是本仓库
- * 音频单例的最好先例，注释明说"每次改动都要守住"）：
- *
- * 1. **任何 `osc.start()` 之前必须先停掉上一路**。`play()` 里虽无 `await`，但
- *    "连点两下"仍会让第二次播放与第一次叠在一起 —— 旧的必须原地放弃。否则会留下
- *    "还在响却已无人登记"的孤儿：`stop()` 停不掉它，用户听到的是两路叠加。
- * 2. **所有已 start 的源都必须登记**，`stop()` 逐个停，杜绝孤儿。
- * 3. **失败必须收敛**：`AudioContext` 不存在（jsdom 测试、无声卡）时返回 `false`
- *    静默退出，不把异常抛给调用方 —— 试听是锦上添花，不能因为它报错。
+ * Vibrato audition player.
+ * Stop the previous voice before any `osc.start()`; register every started source; fail quietly.
+ * Design notes: docs/frontend/features/vibrato/vibratoAudition.md
  */
 
 import type {

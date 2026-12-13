@@ -1,27 +1,7 @@
 /**
- * 跨窗口状态桥 —— 让"被拆到独立窗口的面板"与主窗口共享同一份状态。
- *
- * ## 为什么需要它
- *
- * 一个 webview 就是一个 JS 上下文：模块级单例（Redux store、面板渲染器注册表、
- * 面板宿主表）在第二个窗口里都是**另一份**。面板因此只能在两处之一渲染：要么在
- * 主窗口（停靠或进程内浮动），要么在独立窗口 —— 绝不会同时在两处。这条性质让设计
- * 大幅简化：**副作用（IPC / 后端调用）永远由面板所在的那个窗口执行**，不存在两边
- * 各跑一次的问题；需要跨窗口共享的只有**状态**。
- *
- * ## 设计
- *
- * - 主窗口是**权威**：它持有真实 store，负责快照；
- * - 卫星窗口用自己的 store（同一套 reducer）启动，先取一次快照，此后靠**动作复制**
- *   保持一致：两边都把自己派发的动作广播出去，收到的一律以 `meta.hsRemote` 标记
- *   应用，中间件据此不再回传（防止回环）。
- * - 广播按动画帧合并：一次帧内的多个动作打包成一个数组发出，避免高频路径（播放
- *   轮询）把 IPC 打满。
- * - 不可序列化的动作**跳过广播**（只在本地生效）：宁可让另一侧短暂落后，也不能
- *   让桥抛错把派发路径打断。
- *
- * 特殊说明：快照与广播走宿主事件适配。独立app仍使用Tauri事件，插件使用实例消息。
- * （单元测试、纯浏览器预览）下所有入口都退化为空操作。
+ * Cross-window state bridge: a detached panel shares state with the main window.
+ * Main window is authoritative; actions are replicated, tagged `meta.hsRemote` to prevent loops.
+ * Design notes: docs/frontend/features/dock/detachBridge.md
  */
 
 import type { Middleware, UnknownAction } from "@reduxjs/toolkit";

@@ -1,18 +1,7 @@
 /**
- * 工具栏的**绘制工具族** split button 与模式菜单。
- *
- * 绘制族包含自由手绘 / 直线 / 颤音三种工具。按钮显示绘制族记住的当前工具，
- * 右下角小三角表示“族内还有别的模式”；右键（或长按）打开菜单切换。菜单里还
- * 挂着颤音预设的子面板（`AppSubMenu`）与“打开预设管理”入口。
- *
- * 【为什么单独成文件】它是工具栏里**带弹出层**的按钮：按钮、锚点外壳、菜单、
- * 子面板四层结构混在工具栏的行内布局里时，横向伸缩（`minWidth: 0`、
- * `hideAt` 让位）与弹出层定位的因果关系读不出来。拆出来后，“按钮怎么排”与
- * “菜单里有什么”各自成立。
- *
- * 【锚点外壳】菜单本体挂到 `document.body`（见 `AppAnchoredMenu`），这里的
- * `Box` 只负责提供“菜单该贴在哪”的矩形，因此它必须始终挂载——不能跟着
- * 工具栏层级一起隐藏。
+ * Toolbar split button for the draw tool family (freehand / line / vibrato) with its mode menu.
+ * The anchor shell must always stay mounted.
+ * Design notes: docs/frontend/components/layout/pianoRoll/panel/DrawToolMenu.md
  */
 import { Box, ScrollArea } from "@radix-ui/themes";
 import { CheckIcon, Pencil1Icon } from "@radix-ui/react-icons";

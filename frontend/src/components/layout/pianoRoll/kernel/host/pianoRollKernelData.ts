@@ -1,27 +1,7 @@
 /**
- * 参数编辑器内核 · 宿主数据镜像
- *
- * 【主要内容】
- * 声明宿主每帧需要从 React 侧读取的数据形状：工程时长、当前参数的**值域视口**
- * （`min` / `max` / `span`），以及阶段 2 GL 场景层所需的网格几何输入（含钢琴背景
- * 的黑键行背景带与音阶高亮）。
- *
- * 【作用】
- * 宿主是长生命周期的命令式运行时对象，若直接持有 React state 或 Redux store，
- * 数据更新会迫使宿主重建（丢失滚动位置与手势状态）。数据镜像把「回调用什么」
- * 与「React 何时重渲染」解耦：面板每次 render 更新镜像字段，宿主在帧提交时现读。
- *
- * 【为什么值域只有 min/max/span 而没有 center】
- * `center` 的真值是内核的像素 `scrollTop`（唯一事实源）。若镜像里再放一份
- * `center`，就出现两个真值源，滚动条拖拽与面板写入会互相覆盖。这里只提供换算
- * 参数（值域边界与跨度），`center` 一律经 `verticalValueScroll` 双向换算得出。
- * 注意 `grid.view` 里的 `center` 是**另一个东西**：它描述值域视口中心，由面板
- * 在自己的 ref 里持有（与竖向滚动条位置同源），不是内核的像素真值。
- *
- * 【与其他模块的关系】
- * - 上游：`PianoRollPanel` 构造镜像对象并每次 render 更新其字段。
- * - 下游：`pianoRollKernelHost` 在帧提交、值域换算与 GL 几何构建时读取。
- * - 独立性：纯类型 + 无逻辑，不依赖 DOM / React。
+ * Parameter-editor kernel: data mirror the host reads from React side each frame.
+ * Value range is only min/max/span; `center` has a single truth source (pixel scrollTop).
+ * Design notes: docs/frontend/components/layout/pianoRoll/kernel/host/pianoRollKernelData.md
  */
 
 /** 值域边界与跨度（与 `verticalValueScroll` 的入参同形）。 */

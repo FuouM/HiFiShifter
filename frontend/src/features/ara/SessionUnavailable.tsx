@@ -1,23 +1,7 @@
 /**
- * 插件会话不可用 —— 整页提示。
- *
- * 【为什么需要一整页，而不是状态栏里一个片】
- * 会话在**启动前**就已经是终态时（宿主从未把本插件接入 ARA），界面此前会正常挂载，
- * 然后每一批初始化命令同时失败：实测 Cubase 上那一秒里有 15 条 `Invoke failed` 进日志，
- * 用户看到的是一个空时间线加状态栏里一闪而过的错误 —— 既不知道发生了什么，也不知道
- * 下一步该做什么。
- *
- * 这里在挂载 App **之前**做一次探活（见 `mount.tsx`），终态就直接渲染本页：一条能懂的
- * 说明 + 一个可执行的下一步（打开日志目录）。副作用是那 15 条日志收敛成 1 条。
- *
- * 【为什么按协议码分支，不解析错误文本】与 `pluginHost.ts` / `sessionGate.ts` 同一纪律。
- * 码是协议承诺（只增不改），文本只做展示。旧后端不带码时退回"会话已结束"那条通用说明
- * —— 它对"真的关闭了"是准确的。
- *
- * 【为什么用 `AppButton` 与原生 `<span>` 而不是 Radix 的 `Button`/`Text`】
- * `src/ui/araConformanceGates.test.ts` 与 `src/ui/typography.test.ts` 是两道棘轮门禁：
- * 直用 Radix 表单原语的文件数有上限，`<Text>` 在 `src/ui` 之外一律禁止。排版走
- * `hs-type-*` 角色类（与 `HostAudioNotice` 同一套）。
+ * Plugin session unavailable: full-page notice.
+ * Branch on protocol code, never on error text.
+ * Design notes: docs/frontend/features/ara/SessionUnavailable.md
  */
 import { Flex } from "@radix-ui/themes";
 import { useState, useSyncExternalStore } from "react";

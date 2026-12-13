@@ -1,20 +1,7 @@
 /*
- * 记事本编辑区字号的滚轮缩放（Ctrl/⌘ + 滚轮）。
- *
- * 【为什么单独成文件】滚轮手势里唯一需要判断的是"这一步让字号变成多少"，而它
- * 有三个边界情形（向上到顶、向下到底、本次事件不产生缩放步），每个都对应一次
- * "要不要写设置 + 要不要落盘"。把它从面板组件里提出来就能直接测这些边界 ——
- * 面板要挂 TipTap 才能渲染，边界情形在那种测试里几乎不会被覆盖。
- *
- * 【为什么复用内核的滚轮判定】"Ctrl+滚轮 = 缩放"在本仓库已有实现（时间轴 /
- * 钢琴卷帘的画布缩放），而它踩过的两个坑在这里一模一样：
- *   - `deltaY < 0 ? 放大 : 缩小` 会把 `deltaY === 0`（纯横向手势、纵向噪声归零）
- *     判成缩小；
- *   - 没有幅度门限时，precision touchpad 的小幅变号增量会让方向逐事件翻转，
- *     表现为"剧烈抖动"而不是缩放。
- * 因此这里**不自己发明判定**：方向由内核的 `resolveWheelZoomStep`（主轴 + 死区
- * 累积）给出，本模块只把它的方向换算成字号，并按 `stepPolicy` 的 `pixels` 单位
- * 走一格（与设置对话框里的输入框、方向键同一份步长语义）。
+ * Wheel zoom (Ctrl/⌘ + wheel) of the notebook editor font size.
+ * Direction comes from the kernel's `resolveWheelZoomStep`; this module only maps it to one `stepPolicy` pixel step.
+ * Design notes: docs/frontend/components/layout/notebook/notebookFontZoom.md
  */
 
 import { stepValue } from "../../../ui/stepPolicy";

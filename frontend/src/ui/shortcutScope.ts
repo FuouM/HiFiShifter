@@ -1,22 +1,7 @@
 /**
- * 全局快捷键抑制的模态作用域。
- *
- * 【为什么需要统一机制】此前有三个各自为政的 `document.body` 属性：
- * `data-keybindings-dialog-open`、`data-quick-search-open`、
- * `data-silence-dialog-open`，分别在 3 个组件里写入，在
- * `useKeybindings` 里读取。后果有两个：
- *
- * 1. **绝大多数对话框完全没有抑制**。42 个对话框里只有 3 个接入了这套机制，
- *    另外 39 个按空格会触发播放、按字母会触发时间轴动作 —— 键穿透到背后。
- *    这不是疏忽，而是接入成本太高：想让新对话框抑制快捷键，得先知道存在
- *    这么一个"魔法属性"，再自己写 setAttribute / removeAttribute / cleanup。
- *
- * 2. **无法表达重叠**。两个对话框同时打开时（例如导出对话框里弹出的冲突确认），
- *    各自管各自的属性，先关掉的那个会解除抑制，而后一个还开着。
- *
- * 现在改成"引用计数 + 单一属性"：任何模态表面 acquire 一次，release 一次，
- * 归零时才解除。`AppDialog` 自动接入，因此新对话框**默认就是正确的**，
- * 不需要作者知道任何细节。
+ * Modal scope for suppressing global shortcuts: reference-counted acquire/release on a single body attribute.
+ * `AppDialog` joins automatically, so new dialogs are correct by default.
+ * Design notes: docs/frontend/ui/shortcutScope.md
  */
 
 import { useEffect } from "react";

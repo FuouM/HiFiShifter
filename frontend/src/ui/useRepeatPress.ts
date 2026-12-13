@@ -1,24 +1,7 @@
 /**
- * 按住重复触发。
- *
- * 【用途】「平滑」这类**可累积**的动作：点一下走一步，按住则连续走 —— 与键盘的自动
- * 重复同一套手感（先等一小段延迟，再以固定间隔重复）。抽成 hook 而不是写进某个按钮，
- * 是因为任何"点一下走一步"的动作都需要它，而每个调用方各自接一遍定时器必然漂移
- * （延迟、间隔、清理由谁负责）。
- *
- * 【为什么指针与键盘分两条路】指针按下要**立即**响应（"短按立刻执行一次"），而
- * `<button>` 的 `click` 要到抬起时才来 —— 两条都接就会重复触发一次。这里用
- * `event.detail` 区分：指针点击 `detail >= 1`（已在 pointerdown 触发过，跳过），
- * 键盘激活（Enter / Space）`detail === 0`（在这里补上）。不用"是否按过"的布尔标记，
- * 因此不存在"按下后没等到 click，标记卡住、吞掉下一次键盘操作"的边角。
- *
- * 【为什么要捕获指针】按住后把指针拖出按钮再松手，不捕获就收不到 `pointerup`，
- * 重复会一直跑下去。捕获让 `pointerup` 必定回到按钮上。
- *
- * 【调用方必须给元素加 `hs-touch-none`】按住重复的前提是"指针始终没离开元素"。
- * 触摸设备上，手指的轻微漂移会被浏览器解释成滚动并派发 `pointercancel`，重复
- * 因此中断 —— 而 `touch-action` 必须在触摸开始**之前**就设好，本 hook 无法
- * 事后补救（指针捕获也拦不住手势被浏览器接管）。类定义见 `index.css`。
+ * Press-and-hold repeat hook: delay then fixed interval, like keyboard auto-repeat.
+ * Pointer fires immediately on pointerdown; keyboard fires on click with `detail === 0`; pointer is captured.
+ * Design notes: docs/frontend/ui/useRepeatPress.md
  */
 import {
     useCallback,

@@ -1,18 +1,7 @@
 /**
- * focusSurface.ts — 活动编辑表面（activeSurface）的单一事实源
- *
- * 剪贴板等编辑快捷键（Ctrl+C/X/V、Ctrl+A…）的归属裁决依据：用户最后一次
- * pointerdown 落在哪个编辑表面，该表面就拥有这些按键 —— 与 DAW「最后点击
- * 的编辑器上下文」惯例一致；点击表面之外的区域（播放条、浮动工具窗、
- * 对话框等）不改变归属，编辑上下文得以保留。
- *
- * 为什么不依赖 document.activeElement：时间轴/轨道列刻意在 pointerdown 里
- * preventDefault 自行管理焦点（且表面无 tabIndex），点击它们后 DOM 焦点会
- * 停留在上一个可聚焦元素（如参数编辑器 scroller）上，用它路由会把事件送错
- * 执行者 —— 这正是参数编辑器与时间轴复制/剪切/粘贴互相冲突的根因。
- *
- * 为什么用 document 捕获阶段监听：capture 在传播链最前端触发，天然免疫
- * 子元素的 preventDefault / stopPropagation，任何点击都逃不过解析。
+ * focusSurface.ts — single source of truth for the active editing surface (activeSurface).
+ * Tracks the last pointerdown in an editing surface via a document capture listener.
+ * Design notes: docs/frontend/features/uiFocus/focusSurface.md
  */
 
 /**

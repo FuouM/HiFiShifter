@@ -1,21 +1,7 @@
 /**
- * 自动滚屏（播放跟随）的几何与模式判定 —— 纯函数，无 DOM、无 React。
- *
- * 【主要内容】
- * - 滚动式：`computeAutoFollowScrollLeft`（把光标钉在视口左缘固定偏移处）；
- * - 翻页式：`computePageScrollLeft`（越界才整页翻，页内静止）；
- * - 统一入口：`resolveAutoScrollTarget`（模式分派 + 变化阈值，两个播放头桥接组件共用）；
- * - 模式取值与归一化：`AUTO_SCROLL_MODES` / `normalizeAutoScrollMode`。
- *
- * 【作用】把「本帧要不要滚、滚到哪里」从渲染代码里剥离出来：两个面板（时间轴 /
- * 参数编辑器）只需把结果写进各自的视口载体，不必各自实现一遍跟随语义。
- *
- * 【与其他模块的关系】
- * - 上游：`TimelineTransportBridge` / `PianoRollPlayheadBridge` 的逐帧回调；
- * - 下游：`TimelineViewportAccess.setScrollLeft` / `PianoRollKernelHost.setScrollLeft`；
- * - 持久化：模式经 `SessionState.autoScrollMode` → `UiSettings.autoScrollMode` 落盘；
- * - 无关：拖拽边缘自动滚屏（`components/layout/shared/edgeAutoScroll.ts`）—— 那是
- *   手势驱动，与本模块的「播放跟随」是两条独立的线。
+ * Auto-follow (playback follow) scroll geometry and mode decision: pure functions.
+ * Scrolling mode pins the cursor at a fixed offset; paging mode flips a page only on overflow.
+ * Design notes: docs/frontend/utils/autoFollowScroll.md
  */
 
 export const AUTO_FOLLOW_PLAYHEAD_OFFSET_PX = 12;

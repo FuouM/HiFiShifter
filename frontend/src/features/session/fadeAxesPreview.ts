@@ -1,17 +1,7 @@
 /**
- * 宿主淡化轴的本地显示投影。
- *
- * hostFades 不是持久化字段，而是后端随 TimelineState 下发的只读显示元数据；
- * 权威快照会整份替换它。连续轴宿主（REAPER >= 7.81）的画布、波形与命中测试只读
- * hostFades，因此曲率拖拽期间若只改 fadeInDir/fadeInS，画面会停在旧值，直到松手
- * 后的回执才跳变。这里把待提交的轴镜像进 hostFades，让"本地预览"和"权威回执"
- * 使用同构的字段。
- *
- * 与 backend host_edit.rs 的优先级保持同一口径：
- * - continuous + 合法 shape：curvature 取预设值，补丁里的 dir 被忽略；
- * - 同一补丁显式给了 S：S 以显式值为准，否则取预设 S；
- * - 没有 shape 时 dir/S 各自生效；
- * - 形状不是 0..6 的整数：后端不会写任何轴，本地也不猜。
+ * Local display projection of host fade axes.
+ * Mirrors the pending axes into hostFades with the same priority rules as backend host_edit.rs.
+ * Design notes: docs/frontend/features/session/fadeAxesPreview.md
  */
 import type { HostFadeMetadata } from "../../types/api";
 import { hostFadePresetAxes } from "../../utils/hostFadeAxes";
