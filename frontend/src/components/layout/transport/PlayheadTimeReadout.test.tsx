@@ -146,6 +146,8 @@ test("TrackList 始终渲染“轨道”标签，读数作为附加槽位", asyn
 });
 
 test("状态栏通过槽位挂载读数", async () => {
-    const source = await import("node:fs").then((fs) => fs.readFileSync("src/App.tsx", "utf8"));
+    const source = await import("node:fs").then((fs) =>
+        fs.readFileSync("src/shell/AppStatusBar.tsx", "utf8"),
+    );
     expect(source).toContain('<PlayheadTimeReadoutSlot slot="statusBar" />');
 });
