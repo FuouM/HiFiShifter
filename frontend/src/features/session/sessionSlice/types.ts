@@ -472,10 +472,8 @@ export interface SessionState {
     /** Clip 源共振峰分析结果（共振峰工具窗口可视化用） */
     clipFormantAnalysis: Record<string, ClipFormantAnalysisState>;
     clipFormantToolWindow: ClipFormantToolWindowState;
-    modelDir: string;
     audioPath: string;
     outputPath: string;
-    pitchShift: number;
     playbackClipId: string | null;
     playbackAnchorSec: number;
 

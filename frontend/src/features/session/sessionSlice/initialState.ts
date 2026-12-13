@@ -162,10 +162,8 @@ export const initialState: SessionState = {
         hasMoved: false,
     },
 
-    modelDir: "pc_nsf_hifigan_44.1k_hop512_128bin_2025.02",
     audioPath: "",
     outputPath: "outputs/webview_synth.wav",
-    pitchShift: 0,
     playbackClipId: null,
     playbackAnchorSec: 0,
 
