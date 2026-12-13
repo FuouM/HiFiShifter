@@ -4,7 +4,7 @@
  * Design notes: docs/frontend/components/layout/pianoRoll/panel/modelDeps.md
  */
 import type { AppDispatch, RootState } from "../../../../app/store";
-import type { SessionState } from "../../../../features/session/sessionSlice";
+import type { PianoRollSession } from "./panelSessionSubscription";
 import type { BaselineMode, VibratoPreset } from "../../../../features/vibrato/vibratoTypes";
 import type { MessageKey } from "../../../../i18n/messages";
 import type { ThemeMode } from "../../../../theme/AppThemeProvider";
@@ -82,7 +82,7 @@ export type ModelDeps = {
     resolveScaleFromToken: (scaleToken: string, atSec?: number) => ScaleLike;
     resolvedVibratoPresets: VibratoPreset[];
     rootTrackId: string | null;
-    s: SessionState;
+    s: PianoRollSession;
     scrollLeftRef: RefObject<number>;
     scrollerRef: RefObject<HTMLDivElement | null>;
     secSpanClipRect: (

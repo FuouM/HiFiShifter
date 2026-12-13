@@ -7,7 +7,7 @@ import type { AppDispatch } from "../../../../../app/store";
 import type { useAppStore } from "../../../../../app/hooks";
 import type { ClipSourceGeometry } from "../../../../../features/session/clipGeometryTypes";
 import type { ClipInfo } from "../../../../../features/session/sessionTypes";
-import type { SessionState } from "../../../../../features/session/sessionSlice";
+import type { PianoRollSession } from "../panelSessionSubscription";
 import type { KeybindingMap } from "../../../../../features/keybindings/types";
 import type { ScaleLike } from "../../../../../utils/musicalScales";
 import type { EdgeScrollDriver } from "../../kernel/edgeScrollDriver";
@@ -146,7 +146,7 @@ export interface ParamBlockPointerDownDeps {
     requestWaveformRepaint: () => void;
     resetLiveEditPreview: (pv: ParamViewSegment, opts?: { keepWrittenRange?: boolean }) => void;
     rootTrackId: string | null;
-    s: SessionState;
+    s: PianoRollSession;
     selectedParamBlockIdSet: Set<string>;
     selectedParamBlockIds: string[];
     selectionFrameBlocks: {
@@ -206,7 +206,7 @@ export interface ParamBlockPressContext {
     /** Block render spec read at press time (`deps.paramBlockSpec()`). */
     readonly paramBlockSpec: PianoRollParamBlockSpec | null;
     /** Live session state read from the store at press time. */
-    readonly sLive: SessionState;
+    readonly sLive: PianoRollSession;
 }
 
 /** Host hit rects sorted by time, as hit-tested at press time. */

@@ -4,7 +4,7 @@
  * Design notes: docs/frontend/components/layout/pianoRoll/panel/useProcessorParams.md
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { RootState } from "../../../../app/store";
+import type { TrackInfo } from "../../../../features/session/sessionTypes";
 import type { MessageKey } from "../../../../i18n/messages";
 import { paramsApi } from "../../../../services/api/params";
 import type { ProcessorParamDescriptor } from "../../../../types/api";
@@ -23,7 +23,7 @@ import { getParamToolbarRank } from "./panelHelpers";
 import { frontendLog } from "../../../../services/frontendLog";
 
 /** 根轨道（决定用哪一套参数描述符）。 */
-type RootTrack = RootState["session"]["tracks"][number] | null;
+type RootTrack = TrackInfo | null;
 
 type ProcessorParamsInputs = {
     rootTrack: RootTrack;

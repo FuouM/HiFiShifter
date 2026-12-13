@@ -51,6 +51,7 @@ import type { ParamBlockView } from "../paramBlockTypes";
 import { resolveParamBlockTimeSnapResult } from "../paramBlockSnap";
 import type { useParamBlockPersistence } from "../useParamBlockPersistence";
 import type { PianoRollKernelHost } from "../kernel/host/pianoRollKernelHost";
+import { selectPlayheadSec } from "../../../../features/session/selectors/transport";
 
 /** 模型传入的依赖（字段清单即函数体实际引用面）。 */
 export interface ParamBlockEditOpsDeps {
@@ -627,7 +628,7 @@ export function useParamBlockEditOps(deps: ParamBlockEditOpsDeps) {
     );
     const splitParamBlockAtPlayhead = useCallback(
         (snapToggleHeld = false) => {
-            const rawSec = store.getState().session.playheadSec;
+            const rawSec = selectPlayheadSec(store.getState());
             splitParamBlockAtSec({
                 rawSec,
                 snapToggleHeld,
@@ -644,7 +645,7 @@ export function useParamBlockEditOps(deps: ParamBlockEditOpsDeps) {
         return (
             resolveSplittableParamBlockAt(
                 blocksFromViewForPanel(rootTrackId, view),
-                store.getState().session.playheadSec,
+                selectPlayheadSec(store.getState()),
                 view.framePeriodMs,
                 {
                     clips: paramBlockSourceClipsRef.current,

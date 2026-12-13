@@ -12,6 +12,17 @@ import { isTransportAdvancing } from "../../../../features/session/selectors/tra
 import { useVisualPlayhead } from "../../../../hooks/useVisualPlayhead";
 import { resolveAutoScrollTarget } from "../../../../utils/autoFollowScroll";
 import type { PianoRollKernelHost } from "../kernel/host/pianoRollKernelHost";
+import {
+    selectAutoScrollEnabled,
+    selectAutoScrollMode,
+    selectParamEditorSyncTimeline,
+} from "../../../../features/session/selectors/editorPrefs";
+import {
+    selectIsPlaying,
+    selectPlayheadSampledAtMs,
+    selectPlayheadSec,
+    selectRuntime,
+} from "../../../../features/session/selectors/transport";
 
 interface PianoRollPlayheadBridgeProps {
     visualPlayheadSecRef: React.MutableRefObject<number>;
@@ -43,16 +54,16 @@ export const PianoRollPlayheadBridge = React.memo(function PianoRollPlayheadBrid
 }: PianoRollPlayheadBridgeProps) {
     const transport = useAppSelector(
         (state) => ({
-            playheadSec: state.session.playheadSec,
-            playheadSampledAtMs: state.session.playheadSampledAtMs,
-            isPlaying: state.session.runtime.isPlaying,
-            positionAdvancing: state.session.runtime.positionAdvancing,
-            positionAgeMs: state.session.runtime.positionAgeMs,
-            transportSource: state.session.runtime.transportSource,
-            playbackWaitingForRender: state.session.runtime.playbackWaitingForRender,
-            autoScrollEnabled: state.session.autoScrollEnabled,
-            autoScrollMode: state.session.autoScrollMode,
-            paramEditorSyncTimeline: state.session.paramEditorSyncTimeline,
+            playheadSec: selectPlayheadSec(state),
+            playheadSampledAtMs: selectPlayheadSampledAtMs(state),
+            isPlaying: selectIsPlaying(state),
+            positionAdvancing: selectRuntime(state).positionAdvancing,
+            positionAgeMs: selectRuntime(state).positionAgeMs,
+            transportSource: selectRuntime(state).transportSource,
+            playbackWaitingForRender: selectRuntime(state).playbackWaitingForRender,
+            autoScrollEnabled: selectAutoScrollEnabled(state),
+            autoScrollMode: selectAutoScrollMode(state),
+            paramEditorSyncTimeline: selectParamEditorSyncTimeline(state),
         }),
         shallowEqual,
     );

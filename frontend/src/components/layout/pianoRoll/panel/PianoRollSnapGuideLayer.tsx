@@ -7,6 +7,7 @@ import { getSnapHighlightSnapshot, subscribeSnapHighlight } from "../../../../ut
 import { useDevicePixelRatio } from "../../../../hooks/useDevicePixelRatio";
 import { SnapGuideOverlay } from "../../timeline/SnapGuideOverlay";
 import { usePianoRollSnapGuideViewport } from "./usePianoRollSnapGuideViewport";
+import { selectTimelineSnap } from "../../../../features/session/selectors/editorPrefs";
 
 /**
  * Piano-roll adapter for the shared snap-guide renderer.
@@ -21,7 +22,7 @@ export const PianoRollSnapGuideLayer: React.FC<{
 }> = ({ viewWidth, viewHeight }) => {
     const snapshot = useSyncExternalStore(subscribeSnapHighlight, getSnapHighlightSnapshot);
     const enabled = useAppSelector(
-        (state: RootState) => state.session.timelineSnap.snapHighlightEnabled !== false,
+        (state: RootState) => selectTimelineSnap(state).snapHighlightEnabled !== false,
     );
     const viewport = usePianoRollSnapGuideViewport();
     const dpr = useDevicePixelRatio();

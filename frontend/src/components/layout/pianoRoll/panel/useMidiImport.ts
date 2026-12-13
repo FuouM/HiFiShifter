@@ -12,6 +12,7 @@ import { settingsApi } from "../../../../services/api/settings";
 
 import type { ModelDeps } from "./modelDeps";
 import { frontendLog } from "../../../../services/frontendLog";
+import { selectPlayheadSec } from "../../../../features/session/selectors/transport";
 
 /** 导入对话框需要的模型输入（字段清单由 AST 扫描得出）。 */
 type MidiImportDeps = Pick<
@@ -314,7 +315,7 @@ export function useMidiImport(deps: MidiImportDeps) {
                     midiPath: result.midiPath,
                     trackIndices: result.trackIndices,
                     trackId: s.selectedTrackId,
-                    startSec: store.getState().session.playheadSec,
+                    startSec: selectPlayheadSec(store.getState()),
                     fillGaps: result.fillGaps || undefined,
                     multiTrackMerge: result.multiTrackMerge,
                     noteBpmMode: result.noteBpmMode,

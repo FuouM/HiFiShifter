@@ -5,7 +5,7 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import type { RootState } from "../../../../app/store";
+import type { PianoRollSession } from "./panelSessionSubscription";
 import { useAppSelector } from "../../../../app/hooks";
 import { resolveScrollableProjectSec } from "../../../../features/session/projectBoundary";
 import {
@@ -36,7 +36,7 @@ import { PIANO_ROLL_SYNC_ORIGIN } from "./panelHelpers";
 
 /** 本 hook 读取的会话切片（只声明真正用到的字段，避免与 store 类型整体耦合）。 */
 type ViewportSession = Pick<
-    RootState["session"],
+    PianoRollSession,
     "bpm" | "clips" | "paramEditorSyncTimeline" | "projectSec"
 >;
 

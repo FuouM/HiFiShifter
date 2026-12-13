@@ -5,7 +5,6 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAppDispatch, useAppSelector, useAppStore } from "../../../../../app/hooks";
-import type { RootState } from "../../../../../app/store";
 import { useI18n } from "../../../../../i18n/I18nProvider";
 import {
     setEdgeSmoothnessPercent,
@@ -59,7 +58,15 @@ import {
 import { parseCustomScaleToken } from "../../../../../utils/scaleSelection";
 import { type PianoRollKernelHost } from "../../kernel/host/pianoRollKernelHost";
 import { useParamValueFormatter } from "../useParamValueFormatter";
-import { pianoRollSessionEqual } from "../panelSessionSubscription";
+import { pianoRollSessionEqual, selectPianoRollSession } from "../panelSessionSubscription";
+import {
+    selectActiveVibratoPresetId,
+    selectBuiltinVibratoPresetOrder,
+    selectDisabledVibratoPresetIds,
+    selectVibratoBaseline,
+    selectVibratoPresets,
+} from "../../../../../features/session/selectors/presets";
+import { selectPlayheadSec } from "../../../../../features/session/selectors/transport";
 
 export function usePianoRollCoreState() {
     const dispatch = useAppDispatch();
@@ -67,7 +74,7 @@ export function usePianoRollCoreState() {
     // 避免闭包快照滞后。
     const store = useAppStore();
     const rafRef = useRef<number | null>(null);
-    const visualPlayheadSecRef = useRef(store.getState().session.playheadSec);
+    const visualPlayheadSecRef = useRef(selectPlayheadSec(store.getState()));
     // 视觉插值播放头读取器（与绘制同源）：缩放锚点必须使用它，不能用 33Hz
     // 轮询的 store 滞后值——播放中缩放以滞后值锚定会让播放头跳变 δ·Δpx。
     const getVisualPlayheadSec = useCallback(() => visualPlayheadSecRef.current, []);
@@ -139,7 +146,7 @@ export function usePianoRollCoreState() {
         if (element !== null) hostRef.current?.invalidate();
     }, []);
     const { t, tf, tVars } = useI18n();
-    const s = useAppSelector((state: RootState) => state.session, pianoRollSessionEqual);
+    const s = useAppSelector(selectPianoRollSession, pianoRollSessionEqual);
     /** Block selection is a select-family submode, not a third ToolMode. */
     const paramBlockToolActive = isBlockSelectionActive(s.toolMode, s.selectToolMode);
     /** 选择族 range 子模式；四点编辑 / 选区光标 / 边缘拉伸只属于它（见 isRangeToolActive）。 */
@@ -282,16 +289,12 @@ export function usePianoRollCoreState() {
     const vibratoPresetNextKb = useAppSelector((state) =>
         selectKeybinding(state, "pianoRoll.vibratoPresetNext"),
     );
-    const vibratoPresetUserList = useAppSelector((state) => state.session.vibratoPresets);
-    const activeVibratoPresetId = useAppSelector((state) => state.session.activeVibratoPresetId);
+    const vibratoPresetUserList = useAppSelector(selectVibratoPresets);
+    const activeVibratoPresetId = useAppSelector(selectActiveVibratoPresetId);
     /** 「摆放方式」：添加颤音的参数（存在设置里，与预设无关）。 */
-    const vibratoBaseline = useAppSelector((state) => state.session.vibratoBaseline);
-    const disabledVibratoPresetIds = useAppSelector(
-        (state) => state.session.disabledVibratoPresetIds,
-    );
-    const builtinVibratoPresetOrder = useAppSelector(
-        (state) => state.session.builtinVibratoPresetOrder,
-    );
+    const vibratoBaseline = useAppSelector(selectVibratoBaseline);
+    const disabledVibratoPresetIds = useAppSelector(selectDisabledVibratoPresetIds);
+    const builtinVibratoPresetOrder = useAppSelector(selectBuiltinVibratoPresetOrder);
     const resolvedVibratoPresets = useMemo(
         () => resolveVibratoPresets(vibratoPresetUserList, builtinVibratoPresetOrder).all,
         [vibratoPresetUserList, builtinVibratoPresetOrder],

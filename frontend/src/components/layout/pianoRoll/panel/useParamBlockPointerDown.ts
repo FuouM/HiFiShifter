@@ -41,6 +41,7 @@ import { handleParamBlockSplitAtClickPress } from "./paramBlockPointer/splitAtCl
 import { handleParamBlockTransitionHandlePress } from "./paramBlockPointer/transitionHandlePress";
 import { handleParamBlockBlankPress } from "./paramBlockPointer/blankPress";
 import { handleParamBlockEdgePress } from "./paramBlockPointer/edgePress";
+import { selectPianoRollSession } from "./panelSessionSubscription";
 
 export type { ParamBlockPointerDownDeps } from "./paramBlockPointer/types";
 
@@ -96,7 +97,7 @@ export function useParamBlockPointerDown(deps: ParamBlockPointerDownDeps) {
             // 【手势时刻的活值】依赖数组刻意只挑低频标量（见下方 eslint-disable）；
             // tempoMap / tracks / 多选 / 播放头 / 整包 timelineSnap 这些"按下那一刻"
             // 必须最新的输入从 store 现读，不用渲染闭包里的旧值。
-            const sLive = store.getState().session;
+            const sLive = selectPianoRollSession(store.getState());
             const blockModifierActive = (
                 action:
                     | "modifier.paramBlockSplitAtClick"

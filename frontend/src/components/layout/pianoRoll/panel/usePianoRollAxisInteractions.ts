@@ -4,7 +4,8 @@
  * Design notes: docs/frontend/components/layout/pianoRoll/panel/usePianoRollAxisInteractions.md
  */
 import { useEffect, useRef } from "react";
-import type { AppDispatch, RootState } from "../../../../app/store";
+import type { AppDispatch } from "../../../../app/store";
+import type { PianoRollSession } from "./panelSessionSubscription";
 import {
     persistUiSettings,
     toggleParamAxisDirection,
@@ -20,7 +21,7 @@ import { midiToLabel } from "../utils";
 import type { ParamName, ValueViewport } from "../types";
 
 /** 本 hook 读取的会话切片（只声明真正用到的字段）。 */
-type AxisSession = Pick<RootState["session"], "showParamValuePopup">;
+type AxisSession = Pick<PianoRollSession, "showParamValuePopup">;
 
 type PianoRollAxisInputs = {
     /** 会话切片：只用到 `showParamValuePopup`（悬浮读数的总开关）。 */

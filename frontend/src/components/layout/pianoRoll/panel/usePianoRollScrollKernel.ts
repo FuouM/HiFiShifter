@@ -4,7 +4,7 @@
  * Design notes: docs/frontend/components/layout/pianoRoll/panel/usePianoRollScrollKernel.md
  */
 import { useCallback, useEffect } from "react";
-import type { RootState } from "../../../../app/store";
+import type { PianoRollSession } from "./panelSessionSubscription";
 import { readDevicePixelRatio } from "../../../../utils/devicePixelLine";
 import { pianoRollInteractionViewportBus } from "../pianoRollInteractionViewportBus";
 import {
@@ -35,7 +35,7 @@ import {
 } from "./panelHelpers";
 
 /** 本 hook 读取的会话切片（只声明真正用到的字段）。 */
-type ScrollSession = Pick<RootState["session"], "paramEditorSyncTimeline">;
+type ScrollSession = Pick<PianoRollSession, "paramEditorSyncTimeline">;
 
 type PianoRollScrollKernelInputs = {
     /** 会话切片（同上）。 */

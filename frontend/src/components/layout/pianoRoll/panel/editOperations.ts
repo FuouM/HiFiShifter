@@ -88,6 +88,12 @@ import { SELECTION_SCOPE_EXEMPT_OPS, clipTimeRangeToFrameBounds } from "./panelH
 
 import type { ModelDeps } from "./modelDeps";
 import { frontendLog } from "../../../../services/frontendLog";
+import { selectClips, selectTracks } from "../../../../features/session/selectors/document";
+import { selectPlayheadSec } from "../../../../features/session/selectors/transport";
+import {
+    selectMultiSelectedClipIds,
+    selectSelectedClipId,
+} from "../../../../features/session/selectors/selection";
 
 /** 执行一条编辑命令所需的全部捕获值（字段清单由 AST 扫描得出）。 */
 type EditOpDeps = Pick<
@@ -222,7 +228,7 @@ export async function runEditOp(
     //     连按两次回到原状（`modifier.clipRangeToParamSelection` 手势）。
     if (op === "selectClipParamRange") {
         const clipId = typeof data?.clipId === "string" ? data.clipId : "";
-        const clip = store.getState().session.clips.find((entry) => entry.id === clipId);
+        const clip = selectClips(store.getState()).find((entry) => entry.id === clipId);
         if (!clip) return;
         const { startBound, endBound } = clipTimeRangeToFrameBounds(clip, fp);
         const rawMode = typeof data?.mode === "string" ? data.mode : "replace";
@@ -250,19 +256,19 @@ export async function runEditOp(
     // 用户以为"加进去了"）。多段求并/相减交给 paramSelection 归一化
     // （相邻自动合并；相减可能把一段切成两段 —— 断层即数据）。
     if (op === "addClipsToParamSelection" || op === "removeClipsFromParamSelection") {
-        const session = store.getState().session;
+        const state = store.getState();
         const requestedIds = Array.isArray(data?.clipIds)
             ? (data.clipIds as unknown[]).filter((id): id is string => typeof id === "string")
-            : session.multiSelectedClipIds.length > 0
-              ? session.multiSelectedClipIds
-              : session.selectedClipId
-                ? [session.selectedClipId]
+            : selectMultiSelectedClipIds(state).length > 0
+              ? selectMultiSelectedClipIds(state)
+              : selectSelectedClipId(state)
+                ? [selectSelectedClipId(state)]
                 : [];
         const ranges: FrameRange[] = [];
         for (const id of requestedIds) {
-            const clip = session.clips.find((entry) => entry.id === id);
+            const clip = selectClips(state).find((entry) => entry.id === id);
             if (!clip) continue;
-            if (resolveRootTrackId(session.tracks, clip.trackId) !== rootTrackId) continue;
+            if (resolveRootTrackId(selectTracks(state), clip.trackId) !== rootTrackId) continue;
             const { startBound, endBound } = clipTimeRangeToFrameBounds(clip, fp);
             ranges.push({ startFrame: startBound, frameCount: endBound - startBound });
         }
@@ -404,7 +410,7 @@ export async function runEditOp(
                 // 【调用时现读】播放头高频前进，`s` 是回调重建时的快照
                 // （依赖数组刻意不含它，见下方 eslint-disable 注释），
                 // 从闭包里取会把粘贴锚定到上一次渲染时的旧光标位置。
-                anchorFrame: timeToFrame(store.getState().session.playheadSec, fp),
+                anchorFrame: timeToFrame(selectPlayheadSec(store.getState()), fp),
             });
             if (!derivedPasteSelection) {
                 pasteReaperClipboardFallback();
