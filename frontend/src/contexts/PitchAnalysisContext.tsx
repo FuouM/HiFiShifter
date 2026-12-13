@@ -9,6 +9,7 @@ import {
     type ReactNode,
 } from "react";
 import { coreApi } from "../services/api";
+import { listen } from "../services/hostEvents";
 import { HISTORY_JUMP_EVENT } from "../features/session/historyJump";
 
 // ─── 状态类型 ────────────────────────────────────────────────────────────────
@@ -85,8 +86,6 @@ export function PitchAnalysisProvider({ children }: { children: ReactNode }) {
         async function setup() {
             // ① 先注册事件监听：事件从注册那一刻起就不会丢。
             try {
-                const mod = await import("../services/hostEvents");
-
                 // 后端所有事件 payload 均为 camelCase（serde rename_all = "camelCase"）
                 type StartedPayload = { rootTrackId?: string; key?: string };
                 type ProgressPayload = {
@@ -98,7 +97,7 @@ export function PitchAnalysisProvider({ children }: { children: ReactNode }) {
                 };
                 type UpdatedPayload = { rootTrackId?: string };
 
-                unlistenStarted = await mod.listen<StartedPayload>(
+                unlistenStarted = await listen<StartedPayload>(
                     "pitch_orig_analysis_started",
                     (event) => {
                         if (disposed) return;
@@ -120,7 +119,7 @@ export function PitchAnalysisProvider({ children }: { children: ReactNode }) {
                     return;
                 }
 
-                unlistenProgress = await mod.listen<ProgressPayload>(
+                unlistenProgress = await listen<ProgressPayload>(
                     "pitch_orig_analysis_progress",
                     (event) => {
                         if (disposed) return;
@@ -156,14 +155,11 @@ export function PitchAnalysisProvider({ children }: { children: ReactNode }) {
                     return;
                 }
 
-                unlistenUpdated = await mod.listen<UpdatedPayload>(
-                    "pitch_orig_updated",
-                    (event) => {
-                        if (disposed) return;
-                        void event;
-                        setStateRaw(DEFAULT_STATE);
-                    },
-                );
+                unlistenUpdated = await listen<UpdatedPayload>("pitch_orig_updated", (event) => {
+                    if (disposed) return;
+                    void event;
+                    setStateRaw(DEFAULT_STATE);
+                });
                 if (disposed) {
                     unlistenUpdated();
                     unlistenUpdated = null;

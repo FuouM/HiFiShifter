@@ -14,10 +14,10 @@ import { ActionBar } from "./components/layout/ActionBar";
 import { ToolbarStrip } from "./components/layout/toolbar/ToolbarStrip";
 import { HostLinkPanel } from "./features/hostLink/HostLinkPanel";
 import { HostAudioNotice } from "./features/ara/HostAudioNotice";
-import { useSyllableAnalysisEvents } from "./features/session/useSyllableAnalysisEvents";
+import { useBackendEvents } from "./shell/backendEvents/useBackendEvents";
+import { useStatusNotice } from "./shell/useStatusNotice";
 import { PluginApplyStatus } from "./features/ara/PluginApplyStatus";
 import { CaptureHostLinkExportControl } from "./features/hostLink/HostLinkExportControl";
-import { getPluginApplySnapshot, subscribePluginApply } from "./features/ara/pluginApplyStore";
 import { listen as listenHostEvent } from "./services/hostEvents";
 import {
     transportPushed,
@@ -25,7 +25,6 @@ import {
 } from "./features/session/sessionSlice/extraReducers/transport";
 import { getPluginHost } from "./services/pluginHost";
 import {
-    completePendingImport,
     importAudioAtPosition,
     importMultipleAudioAtPosition,
 } from "./features/session/thunks/importThunks";
@@ -65,14 +64,9 @@ import {
     openReaperFromPath,
     importAudioFromPath,
     saveProjectRemote,
-    importStalled,
-    setTrackMeters,
     setVslibAvailable,
-    setPlaybackRenderingState,
 } from "./features/session/sessionSlice";
 import { useI18n } from "./i18n/I18nProvider";
-import { useClipPitchDataListener } from "./hooks/useClipPitchDataListener";
-import { useHistoryStateListener } from "./hooks/useHistoryStateListener";
 import { useBrowserDefaultGuards } from "./hooks/useBrowserDefaultGuards";
 import { PitchAnalysisProvider } from "./contexts/PitchAnalysisContext";
 import { PitchAnalysisStatusChip } from "./components/layout/PitchAnalysisStatusChip";
@@ -81,7 +75,6 @@ import { AppStatusProgressChips } from "./components/layout/AppStatusProgressChi
 import { ParamBlockAnalysisStatus } from "./components/layout/pianoRoll/panel/ParamBlockAnalysisStatus";
 import { ParamBlockFeedbackChip } from "./components/layout/pianoRoll/panel/ParamBlockFeedbackChip";
 import { PlayheadTimeReadoutSlot } from "./components/layout/transport/PlayheadTimeReadoutSlot";
-import { appStatusProgressBus } from "./utils/appStatusProgressBus";
 const FileBrowserPanel = lazy(() =>
     import("./components/layout/FileBrowserPanel").then((module) => ({
         default: module.FileBrowserPanel,
@@ -135,7 +128,6 @@ const NotebookErrorBoundary = lazy(() =>
 );
 import { ImportProjectDialog } from "./components/layout/ImportProjectDialog";
 import { AppStatusChip } from "./ui";
-import type { AppStatusTone } from "./ui/StatusChip";
 import { QuickSearchPopup } from "./components/layout/QuickSearchPopup";
 import { FolderImportHost } from "./components/layout/FolderImportHost";
 import { useAppCommands } from "./features/commands/useAppCommands";
@@ -150,7 +142,6 @@ import { setActiveEditorWindow } from "./features/session/interactionSlice";
 import { collectOwnedStrokes, hostKeyRelayEnv, publishOwnedStrokes } from "./services/hostKeyRelay";
 import { subscribeEditorRouteNotice } from "./services/editorRoute";
 import { store } from "./app/store";
-import { trackNameForMedia } from "./features/session/mediaTrackName";
 import { runConfirmedExitClose } from "./confirmedExitClose";
 import { createWindowCloseGuard } from "./windowCloseGuard";
 import { coreApi } from "./services/api/core";
@@ -161,13 +152,10 @@ import type {
     ExternalFileActionKind,
     ImportMidiRequestDetail,
 } from "./features/session/projectOpenEvents";
-import { waveformMipmapStore } from "./utils/waveformMipmapStore";
 import { projectApi, type AutoBackupSettings } from "./services/api/project";
 import { useExternalProjectOpen } from "./features/session/useExternalProjectOpen";
 import type { MessageKey } from "./i18n/messages";
 import { useAutoBackupScheduler } from "./hooks/useAutoBackupScheduler";
-import { useClipFormantStatusListener } from "./hooks/useClipFormantStatusListener";
-import { useRecordingListener } from "./hooks/useRecordingListener";
 import { loadRecordingSettings, stopRecordingFlow } from "./features/recording/recordingSlice";
 
 const statusKey: Record<string, string> = {
@@ -311,38 +299,10 @@ const DEFAULT_AUTO_BACKUP_SETTINGS: AutoBackupSettings = {
         "<ProjectFolder>/HiFiShifter Backup/<ProjectName>_%Y-%m-%d-%H-%M-%S.hshp",
 };
 
-/**
- * 两轮电平载荷的内容是否完全一致（键集合与每键三个字段）。
- *
- * 【为什么是逐字段比较而不是 JSON.stringify】captureStore 的载荷是定键序的 IPC
- * 对象，序列化即内容指纹；这里的键来自后端 HashMap 的迭代序（engine.rs 的
- * `meter_state` 每轮重建），序列化结果随顺序抖动，会把"内容相同"误判成"变了"。
- * 键数量 + 逐键字段比较与顺序无关。缺少的一侧按"内容变了"处理（undefined ≠ any）。
- */
-function sameMeterContents(
-    previous: Record<string, import("./features/session/sessionTypes").TrackMeterInfo>,
-    next: Record<string, import("./features/session/sessionTypes").TrackMeterInfo>,
-): boolean {
-    const previousIds = Object.keys(previous);
-    if (previousIds.length !== Object.keys(next).length) {
-        return false;
-    }
-    return previousIds.every((trackId) => {
-        const a = previous[trackId];
-        const b = next[trackId];
-        return (
-            b !== undefined &&
-            a.peakLinear === b.peakLinear &&
-            a.maxPeakLinear === b.maxPeakLinear &&
-            a.clipped === b.clipped
-        );
-    });
-}
-
 function AppInner() {
-    useSyllableAnalysisEvents();
     const dispatch = useAppDispatch();
-    const { t, tf, tVars, plural } = useI18n();
+    const { t, tVars, plural } = useI18n();
+    const { noticeText, noticeTone, noticeTooltip, showNotice } = useStatusNotice();
 
     const status = useAppSelector((state) => state.session.status);
     const error = useAppSelector((state) => state.session.error);
@@ -649,13 +609,6 @@ function AppInner() {
         [status, t, plural],
     );
 
-    // 监听后端 clip_pitch_data 事件，将 per-clip MIDI 曲线存入 store
-    useClipPitchDataListener();
-    useClipFormantStatusListener();
-    useRecordingListener();
-    // 撤销/重做可用性（栈深度）镜像：菜单置灰与快捷键前置判断都读它
-    useHistoryStateListener();
-
     // 浏览器默认行为守卫（Ctrl+F/P/G、页面缩放、右键菜单、文本选取、中键、
     // 触控板捏合）：抽到 useBrowserDefaultGuards，主窗口与独立窗口共用同一套
     //（独立窗口此前完全没有这层守卫 —— 见该 hook 的头注释）。
@@ -704,781 +657,10 @@ function AppInner() {
     }, [importInFlight]);
     const importBusy = importInFlight > 0 && slowImportGeneration === importGenerationRef.current;
 
-    // Listen for backend stretch progress notifications (Tauri only).
-    useEffect(() => {
-        let disposed = false;
-        let unlisten: null | (() => void) = null;
-
-        async function setup() {
-            try {
-                const mod = await import("./services/hostEvents");
-                unlisten = await mod.listen(
-                    "stretch_progress",
-                    (event: { payload?: { active?: boolean; clipName?: string | null } }) => {
-                        if (disposed) return;
-                        const payload = (event?.payload ?? {}) as {
-                            active?: boolean;
-                            clipName?: string | null;
-                        };
-                        const active = Boolean(payload?.active);
-                        const clipName =
-                            typeof payload?.clipName === "string" ? payload.clipName : null;
-                        appStatusProgressBus.setStretching({ active, clipName });
-                    },
-                );
-                // cleanup 可能发生在 await resolve 之前：已卸载则立即反注册，
-                // 否则该监听器会泄漏（StrictMode 双挂载时尤其明显）。
-                if (disposed) {
-                    unlisten();
-                    unlisten = null;
-                }
-            } catch {
-                // Safe no-op for non-Tauri builds.
-            }
-        }
-
-        void setup();
-        return () => {
-            disposed = true;
-            if (unlisten) unlisten();
-        };
-    }, []);
-
-    useEffect(() => {
-        let disposed = false;
-        let unlisten: null | (() => void) = null;
-        // 上一轮电平内容（去重用）：同内容事件不进 Redux。
-        let previousMeters: Record<
-            string,
-            import("./features/session/sessionTypes").TrackMeterInfo
-        > = {};
-
-        async function setup() {
-            try {
-                const mod = await import("./services/hostEvents");
-                unlisten = await mod.listen(
-                    "track_meter",
-                    (event: {
-                        payload?: {
-                            tracks?: Array<{
-                                trackId?: string;
-                                peakLinear?: number;
-                                maxPeakLinear?: number;
-                                clipped?: boolean;
-                            }>;
-                        };
-                    }) => {
-                        if (disposed) return;
-                        const payload = (event?.payload ?? {}) as {
-                            tracks?: Array<{
-                                trackId?: string;
-                                peakLinear?: number;
-                                maxPeakLinear?: number;
-                                clipped?: boolean;
-                            }>;
-                        };
-                        const next: Record<
-                            string,
-                            {
-                                peakLinear: number;
-                                maxPeakLinear: number;
-                                clipped: boolean;
-                            }
-                        > = {};
-
-                        for (const entry of payload?.tracks ?? []) {
-                            if (typeof entry?.trackId !== "string" || !entry.trackId) {
-                                continue;
-                            }
-                            next[entry.trackId] = {
-                                peakLinear:
-                                    typeof entry.peakLinear === "number" &&
-                                    Number.isFinite(entry.peakLinear)
-                                        ? Math.max(0, entry.peakLinear)
-                                        : 0,
-                                maxPeakLinear:
-                                    typeof entry.maxPeakLinear === "number" &&
-                                    Number.isFinite(entry.maxPeakLinear)
-                                        ? Math.max(0, entry.maxPeakLinear)
-                                        : 0,
-                                clipped: Boolean(entry.clipped),
-                            };
-                        }
-
-                        // 【内容不变就不派发】电平事件播放中每 33ms 一发，而暂停回落
-                        // 完成后、或全部轨道静音时，连续多次事件的**内容**完全相同；
-                        // 照发会让 Redux 引用必换、两个面板跟着空重渲染（与
-                        // `captureStore.withStatus` 同一条纪律）。
-                        //
-                        // 【为什么逐字段比较而不是 JSON.stringify】captureStore 的载荷
-                        // 是定键序的 IPC 对象；这里的键来自后端 HashMap 的迭代序
-                        // （engine.rs 的 meter_state 每轮重建），序列化结果随顺序抖动，
-                        // 会把"内容相同"误判成"变了"。键数量 + 逐键字段比较与顺序无关。
-                        if (sameMeterContents(previousMeters, next)) {
-                            return;
-                        }
-                        previousMeters = next;
-                        dispatch(setTrackMeters(next));
-                    },
-                );
-                if (disposed) {
-                    unlisten();
-                    unlisten = null;
-                }
-            } catch {
-                // Safe no-op for non-Tauri builds.
-            }
-        }
-
-        void setup();
-        return () => {
-            disposed = true;
-            if (unlisten) unlisten();
-        };
-    }, [dispatch]);
-
-    // 宿主终于认领了一条待定导入（`import_ready`），或者等太久（`import_stalled`）。
-    //
-    // 【为什么必须有这条监听】回执的成功判据是「item 存在」，而宿主建 region 在它之后
-    // 几百毫秒。这期间「导入后规格化」不能做（那时还拿不到 source_path），做早了就是
-    // 静默跳过。这条事件是两件事之间唯一的汇合点。
-    useEffect(() => {
-        let disposed = false;
-        const unlisteners: Array<() => void> = [];
-
-        async function setup() {
-            try {
-                const mod = await import("./services/hostEvents");
-                unlisteners.push(
-                    await mod.listen(
-                        "import_ready",
-                        (event: { payload?: { item?: string; clipId?: string } }) => {
-                            if (disposed) return;
-                            const item = event?.payload?.item;
-                            if (typeof item !== "string" || !item) return;
-                            void dispatch(
-                                completePendingImport({ item, clipId: event.payload?.clipId }),
-                            );
-                        },
-                    ),
-                );
-                unlisteners.push(
-                    await mod.listen("import_stalled", (event: { payload?: { item?: string } }) => {
-                        if (disposed) return;
-                        dispatch(importStalled({ item: event?.payload?.item }));
-                    }),
-                );
-                if (disposed) {
-                    for (const off of unlisteners.splice(0)) off();
-                }
-            } catch {
-                // Safe no-op for non-Tauri builds.
-            }
-        }
-
-        void setup();
-        return () => {
-            disposed = true;
-            for (const off of unlisteners.splice(0)) off();
-        };
-    }, [dispatch]);
-
-    // 监听后端波形分析进度事件 (waveform_analysis_progress)
-    useEffect(() => {
-        let disposed = false;
-        let unlisten: null | (() => void) = null;
-        let fadeOutTimer: ReturnType<typeof setTimeout> | null = null;
-        // 跟踪当前显示的进度值，用于防止进度回退导致的跳动
-        let currentProgress = -1;
-        // 跟踪当前正在 computing 的 sourcePath，用于判断是否为同一文件
-        let currentComputingPath: string | null = null;
-
-        async function setup() {
-            try {
-                const mod = await import("./services/hostEvents");
-                unlisten = await mod.listen(
-                    "waveform_analysis_progress",
-                    (event: {
-                        payload?: { sourcePath?: string; progress?: number; status?: string };
-                    }) => {
-                        if (disposed) return;
-                        const payload = (event?.payload ?? {}) as {
-                            sourcePath?: string;
-                            progress?: number;
-                            status?: string;
-                        };
-                        const status = payload?.status ?? "";
-                        const sourcePath =
-                            typeof payload?.sourcePath === "string" ? payload.sourcePath : null;
-                        const p =
-                            typeof payload?.progress === "number" &&
-                            Number.isFinite(payload.progress)
-                                ? Math.max(0, Math.min(1, payload.progress))
-                                : null;
-
-                        // 已被用户忽略的源文件不显示任何波形分析进度；若此前正显示该
-                        // 文件的进度，立即清除，避免后端仍在收尾时导致状态条停留。
-                        if (sourcePath && ignoredSourcePathsRef.current.has(sourcePath)) {
-                            if (currentComputingPath === sourcePath) {
-                                if (fadeOutTimer) {
-                                    clearTimeout(fadeOutTimer);
-                                    fadeOutTimer = null;
-                                }
-                                currentProgress = -1;
-                                currentComputingPath = null;
-                                appStatusProgressBus.setWaveformAnalysis({
-                                    active: false,
-                                    sourcePath: null,
-                                    progress: null,
-                                });
-                            }
-                            return;
-                        }
-
-                        if (status === "computing") {
-                            // 如果已在显示进度且新进度比当前低，忽略（防止并发去重后
-                            // 残留的事件或不同触发点导致进度回退）
-                            if (
-                                currentProgress > 0 &&
-                                p !== null &&
-                                p < currentProgress &&
-                                // 同一文件的进度回退才忽略；不同文件的 0 是正常的
-                                currentComputingPath === sourcePath
-                            ) {
-                                return;
-                            }
-
-                            // 清除之前的淡出定时器
-                            if (fadeOutTimer) {
-                                clearTimeout(fadeOutTimer);
-                                fadeOutTimer = null;
-                            }
-                            currentProgress = p ?? 0;
-                            currentComputingPath = sourcePath;
-                            // 与导入建轨共用同一条"取文件名主名"规则
-                            // （`trackNameForMedia`）—— 此前这里内联重写了一遍，
-                            // 改一处就会让两处显示分叉。
-                            const fileName = sourcePath ? trackNameForMedia(sourcePath) : null;
-                            appStatusProgressBus.setWaveformAnalysis({
-                                active: true,
-                                sourcePath: fileName,
-                                progress: p,
-                            });
-                        } else if (status === "done" || status === "cached") {
-                            // 波形数据就绪信号：清除该文件的 mipmap 失败负缓存
-                            // 并按需重载——打开工程瞬间的抢先请求常早于后端分析
-                            // 完成，若无此重试，波形要等用户滚动/缩放才出现。
-                            if (sourcePath) {
-                                waveformMipmapStore.refresh(sourcePath);
-                            }
-                            // 完成后延迟 1.5 秒隐藏，让用户有时间看到 100%
-                            if (status === "done") {
-                                currentProgress = 1.0;
-                                currentComputingPath = null;
-                                appStatusProgressBus.setWaveformAnalysis({
-                                    active: true,
-                                    sourcePath: null,
-                                    progress: 1.0,
-                                });
-                                fadeOutTimer = setTimeout(() => {
-                                    if (!disposed) {
-                                        currentProgress = -1;
-                                        appStatusProgressBus.setWaveformAnalysis({
-                                            active: false,
-                                            sourcePath: null,
-                                            progress: null,
-                                        });
-                                    }
-                                }, 1500);
-                            } else if (currentComputingPath === sourcePath) {
-                                // 缓存命中是终态：如果之前曾进入 computing，立刻结束进度显示。
-                                if (fadeOutTimer) {
-                                    clearTimeout(fadeOutTimer);
-                                    fadeOutTimer = null;
-                                }
-                                currentProgress = -1;
-                                currentComputingPath = null;
-                                appStatusProgressBus.setWaveformAnalysis({
-                                    active: false,
-                                    sourcePath: null,
-                                    progress: null,
-                                });
-                            }
-                            // cached 状态不显示进度条
-                        } else if (status === "failed") {
-                            // 计算失败（例如文件缺失）也是终态：立即清除“正在分析波形”，
-                            // 避免缺失/被忽略的文件让左下角状态永久停留。
-                            if (sourcePath === null || currentComputingPath === sourcePath) {
-                                if (fadeOutTimer) {
-                                    clearTimeout(fadeOutTimer);
-                                    fadeOutTimer = null;
-                                }
-                                currentProgress = -1;
-                                currentComputingPath = null;
-                                appStatusProgressBus.setWaveformAnalysis({
-                                    active: false,
-                                    sourcePath: null,
-                                    progress: null,
-                                });
-                            }
-                        }
-                    },
-                );
-                if (disposed) {
-                    unlisten();
-                    unlisten = null;
-                }
-            } catch {
-                // Safe no-op for non-Tauri builds.
-            }
-        }
-
-        void setup();
-        return () => {
-            disposed = true;
-            if (unlisten) unlisten();
-            if (fadeOutTimer) clearTimeout(fadeOutTimer);
-        };
-    }, []);
-
-    // Listen for backend playback priming notifications (Tauri only).
-    useEffect(() => {
-        let disposed = false;
-        let unlisten: null | (() => void) = null;
-        // 渲染完成后的 200ms 延迟同步：卸载时要清掉（否则向已拆除的树派发）。
-        let deferredSyncTimer: ReturnType<typeof setTimeout> | null = null;
-
-        async function setup() {
-            try {
-                const mod = await import("./services/hostEvents");
-                unlisten = await mod.listen(
-                    "playback_rendering_state",
-                    (event: {
-                        payload?: {
-                            active?: boolean;
-                            progress?: number | null;
-                            target?: string | null;
-                            pass?: number | null;
-                        };
-                    }) => {
-                        if (disposed) return;
-                        const payload = (event?.payload ?? {}) as {
-                            active?: boolean;
-                            progress?: number | null;
-                            target?: string | null;
-                            pass?: number | null;
-                        };
-                        // 【为什么不再看 `render_audible_stale`】它回答的是「我听到的
-                        // 是不是旧的」，只决定 UI 的**色调**与右侧状态片的文案；「后台
-                        // 有没有任务」由 `active` 单独回答。把两者绑在一起，会让
-                        // "后台在刷新、旧快照仍可服务"这个最常见的插件场景永远不亮灯。
-                        // 独立 App 没有这份快照（`state` 为 null）⇒ 行为不变。
-                        const active = Boolean(payload?.active);
-                        const pRaw = payload?.progress;
-                        // 【结束事件不携带进度】后端在 `active:false` 时如实报 `null`；
-                        // 这里再兜一层：即便某个旧后端仍然带 `1.0`，也一律当成"没有进度"。
-                        // 否则完成事件会把高水位写回 100%，状态片在作业结束后还亮着
-                        // "渲染中 100%"，直到下一次 250 ms 快照才熄。
-                        const p =
-                            active && typeof pRaw === "number" && Number.isFinite(pRaw)
-                                ? Math.max(0, Math.min(1, pRaw))
-                                : null;
-                        const target = typeof payload?.target === "string" ? payload.target : null;
-                        const passRaw = payload?.pass;
-                        const pass =
-                            typeof passRaw === "number" && Number.isFinite(passRaw)
-                                ? passRaw
-                                : null;
-
-                        // 按 target 分 ref 跟踪两类渲染的活跃状态：前台（阻塞式）
-                        // 与后台渲染线程会并发发射事件，单一布尔镜像会被互相覆盖
-                        // —— 后台渲染的完成事件（active=false）会把前台预渲染的
-                        // 拒采窗口提前关闭，让渲染期间派发的陈旧轮询响应溜进
-                        // reducer（光标跳变）。写入前先捕获该 target 的活跃值，
-                        // 供下方完成跃迁判定使用。
-                        //
-                        // ★ 无 target 的事件按"后台"归属处理：这类载荷来自启动
-                        // 收集阶段（进度回调尚未挂上）等旧前端无法归属 target 的
-                        // 路径。若按"未知"跳过 ref 更新，活跃镜像（ Redux）与
-                        // ref 会分叉 —— 后台完成事件来时 wasActiveForTarget 仍
-                        // 判定 false，徽标会卡在与 ref 不一致的状态上。
-                        const targetKey = target ?? "background";
-                        // if / else 两条分支都会赋值，初始值用不到。
-                        let wasActiveForTarget: boolean;
-                        if (targetKey === "original") {
-                            wasActiveForTarget = originalRenderActiveRef.current;
-                            originalRenderActiveRef.current = active;
-                        } else {
-                            wasActiveForTarget = backgroundRenderActiveRef.current;
-                            backgroundRenderActiveRef.current = active;
-                        }
-                        const anyActive =
-                            originalRenderActiveRef.current || backgroundRenderActiveRef.current;
-
-                        // 镜像进 Redux：playbackRenderingActive/Target 驱动状态栏
-                        // （任意渲染），playbackBlockingRenderActive 专供播放轮询
-                        // reducer 在阻塞式预渲染期间拒采陈旧传输态（App.tsx 的
-                        // 轮询 tick 守卫同样读取该状态）。进度只驱动状态栏，留在
-                        // 本地状态。
-                        dispatch(
-                            setPlaybackRenderingState({
-                                active: anyActive,
-                                target: targetKey,
-                                blocking: originalRenderActiveRef.current,
-                            }),
-                        );
-                        // 进度写入状态栏。两条放行条件（见 renderProgressRef 的说明）：
-                        // - 没有任何渲染在活跃（`!anyActive`）：上一次渲染已结束，
-                        //   高水位作废，下一次从头开始；
-                        // - pass 序号变化：后端开了新一轮 pass（打开大工程时音高
-                        //   分析逐批解锁，每批一轮），这一轮必须能从 0% 重新起始。
-                        // 其余情况一律要求单调不减 —— 回退对用户是纯粹的故障信号。
-                        const passChanged = pass != null && renderPassRef.current !== pass;
-                        if (pass != null) renderPassRef.current = pass;
-                        if (!anyActive || passChanged) renderProgressRef.current = 0;
-                        if (p == null) {
-                            appStatusProgressBus.setRenderingProgress(null);
-                        } else if (p >= renderProgressRef.current) {
-                            renderProgressRef.current = p;
-                            appStatusProgressBus.setRenderingProgress(p);
-                        }
-
-                        // 渲染从 active→inactive（完成）时，延迟同步一次播放状态，
-                        // 使前端能感知后端已真正开始播放。跃迁按 target 判定：
-                        // 两类渲染并发时共享单一 was-active 标志会被互相覆盖
-                        //（后发的完成事件吞掉先发 target 的完成同步）。同样携带
-                        // 当前传输纪元与派发时刻，与 30Hz 轮询响应共享乱序丢弃
-                        // 与时延外推。
-                        if (!active && wasActiveForTarget) {
-                            // 200ms 内出现多次 active→inactive 跃迁时只保留最后一次
-                            // 调度：旧句柄不清会照常 fire，多派发一次同步（且卸载时
-                            // 只能清掉最后那个句柄）。
-                            if (deferredSyncTimer) clearTimeout(deferredSyncTimer);
-                            deferredSyncTimer = setTimeout(() => {
-                                deferredSyncTimer = null;
-                                dispatch(
-                                    syncPlaybackState({
-                                        epoch: store.getState().session._transportEpoch,
-                                        dispatchedAtMs: Date.now(),
-                                    }),
-                                );
-                            }, 200);
-                        }
-                    },
-                );
-                if (disposed) {
-                    unlisten();
-                    unlisten = null;
-                }
-            } catch {
-                // Safe no-op for non-Tauri builds.
-            }
-        }
-
-        void setup();
-
-        // 【插件模式的自愈】"渲染中"由**轮询快照**兜底：`playback_rendering_state`
-        // 事件用 `try_send`（队列满即丢），丢一个 `active:false` 就会让状态栏片
-        // **永久亮着**。快照说"不在渲染"时强制熄灭；事件只负责进度与快速点亮。
-        // 独立 App 不订阅：那边没有插件 actor，也没有这条丢包路径。
-        // 【Capture 面板为什么不再自动浮出】录制的主入口现在是**传输栏上的控件**
-        // （`ActionBar` 里的 `CaptureControl`），而面板退成了"设置与诊断"。自动弹一个
-        // 诊断面板是噪音：用户要的是那个键，不是一屏读数。入口留在「视图」菜单里。
-        //
-        // （此前自动浮出的理由是"用户不知道要先播放再录制"，而那件事现在由控件自己的
-        // tooltip 与状态说明承担 —— 它就在用户要点的地方。）
-
-        const syncPluginRenderState = () => {
-            const state = getPluginApplySnapshot().state;
-            if (!state) return;
-            const active = state.rendering_active === true;
-            // 【进度也以快照为准】事件只是快速更新；轮询每 250 ms 会把当前进度
-            // 带回来。`rendering_active` 从 false → true 时清掉上一轮的高水位，
-            // 否则新一轮的 0% 会被旧的 100% 挡住。
-            // 【新的一轮作业 ⇒ 高水位清零】`render_pass` 就是后端那张作业票据。
-            // 没有它，一次被取消的作业留下的 60% 会挡住下一个作业的 0~59% ——
-            // 用户看到的就是"卡在某个百分比不动"或"一直 100%"。
-            const pass = typeof state.render_pass === "number" ? state.render_pass : null;
-            const passChanged = pass != null && renderPassRef.current !== pass;
-            if (pass != null) renderPassRef.current = pass;
-            if (!active) {
-                renderProgressRef.current = 0;
-                appStatusProgressBus.setRenderingProgress(null);
-            } else {
-                if (!backgroundRenderActiveRef.current || passChanged) {
-                    renderProgressRef.current = 0;
-                }
-                const raw = state.render_progress;
-                const progress =
-                    typeof raw === "number" && Number.isFinite(raw)
-                        ? Math.max(0, Math.min(1, raw))
-                        : null;
-                if (progress != null && progress >= renderProgressRef.current) {
-                    renderProgressRef.current = progress;
-                    appStatusProgressBus.setRenderingProgress(progress);
-                }
-            }
-            // 【双向同步：快照既负责点亮，也负责熄灭】
-            // 事件用 `try_send`（队列满即丢）：丢一个 active:true 就再也不会亮，
-            // 丢一个 active:false 就会永久亮着。快照每 250 ms 重读一次，两个
-            // 方向都必须由它兜底。
-            if (active) {
-                if (backgroundRenderActiveRef.current) return;
-                backgroundRenderActiveRef.current = true;
-                originalRenderActiveRef.current = false;
-                dispatch(
-                    setPlaybackRenderingState({
-                        active: true,
-                        target: "background",
-                        blocking: false,
-                    }),
-                );
-                return;
-            }
-            // 【stale 不再让位】旧约定是"stale 时右侧 PluginApplyStatus 显示正在合成，
-            // 左侧让位"—— 而 7ce4c0216 之后状态片只读快照的 `rendering_active`
-            // （见 useRenderStatus / AppStatusProgressChips 的说明），stale 只作为
-            // 独立读数保留。这里若仍按 stale 拒绝熄灭，被取消的渲染会让
-            // originalRenderActiveRef 永远为 true —— blocking 镜像不落，下方播放轮询
-            // 的 blocking 守卫就再也不采样传输态，直到下一次渲染成功为止。快照说
-            // "不在渲染"就必须熄灭。
-            if (!originalRenderActiveRef.current && !backgroundRenderActiveRef.current) {
-                return;
-            }
-            originalRenderActiveRef.current = false;
-            backgroundRenderActiveRef.current = false;
-            dispatch(
-                setPlaybackRenderingState({
-                    active: false,
-                    target: "background",
-                    blocking: false,
-                }),
-            );
-        };
-        const unsubscribeApply = isPluginMode()
-            ? (() => {
-                  const off = subscribePluginApply(syncPluginRenderState);
-                  // 【订阅时先同步一次】快照可能在本组件挂载前就已经是 active:true，
-                  // 而 `publish` 只在内容变化时通知；不主动读一次，事件丢包后
-                  // 状态栏会一直等到下一次内容变化才亮。
-                  syncPluginRenderState();
-                  return off;
-              })()
-            : null;
-
-        return () => {
-            disposed = true;
-            if (unlisten) unlisten();
-            if (unsubscribeApply) unsubscribeApply();
-            if (deferredSyncTimer) clearTimeout(deferredSyncTimer);
-        };
-    }, [dispatch]);
-
-    // ── 后端一次性提示位 ────────────────────────────────────────────────────
-    // 状态栏只有一个短暂提示位：渲染缓存命中统计与自动声道折叠的结论都写这里
-    //（两者都是"后台做完了一件事，顺带告诉用户一声"，同时出现时后到的覆盖前者
-    // 即可，不值得为它们各占一行）。
-    const renderCacheShowHitStats = useAppSelector(
-        (state) => state.session.renderCache.showHitStats,
-    );
-    const [noticeText, setNoticeText] = useState("");
-    /**
-     * 提示位的语义色。
-     *
-     * 【为什么需要】这个位此前只有"后台做完了某件事"一种来源（成功）。加了"这条命令
-     * 为什么被拒"之后，用绿色报告一件**没做成**的事会让用户以为它成了。
-     */
-    const [noticeTone, setNoticeTone] = useState<AppStatusTone>("success");
-    /**
-     * 提示片的悬停补充（可空）。
-     *
-     * 【为什么需要】状态栏只能放**状态**：一句话带指令的长句在那里会被父级的
-     * `truncate` 从中间裁掉（状态片是 `shrink-0`，不参与收缩）。于是"是什么"留在
-     * 片子里，"下一步怎么做"放进 `data-tooltip` —— 那是本项目唯一会如实换行、且
-     * 跟随明暗主题的提示通道。
-     */
-    const [noticeTooltip, setNoticeTooltip] = useState("");
-    const noticeHideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const showNotice = useCallback(
-        (text: string, holdMs = 15_000, tone: AppStatusTone = "success", tooltip = "") => {
-            if (!text) return;
-            setNoticeTone(tone);
-            setNoticeText(text);
-            setNoticeTooltip(tooltip);
-            if (noticeHideTimerRef.current) clearTimeout(noticeHideTimerRef.current);
-            noticeHideTimerRef.current = setTimeout(() => {
-                setNoticeText("");
-                setNoticeTooltip("");
-            }, holdMs);
-        },
-        [],
-    );
-    // 卸载时清掉挂着的隐藏定时器（否则会在卸载后 setNoticeText）。
-    useEffect(
-        () => () => {
-            if (noticeHideTimerRef.current) clearTimeout(noticeHideTimerRef.current);
-        },
-        [],
-    );
     // 另存为失败统一走状态栏提示（见 hook 内的说明）。
     useSaveProjectAsNotice(showNotice);
-    useEffect(() => {
-        if (!renderCacheShowHitStats) return;
-        let disposed = false;
-        let unlisten: null | (() => void) = null;
-
-        async function setup() {
-            try {
-                const mod = await import("./services/hostEvents");
-                unlisten = await mod.listen(
-                    "render_cache_summary",
-                    (event: {
-                        payload?: {
-                            diskHits?: number;
-                            total?: number;
-                        };
-                    }) => {
-                        if (disposed) return;
-                        const payload = event?.payload ?? {};
-                        // 后端保证：这些是**工程级**累计值（分子按 clip 去重、分母是
-                        // 工程需要渲染的 clip 总数），且一次工程加载只在收敛后上报
-                        // 一次。不要在这里对多次事件做累加 —— 那正是"逐轮数字"的
-                        // 老毛病（6/6 → 5/35 → 156/465）。
-                        const hits = Number(payload.diskHits ?? 0);
-                        const total = Number(payload.total ?? 0);
-                        // 没有磁盘命中就不打扰用户（首次打开工程本就无缓存）。
-                        if (!(Number.isFinite(hits) && hits > 0 && total > 0)) return;
-                        // 各段都是完整分句、自身不带前导分隔符，由这里统一用
-                        // " · " 连接。
-                        const hitText = tf("status_render_cache_summary")
-                            .replace("{hits}", String(hits))
-                            .replace("{total}", String(total));
-                        showNotice(hitText);
-                    },
-                );
-                if (disposed) {
-                    unlisten();
-                    unlisten = null;
-                }
-            } catch {
-                // 非 Tauri 环境（浏览器调试）无事件系统：静默跳过。
-            }
-        }
-
-        void setup();
-        return () => {
-            disposed = true;
-            if (unlisten) unlisten();
-        };
-    }, [renderCacheShowHitStats, showNotice, tf]);
-
-    // ── 后台声道折叠反馈 ────────────────────────────────────────────────────
-    // 打开工程 / 导入 / 换源后，没有权威判定档案的 Take 会被后台扫描按策略折叠为
-    // 单声道（渲染耗时减半）。折叠改的是 Take 的 `channel_mode`，也就是时间线的
-    // 真实状态，而前端不会轮询时间线 —— 必须让它看到，否则界面一直显示旧的
-    // 声道带数，用户会以为软件抽风。
-    //
-    // 【为什么要合并 + 延迟，而不是每批都处理】扫描按 64 个 Take 一批推进，一批
-    // 一次事件；逐批重拉时间线是拿一整份时间线换几十毫秒的收敛。但也不能只在
-    // 整轮结束才处理 —— 大工程上那会让界面长时间停在陈旧状态。
-    //
-    // 折中：**延迟一个很短的门槛再动手**。绝大多数扫描在门槛内就跑完了，于是
-    // 行为和以前完全一致（界面变化与解释同时出现，不会先变后解释）；只有真正
-    // 慢的扫描才会先渐进收敛。提示语仍只在整轮结束时给出一次，用累计计数，
-    // 保证数字是准的而不是流水账。
-    const CHANNEL_SCAN_FEEDBACK_DELAY_MS = 400;
-    const channelScanFeedbackRef = useRef<{
-        timer: ReturnType<typeof setTimeout> | null;
-        folded: number;
-        pending: number;
-        finished: boolean;
-    }>({ timer: null, folded: 0, pending: 0, finished: false });
-
-    const flushChannelScanFeedback = useCallback(() => {
-        const state = channelScanFeedbackRef.current;
-        if (state.timer != null) {
-            clearTimeout(state.timer);
-            state.timer = null;
-        }
-        const folded = state.folded;
-        const pending = state.pending;
-        // 折叠改的是时间线的真实状态，必须主动重拉一次才能收敛到界面。
-        if (folded > 0) void dispatch(fetchTimeline());
-        if (!state.finished) return;
-        if (folded <= 0 && pending <= 0) return;
-        // 各段完整成句、无前导标点，这里统一连接。
-        const parts: string[] = [];
-        if (folded > 0) {
-            parts.push(plural("status_channel_scan_folded", folded));
-        }
-        if (pending > 0) {
-            parts.push(plural("status_channel_scan_pending", pending));
-        }
-        showNotice(parts.join(" · "), 20_000);
-    }, [dispatch, showNotice, plural]);
-
-    useEffect(() => {
-        let disposed = false;
-        let unlisten: null | (() => void) = null;
-        const feedback = channelScanFeedbackRef.current;
-
-        async function setup() {
-            try {
-                const mod = await import("./services/hostEvents");
-                unlisten = await mod.listen(
-                    "channel_scan_progress",
-                    (event: {
-                        payload?: {
-                            done?: number;
-                            total?: number;
-                            folded?: number;
-                            pending?: number;
-                            finished?: boolean;
-                        };
-                    }) => {
-                        if (disposed) return;
-                        const payload = event?.payload ?? {};
-                        const folded = Number(payload.folded ?? 0);
-                        const pending = Number(payload.pending ?? 0);
-                        // 计数是**整轮累计值**，取 max 只作防御（乱序事件不应让数字倒退）。
-                        feedback.folded = Math.max(feedback.folded, folded);
-                        feedback.pending = Math.max(feedback.pending, pending);
-                        if (payload.finished) {
-                            feedback.finished = true;
-                            flushChannelScanFeedback();
-                            // 整轮已结束，为下一轮复位（后台扫描会连跑多轮）。
-                            feedback.finished = false;
-                            feedback.folded = 0;
-                            feedback.pending = 0;
-                            return;
-                        }
-                        // 还没有折叠：没有任何需要让界面收敛的状态，不值得排一次重拉。
-                        if (feedback.folded <= 0 || feedback.timer != null) return;
-                        feedback.timer = setTimeout(() => {
-                            feedback.timer = null;
-                            flushChannelScanFeedback();
-                        }, CHANNEL_SCAN_FEEDBACK_DELAY_MS);
-                    },
-                );
-                if (disposed) {
-                    unlisten();
-                    unlisten = null;
-                }
-            } catch {
-                // 非 Tauri 环境（浏览器调试）无事件系统：静默跳过。
-            }
-        }
-
-        void setup();
-        return () => {
-            disposed = true;
-            if (feedback.timer != null) {
-                clearTimeout(feedback.timer);
-                feedback.timer = null;
-            }
-            if (unlisten) unlisten();
-        };
-    }, [flushChannelScanFeedback]);
+    // 后端事件监听（每个事件族一个 hook），见 shell/backendEvents。
+    useBackendEvents({ ignoredSourcePathsRef, showNotice });
 
     const playbackSyncInFlightRef = useRef(false);
     /** 在途采样的派发时刻（performance.now()）。见 `PLAYBACK_SYNC_DEADLINE_MS`。 */
@@ -1493,19 +675,6 @@ function AppInner() {
      * 光标只能领先最后一份采样 100 ms，于是"卡在那里一会儿"。超时放行 = 通道自愈。
      */
     const PLAYBACK_SYNC_DEADLINE_MS = 1000;
-    // 按 target 隔离的渲染活跃状态（见 playback_rendering_state 监听器）：
-    // 前台（阻塞式）与后台渲染线程并发发射事件，必须分 ref 跟踪才能把
-    // "阻塞式前台预渲染"窗口的开关与后台渲染的生命周期解耦。
-    const originalRenderActiveRef = useRef(false);
-    const backgroundRenderActiveRef = useRef(false);
-    // 渲染进度的高水位与 pass 序号（见 playback_rendering_state 监听器）：
-    // 后端已保证同轮单调（renderer/progress 的单调闸门），这里再守一道是因为
-    // Tauri 事件是异步投递的 —— 旧代渲染线程的迟到事件有可能在 active=false
-    // 之后才到达。pass 序号用来区分"新一轮重新起始"与"同一轮回退"：
-    // 前者必须放行（打开大工程时每批各跑一轮，每轮都该从 0% 涨到 100%），
-    // 后者必须拦下。
-    const renderPassRef = useRef<number | null>(null);
-    const renderProgressRef = useRef(0);
 
     const closeWindowNow = useCallback(async () => {
         try {

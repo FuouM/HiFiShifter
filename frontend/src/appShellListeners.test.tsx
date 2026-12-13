@@ -7,14 +7,15 @@
  * effects out of `AppInner` into separate hooks; a moved effect that subscribes
  * twice or loses its cleanup shows up here, not in a unit test of the hook.
  *
- * The shell mounts against the dev mock backend WITHOUT `StrictMode`, matching
- * production, where effects run once. Under `StrictMode` (dev builds only) the
- * baseline at 3aeefb13 is already broken: four events keep a duplicate
- * subscription and six lose theirs, because those effects cannot survive an
- * unmount/remount while `listen` is pending. `EXPECTED_EVENTS` only lists events
- * that must be present, so a new upstream listener does not break the test.
+ * The shell mounts against the dev mock backend under `StrictMode`, so every
+ * effect runs mount → unmount → mount. A listener must release a subscription
+ * whose `listen` resolves after cleanup and still hold exactly one after the
+ * remount (see `shell/backendEvents/useHostEvent.ts`). The overlap while the
+ * first `listen` is pending is expected, so only the settled count is checked.
+ * `EXPECTED_EVENTS` only lists events that must be present, so a new upstream
+ * listener does not break the test.
  */
-import { act } from "react";
+import { StrictMode, act } from "react";
 import { createRoot } from "react-dom/client";
 import { Provider } from "react-redux";
 import { expect, test, vi } from "vitest";
@@ -33,14 +34,11 @@ if (!("ResizeObserver" in globalThis)) {
 
 const subs = vi.hoisted(() => ({
     live: new Map<string, number>(),
-    peak: new Map<string, number>(),
 }));
 
 vi.mock("./services/hostEvents", () => ({
     listen: vi.fn(async (event: string) => {
-        const live = (subs.live.get(event) ?? 0) + 1;
-        subs.live.set(event, live);
-        subs.peak.set(event, Math.max(subs.peak.get(event) ?? 0, live));
+        subs.live.set(event, (subs.live.get(event) ?? 0) + 1);
         let released = false;
         return () => {
             if (released) return;
@@ -87,20 +85,23 @@ test("each host event has one live subscription and none survive unmount", async
 
     await act(async () => {
         root.render(
-            <Provider store={store}>
-                <I18nProvider>
-                    <AppThemeProvider>
-                        <App />
-                    </AppThemeProvider>
-                </I18nProvider>
-            </Provider>,
+            <StrictMode>
+                <Provider store={store}>
+                    <I18nProvider>
+                        <AppThemeProvider>
+                            <App />
+                        </AppThemeProvider>
+                    </I18nProvider>
+                </Provider>
+            </StrictMode>,
         );
     });
     await settle(300);
 
     const live = (event: string) => subs.live.get(event) ?? 0;
     expect(EXPECTED_EVENTS.filter((event) => live(event) !== 1)).toEqual([]);
-    expect([...subs.peak].filter(([, peak]) => peak > 1)).toEqual([]);
+    // No event (expected or not) keeps a duplicate subscription after settle.
+    expect([...subs.live].filter(([, count]) => count > 1)).toEqual([]);
 
     await act(async () => root.unmount());
     await settle(50);
