@@ -21,22 +21,22 @@ const SRC = join(root, "src");
 const NEW_FILE_LIMIT = 1200;
 
 /**
- * Files over NEW_FILE_LIMIT and their line counts after the Phase 2-5 splits.
+ * Files over NEW_FILE_LIMIT and their line counts after the Phase 2-6 refactor.
  * (At the fork baseline 3aeefb13 the largest was timelineKernelHost.ts at 6,512.)
  */
 const LIMITS: Record<string, number> = {
-    "src/components/layout/vibratoDialog/useVibratoDialogModel.tsx": 1458,
-    "src/components/layout/notebook/NotebookPanel.tsx": 1399,
-    "src/components/layout/timeline/hooks/useTimelineState.ts": 1387,
+    "src/components/layout/vibratoDialog/useVibratoDialogModel.tsx": 1447,
+    "src/components/layout/notebook/NotebookPanel.tsx": 1396,
     "src/ui/Menu.tsx": 1368,
     "src/utils/waveformMipmapStore.ts": 1361,
-    "src/components/layout/timeline/hooks/useTimelineKernelTrim.ts": 1349,
+    "src/components/layout/timeline/hooks/useTimelineKernelTrim.ts": 1347,
+    "src/components/layout/timeline/hooks/useTimelineState.ts": 1318,
     "src/services/invoke.ts": 1308,
     "src/components/layout/pianoRoll/render.ts": 1289,
-    "src/components/layout/timeline/kernel/TimelineKernelView.tsx": 1283,
+    "src/components/layout/timeline/kernel/TimelineKernelView.tsx": 1277,
     "src/components/layout/pianoRoll/usePianoRollData.ts": 1277,
     "src/features/dock/dockSlice.ts": 1261,
-    "src/components/layout/timeline/hooks/useTimelineClipActions.ts": 1222,
+    "src/components/layout/timeline/hooks/useTimelineClipActions.ts": 1216,
     "src/components/layout/MidiTrackSelectDialog.tsx": 1210,
 };
 
