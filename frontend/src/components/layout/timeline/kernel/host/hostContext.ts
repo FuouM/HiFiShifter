@@ -20,6 +20,7 @@ import type {
 } from "./hostTypes";
 import type { HitIndexOps } from "./hitIndex";
 import type { SceneOps } from "./scene";
+import type { ScrollZoomOps } from "./scrollZoom";
 import type { ElementValueWriter } from "./timelineDomWriteGuards";
 
 /** Immutable wiring created once by `createTimelineKernelHost`. */
@@ -64,9 +65,10 @@ export interface TimelineHostDeps {
 
 /** Operations still defined inside the factory that extracted modules call. */
 export interface TimelineHostFactoryOps {
-    settleVerticalZoom(): void;
+    readPlayheadSec(): number;
+    replayGesturePreviewAtLastPointer(): void;
 }
 
 /** The host context: wiring plus every module's operations. */
 export interface TimelineHostContext
-    extends TimelineHostDeps, SceneOps, HitIndexOps, TimelineHostFactoryOps {}
+    extends TimelineHostDeps, SceneOps, HitIndexOps, ScrollZoomOps, TimelineHostFactoryOps {}
