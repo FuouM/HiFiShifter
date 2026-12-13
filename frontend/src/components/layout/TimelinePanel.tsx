@@ -3,61 +3,28 @@
  * Design notes: docs/frontend/components/layout/TimelinePanel.md
  */
 import React, { useMemo, Profiler } from "react";
-import {
-    isHostGeometryReadOnly,
-    canEditFadeShape,
-    canEditFadeCurvature,
-    canImportAsTakes,
-} from "../../services/hostCapabilities";
 import { Flex } from "@radix-ui/themes";
-import { AppDialog } from "../../ui/Dialog";
-import { AppContextMenu } from "../../ui/Menu";
-import { useMenuShortcut } from "../../ui/useMenuShortcut";
 import { useI18n } from "../../i18n/I18nProvider";
 import { useAppTheme } from "../../theme/AppThemeProvider";
 import { useAppSelector } from "../../app/hooks";
 import { DockGutter } from "../dock/DockGutter";
 import { DEFAULT_GUTTER_SIZES, GUTTER_LIMITS } from "../../features/dock/dockSchema";
 import { setGutterSize } from "../../features/dock/dockSlice";
-import { isModifierActive } from "../../features/keybindings/keybindingsSlice";
-import { isClipSplittableAtSec, resolveSplitTargetsAtSec } from "./timeline/splitTargets";
-import { normalizedTrackColorCss } from "./timeline/runtime/timelineCanvasStyle";
-import { defaultFadeDirFor, FADE_PRESETS } from "./timeline/reaperFade";
-import { hostFadeDisplayShape } from "./timeline/hostFadeDisplay";
+import { resolveSplitTargetsAtSec } from "./timeline/splitTargets";
 import { FadeContextMenuHost } from "./timeline/FadeContextMenuHost";
 import { createPortal } from "react-dom";
 import {
     closeClipFormantToolWindow,
     setClipFormantToolWindowPosition,
-    setClipMuted,
-    importAudioAtPosition,
-    importMultipleAudioAtPosition,
     setClipStateRemote,
-    setClipsStateBulkRemote,
-    scanAndConvertFakeStereoRemote,
-    setClipFades,
     setClipActiveTakeRemote,
-    glueClipsRemote,
-    convertClipsToPitchReferenceRemote,
-    updatePitchReferenceRemote,
-    removeClipsRemote,
     closeTrackGapsRemote,
 } from "../../features/session/sessionSlice";
-import { batch } from "react-redux";
-import { NEW_TRACK_SENTINEL } from "./timeline/constants";
-import { getBulkEditableClipIds } from "./timeline/hooks/bulkClipEdit";
-import { collectFadeContextClips } from "./timeline/clipFadeContext";
-import { emitExternalFileAction } from "../../features/session/projectOpenEvents";
-import { webApi } from "../../services/webviewApi";
-import { useClipPitchDrag } from "./timeline/hooks/useClipPitchDrag";
 import { AppTooltipBubble } from "../AppTooltip";
-import { formatPitchDragCents } from "./timeline/clipPitchDrag";
 import { QuickClipExportDialog } from "./QuickClipExportDialog";
 import { SilenceDetectionDialog } from "./timeline/SilenceDetectionDialog";
-import { MidiTrackSelectDialog } from "./MidiTrackSelectDialog";
-import { ClipContextMenu, TrackAreaContextMenu, TimeRuler, TrackList } from "./timeline";
+import { TrackAreaContextMenu, TimeRuler, TrackList } from "./timeline";
 import { timeRulerHeightPx } from "./timeline/rulerHeight";
-import { requestResetFadeCurvature } from "./timeline/fadeContextMenuBus";
 import { clearSnapHighlights } from "../../utils/snapHighlight";
 import { TimelineKernelView } from "./timeline/kernel/TimelineKernelView";
 import { isKernelAvailable } from "./timeline/kernel/kernelAvailability";
@@ -82,54 +49,44 @@ import type { TimelinePanelProps } from "./timeline/TimelinePanelProps";
 import { useTimelineDragDrop } from "./timeline/hooks/useTimelineDragDrop";
 import { useTimelineClipActions } from "./timeline/hooks/useTimelineClipActions";
 import { useTimelineEventHandlers } from "./timeline/hooks/useTimelineEventHandlers";
-import { expandClipIdsWithGroups } from "./timeline/hooks/useGroupExpansion";
 import { useDebouncedPersist } from "../../hooks/useDebouncedPersist";
 import { ClipRateEditorDialog } from "./timeline/ClipRateEditorDialog";
-import { resolveQuickExportClipIds } from "./timeline/quickExportSelection";
 import { type ClipFormantMorph } from "../../features/session/sessionTypes";
 import { ClipFormantToolWindow } from "./timeline/clip/ClipFormantToolWindow";
 import { timelineViewportBus } from "../../utils/timelineViewportBus";
-import { frontendLog } from "../../services/frontendLog";
+import { blurFocusedInputOnBackgroundPointerDown } from "./timelinePanel/blurFocusedInput";
+import {
+    buildKernelDropPreviewProp,
+    buildKernelGhostProp,
+    buildNewTrackDropProp,
+} from "./timelinePanel/kernelOverlayProps";
+import { SameSourceReplaceConfirmDialog } from "./timelinePanel/SameSourceReplaceConfirmDialog";
+import { TimelineClipContextMenu } from "./timelinePanel/TimelineClipContextMenu";
+import { TimelineImportMenus } from "./timelinePanel/TimelineImportMenus";
+import { TimelineMidiDialogs } from "./timelinePanel/TimelineMidiDialogs";
+import { useFadeShapeCycle } from "./timelinePanel/useFadeShapeCycle";
+import { useKernelAvailability } from "./timelinePanel/useKernelAvailability";
+import { useKernelClipPitchIntercept } from "./timelinePanel/useKernelClipPitchIntercept";
+import {
+    useKernelInteractions,
+    type KernelClipPointerDownArgs,
+} from "./timelinePanel/useKernelInteractions";
 
-export const TimelinePanel: React.FC<TimelinePanelProps> = ({
-    midiClipDialogOpen,
-    midiClipPath,
-    midiClipStartSec,
-    midiClipTrackId,
-    fillGaps,
-    multiTrackMerge,
-    importBpmAsProject,
-    noteBpmMode,
-    specifiedBpm,
-    onMidiClipDialogOpenChange,
-    onMidiClipPathChange,
-    onMidiClipStartSecChange,
-    onMidiClipTrackIdChange,
-    onFillGapsChange,
-    onMultiTrackMergeChange,
-    onImportBpmAsProjectChange,
-    onNoteBpmModeChange,
-    onSpecifiedBpmChange,
-    midiClipClipboardGuid,
-    importPosition,
-    onImportPositionChange,
-    closeLeadingGap,
-    onCloseLeadingGapChange,
-    midiDialogSource,
-    onMidiDialogSourceChange,
-    importTargetMenu,
-    onImportTargetMenuChange,
-    importTargetDragDrop,
-    onImportTargetDragDropChange,
-    importTempoMapEnabled,
-    onImportTempoMapEnabledChange,
-    importTempoMapTempo,
-    onImportTempoMapTempoChange,
-    importTempoMapTimeSignature,
-    onImportTempoMapTimeSignatureChange,
-    importTempoMapKeySignature,
-    onImportTempoMapKeySignatureChange,
-}) => {
+export const TimelinePanel: React.FC<TimelinePanelProps> = (props) => {
+    const {
+        midiClipStartSec,
+        midiClipTrackId,
+        onMidiClipDialogOpenChange,
+        onMidiClipPathChange,
+        onMidiClipStartSecChange,
+        onMidiClipTrackIdChange,
+        midiDialogSource,
+        onMidiDialogSourceChange,
+        importTargetMenu,
+        onImportTargetMenuChange,
+        importTargetDragDrop,
+        onImportTargetDragDropChange,
+    } = props;
     const importTarget = midiDialogSource === "dragDrop" ? importTargetDragDrop : importTargetMenu;
     const onImportTargetChange =
         midiDialogSource === "dragDrop" ? onImportTargetDragDropChange : onImportTargetMenuChange;
@@ -176,9 +133,6 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
         y: number;
         path: string;
     } | null>(null);
-    // 该菜单里「打开工程」的快捷键提示（与菜单栏「文件 → 打开工程」同一个动作）。
-    // 取值是原始字符串，因此只有在用户真的改了绑定时才会让本面板重渲染。
-    const openProjectShortcut = useMenuShortcut("project.open");
 
     // ── 1. State / refs / viewport / scroll / 坐标转换 ──────
     /**
@@ -193,42 +147,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
      */
     const kernelHostRef = React.useRef<TimelineKernelHost | null>(null);
 
-    /**
-     * 内核运行期失败的原因（`null` = 未失败）。
-     *
-     * 【为什么需要】WebGL2 不可用（老驱动 / 远程桌面 / GPU 黑名单 / 上下文数超限）
-     * 是预期内的环境差异。内核是**唯一**渲染路径，没有回退可走，因此必须让用户能
-     * 自助排障——失败界面（`KernelUnavailableNotice`）要展示具体原因。
-     *
-     * 【为什么用 state 而不是 ref】它决定渲染内核还是失败界面，必须触发重渲染。
-     *
-     * 【为什么置位后不再尝试】失败原因（无 GL）在会话内不会自愈，而每次重渲染都重挂
-     * 一次内核会反复失败并刷日志。要恢复只需刷新页面。
-     */
-    const [kernelUnavailableReason, setKernelUnavailableReason] = React.useState<string | null>(
-        null,
-    );
-
-    /**
-     * `TimelineKernelView` 回报内核不可用：记录原因并告警。
-     *
-     * 流程：记录原因（触发重渲染，切到失败界面）→ 控制台告警（带原因，供诊断）。
-     *
-     * 特殊说明 1：**没有回退**。旧实现（原生滚动 + Canvas2D）已随阶段 2/3 删除，
-     * 因此这里不会、也无法切回任何第二套渲染实现；唯一出路是失败界面 + 重启。
-     *
-     * 特殊说明 2：用 `useCallback` 保持引用稳定——它经 props 传给内核视图，而视图把
-     * 它放进「回调镜像」ref；引用抖动虽不会重建宿主，但稳定引用更省心。
-     *
-     * @param reason 失败原因（来自内核创建的 catch）。
-     */
-    const handleKernelUnavailable = React.useCallback((reason: string) => {
-        frontendLog(
-            "warn",
-            `[TimelinePanel] timeline kernel unavailable (${reason}); there is no fallback render path`,
-        );
-        setKernelUnavailableReason(reason);
-    }, []);
+    const { kernelUnavailableReason, handleKernelUnavailable } = useKernelAvailability();
 
     /**
      * 「clip 左键按下拦截」句柄（内核在启动自己的手势之前调用）。
@@ -240,15 +159,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
      * @returns true = 面板已接管，内核不得再启动自己的手势。
      */
     const kernelClipInterceptRef = React.useRef<
-        | ((args: {
-              clipId: string;
-              clientX: number;
-              clientY: number;
-              pointerId: number;
-              modifiers: { ctrlKey: boolean; shiftKey: boolean; altKey: boolean; metaKey: boolean };
-              container: HTMLElement;
-          }) => boolean)
-        | null
+        ((args: KernelClipPointerDownArgs) => boolean) | null
     >(null);
     const state = useTimelineState({ kernelHostRef });
     // 视觉插值播放头的共享读取点：bridge 的 onFrame 每帧写入（与绘制同源），
@@ -480,97 +391,12 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
         },
         [dispatch],
     );
-    /**
-     * 单侧循环到下一个形状并重置默认曲率。
-     *
-     * 多选：重点 clip 属于选区时应用到全部选中（与淡变菜单同一判定），
-     * 每个 clip 从**自身**当前形状循环前进；一次 bulk 提交 = 单撤销步。
-     *
-     * @param checkpoint 单独调用默认 true（一笔后端写入 = 一个撤销步）；
-     *                   交叉点双列循环时传 false 并由调用方开 undo group
-     *                   合并为单步。
-     */
-    const cycleOneFade = React.useCallback(
-        (clipId: string, side: "in" | "out", checkpoint = true) => {
-            // 形状循环写的是宿主形状轴：legacy 写 `C_FADE*SHAPE`，continuous 写
-            // `(curvature, S)` 预设对。轴版本读不出来时不做（也不静默退化成别的编辑）。
-            if (!canEditFadeShape()) return;
-            const targets = getBulkEditableClipIds({
-                activeClipId: clipId,
-                multiSelectedClipIds,
-                multiSelectedSet,
-            });
-            const updates: Array<{
-                clipId: string;
-                fadeInShape?: number;
-                fadeInDir?: number;
-                fadeOutShape?: number;
-                fadeOutDir?: number;
-            }> = [];
-            for (const targetId of targets) {
-                const clip = sessionRef.current.clips.find((entry) => entry.id === targetId);
-                if (!clip) continue;
-                // 【为什么不能直接用 `clip.fadeInShape`】宿主是 7.81+ 时那个字段是
-                // `C_FADE*SHAPE` 的**派生**读数：非预设曲线上它可能是 -1（多对一，
-                // 见 `fade_axes.rs`），照着循环会从"线性"重新开始而不是从相邻预设。
-                // `hostFadeDisplayShape` 是"画布实际画的那一族"的唯一判定，
-                // 与浮标、右键菜单用的是同一个。
-                const currentShape = hostFadeDisplayShape(
-                    clip.hostFades,
-                    side === "out",
-                    Number(side === "in" ? clip.fadeInShape : clip.fadeOutShape) || 0,
-                );
-                const index = FADE_PRESETS.findIndex((preset) => preset.shape === currentShape);
-                const nextPreset =
-                    FADE_PRESETS[(index + 1 + FADE_PRESETS.length) % FADE_PRESETS.length];
-                const nextDir = defaultFadeDirFor(nextPreset.shape, side === "out");
-                dispatch(
-                    setClipFades({
-                        clipId: targetId,
-                        ...(side === "in"
-                            ? { fadeInShape: nextPreset.shape, fadeInDir: nextDir }
-                            : { fadeOutShape: nextPreset.shape, fadeOutDir: nextDir }),
-                    }),
-                );
-                updates.push({
-                    clipId: targetId,
-                    ...(side === "in"
-                        ? { fadeInShape: nextPreset.shape, fadeInDir: nextDir }
-                        : { fadeOutShape: nextPreset.shape, fadeOutDir: nextDir }),
-                });
-            }
-            if (updates.length > 0) {
-                void dispatch(setClipsStateBulkRemote({ updates, checkpoint }));
-            }
-        },
-        [dispatch, sessionRef, multiSelectedClipIds, multiSelectedSet],
-    );
-
-    // Ctrl+点击循环切换：普通包络线只切该线；交叉点抓手同时切换两侧
-    // （前者淡出 + 后者淡入）。
-    const handleFadeShapeCycleClick = React.useCallback(
-        (clipId: string, side: "in" | "out") => {
-            cycleOneFade(clipId, side);
-        },
-        [cycleOneFade],
-    );
-    const handleCrossfadeCycleClick = React.useCallback(
-        (sides: Array<{ clipId: string; isOut: boolean }>) => {
-            // 交叉点双列循环 = 一次手势：开 undo group 把两侧循环合并为
-            // 单个撤销步（否则两笔 checkpoint:true 会变成两个撤销步）。
-            void (async () => {
-                await webApi.beginUndoGroup("edit_clip");
-                try {
-                    for (const side of sides) {
-                        cycleOneFade(side.clipId, side.isOut ? "out" : "in", false);
-                    }
-                } finally {
-                    await webApi.endUndoGroup();
-                }
-            })().catch(() => undefined);
-        },
-        [cycleOneFade],
-    );
+    const { handleFadeShapeCycleClick, handleCrossfadeCycleClick } = useFadeShapeCycle({
+        dispatch,
+        sessionRef,
+        multiSelectedClipIds,
+        multiSelectedSet,
+    });
     const activeFormantToolClip = React.useMemo(
         () =>
             s.clipFormantToolWindow.clipId
@@ -740,109 +566,43 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
         endKernelGestureInteraction,
         audition: gainAudition,
     });
-    const kernelInteractions = React.useMemo(
-        () => ({
-            geometryReadOnly: isHostGeometryReadOnly(),
-            // 【为什么拆成两个标志】形状与曲率同门槛（都要宿主版本分得清轴语义），
-            // 但分开表达让"哪件事被关掉"一目了然；长度永远可写，不受这两个影响。
-            fadeShapeReadOnly: !canEditFadeShape(),
-            fadeCurvatureReadOnly: !canEditFadeCurvature(),
-            onSeek: handleKernelSeek,
-            onSeekTo: handleKernelSeekTo,
-            onSelectClip: handleKernelSelectClip,
-            onClipParamSelectionGesture: handleKernelClipParamSelectionGesture,
-            onToggleClipMute: handleKernelToggleClipMute,
-            onToggleGroupDisabled: handleToggleGroupDisabled,
-            onOpenClipFormant: handleKernelOpenClipFormant,
-            onRateBadgeMenu: handleKernelRateBadgeMenu,
-            onRenameClipStart: handleKernelRenameClipStart,
-            onBadgeEditStart: handleKernelBadgeEditStart,
-            // 拦截经 ref 中转：面板的接管实现（音高拖拽）在渲染后段才实例化。
-            onClipPointerDownIntercept: (args: {
-                clipId: string;
-                clientX: number;
-                clientY: number;
-                pointerId: number;
-                modifiers: {
-                    ctrlKey: boolean;
-                    shiftKey: boolean;
-                    altKey: boolean;
-                    metaKey: boolean;
-                };
-                container: HTMLElement;
-            }) => kernelClipInterceptRef.current?.(args) ?? false,
-            onGainDragPreview: handleKernelGainDragPreview,
-            onGainDragCommit: handleKernelGainDragCommit,
-            onGainReset: handleKernelGainReset,
-            onCrossfadeGripPreview: handleKernelCrossfadeGripPreview,
-            onCrossfadeGripCommit: handleKernelCrossfadeGripCommit,
-            onFadeShapeCycle: handleFadeShapeCycleClick,
-            onCrossfadeCycle: handleCrossfadeCycleClick,
-            // 重置曲率走既有总线（旧实现同样经它派发）：消费者在淡变相关的 hook 里，
-            // 这条契约与渲染模式无关。内核只给「哪些侧」，请求包络由这里组装。
-            onResetFadeCurvature: (sides: Array<{ clipId: string; isOut: boolean }>) => {
-                if (canEditFadeCurvature()) requestResetFadeCurvature({ sides });
-            },
-            onDragPreview: handleKernelDragPreview,
-            onDragCommit: handleKernelDragCommit,
-            onTrimPreview: handleKernelTrimPreview,
-            onTrimCommit: handleKernelTrimCommit,
-            onFadePreview: handleKernelFadePreview,
-            onFadeCommit: handleKernelFadeCommit,
-            onSnapOffsetPreview: handleKernelSnapOffsetPreview,
-            onSnapOffsetCommit: handleKernelSnapOffsetCommit,
-            onBoxSelectPreview: handleKernelBoxSelectPreview,
-            onBoxSelectCommit: handleKernelBoxSelectCommit,
-            onBoxSelectToParamSelection: handleKernelBoxSelectToParamSelection,
-            onContextMenu: handleKernelContextMenu,
-            // 【为什么永远提供】此前轴版本读不出来时这里给 `undefined`，于是淡变右键
-            // 菜单**整个消失**、降级到通用 clip 菜单 —— 用户连"重置曲率/看形状"的入口
-            // 都找不到。菜单内部已经按能力降级（形状行不可选时给说明文字，曲率滑杆
-            // 照常），所以"给菜单"和"能不能写"是两件事，不该混成一个闸门。
-            onFadeContextMenu: handleKernelFadeContextMenu,
-            onFadeHover: handleKernelFadeHover,
-            onClipHover: handleKernelClipHover,
-            onActivateTake: handleKernelActivateTake,
-        }),
-        [
+    const kernelInteractions = useKernelInteractions(
+        {
+            handleCrossfadeCycleClick,
+            handleFadeShapeCycleClick,
+            handleKernelActivateTake,
+            handleKernelBadgeEditStart,
+            handleKernelBoxSelectCommit,
+            handleKernelBoxSelectPreview,
+            handleKernelBoxSelectToParamSelection,
+            handleKernelClipHover,
+            handleKernelClipParamSelectionGesture,
+            handleKernelContextMenu,
+            handleKernelCrossfadeGripCommit,
+            handleKernelCrossfadeGripPreview,
+            handleKernelDragCommit,
+            handleKernelDragPreview,
+            handleKernelFadeCommit,
+            handleKernelFadeContextMenu,
+            handleKernelFadeHover,
+            handleKernelFadePreview,
+            handleKernelGainDragCommit,
+            handleKernelGainDragPreview,
+            handleKernelGainReset,
+            handleKernelOpenClipFormant,
+            handleKernelRateBadgeMenu,
+            handleKernelRenameClipStart,
             handleKernelSeek,
             handleKernelSeekTo,
             handleKernelSelectClip,
-            handleKernelDragPreview,
-            handleKernelDragCommit,
-            handleKernelTrimPreview,
-            handleKernelTrimCommit,
-            handleKernelFadePreview,
-            handleKernelFadeCommit,
-            handleKernelSnapOffsetPreview,
             handleKernelSnapOffsetCommit,
-            handleKernelBoxSelectPreview,
-            handleKernelBoxSelectCommit,
-            handleKernelBoxSelectToParamSelection,
-            handleKernelContextMenu,
-            handleKernelFadeContextMenu,
-            handleKernelFadeHover,
-            handleKernelClipHover,
-            handleKernelActivateTake,
-            handleKernelRateBadgeMenu,
-            // 下面这些回调内联在 `kernelInteractions` 里（或经局部函数转发），
-            // 原先同样漏在依赖数组外：`useMemo` 会继续持有**首帧闭包**，表现为
-            // 「改了设置 / 选择后，内核手势仍按旧值执行」。依赖数组必须与
-            // useMemo 体内引用的回调一一对应。
-            handleKernelClipParamSelectionGesture,
+            handleKernelSnapOffsetPreview,
             handleKernelToggleClipMute,
+            handleKernelTrimCommit,
+            handleKernelTrimPreview,
             handleToggleGroupDisabled,
-            handleKernelOpenClipFormant,
-            handleKernelRenameClipStart,
-            handleKernelBadgeEditStart,
-            handleKernelGainDragPreview,
-            handleKernelGainDragCommit,
-            handleKernelGainReset,
-            handleKernelCrossfadeGripPreview,
-            handleKernelCrossfadeGripCommit,
-            handleFadeShapeCycleClick,
-            handleCrossfadeCycleClick,
-        ],
+        },
+        kernelClipInterceptRef,
     );
 
     // ── 4. 全局事件监听 ─────────────────────────────────────
@@ -876,60 +636,14 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
     });
 
     // ── 5. 拖拽 hooks 桥接 ──────────────────────────────────
-    const formatClipPitchDragTooltip = React.useCallback(
-        (cents: number) =>
-            t("clip_pitch_drag_tooltip").replace("{delta}", formatPitchDragCents(cents)),
-        [t],
-    );
-    const { startClipPitchDrag, pitchDragTooltip } = useClipPitchDrag({
+    const { pitchDragTooltip } = useKernelClipPitchIntercept({
+        t,
         sessionRef,
         dispatch,
-        fineAdjustKb: paramFineAdjustKb,
-        formatDragTooltip: formatClipPitchDragTooltip,
+        paramFineAdjustKb,
+        pitchDragKb,
+        kernelClipInterceptRef,
     });
-
-    /**
-     * 内核 clip 左键按下拦截：`Alt + Shift`（`modifier.clipPitchDrag`）按住时
-     * 把这次手势**整体交给旧实现的 `useClipPitchDrag`**。
-     *
-     * 【为什么委托而不是重写】该手势是一台带异步状态机的完整实现：先取基准参数帧、
-     * 逐帧节流写后端预览、undo group 惰性开启、收尾提交 / 回滚、tooltip 发布。
-     * 内核侧重写会产生第二份音高语义；委托则天然与旧实现一致（tooltip 浮层也已
-     * 由面板渲染，与渲染模式无关）。
-     *
-     * 特殊说明：旧 hook 需要「React 合成事件」形态的入参（只用 button / pointerId /
-     * clientX / clientY / preventDefault / stopPropagation / currentTarget），因此这里
-     * 构造一个最小鸭子类型对象（与旧 `ClipHeader` 调用 `startEditDrag` 的手法一致）。
-     */
-    const handleKernelClipPointerDownIntercept = React.useCallback(
-        (args: {
-            clipId: string;
-            clientX: number;
-            clientY: number;
-            pointerId: number;
-            modifiers: { ctrlKey: boolean; shiftKey: boolean; altKey: boolean; metaKey: boolean };
-            container: HTMLElement;
-        }): boolean => {
-            if (!isModifierActive(pitchDragKb, args.modifiers)) return false;
-            const clip = sessionRef.current.clips.find((item) => item.id === args.clipId);
-            if (clip === undefined) return false;
-            startClipPitchDrag(
-                {
-                    button: 0,
-                    pointerId: args.pointerId,
-                    clientX: args.clientX,
-                    clientY: args.clientY,
-                    preventDefault: () => undefined,
-                    stopPropagation: () => undefined,
-                    currentTarget: args.container,
-                } as unknown as React.PointerEvent<HTMLDivElement>,
-                args.clipId,
-            );
-            return true;
-        },
-        [pitchDragKb, sessionRef, startClipPitchDrag],
-    );
-    kernelClipInterceptRef.current = handleKernelClipPointerDownIntercept;
 
     const {
         handleSelectTrack,
@@ -1099,34 +813,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                 // 覆盖，见 focusSurface.ts / data-hs-surface）。
                 data-hs-surface="timeline"
                 data-panel-hairline="timeline"
-                onPointerDownCapture={(e) => {
-                    // 点击轨道背景等非输入区域时，主动失焦当前聚焦的输入框，
-                    // 让名称/速率/增益/轨道增益等行内编辑器走各自的 onBlur
-                    // 提交路径（背景 pointerdown 会 preventDefault，焦点不
-                    // 转移时 blur 不会自然触发，输入框将无法退出）。
-                    //
-                    // ★ 失焦延迟到 rAF：若点击落在编辑中的 Clip 内部，ClipItem
-                    //   捕获阶段的 controller.commit() 必须先获胜——同步 blur
-                    //   会经 onBlur 抢先提交一次，controller 再提交一次，造成
-                    //   双重提交。rAF 时编辑器已卸载/失焦，重复提交自然消失。
-                    //   浮层面板（data-hs-floating-menu）不参与失焦逻辑。
-                    const target = e.target as HTMLElement | null;
-                    if (
-                        target?.closest?.(
-                            "input,textarea,select,[contenteditable='true'],[data-hs-floating-menu]",
-                        )
-                    ) {
-                        return;
-                    }
-                    const active = document.activeElement as HTMLElement | null;
-                    if (active && active.tagName === "INPUT") {
-                        requestAnimationFrame(() => {
-                            if (document.activeElement === active) {
-                                active.blur();
-                            }
-                        });
-                    }
-                }}
+                onPointerDownCapture={blurFocusedInputOnBackgroundPointerDown}
             >
                 {/*
                  * 轨道头宽度由布局状态驱动（`gutters.timelineTrackHeaderPx`），
@@ -1240,64 +927,19 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                                     contentWidth: timelineScrollRange.paddedContentWidth,
                                     contentHeight,
                                 }}
-                                ghost={
-                                    kernelGhost === null
-                                        ? undefined
-                                        : {
-                                              // ghost 的轨道着色与真实 clip 同源（旧实现
-                                              // 用 color-mix + 归一化轨道色）。
-                                              items: kernelGhost.map((item) => {
-                                                  const trackColor =
-                                                      s.tracks.find((t) => t.id === item.trackId)
-                                                          ?.color || undefined;
-                                                  const tint =
-                                                      trackColor === undefined
-                                                          ? null
-                                                          : normalizedTrackColorCss(
-                                                                trackColor,
-                                                                darkMode,
-                                                            );
-                                                  return {
-                                                      ...item,
-                                                      headerBackground:
-                                                          tint === null
-                                                              ? "var(--qt-clip-bg)"
-                                                              : `color-mix(in oklab, var(--qt-clip-bg) 40%, ${tint} 60%)`,
-                                                      bodyBackground:
-                                                          tint === null
-                                                              ? "var(--qt-clip-bg)"
-                                                              : `color-mix(in oklab, var(--qt-clip-bg) 45%, ${tint} 55%)`,
-                                                  };
-                                              }),
-                                              contentWidth: timelineScrollRange.paddedContentWidth,
-                                              contentHeight,
-                                          }
-                                }
-                                dropPreview={
-                                    // 【不能因为 `trackId === null` 就不渲染】`null` 表示
-                                    // 落在全部轨道之下（将新建轨道）：旧实现用
-                                    // `rowTopForTrackId(null) = tracks.length × rowHeight`
-                                    // 把预览画在**新轨道那一行**，用户能看到素材预览。
-                                    // 面板这里曾直接传 `undefined`，于是拖到下方完全没有
-                                    // 预览（`contentHeight` 已经为哨兵行留了高度，见
-                                    // `useTimelineState` 的 `dropExtraRows`）。
-                                    dropPreview === null
-                                        ? undefined
-                                        : {
-                                              leftPx: Math.max(0, dropPreview.startSec * pxPerSec),
-                                              widthPx: Math.max(
-                                                  1,
-                                                  pxPerSec *
-                                                      (dropPreview.durationSec > 0
-                                                          ? dropPreview.durationSec
-                                                          : 1),
-                                              ),
-                                              trackId: dropPreview.trackId,
-                                              fileName: dropPreview.fileName,
-                                              contentWidth: timelineScrollRange.paddedContentWidth,
-                                              contentHeight,
-                                          }
-                                }
+                                ghost={buildKernelGhostProp(
+                                    kernelGhost,
+                                    s.tracks,
+                                    darkMode,
+                                    timelineScrollRange.paddedContentWidth,
+                                    contentHeight,
+                                )}
+                                dropPreview={buildKernelDropPreviewProp(
+                                    dropPreview,
+                                    pxPerSec,
+                                    timelineScrollRange.paddedContentWidth,
+                                    contentHeight,
+                                )}
                                 onDragOver={handleTimelineDragOver}
                                 onDrop={handleTimelineDrop}
                                 // 拖出容器即清掉落点预览。旧实现（`TimelineScrollArea`
@@ -1316,27 +958,12 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                                 // 直接写它的 style 移动预览（不 setState）。不接上时
                                 // 同一条轨道内移动指针预览不动（见该 prop 的说明）。
                                 dropPreviewItemRef={dropPreviewRef}
-                                newTrackDrop={
-                                    kernelDropToNewTrack
-                                        ? {
-                                              // 幽灵行里的 clip 取 Redux 里的乐观位置
-                                              // （预览已把参与者写到哨兵轨上，含吸附结果）。
-                                              items: s.clips
-                                                  .filter(
-                                                      (clip) => clip.trackId === NEW_TRACK_SENTINEL,
-                                                  )
-                                                  .map((clip) => ({
-                                                      key: clip.id,
-                                                      leftPx: Math.max(0, clip.startSec * pxPerSec),
-                                                      widthPx: Math.max(
-                                                          1,
-                                                          clip.lengthSec * pxPerSec,
-                                                      ),
-                                                  })),
-                                              contentWidth: timelineScrollRange.paddedContentWidth,
-                                          }
-                                        : undefined
-                                }
+                                newTrackDrop={buildNewTrackDropProp(
+                                    kernelDropToNewTrack,
+                                    s.clips,
+                                    pxPerSec,
+                                    timelineScrollRange.paddedContentWidth,
+                                )}
                             />
                         </>
                     ) : (
@@ -1367,455 +994,42 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                       的形态 —— 迁过去即得到位置夹紧、方向键、Home/End、Esc、外部点击
                       关闭这一整套，且与剪辑右键菜单视觉一致。
                     */}
-                    {importModeMenu ? (
-                        <AppContextMenu
-                            x={importModeMenu.x}
-                            y={importModeMenu.y}
-                            floating
-                            ariaLabel={t("menu_import_media")}
-                            onClose={() => setImportModeMenu(null)}
-                            items={[
-                                {
-                                    key: "across-time",
-                                    label: t("import_across_time"),
-                                    onSelect: () => {
-                                        const m = importModeMenu;
-                                        if (m.audioPaths.length === 1) {
-                                            void dispatch(
-                                                importAudioAtPosition({
-                                                    audioPath: m.audioPaths[0],
-                                                    trackId: m.trackId,
-                                                    startSec: m.startSec,
-                                                }),
-                                            );
-                                        } else {
-                                            void dispatch(
-                                                importMultipleAudioAtPosition({
-                                                    audioPaths: m.audioPaths,
-                                                    mode: "across-time",
-                                                    trackId: m.trackId,
-                                                    startSec: m.startSec,
-                                                }),
-                                            );
-                                        }
-                                    },
-                                },
-                                {
-                                    key: "across-tracks",
-                                    label: t("import_across_tracks"),
-                                    onSelect: () => {
-                                        const m = importModeMenu;
-                                        if (m.audioPaths.length === 1) {
-                                            void dispatch(
-                                                importAudioAtPosition({
-                                                    audioPath: m.audioPaths[0],
-                                                    trackId: null,
-                                                    startSec: m.startSec,
-                                                }),
-                                            );
-                                        } else {
-                                            void dispatch(
-                                                importMultipleAudioAtPosition({
-                                                    audioPaths: m.audioPaths,
-                                                    mode: "across-tracks",
-                                                    trackId: m.trackId,
-                                                    startSec: m.startSec,
-                                                }),
-                                            );
-                                        }
-                                    },
-                                },
-                                // 【插件里为什么整项不出现】多 take 的**新建**没有宿主
-                                // 对应（ARA 侧只能读宿主已有的 take）；与 MenuBar 的
-                                // 模式选择同一道闸，免得这里留下一个点了没反应的入口。
-                                ...(canImportAsTakes()
-                                    ? [
-                                          {
-                                              key: "as-takes",
-                                              label: t("import_as_takes"),
-                                              onSelect: () => {
-                                                  const m = importModeMenu;
-                                                  void dispatch(
-                                                      importMultipleAudioAtPosition({
-                                                          audioPaths: m.audioPaths,
-                                                          mode: "as-takes",
-                                                          trackId: m.trackId,
-                                                          startSec: m.startSec,
-                                                      }),
-                                                  );
-                                              },
-                                          },
-                                      ]
-                                    : []),
-                            ]}
-                        />
-                    ) : null}
-
-                    {projectActionMenu ? (
-                        <AppContextMenu
-                            x={projectActionMenu.x}
-                            y={projectActionMenu.y}
-                            floating
-                            ariaLabel={tf("import_project_dialog_title")}
-                            onClose={() => setProjectActionMenu(null)}
-                            items={[
-                                {
-                                    key: "open-project",
-                                    label: t("menu_open_project"),
-                                    shortcut: openProjectShortcut,
-                                    onSelect: () =>
-                                        emitExternalFileAction(
-                                            "openProject",
-                                            projectActionMenu.path,
-                                        ),
-                                },
-                                {
-                                    key: "import-project",
-                                    label: tf("import_project_dialog_title"),
-                                    onSelect: () =>
-                                        window.dispatchEvent(
-                                            new CustomEvent("hifi:importProjectPick", {
-                                                detail: { path: projectActionMenu.path },
-                                            }),
-                                        ),
-                                },
-                            ]}
-                        />
-                    ) : null}
+                    <TimelineImportMenus
+                        importModeMenu={importModeMenu}
+                        setImportModeMenu={setImportModeMenu}
+                        projectActionMenu={projectActionMenu}
+                        setProjectActionMenu={setProjectActionMenu}
+                        dispatch={dispatch}
+                        t={t}
+                        tf={tf}
+                    />
 
                     <FadeContextMenuHost />
-                    {contextMenu
-                        ? (() => {
-                              const ctxClip = s.clips.find((c) => c.id === contextMenu.clipId);
-                              if (!ctxClip) return null;
-
-                              const selectedIds = resolveQuickExportClipIds({
-                                  contextClipId: contextMenu.clipId,
-                                  multiSelectedClipIds,
-                              });
-                              const selectedClips = s.clips.filter((c) =>
-                                  selectedIds.includes(c.id),
-                              );
-
-                              // 右键位置的工程时间：**必须**用与渲染模式无关的视口
-                              // 访问器。旧实现读原生 scroller 的 bounds + scrollLeft；
-                              // 内核模式下 `scrollRef.current` 为 null，原写法会静默退化
-                              // 成 `ctxClip.startSec`，于是"指针下有哪些重叠的淡变 clip"
-                              // 这份候选集会与旧实现不同（菜单里少/多出条目）。
-                              const _ctxBounds = viewportAccess.getRect();
-                              const contextTimeSec =
-                                  _ctxBounds !== null
-                                      ? beatFromClientX(
-                                            contextMenu.x,
-                                            _ctxBounds,
-                                            viewportAccess.getScrollLeft(),
-                                        )
-                                      : ctxClip.startSec;
-
-                              const overlappingFadeClips = collectFadeContextClips({
-                                  allClips: s.clips,
-                                  contextClip: ctxClip,
-                                  contextTimeSec,
-                                  explicitOverlappingClipIds: contextMenu.overlappingClipIds,
-                              });
-
-                              const currentPlayheadSec = Math.max(
-                                  0,
-                                  Number(s.playheadSec ?? 0) || 0,
-                              );
-                              // 用与执行端同一个开区间谓词：闭区间会让"播放头恰好
-                              // 落在 Clip 边缘"时菜单亮着、点下去却什么都不发生。
-                              const playheadInClip = isClipSplittableAtSec(
-                                  ctxClip,
-                                  currentPlayheadSec,
-                              );
-
-                              // 菜单自己 portal 到 `document.body`（见 ClipContextMenu），
-                              // 这里不再套一层 —— 表面归组件所有。
-                              return (
-                                  <ClipContextMenu
-                                      x={contextMenu.x}
-                                      y={contextMenu.y}
-                                      clip={ctxClip}
-                                      selectedClips={selectedClips}
-                                      overlappingClips={overlappingFadeClips}
-                                      playheadInClip={playheadInClip}
-                                      timeSec={contextTimeSec}
-                                      canSplitSelected={selectedClips.some((c) =>
-                                          isClipSplittableAtSec(c, currentPlayheadSec),
-                                      )}
-                                      onClose={() => setContextMenu(null)}
-                                      onDelete={(ids) => {
-                                          setContextMenu(null);
-                                          setMultiSelectedClipIds([]);
-                                          void dispatch(removeClipsRemote(ids));
-                                      }}
-                                      onMute={(ids, muted) => {
-                                          // 批量走 bulk 通道：单次 IPC + 单个撤销步
-                                          //（逐个 setClipStateRemote 会产生 N 次
-                                          // IPC/N 步撤销）。乐观更新先行。
-                                          for (const id of ids) {
-                                              dispatch(
-                                                  setClipMuted({
-                                                      clipId: id,
-                                                      muted,
-                                                  }),
-                                              );
-                                          }
-                                          void dispatch(
-                                              setClipsStateBulkRemote({
-                                                  updates: ids.map((id) => ({
-                                                      clipId: id,
-                                                      muted,
-                                                  })),
-                                                  checkpoint: true,
-                                              }),
-                                          );
-                                      }}
-                                      onCopy={(ids) => {
-                                          const s = sessionRef.current;
-                                          const expandedIds = expandClipIdsWithGroups(
-                                              ids,
-                                              s.clips,
-                                              s.ignoreGrouping,
-                                              s.disabledGroupIds,
-                                          );
-                                          void copyClips(expandedIds);
-                                      }}
-                                      onCut={(ids) => {
-                                          const s = sessionRef.current;
-                                          const expandedIds = expandClipIdsWithGroups(
-                                              ids,
-                                              s.clips,
-                                              s.ignoreGrouping,
-                                              s.disabledGroupIds,
-                                          );
-                                          setContextMenu(null);
-                                          cutClips(expandedIds);
-                                      }}
-                                      onReplace={(ids) => {
-                                          void replaceClipSources(ids);
-                                      }}
-                                      onReplaceMidi={(ids) => {
-                                          if (ids.length > 0) {
-                                              void openReplaceMidiForClip(ids[0]);
-                                          }
-                                      }}
-                                      onQuickExport={(ids) => {
-                                          setQuickExportDialog({
-                                              open: true,
-                                              clipIds: ids,
-                                          });
-                                      }}
-                                      onSplit={(clipIds) => {
-                                          setContextMenu(null);
-                                          splitClipIdsAtPlayhead(clipIds);
-                                      }}
-                                      onSplitHere={(clipIds, splitSec) => {
-                                          // 落点 = 右键 / 长按位置：这是触摸形态下唯一
-                                          // 能表达「切这里」的通道（没有光标就没有播放头）。
-                                          // `splitClipIdsAtPlayhead` 的第二参早已支持
-                                          // 显式落点，只是此前没有任何调用点传它。
-                                          setContextMenu(null);
-                                          splitClipIdsAtPlayhead(clipIds, splitSec);
-                                      }}
-                                      onGroup={(ids) => {
-                                          setContextMenu(null);
-                                          groupClips(ids);
-                                      }}
-                                      onUngroup={(ids) => {
-                                          setContextMenu(null);
-                                          ungroupClips(ids);
-                                      }}
-                                      onGlue={(ids) => {
-                                          setContextMenu(null);
-                                          if (ids.length >= 2) {
-                                              void dispatch(glueClipsRemote(ids));
-                                              setMultiSelectedClipIds([]);
-                                          }
-                                      }}
-                                      onConvertToPitchRef={(ids) => {
-                                          setContextMenu(null);
-                                          void dispatch(convertClipsToPitchReferenceRemote(ids));
-                                          setMultiSelectedClipIds([]);
-                                      }}
-                                      onUpdatePitchRef={(ids) => {
-                                          setContextMenu(null);
-                                          void dispatch(updatePitchReferenceRemote(ids));
-                                          setMultiSelectedClipIds([]);
-                                      }}
-                                      onImportHostPitch={(ids) => {
-                                          // 一次性转换（复制）：REAPER take 音高 →
-                                          // 参数线。宿主侧不改：take 音高只在插件
-                                          // 旁路时才作用于那段音频，两边不叠加。
-                                          // 回执里的 framesSkipped 是"没有音高分析
-                                          // 因而没写"的帧数，如实回报而不是假装全成。
-                                          void (async () => {
-                                              const result = await webApi.importHostTakePitch(ids);
-                                              if (result?.ok === false) {
-                                                  frontendLog(
-                                                      "warn",
-                                                      "import_host_take_pitch failed",
-                                                      result.error ?? "unknown",
-                                                  );
-                                                  return;
-                                              }
-                                              frontendLog(
-                                                  "info",
-                                                  "import_host_take_pitch",
-                                                  `frames=${result?.framesWritten ?? 0} skipped=${result?.framesSkipped ?? 0}`,
-                                              );
-                                          })();
-                                      }}
-                                      onExportHostPitch={(ids) => {
-                                          // 一次性转换（复制）：参数线 → REAPER take
-                                          // 音高包络。HFS 的音高线**保留**（take 包络不会
-                                          // 作用到 ARA 渲染结果上）；只把宿主侧 Item 音高
-                                          // 偏移归零，让包络成为 REAPER 侧唯一来源。
-                                          void (async () => {
-                                              const result = await webApi.exportHostTakePitch(ids);
-                                              if (result?.ok === false) {
-                                                  frontendLog(
-                                                      "warn",
-                                                      "export_host_take_pitch failed",
-                                                      result.error ?? "unknown",
-                                                  );
-                                                  return;
-                                              }
-                                              frontendLog(
-                                                  "info",
-                                                  "export_host_take_pitch",
-                                                  `points=${result?.pointsWritten ?? 0}`,
-                                              );
-                                          })();
-                                      }}
-                                      onExportMidi={(ids) => {
-                                          setContextMenu(null);
-                                          void handleExportMidi(ids);
-                                      }}
-                                      onAddToParamSelection={(ids) => {
-                                          // 批量入口：把所选音频块的时间范围并入
-                                          // 参数编辑器选区（隐藏菜单由 PianoRollPanel
-                                          // 消费，按当前根轨道组过滤，见 handleEditOp）。
-                                          setContextMenu(null);
-                                          window.dispatchEvent(
-                                              new CustomEvent("hifi:editOp", {
-                                                  detail: {
-                                                      op: "addClipsToParamSelection",
-                                                      clipIds: ids,
-                                                  },
-                                              }),
-                                          );
-                                      }}
-                                      onFadeShapeChange={(clipIds, target, shape) => {
-                                          // 切换形状必须重置曲率（REAPER 语义：各形状的
-                                          // 默认曲率由形状自身定义，见 reaperFade 的
-                                          // DEFAULT_FADE_DIR_BY_SHAPE / defaultFadeDirFor）。
-                                          const dir = defaultFadeDirFor(shape, target === "out");
-                                          const patch =
-                                              target === "in"
-                                                  ? { fadeInShape: shape, fadeInDir: dir }
-                                                  : { fadeOutShape: shape, fadeOutDir: dir };
-                                          // 乐观更新（本地 reducer）逐条应用；
-                                          // 持久化走 bulk 通道：单次 IPC + 单个撤销步。
-                                          batch(() => {
-                                              for (const clipId of clipIds) {
-                                                  dispatch(setClipFades({ clipId, ...patch }));
-                                              }
-                                          });
-                                          void dispatch(
-                                              setClipsStateBulkRemote({
-                                                  updates: clipIds.map((clipId) => ({
-                                                      clipId,
-                                                      ...patch,
-                                                  })),
-                                                  checkpoint: true,
-                                              }),
-                                          );
-                                      }}
-                                      onSilenceDetection={(ids) => setSilenceDialogIds(ids)}
-                                      onNormalize={normalizeClips}
-                                      onEditRate={openRateBadgeMenu}
-                                      onToggleReverse={(ids, reversed) => {
-                                          // 批量走 bulk 通道：单次 IPC + 单个撤销步
-                                          //（逐个 setClipStateRemote 会产生 N 次 IPC/N 步撤销）。
-                                          void dispatch(
-                                              setClipsStateBulkRemote({
-                                                  updates: ids.map((id) => ({
-                                                      clipId: id,
-                                                      reversed,
-                                                  })),
-                                                  checkpoint: true,
-                                              }),
-                                          );
-                                      }}
-                                      onToggleLoop={(ids, loopEnabled) => {
-                                          const session = sessionRef.current;
-                                          const updates = ids.map((id) => {
-                                              const clip = session.clips.find(
-                                                  (entry) => entry.id === id,
-                                              );
-                                              const update: {
-                                                  clipId: string;
-                                                  loopEnabled: boolean;
-                                                  sourceEndSec?: number;
-                                              } = { clipId: id, loopEnabled };
-                                              // 关闭循环的瞬间：非 Loop 正放 Clip 按
-                                              // 派生窗口模型归一 source_end
-                                              //（= 起点+长度×速率）。循环期间锚点被
-                                              // 回绕/窗口被保持，直接关掉会把陈旧
-                                              // 窗口带入非 Loop 状态 —— 静音区冻结、
-                                              // 音频错位都源于此。
-                                              // 与后端 clip_effective_source_end_sec
-                                              // 一致：不按 midiNoteData 排除 —— 音高
-                                              // 参考块等无源媒体 Clip 的音高曲线
-                                              //（trim_and_resample_midi）同样使用派生
-                                              // 窗口，存储值也必须一并归一。
-                                              if (!loopEnabled && clip && !clip.reversed) {
-                                                  const rate =
-                                                      Number(clip.playbackRate) > 0
-                                                          ? Number(clip.playbackRate)
-                                                          : 1;
-                                                  update.sourceEndSec =
-                                                      (Number(clip.sourceStartSec) || 0) +
-                                                      Math.max(0, clip.lengthSec) * rate;
-                                              }
-                                              return update;
-                                          });
-                                          void dispatch(
-                                              setClipsStateBulkRemote({
-                                                  updates,
-                                                  checkpoint: true,
-                                              }),
-                                          );
-                                      }}
-                                      onSetChannelMode={(ids, mode) => {
-                                          // 批量走 bulk 通道：单次 IPC + 单个撤销步。
-                                          // 作用范围（active take / 全部 take）跟随全局的
-                                          // "同步编辑所有 Take"设置。
-                                          void dispatch(
-                                              setClipsStateBulkRemote({
-                                                  updates: ids.map((id) => ({
-                                                      clipId: id,
-                                                      channelMode: mode,
-                                                  })),
-                                                  checkpoint: true,
-                                              }),
-                                          );
-                                      }}
-                                      onScanFakeStereo={(ids) => {
-                                          // 后端整批只打一个撤销步，因此前端不做
-                                          // 逐条乐观更新；结果摘要写进状态行。
-                                          void dispatch(
-                                              scanAndConvertFakeStereoRemote({
-                                                  clipIds: ids,
-                                              }),
-                                          );
-                                      }}
-                                  />
-                              );
-                          })()
-                        : null}
+                    {contextMenu ? (
+                        <TimelineClipContextMenu
+                            contextMenu={contextMenu}
+                            s={s}
+                            sessionRef={sessionRef}
+                            dispatch={dispatch}
+                            beatFromClientX={beatFromClientX}
+                            viewportAccess={viewportAccess}
+                            multiSelectedClipIds={multiSelectedClipIds}
+                            setContextMenu={setContextMenu}
+                            setMultiSelectedClipIds={setMultiSelectedClipIds}
+                            copyClips={copyClips}
+                            cutClips={cutClips}
+                            replaceClipSources={replaceClipSources}
+                            splitClipIdsAtPlayhead={splitClipIdsAtPlayhead}
+                            groupClips={groupClips}
+                            ungroupClips={ungroupClips}
+                            normalizeClips={normalizeClips}
+                            openReplaceMidiForClip={openReplaceMidiForClip}
+                            handleExportMidi={handleExportMidi}
+                            setQuickExportDialog={setQuickExportDialog}
+                            setSilenceDialogIds={setSilenceDialogIds}
+                            openRateBadgeMenu={openRateBadgeMenu}
+                        />
+                    ) : null}
 
                     {trackAreaMenu
                         ? createPortal(
@@ -1885,104 +1099,24 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                         }
                     />
 
-                    <MidiTrackSelectDialog
-                        open={midiClipDialogOpen}
-                        onOpenChange={onMidiClipDialogOpenChange}
-                        midiPath={midiClipPath}
+                    <TimelineMidiDialogs
+                        panel={props}
                         importTarget={importTarget}
                         onImportTargetChange={onImportTargetChange}
-                        clipboardGuid={midiClipClipboardGuid ?? null}
-                        rootTrackComposeEnabled={midiClipRootTrackComposeEnabled}
-                        onRequestEnableCompose={handleRequestEnableCompose}
-                        onImportAsClip={handleMidiClipImport}
-                        importPosition={importPosition}
-                        onImportPositionChange={onImportPositionChange}
-                        fillGaps={fillGaps}
-                        onFillGapsChange={onFillGapsChange}
-                        multiTrackMerge={multiTrackMerge}
-                        onMultiTrackMergeChange={onMultiTrackMergeChange}
+                        midiClipRootTrackComposeEnabled={midiClipRootTrackComposeEnabled}
+                        handleRequestEnableCompose={handleRequestEnableCompose}
+                        handleMidiClipImport={handleMidiClipImport}
+                        handleReplaceMidiImport={handleReplaceMidiImport}
+                        replaceMidiDialog={replaceMidiDialog}
+                        setReplaceMidiDialog={setReplaceMidiDialog}
                         projectBpm={s.bpm}
-                        importBpmAsProject={importBpmAsProject}
-                        onImportBpmAsProjectChange={onImportBpmAsProjectChange}
-                        noteBpmMode={noteBpmMode}
-                        onNoteBpmModeChange={onNoteBpmModeChange}
-                        specifiedBpm={specifiedBpm}
-                        onSpecifiedBpmChange={onSpecifiedBpmChange}
-                        closeLeadingGap={closeLeadingGap}
-                        onCloseLeadingGapChange={onCloseLeadingGapChange}
-                        importTempoMapEnabled={importTempoMapEnabled}
-                        onImportTempoMapEnabledChange={onImportTempoMapEnabledChange}
-                        importTempoMapTempo={importTempoMapTempo}
-                        onImportTempoMapTempoChange={onImportTempoMapTempoChange}
-                        importTempoMapTimeSignature={importTempoMapTimeSignature}
-                        onImportTempoMapTimeSignatureChange={onImportTempoMapTimeSignatureChange}
-                        importTempoMapKeySignature={importTempoMapKeySignature}
-                        onImportTempoMapKeySignatureChange={onImportTempoMapKeySignatureChange}
                     />
 
-                    <MidiTrackSelectDialog
-                        open={replaceMidiDialog.open}
-                        onOpenChange={(open) => {
-                            if (!open)
-                                setReplaceMidiDialog({
-                                    open: false,
-                                    clipId: null,
-                                    midiPath: null,
-                                });
-                        }}
-                        midiPath={replaceMidiDialog.midiPath}
-                        mode="replaceMidi"
-                        onImportAsClip={handleReplaceMidiImport}
-                        fillGaps={fillGaps}
-                        onFillGapsChange={onFillGapsChange}
-                        projectBpm={s.bpm}
-                        importBpmAsProject={importBpmAsProject}
-                        onImportBpmAsProjectChange={onImportBpmAsProjectChange}
-                        noteBpmMode={noteBpmMode}
-                        onNoteBpmModeChange={onNoteBpmModeChange}
-                        specifiedBpm={specifiedBpm}
-                        onSpecifiedBpmChange={onSpecifiedBpmChange}
-                        closeLeadingGap={closeLeadingGap}
-                        onCloseLeadingGapChange={onCloseLeadingGapChange}
-                    />
-
-                    <AppDialog
+                    <SameSourceReplaceConfirmDialog
                         open={sameSourceConfirmOpen}
-                        onOpenChange={(open) => {
-                            setSameSourceConfirmOpen(open);
-                            if (!open && sameSourceConfirmResolverRef.current) {
-                                sameSourceConfirmResolverRef.current(false);
-                                sameSourceConfirmResolverRef.current = null;
-                            }
-                        }}
-                        title={t("ctx_replace")}
-                        message={t("clip_replace_same_source_confirm")}
-                        size="sm"
-                        actions={[
-                            {
-                                id: "cancel",
-                                label: t("cancel"),
-                                onClick: () => {
-                                    setSameSourceConfirmOpen(false);
-                                    if (sameSourceConfirmResolverRef.current) {
-                                        sameSourceConfirmResolverRef.current(false);
-                                        sameSourceConfirmResolverRef.current = null;
-                                    }
-                                },
-                            },
-                            {
-                                id: "ok",
-                                label: t("ok"),
-                                intent: "primary",
-                                onClick: () => {
-                                    setSameSourceConfirmOpen(false);
-                                    if (sameSourceConfirmResolverRef.current) {
-                                        sameSourceConfirmResolverRef.current(true);
-                                        sameSourceConfirmResolverRef.current = null;
-                                    }
-                                },
-                            },
-                        ]}
+                        setSameSourceConfirmOpen={setSameSourceConfirmOpen}
+                        sameSourceConfirmResolverRef={sameSourceConfirmResolverRef}
+                        t={t}
                     />
 
                     <TimelineTransportBridge
