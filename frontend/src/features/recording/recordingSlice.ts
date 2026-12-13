@@ -11,6 +11,7 @@ import {
 import { webApi } from "../../services/webviewApi";
 import { playOriginal, stopAudioPlayback } from "../session/thunks/transportThunks";
 import { applyTimelinePayload, setPendingPlayheadReveal } from "../session/sessionSlice";
+import { selectPlayheadSec } from "../session/selectors/transport";
 
 const delay = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
 
@@ -153,8 +154,7 @@ export const startRecordingFlow = createAsyncThunk(
                 }
             }
 
-            const session = (getState() as RootState).session;
-            const startSec = Number(session.playheadSec ?? 0);
+            const startSec = Number(selectPlayheadSec(getState() as RootState) ?? 0);
             const result = await webApi.startRecording(startSec);
             if (!result.ok) {
                 const error = result.error ?? "recording_error_start_failed";

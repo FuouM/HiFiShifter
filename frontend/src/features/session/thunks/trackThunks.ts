@@ -1,6 +1,7 @@
 import { createAsyncThunk } from "@reduxjs/toolkit";
 import { webApi } from "../../../services/webviewApi";
-import type { SessionState } from "../sessionSlice";
+import type { SessionRoot } from "../selectors/sessionRoot";
+import { selectSelectedClipId } from "../selectors/selection";
 
 export const setTrackStateRemote = createAsyncThunk(
     "session/setTrackStateRemote",
@@ -22,8 +23,8 @@ export const setTrackStateRemote = createAsyncThunk(
 export const removeSelectedClipRemote = createAsyncThunk(
     "session/removeSelectedClipRemote",
     async (_, { getState, rejectWithValue }) => {
-        const state = getState() as { session: SessionState };
-        const selectedClipId = state.session.selectedClipId;
+        const state = getState() as SessionRoot;
+        const selectedClipId = selectSelectedClipId(state);
         if (!selectedClipId) {
             return rejectWithValue("no_selected_clip");
         }

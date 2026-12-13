@@ -5,10 +5,11 @@ import type { TimelineState } from "../../../types/api";
 import { webApi } from "../../../services/webviewApi";
 import type { ProjectSaveFormat } from "../../../services/api/project";
 import { coreApi } from "../../../services/api/core";
-import type { SessionState } from "../sessionSlice";
 import { persistUiSettings, setProjectLastSaveFormat } from "../sessionSlice";
 import { notifyHistoryJump } from "../historyJump";
 import { publishSaveProjectAsFailure } from "../saveProjectAsNotice";
+import { selectClips, selectProject } from "../selectors/document";
+import type { SessionRoot } from "../selectors/sessionRoot";
 
 export interface ProjectVersionConfirmation {
     ok: true;
@@ -147,15 +148,15 @@ export const openProjectFromPathForced = createAsyncThunk(
 export const saveProjectRemote = createAsyncThunk(
     "session/saveProjectRemote",
     async (_, { dispatch, rejectWithValue, getState }) => {
-        const state = getState() as { session: SessionState };
-        const hasPath = Boolean(state?.session?.project?.path);
-        const notesMarkdown = String(state?.session?.project?.notesMarkdown ?? "");
+        const state = getState() as SessionRoot;
+        const hasPath = Boolean(selectProject(state).path);
+        const notesMarkdown = String(selectProject(state).notesMarkdown ?? "");
 
         if (!hasPath) {
             // 还没有工程路径（新工程首次保存）：走「按上次格式直接另存」，
             // 绝不再回退到"格式为空 → 原生对话框里自己挑类型"的老路径。
             return (await dispatch(
-                saveProjectAsFormat(state.session.project.lastSaveFormat ?? "hshp"),
+                saveProjectAsFormat(selectProject(state).lastSaveFormat ?? "hshp"),
             ).unwrap()) as SaveProjectResponse;
         }
 
@@ -188,8 +189,8 @@ export const saveProjectAsFormat = createAsyncThunk(
         // 先记住格式：即使这次被取消，下次 `project.saveAs` / 首次保存仍用同一格式。
         dispatch(setProjectLastSaveFormat(format));
         void dispatch(persistUiSettings());
-        const state = getState() as { session: SessionState };
-        const defaultName = String(state?.session?.project?.name ?? "").trim() || "Untitled";
+        const defaultName =
+            String(selectProject(getState() as SessionRoot).name ?? "").trim() || "Untitled";
         const picked = await webApi.pickProjectSavePath(format, defaultName);
         if (!picked?.ok) {
             const code = picked?.error ?? "save_project_as_failed";
@@ -223,8 +224,7 @@ type SaveProjectToPathArg =
 export const saveProjectToPathRemote = createAsyncThunk(
     "session/saveProjectToPathRemote",
     async (arg: SaveProjectToPathArg, { rejectWithValue, getState }) => {
-        const state = getState() as { session: SessionState };
-        const notesMarkdown = String(state?.session?.project?.notesMarkdown ?? "");
+        const notesMarkdown = String(selectProject(getState() as SessionRoot).notesMarkdown ?? "");
         const path = typeof arg === "string" ? arg : arg.path;
         const format = typeof arg === "string" ? undefined : arg.format;
         const force = typeof arg === "string" ? true : (arg.force ?? true);
@@ -330,9 +330,7 @@ export const openVocalShifterFromDialog = createAsyncThunk(
         // 必须在发起导入前捕获现有 clip id 集合：await 期间其他 thunk 的
         // fulfilled 可能已把新 clip 写进 state，事后取差集会得到空集，
         // 后续选中/交叉淡化步骤全部静默失效。
-        const beforeClipIds = new Set(
-            (getState() as { session: SessionState }).session.clips.map((c) => c.id),
-        );
+        const beforeClipIds = new Set(selectClips(getState() as SessionRoot).map((c) => c.id));
         const result = await webApi.importVocalShifterProject(picked.path);
         if (!result?.ok) {
             return rejectWithValue(result?.error ?? "import_vocalshifter_failed");
@@ -357,9 +355,7 @@ export const openVocalShifterFromPath = createAsyncThunk(
         // 必须在发起导入前捕获现有 clip id 集合（与 Dialog 变体同契约）：
         // await 期间其他 thunk 的 fulfilled 可能已把新 clip 写进 state，
         // 事后取差集会漏掉真正新增的 clip。
-        const beforeClipIds = new Set(
-            (getState() as { session: SessionState }).session.clips.map((c) => c.id),
-        );
+        const beforeClipIds = new Set(selectClips(getState() as SessionRoot).map((c) => c.id));
         const result = await webApi.importVocalShifterProject(vspPath);
         if (!result?.ok) {
             return rejectWithValue(result?.error ?? "import_vocalshifter_failed");
@@ -401,9 +397,7 @@ export const importProjectFromPath = createAsyncThunk(
         { rejectWithValue, getState },
     ) => {
         // 必须在发起导入前捕获（理由同上）
-        const beforeClipIds = new Set(
-            (getState() as { session: SessionState }).session.clips.map((c) => c.id),
-        );
+        const beforeClipIds = new Set(selectClips(getState() as SessionRoot).map((c) => c.id));
         const result = await webApi.importProject(payload);
         if (!result?.ok) {
             return rejectWithValue(result?.error ?? "import_project_failed");
@@ -434,9 +428,7 @@ export const openReaperFromDialog = createAsyncThunk(
             return { ok: true, canceled: true } as const;
         }
         // 必须在发起导入前捕获（理由同上）
-        const beforeClipIds = new Set(
-            (getState() as { session: SessionState }).session.clips.map((c) => c.id),
-        );
+        const beforeClipIds = new Set(selectClips(getState() as SessionRoot).map((c) => c.id));
         const result = await webApi.importReaperProject(picked.path);
         if (!result?.ok) {
             return rejectWithValue(result?.error ?? "import_reaper_failed");
@@ -461,9 +453,7 @@ export const openReaperFromPath = createAsyncThunk(
         // 必须在发起导入前捕获现有 clip id 集合（与 Dialog 变体同契约）：
         // await 期间其他 thunk 的 fulfilled 可能已把新 clip 写进 state，
         // 事后取差集会漏掉真正新增的 clip。
-        const beforeClipIds = new Set(
-            (getState() as { session: SessionState }).session.clips.map((c) => c.id),
-        );
+        const beforeClipIds = new Set(selectClips(getState() as SessionRoot).map((c) => c.id));
         const result = await webApi.importReaperProject(rppPath);
         if (!result?.ok) {
             return rejectWithValue(result?.error ?? "import_reaper_failed");

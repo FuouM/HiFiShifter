@@ -9,6 +9,7 @@ import { useAppSelector } from "../../app/hooks";
 import { isPluginMode } from "../../services/hostCapabilities";
 import { appStatusProgressBus } from "../../utils/appStatusProgressBus";
 import { usePluginApplySnapshot } from "./pluginApplyStore";
+import { selectPlaybackRenderingActive } from "../session/selectors/transport";
 
 export interface RenderStatus {
     /** 后台是否真的有一个渲染任务。 */
@@ -24,7 +25,7 @@ export interface RenderStatus {
 export function useRenderStatus(): RenderStatus {
     const pluginMode = isPluginMode();
     const plugin = usePluginApplySnapshot();
-    const renderingActive = useAppSelector((state) => state.session.playbackRenderingActive);
+    const renderingActive = useAppSelector(selectPlaybackRenderingActive);
     const status = useSyncExternalStore(
         appStatusProgressBus.subscribe,
         appStatusProgressBus.getSnapshot,

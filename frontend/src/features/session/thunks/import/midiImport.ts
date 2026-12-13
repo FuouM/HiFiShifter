@@ -5,7 +5,6 @@
 
 import { createAsyncThunk } from "@reduxjs/toolkit";
 import { webApi } from "../../../../services/webviewApi";
-import type { SessionState } from "../../sessionSlice";
 import { addTrackRemote } from "../timelineThunks";
 import {
     currentImportGeneration,
@@ -13,6 +12,8 @@ import {
     registerImportRun,
 } from "../importCancellation";
 import { endUndoGroupQuietly } from "./importPipeline";
+import { selectClips, selectTracks } from "../../selectors/document";
+import type { SessionRoot } from "../../selectors/sessionRoot";
 
 export const importMidiAsClip = createAsyncThunk(
     "session/importMidiAsClip",
@@ -48,13 +49,11 @@ export const importMidiAsClip = createAsyncThunk(
             // 必须在发起导入前捕获现有 clip id 集合（契约见 openVocalShifterFromDialog）：
             // await 期间其他 thunk 的 fulfilled 可能已把新 clip 写进 state，
             // 事后取差集会漏掉真正新增的 clip。
-            const beforeClipIds = new Set(
-                (getState() as { session: SessionState }).session.clips.map((c) => c.id),
-            );
+            const beforeClipIds = new Set(selectClips(getState() as SessionRoot).map((c) => c.id));
             let targetTrackId: string | undefined;
             if (payload.trackId === null || payload.trackId === undefined) {
-                const state = getState() as { session: SessionState };
-                const beforeIds = new Set(state.session.tracks.map((t) => t.id));
+                const state = getState() as SessionRoot;
+                const beforeIds = new Set(selectTracks(state).map((t) => t.id));
                 const added = await dispatch(
                     addTrackRemote({ name: undefined, parentTrackId: null }),
                 ).unwrap();

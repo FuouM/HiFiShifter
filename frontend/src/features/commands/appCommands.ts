@@ -21,6 +21,7 @@ import type { ActionId } from "../keybindings/types";
 import { runSaveAsFormatAction } from "../session/saveProjectCommands";
 import { getActiveSurface, type EditSurfaceId } from "../uiFocus/focusSurface";
 import { emitWindowCommand, type AppCommand, type AppCommandDeps } from "./commandContext";
+import { selectToolModes } from "../session/selectors/editorPrefs";
 import { EDIT_COMMANDS, routeEditOp } from "./editCommands";
 import { PARAM_SHIFT_COMMANDS } from "./paramShiftCommands";
 import { PLAYBACK_COMMANDS } from "./playbackCommands";
@@ -88,7 +89,10 @@ export function runAppCommand(
     // 在正确的活动表面/工具下派发，具体编辑由面板消费。
     const blockOp = PARAM_BLOCK_ACTION_TO_OP[actionId];
     if (blockOp) {
-        const channel = resolveParamBlockEditChannel(activeSurface, deps.getState().session);
+        const channel = resolveParamBlockEditChannel(
+            activeSurface,
+            selectToolModes(deps.getState()),
+        );
         if (channel) {
             emitWindowCommand(channel, { op: blockOp, stroke });
         }

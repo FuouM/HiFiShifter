@@ -15,6 +15,8 @@ import {
 } from "../session/transportShortcuts";
 import type { ActionId } from "../keybindings/types";
 import { emitWindowCommand, type AppCommand, type AppCommandContext } from "./commandContext";
+import { selectMetronomeEnabled } from "../session/selectors/editorPrefs";
+import { selectIsPlaying } from "../session/selectors/transport";
 
 function transportToggleOrStop(ctx: AppCommandContext, actionId: TransportShortcutActionId): void {
     // 以 store 实时状态判定播放态：runtimeRef 在 effect 提交后才
@@ -32,7 +34,7 @@ function transportToggleOrStop(ctx: AppCommandContext, actionId: TransportShortc
     // 为完全 no-op，见 transportThunks），所以这里不会再产生 77553e61
     // 要修的那种"重复触发把传输层拽回起点"——但缺了它，默认 Enter
     // 在空闲时什么都不做，与标签「播放 / 停止」和手册相矛盾。
-    const isPlayingNow = Boolean(ctx.getState().session.runtime.isPlaying);
+    const isPlayingNow = Boolean(selectIsPlaying(ctx.getState()));
     const command = resolveTransportShortcutCommand(actionId, isPlayingNow);
     if (command === "play") {
         void ctx.dispatch(playOriginal());
@@ -49,7 +51,7 @@ export const PLAYBACK_COMMANDS: Partial<Record<ActionId, AppCommand>> = {
     "playback.metronome": (ctx) => {
         void ctx.dispatch(
             updateMetronome({
-                metronomeEnabled: !ctx.getState().session.metronomeEnabled,
+                metronomeEnabled: !selectMetronomeEnabled(ctx.getState()),
             }),
         );
     },

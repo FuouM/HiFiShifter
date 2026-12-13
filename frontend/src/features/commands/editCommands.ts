@@ -22,6 +22,14 @@ import {
     type AppCommand,
     type AppCommandContext,
 } from "./commandContext";
+import { selectHistoryRedoDepth, selectHistoryUndoDepth } from "../session/selectors/editPipeline";
+import { selectToolMode } from "../session/selectors/editorPrefs";
+import {
+    selectMultiSelectedClipIds,
+    selectParamSelectionActive,
+    selectSelectedClipId,
+    selectSelectionContext,
+} from "../session/selectors/selection";
 
 type EditOp = NonNullable<(typeof ACTION_TO_EDIT_OP)[ActionId]>;
 
@@ -84,13 +92,13 @@ export function routeEditOp(ctx: AppCommandContext, editOp: EditOp): void {
         // 参数线选区 → 参数复制；仅 Clip 选区 → Clip 复制；两者并存
         // 按 selectionContext（最近被触碰的选区上下文，换轨计入参数
         // 侧）仲裁；皆空 → 无操作。
-        const session = ctx.getState().session;
+        const state = ctx.getState();
         const channel = resolveCopyCutRoute({
             surface: ctx.activeSurface,
             clipSelectionActive:
-                session.multiSelectedClipIds.length > 0 || !!session.selectedClipId,
-            paramSelectionActive: session.paramSelectionActive,
-            selectionContext: session.selectionContext,
+                selectMultiSelectedClipIds(state).length > 0 || !!selectSelectedClipId(state),
+            paramSelectionActive: selectParamSelectionActive(state),
+            selectionContext: selectSelectionContext(state),
         });
         if (pluginAllowsEditChannel(channel, editOp)) {
             emitWindowCommand(channel, { op: editOp });
@@ -105,7 +113,7 @@ export function routeEditOp(ctx: AppCommandContext, editOp: EditOp): void {
         emitWindowCommand("hifi:editOp", { op: editOp });
         return;
     }
-    const channel = resolveEditOpRoute(ctx.activeSurface, editOp, ctx.getState().session.toolMode);
+    const channel = resolveEditOpRoute(ctx.activeSurface, editOp, selectToolMode(ctx.getState()));
     if (pluginAllowsEditChannel(channel, editOp)) {
         emitWindowCommand(channel, { op: editOp });
     }
@@ -122,7 +130,7 @@ export const EDIT_COMMANDS: Partial<Record<ActionId, AppCommand>> = {
         // 串行处理，无需忙守卫）；深度镜像（history_state 事件）
         // 仅用于撤到空栈后停止长按重复。
         fireWithHoldRepeat(ctx, "edit.undo", () => {
-            const hasUndoableStep = ctx.getState().session.historyUndoDepth > 0;
+            const hasUndoableStep = selectHistoryUndoDepth(ctx.getState()) > 0;
             void ctx.dispatch(
                 undoRemote({
                     parametersOnly: isPluginMode() && ctx.activeSurface === "pianoRoll",
@@ -134,7 +142,7 @@ export const EDIT_COMMANDS: Partial<Record<ActionId, AppCommand>> = {
     "edit.redo": (ctx) => {
         // 空栈时同样静默失败；长按 Ctrl+Y = 连续重做（同上）。
         fireWithHoldRepeat(ctx, "edit.redo", () => {
-            const hasRedoableStep = ctx.getState().session.historyRedoDepth > 0;
+            const hasRedoableStep = selectHistoryRedoDepth(ctx.getState()) > 0;
             void ctx.dispatch(
                 redoRemote({
                     parametersOnly: isPluginMode() && ctx.activeSurface === "pianoRoll",

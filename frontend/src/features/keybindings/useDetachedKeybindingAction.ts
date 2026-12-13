@@ -22,6 +22,13 @@ import {
 } from "./focusRouting";
 import type { ActionId } from "./types";
 import type { HostKeyStroke } from "../../services/hostKeyRelay";
+import {
+    selectMultiSelectedClipIds,
+    selectParamSelectionActive,
+    selectSelectedClipId,
+    selectSelectionContext,
+} from "../session/selectors/selection";
+import { selectToolMode, selectToolModes } from "../session/selectors/editorPrefs";
 
 function dispatchLocal(name: string, detail: unknown): void {
     window.dispatchEvent(new CustomEvent(name, { detail }));
@@ -40,7 +47,7 @@ export function useDetachedKeybindingAction(args: {
             if (blockOp) {
                 const channel = resolveParamBlockEditChannel(
                     getActiveSurface(),
-                    appStore.getState().session,
+                    selectToolModes(appStore.getState()),
                 );
                 if (channel) dispatchLocal(channel, { op: blockOp, stroke });
                 return;
@@ -48,7 +55,7 @@ export function useDetachedKeybindingAction(args: {
 
             const editOp = ACTION_TO_EDIT_OP[actionId];
             if (editOp) {
-                const session = appStore.getState().session;
+                const state = appStore.getState();
                 const surface = getActiveSurface();
                 if (editOp === "paste") {
                     void (async () => {
@@ -71,9 +78,10 @@ export function useDetachedKeybindingAction(args: {
                     const channel = resolveCopyCutRoute({
                         surface,
                         clipSelectionActive:
-                            session.multiSelectedClipIds.length > 0 || !!session.selectedClipId,
-                        paramSelectionActive: session.paramSelectionActive,
-                        selectionContext: session.selectionContext,
+                            selectMultiSelectedClipIds(state).length > 0 ||
+                            !!selectSelectedClipId(state),
+                        paramSelectionActive: selectParamSelectionActive(state),
+                        selectionContext: selectSelectionContext(state),
                     });
                     if (channel === "hifi:timelineEditOp") {
                         emitWindowEvent("main", channel, { op: editOp });
@@ -89,7 +97,7 @@ export function useDetachedKeybindingAction(args: {
                     dispatchLocal("hifi:editOp", { op: editOp });
                     return;
                 }
-                const channel = resolveEditOpRoute(surface, editOp, session.toolMode);
+                const channel = resolveEditOpRoute(surface, editOp, selectToolMode(state));
                 if (channel === "hifi:timelineEditOp") {
                     emitWindowEvent("main", channel, { op: editOp });
                 } else if (channel) {

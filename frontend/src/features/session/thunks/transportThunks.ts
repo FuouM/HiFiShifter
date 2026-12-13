@@ -4,8 +4,26 @@ import { webApi } from "../../../services/webviewApi";
 import { isPluginMode, playheadIsHostOwned } from "../../../services/hostCapabilities";
 
 import { setMetronomeConfig, persistUiSettings } from "../sessionSlice";
-import type { SessionState } from "../sessionSlice";
 import { frontendLog } from "../../../services/frontendLog";
+import {
+    selectIsPlaying,
+    selectPlaybackAnchorSec,
+    selectPlayheadSec,
+    selectStopInterruptedPlayback,
+} from "../selectors/transport";
+import {
+    selectMetronomeAccent,
+    selectMetronomeEnabled,
+    selectMetronomeGain,
+    selectMetronomeMode,
+    selectMetronomeSound,
+} from "../selectors/editorPrefs";
+import type { SessionRoot } from "../selectors/sessionRoot";
+import {
+    selectInteractionLockCount,
+    selectPluginClipEditRequests,
+    selectPluginTimelineEpoch,
+} from "../selectors/editPipeline";
 
 /**
  * 更新节拍器配置并即时应用到引擎：
@@ -34,13 +52,13 @@ export const updateMetronome = createAsyncThunk(
         { dispatch, getState },
     ) => {
         dispatch(setMetronomeConfig(payload));
-        const s = (getState() as { session: SessionState }).session;
+        const state = getState() as SessionRoot;
         const snapshot = {
-            enabled: s.metronomeEnabled,
-            gain: s.metronomeGain,
-            mode: s.metronomeMode,
-            accent: s.metronomeAccent,
-            sound: s.metronomeSound,
+            enabled: selectMetronomeEnabled(state),
+            gain: selectMetronomeGain(state),
+            mode: selectMetronomeMode(state),
+            accent: selectMetronomeAccent(state),
+            sound: selectMetronomeSound(state),
         };
         const run = metronomeInvokeChain.then(async () => {
             await webApi.setMetronome(snapshot);
@@ -64,13 +82,13 @@ export const updateMetronome = createAsyncThunk(
 export const fetchTimeline = createAsyncThunk(
     "session/fetchTimeline",
     async (_, { getState, rejectWithValue }) => {
-        const session = () => (getState() as { session: SessionState }).session;
-        const epoch = session()._pluginTimelineEpoch;
+        const state = () => getState() as SessionRoot;
+        const epoch = selectPluginTimelineEpoch(state());
         const stale = () =>
             isPluginMode() &&
-            (session()._pluginTimelineEpoch !== epoch ||
-                session()._interactionLockCount > 0 ||
-                Object.keys(session()._pluginClipEditRequests).length > 0);
+            (selectPluginTimelineEpoch(state()) !== epoch ||
+                selectInteractionLockCount(state()) > 0 ||
+                Object.keys(selectPluginClipEditRequests(state())).length > 0);
         if (stale()) return rejectWithValue("Host timeline refresh deferred during clip edit");
         const result = await webApi.getTimelineState();
         // 自动刷新面板只在真正接纳快照后推进版本，拒绝后下次轮询继续补同步。
@@ -112,13 +130,13 @@ export const stopAudioPlayback = createAsyncThunk(
     "session/stopAudioPlayback",
     async (options: StopAudioOptions | void, { getState }) => {
         const restoreAnchor = Boolean((options as StopAudioOptions | undefined)?.restoreAnchor);
-        const state = getState() as { session: SessionState };
+        const state = getState() as SessionRoot;
         // pending reducer 在本 thunk 运行前已把 runtime.isPlaying 乐观置 false，
         // "停止时是否真的打断了播放"以它捕获的翻转前快照为准 —— 任何基于
         // playhead/anchor 差值的推断都会误判（暂停后按 Stop 把光标"恢复"到 0、
         // 只 seek 过就按 Stop 跳到 0 等光标跳变）。
-        const wasPlaying = Boolean(state.session._stopInterruptedPlayback);
-        const anchorSec = state.session.playbackAnchorSec;
+        const wasPlaying = Boolean(selectStopInterruptedPlayback(state));
+        const anchorSec = selectPlaybackAnchorSec(state);
         // stop_audio 与其后的锚点回写 set_transport 必须作为单个原子序列
         // 入链：中间插入的 play/seek 会把锚点回写排到新播放之后，覆盖新
         // 播放的起始位置（光标跳变）。
@@ -218,7 +236,7 @@ export type PlayOriginalResult = {
 export const playOriginal = createAsyncThunk<PlayOriginalResult, void>(
     "session/playOriginal",
     async (_, { getState }) => {
-        const state = getState() as { session: SessionState };
+        const state = getState() as SessionRoot;
 
         // ★ 已在播放（含"渲染中原地等待"）→ 完全 no-op：不 seek、不调用后端。
         // 下方 set_transport 会把引擎传输层拉回播放头；任何重复触发（播放按钮 +
@@ -227,11 +245,11 @@ export const playOriginal = createAsyncThunk<PlayOriginalResult, void>(
         // 后端 play_original 虽已幂等，但 seek 发生在其之前，必须在源头拦截。
         // noop 标记让 fulfilled reducer 跳过对新播放会话的状态重置（等待标志/
         // 位置报告/纪元），保持等待期的光标冻结不被破坏。
-        if (state.session.runtime.isPlaying) {
+        if (selectIsPlaying(state)) {
             return {
                 ok: true,
                 clipId: null,
-                anchorSec: state.session.playheadSec,
+                anchorSec: selectPlayheadSec(state),
                 noop: true,
             };
         }
@@ -245,7 +263,7 @@ export const playOriginal = createAsyncThunk<PlayOriginalResult, void>(
         const anchorSec =
             typeof result.start_sec === "number" && Number.isFinite(result.start_sec)
                 ? result.start_sec
-                : state.session.playheadSec;
+                : selectPlayheadSec(state);
         return {
             ...result,
             clipId: null,

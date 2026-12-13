@@ -7,10 +7,11 @@
  */
 import { createAsyncThunk } from "@reduxjs/toolkit";
 import type { SelectToolMode, ToolMode } from "../sessionTypes";
-import type { SessionState } from "../sessionSlice/types";
 import { setSelectToolMode, setToolMode } from "../sessionSlice";
 import { persistUiSettings } from "./runtimeThunks";
 import { toggleSelectToolMode } from "../toolMode";
+import { selectSelectToolMode, selectToolMode } from "../selectors/editorPrefs";
+import type { SessionRoot } from "../selectors/sessionRoot";
 
 /**
  * 切换参数编辑器工具族并落盘。
@@ -31,7 +32,7 @@ export const setToolModePersistent = createAsyncThunk<ToolMode, ToolMode>(
     "session/setToolModePersistent",
     (mode, { dispatch, getState }) => {
         // 读的是**派发前**的状态：派发之后它必然等于 `mode`，那样判断永远为真。
-        if ((getState() as { session: SessionState }).session.toolMode === mode) return mode;
+        if (selectToolMode(getState() as SessionRoot) === mode) return mode;
         dispatch(setToolMode(mode));
         (dispatch as unknown as (action: unknown) => void)(persistUiSettings());
         return mode;
@@ -47,8 +48,8 @@ export const setToolModePersistent = createAsyncThunk<ToolMode, ToolMode>(
 export const setSelectToolModePersistent = createAsyncThunk<void, SelectToolMode>(
     "session/setSelectToolModePersistent",
     (mode, { dispatch, getState }) => {
-        const state = (getState() as { session: SessionState }).session;
-        if (state.toolMode === "select" && state.selectToolMode === mode) return;
+        const state = getState() as SessionRoot;
+        if (selectToolMode(state) === "select" && selectSelectToolMode(state) === mode) return;
         dispatch(setSelectToolMode(mode));
         (dispatch as unknown as (action: unknown) => void)(persistUiSettings());
     },
@@ -64,9 +65,11 @@ export const setSelectToolModePersistent = createAsyncThunk<void, SelectToolMode
 export const toggleSelectToolModePersistent = createAsyncThunk<void, void>(
     "session/toggleSelectToolModePersistent",
     (_, { dispatch, getState }) => {
-        const state = (getState() as { session: SessionState }).session;
+        const state = getState() as SessionRoot;
         const next =
-            state.toolMode === "select" ? toggleSelectToolMode(state.selectToolMode) : "block";
+            selectToolMode(state) === "select"
+                ? toggleSelectToolMode(selectSelectToolMode(state))
+                : "block";
         (dispatch as unknown as (action: unknown) => void)(setSelectToolModePersistent(next));
     },
 );

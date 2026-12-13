@@ -12,9 +12,10 @@ import { waveformMipmapStore } from "../../../utils/waveformMipmapStore";
 import { computePasteEndSec, type PasteEndClipLike } from "../pastePlayhead";
 import { invokeErrorCode, invokeErrorKind, backendDetail } from "../../../services/invoke";
 
-// 注意：这个 thunk 依赖 SessionState（目前仍然在 sessionSlice.ts 内部定义），
-// 我们在此处用 type-only import，避免运行时循环依赖。
-import type { SessionState } from "../sessionSlice";
+import { selectClips, selectTracks } from "../selectors/document";
+import { selectLockParamLinesEnabled } from "../selectors/editorPrefs";
+import { selectSelectedTrackId } from "../selectors/selection";
+import type { SessionRoot } from "../selectors/sessionRoot";
 
 /**
  * 片段编辑失败的 `rejectWithValue` 载荷。
@@ -118,8 +119,8 @@ export const setProjectLengthRemote = createAsyncThunk(
 export const fetchSelectedTrackSummary = createAsyncThunk(
     "session/fetchSelectedTrackSummary",
     async (_, { getState }) => {
-        const state = getState() as { session: SessionState };
-        return webApi.getTrackSummary(state.session.selectedTrackId ?? undefined);
+        const state = getState() as SessionRoot;
+        return webApi.getTrackSummary(selectSelectedTrackId(state) ?? undefined);
     },
 );
 
@@ -146,20 +147,19 @@ export const createClipsRemote = createAsyncThunk(
         { getState, dispatch, rejectWithValue },
     ) => {
         let templates = payload.templates;
-        const shouldApplyLinkedParams = (getState() as { session: SessionState }).session
-            .lockParamLinesEnabled;
+        const shouldApplyLinkedParams = selectLockParamLinesEnabled(getState() as SessionRoot);
 
         if (payload.options?.placeOnSelectedTrack && templates.length > 0) {
-            const state = getState() as { session: SessionState };
-            const selectedTrackId = state.session.selectedTrackId;
+            const state = getState() as SessionRoot;
+            const selectedTrackId = selectSelectedTrackId(state);
             const selectedTrackIndex = selectedTrackId
-                ? state.session.tracks.findIndex((t) => t.id === selectedTrackId)
+                ? selectTracks(state).findIndex((t) => t.id === selectedTrackId)
                 : -1;
 
             if (selectedTrackId && selectedTrackIndex >= 0) {
                 const trackOrder = new Map<string, number>();
-                for (let i = 0; i < state.session.tracks.length; i += 1) {
-                    trackOrder.set(state.session.tracks[i].id, i);
+                for (let i = 0; i < selectTracks(state).length; i += 1) {
+                    trackOrder.set(selectTracks(state)[i].id, i);
                 }
 
                 const sourceTrackIds = Array.from(
@@ -176,7 +176,7 @@ export const createClipsRemote = createAsyncThunk(
                 const sourceGroupKeys =
                     sourceTrackIds.length > 0 ? sourceTrackIds : ["__default__"];
 
-                let workingTracks = state.session.tracks.map((t) => ({
+                let workingTracks = selectTracks(state).map((t) => ({
                     id: t.id,
                 }));
                 const neededLastIndex = selectedTrackIndex + sourceGroupKeys.length - 1;
@@ -519,9 +519,7 @@ export const pasteTimelineClipboardRemote = createAsyncThunk(
     async (mode: "selected" | "new_tracks" | undefined, { rejectWithValue, getState }) => {
         // 在发起粘贴前捕获现有 clip id 集合：await 期间其他 thunk 的
         // fulfilled 可能已把新 clip 写进 state，事后 diff 兜底会得到空集。
-        const beforeClipIds = new Set(
-            (getState() as { session: SessionState }).session.clips.map((c) => c.id),
-        );
+        const beforeClipIds = new Set(selectClips(getState() as SessionRoot).map((c) => c.id));
         const result = await webApi.pasteTimelineClipboard(mode);
         if (!result?.ok) {
             return rejectWithValue(result?.error ?? "paste_timeline_clipboard_failed");

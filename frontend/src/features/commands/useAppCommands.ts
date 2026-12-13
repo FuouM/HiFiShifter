@@ -19,6 +19,7 @@ import { useKeybindings } from "../keybindings/useKeybindings";
 import type { DrawToolMode, ToolMode } from "../session/sessionTypes";
 import type { EditSurfaceId } from "../uiFocus/focusSurface";
 import { runAppCommand, type AppCommandUi } from "./appCommands";
+import { selectDrawToolMode, selectToolMode } from "../session/selectors/editorPrefs";
 
 /**
  * 移动外壳派发动作时用的**合成按键**。
@@ -72,8 +73,8 @@ export function useAppCommands({
     handleMobileAction: (actionId: ActionId) => false | undefined;
 } {
     const dispatch = useAppDispatch();
-    const toolMode = useAppSelector((state) => state.session.toolMode);
-    const drawToolMode = useAppSelector((state) => state.session.drawToolMode);
+    const toolMode = useAppSelector(selectToolMode);
+    const drawToolMode = useAppSelector(selectDrawToolMode);
     const toolModesRef = useRef<{ toolMode: ToolMode; drawToolMode: DrawToolMode }>({
         toolMode: "draw",
         drawToolMode: "draw",

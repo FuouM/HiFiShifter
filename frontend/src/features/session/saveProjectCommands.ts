@@ -11,6 +11,7 @@ import type { AppDispatch, RootState } from "../../app/store";
 import { saveProjectAsFormat } from "./thunks/projectThunks";
 import { saveAsFormatForAction } from "./saveProjectAsMenu";
 import type { ProjectSaveFormat } from "../../services/api/project";
+import { selectProject } from "./selectors/document";
 
 /**
  * 按「上次保存格式」直接另存（`project.saveAs` / 首次保存）。
@@ -19,7 +20,7 @@ import type { ProjectSaveFormat } from "../../services/api/project";
  * "是否取消 / 是否版本冲突"的调用方（未保存确认框）直接 `await ...unwrap()`。
  */
 export function saveProjectAsWithLastFormat(dispatch: AppDispatch, getState: () => RootState) {
-    return dispatch(saveProjectAsFormat(getState().session.project.lastSaveFormat ?? "hshp"));
+    return dispatch(saveProjectAsFormat(selectProject(getState()).lastSaveFormat ?? "hshp"));
 }
 
 /** 按指定格式另存（版本冲突重试：保留冲突时已知的格式）。 */

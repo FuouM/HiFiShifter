@@ -4,7 +4,6 @@
  */
 
 import { webApi } from "../../../../services/webviewApi";
-import type { SessionState } from "../../sessionSlice";
 import { addTrackRemote, setClipStateRemote } from "../timelineThunks";
 import {
     autoFadeSnapshot,
@@ -18,6 +17,9 @@ import { isPluginMode } from "../../../../services/hostCapabilities";
 import { getPluginHost } from "../../../../services/pluginHost";
 import { reportFrontendError } from "../../../../services/frontendErrorLog";
 import type { TimelineResult } from "../../../../types/api";
+import { selectClips, selectTracks } from "../../selectors/document";
+import type { SessionRoot } from "../../selectors/sessionRoot";
+import { selectAutoCrossfadeEnabled } from "../../selectors/editorPrefs";
 
 /**
  * finally 里收尾 undo 组：主结果（成功返回或 rejectWithValue）已经定了，
@@ -37,12 +39,12 @@ export async function importHostBatch(args: {
     mode: "across-time" | "across-tracks";
     trackId?: string | null;
     startSec: number;
-    getSession: () => SessionState;
+    getState: () => SessionRoot;
     publish: (timeline: TimelineResult) => void;
     cancelled: () => boolean;
 }) {
     if (args.inputs.length > 512) throw new Error("Host import batch exceeds 512 clips");
-    const roots = args.getSession().tracks.filter((track) => !track.parentId);
+    const roots = selectTracks(args.getState()).filter((track) => !track.parentId);
     const first = args.trackId
         ? Math.max(
               0,
@@ -61,7 +63,7 @@ export async function importHostBatch(args: {
                 track = args.trackId === null ? null : (roots[first + i]?.id ?? null);
             if (i === 0 && roots.length === 0 && track === null) track = undefined;
             const input = args.inputs[i];
-            const before = new Set(args.getSession().clips.map((clip) => clip.id));
+            const before = new Set(selectClips(args.getState()).map((clip) => clip.id));
             const timeline =
                 typeof input === "string"
                     ? await webApi.importAudioItem(input, track, cursor)
@@ -154,9 +156,7 @@ export async function createTrackForImport(args: {
     nameFromFile?: string | null;
 }): Promise<string | null> {
     const { dispatch, getState, nameFromFile } = args;
-    const beforeIds = new Set(
-        (getState() as { session: SessionState }).session.tracks.map((track) => track.id),
-    );
+    const beforeIds = new Set(selectTracks(getState() as SessionRoot).map((track) => track.id));
     try {
         const added = await dispatch(
             addTrackRemote({
@@ -189,8 +189,8 @@ export async function syncAutoCrossfadeFromLatestTimeline(args: {
         return null;
     }
 
-    const session = (getState() as { session: SessionState }).session;
-    if (!session.autoCrossfadeEnabled) {
+    const state = getState() as SessionRoot;
+    if (!selectAutoCrossfadeEnabled(state)) {
         return null;
     }
 
@@ -212,7 +212,7 @@ export async function syncAutoCrossfadeFromLatestTimeline(args: {
             await persistAutoFadeUpdates(fadeUpdates, dispatch as never, {
                 checkpoint: false,
                 previous: autoFadeSnapshot(
-                    session,
+                    { clips: selectClips(state) },
                     fadeUpdates.map((u) => u.clipId),
                 ),
             });

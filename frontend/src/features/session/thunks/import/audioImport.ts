@@ -7,7 +7,6 @@ import { createAsyncThunk } from "@reduxjs/toolkit";
 import { webApi } from "../../../../services/webviewApi";
 import { fileBrowserApi } from "../../../../services/api";
 import { isVideoFilePath } from "../../../../components/layout/timeline/dnd";
-import type { SessionState } from "../../sessionSlice";
 import {
     applyTimelinePayload,
     importPendingAdded,
@@ -29,12 +28,16 @@ import {
     runPostImportPipeline,
     syncAutoCrossfadeFromLatestTimeline,
 } from "./importPipeline";
+import { selectClips, selectPendingImports, selectTracks } from "../../selectors/document";
+import { selectSelectedTrackId } from "../../selectors/selection";
+import { selectPlayheadSec } from "../../selectors/transport";
+import type { SessionRoot } from "../../selectors/sessionRoot";
 
 export const completePendingImport = createAsyncThunk(
     "session/completePendingImport",
     async (payload: { item: string; clipId?: string }, { dispatch, getState }) => {
-        const session = (getState() as { session: SessionState }).session;
-        const record = session.pendingImports.find((entry) => entry.item === payload.item);
+        const state = getState() as SessionRoot;
+        const record = selectPendingImports(state).find((entry) => entry.item === payload.item);
         const clipId = payload.clipId ?? record?.clipId;
         const timeline = await webApi.getTimelineState().catch(() => null);
         if (timeline?.ok) {
@@ -80,11 +83,11 @@ export const importAudioFromDialog = createAsyncThunk(
         }
 
         // Use current playhead position as import start and preserve playhead.
-        const state = getState() as { session: SessionState };
-        const startSec = state.session.playheadSec ?? 0;
+        const state = getState() as SessionRoot;
+        const startSec = selectPlayheadSec(state) ?? 0;
         // 【`?? undefined` 而不是 `?? null`】"没有选中轨"是**未指定**，不是"给我新建
         // 一条轨"。`null` 在这条链上已经专指"显式新建"（见 `importAudioAtPosition`）。
-        const trackId = state.session.selectedTrackId ?? undefined;
+        const trackId = selectSelectedTrackId(state) ?? undefined;
         const firstPath = pickedPaths[0];
 
         dispatch(setAudioPath(firstPath));
@@ -165,9 +168,7 @@ export const importAudioFromPath = createAsyncThunk(
             dispatch(setAudioPath(audioPath));
             // 在发起导入前捕获现有 clip id 集合：await 期间其他 thunk 的
             // fulfilled 可能已把新 clip 写进 state，事后取差集会得到空集。
-            const beforeClipIds = new Set(
-                (getState() as { session: SessionState }).session.clips.map((c) => c.id),
-            );
+            const beforeClipIds = new Set(selectClips(getState() as SessionRoot).map((c) => c.id));
             const imported = await webApi.importAudioItem(audioPath);
             if (isImportCancelled(importGen)) {
                 return { ok: true, canceled: true, imported: null, newClipIds: [] as string[] };
@@ -255,9 +256,7 @@ export const importAudioAtPosition = createAsyncThunk(
                 return { ok: true, canceled: true, imported: null, newClipIds: [] as string[] };
             }
 
-            const beforeClipIds = new Set(
-                (getState() as { session: SessionState }).session.clips.map((c) => c.id),
-            );
+            const beforeClipIds = new Set(selectClips(getState() as SessionRoot).map((c) => c.id));
 
             const imported = await webApi.importAudioItem(
                 payload.audioPath,
@@ -383,7 +382,7 @@ export const importAudioFileAtPosition = createAsyncThunk(
                 targetTrackId =
                     isPluginMode() &&
                     payload.trackId === null &&
-                    (getState() as { session: SessionState }).session.tracks.length > 0
+                    selectTracks(getState() as SessionRoot).length > 0
                         ? null
                         : (payload.trackId ?? undefined);
             }
@@ -392,9 +391,7 @@ export const importAudioFileAtPosition = createAsyncThunk(
                 return { ok: true, canceled: true, imported: null, newClipIds: [] as string[] };
             }
 
-            const beforeClipIds = new Set(
-                (getState() as { session: SessionState }).session.clips.map((c) => c.id),
-            );
+            const beforeClipIds = new Set(selectClips(getState() as SessionRoot).map((c) => c.id));
 
             const fileName = String(payload.file.name ?? "dropped-audio");
             const host = getPluginHost();

@@ -5,7 +5,6 @@
 
 import { createAsyncThunk } from "@reduxjs/toolkit";
 import { webApi } from "../../../../services/webviewApi";
-import type { SessionState } from "../../sessionSlice";
 import { checkpointHistory, applyTimelinePayload } from "../../sessionSlice";
 import {
     currentImportGeneration,
@@ -16,6 +15,8 @@ import { trackNameForMedia } from "../../mediaTrackName";
 import { setFolderImportProgress } from "../../interactionSlice";
 import { endUndoGroupQuietly, syncAutoCrossfadeFromLatestTimeline } from "./importPipeline";
 import { importMultipleAudioAtPosition } from "./multiAudioImport";
+import { selectClips } from "../../selectors/document";
+import type { SessionRoot } from "../../selectors/sessionRoot";
 
 export interface FolderImportTreeNode {
     /** 轨道名（目录名的最后一段）。 */
@@ -127,9 +128,7 @@ export const importFolderAtPosition = createAsyncThunk(
         // 登记这次导入：历史跳转前会等它收尾（见 registerImportRun）。
         const importRun = registerImportRun();
         try {
-            const beforeClipIds = new Set(
-                (getState() as { session: SessionState }).session.clips.map((c) => c.id),
-            );
+            const beforeClipIds = new Set(selectClips(getState() as SessionRoot).map((c) => c.id));
 
             /*
              * 打点在**建树之前**：整个导入（轨道组 + 全部 clip）是一个不可分割的

@@ -2,6 +2,8 @@ import { createSlice, createAsyncThunk, type PayloadAction } from "@reduxjs/tool
 import { fileBrowserApi, type FileEntry } from "../../services/api/fileBrowser";
 import { readUiValue, writeUiValue } from "../../services/uiStorage";
 import type { SearchOptionsPayload } from "../search/searchSettings";
+import { selectFileBrowserView } from "../session/selectors/fileBrowserPrefs";
+import type { SessionRoot } from "../session/selectors/sessionRoot";
 
 /**
  * 「计算机」虚拟路径：Windows 盘符根（`C:\`）的上一级，列表内容是全部盘符。
@@ -89,15 +91,13 @@ const initialState: FileBrowserState = {
  * 每个调用点都传一遍等于把同一个决定抄六份；而这里只需要一个布尔量，走
  * `getState()` 读一次比给六个调用点各加一个参数更不容易漏。
  *
- * 用结构化类型而不是 `RootState`，避免分片与 store 之间产生类型环。
+ * 用 `SessionRoot` 而不是 `RootState`，避免分片与 store 之间产生类型环。
  */
 export const loadDirectory = createAsyncThunk(
     "fileBrowser/loadDirectory",
     async (dirPath: string, { rejectWithValue, getState, requestId }) => {
-        const state = getState() as {
-            session?: { fileBrowserView?: { showHiddenFiles?: boolean } };
-        };
-        const includeHidden = state.session?.fileBrowserView?.showHiddenFiles === true;
+        const includeHidden =
+            selectFileBrowserView(getState() as SessionRoot).showHiddenFiles === true;
         try {
             const entries = await fileBrowserApi.listDirectory(
                 dirPath,

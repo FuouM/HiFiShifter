@@ -9,7 +9,6 @@ import {
     relayHostKey,
     type HostKeyStroke,
 } from "../../services/hostKeyRelay";
-import type { RootState } from "../../app/store";
 import {
     resolveActionByFocus,
     ACTION_TO_EDIT_OP,
@@ -26,6 +25,11 @@ import {
     matchKeybindingAllowingFineModifier,
     normalizeEventKey,
 } from "./keybindingMatch";
+import {
+    selectSelectToolMode,
+    selectToolMode as selectToolModeField,
+} from "../session/selectors/editorPrefs";
+
 const REPEATABLE_ACTIONS = new Set<ActionId>([
     "playback.seekLeft",
     "playback.seekRight",
@@ -262,8 +266,8 @@ export type KeybindingActionHandler = (actionId: ActionId, stroke: HostKeyStroke
  */
 export function useKeybindings(handler: KeybindingActionHandler): void {
     const keybindings = useAppSelector(selectMergedKeybindings);
-    const toolMode = useAppSelector((state: RootState) => state.session.toolMode);
-    const selectToolMode = useAppSelector((state: RootState) => state.session.selectToolMode);
+    const toolMode = useAppSelector(selectToolModeField);
+    const selectToolMode = useAppSelector(selectSelectToolMode);
     // 快捷键路由只认派生 scope：block 是“选择族 + 块子模式”，不是 ToolMode。
     const toolScope = resolveToolScope(toolMode, selectToolMode);
     const keybindingsRef = useRef(keybindings);

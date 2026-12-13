@@ -5,7 +5,6 @@
 
 import { createAsyncThunk } from "@reduxjs/toolkit";
 import { webApi } from "../../../../services/webviewApi";
-import type { SessionState } from "../../sessionSlice";
 import { checkpointHistory, applyTimelinePayload } from "../../sessionSlice";
 import {
     currentImportGeneration,
@@ -21,6 +20,8 @@ import {
     syncAutoCrossfadeFromLatestTimeline,
 } from "./importPipeline";
 import { importAudioAtPosition, importAudioFileAtPosition } from "./audioImport";
+import { selectClips, selectTracks } from "../../selectors/document";
+import type { SessionRoot } from "../../selectors/sessionRoot";
 
 export const importMultipleAudioAtPosition = createAsyncThunk(
     "session/importMultipleAudioAtPosition",
@@ -48,7 +49,7 @@ export const importMultipleAudioAtPosition = createAsyncThunk(
                     mode,
                     trackId: payload.trackId,
                     startSec,
-                    getSession: () => (getState() as { session: SessionState }).session,
+                    getState: () => getState() as SessionRoot,
                     publish: (timeline) => {
                         dispatch(applyTimelinePayload(timeline));
                     },
@@ -86,9 +87,7 @@ export const importMultipleAudioAtPosition = createAsyncThunk(
         const importRun = registerImportRun();
         await webApi.beginUndoGroup("import_media");
         try {
-            const beforeClipIds = new Set(
-                (getState() as { session: SessionState }).session.clips.map((c) => c.id),
-            );
+            const beforeClipIds = new Set(selectClips(getState() as SessionRoot).map((c) => c.id));
 
             let lastImported: unknown = null;
             const accumulatedNewClipIds: string[] = [];
@@ -183,14 +182,14 @@ export const importMultipleAudioAtPosition = createAsyncThunk(
             } else {
                 // "across-tracks" — start from current track, then use subsequent existing tracks,
                 // only creating new tracks when we run out of existing ones.
-                const state = getState() as { session: SessionState };
+                const state = getState() as SessionRoot;
                 // Get root-level tracks sorted by order/index
-                const rootTracks = state.session.tracks
+                const rootTracks = selectTracks(state)
                     .filter((t) => !t.parentId)
                     .sort((a, b) => {
                         // Use the index in the tracks array as order proxy
-                        const ai = state.session.tracks.indexOf(a);
-                        const bi = state.session.tracks.indexOf(b);
+                        const ai = selectTracks(state).indexOf(a);
+                        const bi = selectTracks(state).indexOf(b);
                         return ai - bi;
                     });
 
@@ -300,7 +299,7 @@ export const importMultipleAudioFilesAtPosition = createAsyncThunk(
                     mode,
                     trackId: payload.trackId,
                     startSec,
-                    getSession: () => (getState() as { session: SessionState }).session,
+                    getState: () => getState() as SessionRoot,
                     publish: (timeline) => {
                         dispatch(applyTimelinePayload(timeline));
                     },

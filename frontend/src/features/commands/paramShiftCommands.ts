@@ -14,6 +14,18 @@ import { checkpointHistory, cycleDragDirection, persistUiSettings } from "../ses
 import { resolveRootTrackId } from "../session/trackUtils";
 import { emitWindowCommand, fireWithHoldRepeat, type AppCommand } from "./commandContext";
 import { applyParamShift, planParamShiftWindow } from "./paramShiftMath";
+import { selectClips, selectTracks } from "../session/selectors/document";
+import {
+    selectEdgeSmoothnessPercent,
+    selectEditParam,
+    selectToolModes,
+} from "../session/selectors/editorPrefs";
+import {
+    selectMultiSelectedClipIds,
+    selectParamSelectionActive,
+    selectSelectedClipId,
+    selectSelectedTrackId,
+} from "../session/selectors/selection";
 
 const shiftParamLine: AppCommand = (ctx) => {
     // 三档幅度：默认 / 大幅（Shift，音高 = 一个八度等）/
@@ -31,27 +43,27 @@ const shiftParamLine: AppCommand = (ctx) => {
     // IPC 与历史检查点堆积。
     fireWithHoldRepeat(ctx, ctx.actionId, (): boolean => {
         if (busyRef.current) return false;
-        const ss = ctx.getState().session;
-        const rootTrkId = resolveRootTrackId(ss.tracks, ss.selectedTrackId);
+        const state = ctx.getState();
+        const rootTrkId = resolveRootTrackId(selectTracks(state), selectSelectedTrackId(state));
         if (!rootTrkId) return false;
-        const editP = ss.editParam;
-        const rootTrk = ss.tracks.find((tr) => tr.id === rootTrkId);
+        const editP = selectEditParam(state);
+        const rootTrk = selectTracks(state).find((tr) => tr.id === rootTrkId);
         // pitch 参数需要 pitch 分析可用才能操作
         if (editP === "pitch") {
             if (!rootTrk?.composeEnabled || rootTrk.pitchAnalysisAlgo === "none") {
                 return false;
             }
         }
-        const selClipId = ss.selectedClipId;
+        const selClipId = selectSelectedClipId(state);
         // 优先使用多选 clip 列表，否则 fallback 到单选
-        const multiIds = ss.multiSelectedClipIds;
+        const multiIds = selectMultiSelectedClipIds(state);
         const clipIds = multiIds.length >= 1 ? multiIds : selClipId ? [selClipId] : [];
         if (clipIds.length === 0) return false;
-        const selClips = ss.clips.filter((c) => clipIds.includes(c.id));
+        const selClips = selectClips(state).filter((c) => clipIds.includes(c.id));
         if (selClips.length === 0) return false;
         const minSec = Math.min(...selClips.map((c) => c.startSec));
         const maxSec = Math.max(...selClips.map((c) => c.startSec + c.lengthSec));
-        const plan = planParamShiftWindow(minSec, maxSec, ss.edgeSmoothnessPercent);
+        const plan = planParamShiftWindow(minSec, maxSec, selectEdgeSmoothnessPercent(state));
         busyRef.current = true;
         void (async () => {
             try {
@@ -118,12 +130,12 @@ const shiftParamSelection: AppCommand = (ctx) => {
     // pitch 不可用时不布防长按（否则空转重复直至松键）。
     fireWithHoldRepeat(ctx, ctx.actionId, (): boolean => {
         if (isSelectionParamEditInFlight()) return false;
-        const ss = ctx.getState().session;
-        if (!ss.paramSelectionActive) return false;
-        const rootTrkId = resolveRootTrackId(ss.tracks, ss.selectedTrackId);
+        const state = ctx.getState();
+        if (!selectParamSelectionActive(state)) return false;
+        const rootTrkId = resolveRootTrackId(selectTracks(state), selectSelectedTrackId(state));
         if (!rootTrkId) return false;
-        if (ss.editParam === "pitch") {
-            const rootTrk = ss.tracks.find((tr) => tr.id === rootTrkId);
+        if (selectEditParam(state) === "pitch") {
+            const rootTrk = selectTracks(state).find((tr) => tr.id === rootTrkId);
             if (!rootTrk?.composeEnabled || rootTrk.pitchAnalysisAlgo === "none") {
                 return false;
             }
@@ -137,8 +149,7 @@ export const PARAM_SHIFT_COMMANDS: Partial<Record<ActionId, AppCommand>> = {
     "pianoRoll.cycleDragDirection": (ctx) => {
         // 与工具栏方向按钮同源（`resolveDragDirectionTool`：直线 / 颤音共用
         // vibrato 档，它们是同一条"起点 → 终点"手势）。
-        const ss = ctx.getState().session;
-        ctx.dispatch(cycleDragDirection(resolveDragDirectionTool(ss)));
+        ctx.dispatch(cycleDragDirection(resolveDragDirectionTool(selectToolModes(ctx.getState()))));
         void ctx.dispatch(persistUiSettings());
     },
     "pianoRoll.shiftParamUp": shiftParamLine,

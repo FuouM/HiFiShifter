@@ -1,8 +1,9 @@
 import { createAsyncThunk } from "@reduxjs/toolkit";
 import { webApi } from "../../../services/webviewApi";
 import type { AdvancedExportRequest } from "../../../services/api/core";
-import type { SessionState } from "../sessionSlice";
 import { computePasteEndSec, type PasteEndClipLike } from "../pastePlayhead";
+import { selectClips } from "../selectors/document";
+import type { SessionRoot } from "../selectors/sessionRoot";
 
 /** 粘贴产生 Clip 后：光标跳到所有新 Clip 最靠右的结束位置并同步后端 transport。 */
 async function syncPastePlayheadToEnd(
@@ -95,9 +96,7 @@ export const pasteVocalShifterClipboard = createAsyncThunk(
     ) => {
         // 在发起粘贴前捕获现有 clip id 集合：await 期间其他 thunk 的
         // fulfilled 可能已把新 clip 写进 state，事后取差集会得到空集。
-        const beforeClipIds = new Set(
-            (getState() as { session: SessionState }).session.clips.map((c) => c.id),
-        );
+        const beforeClipIds = new Set(selectClips(getState() as SessionRoot).map((c) => c.id));
         const result = await webApi.pasteVocalShifterClipboard(
             arg?.selectionRanges,
             arg?.activeParam,
@@ -122,9 +121,7 @@ export const pasteReaperClipboard = createAsyncThunk(
         { rejectWithValue, getState },
     ) => {
         // 在发起粘贴前捕获（理由同上）
-        const beforeClipIds = new Set(
-            (getState() as { session: SessionState }).session.clips.map((c) => c.id),
-        );
+        const beforeClipIds = new Set(selectClips(getState() as SessionRoot).map((c) => c.id));
         const result = await webApi.pasteReaperClipboard(
             arg?.selectionStartFrame,
             arg?.selectionMaxFrames,

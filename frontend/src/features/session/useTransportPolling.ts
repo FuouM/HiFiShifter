@@ -10,6 +10,13 @@ import { isPluginMode } from "../../services/hostCapabilities";
 import { getSessionGateSnapshot, subscribeSessionGate } from "../../services/sessionGate";
 import { stopRecordingFlow } from "../recording/recordingSlice";
 import { syncPlaybackState } from "./sessionSlice";
+import {
+    selectIsPlaying,
+    selectPlaybackBlockingRenderActive,
+    selectRuntime,
+    selectTransportEpoch,
+} from "./selectors/transport";
+import { selectClipSelection } from "./selectors/selection";
 
 /**
  * 一次采样最多挡住后续采样多久。
@@ -22,11 +29,11 @@ const PLAYBACK_SYNC_DEADLINE_MS = 1000;
 
 export function useTransportPolling(): void {
     const dispatch = useAppDispatch();
-    const runtimeIsPlaying = useAppSelector((state) => state.session.runtime.isPlaying);
-    const hostAuthoritative = useAppSelector((state) => state.session.runtime.hostAuthoritative);
+    const runtimeIsPlaying = useAppSelector(selectIsPlaying);
+    const hostAuthoritative = useAppSelector((state) => selectRuntime(state).hostAuthoritative);
     // 阻塞式前台预渲染的独立镜像（见 usePlaybackRenderingEvents）：轮询 tick 守卫
     // 在它为真时拒采陈旧传输态。
-    const renderingBlocking = useAppSelector((state) => state.session.playbackBlockingRenderActive);
+    const renderingBlocking = useAppSelector(selectPlaybackBlockingRenderActive);
     const recordingActive = useAppSelector((state) => state.recording.active);
     const recordingSettings = useAppSelector((state) => state.recording.settings);
     const recordingStartSec = useAppSelector((state) => state.recording.startSec);
@@ -104,7 +111,7 @@ export function useTransportPolling(): void {
             const dispatchedAtMs = Date.now();
             const p = dispatch(
                 syncPlaybackState({
-                    epoch: store.getState().session._transportEpoch,
+                    epoch: selectTransportEpoch(store.getState()),
                     dispatchedAtMs,
                 }),
             ) as unknown as Promise<unknown>;
@@ -142,13 +149,14 @@ export function useTransportPolling(): void {
             // 销毁重建这个 100ms interval（回调永远等不到触发），订阅它们又会拖
             // 整个外壳每帧重渲。选择集在录制期间几乎不变，100ms 一次的
             // 过滤代价可忽略；顺带让录制中途改选区立即生效。
-            const session = store.getState().session;
-            const positionSec = Number(session.runtime.playbackPositionSec ?? 0);
+            const state = store.getState();
+            const positionSec = Number(selectRuntime(state).playbackPositionSec ?? 0);
+            const { clips, selectedClipId, multiSelectedClipIds } = selectClipSelection(state);
             const selectedIds = new Set<string>();
-            if (session.selectedClipId) selectedIds.add(session.selectedClipId);
-            for (const clipId of session.multiSelectedClipIds) selectedIds.add(clipId);
+            if (selectedClipId) selectedIds.add(selectedClipId);
+            for (const clipId of multiSelectedClipIds) selectedIds.add(clipId);
             let endSec = -Infinity;
-            for (const clip of session.clips) {
+            for (const clip of clips) {
                 if (!selectedIds.has(clip.id)) continue;
                 const end = Number(clip.startSec) + Number(clip.lengthSec);
                 if (Number.isFinite(end) && end > endSec) endSec = end;
