@@ -315,6 +315,7 @@ pub fn get_param_frames(
             }
             #[cfg(feature = "vslib")]
             crate::pitch_editing::PitchEditAlgorithm::VocalShifterVslib => true,
+            crate::pitch_editing::PitchEditAlgorithm::TdPsola => true,
             crate::pitch_editing::PitchEditAlgorithm::Bypass => true,
         };
         Some(available)

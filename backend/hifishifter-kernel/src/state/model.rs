@@ -658,6 +658,9 @@ pub enum PitchAnalysisAlgo {
     NsfHifiganOnnx,
     #[serde(rename = "vslib")]
     VocalShifterVslib,
+    /// TD-PSOLA：纯时域、按音高周期重叠相加的变调（无声码器、无模型）。
+    /// 时长逐采样保持不变；音高线来自与其它算法相同的音高分析。
+    TdPsola,
     None,
     /// 工程里存着一个**本构建不认识**的算法名。
     ///
@@ -680,6 +683,7 @@ impl PitchAnalysisAlgo {
             Self::WorldDll => "world_dll",
             Self::NsfHifiganOnnx => "nsf_hifigan_onnx",
             Self::VocalShifterVslib => "vslib",
+            Self::TdPsola => "td_psola",
             Self::None => "none",
             Self::Unknown => "unknown",
         }
@@ -693,6 +697,7 @@ impl PitchAnalysisAlgo {
             "world_dll" | "world" => Self::WorldDll,
             "nsf_hifigan_onnx" | "nsf_hifigan" | "onnx" => Self::NsfHifiganOnnx,
             "vslib" | "vocalshifter_vslib" => Self::VocalShifterVslib,
+            "td_psola" => Self::TdPsola,
             "none" => Self::None,
             _ => Self::Unknown,
         }
@@ -724,6 +729,8 @@ pub enum SynthPipelineKind {
     /// VocalShifter vslib 原生声码器（仅限 Windows，需 vslib feature）。
     #[cfg(feature = "vslib")]
     VocalShifterVslib,
+    /// TD-PSOLA 时域变调（纯 Rust，始终可用）。
+    TdPsola,
 }
 
 impl SynthPipelineKind {
@@ -741,6 +748,7 @@ impl SynthPipelineKind {
             PitchAnalysisAlgo::NsfHifiganOnnx | PitchAnalysisAlgo::Unknown => Self::NsfHifiganOnnx,
             #[cfg(feature = "vslib")]
             PitchAnalysisAlgo::VocalShifterVslib => Self::VocalShifterVslib,
+            PitchAnalysisAlgo::TdPsola => Self::TdPsola,
             // WORLD，以及 `None`（pitch edit 侧判为 Bypass）：`None` 的 clip 不会
             // 进入处理器渲染路径（见 `does_clip_need_processor_render`），这里的
             // kind 只影响渲染键与参数表，沿用既有的 WORLD 映射。

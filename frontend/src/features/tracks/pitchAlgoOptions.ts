@@ -12,7 +12,13 @@
  */
 
 /** 算法 id。顺序即下拉框展示顺序。 */
-export const PITCH_ALGO_IDS = ["nsf_hifigan_onnx", "world_dll", "vslib", "none"] as const;
+export const PITCH_ALGO_IDS = [
+    "nsf_hifigan_onnx",
+    "world_dll",
+    "td_psola",
+    "vslib",
+    "none",
+] as const;
 
 export type PitchAlgoId = (typeof PITCH_ALGO_IDS)[number];
 
@@ -20,6 +26,7 @@ export type PitchAlgoId = (typeof PITCH_ALGO_IDS)[number];
 const FIXED_LABELS: Record<Exclude<PitchAlgoId, "none">, string> = {
     nsf_hifigan_onnx: "nsf-hifigan",
     world_dll: "world",
+    td_psola: "td-psola",
     vslib: "vslib",
 };
 
