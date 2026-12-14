@@ -178,6 +178,7 @@ pub mod hnsep_dsp;
 pub mod hnsep_resources;
 pub mod host_pcm_cache;
 pub mod rd_tension;
+pub mod td_psola;
 pub mod world_vocoder;
 
 #[cfg(feature = "onnx")]

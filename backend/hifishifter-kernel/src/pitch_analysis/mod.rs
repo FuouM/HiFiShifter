@@ -134,7 +134,9 @@ pub fn build_root_pitch_key(tl: &TimelineState, root_track_id: &str) -> String {
     hasher.update(algo.effective().id().as_bytes());
     if matches!(
         algo.effective(),
-        PitchAnalysisAlgo::WorldDll | PitchAnalysisAlgo::NsfHifiganOnnx
+        PitchAnalysisAlgo::WorldDll
+            | PitchAnalysisAlgo::NsfHifiganOnnx
+            | PitchAnalysisAlgo::TdPsola
     ) {
         hasher.update(&[u8::from(crate::fcpe_onnx::is_available())]);
     }

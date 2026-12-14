@@ -103,6 +103,7 @@ fn pitch_algo_id_round_trips_and_accepts_historical_aliases() {
         PitchAnalysisAlgo::WorldDll,
         PitchAnalysisAlgo::NsfHifiganOnnx,
         PitchAnalysisAlgo::VocalShifterVslib,
+        PitchAnalysisAlgo::TdPsola,
         PitchAnalysisAlgo::None,
         PitchAnalysisAlgo::Unknown,
     ] {

@@ -19,6 +19,7 @@ pub enum PitchEditAlgorithm {
     NsfHifiganOnnx,
     #[cfg(feature = "vslib")]
     VocalShifterVslib,
+    TdPsola,
     Bypass,
 }
 
@@ -121,6 +122,7 @@ fn pitch_edit_backend_available_for_algo(algo: PitchEditAlgorithm) -> bool {
         PitchEditAlgorithm::NsfHifiganOnnx => crate::nsf_hifigan_onnx::is_available(),
         #[cfg(feature = "vslib")]
         PitchEditAlgorithm::VocalShifterVslib => true,
+        PitchEditAlgorithm::TdPsola => true,
         PitchEditAlgorithm::Bypass => true,
     }
 }
@@ -635,6 +637,7 @@ impl PitchEditAlgorithm {
             Self::NsfHifiganOnnx => SynthPipelineKind::NsfHifiganOnnx,
             #[cfg(feature = "vslib")]
             Self::VocalShifterVslib => SynthPipelineKind::VocalShifterVslib,
+            Self::TdPsola => SynthPipelineKind::TdPsola,
             Self::Bypass => SynthPipelineKind::WorldVocoder,
         }
     }
@@ -655,6 +658,7 @@ impl PitchEditAlgorithm {
             // `effective()` 已把 `Unknown` 归一为默认算法；此处列出只为穷举。
             PitchAnalysisAlgo::NsfHifiganOnnx | PitchAnalysisAlgo::Unknown => Self::NsfHifiganOnnx,
             PitchAnalysisAlgo::WorldDll => Self::WorldVocoder,
+            PitchAnalysisAlgo::TdPsola => Self::TdPsola,
             #[cfg(feature = "vslib")]
             PitchAnalysisAlgo::VocalShifterVslib => Self::VocalShifterVslib,
             #[cfg(not(feature = "vslib"))]
@@ -729,6 +733,35 @@ mod tests {
             PitchEditAlgorithm::WorldVocoder,
             "未知算法不得落到 WORLD"
         );
+    }
+
+    /// TD-PSOLA 在 pitch edit 链路与渲染链路里都是自己（不落到 WORLD / 默认算法），
+    /// 且手绘音高线会让 clip 进入处理器渲染。
+    #[test]
+    fn td_psola_track_edits_and_renders_with_td_psola() {
+        assert_eq!(
+            PitchEditAlgorithm::from_track_algo(&PitchAnalysisAlgo::TdPsola),
+            PitchEditAlgorithm::TdPsola
+        );
+        assert_eq!(
+            SynthPipelineKind::from_track_algo(&PitchAnalysisAlgo::TdPsola),
+            SynthPipelineKind::TdPsola
+        );
+        assert_eq!(
+            crate::renderer::get_renderer(SynthPipelineKind::TdPsola).id(),
+            "td_psola"
+        );
+
+        let (mut timeline, root) = timeline_with_curve(false, true);
+        if let Some(track) = timeline.tracks.iter_mut().find(|t| t.id == root) {
+            track.pitch_analysis_algo = PitchAnalysisAlgo::TdPsola;
+        }
+        let clip = timeline.clips[0].clone();
+        assert!(does_clip_need_processor_render(
+            &timeline,
+            &clip,
+            clip.start_sec
+        ));
     }
 
     /// 一根根轨 + 一个 clip + 可选的手绘音高曲线的测试夹具。
@@ -1160,6 +1193,9 @@ mod tests {
         assert!(!processor_bakes_common_mix_curves(
             SynthPipelineKind::WorldVocoder
         ));
+        assert!(!processor_bakes_common_mix_curves(
+            SynthPipelineKind::TdPsola
+        ));
         #[cfg(feature = "vslib")]
         assert!(!processor_bakes_common_mix_curves(
             SynthPipelineKind::VocalShifterVslib
@@ -1174,6 +1210,7 @@ mod tests {
         for kind in [
             SynthPipelineKind::WorldVocoder,
             SynthPipelineKind::NsfHifiganOnnx,
+            SynthPipelineKind::TdPsola,
         ] {
             let own = crate::renderer::get_processor(kind).param_descriptors();
             for d in own {

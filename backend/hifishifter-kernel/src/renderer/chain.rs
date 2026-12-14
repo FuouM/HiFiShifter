@@ -6,8 +6,9 @@
 //! 内置 Stage：
 //! - [`WorldVocoderStage`]：WORLD 声码器合成
 //! - [`HiFiGanStage`]：NSF-HiFiGAN 合成
+//! - [`TdPsolaStage`]：TD-PSOLA 时域变调
 //!
-//! 预设链构造：[`world_chain()`]、[`hifigan_chain()`]
+//! 预设链构造：[`world_chain()`]、[`hifigan_chain()`]、[`td_psola_chain()`]
 
 use super::traits::{
     ClipProcessContext, ClipProcessor, ParamDescriptor, ProcessorCapabilities, RenderContext,
@@ -208,6 +209,43 @@ impl ProcessingStage for WorldVocoderStage {
             extra_params: cc.extra_params,
         };
         crate::renderer::world::WorldRenderer.render(&render_ctx)
+    }
+}
+
+/// Stage 1c：TD-PSOLA 时域变调（无声码器、无模型，时长逐采样不变）。
+pub struct TdPsolaStage;
+
+impl ProcessingStage for TdPsolaStage {
+    fn id(&self) -> &str {
+        "td_psola"
+    }
+
+    fn display_name(&self) -> &str {
+        "TD-PSOLA"
+    }
+
+    fn param_descriptors(&self) -> &'static [ParamDescriptor] {
+        // 与 WORLD 相同：没有专有曲线，共通混音级参数由
+        // `renderer::all_param_descriptors` 统一追加。
+        &[]
+    }
+
+    fn process(&self, input_pcm: Vec<f32>, ctx: &StageContext<'_>) -> Result<Vec<f32>, String> {
+        let cc = ctx.clip_ctx;
+        let render_ctx = RenderContext {
+            mono_pcm: &input_pcm,
+            channel_index: cc.channel_index,
+            sample_rate: cc.sample_rate,
+            seg_start_sec: cc.seg_start_sec,
+            seg_end_sec: cc.seg_end_sec,
+            clip_start_sec: cc.clip_start_sec,
+            frame_period_ms: cc.frame_period_ms,
+            pitch_edit: cc.pitch_edit,
+            clip_midi: cc.clip_midi,
+            clip_id: cc.clip_id,
+            extra_params: cc.extra_params,
+        };
+        crate::renderer::psola::TdPsolaRenderer.render(&render_ctx)
     }
 }
 
@@ -762,6 +800,16 @@ pub fn world_chain() -> ProcessorChain {
         id: "world".into(),
         display_name: "WORLD Vocoder".into(),
         stages: vec![Box::new(WorldVocoderStage)],
+        handles_time_stretch: false,
+    }
+}
+
+/// 构造 TD-PSOLA 处理链。时间拉伸仍由外部 Stage 负责（与 WORLD 相同）。
+pub fn td_psola_chain() -> ProcessorChain {
+    ProcessorChain {
+        id: "td_psola".into(),
+        display_name: "TD-PSOLA".into(),
+        stages: vec![Box::new(TdPsolaStage)],
         handles_time_stretch: false,
     }
 }

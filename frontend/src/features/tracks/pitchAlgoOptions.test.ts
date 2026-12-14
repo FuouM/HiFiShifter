@@ -26,6 +26,7 @@ describe("buildPitchAlgoOptions", () => {
         expect(values(options({ vslibAvailable: true }))).toEqual([
             "nsf_hifigan_onnx",
             "world_dll",
+            "td_psola",
             "vslib",
             "none",
         ]);
@@ -35,6 +36,7 @@ describe("buildPitchAlgoOptions", () => {
         expect(values(options({ vslibAvailable: false }))).toEqual([
             "nsf_hifigan_onnx",
             "world_dll",
+            "td_psola",
             "none",
         ]);
     });
@@ -69,6 +71,7 @@ describe("resolvePitchAlgoSelectValue", () => {
     it("passes through a value that is in the options", () => {
         const list = options({ vslibAvailable: true });
         expect(resolvePitchAlgoSelectValue("world_dll", list)).toBe("world_dll");
+        expect(resolvePitchAlgoSelectValue("td_psola", list)).toBe("td_psola");
     });
 
     it("passes through a kept-but-unavailable vslib", () => {

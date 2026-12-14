@@ -11,6 +11,7 @@ pub mod chain;
 pub mod common_params;
 pub mod hifigan;
 pub mod progress;
+pub mod psola;
 mod traits;
 mod utils;
 pub mod world;
@@ -37,6 +38,7 @@ use crate::state::SynthPipelineKind;
 
 static WORLD_RENDERER: world::WorldRenderer = world::WorldRenderer;
 static HIFIGAN_RENDERER: hifigan::HiFiGanRenderer = hifigan::HiFiGanRenderer;
+static TD_PSOLA_RENDERER: psola::TdPsolaRenderer = psola::TdPsolaRenderer;
 #[cfg(all(feature = "vslib", target_os = "windows", target_arch = "x86_64"))]
 static VSLIB_RENDERER: vslib_processor::VslibRenderer = vslib_processor::VslibRenderer;
 
@@ -50,6 +52,7 @@ pub fn get_renderer(kind: SynthPipelineKind) -> &'static dyn Renderer {
     match kind {
         SynthPipelineKind::WorldVocoder => &WORLD_RENDERER,
         SynthPipelineKind::NsfHifiganOnnx => &HIFIGAN_RENDERER,
+        SynthPipelineKind::TdPsola => &TD_PSOLA_RENDERER,
         #[cfg(all(feature = "vslib", target_os = "windows", target_arch = "x86_64"))]
         SynthPipelineKind::VocalShifterVslib => &VSLIB_RENDERER,
         // 其余平台（含 Windows ARM64）：vslib 变体存在但无原生后端，回退到
@@ -67,7 +70,7 @@ pub fn get_renderer(kind: SynthPipelineKind) -> &'static dyn Renderer {
 
 /// 列出所有已注册的渲染器（供前端 UI 展示或调试）。
 pub fn all_renderers() -> Vec<&'static dyn Renderer> {
-    vec![&WORLD_RENDERER, &HIFIGAN_RENDERER]
+    vec![&WORLD_RENDERER, &HIFIGAN_RENDERER, &TD_PSOLA_RENDERER]
 }
 
 // ─── ClipProcessor 注册表 ──────────────────────────────────────────────────────
@@ -80,6 +83,7 @@ pub fn get_processor(kind: SynthPipelineKind) -> Box<dyn ClipProcessor> {
     match kind {
         SynthPipelineKind::WorldVocoder => Box::new(chain::world_chain()),
         SynthPipelineKind::NsfHifiganOnnx => Box::new(chain::hifigan_chain()),
+        SynthPipelineKind::TdPsola => Box::new(chain::td_psola_chain()),
         #[cfg(all(feature = "vslib", target_os = "windows", target_arch = "x86_64"))]
         SynthPipelineKind::VocalShifterVslib => Box::new(vslib_processor::VslibProcessor),
         #[cfg(all(
