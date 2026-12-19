@@ -1,0 +1,29 @@
+{
+  "mix": {
+    "channels": 2,
+    "duration_sec": 2.0,
+    "fnv1a64": "c2b9470d41dc90c7",
+    "frames": 88200,
+    "peak": 0.7347216606140137,
+    "rms": 0.250847753554655,
+    "sample_rate": 44100
+  },
+  "solo": {
+    "channels": 2,
+    "duration_sec": 2.0,
+    "fnv1a64": "54984725d333ae11",
+    "frames": 88200,
+    "peak": 0.4866563081741333,
+    "rms": 0.2243532370251012,
+    "sample_rate": 44100
+  },
+  "stretch": {
+    "channels": 2,
+    "duration_sec": 2.8,
+    "fnv1a64": "e9a86149d42e7d43",
+    "frames": 123480,
+    "peak": 0.7429389953613281,
+    "rms": 0.23060826447461347,
+    "sample_rate": 44100
+  }
+}
