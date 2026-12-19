@@ -1,0 +1,29 @@
+{
+  "version": 4,
+  "edits": {
+    "revision": 7,
+    "params": {
+      "T_lead": {
+        "frame_period_ms": 5.0,
+        "pitch_edit": [0.0, 0.0, 61.0, 61.5, 62.0, 0.0, 0.0, 0.0],
+        "pitch_edit_user_modified": true,
+        "extra_curves": {
+          "volume": [1.0, 1.0, 0.5, 0.5, 1.0, 1.0, 1.0, 1.0]
+        },
+        "extra_params": {
+          "breath_enabled": 1.0
+        }
+      },
+      "T_empty": {
+        "frame_period_ms": 5.0
+      }
+    },
+    "tracks": [
+      { "id": "T_lead", "name": "Lead", "order": 0, "volume": 0.8 },
+      { "id": "T_empty", "name": "Empty", "order": 1 }
+    ],
+    "bindings": {
+      "T_lead": [["modification-1", "source-1"]]
+    }
+  }
+}
