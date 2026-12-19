@@ -340,6 +340,11 @@ Invoke-Gate 'Pitch edit identity gate' { python scripts/checks/check-pitch-edit-
 # the god files from growing while they are being split; pins only go down.
 Invoke-Gate 'Docs link gate' { python scripts/checks/check-docs-links.py }
 Invoke-Gate 'Rust file size gate' { python scripts/checks/check-rust-file-size.py }
+# Every event the frontend listens to must still be emitted; a rename on either side
+# compiles and silently stops delivery.
+Invoke-Gate 'Event wiring gate' { python scripts/checks/check-event-wiring.py }
+# The host::reaper boundary leaks both ways today; no new file may add a crossing.
+Invoke-Gate 'Host boundary gate' { python scripts/checks/check-host-boundary.py }
 
 if ($script:failedGates.Count) {
     Write-Host ("Failed static gates ({0}):" -f $script:failedGates.Count) -ForegroundColor Red
