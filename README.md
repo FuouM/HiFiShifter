@@ -127,7 +127,7 @@ cd HiFiShifter
 请确保已安装以下工具：
 
 - **Node.js**（建议 20+，CI 使用 24）及 npm
-- **Rust 工具链**（参见 `rust-toolchain.toml`）
+- **Rust 工具链**（参见 `rust-toolchain.toml`）：可放在仓库的 `.rust\`，或在 gitignore 的 `env.local.ps1` 里用 `HIFISHIFTER_RUST_DIR` 指向与其他检出共享的工具链；之后先 `. .\env.ps1` 再运行 cargo
 - **Tauri 2 CLI**：`cargo install tauri-cli --version "^2"`
 - **CMake**（用于编译 SoundTouch 库）
 

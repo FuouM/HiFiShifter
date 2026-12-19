@@ -200,6 +200,7 @@ backend/src-tauri/third_party/soundtouch-static/soundtouch/
 
 # Local portable Rust toolchain (installed via setup-rust-env.ps1)
 .rust/
+env.local.ps1
 
 # Temp directory created by setup-gpu-deps.ps1
 temp_ort_setup/
