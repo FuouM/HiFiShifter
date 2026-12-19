@@ -1,3 +1,4 @@
+use crate::sync::MutexExt;
 use std::sync::{Mutex, OnceLock};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -78,9 +79,7 @@ fn runtime_stretch_settings_cell() -> &'static Mutex<RuntimeStretchSettings> {
 }
 
 pub fn current_runtime_stretch_settings() -> RuntimeStretchSettings {
-    *runtime_stretch_settings_cell()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
+    *runtime_stretch_settings_cell().lock_or_recover()
 }
 
 pub fn update_runtime_stretch_settings(
@@ -89,9 +88,7 @@ pub fn update_runtime_stretch_settings(
     project_algorithm_override: Option<UserStretchAlgorithm>,
     project_hifigan_mel_stretch_override: Option<bool>,
 ) {
-    let mut settings = runtime_stretch_settings_cell()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
+    let mut settings = runtime_stretch_settings_cell().lock_or_recover();
     settings.default_algorithm = default_algorithm;
     settings.default_hifigan_mel_stretch = default_hifigan_mel_stretch;
     settings.project_algorithm_override = project_algorithm_override;
@@ -102,9 +99,7 @@ pub fn update_global_stretch_defaults(
     default_algorithm: UserStretchAlgorithm,
     default_hifigan_mel_stretch: bool,
 ) {
-    let mut settings = runtime_stretch_settings_cell()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
+    let mut settings = runtime_stretch_settings_cell().lock_or_recover();
     settings.default_algorithm = default_algorithm;
     settings.default_hifigan_mel_stretch = default_hifigan_mel_stretch;
 }
@@ -113,9 +108,7 @@ pub fn update_project_stretch_overrides(
     project_algorithm_override: Option<UserStretchAlgorithm>,
     project_hifigan_mel_stretch_override: Option<bool>,
 ) {
-    let mut settings = runtime_stretch_settings_cell()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
+    let mut settings = runtime_stretch_settings_cell().lock_or_recover();
     settings.project_algorithm_override = project_algorithm_override;
     settings.project_hifigan_mel_stretch_override = project_hifigan_mel_stretch_override;
 }

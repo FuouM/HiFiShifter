@@ -1,6 +1,7 @@
 // 波形命令：Mix 波形 + V2 Mipmap 二进制传输
 use crate::state::AppState;
 use base64::Engine as _;
+use hifishifter_kernel::sync::MutexExt;
 use tauri::State;
 
 pub use hifishifter_kernel::editor::waveform::WaveformPeaksSegmentPayload;
@@ -10,8 +11,7 @@ pub(super) fn clear_waveform_cache(state: State<'_, AppState>) -> serde_json::Va
     let dir = {
         state
             .waveform_cache_dir
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .lock_or_recover()
             .display()
             .to_string()
     };

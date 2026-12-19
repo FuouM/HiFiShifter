@@ -57,6 +57,7 @@ impl RenderCancelToken {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use hifishifter_kernel::sync::MutexExt;
     use std::sync::Mutex;
 
     /// 涉及全局 `BG_RENDER_CANCEL` / `CANCEL_EPOCH` 的用例必须串行执行：
@@ -72,7 +73,7 @@ mod tests {
     /// 渲染令牌跟踪全局标志的原始值；纪元推进使新轮次不受历史残留影响。
     #[test]
     fn background_token_tracks_global_flag() {
-        let _guard = GLOBAL_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = GLOBAL_LOCK.lock_or_recover();
         reset_global_cancel();
 
         let token = RenderCancelToken::background();

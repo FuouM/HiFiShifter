@@ -21,6 +21,7 @@
 //!   承接（换表时按世代整体清理，绝无新旧叠加）；
 //! - 混音导出（离线 mixdown）不含节拍器 —— 本模块仅存在于实时回调路径。
 
+use crate::sync::MutexExt;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -147,10 +148,7 @@ impl MetronomeRt {
         // [`crate::rt_retirement`]。
         let previous = self.schedule.swap(Some(clicks));
         if let Some(previous) = previous {
-            self.retired_schedules
-                .lock()
-                .unwrap_or_else(|err| err.into_inner())
-                .retire(previous);
+            self.retired_schedules.lock_or_recover().retire(previous);
         }
         self.generation.fetch_add(1, Ordering::Release);
     }

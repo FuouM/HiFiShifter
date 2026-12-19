@@ -7,6 +7,7 @@
 use crate::pitch_analysis;
 use crate::state::AppState;
 use crate::vocalshifter_import;
+use hifishifter_kernel::sync::MutexExt;
 use std::path::Path;
 use tauri::Window;
 
@@ -95,7 +96,7 @@ pub(super) fn import_vocalshifter_project(
 
     // 应用到 AppState —— 合并到现有工程（不替换）
     {
-        let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+        let mut tl = state.timeline.lock_or_recover();
         state.checkpoint_timeline(&tl, crate::state::HistoryOp::ImportVocalShifter);
 
         // 应用工程 BPM（如果现有工程为空或导入文件自带 BPM 非默认值则采用）
@@ -151,7 +152,7 @@ pub(super) fn import_vocalshifter_project(
 
     // 更新工程元信息
     {
-        let p = &mut *state.project.lock().unwrap_or_else(|e| e.into_inner());
+        let p = &mut *state.project.lock_or_recover();
         p.beats_per_bar = result.beats_per_bar.clamp(1, 32);
         update_window_title(window, &p.name, p.dirty);
     }

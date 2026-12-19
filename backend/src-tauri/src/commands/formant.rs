@@ -18,6 +18,7 @@
  */
 
 use crate::state::AppState;
+use hifishifter_kernel::sync::MutexExt;
 use serde::Serialize;
 use tauri::State;
 
@@ -48,11 +49,7 @@ pub(super) fn analyze_clip_formants(
     state: State<'_, AppState>,
     clip_id: String,
 ) -> Result<ClipFormantAnalysisPayload, String> {
-    let tl = state
-        .timeline
-        .lock()
-        .unwrap_or_else(|err| err.into_inner())
-        .clone();
+    let tl = state.timeline.lock_or_recover().clone();
     let Some(clip) = tl.clips.iter().find(|c| c.id == clip_id).cloned() else {
         return Err("clip_not_found".to_string());
     };

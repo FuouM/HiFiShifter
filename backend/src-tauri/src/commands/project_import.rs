@@ -9,6 +9,7 @@ use crate::project_fragment::{
     build_project_fragment, merge_project_fragment, FragmentMergeOptions, FragmentTrackPlacement,
 };
 use crate::state::AppState;
+use hifishifter_kernel::sync::MutexExt;
 use std::fs;
 use std::path::PathBuf;
 use tauri::{State, Window};
@@ -100,7 +101,7 @@ pub(super) fn import_project(
     let mut fragment = build_project_fragment(timeline, source_name.clone());
     if fragment.timeline.tracks.is_empty() && fragment.timeline.clips.is_empty() {
         if !imported_notes.trim().is_empty() {
-            let mut project = state.project.lock().unwrap_or_else(|e| e.into_inner());
+            let mut project = state.project.lock_or_recover();
             project.notes_markdown = if project.notes_markdown.trim().is_empty() {
                 imported_notes
             } else {
@@ -138,7 +139,7 @@ pub(super) fn import_project(
     }
 
     let (merge_result, scale_signature_before, tempo_map_imported, tempo_map_skipped) = {
-        let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+        let mut tl = state.timeline.lock_or_recover();
         state.checkpoint_timeline(&tl, crate::state::HistoryOp::ImportProject);
 
         let scale_signature_before = tl.render_scale_signature();
@@ -201,7 +202,7 @@ pub(super) fn import_project(
         }
 
         if map_imported {
-            let mut project = state.project.lock().unwrap_or_else(|e| e.into_inner());
+            let mut project = state.project.lock_or_recover();
             state.sync_project_record_from_tempo_map(&mut tl, &mut project);
             drop(project);
         }
@@ -263,7 +264,7 @@ pub(super) fn import_project(
     // Append imported notebook notes (if any) without replacing the current
     // notebook. This is deliberately done outside the timeline undo scope.
     if !imported_notes.trim().is_empty() {
-        let mut project = state.project.lock().unwrap_or_else(|e| e.into_inner());
+        let mut project = state.project.lock_or_recover();
         let separator = format!("\n\n## {} — {}\n\n", "Imported", source_name);
         project.notes_markdown = if project.notes_markdown.trim().is_empty() {
             imported_notes

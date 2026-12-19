@@ -1,5 +1,6 @@
 use super::*;
 use crate::mcp::host::HeadlessMcpHost;
+use hifishifter_kernel::sync::MutexExt;
 
 fn write_sine_wav(path: &std::path::Path, freq_hz: f64, duration_sec: f64) {
     let sr = 44_100u32;
@@ -173,11 +174,7 @@ fn wait_pitch_analysis_stays_pending_until_live_curve_is_published() {
 fn scoped_cas_allows_concurrent_human_and_agent_edits_on_separate_root_tracks() {
     let host = HeadlessMcpHost::default();
     let lead_id = {
-        let mut tl = host
-            .app_state
-            .timeline
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut tl = host.app_state.timeline.lock_or_recover();
         tl.tracks.clear();
         tl.clips.clear();
         let lead = tl.add_track(Some("Lead Vocal".into()), None, None);
@@ -203,11 +200,7 @@ fn scoped_cas_allows_concurrent_human_and_agent_edits_on_separate_root_tracks() 
 
     // 2. Human concurrently edits Lead Vocal (mutates volume & bumps timeline_version).
     {
-        let mut tl = host
-            .app_state
-            .timeline
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut tl = host.app_state.timeline.lock_or_recover();
         tl.set_track_state(
             &lead_track,
             None,
@@ -277,11 +270,7 @@ fn scoped_cas_allows_concurrent_human_and_agent_edits_on_separate_root_tracks() 
     assert_eq!(iso_res["ok"], true, "{iso_res}");
 
     // Verify Lead Vocal still has human's edits AND Harmony + Candidate B have Agent's edits!
-    let tl = host
-        .app_state
-        .timeline
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
+    let tl = host.app_state.timeline.lock_or_recover();
     let lead = tl.tracks.iter().find(|t| t.id == lead_track).unwrap();
     assert_eq!(lead.name, "Lead (Human Edited)");
     assert!((lead.volume - 0.72).abs() < 1e-5);
@@ -294,11 +283,7 @@ fn scoped_cas_allows_concurrent_human_and_agent_edits_on_separate_root_tracks() 
 fn notebook_fenced_sections_preserve_human_notes_and_ledger_records_batches() {
     let host = HeadlessMcpHost::default();
     {
-        let mut p = host
-            .app_state
-            .project
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut p = host.app_state.project.lock_or_recover();
         p.notes_markdown = "# Human Production Notes\n\nKeep chorus breathy.\n".into();
     }
 
@@ -405,11 +390,7 @@ fn voicebank_p0_plan_apply_compare_and_review_round_trip() {
 
     let host = HeadlessMcpHost::default();
     let lead_track = {
-        let mut tl = host
-            .app_state
-            .timeline
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut tl = host.app_state.timeline.lock_or_recover();
         tl.tracks.clear();
         tl.clips.clear();
         let lead = tl.add_track(Some("Lead".into()), None, None);
@@ -602,11 +583,7 @@ fn voicebank_p0_plan_apply_compare_and_review_round_trip() {
     assert_eq!(replaced_clip_ids.len(), old_clip_ids.len());
     assert_ne!(replaced_clip_ids, old_clip_ids);
     {
-        let tl = host
-            .app_state
-            .timeline
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let tl = host.app_state.timeline.lock_or_recover();
         assert!(old_clip_ids
             .iter()
             .all(|id| tl.clips.iter().all(|clip| &clip.id != id)));
@@ -748,11 +725,7 @@ fn wait_barrier_and_render_preview_deliver_closed_loop_audio_qa() {
 
     // Acknowledge GUI view and test hfs_wait_ready:
     let new_rev = edited["revision"].as_str().unwrap().to_string();
-    *host
-        .mcp_control
-        .view_revision
-        .lock()
-        .unwrap_or_else(|e| e.into_inner()) = Some(new_rev);
+    *host.mcp_control.view_revision.lock_or_recover() = Some(new_rev);
 
     let wait_req: WaitRequest = serde_json::from_value(json!({
         "targets": ["clip_render", "gui_view"],
@@ -1186,11 +1159,7 @@ fn beat_query_and_edit_revision_ignore_analysis_only() {
 fn midi_mcp_create_query_edit_pitch_source_and_conflict_are_atomic() {
     let host = HeadlessMcpHost::default();
     let (track_id, revision) = {
-        let mut tl = host
-            .app_state
-            .timeline
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut tl = host.app_state.timeline.lock_or_recover();
         tl.project_sec = 10.0;
         let track_id = tl.tracks[0].id.clone();
         (track_id, {
@@ -1304,13 +1273,8 @@ fn midi_mcp_create_query_edit_pitch_source_and_conflict_are_atomic() {
         .to_owned();
     assert_ne!(next_hash, content_hash);
 
-    let before_stale = hifishifter_kernel::state::timeline_fingerprint(
-        &host
-            .app_state
-            .timeline
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()),
-    );
+    let before_stale =
+        hifishifter_kernel::state::timeline_fingerprint(&host.app_state.timeline.lock_or_recover());
     let stale: EditRequest = serde_json::from_value(json!({
         "expected_revision": revision,
         "idempotency_key": "midi-stale-1",
@@ -1326,13 +1290,7 @@ fn midi_mcp_create_query_edit_pitch_source_and_conflict_are_atomic() {
     assert_eq!(failed["ok"], false, "{failed}");
     assert_eq!(failed["code"], "MIDI_CONTENT_CONFLICT", "{failed}");
     assert_eq!(
-        hifishifter_kernel::state::timeline_fingerprint(
-            &host
-                .app_state
-                .timeline
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-        ),
+        hifishifter_kernel::state::timeline_fingerprint(&host.app_state.timeline.lock_or_recover()),
         before_stale,
         "a stale content hash must not mutate the timeline"
     );
@@ -1481,13 +1439,8 @@ fn midi_mcp_create_query_edit_pitch_source_and_conflict_are_atomic() {
         .as_str()
         .unwrap()
         .to_owned();
-    let before_bad = hifishifter_kernel::state::timeline_fingerprint(
-        &host
-            .app_state
-            .timeline
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()),
-    );
+    let before_bad =
+        hifishifter_kernel::state::timeline_fingerprint(&host.app_state.timeline.lock_or_recover());
     let bad: EditRequest = serde_json::from_value(json!({
         "expected_revision": revision,
         "idempotency_key": "midi-bad-velocity-1",
@@ -1505,13 +1458,7 @@ fn midi_mcp_create_query_edit_pitch_source_and_conflict_are_atomic() {
     assert_eq!(rejected["ok"], false, "{rejected}");
     assert_eq!(rejected["code"], "INVALID_ARGUMENT", "{rejected}");
     assert_eq!(
-        hifishifter_kernel::state::timeline_fingerprint(
-            &host
-                .app_state
-                .timeline
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-        ),
+        hifishifter_kernel::state::timeline_fingerprint(&host.app_state.timeline.lock_or_recover()),
         before_bad
     );
 
@@ -1529,12 +1476,7 @@ fn loose_wav_plan_preview_apply_replace_and_media_guards() {
     write_sine_wav(&a, 220., 1.);
     write_sine_wav(&b, 330., 1.);
     let host = HeadlessMcpHost::default();
-    let track = host
-        .app_state
-        .timeline
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .tracks[0]
+    let track = host.app_state.timeline.lock_or_recover().tracks[0]
         .id
         .clone();
     let context = || execute_with_host(&host, EditorRequest::Context);
@@ -1658,11 +1600,7 @@ fn loose_wav_plan_preview_apply_replace_and_media_guards() {
     assert_eq!(replacement["units"][0]["replaced_clip_ids"], *clips);
     let replaced = apply(&replacement["plan_id"], rev, "two");
     assert_eq!(replaced["committed"], true, "{replaced}");
-    let timeline = host
-        .app_state
-        .timeline
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
+    let timeline = host.app_state.timeline.lock_or_recover();
     assert_eq!(timeline.clips.len(), 1);
     assert_eq!(
         replaced["arrangement_plan_units"][0]["clip_ids"][0],
@@ -1677,11 +1615,7 @@ fn arrangement_automation_and_partial_replacement_preserve_other_units() {
     write_sine_wav(&wav, 440., 1.);
     let host = HeadlessMcpHost::default();
     let root = {
-        let mut tl = host
-            .app_state
-            .timeline
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut tl = host.app_state.timeline.lock_or_recover();
         tl.project_sec = 4.;
         tl.tracks[0].compose_enabled = true;
         tl.tracks[0].id.clone()
@@ -1764,11 +1698,7 @@ fn arrangement_automation_and_partial_replacement_preserve_other_units() {
     replace["expected_revision"] = new["revision"].clone();
     replace["units"][0]["end_sec"] = json!(1.9);
     assert_eq!(plan(replace)["code"], "INVALID_ARGUMENT");
-    let tl = host
-        .app_state
-        .timeline
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
+    let tl = host.app_state.timeline.lock_or_recover();
     assert_eq!(tl.clips.len(), 2);
     assert!(tl.clips.iter().any(|c| left == &c.id));
     assert!(!tl.clips.iter().any(|c| right == &c.id));

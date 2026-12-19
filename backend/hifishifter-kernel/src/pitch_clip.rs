@@ -1,5 +1,6 @@
 use crate::byte_budget_cache::ByteBudgetCache;
 use crate::state::{Clip, TimelineState};
+use crate::sync::MutexExt;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering as AtomicOrdering};
@@ -236,7 +237,7 @@ pub fn current_pitch_generation() -> u64 {
 }
 
 fn release_inflight(key: &str) {
-    let mut set = global_inflight().lock().unwrap_or_else(|e| e.into_inner());
+    let mut set = global_inflight().lock_or_recover();
     set.remove(key);
 }
 
@@ -456,9 +457,7 @@ fn file_sig(path: &Path) -> (u64, u64) {
 
     // 先查缓存
     {
-        let cache = global_file_sig_cache()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let cache = global_file_sig_cache().lock_or_recover();
         if let Some(entry) = cache.get(&path_buf) {
             if entry.fetched_at.elapsed().as_secs() < TTL_SECS {
                 return entry.sig;
@@ -471,9 +470,7 @@ fn file_sig(path: &Path) -> (u64, u64) {
         Ok(m) => m,
         Err(_) => {
             // 文件不存在，缓存 (0,0) 并返回
-            let mut cache = global_file_sig_cache()
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
+            let mut cache = global_file_sig_cache().lock_or_recover();
             cache.insert(
                 path_buf,
                 FileSigEntry {
@@ -493,9 +490,7 @@ fn file_sig(path: &Path) -> (u64, u64) {
         .unwrap_or(0);
     let sig = (len, mtime_ms);
 
-    let mut cache = global_file_sig_cache()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
+    let mut cache = global_file_sig_cache().lock_or_recover();
     cache.insert(
         path_buf,
         FileSigEntry {
@@ -593,9 +588,7 @@ fn content_generations() -> &'static Mutex<HashMap<String, u64>> {
 
 /// 发布方宣告"这个内容令牌换代了"。**只允许发布方调用。**
 pub fn note_content_generation(token: &str, generation: u64) {
-    let mut table = content_generations()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
+    let mut table = content_generations().lock_or_recover();
     // 【有界】令牌是内容身份，长会话里可能见到很多份（每次换素材一个）。上限取
     // 4096：超过就整表清空 —— 代价是"每个源各重分析一次"，而收益是这张表永远
     // 不会变成第二个内存泄漏点。
@@ -608,8 +601,7 @@ pub fn note_content_generation(token: &str, generation: u64) {
 /// 某个内容令牌当前的代次（0 = 从未宣告过换代）。
 pub fn content_generation(token: &str) -> u64 {
     content_generations()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
+        .lock_or_recover()
         .get(token)
         .copied()
         .unwrap_or(0)
@@ -969,17 +961,15 @@ pub fn build_clip_pitch_curve(
 pub fn invalidate_content_token(token: &str) {
     let prefix = format!("{CONTENT_KEY_NAMESPACE}|{token}|");
     {
-        let mut cache = global_cache().lock().unwrap_or_else(|e| e.into_inner());
+        let mut cache = global_cache().lock_or_recover();
         cache.invalidate_where(|key| key.starts_with(&prefix));
     }
     {
-        let mut set = global_inflight().lock().unwrap_or_else(|e| e.into_inner());
+        let mut set = global_inflight().lock_or_recover();
         set.retain(|key| !key.starts_with(&prefix));
     }
     {
-        let mut set = global_unproducible()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut set = global_unproducible().lock_or_recover();
         set.retain(|key| !key.starts_with(&prefix));
     }
 }
@@ -992,7 +982,7 @@ pub fn invalidate_content_token(token: &str) {
 /// `schedule_clip_pitch_jobs` 触发异步预计算。
 pub fn get_clip_level_global(clip: &Clip, frame_period_ms: f64) -> Option<Vec<f32>> {
     let ck = clip_pitch_key(clip, frame_period_ms)?;
-    let mut cache = global_cache().lock().unwrap_or_else(|e| e.into_inner());
+    let mut cache = global_cache().lock_or_recover();
     // 以内容哈希为 key 查找 —— 相同源文件的多个 clip 共享同一缓存条目。
     cache
         .get(&ck.key)
@@ -1045,7 +1035,7 @@ pub fn analyze_clip_for_syllables_isolated(
 /// 只克隆 `midi`，理由同 [`get_clip_level_global`]。
 pub fn get_clip_pitch_midi_global(clip: &Clip, frame_period_ms: f64) -> Option<Vec<f32>> {
     let ck = clip_pitch_key(clip, frame_period_ms)?;
-    let mut cache = global_cache().lock().unwrap_or_else(|e| e.into_inner());
+    let mut cache = global_cache().lock_or_recover();
     cache
         .get(&ck.key)
         .filter(|cached| !cached.midi.is_empty())
@@ -1060,8 +1050,7 @@ pub fn get_clip_pitch_midi_global(clip: &Clip, frame_period_ms: f64) -> Option<V
 /// 这个键现在在缓存里吗？（诊断读数用：`[pitch:f0-key]` 的 `cached=`）
 pub fn clip_pitch_cache_contains(key: &str) -> bool {
     global_cache()
-        .lock()
-        .unwrap_or_else(|error| error.into_inner())
+        .lock_or_recover()
         .contains_key(&key.to_owned())
 }
 
@@ -1074,17 +1063,14 @@ pub fn clip_pitch_cache_key(clip: &Clip, frame_period_ms: f64) -> Option<String>
 pub fn store_clip_pitch_cache(cached: CachedClipPitch) {
     let content_key = cached.key.clone();
     let weight = cached_pitch_bytes(&cached);
-    let mut cache = global_cache().lock().unwrap_or_else(|e| e.into_inner());
+    let mut cache = global_cache().lock_or_recover();
     // 逐出由 `ByteBudgetCache` 按真 LRU + 字节预算处理（见缓存定义的注释）。
     cache.insert(content_key.clone(), cached, weight);
     drop(cache);
     // 【为什么要撤销负记忆】同一份内容这次产出了数据（例如上一次是临时读不到文件），
     // 那么"它产不出原线"这条结论已经不成立 —— 留着会让渲染门禁继续放行降级渲染，
     // 用户就听不到本来已经能算出来的处理结果。
-    global_unproducible()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .remove(&content_key);
+    global_unproducible().lock_or_recover().remove(&content_key);
 }
 
 /// 遍历 timeline 中所有可见 clip，对缓存未命中的 clip 异步提交分析任务
@@ -1195,7 +1181,7 @@ pub fn schedule_clip_pitch_jobs_scoped(
 
         // 缓存命中则跳过（以内容哈希为 key，相同源文件的 clip 共享缓存）
         {
-            let cache = global_cache().lock().unwrap_or_else(|e| e.into_inner());
+            let cache = global_cache().lock_or_recover();
             if cache.contains_key(&ck.key) {
                 log::trace!(
                     "[pitch_clip] clip '{}' ({}) cache HIT (shared key), skipping",
@@ -1215,7 +1201,7 @@ pub fn schedule_clip_pitch_jobs_scoped(
         // inflight 去重：以内容哈希为 key，相同源文件只允许一个分析任务
         let inflight_key = ck.key.clone();
         let should_spawn = {
-            let mut set = global_inflight().lock().unwrap_or_else(|e| e.into_inner());
+            let mut set = global_inflight().lock_or_recover();
             if set.contains(&inflight_key) {
                 log::trace!(
                     "[pitch_clip] clip '{}' ({}) already inflight, skipping",
@@ -1331,7 +1317,7 @@ pub fn schedule_clip_pitch_jobs_scoped(
         workers.push(std::thread::spawn(move || loop {
             // 锁毒化沿用全库约定（into_inner 继续）：队列状态由 pop_front 的
             // 原子性保证，毒化不影响其中剩余 job 的有效性。
-            let job = queue.lock().unwrap_or_else(|e| e.into_inner()).pop_front();
+            let job = queue.lock_or_recover().pop_front();
             let Some(job) = job else { break }; // 队列空：本 worker 退出
             run_pitch_analysis_job(
                 &job,
@@ -1922,9 +1908,7 @@ fn global_unproducible() -> &'static Mutex<HashSet<String>> {
 
 /// 记下"这份内容产出不了原线"（调度侧的结构性跳过 / 分析跑完却没有数据）。
 fn mark_unproducible(key: &str) {
-    let mut set = global_unproducible()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
+    let mut set = global_unproducible().lock_or_recover();
     if set.len() >= UNPRODUCIBLE_CAP {
         set.clear();
     }
@@ -1933,10 +1917,7 @@ fn mark_unproducible(key: &str) {
 
 /// 这份内容是否已经被证明产出不了原线。
 fn is_unproducible(key: &str) -> bool {
-    global_unproducible()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .contains(key)
+    global_unproducible().lock_or_recover().contains(key)
 }
 
 /// 这个 clip 的原线**还有可能产出吗** —— 也就是"再等下去真的会有结果"。
@@ -2320,7 +2301,7 @@ pub fn invalidate_clip_pitch_cache(clip: &Clip) {
     let Some(ck) = clip_pitch_key(clip, 5.0) else {
         return;
     };
-    let mut cache = global_cache().lock().unwrap_or_else(|e| e.into_inner());
+    let mut cache = global_cache().lock_or_recover();
     cache.pop(&ck.key);
 }
 
@@ -2331,7 +2312,7 @@ pub fn clear_clip_inflight(clip: &Clip) {
     let Some(ck) = clip_pitch_key(clip, 5.0) else {
         return;
     };
-    let mut set = global_inflight().lock().unwrap_or_else(|e| e.into_inner());
+    let mut set = global_inflight().lock_or_recover();
     set.remove(&ck.key);
 }
 
@@ -2366,8 +2347,7 @@ pub fn prepare_draft_pitch(tl: &mut TimelineState, root: &str) -> bool {
             continue;
         };
         if global_cache()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .lock_or_recover()
             .get(&ck)
             .is_some_and(|v| !v.midi.is_empty())
         {
@@ -2414,6 +2394,7 @@ mod tests {
         UNBOUNDED_ENTRY_CAPACITY,
     };
     use crate::state::{Clip, ClipContentIdentity};
+    use crate::sync::MutexExt;
 
     fn key_clip(source_path: Option<&str>, identity: Option<ClipContentIdentity>) -> Clip {
         let mut clip: Clip = serde_json::from_value(serde_json::json!({
@@ -2524,15 +2505,9 @@ mod tests {
             midi: vec![60.0; 4],
             level: vec![0.5; 4],
         });
-        assert!(global_cache()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .contains_key(&key.key));
+        assert!(global_cache().lock_or_recover().contains_key(&key.key));
         invalidate_content_token("ara://evict-a");
-        assert!(!global_cache()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .contains_key(&key.key));
+        assert!(!global_cache().lock_or_recover().contains_key(&key.key));
     }
 
     /// 没有任何媒体引用的 clip 不产生键（它本来就是一条占位）。
@@ -2923,9 +2898,7 @@ mod tests {
         // 4) 面板打开（前端登记）→ 必须分析，哪怕一个点都还没画。
         //    这是虚线基线与 dB 波形能在切到动态面板后立刻显示的前提。
         {
-            let mut roots = dyn_panel_open_roots()
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
+            let mut roots = dyn_panel_open_roots().lock_or_recover();
             roots.insert("root".to_string());
         }
         assert!(
@@ -2934,9 +2907,7 @@ mod tests {
         );
         // 清理，避免污染同进程内的其它测试。
         {
-            let mut roots = dyn_panel_open_roots()
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
+            let mut roots = dyn_panel_open_roots().lock_or_recover();
             roots.remove("root");
         }
         assert!(
@@ -2985,7 +2956,7 @@ mod tests {
     /// 缓存实例必须真的带上字节预算（而不是一个无穷大值）。
     #[test]
     fn global_cache_is_wired_to_a_byte_budget() {
-        let cache = global_cache().lock().unwrap_or_else(|e| e.into_inner());
+        let cache = global_cache().lock_or_recover();
         assert_eq!(cache.budget_bytes(), clip_pitch_cache_budget_bytes());
     }
 

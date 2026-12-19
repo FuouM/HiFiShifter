@@ -4,6 +4,7 @@
 //! `hifishifter_mcp::voicebank` so the App UI commands and MCP tools share one
 //! authoritative implementation.
 use crate::state::AppState;
+use hifishifter_kernel::sync::MutexExt;
 use hifishifter_mcp::voicebank::{
     compute_library_revision, load_library, publish_review_update, read_wav_info, sha256_file,
     MarksPatch, PhraseIndexEntry, PhraseMarks, ReviewActor, ReviewPublishRequest, VoicebankError,
@@ -487,7 +488,7 @@ pub(super) fn import(
             &crate::config::channel_import_policy(),
         ));
     }
-    let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+    let mut tl = state.timeline.lock_or_recover();
     if track_id
         .as_ref()
         .is_some_and(|id| !tl.tracks.iter().any(|t| &t.id == id))

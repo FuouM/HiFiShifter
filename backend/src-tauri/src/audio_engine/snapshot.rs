@@ -1,4 +1,5 @@
 //! 独立App的内存播放快照构建；测试夹具使用系统私有临时目录，保持跨平台。
+use hifishifter_kernel::sync::MutexExt;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{mpsc, Arc, Mutex};
@@ -181,7 +182,7 @@ pub(crate) fn schedule_stretch_jobs(
         // 去重集合里没有任何用户代码，中毒在这里不可能发生；真发生了也不该
         // 让整个 clip 悄悄退化成 varispeed 播放。
         let should_enqueue = {
-            let mut in_flight = inflight.lock().unwrap_or_else(|err| err.into_inner());
+            let mut in_flight = inflight.lock_or_recover();
             if in_flight.contains(&key) {
                 false
             } else {
@@ -829,9 +830,7 @@ pub(crate) fn build_snapshot(
                     // 覆盖 pcm"的二次查询了。
                     let (pcm, breath_noise) = {
                         let mut rendered_cache =
-                            crate::synth_clip_cache::global_rendered_clip_cache()
-                                .lock()
-                                .unwrap_or_else(|e| e.into_inner());
+                            crate::synth_clip_cache::global_rendered_clip_cache().lock_or_recover();
                         let cache_entry = rendered_cache.get(&key).cloned();
                         (
                             cache_entry.as_ref().map(|e| e.pcm_stereo.clone()),
@@ -1137,6 +1136,7 @@ mod tests {
     use crate::audio_engine::resource_manager::DecodeCache;
     use crate::audio_engine::types::{ResampledStereo, StretchKey};
     use crate::state::Clip;
+    use hifishifter_kernel::sync::MutexExt;
     use std::path::{Path, PathBuf};
     use std::sync::{Arc, Mutex};
 
@@ -1369,7 +1369,7 @@ mod tests {
 
     #[test]
     fn build_snapshot_pads_from_previous_render_for_mid_playback_miss() {
-        let _guard = PAD_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = PAD_TEST_LOCK.lock_or_recover();
         crate::synth_clip_cache::clear_pad_suppressed_clips();
         let path = snapshot_test_source();
         let tl = timeline_with_pending_render_clip(&path);
@@ -1403,7 +1403,7 @@ mod tests {
 
     #[test]
     fn build_snapshot_suppresses_pad_at_transport_arm() {
-        let _guard = PAD_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = PAD_TEST_LOCK.lock_or_recover();
         // 起播等待期：clip 由 play_original 登记进抑制集合 —— 当前参数渲染
         // 未就绪时不得回退旧渲染垫音，必须诚实冻结（原地等待 + 自动恢复），
         // 绝不让用户先听到上一版参数的结果再中途切换。
@@ -1438,7 +1438,7 @@ mod tests {
 
     #[test]
     fn build_snapshot_releases_pad_suppression_when_current_render_hits() {
-        let _guard = PAD_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = PAD_TEST_LOCK.lock_or_recover();
         crate::synth_clip_cache::set_pad_suppressed_clips(["clip-pad".to_string()]);
         let path = snapshot_test_source();
         let tl = timeline_with_pending_render_clip(&path);

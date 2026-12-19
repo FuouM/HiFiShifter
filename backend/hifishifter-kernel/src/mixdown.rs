@@ -3,6 +3,7 @@
 use crate::encode::{create_encoder, ChannelMode, EncodeError, OutputSpec};
 use crate::gain::GainScope;
 use crate::state::{TimelineState, Track};
+use crate::sync::MutexExt;
 use crate::time_stretch::{time_stretch_interleaved, StretchAlgorithm};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -201,7 +202,7 @@ impl ProgressThrottle {
 
 /// 在线程间共享的节流器上报入口（导出会跨 `spawn_blocking` 边界持有它）。
 fn report_shared(throttle: &Arc<Mutex<ProgressThrottle>>, value: f64, force: bool) {
-    let mut guard = throttle.lock().unwrap_or_else(|e| e.into_inner());
+    let mut guard = throttle.lock_or_recover();
     if force {
         guard.report_forced(value);
     } else {
@@ -1074,10 +1075,7 @@ fn host_pcm_hash(
 /// 同实际DSP源内容在多个ARA renderer并发到达时共用单飞；不串行整个工程或持文档锁。
 fn host_processor_flight(content: blake3::Hash) -> Arc<Mutex<()>> {
     static FLIGHTS: OnceLock<Mutex<HashMap<blake3::Hash, Weak<Mutex<()>>>>> = OnceLock::new();
-    let mut flights = FLIGHTS
-        .get_or_init(Default::default)
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
+    let mut flights = FLIGHTS.get_or_init(Default::default).lock_or_recover();
     flights.retain(|_, flight| flight.strong_count() > 0);
     if let Some(flight) = flights.get(&content).and_then(Weak::upgrade) {
         return flight;
@@ -3923,9 +3921,7 @@ mod tests {
         use crate::state::TimelineState;
 
         // 先缓存锁（串行化两个复用测试），再读锁（串行化"改拉伸全局"的用例）。
-        let _cache_lock = REUSE_CACHE_TEST_LOCK
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let _cache_lock = REUSE_CACHE_TEST_LOCK.lock_or_recover();
 
         // 渲染键会混入「运行时拉伸设置」这个进程级全局：算键的测试必须持读锁，
         // 否则与"改该全局"的用例并发时，同一测试内的两次键计算会跨越一次全局变更
@@ -4059,9 +4055,7 @@ mod tests {
     /// 这同时证明了两件事：气声层确实来自缓存，且混入路径真的执行了。
     #[test]
     fn export_mixes_the_cached_breath_layer() {
-        let _cache_lock = REUSE_CACHE_TEST_LOCK
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let _cache_lock = REUSE_CACHE_TEST_LOCK.lock_or_recover();
         let _stretch_global = crate::render_key::test_locks::lock_stretch_global_read();
 
         let dir = std::env::temp_dir().join(format!("hfs_mix_breath_{}", std::process::id()));

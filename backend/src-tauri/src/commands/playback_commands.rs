@@ -2,6 +2,7 @@
 // 具体实现仍在 commands/playback.rs。
 use super::*;
 use crate::state::AppState;
+use hifishifter_kernel::sync::MutexExt;
 use tauri::State;
 
 #[tauri::command(rename_all = "camelCase")]
@@ -37,11 +38,7 @@ pub fn play_original(state: State<'_, AppState>) -> serde_json::Value {
                 // 播放/暂停/停止时，Tauri 线程池的并发执行会让 stop 与 play 交错
                 // （stop 杀掉刚起的播放 / play 读到写了一半的 playhead），前端状态机
                 // 与引擎分裂后光标跳变。锁内工作最重的是节拍器响点表重建（毫秒级）。
-                let _transport_order = state
-                    .inner()
-                    .transport_lock
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner());
+                let _transport_order = state.inner().transport_lock.lock_or_recover();
                 playback::play_original(state)
             },
         )
@@ -57,11 +54,7 @@ pub fn stop_audio(state: State<'_, AppState>) -> serde_json::Value {
             "stop_audio",
             serde_json::json!({ "ok": false, "error": "panic in command: stop_audio" }),
             || {
-                let _transport_order = state
-                    .inner()
-                    .transport_lock
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner());
+                let _transport_order = state.inner().transport_lock.lock_or_recover();
                 playback::stop_audio(state)
             },
         )
@@ -73,11 +66,7 @@ pub fn get_playback_state(state: State<'_, AppState>) -> crate::models::Playback
     common::guarded("get_playback_state", || {
         // 与播放/停止同一把锁：保证轮询读到的 (is_playing, base, position) 是
         // 某个传输命令完成后的完整状态，而不是 stop+play 交错的中间态。
-        let _transport_order = state
-            .inner()
-            .transport_lock
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let _transport_order = state.inner().transport_lock.lock_or_recover();
         playback::get_playback_state(state)
     })
 }

@@ -154,22 +154,19 @@ pub fn rendered_hash_input_for_clip<'a>(
 /// 否则会以同样方式偶发失败，且失败信息指向被测代码，极难定位。
 #[cfg(test)]
 pub mod test_locks {
+    use crate::sync::RwLockExt;
     use std::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
 
     static STRETCH_GLOBAL_LOCK: RwLock<()> = RwLock::new(());
 
     /// 读锁：允许并发，但排除"正在改全局"的测试。
     pub fn lock_stretch_global_read() -> RwLockReadGuard<'static, ()> {
-        STRETCH_GLOBAL_LOCK
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
+        STRETCH_GLOBAL_LOCK.read_or_recover()
     }
 
     /// 写锁：仅"改写运行时拉伸设置"的测试持有。
     pub fn lock_stretch_global_write() -> RwLockWriteGuard<'static, ()> {
-        STRETCH_GLOBAL_LOCK
-            .write()
-            .unwrap_or_else(|e| e.into_inner())
+        STRETCH_GLOBAL_LOCK.write_or_recover()
     }
 }
 

@@ -1,4 +1,5 @@
 use crate::state::AppState;
+use hifishifter_kernel::sync::{MutexExt, RwLockExt};
 use tauri::State;
 
 pub(super) fn ping() -> serde_json::Value {
@@ -54,7 +55,7 @@ pub(super) fn set_ui_locale(state: State<'_, AppState>, locale: String) -> serde
     };
 
     {
-        let mut guard = state.ui_locale.write().unwrap_or_else(|e| e.into_inner());
+        let mut guard = state.ui_locale.write_or_recover();
         *guard = normalized.clone();
     }
 
@@ -72,7 +73,7 @@ pub(crate) fn get_timeline_state_from_ref(state: &AppState) -> crate::models::Ti
     // 先 clone 再放锁再构建，会让另一线程的编辑夹在中间，拿到「旧内容 + 新版本号」
     // —— 那份载荷会在前端赢过真正的更新，把状态回退。见 `AppState::timeline_payload`。
     let mut payload = {
-        let tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+        let tl = state.timeline.lock_or_recover();
         state.timeline_payload(&tl)
     };
     payload.project = Some(state.project_meta_payload());
@@ -89,7 +90,7 @@ pub(super) fn get_timeline_state_lite(
     // to_payload_lite 接受引用：直接在锁内构建 payload，
     // 省掉整棵 TimelineState（含全部参数曲线）的深克隆。
     let mut payload = {
-        let tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+        let tl = state.timeline.lock_or_recover();
         state.timeline_payload_lite(&tl)
     };
     payload.project = Some(state.project_meta_payload());
@@ -122,7 +123,7 @@ pub(super) fn set_transport(
             bpm
         );
     }
-    let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+    let mut tl = state.timeline.lock_or_recover();
     let prev_bpm = tl.bpm;
     // 只有**显式**给了 playhead_sec 才动引擎位置。
     //

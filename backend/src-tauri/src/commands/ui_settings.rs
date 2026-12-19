@@ -8,6 +8,7 @@
 
 use crate::config::UiSettings;
 use crate::state::AppState;
+use hifishifter_kernel::sync::MutexExt;
 use tauri::State;
 
 /// 以现有设置为基底合并前端发来的部分补丁（纯函数，便于测试）。
@@ -114,7 +115,7 @@ pub(super) fn save_ui_settings(
     // the project inherits the corresponding setting. Compute the effective value
     // so unrelated global edits (e.g. theme-only saves) do not invalidate renders.
     let effective_stretch_changed = {
-        let project = state.project.lock().unwrap_or_else(|e| e.into_inner());
+        let project = state.project.lock_or_recover();
         let algorithm_before = project
             .stretch_algorithm_override
             .unwrap_or(prev_settings.default_stretch_algorithm);
@@ -131,11 +132,7 @@ pub(super) fn save_ui_settings(
     };
 
     if ep_changed || effective_stretch_changed {
-        let timeline = state
-            .timeline
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone();
+        let timeline = state.timeline.lock_or_recover().clone();
         for clip in &timeline.clips {
             crate::synth_clip_cache::invalidate_clip_all_caches(&clip.id);
         }

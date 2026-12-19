@@ -16,6 +16,7 @@ use crate::project_fragment::{
 };
 use crate::state::AppState;
 use crate::system_clipboard::{self, ClipboardCacheEntry};
+use hifishifter_kernel::sync::MutexExt;
 use serde_json::json;
 
 /// 参数线载荷版本：v1 = 单段 `values`（旧），v2 = 多选区 `segments`。
@@ -40,12 +41,7 @@ pub(super) fn param_payload_value(bytes: &[u8]) -> Option<serde_json::Value> {
 }
 
 fn current_project_name(state: &AppState) -> String {
-    state
-        .project
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .name
-        .clone()
+    state.project.lock_or_recover().name.clone()
 }
 
 fn fragment_summary(fragment: &ProjectFragment) -> String {
@@ -131,7 +127,7 @@ fn schedule_dyn_orig_for_roots(
     roots_of: impl FnOnce(&crate::state::TimelineState) -> Vec<String>,
 ) {
     let mut roots = {
-        let timeline = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+        let timeline = state.timeline.lock_or_recover();
         roots_of(&timeline)
     };
     roots.sort_unstable();
@@ -308,7 +304,7 @@ fn paste_fragment(
     mode: Option<String>,
 ) -> serde_json::Value {
     let result = {
-        let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+        let mut tl = state.timeline.lock_or_recover();
         state.checkpoint_timeline(&tl, crate::state::HistoryOp::PasteObjects);
         let playhead_sec = tl.playhead_sec.max(0.0);
         let track_placement = paste_placement(mode.as_deref());
@@ -404,7 +400,7 @@ pub(super) fn copy_timeline_clips(state: &AppState, clip_ids: Vec<String>) -> se
             .filter_map(|clip| timeline.resolve_root_track_id(&clip.track_id))
             .collect()
     });
-    let timeline = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+    let timeline = state.timeline.lock_or_recover();
     let fragment = match build_clip_fragment(&timeline, &clip_ids, current_project_name(state)) {
         Ok(fragment) => fragment,
         Err(error) => return json!({ "ok": false, "error": error }),
@@ -460,7 +456,7 @@ pub(super) fn copy_timeline_tracks(state: &AppState, track_ids: Vec<String>) -> 
             .filter_map(|id| timeline.resolve_root_track_id(id))
             .collect()
     });
-    let timeline = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+    let timeline = state.timeline.lock_or_recover();
     let fragment = match build_track_fragment(&timeline, &track_ids, current_project_name(state)) {
         Ok(fragment) => fragment,
         Err(error) => return json!({ "ok": false, "error": error }),

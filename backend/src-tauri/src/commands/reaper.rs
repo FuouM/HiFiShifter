@@ -7,6 +7,7 @@
 use crate::pitch_analysis;
 use crate::reaper_import;
 use crate::state::AppState;
+use hifishifter_kernel::sync::MutexExt;
 use std::path::Path;
 use tauri::Window;
 
@@ -75,7 +76,7 @@ pub(super) fn import_reaper_project(
         crate::state::HistoryOp::ImportProject.key().to_string(),
     ));
     {
-        let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+        let mut tl = state.timeline.lock_or_recover();
 
         // 应用工程 BPM（如果现有工程为空则直接应用；否则覆盖写入）
         // 与 Tempo Map 规范化一致：钳制到 10-960，避免非法 BPM 写入工程。
@@ -100,7 +101,7 @@ pub(super) fn import_reaper_project(
             tl.normalize_tempo_map();
             // 初始点即工程基准记录：音阶为空时物化为工程音阶。
             {
-                let p = state.project.lock().unwrap_or_else(|e| e.into_inner());
+                let p = state.project.lock_or_recover();
                 if let Some(points) = tl.tempo_map.as_mut() {
                     if let Some(first) = points.first_mut() {
                         if first.scale.is_none() {
@@ -163,7 +164,7 @@ pub(super) fn import_reaper_project(
 
     // 更新工程元信息
     {
-        let p = &mut *state.project.lock().unwrap_or_else(|e| e.into_inner());
+        let p = &mut *state.project.lock_or_recover();
         if let Some(first) = result.tempo_map.as_ref().and_then(|points| points.first()) {
             p.beats_per_bar = first.numerator.unwrap_or(4).clamp(1, 32);
             p.time_signature_denominator = first.denominator.unwrap_or(4);

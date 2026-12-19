@@ -19,6 +19,7 @@ use crate::render_key::{
     build_rendered_hash_input, rendered_hash_input_for_clip, resolve_render_material,
 };
 use crate::state::AppState;
+use hifishifter_kernel::sync::MutexExt;
 use tauri::Emitter;
 use tauri::Manager;
 use tauri::State;
@@ -374,7 +375,7 @@ pub(super) fn play_original(state: State<'_, AppState>) -> serde_json::Value {
         // —— 决策由 worker 在 play_from_current 里按命令序解析。
         timeline.playhead_sec = start_sec;
         {
-            let mut guard = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+            let mut guard = state.timeline.lock_or_recover();
             guard.playhead_sec = start_sec;
         }
         // 顺序必须是 update → play_from_current：先构建新快照，再原子置位。
@@ -556,9 +557,7 @@ fn retain_clips_needing_work(clips: &mut Vec<ClipRenderInfo>) -> usize {
     // 渲染循环里的顺序是"渲染缓存锁 → 登记表锁"（见 pass 内 `cache.insert(..)`
     // 后紧跟 `register_pending_rendered_key`），这里若反过来嵌套就是交叉死锁。
     let registered: std::collections::HashSet<String> = {
-        let pending = crate::synth_clip_cache::global_pending_rendered_keys()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let pending = crate::synth_clip_cache::global_pending_rendered_keys().lock_or_recover();
         clips
             .iter()
             .filter(|info| {
@@ -571,9 +570,7 @@ fn retain_clips_needing_work(clips: &mut Vec<ClipRenderInfo>) -> usize {
             .collect()
     };
 
-    let cache = crate::synth_clip_cache::global_rendered_clip_cache()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
+    let cache = crate::synth_clip_cache::global_rendered_clip_cache().lock_or_recover();
     let completed = completed_clip_ids(
         clips
             .iter()
@@ -588,9 +585,7 @@ fn retain_clips_needing_work(clips: &mut Vec<ClipRenderInfo>) -> usize {
     // these skipped clips, so settle their pending status here.
     if !completed.is_empty() {
         use crate::clip_rendering_state::{global_clip_rendering_state, ClipRenderingState};
-        let mut states = global_clip_rendering_state()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut states = global_clip_rendering_state().lock_or_recover();
         for id in &completed {
             if states.is_pending(id) {
                 states.set_state(id, ClipRenderingState::Ready, 1.0, None);
@@ -992,9 +987,7 @@ fn render_single_clip(
     // miss 路径重新生成 noise。
     let cached_noise = breath_noise_cache_key.as_ref().and_then(|key| {
         {
-            let mut cache = crate::synth_clip_cache::global_breath_noise_cache()
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
+            let mut cache = crate::synth_clip_cache::global_breath_noise_cache().lock_or_recover();
             if let Some(entry) = cache.get(key) {
                 return Some(entry.noise_stereo.clone());
             }
@@ -1007,9 +1000,7 @@ fn render_single_clip(
         let loaded = crate::render_cache::load_noise(key, out_rate)?;
         let noise = loaded.noise_stereo.clone();
         {
-            let mut cache = crate::synth_clip_cache::global_breath_noise_cache()
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
+            let mut cache = crate::synth_clip_cache::global_breath_noise_cache().lock_or_recover();
             cache.insert(key.clone(), loaded);
         }
         Some(noise)
@@ -1055,9 +1046,7 @@ fn render_single_clip(
             );
         }
         if breath_noise_cache_key.is_some() {
-            let mut cache = crate::synth_clip_cache::global_breath_noise_cache()
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
+            let mut cache = crate::synth_clip_cache::global_breath_noise_cache().lock_or_recover();
             cache.invalidate(&clip.id);
         }
         // fall through to miss path 下方
@@ -1227,9 +1216,7 @@ fn render_single_clip(
         };
         // 【持久化】噪声 stem 异步落盘：formant 变化时可跨会话复用，省一次 HNSEP。
         crate::render_cache::store_noise(&key, &entry);
-        let mut cache = crate::synth_clip_cache::global_breath_noise_cache()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut cache = crate::synth_clip_cache::global_breath_noise_cache().lock_or_recover();
         cache.insert(key, entry);
     }
 
@@ -1276,7 +1263,7 @@ pub(super) fn stop_audio(state: State<'_, AppState>) -> serde_json::Value {
     };
     let mut stopped_at_sec: Option<f64> = None;
     if let Some(paused_sec) = audible_sec.filter(|sec| sec.is_finite() && *sec >= 0.0) {
-        let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+        let mut tl = state.timeline.lock_or_recover();
         tl.playhead_sec = paused_sec;
         stopped_at_sec = Some(paused_sec);
     }
@@ -1370,11 +1357,11 @@ pub(super) fn ensure_metronome_schedule_matches_output(state: &State<'_, AppStat
 
 pub(super) fn refresh_metronome_schedule(state: &State<'_, AppState>) {
     let (bpm, tempo_map, project_sec) = {
-        let tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+        let tl = state.timeline.lock_or_recover();
         (tl.bpm, tl.tempo_map.clone(), tl.project_sec)
     };
     let (beats_per_bar, denominator, project_grid_size) = {
-        let p = state.project.lock().unwrap_or_else(|e| e.into_inner());
+        let p = state.project.lock_or_recover();
         (
             p.beats_per_bar,
             p.time_signature_denominator,
@@ -1658,9 +1645,8 @@ fn start_background_render_inner(
     // 动态扩容缓存
     {
         let _stage = StageTimer::begin("bg_render.grow_caches");
-        let mut rendered_cache = crate::synth_clip_cache::global_rendered_clip_cache()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut rendered_cache =
+            crate::synth_clip_cache::global_rendered_clip_cache().lock_or_recover();
         let required = rendered_cache.len().saturating_add(total);
         rendered_cache.ensure_capacity(required);
     }
@@ -1670,9 +1656,8 @@ fn start_background_render_inner(
         crate::hnsep_onnx::ensure_cache_capacity(required);
     }
     {
-        let mut breath_noise_cache = crate::synth_clip_cache::global_breath_noise_cache()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut breath_noise_cache =
+            crate::synth_clip_cache::global_breath_noise_cache().lock_or_recover();
         breath_noise_cache.ensure_capacity(total.max(1));
     }
 
@@ -2086,9 +2071,8 @@ fn render_background_pass(
 
             let cache_probe_started_at = std::time::Instant::now();
             let mut base_entry = {
-                let mut cache = crate::synth_clip_cache::global_rendered_clip_cache()
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner());
+                let mut cache =
+                    crate::synth_clip_cache::global_rendered_clip_cache().lock_or_recover();
                 cache.get(&clip_render_info.cache_key).cloned()
             };
             cache_probe_elapsed += cache_probe_started_at.elapsed();
@@ -2136,9 +2120,8 @@ fn render_background_pass(
                         );
                     }
                     {
-                        let mut cache = crate::synth_clip_cache::global_rendered_clip_cache()
-                            .lock()
-                            .unwrap_or_else(|e| e.into_inner());
+                        let mut cache =
+                            crate::synth_clip_cache::global_rendered_clip_cache().lock_or_recover();
                         cache.insert(clip_render_info.cache_key.clone(), entry.clone());
                     }
                     crate::synth_clip_cache::register_pending_rendered_key(
@@ -2225,9 +2208,8 @@ fn render_background_pass(
                             rendered_take_id: clip_render_info.clip.active_take_id.clone(),
                         };
 
-                        let mut cache = crate::synth_clip_cache::global_rendered_clip_cache()
-                            .lock()
-                            .unwrap_or_else(|e| e.into_inner());
+                        let mut cache =
+                            crate::synth_clip_cache::global_rendered_clip_cache().lock_or_recover();
                         cache.insert(clip_render_info.cache_key.clone(), entry.clone());
                         crate::synth_clip_cache::register_pending_rendered_key(
                             &clip_render_info.clip.id,

@@ -13,6 +13,7 @@ use super::{
 };
 use crate::state::AppState;
 use hifishifter_kernel::state::TimelineState;
+use hifishifter_kernel::sync::MutexExt;
 use hifishifter_mcp::{ComparePreviewRequest, RenderPreviewRequest};
 use serde_json::{json, Value};
 use std::{
@@ -74,11 +75,7 @@ pub(super) fn execute_render_preview(
     }
     let apply_pitch_edit = request.apply_pitch_edit.unwrap_or(true);
 
-    let mut preview_tl = state
-        .timeline
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone();
+    let mut preview_tl = state.timeline.lock_or_recover().clone();
 
     if let Some(filter_ids) = &request.track_ids {
         if filter_ids.is_empty() {
@@ -782,11 +779,7 @@ where
         warnings.push("include_audio_ignored_local_files_only");
     }
 
-    let base_tl = state
-        .timeline
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone();
+    let base_tl = state.timeline.lock_or_recover().clone();
     let mut specs: Vec<(String, Option<String>, Option<Vec<String>>, Option<String>)> = Vec::new();
     for group in &request.groups {
         specs.push((

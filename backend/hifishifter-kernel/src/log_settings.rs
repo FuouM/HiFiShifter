@@ -14,6 +14,7 @@
 //! 自身失效的最后通道，不属常规日志）。
 
 use crate::log_policy::{LogVerbosity, DEFAULT_VERBOSITY, POLICY_VERSION};
+use crate::sync::MutexExt;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -117,9 +118,7 @@ fn with_write_lock<F, T>(dir: &Path, f: F) -> T
 where
     F: FnOnce() -> T,
 {
-    let _guard = WRITE_LOCK
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = WRITE_LOCK.lock_or_recover();
     let _file_lock = acquire_lock(dir);
     f()
 }

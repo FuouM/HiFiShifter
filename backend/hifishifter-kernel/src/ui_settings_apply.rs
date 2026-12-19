@@ -14,6 +14,7 @@
 //! 都会把三个 ONNX 会话全部拆掉重建（CoreML 上单个模型重编译 0.4~1.2 秒）。
 
 use crate::config::UiSettings;
+use crate::sync::MutexExt;
 use crate::time_stretch::UserStretchAlgorithm;
 use std::sync::{Mutex, OnceLock};
 
@@ -62,7 +63,7 @@ fn changes_between(previous: Option<&AppliedKey>, next: &AppliedKey) -> AppliedC
 
 /// 记下本次取值并返回变化项。与副作用分离，使"去重判定"可被单独测试。
 fn record(next: AppliedKey) -> AppliedChanges {
-    let mut guard = applied_key().lock().unwrap_or_else(|e| e.into_inner());
+    let mut guard = applied_key().lock_or_recover();
     let changes = changes_between(guard.as_ref(), &next);
     *guard = Some(next);
     changes
@@ -133,7 +134,7 @@ mod tests {
     /// 一条用例自带一把局部锁 —— 那把锁保护不了后来者。
     fn applied_key_test_guard() -> std::sync::MutexGuard<'static, ()> {
         static LOCK: Mutex<()> = Mutex::new(());
-        LOCK.lock().unwrap_or_else(|e| e.into_inner())
+        LOCK.lock_or_recover()
     }
 
     fn key(ep: &str, device_key: Option<&'static str>) -> AppliedKey {

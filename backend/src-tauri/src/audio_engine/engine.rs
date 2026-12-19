@@ -1,3 +1,4 @@
+use hifishifter_kernel::sync::MutexExt;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{
@@ -1102,11 +1103,7 @@ impl AudioEngine {
             // 原地等待渲染：is_playing=true 但引擎未推进（等待后台渲染完成
             // 后自动开始/继续播放），前端轮询据此冻结光标、不做时延外推。
             waiting_for_render: self.play_start_wait.load(Ordering::Relaxed),
-            target: self
-                .target
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .clone(),
+            target: self.target.lock_or_recover().clone(),
             base_sec: base as f64 / sr as f64,
             position_sec: pos as f64 / sr as f64,
             duration_sec: dur as f64 / sr as f64,
@@ -1301,7 +1298,7 @@ fn handle_stop(s: &mut EngineWorkerState) {
     s.is_playing.store(false, Ordering::Relaxed);
     // 清除起点等待：等待中的用户停止立即生效，不再自动起播。
     s.play_start_wait.store(false, Ordering::Relaxed);
-    *s.target.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    *s.target.lock_or_recover() = None;
     // 【停止 ≠ 归零】`position_frames` 保留真实停止点，下一次 `play_original`
     // 直接从这里起播。此前这里把位置清零，而自然结束（`advance_playback_position`）
     // 冻结位置 —— 同一个"停止"在引擎里于是有了两种互斥状态：一种答得出真实
@@ -1355,7 +1352,7 @@ fn handle_play_from(s: &mut EngineWorkerState, sec: Option<f64>) {
     s.position_frames.store(frame, Ordering::Relaxed);
     s.is_playing.store(true, Ordering::Relaxed);
     s.play_start_wait.store(false, Ordering::Relaxed);
-    *s.target.lock().unwrap_or_else(|e| e.into_inner()) = Some("original".to_string());
+    *s.target.lock_or_recover() = Some("original".to_string());
     *s.last_play_file = None;
     reset_track_meter_state(s.meter_state, s.meter_generation);
 }
@@ -1374,18 +1371,11 @@ fn invalidate_sample_rate_bound_caches(s: &EngineWorkerState, old_sr: u32, new_s
     }
     // 中毒锁也要清：跳过清理只会把旧采样率的 PCM 留在缓存里 —— 正是这条
     // 函数要消灭的"切换设备后变速变调"。与全仓的 lock 约定一致。
-    s.cache.lock().unwrap_or_else(|e| e.into_inner()).clear();
-    s.stretch_cache
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clear();
-    s.stretch_inflight
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clear();
+    s.cache.lock_or_recover().clear();
+    s.stretch_cache.lock_or_recover().clear();
+    s.stretch_inflight.lock_or_recover().clear();
     hifishifter_kernel::synth_clip_cache::global_rendered_clip_cache()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
+        .lock_or_recover()
         .clear();
     hifishifter_kernel::synth_clip_cache::clear_pending_rendered_keys();
 }
@@ -1545,7 +1535,7 @@ fn handle_set_playing(s: &mut EngineWorkerState, playing: bool, target: Option<S
     // 等待标志由音频回调动态判定（未就绪块置位 / 就绪块清除），命令侧
     // 一律复位：新播放会话 / 停止都从"非等待"开始，避免残留等待态。
     s.play_start_wait.store(false, Ordering::Relaxed);
-    *s.target.lock().unwrap_or_else(|e| e.into_inner()) = target;
+    *s.target.lock_or_recover() = target;
     if playing {
         reset_track_meter_state(s.meter_state, s.meter_generation);
     } else {

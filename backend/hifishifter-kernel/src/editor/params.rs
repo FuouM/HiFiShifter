@@ -1,5 +1,6 @@
 //! 参数命令：checkpoint控制undo，成功写入仍须独立记录工程dirty。
 use super::{ConvertRange, ParamEditIntent, ParamHost};
+use crate::sync::MutexExt;
 
 // ===================== param curves =====================
 
@@ -86,17 +87,14 @@ fn invalidate_rendered_clip_caches_for_child_track(
     }
 
     {
-        let mut cache = crate::synth_clip_cache::global_rendered_clip_cache()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut cache = crate::synth_clip_cache::global_rendered_clip_cache().lock_or_recover();
         for clip_id in &clip_ids {
             cache.invalidate(clip_id);
         }
     }
     {
-        let mut noise_cache = crate::synth_clip_cache::global_breath_noise_cache()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut noise_cache =
+            crate::synth_clip_cache::global_breath_noise_cache().lock_or_recover();
         for clip_id in &clip_ids {
             noise_cache.invalidate(clip_id);
         }
@@ -238,7 +236,7 @@ pub fn get_param_frames(
         authority_revision,
         geometry_signature,
     ) = {
-        let mut tl = state.timeline().lock().unwrap_or_else(|e| e.into_inner());
+        let mut tl = state.timeline().lock_or_recover();
 
         let root = match tl.resolve_root_track_id(&track_id) {
             Some(id) => id,
@@ -387,7 +385,7 @@ pub fn get_param_frames(
     // 报成"还是新的" —— 那正是用户看到的"拉伸之后虚线看着没动"。曲线本身不受
     // 影响（Stale 保留曲线），因此重读只改状态的来源，不改任何数值。
     let (entry, param_reference_value) = if param == "dyn" || param == "pitch" {
-        let tl = state.timeline().lock().unwrap_or_else(|e| e.into_inner());
+        let tl = state.timeline().lock_or_recover();
         let e = tl
             .params_by_root_track
             .get(&root)
@@ -690,7 +688,7 @@ fn set_param_frames_legacy_body(
     present: Option<&[bool]>,
     checkpoint: Option<bool>,
 ) -> serde_json::Value {
-    let mut tl = state.timeline().lock().unwrap_or_else(|e| e.into_inner());
+    let mut tl = state.timeline().lock_or_recover();
     let do_checkpoint = checkpoint.unwrap_or(true);
     if do_checkpoint {
         state.checkpoint_timeline(&tl, crate::state::HistoryOp::ParamCurve);
@@ -929,7 +927,7 @@ pub fn restore_param_frames(
             Err(error) => serde_json::json!({"ok": false, "error": error}),
         };
     }
-    let mut tl = state.timeline().lock().unwrap_or_else(|e| e.into_inner());
+    let mut tl = state.timeline().lock_or_recover();
     let do_checkpoint = checkpoint.unwrap_or(true);
     if do_checkpoint {
         state.checkpoint_timeline(&tl, crate::state::HistoryOp::ParamRestore);
@@ -1200,7 +1198,7 @@ pub fn convert_mix_param(
     }
 
     let root = {
-        let tl = state.timeline().lock().unwrap_or_else(|e| e.into_inner());
+        let tl = state.timeline().lock_or_recover();
         match tl.resolve_root_track_id(&track_id) {
             Some(id) => id,
             None => return serde_json::json!({"ok": false, "reason": "no_root"}),
@@ -1217,7 +1215,7 @@ pub fn convert_mix_param(
         return serde_json::json!({"ok": false, "reason": "analysis_pending"});
     }
 
-    let mut tl = state.timeline().lock().unwrap_or_else(|e| e.into_inner());
+    let mut tl = state.timeline().lock_or_recover();
     // 先校验、后 checkpoint：`params_missing` 的失败路径不留"空 undo 步"
     // （与 `set_clip_take_channel_mode` 的同口径约定一致）。
     if !tl.params_by_root_track.contains_key(&root) {
@@ -1389,7 +1387,7 @@ pub fn get_static_param(
     track_id: String,
     param: String,
 ) -> crate::models::StaticParamValuePayload {
-    let mut tl = state.timeline().lock().unwrap_or_else(|e| e.into_inner());
+    let mut tl = state.timeline().lock_or_recover();
 
     let root = match tl.resolve_root_track_id(&track_id) {
         Some(id) => id,
@@ -1432,7 +1430,7 @@ pub fn set_static_param(
     value: f64,
     checkpoint: Option<bool>,
 ) -> serde_json::Value {
-    let mut tl = state.timeline().lock().unwrap_or_else(|e| e.into_inner());
+    let mut tl = state.timeline().lock_or_recover();
     let do_checkpoint = checkpoint.unwrap_or(true);
     if do_checkpoint {
         state.checkpoint_timeline(&tl, crate::state::HistoryOp::ParamStatic);
@@ -1469,7 +1467,7 @@ pub fn stretch_track_linked_params(
     mappings: Vec<crate::state::StretchLinkedRangeSec>,
     checkpoint: Option<bool>,
 ) -> serde_json::Value {
-    let mut tl = state.timeline().lock().unwrap_or_else(|e| e.into_inner());
+    let mut tl = state.timeline().lock_or_recover();
     if checkpoint.unwrap_or(false) {
         state.checkpoint_timeline(&tl, crate::state::HistoryOp::ParamStretch);
     }

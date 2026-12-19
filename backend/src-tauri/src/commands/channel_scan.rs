@@ -23,6 +23,7 @@
 //! 后台触发点在 [`request_channel_scan`]：打开工程后跑一遍，跑完才请求后台
 //! 预渲染 —— 顺序很重要，否则先渲染出来的结果会被随后的折叠全部失效掉。
 
+use hifishifter_kernel::sync::MutexExt;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -340,7 +341,7 @@ pub fn apply_planned(
     let mut any_record_change = false;
 
     {
-        let mut timeline = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+        let mut timeline = state.timeline.lock_or_recover();
 
         // 惰性撤销点：先判断这批里到底有没有**听感变化**。判定档案是内部记账，
         // 它从无到有不构成用户的一次编辑 —— 为它留撤销步会让用户按撤销时发现
@@ -518,7 +519,7 @@ fn run_scan_pass(app: &tauri::AppHandle, generation: u64) {
     let policy = crate::config::channel_import_policy();
 
     let targets = {
-        let timeline = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+        let timeline = state.timeline.lock_or_recover();
         collect_targets(&timeline, None, &policy, false, true)
     };
     let total = targets.targets.len();
@@ -618,7 +619,7 @@ mod tests {
         generation: Option<u64>,
     ) -> Option<ApplyStats> {
         let targets = {
-            let tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+            let tl = state.timeline.lock_or_recover();
             collect_targets(&tl, None, policy, false, true)
         };
         let planned = plan(targets.targets, policy, false);
@@ -626,7 +627,7 @@ mod tests {
     }
 
     fn take0(state: &AppState) -> ClipTake {
-        let tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+        let tl = state.timeline.lock_or_recover();
         tl.clips[0].takes[0].clone()
     }
 
@@ -689,7 +690,7 @@ mod tests {
         let path = write_wav("projected_only.wav", true, 1);
         let state = AppState::default();
         {
-            let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+            let mut tl = state.timeline.lock_or_recover();
             *tl = timeline_with_take(Some(&path));
             crate::state::TimelineState::populate_clip_file_metadata(&mut tl.clips[0]);
             tl.clips[0].takes.clear();
@@ -698,7 +699,7 @@ mod tests {
         }
 
         let selection = {
-            let tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+            let tl = state.timeline.lock_or_recover();
             collect_targets(&tl, None, &policy, true, true)
         };
         assert_eq!(selection.targets.len(), 1, "投影即唯一 Take，必须可被扫描");
@@ -707,7 +708,7 @@ mod tests {
         let stats = apply_planned(&state, &planned, None, true).expect("apply");
         assert_eq!(stats.folded, 1, "写回前会物化 Take，折叠必须真正落地");
         {
-            let tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+            let tl = state.timeline.lock_or_recover();
             assert_eq!(tl.clips[0].takes.len(), 1);
             assert_eq!(tl.clips[0].takes[0].channel_mode, 2);
             assert_eq!(tl.clips[0].channel_mode, 2, "投影也要同步");
@@ -779,21 +780,21 @@ mod tests {
         let path = write_wav("sealed_explicit.wav", true, 1);
         let state = AppState::default();
         {
-            let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+            let mut tl = state.timeline.lock_or_recover();
             *tl = timeline_with_take(Some(&path));
             crate::state::TimelineState::populate_clip_file_metadata(&mut tl.clips[0]);
             tl.clips[0].takes[0].channel_decision = Some(ChannelDecisionRecord::user(0));
         }
 
         let automatic = {
-            let tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+            let tl = state.timeline.lock_or_recover();
             collect_targets(&tl, None, &policy, true, true)
         };
         assert!(automatic.targets.is_empty(), "自动扫描必须让路");
         assert_eq!(automatic.eligibility.skipped_user_seal, 1);
 
         let explicit = {
-            let tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+            let tl = state.timeline.lock_or_recover();
             collect_targets(&tl, None, &policy, true, false)
         };
         assert_eq!(explicit.targets.len(), 1, "显式命令不被旧设置挡掉");
@@ -899,7 +900,7 @@ mod tests {
         let missing = std::path::Path::new("C:/definitely/missing.wav");
         let state = AppState::default();
         {
-            let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+            let mut tl = state.timeline.lock_or_recover();
             *tl = timeline_with_take(Some(missing));
         }
 
@@ -910,7 +911,7 @@ mod tests {
         assert!(take0(&state).channel_decision.expect("record").is_pending());
 
         // 第二轮：仍然进候选（对比"已定论"的真立体声会被跳过）。
-        let tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+        let tl = state.timeline.lock_or_recover();
         assert_eq!(
             collect_targets(&tl, None, &policy, false, true)
                 .targets
@@ -927,7 +928,7 @@ mod tests {
         let path = write_wav("settled_true.wav", false, 1);
         let state = AppState::default();
         {
-            let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+            let mut tl = state.timeline.lock_or_recover();
             *tl = timeline_with_take(Some(&path));
             crate::state::TimelineState::populate_clip_file_metadata(&mut tl.clips[0]);
         }
@@ -936,7 +937,7 @@ mod tests {
         assert_eq!(stats.recorded, 1, "真立体声要落档案");
         assert_eq!(stats.folded, 0);
 
-        let tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+        let tl = state.timeline.lock_or_recover();
         assert!(
             collect_targets(&tl, None, &policy, false, true)
                 .targets
@@ -952,7 +953,7 @@ mod tests {
         let path = write_wav("scan_fake.wav", true, 1);
         let state = AppState::default();
         {
-            let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+            let mut tl = state.timeline.lock_or_recover();
             *tl = timeline_with_take(Some(&path));
             crate::state::TimelineState::populate_clip_file_metadata(&mut tl.clips[0]);
         }
@@ -972,7 +973,7 @@ mod tests {
         let path = write_wav("stale_gen.wav", true, 1);
         let state = AppState::default();
         {
-            let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+            let mut tl = state.timeline.lock_or_recover();
             *tl = timeline_with_take(Some(&path));
             crate::state::TimelineState::populate_clip_file_metadata(&mut tl.clips[0]);
         }
@@ -995,25 +996,25 @@ mod tests {
         let path = write_wav("region_stale.wav", true, 1);
         let state = AppState::default();
         {
-            let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+            let mut tl = state.timeline.lock_or_recover();
             *tl = timeline_with_take(Some(&path));
             crate::state::TimelineState::populate_clip_file_metadata(&mut tl.clips[0]);
         }
         run_once(&state, &policy, None).expect("first pass");
 
         {
-            let tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+            let tl = state.timeline.lock_or_recover();
             assert!(collect_targets(&tl, None, &policy, false, true)
                 .targets
                 .is_empty());
         }
         {
-            let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+            let mut tl = state.timeline.lock_or_recover();
             tl.clips[0].source_start_sec = 0.25;
             tl.clips[0].source_end_sec = 0.75;
             tl.clips[0].sync_take_from_flat();
         }
-        let tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+        let tl = state.timeline.lock_or_recover();
         assert_eq!(
             collect_targets(&tl, None, &policy, false, true)
                 .targets
@@ -1032,14 +1033,14 @@ mod tests {
         let path = write_wav("manual_undo.wav", true, 1);
         let state = AppState::default();
         {
-            let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+            let mut tl = state.timeline.lock_or_recover();
             *tl = timeline_with_take(Some(&path));
             crate::state::TimelineState::populate_clip_file_metadata(&mut tl.clips[0]);
         }
         let depth_before = state.history_depths().0;
 
         let targets = {
-            let tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+            let tl = state.timeline.lock_or_recover();
             // 手动重扫连"已定论"的 Take 也一并重判。
             collect_targets(&tl, None, &policy, true, true).targets
         };
@@ -1063,7 +1064,7 @@ mod tests {
         let path = write_wav("noop_undo.wav", true, 1);
         let state = AppState::default();
         {
-            let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+            let mut tl = state.timeline.lock_or_recover();
             *tl = timeline_with_take(Some(&path));
             crate::state::TimelineState::populate_clip_file_metadata(&mut tl.clips[0]);
             // 已经是目标模式 + 档案已定论。
@@ -1073,7 +1074,7 @@ mod tests {
         let depth_before = state.history_depths().0;
 
         let targets = {
-            let tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+            let tl = state.timeline.lock_or_recover();
             collect_targets(&tl, None, &policy, true, true).targets
         };
         let planned = plan(targets, &policy, true);

@@ -1,5 +1,6 @@
 // 命令层共用工具函数
 use crate::state::AppState;
+use hifishifter_kernel::sync::MutexExt;
 use serde::Serialize;
 use std::fs;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -491,11 +492,7 @@ pub(crate) fn render_timeline_to_wav(
     start_sec: f64,
     end_sec: Option<f64>,
 ) -> Result<crate::mixdown::MixdownResult, String> {
-    let timeline = state
-        .timeline
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone();
+    let timeline = state.timeline.lock_or_recover().clone();
     crate::mixdown::render_mixdown_to_file(
         &timeline,
         output_path,

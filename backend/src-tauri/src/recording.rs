@@ -1,6 +1,7 @@
 use crate::config::RecordingSettings;
 use crate::state::AppState;
 use chrono::Local;
+use hifishifter_kernel::sync::MutexExt;
 use serde::Serialize;
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
@@ -280,10 +281,7 @@ pub fn start(state: &AppState, start_sec: f64) -> Result<RecordingStartedInfo, S
     let _starting_guard = StartingGuard(&state.recording_starting);
 
     {
-        let recording_guard = state
-            .recording
-            .lock()
-            .unwrap_or_else(|err| err.into_inner());
+        let recording_guard = state.recording.lock_or_recover();
         if recording_guard.is_some() {
             return Err("recording_error_already_active".to_string());
         }
@@ -378,10 +376,7 @@ pub fn start(state: &AppState, start_sec: f64) -> Result<RecordingStartedInfo, S
 
     // 安装 ActiveRecording（CAS 已互斥并发 start，此处直接写入）
     {
-        let mut recording_guard = state
-            .recording
-            .lock()
-            .unwrap_or_else(|err| err.into_inner());
+        let mut recording_guard = state.recording.lock_or_recover();
         recording_guard.replace(ActiveRecording {
             start_sec,
             output_path: output_path.clone(),
@@ -407,10 +402,7 @@ pub fn stop(state: &AppState) -> Result<RecordingFinishedInfo, String> {
     // （WASAPI/COM 拆解），甚至被卡死的捕获线程会无限等待 —— 不能让
     // current_state（meter 轮询，同步命令）和其余录音命令同步阻塞。
     let mut active = {
-        let mut recording_guard = state
-            .recording
-            .lock()
-            .unwrap_or_else(|err| err.into_inner());
+        let mut recording_guard = state.recording.lock_or_recover();
         recording_guard
             .take()
             .ok_or_else(|| "recording_error_not_active".to_string())?
@@ -490,10 +482,7 @@ fn read_wav_channels(path: &Path) -> Option<u16> {
 }
 
 pub fn current_state(state: &AppState) -> RecordingStatePayload {
-    let recording_guard = state
-        .recording
-        .lock()
-        .unwrap_or_else(|err| err.into_inner());
+    let recording_guard = state.recording.lock_or_recover();
     let Some(active) = recording_guard.as_ref() else {
         return RecordingStatePayload {
             active: false,

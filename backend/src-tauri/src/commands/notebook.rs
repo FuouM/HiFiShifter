@@ -35,6 +35,7 @@ use crate::notebook_assets::{
 use crate::project_fragment::{ProjectFragment, ProjectFragmentKind};
 use crate::state::AppState;
 use base64::Engine as _;
+use hifishifter_kernel::sync::MutexExt;
 use serde_json::json;
 use std::path::Path;
 use tauri::State;
@@ -141,7 +142,7 @@ pub(super) fn put_asset(
         data: data_base64,
     };
     {
-        let mut p = state.project.lock().unwrap_or_else(|e| e.into_inner());
+        let mut p = state.project.lock_or_recover();
         p.notebook_assets.insert(id.clone(), asset);
         // 附件是工程内容的一部分（正文引用了它），必须标脏。
         p.dirty = true;
@@ -152,7 +153,7 @@ pub(super) fn put_asset(
 
 pub(super) fn read_asset(state: State<'_, AppState>, asset_id: String) -> serde_json::Value {
     let asset = {
-        let p = state.project.lock().unwrap_or_else(|e| e.into_inner());
+        let p = state.project.lock_or_recover();
         p.notebook_assets.get(&asset_id).cloned()
     };
     let Some(asset) = asset else {
@@ -199,7 +200,7 @@ pub(super) fn list_assets(state: State<'_, AppState>) -> serde_json::Value {
 /// 只打标记、不删字节：撤销/重做可能把引用恢复回来，真正的清理放在保存时
 /// （`prune_assets`）。这与"会话内附件只增不删"的整体约定一致。
 pub(super) fn remove_asset(state: State<'_, AppState>, asset_id: String) -> serde_json::Value {
-    let mut p = state.project.lock().unwrap_or_else(|e| e.into_inner());
+    let mut p = state.project.lock_or_recover();
     match p.notebook_assets.get_mut(&asset_id) {
         Some(asset) => {
             asset.orphaned = true;
@@ -545,7 +546,7 @@ pub(super) fn save_asset_as(
     suggested_name: Option<String>,
 ) -> serde_json::Value {
     let asset = {
-        let p = state.project.lock().unwrap_or_else(|e| e.into_inner());
+        let p = state.project.lock_or_recover();
         p.notebook_assets.get(&asset_id).cloned()
     };
     let Some(asset) = asset else {
@@ -596,6 +597,6 @@ pub(crate) fn prepare_assets_for_save(state: &AppState) {
 
 /// 打开工程时装载附件登记表（字节已随工程文件一起读入）。
 pub(crate) fn bind_assets_on_open(state: &AppState, assets: NotebookAssetMap) {
-    let mut p = state.project.lock().unwrap_or_else(|e| e.into_inner());
+    let mut p = state.project.lock_or_recover();
     p.notebook_assets = assets;
 }

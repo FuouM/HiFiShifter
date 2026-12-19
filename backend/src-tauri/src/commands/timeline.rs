@@ -3,6 +3,7 @@ use crate::state::SplitTransitionDurationUnit;
 use crate::state::SplitTransitionMode;
 use crate::state::SplitTransitionOptions;
 use base64::Engine;
+use hifishifter_kernel::sync::MutexExt;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
@@ -278,7 +279,7 @@ pub(super) fn import_audio_bytes(
         &crate::config::channel_import_policy(),
     );
 
-    let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+    let mut tl = state.timeline.lock_or_recover();
     state.checkpoint_timeline(&tl, crate::state::HistoryOp::ImportMedia);
     let resolved_track_id: Option<String> = match track_id {
         None => None,
@@ -352,7 +353,7 @@ pub(super) fn import_audio_item(
             ) {
                 Ok(path) => path,
                 Err(error) => {
-                    let tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+                    let tl = state.timeline.lock_or_recover();
                     let mut payload = state.timeline_payload(&tl);
                     payload.project = Some(state.project_meta_payload());
                     payload.ok = false;
@@ -375,7 +376,7 @@ pub(super) fn import_audio_item(
         None
     };
     if source_meta.exists() && header.is_none() {
-        let tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+        let tl = state.timeline.lock_or_recover();
         let mut payload = state.timeline_payload(&tl);
         payload.project = Some(state.project_meta_payload());
         payload.ok = false;
@@ -397,11 +398,11 @@ pub(super) fn import_audio_item(
     );
 
     {
-        let mut rt = state.runtime.lock().unwrap_or_else(|e| e.into_inner());
+        let mut rt = state.runtime.lock_or_recover();
         rt.audio_loaded = true;
     }
 
-    let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+    let mut tl = state.timeline.lock_or_recover();
     state.checkpoint_timeline(&tl, crate::state::HistoryOp::ImportMedia);
     let resolved_track_id: Option<String> = match track_id {
         None => None,
@@ -446,7 +447,7 @@ pub(super) fn add_track(
     parent_track_id: Option<String>,
     index: Option<usize>,
 ) -> crate::models::TimelineStatePayload {
-    let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+    let mut tl = state.timeline.lock_or_recover();
     state.checkpoint_timeline(&tl, crate::state::HistoryOp::AddTrack);
     tl.add_track(name, parent_track_id, index);
     state.audio_engine.update_timeline(tl.clone());
@@ -459,7 +460,7 @@ pub(super) fn remove_track(
     state: State<'_, AppState>,
     track_id: String,
 ) -> crate::models::TimelineStatePayload {
-    let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+    let mut tl = state.timeline.lock_or_recover();
     state.checkpoint_timeline(&tl, crate::state::HistoryOp::RemoveTrack);
 
     // 删除前：BFS 收集将被删除的轨道 ID 及其关联的 clip ID，用于后续清理全局缓存。
@@ -513,7 +514,7 @@ pub(super) fn duplicate_track(
     parent_track_id: Option<String>,
     target_index: Option<usize>,
 ) -> crate::models::TimelineStatePayload {
-    let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+    let mut tl = state.timeline.lock_or_recover();
     state.checkpoint_timeline(&tl, crate::state::HistoryOp::DuplicateTrack);
     // 以 targetIndex 是否存在作为“复制拖动”放置语义的开关：
     // - Some(index)：克隆子树移动到指定位置。注意 parentTrackId 为 null
@@ -538,7 +539,7 @@ pub(super) fn move_track(
     target_index: usize,
     parent_track_id: Option<String>,
 ) -> crate::models::TimelineStatePayload {
-    let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+    let mut tl = state.timeline.lock_or_recover();
     state.checkpoint_timeline(&tl, crate::state::HistoryOp::MoveTrack);
     tl.move_track(&track_id, target_index, parent_track_id);
     state.audio_engine.update_timeline(tl.clone());
@@ -559,7 +560,7 @@ pub(super) fn set_track_state(
     name: Option<String>,
     preview_gesture_id: Option<String>,
 ) -> crate::models::TimelineStatePayload {
-    let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+    let mut tl = state.timeline.lock_or_recover();
     state.checkpoint_timeline(&tl, crate::state::HistoryOp::EditTrack);
     let algo = pitch_analysis_algo
         .as_deref()
@@ -597,7 +598,7 @@ pub(super) fn select_track(
     state: State<'_, AppState>,
     track_id: String,
 ) -> crate::models::TimelineStatePayload {
-    let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+    let mut tl = state.timeline.lock_or_recover();
     tl.select_track(&track_id);
     state.audio_engine.update_timeline(tl.clone());
     let mut payload = state.timeline_payload(&tl);
@@ -609,7 +610,7 @@ pub(super) fn set_project_length(
     state: State<'_, AppState>,
     project_sec: f64,
 ) -> crate::models::TimelineStatePayload {
-    let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+    let mut tl = state.timeline.lock_or_recover();
     state.checkpoint_timeline(&tl, crate::state::HistoryOp::EditProjectLength);
     tl.set_project_length(project_sec);
     state.audio_engine.update_timeline(tl.clone());
@@ -630,7 +631,7 @@ pub(super) fn add_clip(
     // 无 source_path（空白 Clip）时判定直接返回 NoSource（不写档案）。
     let channel_decision = precompute_decision_for_source(source_path.as_deref());
 
-    let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+    let mut tl = state.timeline.lock_or_recover();
     state.checkpoint_timeline(&tl, crate::state::HistoryOp::AddClip);
     let clip_id = tl.add_clip(track_id, name, start_sec, length_sec, source_path);
     tl.apply_channel_decision_to_clip(&clip_id, channel_decision);
@@ -701,7 +702,7 @@ pub(super) fn create_clips_bulk(
         })
         .collect();
 
-    let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+    let mut tl = state.timeline.lock_or_recover();
     state.checkpoint_timeline(&tl, crate::state::HistoryOp::AddClip);
     let created_clip_ids = tl.create_clips_bulk(&payload);
     for (clip_id, decision) in created_clip_ids.iter().zip(decisions) {
@@ -730,7 +731,7 @@ pub(super) fn remove_clips(
     for clip_id in &clip_ids {
         crate::formant_cache::cancel_formant_rebuild_generation(clip_id);
     }
-    let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+    let mut tl = state.timeline.lock_or_recover();
     state.checkpoint_timeline(&tl, crate::state::HistoryOp::RemoveClip);
 
     // 波纹编辑：删除前的被删除剪辑信息（用于计算平移量与轨道归属）。
@@ -821,7 +822,7 @@ pub(super) fn move_clips(
     let move_linked_params =
         move_linked_params.unwrap_or_else(|| state.ui_settings_snapshot().lock_param_lines);
     let payload = {
-        let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+        let mut tl = state.timeline.lock_or_recover();
         state.checkpoint_timeline(&tl, crate::state::HistoryOp::MoveClip);
 
         // 波纹编辑：记录被编辑剪辑的移动前状态（起点 / 右边缘 / 原轨道）。
@@ -941,7 +942,7 @@ pub(super) fn get_clip_linked_params(
     state: State<'_, AppState>,
     clip_id: String,
 ) -> serde_json::Value {
-    let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+    let mut tl = state.timeline.lock_or_recover();
     match tl.extract_clip_linked_params(&clip_id) {
         Some(linked_params) => serde_json::json!({
             "ok": true,
@@ -959,7 +960,7 @@ pub(super) fn apply_clip_linked_params(
     clip_id: String,
     linked_params: crate::state::LinkedParamCurvesPayload,
 ) -> crate::models::TimelineStatePayload {
-    let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+    let mut tl = state.timeline.lock_or_recover();
     state.checkpoint_timeline(&tl, crate::state::HistoryOp::ApplyLinkedParams);
     tl.apply_linked_params_to_clip(&clip_id, &linked_params);
     state.audio_engine.update_timeline(tl.clone());
@@ -1004,7 +1005,7 @@ pub(super) fn set_clip_state(
     // Item 级增益（时间轴旋钮；REAPER 的 D_VOL）。追加在末尾，见命令层说明。
     item_gain: Option<f32>,
 ) -> crate::models::TimelineStatePayload {
-    let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+    let mut tl = state.timeline.lock_or_recover();
     let previous_clip = tl.clips.iter().find(|clip| clip.id == clip_id).cloned();
     // checkpoint 默认为 true，但可以通过传递 false 来抑制 undo checkpoint
     // 这在 undo group 内进行多次操作时很有用
@@ -1118,7 +1119,7 @@ pub(super) fn set_clips_state_bulk(
     checkpoint: Option<bool>,
     preview_gesture_id: Option<String>,
 ) -> crate::models::TimelineStatePayload {
-    let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+    let mut tl = state.timeline.lock_or_recover();
     if checkpoint.unwrap_or(true) {
         state.checkpoint_timeline(&tl, crate::state::HistoryOp::EditClip);
     } else if !state.history_step_is_open() {
@@ -1317,7 +1318,7 @@ pub(super) fn set_clip_active_take(
     take_id: String,
     checkpoint: Option<bool>,
 ) -> crate::models::TimelineStatePayload {
-    let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+    let mut tl = state.timeline.lock_or_recover();
     // 先校验、后 checkpoint：失败路径不留“空 undo 步”。
     {
         let Some(clip) = tl.clips.iter().find(|c| c.id == clip_id) else {
@@ -1367,7 +1368,7 @@ pub(super) fn cycle_clip_takes(
     direction: i32,
     checkpoint: Option<bool>,
 ) -> crate::models::TimelineStatePayload {
-    let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+    let mut tl = state.timeline.lock_or_recover();
     let target_ids: HashSet<&str> = clip_ids.iter().map(|s| s.as_str()).collect();
     let will_change = tl
         .clips
@@ -1420,7 +1421,7 @@ pub(super) fn pack_clips_into_takes(
     clip_ids: Vec<String>,
     checkpoint: Option<bool>,
 ) -> crate::models::TimelineStatePayload {
-    let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+    let mut tl = state.timeline.lock_or_recover();
     if checkpoint.unwrap_or(true) {
         state.checkpoint_timeline(&tl, crate::state::HistoryOp::TakePack);
     }
@@ -1455,7 +1456,7 @@ pub(super) fn explode_clip_takes(
     clip_id: String,
     checkpoint: Option<bool>,
 ) -> crate::models::TimelineStatePayload {
-    let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+    let mut tl = state.timeline.lock_or_recover();
     if checkpoint.unwrap_or(true) {
         state.checkpoint_timeline(&tl, crate::state::HistoryOp::TakeExplode);
     }
@@ -1494,7 +1495,7 @@ pub(super) fn duplicate_clip_take(
     take_id: String,
     checkpoint: Option<bool>,
 ) -> crate::models::TimelineStatePayload {
-    let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+    let mut tl = state.timeline.lock_or_recover();
     // 先校验再 checkpoint。
     {
         let Some(clip) = tl.clips.iter().find(|c| c.id == clip_id) else {
@@ -1535,7 +1536,7 @@ pub(super) fn remove_clip_take(
     take_id: String,
     checkpoint: Option<bool>,
 ) -> crate::models::TimelineStatePayload {
-    let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+    let mut tl = state.timeline.lock_or_recover();
     // 先校验再 checkpoint；失败必须显式反馈而不是返回 ok:true 的空操作。
     let removing_active = match tl.clips.iter().find(|c| c.id == clip_id) {
         Some(clip) => {
@@ -1595,7 +1596,7 @@ pub(super) fn rename_clip_take(
     name: String,
     checkpoint: Option<bool>,
 ) -> crate::models::TimelineStatePayload {
-    let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+    let mut tl = state.timeline.lock_or_recover();
     {
         let Some(clip) = tl.clips.iter().find(|c| c.id == clip_id) else {
             drop(tl);
@@ -1632,7 +1633,7 @@ pub(super) fn set_clip_take_reversed(
     reversed: bool,
     checkpoint: Option<bool>,
 ) -> crate::models::TimelineStatePayload {
-    let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+    let mut tl = state.timeline.lock_or_recover();
     // 先校验、后 checkpoint：失败路径不留“空 undo 步”。
     {
         let Some(clip) = tl.clips.iter().find(|c| c.id == clip_id) else {
@@ -1681,7 +1682,7 @@ pub(super) fn set_clip_take_channel_mode(
     channel_mode: i32,
     checkpoint: Option<bool>,
 ) -> crate::models::TimelineStatePayload {
-    let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+    let mut tl = state.timeline.lock_or_recover();
     // 先校验、后 checkpoint：失败路径不留“空 undo 步”。
     {
         let Some(clip) = tl.clips.iter().find(|c| c.id == clip_id) else {
@@ -1751,7 +1752,7 @@ pub(super) fn scan_and_convert_fake_stereo(
 
     // ── 阶段 1（短暂持锁）：取候选快照 ──
     let (targets, eligibility) = {
-        let tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+        let tl = state.timeline.lock_or_recover();
         let filter: Option<std::collections::HashSet<String>> =
             clip_ids.as_ref().map(|ids| ids.iter().cloned().collect());
         // 显式命令：用户的声道模式选择不否决本次扫描（见 `collect_targets`）。
@@ -1855,7 +1856,7 @@ pub(super) fn scan_and_convert_fake_stereo(
     // active take 的模式改变条件化后的分析输入 → 重调度音高分析（锁外）。
     // 一次持锁同时算出"哪些是 active"与它们所属的根轨，避免逐条加锁。
     let root_tracks: std::collections::HashSet<String> = {
-        let tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+        let tl = state.timeline.lock_or_recover();
         applied
             .iter()
             .filter_map(|(clip_id, take_id, _)| {
@@ -1902,7 +1903,7 @@ pub(super) fn add_clip_take_from_media(
         &crate::config::channel_import_policy(),
     );
 
-    let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+    let mut tl = state.timeline.lock_or_recover();
     let Some(_) = tl.clips.iter().find(|c| c.id == clip_id) else {
         drop(tl);
         return take_error_payload(&state, format!("clip not found: {clip_id}"));
@@ -2080,7 +2081,7 @@ pub(super) fn import_media_files_as_takes(
     }
 
     // ── 阶段 2（短暂持锁）：装配 ──
-    let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+    let mut tl = state.timeline.lock_or_recover();
 
     // checkpoint 在任何变更（含可能的新建轨道）之前：撤销应把本次导入
     // 产生的一切（clip + 自动新建的 track）一并回退。
@@ -2184,7 +2185,7 @@ pub(super) fn duplicate_clips_bulk(
     state: State<'_, AppState>,
     payload: crate::state::DuplicateClipsBulkPayload,
 ) -> crate::models::TimelineStatePayload {
-    let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+    let mut tl = state.timeline.lock_or_recover();
     state.checkpoint_timeline(&tl, crate::state::HistoryOp::DuplicateClips);
     let created_clip_ids = tl.duplicate_clips_bulk(&payload);
     state.audio_engine.update_timeline(tl.clone());
@@ -2200,7 +2201,7 @@ pub(super) fn replace_clip_source(
     new_source_path: String,
     replace_same_source: Option<bool>,
 ) -> crate::models::TimelineStatePayload {
-    let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+    let mut tl = state.timeline.lock_or_recover();
     state.checkpoint_timeline(&tl, crate::state::HistoryOp::ReplaceClipSource);
 
     // 收集被替换 clip 的旧源路径
@@ -2258,7 +2259,7 @@ pub(super) fn check_source_files_changed(
     state: State<'_, AppState>,
 ) -> crate::models::CheckSourceFilesChangedPayload {
     let items = {
-        let tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+        let tl = state.timeline.lock_or_recover();
         tl.source_file_check_list()
     };
     crate::state::TimelineState::evaluate_source_file_changes(&items)
@@ -2386,7 +2387,7 @@ pub(super) async fn search_source_file_replacements(
     let mut targets_by_name: HashMap<std::ffi::OsString, Vec<(String, Option<u64>)>>;
     let mut targets_by_extension: HashMap<String, Vec<(String, Option<u64>)>>;
     {
-        let tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+        let tl = state.timeline.lock_or_recover();
         targets_by_name = HashMap::new();
         targets_by_extension = HashMap::new();
         for clip_id in clip_ids {
@@ -2455,7 +2456,7 @@ pub(super) fn split_clip(
     clip_id: String,
     split_sec: f64,
 ) -> crate::models::TimelineStatePayload {
-    let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+    let mut tl = state.timeline.lock_or_recover();
     // 【先判后打点】在片段边界（或片段外）分割**不改变任何字节**：
     // 旧实现先 `checkpoint_timeline` 再调用 `split_clip`，后者返回 None，
     // 于是每按一次「分割」就往撤销栈里塞一个空步 —— 用户按了五次就得多按
@@ -2499,7 +2500,7 @@ pub(super) fn split_clips_at(
     clip_ids: Vec<String>,
     split_sec: f64,
 ) -> crate::models::TimelineStatePayload {
-    let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+    let mut tl = state.timeline.lock_or_recover();
     // 【先判后打点】同 `split_clip`：全部目标都切不动时直接返回当前快照，
     // 不产生撤销步。多选分割里只要**有一个**能切，就正常打点。
     let eligible: Vec<String> = clip_ids
@@ -2559,7 +2560,7 @@ pub(super) fn close_track_gaps(
     track_id: String,
     from_sec: f64,
 ) -> crate::models::TimelineStatePayload {
-    let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+    let mut tl = state.timeline.lock_or_recover();
     let moves = tl.close_track_gaps_moves(&track_id, from_sec);
     if moves.is_empty() {
         // 无需移动：不打撤销检查点，直接返回当前快照。
@@ -2636,7 +2637,7 @@ pub(super) fn glue_clips(
     state: State<'_, AppState>,
     clip_ids: Vec<String>,
 ) -> crate::models::TimelineStatePayload {
-    let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+    let mut tl = state.timeline.lock_or_recover();
     // 【先判后打点】不足两片时 `glue_clips` 什么都不做，而打点已经发生 ——
     // 空操作在历史里留一步，撤销要按两次才退到真正的上一步。
     let glueable = {
@@ -2685,7 +2686,7 @@ pub(super) fn convert_clips_to_pitch_reference(
     state: State<'_, AppState>,
     clip_ids: Vec<String>,
 ) -> crate::models::TimelineStatePayload {
-    let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+    let mut tl = state.timeline.lock_or_recover();
     state.checkpoint_timeline(&tl, crate::state::HistoryOp::PitchReference);
     // 收集 root track IDs 用于后续 pitch 分析调度
     let root_ids: Vec<String> = clip_ids
@@ -2715,7 +2716,7 @@ pub(super) fn update_pitch_reference(
     state: State<'_, AppState>,
     clip_ids: Vec<String>,
 ) -> crate::models::TimelineStatePayload {
-    let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+    let mut tl = state.timeline.lock_or_recover();
     state.checkpoint_timeline(&tl, crate::state::HistoryOp::PitchReference);
     // 收集 root track IDs 用于后续 pitch 分析调度
     let root_ids: Vec<String> = clip_ids
@@ -2745,7 +2746,7 @@ pub(super) fn select_clip(
     state: State<'_, AppState>,
     clip_id: Option<String>,
 ) -> crate::models::TimelineStatePayload {
-    let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+    let mut tl = state.timeline.lock_or_recover();
     tl.select_clip(clip_id);
     let mut payload = state.timeline_payload(&tl);
     payload.project = Some(state.project_meta_payload());
@@ -2757,7 +2758,7 @@ pub(super) fn get_track_summary(
     track_id: Option<String>,
 ) -> serde_json::Value {
     // Minimal placeholder summary; waveform is empty until audio pipeline is migrated.
-    let tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+    let tl = state.timeline.lock_or_recover();
     let tid = track_id
         .or_else(|| tl.selected_track_id.clone())
         .or_else(|| tl.tracks.first().map(|t| t.id.clone()))
@@ -2788,7 +2789,7 @@ pub(super) fn set_timeline_tempo_map(
     state: State<'_, AppState>,
     tempo_map: Option<Vec<crate::models::TempoPointPayload>>,
 ) -> crate::models::TimelineStatePayload {
-    let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+    let mut tl = state.timeline.lock_or_recover();
     let had_map = tl.tempo_map.is_some();
 
     // 比较“实际生效音阶”签名（仅音阶变化才需要失效渲染缓存；
@@ -2822,7 +2823,7 @@ pub(super) fn set_timeline_tempo_map(
         if let Some(points) = incoming.tempo_map.as_mut() {
             if let Some(first) = points.first_mut() {
                 if first.scale.is_none() {
-                    let p = state.project.lock().unwrap_or_else(|e| e.into_inner());
+                    let p = state.project.lock_or_recover();
                     first.scale = Some(crate::state::tempo_scale_data_from_project(&p));
                 }
             }
@@ -2844,7 +2845,7 @@ pub(super) fn set_timeline_tempo_map(
     // 同步工程基准 BPM / 拍号 / 音阶（与 0 位置点一致，初始点即工程基准记录）。
     // 音阶同步回写会更新 tl.project_scale_notes，因此引擎快照必须在其后获取。
     {
-        let mut p = state.project.lock().unwrap_or_else(|e| e.into_inner());
+        let mut p = state.project.lock_or_recover();
         state.sync_project_record_from_tempo_map(&mut tl, &mut p);
     }
 

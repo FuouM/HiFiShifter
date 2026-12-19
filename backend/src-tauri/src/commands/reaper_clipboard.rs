@@ -8,6 +8,7 @@
 use crate::pitch_analysis;
 use crate::reaper_import;
 use crate::state::AppState;
+use hifishifter_kernel::sync::MutexExt;
 
 use super::core::get_timeline_state_from_ref;
 
@@ -208,7 +209,7 @@ pub(super) fn paste_reaper_clipboard(
         project_bpm,
         next_track_order,
     ) = {
-        let tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+        let tl = state.timeline.lock_or_recover();
 
         // 轨道显示顺序 = Vec 顺序（normalize_track_vec 不变式，DFS）。
         // TRACKSKIP 偏移按此映射到"选中轨道及其下方"的显示序列。
@@ -300,7 +301,7 @@ pub(super) fn paste_reaper_clipboard(
         crate::state::HistoryOp::PasteObjects.key().to_string(),
     ));
     {
-        let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+        let mut tl = state.timeline.lock_or_recover();
 
         // 有新轨道：合并到现有 timeline（order 置为"现有根级数量"）+
         // 重写同级序号（共用入口见 append_imported_tracks）。

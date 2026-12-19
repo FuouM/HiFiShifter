@@ -11,6 +11,7 @@ use super::{
     notebook, preview, scope, voicebank, waveform, workspace, AuditEntry, McpControl,
 };
 use crate::state::AppState;
+use hifishifter_kernel::sync::MutexExt;
 use hifishifter_kernel::{
     editor::params,
     state::{HistoryOp, TimelineState},
@@ -49,7 +50,7 @@ pub(super) fn stamp(state: &AppState, tl: &TimelineState, instance: &str) -> Str
 }
 
 pub(super) fn current_revision(state: &AppState, instance: &str) -> String {
-    let tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+    let tl = state.timeline.lock_or_recover();
     stamp(state, &tl, instance)
 }
 
@@ -506,7 +507,7 @@ fn wait_contracts_documentation() -> Value {
 pub(super) fn view_snapshot(app: &tauri::AppHandle) -> Value {
     let state = app.state::<AppState>();
     let control = app.state::<McpControl>();
-    let tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+    let tl = state.timeline.lock_or_recover();
     let revision = stamp(&state, &tl, &control.instance_id);
     // MCP replies go to the agent, not the WebView, and carry their own MCP revision.
     let mut timeline = tl.to_payload(); // payload-gate: allow
@@ -533,17 +534,13 @@ fn run(host: &dyn McpRuntimeHost, request: EditorRequest) -> Result<Value, Failu
     match request {
         EditorRequest::Context => {
             let (revision, scopes) = {
-                let tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+                let tl = state.timeline.lock_or_recover();
                 (
                     stamp(state, &tl, instance),
                     scope::compute_scope_revisions(state, &tl, instance),
                 )
             };
-            let seen = control
-                .view_revision
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .clone();
+            let seen = control.view_revision.lock_or_recover().clone();
             Ok(json!({
                 "ok": true,
                 "instance_id": instance,
@@ -569,7 +566,7 @@ fn run(host: &dyn McpRuntimeHost, request: EditorRequest) -> Result<Value, Failu
         }
         EditorRequest::Workspace(request) => workspace::execute(control, &request),
         EditorRequest::Capabilities(target) => {
-            let tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+            let tl = state.timeline.lock_or_recover();
             let scopes = scope::compute_scope_revisions(state, &tl, instance);
             let tracks: Vec<_> = tl
                 .tracks
@@ -724,11 +721,7 @@ fn run(host: &dyn McpRuntimeHost, request: EditorRequest) -> Result<Value, Failu
             Ok(capabilities)
         }
         EditorRequest::Query(q) => {
-            let snapshot = state
-                .timeline
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .clone();
+            let snapshot = state.timeline.lock_or_recover().clone();
             let revision = stamp(state, &snapshot, instance);
             validate_query_request(&snapshot, &q)?;
             let offset = q.offset.unwrap_or(0);
@@ -1031,7 +1024,7 @@ fn run(host: &dyn McpRuntimeHost, request: EditorRequest) -> Result<Value, Failu
                     build_render_status(state, &snapshot, q.clip_id.as_deref(), offset, limit)
                 }
                 QueryKind::Notebook => {
-                    let p = state.project.lock().unwrap_or_else(|e| e.into_inner());
+                    let p = state.project.lock_or_recover();
                     json!({
                         "markdown": p.notes_markdown,
                         "byte_len": p.notes_markdown.len(),
@@ -1039,7 +1032,7 @@ fn run(host: &dyn McpRuntimeHost, request: EditorRequest) -> Result<Value, Failu
                     })
                 }
                 QueryKind::Ledger => {
-                    let audit = control.audit.lock().unwrap_or_else(|e| e.into_inner());
+                    let audit = control.audit.lock_or_recover();
                     let items: Vec<_> = audit
                         .iter()
                         .rev()
@@ -1086,12 +1079,8 @@ fn run(host: &dyn McpRuntimeHost, request: EditorRequest) -> Result<Value, Failu
                         .parent()
                         .map(|root| root.to_path_buf())
                         .unwrap_or_default();
-                    let gui_sync_pending = control
-                        .view_revision
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .as_ref()
-                        != Some(&revision);
+                    let gui_sync_pending =
+                        control.view_revision.lock_or_recover().as_ref() != Some(&revision);
                     let mut phrases = Vec::new();
                     for phrase_id in phrase_ids {
                         let Some(loaded) = library.phrase(&phrase_id) else {
@@ -1291,10 +1280,7 @@ fn run(host: &dyn McpRuntimeHost, request: EditorRequest) -> Result<Value, Failu
         EditorRequest::Edit(request) => execute_edit(host, request),
         EditorRequest::History(request) => {
             let (target, intent) = {
-                let history = state
-                    .timeline_history
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner());
+                let history = state.timeline_history.lock_or_recover();
                 match request.action {
                     HistoryAction::Undo => (
                         history.position.checked_sub(1).ok_or_else(|| {
@@ -1388,7 +1374,7 @@ fn run(host: &dyn McpRuntimeHost, request: EditorRequest) -> Result<Value, Failu
                 hifigan_mel_stretch_override,
             } = request.change
             {
-                let tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+                let tl = state.timeline.lock_or_recover();
                 if stamp(state, &tl, instance) != expected_revision {
                     return Err(conflict());
                 }
@@ -1404,7 +1390,7 @@ fn run(host: &dyn McpRuntimeHost, request: EditorRequest) -> Result<Value, Failu
                     }
                 });
                 {
-                    let mut p = state.project.lock().unwrap_or_else(|e| e.into_inner());
+                    let mut p = state.project.lock_or_recover();
                     p.stretch_algorithm_override = algorithm;
                     p.hifigan_mel_stretch_override = hifigan_mel_stretch_override;
                 }
@@ -1444,7 +1430,7 @@ fn run(host: &dyn McpRuntimeHost, request: EditorRequest) -> Result<Value, Failu
                 }
             }
             {
-                let tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+                let tl = state.timeline.lock_or_recover();
                 if let Some(id) = &request.selected_track_id {
                     if !tl.tracks.iter().any(|t| t.id == *id) {
                         return Err(Failure::new(McpErrorCode::TrackNotFound.as_str(), id));
@@ -1527,7 +1513,7 @@ fn execute_edit(host: &dyn McpRuntimeHost, request: EditRequest) -> Result<Value
     .to_string();
 
     // Serializes MCP retries; human edits are protected independently by timeline CAS / scoped CAS.
-    let mut ledger = control.ledger.lock().unwrap_or_else(|e| e.into_inner());
+    let mut ledger = control.ledger.lock_or_recover();
     if let Some((_, previous, value)) = ledger
         .iter()
         .find(|(key, _, _)| *key == request.idempotency_key)
@@ -1544,7 +1530,7 @@ fn execute_edit(host: &dyn McpRuntimeHost, request: EditRequest) -> Result<Value
     }
 
     let snapshot = {
-        let tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+        let tl = state.timeline.lock_or_recover();
         if let Some(expected_rev) = &request.expected_revision {
             if stamp(state, &tl, instance) != *expected_rev {
                 return Err(conflict());
@@ -1590,7 +1576,7 @@ fn execute_edit(host: &dyn McpRuntimeHost, request: EditRequest) -> Result<Value
     let roots: Vec<String>;
     let committed;
     {
-        let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+        let mut tl = state.timeline.lock_or_recover();
         if let Some(expected_rev) = &request.expected_revision {
             if stamp(state, &tl, instance) != *expected_rev {
                 return Err(conflict());
@@ -1638,8 +1624,7 @@ fn execute_edit(host: &dyn McpRuntimeHost, request: EditRequest) -> Result<Value
             {
                 let mut rendering =
                     hifishifter_kernel::clip_rendering_state::global_clip_rendering_state()
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner());
+                        .lock_or_recover();
                 for clip in &tl.clips {
                     if hifishifter_kernel::pitch_editing::does_clip_need_processor_render(
                         &tl,
@@ -1657,7 +1642,7 @@ fn execute_edit(host: &dyn McpRuntimeHost, request: EditRequest) -> Result<Value
                     }
                 }
             }
-            let mut project = state.project.lock().unwrap_or_else(|e| e.into_inner());
+            let mut project = state.project.lock_or_recover();
             state.sync_project_record_from_tempo_map(&mut tl, &mut project);
         }
         roots = tl
@@ -1670,7 +1655,7 @@ fn execute_edit(host: &dyn McpRuntimeHost, request: EditRequest) -> Result<Value
     }
 
     let (new_rev, new_scopes) = {
-        let tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+        let tl = state.timeline.lock_or_recover();
         (
             stamp(state, &tl, instance),
             scope::compute_scope_revisions(state, &tl, instance),
@@ -1682,7 +1667,7 @@ fn execute_edit(host: &dyn McpRuntimeHost, request: EditRequest) -> Result<Value
             host.schedule_pitch_analysis(&root);
         }
         host.notify_project_changed(&new_rev);
-        let mut audit = control.audit.lock().unwrap_or_else(|e| e.into_inner());
+        let mut audit = control.audit.lock_or_recover();
         let seq = control
             .next_audit_seq
             .fetch_add(1, Ordering::Relaxed)
@@ -1898,7 +1883,7 @@ fn execute_wait(host: &dyn McpRuntimeHost, request: WaitRequest) -> Result<Value
 
     // Validate requested track/clip IDs up front and optionally kick off pitch analysis.
     let target_roots: Vec<String> = {
-        let tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+        let tl = state.timeline.lock_or_recover();
         if let Some(root_id) = &request.root_track_id {
             if !tl
                 .tracks
@@ -1931,7 +1916,7 @@ fn execute_wait(host: &dyn McpRuntimeHost, request: WaitRequest) -> Result<Value
         }
     };
     if let Some(reference) = &request.reference_track_id {
-        let tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+        let tl = state.timeline.lock_or_recover();
         if !tl.tracks.iter().any(|t| t.id == *reference) {
             return Err(Failure::new(
                 McpErrorCode::TrackNotFound.as_str(),
@@ -1964,7 +1949,7 @@ fn execute_wait(host: &dyn McpRuntimeHost, request: WaitRequest) -> Result<Value
         _ => None,
     };
     if let Some(cids) = &request.clip_ids {
-        let tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+        let tl = state.timeline.lock_or_recover();
         for cid in cids {
             if !tl.clips.iter().any(|c| c.id == *cid) {
                 return Err(Failure::new(
@@ -1987,11 +1972,7 @@ fn execute_wait(host: &dyn McpRuntimeHost, request: WaitRequest) -> Result<Value
     let deadline = started + Duration::from_millis(timeout_ms);
     let mut retried = false;
     loop {
-        let mut snapshot = state
-            .timeline
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone();
+        let mut snapshot = state.timeline.lock_or_recover().clone();
         let mut rev = stamp(state, &snapshot, instance);
 
         let mut all_ready = true;
@@ -2012,11 +1993,7 @@ fn execute_wait(host: &dyn McpRuntimeHost, request: WaitRequest) -> Result<Value
             }
             // Assembly above may have just published the live root curve. Refresh
             // the snapshot and revision so ready=true describes exactly this state.
-            snapshot = state
-                .timeline
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .clone();
+            snapshot = state.timeline.lock_or_recover().clone();
             rev = stamp(state, &snapshot, instance);
             let ready = pending_roots.is_empty();
             if !ready {
@@ -2041,8 +2018,7 @@ fn execute_wait(host: &dyn McpRuntimeHost, request: WaitRequest) -> Result<Value
                 s
             });
             let manager = hifishifter_kernel::clip_rendering_state::global_clip_rendering_state()
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
+                .lock_or_recover();
             let mut blockers = Vec::new();
             let mut pending_clips = Vec::new();
             let mut failed_clips = Vec::new();
@@ -2126,12 +2102,7 @@ fn execute_wait(host: &dyn McpRuntimeHost, request: WaitRequest) -> Result<Value
             }
         }
 
-        let gui_sync_pending = control
-            .view_revision
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .as_ref()
-            != Some(&rev);
+        let gui_sync_pending = control.view_revision.lock_or_recover().as_ref() != Some(&rev);
         if let (Some(phrase_ids), Some((handle, library, audio_silent))) =
             (&request.phrase_ids, phrase_library.as_ref())
         {
@@ -2141,8 +2112,7 @@ fn execute_wait(host: &dyn McpRuntimeHost, request: WaitRequest) -> Result<Value
                 .map(std::path::Path::to_path_buf)
                 .unwrap_or_default();
             let manager = hifishifter_kernel::clip_rendering_state::global_clip_rendering_state()
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
+                .lock_or_recover();
             let mut phrase_statuses = Vec::new();
             let mut any_pending = false;
             let mut any_failed = false;
@@ -2314,11 +2284,7 @@ fn execute_wait(host: &dyn McpRuntimeHost, request: WaitRequest) -> Result<Value
         }
 
         if request.targets.contains(&WaitTarget::GuiView) {
-            let seen = control
-                .view_revision
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .clone();
+            let seen = control.view_revision.lock_or_recover().clone();
             let gui_ready = seen.as_ref() == Some(&rev);
             if !gui_ready {
                 all_ready = false;
@@ -2363,7 +2329,7 @@ fn execute_notebook(host: &dyn McpRuntimeHost, request: NotebookRequest) -> Resu
     match request.action {
         NotebookAction::Read => {
             let rev = current_revision(state, instance);
-            let p = state.project.lock().unwrap_or_else(|e| e.into_inner());
+            let p = state.project.lock_or_recover();
             Ok(json!({
                 "ok": true,
                 "revision": rev,
@@ -2379,13 +2345,13 @@ fn execute_notebook(host: &dyn McpRuntimeHost, request: NotebookRequest) -> Resu
             markdown_body,
         } => {
             {
-                let tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+                let tl = state.timeline.lock_or_recover();
                 if let Some(expected) = &expected_revision {
                     if stamp(state, &tl, instance) != *expected {
                         return Err(conflict());
                     }
                 }
-                let mut p = state.project.lock().unwrap_or_else(|e| e.into_inner());
+                let mut p = state.project.lock_or_recover();
                 let updated = notebook::upsert_fenced_section(
                     &p.notes_markdown,
                     &section_id,
@@ -2399,7 +2365,7 @@ fn execute_notebook(host: &dyn McpRuntimeHost, request: NotebookRequest) -> Resu
             state.mark_project_dirty_and_retitle();
             let rev = current_revision(state, instance);
             host.notify_notebook_changed(&rev);
-            let p = state.project.lock().unwrap_or_else(|e| e.into_inner());
+            let p = state.project.lock_or_recover();
             Ok(json!({
                 "ok": true,
                 "revision": rev,
@@ -2414,13 +2380,13 @@ fn execute_notebook(host: &dyn McpRuntimeHost, request: NotebookRequest) -> Resu
         } => {
             let removed;
             {
-                let tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+                let tl = state.timeline.lock_or_recover();
                 if let Some(expected) = &expected_revision {
                     if stamp(state, &tl, instance) != *expected {
                         return Err(conflict());
                     }
                 }
-                let mut p = state.project.lock().unwrap_or_else(|e| e.into_inner());
+                let mut p = state.project.lock_or_recover();
                 let (updated, did_remove) =
                     notebook::remove_fenced_section(&p.notes_markdown, &section_id)?;
                 removed = did_remove;
@@ -2454,9 +2420,8 @@ fn build_render_status(
     offset: usize,
     limit: usize,
 ) -> Value {
-    let manager = hifishifter_kernel::clip_rendering_state::global_clip_rendering_state()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
+    let manager =
+        hifishifter_kernel::clip_rendering_state::global_clip_rendering_state().lock_or_recover();
     let clips: Vec<Value> = snapshot
         .clips
         .iter()

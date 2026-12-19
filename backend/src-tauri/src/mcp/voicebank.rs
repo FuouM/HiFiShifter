@@ -12,6 +12,7 @@ use super::{
     preview, scope,
 };
 use hifishifter_kernel::state::TimelineState;
+use hifishifter_kernel::sync::MutexExt;
 use hifishifter_mcp::voicebank::*;
 use hifishifter_mcp::{
     ComparePreviewRequest, EditScope, McpErrorCode, Operation, PlanSyllablesRequest,
@@ -120,19 +121,13 @@ pub(super) fn failure(error: VoicebankError) -> Failure {
 
 fn registry_manifest_path(host: &dyn McpRuntimeHost, library_id: &str) -> Result<PathBuf, Failure> {
     let control = host.control();
-    let registry = control
-        .voicebank
-        .lock()
-        .unwrap_or_else(|error| error.into_inner());
+    let registry = control.voicebank.lock_or_recover();
     Ok(registry.library(library_id)?.manifest_path.clone())
 }
 
 fn update_library_revision(host: &dyn McpRuntimeHost, library_id: &str, revision: &str) {
     let control = host.control();
-    let mut registry = control
-        .voicebank
-        .lock()
-        .unwrap_or_else(|error| error.into_inner());
+    let mut registry = control.voicebank.lock_or_recover();
     if let Some(handle) = registry.libraries.get_mut(library_id) {
         handle.library_revision = revision.to_owned();
     }
@@ -279,10 +274,7 @@ pub(super) fn execute_open(
     let validate_only = request.validate_only.unwrap_or(false);
     if !validate_only {
         let control = host.control();
-        let mut registry = control
-            .voicebank
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
+        let mut registry = control.voicebank.lock_or_recover();
         registry.libraries.insert(
             library.manifest.library_id.clone(),
             LibraryHandle {
@@ -675,7 +667,7 @@ fn execute_plan_inner(
         ));
     }
     let snapshot = {
-        let tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+        let tl = state.timeline.lock_or_recover();
         if let Some(expected) = &request.expected_revision {
             if stamp(state, &tl, instance) != *expected {
                 return Err(Failure::new(
@@ -725,7 +717,7 @@ fn execute_plan_inner(
         replace: None,
     };
     if let Some(prefix_id) = &request.append_from_plan_id {
-        let registry = control.voicebank.lock().unwrap_or_else(|e| e.into_inner());
+        let registry = control.voicebank.lock_or_recover();
         let prefix = registry
             .plans
             .get(prefix_id)
@@ -756,10 +748,7 @@ fn execute_plan_inner(
             ));
         }
         let applied = {
-            let registry = control
-                .voicebank
-                .lock()
-                .unwrap_or_else(|error| error.into_inner());
+            let registry = control.voicebank.lock_or_recover();
             registry.applied.get(&replace_req.source_plan_id).cloned()
         }
         .ok_or_else(|| {
@@ -1006,10 +995,7 @@ fn execute_plan_inner(
         scope::validate_operations_fit_scope(&snapshot, scope_req, &operations)?;
     }
     {
-        let mut registry = control
-            .voicebank
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
+        let mut registry = control.voicebank.lock_or_recover();
         registry.plans.insert(
             output.plan_id.clone(),
             StoredPlan {
@@ -1121,10 +1107,7 @@ pub(super) fn timeline_for_plan(
 ) -> Result<(TimelineState, StoredPlan, Vec<Operation>), Failure> {
     let plan = {
         let control = host.control();
-        let registry = control
-            .voicebank
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
+        let registry = control.voicebank.lock_or_recover();
         registry.plans.get(plan_id).cloned()
     }
     .ok_or_else(|| {
@@ -1151,11 +1134,7 @@ pub(super) fn execute_compare_preview(
 ) -> Result<Value, Failure> {
     let state = host.state();
     let control = host.control();
-    let snapshot = state
-        .timeline
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone();
+    let snapshot = state.timeline.lock_or_recover().clone();
     let revision = stamp(state, &snapshot, &control.instance_id);
     preview::execute_compare_preview_with_plan(state, control, &revision, request, |plan_id| {
         timeline_for_plan(host, &snapshot, plan_id).map(|(timeline, _, _)| timeline)
@@ -1208,10 +1187,7 @@ pub(super) fn expand_edit_operations(
             Operation::ApplySyllablePlan { plan_id, .. }
             | Operation::ApplyArrangementPlan { plan_id } => {
                 let plan = {
-                    let registry = control
-                        .voicebank
-                        .lock()
-                        .unwrap_or_else(|error| error.into_inner());
+                    let registry = control.voicebank.lock_or_recover();
                     registry.plans.get(plan_id).cloned()
                 }
                 .ok_or_else(|| {
@@ -1396,10 +1372,7 @@ pub(super) fn record_applied(
         return;
     }
     let control = host.control();
-    let mut registry = control
-        .voicebank
-        .lock()
-        .unwrap_or_else(|error| error.into_inner());
+    let mut registry = control.voicebank.lock_or_recover();
     for (binding, value) in bindings.iter().zip(units) {
         let clip_ids: Vec<String> = value["clip_ids"]
             .as_array()

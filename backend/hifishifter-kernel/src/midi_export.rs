@@ -10,6 +10,7 @@
 use crate::pitch_clip;
 use crate::pitch_editing::transpose_midi_by_scale_steps;
 use crate::state::TimelineState;
+use crate::sync::MutexExt;
 
 use midly::{Format, Header, MetaMessage, MidiMessage, Smf, Timing, TrackEvent, TrackEventKind};
 use serde::Deserialize;
@@ -1241,7 +1242,7 @@ fn intern_track_name(name: &str) -> &'static [u8] {
         std::sync::Mutex<std::collections::HashSet<&'static [u8]>>,
     > = std::sync::OnceLock::new();
     let set = INTERNED.get_or_init(|| std::sync::Mutex::new(std::collections::HashSet::new()));
-    let mut guard = set.lock().unwrap_or_else(|e| e.into_inner());
+    let mut guard = set.lock_or_recover();
     if let Some(existing) = guard.get(name.as_bytes()) {
         return existing;
     }

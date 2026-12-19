@@ -8,6 +8,7 @@ use super::{
     voicebank,
 };
 use hifishifter_kernel::state::TimelineState;
+use hifishifter_kernel::sync::MutexExt;
 use hifishifter_mcp::{ExportAudioRequest, McpErrorCode};
 use serde_json::{json, Value};
 use std::{
@@ -362,11 +363,7 @@ pub(super) fn execute_export(
     let state = host.state();
     let control = host.control();
     let instance = &control.instance_id;
-    let snapshot = state
-        .timeline
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone();
+    let snapshot = state.timeline.lock_or_recover().clone();
     let revision = current_revision(state, instance);
     if let Some(expected) = &request.expected_revision {
         if stamp(state, &snapshot, instance) != *expected {
@@ -523,11 +520,7 @@ pub(super) fn execute_export(
         _ => None,
     };
     let project_copy = if let Some(copy_path) = &project_copy_path {
-        let live = state
-            .timeline
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone();
+        let live = state.timeline.lock_or_recover().clone();
         if stamp(state, &live, instance) != stamp(state, &snapshot, instance) {
             return Err(Failure::new(
                 McpErrorCode::RevisionConflict.as_str(),

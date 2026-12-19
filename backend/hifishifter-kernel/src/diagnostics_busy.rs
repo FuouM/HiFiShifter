@@ -26,6 +26,7 @@
 //! （`render/extension/playback.rs` 的 `capture_stage`，只压实时流、不动离线渲染）。
 //! 两边都依赖 kernel，住在这里才不需要反向依赖。
 
+use crate::sync::MutexExt;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// 当前有多少个诊断正在运行。
@@ -52,11 +53,7 @@ pub fn depth() -> usize {
 
 /// 当前正在运行的诊断标签（最近进入的一个）；没有诊断时返回 None。
 pub fn busy_label() -> Option<&'static str> {
-    LABELS
-        .lock()
-        .unwrap_or_else(|error| error.into_inner())
-        .last()
-        .copied()
+    LABELS.lock_or_recover().last().copied()
 }
 
 /// 一次诊断的存活期。Drop 时自动递减，因此不会因为提前 return 或 `?` 而漏掉。
@@ -68,10 +65,7 @@ impl BusyGuard {
     /// 进入诊断状态。返回的 guard 活多久，静音就持续多久。
     pub fn new(label: &'static str) -> Self {
         let depth = ACTIVE.fetch_add(1, Ordering::AcqRel) + 1;
-        LABELS
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .push(label);
+        LABELS.lock_or_recover().push(label);
         log::warn!(
             "[diagnostics] audio muted while '{label}' runs (depth={depth}) — playback continues without sound"
         );
@@ -83,7 +77,7 @@ impl Drop for BusyGuard {
     fn drop(&mut self) {
         let depth = ACTIVE.fetch_sub(1, Ordering::AcqRel).saturating_sub(1);
         {
-            let mut labels = LABELS.lock().unwrap_or_else(|error| error.into_inner());
+            let mut labels = LABELS.lock_or_recover();
             if let Some(index) = labels
                 .iter()
                 .rposition(|candidate| *candidate == self.label)
@@ -116,7 +110,7 @@ mod tests {
     static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     fn serial() -> std::sync::MutexGuard<'static, ()> {
-        SERIAL.lock().unwrap_or_else(|error| error.into_inner())
+        SERIAL.lock_or_recover()
     }
 
     /// 计数是**可重入**的：两个诊断重叠时，先结束的那个不得解除静音。

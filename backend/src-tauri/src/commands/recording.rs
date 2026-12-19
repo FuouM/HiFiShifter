@@ -2,6 +2,7 @@ use crate::config::RecordingSettings;
 use crate::models::TimelineStatePayload;
 use crate::recording::{self, RecordingFinishedInfo};
 use crate::state::AppState;
+use hifishifter_kernel::sync::MutexExt;
 use tauri::State;
 
 pub(super) fn get_recording_settings(state: State<'_, AppState>) -> RecordingSettings {
@@ -84,7 +85,7 @@ fn import_finished_recording(
         &crate::config::channel_import_policy(),
     );
 
-    let mut timeline = state.timeline.lock().unwrap_or_else(|err| err.into_inner());
+    let mut timeline = state.timeline.lock_or_recover();
     state.checkpoint_timeline(&timeline, crate::state::HistoryOp::Recording);
 
     let start_sec = finished.start_sec.max(0.0);

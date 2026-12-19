@@ -12,6 +12,7 @@
 
 use crate::midi_import;
 use crate::state::AppState;
+use hifishifter_kernel::sync::MutexExt;
 
 use super::param_selection_window::SelectionFrameRange;
 
@@ -146,7 +147,7 @@ pub(super) fn split_midi_clip_tracks(
     track_indices: Vec<usize>,
 ) -> crate::models::TimelineStatePayload {
     let (source_path, start_sec, track_id, clip_name, pitch_source, project_bpm) = {
-        let tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+        let tl = state.timeline.lock_or_recover();
         let Some(clip) = tl.clips.iter().find(|clip| clip.id == clip_id) else {
             return error_payload("clip_not_found");
         };
@@ -184,7 +185,7 @@ pub(super) fn split_midi_clip_tracks(
         return error_payload("no_notes_in_track");
     }
 
-    let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+    let mut tl = state.timeline.lock_or_recover();
     state.checkpoint_timeline(&tl, crate::state::HistoryOp::ImportMidi);
 
     let mut created_clip_ids: Vec<String> = Vec::new();
@@ -278,9 +279,9 @@ pub(super) fn import_midi_as_clip(
     // 先短暂锁定读取 bpm / 拍号；MIDI 磁盘解析放在锁外 —— 本命令是同步命令
     // （主线程），持锁解析会在阻塞主线程的同时冻结所有其他命令与 UI 轮询。
     let (project_bpm, project_beats_per_bar, project_time_signature_denominator) = {
-        let tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+        let tl = state.timeline.lock_or_recover();
         let bpm = tl.bpm;
-        let p = state.project.lock().unwrap_or_else(|e| e.into_inner());
+        let p = state.project.lock_or_recover();
         (bpm, p.beats_per_bar, p.time_signature_denominator)
     };
 
@@ -297,7 +298,7 @@ pub(super) fn import_midi_as_clip(
         }
     };
 
-    let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+    let mut tl = state.timeline.lock_or_recover();
 
     let file_stem = source_stem.unwrap_or_else(|| "MIDI".to_string());
 
@@ -390,7 +391,7 @@ pub(super) fn import_midi_as_clip(
                     tl.normalize_tempo_map();
                     // 初始点即工程基准记录：音阶为空时物化为工程音阶。
                     {
-                        let p = state.project.lock().unwrap_or_else(|e| e.into_inner());
+                        let p = state.project.lock_or_recover();
                         if let Some(first_points) = tl.tempo_map.as_mut() {
                             if let Some(first) = first_points.first_mut() {
                                 if first.scale.is_none() {
@@ -403,7 +404,7 @@ pub(super) fn import_midi_as_clip(
                     // 同步工程基准 BPM / 拍号 / 音阶（含导入的调号，与
                     // set_timeline_tempo_map 的双向同步约定一致）。
                     {
-                        let mut p = state.project.lock().unwrap_or_else(|e| e.into_inner());
+                        let mut p = state.project.lock_or_recover();
                         state.sync_project_record_from_tempo_map(&mut tl, &mut p);
                     }
                     midi_log(format!(
@@ -778,7 +779,7 @@ pub(super) fn import_midi_as_take(
     midi_pitch_source: Option<bool>,
 ) -> crate::models::TimelineStatePayload {
     let project_bpm = {
-        let tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+        let tl = state.timeline.lock_or_recover();
         tl.bpm
     };
     let (mut parse_result, source_stem) = match resolve_midi_source(
@@ -791,7 +792,7 @@ pub(super) fn import_midi_as_take(
         Err(error) => return error_payload(&error),
     };
     let initial_bpm = parse_result.initial_bpm;
-    let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+    let mut tl = state.timeline.lock_or_recover();
     let import_as_project = import_midi_bpm_as_project.unwrap_or(false);
     if import_as_project {
         set_project_bpm_syncing_tempo_map(&mut tl, initial_bpm);
@@ -967,7 +968,7 @@ pub(super) fn get_midi_take(
     clip_id: String,
     take_id: Option<String>,
 ) -> serde_json::Value {
-    let tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+    let tl = state.timeline.lock_or_recover();
     match tl.midi_take_snapshot(&clip_id, take_id.as_deref()) {
         Ok(snapshot) => serde_json::json!({"ok": true, "snapshot": snapshot}),
         Err(error) => serde_json::json!({"ok": false, "error": error}),
@@ -994,7 +995,7 @@ pub(super) fn edit_midi_take(
         Ok(patch) => patch,
         Err(error) => {
             let snapshot = {
-                let tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+                let tl = state.timeline.lock_or_recover();
                 tl.midi_take_snapshot(&clip_id, take_id.as_deref()).ok()
             };
             return serde_json::json!({
@@ -1004,7 +1005,7 @@ pub(super) fn edit_midi_take(
             });
         }
     };
-    let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+    let mut tl = state.timeline.lock_or_recover();
     let snapshot = match tl.midi_take_snapshot(&clip_id, take_id.as_deref()) {
         Ok(snapshot) => snapshot,
         // 连快照都读不到：没有可回的内容，前端只能按错误码报错。
@@ -1079,7 +1080,7 @@ pub(super) fn create_midi_clip(
     let pitch_source = pitch_source
         .unwrap_or(false)
         .then(crate::midi_take::PitchSourceOptions::default);
-    let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+    let mut tl = state.timeline.lock_or_recover();
     state.checkpoint_timeline(&tl, crate::state::HistoryOp::AddClip);
     let clip_id =
         match tl.create_midi_clip(track_id, start_sec, length_sec, name, pitch_source, init) {
@@ -1128,7 +1129,7 @@ pub(super) fn replace_midi_take(
     multi_track_merge: Option<bool>,
 ) -> crate::models::TimelineStatePayload {
     let project_bpm = {
-        let tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+        let tl = state.timeline.lock_or_recover();
         tl.bpm
     };
     let (mut parse_result, _stem) = match resolve_midi_source(
@@ -1141,7 +1142,7 @@ pub(super) fn replace_midi_take(
         Err(error) => return error_payload(&error),
     };
     let initial_bpm = parse_result.initial_bpm;
-    let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+    let mut tl = state.timeline.lock_or_recover();
     let import_as_project = import_midi_bpm_as_project.unwrap_or(false);
     if import_as_project {
         set_project_bpm_syncing_tempo_map(&mut tl, initial_bpm);
@@ -1238,7 +1239,7 @@ pub(super) fn set_midi_pitch_source(
     let clip_id = request.clip_id.clone();
     let take_id = request.take_id.clone();
     let update = request.into_update();
-    let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+    let mut tl = state.timeline.lock_or_recover();
     // 【先校验、后 checkpoint】失败（CAS 冲突 / 下标越界）不得留下一个空的撤销步。
     if let Err(error) = tl.validate_midi_pitch_source(&clip_id, take_id.as_deref(), &update) {
         return error_payload(&error);
@@ -1274,7 +1275,7 @@ pub(super) fn attach_midi_pitch_source(
         take_id,
         options,
     };
-    let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+    let mut tl = state.timeline.lock_or_recover();
     // 【先校验、后 checkpoint】失败（片段不存在 / 源不是 MIDI）不得留下空的撤销步。
     if let Err(error) = tl.validate_attach_midi_pitch_source(&request) {
         return error_payload(&error);
@@ -1310,7 +1311,7 @@ pub(super) fn bake_midi_pitch_source(
     state: &AppState,
     request: hifishifter_kernel::state::BakePitchSourceRequest,
 ) -> crate::models::TimelineStatePayload {
-    let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+    let mut tl = state.timeline.lock_or_recover();
     // 【先校验、后 checkpoint】同 `set_midi_pitch_source`：失败的烘焙不留空撤销步。
     if let Err(error) = tl.validate_bake_midi_pitch_source(&request) {
         return error_payload(&error);
@@ -1341,7 +1342,7 @@ pub(super) fn set_midi_preview(
     polyphony: Option<u16>,
     channels: Option<u16>,
 ) -> crate::models::TimelineStatePayload {
-    let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+    let mut tl = state.timeline.lock_or_recover();
     // 补丁语义：只改传入字段，保留音色/复音数等未传字段。
     let patch = crate::midi_take::MidiPreviewPatch {
         enabled: Some(enabled),
@@ -1377,7 +1378,7 @@ pub(super) fn export_midi_take(
     output_path: String,
     note_indices: Option<Vec<usize>>,
 ) -> serde_json::Value {
-    let tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+    let tl = state.timeline.lock_or_recover();
     let Some(clip) = tl.clips.iter().find(|clip| clip.id == clip_id) else {
         return serde_json::json!({"ok":false,"error":"clip_not_found"});
     };
@@ -1429,7 +1430,7 @@ pub(super) fn copy_midi_take(
     take_id: Option<String>,
 ) -> serde_json::Value {
     let (bytes, notes) = {
-        let tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+        let tl = state.timeline.lock_or_recover();
         let snapshot = match tl.midi_take_snapshot(&clip_id, take_id.as_deref()) {
             Ok(snapshot) => snapshot,
             Err(error) => return serde_json::json!({"ok": false, "error": error}),
@@ -1454,7 +1455,7 @@ pub(super) fn copy_midi_notes(
     indices: Vec<usize>,
 ) -> serde_json::Value {
     let (bytes, notes) = {
-        let tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+        let tl = state.timeline.lock_or_recover();
         let snapshot = match tl.midi_take_snapshot(&clip_id, take_id.as_deref()) {
             Ok(snapshot) => snapshot,
             Err(error) => return serde_json::json!({"ok": false, "error": error}),
@@ -1478,8 +1479,7 @@ pub(super) fn paste_midi_notes(state: &AppState, fallback_bpm: Option<f64>) -> s
         Ok(bytes) => bytes,
         Err(error) => return serde_json::json!({"ok": false, "error": error}),
     };
-    let bpm = fallback_bpm
-        .unwrap_or_else(|| state.timeline.lock().unwrap_or_else(|e| e.into_inner()).bpm);
+    let bpm = fallback_bpm.unwrap_or_else(|| state.timeline.lock_or_recover().bpm);
     match hifishifter_kernel::midi_clipboard::parse_smf_to_take(&bytes, bpm) {
         Ok(data) => serde_json::json!({"ok": true, "data": data}),
         Err(error) => serde_json::json!({"ok": false, "error": error}),
@@ -1503,8 +1503,7 @@ pub(super) fn read_midi_file_notes(
             return serde_json::json!({"ok": false, "error": format!("read failed: {error}")})
         }
     };
-    let bpm = fallback_bpm
-        .unwrap_or_else(|| state.timeline.lock().unwrap_or_else(|e| e.into_inner()).bpm);
+    let bpm = fallback_bpm.unwrap_or_else(|| state.timeline.lock_or_recover().bpm);
     match hifishifter_kernel::midi_clipboard::parse_smf_to_take(&bytes, bpm) {
         Ok(data) => serde_json::json!({"ok": true, "data": data}),
         Err(error) => serde_json::json!({"ok": false, "error": error}),
@@ -1522,8 +1521,7 @@ pub(super) fn read_midi_file_summary(
     path: String,
     fallback_bpm: Option<f64>,
 ) -> serde_json::Value {
-    let bpm = fallback_bpm
-        .unwrap_or_else(|| state.timeline.lock().unwrap_or_else(|e| e.into_inner()).bpm);
+    let bpm = fallback_bpm.unwrap_or_else(|| state.timeline.lock_or_recover().bpm);
     match hifishifter_kernel::midi_import::midi_file_summary(std::path::Path::new(&path), Some(bpm))
     {
         Ok(summary) => hifishifter_kernel::midi_import::midi_file_summary_payload(summary),
@@ -1555,7 +1553,7 @@ pub(super) fn replace_midi_clip_data(
     // 先短暂锁定读取 bpm；MIDI 磁盘解析放在锁外（同 import_midi_to_pitch：
     // 同步命令持锁解析会冻结主线程与其他所有命令）。
     let project_bpm = {
-        let tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+        let tl = state.timeline.lock_or_recover();
         tl.bpm
     };
 
@@ -1572,7 +1570,7 @@ pub(super) fn replace_midi_clip_data(
         }
     };
 
-    let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+    let mut tl = state.timeline.lock_or_recover();
 
     let initial_bpm = parse_result.initial_bpm;
 

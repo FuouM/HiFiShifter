@@ -9,6 +9,7 @@
 // - 弯音轮偏移在解析时直接烘焙到音符音高中：弯音轮事件会即时切分当前正在发声的音符，
 //   使每段音符携带正确的弯音轮偏移后的音高值，无需额外参数存储。
 
+use crate::sync::MutexExt;
 use std::fs;
 use std::path::Path;
 
@@ -1318,9 +1319,7 @@ pub fn midi_file_summary(
         .unwrap_or(0);
     let key: MidiSummaryCacheKey = (path.to_string_lossy().to_string(), mtime_ms, metadata.len());
     {
-        let mut cache = midi_summary_cache()
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
+        let mut cache = midi_summary_cache().lock_or_recover();
         if let Some(index) = cache.iter().position(|(cached, _)| *cached == key) {
             // 命中即提到队尾：这八项的顺序是"最近用过"，不是"最近写过"。
             let (cached_key, cached) = cache.remove(index).expect("index from position");
@@ -1331,9 +1330,7 @@ pub fn midi_file_summary(
     }
     let summary = parse_midi_file(path, fallback_bpm)?.summary();
     {
-        let mut cache = midi_summary_cache()
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
+        let mut cache = midi_summary_cache().lock_or_recover();
         cache.push_back((key, summary.clone()));
         while cache.len() > MIDI_SUMMARY_CACHE_MAX {
             cache.pop_front();

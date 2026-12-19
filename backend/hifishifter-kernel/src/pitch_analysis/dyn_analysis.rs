@@ -52,6 +52,7 @@
 
 use crate::gain::GainScope;
 use crate::state::TimelineState;
+use crate::sync::MutexExt;
 use std::collections::HashMap;
 
 /// `dyn_orig` 的安全上限（**纯防御性**，不表达值域语义）。
@@ -409,7 +410,7 @@ pub fn maybe_schedule_dyn_orig(
     gain_scope: GainScope,
 ) -> bool {
     let (snapshot_source, all_cache_hit) = {
-        let mut tl = timeline.lock().unwrap_or_else(|e| e.into_inner());
+        let mut tl = timeline.lock_or_recover();
         let (changed, all_hit) = assemble_and_store(&mut tl, root_track_id, gain_scope);
         (changed.then(|| tl.clone()), all_hit)
     };

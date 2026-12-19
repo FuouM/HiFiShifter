@@ -17,6 +17,7 @@
 //! App 独有的那部分：**stderr 管道 + tee 线程**（为的是顺带捕获第三方库直接写
 //! stderr 的输出，插件跑在宿主进程里没有这个需求）。
 
+use hifishifter_kernel::sync::MutexExt;
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
@@ -78,7 +79,7 @@ fn log_queue() -> &'static Arc<LogQueue> {
 /// 把一行放进队列。**任何情况下都不阻塞、不失败、不 panic。**
 fn push_line(line: String) {
     let queue = log_queue();
-    let mut lines = queue.lines.lock().unwrap_or_else(|e| e.into_inner());
+    let mut lines = queue.lines.lock_or_recover();
     if lines.len() >= LOG_QUEUE_LINES {
         lines.pop_front();
         queue.dropped.fetch_add(1, Ordering::Relaxed);
@@ -91,7 +92,7 @@ fn push_line(line: String) {
 /// 取走队列里当前所有的行（不持任何文件锁）。
 fn take_pending() -> Vec<String> {
     let queue = log_queue();
-    let mut lines = queue.lines.lock().unwrap_or_else(|e| e.into_inner());
+    let mut lines = queue.lines.lock_or_recover();
     let dropped = queue.dropped.swap(0, Ordering::Relaxed);
     let mut out = Vec::with_capacity(lines.len() + 1);
     if dropped > 0 {
@@ -111,7 +112,7 @@ fn take_pending() -> Vec<String> {
 ///
 /// 【锁序：写入器 → 队列】`push_line` 只取队列锁、从不取写入器锁，因此没有环。
 fn write_pending() -> bool {
-    let mut guard = tee_writer().lock().unwrap_or_else(|e| e.into_inner());
+    let mut guard = tee_writer().lock_or_recover();
     let Some(writer) = guard.as_mut() else {
         return false;
     };
@@ -128,7 +129,7 @@ fn writer_loop() {
     loop {
         {
             let queue = log_queue();
-            let lines = queue.lines.lock().unwrap_or_else(|e| e.into_inner());
+            let lines = queue.lines.lock_or_recover();
             if lines.is_empty() {
                 let _ = queue
                     .ready
@@ -178,7 +179,7 @@ pub fn flush_logs() -> std::io::Result<()> {
     );
     // 先把内存队列搬进写入器，再 flush —— 否则 panic / 退出前最后几行会留在队列里。
     let _ = write_pending();
-    let mut guard = tee_writer().lock().unwrap_or_else(|e| e.into_inner());
+    let mut guard = tee_writer().lock_or_recover();
     match guard.as_mut() {
         Some(writer) => writer.flush_now(),
         None => Ok(()),
@@ -410,10 +411,11 @@ impl log::Log for StderrLogger {
             &record.args().to_string(),
         );
         // 【体量自检】每行记一次；跨过窗口时补一行 `[log] volume` 汇总。
-        let volume = volume_tally()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .note(record.target(), line.len(), std::time::Instant::now());
+        let volume = volume_tally().lock_or_recover().note(
+            record.target(),
+            line.len(),
+            std::time::Instant::now(),
+        );
         push_line(line);
         if let Some(summary) = volume {
             push_line(hifishifter_kernel::logfile::format_record(
@@ -625,7 +627,7 @@ fn tee_loop(
         }
     };
     // 写入器归进程级出口持有：诊断包导出 / 会话尾 / panic 才能强制 flush 缓冲。
-    *tee_writer().lock().unwrap_or_else(|e| e.into_inner()) = Some(writer);
+    *tee_writer().lock_or_recover() = Some(writer);
 
     // 【为什么按字节读再宽松解码】`read_line` 要求整行是合法 UTF-8，否则返回
     // `Err(InvalidData)` —— 而管道里不只有我们的输出，还有 ORT / vslib / cpal /
@@ -649,7 +651,7 @@ fn tee_loop(
                 let body = text.trim_end_matches(['\n', '\r']);
                 let stamped = logfile::stamp(body);
                 let failed = {
-                    let mut guard = tee_writer().lock().unwrap_or_else(|e| e.into_inner());
+                    let mut guard = tee_writer().lock_or_recover();
                     match guard.as_mut() {
                         Some(writer) => writer.write_line(&stamped).is_err(),
                         None => true,
@@ -691,7 +693,7 @@ fn tee_loop(
     }
     write_session_footer("stderr-tee-exit");
     // 释放写入器（Drop 会 flush），后续诊断包只读磁盘上的文件。
-    *tee_writer().lock().unwrap_or_else(|e| e.into_inner()) = None;
+    *tee_writer().lock_or_recover() = None;
 }
 
 #[cfg(test)]

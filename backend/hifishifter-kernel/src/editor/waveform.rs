@@ -1,4 +1,5 @@
 //! 原GUI根轨/轨道mix波形，完整复用原混音与极值算法；宿主只提供当前编辑timeline。
+use crate::sync::MutexExt;
 use serde::{Deserialize, Serialize};
 const WAVEFORM_COLUMNS_MIN: usize = 16;
 const WAVEFORM_COLUMNS_MAX: usize = 65_536;
@@ -37,11 +38,7 @@ pub fn get_root_mix_waveform_peaks_segment(
                 track_id, start_sec, duration_sec, columns
             );
         }
-        let tl0 = state
-            .timeline()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone();
+        let tl0 = state.timeline().lock_or_recover().clone();
         let Some(root) = tl0.resolve_root_track_id(&track_id) else {
             return WaveformPeaksSegmentPayload {
                 ok: false,
@@ -183,11 +180,7 @@ pub fn get_track_mix_waveform_peaks_segment(
                 track_id, start_sec, duration_sec, columns
             );
         }
-        let tl0 = state
-            .timeline()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone();
+        let tl0 = state.timeline().lock_or_recover().clone();
         if !tl0.tracks.iter().any(|t| t.id == track_id) {
             return WaveformPeaksSegmentPayload {
                 ok: false,

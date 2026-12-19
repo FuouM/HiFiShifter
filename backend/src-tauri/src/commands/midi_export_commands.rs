@@ -2,6 +2,7 @@
 // 具体实现仍在 commands/midi_export.rs。
 use super::*;
 use crate::state::AppState;
+use hifishifter_kernel::sync::MutexExt;
 use tauri::{Manager, State};
 
 #[tauri::command(rename_all = "camelCase")]
@@ -17,11 +18,7 @@ pub async fn export_pitch_to_midi(
         // 可达数分钟），在锁内跑完会冻结所有命令与 UI 轮询。
         // 毒化恢复与本仓其余锁访问同一策略（见 hifishifter-plugin-core/src/sync.rs
         // 的说明）：一次 panic 不应让这条命令此后永久失败。
-        let timeline = state
-            .timeline
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone();
+        let timeline = state.timeline.lock_or_recover().clone();
         midi_export::export_pitch_to_midi(&timeline, request)
     })
     .await

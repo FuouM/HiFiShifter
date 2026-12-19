@@ -10,6 +10,7 @@
 //! 全部改名是安全的：这是**可重算**的缓存，旧条目读不出来只会被丢弃并重算一次。
 
 use crate::renderer::ClipProcessContext;
+use crate::sync::MutexExt;
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -305,7 +306,7 @@ pub(crate) fn store(key: blake3::Hash, rate: u32, pcm: &[f32]) {
         );
         return;
     }
-    let _maintenance = MAINTENANCE.lock().unwrap_or_else(|e| e.into_inner());
+    let _maintenance = MAINTENANCE.lock_or_recover();
     match write(&root(), key, rate, pcm) {
         Ok(()) => {
             STORES.fetch_add(1, Ordering::Relaxed);

@@ -24,6 +24,7 @@ pub mod format;
 mod store;
 mod writer;
 
+use crate::sync::{MutexExt, RwLockExt};
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -310,7 +311,7 @@ pub fn session_stored() -> u64 {
 
 /// 注入系统缓存根目录（`lib.rs` 启动时调用；未调用时退化为临时目录）。
 pub fn init(system_dir: PathBuf) {
-    let mut rt = runtime().write().unwrap_or_else(|e| e.into_inner());
+    let mut rt = runtime().write_or_recover();
     rt.system_dir = system_dir.clone();
     if rt.snapshot.base_dir != system_dir {
         // 仅在用户尚未自定义目录（即仍是默认值）时跟随系统目录。
@@ -325,7 +326,7 @@ pub fn init(system_dir: PathBuf) {
 pub fn apply_settings(settings: &crate::config::RenderCacheSettings) {
     let normalized = settings.normalized();
     let (dir_changed, max_age_secs) = {
-        let mut rt = runtime().write().unwrap_or_else(|e| e.into_inner());
+        let mut rt = runtime().write_or_recover();
         let resolved = match normalized.location.as_str() {
             "custom" => normalized
                 .custom_dir
@@ -384,11 +385,7 @@ pub fn current_dir() -> PathBuf {
 
 /// 当前运行时快照。
 pub fn runtime_snapshot() -> RuntimeSettingsSnapshot {
-    runtime()
-        .read()
-        .unwrap_or_else(|e| e.into_inner())
-        .snapshot
-        .clone()
+    runtime().read_or_recover().snapshot.clone()
 }
 
 /// 记录当前工程身份（打开/新建/另存工程时调用），用于"清理当前工程"。
@@ -630,7 +627,7 @@ fn dispatch(entry: writer::PendingEntry, rt: &RuntimeSettingsSnapshot) {
     match rt.write_mode {
         WriteMode::Immediate => writer::enqueue(entry),
         WriteMode::OnExit | WriteMode::Manual => {
-            let mut pending = pending_queue().lock().unwrap_or_else(|e| e.into_inner());
+            let mut pending = pending_queue().lock_or_recover();
             pending.bytes = pending.bytes.saturating_add(entry.bytes);
             pending.entries.push_back(entry);
             // 缓冲上限：避免"退出时批量写"模式在超长会话里吃光内存。
@@ -664,7 +661,7 @@ fn pending_queue() -> &'static Mutex<PendingQueue> {
 /// 把缓冲队列（`onExit` / `manual` 模式）投递给写盘线程。
 pub fn flush_pending() {
     let drained: Vec<writer::PendingEntry> = {
-        let mut pending = pending_queue().lock().unwrap_or_else(|e| e.into_inner());
+        let mut pending = pending_queue().lock_or_recover();
         let entries: Vec<_> = pending.entries.drain(..).collect();
         pending.bytes = 0;
         entries

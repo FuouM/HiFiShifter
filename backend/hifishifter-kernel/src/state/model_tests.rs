@@ -3,6 +3,7 @@
 use super::*;
 use crate::midi_import::MidiNoteEvent;
 use crate::models::PitchRange;
+use crate::sync::MutexExt;
 use std::collections::HashSet;
 
 /// 拖放导入的显示名必须是**原始文件名**，而不是磁盘上的 \`import_<uuid>\`。
@@ -352,9 +353,7 @@ fn clip_take_switch_cycle_and_remove_keep_projection_in_sync() {
 
 #[test]
 fn split_clip_splits_every_take_independent_of_sync_setting() {
-    let _sync_guard = SYNC_EDITS_TEST_LOCK
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
+    let _sync_guard = SYNC_EDITS_TEST_LOCK.lock_or_recover();
     let mut tl = TimelineState::default();
     let track_id = tl.tracks[0].id.clone();
     let clip_id = tl
@@ -677,9 +676,7 @@ fn unreverse_flip_preserves_consumed_window_with_stale_source_start() {
 /// （clip 倍率 × take 速率）换算窗口，不能共享 flat 的同一窗口。
 #[test]
 fn reverse_flip_sync_converts_every_take_with_own_rate() {
-    let _sync_guard = SYNC_EDITS_TEST_LOCK
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
+    let _sync_guard = SYNC_EDITS_TEST_LOCK.lock_or_recover();
     crate::config::set_sync_edits_across_takes(true);
     let mut tl = TimelineState::default();
     let track_id = tl.tracks[0].id.clone();
@@ -735,9 +732,7 @@ fn reverse_flip_sync_converts_every_take_with_own_rate() {
 /// 方向与窗口保持不变。
 #[test]
 fn reverse_flip_without_sync_touches_active_take_only() {
-    let _sync_guard = SYNC_EDITS_TEST_LOCK
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
+    let _sync_guard = SYNC_EDITS_TEST_LOCK.lock_or_recover();
     crate::config::set_sync_edits_across_takes(false);
     let mut tl = TimelineState::default();
     let track_id = tl.tracks[0].id.clone();
@@ -783,9 +778,7 @@ fn reverse_flip_without_sync_touches_active_take_only() {
 /// take 不动 flat 投影，active take 物化到 flat。
 #[test]
 fn set_clip_take_reversed_flips_only_target_take() {
-    let _sync_guard = SYNC_EDITS_TEST_LOCK
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
+    let _sync_guard = SYNC_EDITS_TEST_LOCK.lock_or_recover();
     crate::config::set_sync_edits_across_takes(false);
     let mut tl = TimelineState::default();
     let track_id = tl.tracks[0].id.clone();
@@ -1539,9 +1532,7 @@ fn timeline_with_two_takes() -> (TimelineState, String) {
 /// - trim 单端移动时，按该 Take 自己的方向改对应端点（不写绝对窗口）。
 #[test]
 fn sync_edits_apply_source_edits_as_relative_deltas() {
-    let _sync_guard = SYNC_EDITS_TEST_LOCK
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
+    let _sync_guard = SYNC_EDITS_TEST_LOCK.lock_or_recover();
     let original = crate::config::sync_edits_across_takes();
     crate::config::set_sync_edits_across_takes(true);
 
@@ -1633,9 +1624,7 @@ fn sync_edits_apply_source_edits_as_relative_deltas() {
 #[test]
 fn bulk_patch_channel_mode_follows_the_global_sync_setting() {
     // 复用本模块既有的同步设置守卫：该全局的其它用例也持有同一把锁。
-    let _sync_guard = SYNC_EDITS_TEST_LOCK
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
+    let _sync_guard = SYNC_EDITS_TEST_LOCK.lock_or_recover();
     let original = crate::config::sync_edits_across_takes();
 
     let (mut tl, clip_id) = timeline_with_two_takes();

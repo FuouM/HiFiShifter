@@ -13,6 +13,7 @@ mod voicebank;
 mod waveform;
 mod workspace;
 
+use hifishifter_kernel::sync::MutexExt;
 use hifishifter_mcp::{
     discovery::{self, InstanceRecord},
     EditorBackend, EditorRequest,
@@ -81,14 +82,14 @@ pub(super) fn sync_discovery_record(state: &crate::state::AppState, control: &Mc
         return;
     };
     let (endpoint, port) = {
-        let guard = control.running.lock().unwrap_or_else(|e| e.into_inner());
+        let guard = control.running.lock_or_recover();
         let Some(r) = guard.as_ref() else {
             return;
         };
         (r.endpoint.clone(), r.port)
     };
     let (project_name, project_path) = {
-        let p = state.project.lock().unwrap_or_else(|e| e.into_inner());
+        let p = state.project.lock_or_recover();
         (p.name.clone(), p.path.clone())
     };
     let record = InstanceRecord {
@@ -105,25 +106,17 @@ pub(super) fn sync_discovery_record(state: &crate::state::AppState, control: &Mc
 
 impl McpControl {
     pub(crate) fn stop(&self) {
-        if let Some(r) = self
-            .running
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .take()
-        {
+        if let Some(r) = self.running.lock_or_recover().take() {
             r.cancel.cancel();
         }
         if let Some(dir) = discovery_dir() {
             discovery::remove_instance_record(&dir, &self.instance_id);
         }
-        self.view_requests
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clear();
+        self.view_requests.lock_or_recover().clear();
     }
 
     pub(crate) fn status(&self) -> Value {
-        let guard = self.running.lock().unwrap_or_else(|e| e.into_inner());
+        let guard = self.running.lock_or_recover();
         match guard.as_ref() {
             None => json!({
                 "ok": true,
@@ -160,7 +153,7 @@ pub(crate) fn set_enabled_with_port(
         control.stop();
         return control.status();
     }
-    let mut guard = control.running.lock().unwrap_or_else(|e| e.into_inner());
+    let mut guard = control.running.lock_or_recover();
     if guard.is_some() {
         drop(guard);
         return control.status();
@@ -264,10 +257,7 @@ pub(crate) fn acknowledge_view(app: &tauri::AppHandle, revision: String) -> Valu
     if revision.len() > 256 {
         return json!({ "ok": false });
     }
-    *app.state::<McpControl>()
-        .view_revision
-        .lock()
-        .unwrap_or_else(|e| e.into_inner()) = Some(revision);
+    *app.state::<McpControl>().view_revision.lock_or_recover() = Some(revision);
     json!({ "ok": true })
 }
 
@@ -284,10 +274,7 @@ pub(super) fn request_view(app: &tauri::AppHandle, request: hifishifter_mcp::Vie
     let id = uuid::Uuid::new_v4().to_string();
     let (send, receive) = std::sync::mpsc::channel();
     {
-        let mut pending = control
-            .view_requests
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut pending = control.view_requests.lock_or_recover();
         if pending.len() >= 8 {
             return json!({ "ok": false, "code": "VIEW_BUSY" });
         }
@@ -300,11 +287,7 @@ pub(super) fn request_view(app: &tauri::AppHandle, request: hifishifter_mcp::Vie
         )
         .is_err()
     {
-        control
-            .view_requests
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .remove(&id);
+        control.view_requests.lock_or_recover().remove(&id);
         return json!({ "ok": false, "code": "VIEW_UNAVAILABLE" });
     }
     let result = receive
@@ -316,11 +299,7 @@ pub(super) fn request_view(app: &tauri::AppHandle, request: hifishifter_mcp::Vie
                 "message": "The App editor did not acknowledge this request"
             })
         });
-    control
-        .view_requests
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .remove(&id);
+    control.view_requests.lock_or_recover().remove(&id);
     result
 }
 
@@ -328,8 +307,7 @@ pub(crate) fn reply_view(app: &tauri::AppHandle, request_id: String, result: Val
     let pending = app
         .state::<McpControl>()
         .view_requests
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
+        .lock_or_recover()
         .remove(&request_id);
     json!({ "ok": pending.is_some_and(|send| send.send(result).is_ok()) })
 }

@@ -5,6 +5,7 @@
 //! OS-temp fallback. Workspace state never touches the project or undo history.
 
 use super::{draft::Failure, McpControl};
+use hifishifter_kernel::sync::MutexExt;
 use hifishifter_mcp::{PreviewWorkspace, WorkspaceRequest};
 use serde_json::{json, Value};
 use std::{
@@ -17,11 +18,7 @@ const DEFAULT_ROOT_DIR_NAME: &str = "HiFiShifter-MCP";
 pub(super) const MAX_COMPONENT_CHARS: usize = 48;
 
 fn configured(control: &McpControl) -> Option<PathBuf> {
-    control
-        .workspace
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone()
+    control.workspace.lock_or_recover().clone()
 }
 
 pub(super) fn path_string(path: &Path) -> String {
@@ -114,9 +111,9 @@ pub(super) fn execute(control: &McpControl, request: &WorkspaceRequest) -> Resul
                 "workspace path must be a directory",
             ));
         }
-        *control.workspace.lock().unwrap_or_else(|e| e.into_inner()) = Some(canonical);
+        *control.workspace.lock_or_recover() = Some(canonical);
     } else if request.clear == Some(true) {
-        *control.workspace.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        *control.workspace.lock_or_recover() = None;
     }
     Ok(status(control))
 }

@@ -6,6 +6,8 @@
 
 use super::{draft::Failure, McpControl};
 use crate::state::AppState;
+#[cfg(test)]
+use hifishifter_kernel::sync::MutexExt;
 use hifishifter_mcp::{TransportAction, TransportRequest, ViewRequest};
 use serde_json::{json, Value};
 use tauri::{Emitter, Manager};
@@ -145,22 +147,19 @@ impl McpRuntimeHost for HeadlessMcpHost {
 
     fn notify_project_changed(&self, revision: &str) {
         self.notifications
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .lock_or_recover()
             .push(revision.to_string());
     }
 
     fn notify_notebook_changed(&self, revision: &str) {
         self.notifications
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .lock_or_recover()
             .push(format!("notebook:{revision}"));
     }
 
     fn schedule_pitch_analysis(&self, root_track_id: &str) {
         self.scheduled_roots
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .lock_or_recover()
             .push(root_track_id.to_string());
     }
 
@@ -170,22 +169,16 @@ impl McpRuntimeHost for HeadlessMcpHost {
     }
 
     fn request_view(&self, request: ViewRequest) -> Value {
-        let mut view = self.last_view.lock().unwrap_or_else(|e| e.into_inner());
+        let mut view = self.last_view.lock_or_recover();
         if let Some(id) = request.selected_track_id {
             view["selected_track_id"] = json!(id);
-            self.app_state
-                .timeline
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .selected_track_id = view["selected_track_id"].as_str().map(str::to_owned);
+            self.app_state.timeline.lock_or_recover().selected_track_id =
+                view["selected_track_id"].as_str().map(str::to_owned);
         }
         if let Some(id) = request.selected_clip_id {
             view["selected_clip_id"] = json!(id);
-            self.app_state
-                .timeline
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .selected_clip_id = view["selected_clip_id"].as_str().map(str::to_owned);
+            self.app_state.timeline.lock_or_recover().selected_clip_id =
+                view["selected_clip_id"].as_str().map(str::to_owned);
         }
         if let Some(param) = request.active_param {
             view["active_param"] = json!(param);
@@ -199,11 +192,7 @@ impl McpRuntimeHost for HeadlessMcpHost {
         if let Some(s) = request.focus_start_sec {
             view["focus_start_sec"] = json!(s);
             if request.seek_playhead == Some(true) {
-                self.app_state
-                    .timeline
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .playhead_sec = s;
+                self.app_state.timeline.lock_or_recover().playhead_sec = s;
             }
         }
         if let Some(e) = request.focus_end_sec {
@@ -213,11 +202,7 @@ impl McpRuntimeHost for HeadlessMcpHost {
     }
 
     fn transport(&self, request: &TransportRequest) -> Value {
-        let mut tl = self
-            .app_state
-            .timeline
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut tl = self.app_state.timeline.lock_or_recover();
         if let Some(pos) = request.position_sec {
             tl.playhead_sec = pos;
         }
@@ -229,11 +214,7 @@ impl McpRuntimeHost for HeadlessMcpHost {
     }
 
     fn playback_state(&self) -> Result<Value, Failure> {
-        let tl = self
-            .app_state
-            .timeline
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let tl = self.app_state.timeline.lock_or_recover();
         Ok(json!({
             "is_playing": false,
             "playhead_sec": tl.playhead_sec,

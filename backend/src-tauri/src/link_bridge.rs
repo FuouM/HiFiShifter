@@ -35,6 +35,7 @@ use hifishifter_kernel::editor::host_timeline::{
     sanitize_host_timeline, Rejection, SanitizeReport,
 };
 use hifishifter_kernel::state::TimelineState;
+use hifishifter_kernel::sync::MutexExt;
 use std::sync::atomic::Ordering;
 use std::sync::Mutex;
 use tauri::Manager;
@@ -54,9 +55,7 @@ impl Default for LinkBridge {
 
 impl LinkBridge {
     fn lock(&self) -> std::sync::MutexGuard<'_, Option<LinkSession>> {
-        self.inner
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        self.inner.lock_or_recover()
     }
 }
 
@@ -157,8 +156,8 @@ pub(crate) fn open(
     let mut inner = bridge.lock();
     let project_baseline;
     {
-        let mut current = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
-        let mut project = state.project.lock().unwrap_or_else(|e| e.into_inner());
+        let mut current = state.timeline.lock_or_recover();
+        let mut project = state.project.lock_or_recover();
         if state.timeline_version.load(Ordering::Acquire) != version || (project.dirty && !force) {
             return Err(
                 "the local project changed while the workspace was being read; retry".into(),
@@ -201,8 +200,7 @@ pub(crate) fn open(
     inner.replace(session);
     let roots: Vec<_> = state
         .timeline
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
+        .lock_or_recover()
         .tracks
         .iter()
         .filter(|track| track.parent_id.is_none())
@@ -213,7 +211,7 @@ pub(crate) fn open(
     }
     let mut payload = {
         // 版本号必须在**持锁期间**取：见 `AppState::timeline_payload` 的调用约定。
-        let tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+        let tl = state.timeline.lock_or_recover();
         state.timeline_payload(&tl)
     };
     payload.project = Some(state.project_meta_payload());
@@ -392,7 +390,7 @@ pub(crate) fn submit(app: &tauri::AppHandle) -> Result<serde_json::Value, String
     };
     let version = state.timeline_version.load(Ordering::Acquire);
     let (params, tracks) = {
-        let timeline = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+        let timeline = state.timeline.lock_or_recover();
         (
             serde_json::to_value(&timeline.params_by_root_track)
                 .map_err(|error| error.to_string())?,
@@ -430,11 +428,11 @@ pub(crate) fn submit(app: &tauri::AppHandle) -> Result<serde_json::Value, String
         }
     }
     let project_baseline = {
-        let project = state.project.lock().unwrap_or_else(|e| e.into_inner());
+        let project = state.project.lock_or_recover();
         project_projection(&project)
     };
     let params_sent = {
-        let timeline = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+        let timeline = state.timeline.lock_or_recover();
         serde_json::to_value(&timeline.params_by_root_track).map_err(|e| e.to_string())?
     };
     let accepted = status.as_ref().is_some_and(|status| status.ok);
@@ -445,7 +443,7 @@ pub(crate) fn submit(app: &tauri::AppHandle) -> Result<serde_json::Value, String
     {
         // 只有"送出去的就是现在的"才清 dirty（与旧实现同一条纪律：
         // 不能依赖撤销版本，必须在时间轴锁内确认）。
-        let mut project = state.project.lock().unwrap_or_else(|e| e.into_inner());
+        let mut project = state.project.lock_or_recover();
         project.dirty = false;
     }
     // 回执落账必须确认会话没有被并发的 refresh/release 换掉：identity 一致
@@ -493,7 +491,7 @@ pub(crate) fn refresh(app: &tauri::AppHandle, force: bool) -> Result<serde_json:
             .to_string()
     };
     let carried = {
-        let timeline = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+        let timeline = state.timeline.lock_or_recover();
         (
             timeline.params_by_root_track.clone(),
             timeline.tracks.clone(),
@@ -501,7 +499,7 @@ pub(crate) fn refresh(app: &tauri::AppHandle, force: bool) -> Result<serde_json:
     };
     let mut result = open(app, directory, force)?;
     let (carried_params, carried_tracks) = {
-        let mut timeline = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+        let mut timeline = state.timeline.lock_or_recover();
         let known: std::collections::HashSet<String> = timeline
             .tracks
             .iter()
@@ -591,7 +589,7 @@ fn guard_replace(state: &AppState, force: bool) -> Result<(), String> {
     if force {
         return Ok(());
     }
-    let project = state.project.lock().unwrap_or_else(|e| e.into_inner());
+    let project = state.project.lock_or_recover();
     if project.dirty {
         return Err("dirty_project: the current project has unsaved changes".into());
     }

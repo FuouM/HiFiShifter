@@ -1,6 +1,7 @@
 use crate::pitch_analysis;
 use crate::state::AppState;
 use crate::vocalshifter_clipboard::ClipboardFileKind;
+use hifishifter_kernel::sync::MutexExt;
 
 use super::core::get_timeline_state_from_ref;
 use super::param_selection_window::{ParamSelectionWindow, SelectionFrameRange};
@@ -81,7 +82,7 @@ fn paste_clb_pitch_data(
         }
     };
 
-    let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+    let mut tl = state.timeline.lock_or_recover();
 
     let Some(selected_track_id) = tl.selected_track_id.clone() else {
         return serde_json::json!({"ok": false, "error": "no_pitch_line_selected"});
@@ -388,7 +389,7 @@ fn paste_vsp_project(state: &AppState, path: &std::path::Path) -> serde_json::Va
 
     // 从当前 timeline 读取光标位置、选中轨道、轨道顺序
     let (playhead_sec, selected_track_idx, ordered_track_ids, next_track_order) = {
-        let tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+        let tl = state.timeline.lock_or_recover();
 
         // 轨道显示顺序 = Vec 顺序（normalize_track_vec 不变式，DFS）。
         let ordered: Vec<String> = tl.tracks.iter().map(|t| t.id.clone()).collect();
@@ -455,7 +456,7 @@ fn paste_vsp_project(state: &AppState, path: &std::path::Path) -> serde_json::Va
 
     // 应用到 AppState
     {
-        let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+        let mut tl = state.timeline.lock_or_recover();
         state.checkpoint_timeline(&tl, crate::state::HistoryOp::ImportVocalShifter);
 
         // 导入轨道合并（order 置为"现有根级数量"）+ 重写同级序号

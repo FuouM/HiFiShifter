@@ -7,6 +7,7 @@
 //! - 容量回收与超龄清理在同一线程执行：它们本身就是低频 I/O 行为，串行化后
 //!   不会与写入互相踩踏。
 
+use crate::sync::MutexExt;
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -66,7 +67,7 @@ fn sender() -> &'static Mutex<Sender<Job>> {
 
 /// 投递一个待写条目（不阻塞；线程异常退出时静默丢弃）。
 pub fn enqueue(entry: PendingEntry) {
-    let tx = sender().lock().unwrap_or_else(|e| e.into_inner());
+    let tx = sender().lock_or_recover();
     if tx.send(Job::Write(entry)).is_err() {
         log::warn!("[render_cache] writer thread is gone; dropping pending entry");
     }
@@ -74,13 +75,13 @@ pub fn enqueue(entry: PendingEntry) {
 
 /// 请求一次容量回收。
 pub fn enqueue_evict() {
-    let tx = sender().lock().unwrap_or_else(|e| e.into_inner());
+    let tx = sender().lock_or_recover();
     let _ = tx.send(Job::Evict);
 }
 
 /// 请求一次超龄清理。
 pub fn enqueue_prune(max_age_secs: u64) {
-    let tx = sender().lock().unwrap_or_else(|e| e.into_inner());
+    let tx = sender().lock_or_recover();
     let _ = tx.send(Job::Prune { max_age_secs });
 }
 
@@ -88,7 +89,7 @@ pub fn enqueue_prune(max_age_secs: u64) {
 pub fn flush_blocking(timeout: Duration) -> bool {
     let (ack_tx, ack_rx) = channel::<()>();
     {
-        let tx = sender().lock().unwrap_or_else(|e| e.into_inner());
+        let tx = sender().lock_or_recover();
         if tx.send(Job::Flush(ack_tx)).is_err() {
             return false;
         }

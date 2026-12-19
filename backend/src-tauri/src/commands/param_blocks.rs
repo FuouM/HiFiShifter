@@ -9,6 +9,7 @@ use hifishifter_kernel::param_blocks::{
     apply_curve_patches, compose_param_block_view, validate_curve_patches, ParamBlockCurvePatch,
     ParamBlockEditSet, ParamBlockView, UserParamBlock,
 };
+use hifishifter_kernel::sync::MutexExt;
 use tauri::Emitter;
 
 fn view_payload(
@@ -30,10 +31,7 @@ fn view_payload(
 }
 
 pub(super) fn get(state: &AppState, root: &str) -> Result<serde_json::Value, String> {
-    let mut timeline = state
-        .timeline
-        .lock()
-        .unwrap_or_else(|error| error.into_inner());
+    let mut timeline = state.timeline.lock_or_recover();
     if !timeline.tracks.iter().any(|track| track.id == root) {
         return Err("unknown root parameter line".into());
     }
@@ -72,10 +70,7 @@ pub(super) fn set(
 ) -> Result<serde_json::Value, String> {
     validate_curve_patches(&patches)?;
     let (view, edits_for_payload, audio_timeline, curve_revision) = {
-        let mut timeline = state
-            .timeline
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
+        let mut timeline = state.timeline.lock_or_recover();
         if !timeline.tracks.iter().any(|track| track.id == root) {
             return Err("unknown root parameter line".into());
         }
@@ -170,10 +165,7 @@ pub(super) fn restore_game(
     checkpoint: bool,
 ) -> Result<serde_json::Value, String> {
     let (view, edits_for_payload, curve_revision) = {
-        let mut timeline = state
-            .timeline
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
+        let mut timeline = state.timeline.lock_or_recover();
         if !timeline.tracks.iter().any(|track| track.id == root) {
             return Err("unknown root parameter line".into());
         }

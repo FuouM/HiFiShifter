@@ -1,5 +1,6 @@
 use crate::pitch_analysis::PitchProgressPayload;
 use crate::state::AppState;
+use hifishifter_kernel::sync::{MutexExt, RwLockExt};
 
 /// Get current pitch analysis progress (Task 3.6)
 pub(super) fn get_pitch_analysis_progress(
@@ -19,10 +20,7 @@ pub(super) fn get_pitch_analysis_progress(
 
     // 回退到旧的 pitch_analysis_progress（单 clip 路径）。
     // 毒化恢复与本仓其余锁访问同一策略（一次 panic 不应让这条轮询命令永久失败）。
-    let progress = state
-        .pitch_analysis_progress
-        .read()
-        .unwrap_or_else(|e| e.into_inner());
+    let progress = state.pitch_analysis_progress.read_or_recover();
 
     Ok(progress.as_ref().map(PitchProgressPayload::from))
 }
@@ -42,7 +40,7 @@ pub(super) fn get_clip_pitch_data(
     clip_ids: Vec<String>,
 ) -> serde_json::Value {
     // 毒化恢复与本仓其余锁访问同一策略（见 commands.rs 的 export_pitch_to_midi）。
-    let timeline = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+    let timeline = state.timeline.lock_or_recover();
     let mut payloads = Vec::new();
     for clip_id in clip_ids {
         let Some(clip) = timeline.clips.iter().find(|clip| clip.id == clip_id) else {

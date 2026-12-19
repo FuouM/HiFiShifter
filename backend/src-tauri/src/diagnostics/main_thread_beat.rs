@@ -35,6 +35,7 @@
 //!
 //! 2026-12-05 那次**无法区分**前两种 —— 这正是本模块存在的理由。
 
+use hifishifter_kernel::sync::{MutexExt, RwLockExt};
 use std::cell::Cell;
 use std::io::{Read, Seek, SeekFrom};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -229,7 +230,7 @@ pub fn note_slow_command(name: &str, elapsed: Duration) {
         return;
     }
     {
-        let mut last = SLOW_REPORT.lock().unwrap_or_else(|e| e.into_inner());
+        let mut last = SLOW_REPORT.lock_or_recover();
         if let Some((previous, at)) = last.as_ref() {
             if previous == name && at.elapsed() < SLOW_REPORT_INTERVAL {
                 return;
@@ -264,13 +265,13 @@ pub fn enter_command(name: &str) {
         return;
     }
     {
-        let guard = CURRENT_COMMAND.read().unwrap_or_else(|e| e.into_inner());
+        let guard = CURRENT_COMMAND.read_or_recover();
         // 连续的同一条命令（30 Hz 的 get_playback_state）一次分配都不做。
         if guard.as_deref() == Some(name) {
             return;
         }
     }
-    let mut guard = CURRENT_COMMAND.write().unwrap_or_else(|e| e.into_inner());
+    let mut guard = CURRENT_COMMAND.write_or_recover();
     *guard = Some(name.to_owned());
     drop(guard);
     mark_stage(STAGE_COMMAND);
@@ -281,7 +282,7 @@ pub fn leave_command() {
     if !on_main_thread() {
         return;
     }
-    let mut guard = CURRENT_COMMAND.write().unwrap_or_else(|e| e.into_inner());
+    let mut guard = CURRENT_COMMAND.write_or_recover();
     if guard.is_some() {
         *guard = None;
     }
@@ -291,7 +292,7 @@ pub fn leave_command() {
 
 /// 当前命令名；没有命令在跑时返回 `idle`。
 pub fn current_command_name() -> String {
-    let guard = CURRENT_COMMAND.read().unwrap_or_else(|e| e.into_inner());
+    let guard = CURRENT_COMMAND.read_or_recover();
     guard.clone().unwrap_or_else(|| "idle".to_string())
 }
 
@@ -510,21 +511,14 @@ mod tests {
 
         // 【不要再把阻塞池上的命令写成主线程慢命令】async 命令的 guard_command 在
         // spawn_blocking 线程里跑；note_slow_command 必须先判 on_main_thread。
-        if let Some((_, at)) = SLOW_REPORT
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .take()
-        {
+        if let Some((_, at)) = SLOW_REPORT.lock_or_recover().take() {
             let _ = at;
         }
         std::thread::spawn(|| note_slow_command("from_a_worker", Duration::from_secs(60)))
             .join()
             .expect("worker thread");
         assert!(
-            SLOW_REPORT
-                .lock()
-                .unwrap_or_else(|error| error.into_inner())
-                .is_none(),
+            SLOW_REPORT.lock_or_recover().is_none(),
             "a blocking-pool command must not be reported as a main-thread slow command"
         );
     }

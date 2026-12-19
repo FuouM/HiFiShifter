@@ -301,6 +301,7 @@ pub mod kernel {
     pub use crate::time_stretch::{time_stretch_interleaved, StretchAlgorithm};
 }
 
+use hifishifter_kernel::sync::MutexExt;
 #[cfg(target_os = "macos")]
 use tauri::Emitter;
 use tauri::Manager;
@@ -516,9 +517,7 @@ pub fn run() {
             let dir = base.join("waveform_peaks_cache");
             {
                 let mut d = state
-                    .waveform_cache_dir
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner());
+                    .waveform_cache_dir.lock_or_recover();
                 *d = dir.clone();
             }
             let _ = hfspeaks_v2::ensure_cache_dir(&dir);
@@ -540,7 +539,7 @@ pub fn run() {
                 Ok(cfg_dir) => {
                     let recent = crate::config::load_recent(&cfg_dir);
                     {
-                        let mut p = state.project.lock().unwrap_or_else(|e| e.into_inner());
+                        let mut p = state.project.lock_or_recover();
                         p.recent = recent;
                     }
                     let _ = state.config_dir.set(cfg_dir);

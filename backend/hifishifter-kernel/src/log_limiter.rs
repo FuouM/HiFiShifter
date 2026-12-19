@@ -8,6 +8,7 @@
 //! app 侧的文件日志 / stderr tee 仍在 `backend/src-tauri/src/logging.rs` 里；
 //! 那个模块的 `emit_limited` 现在委托到这里，**两边共用同一个限流状态**。
 
+use crate::sync::MutexExt;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::sync::{Mutex, OnceLock};
@@ -94,7 +95,7 @@ pub fn emit_limited(
     }
 
     let decision = {
-        let mut map = rate_limiter().lock().unwrap_or_else(|e| e.into_inner());
+        let mut map = rate_limiter().lock_or_recover();
         let state = map.entry((file, line)).or_insert_with(|| RateLimitState {
             last_emit: None,
             suppressed: 0,
@@ -136,9 +137,7 @@ pub fn emit_limited_key(level: log::Level, key: &str, args: std::fmt::Arguments<
 
     let now = Instant::now();
     let decision = {
-        let mut map = dynamic_rate_limiter()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut map = dynamic_rate_limiter().lock_or_recover();
         if !map.contains_key(key) && map.len() >= DYNAMIC_KEY_CAPACITY {
             evict_stalest(&mut map);
         }
@@ -188,9 +187,7 @@ where
     }
     let now = Instant::now();
     let decision = {
-        let mut map = dynamic_rate_limiter()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut map = dynamic_rate_limiter().lock_or_recover();
         if !map.contains_key(key) && map.len() >= DYNAMIC_KEY_CAPACITY {
             evict_stalest(&mut map);
         }
@@ -268,7 +265,7 @@ where
         hasher.finish()
     };
     let changed = {
-        let mut map = on_change_state().lock().unwrap_or_else(|e| e.into_inner());
+        let mut map = on_change_state().lock_or_recover();
         record_change(&mut map, key, fingerprint)
     };
     if !changed {
@@ -315,7 +312,7 @@ pub fn emit_pass_summary(level: log::Level, key: &str, pairs: &[(&str, u64)]) ->
         hasher.finish()
     };
     let changed = {
-        let mut map = on_change_state().lock().unwrap_or_else(|e| e.into_inner());
+        let mut map = on_change_state().lock_or_recover();
         record_change(&mut map, key, fingerprint)
     };
     if !changed {

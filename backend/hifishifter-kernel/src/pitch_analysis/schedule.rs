@@ -4,6 +4,7 @@
 
 use super::analysis::build_pitch_job;
 use super::PitchOrigUpdatedEvent;
+use crate::sync::MutexExt;
 
 pub fn assemble_pitch_orig_from_cache(
     tl: &crate::state::TimelineState,
@@ -370,7 +371,7 @@ pub fn maybe_schedule_pitch_orig(
     let mut should_request_bg_render = false;
     let mut pending = false;
     {
-        let mut tl = timeline.lock().unwrap_or_else(|e| e.into_inner());
+        let mut tl = timeline.lock_or_recover();
 
         // 检查是否需要更新（compose_enabled、algo 等前置条件）
         let job = match build_pitch_job(&tl, root_track_id) {

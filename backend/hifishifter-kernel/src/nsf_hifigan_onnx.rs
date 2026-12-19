@@ -1,5 +1,6 @@
 //! NSF-HiFiGAN真实模型、mel分析与有界神经分块；HNSEP仍由独立模块整段处理。
 
+use crate::sync::MutexExt;
 use ndarray::Array2;
 use num_complex::Complex32;
 use ort::session::Session;
@@ -1492,10 +1493,7 @@ pub fn ensure_background_prewarm() {
             // （那会让渲染链整条跳过直到重启）。
             match crate::vocoder_ort_session::prewarm_verdict(res) {
                 Some(verdict) => {
-                    *PREWARM
-                        .get_or_init(|| Mutex::new(None))
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner()) = Some(verdict);
+                    *PREWARM.get_or_init(|| Mutex::new(None)).lock_or_recover() = Some(verdict);
                 }
                 None => PREWARM_STARTED.store(false, Ordering::Release),
             }
@@ -1504,10 +1502,7 @@ pub fn ensure_background_prewarm() {
 
 /// 已明确判定不可用时的错误信息（"尚未尝试"不算不可用）。
 fn confirmed_unavailable() -> Option<String> {
-    let guard = PREWARM
-        .get_or_init(|| Mutex::new(None))
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
+    let guard = PREWARM.get_or_init(|| Mutex::new(None)).lock_or_recover();
     match guard.as_ref() {
         Some(Err(e)) => Some(e.clone()),
         _ => None,

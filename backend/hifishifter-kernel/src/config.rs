@@ -1,4 +1,5 @@
 use crate::project::CustomScale;
+use crate::sync::{MutexExt, RwLockExt};
 use crate::time_stretch::UserStretchAlgorithm;
 use crate::vibrato::VibratoPreset;
 use std::fs;
@@ -1181,18 +1182,13 @@ fn channel_import_policy_cell() -> &'static std::sync::RwLock<ChannelImportPolic
 
 /// 读取当前生效的导入声道策略。
 pub fn channel_import_policy() -> ChannelImportPolicy {
-    channel_import_policy_cell()
-        .read()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone()
+    channel_import_policy_cell().read_or_recover().clone()
 }
 
 /// 同步导入声道策略的进程级生效值（入参先规范化）。
 pub fn set_channel_import_policy(policy: &ChannelImportPolicy) {
     let normalized = policy.normalized();
-    *channel_import_policy_cell()
-        .write()
-        .unwrap_or_else(|e| e.into_inner()) = normalized;
+    *channel_import_policy_cell().write_or_recover() = normalized;
 }
 
 /// take 音高包络里未识别帧填充策略的进程级生效值（默认 `bridge`）。
@@ -1211,9 +1207,7 @@ fn unvoiced_pitch_policy_cell() -> &'static std::sync::RwLock<crate::pitch_bridg
 
 /// 读取当前生效的未识别帧填充策略。
 pub fn unvoiced_pitch_policy() -> crate::pitch_bridge::UnvoicedFill {
-    *unvoiced_pitch_policy_cell()
-        .read()
-        .unwrap_or_else(|e| e.into_inner())
+    *unvoiced_pitch_policy_cell().read_or_recover()
 }
 
 /// 同步未识别帧填充策略的进程级生效值（**宽松解析**，非法值回退默认）。
@@ -1221,9 +1215,8 @@ pub fn unvoiced_pitch_policy() -> crate::pitch_bridge::UnvoicedFill {
 /// 【为什么不做去重、不做校验失败上报】它是一次纯赋值，代价为零；而"配置里写了
 /// `dry`、导出却按 `bridge` 跑"这类不一致没有任何别的信号能暴露出来。
 pub fn set_unvoiced_pitch_policy(value: &str) {
-    *unvoiced_pitch_policy_cell()
-        .write()
-        .unwrap_or_else(|e| e.into_inner()) = crate::pitch_bridge::UnvoicedFill::from_name(value);
+    *unvoiced_pitch_policy_cell().write_or_recover() =
+        crate::pitch_bridge::UnvoicedFill::from_name(value);
 }
 
 /// 测试专用：串行化所有会改写**进程级设置**的测试。
@@ -1237,7 +1230,7 @@ pub fn set_unvoiced_pitch_policy(value: &str) {
 /// 它就是一把锁，留在发布构建里也只是几十字节的静态量，不值得为它开一条条件编译。
 pub fn channel_policy_test_guard() -> std::sync::MutexGuard<'static, ()> {
     static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    LOCK.lock().unwrap_or_else(|e| e.into_inner())
+    LOCK.lock_or_recover()
 }
 
 fn default_ort_ep() -> String {
@@ -3716,9 +3709,7 @@ fn acquire_config_file_lock(config_dir: &Path) -> Option<std::fs::File> {
 /// load 与 save 之间。进程内 Mutex 仍在外层 —— 同进程的并发写不必每个都开
 /// 一个文件句柄。
 fn update_config(config_dir: &Path, update: impl FnOnce(&mut AppConfig)) {
-    let _guard = CONFIG_WRITE
-        .lock()
-        .unwrap_or_else(|poison| poison.into_inner());
+    let _guard = CONFIG_WRITE.lock_or_recover();
     let _cross_process = acquire_config_file_lock(config_dir);
     let mut cfg = load_config(config_dir);
     update(&mut cfg);

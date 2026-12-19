@@ -63,6 +63,7 @@ static EMITTED_MAX_BITS: OnceLock<std::sync::atomic::AtomicU64> = OnceLock::new(
 /// 事件永远发不出去。
 const NEG_INFINITY_BITS: u64 = 0xFFF0_0000_0000_0000;
 
+use crate::sync::MutexExt;
 use std::cell::Cell;
 use std::sync::{Mutex, OnceLock};
 
@@ -192,7 +193,7 @@ fn gate_monotonic(raw: f64) -> Option<f64> {
 
 /// 设置/清除进度回调。每轮渲染 pass 启动时注册，收尾时清除。
 pub fn set_callback(cb: Option<ProgressCallback>) {
-    *callback_slot().lock().unwrap_or_else(|e| e.into_inner()) = cb;
+    *callback_slot().lock_or_recover() = cb;
 }
 
 /// 开始新一轮 pass：记录 clip 总数、把已完成计数与单调高水位一并归零。
@@ -262,7 +263,7 @@ fn emit_clip_local(clip_local: f64) -> Option<f64> {
     // 回调不存在时**不记账**：闸门的高水位属于"已发给前端的进度"，没有前端可发
     // 时推进它只会让本轮首次真实上报被误拦。
     let slot = CALLBACK.get()?;
-    let guard = slot.lock().unwrap_or_else(|e| e.into_inner());
+    let guard = slot.lock_or_recover();
     let cb = guard.as_ref()?;
 
     let total = total_slot().load(std::sync::atomic::Ordering::Relaxed);
@@ -304,7 +305,7 @@ mod tests {
 
     #[test]
     fn clip_progress_is_fraction_of_total() {
-        let _guard = GLOBAL_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = GLOBAL_LOCK.lock_or_recover();
         reset_for_test(4);
 
         assert_eq!(current_fraction(), 0.0);
@@ -319,7 +320,7 @@ mod tests {
 
     #[test]
     fn local_progress_combines_done_and_local() {
-        let _guard = GLOBAL_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = GLOBAL_LOCK.lock_or_recover();
         reset_for_test(5);
 
         let seen = collect_progress();
@@ -336,7 +337,7 @@ mod tests {
 
     #[test]
     fn local_progress_clamps_out_of_range_input() {
-        let _guard = GLOBAL_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = GLOBAL_LOCK.lock_or_recover();
         reset_for_test(2);
 
         let seen = collect_progress();
@@ -350,7 +351,7 @@ mod tests {
 
     #[test]
     fn without_callback_report_is_noop_and_zero_total_is_safe() {
-        let _guard = GLOBAL_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = GLOBAL_LOCK.lock_or_recover();
         reset_for_test(0);
 
         // total=0：不 panic，进度恒为 0。
@@ -405,7 +406,7 @@ mod tests {
     ///（0%→50%→100%，再 50%→100%）。
     #[test]
     fn stereo_channels_yield_one_monotonic_sweep() {
-        let _guard = GLOBAL_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = GLOBAL_LOCK.lock_or_recover();
         reset_for_test(1);
 
         let seen = collect_progress();
@@ -446,7 +447,7 @@ mod tests {
     /// 等效单声道的行为必须与旧实现逐值一致（零回归）。
     #[test]
     fn mono_clip_matches_legacy_report_path() {
-        let _guard = GLOBAL_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = GLOBAL_LOCK.lock_or_recover();
         reset_for_test(1);
 
         let seen = collect_progress();
@@ -462,7 +463,7 @@ mod tests {
     /// 守卫是栈式的：内层退出后外层单元恢复，嵌套不会串味。
     #[test]
     fn unit_guard_restores_previous_scope() {
-        let _guard = GLOBAL_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = GLOBAL_LOCK.lock_or_recover();
         reset_for_test(1);
 
         let seen = collect_progress();
@@ -486,7 +487,7 @@ mod tests {
     /// 单调闸门：同轮内的回落值被丢弃，新 pass 允许重新起始。
     #[test]
     fn monotonic_gate_drops_rollback_and_resets_per_pass() {
-        let _guard = GLOBAL_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = GLOBAL_LOCK.lock_or_recover();
         reset_for_test(1);
 
         let seen = collect_progress();
@@ -511,7 +512,7 @@ mod tests {
     /// 正是本次要修的症状。两种坏结果都靠"入口直接丢弃"避免。
     #[test]
     fn non_finite_progress_is_dropped_without_poisoning_the_gate() {
-        let _guard = GLOBAL_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = GLOBAL_LOCK.lock_or_recover();
         reset_for_test(1);
 
         let seen = collect_progress();
@@ -531,7 +532,7 @@ mod tests {
     /// 无回调时不推进高水位：本轮首次真实上报不能被误拦。
     #[test]
     fn reports_without_callback_do_not_advance_the_gate() {
-        let _guard = GLOBAL_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = GLOBAL_LOCK.lock_or_recover();
         reset_for_test(1);
 
         set_callback(None);

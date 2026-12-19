@@ -9,6 +9,7 @@ use hifishifter_kernel::pitch_analysis::syllable::{
 use hifishifter_kernel::pitch_analysis::{
     set_syllable_analysis_progress, SyllableAnalysisProgress,
 };
+use hifishifter_kernel::sync::MutexExt;
 use serde::Serialize;
 use tauri::State;
 use tauri::{Emitter, Manager};
@@ -129,11 +130,7 @@ pub(super) fn get_clip_syllable_spans(
     state: State<'_, AppState>,
     clip_id: String,
 ) -> Result<ClipSyllableAnalysisPayload, String> {
-    let tl = state
-        .timeline
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone();
+    let tl = state.timeline.lock_or_recover().clone();
     let clip = tl
         .clips
         .iter()
@@ -208,7 +205,7 @@ fn analyze_clip_syllables_inner(
     clip_id: String,
 ) -> Result<ClipSyllableAnalysisPayload, String> {
     let (tl_snapshot, clip) = {
-        let guard = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+        let guard = state.timeline.lock_or_recover();
         let clip = guard
             .clips
             .iter()
@@ -352,7 +349,7 @@ fn analyze_clip_syllables_inner(
         })
     };
     let result = {
-        let mut guard = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+        let mut guard = state.timeline.lock_or_recover();
         commit_analysis_metadata(
             &mut guard, &clip.id, &take.id, &digest, fp, window, analysis,
         )

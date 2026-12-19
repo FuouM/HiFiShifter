@@ -13,6 +13,7 @@
 //! 的 clip）。在插件里凭空造一个本地片段，下一次宿主同步就会把它抹掉 —— 那不是
 //! 未实现，是做不到。写进参数曲线则完全属于插件自己的权威范围。
 
+use crate::sync::MutexExt;
 use std::collections::VecDeque;
 use std::sync::Mutex;
 
@@ -48,10 +49,7 @@ pub trait MidiImportHost: ParamHost {
 
 /// 读取剪贴板 MIDI 载荷（不消费；导入命令完成后再 take 掉）。
 pub fn peek_clipboard_midi(host: &impl MidiImportHost, guid: &str) -> Option<Vec<u8>> {
-    let cache = host
-        .clipboard_midi()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
+    let cache = host.clipboard_midi().lock_or_recover();
     cache
         .iter()
         .find(|(key, _)| key == guid)
@@ -60,10 +58,7 @@ pub fn peek_clipboard_midi(host: &impl MidiImportHost, guid: &str) -> Option<Vec
 
 /// 移除剪贴板 MIDI 载荷（导入完成后一次性消费）。
 pub fn take_clipboard_midi(host: &impl MidiImportHost, guid: &str) {
-    let mut cache = host
-        .clipboard_midi()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
+    let mut cache = host.clipboard_midi().lock_or_recover();
     if let Some(pos) = cache.iter().position(|(key, _)| key == guid) {
         cache.remove(pos);
     }
@@ -75,10 +70,7 @@ pub fn take_clipboard_midi(host: &impl MidiImportHost, guid: &str) {
 /// 但那只是任意顺序：缓存溢出时可能把**刚插入**的条目自己挤掉，后续
 /// `import_midi_*` 立刻报 `midi_clipboard_guid_not_found`。
 pub fn put_clipboard_midi(host: &impl MidiImportHost, guid: String, bytes: Vec<u8>) {
-    let mut cache = host
-        .clipboard_midi()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
+    let mut cache = host.clipboard_midi().lock_or_recover();
     if let Some(pos) = cache.iter().position(|(key, _)| *key == guid) {
         cache.remove(pos);
     }
@@ -325,7 +317,7 @@ pub fn import_midi_to_pitch(
     // 本命令是同步命令（主线程），持锁解析会在阻塞主线程的同时冻结
     // 所有其他命令与 UI 轮询。
     let (project_bpm, playhead_sec, frame_period_ms_raw) = {
-        let tl = host.timeline().lock().unwrap_or_else(|e| e.into_inner());
+        let tl = host.timeline().lock_or_recover();
         (tl.bpm, tl.playhead_sec, tl.frame_period_ms().max(0.1))
     };
 
@@ -343,7 +335,7 @@ pub fn import_midi_to_pitch(
         }
     };
 
-    let mut tl = host.timeline().lock().unwrap_or_else(|e| e.into_inner());
+    let mut tl = host.timeline().lock_or_recover();
 
     let initial_bpm = parse_result.initial_bpm;
 
@@ -636,11 +628,7 @@ pub fn import_midi_to_pitch(
                     }
                     None => {
                         // 权威在半路消失（文档已销毁）：至少让界面看到这次导入。
-                        let snapshot = host
-                            .timeline()
-                            .lock()
-                            .unwrap_or_else(|e| e.into_inner())
-                            .clone();
+                        let snapshot = host.timeline().lock_or_recover().clone();
                         host.publish_timeline(snapshot);
                     }
                 }

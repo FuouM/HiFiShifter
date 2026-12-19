@@ -2,6 +2,7 @@
 // 具体实现仍在 commands/core.rs。
 use super::*;
 use crate::state::AppState;
+use hifishifter_kernel::sync::MutexExt;
 use tauri::State;
 
 #[tauri::command(rename_all = "camelCase")]
@@ -123,11 +124,7 @@ pub fn set_transport(
                 // 会把 timeline.playhead_sec 写到中间态上。
                 // 经 state.inner() 取锁：guard 借用原始 'r 生命周期而非局部 State 包装，
                 // 否则随后按值传入内部函数会触发 E0505。
-                let _transport_order = state
-                    .inner()
-                    .transport_lock
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner());
+                let _transport_order = state.inner().transport_lock.lock_or_recover();
                 core::set_transport(state, playhead_sec, bpm)
             },
         )

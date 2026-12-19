@@ -81,6 +81,7 @@ pub mod model_paths;
 pub mod model_store;
 pub mod param_blocks;
 pub mod rt_retirement;
+pub mod sync;
 pub mod ui_settings_apply;
 pub mod util;
 
@@ -296,15 +297,14 @@ pub mod metronome;
 // 而那正是"环境变量没生效"类偶发失败的成因。
 #[cfg(test)]
 pub(crate) mod test_env {
+    use crate::sync::MutexExt;
     use std::sync::{Mutex, MutexGuard};
 
     static ENV_LOCK: Mutex<()> = Mutex::new(());
 
     /// 取锁（中毒按既有 `lock_or_recover` 纪律恢复，不 panic）。
     pub(crate) fn guard() -> MutexGuard<'static, ()> {
-        ENV_LOCK
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        ENV_LOCK.lock_or_recover()
     }
 }
 

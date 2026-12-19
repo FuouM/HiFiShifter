@@ -2,6 +2,7 @@
 // 具体实现仍在 commands/timeline.rs。
 use super::*;
 use crate::state::AppState;
+use hifishifter_kernel::sync::MutexExt;
 use tauri::{Manager, State};
 
 #[tauri::command(rename_all = "camelCase")]
@@ -101,7 +102,7 @@ pub async fn add_track_tree(
      */
     tauri::async_runtime::spawn_blocking(move || {
         let state: State<'_, AppState> = app.state();
-        let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+        let mut tl = state.timeline.lock_or_recover();
         state.checkpoint_timeline(&tl, crate::state::HistoryOp::AddTrack);
         let created_track_ids = tl.add_track_tree(&nodes, insert_index);
         state.audio_engine.update_timeline(tl.clone());
@@ -947,7 +948,7 @@ pub fn group_clips(
             "group_clips",
             common::timeline_error_payload("panic in command: group_clips"),
             || {
-                let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+                let mut tl = state.timeline.lock_or_recover();
                 // 【先判后打点】不足两片（或全都已在同一组）时 `group_clips` 什么
                 // 都不改，而 `checkpoint_timeline` 已经往撤销栈里塞了一步 —— 用户
                 // 多按几次「编组」就要多按几次撤销才能回到上一步。判据与内核的
@@ -988,7 +989,7 @@ pub fn ungroup_clips(
             "ungroup_clips",
             common::timeline_error_payload("panic in command: ungroup_clips"),
             || {
-                let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+                let mut tl = state.timeline.lock_or_recover();
                 // 【先判后打点】所选片段一个都不在组里时，`ungroup_clips` 是空操作。
                 let any_grouped = clip_ids.iter().any(|id| {
                     tl.clips
@@ -1023,7 +1024,7 @@ pub fn toggle_group_disabled(
             "toggle_group_disabled",
             common::timeline_error_payload("panic in command: toggle_group_disabled"),
             || {
-                let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+                let mut tl = state.timeline.lock_or_recover();
                 state.checkpoint_timeline(&tl, crate::state::HistoryOp::ToggleGroupDisabled);
                 tl.toggle_group_disabled(&group_id);
                 let payload = state.timeline_payload(&tl);

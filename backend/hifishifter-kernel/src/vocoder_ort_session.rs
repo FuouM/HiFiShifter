@@ -22,6 +22,7 @@
 //! ~7.7x faster than CPU with bit-comparable output.  See
 //! `docs/hifigan-gpu-acceleration.md` for the full measurement table.
 
+use crate::sync::MutexExt;
 use ort::session::builder::GraphOptimizationLevel;
 use ort::session::Session;
 use serde::Serialize;
@@ -226,10 +227,7 @@ fn dml_disable_state() -> &'static Mutex<DmlDisableState> {
 
 #[cfg(target_os = "windows")]
 fn directml_disabled(device: Option<i32>) -> bool {
-    dml_disable_state()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .is_disabled(device)
+    dml_disable_state().lock_or_recover().is_disabled(device)
 }
 
 /// 把某台设备（`None` = 无法确定设备，即全部）标记为不可用。
@@ -240,10 +238,7 @@ fn directml_disabled(device: Option<i32>) -> bool {
 /// 渲染随即在 CPU 上继续推进。
 #[cfg(target_os = "windows")]
 pub(crate) fn disable_directml(device: Option<i32>, reason: &str) {
-    let newly = dml_disable_state()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .disable(device);
+    let newly = dml_disable_state().lock_or_recover().disable(device);
     if newly {
         let device_desc = describe_dml_device(device);
         log::error!(
@@ -270,10 +265,7 @@ pub(crate) fn disable_directml(device: Option<i32>, reason: &str) {
 pub(crate) fn enable_directml(device: Option<i32>) {
     #[cfg(target_os = "windows")]
     {
-        let was = dml_disable_state()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .enable(device);
+        let was = dml_disable_state().lock_or_recover().enable(device);
         if was {
             let device_desc = describe_dml_device(device);
             log::warn!(
@@ -435,8 +427,7 @@ pub fn async_session_prewarm_enabled() -> bool {
 pub fn set_runtime_ep_override(ep: Option<String>) {
     let mut guard = RUNTIME_EP_OVERRIDE
         .get_or_init(|| Mutex::new(None))
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
+        .lock_or_recover();
     if guard.as_deref() != ep.as_deref() {
         EP_SETTINGS_GENERATION.fetch_add(1, Ordering::AcqRel);
         *guard = ep;
@@ -447,8 +438,7 @@ pub fn set_runtime_ep_override(ep: Option<String>) {
 pub fn set_runtime_dml_device_id(device_id: Option<i32>) {
     let mut guard = RUNTIME_DML_DEVICE_ID
         .get_or_init(|| Mutex::new(None))
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
+        .lock_or_recover();
     if *guard != device_id {
         EP_SETTINGS_GENERATION.fetch_add(1, Ordering::AcqRel);
         *guard = device_id;
@@ -2527,9 +2517,7 @@ mod tests {
     static LEASE_SERIAL: Mutex<()> = Mutex::new(());
 
     fn serial() -> std::sync::MutexGuard<'static, ()> {
-        LEASE_SERIAL
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        LEASE_SERIAL.lock_or_recover()
     }
 
     /// 每个租约用例的收尾：无论成败（panic 也走 Drop），把进程级租约与测试时钟

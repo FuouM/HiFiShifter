@@ -24,6 +24,7 @@
 //! 模型缺失、加载失败或推理失败时返回错误，由调用方显式回退到既有 VAD。绝不能
 //! 静默返回空区间，否则前端会误以为“没有音符”并把整个 Clip 当成一个块。
 
+use crate::sync::MutexExt;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -274,7 +275,7 @@ mod ort_impl {
 
     fn sessions_for(dir: &Path) -> Result<(), String> {
         let slot = SESSIONS.get_or_init(|| Mutex::new(None));
-        let mut guard = slot.lock().unwrap_or_else(|error| error.into_inner());
+        let mut guard = slot.lock_or_recover();
         if guard
             .as_ref()
             .is_some_and(|(cached_dir, _)| cached_dir == dir)
@@ -294,7 +295,7 @@ mod ort_impl {
         let slot = SESSIONS
             .get()
             .ok_or("GAME model sessions are not initialized")?;
-        let mut guard = slot.lock().unwrap_or_else(|error| error.into_inner());
+        let mut guard = slot.lock_or_recover();
         let (_, sessions) = guard.as_mut().ok_or("GAME model sessions are not loaded")?;
         f(sessions)
     }
@@ -750,8 +751,7 @@ pub fn analyze_source_file(
     let key = GameSourceKey::read(source_path, model_dir, inference)?;
     CACHE
         .get_or_init(|| std::sync::Mutex::new(GameSourceCache::default()))
-        .lock()
-        .unwrap_or_else(|error| error.into_inner())
+        .lock_or_recover()
         .get_or_compute(key, || {
             analyze_source_file_uncached(source_path, model_dir, inference)
         })
@@ -951,8 +951,7 @@ pub fn analyze_source_windows(
     let model_stamps = game_model_stamps(model_dir)?;
     let mut cache = GAME_WINDOW_CACHE
         .get_or_init(|| std::sync::Mutex::new(GameWindowCache::default()))
-        .lock()
-        .unwrap_or_else(|error| error.into_inner());
+        .lock_or_recover();
     let mut collected: Vec<GameNoteEvent> = Vec::new();
     for (index, (lo, hi, _members)) in ranges.iter().enumerate() {
         if cancelled() {
@@ -987,11 +986,7 @@ pub fn analyze_source_windows(
             key.start_ms,
             key.end_ms
         );
-        if game_unproducible()
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .contains(&failure_key)
-        {
+        if game_unproducible().lock_or_recover().contains(&failure_key) {
             return Err(format!(
                 "GAME analysis is known to be impossible for this content ({failure_key})"
             ));
@@ -1000,26 +995,19 @@ pub fn analyze_source_windows(
             Ok(events) => events,
             Err(error) => {
                 let failures = {
-                    let mut table = game_failures()
-                        .lock()
-                        .unwrap_or_else(|error| error.into_inner());
+                    let mut table = game_failures().lock_or_recover();
                     let entry = table.entry(failure_key.clone()).or_insert(0);
                     *entry += 1;
                     *entry
                 };
                 if failures >= 2 {
-                    game_unproducible()
-                        .lock()
-                        .unwrap_or_else(|error| error.into_inner())
-                        .insert(failure_key);
+                    game_unproducible().lock_or_recover().insert(failure_key);
                 }
                 return Err(error);
             }
         };
         {
-            let mut table = game_failures()
-                .lock()
-                .unwrap_or_else(|error| error.into_inner());
+            let mut table = game_failures().lock_or_recover();
             table.remove(&failure_key);
         }
         cache.insert(key, events.clone());

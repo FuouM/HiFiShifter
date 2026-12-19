@@ -8,6 +8,7 @@
 //! 本模块是全工程**唯一**定义"L/R 是否一致"语义的地方；调用方只消费
 //! [`ChannelVerdict`]，不得在别处复刻比较逻辑。
 
+use crate::sync::RwLockExt;
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{OnceLock, RwLock};
@@ -401,15 +402,11 @@ fn verdict_cache() -> &'static RwLock<HashMap<VerdictKey, VerdictDetail>> {
 }
 
 pub fn verdict_cache_get(key: &VerdictKey) -> Option<VerdictDetail> {
-    verdict_cache()
-        .read()
-        .unwrap_or_else(|e| e.into_inner())
-        .get(key)
-        .copied()
+    verdict_cache().read_or_recover().get(key).copied()
 }
 
 pub fn verdict_cache_put(key: VerdictKey, detail: VerdictDetail) {
-    let mut cache = verdict_cache().write().unwrap_or_else(|e| e.into_inner());
+    let mut cache = verdict_cache().write_or_recover();
     if cache.len() >= VERDICT_CACHE_CAPACITY && !cache.contains_key(&key) {
         cache.clear();
     }
@@ -418,10 +415,7 @@ pub fn verdict_cache_put(key: VerdictKey, detail: VerdictDetail) {
 
 #[cfg(test)]
 pub fn verdict_cache_clear() {
-    verdict_cache()
-        .write()
-        .unwrap_or_else(|e| e.into_inner())
-        .clear();
+    verdict_cache().write_or_recover().clear();
 }
 
 /// 测试专用：串行化所有触碰全局判定缓存的测试。
@@ -432,10 +426,10 @@ pub fn verdict_cache_clear() {
 /// 解码类测试。
 #[cfg(test)]
 fn verdict_cache_test_lock() -> std::sync::MutexGuard<'static, ()> {
+    use crate::sync::MutexExt;
     static LOCK: std::sync::OnceLock<std::sync::Mutex<()>> = std::sync::OnceLock::new();
     LOCK.get_or_init(|| std::sync::Mutex::new(()))
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
+        .lock_or_recover()
 }
 
 // ─── 媒体文件判定（抽样解码） ────────────────────────────────────────────────

@@ -1,4 +1,5 @@
 //! Validate on an isolated timeline, then commit with compare-and-swap under the live timeline lock.
+use hifishifter_kernel::sync::MutexExt;
 use hifishifter_kernel::{
     editor::{params, ParamHost},
     state::*,
@@ -125,7 +126,7 @@ impl Draft {
     }
 }
 fn lock(draft: &Draft) -> std::sync::MutexGuard<'_, TimelineState> {
-    draft.timeline.lock().unwrap_or_else(|e| e.into_inner())
+    draft.timeline.lock_or_recover()
 }
 fn track(tl: &TimelineState, id: &str) -> Result<()> {
     if tl.tracks.iter().any(|t| t.id == id) {

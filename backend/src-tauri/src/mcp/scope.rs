@@ -7,6 +7,7 @@
 use super::draft::Failure;
 use crate::state::AppState;
 use hifishifter_kernel::state::TimelineState;
+use hifishifter_kernel::sync::MutexExt;
 use hifishifter_mcp::{EditScope, Operation};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashSet};
@@ -50,7 +51,7 @@ pub(super) fn compute_scope_revisions(
         "tempo_map": tl.tempo_map,
         "stretch_algo": runtime.effective_algorithm(),
         "mel_stretch": runtime.effective_hifigan_mel_stretch(),
-        "base_scale": state.project.lock().unwrap_or_else(|e| e.into_inner()).base_scale,
+        "base_scale": state.project.lock_or_recover().base_scale,
     });
     let tempo_hash = blake3::hash(tempo_payload.to_string().as_bytes());
     let tempo_revision = format!("tempo:{}", &tempo_hash.to_hex()[..16]);

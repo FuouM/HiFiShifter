@@ -9,6 +9,7 @@ use crate::time_stretch::{
     update_project_stretch_overrides, update_runtime_stretch_settings, UserStretchAlgorithm,
 };
 use chrono::Local;
+use hifishifter_kernel::sync::MutexExt;
 use hifishifter_kernel::unicode_path::normalize_relative_path;
 use std::fs;
 use std::io::Write;
@@ -193,7 +194,7 @@ fn is_zip_path(path: &Path) -> bool {
 }
 
 fn save_recent_projects(state: &AppState) {
-    let p = state.project.lock().unwrap_or_else(|e| e.into_inner());
+    let p = state.project.lock_or_recover();
     if let Some(dir) = state.config_dir.get() {
         crate::config::save_recent(dir, &p.recent);
     }
@@ -219,7 +220,7 @@ fn load_ui_stretch_defaults(state: &AppState) -> (UserStretchAlgorithm, bool) {
 
 fn sync_runtime_stretch_settings(state: &AppState) {
     let (default_algorithm, default_hifigan_mel_stretch) = load_ui_stretch_defaults(state);
-    let project = state.project.lock().unwrap_or_else(|e| e.into_inner());
+    let project = state.project.lock_or_recover();
     update_runtime_stretch_settings(
         default_algorithm,
         default_hifigan_mel_stretch,
@@ -315,7 +316,7 @@ fn resolve_documents_dir(state: &AppState) -> Option<PathBuf> {
 }
 
 pub(crate) fn resolve_project_folder_for_backup(state: &AppState) -> PathBuf {
-    let project = state.project.lock().unwrap_or_else(|e| e.into_inner());
+    let project = state.project.lock_or_recover();
     if let Some(path) = project.path.as_deref() {
         let p = PathBuf::from(path);
         if let Some(parent) = p.parent() {
@@ -326,7 +327,7 @@ pub(crate) fn resolve_project_folder_for_backup(state: &AppState) -> PathBuf {
 }
 
 pub(crate) fn resolve_project_name_for_backup(state: &AppState) -> String {
-    let project = state.project.lock().unwrap_or_else(|e| e.into_inner());
+    let project = state.project.lock_or_recover();
 
     if let Some(path) = project.path.as_deref() {
         let stem = Path::new(path)
@@ -520,11 +521,7 @@ pub(crate) fn build_project_file_snapshot(
     project_path: &Path,
     project_name: &str,
 ) -> ProjectFile {
-    let mut tl = state
-        .timeline
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone();
+    let mut tl = state.timeline.lock_or_recover().clone();
     tl.project_sec = latest_clip_end_sec(&tl).max(4.0).ceil();
 
     let (
@@ -540,7 +537,7 @@ pub(crate) fn build_project_file_snapshot(
         hifigan_mel_stretch_override,
         save_undo_history,
     ) = {
-        let p = state.project.lock().unwrap_or_else(|e| e.into_inner());
+        let p = state.project.lock_or_recover();
         (
             normalize_scale_key(&p.base_scale),
             p.use_custom_scale,
@@ -654,7 +651,7 @@ fn save_project_archive_to_zip_inner(
     let mut pf = build_project_file_snapshot(state, &archive_project_virtual_path, &project_name);
 
     let current_project_dir = {
-        let p = state.project.lock().unwrap_or_else(|e| e.into_inner());
+        let p = state.project.lock_or_recover();
         p.path
             .as_deref()
             .map(PathBuf::from)
@@ -932,7 +929,7 @@ fn adopt_unsaved_media(state: &AppState, project_path: &Path) {
 
     let mut rewritten = 0usize;
     {
-        let mut timeline = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+        let mut timeline = state.timeline.lock_or_recover();
         for clip in &mut timeline.clips {
             for take in &mut clip.takes {
                 let Some(source_path) = take.source_path.clone() else {
@@ -987,7 +984,7 @@ pub(crate) fn save_project_to_path_inner(
     // 一轮（再存一次即清），也不能误清。
     let saved_timeline_version = state.timeline_version.load(Ordering::Acquire);
     let saved_content_fingerprint = {
-        let p = state.project.lock().unwrap_or_else(|e| e.into_inner());
+        let p = state.project.lock_or_recover();
         crate::link_bridge::project_content_fingerprint(&p)
     };
     let pf = build_project_file_snapshot(state, &path, &name);
@@ -1018,7 +1015,7 @@ pub(crate) fn save_project_to_path_inner(
     }
 
     {
-        let mut p = state.project.lock().unwrap_or_else(|e| e.into_inner());
+        let mut p = state.project.lock_or_recover();
         p.name = name;
         p.path = Some(project_path.clone());
         // 【清脏的前提是快照仍然是最新内容】见上方的基线说明：代次或内容指纹
@@ -1129,7 +1126,7 @@ pub(super) fn new_project(
     // "切换工程内存不释放"的主因。此调用同时递增分析代次，让在途线程放弃。
     crate::commands::pitch_cache::clear_pitch_analysis_caches();
     {
-        let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+        let mut tl = state.timeline.lock_or_recover();
         // 旧工程的整 clip 渲染缓存也必须失效：`new_project` 此前完全不清理，
         // 而 `open_project` 只对本工程（新）的 clip id 做失效，方向是反的 ——
         // 旧 clip_id 再不会收到失效请求，其渲染 PCM 只能等 LRU 压力才逐出。
@@ -1144,7 +1141,7 @@ pub(super) fn new_project(
     }
     state.clear_history();
     {
-        let mut p = state.project.lock().unwrap_or_else(|e| e.into_inner());
+        let mut p = state.project.lock_or_recover();
         p.name = "Untitled".to_string();
         p.path = None;
         p.dirty = false;
@@ -1164,7 +1161,7 @@ pub(super) fn new_project(
     state.reset_notebook_assets();
     sync_runtime_stretch_settings(state.inner());
     {
-        let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+        let mut tl = state.timeline.lock_or_recover();
         tl.project_scale_notes = base_scale_notes("C");
         state.audio_engine.update_timeline(tl.clone());
     }
@@ -1271,14 +1268,14 @@ pub(super) fn open_project(
     // `pf.timeline` 的 clip。这些缓存按 clip_id 索引且只在收到失效请求时移除；
     // 失效新工程的 id 是空操作（新 clip 尚未渲染），旧 id 则永远收不到请求。
     {
-        let old_timeline = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+        let old_timeline = state.timeline.lock_or_recover();
         for clip in &old_timeline.clips {
             switch_safety_invalidate_clip_caches(&clip.id);
         }
     }
 
     {
-        let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+        let mut tl = state.timeline.lock_or_recover();
         *tl = pf.timeline.clone();
         // 归一化轨道顺序（历史工程文件的 order 字段可能陈旧/冲突：
         // Vec 顺序 == 显示顺序的单一事实来源，加载即自愈）。
@@ -1315,8 +1312,7 @@ pub(super) fn open_project(
     // Tempo Map 存在时，工程基准拍号同步为 0 位置点的拍号（分子/分母）。
     let tempo_map_initial_signature = state
         .timeline
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
+        .lock_or_recover()
         .tempo_map
         .as_ref()
         .and_then(|points| points.first())
@@ -1329,7 +1325,7 @@ pub(super) fn open_project(
     // 撤销会把未折叠的 take 写回时间线。
     let _ = crate::commands::undo_history_file::load_undo_history(state.inner(), &path, pf.version);
     {
-        let mut p = state.project.lock().unwrap_or_else(|e| e.into_inner());
+        let mut p = state.project.lock_or_recover();
         p.name = project_name_from_path(&path);
         p.path = Some(project_path.clone());
         p.dirty = false;
@@ -1371,8 +1367,8 @@ pub(super) fn open_project(
     // （早期撤销路径不回写工程记录，保存的文件可能带有不一致的 base_scale）：
     // 初始点即工程基准记录，加载后以它为准同步工程记录（含 BPM/拍号/音阶）。
     {
-        let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
-        let mut p = state.project.lock().unwrap_or_else(|e| e.into_inner());
+        let mut tl = state.timeline.lock_or_recover();
+        let mut p = state.project.lock_or_recover();
         state.sync_project_record_from_tempo_map(&mut tl, &mut p);
     }
     sync_runtime_stretch_settings(state.inner());
@@ -1408,11 +1404,11 @@ pub(super) fn save_project(
     notes_markdown: Option<String>,
 ) -> serde_json::Value {
     if let Some(notes_markdown) = notes_markdown {
-        let mut p = state.project.lock().unwrap_or_else(|e| e.into_inner());
+        let mut p = state.project.lock_or_recover();
         p.notes_markdown = notes_markdown;
     }
     let existing_path = {
-        let p = state.project.lock().unwrap_or_else(|e| e.into_inner());
+        let p = state.project.lock_or_recover();
         p.path.clone()
     };
     if let Some(path) = existing_path {
@@ -1546,7 +1542,7 @@ pub(super) fn list_projects(
         }
     };
     let current = {
-        let p = state.project.lock().unwrap_or_else(|e| e.into_inner());
+        let p = state.project.lock_or_recover();
         p.path.clone()
     };
     let projects = project_library_entries(&dir, current.as_deref());
@@ -1558,7 +1554,7 @@ pub(super) fn list_projects(
 }
 
 fn default_project_save_name(state: &AppState) -> String {
-    let p = state.project.lock().unwrap_or_else(|e| e.into_inner());
+    let p = state.project.lock_or_recover();
     if p.name.trim().is_empty() {
         "Untitled".to_string()
     } else {
@@ -1642,7 +1638,7 @@ pub(super) fn save_project_as(
     notes_markdown: Option<String>,
 ) -> serde_json::Value {
     if let Some(notes_markdown) = notes_markdown {
-        let mut p = state.project.lock().unwrap_or_else(|e| e.into_inner());
+        let mut p = state.project.lock_or_recover();
         p.notes_markdown = notes_markdown;
     }
     let default_name = default_project_save_name(state.inner());
@@ -1705,7 +1701,7 @@ pub(super) fn save_project_to_path(
     format: Option<String>,
 ) -> serde_json::Value {
     if let Some(notes_markdown) = notes_markdown {
-        let mut p = state.project.lock().unwrap_or_else(|e| e.into_inner());
+        let mut p = state.project.lock_or_recover();
         p.notes_markdown = notes_markdown;
     }
     let requested_format = match format.as_deref() {
@@ -1800,7 +1796,7 @@ pub(super) fn set_project_base_scale(
 ) -> serde_json::Value {
     let normalized = normalize_scale_key(&base_scale);
     let (name, changed, was_clean) = {
-        let mut p = state.project.lock().unwrap_or_else(|e| e.into_inner());
+        let mut p = state.project.lock_or_recover();
         if p.base_scale == normalized && !p.use_custom_scale {
             return serde_json::json!({ "ok": true, "base_scale": p.base_scale });
         }
@@ -1822,7 +1818,7 @@ pub(super) fn set_project_base_scale(
     }
 
     {
-        let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+        let mut tl = state.timeline.lock_or_recover();
         // 工程音阶变化会同步到 Tempo Map 初始点：先打撤销快照，
         // 否则该 Tempo Map 变化无法撤销（与 set_timeline_tempo_map 的
         // “工程影响性变化先 checkpoint”约定一致）。
@@ -1861,7 +1857,7 @@ pub(super) fn set_project_custom_scale(
 ) -> serde_json::Value {
     let normalized = custom_scale.normalized();
     let (name, changed, was_clean) = {
-        let mut p = state.project.lock().unwrap_or_else(|e| e.into_inner());
+        let mut p = state.project.lock_or_recover();
         let changed = p.custom_scale.as_ref().map(|s| (&s.id, &s.name, &s.notes))
             != Some((&normalized.id, &normalized.name, &normalized.notes))
             || !p.use_custom_scale;
@@ -1886,7 +1882,7 @@ pub(super) fn set_project_custom_scale(
     }
 
     {
-        let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+        let mut tl = state.timeline.lock_or_recover();
         // 与 set_project_base_scale 一致：Tempo Map 初始点会被改写，先打撤销快照。
         if tl.tempo_map.is_some() {
             state.checkpoint_timeline(&tl, crate::state::HistoryOp::EditProjectSettings);
@@ -1931,7 +1927,7 @@ pub(super) fn set_project_timeline_settings(
     let normalized_grid = normalize_grid_size(&grid_size);
 
     let (name, changed, was_clean) = {
-        let mut p = state.project.lock().unwrap_or_else(|e| e.into_inner());
+        let mut p = state.project.lock_or_recover();
         let changed = p.beats_per_bar != normalized_beats
             || p.time_signature_denominator != normalized_denominator
             || p.grid_size != normalized_grid;
@@ -1948,7 +1944,7 @@ pub(super) fn set_project_timeline_settings(
 
     // Tempo Map 存在时，工程基准拍号变化同步到 0 位置点（保持“删除 Tempo Map 后回退一致”）。
     {
-        let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+        let mut tl = state.timeline.lock_or_recover();
         // 初始点会被改写：先打撤销快照（工程影响性变化，与上面两个命令一致）。
         if tl.tempo_map.is_some() {
             state.checkpoint_timeline(&tl, crate::state::HistoryOp::EditProjectSettings);
@@ -1984,7 +1980,7 @@ pub(super) fn set_project_stretch_settings(
     hifigan_mel_stretch_override: Option<bool>,
 ) -> serde_json::Value {
     let (name, changed, was_clean) = {
-        let mut p = state.project.lock().unwrap_or_else(|e| e.into_inner());
+        let mut p = state.project.lock_or_recover();
         let changed = p.stretch_algorithm_override != stretch_algorithm_override
             || p.hifigan_mel_stretch_override != hifigan_mel_stretch_override;
         if !changed {
@@ -2009,11 +2005,7 @@ pub(super) fn set_project_stretch_settings(
 
     update_project_stretch_overrides(stretch_algorithm_override, hifigan_mel_stretch_override);
     {
-        let timeline = state
-            .timeline
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone();
+        let timeline = state.timeline.lock_or_recover().clone();
         for clip in &timeline.clips {
             crate::synth_clip_cache::invalidate_clip_all_caches(&clip.id);
         }
@@ -2032,6 +2024,7 @@ mod tests {
         save_project_archive_to_zip_inner, ProjectSaveFormat,
     };
     use crate::state::{AppState, HistoryOp};
+    use hifishifter_kernel::sync::MutexExt;
 
     #[test]
     fn explicit_save_format_validates_and_completes_extensions() {
@@ -2108,11 +2101,11 @@ mod tests {
         let state = AppState::default();
         // 工程级开关（默认开启；显式置位以锁定语义）决定是否写出 UNDO 数据。
         {
-            let mut p = state.project.lock().unwrap_or_else(|e| e.into_inner());
+            let mut p = state.project.lock_or_recover();
             p.save_undo_history = true;
         }
         {
-            let tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+            let tl = state.timeline.lock_or_recover();
             state.checkpoint_timeline(&tl, HistoryOp::AddClip);
         }
 

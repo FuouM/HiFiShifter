@@ -2,6 +2,7 @@ use crate::audio_utils::try_read_wav_info;
 use crate::models::{ProcessAudioPayload, SynthesizePayload};
 use crate::state::AppState;
 use chrono::Local;
+use hifishifter_kernel::sync::MutexExt;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -153,29 +154,20 @@ struct ExportCancelGuard {
 }
 
 fn install_export_cancel_flag(flag: Arc<AtomicBool>) -> ExportCancelGuard {
-    let mut slot = export_cancel_slot()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
+    let mut slot = export_cancel_slot().lock_or_recover();
     slot.push(flag.clone());
     ExportCancelGuard { flag }
 }
 
 impl Drop for ExportCancelGuard {
     fn drop(&mut self) {
-        let mut slot = export_cancel_slot()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut slot = export_cancel_slot().lock_or_recover();
         slot.retain(|f| !Arc::ptr_eq(f, &self.flag));
     }
 }
 
 pub(super) fn cancel_export_audio() -> serde_json::Value {
-    let flags = {
-        export_cancel_slot()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone()
-    };
+    let flags = { export_cancel_slot().lock_or_recover().clone() };
 
     let active = !flags.is_empty();
     for flag in flags.iter() {
@@ -192,7 +184,7 @@ pub(super) fn cancel_export_audio() -> serde_json::Value {
 
 pub(super) fn load_default_model(state: State<'_, AppState>) -> crate::models::ModelConfigPayload {
     {
-        let mut rt = state.runtime.lock().unwrap_or_else(|e| e.into_inner());
+        let mut rt = state.runtime.lock_or_recover();
         rt.model_loaded = true;
     }
     state.model_config_ok()
@@ -204,7 +196,7 @@ pub(super) fn load_model(
 ) -> crate::models::ModelConfigPayload {
     let _ = model_dir;
     {
-        let mut rt = state.runtime.lock().unwrap_or_else(|e| e.into_inner());
+        let mut rt = state.runtime.lock_or_recover();
         rt.model_loaded = true;
     }
     state.model_config_ok()
@@ -227,7 +219,7 @@ pub(super) fn process_audio(state: State<'_, AppState>, audio_path: String) -> P
     }
 
     {
-        let mut rt = state.runtime.lock().unwrap_or_else(|e| e.into_inner());
+        let mut rt = state.runtime.lock_or_recover();
         rt.audio_loaded = true;
     }
 
@@ -256,7 +248,7 @@ pub(super) fn process_audio(state: State<'_, AppState>, audio_path: String) -> P
 pub(super) fn synthesize(state: State<'_, AppState>) -> SynthesizePayload {
     // 删除上一次的 synth 临时文件，避免磁盘泄漏
     {
-        let rt = state.runtime.lock().unwrap_or_else(|e| e.into_inner());
+        let rt = state.runtime.lock_or_recover();
         crate::temp_manager::remove_old_synth_temp(rt.synthesized_wav_path.as_deref());
     }
 
@@ -287,7 +279,7 @@ pub(super) fn synthesize(state: State<'_, AppState>) -> SynthesizePayload {
     };
 
     {
-        let mut rt = state.runtime.lock().unwrap_or_else(|e| e.into_inner());
+        let mut rt = state.runtime.lock_or_recover();
         rt.has_synthesized = true;
         rt.synthesized_wav_path = Some(out_path.display().to_string());
     }
@@ -311,11 +303,7 @@ pub(super) fn save_synthesized(
     let out_path = Path::new(&output_path);
 
     // 1. 获取当前最新的时间轴状态
-    let timeline = state
-        .timeline
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone();
+    let timeline = state.timeline.lock_or_recover().clone();
 
     // 2. 构造与分轨导出完全一致的高质量渲染选项
     let opts = crate::mixdown::MixdownOptions {
@@ -371,11 +359,7 @@ pub(super) fn save_separated(state: State<'_, AppState>, output_dir: String) -> 
         }
     }
 
-    let timeline = state
-        .timeline
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone();
+    let timeline = state.timeline.lock_or_recover().clone();
 
     // 找到所有 root track（parent_id 为 None）
     let root_tracks: Vec<&crate::state::Track> = timeline
@@ -741,11 +725,7 @@ pub(super) fn preview_export_audio_plan(
     state: State<'_, AppState>,
     request: ExportAudioRequest,
 ) -> ExportAudioPlanPayload {
-    let timeline = state
-        .timeline
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone();
+    let timeline = state.timeline.lock_or_recover().clone();
     let project_name = resolve_project_name(&state);
     let project_folder = resolve_project_folder(&state).display().to_string();
     let export_start_time = Local::now();
@@ -921,11 +901,7 @@ pub(super) fn export_audio_advanced(
         .map(|path| normalize_path_key(path))
         .collect();
 
-    let timeline = state
-        .timeline
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone();
+    let timeline = state.timeline.lock_or_recover().clone();
 
     let (start_sec, end_sec) = match normalize_export_range(&timeline, &request.range) {
         Ok(v) => v,
@@ -1579,11 +1555,7 @@ pub(super) fn quick_export_selected_clips(
         });
     }
 
-    let timeline = state
-        .timeline
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone();
+    let timeline = state.timeline.lock_or_recover().clone();
     let (export_timeline, start_sec, end_sec) =
         match build_quick_export_timeline_and_range(&timeline, &request.clip_ids) {
             Ok(value) => value,
@@ -1944,7 +1916,7 @@ fn emit_export_audio_progress(state: &AppState, payload: ExportAudioProgressEven
 }
 
 fn resolve_project_name(state: &AppState) -> String {
-    let project = state.project.lock().unwrap_or_else(|e| e.into_inner());
+    let project = state.project.lock_or_recover();
 
     if let Some(path) = project.path.as_deref() {
         let stem = Path::new(path)
@@ -2062,7 +2034,7 @@ fn try_apply_time_format(template: &str, time: chrono::DateTime<Local>) -> Resul
 }
 
 fn resolve_project_folder(state: &AppState) -> PathBuf {
-    let project = state.project.lock().unwrap_or_else(|e| e.into_inner());
+    let project = state.project.lock_or_recover();
     if let Some(path) = project.path.as_deref() {
         let p = PathBuf::from(path);
         if let Some(parent) = p.parent() {

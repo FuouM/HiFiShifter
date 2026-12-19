@@ -18,6 +18,7 @@
 //! 长期观察；本模块是**加载级**的，在打开/新建工程时重置，只服务于"这次打开省了
 //! 多少"这一条提示。
 
+use hifishifter_kernel::sync::MutexExt;
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
@@ -58,7 +59,7 @@ fn summary() -> &'static Mutex<LoadSummary> {
 /// 打开 / 新建工程时重置（由 `cancel_background_render` 调用 —— 它在两条路径上
 /// 都无条件执行）。
 pub fn reset() {
-    *summary().lock().unwrap_or_else(|e| e.into_inner()) = LoadSummary::default();
+    *summary().lock_or_recover() = LoadSummary::default();
 }
 
 /// 记录本工程需要渲染的 clip 总数。
@@ -66,7 +67,7 @@ pub fn reset() {
 /// 每轮 pass 都会上报同一个值（它只取决于时间线上需要 pitch edit 的 clip 集合，
 /// 与音高分析进度无关）；取最大值兜底，避免某轮收集异常把分母改小。
 pub fn set_project_total(total: usize) {
-    let mut s = summary().lock().unwrap_or_else(|e| e.into_inner());
+    let mut s = summary().lock_or_recover();
     s.project_total = s.project_total.max(total);
 }
 
@@ -75,7 +76,7 @@ pub fn set_project_total(total: usize) {
 /// 同一个 clip 只计一次。唯一允许改写结论的情形是"先失败、后成功"——那说明重试
 /// 生效了，如实记成已渲染。
 pub fn note(clip_id: &str, outcome: ClipOutcome, render_elapsed: Duration) {
-    let mut s = summary().lock().unwrap_or_else(|e| e.into_inner());
+    let mut s = summary().lock_or_recover();
     match s.resolved.get(clip_id).copied() {
         Some(previous) => {
             if previous == ClipOutcome::Failed && outcome == ClipOutcome::Rendered {
@@ -101,7 +102,7 @@ pub fn note(clip_id: &str, outcome: ClipOutcome, render_elapsed: Duration) {
 
 /// 累计一轮 pass 的落盘准入结果。
 pub fn add_admission(persisted: u64) {
-    let mut s = summary().lock().unwrap_or_else(|e| e.into_inner());
+    let mut s = summary().lock_or_recover();
     s.persisted = s.persisted.saturating_add(persisted);
 }
 
@@ -124,7 +125,7 @@ pub struct RenderLoadSummary {
 
 /// 取快照。
 pub fn snapshot() -> RenderLoadSummary {
-    let s = summary().lock().unwrap_or_else(|e| e.into_inner());
+    let s = summary().lock_or_recover();
     // 用"本轮真实合成的平均耗时"估算复用省下的时间：全命中时无样本，估 0。
     let avg_render_ms = if s.rendered > 0 {
         s.render_ms / s.rendered as f64
@@ -149,7 +150,7 @@ mod tests {
     static TEST_LOCK: Mutex<()> = Mutex::new(());
 
     fn with_fresh_summary<T>(f: impl FnOnce() -> T) -> T {
-        let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = TEST_LOCK.lock_or_recover();
         reset();
         let out = f();
         reset();

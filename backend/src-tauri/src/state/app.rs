@@ -15,6 +15,7 @@ use crate::audio_engine::AudioEngine;
 use crate::models::{
     ModelConfig, ModelConfigPayload, ProjectMetaPayload, RuntimeInfoPayload, TimelineStatePayload,
 };
+use hifishifter_kernel::sync::{MutexExt, RwLockExt};
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock, RwLock};
 
@@ -43,10 +44,7 @@ struct WaveformInflightGuard<'a> {
 impl<'a> WaveformInflightGuard<'a> {
     /// 立即插入标记（无论此前是否已有——HashSet insert 幂等）。
     fn acquire(state: &'a AppState, key: &str) -> Self {
-        let mut inflight = state
-            .waveform_inflight
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut inflight = state.waveform_inflight.lock_or_recover();
         inflight.insert(key.to_string());
         Self {
             state,
@@ -313,7 +311,7 @@ impl AppState {
     /// `hifishifter_kernel::media_paths`）。让调用点各自去锁 `project` 会分散
     /// 这个判断，也会把锁的持有时间拉长到命令体里。
     pub fn current_project_path(&self) -> Option<std::path::PathBuf> {
-        let project = self.project.lock().unwrap_or_else(|e| e.into_inner());
+        let project = self.project.lock_or_recover();
         project.path.as_ref().map(std::path::PathBuf::from)
     }
 
@@ -338,18 +336,12 @@ impl AppState {
     }
 
     pub fn set_pending_startup_project_path(&self, path: Option<String>) {
-        let mut guard = self
-            .pending_startup_project_path
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut guard = self.pending_startup_project_path.lock_or_recover();
         *guard = path;
     }
 
     pub fn take_pending_startup_project_path(&self) -> Option<String> {
-        let mut guard = self
-            .pending_startup_project_path
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut guard = self.pending_startup_project_path.lock_or_recover();
         guard.take()
     }
 
@@ -358,10 +350,7 @@ impl AppState {
     /// 否则「mark ready 之后、consume 之前」的 Opened 会把路径吃掉。
     #[cfg(target_os = "macos")]
     pub fn pending_startup_project_path_matches(&self, path: &str) -> bool {
-        let guard = self
-            .pending_startup_project_path
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let guard = self.pending_startup_project_path.lock_or_recover();
         guard.as_deref() == Some(path)
     }
 
@@ -458,10 +447,7 @@ impl AppState {
         // 线程可以同时通过检查并各自完整计算同一文件（重复解码、重复进度事件、
         // 重复写盘）。HashSet::insert 在同一临界区内原子地决出唯一胜者。
         {
-            let mut inflight = self
-                .waveform_inflight
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
+            let mut inflight = self.waveform_inflight.lock_or_recover();
 
             if !inflight.insert(source_path.to_string()) {
                 // 另一线程正在计算此文件：等待 Condvar 通知。
@@ -515,12 +501,7 @@ impl AppState {
         let _inflight_guard = WaveformInflightGuard::acquire(self, source_path);
 
         // ── 3. 磁盘缓存 ──
-        let cache_dir = {
-            self.waveform_cache_dir
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .clone()
-        };
+        let cache_dir = { self.waveform_cache_dir.lock_or_recover().clone() };
 
         let hfs_cache = crate::hfspeaks_v2::HfsPeaksCache::new(cache_dir);
         let path = std::path::Path::new(source_path);
@@ -643,22 +624,14 @@ impl AppState {
 
     /// 辅助方法：从 inflight 集合中移除 source_path 并通知所有等待线程
     fn remove_waveform_inflight(&self, source_path: &str) {
-        let mut inflight = self
-            .waveform_inflight
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut inflight = self.waveform_inflight.lock_or_recover();
         inflight.remove(source_path);
         self.waveform_inflight_cv.notify_all();
     }
 
     /// 读取 UI 设置（带进程内缓存；磁盘读 + JSON 解析只在缓存未建立时发生）。
     pub fn ui_settings_snapshot(&self) -> std::sync::Arc<crate::config::UiSettings> {
-        if let Some(cached) = self
-            .cached_ui_settings
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
-            .as_ref()
-        {
+        if let Some(cached) = self.cached_ui_settings.read_or_recover().as_ref() {
             return cached.clone();
         }
         let mut settings = if let Some(dir) = self.config_dir.get() {
@@ -670,27 +643,17 @@ impl AppState {
         settings.normalize_split_transition();
         settings.normalize_time_display();
         let arc = std::sync::Arc::new(settings);
-        *self
-            .cached_ui_settings
-            .write()
-            .unwrap_or_else(|e| e.into_inner()) = Some(arc.clone());
+        *self.cached_ui_settings.write_or_recover() = Some(arc.clone());
         arc
     }
 
     /// 用最新设置刷新进程内缓存（get_ui_settings / save_ui_settings 调用）。
     pub fn store_ui_settings_cache(&self, settings: &crate::config::UiSettings) {
-        *self
-            .cached_ui_settings
-            .write()
-            .unwrap_or_else(|e| e.into_inner()) = Some(std::sync::Arc::new(settings.clone()));
+        *self.cached_ui_settings.write_or_recover() = Some(std::sync::Arc::new(settings.clone()));
     }
 
     pub fn project_meta_payload(&self) -> ProjectMetaPayload {
-        let p = self
-            .project
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone();
+        let p = self.project.lock_or_recover().clone();
         ProjectMetaPayload {
             name: p.name,
             path: p.path,
@@ -715,7 +678,7 @@ impl AppState {
     /// （它不是时间线内容）。返回更新后的工程元数据供前端同步。
     pub fn set_project_save_undo_history(&self, enabled: bool) -> ProjectMetaPayload {
         let changed = {
-            let mut p = self.project.lock().unwrap_or_else(|e| e.into_inner());
+            let mut p = self.project.lock_or_recover();
             if p.save_undo_history == enabled {
                 false
             } else {
@@ -745,13 +708,13 @@ impl AppState {
 
     /// 读取当前记事本内容（空填空串）。
     pub(crate) fn current_notes_value(&self) -> String {
-        let p = self.project.lock().unwrap_or_else(|e| e.into_inner());
+        let p = self.project.lock_or_recover();
         p.notes_markdown.clone()
     }
 
     /// 写入记事本内容（不触碰历史，供跳转路径恢复用）。
     fn apply_notes_markdown(&self, markdown: String) {
-        let mut p = self.project.lock().unwrap_or_else(|e| e.into_inner());
+        let mut p = self.project.lock_or_recover();
         p.notes_markdown = markdown;
     }
 
@@ -759,11 +722,7 @@ impl AppState {
 
     /// 附件登记表快照。
     pub fn notebook_assets_snapshot(&self) -> crate::notebook_assets::NotebookAssetMap {
-        self.project
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .notebook_assets
-            .clone()
+        self.project.lock_or_recover().notebook_assets.clone()
     }
 
     /// 仍被引用的附件 id 集合：**当前正文 ∪ 全部历史记录的正文**。
@@ -774,10 +733,7 @@ impl AppState {
     pub fn notebook_referenced_ids(&self) -> std::collections::HashSet<String> {
         let mut ids = crate::notebook_assets::referenced_asset_ids(&self.current_notes_value());
         {
-            let h = self
-                .timeline_history
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
+            let h = self.timeline_history.lock_or_recover();
             for record in &h.records {
                 if let Some(markdown) = &record.notes_markdown {
                     ids.extend(crate::notebook_assets::referenced_asset_ids(markdown));
@@ -792,13 +748,13 @@ impl AppState {
     /// 字节内嵌之后这里不再碰磁盘 —— 只是把没人引用的条目丢掉，工程文件随之变小。
     pub fn prune_notebook_assets(&self) -> usize {
         let keep = self.notebook_referenced_ids();
-        let mut p = self.project.lock().unwrap_or_else(|e| e.into_inner());
+        let mut p = self.project.lock_or_recover();
         crate::notebook_assets::prune_unreferenced(&mut p.notebook_assets, &keep)
     }
 
     /// 清空记事本附件（新建工程时调用）。
     pub fn reset_notebook_assets(&self) {
-        let mut p = self.project.lock().unwrap_or_else(|e| e.into_inner());
+        let mut p = self.project.lock_or_recover();
         p.notebook_assets.clear();
     }
 
@@ -829,10 +785,7 @@ impl AppState {
             return;
         }
         {
-            let mut h = self
-                .timeline_history
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
+            let mut h = self.timeline_history.lock_or_recover();
             let mut supplied_notes = notes_markdown;
             hifishifter_kernel::editor::history::checkpoint(&mut h, snapshot, label, || {
                 supplied_notes
@@ -850,7 +803,7 @@ impl AppState {
     /// 标记工程已修改，并在首次变脏时更新窗口标题（添加 * 号）。
     pub(crate) fn mark_project_dirty_and_retitle(&self) {
         let (name, was_clean) = {
-            let mut p = self.project.lock().unwrap_or_else(|e| e.into_inner());
+            let mut p = self.project.lock_or_recover();
             let was_clean = !p.dirty;
             p.dirty = true;
             (p.name.clone(), was_clean)
@@ -873,10 +826,7 @@ impl AppState {
             .load(std::sync::atomic::Ordering::Acquire)
         {
             hifishifter_kernel::editor::history::checkpoint(
-                &mut self
-                    .timeline_history
-                    .lock()
-                    .unwrap_or_else(|error| error.into_inner()),
+                &mut self.timeline_history.lock_or_recover(),
                 snapshot,
                 HistoryOp::ParamBlockEdit.key().into(),
                 || self.current_notes_markdown(),
@@ -887,10 +837,7 @@ impl AppState {
 
     pub fn clear_history(&self) {
         {
-            let mut h = self
-                .timeline_history
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
+            let mut h = self.timeline_history.lock_or_recover();
             h.records.clear();
             h.position = 0;
             h.started_at_ms = now_unix_ms();
@@ -901,10 +848,7 @@ impl AppState {
 
     /// 当前撤销/重做步数（「撤销 / 重做」可用性判定的权威来源）。
     pub fn history_depths(&self) -> (usize, usize) {
-        let h = self
-            .timeline_history
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let h = self.timeline_history.lock_or_recover();
         history_depths_of(&h)
     }
 
@@ -913,10 +857,7 @@ impl AppState {
     /// `checkpoint:false` 的契约是「并入上一步」；若根本没有这么一步，它就会静默
     /// 改掉时间线而没人能撤销。调用方据此拒绝（见 `set_clips_state_bulk`）。
     pub fn history_step_is_open(&self) -> bool {
-        let h = self
-            .timeline_history
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let h = self.timeline_history.lock_or_recover();
         h.records
             .get(h.position)
             .is_some_and(|record| record.state.is_none())
@@ -924,10 +865,7 @@ impl AppState {
 
     /// 当前所处历史位置（= 已应用的步数）。
     pub fn history_position(&self) -> usize {
-        let h = self
-            .timeline_history
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let h = self.timeline_history.lock_or_recover();
         h.position
     }
 
@@ -936,10 +874,7 @@ impl AppState {
     /// 历史为空（新建 / 打开工程后尚无编辑）时补一条「初始化状态」行，
     /// 保证窗口始终有内容可看。
     pub fn history_state_json(&self) -> serde_json::Value {
-        let h = self
-            .timeline_history
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let h = self.timeline_history.lock_or_recover();
         let (undo_depth, redo_depth) = history_depths_of(&h);
         // started_at_ms == 0（进程启动后既未清空历史也未打点）时用当前时刻，
         // 避免「初始化状态」行显示 1970 年。
@@ -996,7 +931,7 @@ impl AppState {
         {
             log::warn!("[undo] begin_undo_group while a previous group never ended");
         }
-        let tl = self.timeline.lock().unwrap_or_else(|e| e.into_inner());
+        let tl = self.timeline.lock_or_recover();
         // Force a checkpoint even if suppress was already active (defensive)
         self.suppress_checkpoints
             .store(false, std::sync::atomic::Ordering::Release);
@@ -1053,10 +988,10 @@ impl AppState {
         let merged_into_existing = self.history_top_is_notes_edit();
         if !merged_into_existing {
             let before = self.current_notes_markdown();
-            let tl = self.timeline.lock().unwrap_or_else(|e| e.into_inner());
+            let tl = self.timeline.lock_or_recover();
             self.push_checkpoint_with_notes(&tl, HistoryOp::EditNotes.key().to_string(), before);
         }
-        let mut p = self.project.lock().unwrap_or_else(|e| e.into_inner());
+        let mut p = self.project.lock_or_recover();
         if p.notes_markdown != markdown {
             p.notes_markdown = markdown;
             p.dirty = true;
@@ -1074,7 +1009,7 @@ impl AppState {
     /// 到此为止"的显式信号 —— 切换视图模式、失焦、关闭面板、保存前调用。
     pub fn seal_notes_history(&self) {
         {
-            let mut p = self.project.lock().unwrap_or_else(|e| e.into_inner());
+            let mut p = self.project.lock_or_recover();
             p.notes_history_sealed = true;
         }
         self.emit_history_state();
@@ -1087,18 +1022,10 @@ impl AppState {
     /// 操作或 None）均为假。分节闸门置位时同样为假 —— 这正是"另起一步"的
     /// 实现方式。
     fn history_top_is_notes_edit(&self) -> bool {
-        if self
-            .project
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .notes_history_sealed
-        {
+        if self.project.lock_or_recover().notes_history_sealed {
             return false;
         }
-        let h = self
-            .timeline_history
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let h = self.timeline_history.lock_or_recover();
         h.records
             .get(h.position)
             .and_then(|record| record.label.as_deref())
@@ -1134,10 +1061,7 @@ impl AppState {
         before: Vec<[f32; 2]>,
         after: Vec<[f32; 2]>,
     ) -> serde_json::Value {
-        let mut h = self
-            .timeline_history
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut h = self.timeline_history.lock_or_recover();
         let position = h.position;
         let Some(record) = h.records.get_mut(position) else {
             return serde_json::json!({ "ok": false, "reason": "no-step" });
@@ -1185,7 +1109,7 @@ impl AppState {
         intent: HistoryJumpIntent,
         expected: Option<(&str, &str)>,
     ) -> TimelineStatePayload {
-        let mut tl = self.timeline.lock().unwrap_or_else(|e| e.into_inner());
+        let mut tl = self.timeline.lock_or_recover();
         if expected.is_some_and(|(revision, instance)| {
             crate::mcp::revision_for_history(self, &tl, instance) != revision
         }) {
@@ -1193,10 +1117,7 @@ impl AppState {
             payload.ok = false;
             return payload;
         }
-        let mut h = self
-            .timeline_history
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut h = self.timeline_history.lock_or_recover();
         if target >= h.records.len() || target == h.position {
             let (undo_depth, redo_depth) = history_depths_of(&h);
             drop(h);
@@ -1320,7 +1241,7 @@ impl AppState {
         // 恢复的时间线快照可能带有 Tempo Map 初始点（工程基准记录）：
         // 同步工程 BPM/拍号/音阶，避免回退后工程记录与 Tempo Map 分叉。
         {
-            let mut p = self.project.lock().unwrap_or_else(|e| e.into_inner());
+            let mut p = self.project.lock_or_recover();
             self.sync_project_record_from_tempo_map(&mut tl, &mut p);
         }
         if !layout_only {
@@ -1438,7 +1359,7 @@ impl AppState {
 
 impl AppState {
     pub fn runtime_info(&self) -> RuntimeInfoPayload {
-        let rt = self.runtime.lock().unwrap_or_else(|e| e.into_inner());
+        let rt = self.runtime.lock_or_recover();
         let pb = self.audio_engine.snapshot_state();
 
         // Report the execution provider the live vocoder session actually runs

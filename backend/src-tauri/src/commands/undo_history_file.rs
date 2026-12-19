@@ -10,6 +10,7 @@
 //! 时间戳统一为 **Unix 毫秒（UTC）**：文件里与后端内存里都是 UTC，
 //! 只有前端展示时按用户本地时区格式化。
 
+use hifishifter_kernel::sync::MutexExt;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -152,12 +153,7 @@ pub fn save_undo_history(state: &AppState, project_path: &Path) -> bool {
 pub fn serialize_undo_history(state: &AppState) -> Option<Vec<u8>> {
     // 是否随工程保存 UNDO 数据由**工程级开关**决定（全局设置只决定新工程的
     // 初始值）；打开工程时总是尝试读取，与本开关无关。
-    if !state
-        .project
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .save_undo_history
-    {
+    if !state.project.lock_or_recover().save_undo_history {
         return None;
     }
 
@@ -172,17 +168,11 @@ pub fn serialize_undo_history(state: &AppState) -> Option<Vec<u8>> {
     // （timeline → history），不引入 history → timeline 的死锁风险。
     let (position, started_at_ms, records) = loop {
         let (position, started_at_ms, current_snapshot) = {
-            let tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
-            let h = state
-                .timeline_history
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
+            let tl = state.timeline.lock_or_recover();
+            let h = state.timeline_history.lock_or_recover();
             (h.position, h.started_at_ms, tl.clone())
         };
-        let h = state
-            .timeline_history
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let h = state.timeline_history.lock_or_recover();
         if h.position != position {
             continue;
         }
@@ -351,10 +341,7 @@ pub fn load_undo_history(state: &AppState, project_path: &Path, project_file_ver
     }
     let position = file.position.min(records.len() - 1);
     {
-        let mut h = state
-            .timeline_history
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut h = state.timeline_history.lock_or_recover();
         h.records = records;
         h.position = position;
         h.started_at_ms = if file.started_at_ms > 0 {
@@ -373,6 +360,7 @@ pub fn load_undo_history(state: &AppState, project_path: &Path, project_file_ver
 #[cfg(test)]
 mod tests {
     use super::{find_undo_file, undo_file_path_for};
+    use hifishifter_kernel::sync::MutexExt;
     use std::path::PathBuf;
 
     fn temp_dir(tag: &str) -> PathBuf {
@@ -391,7 +379,7 @@ mod tests {
 
         let state = AppState::default();
         {
-            let tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+            let tl = state.timeline.lock_or_recover();
             state.checkpoint_timeline(&tl, HistoryOp::AddClip);
         }
 
@@ -438,7 +426,7 @@ mod tests {
         let project = dir.join("project.hshp");
         let state = AppState::default();
         {
-            let tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+            let tl = state.timeline.lock_or_recover();
             state.checkpoint_timeline(&tl, HistoryOp::AddClip);
         }
         state.set_project_save_undo_history(true);
@@ -535,7 +523,7 @@ mod tests {
         // 一步参数曲线编辑，并把该步的选区快照登记上去（帧制）。
         let state = AppState::default();
         {
-            let tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+            let tl = state.timeline.lock_or_recover();
             state.checkpoint_timeline(&tl, HistoryOp::ParamCurve);
         }
         let before: Vec<[f32; 2]> = vec![[100.0, 200.0]];
@@ -560,10 +548,7 @@ mod tests {
             "应能从伴生文件恢复历史"
         );
         {
-            let h = restored
-                .timeline_history
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
+            let h = restored.timeline_history.lock_or_recover();
             let step = h
                 .records
                 .iter()
@@ -616,10 +601,7 @@ mod tests {
             "v1 文件仍应被接受（否则用户整份撤销历史作废）"
         );
         {
-            let h = restored
-                .timeline_history
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
+            let h = restored.timeline_history.lock_or_recover();
             assert_eq!(h.records.len(), 1, "记录本身保留");
             assert_eq!(
                 h.records[0].label.as_deref(),

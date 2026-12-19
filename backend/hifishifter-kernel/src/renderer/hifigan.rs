@@ -17,6 +17,7 @@
 use super::traits::{RenderContext, Renderer, RendererCapabilities};
 use super::utils::{clip_midi_at_time, edit_midi_at_time_or_none};
 use crate::state::SynthPipelineKind;
+use crate::sync::MutexExt;
 use std::sync::{Arc, Mutex, OnceLock};
 
 // ─── 分块缓存（独立于 SynthClipCache，靠 hash 比对自然失效）───────────────────
@@ -403,9 +404,7 @@ impl HiFiGanRenderer {
                 let hash = chunk_hash(c0, c1);
                 let cache_key = (clip_id.clone(), ctx.channel_index, mel_start);
 
-                let mut cache = global_chunk_cache_ref()
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner());
+                let mut cache = global_chunk_cache_ref().lock_or_recover();
                 match cache.get(&cache_key) {
                     Some(entry) if entry.param_hash == hash => {
                         if debug_enabled() {
@@ -451,9 +450,7 @@ impl HiFiGanRenderer {
                     ));
                 }
 
-                let mut cache = global_chunk_cache_ref()
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner());
+                let mut cache = global_chunk_cache_ref().lock_or_recover();
                 cache.insert(
                     cache_key,
                     ChunkCacheEntry {

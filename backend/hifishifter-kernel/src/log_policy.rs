@@ -14,6 +14,7 @@
 //! 早于前端 store、插件甚至早于 DLL 的组件创建（见 `app_paths_migrate` 的顺序约束）。
 //! 策略读取只能依赖 `log`、`serde`、标准库与 `app_paths`。
 
+use crate::sync::MutexExt;
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -178,12 +179,6 @@ static SESSION_ID: OnceLock<String> = OnceLock::new();
 static CHANGES: Mutex<Vec<PolicyChange>> = Mutex::new(Vec::new());
 const CHANGE_CAPACITY: usize = 64;
 
-fn lock_or_recover<'a, T>(mutex: &'a Mutex<T>) -> std::sync::MutexGuard<'a, T> {
-    mutex
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-}
-
 /// 旧环境变量 → 四档的兼容映射（**唯一**实现）。
 pub fn legacy_env_verbosity(value: &str) -> Option<LogVerbosity> {
     match value.trim().to_ascii_lowercase().as_str() {
@@ -257,7 +252,7 @@ pub fn load_initial(args: &[String]) -> LogPolicy {
             env_value(LEGACY_LOG_ENV).as_deref(),
             Some(persisted),
         );
-        *lock_or_recover(&SOURCE) = source;
+        *SOURCE.lock_or_recover() = source;
         if source.overrides_ui() {
             let _ = OVERRIDE_HINT.set(format!(
                 "startup override active: {source:?} -> {level:?}; clear {} / {} / --log-verbosity to use the Help menu",
@@ -286,7 +281,7 @@ fn apply_to_log_facade(level: LogVerbosity) {
 /// 运行时热切换（帮助菜单调用）。覆盖态下 UI 会禁用四档；后端仍显式拒绝，
 /// 避免卫星窗口或旧版本前端绕过。返回 `false` 表示持久化失败。
 pub fn apply(verbosity: LogVerbosity, source: PolicySource) -> bool {
-    if lock_or_recover(&SOURCE).overrides_ui() {
+    if SOURCE.lock_or_recover().overrides_ui() {
         return false;
     }
     if crate::log_settings::save(verbosity).is_err() {
@@ -300,7 +295,7 @@ pub fn apply(verbosity: LogVerbosity, source: PolicySource) -> bool {
 pub fn set_current(verbosity: LogVerbosity, source: PolicySource) {
     let previous = current();
     CURRENT.store(verbosity as u8, Ordering::SeqCst);
-    *lock_or_recover(&SOURCE) = source;
+    *SOURCE.lock_or_recover() = source;
     apply_to_log_facade(verbosity);
     // 在新档生效**之后**写自证行：低档也能看见"用户把档位调走了"，
     // 否则改成「无」之后日志里没有任何东西能解释随后的沉默。
@@ -317,7 +312,7 @@ pub fn set_current(verbosity: LogVerbosity, source: PolicySource) {
 }
 
 fn record_change(from: LogVerbosity, to: LogVerbosity, source: &str) {
-    let mut changes = lock_or_recover(&CHANGES);
+    let mut changes = CHANGES.lock_or_recover();
     if changes.len() >= CHANGE_CAPACITY {
         changes.remove(0);
     }
@@ -337,7 +332,7 @@ pub fn current() -> LogVerbosity {
 }
 
 pub fn source() -> PolicySource {
-    *lock_or_recover(&SOURCE)
+    *SOURCE.lock_or_recover()
 }
 
 pub fn overridden() -> bool {
@@ -413,7 +408,7 @@ pub fn diagnostics_changes_jsonl() -> String {
 }
 
 pub fn change_log() -> Vec<PolicyChange> {
-    lock_or_recover(&CHANGES).clone()
+    CHANGES.lock_or_recover().clone()
 }
 
 // ── 日志健康度（G5 / G14 / G15）────────────────────────────────────────────
@@ -430,7 +425,7 @@ pub fn host_logger_owned() -> bool {
 
 pub fn mark_unhealthy(reason: &str) {
     LOGGING_HEALTHY.store(false, Ordering::SeqCst);
-    *lock_or_recover(&LAST_ERROR) = crate::logfile::log_field(reason, 512);
+    *LAST_ERROR.lock_or_recover() = crate::logfile::log_field(reason, 512);
 }
 
 pub fn logging_healthy() -> bool {
@@ -438,18 +433,18 @@ pub fn logging_healthy() -> bool {
 }
 
 pub fn last_error() -> Option<String> {
-    let error = lock_or_recover(&LAST_ERROR).clone();
+    let error = LAST_ERROR.lock_or_recover().clone();
     (!error.is_empty()).then_some(error)
 }
 
 /// 仅测试用：把进程级策略状态复位（依赖 crate 的单测也要能调它）。
 pub fn reset_for_tests() {
     CURRENT.store(DEFAULT_VERBOSITY as u8, Ordering::SeqCst);
-    *lock_or_recover(&SOURCE) = PolicySource::Default;
+    *SOURCE.lock_or_recover() = PolicySource::Default;
     HOST_LOGGER_OWNED.store(false, Ordering::SeqCst);
     LOGGING_HEALTHY.store(true, Ordering::SeqCst);
-    lock_or_recover(&LAST_ERROR).clear();
-    lock_or_recover(&CHANGES).clear();
+    LAST_ERROR.lock_or_recover().clear();
+    CHANGES.lock_or_recover().clear();
 }
 
 #[cfg(test)]

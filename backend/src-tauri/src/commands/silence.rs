@@ -8,6 +8,7 @@
 // 分析在**不持有时间线锁**的情况下进行（解码是慢 IO）；命令入口先在短锁内
 // 抓取所需 Clip/Take 元数据快照，再逐 Take 解码分析。
 
+use hifishifter_kernel::sync::MutexExt;
 use std::collections::HashSet;
 
 use tauri::State;
@@ -119,7 +120,7 @@ fn analyze_clips(
 ) -> Vec<ClipSilenceReportPayload> {
     let opts = detect_options(options);
     let metas = {
-        let tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+        let tl = state.timeline.lock_or_recover();
         snapshot_clips(&tl, clip_ids, options.sync_all_takes)
     };
     let mut reports = Vec::with_capacity(clip_ids.len());
@@ -268,7 +269,7 @@ pub(super) fn remove_clip_silence(
         .collect();
 
     // 3) 一次检查点内完成全部几何变换。
-    let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+    let mut tl = state.timeline.lock_or_recover();
     state.checkpoint_timeline(&tl, crate::state::HistoryOp::DeleteSilence);
     let outcome = tl.apply_silence_removal(
         &per_clip,

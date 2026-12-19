@@ -20,6 +20,7 @@
 //! 共振峰参数"的情况下 RenderedClipCache 反复 miss, 表现为"共振峰参数
 //! 频繁出现异常的缓存失效"。
 
+use crate::sync::MutexExt;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::{Mutex, OnceLock};
@@ -372,9 +373,7 @@ pub fn global_pending_rendered_keys() -> &'static Mutex<HashMap<String, Rendered
 /// `crate::audio_engine::AudioEngine::refresh_rendered_snapshot`）——那是
 /// "原地等待渲染"解除的唯一入口。
 pub fn register_pending_rendered_key(clip_id: &str, key: RenderedClipCacheKey) {
-    let mut map = global_pending_rendered_keys()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
+    let mut map = global_pending_rendered_keys().lock_or_recover();
     map.insert(clip_id.to_string(), key);
 }
 
@@ -382,25 +381,19 @@ pub fn register_pending_rendered_key(clip_id: &str, key: RenderedClipCacheKey) {
 ///
 /// 若找到，则使用此 key 查询 `rendered_clip_cache`，避免自行重新计算 hash。
 pub fn lookup_pending_rendered_key(clip_id: &str) -> Option<RenderedClipCacheKey> {
-    let map = global_pending_rendered_keys()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
+    let map = global_pending_rendered_keys().lock_or_recover();
     map.get(clip_id).cloned()
 }
 
 /// 清除单个 clip 的 pending rendered key。
 pub fn remove_pending_rendered_key(clip_id: &str) {
-    let mut map = global_pending_rendered_keys()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
+    let mut map = global_pending_rendered_keys().lock_or_recover();
     map.remove(clip_id);
 }
 
 /// 清空所有 pending rendered keys（播放停止或新一轮渲染开始时调用）。
 pub fn clear_pending_rendered_keys() {
-    let mut map = global_pending_rendered_keys()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
+    let mut map = global_pending_rendered_keys().lock_or_recover();
     map.clear();
 }
 
@@ -437,33 +430,26 @@ pub fn set_pad_suppressed_clips<I>(clip_ids: I)
 where
     I: IntoIterator<Item = String>,
 {
-    let mut set = global_pad_suppressed_clips()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
+    let mut set = global_pad_suppressed_clips().lock_or_recover();
     *set = clip_ids.into_iter().collect();
 }
 
 /// `build_snapshot` 调用：该 clip 当前渲染未就绪期间是否禁止垫音。
 pub fn is_pad_suppressed(clip_id: &str) -> bool {
     global_pad_suppressed_clips()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
+        .lock_or_recover()
         .contains(clip_id)
 }
 
 /// `build_snapshot` 调用：该 clip 当前参数的渲染已就绪，解除其垫音抑制。
 pub fn remove_pad_suppressed_clip(clip_id: &str) {
-    let mut set = global_pad_suppressed_clips()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
+    let mut set = global_pad_suppressed_clips().lock_or_recover();
     set.remove(clip_id);
 }
 
 /// 播放会话结束：清空抑制集合（`handle_stop` 调用，下一次起播重新登记）。
 pub fn clear_pad_suppressed_clips() {
-    let mut set = global_pad_suppressed_clips()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
+    let mut set = global_pad_suppressed_clips().lock_or_recover();
     set.clear();
 }
 
@@ -1064,9 +1050,7 @@ pub fn invalidate_clip_all_caches(clip_id: &str) {
 
     // 1. RenderedClipCache 失效（整 Clip 预渲染缓存）
     {
-        let mut cache = global_rendered_clip_cache()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut cache = global_rendered_clip_cache().lock_or_recover();
         let before = cache.len();
         cache.invalidate(clip_id);
         if cache.len() < before {
@@ -1080,9 +1064,7 @@ pub fn invalidate_clip_all_caches(clip_id: &str) {
 
     // 3. BreathNoiseCache 失效（Breath Noise 独立缓存）
     {
-        let mut cache = global_breath_noise_cache()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut cache = global_breath_noise_cache().lock_or_recover();
         let before = cache.len();
         cache.invalidate(clip_id);
         if cache.len() < before {
@@ -1095,9 +1077,7 @@ pub fn invalidate_clip_all_caches(clip_id: &str) {
 
     // 5. pending_rendered_keys 清除（渲染线程正在处理的 clip）
     {
-        let mut map = global_pending_rendered_keys()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut map = global_pending_rendered_keys().lock_or_recover();
         if map.remove(clip_id).is_some() {
             debug_eprintln!(
                 "[cache:invalidate] clip_id={} pending_rendered_key removed",
@@ -1138,9 +1118,7 @@ pub fn invalidate_clip_for_pitch_edit(clip_id: &str) {
     // （per-segment SynthClipCache 已删除，见文件头；分块缓存靠哈希自然失效。）
     // pending_rendered_keys 清除
     {
-        let mut map = global_pending_rendered_keys()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut map = global_pending_rendered_keys().lock_or_recover();
         map.remove(clip_id);
     }
     // 注意：不要失效 RenderedClipCache，原因见上方文档注释。
@@ -1164,9 +1142,7 @@ pub fn get_latest_rendered_pcm(
     active_take_id: Option<&str>,
     expected_frames: Option<u64>,
 ) -> Option<(Arc<Vec<f32>>, Option<Arc<Vec<f32>>>)> {
-    let cache = global_rendered_clip_cache()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
+    let cache = global_rendered_clip_cache().lock_or_recover();
     let entry = cache
         .inner
         .iter()
@@ -1198,6 +1174,7 @@ mod tests {
         get_latest_rendered_pcm, global_rendered_clip_cache, HashExclusions,
         RenderedClipCacheEntry, RenderedClipCacheKey, RenderedClipHashInput,
     };
+    use crate::sync::MutexExt;
 
     // 运行时拉伸设置是**进程级全局**，而渲染键会把它混进哈希：算键的测试必须持读锁，
     // 改写该全局的测试持写锁（读锁之间不互斥，因此不影响并行度）。
@@ -1831,9 +1808,7 @@ mod tests {
             param_hash: 0xDEAD_BEEF,
         };
         {
-            let mut cache = global_rendered_clip_cache()
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
+            let mut cache = global_rendered_clip_cache().lock_or_recover();
             cache.invalidate(clip_id);
             // 声明 100 帧，实际只有 50 帧（100 个 f32）
             cache.insert(
@@ -1856,9 +1831,7 @@ mod tests {
         // 真实长度（50 帧）才是可信的判据
         assert!(get_latest_rendered_pcm(clip_id, None, Some(50)).is_some());
 
-        let mut cache = global_rendered_clip_cache()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut cache = global_rendered_clip_cache().lock_or_recover();
         cache.invalidate(clip_id);
     }
 }

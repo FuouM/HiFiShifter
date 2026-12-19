@@ -20,6 +20,7 @@
 use crate::config::RecordingSettings;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{Sample, SampleFormat, SizedSample};
+use hifishifter_kernel::sync::MutexExt;
 use serde::Serialize;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -359,9 +360,7 @@ fn run_cpal_input(
                 if samples.is_empty() {
                     return;
                 }
-                let mut guard = capture_resampler
-                    .lock()
-                    .unwrap_or_else(|err| err.into_inner());
+                let mut guard = capture_resampler.lock_or_recover();
                 if let Some(converter) = guard.as_mut() {
                     match converter.push_interleaved(&samples, channels_out) {
                         Ok(out) => capture_ctx.push(&out),

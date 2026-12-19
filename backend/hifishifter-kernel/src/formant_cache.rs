@@ -1,3 +1,4 @@
+use crate::sync::MutexExt;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -178,9 +179,7 @@ pub fn make_formant_cache_key(
 }
 
 pub fn begin_formant_rebuild_generation(clip_id: &str) -> u64 {
-    let mut generations = global_formant_rebuild_generations()
-        .lock()
-        .unwrap_or_else(|err| err.into_inner());
+    let mut generations = global_formant_rebuild_generations().lock_or_recover();
     let next = generations
         .get(clip_id)
         .copied()
@@ -191,9 +190,7 @@ pub fn begin_formant_rebuild_generation(clip_id: &str) -> u64 {
 }
 
 pub fn is_current_formant_rebuild_generation(clip_id: &str, generation: u64) -> bool {
-    let generations = global_formant_rebuild_generations()
-        .lock()
-        .unwrap_or_else(|err| err.into_inner());
+    let generations = global_formant_rebuild_generations().lock_or_recover();
     generations.get(clip_id).copied().unwrap_or(0) == generation
 }
 
@@ -264,9 +261,7 @@ pub fn get_or_compute_formant_analysis(
     };
 
     {
-        let cache = global_formant_analysis_cache()
-            .lock()
-            .unwrap_or_else(|err| err.into_inner());
+        let cache = global_formant_analysis_cache().lock_or_recover();
         if let Some(hit) = cache.get(&key) {
             return Ok(hit.clone());
         }
@@ -284,9 +279,7 @@ pub fn get_or_compute_formant_analysis(
         clip.reversed,
     )?;
 
-    let mut cache = global_formant_analysis_cache()
-        .lock()
-        .unwrap_or_else(|err| err.into_inner());
+    let mut cache = global_formant_analysis_cache().lock_or_recover();
     if cache.len() >= FORMANT_ANALYSIS_CACHE_CAP {
         // 【为什么是逐出一条而不是 clear】满容量时整表清空会让第 CAP+1 个 clip 的
         // 分析丢弃前 CAP 条全部结果 —— 大工程里共振峰可视化的缓存命中率周期性
@@ -355,9 +348,7 @@ pub fn analyze_clip_formants_from_interleaved(
 }
 
 pub fn cancel_formant_rebuild_generation(clip_id: &str) {
-    let mut generations = global_formant_rebuild_generations()
-        .lock()
-        .unwrap_or_else(|err| err.into_inner());
+    let mut generations = global_formant_rebuild_generations().lock_or_recover();
     let next = generations
         .get(clip_id)
         .copied()
@@ -375,9 +366,7 @@ pub fn insert_formant_cache_entry(key: FormantCacheKey, entry: FormantCacheEntry
         "cache insert clip_id={} frames={} sr={}",
         key.clip_id, entry.frames, entry.sample_rate
     ));
-    let mut cache = global_formant_cache()
-        .lock()
-        .unwrap_or_else(|err| err.into_inner());
+    let mut cache = global_formant_cache().lock_or_recover();
     cache.insert(key, entry);
 }
 
@@ -518,9 +507,7 @@ pub fn get_cached_formant_audio(
     expected_frames: usize,
     sample_rate: u32,
 ) -> Option<FormantCacheEntry> {
-    let mut cache = global_formant_cache()
-        .lock()
-        .unwrap_or_else(|err| err.into_inner());
+    let mut cache = global_formant_cache().lock_or_recover();
     let entry = cache.get(key)?;
     if entry.frames == expected_frames && entry.sample_rate == sample_rate {
         formant_debug_log(format!(
@@ -548,9 +535,7 @@ pub fn get_or_compute_formant_audio(
     }
 
     {
-        let mut cache = global_formant_cache()
-            .lock()
-            .unwrap_or_else(|err| err.into_inner());
+        let mut cache = global_formant_cache().lock_or_recover();
         if let Some(entry) = cache.get(&key) {
             // 防御：命中条目的帧数必须与当前输入一致 —— 不一致说明键未覆盖
             // 某个内容维度（历史遗留条目或域泄漏），按未命中重新计算，
@@ -589,9 +574,7 @@ pub fn get_or_compute_formant_audio(
     ));
 
     {
-        let mut cache = global_formant_cache()
-            .lock()
-            .unwrap_or_else(|err| err.into_inner());
+        let mut cache = global_formant_cache().lock_or_recover();
         if let Some(entry) = cache.get(&key) {
             formant_debug_log(format!(
                 "cache hit after background rebuild clip_id={} frames={} sr={}",
