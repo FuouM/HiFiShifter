@@ -10,6 +10,10 @@ Parameter editor kernel · drag edge auto-scroll driver.
 2. rAF loop: keeps scrolling while the pointer rests at the edge; stops on leaving the band / reaching a boundary / release;
 3. Dispatch: hands "pointer position + bounds + frame duration" to each axis's `apply`.
 
+## Optional per-frame axis gate
+
+`resolveAxes` (optional) returns which axes are allowed this frame; `{x:false,y:false}` skips even reading axis scrollability. It is the structural expression of "this gesture has no vertical axis", not a speed turned down to 0.
+
 ## What it does not do
 
 - It does not know units (px or parameter value) — that is `EdgeScrollAxis`'s business;
@@ -34,7 +38,7 @@ The cost is starting one frame later (about 16ms) on each band entry, in exchang
 
 `rafId` expresses two things at once: "a frame has been scheduled" and "this frame is executing". The old implementation cleared it on **entry** to `tick()`, which only served the former; so any re-entrant `track()` from inside `apply()` misread "executing" as "idle" and scheduled a frame, while the end of `tick()` scheduled another — each frame **net-added one orphan callback nobody cancels**, with no upper bound.
 
-In production code this re-entry **always happens**: the value axis's `apply` → commit the value-range viewport → publish the interaction viewport → a subscriber synthesizes `pointermove` → the gesture's `onMove` → `track()` of the same driver. (Task 1 also changed that broadcast to microtask-coalesced, see `pianoRollInteractionViewportBus`; but the driver itself must stand on its own — any axis and any caller may re-enter.)
+In production code this re-entry **always happens**: the value axis's `apply` → commit the value-range viewport → publish the interaction viewport → a subscriber synthesizes `pointermove` → the gesture's `onMove` → `track()` of the same driver. (Task 1 also changed that broadcast to microtask-coalesced, see `pianoRollGestureViewportBus`; but the driver itself must stand on its own — any axis and any caller may re-enter.)
 
 Symptom: the longer you drag, the slower it gets. Frame N runs `tick()` N times, each with at least two `getBounds()` calls (= `getBoundingClientRect()`, forcing synchronous layout) ⇒ O(N²).
 

@@ -3,6 +3,7 @@
  * Design notes: docs/frontend/components/dock/attachBuiltinPanelComponents.md
  */
 import { createElement, lazy } from "react";
+import type { DockPanelProps } from "../../features/dock/panelRegistry";
 
 import { setPanelComponent } from "../../features/dock/panelRegistry";
 import { FileBrowserPanel } from "../layout/FileBrowserPanel";
@@ -20,6 +21,7 @@ const NotebookPanel = lazy(() =>
 );
 import {
     PANEL_FILE_BROWSER,
+    PANEL_MIDI_EDITOR,
     PANEL_NOTEBOOK,
     PANEL_PARAM_EDITOR,
     PANEL_UNDO_HISTORY,
@@ -28,6 +30,14 @@ import {
 const PianoRollPanel = lazy(() =>
     import("../layout/PianoRollPanel").then((module) => ({ default: module.PianoRollPanel })),
 );
+const MidiEditorPanel = lazy(() =>
+    import("../layout/midiEditor/MidiEditorPanel").then((module) => ({
+        default: module.MidiEditorPanel,
+    })),
+);
+function DetachedMidiEditorPanel({ formId, props }: DockPanelProps) {
+    return createElement(MidiEditorPanel, { dockFormId: formId, panelProps: props });
+}
 
 /** 卫星窗口里的参数编辑器：只接 formId，与主窗口的 renderer 保持同一组件。 */
 function DetachedPianoRollPanel({ formId }: { formId: string }) {
@@ -42,6 +52,7 @@ export function attachBuiltinPanelComponents(): void {
     attached = true;
     setPanelComponent(PANEL_FILE_BROWSER, FileBrowserPanel);
     setPanelComponent(PANEL_PARAM_EDITOR, DetachedPianoRollPanel);
+    setPanelComponent(PANEL_MIDI_EDITOR, DetachedMidiEditorPanel);
     setPanelComponent(PANEL_NOTEBOOK, NotebookPanel);
     setPanelComponent(PANEL_UNDO_HISTORY, UndoHistoryPanel);
 }

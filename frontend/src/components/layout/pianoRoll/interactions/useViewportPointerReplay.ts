@@ -4,7 +4,7 @@
  */
 
 import { useEffect, useRef } from "react";
-import { pianoRollInteractionViewportBus } from "../pianoRollInteractionViewportBus";
+import { pianoRollGestureViewportBus } from "../pianoRollGestureViewportBus";
 import {
     resolveViewportReplay,
     warnViewportReplayButtonsLost,
@@ -141,7 +141,7 @@ export function useViewportPointerReplay() {
      */
     useEffect(() => {
         let lastProjection: ViewportProjection | null = null;
-        return pianoRollInteractionViewportBus.subscribe((viewport) => {
+        return pianoRollGestureViewportBus.subscribe((viewport) => {
             const projection: ViewportProjection = {
                 scrollLeftPx: viewport.scrollLeftPx,
                 pxPerSec: viewport.pxPerSec,

@@ -61,6 +61,8 @@ export interface TimelineHostDeps {
     readonly detailCanvas: HTMLCanvasElement;
     readonly detailCtx: CanvasRenderingContext2D | null;
     readonly boxSelectEl: HTMLDivElement;
+    /** 框选框内的模式徽标（显示当前框选模式的字形）。 */
+    readonly boxSelectBadge: HTMLDivElement;
     readonly state: TimelineHostState;
     readonly scroll: ScrollKernel;
     readonly playheadWriter: PlayheadElementWriter;

@@ -10,6 +10,8 @@ export interface FileMenuCallbacks {
     onNewProject: () => void;
     onOpenProject: () => void;
     onImportMidiFromMenu: () => void;
+    /** 从 MIDI 导入**速度映射**（工程级，不建片段）。 */
+    onImportMidiTempoMapFromMenu: () => void;
     onImportProject: () => void;
     onOpenRecentProject: (projectPath: string) => void;
     onRecaptureMissingMedia: () => void;
@@ -38,6 +40,30 @@ export function buildFileMenu(ctx: MenuBuildContext, cb: FileMenuCallbacks): App
                 shortcut: shortcut("project.importMedia"),
                 disabled: !canImportHostAudio(),
                 onSelect: cb.importMedia,
+            },
+            /*
+             * 【MIDI 导入在插件里必须有入口】此前插件形态的文件菜单只留了「导入媒体 /
+             * 导出音频」，MIDI 导入只能从参数编辑器或文件浏览器进入 —— 而用户在
+             * 时间轴上工作时根本看不到那些入口，于是「插件里没法导入 MIDI」。它与
+             * 音频导入不是同一件事：音频导入要宿主写接口（禁用是对的），MIDI 导入的
+             * 落点可以是插件自己的音高曲线，也可能是宿主 MIDI item（REAPER 原生），
+             * 两者都与「能不能导入音频」无关，因此**不禁用**。
+             */
+            {
+                key: "import-midi",
+                label: t("menu_import_midi"),
+                shortcut: shortcut("project.importMidi"),
+                onSelect: cb.onImportMidiFromMenu,
+            },
+            /*
+             * 速度映射是**工程级**数据，不是片段属性：它属于文件菜单，与"导入
+             * 一个片段"是两件事。旧实现把它藏在"导入为音高参考块"的一个复选框里，
+             * 于是用户以为只有音高参考块才需要速度。
+             */
+            {
+                key: "import-midi-tempo-map",
+                label: t("menu_import_midi_tempo_map"),
+                onSelect: cb.onImportMidiTempoMapFromMenu,
             },
             {
                 key: "export-audio",
@@ -90,7 +116,10 @@ export function buildFileMenu(ctx: MenuBuildContext, cb: FileMenuCallbacks): App
             separatorBefore: true,
             onSelect: () => runCommand("project.save"),
         },
-        // 「另存为」：按上次格式**直接**存（选路径 → 写文件），不再先弹一层应用内格式选择。
+        /*
+         * 「另存为」：每次都重新选路径，对话框列出**全部**可保存格式。
+         * 不读也不写「上次保存格式」—— 上一次存了 JSON 不该把这一次锁死在 JSON。
+         */
         {
             key: "save-as",
             label: t("menu_save_project_as"),
@@ -100,8 +129,7 @@ export function buildFileMenu(ctx: MenuBuildContext, cb: FileMenuCallbacks): App
         /*
          * 指定格式另存：格式在菜单项里一次选定，原生对话框只带该格式的单一
          * 过滤器（macOS 的 NSSavePanel 没有「文件类型」下拉框，把格式留在对话框里
-         * 等于让用户猜扩展名）。格式说明（尤其「zip 需解压后打开」）不能丢 ——
-         * 因此逐项带上 tooltip。
+         * 等于让用户猜扩展名）。子项不附带 tooltip。
          */
         {
             key: "save-as-format",
@@ -110,7 +138,6 @@ export function buildFileMenu(ctx: MenuBuildContext, cb: FileMenuCallbacks): App
                 key: entry.format,
                 label: tf(entry.labelKey),
                 shortcut: shortcut(entry.actionId),
-                tooltip: tf(entry.descKey),
                 onSelect: () => runCommand(entry.actionId),
             })),
         },
@@ -131,6 +158,16 @@ export function buildFileMenu(ctx: MenuBuildContext, cb: FileMenuCallbacks): App
             label: t("menu_import_midi"),
             shortcut: shortcut("project.importMidi"),
             onSelect: cb.onImportMidiFromMenu,
+        },
+        /*
+         * 速度映射是**工程级**数据，不是片段属性：它属于文件菜单，与"导入
+         * 一个片段"是两件事。旧实现把它藏在"导入为音高参考块"的一个复选框里，
+         * 于是用户以为只有音高参考块才需要速度。
+         */
+        {
+            key: "import-midi-tempo-map",
+            label: t("menu_import_midi_tempo_map"),
+            onSelect: cb.onImportMidiTempoMapFromMenu,
         },
         // 导入外部工程（HiFiShifter / Reaper / VocalShifter）
         {

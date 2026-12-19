@@ -23,3 +23,10 @@ export const selectLatestHistoryOpRequestId = (state: SessionRoot) =>
 export const selectHistoryUndoDepth = (state: SessionRoot) => state.editPipeline.historyUndoDepth;
 export const selectHistoryRedoDepth = (state: SessionRoot) => state.editPipeline.historyRedoDepth;
 export const selectHistoryRecords = (state: SessionRoot) => state.editPipeline.historyRecords;
+export const selectHistoryRevision = (state: SessionRoot) => state.editPipeline.historyRevision;
+export const selectLastParamsRevision = (state: SessionRoot) =>
+    state.editPipeline.lastParamsRevision;
+export const selectGestureOpenedAtMs = (state: SessionRoot) =>
+    state.editPipeline._gestureOpenedAtMs;
+export const selectGestureAbortReason = (state: SessionRoot) =>
+    state.editPipeline._gestureAbortReason;

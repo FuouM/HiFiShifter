@@ -4,7 +4,8 @@
  */
 import { store } from "../../../app/store";
 import { openCaptureSettings } from "../../../features/capture/captureSettingsBus";
-import { togglePanelVisible } from "../../../features/dock/dockApi";
+import { openPanelById, togglePanelVisible } from "../../../features/dock/dockApi";
+import { openCalibration } from "../../../features/voicebank/library";
 import { persistUiSettings, refreshRuntime } from "../../../features/session/thunks/runtimeThunks";
 import {
     setPrimaryTimeUnit,
@@ -27,7 +28,12 @@ import type {
     ThemeModeSetting,
 } from "../../../theme/themeTypes";
 import type { AppMenuItemSpec } from "../../../ui";
-import { PANEL_APPEARANCE, PANEL_HOST_LINK } from "../../dock/registerBuiltinPanels";
+import {
+    PANEL_APPEARANCE,
+    PANEL_HOST_LINK,
+    PANEL_MIDI_EDITOR,
+    PANEL_PARAM_EDITOR,
+} from "../../dock/registerBuiltinPanels";
 import { TIME_UNITS, TIME_UNIT_CHOICES } from "../timeline/timeFormat";
 import type { MenuBuildContext } from "./menuContext";
 import { timeUnitLabelKey, withCheck } from "./menuModel";
@@ -63,6 +69,23 @@ export function buildViewMenu(
         // 窗口 / 布局：原顶层「布局」选项卡并入视图。窗体显隐收进「窗口」，其余布局级
         // 操作收进「布局」二级菜单 —— 两个子菜单的停靠订阅都在 DockLayoutMenu 模块内部。
         ...dockLayoutItems,
+        /*
+         * 两个编辑器**成对出现**，而且挨着（S-13）。
+         *
+         * 【为什么参数编辑器此前没有菜单入口】它靠默认布局"反正已经开着"——
+         * 用户一旦把那个标签关掉，就只能从「布局」里找。而 MIDI 编辑器有直达项，
+         * 于是同一类窗口里"一个有名字、一个没有"。
+         */
+        {
+            key: "view-param-editor",
+            label: t("menu_view_param_editor"),
+            onSelect: () => openPanelById(dispatch, store.getState, PANEL_PARAM_EDITOR),
+        },
+        {
+            key: "view-midi-editor",
+            label: t("menu_view_midi_editor"),
+            onSelect: () => openPanelById(dispatch, store.getState, PANEL_MIDI_EDITOR),
+        },
         {
             key: "view-tempo-map",
             label: withCheck(s.tempoMapVisible, tf("menu_view_tempo_map")),
@@ -165,6 +188,15 @@ export function buildViewMenu(
             label: tf("menu_appearance_settings"),
             onSelect: () => togglePanelVisible(dispatch, store.getState, PANEL_APPEARANCE),
         },
+        ...(isPluginMode()
+            ? []
+            : [
+                  {
+                      key: "voicebank-calibration",
+                      label: t("vb_calibration_menu"),
+                      onSelect: openCalibration,
+                  },
+              ]),
         /*
          * 宿主链接**只在独立 App** 里出现：插件模式下工作区由插件自己导出，
          * 「打开哪个工作区」这一步属于接收侧。

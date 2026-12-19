@@ -4,6 +4,7 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAppSelector } from "../../../../../app/hooks";
+import { timelineApi } from "../../../../../services/api";
 import { emitWindowEvent } from "../../../../../features/dock/windowEventBridge";
 import { persistUiSettings } from "../../../../../features/session/thunks/runtimeThunks";
 import { isParamBlockLayerVisible } from "../../../../../features/session/sessionSlice/settings";
@@ -516,6 +517,18 @@ export function useParamBlockStateModel(
             autoAnalysisRootRef.current = null;
         };
     }, [paramBlocksLayerVisible, pitchEnabled, rootTrackId]);
+    /*
+     * 层关闭 / 切根 = 取消在飞分析。
+     *
+     * 【为什么不能只靠"下一次不再发"】GAME 是注意力图推理，一次可能跑十几秒；
+     * 用户关掉块层之后，后台还在为一条看不见的 Clip 烧 GPU，而这期间任何新
+     * 编辑都要排在它后面。取消让"关掉"真的是关掉。
+     */
+    useEffect(() => {
+        return () => {
+            void timelineApi.cancelClipSyllableAnalysis();
+        };
+    }, [paramBlocksLayerVisible, rootTrackId]);
     /** Geometry/window changes create a fresh request key; stale results stay visible. */
     useEffect(() => {
         const current = new Set(paramBlockSyllableSpans.keys());

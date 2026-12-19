@@ -47,6 +47,7 @@ export function handleParamBlockContextMenuPress(
         blockPersistence,
         editParam,
         dispatch,
+        publishParamValuePreview,
     } = ctx.deps;
     const { hit, sLive } = ctx;
 
@@ -201,6 +202,7 @@ export function handleParamBlockContextMenuPress(
                 x: event?.clientX ?? hit.clientX,
                 y: event?.clientY ?? hit.clientY,
             });
+            publishParamValuePreview(null);
         },
         registerEnd: hit.setActivePointerGestureEnd,
         clearEnd: hit.clearActivePointerGestureEnd,

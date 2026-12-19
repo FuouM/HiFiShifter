@@ -179,7 +179,9 @@ export function paramViewContainsCommittedSegments(args: {
 }): boolean {
     const stride = Math.max(1, Math.round(args.paramView.stride) || 1);
     const tolerance = Math.max(0, args.tolerance ?? 1e-5);
+    let sampled = 0;
     for (const segment of args.segments) {
+        if (segment.values.length === 0) return false;
         const startFrame = Math.floor(segment.startFrame);
         const endFrame = startFrame + segment.values.length - 1;
         const firstIndex = Math.max(
@@ -190,6 +192,9 @@ export function paramViewContainsCommittedSegments(args: {
             args.paramView.edit.length - 1,
             Math.floor((endFrame - args.paramView.startFrame) / stride),
         );
+        // Zero sampled frames means "not visible yet", not "already confirmed":
+        // a committed segment can fall between two stride samples.
+        if (firstIndex > lastIndex) return false;
         for (let index = firstIndex; index <= lastIndex; index += 1) {
             const frame = args.paramView.startFrame + index * stride;
             const value = segment.values[frame - startFrame];
@@ -203,9 +208,10 @@ export function paramViewContainsCommittedSegments(args: {
             ) {
                 return false;
             }
+            sampled += 1;
         }
     }
-    return true;
+    return sampled > 0;
 }
 
 /** 快速拖动时 pointerup 可能没有对应的最后一条 pointermove；松手坐标必须优先。 */

@@ -9,8 +9,17 @@ export function usePianoRollViewModel(
     core: PianoRollCoreStateResult,
     viewport: PianoRollViewportStateResult,
 ) {
-    const { hostRef, invalidate, paramEditorRef, visualPlayheadSecRef } = core;
-    const { contentWidth, pxPerSecRef, scrollerRef } = viewport;
+    const { editParam, hostRef, invalidate, paramEditorRef, visualPlayheadSecRef } = core;
+    const {
+        contentWidth,
+        paramViewsRef,
+        pitchViewRef,
+        pxPerSecRef,
+        scrollerRef,
+        setParamViewport,
+        setPitchView,
+        viewSizeRef,
+    } = viewport;
 
     return {
         paramEditorRef,
@@ -20,5 +29,12 @@ export function usePianoRollViewModel(
         pxPerSecRef,
         contentWidth,
         invalidate,
+        // Middle-button pan on the panel root (PianoRollPanel).
+        editParam,
+        pitchViewRef,
+        paramViewsRef,
+        viewSizeRef,
+        setPitchView,
+        setParamViewport,
     };
 }

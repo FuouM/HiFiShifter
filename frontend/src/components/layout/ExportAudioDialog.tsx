@@ -990,8 +990,8 @@ export function ExportAudioDialog({ open, onOpenChange }: ExportAudioDialogProps
                     </AppField>
 
                     {rangeKind === "custom" && (
-                        <Flex gap="2" align="center">
-                            <span className="hs-type-label shrink-0" style={{ minWidth: 132 }}>
+                        <Flex gap="2" align="center" wrap="wrap">
+                            <span className="hs-type-label shrink-0">
                                 {tf("export_dialog_range_custom_label")}
                             </span>
                             <AppNumberField

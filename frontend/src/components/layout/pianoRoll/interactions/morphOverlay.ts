@@ -77,6 +77,7 @@ export function buildMorphDenseValues(
     overlay: ParamMorphOverlay,
     stride: number,
     editParam: ParamName,
+    baselineAt?: (frame: number) => number,
 ) {
     const step = Math.max(1, stride);
     const startFrame = overlay.selectionStartFrame;
@@ -101,7 +102,8 @@ export function buildMorphDenseValues(
 
     for (let i = 0; i < len; i += 1) {
         const frame = startFrame + i * step;
-        const base = Number(overlay.baselineValues[i] ?? 0);
+        const base =
+            baselineAt !== undefined ? baselineAt(frame) : Number(overlay.baselineValues[i] ?? 0);
         if (editParam === "pitch" && base === 0) {
             dense[i] = 0;
             continue;

@@ -25,3 +25,4 @@ export const selectSilencePreviewSegments = (state: SessionRoot) =>
     state.document.silencePreviewSegments;
 export const selectSilencePreviewRequestId = (state: SessionRoot) =>
     state.document._silencePreviewRequestId;
+export const selectMidiEditorBinding = (state: SessionRoot) => state.document.midiEditorBinding;

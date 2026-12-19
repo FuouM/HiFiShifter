@@ -24,7 +24,8 @@ export type MenuBarDialogId =
     | "waveformCacheConfirm"
     | "channelImport"
     | "penInput"
-    | "vibrato";
+    | "vibrato"
+    | "mcp";
 
 export interface MenuBuildContext {
     t: (key: MessageKey) => string;

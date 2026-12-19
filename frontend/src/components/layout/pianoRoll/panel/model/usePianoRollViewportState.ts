@@ -16,11 +16,11 @@ import {
     isSeparationEnabled,
 } from "../../../../../features/pitch/separationGate";
 import { resolveTimelineScrollRange } from "../../../timeline/runtime/timelineScrollRange";
-import { TOOLBAR_MAX_TIER } from "../../toolbarOverflow";
-import { useToolbarOverflowTier } from "../../useToolbarOverflowTier";
+import { TOOLBAR_MAX_TIER } from "../../../shared/toolbarOverflow";
+import { useToolbarOverflowTier } from "../../../shared/useToolbarOverflowTier";
 import { type PanAxisDirections } from "../../paramPan";
 import { pianoRollViewportBus } from "../../pianoRollViewportBus";
-import { pianoRollInteractionViewportBus } from "../../pianoRollInteractionViewportBus";
+import { pianoRollGestureViewportBus } from "../../pianoRollGestureViewportBus";
 import { createTimelineAxis, playheadLineLeftPx } from "../../../renderKernel/timelineAxis.js";
 import {
     buildChildPitchOffsetCentsParam,
@@ -186,7 +186,7 @@ export function usePianoRollViewportState(
 
     function publishInteractionViewport(param: string, view: ValueViewport): void {
         const size = viewSizeRef.current;
-        pianoRollInteractionViewportBus.publish({
+        pianoRollGestureViewportBus.publish({
             scrollLeftPx: scrollLeftRef.current,
             pxPerSec: pxPerSecRef.current,
             viewportWidthPx: size.w,

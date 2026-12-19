@@ -11,6 +11,16 @@ import {
     type BoxBounds,
 } from "../../interaction/boxSelection";
 import { resolveClipParamSelectionMode } from "../../interaction/clipParamSelectionMode";
+import {
+    rowBandIntersects,
+    timeBandIntersects,
+} from "../../../../../../features/selection/marqueeHit";
+import {
+    MARQUEE_MODE_ORDER,
+    marqueeModeGlyph,
+    type MarqueeMode,
+} from "../../../../../../features/selection/marqueeMode";
+import { installConstraintCycler } from "../../../../../../features/selection/constraintCycler";
 import type { TimelineHostContext } from "../hostContext";
 import type { BoxSelectGesture, GestureEndEvent } from "./gestureTypes";
 import { BOX_SELECT_THRESHOLD_PX, isWithinDragThreshold } from "./thresholds";
@@ -38,6 +48,7 @@ export function beginBoxSelectGesture(press: {
         additive: press.additive,
         active: false,
         lastClipIds: [],
+        mode: "normal",
         toParamSelection: press.toParamSelection,
     };
 }
@@ -59,8 +70,8 @@ export function sameClipIdList(next: readonly string[], previous: readonly strin
 
 /** Box selection gesture operations. */
 export interface BoxSelectGestureOps {
-    collectClipsInBox(box: BoxBounds, view: TimelineViewportState): string[];
-    applyBoxSelect(event: PointerEvent): void;
+    collectClipsInMarquee(box: BoxBounds, view: TimelineViewportState, mode: MarqueeMode): string[];
+    applyBoxSelect(event: MouseEvent): void;
     finalizeBoxSelectGesture(event: GestureEndEvent, cancelled: boolean, synthetic: boolean): void;
     cancelBoxSelectGesture(): void;
 }
@@ -72,7 +83,7 @@ export interface BoxSelectGestureOps {
  * @returns The bound operations.
  */
 export function createBoxSelectGestureOps(h: TimelineHostContext): BoxSelectGestureOps {
-    const { boxSelectEl, container, data, interactions, scroll, state } = h;
+    const { boxSelectEl, boxSelectBadge, container, data, interactions, scroll, state } = h;
 
     /**
      * 收集落在框内的 clip id（内容坐标矩形相交）。
@@ -82,18 +93,46 @@ export function createBoxSelectGestureOps(h: TimelineHostContext): BoxSelectGest
      *
      * @param box 规范化后的内容坐标矩形。
      * @param view 当前视口。
+     * @param mode 框选模式（normal = 矩形；horizontal = 时间带；vertical = 行带）。
      * @returns 命中的 clip id 列表。
      */
-    function collectClipsInBox(box: BoxBounds, view: TimelineViewportState): string[] {
+    function collectClipsInMarquee(
+        box: BoxBounds,
+        view: TimelineViewportState,
+        mode: MarqueeMode,
+    ): string[] {
         h.ensureHitIndex();
         const trackIndexById = new Map<string, number>();
         for (let index = 0; index < state.hitTracks.length; index += 1) {
             trackIndexById.set(state.hitTracks[index].id, index);
         }
+        const pxPerSec = Math.max(1e-9, view.pxPerSec);
+        const bandStartSec = box.left / pxPerSec;
+        const bandEndSec = box.right / pxPerSec;
         const result: string[] = [];
         for (const clip of data().clips) {
             const trackIndex = trackIndexById.get(clip.trackId);
             if (trackIndex === undefined) continue;
+            const rowTop = trackIndex * view.rowHeight;
+            if (mode === "horizontal") {
+                if (
+                    timeBandIntersects(
+                        clip.startSec,
+                        clip.startSec + Math.max(0, clip.lengthSec),
+                        bandStartSec,
+                        bandEndSec,
+                    )
+                ) {
+                    result.push(clip.id);
+                }
+                continue;
+            }
+            if (mode === "vertical") {
+                if (rowBandIntersects(rowTop, view.rowHeight, box.top, box.bottom)) {
+                    result.push(clip.id);
+                }
+                continue;
+            }
             if (
                 clipIntersectsBox({
                     box,
@@ -119,13 +158,14 @@ export function createBoxSelectGestureOps(h: TimelineHostContext): BoxSelectGest
      * @param event 指针事件。
      * @returns 无返回值。
      */
-    function applyBoxSelect(event: PointerEvent): void {
+    function applyBoxSelect(event: MouseEvent): void {
         if (state.gesture.kind !== "box-select") return;
         const dx = event.clientX - state.gesture.startClientX;
         const dy = event.clientY - state.gesture.startClientY;
         if (!state.gesture.active) {
             if (isWithinDragThreshold(dx, dy, BOX_SELECT_THRESHOLD_PX)) return;
             state.gesture.active = true;
+            state.gesture.mode = "normal";
             // 拖拽已成立：抑制随后的 contextmenu（否则松手会弹右键菜单）。
             // 参数选区模式同样抑制——松手语义是"写入参数选区"，不是弹菜单。
             state.suppressNextContextMenu = true;
@@ -133,6 +173,24 @@ export function createBoxSelectGestureOps(h: TimelineHostContext): BoxSelectGest
             // 只挂在轨道区容器上，若松手发生在兄弟表面（标尺 / 轨道头），
             // 容器收不到那次 contextmenu，那时由全局守卫兜底。
             armRightDragContextMenuGuard();
+            state.marqueeModeDispose = installConstraintCycler<MarqueeMode>({
+                modes: MARQUEE_MODE_ORDER,
+                cycleKeybinding: data().keybindings.cycleMarqueeMode,
+                fineAdjust: null,
+                getMode: () =>
+                    state.gesture.kind === "box-select" ? state.gesture.mode : "normal",
+                setMode: (mode) => {
+                    if (state.gesture.kind === "box-select") state.gesture.mode = mode;
+                },
+                onChanged: (pointer) => {
+                    if (state.gesture.kind !== "box-select") return;
+                    // 始终按**当前**指针位置重算：快捷键切换时没有新的指针事件，
+                    // 用最近一次记录的指针；左键切换时则是触发切换的那一次事件。
+                    // 用安装时捕获的 `event` 会把框留在越过阈值那一刻的位置。
+                    const latest = pointer ?? state.dragAutoScrollEvent ?? event;
+                    applyBoxSelect(latest);
+                },
+            });
         }
         const rect = container.getBoundingClientRect();
         const view = scroll.get();
@@ -142,13 +200,16 @@ export function createBoxSelectGestureOps(h: TimelineHostContext): BoxSelectGest
             view.scrollLeft + (event.clientX - rect.left),
             view.scrollTop + (event.clientY - rect.top),
         );
+        const mode = state.gesture.mode;
         boxSelectEl.style.display = "block";
-        boxSelectEl.style.left = `${box.left - view.scrollLeft}px`;
-        boxSelectEl.style.top = `${box.top - view.scrollTop}px`;
-        boxSelectEl.style.width = `${Math.max(0, box.right - box.left)}px`;
-        boxSelectEl.style.height = `${Math.max(0, box.bottom - box.top)}px`;
+        boxSelectEl.dataset.mode = mode;
+        boxSelectBadge.textContent = marqueeModeGlyph(mode);
+        boxSelectEl.style.left = `${mode === "vertical" ? 0 : box.left - view.scrollLeft}px`;
+        boxSelectEl.style.top = `${mode === "horizontal" ? 0 : box.top - view.scrollTop}px`;
+        boxSelectEl.style.width = `${mode === "vertical" ? container.clientWidth : Math.max(0, box.right - box.left)}px`;
+        boxSelectEl.style.height = `${mode === "horizontal" ? container.clientHeight : Math.max(0, box.bottom - box.top)}px`;
 
-        const ids = collectClipsInBox(box, view);
+        const ids = collectClipsInMarquee(box, view, mode);
         if (sameClipIdList(ids, state.gesture.lastClipIds)) return;
         state.gesture.lastClipIds = ids;
         // 框选预览一律照常派发 —— 包括按住 `modifier.clipRangeToParamSelection`
@@ -171,6 +232,8 @@ export function createBoxSelectGestureOps(h: TimelineHostContext): BoxSelectGest
         synthetic: boolean,
     ): void {
         if (state.gesture.kind !== "box-select") return;
+        state.marqueeModeDispose?.();
+        state.marqueeModeDispose = null;
         const boxActive = state.gesture.active;
         if (state.gesture.toParamSelection) {
             // ── `modifier.clipRangeToParamSelection`（默认 Alt）模式 ──
@@ -257,6 +320,8 @@ export function createBoxSelectGestureOps(h: TimelineHostContext): BoxSelectGest
      */
     function cancelBoxSelectGesture(): void {
         if (state.gesture.kind !== "box-select") return;
+        state.marqueeModeDispose?.();
+        state.marqueeModeDispose = null;
         if (state.gesture.active) {
             // 未超过阈值（右键单击）时从未预览过，无需回滚。
             interactions?.onBoxSelectCommit?.({
@@ -270,5 +335,10 @@ export function createBoxSelectGestureOps(h: TimelineHostContext): BoxSelectGest
         state.suppressNextContextMenu = true;
     }
 
-    return { collectClipsInBox, applyBoxSelect, finalizeBoxSelectGesture, cancelBoxSelectGesture };
+    return {
+        collectClipsInMarquee,
+        applyBoxSelect,
+        finalizeBoxSelectGesture,
+        cancelBoxSelectGesture,
+    };
 }

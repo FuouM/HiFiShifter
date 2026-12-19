@@ -8,6 +8,7 @@ import { Flex, Select, TextField } from "@radix-ui/themes";
 import { AppCheckbox } from "../../../../ui/Toggle";
 import { SCALE_KEYS, SCALE_LABELS } from "../../../../utils/musicalScales";
 import { useNonPassiveWheel } from "../../../../utils/useNonPassiveWheel";
+import { wheelPolicyAllows } from "../../../../utils/wheelPolicy";
 import { canEditTempoMapTempo, capabilityReasonText } from "../../../../services/hostCapabilities";
 import type { CustomScalePreset } from "../../../../utils/customScales";
 import {
@@ -132,6 +133,8 @@ export function TempoPointDialog({
         const el = bpmRef.current;
         if (!el) return;
         const listener = (ev: WheelEvent) => {
+            // 【归属判据】对话框正文是可滚动的：未聚焦时滚轮应当滚正文（见 wheelPolicy）。
+            if (!wheelPolicyAllows(el, "auto")) return;
             ev.preventDefault();
             ev.stopPropagation();
             const direction = ev.deltaY < 0 ? 1 : -1;
@@ -150,6 +153,7 @@ export function TempoPointDialog({
         const el = numRef.current;
         if (!el) return;
         const listener = (ev: WheelEvent) => {
+            if (!wheelPolicyAllows(el, "auto")) return;
             ev.preventDefault();
             ev.stopPropagation();
             const direction = ev.deltaY < 0 ? 1 : -1;
@@ -208,6 +212,8 @@ export function TempoPointDialog({
     // applySelectWheelChange 里的 preventDefault() 是空操作，换项会同时滚动
     // 对话框内容（与同对话框 BPM 字段的原生监听同因同解）。
     const attachDenominatorWheel = useNonPassiveWheel<HTMLButtonElement>((event) => {
+        const el = event.currentTarget;
+        if (!(el instanceof Element) || !wheelPolicyAllows(el, "auto")) return;
         applySelectWheelChange({
             event,
             currentValue: String(denominator),
@@ -219,6 +225,8 @@ export function TempoPointDialog({
         });
     });
     const attachScaleWheel = useNonPassiveWheel<HTMLButtonElement>((event) => {
+        const el = event.currentTarget;
+        if (!(el instanceof Element) || !wheelPolicyAllows(el, "auto")) return;
         applySelectWheelChange({
             event,
             currentValue: scaleValue,
@@ -270,7 +278,7 @@ export function TempoPointDialog({
         >
             <AppForm>
                 <AppField label={t("common_bpm")}>
-                    <Flex gap="2" align="center">
+                    <Flex gap="2" align="center" wrap="wrap">
                         <TextField.Root
                             size="1"
                             ref={bpmRef}
@@ -289,7 +297,7 @@ export function TempoPointDialog({
                     </Flex>
                 </AppField>
                 <AppField label={t("tempo_map_time_signature")}>
-                    <Flex gap="2" align="center">
+                    <Flex gap="2" align="center" wrap="wrap">
                         <TextField.Root
                             size="1"
                             ref={numRef}
@@ -333,7 +341,7 @@ export function TempoPointDialog({
                     </span>
                 )}
                 {!isFirst ? (
-                    <Flex gap="2" align="center" style={{ marginTop: -8 }}>
+                    <Flex gap="2" align="center" style={{ marginTop: -8 }} wrap="wrap">
                         <AppCheckbox
                             checked={sigFollow}
                             disabled={isFirst || !tempoEditable}

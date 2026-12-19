@@ -30,7 +30,9 @@ function recordingDispatch(outcome: "ok" | "transient" | "permanent") {
             writes.push(action);
             return {
                 unwrap: async () => {
-                    if (outcome === "ok") return {};
+                    // 与真实 setClipsStateBulkRemote 回包同形：commitBulkAtGestureEnd 要核对
+                    // 已落地的 timelineRevision 是否达到这个 revision。
+                    if (outcome === "ok") return { revision: 0 };
                     throw outcome === "permanent"
                         ? { detail: "invalid host channel mode", kind: "permanent" }
                         : {
@@ -44,6 +46,8 @@ function recordingDispatch(outcome: "ok" | "transient" | "permanent") {
     }) as unknown as AppDispatch;
     return { dispatch, actions, writes };
 }
+
+const SETTLED_SESSION = { timelineRevision: 0 };
 
 const UPDATES = [
     { clipId: "a", autoFadeInSec: 0.1, autoFadeOutSec: 0 },
@@ -60,7 +64,10 @@ const PREVIOUS = new Map([
 describe("persistAutoFadeUpdates", () => {
     test("三条更新只发一次批量写回", async () => {
         const { dispatch, writes } = recordingDispatch("ok");
-        const outcome = await persistAutoFadeUpdates(UPDATES, dispatch, { previous: PREVIOUS });
+        const outcome = await persistAutoFadeUpdates(UPDATES, dispatch, {
+            previous: PREVIOUS,
+            readSession: () => SETTLED_SESSION,
+        });
         expect(outcome).toBe("ok");
         expect(writes).toHaveLength(1);
     });
@@ -86,6 +93,7 @@ describe("persistAutoFadeUpdates", () => {
         const { dispatch, actions, writes } = recordingDispatch("ok");
         const outcome = await persistAutoFadeUpdates(UPDATES, dispatch, {
             requirePresent: new Set(["a"]),
+            readSession: () => SETTLED_SESSION,
         });
         expect(outcome).toBe("ok");
         expect(writes).toHaveLength(1);

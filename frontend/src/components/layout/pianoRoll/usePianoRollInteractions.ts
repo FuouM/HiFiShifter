@@ -8,7 +8,7 @@ import { useCallback, useEffect, useRef } from "react";
 
 import { beginParamSelectionMorph } from "./gestures/selection/paramSelectionMorph";
 
-import type { ParamMorphOverlay, StrokeMode, StrokePoint } from "./types";
+import type { ParamMorphOverlay } from "./types";
 
 import { centerForPanDelta } from "./paramAxisProjection";
 import { framesToTime } from "./utils";
@@ -46,7 +46,6 @@ import { handleScrollerKeyDown } from "./gestures/scrollerKeyDown";
 
 import { buildUploadSegments, fetchCommitBaseSource } from "./interactions/commitBaseSource";
 import { buildMorphDenseValues, buildMorphOverlays } from "./interactions/morphOverlay";
-import { applyPostStrokeSmoothing as applyPostStrokeSmoothingPass } from "./interactions/postStrokeSmoothing";
 import { snapDrawValue as snapDrawnValue } from "./interactions/snapDrawValue";
 import type {
     FineAdjustedPointerInput,
@@ -135,6 +134,7 @@ export function usePianoRollInteractions(args: PianoRollInteractionsArgs) {
         projectScale,
         scaleAtSec,
         pitchSnapToleranceCents,
+        midiSnapPitchAtSec,
         keybindingMap,
         onEditAction,
         cycleDragDirectionKb,
@@ -430,8 +430,8 @@ export function usePianoRollInteractions(args: PianoRollInteractionsArgs) {
     );
 
     const buildMorphDense = useCallback(
-        (overlay: ParamMorphOverlay, stride: number) =>
-            buildMorphDenseValues(overlay, stride, editParam),
+        (overlay: ParamMorphOverlay, stride: number, baselineAt?: (frame: number) => number) =>
+            buildMorphDenseValues(overlay, stride, editParam, baselineAt),
         [editParam],
     );
 
@@ -463,31 +463,16 @@ export function usePianoRollInteractions(args: PianoRollInteractionsArgs) {
         ],
     );
 
-    /**
-     * 手绘结束后的自动平滑：单次高斯核（σ = 强度% × 40ms，毫秒定标）。
-     * 只作用于绘制范围本身（旧实现会外溢 1% 并把绘制曲线整体替换为
-     * 101 帧窗 ×3 遍的 box 均值 —— 手势细节被抹平）；trend 延拓消除端点
-     * 内拉；pitch=0 哨兵帧不参与也不被改写；长未浊缺口不跨段桥接。
+    /*
+     * 【这里原本有一个 `applyPostStrokeSmoothing`】它在 `commitStroke` **之后**读一次
+     * 后端、在内存里平滑、再写一次后端，最后把结果补丁进 `pv.edit`。于是预览与提交
+     * 是两条数据路径：覆盖层里留着平滑**前**的值，后端是平滑**后**的值，
+     * `liveEditCaughtUp` 永远不成立 —— 占位层撤不下来，松手后屏幕上仍是那条毛边线。
+     *
+     * 现在它是**提交的一个阶段**（见 `strokePostProcess.ts` 与 `commitStrokeInner`）：
+     * 先取缓冲里的整段、跑链、写回缓冲、再分段提交。零次读回，一次检查点，
+     * 预览值与提交值同源。这里因此不再有任何平滑代码。
      */
-    const applyPostStrokeSmoothing = useCallback(
-        (points: StrokePoint[], mode: StrokeMode) =>
-            applyPostStrokeSmoothingPass(points, mode, {
-                rootTrackId,
-                edgeSmoothnessPercent,
-                editParam,
-                paramViewRef,
-                setParamView,
-                bumpRefreshToken,
-            }),
-        [
-            bumpRefreshToken,
-            edgeSmoothnessPercent,
-            editParam,
-            paramViewRef,
-            rootTrackId,
-            setParamView,
-        ],
-    );
 
     /** Apply pitch snap to a drawn value when editParam is "pitch" and snap is enabled.
      *  When snapToggleHeld=true, the snap state is toggled (XOR with pitchSnapEnabled). */
@@ -499,6 +484,7 @@ export function usePianoRollInteractions(args: PianoRollInteractionsArgs) {
                 projectScale,
                 scaleAtSec,
                 pitchSnapToleranceCents,
+                midiSnapPitchAtSec,
                 editParam,
                 paramView: paramViewRef.current,
             }),
@@ -508,6 +494,7 @@ export function usePianoRollInteractions(args: PianoRollInteractionsArgs) {
             projectScale,
             scaleAtSec,
             pitchSnapToleranceCents,
+            midiSnapPitchAtSec,
             editParam,
             paramViewRef,
         ],
@@ -894,7 +881,6 @@ export function usePianoRollInteractions(args: PianoRollInteractionsArgs) {
     const { onCanvasPointerDown } = useCanvasPointerDown(args, {
         activePointerGestureEndRef,
         applyMorphOverlayPreview,
-        applyPostStrokeSmoothing,
         applyVibratoChoice,
         applyVibratoReset,
         axisFromRefs,

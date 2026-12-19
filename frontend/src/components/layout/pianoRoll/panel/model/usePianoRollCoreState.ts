@@ -21,6 +21,7 @@ import {
     isNoneBinding,
 } from "../../../../../features/keybindings/keybindingsSlice";
 import { useNonPassiveWheel } from "../../../../../utils/useNonPassiveWheel";
+import { wheelPolicyAllows } from "../../../../../utils/wheelPolicy";
 import type { ScaleLike } from "../../../../../utils/musicalScales";
 import { clamp } from "../../../timeline";
 import { effectiveScaleAtSec } from "../../../../../utils/tempoMap";
@@ -250,6 +251,7 @@ export function usePianoRollCoreState() {
     // 属性，取到 undefined 之后 `isModifierActive` 读 `ctrlKey` 直接抛异常 ——
     // 处理器在第一行就炸，后面的 dispatch 从未执行，表现为**滚轮完全无效**。
     const attachEdgeSmoothnessWheel = useNonPassiveWheel<HTMLInputElement>((e) => {
+        if (!wheelPolicyAllows(e.currentTarget as Element, "auto")) return;
         e.preventDefault();
         const fine = isModifierActive(paramFineAdjustKb, e);
         const step = fine ? 1 : 5;

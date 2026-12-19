@@ -9,6 +9,12 @@ import {
     timelineLaneBackgroundCss,
 } from "./timelineCanvasStyle.js";
 import {
+    midiChannelMutedFill,
+    midiChannelPaint,
+} from "../../../../features/midiEditor/channelIdentity.js";
+import { MIDI_PREVIEW_ALPHA } from "../../../../features/midiEditor/midiPreviewAlpha.js";
+import { deviceSpan } from "../../../../utils/devicePixelRect.js";
+import {
     buildClipBodyInstance,
     buildGuideInstance,
     CLIP_INSTANCE_FLOATS,
@@ -269,7 +275,7 @@ export function drawTimelineCanvas(
         ctx.globalAlpha = 1;
 
         // 细节层必须在本批次的填充与描边**之后**逐 clip 绘制。
-        for (const item of pending) drawClipDetails(ctx, item, fontFamily);
+        for (const item of pending) drawClipDetails(ctx, item, fontFamily, darkMode);
 
         pending.length = 0;
     }
@@ -297,7 +303,7 @@ export function drawTimelineCanvas(
      * 的 body 色块之上**，因此只能等全部块面提交后统一画。
      *
      * 【数据来源】模型侧 `midiPitchCurvePx`（数学来自随内核改造成为孤儿的
-     * `components/waveform/MidiPitchTrackCanvas.tsx`，已搬进 `midiPitchCurve.ts`）。
+     * `components/waveform/MidiPitchTrackCanvas.tsx`，已搬进 `features/midiEditor/pitchCurve.ts`）。
      * 该组件唯一的挂载点 `TrackLane` 被删除后，MIDI clip 的 body 因此变成空白
      * ——这是本次修复的功能回归点。
      */
@@ -308,16 +314,26 @@ export function drawTimelineCanvas(
         /** 该 clip 的 body 矩形（内容坐标），用于**逐条**裁剪。 */
         clip: { left: number; top: number; width: number; height: number };
     }> = [];
-    /** 回绕标记：颜色 + 位置（相对 clip 左缘）+ 所属 clip 的 body 矩形。 */
+    /** MIDI Take 的音符预览（块或密度带；最后一遍画，避免被后续块面盖住）。 */
+    const midiNotePreviews: Array<{
+        preview: import("../../../../features/midiEditor/midiNotePreview").MidiNotePreview;
+        muted: boolean;
+        /** 多 Take lane 的非活跃档（整块 body 预览恒为 false）。 */
+        inactive: boolean;
+        clip: { left: number; top: number; width: number; height: number };
+    }> = [];
+    /** 回绕标记：颜色 + 位置（相对 clip 左缘）+ 所属区域（body 或某条 lane）。 */
     const midiLoopMarkers: Array<{
         xs: number[];
         color: string;
-        /** body 顶部（内容坐标 y）：标记贴在该 clip 的 body 上缘。 */
+        /** 标记贴附区域的上缘（内容坐标 y）：body 顶或某条 lane 的顶。 */
         top: number;
         height: number;
         /** 所属 clip 的左右缘（内容坐标）：标记水平方向按 clip 裁剪。 */
         left: number;
         right: number;
+        /** 非活跃 lane：与音符预览同一档压暗。 */
+        alpha: number;
     }> = [];
 
     /**
@@ -364,19 +380,80 @@ export function drawTimelineCanvas(
         }
         // MIDI 音高折线：点坐标相对 clip 左缘 / body 顶部，绘制时加回原点。
         // 与静音覆盖一样，**逐条**记录裁剪矩形（一次全局裁剪只能覆盖一个 clip）。
-        if (clip.midiPitchCurvePx !== undefined && clip.midiPitchCurvePx.length >= 2) {
+        const pushPitchCurve = (
+            points: Array<{ x: number; y: number }> | undefined,
+            color: string | undefined,
+            top: number,
+            height: number,
+            inactive: boolean,
+        ): void => {
+            if (points === undefined || points.length < 2) return;
+            const baseAlpha = clip.muted ? 0.4 : 0.85;
             midiPitchCurves.push({
-                points: clip.midiPitchCurvePx,
-                color: clip.midiPitchStroke ?? "rgba(34, 211, 238, 0.78)",
+                points,
+                color: color ?? "rgba(34, 211, 238, 0.78)",
                 // 与搬迁前 MidiPitchTrackCanvas 同一透明度语义：静音整体压暗。
-                alpha: clip.muted ? 0.4 : 0.85,
+                alpha: inactive ? baseAlpha * MIDI_PREVIEW_ALPHA.takeLaneInactive : baseAlpha,
                 clip: {
                     left: item.left,
-                    top: item.bodyTop,
+                    top,
                     width: item.width,
-                    height: item.bodyHeight,
+                    height,
                 },
             });
+        };
+        pushPitchCurve(
+            clip.midiPitchCurvePx,
+            clip.midiPitchStroke,
+            item.bodyTop,
+            item.bodyHeight,
+            false,
+        );
+        for (const lane of clip.midiTakePreviewLanes ?? []) {
+            pushPitchCurve(
+                lane.pitchCurvePx,
+                lane.pitchStroke,
+                item.bodyTop + lane.topPx,
+                lane.heightPx,
+                lane.inactive,
+            );
+        }
+        const pushNotePreview = (
+            preview:
+                | import("../../../../features/midiEditor/midiNotePreview").MidiNotePreview
+                | undefined,
+            top: number,
+            height: number,
+            inactive: boolean,
+        ): void => {
+            if (preview === undefined) return;
+            const empty =
+                preview.mode === "blocks"
+                    ? preview.blocks.length === 0
+                    : preview.mode === "grid"
+                      ? preview.runs.length === 0
+                      : preview.columns.length === 0;
+            if (empty) return;
+            midiNotePreviews.push({
+                preview,
+                muted: clip.muted,
+                inactive,
+                clip: {
+                    left: item.left,
+                    top,
+                    width: item.width,
+                    height,
+                },
+            });
+        };
+        pushNotePreview(clip.midiNotePreviewPx, item.bodyTop, item.bodyHeight, false);
+        for (const lane of clip.midiTakePreviewLanes ?? []) {
+            pushNotePreview(
+                lane.notePreview,
+                item.bodyTop + lane.topPx,
+                lane.heightPx,
+                lane.inactive,
+            );
         }
         if (clip.midiLoopMarkerOffsetsPx !== undefined) {
             midiLoopMarkers.push({
@@ -386,6 +463,26 @@ export function drawTimelineCanvas(
                 height: item.bodyHeight,
                 left: item.left,
                 right: item.left + item.width,
+                alpha: 1,
+            });
+        }
+        /*
+         * **逐 lane 的循环节标记**。
+         *
+         * 展开全部 Take 时 body 级标记被模型层抑制（否则三角横跨所有 lane），
+         * 每条 lane 自己带一份 `loopMarkersPx`：它按**这条 Take** 的窗口 / 速率 /
+         * Loop 算出来，因此"MIDI A 循环 1 秒、MIDI B 不循环"能同时正确显示。
+         */
+        for (const lane of clip.midiTakePreviewLanes ?? []) {
+            if (lane.loopMarkersPx === undefined || lane.loopMarkersPx.length === 0) continue;
+            midiLoopMarkers.push({
+                xs: lane.loopMarkersPx,
+                color: lane.pitchStroke ?? "rgba(34, 211, 238, 0.78)",
+                top: item.bodyTop + lane.topPx,
+                height: lane.heightPx,
+                left: item.left,
+                right: item.left + item.width,
+                alpha: lane.inactive ? MIDI_PREVIEW_ALPHA.takeLaneInactive : 1,
             });
         }
     }
@@ -448,6 +545,119 @@ export function drawTimelineCanvas(
         ctx.restore();
     }
 
+    // ── MIDI Take 的音符预览（块 / 密度带）────────────────────────────
+    if (midiNotePreviews.length > 0) {
+        /*
+         * 【颜色只表达身份，音高只由 y 表达】填充色来自**唯一**的通道身份板
+         * （features/midiEditor/channelIdentity），与卷帘、参数编辑器 overlay、
+         * 通道矩阵逐色相同。
+         *
+         * 【不再用力度改 alpha】力度已经在编辑器的力度行里表达；时间轴预览的
+         * 职责是"这里有哪些音符、分别是哪个通道"。
+         */
+        const midiDpr = window.devicePixelRatio || 1;
+        const theme = darkMode ? "dark" : "light";
+        const mutedFill = midiChannelMutedFill(theme);
+        // 不透明度只来自 `MIDI_PREVIEW_ALPHA`（D-19）：三个表面共用一套数字，
+        // 否则同一条片段在时间轴 / 参数编辑器 / 卷帘上浓淡不一致。
+        const alpha = MIDI_PREVIEW_ALPHA;
+        ctx.save();
+        for (const entry of midiNotePreviews) {
+            ctx.save();
+            ctx.beginPath();
+            ctx.rect(entry.clip.left, entry.clip.top, entry.clip.width, entry.clip.height);
+            ctx.clip();
+            // 非活跃 lane 与波形面的 inactive take 同一意图：退到背景里。
+            const laneDim = entry.inactive ? alpha.takeLaneInactive : 1;
+            ctx.globalAlpha = (entry.muted ? alpha.muted : alpha.timeline) * laneDim;
+            if (entry.preview.mode === "grid") {
+                /*
+                 * 占用栅格：每一行是音高，每一段 run 是该行连续被占用的列。
+                 * 颜色仍按 run 的主导通道；只有整段都静音时才用 muted 灰。
+                 */
+                for (const run of entry.preview.runs) {
+                    const paint = midiChannelPaint(run.channel, theme, "preview");
+                    const span = deviceSpan(entry.clip.left + run.leftPx, run.widthPx, midiDpr);
+                    const vertical = deviceSpan(entry.clip.top + run.topPx, run.heightPx, midiDpr);
+                    ctx.globalAlpha =
+                        (entry.muted
+                            ? alpha.muted
+                            : run.muted
+                              ? alpha.muted
+                              : alpha.timeline * alpha.run) * laneDim;
+                    ctx.fillStyle = run.muted ? mutedFill : paint.fill;
+                    ctx.fillRect(span.left, vertical.left, span.width, vertical.width);
+                }
+                ctx.restore();
+                continue;
+            }
+            if (entry.preview.mode === "profile") {
+                /*
+                 * 极窄片段：p10–p90 半透明带 + p50 实线。它们仍然回答"音符在
+                 * 哪些音高/什么时候出现"，而不是"这一段有多密"。
+                 */
+                for (const column of entry.preview.columns) {
+                    const paint = midiChannelPaint(column.channel, theme, "preview");
+                    const span = deviceSpan(
+                        entry.clip.left + column.leftPx,
+                        column.widthPx,
+                        midiDpr,
+                    );
+                    const band = deviceSpan(
+                        entry.clip.top + column.topPx,
+                        column.heightPx,
+                        midiDpr,
+                    );
+                    ctx.globalAlpha =
+                        (entry.muted
+                            ? alpha.muted
+                            : column.muted
+                              ? alpha.muted
+                              : alpha.timeline * alpha.profileBand) * laneDim;
+                    ctx.fillStyle = column.muted ? mutedFill : paint.fill;
+                    ctx.fillRect(span.left, band.left, span.width, band.width);
+                    const center = deviceSpan(entry.clip.top + column.centerPx, 1, midiDpr);
+                    ctx.globalAlpha =
+                        (entry.muted
+                            ? alpha.muted
+                            : column.muted
+                              ? alpha.muted
+                              : alpha.timeline * alpha.profileLine) * laneDim;
+                    ctx.fillStyle = column.muted ? mutedFill : paint.fill;
+                    ctx.fillRect(span.left, center.left, span.width, center.width);
+                }
+                ctx.restore();
+                continue;
+            }
+            /*
+             * 逐枚块：**只有填充，没有描边**。
+             *
+             * 【为什么删掉那条 1 物理像素的描边】它描的是块的边界，而 Canvas2D 的
+             * 描边以路径为**中心线** —— 于是块四周各被撑出半个物理像素，且它只在
+             * `取整后高度 >= 3` 时生效：同一条片段在 100% 与 150% 缩放下"有边"的行数
+             * 不同，屏幕上就是"有的块有边、有的没有"。这正是用户报告的
+             * "按住 Alt 拖动时一排粗细不均的线"里最后那半个像素。
+             *
+             * 【为什么也不用 roundRect】块高在低缩放下只有 1–2 物理像素，圆角半径
+             * `min(2, w/2, h/2)` 会在"有圆角"与"没有圆角"之间跳；而且每条块一次
+             * 路径分配，2048 枚就是 2048 次。行缝（`ROW_GAP_PHYSICAL_PX`）已经给出
+             * 了块之间的分界，不需要再画一圈边。
+             */
+            for (const note of entry.preview.blocks) {
+                const paint = midiChannelPaint(note.channel, theme, "preview");
+                ctx.globalAlpha =
+                    (entry.muted ? alpha.muted : note.muted ? alpha.muted : alpha.timeline) *
+                    laneDim;
+                ctx.fillStyle = note.muted ? mutedFill : paint.fill;
+                const span = deviceSpan(entry.clip.left + note.leftPx, note.widthPx, midiDpr);
+                const vertical = deviceSpan(entry.clip.top + note.topPx, note.heightPx, midiDpr);
+                ctx.fillRect(span.left, vertical.left, span.width, vertical.width);
+            }
+            ctx.restore();
+        }
+        ctx.restore();
+    }
+
     // ── MIDI / 音高参考块的音高折线 ──────────────────────────────────
     // 【为什么在最后一遍】折线要压在**本 clip 的 body 色块**之上，而重叠区里
     // 靠后的 clip 块面可能属于后续批次（见 `barrier`）；在细节阶段逐 clip 画
@@ -494,7 +704,7 @@ export function drawTimelineCanvas(
 
     // ── Loop 回绕 / 媒体边界 "▽" 标记 ────────────────────────────────
     // 复用 `loopRender.drawLoopMarkers`（与波形分段边界同一套锚点数学，
-    // 见 `midiPitchCurve.resolveClipLoopMarkerOffsetsSec`）。标记位置已由模型
+    // 见 `features/midiEditor/pitchCurve.resolveClipLoopMarkerOffsetsSec`）。标记位置已由模型
     // 侧投影为相对 clip 左缘的像素，这里把原点平移到 body 左上角后再调用——
     // 该函数以 (0,0) 为区域左上角、向下画三角。
     if (midiLoopMarkers.length > 0) {
@@ -507,9 +717,10 @@ export function drawTimelineCanvas(
             ctx.rect(marker.left, marker.top, marker.right - marker.left, marker.height);
             ctx.clip();
             ctx.translate(marker.left, marker.top);
-            // 标记恒为不透明（与搬迁前 `MidiPitchTrackCanvas` 一致：只有折线受
-            // `muted` 压暗，回绕标记不受影响）。显式赋值以免受上游环境 alpha 影响。
-            ctx.globalAlpha = 1;
+            // 标记本身不随 muted 压暗（与搬迁前 `MidiPitchTrackCanvas` 一致），
+            // 但**非活跃 lane** 的标记要跟着那条 lane 一起退后 —— 否则一排里只有
+            // 三角是满亮的，看起来像"这三条都在响"。
+            ctx.globalAlpha = marker.alpha;
             drawLoopMarkers(ctx, marker.xs, marker.height, marker.color);
             ctx.restore();
         }

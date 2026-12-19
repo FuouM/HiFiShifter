@@ -16,4 +16,5 @@ export {
 } from "./import/multiAudioImport";
 export type { FolderImportTreeNode, ImportFolderAtPositionPayload } from "./import/folderImport";
 export { importFolderAtPosition } from "./import/folderImport";
-export { importMidiAsClip } from "./import/midiImport";
+export { importMidiAsClip, importMidiDirectRemote } from "./import/midiImport";
+export { normalizePlacedClips } from "./import/importPipeline";

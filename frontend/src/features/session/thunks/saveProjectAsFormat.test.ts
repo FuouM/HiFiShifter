@@ -1,16 +1,17 @@
 /**
  * 「按指定格式另存」的端到端测试（thunk 层）。
  *
- * 【为什么要到这一层】第一轮的格式选择住在模态组件里，测试只能覆盖"点按钮以后
- * 状态变了没有"；真正决定用户拿到什么文件的，是这条链路：
- * 记住格式 → `pick_project_save_path(format)` → `save_project_to_path(..., format)`。
+ * 【为什么要到这一层】真正决定用户拿到什么文件的，是这条链路：
+ * `pick_project_save_path(format)` → `save_project_to_path(..., format)`。
  * 任何一环丢了 `format`，用户就会得到"选 JSON 却写出 .hshp"的结果，而组件测试
  * 仍然全绿。
+ *
+ * 【这里只覆盖「另存为其他格式」】普通「保存 / 另存为」不预设格式，走全格式对话框，
+ * 由 `saveProjectRemote` 的测试覆盖（见 `saveProjectRemote.test.ts`）。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { configureStore } from "@reduxjs/toolkit";
 
-import { setProjectLastSaveFormat } from "../slices/documentSlice";
 import { saveProjectAsFormat } from "./projectThunks";
 import { webApi } from "../../../services/webviewApi";
 import { settingsApi } from "../../../services/api/settings";
@@ -22,16 +23,14 @@ import type { ProjectSaveFormat } from "../../../services/api/project";
 import { sessionFixtureOf } from "../../../test/sessionFixture";
 import { appReducer } from "../../../app/rootReducer";
 
-function makeStore(lastSaveFormat: ProjectSaveFormat = "hshp") {
-    const store = configureStore({ reducer: appReducer });
-    store.dispatch(setProjectLastSaveFormat(lastSaveFormat));
-    return store;
+function makeStore() {
+    return configureStore({ reducer: appReducer });
 }
 
 const EXT: Record<ProjectSaveFormat, string> = { hshp: "hshp", json: "json", zip: "zip" };
 
 beforeEach(() => {
-    // 落盘免真实 IPC：这是另存为的副产物，与格式选择无关。
+    // 这条路径不得再写「上次保存格式」；spy 让任何意外的落盘请求显形。
     vi.spyOn(settingsApi, "saveUiSettings").mockResolvedValue({ ok: true } as never);
 });
 
@@ -52,27 +51,26 @@ describe("saveProjectAsFormat", () => {
                 .spyOn(webApi, "saveProjectToPath")
                 .mockResolvedValue({ ok: true, canceled: false, path });
 
-            const store = makeStore("hshp");
+            const store = makeStore();
             const result = await store.dispatch(saveProjectAsFormat(format)).unwrap();
 
             expect(result).toMatchObject({ ok: true, path });
             // 过滤器的格式 = 最终写入的格式，否则 macOS 上会出现"预填 .json 却写 hshp"。
             expect(pick).toHaveBeenCalledWith(format, "Untitled");
             expect(save).toHaveBeenCalledWith(path, "", false, format);
-            // 上次格式被记住（`project.saveAs` 与首次保存都读它）。
-            expect(sessionFixtureOf(store.getState()).project.lastSaveFormat).toBe(format);
+            // 另存为其他格式只对本次调用负责，不得把格式记成下一次的默认值。
+            expect(settingsApi.saveUiSettings).not.toHaveBeenCalled();
         },
     );
 
-    it("取消只记住格式，不写文件", async () => {
+    it("取消不写文件", async () => {
         vi.spyOn(webApi, "pickProjectSavePath").mockResolvedValue({ ok: true, canceled: true });
         const save = vi.spyOn(webApi, "saveProjectToPath");
 
-        const store = makeStore("hshp");
+        const store = makeStore();
         const result = await store.dispatch(saveProjectAsFormat("json")).unwrap();
 
         expect(result).toEqual({ ok: true, canceled: true });
-        expect(sessionFixtureOf(store.getState()).project.lastSaveFormat).toBe("json");
         expect(save).not.toHaveBeenCalled();
     });
 
@@ -94,7 +92,7 @@ describe("saveProjectAsFormat", () => {
         await expect(store.dispatch(saveProjectAsFormat("json")).unwrap()).rejects.toBe(
             "format_extension_mismatch",
         );
-        // 模态删除后错误只走这条通道；不发就等于静默失败。
+        // 错误只走这条通道；不发就等于静默失败。
         expect(seen).toEqual(["format_extension_mismatch"]);
     });
 

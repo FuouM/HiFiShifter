@@ -85,6 +85,16 @@ export interface TimelineKernelInteractions {
      *   capture 或坐标换算）。
      * @returns true = 面板已接管本次按下。
      */
+    /** 双击 clip 主体：面板可接管（例如 MIDI Clip 打开音符编辑器）。 */
+    readonly onClipDoubleClick?: (args: { readonly clipId: string }) => boolean;
+    /**
+     * MIDI 身份 chip 被左键激活：打开 MIDI 编辑器。
+     *
+     * 【为什么单列一条】chip 是「这条片段是什么」的控件化表达，与"双击主体"
+     * 是两条独立入口：前者永远打开编辑器（不读 `doubleClickMidiClipOpensEditor`
+     * 设置），后者是可选的手势。
+     */
+    readonly onMidiChipActivate?: (clipId: string) => void;
     readonly onClipPointerDownIntercept?: (args: {
         readonly clipId: string;
         readonly clientX: number;

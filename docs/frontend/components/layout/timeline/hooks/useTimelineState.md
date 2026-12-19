@@ -13,6 +13,5 @@ Split out of TimelinePanel.tsx. It centrally manages:
 - coordinate conversions `secFromClientX` / `trackIdFromClientY` / `rowTopForTrackId`
 - the utility functions `snapSec` / `isEditableTarget`
 - `setPlayheadFromClientX`, the playhead drag drop point
-- keyboard listening for `altPressed` (stretch modifier)
 - derived computation of bars / contentWidth / contentHeight
 - Mipmap preloading

@@ -22,7 +22,9 @@ import { ClipContextMenu } from "../timeline";
 import { expandClipIdsWithGroups } from "../timeline/hooks/useGroupExpansion";
 import { resolveQuickExportClipIds } from "../timeline/quickExportSelection";
 import { frontendLog } from "../../../services/frontendLog";
-import { buildLoopToggleUpdates } from "./clipContextActions";
+import { toggleClipLoop } from "../../../features/session/clipLoop";
+import { openMidiEditor } from "../../../features/midiEditor/openMidiEditor";
+import { store } from "../../../app/store";
 import type { TimelineStateResult } from "../timeline/hooks/useTimelineState";
 import type { UseTimelineClipActionsResult } from "../timeline/hooks/useTimelineClipActions";
 import type { useTimelineMidiActions } from "../timeline/hooks/useTimelineMidiActions";
@@ -49,6 +51,7 @@ export interface TimelineClipContextMenuProps {
     ungroupClips: ClipActions["ungroupClips"];
     normalizeClips: ClipActions["normalizeClips"];
     openReplaceMidiForClip: MidiActions["openReplaceMidiForClip"];
+    openSplitMidiForClip: MidiActions["openSplitMidiForClip"];
     handleExportMidi: MidiActions["handleExportMidi"];
     setQuickExportDialog: React.Dispatch<
         React.SetStateAction<{ open: boolean; clipIds: string[] }>
@@ -76,6 +79,7 @@ export function TimelineClipContextMenu({
     ungroupClips,
     normalizeClips,
     openReplaceMidiForClip,
+    openSplitMidiForClip,
     handleExportMidi,
     setQuickExportDialog,
     setSilenceDialogIds,
@@ -183,6 +187,22 @@ export function TimelineClipContextMenu({
                 if (ids.length > 0) {
                     void openReplaceMidiForClip(ids[0]);
                 }
+            }}
+            onSplitMidiTracks={(clipId) => {
+                setContextMenu(null);
+                openSplitMidiForClip(clipId);
+            }}
+            onEditMidi={(clipId, takeId) => {
+                setContextMenu(null);
+                openMidiEditor(dispatch, store.getState, clipId, takeId);
+            }}
+            onCopyMidi={(clipId, takeId) => {
+                setContextMenu(null);
+                void webApi.copyMidiTake(clipId, takeId);
+            }}
+            onOpenHostMidiEditor={(clipId) => {
+                setContextMenu(null);
+                void webApi.openHostMidiEditor(clipId);
             }}
             onQuickExport={(ids) => {
                 setQuickExportDialog({
@@ -332,16 +352,19 @@ export function TimelineClipContextMenu({
                     }),
                 );
             }}
-            onToggleLoop={(ids, loopEnabled) => {
-                const session = sessionRef.current;
-                const updates = buildLoopToggleUpdates(session.clips, ids, loopEnabled);
-                void dispatch(
-                    setClipsStateBulkRemote({
-                        updates,
-                        checkpoint: true,
-                    }),
-                );
-            }}
+            onToggleLoop={(ids, loopEnabled) =>
+                /*
+                 * 循环开关的**唯一写路径**（I307）：关掉时的窗口归一
+                 * 与 MIDI 工具条的循环开关共用同一份（见
+                 * `features/session/clipLoop`）。
+                 */
+                toggleClipLoop({
+                    clips: sessionRef.current.clips,
+                    ids,
+                    loopEnabled,
+                    dispatch,
+                })
+            }
             onSetChannelMode={(ids, mode) => {
                 // 批量走 bulk 通道：单次 IPC + 单个撤销步。
                 // 作用范围（active take / 全部 take）跟随全局的

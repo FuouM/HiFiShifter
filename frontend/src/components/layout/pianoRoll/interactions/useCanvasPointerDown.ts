@@ -15,7 +15,6 @@ export function useCanvasPointerDown(
         PointerDeps,
         | "activePointerGestureEndRef"
         | "applyMorphOverlayPreview"
-        | "applyPostStrokeSmoothing"
         | "applyVibratoChoice"
         | "applyVibratoReset"
         | "axisFromRefs"
@@ -121,7 +120,6 @@ export function useCanvasPointerDown(
     const {
         activePointerGestureEndRef,
         applyMorphOverlayPreview,
-        applyPostStrokeSmoothing,
         applyVibratoChoice,
         applyVibratoReset,
         axisFromRefs,
@@ -165,7 +163,6 @@ export function useCanvasPointerDown(
                     applyEdgeScrollLeft,
                     applyValueScrollCenter,
                     applyMorphOverlayPreview,
-                    applyPostStrokeSmoothing,
                     applyVibratoChoice,
                     applyVibratoReset,
                     axisFromRefs,
@@ -272,7 +269,6 @@ export function useCanvasPointerDown(
             applyEdgeScrollLeft,
             applyValueScrollCenter,
             applyMorphOverlayPreview,
-            applyPostStrokeSmoothing,
             applyVibratoChoice,
             applyVibratoReset,
             axisFromRefs,

@@ -186,7 +186,7 @@ export const SilenceDetectionDialog: React.FC<{
                             }
                         >
                             <AppField label={tf("silence_threshold")}>
-                                <Flex align="center" gap="2">
+                                <Flex align="center" gap="2" wrap="wrap">
                                     <AppSlider
                                         value={options.thresholdDb}
                                         unit="levelDb"
@@ -244,9 +244,7 @@ export const SilenceDetectionDialog: React.FC<{
                                         setAnalyzing(true);
                                         setRetryFailed(false);
                                         try {
-                                            for (const id of ids) {
-                                                await timelineApi.analyzeClipSyllables(id);
-                                            }
+                                            await timelineApi.analyzeClipSyllablesBatch(ids);
                                             setRetryToken((value) => value + 1);
                                         } catch {
                                             // 失败要落在界面上：吞掉异常只会有一个
@@ -289,7 +287,7 @@ export const SilenceDetectionDialog: React.FC<{
                         }
                     >
                         <AppField label={tf(labelKey)}>
-                            <Flex align="center" gap="2">
+                            <Flex align="center" gap="2" wrap="wrap">
                                 <AppSlider
                                     value={options[key]}
                                     unit="milliseconds"

@@ -24,6 +24,11 @@ import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
 import { clamp } from "../sessionSlice/helpersCore";
 import { setAutoScrollModeReducer, toggleAutoScrollReducer } from "../sessionSlice/autoScroll";
 import { setRippleScopeReducer, toggleRippleEnabledReducer } from "../sessionSlice/ripple";
+import {
+    DEFAULT_MIDI_EDITOR_SETTINGS,
+    normalizeMidiEditorSettings,
+    type MidiEditorSettings,
+} from "../../midiEditor/settings";
 
 export interface TimelinePrefsState {
     primaryTimeUnit: TimeUnit;
@@ -60,6 +65,14 @@ export interface TimelinePrefsState {
     snapEnabled: boolean;
     /** 完整的时间轴吸附/网格设置（snapEnabled 仅作为旧字段镜像 enabled）。 */
     timelineSnap: TimelineSnapSettings;
+    /**
+     * MIDI 编辑器自己的网格 / 吸附 / 默认值设置片。
+     *
+     * 【为什么与 timelineSnap 并列而不是塞进它】两者服务不同的编辑对象：
+     * 时间轴吸附对 clip 边界与光标，MIDI 吸附对音符起止。共用一份会让
+     * “为把音符对到 1/16 而改整个工程网格”成为唯一路径（见 features/midiEditor/settings.ts）。
+     */
+    midiEditor: MidiEditorSettings;
     /** Tempo Map 标尺行可见性（视图菜单开关，默认开启）。 */
     tempoMapVisible: boolean;
     /** 播放头缩放 */
@@ -117,6 +130,7 @@ const initialTimelinePrefsState: TimelinePrefsState = {
     splitTransitionOverlapCrossfade: "auto",
     snapEnabled: true,
     timelineSnap: createDefaultTimelineSnapSettings(),
+    midiEditor: { ...DEFAULT_MIDI_EDITOR_SETTINGS },
     tempoMapVisible: true,
     playheadZoomEnabled: false,
     autoScrollEnabled: false,
@@ -200,6 +214,15 @@ const timelinePrefsSlice = createSlice({
             state.timelineSnap = normalizeTimelineSnapSettings(state.timelineSnap, action.payload);
             state.snapEnabled = state.timelineSnap.enabled;
         },
+        /**
+         * MIDI 编辑器自己的设置片。
+         *
+         * 【为什么不复用 setTimelineSnapSettings】那份会写回 `state.snapEnabled`
+         * —— 改 MIDI 网格顺手关掉时间轴吸附，正是这一轮要删掉的行为。
+         */
+        setMidiEditorSettings(state, action: PayloadAction<Partial<MidiEditorSettings>>) {
+            state.midiEditor = normalizeMidiEditorSettings(state.midiEditor, action.payload);
+        },
         setTempoMapVisible(state, action: PayloadAction<boolean>) {
             state.tempoMapVisible = action.payload;
         },
@@ -240,6 +263,7 @@ export const {
     setSplitTransitionOverlapCrossfade,
     toggleSnap,
     setTimelineSnapSettings,
+    setMidiEditorSettings,
     setTempoMapVisible,
     toggleTempoMapVisible,
     togglePlayheadZoom,

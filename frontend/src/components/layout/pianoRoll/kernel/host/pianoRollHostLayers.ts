@@ -295,6 +295,9 @@ export function drawGlCurves(ctx: PianoRollHostContext): void {
                 framePeriodMs: layer.framePeriodMs,
                 axis,
                 valueToY,
+                // 只有虚线图层消费相位；实线图层跳过"曲线起点 → 首个可见点"
+                // 的前缀扫描（最小缩放下可达数万点/层/帧）。
+                needsDashPhase: layer.dash != null,
             });
             points = projected.points;
             dashPhasePx = projected.dashPhasePx;

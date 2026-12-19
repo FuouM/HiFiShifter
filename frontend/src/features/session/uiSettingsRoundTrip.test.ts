@@ -98,7 +98,6 @@ function overrides(d: Record<string, unknown>): Record<string, unknown> {
         showParamValuePopup: false,
         showClipPitchOverlay: false,
         reaperAutoTakePitchWrite: true,
-        lastProjectSaveFormat: "zip",
         lockParamLines: false,
         metronomeEnabled: true,
         metronomeGain: 0.75,

@@ -14,10 +14,13 @@ import {
 /** Snap settings the hook passes in; `paramView` supplies the frame period. */
 export interface DrawValueSnapOptions {
     readonly pitchSnapEnabled: boolean | undefined;
-    readonly pitchSnapUnit: "semitone" | "scale" | undefined;
+    readonly pitchSnapUnit: "semitone" | "scale" | "midi_note" | undefined;
     readonly projectScale: ScaleLike | undefined;
     readonly scaleAtSec: ((sec: number) => ScaleLike | undefined) | undefined;
     readonly pitchSnapToleranceCents: number | undefined;
+    /** MIDI 音符吸附：给定工程秒与当前值，返回吸附后的音高（null = 不吸附）。 */
+    readonly midiSnapPitchAtSec:
+        ((sec: number, value: number, toleranceSemitone: number) => number | null) | undefined;
     readonly editParam: ParamName;
     readonly paramView: ParamViewSegment | null;
 }
@@ -36,6 +39,7 @@ export function snapDrawValue(
         projectScale,
         scaleAtSec,
         pitchSnapToleranceCents,
+        midiSnapPitchAtSec,
         editParam,
         paramView,
     } = options;
@@ -47,8 +51,18 @@ export function snapDrawValue(
     }
 
     if (editParam !== "pitch") return v;
-    // Tempo Map 感知：优先按帧时刻解析生效音阶。
+    const toleranceSemitone = Math.max(0, Number(pitchSnapToleranceCents ?? 0) / 100);
     const framePeriodMs = paramView?.framePeriodMs;
+    if (
+        pitchSnapUnit === "midi_note" &&
+        frame != null &&
+        framePeriodMs != null &&
+        midiSnapPitchAtSec
+    ) {
+        const snapped = midiSnapPitchAtSec((frame * framePeriodMs) / 1000, v, toleranceSemitone);
+        return snapped == null ? v : snapped;
+    }
+    // Tempo Map 感知：优先按帧时刻解析生效音阶。
     const effectiveScale =
         pitchSnapUnit === "scale"
             ? frame != null && framePeriodMs != null
@@ -59,7 +73,6 @@ export function snapDrawValue(
         pitchSnapUnit === "scale" && effectiveScale
             ? snapToScale(v, effectiveScale)
             : snapToSemitone(v);
-    const toleranceSemitone = Math.max(0, Number(pitchSnapToleranceCents ?? 0) / 100);
     if (Math.abs(v - snapped) <= toleranceSemitone) {
         return v;
     }

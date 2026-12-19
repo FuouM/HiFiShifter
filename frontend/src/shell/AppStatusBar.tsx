@@ -6,6 +6,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Flex } from "@radix-ui/themes";
 import { useAppDispatch, useAppSelector } from "../app/hooks";
+import { AppPanelNoticeChip } from "../components/layout/AppPanelNoticeChip";
 import { AppStatusProgressChips } from "../components/layout/AppStatusProgressChips";
 import { ParamDataLoadingChip } from "../components/layout/ParamDataLoadingChip";
 import { PitchAnalysisStatusChip } from "../components/layout/PitchAnalysisStatusChip";
@@ -118,6 +119,8 @@ export function DesktopStatusBar({ noticeText, noticeTone, noticeTooltip }: Noti
                 {importBusy ? (
                     <AppStatusChip tone="accent">{t("status_importing")}</AppStatusChip>
                 ) : null}
+                {/* 面板提示（MIDI 编辑器等）：它们不再有自己的状态条。 */}
+                <AppPanelNoticeChip />
                 <PitchAnalysisStatusChip />
                 <ParamBlockAnalysisStatus enabled />
                 <ParamBlockFeedbackChip />
@@ -166,6 +169,7 @@ export function MobileStatusBar({ noticeText, noticeTone }: NoticeProps) {
             style={{ minHeight: "var(--qt-bar-status)" }}
         >
             {noticeText ? <AppStatusChip tone={noticeTone}>{noticeText}</AppStatusChip> : null}
+            <AppPanelNoticeChip />
             <span className="truncate text-qt-text-muted">{errorText}</span>
         </div>
     );

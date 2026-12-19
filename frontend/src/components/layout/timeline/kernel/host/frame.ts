@@ -13,6 +13,7 @@ import { shouldNotifySharedViewport } from "../../runtime/sharedViewportNotify";
 import { shouldCommitViewport } from "../../runtime/viewportCommit";
 import { resolvePlayheadSec, shouldRepaintForPlayhead } from "../scene/playheadInvalidation";
 import type { TimelineHostContext } from "./hostContext";
+import { withStage } from "../../../../../services/mainThreadBeacon";
 import { readFrameProfiler, resolveDomSync, SCROLL_COMMIT_STEP_PX } from "./hostShared";
 import { shouldWrite } from "./timelineDomWriteGuards";
 
@@ -230,6 +231,15 @@ export function createFrameOps(h: TimelineHostContext): FrameOps {
      * `kernel-draw` 图层，便于与既有实现同面板对比；探针未启用时只有一次属性查找。
      */
     function draw(): void {
+        /*
+         * 阶段标签 timeline.render：与参数编辑器侧同一条理由 —— 整帧提交（GL 块面 +
+         * Canvas2D 细节层 + 刻度）此前没有阶段名，于是卡在这里时转储只能报出它前面那个
+         * **已经结束**的阶段（2026-12-05 07:03 的 114 秒记录正是这个形状）。
+         */
+        withStage("timeline.render", drawInner);
+    }
+
+    function drawInner(): void {
         const profiler = readFrameProfiler();
         const startMs = profiler === undefined ? 0 : performance.now();
         // 【顺序承重】先把 React 镜像的行高同步进内核，**再**取本帧快照。

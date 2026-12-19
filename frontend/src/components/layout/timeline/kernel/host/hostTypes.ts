@@ -100,6 +100,8 @@ export interface TimelineKernelData {
          * 不与任何既有手势冲突。
          */
         readonly clipRangeToParamSelection: Keybinding | null;
+        /** 框选模式循环（`selection.cycleMarqueeMode`）。 */
+        readonly cycleMarqueeMode: Keybinding | null;
         /**
          * 拉伸（`modifier.clipStretch`，默认 Alt）。
          *
@@ -119,10 +121,20 @@ export interface TimelineKernelData {
     readonly playheadZoomEnabled: boolean;
     /** 初始水平缩放（CSS px/秒）：仅用于首次创建滚动内核。 */
     readonly initialPxPerSec: number;
-    /** 单选焦点 clip（选中样式与旧实现同源，由样式模块消费）。 */
-    readonly selectedClipId: string | null;
-    /** 多选集合（与 `selectedClipId` 一起决定描边 / 高亮）。 */
+    /**
+     * **被选中的全部 Clip**（唯一真值，来自 `session.clipSelection.ids`）。
+     *
+     * 【为什么不再用 "selectedClipId || multiSelectedClipIds"】那是两个真值加一个
+     * "或"：Ctrl 框选把 multi 清空之后，最后点击的那条 clip 仍然靠 `selectedClipId`
+     * 留着描边 —— 用户看到的是"框选全取消了，还剩一个"。
+     */
+    readonly selectedClipIds: readonly string[];
+    /** 焦点 / 主目标（只决定焦点环与参数编辑器目标，不决定描边）。 */
+    readonly primaryClipId: string | null;
+    /** @deprecated 投影：= `selectedClipIds`。仅为尚未迁移的消费者保留。 */
     readonly multiSelectedClipIds: readonly string[];
+    /** @deprecated 投影：= `primaryClipId`。 */
+    readonly selectedClipId: string | null;
     /**
      * 静音检测预览区段（`session.silencePreviewSegments`）。
      *
@@ -628,6 +640,49 @@ export interface TimelineKernelHost {
         readonly localY?: number;
         readonly sec?: number;
     };
+    /**
+     * 调试用：读某个 clip 的**细节层模型**（lane 几何 / 循环标记 / 音符块）。
+     *
+     * 【为什么需要】混合 Take 的 lane 对齐、共享音高轴、逐 lane 循环三角都是
+     * canvas 里的几何，DOM 上没有任何可读事实。验收要量"三条 lane 是否等高、
+     * 同一音高是否同一 y"，只能读模型侧已经算好的那一份 —— 而不是在测试里
+     * 重新实现一遍投影（那会变成第二个真值）。
+     *
+     * @param clipId 目标 clip。
+     * @returns 细节模型；clip 不在当前可见窗口时返回 null。
+     */
+    debugClipDetails(clipId: string): {
+        readonly id: string;
+        readonly leftPx: number;
+        readonly topPx: number;
+        readonly widthPx: number;
+        readonly heightPx: number;
+        readonly bodyTopPx: number;
+        readonly bodyHeightPx: number;
+        readonly midiLoopMarkerOffsetsPx: readonly number[] | null;
+        readonly takeLaneSeparatorOffsetsPx: readonly number[] | null;
+        readonly midiTakePreviewLanes: ReadonlyArray<{
+            readonly takeId: string;
+            readonly topPx: number;
+            readonly heightPx: number;
+            readonly inactive: boolean;
+            readonly loopMarkersPx: readonly number[] | null;
+            readonly noteMode: string | null;
+            readonly noteBlocks: ReadonlyArray<{
+                readonly leftPx: number;
+                readonly topPx: number;
+                readonly widthPx: number;
+                readonly heightPx: number;
+            }>;
+            readonly pitchCurvePx: ReadonlyArray<{ readonly x: number; readonly y: number }>;
+        }> | null;
+        readonly midiNotePreviewBlocks: ReadonlyArray<{
+            readonly leftPx: number;
+            readonly topPx: number;
+            readonly widthPx: number;
+            readonly heightPx: number;
+        }>;
+    } | null;
     /**
      * 注册独立画布图层：内核在每次视口提交（滚动 / 缩放 / 重建）后按 order 调用其 paint。
      *

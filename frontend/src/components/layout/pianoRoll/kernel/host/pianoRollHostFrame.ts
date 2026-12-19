@@ -5,6 +5,7 @@
  */
 
 import { readDevicePixelRatio } from "../../../../../utils/devicePixelLine";
+import { withStage } from "../../../../../services/mainThreadBeacon";
 import { createSurfaceFor } from "./pianoRollHostGl";
 import { updateScrollbars, syncDom } from "./pianoRollHostDomSync";
 import {
@@ -48,6 +49,19 @@ import {
  * 完全不显示，直到发生一次滚动才出现」。这个顺序是有数据依赖的，不能调换。
  */
 export function drawFrame(ctx: PianoRollHostContext): void {
+    /*
+     * 【阶段标签：`pianoroll.render`】整帧提交（面板 Canvas2D + 曲线 GL）此前
+     * **完全没有埋点**。于是"主线程卡住了"只能被归因到它前面那个已经结束的
+     * 阶段（2026-12-05 07:03 的 114 秒记录就报在 `midi.preview.rebuild` 上，
+     * 而那次重建实测只有几毫秒）。
+     *
+     * 信标的顶层进入/退出都是无条件推送的，因此这一层标签的代价是每帧两条
+     * 极小消息；它换来的是"下一份转储会直接说出是不是绘制卡住"。
+     */
+    withStage("pianoroll.render", () => drawFrameInner(ctx));
+}
+
+function drawFrameInner(ctx: PianoRollHostContext): void {
     const { onFrame, onScrollTopFrame, onScrollLeftFrame, onScrollLeftCommit } = ctx.args;
     const s = ctx.state;
     if (s.disposed) return;
@@ -71,7 +85,7 @@ export function drawFrame(ctx: PianoRollHostContext): void {
     // 【即使本帧只画叠加层也要跑】`onFrame` 负责刷新本帧的图层描述符与
     // DOM/Canvas2D 侧内容；叠加层要用到 `data().overlay`，跳过它会让播放头
     // 读到上一帧的描述符。它本身不做曲线几何重建（那是 `drawGlCurves` 的事）。
-    onFrame?.(currentAxis(ctx));
+    withStage("pianoroll.render.panel", () => onFrame?.(currentAxis(ctx)));
 
     // 【本帧只需叠加层？】`invalidatePlayhead()` 置位、`draw()` 读取后立即复位。
     // 播放头前进不改变曲线几何（几何是视口坐标，视口没动），因此这些图层可以
@@ -95,7 +109,7 @@ export function drawFrame(ctx: PianoRollHostContext): void {
             s.lastGridSignature = signature;
             rebuildGlGeometry(ctx, spec);
         }
-        drawGlScene(ctx);
+        withStage("pianoroll.render.gl", () => drawGlScene(ctx));
     }
 
     // 键盘 / 数值轴 GL 层：与网格共用同一份 spec，但几何与画布独立。
@@ -150,7 +164,7 @@ export function drawFrame(ctx: PianoRollHostContext): void {
         ensureBlockViewport(ctx);
         // 正确层序：块是曲线下的实心底色，曲线最后覆盖上缘。
         drawGlParamBlocks(ctx);
-        drawGlCurves(ctx);
+        withStage("pianoroll.render.gl", () => drawGlCurves(ctx));
     }
 
     // 动态叠加层（选区块 + 播放头）：每帧重建 + 绘制，但它清的是**空画布**，
@@ -160,8 +174,10 @@ export function drawFrame(ctx: PianoRollHostContext): void {
         drawGlOverlay(ctx);
     }
 
-    updateScrollbars(ctx, view);
-    syncDom(ctx, view);
+    withStage("pianoroll.render.dom", () => {
+        updateScrollbars(ctx, view);
+        syncDom(ctx, view);
+    });
 
     // 逐帧回报：把真值交给面板去广播共享视口。无条件调用（不做步长判定）——
     // 广播侧自己带变化判定（≥0.5px 才写），而漏报会让时间轴停在旧位置上。

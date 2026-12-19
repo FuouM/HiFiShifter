@@ -17,7 +17,12 @@ import { logicalBlockId } from "../../paramBlockTypes";
 import { useParamBlockTransitionPersistence } from "../useParamBlockTransitionPersistence";
 import { normalizeCssColor } from "../../colors";
 import { parseRgbaColor } from "../../../timeline/runtime/timelineClipGlRenderer";
-import { materializeParamBlocks, logicalBlockKey, type ParamBlockState } from "../../paramBlocks";
+import {
+    materializeParamBlocks,
+    logicalBlockKey,
+    type ParamBlock,
+    type ParamBlockState,
+} from "../../paramBlocks";
 import { resolveParamBlockPanelValues } from "../../paramBlockFrame";
 import {
     buildParamBlockRenderSpec,
@@ -51,6 +56,14 @@ import type {
     PianoRollInteractionStateResult,
 } from "./usePianoRollInteractionState";
 import type { ParamBlockStateModelResult } from "./useParamBlockStateModel";
+
+/**
+ * "没有块"的**同一份**空数组。
+ *
+ * 【为什么不能每次 `[]`】面板块会进若干 `useMemo` / `useLayoutEffect` 的依赖。
+ * 每次给一个新数组，等于每次都说"块变了" —— 块层关闭时那条链会永久自激。
+ */
+const NO_PARAM_BLOCKS: ParamBlock[] = [];
 
 export function useParamBlockEditingModel(
     core: PianoRollCoreStateResult,
@@ -311,22 +324,36 @@ export function useParamBlockEditingModel(
                     const key = staleKeys.get(clip.id);
                     if (key !== undefined) autoAnalysisAttemptsRef.current.delete(key);
                 },
-                onStart: (clip) =>
+                onStart: (clips) =>
                     publishBlockAnalysisProgress({
                         active: true,
-                        clipId: clip.id,
-                        clipName: clip.name,
+                        clipId: "",
+                        clipName: "",
                         progress: 0,
                         stage: "queued",
                         algorithm: "game",
                         message: null,
+                        completedClips: 0,
+                        totalClips: clips.length,
                     }),
-                analyze: async (clip) => {
-                    const result = await timelineApi.analyzeClipSyllables(clip.id);
-                    dispatch(applyClipSyllableAnalysis({ ...result, sourcePath: clip.sourcePath }));
-                    // 几何是派生的：分析回填只要重读一次编辑集，块就会自己长出来。
-                    if (result.rootTrackId) blockPersistence.receive(result.rootTrackId);
-                    return result.analyzed && result.sourceSpansSec.length > 0;
+                analyze: async (clips) => {
+                    const results = await timelineApi.analyzeClipSyllablesBatch(
+                        clips.map((clip) => clip.id),
+                    );
+                    const clipsById = new Map(clips.map((clip) => [clip.id, clip]));
+                    for (const result of results) {
+                        const clip = clipsById.get(result.clipId);
+                        if (clip === undefined) continue;
+                        dispatch(
+                            applyClipSyllableAnalysis({
+                                ...result,
+                                sourcePath: clip.sourcePath,
+                            }),
+                        );
+                        // 几何是派生的：分析回填只要重读一次编辑集，块就会自己长出来。
+                        if (result.rootTrackId) blockPersistence.receive(result.rootTrackId);
+                    }
+                    return results;
                 },
             })
             .then((results) => {
@@ -367,10 +394,27 @@ export function useParamBlockEditingModel(
         // eslint-disable-next-line react-hooks/exhaustive-deps -- blockPersistence 是稳定 facade；只读其 persist 方法。
         [blockPersistence.persist],
     );
+    /*
+     * 【块层没在画时，块的面板管线**不跑**】
+     *
+     * 这是本文件里唯一一处"按可见性裁剪工作量"的地方，而它必须存在：块层的
+     * 物化与取值是 O(块数) 的，一条 115 s / 4000 枚音符的 MIDI Take 就是 4000 个
+     * 块 —— 而默认设置下块层**根本不可见**（`alwaysShowParamBlocks` 缺省 false，
+     * 块选择子模式也没进）。也就是说用户在时间轴上按住 Alt 做 Slip 时，参数编辑器
+     * 每帧都在为一张不存在的图算 4000 个块的值。
+     *
+     * 判据与绘制判据**同一个**（`isParamBlockLayerVisible`）：能看见块 ⇔ 需要块的
+     * 值。合成（`composeParamBlockView`）不在这里裁剪 —— 它是块层的几何真值，
+     * `curveOwned`、布局键与编辑命令都要读它；被裁剪的只是"把几何翻成画布值"
+     * 这一步。
+     */
     /** Panel blocks = derived view + current parameter curve. */
     const paramBlocksForPanel = useMemo(
-        () => materializeParamBlocks({ rootTrackId: rootTrackId ?? "", view: paramBlockView }),
-        [rootTrackId, paramBlockView],
+        () =>
+            paramBlocksLayerVisible
+                ? materializeParamBlocks({ rootTrackId: rootTrackId ?? "", view: paramBlockView })
+                : NO_PARAM_BLOCKS,
+        [paramBlocksLayerVisible, rootTrackId, paramBlockView],
     );
     const paramBlocksForPanelRef =
         useRef<ReturnType<typeof materializeParamBlocks>>(paramBlocksForPanel);
@@ -378,6 +422,7 @@ export function useParamBlockEditingModel(
         paramBlocksForPanelRef.current = paramBlocksForPanel;
     }, [paramBlocksForPanel]);
     const paramBlocksWithValues = useMemo(() => {
+        if (!paramBlocksLayerVisible) return NO_PARAM_BLOCKS;
         const cacheKey = `${rootTrackId ?? ""}|${editParam}`;
         const previousValues =
             paramBlockValueCacheKeyRef.current === cacheKey
@@ -399,10 +444,16 @@ export function useParamBlockEditingModel(
         paramBlockValueCacheKeyRef,
         paramBlockValueCacheRef,
         paramBlocksForPanel,
+        paramBlocksLayerVisible,
         paramView,
         rootTrackId,
     ]);
     useLayoutEffect(() => {
+        /*
+         * 块层没在画时**不动**这份缓存：它在 Slip 期间是块高的唯一连续性来源，
+         * 而"看不见"不等于"值作废"。清空会让下次打开块层时整片块闪一帧。
+         */
+        if (!paramBlocksLayerVisible) return;
         const cacheKey = `${rootTrackId ?? ""}|${editParam}`;
         const currentIds = new Set(paramBlocksForPanel.map((block) => logicalBlockKey(block)));
         const next = new Map<string, ParamBlockCachedValue>();
@@ -433,6 +484,7 @@ export function useParamBlockEditingModel(
         paramBlockValueCacheKeyRef,
         paramBlockValueCacheRef,
         paramBlocksForPanel,
+        paramBlocksLayerVisible,
         paramBlocksWithValues,
         rootTrackId,
     ]);
@@ -702,7 +754,8 @@ export function useParamBlockEditingModel(
                             startValue,
                             rawDelta,
                             pitchSnapEnabled: s.pitchSnapEnabled,
-                            pitchSnapUnit: s.pitchSnapUnit,
+                            pitchSnapUnit:
+                                s.pitchSnapUnit === "midi_note" ? "semitone" : s.pitchSnapUnit,
                             pitchSnapToleranceCents: s.pitchSnapToleranceCents,
                             projectScale: effectiveProjectScale,
                             scaleAtSec: (sec) => projectScaleAtSec(sec) ?? effectiveProjectScale,

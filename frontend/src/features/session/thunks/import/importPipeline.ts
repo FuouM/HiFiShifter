@@ -1,9 +1,12 @@
 /**
  * Shared import plumbing: undo-group closing, plugin host batches, track creation,
- * auto crossfade sync, post-import normalization and the post-import pipeline.
+ * auto crossfade sync, post-import normalization (plus the `normalizePlacedClips` thunk)
+ * and the post-import pipeline.
  */
 
+import { createAsyncThunk } from "@reduxjs/toolkit";
 import { webApi } from "../../../../services/webviewApi";
+import { currentImportGeneration, isImportCancelled } from "../importCancellation";
 import { addTrackRemote, setClipStateRemote } from "../timelineThunks";
 import {
     autoFadeSnapshot,
@@ -308,6 +311,25 @@ async function normalizeImportedClips(args: {
     }
     return latest;
 }
+
+export const normalizePlacedClips = createAsyncThunk(
+    "session/normalizePlacedClips",
+    async (timeline: TimelineResult, { dispatch }) => {
+        const generation = currentImportGeneration();
+        const clipIds = timeline.created_clip_ids ?? [];
+        const paths = timeline.clips.flatMap((clip) =>
+            clipIds.includes(clip.id) && clip.source_path ? [clip.source_path] : [],
+        );
+        if (!paths.length) return;
+        await Promise.all([...new Set(paths)].map((path) => waveformMipmapStore.preload(path)));
+        await normalizeImportedClips({
+            dispatch: dispatch as unknown as NormalizeDispatch,
+            timeline,
+            clipIds,
+            cancelled: () => isImportCancelled(generation),
+        });
+    },
+);
 
 /** `runPostImportPipeline` 需要的派发形状：两种后处理共用同一份。 */
 export type PostImportDispatch = NormalizeDispatch;

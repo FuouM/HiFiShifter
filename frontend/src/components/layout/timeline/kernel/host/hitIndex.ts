@@ -11,6 +11,8 @@ import { clipItemGain } from "../../clipGain";
 import { effectiveFadeSec, hitClipFadeTarget } from "../interaction/fadeTargets";
 import { hitOverlapControl } from "../interaction/overlapControls";
 import type { TimelineHostContext } from "./hostContext";
+import { resolveClipContentKind } from "../../../../../utils/clipContentKind";
+import { resolveMidiPreviewIdentity } from "../../../../../features/midiEditor/previewIdentity";
 
 /**
  * 内核命中结果。
@@ -108,7 +110,11 @@ export function createHitIndexOps(h: TimelineHostContext): HitIndexOps {
                 playbackRate: clip.playbackRate,
                 name: clip.name,
                 groupId: clip.groupId,
-                isMidiClip: clip.midiNoteCount != null,
+                isMidiClip: resolveClipContentKind(clip) !== "audio",
+                contentKind: resolveClipContentKind(clip),
+                // 身份与监听：MIDI chip 的可见性与"有没有小圆点"都读它们。
+                previewIdentityKind: resolveMidiPreviewIdentity(clip).kind,
+                midiPreviewEnabled: clip.midiPreviewEnabled === true,
                 fadeInSec: clip.fadeInSec,
                 autoFadeInSec: clip.autoFadeInSec,
                 fadeInShape: clip.fadeInShape,
@@ -327,13 +333,17 @@ export function createHitIndexOps(h: TimelineHostContext): HitIndexOps {
         return buildTimelineClipVisualStyle({
             widthPx: clipWidthPx,
             trackColor: track?.color,
-            selected: d.selectedClipId === clip.id || d.multiSelectedClipIds.includes(clip.id),
+            // 描边只问"是否在选中集合里"。焦点环由 header 的 primary 判定另画，
+            // 因此"焦点仍在 C、但 C 未被选中"不会在视觉上装成选中。
+            selected: d.selectedClipIds.includes(clip.id),
             muted: clip.muted === true,
             gain: clip.gain ?? 0,
             playbackRate: clip.playbackRate ?? 1,
             name: clip.name ?? "",
             fontFamily: resolveFontFamily(),
-            isPitchAdjustment: clip.isMidiClip === true,
+            contentKind: clip.contentKind,
+            identityKind: clip.previewIdentityKind ?? null,
+            midiPreviewEnabled: clip.midiPreviewEnabled === true,
             groupId: clip.groupId,
             isGroupActive: clip.groupId != null && d.activeGroupIds.includes(clip.groupId),
             isGroupDisabled: clip.groupId != null && d.disabledGroupIds.includes(clip.groupId),

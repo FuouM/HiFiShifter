@@ -60,11 +60,13 @@ export function registerTrack(builder: ActionReducerMapBuilder<SessionDrafts>) {
             const currentPlayheadSec = state.transport.playheadSec;
             // 保留 paramsEpoch 和 clipPitchCurves，避免触发钢琴窗音高曲线重新渲染
             const currentParamsEpoch = state.editPipeline.paramsEpoch;
+            const currentLastParamsRevision = state.editPipeline.lastParamsRevision;
             // 浅拷贝快照：restoreClipPitchCurves 需遍历原始条目重建 map。
             const currentClipPitchCurves = { ...state.document.clipPitchCurves };
-            applyTimelineTracksOnly(state, payload);
+            applyTimelineTracksOnly(state, payload.tracks, payload.selected_track_id);
             state.transport.playheadSec = currentPlayheadSec;
             state.editPipeline.paramsEpoch = currentParamsEpoch;
+            state.editPipeline.lastParamsRevision = currentLastParamsRevision;
             restoreClipPitchCurves(state.document, currentClipPitchCurves);
         })
         .addCase(setTrackStateRemote.rejected, (state, action) => {
@@ -186,7 +188,7 @@ export function registerTrack(builder: ActionReducerMapBuilder<SessionDrafts>) {
                 return;
             }
             const currentPlayheadSec = state.transport.playheadSec;
-            applyTimelineTracksOnly(state, payload);
+            applyTimelineTracksOnly(state, payload.tracks, payload.selected_track_id);
             // applySelectedClip: false（点击轨道空白切轨）时不得恢复后端
             // 记住的 selected_clip_id —— 否则异步 fulfilled 会把刚完成的
             // "点击空白取消选中"覆盖回去。

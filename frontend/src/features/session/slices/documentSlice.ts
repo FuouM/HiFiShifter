@@ -5,10 +5,10 @@ import type {
     ClipInfo,
     ClipFormantAnalysisState,
     GridSize,
+    MidiNoteEvent,
     TrackMeterInfo,
     TrackInfo,
 } from "../sessionTypes";
-import type { ProjectSaveFormat } from "../../../services/api/project";
 import type { CustomScalePreset } from "../../../utils/customScales";
 import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
 import { isPluginMode } from "../../../services/hostCapabilities";
@@ -60,15 +60,38 @@ export interface DocumentState {
      *   Clip 自己的曲线，与根轨道合成的 pv.orig 不同）。
      *
      * key: clip_id
-     * value: { curveStartSec, midiCurve, framePeriodMs }
+     * value: { curveStartSec, sourceWindowSec, midiCurve, framePeriodMs }
      */
     clipPitchCurves: Record<
         string,
         {
             /** MIDI 曲线第 0 帧对应的 timeline 绝对时间（秒） */
             curveStartSec: number;
+            /**
+             * 这条曲线描述的是**哪一段源**（源域秒，含两端）。
+             *
+             * 【为什么它是有效性的唯一判据】参考线是"某一段源内容"的采样，而它画在
+             * 哪由 clip 的**工程位置**决定。移动 clip 不换源窗口 —— 曲线仍然有效，
+             * 只是要画在别处；裁剪 / 拉伸换源窗口 —— 曲线必须重取。此前判据只有
+             * `curveStartSec`（= 工程位置），于是"移动"被误判成"失效"，参考线消失
+             * 且永不回来（补取只补"完全没有曲线"的 clip）。
+             *
+             * 旧后端没有这个字段：那时只能退回按位置判断（见 `clipPitchOverlay`）。
+             */
+            sourceWindowSec?: [number, number];
             midiCurve: number[];
             framePeriodMs: number;
+            /**
+             * 生成这条曲线时的几何指纹（与后端 `clip_pitch_emit_key` 同一算法）。
+             *
+             * 【为什么需要它】推送通道与补取通道是两条独立链路，晚到的旧回包会覆盖
+             * 新曲线。窗口比对只能判断"这份描述的是不是当前几何"，判断不了"这份比
+             * 手上的旧" —— 两条通道各发一份**同一个**窗口、但内容更旧的曲线时，
+             * 窗口比对会同时接受两者。
+             */
+            geometryKey?: number;
+            /** 推送序号（会话内单调）。旧后端没有该字段。 */
+            emitSeq?: number;
         }
     >;
     clipFormantStatus: Record<string, "ready" | "rebuilding" | "failed">;
@@ -87,8 +110,6 @@ export interface DocumentState {
     project: {
         name: string;
         path: string | null;
-        /** 上次“另存为”选择的格式（默认 hshp）。 */
-        lastSaveFormat: ProjectSaveFormat;
         dirty: boolean;
         recent: string[];
         notesMarkdown: string;
@@ -118,6 +139,16 @@ export interface DocumentState {
      * 独立 App 从不产生该字段，因此缺省 `null` 即"不显示任何宿主音频提示"。
      */
     hostAudio: HostAudioPayload | null;
+
+    /**
+     * MIDI 编辑器**当前绑定**到哪个片段 / take。
+     *
+     * 【为什么属于会话而不是停靠布局】窗口只描述"在哪、多大、和谁一组"；内容属于
+     * 工程。旧实现把 `clipId`/`takeId` 写进 `dock.forms[id].props`，于是绑定跨工程、
+     * 跨崩溃存活 —— 用户换一个工程后，那五个窗口仍然绑着上个工程的片段，双击新片段
+     * 只会再追加第六个。这里与工程同寿：新建 / 打开 / 关闭工程一律清空。
+     */
+    midiEditorBinding: { clipId: string; takeId: string | null } | null;
 }
 
 const initialDocumentState: DocumentState = {
@@ -166,7 +197,6 @@ const initialDocumentState: DocumentState = {
     },
     project: {
         name: "Untitled",
-        lastSaveFormat: "hshp",
         path: null,
         dirty: false,
         recent: [],
@@ -182,6 +212,7 @@ const initialDocumentState: DocumentState = {
         saveUndoHistory: true,
     },
     hostAudio: null,
+    midiEditorBinding: null,
 };
 
 const documentSlice = createSlice({
@@ -260,9 +291,104 @@ const documentSlice = createSlice({
                 state.disabledGroupIds.push(action.payload);
             }
         },
-        /** 切换 pan 纵轴方向；其它参数静默忽略。 */
-        setProjectLastSaveFormat(state, action: PayloadAction<ProjectSaveFormat>) {
-            state.project.lastSaveFormat = action.payload;
+        /**
+         * MIDI 编辑器的**唯一**绑定写入口。
+         *
+         * 【为什么只有一个】绑定是"这个窗口现在是谁"的唯一真值；任何第二处写入
+         * （面板 props、独立窗口标题、会话缓存）都会与它分叉，而分叉的表现就是
+         * "窗口里显示 A、工具条说 B"。
+         */
+        setMidiEditorBinding(
+            state,
+            action: PayloadAction<{ clipId: string; takeId: string | null } | null>,
+        ) {
+            const next = action.payload;
+            if (!next || !next.clipId) {
+                state.midiEditorBinding = null;
+                return;
+            }
+            state.midiEditorBinding = {
+                clipId: next.clipId,
+                takeId: next.takeId ?? null,
+            };
+        },
+        /**
+         * 把可见 MIDI Take 的按需音符缓存写回会话（lite 载荷不带 note data）。
+         *
+         * `takeId` 缺省 = 旧的扁平写法（active Take 的投影）；给了 `takeId` 就写**那一条
+         * Take** —— 混合 Clip 里非活跃 MIDI Take 的 lane 预览只能靠这份缓存存在。
+         */
+        hydrateMidiTakeNotes(
+            state,
+            action: PayloadAction<{
+                clipId: string;
+                takeId?: string | null;
+                contentHash: string;
+                notes: MidiNoteEvent[];
+            }>,
+        ) {
+            const clip = state.clips.find((entry) => entry.id === action.payload.clipId);
+            if (!clip) return;
+            const { contentHash, notes, takeId } = action.payload;
+            if (takeId) {
+                const take = clip.takes?.find((entry) => entry.id === takeId);
+                if (take) {
+                    if (take.midiTakeContentHash !== contentHash) return;
+                    if (take.midiTakeNoteData != null && take.midiTakeNoteData.length > 0) return;
+                    take.midiTakeNoteData = notes;
+                }
+                if (clip.activeTakeId === takeId) {
+                    if (clip.midiTakeContentHash !== contentHash) return;
+                    if (clip.midiTakeNoteData != null && clip.midiTakeNoteData.length > 0) return;
+                    clip.midiTakeNoteData = notes;
+                }
+                return;
+            }
+            if (clip.midiTakeContentHash !== contentHash) return;
+            if (clip.midiTakeNoteData != null && clip.midiTakeNoteData.length > 0) return;
+            // 只补音符；count 是服务端权威值，不在这里改写。
+            clip.midiTakeNoteData = notes;
+        },
+        /**
+         * **编辑器权威快照 → 时间轴缓存**（覆盖写，不只在空的时候补）。
+         *
+         * 编辑一条非活跃 MIDI Take 之后，时间轴上的那条 lane 必须立刻跟着变；而
+         * `hydrateMidiTakeNotes` 是"只补空"的语义，正好写不进去。两者分工：
+         *
+         * | 动作 | 语义 |
+         * |---|---|
+         * | `hydrateMidiTakeNotes` | lite 载荷缺数组时**补一次** |
+         * | `syncTakeMidiNotes` | 编辑器拿到了**权威内容**，覆盖缓存 |
+         */
+        syncTakeMidiNotes(
+            state,
+            action: PayloadAction<{
+                clipId: string;
+                takeId?: string | null;
+                contentHash: string;
+                notes: MidiNoteEvent[];
+            }>,
+        ) {
+            const clip = state.clips.find((entry) => entry.id === action.payload.clipId);
+            if (!clip) return;
+            const { contentHash, notes, takeId } = action.payload;
+            const take = takeId ? clip.takes?.find((entry) => entry.id === takeId) : undefined;
+            const unchanged = (
+                hash: string | undefined,
+                data: readonly unknown[] | undefined,
+            ): boolean => hash === contentHash && data != null && data.length === notes.length;
+            if (take) {
+                if (unchanged(take.midiTakeContentHash, take.midiTakeNoteData)) return;
+                take.midiTakeNoteData = notes;
+                take.midiTakeNoteCount = notes.length;
+                take.midiTakeContentHash = contentHash;
+            }
+            if (takeId == null || clip.activeTakeId === takeId) {
+                if (unchanged(clip.midiTakeContentHash, clip.midiTakeNoteData)) return;
+                clip.midiTakeNoteData = notes;
+                clip.midiTakeNoteCount = notes.length;
+                clip.midiTakeContentHash = contentHash;
+            }
         },
         setAudioPath(state, action: PayloadAction<string>) {
             state.audioPath = action.payload;
@@ -482,7 +608,9 @@ export const {
     setTempoMap,
     setSilencePreview,
     toggleGroupDisabledLocal,
-    setProjectLastSaveFormat,
+    setMidiEditorBinding,
+    hydrateMidiTakeNotes,
+    syncTakeMidiNotes,
     setAudioPath,
     setProjectNotesMarkdown,
     moveClipStart,

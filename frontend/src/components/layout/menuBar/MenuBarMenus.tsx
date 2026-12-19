@@ -40,7 +40,7 @@ export function MenuBarMenus({ menus, endMenus = [] }: MenuBarMenusProps) {
         <>
             {menus.map((menu) => renderMenu(menu))}
             {endMenus.length > 0 ? (
-                <Flex ml="auto" gap="2" align="center" className="shrink-0">
+                <Flex ml="auto" gap="2" align="center" className="shrink-0" wrap="wrap">
                     {/* 菜单栏最右端：右对齐展开才不会横跨整条菜单栏。 */}
                     {endMenus.map((menu) => renderMenu(menu, "end"))}
                 </Flex>

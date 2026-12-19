@@ -24,9 +24,10 @@ if (mountBytes > mountLimit) {
 
 const cssFiles = files.filter((file) => file.endsWith(".css"));
 const cssBytes = cssFiles.reduce((sum, file) => sum + statSync(join(assets, file)).size, 0);
-// Fork: +30 kB over upstream's 800 kB for the SoulWindow design system (core layers
-// plus the pruned daw.css; see scripts/prune-soulwindow-daw-css.mjs).
-const cssLimit = 830 * 1024;
+// Fork: +45 kB over upstream's 800 kB: the SoulWindow design system (core layers plus
+// the pruned daw.css; see scripts/prune-soulwindow-daw-css.mjs) and, since the December
+// 2026 upstream merge, the MIDI editor and dialog CSS (about 19 kB) on top of it.
+const cssLimit = 845 * 1024;
 if (cssBytes > cssLimit) {
     throw new Error("CSS budget exceeded: " + cssBytes + " bytes; limit " + cssLimit);
 }
@@ -39,8 +40,8 @@ if (cssBytes > cssLimit) {
 const largestCss = cssFiles
     .map((file) => ({ file, bytes: statSync(join(assets, file)).size }))
     .sort((a, b) => b.bytes - a.bytes)[0];
-// Fork: +35 kB over upstream's 780 kB, same SoulWindow reason as cssLimit.
-const cssFileLimit = 815 * 1024;
+// Fork: +40 kB over upstream's 780 kB, same reasons as cssLimit.
+const cssFileLimit = 820 * 1024;
 if (largestCss && largestCss.bytes > cssFileLimit) {
     throw new Error(
         "largest CSS file " +

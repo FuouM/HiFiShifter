@@ -43,6 +43,7 @@ import {
 import { resolveWheelZoomStep } from "../input/wheelZoomIntent";
 import { shouldWrite } from "./timelineDomWriteGuards";
 import type { TimelineHostContext } from "./hostContext";
+import { beginMiddlePan } from "../../../shared/middlePan";
 
 /** Scroll / zoom operations (scrollbars, wheel, auto-scroll, pan). */
 export interface ScrollZoomOps {
@@ -58,8 +59,6 @@ export interface ScrollZoomOps {
     tickDragAutoScroll(): void;
     noteDragAutoScrollPointer(event: PointerEvent): void;
     startMiddlePan(event: PointerEvent): void;
-    onPanPointerMove(event: PointerEvent): void;
-    endPan(event?: PointerEvent): void;
     makeThumbPointerDown(axis: "x" | "y"): (event: PointerEvent) => void;
     applyThumbDrag(pointerDeltaPx: number): void;
     onPointerMove(event: PointerEvent): void;
@@ -532,7 +531,10 @@ export function createScrollZoomOps(h: TimelineHostContext): ScrollZoomOps {
      */
     function tickDragAutoScroll(): void {
         state.dragAutoScrollFrame = null;
-        const axes = dragAutoScrollAxesForGesture(state.gesture.kind);
+        const axes = dragAutoScrollAxesForGesture(
+            state.gesture.kind,
+            state.gesture.kind === "box-select" ? state.gesture.mode : undefined,
+        );
         if (!axes.x && !axes.y) {
             stopDragAutoScroll();
             return;
@@ -580,7 +582,10 @@ export function createScrollZoomOps(h: TimelineHostContext): ScrollZoomOps {
         // `replayGesturePreviewAtLastPointer`），因此**每个**手势都需要它，
         // 而不只是需要自动滚屏的那些。
         state.dragAutoScrollEvent = event;
-        const axes = dragAutoScrollAxesForGesture(state.gesture.kind);
+        const axes = dragAutoScrollAxesForGesture(
+            state.gesture.kind,
+            state.gesture.kind === "box-select" ? state.gesture.mode : undefined,
+        );
         if (!axes.x && !axes.y) return;
         if (state.dragAutoScrollFrame !== null) return;
         state.dragAutoScrollLastTs = 0;
@@ -591,41 +596,29 @@ export function createScrollZoomOps(h: TimelineHostContext): ScrollZoomOps {
     // 与旧实现一致：仅鼠标中键（pointerType === "mouse"）、按下期间抓取指针，
     // 位移按 1:1 反向映射到滚动位置（抓取内容而不是"推视口"的手感）。
 
-    /** 中键平移的按下处理（抓取式：记录起点与当时的滚动位置）。 */
+    /** 中键平移：交给共享原语；这里只提供轨道区的轴与滚动写入。 */
     function startMiddlePan(event: PointerEvent): void {
-        event.preventDefault();
-        const view = scroll.get();
-        state.panPointerId = event.pointerId;
-        state.panStartX = event.clientX;
-        state.panStartY = event.clientY;
-        state.panStartScrollLeft = view.scrollLeft;
-        state.panStartScrollTop = view.scrollTop;
-        document.body.style.cursor = "grabbing";
-        document.body.style.userSelect = "none";
-        try {
-            container.setPointerCapture(event.pointerId);
-        } catch {
-            // 指针捕获失败不影响手势（window 上的 move 监听仍会收到事件）。
-        }
-    }
-
-    function onPanPointerMove(event: PointerEvent): void {
-        if (state.panPointerId === null || event.pointerId !== state.panPointerId) return;
-        scroll.setScrollLeft(state.panStartScrollLeft - (event.clientX - state.panStartX));
-        scroll.setScrollTop(state.panStartScrollTop - (event.clientY - state.panStartY));
-    }
-
-    function endPan(event?: PointerEvent): void {
-        if (state.panPointerId === null) return;
-        if (event !== undefined && event.pointerId !== state.panPointerId) return;
-        try {
-            container.releasePointerCapture(state.panPointerId);
-        } catch {
-            // 已释放 / 未捕获：忽略。
-        }
-        state.panPointerId = null;
-        document.body.style.cursor = "";
-        document.body.style.userSelect = "";
+        state.middlePanDispose?.();
+        state.middlePanDispose = beginMiddlePan({
+            event,
+            root: container,
+            regions: [
+                {
+                    axis: "none",
+                    matches: (target) => target.closest("[data-hs-scrollbar]") != null,
+                    onPan: () => undefined,
+                },
+                {
+                    axis: "xy",
+                    matches: () => true,
+                    onPan: ({ dx, dy }) => {
+                        const view = scroll.get();
+                        scroll.setScrollLeft(view.scrollLeft - dx);
+                        scroll.setScrollTop(view.scrollTop - dy);
+                    },
+                },
+            ],
+        });
     }
 
     // ── 输入：滚动条拖拽 ─────────────────────────────────────────────
@@ -766,8 +759,6 @@ export function createScrollZoomOps(h: TimelineHostContext): ScrollZoomOps {
         tickDragAutoScroll,
         noteDragAutoScrollPointer,
         startMiddlePan,
-        onPanPointerMove,
-        endPan,
         makeThumbPointerDown,
         applyThumbDrag,
         onPointerMove,

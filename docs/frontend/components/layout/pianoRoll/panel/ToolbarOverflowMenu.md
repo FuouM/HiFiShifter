@@ -20,9 +20,9 @@ The menu unmounts when closed. The inline copy is kept in the DOM by `ToolbarSlo
 
 These components read `toolbarTier` from the model to decide whether to yield. Passing the **inline** tier through unchanged would make them yield again inside the menu: at tier 11 the tension / breath pills, the reference-track group's text and Import MIDI would all vanish in the menu — while the whole point of "moving into the menu" is losing no feature. Here `NEVER_HIDE_TIER` (a negative number = does not take part in yielding) is passed uniformly instead.
 
-## Why the trigger is always mounted
+## Why the shell moved to `shared`
 
-See `ToolbarSlot.showAt`: if rendered conditionally by tier, the button would still be in the DOM when measuring tiers 0-9 and be counted into the width, so the same width would give two answers (after narrowing to tier 10, it must be widened another 28px to recover).
+"Always-mounted slot + trigger + anchored menu" is isomorphic to the MIDI editor's "⋯"; only the content differs (controls here, commands there). The shell (`ToolbarOverflowButton`) therefore has one implementation in `components/layout/shared`. The trigger is still always mounted (see `ToolbarSlot.showAt`): rendering it conditionally by tier would count it into the width while measuring tiers 0-9, so the same width would give two answers.
 
 ## "A menu inside a menu"
 

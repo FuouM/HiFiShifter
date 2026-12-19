@@ -5,7 +5,8 @@
 
 import React, { useEffect, useLayoutEffect, useRef } from "react";
 import { canEditTrackVolume } from "../../../../services/hostCapabilities";
-import { registerDragAbort } from "../../../../utils/gestureFocusGuard";
+import { ownsFocus } from "../../../../utils/wheelPolicy";
+import { beginMiddlePan } from "../../shared/middlePan";
 import { isNoneBinding, isModifierActive } from "../../../../features/keybindings/keybindingsSlice";
 import type { Keybinding } from "../../../../features/keybindings/types";
 import { clampGainDb, dbOrFloor, dbToGain } from "../../../../utils/gainDb";
@@ -23,11 +24,7 @@ import {
 import { normalizeWheelDelta } from "../kernel/input/normalizeWheel";
 import { WHEEL_LINE_HEIGHT_PX } from "../../../../utils/pinchGesture";
 import type { GainAudition } from "../../../../features/session/gainAudition";
-import {
-    isEditableTarget,
-    TRACK_GAIN_WHEEL_FINE_STEP_DB,
-    TRACK_GAIN_WHEEL_STEP_DB,
-} from "./trackListModel";
+import { TRACK_GAIN_WHEEL_FINE_STEP_DB, TRACK_GAIN_WHEEL_STEP_DB } from "./trackListModel";
 
 export interface TrackListScrollInputArgs {
     listRef: React.MutableRefObject<HTMLDivElement | null>;
@@ -76,11 +73,6 @@ export function useTrackListScrollInput({
     if (wheelZoomAccumulatorRef.current === null) {
         wheelZoomAccumulatorRef.current = createWheelZoomAccumulator();
     }
-    const panRef = useRef<{
-        pointerId: number | null;
-        startY: number;
-        scrollTop: number;
-    } | null>(null);
 
     useEffect(() => {
         rowHeightRef.current = rowHeight;
@@ -100,69 +92,27 @@ export function useTrackListScrollInput({
     }, [rowHeight, onScrollTopChange, listRef]);
 
     function startPanPointerLocal(e: React.PointerEvent) {
-        // Intercept middle-button mouse to prevent browser native autoscroll
-        if (e.pointerType === "mouse" && e.button === 1) {
-            e.preventDefault();
-            e.stopPropagation();
-        }
-        if (e.pointerType !== "mouse") return;
-        if (e.button !== 1) return;
-        if (isEditableTarget(e.target)) return;
         const el = listRef.current;
         if (!el) return;
-
-        panRef.current = {
-            pointerId: e.pointerId,
-            startY: e.clientY,
-            scrollTop: el.scrollTop,
-        };
-
-        const prevCursor = document.body.style.cursor;
-        const prevSelect = document.body.style.userSelect;
-        document.body.style.cursor = "grabbing";
-        document.body.style.userSelect = "none";
-
-        try {
-            (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-        } catch {
-            // Pointer capture can fail in some WebView/edge cases; panning still works.
-        }
-
-        function onMove(ev: PointerEvent) {
-            const pan = panRef.current;
-            const cur = listRef.current;
-            if (!pan || !cur) return;
-            if (pan.pointerId != null && ev.pointerId !== pan.pointerId) return;
-            cur.scrollTop = pan.scrollTop - (ev.clientY - pan.startY);
-            onScrollTopChange?.(cur.scrollTop);
-        }
-
-        function finish() {
-            const pan = panRef.current;
-            if (!pan) return;
-            panRef.current = null;
-            unregisterAbort(); // 收尾第一步注销失焦守卫（幂等防双触发）
-            document.body.style.cursor = prevCursor;
-            document.body.style.userSelect = prevSelect;
-            window.removeEventListener("pointermove", onMove);
-            window.removeEventListener("pointerup", end);
-            window.removeEventListener("pointercancel", end);
-        }
-
-        function end(ev: PointerEvent) {
-            const pan = panRef.current;
-            if (!pan) return;
-            if (pan.pointerId != null && ev.pointerId !== pan.pointerId) return;
-            finish();
-        }
-
-        // 失焦取消：切屏期间 pointerup/pointercancel 不送达本窗口，blur 时
-        // 走与 end 相同的收尾 —— 关键：复位 body 的 grabbing 光标与 userSelect。
-        const unregisterAbort = registerDragAbort(finish);
-
-        window.addEventListener("pointermove", onMove);
-        window.addEventListener("pointerup", end);
-        window.addEventListener("pointercancel", end);
+        beginMiddlePan({
+            event: e.nativeEvent,
+            root: el,
+            regions: [
+                {
+                    axis: "none",
+                    matches: (target) => target.closest("[data-hs-scrollbar]") != null,
+                    onPan: () => undefined,
+                },
+                {
+                    axis: "y",
+                    matches: () => true,
+                    onPan: ({ dy }) => {
+                        el.scrollTop -= dy;
+                        onScrollTopChange?.(el.scrollTop);
+                    },
+                },
+            ],
+        });
     }
 
     useEffect(() => {
@@ -174,7 +124,10 @@ export function useTrackListScrollInput({
             const volumeKnobEl = (e.target as HTMLElement | null)?.closest(
                 "[data-track-volume-knob]",
             ) as HTMLElement | null;
-            if (volumeKnobEl && canEditTrackVolume()) {
+            // 【旋钮的滚轮也要过归属判据】列表自己就是那个可滚动容器：未聚焦时
+            // 滚轮应当滚列表（走下面的滚动/缩放分支），只有点过它（beginVolumeKnobDrag
+            // 里 focus）之后才轮到音量步进。
+            if (volumeKnobEl && canEditTrackVolume() && ownsFocus(volumeKnobEl)) {
                 const trackId = volumeKnobEl.dataset.trackId;
                 if (trackId) {
                     const currentVolume = currentTrackVolumeById[trackId];

@@ -91,6 +91,32 @@
     --qt-snap-sample: #94a3b8;
     --qt-snap-loop: #22c55e;
     --qt-snap-origin: #fb7185;
+    /*
+     * MIDI 画布自己的颜色。
+     *
+     * 【为什么它们是令牌而不是画布里的一串 rgba】画布的 23 个颜色值此前全部硬编码在
+     * `midiEditorColors` 里：换主题时画布不跟、同一件事（吸附提示）在时间轴与卷帘里
+     * 是两个颜色。令牌化之后，画布与 DOM 表面读的是同一份主题。
+     */
+    --qt-midi-black-key-band: rgba(0, 0, 0, 0.25);
+    --qt-midi-note-muted-fill: rgba(148, 163, 184, 0.5);
+    --qt-midi-note-muted-text: rgba(15, 23, 42, 0.9);
+    --qt-midi-ghost-fill: rgba(203, 213, 225, 0.75);
+    --qt-midi-selection-band: rgba(100, 200, 255, 0.1);
+    --qt-midi-selection-border: rgba(100, 200, 255, 0.45);
+    --qt-midi-lane-bg: rgba(0, 0, 0, 0.18);
+    --qt-midi-focus-row: rgba(96, 165, 250, 0.28);
+    /*
+     * 播放窗口：这条片段播 take 的哪一段、播几遍。
+     *
+     * 【为什么是三个中性色而不是一个强调色】范围带是**注记**，不是控件：
+     * 它不能与播放头（强调色）或内容末端手柄（高亮色）争注意力。60% 的白色
+     * 在深色底上刚好"看得见但不跳"，浅色主题取 45% 的黑 —— 同一层级，两个方向。
+     */
+    --qt-midi-window-band: rgba(255, 255, 255, 0.6);
+    --qt-midi-window-edge: rgba(255, 255, 255, 0.28);
+    /* 窗口之外的背景洗色：只作用于背景，音符保持 100% 对比。 */
+    --qt-midi-outside-window: rgba(0, 0, 0, 0.08);
 }
 
 .qt-theme.light,
@@ -161,6 +187,17 @@
     --qt-snap-sample: #64748b;
     --qt-snap-loop: #16a34a;
     --qt-snap-origin: #be123c;
+    --qt-midi-black-key-band: rgba(0, 0, 0, 0.06);
+    --qt-midi-note-muted-fill: rgba(120, 130, 145, 0.55);
+    --qt-midi-note-muted-text: rgba(15, 23, 42, 0.9);
+    --qt-midi-ghost-fill: rgba(71, 85, 105, 0.75);
+    --qt-midi-selection-band: rgba(0, 116, 200, 0.1);
+    --qt-midi-selection-border: rgba(0, 116, 200, 0.45);
+    --qt-midi-lane-bg: rgba(0, 0, 0, 0.04);
+    --qt-midi-focus-row: rgba(37, 99, 235, 0.22);
+    --qt-midi-window-band: rgba(0, 0, 0, 0.45);
+    --qt-midi-window-edge: rgba(0, 0, 0, 0.18);
+    --qt-midi-outside-window: rgba(0, 0, 0, 0.06);
 }
 
 /*
@@ -566,6 +603,109 @@ textarea {
 }
 
 /*
+ * MIDI 琴键列：画布自己画不了焦点环（Canvas2D 读不到 `var(--qt-focus-ring)`），
+ * 而它是可 Tab 进来、用 ↑/↓ 试听的表面对 —— 没有环，键盘用户不知道焦点在哪。
+ *
+ * 【为什么内嵌（负偏移）】琴键列是面板最左的 56px 一列，外扩的环会被面板边缘裁掉。
+ *
+ * 【为什么用属性选择器而不是 Tailwind 类】与上面两条焦点规则同一条理由：
+ * 焦点环是**一条**约定，取值必须来自 `--qt-focus-ring` / `--qt-focus-ring-width`，
+ * 不能在组件里再写一份色值。
+ *
+ * 【为什么是 `:focus-visible` 而不是 `:focus`】鼠标点一下琴键也会让它获得焦点，
+ * 那时画环等于"每点一个音就闪一下边框"。
+ */
+[data-hs-midi-keys]:focus-visible {
+    outline: var(--qt-focus-ring-width) solid var(--qt-focus-ring);
+    outline-offset: calc(-1 * var(--qt-focus-ring-width));
+}
+
+/*
+ * MIDI 卷帘容器：可 Tab 进来（方向键滚屏、PageUp/Down、Home/End），因此也需要环。
+ *
+ * 【为什么与琴键列同一条规则】它们是同一个面板里两个相邻的键盘表面；环的宽度、
+ * 颜色、内嵌方式必须一致，否则"焦点在哪"要靠猜。
+ *
+ * 【为什么不再在类名里写 `outline-hidden`】那会编译成 `outline: 2px solid transparent`
+ * 的简写，且带 `:focus`，优先级高于本条 —— 环会被整体改写成透明（琴键列踩过这个坑，
+ * 见上面的注释）。
+ */
+[data-hs-midi-scroller]:focus-visible {
+    outline: var(--qt-focus-ring-width) solid var(--qt-focus-ring);
+    outline-offset: calc(-1 * var(--qt-focus-ring-width));
+}
+
+/*
+ * MIDI 行栈的**两块**绘图区：都是可 Tab 进来的键盘表面
+ * （控制器行：Delete / ←→ / ↑↓ / Enter / Esc；力度行：↑↓ / Home / End / Enter）。
+ *
+ * 【为什么两条必须在同一条规则里】它们是同一条行栈上相邻的两块编辑面。只有一条
+ * 有环，等于"这个面板有一半能用键盘"—— 而用户看不出是哪一半。
+ *
+ * 【为什么与上面两条同一条规则】它们同属一个面板；环的宽度、颜色、内嵌方式一致，
+ * "焦点在哪"才不需要靠猜。
+ *
+ * 【为什么内嵌】两块绘图区都贴着行带的左右边缘，外扩的环会被行带裁掉。
+ */
+[data-hs-midi-expression-lane]:focus-visible,
+[data-hs-midi-velocity-lane]:focus-visible {
+    outline: var(--qt-focus-ring-width) solid var(--qt-focus-ring);
+    outline-offset: calc(-1 * var(--qt-focus-ring-width));
+}
+
+/*
+ * 框选矩形：时间轴与 MIDI 编辑器**唯一**的视觉。
+ *
+ * 虚线表示"这是瞬态的框"，12% 填充让框里的内容仍然可读；模式只改边：
+ * 水平框选保留左右边，竖直框选保留上下边。与旧 MIDI 画布的实心青框相比，
+ * 这里没有第二套颜色、没有第二套线宽。
+ */
+/*
+ * 中键平移期间：根属性是唯一的光标来源。
+ *
+ * 不用 `document.body.style.cursor`：子元素的内联 `cursor` 会覆盖 body 的继承，
+ * 用户看到的仍是箭头。`!important` 只在这一次拖拽期间存在，松手即移除。
+ */
+[data-hs-track-drag="1"],
+[data-hs-track-drag="1"] *,
+[data-hs-middle-pan="1"],
+[data-hs-middle-pan="1"] * {
+    cursor: grabbing !important;
+    user-select: none !important;
+}
+
+.hs-marquee-box {
+    position: absolute;
+    pointer-events: none;
+    border: 1px dashed var(--qt-highlight);
+    background: color-mix(in oklab, var(--qt-highlight) 12%, transparent);
+    z-index: 15;
+}
+.hs-marquee-box[data-mode="horizontal"] {
+    border-top-width: 0;
+    border-bottom-width: 0;
+}
+.hs-marquee-box[data-mode="vertical"] {
+    border-left-width: 0;
+    border-right-width: 0;
+}
+.hs-marquee-box__badge:empty {
+    display: none;
+}
+.hs-marquee-box__badge {
+    position: absolute;
+    top: 2px;
+    left: 4px;
+    padding: 0 4px;
+    border-radius: var(--qt-radius-sm);
+    background: var(--qt-window);
+    color: var(--qt-text-muted);
+    font-size: var(--qt-font-2xs);
+    line-height: 14px;
+    white-space: nowrap;
+}
+
+/*
  * Qt/DAW 风格滚动条（标准 CSS 滚动条属性）。
  *
  * 不用 ::-webkit-scrollbar 自绘：WebView2/Chromium 在分数设备缩放
@@ -625,15 +765,6 @@ textarea {
 /* 容器自身已有右侧留白（本来就与滚动条保持距离）：只预留槽位，不再叠加 padding。 */
 .hs-scroll-gutter-flush {
     scrollbar-gutter: stable;
-}
-
-/*
- * Radix `ScrollArea`：它**自绘滑块**（原生滚动条被隐藏），因此 `scrollbar-gutter`
- * 对它无效 —— 滑块绝对定位在 root 的 padding box 右缘，给 root 留出右侧内边距，
- * 滑块就落在那条带子里，内容自然让开。
- */
-.hs-scroll-area {
-    padding-right: var(--qt-scrollbar-gutter);
 }
 
 /*

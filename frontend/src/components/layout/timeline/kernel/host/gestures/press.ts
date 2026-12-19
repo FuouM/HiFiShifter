@@ -123,11 +123,7 @@ export function createPressGestureOps(h: TimelineHostContext): PressGestureOps {
     ): void {
         if (selectionMods === null) return;
         const d = data();
-        const inMultiSelection =
-            d.multiSelectedClipIds.length > 0 && d.multiSelectedClipIds.includes(clipId);
-        // 与旧实现同一口径：多选非空时以"是否在多选集合内"为准，否则看单选。
-        const isSelected =
-            d.multiSelectedClipIds.length > 0 ? inMultiSelection : d.selectedClipId === clipId;
+        const isSelected = d.selectedClipIds.includes(clipId);
         if (isSelected) return;
         const ungated = fromOverlapRegion || region === "snap-offset-handle";
         if (!ungated && !selectionMods.shouldPrimeSelection) return;
@@ -407,6 +403,9 @@ export function createPressGestureOps(h: TimelineHostContext): PressGestureOps {
                 } else if (control === "gain-knob") {
                     // 双击旋钮 = 恢复 0 dB（手册：「双击恢复为 0 dB」）。
                     interactions?.onGainReset?.(hit.clip.id);
+                } else if (control === "identity") {
+                    // 双击 chip 与单击同义（幂等）。
+                    interactions?.onMidiChipActivate?.(hit.clip.id);
                 } else if (control === "gain-label" || control === "rate-label") {
                     // 双击徽标 = 原地输入数值（手册：「双击徽标即可在原位置输入数值」）。
                     interactions?.onBadgeEditStart?.(
@@ -416,8 +415,9 @@ export function createPressGestureOps(h: TimelineHostContext): PressGestureOps {
                         anchor.y,
                     );
                 } else {
-                    // clip 主体双击：不拦截，交给下方的选中 / 拖拽逻辑。
-                    handled = false;
+                    // clip 主体双击：先问面板（MIDI Clip 打开音符编辑器），
+                    // 没有任何接管者时仍退回普通点击。
+                    handled = interactions?.onClipDoubleClick?.({ clipId: hit.clip.id }) === true;
                 }
                 if (handled) return;
             }
@@ -446,7 +446,12 @@ export function createPressGestureOps(h: TimelineHostContext): PressGestureOps {
                 }
                 // 增益 / 速率徽标：单击不进入编辑（手册：「双击徽标即可在原位置输入
                 // 数值」），因此这里只放行——继续往下走选中 / 拖拽，双击在双击分支处理。
-                if (control === "mute" || control === "chain" || control === "formant") {
+                if (
+                    control === "mute" ||
+                    control === "chain" ||
+                    control === "formant" ||
+                    control === "identity"
+                ) {
                     // 消费型控件：按下**吃掉**事件（不选中、不拖拽），动作延后到松开
                     // 且指针仍在同一控件上时触发——旧实现是 `<button onClick>` 加法
                     // `onPointerDown` 里的 `stopPropagation`。见手势类型里
@@ -549,6 +554,8 @@ export function createPressGestureOps(h: TimelineHostContext): PressGestureOps {
                 hit.fromOverlapRegion === true,
             );
         } else {
+            // 空白按下 = seek。双击空白**不再**创建 MIDI 片段：本项目的工作流
+            // 重心是人声编辑，新建片段走显式入口（工具栏 / 菜单 / 对话框）。
             state.gesture = { kind: "seek" };
             // 空白按下：连同**指针所在轨道**一起交给面板——「清空选中 + 按设置
             // 切换当前轨道」是旧实现 pointerdown 捕获分支的语义，不能在面板侧
@@ -602,6 +609,9 @@ export function createPressGestureOps(h: TimelineHostContext): PressGestureOps {
                     interactions?.onToggleClipMute?.(pressedClipId, muted !== true);
                 } else if (pressedControl === "formant") {
                     interactions?.onOpenClipFormant?.(pressedClipId, anchor.x, anchor.y);
+                } else if (pressedControl === "identity") {
+                    // chip 左键 = 打开 MIDI 编辑器（报告 4）。
+                    interactions?.onMidiChipActivate?.(pressedClipId);
                 } else {
                     const groupId = data().clips.find((item) => item.id === pressedClipId)?.groupId;
                     if (groupId != null && groupId !== "") {

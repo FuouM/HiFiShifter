@@ -5,6 +5,9 @@
 
 import type { buildTimelineClipVisualStyle } from "../timelineCanvasStyle.js";
 import type { GlClipBodySink } from "../timelineClipGlRenderer.js";
+import type { ClipContentKind } from "../../../../../utils/clipContentKind";
+import type { MidiPreviewIdentityKind } from "../../../../../features/midiEditor/previewIdentity";
+import type { MidiNotePreview } from "../../../../../features/midiEditor/midiNotePreview";
 
 /** One clip as the canvas renderer receives it (content coordinates, CSS px). */
 export interface TimelineCanvasClip {
@@ -31,14 +34,15 @@ export interface TimelineCanvasClip {
     groupId?: string;
     name: string;
     isMidiClip?: boolean;
+    contentKind?: ClipContentKind;
     /**
-     * 该 clip 是**无源占位**：宿主尚未把音频交给插件（未分配 ARA region）。
+     * 该 clip 是**无源占位**：没有可画的音频源。
      *
-     * 模型侧由 `isAwaitingHostAudio` 判定（`source_path` 缺失且没有 MIDI
-     * 音符）。绘制端只画语言无关的斜纹底 —— 本地化文案在 DOM 侧（提示条与
-     * 悬停浮标），与 `muteBadgeLabel: "M"` 同一约定。
+     * 模型侧由 `needsAudioPlaceholder` 判定（`source_path` 缺失且没有 MIDI
+     * 音符）。插件里是"等宿主音频"，独立 App 里是"媒体源缺失"；绘制端只画
+     * 语言无关的斜纹底，本地化文案在 DOM 侧，与 `muteBadgeLabel: "M"` 同一约定。
      */
-    awaitingHostAudio?: boolean;
+    audioPlaceholder?: boolean;
     trackColor?: string;
     isRenaming?: boolean;
     /** 吸附偏移（像素，相对 Clip 左缘）—— 左下角 ◣ 标记。 */
@@ -61,6 +65,32 @@ export interface TimelineCanvasClip {
      * 路径，否则音符间的静音会被连成一条不存在的斜线。
      */
     midiPitchCurvePx?: Array<{ x: number; y: number }>;
+    /** 预览身份（I28）：决定 header 是否挂 MIDI 身份 chip。 */
+    previewIdentityKind?: MidiPreviewIdentityKind;
+    /** 监听开（preview.enabled）：chip 右上角的小圆点。 */
+    midiPreviewEnabled?: boolean;
+    /** 音符预览（块或密度带）；与参数编辑器同一份几何。 */
+    midiNotePreviewPx?: MidiNotePreview;
+    /** 展开全部 Take 时，每条 MIDI Take 在 lane 内的预览。 */
+    midiTakePreviewLanes?: Array<{
+        /** 这条 lane 属于哪条 Take。 */
+        takeId: string;
+        topPx: number;
+        heightPx: number;
+        inactive: boolean;
+        notePreview?: MidiNotePreview;
+        pitchCurvePx?: Array<{ x: number; y: number }>;
+        pitchStroke?: string;
+        /** 这条 lane 自己的回绕 / 媒体边界标记（相对 clip 左缘）。 */
+        loopMarkersPx?: number[];
+    }>;
+    /**
+     * 头部事实读数（音域 · 音符数，F-5）。
+     *
+     * 模型侧按**当前宽度**决定好字符串（§8.3 的 120 / 200 两档），绘制端
+     * 只负责量宽度、排版、落笔 —— 它不该再判断一次「这个宽度显示什么」。
+     */
+    midiFactsLabel?: string;
     /** 音高折线的描边色（缺省走 clip 调色板回退色）。 */
     midiPitchStroke?: string;
     /**

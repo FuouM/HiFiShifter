@@ -1,5 +1,5 @@
 /**
- * Layout, project, tool-mode and quick-search commands of the app command
+ * Layout, project, view, tool-mode and quick-search commands of the app command
  * table (`appCommands.ts`).
  */
 import {
@@ -10,13 +10,14 @@ import {
     toggleFloatActive,
 } from "../dock/dockApi";
 import type { ActionId } from "../keybindings/types";
-import { saveProjectAsWithLastFormat } from "../session/saveProjectCommands";
 import {
     openReaperFromDialog,
     openVocalShifterFromDialog,
     saveProjectRemote,
 } from "../session/thunks/projectThunks";
+import { persistUiSettings } from "../session/thunks/runtimeThunks";
 import * as toolModeThunks from "../session/thunks/toolModeThunks";
+import { toggleAutoScroll } from "../session/slices/timelinePrefsSlice";
 import { emitWindowCommand, type AppCommand } from "./commandContext";
 
 // 布局：全部走 dockApi，与「布局」菜单共用同一份行为实现。
@@ -36,7 +37,7 @@ const PROJECT_COMMANDS: Partial<Record<ActionId, AppCommand>> = {
         void ctx.dispatch(saveProjectRemote());
     },
     "project.saveAs": (ctx) => {
-        void saveProjectAsWithLastFormat(ctx.dispatch, ctx.getState);
+        void ctx.dispatch(saveProjectRemote({ saveAs: true }));
     },
     "project.export": () => emitWindowCommand("hifi:openEditDialog", { dialog: "exportAudio" }),
     // 多文件/多音轨选择等交互由 MenuBar 的流程处理（与菜单项一致）。
@@ -50,6 +51,21 @@ const PROJECT_COMMANDS: Partial<Record<ActionId, AppCommand>> = {
     },
     "project.importVocalShifter": (ctx) => {
         void ctx.dispatch(openVocalShifterFromDialog());
+    },
+};
+
+const VIEW_COMMANDS: Partial<Record<ActionId, AppCommand>> = {
+    /*
+     * 自动滚屏的统一入口。
+     *
+     * 【为什么需要一条快捷键】它是一个"开着就一直生效"的视图状态，
+     * 而此前只有工具栏上那枚按钮能改它 —— 键盘用户没有任何入口。
+     * 与按钮同一条路径（同一个 action、同一次落盘），
+     * 因此两处不可能分叉成"按钮开了、快捷键关了"。
+     */
+    "view.toggleAutoScroll": (ctx) => {
+        ctx.dispatch(toggleAutoScroll());
+        void ctx.dispatch(persistUiSettings());
     },
 };
 
@@ -84,5 +100,6 @@ const MODE_COMMANDS: Partial<Record<ActionId, AppCommand>> = {
 export const WORKSPACE_COMMANDS: Partial<Record<ActionId, AppCommand>> = {
     ...LAYOUT_COMMANDS,
     ...PROJECT_COMMANDS,
+    ...VIEW_COMMANDS,
     ...MODE_COMMANDS,
 };

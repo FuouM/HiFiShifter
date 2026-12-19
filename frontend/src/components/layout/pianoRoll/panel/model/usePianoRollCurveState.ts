@@ -728,6 +728,8 @@ export function usePianoRollCurveState(
         hoveredReferenceRootTrackId,
         snapToggleHeld,
         paramView,
+        authoritySnapshot: paramAuthoritySnapshot,
+        getAuthorityWatermark,
         paramBlockInteractionCurveRef,
         setParamView,
         secondaryParamViews,

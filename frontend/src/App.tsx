@@ -3,11 +3,14 @@
  * project lifecycle, commands, polling, dock persistence) and lays out the
  * chrome (menu, toolbar, status bar), the dock workspace and the dialogs.
  */
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { MenuBar } from "./components/layout/MenuBar";
 import { ActionBar } from "./components/layout/ActionBar";
 import { ToolbarStrip } from "./components/layout/toolbar/ToolbarStrip";
 import { HostAudioNotice } from "./features/ara/HostAudioNotice";
+import { UiHealthNotice } from "./features/health/UiHealthNotice";
+import { useGestureSessionWatchdog } from "./features/session/gestureWatchdog";
+import { installUiStallWatchdog } from "./services/uiStallWatchdog";
 import { usePluginModeBridges } from "./features/ara/usePluginModeBridges";
 import { useAppSelector } from "./app/hooks";
 import { useSaveProjectAsNotice } from "./features/session/useSaveProjectAsNotice";
@@ -46,6 +49,18 @@ registerBuiltinPanels();
 attachBuiltinPanelComponents();
 
 function AppInner() {
+    // 手势会话看门狗：把窗口失焦 / 页面隐藏 / pointercancel 映射成一次显式收尾。
+    // 挂一次就够 —— 会话深度是全局状态，不区分是哪个画布开的会。
+    useGestureSessionWatchdog();
+    /*
+     * 主线程卡顿探针：心跳晚到多少，主线程就被占住了多久。没有它，
+     * 「拖一下就整窗卡死」在日志里连一行都不会留下（见 services/uiStallWatchdog）。
+     *
+     * 【它只覆盖"卡了但活过来了"】心跳定时器跑在主线程上：主线程**永久**阻塞时
+     * 它自己也不会触发。永久挂起由 `main.tsx` 里的看门狗负责（Worker 线程 +
+     * 落盘，下次启动读出来上报）；两处都装会得到两份 Worker、两份日志本。
+     */
+    useEffect(() => installUiStallWatchdog(), []);
     const { t } = useI18n();
     const notice = useStatusNotice();
     const { showNotice } = notice;
@@ -78,7 +93,7 @@ function AppInner() {
     const ignoredSourcePathsRef = useRef<Set<string>>(new Set());
     const [quickSearchOpen, setQuickSearchOpen] = useState(false);
 
-    // MIDI import dialog + persisted import preferences (owns the single startup UI-settings load).
+    // MIDI import entry points + persisted import preferences (owns the single startup UI-settings load).
     const importPrefs = useImportPreferences();
     // Startup loads and background services (vslib probe, auto backup, background render).
     const { autoBackupSettings, handleAutoBackupSettingsSaved } = useAppBoot();
@@ -117,7 +132,7 @@ function AppInner() {
     // Always-on transport sampling and recording auto-stop.
     useTransportPolling();
 
-    useAppPanelRenderers({ timelinePanelProps: importPrefs.timelinePanelProps, projectDirty });
+    useAppPanelRenderers({ projectDirty });
 
     /*
      * 菜单栏节点**只构造一次**，桌面与移动共用同一个实例。
@@ -139,6 +154,7 @@ function AppInner() {
             onImportProject={project.handleImportProject}
             onExit={project.handleExitApp}
             onImportMidiFromMenu={importPrefs.openMidiImportFromMenu}
+            onImportMidiTempoMapFromMenu={importPrefs.openMidiTempoMapImport}
             autoBackupSettings={autoBackupSettings}
             onAutoBackupSettingsSaved={handleAutoBackupSettingsSaved}
             autoReloadModifiedMedia={importPrefs.autoReloadModifiedMedia}
@@ -170,9 +186,18 @@ function AppInner() {
                         menuBar={menuBarNode}
                         actionBar={<ActionBar />}
                         notice={
-                            isPluginMode() ? (
-                                <HostAudioNotice status={hostAudio} restore={hostAudioRestore} />
-                            ) : null
+                            // 【为什么界面卡顿的横幅排在宿主音频之前】它说的是"这一屏刚才
+                            // 不能动"，比任何一条具体成因都更根本。它独立于插件形态
+                            // （独立 App 也会卡），所以不在 `isPluginMode()` 里面。
+                            <>
+                                <UiHealthNotice />
+                                {isPluginMode() ? (
+                                    <HostAudioNotice
+                                        status={hostAudio}
+                                        restore={hostAudioRestore}
+                                    />
+                                ) : null}
+                            </>
                         }
                     />
                 }
@@ -194,6 +219,7 @@ function AppInner() {
                 <AppDialogHost
                     project={project}
                     sourceFiles={sourceFileMonitor}
+                    importPrefs={importPrefs}
                     quickSearchOpen={quickSearchOpen}
                     onCloseQuickSearch={() => setQuickSearchOpen(false)}
                 >

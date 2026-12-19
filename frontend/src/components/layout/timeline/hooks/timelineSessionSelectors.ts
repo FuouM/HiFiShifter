@@ -46,8 +46,10 @@ import {
 } from "../../../../features/session/selectors/editorPrefs";
 import { selectCustomScalePresets } from "../../../../features/session/selectors/presets";
 import {
+    selectClipSelectionIds,
     selectMultiSelectedClipIds,
     selectMultiSelectionIntentional,
+    selectPrimaryClipId,
     selectSelectedClipId,
     selectSelectedTrackId,
 } from "../../../../features/session/selectors/selection";
@@ -130,6 +132,8 @@ export const selectTimelineKernelViewSession = createFieldBundleSelector({
     timelineSnap: selectTimelineSnap,
     tempoMap: selectTempoMap,
     playheadZoomEnabled: selectPlayheadZoomEnabled,
+    selectedClipIds: selectClipSelectionIds,
+    primaryClipId: selectPrimaryClipId,
     selectedClipId: selectSelectedClipId,
     multiSelectedClipIds: selectMultiSelectedClipIds,
 });

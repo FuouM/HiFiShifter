@@ -6,8 +6,9 @@
 import React from "react";
 import { isEffectParamGated, SEPARATION_PARAM_ID } from "../../../../features/pitch/separationGate";
 import { setEditParam } from "../../../../features/session/slices/paramEditorPrefsSlice";
-import { BreathAirIcon, ParamGroupButton, ParamToolbarPill, ToolbarSlot } from "./toolbarParts";
-import { gatedPillHideAt } from "../toolbarOverflow";
+import { ToolbarSlot } from "../../shared/ToolbarSlot";
+import { BreathAirIcon, ParamGroupButton, ParamToolbarPill } from "./toolbarParts";
+import { gatedPillHideAt } from "../../shared/toolbarOverflow";
 import type { PianoRollToolbarModel } from "./usePianoRollPanelModel";
 
 /** 本文件用到的模型字段（AST 扫描得出）；`Pick<>` 保证它不会悄悄变宽。 */

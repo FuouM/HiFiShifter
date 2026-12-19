@@ -22,3 +22,8 @@ export const selectClipSelection = createFieldBundleSelector({
     selectedClipId: selectSelectedClipId,
     multiSelectedClipIds: selectMultiSelectedClipIds,
 });
+
+/** The clip selection snapshot (`ids` + `primaryId` + `intentional`), the single source of truth. */
+export const selectClipSelectionSnapshot = (state: SessionRoot) => state.selection.clipSelection;
+export const selectClipSelectionIds = (state: SessionRoot) => state.selection.clipSelection.ids;
+export const selectPrimaryClipId = (state: SessionRoot) => state.selection.clipSelection.primaryId;

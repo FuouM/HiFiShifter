@@ -137,6 +137,7 @@ export function gridSignature(
     if (spec == null || view === null) return "";
     return gridGeometrySignature({
         kind: spec.kind,
+        axisDirection: spec.axisDirection,
         view,
         absMin: spec.absMin,
         absMax: spec.absMax,
@@ -208,6 +209,7 @@ export function keyboardSignature(
         paramName: spec.paramName,
         axisUnit: spec.axisUnit,
         axisDirection: spec.axisDirection,
+        fontFamily: spec.fontFamily,
         view,
         absMin: spec.absMin,
         absMax: spec.absMax,

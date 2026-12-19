@@ -4,6 +4,8 @@
  * Design notes: docs/frontend/features/session/clipGeometryTypes.md
  */
 
+import type { MidiPitchSourceState } from "../midiEditor/pitchSource";
+
 /** 源域音符/音节片段（参数块投影与 GAME 基线共用）。 */
 export interface ClipSourceNoteSpan {
     readonly startSec: number;
@@ -47,6 +49,10 @@ export interface ClipSourceTake {
     readonly syllableAnalysisWindowSec?: [number, number];
     readonly gameBlockBaseline?: ClipSourceGameBaseline;
     readonly midiNoteData?: Array<ClipSourceMidiNote>;
+    readonly midiTakeNoteData?: Array<ClipSourceMidiNote>;
+    readonly midiTakeLengthSec?: number | null;
+    readonly midiContentKind?: "midi_take" | "pitch_reference";
+    readonly midiPitchSource?: MidiPitchSourceState | null;
 }
 
 /**
@@ -120,6 +126,10 @@ export interface ClipSourceGeometry {
     readonly syllableAnalysisWindowSec?: [number, number];
     readonly gameBlockBaseline?: ClipSourceGameBaseline;
     readonly midiNoteData?: Array<ClipSourceMidiNote>;
+    readonly midiTakeNoteData?: Array<ClipSourceMidiNote>;
+    readonly midiTakeLengthSec?: number | null;
+    readonly midiContentKind?: "midi_take" | "pitch_reference";
+    readonly midiPitchSource?: MidiPitchSourceState | null;
 }
 
 function cloneSpans(
@@ -199,6 +209,7 @@ export function toClipSourceGeometry(clip: ClipSourceGeometry): ClipSourceGeomet
             syllableAnalysisWindowSec: cloneWindow(take.syllableAnalysisWindowSec),
             gameBlockBaseline: cloneGameBaseline(take.gameBlockBaseline),
             midiNoteData: cloneMidiNotes(take.midiNoteData),
+            midiTakeNoteData: cloneMidiNotes(take.midiTakeNoteData),
         })),
         syllableSpansSec: cloneSpans(clip.syllableSpansSec),
         syllableNotes: cloneNumbers(clip.syllableNotes),
@@ -206,5 +217,9 @@ export function toClipSourceGeometry(clip: ClipSourceGeometry): ClipSourceGeomet
         syllableAnalysisWindowSec: cloneWindow(clip.syllableAnalysisWindowSec),
         gameBlockBaseline: cloneGameBaseline(clip.gameBlockBaseline),
         midiNoteData: cloneMidiNotes(clip.midiNoteData),
+        midiTakeNoteData: cloneMidiNotes(clip.midiTakeNoteData),
+        midiTakeLengthSec: clip.midiTakeLengthSec ?? null,
+        midiContentKind: clip.midiContentKind,
+        midiPitchSource: clip.midiPitchSource,
     };
 }

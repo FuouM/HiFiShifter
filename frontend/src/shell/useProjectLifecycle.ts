@@ -6,7 +6,6 @@
  */
 import { useCallback, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { useAppDispatch, useAppSelector } from "../app/hooks";
-import { store } from "../app/store";
 import type {
     AppDialogsProps,
     ProjectVersionDialogState,
@@ -16,7 +15,6 @@ import type {
     ExternalFileActionKind,
     ImportMidiRequestDetail,
 } from "../features/session/projectOpenEvents";
-import { saveProjectAsWithLastFormat } from "../features/session/saveProjectCommands";
 import { importAudioFromPath } from "../features/session/thunks/importThunks";
 import {
     importProjectFromPath,
@@ -76,7 +74,6 @@ export interface ProjectLifecycle {
 export function useProjectLifecycle({ onImportMidi }: ProjectLifecycleOptions): ProjectLifecycle {
     const dispatch = useAppDispatch();
     const projectDirty = useAppSelector((state) => selectProject(state).dirty);
-    const projectPath = useAppSelector((state) => selectProject(state).path);
     const saveVersionConflictDialog = useAppSelector(selectSaveVersionConflictDialog);
 
     const [unsavedDialog, setUnsavedDialog] = useState<UnsavedDialogState>({
@@ -158,11 +155,7 @@ export function useProjectLifecycle({ onImportMidi }: ProjectLifecycleOptions): 
     const saveUnsavedAndContinue = useCallback(() => {
         void (async () => {
             try {
-                const result = (await (
-                    projectPath
-                        ? dispatch(saveProjectRemote())
-                        : saveProjectAsWithLastFormat(dispatch, store.getState)
-                ).unwrap()) as {
+                const result = (await dispatch(saveProjectRemote()).unwrap()) as {
                     canceled?: boolean;
                     versionConflict?: boolean;
                 };
@@ -174,7 +167,7 @@ export function useProjectLifecycle({ onImportMidi }: ProjectLifecycleOptions): 
                 // Keep the dialog open so the user can retry or cancel.
             }
         })();
-    }, [dispatch, executePendingUnsavedAction, projectPath]);
+    }, [dispatch, executePendingUnsavedAction]);
 
     const showProjectVersionConfirmationIfNeeded = useCallback((result: unknown) => {
         const payload = result as

@@ -21,23 +21,29 @@ const SRC = join(root, "src");
 const NEW_FILE_LIMIT = 1200;
 
 /**
- * Files over NEW_FILE_LIMIT and their line counts after the Phase 2-6 refactor.
+ * Files over NEW_FILE_LIMIT and their line counts after the December 2026 upstream merge.
  * (At the fork baseline 3aeefb13 the largest was timelineKernelHost.ts at 6,512.)
  */
 const LIMITS: Record<string, number> = {
-    "src/components/layout/vibratoDialog/useVibratoDialogModel.tsx": 1447,
-    "src/components/layout/notebook/NotebookPanel.tsx": 1396,
-    "src/ui/Menu.tsx": 1368,
-    "src/utils/waveformMipmapStore.ts": 1361,
-    "src/components/layout/timeline/hooks/useTimelineKernelTrim.ts": 1347,
-    "src/components/layout/timeline/hooks/useTimelineState.ts": 1318,
-    "src/services/invoke.ts": 1308,
-    "src/components/layout/pianoRoll/render.ts": 1289,
-    "src/components/layout/timeline/kernel/TimelineKernelView.tsx": 1277,
-    "src/components/layout/pianoRoll/usePianoRollData.ts": 1277,
-    "src/features/dock/dockSlice.ts": 1261,
-    "src/components/layout/timeline/hooks/useTimelineClipActions.ts": 1216,
-    "src/components/layout/MidiTrackSelectDialog.tsx": 1210,
+    "src/dev/mockBackend.ts": 2533,
+    "src/components/layout/pianoRoll/usePianoRollData.ts": 1608,
+    "src/components/layout/timeline/runtime/timelineCanvasModel.ts": 1546,
+    "src/services/invoke.ts": 1490,
+    "src/components/layout/vibratoDialog/useVibratoDialogModel.tsx": 1480,
+    "src/ui/Menu.tsx": 1432,
+    "src/components/layout/notebook/NotebookPanel.tsx": 1395,
+    "src/utils/waveformMipmapStore.ts": 1390,
+    "src/components/layout/timeline/hooks/useTimelineKernelTrim.ts": 1345,
+    "src/features/keybindings/defaultKeybindings.ts": 1330,
+    "src/components/layout/timeline/kernel/TimelineKernelView.tsx": 1301,
+    "src/components/layout/TimelinePanel.tsx": 1298,
+    "src/features/dock/dockSlice.ts": 1294,
+    "src/components/layout/pianoRoll/render.ts": 1293,
+    "src/components/layout/timeline/hooks/useTimelineState.ts": 1289,
+    "src/components/layout/timeline/hooks/useTimelineClipActions.ts": 1285,
+    "src/components/layout/pianoRoll/panel/editOperations.ts": 1235,
+    "src/components/layout/timeline/hooks/useTimelineKernelSeekDrag.ts": 1211,
+    "src/features/dock/dockSchema.ts": 1211,
 };
 
 const EXEMPT_DIRS = ["src/i18n/"];

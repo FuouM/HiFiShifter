@@ -134,7 +134,7 @@ export function createInputOps(h: TimelineHostContext): InputOps {
      * @returns 无返回值。
      */
     function updateHoverCursor(event: PointerEvent): void {
-        if (state.gesture.kind !== "none" || state.panPointerId !== null) {
+        if (state.gesture.kind !== "none" || state.middlePanDispose !== null) {
             // 手势期间的移动不进悬停链；顺手清空指针签名，让手势结束后的第一次
             // 移动必然重算（手势已改变场景，旧签名对应的悬停结果是过期的）。
             // 内容签名同理失效：手势期间发布的浮标是**拖动变体**（增益 / 吸附偏移 /
@@ -366,7 +366,7 @@ export function createInputOps(h: TimelineHostContext): InputOps {
         // 多选集合里已有多个 clip 时保留整套选择，否则把右键的那个设为选中。
         // 不这么做的话菜单里"删除 / 编组 / 复制"的作用对象会与用户的右键目标不一致
         // ——右键的直觉就是"我要操作这个东西"。
-        if (hit.kind === "clip" && data().multiSelectedClipIds.length <= 1) {
+        if (hit.kind === "clip" && data().selectedClipIds.length <= 1) {
             interactions?.onSelectClip?.(hit.clip.id, false, false, clientX);
         }
         // 淡变包络 / 交叉点抓手右键 → **淡变专属菜单**（曲率、形状、长度、重置…），
@@ -416,8 +416,7 @@ export function createInputOps(h: TimelineHostContext): InputOps {
 
     /** 指针离开轨道区：清掉自定义光标与所有悬停态。 */
     function onPointerLeave(): void {
-        if (state.gesture.kind === "none" && state.panPointerId === null)
-            container.style.cursor = "";
+        if (state.gesture.kind === "none") container.style.cursor = "";
         // 指针离开轨道区：淡变浮标必须收起，否则它会因为没有后续 move 事件而
         // 永久停在画面上。
         if (state.lastFadeHoverKey !== "") {
@@ -465,10 +464,11 @@ export function createInputOps(h: TimelineHostContext): InputOps {
         // 重新聚焦后无按键的悬停移动会继续滚动画布。
         h.endThumbDrag();
         // 中键平移也必须收尾：window 失焦后 pointerup 不会派发到本窗口，
-        // 悬挂的 panPointerId 会在重新聚焦后让"悬停移动"继续平移（没有按键
+        // 悬挂的中键平移会在重新聚焦后继续吃 move（没有按键
         // 却在滚动），grabbing 光标 / 禁选中也会一直挂着 —— 与其他手势统一
-        // 走失焦收尾（endPan 自身有空值守卫，无平移时是空操作）。
-        h.endPan();
+        // 走失焦收尾（dispose 自身幂等，无平移时是空操作）。
+        state.middlePanDispose?.();
+        state.middlePanDispose = null;
         h.finalizeActiveGesture(
             {
                 clientX: 0,

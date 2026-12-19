@@ -156,8 +156,13 @@ pub mod time_stretch;
 pub mod audio_utils;
 pub mod encode;
 pub mod media;
+pub mod midi_clipboard;
+pub mod midi_edit;
+pub mod midi_event_table;
 pub mod midi_export;
 pub mod midi_import;
+pub mod midi_preview;
+pub mod midi_take;
 
 // ── 渲染与缓存 ──────────────────────────────────────────────────────────────
 pub mod mixdown;
@@ -175,6 +180,9 @@ pub mod growl;
 pub mod hnsep_chunk;
 pub mod hnsep_dsp;
 #[cfg(feature = "onnx")]
+pub mod hnsep_resources;
+#[cfg(not(feature = "onnx"))]
+#[path = "hnsep_resources_stub.rs"]
 pub mod hnsep_resources;
 pub mod host_pcm_cache;
 pub mod rd_tension;

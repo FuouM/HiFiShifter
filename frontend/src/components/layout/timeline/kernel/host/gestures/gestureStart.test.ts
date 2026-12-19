@@ -130,6 +130,7 @@ describe("pending press upgrades", () => {
             additive: true,
             active: false,
             lastClipIds: [],
+            mode: "normal",
             toParamSelection: false,
         });
     });

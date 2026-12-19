@@ -32,6 +32,9 @@ const ExportAudioDialog = lazy(() =>
 const RenderCacheDialog = lazy(() =>
     import("../RenderCacheDialog").then((module) => ({ default: module.RenderCacheDialog })),
 );
+const McpDialog = lazy(() =>
+    import("../McpDialog").then((module) => ({ default: module.McpDialog })),
+);
 const VibratoDialog = lazy(() =>
     import("../VibratoDialog").then((module) => ({ default: module.VibratoDialog })),
 );
@@ -63,6 +66,11 @@ export function MenuBarDialogs({
             {isOpen("keybindings") ? (
                 <Suspense fallback={null}>
                     <KeybindingsDialog {...dialogProps("keybindings")} />
+                </Suspense>
+            ) : null}
+            {isOpen("mcp") ? (
+                <Suspense fallback={null}>
+                    <McpDialog {...dialogProps("mcp")} />
                 </Suspense>
             ) : null}
 

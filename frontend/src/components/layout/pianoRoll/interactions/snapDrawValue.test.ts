@@ -9,6 +9,7 @@ const base: DrawValueSnapOptions = {
     projectScale: undefined,
     scaleAtSec: undefined,
     pitchSnapToleranceCents: 0,
+    midiSnapPitchAtSec: undefined,
     editParam: "pitch",
     paramView: null,
 };

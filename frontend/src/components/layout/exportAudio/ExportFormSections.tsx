@@ -67,7 +67,7 @@ export function EncoderParamsSection({
     const { tf } = useI18n();
     return (
         <>
-            <Flex align="center" gap="2">
+            <Flex align="center" gap="2" wrap="wrap">
                 <AppButton size="sm" onClick={() => setEncoderOpen((prev) => !prev)}>
                     {encoderOpen ? "▾" : "▸"} {tf("export_dialog_encoder_params")}
                 </AppButton>
@@ -159,8 +159,8 @@ export function EncoderParamsSection({
 
                     {format === "flac" && (
                         <>
-                            <Flex align="center" gap="2">
-                                <span className="hs-type-label shrink-0" style={{ minWidth: 132 }}>
+                            <Flex align="center" gap="2" wrap="wrap">
+                                <span className="hs-type-label shrink-0">
                                     {tf("export_dialog_flac_level")}
                                 </span>
                                 <AppSlider
@@ -256,10 +256,8 @@ export function ProjectOutputSection({
     const { tf } = useI18n();
     return (
         <>
-            <Flex align="center" gap="2">
-                <span className="hs-type-label shrink-0" style={{ minWidth: 132 }}>
-                    {tf("export_dialog_output_dir")}
-                </span>
+            <Flex align="center" gap="2" wrap="wrap">
+                <span className="hs-type-label shrink-0">{tf("export_dialog_output_dir")}</span>
                 <TextField.Root
                     size="2"
                     value={projectOutputDir}
@@ -355,10 +353,8 @@ export function SeparatedOutputSection({
     const { tf } = useI18n();
     return (
         <>
-            <Flex align="center" gap="2">
-                <span className="hs-type-label shrink-0" style={{ minWidth: 132 }}>
-                    {tf("export_dialog_output_dir")}
-                </span>
+            <Flex align="center" gap="2" wrap="wrap">
+                <span className="hs-type-label shrink-0">{tf("export_dialog_output_dir")}</span>
                 <TextField.Root
                     size="2"
                     value={separatedOutputDir}

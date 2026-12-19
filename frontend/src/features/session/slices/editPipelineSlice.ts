@@ -5,7 +5,7 @@ import { registerEditPipelineCases } from "./editPipelineCases";
 import type { HistoryRecordSummary } from "../../../types/api";
 import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
 import { isPluginMode } from "../../../services/hostCapabilities";
-import { beginGestureReducer } from "../sessionSlice/gestureReducers";
+import { abortGestureReducer, beginGestureReducer } from "../sessionSlice/gestureReducers";
 import { applyHistoryDepths } from "../sessionSlice/history";
 
 export interface EditPipelineState {
@@ -13,6 +13,13 @@ export interface EditPipelineState {
     // - Not included in undo/redo snapshots.
     // - Should be bumped on any timeline/undo/redo operation that may affect param rendering.
     paramsEpoch: number;
+    /**
+     * 上一次看到的时间线载荷里的参数模型版本（缺省 = 旧后端 / 还没收到过）。
+     *
+     * 用来区分「参数真的变了」与「只是一次与参数无关的时间线刷新」；后者不再
+     * 推进 paramsEpoch，参数编辑器因此不会为没变的窗口反复取数。
+     */
+    lastParamsRevision?: number;
 
     /**
      * 交互锁计数器：当用户正在进行连续操作（拖动、滑动等）时 > 0。
@@ -40,6 +47,17 @@ export interface EditPipelineState {
 
     /** 重做栈深度镜像。0 = 无可重做。 */
     historyRedoDepth: number;
+
+    /**
+     * 历史跳转版本号：每次 undo / redo / 操作记录跳转成功后 +1。
+     *
+     * 【为什么需要它】MIDI 编辑器此前只订阅 `clip.midiTakeContentHash`，而宿主
+     * undo 的载荷是时间线快照 —— 它**不保证**推进 MIDI take 的 hash（尤其宿主 MIDI
+     * take 要等下一次清单枚举才更新）。于是“撤销之后画布继续画旧音符，直到用户
+     * 再点一下”。版本号是一个**无条件**的重读信号：不看 hash，只看“发生过一次
+     * 历史跳转”。
+     */
+    historyRevision: number;
 
     /**
      * 「操作记录」条目（后端权威：`history_state` 事件同步）。
@@ -79,6 +97,19 @@ export interface EditPipelineState {
     _deferredSnapshot: DeferredSnapshot | null;
 
     /**
+     * 当前手势会话开启的墙钟时刻（ms）；0 = 没有会话。
+     *
+     * 【为什么它必须进 store】会话深度只能靠一次**成功执行完**的 reducer 递减。
+     * 任何一次抛异常都会把深度永久留在 1，而"永远为 1"= 所有后端快照被无限推迟、
+     * 时间轴冻死。有了这个时间戳，下一份载荷到达时就能判定"这个会话已经死了"
+     * 并强制收尾（见 `expireStaleGesture`）。
+     */
+    _gestureOpenedAtMs: number;
+
+    /** 上一次手势会话是被谁中止的（`null` = 正常结束 / 从未中止）。诊断用。 */
+    _gestureAbortReason: string | null;
+
+    /**
      * 最近一次**编辑类**请求的 requestId（setClipState / bulk / move 族）。
      * 编辑 thunk 的 fulfilled 会 force-apply 后端全量快照；多选批量等场景
      * 若旧请求的响应迟到（或后端返回中间状态），会覆盖更新的乐观状态、
@@ -98,12 +129,15 @@ const initialEditPipelineState: EditPipelineState = {
     _latestHistoryOpRequestId: null,
     historyUndoDepth: 0,
     historyRedoDepth: 0,
+    historyRevision: 0,
     historyRecords: [],
     timelineRevision: -1,
     _gestureDepth: 0,
     _gestureKind: null,
     _gestureBaseRevision: -1,
     _deferredSnapshot: null,
+    _gestureOpenedAtMs: 0,
+    _gestureAbortReason: null,
     _latestEditRequestId: null,
 };
 
@@ -128,6 +162,15 @@ const editPipelineSlice = createSlice({
          * 从而让 `applyTimelineState` 在笔画期间不落地任何后端快照。
          */
         beginGesture: beginGestureReducer,
+        /**
+         * 显式中止一次手势会话（窗口失焦 / 页面隐藏 / `pointercancel`）。
+         *
+         * 【为什么需要它】会话深度只能靠一次成功执行完的 reducer 递减。指针事件
+         * 丢了（切窗口、被系统打断、触摸被浏览器接管）时，收尾的 reducer 永远不会
+         * 被派发，深度就永久停在 1 —— 之后所有后端快照被无限推迟，时间轴冻死。
+         * 中止是一条不依赖指针事件的收尾通道。
+         */
+        abortGesture: abortGestureReducer,
         /**
          * 同步「操作记录」与撤销/重做可用性（`history_state` 后端事件 /
          * 挂载时的 get_history_state）。深度为 0 时对应的菜单项置灰、
@@ -161,7 +204,7 @@ const editPipelineSlice = createSlice({
     extraReducers: (builder) => registerEditPipelineCases(builder),
 });
 
-export const { beginInteraction, beginGesture, setHistoryState, bumpParamsEpoch } =
+export const { beginInteraction, beginGesture, abortGesture, setHistoryState, bumpParamsEpoch } =
     editPipelineSlice.actions;
 
 export default editPipelineSlice.reducer;

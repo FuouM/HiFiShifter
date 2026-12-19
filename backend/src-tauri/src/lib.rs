@@ -62,6 +62,8 @@ mod renderer_cross_checks;
 // app 层的事件出口：把 Tauri 的 `AppHandle` 包成内核认识的 `EventSink`，
 // 并给 app 层自己留一个 `AppHandle` 出口。内核模块不再直接引用 `tauri::`。
 mod app_events;
+// 进程级诊断：主线程心跳 / 当前命令 / 挂起落盘。见 diagnostics/main_thread_beat.rs。
+mod diagnostics;
 pub mod logging;
 mod zip_util;
 // Linux 桌面会话的启动前准备（逃生开关 / 会话诊断 / EGL 预检），
@@ -77,6 +79,24 @@ mod launch_args;
 mod link_bridge;
 #[cfg(target_os = "macos")]
 mod macos_menu;
+mod mcp;
+
+/// CLI entrypoint for `HiFiShifter --mcp-stdio [--mcp-url=<url>] [--mcp-project=<path_or_name>]`.
+pub fn run_mcp_stdio_cli(args: &[String]) -> Result<(), String> {
+    let explicit_url = args
+        .iter()
+        .find_map(|a| a.strip_prefix("--mcp-url="))
+        .map(str::trim);
+    let project_filter = args
+        .iter()
+        .find_map(|a| a.strip_prefix("--mcp-project="))
+        .map(str::trim);
+    let dir = hifishifter_kernel::app_paths::local_data_dir()
+        .map(|root| root.join("mcp").join("instances"));
+    let endpoint =
+        hifishifter_mcp::discovery::resolve_endpoint(dir.as_deref(), explicit_url, project_filter);
+    hifishifter_mcp::stdio::run_blocking_stdio_bridge(&endpoint)
+}
 /// 平台收敛层：形态 / 能力 / 平台门面。**全仓唯一允许出现 `cfg(target_os)` 的地方**
 /// （见模块文档与 `scripts/checks/check-platform-boundary.py`）。
 pub mod platform;
@@ -97,9 +117,9 @@ pub use hifishifter_kernel::fade_curves;
 pub(crate) use hifishifter_kernel::{
     audio_utils, channel_decision, channel_mode, channel_policy, clip_rendering_state, config,
     dml_adapters, encode, formant_cache, gain, gpu_info, hnsep_chunk, hnsep_resources, media,
-    midi_import, mixdown, models, note_blocks, notebook_assets, pitch_analysis, pitch_clip,
-    pitch_editing, project, render_cache, render_key, renderer, seam, stereo_detect,
-    synth_clip_cache, temp_manager,
+    midi_edit, midi_export, midi_import, midi_take, mixdown, models, note_blocks, notebook_assets,
+    pitch_analysis, pitch_clip, pitch_editing, project, render_cache, render_key, renderer, seam,
+    stereo_detect, synth_clip_cache, temp_manager,
 };
 
 // 这几个的可见性跟着自己的 feature / target 走，不能放进上面那个统一的 `use`。
@@ -393,6 +413,7 @@ pub fn run() {
     builder
         .manage(state::AppState::default())
         .manage(link_bridge::LinkBridge::default())
+        .manage(mcp::McpControl::default())
         .plugin(tauri_plugin_opener::init())
         /*
          * 原生桥（Android：系统文件选择器 / 安全区 / 系统栏）。
@@ -451,6 +472,11 @@ pub fn run() {
             }
             // 内核找宿主的出口（后台渲染开关 / 请求）。必须在任何内核 worker 启动前装配。
             let _ = app_events::install_host_callbacks();
+
+            // 主线程心跳：后台线程每 250 ms 往事件循环投递一次「我还在」，投递了却
+            // 不执行 = 主线程被占住。这是"崩溃现场没有任何栈"时唯一能回答
+            // 「主线程当时在跑哪条命令」的机制（见 diagnostics/main_thread_beat.rs）。
+            diagnostics::main_thread_beat::install(app.handle());
 
             // 平台收敛层的一次性准备：音频会话、窗口形态、进程级内存预算。
             platform::init(app.handle());
@@ -709,6 +735,8 @@ pub fn run() {
                 }
             });
 
+            mcp::maybe_start_from_args(app.handle(), std::env::args());
+
             Ok(())
         })
         // 在窗口事件中监听 CloseRequested，保存窗口状态到配置目录
@@ -786,6 +814,7 @@ pub fn run() {
             commands::pitch_progress_commands::get_clip_pitch_data,
             commands::formant_commands::analyze_clip_formants,
             commands::syllable_commands::get_clip_syllable_spans,
+            commands::syllable_commands::cancel_clip_syllable_analysis,
             commands::syllable_commands::analyze_clip_syllables,
             commands::syllable_commands::get_param_block_view,
             commands::syllable_commands::set_param_block_edits,
@@ -800,6 +829,8 @@ pub fn run() {
             commands::project_commands::close_window,
             commands::core_commands::undo_timeline,
             commands::core_commands::redo_timeline,
+            commands::core_commands::history_step,
+            commands::core_commands::history_seek,
             commands::core_commands::begin_undo_group,
             commands::core_commands::end_undo_group,
             commands::core_commands::get_history_state,
@@ -858,6 +889,10 @@ pub fn run() {
             commands::waveform_commands::get_waveform_mipmap_binary,
             commands::waveform_commands::preload_waveform_mipmap,
             commands::waveform_commands::batch_get_waveform_mipmap,
+            commands::voicebank_commands::voicebank_scan,
+            commands::voicebank_commands::voicebank_save,
+            commands::voicebank_commands::voicebank_audio,
+            commands::voicebank_commands::voicebank_import,
             commands::timeline_commands::import_audio_item,
             commands::timeline_commands::import_audio_bytes,
             commands::timeline_commands::add_track,
@@ -985,6 +1020,22 @@ pub fn run() {
             commands::midi_commands::read_midi_clipboard_to_memory,
             commands::midi_commands::import_midi_to_pitch,
             commands::midi_commands::import_midi_as_clip,
+            commands::midi_commands::import_midi_as_take,
+            commands::midi_commands::get_midi_take,
+            commands::midi_commands::edit_midi_take,
+            commands::midi_commands::create_midi_clip,
+            commands::midi_commands::replace_midi_take,
+            commands::midi_commands::split_midi_clip_tracks,
+            commands::midi_commands::export_midi_take,
+        commands::midi_commands::copy_midi_take,
+        commands::midi_commands::copy_midi_notes,
+        commands::midi_commands::paste_midi_notes,
+            commands::midi_commands::set_midi_pitch_source,
+            commands::midi_commands::attach_midi_pitch_source,
+            commands::midi_commands::set_midi_preview,
+            commands::midi_commands::bake_midi_pitch_source,
+            commands::midi_commands::read_midi_file_notes,
+            commands::midi_commands::read_midi_file_summary,
             commands::midi_commands::replace_midi_clip_data,
             commands::dialogs_commands::pick_midi_output_path,
     commands::dialogs_commands::save_output_to_location,
@@ -1000,11 +1051,17 @@ pub fn run() {
             commands::surface_commands::get_surface_profile,
     commands::surface_commands::set_system_bars,
     commands::surface_commands::get_surface_insets,
+            commands::get_mcp_status,
+            commands::set_mcp_enabled,
+            commands::get_mcp_view,
+            commands::acknowledge_mcp_view,
+            commands::reply_mcp_view,
         ])
         .build(context)
         .expect("error while building tauri application")
         .run(|app_handle, event| match event {
             tauri::RunEvent::Exit => {
+                app_handle.state::<mcp::McpControl>().stop();
                 // 会话尾：正常退出也要留一行，才能与"日志被截断"区分开。
                 crate::logging::write_session_footer("shutdown");
                 // 退出前把渲染缓存的待写队列（`onExit` / `manual` 模式以及在途

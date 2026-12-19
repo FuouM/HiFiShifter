@@ -3,6 +3,7 @@
  * Callers no longer need Radix's variant vocabulary, so one-off exceptions cannot be written.
  * Design notes: docs/frontend/ui/Button.md
  */
+import { MenuCaret } from "./MenuCaret";
 import {
     cloneElement,
     isValidElement,
@@ -287,6 +288,9 @@ export function AppIconButton({
             aria-label={tooltip}
             aria-pressed={active || undefined}
             data-variant={active ? "solid" : surface}
+            // Not a styling hook: the declared emphasis is a readable fact, so a render
+            // assertion can catch a button in a row that fell back to neutral.
+            data-emphasis={emphasis}
             className={cx(
                 "win-button",
                 "ds-btn-icon",
@@ -301,15 +305,7 @@ export function AppIconButton({
                 // 图标居中，三角贴在右下角（落在按钮自身的留白里，不改变图标本体的包围盒）。
                 <span className="app-icon-button__caret-host">
                     {withIconSize(icon, size)}
-                    <span
-                        data-hs-menu-caret="1"
-                        aria-hidden="true"
-                        className="app-icon-button__caret"
-                    >
-                        <svg width="6" height="6" viewBox="0 0 6 6" fill="none">
-                            <path d="M0 6L6 0V6Z" fill="currentColor" />
-                        </svg>
-                    </span>
+                    <MenuCaret />
                 </span>
             ) : (
                 withIconSize(icon, size)

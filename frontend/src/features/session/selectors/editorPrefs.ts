@@ -43,6 +43,7 @@ export const selectSplitTransitionOverlapCrossfade = (state: SessionRoot) =>
     state.timelinePrefs.splitTransitionOverlapCrossfade;
 export const selectSnapEnabled = (state: SessionRoot) => state.timelinePrefs.snapEnabled;
 export const selectTimelineSnap = (state: SessionRoot) => state.timelinePrefs.timelineSnap;
+export const selectMidiEditorSettings = (state: SessionRoot) => state.timelinePrefs.midiEditor;
 export const selectTempoMapVisible = (state: SessionRoot) => state.timelinePrefs.tempoMapVisible;
 export const selectPitchSnapEnabled = (state: SessionRoot) =>
     state.paramEditorPrefs.pitchSnapEnabled;

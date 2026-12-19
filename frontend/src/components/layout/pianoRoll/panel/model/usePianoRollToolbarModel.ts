@@ -93,17 +93,11 @@ export function usePianoRollToolbarModel(
     const { alwaysShowParamBlocks, pitchSnapOpen, setPitchSnapOpen, toggleAlwaysShowParamBlocks } =
         blockState;
 
-    // 工具图标是纯 JSX 常量（只依赖当前工具），见 `toolIcons.tsx`。
+    // 工具图标来自 `toolIcons.tsx` 的注册表（只依赖当前工具）。
+    // 菜单里的三枚 / 两枚固定图标由各自的菜单组件直接取注册表 —— 它们不随
+    // 当前工具变化，绕一层模型只会多一次"模型里有没有这一项"的维护成本。
     // Memoized so the toolbar group object stays stable while the tool does not change.
-    const {
-        vibratoToolIcon,
-        lineToolIcon,
-        pitchSnapSemitoneIcon,
-        pitchSnapScaleIcon,
-        currentDrawToolIcon,
-        currentSelectToolIcon,
-        paramBlockToolIcon,
-    } = useMemo(
+    const { currentDrawToolIcon, currentSelectToolIcon } = useMemo(
         () => buildToolIcons(currentDrawTool, s.selectToolMode),
         [currentDrawTool, s.selectToolMode],
     );
@@ -141,7 +135,6 @@ export function usePianoRollToolbarModel(
             getStaticOptionLabel,
             handleOpenMidiDialog,
             handleStaticParamChange,
-            lineToolIcon,
             lineToolKb,
             openVibratoDialog,
             orderedProcessorParams,
@@ -156,8 +149,6 @@ export function usePianoRollToolbarModel(
             pitchSnapMenuOpen,
             pitchSnapMenuRef,
             pitchSnapOpen,
-            pitchSnapScaleIcon,
-            pitchSnapSemitoneIcon,
             presetFlyoutMaxHeight,
             processorParamsRef,
             processorStaticParams,
@@ -173,7 +164,6 @@ export function usePianoRollToolbarModel(
             setDrawToolMenuOpen,
             setHoveredReferenceRootTrackId,
             setPitchSnapMenuOpen,
-            paramBlockToolIcon,
             alwaysShowParamBlocks,
             selectToolButtonTitle,
             selectToolKb,
@@ -191,7 +181,6 @@ export function usePianoRollToolbarModel(
             toolbarRowRef,
             toolbarTier,
             updateVisibleReferenceRootTrackIds,
-            vibratoToolIcon,
             vibratoToolKb,
             visibleReferenceRootTrackIds,
         }),
@@ -227,11 +216,9 @@ export function usePianoRollToolbarModel(
             getStaticOptionLabel,
             handleOpenMidiDialog,
             handleStaticParamChange,
-            lineToolIcon,
             lineToolKb,
             openVibratoDialog,
             orderedProcessorParams,
-            paramBlockToolIcon,
             pitchAlgoOptions,
             pitchBridgeScopes,
             pitchEnabled,
@@ -243,8 +230,6 @@ export function usePianoRollToolbarModel(
             pitchSnapMenuOpen,
             pitchSnapMenuRef,
             pitchSnapOpen,
-            pitchSnapScaleIcon,
-            pitchSnapSemitoneIcon,
             presetFlyoutMaxHeight,
             processorParamsRef,
             processorStaticParams,
@@ -276,7 +261,6 @@ export function usePianoRollToolbarModel(
             toolbarRowRef,
             toolbarTier,
             updateVisibleReferenceRootTrackIds,
-            vibratoToolIcon,
             vibratoToolKb,
             visibleReferenceRootTrackIds,
         ],

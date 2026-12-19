@@ -116,12 +116,12 @@ export function createTimelineKernelHost(args: TimelineKernelHostArgs): Timeline
     // 用 DOM 而不是 canvas 绘制：虚线框是瞬态 chrome，DOM 的 border-dashed 与主题
     // 变量天然一致；它只在拖拽期间可见，且位置每帧只写 4 个属性。
     const boxSelectEl = document.createElement("div");
-    boxSelectEl.style.position = "absolute";
-    boxSelectEl.style.pointerEvents = "none";
+    boxSelectEl.className = "hs-marquee-box";
     boxSelectEl.style.display = "none";
-    boxSelectEl.style.zIndex = "15";
-    boxSelectEl.style.border = "1px dashed var(--qt-highlight, #3b82f6)";
-    boxSelectEl.style.backgroundColor = "rgba(59, 130, 246, 0.12)";
+    boxSelectEl.dataset.mode = "normal";
+    const boxSelectBadge = document.createElement("div");
+    boxSelectBadge.className = "hs-marquee-box__badge";
+    boxSelectEl.appendChild(boxSelectBadge);
     container.appendChild(boxSelectEl);
 
     // ── 淡变浮标：把内核容器本身注册为 AppTooltip 的载体 ──────────────
@@ -311,6 +311,7 @@ export function createTimelineKernelHost(args: TimelineKernelHostArgs): Timeline
         detailCanvas,
         detailCtx,
         boxSelectEl,
+        boxSelectBadge,
         state,
         scroll,
         playheadWriter,
@@ -348,10 +349,10 @@ export function createTimelineKernelHost(args: TimelineKernelHostArgs): Timeline
     container.addEventListener("contextmenu", h.onContextMenu);
     container.addEventListener("pointermove", h.updateHoverCursor);
     container.addEventListener("pointerleave", h.onPointerLeave);
-    window.addEventListener("pointermove", h.onPanPointerMove);
+    // 中键平移的监听由 `beginMiddlePan` 自己安装/卸载。
     window.addEventListener("pointermove", h.onGesturePointerMove);
-    window.addEventListener("pointerup", h.endPan);
-    window.addEventListener("pointercancel", h.endPan);
+    const onWindowBlurMiddlePan = () => state.middlePanDispose?.();
+    window.addEventListener("blur", onWindowBlurMiddlePan);
     window.addEventListener("pointerup", h.onGesturePointerUp);
     window.addEventListener("pointercancel", h.onGesturePointerCancel);
     // 窗口失焦 / 页面隐藏也要中止手势（旧实现 `registerDragAbort` 的等价物）：
@@ -486,11 +487,14 @@ export function createTimelineKernelHost(args: TimelineKernelHostArgs): Timeline
         container.removeEventListener("contextmenu", h.onContextMenu);
         container.removeEventListener("pointermove", h.updateHoverCursor);
         container.removeEventListener("pointerleave", h.onPointerLeave);
+        state.marqueeModeDispose?.();
+        state.marqueeModeDispose = null;
         boxSelectEl.remove();
         window.removeEventListener("pointermove", h.onGesturePointerMove);
         window.removeEventListener("pointerup", h.onGesturePointerUp);
         window.removeEventListener("pointercancel", h.onGesturePointerCancel);
         window.removeEventListener("blur", h.onWindowBlur);
+        window.removeEventListener("blur", onWindowBlurMiddlePan);
         document.removeEventListener("visibilitychange", h.onVisibilityChange);
         hScrollbarThumb.removeEventListener("pointerdown", onHDown);
         vScrollbarThumb.removeEventListener("pointerdown", onVDown);
@@ -499,13 +503,10 @@ export function createTimelineKernelHost(args: TimelineKernelHostArgs): Timeline
         window.removeEventListener("pointermove", h.onPointerMove);
         window.removeEventListener("pointerup", h.onPointerUp);
         window.removeEventListener("pointercancel", h.onPointerUp);
-        window.removeEventListener("pointermove", h.onPanPointerMove);
-        window.removeEventListener("pointerup", h.endPan);
-        window.removeEventListener("pointercancel", h.endPan);
+        state.middlePanDispose?.();
+        state.middlePanDispose = null;
         window.removeEventListener("resize", h.onWindowResize);
         unsubscribeDpr();
-        // 平移中途卸载：光标 / 选择态是写在 body 上的全局状态，必须复原。
-        h.endPan();
         detailCanvas.remove();
         // 这两个属性写在**调用方**的容器上（见创建时的 tooltip 锚点说明），
         // 不属于内核自建的 DOM。重挂载（StrictMode / HMR / 面板重建）会复用

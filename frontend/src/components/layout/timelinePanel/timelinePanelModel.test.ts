@@ -2,33 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import { NEW_TRACK_SENTINEL } from "../timeline/constants";
 import { defaultFadeDirFor, FADE_PRESETS } from "../timeline/reaperFade";
-import { buildLoopToggleUpdates } from "./clipContextActions";
 import { cycledFadePatch } from "./fadeShapeCycle";
 import {
     buildKernelDropPreviewProp,
     buildKernelGhostProp,
     buildNewTrackDropProp,
 } from "./kernelOverlayProps";
-
-describe("buildLoopToggleUpdates", () => {
-    const clips = [
-        { id: "a", playbackRate: 2, sourceStartSec: 1, lengthSec: 3 },
-        { id: "r", reversed: true, playbackRate: 2, sourceStartSec: 1, lengthSec: 3 },
-        { id: "z", playbackRate: 0, lengthSec: 4 },
-    ];
-
-    it("re-derives the source end only when turning loop off on forward clips", () => {
-        expect(buildLoopToggleUpdates(clips, ["a", "r", "z", "missing"], false)).toEqual([
-            { clipId: "a", loopEnabled: false, sourceEndSec: 7 },
-            { clipId: "r", loopEnabled: false },
-            { clipId: "z", loopEnabled: false, sourceEndSec: 4 },
-            { clipId: "missing", loopEnabled: false },
-        ]);
-        expect(buildLoopToggleUpdates(clips, ["a"], true)).toEqual([
-            { clipId: "a", loopEnabled: true },
-        ]);
-    });
-});
 
 describe("cycledFadePatch", () => {
     it("moves one side to the next preset with its default curvature, wrapping at the end", () => {

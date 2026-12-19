@@ -11,6 +11,7 @@ import { useClipPitchDataEvents } from "./useClipPitchDataEvents";
 import { useClipSyllablesEvents } from "./useClipSyllablesEvents";
 import { useHistoryStateEvents } from "./useHistoryStateEvents";
 import { useImportReadyEvents } from "./useImportReadyEvents";
+import { useMcpProjectEvents } from "./useMcpProjectEvents";
 import { usePlaybackRenderingEvents } from "./usePlaybackRenderingEvents";
 import { useRecordingMeterEvents } from "./useRecordingMeterEvents";
 import { useRenderCacheSummaryEvents } from "./useRenderCacheSummaryEvents";
@@ -36,6 +37,8 @@ export function useBackendEvents({
     useRecordingMeterEvents();
     // 撤销/重做可用性（栈深度）镜像：菜单置灰与快捷键前置判断都读它
     useHistoryStateEvents();
+    // MCP (agent) edits and view requests; standalone app only.
+    useMcpProjectEvents();
     useStretchProgressEvents();
     useTrackMeterEvents();
     useImportReadyEvents();

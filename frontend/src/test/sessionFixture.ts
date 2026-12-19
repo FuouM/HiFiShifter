@@ -65,6 +65,7 @@ const FIXTURE_SLICES: readonly SessionSliceKey[] = [...SESSION_SLICES, "fileBrow
 const OPTIONAL_FIELD_OWNERS: Record<string, SessionSliceKey> = {
     error: "jobs",
     lastResult: "jobs",
+    lastParamsRevision: "editPipeline",
 };
 
 /** A fresh initial root state (plugin-mode aware: read at call time). */

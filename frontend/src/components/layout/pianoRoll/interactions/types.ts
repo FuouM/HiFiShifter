@@ -330,7 +330,7 @@ export interface PianoRollInteractionsArgs {
     /** 是否启用绘制时音高吸附 */
     pitchSnapEnabled?: boolean;
     /** 音高吸附方式 */
-    pitchSnapUnit?: "semitone" | "scale";
+    pitchSnapUnit?: "semitone" | "scale" | "midi_note";
     /** 音高吸附调式（支持内置与自定义） */
     projectScale?: ScaleLike;
     /**
@@ -340,6 +340,8 @@ export interface PianoRollInteractionsArgs {
     scaleAtSec?: (sec: number) => ScaleLike | undefined;
     /** 音高吸附容差（音分） */
     pitchSnapToleranceCents?: number;
+    /** MIDI 音符吸附：给定工程秒与当前值，返回吸附后的音高（null = 不吸附）。 */
+    midiSnapPitchAtSec?: (sec: number, value: number, toleranceSemitone: number) => number | null;
     /** 快捷键映射表 */
     keybindingMap?: KeybindingMap;
     /** 参数编辑操作回调 (op: selectAll, deselect, initialize, ...) */

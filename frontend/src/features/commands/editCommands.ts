@@ -4,7 +4,7 @@
  * (copy / cut / paste / select …) to the one panel that executes them.
  */
 import { webApi } from "../../services/webviewApi";
-import { pluginAllowsEditChannel, isPluginMode } from "../../services/hostCapabilities";
+import { pluginAllowsEditChannel } from "../../services/hostCapabilities";
 import { beginHoldRepeat } from "../keybindings/holdRepeat";
 import { selectMergedKeybindings } from "../keybindings/keybindingsSlice";
 import {
@@ -131,11 +131,12 @@ export const EDIT_COMMANDS: Partial<Record<ActionId, AppCommand>> = {
         // 仅用于撤到空栈后停止长按重复。
         fireWithHoldRepeat(ctx, "edit.undo", () => {
             const hasUndoableStep = selectHistoryUndoDepth(ctx.getState()) > 0;
-            void ctx.dispatch(
-                undoRemote({
-                    parametersOnly: isPluginMode() && ctx.activeSurface === "pianoRoll",
-                }),
-            );
+            // 【只有一条撤销命令】`parametersOnly` 已经删除：键盘与工具栏
+            // 现在发的是**同一条** `history_step`，"这一下该由插件撤还是宿主撤"
+            // 由后端按事实判断（当前位置是不是一次参数手势）。此前键盘在钢琴
+            // 卷帘下发 `undo_parameter_edit`、其余发 `undo_timeline`，于是同一个
+            // "撤销"在不同入口做不同的事 —— 而按钮那条路根本撤不动参数线。
+            void ctx.dispatch(undoRemote());
             return hasUndoableStep;
         });
     },
@@ -143,11 +144,7 @@ export const EDIT_COMMANDS: Partial<Record<ActionId, AppCommand>> = {
         // 空栈时同样静默失败；长按 Ctrl+Y = 连续重做（同上）。
         fireWithHoldRepeat(ctx, "edit.redo", () => {
             const hasRedoableStep = selectHistoryRedoDepth(ctx.getState()) > 0;
-            void ctx.dispatch(
-                redoRemote({
-                    parametersOnly: isPluginMode() && ctx.activeSurface === "pianoRoll",
-                }),
-            );
+            void ctx.dispatch(redoRemote());
             return hasRedoableStep;
         });
     },

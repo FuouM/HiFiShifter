@@ -6,6 +6,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { canEditTrackVolume } from "../../../../services/hostCapabilities";
 import { registerDragAbort } from "../../../../utils/gestureFocusGuard";
+import { wheelPolicyAllows } from "../../../../utils/wheelPolicy";
 import { formatEditNumber } from "../math";
 import { measureTextWidth } from "../runtime/timelineCanvasStyle";
 import type { TrackInfo } from "../../../../features/session/sessionTypes";
@@ -152,6 +153,9 @@ export function useTrackVolumeControls({
         const input = editingGainInputRef.current;
         if (!input || !editingGainTrackId) return;
         const onWheel = (e: WheelEvent) => {
+            // 【归属判据】编辑态输入框是 autoFocus 的（拥有焦点）⇒ 允许；
+            // 万一焦点被别处拿走，滚轮就应当回到列表的滚动/缩放。
+            if (!wheelPolicyAllows(input, "auto")) return;
             e.preventDefault();
             e.stopPropagation();
             const fine = isModifierActive(paramFineAdjustKb, e);
@@ -190,6 +194,9 @@ export function useTrackVolumeControls({
         if (shouldSuppressHoverSideEffects(e.nativeEvent)) return;
         e.preventDefault();
         e.stopPropagation();
+        // 【preventDefault 挡掉了「按下即聚焦」】而滚轮门控（ownsFocus）需要焦点：
+        // 不显式 focus，点完旋钮再滚轮仍然只会滚列表，音量步进永远进不来。
+        e.currentTarget.focus({ preventScroll: true });
         clearPendingVolumeCommit(trackId);
 
         const knobEl = e.currentTarget;

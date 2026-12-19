@@ -3,7 +3,11 @@
  */
 import { createHostTrackRemote } from "../../../features/session/thunks/timelineThunks";
 import { redoRemote, undoRemote } from "../../../features/session/thunks/projectThunks";
-import { canCreateHostTracks, isPluginMode } from "../../../services/hostCapabilities";
+import {
+    canCreateHostTracks,
+    isPluginMode,
+    vsClipboardScope,
+} from "../../../services/hostCapabilities";
 import type { AppMenuItemSpec } from "../../../ui";
 import { IS_WINDOWS } from "../../../utils/platform";
 import type { MenuBuildContext } from "./menuContext";
@@ -61,17 +65,26 @@ export function buildEditMenu(ctx: MenuBuildContext): AppMenuItemSpec[] {
          * 会留下一条孤立的分隔线（与下方推理设备里的写法同一约定）。
          * 快捷键绑定保持不变：隐藏菜单项 ≠ 移除功能。
          */
-        ...(IS_WINDOWS
-            ? [
-                  {
-                      key: "paste-vocalshifter",
-                      label: t("menu_paste_vocalshifter_clipboard"),
-                      shortcut: shortcut("edit.pasteVocalShifter"),
-                      separatorBefore: true,
-                      onSelect: () => dispatchEditOp("pasteVocalShifter"),
-                  },
-              ]
-            : []),
+        ...(() => {
+            // 【为什么按能力位三态呈现，而不是按平台】Windows 上也有"只能粘参数线"
+            // 的宿主形态（插件没有建轨/导入媒体的原生入口）。此时工程入口必然失败，
+            // 但参数线粘贴完全可用 —— 藏掉整项是把可用的功能一起扔掉，原样保留则是
+            // 给用户一个点了才知道不行的入口。中间态用一句说清范围的文案。
+            const scope = vsClipboardScope();
+            if (!IS_WINDOWS || scope === "none") return [];
+            return [
+                {
+                    key: "paste-vocalshifter",
+                    label:
+                        scope === "params-only"
+                            ? t("menu_paste_vocalshifter_clipboard_params")
+                            : t("menu_paste_vocalshifter_clipboard"),
+                    shortcut: shortcut("edit.pasteVocalShifter"),
+                    separatorBefore: true,
+                    onSelect: () => dispatchEditOp("pasteVocalShifter"),
+                },
+            ];
+        })(),
         {
             key: "select-all",
             label: tf("menu_select_all"),

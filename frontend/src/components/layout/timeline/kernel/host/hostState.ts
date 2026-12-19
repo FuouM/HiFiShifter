@@ -202,11 +202,10 @@ export interface TimelineHostState {
     hitTracksRef: readonly TrackInfo[] | null;
 
     // ── 输入：中键平移 ───────────────────────────────────────────────
-    panPointerId: number | null;
-    panStartX: number;
-    panStartY: number;
-    panStartScrollLeft: number;
-    panStartScrollTop: number;
+    /** 进行中的中键平移的收尾函数（`beginMiddlePan` 返回）；无平移时为 null。 */
+    middlePanDispose: (() => void) | null;
+    /** 框选模式循环器的卸载函数（框选成立时安装，手势结束即卸载）。 */
+    marqueeModeDispose: (() => void) | null;
 
     /** 当前指针手势（同一时刻只有一个，见 `Gesture`）。 */
     gesture: Gesture;
@@ -366,11 +365,8 @@ export function createTimelineHostState(seed: TimelineHostStateSeed): TimelineHo
         hitTracks: [],
         hitClipsRef: null,
         hitTracksRef: null,
-        panPointerId: null,
-        panStartX: 0,
-        panStartY: 0,
-        panStartScrollLeft: 0,
-        panStartScrollTop: 0,
+        middlePanDispose: null,
+        marqueeModeDispose: null,
         gesture: { kind: "none" },
         dragAutoScrollFrame: null,
         dragAutoScrollLastTs: 0,

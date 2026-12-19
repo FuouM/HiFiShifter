@@ -25,6 +25,7 @@ export function registerProject(builder: ActionReducerMapBuilder<SessionDrafts>)
             const payload = action.payload as {
                 ok?: boolean;
                 canceled?: boolean;
+                saveAs?: boolean;
                 versionConflict?: boolean;
                 path?: string;
                 format?: ProjectSaveFormat;
@@ -47,13 +48,14 @@ export function registerProject(builder: ActionReducerMapBuilder<SessionDrafts>)
                 return;
             }
             if (payload?.ok && payload?.canceled) {
-                state.jobs.status = "Save canceled";
+                state.jobs.status = payload.saveAs ? "Save As canceled" : "Save canceled";
                 return;
             }
 
             // 保留播放头位置和音高曲线，避免 UI 跳变
             const currentPlayheadSec = state.transport.playheadSec;
             const currentParamsEpoch = state.editPipeline.paramsEpoch;
+            const currentLastParamsRevision = state.editPipeline.lastParamsRevision;
             // 浅拷贝快照：draft 代理会被 applyTimelineState 的 prune 透过修改（见 applyTimelineStatePreservingPitchVisuals）
             const currentClipPitchCurves = { ...state.document.clipPitchCurves };
 
@@ -61,6 +63,7 @@ export function registerProject(builder: ActionReducerMapBuilder<SessionDrafts>)
                 applyTimelineState(state, payload.timeline as TimelineState, { force: true });
                 state.transport.playheadSec = currentPlayheadSec;
                 state.editPipeline.paramsEpoch = currentParamsEpoch;
+                state.editPipeline.lastParamsRevision = currentLastParamsRevision;
                 restoreClipPitchCurves(state.document, currentClipPitchCurves);
                 state.jobs.status = "Project saved";
                 return;
@@ -70,6 +73,7 @@ export function registerProject(builder: ActionReducerMapBuilder<SessionDrafts>)
                 applyTimelineState(state, payload as TimelineState, { force: true });
                 state.transport.playheadSec = currentPlayheadSec;
                 state.editPipeline.paramsEpoch = currentParamsEpoch;
+                state.editPipeline.lastParamsRevision = currentLastParamsRevision;
                 restoreClipPitchCurves(state.document, currentClipPitchCurves);
                 state.jobs.status = "Project saved";
                 return;
@@ -117,6 +121,7 @@ export function registerProject(builder: ActionReducerMapBuilder<SessionDrafts>)
             // 保留播放头位置和音高曲线，避免 UI 跳变
             const currentPlayheadSec = state.transport.playheadSec;
             const currentParamsEpoch = state.editPipeline.paramsEpoch;
+            const currentLastParamsRevision = state.editPipeline.lastParamsRevision;
             // 浅拷贝快照：draft 代理会被 applyTimelineState 的 prune 透过修改（见 applyTimelineStatePreservingPitchVisuals）
             const currentClipPitchCurves = { ...state.document.clipPitchCurves };
 
@@ -124,6 +129,7 @@ export function registerProject(builder: ActionReducerMapBuilder<SessionDrafts>)
                 applyTimelineState(state, payload.timeline as TimelineState, { force: true });
                 state.transport.playheadSec = currentPlayheadSec;
                 state.editPipeline.paramsEpoch = currentParamsEpoch;
+                state.editPipeline.lastParamsRevision = currentLastParamsRevision;
                 restoreClipPitchCurves(state.document, currentClipPitchCurves);
                 state.jobs.status = "Project saved";
                 return;
@@ -133,6 +139,7 @@ export function registerProject(builder: ActionReducerMapBuilder<SessionDrafts>)
                 applyTimelineState(state, payload as TimelineState, { force: true });
                 state.transport.playheadSec = currentPlayheadSec;
                 state.editPipeline.paramsEpoch = currentParamsEpoch;
+                state.editPipeline.lastParamsRevision = currentLastParamsRevision;
                 restoreClipPitchCurves(state.document, currentClipPitchCurves);
                 state.jobs.status = "Project saved";
                 return;
@@ -181,6 +188,7 @@ export function registerProject(builder: ActionReducerMapBuilder<SessionDrafts>)
             // 保留播放头位置和音高曲线，避免 UI 跳变
             const currentPlayheadSec = state.transport.playheadSec;
             const currentParamsEpoch = state.editPipeline.paramsEpoch;
+            const currentLastParamsRevision = state.editPipeline.lastParamsRevision;
             // 浅拷贝快照：draft 代理会被 applyTimelineState 的 prune 透过修改（见 applyTimelineStatePreservingPitchVisuals）
             const currentClipPitchCurves = { ...state.document.clipPitchCurves };
 
@@ -188,6 +196,7 @@ export function registerProject(builder: ActionReducerMapBuilder<SessionDrafts>)
                 applyTimelineState(state, payload.timeline as TimelineState, { force: true });
                 state.transport.playheadSec = currentPlayheadSec;
                 state.editPipeline.paramsEpoch = currentParamsEpoch;
+                state.editPipeline.lastParamsRevision = currentLastParamsRevision;
                 restoreClipPitchCurves(state.document, currentClipPitchCurves);
                 state.jobs.status = "Project saved";
                 return;
@@ -197,6 +206,7 @@ export function registerProject(builder: ActionReducerMapBuilder<SessionDrafts>)
                 applyTimelineState(state, payload as TimelineState, { force: true });
                 state.transport.playheadSec = currentPlayheadSec;
                 state.editPipeline.paramsEpoch = currentParamsEpoch;
+                state.editPipeline.lastParamsRevision = currentLastParamsRevision;
                 restoreClipPitchCurves(state.document, currentClipPitchCurves);
                 state.jobs.status = "Project saved";
                 return;

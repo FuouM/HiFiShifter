@@ -62,6 +62,8 @@ interface MenuBarProps {
     onRecaptureMissingMedia: () => void;
     onExit: () => void;
     onImportMidiFromMenu: () => void;
+    /** 从 MIDI 导入**速度映射**（工程级，不建片段）。 */
+    onImportMidiTempoMapFromMenu: () => void;
     onImportProject: () => void;
     autoBackupSettings: AutoBackupSettings;
     onAutoBackupSettingsSaved: (settings: AutoBackupSettings) => void;
@@ -79,6 +81,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
     onRecaptureMissingMedia,
     onExit,
     onImportMidiFromMenu,
+    onImportMidiTempoMapFromMenu,
     onImportProject,
     autoBackupSettings,
     onAutoBackupSettingsSaved,
@@ -424,6 +427,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                 onRecaptureMissingMedia,
                 onExit,
                 onImportMidiFromMenu,
+                onImportMidiTempoMapFromMenu,
                 onImportProject,
                 importMedia: () => void handleImportAudioFromMenu(),
             }),

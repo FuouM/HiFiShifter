@@ -1,5 +1,7 @@
 import { test } from "vitest";
 
+import { setClipLength } from "./slices/documentSlice";
+import { setClipSourceRange } from "./sessionActions";
 import {
     selectClipRemote,
     selectTrackRemote,
@@ -297,6 +299,90 @@ test("features/session/sessionSlice.optimistic.test.ts scripted checks", async (
         );
         assertEqual(next.clips[0].clip_gain, 4, "item gain lands on clip_gain");
         assertEqual(next.clips[0].gain, 1, "item gain never touches the take layer");
+    }
+
+    {
+        /*
+         * “同步编辑所有 Take”是**相对**语义：移动 / 拉伸只改容器，不得把
+         * inactive Take 的源窗口重置成 active 的；Slip / trim 只把位移按各
+         * Take 自己的速率平移过去。
+         */
+        const multi = createState();
+        const clip = multi.clips[0]!;
+        clip.loopEnabled = false;
+        clip.lengthSec = 2;
+        clip.sourceStartSec = 10;
+        clip.sourceEndSec = 12;
+        clip.playbackRate = 1;
+        clip.clipPlaybackRate = 1;
+        clip.activeTakeId = "t1";
+        clip.takes = [
+            {
+                id: "t1",
+                name: "A",
+                gain: 1,
+                sourceStartSec: 10,
+                sourceEndSec: 12,
+                playbackRate: 1,
+                reversed: false,
+                loopEnabled: false,
+                channelMode: 0,
+            },
+            {
+                id: "t2",
+                name: "B",
+                gain: 1,
+                sourceStartSec: 100,
+                sourceEndSec: 104,
+                playbackRate: 2,
+                reversed: false,
+                loopEnabled: false,
+                channelMode: 0,
+            },
+        ];
+        multi.syncEditsAcrossTakes = true;
+
+        const stretched = reduceSession(
+            multi,
+            setClipsStateBulkRemote.pending("req-stretch", {
+                updates: [{ clipId: "clip-a", lengthSec: 2.5 }],
+                checkpoint: true,
+            }),
+        );
+        assertEqual(
+            [
+                stretched.clips[0]!.takes![1]!.sourceStartSec,
+                stretched.clips[0]!.takes![1]!.sourceEndSec,
+            ],
+            [100, 104],
+            "container edit leaves inactive take windows alone",
+        );
+
+        const slipped = reduceSession(
+            stretched,
+            setClipSourceRange({ clipId: "clip-a", sourceStartSec: 10.5, sourceEndSec: 12.5 }),
+        );
+        assertEqual(
+            [
+                slipped.clips[0]!.takes![1]!.sourceStartSec,
+                slipped.clips[0]!.takes![1]!.sourceEndSec,
+            ],
+            [101, 105],
+            "slip shifts inactive windows by its own rate",
+        );
+
+        const trimmed = reduceSession(
+            reduceSession(slipped, setClipLength({ clipId: "clip-a", lengthSec: 1.5 })),
+            setClipSourceRange({ clipId: "clip-a", sourceStartSec: 11, sourceEndSec: 12.5 }),
+        );
+        assertEqual(
+            [
+                trimmed.clips[0]!.takes![1]!.sourceStartSec,
+                trimmed.clips[0]!.takes![1]!.sourceEndSec,
+            ],
+            [102, 105],
+            "left trim moves the forward inactive take's start only",
+        );
     }
 
     {

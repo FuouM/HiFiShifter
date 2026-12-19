@@ -1,16 +1,17 @@
 /**
- * Persisted import preferences owned by the app shell: the MIDI-clip import
- * dialog state (lifted from TimelinePanel) with its saved options, plus the
- * media toggles "auto-reload modified media" and "loop new clips". Loads them
- * from the one startup `get_ui_settings` call.
+ * Import entry points and persisted import preferences owned by the app shell:
+ * direct MIDI import (menu / file association / drop), the "import tempo map
+ * from MIDI" dialog state, and the media toggles "auto-reload modified media"
+ * and "loop new clips". Loads them from the one startup `get_ui_settings` call.
  */
 import { useCallback, useEffect, useState } from "react";
 import { useAppDispatch } from "../app/hooks";
 import { store } from "../app/store";
-import type { TimelinePanelProps } from "../components/layout/timeline/TimelinePanelProps";
 import type { ImportMidiRequestDetail } from "../features/session/projectOpenEvents";
+import { importMidiDirectRemote } from "../features/session/thunks/importThunks";
 import { loadUiSettings } from "../features/session/thunks/runtimeThunks";
 import { settingsApi, type UiSettings } from "../services/api/settings";
+import { webApi } from "../services/webviewApi";
 import { selectPlayheadSec } from "../features/session/selectors/transport";
 import { selectSelectedTrackId } from "../features/session/selectors/selection";
 
@@ -28,12 +29,15 @@ function usePersistedUiSetting<T>(key: keyof UiSettings, initial: T) {
 }
 
 export interface ImportPreferences {
-    /** Props for `<TimelinePanel>` (the MIDI-clip import dialog lives there). */
-    timelinePanelProps: TimelinePanelProps;
-    /** File menu / shortcut: open the MIDI dialog at the playhead on the selected track. */
+    /** File menu / shortcut: pick a MIDI file and import it at the playhead on the selected track. */
     openMidiImportFromMenu: () => void;
-    /** Window request (drop / file browser): open the MIDI dialog for one file. */
+    /** Window request (file association / drop / file browser): import one file directly. */
     openMidiImportForFile: (detail: ImportMidiRequestDetail) => void;
+    /** File menu: pick a MIDI file and open the tempo-map import dialog for it. */
+    openMidiTempoMapImport: () => void;
+    /** Source file of the tempo-map import dialog (`null` = dialog closed). */
+    tempoMapImportPath: string | null;
+    closeMidiTempoMapImport: () => void;
     autoReloadModifiedMedia: boolean;
     onAutoReloadModifiedMediaChange: (v: boolean) => void;
     loopNewClips: boolean;
@@ -43,52 +47,8 @@ export interface ImportPreferences {
 export function useImportPreferences(): ImportPreferences {
     const dispatch = useAppDispatch();
 
-    // MIDI clip import dialog state (lifted from TimelinePanel)
-    const [midiClipDialogOpen, setMidiClipDialogOpen] = useState(false);
-    const [midiClipPath, setMidiClipPath] = useState<string | null>(null);
-    const [midiClipStartSec, setMidiClipStartSec] = useState(0);
-    const [midiClipTrackId, setMidiClipTrackId] = useState<string | null>(null);
-    const [midiClipClipboardGuid, setMidiClipClipboardGuid] = useState<string | null>(null);
-    const [midiDialogSource, setMidiDialogSource] = useState<"menu" | "dragDrop">("menu");
-    const [fillGaps, setFillGaps, onFillGapsChange] = usePersistedUiSetting("midiFillGaps", false);
-    const [multiTrackMerge, setMultiTrackMerge, onMultiTrackMergeChange] = usePersistedUiSetting(
-        "midiMultiTrackMerge",
-        true,
-    );
-    const [importBpmAsProject, setImportBpmAsProject, onImportBpmAsProjectChange] =
-        usePersistedUiSetting("midiImportBpmAsProject", false);
-    const [noteBpmMode, setNoteBpmMode, onNoteBpmModeChange] = usePersistedUiSetting<string>(
-        "midiNoteBpmMode",
-        "midi",
-    );
-    const [specifiedBpm, setSpecifiedBpm, onSpecifiedBpmChange] = usePersistedUiSetting<number>(
-        "midiSpecifiedBpm",
-        120,
-    );
-    const [importPosition, setImportPosition, onImportPositionChange] =
-        usePersistedUiSetting<string>("midiImportPosition", "selection");
-    const [closeLeadingGap, setCloseLeadingGap, onCloseLeadingGapChange] = usePersistedUiSetting(
-        "midiCloseLeadingGap",
-        true,
-    );
-    const [importTempoMapEnabled, setImportTempoMapEnabled, onImportTempoMapEnabledChange] =
-        usePersistedUiSetting("midiImportAsTempoMap", false);
-    const [importTempoMapTempo, setImportTempoMapTempo, onImportTempoMapTempoChange] =
-        usePersistedUiSetting("midiImportTempoMapTempo", true);
-    const [
-        importTempoMapTimeSignature,
-        setImportTempoMapTimeSignature,
-        onImportTempoMapTimeSignatureChange,
-    ] = usePersistedUiSetting("midiImportTempoMapTimeSignature", true);
-    const [
-        importTempoMapKeySignature,
-        setImportTempoMapKeySignature,
-        onImportTempoMapKeySignatureChange,
-    ] = usePersistedUiSetting("midiImportTempoMapKeySignature", false);
-    const [importTargetMenu, setImportTargetMenu, onImportTargetMenuChange] =
-        usePersistedUiSetting<string>("midiImportTargetMenu", "pitchRef");
-    const [importTargetDragDrop, setImportTargetDragDrop, onImportTargetDragDropChange] =
-        usePersistedUiSetting<string>("midiImportTargetDragDrop", "pitchRef");
+    /** 从 MIDI 导入速度映射的源文件（null = 对话框关闭）。 */
+    const [tempoMapImportPath, setTempoMapImportPath] = useState<string | null>(null);
     const [autoReloadModifiedMedia, setAutoReloadModifiedMedia, onAutoReloadModifiedMediaChange] =
         usePersistedUiSetting("autoReloadModifiedMedia", true);
     // 为新的音频块启用循环（Loop / 循环源，默认开启）
@@ -97,44 +57,19 @@ export function useImportPreferences(): ImportPreferences {
         true,
     );
 
-    // 加载 UI 持久化设置，并把 MIDI 相关字段回填进本地对话框状态。
+    // 加载 UI 持久化设置，并回填本地的媒体开关。
     //
     // 【为什么唯一一次 get_ui_settings 由这里发起】后端的 get_ui_settings 不是
     // 纯读；启动路径此前有两轮往返（boot effect 里的 thunk + 本处的直读）。
     // 现在这次加载由本 effect 持有：unwrap 得到的载荷喂给下面的 setState，
-    // 同时经 loadUiSettings.fulfilled 进入 sessionSlice（autoCrossfade / 吸附
-    // 等全局项的权威来源仍是那个 reducer）。
+    // 同时经 loadUiSettings.fulfilled 进入各切片（autoCrossfade / 吸附
+    // 等全局项的权威来源仍是那些 reducer）。
     useEffect(() => {
         let cancelled = false;
         dispatch(loadUiSettings())
             .unwrap()
             .then((s) => {
                 if (cancelled) return;
-                if (s?.midiFillGaps != null) setFillGaps(s.midiFillGaps);
-                if (s?.midiMultiTrackMerge != null) setMultiTrackMerge(s.midiMultiTrackMerge);
-                if (s?.midiImportBpmAsProject != null) {
-                    setImportBpmAsProject(s.midiImportBpmAsProject);
-                }
-                if (s?.midiNoteBpmMode != null) setNoteBpmMode(s.midiNoteBpmMode);
-                if (s?.midiSpecifiedBpm != null) setSpecifiedBpm(s.midiSpecifiedBpm);
-                if (s?.midiImportPosition != null) setImportPosition(s.midiImportPosition);
-                if (s?.midiCloseLeadingGap != null) setCloseLeadingGap(s.midiCloseLeadingGap);
-                if (s?.midiImportAsTempoMap != null) {
-                    setImportTempoMapEnabled(Boolean(s.midiImportAsTempoMap));
-                }
-                if (s?.midiImportTempoMapTempo != null) {
-                    setImportTempoMapTempo(Boolean(s.midiImportTempoMapTempo));
-                }
-                if (s?.midiImportTempoMapTimeSignature != null) {
-                    setImportTempoMapTimeSignature(Boolean(s.midiImportTempoMapTimeSignature));
-                }
-                if (s?.midiImportTempoMapKeySignature != null) {
-                    setImportTempoMapKeySignature(Boolean(s.midiImportTempoMapKeySignature));
-                }
-                if (s?.midiImportTargetMenu != null) setImportTargetMenu(s.midiImportTargetMenu);
-                if (s?.midiImportTargetDragDrop != null) {
-                    setImportTargetDragDrop(s.midiImportTargetDragDrop);
-                }
                 if (typeof s?.autoReloadModifiedMedia === "boolean") {
                     setAutoReloadModifiedMedia(s.autoReloadModifiedMedia);
                 }
@@ -143,7 +78,7 @@ export function useImportPreferences(): ImportPreferences {
                 }
             })
             .catch(() => {
-                // 读不到设置时保持出厂默认；sessionSlice 的 reducer 同样不会执行。
+                // 读不到设置时保持出厂默认；切片 reducer 同样不会执行。
             });
         return () => {
             cancelled = true;
@@ -153,85 +88,65 @@ export function useImportPreferences(): ImportPreferences {
     }, [dispatch]);
 
     /**
-     * MIDI 导入对话框的**唯一**开启闸门。
+     * 没有对话框的 MIDI 导入（菜单 / 文件关联 / 默认拖放共用）。
      *
-     * 【为什么在开启处收口】MIDI 导入有三个入口（文件菜单、拖入 MIDI、文件浏览器
-     * 右键），它们各自先把路径/落点写进一组 state，再打开对话框。收口在这里，三个
-     * 入口就不会各自漂移。
+     * 默认值集中在 `MIDI_DIRECT_IMPORT`。一次导入 = 一个撤销步，所以"做错了"
+     * 有全局撤销；角色、拆分都是**事后**动作（片段右键菜单）。
      *
-     * 【为什么现在插件里也放行】"导入到音高曲线"在插件里可用（写的是插件自己的
-     * 曲线）；只有"建成片段"不可用，而那是**对话框内部**的选项问题 —— 由
-     * `MidiTrackSelectDialog` 按 `canImportMidiAsClip()` 把目标锁到音高曲线。在开启
-     * 点整条挡掉，会让一个本来能用的功能消失。
+     * 【为什么导入后**不**打开 MIDI 编辑器】用户拖一个 .mid 进来，想要的是时间轴上
+     * 多出一条片段；不是丢掉当前布局、把焦点切到一个他还没选中的编辑器上。
+     * REAPER 导入 MIDI 也不会打开 MIDI 编辑器。真正的反馈是片段出现在时间轴上，
+     * 而"想编辑它"有它自己的入口（双击片段）。
      */
-    // setState 本身就是稳定引用：包一层 useCallback 只是无谓的间接层，直接传 setMidiClipDialogOpen。
-    const openMidiClipDialog = setMidiClipDialogOpen;
-
-    // playheadSec / selectedTrackId 均只在打开对话框的瞬间需要快照，经
-    // store.getState() 读取即可 —— 订阅它们会让外壳随播放头移动 / seek 高频重渲。
-    const openMidiImportFromMenu = useCallback(() => {
-        const state = store.getState();
-        setMidiDialogSource("menu");
-        setMidiClipPath(null);
-        setMidiClipClipboardGuid(null);
-        setMidiClipStartSec(selectPlayheadSec(state) ?? 0);
-        setMidiClipTrackId(selectSelectedTrackId(state) ?? null);
-        openMidiClipDialog(true);
-    }, [openMidiClipDialog]);
-
-    const openMidiImportForFile = useCallback(
-        (detail: ImportMidiRequestDetail) => {
-            setMidiClipPath(detail.path);
-            setMidiClipStartSec(detail.startSec ?? 0);
-            setMidiClipTrackId(detail.trackId ?? null);
-            setMidiClipClipboardGuid(null);
-            openMidiClipDialog(true);
+    const importMidiDirectly = useCallback(
+        async (midiPath: string, trackId: string | null, startSec: number) => {
+            await dispatch(importMidiDirectRemote({ midiPath, trackId, startSec })).unwrap();
         },
-        [openMidiClipDialog],
+        [dispatch],
     );
 
-    return {
-        timelinePanelProps: {
-            midiClipDialogOpen,
-            midiClipPath,
-            midiClipStartSec,
-            midiClipTrackId,
-            midiClipClipboardGuid,
-            fillGaps,
-            multiTrackMerge,
-            importBpmAsProject,
-            noteBpmMode,
-            specifiedBpm,
-            importPosition,
-            closeLeadingGap,
-            onMidiClipDialogOpenChange: openMidiClipDialog,
-            onMidiClipPathChange: setMidiClipPath,
-            onMidiClipStartSecChange: setMidiClipStartSec,
-            onMidiClipTrackIdChange: setMidiClipTrackId,
-            onFillGapsChange,
-            onMultiTrackMergeChange,
-            onImportBpmAsProjectChange,
-            onNoteBpmModeChange,
-            onSpecifiedBpmChange,
-            onImportPositionChange,
-            onCloseLeadingGapChange,
-            importTempoMapEnabled,
-            onImportTempoMapEnabledChange,
-            importTempoMapTempo,
-            onImportTempoMapTempoChange,
-            importTempoMapTimeSignature,
-            onImportTempoMapTimeSignatureChange,
-            importTempoMapKeySignature,
-            onImportTempoMapKeySignatureChange,
-            midiDialogSource,
-            onMidiDialogSourceChange: setMidiDialogSource,
-            importTargetMenu,
-            onImportTargetMenuChange,
-            importTargetDragDrop,
-            onImportTargetDragDropChange,
+    // 文件 → 导入 MIDI：**选文件之后直接导入**，不再先问五个问题。
+    // playheadSec / selectedTrackId 只在选完文件的瞬间需要快照，经 store.getState()
+    // 读取即可 —— 订阅它们会让外壳随播放头移动 / seek 高频重渲。
+    const openMidiImportFromMenu = useCallback(async () => {
+        const picked = await webApi.openMidiDialog();
+        if (!picked.ok || picked.canceled || !picked.path) return;
+        const state = store.getState();
+        await importMidiDirectly(
+            picked.path,
+            selectSelectedTrackId(state) ?? null,
+            selectPlayheadSec(state) ?? 0,
+        );
+    }, [importMidiDirectly]);
+
+    // 文件关联 / 系统"打开方式"：与菜单导入同一件事 —— 立即导入，不弹窗。
+    const openMidiImportForFile = useCallback(
+        (detail: ImportMidiRequestDetail) => {
+            void importMidiDirectly(detail.path, detail.trackId ?? null, detail.startSec ?? 0);
         },
-        openMidiImportFromMenu,
+        [importMidiDirectly],
+    );
+
+    /**
+     * 文件 → 从 MIDI 导入速度映射。
+     *
+     * 【为什么是一条独立命令】tempo map 是**工程级**数据。把它挂在"导入为音高参考块"
+     * 下面，等于说"只有音高参考块才需要速度"—— 而任何 MIDI 导入都可能需要它。
+     */
+    const openMidiTempoMapImport = useCallback(async () => {
+        const picked = await webApi.openMidiDialog();
+        if (!picked.ok || picked.canceled || !picked.path) return;
+        setTempoMapImportPath(picked.path);
+    }, []);
+
+    const closeMidiTempoMapImport = useCallback(() => setTempoMapImportPath(null), []);
+
+    return {
+        openMidiImportFromMenu: () => void openMidiImportFromMenu(),
         openMidiImportForFile,
+        openMidiTempoMapImport: () => void openMidiTempoMapImport(),
+        tempoMapImportPath,
+        closeMidiTempoMapImport,
         autoReloadModifiedMedia,
         onAutoReloadModifiedMediaChange,
         loopNewClips,

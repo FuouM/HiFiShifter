@@ -60,7 +60,7 @@ export function TransposeCentsDialog({
                     />
                 </AppField>
                 <AppField label={tf("edge_smoothness")}>
-                    <Flex align="center" gap="2">
+                    <Flex align="center" gap="2" wrap="wrap">
                         <AppSlider
                             value={Math.round(Number(smoothness) || 0)}
                             unit="percent"
@@ -162,7 +162,7 @@ export function TransposeDegreesDialog({
                     />
                 </AppField>
                 <AppField label={tf("edge_smoothness")}>
-                    <Flex align="center" gap="2">
+                    <Flex align="center" gap="2" wrap="wrap">
                         <AppSlider
                             value={Math.round(Number(smoothness) || 0)}
                             unit="percent"
@@ -235,7 +235,7 @@ export function SetPitchDialog({
                     />
                 </AppField>
                 <AppField label={tf("edge_smoothness")}>
-                    <Flex align="center" gap="2">
+                    <Flex align="center" gap="2" wrap="wrap">
                         <AppSlider
                             value={Math.round(Number(smoothness) || 0)}
                             unit="percent"
@@ -318,7 +318,7 @@ export function PanSetValueDialog({
                     />
                 </AppField>
                 <AppField label={tf("dlg_pan_amount")}>
-                    <Flex align="center" gap="2">
+                    <Flex align="center" gap="2" wrap="wrap">
                         <AppSlider
                             value={Math.round(Number(percent) || 0)}
                             unit="percent"
@@ -332,7 +332,7 @@ export function PanSetValueDialog({
                     </Flex>
                 </AppField>
                 <AppField label={tf("edge_smoothness")}>
-                    <Flex align="center" gap="2">
+                    <Flex align="center" gap="2" wrap="wrap">
                         <AppSlider
                             value={Math.round(Number(smoothness) || 0)}
                             unit="percent"
@@ -380,7 +380,7 @@ export function AverageDialog({ open, onOpenChange, onConfirm }: AverageProps) {
         >
             <AppForm>
                 <AppField label={tf("dlg_average_strength")}>
-                    <Flex align="center" gap="2">
+                    <Flex align="center" gap="2" wrap="wrap">
                         <AppSlider
                             value={Math.round(Number(strength) || 0)}
                             unit="percent"
@@ -436,7 +436,7 @@ export function SmoothDialog({
         >
             <AppForm>
                 <AppField label={tf("dlg_smoothness")}>
-                    <Flex align="center" gap="2">
+                    <Flex align="center" gap="2" wrap="wrap">
                         <AppSlider
                             value={Math.round(strength)}
                             unit="percent"
@@ -584,7 +584,7 @@ export function QuantizeDialog({
                     />
                 </AppField>
                 <AppField label={tf("edge_smoothness")}>
-                    <Flex align="center" gap="2">
+                    <Flex align="center" gap="2" wrap="wrap">
                         <AppSlider
                             value={Math.round(Number(smoothness) || 0)}
                             unit="percent"
@@ -732,7 +732,7 @@ export function MeanQuantizeDialog({
                     />
                 </AppField>
                 <AppField label={tf("edge_smoothness")}>
-                    <Flex align="center" gap="2">
+                    <Flex align="center" gap="2" wrap="wrap">
                         <AppSlider
                             value={Math.round(Number(smoothness) || 0)}
                             unit="percent"

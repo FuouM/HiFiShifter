@@ -10,13 +10,13 @@ import {
     PANEL_APPEARANCE,
     PANEL_FILE_BROWSER,
     PANEL_HOST_LINK,
+    PANEL_MIDI_EDITOR,
     PANEL_NOTEBOOK,
     PANEL_PARAM_EDITOR,
     PANEL_TIMELINE,
     PANEL_UNDO_HISTORY,
 } from "../components/dock/registerBuiltinPanels";
 import { UndoHistoryPanel } from "../components/layout/UndoHistoryPanel";
-import type { TimelinePanelProps } from "../components/layout/timeline/TimelinePanelProps";
 import { setPanelRenderer } from "../features/dock/panelRenderer";
 import { HostLinkPanel } from "../features/hostLink/HostLinkPanel";
 import { fetchTimeline } from "../features/session/thunks/transportThunks";
@@ -29,6 +29,11 @@ const TimelinePanel = lazy(() =>
 const PianoRollPanel = lazy(() =>
     import("../components/layout/PianoRollPanel").then((module) => ({
         default: module.PianoRollPanel,
+    })),
+);
+const MidiEditorPanel = lazy(() =>
+    import("../components/layout/midiEditor/MidiEditorPanel").then((module) => ({
+        default: module.MidiEditorPanel,
     })),
 );
 const FileBrowserPanel = lazy(() =>
@@ -57,21 +62,20 @@ const NotebookErrorBoundary = lazy(() =>
 );
 
 export interface AppPanelProps {
-    timelinePanelProps: TimelinePanelProps;
     projectDirty: boolean;
 }
 
 // ── 面板渲染函数登记 ─────────────────────────────────────────────
 //
 // 停靠系统只负责"把面板摆在哪儿"，面板需要什么 props 仍由 App 提供 ——
-// 这些状态（MIDI 导入对话框、文件浏览器的关闭回调等）的所有者自始至终
+// 这些状态（文件浏览器的关闭回调、工程脏标记等）的所有者自始至终
 // 是 App，搬进注册表只会变成第二份拷贝。写在渲染期是安全的：写入幂等，
 // 且读取发生在同一趟渲染里更靠后的子组件（见 `panelRenderer` 注释）。
-export function useAppPanelRenderers({ timelinePanelProps, projectDirty }: AppPanelProps): void {
+export function useAppPanelRenderers({ projectDirty }: AppPanelProps): void {
     const dispatch = useAppDispatch();
     setPanelRenderer(PANEL_TIMELINE, () => (
         <Suspense fallback={null}>
-            <TimelinePanel {...timelinePanelProps} />
+            <TimelinePanel />
         </Suspense>
     ));
     // 把窗体身份传进去：参数编辑器要判断"我是否与时间轴上下堆叠"，以决定同步
@@ -79,6 +83,13 @@ export function useAppPanelRenderers({ timelinePanelProps, projectDirty }: AppPa
     setPanelRenderer(PANEL_PARAM_EDITOR, (form) => (
         <Suspense fallback={null}>
             <PianoRollPanel dockFormId={form.id} />
+        </Suspense>
+    ));
+    // MIDI 音符编辑器：与参数编辑器同级的工作面板；面板内部从 Redux 读目标
+    // Clip/Take，面板 props 只记绑定身份（多实例时各绑各的）。
+    setPanelRenderer(PANEL_MIDI_EDITOR, (form) => (
+        <Suspense fallback={null}>
+            <MidiEditorPanel dockFormId={form.id} panelProps={form.props} />
         </Suspense>
     ));
     setPanelRenderer(PANEL_FILE_BROWSER, () => (

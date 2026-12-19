@@ -3,6 +3,7 @@ import { registerDragAbort } from "../../../utils/gestureFocusGuard";
 import type { GridSize, TimelineSnapSettings } from "../../../features/session/sessionTypes";
 import type { ScaleLike } from "../../../utils/musicalScales";
 import { useNonPassiveWheel } from "../../../utils/useNonPassiveWheel";
+import { wheelPolicyAllows } from "../../../utils/wheelPolicy";
 import type { CustomScalePreset } from "../../../utils/customScales";
 import {
     clampDenominator,
@@ -274,6 +275,10 @@ export const TempoMapRulerRow: React.FC<TempoMapRulerRowProps> = ({
      * 逐字符保留；同时把解析出的 BPM 应用到本地草稿，使标尺与提示实时跟随。
      */
     const inlineWheelRef = useNonPassiveWheel<HTMLInputElement>((e) => {
+        // 【归属判据】内联输入框是 autoFocus 的（拥有焦点）⇒ 允许；焦点不在它身上时
+        // 事件原样交给标尺的滚动/缩放（与对话框 BPM 的判据同一口径）。
+        const inlineEl = e.currentTarget;
+        if (!(inlineEl instanceof Element) || !wheelPolicyAllows(inlineEl, "auto")) return;
         // 必须先消费事件再判定编辑状态：标尺根的非被动监听会把它收到的任何 wheel
         // 一律 preventDefault 并转交滚动/缩放 —— 不在这里拦截的话，调整 BPM 的
         // 同一次滚轮还会平移/缩放时间轴（与对话框 BPM 滚轮同一约束）。

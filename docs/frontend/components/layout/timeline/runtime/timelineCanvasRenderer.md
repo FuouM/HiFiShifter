@@ -15,5 +15,5 @@ After the kernel hands the clip **body block faces** to GL (`glBodies`), this fu
 ## Relation to other modules
 
 - Upstream: `timelineCanvasModel.buildSparseClipRenderModel` produces the geometry and optional detail fields (`silenceSpansPx` / `takeLaneSeparatorOffsetsPx` / `midiPitchCurvePx` / `midiLoopMarkerOffsetsPx`).
-- Horizontal: styles always go through `timelineCanvasStyle`; the pitch polyline math goes through `midiPitchCurve`; wrap marker drawing goes through `utils/loopRender.drawLoopMarkers`.
+- Horizontal: styles always go through `timelineCanvasStyle`; the pitch polyline math goes through `features/midiEditor/pitchCurve`; wrap marker drawing goes through `utils/loopRender.drawLoopMarkers`.
 - This file **must not** do time↔pixel conversion itself (the model side has already projected; what it receives are CSS pixels).

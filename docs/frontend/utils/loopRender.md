@@ -11,8 +11,8 @@ Loop semantics (aligned with the item LOOP of REAPER / VEGAS):
 - Loop period (timeline time) = period-source seconds / |playbackRate|;
 - Wrap nodes draw an "inverted triangle" marker at clip-local time t = k·period (k = 1, 2, …); wrap points exactly at the clip start / end are not drawn.
 
-For the period resolution logic see `resolveLoopCycleDescriptor` in `timeline/runtime/midiPitchCurve.ts` (originally in `MidiPitchTrackCanvas`; that component was deleted after becoming an orphan in the kernel rework, and the math moved into the former) — with source media → D; without source media → window span, kept consistent with the derivation of the audio waveform canvas.
+For the period resolution logic see `resolveLoopCycleDescriptor` in `features/midiEditor/pitchCurve.ts` (originally in `MidiPitchTrackCanvas`; that component was deleted after becoming an orphan in the kernel rework, and the math moved into the former) — with source media → D; without source media → window span, kept consistent with the derivation of the audio waveform canvas.
 
 ## Merge note
 
-The feature/tools branch has another `timelinePitchLineRenderer.ts` carrying math of the same name (a product of moving the pitch line to an independent sticky layer there). **Only one of the two implementations may remain**: this branch's pitch line is drawn by the detail layer (`timelineCanvasRenderer`), so `midiPitchCurve.ts` is kept, and that other one was deleted together with that branch's component.
+The feature/tools branch has another `timelinePitchLineRenderer.ts` carrying math of the same name (a product of moving the pitch line to an independent sticky layer there). **Only one of the two implementations may remain**: this branch's pitch line is drawn by the detail layer (`timelineCanvasRenderer`), so the shared `pitchCurve.ts` math is kept, and that other one was deleted together with that branch's component.

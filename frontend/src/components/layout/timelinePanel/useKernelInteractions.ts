@@ -11,6 +11,10 @@ import {
     canEditFadeCurvature,
 } from "../../../services/hostCapabilities";
 import { requestResetFadeCurvature } from "../timeline/fadeContextMenuBus";
+import { clipHasMidiTake } from "../../../utils/takeContentKind";
+import { openMidiEditor } from "../../../features/midiEditor/openMidiEditor";
+import { store, type AppDispatch } from "../../../app/store";
+import type { TimelineLiveSession } from "../timeline/hooks/timelineSessionSelectors";
 
 /** Pointer-down on a clip as reported by the kernel (before it starts its own gesture). */
 export type KernelClipPointerDownArgs = {
@@ -64,6 +68,12 @@ export interface KernelInteractionHandlers {
     handleToggleGroupDisabled: TimelineKernelInteractions["onToggleGroupDisabled"];
 }
 
+/** What the MIDI entry points (clip double-click, MIDI chip) need to open the editor. */
+export interface KernelMidiEditorContext {
+    dispatch: AppDispatch;
+    sessionRef: React.MutableRefObject<TimelineLiveSession>;
+}
+
 /**
  * Interaction callbacks handed to `TimelineKernelView`, memoized on every handler they
  * reference. Clip pointer-down interception goes through `kernelClipInterceptRef`.
@@ -71,6 +81,7 @@ export interface KernelInteractionHandlers {
 export function useKernelInteractions(
     handlers: KernelInteractionHandlers,
     kernelClipInterceptRef: KernelClipInterceptRef,
+    { dispatch, sessionRef }: KernelMidiEditorContext,
 ) {
     const {
         handleCrossfadeCycleClick,
@@ -125,6 +136,25 @@ export function useKernelInteractions(
             onRenameClipStart: handleKernelRenameClipStart,
             onBadgeEditStart: handleKernelBadgeEditStart,
             // 拦截经 ref 中转：面板的接管实现（音高拖拽）在渲染后段才实例化。
+            onClipDoubleClick: ({ clipId }: { clipId: string }) => {
+                const current = sessionRef.current;
+                const target = current.clips.find((entry) => entry.id === clipId);
+                // 【判据是"这条 Clip 里有没有 MIDI Take"】混合 Take 的 Clip 在
+                // active 是音频时也必须能双击打开 —— 否则用户以为它没有 MIDI。
+                if (!target || !clipHasMidiTake(target)) return false;
+                if (!current.timelineSnap.doubleClickMidiClipOpensEditor) return false;
+                // takeId = null ⇒ 跟随 active；目标解析器会把"active 是音频"的
+                // 混合 Clip 解析到它的第一条 MIDI Take。
+                openMidiEditor(dispatch, store.getState, clipId, null);
+                return true;
+            },
+            // MIDI 身份 chip：左键永远打开编辑器（不读"双击打开"设置）。
+            onMidiChipActivate: (clipId: string) => {
+                const current = sessionRef.current;
+                const target = current.clips.find((entry) => entry.id === clipId);
+                if (!target || !clipHasMidiTake(target)) return;
+                openMidiEditor(dispatch, store.getState, clipId, null);
+            },
             onClipPointerDownIntercept: (args: {
                 clipId: string;
                 clientX: number;
@@ -211,6 +241,8 @@ export function useKernelInteractions(
             handleCrossfadeCycleClick,
             // Stable ref object (identity never changes).
             kernelClipInterceptRef,
+            dispatch,
+            sessionRef,
         ],
     );
     return kernelInteractions;

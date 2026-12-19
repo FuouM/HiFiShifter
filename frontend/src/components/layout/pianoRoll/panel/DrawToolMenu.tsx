@@ -4,7 +4,7 @@
  * Design notes: docs/frontend/components/layout/pianoRoll/panel/DrawToolMenu.md
  */
 import { Box, ScrollArea } from "@radix-ui/themes";
-import { CheckIcon, Pencil1Icon } from "@radix-ui/react-icons";
+import { CheckIcon } from "@radix-ui/react-icons";
 import {
     isNoneBindingList,
     formatKeybindingList,
@@ -15,6 +15,7 @@ import { setToolModePersistent } from "../../../../features/session/thunks/toolM
 import { chooseVibratoPreset } from "../../../../features/vibrato/vibratoPresetList";
 import { vibratoPresetLabel } from "../../vibrato/vibratoDialogLogic";
 import { AppAnchoredMenu, AppSubMenu } from "../../../../ui";
+import { TOOL_ICONS } from "./toolIcons";
 import { ToolFamilyButton } from "./ToolFamilyButton";
 import type { PianoRollToolbarModel } from "./usePianoRollPanelModel";
 import { VibratoPresetGlyph } from "../../vibrato/VibratoPresetGlyph";
@@ -34,14 +35,12 @@ type Props = {
         | "drawToolMenuOpen"
         | "drawToolMenuRef"
         | "enabledVibratoPresetList"
-        | "lineToolIcon"
         | "lineToolKb"
         | "openVibratoDialog"
         | "presetFlyoutMaxHeight"
         | "s"
         | "setDrawToolMenuOpen"
         | "tf"
-        | "vibratoToolIcon"
         | "vibratoToolKb"
     >;
 };
@@ -59,14 +58,12 @@ export function DrawToolMenu({ m }: Props) {
         drawToolMenuOpen,
         drawToolMenuRef,
         enabledVibratoPresetList,
-        lineToolIcon,
         lineToolKb,
         openVibratoDialog,
         presetFlyoutMaxHeight,
         s,
         setDrawToolMenuOpen,
         tf,
-        vibratoToolIcon,
         vibratoToolKb,
     } = m;
 
@@ -98,19 +95,19 @@ export function DrawToolMenu({ m }: Props) {
                     {
                         mode: "draw" as const,
                         label: tf("draw_tool"),
-                        icon: <Pencil1Icon />,
+                        icon: TOOL_ICONS.drawPencil(),
                         shortcut: drawToolKb,
                     },
                     {
                         mode: "line" as const,
                         label: tf("line_draw_tool"),
-                        icon: lineToolIcon,
+                        icon: TOOL_ICONS.drawLine(),
                         shortcut: lineToolKb,
                     },
                     {
                         mode: "vibrato" as const,
                         label: tf("vibrato_draw_tool"),
-                        icon: vibratoToolIcon,
+                        icon: TOOL_ICONS.drawVibrato(),
                         shortcut: vibratoToolKb,
                     },
                 ].map((item) => {

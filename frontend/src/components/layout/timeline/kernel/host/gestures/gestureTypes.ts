@@ -6,6 +6,7 @@
 import type { resolveClipSelectionModifiers } from "../../../../../../features/keybindings/clipSelectionModifiers";
 import type { ClipHitRegion } from "../../interaction/hitTest";
 import type { FadeSide, TrimEdge } from "../../interaction/dragGeometry";
+import type { MarqueeMode } from "../../../../../../features/selection/marqueeMode";
 
 /**
  * 手势状态（同一时刻只有一个）。
@@ -96,7 +97,7 @@ export type Gesture =
            * 派发，于是"按一下静音键再拖走"也会切换静音，且双击静音会落到参数
            * 编辑器选区。这里改成延后到松开、并复用同一套阈值/收尾。
            */
-          headerControl: "mute" | "chain" | "formant" | null;
+          headerControl: "mute" | "chain" | "formant" | "identity" | null;
       }
     | {
           kind: "clip-fade";
@@ -170,6 +171,8 @@ export type Gesture =
           active: boolean;
           /** 最近一次命中的 clip 集合（去重：同集合不重复回调）。 */
           lastClipIds: readonly string[];
+          /** 临时框选模式：每次手势从 normal 开始，结束即丢弃。 */
+          mode: MarqueeMode;
           /**
            * 按下时是否按住了 `modifier.clipRangeToParamSelection`（默认 Alt）。
            *

@@ -6,8 +6,10 @@
 import type { ParamName } from "../types";
 import { isDynParam, restoreDynSentinels } from "../paramRanges";
 import {
+    buildPresentBitmap,
     fetchFullResCurve,
     planSelectionEditWindows,
+    type FullResWriteSegment,
     type MultiRangeEditPiece,
 } from "../selectionEditData";
 import type { ParamCurveCommitAuthority } from "../paramBlockCommitPolicy";
@@ -34,6 +36,7 @@ export async function fetchCommitBaseSource(input: {
 }): Promise<{
     sourceAt: (frame: number) => number;
     sentinelAt: (frame: number) => boolean | undefined;
+    editedAt: (frame: number) => boolean | undefined;
     authority: ParamCurveCommitAuthority;
 }> {
     const windows = planSelectionEditWindows({
@@ -50,6 +53,7 @@ export async function fetchCommitBaseSource(input: {
                 endFrame: window.endFrame,
                 paramView: input.paramView,
                 withSentinel: input.withSentinel,
+                withEdited: true,
                 // 提交必须拿到权威 watermark；pv 快路径不携带 revision，
                 // 传下去会让带曲线补丁的事务必被后端拒绝。
                 forceAuthority: true,
@@ -96,6 +100,14 @@ export async function fetchCommitBaseSource(input: {
             }
             return undefined;
         },
+        editedAt: (frame: number) => {
+            for (let i = 0; i < windows.length; i += 1) {
+                const window = windows[i];
+                if (frame < window.startFrame || frame > window.endFrame) continue;
+                return curves[i]?.edited?.[frame - window.startFrame];
+            }
+            return undefined;
+        },
         authority: {
             expectedCurveRevision: authorityRevision,
             ...(geometryRevision === undefined
@@ -118,10 +130,19 @@ export function buildUploadSegments(
     param: ParamName,
     pieces: readonly MultiRangeEditPiece[],
     sentinelAt?: (frame: number) => boolean | undefined,
-): Array<{ startFrame: number; values: number[] }> {
+    sourceAt?: (frame: number) => number,
+    editedAt?: (frame: number) => boolean | undefined,
+): FullResWriteSegment[] {
     return pieces.map((piece) => {
+        const present = buildPresentBitmap({
+            startFrame: piece.startFrame,
+            values: piece.values,
+            sourceAt,
+            editedAt,
+            sentinelAt,
+        });
         if (!isDynParam(param) || !sentinelAt) {
-            return { startFrame: piece.startFrame, values: piece.values };
+            return { startFrame: piece.startFrame, values: piece.values, present };
         }
         const sentinels = new Array<boolean>(piece.endFrame - piece.startFrame + 1);
         for (let f = piece.startFrame; f <= piece.endFrame; f += 1) {
@@ -130,6 +151,7 @@ export function buildUploadSegments(
         return {
             startFrame: piece.startFrame,
             values: restoreDynSentinels(piece.values.slice(), sentinels),
+            present,
         };
     });
 }

@@ -80,6 +80,7 @@ import {
     selectSyncEditsAcrossTakes,
     selectTempoMapVisible,
     selectTimelineSnap,
+    selectMidiEditorSettings,
     selectToolMode,
     selectVisibleReferenceRootTrackIds,
 } from "../selectors/editorPrefs";
@@ -88,7 +89,6 @@ import {
     selectFileBrowserView,
     selectFolderImportOptions,
 } from "../selectors/fileBrowserPrefs";
-import { selectProject } from "../selectors/document";
 import type { SessionRoot } from "../selectors/sessionRoot";
 
 export const refreshRuntime = createAsyncThunk("session/refreshRuntime", async () => {
@@ -141,6 +141,7 @@ export const persistUiSettings = createAsyncThunk(
             splitTransitionOverlapCrossfade: selectSplitTransitionOverlapCrossfade(state),
             snapEnabled: selectSnapEnabled(state),
             timelineSnap: selectTimelineSnap(state),
+            midiEditor: selectMidiEditorSettings(state),
             tempoMapVisible: selectTempoMapVisible(state),
             primaryTimeUnit: selectPrimaryTimeUnit(state),
             secondaryTimeUnit: selectSecondaryTimeUnit(state),
@@ -175,7 +176,6 @@ export const persistUiSettings = createAsyncThunk(
             reaperAutoTakePitchWrite: selectReaperAutoTakePitchWrite(state),
             paramAxisUnits: selectParamAxisUnits(state),
             paramAxisDirections: selectParamAxisDirections(state),
-            lastProjectSaveFormat: selectProject(state).lastSaveFormat,
             lockParamLines: selectLockParamLinesEnabled(state),
             metronomeEnabled: selectMetronomeEnabled(state),
             metronomeGain: selectMetronomeGain(state),

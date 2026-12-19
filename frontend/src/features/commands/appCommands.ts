@@ -4,6 +4,7 @@
  * plugin capability gating and edit-op routing, then looks the handler up in
  * `APP_COMMANDS` (command id → function of an `AppCommandContext`).
  */
+import { isMidiEditCommand } from "../../components/layout/midiEditor/midiMenuModel";
 import { capabilityDeniedText, pluginAllowsAction } from "../../services/hostCapabilities";
 import {
     classifyHostKeyRelay,
@@ -104,6 +105,33 @@ export function runAppCommand(
     const editOp = ACTION_TO_EDIT_OP[actionId];
     if (editOp) {
         routeEditOp(ctx, editOp);
+        return;
+    }
+    /*
+     * MIDI 音符编辑器命令。
+     *
+     * 【为什么在这里而不是面板自己的 keydown】面板内的监听与全局分发器会
+     * **同时**响应同一个按键（旧实现就是这样：在 MIDI 编辑器里按 Delete
+     * 连片段一起删掉）。走全局系统之后，键位可改、菜单能显示快捷键、
+     * 焦点裁决只有一处。
+     *
+     * 【为什么先判前缀再看类型】ActionId 的字符串前缀就是通道归属；
+     * 后缀由 `isMidiEditCommand` 收窄，未知后缀被显式丢弃而不是强转。
+     */
+    if (actionId.startsWith("midiEditor.")) {
+        const command = actionId.slice("midiEditor.".length);
+        if (isMidiEditCommand(command)) {
+            /*
+             * 【Shift 是"重复"的第二个落点】键位表里 `Ctrl+D` 与
+             * `Ctrl+Shift+D` 映射到同一个动作；把修饰键翻译成载荷之后，
+             * 命令层仍然只有一条"重复"。
+             */
+            const payload = command === "duplicate" && stroke.shift ? "span" : undefined;
+            emitWindowCommand(
+                "hifi:midiEditOp",
+                payload == null ? { op: command } : { op: command, payload },
+            );
+        }
         return;
     }
     // 三种「另存为指定格式」由同一张表驱动（与文件菜单子项共用映射）。

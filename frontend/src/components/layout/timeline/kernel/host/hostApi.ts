@@ -12,6 +12,7 @@ import {
 } from "../interaction/clipHeaderLayout";
 import type { HitTestClip } from "../interaction/hitTest";
 import type { TimelineHostContext } from "./hostContext";
+import { resolveClipContentKind } from "../../../../../utils/clipContentKind";
 import type { TimelineKernelHost } from "./hostTypes";
 
 /**
@@ -157,7 +158,8 @@ export function createTimelineKernelHostHandle(
                     playbackRate: clip.playbackRate,
                     name: clip.name,
                     groupId: clip.groupId,
-                    isMidiClip: clip.midiNoteCount != null,
+                    isMidiClip: resolveClipContentKind(clip) !== "audio",
+                    contentKind: resolveClipContentKind(clip),
                 },
                 clipWidthPx,
             );
@@ -174,7 +176,8 @@ export function createTimelineKernelHostHandle(
                     playbackRate: clip.playbackRate,
                     name: clip.name,
                     groupId: clip.groupId,
-                    isMidiClip: clip.midiNoteCount != null,
+                    isMidiClip: resolveClipContentKind(clip) !== "audio",
+                    contentKind: resolveClipContentKind(clip),
                 };
                 const headerLayout = resolveClipHeaderLayout({
                     clipWidthPx,
@@ -265,6 +268,55 @@ export function createTimelineKernelHostHandle(
                 null,
                 true,
             );
+        },
+
+        debugClipDetails(clipId: string) {
+            const clip = h.state.detailDrawClips.find((entry) => entry.id === clipId);
+            if (!clip) return null;
+            const headerHeight = Math.max(1, Math.min(clip.heightPx, clip.headerHeightPx));
+            const noteBlocks = (preview: unknown) => {
+                const value = preview as
+                    | {
+                          mode?: string;
+                          blocks?: readonly {
+                              leftPx: number;
+                              topPx: number;
+                              widthPx: number;
+                              heightPx: number;
+                          }[];
+                      }
+                    | undefined;
+                if (value?.mode !== "blocks" || value.blocks == null) return [];
+                return value.blocks.slice(0, 256).map((block) => ({
+                    leftPx: block.leftPx,
+                    topPx: block.topPx,
+                    widthPx: block.widthPx,
+                    heightPx: block.heightPx,
+                }));
+            };
+            return {
+                id: clip.id,
+                leftPx: clip.leftPx,
+                topPx: clip.topPx,
+                widthPx: clip.widthPx,
+                heightPx: clip.heightPx,
+                bodyTopPx: clip.topPx + headerHeight,
+                bodyHeightPx: Math.max(1, clip.heightPx - headerHeight),
+                midiLoopMarkerOffsetsPx: clip.midiLoopMarkerOffsetsPx ?? null,
+                takeLaneSeparatorOffsetsPx: clip.takeLaneSeparatorOffsetsPx ?? null,
+                midiTakePreviewLanes:
+                    clip.midiTakePreviewLanes?.map((lane) => ({
+                        takeId: lane.takeId,
+                        topPx: lane.topPx,
+                        heightPx: lane.heightPx,
+                        inactive: lane.inactive,
+                        loopMarkersPx: lane.loopMarkersPx ?? null,
+                        noteMode: lane.notePreview?.mode ?? null,
+                        noteBlocks: noteBlocks(lane.notePreview),
+                        pitchCurvePx: (lane.pitchCurvePx ?? []).slice(0, 256),
+                    })) ?? null,
+                midiNotePreviewBlocks: noteBlocks(clip.midiNotePreviewPx),
+            };
         },
 
         debugHitAt(clientX: number, clientY: number) {
