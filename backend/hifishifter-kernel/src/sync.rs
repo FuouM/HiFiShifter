@@ -37,3 +37,44 @@ impl<T: ?Sized> RwLockExt<T> for RwLock<T> {
         self.write().unwrap_or_else(PoisonError::into_inner)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{MutexExt, RwLockExt};
+    use std::collections::HashSet;
+    use std::sync::{Arc, Mutex, RwLock};
+
+    // A stretch job that panics while holding the inflight set must not leave its key
+    // stuck there: the next holder recovers the guard and sees the data as it was left.
+    #[test]
+    fn poisoned_mutex_recovers_with_its_data() {
+        let inflight = Arc::new(Mutex::new(HashSet::from(["clip-a", "clip-b"])));
+        let held = Arc::clone(&inflight);
+        let _ = std::thread::spawn(move || {
+            let _guard = held.lock().unwrap();
+            panic!("stretch job panicked while holding the lock");
+        })
+        .join();
+        assert!(inflight.is_poisoned());
+
+        assert!(inflight.lock_or_recover().remove("clip-a"));
+        assert_eq!(*inflight.lock_or_recover(), HashSet::from(["clip-b"]));
+    }
+
+    #[test]
+    fn poisoned_rwlock_recovers_for_readers_and_writers() {
+        let settings = Arc::new(RwLock::new(vec![1, 2]));
+        let held = Arc::clone(&settings);
+        let _ = std::thread::spawn(move || {
+            let mut guard = held.write().unwrap();
+            guard.push(3);
+            panic!("writer panicked mid-update");
+        })
+        .join();
+        assert!(settings.is_poisoned());
+
+        assert_eq!(*settings.read_or_recover(), vec![1, 2, 3]);
+        settings.write_or_recover().push(4);
+        assert_eq!(*settings.read_or_recover(), vec![1, 2, 3, 4]);
+    }
+}

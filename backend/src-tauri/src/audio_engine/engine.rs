@@ -377,9 +377,7 @@ impl AudioEngine {
                         if last_bus_advance.elapsed() < METER_STALL_FALLBACK {
                             continue;
                         }
-                        let Ok(mut state) = meter_state.lock() else {
-                            continue;
-                        };
+                        let mut state = meter_state.lock_or_recover();
                         let mut changed = false;
                         for value in state.values_mut() {
                             if value.peak_linear != 0.0 {
@@ -408,9 +406,7 @@ impl AudioEngine {
                                 snap.track_ids.len()
                             );
                         }
-                        let Ok(mut state) = meter_state.lock() else {
-                            continue;
-                        };
+                        let mut state = meter_state.lock_or_recover();
                         let mut next: HashMap<String, TrackMeterValue> =
                             HashMap::with_capacity(snap.track_ids.len());
                         for (slot, track_id) in snap.track_ids.iter().enumerate() {
@@ -431,9 +427,7 @@ impl AudioEngine {
                     last_map_generation = map_generation;
 
                     let payload = {
-                        let Ok(state) = meter_state.lock() else {
-                            continue;
-                        };
+                        let state = meter_state.lock_or_recover();
                         TrackMeterPayload {
                             tracks: state
                                 .iter()
@@ -453,9 +447,7 @@ impl AudioEngine {
                     // 但 meter 线程仍只认创建时的 `None`，导致 `track_meter` 事件永远
                     // 不发射（音频正常、所有轨道电平恒为 -inf）。
                     let app = {
-                        let Ok(mut guard) = meter_app_handle.lock() else {
-                            continue;
-                        };
+                        let mut guard = meter_app_handle.lock_or_recover();
                         if guard.is_none() {
                             *guard = crate::app_events::app_handle().cloned();
                         }
@@ -578,9 +570,7 @@ impl AudioEngine {
                                     }
                                 };
                                 if !runtime_available {
-                                    if let Ok(mut s) = inflight.lock() {
-                                        s.remove(&job.key);
-                                    }
+                                    inflight.lock_or_recover().remove(&job.key);
                                     return;
                                 }
 
@@ -591,9 +581,7 @@ impl AudioEngine {
                                 ) {
                                     Some(v) => v,
                                     None => {
-                                        if let Ok(mut s) = inflight.lock() {
-                                            s.remove(&job.key);
-                                        }
+                                        inflight.lock_or_recover().remove(&job.key);
                                         return;
                                     }
                                 };
@@ -606,9 +594,7 @@ impl AudioEngine {
                                 );
                                 let loop_in_frames = src_end.saturating_sub(src_start) as usize;
                                 if loop_in_frames < 2 {
-                                    if let Ok(mut s) = inflight.lock() {
-                                        s.remove(&job.key);
-                                    }
+                                    inflight.lock_or_recover().remove(&job.key);
                                     return;
                                 }
 
@@ -619,18 +605,14 @@ impl AudioEngine {
                                         1.0
                                     };
                                 if (playback_rate - 1.0).abs() <= 1e-6 {
-                                    if let Ok(mut s) = inflight.lock() {
-                                        s.remove(&job.key);
-                                    }
+                                    inflight.lock_or_recover().remove(&job.key);
                                     return;
                                 }
 
                                 let i0 = (src_start as usize) * 2;
                                 let i1 = (src_end as usize) * 2;
                                 if i1 > src.pcm.len() || i0 + 4 > i1 {
-                                    if let Ok(mut s) = inflight.lock() {
-                                        s.remove(&job.key);
-                                    }
+                                    inflight.lock_or_recover().remove(&job.key);
                                     return;
                                 }
 
@@ -664,12 +646,14 @@ impl AudioEngine {
                                     pcm: Arc::new(stretched),
                                 };
 
-                                if let Ok(mut m) = stretch_cache.lock() {
-                                    // Byte-budgeted LRU: evicts the least-recently-used
-                                    // entry beyond the entry cap or the byte budget.
-                                    let pcm_bytes = stretched_src.pcm_bytes();
-                                    m.insert(job.key.clone(), stretched_src, pcm_bytes);
-                                }
+                                // Byte-budgeted LRU: evicts the least-recently-used
+                                // entry beyond the entry cap or the byte budget.
+                                let pcm_bytes = stretched_src.pcm_bytes();
+                                stretch_cache.lock_or_recover().insert(
+                                    job.key.clone(),
+                                    stretched_src,
+                                    pcm_bytes,
+                                );
 
                                 // 向前端推送拉伸完成事件
                                 if let Some(ref app) = job.app_handle {
@@ -685,9 +669,7 @@ impl AudioEngine {
                                 let _ = tx_ready.send(EngineCommand::StretchReady { key: job.key });
                             }));
                         if job_result.is_err() {
-                            if let Ok(mut s) = inflight.lock() {
-                                s.remove(&inflight_key);
-                            }
+                            inflight.lock_or_recover().remove(&inflight_key);
                             if let Some(ref app) = job.app_handle {
                                 let _ = app.emit(
                                     "stretch_progress",
@@ -1234,22 +1216,20 @@ fn reset_track_meter_state(
     meter_state: &Arc<Mutex<HashMap<String, TrackMeterValue>>>,
     meter_generation: &Arc<AtomicU64>,
 ) {
-    if let Ok(mut state) = meter_state.lock() {
-        state.clear();
-        meter_generation.fetch_add(1, Ordering::Relaxed);
-    }
+    let mut state = meter_state.lock_or_recover();
+    state.clear();
+    meter_generation.fetch_add(1, Ordering::Relaxed);
 }
 
 fn idle_track_meter_state(
     meter_state: &Arc<Mutex<HashMap<String, TrackMeterValue>>>,
     meter_generation: &Arc<AtomicU64>,
 ) {
-    if let Ok(mut state) = meter_state.lock() {
-        for value in state.values_mut() {
-            value.peak_linear = 0.0;
-        }
-        meter_generation.fetch_add(1, Ordering::Relaxed);
+    let mut state = meter_state.lock_or_recover();
+    for value in state.values_mut() {
+        value.peak_linear = 0.0;
     }
+    meter_generation.fetch_add(1, Ordering::Relaxed);
 }
 
 struct EngineWorkerState<'a> {
@@ -2207,21 +2187,24 @@ fn handle_update_timeline(s: &mut EngineWorkerState, tl: TimelineState) {
             // 使用字符串比较（与 handle_evict_source_path 保持一致），兼容不同 PathBuf 表示形式。
             for stale_path in &stale_source_paths {
                 // 1. 解码缓存（解码 LRU，按字节预算）
-                if let Ok(mut cache) = s.cache.lock() {
+                {
+                    let mut cache = s.cache.lock_or_recover();
                     cache.invalidate_where(|(p, _)| {
                         p.to_string_lossy().as_ref() == stale_path.as_str()
                     });
                 }
 
                 // 2. Stretch 缓存
-                if let Ok(mut sc) = s.stretch_cache.lock() {
+                {
+                    let mut sc = s.stretch_cache.lock_or_recover();
                     sc.invalidate_where(|k| {
                         k.path.to_string_lossy().as_ref() == stale_path.as_str()
                     });
                 }
 
                 // 3. Stretch inflight
-                if let Ok(mut si) = s.stretch_inflight.lock() {
+                {
+                    let mut si = s.stretch_inflight.lock_or_recover();
                     let inflight_keys: Vec<StretchKey> = si
                         .iter()
                         .filter(|k| k.path.to_string_lossy().as_ref() == stale_path.as_str())
@@ -2525,9 +2508,7 @@ fn handle_update_timeline(s: &mut EngineWorkerState, tl: TimelineState) {
 }
 
 fn handle_stretch_ready(s: &mut EngineWorkerState, key: StretchKey) {
-    if let Ok(mut inflight) = s.stretch_inflight.lock() {
-        inflight.remove(&key);
-    }
+    s.stretch_inflight.lock_or_recover().remove(&key);
 
     // 拉伸完成后，pitch 分析不再依赖拉伸 PCM（始终分析原始源音频），
     // 所以不需要 invalidate pitch 缓存或重新调度分析。
@@ -2656,7 +2637,8 @@ fn handle_clip_pitch_ready(s: &mut EngineWorkerState, clip_id: String) {
 /// 确保在 `UpdateTimeline` 处理之前缓存已被清空，避免 `build_snapshot` 使用旧数据。
 fn handle_evict_source_path(s: &mut EngineWorkerState, path: &str) {
     // 1. 解码缓存（解码 LRU，按字节预算）—— 使用字符串比较以兼容不同 PathBuf 表示
-    if let Ok(mut cache) = s.cache.lock() {
+    {
+        let mut cache = s.cache.lock_or_recover();
         let before = cache.len();
         cache.invalidate_where(|(p, _)| p.to_string_lossy().as_ref() == path);
         let evicted = before - cache.len();
@@ -2670,7 +2652,8 @@ fn handle_evict_source_path(s: &mut EngineWorkerState, path: &str) {
     }
 
     // 2. 拉伸缓存
-    if let Ok(mut sc) = s.stretch_cache.lock() {
+    {
+        let mut sc = s.stretch_cache.lock_or_recover();
         let before = sc.len();
         sc.invalidate_where(|k| k.path.to_string_lossy().as_ref() == path);
         let evicted = before - sc.len();
@@ -2684,7 +2667,8 @@ fn handle_evict_source_path(s: &mut EngineWorkerState, path: &str) {
     }
 
     // 3. 拉伸 inflight
-    if let Ok(mut si) = s.stretch_inflight.lock() {
+    {
+        let mut si = s.stretch_inflight.lock_or_recover();
         let inflight_keys: Vec<StretchKey> = si
             .iter()
             .filter(|k| k.path.to_string_lossy().as_ref() == path)
