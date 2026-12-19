@@ -26,7 +26,7 @@ test 4857 backend/hifishifter-kernel/src/state/model_tests.rs
 prod 2472 backend/hifishifter-kernel/src/vocoder_ort_session.rs
 prod 1426 backend/hifishifter-mcp/src/contract.rs
 prod 1539 backend/hifishifter-mcp/src/voicebank/library.rs
-prod 4590 backend/hifishifter-mcp/src/voicebank/plan.rs
+prod 4593 backend/hifishifter-mcp/src/voicebank/plan.rs
 prod 2206 backend/hifishifter-mcp/src/voicebank/review.rs
 test 3672 backend/hifishifter-mcp/src/voicebank/tests.rs
 prod 1994 backend/hifishifter-mcp/src/voicebank/validate.rs
