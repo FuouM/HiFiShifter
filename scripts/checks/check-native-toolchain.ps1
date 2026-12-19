@@ -113,10 +113,12 @@ Assert-True ($msvcText.Contains('VSCMD_ARG_TGT_ARCH')) 'msvc-env.ps1 must verify
 # Criterion: a script that mentions cargo outside a comment must import msvc-env.ps1 or
 # android-env.ps1 (both of which end in Set-NativeToolchain). Files under scripts\env\ ARE the
 # toolchain; install_deps_windows.ps1 only runs "cargo install", which compiles nothing from this
-# repository, so neither needs the import.
+# repository, and check-app-build.ps1 only probes an executable that is already built (cargo
+# appears in its error message, not as a command), so none of them needs the import.
 $exempt = @(
     (Join-Path $root 'scripts\env'),
-    (Join-Path $root 'scripts\setup\install_deps_windows.ps1')
+    (Join-Path $root 'scripts\setup\install_deps_windows.ps1'),
+    (Join-Path $root 'scripts\checks\check-app-build.ps1')
 )
 foreach ($script in (Get-ChildItem -Path (Join-Path $root 'scripts') -Recurse -Filter '*.ps1' -File)) {
     $skip = $false

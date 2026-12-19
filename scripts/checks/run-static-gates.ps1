@@ -15,10 +15,20 @@ $ErrorActionPreference = 'Stop'
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 Set-Location $root
 
+# Every gate runs even after one fails, so a single run lists all failures; the script
+# still exits non-zero when any gate failed.
+$script:failedGates = New-Object System.Collections.Generic.List[string]
 function Invoke-Gate([string]$name, [scriptblock]$body) {
     Write-Host "== $name" -ForegroundColor Cyan
-    & $body
-    if ($LASTEXITCODE) { throw "$name failed (exit $LASTEXITCODE)" }
+    $global:LASTEXITCODE = 0
+    try {
+        & $body
+        if ($LASTEXITCODE) { $script:failedGates.Add("$name (exit $LASTEXITCODE)") }
+    }
+    catch {
+        Write-Host $_.Exception.Message -ForegroundColor Red
+        $script:failedGates.Add("$name ($($_.Exception.Message.Split("`n")[0]))")
+    }
 }
 
 # Every extern "system" entry point the host calls must carry its own panic guard
@@ -325,4 +335,15 @@ Invoke-Gate 'Undo anchor identity gate' { python scripts/checks/check-undo-ancho
 # get_param_frames call; the load-boundary migration is the only place that may clear.
 Invoke-Gate 'Pitch edit identity gate' { python scripts/checks/check-pitch-edit-identity.py }
 
+# Refactor fences. A design note moved out of a source file leaves a docs/ pointer behind,
+# and a pointer to a file that never existed only fails the reader. The size budget keeps
+# the god files from growing while they are being split; pins only go down.
+Invoke-Gate 'Docs link gate' { python scripts/checks/check-docs-links.py }
+Invoke-Gate 'Rust file size gate' { python scripts/checks/check-rust-file-size.py }
+
+if ($script:failedGates.Count) {
+    Write-Host ("Failed static gates ({0}):" -f $script:failedGates.Count) -ForegroundColor Red
+    foreach ($gate in $script:failedGates) { Write-Host "  - $gate" -ForegroundColor Red }
+    throw "$($script:failedGates.Count) static gate(s) failed"
+}
 Write-Host 'All static gates passed.' -ForegroundColor Green

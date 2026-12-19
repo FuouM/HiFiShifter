@@ -102,9 +102,14 @@ REQUIRED = (
         "clip gain cancel must discard the preview",
     ),
     (
-        "frontend/src/components/layout/timeline/TrackList.tsx",
+        "frontend/src/components/layout/timeline/trackList/useTrackVolumeControls.ts",
         r"audition\?\.preview",
-        "track fader drag/wheel must preview",
+        "track fader drag must preview",
+    ),
+    (
+        "frontend/src/components/layout/timeline/trackList/useTrackListScrollInput.ts",
+        r"audition\?\.preview",
+        "track fader wheel must preview",
     ),
     (
         "frontend/src/components/layout/timeline/hooks/useTimelineKernelFade.ts",

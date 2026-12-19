@@ -15,10 +15,13 @@ PIANO = os.path.join(FRONTEND, 'components', 'layout', 'pianoRoll')
 
 # Direct clears are only legal on failure / scope switch / timeout, or behind
 # the block-handoff's own fail-closed isParamBlockAuthorityVisible proof.
+# The three panel/model files hold the panel model's clears since it was split.
 ALLOWED_CLEAR_FILES = {
     'useLiveParamEditing.ts',
-    'usePianoRollPanelModel.tsx',
     'useParamBlockDragHandoff.ts',
+    'useParamBlockEditingModel.ts',
+    'useParamBlockGestureModel.ts',
+    'useParamBlockStateModel.ts',
 }
 
 
@@ -55,9 +58,9 @@ def main() -> int:
     ):
         if needle not in live:
             problems.append(f'useLiveParamEditing.ts: missing fail-closed condition {needle!r}')
-    blocks = read(os.path.join(PIANO, 'paramBlocks.ts'))
+    blocks = read(os.path.join(PIANO, 'paramBlocks', 'dragSegments.ts'))
     if 'firstIndex > lastIndex' not in blocks or 'return false' not in blocks:
-        problems.append('paramBlocks.ts: paramViewContainsCommittedSegments must fail closed on an empty sample grid')
+        problems.append('paramBlocks/dragSegments.ts: paramViewContainsCommittedSegments must fail closed on an empty sample grid')
     stroke = read(os.path.join(PIANO, 'strokeBuffer.ts'))
     if 'coversAnySampledFrame' not in stroke or 'liveEditCaughtUp' not in stroke:
         problems.append('strokeBuffer.ts: liveEditCaughtUp must require sampled-frame coverage')

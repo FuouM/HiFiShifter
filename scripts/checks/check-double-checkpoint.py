@@ -63,7 +63,7 @@ def main() -> int:
         for problem in problems:
             print('  ' + problem)
         print()
-        print('See docs/plans/2026-12-15-reaper-ara-undo-granularity-param-flicker-and-batch-freeze.md (WP-3/WP-4).')
+        print('Why: see the comment above "Double checkpoint gate" in scripts/checks/run-static-gates.ps1.')
         return 1
 
     print('double checkpoint gate: clean')
