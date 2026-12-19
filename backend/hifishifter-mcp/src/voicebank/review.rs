@@ -1633,10 +1633,8 @@ pub fn publish_review_update(
     }
 
     if !audit_records.is_empty() {
-        let mut bytes = match read_safe_optional(&library.root, "review/audit.jsonl")? {
-            Some(existing) => existing,
-            None => Vec::new(),
-        };
+        let mut bytes: Vec<u8> =
+            read_safe_optional(&library.root, "review/audit.jsonl")?.unwrap_or_default();
         if !bytes.is_empty() && !bytes.ends_with(b"\n") {
             bytes.push(b'\n');
         }
@@ -2049,6 +2047,7 @@ impl PhraseMarks {
 
 /// Minimal legacy single-note migration: build a one-syllable draft phrase
 /// (marked `needs_review`) for a producer to calibrate.
+#[allow(clippy::too_many_arguments)]
 pub fn draft_legacy_single_note_marks(
     phrase_id: &str,
     wav_rel_path: &str,

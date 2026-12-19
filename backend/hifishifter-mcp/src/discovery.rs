@@ -74,7 +74,7 @@ pub fn list_instance_records(registry_dir: &Path) -> Vec<InstanceRecord> {
             }
         }
     }
-    records.sort_by(|a, b| b.updated_at_unix_ms.cmp(&a.updated_at_unix_ms));
+    records.sort_by_key(|record| std::cmp::Reverse(record.updated_at_unix_ms));
     records
 }
 

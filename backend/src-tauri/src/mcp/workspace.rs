@@ -130,17 +130,12 @@ pub(super) fn execute(control: &McpControl, request: &WorkspaceRequest) -> Resul
 pub(super) fn sanitize_component(input: &str, fallback: &str, max_chars: usize) -> String {
     let max_chars = max_chars.max(1);
     let mut out = String::new();
-    let mut count = 0usize;
-    for ch in input.chars() {
-        if count >= max_chars {
-            break;
-        }
+    for ch in input.chars().take(max_chars) {
         let safe =
             !ch.is_control() && !matches!(ch, '/' | '\\' | '<' | '>' | ':' | '"' | '|' | '?' | '*');
         out.push(if safe { ch } else { '_' });
-        count += 1;
     }
-    let trimmed = out.trim().trim_end_matches(|c: char| c == '.' || c == ' ');
+    let trimmed = out.trim().trim_end_matches(['.', ' ']);
     if trimmed.is_empty() || trimmed == "." || trimmed == ".." {
         return fallback.to_string();
     }

@@ -50,8 +50,7 @@ fn report_pending(app: &tauri::AppHandle, usage: Usage) {
     let os = crate::platform::os();
     log::warn!(
         "[audio_session] native audio session not configured yet on {os:?} (usage={usage:?}); \
-         iOS defaults to .soloAmbient, so the silent switch and screen lock will mute playback. \
-         See docs/plans/2026-11-24-mobile-adaptation-design.md §5.4 / P1-4."
+         iOS defaults to .soloAmbient, so the silent switch and screen lock will mute playback."
     );
     // 诊断包里也要看得到：用户报"锁屏后没声音"时，这一行是唯一能证明
     // "类别从未被设置"的证据。

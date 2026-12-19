@@ -746,7 +746,7 @@ where
         (padding_before, "padding_before_sec"),
         (padding_after, "padding_after_sec"),
     ] {
-        if !value.is_finite() || value < 0.0 || value > 30.0 {
+        if !value.is_finite() || !(0.0..=30.0).contains(&value) {
             return Err(Failure::new(
                 "INVALID_ARGUMENT",
                 format!("{name} must be finite and in [0, 30]"),
@@ -1004,15 +1004,15 @@ where
         .first()
         .map(|group| group.window.sample_rate)
         .unwrap_or(sample_rate);
-    if job.as_ref().is_some_and(|job| job.reel) {
-        if prepared.iter().any(|group| {
+    if job.as_ref().is_some_and(|job| job.reel)
+        && prepared.iter().any(|group| {
             group.window.sample_rate != actual_sample_rate || group.window.channels != channels
-        }) {
-            return Err(Failure::new(
-                "PREVIEW_RENDER_FAILED",
-                "compare groups rendered with different sample rates or channels; cannot build reel",
-            ));
-        }
+        })
+    {
+        return Err(Failure::new(
+            "PREVIEW_RENDER_FAILED",
+            "compare groups rendered with different sample rates or channels; cannot build reel",
+        ));
     }
     let reel = if job.as_ref().is_some_and(|job| job.reel) {
         let slices: Vec<&[f32]> = prepared

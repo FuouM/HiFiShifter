@@ -553,7 +553,7 @@ pub(super) fn import(
     }
     tl.project_sec = tl.project_sec.max(end);
     state.audio_engine.update_timeline(tl.clone());
-    let mut payload = tl.to_payload();
+    let mut payload = state.timeline_payload(&tl);
     payload.created_clip_ids = Some(ids);
     payload.project = Some(state.project_meta_payload());
     Ok(payload)

@@ -377,11 +377,7 @@ fn validate_query_request(snapshot: &TimelineState, q: &QueryRequest) -> Result<
                 }
                 let unknown: Vec<&str> = fields
                     .iter()
-                    .filter(|field| {
-                        !CLIP_PROJECTION_FIELDS
-                            .iter()
-                            .any(|available| *available == field.as_str())
-                    })
+                    .filter(|field| !CLIP_PROJECTION_FIELDS.contains(&field.as_str()))
                     .map(String::as_str)
                     .collect();
                 if !unknown.is_empty() {
@@ -512,7 +508,8 @@ pub(super) fn view_snapshot(app: &tauri::AppHandle) -> Value {
     let control = app.state::<McpControl>();
     let tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
     let revision = stamp(&state, &tl, &control.instance_id);
-    let mut timeline = tl.to_payload();
+    // MCP replies go to the agent, not the WebView, and carry their own MCP revision.
+    let mut timeline = tl.to_payload(); // payload-gate: allow
     timeline.project = Some(state.project_meta_payload());
     json!({ "ok": true, "revision": revision, "timeline": timeline })
 }
@@ -748,7 +745,7 @@ fn run(host: &dyn McpRuntimeHost, request: EditorRequest) -> Result<Value, Failu
                     json!({"start":a,"end":b,"quarter_notes":y-x,"whole_notes":(y-x)/4.0})
                 }
                 QueryKind::Timeline => {
-                    let mut v = snapshot.to_payload_lite();
+                    let mut v = snapshot.to_payload_lite(); // payload-gate: allow (MCP query reply)
                     v.clips = v.clips.into_iter().skip(offset).take(limit).collect();
                     encode(v)?
                 }
@@ -763,7 +760,7 @@ fn run(host: &dyn McpRuntimeHost, request: EditorRequest) -> Result<Value, Failu
                 )?,
                 QueryKind::Clips => {
                     let include_waveform = q.include_waveform == Some(true);
-                    let mut payload = snapshot.to_payload();
+                    let mut payload = snapshot.to_payload(); // payload-gate: allow (MCP query reply)
                     if !include_waveform {
                         for clip in &mut payload.clips {
                             clip.waveform_preview = None;
@@ -813,7 +810,7 @@ fn run(host: &dyn McpRuntimeHost, request: EditorRequest) -> Result<Value, Failu
                                 .and_then(|clip| clip.waveform_preview.as_ref());
                             if let (Some(dir), Some(preview)) = (waveform_dir.as_deref(), preview) {
                                 let artifact =
-                                    waveform::write_waveform_artifact(&dir, &clip_id, preview)
+                                    waveform::write_waveform_artifact(dir, &clip_id, preview)
                                         .map_err(|error| {
                                             Failure::new(McpErrorCode::SaveFailed.as_str(), error)
                                         })?;
@@ -2143,7 +2140,6 @@ fn execute_wait(host: &dyn McpRuntimeHost, request: WaitRequest) -> Result<Value
                 .parent()
                 .map(std::path::Path::to_path_buf)
                 .unwrap_or_default();
-            let auto_bg = state.ui_settings_snapshot().auto_background_render;
             let manager = hifishifter_kernel::clip_rendering_state::global_clip_rendering_state()
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
@@ -2296,9 +2292,7 @@ fn execute_wait(host: &dyn McpRuntimeHost, request: WaitRequest) -> Result<Value
                     "pending_reasons": pending_reasons,
                 }));
             }
-            if any_pending && auto_bg {
-                all_ready = false;
-            } else if any_pending && !auto_bg {
+            if any_pending {
                 all_ready = false;
             }
             // Terminal failure settles the wait immediately, matching ClipRender.

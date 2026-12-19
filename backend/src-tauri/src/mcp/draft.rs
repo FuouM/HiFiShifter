@@ -52,7 +52,7 @@ pub(super) fn finite(value: f64, min: f64, max: f64, field: &str) -> Result<()> 
 }
 
 fn validate_playback_rate(value: f64, field: &str) -> Result<f32> {
-    if value.is_finite() && value >= PLAYBACK_RATE_MIN && value <= PLAYBACK_RATE_MAX {
+    if value.is_finite() && (PLAYBACK_RATE_MIN..=PLAYBACK_RATE_MAX).contains(&value) {
         return Ok(value as f32);
     }
     let requested = if value.is_finite() {
@@ -552,7 +552,7 @@ pub(super) fn apply(
                                 source,
                                 source + length * rate as f64,
                                 spec,
-                                &format!("candidates.normalize"),
+                                "candidates.normalize",
                             )
                             .map_err(invalid)?,
                         ),

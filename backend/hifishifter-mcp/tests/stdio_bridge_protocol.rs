@@ -59,10 +59,13 @@ async fn read_request(socket: &mut tokio::net::TcpStream) -> Option<(String, Val
     Some((headers, body))
 }
 
-async fn start_mock_server() -> (String, Arc<Mutex<Vec<(Option<String>, Value)>>>) {
+/// Requests the mock server received: (MCP-Protocol-Version header, JSON body).
+type RecordedRequests = Arc<Mutex<Vec<(Option<String>, Value)>>>;
+
+async fn start_mock_server() -> (String, RecordedRequests) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
-    let records: Arc<Mutex<Vec<(Option<String>, Value)>>> = Arc::new(Mutex::new(Vec::new()));
+    let records: RecordedRequests = Arc::new(Mutex::new(Vec::new()));
     let records_for_server = records.clone();
     tokio::spawn(async move {
         loop {

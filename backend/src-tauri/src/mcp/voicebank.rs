@@ -365,7 +365,7 @@ fn normalize_phone_label(raw: &str) -> String {
 
 fn split_reading_vowel(reading: &str) -> Option<(String, String)> {
     let normalized = reading.trim().to_ascii_lowercase();
-    let vowel_index = normalized.find(|ch: char| matches!(ch, 'a' | 'e' | 'i' | 'o' | 'u'))?;
+    let vowel_index = normalized.find(['a', 'e', 'i', 'o', 'u'])?;
     let onset = normalized[..vowel_index].to_string();
     let vowel = normalized[vowel_index..].to_string();
     if onset.is_empty() || vowel.is_empty() {

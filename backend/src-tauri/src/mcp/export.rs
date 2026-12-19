@@ -339,7 +339,7 @@ pub(super) fn execute_export(
         (request.start_sec, "start_sec"),
         (request.end_sec, "end_sec"),
     ] {
-        if !value.is_finite() || value < 0.0 || value > 86400.0 {
+        if !value.is_finite() || !(0.0..=86400.0).contains(&value) {
             return Err(Failure::new(
                 McpErrorCode::InvalidArgument.as_str(),
                 format!("{name} must be finite and in [0, 86400]"),
