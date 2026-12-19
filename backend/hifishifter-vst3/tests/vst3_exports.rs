@@ -9,6 +9,17 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+/// The cargo profile directory the cdylib is built into: the parent of the `deps/`
+/// directory that holds this test binary. It follows `--target`, `build.target` and
+/// `CARGO_TARGET_DIR`, which a hard-coded `target/debug` does not.
+fn profile_dir() -> PathBuf {
+    let exe = std::env::current_exe().expect("test binary path");
+    exe.parent()
+        .and_then(Path::parent)
+        .expect("test binary lives in <profile>/deps")
+        .to_path_buf()
+}
+
 /// 各平台的模块产物文件名。
 fn module_file_name() -> &'static str {
     if cfg!(target_os = "windows") {
@@ -127,9 +138,7 @@ fn is_system_module(name: &str) -> bool {
 #[cfg(target_os = "windows")]
 #[test]
 fn the_engine_only_imports_dlls_the_bundle_ships() {
-    let artifact = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../target/debug")
-        .join(module_file_name());
+    let artifact = profile_dir().join(module_file_name());
     assert!(
         artifact.is_file(),
         "找不到 {} —— 先跑 cargo build -p hifishifter-vst3",
@@ -151,9 +160,7 @@ fn the_engine_only_imports_dlls_the_bundle_ships() {
 
 #[test]
 fn the_vst3_module_entry_points_are_exported() {
-    let artifact = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../target/debug")
-        .join(module_file_name());
+    let artifact = profile_dir().join(module_file_name());
     assert!(
         artifact.is_file(),
         "找不到 {} —— 先跑 `cargo build -p hifishifter-vst3` 再跑测试（cdylib 不由 cargo test 产出）",

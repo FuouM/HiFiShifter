@@ -6,6 +6,17 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+/// The cargo profile directory the cdylib is built into: the parent of the `deps/`
+/// directory that holds this test binary. It follows `--target`, `build.target` and
+/// `CARGO_TARGET_DIR`, which a hard-coded `target/debug` does not.
+fn profile_dir() -> PathBuf {
+    let exe = std::env::current_exe().expect("test binary path");
+    exe.parent()
+        .and_then(Path::parent)
+        .expect("test binary lives in <profile>/deps")
+        .to_path_buf()
+}
+
 /// `dumpbin /dependents` 的解析：取出导入的 DLL 名（小写）。
 #[cfg(target_os = "windows")]
 fn imported_dlls(artifact: &Path) -> Vec<String> {
@@ -75,9 +86,7 @@ fn is_system_module(name: &str) -> bool {
 #[cfg(target_os = "windows")]
 #[test]
 fn the_clap_module_imports_nothing_beyond_system_libraries() {
-    let artifact = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../target/debug")
-        .join("hifishifter_clap.dll");
+    let artifact = profile_dir().join("hifishifter_clap.dll");
     assert!(
         artifact.is_file(),
         "找不到 {} —— 先跑 cargo build -p hifishifter-clap",
@@ -96,7 +105,7 @@ fn the_clap_module_imports_nothing_beyond_system_libraries() {
 
 #[test]
 fn the_clap_module_entry_point_is_exported() {
-    let target = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/debug");
+    let target = profile_dir();
     let (name, dll) = if cfg!(windows) {
         ("hifishifter_clap.dll", "hifishifter_clap.dll")
     } else if cfg!(target_os = "macos") {
@@ -140,7 +149,7 @@ fn the_clap_module_entry_point_is_exported() {
 /// 若它们重新出现，说明有人把某个格式壳塞回了共享层（`hifishifter-plugin`）。
 #[test]
 fn the_clap_module_never_exports_vst3_entry_points() {
-    let target = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/debug");
+    let target = profile_dir();
     let dll = if cfg!(windows) {
         "hifishifter_clap.dll"
     } else if cfg!(target_os = "macos") {
