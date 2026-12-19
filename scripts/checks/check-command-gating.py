@@ -22,6 +22,13 @@ A frontend method must appear in at least one of them. The reverse direction is
 deliberately *not* checked: a backend command with no frontend caller is normal
 (plugin-only control paths, diagnostic entry points).
 
+The full app and plugin command-name sets are also pinned in
+`scripts/checks/command-names.txt`. Splitting `generate_handler!` or the
+plugin's `dispatch` match must not lose a command silently; an intended add,
+rename or removal updates the snapshot in the same change:
+
+  python scripts/checks/check-command-gating.py --update
+
 MAINTENANCE RULE: a new dispatch surface (a module with its own
 `"command" => ...` match) MUST be registered in the constants below — the same
 obligation `check-ffi-guards.py` documents for its SCAN_ROOTS. An unregistered
@@ -54,6 +61,7 @@ PLUGIN_CAPTURE = ROOT / "backend" / "hifishifter-plugin" / "src" / "capture" / "
 # use constants; the constant values are declared in protocol.rs (plugin_ready
 # is the page's first sentence, plugin_heap its self-reported memory info).
 PLUGIN_PROTOCOL = ROOT / "backend" / "hifishifter-plugin" / "src" / "editor" / "gui" / "protocol.rs"
+SNAPSHOT = ROOT / "scripts" / "checks" / "command-names.txt"
 
 # Commands that exist on only one of the two backends.
 #
@@ -245,9 +253,8 @@ def plugin_commands(*sources: str) -> set[str]:
     for source in sources:
         commands |= set(re.findall(r'"([A-Za-z0-9_]+)"\s*=>', source))
         commands |= set(re.findall(r'Some\("([A-Za-z0-9_]+)"\)', source))
-        commands |= set(re.findall(r'Some\(command @ \(([^)]*)\)\)', source))
-        # The multi-arm forms above only capture the first alternative; collect the
-        # quoted names inside every `Some(command @ (...))` group separately.
+        # Multi-name arms: collect the quoted names inside every
+        # `Some(command @ (...))` group.
         for group in re.findall(r"Some\((?:command @ )?\(([^)]*)\)\)", source):
             commands |= set(re.findall(r'"([A-Za-z0-9_]+)"', group))
         commands |= set(re.findall(r'Some\("([A-Za-z0-9_]+)"\)\s*\|', source))
@@ -266,12 +273,57 @@ def plugin_commands(*sources: str) -> set[str]:
     return commands
 
 
+def snapshot_lines(app: set[str], plugin: set[str]) -> list[str]:
+    return [f"app {name}" for name in sorted(app)] + [
+        f"plugin {name}" for name in sorted(plugin)
+    ]
+
+
+def write_snapshot(app: set[str], plugin: set[str]) -> None:
+    header = [
+        "# Registered command names: the IPC contract of the app and the plugin.",
+        "# Written by: python scripts/checks/check-command-gating.py --update",
+        "# Plugin names come from every string match arm in its dispatch files, so a",
+        "# few arms that are not commands (log levels, waveform names) appear too.",
+    ]
+    SNAPSHOT.write_text(
+        "\n".join(header + snapshot_lines(app, plugin)) + "\n", encoding="utf-8"
+    )
+
+
+def snapshot_drift(app: set[str], plugin: set[str]) -> tuple[list[str], list[str]]:
+    """(registered but not in the snapshot, in the snapshot but no longer registered)."""
+    pinned = {
+        line.strip()
+        for line in read(SNAPSHOT).splitlines()
+        if line.strip() and not line.startswith("#")
+    }
+    current = set(snapshot_lines(app, plugin))
+    return sorted(current - pinned), sorted(pinned - current)
+
+
 def main() -> int:
     methods = frontend_methods(read(INVOKE))
     app = app_commands(read(APP_LIB))
     plugin = plugin_commands(
         read(PLUGIN_ACTOR), read(PLUGIN_EDITOR_UI), read(PLUGIN_CAPTURE)
     )
+    if "--update" in sys.argv[1:]:
+        write_snapshot(app, plugin)
+        print(f"check-command-gating: wrote {len(app)} app and {len(plugin)} plugin names")
+        return 0
+    added, removed = snapshot_drift(app, plugin)
+    if added or removed:
+        print("check-command-gating: registered commands differ from command-names.txt")
+        for line in removed:
+            print(f"  - lost: {line}")
+        for line in added:
+            print(f"  + new:  {line}")
+        print(
+            "\nA lost command breaks every caller at runtime. If the change is "
+            "intended, run `python scripts/checks/check-command-gating.py --update`."
+        )
+        return 1
     known = app | plugin
 
     missing = sorted(methods - known)
