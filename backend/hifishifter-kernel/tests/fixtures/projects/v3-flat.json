@@ -1,0 +1,84 @@
+{
+  "version": 3,
+  "name": "v3-flat",
+  "timeline": {
+    "tracks": [
+      {
+        "id": "track_main",
+        "name": "Main",
+        "parent_id": null,
+        "order": 0,
+        "muted": false,
+        "solo": false,
+        "volume": 0.9,
+        "compose_enabled": false,
+        "pitch_analysis_algo": "nsf_hifigan_onnx",
+        "color": "#74787e"
+      }
+    ],
+    "clips": [
+      {
+        "id": "clip_to_end",
+        "track_id": "track_main",
+        "name": "lead.wav",
+        "start_sec": 0.5,
+        "length_sec": 2.0,
+        "color": "blue",
+        "source_path": "hfs-fixture-media/lead.wav",
+        "duration_sec": 2.0,
+        "gain": 0.5,
+        "muted": false,
+        "source_start_sec": 0.0,
+        "source_end_sec": 0.0,
+        "playback_rate": 1.0,
+        "reversed": false,
+        "fade_in_sec": 0.1,
+        "fade_out_sec": 0.2
+      },
+      {
+        "id": "clip_window",
+        "track_id": "track_main",
+        "name": "harmony.wav",
+        "start_sec": 3.0,
+        "length_sec": 1.0,
+        "color": "emerald",
+        "source_path": "hfs-fixture-media/harmony.wav",
+        "duration_sec": 4.0,
+        "gain": 1.0,
+        "muted": true,
+        "source_start_sec": 1.0,
+        "source_end_sec": 2.0,
+        "playback_rate": 1.0,
+        "reversed": false,
+        "fade_in_sec": 0.0,
+        "fade_out_sec": 0.0
+      }
+    ],
+    "params_by_root_track": {
+      "track_main": {
+        "frame_period_ms": 5.0,
+        "pitch_orig": [0.0, 60.0, 61.0, 62.0, 0.0],
+        "pitch_edit": [0.0, 60.0, 61.0, 62.0, 0.0],
+        "pitch_edit_user_modified": true,
+        "extra_curves": {
+          "hifigan_volume": [1.0, 0.8, 0.8, 1.0, 1.0],
+          "hifigan_tension": [0.0, 0.3, 0.3, 0.0, 0.0],
+          "dyn_edit": [1.0, 1.0, 1.0, 1.0, 1.0],
+          "dyn_orig": [1.0, 1.0, 1.0, 1.0, 1.0]
+        }
+      }
+    },
+    "selected_track_id": "track_main",
+    "selected_clip_id": "clip_to_end",
+    "bpm": 128.0,
+    "playhead_sec": 0.0,
+    "project_sec": 8.0,
+    "next_track_order": 1
+  },
+  "base_scale": "C",
+  "beats_per_bar": 4,
+  "time_signature_denominator": 4,
+  "grid_size": "1/4",
+  "use_custom_scale": false,
+  "save_undo_history": false
+}

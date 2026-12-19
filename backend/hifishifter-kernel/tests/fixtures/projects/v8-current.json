@@ -1,0 +1,90 @@
+{
+  "version": 8,
+  "name": "v8-current",
+  "timeline": {
+    "tracks": [
+      {
+        "id": "track_main",
+        "name": "Main",
+        "parent_id": null,
+        "order": 0,
+        "muted": false,
+        "solo": false,
+        "volume": 1.0,
+        "compose_enabled": false,
+        "pitch_analysis_algo": "nsf_hifigan_onnx",
+        "color": "#74787e"
+      }
+    ],
+    "clips": [
+      {
+        "id": "clip_1",
+        "track_id": "track_main",
+        "name": "lead.wav",
+        "start_sec": 2.0,
+        "length_sec": 4.0,
+        "color": "blue",
+        "takes": [
+          {
+            "id": "take_1",
+            "name": "lead.wav",
+            "gain": 0.8,
+            "source_path": "hfs-fixture-media/lead.wav",
+            "source_path_relative": "media/lead.wav",
+            "duration_sec": 6.0,
+            "duration_frames": 288000,
+            "source_sample_rate": 48000,
+            "source_start_sec": 1.0,
+            "source_end_sec": 5.0,
+            "playback_rate": 1.0,
+            "reversed": false,
+            "loop_enabled": false,
+            "channel_mode": 0,
+            "source_channels": 1
+          }
+        ],
+        "active_take_id": "take_1",
+        "clip_playback_rate": 1.0,
+        "clip_gain": 0.5,
+        "muted": false,
+        "snap_offset_sec": 0.0,
+        "fade_in_sec": 0.1,
+        "fade_out_sec": 0.1,
+        "fade_in_shape": 1.0,
+        "fade_out_shape": 1.0,
+        "fade_in_dir": 0.0,
+        "fade_out_dir": 0.0,
+        "fade_in_s": 0.0,
+        "fade_out_s": 0.0,
+        "auto_fade_in_sec": 0.0,
+        "auto_fade_out_sec": 0.0
+      }
+    ],
+    "params_by_root_track": {
+      "track_main": {
+        "extra_curves": {
+          "hifigan_tension": [0.0, 0.2, 0.2, 0.0]
+        },
+        "extra_params": {
+          "breath_enabled": 1.0
+        }
+      }
+    },
+    "selected_track_id": "track_main",
+    "selected_clip_id": "clip_1",
+    "bpm": 140.0,
+    "playhead_sec": 0.0,
+    "project_sec": 16.0,
+    "next_track_order": 1
+  },
+  "base_scale": "D",
+  "beats_per_bar": 4,
+  "time_signature_denominator": 4,
+  "grid_size": "1/16",
+  "use_custom_scale": false,
+  "synth_config": {
+    "stretch_algorithm_override": "signalsmith",
+    "hifigan_mel_stretch_override": false
+  },
+  "save_undo_history": false
+}

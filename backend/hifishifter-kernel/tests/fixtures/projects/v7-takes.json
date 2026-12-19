@@ -1,0 +1,105 @@
+{
+  "version": 7,
+  "name": "v7-takes",
+  "timeline": {
+    "tracks": [
+      {
+        "id": "track_main",
+        "name": "Main",
+        "parent_id": null,
+        "order": 0,
+        "muted": false,
+        "solo": false,
+        "volume": 1.0,
+        "compose_enabled": false,
+        "pitch_analysis_algo": "nsf_hifigan_onnx",
+        "color": "#74787e"
+      }
+    ],
+    "clips": [
+      {
+        "id": "clip_1",
+        "track_id": "track_main",
+        "name": "Vocal-5-1.wav",
+        "start_sec": 0.0,
+        "length_sec": 31.798583333333333,
+        "color": "emerald",
+        "takes": [
+          {
+            "id": "take_1",
+            "name": "Vocal-5-1.wav",
+            "gain": 0.75,
+            "source_path": "hfs-fixture-media/Vocal-5-1.wav",
+            "source_path_relative": "media/Vocal-5-1.wav",
+            "duration_sec": 31.798583333333333,
+            "duration_frames": 1526332,
+            "source_sample_rate": 48000,
+            "source_file_fingerprint": 193043913448794067,
+            "waveform_preview": null,
+            "pitch_range": { "min": -24.0, "max": 24.0 },
+            "source_start_sec": 0.0,
+            "source_end_sec": 31.798583333333333,
+            "playback_rate": 1.0,
+            "reversed": false,
+            "loop_enabled": true,
+            "channel_mode": 2,
+            "source_channels": 2,
+            "channel_decision": {
+              "origin": 0,
+              "verdict": 2,
+              "fingerprint": 193043913448794067,
+              "policySig": 15814786815805823004,
+              "regionQ": [0, 31799]
+            }
+          }
+        ],
+        "active_take_id": "take_1",
+        "clip_playback_rate": 1.0,
+        "clip_gain": 1.0,
+        "muted": false,
+        "snap_offset_sec": 0.0,
+        "fade_in_sec": 0.0,
+        "fade_out_sec": 0.0,
+        "fade_in_shape": 1.0,
+        "fade_out_shape": 1.0,
+        "fade_in_dir": 0.0,
+        "fade_out_dir": 0.0,
+        "fade_in_s": 0.0,
+        "fade_out_s": 0.0,
+        "auto_fade_in_sec": 0.0,
+        "auto_fade_out_sec": 0.0
+      }
+    ],
+    "params_by_root_track": {
+      "track_main": {
+        "pitch_orig": [60.0, 60.0, 60.0, 60.0, 60.0, 60.0],
+        "pitch_edit": [60.0, 61.0, 0.0, 0.0, 62.0, 60.0],
+        "pitch_edit_user_modified": true,
+        "extra_curves": {
+          "hifigan_tension": [0.0, 0.4, 0.4, 0.4, 0.0, 0.0],
+          "volume": [1.0, 1.0, 0.9, 0.9, 1.0, 1.0],
+          "hifigan_volume": [0.5, 0.5, 0.5, 0.5, 0.5, 0.5]
+        },
+        "extra_params": {
+          "breath_enabled": 0.0
+        }
+      }
+    },
+    "selected_track_id": "track_main",
+    "selected_clip_id": "clip_1",
+    "bpm": 120.0,
+    "playhead_sec": 13.5,
+    "project_sec": 32.0,
+    "next_track_order": 1
+  },
+  "base_scale": "C",
+  "beats_per_bar": 4,
+  "time_signature_denominator": 4,
+  "grid_size": "1/4",
+  "use_custom_scale": false,
+  "synth_config": {
+    "stretch_algorithm_override": "signalsmith",
+    "hifigan_mel_stretch_override": true
+  },
+  "save_undo_history": false
+}
