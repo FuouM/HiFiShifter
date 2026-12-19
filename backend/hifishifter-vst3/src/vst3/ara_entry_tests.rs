@@ -15,6 +15,7 @@ use ara2_bridge::sys::*;
 /// 真实空文档绑定也必须收到销毁；不依赖 first region assignment 猜 document。
 #[test]
 fn bound_native_entry_is_tombstoned_by_actual_document_teardown() {
+    let _registry = hifishifter_plugin::test_support::shared_assert_registry();
     let factory = Box::leak(Box::new(
         FactoryBuilder::new("org.hfs.bound", "org.hfs.bound.archive")
             .display(
@@ -137,6 +138,7 @@ fn a_reopened_document_rebinds_through_a_reset_companion() {
     use ara2_bridge::companion::CompanionFactory;
     use ara2_bridge::plugin::PluginBuilder;
 
+    let _registry = hifishifter_plugin::test_support::shared_assert_registry();
     let factory = Box::leak(Box::new(
         FactoryBuilder::new("org.hfs.rebind", "org.hfs.rebind.archive")
             .display(

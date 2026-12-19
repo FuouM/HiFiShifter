@@ -14,12 +14,32 @@ use crate::sync::MutexExt;
 use ara2_bridge::sys::*;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::Mutex;
+use std::sync::{Mutex, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 static mut ASSERT_FUNCTION: ARAAssertFunction = None;
 /// 相同 ARA generation 的测试工厂必须共享同一 assert-function 地址。
 pub fn assert_address() -> *mut ARAAssertFunction {
     &raw mut ASSERT_FUNCTION
+}
+
+/// Guards the process-wide ARA assert-address registry (`acquire_assertion` in
+/// ara2-bridge-plugin), which allows one address per API generation at a time.
+/// Tests run in parallel, so a test that registers an address other than
+/// `assert_address()` collides with every concurrent factory of the same generation.
+static ASSERT_REGISTRY: RwLock<()> = RwLock::new(());
+
+/// Hold while a factory is initialized with `assert_address()`; such tests still run in parallel.
+pub fn shared_assert_registry() -> RwLockReadGuard<'static, ()> {
+    ASSERT_REGISTRY
+        .read()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Hold while a factory is initialized with any other assert address (null included).
+pub fn exclusive_assert_registry() -> RwLockWriteGuard<'static, ()> {
+    ASSERT_REGISTRY
+        .write()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 pub struct HostFixture {

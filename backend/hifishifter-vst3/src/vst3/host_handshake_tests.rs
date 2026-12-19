@@ -112,6 +112,7 @@ fn every_host_generation_in_our_range_yields_a_real_controller() {
         !generations.is_empty(),
         "声明区间 {lowest:?}..={highest:?} 里一代都没有"
     );
+    let _registry = hifishifter_plugin::test_support::shared_assert_registry();
     for generation in generations {
         let factory = probe_factory();
         factory
@@ -141,6 +142,7 @@ fn every_host_generation_in_our_range_yields_a_real_controller() {
 /// 断言钩子"。把宿主的轻微不规范变成崩溃是不可接受的。
 #[test]
 fn a_host_without_an_assert_address_still_gets_a_real_controller() {
+    let _registry = hifishifter_plugin::test_support::exclusive_assert_registry();
     let factory = probe_factory();
     factory
         .entry()

@@ -118,7 +118,9 @@ pub mod vst3_abi;
 pub mod test_support {
     pub use crate::host::MockHost;
     pub use crate::test_allocator::{begin, end};
-    pub use crate::test_host::{assert_address, HostFixture};
+    pub use crate::test_host::{
+        assert_address, exclusive_assert_registry, shared_assert_registry, HostFixture,
+    };
 
     /// 在进程级 region 注册表里登记一条测试身份（`region_owners().register` 的壳侧包装）。
     ///

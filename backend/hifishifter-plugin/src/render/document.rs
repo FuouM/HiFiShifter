@@ -2536,6 +2536,7 @@ mod tests {
             })
             .build()
             .unwrap();
+        let _registry = crate::test_host::shared_assert_registry();
         factory
             .entry()
             .initialize(ApiGeneration::V2Final, crate::test_host::assert_address())
