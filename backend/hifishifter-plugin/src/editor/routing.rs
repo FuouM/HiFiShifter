@@ -1,5 +1,6 @@
 //! 经真实VST3 connection消息关联实例；只接受本进程登记的活令牌，不猜最后一轨。
 use crate::render::extension::ExtensionOwner;
+use crate::sync::MutexExt;
 // `IComponentHandler2` 是 VST3 宿主独有的接口；词汇来自共享层的 `vst3_abi`
 // （REAPER 原生扩展同理，见该模块文档）。
 use crate::vst3_abi::{platform_iid, TResult, UnknownVtbl, K_RESULT_OK};
@@ -29,7 +30,7 @@ fn links() -> &'static Mutex<Vec<Weak<EditorLink>>> {
 /// 只依赖链路，就会出现「心跳在跑、却一个 owner 都没遍历到」——采样频率掉到
 /// 只有命令驱动的那几次，宿主读数因此反复过期。
 pub(crate) fn live_owners() -> Vec<Arc<ExtensionOwner>> {
-    let mut all = routes().lock().unwrap_or_else(|e| e.into_inner());
+    let mut all = routes().lock_or_recover();
     all.retain(|_, owner| owner.strong_count() > 0);
     let mut owners: Vec<Arc<ExtensionOwner>> = Vec::new();
     for owner in all.values().filter_map(Weak::upgrade) {
@@ -125,7 +126,7 @@ pub(crate) fn live_document_leaders() -> (Vec<Arc<ExtensionOwner>>, Vec<Arc<Exte
 
 /// 仍在存活的全部链路；顺带回收已销毁的 `Weak`（表因此不会无限增长）。
 pub(crate) fn live_links() -> Vec<Arc<EditorLink>> {
-    let mut all = links().lock().unwrap_or_else(|e| e.into_inner());
+    let mut all = links().lock_or_recover();
     all.retain(|link| link.strong_count() > 0);
     all.iter().filter_map(Weak::upgrade).collect()
 }
@@ -214,8 +215,7 @@ impl RouteLease {
         );
         let token = blake3::hash(input.as_bytes()).to_hex().to_string();
         routes()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .lock_or_recover()
             .insert(token.clone(), Arc::downgrade(owner));
         Self { token }
     }
@@ -225,10 +225,7 @@ impl RouteLease {
 }
 impl Drop for RouteLease {
     fn drop(&mut self) {
-        routes()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .remove(&self.token);
+        routes().lock_or_recover().remove(&self.token);
     }
 }
 /// 编辑器路由是**怎么**建立的。
@@ -333,7 +330,7 @@ impl EditorLink {
     /// 【为什么 pub】两个外壳各在自己的控制器/链路创建处登记（VST3 的
     /// `EditController::new`、CLAP 的 `EditorLink::for_owner`）。
     pub fn register_heartbeat(self: &Arc<Self>) {
-        let mut all = links().lock().unwrap_or_else(|e| e.into_inner());
+        let mut all = links().lock_or_recover();
         if all
             .iter()
             .any(|link| std::ptr::eq(link.as_ptr(), Arc::as_ptr(self)))
@@ -378,7 +375,7 @@ impl EditorLink {
             }
         };
         let old = {
-            let mut current = self.handler2.lock().unwrap_or_else(|e| e.into_inner());
+            let mut current = self.handler2.lock_or_recover();
             std::mem::replace(&mut *current, next)
         };
         // 【只在变化时记一行】REAPER 有 53 个实例，每个实例在宿主设置 handler 时
@@ -427,7 +424,7 @@ impl EditorLink {
     /// 于是那个撤销点里**没有我们的状态**。现场 16 次
     /// `block closed: nothing to flush` 就是这个形状。
     pub(crate) fn declare_dirty(&self) -> bool {
-        let pointer = *self.handler2.lock().unwrap_or_else(|e| e.into_inner());
+        let pointer = *self.handler2.lock_or_recover();
         if pointer == 0 {
             return false;
         }
@@ -454,14 +451,13 @@ impl EditorLink {
             return Err("editor route is not local".into());
         }
         let owner = routes()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .lock_or_recover()
             .get(token)
             .and_then(Weak::upgrade);
         if owner.is_none() {
             return Err("editor route expired or unknown".into());
         }
-        let mut binding = self.binding.lock().unwrap_or_else(|e| e.into_inner());
+        let mut binding = self.binding.lock_or_recover();
         binding.generation = binding
             .generation
             .checked_add(1)
@@ -473,7 +469,7 @@ impl EditorLink {
         Ok(())
     }
     pub fn clear(&self) {
-        let mut binding = self.binding.lock().unwrap_or_else(|e| e.into_inner());
+        let mut binding = self.binding.lock_or_recover();
         binding.token = None;
         binding.origin = None;
         binding.generation = binding.generation.saturating_add(1);
@@ -481,7 +477,7 @@ impl EditorLink {
     /// 每次请求重新验证租约，杜绝组件已销毁但editor旧weak仍可升级的情况。
     pub fn owner(&self) -> Result<Arc<ExtensionOwner>, String> {
         let token = {
-            let binding = self.binding.lock().unwrap_or_else(|e| e.into_inner());
+            let binding = self.binding.lock_or_recover();
             match binding.token.clone() {
                 Some(token) => token,
                 // 绑过又没了 ⇒ 处理器已经断开：这是终态，不是"还没连上"。
@@ -492,8 +488,7 @@ impl EditorLink {
             }
         };
         routes()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .lock_or_recover()
             .get(&token)
             .and_then(Weak::upgrade)
             .filter(|owner| !owner.is_closed())
@@ -504,7 +499,7 @@ impl EditorLink {
         &self,
         document: &Arc<crate::render::document::DocumentSession>,
     ) -> Result<u64, String> {
-        let binding = self.binding.lock().unwrap_or_else(|e| e.into_inner());
+        let binding = self.binding.lock_or_recover();
         let token = binding.token.as_ref().ok_or_else(|| {
             if binding.ever_bound {
                 crate::editor::errors::FX_PROCESSOR_CLOSED.error()
@@ -513,8 +508,7 @@ impl EditorLink {
             }
         })?;
         let owner = routes()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .lock_or_recover()
             .get(token)
             .and_then(Weak::upgrade)
             .ok_or(crate::editor::errors::FX_PROCESSOR_CLOSED.error())?;
@@ -528,7 +522,7 @@ impl EditorLink {
     /// 用于把缓存键绑到"这份文档的这条连接"上 —— 而不是某个会被回收复用的
     /// 指针地址（`Arc::as_ptr` 在文档重开后可能命中陈旧缓存）。
     pub(super) fn route_identity(&self) -> Option<(String, u64)> {
-        let binding = self.binding.lock().unwrap_or_else(|e| e.into_inner());
+        let binding = self.binding.lock_or_recover();
         Some((binding.token.as_ref()?.clone(), binding.generation))
     }
 }
@@ -543,14 +537,14 @@ impl EditorLink {
         let lease = RouteLease::new(owner);
         let link = Arc::new(Self::default());
         {
-            let mut binding = link.binding.lock().unwrap_or_else(|e| e.into_inner());
+            let mut binding = link.binding.lock_or_recover();
             binding.generation = 1;
             binding.token = Some(lease.token().to_owned());
             binding.origin = Some(RouteOrigin::Direct);
             binding.failure = None;
             binding.ever_bound = true;
         }
-        *link.lease.lock().unwrap_or_else(|e| e.into_inner()) = Some(lease);
+        *link.lease.lock_or_recover() = Some(lease);
         // 【为什么直连链路也要登记心跳】`live_links()` 是"宿主主线程上要做的收尾工作"
         // 的唯一名单（`host_heartbeat` → `host_tick`：私有状态通知、宿主 Undo 收口、
         // `setDirty` 冲刷）。VST3 的链路在 `EditController::new` 里登记；CLAP 的直连
@@ -562,16 +556,12 @@ impl EditorLink {
 
     /// 已经绑定（任一来源）。
     pub(crate) fn is_bound(&self) -> bool {
-        self.binding
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .token
-            .is_some()
+        self.binding.lock_or_recover().token.is_some()
     }
 
     /// 四态路由状态。
     pub(crate) fn route_state(&self) -> RouteState {
-        let binding = self.binding.lock().unwrap_or_else(|e| e.into_inner());
+        let binding = self.binding.lock_or_recover();
         match (&binding.token, binding.origin) {
             (Some(_), Some(RouteOrigin::SoleOwnerFallback)) => RouteState::Fallback,
             (Some(_), _) => RouteState::Bound,
@@ -584,11 +574,7 @@ impl EditorLink {
 
     /// 兜底失败的原因（`unbound` 时才有）。
     pub(crate) fn route_failure(&self) -> Option<String> {
-        self.binding
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .failure
-            .clone()
+        self.binding.lock_or_recover().failure.clone()
     }
 
     /// 记录一次兜底失败。
@@ -596,7 +582,7 @@ impl EditorLink {
     /// 【为什么只留第一条】调用方是 20 ms 的视图定时器；后到的失败原因几乎总是
     /// 「还是那一个」，覆盖掉最初的现场只会让诊断变模糊。
     pub(crate) fn note_route_failure(&self, reason: String) {
-        let mut binding = self.binding.lock().unwrap_or_else(|e| e.into_inner());
+        let mut binding = self.binding.lock_or_recover();
         if binding.failure.is_none() && binding.token.is_none() {
             binding.failure = Some(reason);
         }
@@ -604,7 +590,7 @@ impl EditorLink {
 
     /// 由「进程内唯一活实例」兜底绑定；只由 [`bind_sole_owner`] 调用。
     fn bind_fallback(&self, token: &str) {
-        let mut binding = self.binding.lock().unwrap_or_else(|e| e.into_inner());
+        let mut binding = self.binding.lock_or_recover();
         binding.generation = binding.generation.saturating_add(1);
         binding.token = Some(token.to_owned());
         binding.origin = Some(RouteOrigin::SoleOwnerFallback);
@@ -682,7 +668,7 @@ fn sole_token(candidates: &[Arc<ExtensionOwner>]) -> Result<String, FallbackErro
 
 /// 反查某个实例的租约令牌。
 fn token_of(owner: &Arc<ExtensionOwner>) -> Option<String> {
-    let all = routes().lock().unwrap_or_else(|e| e.into_inner());
+    let all = routes().lock_or_recover();
     all.iter().find_map(|(token, weak)| {
         weak.upgrade()
             .filter(|candidate| Arc::ptr_eq(candidate, owner))
@@ -906,7 +892,7 @@ mod tests {
     /// "排空队列的路径也不得声明脏"偶发失败，且计数恰好是 1）。
     fn serialize_dirty() -> std::sync::MutexGuard<'static, ()> {
         static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-        LOCK.lock().unwrap_or_else(|error| error.into_inner())
+        LOCK.lock_or_recover()
     }
 
     /// **关块时不再给整个工程发 `setDirty`**（本轮的收敛点）。

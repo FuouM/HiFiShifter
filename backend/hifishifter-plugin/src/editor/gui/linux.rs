@@ -20,6 +20,7 @@
 use super::client::{self, EditorClient};
 use super::port::{EditorHost, EditorPort, GuiFidelity, NativeWindow};
 use super::protocol;
+use crate::sync::MutexExt;
 // `IPlugFrame` 查 `IRunLoop` 是共享视图栈消费 VST3 ABI 的唯一位置；词汇来自
 // 共享层的 `vst3_abi`（REAPER 原生扩展同理，见该模块文档）。
 use crate::vst3_abi::{platform_iid, UnknownVtbl};
@@ -900,11 +901,7 @@ pub(super) fn shutdown() -> bool {
         crate::gui_log_line("ExitDll: the GTK thread did not stop in time; abandoning it");
     }
     // 句柄直接丢掉（线程分离），见上面的理由。
-    let _ = thread
-        .handle
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .take();
+    let _ = thread.handle.lock_or_recover().take();
     true
 }
 

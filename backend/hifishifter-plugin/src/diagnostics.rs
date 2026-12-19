@@ -17,6 +17,7 @@
 //! 覆盖顺序：`HIFISHIFTER_PLUGIN_LOG`（精确落点，一个**文件**路径）>
 //! `HIFISHIFTER_LOG_DIR`（与 App 同名同义的**目录**）> 平台默认。
 
+use crate::sync::MutexExt;
 use hifishifter_kernel::log_policy::{self, LogPolicy};
 use hifishifter_kernel::logfile::{self, RotatingLog};
 use std::path::{Path, PathBuf};
@@ -134,10 +135,11 @@ impl log::Log for FileLogger {
         // 让真正的故障信号被读数挤掉（见 `logfile::record_evidence`）。
         logfile::record_evidence(record.level(), &line);
         // 【体量自检】每行记一次；跨过窗口时返回一行 `[log] volume` 汇总。
-        let volume = volume_tally()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .note(record.target(), line.len(), std::time::Instant::now());
+        let volume = volume_tally().lock_or_recover().note(
+            record.target(),
+            line.len(),
+            std::time::Instant::now(),
+        );
         // 【先交宿主，再写文件】宿主面板是实时的，文件是事后取证的；两路都无条件走，
         // 互不阻塞对方的判断。
         if policy.host_sink {
@@ -145,7 +147,7 @@ impl log::Log for FileLogger {
                 sink(record.level(), &line);
             }
         }
-        let mut guard = WRITER.lock().unwrap_or_else(|e| e.into_inner());
+        let mut guard = WRITER.lock_or_recover();
         if guard.is_none() {
             // 缓冲满、或已经等过了宽限期：直接落到 unknown，宁可文件名不完美也不能丢日志。
             let timed_out = STARTED
@@ -166,7 +168,7 @@ impl log::Log for FileLogger {
             // 留下半段会话。
             let urgent = message.starts_with("[gui] ");
             if !timed_out && !explicit && !urgent {
-                let mut pending = PENDING.lock().unwrap_or_else(|e| e.into_inner());
+                let mut pending = PENDING.lock_or_recover();
                 if pending.len() < MAX_PENDING_LINES {
                     // 落点未定（宿主名还没到、也没过宽限期）：先攒着，别急着创建
                     // `plugin-<format>-unknown.log` —— 那会让"按宿主分文件"在真拿到宿主名之前就定死。
@@ -244,7 +246,7 @@ fn log_path() -> PathBuf {
     if let Some(path) = explicit_file() {
         return path;
     }
-    let host = HOST_NAME.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let host = HOST_NAME.lock_or_recover().clone();
     let file = hifishifter_plugin_core::plugin_log_name::log_file_name(
         Some(crate::log_tag()),
         host.as_deref(),
@@ -271,7 +273,7 @@ fn open_writer_with_policy(policy: &LogPolicy) -> Result<RotatingLog, String> {
         policy.max_single_line_chars,
     )
     .map_err(|e| e.to_string())?;
-    *LOG_PATH.lock().unwrap_or_else(|e| e.into_inner()) = Some(writer.path().to_path_buf());
+    *LOG_PATH.lock_or_recover() = Some(writer.path().to_path_buf());
     Ok(writer)
 }
 
@@ -298,7 +300,7 @@ pub fn flush_writer_soon() {
 }
 
 fn flush_writer() {
-    let mut guard = WRITER.lock().unwrap_or_else(|e| e.into_inner());
+    let mut guard = WRITER.lock_or_recover();
     if let Some(writer) = guard.as_mut() {
         let _ = writer.flush_now();
     }
@@ -309,7 +311,7 @@ pub fn write_session_footer(reason: &str) {
     if !log_policy::file_enabled() {
         return;
     }
-    let mut guard = WRITER.lock().unwrap_or_else(|e| e.into_inner());
+    let mut guard = WRITER.lock_or_recover();
     if let Some(writer) = guard.as_mut() {
         let _ = writer.write_session_footer(reason);
     }
@@ -318,7 +320,7 @@ pub fn write_session_footer(reason: &str) {
 /// 把攒下的日志行补写进刚打开的写入器。
 fn drain_pending_into(writer: &mut RotatingLog) {
     let pending: Vec<String> = {
-        let mut guard = PENDING.lock().unwrap_or_else(|e| e.into_inner());
+        let mut guard = PENDING.lock_or_recover();
         std::mem::take(&mut *guard)
     };
     for line in pending {
@@ -337,7 +339,7 @@ pub fn flush_pending() {
         return;
     }
     flush_writer();
-    let mut guard = WRITER.lock().unwrap_or_else(|e| e.into_inner());
+    let mut guard = WRITER.lock_or_recover();
     if guard.is_none() {
         let Ok(mut writer) = open_writer_with_policy(&log_policy::policy()) else {
             return;
@@ -368,9 +370,9 @@ pub fn note_host_application(name: &str) {
     // 【为什么先取 WRITER 再比对】宿主名与写入器都是同一份会话状态：只有
     // "名字未变且写入器已落地"才是幂等返回。名字已登记但写入器还没打开时仍要
     // 在这里把缓冲里的早期日志补进正确文件，否则那一段会话会永久留在内存里。
-    let mut guard = WRITER.lock().unwrap_or_else(|e| e.into_inner());
+    let mut guard = WRITER.lock_or_recover();
     {
-        let mut current = HOST_NAME.lock().unwrap_or_else(|e| e.into_inner());
+        let mut current = HOST_NAME.lock_or_recover();
         if current.as_deref() == Some(name) && guard.is_some() {
             return;
         }
@@ -407,7 +409,7 @@ pub fn log_file() -> PathBuf {
     // 【为什么优先读实际打开的路径】`log_path()` 是"按当前宿主名应当用的路径"，
     // 而写入器一旦打开就以它为准（宿主名可能再变，但文件已经在那儿了）。
     // 两者在"名字还没到"的那段时间里不同，报给用户的必须是**真的写着日志**那个。
-    if let Some(path) = LOG_PATH.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+    if let Some(path) = LOG_PATH.lock_or_recover().clone() {
         return path;
     }
     log_path()

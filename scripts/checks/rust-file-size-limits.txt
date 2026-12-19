@@ -30,11 +30,11 @@ prod 4593 backend/hifishifter-mcp/src/voicebank/plan.rs
 prod 2205 backend/hifishifter-mcp/src/voicebank/review.rs
 test 3672 backend/hifishifter-mcp/src/voicebank/tests.rs
 prod 1994 backend/hifishifter-mcp/src/voicebank/validate.rs
-prod 3286 backend/hifishifter-plugin/src/ara/model.rs
+prod 3277 backend/hifishifter-plugin/src/ara/model.rs
 prod 3644 backend/hifishifter-plugin/src/editor/commands.rs
 prod 3621 backend/hifishifter-plugin/src/editor/gui/client.rs
-prod 1792 backend/hifishifter-plugin/src/editor/gui/linux.rs
-prod 2199 backend/hifishifter-plugin/src/editor/gui/windows.rs
+prod 1789 backend/hifishifter-plugin/src/editor/gui/linux.rs
+prod 2200 backend/hifishifter-plugin/src/editor/gui/windows.rs
 prod 1544 backend/hifishifter-plugin/src/editor/session.rs
 prod 1746 backend/hifishifter-plugin/src/editor/session/analysis.rs
 prod 1231 backend/hifishifter-plugin/src/editor/session/import.rs
@@ -46,7 +46,7 @@ prod 1946 backend/hifishifter-plugin/src/host/reaper/mod.rs
 test 2906 backend/hifishifter-plugin/src/host/reaper/tests.rs
 prod 2110 backend/hifishifter-plugin/src/host/reaper/write.rs
 prod 7637 backend/hifishifter-plugin/src/render/document.rs
-prod 1699 backend/hifishifter-plugin/src/render/extension/ara.rs
+prod 1698 backend/hifishifter-plugin/src/render/extension/ara.rs
 prod 2997 backend/hifishifter-plugin/src/render/extension/binding.rs
 test 2041 backend/hifishifter-plugin/src/render/extension/bound_tests.rs
 prod 1256 backend/hifishifter-plugin/src/render/extension/capture.rs
@@ -56,8 +56,8 @@ prod 1536 backend/hifishifter-plugin/src/render/extension/processing_pass.rs
 prod 1333 backend/hifishifter-plugin/src/render/extension/session.rs
 prod 1285 backend/hifishifter-plugin/src/render/snapshot.rs
 prod 1351 backend/hifishifter-plugin/src/state_channel.rs
-prod 2694 backend/hifishifter-vst3/src/vst3.rs
-prod 2827 backend/src-tauri/src/audio_engine/engine.rs
+prod 2681 backend/hifishifter-vst3/src/vst3.rs
+prod 2811 backend/src-tauri/src/audio_engine/engine.rs
 prod 1390 backend/src-tauri/src/audio_engine/mix.rs
 prod 1732 backend/src-tauri/src/commands/midi.rs
 prod 2703 backend/src-tauri/src/commands/playback.rs

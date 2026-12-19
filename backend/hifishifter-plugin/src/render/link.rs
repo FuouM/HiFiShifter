@@ -6,6 +6,7 @@
 //! the plug-in only exports its own Capture timeline, where both the geometry
 //! and PCM belong to the plug-in.
 use super::extension::ExtensionOwner;
+use crate::sync::MutexExt;
 use hifishifter_host_link::{
     now_ms, AudioState, Capability, EditManifest, LinkManifest, LinkStatus, Producer, Revisions,
     SourceEntry, SourceKind, Workspace,
@@ -37,9 +38,7 @@ fn phase() -> &'static Mutex<Option<Phase>> {
 }
 
 fn lock() -> std::sync::MutexGuard<'static, Option<Phase>> {
-    phase()
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+    phase().lock_or_recover()
 }
 
 /// Invalidates the result of an export that has been superseded by a newer one.

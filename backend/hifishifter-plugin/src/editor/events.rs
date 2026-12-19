@@ -1,5 +1,6 @@
 //! 内核异步事件按文档私有ID/源路径分流；同文档全部活view共享事件，不跨工程广播。
 use super::session::EditorSession;
+use crate::sync::MutexExt;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 struct Router {
     sessions: Mutex<Vec<Weak<EditorSession>>>,
@@ -30,7 +31,7 @@ fn should_route(event: &str, text: &str, namespace: &str, session_count: usize) 
 impl hifishifter_kernel::events::EventSink for Router {
     fn emit(&self, event: &str, payload: serde_json::Value) {
         let sessions = {
-            let mut known = self.sessions.lock().unwrap_or_else(|e| e.into_inner());
+            let mut known = self.sessions.lock_or_recover();
             known.retain(|s| s.strong_count() > 0);
             known.iter().filter_map(Weak::upgrade).collect::<Vec<_>>()
         };
@@ -59,8 +60,7 @@ pub(super) fn register(session: &Arc<EditorSession>) {
     });
     router
         .sessions
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
+        .lock_or_recover()
         .push(Arc::downgrade(session));
 }
 

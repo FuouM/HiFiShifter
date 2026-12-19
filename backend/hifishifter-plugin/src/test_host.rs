@@ -12,6 +12,7 @@
 
 use crate::sync::MutexExt;
 use ara2_bridge::sys::*;
+use hifishifter_kernel::sync::RwLockExt;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Mutex, RwLock, RwLockReadGuard, RwLockWriteGuard};
@@ -30,16 +31,12 @@ static ASSERT_REGISTRY: RwLock<()> = RwLock::new(());
 
 /// Hold while a factory is initialized with `assert_address()`; such tests still run in parallel.
 pub fn shared_assert_registry() -> RwLockReadGuard<'static, ()> {
-    ASSERT_REGISTRY
-        .read()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+    ASSERT_REGISTRY.read_or_recover()
 }
 
 /// Hold while a factory is initialized with any other assert address (null included).
 pub fn exclusive_assert_registry() -> RwLockWriteGuard<'static, ()> {
-    ASSERT_REGISTRY
-        .write()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+    ASSERT_REGISTRY.write_or_recover()
 }
 
 pub struct HostFixture {

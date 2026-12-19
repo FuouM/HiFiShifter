@@ -101,7 +101,7 @@ impl ExtensionOwner {
         self.startup
             .mark(crate::startup::Stage::AraBind, document.id);
         let _startup_span = crate::startup::Span::new("ara.bind", document.id, 0);
-        let mut current = self.binding.lock().unwrap_or_else(|p| p.into_inner());
+        let mut current = self.binding.lock_or_recover();
         if current.is_some() {
             // 已绑定再绑定：只有"同一份仍然活着的文档"才是重复绑定。
             //
@@ -194,7 +194,7 @@ impl ExtensionOwner {
                     // 一起丢掉，表现就是"分割后既不出声也不显示"，且没有任何提示。
                     // 只剔除坏的那条：其余（包括新 region）照常。
                     let (next_keys, dropped): (Vec<RegionKey>, usize) = {
-                        let owners = region_owners().lock().unwrap_or_else(|p| p.into_inner());
+                        let owners = region_owners().lock_or_recover();
                         let mut kept = Vec::with_capacity(keys.len());
                         let mut dropped = 0_usize;
                         for key in keys.iter().copied() {
@@ -225,8 +225,7 @@ impl ExtensionOwner {
                     }
                     owner
                         .assignments
-                        .lock()
-                        .unwrap_or_else(|p| p.into_inner())
+                        .lock_or_recover()
                         .insert(role.bits(), next_keys);
                     owner.sequences.lock_or_recover().insert(
                         role.bits(),

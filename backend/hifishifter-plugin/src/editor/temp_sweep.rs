@@ -48,6 +48,7 @@
 //! 也说明它数的是**尝试次数**而不是目录数。所以 `failures` 是一张按路径去重的
 //! "路径 → 原因"表，汇总行按原因分组。
 
+use crate::sync::MutexExt;
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
@@ -145,7 +146,7 @@ fn state() -> &'static Mutex<SweepState> {
 /// 处理。
 pub(crate) fn sweep_step() -> bool {
     let path = {
-        let mut state = state().lock().unwrap_or_else(|error| error.into_inner());
+        let mut state = state().lock_or_recover();
         let now = Instant::now();
         let due = !state.scanned
             || (state.pending.is_empty() && now.duration_since(state.last_scan) >= RESCAN_EVERY);
@@ -183,7 +184,7 @@ pub(crate) fn sweep_step() -> bool {
         }
     };
     let removal = remove_stale_dir(&path);
-    let mut state = state().lock().unwrap_or_else(|error| error.into_inner());
+    let mut state = state().lock_or_recover();
     if removal == Removal::Reclaimed {
         state.reclaimed += 1;
     } else if let Some(line) = state.failures.record(&path, removal) {

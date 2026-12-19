@@ -5,6 +5,7 @@
 //! 方法自 `session.rs` 的巨型 `impl` 块机械搬家而来 —— 会话语义不动。
 
 use super::*;
+use hifishifter_kernel::sync::RwLockExt;
 
 /// 显示波形缓存要连续缺席几轮**完整枚举**才算删除。
 ///
@@ -759,10 +760,7 @@ impl EditorSession {
 
     /// 把一份算好的状态放进叶子缓存。
     fn store_apply_state(&self, state: &Value) {
-        let mut cache = self
-            .apply_cache
-            .write()
-            .unwrap_or_else(|error| error.into_inner());
+        let mut cache = self.apply_cache.write_or_recover();
         *cache = Some(std::sync::Arc::new(state.clone()));
     }
 
@@ -772,11 +770,7 @@ impl EditorSession {
     /// 也就是回到那组会与编辑命令互锁的时间线/文档锁。宁可让前端多等一拍（它本来
     /// 就 250 ms 轮询一次），也不要在 GUI 线程上制造一次 ABBA。
     pub(crate) fn apply_state(&self) -> Value {
-        let cached = self
-            .apply_cache
-            .read()
-            .unwrap_or_else(|error| error.into_inner())
-            .clone();
+        let cached = self.apply_cache.read_or_recover().clone();
         let Some(mut state) = cached.map(|state| (*state).clone()) else {
             return Self::busy_apply_state();
         };

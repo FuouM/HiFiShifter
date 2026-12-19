@@ -32,6 +32,7 @@
 //! 下一次，而那次错误的后果是"take 实例去读轨道链"（回到今天的 bug）。
 
 use super::{checked, fx_state, HostVtbl, NativeHost};
+use crate::sync::MutexExt;
 use std::ffi::{c_void, CStr};
 
 /// 本实例在宿主里挂在哪里。
@@ -226,18 +227,12 @@ impl NativeHost {
     /// 链上被重新求值（[`Self::resolve_placement`] 就在它们前面）。为一次能力位查询
     /// 再往宿主线程跑一趟毫无收益。
     pub(crate) fn placement(&self) -> HostPlacement {
-        self.placement
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .value
+        self.placement.lock_or_recover().value
     }
 
     /// 放置位置是否**求值过**（诊断用：`false` = 还停在"未求值"的默认值上）。
     pub(crate) fn placement_resolved(&self) -> bool {
-        self.placement
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .resolved
+        self.placement.lock_or_recover().resolved
     }
 
     /// 探一次两条 FX 链，回答"我可能挂在哪"（只读，不改缓存）。
@@ -324,10 +319,7 @@ impl NativeHost {
         let probe = self.probe_placement(authorized);
         let placement = resolve(&probe, regions);
         let previous = {
-            let mut cache = self
-                .placement
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let mut cache = self.placement.lock_or_recover();
             let previous = cache.value;
             cache.value = placement;
             cache.resolved = true;
@@ -341,16 +333,10 @@ impl NativeHost {
 
     /// 丢弃缓存，让下一轮重新求值（重绑、或宿主把实例换到另一条链上时）。
     pub(crate) fn forget_placement(&self) {
-        let mut cache = self
-            .placement
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut cache = self.placement.lock_or_recover();
         cache.value = HostPlacement::Unbound;
         cache.resolved = false;
-        *self
-            .placement_reported
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+        *self.placement_reported.lock_or_recover() = None;
     }
 
     /// 只在读数**变化**时输出的 WARN：这一行是下一次报障的自证材料。
@@ -382,10 +368,7 @@ impl NativeHost {
             regions.len(),
         );
         {
-            let mut reported = self
-                .placement_reported
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let mut reported = self.placement_reported.lock_or_recover();
             if reported.as_deref() == Some(detail.as_str()) {
                 return;
             }

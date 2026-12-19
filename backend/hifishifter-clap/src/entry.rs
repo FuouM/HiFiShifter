@@ -20,6 +20,7 @@
 use crate::abi::cstr;
 use crate::abi::*;
 use crate::{audio, state};
+use hifishifter_plugin_core::sync::MutexExt;
 /// 标准插件工厂 ID。
 const CLAP_PLUGIN_FACTORY_ID: &str = "clap.plugin-factory";
 use hifishifter_plugin_core::resource_root::{self, ResourceLayout};
@@ -149,8 +150,7 @@ unsafe extern "C" fn entry_deinit() {
         crate::log_host::clear();
         // 释放墓碑：CLAP 契约要求宿主在 deinit 之前销毁全部实例，因此这里之后不会
         // 再有 `on_main_thread` 投递到它们（见 `RETIRED` 的说明）。
-        let retired =
-            std::mem::take(&mut *RETIRED.lock().unwrap_or_else(|error| error.into_inner()));
+        let retired = std::mem::take(&mut *RETIRED.lock_or_recover());
         for address in retired {
             // SAFETY: 每个地址都由 `plugin_destroy` 的 `Box::into_raw` 写入，且只出队一次。
             drop(unsafe { Box::from_raw(address as *mut clap_plugin_t) });
@@ -420,8 +420,7 @@ unsafe extern "C" fn plugin_destroy(plugin: *const clap_plugin_t) {
         let mut header = unsafe { Box::from_raw(plugin.cast_mut()) };
         header.plugin_data = std::ptr::null_mut();
         RETIRED
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
+            .lock_or_recover()
             .push(Box::into_raw(header) as usize);
     })
 }

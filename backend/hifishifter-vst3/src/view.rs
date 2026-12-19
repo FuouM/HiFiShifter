@@ -1,4 +1,5 @@
 //! 按锁定iplugview.h实现的原生VST3视图ABI；只操作自有子窗口。
+use hifishifter_plugin::sync::MutexExt;
 use hifishifter_plugin::vst3_abi::{
     iid_matches, TResult, UnknownVtbl, K_INVALID_ARGUMENT, K_NO_INTERFACE, K_RESULT_FALSE,
     K_RESULT_OK,
@@ -235,10 +236,7 @@ unsafe extern "system" fn attached(
     ));
     boundary(|| {
         let (width, height, generation) = {
-            let mut state = unsafe { view(this) }
-                .state
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
+            let mut state = unsafe { view(this) }.state.lock_or_recover();
             if state.native.is_some() || state.attaching {
                 return K_RESULT_FALSE;
             }
@@ -256,10 +254,7 @@ unsafe extern "system" fn attached(
         // 宿主的 `IPlugFrame*`：Linux 用它查 `Linux::IRunLoop`（见 gui/linux.rs），
         // 另外两个平台忽略。典型宿主在 `attached` 之前就调过 `setFrame`。
         let frame = {
-            let state = unsafe { view(this) }
-                .state
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
+            let state = unsafe { view(this) }.state.lock_or_recover();
             state.frame
         };
         let native = hifishifter_plugin::editor::gui::create_for(
@@ -270,10 +265,7 @@ unsafe extern "system" fn attached(
             frame,
             unsafe { view(this) }.link.clone(),
         );
-        let mut state = unsafe { view(this) }
-            .state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut state = unsafe { view(this) }.state.lock_or_recover();
         // 创建期间宿主可能已经 removed（或又 attached 了一次）：那这一份就是过期产物。
         if state.generation != generation || !state.attaching {
             drop(state);
@@ -331,10 +323,7 @@ unsafe extern "system" fn removed(this: *mut c_void) -> TResult {
     boundary(|| {
         // 先移出锁，再关闭。DestroyWindow/COM Close 可能同步重入宿主。
         let native = {
-            let mut state = unsafe { view(this) }
-                .state
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
+            let mut state = unsafe { view(this) }.state.lock_or_recover();
             state.generation = state.generation.wrapping_add(1);
             state.attaching = false;
             state.native.take()
@@ -380,10 +369,7 @@ unsafe fn forward_edit_key(
     boundary(|| {
         if let Some(character) = edit_key(key, code, if down { mods } else { mods | 4 }) {
             let native = {
-                let state = unsafe { view(this) }
-                    .state
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner());
+                let state = unsafe { view(this) }.state.lock_or_recover();
                 state.native.clone()
             };
             if let Some(host) = native {
@@ -460,11 +446,7 @@ unsafe extern "system" fn get_size(this: *mut c_void, rect: *mut ViewRect) -> TR
     }
     boundary(|| {
         unsafe {
-            *rect = view(this)
-                .state
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .rect;
+            *rect = view(this).state.lock_or_recover().rect;
         }
         K_RESULT_OK
     })
@@ -494,10 +476,7 @@ unsafe extern "system" fn on_size(this: *mut c_void, rect: *mut ViewRect) -> TRe
     // 所以顺序必须是：**先记录，再尽力而为地应用**，且永远回 `K_RESULT_OK` ——
     // 尺寸协商是宿主的控制回路，插件不该有能力把它卡住。
     {
-        let mut state = unsafe { view(this) }
-            .state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut state = unsafe { view(this) }.state.lock_or_recover();
         state.rect = new;
     }
     let Some((width, height)) = new.dimensions() else {
@@ -506,10 +485,7 @@ unsafe extern "system" fn on_size(this: *mut c_void, rect: *mut ViewRect) -> TRe
     };
     boundary(|| {
         let native = {
-            let state = unsafe { view(this) }
-                .state
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
+            let state = unsafe { view(this) }.state.lock_or_recover();
             state.native.clone()
         };
         if let Some(host) = native {
@@ -532,10 +508,7 @@ unsafe extern "system" fn focus(this: *mut c_void, focused: u8) -> TResult {
     }
     boundary(|| {
         let native = {
-            let state = unsafe { view(this) }
-                .state
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
+            let state = unsafe { view(this) }.state.lock_or_recover();
             state.native.clone()
         };
         if let Some(host) = native {
@@ -572,10 +545,7 @@ unsafe extern "system" fn set_frame(this: *mut c_void, frame: *mut c_void) -> TR
             frame_add(frame as usize);
         }
         let old = {
-            let mut state = unsafe { view(this) }
-                .state
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
+            let mut state = unsafe { view(this) }.state.lock_or_recover();
             std::mem::replace(&mut state.frame, frame as usize)
         };
         unsafe {
@@ -583,10 +553,7 @@ unsafe extern "system" fn set_frame(this: *mut c_void, frame: *mut c_void) -> TR
         }
         // 宿主换了 frame（换实例 / 重新停靠）也是一次"宿主回来了"的节拍。
         let native = {
-            let state = unsafe { view(this) }
-                .state
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
+            let state = unsafe { view(this) }.state.lock_or_recover();
             state.native.clone()
         };
         if let Some(host) = native {

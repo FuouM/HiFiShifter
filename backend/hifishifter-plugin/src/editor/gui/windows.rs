@@ -11,6 +11,7 @@
 
 use super::client::{self, EditorClient};
 use super::port::{EditorHost, EditorPort, GuiFidelity, NativeWindow};
+use crate::sync::MutexExt;
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::path::PathBuf;
@@ -422,7 +423,7 @@ fn take_parked_window(
     let popup_wanted = dpi_popup_requested() && popup_scale_for(parent).is_some();
     let mut dead = Vec::new();
     let taken = {
-        let mut parked = PARKED.lock().unwrap_or_else(|e| e.into_inner());
+        let mut parked = PARKED.lock_or_recover();
         let mut index = 0;
         let mut found = None;
         while index < parked.len() {
@@ -525,7 +526,7 @@ fn park_window(hwnd: HWND, thread: u32, token: usize) -> bool {
         unaware_parent,
     };
     let evicted = {
-        let mut parked = PARKED.lock().unwrap_or_else(|e| e.into_inner());
+        let mut parked = PARKED.lock_or_recover();
         let evicted = if parked.len() >= MAX_PARKED_WINDOWS {
             Some(parked.remove(0))
         } else {
@@ -603,7 +604,7 @@ fn adopt_parked(
 /// 会让 `WINDOWS` 永远非零，`ExitDll` 永远被拒（模块无法卸载）。
 fn destroy_parked_windows() {
     let entries: Vec<ParkedWindow> = {
-        let mut parked = PARKED.lock().unwrap_or_else(|e| e.into_inner());
+        let mut parked = PARKED.lock_or_recover();
         std::mem::take(&mut *parked)
     };
     for entry in entries {
@@ -905,7 +906,7 @@ fn wide(text: &str) -> Vec<u16> {
 }
 
 fn register_class() -> Result<(), String> {
-    let mut registered = CLASS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut registered = CLASS_LOCK.lock_or_recover();
     if *registered {
         return Ok(());
     }
@@ -935,7 +936,7 @@ pub(super) fn shutdown() -> bool {
         crate::gui_log_line("ExitDll refused: native editor windows still alive");
         return false;
     }
-    let mut registered = CLASS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut registered = CLASS_LOCK.lock_or_recover();
     if *registered {
         let Ok(module) = module() else {
             return false;

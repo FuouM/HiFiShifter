@@ -1,4 +1,5 @@
 //! 锁定SDK的IConnectionPoint/IHostApplication/IMessage ABI；消息允许宿主放置代理。
+use hifishifter_plugin::sync::MutexExt;
 use hifishifter_plugin::vst3_abi::{
     iid_matches, TResult, UnknownVtbl, K_INVALID_ARGUMENT, K_NOT_IMPLEMENTED, K_NO_INTERFACE,
     K_RESULT_FALSE, K_RESULT_OK,
@@ -339,10 +340,7 @@ impl ConnectionState {
         // SAFETY: initialize 的实参按 VST3 契约是 IHostApplication*；addRef 只读 vtable
         // 第 1 槽，不依赖任何 IID。
         let owned = unsafe { Owned::retain(context) };
-        let old = std::mem::replace(
-            &mut *self.host.lock().unwrap_or_else(|e| e.into_inner()),
-            owned.0,
-        );
+        let old = std::mem::replace(&mut *self.host.lock_or_recover(), owned.0);
         std::mem::forget(owned);
         drop(Owned(old));
     }
@@ -353,7 +351,7 @@ impl ConnectionState {
     /// 发生在"已经被重入关闭"的那条路径上 —— 那时组件正在拒绝初始化，任何多余的宿主
     /// 交互都没有意义。
     pub fn record_host_name(&self) {
-        let host = *self.host.lock().unwrap_or_else(|e| e.into_inner()) as *mut c_void;
+        let host = *self.host.lock_or_recover() as *mut c_void;
         // SAFETY: host 是本状态持有的 IHostApplication 引用（initialize 里 addRef 登记）。
         unsafe { record_host_name(host) };
     }
@@ -364,24 +362,21 @@ impl ConnectionState {
     /// `IHostApplication` 引用在本组件生命周期内一直有效；宿主若在另一个线程上
     /// 调用 `setActive`，用同一个引用重建适配器就能把线程亲和性纠正到实际模型线程。
     pub(crate) fn host_raw(&self) -> *mut c_void {
-        *self.host.lock().unwrap_or_else(|e| e.into_inner()) as *mut c_void
+        *self.host.lock_or_recover() as *mut c_void
     }
     pub unsafe fn connect(&self, peer: *mut c_void) -> TResult {
         if peer.is_null() {
             return K_INVALID_ARGUMENT;
         }
         let owned = unsafe { Owned::retain(peer) };
-        let old = std::mem::replace(
-            &mut *self.peer.lock().unwrap_or_else(|e| e.into_inner()),
-            owned.0,
-        );
+        let old = std::mem::replace(&mut *self.peer.lock_or_recover(), owned.0);
         std::mem::forget(owned);
         drop(Owned(old));
         K_RESULT_OK
     }
     pub fn disconnect(&self, peer: *mut c_void) -> TResult {
         let old = {
-            let mut known = self.peer.lock().unwrap_or_else(|e| e.into_inner());
+            let mut known = self.peer.lock_or_recover();
             if *known != peer as usize {
                 return K_RESULT_FALSE;
             }
@@ -391,8 +386,8 @@ impl ConnectionState {
         K_RESULT_OK
     }
     pub fn close(&self) {
-        let peer = std::mem::take(&mut *self.peer.lock().unwrap_or_else(|e| e.into_inner()));
-        let host = std::mem::take(&mut *self.host.lock().unwrap_or_else(|e| e.into_inner()));
+        let peer = std::mem::take(&mut *self.peer.lock_or_recover());
+        let host = std::mem::take(&mut *self.host.lock_or_recover());
         drop(Owned(peer));
         drop(Owned(host));
     }
@@ -407,7 +402,7 @@ impl ConnectionState {
     /// 就把这个变量从「宿主是否实现某个可选工厂」变成「不需要」。
     pub fn send(&self, token: Option<&str>) -> TResult {
         let peer = {
-            let peer = self.peer.lock().unwrap_or_else(|e| e.into_inner());
+            let peer = self.peer.lock_or_recover();
             unsafe { Owned::retain(*peer as *mut c_void) }
         };
         if peer.0 == 0 {

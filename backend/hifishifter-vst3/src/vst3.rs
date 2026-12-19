@@ -16,6 +16,7 @@
 use crate::ara_entry::HostEntry;
 use hifishifter_plugin::audio_abi::ProcessSetup;
 use hifishifter_plugin::render::extension::ExtensionOwner;
+use hifishifter_plugin::sync::MutexExt;
 // ABI 词汇（TResult / K_* / TUID 布局 / iid_matches）的唯一来源是共享层的
 // `vst3_abi`：`host/reaper`、`editor/routing`、`editor/gui/linux` 等共享代码也消费
 // 它，而依赖方向（壳 → 共享层）决定了词汇不能住在本模块。本模块只保留工厂 /
@@ -146,10 +147,7 @@ fn log_query_interface_miss(owner: &str, iid: *const u8) {
     static SEEN: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> =
         std::sync::OnceLock::new();
     let seen = SEEN.get_or_init(|| std::sync::Mutex::new(std::collections::HashSet::new()));
-    let first = seen
-        .lock()
-        .unwrap_or_else(|error| error.into_inner())
-        .insert(iid.clone());
+    let first = seen.lock_or_recover().insert(iid.clone());
     if first {
         log::debug!("[vst3] {owner} queryInterface miss iid={iid}");
     } else {
@@ -1911,11 +1909,7 @@ impl EditController {
 
     /// 把暂存状态交给 owner；owner 还不可用时原样放回。
     fn flush_pending_state(&self) {
-        let bytes = self
-            .pending_state
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .take();
+        let bytes = self.pending_state.lock_or_recover().take();
         let Some(bytes) = bytes else {
             return;
         };
@@ -1932,10 +1926,7 @@ impl EditController {
                 }
             }
             Err(_) => {
-                *self
-                    .pending_state
-                    .lock()
-                    .unwrap_or_else(|error| error.into_inner()) = Some(bytes);
+                *self.pending_state.lock_or_recover() = Some(bytes);
             }
         }
     }
@@ -1963,8 +1954,7 @@ impl EditController {
             });
         }
         self.pending_state
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
+            .lock_or_recover()
             .clone()
             .unwrap_or_else(hifishifter_plugin::state_channel::empty_state_payload)
     }
@@ -1993,10 +1983,7 @@ impl EditController {
                 }
             }
             Err(_) => {
-                *self
-                    .pending_state
-                    .lock()
-                    .unwrap_or_else(|error| error.into_inner()) = Some(bytes);
+                *self.pending_state.lock_or_recover() = Some(bytes);
             }
         }
     }

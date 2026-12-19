@@ -13,6 +13,7 @@
 //! 的用户配置，一次 `cargo test` 就会改掉开发者自己的设置，并行测试之间也会互踩。
 //! 测试一律落在进程私有的临时目录。
 
+use crate::sync::MutexExt;
 use hifishifter_kernel::config::UiSettings;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -103,7 +104,7 @@ fn resolve_dir() -> Option<PathBuf> {
 
 /// 借出进程级状态，首次访问时从磁盘加载。
 fn with_state<T>(f: impl FnOnce(&mut StoreState) -> T) -> T {
-    let mut guard = STORE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut guard = STORE.lock_or_recover();
     if guard.is_none() {
         *guard = Some(StoreState::load());
     }
@@ -161,7 +162,7 @@ pub fn save_settings_patch(patch: &serde_json::Value) -> Result<UiSettings, Stri
 pub fn lock_param_lines() -> bool {
     static CACHE: Mutex<Option<(u64, bool)>> = Mutex::new(None);
     let revision = revision();
-    let mut guard = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut guard = CACHE.lock_or_recover();
     if let Some((cached, value)) = *guard {
         if cached == revision {
             return value;
@@ -234,7 +235,7 @@ pub(crate) mod test_support {
     /// 这是本模块最关键的测试手段：只有这样才能验证"设置真的落盘了"，
     /// 而不是"还在那个 Mutex 里"。
     pub(crate) fn simulate_restart() {
-        let mut guard = STORE.lock().unwrap_or_else(|e| e.into_inner());
+        let mut guard = STORE.lock_or_recover();
         *guard = None;
     }
 
@@ -259,7 +260,7 @@ pub(crate) mod test_support {
     /// 这不是被测代码的问题（进程里本来就只有一个设置存储），是测试之间需要互斥。
     pub(crate) fn exclusive() -> std::sync::MutexGuard<'static, ()> {
         static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-        LOCK.lock().unwrap_or_else(|e| e.into_inner())
+        LOCK.lock_or_recover()
     }
 }
 

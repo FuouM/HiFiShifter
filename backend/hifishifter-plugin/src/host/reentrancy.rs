@@ -21,6 +21,7 @@
 //! 此后所有准备都只排队、不执行，表现是"编辑之后永远不生效"。
 
 use super::stall_watch::{mark, StallTicket};
+use crate::sync::MutexExt;
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -83,31 +84,24 @@ fn last_callback_state() -> &'static Mutex<Option<(&'static str, u64)>> {
 
 fn mark_callback_entered(name: &'static str) {
     callback_stack()
-        .lock()
-        .unwrap_or_else(|error| error.into_inner())
+        .lock_or_recover()
         .push((name, Instant::now()));
 }
 
 fn mark_callback_finished(name: &'static str, elapsed: Duration) {
     {
-        let mut stack = callback_stack()
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
+        let mut stack = callback_stack().lock_or_recover();
         if let Some(position) = stack.iter().rposition(|(entry, _)| *entry == name) {
             stack.remove(position);
         }
     }
     let elapsed_ms = elapsed.as_millis().min(u64::MAX as u128) as u64;
-    *last_callback_state()
-        .lock()
-        .unwrap_or_else(|error| error.into_inner()) = Some((name, elapsed_ms));
+    *last_callback_state().lock_or_recover() = Some((name, elapsed_ms));
 }
 
 /// 当前宿主回调名与已持续毫秒（供 `host marshal timeout` 归因）。
 pub(crate) fn current_callback() -> Option<(&'static str, u64)> {
-    let stack = callback_stack()
-        .lock()
-        .unwrap_or_else(|error| error.into_inner());
+    let stack = callback_stack().lock_or_recover();
     stack
         .last()
         .map(|(name, started)| (*name, started.elapsed().as_millis() as u64))
@@ -115,9 +109,7 @@ pub(crate) fn current_callback() -> Option<(&'static str, u64)> {
 
 /// 最近一次完成的宿主回调（名，耗时毫秒）。
 pub(crate) fn last_completed_callback() -> Option<(&'static str, u64)> {
-    *last_callback_state()
-        .lock()
-        .unwrap_or_else(|error| error.into_inner())
+    *last_callback_state().lock_or_recover()
 }
 
 /// 每类 ARA 回调的**累计**耗时汇总窗口。
@@ -417,7 +409,7 @@ impl Drop for AraCallbackGuard {
 fn callback_note_due(name: &'static str) -> bool {
     let table = CALLBACK_NOTE_AT.get_or_init(|| Mutex::new(HashMap::new()));
     let now = Instant::now();
-    let mut table = table.lock().unwrap_or_else(|error| error.into_inner());
+    let mut table = table.lock_or_recover();
     match table.get(name) {
         Some(last) if now.duration_since(*last) < ARA_CALLBACK_NOTE_GAP => false,
         _ => {

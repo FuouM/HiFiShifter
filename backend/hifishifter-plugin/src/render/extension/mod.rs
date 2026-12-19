@@ -879,17 +879,13 @@ fn render_reason_totals() -> &'static std::sync::Mutex<RenderReasonTotals> {
 
 /// 记一次 `[render] deferred reason=…`。
 pub(crate) fn note_render_deferred(reason: &'static str) {
-    let mut totals = render_reason_totals()
-        .lock()
-        .unwrap_or_else(|error| error.into_inner());
+    let mut totals = render_reason_totals().lock_or_recover();
     *totals.deferred.entry(reason).or_insert(0) += 1;
 }
 
 /// 记一次 `[render] retry reason=…`。
 pub(crate) fn note_render_retry(reason: &'static str) {
-    let mut totals = render_reason_totals()
-        .lock()
-        .unwrap_or_else(|error| error.into_inner());
+    let mut totals = render_reason_totals().lock_or_recover();
     *totals.retry.entry(reason).or_insert(0) += 1;
 }
 
@@ -900,9 +896,7 @@ pub(crate) fn flush_render_reason_totals() {
     const WINDOW: std::time::Duration = std::time::Duration::from_secs(5);
     let now = std::time::Instant::now();
     let (deferred, retry) = {
-        let mut totals = render_reason_totals()
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
+        let mut totals = render_reason_totals().lock_or_recover();
         if now.duration_since(totals.last_flush) < WINDOW {
             return;
         }

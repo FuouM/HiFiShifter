@@ -14,6 +14,7 @@
 //! `plugin_register("timer")` 节拍）。宿主完全空闲时泵可能不来 —— 无限等待就是
 //! 编辑器卡死。超时后返回错误，行为退回今天的失败形态，只是多了一行可读的原因。
 
+use crate::sync::MutexExt;
 use std::collections::VecDeque;
 use std::ffi::c_void;
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
@@ -156,7 +157,7 @@ fn queue() -> &'static Mutex<VecDeque<Queued>> {
 }
 
 fn lock_queue() -> std::sync::MutexGuard<'static, VecDeque<Queued>> {
-    queue().lock().unwrap_or_else(|error| error.into_inner())
+    queue().lock_or_recover()
 }
 
 /// 取出一件**属于当前线程**的待办；别人的任务原地不动。
@@ -390,7 +391,7 @@ fn wait(slot: &Slot) -> Result<(), HostThreadError> {
     let timeout = host_thread_timeout();
     let deadline = Instant::now() + timeout;
     let waited_from = Instant::now();
-    let mut state = slot.state.lock().unwrap_or_else(|error| error.into_inner());
+    let mut state = slot.state.lock_or_recover();
     loop {
         match &*state {
             SlotState::Done => return Ok(()),
@@ -501,11 +502,7 @@ unsafe impl Send for Ticket {}
 
 impl Ticket {
     fn run(&self) {
-        let mut state = self
-            .slot
-            .state
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
+        let mut state = self.slot.state.lock_or_recover();
         if !matches!(&*state, SlotState::Pending) {
             // 投递方已经放弃 —— 绝不能再碰被借用的数据。
             return;
@@ -521,11 +518,7 @@ impl Ticket {
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
             (self.trampoline)(self.data)
         }));
-        let mut state = self
-            .slot
-            .state
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
+        let mut state = self.slot.state.lock_or_recover();
         *state = if outcome.is_ok() {
             SlotState::Done
         } else {
@@ -599,7 +592,7 @@ fn drain() -> usize {
 #[cfg(test)]
 pub(crate) fn serialize_queue_for_tests() -> std::sync::MutexGuard<'static, ()> {
     static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    LOCK.lock().unwrap_or_else(|error| error.into_inner())
+    LOCK.lock_or_recover()
 }
 
 #[cfg(test)]

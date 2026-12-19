@@ -478,8 +478,7 @@ impl ModelHandle {
             None => self.document.playback_regions.len(),
         };
         region_owners()
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
+            .lock_or_recover()
             .register(key, self.document_id, index)
             .map_err(|error| {
                 // 【为什么必须把真因接进状态链】失败对宿主只表现为一个 null region，
@@ -1281,10 +1280,7 @@ impl ModelHandle {
                 // "region 是宿主没发、还是我们拒了"。
                 {
                     let summary = self.ledger.summary();
-                    let mut last = self
-                        .last_graph_summary
-                        .lock()
-                        .unwrap_or_else(|error| error.into_inner());
+                    let mut last = self.last_graph_summary.lock_or_recover();
                     if last.as_deref() != Some(summary.as_str()) {
                         log::info!("[ara] {summary}");
                         *last = Some(summary);
@@ -1675,8 +1671,7 @@ impl DocumentLifecycle for ModelHandle {
         self.last_remap_at = None;
         self.session.close();
         region_owners()
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
+            .lock_or_recover()
             .remove_document(self.document_id);
         log::info!("[ara] document destroyed");
     }
@@ -3212,10 +3207,7 @@ impl PlaybackRegions for ModelHandle {
         self.session.note_content_invalidation();
         if let Some(key) = self.region_keys.get(state) {
             let key = *key;
-            region_owners()
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .remove(key);
+            region_owners().lock_or_recover().remove(key);
             for regions in self.session.sequence_regions.lock_or_recover().values_mut() {
                 regions.remove(&key);
             }
@@ -3269,8 +3261,7 @@ impl Drop for ModelHandle {
         }
         // 初始化失败也可能直接释放模型而没有 destroy_document 回调。
         region_owners()
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
+            .lock_or_recover()
             .remove_document(self.document_id);
     }
 }

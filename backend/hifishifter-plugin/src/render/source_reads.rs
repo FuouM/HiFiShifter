@@ -1,4 +1,5 @@
 use super::{document::DocumentSession, source::SourcePcm};
+use crate::sync::MutexExt;
 use ara2_bridge::plugin::{HostAudioReader, HostContentScope};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -18,7 +19,7 @@ fn lane() -> Result<&'static mpsc::SyncSender<Task>, String> {
             std::thread::Builder::new()
                 .name("hfs-source-read".into())
                 .spawn(move || loop {
-                    let task = rx.lock().unwrap_or_else(|e| e.into_inner()).recv();
+                    let task = rx.lock_or_recover().recv();
                     match task {
                         Ok(task) => {
                             let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(task));
@@ -73,7 +74,7 @@ impl SourceRead {
             impl Drop for Finish {
                 fn drop(&mut self) {
                     let (lock, wake) = &*self.0;
-                    *lock.lock().unwrap_or_else(|e| e.into_inner()) = true;
+                    *lock.lock_or_recover() = true;
                     wake.notify_all();
                 }
             }
@@ -110,8 +111,7 @@ impl SourceRead {
                         .map(|p| &mut p[start..end])
                         .collect::<Vec<_>>();
                     task_reader
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
+                        .lock_or_recover()
                         .read(start as i64, &mut buffers)
                         .map_err(|e| format!("{e:?}"))?;
                 }
@@ -160,7 +160,7 @@ impl SourceRead {
             && self.sample_rate == sample_rate
     }
     pub(crate) fn finished(&self) -> bool {
-        *self.done.0.lock().unwrap_or_else(|e| e.into_inner())
+        *self.done.0.lock_or_recover()
     }
     pub(crate) fn cancel(&self, document: &DocumentSession) {
         self.cancel.store(true, Ordering::Release);
@@ -171,7 +171,7 @@ impl SourceRead {
     pub(crate) fn wait(&self) {
         self.cancel.store(true, Ordering::Release);
         let (lock, wake) = &*self.done;
-        let mut done = lock.lock().unwrap_or_else(|e| e.into_inner());
+        let mut done = lock.lock_or_recover();
         while !*done {
             done = wake.wait(done).unwrap_or_else(|e| e.into_inner());
         }
