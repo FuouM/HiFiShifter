@@ -43,7 +43,7 @@ impl McpRuntimeHost for TauriRuntimeHost<'_> {
         let _ = self
             .0
             .emit("mcp_project_changed", json!({ "revision": revision }));
-        crate::commands::playback::request_background_render(self.0);
+        crate::render_scheduler::request_render(self.0);
         super::sync_discovery_record(self.state(), self.control());
     }
 
@@ -56,7 +56,7 @@ impl McpRuntimeHost for TauriRuntimeHost<'_> {
     }
 
     fn ensure_render(&self) {
-        crate::commands::playback::ensure_render_pass_running(self.0);
+        crate::render_scheduler::ensure_pass_running(self.0);
     }
     fn schedule_pitch_analysis(&self, root_track_id: &str) {
         hifishifter_kernel::pitch_analysis::maybe_schedule_pitch_orig(

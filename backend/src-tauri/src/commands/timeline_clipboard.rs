@@ -374,7 +374,7 @@ fn paste_fragment(
             hifishifter_kernel::pitch_analysis::maybe_schedule_pitch_orig(&state.timeline, root_id);
         }
         if let Some(handle) = state.app_handle.get() {
-            crate::commands::playback::request_background_render(handle);
+            crate::render_scheduler::request_render(handle);
         }
 
         let mut json = serde_json::to_value(&payload).unwrap_or_default();

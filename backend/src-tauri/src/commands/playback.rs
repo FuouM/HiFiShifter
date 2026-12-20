@@ -5,8 +5,9 @@
 //   start, cancel and restart scheduling of the "background pre-render" pass;
 // - `collect_clips_needing_render` / `render_single_clip` and other render helpers.
 //
-// `commands.rs` is the only external entry; `audio_engine/engine.rs` reads/writes the
-// `BG_RENDER_*` globals here on cache invalidation; `commands/project.rs` calls
+// `commands.rs` is the only external entry; the scheduling state and the request side live in
+// `crate::render_scheduler` (the engine talks to that, not to this file), which calls back into
+// `start_background_render` here; `commands/project.rs` calls
 // `cancel_background_render` on new/open project; the cancel-token abstraction is in
 // `commands/render_cancel.rs` (foreground and background use isolated tokens).
 // Design notes: docs/backend/src-tauri/commands/playback.md
@@ -26,93 +27,16 @@ use tauri::Manager;
 use tauri::State;
 
 use super::common::{guard_json_command, PlaybackRenderingStateEvent};
-
-/// Global flag: a background render pass is active (set by `start_background_render`).
-pub(crate) static BG_RENDER_ACTIVE: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
-
-/// Whether the user enabled "background pre-render" (synced by `ui_settings.rs`).
-pub(crate) static AUTO_BG_RENDER_ENABLED: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
-
-/// Background render cancel flag. Set **only** via `render_cancel::request_global_cancel()`
-/// (never `store(true, ..)`), cleared on start/exit of every background pass; foreground
-/// pre-render must NOT read it. Lifecycle contract: docs/backend/src-tauri/commands/playback.md
-pub(crate) static BG_RENDER_CANCEL: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
-
-/// Restart flag (see [`request_bg_render_restart`]); escalated to a cancel after the quiet window.
-pub(crate) static BG_RENDER_RESTART_NEEDED: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
-
-/// Timestamp of the latest restart request (ms since process start); 0 = none pending.
-pub(crate) static BG_RENDER_RESTART_REQUESTED_AT_MS: std::sync::atomic::AtomicU64 =
-    std::sync::atomic::AtomicU64::new(0);
-
-/// Quiet window (ms) of restart requests: pending longer than this escalates to a real cancel.
-pub(crate) const BG_RENDER_RESTART_QUIET_WINDOW_MS: u64 = 500;
-
-fn now_millis() -> u64 {
-    static PROCESS_START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-    PROCESS_START
-        .get_or_init(std::time::Instant::now)
-        .elapsed()
-        .as_millis() as u64
-}
-
-/// Whether the restart request has cooled (`last_requested_at_ms == 0` counts as cooled).
-fn bg_render_restart_request_is_stale(last_requested_at_ms: u64, now_ms: u64) -> bool {
-    now_ms.saturating_sub(last_requested_at_ms) >= BG_RENDER_RESTART_QUIET_WINDOW_MS
-}
-
-/// Milliseconds left in the render request's debounce window (0 = start now); pure.
-fn render_request_debounce_remaining_ms(last_requested_at_ms: u64, now_ms: u64) -> u64 {
-    BG_RENDER_DEBOUNCE_MS.saturating_sub(now_ms.saturating_sub(last_requested_at_ms))
-}
-
-/// Request a background render restart (coalescing); does not cancel the in-flight render.
-pub(crate) fn request_bg_render_restart() {
-    use std::sync::atomic::Ordering;
-    BG_RENDER_RESTART_NEEDED.store(true, Ordering::Release);
-    BG_RENDER_RESTART_REQUESTED_AT_MS.fetch_max(now_millis(), Ordering::Release);
-}
-
-/// Clips were skipped for unfinished pitch analysis; `handle_clip_pitch_ready` consumes it.
-pub(crate) static BG_RENDER_PITCH_PENDING: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
-
-/// Background render generation, bumped on cancel/start (old threads clean up only on a match).
-pub(crate) static BG_RENDER_GENERATION: std::sync::atomic::AtomicU64 =
-    std::sync::atomic::AtomicU64::new(0);
-
-/// Render request debounce window (ms): coalesces render requests during project load.
-pub(crate) const BG_RENDER_DEBOUNCE_MS: u64 = 200;
+use crate::render_scheduler::{
+    self, bg_render_restart_request_is_stale, now_millis, RENDER_SCHEDULER,
+};
+#[cfg(test)]
+use crate::render_scheduler::{
+    render_request_debounce_remaining_ms, BG_RENDER_DEBOUNCE_MS, BG_RENDER_RESTART_QUIET_WINDOW_MS,
+};
 
 /// Fallback quiet window (ms) for load convergence (above the ~2.2 s gap between passes).
 const RENDER_SUMMARY_SETTLE_MS: u64 = 3_000;
-
-/// Count of completed background render passes.
-static BG_RENDER_PASS_EPOCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-/// Whether a fallback-report thread is already waiting.
-static BG_RENDER_SETTLE_TIMER_ACTIVE: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
-
-/// Pass epoch of the latest report (no duplicate report per round).
-static BG_RENDER_SUMMARY_EMITTED_EPOCH: std::sync::atomic::AtomicU64 =
-    std::sync::atomic::AtomicU64::new(u64::MAX);
-
-/// Whether this load already reported the reuse summary (see [`try_emit_render_cache_summary`]).
-static BG_RENDER_SUMMARY_REPORTED: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
-
-/// Latest render request time (ms), consumed by the scheduler thread.
-static BG_RENDER_REQUESTED_AT_MS: std::sync::atomic::AtomicU64 =
-    std::sync::atomic::AtomicU64::new(0);
-
-/// Whether a scheduler thread is already waiting out the debounce window.
-static BG_RENDER_SCHEDULER_ACTIVE: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
 
 /// Error marker returned by `render_single_clip` on a background render cancel.
 const BG_RENDER_CANCELLED_ERR: &str = "bg_render_cancelled";
@@ -197,9 +121,13 @@ pub(super) fn play_original(state: State<'_, AppState>) -> serde_json::Value {
         );
 
         // Needs rendering but no pass running: start one on demand.
-        if need_prerender && !BG_RENDER_ACTIVE.load(std::sync::atomic::Ordering::Relaxed) {
+        if need_prerender
+            && !RENDER_SCHEDULER
+                .active
+                .load(std::sync::atomic::Ordering::Relaxed)
+        {
             if let Some(app) = state.app_handle.get() {
-                ensure_render_pass_running(app);
+                render_scheduler::ensure_pass_running(app);
             }
         }
 
@@ -208,9 +136,13 @@ pub(super) fn play_original(state: State<'_, AppState>) -> serde_json::Value {
         if state.audio_engine.is_playing()
             && state.audio_engine.snapshot_state().target.as_deref() == Some("original")
         {
-            if need_prerender && !BG_RENDER_ACTIVE.load(std::sync::atomic::Ordering::Relaxed) {
+            if need_prerender
+                && !RENDER_SCHEDULER
+                    .active
+                    .load(std::sync::atomic::Ordering::Relaxed)
+            {
                 if let Some(app) = state.app_handle.get() {
-                    ensure_render_pass_running(app);
+                    render_scheduler::ensure_pass_running(app);
                 }
             }
             return serde_json::json!({"ok": true, "playing": "original", "start_sec": start_sec, "noop": true});
@@ -406,7 +338,7 @@ fn retain_clips_needing_work(clips: &mut Vec<ClipRenderInfo>) -> usize {
 }
 
 /// Render the full stereo PCM of one clip. `cancel` is this round's token; do NOT read the
-/// global `BG_RENDER_CANCEL` here (see `commands/render_cancel.rs`).
+/// global `RENDER_SCHEDULER.cancel` here (see `commands/render_cancel.rs`).
 fn render_single_clip(
     timeline: &crate::state::TimelineState,
     clip: &crate::state::Clip,
@@ -1113,21 +1045,25 @@ pub(super) fn set_metronome(
 pub(crate) fn start_background_render(app: tauri::AppHandle) -> serde_json::Value {
     use std::sync::atomic::Ordering;
 
-    if BG_RENDER_ACTIVE.swap(true, Ordering::AcqRel) {
+    if RENDER_SCHEDULER.active.swap(true, Ordering::AcqRel) {
         log::warn!("[bg_render] already active, skipping");
         return serde_json::json!({"ok": true, "skipped": true, "reason": "already_active"});
     }
-    BG_RENDER_CANCEL.store(false, Ordering::Release);
+    RENDER_SCHEDULER.cancel.store(false, Ordering::Release);
     // Clear leftover restart requests so the new round is not immediately escalated to a cancel.
-    BG_RENDER_RESTART_NEEDED.store(false, Ordering::Release);
-    BG_RENDER_RESTART_REQUESTED_AT_MS.store(0, Ordering::Release);
+    RENDER_SCHEDULER
+        .restart_needed
+        .store(false, Ordering::Release);
+    RENDER_SCHEDULER
+        .restart_requested_at_ms
+        .store(0, Ordering::Release);
     // Bump the generation on every start: old render threads' cleanup must not affect this round.
-    BG_RENDER_GENERATION.fetch_add(1, Ordering::AcqRel);
-    let render_generation = BG_RENDER_GENERATION.load(Ordering::Acquire);
-    // Request sequence number for logs (see BG_RENDER_REQUEST_SEQ).
-    BG_RENDER_REQUEST_SEQ.fetch_add(1, Ordering::AcqRel);
+    RENDER_SCHEDULER.generation.fetch_add(1, Ordering::AcqRel);
+    let render_generation = RENDER_SCHEDULER.generation.load(Ordering::Acquire);
+    // Request sequence number for logs (see RENDER_SCHEDULER.request_seq).
+    RENDER_SCHEDULER.request_seq.fetch_add(1, Ordering::AcqRel);
 
-    // Panic isolation: BG_RENDER_ACTIVE must be reset on panic, or all later requests are skipped.
+    // Panic isolation: RENDER_SCHEDULER.active must be reset on panic, or all later requests are skipped.
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         start_background_render_inner(app, render_generation)
     }));
@@ -1138,9 +1074,11 @@ pub(crate) fn start_background_render(app: tauri::AppHandle) -> serde_json::Valu
                 "[bg_render] panic during render setup (payload={:?}); resetting active flag",
                 payload
             );
-            BG_RENDER_ACTIVE.store(false, Ordering::Release);
-            BG_RENDER_CANCEL.store(false, Ordering::Release);
-            BG_RENDER_PITCH_PENDING.store(false, Ordering::Release);
+            RENDER_SCHEDULER.active.store(false, Ordering::Release);
+            RENDER_SCHEDULER.cancel.store(false, Ordering::Release);
+            RENDER_SCHEDULER
+                .pitch_pending
+                .store(false, Ordering::Release);
             serde_json::json!({"ok": false, "error": ErrorCode::BgRenderSetupPanicked.code()})
         }
     }
@@ -1169,7 +1107,7 @@ fn start_background_render_inner(
     let engine_sr = state.audio_engine.sample_rate_hz();
     let sr = if engine_sr > 0 { engine_sr } else { 44100 };
 
-    let render_pass_id = BG_RENDER_PASS_EPOCH.load(Ordering::Acquire);
+    let render_pass_id = RENDER_SCHEDULER.pass_epoch.load(Ordering::Acquire);
 
     let mut clips_to_render = {
         let _stage = StageTimer::begin("bg_render.collect_clips");
@@ -1191,7 +1129,9 @@ fn start_background_render_inner(
         settled && is_clip_pitch_analysis_ready(&timeline, &info.clip)
     });
     let skipped_not_ready = unfiltered_total.saturating_sub(clips_to_render.len());
-    BG_RENDER_PITCH_PENDING.store(skipped_not_ready > 0, Ordering::Release);
+    RENDER_SCHEDULER
+        .pitch_pending
+        .store(skipped_not_ready > 0, Ordering::Release);
 
     // Drop clips that are already complete (see `retain_clips_needing_work`).
     let already_done = {
@@ -1205,7 +1145,7 @@ fn start_background_render_inner(
 
     if total == 0 {
         // Nothing to do (all rendered, or waiting for pitch analysis); logged at `debug`, no dedup.
-        let request = BG_RENDER_REQUEST_SEQ.load(Ordering::Acquire);
+        let request = RENDER_SCHEDULER.request_seq.load(Ordering::Acquire);
         if already_done > 0 {
             debug_eprintln!(
                 "[bg_render] idle: request={} {} clip(s) already rendered, {} waiting for pitch analysis",
@@ -1220,8 +1160,8 @@ fn start_background_render_inner(
                 skipped_not_ready
             );
         }
-        BG_RENDER_ACTIVE.store(false, Ordering::Release);
-        BG_RENDER_CANCEL.store(false, Ordering::Release);
+        RENDER_SCHEDULER.active.store(false, Ordering::Release);
+        RENDER_SCHEDULER.cancel.store(false, Ordering::Release);
 
         // This may be the moment loading completes: report here (rate-limited to once per load).
         if skipped_not_ready == 0 {
@@ -1247,7 +1187,7 @@ fn start_background_render_inner(
 
     log::info!(
         "[bg_render] starting background render: request={} {} clips, engine_sr={}, timeline_version={} ({} already done, {} not pitch-ready)",
-        BG_RENDER_REQUEST_SEQ.load(Ordering::Acquire),
+        RENDER_SCHEDULER.request_seq.load(Ordering::Acquire),
         total,
         sr,
         render_timeline_version,
@@ -1281,7 +1221,7 @@ fn start_background_render_inner(
     let progress_generation = render_generation;
     renderer::progress::set_callback(Some(Box::new(move |progress: f64| {
         // Events of an old-generation render thread must not refresh frontend state.
-        if BG_RENDER_GENERATION.load(Ordering::Acquire) != progress_generation {
+        if RENDER_SCHEDULER.generation.load(Ordering::Acquire) != progress_generation {
             return;
         }
         // Values here already passed the monotonic gate (`renderer::progress`).
@@ -1299,7 +1239,7 @@ fn start_background_render_inner(
     drop(app_clone);
 
     std::thread::spawn(move || {
-        // Panic isolation: a panic here must not leave BG_RENDER_ACTIVE stuck.
+        // Panic isolation: a panic here must not leave RENDER_SCHEDULER.active stuck.
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             render_background_pass(
                 app.clone(),
@@ -1315,10 +1255,12 @@ fn start_background_render_inner(
         if outcome.is_err() {
             log::error!("[bg_render] render thread panicked; resetting flags");
             // Clean up only while the generation still belongs to this thread.
-            if BG_RENDER_GENERATION.load(Ordering::Acquire) == render_generation {
-                BG_RENDER_ACTIVE.store(false, Ordering::Release);
-                BG_RENDER_CANCEL.store(false, Ordering::Release);
-                BG_RENDER_PITCH_PENDING.store(false, Ordering::Release);
+            if RENDER_SCHEDULER.generation.load(Ordering::Acquire) == render_generation {
+                RENDER_SCHEDULER.active.store(false, Ordering::Release);
+                RENDER_SCHEDULER.cancel.store(false, Ordering::Release);
+                RENDER_SCHEDULER
+                    .pitch_pending
+                    .store(false, Ordering::Release);
             }
             let _ = app.emit(
                 "playback_rendering_state",
@@ -1389,8 +1331,8 @@ fn try_emit_render_cache_summary(app: &tauri::AppHandle) {
     if !claim_load_summary_slot(summary.project_total) {
         return;
     }
-    BG_RENDER_SUMMARY_EMITTED_EPOCH.store(
-        BG_RENDER_PASS_EPOCH.load(Ordering::Acquire),
+    RENDER_SCHEDULER.summary_emitted_epoch.store(
+        RENDER_SCHEDULER.pass_epoch.load(Ordering::Acquire),
         Ordering::Release,
     );
     let _ = app.emit(
@@ -1414,28 +1356,35 @@ fn claim_load_summary_slot(project_total: u64) -> bool {
     if project_total == 0 {
         return false;
     }
-    !BG_RENDER_SUMMARY_REPORTED.swap(true, Ordering::AcqRel)
+    !RENDER_SCHEDULER
+        .summary_reported
+        .swap(true, Ordering::AcqRel)
 }
 
 /// Return the report slot (called on project open / new).
 fn reset_load_summary_slot() {
-    BG_RENDER_SUMMARY_REPORTED.store(false, std::sync::atomic::Ordering::Release);
+    RENDER_SCHEDULER
+        .summary_reported
+        .store(false, std::sync::atomic::Ordering::Release);
 }
 
 /// Report the summary once after the quiet window unless a pass completed or analysis still runs.
 fn schedule_settled_render_cache_summary(app: tauri::AppHandle) {
     use std::sync::atomic::Ordering;
 
-    if BG_RENDER_SETTLE_TIMER_ACTIVE.swap(true, Ordering::AcqRel) {
+    if RENDER_SCHEDULER
+        .settle_timer_active
+        .swap(true, Ordering::AcqRel)
+    {
         return;
     }
     std::thread::spawn(move || {
         loop {
-            let seen = BG_RENDER_PASS_EPOCH.load(Ordering::Acquire);
+            let seen = RENDER_SCHEDULER.pass_epoch.load(Ordering::Acquire);
             std::thread::sleep(std::time::Duration::from_millis(RENDER_SUMMARY_SETTLE_MS));
             // Another pass completed (project switch included): restart the timing and
             // re-evaluate the new project state.
-            if BG_RENDER_PASS_EPOCH.load(Ordering::Acquire) != seen {
+            if RENDER_SCHEDULER.pass_epoch.load(Ordering::Acquire) != seen {
                 continue;
             }
             // Pitch analysis still running: loading has not converged, keep waiting.
@@ -1444,17 +1393,18 @@ fn schedule_settled_render_cache_summary(app: tauri::AppHandle) {
             }
             break;
         }
-        BG_RENDER_SETTLE_TIMER_ACTIVE.store(false, Ordering::Release);
-        if BG_RENDER_SUMMARY_EMITTED_EPOCH.load(Ordering::Acquire)
-            != BG_RENDER_PASS_EPOCH.load(Ordering::Acquire)
+        RENDER_SCHEDULER
+            .settle_timer_active
+            .store(false, Ordering::Release);
+        if RENDER_SCHEDULER
+            .summary_emitted_epoch
+            .load(Ordering::Acquire)
+            != RENDER_SCHEDULER.pass_epoch.load(Ordering::Acquire)
         {
             try_emit_render_cache_summary(&app);
         }
     });
 }
-
-/// Render request sequence number, bumped on every request (disambiguates log lines).
-static BG_RENDER_REQUEST_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// Paired stage timing logs at `debug` level; Drop guarantees the `end` line.
 struct StageTimer {
@@ -1526,7 +1476,7 @@ fn render_background_pass(
             std::collections::HashSet::new();
         // Progress events start only with real synthesis (no flash on all-cache-hit rounds).
         let mut rendering_started = false;
-        // Background pre-render tracks the global `BG_RENDER_CANCEL` (set by timeline edits).
+        // Background pre-render tracks the global `RENDER_SCHEDULER.cancel` (set by timeline edits).
         let cancel_token = crate::commands::render_cancel::RenderCancelToken::background();
 
         // Next clip is picked by live playback position; reordering only affects unstarted entries.
@@ -1551,9 +1501,11 @@ fn render_background_pass(
             }
 
             // Only a restart request pending longer than the quiet window escalates to a cancel.
-            if BG_RENDER_RESTART_NEEDED.load(Ordering::Relaxed)
+            if RENDER_SCHEDULER.restart_needed.load(Ordering::Relaxed)
                 && bg_render_restart_request_is_stale(
-                    BG_RENDER_RESTART_REQUESTED_AT_MS.load(Ordering::Relaxed),
+                    RENDER_SCHEDULER
+                        .restart_requested_at_ms
+                        .load(Ordering::Relaxed),
                     now_millis(),
                 )
             {
@@ -1561,7 +1513,7 @@ fn render_background_pass(
                 crate::commands::render_cancel::request_global_cancel();
             }
             // Check the cancel flag (set when the user re-edits parameters during rendering).
-            if BG_RENDER_CANCEL.load(Ordering::Relaxed) {
+            if RENDER_SCHEDULER.cancel.load(Ordering::Relaxed) {
                 log::warn!(
                     "[bg_render] cancel flag detected at clip {}/{}",
                     rendered_count,
@@ -1834,24 +1786,29 @@ fn render_background_pass(
         let admission = render_cache::admission_counters().since(&admission_before);
         crate::commands::render_summary::add_admission(admission.accepted);
 
-        BG_RENDER_PASS_EPOCH.fetch_add(1, Ordering::AcqRel);
+        RENDER_SCHEDULER.pass_epoch.fetch_add(1, Ordering::AcqRel);
 
         if cancelled {
             // A new round already started (generation changed): the old thread just exits.
-            if BG_RENDER_GENERATION.load(Ordering::Acquire) != render_generation {
+            if RENDER_SCHEDULER.generation.load(Ordering::Acquire) != render_generation {
                 return;
             }
             renderer::progress::set_callback(None);
             for clip_id in pending_clip_ids_written {
                 synth_clip_cache::remove_pending_rendered_key(&clip_id);
             }
-            BG_RENDER_ACTIVE.store(false, Ordering::Release);
-            BG_RENDER_CANCEL.store(false, Ordering::Release);
+            RENDER_SCHEDULER.active.store(false, Ordering::Release);
+            RENDER_SCHEDULER.cancel.store(false, Ordering::Release);
             // Round canceled: clear the "pitch analysis unfinished" mark.
-            BG_RENDER_PITCH_PENDING.store(false, Ordering::Release);
+            RENDER_SCHEDULER
+                .pitch_pending
+                .store(false, Ordering::Release);
 
             // Check whether an immediate restart is needed (set when parameters are re-edited).
-            if BG_RENDER_RESTART_NEEDED.swap(false, Ordering::AcqRel) {
+            if RENDER_SCHEDULER
+                .restart_needed
+                .swap(false, Ordering::AcqRel)
+            {
                 log::warn!(
                     "[bg_render] cancelled by new edit (rendered {}/{}), restarting with fresh params...",
                     rendered_count, total
@@ -1921,18 +1878,18 @@ fn render_background_pass(
         }
 
         // An old-generation thread finishing must not clean the new round's global state.
-        if BG_RENDER_GENERATION.load(Ordering::Acquire) != render_generation {
+        if RENDER_SCHEDULER.generation.load(Ordering::Acquire) != render_generation {
             return;
         }
 
         renderer::progress::set_callback(None);
-        BG_RENDER_ACTIVE.store(false, Ordering::Release);
-        BG_RENDER_CANCEL.store(false, Ordering::Release);
+        RENDER_SCHEDULER.active.store(false, Ordering::Release);
+        RENDER_SCHEDULER.cancel.store(false, Ordering::Release);
 
         // Follow-up round for clips skipped for unfinished analysis (see should_follow_up_render).
         let transport_playing = app.state::<AppState>().audio_engine.is_playing();
         if should_follow_up_render(skipped_not_ready, render_success_count)
-            && (AUTO_BG_RENDER_ENABLED.load(Ordering::Relaxed) || transport_playing)
+            && (RENDER_SCHEDULER.auto_enabled.load(Ordering::Relaxed) || transport_playing)
         {
             log::warn!(
                 "[bg_render] follow-up pass needed: {} clip(s) were not pitch-ready, {} clip(s) newly rendered in this pass",
@@ -1949,7 +1906,10 @@ fn render_background_pass(
         }
 
         // If an edit-triggered restart request arrived meanwhile, start a new round at once.
-        if BG_RENDER_RESTART_NEEDED.swap(false, Ordering::AcqRel) {
+        if RENDER_SCHEDULER
+            .restart_needed
+            .swap(false, Ordering::AcqRel)
+        {
             log::warn!("[bg_render] completed but restart was requested during finalization, starting new render");
             start_background_render(app.clone());
             return;
@@ -1975,96 +1935,29 @@ fn render_background_pass(
     }
 }
 
-/// On-demand render for playback: ensure a round runs **regardless of the pre-render switch**.
-pub(crate) fn ensure_render_pass_running(app: &tauri::AppHandle) {
-    use std::sync::atomic::Ordering;
-    if BG_RENDER_ACTIVE.load(Ordering::Relaxed) {
-        return;
-    }
-    schedule_render_pass(app.clone());
-}
-
-/// Request a render round, coalescing requests within the debounce window (flag cleared
-/// **before** `start_background_render` so no request is lost).
-fn schedule_render_pass(app: tauri::AppHandle) {
-    use std::sync::atomic::Ordering;
-
-    BG_RENDER_REQUESTED_AT_MS.fetch_max(now_millis(), Ordering::Release);
-    if BG_RENDER_SCHEDULER_ACTIVE.swap(true, Ordering::AcqRel) {
-        // A scheduler already waits in this window: coalesced.
-        return;
-    }
-
-    std::thread::spawn(move || {
-        // Wait for a full quiet window (loop: new requests refresh the timestamp).
-        loop {
-            let last_requested_at = BG_RENDER_REQUESTED_AT_MS.load(Ordering::Acquire);
-            let remaining = render_request_debounce_remaining_ms(last_requested_at, now_millis());
-            if remaining == 0 {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(remaining));
-        }
-        BG_RENDER_SCHEDULER_ACTIVE.store(false, Ordering::Release);
-        // A fresh render request supersedes any stale restart marker.
-        BG_RENDER_RESTART_NEEDED.store(false, Ordering::Release);
-        let started = start_background_render(app);
-        // Lost the race: send a restart request so the in-flight pass converges.
-        if started
-            .get("skipped")
-            .and_then(|value| value.as_bool())
-            .unwrap_or(false)
-        {
-            request_bg_render_restart();
-        }
-    });
-}
-
-/// Request a background pre-render round (edit-triggered). Callers may hold the timeline lock
-/// (std Mutex is not reentrant), so this is lock-free and the scheduler thread does the start.
-pub(crate) fn request_background_render(app: &tauri::AppHandle) -> serde_json::Value {
-    use std::sync::atomic::Ordering;
-
-    if !AUTO_BG_RENDER_ENABLED.load(Ordering::Relaxed) {
-        // Pre-render disabled: last line of defence for clearing the global cancel flag.
-        if !BG_RENDER_ACTIVE.load(Ordering::Relaxed) {
-            BG_RENDER_CANCEL.store(false, Ordering::Release);
-        }
-        return serde_json::json!({"ok": true, "skipped": true, "reason": "disabled"});
-    }
-
-    if BG_RENDER_ACTIVE.load(Ordering::Relaxed) {
-        // Do not cancel the in-flight render at once; record a coalesced restart request.
-        request_bg_render_restart();
-        debug_eprintln!(
-            "[bg_render] caches invalidated while render active; restart requested (coalesced)"
-        );
-        return serde_json::json!({"ok": true, "restart_requested": true});
-    }
-
-    schedule_render_pass(app.clone());
-    serde_json::json!({"ok": true, "starting": true, "debounced": true})
-}
-
 /// Cancel the background and foreground pre-render; called **unconditionally** on project switch.
 pub(super) fn cancel_background_render(app: Option<&tauri::AppHandle>) -> serde_json::Value {
     use std::sync::atomic::Ordering;
-    let was_active = BG_RENDER_ACTIVE.swap(false, Ordering::AcqRel);
+    let was_active = RENDER_SCHEDULER.active.swap(false, Ordering::AcqRel);
     if was_active {
         // Exit at the next clip boundary (request_global_cancel advances the epoch).
         crate::commands::render_cancel::request_global_cancel();
     } else {
         // With no background render running, never leave a cancel signal behind (it would abort
         // every later foreground pre-render): reset the flag actively.
-        BG_RENDER_CANCEL.store(false, Ordering::Release);
+        RENDER_SCHEDULER.cancel.store(false, Ordering::Release);
     }
-    BG_RENDER_RESTART_NEEDED.store(false, Ordering::Release);
-    BG_RENDER_PITCH_PENDING.store(false, Ordering::Release);
-    BG_RENDER_GENERATION.fetch_add(1, Ordering::AcqRel);
+    RENDER_SCHEDULER
+        .restart_needed
+        .store(false, Ordering::Release);
+    RENDER_SCHEDULER
+        .pitch_pending
+        .store(false, Ordering::Release);
+    RENDER_SCHEDULER.generation.fetch_add(1, Ordering::AcqRel);
     // Reset the reuse summary (one load boundary) and advance the pass epoch.
     crate::commands::render_summary::reset();
-    BG_RENDER_PASS_EPOCH.fetch_add(1, Ordering::AcqRel);
-    BG_RENDER_REQUEST_SEQ.store(0, Ordering::Release);
+    RENDER_SCHEDULER.pass_epoch.fetch_add(1, Ordering::AcqRel);
+    RENDER_SCHEDULER.request_seq.store(0, Ordering::Release);
     reset_load_summary_slot();
     log::warn!("[bg_render] cancel requested, was_active={was_active}");
     if let Some(app) = app {
@@ -2074,7 +1967,7 @@ pub(super) fn cancel_background_render(app: Option<&tauri::AppHandle>) -> serde_
                 active: false,
                 progress: Some(1.0),
                 target: Some("background".to_string()),
-                pass: Some(BG_RENDER_PASS_EPOCH.load(Ordering::Acquire)),
+                pass: Some(RENDER_SCHEDULER.pass_epoch.load(Ordering::Acquire)),
             },
         );
     }

@@ -1180,7 +1180,7 @@ impl AppState {
             hifishifter_kernel::synth_clip_cache::invalidate_clip_all_caches(&clip.id);
         }
         if let Some(handle) = self.app_handle.get() {
-            let _ = crate::commands::playback::request_background_render(handle);
+            let _ = crate::render_scheduler::request_render(handle);
         }
     }
 

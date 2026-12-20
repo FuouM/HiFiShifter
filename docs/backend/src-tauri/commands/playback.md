@@ -7,10 +7,37 @@ Playback and pre-render implementation behind the playback command facade: `play
 `cancel_background_render` / `request_background_render` (start, cancel and restart scheduling of
 the background pre-render pass), and helpers such as `collect_clips_needing_render` and
 `render_single_clip`. `commands.rs` is the only external entry (`#[tauri::command]` may only appear
-there); `audio_engine/engine.rs` reads and writes the `BG_RENDER_*` globals here on cache
-invalidation; `commands/project.rs` calls `cancel_background_render` on new/open project; the
+there); `commands/project.rs` calls `cancel_background_render` on new/open project; the
 cancel-token abstraction lives in `commands/render_cancel.rs` (foreground and background renders
 use isolated tokens).
+
+## Where the scheduling state lives (`crate::render_scheduler`)
+
+Since T3 the scheduling state is one object, `RenderScheduler` in
+`backend/src-tauri/src/render_scheduler.rs`, with one instance `RENDER_SCHEDULER`. The request
+side moved with it (`request_background_render` is `render_scheduler::request_render`,
+`ensure_render_pass_running` is `ensure_pass_running`, `request_bg_render_restart` is
+`request_restart`, plus the debounce thread). The pass itself stays here:
+`start_background_render` is installed once at startup (`install_pass_starter` in `lib.rs::run`),
+so neither the scheduler nor `audio_engine/engine.rs` depends on this file any more.
+
+The sections below keep the old static names; each is now a field:
+
+| Old static | `RENDER_SCHEDULER` field |
+| --- | --- |
+| `BG_RENDER_ACTIVE` | `active` |
+| `AUTO_BG_RENDER_ENABLED` | `auto_enabled` |
+| `BG_RENDER_CANCEL` | `cancel` |
+| `CANCEL_EPOCH` (render_cancel.rs) | `cancel_epoch` |
+| `BG_RENDER_RESTART_NEEDED` / `BG_RENDER_RESTART_REQUESTED_AT_MS` | `restart_needed` / `restart_requested_at_ms` |
+| `BG_RENDER_PITCH_PENDING` | `pitch_pending` |
+| `BG_RENDER_GENERATION` / `BG_RENDER_PASS_EPOCH` | `generation` / `pass_epoch` |
+| `BG_RENDER_REQUESTED_AT_MS` / `BG_RENDER_SCHEDULER_ACTIVE` | `requested_at_ms` / `scheduler_active` |
+| `BG_RENDER_SETTLE_TIMER_ACTIVE`, `BG_RENDER_SUMMARY_EMITTED_EPOCH`, `BG_RENDER_SUMMARY_REPORTED` | `settle_timer_active`, `summary_emitted_epoch`, `summary_reported` |
+| `BG_RENDER_REQUEST_SEQ` | `request_seq` |
+
+`BG_RENDER_DEBOUNCE_MS` and `BG_RENDER_RESTART_QUIET_WINDOW_MS` keep their names in
+`render_scheduler`. The state machine is pinned by `commands/playback/tests/scheduler.rs`.
 
 ## `BG_RENDER_CANCEL`
 

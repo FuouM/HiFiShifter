@@ -51,6 +51,7 @@ mod link_bridge;
 #[cfg(target_os = "macos")]
 mod macos_menu;
 mod mcp;
+mod render_scheduler;
 
 /// CLI entrypoint for `HiFiShifter --mcp-stdio [--mcp-url=<url>] [--mcp-project=<path_or_name>]`.
 pub fn run_mcp_stdio_cli(args: &[String]) -> Result<(), String> {
@@ -267,6 +268,9 @@ pub fn run() {
 
     // One-time layout migration (fallback call; the authoritative one is at the top of `main()`).
     hifishifter_kernel::app_paths_migrate::ensure_layout_v2().log_summary("app");
+
+    // The render scheduler starts passes through this hook (it does not depend on commands).
+    render_scheduler::install_pass_starter(commands::playback::start_background_render);
 
     // Directory override, injected before the Builder. Never set `dataDirectory` in the
     // window config: it is not affected by the override.

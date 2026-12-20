@@ -11,7 +11,8 @@ cancel-signal infrastructure and knows nothing about rendering, caches or fronte
 
 Foreground and background rendering are unified into one pass mechanism (whether background
 pre-render is enabled only decides when rendering is triggered), so there is a single kind of
-token: it tracks the raw value of the global `BG_RENDER_CANCEL`.
+token: it tracks the raw value of the global `BG_RENDER_CANCEL` (now `RENDER_SCHEDULER.cancel`; the
+epoch below is `RENDER_SCHEDULER.cancel_epoch`, see `crate::render_scheduler`).
 
 ## Why the epoch (`CANCEL_EPOCH`) is still needed
 

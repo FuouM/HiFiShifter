@@ -1695,7 +1695,7 @@ pub(super) fn set_project_base_scale(
         }
     }
     if let Some(handle) = state.app_handle.get() {
-        crate::commands::playback::request_background_render(handle);
+        crate::render_scheduler::request_render(handle);
     }
 
     let payload = state.project_meta_payload();
@@ -1757,7 +1757,7 @@ pub(super) fn set_project_custom_scale(
         }
     }
     if let Some(handle) = state.app_handle.get() {
-        crate::commands::playback::request_background_render(handle);
+        crate::render_scheduler::request_render(handle);
     }
 
     serde_json::json!({ "ok": true, "project": state.project_meta_payload() })
@@ -1864,7 +1864,7 @@ pub(super) fn set_project_stretch_settings(
         state.audio_engine.update_timeline(timeline);
     }
     if let Some(handle) = state.app_handle.get() {
-        crate::commands::playback::request_background_render(handle);
+        crate::render_scheduler::request_render(handle);
     }
     serde_json::json!({ "ok": true, "project": state.project_meta_payload() })
 }
