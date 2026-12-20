@@ -1,5 +1,5 @@
-//! 共用ORT会话策略；整段HNSEP的动态CPU工作区不保留巨型arena，不改变模型/DSP或分块语义。
-//! Shared ORT session builder with consistent optimization policy.
+//! Shared ORT session builder with consistent optimization policy (whole-clip HNSEP dynamic CPU
+//! workspaces do not retain a huge arena; model/DSP and chunking semantics are unchanged).
 //!
 //! All three ONNX models (NSF-HiFiGAN, FCPE, HNSEP) should use the same
 //! optimization stack. GPU acceleration is provided by:
@@ -31,50 +31,23 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 
-/// 声码器烟测探针的 mel 帧数：**等于生产推理长度**（`CHUNK_MAX_FRAMES_DEFAULT`
-/// = 512 帧 ≈ 5.9 s @ hop 512 / 44.1 kHz）。
-///
-/// # 为什么必须等于生产长度，而不是"越大越保险"
-///
-/// 探针只需证明"这个 EP 能在真实形状上跑通一次推理"，所以最合适的长度就是
-/// 生产里真实使用的长度 —— 它**必然合法**（渲染每块就是这么大），且代价最小。
-///
-/// 这里曾经是 4096：那是**旧**分块方案（`RENDER_PIPELINE_VERSION` v6 之前，
-/// 每块 47.6 s）的遗留值，分块降到 512 后没有跟着改。后果不是"多花一点时间"，
-/// 而是把一台**能用的设备判成挂起**：烟测要求 GPU 一次合成 47.6 s 音频，比生产
-/// 中任何一次推理都大 8 倍。实测（`pc_nsf_hifigan.onnx`，Intel UHD Graphics，
-/// device_id=1）：4096 帧探针 10 s 内不返回 → 被判为"首次推理挂起" →
-/// `disable_directml` 把**整个进程**的 DirectML 关掉，于是同一台机器上的
-/// RTX 3050 从未被尝试，基准测试的 DirectML 分支静默退化成 CPU。
-///
-/// 该值与生产分块长度的耦合由 `nsf_hifigan_onnx` 的
-/// `vocoder_smoke_probe_matches_the_render_chunk` 测试钉住。
+/// Mel frame count of the vocoder smoke probe: equal to the production inference length
+/// (`CHUNK_MAX_FRAMES_DEFAULT` = 512 frames, about 5.9 s @ hop 512 / 44.1 kHz). The coupling is
+/// pinned by `vocoder_smoke_probe_matches_the_render_chunk` in `nsf_hifigan_onnx`; see the docs
+/// page for why larger is not safer.
 pub(crate) const VOCODER_SMOKE_FRAMES: usize = 512;
 
-/// 音高检测（FCPE）烟测探针的 mel 帧数。
-///
-/// 与声码器不同，FCPE 没有可对齐的"生产分块长度"（它按整段分析），而 4096
-/// 帧在一台集显机器上 3.4 s 返回、从未被误判 —— 没有实测证据支持收紧，
-/// 改了只会引入未经验证的风险，故保持原值。
+/// Mel frame count of the pitch detector (FCPE) smoke probe. FCPE has no production chunk length
+/// to align with (it analyses the whole segment) and 4096 frames returned in 3.4 s on an
+/// integrated GPU, so the value is kept.
 const PITCH_SMOKE_FRAMES: usize = 4096;
 
-/// 声码器的探针必须比音高检测的更便宜（前者对齐生产分块，后者是历史值）。
-/// 编译期断言：两个常量若被改成相同量级，这里先失败，不必等运行时才发现。
+/// The vocoder probe must be cheaper than the pitch-detection probe. Compile-time assertion.
 const _: () = assert!(VOCODER_SMOKE_FRAMES < PITCH_SMOKE_FRAMES);
 
-/// 烟测探针的帧轴长度（按角色）。
-///
-/// 【为什么不能对所有动态维都用同一个值】HNSEP 的 mask-only 模型输入是
-/// `[batch, 2, 1025, n_frames]`，若把 4096 套到**每一个**动态维，探针张量
-/// 会变成 `[1, 2, 1025, 4096]` —— **32 MB**，而波形域旧模型只要 16 KB
-/// （差 2000 倍）。烟测只需证明"EP 能跑通一次推理"，不需要真实批量。
-///
-/// 取值须满足各模型对帧轴的整除约束：HNSEP 要求 `n_frames % 32 == 0`。
-///
-/// 【为什么按目标门控】整族烟测辅助函数只服务于**有 GPU 后端**的构建
-/// （Windows DirectML / linux-x86_64 与 macos-aarch64 的 WebGPU）。在没有 GPU
-/// 后端的目标（如 linux-aarch64）上它们是死代码，不门控就会在 CI 里刷出
-/// `never used` 警告。`test` 也在集合里：帧数约定由单元测试在任何目标上钉住。
+/// Frame-axis length of the smoke probe (by role). Must satisfy each model's divisibility
+/// constraint (HNSEP: `n_frames % 32 == 0`). The whole smoke-helper family is gated to targets
+/// with a GPU backend (and `test`, so unit tests pin the convention on any target).
 #[cfg(any(
     test,
     target_os = "windows",
@@ -83,7 +56,7 @@ const _: () = assert!(VOCODER_SMOKE_FRAMES < PITCH_SMOKE_FRAMES);
 ))]
 fn smoke_probe_frames(role: OrtSessionRole) -> usize {
     match role {
-        // 32 帧 = 一个完整 segment，是模型要求的最小合法长度。
+        // 32 frames = one complete segment, the minimum legal length for the model.
         OrtSessionRole::Separator => 32,
         OrtSessionRole::Vocoder => VOCODER_SMOKE_FRAMES,
         OrtSessionRole::PitchDetector => PITCH_SMOKE_FRAMES,
@@ -97,16 +70,10 @@ fn smoke_probe_frames(role: OrtSessionRole) -> usize {
     }
 }
 
-/// 烟测（首次推理预热）超时。
-///
-/// 健康的首次推理只需 0.15~1.7s（含 DML 着色器编译）；超时意味着 EP 在
-/// 本进程中已不可用。此值必须**远小于**用户可忍受的冻结时长：设备切换
-/// （如 CPU→GPU）后新建的 DirectML 会话偶发首次推理挂起（观察到会话创建
-/// 成功后烟测永不返回），而烟测在构建路径内 —— 超时值直接决定"渲染进度
-/// 卡在 0%"的时长。旧值 60s（且 strict 与回退两次尝试累计 120s）会让用户
-/// 以为应用永久卡死（实测用户在 20s 后强杀应用）。
-///
-/// 与 [`smoke_probe_frames`] 同属 GPU 烟测族：只在有 GPU 后端的目标上被引用。
+/// Smoke test (first-inference warm-up) timeout. A healthy first inference takes 0.15 to 1.7 s
+/// (including DML shader compilation); a timeout means the EP is unusable in this process. It must
+/// be far below the freeze a user tolerates (the smoke test is inside the build path). Same GPU
+/// smoke family as [`smoke_probe_frames`].
 #[cfg(any(
     target_os = "windows",
     all(target_os = "linux", target_arch = "x86_64"),
@@ -114,9 +81,8 @@ fn smoke_probe_frames(role: OrtSessionRole) -> usize {
 ))]
 const SMOKE_TEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
-/// 各 EP 的烟测超时：CoreML 的 MLProgram 首次推理包含图编译，健康路径也
-/// 可能长达数十秒，必须保持宽松；DirectML/WebGPU 的健康首次推理在秒级，
-/// 挂起必须快速检出。
+/// Per-EP smoke timeout: CoreML's MLProgram first inference includes graph compilation (tens of
+/// seconds when healthy, so keep it loose); DirectML/WebGPU take seconds, so hangs are caught fast.
 #[cfg(any(
     target_os = "windows",
     all(target_os = "linux", target_arch = "x86_64"),
@@ -130,14 +96,10 @@ fn smoke_test_timeout(ep_name: &str) -> std::time::Duration {
     }
 }
 
-/// DirectML 的会话创建（commit）超时。
-///
-/// ORT 的 `commit_from_file` 没有超时 API，而实测设备切换后重建 DirectML
-/// 会话时 commit 本身也会挂起（不只是烟测阶段）。超时后放弃本次创建并让
-/// 调用方回退，避免一个挂起的 commit 永久持有全局单飞锁。
-///
-/// CoreML 是 macOS 的 GPU 后端，不走这条路径；它的首次推理超时由
-/// [`smoke_test_timeout`] 单独放宽到 60 秒。
+/// DirectML session creation (commit) timeout. ORT's `commit_from_file` has no timeout API and
+/// commit itself can hang after a device switch; on timeout the creation is abandoned and the
+/// caller falls back, so a hung commit never holds the global single-flight lock. CoreML does not
+/// use this path (its first-inference timeout is relaxed by [`smoke_test_timeout`]).
 #[cfg(target_os = "windows")]
 fn dml_creation_timeout() -> std::time::Duration {
     SMOKE_TEST_TIMEOUT
@@ -176,18 +138,10 @@ pub fn disable_webgpu(reason: &str) {
         .store(true, std::sync::atomic::Ordering::Relaxed);
 }
 
-/// DirectML 的"坏设备"记账。
-///
-/// 【为什么按**设备**记账，而不是按进程】DirectML 的 `device_id` 是 DXGI
-/// 适配器序号：一台机器上通常既有独显（0）又有集显（1）。旧实现用一个
-/// `AtomicBool` 把"某台设备首次推理超时"升级成"本进程再也不用 DirectML" ——
-/// 集显上的一次超时会把独显一起废掉，而**基准测试正是用来分辨这两者的工具**。
-/// 实测：集显超时后，基准测试的 DirectML 分支静默退化成 CPU，用户看到的是
-/// "DirectML 可用 / 失败"，日志里连一句原因都没有。
-///
-/// 记账规则：
-///   - `devices`：已知在该设备上挂起/超时的适配器序号；
-///   - `all`：无法确定设备（DXGI 枚举失败、只能走 DML2 自动选择）时的整体禁用。
+/// Bookkeeping of "bad" DirectML devices, per device and not per process (an integrated GPU
+/// timeout must not disable the discrete GPU; see the docs page). `devices`: adapter indices
+/// known to hang / time out; `all`: whole-process disable when the device cannot be determined
+/// (DXGI enumeration failed, DML2 auto selection).
 #[cfg(target_os = "windows")]
 #[derive(Debug, Default)]
 struct DmlDisableState {
@@ -197,12 +151,12 @@ struct DmlDisableState {
 
 #[cfg(target_os = "windows")]
 impl DmlDisableState {
-    /// 该设备是否已被判为不可用。`None` = 不知道设备，只有整体禁用才算数。
+    /// Whether the device is marked unusable (`None` = unknown: only the global disable counts).
     fn is_disabled(&self, device: Option<i32>) -> bool {
         self.all || device.is_some_and(|d| self.devices.contains(&d))
     }
 
-    /// 记下一次失败。返回"此前是否可用"（只在状态真正翻转时打日志）。
+    /// Records a failure; returns whether it was usable before (log only on a real flip).
     fn disable(&mut self, device: Option<i32>) -> bool {
         match device {
             Some(d) => self.devices.insert(d),
@@ -210,7 +164,7 @@ impl DmlDisableState {
         }
     }
 
-    /// 撤销禁用（基准测试实测跑通该设备时调用）。返回"此前是否被禁用"。
+    /// Undoes a disable (a benchmark proved the device works); returns whether it was disabled.
     fn enable(&mut self, device: Option<i32>) -> bool {
         match device {
             Some(d) => self.devices.remove(&d),
@@ -230,12 +184,9 @@ fn directml_disabled(device: Option<i32>) -> bool {
     dml_disable_state().lock_or_recover().is_disabled(device)
 }
 
-/// 把某台设备（`None` = 无法确定设备，即全部）标记为不可用。
-///
-/// 触发场景：设备切换后重建 DirectML 会话时首次推理挂起。不这样做的话，
-/// strict 与回退两次尝试各要等一次超时，且其他模型（FCPE/HNSEP）的预热
-/// 也排队在全局构建锁后，整条 ORT 链冻结。禁用后：一次超时（≤10s）即收敛，
-/// 渲染随即在 CPU 上继续推进。
+/// Marks a device (`None` = unknown, i.e. all) as unusable. Triggered when the first inference
+/// hangs after rebuilding a DirectML session on a device switch; one timeout (<= 10 s) then
+/// converges and rendering continues on CPU.
 #[cfg(target_os = "windows")]
 pub(crate) fn disable_directml(device: Option<i32>, reason: &str) {
     let newly = dml_disable_state().lock_or_recover().disable(device);
@@ -248,20 +199,15 @@ pub(crate) fn disable_directml(device: Option<i32>, reason: &str) {
     }
 }
 
-/// 非 Windows 上的空实现。
-///
-/// 【为什么要有】`nsf_hifigan_onnx` 的"超时后按 active_ep 分派"是一段**跨平台**的
-/// match，里面必须写得出 `disable_directml` 这个名字。只给 Windows 实现的话，
-/// Linux / macOS 上整个 kernel 编不过（clap 的 Unix 构建就是这样红的）。
+/// No-op on non-Windows: the cross-platform dispatch in `nsf_hifigan_onnx` must be able to name
+/// `disable_directml`, or the kernel would not compile on Linux / macOS.
 #[cfg(not(target_os = "windows"))]
 pub(crate) fn disable_directml(device: Option<i32>, reason: &str) {
     let _ = (device, reason);
 }
 
-/// 撤销某台设备的禁用（基准测试实测跑通时调用）。
-///
-/// 【为什么必须能撤销】旧实现只能"重启应用重试" —— 用户明明刚在基准测试里看到
-/// 这台设备 300 ms 跑完一轮，渲染却仍被闩锁挡在 CPU 上，直到下次启动。
+/// Undoes a device disable (called when a benchmark proves it works). It must be undoable:
+/// otherwise rendering stays on CPU until restart even though the benchmark just ran fine.
 pub(crate) fn enable_directml(device: Option<i32>) {
     #[cfg(target_os = "windows")]
     {
@@ -299,28 +245,17 @@ pub fn disable_coreml(reason: &str) {
         .store(true, std::sync::atomic::Ordering::Relaxed);
 }
 
-/// Build a CoreML execution provider with the options that make the
-/// NSF-HiFiGAN model compile reliably on Apple Silicon.
-///
-/// - `MLProgram` format: supports more operators and is required for many
-///   models that the legacy NeuralNetwork format rejects.
-/// - `CPUAndGPU`: prefer the Metal GPU for real-time vocoding, with CPU
-///   fallback for unsupported ops.
-/// - Dynamic input shapes: the models keep their dynamic `batch`/`time`
-///   axes.  Requiring static shapes here was measured to make the vocoder
-///   ~1.7x *slower* than the CPU EP (see the module docs).
-/// - A persistent model cache avoids recompiling the CoreML model on every
-///   session creation (can take tens of seconds for this model).
+/// Builds a CoreML execution provider with the options that make NSF-HiFiGAN compile reliably on
+/// Apple Silicon: `MLProgram` format (more operators), `CPUAndGPU`, dynamic input shapes (static
+/// shapes measured ~1.7x slower than CPU), and a persistent model cache (compiling takes tens of
+/// seconds).
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 fn build_coreml_ep(role: OrtSessionRole) -> ort::ep::CoreML {
     use ort::ep::coreml::{ComputeUnits, ModelFormat};
 
     let mut ep = ort::ep::CoreML::default()
-        // Use the GPU instead of the Neural Engine: HiFi-GAN's ConvTranspose
-        // upsampling layers (stride/kernel 16/8/4/2) are known to hang the
-        // ANE compiler (see Apple Developer Forums: ConvTranspose2d with
-        // stride(16,1) kernel(16,1) breaks the ANE).  CPUAndGPU keeps the
-        // model on the Metal GPU where these layers run correctly.
+        // GPU instead of the Neural Engine: HiFi-GAN's ConvTranspose upsampling layers are known
+        // to hang the ANE compiler; CPUAndGPU keeps the model on the Metal GPU.
         .with_compute_units(ComputeUnits::CPUAndGPU)
         /*
          * GAME encoder 的 MLProgram 分区在 `ffn1/ln2/MatMul` 上实测报
@@ -335,31 +270,23 @@ fn build_coreml_ep(role: OrtSessionRole) -> ort::ep::CoreML {
         } else {
             ModelFormat::MLProgram
         })
-        // Keep FP32 accumulation: HiFi-GAN audio quality is sensitive to
-        // low-precision GPU accumulation.
+        // Keep FP32 accumulation (HiFi-GAN quality is sensitive to low-precision accumulation).
         .with_low_precision_accumulation_on_gpu(false)
-        // Every role keeps the model's dynamic `batch`/`time` axes.
-        // Requiring static shapes forces CoreML to compile one fully-static
-        // MLProgram, which benchmarked ~1.7x SLOWER than the CPU EP.
+        // Every role keeps the model's dynamic `batch`/`time` axes (static shapes: ~1.7x slower).
         .with_static_input_shapes(false);
 
-    // Cache compiled CoreML programs under ~/Library/Caches/HiFiShifter so
-    // repeated session creation (e.g. after an EP switch) does not recompile
-    // the whole model.  If the cache directory cannot be created, continue
-    // without caching -- it is purely an optimization.
+    // Cache compiled CoreML programs under ~/Library/Caches/HiFiShifter; without a cache
+    // directory, continue (purely an optimization).
     if let Some(home) = std::env::var_os("HOME") {
         let cache = std::path::PathBuf::from(home)
             .join("Library")
             .join("Caches")
             .join("HiFiShifter")
-            // Versioned separately from the old ORT 1.24 cache: compiled
-            // CoreML artifacts from the previous runtime can reuse stale
-            // partitions and must not be loaded by the new build.
+            // Versioned separately from the old ORT 1.24 cache: artifacts of the previous runtime
+            // must not be loaded by the new build.
             .join("coreml-ort1.28");
         if std::fs::create_dir_all(&cache).is_ok() {
-            // with_model_cache_dir takes `impl ToString`, so convert the
-            // PathBuf explicitly (PathBuf itself does not implement
-            // ToString).
+            // with_model_cache_dir takes `impl ToString`, so convert the PathBuf explicitly.
             ep = ep.with_model_cache_dir(cache.to_string_lossy().into_owned());
         }
     }
@@ -375,48 +302,33 @@ static RUNTIME_EP_OVERRIDE: OnceLock<Mutex<Option<String>>> = OnceLock::new();
 /// Takes precedence over the `HIFISHIFTER_DML_DEVICE_ID` env var.
 static RUNTIME_DML_DEVICE_ID: OnceLock<Mutex<Option<i32>>> = OnceLock::new();
 
-/// EP 设置代数：`set_runtime_ep_override` / `set_runtime_dml_device_id` 每次
-/// 实际变更取值时递增。
-///
-/// 会话构建是秒级操作 —— 构建期间用户再次切换设备时，构建结果就是旧
-/// EP / 旧设备的陈旧会话。构建方在构建前后各读一次该值即可检测并丢弃
-/// 陈旧结果（见各模块 `get_or_init_shared_session`）。
+/// EP settings generation, incremented whenever `set_runtime_ep_override` /
+/// `set_runtime_dml_device_id` actually change a value. Builders read it before and after a build
+/// to detect and discard stale sessions (see each module's `get_or_init_shared_session`).
 static EP_SETTINGS_GENERATION: AtomicU64 = AtomicU64::new(0);
 
-/// 当前 EP 设置代数。
+/// Current EP settings generation.
 pub fn ep_settings_generation() -> u64 {
     EP_SETTINGS_GENERATION.load(Ordering::Acquire)
 }
 
 /// Set the runtime EP override. Pass `None` to clear the override.
-/// 异步会话预热的**进程级开关**（默认开）。
-///
-/// 【为什么需要它】`update_ort_ep` 的三份实现各自在**游离**线程里重建 ONNX 会话
-/// （秒级；GPU EP 首跑更久）。产品里这值得：它把秒级构建搬出了渲染/分析热路径。
-/// 但**测试进程不能有它**：Windows 上 libtest 跑完直接 `ExitProcess`，没有任何可用的
-/// 收尾钩子，于是进程会在预热线程正跑"建会话"的中途被拆掉 —— 实测插件测试二进制
-/// 即使每条用例都通过也以 `0xC0000005` 退出，VEH 抓到的崩溃线程名是
-/// `ort-session-prewarm-vocoder`、故障地址固定落在本 exe 内；关掉之后同一套用例
-/// 连续 5 次干净退出。会话本身仍会在首次真正使用时**惰性构建**，行为覆盖一点没少。
+/// Process-wide switch of async session prewarming (default on). `update_ort_ep` rebuilds ONNX
+/// sessions on detached threads; test processes must turn it off because the Windows test runner
+/// exits without a shutdown hook and tears the process down while a prewarm thread is mid-build
+/// (observed as an access-violation exit). Sessions are still built lazily on first use.
 static ASYNC_SESSION_PREWARM: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(true);
 
-/// 关掉/打开后台会话预热（见 [`ASYNC_SESSION_PREWARM`] 的说明）。
+/// Turns background session prewarming off/on (see [`ASYNC_SESSION_PREWARM`]).
 pub fn set_async_session_prewarm(enabled: bool) {
     ASYNC_SESSION_PREWARM.store(enabled, std::sync::atomic::Ordering::Release);
 }
 
-/// 后台会话预热是否允许启动。
-///
-/// 【本 crate 的测试进程一律关掉】见 [`ASYNC_SESSION_PREWARM`] 的说明：测试进程
-/// 结束时没有收尾钩子，预热线程会在"建会话"的中途被拆掉。宿主侧（插件 / vst3 /
-/// clap）各自显式调 `set_async_session_prewarm(false)`；内核自己的测试二进制没有
-/// 这样的初始化点，于是任何一条**会走下发路径**的用例（例如 `ui_settings_apply` 里
-/// 验证"设置真的落到进程级单元"的那条）都会顺手放出几个构建线程 —— 它们抢的是
-/// `vocoder_ort_session` 的全局构建租约，而租约用例的 5 秒预算正好被一次 DML 会话
-/// 构建吃掉，表现为"空闲时租约必须可得"随机失败。
-///
-/// 关掉它不损失任何覆盖：会话仍然在首次真正使用时**惰性构建**。
+/// Whether background session prewarming may start. Test processes of this crate always turn it
+/// off (see [`ASYNC_SESSION_PREWARM`]); hosts call `set_async_session_prewarm(false)` explicitly.
+/// The kernel's own test binary has no init point, and stray build threads would steal the global
+/// build lease from the lease tests' 5 s budget.
 pub fn async_session_prewarm_enabled() -> bool {
     if cfg!(test) {
         return false;
@@ -445,38 +357,26 @@ pub fn set_runtime_dml_device_id(device_id: Option<i32>) {
     }
 }
 
-/// 全局会话构建**单飞**语义（三个 ONNX 模块 Vocoder / FCPE / HNSEP 共用，
-/// 同一时刻全局只允许一次会话构建：创建 + 烟测整体），实现见
-/// [`acquire_session_build_lock`] 的**可抢占租约**。
+/// Global single-flight session building (shared by Vocoder / FCPE / HNSEP): only one build
+/// (creation + smoke test) at a time, implemented by the preemptible lease of
+/// [`acquire_session_build_lock`]. DirectML device creation and first inference must not run
+/// concurrently with other DML operations (both fatal concurrencies hang at the driver level).
+/// A hang is bounded by the smoke timeout.
 ///
-/// 为什么必须全局单飞：DirectML 的 D3D12 设备创建与首次推理都不能与其他
-/// DML 操作并发 —— 实测两种致命并发都会在驱动层挂起（渲染进度永久卡 0%）：
-///   1. 两个线程并发创建 DML 会话；
-///   2. 一个会话正在跑首次推理（烟测）时，另一个线程创建新会话。
-/// 启动时三个模型的构建/烟测是顺序完成的，从未挂起 —— 单飞即复现该安全
-/// 模式。挂起由烟测超时兜底（SMOKE_TEST_TIMEOUT，DirectML 10s）：
-/// 超时后 `disable_directml` 使后续构建立即走 CPU，等待本锁的线程最多等
-/// 一个超时周期即可继续（不会永久卡死）。
+/// Discipline: while holding this lock never take a module's session container lock (container
+/// locks stay at microsecond scale). Per module: quick container check (released) -> build +
+/// smoke test under this lock -> container write-back.
 ///
-/// ★ 纪律：持有本锁期间**绝不允许**再去锁各模块的会话容器（容器锁的持有
-/// 时间必须保持在微秒级）。各模块流程：容器锁快速检查（随即释放）→ 本锁
-/// 内构建 + 烟测 → 容器锁写回。
-///
-/// 会话构建租约：持有者票据（0 = 空闲）。票据高位为取得时刻（Unix 毫秒）。
-///
-/// 为什么不是 `Mutex`：实测存在构建线程**永久卡死**的情形（ORT/DirectML 在
-/// 驱动层挂起，任何超时都无法打断它）。`Mutex` 一旦被这样的线程持有，全应用
-/// 的会话构建与渲染线程都会永久阻塞 —— 表现为渲染进度永远卡在 0%。租约式
-/// 锁允许后续请求在持有者远超租约后**抢占**并记录日志，使应用总能恢复。
+/// Session build lease: holder ticket (0 = idle); the high bits hold the acquisition time (Unix
+/// ms). Not a `Mutex` because a build thread can hang forever at the driver level, which would
+/// block every build and render thread; a lease lets later requests preempt a holder far past
+/// its lease and log it (see the docs page).
 static BUILD_LEASE: OnceLock<AtomicU64> = OnceLock::new();
 static LEASE_SEQ: AtomicU64 = AtomicU64::new(1);
 
-/// 持有者超过该时长仍未释放（且无心跳推进）即视为卡死，可被抢占。
-///
-/// 【为什么必须是"最坏构建 + 最慢单轮"的上界】心跳只在每轮推理（含预热轮）之间
-/// 调用，相邻两次心跳之间隔着：严格构建 10s + 烟测 10s + 回退构建 10s + 烟测 10s
-/// + 最慢单轮推理 120s。阈值低于这个间隔，就会把"慢而活着"的持有者判死 ——
-/// 误抢的后果正是这把锁要防的驱动层挂起。240s 留出一倍余量。
+/// A holder that has not released (and has no heartbeat progress) for this long is considered
+/// stuck and may be preempted. Must bound "worst build + slowest single round" (see the docs
+/// page); 240 s leaves 2x margin.
 const LEASE_STEAL_AFTER: std::time::Duration = std::time::Duration::from_secs(240);
 
 fn lease() -> &'static AtomicU64 {
@@ -484,9 +384,9 @@ fn lease() -> &'static AtomicU64 {
 }
 
 fn now_ms() -> u64 {
-    // 测试钩子：租约用例用它把"持有时长"拨到任意值，免去真实等待一个
-    // 抢占阈值。u64::MAX 表示"未接管"。只有 `LEASE_SERIAL` 串行的用例会写它，
-    // 生产路径永远走下面的单调时钟。
+    // Test hook: lease tests set the "holding duration" to any value to avoid really waiting for
+    // the steal threshold. u64::MAX = "not taken over". Only `LEASE_SERIAL`-serialized tests write
+    // it; production always uses the monotonic clock below.
     #[cfg(test)]
     {
         let faked = TEST_CLOCK_MS.load(Ordering::Relaxed);
@@ -497,9 +397,9 @@ fn now_ms() -> u64 {
     process_start().elapsed().as_millis() as u64
 }
 
-/// `now_ms()` 的零点。票据只在本进程内有意义、从不持久化，因此用单调时钟
-/// 而不是 Unix 时间：系统时钟前跳（NTP 校时）会把"持有时长"虚增过抢占阈值，
-/// 让健康的持有者被误抢 —— 而误抢的后果正是这把锁要防的驱动层挂起。
+/// Zero point of `now_ms()`. Tickets are process-local and never persisted, so a monotonic clock
+/// is used: a forward clock jump (NTP) would inflate holding time past the steal threshold and
+/// wrongly preempt a healthy holder.
 fn process_start() -> &'static std::time::Instant {
     static START: OnceLock<std::time::Instant> = OnceLock::new();
     START.get_or_init(std::time::Instant::now)
@@ -518,44 +418,31 @@ fn ticket_ms(ticket: u64) -> u64 {
 }
 
 thread_local! {
-    /// 本线程持有的**票据**（0 = 未持有）。可重入判据。
-    ///
-    /// 【为什么记票据而不是记布尔】租约可被抢占。只记"我持过"的话，被抢后本线程
-    /// 仍会被记为持锁者，嵌套获取会拿到一个不设防的空守卫直接去建会话 —— 重新
-    /// 打开两种致命并发。记票据才能发现"我的租约已经不在我手里"，如实按普通
-    /// 路径重新竞争。
-    ///
-    /// 【为什么必须可重入】诊断运行现在**整段**持有租约（见 [`begin_diagnostic_run`]），
-    /// 而它内部要调构建路径。不可重入的话，嵌套的 `acquire_session_build_lock` 会看到
-    /// "租约被占用"（占用者其实是自己），等满超时后失败 —— 一次纯粹的自锁。
+    /// Ticket held by this thread (0 = none): the re-entrancy criterion. A ticket and not a bool,
+    /// because the lease can be preempted; the lease is re-entrant because diagnostic runs hold it
+    /// for the whole run (see [`begin_diagnostic_run`]) and call build paths inside.
     static LEASE_HELD: Cell<u64> = const { Cell::new(0) };
 }
 
-/// 会话构建租约守卫：`Drop` 时释放。
-///
-/// 票据的**高位时间戳**是可变的（见 [`Self::heartbeat`]），所以它是 `Cell` 而不是裸
-/// `u64`：心跳要推进时间戳，而 `Drop` 必须用**当前**票据去释放，否则释放不掉。
+/// Session build lease guard, released on `Drop`. The ticket's high-bit timestamp is mutable
+/// (see [`Self::heartbeat`]), so it is a `Cell`: `Drop` must release with the current ticket.
 pub struct SessionBuildLease {
     ticket: Cell<u64>,
-    /// 重入得到的守卫：外层已经持有租约，`Drop` 什么都不做。
+    /// Guard obtained by re-entry: the outer scope holds the lease and `Drop` does nothing.
     nested: bool,
 }
 
 impl SessionBuildLease {
-    /// 把"最后一次有进展"的时刻推到此刻。
-    ///
-    /// 【为什么必须有它】抢占阈值 [`LEASE_STEAL_AFTER`] 想回答的是"持有者多久没有进展"，
-    /// 而它读的是**取得时刻** —— 于是一个**合法但慢**的持有者（基准测试实测 31–134 秒）
-    /// 会在阈值处被判成卡死并被抢占。抢占的后果恰恰是这把锁存在的理由：两个线程并发
-    /// 建 DML 会话、或建会话时另一个会话正在推理，都会在驱动层挂起。有心跳之后，
-    /// "跑得久"与"卡死了"才真正可分。
+    /// Moves the "last progress" moment to now. Without it the steal threshold, which reads the
+    /// acquisition time, would preempt a legitimate but slow holder (benchmarks take 31-134 s);
+    /// with heartbeats "long running" and "stuck" are distinguishable.
     pub fn heartbeat(&self) {
         if self.nested {
             return;
         }
         loop {
             let stored = lease().load(Ordering::Acquire);
-            // 租约已经不属于自己（被抢占 / 已释放）：不要把它"复活"成自己的。
+            // The lease no longer belongs to us (preempted / released): do not resurrect it.
             if stored != self.ticket.get() {
                 return;
             }
@@ -565,8 +452,8 @@ impl SessionBuildLease {
                 .is_ok()
             {
                 self.ticket.set(refreshed);
-                // TLS 里的可重入判据跟着刷新：它记的是票据本身，心跳改了高位
-                // 时间戳之后若不同步，下一次重入会误判"我的租约不在了"。
+                // Refresh the TLS re-entrancy criterion too: it stores the ticket itself, and a
+                // stale one would make the next re-entry think the lease is gone.
                 LEASE_HELD.with(|held| {
                     if held.get() == stored {
                         held.set(refreshed);
@@ -584,8 +471,8 @@ impl Drop for SessionBuildLease {
             return;
         }
         let _ = lease().compare_exchange(self.ticket.get(), 0, Ordering::AcqRel, Ordering::Acquire);
-        // 只有 TLS 里记的确实是**本守卫**的票据才清零：守卫可能跨线程 Drop，
-        // 或本线程已重新持有了一张新票据 —— 两种情况下清零都会弄丢真记录。
+        // Clear the TLS record only if it holds this guard's ticket: a guard may drop on another
+        // thread, or this thread may already hold a newer ticket.
         LEASE_HELD.with(|held| {
             if held.get() == self.ticket.get() {
                 held.set(0);
@@ -594,21 +481,17 @@ impl Drop for SessionBuildLease {
     }
 }
 
-/// 会话构建失败的两类原因：**租约忙**（瞬态：等一会儿就能成）与其余失败。
-///
-/// 【为什么是类型而不是字符串】预热（`prewarm_verdict`）与 nsf 的线程本地缓存都要
-/// 区分"**现在**建不了"与"建不起来"：前者不记账、允许重试，后者要让渲染链整条
-/// 跳过。曾经的实现按错误文本的**子串**分类（匹配 "session build lock busy"），
-/// 被 `check-ffi-guards.py` 的结构化错误门禁拦下 —— 本仓的协议语义必须以结构化
-/// 形式旅行（见 `scripts/checks/baseline-error-contains.txt` 的头注），字符串只用于显示。
+/// The two kinds of session build failure: lease busy (transient) and everything else. A type
+/// rather than a string: matching on error text was rejected by the structured-error gate
+/// `check-ffi-guards.py` (see `scripts/checks/baseline-error-contains.txt`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SessionBuildError {
-    /// 全局构建租约被占（诊断运行整段持有它），等了 `waited` 没等到。
+    /// The global build lease is taken (e.g. by a diagnostic run); waited `waited` in vain.
     Busy {
-        /// 等待了多久才放弃。
+        /// How long it waited before giving up.
         waited: std::time::Duration,
     },
-    /// 其余失败（模型缺失、构建失败、配置非法……）。文本面向日志与用户。
+    /// Other failures (missing model, build failure, invalid config, ...); text is for logs/users.
     Failed(String),
 }
 
@@ -642,20 +525,16 @@ impl From<SessionBuildError> for String {
     }
 }
 
-/// 有界地获取全局会话构建租约（供各模块 `get_or_init_shared_session` 使用）。
-///
-/// - 等待每 5s 打一次警告（日志可直接指认"卡在会话构建锁上"）；
-/// - 超过 `timeout` 返回 [`SessionBuildError::Busy`]，调用方的会话加载失败 → 该
-///   Clip 失败 → **渲染 pass 继续推进**（而不是整条链停摆），下次请求会重试；
-/// - 持有者超过 `LEASE_STEAL_AFTER` 未释放 → **抢占**（ERROR 日志），
-///   保证应用不会因一个卡死的构建而永久失去渲染能力。
+/// Acquires the global session build lease with a bound (for each module's
+/// `get_or_init_shared_session`): warns every 5 s while waiting; after `timeout` returns
+/// [`SessionBuildError::Busy`] (that clip fails but the render pass continues and retries next
+/// time); a holder past `LEASE_STEAL_AFTER` is preempted (ERROR log).
 pub fn acquire_session_build_lock(
     timeout: std::time::Duration,
 ) -> Result<SessionBuildLease, SessionBuildError> {
-    // 重入：本线程已持有 ⇒ 直接给一个"不释放"的空守卫，绝不等自己。
-    // 但 TLS 里记的是**票据**：租约若已被他人抢走（对不上自己的票据），
-    // 这里必须如实清掉记录、按普通路径竞争 —— 布尔判据在这里会交出
-    // 一个不设防的空守卫。
+    // Re-entry: this thread already holds it => return a non-releasing guard, never wait for
+    // ourselves. TLS stores the ticket: if it was stolen (no match), clear the record and compete
+    // normally (a bool criterion would hand out an unprotected guard).
     let held = LEASE_HELD.with(Cell::get);
     if held != 0 {
         if lease().load(Ordering::Acquire) == held {
@@ -693,11 +572,10 @@ pub fn acquire_session_build_lock(
                         held_ms,
                         LEASE_STEAL_AFTER
                     );
-                    // 抢占成功 ⇒ 本线程就是新持有者：必须把守卫交出去。若这里
-                    // continue 而不是 return，下一轮看到的是自己刚写入的票据，
-                    // CAS(0, …) 永远不再成立，等待者只会等满超时失败 —— 而租约
-                    // 停在一个无人持有的票据上（原持有者释放不掉、抢占者没拿到
-                    // 守卫），之后所有会话构建都会失败到进程重启。
+                    // Preempted successfully => this thread is the new holder and must hand out
+                    // the guard. A `continue` here would see its own ticket next round, CAS(0, ..)
+                    // would never succeed and the lease would be stuck on an ownerless ticket
+                    // until restart.
                     if lease()
                         .compare_exchange(current, ticket, Ordering::AcqRel, Ordering::Acquire)
                         .is_ok()
@@ -708,8 +586,8 @@ pub fn acquire_session_build_lock(
                             nested: false,
                         });
                     }
-                    // CAS 失败（恰好被释放/被他人抢走）⇒ 落到下面的超时检查与
-                    // 50ms 睡眠，下一轮按最新状态重试。
+                    // CAS failed (released / taken by someone else) => fall to the timeout check
+                    // and 50 ms sleep below, retry next round with fresh state.
                 }
             }
         }
@@ -731,29 +609,23 @@ pub fn acquire_session_build_lock(
     }
 }
 
-/// 一次诊断运行独占会话构建的**整个窗口**（建会话 + 全部计时推理）。
-///
-/// 【为什么必须整段持有，而不是只在建会话时持有】本模块已经把两种致命并发写清楚了
-/// （见 [`BUILD_LEASE`] 的说明）：两个线程并发建 DML 会话、或一个会话正在跑首次推理
-/// 时另一个线程建会话，**都会在驱动层挂起**。基准测试两条都占 —— 它自己建会话时不取
-/// 租约，跑推理时也不取。此前它跑在"命令线程"上，恰好被单线程**顺带**护住；一旦把它
-/// 挪到独立线程（插件的慢车道），这个窗口就从"几毫秒偶发"变成"31 秒必然"。
-/// 所以"把长任务挪走"的前提，是先把窗口关上。
+/// One diagnostic run owns the session-build window exclusively (build + all timed inference).
+/// Held for the whole run because both fatal concurrencies (see [`BUILD_LEASE`]) include the
+/// inference phase; moving the benchmark to its own thread would turn a rare window into a
+/// certain one (see the docs page).
 pub struct DiagnosticRun {
     lease: SessionBuildLease,
 }
 
 impl DiagnosticRun {
-    /// 见 [`SessionBuildLease::heartbeat`]：长任务每跑一两轮推理调一次。
+    /// See [`SessionBuildLease::heartbeat`]: call it every round or two of inference.
     pub fn heartbeat(&self) {
         self.lease.heartbeat();
     }
 }
 
-/// 开始一次诊断运行：整段持有会话构建租约。
-///
-/// 【为什么等不到就失败，而不是排队】诊断是用户主动触发、且自带"运行中"提示的动作。
-/// 若另一个诊断已经在跑，让第二个静默等两分钟，比直接告诉用户"已经有一条在跑"更糟。
+/// Starts a diagnostic run, holding the session build lease for the whole run. Fails instead of
+/// queueing (waiting two minutes silently is worse than saying one is already running).
 pub fn begin_diagnostic_run(label: &'static str) -> Result<DiagnosticRun, String> {
     let lease = acquire_session_build_lock(std::time::Duration::from_secs(20))
         .map_err(|error| format!("another diagnostic is already running: {error}"))?;
@@ -761,16 +633,12 @@ pub fn begin_diagnostic_run(label: &'static str) -> Result<DiagnosticRun, String
     Ok(DiagnosticRun { lease })
 }
 
-/// 预热失败里哪些**不构成**"模型不可用"的结论。
-///
-/// 【为什么必须有】预热把结果缓存进各模块的 `PREWARM`，而 `is_available() == false`
-/// 会让渲染链**整条跳过**直到重启。于是"用户恰好在预热跑完前点了基准测试"就会变成
-/// 一次永久停机：预热在租约上等到 20 秒超时 → 缓存 Err → 模型被判不可用。
-/// 这两类失败回答的是"**现在**建不了"，不是"建不起来"，所以不记账，并允许下一次重试。
+/// Which prewarm failures do not mean "model unavailable". Prewarm results are cached in each
+/// module's `PREWARM` and `is_available() == false` skips the render chain until restart, so a
+/// lease timeout ("cannot build now") must not be recorded and may be retried.
 pub fn prewarm_verdict(outcome: Result<(), SessionBuildError>) -> Option<Result<(), String>> {
-    // 【为什么只认"租约被占"】诊断运行现在整段持有构建租约（见 `DiagnosticRun`），
-    // 于是预热有可能在它上面等到超时。那回答的是"**现在**建不了"，不是"建不起来"。
-    // 判据是类型匹配，不再是字符串 —— 分类在编译期成立，措辞改动不再影响判定。
+    // Only "lease busy" counts: a diagnostic run holds the lease for its whole run, so prewarm
+    // may time out on it ("cannot build now"). The criterion is a type match, not a string.
     let transient = matches!(&outcome, Err(SessionBuildError::Busy { .. }));
     if transient {
         log::info!(
@@ -787,13 +655,12 @@ pub fn prewarm_verdict(outcome: Result<(), SessionBuildError>) -> Option<Result<
 /// 2. `HIFISHIFTER_DML_DEVICE_ID` env var
 /// 3. Auto-detect via DXGI: pick the GPU with most VRAM
 ///
-/// # 设备序号是**本进程**的，不是身份
+/// # Device indices belong to this process, they are not identities
 ///
-/// 第 1 步的运行时覆盖由 [`dml_device_index_for_key`] 从**稳定的 PCI 标识**
-/// （`vendor:device`）解析而来，见 `dml_adapters::DmlAdapterInfo::stable_key`。
-/// 这里拿到的是**本进程**当前的 DXGI 序号 —— 实测同一分钟内 App 进程与 VEGAS
-/// 插件进程的序号是互换的，所以持久化序号会让"同一份设置"在两个进程里指向
-/// 两块不同的卡。
+/// The step-1 runtime override is resolved by [`dml_device_index_for_key`] from the stable PCI
+/// identity (`vendor:device`, see `dml_adapters::DmlAdapterInfo::stable_key`); what we get here
+/// is this process's current DXGI index. The app and the VEGAS plugin process were measured with
+/// swapped indices, so persisting an index would point one setting at two different cards.
 ///
 /// Always returns an explicit device_id. This uses `with_device_id(n)`
 /// which calls `SessionOptionsAppendExecutionProvider_DML` (old API).
@@ -803,8 +670,8 @@ pub fn prewarm_verdict(outcome: Result<(), SessionBuildError>) -> Option<Result<
 /// Ada Lovelace (RTX 4060) GPUs despite passing HighPerformance hints.
 /// The old API with explicit device_id performs consistently across
 /// all GPU architectures tested (Ampere, Ada, Pascal).
-// DirectML 是 Windows-only EP：调用方只有下方 Windows 版会话构建，
-// 非 Windows 目标不编译（否则 CI 上是死代码）。
+// DirectML is a Windows-only EP: its only callers are the Windows session builders below, so it
+// is not compiled elsewhere (dead code on CI).
 #[cfg(target_os = "windows")]
 fn resolve_dml_device_id() -> Option<i32> {
     // 1. Runtime override (set via UI/settings) — already resolved to this
@@ -840,11 +707,9 @@ fn resolve_dml_device_id() -> Option<i32> {
     None
 }
 
-/// 当前设置下 DirectML 会落在哪台设备上（`None` = 非 Windows，或没有 DXGI 适配器）。
-///
-/// 【为什么需要它】诊断/基准测试要报告"实际用的是哪块卡"。旧实现把
-/// `gpu_device_id` 硬写成 0，于是日志里永远显示 device 0（独显），而实际会话
-/// 建在 device 1（集显）上 —— 两个数字互相矛盾，排查时只会把人带偏。
+/// Which device DirectML lands on under the current settings (`None` = non-Windows, or no DXGI
+/// adapter). Diagnostics must report the card actually used (a hard-coded device 0 contradicted
+/// the real session on device 1).
 pub fn effective_dml_device_id() -> Option<i32> {
     #[cfg(target_os = "windows")]
     {
@@ -856,16 +721,11 @@ pub fn effective_dml_device_id() -> Option<i32> {
     }
 }
 
-/// 把持久化的**稳定设备标识**（`vendor:device`）解析成**本进程**的 DXGI 序号。
-///
-/// 【为什么必须在这一层解析】设置里存的是 PCI 标识（见
-/// `crate::dml_adapters::DmlAdapterInfo::stable_key`），而 DirectML 的
-/// `with_device_id` 只认本进程的适配器序号。两者之间的换算**只能**在枚举之后做，
-/// 且必须每个进程各做一次 —— 实测同一分钟内独立 App 进程与 VEGAS 插件进程的
-/// 序号是互换的：`1` 在 App 里是 RTX 3050，在插件里是 Intel UHD。
-///
-/// 找不到（换了显卡 / 拔了 eGPU）时返回 `None` 并记一条日志，调用方回落到
-/// 自动探测（显存最大的那块）。
+/// Resolves the persisted stable device identity (`vendor:device`) into this process's DXGI
+/// index. It can only happen after enumeration and must be done once per process (indices differ
+/// between the app and the plugin process: `1` is the RTX 3050 in the app and the Intel UHD in the
+/// plugin). Not found (card swapped / eGPU unplugged) returns `None` with a log line and the
+/// caller falls back to auto detection (largest VRAM).
 pub fn dml_device_index_for_key(key: &str) -> Option<i32> {
     #[cfg(target_os = "windows")]
     {
@@ -894,20 +754,9 @@ pub fn dml_device_index_for_key(key: &str) -> Option<i32> {
     }
 }
 
-/// Default EP for each role when nothing is explicitly configured.
-///
-/// Only HNSEP (Separator) deviates, and the reason is now **input-length
-/// dependent** rather than "GPU does not help here":
-///
-/// HNSEP moved to a mask-only (spectrum-domain) model, so the graph is just the
-/// mask network and the STFT/ISTFT run in Rust.  That made CoreML worthwhile on
-/// short clips -- measured 1.29x at 2 s, 1.90x at 10 s, ~2.0-2.4x up to 45 s.
-///
-/// But CoreML then **degrades sharply past ~45-50 s**: at 50 s it takes 4953 ms
-/// against 3732 ms on CPU (0.75x), and at 60 s 6749 ms vs 4377 ms (0.65x).
-/// Reproduced across repeated runs, so it is not noise.  Since a single default
-/// cannot be right for both regimes, the default stays CPU and users who want
-/// the short-clip win can opt in per model with
+/// Default EP for each role when nothing is explicitly configured. Only HNSEP (Separator)
+/// deviates (CPU): CoreML wins on short clips (1.29x at 2 s, ~2.0-2.4x up to 45 s) but degrades
+/// past ~45-50 s (0.75x at 50 s, 0.65x at 60 s), so users opt in with
 /// `HIFISHIFTER_HNSEP_ORT_EP=coreml`.
 ///
 /// TODO: pick the EP by input length (CPU above ~40 s), or find the root cause of
@@ -930,11 +779,8 @@ fn default_ep_for_role(role: OrtSessionRole) -> &'static str {
 /// 3. The global `HIFISHIFTER_ORT_EP` env var.
 /// 4. The role's default (see [`default_ep_for_role`]).
 fn ep_choice_for_role(role: OrtSessionRole) -> String {
-    // A CPU-only pin outranks every other preference.  The persisted UI
-    // setting defaults to `"auto"` and is pushed into `RUNTIME_EP_OVERRIDE`
-    // on the first `ui_settings_apply::apply()`, so without this guard the
-    // pin would be replaced before any session was built — which is exactly
-    // how a CI test process ended up running the real WebGPU stack.
+    // A CPU-only pin outranks every other preference: the UI default `"auto"` is pushed into
+    // `RUNTIME_EP_OVERRIDE` on the first `ui_settings_apply::apply()` and would replace the pin.
     if cpu_only_mode() {
         return "cpu".to_string();
     }
@@ -984,36 +830,18 @@ fn global_env_ep_choice() -> Option<String> {
         .filter(|v| !v.is_empty())
 }
 
-/// True when the process is explicitly pinned to CPU-only inference.
-///
-/// `HIFISHIFTER_ORT_EP=cpu` is stronger than an EP *preference*: headless CI
-/// runners and audio hosts use it to keep the GPU runtimes out of the
-/// process.  Two things used to defeat that intent.  The persisted UI
-/// setting defaults to `"auto"`, and the runtime override is consulted
-/// before the env var, so a first `ui_settings_apply::apply()` silently
-/// replaced `cpu` with `auto` and built a real WebGPU session.
-/// Separately, `diagnose_available_providers()` registered the WebGPU EP
-/// merely to *list* it, which brought up Dawn/Tint and its shader-compiler
-/// threads; on a runner whose only Vulkan device is Lavapipe those threads
-/// corrupted the heap (`free(): unaligned chunk detected in tcache 2`) and
-/// aborted the whole test binary.  A CPU-only pin now means exactly that:
-/// no GPU provider is probed and no GPU session is built.
+/// True when the process is explicitly pinned to CPU-only inference (`HIFISHIFTER_ORT_EP=cpu`,
+/// used by headless CI runners and audio hosts). A pin means no GPU provider is probed and no GPU
+/// session is built: neither the runtime override nor `diagnose_available_providers()` may bring
+/// up Dawn/Tint (its threads corrupted the heap on a Lavapipe-only runner).
 pub fn cpu_only_mode() -> bool {
     global_env_ep_choice().as_deref() == Some("cpu")
 }
 
-/// Register the alternative ORT backend used on Intel macOS.
-///
-/// `ort-sys` ships no x86_64-apple-darwin binary, so that target links
-/// `ort` with `alternative-backend` and `ort-tract` supplies the API
-/// implementation.  `ort::api()` panics until `ort::set_api` installs one;
-/// nothing in this repository ever called it, so the first ONNX operation
-/// on Intel macOS aborted with "attempted to use `ort` APIs before
-/// initializing a backend" while holding the global environment lock —
-/// poisoning it and making every later inference fail with "Mutex poisoned".
-/// `set_api` is a process-global one-shot, so calling it defensively at
-/// every ORT entry point is harmless; the `Once` avoids rebuilding the
-/// (large) function-table value on each call.
+/// Registers the alternative ORT backend used on Intel macOS (`ort-sys` ships no x86_64-apple
+/// binary, so `ort-tract` supplies the API). `ort::api()` panics until `ort::set_api` installs one;
+/// `set_api` is a process-global one-shot, so calling it at every ORT entry point is harmless and
+/// the `Once` avoids rebuilding the function table.
 pub(crate) fn ensure_ort_backend() {
     register_alternative_backend();
 }
@@ -1059,21 +887,9 @@ pub enum OrtSessionRole {
 
 // ── EP registration helpers ──────────────────────────────────────────────
 
-/// Try to register WebGPU EP on a session builder.
-///
-/// Uses the ort crate's high-level `ep::WebGPU` type. The WebGPU EP
-/// leverages Dawn (Google's WebGPU implementation) with platform-native
-/// backends: Vulkan on Linux, Metal on macOS.
-///
-/// **Not compiled on Windows.** The Dawn/D3D12 backend in the `+wgpu`
-/// ORT static binary can cause native crashes during D3D12 device
-/// initialization on some GPU/driver combinations. Windows uses
-/// DirectML instead, which is the mature, stable GPU path.
-///
-/// On WSL2, Vulkan hardware acceleration is not directly available.
-/// Mesa's Lavapipe software renderer may work but with poor performance.
-/// The EP will gracefully fall back to CPU if Dawn cannot find a
-/// usable Vulkan device.
+/// Tries to register the WebGPU EP (Dawn: Vulkan on Linux, Metal on macOS) on a session builder.
+/// Not compiled on Windows (Dawn/D3D12 can crash during device initialization; Windows uses
+/// DirectML). On WSL2 it falls back to CPU if Dawn finds no usable Vulkan device.
 #[cfg(any(
     all(target_os = "linux", target_arch = "x86_64"),
     all(target_os = "macos", target_arch = "aarch64")
@@ -1085,18 +901,12 @@ fn try_register_webgpu_ep(
     // Detect WSL2 for diagnostic purposes
     let is_wsl = is_wsl2();
 
-    // On Linux, Dawn uses the Vulkan backend. Configure it explicitly
-    // and disable features that may cause issues on software renderers.
+    // On Linux, Dawn uses Vulkan: configure it explicitly and disable features that misbehave on
+    // software renderers. On Windows Dawn auto-selects D3D12 and no backend is forced (a wrong
+    // option string can crash Dawn).
     //
-    // On Windows, Dawn auto-selects D3D12. We don't try to force a
-    // backend because the option string format differs between ORT
-    // versions and an incorrect value can crash Dawn internally.
-    //
-    // IMPORTANT: WebGPU EP registration calls into Dawn native code.
-    // On some GPU/driver combinations this can crash at the C level.
-    // We wrap the registration in catch_unwind, but note that C-level
-    // SIGSEGV cannot be caught — the best defense is to not auto-probe
-    // WebGPU on Windows (which we already avoid).
+    // IMPORTANT: registration calls into Dawn native code and can crash at the C level; the
+    // catch_unwind below cannot catch SIGSEGV, so never auto-probe WebGPU on Windows.
     let wgpu = {
         let result = std::panic::catch_unwind(|| {
             if cfg!(target_os = "linux") {
@@ -1171,11 +981,8 @@ fn try_register_webgpu_ep(
     Err("WebGPU EP is not compiled on this platform. Use DirectML (Windows) or CPU.".to_string())
 }
 
-/// Try to register the CoreML EP on a session builder (macOS ARM64).
-///
-/// CoreML is the primary GPU/Neural Engine path on Apple Silicon: it uses
-/// Apple's Core ML framework (CPU + Neural Engine + GPU depending on the
-/// selected compute units) instead of Dawn/WebGPU.
+/// Tries to register the CoreML EP on a session builder (macOS ARM64): the primary GPU path on
+/// Apple Silicon, using Core ML instead of Dawn/WebGPU.
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 fn try_register_coreml_ep(
     builder: ort::session::builder::SessionBuilder,
@@ -1219,11 +1026,8 @@ fn try_register_coreml_ep(
     }
 }
 
-/// Check if we're running under WSL2 (Windows Subsystem for Linux).
-/// WSL2 does not expose native hardware Vulkan to Linux guests — the
-/// Windows GPU driver provides D3D12/DirectX passthrough via /dev/dxg.
-/// Mesa's Lavapipe software renderer may be available but offers poor
-/// performance and limited SPIR-V feature support.
+/// Whether we run under WSL2 (no native hardware Vulkan; GPU access is D3D12 passthrough via
+/// /dev/dxg, and Mesa Lavapipe is slow with limited SPIR-V support).
 #[allow(dead_code)] // call sites live in linux-x86_64-only branches
 fn is_wsl2() -> bool {
     if cfg!(target_os = "linux") {
@@ -1260,24 +1064,17 @@ fn log_vulkan_diagnostics() {
     }
 }
 
-/// Try to register DirectML EP on a session builder.
-///
-/// DirectML uses DirectX 12 to accelerate ONNX models on any GPU
-/// (NVIDIA, AMD, Intel Arc). It is Windows-only and requires no
-/// additional SDK or runtime DLLs beyond the ORT provider DLL.
-///
-/// Registers BOTH DirectML AND CPU EP explicitly. When only DirectML
-/// is registered, ORT implicitly adds CPU as a fallback but the graph
-/// partitioner may not make optimal partitioning decisions. Explicit
-/// registration of both EPs lets the partitioner plan the full EP
-/// assignment upfront, reducing partition boundaries.
+/// Tries to register the DirectML EP (DirectX 12, Windows only) on a session builder. Registers
+/// both DirectML and CPU explicitly so the partitioner plans the full EP assignment upfront and
+/// produces fewer partition boundaries.
 #[cfg(target_os = "windows")]
 fn try_register_directml_ep(
     builder: ort::session::builder::SessionBuilder,
     role: OrtSessionRole,
     device_id: Option<i32>,
 ) -> Result<(ort::session::builder::SessionBuilder, &'static str), String> {
-    // 设备序号由调用方解析并传进来：禁用闩锁按设备记账，二者必须是同一个值。
+    // The device index is resolved by the caller: the disable latch is per device, so both must
+    // be the same value.
     let dml = if let Some(id) = device_id {
         log::warn!("ort_session[{role:?}]: DirectML device_id={id} (old API)");
         ort::ep::DirectML::default().with_device_id(id).build()
@@ -1295,23 +1092,10 @@ fn try_register_directml_ep(
         .map_err(|e| format!("enable DirectML EP failed: {e}"))
 }
 
-/// Build an ORT session with the full optimization policy.
-///
-/// All three models (NSF-HiFiGAN, FCPE, HNSEP) should call this instead of
-/// building sessions ad-hoc with inconsistent settings.
-///
-/// EP selection priority (for choice="auto"):
-///   Windows:  1. DirectML (DX12, proven stable)  2. CPU fallback
-///   Linux:    1. WebGPU (Dawn/Vulkan)            2. CPU fallback
-///   macOS ARM64: 1. CoreML (Neural Engine/GPU)   2. WebGPU (Dawn/Metal)
-///               3. CPU fallback
-///
-/// WebGPU on Windows is only used when explicitly selected
-/// (choice="webgpu"), because Dawn/D3D12 probing can crash on some
-/// GPU/driver combinations.  On Linux, Dawn/Vulkan is the primary
-/// GPU path since there is no DirectML alternative.
-///
-/// Returns `(Session, selected_ep_name)`.
+/// Builds an ORT session with the full optimization policy (all three models call this).
+/// EP priority for choice="auto": Windows DirectML then CPU; Linux WebGPU then CPU; macOS ARM64
+/// CoreML, WebGPU, then CPU. WebGPU on Windows only when explicitly selected (Dawn/D3D12 probing
+/// can crash). Returns `(Session, selected_ep_name)`.
 pub fn build_ort_session(
     onnx_path: &Path,
     role: OrtSessionRole,
@@ -1319,14 +1103,9 @@ pub fn build_ort_session(
     build_ort_session_with_ep(onnx_path, role, None)
 }
 
-/// 同 [`build_ort_session`]，但**显式指定** EP，不改任何进程级设置。
-///
-/// 【为什么必须有它】基准测试要分别建 CPU / 各 GPU 候选 / DirectML 三种会话。此前的
-/// 做法是在每段开头改**进程级**的 `RUNTIME_EP_OVERRIDE`（旧 `EpOverrideGuard`），而那个
-/// setter 会推进 `EP_SETTINGS_GENERATION` —— 于是渲染侧正在构建的会话被判为陈旧并
-/// 重试，播放中可能整条重建。一次基准测试要改 6 次，撞上的概率并不小。
-///
-/// 把 EP 当参数传进来就没有这个问题：诊断只影响它自己建的那几个会话。
+/// Same as [`build_ort_session`] but with an explicit EP and no process-level setting changed
+/// (the benchmark must not touch `RUNTIME_EP_OVERRIDE`, whose setter advances
+/// `EP_SETTINGS_GENERATION` and would make the render side rebuild its sessions).
 pub fn build_ort_session_with_ep(
     onnx_path: &Path,
     role: OrtSessionRole,
@@ -1336,27 +1115,19 @@ pub fn build_ort_session_with_ep(
         .map(|(session, ep, _device)| (session, ep))
 }
 
-/// 诊断/基准测试用的一次性会话，附带它**实际**落在哪台 DirectML 设备上。
+/// One-off session for diagnostics / benchmarks, with the DirectML device it actually landed on.
 pub struct DiagnosticSession {
     pub session: Session,
-    /// 实际生效的 EP（`"directml"` / `"cpu"` / …）。
+    /// The EP actually in effect (`"directml"` / `"cpu"` / ...).
     pub ep: String,
-    /// 建在 DirectML 的哪台设备上（非 DirectML 会话为 `None`）。
+    /// DirectML device the session was built on (`None` for non-DirectML sessions).
     pub dml_device_id: Option<i32>,
 }
 
-/// 建一个**诊断用**会话：显式指定 EP，并**无视进程级 DirectML 禁用闩锁**。
-///
-/// 【为什么必须能无视闩锁】[`build_ort_session_with_ep`] 尊重"这台设备首次推理
-/// 超时过"的记账 —— 渲染路径需要它，否则每次播放都要重付一次超时。但基准测试
-/// 的**全部意义**就是回答"这块卡到底行不行"；如果它也被闩锁挡住，用户看到的
-/// 就只有"DirectML 可用 / 失败"，而原因藏在另一个进程状态里。
-///
-/// 实测（VST 插件内）：加载时集显首次推理超时 → 闩锁置位 → 基准测试的 DirectML
-/// 分支静默拿到一个 CPU 会话（日志 `DirectML session created in 85ms (ep=cpu)`），
-/// 随后 `ep == "directml"` 为假，整段被跳过且**不留下任何错误信息**。
-///
-/// 诊断跑通后调用方应 [`enable_directml`] 撤销闩锁 —— 用户不必重启应用。
+/// Builds a diagnostic session: explicit EP, ignoring the process-level DirectML disable latch
+/// (the benchmark's whole point is to answer "does this card work"; a latch-blocked run silently
+/// got a CPU session). After a successful run, callers should undo the latch with
+/// [`enable_directml`].
 pub fn build_diagnostic_session(
     onnx_path: &Path,
     role: OrtSessionRole,
@@ -1370,23 +1141,20 @@ pub fn build_diagnostic_session(
     })
 }
 
-/// 会话构建的实际实现。
-///
-/// `bypass_disable_latch` 只由 [`build_diagnostic_session`] 置真：渲染路径必须
-/// 尊重"这台设备挂起过"的记账，诊断路径必须能重新验证它。
+/// The actual session build. `bypass_disable_latch` is only set by [`build_diagnostic_session`]:
+/// the render path must honor "this device hung before", the diagnostic path must re-verify it.
 fn build_session_inner(
     onnx_path: &Path,
     role: OrtSessionRole,
     ep_override: Option<&str>,
     bypass_disable_latch: bool,
 ) -> Result<(Session, String, Option<i32>), String> {
-    // 非 Windows 没有 DirectML 闩锁；参数保留是为了让调用点与 Windows 同形。
+    // Non-Windows has no DirectML latch; the parameter keeps call sites the same shape.
     #[cfg(not(target_os = "windows"))]
     let _ = bypass_disable_latch;
     ensure_ort_backend();
     let choice = if cpu_only_mode() {
-        // Explicit overrides (the benchmark passes its EP as an argument)
-        // must not bypass the process-wide CPU-only pin either.
+        // Explicit overrides must not bypass the process-wide CPU-only pin either.
         "cpu".to_string()
     } else {
         match ep_override {
@@ -1395,9 +1163,8 @@ fn build_session_inner(
         }
     };
 
-    // Only an explicit "cpu" choice short-circuits here.  HNSEP resolves to
-    // "cpu" by default via `ep_choice_for_role`, but a per-model override
-    // (HIFISHIFTER_HNSEP_ORT_EP=coreml) must be able to reach the GPU path.
+    // Only an explicit "cpu" choice short-circuits here (HNSEP's default is "cpu", but a per-model
+    // override such as HIFISHIFTER_HNSEP_ORT_EP=coreml must reach the GPU path).
     if choice == "cpu" {
         return build_cpu_session(onnx_path, role, &choice).map(|(s, ep)| (s, ep, None));
     }
@@ -1405,7 +1172,8 @@ fn build_session_inner(
     // ── Windows: DirectML first (proven stable, no crash risk) ─────────
     #[cfg(target_os = "windows")]
     if choice == "auto" || choice == "directml" || choice == "gpu" {
-        // 设备只解析一次：闩锁按设备记账，构建与记账必须是同一个值。
+        // Resolve the device once: the latch is per device, so building and bookkeeping must use
+        // the same value.
         let device = resolve_dml_device_id();
         if !bypass_disable_latch && directml_disabled(device) {
             let device_desc = describe_dml_device(device);
@@ -1414,26 +1182,22 @@ fn build_session_inner(
             );
             return build_cpu_session(onnx_path, role, &choice).map(|(s, ep)| (s, ep, None));
         }
-        // DirectML with strict mode first, then with fallback. GAME's estimator
-        // deliberately places some semantic boundary nodes on CPU; forcing
-        // strict mode makes ORT's graph partitioner crash natively instead of
-        // returning a normal unsupported-node error. Build that graph directly
-        // with CPU fallback, matching HachiTune's DirectML setup.
+        // DirectML strict mode first, then with fallback. GAME's estimator deliberately places
+        // some nodes on CPU and strict mode crashes ORT's partitioner natively, so that graph is
+        // built directly with CPU fallback (as HachiTune does).
         if role != OrtSessionRole::Game {
             match build_dml_session_inner(onnx_path, role, &choice, true, device) {
                 Ok((session, ep)) => return Ok((session, ep, device)),
-                // 【为什么不是 ERROR】这是一次**策略尝试**的结果，不是一次失败：
-                // 严格模式要求整张图都能落在 DirectML 上，而只要图里有一个 CPU-only
-                // 节点，它必然被拒 —— 那是预期形状，紧随其后的回退构建通常就成功了。
-                // 用 ERROR 记它，等于把"失败后立刻成功"写进 ERROR 渠道：现场检索
-                // ERROR 的人会看到一条根本不需要行动的记录，而真正的失败在下面那一条。
+                // Not ERROR: this is the result of a policy attempt, not a failure. Strict mode
+                // needs the whole graph on DirectML and is rejected by any CPU-only node; the
+                // fallback build right after usually succeeds, so logging ERROR would mislead.
                 Err(e) => log::info!(
                     "ort_session[{role:?}]: strict DirectML unavailable, using DirectML with CPU fallback: {e}"
                 ),
             }
         }
-        // 烟测超时会把该设备标记为不可用（见 disable_directml）——
-        // 此时第二次尝试无需再建会话，直接走 CPU，避免第二次超时冻结。
+        // A smoke timeout marks the device unusable (see disable_directml): the second attempt
+        // skips building and goes to CPU, avoiding a second timeout freeze.
         if !bypass_disable_latch && directml_disabled(device) {
             let device_desc = describe_dml_device(device);
             log::warn!(
@@ -1455,10 +1219,8 @@ fn build_session_inner(
     }
 
     // ── Linux x86_64: WebGPU first, then CPU ───────────────────────────
-    // NOTE: Linux ARM64 does NOT have the webgpu feature (no prebuilt
-    // ORT binary for aarch64+wgpu), so this block is excluded there.
-    // NOTE: WSL2 is skipped because Dawn/Vulkan init hangs at shutdown
-    // even when WebGPU sessions are never used for inference.
+    // NOTE: Linux ARM64 has no webgpu feature (no prebuilt ORT for aarch64+wgpu). WSL2 is skipped
+    // because Dawn/Vulkan init hangs at shutdown.
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     if (choice == "auto" || choice == "webgpu" || choice == "gpu") && !is_wsl2() {
         if webgpu_disabled() {
@@ -1496,13 +1258,8 @@ fn build_session_inner(
         || choice == "gpu"
         || choice == "directml"
     {
-        // CoreML is the primary GPU path on Apple Silicon. An explicit
-        // "webgpu" selection skips CoreML and goes straight to Dawn/Metal.
-        //
-        // The session deliberately keeps the model's dynamic `batch`/`time`
-        // axes: ONNX Runtime 1.28's CoreML EP compiles the dynamic graph
-        // without help, and pinning `time` to a constant benchmarked ~1.7x
-        // SLOWER than the CPU EP (see the module docs).
+        // CoreML is the primary GPU path on Apple Silicon; an explicit "webgpu" selection skips it.
+        // Dynamic `batch`/`time` axes are kept deliberately (pinning `time` was ~1.7x slower).
         if choice != "webgpu" && !coreml_disabled() {
             match Session::builder() {
                 Ok(builder) => {
@@ -1550,14 +1307,12 @@ fn build_session_inner(
     build_cpu_session(onnx_path, role, &choice).map(|(session, ep)| (session, ep, None))
 }
 
-/// Run a minimal inference through a newly-created GPU session to
-/// verify that the EP can actually execute compute shaders.  On some
-/// platforms (WSL2 with Lavapipe, misconfigured drivers, headless
-/// systems) the EP registers successfully but runtime inference fails
-/// — this catches that early so we can fall back to CPU.
+/// Runs a minimal inference through a newly created GPU session to verify the EP can really
+/// execute (it may register fine yet fail at runtime on WSL2 / Lavapipe / headless systems), so
+/// we can fall back to CPU early.
 ///
-/// 与 [`smoke_probe_frames`] 同一族：调用点全在 GPU 构建分支里，没有 GPU
-/// 后端的目标（如 linux-aarch64）不编译它，免得死代码警告。
+/// Same family as [`smoke_probe_frames`]: all call sites are in GPU build branches; targets
+/// without a GPU backend do not compile it (avoids dead-code warnings).
 #[cfg(any(
     target_os = "windows",
     all(target_os = "linux", target_arch = "x86_64"),
@@ -1567,16 +1322,16 @@ fn smoke_test_gpu_session(
     mut session: Session,
     role: OrtSessionRole,
     ep_name: &str,
-    // DirectML 设备序号：超时时要按设备记账（`None` = 非 DirectML 会话）。
+    // DirectML device index: timeouts are booked per device (`None` = non-DirectML session).
     dml_device: Option<i32>,
 ) -> Result<Session, String> {
-    // 非 Windows 没有 DirectML，占位参数仅保持调用签名一致。
+    // Non-Windows has no DirectML; the placeholder keeps the call signature the same.
     #[cfg(not(target_os = "windows"))]
     let _ = dml_device;
     use ort::value::{Tensor, ValueType};
 
-    // 分步日志：烟测若卡住（历史上曾永久持有全局构建锁 → 渲染永久卡 0%），
-    // 这些标记能直接指出卡在哪一步。
+    // Step logs: if the smoke test hangs (historically it held the global build lock forever),
+    // these marks show which step.
     let smoke_started = std::time::Instant::now();
     log::warn!("ort_session[{role:?}]: smoke stage=begin ep={ep_name}");
 
@@ -1614,12 +1369,8 @@ fn smoke_test_gpu_session(
         if shape.contains(&0) {
             continue;
         }
-        // Replace dynamic dimensions (-1) with realistic test values:
-        //   dim 0 -> 1 (batch),  other dims -> the role's probe length.
-        // Tiny values (e.g. 4) make ORT's buffer-reuse optimizer collide
-        // with the model's fixed intermediate shapes ("{1,4,1} !=
-        // {1,2048,1}"), so use a length the model accepts;
-        // see `smoke_probe_frames` for why it is role-dependent.
+        // Replace dynamic dimensions (-1): dim 0 -> 1 (batch), others -> the role's probe length
+        // (tiny values collide with the model's fixed intermediate shapes in ORT's buffer reuse).
         let fallback_dim = smoke_probe_frames(role) as i64;
         /*
          * GAME 的 `waveform` 是原始采样轴，其它输入是 10ms 帧轴（`T` / `N`）。
@@ -1658,17 +1409,14 @@ fn smoke_test_gpu_session(
     let mut input_pairs: Vec<(String, ort::value::Value)> = Vec::with_capacity(plans.len());
     for (name, test_shape, tensor_ty) in plans {
         let total: usize = test_shape.iter().product::<usize>().max(1);
-        // Use a non-zero f0: this model's f0 pre-processing computes a
-        // differential that becomes the Pad "pads" input, and an all-zero f0
-        // produces an empty/zero-sized tensor that crashes ORT's buffer
-        // reuse ("{1,0,112}", "{1,4096,1} vs {1,4096,4096}").  440 Hz is a
-        // realistic mid-range pitch and keeps every intermediate shape valid.
+        // Use a non-zero f0 (440 Hz): an all-zero f0 produces a zero-sized tensor in the Pad
+        // "pads" input that crashes ORT's buffer reuse.
         let tensor: ort::value::Value = if tensor_ty == ort::value::TensorElementType::Bool {
             Tensor::from_array((test_shape, vec![true; total].into_boxed_slice()))
                 .map_err(|e| format!("smoke test: tensor '{name}' creation failed: {e}"))?
                 .into()
         } else if tensor_ty == ort::value::TensorElementType::Int64 {
-            // GAME `language` 的默认英语编号是 1，`radius` 使用生产默认 2。
+            // GAME `language` defaults to English id 1; `radius` uses the production default 2.
             let fill = if name == "language" { 1i64 } else { 2i64 };
             Tensor::from_array((test_shape, vec![fill; total].into_boxed_slice()))
                 .map_err(|e| format!("smoke test: tensor '{name}' creation failed: {e}"))?
@@ -1688,34 +1436,22 @@ fn smoke_test_gpu_session(
         return Ok(session);
     }
 
-    // CoreML can take a long time (or hang forever) on its first inference:
-    // MLProgram compilation is deferred to the first run, and a dynamic
-    // batch is a known hang source.  Run the smoke test on a helper thread
-    // with a generous timeout so a stuck CoreML session can never freeze the
-    // benchmark.  If it times out we return an error and the caller falls
-    // back to WebGPU/CPU; the orphaned thread (if truly hung) is harmless.
-    //
-    // DirectML 同理：设备切换后新建的 DML 会话偶发首次推理挂起。超时后
-    // 除本次回退外，还会把 DirectML 标记为本进程不可用（见 disable_directml），
-    // 使后续构建（strict 回退尝试、其他模型、后续切换）立即走 CPU。
+    // CoreML can hang on its first inference (MLProgram compilation is deferred to the first
+    // run), and a fresh DML session may hang after a device switch: run the smoke test on a
+    // helper thread with a timeout and return an error so the caller falls back. A DirectML
+    // timeout also marks DirectML unusable for the process (see disable_directml).
     log::warn!(
         "ort_session[{role:?}]: smoke stage=tensors_ready elapsed_ms={} — spawning inference thread",
         smoke_started.elapsed().as_millis()
     );
     let (tx, rx) = std::sync::mpsc::channel();
     let timeout = smoke_test_timeout(ep_name);
-    // ★ 绝不 join 此线程（历史致命缺陷，已定位到确切位置）：
-    // 线程把结果与会话经 channel 送出后即可结束，调用方无需 join 也能拿到
-    // 全部数据。而实测 ORT/DirectML 推理线程的**退出清理**（TLS/线程本地
-    // 分配器、D3D12 每线程状态）会偶发挂起 —— 一旦 join，构建线程就永久
-    // 阻塞在退出清理上，进而永久持有全局会话构建锁：其他模块的构建、渲染
-    // pass 的全部 Clip、乃至关机清理全部卡死（日志表现为渲染进度永久 0%，
-    // 且烟测超时/禁用日志都不出现，因为线程根本没走到超时分支）。
-    // 线程句柄在此丢弃（分离），其退出由 OS 处理；即便退出清理挂起，泄漏的
-    // 也只是一个已无用的线程（会话已移交调用方）。
+    // NEVER join this thread: the thread sends results and the session through a channel and can
+    // end; its exit cleanup (TLS, thread-local allocators, per-thread D3D12 state) can hang, and a
+    // join would then hold the global session build lock forever and freeze every build, render
+    // and shutdown. The handle is dropped (detached); a hung exit leaks only a useless thread.
     let _run_thread = std::thread::spawn(move || {
-        // Run inside a block so the returned SessionOutputs (which borrow
-        // the session) are dropped before we move the session back.
+        // Scoped so SessionOutputs (which borrow the session) drop before the session moves back.
         let result = {
             let outputs = session.run(input_pairs);
             outputs.map(|_| ())
@@ -1731,8 +1467,7 @@ fn smoke_test_gpu_session(
             );
             match result {
                 Ok(_) => {
-                    // 成功用例：info 而非 error —— EP 功能正常是健康状态，
-                    // error 级别会误导用户/CI 把正常运行当作失败。
+                    // Success case: info, not error (a working EP is healthy).
                     log::info!("ort_session[{role:?}]: {ep_name} smoke test passed - EP is functional");
                     Ok(session)
                 }
@@ -1752,7 +1487,7 @@ fn smoke_test_gpu_session(
             ));
             #[cfg(target_os = "windows")]
             if ep_name == "DirectML" {
-                // 只禁用**这台设备**：集显超时不该把独显一起废掉。
+                // Disable this device only (an integrated GPU must not kill the discrete one).
                 disable_directml(
                     dml_device,
                     &format!("DirectML smoke test exceeded {timeout:?} (first inference hung)"),
@@ -1867,11 +1602,10 @@ fn build_dml_session_inner(
     strict: bool,
     device: Option<i32>,
 ) -> Result<(Session, String), String> {
-    // ★ 创建（含 builder 配置）在辅助线程内完成并施加超时。
-    // ORT 的 `commit_from_file` 没有超时 API，且 `SessionBuilder` 不是 Send
-    // （内部持有裸指针，无法在主线程配置后移交）—— 因此配置必须与创建同在
-    // 辅助线程内。实测设备切换后重建 DML 会话时 commit 会挂起；没有超时兜底
-    // 就会永久持有全局单飞锁，渲染进度永久卡在 0%。
+    // Creation (including builder configuration) runs in a helper thread with a timeout: ORT's
+    // `commit_from_file` has no timeout API and `SessionBuilder` is not Send, so configuration
+    // must be in the same thread. Without the timeout a hung commit would hold the global
+    // single-flight lock forever.
     let timeout = dml_creation_timeout();
     let path = onnx_path.to_path_buf();
     let choice_owned = choice.to_string();
@@ -1893,10 +1627,9 @@ fn build_dml_session_inner(
         Ok(Ok(v)) => v,
         Ok(Err(e)) => return Err(e),
         Err(_) => {
-            // 创建超时（strict 与回退尝试一视同仁）：strict 在本模型上本就
-            // 预期"快速失败"（图节点不支持 DML），超时意味着驱动层挂起而非
-            // 能力问题 —— 直接禁用 DirectML，使回退立即以 CPU 完成，把最坏
-            // 情况锁定为一次性 ~10s。
+            // Creation timeout (strict and fallback alike): strict is expected to "fail fast" on
+            // this model, so a timeout means a driver hang, not a capability issue; disable
+            // DirectML so the fallback finishes on CPU, bounding the worst case to one ~10 s.
             disable_directml(
                 device,
                 &format!("DirectML session creation exceeded {timeout:?} (commit hung)"),
@@ -1929,11 +1662,10 @@ fn build_dml_session_inner(
         );
     }
 
-    // GAME 的 estimator 图包含 DirectML/CPU 边界，且依赖 boundaries/maskN
-    // 之间的联合语义。用全 true 的合成张量做预检会在 ORT 的原生执行层触发
-    // access violation，真实输入反而可以由 DirectML + CPU fallback 正常分区
-    // 执行。这里与 HachiTune 的 DirectML 路径保持一致：注册 provider 后直接
-    // 使用真实模型输入，不对这类多图模型做合成烟测。
+    // The GAME estimator graph has DirectML/CPU boundaries and depends on joint boundaries/maskN
+    // semantics: a synthetic all-true pre-check triggers an access violation in ORT's native
+    // layer, while real inputs partition fine. Same as HachiTune's DirectML path: register the
+    // provider and use real model inputs, with no synthetic smoke test for such multi-graph models.
     if role == OrtSessionRole::Game {
         log::warn!(
             "ort_session[{role:?}]: skipping synthetic DirectML smoke test; validation uses the GAME graph's real inputs"
@@ -1952,11 +1684,8 @@ fn build_dml_session_inner(
     Ok((session, selected.to_string()))
 }
 
-/// 在（辅助）线程内配置并创建 DirectML 会话。
-///
-/// `SessionBuilder` 不是 Send，无法跨线程移交，因此配置必须与创建在同一
-/// 线程内完成；本函数由 [`build_dml_session_inner`] 的辅助线程调用，使其
-/// 可以施加创建超时。
+/// Configures and creates a DirectML session inside the helper thread (`SessionBuilder` is not
+/// Send); called from [`build_dml_session_inner`] so a creation timeout can be applied.
 #[cfg(target_os = "windows")]
 fn create_dml_session(
     onnx_path: &Path,
@@ -1977,12 +1706,9 @@ fn create_dml_session(
         env_ep_choice(),
     );
 
-    // GAME is a chain of five independent graphs. Their dynamic tensor axes and
-    // CPU/DirectML partition boundaries differ from the vocoder's optimized
-    // static-shape setup. Keep ORT's normal graph optimization and memory
-    // pattern, as HachiTune does for its DirectML session. In particular, do not
-    // enable device-allocated initializers or disable graph optimization for
-    // these graphs.
+    // GAME is a chain of five independent graphs with dynamic axes and CPU/DirectML partition
+    // boundaries: keep ORT's normal graph optimization and memory pattern (as HachiTune does),
+    // no device-allocated initializers.
     if role == OrtSessionRole::Game {
         let cores = host_threads(
             std::thread::available_parallelism()
@@ -2020,29 +1746,20 @@ fn create_dml_session(
         .map_err(|e| format!("enable flush-to-zero failed: {e}"))?
         .with_prepacking(false)
         .map_err(|e| format!("disable prepacking failed: {e}"))?
-        // Override dynamic dimensions to fixed values. DirectML performs
-        // best when shapes are known at session creation time because it
-        // can pre-compile shaders and optimize GPU memory layouts. Dynamic
-        // dimensions force DML to use less-optimized generic kernels.
+        // Override dynamic dimensions to fixed values: DirectML performs best when shapes are
+        // known at creation time (dynamic dimensions force generic kernels).
         //
-        // 【只对声码器生效】这两个覆盖依赖模型**导出的维度名**：
-        //   - `with_dimension_override("batch", 1)` 按维度**名**匹配
-        //   - `with_dimension_override_by_denotation("time", 4096)` 按 denotation 匹配
-        // NSF-HiFiGAN / FCPE 用 `batch` / `time`，而 HNSEP 的 mask-only 模型用
-        // `batch_size` / `n_frames`（已实测确认）—— 对它两者都是 **no-op**：
-        // 不报错，但也固定不住任何维度，DML 仍走通用 kernel。
-        //
-        // 这不会造成失败，但也不能留着装作"已优化"：更危险的是**万一将来**
-        // HNSEP 的维度被改名成 `time`，4096 会被当成谱帧数套到一个
-        // `[batch, 2, 1025, n_frames]` 的 4-D 输入上 —— 那会把隐式
-        // `time` 维（若存在）固定成 4096，与 HNSEP 要求的 `n_frames % 32 == 0`
-        // 及真实帧数都无关，属于静默的语义错配。
-        // 因此显式按角色门控：只有声码器/音高检测固定 `time`。
+        // Vocoder only: these overrides depend on the model's exported dimension names
+        // (`batch` by name, `time` by denotation). NSF-HiFiGAN / FCPE use `batch` / `time`, while
+        // the HNSEP mask-only model uses `batch_size` / `n_frames` (verified), so they would be
+        // no-ops there; and if HNSEP's axis were ever renamed to `time`, 4096 would silently
+        // mismatch its `n_frames % 32 == 0` requirement. So gate explicitly by role: only
+        // vocoder / pitch detection pin `time`.
         .with_dimension_override("batch", 1)
         .map_err(|e| format!("override batch dim failed: {e}"))?;
 
-    // `time` 维的固定单独按角色施加（`builder` 在此处仍是不可变绑定，
-    // 需要一次可变重绑定才能追加这个条件性的构建器步骤）。
+    // `time` is pinned per role separately (`builder` is an immutable binding here, so a mutable
+    // rebinding adds this conditional builder step).
     let mut builder = builder;
     if matches!(
         role,
@@ -2054,12 +1771,8 @@ fn create_dml_session(
     }
 
     if strict {
-        // Disable CPU fallback: if ANY op can't run on DirectML, session
-        // creation FAILS. If it succeeds, the ENTIRE graph runs on GPU
-        // with ZERO partition boundaries → no GPU↔CPU copies → maximum
-        // throughput. This is the key to unlocking Pascal (GTX 10xx)
-        // performance where ORT's partitioner otherwise sends too many
-        // ops to CPU.
+        // Disable CPU fallback: if any op cannot run on DirectML, creation fails; on success the
+        // whole graph runs on GPU with zero partition boundaries (key for Pascal GPUs).
         builder = builder
             .with_disable_cpu_fallback()
             .map_err(|e| format!("disable cpu fallback failed: {e}"))?;
@@ -2099,36 +1812,27 @@ fn create_dml_session(
     Ok((session, selected, threads, create_ms))
 }
 
-/// 诊断期间的 CPU 线程预算上限（0 = 不限制）。
-///
-/// 【为什么需要】基准测试与预热会跑真实推理。用渲染级预算（`cores/2`，多核机器上
-/// 是 8~16 条）会把实时音频线程挤到没有时间片，用户听到断续与爆音。
-///
-/// 【为什么是进程级静态而不是参数】线程预算在四个构建器的最深处取值
-/// （`cpu_intra_threads`），把它一路穿下去要改四层签名；而它**只在一个很窄的时间窗**
-/// 内有值（`DiagnosticBudget` 的存活期）。诊断期间不会有新的**渲染**会话被构建 ——
-/// 渲染会话在预热 / 首次使用时就已经建好并复用，因此这个窗口是安全的。
+/// CPU thread budget cap during diagnostics (0 = unlimited). Benchmarks and prewarm run real
+/// inference; a render-level budget (`cores/2`, 8 to 16 threads) would starve the real-time audio
+/// thread. A process-level static because the value is read deep inside four builders
+/// (`cpu_intra_threads`) and only set during `DiagnosticBudget`'s lifetime, when no new render
+/// sessions are built.
 static DIAGNOSTIC_THREAD_CAP: AtomicUsize = AtomicUsize::new(0);
 
-/// 并发预算作用域的深度：`enter` 加一、`Drop` 减一。
+/// Depth of concurrent budget scopes: `enter` adds one, `Drop` subtracts one.
 static DIAGNOSTIC_BUDGET_DEPTH: AtomicUsize = AtomicUsize::new(0);
 
-/// 诊断期间的线程预算租约：进入时把上限压到 `threads`，**最后一个离开者**清零。
-///
-/// 【为什么不是"离开时恢复旧值"】启动预热是三个模型各自 spawn 的线程并发进入
-/// （fcpe / hnsep / nsf），租约在拿到会话构建租约**之前**就开始 —— 两个作用域
-/// 必然重叠。旧实现记 `previous` 并在 `Drop` 无条件恢复：A.enter(prev=0)、
-/// B.enter(prev=2)、A 先 Drop 恢复 0、B 后 Drop 恢复 **2** —— 进程级上限从此
-/// 恒为 2，此后任何会话重建（设备切换、EP 变更、首次回退）得到的 CPU intra
-/// 线程被钳到 2，多核机上渲染推理慢 3~4 倍，直到重启（第 5 轮审查 P2-1）。
-/// 计数 + "最后一个离开者关灯"让重叠在结构上安全。
+/// Thread budget lease during diagnostics: entering clamps the cap to `threads`, the last one to
+/// leave clears it. Not "restore the old value on leave": startup prewarm threads of three models
+/// overlap, and a restore-on-drop would leave the cap stuck at 2 (slowing every later session
+/// rebuild 3-4x on multi-core machines; review round 5, P2-1). Count + last-one-out is safe.
 pub struct DiagnosticBudget {
     _private: (),
 }
 
 impl DiagnosticBudget {
-    /// 进入诊断预算。建议 `threads = 2`。重叠作用域时后进者的值生效
-    /// （当前全部调用点都是 2，无实际分歧）。
+    /// Enters the diagnostic budget; `threads = 2` is recommended. With overlapping scopes the
+    /// latest value wins (all current call sites use 2).
     pub fn enter(threads: usize) -> Self {
         DIAGNOSTIC_BUDGET_DEPTH.fetch_add(1, Ordering::AcqRel);
         DIAGNOSTIC_THREAD_CAP.store(threads.max(1), Ordering::Release);
@@ -2144,7 +1848,7 @@ impl Drop for DiagnosticBudget {
     }
 }
 
-/// 把诊断上限套到基础预算上（纯函数，便于单测）。
+/// Applies the diagnostic cap to the base budget (pure, unit-testable).
 fn apply_diagnostic_cap(base: usize, cap: usize) -> usize {
     if cap == 0 {
         base
@@ -2188,8 +1892,9 @@ fn cpu_intra_threads(role: OrtSessionRole) -> usize {
     ))
 }
 
-/// 整段HNSEP尺寸随素材长度变化，CPU arena/pattern会留住整段巨型中间块。
-/// 其它模型保持原复用策略；Intel macOS的ort-tract不改原生ORT专用配置。
+/// Whole-clip HNSEP sizes vary with the material length, so the CPU arena/pattern would retain
+/// huge intermediate blocks. Other models keep the reuse policy; ort-tract on Intel macOS does
+/// not touch native-ORT-only configuration.
 fn cpu_memory_reuse(role: OrtSessionRole) -> bool {
     !matches!(role, OrtSessionRole::Separator)
         || cfg!(all(target_os = "macos", target_arch = "x86_64"))
@@ -2204,7 +1909,8 @@ fn build_cpu_session(
     build_cpu_session_with_memory_reuse(onnx_path, role, choice, cpu_memory_reuse(role))
 }
 
-/// 固定同一图优化/线程/模型，分离分配策略以便短输入oracle对照；生产入口按角色选择。
+/// Fixes graph optimization / threads / model and separates the allocation policy for short-input
+/// oracle comparison; production entries choose by role.
 fn build_cpu_session_with_memory_reuse(
     onnx_path: &Path,
     role: OrtSessionRole,
@@ -2230,14 +1936,16 @@ fn build_cpu_session_with_memory_reuse(
         .map_err(|e| format!("set memory pattern failed: {e}"))?;
 
     if !memory_reuse {
-        // 核对ort-rc.13 ep/cpu.rs：显式注册CPU(false)才会调用DisableCpuMemArena。
-        // 不注册EP的默认CPU仍开arena；只关memory_pattern不能释放该大缓存。
+        // Per ort-rc.13 ep/cpu.rs: only an explicit CPU(false) registration calls
+        // DisableCpuMemArena; the default CPU keeps the arena, and turning off memory_pattern alone
+        // does not release that large cache.
         builder = builder
             .with_execution_providers([ort::ep::CPU::default().with_arena_allocator(false).build()])
             .map_err(|e| format!("disable separator CPU arena failed: {e}"))?;
     }
     if matches!(role, OrtSessionRole::Separator) {
-        // 仅显式诊断启用；常规App/插件不生成ORT算子日志，路径由隔离探针提供。
+        // Enabled by explicit diagnostics only; the app / plugin do not produce ORT op logs, the
+        // path comes from an isolated probe.
         if let Some(prefix) = std::env::var_os("HIFISHIFTER_HNSEP_ORT_PROFILE_PREFIX") {
             builder = builder
                 .with_profiling(std::path::PathBuf::from(prefix))
@@ -2279,15 +1987,9 @@ pub struct GpuDiagnostic {
     pub ort_build_info: String,
 }
 
-/// Enumerate available ONNX Runtime execution providers.
-///
-/// Checks each provider by attempting to query its availability through ORT.
-///
-/// NOTE: WebGPU probing is performed on Linux x86_64 and macOS ARM64,
-/// where Dawn uses the Vulkan/Metal backend which is safe to probe.
-/// On Windows, Dawn uses D3D12 and probing can trigger native crashes on
-/// some GPU/driver combos; WebGPU on Windows is only used when the user
-/// explicitly selects it.
+/// Enumerates available ONNX Runtime execution providers by querying ORT. NOTE: WebGPU is only
+/// probed on Linux x86_64 and macOS ARM64 (Vulkan/Metal are safe); on Windows probing can crash
+/// natively, so WebGPU there is only used when explicitly selected.
 pub fn diagnose_available_providers() -> Vec<String> {
     ensure_ort_backend();
     let mut providers = vec!["CPUExecutionProvider".to_string()];
@@ -2295,12 +1997,9 @@ pub fn diagnose_available_providers() -> Vec<String> {
     // WebGPU — compiled on Linux x86_64 / macOS ARM64 only.
     // Excluded: Windows (Dawn/D3D12 crash risk), Linux ARM64 (no prebuilt binary),
     //           WSL2 (Vulkan not available; Dawn init hangs at shutdown).
-    // 【为什么要分三种说法】此前 WSL 上这里只是**不列** WebGPU，日志于是只剩
-    // "CPUExecutionProvider" —— 用户无法区分「没编进去」「编了但被跳过」「编了但探测失败」，
-    // 而它们的下一步完全不同（换构建 / 换机器 / 查驱动）。
-    //
-    // 只在日志里分档，**不改** `available_providers` 的内容：那是给 UI 与诊断包读的
-    // 名单，塞进带括号的说明会让每个消费方都要解析一遍。
+    // Three wordings because "not compiled in", "compiled but skipped" and "compiled but probe
+    // failed" need different next steps. Only the log distinguishes them; `available_providers`
+    // stays unchanged (it is read by the UI and diagnostic bundles).
     #[cfg(any(
         all(target_os = "linux", target_arch = "x86_64"),
         all(target_os = "macos", target_arch = "aarch64")
@@ -2338,12 +2037,8 @@ pub fn diagnose_available_providers() -> Vec<String> {
     providers
 }
 
-/// Quick check: try registering WebGPU EP on a temporary session builder.
-/// Returns true if WebGPU EP is available in the loaded ORT binary.
-///
-/// Wrapped in catch_unwind because Dawn native code (Vulkan init)
-/// can crash on some platforms. Only compiled on Linux/macOS ARM
-/// where Dawn/Vulkan and Dawn/Metal are stable backends.
+/// Quick check: registers the WebGPU EP on a temporary builder (true if available). Wrapped in
+/// catch_unwind because Dawn can crash; compiled on Linux/macOS ARM only.
 #[cfg(any(
     all(target_os = "linux", target_arch = "x86_64"),
     all(target_os = "macos", target_arch = "aarch64")
@@ -2439,11 +2134,9 @@ const fn probe_directml_ep_available() -> bool {
 ///
 /// Does NOT include a smoke test (that requires a model, handled by nsf_hifigan_onnx).
 ///
-/// 【两个字段都必须是"实际生效"的取值，不能是默认值】
-/// `selected_ep` 曾经取 `env_ep_choice()`（只读环境变量，UI 设置完全不参与），
-/// `gpu_device_id` 曾经硬写成 `0`。于是插件日志里写着 `device 0`（独显），
-/// 而会话实际建在 `device 1`（集显）上 —— 排查"GPU 为什么没跑起来"时，
-/// 这两个数字互相矛盾，只会把人带偏。
+/// Both fields must be the values actually in effect, not defaults (`selected_ep` used to read
+/// only the environment and `gpu_device_id` was hard-coded to `0`, which contradicted the session
+/// really built on device 1).
 pub fn diagnose_gpu() -> GpuDiagnostic {
     ensure_ort_backend();
     let available_providers = diagnose_available_providers();

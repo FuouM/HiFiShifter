@@ -1,11 +1,11 @@
-//! 基于 WORLD 声码器的渲染器实现。
+//! Renderer implementation based on the WORLD vocoder.
 
 use super::traits::{RenderContext, Renderer, RendererCapabilities};
 use super::utils::{clip_midi_at_time, edit_midi_at_time_or_none};
 use crate::state::SynthPipelineKind;
 use crate::world_vocoder::PitchFrame;
 
-/// 基于 WORLD 声码器的渲染器。
+/// Renderer based on the WORLD vocoder.
 pub struct WorldRenderer;
 
 impl Renderer for WorldRenderer {
@@ -33,10 +33,11 @@ impl Renderer for WorldRenderer {
         let pitch_edit = ctx.pitch_edit;
         let clip_midi = ctx.clip_midi;
 
-        // 移调指令按**两条绝对音高**下发：源音高 = 工程里的音高线（这一帧有没有
-        // 音高、包络该按哪个周期分析），目标音高 = 编辑后的音高（激励频率）。
-        // 半音数在这里就换算完，声码器内部不再做"绝对 × 比率"的二次乘法 ——
-        // 那条路会让输出的绝对音准取决于 WORLD 自己的估计器，而不是音高线。
+        // The pitch shift is sent as two absolute pitches: source (the project pitch line:
+        // whether the frame is pitched, which period the envelope is analysed at) and target (the
+        // edited pitch, the excitation frequency). Semitones are resolved here; the vocoder does
+        // no "absolute x ratio" multiplication, which would tie absolute pitch to WORLD's own
+        // estimator instead of the pitch line.
         crate::world_vocoder::vocode_pitch_shift_chunked(
             ctx.mono_pcm,
             ctx.sample_rate,

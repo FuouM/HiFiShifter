@@ -36,7 +36,7 @@ fn write_load_round_trip_and_layout() {
         )
         .expect("write");
 
-    // 分片目录名 = hash 高 8 位。
+    // Shard directory name = top 8 bits of the hash.
     let path = store.path_for(EntryKind::Rendered, hash);
     assert!(path.to_string_lossy().contains("ab"), "{path:?}");
     assert!(path.exists());
@@ -48,19 +48,19 @@ fn write_load_round_trip_and_layout() {
     assert_eq!(loaded.secondary.as_deref(), Some(secondary.as_slice()));
     assert_eq!(loaded.header.take_id.as_deref(), Some("take-a"));
 
-    // 工程归属 / 采样率等元数据经"只读头部"的扫描读取（清理与统计用）。
+    // Project ownership / sample rate are read via the header-only scan (cleanup and stats).
     let report = store.scan();
     assert_eq!(report.entries.len(), 1);
     assert_eq!(report.entries[0].project_id, 7);
     assert_eq!(report.entries[0].sample_rate, 48_000);
     assert!(report.dropped_corrupt == 0 && report.dropped_tmp == 0);
 
-    // 采样率错配 → miss（不会跨采样率误用）。
+    // Sample-rate mismatch -> miss (never reused across sample rates).
     assert!(store
         .load(EntryKind::Rendered, hash, 44_100, true)
         .is_none());
-    // 类别错配 → miss 并自愈删除。
-    // （张力变体已废弃，改用 `Noise` 验证同一条自愈路径。）
+    // Kind mismatch -> miss and self-healing delete (uses `Noise`; the tension variant is
+    // deprecated).
     assert!(store.load(EntryKind::Noise, hash, 48_000, true).is_none());
 
     let _ = fs::remove_dir_all(&base);
@@ -101,7 +101,7 @@ fn evict_to_removes_oldest_first() {
         store
             .write(EntryKind::Rendered, *hash, 48_000, 0, None, &primary, None)
             .expect("write");
-        // 拉开 mtime，确保淘汰顺序确定。
+        // Space out mtimes so the eviction order is deterministic.
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
 
@@ -138,7 +138,7 @@ fn clear_matching_filters_by_project_and_age() {
     assert_eq!(report.entries.len(), 1);
     assert_eq!(report.entries[0].project_id, 200);
 
-    // 超龄清理：刚写入的条目不应被删。
+    // Age cleanup: a just-written entry must survive.
     let (files, _) = store.prune_older_than(3_600);
     assert_eq!(files, 0);
     let (files, _) = store.clear_all();

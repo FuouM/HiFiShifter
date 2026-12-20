@@ -1,4 +1,5 @@
-//! 原GUI根轨/轨道mix波形，完整复用原混音与极值算法；宿主只提供当前编辑timeline。
+//! Root-track / track-mix waveforms of the original GUI, reusing its mix and peak algorithms;
+//! the host only supplies the current editing timeline.
 use crate::sync::MutexExt;
 use serde::{Deserialize, Serialize};
 const WAVEFORM_COLUMNS_MIN: usize = 16;
@@ -10,7 +11,7 @@ pub struct WaveformPeaksSegmentPayload {
     pub min: Vec<f32>,
     pub max: Vec<f32>,
 }
-/// 波形异常不跨宿主命令边界；保留原失败形状。
+/// Waveform errors do not cross the host command boundary; the original failure shape is kept.
 fn guard_waveform_command(
     name: &str,
     f: impl FnOnce() -> WaveformPeaksSegmentPayload,
@@ -95,8 +96,9 @@ pub fn get_root_mix_waveform_peaks_segment(
             // stretched clips line up with the same timing as pitch analysis.
             stretch: crate::time_stretch::resolved_external_stretch_algorithm(),
             apply_pitch_edit: true,
-            // Peaks 仅内存渲染、不落盘：output 在此路径不被读取
-            // （render_mixdown_interleaved 不做编码），占位 32f 即可。
+            // Peaks are rendered in memory only and never written to disk: `output` is not read
+            // on this path (render_mixdown_interleaved does not encode); a 32f placeholder is
+            // enough.
             output: crate::encode::OutputSpec::wav_32f(),
             quality_preset: crate::mixdown::QualityPreset::Realtime,
             cancel_flag: None,
@@ -108,8 +110,8 @@ pub fn get_root_mix_waveform_peaks_segment(
         let (_sr, ch, _dur, mix) = match crate::mixdown::render_mixdown_interleaved(&tl, opts) {
             Ok(v) => v,
             Err(e) => {
-                // 渲染失败必须留痕：否则前端只看到空波形，无法区分
-                // “工程为空”和“解码/渲染失败”。
+                // Leave a trace on render failure: otherwise the frontend sees an empty waveform
+                // and cannot tell "empty project" from "decode/render failed".
                 log::error!("mixdown waveform peaks render failed: {e}");
                 return WaveformPeaksSegmentPayload {
                     ok: false,
@@ -237,8 +239,9 @@ pub fn get_track_mix_waveform_peaks_segment(
             // stretched clips line up with the same timing as pitch analysis.
             stretch: crate::time_stretch::resolved_external_stretch_algorithm(),
             apply_pitch_edit: true,
-            // Peaks 仅内存渲染、不落盘：output 在此路径不被读取
-            // （render_mixdown_interleaved 不做编码），占位 32f 即可。
+            // Peaks are rendered in memory only and never written to disk: `output` is not read
+            // on this path (render_mixdown_interleaved does not encode); a 32f placeholder is
+            // enough.
             output: crate::encode::OutputSpec::wav_32f(),
             quality_preset: crate::mixdown::QualityPreset::Realtime,
             cancel_flag: None,
@@ -250,8 +253,8 @@ pub fn get_track_mix_waveform_peaks_segment(
         let (_sr, ch, _dur, mix) = match crate::mixdown::render_mixdown_interleaved(&tl, opts) {
             Ok(v) => v,
             Err(e) => {
-                // 渲染失败必须留痕：否则前端只看到空波形，无法区分
-                // “工程为空”和“解码/渲染失败”。
+                // Leave a trace on render failure: otherwise the frontend sees an empty waveform
+                // and cannot tell "empty project" from "decode/render failed".
                 log::error!("mixdown waveform peaks render failed: {e}");
                 return WaveformPeaksSegmentPayload {
                     ok: false,

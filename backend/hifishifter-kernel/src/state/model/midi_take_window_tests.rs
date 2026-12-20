@@ -25,8 +25,8 @@ fn take_with_window(start: f64, end: f64) -> ClipTake {
     }))
     .expect("最小 clip fixture 必须能反序列化");
     let mut take = ClipTake::from_clip(&clip);
-    // 窗口在反序列化之后直接写：JSON 表达不了 NaN，而「非有限窗口」正是
-    // 本组用例要覆盖的一种输入。
+    // Write the window after deserializing: JSON cannot express NaN, and a non-finite window
+    // is one of the inputs these cases cover.
     take.source_start_sec = start;
     take.source_end_sec = end;
     take.source_path = None;
@@ -35,12 +35,9 @@ fn take_with_window(start: f64, end: f64) -> ClipTake {
     take
 }
 
-/// **`set_midi_take` 不得覆盖调用方显式设置的源窗口**（I-S6）。
-///
-/// 【为什么这条测试值得存在】Slip 写进去的锚点（含倒放 / Loop 的相位）
-/// 只在「下一次改一个音符」时才暴露：`set_midi_take` 会把 `source_end_sec`
-/// 无条件改写成内容长度，于是整条片段的窗口跳回去，而用户以为自己只是改了个
-/// 音高。症状不崩、不报错，只是「窗口自己动了」。
+/// **`set_midi_take` must not overwrite a source window set explicitly by the caller** (I-S6).
+/// Slip anchors (incl. reversed / loop phase) only show up on the "next edit of one note":
+/// overwriting `source_end_sec` with the content length would make the window jump silently.
 #[test]
 fn set_midi_take_does_not_overwrite_an_explicit_window() {
     let mut take = take_with_window(-2.0, 115.2);
@@ -53,10 +50,9 @@ fn set_midi_take_does_not_overwrite_an_explicit_window() {
     assert!((take.source_end_sec - 115.2).abs() < 1e-9, "终点不得被改写");
 }
 
-/// 内容长度变化时，**派生出来的**窗口跟着走（否则 Loop 还在旧周期里）。
-///
-/// 【为什么这条与上一条不矛盾】上一条守的是「显式写过的窗口」；这一条守的是
-/// 「只是内容长度投影的窗口」。两者的判据是「旧 source_end 是否恰好等于旧内容长度」。
+/// When the content length changes, a **derived** window follows (else the loop stays in the
+/// old period). Not in conflict with the explicit-window case: the criterion is whether the old
+/// source_end equals the old content length.
 #[test]
 fn set_midi_take_moves_a_derived_window_with_the_length() {
     let mut take = take_with_window(0.0, 0.0);
@@ -78,7 +74,7 @@ fn set_midi_take_moves_a_derived_window_with_the_length() {
     );
 }
 
-/// 窗口**为空**时仍然补默认值：旧工程 / 新建 take 的起点必须能自洽。
+/// An **empty** window still gets the default: old projects / new takes must be self-consistent.
 #[test]
 fn set_midi_take_fills_an_empty_window() {
     let mut take = take_with_window(0.0, 0.0);
@@ -94,7 +90,7 @@ fn set_midi_take_fills_an_empty_window() {
     assert!(take.duration_sec.is_some());
 }
 
-/// 非有限的窗口同样视为「没有窗口」，必须补默认值而不是把 NaN 留在状态里。
+/// A non-finite window also counts as "no window": fill the default, never keep NaN in state.
 #[test]
 fn set_midi_take_repairs_a_non_finite_window() {
     let mut take = take_with_window(0.0, f64::NAN);

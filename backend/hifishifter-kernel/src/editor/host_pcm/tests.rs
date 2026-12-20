@@ -1,5 +1,6 @@
 use super::*;
-/// 位置/名称不影响文件身份和mtime；同ID新PCM独立命名，私有文件损坏从授权源重建。
+/// Position/name do not affect file identity or mtime; new PCM under the same ID gets its own
+/// name; a corrupted private file is rebuilt from the authorized source.
 #[test]
 fn materialized_analysis_file_reuses_content_and_repairs_corruption() {
     let dir = std::env::temp_dir().join(format!(
@@ -86,12 +87,7 @@ fn materialized_analysis_file_reuses_content_and_repairs_corruption() {
     assert_ne!(next.clips[0].source_path.as_deref(), Some(path.as_str()));
 }
 
-/// **T-C2：一条 clip 缺 PCM 不再让整份快照失败。**
-///
-/// 【为什么这是"所有 Clip 都在等音频"的一半根因】旧契约是"任意一条 clip 的源不在
-/// 本次 sources 里 ⇒ 整份返回 Err"，而它唯一的消费者（插件的工作区快照）只能靠
-/// "提前把所有缺源的 clip 清掉"来绕开 —— 于是"这一轮有没有 PCM"直接决定
-/// "这一轮有没有身份"。改成逐条降级之后，清源那一步就可以彻底删掉。
+/// T-C2: one clip missing PCM no longer fails the whole snapshot; only that clip degrades.
 #[test]
 fn one_clip_without_pcm_degrades_only_that_clip() {
     let dir = std::env::temp_dir().join(format!(
@@ -129,14 +125,8 @@ fn one_clip_without_pcm_degrades_only_that_clip() {
     );
 }
 
-/// **MIDI take 不得让整份时间线物化失败。**
-///
-/// 【现场】2026-12-01 01:40，工程里 1 条音频 + 7 条 MIDI：`materialize` 在第二条
-/// （MIDI）take 上返回 `Err("missing host PCM")`，于是 `ensure_loaded` 失败，参数帧 /
-/// 音高 / 波形 / 选择 / 编辑全部报同一个错误 —— 连**有 PCM 的音频 clip** 也一起死。
-///
-/// 这条用例把"一条音频 + 一条 MIDI"钉在一起：音频 take 必须拿到源路径，MIDI take
-/// 必须原样保留 `source_path = None`，整份物化必须成功。
+/// A MIDI take must not fail the whole timeline materialization: the audio take gets its
+/// source path, the MIDI take keeps `source_path = None`.
 #[test]
 fn midi_clip_does_not_block_audio_materialization() {
     let dir = std::env::temp_dir().join(format!(
@@ -182,12 +172,9 @@ fn midi_clip_does_not_block_audio_materialization() {
     assert!(midi.takes[0].midi_take.is_some(), "物化不得丢掉 MIDI 内容");
 }
 
-/// 倒放的三种策略：独立 App 保持"整份拒绝"；插件在 F-4 之前"逐 clip 隔离"、
-/// F-4 之后"照常物化"（镜像窗口已在播种层翻回正向）。
-///
-/// 【为什么这条必须存在】`Isolate` 曾让"一个片段倒放不再打死整个插件"；而 `Reject`
-/// 是独立 App 的既有行为，不能被削弱。`Materialize` 是"倒放真的能渲染"的依据。
-/// 三条一起钉住，才不会出现"为了修插件把独立 App 的校验也放开了"。
+/// The three reverse policies: the app rejects the whole call; the plugin isolates per clip
+/// (before F-4) or materializes as usual (after F-4, mirrored window flipped forward in the
+/// seeding layer). Pinning all three keeps the app's validation from being loosened.
 #[test]
 fn reverse_policy_rejects_for_the_app_and_isolates_for_the_plugin() {
     let dir = std::env::temp_dir().join(format!(
@@ -216,7 +203,7 @@ fn reverse_policy_rejects_for_the_app_and_isolates_for_the_plugin() {
         planes: &planes,
     };
 
-    // 独立 App：整份拒绝（既有行为不变）。
+    // Standalone app: reject the whole call (unchanged behavior).
     assert!(
         materialize_with_byte_limit(
             timeline.clone(),
@@ -233,7 +220,7 @@ fn reverse_policy_rejects_for_the_app_and_isolates_for_the_plugin() {
         "独立 App 的倒放校验不能被削弱"
     );
 
-    // 插件（隔离策略，保留给其它调用方）：不物化倒放 clip，其余照常。
+    // Isolate policy (kept for other callers): reversed clips are not materialized.
     let (isolated, _) = materialize_with_byte_limit(
         timeline.clone(),
         &[PcmView {
@@ -267,8 +254,8 @@ fn reverse_policy_rejects_for_the_app_and_isolates_for_the_plugin() {
         "其余 clip 必须照常物化 —— 隔离不是整份放弃"
     );
 
-    // 插件（F-4 之后）：**照常物化**倒放 clip —— 方向由下游消费（镜像窗口已在播种层
-    // 翻回正向，内核按反向窗口消费这份正向 PCM）。这是"倒放真的能渲染"的唯一依据。
+    // Plugin (after F-4): materialize reversed clips as usual; the kernel consumes the forward
+    // PCM through a reverse window. This is what lets reverse actually render.
     let (materialized, _) = materialize_with_byte_limit(
         timeline,
         &[view],
@@ -296,12 +283,8 @@ fn reverse_policy_rejects_for_the_app_and_isolates_for_the_plugin() {
     assert!(plain.source_path.is_some(), "其余 clip 照常物化");
 }
 
-/// **不变量：`materialize` 与 `render/source.rs` 的读取门接受同一个采样率区间。**
-///
-/// 【为什么这是回归测试】`render/source.rs` 已放开到 8k..=384k（宿主工程与素材可能是
-/// 88.2/96/176.4/192k，读取是离线的、下游会重采样），而这里此前只认 44.1/48k。
-/// 两处判据分叉的后果不是"某个片段降级"，而是"读进来 → `publish` → `materialize`
-/// 整会话失败"：**一个 96 kHz 素材就能让插件打不开**。
+/// Invariant: `materialize` and the `render/source.rs` read gate accept the same sample-rate
+/// range (8k..=384k); a divergence would make one 96 kHz source fail the whole session.
 #[test]
 fn materialize_accepts_the_same_sample_rates_as_the_ara_reader() {
     let dir = std::env::temp_dir().join(format!(
@@ -338,7 +321,7 @@ fn materialize_accepts_the_same_sample_rates_as_the_ara_reader() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// 文件引用形态：摘要相符才解码，摘要不符必须**拒收**而不是读错音频。
+/// File reference form: decode only when the digest matches; reject otherwise.
 #[test]
 fn pcm_file_reference_verifies_the_digest_before_decoding() {
     let dir = std::env::temp_dir().join(format!(
@@ -361,7 +344,7 @@ fn pcm_file_reference_verifies_the_digest_before_decoding() {
         },
     )
     .unwrap();
-    // 用二进制可精确表示的样本，逐位比较才有意义。
+    // Exactly representable binary samples, so bitwise comparison is meaningful.
     let left = [0.5_f32, 0.25, 0.125, 0.0625];
     for sample in left {
         wav.write_sample(sample).unwrap();
@@ -378,12 +361,12 @@ fn pcm_file_reference_verifies_the_digest_before_decoding() {
     assert_eq!(planes[0], left.to_vec());
     assert_eq!(planes[1], left.iter().map(|s| -s).collect::<Vec<_>>());
 
-    // 路径没变、内容变了 —— 这正是摘要要拦的那类故障。
+    // Same path, changed content: the fault the digest exists to catch.
     std::fs::write(&path, b"not the audio you were promised").unwrap();
     let error = load_pcm_file(&path, &digest).unwrap_err();
     assert!(error.contains("digest mismatch"), "{error}");
 
-    // 非 float WAV：契约只认一种形态。
+    // Non-float WAV: the contract accepts a single form.
     let int_path = dir.join("host-int.wav");
     let mut int_wav = hound::WavWriter::create(
         &int_path,

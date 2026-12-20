@@ -1,5 +1,8 @@
+//! WORLD vocoder pitch shifting (direct FFI bindings to the statically linked WORLD library).
+//!
+//! Design notes: docs/backend/hifishifter-kernel/world_vocoder.md
+
 use std::sync::OnceLock;
-// Direct FFI bindings to statically-linked WORLD library
 
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -101,14 +104,9 @@ extern "C" {
         y: *mut f64,
     );
 
-    // 【已删除的流式合成 FFI】`InitializeSynthesizer` / `AddParameters` /
-    // `RefreshSynthesizer` / `DestroySynthesizer` / `IsLocked` / `Synthesis2` 与
-    // `WorldSynthesizerRaw` 曾服务于 streaming_world.rs 的逐块流式合成器，但它
-    // 有结构性缺陷（pad 窗口重叠导致合成器时间轴倒退，见下方
-    // `vocode_pitch_shift_chunked` 的接缝说明）且全仓无调用方，其 FFI 还依赖
-    // 硬编码的 C++ 字段偏移与**猜测**的 opaque 尺寸（512 时已实际造成
-    // ACCESS_VIOLATION）—— 留在代码里是随时会被复用的地雷，2026-10 审查后删除。
-    // 批量 `Synthesis`（上方声明）仍在使用，不受影响。
+    // The streaming-synthesizer FFI (`InitializeSynthesizer` etc.) was removed in the 2026-10
+    // review: structurally flawed, unused, and dependent on guessed struct sizes. Batch
+    // `Synthesis` (declared above) is unaffected. See the docs page.
 }
 
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
@@ -128,10 +126,8 @@ fn world_f0_method() -> WorldF0Method {
         {
             Some("dio") => WorldF0Method::Dio,
             Some("harvest") => WorldF0Method::Harvest,
-            // 【为什么默认是 DIO】本仓库静态链接的 WORLD 里 `Harvest` 对任何输入都
-            // 返回全 0（同一段 220 Hz 正弦，DIO 给出 219.8 Hz，Harvest 全零 ——
-            // 见 `estimate_f0_hz_finds_a_sine`）。全 0 的 f0 会让声码器**静默降级
-            // 为直通**：界面上曲线画得好好的，声音一点没变。
+            // Default is DIO: `Harvest` returns all zeros in the statically linked WORLD (see
+            // `estimate_f0_hz_finds_a_sine`), which would silently degrade to passthrough.
             _ => WorldF0Method::Dio,
         }
     })
@@ -152,52 +148,38 @@ fn env_f64(name: &str) -> Option<f64> {
         .and_then(|s| s.trim().parse::<f64>().ok())
 }
 
-/// “短洞”的上限（毫秒）：`HIFISHIFTER_WORLD_F0_GAP_MS`，默认 15；`<= 0` 关闭。
-///
-/// 【为什么音高线与估计器共用这一个开关】“多短的空洞算抖动、多长的算真的没有音高”
-/// 是同一个听感问题。两条轨（工程里的音高线、WORLD 自己的估计）若各用一个阈值，
-/// 就会在两种判定的缝隙里互相打架：估计器说“这是洞，我填上”，音高线说“这里没有值，
-/// 切回干声” —— 于是移调中间插进一段 20 ms 的原声孤岛。共用一条策略，
-/// 两个消费者对“什么是洞”只有一个答案。
+/// Upper bound of a "short hole" in milliseconds: `HIFISHIFTER_WORLD_F0_GAP_MS`, default 15;
+/// `<= 0` disables. Shared by the pitch line and the estimator so both agree on what a hole is.
 fn f0_gap_ms() -> f64 {
     static GAP_MS: OnceLock<f64> = OnceLock::new();
     *GAP_MS.get_or_init(|| env_f64("HIFISHIFTER_WORLD_F0_GAP_MS").unwrap_or(15.0))
 }
 
-// ── 移调指令：两条绝对音高 ────────────────────────────────────────────────────
+// -- Pitch-shift instruction: two absolute pitches --
 
-/// 一帧的移调指令：**源音高**与**目标音高**（MIDI 音高；`<= 0`/非有限 = 该帧没有音高）。
-///
-/// 【为什么收“两条绝对音高”而不是“一个半音数”】半音数只说“要移多少”，它必须乘到
-/// 某个**具体**的 F0 上才成为激励频率。此前那个具体值来自 WORLD 自己的估计器
-/// （`shifted_f0 = est × ratio`），于是输出音高 = **估计器的绝对值** × 比率 ——
-/// 音高线只是“相对量”的建议，绝对音准由估计器说了算：估计器漏一帧，那一帧就不移调；
-/// 估计器差一个八度，整段就错一个八度。
-///
-/// 而工程里的音高线（渲染端的 `clip_midi` / `pitch_edit`）本来就是**绝对音高**：
-/// HiFiGAN 路径直接把它喂给 `midi_to_hz`（`renderer/hifigan.rs` 的 `midi_fn`），
-/// 导出侧也按绝对值写 REAPER 的 PIT 包络。WORLD 是唯一一个“另算一遍”的消费者。
-/// 所以这里也按绝对值收：**激励频率 = 目标音高**，包络分析继续用估计器（见
-/// `vocode_with_f0` 的 ②）。
+/// Pitch-shift instruction of one frame: source pitch and target pitch (MIDI; `<= 0` or
+/// non-finite = no pitch on this frame). Absolute pitches instead of a semitone count, so the
+/// excitation frequency equals the target pitch (see the docs page).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PitchFrame {
-    /// 该帧的**源**音高（MIDI）。`<= 0` = 音高线在这一帧没有值（辅音 / 气声 / 静音）。
+    /// Source pitch of the frame (MIDI). `<= 0` = the pitch line has no value here (consonant /
+    /// breath / silence).
     pub source_midi: f64,
-    /// 该帧的**目标**音高（MIDI）。只在 `source_midi > 0` 时有意义。
+    /// Target pitch of the frame (MIDI); only meaningful when `source_midi > 0`.
     pub target_midi: f64,
 }
 
 impl PitchFrame {
-    /// 该帧没有音高。
+    /// No pitch on this frame.
     pub const UNPITCHED: Self = Self {
         source_midi: 0.0,
         target_midi: 0.0,
     };
 
-    /// 移调上限（半音），与 `RendererCapabilities::max_pitch_shift_semitones` 同值。
+    /// Pitch-shift limit (semitones), same as `RendererCapabilities::max_pitch_shift_semitones`.
     pub const MAX_SHIFT_SEMITONES: f64 = 24.0;
 
-    /// 由“源音高 + 半音数”构造（测试与只关心相对量的调用方的便捷入口）。
+    /// Built from "source pitch + semitones" (convenience for tests and relative-only callers).
     pub fn shifted(source_midi: f64, semitones: f64) -> Self {
         if !(source_midi.is_finite() && source_midi > 0.0) {
             return Self::UNPITCHED;
@@ -213,7 +195,7 @@ impl PitchFrame {
         }
     }
 
-    /// 这一帧有没有音高（音高线在这里有没有值）。
+    /// Whether this frame has a pitch (the pitch line has a value here).
     pub fn is_pitched(&self) -> bool {
         self.source_midi.is_finite()
             && self.source_midi > 0.0
@@ -221,8 +203,8 @@ impl PitchFrame {
             && self.target_midi > 0.0
     }
 
-    /// 目标 / 源 的频率比（半音差已夹到 ±24）。**只用于日志与测试** —— 合成用的
-    /// 不是这个比率，而是 `midi_to_hz` 算出的目标绝对值。
+    /// Target / source frequency ratio (semitone difference clamped to +-24). Logs and tests
+    /// only: synthesis uses the absolute target from `midi_to_hz`.
     pub fn ratio(&self) -> f64 {
         if !self.is_pitched() {
             return 1.0;
@@ -233,7 +215,7 @@ impl PitchFrame {
     }
 }
 
-/// MIDI 音高 → Hz（A4 = MIDI 69 = 440 Hz）。无效输入返回 0（= 无周期激励）。
+/// MIDI pitch -> Hz (A4 = MIDI 69 = 440 Hz). Invalid input returns 0 (= no periodic excitation).
 fn midi_to_hz(midi: f64) -> f64 {
     if !(midi.is_finite() && midi > 0.0) {
         return 0.0;
@@ -246,12 +228,9 @@ fn midi_to_hz(midi: f64) -> f64 {
     }
 }
 
-/// 把音高线上的**短空洞**补上（两端都有音高、洞长不超过 `f0_gap_ms`）。
-///
-/// 【为什么不交给 `clip_midi_at_time` 的“单帧桥接”】那个只跨 1 帧（5 ms）。
-/// 分析产物里 2–3 帧的空洞很常见（清辅音擦过、基频弱），而 3 帧 = 15 ms 的原声
-/// 孤岛插在一段 +7 的旋律里，听感就是“每个字都咯噔一下”。补洞的判据与
-/// `cleanup_f0_inplace` 逐条一致：两端都必须有声、洞长 ≤ 阈值、端点不越界。
+/// Fills short holes in the pitch line (pitch on both ends, hole length <= `f0_gap_ms`). The
+/// criteria match `cleanup_f0_inplace`; `clip_midi_at_time`'s single-frame bridge is too short
+/// (see the docs page).
 fn close_pitch_gaps(frames: &mut [PitchFrame], frame_period_ms: f64) {
     let gap_ms = f0_gap_ms();
     if gap_ms <= 0.0 || frames.is_empty() {
@@ -270,7 +249,7 @@ fn close_pitch_gaps(frames: &mut [PitchFrame], frame_period_ms: f64) {
         while i < frames.len() && !frames[i].is_pitched() {
             i += 1;
         }
-        let end = i; // [start, end) 是空洞
+        let end = i; // [start, end) is the hole
         let gap_len = end - start;
         if gap_len == 0 || gap_len > max_gap_frames || start == 0 || end >= frames.len() {
             continue;
@@ -290,31 +269,16 @@ fn close_pitch_gaps(frames: &mut [PitchFrame], frame_period_ms: f64) {
 }
 
 thread_local! {
-    /// 干 / 湿门的复用缓冲：`target` 是逐样本权重，`prefix` 是居中平滑的前缀和。
-    ///
-    /// 【为什么是 thread_local 而不是函数内分配】`hand_back_unpitched_frames` 由
-    /// [`vocode_pitch_shift_chunked`] **逐块**调用，块长上限 6 s（48 kHz 下两个缓冲
-    /// 各约 1.15 MB）—— 现分配意味着长素材每一块都要做两次兆级 alloc/free，与
-    /// `vocode_pitch_shift_chunked` 循环外复用 `win` / `x_f64` / `seg_f32` 的纪律
-    /// 相悖。WORLD 合成固定跑在渲染 worker 线程上，thread_local 命中稳定；缓冲
-    /// 随最大块长增长后常驻（与那几个循环外缓冲同量级）。
+    /// Reusable dry/wet gate buffers: `target` is the per-sample weight, `prefix` the prefix sums
+    /// of the centered smoothing. thread_local avoids megabyte-sized alloc/free per chunk (called
+    /// per chunk of up to 6 s; see the docs page).
     static GATE_SCRATCH: std::cell::RefCell<(Vec<f32>, Vec<f32>)> =
         const { std::cell::RefCell::new((Vec::new(), Vec::new())) };
 }
 
-/// 干 / 湿门：**音高线上有值**的帧用合成（湿），其余原样混回（干）。
-///
-/// 【为什么判据就是音高线，而不是“这一帧有没有 F0”或“这一帧响不响”】声码器能改变的
-/// 东西只有“有周期的激励”，而“这一帧有没有音高”这件事，工程里已经有一个权威答案 ——
-/// 音高线。此前这里另立一套判据（WORLD 估计器说有没有 F0 + 帧能量是否过 -50 dBFS），
-/// 于是**干 / 湿门与移调用的是两张不同的掩码**：音高线说“这一帧 +7”，估计器说“没有
-/// F0”，门就把这一帧原样混回去 —— 一段**没被移调的原声**插在移调中间，正是“辅音处
-/// 音高变调质量变差”的形状。判据统一之后，“音高线连续的段落一律被移调”由构造保证，
-/// 与估计器无关。
-///
-/// 【为什么不再需要能量门】没有音高的帧（辅音、气声、静音）**本来就该原样通过**：
-/// 搬不动它们（无周期可伸缩），重合成只会给它们换一层“沙”的音色。能量门当年是为了
-/// “真静音保持湿、避免抖动”，但静音走干声什么也不会发生 —— 原样就是静音。
+/// Dry/wet gate: frames with a value on the pitch line use synthesis (wet), the rest are mixed
+/// back unchanged (dry). The pitch line is the single criterion for both the gate and the shift
+/// (see the docs page for why no energy gate is needed).
 fn hand_back_unpitched_frames(out: &mut [f64], dry: &[f64], pitched: &[bool], fp: f64, fs: i32) {
     if out.is_empty() || dry.is_empty() || pitched.is_empty() {
         return;
@@ -327,7 +291,7 @@ fn hand_back_unpitched_frames(out: &mut [f64], dry: &[f64], pitched: &[bool], fp
     GATE_SCRATCH.with(|scratch| {
         let (target, prefix) = &mut *scratch.borrow_mut();
 
-        // 1) 逐样本求目标权重：1 = 用合成（湿），0 = 用原始（干）。
+        // 1) Per-sample target weight: 1 = synthesis (wet), 0 = original (dry).
         target.clear();
         target.resize(n, 0.0f32);
         for (si, t) in target.iter_mut().enumerate() {
@@ -340,12 +304,9 @@ fn hand_back_unpitched_frames(out: &mut [f64], dry: &[f64], pitched: &[bool], fp
             };
         }
 
-        // 2) 对目标权重做**居中**滑动平均，得到 10 ms 的平滑过渡。
-        //
-        // 【为什么是居中而不是“跟随上一个样本的斜坡”】居中平滑只依赖目标权重在
-        // [i-fade/2, i+fade/2] 内的取值，因此是**位置的函数，与分块无关** —— 同一位置
-        // 无论被哪个块处理都得到同一个增益。旧实现用一个跨样本的状态机，逐块调用时每块
-        // 都从 0 重启，于是每个块首被强行淡入一次（每 6s 一次）。
+        // 2) Centered moving average of the target weight: a 10 ms smooth transition. Centered
+        //    smoothing is a function of position only (independent of chunking); a cross-sample
+        //    state machine would restart at 0 in every chunk and fade in every 6 s.
         crate::seam::smooth_binary_gate_with_prefix(target, fade_samples, prefix);
 
         for si in 0..n {
@@ -371,8 +332,8 @@ fn cleanup_f0_inplace(f0: &mut [f64], frame_period_ms: f64, f0_floor: f64, f0_ce
         }
     }
 
-    // 2) 填掉浊音区里的短洞：分析/合成在 f0 抖成 0 的那几帧上会"咕噜"。
-    //    阈值与音高线共用 `f0_gap_ms()`（默认 15 ms，0 = 关闭），见那里的说明。
+    // 2) Fill short holes in voiced regions (analysis/synthesis gurgles on frames where f0
+    //    jitters to 0). The threshold is shared with the pitch line via `f0_gap_ms()`.
     let gap_ms = f0_gap_ms();
     if gap_ms <= 0.0 {
         return;
@@ -414,38 +375,32 @@ fn cleanup_f0_inplace(f0: &mut [f64], frame_period_ms: f64, f0_floor: f64, f0_ce
     }
 }
 
-/// 从一段**单声道** PCM 估计 F0（Hz；`0.0` 是该帧没有可靠音高）。
-///
-/// 【为什么需要这个入口】FCPE 是插件/App 的首选音高检测器，但它要 ONNX 运行时。
-/// CLAP 外壳刻意不链接推理内核（见 `docs/host-extension-boundary.md`），于是
-/// `fcpe_onnx::is_available()` 在那里恒为假 —— 参数编辑器就**没有原线可画**。
-/// WORLD 是静态链接的（`is_available()` 恒真），质量足够画出可编辑的基线，
-/// 因此把它包成一个与检测器无关的入口：谁有 PCM，谁就能拿到一条真实音高线。
-///
-/// 【帧网格】`frame_period_ms` 与参数编辑器一致（默认 5 ms）。返回长度由 WORLD
-/// 决定（`GetSamplesForHarvest`），调用方按时间轴裁剪/重采样。
+/// Estimates F0 (Hz; `0.0` = no reliable pitch on the frame) from a mono PCM segment. A
+/// detector-independent entry for hosts without the ONNX runtime (the CLAP shell, see
+/// `docs/host-extension-boundary.md`). `frame_period_ms` matches the parameter editor (default
+/// 5 ms); the returned length is decided by WORLD (`GetSamplesForHarvest`), so callers crop or
+/// resample to the timeline.
 pub fn estimate_f0_hz(samples: &[f32], sample_rate: u32, frame_period_ms: f64) -> Vec<f32> {
     if samples.is_empty() || sample_rate == 0 || !frame_period_ms.is_finite() {
         return Vec::new();
     }
-    // WORLD 的 C 接口只吃 f64 单声道。
+    // The WORLD C interface takes mono f64 only.
     let mono: Vec<f64> = samples.iter().map(|sample| f64::from(*sample)).collect();
     let fs = i32::try_from(sample_rate).unwrap_or(0);
     if fs <= 0 {
         return Vec::new();
     }
-    // 人声范围；超出这个范围的"音高"在本产品的用途里只会是噪声。
+    // Vocal range; pitches outside it are noise for this product.
     let floor = 65.0;
     let ceil = 1200.0;
-    // 【为什么固定用 DIO + StoneMask，而不是跟随 `HIFISHIFTER_WORLD_F0`】本仓库静态
-    // 链接的 WORLD 里 `Harvest` 会返回**全零**（同一份 PCM 用 DIO 能正确给出 220 Hz，
-    // 见同文件用例）。音高线"全零"在界面上等于"没有原线"，所以这里只走实测可用的那条。
+    // Always DIO + StoneMask, not `HIFISHIFTER_WORLD_F0`: `Harvest` returns all zeros in the
+    // statically linked WORLD (an all-zero line means "no original line" in the UI).
     let Ok((_positions, mut f0)) =
         compute_f0_with_positions_dio_stonemask(&mono, fs, frame_period_ms, floor, ceil)
     else {
         return Vec::new();
     };
-    // 与声码器同一条清理：填掉短洞、把越界值归零（否则一条纯正弦会留下零星空洞）。
+    // Same cleanup as the vocoder: fill short holes, zero out-of-range values.
     cleanup_f0_inplace(&mut f0, frame_period_ms, floor, ceil);
     f0.into_iter().map(|hz| hz as f32).collect()
 }
@@ -620,11 +575,8 @@ fn vocode_one(
 
     cleanup_f0_inplace(&mut f0, fp, f0_floor, f0_ceil);
 
-    // 【为什么"没有有声音高"要换估计器再试一次】两条估计器在本仓库的静态链接构建里
-    // 并不同等可靠（见 `world_f0_method` 的说明）。一个返回全 0 的估计器会让下面
-    // 的 `f0.iter().all(|hz| hz <= 0.0)` 命中"无声音 → 直通"分支：用户把音高线
-    // 画满，听到的仍是原声，而且没有任何报错。换另一个再试一次，成本是一次估计，
-    // 收益是"曲线真的生效"。
+    // If there is no voiced pitch, retry with the other estimator: an all-zero estimator would
+    // hit the passthrough branch below with no error (see `world_f0_method`).
     if f0.iter().all(|hz| *hz <= 0.0) {
         let alternative = match world_f0_method() {
             WorldF0Method::Harvest => WorldF0Method::Dio,
@@ -669,20 +621,10 @@ fn vocode_one(
     )
 }
 
-/// 用给定的一对（时间戳, 估计器 f0）完成 CHEAPTRIK / D4C / Synthesis 合成。
-///
-/// 【为什么要拆出来】`vocode_one` 现在有两条"先估 F0、再合成"的路径（首选估计器
-/// 与重试估计器）。把合成留在一处，两条路才保证产出**同一套**后处理。
-///
-/// # 三件事，三个来源
-///
-/// 1. **包络与非周期性**（CheapTrick / D4C）用**估计器的 f0**：它描述的是"这段波形
-///    的周期结构"，决定谱平滑的宽度。估计器漏掉的帧用音高线的值补 —— 音高线说
-///    这一帧有声，就不该按"无周期"去分析（那会把谱窗开到最宽，齿音化的正是这一帧）。
-/// 2. **激励音高**（Synthesis）用**音高线的目标值**：音高线说这一帧是什么音，输出
-///    就是什么音。这一条让输出的绝对音准只由工程数据决定，与估计器的偏差无关 ——
-///    与 HiFiGAN（`midi_to_hz(midi_fn(t))`）和导出侧（PIT 包络写绝对值）同一口径。
-/// 3. **干 / 湿**用**音高线有没有值**：见 `hand_back_unpitched_frames`。
+/// Completes CHEAPTRICK / D4C / Synthesis with the given (timestamps, estimator f0) pair. Three
+/// things, three sources: envelope/aperiodicity use the estimator f0 (gaps filled from the pitch
+/// line), the excitation uses the pitch line's target, dry/wet uses whether the pitch line has a
+/// value (see `hand_back_unpitched_frames` and the docs page).
 fn vocode_with_f0(
     x_f64: &[f64],
     fs: i32,
@@ -696,7 +638,7 @@ fn vocode_with_f0(
 ) -> Result<Vec<f64>, String> {
     cleanup_f0_inplace(&mut f0, fp, f0_floor, f0_ceil);
     if f0.is_empty() {
-        // 连帧网格都没有；passthrough。
+        // No frame grid at all; passthrough.
         return Ok(x_f64.to_vec());
     }
     let f0_len_i32: i32 = f0
@@ -704,7 +646,8 @@ fn vocode_with_f0(
         .try_into()
         .map_err(|_| "WORLD: f0 too long".to_string())?;
 
-    // ① 逐帧收集移调指令（唯一事实源：工程里的音高线），并把音高线上的短洞补上。
+    // 1) Collect per-frame shift instructions (single source: the project pitch line) and fill
+    //    short holes.
     let mut frames: Vec<PitchFrame> = temporal_positions
         .iter()
         .map(|t| frame_at_time(abs_time_start_sec + t))
@@ -712,12 +655,12 @@ fn vocode_with_f0(
     close_pitch_gaps(&mut frames, fp);
     let pitched: Vec<bool> = frames.iter().map(PitchFrame::is_pitched).collect();
     if !pitched.iter().any(|&p| p) {
-        // 整段没有音高 ⇒ 这一段本来就不该被移调。原样返回：既不花一次
-        // CheapTrick/D4C/Synthesis，也不会把齿音交给 WORLD 重合成一遍。
+        // No pitch in the whole segment => nothing to shift. Return as is (no CheapTrick/D4C/
+        // Synthesis, and sibilants are not resynthesized by WORLD).
         return Ok(x_f64.to_vec());
     }
 
-    // ② 包络分析用的 f0：估计器优先（音色与今天逐帧相同），漏掉的帧用音高线补。
+    // 2) f0 for envelope analysis: estimator first, missed frames filled from the pitch line.
     let analysis_f0: Vec<f64> = f0
         .iter()
         .zip(&frames)
@@ -731,8 +674,8 @@ fn vocode_with_f0(
         })
         .collect();
 
-    // ③ 合成激励：目标音高的**绝对值**。超过 Nyquist 的值会让 Synthesis 生成
-    //    不存在的谐波，按采样率夹一刀（下界只防 0，上界留 10% 余量）。
+    // 3) Synthesis excitation: the absolute target pitch. Values above Nyquist would create
+    //    nonexistent harmonics, so clamp by sample rate (lower bound only guards 0, 10% headroom).
     let nyquist = 0.45 * f64::from(fs.max(1));
     let synthesis_f0: Vec<f64> = frames
         .iter()
@@ -832,7 +775,7 @@ fn vocode_with_f0(
         );
     }
 
-    // ④ 干 / 湿：音高线上没有值的帧原样混回（辅音、气声、静音都是原声）。
+    // 4) Dry/wet: frames without a pitch-line value are mixed back unchanged.
     let mut out = y;
     if crate::log_policy::probes_enabled() {
         let pitched_n = pitched.iter().filter(|&&b| b).count();
@@ -848,22 +791,15 @@ fn vocode_with_f0(
     Ok(out)
 }
 
-/// 单块最大时长（秒）的默认值。可用 `HIFISHIFTER_WORLD_CHUNK_SEC` 覆盖。
+/// Default maximum chunk duration (seconds); override with `HIFISHIFTER_WORLD_CHUNK_SEC`.
 const WORLD_CHUNK_SEC_DEFAULT: f64 = 6.0;
 
-/// 相邻块的重叠时长（秒）默认值 —— 交叉淡化区的长度。
-/// 可用 `HIFISHIFTER_WORLD_OVERLAP_SEC` 覆盖。
+/// Default overlap (seconds) of adjacent chunks, i.e. the crossfade length; override with
+/// `HIFISHIFTER_WORLD_OVERLAP_SEC`.
 const WORLD_OVERLAP_SEC_DEFAULT: f64 = 0.10;
 
-/// 整段一次性求出的输入归一化系数 `(mean, scale)`。
-///
-/// # 为什么必须是全局的
-/// 旧实现**逐块**去均值并按**本块峰值**归一。于是相邻块落在不同的直流基准
-/// 与不同的增益上：块边界就是一个 DC 台阶 + 幅度台阶，每块一次（6s）。
-/// 而 `mean` **减掉后从不加回**，所以那个台阶是实打实的直流跳变。
-///
-/// WORLD 的分析（CheapTrick / D4C）本就对直流不敏感，去均值只是数值预处理；
-/// 把它做成全局常量即可彻底消除块间台阶，且不改变任何单块内部的处理语义。
+/// Input normalization coefficients `(mean, scale)` computed once for the whole segment. Global
+/// (not per chunk) so chunk boundaries have no DC / gain step (see the docs page).
 fn world_input_normalization(mono_pcm: &[f32]) -> (f64, f64) {
     if mono_pcm.is_empty() {
         return (0.0, 1.0);
@@ -892,30 +828,16 @@ fn world_input_normalization(mono_pcm: &[f32]) -> (f64, f64) {
     (mean, scale)
 }
 
-/// WORLD 声码器移调，分块以限制峰值内存。
+/// WORLD vocoder pitch shift, chunked to bound peak memory. `start_sec` is the absolute
+/// timeline time of `mono_pcm[0]`.
 ///
-/// `start_sec` 是 `mono_pcm[0]` 对应的绝对时间线时间。
+/// `frame_at_time` is the only entry of shift instructions: given an absolute time it returns
+/// the frame's source and target pitch (see [`PitchFrame`]); do not pass a semitone count.
 ///
-/// `frame_at_time` 是**移调指令的唯一入口**：给定绝对时间，返回该帧的源音高与目标
-/// 音高（见 [`PitchFrame`]）。声码器与音高有关的三件事全部由它决定 —— 包络按哪个
-/// 周期分析、激励合成到哪个音、哪些帧原样通过。**不要再把"移多少"作为半音数传进来**：
-/// 那样它还得再乘到某个绝对 F0 上，而能提供那个绝对值的东西（WORLD 自己的估计器）
-/// 恰恰是这里要绕开的。
-///
-/// # 接缝处理（本函数的核心约束）
-/// 每块的分析窗口向外扩 `overlap_len`（**分析需要上下文**），但只把**核心区**
-/// 的合成结果按 [`crate::seam`] 的等功率窗**叠加**进输出，最后按权重和归一。
-/// 相邻块的核心区因此重叠 `overlap_len` 并被交叉淡化，接缝落在淡化区中部。
-///
-/// 【为什么不用流式合成器】旧实现把每块的**含 pad 输入**整段推给一个逐块推进的
-/// 流式合成器（该路径已删除，见文件头 FFI 声明处的说明），而相邻块的 pad 窗口
-/// **互相重叠**（共 2×overlap）——
-/// 合成器收到的时间轴因此**倒退**，其内部相位/时间状态被污染，
-/// `pull_samples()` 返回的样本与"本块的时间位置"不再对应，输出在接缝处错位。
-/// 再叠加"回退时整机重建"（等于每块一次冷启动），该路径实际从未提供它宣称的
-/// 相位连续性。现在改为每块独立调用批量 `Synthesis`：它对每次调用固定重置随机
-/// 种子（`matlabfunctions.cpp::randn_reseed`），因此**确定性、可缓存、可复现**；
-/// 块间残余的相位与噪声差异交给交叉淡化处理。
+/// Seams: each chunk's analysis window extends by `overlap_len` (analysis needs context), but
+/// only the core region is overlap-added into the output with the equal-power windows of
+/// [`crate::seam`] and normalized by the weight sum. Each chunk calls batch `Synthesis`
+/// independently (deterministic, cacheable); see the docs page for why not a streaming synth.
 pub fn vocode_pitch_shift_chunked<F>(
     mono_pcm: &[f32],
     sample_rate: u32,
@@ -943,18 +865,18 @@ where
         .max(0.0);
 
     let chunk_len = (chunk_sec * (sample_rate as f64)).round().max(1.0) as usize;
-    // 重叠必须**严格小于**块长：否则 `step` 归零 → 死循环。
+    // Overlap must be strictly smaller than the chunk length (else `step` is 0 -> infinite loop).
     let overlap_len =
         ((overlap_sec * (sample_rate as f64)).round().max(0.0) as usize).min(chunk_len - 1);
     let step = (chunk_len - overlap_len).max(1);
 
-    // 全局归一化：整段只算一次（见 `world_input_normalization`）。
+    // Global normalization: computed once for the whole segment (see `world_input_normalization`).
     let (mean, scale) = world_input_normalization(mono_pcm);
 
     let mut out = vec![0.0f32; total_frames];
     let mut wsum = vec![0.0f32; total_frames];
 
-    // 循环外复用缓冲：长素材的块数很多，逐块重新分配会明显拖慢。
+    // Reuse buffers outside the loop: long material has many chunks.
     let mut win: Vec<f32> = Vec::with_capacity(chunk_len);
     let mut x_f64: Vec<f64> = Vec::with_capacity(chunk_len + overlap_len * 2);
     let mut seg_f32: Vec<f32> = Vec::with_capacity(chunk_len);
@@ -986,7 +908,7 @@ where
             return Err("WORLD: chunk output length mismatch".to_string());
         }
 
-        // 只取核心区：分析用了 pad，但输出只认 [chunk_start, chunk_end)。
+        // Core region only: analysis used the pad, but the output takes [chunk_start, chunk_end).
         let central_start = chunk_start - pad_start;
         let core_len = chunk_end - chunk_start;
 
@@ -1012,8 +934,8 @@ where
         );
         crate::seam::overlap_add(&mut out, &mut wsum, chunk_start, &seg_f32, &win);
 
-        // 上报 clip 内渲染进度（WORLD 按块粒度）。仅当本轮渲染 pass 注册了
-        // 进度回调时生效（导出路径无回调，开销只有一次存在性检查）。
+        // Report in-clip render progress (per chunk), only when this pass registered a progress
+        // callback (the export path has none; cost is one existence check).
         crate::renderer::progress::report_unit_progress_current(
             chunk_end as f64 / total_frames.max(1) as f64,
         );
@@ -1024,8 +946,8 @@ where
         chunk_start += step;
     }
 
-    // 按权重和归一。核心区的并集覆盖整段且无空洞（`step < chunk_len`），
-    // 因此除首尾无配对处外 `wsum ≈ 1`；归一化同时兜住浮点误差。
+    // Normalize by the weight sum. The core regions cover the whole segment without gaps
+    // (`step < chunk_len`), so `wsum ~ 1` except at the ends; this also absorbs float error.
     crate::seam::normalize_by_wsum(&mut out, &wsum);
     Ok(out)
 }

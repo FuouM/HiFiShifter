@@ -1,10 +1,6 @@
-//! 参数块的唯一模型：Take 源域身份 + Track 用户覆盖层 + 派生投影视图。
+//! The single param-block model: Take source identity + Track user overlay + derived view.
 //!
-//! 职责：本模块是 App、ARA、VST Capture 共用的唯一参数块实现。
-//! 关系：曲线仍由 `editor::param_authority` 以 root 工程帧为权威；本模块只负责
-//! 离散分段的身份、编辑与显示投影。
-//! 维护约束：`ParamBlockView` 永远不是权威；保存工程前必须清空。任何旧版
-//! 绝对帧块模型、merge/interval 记录都不得在这里复活。
+//! Design notes: docs/backend/hifishifter-kernel/param_blocks/mod.md
 
 pub mod base;
 pub mod compose;
@@ -25,7 +21,7 @@ pub use validate::{validate_edit_set, validate_view};
 
 use serde::{Deserialize, Serialize};
 
-/// 参数曲线补丁：与块布局在同一事务提交。
+/// Parameter curve patch, committed in the same transaction as the block layout.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ParamBlockCurvePatch {
@@ -34,27 +30,17 @@ pub struct ParamBlockCurvePatch {
     pub values: Vec<f32>,
 }
 
-/// 素材身份摘要：一段分析结果属于**哪个源**。
+/// Source digest: which source an analysis result belongs to (window-independent).
 ///
-/// 【为什么住在 param_blocks】块的唯一身份是"哪个 Take 的哪一段源区间"
-/// （`TakeKey` / `TakeSpan`）。音节分析同样是**源域**派生物，判断它是否仍然
-/// 属于当前 Take 需要同一套身份判据 —— 命令层（分析落库）与历史恢复（撤销时
-/// 搬运分析）共用这一份，才不会各自漂移。
-///
-/// 【为什么不含源窗口】Slip / Trim 只改窗口，不换素材，分析结果依然有效；
-/// 只有路径 / 指纹 / 大小 / 时长 / 采样率 / 帧周期变了才算换了源。
+/// Details: see `source_digest` in the design notes page.
 pub fn source_digest(clip: &crate::state::Clip, frame_period_ms: f64) -> String {
     let mut hasher = blake3::Hasher::new();
-    // 【版本号为什么升到 v2】摘要的**组成**变了（从"视图相关的路径 + 文件元数据"改成
-    // "视图无关的内容身份"）。不升版本就会拿旧口径写下的摘要去比新口径算出的摘要，
-    // 结论永远是"换了源" —— 每次加载都白重算一遍音节分析。
+    // The digest composition changed (v2); the version tag must change with it.
     hasher.update(b"take_syllable_v2_content_identity");
-    // 【身份只有一份】见 [`crate::state::ClipContentIdentity`]：音节分析是**源域**派生物，
-    // 判断它是否仍属于当前 Take 必须用与内容键同一份身份 —— 否则同一条 clip 在
-    // "有没有被物化过"两种形态下会得出两个摘要（现场：每次重载都重跑一遍 GAME）。
+    // Use the same content identity as the content key (`crate::state::ClipContentIdentity`).
     if let Some(identity) = clip.resolved_content_identity() {
         hasher.update(identity.token().as_bytes());
-        // 【代次从注册表读】见 `pitch_clip::content_generation`：它是唯一权威。
+        // Generation comes from the registry: `pitch_clip::content_generation`.
         hasher.update(&crate::pitch_clip::content_generation(identity.token()).to_le_bytes());
     } else {
         hasher.update(clip.source_path.as_deref().unwrap_or("").as_bytes());
@@ -121,10 +107,7 @@ pub fn apply_curve_patches(
     Ok(candidate.0.into_inner().unwrap())
 }
 
-/// 判断两份时间线是否只在参数块编辑/视图上不同。
-///
-/// 【用途】纯块边界编辑不触发音频重渲染：音频指纹比较时把编辑集与派生视图
-/// 一起剥掉；两者都不参与声音。
+/// Whether two timelines differ only in param-block edits/views (no audio re-render needed).
 pub fn timeline_equal_except_blocks(
     left: &crate::state::TimelineState,
     right: &crate::state::TimelineState,

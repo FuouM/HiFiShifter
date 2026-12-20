@@ -1,4 +1,4 @@
-//! 投影 golden fixture：Rust 与前端预览端口必须逐项相等。
+//! Projection golden fixture: the Rust and frontend preview ports must be equal item by item.
 use hifishifter_kernel::param_blocks::projection::{project_span, ClipProjection};
 use hifishifter_kernel::param_blocks::{BlockLabel, TakeSpan};
 use hifishifter_kernel::state::Clip;

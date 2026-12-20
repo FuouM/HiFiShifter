@@ -3,10 +3,11 @@ use crate::formant_morph::lpc::poles_to_coeffs;
 
 const SR: f32 = 12_000.0;
 
-/// 用已知极点构造 LPC 系数（分析约定 a[0]=1：z 多项式升幂去尾反序）。
+/// Builds LPC coefficients from known poles (analysis convention a[0]=1: ascending z
+/// polynomial, drop the leading term, reverse).
 ///
-/// 注意：A(z) = Π(1 − p_k·z⁻¹) = z⁻ⁿ·P(z)，因此 a_k = c_{n−k}，
-/// **不能**再做任何归一化（会改变根的位置）。
+/// A(z) = Π(1 − p_k·z⁻¹) = z⁻ⁿ·P(z), so a_k = c_{n−k}; do not normalize further (it would
+/// move the roots).
 fn coeffs_from(pairs: &[Pole]) -> Vec<f32> {
     let mono = poles_to_coeffs(pairs, &[], SR);
     mono[..mono.len() - 1].iter().rev().copied().collect()
@@ -29,9 +30,9 @@ fn fp(pairs: Vec<Pole>) -> FramePoles {
 
 #[test]
 fn select_picks_expected_formants() {
-    // 低频宽极点（模拟 F0 区，带宽超标被剔除）+ 三元音极点
+    // Wide low-frequency pole (F0 region; rejected for bandwidth) + three vowel poles.
     let pairs = vec![
-        pole(300.0, 700.0),  // 带宽超标 → 剔除
+        pole(300.0, 700.0),  // bandwidth too wide → rejected
         pole(800.0, 80.0),   // → F1
         pole(1_200.0, 80.0), // → F2
         pole(2_600.0, 200.0),
@@ -52,7 +53,7 @@ fn select_picks_expected_formants() {
 
 #[test]
 fn select_rejects_harmonic_like_poles() {
-    // F1 区间内唯一候选带宽 900 Hz（超出 500 上限）→ F1 无合格候选 → None
+    // The only F1-range candidate has 900 Hz bandwidth (over the 500 limit) → no F1 → None.
     let pairs = vec![pole(400.0, 900.0), pole(1_500.0, 80.0)];
     let coeffs = coeffs_from(&pairs);
     assert!(
@@ -63,14 +64,14 @@ fn select_rejects_harmonic_like_poles() {
 
 #[test]
 fn select_requires_f2_above_f1_plus_gap() {
-    // F1=700、F2 候选=850：间距 150 < 200 → F2 被拒 → None
+    // F1=700, F2 candidate=850: gap 150 < 200 → F2 rejected → None.
     let pairs = vec![pole(700.0, 80.0), pole(850.0, 80.0)];
     let coeffs = coeffs_from(&pairs);
     assert!(
         select_f1_f2(&fp(pairs), &coeffs, SR, 0.1).is_none(),
         "F2−F1 不足最小间距必须拒绝"
     );
-    // 同样极点但 F2 合规（1500）：应选出 700/1500
+    // Same poles but a valid F2 (1500): 700/1500 should be selected.
     let pairs2 = vec![pole(700.0, 80.0), pole(1_500.0, 80.0)];
     let coeffs2 = coeffs_from(&pairs2);
     let cand = select_f1_f2(&fp(pairs2), &coeffs2, SR, 0.1).expect("合规组合应选出");
@@ -92,11 +93,11 @@ fn extract_bridges_unvoiced_frames() {
     assert_eq!(tracks.len(), 4);
     assert!((tracks[0].f1_hz - 800.0).abs() < 1e-3);
     assert!((tracks[0].voiced - 1.0).abs() < 1e-6);
-    // 桥接：沿用最近有效值，voiced=0
+    // Bridged: reuses the nearest valid value, voiced=0.
     assert!((tracks[1].f1_hz - 800.0).abs() < 1e-3);
     assert!((tracks[1].voiced - 0.0).abs() < 1e-6);
     assert!((tracks[3].voiced - 1.0).abs() < 1e-6);
-    // 开头未检出：用首个有效值回填
+    // Leading gap: back-filled with the first valid value.
     let cands2 = vec![None, mk(800.0, 1_200.0)];
     let tracks2 = extract_tracks(&cands2);
     assert!((tracks2[0].f1_hz - 800.0).abs() < 1e-3);
@@ -125,7 +126,7 @@ fn smooth_kills_octave_jump() {
 
 #[test]
 fn smooth_limits_continuous_drift() {
-    // 每帧 +20%（超限）的连续漂移：限速后每帧增量 ≤ 15%
+    // Continuous drift of +20% per frame (over the limit): after limiting, each step ≤ 15%.
     let mut tracks: Vec<TrackPoint> = (0..8)
         .map(|i| TrackPoint {
             f1_hz: 500.0 * 1.2_f32.powi(i),

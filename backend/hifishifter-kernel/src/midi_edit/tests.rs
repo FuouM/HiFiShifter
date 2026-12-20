@@ -24,7 +24,7 @@ fn patch(ops: Vec<MidiEditOp>) -> MidiEditPatch {
     }
 }
 
-// ── 种类字段 ──
+// ── kind field ──
 
 #[test]
 fn patch_step_round_trips_through_json() {
@@ -35,14 +35,14 @@ fn patch_step_round_trips_through_json() {
 
 #[test]
 fn a_patch_without_step_still_deserializes() {
-    // 老前端 / 内核测试不带这个字段 —— 必须仍然能解析，否则这是一次破坏性变更。
+    // Old frontends / kernel tests omit this field; it must still parse (else a breaking change).
     let patch: MidiEditPatch = serde_json::from_str(r#"{"expectedHash":"","ops":[]}"#).unwrap();
     assert_eq!(patch.step, None);
 }
 
 #[test]
 fn a_patch_without_step_serializes_without_the_field() {
-    // 省略而不是 `null`：让"未标注"的 patch 与加字段之前逐字节相同。
+    // Omitted rather than `null`: an unlabelled patch stays byte-identical to before the field.
     let json = serde_json::to_string(&patch(Vec::new())).unwrap();
     assert!(!json.contains("step"), "{json}");
 }
@@ -62,13 +62,13 @@ fn every_step_maps_to_its_own_history_key() {
     keys.sort_unstable();
     keys.dedup();
     assert_eq!(keys.len(), total, "两个种类共用了同一个历史 key");
-    // 与旧的兜底 key 区分开：`edit_midi` 只属于历史记录里已有的步骤。
+    // Distinct from the old fallback key: `edit_midi` belongs only to steps already in history.
     assert!(!keys.contains(&"edit_midi"));
 }
 
 #[test]
 fn unknown_step_names_are_rejected() {
-    // 拼错种类名必须响亮地失败，而不是静默当成 Notes。
+    // A misspelled kind must fail loudly, not silently become Notes.
     let parsed: Result<MidiEditPatch, _> =
         serde_json::from_str(r#"{"expectedHash":"","ops":[],"step":"qantize"}"#);
     assert!(parsed.is_err());
@@ -149,11 +149,10 @@ fn out_of_range_index_is_rejected_without_mutation() {
     assert!(error.contains("out of range"));
 }
 
-/// 内容长度 = max(显式内容长度, 内容末端)：收短到内容末端之下会被抬回来。
-///
-/// 【为什么不允许更短】更短的内容长度 = 更短的循环周期。一个 3 秒的音符落在
-/// 1 秒的循环里，就永远只能听到第一秒，剩下的两秒在画布上却还在 ——
-/// 「看不见的截断」比「不能收得更短」糟糕得多。
+/// Content length = max(explicit length, content end): shortening below the content end is
+/// lifted back. A shorter length means a shorter loop period, so a 3 s note in a 1 s loop
+/// would be audible for 1 s only while still shown on the canvas; an invisible truncation
+/// is worse than refusing to shorten.
 #[test]
 fn set_length_below_the_content_end_is_raised_to_the_content_end() {
     let base = data(vec![note(0.0, 3.0, 60.0)]);
@@ -165,7 +164,7 @@ fn set_length_below_the_content_end_is_raised_to_the_content_end() {
     assert_eq!(next.length_sec, 3.0);
 }
 
-/// 内容长度可以比内容更长（尾部静音 / 循环留白），而且这是唯一能变长的路径。
+/// Content length may exceed the content (trailing silence / loop padding); the only path to grow.
 #[test]
 fn set_length_above_the_content_end_is_kept() {
     let base = data(vec![note(0.0, 3.0, 60.0)]);
@@ -178,7 +177,7 @@ fn set_length_above_the_content_end_is_kept() {
     assert_eq!(next.notes.len(), 1);
 }
 
-/// 写入一个更远的音符会把内容长度一起抬起来（同一次 patch，无需第二次调用）。
+/// Writing a farther note also raises the content length (same patch, no second call).
 #[test]
 fn inserting_a_far_note_raises_the_length() {
     let base = data(vec![note(0.0, 1.0, 60.0)]);

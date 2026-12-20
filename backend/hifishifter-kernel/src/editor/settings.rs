@@ -1,29 +1,29 @@
-//! 原UI部分配置补丁合并；插件与独立app都不能因单项保存重置其余设置。
+//! Partial UI-config patch merging; neither plugin nor standalone app may reset other settings
+//! when a single item is saved.
 
-/// 需要做**深度合并**（逐个嵌套子键覆盖）的顶层键。
-///
-/// 【为什么是公开常量】独立 App 的 `commands/ui_settings.rs` 有**第二份**同内容的
-/// 清单（它不经过本模块的 `merge`）。两份清单没有编译保护，只能靠
-/// `ui_settings.rs` 里的一条测试断言两者相等 —— 因此这里必须可被它读到。
+/// Top-level keys that need a deep merge (nested sub-keys overwritten one by one). Public
+/// because the standalone app's `commands/ui_settings.rs` holds a second copy of this list, and
+/// only a test there asserts the two are equal.
 pub const DEEP_MERGE_KEYS: &[&str] = &[
     "timelineSnap",
     "renderCache",
     "channelImportPolicy",
     "notebook",
     "dock",
-    // ARA 形态的布局与 App 的 `dock` 同形同语义，因此同样需要子键合并 ——
-    // 漏登记这一项，用户在插件里改一个行为开关就会把整份布局抹掉。
+    // The ARA layout has the same shape and meaning as the app's `dock`, so it needs sub-key
+    // merging too; if missed, changing one behavior switch in the plugin wipes the whole layout.
     "dockPlugin",
-    // 移动形态的布局。漏登记这一项，移动端用户改一个行为开关就会把整份布局抹掉 ——
-    // 而移动端恰恰是最不可能"重新摆一遍"的形态（没有拖拽停靠）。
+    // Mobile layout. If missed, one behavior switch wipes the whole layout, and mobile users
+    // (no drag docking) are the least able to re-arrange it.
     "dockMobile",
-    // 插件形态的音乐上下文（音阶）。同样是对象，部分保存不得抹掉兄弟子键。
+    // Plugin music context (scale): also an object; a partial save must not wipe sibling keys.
     "pluginMusicalContext",
     "search",
     "penInput",
 ];
 
-/// 保留原app的一层深合并语义；不触碰设备、文件路径或进程全局模型配置。
+/// Keeps the original app's one-level deep-merge semantics; touches no device, file path or
+/// process-global model config.
 pub fn merge(mut base: serde_json::Value, patch: &serde_json::Value) -> serde_json::Value {
     const DEEP: &[&str] = DEEP_MERGE_KEYS;
     if let (serde_json::Value::Object(base), serde_json::Value::Object(patch)) = (&mut base, patch)

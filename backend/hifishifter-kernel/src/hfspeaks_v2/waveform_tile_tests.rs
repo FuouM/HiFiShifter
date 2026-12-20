@@ -48,7 +48,7 @@ fn waveform_peak_cache_tracks_weights_and_clear() {
 fn mipmap_data_channel_slices_and_envelope() {
     let data = MipmapData {
         channels: 2,
-        // channel-major：[ch0 p0, ch0 p1, ch1 p0, ch1 p1]
+        // channel-major: [ch0 p0, ch0 p1, ch1 p0, ch1 p1]
         min: vec![-1.0, -0.5, -0.2, 0.0],
         max: vec![1.0, 0.5, 0.2, 0.1],
     };
@@ -69,8 +69,8 @@ fn calculator_accumulates_per_channel() {
             buffers[0].push(min, max);
         }
     };
-    // 2 帧一波（div=16 太大不会输出，改为直接验证 flush 输出）。
-    // 左声道递减、右声道递增，验证两声道极值互不串扰。
+    // 2 frames per wave (div=16 is too large to emit, so check the flush output directly).
+    // Left decreases, right increases: checks the channel extremes do not bleed together.
     for f in 0..3u32 {
         let l = 0.5 - f as f32 * 0.1;
         let r = -0.5 + f as f32 * 0.1;
@@ -80,7 +80,7 @@ fn calculator_accumulates_per_channel() {
     let data = buffers.pop().unwrap().into_mipmap_data();
     assert_eq!(data.channels, 2);
     assert_eq!(data.len(), 1);
-    // L: 0.5, 0.4, 0.3 → min 0.3 / max 0.5；R: -0.5, -0.4, -0.3 → min -0.5 / max -0.3。
+    // L: 0.5, 0.4, 0.3 → min 0.3 / max 0.5; R: -0.5, -0.4, -0.3 → min -0.5 / max -0.3.
     assert_eq!(data.channel_min(0), &[0.3][..]);
     assert_eq!(data.channel_max(0), &[0.5][..]);
     assert_eq!(data.channel_min(1), &[-0.5][..]);
@@ -89,9 +89,9 @@ fn calculator_accumulates_per_channel() {
 
 #[test]
 fn hsp_roundtrip_preserves_per_channel_peaks() {
-    // 回归：v2 时代写入端只写一组跨声道极值，但读取端按 channels 倍增
-    // 读取 —— 立体声文件的磁盘缓存永远读不回来。v3 起逐声道写入后
-    // save → load 必须无损往返。
+    // Regression: in v2 the writer wrote one cross-channel extreme set while the reader read
+    // `channels` times as much, so a stereo file's disk cache could never be read back. Since
+    // v3 writes per channel, save → load must round-trip losslessly.
     let tmp = std::env::temp_dir().join(format!("hfs_stereo_test_{}.hsp", std::process::id()));
     let mut file = HfsPeakFile::new(2, 44100, 4, 100, 200);
     file.add_mipmap(
@@ -107,9 +107,8 @@ fn hsp_roundtrip_preserves_per_channel_peaks() {
     let loaded = HfsPeakFile::load(&tmp).expect("load hsp");
     let _ = std::fs::remove_file(&tmp);
 
-    // `header` 是 `#[repr(packed)]`：必须先把字段按值拷出再比较，
-    // 直接 `assert_eq!(loaded.header.channels, ..)` 会创建未对齐引用
-    // （E0793，UB）。
+    // `header` is `#[repr(packed)]`: copy fields out by value before comparing; a direct
+    // `assert_eq!(loaded.header.channels, ..)` creates an unaligned reference (E0793, UB).
     let channels = loaded.header.channels;
     assert_eq!(channels, 2);
     assert_eq!(loaded.mipmap_data[0].channels, 2);
@@ -164,7 +163,7 @@ fn wfpk_v2_layout_carries_channels_and_per_channel_blocks() {
 
 #[test]
 fn compute_mipmap_peaks_wav_is_per_channel() {
-    // 写一个 2 声道 wav：L = 递减、R = 递增，验证逐声道峰值互不串扰。
+    // Write a 2-channel wav: L decreasing, R increasing; checks per-channel peaks do not mix.
     let path = std::env::temp_dir().join(format!("hfs_ch_test_{}.wav", std::process::id()));
     {
         let spec = hound::WavSpec {
@@ -177,7 +176,7 @@ fn compute_mipmap_peaks_wav_is_per_channel() {
         for f in 0..512i16 {
             let l = 8000 - (f % 256) * 30;
             let r = -8000 + (f % 256) * 30;
-            // hound 的 write_sample 按写入顺序交错排列声道。
+            // hound's write_sample interleaves channels in write order.
             writer.write_sample(l).unwrap();
             writer.write_sample(r).unwrap();
         }
@@ -187,13 +186,13 @@ fn compute_mipmap_peaks_wav_is_per_channel() {
     let file = compute_mipmap_peaks(&path).expect("compute peaks");
     let _ = std::fs::remove_file(&path);
 
-    // `header` 是 `#[repr(packed)]`：必须先把字段按值拷出再比较，
-    // 直接 `assert_eq!(file.header.channels, ..)` 会创建未对齐引用（E0793，UB）。
+    // `header` is `#[repr(packed)]`: copy fields out by value before comparing; a direct
+    // `assert_eq!(file.header.channels, ..)` creates an unaligned reference (E0793, UB).
     let channels = file.header.channels;
     assert_eq!(channels, 2);
     let l0 = &file.mipmap_data[0];
     assert_eq!(l0.channels, 2);
-    // L 声道最大值应为正、R 声道最小值应为负。
+    // The L channel max should be positive, the R channel min negative.
     let l_max = l0
         .channel_max(0)
         .iter()

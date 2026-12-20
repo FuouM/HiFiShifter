@@ -1,22 +1,9 @@
-//! 参数编辑器「多选区 → 帧窗口」的共享描述。
+//! Shared description of the parameter editor's "multi-selection to frame window".
 //!
-//! 参数编辑器（钢琴卷帘）的选区是多段的（升序、互不相交）。若干后端命令只有
-//! 「单个连续时间窗」的旧接口（VocalShifter 剪贴板粘贴、MIDI 选区模式导入），
-//! 这里给出统一的多段窗口语义：
-//!
-//! - 偏移基准 = **首段起点**（与旧单窗口一致，导入/粘贴内容整体对齐到那里）；
-//! - 只有落在**任一段内**的帧可写 —— 断层保持原值，绝不填充；
-//! - 无选区约束（ranges 为空）时全部可写，即旧的整体操作行为。
-//!
-//! 前端的对应实现是 `pianoRoll/paramSelection.beatRangesToFrameRanges`（把 beat
-//! 选区换算成帧区间），语义必须保持一致。
-//!
-//! 【为什么在 kernel】它不碰设备、不碰宿主，只把前端传来的选区段规范化成帧窗口；
-//! 而使用它的两条链路（剪贴板粘贴、MIDI 导入）在 App 与 ARA 插件里都要跑。语义
-//! 写两遍的代价是"同一个选区在两边落到不同帧上"。
+//! Design notes: docs/backend/hifishifter-kernel/editor/selection.md
 
-/// 一个目标选区段（帧单位）。字段名经 `rename_all = "camelCase"` 映射到
-/// 前端传入的 `startFrame` / `frameCount`。
+/// One target selection segment (frame units). Field names map through
+/// `rename_all = "camelCase"` to the frontend's `startFrame` / `frameCount`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SelectionFrameRange {
@@ -24,16 +11,17 @@ pub struct SelectionFrameRange {
     pub frame_count: usize,
 }
 
-/// 多选区帧窗口：偏移基准 + 可写区间集合。
+/// Multi-selection frame window: offset base + writable interval set.
 #[derive(Debug, Clone, Default)]
 pub struct ParamSelectionWindow {
     origin: Option<usize>,
-    /// 可写区间 [start, end)，升序、互不相交、相邻已合并。
+    /// Writable intervals [start, end): ascending, disjoint, adjacent ones merged.
     ranges: Vec<(usize, usize)>,
 }
 
 impl ParamSelectionWindow {
-    /// 由多段范围构造；未提供多段时退回旧单窗口参数（等价于一个选区段）。
+    /// Built from multi-segment ranges; without them it uses the legacy single-window parameters
+    /// (equivalent to one selection segment).
     pub fn new(
         selection_ranges: Option<Vec<SelectionFrameRange>>,
         selection_start_frame: Option<usize>,
@@ -44,7 +32,7 @@ impl ParamSelectionWindow {
             Some(list) => {
                 for range in list {
                     let start = range.start_frame;
-                    // frame_count 下钳 1：与前端 `clamp(..., 1, MAX)` 一致
+                    // frame_count clamps to at least 1: same as the frontend `clamp(..., 1, MAX)`
                     let end = start.saturating_add(range.frame_count.max(1));
                     ranges.push((start, end));
                 }
@@ -78,17 +66,17 @@ impl ParamSelectionWindow {
         }
     }
 
-    /// 偏移基准（首段起点）；None = 不参与选区对齐。
+    /// Offset base (start of the first segment); None = does not take part in selection alignment.
     pub fn origin(&self) -> Option<usize> {
         self.origin
     }
 
-    /// 是否存在选区约束。
+    /// Whether selection constraints exist.
     pub fn is_empty(&self) -> bool {
         self.ranges.is_empty()
     }
 
-    /// 该帧是否可写（无选区约束时恒为 true）。
+    /// Whether the frame is writable (always true without selection constraints).
     pub fn allows(&self, idx: usize) -> bool {
         if self.ranges.is_empty() {
             return true;
@@ -98,7 +86,7 @@ impl ParamSelectionWindow {
             .any(|(start, end)| idx >= *start && idx < *end)
     }
 
-    /// 末段末尾（含）之后的第一个帧号（写入上限）。无约束时为 None。
+    /// First frame after the end of the last segment (the write limit); None when unconstrained.
     pub fn end_bound(&self) -> Option<usize> {
         self.ranges.last().map(|(_, end)| *end)
     }
@@ -145,7 +133,7 @@ mod tests {
         assert_eq!(window.origin(), Some(0));
         assert!(window.allows(0));
         assert!(window.allows(99));
-        // 断层：不得写入（粘贴/导入都不允许把两段连起来）
+        // Gap: must not be written (paste/import never join two segments)
         assert!(!window.allows(100));
         assert!(!window.allows(199));
         assert!(window.allows(200));
@@ -159,7 +147,7 @@ mod tests {
         let window =
             ParamSelectionWindow::new(ranges(&[(200, 50), (0, 100), (100, 50)]), None, None);
         assert_eq!(window.origin(), Some(0));
-        // [0,150) 与 [200,250) 各自独立；相邻的 [0,100) + [100,50) 合并
+        // [0,150) and [200,250) stay independent; adjacent [0,100) + [100,50) merge
         assert!(window.allows(149));
         assert!(!window.allows(150));
         assert!(window.allows(249));

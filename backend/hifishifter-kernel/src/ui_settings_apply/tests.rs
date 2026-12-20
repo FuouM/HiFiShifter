@@ -1,10 +1,8 @@
 use super::*;
 
-/// 串行化所有会改写进程级 `applied_key` 的测试（`apply` 与 `record` 都写它）。
-///
-/// 【为什么必须是模块级的】去重记录是**进程级单例**：一个用例把记录改成
-/// `gpu`、另一个用例紧接着断言"同一取值不算变化"时，后者会随机失败。此前只有
-/// 一条用例自带一把局部锁 —— 那把锁保护不了后来者。
+/// Serializes all tests that rewrite the process-wide `applied_key` (`apply` and `record`).
+/// Module-level because the dedup record is a process singleton and a local lock cannot protect
+/// later tests.
 fn applied_key_test_guard() -> std::sync::MutexGuard<'static, ()> {
     static LOCK: Mutex<()> = Mutex::new(());
     LOCK.lock_or_recover()
@@ -19,7 +17,7 @@ fn key(ep: &str, device_key: Option<&'static str>) -> AppliedKey {
     }
 }
 
-/// 首次下发（此前没有任何取值生效）必须报告两项都变了。
+/// The first apply (nothing in effect before) must report both items changed.
 #[test]
 fn the_first_application_reports_everything_as_changed() {
     let changes = changes_between(None, &key("cpu", None));
@@ -32,10 +30,8 @@ fn the_first_application_reports_everything_as_changed() {
     );
 }
 
-/// 取值完全相同 → 什么都不算变。
-///
-/// 【为什么这条最重要】`get_ui_settings` 是读路径且被频繁调用；没有这个去重，
-/// 每次读设置都会重建全部 ONNX 会话（CoreML 上单个模型重编译 0.4~1.2 秒）。
+/// Identical values => nothing changed. Most important: `get_ui_settings` is a frequently
+/// called read path; without this dedup every read would rebuild all ONNX sessions.
 #[test]
 fn identical_values_report_no_change() {
     let previous = key("gpu", Some("4318:9634"));
@@ -45,7 +41,7 @@ fn identical_values_report_no_change() {
     );
 }
 
-/// 只改设备也必须被识别为变化 —— 只比较 EP 会让"换一张显卡"静默失效。
+/// A device-only change must be detected too (comparing only the EP would ignore a GPU switch).
 #[test]
 fn changing_only_the_device_id_counts_as_a_change() {
     let previous = key("gpu", Some("4318:9634"));
@@ -54,15 +50,15 @@ fn changing_only_the_device_id_counts_as_a_change() {
     assert!(!changes.stretch_defaults_changed);
 }
 
-/// EP 字符串大小写/空白不同视为不同取值：下发侧按原样传给 ORT，
-/// 这里做归一化只会掩盖"用户写了个 ORT 不认识的 EP"。
+/// EP strings differing in case/whitespace are different values: they are passed to ORT as is,
+/// and normalizing would hide an EP that ORT does not recognize.
 #[test]
 fn a_different_ep_string_is_a_change() {
     let previous = key("cpu", None);
     assert!(changes_between(Some(&previous), &key("gpu", None)).inference_device_changed);
 }
 
-/// 改拉伸默认值只报告拉伸变化，不该顺带把推理设备也判成变了。
+/// Changing the stretch default reports only the stretch change, not the inference device.
 #[test]
 fn changing_the_stretch_default_does_not_touch_the_inference_device() {
     let previous = key("gpu", None);
@@ -74,10 +70,8 @@ fn changing_the_stretch_default_does_not_touch_the_inference_device() {
     assert!(!changes.inference_device_changed);
 }
 
-/// `record` 的去重是跨调用的（进程级记录），不只是同一次比较。
-///
-/// 这条测试与其它用例共用进程级记录，因此必须串行（[`applied_key_test_guard`]），
-/// 否则并行执行时另一次 `apply` / `record` 会改写记录，让断言随机失败。
+/// `record` deduplicates across calls (process-wide record). Must run serialized
+/// ([`applied_key_test_guard`]), or a parallel `apply` / `record` rewrites the record.
 #[test]
 fn recording_the_same_values_twice_dedupes_across_calls() {
     let _guard = applied_key_test_guard();
@@ -96,11 +90,9 @@ fn recording_the_same_values_twice_dedupes_across_calls() {
     assert!(third.inference_device_changed, "设备变化未被识别");
 }
 
-/// 下发必须真的落到进程级单元上。
-///
-/// 【为什么这条值得单独写】插件与独立 App 共用同一份 `app_config.json`，两者都经
-/// 本函数下发。漏掉这一行时，"改了配置不生效"只在其中一个形态里出现 —— 而
-/// `ui_settings_apply` 存在的全部理由就是消灭这种不对称。
+/// Applying must really reach the process-wide units. The plugin and the standalone app share
+/// `app_config.json` and both apply through this function; a missing line would make "config has
+/// no effect" appear in only one form.
 #[test]
 fn applying_settings_pushes_the_unvoiced_pitch_policy() {
     let _policy = crate::config::channel_policy_test_guard();
@@ -115,7 +107,7 @@ fn applying_settings_pushes_the_unvoiced_pitch_policy() {
         crate::pitch_bridge::UnvoicedFill::Dry
     );
 
-    // 非法值回退默认，而不是把上一个值留在单元里。
+    // An invalid value falls back to the default instead of keeping the previous one.
     settings.unvoiced_pitch_policy = "bogus".to_string();
     apply(&settings);
     assert_eq!(

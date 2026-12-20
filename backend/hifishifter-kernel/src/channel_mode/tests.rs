@@ -20,11 +20,11 @@ fn raw_roundtrip_and_unknown_falls_back_to_normal() {
 
 #[test]
 fn reaper_chanmode_mapping() {
-    // 标准五模式一一对应。
+    // The five standard modes map one to one.
     for v in 0..=4 {
         assert_eq!(TakeChannelMode::from_reaper_chanmode(v).raw(), v);
     }
-    // 多声道 mono 段降级为 MonoMix。
+    // Multichannel mono range downgrades to MonoMix.
     assert_eq!(
         TakeChannelMode::from_reaper_chanmode(5),
         TakeChannelMode::MonoMix
@@ -37,7 +37,7 @@ fn reaper_chanmode_mapping() {
         TakeChannelMode::from_reaper_chanmode(131),
         TakeChannelMode::MonoMix
     );
-    // 立体声对段：(1,2) 精确 Normal，其余降级 Normal。
+    // Stereo-pair range: (1,2) is exactly Normal, the rest downgrade to Normal.
     assert_eq!(
         TakeChannelMode::from_reaper_chanmode(67),
         TakeChannelMode::Normal
@@ -46,7 +46,7 @@ fn reaper_chanmode_mapping() {
         TakeChannelMode::from_reaper_chanmode(195),
         TakeChannelMode::Normal
     );
-    // 越界。
+    // Out of range.
     assert_eq!(
         TakeChannelMode::from_reaper_chanmode(-1),
         TakeChannelMode::Normal
@@ -55,7 +55,7 @@ fn reaper_chanmode_mapping() {
         TakeChannelMode::from_reaper_chanmode(258),
         TakeChannelMode::Normal
     );
-    // 导出侧：标准五模式原样。
+    // Export side: the five standard modes unchanged.
     for v in 0..=4 {
         assert_eq!(TakeChannelMode::to_reaper_chanmode(v), v);
     }
@@ -63,13 +63,13 @@ fn reaper_chanmode_mapping() {
 
 #[test]
 fn effective_channels_truth_table() {
-    // 立体声源。
+    // Stereo source.
     assert_eq!(effective_channels(2, TakeChannelMode::Normal), 2);
     assert_eq!(effective_channels(2, TakeChannelMode::Swap), 2);
     assert_eq!(effective_channels(2, TakeChannelMode::MonoMix), 1);
     assert_eq!(effective_channels(2, TakeChannelMode::MonoLeft), 1);
     assert_eq!(effective_channels(2, TakeChannelMode::MonoRight), 1);
-    // 单声道源恒为 1；多声道源按 2 计。
+    // A mono source is always 1; a multichannel source counts as 2.
     assert_eq!(effective_channels(1, TakeChannelMode::Normal), 1);
     assert_eq!(effective_channels(6, TakeChannelMode::Normal), 2);
     assert_eq!(effective_channels(0, TakeChannelMode::Normal), 1);
@@ -77,7 +77,7 @@ fn effective_channels_truth_table() {
 
 #[test]
 fn condition_stereo_matrix() {
-    // 2 帧立体声：L = [0.0, 0.5], R = [1.0, -0.25]。
+    // 2 stereo frames: L = [0.0, 0.5], R = [1.0, -0.25].
     let src = [0.0f32, 1.0, 0.5, -0.25];
 
     let out = condition_take_channels(&src, 2, TakeChannelMode::Normal);
@@ -107,7 +107,7 @@ fn condition_mono_always_duplicates() {
 
 #[test]
 fn condition_multichannel_uses_first_two_planes() {
-    // 3 声道 × 1 帧：[c1, c2, c3] = [0.1, 0.2, 0.3]。
+    // 3 channels × 1 frame: [c1, c2, c3] = [0.1, 0.2, 0.3].
     let src = [0.1f32, 0.2, 0.3];
     assert_eq!(
         condition_take_channels(&src, 3, TakeChannelMode::Normal),
@@ -132,7 +132,7 @@ fn condition_multichannel_uses_first_two_planes() {
 #[test]
 fn condition_empty_and_nonintegral_len() {
     assert!(condition_take_channels(&[], 2, TakeChannelMode::Normal).is_empty());
-    // 长度不足一帧（尾部残缺）时按已有整帧处理。
+    // A trailing partial frame is ignored; only whole frames are processed.
     let out = condition_take_channels(&[0.5f32], 2, TakeChannelMode::Normal);
     assert!(out.is_empty());
 }
@@ -148,7 +148,7 @@ fn effective_mono_matrix() {
     assert!(approx(mono[0], 0.5) && approx(mono[1], 0.125));
     let mono = effective_mono(&src, 2, TakeChannelMode::Normal);
     assert!(approx(mono[0], 0.5) && approx(mono[1], 0.125));
-    // mono 源：每个样本即一帧，原样返回（模式无操作语义）。
+    // Mono source: each sample is a frame, returned as is (modes are no-ops).
     let mono = effective_mono(&[0.25f32, -0.5], 1, TakeChannelMode::Swap);
     assert_eq!(mono, vec![0.25, -0.5]);
 }

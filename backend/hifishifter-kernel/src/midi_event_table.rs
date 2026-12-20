@@ -1,36 +1,20 @@
-//! REAPER 原生 MIDI 事件表的编解码与只读投影。
+//! Codec and read-only projections of REAPER's native MIDI event table.
 //!
-//! # 为什么要有这一层
-//!
-//! 宿主交给我们的不是“音符列表”，而是一张**原始事件表**：每个事件由
-//! `delta(4) + flags(1) + len(4) + message` 组成。旧实现只把其中一部分翻译成
-//! 音符/控制器，然后在写回时重新拼一张表 —— 静音位、SysEx、Meta 与未知状态
-//! 都会在这个过程中被静默丢掉。用户看到的是“我只是静音了一个音符，它却消失了”。
-//!
-//! 本模块把“宿主事件表”变成唯一的内容表示：
-//!
-//! - 解码保留 tick / flags / 原始 message；
-//! - 编码按稳定顺序重排，但绝不改写 message 的字节；
-//! - 空表是合法值，不是错误；
-//! - 无法语义化的状态进入 `Raw`，仍然可以无损写回。
-//!
-//! 语义投影（音符配对、控制器翻译）只读，不参与写回；写回永远走原始事件表。
-//! 这条分工是“数据不丢”的结构保证，而不是调用点的自觉。
+//! Design notes: docs/backend/hifishifter-kernel/midi_event_table.md
 
 use crate::midi_import::MidiNoteEvent;
 use crate::midi_take::{MidiExpressionEvent, MidiExpressionKind};
 use serde::{Deserialize, Serialize};
 
-/// 单条 MIDI message 的物理上限。16 MiB 足以覆盖任何合法 SysEx；
-/// 超过它的长度只可能来自损坏的 delta/len 字段。
+/// Physical limit of one MIDI message. 16 MiB covers any legal SysEx; a longer length can only
+/// come from a corrupt delta/len field.
 pub const MIDI_EVENT_MAX_MESSAGE_LEN: usize = 16 * 1024 * 1024;
 
-/// 一张事件表的物理上限。和 MIDI 读取预算保持一致（500k 音符 + 控制器）。
+/// Physical limit of one event table, matching the MIDI read budget (500k notes + controllers).
 pub const MIDI_EVENT_MAX_EVENTS: usize = 1_000_000;
 
-/// 一个宿主 MIDI 事件。
-///
-/// `tick` 是**绝对 tick**（不是 delta）；`flags` 原样保留，bit 2 是 muted。
+/// One host MIDI event. `tick` is the absolute tick (not a delta); `flags` is kept verbatim and
+/// bit 2 is muted.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MidiEvent {
     pub tick: i64,
@@ -47,10 +31,11 @@ impl MidiEvent {
         }
     }
 
-    /// 同一 tick 内的稳定顺序：note-off → note-on → 控制器 → SysEx/Meta/未知。
+    /// Stable order within one tick: note-off → note-on → controller → SysEx/Meta/unknown.
     ///
-    /// 这不是“美化”：同一 tick 上先关后开，才能让同一音高的连续音符不被
-    /// 配对成一条超长音符；控制器排在音符之后，才能让宿主先建立音符再应用表情。
+    /// Not cosmetic: closing before opening on one tick keeps consecutive notes of the same pitch
+    /// from pairing into one overlong note; controllers after notes let the host create the note
+    /// before applying expression.
     fn order_key(&self) -> u8 {
         let status = self.message.first().copied().unwrap_or(0);
         match status & 0xF0 {
@@ -62,7 +47,6 @@ impl MidiEvent {
     }
 }
 
-/// 一张宿主 MIDI 事件表。
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MidiEventTable {
     pub events: Vec<MidiEvent>,
@@ -77,7 +61,7 @@ impl MidiEventTable {
         self.events.is_empty()
     }
 
-    /// 解码宿主事件表。空 buffer 解码成空表，是合法值。
+    /// Decodes a host event table. An empty buffer decodes to an empty table, a legal value.
     pub fn decode(bytes: &[u8]) -> Result<Self, String> {
         let mut events = Vec::new();
         let mut offset = 0usize;
@@ -138,7 +122,7 @@ impl MidiEventTable {
         Ok(Self { events })
     }
 
-    /// 编码成宿主事件表。事件先按稳定顺序排序，再写 delta。
+    /// Encodes to a host event table: events are sorted in stable order, then deltas are written.
     pub fn encode(&self) -> Result<Vec<u8>, String> {
         if self.events.len() > MIDI_EVENT_MAX_EVENTS {
             return Err("MIDI event table exceeds the event budget".into());
@@ -183,7 +167,7 @@ impl MidiEventTable {
         Ok(out)
     }
 
-    /// 是否有无法语义化、但可以原样写回的状态。
+    /// Whether there is state that cannot be given semantics but can be written back verbatim.
     pub fn has_unknown(&self) -> bool {
         self.events.iter().any(|event| {
             let status = event.message.first().copied().unwrap_or(0);
@@ -196,10 +180,9 @@ impl MidiEventTable {
         })
     }
 
-    /// 把事件表投影成音符。`tick_to_sec` 返回 `None` 表示该 tick 无法换算。
-    ///
-    /// 音符配对使用**先开先关**（FIFO）：同一通道同一音高重叠时，最早的 note-on
-    /// 对应最早的 note-off。这与内核 SMF 导入的配对规则一致。
+    /// Projects the table into notes. `tick_to_sec` returning `None` means the tick cannot be
+    /// converted. Pairing is first-on-first-off (FIFO): for the same channel and pitch the
+    /// earliest note-on matches the earliest note-off, as in the kernel's SMF import.
     pub fn notes<F>(&self, mut tick_to_sec: F) -> Vec<MidiNoteEvent>
     where
         F: FnMut(i64) -> Option<f64>,
@@ -259,10 +242,9 @@ impl MidiEventTable {
         out
     }
 
-    /// 把非音符事件投影成表达式事件。
-    ///
-    /// 无法识别的状态进入 `Raw`，仍然保留完整字节；这是“控制器面只读”与
-    /// “数据不丢”之间的分界线：前者是 UI 的选择，后者是内容的事实。
+    /// Projects non-note events into expression events. Unrecognized state goes into `Raw` with
+    /// its full bytes: the line between "controller view is read-only" (a UI choice) and "no data
+    /// is lost" (a content fact).
     pub fn expression<F>(&self, mut tick_to_sec: F) -> Vec<MidiExpressionEvent>
     where
         F: FnMut(i64) -> Option<f64>,
@@ -323,10 +305,9 @@ impl MidiEventTable {
 #[path = "midi_event_table_tests.rs"]
 mod tests;
 
-/// 把表达式事件编码成宿主 message。
-///
-/// `Raw` 原样返回；`SysEx` / `Meta` 来自 SMF 导入，按 SMF 语义补回边界字节。
-/// 本函数只负责“表达式事件 → message”，时间与 tick 由调用方决定。
+/// Encodes an expression event into a host message. `Raw` returns as is; `SysEx` / `Meta` come
+/// from SMF import and get their boundary bytes back per SMF semantics. Time and tick are the
+/// caller's business.
 pub fn expression_message(kind: &MidiExpressionKind) -> Option<Vec<u8>> {
     match kind {
         MidiExpressionKind::ControlChange {

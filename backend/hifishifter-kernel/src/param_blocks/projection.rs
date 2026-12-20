@@ -1,9 +1,8 @@
-//! Clip / Take 源域到工程时间轴的唯一投影实现。
+//! The single projection from Clip / Take source domain to the project timeline.
 //!
-//! 职责：把 `TakeSpan` 投影成工程帧区间，并提供逆投影。
-//! 关系：`base` 用它生成 base 块；`compose` 用它投影用户块；`editing` 用它把
-//! 工程帧换算回源域。维护约束：所有投影公式只在这里出现一份；前端预览端口必须
-//! 与本文件用 golden fixture 对拍。
+//! Projects `TakeSpan` to project-frame intervals and back; used by `base`, `compose` and
+//! `editing`. Every projection formula lives only here; the frontend preview port must be
+//! checked against this file with a golden fixture.
 
 use super::types::TakeSpan;
 use crate::state::{Clip, ClipTake};
@@ -55,10 +54,11 @@ pub fn cut_flags_for_intersection(
     }
 }
 
-/// 源时间映射扩展点。
+/// Source-time mapping extension point.
 ///
-/// v1 使用线性 rate；未来 `ClipTake.stretch_markers` 非空时用分段线性映射替换。
-/// 参数块投影与音频渲染必须消费同一个 map，否则 UI 与声音会再次脱节。
+/// v1 uses a linear rate; a piecewise-linear map replaces it once `ClipTake.stretch_markers`
+/// is non-empty. Block projection and audio rendering must consume the same map, or the UI and
+/// the sound drift apart.
 pub trait SourceTimeMap {
     fn source_to_take_media(&self, source_sec: f64) -> Option<f64>;
     fn take_media_to_source(&self, media_sec: f64) -> Option<f64>;
@@ -259,7 +259,7 @@ impl ClipProjection {
         (start, end.max(start))
     }
 
-    /// 源域秒 → 工程秒（非 Loop）。
+    /// Source seconds to project seconds (non-loop).
     fn project_non_loop(&self, source_sec: f64) -> f64 {
         if self.reversed {
             self.project_start_sec + (self.source_window_end_sec - source_sec) / self.effective_rate
@@ -269,7 +269,7 @@ impl ClipProjection {
         }
     }
 
-    /// 工程秒 → 源域秒（非 Loop）。
+    /// Project seconds to source seconds (non-loop).
     fn inverse_non_loop(&self, project_sec: f64) -> f64 {
         if self.reversed {
             self.source_window_end_sec
@@ -470,7 +470,7 @@ fn project_non_loop_interval(
     }]
 }
 
-/// 工程帧 → 源域秒。`cycle` 只对 Loop 有意义；非 Loop 传 0。
+/// Project frame to source seconds. `cycle` only matters for Loop; pass 0 otherwise.
 pub fn inverse_project(
     projection: &ClipProjection,
     frame: u32,
@@ -497,10 +497,10 @@ pub fn inverse_project(
         projection.inverse_non_loop(project_sec)
     };
     /*
-     * 【不能先 clamp 再取模】旧实现把 anchor + phase 直接截到媒体末尾，导致
-     * anchor 之前的回绕成员被映射到媒体尾部。正确顺序是：先得到未归一化的
-     * 源坐标，再在媒体域做一次归一化（取模），最后才允许等于 mediaDuration
-     * 的端点保持原值。
+     * Do not clamp before the modulo: clamping anchor + phase to the media end maps wrapped
+     * members before the anchor to the media tail. Compute the unnormalized source
+     * coordinate, normalize once in the media domain (modulo), and only then let an endpoint
+     * equal to mediaDuration keep its value.
      */
     if let Some(duration) = projection.media_duration_sec.filter(|d| *d > 1e-9) {
         if source < -1e-9 || source > duration + 1e-9 {
@@ -520,12 +520,13 @@ pub fn inverse_project(
 }
 
 /**
- * 工程帧 → 源域秒的**局部仿射**映射（不取模、不 clamp）。
+ * Project frame to source seconds as a local affine map (no modulo, no clamp).
  *
- * `cycle` 必须是该投影区间自己的周期号。与 `inverse_project` 的区别：
- * - 不把 anchor + phase 再截到媒体末尾（Loop 回绕会因此跳到媒体尾部）；
- * - 不在周期边界把 end_frame_exclusive 折回 anchor；
- * - 倒放时直接按 `anchor - offset` 计算，方向由成员自己的 frame_source* 表达。
+ * `cycle` must be the projected interval's own cycle number. Unlike `inverse_project`:
+ * - it does not clamp anchor + phase to the media end (loop wrap would jump to the tail);
+ * - it does not fold end_frame_exclusive back to the anchor at a cycle boundary;
+ * - reversed playback computes `anchor - offset`; direction comes from the member's
+ *   frame_source* fields.
  */
 pub fn source_at_projected_frame(
     projection: &ClipProjection,
@@ -566,7 +567,7 @@ pub fn source_at_projected_frame(
     source.is_finite().then_some(source)
 }
 
-/// 把一个可能跨 Loop 周期边界的源域区间切成“每段都属于单一周期”的成员。
+/// Split a source interval that may cross Loop cycle boundaries into single-cycle members.
 pub fn normalize_loop_span(projection: &ClipProjection, span: &TakeSpan) -> Vec<TakeSpan> {
     split_loop_span_parts(projection, span)
         .into_iter()
@@ -692,11 +693,10 @@ fn split_loop_piece(
     while let Some(current) = queue.pop() {
         guard = guard.saturating_add(1);
         if guard > 20_000 {
-            // 有界路径必须有读数：静默 break 会把队列里剩余的片段直接丢掉，
-            // 表现为"块少了一截"。只可能由退化输入触发（如 duration_sec≈1e-8
-            // 的损坏工程），与 [pitch:trim] / [hnsep] 的有界路径同一待遇。
-            // （param_blocks 声明在 lib.rs 的宏定义之前，文本作用域够不到
-            // log_warn_limited!，这里直接调用它包装的限流实现。）
+            // Bounded paths must log: a silent break drops the remaining fragments ("block
+            // missing a piece"). Only degenerate input triggers it (e.g. duration_sec≈1e-8).
+            // param_blocks is declared before the macro definition in lib.rs, so call the
+            // rate-limited implementation that log_warn_limited! wraps directly.
             crate::log_limiter::emit_limited(
                 log::Level::Warn,
                 file!(),
@@ -777,7 +777,7 @@ fn split_loop_piece(
     out
 }
 
-/// 源域宽度换算成工程帧宽度（用于过渡手柄）。
+/// Convert a source-domain width to a project-frame width (for transition handles).
 pub fn source_width_to_frames(
     projection: &ClipProjection,
     width_sec: f64,

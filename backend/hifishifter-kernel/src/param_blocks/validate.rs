@@ -1,8 +1,7 @@
-//! 参数块编辑集与派生视图的校验。
+//! Validation of param-block edit sets and derived views.
 //!
-//! 职责：把所有“非法输入绝不进入权威”的判断收在一处。
-//! 关系：`types::ParamBlockEditSet::replace` 与 `compose` 都调用本文件。
-//! 维护约束：错误字符串统一以 `Invalid: ` 开头；绝不 panic。
+//! Called by `types::ParamBlockEditSet::replace` and `compose`. Error strings start with
+//! `Invalid: `; never panics.
 
 use super::types::{BlockGeometry, ParamBlockEditSet, ParamBlockView, TakeSpan, UserParamBlock};
 
@@ -59,9 +58,9 @@ fn validate_block(
                     return Err("Invalid: parameter block source span".into());
                 }
                 /*
-                 * 同一块内重复/重叠成员会让 compose 的 run 顺序与编辑结果不确定：
-                 * 重复成员会画两次、重叠成员在伸缩时会被裁剪成不可预测的片段。
-                 * 相邻（end == start）是合法几何，只拒绝真正的重叠。
+                 * Duplicate/overlapping members in one block make compose's run order
+                 * nondeterministic (drawn twice, clipped unpredictably when stretched).
+                 * Adjacent (end == start) is valid; only real overlap is rejected.
                  */
                 for other in &members[..index] {
                     if member.clip_id == other.clip_id

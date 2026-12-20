@@ -1,6 +1,6 @@
 use super::*;
 
-/// 合成一个 Rd 形状的谐波信号（含唇辐射），用于拟合验证。
+/// Synthesises a harmonic signal with an Rd-shaped spectrum (incl. lip radiation) for fit checks.
 fn rd_shaped_signal(sr: u32, f0: f64, rd: f64, harmonics: usize, n: usize) -> Vec<f32> {
     let shape = GlottalRd::flow_shape(rd, f0, harmonics);
     (0..n)
@@ -19,10 +19,10 @@ fn rd_shaped_signal(sr: u32, f0: f64, rd: f64, harmonics: usize, n: usize) -> Ve
         .collect()
 }
 
-/// **张力为 0 时必须逐样本恒等**（不引入任何处理痕迹）。
+/// Zero tension must be sample-for-sample identical (no processing trace).
 ///
-/// 这是最重要的安全契约：用户没画张力时输出必须与输入一致，
-/// 否则 STFT 往返的数值误差会污染所有既有工程。
+/// Key safety contract: without a drawn tension the output equals the input, otherwise STFT
+/// round-trip error would taint every existing project.
 #[test]
 fn zero_tension_is_identity() {
     let sr = 44_100;
@@ -41,7 +41,7 @@ fn zero_tension_is_identity() {
     );
 }
 
-/// 空输入 / 零采样率必须安全返回。
+/// Empty input / zero sample rate must return safely.
 #[test]
 fn degenerate_inputs_are_safe() {
     assert!(RdTension::apply(&[], &[], 44_100, |_| 50.0, |_| 220.0).is_empty());
@@ -50,10 +50,9 @@ fn degenerate_inputs_are_safe() {
     assert_eq!(y, x);
 }
 
-/// **方向契约**：张力 +100（Rd 减半）必须提升高次谐波，-100 必须衰减。
+/// Direction contract: tension +100 (Rd halved) must boost upper harmonics, -100 must attenuate.
 ///
-/// 通过在输出上做单频 DFT 测量各谐波幅度来验证 —— 这是"端到端"判据，
-/// 覆盖拟合 → 增益 → ISTFT 全链路，而不是只测增益函数。
+/// Verified end to end by single-bin DFT of each harmonic on the output (fit -> gain -> ISTFT).
 #[test]
 fn positive_tension_boosts_upper_harmonics_end_to_end() {
     let sr = 44_100u32;
@@ -77,14 +76,14 @@ fn positive_tension_boosts_upper_harmonics_end_to_end() {
     let up = RdTension::apply(&x, &f0, sr, |_| 100.0, |_| f0v);
     let down = RdTension::apply(&x, &f0, sr, |_| -100.0, |_| f0v);
 
-    // 第一谐波应基本不变（不重新归一化的契约）
+    // The first harmonic stays essentially unchanged (no-renormalisation contract)
     let h1_up = amplitude(&up, f0v) / amplitude(&x, f0v);
     assert!(
         (h1_up - 1.0).abs() < 0.35,
         "first harmonic must stay near unity, ratio {h1_up}"
     );
 
-    // 第 8 谐波：张力 +100 提升、-100 衰减
+    // 8th harmonic: +100 boosts, -100 attenuates
     let h8_up = amplitude(&up, 8.0 * f0v) / amplitude(&x, 8.0 * f0v);
     let h8_down = amplitude(&down, 8.0 * f0v) / amplitude(&x, 8.0 * f0v);
     assert!(
@@ -101,8 +100,8 @@ fn positive_tension_boosts_upper_harmonics_end_to_end() {
     );
 }
 
-/// `harmonic_peaks` 必须落在真实谐波上：喂入纯正弦（只有第一谐波），
-/// 第一个峰应对应 f0，且后续谐波幅度远小于它。
+/// `harmonic_peaks` must land on real harmonics: for a pure sine the first peak matches f0 and
+/// later harmonics are far weaker.
 #[test]
 fn harmonic_peaks_locate_the_harmonic() {
     let sr = 44_100u32;
@@ -123,7 +122,7 @@ fn harmonic_peaks_locate_the_harmonic() {
         "expected several harmonics, got {}",
         peaks.len()
     );
-    // 第一谐波远强于后续（纯正弦）
+    // First harmonic far stronger than the rest (pure sine)
     assert!(
         peaks[0] > peaks[2] * 5.0,
         "first harmonic should dominate: {:?}",
@@ -131,19 +130,19 @@ fn harmonic_peaks_locate_the_harmonic() {
     );
 }
 
-/// 谐波数不足 / 参数非法时返回空，而不是 panic。
+/// Too few harmonics / invalid arguments return empty instead of panicking.
 #[test]
 fn harmonic_peaks_handles_degenerate_inputs() {
     let bins = vec![Complex::new(0.0, 0.0); N_FFT / 2 + 1];
     assert!(RdTension::harmonic_peaks(&bins, 220.0, 21.5, 0).is_empty());
     assert!(RdTension::harmonic_peaks(&bins, 0.0, 21.5, 10).is_empty());
     assert!(RdTension::harmonic_peaks(&bins, 220.0, 0.0, 10).is_empty());
-    // 全零频谱：仍应返回有限值（不 panic、不 NaN）
+    // All-zero spectrum: still finite values (no panic, no NaN)
     let peaks = RdTension::harmonic_peaks(&bins, 220.0, 21.5, 10);
     assert!(peaks.iter().all(|v| v.is_finite()));
 }
 
-/// 未浊音（源 f0 = 0）时不得施加任何处理 —— 应逐样本恒等。
+/// Unvoiced (source f0 = 0) must apply no processing: sample-for-sample identical.
 #[test]
 fn unvoiced_frames_are_untouched() {
     let sr = 44_100u32;
@@ -151,7 +150,7 @@ fn unvoiced_frames_are_untouched() {
     let x: Vec<f32> = (0..n)
         .map(|i| (2.0 * std::f64::consts::PI * 300.0 * i as f64 / sr as f64).sin() as f32 * 0.3)
         .collect();
-    let f0 = vec![0.0f64; n / HOP + 2]; // 全未浊音
+    let f0 = vec![0.0f64; n / HOP + 2]; // all unvoiced
     let y = RdTension::apply(&x, &f0, sr, |_| 100.0, |_| 300.0);
     assert_eq!(y.len(), x.len());
     let max_err = x
@@ -165,7 +164,7 @@ fn unvoiced_frames_are_untouched() {
     );
 }
 
-/// 目标 f0 非法（0）时跳过该帧，不得产生 NaN/Inf。
+/// An invalid target f0 (0) skips the frame and must not produce NaN/Inf.
 #[test]
 fn invalid_target_f0_is_skipped() {
     let sr = 44_100u32;
@@ -179,7 +178,8 @@ fn invalid_target_f0_is_skipped() {
     );
 }
 
-/// STFT→ISTFT 往返在有处理时应保持信号能量量级（不得爆音或静音）。
+/// The STFT->ISTFT round trip with processing keeps the energy order of magnitude (no blast, no
+/// silence).
 #[test]
 fn round_trip_preserves_energy_magnitude() {
     let sr = 44_100u32;
@@ -199,14 +199,14 @@ fn round_trip_preserves_energy_magnitude() {
     }
 }
 
-/// 更接近真实人声的检验：多个谐波 + 逐次谐波衰减 + 轻微失谐，
-/// 验证拟合出的 Rd 落在合理区间、且张力方向正确、输出无 NaN。
+/// Closer to a real voice: many harmonics, per-harmonic decay, slight detune. The fitted Rd is in
+/// a sane range, tension direction is right, and the output has no NaN.
 #[test]
 fn works_on_a_more_vocal_like_signal() {
     let sr = 44_100u32;
     let f0 = 196.0f64; // G3
     let n = sr as usize / 2;
-    // 25 个谐波，幅度按 1/k^1.1 衰减，并加一点噪声模拟气声
+    // 25 harmonics decaying as 1/k^1.1, plus a little noise to imitate breath
     let sig: Vec<f32> = (0..n)
         .map(|i| {
             let t = i as f64 / sr as f64;
@@ -225,7 +225,7 @@ fn works_on_a_more_vocal_like_signal() {
     assert_eq!(y.len(), sig.len());
     assert!(y.iter().all(|v| v.is_finite()), "output must be finite");
 
-    // 输出不应静音，也不应爆音
+    // Output must be neither silent nor blown up
     let rms =
         |s: &[f32]| (s.iter().map(|&v| (v as f64).powi(2)).sum::<f64>() / s.len() as f64).sqrt();
     let ratio = rms(&y) / rms(&sig);
@@ -235,15 +235,12 @@ fn works_on_a_more_vocal_like_signal() {
     );
 }
 
-/// 低音目标 f0 的谐波数**不得**被封顶 —— 参考实现按 Nyquist 展开到数百个。
-///
-/// 【为什么钉住】若把目标谐波数钳到拟合用的 80，`GlottalRd::gain_at` 会对
-/// 第 80 次以上的谐波一律返回末值，高频段被压成平的增益曲线，低音因此失去
-/// 高频细节（与 `HifiRdTension.cs:57` 的不设限口径不符）。
+/// The harmonic count for a low target f0 must not be capped (the reference expands to hundreds
+/// up to Nyquist). Capping at 80 would flatten the high band (`HifiRdTension.cs:57` is uncapped).
 #[test]
 fn low_target_pitch_uses_many_harmonics() {
     let sr = 44_100u32;
-    let f0 = 55.0f64; // A1：Nyquist 处约 400 次谐波，远超 80
+    let f0 = 55.0f64; // A1: about 400 harmonics at Nyquist, far above 80
     let n = sr as usize / 4;
     let sig: Vec<f32> = (0..n)
         .map(|i| {
@@ -264,7 +261,7 @@ fn low_target_pitch_uses_many_harmonics() {
     assert!(ratio > 0.2, "low-pitch output collapsed, ratio {ratio}");
 }
 
-/// 极短输入（不足一帧 / 不足一个 N_FFT）不得 panic。
+/// Very short input (under one frame / under one N_FFT) must not panic.
 #[test]
 fn very_short_inputs_do_not_panic() {
     let sr = 44_100u32;
@@ -277,7 +274,7 @@ fn very_short_inputs_do_not_panic() {
     }
 }
 
-/// 静音输入不得产生 NaN（log(0) 路径）。
+/// Silent input must not produce NaN (log(0) path).
 #[test]
 fn silence_input_is_safe() {
     let sr = 44_100u32;

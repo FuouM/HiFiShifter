@@ -26,7 +26,7 @@ fn with_format_extension_appends_when_unknown_or_missing() {
         with_format_extension("track.bak", OutputFormat::Mp3),
         "track.bak.mp3"
     );
-    // 相对路径：仅末段参与替换，目录段不受影响。
+    // Relative path: only the last segment is replaced; directory segments are untouched.
     assert_eq!(
         with_format_extension("album.wav/track", OutputFormat::Mp3),
         "album.wav/track.mp3"

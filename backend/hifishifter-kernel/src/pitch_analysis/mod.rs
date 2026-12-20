@@ -1,6 +1,7 @@
-// pitch_analysis — 音高分析主模块
-// 工具函数、类型定义、公开 API。
-// 核心分析流水线见 analysis.rs，调度逻辑见 schedule.rs。
+//! Pitch analysis: helpers, types and the public API.
+//!
+//! Job decisions live in analysis.rs and scheduling in schedule.rs.
+//! Design notes: docs/backend/hifishifter-kernel/pitch_analysis/mod.md
 
 use crate::state::{Clip, PitchAnalysisAlgo, TimelineState};
 use serde::Serialize;
@@ -11,10 +12,10 @@ pub mod dyn_analysis;
 pub mod schedule;
 pub mod syllable;
 
-// 公开 API — 供 crate 内其他模块使用
+// Public API for other modules in this crate.
 pub use schedule::maybe_schedule_pitch_orig;
 
-// DYN（动态）原声电平基线的组装入口。
+// Assembly entries of the DYN (dynamics) original-level baseline.
 pub use dyn_analysis::{assemble_dyn_orig_for_engine, maybe_schedule_dyn_orig};
 pub use syllable::{
     analysis_window_status, cancel_syllable_analysis, estimate_syllable_spans,
@@ -27,7 +28,7 @@ pub fn hz_to_midi(hz: f64) -> f32 {
     if !(hz.is_finite() && hz > 1e-6) {
         return 0.0;
     }
-    // 利用对数公式抹除浮点除法
+    // Use the log formula to avoid a floating-point division.
     // 69.0 - 12.0 * log2(440.0) ≈ -36.3763165622959
     let midi = 12.0 * hz.log2() - 36.3763165622959;
     if midi.is_finite() {
@@ -74,13 +75,8 @@ pub fn file_sig(path: &Path) -> (u64, u64) {
     (len, mtime_ms)
 }
 
-/// clip id 的**布局身份**：剥掉宿主/命名空间前缀，只留 ARA 标签之后的部分。
-///
-/// 【为什么必须剥】同一份布局在两份时间线里 id 不同：文档是 `ara-item-{guid}`，
-/// 编辑器是 `hfs-ui-{pid}-{n}-ara-item-{guid}`。布局键若直接哈希 id，两份时间线
-/// 会算出不同的键 —— 文档刚发布的基线在编辑器侧立刻被判"布局变了"，于是每帧
-/// 重建一次；反之亦然。按标签后缀取键（与 `workspace::host_item_guid` 同一手法）
-/// 让两边得到同一个键。
+/// Layout identity of a clip id: strips the host/namespace prefix and keeps only the part
+/// after the ARA tag, so the document and editor timelines yield the same layout key.
 fn clip_layout_identity(clip_id: &str) -> &str {
     for tag in ["ara-item-", "ara-region-", "ara-clip-"] {
         if let Some(index) = clip_id.rfind(tag) {
@@ -90,23 +86,12 @@ fn clip_layout_identity(clip_id: &str) -> &str {
     clip_id
 }
 
-/// 参与原线 / 电平分析的 clip **投影** —— 全仓唯一的成员判据。
+/// The clips that take part in original-line / level analysis: the single membership
+/// predicate of the whole repo.
 ///
-/// 【为什么必须只有一个】缓存键（[build_root_pitch_key] / [build_root_pitch_layout_key]）
-/// 与组装（assemble_pitch_orig_from_cache）必须消费**同一个集合**。它们此前各写一份
-/// 筛选：组装跳过 muted 与"无源且无音高参考"，键什么都不跳 —— 于是"显示层多一条无源
-/// 占位"就足以让两份投影算出两个键，而那个键只有一个槽位。表现是空闲态每秒 4.5 次
-/// INVALIDATE、每秒 300 行 [pitch:trim]、CPU 满载（现场 2026-12-12 18:28–18:31）。
-///
-/// 成员判据只有三条，每一条都对应"这条 clip 会不会往根数组里写一个值"：
-/// 1. 没被静音（静音 ⇒ 组装直接跳过它，它的那一段是 0）；
-/// 2. 属于本根（含子轨）；
-/// 3. 有可分析的内容：要么有源（音频 clip），要么有音高参考（MIDI 音高参考块）。
-///    两者都没有的 clip 谁都产不出东西 —— 它只能是占位。
-///
-/// 【为什么占位必须被排除】占位（无源、无音高参考）在组装里恒被跳过，在键里却会被
-/// 哈希成 (no_source)。只要它出现在一份投影里而不在另一份里（例如显示层有、分析层
-/// 没有），两份键就永久不同 —— 而它们写的是同一个槽位。
+/// A clip is a member when it is unmuted, belongs to this root (sub-tracks included) and has
+/// analyzable content (a source, or a MIDI pitch reference). Cache keys and assembly must
+/// consume this same set; see the design notes page.
 pub fn pitch_source_projection<'a>(
     tl: &'a TimelineState,
     root_track_id: &'a str,
@@ -118,12 +103,9 @@ pub fn pitch_source_projection<'a>(
     })
 }
 
-/// [pitch_source_projection] 中**有音频**的那些 —— 原声电平（DYN）基线只认它们。
-///
-/// 【为什么是派生而不是另写一份】电平基线要读 PCM，所以"有音高参考但没源"的 MIDI clip
-/// 对它必须缺席（否则它永远缓存未命中，基线永远"部分就绪"）。但"哪些 clip 属于本根、
-/// 哪些被静音"这一半判据必须与音高投影**同一份** —— 两份各写一遍时，静音开关会让两条
-/// 曲线一个更新一个不更新。
+/// The members of [pitch_source_projection] that **have audio**; the DYN baseline only
+/// accepts these (it reads PCM, so MIDI-only clips must be absent). Derived from the pitch
+/// projection so the root/mute criteria stay shared.
 pub fn audible_source_projection<'a>(
     tl: &'a TimelineState,
     root_track_id: &'a str,
@@ -131,13 +113,10 @@ pub fn audible_source_projection<'a>(
     pitch_source_projection(tl, root_track_id).filter(|clip| clip.source_path.is_some())
 }
 
-/// “是否需要从内容缓存重新组装根数组”，绝不用于判断“是否需要重跑音频分析”。
-/// 投影指纹：**只用于诊断**（"两份投影是不是同一个集合"）。
+/// Projection fingerprint: **diagnostics only** ("are the two projections the same set?").
 ///
-/// 【为什么需要它】`[INVALIDATE]` 只说"键变了"，回答不了"为什么变"。而现场那两类原因
-/// 在读数上完全不同：clip 集合变了（显示 52 / 分析 50 —— 投影不一致）与同一条 clip 的
-/// 几何变了（真实编辑）。指纹只哈希**参与组装的 clip 身份**（已剥掉命名空间前缀），
-/// 于是"52 vs 50"在日志里一眼可见，而且两份投影只要集合相同，指纹就相同。
+/// Hashes only the identities (namespace prefix stripped) of clips that take part in
+/// assembly, so "52 vs 50" is visible in the log at a glance.
 pub fn projection_fingerprint(tl: &TimelineState, root_track_id: &str) -> u64 {
     let mut hasher = blake3::Hasher::new();
     let mut ids: Vec<&str> = pitch_source_projection(tl, root_track_id)
@@ -154,12 +133,14 @@ pub fn projection_fingerprint(tl: &TimelineState, root_track_id: &str) -> u64 {
     u64::from_le_bytes(head)
 }
 
+/// Layout key: decides whether the root array must be reassembled from the content cache;
+/// never used to decide whether audio analysis must re-run.
 pub fn build_root_pitch_layout_key(tl: &TimelineState, root_track_id: &str) -> String {
     let mut hasher = blake3::Hasher::new();
     hasher.update(b"pitch_root_layout_v1");
     hasher.update(&quantize_u32(tl.frame_period_ms(), 1000.0).to_le_bytes());
-    // 【成员判据与组装同一份】见 [pitch_source_projection]：无源占位在组装里恒被跳过，
-    // 若它出现在布局键里，"占位出现/消失"就会让根数组每轮重建一次。
+    // Membership matches assembly ([pitch_source_projection]): placeholders must not enter the
+    // layout key, or they would rebuild the root array every round.
     let mut clips: Vec<&Clip> = pitch_source_projection(tl, root_track_id).collect();
     clips.sort_by(|a, b| {
         a.start_sec
@@ -200,14 +181,12 @@ pub fn build_root_pitch_key(tl: &TimelineState, root_track_id: &str) -> String {
         hasher.update(&[u8::from(crate::fcpe_onnx::is_available())]);
     }
 
-    // 内容集合按（工程起点、源路径、源窗口）排序，但**不写入**工程位置。
-    // 移动 / 分割 / 裁剪因此不会让分析缓存失效；重新组装由布局键负责。
-    // 【成员判据与组装同一份】见 [pitch_source_projection]。这条一致性就是"两份投影
-    // 算出同一个键"的结构性保证：任何一份多出/少掉一条无源占位，都不再影响键。
+    // Sort the content set by (project start, source path, source window) but do not write the
+    // project position into the key: move/split/trim must not invalidate the analysis cache
+    // (the layout key reassembles). Membership matches assembly ([pitch_source_projection]).
     let mut clips: Vec<&Clip> = pitch_source_projection(tl, root_track_id).collect();
-    // 【排序键也必须是内容身份】此前按 `source_path` 排序 —— 而它是视图相关的
-    // （渲染视图里是 ARA 源的 persistentID，编辑器视图里是物化副本路径）。两条视图
-    // 因此可能排出不同的顺序，进而算出不同的根键，同一个槽位被两份投影轮流写。
+    // The sort key must be a content identity too: `source_path` is view-dependent (ARA
+    // persistentID vs materialized copy path), so two views could order differently.
     let sort_token = |clip: &Clip| -> String {
         clip.resolved_content_identity()
             .map(|identity| identity.token().to_owned())
@@ -234,13 +213,12 @@ pub fn build_root_pitch_key(tl: &TimelineState, root_track_id: &str) -> String {
                 hasher.update(&[note.velocity, note.channel]);
             }
         }
-        // 【内容身份优先】见 [`crate::state::ClipContentIdentity`]：它是唯一一份
-        // 视图无关的内容身份（渲染视图与编辑器视图读到的值相同）。缺失时退回
-        // 路径 + 文件签名 —— 那条路径只服务"没有发布方"的老工程与外部拖入。
+        // Content identity first ([`crate::state::ClipContentIdentity`], view-independent).
+        // Fall back to path + file signature only for legacy projects and external drops.
         if let Some(identity) = clip.resolved_content_identity() {
             hasher.update(b"(identity)");
             hasher.update(identity.token().as_bytes());
-            // 【代次从注册表读】见 `pitch_clip::content_generation`：它是唯一权威。
+            // Generation comes from the registry: `pitch_clip::content_generation`.
             hasher.update(&crate::pitch_clip::content_generation(identity.token()).to_le_bytes());
         } else if let Some(content_id) = clip.content_id.as_deref() {
             hasher.update(b"(content)");
@@ -258,14 +236,8 @@ pub fn build_root_pitch_key(tl: &TimelineState, root_track_id: &str) -> String {
     hasher.finalize().to_hex().to_string()
 }
 
-/// 一次 `pitch_orig` 装配任务的最小描述。
-///
-/// 只携带调用方真正需要的两项：目标根轨道，以及本次装配对应的缓存 key。
-///
-/// 【历史】它曾额外携带 `timeline`（根子树快照）以及 `frame_period_ms` /
-/// `target_frames` / `algo`。前三者只被已经删除的旧分析流水线读取，`timeline` 更是
-/// 让每次 `maybe_schedule_pitch_orig` 都白克隆一份完整 `TimelineState` —— 而该函数
-/// 在时间线编辑路径上有数十个调用点。这些都随旧流水线一并移除。
+/// Minimal description of one `pitch_orig` assembly job: the target root track and the cache
+/// key of this assembly.
 #[derive(Debug, Clone)]
 pub struct PitchJob {
     pub root_track_id: String,
@@ -290,18 +262,18 @@ pub struct PitchOrigAnalysisStartedEvent {
 pub struct PitchOrigAnalysisProgressEvent {
     pub root_track_id: String,
     pub progress: f32,
-    /// 当前正在分析?clip 名称（None 表示未知或已完成?
+    /// Name of the clip being analyzed (None when unknown or finished).
     pub current_clip_name: Option<String>,
-    /// 已完成的 clip 数量
+    /// Number of clips completed.
     pub completed_clips: u32,
-    /// 需要分析的 clip 总数
+    /// Total number of clips to analyze.
     pub total_clips: u32,
 }
 
-/// 音节 / 音符分块分析进度（独立于音高原线批次）。
+/// Progress of syllable / note chunk analysis (independent of the pitch original-line batch).
 ///
-/// 前端状态栏只显示这一个快照；`algorithm` 让用户与诊断能看出当前是
-/// GAME 模型还是 VAD 回退，不再把两种质量完全不同的结果混为一谈。
+/// The frontend status bar shows only this snapshot; `algorithm` tells whether the GAME model
+/// or the VAD fallback produced the result.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SyllableAnalysisProgress {
@@ -312,10 +284,10 @@ pub struct SyllableAnalysisProgress {
     pub stage: String,
     pub algorithm: String,
     pub message: Option<String>,
-    /// 批量分析时已完成的 Clip 数；单条分析为 None。
+    /// Clips completed in a batch analysis; None for a single analysis.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub completed_clips: Option<u32>,
-    /// 批量分析时请求的 Clip 总数；单条分析为 None。
+    /// Clips requested in a batch analysis; None for a single analysis.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub total_clips: Option<u32>,
 }
@@ -359,7 +331,7 @@ pub fn resample_curve_linear(values: &[f32], out_len: usize) -> Vec<f32> {
     let in_len = values.len();
     let scale = (in_len - 1) as f64 / (out_len - 1) as f64;
 
-    // 使用迭代器直接分配并写入，消灭 vec![0.0] 造成的额外 memset
+    // Allocate and fill via an iterator, avoiding the extra memset of vec![0.0].
     (0..out_len)
         .map(|of| {
             let t_in = (of as f64) * scale;
@@ -380,11 +352,11 @@ pub struct PitchProgressPayload {
     pub root_track_id: String,
     pub progress: f32,
     pub eta_seconds: Option<f64>,
-    /// 当前正在分析?clip 名称
+    /// Name of the clip being analyzed.
     pub current_clip_name: Option<String>,
-    /// 已完成的 clip 数量
+    /// Number of clips completed.
     pub completed_clips: u32,
-    /// 需要分析的 clip 总数
+    /// Total number of clips to analyze.
     pub total_clips: u32,
 }
 

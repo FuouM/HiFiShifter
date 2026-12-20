@@ -1,104 +1,54 @@
-//! 谐波/噪声分离（HNSEP）的**频谱域**前端：STFT → mask → ISTFT。
+//! Spectral-domain front end of harmonic/noise separation (HNSEP): STFT → mask → ISTFT.
 //!
-//! # 主要内容
-//! - [`separate`]：完整流水线。把波形做居中 STFT，交给 `predict_mask` 得到复数掩码，
-//!   再乘回频谱做 ISTFT，返回谐波分量（噪声 = 原信号 − 谐波）。
-//! - [`periodic_hann`]：周期 Hann 窗（`0.5(1 - cos(2πn/N))`）。
-//! - 帧数对齐逻辑：把帧数补齐到 `SEGMENT_FRAMES` 的整数倍（网络要求）。
-//!
-//! # 作用
-//! **本模块存在的理由**：原实现使用的 HNSEP 模型是「波形域」版 —— ONNX 图内含
-//! STFT、编码器、24 个 LSTM、解码器与 ISTFT，输入输出都是波形 `[1, N]`。
-//! 那份模型在 GPU 上几乎没有收益（实测 CoreML 仅 1.02~1.04x），原因是：
-//!
-//! 1. LSTM 是串行递归结构，逐帧依赖，GPU 无法并行化；
-//! 2. STFT/ISTFT 在图内（ConvTranspose 实现），算子要么不被 EP 支持而回退 CPU，
-//!    要么把图切成大量碎片，kernel launch 开销吃掉收益。
-//!
-//! 改用 mask-only 模型后，ONNX 里**只剩 mask 网络**（纯卷积 + LSTM），
-//! STFT/ISTFT 回到 Rust 侧。这与 OpenUtau 的做法一致
-//! （其 `Hnsep.cs` 同样是「STFT 在宿主、只有网络在 ONNX」），
-//! GPU 上因此才有可加速的密集算子。
-//!
-//! # 与其他模块的关系
-//! - 由 [`crate::hnsep_onnx`] 调用：它负责会话、缓存与张量装配，本模块只做 DSP。
-//! - 与 [`crate::rd_tension`] 是**两套独立**的 STFT：Hop/加窗/填充约定都不同
-//!   （HNSEP 用 hop 512 + 零填充 + 周期 Hann；Rd 张力用 hop 256 + 反射填充 +
-//!   周期 Hann）。刻意不共用，避免参数漂移破坏各自与参考实现的对齐。
-//!
-//! # 来源
-//! 移植自 OpenUtau 0.1.571-beta（MIT）的 `OpenUtau.Core/Analysis/Hnsep.cs`
-//! 中 `Separate` / `FrameScratch` / `PeriodicHann`（`Hnsep.cs:74-188`）。
-//!
-//! # 维护说明
-//! - **加窗与填充约定是数值契约**：零填充（非反射）+ 居中（`n_fft/2`）+ 周期 Hann
-//!   三者共同决定与原波形域模型的一致性。改动任何一项都会改变分离结果。
-//! - ISTFT 按**窗平方和**归一化；`wsum` 过小处输出 0（不是保留原值），
-//!   与参考实现一致。
+//! Design notes: docs/backend/hifishifter-kernel/hnsep_dsp.md
 
 use num_complex::Complex;
 use rustfft::FftPlanner;
 use std::sync::Arc;
 
-/// 网络要求的帧数粒度：`n_frames` 必须是该值的整数倍。
+/// Frame-count granularity the network requires: `n_frames` must be a multiple of it.
 pub const SEGMENT_FRAMES: usize = 32;
 
-/// 周期 Hann 窗：`0.5(1 - cos(2πn/N))`。
-///
-/// 【为什么是周期而非对称形式】与 `torch.hann_window(N)`（默认 periodic=True）
-/// 及 OpenUtau 的 `Hnsep.PeriodicHann` 一致。周期窗在 `hop = N/4` 下满足 COLA，
-/// 配合下方按窗平方和归一化的 ISTFT 可无幅度调制地重建。
+/// Periodic Hann window: `0.5(1 - cos(2πn/N))`. Periodic rather than symmetric, as in
+/// `torch.hann_window(N)` and OpenUtau's `Hnsep.PeriodicHann`; it satisfies COLA at `hop = N/4`
+/// and, with the window-power-normalized ISTFT below, reconstructs without amplitude modulation.
 pub fn periodic_hann(len: usize) -> Vec<f64> {
     (0..len)
         .map(|n| 0.5 - 0.5 * (2.0 * std::f64::consts::PI * n as f64 / len as f64).cos())
         .collect()
 }
 
-/// 分离流水线的一次完整执行所需的中间量。
-///
-/// 拆成结构体是为了让「STFT → 取 mask → ISTFT」三个阶段可以分别测试：
-/// 单元测试可以用一个常量掩码替换网络，从而在**没有 ONNX 模型**的情况下
-/// 验证 STFT/ISTFT 的数学（OpenUtau 的 `HnsepTest` 用同样手法）。
+/// Intermediates of one full run of the separation pipeline. A struct so the STFT → mask → ISTFT
+/// stages can be tested separately: unit tests replace the network with a constant mask and check
+/// the STFT/ISTFT math without an ONNX model (as OpenUtau's `HnsepTest` does).
 pub struct Separation {
-    /// 输入频谱 `[frames * bins]`，行优先（每帧 `bins` 个复数）。
+    /// Input spectrum `[frames * bins]`, row-major (`bins` complex values per frame).
     pub spectrum: Vec<Complex<f64>>,
-    /// 网络输入张量：`[1, 2, bins, frames]` 行优先（实部整块、虚部整块）。
+    /// Network input: `[1, 2, bins, frames]` row-major (all real parts, then all imaginary parts).
     pub mask_input: Vec<f32>,
     pub bins: usize,
     pub frames: usize,
-    /// 原信号长度（样本数）。
     pub sample_len: usize,
-    /// 居中填充的偏移：样本 `i` 位于 `padded[n_fft/2 + sample_offset + i]`。
+    /// Centering-pad offset: sample `i` sits at `padded[n_fft/2 + sample_offset + i]`.
     pub sample_offset: usize,
-    /// 参与 OLA 的总长度（含填充与两侧 `n_fft/2`）。
+    /// Total length taking part in OLA (padding plus `n_fft/2` on each side).
     pub padded_len: usize,
 }
 
-/// 把帧数补齐到 `SEGMENT_FRAMES` 的整数倍，并计算居中填充量。
+/// Pads the frame count to a multiple of `SEGMENT_FRAMES` and computes the centering pad. Line
+/// for line the reference (`Hnsep.cs:106-113`); the formulas are on the docs page.
 ///
-/// 与参考实现逐行对应（`Hnsep.cs:106-113`）：
-/// ```text
-/// seg    = SEGMENT_FRAMES * hop
-/// t1     = T + hop
-/// tPad   = seg * ceil(t1 / seg) - t1
-/// left   = tPad / 2 / hop * hop        // 对齐到 hop 的整数倍
-/// length = T + tPad
-/// frames = 1 + length / hop            // ⇒ frames 是 SEGMENT_FRAMES 的整数倍
-/// ```
+/// - `sample_len`: original sample count `T`
+/// - `hop`: frame step (must be > 0)
 ///
-/// # 参数
-/// - `sample_len`：原始样本数 `T`
-/// - `hop`：帧步长（必须 > 0）
-///
-/// # 返回
-/// `(frames, left, length)`；`hop == 0` 时返回 `(0, 0, sample_len)`。
+/// Returns `(frames, left, length)`; `(0, 0, sample_len)` when `hop == 0`.
 pub fn align_frames(sample_len: usize, hop: usize) -> (usize, usize, usize) {
     if hop == 0 {
         return (0, 0, sample_len);
     }
     let seg = SEGMENT_FRAMES * hop;
     let t1 = sample_len + hop;
-    // 向上取整到 seg 的整数倍，再减去 t1（这正是参考实现的 (t1-1)/seg + 1 写法）
+    // Round up to a multiple of seg, then subtract t1 (the reference's (t1-1)/seg + 1 form)
     let t_pad = seg * t1.div_ceil(seg) - t1;
     let left = t_pad / 2 / hop * hop;
     let length = sample_len + t_pad;
@@ -106,18 +56,16 @@ pub fn align_frames(sample_len: usize, hop: usize) -> (usize, usize, usize) {
     (frames, left, length)
 }
 
-/// 居中 STFT（**零填充**）+ 装配网络输入张量。
+/// Centered STFT (zero padding) plus assembly of the network input tensor. As in the reference:
+/// `padded` has length `length + n_fft` and the signal sits at `n_fft/2 + left`, zero on both
+/// sides. Window length == FFT length.
 ///
-/// 与参考实现一致：`padded` 长度 `length + n_fft`，原信号放在
-/// `n_fft/2 + left` 处，两侧自然为零。窗长 == FFT 长度。
+/// - `x`: mono waveform
+/// - `n_fft` / `hop`: STFT parameters (`n_fft` must be a power of 2, for rustfft)
+/// - `window`: length must equal `n_fft`
 ///
-/// # 参数
-/// - `x`：单声道波形
-/// - `n_fft` / `hop`：STFT 参数（`n_fft` 必须为 2 的幂，供 rustfft 实数重建使用）
-/// - `window`：长度必须等于 `n_fft`
-///
-/// # 错误
-/// `window.len() != n_fft`、`n_fft == 0`、`hop == 0` 或 `n_fft` 非 2 的幂时返回 `Err`。
+/// Returns `Err` when `window.len() != n_fft`, `n_fft == 0`, `hop == 0` or `n_fft` is not a
+/// power of 2.
 pub fn stft_mask_input(
     x: &[f32],
     n_fft: usize,
@@ -154,7 +102,7 @@ pub fn stft_mask_input(
         });
     }
 
-    // 网络输入布局：[1, 2, bins, frames]，实部整块在前、虚部整块在后。
+    // Network input layout: [1, 2, bins, frames], all real parts first, then all imaginary parts.
     let mut mask_input = vec![0.0f32; 2 * bins * frames];
     let mut spectrum = vec![Complex::new(0.0, 0.0); frames * bins];
 
@@ -163,10 +111,10 @@ pub fn stft_mask_input(
     let mut buf = vec![Complex::new(0.0, 0.0); n_fft];
 
     for m in 0..frames {
-        // 帧 m 覆盖 padded[m*hop .. m*hop + n_fft]
+        // Frame m covers padded[m*hop .. m*hop + n_fft]
         let base = m * hop;
         for i in 0..n_fft {
-            // padded 索引 j 对应的原样本索引
+            // Original-sample index for padded index j
             let j = base + i;
             let sample = if j >= n_fft / 2 + left && j < n_fft / 2 + left + sample_len {
                 x[j - (n_fft / 2 + left)] as f64
@@ -196,22 +144,18 @@ pub fn stft_mask_input(
     })
 }
 
-/// 把网络输出的掩码乘回频谱并做 ISTFT，返回谐波波形（长度 = 原信号长度）。
+/// Multiplies the network's mask back into the spectrum and runs the ISTFT, returning the
+/// harmonic waveform (length = original signal length).
 ///
-/// # 参数
-/// - `sep`：由 [`stft_mask_input`] 得到
-/// - `mask`：网络输出，布局与 `sep.mask_input` 相同（`[1,2,bins,frames]` 行优先）
-/// - `n_fft` / `hop` / `window`：必须与 STFT 时逐字相同
+/// - `sep`: from [`stft_mask_input`]
+/// - `mask`: network output, same layout as `sep.mask_input` (`[1,2,bins,frames]` row-major)
+/// - `n_fft` / `hop` / `window`: must be identical to those of the STFT
 ///
-/// # 错误
-/// `mask.len() != 2 * bins * frames` 时返回 `Err`（形状不符属于调用方 bug，
-/// 静默截断会产生错位的音频）。
+/// Returns `Err` when `mask.len() != 2 * bins * frames` (a shape mismatch is a caller bug;
+/// silent truncation would produce misaligned audio).
 ///
-/// # 特殊说明
-/// - ISTFT 按**窗平方和**归一化；`wsum <= 1e-11` 处输出 0（与参考实现一致）。
-/// - 频率轴只填充 `bins` 个点，负频率由**共轭对称**显式补出（rustfft 的复数
-///   逆变换不会自行推导，缺失会让每个频率分量减半 —— 见 `rd_tension::istft`
-///   的同类说明）。
+/// The ISTFT normalizes by the window power sum (0 where `wsum <= 1e-11`, as in the reference);
+/// negative frequencies are filled explicitly by conjugate symmetry (see the docs page).
 pub fn istft_with_mask(
     sep: &Separation,
     mask: &[f32],
@@ -250,13 +194,13 @@ pub fn istft_with_mask(
             let s = sep.spectrum[spec_off + k];
             let mr = mask[k * frames + m] as f64;
             let mi = mask[(bins + k) * frames + m] as f64;
-            // 复数乘法：spec * mask
+            // Complex multiply: spec * mask
             buf[k] = Complex::new(s.re * mr - s.im * mi, s.re * mi + s.im * mr);
         }
-        // DC 与 Nyquist 必须是实数（实数信号的频谱约束）
+        // DC and Nyquist must be real (spectrum constraint of a real signal)
         buf[0] = Complex::new(buf[0].re, 0.0);
         buf[bins - 1] = Complex::new(buf[bins - 1].re, 0.0);
-        // 共轭对称补出负频率（否则实部只取到解析信号的一半）
+        // Fill negative frequencies by conjugate symmetry (else only half the signal survives)
         for k in 1..bins.saturating_sub(1) {
             buf[n_fft - k] = Complex::new(buf[k].re, -buf[k].im);
         }
@@ -273,7 +217,7 @@ pub fn istft_with_mask(
         }
     }
 
-    // 取出原信号所在区间，按窗平方和归一化
+    // Take the range of the original signal and normalize by the window power sum
     let start = n_fft / 2 + sep.sample_offset;
     let mut out = vec![0.0f32; sep.sample_len];
     for (i, o) in out.iter_mut().enumerate() {
@@ -289,14 +233,12 @@ pub fn istft_with_mask(
     Ok(out)
 }
 
-/// 完整分离流水线：STFT → `predict_mask` → ISTFT。
+/// Full separation pipeline: STFT → `predict_mask` → ISTFT.
 ///
-/// `predict_mask` 接收网络输入张量（`[1,2,bins,frames]` 行优先）并返回同形状掩码。
-/// 传闭包而非直接持有会话，使单元测试可用常量掩码在**无模型**下验证数学
-/// （与 OpenUtau `Hnsep.Separate` 的设计一致）。
-///
-/// # 返回
-/// 谐波分量（长度 = `x.len()`）。噪声 = `x − harmonic`。
+/// `predict_mask` takes the network input tensor (`[1,2,bins,frames]` row-major) and returns a
+/// mask of the same shape. A closure rather than a session lets unit tests verify the math with
+/// a constant mask and no model (as OpenUtau `Hnsep.Separate`). Returns the harmonic component
+/// (length = `x.len()`); noise = `x − harmonic`.
 pub fn separate(
     x: &[f32],
     n_fft: usize,
@@ -317,13 +259,10 @@ mod tests;
 
 #[cfg(test)]
 mod e2e_hnsep {
-    /// 端到端：走真实的 [`crate::hnsep_onnx::infer_harmonic_noise_mono`]
-    /// （mask-only 模型 + Rust STFT/ISTFT），验证 (harmonic, noise) 契约。
-    ///
-    /// 【为什么值得留在默认测试集里】它覆盖的是**装配**而非纯数学：张量形状、
-    /// 输出名、bins/frames 的推导、以及 h/n 的长度与能量。DSP 单测用常量掩码
-    /// 绕过网络，本测试用真模型跑通全链路 —— 换模型时最先坏的就是这一层。
-    /// 模型缺失时自动跳过（不阻塞无模型环境）。
+    /// End to end: runs the real [`crate::hnsep_onnx::infer_harmonic_noise_mono`] (mask-only
+    /// model + Rust STFT/ISTFT) and checks the (harmonic, noise) contract. It covers assembly
+    /// (tensor shapes, output names, bins/frames derivation, h/n length and energy), the layer
+    /// that breaks first when the model changes. Skipped automatically when the model is missing.
     #[test]
     fn real_path_produces_valid_separation() {
         if !crate::hnsep_onnx::is_available() {
@@ -349,8 +288,9 @@ mod e2e_hnsep {
             })
             .collect();
 
-        // 48 kHz 路径必须传**真正的 48 kHz 信号**（时长相同、样本数不同），
-        // 否则重采样会改变信号本身，h+n==x 这条契约在重采样域本就不成立。
+        // The 48 kHz path must get a genuine 48 kHz signal (same duration, different sample
+        // count); otherwise resampling would alter the signal and h+n==x cannot hold in the
+        // resampled domain.
         let n48 = 48_000usize;
         let mut state48 = 777u64;
         let x48: Vec<f32> = (0..n48)
@@ -401,27 +341,21 @@ mod e2e_hnsep {
                 max_res
             );
 
-            // 44.1 kHz 是模型原生采样率，走直通路径 ⇒ `h + n == x` 必须**精确**成立。
-            //
-            // 非 44100 时该等式**不**成立，原因是**往返 44100 有损**：输入先重采样到
-            // 44100（丢掉 22050Hz 以上内容并引入插值误差），分离得到的 h、n 再各自
-            // 重采样回输出采样率，于是 `h + n == resample(resample(x)) ≈ x`，
-            // 与 x 的差异即往返带限误差。
-            //
-            // 【曾经的错误归因】此处原先写"线性重采样不可加"——**不对**。线性重采样
-            // 是线性算子，h 与 n 同长且共用插值网格，故
-            // `resample(h) + resample(n) == resample(h+n)` 严格成立；真正的差异来自
-            // 带限往返，而非不可加性。
+            // 44.1 kHz is the model's native rate and takes the passthrough path, so `h + n == x`
+            // must hold exactly. At other rates it does not, because the round trip through 44100
+            // is lossy (content above 22050 Hz is dropped and interpolation error is added); the
+            // difference is the band-limiting round-trip error, not non-additivity of linear
+            // resampling (which is linear, so `resample(h) + resample(n) == resample(h+n)`).
             if rate == 44_100 {
                 assert!(
                     max_res < 1e-3,
                     "{label}: h+n must reconstruct x exactly at the native rate, got {max_res}"
                 );
             }
-            // 分离必须有意义：谐波能量占主导，但噪声非零
+            // Separation must be meaningful: harmonic energy dominates, but noise is non-zero
             assert!(rms(&h) > rms(&noise), "{label}: harmonic should dominate");
             assert!(rms(&noise) > 1e-6, "{label}: noise must not be empty");
-            // 不得放大能量（重采样路径同样适用）
+            // Must not amplify energy (also applies to the resampling path)
             assert!(
                 rms(&h) + rms(&noise) < rms(&input) * 3.0,
                 "{label}: separation must not amplify energy"
@@ -429,18 +363,12 @@ mod e2e_hnsep {
         }
     }
 
-    /// 非 44100 输出率下，stem 必须被**重采样回原采样率**。
+    /// At non-44100 output rates the stems must be resampled back to the original rate.
     ///
-    /// 【曾经的真实 bug】`infer_harmonic_noise_mono` 只把**输入**重采样到 44100
-    /// （模型原生率），分离后却只对 stem 做 truncate/zero-pad —— 没有重采样回去。
-    /// 后果（48000 输出实测）：
-    /// - 内容只占前 91.87%（= 44100/48000），**时间被压缩 8.1%**；
-    /// - 尾部 8.1% 是**纯零**（`tail5%_rms` 恰为 0），即每个 clip 末尾静音；
-    /// - 叠加上声码器自身的 48k→44.1k 重采样后，谐波包络与 F0 时间轴错位，
-    ///   听感即"跑调 / 整体不对"。
-    ///
-    /// 模块头注释当时**已经写着**"…→ ISTFT → 重采样回"，但代码里没有 ——
-    /// 典型的文档与实现不符。本测试钉住该契约。
+    /// Regression: `infer_harmonic_noise_mono` once resampled only the input to 44100 and only
+    /// truncated / zero-padded the stems afterwards. At 48000 the content covered only the first
+    /// 91.87% (time compressed by 8.1%) and the tail 8.1% was pure zero, so harmonic envelope and
+    /// F0 time axes misaligned. This test pins the contract.
     #[test]
     fn stems_are_resampled_back_to_the_output_rate() {
         if !crate::hnsep_onnx::is_available() {
@@ -473,9 +401,9 @@ mod e2e_hnsep {
             assert_eq!(h.len(), n, "rate={rate}: harmonic must match input length");
             assert_eq!(noise.len(), n, "rate={rate}: noise must match input length");
 
-            // 分离后的内容必须覆盖**整段**，不得出现尾部零填充。
-            // 这是"是否重采样回原采样率"的直接判据：漏掉重采样时，
-            // 内容只到 44100/rate，其余为零。
+            // Separated content must cover the whole span with no trailing zero padding. This is
+            // the direct check for resampling back: without it the content ends at 44100/rate and
+            // the rest is zero.
             let last_loud = h.iter().rposition(|v| v.abs() > 1e-4).unwrap_or(0);
             let coverage = last_loud as f64 / n as f64;
             assert!(
@@ -485,7 +413,7 @@ mod e2e_hnsep {
                 coverage * 100.0
             );
 
-            // 尾部不得为零（零填充会让末尾整段静音）
+            // The tail must not be zero (zero padding would silence the end)
             let tail = (n as f64 * 0.97) as usize;
             let tail_rms = (h[tail..].iter().map(|&a| (a as f64).powi(2)).sum::<f64>()
                 / (n - tail) as f64)

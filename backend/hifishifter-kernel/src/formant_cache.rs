@@ -16,26 +16,16 @@ pub struct FormantCacheKey {
     pub source_start_q: i64,
     pub source_end_q: i64,
     pub reversed: bool,
-    /// 声道模式（0..=4，对齐 REAPER CHANMODE）：formant 的输入是条件化后的
-    /// stereo segment，同一 clip 改变模式后输入内容变化，键必须随之失效。
+    /// Channel mode (0..=4, aligned with REAPER CHANMODE): the formant input is the conditioned
+    /// stereo segment, so a mode change alters the input and the key must expire with it.
     pub channel_mode: i32,
-    /// 输入是否已做**声道条件化**（`condition_take_channels`）。
-    ///
-    /// 离线域（mixdown / render_single_clip）在 formant **之前**条件化，实时域
-    /// （build_snapshot / 预计算）喂**原始** stereo、模式在混音逐帧采样时才施加。
-    /// `apply_formant_morph_interleaved` 不是逐声道一致的（通道平均 → 处理 →
-    /// 把 wet−dry 差值加回各声道），MonoLeft/MonoRight 下两个域的输出**确实
-    /// 不同**；而 `channel_mode` 在两侧是同一个值，无法区分域 —— 不加判别的话，
-    /// 先计算的一方会毒化另一方，造成"导出 ≠ 预览"（取决于谁先算）。
+    /// Whether the input has been channel-conditioned (`condition_take_channels`). The offline
+    /// domain conditions before formant while the real-time domain feeds raw stereo; the key
+    /// must tell them apart (see the design notes).
     pub preconditioned: bool,
-    /// 缓冲域判别：`false` = 实时域（完整文件自然顺序 / 非 Loop 窗口切片，
-    /// 方向可由 `reversed` 预反转）；`true` = 离线回绕平铺域（mixdown /
-    /// render_single_clip 先按整文件 floor_mod 平铺再处理的 segment）。
-    ///
-    /// 两个域对同一 clip 的输入内容不同（实时 [0,D] 自然顺序 vs 离线
-    /// 锚点起回绕、长度为 clip 消费量的平铺内容），绝不能共享缓存条目 ——
-    /// 否则先计算的一方会毒化另一方（离线导出拿到未回绕的整文件音频、
-    /// 或实时把平铺内容当作整文件换入），产生错误输出。
+    /// Buffer-domain discriminator: `false` = real-time domain (whole file in natural order /
+    /// non-Loop window slice, direction optionally pre-reversed via `reversed`); `true` = offline
+    /// wrap-tiled domain (mixdown / render_single_clip). The two domains must never share an entry.
     pub tiled_wrap: bool,
     pub enabled: bool,
     pub target_f1_q: u32,
@@ -70,7 +60,7 @@ impl FormantCache {
         self.inner.insert(key, entry, weight);
     }
 
-    /// 使指定 clip_id 的所有缓存失效。
+    /// Invalidates all cache entries of the given clip_id.
     pub fn invalidate(&mut self, clip_id: &str) {
         self.inner.invalidate_where(|k| k.clip_id == clip_id);
     }
@@ -107,7 +97,8 @@ pub fn formant_debug_log(message: impl AsRef<str>) {
     if !formant_debug_enabled() {
         return;
     }
-    // 只走统一日志通道（不再往 %TEMP% 写第二份不受级别/轮转约束的文件）。
+    // Only the unified log channel (no second file in the temp directory outside level/rotation
+    // control).
     log::debug!("[formant] {}", message.as_ref());
 }
 
@@ -115,22 +106,19 @@ fn global_formant_rebuild_generations() -> &'static Mutex<HashMap<String, u64>> 
     FORMANT_REBUILD_GENERATIONS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-/// 清空共振峰重建代次表。
-///
-/// 该表按 clip_id 索引且只增不减 —— 条目仅在 clip 被再次重建时覆写。工程切换后
-/// 旧 clip_id 不会再出现，条目永久常驻。单条很小，但工程导入频繁时是无界增长。
+/// Clears the formant rebuild generation table. It is indexed by clip_id and only grows (entries
+/// are overwritten only when the clip is rebuilt again), so entries of old projects linger and
+/// grow without bound under frequent project imports.
 pub fn clear_formant_rebuild_generations() {
     if let Ok(mut map) = global_formant_rebuild_generations().lock() {
         map.clear();
     }
 }
 
-/// 只清掉指定 clip 的代次条目（文档关闭时使用）。
-///
-/// 【为什么不能整表清】这张表是**进程级**的，而同一进程里可以同时开着多份工程
-/// （多个 ARA 文档）。整表清会把另一份仍在编辑的工程的活跃代次一并抹掉 —— 那些
-/// clip 的后台重建随后会以为自己的代次已经过期而静默放弃，表现为"另一个工程里的
-/// 波形/共振峰不再更新"。按 id 清才是与"本文档持有这些 clip"一致的动作。
+/// Clears only the generation entries of the given clips (used when a document closes). The
+/// table is process-wide and one process can have several projects open (multiple ARA documents);
+/// clearing the whole table would erase the live generations of a project still being edited, and
+/// its background rebuilds would silently give up (see the design notes).
 pub fn forget_formant_rebuild_generations<'a>(clip_ids: impl IntoIterator<Item = &'a str>) {
     let Ok(mut map) = global_formant_rebuild_generations().lock() else {
         return;
@@ -193,20 +181,20 @@ pub fn is_current_formant_rebuild_generation(clip_id: &str, generation: u64) -> 
     generations.get(clip_id).copied().unwrap_or(0) == generation
 }
 
-/// 使指定 clip 的所有 formant 缓存失效（例如源文件被替换时）。
+/// Invalidates all formant caches of a clip (for example when the source file is replaced).
 pub fn invalidate_formant_cache_for_clip(clip_id: &str) {
     if let Ok(mut cache) = global_formant_cache().lock() {
         cache.invalidate(clip_id);
     }
-    // 源共振峰分析缓存同步失效（键内含 clip_id）
+    // The source formant analysis cache is invalidated too (its key contains clip_id).
     if let Ok(mut cache) = global_formant_analysis_cache().lock() {
         cache.retain(|k, _| k.clip_id != clip_id);
     }
 }
 
-// ── 源共振峰分析缓存（供前端可视化，与音频 FormantCache 分开） ───────────
+// -- Source formant analysis cache (frontend visualization, separate from FormantCache) --
 
-/// 分析缓存条目键：clip + 源文件 + mtime + 消费窗口（1 ms 量化）。
+/// Analysis cache key: clip + source file + mtime + consume window (quantized to 1 ms).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct FormantAnalysisKey {
     clip_id: String,
@@ -216,7 +204,7 @@ struct FormantAnalysisKey {
     window_end_q: i64,
 }
 
-/// 分析缓存容量上限（条目极小，仅防无限增长）。
+/// Capacity cap of the analysis cache (entries are tiny; it only prevents unbounded growth).
 const FORMANT_ANALYSIS_CACHE_CAP: usize = 256;
 
 fn global_formant_analysis_cache() -> &'static Mutex<
@@ -236,13 +224,11 @@ fn global_formant_analysis_cache() -> &'static Mutex<
     CACHE.get_or_init(|| Mutex::new(std::collections::HashMap::new()))
 }
 
-/// 获取（或计算）clip 的源共振峰分析。
-///
-/// 流程：
-/// 1. 组装缓存键（clip_id + 源路径 + mtime + 消费窗口 1ms 量化）。
-/// 2. 未命中：解码源音频 → 消费窗口切片（倒放预反转，与实时域一致）→
-///    通道平均为 mono → 调用与 DSP 同源的 `analyze_clip_formants`。
-/// 3. 结果写入缓存并返回。
+/// Gets (or computes) the source formant analysis of a clip: assemble the cache key (clip_id +
+/// source path + mtime + consume window quantized to 1 ms); on a miss decode the source audio,
+/// slice the consume window (reverse pre-flip, same as the real-time domain), average channels to
+/// mono and call `analyze_clip_formants`, the same source as the DSP; write the result to the
+/// cache and return it.
 pub fn get_or_compute_formant_analysis(
     clip: &crate::state::Clip,
 ) -> Result<crate::formant_morph::analysis::FormantAnalysisSummary, String> {
@@ -280,10 +266,11 @@ pub fn get_or_compute_formant_analysis(
 
     let mut cache = global_formant_analysis_cache().lock_or_recover();
     if cache.len() >= FORMANT_ANALYSIS_CACHE_CAP {
-        // 【为什么是逐出一条而不是 clear】满容量时整表清空会让第 CAP+1 个 clip 的
-        // 分析丢弃前 CAP 条全部结果 —— 大工程里共振峰可视化的缓存命中率周期性
-        // 归零重算（每条都是全量解码 + LPC）。HashMap 无插入序，取一个任意键逐出
-        // 即可有界且不批量失效；逐出谁对命中率无实质差别（无访问序可依）。
+        // Evict one entry rather than clear: clearing the whole table at capacity would discard
+        // all CAP results for the (CAP+1)th clip and periodically zero the hit rate (each is a
+        // full decode + LPC). A HashMap has no insertion order, so evicting an arbitrary key keeps
+        // it bounded without mass invalidation; which one goes makes no real difference (no
+        // access order).
         if let Some(oldest) = cache.keys().next().cloned() {
             cache.remove(&oldest);
         }
@@ -292,16 +279,12 @@ pub fn get_or_compute_formant_analysis(
     Ok(summary)
 }
 
-/// 从**已解码**的交错 PCM 计算 clip 播放窗口的源共振峰分析。
-///
-/// 【为什么抽出来】这是 [`get_or_compute_formant_analysis`] 的**切片 / 倒放预反转 /
-/// 通道平均**三步的独立实现，与解码来源无关：独立 App 解的是用户媒体文件，ARA 插件
-/// 解的是它自己物化出来的分析副本（见 `kernel::editor::host_pcm::materialize`）。三者
-/// 必须逐字一致，否则同一个 clip 在 App 与插件里会显示不同的共振峰位置。
-///
-/// `pcm` 为交错样本（`channels` 个声道），`window_start`/`window_end` 是
-/// `clip_playback_window_sec` 给出的**正向**消费窗口（秒）；`reversed` 时把切片整体
-/// 反转，与实时域的方向一致。
+/// Computes the source formant analysis of a clip's playback window from **already decoded**
+/// interleaved PCM. It is the independent implementation of the slice / reverse pre-flip /
+/// channel average steps of [`get_or_compute_formant_analysis`], independent of the decode source
+/// (see the design notes). `pcm` is interleaved (`channels` channels); `window_start` /
+/// `window_end` are the forward consume window from `clip_playback_window_sec` in seconds; when
+/// `reversed` the slice is flipped as a whole, matching the real-time domain.
 pub fn analyze_clip_formants_from_interleaved(
     pcm: &[f32],
     channels: usize,
@@ -328,7 +311,7 @@ pub fn analyze_clip_formants_from_interleaved(
     if reversed {
         crate::mixdown::reverse_interleaved_frames(&mut slice, ch);
     }
-    // 通道平均 → mono
+    // Channel average -> mono
     let n = slice.len() / ch;
     let mut mono = vec![0.0_f32; n];
     let inv_ch = 1.0 / ch as f32;
@@ -393,21 +376,19 @@ pub fn compute_formant_cache_entry_for_clip(
 
     let total_sec = crate::mixdown::clip_duration_sec_from_wav(in_rate, in_channels, &pcm)
         .ok_or_else(|| "cannot_determine_clip_duration".to_string())?;
-    // 消费窗口模型（与 build_snapshot 实时分支及离线渲染完全一致）：
-    //   正放 win = [ss, ss+len·r)；倒放 win = [se−len·r, se)。
-    // 切片 clamp 到媒体内；缓存键使用**未 clamp** 的窗口值，与 snapshot
-    // 的查找键逐字节成对（此前预计算键尾取原始 se、快照键尾取派生值，
-    // 陈旧窗口的正放 clip 两键永不匹配 → 预计算白算且状态闪烁）。
+    // Consume-window model (same as the build_snapshot real-time branch and offline rendering):
+    // forward win = [ss, ss+len*r); reversed win = [se-len*r, se). The slice clamps to the media;
+    // the cache key uses the UNclamped window so it pairs byte for byte with the snapshot lookup
+    // key (a stale-window forward clip once had mismatched keys: wasted precompute and
+    // flickering state).
     let (raw_win_start_sec, raw_win_end_sec) = crate::state::clip_playback_window_sec(clip);
     let source_start_sec = raw_win_start_sec.max(0.0);
     let source_end_sec = raw_win_end_sec.min(total_sec).max(source_start_sec);
 
-    // Loop（循环源）：与 build_snapshot 的实时 Formant 分支保持一致 ——
-    // 处理对象是**完整文件的自然顺序** PCM（方向由 mix 阶段的锚点回绕体现，
-    // 不预反转），缓存键取 [0, 文件时长]。非 Loop 保持窗口切片 + 预反转。
-    // 此前本函数不感知 Loop：对 Loop clip 仍按窗口切片并整体反转，产出的
-    // 键 ([start,end], reversed) 永远不会被快照查找键 ([0,D], false) 命中，
-    // 既白白消耗一次全量 formant 计算，还会向前端误报 rebuilding/failed 状态。
+    // Loop (looping source): same as the real-time Formant branch of build_snapshot. The
+    // processed object is the full file in natural order (direction comes from the mix stage's
+    // anchor wrap, no pre-reverse) and the cache key is [0, file duration]. Non-Loop keeps window
+    // slice + pre-reverse (see the design notes for why Loop must be sensed here).
     let loop_mode = clip.loop_enabled;
     let (slice_start_sec, slice_end_sec) = if loop_mode {
         (0.0f64, total_sec)
@@ -430,7 +411,7 @@ pub fn compute_formant_cache_entry_for_clip(
         crate::mixdown::linear_resample_interleaved(segment, in_channels_usize, in_rate, out_rate);
 
     if clip.reversed && !loop_mode {
-        // 注意：此处尚未转为立体声，通道数仍是源文件的实际通道数。
+        // Note: not yet converted to stereo here; the channel count is still the source file's.
         crate::mixdown::reverse_interleaved_frames(&mut segment, in_channels_usize);
     }
 
@@ -460,16 +441,18 @@ pub fn compute_formant_cache_entry_for_clip(
             raw_win_start_sec.max(0.0)
         },
         if loop_mode {
-            // 与 snapshot 的查找键使用同一来源（优先 clip 元数据）——
-            // 避免 wav 头时长与解码帧时长在 1ms 量化边界处错开键值。
+            // Same source as the snapshot lookup key (prefer clip metadata), so the wav header
+            // duration and decoded frame duration cannot split the key at a 1 ms quantization
+            // boundary.
             crate::state::clip_source_media_duration_sec(clip).unwrap_or(total_sec)
         } else {
-            // 未 clamp 的消费窗口终点 —— 与 snapshot 查找键成对。
+            // Unclamped consume-window end, paired with the snapshot lookup key.
             raw_win_end_sec
         },
         clip.reversed && !loop_mode,
         clip.channel_mode,
-        // 实时域预计算：输入是原始 stereo（未条件化），与 build_snapshot 一致。
+        // Real-time domain precompute: the input is raw stereo (not conditioned), as in
+        // build_snapshot.
         false,
         false,
         params,
@@ -494,13 +477,9 @@ pub fn compute_formant_cache_entry_for_clip(
     Ok((key, entry))
 }
 
-/// 只读缓存查询：命中且形状与调用方声明的 `(expected_frames, sample_rate)` 一致时
-/// 返回条目，否则 `None`。
-///
-/// 【为什么存在】快照重建（`audio_engine/snapshot.rs`）随每个完成的 clip 全量跑，
-/// 而 Loop 模式下喂给 [`get_or_compute_formant_audio`] 的输入是**整份文件**的拷贝
-/// —— 命中场景下这份拷贝纯属浪费。先以已知形状窥缓存，命中则完全不物化输入；
-/// 形状防御与 `get_or_compute` 一致（不符按未命中处理）。
+/// Read-only cache query: returns the entry on a hit whose shape matches the caller's declared
+/// `(expected_frames, sample_rate)`, otherwise `None`. It lets snapshot rebuilds peek at the
+/// cache by known shape and skip materializing the input on a hit (see the design notes).
 pub fn get_cached_formant_audio(
     key: &FormantCacheKey,
     expected_frames: usize,
@@ -536,9 +515,9 @@ pub fn get_or_compute_formant_audio(
     {
         let mut cache = global_formant_cache().lock_or_recover();
         if let Some(entry) = cache.get(&key) {
-            // 防御：命中条目的帧数必须与当前输入一致 —— 不一致说明键未覆盖
-            // 某个内容维度（历史遗留条目或域泄漏），按未命中重新计算，
-            // 绝不把错误长度的音频返回给调用方（会被静音截断/混入）。
+            // Guard: a hit entry's frame count must match the current input. A mismatch means the
+            // key misses some content dimension (legacy entry or domain leak): treat it as a miss
+            // and recompute, never returning wrong-length audio to the caller.
             if entry.frames == input_stereo.len() / 2 && entry.sample_rate == sample_rate {
                 formant_debug_log(format!(
                     "cache hit clip_id={} frames={} sr={}",

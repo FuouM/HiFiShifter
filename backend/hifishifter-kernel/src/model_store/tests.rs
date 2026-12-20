@@ -7,7 +7,7 @@ fn scratch(tag: &str) -> PathBuf {
     dir
 }
 
-/// 造一个"像真模型"的目录：三个文件 + 清单。
+/// Builds a "looks like a real model" directory: three files + a manifest.
 fn fake_models(root: &Path, marker: u8) {
     for (relative, bytes) in [
         ("fcpe/fcpe.onnx", vec![marker; 32]),
@@ -45,7 +45,7 @@ fn fake_models(root: &Path, marker: u8) {
     .unwrap();
 }
 
-/// 缺文件 / 字节数不符 → 判定为不可用。
+/// A missing file / mismatching byte size is judged unusable.
 #[test]
 fn completeness_requires_every_file_at_the_right_size() {
     let dir = scratch("complete");
@@ -63,7 +63,8 @@ fn completeness_requires_every_file_at_the_right_size() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// 发布必须把文件与清单都放到目标目录，并且**不留残余的临时目录**。
+/// Publishing must put the files and the manifest into the target and leave no temp directory
+/// behind.
 #[test]
 fn publish_moves_files_and_manifest_without_leftovers() {
     let source = scratch("publish-src");
@@ -78,7 +79,7 @@ fn publish_moves_files_and_manifest_without_leftovers() {
         "残留了发布临时目录"
     );
 
-    // 硬链接或拷贝都行：内容必须一致。
+    // Hard link or copy are both fine: the content must be identical.
     assert_eq!(
         std::fs::read(target.join("fcpe/fcpe.onnx")).unwrap().len(),
         32
@@ -88,7 +89,7 @@ fn publish_moves_files_and_manifest_without_leftovers() {
     let _ = std::fs::remove_dir_all(target.parent().unwrap().parent().unwrap());
 }
 
-/// 覆盖发布：目标已有旧内容时必须被替换，而不是留下混合状态。
+/// Overwrite publishing: old target content must be replaced, never left in a mixed state.
 #[test]
 fn publish_replaces_an_existing_store() {
     let source = scratch("publish-replace");
@@ -108,7 +109,7 @@ fn publish_replaces_an_existing_store() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// 清单缺失 → 不 panic，只是判定为不可用（调用方据此退回 bundle）。
+/// A missing manifest must not panic; it is judged unusable (callers fall back to the bundle).
 #[test]
 fn a_missing_manifest_is_not_an_error() {
     let dir = scratch("no-manifest");
@@ -116,18 +117,16 @@ fn a_missing_manifest_is_not_an_error() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// 仓库里那份 `models.json` 必须与**真实存在的模型文件**对得上。
-///
-/// 【为什么这条必须有】清单是生成物（`scripts/setup/fetch-models.py --write-manifest`），而
-/// 运行时要靠它判断共享库是否可用。清单一旦与文件不符（换了模型没重新生成、
-/// 或手工改过），共享库就会被永久判为"不完整"，两个形态每次都退回各自的 bundle
-/// —— 重复占用一份权重，且没有任何报错。这条测试让它变成构建失败。
+/// The repository's `models.json` must match the model files that really exist. The manifest is
+/// generated (`scripts/setup/fetch-models.py --write-manifest`) and the runtime relies on it to
+/// judge the shared store; a stale manifest would silently make both forms fall back to their own
+/// bundles. This test turns that into a build failure.
 #[test]
 fn the_committed_manifest_matches_the_real_model_files() {
     let models =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../src-tauri/resources/models");
     if !models.is_dir() {
-        // 模型是 git 跟踪的，正常检出一定在；缺失说明这份检出被裁剪过。
+        // Models are git-tracked and present in a normal checkout; missing = a trimmed checkout.
         eprintln!("skipping: {} is missing", models.display());
         return;
     }
@@ -137,9 +136,9 @@ fn the_committed_manifest_matches_the_real_model_files() {
         "版本号应由内容派生为 12 位十六进制：{}",
         manifest.version
     );
-    // 权重自 v0.2 起不再进仓库（scripts/setup/fetch-models.py）：没取过权重的检出
-    // 是**清单在、文件不在**的正常状态，不是回归。取过之后再逐条校验字节数 ——
-    // 那时缺失就是真的缺了。
+    // Since v0.2 weights are not in the repository (scripts/setup/fetch-models.py): a checkout
+    // that never fetched them has the manifest but not the files, which is normal. Once fetched,
+    // byte sizes are checked per file and a missing file is really missing.
     if manifest
         .files
         .iter()
@@ -154,7 +153,8 @@ fn the_committed_manifest_matches_the_real_model_files() {
     );
 }
 
-/// 共享库路径带版本号：不同版本必须落在不同目录，否则新代码会读到旧权重。
+/// The shared-store path carries the version: different versions must land in different
+/// directories, or new code reads old weights.
 #[test]
 fn the_shared_store_is_versioned() {
     let a = shared_store_dir("aaa").expect("shared store");
@@ -164,7 +164,8 @@ fn the_shared_store_is_versioned() {
     assert!(a.parent().unwrap().ends_with("models"));
 }
 
-/// 三个平台都必须能解析出共享库路径；Unix 还允许用户级与系统级候选共存。
+/// All three platforms must resolve a shared-store path; Unix also allows user-level and
+/// system-level candidates to coexist.
 #[test]
 fn shared_store_is_available_on_every_installer_platform() {
     let dirs = shared_store_dirs("v1");
@@ -172,19 +173,15 @@ fn shared_store_is_available_on_every_installer_platform() {
     assert!(dirs.iter().all(|dir| dir.ends_with("v1")));
 }
 
-/// 非 Windows：解析模型绝不能往用户目录写任何东西。
-///
-/// 【为什么值得单独钉一条】历史实现在这两条平台上退回本地数据目录，结果是每个
-/// 用户首启就往 `~/Library/Caches` / `$XDG_CACHE_HOME` 里多写一份权重 ——
-/// 而那正是系统会清理的目录，AppImage 上还必然退化成真拷贝（只读挂载）。
-///
-/// 【为什么走 resolve_models 而不是公共入口】公共入口读**真实的**用户自备目录；
-/// 开发机上若存在它，本断言（source == Bundle）就会被它推翻。注入一个不存在的
-/// 路径，把测试与开发机的目录状态解耦。
+/// Non-Windows: resolving models must never write anything into user directories. A past
+/// implementation fell back to the local data directory on these platforms, writing a copy of the
+/// weights per user into system-cleaned cache directories. The test goes through resolve_models
+/// with a non-existent injected path, decoupling it from the developer machine's real
+/// user-supplied dir.
 #[test]
 fn resolve_and_register_never_writes_outside_windows() {
     if cfg!(windows) {
-        // Windows 上共享库是正常路径，由 publish_* 系列测试覆盖。
+        // On Windows the shared store is the normal path, covered by the publish_* tests.
         return;
     }
     let bundle = scratch("resolve-bundle");
@@ -216,14 +213,16 @@ fn resolve_and_register_never_writes_outside_windows() {
     let _ = std::fs::remove_dir_all(&bundle);
 }
 
-/// 用户自备目录按件覆盖：只放声码器 ⇒ 覆盖生效（`user_overlay`），其余件照常
-/// 由安装链兜底；目录里放什么都不影响"来源目录"的忠实性。
+/// The user-supplied dir overrides per file: only a vocoder => the override takes effect
+/// (`user_overlay`) while other files come from the install chain; the "source directory" stays
+/// faithful.
 #[test]
 fn a_user_models_dir_overrides_per_piece() {
     let bundle = scratch("overlay-bundle");
     fake_models(&bundle, 4);
     let user = scratch("overlay-user");
-    // 只放一件，且字节数故意与 bundle 清单不符（自备权重没有清单可言）。
+    // Only one file, with a byte size deliberately differing from the bundle manifest (user
+    // weights have no manifest).
     let nsf = user.join("nsf_hifigan");
     std::fs::create_dir_all(&nsf).unwrap();
     std::fs::write(nsf.join("pc_nsf_hifigan.onnx"), vec![9u8; 128]).unwrap();
@@ -237,7 +236,7 @@ fn a_user_models_dir_overrides_per_piece() {
     );
     assert_eq!(origin.dir, bundle);
 
-    // 空目录/不存在：不生效，也不报错。
+    // An empty or non-existent directory: no effect and no error.
     let empty = scratch("overlay-empty");
     let origin = resolve_models(&bundle, false, &empty, false).expect("usable");
     assert!(!origin.user_overlay, "空的自备目录不该生效");

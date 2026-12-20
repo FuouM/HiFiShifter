@@ -1,49 +1,23 @@
-//! 导入素材的落点：**工程素材目录**或**未保存会话目录**。
+//! Landing spot for imported media: the project media directory or the unsaved-session directory.
 //!
-//! 【为什么不再往设置目录里塞】历史实现把拖放导入的文件写进
-//! `<设置目录>/imported_media/import_<uuid>.wav`。三个后果：
-//!
-//! 1. **设置目录里躺着几百 MB 音频**。用户备份 / 同步设置时会把素材一起带上，
-//!    而"设置"本该是可以随手删掉重来的东西；
-//! 2. 工程搬走（拷到另一台机器、发给别人）之后，素材仍然钉在原机器的设置目录里 ——
-//!    工程看起来"自包含"，实际上换台机器就缺文件；
-//! 3. 谁也说不清 `imported_media` 里的哪个文件还有用：它不属于任何工程。
-//!
-//! 现在的规则只有两条，且都能用一句话说清：
-//!
-//! | 情况 | 落点 |
-//! | --- | --- |
-//! | 工程**已保存** | `<工程目录>/<工程文件名去扩展名>_media/` |
-//! | 工程**未保存** | `<本地数据根>/unsaved/<会话 id>/` |
-//!
-//! 保存工程时，未保存会话里的文件会被搬进工程素材目录并改写时间线里的路径
-//! （见 `crate::commands::project::save_project_to_path_inner`）。于是"工程 + 它的
-//! `_media` 目录"就是一个可以整体拷走的单元。
-//!
-//! 【为什么磁盘文件名仍是 import_<uuid>】导入的两个文件可能同名（`01.wav` 来自两个
-//! 不同目录），按原名落盘会互相覆盖。UUID 保证不覆盖，而 clip 的**显示名**仍是用户
-//! 看到的原始文件名（见 `import_audio_bytes` 的 `display_name`）。
+//! Design notes: docs/backend/hifishifter-kernel/media_paths.md
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-/// 工程素材目录的后缀：`<工程名>_media`。
+/// Suffix of the project media directory: `<project name>_media`.
 pub const PROJECT_MEDIA_SUFFIX: &str = "_media";
 
-/// 未保存会话目录的一级名字（在本地数据根下）。
+/// Top-level name of the unsaved-session directory (under the local data root).
 pub const UNSAVED_DIR: &str = "unsaved";
 
-/// 未保存会话的存活期：超过这个时间的会话目录会在启动时被清掉。
-///
-/// 【为什么是 7 天而不是"启动即清"】用户可能"今天导入、明天才保存工程"，也可能
-/// 几天不关应用。7 天足够覆盖正常的编辑节奏，同时保证崩溃 / 忘记保存的会话不会
-/// 永久占着磁盘。
+/// Lifetime of an unsaved session: older session directories are removed at startup.
+/// 7 days rather than "clear on start" (see the docs page).
 pub const UNSAVED_SESSION_TTL: Duration = Duration::from_secs(7 * 24 * 3600);
 
-/// 工程素材目录：`<工程目录>/<工程文件名去扩展名>_media`。
+/// Project media directory: `<project dir>/<project file stem>_media`.
 ///
-/// 工程路径没有文件名（例如 "/" 或 "C:\"）时返回 `None` —— 那种路径本来也不是
-/// 可以保存工程的地方。
+/// Returns `None` when the project path has no file name (for example a root path).
 pub fn project_media_dir(project_path: &Path) -> Option<PathBuf> {
     let stem = project_path.file_stem()?.to_str()?;
     if stem.is_empty() {
@@ -53,15 +27,14 @@ pub fn project_media_dir(project_path: &Path) -> Option<PathBuf> {
     Some(dir.join(format!("{stem}{PROJECT_MEDIA_SUFFIX}")))
 }
 
-/// 未保存会话目录：`<本地数据根>/unsaved/<会话 id>`。
+/// Unsaved-session directory: `<local data root>/unsaved/<session id>`.
 pub fn unsaved_session_dir(local_root: &Path, session: &str) -> PathBuf {
     local_root.join(UNSAVED_DIR).join(session)
 }
 
-/// 导入落点：有工程 → 工程素材目录；没有 → 未保存会话目录。
-///
-/// 两者都不可用（既没有工程路径，也没有本地数据根）时返回 `None`，调用方退回
-/// 系统临时目录 —— 那是**最后兜底**，正常路径不会再走到。
+/// Import target: with a project → project media directory; otherwise → unsaved-session
+/// directory. Returns `None` when neither exists; the caller then falls back to the system
+/// temp directory (last resort, not hit on normal paths).
 pub fn import_target_dir(
     project_path: Option<&Path>,
     local_root: Option<&Path>,
@@ -75,11 +48,10 @@ pub fn import_target_dir(
     local_root.map(|root| unsaved_session_dir(root, session))
 }
 
-/// 把一条落在 `from` 之下的路径改写到 `to` 之下；不在其下时返回 `None`。
+/// Rewrites a path under `from` to be under `to`; `None` when it is not under `from`.
 ///
-/// 【为什么要大小写不敏感地比前缀（仅 Windows）】工程里存的绝对路径可能来自用户
-/// 手输或另一台机器的规范化结果，大小写与实际磁盘不一致；Windows 的文件系统本来
-/// 也不区分它。
+/// On Windows the prefix comparison is case-insensitive: stored absolute paths may come from
+/// hand typing or another machine's normalization, and the filesystem ignores case anyway.
 pub fn rebase_path(path: &str, from: &Path, to: &Path) -> Option<String> {
     let trimmed = path.trim();
     if trimmed.is_empty() {
@@ -90,12 +62,9 @@ pub fn rebase_path(path: &str, from: &Path, to: &Path) -> Option<String> {
     Some(rebased.to_string_lossy().into_owned())
 }
 
-/// 把一个目录里的文件搬进另一个目录（按相对路径保持结构），返回搬运的文件数。
-///
-/// 【为什么逐文件而不是整体 rename】目标是 `<工程>_media`：它可能**已经存在**
-/// （用户此前保存过一次并导入过素材），整体 rename 会失败。重名时加 `-1` / `-2`
-/// 后缀 —— 磁盘名本来就是 UUID，重名只可能来自用户手工放入的文件，那种情况下
-/// 覆盖是不可接受的。
+/// Moves the files of one directory into another (keeping relative structure) and returns the
+/// moved count. File by file, not a whole rename: the target may already exist; clashes get a
+/// `-1` / `-2` suffix and never overwrite.
 pub fn move_directory(from: &Path, to: &Path) -> Result<usize, String> {
     if !from.is_dir() {
         return Ok(0);
@@ -103,7 +72,7 @@ pub fn move_directory(from: &Path, to: &Path) -> Result<usize, String> {
     std::fs::create_dir_all(to).map_err(|e| format!("create {}: {e}", to.display()))?;
     let mut moved = 0usize;
     move_children(from, to, &mut moved)?;
-    // 搬空的会话目录立刻删掉：它只是"还没保存"的临时家。
+    // Delete the emptied session directory at once: it was only a temporary home.
     let _ = std::fs::remove_dir(from);
     Ok(moved)
 }
@@ -125,7 +94,7 @@ fn move_children(from: &Path, to: &Path, moved: &mut usize) -> Result<(), String
         let destination = unique_destination(&destination);
         std::fs::rename(&source, &destination)
             .or_else(|_| {
-                // 跨卷（工程在另一块盘上）时 rename 必然失败：拷过去再删源。
+                // rename always fails across volumes: copy, then delete the source.
                 std::fs::copy(&source, &destination)
                     .map(|_| ())
                     .and_then(|()| std::fs::remove_file(&source))
@@ -142,7 +111,7 @@ fn move_children(from: &Path, to: &Path, moved: &mut usize) -> Result<(), String
     Ok(())
 }
 
-/// 目标已存在时找一个不重名的名字：`a.wav` → `a-1.wav` → `a-2.wav` …
+/// Finds a non-clashing name when the target exists: `a.wav` → `a-1.wav` → `a-2.wav` …
 fn unique_destination(path: &Path) -> PathBuf {
     if !path.exists() {
         return path.to_path_buf();
@@ -166,10 +135,7 @@ fn unique_destination(path: &Path) -> PathBuf {
     path.to_path_buf()
 }
 
-/// 清理过期的未保存会话目录，返回 `(删除的会话数, 释放的字节数)`。
-///
-/// 【为什么按目录的修改时间】会话目录里的文件是自己写的，目录的 mtime 会随每次
-/// 导入更新，正好等于"最后一次使用时间"。
+/// Removes expired unsaved-session directories; returns `(sessions removed, bytes freed)`.
 pub fn prune_unsaved_sessions(local_root: &Path, max_age: Duration) -> (u64, u64) {
     let root = local_root.join(UNSAVED_DIR);
     let Ok(entries) = std::fs::read_dir(&root) else {
@@ -195,8 +161,8 @@ pub fn prune_unsaved_sessions(local_root: &Path, max_age: Duration) -> (u64, u64
         bytes += directory_size(&path);
         match std::fs::remove_dir_all(&path) {
             Ok(()) => removed += 1,
-            // 【逐目录的失败必须限流】一次清理会走过整个未保存会话目录：权限或占用
-            // 问题会让每一条都失败，逐条 WARN 就是一次清理刷出几十行。
+            // Per-directory failures must be rate limited: a permission or in-use problem
+            // would fail every entry and one sweep would print dozens of WARN lines.
             Err(error) => {
                 crate::log_limiter::emit_limited_key(
                     log::Level::Warn,
@@ -212,11 +178,8 @@ pub fn prune_unsaved_sessions(local_root: &Path, max_age: Duration) -> (u64, u64
     (removed, bytes)
 }
 
-/// 会话目录的"最后一次使用时间"：目录里**最新文件**的修改时间。
-///
-/// 【为什么不是目录自身的 mtime】目录的 mtime 只反映"目录条目变了"，而一次导入
-/// 完全可能覆盖已有文件（目录条目没变）。看文件才是"最后一次导入"的准确时刻。
-/// 目录为空时退回目录自身的时间 —— 那是它唯一有的信息。
+/// "Last used" time of a session directory: the mtime of its newest file, not the directory's
+/// own mtime (see the docs page). An empty directory falls back to its own time.
 fn last_used_at(path: &Path) -> Option<SystemTime> {
     let mut newest: Option<SystemTime> = None;
     if let Ok(entries) = std::fs::read_dir(path) {

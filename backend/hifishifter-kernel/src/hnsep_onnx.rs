@@ -1,38 +1,6 @@
-//! 谐波/噪声分离（HNSEP）的会话、缓存与推理编排。
+//! Session, cache and inference orchestration for harmonic/noise separation (HNSEP).
 //!
-//! # 主要内容
-//! - 模型路径解析（env → `hnsep_model_dir()` → 开发树 → 可执行文件同级）
-//! - 全局共享 ORT 会话（`Separator` 角色）与 EP 选择
-//! - 完整内容/model 权威、按字节有界的整段分离 LRU 缓存
-//! - [`infer_harmonic_noise_mono`]：重采样 → STFT → mask 网络 → ISTFT → 重采样回
-//!
-//! # 模型形态：频谱域（mask-only）
-//! 本模块使用**频谱域**模型：ONNX 里只有 mask 网络，输入 `spec [1,2,1025,T]`、
-//! 输出 `mask [1,2,1025,T]`；STFT/ISTFT 由 [`crate::hnsep_dsp`] 在 Rust 侧完成。
-//!
-//! 早期版本用的是**波形域**模型（图内含 STFT + 24 LSTM + ISTFT，输入输出都是
-//! `[1,N]`），它在 GPU 上几乎没有收益（实测 CoreML 1.02~1.04x）：LSTM 串行不可
-//! 并行，且图内的 STFT/ISTFT 要么不被 EP 支持而回退 CPU，要么把图切碎。
-//! 把 DSP 移出图外后，GPU 上剩下的是密集卷积网络，才有加速空间
-//! （与 OpenUtau 的 `Hnsep.cs` 同一做法）。
-//!
-//! # 与其他模块的关系
-//! - [`crate::hnsep_dsp`]：STFT / mask 施加 / ISTFT 的纯 DSP 实现。
-//! - `hnsep_onnx_stub.rs`：`onnx` feature 关闭时的空实现。
-//! - 上层调用方：`renderer::chain` 的 `HiFiGanStage::process_breath`。
-//!
-//! # 维护说明
-//! 模型的采样率/FFT 参数必须与 `hnsep_dsp` 的调用参数一致；
-//! 分离缓存的键**不含**任何曲线参数（分离只取决于源音频），
-//! 改动键的构成会让改参数时白跑一次推理，或更糟 —— 命中错源的 stem。
-//!
-//! ## 采样率契约（曾因违反而真实出错）
-//! [`infer_harmonic_noise_mono`] 的输入与两条 stem **必须都是调用方给的
-//! `sample_rate`**。模型只在 44100 上工作，所以中间要把输入重采样到 44100，
-//! 分离后**必须把 h 与 n 各自重采样回 `sample_rate`** —— 只做 truncate /
-//! zero-pad 是错的：48000 下内容会只占前 44100/48000 = 91.87%（时间压缩 8.1%），
-//! 尾部 8.1% 变成纯静音。
-//! 回归测试：`hnsep_dsp::e2e_hnsep::stems_are_resampled_back_to_the_output_rate`。
+//! Design notes: docs/backend/hifishifter-kernel/hnsep_onnx.md
 
 use crate::hnsep_chunk::{plan_chunks, HNSEP_FULL_MAX_SAMPLES};
 use crate::sync::MutexExt;
@@ -55,19 +23,20 @@ static SELECTED_EP: OnceLock<String> = OnceLock::new();
 static LOGGED_UNAVAILABLE: AtomicBool = AtomicBool::new(false);
 
 const HNSEP_MODEL_SR: u32 = 44_100;
-/// STFT 长度：与 `hnsep.yaml` 的 `n_fft` 一致（模型固定 1025 个频点）。
+/// STFT length: matches `n_fft` in `hnsep.yaml` (the model has a fixed 1025 bins).
 const HNSEP_N_FFT: usize = 2048;
-/// STFT 帧步长：与 `hnsep.yaml` 的 `hop_length` 一致。
+/// STFT hop: matches `hop_length` in `hnsep.yaml`.
 const HNSEP_HOP: usize = 512;
-/// HNSEP 分离缓存默认容量（可通过环境变量 HIFISHIFTER_HNSEP_CACHE_CAPACITY 覆盖）。
+/// Default HNSEP separation cache capacity (override with HIFISHIFTER_HNSEP_CACHE_CAPACITY).
 const HNSEP_CACHE_CAPACITY_DEFAULT: usize = 128;
-/// 缓存持有的两条stem按实际字节收费；这是kernel模型缓存上限，额外占用须与插件预算分别报告。
+/// The cache charges the two stems by actual bytes; this is the kernel model-cache limit, and
+/// extra use must be reported separately from the plugin budget.
 const HNSEP_CACHE_BYTES_DEFAULT: usize = 128 * 1024 * 1024;
 static SEPARATION_FLIGHT: Mutex<()> = Mutex::new(());
 static CACHE_HITS: AtomicU64 = AtomicU64::new(0);
 static INFERENCE_RUNS: AtomicU64 = AtomicU64::new(0);
 
-/// 读取环境变量或使用默认值获取 HNSEP 缓存初始容量。
+/// Initial HNSEP cache capacity from the environment variable or the default.
 fn hnsep_cache_initial_capacity() -> usize {
     std::env::var("HIFISHIFTER_HNSEP_CACHE_CAPACITY")
         .ok()
@@ -113,8 +82,8 @@ fn default_model_dir_guess() -> Option<PathBuf> {
         return Some(p);
     }
 
-    // 开发树兜底：模型仍放在 app crate 的 `resources/` 下（那才是打包时带的东西）。
-    // 见 `nsf_hifigan_onnx.rs` 里同一处的说明。
+    // Dev-tree fallback: the model still lives under the app crate's `resources/` (what packaging
+    // ships); see the same note in `nsf_hifigan_onnx.rs`.
     if let Some(app_p) = manifest.parent().map(|p| {
         p.join("src-tauri")
             .join("resources")
@@ -126,7 +95,7 @@ fn default_model_dir_guess() -> Option<PathBuf> {
         }
     }
 
-    // 发布/便携环境：模型位于可执行文件同级的 models/ 目录中
+    // Release / portable setup: the model sits in a models/ directory next to the executable
     if let Ok(exe) = std::env::current_exe() {
         if let Some(exe_dir) = exe.parent() {
             let p = exe_dir.join("models").join("hnsep");
@@ -161,7 +130,8 @@ fn resolve_model_path() -> Result<PathBuf, String> {
     )
 }
 
-/// 会话与实际模型完整摘要绑定；模型加载过程中变化就拒绝，不缓存不明版本stem。
+/// The session is bound to the full digest of the actual model; a change during loading is
+/// rejected so stems of an unknown version are never cached.
 fn model_digest(path: &Path) -> Result<blake3::Hash, String> {
     use std::io::Read;
     let mut file =
@@ -192,7 +162,8 @@ fn build_session_with_ep(onnx_path: &Path) -> Result<SeparatorSession, String> {
     }
     let _ = SELECTED_EP.set(ep.clone());
     let mut identity = blake3::Hasher::new();
-    // 资源策略也进入版本，旧保留arena的会话产物不借新策略的冷缓存身份。
+    // The resource policy is part of the version too, so products of sessions with the old
+    // retained arena do not borrow the cold-cache identity of the new policy.
     identity.update(b"hnsep-mask-stft-v3-cpu-transient-workspace");
     identity.update(digest.as_bytes());
     identity.update(ep.as_bytes());
@@ -207,7 +178,8 @@ pub fn selected_ep_name() -> Option<&'static str> {
     SELECTED_EP.get().map(|s| s.as_str())
 }
 
-/// 持久内容缓存绑定实际已加载模型/EP，不把用户切换设备的历史次数当模型身份。
+/// The persistent content cache binds to the actually loaded model/EP, not to how often the user
+/// switched devices.
 pub fn cache_identity() -> Result<String, String> {
     Ok(get_or_init_shared_session()?.identity.to_hex().to_string())
 }
@@ -215,30 +187,28 @@ pub fn cache_identity() -> Result<String, String> {
 fn get_or_init_shared_session(
 ) -> Result<Arc<SeparatorSession>, crate::vocoder_ort_session::SessionBuildError> {
     let mutex = SHARED_SESSION.get_or_init(|| Mutex::new(None));
-    // 快路径：已有会话直接克隆返回。
+    // Fast path: clone and return the existing session.
     if let Some(session) = mutex.lock_or_recover().clone() {
         return Ok(session);
     }
-    // 慢路径：构建在全局构建锁内进行（与 Vocoder / FCPE 串行化，避免并发
-    // D3D12 初始化在驱动层死锁），且**不持有容器锁** —— 构建是秒级操作，
-    // 持容器锁构建会让设备切换与关机清理全部卡死。
-    // ★ 全局单飞锁：同一时刻全局只允许一次会话构建（创建 + 烟测整体）。
-    // DirectML 的设备创建与首次推理都不能与其他 DML 操作并发 —— 两种并发
-    // 都会在驱动层挂起（见 ort_session::session_build_lock 的说明）。同一
-    // 模块的第二个到达者在此等待，构建完成后经下方的双重检查直接复用结果，
-    // 因此**不会出现同一模块并发构建**。
-    // 挂起由烟测超时兜底：持有者最多持锁一个 SMOKE_TEST_TIMEOUT
-    // （DirectML 10s），随后 DirectML 被禁用、等待者立即以 CPU 继续 ——
-    // 等待有界，绝不永久卡死。
-    // 有界等待（20s）：持有者的构建挂起时不再让渲染线程永久阻塞 ——
-    // 超时返回 Err，本次会话加载失败 → 该 Clip 失败但 pass 继续推进。
+    // Slow path: build under the global build lock (serialized with Vocoder / FCPE so concurrent
+    // D3D12 initialization cannot deadlock in the driver) and without holding the container lock:
+    // a build takes seconds, and holding the container lock would stall device switching and
+    // shutdown cleanup. Only one session build (create + smoke test) is allowed globally at a
+    // time; DirectML device creation and first inference must not run concurrently with other DML
+    // work (see `ort_session::session_build_lock`). A second arrival for the same module waits
+    // here and reuses the result via the double check below. A hang is bounded by the smoke-test
+    // timeout (the holder holds the lock at most one SMOKE_TEST_TIMEOUT, DirectML 10 s, then
+    // DirectML is disabled and waiters continue on CPU). The wait is bounded (20 s): on timeout
+    // it returns Err, this session load fails, that clip fails but the pass keeps going.
     let _build_flight =
         crate::vocoder_ort_session::acquire_session_build_lock(std::time::Duration::from_secs(20))?;
-    // 双重检查：等待期间其他线程（设备切换的异步预热）可能已完成构建。
+    // Double check: another thread (async prewarm after a device switch) may have built meanwhile.
     if let Some(session) = mutex.lock_or_recover().clone() {
         return Ok(session);
     }
-    // 构建期间 EP 设置再次变化（用户连续切换设备）→ 丢弃陈旧结果并重建。
+    // The EP setting changed during the build (repeated device switching): drop the stale
+    // result and rebuild.
     for _ in 0..3 {
         let generation_before = crate::vocoder_ort_session::ep_settings_generation();
         ensure_ort_init()?;
@@ -249,8 +219,8 @@ fn get_or_init_shared_session(
             continue;
         }
         let mut guard = mutex.lock_or_recover();
-        // 其他线程（设备切换的异步预热 / 并发的渲染线程）可能已完成构建：
-        // 复用已存在的会话，避免无谓替换与重复烟测。
+        // Another thread (async prewarm / concurrent render thread) may have finished building:
+        // reuse the existing session to avoid a needless replacement and repeated smoke test.
         if let Some(existing) = guard.as_ref() {
             return Ok(existing.clone());
         }
@@ -288,8 +258,9 @@ pub fn update_ort_ep(_choice: &str, _device_id: Option<i32>) {
             *guard = None;
         }
     }
-    // 异步预热：立即在后台用新 EP 重建会话，把秒级构建移出渲染热路径。
-    // 【测试进程不能留游离构建线程】见 `async_session_prewarm_enabled`。
+    // Async prewarm: rebuild the session in the background with the new EP at once, moving the
+    // seconds-long build off the render hot path. Test processes must not leave stray build
+    // threads; see `async_session_prewarm_enabled`.
     if !crate::vocoder_ort_session::async_session_prewarm_enabled() {
         return;
     }
@@ -303,16 +274,16 @@ pub fn update_ort_ep(_choice: &str, _device_id: Option<i32>) {
         .ok();
 }
 
-/// 后台预热结果：None = 尚未尝试/进行中；Some(Ok) = 就绪；Some(Err) = 失败。
-/// `is_available()` 的非阻塞依据。
+/// Background prewarm result: None = not tried / in progress; Some(Ok) = ready; Some(Err) =
+/// failed. The non-blocking basis of `is_available()`.
 static PREWARM: OnceLock<Mutex<Option<Result<(), String>>>> = OnceLock::new();
 static PREWARM_STARTED: AtomicBool = AtomicBool::new(false);
 
-/// 幂等地启动一次后台会话预热（**绝不阻塞**调用线程）。
-///
-/// App启动流程显式调用；`is_available()`只读结果，不启动预热。会话构建可能耗时数秒
-/// （GPU EP 的首次推理尤其慢），绝不能发生在 UI 线程 / 前端初始化命令 /
-/// 引擎 worker / 快照构建上 —— 那会阻塞前端初始化与全部 IPC。
+/// Starts a background session prewarm idempotently (never blocks the calling thread). Called
+/// explicitly by app startup; `is_available()` only reads the result. A session build can take
+/// seconds (the first GPU-EP inference especially) and must never happen on the UI thread /
+/// frontend init commands / the engine worker / snapshot building, as that would block frontend
+/// initialization and all IPC.
 pub fn ensure_background_prewarm() {
     if PREWARM_STARTED.swap(true, Ordering::AcqRel) {
         return;
@@ -320,14 +291,16 @@ pub fn ensure_background_prewarm() {
     let _ = std::thread::Builder::new()
         .name("ort-prewarm-hnsep".to_string())
         .spawn(|| {
-            // 【预热也要静音】预热做的是"建会话 + 首推理烟测"，与基准测试同一类负载，
-            // 而且它在**启动时**自动跑 —— 用户报的"启动就有杂音"正是它。
+            // Prewarm must mute too: it builds a session and smoke-tests once, the same kind of
+            // load as benchmarks, and it runs automatically at startup (the cause of reported
+            // "noise at startup").
             let _busy = crate::diagnostics_busy::enter("prewarm-hnsep");
             let _budget = crate::vocoder_ort_session::DiagnosticBudget::enter(2);
             let res = get_or_init_shared_session().map(|_| ());
-            // 【等不到租约不是结论】见 `prewarm_verdict`：诊断运行整段持有构建租约，
-            // 预热可能在它上面等到超时。那既不代表模型坏，也不该被缓存成"不可用"
-            // （那会让渲染链整条跳过直到重启）。
+            // Not getting the lease is not a verdict (see `prewarm_verdict`): a diagnostics run
+            // holds the build lease throughout and prewarm may time out waiting. That neither
+            // means the model is broken nor should be cached as "unavailable" (the render chain
+            // would skip entirely until restart).
             match crate::vocoder_ort_session::prewarm_verdict(res) {
                 Some(verdict) => {
                     *PREWARM.get_or_init(|| Mutex::new(None)).lock_or_recover() = Some(verdict);
@@ -337,7 +310,7 @@ pub fn ensure_background_prewarm() {
         });
 }
 
-/// 已明确判定不可用时的错误信息（"尚未尝试"不算不可用）。
+/// Error message once the model is definitely unavailable ("not tried yet" does not count).
 fn confirmed_unavailable() -> Option<String> {
     let guard = PREWARM.get_or_init(|| Mutex::new(None)).lock_or_recover();
     match guard.as_ref() {
@@ -346,12 +319,13 @@ fn confirmed_unavailable() -> Option<String> {
     }
 }
 
-/// **非阻塞**可用性查询：绝不构建会话（构建交给后台预热 / 显式加载路径）。
-///
-/// 尚未预热完成时返回 true（乐观）—— 调用方在 false 时会跳过处理器/分离/
-/// 分析路径，乐观是安全侧；真实失败会在首次实际使用或预热完成时暴露并缓存。
+/// Non-blocking availability query: never builds a session (building is left to background
+/// prewarm / the explicit load path). Returns true (optimistic) before prewarm completes: on
+/// false callers skip the processor / separation / analysis paths, so optimistic is the safe
+/// side; real failures surface and are cached on first use or when prewarm completes.
 pub fn is_available() -> bool {
-    // 可用性查询不改变后台任务生命周期；App显式预热、实际分离按需加载均保持。
+    // An availability query does not change background task lifecycles; explicit app prewarm and
+    // on-demand loading for real separation are both kept.
     match confirmed_unavailable() {
         Some(e) => {
             if debug_enabled() && !LOGGED_UNAVAILABLE.swap(true, Ordering::Relaxed) {
@@ -363,19 +337,16 @@ pub fn is_available() -> bool {
     }
 }
 
-/// 加载自检：建会话并跑一次**真实形态**的推理，用于诊断面板/人工排查。
-///
-/// 【为什么要跑真实形态】历史实现喂的是波形 `[1, N]` 并断言"至少 2 个输出" ——
-/// 那是**波形域**模型的接口。换成 mask-only 模型后，那段代码若被调用会立刻失败
-/// （输入名/形状不符、输出只有 1 个），表现为"模型坏了"的错误结论。
-/// 自检必须走与生产一致的路径（`hnsep_dsp` 的 STFT + mask 网络），否则它证明不了
-/// 任何事。这里刻意只跑一个最小 segment（32 帧）以保持自检轻量。
+/// Load self-check: builds a session and runs one inference of the real shape, for the
+/// diagnostics panel / manual troubleshooting. It must go through the production path (the
+/// `hnsep_dsp` STFT + mask network) and deliberately runs only a minimal segment (32 frames) to
+/// stay light (rationale: see the docs page).
 pub fn probe_load() -> Result<String, String> {
     ensure_ort_init()?;
     let onnx_path = resolve_model_path()?;
     let session = Arc::new(build_session_with_ep(&onnx_path)?);
 
-    // 一个 segment 的静音：长度 = SEGMENT_FRAMES * hop，足够走完整流水线。
+    // One segment of silence: length = SEGMENT_FRAMES * hop, enough to run the full pipeline.
     let samples = crate::hnsep_dsp::SEGMENT_FRAMES * HNSEP_HOP;
     let audio = vec![0.0f32; samples];
     let window = crate::hnsep_dsp::periodic_hann(HNSEP_N_FFT);
@@ -445,7 +416,8 @@ impl SeparationCache {
     fn entry_bytes(entry: &HnsepCacheEntry) -> usize {
         (entry.harmonic.len() + entry.noise.len()).saturating_mul(std::mem::size_of::<f32>())
     }
-    /// 成功stem仅以有界强引用缓存；超预算条目可返回给调用者，但不挤走其它有用缓存。
+    /// Successful stems are cached only by bounded strong references; an over-budget entry may be
+    /// returned to the caller but does not evict other useful cache entries.
     fn put(&mut self, key: SeparationKey, entry: HnsepCacheEntry) {
         let bytes = Self::entry_bytes(&entry);
         if bytes > self.max_bytes {
@@ -478,10 +450,9 @@ fn global_cache() -> &'static Mutex<SeparationCache> {
     })
 }
 
-/// 确保 HNSEP 分离缓存容量不小于给定值（仅增不减）。
-///
-/// 渲染线程可在开始批量渲染前调用此函数，根据轨道上的 clip 数量动态扩容，
-/// 避免在大量切片场景下因 LRU 容量不足导致缓存驱逐和重复推理。
+/// Ensures the HNSEP separation cache capacity is at least the given value (grow only). The
+/// render thread may call it before a batch render to scale with the clip count on the track,
+/// avoiding LRU eviction and repeated inference when there are many slices.
 pub fn ensure_cache_capacity(min_capacity: usize) {
     let next = min_capacity.max(1);
     let mut cache = global_cache().lock_or_recover();
@@ -492,9 +463,9 @@ pub fn ensure_cache_capacity(min_capacity: usize) {
     }
 }
 
-/// 清空全部谐波/噪声分离缓存。
-///
-/// 兼容原App的低频整体清理入口；正常查找已经由完整内容摘要自然防止等长换源误命中。
+/// Clears all harmonic/noise separation caches. A low-frequency whole-cache entry kept for
+/// compatibility with the original app; normal lookups already avoid a same-length source-swap
+/// false hit through the full content digest.
 pub fn clear_separation_cache() {
     let mut cache = global_cache().lock_or_recover();
     let cleared = cache.entries.len();
@@ -505,8 +476,9 @@ pub fn clear_separation_cache() {
     }
 }
 
-/// 分离仅由实际完整mono PCM、采样率与已加载model/EP决定，不由clip/view/轨道名决定。
-/// 相同内容跨组件共享；同路径等长换源（包括中间样本变化）必须失效。
+/// Separation depends only on the actual full mono PCM, sample rate and the loaded model/EP, not
+/// on clip / view / track names. Identical content is shared across components; a same-path,
+/// same-length source swap (including changes in the middle samples) must invalidate.
 fn separation_cache_key(audio: &[f32], sample_rate: u32, model: blake3::Hash) -> SeparationKey {
     let mut hash = blake3::Hasher::new();
     hash.update(b"hnsep-complete-mono-pcm-v2");
@@ -517,12 +489,9 @@ fn separation_cache_key(audio: &[f32], sample_rate: u32, model: blake3::Hash) ->
     *hash.finalize().as_bytes()
 }
 
-/// 把 f32 切片按位模式整块喂进哈希。
-///
-/// 【为什么不逐样本 `update(&sample.to_bits().to_le_bytes())`】每次 4 字节调用
-/// 都要过一遍哈希压缩器接口：10 分钟 48k 单声道 ≈ 3×10⁷ 次。整块 update 一次
-/// 搞定。SAFETY：`[f32]` 无 padding、对齐为 4，重解释为 `[u8]` 恒有效（等价于
-/// `bytemuck::cast_slice`，不引依赖）。
+/// Feeds an f32 slice into the hash as a whole bit pattern (one `update`, not per sample: 3×10⁷
+/// calls for ten minutes of 48k mono). SAFETY: `[f32]` has no padding and alignment 4, so
+/// reinterpreting as `[u8]` is always valid (equivalent to `bytemuck::cast_slice`).
 fn hash_f32_slice(hash: &mut blake3::Hasher, samples: &[f32]) {
     if samples.is_empty() {
         return;
@@ -536,7 +505,7 @@ fn hash_f32_slice(hash: &mut blake3::Hasher, samples: &[f32]) {
     hash.update(bytes);
 }
 
-/// 只在非实时诊断/worker读取；次数不包含session构建的烟测。
+/// Read only by non-realtime diagnostics / the worker; excludes session-build smoke tests.
 pub fn separation_cache_stats() -> (u64, u64, usize) {
     let bytes = global_cache().lock_or_recover().bytes;
     (
@@ -632,14 +601,15 @@ fn separate_chunked(
         }
         previous_core_end = chunk.core_end;
     }
-    // 计划已保证覆盖完整；最后一段之外的样本保持 0 只会出现在异常计划中。
+    // The plan guarantees full coverage; samples past the last segment stay 0 only on a bad plan.
     if previous_core_end != model_audio.len() {
         return Err("hnsep: chunk plan did not cover the whole input".to_string());
     }
     Ok(out)
 }
 
-/// 整段分离保持原DSP语义；完整内容缓存与single-flight都在worker，绝不切块HNSEP。
+/// Whole-clip separation keeps the original DSP semantics; the full-content cache and
+/// single-flight live on the worker, and HNSEP is never chunked.
 pub fn infer_harmonic_noise_mono(
     _clip_id: &str,
     audio_mono: &[f32],
@@ -647,8 +617,8 @@ pub fn infer_harmonic_noise_mono(
     _channel_index: u16,
     _source_fingerprint: Option<u64>,
 ) -> Result<(Arc<Vec<f32>>, Arc<Vec<f32>>), String> {
-    // 非阻塞可用性检查：真正的会话构建由下方加载路径完成（在该调用线程上
-    // 按需构建，不在 UI/命令/快照构建路径上同步构建）。
+    // Non-blocking availability check: the real session build is done by the load path below (on
+    // demand on this calling thread, never synchronously on UI / command / snapshot-build paths).
     if !is_available() {
         return Err("hnsep: model unavailable".to_string());
     }
@@ -659,11 +629,12 @@ pub fn infer_harmonic_noise_mono(
     let audio_len = audio_mono.len();
     let session = get_or_init_shared_session()?;
     let cache_key = separation_cache_key(audio_mono, sample_rate, session.identity);
-    // ORT本就串行使用唯一separator；把单飞边界前移到cache复查，避免并发重复STFT/推理。
-    // 【为什么毒化要恢复而不是报错】这把单飞锁跨"STFT→推理→重采样"整段持有，
-    // 而渲染循环的 catch_unwind 兜底恰好可能发生在持锁期内 —— 按"毒化即永久
-    // 失败"处理会让此后**所有** HNSEP 分离（气声/张力 clip 渲染）永久失败直到
-    // 重启。互斥语义在毒化后仍然成立，与全仓库的 into_inner 恢复策略一致。
+    // ORT already uses the single separator serially; the single-flight boundary moves up to the
+    // cache re-check to avoid concurrent duplicate STFT/inference. Recover from poisoning instead
+    // of erroring: this lock is held across STFT → inference → resampling, and the render loop's
+    // catch_unwind may fire while it is held; "poisoned means permanent failure" would fail all
+    // HNSEP separation until restart. Mutex semantics still hold after poisoning, as in the
+    // repo-wide into_inner recovery policy.
     let _flight = SEPARATION_FLIGHT.lock_or_recover();
     {
         let mut cache = global_cache().lock_or_recover();
@@ -682,18 +653,18 @@ pub fn infer_harmonic_noise_mono(
         }
     }
 
-    // 成功cache命中无需再分配整段工作区；短 Clip 走整段路径，长 Clip 在
-    // separate_chunked 内按块做资源预检。
+    // A successful cache hit needs no whole-span workspace allocation; short clips take the
+    // whole-span path, long clips get a per-chunk resource pre-check inside separate_chunked.
     let model_audio = if sample_rate == HNSEP_MODEL_SR {
         audio_mono.to_vec()
     } else {
         crate::mel_utils::linear_resample_mono(audio_mono, sample_rate, HNSEP_MODEL_SR)
     };
 
-    // ── 频谱域分离：STFT → mask 网络 → ISTFT ─────────────────────────────
+    // ── Spectral-domain separation: STFT → mask network → ISTFT ─────────
     //
-    // 模型只做 mask；STFT/ISTFT 在 Rust 侧（`hnsep_dsp`）。这与 OpenUtau 的
-    // `Hnsep.cs` 一致，也是让 GPU 有可加速算子的前提（见模块头说明）。
+    // The model only computes the mask; STFT/ISTFT are on the Rust side (`hnsep_dsp`), as in
+    // OpenUtau's `Hnsep.cs`, and that is what gives the GPU operators to accelerate.
     let window = crate::hnsep_dsp::periodic_hann(HNSEP_N_FFT);
     let harmonic = if model_audio.len() > HNSEP_FULL_MAX_SAMPLES {
         log::warn!(
@@ -714,28 +685,20 @@ pub fn infer_harmonic_noise_mono(
         )?
     };
 
-    // 噪声 = 原信号 − 谐波（在**模型采样率**下相减，与波形域模型的定义一致）。
-    // 必须在重采样回输出采样率**之前**做：此处 model_audio 与 harmonic 同域同长，
-    // 相减结果精确满足 `h + n == model_audio`。
+    // Noise = original − harmonic, subtracted at the model sample rate (as the waveform-domain
+    // model defines it). Do it before resampling back to the output rate: model_audio and
+    // harmonic share domain and length here, so `h + n == model_audio` holds exactly.
     let noise: Vec<f32> = model_audio
         .iter()
         .zip(harmonic.iter())
         .map(|(a, h)| a - h)
         .collect();
 
-    // ── 重采样回输出采样率 ────────────────────────────────────────────────
+    // ── Resample back to the output rate ──────────────────────────────────
     //
-    // 【为什么必须重采样回去，而不是直接截断/补零】上面把输入重采样到了模型原生
-    // 的 44100；分离得到的 stem 因此也是 **44100** 的。若只按输出长度 truncate /
-    // zero-pad，就等于把 44100 的波形当成输出采样率的波形使用：
-    // 48000 下内容只占前 44100/48000 = 91.87%，**时间被压缩 8.1%**、尾部 8.1%
-    // 变成纯静音；再叠加声码器自身的 48k→44.1k 重采样，谐波包络与 F0 时间轴
-    // 错位，听感即"跑调 / 整体不对"。模块头注释一直写着"…→ ISTFT → 重采样回"，
-    // 但代码里缺了这一步（已有回归测试 `stems_are_resampled_back_to_the_output_rate`）。
-    //
-    // 线性重采样是**线性**算子，h 与 n 同长、用同一插值网格，故
-    // `resample(h) + resample(n) == resample(h+n) == resample(model_audio)`，
-    // 即 `h + n == x` 在非原生采样率下**同样成立**（仅差浮点误差）。
+    // The stems must be resampled back, not truncated / zero-padded: they are at 44100 after the
+    // input was resampled to the model's native rate (see the docs page). Linear resampling is
+    // linear, so `h + n == x` also holds at non-native rates (up to float error).
     let (harmonic, noise) = if sample_rate == HNSEP_MODEL_SR {
         (harmonic, noise)
     } else {

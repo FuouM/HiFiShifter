@@ -1,62 +1,29 @@
-/*
- * formant_morph/decimator.rs - 共振峰分析用的抗混叠降采样器。
- *
- * 主要内容：
- * - `Decimator`：FIR 低通 + 整数抽取，把任意采样率的 mono PCM 降到共振峰
- *   分析域（目标 ~11 kHz）。分析速率取 `in_rate / D`（D 为整数抽取因子），
- *   因此调用方必须用 `analysis_rate()` 的返回值做频率换算，而不是假设
- *   恰好等于目标速率（例如 48k → 12k，44.1k → 11.025k）。
- *
- * 与其他模块的关系：
- * - 仅被 `formant_morph/mod.rs` 与 `formant_morph/analysis.rs` 使用。
- * - 刻意不复用 `mixdown::linear_resample_interleaved`（线性插值无抗混叠，
- *   48k→11k 会产生混叠并污染 LPC 极点估计）。
- *
- * 设计要点：
- * - Blackman 窗 sinc 低通（N=129）：阻带 ≥ -58 dB，过渡带 ≈ 5.5·in_rate/N，
- *   通带上沿 ≈ 0.45·in_rate/D − trans/2，保证 F2（≤3.2 kHz）无衰减。
- * - D = 1 时严格恒等直通（逐样本相等），不做滤波。
- * - 滤波器有 (N-1)/2 样本的群时延，输出按整体时延对齐（调用方按缓冲处理，
- *   不做样本级对齐；帧分析对固定时延不敏感）。
- *
- * 维护说明：
- * - 严禁在 D > 1 时跳过低通直接抽取（会混叠）。
- * - taps 归一化到 DC 增益为 1，保证通带响度不变。
- */
+//! Anti-aliasing decimator for formant analysis.
+//!
+//! Design notes: docs/backend/hifishifter-kernel/formant_morph/decimator.md
 
-/// FIR 阶数（抽头数-1）。129 抽头在 48k 下过渡带约 ±2 kHz。
+/// FIR order (taps - 1). 129 taps give a transition band of about +-2 kHz at 48k.
 const FIR_TAPS: usize = 129;
 
-/// 降采样器：FIR 抗混叠 + 整数抽取。
 pub struct Decimator {
-    /// 归一化 FIR 低通抽头（DC 增益 = 1）。
+    /// Normalized FIR low-pass taps (DC gain = 1).
     taps: Vec<f32>,
-    /// 输入历史（环形延迟线），长度 = taps 长度。
+    /// Input history (ring delay line), as long as the taps.
     delay: Vec<f32>,
-    /// 延迟线写指针（指向最旧样本位置）。
+    /// Delay-line write pointer (points at the oldest sample's position).
     write_pos: usize,
-    /// 整数抽取因子。
     decim: usize,
-    /// 抽取相位计数。
     phase: usize,
-    /// 实际分析采样率（= in_rate / decim）。
+    /// Actual analysis sample rate (= in_rate / decim).
     analysis_rate: f32,
 }
 
 impl Decimator {
-    /// 创建降采样器。
-    ///
-    /// 流程：
-    /// 1. `decim = round(in_rate / target_rate)`，至少为 1。
-    /// 2. `decim == 1` → 恒等直通（不建滤波器）。
-    /// 3. 否则生成 Blackman 窗 sinc 低通，截止 = 0.45 × in_rate / decim，
-    ///    抽头归一化到 DC 增益 1。
-    ///
-    /// 参数：
-    /// - `in_rate`：输入采样率。
-    /// - `target_rate`：目标分析速率（近似值，实际为 in_rate/decim）。
-    ///
-    /// 返回：`None` 表示参数非法（采样率为 0）。
+    /// Creates a decimator. `decim = round(in_rate / target_rate)` (at least 1); `decim == 1` is an
+    /// identity pass-through (no filter built); otherwise a Blackman-window sinc low-pass with
+    /// cutoff 0.45 x in_rate / decim and taps normalized to DC gain 1. `target_rate` is
+    /// approximate (the real rate is in_rate/decim). Returns `None` for invalid parameters
+    /// (rate 0).
     pub fn new(in_rate: u32, target_rate: u32) -> Option<Decimator> {
         if in_rate == 0 || target_rate == 0 {
             return None;
@@ -85,17 +52,14 @@ impl Decimator {
         })
     }
 
-    /// 实际分析采样率（in_rate / decim）。
+    /// Actual analysis sample rate (in_rate / decim).
     pub fn analysis_rate(&self) -> f32 {
         self.analysis_rate
     }
 
-    /// 处理一段 mono 输入，返回抽取后的样本。
-    ///
-    /// 规则：
-    /// - `decim == 1`：原样拷贝（严格恒等）。
-    /// - 其余：FIR 卷积后每 `decim` 个输入样本输出 1 个。
-    ///   流式安全：内部保留延迟线，可分块调用。
+    /// Processes a chunk of mono input and returns the decimated samples. `decim == 1` copies
+    /// as is (strictly identity); otherwise FIR convolution and one output per `decim` input
+    /// samples. Streaming-safe: the delay line is kept internally, so chunked calls are fine.
     pub fn process(&mut self, input: &[f32]) -> Vec<f32> {
         if self.decim == 1 {
             return input.to_vec();
@@ -113,10 +77,11 @@ impl Decimator {
         out
     }
 
-    /// 用当前延迟线计算一个滤波输出样本。
+    /// Computes one filtered output sample from the current delay line.
     fn convolve(&self) -> f32 {
-        // delay 为环形缓冲：write_pos 指向最旧样本的写入位（下一帧覆盖它），
-        // 因此最新样本在 (write_pos - 1 + len) % len，按 tap 序从新到旧累加。
+        // delay is a ring buffer: write_pos points at the oldest sample's write slot (overwritten
+        // by the next frame), so the newest sample is at (write_pos - 1 + len) % len; taps are
+        // accumulated newest to oldest.
         let n = self.delay.len();
         let mut acc = 0.0_f32;
         for (k, &tap) in self.taps.iter().enumerate() {
@@ -127,10 +92,9 @@ impl Decimator {
     }
 }
 
-/// 设计 Blackman 窗 sinc 低通（线性相位，DC 增益 1）。
-///
-/// 参数：`in_rate` 输入采样率，`decim` 抽取因子，`taps` 抽头数。
-/// 截止频率取 0.45 × in_rate / decim（新奈奎斯特的 90%）。
+/// Designs a Blackman-window sinc low-pass (linear phase, DC gain 1). Parameters: `in_rate` input
+/// rate, `decim` decimation factor, `taps` tap count. The cutoff is 0.45 x in_rate / decim (90% of
+/// the new Nyquist).
 fn design_lowpass(in_rate: f32, decim: f32, taps: usize) -> Vec<f32> {
     let cutoff = 0.45 * in_rate / decim;
     let omega = 2.0 * std::f32::consts::PI * cutoff / in_rate;
@@ -138,7 +102,7 @@ fn design_lowpass(in_rate: f32, decim: f32, taps: usize) -> Vec<f32> {
     let mut out = vec![0.0_f32; taps];
     for (i, tap) in out.iter_mut().enumerate() {
         let m = i as f32 - center;
-        // Blackman 窗
+        // Blackman window
         let w = 0.42 - 0.5 * (2.0 * std::f32::consts::PI * i as f32 / (taps - 1) as f32).cos()
             + 0.08 * (4.0 * std::f32::consts::PI * i as f32 / (taps - 1) as f32).cos();
         let sinc = if m.abs() < 1.0e-9 {
@@ -163,7 +127,7 @@ mod tests {
 
     const IN_RATE: u32 = 48_000;
 
-    /// 生成正弦测试信号。
+    /// Generates a sine test signal.
     fn sine(freq_hz: f32, sr: u32, secs: f32, amp: f32) -> Vec<f32> {
         (0..(sr as f32 * secs) as usize)
             .map(|i| amp * (2.0 * std::f32::consts::PI * freq_hz * i as f32 / sr as f32).sin())
@@ -179,7 +143,7 @@ mod tests {
 
     #[test]
     fn identity_when_no_decimation_needed() {
-        // 16k / 11.025k → decim = round(1.45) = 1 → 恒等直通
+        // 16k / 11.025k -> decim = round(1.45) = 1 -> identity pass-through
         let mut d = Decimator::new(16_000, 11_025).unwrap();
         assert_eq!(d.decim, 1);
         let input = sine(440.0, 16_000, 0.05, 0.5);
@@ -205,7 +169,7 @@ mod tests {
 
     #[test]
     fn passband_content_is_preserved() {
-        // 220 Hz 在通带内：降采样后 RMS 变化 < 0.2 dB
+        // 220 Hz is in the passband: RMS changes < 0.2 dB after downsampling
         let mut d = Decimator::new(IN_RATE, 11_025).unwrap();
         let input = sine(220.0, IN_RATE, 0.25, 0.5);
         let out = d.process(&input);
@@ -219,8 +183,8 @@ mod tests {
 
     #[test]
     fn out_of_band_content_is_suppressed() {
-        // 13 kHz 超出 12k 输出的奈奎斯特（6 kHz）：不滤波会混叠到 1 kHz。
-        // 要求抑制 ≥ 40 dB（输出 RMS < 输入的 1%）。
+        // 13 kHz is beyond the Nyquist (6 kHz) of the 12k output: without filtering it would
+        // alias to 1 kHz. Require >= 40 dB suppression (output RMS < 1% of input).
         let mut d = Decimator::new(IN_RATE, 11_025).unwrap();
         let input = sine(13_000.0, IN_RATE, 0.25, 0.5);
         let out = d.process(&input);
@@ -233,7 +197,7 @@ mod tests {
 
     #[test]
     fn streaming_equals_bulk() {
-        // 分块调用与一次性调用结果一致（延迟线状态正确）。
+        // Chunked calls match a one-shot call (delay-line state is correct).
         let input = sine(220.0, IN_RATE, 0.2, 0.5);
         let mut bulk = Decimator::new(IN_RATE, 11_025).unwrap();
         let whole = bulk.process(&input);

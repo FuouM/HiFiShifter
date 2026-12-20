@@ -1,80 +1,70 @@
-//! 「导入文件夹」的目录扫描：把一个或一批目录展开成**按目录分组**的媒体文件清单。
+//! Directory scan of "import folder": expands one or several directories into a media file list
+//! **grouped by directory**.
 //!
-//! # 为什么这一层在内核
-//! 它只做文件系统枚举与扩展名筛选，不碰任何宿主 API —— 于是独立 App 与 ARA 插件
-//! 能用**同一份**实现。此前它只住在 app 的 `commands/file_browser.rs` 里，插件够不到，
-//! 于是插件里"导入文件夹"是死的（扫描命令不存在）。复制一份到插件则是另一条死路：
-//! 媒体扩展名名单一旦有两份，两边就会各自漂移（见 [`crate::media`] 与前端
-//! `fileKinds.ts` 的既有对齐测试）。
-//!
-//! # 它不是 `search_files_recursive` 的一个选项
-//! 后者是"找东西"：带相关性排序与 `max_results` 截断 —— 截断在搜索里是对的（用户
-//! 看前 N 条），在导入里是**数据丢失**（用户以为全进来了）。本模块只做枚举与分组，
-//! 不排序、不按相关度截断，唯一的截断是总量上限且必须回传 `truncated` 让前端确认。
+//! Design notes: docs/backend/hifishifter-kernel/folder_scan.md
 use std::path::{Path, PathBuf};
 
-/// 文件浏览器里代表「此电脑」的虚拟路径。它不是真实目录，任何扫描都必须拒绝它。
+/// Virtual path representing "This PC" in the file browser. It is not a real directory and every
+/// scan must reject it.
 pub const VIRTUAL_COMPUTER_PATH: &str = "computer://";
 
-/// 单次目录导入的媒体文件数上限。
-///
-/// 【为什么是两万】与用户实测的"一个目录两万多个文件"这一已知量级对齐：它既能让
-/// 正常的大目录一次导入完，又能挡住"误拖 `C:\Users`"这类把应用拖死的情形。
-/// 触顶时**不静默截断**，而是回传 `truncated` 让前端确认。
+/// Cap on media files per directory import: 20,000, matching the known "20k+ files in one
+/// directory" magnitude. It lets normal large directories import in one go while stopping cases
+/// like "accidentally dragged a whole user-profile folder" that would freeze the app. Hitting
+/// the cap does not truncate silently; `truncated` is returned for the frontend to confirm.
 pub const DEFAULT_MAX_COLLECT_FILES: usize = 20_000;
 
-/// 单次扫描检视的目录条目总数上限（防病态目录树，与文件数上限是两道不同的闸）。
+/// Cap on total directory entries inspected in one scan (guards pathological trees; a separate
+/// gate from the file-count cap).
 pub const MAX_COLLECT_ENTRIES: usize = 200_000;
 
-/// 递归深度上限。与搜索遍历同一个数量级：轨道树再深也没有意义。
+/// Recursion depth cap, of the same order as search traversal: a deeper track tree is meaningless.
 pub const MAX_COLLECT_DEPTH: usize = 32;
 
-/// `collect_folder_media` 的选项。
 #[derive(serde::Deserialize, Default, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct CollectFolderMediaOptions {
-    /// 是否递归下钻子目录。默认否（与 REAPER 的默认一致）。
+    /// Whether to descend into subdirectories. Default no (same as REAPER's default).
     #[serde(default)]
     pub recursive: bool,
-    /// 是否包含隐藏项。默认否（与 `list_directory` 同口径）。
+    /// Whether to include hidden entries. Default no (same as `list_directory`).
     #[serde(default)]
     pub include_hidden: bool,
-    /// 媒体文件总数上限；缺省取 [`DEFAULT_MAX_COLLECT_FILES`]。
+    /// Cap on the total media file count; defaults to [`DEFAULT_MAX_COLLECT_FILES`].
     #[serde(default)]
     pub max_files: Option<usize>,
 }
 
-/// 一个目录（及其直属媒体文件）在导入时的分组。
+/// Grouping of one directory (and its direct media files) at import time.
 #[derive(serde::Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct FolderMediaGroup {
-    /// 该组的源目录绝对路径。
+    /// Absolute path of this group's source directory.
     pub dir: String,
-    /// 建议的轨道名：顶层目录 = 目录名；子目录 = 相对路径（`Takes/Sub`）。
+    /// Suggested track name: top-level directory = directory name; subdirectory = relative path
+    /// (`Takes/Sub`).
     pub label: String,
-    /// 该目录**直属**的媒体文件绝对路径。
+    /// Absolute paths of the media files **directly** in this directory.
     pub paths: Vec<String>,
-    /// 该目录是否含有子目录。
-    ///
-    /// 【为什么在非递归时也要给】前端用它决定"递归导入"这个选项要不要展示 ——
-    /// 展示与否不能取决于"这次有没有真的递归"。
+    /// Whether this directory has subdirectories. Provided even when not recursing: the frontend
+    /// uses it to decide whether to show the "recursive import" option, and showing it must not
+    /// depend on whether this scan actually recursed.
     pub has_subdirs: bool,
 }
 
-/// 一次目录扫描的结果。
 #[derive(serde::Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct FolderMediaScan {
     pub groups: Vec<FolderMediaGroup>,
     pub total_files: usize,
-    /// 是否因上限提前收手。为真时前端必须让用户确认，而不是当作完整结果导入。
+    /// Whether it stopped early at a cap. When true the frontend must let the user confirm
+    /// rather than import it as a complete result.
     pub truncated: bool,
-    /// 被拒绝的顶层路径及原因（`drive_root` / `not_found` / `not_a_directory` /
-    /// `virtual_path`）。
+    /// Rejected top-level paths and reasons (`drive_root` / `not_found` / `not_a_directory` /
+    /// `virtual_path`).
     pub rejected: Vec<RejectedPath>,
 }
 
-/// 一条被拒绝的顶层路径。
 #[derive(serde::Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct RejectedPath {
@@ -82,16 +72,12 @@ pub struct RejectedPath {
     pub reason: String,
 }
 
-/// 该条目是否应被当作"隐藏"而不列出。
-///
-/// 【Windows 为什么不能只看点开头】Windows 的隐藏是一个文件属性
-/// （`FILE_ATTRIBUTE_HIDDEN`），`desktop.ini` / `Thumbs.db` 这类都不以点开头。
-/// 只判前缀等于对 Windows 用户完全没生效。
-///
-/// 【系统文件为什么不随开关显示】`System Volume Information` / `$RECYCLE.BIN` 带
-/// `FILE_ATTRIBUTE_SYSTEM`，即使用户打开"显示隐藏文件"也不该看到 —— 资源管理器
-/// 为此另有一个默认关闭的"隐藏受保护的操作系统文件"选项。与其再加一个开关，
-/// 这里直接始终隐藏：显示它们只会让人误删。
+/// Whether the entry should be treated as hidden and not listed. On Windows hidden is a file
+/// attribute (`FILE_ATTRIBUTE_HIDDEN`) and `desktop.ini` / `Thumbs.db` do not start with a dot, so
+/// a prefix check alone does nothing for Windows users. System files (`System Volume Information`
+/// / `$RECYCLE.BIN`, `FILE_ATTRIBUTE_SYSTEM`) stay hidden even when the user shows hidden files
+/// (Explorer has a separate default-off option for protected OS files): showing them only invites
+/// accidental deletion, so they are always hidden instead of adding another switch.
 #[cfg(windows)]
 pub fn is_hidden_entry(metadata: &std::fs::Metadata, name: &str) -> bool {
     use std::os::windows::fs::MetadataExt;
@@ -104,20 +90,17 @@ pub fn is_hidden_entry(metadata: &std::fs::Metadata, name: &str) -> bool {
     name.starts_with('.') || attributes & FILE_ATTRIBUTE_HIDDEN != 0
 }
 
-/// 非 Windows：点开头即隐藏（macOS / Linux 的惯例）。
+/// Non-Windows: a leading dot means hidden (macOS / Linux convention).
 #[cfg(not(windows))]
 pub fn is_hidden_entry(_metadata: &std::fs::Metadata, name: &str) -> bool {
     name.starts_with('.')
 }
 
-/// 顶层路径为什么不能被扫描。
-///
-/// 【为什么必须挡盘符根】文件浏览器把盘符条目也显示成"目录"，于是"目录可拖"会让
-/// `C:\` 变成可拖对象 —— 递归开启时等于全盘扫描。
-///
-/// 【为什么用"父目录为空"而不是匹配盘符形状】`C:` 只是恰好像盘符的路径；UNC
-/// （`\\server\share`）与其它平台的根写法会让形状匹配漏判。结构化判据更稳：
-/// 任何根都没有父目录。
+/// Why a top-level path cannot be scanned. Drive roots must be blocked: the file browser shows
+/// drive entries as "directories", so "directories are draggable" would make a drive root a
+/// drag target, a whole-disk scan with recursion on. The criterion is "no parent directory"
+/// instead of matching a drive-letter shape: UNC (`\\server\share`) and other platforms' root
+/// forms would slip through shape matching, while every root structurally has no parent.
 fn reject_reason(path: &Path) -> Option<&'static str> {
     if path.to_string_lossy() == VIRTUAL_COMPUTER_PATH {
         return Some("virtual_path");
@@ -134,7 +117,6 @@ fn reject_reason(path: &Path) -> Option<&'static str> {
     None
 }
 
-/// 目录扫描的累积状态。
 struct FolderScanState {
     groups: Vec<FolderMediaGroup>,
     total_files: usize,
@@ -147,18 +129,17 @@ struct FolderScanState {
 }
 
 impl FolderScanState {
-    /// 是否已经收满（文件数或条目预算任一用尽）。
+    /// Whether it is already full (file count or entry budget exhausted).
     fn full(&self) -> bool {
         self.total_files >= self.max_files || self.entries_visited >= MAX_COLLECT_ENTRIES
     }
 }
 
-/// 递归枚举一个目录，按目录分组产出媒体文件。
-///
-/// 【为什么不排序文件】排序用前端的 `compareFileNames`（手写的资源管理器序）。
-/// 在这里再写一份必然与前端漂移，而"同一份目录在两个界面给出两种顺序"正是本项目
-/// 已经踩过的坑。这里只保证**遍历确定**（子目录按小写名排序），组内文件的顺序
-/// 交给前端。
+/// Recursively enumerates one directory, producing media files grouped by directory. Files are
+/// deliberately not sorted: sorting uses the frontend `compareFileNames` (a hand-written
+/// Explorer order), and a second copy here would drift ("one directory in two orders in two UIs"
+/// is a pit this project already fell into). Only **traversal determinism** is guaranteed
+/// (subdirectories sorted by lowercase name); the in-group file order is left to the frontend.
 fn collect_folder_group(dir: &Path, label: String, depth: usize, state: &mut FolderScanState) {
     if state.full() {
         state.truncated = true;
@@ -168,7 +149,8 @@ fn collect_folder_group(dir: &Path, label: String, depth: usize, state: &mut Fol
         state.truncated = true;
         return;
     }
-    // 环防护：junction / 符号链接目录环会让无防护递归栈溢出崩溃。
+    // Cycle guard: a junction / symlink directory cycle would overflow the stack of an unguarded
+    // recursion.
     let Ok(key) = dir.canonicalize() else {
         return;
     };
@@ -187,7 +169,7 @@ fn collect_folder_group(dir: &Path, label: String, depth: usize, state: &mut Fol
             break;
         }
         state.entries_visited += 1;
-        // 不跟随符号链接：与 `list_directory` 同口径。
+        // Symlinks are not followed: same as `list_directory`.
         let Ok(file_type) = entry.file_type() else {
             continue;
         };
@@ -212,8 +194,9 @@ fn collect_folder_group(dir: &Path, label: String, depth: usize, state: &mut Fol
         }
     }
 
-    // 文件数上限要在**这里**收口，而不是等所有组收完 —— 否则截断的粒度会是"整组"，
-    // 一个含 3 万文件的目录会先把 total 顶穿再被丢弃。
+    // The file cap must be applied **here**, not after all groups finish; otherwise truncation
+    // would be whole-group granular and a 30k-file directory would blow past `total` before
+    // being dropped.
     let remaining = state.max_files.saturating_sub(state.total_files);
     if paths.len() > remaining {
         paths.truncate(remaining);
@@ -221,8 +204,9 @@ fn collect_folder_group(dir: &Path, label: String, depth: usize, state: &mut Fol
     }
     state.total_files += paths.len();
 
-    // 子目录按小写名排序：`read_dir` 的顺序由文件系统决定，不排序会让"哪些组先
-    // 建轨道"随机器而变，导入结果不可复现。
+    // Subdirectories sort by lowercase name: `read_dir` order is decided by the file system, and
+    // without sorting "which group creates tracks first" would vary per machine, making imports
+    // irreproducible.
     subdirs.sort_by_key(|a| a.0.to_lowercase());
 
     let has_subdirs = !subdirs.is_empty();
@@ -237,16 +221,16 @@ fn collect_folder_group(dir: &Path, label: String, depth: usize, state: &mut Fol
         return;
     }
     for (name, path) in subdirs {
-        // 子目录的 label 是**相对路径**（`Takes/Sub`）：前端按它建轨道树，
-        // 名称里也就自带"这个目录从哪来"的全部信息。
+        // A subdirectory's label is a relative path (`Takes/Sub`): the frontend builds the track
+        // tree from it, so the name already carries where the directory came from.
         collect_folder_group(&path, format!("{label}/{name}"), depth + 1, state);
     }
 }
 
-/// 把一个或一批目录展开成"按目录分组的媒体文件清单"。
-///
-/// 调用方负责**路径准入**（App 侧是它自己的文件系统，插件侧必须先过授权根校验）；
-/// 本函数只做枚举与分组，不读宿主、不写磁盘。
+/// Expands one or several directories into a per-directory-grouped media file list. The caller
+/// owns **path admission** (the app side is its own file system; the plugin side must first pass
+/// the authorized-root check); this function only enumerates and groups, reads no host and writes
+/// no disk.
 pub fn collect_folder_media(
     dirs: Vec<String>,
     options: Option<CollectFolderMediaOptions>,
@@ -281,13 +265,14 @@ pub fn collect_folder_media(
             });
             continue;
         }
-        // 顶层组的 label 就是目录名（根轨道名）；子目录用相对路径，前端据此建树。
+        // The top-level group's label is the directory name (root track name); subdirectories use
+        // relative paths, from which the frontend builds the tree.
         let label = path
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| trimmed.clone());
-        // 每个被拖入的目录各自一份 visited：同一个物理目录被两个不同的拖入项覆盖时
-        // 不该互相吞掉（用户明确拖了两个，就该看到两组）。
+        // Each dragged-in directory gets its own visited set: one physical directory covered by
+        // two different dragged items must not swallow itself (two drags should show two groups).
         state.visited.clear();
         collect_folder_group(&path, label, 0, &mut state);
     }

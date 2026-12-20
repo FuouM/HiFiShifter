@@ -1,11 +1,6 @@
-//! FLAC 编码器（rusty_flac 0.1.3，纯 Rust，Apache-2.0）。
+//! FLAC encoder (rusty_flac 0.1.3, pure Rust, Apache-2.0).
 //!
-//! rusty_flac 的 `Encoder::finish(self)` 一次性返回完整 FLAC 流（暂无流式
-//! 写盘 API），因此与 MP3 相同采用"内存缓冲、finish 后落盘"策略；内存峰值
-//! ≈ 成品文件大小 + 编码器内部缓存的全部 i32 量化平面（约 4 B/样本/声道）。
-//! FLAC 采样率为全表（≤ 2^20 Hz），无需 MP3 式的档位约束。
-//! 量化经 [`super::quantize`]（可选 TPDF 抖动）手动完成后 `push_interleaved`，
-//! 以便与 WAV 整数输出保持完全一致的量化语义。
+//! Design notes: docs/backend/hifishifter-kernel/encode/flac.md
 
 use super::quantize;
 use super::{
@@ -18,12 +13,12 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
 pub struct FlacFileEncoder {
-    /// `finish(self)` 消费编码器，用 Option 便于 take。
+    /// `finish(self)` consumes the encoder; an Option makes `take` possible.
     encoder: Option<RustyFlacEncoder>,
     bits: u32,
     dither: DitherMode,
     dither_state: quantize::DitherState,
-    /// 量化后的 i32 暂存，复用以避免每次 push 重新分配。
+    /// Quantized i32 scratch, reused to avoid reallocating on every push.
     scratch: Vec<i32>,
     path: PathBuf,
     cancel_flag: Option<Arc<AtomicBool>>,
@@ -109,7 +104,7 @@ mod tests {
         ))
     }
 
-    /// 立体声交错正弦（左右同相）。
+    /// Stereo interleaved sine (left and right in phase).
     fn tone(frames: usize) -> Vec<f32> {
         (0..frames)
             .flat_map(|i| {
@@ -119,7 +114,8 @@ mod tests {
             .collect()
     }
 
-    /// 落盘后摘要与文件长度一致，且以 FLAC 魔数 `fLaC` 开头。
+    /// After writing, the digest matches the file length and the file starts with the FLAC magic
+    /// `fLaC`.
     #[test]
     fn encodes_pcm_to_a_flac_stream() {
         let path = temp_path("basic");
@@ -138,7 +134,7 @@ mod tests {
         assert_eq!(&bytes[..4], b"fLaC");
     }
 
-    /// 取消标志在 push 前生效时立即返回 `Cancelled`，不写出数据。
+    /// A cancel flag set before push returns `Cancelled` at once and writes no data.
     #[test]
     fn a_cancelled_encoder_refuses_to_push() {
         let path = temp_path("cancel");

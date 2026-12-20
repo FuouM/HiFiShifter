@@ -1,17 +1,6 @@
-//! `log_settings.json` 的读写：独立于 `UiSettings` 的轻量日志策略文件。
+//! Read/write of `log_settings.json`: a light log-policy file separate from `UiSettings`.
 //!
-//! 【为什么不塞进 app_config.json】日志在 `main.rs:40` / DLL 入口就初始化，而
-//! `UiSettings` 要等 Tauri setup（`lib.rs:472`）与前端 `get_ui_settings` 才到。
-//! 把"无日志"这个明确选择放进巨型配置里，用户每次启动都会被先写一段日志。
-//! 独立文件还避免 `persistUiSettings` 的 70+ 字段全量序列化把档位写回默认。
-//!
-//! 格式（`schemaVersion=1`，未知字段忽略）：
-//! ```json
-//! {"schemaVersion":1,"verbosity":"low","updatedAt":"...","updatedBy":"ui",
-//!  "temporaryUntil":null,"lastSessionId":null}
-//! ```
-//! 非法值 / 解析失败 / 未来版本一律回落 `Low`，并写一行 stderr 自证（日志系统
-//! 自身失效的最后通道，不属常规日志）。
+//! Design notes: docs/backend/hifishifter-kernel/log_settings.md
 
 use crate::log_policy::{LogVerbosity, DEFAULT_VERBOSITY, POLICY_VERSION};
 use crate::sync::MutexExt;
@@ -19,10 +8,11 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-/// 文件名常量：**只在这里定义一次**（静态门禁会检查）。
+/// File-name constant: defined only here (a static gate checks it).
 pub const LOG_SETTINGS_FILE_NAME: &str = "log_settings.json";
 
-/// 进程内写锁；跨进程由 `log_settings.json.lock` 的排他文件锁串行化。
+/// In-process write lock; across processes the exclusive file lock `log_settings.json.lock`
+/// serializes writers.
 static WRITE_LOCK: Mutex<()> = Mutex::new(());
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -36,7 +26,7 @@ pub struct LogSettingsFile {
     pub updated_at: Option<String>,
     #[serde(default)]
     pub updated_by: Option<String>,
-    /// 预留给未来的「临时提级自动回落」；本批不启用（见方案 §12 开放问题 6）。
+    /// Reserved for a future "temporary elevation auto-reverts"; not enabled yet.
     #[serde(default)]
     pub temporary_until: Option<String>,
     #[serde(default)]
@@ -60,9 +50,9 @@ impl Default for LogSettingsFile {
     }
 }
 
-/// 设置文件路径：与 `app_config.json` 同一个用户配置目录（两个宿主共用）。
-///
-/// 解析不出用户目录时退回系统临时目录：宁可策略不完美，也不能让插件起不来。
+/// Settings file path: the same user config directory as `app_config.json` (shared by both
+/// hosts). If the user directory cannot be resolved it falls back to the system temp
+/// directory: an imperfect policy beats a plugin that cannot start.
 pub fn settings_path() -> PathBuf {
     base_dir().join(LOG_SETTINGS_FILE_NAME)
 }
@@ -75,11 +65,12 @@ fn base_dir() -> PathBuf {
     })
 }
 
-/// 纯解析：便于单测覆盖缺文件 / 损坏 / 非法值 / 未来版本，不触碰真实用户目录。
+/// Pure parsing: unit tests cover missing / corrupt / invalid / future-version files without
+/// touching the real user directory.
 pub fn parse(contents: &str) -> LogSettingsFile {
     match serde_json::from_str::<LogSettingsFile>(contents) {
         Ok(file) if file.schema_version == POLICY_VERSION => {
-            // serde 对未知枚举值直接报错；落到下方统一回退 Low。
+            // serde errors on unknown enum values; they fall through to the Low fallback below.
             file
         }
         Ok(_) => {
@@ -105,15 +96,16 @@ pub fn load_from(dir: &Path) -> LogSettingsFile {
     }
 }
 
-/// 缺文件 / 损坏 / 非法值都得到「低」，绝不静默沿用旧的错误值。
+/// Missing / corrupt / invalid files all yield Low and never silently keep a stale bad value.
 pub fn load_or_default() -> LogSettingsFile {
     load_from(&base_dir())
 }
 
-/// 取进程内写锁 + 跨进程排他文件锁。
+/// Takes the in-process write lock plus the cross-process exclusive file lock.
 ///
-/// 独立 App 与 REAPER 里的插件可能同时改档；两层锁缺一不可（与
-/// `config.rs::update_config` 同一纪律）。锁文件本身永不被读写。
+/// The standalone app and the plugin inside REAPER may change the level at the same time, so
+/// both layers are needed (same discipline as `config.rs::update_config`). The lock file itself
+/// is never read or written.
 fn with_write_lock<F, T>(dir: &Path, f: F) -> T
 where
     F: FnOnce() -> T,
@@ -134,15 +126,16 @@ fn acquire_lock(dir: &Path) -> Option<std::fs::File> {
     file.lock().ok().map(|()| file)
 }
 
-/// 写盘（原子替换）。`save` 是 UI 改档的唯一下盘入口；返回结构化错误供命令层回报。
+/// Writes to disk (atomic replace). `save` is the only disk entry for UI level changes;
+/// returns a structured error for the command layer to report.
 pub fn save(verbosity: LogVerbosity) -> Result<LogSettingsFile, String> {
     save_to(&base_dir(), verbosity)
 }
 
 pub fn save_to(dir: &Path, verbosity: LogVerbosity) -> Result<LogSettingsFile, String> {
-    // 【为什么错误里要带路径】移动端"改档直接报错"的真实原因是**配置目录没解析出来**
-    // （退到了不可写的临时目录）。只说 "create config dir failed: Permission denied"
-    // 的话，用户与我们都看不出它到底想写哪儿 —— 带上路径，一条日志就能定位。
+    // The error carries the path: "create config dir failed: Permission denied" alone does not
+    // say where it tried to write (e.g. an unwritable temp dir after the config dir failed to
+    // resolve).
     std::fs::create_dir_all(dir)
         .map_err(|e| format!("create config dir failed: {} ({e})", dir.display()))?;
     with_write_lock(dir, || write_settings(dir, verbosity))
@@ -156,7 +149,7 @@ fn write_settings(dir: &Path, verbosity: LogVerbosity) -> Result<LogSettingsFile
     file.updated_at = Some(crate::logfile::now_timestamp());
     file.updated_by = Some("ui".to_owned());
     file.last_session_id = Some(crate::log_policy::session_id().to_owned());
-    // 临时提级本批不启用，但预留字段不得被旧值污染。
+    // Temporary elevation is not enabled, but the reserved field must not keep a stale value.
     file.temporary_until = None;
     let data = serde_json::to_string_pretty(&file)
         .map_err(|e| format!("serialize log settings failed: {e}"))?;

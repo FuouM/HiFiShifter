@@ -19,7 +19,7 @@ impl ParamHost for Host {
     fn publish_timeline(&self, _timeline: TimelineState) {}
 }
 
-/// 一条轨道 + 一条已知的 pitch 编辑曲线（值 = 帧号）。
+/// A track plus a known pitch edit curve (value = frame number).
 fn host() -> Host {
     let timeline: TimelineState = serde_json::from_value(serde_json::json!({
         "tracks": [{
@@ -48,13 +48,10 @@ fn host() -> Host {
     host
 }
 
-/// **`stride` 的语义必须被钉住**：从 `start_frame` 起每隔 `stride` 帧取一个值，
-/// 回包里的 `frame_period_ms` 仍是**基础**周期（不是周期 × stride）。
-///
-/// 【为什么这条契约值得一条测试】前端按 `framesToTime(startFrame + i × stride, fp)`
-/// 把采样点摆到时间轴上。若后端把 `frame_period_ms` 乘上 stride，而前端又按
-/// stride 折算一次，曲线就会横向压缩成原来的 1/stride —— 而且它「看起来只是
-/// 缩放不对」，没有任何报错。钢琴卷帘缩放到最小时正是这条路径。
+/// `stride` semantics: take one value every `stride` frames from `start_frame`; the reply's
+/// `frame_period_ms` stays the BASE period (not period x stride). The frontend places samples
+/// with `framesToTime(startFrame + i x stride, fp)`, so a backend multiplication would squeeze
+/// the curve to 1/stride with no error (the piano roll at minimum zoom takes this path).
 #[test]
 fn stride_samples_every_nth_frame_and_reports_the_base_period() {
     let host = host();
@@ -75,12 +72,12 @@ fn stride_samples_every_nth_frame_and_reports_the_base_period() {
     );
     assert_eq!(payload.start_frame, 2, "起点仍是基础帧号");
     assert_eq!(payload.orig.len(), 4, "回包长度 = 请求的采样点数");
-    // 采样帧号：2, 5, 8, 11。
+    // Sampled frame numbers: 2, 5, 8, 11.
     assert_eq!(payload.orig, vec![2.0, 5.0, 8.0, 11.0]);
     assert_eq!(payload.edit, vec![102.0, 105.0, 108.0, 111.0]);
 }
 
-/// 不传 stride 时逐帧返回（既有行为）。
+/// Without stride every frame is returned (existing behavior).
 #[test]
 fn without_stride_every_frame_is_returned() {
     let host = host();
@@ -97,12 +94,9 @@ fn without_stride_every_frame_is_returned() {
     assert_eq!(payload.orig, vec![0.0, 1.0, 2.0]);
 }
 
-/// **请求超过上限时，回包必须自报"被截断"。**
-///
-/// 【为什么这条必须存在】后端有一道上限（一个 u32 满值的 `frame_count` 会让三个输出
-/// Vec 按它预分配 ≈ 50 GB，分配失败即进程 abort）。但"被截断"与"这段真的没有数据"
-/// 在回包里长得一模一样：两者都是"返回的点数少于我要的"。没有这个布尔，前端只能把
-/// 缺的那段当成静音画出来。
+/// A request above the cap must be reported as truncated: "truncated" and "no data here" look
+/// identical in the reply without the boolean, and the frontend would draw the missing span as
+/// silence.
 #[test]
 fn an_oversized_request_reports_truncation() {
     let host = host();
@@ -127,15 +121,11 @@ fn an_oversized_request_reports_truncation() {
     );
 }
 
-/// **不变量：原线三态（I-5）必须由读边界**推导**出来，并原样到达载荷。**
-///
-/// 【为什么钉这一条】这一格是"虚线该画成什么"的唯一数据来源。上一轮的实现把它
-/// 存成了一个字段，而显示合成每轮把它重置成 `Absent` —— 于是前端**一条虚线都
-/// 画不出来**，而所有单测都是直接往那个字段里写值、从不经过真实合成路径，因此
-/// 全绿。
-///
-/// 现在这条用例只写三样**真实输入**（曲线、内容键、布局键），三态由它们推出来。
-/// 三种状态都必须原样穿过这一层，且 `Stale` 手上仍然是一条真曲线。
+/// Invariant: the original-line tri-state (I-5) is derived at the read boundary and reaches the
+/// payload unchanged. The earlier field-based version was reset to `Absent` by every display
+/// composition and the frontend drew no dashed line, while tests that wrote the field directly
+/// stayed green. This test writes only real inputs (curve, content key, layout key); all three
+/// states must pass through, and `Stale` still carries a real curve.
 #[test]
 fn the_original_pitch_tri_state_is_derived_from_the_curve_and_the_two_keys() {
     use crate::models::ParamOrigState;
@@ -184,9 +174,9 @@ fn the_original_pitch_tri_state_is_derived_from_the_curve_and_the_two_keys() {
     assert_ne!(layout, "a-previous-layout");
 
     {
-        // 【"没有原线"是**没有内容键**，不是"数组是空的"】`ensure_params_for_root`
-        // 会把数组补到工程长度（补的是 0），所以"空数组"这个形状在真实读路径上
-        // 根本到不了这里。`Absent` 的判据因此是"这条根从来没有组装成功过"。
+        // "No original line" means no content key, not an empty array: `ensure_params_for_root`
+        // pads the array to project length (with 0), so an empty array never reaches here on the
+        // real read path. `Absent` therefore means "this root was never assembled successfully".
         let mut tl = host.timeline.lock().unwrap();
         let entry = tl.params_by_root_track.get_mut("track").unwrap();
         entry.pitch_orig_key = None;
@@ -199,7 +189,8 @@ fn the_original_pitch_tri_state_is_derived_from_the_curve_and_the_two_keys() {
     );
 }
 
-/// 原线只属于 pitch —— 别的参数的"虚线"是处理器默认值，没有"旧的"这回事。
+/// The original line belongs to pitch only: other parameters' dashed line is the processor
+/// default and cannot be "old".
 #[test]
 fn only_pitch_carries_the_original_pitch_tri_state() {
     let host = host();
@@ -216,7 +207,7 @@ fn only_pitch_carries_the_original_pitch_tri_state() {
     assert_eq!(payload.orig_state, None);
 }
 
-/// 线上载荷里它必须是可读的小写词（前端按字面量比较）。
+/// On the wire it must be a readable lowercase word (the frontend compares literals).
 #[test]
 fn the_original_pitch_tri_state_serializes_as_a_word() {
     for (state, word) in [
@@ -231,7 +222,7 @@ fn the_original_pitch_tri_state_serializes_as_a_word() {
     }
 }
 
-/// 正常请求不报截断（缺省字段与"未截断"同义）。
+/// A normal request is not reported truncated (a missing field means "not truncated").
 #[test]
 fn a_normal_request_is_not_truncated() {
     let host = host();
@@ -247,10 +238,9 @@ fn a_normal_request_is_not_truncated() {
     );
     assert!(!payload.truncated);
 }
-/// VocalShifter 导入后的目标线：第一次 `get_param_frames` 不得把它清零。
-///
-/// 【回归】导入把 `pitch_orig = pitch_edit.clone()`；读路径的 dense 归一化曾在
-/// 第一次读取时把整条线写 0，`pitch_edit_user_modified` 随即变 false。
+/// The target line after a VocalShifter import: the first `get_param_frames` must not zero it
+/// (regression: the read path's dense normalization once wrote 0 and cleared
+/// `pitch_edit_user_modified`; the import sets `pitch_orig = pitch_edit.clone()`).
 #[test]
 fn an_imported_pitch_target_survives_the_first_param_read() {
     let host = host();
@@ -286,7 +276,7 @@ fn an_imported_pitch_target_survives_the_first_param_read() {
         assert_eq!(entry.pitch_edit[..40], target[..]);
         assert!(entry.pitch_edit_user_modified);
     }
-    // 模拟分析把原线写进来（和 target 不同）：目标仍是目标。
+    // Simulate analysis writing the original line (different from target): target stays target.
     {
         let mut tl = host.timeline.lock().unwrap();
         let entry = tl.params_by_root_track.get_mut("track").unwrap();

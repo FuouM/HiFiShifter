@@ -12,7 +12,7 @@ fn state_with_clip() -> (TimelineState, String) {
 }
 
 fn update(options: Option<PitchSourceOptions>) -> PitchSourceUpdate {
-    // 旧测试的口径：Some = 打开并给出规则，None = 关掉（规则保留）。
+    // Old test convention: Some = on with rules, None = off (rules kept).
     PitchSourceUpdate {
         enabled: Some(options.is_some()),
         options,
@@ -73,7 +73,7 @@ fn edit_is_cas_guarded_and_updates_the_active_projection() {
     assert_eq!(stale.unwrap_err(), "midi_take_conflict");
 }
 
-/// 一条 take 既是内容又是来源：编辑音符不会掉出来源，来源也不会吞掉音符。
+/// A take is both content and source: editing notes keeps it a source.
 #[test]
 fn a_pitch_source_still_accepts_edits_and_keeps_its_derivation() {
     let (mut state, clip) = state_with_clip();
@@ -102,7 +102,7 @@ fn a_pitch_source_still_accepts_edits_and_keeps_its_derivation() {
     assert_eq!(clip_ref.midi_note_data.as_ref().unwrap().len(), 1);
 }
 
-/// 派生行随快照一起给出，且只包含来源掩码里的通道。
+/// The derived line comes with the snapshot and contains only channels in the source mask.
 #[test]
 fn the_snapshot_carries_the_derived_line() {
     let (mut state, clip) = state_with_clip();
@@ -138,12 +138,10 @@ fn the_snapshot_carries_the_derived_line() {
         .all(|event| (event.note - 72.0).abs() < 1e-6));
 }
 
-/// **编辑 take 的内容长度不会移动片段边界（I14）。**
-///
-/// 【为什么钉这一条】旧实现里 `Clip.length_sec` 与 `MidiTakeData.length_sec` 是
-/// 两个互不投影的数：末端手柄改后者，时间轴画前者，于是"拖了没反应"。
-/// 现在两者各归其位 —— take 长度是**内容**长度，片段长度只有 `patch_clip_state`
-/// 能改。
+/// **Editing a take's content length does not move the clip boundary (I14).** `Clip.length_sec`
+/// and `MidiTakeData.length_sec` once did not project onto each other (the end handle changed
+/// one while the timeline drew the other: "drag does nothing"); the take length is **content**
+/// length and only `patch_clip_state` changes the clip length.
 #[test]
 fn editing_a_take_never_moves_the_item_boundary() {
     let (mut state, clip) = state_with_clip();
@@ -176,7 +174,7 @@ fn editing_a_take_never_moves_the_item_boundary() {
     );
 }
 
-/// **改片段长度不会动 take 的内容长度。**
+/// **Changing the clip length does not change the take's content length.**
 #[test]
 fn patching_the_item_boundary_never_touches_the_content_length() {
     let (mut state, clip) = state_with_clip();
@@ -209,10 +207,9 @@ fn patching_the_item_boundary_never_touches_the_content_length() {
     assert_eq!(take_after, take_before, "片段长度不是内容长度");
 }
 
-/// **来源选项是补丁语义：只传部分字段不重置其余。**
-///
-/// 【为什么钉这一条】"打开来源"与"选好压平方式"常常是两次操作：若第二次
-/// 只写 flatten 而把掩码重置成全部通道，用户选的通道就静默丢了。
+/// **Source options have patch semantics: a partial update does not reset the rest.** "Turn the
+/// source on" and "choose the flatten mode" are often two actions; resetting the mask to all
+/// channels on the second would silently drop the user's channels.
 #[test]
 fn pitch_source_options_round_trip_through_the_snapshot() {
     let (mut state, clip) = state_with_clip();
@@ -233,7 +230,6 @@ fn pitch_source_options_round_trip_through_the_snapshot() {
     assert_eq!(source.flatten, MidiFlattenMode::Lowest);
     assert!(source.fill_gaps);
 
-    // 关掉来源：内容一个音符都不少。
     state
         .set_midi_pitch_source(&clip, None, update(None))
         .unwrap();
@@ -249,7 +245,7 @@ fn pitch_source_options_round_trip_through_the_snapshot() {
         .is_some());
 }
 
-/// **"仅以选中音符为来源"用静音表达，且与来源同一个撤销步。**
+/// **"Only selected notes as the source" is muting, in the same undo step as the source.**
 #[test]
 fn keeping_only_some_notes_mutes_the_rest() {
     let (mut state, clip) = state_with_clip();
@@ -296,7 +292,7 @@ fn keeping_only_some_notes_mutes_the_rest() {
     );
 }
 
-/// 陈旧的内容哈希必须**整笔拒绝**，且不留下半套静音。
+/// A stale content hash must be **rejected as a whole**, leaving no half-applied muting.
 #[test]
 fn a_stale_hash_rejects_the_whole_update() {
     let (mut state, clip) = state_with_clip();
@@ -329,7 +325,7 @@ fn a_stale_hash_rejects_the_whole_update() {
     );
 }
 
-/// 越界下标拒绝（而不是静默把整条 take 静音）。
+/// An out-of-range index is rejected (instead of silently muting the whole take).
 #[test]
 fn an_out_of_range_keep_index_is_rejected() {
     let (mut state, clip) = state_with_clip();
@@ -356,7 +352,7 @@ fn an_out_of_range_keep_index_is_rejected() {
     assert_eq!(error, "midi_pitch_source_invalid_index");
 }
 
-/// **烘焙**：新片段的内容 = 派生行，窗口原样复制，且它自己也是来源。
+/// **Bake**: the new clip's content = the derived line, window copied verbatim, itself a source.
 #[test]
 fn baking_writes_the_derived_line_into_a_new_clip() {
     let (mut state, clip) = state_with_clip();
@@ -412,7 +408,7 @@ fn baking_writes_the_derived_line_into_a_new_clip() {
     assert_eq!(created.length_sec, source.length_sec);
 }
 
-/// 不是来源就无从烘焙（错误码与"空派生行"分开）。
+/// Without a source there is nothing to bake (a separate error code from "empty derived line").
 #[test]
 fn baking_a_take_that_is_not_a_source_is_an_error() {
     let (mut state, clip) = state_with_clip();
@@ -431,12 +427,11 @@ fn baking_a_take_that_is_not_a_source_is_an_error() {
     assert_eq!(error, "midi_pitch_source_missing");
 }
 
-/// **回归：宿主令牌不能当 CAS 基准。**
-///
-/// 【现场】插件里每一次 `edit_midi_take` 都报 `midi_take_conflict`。
-/// 根因：宿主读回时把 `MIDI_GetHash` 的字符串写进了 `content_hash`，而前端手里的
-/// `expectedHash` 是 blake3（`content_hash` 是 `skip_serializing`，任何一次 JSON
-/// 往返都会清空它，随后被 `refresh_hash()` 补成 blake3）。两者**永远不等**。
+/// **Regression: a host token cannot serve as the CAS baseline.** Field case: every
+/// `edit_midi_take` in the plugin reported `midi_take_conflict`. Root cause: on host read-back the
+/// `MIDI_GetHash` string was written into `content_hash`, while the frontend's `expectedHash` is
+/// blake3 (`content_hash` is `skip_serializing`, cleared by any JSON round trip and refilled by
+/// `refresh_hash()`); the two were **never equal**.
 #[test]
 fn a_host_token_is_never_a_valid_cas_baseline() {
     let mut data = MidiTakeData::new_midi_take(vec![note(0.0, 1.0, 60.0)], 4.0, "x".into());
@@ -458,18 +453,17 @@ fn a_host_token_is_never_a_valid_cas_baseline() {
         "同一个 patch 在规范哈希上必须通过"
     );
 }
-/// **回归：清单轮次之后的第一笔编辑必须成功。**
-///
-/// 走的是真实链路：内容过一次 JSON 往返（`workspace` 的 take 投影）→ 写进时间线
-/// → 取编辑器用的快照 → 用快照的哈希做 CAS。
+/// **Regression: the first edit after the manifest round must succeed.** It follows the real
+/// chain: content through a JSON round trip (the `workspace` take projection) -> written to the
+/// timeline -> the editor snapshot -> the snapshot's hash as CAS.
 #[test]
 fn editing_after_a_serialization_round_trip_does_not_conflict() {
     let (mut state, clip) = state_with_clip();
-    // ① 造一份"宿主读回来"的内容，并把 content_hash 写成宿主的令牌形态。
+    // 1. Content "read back from the host" with a host-token content_hash.
     let mut host_data = MidiTakeData::new_midi_take(vec![note(0.0, 1.0, 60.0)], 4.0, "x".into());
     host_data.content_hash = "0f0f0f0f0f0f0f0f".into();
 
-    // ② 过一次 JSON 往返：`content_hash` 不落盘，必被清空。
+    // 2. A JSON round trip: `content_hash` is not persisted and must be cleared.
     let json = serde_json::to_value(&host_data).unwrap();
     assert!(
         json.get("content_hash").is_none(),
@@ -478,7 +472,7 @@ fn editing_after_a_serialization_round_trip_does_not_conflict() {
     let restored: MidiTakeData = serde_json::from_value(json).unwrap();
     assert!(restored.content_hash.is_empty());
 
-    // ③ 写进时间线（`set_midi_take` 重算）→ 快照给出编辑器用的 expectedHash。
+    // 3. Write into the timeline (`set_midi_take` recomputes); the snapshot gives expectedHash.
     state
         .clips
         .iter_mut()
@@ -488,7 +482,6 @@ fn editing_after_a_serialization_round_trip_does_not_conflict() {
     let snapshot = state.midi_take_snapshot(&clip, None).unwrap();
     assert_eq!(snapshot.content_hash.len(), 64, "快照给的必须是规范哈希");
 
-    // ④ 用快照的哈希做 CAS：必须成功。
     let next = state
         .edit_midi_take(
             &clip,
@@ -504,10 +497,9 @@ fn editing_after_a_serialization_round_trip_does_not_conflict() {
         .expect("清单轮次之后的第一笔编辑必须成功");
     assert_eq!(next.notes.len(), 2);
 }
-/// **回归：宿主把音符删光之后，时间线必须是 0 个音符。**
-///
-/// 【现场】用户删光音符后画布永远停在删除前 —— 因为"读不到"被当成了"沿用上一轮"。
-/// 空快照是一个**值**，必须原样落到投影上。
+/// **Regression: after the host deletes all notes the timeline must hold 0 notes.** Field case:
+/// the canvas stayed at the pre-delete state because "unreadable" was taken as "keep the previous
+/// round"; an empty snapshot is a **value** and must land on the projection as is.
 #[test]
 fn an_empty_host_snapshot_clears_the_timeline_content() {
     let (mut state, clip) = state_with_clip();
@@ -543,12 +535,10 @@ fn an_empty_host_snapshot_clears_the_timeline_content() {
     assert!(!snapshot.content_hash.is_empty(), "空内容也有规范哈希");
 }
 
-/// 校验入口与写入入口必须**报同一条错**。
-///
-/// 【为什么这条比"撤销步数"更重要】命令层把 `checkpoint_timeline` 放在
-/// `validate_*` 之后。整条不变量的正确性完全依赖"校验说不行 ⇒ 写入也不行"。
-/// 一旦两者分叉，用户要么拿到一个空撤销步（校验放过、写入失败），要么被
-/// 挡在一条其实能成功的命令外面（校验失败、写入能行）。这里逐条对齐三种失败。
+/// The validate entry and the write entry must **report the same error**. The command layer puts
+/// `checkpoint_timeline` after `validate_*`, so correctness depends on "validation says no =>
+/// the write fails too"; a fork gives an empty undo step or a blocked command that would have
+/// worked. The three failures are aligned one by one here.
 #[test]
 fn pitch_source_validation_matches_the_write() {
     let (mut state, clip) = state_with_clip();
@@ -587,7 +577,7 @@ fn pitch_source_validation_matches_the_write() {
     assert_eq!(missing.unwrap_err(), "clip_not_found: nope");
 }
 
-/// 烘焙的三条失败同样"校验先行、报同一条错"。
+/// The three bake failures likewise "validate first, report the same error".
 #[test]
 fn bake_validation_matches_the_write() {
     let (mut state, clip) = state_with_clip();
@@ -598,7 +588,6 @@ fn bake_validation_matches_the_write() {
         name: None,
         expected_content_hash: hash.to_string(),
     };
-    // ① 根本不是来源。
     let not_a_source = request("");
     assert_eq!(
         state
@@ -608,7 +597,7 @@ fn bake_validation_matches_the_write() {
             .bake_midi_pitch_source(&not_a_source, "Pitch Source")
             .unwrap_err()
     );
-    // ② 是来源但派生行为空（一枚音符都没有）。
+    // 2. A source whose derived line is empty (no note at all).
     state
         .set_midi_pitch_source(&clip, None, update(Some(PitchSourceOptions::default())))
         .unwrap();
@@ -619,7 +608,6 @@ fn bake_validation_matches_the_write() {
             .bake_midi_pitch_source(&empty, "Pitch Source")
             .unwrap_err()
     );
-    // ③ 内容哈希过期。
     {
         let clip_ref = state.clips.iter_mut().find(|c| c.id == clip).unwrap();
         let mut data = MidiTakeData::new_midi_take(vec![note(0.0, 1.0, 60.0)], 4.0, "x".into());
@@ -635,10 +623,8 @@ fn bake_validation_matches_the_write() {
     );
 }
 
-/// **开关不是内容**（I-06 / I-07）。
-///
-/// 只翻 `enabled` 时：`content_hash` 不变、音符一个都没动、规则原样保留。
-/// 这条测试挡的是"关闭来源顺手清空规则"的回归 —— 它会让重开时只能重新猜。
+/// **The switch is not content** (I-06 / I-07). Flipping only `enabled` keeps `content_hash`,
+/// moves no note and keeps the rules; it guards against "turning the source off clears the rules".
 #[test]
 fn toggling_the_source_is_reversible_and_never_touches_content() {
     let (mut state, clip) = state_with_clip();
@@ -651,7 +637,7 @@ fn toggling_the_source_is_reversible_and_never_touches_content() {
         ));
     }
     let before = state.midi_take_snapshot(&clip, None).unwrap();
-    // 夹具里的音符在通道 0，掩码必须覆盖它（否则派生行本来就是空的）。
+    // The fixture's notes are on channel 0; the mask must cover it.
     let options = PitchSourceOptions {
         channels: 0xffff,
         flatten: MidiFlattenMode::Lowest,
@@ -701,7 +687,7 @@ fn toggling_the_source_is_reversible_and_never_touches_content() {
         "关闭来源不改动任何音符"
     );
 
-    // 再打开：规则仍是同一份，派生行逐字段相同。
+    // Turn it on again: same rules, derived line equal field by field.
     state
         .set_midi_pitch_source(
             &clip,
@@ -717,9 +703,9 @@ fn toggling_the_source_is_reversible_and_never_touches_content() {
     assert_eq!(reopened.pitch_source_notes, enabled.pitch_source_notes);
 }
 
-// ── 取自 MIDI 片段（§3.4 / I707） ──
+// Taking pitch from a MIDI clip (§3.4 / I707).
 
-/// 造一条「只有音频、没有 MIDI」的人声片段（挂参考之前它就是这种形状）。
+/// Builds an audio-only vocal clip without MIDI (its shape before a reference is attached).
 fn state_with_a_vocal_target() -> (TimelineState, String, String) {
     let mut state = TimelineState::default();
     let track = state.tracks[0].id.clone();
@@ -768,17 +754,16 @@ fn attach_writes_the_target_take_itself() {
             take_id: None,
         }
     );
-    // 不新建片段 / 轨道 / take。
     assert_eq!(state.clips.len(), 2);
     assert_eq!(clip.takes.len(), 1);
-    // 片段的兼容镜像也跟着来源走（时间轴画曲线读它）。
+    // The clip's compatibility mirror follows the source too (the timeline reads it for curves).
     assert_eq!(clip.midi_note_data.as_ref().map(Vec::len), Some(1));
 }
 
 #[test]
 fn attach_refuses_a_source_that_is_not_a_midi_take() {
     let (mut state, target, source) = state_with_a_vocal_target();
-    // 把源片段的 MIDI 内容清掉：它变成一条「只有音频」的片段。
+    // Clear the source clip's MIDI content: it becomes an audio-only clip.
     if let Some(clip) = state.clips.iter_mut().find(|clip| clip.id == source) {
         clip.clear_midi_take();
     }
@@ -839,11 +824,10 @@ fn attach_keeps_an_explicit_source_window() {
         .edit_midi_take(&source, None, fill(vec![note(0.0, 8.0, 48.0)]))
         .unwrap();
     /*
-     * 人声片段：**有音频源**、窗口是显式的 1.0 → 3.0（与 MIDI 的 8 秒内容长度无关）。
-     *
-     * 【为什么必须写在 take 上】`set_midi_take` 只碰 take，随后 `apply_to_clip`
-     * 把 take 的窗口投影回片段；只改 `clip` 会被这次投影覆盖 —— 那正是「源窗口
-     * 只有一个写入口」的纪律。
+     * Vocal clip: **has an audio source**, explicit window 1.0 -> 3.0 (unrelated to the MIDI's
+     * 8 s content length). The window must be written on the take: `set_midi_take` touches only
+     * the take and `apply_to_clip` projects the take window back, overwriting a clip-only edit
+     * (the "source window has one writer" discipline).
      */
     if let Some(clip) = state.clips.iter_mut().find(|clip| clip.id == target) {
         let index = clip.active_take_index();
@@ -874,7 +858,7 @@ fn a_dangling_reference_falls_back_to_its_own_notes() {
         .attach_midi_pitch_source(&target, &source, None, PitchSourceOptions::default())
         .unwrap();
     state.remove_clips(&[source]);
-    // 音符是用户看得见、可撤销的内容：删源不该删掉它。
+    // Notes are visible, undoable user content: deleting the source must not delete them.
     let clip = state.clips.iter().find(|c| c.id == target).unwrap();
     let data = clip.midi_take.as_ref().unwrap();
     assert_eq!(data.notes.len(), 1);
@@ -908,7 +892,7 @@ fn project_pitch_references_repairs_a_reference_whose_take_disappeared() {
         )
         .unwrap();
     assert_eq!(state.project_pitch_references(), 0, "出处仍然有效");
-    // 把源 take 的 MIDI 内容清掉 ⇒ 出处指向一条不再是 MIDI 的 take。
+    // Clear the source take's MIDI content: the provenance now points to a non-MIDI take.
     if let Some(clip) = state.clips.iter_mut().find(|clip| clip.id == source) {
         clip.clear_midi_take();
     }

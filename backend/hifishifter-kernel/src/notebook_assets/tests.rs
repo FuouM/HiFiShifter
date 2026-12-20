@@ -21,10 +21,9 @@ fn sanitize_rejects_traversal() {
     assert_eq!(sanitize_asset_id("abc-123_x").unwrap(), "abc-123_x");
 }
 
-/// **不变量：附件 MIME 只可能是图片类型或两种载荷类型。**
-///
-/// 守的是"类型与内容脱钩"这条：导出物里的 `data:{mime};base64,…` 由这里决定，
-/// 放行 `text/html` 就等于放行一段可执行文档。
+/// Invariant: an attachment MIME is only an image type or one of the two payload types. It guards
+/// "type decoupled from content": the exported `data:{mime};base64,...` is decided here, and
+/// allowing `text/html` would allow an executable document.
 #[test]
 fn sanitize_asset_mime_refuses_non_image_types() {
     assert_eq!(sanitize_asset_mime("image/png", "png"), "image/png");
@@ -34,18 +33,18 @@ fn sanitize_asset_mime_refuses_non_image_types() {
         sanitize_asset_mime("application/x-hifishifter-fragment", "hsf"),
         "application/x-hifishifter-fragment"
     );
-    // 非图片类型一律退回扩展名兜底。
+    // Non-image types always fall back by extension.
     assert_eq!(sanitize_asset_mime("text/html", "png"), "image/png");
     assert_eq!(
         sanitize_asset_mime("application/javascript", "hsf"),
         "application/x-hifishifter-fragment"
     );
-    // 参数注入（分号后面挂 charset）同样被拒。
+    // Parameter injection (a charset after a semicolon) is rejected too.
     assert_eq!(
         sanitize_asset_mime("image/png; charset=utf-8", "png"),
         "image/png"
     );
-    // 空值按扩展名兜底：旧工程里 mime 可能就是空的。
+    // An empty value falls back by extension: mime may simply be empty in old projects.
     assert_eq!(sanitize_asset_mime("", "webp"), "image/webp");
     assert_eq!(sanitize_asset_mime("   ", "hsp"), "application/json");
     assert_eq!(sanitize_asset_mime("", "bin"), "application/octet-stream");
@@ -131,8 +130,8 @@ fn asset_round_trips_through_msgpack_with_embedded_bytes() {
     assert_eq!(back["abc"].ext, "png");
 }
 
-/// 读盘通道的三条收口逐条验证（App 与插件共用这份实现，测一处即测两处；
-/// 两侧各自的包装只应做错误码到响应 JSON 的映射，见各自的包装测试）。
+/// Verifies the three closures of the disk read channel one by one (App and plugin share the
+/// implementation, so testing it tests both; their wrappers only map error codes to response JSON).
 #[test]
 fn read_image_file_enforces_whitelist_size_and_file_checks() {
     let dir = std::env::temp_dir().join(format!("hfs-kernel-readimage-{}", std::process::id()));
@@ -147,7 +146,7 @@ fn read_image_file_enforces_whitelist_size_and_file_checks() {
     assert_eq!(read.mime, "image/png");
     assert_eq!(read.bytes, b"png-bytes");
 
-    // 白名单外一律拒绝（这是"任意文件读"的收口本身）。
+    // Anything outside the whitelist is rejected (the closure against arbitrary file read itself).
     let txt = dir.join("x.txt");
     std::fs::write(&txt, b"secret").unwrap();
     match read_image_file(&txt.display().to_string(), None) {
@@ -155,13 +154,14 @@ fn read_image_file_enforces_whitelist_size_and_file_checks() {
         other => panic!("expected UnsupportedExt, got {other:?}"),
     }
 
-    // 非 is_file（目录、不存在的路径）拒绝。
+    // Non-is_file (directories, non-existent paths) is rejected.
     match read_image_file(&dir.display().to_string(), None) {
         Err(ReadImageFileError::NotAFile(_)) => {}
         other => panic!("expected NotAFile, got {other:?}"),
     }
 
-    // 大小上限不可协商：调用方给的值只在 min 里生效，抬不高上限本身。
+    // The size limit is non-negotiable: the caller's value acts only inside min and cannot raise
+    // it.
     match read_image_file(&png, Some(2)) {
         Err(ReadImageFileError::TooLarge { byte_len }) => assert_eq!(byte_len, 9),
         other => panic!("expected TooLarge, got {other:?}"),
@@ -170,7 +170,8 @@ fn read_image_file_enforces_whitelist_size_and_file_checks() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
-/// 文件名清洗：分隔符与 Windows 保留字符全删，清空回落到通用名。
+/// File-name sanitizing: separators and Windows reserved characters are deleted; empty falls back
+/// to the generic name.
 #[test]
 fn export_file_names_never_escape_the_dialog() {
     assert_eq!(sanitize_export_file_name("../evil", "untitled"), "..evil");

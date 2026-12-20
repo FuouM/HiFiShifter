@@ -1,39 +1,29 @@
-//! 把 `UiSettings` 下发到**进程级**的消费方。
+//! Applies `UiSettings` to process-wide consumers (one implementation for the app and plugin).
 //!
-//! 【为什么单独成模块】这些副作用原先只写在 App 的 `save_ui_settings` 里，插件
-//! 那侧一个都没有 —— 于是插件里改「默认拉伸算法」完全不起作用（值存下来了，
-//! 没有任何人读它去更新拉伸默认值），推理设备同理。这不是"少写几行"，而是
-//! **同一个设置在两个形态里行为不同**：用户在 App 里能感知的开关，进了 REAPER
-//! 就是死的。
-//!
-//! 因此下发逻辑只有这一份，两个宿主都调用它。谁"拥有"这个设置与谁"消费"它无关。
-//!
-//! 【为什么返回值是"变化项"而不是"是否成功"】下发本身不失败（最坏是记一条日志）。
-//! 调用方真正需要知道的是**哪些项真的变了** —— 只有变了才值得让渲染缓存失效、
-//! 重排队后台渲染。`get_ui_settings` 是读路径且调用频繁，没有这个去重，每次读设置
-//! 都会把三个 ONNX 会话全部拆掉重建（CoreML 上单个模型重编译 0.4~1.2 秒）。
+//! Design notes: docs/backend/hifishifter-kernel/ui_settings_apply.md
 
 use crate::config::UiSettings;
 use crate::sync::MutexExt;
 use crate::time_stretch::UserStretchAlgorithm;
 use std::sync::{Mutex, OnceLock};
 
-/// 上一次下发时生效的取值。用来判断"这次是不是真的变了"。
+/// Values in effect at the previous apply, used to tell whether this call really changed anything.
 #[derive(Clone, PartialEq)]
 struct AppliedKey {
     ort_ep: String,
-    /// 稳定的 PCI 标识（不是本进程的 DXGI 序号），见 `UiSettings::ort_device_key`。
+    /// Stable PCI identity (not this process's DXGI index), see `UiSettings::ort_device_key`.
     ort_device_key: Option<String>,
     default_stretch_algorithm: UserStretchAlgorithm,
     default_hifigan_mel_stretch: bool,
 }
 
-/// 本次下发中真正发生变化的项。
+/// Items that really changed in this apply.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct AppliedChanges {
-    /// 推理设备（EP 或设备序号）变了 —— 会话已被销毁，调用方应让依赖它的缓存失效。
+    /// Inference device (EP or device index) changed: sessions were destroyed, so callers must
+    /// invalidate dependent caches.
     pub inference_device_changed: bool,
-    /// 全局拉伸默认值变了 —— 当前工程若未覆盖该项，渲染结果会变。
+    /// Global stretch default changed: renders change unless the project overrides it.
     pub stretch_defaults_changed: bool,
 }
 
@@ -42,9 +32,8 @@ fn applied_key() -> &'static Mutex<Option<AppliedKey>> {
     SLOT.get_or_init(|| Mutex::new(None))
 }
 
-/// 比较两次取值，得出真正变化的项（纯函数，便于测试）。
-///
-/// `None` 表示"此前没有下发过"，因此两项都算变化。
+/// Compares two value sets and returns what really changed (pure, testable). `None` = never
+/// applied before, so both items count as changed.
 fn changes_between(previous: Option<&AppliedKey>, next: &AppliedKey) -> AppliedChanges {
     match previous {
         Some(previous) => AppliedChanges {
@@ -61,7 +50,7 @@ fn changes_between(previous: Option<&AppliedKey>, next: &AppliedKey) -> AppliedC
     }
 }
 
-/// 记下本次取值并返回变化项。与副作用分离，使"去重判定"可被单独测试。
+/// Records the values and returns the changes (kept apart from side effects for testing).
 fn record(next: AppliedKey) -> AppliedChanges {
     let mut guard = applied_key().lock_or_recover();
     let changes = changes_between(guard.as_ref(), &next);
@@ -69,9 +58,8 @@ fn record(next: AppliedKey) -> AppliedChanges {
     changes
 }
 
-/// 把设置下发给 ONNX 会话、拉伸默认值、导入策略与渲染缓存。
-///
-/// 幂等：取值未变时不触碰任何会话。首次调用视为"全部变化"（此前没有任何取值生效）。
+/// Applies settings to the ONNX sessions, stretch default, import policy and render caches.
+/// Idempotent: unchanged values touch no session; the first call counts as "all changed".
 pub fn apply(settings: &UiSettings) -> AppliedChanges {
     let changes = record(AppliedKey {
         ort_ep: settings.ort_ep.clone(),
@@ -81,14 +69,11 @@ pub fn apply(settings: &UiSettings) -> AppliedChanges {
     });
 
     if changes.inference_device_changed {
-        // 稳定标识 → **本进程**的 DXGI 序号。换算必须在这里做（每个进程各一次），
-        // 因为枚举顺序随进程而变（见 `UiSettings::ort_device_key` 的说明）。
-        // 适配器已不在时解析为 `None`，会话按"显存最大"自动选择。
-        //
-        // 【为什么按 feature 分支】`vocoder_ort_session` 只随 `onnx` feature 编译
-        // （lib.rs），且它是唯一没有 stub 的 ONNX 模块 —— 无 ONNX 构建里不存在
-        // DML 适配器枚举，"没有可换算的 PCI 标识"与"适配器已不在"回落到同一个
-        // 语义：会话按"显存最大"自动选择。
+        // Stable identity -> this process's DXGI index; the conversion must happen here (once per
+        // process) because enumeration order varies per process. A missing adapter resolves to
+        // `None` and the session picks the largest-VRAM device. Branching by feature:
+        // `vocoder_ort_session` only builds with `onnx` and has no stub, so non-ONNX builds fall
+        // back to the same semantics.
         #[cfg(feature = "onnx")]
         let device_index = settings
             .ort_device_key
@@ -96,25 +81,23 @@ pub fn apply(settings: &UiSettings) -> AppliedChanges {
             .and_then(crate::vocoder_ort_session::dml_device_index_for_key);
         #[cfg(not(feature = "onnx"))]
         let device_index = None::<i32>;
-        // 三个模型模块各自持有会话，所以三类都要走一遍：EP 是**全局**选择。
-        // 去重在这里（`record` / `changes.inference_device_changed`），不在
-        // `update_ort_ep` 里面 —— 那三个函数每次调用都会清空会话并重新预热。
+        // Three model modules each own a session, so all three are updated (the EP is a global
+        // choice). Dedup lives here, not in `update_ort_ep`, which clears sessions on every call.
         crate::nsf_hifigan_onnx::update_ort_ep(&settings.ort_ep, device_index);
         crate::hnsep_onnx::update_ort_ep(&settings.ort_ep, device_index);
         crate::fcpe_onnx::update_ort_ep(&settings.ort_ep, device_index);
     }
 
-    // 以下各项是廉价的纯赋值，不做去重 —— 它们没有"重建会话"那种代价，
-    // 而漏掉一次下发的后果（导入策略/拉伸默认值/未识别帧填充档位与用户选择不一致）
-    // 更隐蔽：设置里写着 `dry`、导出却按 `bridge` 跑，没有任何别的信号能暴露它。
+    // The items below are cheap assignments and are not deduplicated: a missed apply is more
+    // insidious (settings say `dry`, export runs `bridge`).
     crate::time_stretch::update_global_stretch_defaults(
         settings.default_stretch_algorithm,
         settings.default_hifigan_mel_stretch,
     );
     crate::config::set_loop_new_clips_default(settings.loop_new_clips);
     crate::config::set_sync_edits_across_takes(settings.sync_edits_across_takes);
-    // 插件的「自动写入 Take 音高」：消费方是会话 actor 的心跳，必须与磁盘上的取值一致 ——
-    // 否则用户打开开关后要重启宿主才生效，而关掉它更要命（关不掉就会继续改写宿主工程）。
+    // Plugin "auto write take pitch": consumed by the session actor heartbeat and must match the
+    // value on disk (else it needs a host restart, and cannot be switched off).
     crate::config::set_reaper_auto_take_pitch_write(settings.reaper_auto_take_pitch_write);
     crate::config::set_channel_import_policy(&settings.channel_import_policy);
     crate::config::set_unvoiced_pitch_policy(&settings.unvoiced_pitch_policy);

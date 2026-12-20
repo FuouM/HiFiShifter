@@ -1,43 +1,31 @@
-//! CJK → 拉丁转写：汉字→拼音、假名→罗马字、谚文→分解。
+//! CJK to Latin transliteration: Han to pinyin, kana to romaji, hangul to decomposed jamo.
 //!
-//! 【解决什么问题】全站搜索此前只有「小写子串」一种手段（文件浏览器
-//! `stem_lower.contains(query)`、快捷键面板 `includes`）。中文用户搜「主歌.wav」
-//! 必须切到中文输入法敲 `主歌`，日文用户搜「ボーカル.wav」必须切到日文输入法。
-//! 这里把被搜索文本与查询串都转写成**拉丁形态**，于是 `zhuge` / `bokaru` /
-//! `chexiao` 都能直接命中。
+//! Pure functions, no IO, no state: `translit()` takes a string and switches and returns a
+//! [`Translit`].
 //!
-//! 【为什么单独成模块】本文件是纯函数、无 IO、无状态：`translit()` 的输入是
-//! 字符串与开关，输出是 [`Translit`]。文件搜索（后端目录遍历）与快捷键搜索
-//! （前端索引）共用同一份实现 —— 若两处各写一份，「重」的多音字处理一旦漂移，
-//! 用户搜 `chongzuo` 会在文件里命中、在快捷键里落空，而这种不一致极难排查。
-//!
-//! 【为什么不用 deunicode】它一个 crate 覆盖全部语种，但实测（release 增量）：
-//! deunicode +460KB / 5 万文件名 86ms，而 pinyin +240KB / 39ms；且它对汉字给出的是
-//! `"Che Xiao"`（逐字映射 + 空格 + 首字母大写），用户实际打的是 `chexiao` —— 靠它
-//! 支持连写还得自己做去空格与大小写归一。它唯一不可替代的能力（谚文罗马化）用
-//! 19+21+28 三张常量表就能覆盖，见本文件 `HANGUL_*`。
+//! Design notes: docs/backend/hifishifter-kernel/search/translit.md
 
 use pinyin::{ToPinyin, ToPinyinMulti};
 use serde::{Deserialize, Serialize};
 use unicode_normalization::UnicodeNormalization;
 use wana_kana::ConvertJapanese;
 
-/// 多音字展开的组合上限。
-///
-/// 【为什么必须有上限】组合数 = 各字读音数之积：`重做重做重做重做` 是 3×2×3×2×…，
-/// 不加闸门会指数爆炸。8 覆盖真实文件名里出现的绝大多数情况（实测「和声」8 个
-/// 组合、「分行」7 个），且把最坏情况锁死在 8 倍匹配成本。
+/// Cap on heteronym combinations: the count is the product of the readings per character and
+/// grows exponentially without a cap; 8 covers real file names and bounds the worst case at 8x
+/// matching cost.
 pub const MAX_VARIANTS: usize = 8;
 
-/// 转写开关。三项的成本与收益各自独立，因此分开而不是合成一个「宽松匹配」。
+/// Transliteration switches; the three have independent costs and benefits, so they stay separate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TranslitOptions {
-    /// 多音字：把「重」的 `zhong` / `chong` / `tong` 都登记为候选形态。
+    /// Heteronyms: register every reading of a character (e.g. `zhong` / `chong`) as a candidate.
     pub heteronym: bool,
-    /// 日文长音宽松：`bokaru` 也命中「ボーカル」（`ー` 转写为 `o`，用户常省略）。
+    /// Lenient Japanese long vowel: `bokaru` also matches the long-vowel form of "bookaru" (the
+    /// mark becomes `o`, which users often omit).
     pub japanese_long_vowel: bool,
-    /// 韩文初声：把谚文的声母串（`한국어` → `hg`）登记为可检索形态。
+    /// Korean choseong: register the initial-consonant string of hangul (`hg`) as a searchable
+    /// form.
     pub korean_choseong: bool,
 }
 
@@ -51,11 +39,8 @@ impl Default for TranslitOptions {
     }
 }
 
-/// 一段文本的主导文字类型。只用于给命中结果命名（「匹配拼音」/「匹配罗马音」…），
-/// 不参与匹配判定。
-///
-/// 优先级 Kana > Han > Hangul：日文文件名通常汉字与假名混排，而用户心里读的是
-/// 假名音；把这类串报成「拼音」会让提示文案与用户预期不符。
+/// Dominant script of a text; only used to name a match (pinyin / romaji ...), not for matching.
+/// Priority Kana > Han > Hangul: Japanese names mix Han and kana but users read the kana sound.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Script {
@@ -66,35 +51,33 @@ pub enum Script {
     Hangul,
 }
 
-/// 一段文本的可检索形态。
-///
-/// 每个字段都是「同一种内容的另一种写法」，而不是不同的匹配策略 —— 策略在
-/// `matcher.rs` 里，且以**分档**而非累加的方式消费这些形态（见那里的注释）。
+/// Searchable forms of a text. Every field is another spelling of the same content, not a
+/// different strategy; `matcher.rs` consumes them tier by tier.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Translit {
-    /// 原文折叠形态：NFKC + 去组合记号 + 小写，CJK 原样保留。
-    /// 用于「字面子串」这一档 —— 用户打原文（`vocal`）时不该被转写猜测干扰。
+    /// Folded original: NFKC + combining marks removed + lowercase, CJK kept as is. Used by the
+    /// literal tier so a typed original is not disturbed by transliteration guesses.
     pub latin: String,
-    /// 全拼连写、去掉一切非字母数字：`主歌01.wav` → `zhuge01wav`。
-    /// 去掉分隔符是为了让 `zhuge01` 命中 `主歌_01.wav`（下划线不该成为障碍）。
+    /// Full form joined with all non-alphanumerics removed (`zhuge01wav`), so separators such as
+    /// underscores are no obstacle.
     pub compact: String,
-    /// 首字母：汉字取拼音首字母（`撤销` → `cx`），假名取辅音骨架
-    /// （`ボーカル` → `bkr`），谚文取初声（`한국어` → `hg`）。非 CJK 字符不参与。
+    /// Initials: pinyin initials for Han (`cx`), consonant skeleton for kana (`bkr`), choseong for
+    /// hangul (`hg`); non-CJK characters do not take part.
     pub initials: String,
-    /// 备用全拼形态：多音字变体、`ü` 的 `u` 读法、日文省长音形态。
-    /// **不含** `compact` 本身（消费端用 [`Translit::compacts`] 遍历）。
+    /// Alternate full forms: heteronym variants, the `u` spelling of u-umlaut, the Japanese
+    /// long-vowel-omitted form. Excludes `compact` itself (iterate with [`Translit::compacts`]).
     pub variants: Vec<String>,
-    /// 主导文字类型。
+    /// Dominant script.
     pub script: Script,
 }
 
 impl Translit {
-    /// 是否含 CJK/假名/谚文。纯 ASCII 文本走字面快路径，不做任何转写匹配。
+    /// Whether it contains CJK / kana / hangul (pure ASCII takes the literal fast path).
     pub fn has_cjk(&self) -> bool {
         self.script != Script::Latin
     }
 
-    /// 遍历全部全拼形态（主形态在前）。
+    /// Iterates all full forms (main form first).
     pub fn compacts(&self) -> impl Iterator<Item = &str> {
         std::iter::once(self.compact.as_str()).chain(self.variants.iter().map(String::as_str))
     }
@@ -102,19 +85,19 @@ impl Translit {
 
 fn is_han(c: char) -> bool {
     matches!(c,
-        '\u{3400}'..='\u{4DBF}'   // CJK 扩展 A
-        | '\u{4E00}'..='\u{9FFF}' // CJK 基本区
-        | '\u{F900}'..='\u{FAFF}' // CJK 兼容表意文字
-        | '\u{20000}'..='\u{2FA1F}' // 扩展 B 及以后
+        '\u{3400}'..='\u{4DBF}'   // CJK extension A
+        | '\u{4E00}'..='\u{9FFF}' // CJK basic block
+        | '\u{F900}'..='\u{FAFF}' // CJK compatibility ideographs
+        | '\u{20000}'..='\u{2FA1F}' // extension B and later
     )
 }
 
 fn is_kana(c: char) -> bool {
     matches!(c,
-        '\u{3040}'..='\u{309F}'   // 平假名
-        | '\u{30A0}'..='\u{30FF}' // 片假名（含长音符 ー）
-        | '\u{31F0}'..='\u{31FF}' // 片假名语音扩展
-        | '\u{FF66}'..='\u{FF9D}' // 半角片假名
+        '\u{3040}'..='\u{309F}'   // hiragana
+        | '\u{30A0}'..='\u{30FF}' // katakana (incl. the long-vowel mark)
+        | '\u{31F0}'..='\u{31FF}' // katakana phonetic extensions
+        | '\u{FF66}'..='\u{FF9D}' // half-width katakana
     )
 }
 
@@ -122,23 +105,23 @@ fn is_hangul(c: char) -> bool {
     matches!(c, '\u{AC00}'..='\u{D7A3}')
 }
 
-/// 谚文声母（19 个）。`ㅇ` 是零声母，故为空串。
+/// Hangul initial consonants (19); the silent initial is the empty string.
 const HANGUL_LEAD: [&str; 19] = [
     "g", "kk", "n", "d", "tt", "r", "m", "b", "pp", "s", "ss", "", "j", "jj", "c", "k", "t", "p",
     "h",
 ];
-/// 谚文韵母（21 个）。
+/// Hangul vowels (21).
 const HANGUL_VOWEL: [&str; 21] = [
     "a", "ae", "ya", "yae", "eo", "e", "yeo", "ye", "o", "wa", "wae", "oe", "yo", "u", "weo", "we",
     "wi", "yu", "eu", "yi", "i",
 ];
-/// 谚文韵尾（28 个）。`""` 表示无韵尾。
+/// Hangul final consonants (28); `""` = no final.
 const HANGUL_TAIL: [&str; 28] = [
     "", "k", "kk", "ks", "n", "nj", "nh", "d", "l", "lg", "lm", "lb", "ls", "lt", "lp", "lh", "m",
     "b", "bs", "s", "ss", "ng", "j", "c", "k", "t", "p", "h",
 ];
 
-/// 谚文音节 → 全拼（声母+韵母+韵尾）。
+/// Hangul syllable to full form (initial + vowel + final).
 fn hangul_full(c: char) -> String {
     let base = c as u32 - 0xAC00;
     let lead = (base / (21 * 28)) as usize;
@@ -150,26 +133,22 @@ fn hangul_full(c: char) -> String {
     )
 }
 
-/// 谚文音节 → 初声（声母）。
+/// Hangul syllable to its initial consonant.
 fn hangul_lead(c: char) -> &'static str {
     let base = c as u32 - 0xAC00;
     HANGUL_LEAD[(base / (21 * 28)) as usize]
 }
 
-/// `ü` 的两种输入法写法：拼音键盘上打 `v`，也有用户直接打 `u`。
+/// The two input spellings of u-umlaut: `v` on a pinyin keyboard, or plain `u`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum UmlautStyle {
     V,
     U,
 }
 
-/// 整串折叠：NFKC → 小写 → NFD → 去组合记号。
-///
-/// 实测：`ＶＯＣＡＬ．ｗａｖ` → `vocal.wav`、`Étude` → `etude`、`ﬁle` → `file`、
-/// `①` → `1`。NFKC 负责全角与连字，NFD 去记号负责变音符号。
-///
-/// 注意副作用：`ü` 会被剥成 `u`。拼音侧因此**先**把 `ü` 换成 `v`/`u` 再走本函数
-/// （见 [`romanize`]），否则「绿」的 `lü` 与用户的 `lv` 永远对不上。
+/// Whole-string folding: NFKC, lowercase, NFD, remove combining marks (NFKC handles full-width
+/// and ligatures, NFD removes diacritics). Side effect: u-umlaut is stripped to `u`, so the pinyin
+/// side replaces it with `v`/`u` **before** calling this (see [`romanize`]).
 pub fn fold_text(s: &str) -> String {
     s.nfkc()
         .flat_map(char::to_lowercase)
@@ -179,15 +158,15 @@ pub fn fold_text(s: &str) -> String {
         .collect()
 }
 
-/// 单字符折叠，用于逐字组装 compact 形态。
+/// Single-character folding, for assembling the compact form per character.
 fn fold_char(c: char) -> String {
     fold_text(&c.to_string())
 }
 
-/// 转写一段文本。
+/// Transliterates a text.
 pub fn translit(source: &str, opts: &TranslitOptions) -> Translit {
-    // 纯 ASCII 快路径：目录遍历里绝大多数文件名走这里（NFKC 对 ASCII 是恒等变换，
-    // 逐字符折叠反而更慢）。这也是 `needs_translit` 判 false 时唯一会走的路径。
+    // Pure-ASCII fast path: most file names in a directory walk take it (NFKC is the identity on
+    // ASCII, per-char folding would be slower).
     if source.is_ascii() {
         let mut latin = String::with_capacity(source.len());
         let mut compact = String::with_capacity(source.len());
@@ -220,13 +199,13 @@ pub fn translit(source: &str, opts: &TranslitOptions) -> Translit {
         }
     };
 
-    // 「绿」：主形态是 lv（输入法习惯），再登记一个 lu（另一部分人的习惯）。
+    // u-umlaut: the main form is `lv` (IME habit), plus `lu` for the other group of users.
     if primary.has_umlaut {
         push(romanize(source, opts, UmlautStyle::U).compact);
     }
 
-    // 日文长音：「ボーカル」转写为 `bookaru`，但用户常打 `bokaru`。
-    // 做法是把 `ー` 摘掉再转写一次，而不是在结果里猜哪个元音该删。
+    // Japanese long vowel: `bookaru` is often typed as `bokaru`; strip the mark and
+    // transliterate again instead of guessing which vowel to delete.
     if opts.japanese_long_vowel && source.contains('\u{30FC}') {
         let stripped: String = source.chars().filter(|c| *c != '\u{30FC}').collect();
         push(romanize(&stripped, opts, UmlautStyle::V).compact);
@@ -247,7 +226,7 @@ pub fn translit(source: &str, opts: &TranslitOptions) -> Translit {
     }
 }
 
-/// 逐字转写的中间结果。
+/// Intermediate result of per-character transliteration.
 struct Romanized {
     compact: String,
     initials: String,
@@ -255,8 +234,8 @@ struct Romanized {
     has_umlaut: bool,
 }
 
-/// 逐字转写：汉字→拼音首音、假名→罗马字（整段连续假名一次转换）、谚文→分解、
-/// 其余→折叠后保留字母数字。
+/// Per-character transliteration: Han to pinyin, kana to romaji (a continuous run in one
+/// conversion), hangul decomposed, everything else folded keeping alphanumerics.
 fn romanize(source: &str, opts: &TranslitOptions, umlaut: UmlautStyle) -> Romanized {
     let chars: Vec<char> = source.chars().collect();
     let mut compact = String::with_capacity(source.len() * 2);
@@ -281,19 +260,19 @@ fn romanize(source: &str, opts: &TranslitOptions, umlaut: UmlautStyle) -> Romani
             i += 1;
         } else if is_kana(ch) {
             has_kana = true;
-            // 连续假名一次转换：wana_kana 的入口是 &str，逐字符调用会把
-            // 分词与匹配开销按字符数放大（实测整串 6.3µs/名，逐字更差）。
+            // Convert a kana run at once: wana_kana takes &str and per-char calls multiply the
+            // tokenising cost.
             let mut run = String::new();
             while i < chars.len() && is_kana(chars[i]) {
                 run.push(chars[i]);
                 i += 1;
             }
-            // 半角片假名（ﾎﾞｰｶﾙ）先归一到全角再转，否则会被整段透传。
+            // Normalise half-width katakana to full-width first, or they pass through untouched.
             let normalized: String = run.nfkc().collect();
             let romaji = normalized.to_romaji();
             push_alnum(&mut compact, &romaji);
-            // 假名的「首字母」= 辅音骨架（`bookaru` → `bkr`）。与韩文初声开关无关：
-            // 这一项对含假名的文本恒成立，关掉它等于让日文缩写检索完全失效。
+            // The kana "initials" = consonant skeleton (`bkr`); independent of the Korean choseong
+            // switch (turning it off would break Japanese abbreviation search).
             push_consonant_skeleton(&mut initials, &romaji);
         } else if is_hangul(ch) {
             has_hangul = true;
@@ -331,7 +310,7 @@ fn romanize(source: &str, opts: &TranslitOptions, umlaut: UmlautStyle) -> Romani
     }
 }
 
-/// 追加一个音节，按需处理 `ü`。
+/// Appends a syllable, handling u-umlaut as needed.
 fn push_syllable(out: &mut String, syllable: &str, umlaut: UmlautStyle, has_umlaut: &mut bool) {
     if syllable.contains('ü') {
         *has_umlaut = true;
@@ -351,7 +330,7 @@ fn push_syllable(out: &mut String, syllable: &str, umlaut: UmlautStyle, has_umla
     }
 }
 
-/// 追加一段已是拉丁的文本，只做字母数字过滤（分隔符在 compact 形态里被丢弃）。
+/// Appends already-Latin text, keeping only alphanumerics (separators are dropped in compact).
 fn push_alnum(out: &mut String, text: &str) {
     for c in text.chars() {
         if c.is_alphanumeric() {
@@ -360,11 +339,9 @@ fn push_alnum(out: &mut String, text: &str) {
     }
 }
 
-/// 日文辅音骨架：`bookaru` → `bkr`。
-///
-/// 【为什么不是「每个假名的首字母」】日文的音节是 CV 结构，首字母就是辅音本身；
-/// 但长音 `ー` 与拗音会让「第几个字符是第几个音节」对不上。直接删元音得到辅音串，
-/// 与日语输入法的「子音検索」习惯一致，也不必知道音节边界。
+/// Japanese consonant skeleton (`bookaru` to `bkr`): delete vowels instead of taking the first
+/// letter of each kana, because the long-vowel mark and contracted sounds break syllable
+/// alignment; it also matches IME consonant-search habits.
 fn push_consonant_skeleton(out: &mut String, romaji: &str) {
     for c in romaji.chars() {
         if c.is_ascii_alphabetic() && !matches!(c, 'a' | 'e' | 'i' | 'o' | 'u') {
@@ -373,10 +350,8 @@ fn push_consonant_skeleton(out: &mut String, romaji: &str) {
     }
 }
 
-/// 多音字组合（已截断到 [`MAX_VARIANTS`]，首个组合恒为全首音形态）。
-///
-/// 返回的是 compact 形态（非字母数字已丢弃），因此可以直接与 `Translit::compact`
-/// 比较去重。
+/// Heteronym combinations (truncated to [`MAX_VARIANTS`], the first is the all-first-reading
+/// form), returned in compact form so they can be deduplicated against `Translit::compact`.
 fn heteronym_variants(source: &str) -> Vec<String> {
     let mut out: Vec<String> = vec![String::new()];
     for ch in source.chars() {
@@ -404,7 +379,7 @@ fn heteronym_variants(source: &str) -> Vec<String> {
     out
 }
 
-/// 单字符的候选转写（compact 形态）。非 CJK 字符恒返回一个元素。
+/// Candidate transliterations of one character (compact form); a non-CJK character gives one.
 fn roman_alternatives(ch: char) -> Vec<String> {
     if is_han(ch) {
         let mut out: Vec<String> = Vec::new();
@@ -412,7 +387,7 @@ fn roman_alternatives(ch: char) -> Vec<String> {
             for p in multi {
                 let plain = p.plain();
                 if plain.contains('ü') {
-                    // ü 的两种写法各自登记：lv / lu。
+                    // Register both spellings of u-umlaut: lv / lu.
                     for style in [UmlautStyle::V, UmlautStyle::U] {
                         let mut s = String::new();
                         let mut dummy = false;
@@ -439,9 +414,8 @@ fn roman_alternatives(ch: char) -> Vec<String> {
             .filter(|c| c.is_alphanumeric())
             .collect()]
     } else if is_hangul(ch) {
-        // 谚文没有多音字；初声是**独立的检索形态**（`initials`），不能混进全拼变体 ——
-        // 混进去会让 `hg` 这类两字符缩写以「全拼前缀」的高档命中，与它实际的
-        // 信息量（只是声母串）不符。
+        // Hangul has no heteronyms; choseong is a separate form (`initials`) and must not mix into
+        // the full-form variants, or `hg` would match at the high full-prefix tier.
         vec![hangul_full(ch)]
     } else {
         let folded = fold_char(ch);

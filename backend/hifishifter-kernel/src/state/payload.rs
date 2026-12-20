@@ -1,19 +1,13 @@
-//! `TimelineState` 的 **序列化投表层**：`to_payload` / `to_payload_lite` 与
-//! 派生字段的恢复。
+//! `TimelineState` payload projection layer: `to_payload` / `to_payload_lite` and recovery
+//! of derived fields.
 //!
-//! 【为什么单独一个文件】投表层是内核与前端/插件之间的契约边界（整图往返的
-//! 瘦身就在这里）。方法从 `model.rs` 的巨型 `impl` 块机械搬家而来 —— 零行为
-//! 变化；类型真值仍在 [`super::model`]。
+//! Design notes: docs/backend/hifishifter-kernel/state/payload.md
 
 use super::model::*;
 use crate::models::{TimelineClip, TimelineStatePayload};
 
 impl TimelineState {
-    /// 一条 clip 的**完整**载荷投影（全量与作用域载荷共用）。
-    ///
-    /// 【为什么抽出来】作用域载荷必须是「同一份 clip 描述，只是范围更小」。
-    /// 两处各写一遍映射，迟早会有一边漏掉新字段 —— 而漏掉的那一边恰好是
-    /// 高频路径（每次编辑都走作用域载荷），症状是「编辑之后某个字段不动了」。
+    /// The **full** payload projection of one clip, shared by full and scoped payloads.
     pub(crate) fn clip_payload(&self, c: &Clip) -> TimelineClip {
         TimelineClip {
             id: c.id.clone(),
@@ -67,7 +61,7 @@ impl TimelineState {
                 crate::state::MidiContentKind::PitchReference => "pitch_reference".to_string(),
             }),
             midi_pitch_source: c.midi_take.as_ref().map(|data| data.pitch_source),
-            // 出处带源片段名：横幅要写「取自「Bass」」，前端不该为此翻片段数组。
+            // The source clip name travels with the reference so the banner needs no clip lookup.
             midi_pitch_reference: c
                 .midi_take
                 .as_ref()
@@ -84,10 +78,7 @@ impl TimelineState {
             midi_take_note_data: c.midi_take.as_ref().map(|data| data.notes.clone()),
             midi_preview_enabled: c.midi_take.as_ref().map(|data| data.preview.enabled),
             midi_preview_gain_db: c.midi_take.as_ref().map(|data| data.preview.gain_db),
-            // 【为什么还留着 `filter`】工程文件里没有这个哈希（它是运行时缓存键，不落盘），
-            // 于是"刚打开工程、还没编辑过"这一态下 `content_hash` 是空串。空串在这里
-            // 唯一正确的含义就是"**暂时没有**哈希"，映射成 `None` 让前端退回"音符数 + 角色"
-            // 的兜底判据；写成 `Some("")` 只会让前端多打一条"哈希缺失"的告警。
+            // An empty hash means "not computed yet" (see docs), not `Some("")`.
             midi_take_content_hash: c
                 .midi_take
                 .as_ref()
@@ -133,28 +124,22 @@ impl TimelineState {
                 ids.sort();
                 ids
             },
-            // 历史深度由命令层按需填充（见 AppState::history_depths）：
-            // TimelineState 本身不持有历史，通用载荷保持 None。
+            // History depths are filled by the command layer (see `AppState::history_depths`);
+            // `TimelineState` holds no history, so the generic payload keeps `None`.
             undo_depth: None,
             redo_depth: None,
             notes_markdown: None,
             param_selection_restore: None,
-            // 版本号由命令层（`AppState::timeline_payload`）填：内核不认识
-            // 「现在是第几版」，保持 None，由 serde 省略该字段。
+            // Revisions are filled by the command layer (`AppState::timeline_payload`);
+            // the kernel does not know them, so `None` (serde omits the field).
             revision: None,
             params_revision: None,
             scope_clip_ids: None,
         }
     }
 
-    /// **作用域载荷**：`clips` 只描述 `clip_ids` 里那些片段，其余条目保持原值。
-    ///
-    /// 【为什么不是「全量 + 前端过滤」】载荷是在 WebView 主线程上反序列化的：
-    /// 一条 5 万音符的 take 序列化出来是 4–6 MB。工程里有几条这样的 take，
-    /// 每一次「改两条片段」都要搬几十 MB —— 而用户只是拖了一下。
-    ///
-    /// 【为什么 `tracks` 仍然是全量】轨道数组只有几十条、每条几十字节，
-    /// 省略它反而需要一个新的「缺省 = 不变」契约；范围更小、回归面更小。
+    /// **Scoped payload**: `clips` describes only the clips in `clip_ids`; other entries on
+    /// the frontend keep their values. `tracks` stays complete.
     pub fn to_payload_scoped(&self, clip_ids: &[String]) -> TimelineStatePayload {
         let mut payload = self.to_payload();
         let wanted: std::collections::HashSet<&str> =
@@ -186,8 +171,8 @@ impl TimelineState {
                 start_sec: c.start_sec,
                 length_sec: c.length_sec,
                 color: c.color.clone(),
-                // lite 轮询同样剥离 take 级 midi_note_data（顶层已剥离，
-                // 每个 take 再带一份完整音符数组会让轮询载荷随 take 数膨胀）。
+                // Lite polling also strips take-level midi_note_data (the top level is
+                // already stripped; a full note array per take would bloat the payload).
                 takes: c
                     .takes
                     .iter()
@@ -232,7 +217,7 @@ impl TimelineState {
                     crate::state::MidiContentKind::PitchReference => "pitch_reference".to_string(),
                 }),
                 midi_pitch_source: c.midi_take.as_ref().map(|data| data.pitch_source),
-                // 出处带源片段名：横幅要写「取自「Bass」」，前端不该为此翻片段数组。
+                // The source clip name travels with the reference so the banner needs no lookup.
                 midi_pitch_reference: c
                     .midi_take
                     .as_ref()
@@ -246,17 +231,10 @@ impl TimelineState {
                     }),
                 midi_take_note_count: c.midi_take.as_ref().map(|data| data.notes.len()),
                 midi_take_length_sec: c.midi_take.as_ref().map(|data| data.effective_length_sec()),
-                midi_take_note_data: None, // skip — 由内容哈希按需加载,
+                midi_take_note_data: None, // skip — loaded on demand by content hash,
                 midi_preview_enabled: c.midi_take.as_ref().map(|data| data.preview.enabled),
                 midi_preview_gain_db: c.midi_take.as_ref().map(|data| data.preview.gain_db),
-                // 【为什么还留着 `filter`】工程文件里没有这个哈希（它是运行时缓存键，不落盘），
-                // 于是"刚打开工程、还没编辑过"这一态下 `content_hash` 是空串。空串在这里
-                // 唯一正确的含义就是"**暂时没有**哈希"，映射成 `None` 让前端退回"音符数 + 角色"
-                // 的兜底判据；写成 `Some("")` 只会让前端多打一条"哈希缺失"的告警。
-                //
-                // 缺陷不是它藏起来的：插件侧真正的病根是**清单轮次之后哈希仍是空的**
-                // （`workspace` 的 take 投影过了一次 JSON 往返却没重算），那一处已经补上
-                // `refresh_hash()`。此后凡是"宿主读回来的"与"写进去的"内容都带规范哈希。
+                // An empty hash means "not computed yet" (see docs), not `Some("")`.
                 midi_take_content_hash: c
                     .midi_take
                     .as_ref()
@@ -295,24 +273,22 @@ impl TimelineState {
                 ids.sort();
                 ids
             },
-            // 历史深度由命令层按需填充（见 AppState::history_depths）：
-            // TimelineState 本身不持有历史，通用载荷保持 None。
+            // History depths are filled by the command layer (see `AppState::history_depths`);
+            // `TimelineState` holds no history, so the generic payload keeps `None`.
             undo_depth: None,
             redo_depth: None,
             notes_markdown: None,
             param_selection_restore: None,
-            // 版本号由命令层（`AppState::timeline_payload`）填：内核不认识
-            // 「现在是第几版」，保持 None，由 serde 省略该字段。
+            // Revisions are filled by the command layer (`AppState::timeline_payload`);
+            // the kernel does not know them, so `None` (serde omits the field).
             revision: None,
             params_revision: None,
             scope_clip_ids: None,
         }
     }
 
-    /// 从 `duration_frames` / `source_sample_rate` 重建被省略的 `duration_sec`。
-    ///
-    /// 工程文件保存时会省略可精确推导的 `duration_sec`，这里在加载/导入时
-    /// 恢复它，保证所有读取路径看到的仍是完整 Clip。
+    /// Rebuilds the omitted `duration_sec` from `duration_frames` / `source_sample_rate`.
+    /// Project files drop the derivable value; this restores it on load/import.
     pub fn restore_derived_clip_fields(&mut self) {
         for clip in &mut self.clips {
             if clip.duration_sec.is_some() {
@@ -328,11 +304,10 @@ impl TimelineState {
         }
     }
 
-    /// 根据 clip 的 source_path 从磁盘读取文件元数据 + 内容指纹，
-    /// 填充 `source_file_size`、`source_file_mtime`、`source_file_fingerprint`。
-    ///
-    /// 内容指纹优先保留工程文件中已持久化的值：它代表“用于匹配的原始文件
-    /// 哈希”。仅当工程中没有保存指纹时，才用当前磁盘文件计算一次。
+    /// Reads file metadata + content fingerprint from disk for each take's `source_path` and
+    /// fills `source_file_size`, `source_file_mtime`, `source_file_fingerprint`. A fingerprint
+    /// persisted in the project file wins (it is the original-file hash used for matching);
+    /// it is computed from disk only when absent.
     pub fn populate_clip_file_metadata(clip: &mut Clip) {
         for take in &mut clip.takes {
             let Some(ref source_path) = take.source_path else {
@@ -355,8 +330,8 @@ impl TimelineState {
                     take.source_file_fingerprint = Some(fp);
                 }
             }
-            // 源声道数回填：v5 之前的工程 take 未记录该值；header 探测
-            // O(1)（WAV 走 hound 头，其余走容器探测），仅在缺失时执行。
+            // Backfill source channels (pre-v5 takes lack it); the header probe is O(1)
+            // and runs only when missing.
             if take.source_channels.is_none() {
                 if let Some(info) = crate::audio_utils::try_read_audio_header_only(p) {
                     if info.channels > 0 {
@@ -394,13 +369,9 @@ mod scoped_payload_tests {
         (state, ids)
     }
 
-    /// **作用域载荷只缩范围，不缩字段**。
-    ///
-    /// 【为什么这条测试值得存在】作用域载荷的全部价值在于「同一条 clip 的同一份
-    /// 描述，只是条数更少」。一旦它漏掉某个字段，症状是「编辑之后那个字段停在
-    /// 旧值」——而它恰好是最常走的那条路径（每次批量编辑都走作用域载荷），
-    /// 所以漏一个字段就等于那个字段永远不更新。判据因此是**逐字段相等**：把同一
-    /// 条 clip 在两种载荷里的 JSON 直接比对。
+    /// **A scoped payload shrinks the clip count, not the fields.** A missing field would
+    /// freeze on its old value on the most common path, so the JSON of the same clip in both
+    /// payloads is compared field by field.
     #[test]
     fn scoped_payload_carries_the_same_clip_as_the_full_one() {
         let (state, ids) = timeline_with_three_clips();
@@ -419,7 +390,7 @@ mod scoped_payload_tests {
         assert_eq!(scoped_json, full_json, "作用域条目必须与全量条目逐字段相同");
     }
 
-    /// 未知 id 不 panic、也不凭空造条目：`clips` 为空，作用域照常声明。
+    /// Unknown ids neither panic nor invent entries: `clips` is empty, scope still declared.
     #[test]
     fn scoped_payload_ignores_unknown_ids() {
         let (state, _) = timeline_with_three_clips();
@@ -429,11 +400,11 @@ mod scoped_payload_tests {
             scoped.scope_clip_ids,
             Some(vec!["does-not-exist".to_string()])
         );
-        // 轨道仍是全量：省略它需要一个新的「缺省 = 不变」契约，收益不值得。
+        // Tracks stay complete: omitting them would need a new "absent = unchanged" contract.
         assert_eq!(scoped.tracks.len(), state.tracks.len());
     }
 
-    /// 序列化之后 `scope_clip_ids` 用 snake_case 出现在 JSON 里（前端按这个键读）。
+    /// `scope_clip_ids` serializes as snake_case in JSON (the frontend reads that key).
     #[test]
     fn scope_is_serialised_as_snake_case() {
         let (state, ids) = timeline_with_three_clips();

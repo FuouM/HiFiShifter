@@ -1,42 +1,20 @@
-//! GAME 自动音符分块（OpenVPI Generative Adaptive MIDI Extractor）的 ONNX 推理。
+//! ONNX inference for GAME auto note chunking (OpenVPI Generative Adaptive MIDI Extractor).
 //!
-//! ## 为什么需要它
-//!
-//! 参数编辑器的“块”必须对应**音符事件**。电平 VAD 只能找到发声段，无法可靠区分
-//! 长元音里的换字、滑音里的重新起音；这类边界需要音高与内容联合建模。GAME 是
-//! SOME 的后继模型，用 encoder → D3PM segmenter → bd2dur → estimator 产出音符
-//! 边界、持续时间、音高与浊音标记。
-//!
-//! ## 为什么不直接引用 HachiTune / dataset-tools
-//!
-//! HachiTune 是 AGPL-3.0，不能直接搬进本工程。OpenVPI 的 `dataset-tools` 里有
-//! 可参考的 C++ `GameInfer`，但本工程的音频、缓存与模型路径都在 Rust 内核里。
-//! 因此这里按 GAME 公开的 ONNX 张量契约重写推理管线，只复用现有 `ort` 封装。
-//!
-//! ## 输入输出
-//!
-//! 输入为 44.1 kHz 单声道 PCM。模型配置要求 `timestep = 0.01s`、每帧 441 个
-//! 样本。输出是源域秒级的音符事件；静音与休止也会作为 `voiced = false` 的事件
-//! 保留，供调用方在显示层决定是否画块，而不是把静音伪装成音节。
-//!
-//! ## 降级
-//!
-//! 模型缺失、加载失败或推理失败时返回错误，由调用方显式回退到既有 VAD。绝不能
-//! 静默返回空区间，否则前端会误以为“没有音符”并把整个 Clip 当成一个块。
+//! Design notes: docs/backend/hifishifter-kernel/game_onnx.md
 
 use crate::sync::MutexExt;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
-/// GAME 模型采样率。
+/// GAME model sample rate.
 pub const GAME_SAMPLE_RATE: u32 = 44_100;
-/// GAME 模型每帧对应的时间，秒。
+/// Time per GAME model frame, seconds.
 pub const GAME_TIMESTEP_SEC: f64 = 0.01;
-/// 每帧样本数（44_100 × 0.01）。
+/// Samples per frame (44_100 × 0.01).
 pub const GAME_HOP_SAMPLES: usize = 441;
-/// 单个模型切片的最长音频样本数，避免长素材一次性占用过多内存。
+/// Longest audio slice (samples) per model run, so long media does not exhaust memory.
 pub const GAME_MAX_CHUNK_SAMPLES: usize = 50 * GAME_SAMPLE_RATE as usize;
-/// 模型算法标识；改变张量流程或后处理时必须升版本。
+/// Model algorithm identifier; bump it when the tensor flow or post-processing changes.
 pub const GAME_ALGORITHM: &str = "game_d3pm_v1";
 pub const GAME_ALGORITHM_VERSION: u32 = 1;
 
@@ -72,18 +50,18 @@ impl Default for GameConfig {
     }
 }
 
-/// GAME 输出的一个音符/休止事件（源域秒）。
+/// One note/rest event from GAME (source-domain seconds).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GameNoteEvent {
     pub start_sec: f64,
     pub end_sec: f64,
-    /// MIDI 音高；休止事件也保留模型估计值，但 `voiced=false` 时 UI 不应使用它。
+    /// MIDI pitch; rests keep the model estimate, but the UI must not use it when `voiced=false`.
     pub midi_note: f32,
     pub voiced: bool,
 }
 
-/// 一份 GAME 推理结果。
+/// One GAME inference result.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GameAnalysis {
@@ -102,7 +80,7 @@ impl GameAnalysis {
     }
 }
 
-/// 解析模型目录中的 `config.json`。
+/// Parses `config.json` in the model directory.
 pub fn read_config(model_dir: &Path) -> Result<GameConfig, String> {
     let path = model_dir.join("config.json");
     let raw = std::fs::read_to_string(&path)
@@ -134,15 +112,15 @@ fn required_models(dir: &Path) -> [(&'static str, PathBuf); 5] {
     ]
 }
 
-/// 模型目录是否齐全（不加载 ONNX 会话，仅用于启动诊断）。
+/// Whether the model directory is complete (loads no ONNX session; startup diagnostics only).
 pub fn models_present(dir: &Path) -> bool {
     dir.join("config.json").is_file() && required_models(dir).iter().all(|(_, path)| path.is_file())
 }
 
-/// 对 PCM 做单声道、44.1 kHz 重采样；返回样本。
+/// Resamples PCM to mono 44.1 kHz and returns the samples.
 ///
-/// GAME 的 mel 前端在模型内部完成，调用方只负责提供单声道波形。重采样复用内核
-/// 已有的线性重采样，避免再写一份 DSP。
+/// GAME's mel front end runs inside the model; callers only supply a mono waveform. It
+/// reuses the kernel's existing linear resampler instead of a second DSP copy.
 pub fn prepare_mono_44k(
     interleaved: &[f32],
     channels: usize,
@@ -164,16 +142,16 @@ pub fn prepare_mono_44k(
     if sample_rate == GAME_SAMPLE_RATE {
         return Ok(mono);
     }
-    // `linear_resample_interleaved` 接受交错多声道；单声道时 `channels=1` 仍然成立。
+    // `linear_resample_interleaved` takes interleaved multichannel; `channels=1` works for mono.
     let resampled =
         crate::mixdown::linear_resample_interleaved(&mono, 1, sample_rate, GAME_SAMPLE_RATE);
     Ok(resampled)
 }
 
-/// 把长音频按静音切成不超过模型上限的块。
+/// Splits long audio at silences into chunks within the model limit.
 ///
-/// 这里只负责**算力边界**，不是音符边界：每块可以独立跑模型，块与块之间按源域
-/// 秒拼回去。找不到静音时在块上限处硬切，保证不会因为长素材耗尽内存。
+/// This is a compute boundary, not a note boundary: chunks run independently and are stitched
+/// back by source-domain seconds. With no silence found it hard-cuts at the chunk limit.
 pub fn split_waveform(waveform: &[f32]) -> Vec<(usize, usize)> {
     if waveform.is_empty() {
         return Vec::new();
@@ -186,7 +164,7 @@ pub fn split_waveform(waveform: &[f32]) -> Vec<(usize, usize)> {
             out.push((start, end));
             break;
         }
-        // 在末尾 10% 内找能量最低的 10ms 窗口，避免切在发声中间。
+        // Find the lowest-energy 10 ms window in the last 10% to avoid cutting mid-sound.
         let search_start = start + (end - start) * 9 / 10;
         let mut best = end;
         let mut best_energy = f64::INFINITY;
@@ -211,8 +189,8 @@ pub fn split_waveform(waveform: &[f32]) -> Vec<(usize, usize)> {
     out
 }
 
-/// GAME 的推理参数。默认值与 OpenVPI `GameInfer` 保持一致：
-/// D3PM 8 步、边界阈值 0.2、边界局部极大半径 2 帧、浊音阈值 0.2。
+/// GAME inference parameters. Defaults match OpenVPI `GameInfer`: D3PM 8 steps, boundary
+/// threshold 0.2, boundary local-maximum radius 2 frames, voiced threshold 0.2.
 #[derive(Debug, Clone, Copy)]
 pub struct GameInferenceConfig {
     pub d3pm_steps: usize,
@@ -232,7 +210,7 @@ impl Default for GameInferenceConfig {
     }
 }
 
-/// 生成 D3PM 采样时间序列：从 0（纯噪声）到 1（干净数据）。
+/// Builds the D3PM sampling time sequence: from 0 (pure noise) to 1 (clean data).
 pub fn d3pm_timesteps(steps: usize) -> Vec<f32> {
     let steps = steps.max(1);
     (0..steps).map(|step| step as f32 / steps as f32).collect()
@@ -314,7 +292,7 @@ mod ort_impl {
         Ok(data.to_vec())
     }
 
-    /// 跑一次完整 GAME 推理。`waveform` 必须是 44.1 kHz 单声道。
+    /// Runs one full GAME inference. `waveform` must be 44.1 kHz mono.
     pub fn infer_waveform(
         dir: &Path,
         waveform: &[f32],
@@ -542,10 +520,10 @@ mod ort_impl {
 #[cfg(feature = "onnx")]
 pub use ort_impl::infer_waveform;
 
-/// 把模型输出的帧级边界 / 帧级音符转换为源域秒事件。
+/// Converts the model's frame-level boundaries / notes to source-domain second events.
 ///
-/// `durations` 是模型给出的逐个音符持续时间（秒）；`presence` 表示是否浊音；
-/// `scores` 是 MIDI 音高。`chunk_start_sec` 是该切片在源域中的起点。
+/// `durations` are per-note durations (seconds); `presence` marks voiced; `scores` are MIDI
+/// pitches. `chunk_start_sec` is the slice's start in the source domain.
 pub fn notes_from_outputs(
     durations: &[f32],
     presence: &[bool],
@@ -573,17 +551,15 @@ pub fn notes_from_outputs(
     out
 }
 
-/// 去掉零宽与重叠事件；`voiced=false` 的休止事件也保留。
+/// Drops zero-width and overlapping events; `voiced=false` rest events are kept.
 ///
-/// 【输入顺序约定】调用方（`infer_waveform`）按 chunk 顺序拼接事件，天然按
-/// `start_sec` 递增 —— 这里只与 `out` 的最后一个事件比较即可；无序输入不属于
-/// 该函数的契约。
-/// 【重叠处理】一旦与前一个事件重叠，整个后一个事件被丢弃（保持前一个），
-/// 不制造重叠、也不截断 —— 两个分支的旧行为就是同一个 `continue`，这里只是
-/// 把它写成显式的一条。
+/// Input order: callers (`infer_waveform`) concatenate chunks in order, so events are already
+/// ascending by `start_sec`; only the last event of `out` is compared, and unordered input is
+/// outside the contract. Overlap: an event overlapping the previous one is dropped whole (the
+/// previous is kept); nothing is truncated.
 pub fn normalize_events(events: Vec<GameNoteEvent>) -> Vec<GameNoteEvent> {
-    // 显式标注：下面的 `previous.end_sec` 字段访问发生在任何 push 之前，
-    // 元素类型必须有标注才可推断。
+    // Explicit annotation: `previous.end_sec` below is accessed before any push, so the element
+    // type must be annotated to be inferred.
     let mut out: Vec<GameNoteEvent> = Vec::new();
     for event in events {
         if !(event.end_sec > event.start_sec + 1e-9) {
@@ -591,7 +567,7 @@ pub fn normalize_events(events: Vec<GameNoteEvent>) -> Vec<GameNoteEvent> {
         }
         if let Some(previous) = out.last_mut() {
             if event.start_sec < previous.end_sec - 1e-9 {
-                // 与前一个事件重叠：保持前一个，丢弃后一个重叠段。
+                // Overlaps the previous event: keep the previous, drop this one.
                 continue;
             }
         }
@@ -600,10 +576,10 @@ pub fn normalize_events(events: Vec<GameNoteEvent>) -> Vec<GameNoteEvent> {
     out
 }
 
-/// 把音符事件转换成前端块需要的连续区间。
+/// Converts note events to the contiguous ranges the frontend chunks need.
 ///
-/// 只保留浊音事件；显示层需要连续覆盖时由调用方决定是否补休止。这里不补，
-/// 因为静音不是音节，不能把休止伪装成参数块。
+/// Keeps voiced events only. Rests are not filled in here (silence is not a syllable); the
+/// caller decides whether to add them for continuous display coverage.
 pub fn voiced_spans(events: &[GameNoteEvent]) -> Vec<(f64, f64, f32)> {
     let mut spans: Vec<(f64, f64, f32)> = events
         .iter()
@@ -757,24 +733,16 @@ pub fn analyze_source_file(
         })
 }
 
-/// 单次推理的音频长度上限（秒）。
-///
-/// 【为什么要有它】GAME 是 100 fps 的注意力图，代价 ~ O(T²)。60 s 已经是
-/// 6000 帧；再长就必须按 `split_waveform` 的既有逻辑再切。
+/// Audio length limit per inference (seconds). GAME cost is ~O(T²) at 100 fps; longer input
+/// must be cut by `split_waveform`.
 pub const GAME_MAX_WINDOW_SEC: f64 = 60.0;
 
-/// 窗口两端各扩多少秒上下文。
-///
-/// 【为什么必须扩】D3PM 的边界判定看的是前后文：贴着窗口边缘切一刀，模型会把
-/// "被切断"读成一个边界。扩 1 s 之后再把结果**裁剪回原窗口**，两端被截断的
-/// 伪分段就落在窗口外，被丢弃。
+/// Seconds of context added on each side of a window. D3PM boundaries depend on context, so
+/// results are cropped back to the original window and truncated pseudo-segments are dropped.
 pub const GAME_WINDOW_PAD_SEC: f64 = 1.0;
 
-/// 窗口缓存：按"内容 + 区间 + 模型 + 推理参数"记账。
-///
-/// 【为什么不复用 `analyze_source_file` 的缓存】那张表以**整份源**为键。而本轮
-/// 要修的正是"0.23 s 的 Clip 触发 332 s 的推理" —— 键里没有区间，就等于逼着
-/// 每个调用方都为整份源付一次钱。
+/// Window cache keyed by content + range + model + inference parameters. It does not reuse
+/// the `analyze_source_file` cache because that one is keyed by the whole source.
 const GAME_CACHE_WINDOWS: usize = 256;
 const GAME_CACHE_WINDOW_EVENTS: usize = 200_000;
 
@@ -789,7 +757,7 @@ struct GameWindowKey {
     source: GameFileStamp,
     models: Vec<GameFileStamp>,
     inference: (usize, u32, i64, u32),
-    /// 区间量化到毫秒：同一段内容的两个浮点读数必须落到同一个键上。
+    /// Range quantized to milliseconds: two float readings of the same span must hit one key.
     start_ms: u64,
     end_ms: u64,
 }
@@ -820,11 +788,8 @@ impl GameWindowCache {
     }
 }
 
-/// 连续失败两次的内容 + 区间：不再重试，直接让调用方走 VAD 回退。
-///
-/// 【为什么要负记忆】"这份素材 GAME 跑不出来"是一条**稳定**的结论（模型缺失、
-/// 采样率不支持、显存不足）。没有负记忆时，52 条 Clip 会各重试一次、下一轮再来
-/// 一遍 —— 用户看到的是"永远停在 2%"。
+/// Content + range that failed twice in a row: no more retries, callers fall back to VAD.
+/// Negative memory is needed because such failures are stable (see the docs page).
 static GAME_UNPRODUCIBLE: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> =
     std::sync::OnceLock::new();
 static GAME_FAILURES: std::sync::OnceLock<
@@ -839,10 +804,11 @@ fn game_failures() -> &'static std::sync::Mutex<std::collections::HashMap<String
     GAME_FAILURES.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
 }
 
-/// 把请求的窗口合并成"该跑几次推理"的区间表。
+/// Merges requested windows into the list of inference ranges.
 ///
-/// 返回的每一项是 `(推理起点, 推理终点, 覆盖的原窗口下标区间)`；原窗口按起点排序
-/// 后逐个并入，重叠或相邻（间隔 < 2×pad）的窗口合成一次推理。
+/// Each item is `(inference start, inference end, covered original-window index range)`.
+/// Windows are sorted by start and merged one by one; overlapping or adjacent ones (gap
+/// < 2×pad) become one inference.
 fn merge_windows(
     windows: &[(f64, f64)],
     pad_sec: f64,
@@ -871,7 +837,7 @@ fn merge_windows(
             _ => merged.push((lo, hi, vec![index])),
         }
     }
-    // 单个区间超过上限时按上限再切：切出来的每一段都带着自己的 pad 上下文。
+    // A range over the limit is cut again; each piece keeps its own pad context.
     let mut out = Vec::new();
     for (lo, hi, members) in merged {
         if hi - lo <= GAME_MAX_WINDOW_SEC {
@@ -888,28 +854,24 @@ fn merge_windows(
     out
 }
 
-/// 预演 `analyze_source_windows` 会跑几次推理。
+/// Dry run: how many inferences `analyze_source_windows` will perform.
 ///
-/// 【为什么需要它】批量分析要在第一条推理开始之前就知道总窗口数，才能把
-/// “已完成 / 总数”画成一条单调推进的进度条。合并规则必须与真正的分析**同一份**
-/// 实现（`merge_windows`），否则进度会在合并边界上倒退或超过 100%。
-/// `media_sec` 取无穷大：这里只数区间，不读音频；真实分析仍按文件长度裁剪。
+/// Must share the exact merge implementation (`merge_windows`) with the real analysis, or the
+/// progress bar would go backwards or exceed 100%. `media_sec` is infinite: only ranges are
+/// counted here, no audio is read.
 pub fn merged_window_count(windows: &[(f64, f64)], pad_sec: f64) -> usize {
     merge_windows(windows, pad_sec.max(0.0), f64::INFINITY).len()
 }
 
-/// 分析源文件的若干**窗口**。
+/// Analyzes several windows of a source file; cost is proportional to the requested windows
+/// (see the docs page for why).
 ///
-/// 【为什么必须按窗口】GAME 是 100 fps 的注意力图，代价 ~ O(T²)：一条 0.23 s 的
-/// Clip 只需要 23 帧，却曾为它跑完整份 332 s（33 200 帧）。真机上那一轮从
-/// 20:52:59 起跑，到会话结束（> 467 s）都没有完成 —— 而用户只是打开了参数块编辑
-/// 模式。代价必须与**请求的窗口**成正比，这是本条 API 存在的全部理由。
+/// Windows are padded by `pad_sec`, overlapping / adjacent ones are merged, and each merged
+/// range runs one inference. Results are split by the original windows (pseudo-segments cut
+/// off by the pad fall outside and are dropped).
 ///
-/// 窗口会先按 `pad_sec` 扩张、再合并重叠 / 相邻的区间，每个合并后的区间只跑一次
-/// 推理；返回值按**原窗口**切分（两端被 pad 截断的伪分段因此落在窗口外，被丢弃）。
-///
-/// `cancelled` 在每个区间边界检查；被取消时返回 `Err("analysis cancelled")`，
-/// 并且**不写任何缓存** —— 半份结果比没有结果更糟。
+/// `cancelled` is checked at each range boundary; on cancel it returns
+/// `Err("analysis cancelled")` and writes no cache (a half result is worse than none).
 pub fn analyze_source_windows(
     source_path: &Path,
     model_dir: &Path,
@@ -1016,7 +978,7 @@ pub fn analyze_source_windows(
     }
     drop(cache);
     collected.sort_by(|a, b| a.start_sec.total_cmp(&b.start_sec));
-    // 按**原窗口**切分：两端被 pad 截断的伪分段落在窗口外，因此被丢弃。
+    // Split by the original windows: pseudo-segments cut by the pad fall outside and are dropped.
     for (index, (start, end)) in windows.iter().enumerate() {
         if !(start.is_finite() && end.is_finite() && *end > *start + 1e-9) {
             continue;
@@ -1055,7 +1017,8 @@ fn infer_range(
     inference: GameInferenceConfig,
 ) -> Result<Vec<GameNoteEvent>, String> {
     let events = infer_waveform(model_dir, waveform, inference)?;
-    // `infer_waveform` 的秒是**相对于传入波形**的；加上区间起点才是源域。
+    // `infer_waveform` seconds are relative to the passed waveform; add the range start for
+    // source-domain time.
     Ok(events
         .into_iter()
         .map(|mut event| {
@@ -1076,10 +1039,10 @@ fn infer_range(
     Err("GAME inference is unavailable: the onnx feature is disabled".into())
 }
 
-/// 读取源音频并执行 GAME 分析，返回源域音符事件。
+/// Reads source audio and runs GAME analysis, returning source-domain note events.
 ///
-/// 解码与重采样都在 kernel 内完成，App 与插件可共用同一条路径。调用方负责
-/// 在慢车道线程上调用；这里不写工程状态。
+/// Decoding and resampling happen inside the kernel, so the app and plugin share one path.
+/// Call it from a slow-lane thread; it writes no project state.
 fn analyze_source_file_uncached(
     source_path: &Path,
     model_dir: &Path,
@@ -1121,8 +1084,8 @@ fn analyze_source_file_uncached(
     }
 }
 
-/// 模型目录的候选路径。与 FCPE / 声码器一致，优先使用已登记路径，再退回
-/// 开发树与可执行文件同级目录。
+/// Candidate model directories. As for FCPE / vocoder: registered paths first, then the dev
+/// tree and the executable's sibling directory.
 pub fn guess_model_dir() -> Option<PathBuf> {
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let candidates = [
@@ -1146,7 +1109,7 @@ pub fn guess_model_dir() -> Option<PathBuf> {
     None
 }
 
-/// 显式指定模型目录（环境变量），供本机验证与自定义安装。
+/// Explicit model directory (environment variable) for local verification and custom installs.
 pub fn model_dir_from_env() -> Option<PathBuf> {
     let raw = std::env::var_os("HIFISHIFTER_GAME_MODEL_DIR")?;
     let raw = raw.to_string_lossy().trim().trim_matches('"').to_owned();
@@ -1157,7 +1120,8 @@ pub fn model_dir_from_env() -> Option<PathBuf> {
     models_present(&dir).then_some(dir)
 }
 
-/// 运行时解析 GAME 模型目录：环境变量优先，再退回登记路径 / 开发树。
+/// Resolves the GAME model directory at runtime: environment variable first, then registered
+/// paths / the dev tree.
 pub fn resolve_model_dir() -> Option<PathBuf> {
     model_dir_from_env()
         .or_else(|| crate::game_model_dir().map(PathBuf::from))
@@ -1171,17 +1135,17 @@ mod tests;
 mod window_tests {
     use super::{merge_windows, GAME_MAX_WINDOW_SEC};
 
-    /// 相邻 / 重叠的窗口合并成**一次**推理：52 条紧挨着的 Clip 不该跑 52 次。
+    /// Adjacent / overlapping windows merge into one inference: 52 adjacent clips must not run 52.
     #[test]
     fn neighbouring_windows_share_one_inference() {
         let ranges = merge_windows(&[(0.0, 1.0), (1.0, 2.0), (5.0, 6.0)], 0.5, 100.0);
-        // 前两条（含 pad 后相邻）合成一条；第三条与它们隔了 3 s，单独一条。
+        // The first two (adjacent after pad) merge; the third is 3 s away and stays separate.
         assert_eq!(ranges.len(), 2, "{ranges:?}");
         assert_eq!(ranges[0].2, vec![0, 1]);
         assert_eq!(ranges[1].2, vec![2]);
     }
 
-    /// pad 必须真的扩出去，并且被媒体边界夹住。
+    /// The pad must really extend, clamped by the media bounds.
     #[test]
     fn padding_is_clamped_to_the_media() {
         let ranges = merge_windows(&[(0.0, 1.0)], 1.0, 100.0);
@@ -1192,7 +1156,7 @@ mod window_tests {
         assert!((at_tail[0].1 - 100.0).abs() < 1e-9, "终点不得超过媒体末尾");
     }
 
-    /// 超过单次上限的区间必须再切：GAME 的代价是 O(T²)，60 s 是硬上限。
+    /// A range over the per-run limit must be cut again: GAME cost is O(T²), 60 s is a hard limit.
     #[test]
     fn an_oversized_range_is_chunked() {
         let ranges = merge_windows(&[(0.0, 150.0)], 0.0, 200.0);
@@ -1202,7 +1166,7 @@ mod window_tests {
         }
     }
 
-    /// 无效窗口（零宽 / 非有限）不产生推理，也不占下标。
+    /// Invalid windows (zero-width / non-finite) produce no inference and take no index.
     #[test]
     fn degenerate_windows_are_ignored() {
         let ranges = merge_windows(&[(1.0, 1.0), (f64::NAN, 2.0), (2.0, 1.0)], 0.5, 10.0);

@@ -2,10 +2,11 @@ use super::{analyze_clip_formants_from_interleaved, make_formant_cache_key};
 use crate::state::ClipFormantMorph;
 use std::path::Path;
 
-/// 交错入口就是"手工切片 + 通道平均 + analyze"；App 与 ARA 插件因此逐字一致。
+/// The interleaved entry is "manual slice + channel average + analyze", so the app and the ARA
+/// plugin match word for word.
 #[test]
 fn interleaved_window_equals_a_hand_built_downmix() {
-    // 非对称信号：左声道是斜坡、右声道是反向斜坡，下混后仍非对称。
+    // Asymmetric signal: left is a ramp, right is the reverse ramp; still asymmetric after downmix.
     let frames = 8_000usize;
     let mut interleaved = Vec::with_capacity(frames * 2);
     for i in 0..frames {
@@ -35,7 +36,8 @@ fn interleaved_window_equals_a_hand_built_downmix() {
     assert_eq!(got.voiced_ratio, expected.voiced_ratio);
 }
 
-/// 倒放与实时域一致：切片先整体反转，再下混分析。
+/// Reverse matches the real-time domain: the slice is flipped as a whole, then downmixed and
+/// analyzed.
 #[test]
 fn reversed_window_matches_the_time_reversed_slice() {
     let frames = 8_000usize;
@@ -57,7 +59,7 @@ fn reversed_window_matches_the_time_reversed_slice() {
     assert_eq!(got.track, expected.track);
 }
 
-/// 窗口过短 / 音频过短必须报错，不能返回"零共振峰"的假成功。
+/// A window or audio that is too short must error, not return a fake "zero formants" success.
 #[test]
 fn short_windows_and_empty_audio_are_rejected() {
     let interleaved = vec![0.0_f32; 8];
@@ -113,8 +115,9 @@ fn formant_cache_key_changes_when_parameters_change() {
 
 #[test]
 fn formant_cache_key_separates_tiled_wrap_domain() {
-    // 实时域（完整文件自然顺序）与离线回绕平铺域的其余键参数完全一致，
-    // 仅靠 tiled_wrap 区分 —— 否则先计算的一方会毒化另一方。
+    // The real-time domain (whole file, natural order) and the offline wrap-tiled domain share
+    // every other key parameter and differ only in tiled_wrap; else the first computed poisons
+    // the other.
     let realtime = make_formant_cache_key(
         "clip-1",
         Path::new("demo.wav"),
@@ -154,9 +157,9 @@ fn formant_cache_key_separates_tiled_wrap_domain() {
 
 #[test]
 fn formant_cache_key_separates_preconditioned_domain() {
-    // 离线域在 formant 前做声道条件化，实时域在混音时才施加：MonoLeft/
-    // MonoRight 下两域输出不同，mode 又是同一个值 —— 只有 preconditioned
-    // 能把两域隔开（否则先算的一方毒化另一方 → 导出 ≠ 预览）。
+    // The offline domain conditions channels before formant while the real-time domain applies
+    // them at mix time: under MonoLeft/MonoRight the outputs differ and mode is the same value, so
+    // only `preconditioned` separates the domains (else the first computed poisons the other).
     let raw = make_formant_cache_key(
         "clip-1",
         Path::new("demo.wav"),

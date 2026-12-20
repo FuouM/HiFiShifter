@@ -28,9 +28,10 @@ fn host_content_flight_is_shared_only_while_live_and_waiting_is_cancelable() {
     assert!(current.try_lock().is_ok());
 }
 
-/// 真正子进程没有RAM缓存；只读持久结果应零重推理，损坏后在worker重建正确PCM。
-// 依赖 onnx 门控的 `vocoder_ort_session`：纯 Rust 形态
-// （`--no-default-features --all-targets`）下必须整体消失，否则编译失败。
+/// A real child process has no RAM cache; read-only persisted results need zero re-inference,
+/// and after corruption the worker rebuilds the correct PCM.
+// Depends on the onnx-gated `vocoder_ort_session`: must vanish entirely in the pure-Rust
+// build (`--no-default-features --all-targets`), or compilation fails.
 #[cfg(feature = "onnx")]
 #[test]
 #[ignore = "真实CPU磁盘冷恢复诊断：显式运行，父子进程均无UI"]
@@ -168,7 +169,7 @@ fn tone(hz: f64) -> Vec<f32> {
     (0..22_050)
         .flat_map(|i| {
             let phase = 2.0 * std::f64::consts::PI * hz * i as f64 / 44_100.0;
-            // Harvest 将纯正弦判为清音；有声测试源需包含实际谐波结构。
+            // Harvest judges a pure sine unvoiced; a voiced test source needs real harmonics.
             let sample = (1..=16)
                 .map(|harmonic| (phase * harmonic as f64).sin() * 0.2 / harmonic as f64)
                 .sum::<f64>() as f32;
@@ -177,9 +178,10 @@ fn tone(hz: f64) -> Vec<f32> {
         .collect()
 }
 
-/// 宿主PCM走真正HiFiGAN/HNSEP与原参数门禁；气声增益只混噪声，不重复分离。
-// 依赖 onnx 门控的 `vocoder_ort_session` / `hnsep_onnx`：纯 Rust 形态
-// （`--no-default-features --all-targets`）下必须整体消失。
+/// Host PCM goes through the real HiFiGAN/HNSEP and the original parameter gates; breath gain
+/// only mixes noise and does not separate again.
+// Depends on the onnx-gated `vocoder_ort_session` / `hnsep_onnx`: must vanish entirely in the
+// pure-Rust build (`--no-default-features --all-targets`).
 #[cfg(feature = "onnx")]
 #[test]
 #[ignore = "真实CPU模型参数矩阵：显式运行，避免普通回归反复重推理"]
@@ -375,7 +377,8 @@ fn world_pitch_changes_real_pcm_without_source_file() {
     assert!(difference > 0.03, "音高编辑必须改变输出");
 }
 
-/// compose关闭仍须遵循原GUI的手工修音语义，并实际改变WORLD输出。
+/// With compose off, the original GUI's manual-tuning semantics still apply and must change
+/// the WORLD output.
 #[test]
 fn compose_off_manual_pitch_changes_real_host_pcm() {
     let mut tl = timeline("ara://manual-world");
@@ -439,14 +442,13 @@ fn file_entry_keeps_real_file_authority_and_host_never_falls_back() {
     assert!(render_mixdown_with_pcm(&tl, opts(false), &HashMap::new()).is_err());
 }
 
-/// **回归：分析未就绪期间不得把整份渲染打成错误。**
+/// Regression: the render must not become an error while analysis is not ready. The old code
+/// returned `Err` for "pitch edits but empty `pitch_orig`", which escalated into a whole-timeline
+/// render failure (silence; seen in Cubase after a split, where the F0 source had been cleared).
 ///
-/// 【为什么契约变了】旧实现在"有音高编辑但 `pitch_orig` 为空"时返回 `Err`，
-/// 而那条错误会被放大成**整条时间线渲染失败** —— 用户什么都听不到。真机报障
-/// （Cubase 分割后只剩气声）的同一现场正是 F0 源被清空。
-///
-/// 新契约：需要音高合成却没有可用 F0 时，本次**放行宿主 PCM**（不处理），
-/// 等分析补齐后由重渲染补上；既不带着全 0 的 F0 进声码器，也不整份失败。
+/// Contract now: when pitch synthesis is needed but no F0 exists, the host PCM passes through
+/// unprocessed this time and a re-render after analysis fills it in; no all-zero F0 reaches the
+/// vocoder and the whole render does not fail.
 #[test]
 fn pending_host_pitch_analysis_passes_the_host_pcm_through_instead_of_failing() {
     let mut tl = timeline("ara://pending");

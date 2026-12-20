@@ -1,78 +1,61 @@
-/*
- * formant_morph/track.rs - 共振峰候选筛选与轨迹平滑。
- *
- * 主要内容：
- * - select_f1_f2：从一帧的 LPC 极点中筛选 F1/F2 候选（频率区间 + 带宽区间
- *   + 最小间距 + 相对谱包络的显著性）。筛选失败返回 None —— 调用方必须
- *   恒等直通，严禁用常量兜底（旧路线"假锚点"教训）。
- * - extract_tracks：逐帧候选 → 连续轨迹（未检出帧用最近有效值桥接）。
- * - smooth_tracks：5 帧中值滤波 + 每帧 ±15% 限速，消除逐帧跳变与倍频程错误。
- * - interpolate_at：帧间线性插值，供 STFT hop 网格取值。
- *
- * 与其他模块的关系：
- * - 输入 Pole/FramePoles 来自 lpc.rs；被 mod.rs（DSP 主流程）与
- *   analysis.rs（IPC 源共振峰统计）共用。
- *
- * 维护说明：
- * - 显著性用谱包络 |E(f)| = 1/|A(f)| 的 dB 差衡量（Horner 直接求值，
- *   不需要 FFT）；A 采用分析约定 a[0]=1（系数为 FrameLpc.coeffs）。
- * - 所有阈值集中为本文件常量，调参不散落。
- */
+//! Formant candidate selection and track smoothing.
+//!
+//! Design notes: docs/backend/hifishifter-kernel/formant_morph/track.md
 
 use super::lpc::{FramePoles, Pole};
 
-// ── 筛选阈值（集中管理） ─────────────────────────────────────────────────
+// ── Selection thresholds (kept in one place) ────────────────────────────
 
-/// F1 频率区间（Hz）。
+/// F1 frequency range (Hz).
 pub const F1_LO_HZ: f32 = 200.0;
 pub const F1_HI_HZ: f32 = 1_000.0;
-/// F2 频率区间（Hz）。
+/// F2 frequency range (Hz).
 pub const F2_LO_HZ: f32 = 800.0;
 pub const F2_HI_HZ: f32 = 3_000.0;
-/// 极点带宽有效区间（Hz）：过宽 ≈ 非共振峰（谐波簇/数值噪声），过窄 ≈ 病态。
+/// Valid pole bandwidth range (Hz): too wide is not a formant (harmonic cluster / numeric
+/// noise), too narrow is ill-conditioned.
 pub const BANDWIDTH_MIN_HZ: f32 = 30.0;
 pub const BANDWIDTH_MAX_HZ: f32 = 500.0;
-/// F2 与 F1 的最小间距（Hz）。
+/// Minimum F2 − F1 gap (Hz).
 pub const MIN_F1_F2_GAP_HZ: f32 = 200.0;
-/// 显著性阈值：峰相对两侧 300 Hz 处谷点 ≥ 3 dB。
+/// Prominence threshold: peak at least 3 dB above the valleys 300 Hz to either side.
 const PROMINENCE_MIN_DB: f32 = 3.0;
-/// 显著性评估的偏移频率（Hz）。
+/// Offset frequency for the prominence check (Hz).
 const PROMINENCE_OFFSET_HZ: f32 = 300.0;
-/// 轨迹中值滤波窗长（帧，奇数）。
+/// Track median-filter window (frames, odd).
 const MEDIAN_WINDOW: usize = 5;
-/// 每帧限速比例（相对前一帧值）。
+/// Per-frame rate limit (relative to the previous frame's value).
 const MAX_RATE_PER_FRAME: f32 = 0.15;
 
-/// 一帧内筛选出的共振峰候选。
+/// Formant candidate selected within one frame.
 #[derive(Debug, Clone, Copy)]
 pub struct FormantCandidate {
     pub f1: Pole,
     pub f2: Pole,
-    /// 该帧 LPC 残差能量比（透传给浊音 gate；当前 gate 直接读分析结果，
-    /// 此字段保留供候选级门控使用）。
-    #[allow(dead_code)] // 候选级门控尚未接入：字段已随候选一路透传，接入后即成为读取方。
+    /// Frame LPC residual energy ratio (passed through for the voiced gate; the gate currently
+    /// reads the analysis result directly, so this is kept for candidate-level gating).
+    #[allow(dead_code)] // Candidate-level gating not wired yet; field already passed through.
     pub residual_ratio: f32,
 }
 
-/// 轨迹采样点（每分析帧一个）。
+/// Track sample (one per analysis frame).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TrackPoint {
     pub f1_hz: f32,
     pub f2_hz: f32,
-    /// 1.0 = 该帧实际检出；0.0 = 桥接填充。gate 依据此值平滑过渡。
+    /// 1.0 = detected in this frame; 0.0 = bridged fill. The gate smooths on this value.
     pub voiced: f32,
 }
 
-/// 从一帧极点中筛选 F1/F2。
+/// Selects F1/F2 from one frame's poles.
 ///
-/// 流程：
-/// 1. 按频率区间 + 带宽区间过滤候选极点。
-/// 2. 每个候选计算显著性（|E(f)| 相对 ±300 Hz 谷点 ≥ 3 dB 才保留）。
-/// 3. F1 = F1 区间内通过门槛者中带宽最窄的；F2 = F2 区间内带宽最窄
-///    且与 F1 间距 ≥ 200 Hz 者。
+/// 1. Filter candidate poles by frequency and bandwidth range.
+/// 2. Keep candidates whose |E(f)| is at least 3 dB above the ±300 Hz valleys.
+/// 3. F1 = narrowest-bandwidth survivor in the F1 range; F2 = narrowest in the F2 range
+///    that is at least 200 Hz above F1.
 ///
-/// 参数：`coeffs` 为该帧 LPC 系数（FrameLpc.coeffs，a[0]=1 约定）。
-/// 返回 `None`：无合格候选（该帧视为非元音，调用方恒等直通）。
+/// `coeffs` are the frame's LPC coefficients (FrameLpc.coeffs, a[0]=1 convention).
+/// Returns `None` when no candidate qualifies (non-vowel frame; callers pass it through).
 pub fn select_f1_f2(
     poles: &FramePoles,
     coeffs: &[f32],
@@ -82,7 +65,7 @@ pub fn select_f1_f2(
     if sr <= 0.0 || coeffs.is_empty() {
         return None;
     }
-    // 1. 频率区间 + 带宽区间过滤
+    // 1. Frequency + bandwidth range filter.
     let mut f1_cands: Vec<&Pole> = Vec::new();
     let mut f2_cands: Vec<&Pole> = Vec::new();
     for pole in &poles.pairs {
@@ -99,18 +82,18 @@ pub fn select_f1_f2(
         return None;
     }
 
-    // 2. 显著性评分：|E(f)| = 1/|A(f)| 相对 ±PROMINENCE_OFFSET 谷点 ≥ 3 dB
+    // 2. Prominence: |E(f)| = 1/|A(f)| at least 3 dB above the ±PROMINENCE_OFFSET valleys.
     let prominence = |freq: f32| -> f32 {
         let peak_db = all_pole_mag_db(coeffs, freq, sr);
         let valley_lo = all_pole_mag_db(coeffs, (freq - PROMINENCE_OFFSET_HZ).max(80.0), sr);
         let valley_hi = all_pole_mag_db(coeffs, (freq + PROMINENCE_OFFSET_HZ).min(sr * 0.45), sr);
-        // |E| = 1/|A| ⇒ prominence(dB) = |A|(谷) − |A|(峰)；取较浅一侧（保守）
+        // |E| = 1/|A| ⇒ prominence(dB) = |A|(valley) − |A|(peak); take the shallower side.
         (valley_lo.max(valley_hi) - peak_db).max(0.0)
     };
 
-    // 3. F1/F2 = 区间内通过显著性门槛的候选中带宽最窄者
-    //    （越窄越像共振峰；显著性只做门槛不做排序 —— 宽极点在谱包络平台上
-    //    的相对突出度反而可能更高，排序不可靠）
+    // 3. F1/F2 = narrowest-bandwidth candidate that passes the prominence gate. Prominence
+    //    is a gate only, not a ranking: wide poles on an envelope plateau can look more
+    //    prominent, so ranking by it is unreliable.
     let f1 = **f1_cands
         .iter()
         .filter(|p| prominence(p.freq_hz) >= PROMINENCE_MIN_DB)
@@ -137,10 +120,9 @@ pub fn select_f1_f2(
     })
 }
 
-/// 全极点滤波器 |A(e^{-jw})| 的 dB 值（Horner 直接求值）。
+/// dB value of the all-pole filter |A(e^{-jw})| (direct Horner evaluation).
 ///
-/// 约定：`coeffs` 为 a[1..=p]（A(z) = 1 + Σ a_k·z⁻ᵏ）。
-/// correction.rs 的 H(k) 计算复用本函数（单一真相）。
+/// `coeffs` are a[1..=p] (A(z) = 1 + Σ a_k·z⁻ᵏ). correction.rs reuses this for H(k).
 pub fn all_pole_mag_db(coeffs: &[f32], freq_hz: f32, sr: f32) -> f32 {
     let w = 2.0 * std::f32::consts::PI * freq_hz / sr;
     let mut re = 1.0_f32;
@@ -153,10 +135,11 @@ pub fn all_pole_mag_db(coeffs: &[f32], freq_hz: f32, sr: f32) -> f32 {
     20.0 * (re * re + im * im).sqrt().max(1.0e-9).log10()
 }
 
-/// 逐帧候选 → 连续轨迹。
+/// Per-frame candidates → continuous tracks.
 ///
-/// 规则：未检出帧沿用最近有效值（前向桥接；开头未检出用首个有效值回填），
-/// `voiced = 0` 标记桥接点，供 gate 平滑降权。
+/// Undetected frames reuse the nearest valid value (forward bridging; leading gaps are
+/// back-filled with the first valid value). `voiced = 0` marks bridged points so the gate
+/// can down-weight them smoothly.
 pub fn extract_tracks(cands: &[Option<FormantCandidate>]) -> Vec<TrackPoint> {
     let mut tracks = Vec::with_capacity(cands.len());
     let mut last: Option<(f32, f32)> = None;
@@ -171,7 +154,7 @@ pub fn extract_tracks(cands: &[Option<FormantCandidate>]) -> Vec<TrackPoint> {
                 });
             }
             None => {
-                // 前向桥接；开头未检出时暂以 0 占位，随后回填
+                // Forward bridge; leading gaps hold 0 for now and are back-filled below.
                 let (f1, f2) = last.unwrap_or((0.0, 0.0));
                 tracks.push(TrackPoint {
                     f1_hz: f1,
@@ -181,7 +164,7 @@ pub fn extract_tracks(cands: &[Option<FormantCandidate>]) -> Vec<TrackPoint> {
             }
         }
     }
-    // 回填开头未检出帧
+    // Back-fill leading undetected frames.
     if let Some(first_valid) = tracks.iter().find(|t| t.voiced > 0.0).copied() {
         for t in tracks.iter_mut() {
             if t.voiced > 0.0 {
@@ -194,9 +177,11 @@ pub fn extract_tracks(cands: &[Option<FormantCandidate>]) -> Vec<TrackPoint> {
     tracks
 }
 
-/// 轨迹平滑：先 5 帧中值（消除孤立跳点），再每帧 ±15% 限速（消除连续漂移）。
+/// Track smoothing: 5-frame median (removes isolated jumps), then ±15% per-frame rate limit
+/// (removes continuous drift).
 ///
-/// 中值窗口对边界做 clamp；限速基于平滑后的前一帧输出值（累积钳制）。
+/// The median window clamps at the borders; the rate limit uses the previous smoothed output
+/// (cumulative clamp).
 pub fn smooth_tracks(tracks: &mut [TrackPoint]) {
     if tracks.is_empty() {
         return;
@@ -204,7 +189,7 @@ pub fn smooth_tracks(tracks: &mut [TrackPoint]) {
     let radius = MEDIAN_WINDOW / 2;
     let n = tracks.len();
 
-    // 复用同一窗口缓冲区：逐帧 to_vec + 排序在长素材上是十万级的分配开销
+    // Reuse one window buffer: a per-frame to_vec + sort costs ~1e5 allocations on long clips.
     let mut window: Vec<f32> = Vec::with_capacity(MEDIAN_WINDOW);
     let mut median_at = |values: &[f32], idx: usize| -> f32 {
         let lo = idx.saturating_sub(radius);
@@ -222,7 +207,7 @@ pub fn smooth_tracks(tracks: &mut [TrackPoint]) {
         t.f2_hz = median_at(&f2s, i);
     }
 
-    // 限速：相对前一帧输出值，逐帧钳制
+    // Rate limit: clamp each frame relative to the previous output.
     for i in 1..n {
         let prev = tracks[i - 1];
         let cur = tracks[i];
@@ -231,7 +216,7 @@ pub fn smooth_tracks(tracks: &mut [TrackPoint]) {
     }
 }
 
-/// 单值限速：|x − prev| ≤ MAX_RATE_PER_FRAME × |prev|。
+/// Single-value rate limit: |x − prev| ≤ MAX_RATE_PER_FRAME × |prev|.
 fn rate_limit(x: f32, prev: f32) -> f32 {
     if !x.is_finite() || !prev.is_finite() || prev.abs() < 1.0e-6 {
         return x;
@@ -240,7 +225,7 @@ fn rate_limit(x: f32, prev: f32) -> f32 {
     prev + (x - prev).clamp(-max_delta, max_delta)
 }
 
-/// 帧间线性插值取轨迹值（`t` 为浮点帧索引，clamp 到有效范围）。
+/// Linear interpolation between frames (`t` is a float frame index, clamped to the valid range).
 pub fn interpolate_at(tracks: &[TrackPoint], t: f32) -> Option<TrackPoint> {
     if tracks.is_empty() {
         return None;
@@ -259,7 +244,7 @@ pub fn interpolate_at(tracks: &[TrackPoint], t: f32) -> Option<TrackPoint> {
 }
 
 // ─────────────────────────────────────────────────────────────────────────
-// 测试
+// Tests
 // ─────────────────────────────────────────────────────────────────────────
 #[cfg(test)]
 mod tests;

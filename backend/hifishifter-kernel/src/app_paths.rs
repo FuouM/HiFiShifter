@@ -1,61 +1,25 @@
-//! 用户级目录与共享模型库的唯一计算点：独立 App 与 VST3/CLAP 插件都调它。
+//! Single computation point of user-level directories and the shared model library, used by
+//! the standalone app and the VST3/CLAP plugins.
 //!
-//! 【为什么必须有这一处】"用户数据放哪儿"此前分散在三处：App 用 Tauri 的
-//! `app_config_dir()` / `app_cache_dir()` / `app_log_dir()`，插件自己拼
-//! `com.arounder.hifishifter/HiFiShifter`，内核的 `logfile` 又拼了第三份。代价是
-//! 两个形态的目录只要有一处算错，症状就只是"设置不共享""日志不见了"—— 没有报错，
-//! 只能靠用户描述猜。现在路径只有这一处计算，**没有第二处可以算错**。
-//!
-//! ## 目标布局
-//!
-//! | 用途 | Windows | macOS | Linux |
-//! | --- | --- | --- | --- |
-//! | 设置（漫游） | `%APPDATA%\HiFiShifter` | `~/Library/Application Support/HiFiShifter` | `$XDG_CONFIG_HOME/HiFiShifter` |
-//! | 本地数据 | `%LOCALAPPDATA%\HiFiShifter` | `~/Library/Application Support/HiFiShifter` | `$XDG_DATA_HOME/HiFiShifter` |
-//! | 缓存 | `%LOCALAPPDATA%\HiFiShifter\cache` | `~/Library/Caches/HiFiShifter` | `$XDG_CACHE_HOME/HiFiShifter` |
-//! | 日志 | `%LOCALAPPDATA%\HiFiShifter\logs` | `~/Library/Logs/HiFiShifter` | `$XDG_STATE_HOME/HiFiShifter/logs` |
-//! | WebView profile | `%LOCALAPPDATA%\HiFiShifter\EBWebView` | 跟随 Tauri 默认 | 跟随 Tauri 默认 |
-//! | 共享模型库 | `%PROGRAMDATA%\HiFiShifter\models\<版本>` | `/Library/Application Support/HiFiShifter/models/<版本>`（统一 pkg） | `$XDG_DATA_HOME/HiFiShifter/models/<版本>` 或 `/usr/local/share/HiFiShifter/models/<版本>`（统一包） |
-//!
-//! 【为什么目录名是 `HiFiShifter` 而不是 identifier】`com.arounder.hifishifter` 是
-//! **身份**（安装器、签名、更新源、WebView 数据目录归属），它对用户不可见；而用户
-//! 要在资源管理器里找自己的东西时，看到的是 `%APPDATA%\HiFiShifter`。历史布局把身份
-//! 当成了目录名，于是用户拿到的是一串反向域名 —— 这一层在 v2 布局里消失，**身份本身
-//! 一个字都没改**（改它等于换一个产品）。
-//!
-//! 【为什么 macOS 的设置与本地数据同目录】macOS 没有 Roaming/Local 之分，
-//! `Application Support` 就是两者共同的家；硬拆成两个目录只会造出一个用户永远
-//! 找不到的第二处。
-//!
-//! 【旧布局怎么办】见 `crate::app_paths_migrate`：两个宿主在启动最早期各跑一次
-//! 一次性迁移，把 `com.arounder.hifishifter\…` 搬到新根。
+//! Design notes: docs/backend/hifishifter-kernel/app_paths.md
 
 use std::path::{Component, Path, PathBuf};
 
-/// 产品目录名。
-///
-/// 与 `bundle.identifier` 无关：identifier 是**身份**，这是给人看的目录名。
 pub const PRODUCT_DIR: &str = "HiFiShifter";
 
-/// 布局标记文件：存在于**本地数据根**下，表示 v2 迁移已完成。
+/// Layout marker file under the **local data root**: the v2 migration is done.
 pub const LAYOUT_MARKER: &str = ".layout-v2.json";
 
-/// 覆盖配置目录的环境变量。
-///
-/// 【为什么必须有】插件与内核的单元测试跑在任何一台机器上，如果它们写真实的用户
-/// 配置，一次 `cargo test` 就会改掉运行测试那个人的设置；并行测试之间也会互相踩。
-/// 有了这个变量，每个测试指向自己的临时目录，落盘逻辑才可测。
+/// Environment variable overriding the config directory (lets tests use their own dir).
 pub const CONFIG_DIR_ENV: &str = "HIFISHIFTER_CONFIG_DIR";
 
-/// 覆盖日志目录的环境变量（两个宿主同名同义）。
+/// Environment variable overriding the log directory (same name and meaning in both hosts).
 pub const LOG_DIR_ENV: &str = "HIFISHIFTER_LOG_DIR";
 
-/// 历史布局的一级目录名（= Tauri 的 identifier）。
-///
-/// 只用于**迁移**与**读时重映射**：新布局里它不再出现在任何路径中。
+/// Top-level directory name of the historical layout (= the Tauri identifier); only for
+/// migration and read-time remapping.
 pub const LEGACY_IDENTIFIER: &str = "com.arounder.hifishifter";
 
-/// 读一个"目录型"环境变量：未设置或只有空白时视为未设置（不能解析成空路径）。
 fn env_path(key: &str) -> Option<PathBuf> {
     let raw = std::env::var_os(key)?;
     let raw = raw.to_string_lossy().trim().to_owned();
@@ -71,10 +35,8 @@ fn roaming_base() -> Option<PathBuf> {
     std::env::var_os("APPDATA").map(PathBuf::from)
 }
 
-/// Windows 的**本地**数据根。
-///
-/// `LOCALAPPDATA` 是标准变量；极简环境（CI 容器、测试沙箱）可能没有它，此时按同一
-/// 语义回退到 `%USERPROFILE%\AppData\Local`。
+/// The Windows **local** data root; falls back to `%USERPROFILE%\AppData\Local` when
+/// `LOCALAPPDATA` is missing (minimal CI/test environments).
 #[cfg(windows)]
 fn local_base() -> Option<PathBuf> {
     std::env::var_os("LOCALAPPDATA")
@@ -85,46 +47,23 @@ fn local_base() -> Option<PathBuf> {
         })
 }
 
-// 【为什么要把 Android 排除在外】这个函数的每个调用点都落在 macOS / iOS / 非苹果
-// 的 Unix 分支里；Android 走 `TMPDIR` 锚点（见 `android_sandbox`），一个都不用。
-// 只留 `not(windows)` 会让 Android 构建出一条 "function is never used" 警告 ——
-// 而警告噪声会掩盖真正的问题。
+// Android is excluded: it uses the `TMPDIR` anchor (see `android_sandbox`) and would get a
+// "function is never used" warning.
 #[cfg(all(not(windows), not(target_os = "android")))]
 fn home_dir() -> Option<PathBuf> {
     std::env::var_os("HOME").map(PathBuf::from)
 }
 
-/// iOS 应用容器的根。
-///
-/// 【为什么 `HOME` 在这里就是容器根】iOS 上每个应用进程的 `HOME` 被沙箱重定向到
-/// `.../Data/Application/<UUID>`，不是 `/var/mobile`。于是 `Library/...` 的既有
-/// 拼法**原样成立**，只是根的语义从"用户主目录"变成"应用容器"——这正是我们想要的：
-/// 设置落 `Library/Application Support`，缓存落 `Library/Caches`，日志落
-/// `Library/Logs`，与 macOS 逐字一致，两个苹果平台不需要两套解释。
+/// Root of the iOS app container (`HOME` is the container root there, so the macOS
+/// `Library/...` layout holds unchanged).
 #[cfg(target_os = "ios")]
 fn ios_container() -> Option<PathBuf> {
     home_dir()
 }
 
-/// Android 应用沙箱的根。
-///
-/// 【为什么不读 `HOME`】Android 上 `HOME` 通常**根本没有设置**（进程 uid 没有
-/// passwd 条目），此前本文件因此把 Android 判进 XDG 分支、算出 `None`，
-/// `apply_app_directories_override` 只能退回 Tauri 的默认目录。
-///
-/// 【为什么不能只信 `TMPDIR`】它确实是最省事的锚点（Android 运行时通常给应用
-/// 进程设成 `<sandbox>/cache`），但**不是所有版本、所有机型都有**。实测在部分
-/// 设备上该变量缺失或指向 `/data/local/tmp`（shell 的临时目录，应用不可写）——
-/// 于是沙箱根算错或算不出，症状是"改了设置重启就还原""日志菜单给了一个空目录"，
-/// 而这两件事看起来毫无关系。
-///
-/// 因此这里有两级来源，且**每一级都要校验**：
-/// 1. `TMPDIR` 的父目录（形态必须是 `<sandbox>/cache`）；
-/// 2. `/proc/self/cmdline` 里的包名 + 本进程 uid 推出的 `/data/user/<userId>/<pkg>`。
-///
-/// 【为什么要校验"这个目录是我们的"】`/data/local/tmp` 是存在的、是目录，但属于
-/// shell（uid 2000），应用写不进去。校验 uid 能在**这里**就失败，而不是等到几秒后
-/// 某个保存动作报一个与路径无关的错误。
+/// Root of the Android app sandbox. `HOME` is not usable and `TMPDIR` alone is unreliable;
+/// two sources are tried and **each is validated**: the parent of `TMPDIR` (shape
+/// `<sandbox>/cache`), then `/data/user/<userId>/<pkg>` from `/proc/self/cmdline` and the uid.
 #[cfg(target_os = "android")]
 fn android_sandbox() -> Option<PathBuf> {
     if let Some(root) = std::env::var_os("TMPDIR")
@@ -138,19 +77,13 @@ fn android_sandbox() -> Option<PathBuf> {
     android_package_sandbox()
 }
 
-/// `<sandbox>/cache` → `<sandbox>`；形态不符时返回 `None`。
-///
-/// 【为什么带 `test` 条件】它只在 Android 与单测里用；不加会在桌面构建上留下
-/// 一条 dead_code 警告，而警告噪声会掩盖真正的问题。
-///
-/// 【为什么不"原样使用 TMPDIR"】旧实现把不符合 `*/cache` 的 `TMPDIR` 直接当成
-/// 沙箱根。遇到 `/data/local/tmp` 时会算出 `/data/local/tmp/files/HiFiShifter`
-/// —— 一个永远建不出来的目录，而错误要到很久以后才以"保存失败"的形式出现。
+/// `<sandbox>/cache` -> `<sandbox>`; `None` when the shape does not match (never use an
+/// arbitrary `TMPDIR` as the root).
 #[cfg(any(target_os = "android", test))]
 fn sandbox_root_from_tmpdir(raw: &std::ffi::OsStr) -> Option<PathBuf> {
     let path = PathBuf::from(raw);
-    // `has_root` 而不是 `is_absolute`：后者在 Windows 上对 `/data/...` 为假，
-    // 而这个函数要在宿主上跑单测（见文件末尾的测试）。
+    // `has_root`, not `is_absolute`: the latter is false for `/data/...` on Windows, and
+    // this function runs in host unit tests.
     if !path.has_root() {
         return None;
     }
@@ -160,23 +93,21 @@ fn sandbox_root_from_tmpdir(raw: &std::ffi::OsStr) -> Option<PathBuf> {
     path.parent().map(std::path::Path::to_path_buf)
 }
 
-/// 从 `/proc/self/cmdline` 推出包名。
-///
-/// 【为什么要去掉 `:` 后缀】Android 会给进程改名（`<pkg>:service`、`:remote`），
-/// 但数据目录只按包名算。
+/// Package name from `/proc/self/cmdline`; the `:` suffix (`<pkg>:service`) is dropped
+/// because the data directory is keyed by package name only.
 #[cfg(any(target_os = "android", test))]
 fn package_name_from_cmdline(raw: &[u8]) -> Option<String> {
     let first = raw.split(|byte| *byte == 0).next()?;
     let text = std::str::from_utf8(first).ok()?;
     let name = text.split(':').next()?.trim();
-    // 包名至少形如 `com.example`；读到别的东西（空、无点）时宁可返回 None。
+    // A package name looks like `com.example`; anything else (empty, no dot) gives None.
     if name.is_empty() || !name.contains('.') {
         return None;
     }
     Some(name.to_owned())
 }
 
-/// `/data/user/<userId>/<pkg>`：**不依赖任何环境变量**的沙箱根。
+/// `/data/user/<userId>/<pkg>`: a sandbox root independent of any environment variable.
 #[cfg(target_os = "android")]
 fn android_package_sandbox() -> Option<PathBuf> {
     use std::os::unix::fs::MetadataExt;
@@ -185,8 +116,7 @@ fn android_package_sandbox() -> Option<PathBuf> {
     let name = std::fs::read("/proc/self/cmdline")
         .ok()
         .and_then(|raw| package_name_from_cmdline(&raw))?;
-    // Android 的 uid 分配规则：uid = userId * 100000 + appId。工作资料（user 10）
-    // 因此也能算对 —— 那正是 `/data/data` 这种"只指向 user 0"的写法覆盖不到的。
+    // Android uid rule: uid = userId * 100000 + appId (so work profiles work too).
     let user_id = uid / 100_000;
     let candidate = PathBuf::from(format!("/data/user/{user_id}")).join(name);
     if is_our_directory(&candidate) {
@@ -196,7 +126,7 @@ fn android_package_sandbox() -> Option<PathBuf> {
     }
 }
 
-/// 这个目录存在、是目录，且属于本进程的 uid。
+/// The path exists, is a directory and belongs to this process's uid.
 #[cfg(target_os = "android")]
 fn is_our_directory(path: &std::path::Path) -> bool {
     use std::os::unix::fs::MetadataExt;
@@ -209,14 +139,12 @@ fn is_our_directory(path: &std::path::Path) -> bool {
     }
     match std::fs::metadata("/proc/self") {
         Ok(own) => meta.uid() == own.uid(),
-        // 拿不到 /proc/self 的属主时**不否决**：宁可接受一个可能不属于我们的
-        // 目录，也不要因为一次 stat 失败把整个沙箱判死 —— 那会让所有设置都
-        // 存不住，而症状（"改了重启就还原"）与这里毫无关系。
+        // Do not veto when the owner of /proc/self is unreadable: one failed stat must not
+        // kill the whole sandbox.
         Err(_) => true,
     }
 }
 
-/// 移动端沙箱根（Android / iOS 各一条实现）。
 #[cfg(any(target_os = "android", target_os = "ios"))]
 fn mobile_root() -> Option<PathBuf> {
     #[cfg(target_os = "android")]
@@ -229,7 +157,6 @@ fn mobile_root() -> Option<PathBuf> {
     }
 }
 
-/// XDG 目录：环境变量优先，缺省 `~/<fallback>`。
 #[cfg(all(
     unix,
     not(any(target_os = "macos", target_os = "android", target_os = "ios"))
@@ -240,7 +167,6 @@ fn xdg_base(variable: &str, fallback: &str) -> Option<PathBuf> {
         .or_else(|| Some(home_dir()?.join(fallback)))
 }
 
-/// 设置目录（漫游）。
 pub fn config_dir() -> Option<PathBuf> {
     if let Some(dir) = env_path(CONFIG_DIR_ENV) {
         return Some(dir);
@@ -260,8 +186,8 @@ pub fn config_dir() -> Option<PathBuf> {
     }
     #[cfg(target_os = "android")]
     {
-        // `files/` 是 Android 上"应用私有、卸载即删、不需要任何权限"的那一层，
-        // 与桌面的 `APPDATA` 语义最接近。
+        // `files/`: app-private, removed on uninstall, no permission needed (closest to
+        // the desktop `APPDATA`).
         Some(mobile_root()?.join("files").join(PRODUCT_DIR))
     }
     #[cfg(target_os = "ios")]
@@ -282,15 +208,8 @@ pub fn config_dir() -> Option<PathBuf> {
     }
 }
 
-/// 本地数据目录（PCM 暂存、捕获、传输、插件记事本…）。
-///
-/// 【为什么不能用 `%TEMP%`】WebView2 的用户数据目录与渲染用的 PCM 暂存原先都放在
-/// 系统临时目录里。那不是"临时"能形容的问题：
-/// - Windows 磁盘清理会在**会话进行中**删除 `%TEMP%` 下的内容 —— 正在运行的
-///   WebView2 用户数据目录被删掉是崩溃隐患，不只是"设置丢了"；
-/// - `%TEMP%` 可能被策略指向内存盘或每次登录重建的目录。
-///
-/// 放在本地数据目录下，这些文件的生命周期就由我们自己决定。
+/// Local data directory (PCM staging, captures, transfers, the plugin notepad ...). Never
+/// the system temp directory: cleanup may delete it mid-session (see the docs page).
 pub fn local_data_dir() -> Option<PathBuf> {
     #[cfg(windows)]
     {
@@ -311,8 +230,7 @@ pub fn local_data_dir() -> Option<PathBuf> {
     }
     #[cfg(target_os = "ios")]
     {
-        // 与 `config_dir` 同一个家：移动端没有"漫游"这个概念，分成两份只会让
-        // "设置到底写在哪"多出一种可能。
+        // Same home as `config_dir`: mobile has no "roaming".
         Some(
             mobile_root()?
                 .join("Library")
@@ -329,11 +247,7 @@ pub fn local_data_dir() -> Option<PathBuf> {
     }
 }
 
-/// 缓存目录（波形峰值、整段渲染 PCM）。
-///
-/// 【为什么与本地数据分开】这些文件是**派生物**：删掉只会变慢，不会丢数据。独立成
-/// 一层，用户与系统清理工具才能安全地"清缓存"，而不必猜 `HiFiShifter\` 里哪几个
-/// 子目录可以动。
+/// Cache directory (waveform peaks, whole-clip rendered PCM): derived data, safe to delete.
 pub fn cache_dir() -> Option<PathBuf> {
     #[cfg(windows)]
     {
@@ -365,7 +279,7 @@ pub fn cache_dir() -> Option<PathBuf> {
     }
 }
 
-/// 日志目录。两个宿主写进**同一个目录**、各自一份文件名。
+/// Log directory: both hosts write into the **same directory**, each with its own file name.
 pub fn log_dir() -> Option<PathBuf> {
     if let Some(dir) = env_path(LOG_DIR_ENV) {
         return Some(dir);
@@ -404,27 +318,20 @@ pub fn log_dir() -> Option<PathBuf> {
     }
 }
 
-/// **共享**数据根目录的候选列表，按优先级排列。
+/// Candidate list of **shared** data roots, in priority order. The model library is a
+/// read-only payload written by the installer and read by the app and every plugin; the
+/// runtime picks the first complete library.
 ///
-/// 模型库不是"每用户缓存"，而是安装器写入的一份只读载荷：独立 App 与所有插件
-/// 都从同一份读取。不同安装形态能写的位置不同，因此这里返回候选而不是单个路径；
-/// 运行时按顺序挑选第一个完整可用的模型库。
-///
-/// - Windows：`%PROGRAMDATA%\HiFiShifter`（合并安装器独占写入）。
-/// - macOS：`/Library/Application Support/HiFiShifter`（统一 pkg 写入）；再加
-///   一个用户级路径，供不经过 pkg 的手动安装兜底。
-/// - Linux：`$XDG_DATA_HOME/HiFiShifter`（用户级统一包默认写入）；再依次尝试
-///   `/usr/local/share/HiFiShifter` 与 `/usr/share/HiFiShifter`，供
-///   `install.sh --system` 或发行版包管理器安装。
-///
-/// 【为什么 Windows 只给一个】合并安装器以管理员身份运行，`%PROGRAMDATA%` 对标准
-/// 用户可读、对提权安装可写。把模型写进 `%LOCALAPPDATA%` 会在"标准用户 + 管理员
-/// 密码"提权时落到管理员的配置目录，真正运行插件的标准用户反而读不到。
+/// - Windows: `%PROGRAMDATA%\HiFiShifter` (merged installer).
+/// - macOS: `/Library/Application Support/HiFiShifter` (unified pkg), plus a user-level
+///   path for manual installs.
+/// - Linux: `$XDG_DATA_HOME/HiFiShifter`, then `/usr/local/share/HiFiShifter` and
+///   `/usr/share/HiFiShifter` (`install.sh --system` or distro packages).
 pub fn shared_data_dirs() -> Vec<PathBuf> {
     #[cfg(windows)]
     {
-        // PROGRAMDATA 在正常 Windows 上一定存在；极简测试环境可能没有环境块，
-        // 此时按系统盘约定退回 C:\ProgramData，避免共享库路径直接消失。
+        // PROGRAMDATA exists on a normal Windows; minimal test environments may lack the
+        // environment block, so fall back to ProgramData on the system drive.
         let base = std::env::var_os("PROGRAMDATA")
             .map(PathBuf::from)
             .or_else(|| {
@@ -450,9 +357,7 @@ pub fn shared_data_dirs() -> Vec<PathBuf> {
     }
     #[cfg(any(target_os = "android", target_os = "ios"))]
     {
-        // 【为什么移动端没有共享库】"共享"的前提是同一台机器上有**多个进程**要读
-        // 同一份只读载荷（独立 App + 若干插件）。移动端只有一个进程，且模型随包
-        // 分发在应用沙箱内 —— 一个候选路径都没有，返回空表就是事实。
+        // Mobile has no shared library: one process, models ship inside the sandbox.
         Vec::new()
     }
     #[cfg(all(
@@ -470,18 +375,15 @@ pub fn shared_data_dirs() -> Vec<PathBuf> {
     }
 }
 
-/// **共享**数据根目录的首选位置。
-///
-/// 保留这个单值入口给只需要一个位置的调用方；模型解析应使用
-/// [`shared_data_dirs`] 逐个尝试，避免用户级与系统级安装形态互相遮蔽。
+/// Preferred **shared** data root, for callers needing one location; model resolution should
+/// try [`shared_data_dirs`] one by one so user-level and system-level installs do not
+/// shadow each other.
 pub fn shared_data_dir() -> Option<PathBuf> {
     shared_data_dirs().into_iter().next()
 }
 
-/// 本地数据目录下的一个子目录；解析不出来时退回系统临时目录。
-///
-/// 【为什么保留临时目录兜底】缺 `LOCALAPPDATA` 时宁可用临时目录也不能让插件起不来 ——
-/// 一个跑得起来但清理不完美的会话，好过一个打不开的窗口。
+/// A sub-directory of the local data directory; falls back to the system temp directory when
+/// unresolvable (a session that runs beats a window that does not open).
 pub fn local_data_subdir(name: &str) -> PathBuf {
     match local_data_dir() {
         Some(base) => base.join(name),
@@ -491,29 +393,23 @@ pub fn local_data_subdir(name: &str) -> PathBuf {
     }
 }
 
-/// 共享数据目录下的一个子目录；无法确定共享根目录时为 `None`。
 pub fn shared_data_subdir(name: &str) -> Option<PathBuf> {
     Some(shared_data_dir()?.join(name))
 }
 
-/// 一条"旧位置 → 新位置"的映射。
-///
-/// 同时服务两件事：一次性迁移（`app_paths_migrate`）与工程里历史绝对路径的读时
-/// 重映射（`project::resolve_source_paths_on_open`）。两件事必须用**同一份**映射 ——
-/// 否则"迁移搬到了 A，重映射却指向 B"，症状是老工程打开后素材缺失。
+/// An "old location -> new location" mapping. Migration (`app_paths_migrate`) and read-time
+/// remapping of project paths (`project::resolve_source_paths_on_open`) MUST share the same
+/// mapping, or old projects show missing material.
 #[derive(Debug, Clone)]
 pub struct LegacyRoot {
-    /// 历史位置。
     pub from: PathBuf,
-    /// 该旧根在新布局下的落点。
     pub to: PathBuf,
-    /// 根内子项的重定向（缓存拆分：`hifishifter\waveform_peaks_cache` →
-    /// `HiFiShifter\cache\waveform_peaks_cache`）。
+    /// Redirects of children inside the root (cache split: `hifishifter\waveform_peaks_cache`
+    /// -> `HiFiShifter\cache\waveform_peaks_cache`).
     pub redirects: Vec<(String, PathBuf)>,
 }
 
 impl LegacyRoot {
-    /// 把一条落在本旧根之下的路径映射到新布局；不属于本根时返回 None。
     pub fn remap(&self, path: &Path) -> Option<PathBuf> {
         let rest = strip_prefix_ci(path, &self.from)?;
         let mut components = rest.components();
@@ -529,15 +425,10 @@ impl LegacyRoot {
     }
 }
 
-/// 历史布局的各个根（**迁移**与**读时重映射**的唯一事实来源）。
-///
-/// 只列出确实存在的形态：环境变量缺失（例如没有 `APPDATA`）时对应项直接不出现，
-/// 调用方不需要再判空。
+/// Roots of the historical layouts (the single source of truth for **migration** and
+/// **read-time remapping**). Entries whose environment variable is missing are omitted.
 pub fn legacy_roots() -> Vec<LegacyRoot> {
-    // 【为什么这里要放行 unused_mut】每一个 push 都在平台 cfg 块里，而移动端（Android /
-    // iOS）没有任何历史布局 —— 它从未发布过旧版本，沙箱里也不存在 `%APPDATA%` 或
-    // XDG 那几种形态。于是这个 `mut` 在移动目标上没有使用者。返回空表本身就是答案：
-    // 迁移与读时重映射都会变成空操作，而不是去沙箱里扫一遍不存在的路径。
+    // `unused_mut`: every push sits in a platform cfg block and mobile has no legacy layout.
     #[allow(unused_mut)]
     let mut roots: Vec<LegacyRoot> = Vec::new();
 
@@ -663,25 +554,17 @@ pub fn legacy_roots() -> Vec<LegacyRoot> {
     roots
 }
 
-/// 把「应用私有目录」的历史绝对路径映射到当前路径。
-///
-/// 【为什么需要读时重映射】工程文件里存的是**绝对**路径（`take.source_path`），
-/// 迁移把素材搬走之后，旧工程就指向了不存在的位置 —— 用户看到的是"素材缺失"，
-/// 而文件明明就在硬盘上。这里只做**读时**映射，不写回：用户下次保存时路径自然
-/// 更新，而在此之前打开旧工程的行为与从前完全一致。
-///
-/// 命中条件与返回：
-/// - 路径落在 `legacy_roots()` 的某个旧根之下，且映射后的文件**存在** → 返回新路径；
-/// - 命中旧根但新位置没有这个文件 → 返回 None（保持原路径，走既有"缺失文件"流程）；
-/// - 不命中任何旧根（用户自己的素材路径）→ 返回 None（一个字都不动）。
+/// Maps a historical absolute path of the app-private directory to the current path
+/// (read-time only, never written back):
+/// - under an old root of `legacy_roots()` and the mapped file **exists**: the new path;
+/// - old root hit but the file is missing at the new location: None (keep the original);
+/// - no old root matches (the user's own material): None.
 pub fn remap_legacy_app_path(path: &str) -> Option<PathBuf> {
     remap_with(&legacy_roots(), path)
 }
 
-/// [`remap_legacy_app_path`] 的**纯**实现：旧根集合由调用方给定。
-///
-/// 单测因此可以在临时目录里构造任意新旧布局，而不必去改进程级环境变量（那会让
-/// 并行用例互相踩）。
+/// The **pure** implementation of [`remap_legacy_app_path`]; the old roots are supplied by
+/// the caller so tests need no process-level environment changes.
 pub fn remap_with(roots: &[LegacyRoot], path: &str) -> Option<PathBuf> {
     let trimmed = path.trim();
     if trimmed.is_empty() {
@@ -697,10 +580,8 @@ pub fn remap_with(roots: &[LegacyRoot], path: &str) -> Option<PathBuf> {
     None
 }
 
-/// 逐组件去掉前缀；Windows 上大小写不敏感（用户目录的大小写随系统语言变化）。
-///
-/// 对 crate 内公开：`media_paths::rebase_path` 用同一套比较规则，否则"迁移认得
-/// 的路径"与"搬家认得的路径"会在大小写上分叉。
+/// Strips a prefix component by component; case-insensitive on Windows. Shared with
+/// `media_paths::rebase_path` so both use the same comparison rule.
 pub(crate) fn strip_prefix_ci(path: &Path, prefix: &Path) -> Option<PathBuf> {
     let mut path_components = path.components();
     for prefix_component in prefix.components() {

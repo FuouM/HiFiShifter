@@ -1,12 +1,6 @@
-//! 把编辑后的音高曲线导出为 MIDI 文件（SMF）。
+//! Exports edited pitch curves (and MIDI takes) as MIDI files (SMF).
 //!
-//! 【为什么在内核】整条链路是纯粹的变换：读时间线里的音高数据 → 写文件。它不碰
-//! 任何宿主 API、不碰 Tauri，于是独立 App 与 ARA 插件可以共用同一份实现 —— 插件里
-//! "把编辑好的音高导出成 MIDI"因此不需要任何宿主写接口。
-//!
-//! 【入口为什么收时间线而不是 AppState】早先的签名要 `&AppState`，只为在内部
-//! `lock()` 一次再 clone。收 `&TimelineState` 让调用方决定怎么拿快照，本模块就与
-//! 应用状态彻底解耦（插件侧的快照来自它自己的会话）。
+//! Design notes: docs/backend/hifishifter-kernel/midi_export.md
 use crate::pitch_clip;
 use crate::pitch_editing::transpose_midi_by_scale_steps;
 use crate::state::TimelineState;
@@ -20,12 +14,10 @@ use std::path::Path;
 
 use crate::midi_take::{MidiExpressionKind, MidiTakeData};
 
-/// 直接导出 MIDI Take（复调/通道/力度/CC/弯音/tempo/拍号/调号），不经过
-/// “音高曲线压成单线”。
-///
-/// 【与音高曲线导出的分工】这里导出的是 **Take 的原样内容**：音符仍按
-/// `data.notes` 写，不压平、不量化；表情事件按时间写入；tempo/拍号/调号写入
-/// conductor 轨道。这样“导入 → 修正 → 导出”才是真正的往返。
+/// Exports a MIDI Take directly (polyphony / channels / velocity / CC / bend / tempo / time
+/// signature / key signature) without flattening a pitch curve to a single line. The take's
+/// content is written as is (notes from `data.notes`, expression by time; tempo, time and key
+/// signatures go to the conductor track), so import → fix → export is a true round trip.
 pub fn export_midi_take_to_file(
     data: &MidiTakeData,
     output_path: &Path,
@@ -35,11 +27,9 @@ pub fn export_midi_take_to_file(
     fs::write(output_path, bytes).map_err(|e| e.to_string())
 }
 
-/// 与 [export_midi_take_to_file] 同源，但把 SMF 留在内存里。
-///
-/// 【为什么要有】"复制 MIDI 到系统剪贴板"要的正是这串字节，而它必须和"导出
-/// MIDI 文件"逐字节一致 —— 两处各写一遍编码器，迟早会出现"导出的能往返、
-/// 复制的不能"。这里只把落盘换成 Vec<u8>。
+/// Same source as [export_midi_take_to_file], but keeps the SMF in memory. "Copy MIDI to the
+/// clipboard" must be byte-identical to "export MIDI file"; two encoders would eventually
+/// diverge. Only the disk write is replaced by a Vec<u8>.
 pub fn build_midi_take_bytes(data: &MidiTakeData, fallback_bpm: f64) -> Result<Vec<u8>, String> {
     let bpm = if data.source_bpm.is_finite() && data.source_bpm > 0.0 {
         data.source_bpm
@@ -48,8 +38,8 @@ pub fn build_midi_take_bytes(data: &MidiTakeData, fallback_bpm: f64) -> Result<V
     } else {
         120.0
     };
-    // 【时基】优先沿用原始文件的 PPQ；SMPTE 时基在导入时已经换算成秒，这里
-    // 只能按拍号时基写出（不伪造 SMPTE 头）。
+    // Timebase: keep the original file's PPQ when possible; SMPTE timebases were converted to
+    // seconds on import, so only a metrical timebase can be written (no forged SMPTE header).
     let ticks_per_beat = if data.ticks_per_beat > 0 {
         data.ticks_per_beat
     } else {
@@ -62,7 +52,6 @@ pub fn build_midi_take_bytes(data: &MidiTakeData, fallback_bpm: f64) -> Result<V
         || !data.time_signatures.is_empty()
         || !data.key_signatures.is_empty();
 
-    // conductor：tempo / time signature / key signature
     if !data.tempo_map.is_empty() {
         for point in &data.tempo_map {
             if !point.bpm.is_finite() || point.bpm <= 0.0 {
@@ -105,7 +94,6 @@ pub fn build_midi_take_bytes(data: &MidiTakeData, fallback_bpm: f64) -> Result<V
         ));
     }
 
-    // music：notes + expression
     let mut music: Vec<(u64, u8, TrackEventKind<'static>)> = Vec::new();
     for note in &data.notes {
         if note.muted || note.end_sec <= note.start_sec {
@@ -199,8 +187,8 @@ pub fn build_midi_take_bytes(data: &MidiTakeData, fallback_bpm: f64) -> Result<V
                     },
                 },
             )),
-            // SysEx / Meta 需要 static 切片；只接受 64 KiB 以内的事件，避免
-            // 恶意文件把导出变成无界泄漏。
+            // SysEx / Meta need a static slice; only events within 64 KiB are accepted so a
+            // malicious file cannot turn export into an unbounded leak.
             MidiExpressionKind::SysEx { data: bytes } if bytes.len() <= 64 * 1024 => {
                 let leaked: &'static [u8] = Box::leak(bytes.clone().into_boxed_slice());
                 music.push((tick, 2, TrackEventKind::SysEx(leaked)));
@@ -218,8 +206,8 @@ pub fn build_midi_take_bytes(data: &MidiTakeData, fallback_bpm: f64) -> Result<V
     }
 
     if !has_conductor {
-        // 没有 tempo map 时 conductor 轨道不单独存在：把默认速度写进唯一的
-        // music 轨道，否则消费方会按 120 BPM 解释这份文件。
+        // Without a tempo map there is no separate conductor track: write the default tempo
+        // into the only music track, or consumers would read the file as 120 BPM.
         music.push((
             0,
             1,
@@ -259,11 +247,9 @@ pub fn build_midi_take_bytes(data: &MidiTakeData, fallback_bpm: f64) -> Result<V
     Ok(bytes)
 }
 
-/// Take 的秒→tick 转换器（Tempo Map 感知）。
-///
-/// 与 TempoTickConverter 的区别只在数据来源：编辑器导出的 MIDI Take 自带
-/// tempo_map，不需要时间线。两者都按“分段积分”换算，避免变速工程里
-/// 音符越到后面偏得越多。
+/// Take seconds → tick converter (Tempo Map aware). It differs from TempoTickConverter only in
+/// data source: an editor-exported MIDI Take carries its own tempo_map and needs no timeline.
+/// Both integrate per segment so notes in variable-tempo projects do not drift further later on.
 struct TakeTickConverter {
     points: Vec<(f64, f64)>,
     cumulative_ticks: Vec<f64>,
@@ -334,8 +320,6 @@ fn build_track(
     Ok(track)
 }
 
-// ── 请求数据结构 ──────────────────────────────────────────────────────────────
-
 #[derive(Debug, Clone, Deserialize)]
 pub struct MidiExportTrackEntry {
     #[serde(alias = "trackId")]
@@ -347,7 +331,7 @@ pub struct MidiExportTrackEntry {
     pub start_sec: f64,
     #[serde(alias = "endSec")]
     pub end_sec: f64,
-    /// 当 track 级音高数据不可用时的 fallback clip ID（非 Compose 轨道）
+    /// Fallback clip ID when track-level pitch data is unavailable (non-Compose track).
     #[serde(alias = "clipId", default)]
     pub clip_id: Option<String>,
 }
@@ -366,11 +350,9 @@ pub struct MidiExportRequest {
     pub project_scale_notes: Vec<u8>,
 }
 
-// ── 内部结构 ──────────────────────────────────────────────────────────────────
-
 const TICKS_PER_BEAT: u16 = 480;
 const DEFAULT_VELOCITY: u8 = 100;
-const PITCH_BEND_RANGE_CENTS: f32 = 200.0; // ±2 半音 = ±200 音分
+const PITCH_BEND_RANGE_CENTS: f32 = 200.0; // ±2 semitones = ±200 cents
 const GM_LEAD_1_SQUARE: u8 = 80; // General MIDI Program: Lead 1 (Square)
 const CHILD_CENTS_PREFIX: &str = "child_pitch_offset_cents@";
 const CHILD_DEGREES_PREFIX: &str = "child_pitch_offset_degrees@";
@@ -379,11 +361,9 @@ fn delta_u28(t: u64) -> midly::num::u28 {
     midly::num::u28::new(t.min(0x0FFF_FFFF) as u32)
 }
 
-/// BPM → MIDI `us_per_beat`（u24 范围）。
-///
-/// 【为什么统一在这里钳制】Tempo Map 的 bpm 可以来自用户导入的工程；一个极大但
-/// 有限的 bpm 会让 `60_000_000 / bpm` 得到 0，写出非法的 0 us/beat tempo 事件
-/// （宿主解析时除零）。钳到项目支持的 10..960、并保证结果至少为 1。
+/// BPM → MIDI `us_per_beat` (u24 range). Clamped here for all callers: a huge finite bpm from an
+/// imported project would give `60_000_000 / bpm == 0`, an illegal 0 us/beat tempo event (a
+/// division by zero in the host). Clamped to the supported 10..960 and at least 1.
 fn tempo_us_per_beat(bpm: f64) -> u32 {
     let safe_bpm = if bpm.is_finite() {
         bpm.clamp(10.0, 960.0)
@@ -394,16 +374,12 @@ fn tempo_us_per_beat(bpm: f64) -> u32 {
     micros.clamp(1, 16_777_215)
 }
 
-// ── 通道分配 ──────────────────────────────────────────────────────────────────
-
 fn assign_channels(track_count: usize) -> Vec<u8> {
     const MELODIC: [u8; 15] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15];
     (0..track_count)
         .map(|i| MELODIC[i % MELODIC.len()])
         .collect()
 }
-
-// ── Scale → KeySignature ─────────────────────────────────────────────────────
 
 fn scale_to_key_signature(base_scale: &str) -> (i8, bool) {
     match base_scale {
@@ -441,44 +417,38 @@ fn scale_to_key_signature(base_scale: &str) -> (i8, bool) {
     }
 }
 
-// ── 音分 → 弯音轮 raw 值 ─────────────────────────────────────────────────────
-
 fn cents_to_bend_raw(cents_diff: f32) -> u16 {
     let raw = (cents_diff / PITCH_BEND_RANGE_CENTS * 8192.0 + 8192.0).round() as i32;
     raw.clamp(0, 16383) as u16
 }
 
-// ── Pitch 曲线 → MIDI 轨道事件（滑音合并 + 弯音轮） ──────────────────────────
-
-/// 单个候选音符允许的音高跨度（半音）。超过就断开当前候选。
-///
-/// 这是"滑音合并"的粒度，**不是**弯音轮量程（后者见 `PITCH_BEND_RANGE_CENTS`，
-/// 是 ±200 分 = ±2 半音）。两者曾被注释混为一谈，读的时候容易误解。
+/// Pitch span (semitones) allowed in one candidate note; beyond it the candidate is cut. This
+/// is the glide-merge granularity, not the pitch-bend range (`PITCH_BEND_RANGE_CENTS`, ±200
+/// cents = ±2 semitones).
 const MAX_NOTE_SPAN_SEMITONES: f32 = 1.0;
-/// 最小音符时长（毫秒），短于此值的音符会被丢弃。
+/// Minimum note duration (ms); shorter notes are dropped.
 ///
-/// ⚠ 前端 `features/vibrato/vibratoPitch.ts::MIN_NOTE_MS` 是同一门槛的镜像
-/// （那边用它决定"加颤音时哪些连续有声段算一个音符"）。改动其一必须同步另一处，
-/// 否则"导出里有这个音、加颤音时却当它不存在"会成为很难归因的不一致。
+/// WARNING: the frontend `features/vibrato/vibratoPitch.ts::MIN_NOTE_MS` mirrors this threshold
+/// (it decides which voiced runs count as one note when adding vibrato). Change both together,
+/// or "the export has this note but vibrato treats it as absent" becomes hard to trace.
 const MIN_NOTE_DURATION_MS: f64 = 100.0;
-/// 平滑窗口大小（帧数），用于减少逐帧抖动。
+/// Smoothing window size (frames), reducing frame-to-frame jitter.
 const SMOOTH_WINDOW: usize = 3;
-/// 稳定性检测：音分阈值。|pitch - round(pitch)| * 100 < 此值 → 视为稳定。
+/// Stability check: cents threshold. |pitch - round(pitch)| * 100 below it counts as stable.
 const STABLE_CENTS_THRESHOLD: f32 = 10.0;
-/// 稳定性检测：需要连续多少帧稳定才触发切分。
+/// Stability check: consecutive stable frames needed to trigger a split.
 const STABILITY_FRAMES: usize = 8;
 
-/// 将一帧音高数据转为 MIDI 轨道事件。
+/// Converts a pitch curve into MIDI track events (pitch-bend glide merging).
 ///
-/// 算法（弯音轮滑音合并）：
-/// - 先用移动平均平滑曲线，减少逐帧抖动（只对正值邻居求平均，不跨越无声段）
-/// - 扫描有声音段（`finite && > 0`），跟踪当前候选音符内的 min/max 音高
-/// - 当音高跨度超过 MAX_NOTE_SPAN_SEMITONES 时，关闭当前候选并开始新候选
-/// - 当音高在某个半音附近稳定（|cents| < STABLE_CENTS_THRESHOLD 且连续
-///   ≥ STABILITY_FRAMES 帧）且该半音与当前候选的基准半音不同时，关闭候选并开始
-///   新候选——保证稳定音高处产生干净音符
-/// - 每个候选音符的基准半音 = round((min+max)/2)，弯音轮按帧跟随实际音高
-/// - 丢弃短于 MIN_NOTE_DURATION_MS 的音符
+/// - Smooth the curve with a moving average (positive neighbours only, never across silence).
+/// - Scan voiced runs (`finite && > 0`), tracking min/max pitch within the candidate note.
+/// - When the span exceeds MAX_NOTE_SPAN_SEMITONES, close the candidate and start a new one.
+/// - When pitch is stable near a semitone (|cents| < STABLE_CENTS_THRESHOLD for at least
+///   STABILITY_FRAMES frames) and that semitone differs from the candidate's base, close it and
+///   start a new one, so stable pitches produce clean notes.
+/// - Base semitone of a candidate = round((min+max)/2); the bend follows the real pitch per frame.
+/// - Drop notes shorter than MIN_NOTE_DURATION_MS
 fn pitch_curve_to_track_events(
     pitch_values: &[f32],
     frame_period_ms: f64,
@@ -493,10 +463,8 @@ fn pitch_curve_to_track_events(
     let fp = frame_period_ms.max(1e-6);
     let n = pitch_values.len();
 
-    // ── Phase 1: 平滑 ──────────────────────────────────────────────────────
     let smoothed = smooth_curve(pitch_values, SMOOTH_WINDOW);
 
-    // ── Phase 2: 构建音符候选 ──────────────────────────────────────────────
     struct NoteCandidate {
         start_idx: usize,
         end_idx: usize, // exclusive
@@ -508,14 +476,12 @@ fn pitch_curve_to_track_events(
     let mut i: usize = 0;
 
     while i < n {
-        // 跳过静音帧
         let p = smoothed[i];
         if !p.is_finite() || p <= 0.0 {
             i += 1;
             continue;
         }
 
-        // 开始一个新的候选
         let cand_start = i;
         let mut cand_min = p;
         let mut cand_max = p;
@@ -526,19 +492,15 @@ fn pitch_curve_to_track_events(
         while i < n {
             let cur = smoothed[i];
             if !cur.is_finite() || cur <= 0.0 {
-                // 静音 → 结束候选
                 break;
             }
 
-            // 检查音高跨度
             let new_min = cand_min.min(cur);
             let new_max = cand_max.max(cur);
             if new_max - new_min > MAX_NOTE_SPAN_SEMITONES {
-                // 跨度超过弯音轮范围 → 结束候选
                 break;
             }
 
-            // 稳定性检测
             let cur_semi = cur.round();
             let cur_cents = (cur - cur_semi).abs() * 100.0;
             if cur_cents < STABLE_CENTS_THRESHOLD {
@@ -546,10 +508,9 @@ fn pitch_curve_to_track_events(
                 if stable_semi == Some(cur_semi_u8) {
                     stable_count += 1;
                     if stable_count >= STABILITY_FRAMES {
-                        // 检查稳定半音是否与当前候选的基准不同
                         let current_base = ((cand_min + cand_max) / 2.0).round();
                         if (cur_semi - current_base).abs() >= 1.0 {
-                            // 在新半音处稳定 → 回到稳定开始帧，结束候选
+                            // Stable at a new semitone → back to stable start, end candidate
                             let rollback = stable_count.saturating_sub(1);
                             i = i.saturating_sub(rollback);
                             break;
@@ -581,7 +542,6 @@ fn pitch_curve_to_track_events(
         }
     }
 
-    // ── Phase 3: 生成 MIDI 事件 ────────────────────────────────────────────
     let mut events: Vec<(u64, TrackEvent<'static>)> = Vec::new();
 
     // Program Change: Lead 1 (Square) at tick 0
@@ -634,7 +594,6 @@ fn pitch_curve_to_track_events(
         let start_tick = tick_converter.sec_to_ticks(note_start_sec);
         let end_tick = tick_converter.sec_to_ticks(note_end_sec);
 
-        // NoteOn
         events.push((
             start_tick,
             TrackEvent {
@@ -649,7 +608,6 @@ fn pitch_curve_to_track_events(
             },
         ));
 
-        // NoteOff
         events.push((
             end_tick,
             TrackEvent {
@@ -664,7 +622,7 @@ fn pitch_curve_to_track_events(
             },
         ));
 
-        // 逐帧弯音轮（仅当 has_pitch_bend 时）
+        // Per-frame pitch bend (only when has_pitch_bend)
         if has_pitch_bend {
             let mut last_bend_raw: Option<u16> = None;
             for fi in cand.start_idx..cand.end_idx {
@@ -697,7 +655,6 @@ fn pitch_curve_to_track_events(
         }
     }
 
-    // ── Phase 4: 排序 + delta 编码 ──────────────────────────────────────────
     events.sort_by_key(|(tick, _)| *tick);
     let mut result: Vec<TrackEvent<'static>> = Vec::with_capacity(events.len() + 1);
     let mut prev_tick: u64 = 0;
@@ -711,7 +668,6 @@ fn pitch_curve_to_track_events(
     result
 }
 
-/// 移动平均平滑，减少逐帧抖动。
 fn smooth_curve(values: &[f32], window: usize) -> Vec<f32> {
     if values.is_empty() || window <= 1 {
         return values.to_vec();
@@ -731,7 +687,7 @@ fn smooth_curve(values: &[f32], window: usize) -> Vec<f32> {
                 count += 1;
             }
         }
-        // 仅对原本有声音的帧做平滑，静音帧保持静音
+        // Smooth only frames that were voiced; silent frames stay silent
         out[i] = if values[i] > 0.0 && count > 0 {
             sum / count as f32
         } else {
@@ -741,21 +697,20 @@ fn smooth_curve(values: &[f32], window: usize) -> Vec<f32> {
     out
 }
 
-// ── Conductor Track ──────────────────────────────────────────────────────────
-
-/// Tempo Map 感知的 秒→tick 转换器（积分各段 BPM）。
+/// Tempo Map aware seconds → tick converter (integrates per-segment BPM).
 ///
-/// 构建时一次性积分各段 BPM 得到每个变化点处的累计 tick 数（O(n)），
-/// 之后每次查询用二分查找定位所在段（O(log n)），避免在逐帧弯音导出
-/// 等热点路径中退化为 O(points × frames)。
+/// Construction integrates the BPM segments once into cumulative ticks per change point (O(n));
+/// each query then binary-searches the segment (O(log n)), so hot paths such as per-frame bend
+/// export do not degrade to O(points × frames).
 ///
-/// 【为什么是 `pub`】REAPER 工程导出（app 侧 `import/reaper_export.rs`）也用同一套
-/// QN 换算 —— 原生 REAPER 的 `POSITION` / `LENGTH` / `ENVSEG` 都按 Tempo Map 积分，
-/// 而不是"秒 × 固定 BPM"。两份实现会直接导致变速工程的包络错位。
+/// It is `pub` because the REAPER project export (`import/reaper_export.rs` on the app side)
+/// uses the same QN conversion: native REAPER `POSITION` / `LENGTH` / `ENVSEG` integrate the
+/// Tempo Map rather than "seconds × constant BPM"; two implementations would misalign envelopes
+/// in variable-tempo projects.
 pub struct TempoTickConverter {
-    /// (sec, bpm)，按 sec 升序，首点位于 0。
+    /// (sec, bpm), ascending by sec, first point at 0.
     points: Vec<(f64, f64)>,
-    /// cumulative_ticks[i] = 从 0 到 points[i].sec 的累计 tick 数。
+    /// cumulative_ticks[i] = cumulative ticks from 0 to points[i].sec.
     cumulative_ticks: Vec<f64>,
 }
 
@@ -793,7 +748,7 @@ impl TempoTickConverter {
 
     fn sec_to_ticks(&self, sec: f64) -> u64 {
         let sec = sec.max(0.0);
-        // 最后一个 position_sec < sec 的点：其 bpm 作用于 (points[idx-1].sec, sec)。
+        // The last point with position_sec < sec: its bpm applies over (points[idx-1].sec, sec).
         let idx = self
             .points
             .partition_point(|&(point_sec, _)| point_sec < sec);
@@ -807,10 +762,10 @@ impl TempoTickConverter {
             as u64
     }
 
-    /// Tempo Map 感知的 秒→四分音符（QN）换算（不取整，与 `sec_to_ticks`
-    /// 同源积分）。REAPER 剪贴板的 ENVSEG `SEG_RANGE` QN 字段用此换算——
-    /// 原生数据在变速工程下按 Tempo Map 积分（秒 × 常量 BPM 的线性换算
-    /// 会产生节拍网格错位）。
+    /// Tempo Map aware seconds → quarter-note (QN) conversion (unrounded, same integration as
+    /// `sec_to_ticks`). The ENVSEG `SEG_RANGE` QN field of the REAPER clipboard uses it: native
+    /// data integrates the Tempo Map, and a linear seconds × constant-BPM conversion would
+    /// misalign the beat grid.
     pub fn sec_to_qn(&self, sec: f64) -> f64 {
         let sec = sec.max(0.0);
         let idx = self
@@ -830,7 +785,7 @@ impl TempoTickConverter {
     }
 }
 
-/// 由 Tempo Map 构建 Conductor 轨道（变速/变拍/变调全部写入 meta 事件）。
+/// Builds the Conductor track from the Tempo Map (tempo / time / key changes as meta events).
 fn make_conductor_track(
     timeline: &crate::state::TimelineState,
     fallback_bpm: f64,
@@ -855,7 +810,6 @@ fn make_conductor_track(
         };
 
     let Some(map) = timeline.tempo_map.as_ref() else {
-        // 与 TempoTickConverter::new 的钳制保持一致（10-960）。
         let fallback_bpm = fallback_bpm.clamp(10.0, 960.0);
         let initial_tempo_us = tempo_us_per_beat(fallback_bpm);
         let (sharps_flats, major_minor) = scale_to_key_signature(fallback_base_scale);
@@ -881,7 +835,7 @@ fn make_conductor_track(
         return events;
     };
 
-    // 0 位置点：初始速度 / 拍号 / 调号。
+    // Point at position 0: initial tempo / time signature / key signature.
     let first = &map[0];
     let (first_num, first_den) = crate::state::TimelineState::effective_time_signature_at(map, 0);
     let initial_tempo_us = tempo_us_per_beat(first.bpm);
@@ -908,8 +862,8 @@ fn make_conductor_track(
             prev_scale = Some(key.to_string());
         }
     }
-    // 初始点音阶为“跟随工程音阶”（null）时，回退写入工程的调号，
-    // 否则消费方（DAW）会按默认 C 大调理解整首乐曲。
+    // When the initial point's scale is "follow the project scale" (null), write the project's
+    // key signature, or consumers (DAWs) would read the whole piece as C major.
     if prev_scale.is_none() {
         let (sf, mi) = scale_to_key_signature(fallback_base_scale);
         push_meta(&mut events, 0, MetaMessage::KeySignature(sf, mi));
@@ -930,7 +884,8 @@ fn make_conductor_track(
             );
             prev_bpm = point.bpm;
         }
-        // 拍号跟随之前的拍号时解析为实际生效值；仅在实际值变化时写入。
+        // A time signature following the previous one resolves to the effective value; written
+        // only when it changes.
         let (eff_num, eff_den) =
             crate::state::TimelineState::effective_time_signature_at(map, index);
         if eff_num != prev_num || eff_den != prev_den {
@@ -964,7 +919,6 @@ fn make_conductor_track(
     events
 }
 
-/// 拍号分母 → MIDI TimeSignature 的 2 的指数（4 → 2 表示四分音符）。
 fn denominator_to_midi_pow2(denominator: u32) -> u8 {
     match denominator {
         1 => 0,
@@ -976,8 +930,6 @@ fn denominator_to_midi_pow2(denominator: u32) -> u8 {
         _ => 2,
     }
 }
-
-// ── 读取 pitch（含子轨偏移） ─────────────────────────────────────────────────
 
 fn read_pitch_for_track(
     timeline: &crate::state::TimelineState,
@@ -998,7 +950,7 @@ fn read_pitch_for_track(
         return Err("empty_range".into());
     }
 
-    // 读取主音高（与 get_param_frames 逻辑一致：edit==0 && orig!=0 → orig）
+    // Read the main pitch (same as get_param_frames: edit==0 && orig!=0 → orig)
     let mut pitch: Vec<f32> = Vec::with_capacity(frame_count);
     for i in 0..frame_count {
         let idx = start_frame + i;
@@ -1008,7 +960,7 @@ fn read_pitch_for_track(
         pitch.push(v);
     }
 
-    // 如果是子轨，应用子轨音高偏移（Tempo Map 感知：按帧时刻解析生效音阶）
+    // For a sub-track apply its pitch offset (Tempo Map aware: effective scale per frame time)
     if entry.track_id != entry.root_track_id {
         let cents_key = format!("{CHILD_CENTS_PREFIX}{}", entry.track_id);
         let degrees_key = format!("{CHILD_DEGREES_PREFIX}{}", entry.track_id);
@@ -1040,12 +992,10 @@ fn read_pitch_for_track(
     Ok((pitch, fp))
 }
 
-// ── 从单个 clip 读取音高（非 Compose 轨道的 fallback） ────────────────────────
-
 const EXPORT_FRAME_PERIOD_MS: f64 = 5.0;
 
-/// 当 track 级 `TrackParamsState` 不可用时，直接从 clip 的 FCPE 缓存
-/// （或 MIDI note data）计算该 clip 在时间线区间上的音高曲线。
+/// When track-level `TrackParamsState` is unavailable, computes the clip's pitch curve over its
+/// timeline range directly from the clip's FCPE cache (or MIDI note data).
 fn read_pitch_for_clip(
     timeline: &TimelineState,
     entry: &MidiExportTrackEntry,
@@ -1064,14 +1014,13 @@ fn read_pitch_for_clip(
     let clip_len = clip.length_sec.max(0.0);
     let target_frames = ((clip_len * 1000.0) / fp).round().max(1.0) as usize;
 
-    // ── 音高参考路径（普通 MIDI Take 不走单线导出） ──
     if let Some(notes) = clip.pitch_source_notes() {
         let mut midi_curve = vec![0.0f32; target_frames];
 
         let pr = clip.playback_rate as f64;
         let pr_valid = if pr.is_finite() && pr > 0.0 { pr } else { 1.0 };
-        // 消费窗口（非 Loop 倒放锚定 se：win=[se−len·r, se]）——
-        // 与引擎 emit / assemble 的窗口模型一致。
+        // Consumption window (non-Loop reverse anchors at se: win=[se−len·r, se]), consistent
+        // with the engine emit / assemble window model.
         let src_end = if clip.source_end_sec > 0.0 {
             clip.source_end_sec
         } else {
@@ -1090,9 +1039,10 @@ fn read_pitch_for_clip(
         let src_total_len = src_end - src_start;
 
         for note in &notes {
-            // Loop（循环源）：按媒体时长 D 的锚点回绕放置音符（与实时引擎 /
-            // assemble 的放置算法一致）。不能用窗口比较过滤可见性 —— split
-            // 产生的"环绕窗口"（start > end）会把所有音符误判为越界。
+            // Loop (looping source): wrap-place notes anchored at media duration D (same as the
+            // realtime engine / assemble placement). Do not filter visibility by window
+            // comparison: the "wrapped window" (start > end) from a split would mark every note
+            // out of range.
             if let Some(placement) =
                 crate::state::place_note_occurrence_in_loop(clip, note.start_sec, note.end_sec, fp)
             {
@@ -1162,14 +1112,13 @@ fn read_pitch_for_clip(
         return Ok((midi_curve, fp));
     }
 
-    // ── 音频 clip 路径：按需运行 FCPE ──
     let full_midi = pitch_clip::compute_clip_pitch_midi(clip, fp)
         .ok_or_else(|| format!("fcpe_failed_for_clip: {clip_id}"))?;
 
     let pr = clip.playback_rate as f64;
     let pr = if pr.is_finite() && pr > 0.0 { pr } else { 1.0 };
 
-    // 非 Loop 倒放：传入真实消费窗口 [se−len·r, se]（输出在下方整体反转）。
+    // Non-Loop reverse: pass the real consumption window [se−len·r, se] (reversed below).
     let (trim_src_start, trim_src_end) = crate::state::clip_pitch_trim_window_sec(clip);
     let mut curve = pitch_clip::trim_and_resample_midi(
         &full_midi,
@@ -1184,23 +1133,21 @@ fn read_pitch_for_clip(
     );
 
     if clip.reversed && !clip.loop_enabled && !curve.is_empty() {
-        // 非 Loop 倒放：曲线整体反转（既有约定）。
-        // Loop 模式的倒放方向已在 trim_and_resample_midi 内部按
-        // "从 source_end 向下环绕"处理，无需再反转。
+        // Non-Loop reverse: reverse the curve as a whole (existing convention). Loop-mode reverse
+        // is already handled inside trim_and_resample_midi as "wrap down from source_end", so no
+        // second reversal.
         curve.reverse();
     }
 
     Ok((curve, fp))
 }
 
-// ── 选择音高来源 ─────────────────────────────────────────────────────────────
-
-/// 选择导出用的音高数据来源。
+/// Chooses the pitch data source for export.
 ///
-/// - Compose 轨道：优先使用 track 级曲线（包含 pitch_edit、子轨偏移等）。
-/// - 非 Compose 轨道：track 级曲线通常只是全零占位，因此当请求带有
-///   `clip_id` 时，自动退回 clip 级读取：MIDI clip 直接展开音符，音频 clip
-///   按需运行 FCPE。这样用户无需手动开启 Compose 也能完成导出。
+/// - Compose tracks: prefer the track-level curve (including pitch_edit, sub-track offsets).
+/// - Non-Compose tracks: the track-level curve is usually an all-zero placeholder, so when the
+///   request carries a `clip_id` it falls back to clip-level reading: MIDI clips expand notes
+///   directly, audio clips run FCPE on demand. Export works without enabling Compose.
 fn read_pitch_for_export(
     timeline: &TimelineState,
     entry: &MidiExportTrackEntry,
@@ -1222,8 +1169,8 @@ fn read_pitch_for_export(
         .unwrap_or(false);
 
     if entry.clip_id.is_some() && (!compose_enabled || !track_has_pitch) {
-        // clip 级读取失败时继续尝试 track 级数据，避免丢失已有的音高编辑
-        // （因此这里刻意只处理 `Ok`，失败落到下面的 track 级路径）。
+        // If clip-level reading fails, try track-level data so existing pitch edits are not lost
+        // (hence only `Ok` is handled here; failures fall through to the track-level path below).
         if let Ok(values) = read_pitch_for_clip(timeline, entry) {
             return Ok(values);
         }
@@ -1232,11 +1179,9 @@ fn read_pitch_for_export(
     read_pitch_for_track(timeline, entry)
 }
 
-// ── 主入口 ────────────────────────────────────────────────────────────────────
-
-/// 轨道名驻留：`midly` 的 `TrackEvent` 要求 `'static` 借用，无法直接借用局部
-/// 字符串。按名字驻留后，每个**不同**名字在进程内只泄漏一次 —— 否则每次导出都
-/// `Box::leak` 一遍，泄漏量随导出次数无界增长。
+/// Track-name interning: `midly`'s `TrackEvent` needs a `'static` borrow, so a local string
+/// cannot be borrowed. Interning by name leaks each distinct name only once per process;
+/// otherwise every export would `Box::leak` again and the leak would grow without bound.
 fn intern_track_name(name: &str) -> &'static [u8] {
     static INTERNED: std::sync::OnceLock<
         std::sync::Mutex<std::collections::HashSet<&'static [u8]>>,
@@ -1251,11 +1196,11 @@ fn intern_track_name(name: &str) -> &'static [u8] {
     leaked
 }
 
-/// 把一条时间线快照里的音高曲线导出成 MIDI 文件。
+/// Exports the pitch curves of a timeline snapshot as a MIDI file.
 ///
-/// 【调用方必须先克隆一份时间线】导出可能触发 FCPE 音高分析（长素材可达数分钟）；
-/// 在持有时间线锁的情况下跑完，会冻结全部命令与 UI 轮询。签名收 `&TimelineState`
-/// 正是为了让这条纪律落在调用点上，而不是藏在本函数内部。
+/// The caller must clone the timeline first: export may trigger FCPE pitch analysis (minutes on
+/// long media), and running it while holding the timeline lock would freeze all commands and
+/// UI polling. The `&TimelineState` signature puts that discipline at the call site.
 pub fn export_pitch_to_midi(
     timeline: &TimelineState,
     request: MidiExportRequest,
@@ -1266,7 +1211,7 @@ pub fn export_pitch_to_midi(
     let mut midi_tracks: Vec<Vec<TrackEvent<'static>>> =
         Vec::with_capacity(request.tracks.len() + 1);
 
-    // Track 0: Conductor（Tempo Map 感知：变速/变拍/变调写入 meta 事件）
+    // Track 0: Conductor (Tempo Map aware: tempo / time / key changes written as meta events)
     midi_tracks.push(make_conductor_track(
         &timeline,
         request.bpm,
@@ -1341,7 +1286,6 @@ pub fn export_pitch_to_midi(
         }
     }
 
-    // 写入 SMF
     let smf = Smf {
         header: Header::new(
             Format::Parallel,

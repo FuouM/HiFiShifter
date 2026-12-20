@@ -1,9 +1,7 @@
-//! 渲染器共享辅助函数。
-//!
-//! 供 [`WorldRenderer`] 和 [`HiFiGanRenderer`] 内部使用，
-//! 避免在多个渲染器中重复实现 MIDI 曲线插值逻辑。
+//! Shared renderer helpers, used by [`WorldRenderer`] and [`HiFiGanRenderer`] so the MIDI curve
+//! interpolation is not duplicated.
 
-/// 在 pitch_edit 曲线中插值，返回目标 MIDI（无编辑时返回 None）。
+/// Interpolates the pitch_edit curve to the target MIDI (`None` when there is no edit).
 pub fn edit_midi_at_time_or_none(
     frame_period_ms: f64,
     pitch_edit: &[f32],
@@ -56,23 +54,15 @@ pub fn edit_midi_at_time_or_none(
     }
 }
 
-/// 一段源 F0 曲线（`clip_midi`）是否**可用于声码器推理**。
-///
-/// 【为什么需要这条判据，而不是只判空】NSF-HiFiGAN 是 **F0 驱动的源激励**模型：
-/// 有激励才出声。一段"非空但全 0"的曲线与"空"曲线对声码器是**同一个语义** ——
-/// 没有可用的激励。此前声码器入口只判 `is_empty()`，于是全 0 的曲线会穿过去，
-/// 渲出静音（无分离时）或只剩噪声支（有分离时，见 `chain::process_breath`）。
-///
-/// 【为什么"全 0"在别处是合法输入，这里却判不可用】真实分析对**整段无声/纯清辅音**
-/// 的素材确实可能给出全 0 —— 但那类片段本来就该原样通过（声码器在无激励下也只能
-/// 给出静音），返回未处理 PCM 既正确又更省算力。真正危险的是**推导失败**被伪装成
-/// 全 0（工程域根轨道数组被宿主编辑清空后按绝对时间采样就是这个形状），
-/// 这条判据让两者都落到同一条安全路径。
+/// Whether a source F0 curve (`clip_midi`) is usable for vocoder inference. NSF-HiFiGAN is driven
+/// by F0 excitation, so an empty curve and a non-empty all-zero curve mean the same: no
+/// excitation. Both take the same safe path (return the PCM unprocessed); see the design notes
+/// page.
 pub fn pitch_curve_is_renderable(curve: &[f32]) -> bool {
     curve.iter().any(|value| value.is_finite() && *value > 0.0)
 }
 
-/// 在 clip_midi 曲线中插值，返回原始 MIDI（无效时返回 0.0）。
+/// Interpolates the clip_midi curve to the original MIDI (0.0 when invalid).
 pub fn clip_midi_at_time(
     frame_period_ms: f64,
     clip_start_sec: f64,
@@ -122,24 +112,19 @@ pub fn clip_midi_at_time(
     }
 }
 
-/// 曲线**末点之后**的取值语义。
-///
-/// 【为什么要有这个枚举】同族参数曲线在三个渲染器里曾有三种越界行为
-/// （hold-last / 回退缺省 / 保留调用方缺省），历史缺陷注释各自成立，但语义
-/// 漂移是温床：统一成单一采样器后，"这条曲线越界怎么办"由调用点**显式声明**，
-/// 新曲线不可能再抄错。
+/// Value semantics **after the last point** of a curve. The call site declares it explicitly so
+/// new curves cannot copy the wrong behaviour; see the design notes page.
 pub enum BeyondEnd {
-    /// 保持末值：音量 / 气声的既有语义（曲线画到哪，增益就保持到哪）。
+    /// Hold the last value (volume / breath semantics).
     HoldLast,
-    /// 越界视为"无值"：调用方回落自己的缺省（共振峰的历史语义：末点之后
-    /// 回到 0；vslib 则保留控制点缺省）。
+    /// Out of range means "no value": the caller falls back to its own default (formant: back to
+    /// 0 after the last point; vslib keeps the control-point default).
     FallToDefault,
 }
 
-/// 自动化曲线的**单一事实源**线性采样器（绝对秒 → 按帧周期换算索引）。
-///
-/// 返回 `None` 的情形：曲线缺失/为空、时间非有限，或按 `beyond` 声明的
-/// 越界语义属于"无值"。调用方对 `None` 统一回落自己的缺省值。
+/// Single-source linear sampler of automation curves (absolute seconds -> index by frame
+/// period). Returns `None` for a missing/empty curve, a non-finite time, or an out-of-range
+/// position whose `beyond` semantics is "no value"; callers fall back to their own default.
 pub fn sample_curve_linear_beyond(
     curve: &[f32],
     abs_sec: f64,
@@ -172,19 +157,16 @@ pub fn sample_curve_linear_beyond(
 mod tests {
     use super::pitch_curve_is_renderable;
 
-    /// 空曲线与"非空但全 0"的曲线对 F0 驱动的声码器是**同一个语义**。
-    ///
-    /// 【为什么这条判据是回归测试】真机报障（Cubase ARA）：分割 clip 之后大多数片段
-    /// 只渲出气声。根因是 F0 源被清空后按绝对时间采样得到一段**非空但全 0** 的曲线，
-    /// 它绕过了声码器入口的 `is_empty()` 守卫 —— 谐波支因此渲成静音，而气声分离的
-    /// 噪声支按单位增益照常混回。判据必须把两者一起挡住。
+    /// An empty curve and a non-empty all-zero curve mean the same to an F0-driven vocoder.
+    /// Regression (Cubase ARA): after a clip split most segments rendered only breath, because the
+    /// cleared F0 source gave an all-zero curve that bypassed the `is_empty()` guard.
     #[test]
     fn an_empty_curve_and_an_all_zero_curve_are_both_unusable() {
         assert!(!pitch_curve_is_renderable(&[]));
         assert!(!pitch_curve_is_renderable(&[0.0; 64]));
     }
 
-    /// 只要有一帧可用的 F0 就算可用（无声前导段是合法输入）。
+    /// One usable F0 frame is enough (an unvoiced lead-in is legal input).
     #[test]
     fn a_single_voiced_frame_makes_the_curve_usable() {
         let mut curve = vec![0.0; 64];
@@ -192,7 +174,8 @@ mod tests {
         assert!(pitch_curve_is_renderable(&curve));
     }
 
-    /// 非有限值不构成"可用"：NaN 会把噪声传播进 STFT，负音高无意义。
+    /// Non-finite values are not usable: NaN would spread noise into the STFT, negative pitch is
+    /// meaningless.
     #[test]
     fn non_finite_or_negative_values_are_not_usable() {
         assert!(!pitch_curve_is_renderable(&[f32::NAN; 8]));

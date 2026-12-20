@@ -1,12 +1,6 @@
-//! MIDI 试听：只用于编辑参考的轻量合成。
+//! MIDI audition: a minimal stateless synth used only as an editing reference.
 //!
-//! 这里没有采样器、没有 GM 还原、没有外部插件调用。它只回答一个问题：
-//! “这一段 MIDI 大致是什么旋律/和声？”因此合成器故意保持极简（正弦/三角/锯齿），
-//! 默认低音量，并且与 mixdown、导出、渲染缓存完全隔离。
-//!
-//! 合成是无状态的：第 n 帧的相位由“该帧相对音符起点的秒数”直接求出，
-//! 不保存振荡器/包络状态。这样 seek、loop、块边界都不会留下尾音或爆音，
-//! 也满足音频线程“无分配、无锁”的要求。
+//! Design notes: docs/backend/hifishifter-kernel/midi_preview.md
 
 use crate::fade_curves::{global_fade_lut, sample_fade_lut, FADE_LUT_SIZE};
 use crate::midi_take::{MidiExpressionKind, MidiPreviewTimbre, MidiTakeData};
@@ -21,10 +15,10 @@ pub struct MidiPreviewSchedule {
 #[derive(Debug, Clone)]
 pub struct MidiPreviewClip {
     pub clip_id: String,
-    /// 工程时间轴起点（秒）。
+    /// Start on the project timeline (seconds).
     pub start_sec: f64,
     pub length_sec: f64,
-    /// 源域消费窗口与方向。
+    /// Source-domain consumption window and direction.
     pub source_start_sec: f64,
     pub source_end_sec: f64,
     pub playback_rate: f64,
@@ -33,9 +27,9 @@ pub struct MidiPreviewClip {
     pub loop_period_sec: Option<f64>,
     pub notes: Vec<PreviewNote>,
     pub settings: crate::midi_take::MidiPreviewSettings,
-    /// Clip 的 item × take 增益，再乘轨道父链增益。
+    /// Clip item x take gain, times the track parent-chain gain.
     pub gain: f32,
-    /// 有效淡入/淡出（自动交叉淡化优先，与音频渲染同口径）。
+    /// Effective fade in/out (auto crossfade first, same as audio rendering).
     pub fade_in_sec: f64,
     pub fade_out_sec: f64,
     pub fade_in_lut: Option<Arc<Vec<f32>>>,
@@ -49,12 +43,12 @@ pub struct PreviewNote {
     pub note: f32,
     pub velocity: u8,
     pub channel: u8,
-    /// 同一通道的弯音事件，时间已换算为相对音符播放起点的秒数。
+    /// Pitch-bend events of the same channel, in seconds relative to the note's play start.
     ///
-    /// 正放时从 start_sec 计；倒放时从 end_sec 计。Loop 下按回绕周期取模，
-    /// 因此跨过循环边界的音符也能拿到正确的前一圈弯音状态。
+    /// Counted from start_sec when playing forward, end_sec in reverse. Under Loop it is taken
+    /// modulo the wrap period, so notes crossing the loop boundary get the previous lap's bend.
     pub bends: Vec<(f64, f32)>,
-    /// 音符起点处已经生效的弯音值（没有事件时为 0）。
+    /// Bend value already in effect at the note start (0 with no events).
     pub initial_bend: f32,
 }
 
@@ -63,12 +57,11 @@ impl MidiPreviewSchedule {
         self.clips.is_empty()
     }
 
-    /// 从时间线收集启用试听的 MIDI Take。
+    /// Collects the audition-enabled MIDI Takes from the timeline.
     ///
-    /// 只读 role 无关：音高参考也可以试听，但默认关闭；普通 MIDI Take 默认开启。
-    /// 这里同时消费 Clip 的 item/take 增益、静音、轨道父链静音/solo、有效淡变、
-    /// Loop/倒放/速率/裁剪窗口。MIDI Take 因此不是一套“旁路参数”，而是与音频
-    /// Clip 共用同一组时间轴属性。
+    /// Pitch references can be auditioned too (off by default); plain MIDI Takes default to on.
+    /// Clip gain, mute, parent-chain mute/solo, fades, loop/reverse/rate/trim all apply, so
+    /// MIDI Takes share the audio clips' timeline properties.
     pub fn from_timeline(timeline: &TimelineState) -> Self {
         let track_outputs = crate::state::compute_track_output_gains(&timeline.tracks);
         let mut clips = Vec::new();
@@ -122,7 +115,7 @@ impl MidiPreviewSchedule {
                 .then(|| global_fade_lut(clip.fade_in_shape, clip.fade_in_dir, false));
             let fade_out_lut = (fade_out_sec > 1e-9)
                 .then(|| global_fade_lut(clip.fade_out_shape, clip.fade_out_dir, true));
-            // 通道掩码只影响试听：音符本身仍留在 data.notes 里，编辑器照常显示。
+            // The channel mask only affects audition; notes stay in data.notes for the editor.
             let notes = data
                 .notes
                 .iter()
@@ -164,7 +157,7 @@ impl MidiPreviewSchedule {
     }
 }
 
-/// 把一条音符的表情事件换算到“相对音符播放起点”的坐标系。
+/// Converts a note's expression events to coordinates relative to the note's play start.
 fn preview_bends(
     data: &MidiTakeData,
     note: &crate::midi_import::MidiNoteEvent,
@@ -201,9 +194,10 @@ fn preview_bends(
         }
     }
     bends.sort_by(|a, b| a.0.total_cmp(&b.0));
-    // 起点处已生效的弯音：正放取音符起点之前最近的一条；倒放取音符终点之前
-    // 最近的一条（倒放从终点开始向下读源）。Loop 下若没有“之前”的事件，
-    // 取整圈最后一条，避免循环接缝处弯音突然归零。
+    // Bend in effect at the start: forward takes the nearest event before the note start;
+    // reverse the nearest before the note end (reverse reads the source from the end).
+    // Under Loop with no earlier event, take the last of the full lap so the bend does not
+    // drop to zero at the loop seam.
     let reference = if reversed {
         note.end_sec
     } else {
@@ -220,7 +214,7 @@ fn preview_bends(
             } if event_channel == channel => Some(semitones(value)),
             _ => None,
         })
-        // `next_back` 从尾部起跳；`last` 在 DoubleEndedIterator 上会扫完整条链。
+        // `next_back` jumps in from the tail; `last` would scan the whole chain.
         .next_back();
     let initial_bend = before.unwrap_or_else(|| {
         if cycle.is_some() {
@@ -256,7 +250,7 @@ fn gain_from_db(db: f32) -> f32 {
     }
 }
 
-/// 源域时间映射（与音频 clip 的 Loop/倒放/速率语义同构）。
+/// Source-domain time mapping (same Loop/reverse/rate semantics as audio clips).
 fn source_time(clip: &MidiPreviewClip, local_sec: f64) -> Option<f64> {
     let rate = clip.playback_rate.max(1e-6);
     if let Some(total) = clip
@@ -265,9 +259,9 @@ fn source_time(clip: &MidiPreviewClip, local_sec: f64) -> Option<f64> {
         .filter(|_| clip.loop_enabled)
     {
         let anchored = if clip.reversed {
-            // 与音频路径 / place_note_occurrence_in_loop 同约定：倒放锚点先
-            // clamp 到内容总时长，再做 floor_mod；否则超界 source_end 会让
-            // 试听与时间轴音符块错开一个固定相位。
+            // Same convention as the audio path / place_note_occurrence_in_loop: clamp the
+            // reverse anchor to the content length before floor_mod, or an out-of-range
+            // source_end shifts audition vs. timeline note blocks by a fixed phase.
             clip.source_end_sec.min(total) - local_sec * rate
         } else {
             clip.source_start_sec + local_sec * rate
@@ -286,32 +280,22 @@ fn source_time(clip: &MidiPreviewClip, local_sec: f64) -> Option<f64> {
     })
 }
 
-/// 一条音符在某一帧的年龄，**两个域各一份**。
-///
-/// 【为什么必须分开】`clip.playback_rate` 是「源时间 → 工程时间」的映射：
-/// rate = 2 表示源域 2 秒的内容在工程域 1 秒内播完。
-///
-/// - 振荡器相位与 ADSR 是**真实听到的时间**，只能用 `play_age`；
-/// - 弯音事件的 offset 存在源域（`MidiExpressionEvent::time_sec`），
-///   查表只能用 `source_age`。
-///
-/// 旧实现只有一个「源域年龄」，并且把它直接乘进了相位：rate = 2 时相位每
-/// 真实秒前进 2 秒 ⇒ 频率翻倍（听上去高八度），rate = 0.5 时低八度。用户拉伸
-/// 片段本意是改时间映射，却被顺手变了调 —— 这正是本轮要修的。
+/// A note's age at one frame, kept separately for the source and the real-time domain.
+/// Phase/ADSR use `play_age`; the bend lookup uses `source_age` (see docs page).
 #[derive(Debug, Clone, Copy)]
 struct NoteAge {
-    /// 源域年龄：用于查弯音事件（bends 的 offset 是源域秒）。
+    /// Source-domain age, for the bend lookup (bend offsets are source seconds).
     source_age: f64,
-    /// 真实播放年龄：用于相位与 ADSR。
+    /// Real playback age, for phase and ADSR.
     play_age: f64,
-    /// 真实播放时长：用于 release 与年龄夹取。
+    /// Real playback duration, for release and age clamping.
     play_length: f64,
 }
 
-/// 当前源位置落在这条音符内部的“播放年龄”；不在音符内返回 None。
+/// Play age when the current source position lies inside this note; `None` otherwise.
 ///
-/// Loop 使用圆周距离而不是简单的区间包含：一个横跨回绕边界的音符
-/// （例如 9..11 秒、周期 10 秒）在下一圈开头仍应继续响，而不是被边界截断。
+/// Loop uses circular distance, not plain interval containment: a note crossing the wrap
+/// boundary (e.g. 9..11 s with a 10 s period) keeps sounding at the start of the next lap.
 fn note_age(clip: &MidiPreviewClip, src_sec: f64, note: &PreviewNote) -> Option<NoteAge> {
     let len = note.end_sec - note.start_sec;
     if !(len > 1e-9) {
@@ -355,7 +339,7 @@ fn voice_sample(note: &PreviewNote, age: NoteAge, timbre: MidiPreviewTimbre) -> 
     let length = age.play_length.max(1e-6);
     let play_age = age.play_age.clamp(0.0, length);
     let remain = (length - play_age).max(0.0);
-    // ADSR：5ms attack、60ms decay -> 0.7、末 30ms release。全部由时间直接求值。
+    // ADSR: 5 ms attack, 60 ms decay to 0.7, last 30 ms release; all evaluated from time.
     let attack = (play_age / 0.005).min(1.0) as f32;
     let decay = if play_age < 0.065 {
         1.0 - 0.3 * ((play_age - 0.005).max(0.0) / 0.06) as f32
@@ -365,7 +349,7 @@ fn voice_sample(note: &PreviewNote, age: NoteAge, timbre: MidiPreviewTimbre) -> 
     let release = (remain / 0.03).min(1.0) as f32;
     let env = attack * decay * release;
     let velocity = (note.velocity as f32 / 127.0).max(0.02);
-    // 弯音表在**源域**：事件时间是源域秒，不能拿真实播放年龄去比。
+    // The bend table is in the source domain: compare with source age, not play age.
     let bend = note
         .bends
         .iter()
@@ -374,7 +358,7 @@ fn voice_sample(note: &PreviewNote, age: NoteAge, timbre: MidiPreviewTimbre) -> 
         .map(|(_, semitones)| *semitones)
         .unwrap_or(note.initial_bend);
     let freq = midi_freq(note.note + bend);
-    // 相位在**真实播放域**：拉伸只改时长，不改音高。
+    // Phase is in the real playback domain: stretching changes duration, not pitch.
     let phase = std::f64::consts::TAU * freq as f64 * play_age;
     let wave = match timbre {
         MidiPreviewTimbre::SoftSine => phase.sin() as f32,
@@ -387,7 +371,7 @@ fn voice_sample(note: &PreviewNote, age: NoteAge, timbre: MidiPreviewTimbre) -> 
     (wave * env * velocity * 0.25).clamp(-1.0, 1.0)
 }
 
-/// Clip 有效淡变在局部秒处的增益。
+/// Effective clip fade gain at a local second.
 fn clip_fade_gain(clip: &MidiPreviewClip, local_sec: f64, sample_rate: u32) -> f32 {
     let mut gain = 1.0f32;
     let frame = 1.0 / sample_rate.max(1) as f64;
@@ -411,7 +395,7 @@ fn clip_fade_gain(clip: &MidiPreviewClip, local_sec: f64, sample_rate: u32) -> f
     gain
 }
 
-/// 单帧的试听样本（所有 Clip 共用，避免 interleaved/planar 两条路径各写一份）。
+/// One frame of audition samples (shared by all clips, for both interleaved/planar paths).
 fn frame_sample(clip: &MidiPreviewClip, local_sec: f64, sample_rate: u32) -> f32 {
     let fade_gain = clip_fade_gain(clip, local_sec, sample_rate);
     if fade_gain <= 0.0 {
@@ -434,7 +418,7 @@ fn frame_sample(clip: &MidiPreviewClip, local_sec: f64, sample_rate: u32) -> f32
     sample * fade_gain
 }
 
-/// 把一个立体声 interleaved 块叠加试听。pos0/pos1 是工程帧。
+/// Mixes the audition into a stereo interleaved block. pos0/pos1 are project frames.
 pub fn mix_into_interleaved(
     scratch: &mut [f32],
     schedule: &MidiPreviewSchedule,
@@ -477,7 +461,7 @@ pub fn mix_into_interleaved(
     }
 }
 
-/// 插件输出面：直接写前两个声道平面。planes 可为单声道。
+/// Plugin output surface: writes the first two channel planes directly; planes may be mono.
 pub fn mix_into_planar(
     planes: [*mut f32; 2],
     frames: usize,
@@ -513,7 +497,7 @@ pub fn mix_into_planar(
                 continue;
             }
             for plane in planes.iter().filter(|plane| !plane.is_null()) {
-                // SAFETY: 调用方保证每个非空平面至少可写 frames 帧。
+                // SAFETY: the caller guarantees each non-null plane is writable for `frames`.
                 unsafe {
                     *plane.add(out) += sample * gain;
                 }
@@ -522,7 +506,7 @@ pub fn mix_into_planar(
     }
 }
 
-/// 从单个 MIDI Take 构建一条独立试听轨（预览编辑器/测试用）。
+/// Builds a standalone audition track from one MIDI Take (preview editor / tests).
 pub fn clip_from_take(
     clip_id: String,
     start_sec: f64,
@@ -546,11 +530,11 @@ pub fn clip_from_take(
         notes: data
             .notes
             .iter()
-            // 与时间线试听同一套通道掩码：编辑器里听到的与播放时听到的必须是同一批音符。
+            // Same channel mask as timeline audition: editor and playback must play the same notes.
             .filter(|note| !note.muted && data.preview.channel_enabled(note.channel))
             .map(|note| {
-                // 【与时间线试听同一套弯音语义】只读模式/测试会走这个入口；如果这里
-                // 丢掉 expression，同一份数据在编辑器试听与时间线试听里会差一条弯音。
+                // Same bend semantics as timeline audition: read-only mode/tests use this entry,
+                // so dropping expression here would make editor audition lack the bend.
                 let (bends, initial_bend) = preview_bends(data, note, false, Some(content_length));
                 PreviewNote {
                     start_sec: note.start_sec,

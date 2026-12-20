@@ -1,4 +1,5 @@
-//! 参数块分割 / 伸缩的回归测试：Loop 回绕、周期边界、倒放、跨 Clip、基块衬底。
+//! Regression tests for param-block split / resize: loop wrap, period boundaries, reverse,
+//! cross-clip, and base-block underlay.
 use hifishifter_kernel::param_blocks::compose_param_block_view;
 use hifishifter_kernel::param_blocks::editing::{
     create_block_with_id, delete_blocks, resize_block, restore_game_blocks, split_block,

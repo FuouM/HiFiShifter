@@ -1,6 +1,6 @@
 use super::*;
 
-/// 交错 PCM：帧 i 的样本值为 [i as f32, i as f32 + 0.5]。
+/// Interleaved PCM: frame i has sample values [i as f32, i as f32 + 0.5].
 fn make_pcm(frames: usize, channels: usize) -> Vec<f32> {
     let mut pcm = Vec::with_capacity(frames * channels);
     for f in 0..frames {
@@ -13,7 +13,7 @@ fn make_pcm(frames: usize, channels: usize) -> Vec<f32> {
 
 #[test]
 fn loop_tiled_forward_wraps_over_whole_file() {
-    // 5 帧立体声媒体，锚点 3：期望序列 3,4,0,1,2,3,4,0
+    // 5-frame stereo media, anchor 3: expected sequence 3,4,0,1,2,3,4,0
     let channels = 2;
     let pcm = make_pcm(5, channels);
     let out = build_loop_tiled_segment(&pcm, channels, 3, false, 8);
@@ -27,7 +27,7 @@ fn loop_tiled_forward_wraps_over_whole_file() {
 
 #[test]
 fn loop_tiled_reverse_descends_and_wraps() {
-    // 锚点 exclusive=4（即从帧 3 开始向下）：3,2,1,0,4,3,2
+    // Anchor exclusive=4 (i.e. downward from frame 3): 3,2,1,0,4,3,2
     let pcm = make_pcm(5, 1);
     let out = build_loop_tiled_segment(&pcm, 1, 4, true, 7);
     let expected = [3.0f32, 2.0, 1.0, 0.0, 4.0, 3.0, 2.0];
@@ -36,7 +36,7 @@ fn loop_tiled_reverse_descends_and_wraps() {
 
 #[test]
 fn loop_tiled_negative_forward_anchor_wraps_to_tail() {
-    // 负锚点 -2 对 5 帧媒体 → floor_mod(-2,5)=3：序列 3,4,0,1,2
+    // Negative anchor -2 on 5-frame media -> floor_mod(-2,5)=3: sequence 3,4,0,1,2
     let pcm = make_pcm(5, 1);
     let out = build_loop_tiled_segment(&pcm, 1, -2, false, 5);
     let expected = [3.0f32, 4.0, 0.0, 1.0, 2.0];
@@ -45,7 +45,7 @@ fn loop_tiled_negative_forward_anchor_wraps_to_tail() {
 
 #[test]
 fn loop_tiled_matches_per_frame_floor_mod_reference() {
-    // 与逐帧 floor_mod 参考实现对拍（多周期 + 大锚点偏移）
+    // Compare against the per-frame floor_mod reference (many periods + large anchor offsets)
     let total = 37i64;
     let pcm = make_pcm(total as usize, 2);
     for &anchor in &[-50i64, 0, 1, 19, 36, 1000] {
@@ -72,18 +72,19 @@ fn loop_tiled_handles_empty_and_degenerate_inputs() {
     assert!(build_loop_tiled_segment(&[], 2, 0, false, 10).is_empty());
     let pcm = make_pcm(4, 2);
     assert_eq!(build_loop_tiled_segment(&pcm, 2, 0, false, 0).len(), 0);
-    // 单帧媒体也能循环铺满
+    // Single-frame media also tiles fully
     let one = vec![0.5f32, 0.25f32];
     let out = build_loop_tiled_segment(&one, 2, 1234567, false, 3);
     assert_eq!(out, vec![0.5, 0.25, 0.5, 0.25, 0.5, 0.25]);
 }
 
-// ── 淡出尾部 Click 回归（拉伸 × 内容耗尽）────────────────────────
-// 用户在“拉伸到 50%~30%”的 clip 上复现的末尾 Click 有两个叠加根源：
-// 1) e<1（先慢后快）曲线在末帧留下 (1/N)^e 级增益阶跃 —— 端点锁定 +
-//    着陆窗消除；
-// 2) 深拉伸 clip 被拉长到超出源窗口，内容在淡出区内/前耗尽 → 增益
-//    还很大时硬切静音 —— 淡出起点收缩到内容末端 + 末帧保持衰减消除。
+// -- fade-out tail click regression (stretch x content exhaustion) --
+// The tail click seen on clips stretched to 50%-30% has two stacked causes:
+// 1) an e<1 (slow then fast) curve leaves a (1/N)^e gain step on the last frame, removed by
+//    endpoint locking + a landing window;
+// 2) a deeply stretched clip outgrows the source window and runs out of content in/before the
+//    fade zone, hard-cutting to silence at high gain, removed by shrinking the fade start to
+//    the content end + holding the decay on the last frame.
 #[test]
 fn fade_out_tail_is_click_free_for_stretched_and_exhausted_clips() {
     use crate::state::TimelineState;
@@ -112,15 +113,15 @@ fn fade_out_tail_is_click_free_for_stretched_and_exhausted_clips() {
         w.finalize().unwrap();
     }
 
-    // (rate, len_sec)：len 跨越"内容恰好用尽"（窗口/rate）与"超出内容"
-    // （耗尽点落进淡出区/淡出区前）两种情况。
+    // (rate, len_sec): len spans "content exactly exhausted" (window/rate) and "beyond content"
+    // (exhaustion inside / before the fade zone).
     let scenarios: &[(f64, f64)] = &[
-        (1.0, 1.001), // 内容充足
-        (0.5, 2.001), // 内容恰好用尽
-        (0.5, 2.25),  // 耗尽点落进淡出区
-        (0.5, 2.60),  // 耗尽点在淡出区之前
-        (0.3, 3.60),  // 深拉伸 + 耗尽点落进淡出区
-        (0.3, 4.20),  // 深拉伸 + 耗尽点在淡出区之前
+        (1.0, 1.001), // enough content
+        (0.5, 2.001), // content exactly exhausted
+        (0.5, 2.25),  // exhaustion inside the fade zone
+        (0.5, 2.60),  // exhaustion before the fade zone
+        (0.3, 3.60),  // deep stretch + exhaustion inside the fade zone
+        (0.3, 4.20),  // deep stretch + exhaustion before the fade zone
     ];
     for &(rate, len_sec) in scenarios {
         for (fade_sec, shape, dir) in [(0.2f64, 1.0f64, 1.0f64), (0.2, 1.0, 0.0), (0.2, 0.0, 0.0)] {
@@ -164,9 +165,9 @@ fn fade_out_tail_is_click_free_for_stretched_and_exhausted_clips() {
             let ch = ch as usize;
             let frames = mix.len() / ch;
             let tail_start = frames.saturating_sub((fade_sec * 3.0 * r as f64).round() as usize);
-            // 逐帧（双声道）样本差：正弦基线 ≈0.8×2π×440/48000≈0.046，
-            // 任何硬切（淡出末端残留阶跃 / 内容耗尽断崖）≥0.5 —— 阈值
-            // 0.15 留足余量；0.5ms 峰值块对 440Hz 有采样窗口振荡，不用。
+            // Per-frame (stereo) sample difference: sine baseline ~ 0.8*2pi*440/48000 ~ 0.046, any
+            // hard cut (residual fade-end step / content cliff) >= 0.5, so threshold 0.15 leaves
+            // margin; a 0.5 ms peak block oscillates with the sample window at 440 Hz, unused.
             let mut max_frame_step = 0.0f32;
             for i in (tail_start + 1)..frames {
                 for c in 0..ch {
@@ -185,12 +186,13 @@ fn fade_out_tail_is_click_free_for_stretched_and_exhausted_clips() {
             log::warn!(
                     "[fade-tail] rate={rate} len={len_sec}s fade={fade_sec}s shape={shape} dir={dir} -> max_frame_step={max_frame_step} last_ms_peak={last_ms_peak}"
                 );
-            // 无单帧硬切：任何帧间样本差必须远低于源幅值。
+            // No single-frame hard cut: any inter-frame sample difference must be far below the
+            // source amplitude.
             assert!(
                     max_frame_step < 0.15,
                     "fade-out tail has a hard click rate={rate} len={len_sec}s shape={shape} dir={dir}: {max_frame_step}"
                 );
-            // 末尾必须真正落到静音（端点锁定：最后一帧增益精确 0）。
+            // The tail must really reach silence (endpoint locking: last-frame gain exactly 0).
             assert!(
                     last_ms_peak < 0.02,
                     "fade-out tail does not reach silence rate={rate} len={len_sec}s shape={shape} dir={dir}: {last_ms_peak}"

@@ -1,42 +1,27 @@
-//! 「另存为 / 打开」对话框的**类型过滤词表** —— 全仓唯一一处定义。
+//! The type-filter vocabulary of the save-as / open dialogs: the single definition in the repo.
 //!
-//! 【为什么下沉到内核】同一件事有四个实现：插件在 Windows 走 IFileSaveDialog、
-//! Linux 走 GtkFileChooserNative、macOS 走 NSSavePanel，独立 App 走 rfd。
-//! 此前每一处各自写字符串，于是实测出现三种互不相干的形态：
-//!
-//!   * Windows 的**另存为**根本没有调用 SetFileTypes —— 下拉框只剩「所有文件」，
-//!     用户可以把 .zip 诊断包写成 .txt（同一个文件的**打开**对话框反而是对的）；
-//!   * GTK 把过滤器的**名字**写成了 "*.mid"，下拉框显示的是通配符而不是类型名；
-//!   * App 的附件另存为零过滤器，可以存成任意扩展名。
-//!
-//! 把这些名字与扩展名收进一张表之后，四个实现只回答一件事：「怎么把这张表交给
-//! 系统」。新增一种导出就不再需要同时记住四套 API 的细节。
-//!
-//! 【为什么不放在插件 crate】独立 App 也要用它，而 App 不依赖插件 —— 放插件里就
-//! 只能让 App 再抄一份，那正是本模块要消灭的东西。
+//! Design notes: docs/backend/hifishifter-kernel/file_types.md
 
 use std::sync::LazyLock;
 
-/// 一次对话框该带上的类型过滤。
-///
-/// 【为什么是 String/Vec 而不是 &'static str】附件另存为的扩展名来自**资产本身**
-/// （用户贴进记事本的文件），编译期不存在；而固定的那几种又必须是静态可取的。
-/// 两者共用一个类型，调用点才能只面对一种形状。
+/// Type filter one dialog should carry. String/Vec rather than `&'static str` because the
+/// attachment save-as extension comes from the asset itself (a file the user pasted into the
+/// notebook), which does not exist at compile time while the fixed kinds must be statically
+/// available; one type for both lets call sites face a single shape.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileType {
-    /// 人类可读的类型名，进下拉框。
+    /// Human-readable type name for the dropdown.
     name: String,
-    /// 无点的扩展名（全小写），第一个是默认扩展名。
+    /// Dot-free lowercase extensions; the first is the default extension.
     extensions: Vec<String>,
 }
 
 impl FileType {
-    /// 构造并**归一化**：去掉前导点、统一小写、丢空项、按首次出现去重。
-    ///
-    /// 【为什么归一化放在构造里】扩展名会同时出现在三个地方（COM 的模式串、
-    /// GTK 的 pattern、macOS 的 allowedFileTypes）。任何一处拿到 "MID" 或 ".mid"
-    /// 都会让过滤器悄悄失效，而三种平台的失效表现各不相同 —— 与其在三处各写一遍
-    /// 防御，不如让构造出来的值本身就只有一个形态。
+    /// Builds and **normalizes**: strips the leading dot, lowercases, drops empty items,
+    /// deduplicates by first occurrence. Normalizing in construction because the extension
+    /// appears in three places (COM pattern string, GTK pattern, macOS allowedFileTypes); an
+    /// "MID" or ".mid" in any of them silently disables the filter, differently per platform, so
+    /// the built value should have just one form instead of three defenses.
     pub fn new<I, S>(name: impl Into<String>, extensions: I) -> Self
     where
         I: IntoIterator<Item = S>,
@@ -60,10 +45,9 @@ impl FileType {
         }
     }
 
-    /// 按**资产自身的扩展名**构造（附件另存为）。
-    ///
-    /// 名字由扩展名派生（"PNG File"）而不是写死一个「文件」—— 下拉框里出现
-    /// 「PNG File」才是用户能判断的那一句。
+    /// Builds from the **asset's own extension** (attachment save-as). The name derives from the
+    /// extension ("PNG File") instead of a fixed "file": "PNG File" in the dropdown is the one
+    /// phrase the user can judge.
     pub fn asset(extension: &str) -> Self {
         let normalized = extension
             .trim()
@@ -77,27 +61,27 @@ impl FileType {
         Self::new(name, [normalized])
     }
 
-    /// 下拉框里显示的类型名。
     pub fn name(&self) -> &str {
         &self.name
     }
 
-    /// 全部扩展名（无点、全小写，第一个是默认扩展名）。
+    /// All extensions (dot-free, lowercase; the first is the default extension).
     pub fn extensions(&self) -> &[String] {
         &self.extensions
     }
 
-    /// rfd 的 add_filter 要的是 &[&str]。
+    /// rfd add_filter wants &[&str].
     pub fn extension_refs(&self) -> Vec<&str> {
         self.extensions.iter().map(String::as_str).collect()
     }
 
-    /// 默认扩展名（不带点）。空表时返回空串 —— 调用点据此跳过 SetDefaultExtension。
+    /// Default extension (no dot). Returns an empty string for an empty table; call sites skip
+    /// SetDefaultExtension on that.
     pub fn default_extension(&self) -> &str {
         self.extensions.first().map(String::as_str).unwrap_or("")
     }
 
-    /// COM 的 COMDLG_FILTERSPEC 要**一条**模式串：`*.mid;*.midi`。
+    /// COM's COMDLG_FILTERSPEC wants **one** pattern string: `*.mid;*.midi`.
     pub fn com_pattern(&self) -> String {
         self.extensions
             .iter()
@@ -106,7 +90,7 @@ impl FileType {
             .join(";")
     }
 
-    /// GTK 的 FileFilter 每个 pattern 单列一条（add_pattern 只接受一条模式）。
+    /// GTK's FileFilter takes one pattern per entry (add_pattern accepts a single pattern).
     pub fn patterns(&self) -> Vec<String> {
         self.extensions
             .iter()
@@ -114,42 +98,36 @@ impl FileType {
             .collect()
     }
 
-    /// 这份过滤是否真的能表达（至少一个扩展名、且有名字）。
-    ///
-    /// 【为什么需要】写一个空过滤器给系统，多数平台会**静默**退化成「所有文件」——
-    /// 那正是本次要修的症状。宁可让调用点显式判断，也不要它悄悄退化。
+    /// Whether this filter can really express anything (at least one extension, and a name).
+    /// Giving the system an empty filter makes most platforms silently degrade to "all files",
+    /// the symptom being fixed; better for call sites to check explicitly than degrade silently.
     pub fn is_usable(&self) -> bool {
         !self.extensions.is_empty() && !self.name.trim().is_empty()
     }
 }
 
-/// 诊断包（Help → 导出诊断信息）。
 pub static DIAGNOSTICS_ZIP: LazyLock<FileType> =
     LazyLock::new(|| FileType::new("Diagnostics Archive", ["zip"]));
 
-/// MIDI 文件（导入 / 导出）。
-///
-/// 【为什么要两个扩展名】App 侧一直认 mid + midi，插件侧只认 mid —— 同一个对话框
-/// 在两处行为不同，用户按 App 的习惯起的 .midi 文件在插件里选不到。
+/// MIDI file (import / export). Two extensions because the app always accepted mid + midi while
+/// the plugin accepted only mid: one dialog behaved differently, and a .midi file named by app
+/// habit could not be selected in the plugin.
 pub static MIDI: LazyLock<FileType> = LazyLock::new(|| FileType::new("MIDI File", ["mid", "midi"]));
 
-/// 纯数据导出（布局 / 主题 / 颤音预设）。
+/// Pure data export (layout / theme / vibrato presets).
 pub static HIFISHIFTER_JSON: LazyLock<FileType> =
     LazyLock::new(|| FileType::new("HiFiShifter Data", ["json"]));
 
-/// 记事本正文导出：Markdown。
 pub static NOTEBOOK_MARKDOWN: LazyLock<FileType> =
     LazyLock::new(|| FileType::new("Markdown Document", ["md"]));
 
-/// 记事本正文导出：HTML。
 pub static NOTEBOOK_HTML: LazyLock<FileType> =
     LazyLock::new(|| FileType::new("HTML Document", ["html"]));
 
-/// 记事本正文导出的类型表：按用户选的格式取一条。
-///
-/// 【为什么按扩展名而不是按格式枚举】前端只传 extension（导出对话框的选项就是
-/// 它）。按枚举再加一层映射会让「前端加了一个格式、后端没跟上」变成静默的
-/// 空过滤器；按扩展名至少会退化成 X File 这样的可读名字。
+/// Type table of notebook body export: one entry by the user's chosen format. It goes by
+/// extension rather than a format enum because the frontend sends only the extension; an enum
+/// mapping would turn "frontend added a format, backend did not follow" into a silent empty
+/// filter, while by extension it at least degrades to a readable name like "X File".
 pub fn notebook_document(extension: &str) -> FileType {
     let normalized = extension
         .trim()
@@ -162,42 +140,36 @@ pub fn notebook_document(extension: &str) -> FileType {
     }
 }
 
-/// 独立 App 的工程文件（另存为 / 打开）。
+/// The standalone app's project file (save as / open).
 pub static HIFISHIFTER_PROJECT: LazyLock<FileType> =
     LazyLock::new(|| FileType::new("HiFiShifter Project", ["hshp", "hsp"]));
 
-/// 工程备份。
 pub static HIFISHIFTER_PROJECT_BACKUP: LazyLock<FileType> =
     LazyLock::new(|| FileType::new("HiFiShifter Backup Project", ["hshp-bak", "hsp-bak"]));
 
-/// 纯 JSON 工程（旧格式 / 兼容导入）。
+/// Pure JSON project (legacy format / compatibility import).
 pub static JSON_PROJECT: LazyLock<FileType> =
     LazyLock::new(|| FileType::new("JSON Project", ["json"]));
 
-/// REAPER 工程（导入）。
 pub static REAPER_PROJECT: LazyLock<FileType> =
     LazyLock::new(|| FileType::new("Reaper Project", ["rpp"]));
 
-/// REAPER 工程备份（导入）。
 pub static REAPER_PROJECT_BACKUP: LazyLock<FileType> =
     LazyLock::new(|| FileType::new("Reaper Backup Project", ["rpp-bak"]));
 
-/// VocalShifter 工程（导入）。
 pub static VOCALSHIFTER_PROJECT: LazyLock<FileType> =
     LazyLock::new(|| FileType::new("VocalShifter Project", ["vshp", "vsp"]));
 
-/// 立体声 WAV（导出）。
 pub static WAV_AUDIO: LazyLock<FileType> = LazyLock::new(|| FileType::new("WAV", ["wav"]));
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// 表里每一条都必须自洽：名字非空、扩展名无点且全小写、没有重复。
-    ///
-    /// 【为什么钉死】这张表是四个平台的**唯一**输入。一条写坏的条目在 Windows 上
-    /// 表现为空下拉框、在 macOS 上表现为「类型不匹配」、在 Linux 上表现为选不到文件 ——
-    /// 三种症状都离「扩展名多了一个点」很远。
+    /// Every table entry must be self-consistent: non-empty name, dot-free lowercase extensions,
+    /// no duplicates. The table is the single input of all four platforms; a badly written entry
+    /// shows up as an empty dropdown on Windows, "type mismatch" on macOS and unselectable files on
+    /// Linux, symptoms far from "one extra dot in an extension".
     #[test]
     fn every_vocabulary_entry_is_self_consistent() {
         let table: [(&str, &LazyLock<FileType>); 10] = [
@@ -240,7 +212,8 @@ mod tests {
         }
     }
 
-    /// 构造即归一化：前导点、大小写、空项与重复项都必须被吃掉。
+    /// Construction normalizes: leading dots, case, empty items and duplicates must all be
+    /// absorbed.
     #[test]
     fn construction_normalizes_extensions() {
         let file_type = FileType::new("Thing", [".MID", "midi", " ", ".mid"]);
@@ -248,7 +221,8 @@ mod tests {
         assert_eq!(file_type.name(), "Thing");
     }
 
-    /// COM 的模式串是一条分号串，GTK 的 pattern 是一组独立串 —— 两者必须同源。
+    /// COM's pattern is one semicolon string and GTK's patterns are independent strings; both
+    /// must come from the same source.
     #[test]
     fn the_two_pattern_shapes_agree_with_the_extension_list() {
         assert_eq!(MIDI.com_pattern(), "*.mid;*.midi");
@@ -257,7 +231,7 @@ mod tests {
         assert_eq!(MIDI.default_extension(), "mid");
     }
 
-    /// 附件另存为按资产扩展名构造，名字要能读。
+    /// Attachment save-as builds from the asset extension; the name must be readable.
     #[test]
     fn asset_filters_derive_a_readable_name() {
         let file_type = FileType::asset(".PNG");
@@ -265,7 +239,8 @@ mod tests {
         assert_eq!(file_type.extensions(), ["png"]);
     }
 
-    /// 记事本两种格式各有自己的类型名，未知扩展名退化成资产名而不是空过滤器。
+    /// Each notebook format has its own type name; an unknown extension degrades to the asset
+    /// name rather than an empty filter.
     #[test]
     fn notebook_documents_map_by_extension() {
         assert_eq!(notebook_document("md").name(), "Markdown Document");

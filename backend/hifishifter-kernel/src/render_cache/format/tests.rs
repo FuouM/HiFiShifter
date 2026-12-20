@@ -6,7 +6,7 @@ fn sample_payload(frames: u32) -> Vec<f32> {
         .collect()
 }
 
-/// 生产路径口径的读取（带管线指纹与校验和；内存内自洽数据不限长）。
+/// Production-style read (pipeline fingerprint and checksum; no length cap for in-memory data).
 fn read<R: Read>(reader: &mut R, hash: u64, sample_rate: u32) -> io::Result<LoadedEntry> {
     read_entry(
         reader,
@@ -18,7 +18,7 @@ fn read<R: Read>(reader: &mut R, hash: u64, sample_rate: u32) -> io::Result<Load
     )
 }
 
-/// 关闭 payload 校验的读取（验证"关校验仍执行长度自检"）。
+/// Read with payload verification off (the length self-check must still run).
 fn read_without_checksum<R: Read>(
     reader: &mut R,
     hash: u64,
@@ -102,7 +102,7 @@ fn truncated_payload_is_rejected() {
     )
     .expect("write");
 
-    // 截断尾部 → 读取必须失败（长度自检或校验和任一先触发）。
+    // Truncated tail: read must fail (length self-check or checksum, whichever fires first).
     buf.truncate(buf.len() - 16);
     let mut cursor = std::io::Cursor::new(&buf);
     assert!(read(&mut cursor, 9, 48_000).is_err());
@@ -129,7 +129,7 @@ fn corrupted_payload_fails_checksum() {
 
     let mut cursor = std::io::Cursor::new(&buf);
     assert!(read(&mut cursor, 11, 48_000).is_err());
-    // 关闭校验和时不校验内容（长度仍自检）——仅用于极端性能取舍。
+    // With the checksum off the content is not verified (length still is); perf trade-off only.
     let mut cursor = std::io::Cursor::new(&buf);
     assert!(read_without_checksum(&mut cursor, 11, 48_000).is_ok());
 }
@@ -159,7 +159,7 @@ fn mismatched_param_hash_or_sample_rate_is_rejected() {
 
 #[test]
 fn pipeline_version_mismatch_is_rejected() {
-    // 管线指纹不匹配 = 旧实现产物：即使键哈希碰巧一致也必须判废。
+    // Pipeline fingerprint mismatch = old implementation output: reject even if key hashes match.
     let primary = sample_payload(8);
     let mut buf: Vec<u8> = Vec::new();
     write_entry(

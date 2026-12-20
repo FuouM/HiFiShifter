@@ -1,10 +1,6 @@
-//! 选区 ↔ 系统剪贴板的 SMF 往返。
+//! Selection ↔ system clipboard SMF round trip.
 //!
-//! 只做两件纯事：把选区编码成 Standard MIDI File 字节、把字节解析回
-//! `MidiTakeData`。剪贴板读写由 `hifishifter_clipboard` 负责，命令层只做搬运。
-//!
-//! 【为什么时间要归零】粘贴的锚点由用户决定；若把原始绝对时间带进 SMF，
-//! 在别的工程/别的片段里粘出来会落在很远的未来。选区复制必须相对起点。
+//! Design notes: docs/backend/hifishifter-kernel/midi_clipboard.md
 
 use std::collections::BTreeSet;
 
@@ -14,7 +10,7 @@ use crate::midi_take::{
     MidiExpressionEvent, MidiPreviewSettings, MidiTakeData, PitchSourceState, PitchSourceTarget,
 };
 
-/// 把选中的音符（与区间内的控制器事件）编码成 SMF 字节。
+/// Encodes the selected notes (and controller events in range) into SMF bytes.
 pub fn selection_to_smf(
     data: &MidiTakeData,
     indices: &[usize],
@@ -82,7 +78,7 @@ pub fn selection_to_smf(
     )
 }
 
-/// 把剪贴板里的 SMF 字节解析成一条可粘贴的 take 数据。
+/// Parses SMF bytes from the clipboard into pasteable take data.
 pub fn parse_smf_to_take(bytes: &[u8], fallback_bpm: f64) -> Result<MidiTakeData, String> {
     let parsed = parse_midi_bytes(bytes, Some(fallback_bpm))?;
     let mut notes = Vec::new();
@@ -170,7 +166,7 @@ mod tests {
         let bytes = selection_to_smf(&data, &[0, 1], 120.0).expect("encode");
         let parsed = parse_smf_to_take(&bytes, 120.0).expect("decode");
         assert_eq!(parsed.notes.len(), 2);
-        // 时间归零：第一枚从 0 开始。
+        // Zero the time: the first note starts at 0.
         assert!(parsed.notes[0].start_sec.abs() < 1e-6);
         assert!((parsed.notes[1].start_sec - 1.0).abs() < 0.02);
     }

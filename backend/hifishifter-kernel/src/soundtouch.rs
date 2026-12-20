@@ -1,7 +1,6 @@
-//! SoundTouch DLL FFI 封装
+//! SoundTouch DLL FFI wrapper (`SoundTouchDLL_x64.dll`), loaded at run time.
 //!
-//! 基于 SoundTouch Windows DLL (`SoundTouchDLL_x64.dll`) 的音频时间拉伸模块。
-//! 仅处理“保音高的时间拉伸”，因此固定使用：
+//! Only pitch-preserving time stretching is handled, so it always uses:
 //! - `rate = 1.0`
 //! - `pitch = 1.0`
 //! - `tempo = 1.0 / time_ratio`
@@ -15,24 +14,9 @@ use libloading::Library;
 
 type Handle = *mut c_void;
 
-// ── 运行期加载，不再是 `#[link]` 链接期依赖 ─────────────────────────────────
-//
-// 【为什么必须改】`#[link(name = "SoundTouchDLL")]` 会在宿主 LoadLibrary 的那一刻就
-// 要求解析这个 DLL，而 Windows 只按**宿主目录**搜索（不是插件模块目录）。VST3 靠
-// loader shim 的 LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR + 同目录拷贝解决，独立 App 把 DLL
-// 放在 exe 旁边；CLAP 是公共目录里的单文件模块，不能往那儿塞同名 DLL。于是历史上
-// 只能给 CLAP 整个关掉 `hifishifter-plugin` 的默认 features —— 连带把 `onnx` 也关掉，
-// `fcpe_onnx` 退化成 stub：捕获后音高分析只产出电平、F0 恒为空，原线不出现、渲染门禁
-// pending 60 s 后超时。三个格式编出三份不同代码，正是"唯一性"被破坏的根源。
-//
-// 【统一后的事实】所有格式编译**同一份**模块、同一份降级逻辑；差异只剩"DLL 在不在"
-// 这个部署事实：在就加载、不在就 `is_available() = false`，`time_stretch` 已有的
-// Signalsmith / 线性降级照常兜住（默认算法本来就是 Signalsmith，静态链接、恒可用）。
-//
-// 【为什么只接受绝对路径】裸文件名会走 OS 默认搜索顺序（CWD 与 PATH 排在 System32
-// 之前），用户从下载目录打开工程时同目录同名 DLL 会被抢先加载（CWE-426/427，与
-// gpu_info.rs 的 NVML 同一条纪律）。候选只来自显式环境变量，或本模块自身所在目录
-// 下的各**打包布局**（见 PACK_LAYOUT_DIRS：NSIS / AppImage / .app / 单文件 CLAP）。
+// Loaded at run time, not through a link-time `#[link]`. Candidates are absolute paths only (see
+// PACK_LAYOUT_DIRS); a bare file name would use the OS search order (CWE-426/427). Rationale:
+// docs/backend/hifishifter-kernel/soundtouch.md
 type FnCreate = unsafe extern "C" fn() -> Handle;
 type FnVoidHandle = unsafe extern "C" fn(Handle);
 type FnGetVersion = unsafe extern "C" fn() -> *const c_char;
@@ -44,7 +28,8 @@ type FnNumSamples = unsafe extern "C" fn(Handle) -> c_uint;
 type FnReceiveSamples = unsafe extern "C" fn(Handle, *mut f32, c_uint) -> c_uint;
 
 struct Api {
-    // 必须常驻：下面所有函数指针都指向这块映射，Library 一旦 drop 全部悬空。
+    // Must stay resident: all function pointers below point into this mapping and dangle once the
+    // Library is dropped.
     _library: Library,
     create: FnCreate,
     destroy: FnVoidHandle,
@@ -61,7 +46,7 @@ struct Api {
     receive_samples: FnReceiveSamples,
 }
 
-// Library 是 Send + Sync，函数指针是 Copy，因此 Api 可安全放进进程级静态。
+// Library is Send + Sync and function pointers are Copy, so Api is safe in a process-wide static.
 static API: OnceLock<Option<Api>> = OnceLock::new();
 
 fn api() -> Option<&'static Api> {
@@ -80,30 +65,27 @@ macro_rules! sym {
     };
 }
 
-/// 每种**打包布局**里这份动态库所在的位置（相对二进制所在目录）。
-///
-/// 运行期按名 dlopen 会先走 OS 搜索顺序（CWD / PATH 优先于系统目录 ——
-/// CWE-426/427），所以绝对路径候选必须覆盖全部部署形态；rpath 在这里帮不上忙
-/// （AppImage 的 linuxdeploy 会用 patchelf 整段替换 RUNPATH，macOS 的 .app 也不
-/// 依赖它）。缺一项的表现不是崩溃而是 `is_available() = false` 的静音降级，
-/// 用户只会觉得"变调质感变了"。
+/// Location of the library in each packaging layout (relative to the binary's directory). The
+/// absolute-path candidates must cover every deployment shape; a missing one silently degrades
+/// to `is_available() = false`. See the design notes page.
 const PACK_LAYOUT_DIRS: &[&str] = &[
-    // 与二进制同级：Windows NSIS / 便携包（build.rs Step 4 也拷到 target/<profile>/），
-    // 以及 Linux AppImage（build.yml 把库复制到 usr/bin/）。
+    // Next to the binary: Windows NSIS / portable (build.rs step 4 also copies it to
+    // target/<profile>/) and Linux AppImage (usr/bin/).
     ".",
-    // 单文件 CLAP 的私有资源目录：将来若要随插件分发这份 DLL 放这里，
-    // 不往公共 CLAP 根里塞通用名（会和其它插件的同名 DLL 冲突）。
+    // Private resource directory of a single-file CLAP: no generic names in the shared CLAP root
+    // (they would collide with other plugins' DLLs).
     "HiFiShifter-resources",
-    // Linux AppImage 的 REQUIRED_FILES 布局：usr/bin/../lib/HiFiShifter/。
+    // Linux AppImage REQUIRED_FILES layout: usr/bin/../lib/HiFiShifter/.
     "../lib/HiFiShifter",
-    // macOS .app：tauri bundle.macOS.frameworks / bundle.macOS.files /
-    // stage_ort_macos_dylibs 的暂存区，三者都挂在 Contents 下。
+    // macOS .app: staging of tauri bundle.macOS.frameworks / bundle.macOS.files /
+    // stage_ort_macos_dylibs, all under Contents.
     "../Frameworks",
     "../Resources",
     "../Resources/macos",
 ];
 
-/// 二进制（或承载本代码的模块）所在目录下的每个打包布局候选的绝对路径。
+/// Absolute path of each packaging-layout candidate under the binary's (or hosting module's)
+/// directory.
 fn pack_layout_candidates(module_dir: &Path, name: &str) -> Vec<PathBuf> {
     PACK_LAYOUT_DIRS
         .iter()
@@ -111,12 +93,9 @@ fn pack_layout_candidates(module_dir: &Path, name: &str) -> Vec<PathBuf> {
         .collect()
 }
 
-/// Windows 安装器版：插件资源**不**在公共 CLAP 目录里，而在全机共享目录
-/// （`%PROGRAMDATA%\HiFiShifter\plugin-resources`，与共享模型库同一个根）。
-///
-/// 【为什么单独一条】CLAP 目录只放 `.clap` 一个文件之后，模块旁边就没有
-/// `HiFiShifter-resources` 了；少了这条候选，安装版 CLAP 会静默降级到 Signalsmith
-/// —— 不报错、不崩溃，只是变调质感变了。
+/// Windows installer build: plugin resources live in the machine-wide shared directory (under
+/// the ProgramData root, the same root as the shared model library), not next to the `.clap`.
+/// Without this candidate an installed CLAP silently degrades to Signalsmith.
 #[cfg(target_os = "windows")]
 fn shared_plugin_resource_candidate_at(programdata: &Path, name: &str) -> PathBuf {
     programdata
@@ -127,9 +106,8 @@ fn shared_plugin_resource_candidate_at(programdata: &Path, name: &str) -> PathBu
 
 #[cfg(target_os = "windows")]
 fn shared_programdata_root() -> PathBuf {
-    // 与 app_paths::shared_data_dirs() 和 plugin_core::resource_root 同一套兜底：
-    // PROGRAMDATA 缺失时按 SystemDrive:\ProgramData，最后才是 C:\ProgramData。
-    // 这里漏一条候选的表现是安装版 CLAP 静默降级到 Signalsmith，不会报错。
+    // Same fallback chain as app_paths::shared_data_dirs() and plugin_core::resource_root:
+    // PROGRAMDATA, else the ProgramData directory on SystemDrive, last a fixed default.
     std::env::var_os("PROGRAMDATA")
         .map(PathBuf::from)
         .or_else(|| {
@@ -190,11 +168,9 @@ fn load_api() -> Option<Api> {
     })
 }
 
-/// 本模块所在 cdylib / 可执行文件的目录。
-///
-/// 【为什么用自身函数地址】`current_exe()` 在插件里返回的是**宿主**路径。取本模块内
-/// 一个函数的地址反查装载模块，是 VST3 / CLAP / App 三种形态都成立的唯一办法
-/// （与 `editor::resources::module_path` 同一条纪律）。
+/// Directory of the cdylib / executable that holds this module. It resolves the module from the
+/// address of a function in it, because `current_exe()` returns the host path inside a plugin
+/// (same as `editor::resources::module_path`).
 fn module_dir() -> Option<PathBuf> {
     #[cfg(target_os = "windows")]
     {
@@ -250,8 +226,8 @@ fn module_dir() -> Option<PathBuf> {
     }
 }
 
-/// 保持所有原调用点一字不改：wrapper 从 `api()` 取函数指针；DLL 不可用时返回安全
-/// 空值，调用方本来就检查 `handle.is_null()` / 返回码，最终落到已有的降级分支。
+/// Wrappers take function pointers from `api()`; when the DLL is unavailable they return safe
+/// empty values, and callers already check `handle.is_null()` / return codes and degrade.
 #[allow(non_snake_case)]
 mod ffi {
     use super::*;
@@ -358,12 +334,9 @@ pub fn normalize_output_len(mut output: Vec<f32>, channels: usize, out_frames: u
     output
 }
 
-/// DLL 是否真的已加载。
-///
-/// 【为什么不再是恒真】链接期依赖时代 `#[link]` 保证 DLL 一定在（不在进程根本起不来）；
-/// 改成运行期加载之后，"不可用"是一个**正常**的部署事实（单文件 CLAP 旁没有这份
-/// DLL）。必须如实回报，`time_stretch` 才能落到 Signalsmith 降级，而不是拿一个
-/// 空 handle 去跑 SoundTouch 再失败。
+/// Whether the DLL is really loaded. "Unavailable" is a normal deployment fact now; it must be
+/// reported truthfully so `time_stretch` falls back to Signalsmith instead of running SoundTouch
+/// with a null handle.
 pub fn is_available() -> bool {
     api().is_some()
 }
@@ -650,9 +623,9 @@ pub fn try_time_stretch_interleaved_realtime(
             break;
         }
     }
-    // hint == 0 时与离线入口同款回退：按时间比从输入帧数推算目标长度。
-    // （离线入口在 629 行有这条回退；现在所有调用方都保证 hint >= 2，
-    // 但两份入口的契约应当一致 —— 下一个调用方不该踩进"静默输出空"的坑。）
+    // hint == 0: same fallback as the offline entry (derive the target length from the input
+    // frames and the time ratio). All callers guarantee hint >= 2 today, but both entries keep one
+    // contract so a future caller cannot hit "silently empty output".
     let in_frames = input_interleaved.len() / channels.max(1);
     let target_frames = if out_frames_hint > 0 {
         out_frames_hint

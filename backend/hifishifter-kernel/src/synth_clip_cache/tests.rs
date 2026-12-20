@@ -5,13 +5,12 @@ use super::{
 };
 use crate::sync::MutexExt;
 
-// 运行时拉伸设置是**进程级全局**，而渲染键会把它混进哈希：算键的测试必须持读锁，
-// 改写该全局的测试持写锁（读锁之间不互斥，因此不影响并行度）。
-// 锁本身与完整理由见 `crate::render_key::test_locks` —— 该锁上提到那里，
-// 是为了让**其它模块**（如 `audio::mixdown` 的导出复用往返测试）也能遵守同一约定。
+// Runtime stretch settings are process-global and mixed into the render key: key tests hold
+// the read lock, tests that write the global hold the write lock. See
+// `crate::render_key::test_locks` for the lock and the full rationale.
 use crate::render_key::test_locks::{lock_stretch_global_read, lock_stretch_global_write};
 
-/// 测试夹具：持有全部"按值"输入，供各断言按字段变体构造哈希输入。
+/// Test fixture holding all by-value inputs, so assertions can build hash inputs per field variant.
 struct Fixture {
     pitch_edit: Vec<f32>,
     pitch_orig: Vec<f32>,
@@ -87,14 +86,14 @@ fn rendered_clip_hash_changes_when_formant_morph_changes() {
     assert_ne!(hash_a, fixture.hash());
 }
 
-/// 整 clip 级哈希同样要吃到 hold-last 末值：clip 窗口整段落在曲线末尾之后时
-/// （曲线是撤销残留 / 曲线挂在别的轨道段上），渲染仍按末值进行。此前切片为空，
-/// 改末值命中的是**磁盘缓存**里按旧末值渲染的条目 —— 重启后照样命中。
+/// The clip-level hash must also see the hold-last tail value: when the clip window lies wholly
+/// after the curve end, rendering still uses it (a slice-empty bug let a changed tail hit the
+/// disk cache).
 #[test]
 fn rendered_clip_hash_includes_the_held_last_value_when_the_window_lies_past_the_curve() {
     let _stretch = lock_stretch_global_read();
     let mut fixture = Fixture::new();
-    // 曲线按 frame_period_ms=5ms 采样：40 点 = 0.2s；窗口挪到 [2s, 3s)。
+    // Curve sampled at frame_period_ms=5 ms: 40 points = 0.2 s; window moved to [2 s, 3 s).
     fixture
         .extra_curves
         .insert("hifigan_tension".into(), vec![0.0; 40]);
@@ -121,8 +120,8 @@ fn rendered_clip_hash_includes_the_held_last_value_when_the_window_lies_past_the
 #[test]
 fn rendered_clip_hash_changes_when_reversed_changes() {
     let _stretch = lock_stretch_global_read();
-    // 反转（倒放）在同一源窗口下产生完全不同的 PCM：漏掉此维度会让
-    // "反转开关"直接命中旧渲染结果。
+    // Reverse playback yields completely different PCM for the same window; missing it would
+    // let the reverse switch hit an old render.
     let fixture = Fixture::new();
     let forward = fixture.hash();
     let mut input = fixture.input();
@@ -134,8 +133,8 @@ fn rendered_clip_hash_changes_when_reversed_changes() {
 #[test]
 fn rendered_clip_hash_changes_when_source_identity_changes() {
     let _stretch = lock_stretch_global_read();
-    // 源文件内容指纹 / 活跃 Take：持久化缓存必须能识别"同路径不同内容"、
-    // "同 Clip 换 Take"。
+    // Source fingerprint / active take: the persisted cache must tell "same path, different
+    // content" and "same clip, different take" apart.
     let fixture = Fixture::new();
     let base = fixture.hash();
 
@@ -155,24 +154,21 @@ fn rendered_clip_hash_changes_when_source_identity_changes() {
 #[test]
 fn rendered_clip_hash_changes_when_pitch_orig_changes() {
     let _stretch = lock_stretch_global_read();
-    // pitch_orig 是渲染输入的一部分（pitch_orig + pitch_edit 共同决定音高）。
-    // 重新分析 / 更换分析算法后 pitch_edit 可能不变，只哈希 pitch_edit 会
-    // 命中旧渲染结果。
+    // pitch_orig is part of the render input (with pitch_edit it decides pitch); re-analysis can
+    // leave pitch_edit unchanged, so hashing pitch_edit alone would hit old renders.
     let mut fixture = Fixture::new();
     let base = fixture.hash();
     fixture.pitch_orig[1] = 72.0;
     assert_ne!(base, fixture.hash());
 }
 
-/// 排除变体的语义：排除某项必须真的改变哈希，未排除的项必须不影响结果。
-///
-/// 这是归因诊断可信的前提 —— 如果"排除 pitch_orig"与全量哈希相同，那么
-/// 用排除法反推漂移字段就毫无意义。
+/// Exclusion semantics: excluding an item must really change the hash, and non-excluded items
+/// must not affect the result (precondition for trustworthy attribution diagnostics).
 #[test]
 fn exclusion_variants_isolate_their_own_input() {
     let _stretch = lock_stretch_global_read();
-    // 夹具默认不设"输入 pitch 曲线"与源身份，而它们正是诊断候选之一 ——
-    // 必须补上，否则"排除后哈希不变"只是因为该字段本就缺席，什么也没测到。
+    // The fixture leaves the input pitch curve and source identity unset, but they are diagnostic
+    // candidates: set them, or "hash unchanged after exclusion" would test nothing.
     let mut fixture = Fixture::new();
     fixture.input_pitch_curve = Some(vec![67.0, 68.0]);
     let mut input = fixture.input();
@@ -182,7 +178,7 @@ fn exclusion_variants_isolate_their_own_input() {
 
     let base = compute_rendered_clip_hash(&input);
 
-    // 每个候选排除项都产出与全量不同的哈希（说明该项确实参与了混入）。
+    // Every candidate exclusion yields a hash different from the full one (the item is mixed in).
     for (label, exclusions) in HashExclusions::DIAGNOSTIC_CANDIDATES {
         assert_ne!(
             base,
@@ -191,14 +187,14 @@ fn exclusion_variants_isolate_their_own_input() {
         );
     }
 
-    // 全量口径必须与 `compute_rendered_clip_hash` 完全一致（单一实现）。
+    // The full variant must equal `compute_rendered_clip_hash` (single implementation).
     assert_eq!(
         base,
         compute_rendered_clip_hash_excluding(&input, HashExclusions::NONE)
     );
 
-    // 排除是**逐项独立**的：改变 pitch_orig 后，"排除 pitch_orig"的变体
-    // 必须保持不变（这正是归因能指出漂移字段的原理）。
+    // Exclusions are independent per item: after changing pitch_orig, the "exclude pitch_orig"
+    // variant must stay unchanged (this is how attribution finds the drifted field).
     let mut drifted = Fixture::new();
     drifted.pitch_orig[1] = 72.0;
     drifted.input_pitch_curve = fixture.input_pitch_curve.clone();
@@ -216,7 +212,7 @@ fn exclusion_variants_isolate_their_own_input() {
         compute_rendered_clip_hash_excluding(&drifted_input, exclude_pitch_orig),
         "排除 pitch_orig 后，pitch_orig 的漂移不应再影响哈希"
     );
-    // 而排除别的字段时，pitch_orig 的漂移仍然可见。
+    // While excluding other fields, the pitch_orig drift stays visible.
     let exclude_source = HashExclusions {
         source_identity: true,
         ..HashExclusions::NONE
@@ -227,7 +223,7 @@ fn exclusion_variants_isolate_their_own_input() {
     );
 }
 
-/// 源身份排除：mtime / 指纹 / 大小三者必须同时被排除。
+/// Source identity exclusion: mtime / fingerprint / size must all be excluded together.
 #[test]
 fn source_identity_exclusion_covers_mtime_fingerprint_and_size() {
     let _stretch = lock_stretch_global_read();
@@ -266,8 +262,8 @@ fn rendered_clip_hash_changes_when_playback_rate_changes() {
 #[test]
 fn rendered_clip_hash_changes_when_loop_or_source_range_changes() {
     let _stretch = lock_stretch_global_read();
-    // Loop（循环源）与源窗口（trim/split 锚点推进）都会改变渲染输入，
-    // 任一变化必须使渲染缓存失效。
+    // Loop and the source window (trim/split anchors) change the render input; either change
+    // must invalidate the render cache.
     let fixture = Fixture::new();
     let base = fixture.hash();
 
@@ -283,8 +279,8 @@ fn rendered_clip_hash_changes_when_loop_or_source_range_changes() {
 #[test]
 fn rendered_clip_hash_follows_stretch_settings() {
     let _stretch = lock_stretch_global_write();
-    // 渲染输出依赖拉伸模式（Mel Stretch 内部拉伸 vs 外部算法预拉伸），
-    // 气声噪声 stem 也跟随外部算法。切换任一设置都必须使缓存失效。
+    // Render output depends on the stretch mode (Mel Stretch internal vs external pre-stretch);
+    // the breath noise stem follows the external algorithm. Any switch must invalidate the cache.
     use crate::time_stretch::{update_runtime_stretch_settings, UserStretchAlgorithm};
     let fixture = Fixture::new();
     let base = || fixture.hash();
@@ -296,7 +292,7 @@ fn rendered_clip_hash_follows_stretch_settings() {
     update_runtime_stretch_settings(UserStretchAlgorithm::Signalsmith, false, None, None);
     let mel_off = base();
 
-    // 恢复默认，避免影响其它测试
+    // Restore defaults so other tests are unaffected
     update_runtime_stretch_settings(UserStretchAlgorithm::Signalsmith, true, None, None);
 
     assert_ne!(mel_on_signalsmith, mel_on_soundtouch);
@@ -306,9 +302,9 @@ fn rendered_clip_hash_follows_stretch_settings() {
 #[test]
 fn rendered_clip_hash_is_stable_under_subquantum_formant_jitter() {
     let _stretch = lock_stretch_global_read();
-    // 量化粒度: f1/f2 步长 0.1 Hz, strength 步长 0.001。
-    // 在该粒度以下的浮点抖动 (前后端 round-trip / serde 反序列化 / 状态重建)
-    // 不应改变 hash, 否则会触发 RenderedClipCache 的"假性失效"。
+    // Quantization: f1/f2 in 0.1 Hz steps, strength in 0.001 steps. Float jitter below that
+    // (round trips / serde / state rebuilds) must not change the hash, or RenderedClipCache would
+    // see false invalidations.
     let mut fixture = Fixture::new();
     fixture.formant_morph = Some(crate::state::ClipFormantMorph {
         enabled: true,
@@ -319,7 +315,7 @@ fn rendered_clip_hash_is_stable_under_subquantum_formant_jitter() {
     let base = fixture.hash();
 
     fixture.formant_morph = Some(crate::state::ClipFormantMorph {
-        // 抖动远小于量化步长 (0.001 Hz << 0.1 Hz, 0.0001 << 0.001)
+        // Jitter far below the quantization step (0.001 Hz << 0.1 Hz, 0.0001 << 0.001)
         target_f1_hz: 700.0 + 1e-6,
         target_f2_hz: 1_400.0 - 5e-6,
         strength: 0.55 + 1e-7,
@@ -329,17 +325,11 @@ fn rendered_clip_hash_is_stable_under_subquantum_formant_jitter() {
     assert_eq!(base, fixture.hash());
 }
 
-// ── extra_curves 必须按帧区间切片（编辑局部性回归）───────────────────
+// -- extra_curves must be sliced by frame range (edit locality regression) --
 
-/// 曲线改动若落在**查询区间之外**，哈希必须不变。
-///
-/// 【为什么这条测试至关重要】`extra_curves` 曾经把**整条曲线**混入哈希
-/// （`pitch_edit` 则是按区间切片的）。后果是：改动任意一小段张力，
-/// 所有分块（以及段级缓存）的哈希同时变化 ⇒ 整条 clip 重新推理 ——
-/// 用户改一个小节要等整段渲染。实测 30s clip 改 1 秒会令全部块失效。
-///
-/// 切片后，只有与查询区间相交的块失效，未相交的块保持命中，
-/// 编辑延迟与"改动长度"而非"clip 长度"成正比。
+/// A curve change **outside the query range** must not change the hash. Regression: whole
+/// `extra_curves` used to be hashed, so any small edit invalidated every chunk and the clip was
+/// re-inferred entirely; with slicing only intersecting chunks are invalidated.
 #[test]
 fn curve_edits_outside_the_range_do_not_change_the_hash() {
     let snapshot = crate::pitch_editing::PitchCurvesSnapshot {
@@ -347,8 +337,7 @@ fn curve_edits_outside_the_range_do_not_change_the_hash() {
         pitch_orig: &[],
         pitch_edit: &[],
     };
-    // 曲线按 frame_period_ms=5ms 采样：索引 i 对应 5*i 毫秒。
-    // 区间取 [0s, 1s) ⇒ 覆盖索引 0..200。
+    // Curve sampled at frame_period_ms=5 ms: index i = 5*i ms. Range [0 s, 1 s) covers 0..200.
     let hash_with_curve = |curve: &[f32]| {
         let extra = vec![("hifigan_tension", curve)];
         compute_param_hash(
@@ -367,7 +356,7 @@ fn curve_edits_outside_the_range_do_not_change_the_hash() {
 
     let mut a = vec![0.0f32; 400];
     let mut b = a.clone();
-    // 在索引 300（= 1.5s，**区间外**）改动
+    // Change at index 300 (= 1.5 s, outside the range)
     b[300] = 80.0;
     assert_eq!(
         hash_with_curve(&a),
@@ -375,7 +364,7 @@ fn curve_edits_outside_the_range_do_not_change_the_hash() {
         "an edit outside the queried range must NOT invalidate this chunk"
     );
 
-    // 在索引 100（= 0.5s，**区间内**）改动 ⇒ 必须失效
+    // Change at index 100 (= 0.5 s, inside the range) => must invalidate
     a[100] = 80.0;
     assert_ne!(
         hash_with_curve(&a),
@@ -384,12 +373,8 @@ fn curve_edits_outside_the_range_do_not_change_the_hash() {
     );
 }
 
-/// hold-last 曲线的**末值**作用于窗口越过曲线末尾之后的音频；改末值必须让
-/// 那些窗口失效。
-///
-/// 【为什么这条是回归测试】曲线只画 0.2s、查询窗口从 1s 起 —— 此前的切片
-/// `curve[lo..hi]` 为空，末值从未进哈希，改末值命中的是按旧末值渲染的陈旧块
-/// （且整 clip 级条目持久化在磁盘缓存里，重启后照样命中）。
+/// The tail value of a hold-last curve acts on audio past the curve end, so changing it must
+/// invalidate those windows. Regression: the slice was empty, the tail never reached the hash.
 #[test]
 fn editing_the_last_value_of_a_hold_last_curve_invalidates_windows_past_its_end() {
     let snapshot = crate::pitch_editing::PitchCurvesSnapshot {
@@ -397,8 +382,8 @@ fn editing_the_last_value_of_a_hold_last_curve_invalidates_windows_past_its_end(
         pitch_orig: &[],
         pitch_edit: &[],
     };
-    // 曲线按 frame_period_ms=5ms 采样：40 点 = 0.2s。窗口 [1s, 2s) 整段在
-    // 曲线末尾之后 —— 渲染按 hold-last 用末值。
+    // Curve sampled at 5 ms: 40 points = 0.2 s. Window [1 s, 2 s) lies wholly past the end, so
+    // rendering holds the tail value.
     let hash_with_curve = |curve: &[f32]| {
         let extra = vec![("hifigan_tension", curve)];
         compute_param_hash(
@@ -417,14 +402,14 @@ fn editing_the_last_value_of_a_hold_last_curve_invalidates_windows_past_its_end(
 
     let a = vec![0.0f32; 40];
     let mut b = a.clone();
-    b[39] = 80.0; // 末值
+    b[39] = 80.0; // tail value
     assert_ne!(
         hash_with_curve(&a),
         hash_with_curve(&b),
         "the held last value drives windows past the curve end; editing it MUST invalidate"
     );
 
-    // 越过末尾的窗口只按末值渲染：非末值点改动不得让它失效（局部性仍在）。
+    // A window past the end renders from the tail value only: other points must not invalidate it.
     let mut c = a.clone();
     c[10] = 80.0;
     assert_eq!(
@@ -434,8 +419,8 @@ fn editing_the_last_value_of_a_hold_last_curve_invalidates_windows_past_its_end(
     );
 }
 
-/// FallToDefault 的曲线（formant）越界读缺省值：末值变化**不得**让越过末尾的
-/// 窗口失效 —— 那些窗口的渲染根本不读曲线。
+/// A FallToDefault curve (formant) reads the default past its end: a tail change must not
+/// invalidate windows past the end (they never read the curve).
 #[test]
 fn a_fall_to_default_curve_keeps_windows_past_its_end_on_the_same_hash() {
     let snapshot = crate::pitch_editing::PitchCurvesSnapshot {
@@ -469,7 +454,7 @@ fn a_fall_to_default_curve_keeps_windows_past_its_end_on_the_same_hash() {
     );
 }
 
-/// 同一区间的哈希必须稳定（否则缓存永不命中，白做优化）。
+/// The hash of the same range must be stable (else the cache never hits).
 #[test]
 fn curve_hash_is_deterministic() {
     let snapshot = crate::pitch_editing::PitchCurvesSnapshot {
@@ -496,7 +481,8 @@ fn curve_hash_is_deterministic() {
     assert_eq!(h(), h());
 }
 
-/// 曲线比查询区间短（用户只画了前面一段）时不得 panic，且长度差异应改变哈希。
+/// A curve shorter than the query range (user drew only the start) must not panic, and the
+/// length difference must change the hash.
 #[test]
 fn curve_shorter_than_range_is_safe() {
     let snapshot = crate::pitch_editing::PitchCurvesSnapshot {
@@ -519,24 +505,21 @@ fn curve_shorter_than_range_is_safe() {
             &std::collections::HashMap::new(),
         )
     };
-    // 远超区间末端的查询区间 + 极短曲线：不得 panic
+    // Query range far beyond the end + very short curve: must not panic
     let _ = hash(&[]);
     let _ = hash(&[1.0]);
     assert_ne!(hash(&[]), hash(&[1.0]), "curve content must matter");
 }
 
-// ── pitch_orig 的索引原点（clip 本地 vs 时间轴绝对）───────────────────
+// -- pitch_orig index origin (clip-local vs timeline-absolute) --
 
-/// clip 本地的 `pitch_orig` 必须按**声明的原点**换算切片窗口。
-///
-/// 【为什么这条测试至关重要】分块推理路径传入的 `ctx.clip_midi` 是 clip 本地
-/// 曲线（索引 0 ↔ clip 起点），而查询窗口是时间轴绝对秒。此前按绝对索引切
-/// 本地曲线，窗口整体前移一个 clip 起点：改 clip 内某处的音高，失效的是
-/// "读它后面 cs 秒内容"的块，真正读被改区间的块照样命中陈旧 F0 的渲染。
+/// A clip-local `pitch_orig` must convert the slice window by the declared origin. Regression:
+/// slicing by absolute index shifted the window by the clip start, so chunks reading the edited
+/// region still hit renders with a stale F0.
 #[test]
 fn a_clip_local_pitch_orig_is_sliced_relative_to_its_origin() {
-    // 曲线按 frame_period_ms=5ms 采样：索引 i 对应 clip 本地 5*i 毫秒。
-    // clip 摆在时间轴 2s 处；查询窗口取绝对 [2s, 3s) ⇒ clip 本地 [0s, 1s)。
+    // Curve sampled at 5 ms: index i = clip-local 5*i ms. The clip sits at 2 s on the timeline;
+    // the absolute window [2 s, 3 s) is clip-local [0 s, 1 s).
     let hash_with = |curve: &[f32], origin_sec: f64| {
         let snapshot = crate::pitch_editing::PitchCurvesSnapshot {
             frame_period_ms: 5.0,
@@ -545,8 +528,8 @@ fn a_clip_local_pitch_orig_is_sliced_relative_to_its_origin() {
         };
         compute_param_hash(
             "clip-x",
-            44_100 * 2, // 绝对 2s
-            44_100 * 3, // 绝对 3s
+            44_100 * 2, // absolute 2 s
+            44_100 * 3, // absolute 3 s
             44_100,
             0,
             "nsf_hifigan_onnx",
@@ -559,7 +542,7 @@ fn a_clip_local_pitch_orig_is_sliced_relative_to_its_origin() {
 
     let a = vec![60.0f32; 600];
     let mut edited_inside = a.clone();
-    // clip 本地 0.5s（绝对 2.5s，窗口内）改动 ⇒ 读这条块必须失效。
+    // Change at clip-local 0.5 s (absolute 2.5 s, inside) => this chunk must invalidate.
     edited_inside[100] = 70.0;
     assert_ne!(
         hash_with(&a, 2.0),
@@ -568,7 +551,7 @@ fn a_clip_local_pitch_orig_is_sliced_relative_to_its_origin() {
     );
 
     let mut edited_outside = a.clone();
-    // clip 本地 2.5s（绝对 4.5s，窗口外）改动 ⇒ 不得影响本块。
+    // Change at clip-local 2.5 s (absolute 4.5 s, outside) => this chunk is unaffected.
     edited_outside[500] = 70.0;
     assert_eq!(
         hash_with(&a, 2.0),
@@ -576,8 +559,8 @@ fn a_clip_local_pitch_orig_is_sliced_relative_to_its_origin() {
         "an edit outside the chunk's clip-local read window must not invalidate"
     );
 
-    // 对照：同一曲线若声明为时间轴绝对（origin=0），窗口内改动点不同 ——
-    // 钉住"原点真的参与了换算"，而不是参数被静默忽略。
+    // Control: declared timeline-absolute (origin=0) the in-window point differs, pinning that
+    // the origin really takes part in the conversion.
     assert_ne!(
         hash_with(&edited_inside, 2.0),
         hash_with(&edited_inside, 0.0),
@@ -585,13 +568,12 @@ fn a_clip_local_pitch_orig_is_sliced_relative_to_its_origin() {
     );
 }
 
-/// clip 离时间轴原点≥自身长度时，按绝对索引切本地曲线会得到**恒空**切片 ——
-/// 音高分析结果从此完全不在哈希里。修复后必须仍然覆盖本地读取窗口。
+/// When the clip is at least its own length from the timeline origin, slicing a local curve by
+/// absolute index gives an always-empty slice; the local read window must still be covered.
 #[test]
 fn a_clip_far_from_the_origin_still_hashes_its_local_pitch_orig() {
-    // clip 摆在时间轴 10s 处、长 1s；曲线只有 1s（200 点 @5ms）。
-    // 旧代码切绝对索引 [10s·200, 11s·200) = [2000, 2200) —— 越过曲线末尾，
-    // 切片恒空：改任何点的 F0 都不会让块失效。
+    // Clip at 10 s on the timeline, 1 s long; the curve is 1 s (200 points @5 ms). Old code sliced
+    // absolute [2000, 2200), past the curve end: always empty, no F0 change invalidated anything.
     let hash_with = |curve: &[f32]| {
         let snapshot = crate::pitch_editing::PitchCurvesSnapshot {
             frame_period_ms: 5.0,
@@ -600,13 +582,13 @@ fn a_clip_far_from_the_origin_still_hashes_its_local_pitch_orig() {
         };
         compute_param_hash(
             "clip-x",
-            44_100 * 10, // 绝对 10s
-            44_100 * 11, // 绝对 11s
+            44_100 * 10, // absolute 10 s
+            44_100 * 11, // absolute 11 s
             44_100,
             0,
             "nsf_hifigan_onnx",
             &snapshot,
-            10.0, // clip 本地原点
+            10.0, // clip-local origin
             std::iter::empty::<(&str, &[f32])>(),
             &std::collections::HashMap::new(),
         )
@@ -614,7 +596,7 @@ fn a_clip_far_from_the_origin_still_hashes_its_local_pitch_orig() {
 
     let a = vec![60.0f32; 200];
     let mut b = a.clone();
-    b[100] = 72.0; // clip 本地 0.5s —— 本块（本地 [0s,1s)）实际读取的区间
+    b[100] = 72.0; // clip-local 0.5 s: inside what this chunk (local [0 s, 1 s)) reads
     assert_ne!(
         hash_with(&a),
         hash_with(&b),
@@ -622,9 +604,8 @@ fn a_clip_far_from_the_origin_still_hashes_its_local_pitch_orig() {
     );
 }
 
-/// 垫音的长度守卫必须比对 `pcm_stereo` 的**实际**长度，而不是声明字段
-/// `frames`。两者不符时放行，后续 `rendered[idx]` 会越界读或提前截断 ——
-/// 直接表现为接缝处的不连续。
+/// The pad length guard must compare the actual length of `pcm_stereo`, not the declared
+/// `frames` field (a mismatch would let a bad pad through and cause out-of-range reads).
 #[test]
 fn fallback_pad_rejects_entries_whose_declared_frames_lie() {
     use std::sync::Arc;
@@ -637,7 +618,7 @@ fn fallback_pad_rejects_entries_whose_declared_frames_lie() {
     {
         let mut cache = global_rendered_clip_cache().lock_or_recover();
         cache.invalidate(clip_id);
-        // 声明 100 帧，实际只有 50 帧（100 个 f32）
+        // Declares 100 frames, actually 50 frames (100 f32)
         cache.insert(
             key,
             RenderedClipCacheEntry {
@@ -650,12 +631,12 @@ fn fallback_pad_rejects_entries_whose_declared_frames_lie() {
         );
     }
 
-    // 声明值命中、但真实长度不足 → 必须拒绝
+    // Declared value matches but the real length is short -> must reject
     assert!(
         get_latest_rendered_pcm(clip_id, None, Some(100)).is_none(),
         "an entry whose pcm length contradicts its declared frames must not be used as a pad"
     );
-    // 真实长度（50 帧）才是可信的判据
+    // The real length (50 frames) is the trustworthy criterion
     assert!(get_latest_rendered_pcm(clip_id, None, Some(50)).is_some());
 
     let mut cache = global_rendered_clip_cache().lock_or_recover();

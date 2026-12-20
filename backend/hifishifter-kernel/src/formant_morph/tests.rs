@@ -105,11 +105,11 @@ fn vowel_preset_table_returns_known_values() {
     assert!(vowel_formant_preset("xyz").is_none());
 }
 
-// ── 端到端闸门测试（守住"搬得动"） ───────────────────────────────────
+// ── End-to-end gate tests (the morph must actually move formants) ───────
 
 const TEST_SR: u32 = 48_000;
 
-/// 合成稳态元音：脉冲串（F0）经两个并联二阶共振器（F1/F2）。
+/// Synthetic steady vowel: a pulse train (F0) through two parallel 2nd-order resonators (F1/F2).
 fn synth_vowel(f0: f32, f1: f32, f2: f32, sr: u32, secs: f32) -> Vec<f32> {
     let sr = sr as f32;
     let n = (sr * secs) as usize;
@@ -134,7 +134,7 @@ fn synth_vowel(f0: f32, f1: f32, f2: f32, sr: u32, secs: f32) -> Vec<f32> {
     out
 }
 
-/// LCG 确定性白噪声。
+/// Deterministic LCG white noise.
 fn lcg_noise(n: usize) -> Vec<f32> {
     let mut seed = 0xDEADBEEF_u32;
     (0..n)
@@ -145,7 +145,7 @@ fn lcg_noise(n: usize) -> Vec<f32> {
         .collect()
 }
 
-/// 用与 DSP 完全相同的分析链测量信号的 (F1, F2)（各帧中位数）。
+/// Measures (F1, F2) (per-frame median) with exactly the same analysis chain as the DSP.
 fn measure_formants(signal: &[f32], sr: u32) -> Option<(f32, f32)> {
     let mut dec = decimator::Decimator::new(sr, ANALYSIS_TARGET_RATE as u32)?;
     let a_rate = dec.analysis_rate();
@@ -181,7 +181,7 @@ fn measure_formants(signal: &[f32], sr: u32) -> Option<(f32, f32)> {
 
 #[test]
 fn formant_shift_moves_measured_formants_toward_target() {
-    // 源 /a/(F1=800, F2=1200) → 目标 /i/(300, 2300)
+    // Source /a/ (F1=800, F2=1200) → target /i/ (300, 2300).
     let input = synth_vowel(150.0, 800.0, 1_200.0, TEST_SR, 0.5);
     let params = ClipFormantMorph {
         enabled: true,
@@ -202,14 +202,14 @@ fn formant_shift_moves_measured_formants_toward_target() {
     );
 }
 
-/// 回归：帧中心时间的单位换算曾把「输出采样偏移」直接与「分析时长（秒）」
-/// 比较（先 clamp 后除），导致采样数被秒数量级截断、分析帧索引恒为 0。
-/// 素材开头是无声音段（呼吸 / 前奏，很常见）时，第 0 帧 `voiced = 0` 会让
-/// 门控永远不打开 ⇒ 整段直通、共振峰迁移静默失效。
+/// Regression: the frame-center unit conversion once compared an output-sample offset with
+/// the analysis duration in seconds (clamp before divide), pinning the analysis frame index
+/// at 0. With a silent lead-in (breath / intro), frame 0 has `voiced = 0`, the gate never
+/// opens, and the morph silently turns into passthrough.
 #[test]
 fn leading_unvoiced_segment_does_not_freeze_formant_tracking() {
     let vowel = synth_vowel(150.0, 800.0, 1_200.0, TEST_SR, 0.5);
-    let lead = vec![0.0_f32; TEST_SR as usize / 10]; // 100ms 静音前导
+    let lead = vec![0.0_f32; TEST_SR as usize / 10]; // 100 ms silent lead-in
     let mut input = lead.clone();
     input.extend_from_slice(&vowel);
 
@@ -222,7 +222,7 @@ fn leading_unvoiced_segment_does_not_freeze_formant_tracking() {
     let out = apply_formant_morph_mono(&input, TEST_SR, &params).unwrap();
     assert_eq!(out.len(), input.len());
 
-    // 只看元音段（跳过静音前导）的共振峰是否向目标移动。
+    // Only check formants of the vowel part (skip the silent lead-in).
     let tail = &out[lead.len()..];
     let (in_f1, in_f2) = measure_formants(&vowel, TEST_SR).expect("输入应可测出共振峰");
     let (out_f1, out_f2) = measure_formants(tail, TEST_SR).expect("输出应可测出共振峰");
@@ -261,7 +261,7 @@ fn stronger_strength_moves_further() {
 
 #[test]
 fn unvoiced_noise_is_not_amplified() {
-    let input = lcg_noise(TEST_SR as usize); // 1s 白噪声
+    let input = lcg_noise(TEST_SR as usize); // 1 s white noise
     let params = default_params(true, 0.9);
     let out = apply_formant_morph_mono(&input, TEST_SR, &params).unwrap();
     assert_eq!(out.len(), input.len());
@@ -279,11 +279,11 @@ fn unvoiced_noise_is_not_amplified() {
 #[test]
 fn pathological_inputs_stay_bounded() {
     let cases: Vec<Vec<f32>> = vec![
-        vec![0.9_f32; 8_192], // 直流
+        vec![0.9_f32; 8_192], // DC
         (0..8_192)
             .map(|i| if i % 2 == 0 { 0.8 } else { -0.8 })
-            .collect(), // 方波
-        (0..513).map(|i| (i as f32 * 0.05).sin() * 0.5).collect(), // 极短
+            .collect(), // square wave
+        (0..513).map(|i| (i as f32 * 0.05).sin() * 0.5).collect(), // very short
     ];
     for input in cases {
         let params = default_params(true, 1.0);

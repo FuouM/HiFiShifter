@@ -86,7 +86,7 @@ fn invalid_persisted_value_falls_back_to_low() {
     assert_eq!(LogVerbosity::parse("loud"), None);
     assert_eq!(LogVerbosity::parse("  HIGH "), Some(LogVerbosity::High));
     assert_eq!(LogVerbosity::parse(""), None);
-    // 非法值由 log_settings::load_or_default 转成 Low；见该模块单测。
+    // Invalid values become Low in log_settings::load_or_default; see that module's tests.
     assert_eq!(resolve_initial(None, None, None, None).0, LogVerbosity::Low);
 }
 
@@ -105,7 +105,7 @@ fn the_cli_flag_is_parsed_in_both_forms() {
 
 #[test]
 fn apply_records_a_change_and_switches_the_log_level() {
-    // 只测纯状态，不触碰进程级 log::set_max_level 的其它用例（并行测试会互踩）。
+    // Pure state only; does not touch process-wide log::set_max_level (parallel tests clash).
     reset_for_tests();
     set_current(LogVerbosity::Off, PolicySource::Persisted);
     assert_eq!(current(), LogVerbosity::Off);

@@ -1,9 +1,9 @@
-//! 从 Take 源域分析生成 base 块。
+//! Builds base blocks from Take source-domain analysis.
 //!
-//! 职责：只读 Take 的 `syllable_analysis` / `game_block_baseline` / `midi_note_data`，
-//! 按 active Take 与 Clip 几何投影成 base 块。
-//! 关系：`compose` 消费本文件的 `BaseBlock`；本文件不写任何状态。
-//! 维护约束：没有分析结果的音频 Clip 绝不伪造“整段一块”。
+//! Reads only the Take's `syllable_analysis` / `game_block_baseline` / `midi_note_data` and
+//! projects them through the active Take and Clip geometry; `compose` consumes `BaseBlock`; no
+//! state is written. An audio Clip without analysis must never get a fake "whole clip as one
+//! block".
 
 use super::projection::{
     project_span_part, split_loop_span_parts, ClipProjection, ProjectedInterval,
@@ -39,7 +39,8 @@ fn stable_id(take: &ClipTake, clip: &Clip, span: &TakeSpan) -> String {
     format!("base:{}", blake3::hash(identity.as_bytes()).to_hex())
 }
 
-/// 参数块层级与时间轴视觉顺序一致：起点升序，同起点按 id 的码元序。
+/// Parameter-block hierarchy follows the timeline's visual order: start ascending, ties by id
+/// code units.
 pub(crate) fn clip_layer_order(a: &Clip, b: &Clip) -> Ordering {
     let delta = a.start_sec - b.start_sec;
     if delta.abs() > 1e-9 {
@@ -111,14 +112,13 @@ pub fn base_blocks_for_root(
         };
         let projection = ClipProjection::from_clip_take(clip, &take);
         /*
-         * 【先按可听源窗口筛，再建块】块只可能出现在这条 Clip **消费得到**的源区间里。
-         * 旧实现对每条 Clip 遍历它的**全部分析分段**，投影不出区间的那些白算一遍
-         * —— 代价因此是 O(Clip 数 × 源域分段数)。52 条 Clip 共享一份 332 s 的源时，
-         * 那是 52 × 几千次投影 + 每次一个 blake3 与一次 `ClipProjection` 克隆：
-         * 打开参数块编辑模式就卡死，内存也跟着涨（每块还留一份投影）。
-         *
-         * 分段已按起点排序（`normalized_spans` 保证），所以这里用两次二分把
-         * "与窗口相交的那一段连续区间"取出来 —— 代价与**可见块数**成正比。
+         * Filter by the audible source window first, then build blocks: blocks can only appear in
+         * the source interval this Clip consumes. The old code projected all analysis spans per
+         * Clip (O(clips x spans): 52 clips sharing a 332 s source meant 52 x thousands of
+         * projections, each with a blake3 and a `ClipProjection` clone, freezing the parameter
+         * block edit mode and growing memory). Spans are sorted by start (`normalized_spans`), so
+         * two binary searches pick the contiguous run intersecting the window: cost is
+         * proportional to the visible block count.
          */
         let window = projection.audible_source_window();
         let spans = normalized_spans(spans);
@@ -140,7 +140,8 @@ pub fn base_blocks_for_root(
                 cycle: 0,
                 source_start_sec: start_sec,
                 source_end_sec: end_sec,
-                // 稳定源域身份：重分析边界微移时仍能按重叠比例匹配。
+                // Stable source-domain identity: still matched by overlap ratio when re-analysis
+                // shifts boundaries slightly.
                 syllable_id: Some(identity.clone()),
                 label,
             };
@@ -176,7 +177,7 @@ pub fn base_blocks_for_root(
     out
 }
 
-/// 当前 root 组是否还有音频 Clip 在等待音节分析。
+/// Whether any audio Clip of the current root group is still waiting for syllable analysis.
 pub fn root_analysis_pending(timeline: &TimelineState, root_track_id: &str) -> bool {
     timeline.clips.iter().any(|clip| {
         if timeline.resolve_root_track_id(&clip.track_id).as_deref() != Some(root_track_id) {

@@ -46,7 +46,7 @@ fn preview_is_silent_before_the_note() {
     assert!(out.iter().all(|v| v.abs() < 1e-9));
 }
 
-/// 通道掩码只影响试听：被关掉的通道不出声，但音符本身仍在数据里。
+/// The channel mask only affects audition: disabled channels are silent, notes stay in data.
 #[test]
 fn preview_channel_mask_silences_only_the_masked_channel() {
     let mut data = MidiTakeData::new_midi_take(vec![note()], 1.0, "x".into());
@@ -59,7 +59,7 @@ fn preview_channel_mask_silences_only_the_masked_channel() {
             .len(),
         1
     );
-    data.preview.channels = 0xfffe; // 关掉通道 0
+    data.preview.channels = 0xfffe; // disable channel 0
     assert!(
         clip_from_take("c".into(), 0.0, 1.0, &data)
             .expect("clip still exists")
@@ -109,11 +109,9 @@ fn preview_loop_repeats_notes_and_carries_across_the_wrap() {
     assert!(first && second, "each loop cycle must sound");
 }
 
-/// 用过零点的间隔中位数估计基频（单音正弦足够）。
-///
-/// 【为什么是间隔中位数】计数法在 1 秒窗口里只有 ±1 个周期的分辨率，
-/// 而我们要分辨的是「有没有翻八度」（220 / 440 / 880Hz），间隔中位数
-/// 在小数帧上插值，误差远小于 2Hz。
+/// Estimates the fundamental from the median zero-crossing interval (enough for a sine).
+/// Counting crossings in a 1 s window only resolves +/-1 period, while the median interval
+/// interpolates on fractional frames with error far below 2 Hz (needed to tell octaves apart).
 fn estimate_frequency(samples: &[f32], sample_rate: f64) -> f64 {
     let mut crossings: Vec<f64> = Vec::new();
     for index in 1..samples.len() {
@@ -143,11 +141,8 @@ fn sustained_note(seconds: f64) -> MidiNoteEvent {
     }
 }
 
-/// **拉伸片段不改变试听音高。**
-///
-/// 【为什么这是硬要求】`clip.playback_rate` 是「源时间 → 工程时间」的映射。
-/// 用户 Alt+拖片段边缘把 4 秒的内容拉成 8 秒，期待的是「同样的音，慢一倍」；
-/// 旧实现把源域年龄直接乘进相位，于是听到的是低八度。
+/// Stretching a clip must not change the audition pitch: `clip.playback_rate` maps source
+/// time to project time, so a 4 s -> 8 s stretch is the same note, twice as slow.
 #[test]
 fn the_preview_pitch_is_independent_of_the_playback_rate() {
     for rate in [0.5_f64, 1.0, 2.0] {
@@ -172,7 +167,7 @@ fn the_preview_pitch_is_independent_of_the_playback_rate() {
     }
 }
 
-/// 拉伸改变的是**时长**：rate = 2 时 1 秒的音符只响 0.5 秒。
+/// Stretching changes the duration: at rate = 2 a 1 s note sounds for 0.5 s.
 #[test]
 fn the_preview_duration_follows_the_playback_rate() {
     for (rate, sounding_at_sec, silent_at_sec) in [
@@ -207,7 +202,7 @@ fn the_preview_duration_follows_the_playback_rate() {
     }
 }
 
-/// 弯音查表用源域年龄、相位用真实播放年龄 —— 两者不能混。
+/// The bend lookup uses source age, phase uses play age; they must not be mixed.
 #[test]
 fn the_note_age_splits_the_source_and_the_play_domain() {
     let mut data = MidiTakeData::new_midi_take(vec![note()], 1.0, "x".into());
@@ -229,10 +224,8 @@ fn the_note_age_splits_the_source_and_the_play_domain() {
     );
 }
 
-/// 弯音在 rate ≠ 1 时仍落在正确的**真实**时间点。
-///
-/// 源域 0.1 秒处的弯音，在 rate = 2 时应当在 0.05 秒被听到 —— 相位不变调
-/// 不代表包络 / 事件不跟着时间映射走。
+/// Bends still land at the correct real time when rate != 1: a bend at 0.1 s source time is
+/// heard at 0.05 s for rate = 2 (envelope/events follow the time mapping).
 #[test]
 fn a_pitch_bend_lands_on_the_real_playback_time() {
     let mut data = MidiTakeData::new_midi_take(vec![sustained_note(1.0)], 1.0, "x".into());
@@ -249,13 +242,13 @@ fn a_pitch_bend_lands_on_the_real_playback_time() {
     clip.source_start_sec = 0.0;
     clip.source_end_sec = 1.0;
     let preview_note = clip.notes[0].clone();
-    // 真实 0.04 秒 = 源域 0.08 秒（弯音之前）。
+    // Real 0.04 s = source 0.08 s (before the bend).
     let before = note_age(&clip, 0.08, &preview_note).expect("sounding");
     assert!(
         before.source_age < 0.1,
         "弯音事件在源域 0.1 秒，源域 0.08 秒时还不该生效"
     );
-    // 真实 0.06 秒 = 源域 0.12 秒（弯音之后）。
+    // Real 0.06 s = source 0.12 s (after the bend).
     let after = note_age(&clip, 0.12, &preview_note).expect("sounding");
     assert!(after.source_age > 0.1);
 }
@@ -281,13 +274,10 @@ fn pitch_source_does_not_change_preview_eligibility() {
     data.preview.enabled = true;
     assert!(clip_from_take("c".into(), 0.0, 1.0, &data).is_some());
 }
-/// **MIDI-only 工程的试听必须真的出声。**
-///
-/// 【为什么这条必须存在】`RenderOutcome::Silence` 只描述**音频快照**：MIDI-only
-/// 时间线没有可发布的音频，10 秒看门狗因此不该报错（已修）。但"静音"这个词很容易
-/// 被读成"整条链路都不出声"—— 而试听是**独立混音路径**（`render_block` 在非
-/// Offline 流里调 `mix_into_planar`）。这条用例把"时间线 → 计划 → 输出缓冲"
-/// 整条链钉住：只要有一个音符可听，输出就必须非零。
+/// A MIDI-only project's audition must actually sound. `RenderOutcome::Silence` only
+/// describes the audio snapshot; audition is a separate mix path (`render_block` calls
+/// `mix_into_planar` on non-Offline streams). This pins timeline -> plan -> output buffer:
+/// with one audible note the output must be non-zero.
 #[test]
 fn midi_only_preview_is_audible() {
     let mut timeline = crate::state::TimelineState::default();

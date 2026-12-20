@@ -1,9 +1,8 @@
-//! 与领域无关的通用小工具。
+//! Domain-independent helpers.
 //!
-//! 【为什么把原子替换放在这里】`config.rs` 的 `app_config.json` 与
-//! `log_settings.rs` 的 `log_settings.json` 都要在 Windows 上做**原子替换**；
-//! 两份实现会各自漂移（尤其是 `MoveFileExW` 的替换标志与 rename 回退）。
-//! 日志策略在 UI 之前就要读写，不能反过来依赖 `config`，所以提升到 `util`。
+//! The atomic replace lives here because both `config.rs` (`app_config.json`) and
+//! `log_settings.rs` (`log_settings.json`) need it on Windows; the log policy is read before
+//! the UI and cannot depend on `config`.
 
 pub fn beat_to_sec(beat: f64, bpm: f64) -> f64 {
     let bpm = if bpm.is_finite() && bpm > 0.0 {
@@ -39,16 +38,10 @@ pub fn quantize_u32(x: f64, scale: f64) -> u32 {
     }
 }
 
-/// 把临时文件原子地替换为目标文件。
-///
-/// 【为什么不能直接 `fs::rename`】Windows 上 rename 拒绝覆盖已存在的目标，因此
-/// 原先的写法必须先 `remove_file` 再 rename —— 那中间的窗口里**目标文件是不存在
-/// 的**。两个进程同时保存（独立 App 与 REAPER 里的插件现在共用配置目录）时，
-/// 恰好落在窗口里的那次读取会拿不到任何设置。删除也不原子：删掉之后 rename
-/// 失败（磁盘满、被杀进程）就只剩 `.bak` 能救。
-///
-/// `MoveFileExW(MOVEFILE_REPLACE_EXISTING)` 是同一卷内的原子替换；
-/// 非 Windows 平台的 `fs::rename` 本身就是原子替换。
+/// Atomically replaces the target file with the temp file. A plain `fs::rename` cannot be used
+/// on Windows (it refuses to overwrite, and remove-then-rename leaves a window with no target
+/// file when two processes save). `MoveFileExW(MOVEFILE_REPLACE_EXISTING)` is atomic within a
+/// volume; `fs::rename` is atomic elsewhere.
 pub fn replace_file_atomically(
     tmp: &std::path::Path,
     target: &std::path::Path,
@@ -64,7 +57,7 @@ pub fn replace_file_atomically(
         };
         let tmp_wide = wide(tmp);
         let target_wide = wide(target);
-        // SAFETY: 两个缓冲区都是 NUL 结尾的宽字符串，且在本调用期间存活。
+        // SAFETY: both buffers are NUL-terminated wide strings that outlive this call.
         let moved = unsafe {
             MoveFileExW(
                 PCWSTR(tmp_wide.as_ptr()),
@@ -75,8 +68,8 @@ pub fn replace_file_atomically(
         if moved.is_ok() {
             return Ok(());
         }
-        // 目标不存在时 MOVEFILE_REPLACE_EXISTING 也可用，但仍回退一次 rename：
-        // 某些网络/可移动卷上的 MoveFileEx 会失败，而那里的 rename 通常可行。
+        // MOVEFILE_REPLACE_EXISTING also works when the target is missing, but fall back to rename
+        // once: MoveFileEx can fail on some network/removable volumes where rename works.
         std::fs::rename(tmp, target)
     }
     #[cfg(not(windows))]

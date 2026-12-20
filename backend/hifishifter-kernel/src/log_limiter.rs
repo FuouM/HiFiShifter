@@ -1,12 +1,6 @@
-//! 限流日志原语。
+//! Rate-limited logging primitives.
 //!
-//! 【为什么在内核里】内核模块（渲染器、音高分析、缓存）大量使用
-//! [`crate::log_warn_limited`] / [`crate::log_error_limited`]：这些调用点位于循环 /
-//! 回调 / 逐轮询路径上，不设限会刷屏挤占日志轮转额度。限流本身与宿主无关 ——
-//! 它只用到 `log` crate 与一个进程级哈希表，所以属于内核。
-//!
-//! app 侧的文件日志 / stderr tee 仍在 `backend/src-tauri/src/logging.rs` 里；
-//! 那个模块的 `emit_limited` 现在委托到这里，**两边共用同一个限流状态**。
+//! Design notes: docs/backend/hifishifter-kernel/log_limiter.md
 
 use crate::sync::MutexExt;
 use std::collections::HashMap;
@@ -14,15 +8,12 @@ use std::hash::{Hash, Hasher};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-/// 限流窗口：同一调用点在该窗口内最多输出一条。
+/// Rate-limit window: at most one output per call site within it.
 const RATE_LIMIT_WINDOW: Duration = Duration::from_secs(10);
 
-/// 动态键限流器同时跟踪的键上限。
-///
-/// 【为什么必须有上限】键来自运行期数据（方法名 + 错误摘要），一个持续报错的
-/// 宿主可以在几分钟里造出成千上万个互不相同的键。没有上限就等于把一个无界
-/// 哈希表挂在进程上 —— 那正是本模块要防的"日志刷屏"换了个形式。
-/// 32 个足以覆盖"同时有好几类错误在刷"的真实情形；超出后按最久未见淘汰。
+/// Upper bound on keys the dynamic-key limiter tracks at once. Keys come from runtime data, so
+/// the table must be bounded; 32 covers several error classes at once, beyond that the
+/// stalest key is evicted (see the docs page).
 const DYNAMIC_KEY_CAPACITY: usize = 32;
 
 struct RateLimitState {
@@ -39,7 +30,8 @@ type RateLimitMap = HashMap<(&'static str, u32), RateLimitState>;
 
 static RATE_LIMITER: OnceLock<Mutex<RateLimitMap>> = OnceLock::new();
 
-/// 动态字符串键的限流表（与站点键分开，因为键的生命周期与容量策略不同）。
+/// Rate-limit table for dynamic string keys (separate from site keys: different lifetime and
+/// capacity policy).
 static DYNAMIC_RATE_LIMITER: OnceLock<Mutex<HashMap<String, RateLimitState>>> = OnceLock::new();
 
 fn rate_limiter() -> &'static Mutex<RateLimitMap> {
@@ -50,8 +42,8 @@ fn dynamic_rate_limiter() -> &'static Mutex<HashMap<String, RateLimitState>> {
     DYNAMIC_RATE_LIMITER.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-/// 限流判定的纯逻辑（便于单元测试）：窗口外首条放行并结算上一窗口的
-/// 抑制计数；窗口内后续条一律抑制。
+/// Pure rate-limit decision (unit-testable): the first message outside the window passes and
+/// settles the previous window's suppressed count; later ones inside the window are suppressed.
 fn limited_decision(state: &mut RateLimitState, now: Instant, window: Duration) -> EmitDecision {
     match state.last_emit {
         Some(last) if now.duration_since(last) < window => {
@@ -82,7 +74,8 @@ fn level_filter_of(level: log::Level) -> log::LevelFilter {
     }
 }
 
-/// 限流输出入口。级别被过滤时不做任何计数（没有真正被"抑制"的内容）。
+/// Rate-limited output entry. When the level is filtered out nothing is counted (nothing was
+/// really suppressed).
 pub fn emit_limited(
     level: log::Level,
     file: &'static str,
@@ -118,17 +111,9 @@ pub fn emit_limited(
     }
 }
 
-/// 按**动态字符串键**限流的输出入口。
-///
-/// 【为什么需要它，而不是继续用 `(file, line)`】`emit_limited` 的键是编译期固定的
-/// 调用点。当一个调用点会被**运行期数据**驱动时（例如"前端上报的 invoke 失败"，
-/// 每个方法名都是一类新错误），所有内容都落进同一个桶 —— 桶太粗会把真实的新错误
-/// 一起吞掉，桶太细（每行一个 `line!`）又无法覆盖动态方法名。
-/// 这里用调用方给的键（如 `"invoke_failed:plugin_get_apply_state"`）分桶，
-/// 每类错误各自限流，互不干扰。
-///
-/// 【为什么键集合有上限】见 [`DYNAMIC_KEY_CAPACITY`]：超出后淘汰最久未见者，
-/// 保证"一直有新错误"不会把这张表变成内存泄漏。
+/// Output entry rate limited by a dynamic string key (e.g. `"invoke_failed:method"`), so each
+/// error class is limited separately. The key set is bounded, see
+/// [`DYNAMIC_KEY_CAPACITY`]; why it exists instead of `(file, line)` is on the docs page.
 pub fn emit_limited_key(level: log::Level, key: &str, args: std::fmt::Arguments<'_>) -> bool {
     let filter = level_filter_of(level);
     if filter > log::STATIC_MAX_LEVEL || filter > log::max_level() {
@@ -161,22 +146,16 @@ pub fn emit_limited_key(level: log::Level, key: &str, args: std::fmt::Arguments<
             log::log!(level, "{args}");
             true
         }
-        // 【为什么要回报"这一次没写出去"】调用方可能按"结论变化"去重（例如旁通门的
-        // 判定）：被限流吞掉的那一次如果被调用方当成"已经写过"，一条真正有用的跃迁
-        // 就永久消失了。
+        // Report "not written this time": a caller that dedups on "conclusion changed" must not
+        // treat a swallowed message as already written, or a useful transition is lost forever.
         EmitDecision::Suppress => false,
     }
 }
 
-/// 惰性限流：**先判定要不要输出，再构造文案**。
+/// Lazy rate limiting: decide whether to output first, then build the message.
 ///
-/// 【为什么需要它】[`emit_limited_key`] 的签名是 `(level, key, format_args!(…))`，
-/// 于是调用方**先构造参数**再判断是否输出。对 `regions.len()` 这种廉价参数无所谓，
-/// 但对"遍历整个容器拼一段数组"的调用点（每轮打一次全量 `clipStartsSec`、每 100 ms
-/// 拼一次 `document-derived`）就不便宜：限流只抑制了输出，CPU 一分不少地花掉了。
-/// 那正是"限流即治理"这个反模式的另一半 —— 限流只该是最后一道保险，不是性能方案。
-///
-/// 返回 `true` 表示这一次真的写出去了（与 [`emit_limited_key`] 同一语义）。
+/// Returns `true` when it was really written (same meaning as [`emit_limited_key`]). Rate
+/// limiting is only the last safety net, not a performance plan (see the docs page).
 pub fn emit_limited_lazy<F>(level: log::Level, key: &str, render: F) -> bool
 where
     F: FnOnce() -> String,
@@ -207,7 +186,7 @@ where
                     "[throttled] {key} — {previously_suppressed} message(s) suppressed",
                 );
             }
-            // 【只有真的要写出去才构造文案】这一行就是本函数存在的理由。
+            // The message is built only when it will really be written (the reason this exists).
             log::log!(level, "{}", render());
             true
         }
@@ -215,22 +194,20 @@ where
     }
 }
 
-/// 边沿触发的日志状态表（键 → 上一次的状态指纹）。
 static ON_CHANGE: OnceLock<Mutex<HashMap<String, u64>>> = OnceLock::new();
 
 fn on_change_state() -> &'static Mutex<HashMap<String, u64>> {
     ON_CHANGE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-/// 把一个状态的哈希值记下来（纯逻辑，便于单测）。
-///
-/// 返回 `true` 表示"这个状态与上一次不同，应当输出"。
+/// Records a state's hash (pure logic, unit-testable). Returns `true` when the state differs
+/// from the previous one and should be output.
 fn record_change(map: &mut HashMap<String, u64>, key: &str, fingerprint: u64) -> bool {
     match map.get(key) {
         Some(previous) if *previous == fingerprint => false,
         _ => {
             if !map.contains_key(key) && map.len() >= DYNAMIC_KEY_CAPACITY {
-                // 与动态键限流同一套容量纪律：键来自运行期数据时必须有界。
+                // Same capacity discipline as dynamic-key limiting: runtime keys must be bounded.
                 if let Some(stalest) = map.keys().next().cloned() {
                     map.remove(&stalest);
                 }
@@ -241,14 +218,9 @@ fn record_change(map: &mut HashMap<String, u64>, key: &str, fingerprint: u64) ->
     }
 }
 
-/// **边沿触发**：状态没变就一条都不打，变了才打一行。
-///
-/// 【为什么这是"降密度"而不是"再限流一次"】稳态下这些读数**恒定**（`past_end` 一直是
-/// 同一个数、版本比较的结论一直是"跳过"）。限流把 33 421 次调用压成 37 行，调用本身
-/// 一次没少；边沿触发把调用之后的构造与输出一起省掉，而且**留下的是有用的那一行**
-/// —— 值变的那一刻。
-///
-/// 返回 `true` 表示这一次真的写出去了。
+/// Edge trigger: prints nothing while the state is unchanged and one line when it changes.
+/// Returns `true` when it was really written. This reduces density rather than limiting once
+/// more (see the docs page).
 pub fn emit_on_change<K, F>(level: log::Level, key: &str, state: K, render: F) -> bool
 where
     K: std::hash::Hash,
@@ -275,7 +247,6 @@ where
     true
 }
 
-/// 一轮汇总的文案（纯函数，便于单测）。
 fn format_pass_summary(key: &str, pairs: &[(&str, u64)]) -> String {
     let mut line = String::with_capacity(32 + pairs.len() * 16);
     line.push('[');
@@ -290,13 +261,8 @@ fn format_pass_summary(key: &str, pairs: &[(&str, u64)]) -> String {
     line
 }
 
-/// 一轮的汇总输出：**同一组计数不重复打**。
-///
-/// 【为什么按"计数变化"去重而不是按时间】逐实体打点（每 clip 一行）要的是"每条都看得
-/// 见"，而那一轮的**汇总**要的是"这一轮发生了什么"。两轮之间计数一模一样时，第二行不
-/// 携带任何新信息；计数一变，它就是唯一值得看的那一行。
-///
-/// 调用方用 [`pass_summary!`] 而不是直接调它。
+/// Summary output of one pass: the same set of counts is not printed twice (deduped on count
+/// change, not time; see the docs page). Callers use [`pass_summary!`], not this directly.
 pub fn emit_pass_summary(level: log::Level, key: &str, pairs: &[(&str, u64)]) -> bool {
     let filter = level_filter_of(level);
     if filter > log::STATIC_MAX_LEVEL || filter > log::max_level() {
@@ -323,11 +289,11 @@ pub fn emit_pass_summary(level: log::Level, key: &str, pairs: &[(&str, u64)]) ->
     true
 }
 
-/// 打一轮的汇总：`pass_summary!("pitch:emit", built = n, skipped = n);`
+/// Prints a pass summary: `pass_summary!("pitch:emit", built = n, skipped = n);`
 ///
-/// 输出形如 `[pitch:emit] pass built=104 skipped=0 missed=2`，并且**同一组计数只打一次**
-/// （见 [`emit_pass_summary`]）。逐实体的细节应当只在高档 / 显式开关下输出，不要用这个
-/// 宏绕回去。
+/// Output looks like `[pitch:emit] pass built=104 skipped=0 missed=2` and the same set of
+/// counts prints only once (see [`emit_pass_summary`]). Per-entity detail belongs to the High
+/// level / explicit switches; do not use this macro to get around that.
 #[macro_export]
 macro_rules! pass_summary {
     ($key:literal, $($name:ident = $value:expr),+ $(,)?) => {{
@@ -339,7 +305,7 @@ macro_rules! pass_summary {
     }};
 }
 
-/// 淘汰最久未输出的一条动态键。仅在表满时调用。
+/// Evicts the dynamic key that has gone longest without output. Called only when the table is full.
 fn evict_stalest(map: &mut HashMap<String, RateLimitState>) {
     let Some(key) = map
         .iter()

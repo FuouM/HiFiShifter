@@ -1,34 +1,18 @@
-// pitch_analysis::analysis — 根轨道音高任务判定。
-//
-// 【历史】本模块曾包含一整套「增量刷新 + 并行分析 + 音高融合」流水线：
-// `build_timeline_snapshot` / `compare_snapshots` / `determine_clips_to_analyze` /
-// `analyze_clip_with_cache` / `process_single_clip` / `compute_pitch_curve_parallel` /
-// `compute_pitch_curve_with_incremental_refresh` / `fuse_clip_pitches_optimized` /
-// `compute_pitch_curve`。音高分析改为「per-clip 全量分析 + 全局缓存 + 组装期按需
-// 截取」（`pitch_clip` + `schedule`）之后，那些函数就再没有调用者了，却仍留在
-// 文件里，还连带让 `clip_pitch_cache` / `pitch_progress` 两个模块以及
-// `AppState` 的 `clip_pitch_cache` / `pitch_timeline_snapshot` 两个字段看起来
-// 「有人用」——排查内存问题时它们把注意力引向了错误的缓存。
-//
-// 整块删除，只保留仍然存活的 `build_pitch_job`。
+//! Root-track pitch job decisions (assembly gate, `build_pitch_job`).
+//!
+//! Design notes: docs/backend/hifishifter-kernel/pitch_analysis/analysis.md
 
 use crate::state::{PitchAnalysisAlgo, TimelineState};
 
 use super::{build_root_pitch_key, PitchJob};
 
-/// 组装门禁：该根是否**可能**有组装任务（不含"是否已是最新"这一条）。
+/// Assembly gate: whether the root **may** have an assembly task (ignores "already up to date").
 ///
-/// 【不变量：门禁必须覆盖渲染门禁】`pitch_editing::does_clip_need_processor_render`
-/// 为真表示"渲染要等原线"。如果分析门禁对它为假，就会出现"渲染门禁在等一个永远不会
-/// 被调度的任务"——`pitch_orig_key` 永不置位，插件永久 `pitch analysis pending`
-/// （用户报障：关掉合成后左下角一直"渲染中"）。因此这里**必须**对渲染门禁的每一条
-/// 成因为真；最后一段兜底就是把这条不变量写成代码，而不是靠两处各改各的。
-///
-/// 【为什么调用方也各自另写判据是错的】此前独立 App 有一份、插件侧又有一份，三份对
-/// 同一个根给出相反结论。现在内核这一份是唯一权威，调用方一律引用它。
+/// Invariant: the gate must cover the render gate (every cause of
+/// `pitch_editing::does_clip_need_processor_render`); see the design notes page.
 fn assembly_gate_open(tl: &TimelineState, root_track_id: &str) -> bool {
-    // 轨道不存在时按"默认配置"计（compose 关、默认算法）—— 不要用 `Unknown`
-    // 当哨兵：它现在是一个有明确执行语义的值（见 `PitchAnalysisAlgo::effective`）。
+    // A missing track counts as the default config (compose off, default algo); do not use
+    // `Unknown` as a sentinel, it has real execution semantics (`PitchAnalysisAlgo::effective`).
     let (compose_enabled, algo) = tl
         .tracks
         .iter()
@@ -40,8 +24,8 @@ fn assembly_gate_open(tl: &TimelineState, root_track_id: &str) -> bool {
         return false;
     }
 
-    // 检查是否存在非静音的音高参考块（MIDI clip），若存在则即使 compose_enabled 为 false
-    // 也需要触发 pitch_orig 组装，确保音高参考块的数据能写入 pitch_edit 并影响渲染。
+    // An unmuted pitch reference block (MIDI clip) triggers pitch_orig assembly even when
+    // compose_enabled is false, so its data reaches pitch_edit and affects rendering.
     let has_active_midi_clip = tl.clips.iter().any(|c| {
         tl.resolve_root_track_id(&c.track_id).as_deref() == Some(root_track_id)
             && !c.muted
@@ -51,31 +35,19 @@ fn assembly_gate_open(tl: &TimelineState, root_track_id: &str) -> bool {
         return true;
     }
 
-    // 兜底：渲染门禁的每一条成因（手绘曲线、已生效的音高调整、子轨共振峰偏移……）都
-    // 必须能唤起分析。`does_clip_need_processor_render` 是渲染门禁的逐 clip 判据，
-    // 直接复用它即得"分析门禁 ⊇ 渲染门禁"。
+    // Fallback: every cause of the render gate (hand-drawn curves, active pitch edits, child
+    // track formant offsets...) must wake analysis. Reusing the per-clip render-gate predicate
+    // `does_clip_need_processor_render` yields "analysis gate ⊇ render gate".
     tl.clips.iter().any(|c| {
         tl.resolve_root_track_id(&c.track_id).as_deref() == Some(root_track_id)
             && crate::pitch_editing::does_clip_need_processor_render(tl, c, c.start_sec)
     })
 }
 
-/// 该根轨的 pitch 原线**会不会真的产出**。
+/// Whether the root's original pitch line can still actually be produced.
 ///
-/// 【为什么它必须与门禁合并成一条判据】上面那条不变量（门禁 ⊇ 渲染门禁）只解决了
-/// "门禁在等、调度不跑"的一半。另一半是**没有任何后端能产出**：调度侧会跳过
-/// （`!fcpe_available && !dyn_needed`），而门禁照旧为真 —— 于是渲染永远 pending，
-/// 用户看到的是"画完参数线不生效" + 状态栏一个永不收敛的错误。
-///
-/// 一条无法被满足的等待比降级输出更糟：降级至少还能听见未处理的音频。所以
-/// "可产出"这一条必须**收窄**门禁，而不是指望调度侧凭空产出。
-///
-/// 【为什么问的是"还有可能产出吗"而不是"能不能分析"】"能不能"是静态的：分析跑完却没
-/// 产出之后它仍然为真，门禁于是永远在等一个不会再来的东西（用户报障：状态栏永久停在
-/// "正在自动应用"，画完的参数线一次都没生效）。"还有可能"在静态判据之上再减去调度侧
-/// 已经证明产不出的那些内容（源文件不在 / 分析跑完却没有数据）。实现上直接复用
-/// [`crate::pitch_clip::clip_pitch_analysis_can_be_produced`] —— 与调度侧是同一个
-/// 函数，所以"在等"与"会产出"在结构上不可能相反。
+/// Delegates to [`crate::pitch_clip::clip_pitch_analysis_can_be_produced`], the same predicate
+/// the scheduler uses, so "waiting" and "will produce" cannot disagree.
 pub fn pitch_analysis_can_run(tl: &TimelineState, root_track_id: &str) -> bool {
     let frame_period_ms = tl.frame_period_ms();
     tl.clips.iter().any(|clip| {
@@ -84,30 +56,30 @@ pub fn pitch_analysis_can_run(tl: &TimelineState, root_track_id: &str) -> bool {
     })
 }
 
-/// 该根轨道是否有**待组装**的原线（`pitch_orig_key` 尚未置位）。
+/// Whether the root has an original line **pending assembly** (`pitch_orig_key` not set).
 ///
-/// 【用途】渲染门禁的"要不要等分析"判据：返回 `false` 表示"没有组装任务"，调用方
-/// **不应**把渲染判为 pending —— 否则一个永远不会被调度任务满足的等待会把渲染卡死。
-/// 与 `build_pitch_job` 共用 [`assembly_gate_open`]，因此"分析器要不要分析"与"门禁
-/// 要不要等"永远一致；再与 [`pitch_analysis_can_run`] 相与，保证"在等"蕴含"会产出"。
+/// The render gate's "wait for analysis?" predicate: `false` means no assembly task, so the
+/// caller must not mark rendering pending. Shares [`assembly_gate_open`] with
+/// `build_pitch_job` and is ANDed with [`pitch_analysis_can_run`], so "waiting" implies
+/// "will produce".
 pub fn root_pitch_assembly_pending(tl: &TimelineState, root_track_id: &str) -> bool {
-    // 【为什么把最便宜的那一条放最前】它是一条 map 查询，而后面两条都要遍历该根的
-    // clip 并求值渲染门禁。稳态（原线已组装好）下这一条就短路了。
+    // Cheapest check first (a map lookup); the other two iterate the root's clips. In steady
+    // state (line already assembled) this short-circuits.
     tl.params_by_root_track.get(root_track_id).is_some_and(|e| {
-        // 【Stale 不是"在等"】它表达"曲线是上一份布局的，但可以画、可以渲染"。
-        // 把它也算成 pending 会让一次纯几何变化把渲染门禁永久卡住（见
-        // `OriginalPitchState` 的说明）。
+        // Stale is not "waiting": the curve is from the previous layout but still drawable and
+        // renderable. Counting it as pending would stall the render gate on a pure geometry
+        // change (see `OriginalPitchState`).
         e.pitch_orig_key.is_none()
     }) && assembly_gate_open(tl, root_track_id)
         && pitch_analysis_can_run(tl, root_track_id)
 }
 
-/// 判定某根轨道当前是否需要（重新）组装 `pitch_orig`；需要时返回本次装配的缓存 key。
+/// Decide whether a root track needs (re)assembly of `pitch_orig`; returns the cache key.
 ///
-/// 返回 `None` 表示无需动作，任一条成立即跳过：
-/// - [`assembly_gate_open`] 为假（既未开启 Compose、也没有非静音的音高参考块、
-///   且当前没有已生效的音高调整；或算法为 `PitchAnalysisAlgo::None`）；
-/// - 现有 `pitch_orig` 的 key 与长度都已是最新。
+/// `None` means nothing to do, when either holds:
+/// - [`assembly_gate_open`] is false (Compose off, no unmuted pitch reference block, no active
+///   pitch edit; or the algorithm is `PitchAnalysisAlgo::None`);
+/// - the existing `pitch_orig` key and length are already current.
 pub fn build_pitch_job(tl: &TimelineState, root_track_id: &str) -> Option<PitchJob> {
     if !assembly_gate_open(tl, root_track_id) {
         return None;
@@ -118,8 +90,9 @@ pub fn build_pitch_job(tl: &TimelineState, root_track_id: &str) -> Option<PitchJ
     let key = build_root_pitch_key(tl, root_track_id);
     let layout_key = super::build_root_pitch_layout_key(tl, root_track_id);
 
-    // If already up-to-date, do nothing. 内容键 + 布局键都必须一致：前者保证
-    // 不重跑分析，后者保证移动/分割/裁剪后会从同一份内容缓存重新组装。
+    // Up to date: do nothing. Content key and layout key must both match: the former avoids
+    // re-running analysis, the latter reassembles from the same content cache after
+    // move/split/trim.
     let is_up_to_date = tl
         .params_by_root_track
         .get(root_track_id)

@@ -1,49 +1,21 @@
-//! MIDI Take 的数据模型、迁移与派生算法。
+//! MIDI Take data model, migration and derivation algorithms.
 //!
-//! ## 这一层为什么存在
+//! [`MidiTakeData`] is the authority for take-level MIDI content;
+//! [`MidiTakeData::pitch_source`] is its optional derivation rule.
 //!
-//! 历史上 `ClipTake.midi_note_data` 同时承担两件事：保存音符内容，以及
-//! “覆盖这一段原始音高线”。前者是**内容**，后者是**派生**。两者混在一个
-//! `Option<Vec<MidiNoteEvent>>` 里，于是任何看到非空音符的消费者都只能猜：
-//! 这是一条 MIDI 片段，还是一条音高参考块？
-//!
-//! 本模块把两者拆开：
-//!
-//! - [`MidiTakeData`] 是 Take 级 MIDI 内容的权威；
-//! - [`MidiTakeData::pitch_source`] 是它**作为音高来源**的派生规则（可选）；
-//! - `ClipTake::midi_note_data` 降为**旧版本兼容镜像**。
-//!
-//! ## 为什么是“派生”而不是“角色”
-//!
-//! 角色是互斥枚举：一条 take 要么是音符内容，要么是音高参考。而“这条贝斯既是
-//! 我要编辑的 MIDI，也是人声音高线的来源”是最常见的需求。派生是内容的一个
-//! **函数**，不是内容的另一种形态 —— 于是它可以与内容正交存在、可以原地开关、
-//! 可以跟着编辑实时变化，而且永远不需要落盘。
-//!
-//! 旧实现把“提取一部分音符当参考”表达成“复制出一个新片段”，代价是两份数据：
-//! 改了源音符，参考线不跟着变，而用户以为它们是一份。派生模型下，“提取”只是
-//! 给 take 设一个字段（外加可选的静音），没有第二个来源。
-//!
-//! 所有时间仍是**源域秒**，与音频 Take、内核渲染和现有 `MidiNoteEvent` 完全
-//! 同一把尺子。这里刻意不引入 beats 时钟：MIDI 导入后应当和音频一样，在工程
-//! BPM 改变时保持绝对时间不变。
+//! Design notes: docs/backend/hifishifter-kernel/midi_take.md
 
 use crate::midi_import::MidiNoteEvent;
 use serde::{Deserialize, Serialize};
 
-/// Take 内容长度的**物理上限**（秒）：24 小时。
-///
-/// 【为什么与前端同一个数】前端 `MIDI_TAKE_LENGTH.max` 与它逐字同构：两个数一旦
-/// 分家，就会出现一段"画得出来、存不下"的区间 —— 用户在 24 小时之后画的东西
-/// 会在下一次 normalize 时被悄悄丢掉。
+/// Physical upper bound of a take's content length (seconds): 24 hours. Must equal the
+/// frontend `MIDI_TAKE_LENGTH.max` (see docs page).
 pub const MIDI_TAKE_MAX_SEC: f64 = 86_400.0;
 
-/// 旧工程的 MIDI Take 用途（**只读迁移类型**）。
-///
-/// 【为什么还留着】它是 `MidiTakeData.role` 的反序列化目标：旧工程文件里写着
-/// `role: "pitch_reference"`，[`MidiTakeData::normalize`] 把它折算进
-/// `pitch_source` 之后立刻清空，此后永不落盘（见 `skip_serializing`）。
-/// 新代码不得再读它 —— 判据是 [`MidiTakeData::has_pitch_source`]。
+/// Legacy MIDI Take purpose (read-only migration type): the deserialization target of
+/// `MidiTakeData.role`. [`MidiTakeData::normalize`] folds it into `pitch_source` and clears
+/// it; it is never saved (`skip_serializing`). New code must use
+/// [`MidiTakeData::has_pitch_source`] instead.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum MidiTakeRole {
@@ -52,61 +24,48 @@ pub enum MidiTakeRole {
     PitchReference,
 }
 
-/// 复调压平策略。
-///
-/// 【为什么没有 `Channel(u8)` 了】“只要通道 3”与“通道 1 和 3”是同一个概念的
-/// 两个取值，不是两种模式。通道选择搬到 [`PitchSourceOptions::channels`] 之后，
-/// 压平方式只剩“同时发声时取哪个”，两者正交。
+/// Polyphony flattening policy. Channel selection lives in [`PitchSourceOptions::channels`],
+/// so only "which note wins when several sound" remains here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum MidiFlattenMode {
-    /// 同时发声的音符取最高音（旧行为）。
+    /// The highest of the simultaneously sounding notes wins (legacy behavior).
     #[default]
     Highest,
-    /// 同时发声的音符取最低音。
+    /// The lowest of the simultaneously sounding notes wins.
     Lowest,
 }
 
-/// 音高来源：这条 take 作为 `pitch_orig` 的一个来源。
-///
-/// 【为什么不是“角色”】角色是互斥的，而“这条 MIDI 既是内容又是参考”是最常见的
-/// 需求。派生是内容的一个函数，不是内容的另一种形态。
+/// Pitch source: this take acting as a source of `pitch_orig`. A derivation (a function of
+/// the content), not an exclusive role.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PitchSourceOptions {
-    /// 参与派生的通道掩码（bit i = 通道 i）。0xFFFF = 全部通道。
+    /// Channel mask taking part in the derivation (bit i = channel i). 0xFFFF = all channels.
     ///
-    /// 【为什么是掩码而不是 `Channel(u8)`】“只要通道 3”与“通道 1 和 3”是同一个
-    /// 概念的两个取值，不是两种模式。旧实现的 `MidiFlattenMode::Channel(u8)` 只能
-    /// 表达前者，于是“按通道提取”不得不为每个通道各建一条片段。
+    /// A mask rather than `Channel(u8)`: "only channel 3" and "channels 1 and 3" are values of
+    /// one concept, and the old `MidiFlattenMode::Channel(u8)` forced one clip per channel.
     #[serde(default = "default_pitch_source_channels")]
     pub channels: u16,
-    /// 复调压平：同时发声的音符取最高 / 最低。
+    /// Polyphony flattening: highest / lowest of the simultaneous notes.
     #[serde(default)]
     pub flatten: MidiFlattenMode,
-    /// 首尾音符之间是否填满（旧 `midi_fill_gaps`，装配时生效）。
+    /// Whether to fill between the first and last note (legacy `midi_fill_gaps`, at assembly).
     #[serde(default)]
     pub fill_gaps: bool,
 }
 
-/// 音高来源的**状态**：开关与规则是两个字段。
-///
-/// 【为什么不是 Option<PitchSourceOptions>】「是否启用」与「用什么规则」是两个
-/// 问题。合成一个可空字段的后果是：关掉来源就等于**忘掉规则**，重开时只能拿
-/// 当前选区重新猜一遍 —— 用户明明选过「只要第 3 通道、取最低音」，关一次再开
-/// 就变成了整条 take。
-///
-/// 现在关闭只翻 enabled，options 原样保留。它同时是「关闭来源不改动任何音符」
-/// 的前提：开关不是内容，只是这条内容的一个只读投影开关。
+/// Pitch-source state: the switch and the rules are two fields. Turning it off only flips
+/// `enabled` and keeps `options` (see docs page).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 pub struct PitchSourceState {
-    /// 是否作为音高来源参与派生 / 装配 / 导出。
+    /// Whether it takes part in derivation / assembly / export as a pitch source.
     pub enabled: bool,
-    /// 派生规则。关闭时仍然保留（见类型说明）。
+    /// Derivation rules; kept while disabled.
     pub options: PitchSourceOptions,
 }
 
 impl PitchSourceState {
-    /// 启用并给出规则（菜单里「选一个规则」= 一次点击同时打开）。
+    /// Enabled with the given rules (picking a rule in the menu also switches it on).
     pub fn enabled_with(options: PitchSourceOptions) -> Self {
         Self {
             enabled: true,
@@ -114,23 +73,23 @@ impl PitchSourceState {
         }
     }
 
-    /// 是否是「出厂默认」（关闭且规则也是默认）—— 落盘时省略这种状态。
+    /// Whether this is the factory default (disabled, default rules); omitted when saving.
     pub fn is_default(&self) -> bool {
         !self.enabled && self.options == PitchSourceOptions::default()
     }
 }
 
-/// 旧工程里的两种形状，读到就折算成 PitchSourceState。
+/// The two legacy shapes; both are folded into PitchSourceState when read.
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum PitchSourceStateRepr {
-    /// 新形状：{ enabled, options }。enabled 必填，否则任何对象都能匹配。
+    /// New shape: { enabled, options }. `enabled` is required, or any object would match.
     State {
         enabled: bool,
         #[serde(default)]
         options: PitchSourceOptions,
     },
-    /// 旧形状：{ channels, flatten, fill_gaps } = 已启用。
+    /// Legacy shape: { channels, flatten, fill_gaps } = enabled.
     Legacy(PitchSourceOptions),
 }
 
@@ -150,17 +109,14 @@ impl<'de> Deserialize<'de> for PitchSourceState {
     }
 }
 
-/// 全部 16 个通道都参与派生。
+/// All 16 channels take part in the derivation.
 pub fn default_pitch_source_channels() -> u16 {
     0xFFFF
 }
 
-/// 音高的**全序键**：把 f32 映射成保序的 u32（负数取反、非负数翻符号位）。
-///
-/// 【为什么要它】派生压平需要"按音高排序的活动音符集合"，而 `f32` 没有
-/// `Ord`。逐个用 `total_cmp` 比较在有序容器里做不到 O(log n)；映射成 u32 之后
-/// `BTreeSet<(u32, usize)>` 的键序与 `total_cmp` 完全一致（音符已被
-/// `normalize` 夹在 0..=127，不含 NaN）。
+/// Total-order key for a pitch: maps f32 to an order-preserving u32 (negatives inverted,
+/// non-negatives get the sign bit flipped). `f32` has no `Ord`, and the key order of
+/// `BTreeSet<(u32, usize)>` equals `total_cmp` (notes are clamped to 0..=127 by `normalize`).
 pub fn pitch_order_key(value: f32) -> u32 {
     let bits = value.to_bits();
     if bits & 0x8000_0000 != 0 {
@@ -181,7 +137,7 @@ impl Default for PitchSourceOptions {
 }
 
 impl PitchSourceOptions {
-    /// 该通道是否参与派生（越界通道按“开”处理，避免旧数据把音符吞掉）。
+    /// Whether the channel takes part (out-of-range channels count as on, so old data keeps notes).
     pub fn channel_enabled(&self, channel: u8) -> bool {
         if channel >= 16 {
             return true;
@@ -189,7 +145,7 @@ impl PitchSourceOptions {
         self.channels & (1 << channel) != 0
     }
 
-    /// 掩码里唯一的那个通道（用于“只以通道 N 为来源”的菜单勾选态）。
+    /// The only channel in the mask (for the "source: channel N only" menu check state).
     pub fn single_channel(&self) -> Option<u8> {
         let mut found = None;
         for channel in 0..16u8 {
@@ -204,32 +160,23 @@ impl PitchSourceOptions {
         found
     }
 
-    /// 掩码是否为空（与“空内容”同义；菜单里“恢复为全部通道”永远可用）。
+    /// Whether the mask is empty (same as empty content; "restore all channels" stays available).
     pub fn is_empty(&self) -> bool {
-        // `channels` 是 u16，掩码本身就是 16 位；再 `& 0xFFFF` 是无操作。
+        // `channels` is a u16 already; `& 0xFFFF` would be a no-op.
         self.channels == 0
     }
 }
 
-/// 音高线**取自哪里**（独立 App 的「取自 MIDI 片段」出处）。
-///
-/// 【为什么独立于 [`PitchSourceState`]】`PitchSourceState` 是 `Copy` 的三个标量规则，
-/// 而「取自哪条片段」带一个 id 字符串。把 id 塞进规则会让规则不再是 `Copy` ——
-/// 而 `Copy` 是 `options == PitchSourceOptions::default()` 这类判据与试听热路径的
-/// 前提。
-///
-/// 【为什么是「出处」而不是「再算一遍」】`attach_midi_pitch_source` 把源音符
-/// **写进目标 take 本身**（I707，与 ARA 同构：一个 item 的 take 同时持有音频与
-/// MIDI）。因此压平只有一条路径（[`MidiTakeData::flatten_with`]，I705），本字段
-/// 不参与压平 —— 它只回答两个问题：横幅上的「取自「Bass」」写谁，以及源片段被
-/// 删掉之后这条参考还算不算数。
+/// Where the pitch line comes from (standalone app's "from MIDI clip" provenance). Kept apart
+/// from [`PitchSourceState`] to keep that `Copy`; it does not take part in flattening
+/// (see docs page).
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum PitchSourceTarget {
-    /// 自己的音符（默认值；插件里恒为它）。
+    /// Its own notes (default; always this in the plugin).
     #[default]
     Own,
-    /// 独立 App 的「取自 MIDI 片段」：音符已经写进本 take，这里只留出处。
+    /// Standalone app "from MIDI clip": the notes are already in this take; only provenance stays.
     Clip {
         clip_id: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -238,12 +185,12 @@ pub enum PitchSourceTarget {
 }
 
 impl PitchSourceTarget {
-    /// 是不是「自己的音符」——落盘时省略该状态。
+    /// Whether this is "its own notes"; omitted when saving.
     pub fn is_own(&self) -> bool {
         matches!(self, Self::Own)
     }
 
-    /// 出处片段 id（自己的音符没有出处）。
+    /// Source clip id (own notes have no provenance).
     pub fn clip_id(&self) -> Option<&str> {
         match self {
             Self::Own => None,
@@ -251,7 +198,7 @@ impl PitchSourceTarget {
         }
     }
 
-    /// 出处 take id（空 = 源片段的 active take）。
+    /// Source take id (empty = the source clip's active take).
     pub fn take_id(&self) -> Option<&str> {
         match self {
             Self::Own => None,
@@ -260,7 +207,7 @@ impl PitchSourceTarget {
     }
 }
 
-/// 旧压平方式（含已删除的 `Channel(u8)`）。只用于读旧工程。
+/// Legacy flatten mode (including the removed `Channel(u8)`); only for reading old projects.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MidiFlattenModeLegacy {
@@ -270,11 +217,9 @@ pub enum MidiFlattenModeLegacy {
     Channel(u8),
 }
 
-/// 旧 `pitch_reference` 选项。只用于读旧工程。
-///
-/// 【为什么不写一份自定义 Deserialize】只为一个字段手写反序列化，会让
-/// `deny_unknown_fields` / 默认值 / 别名三件事全部退化成手工维护。一个
-/// `skip_serializing` 的私有字段把这笔债关在 [`MidiTakeData::normalize`] 里。
+/// Legacy `pitch_reference` options; only for reading old projects. A `skip_serializing`
+/// private field confines the migration debt to [`MidiTakeData::normalize`] instead of a
+/// hand-written Deserialize.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Deserialize)]
 pub struct LegacyPitchReferenceOptions {
     #[serde(default)]
@@ -283,14 +228,14 @@ pub struct LegacyPitchReferenceOptions {
     pub flatten: MidiFlattenModeLegacy,
 }
 
-/// 不影响音符配对的 MIDI 表情/控制事件。
+/// MIDI expression/control events that do not affect note pairing.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MidiExpressionEvent {
     pub time_sec: f64,
     pub kind: MidiExpressionKind,
 }
 
-/// 一类 MIDI 表情事件。保留原始语义，不执行任何设备逻辑。
+/// One kind of MIDI expression event. Keeps raw semantics and runs no device logic.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum MidiExpressionKind {
@@ -299,7 +244,7 @@ pub enum MidiExpressionKind {
         controller: u8,
         value: u8,
     },
-    /// -8192..=8191（MIDI 1.0 的 14-bit 弯音，中心为 0）。
+    /// -8192..=8191 (MIDI 1.0 14-bit bend, center 0).
     PitchBend {
         channel: u8,
         value: i16,
@@ -324,32 +269,29 @@ pub enum MidiExpressionKind {
         kind: u8,
         data: Vec<u8>,
     },
-    /// 宿主事件表里无法语义化、但必须原样写回的 message。
-    ///
-    /// 【为什么不是丢弃】SysEx / Meta / 私有状态一旦被翻译成语义事件，就必然
-    /// 在“重新编码”时丢掉一部分字节。Raw 保存完整 message，事件列表可以只读，
-    /// 但写回是逐字节无损的。
+    /// A host event-table message that cannot be made semantic but must be written back as is.
+    /// Translating SysEx / Meta / private state would lose bytes on re-encoding; Raw keeps the
+    /// whole message, so the list may be read-only but write-back stays byte-lossless.
     Raw {
         data: Vec<u8>,
     },
 }
 
-/// 控制器事件能否**无损**写回宿主。
-///
-/// 【为什么这是一个显式能力位，而不是“暂时不做”】插件写回走
-/// `MIDI_SetAllEvts`（整表替换），而 `encode_events` 只编码 CC / PB / PC /
-/// channel AT / poly AT —— sys_ex 与 meta 会被**静默抹掉**。因此读取时就要
-/// 算出来：这条 take 里有没有“我们写不回去”的事件。
+/// Whether controller events can be written back to the host losslessly. An explicit
+/// capability bit because the plugin write-back (`MIDI_SetAllEvts`) silently drops sys_ex and
+/// meta; it is computed on read (see docs page).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ExpressionRoundTrip {
-    /// 写回是无损的（独立 App，或这条 take 里没有 sys_ex / meta）。
+    /// Write-back is lossless (standalone app, or the take has no sys_ex / meta).
     Full,
-    /// 只能写回音符与控制器事件；sys_ex / meta 会丢，因此控制器行只读。
+    /// Only notes and controller events can be written back; sys_ex / meta would be lost, so
+    /// controller lanes are read-only.
     NotesAndControllersOnly,
 }
 
-/// MIDI 试听设置。只影响监听，不进入 `pitch_orig`、混音导出或渲染缓存。
+/// MIDI audition settings. Monitoring only: never enters `pitch_orig`, mixdown export or the
+/// render cache.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct MidiPreviewSettings {
     #[serde(default = "default_preview_enabled")]
@@ -360,22 +302,20 @@ pub struct MidiPreviewSettings {
     pub timbre: MidiPreviewTimbre,
     #[serde(default = "default_preview_polyphony")]
     pub polyphony: u16,
-    /// 试听通道掩码：bit i 置位表示通道 i 参与试听（默认全开）。
-    ///
-    /// 【为什么属于试听而不是片段属性】它回答的是“这段 MIDI 我想听哪几路”，
-    /// 不是“这段 MIDI 是什么”。放在这里，切通道就只是一次试听设置变更，
-    /// 不触碰音符、不改 content_hash、也不会被写回宿主。
+    /// Audition channel mask: bit i set = channel i is audible (default all on). It is an
+    /// audition setting, not a clip property: switching channels touches no notes, no
+    /// content_hash, and is never written back to the host.
     #[serde(default = "default_preview_channels")]
     pub channels: u16,
 }
 
-/// 全部 16 个通道都参与试听。
+/// All 16 channels are audible.
 fn default_preview_channels() -> u16 {
     0xFFFF
 }
 
 impl MidiPreviewSettings {
-    /// 该通道是否参与试听（越界通道按“开”处理，避免旧数据把音符吞掉）。
+    /// Whether the channel is audible (out-of-range channels count as on, so old data keeps notes).
     pub fn channel_enabled(&self, channel: u8) -> bool {
         if channel >= 16 {
             return true;
@@ -393,10 +333,8 @@ fn default_preview_gain_db() -> f32 {
 fn default_preview_polyphony() -> u16 {
     32
 }
-/// 试听设置的**补丁**：只改传入的字段，其余保持不变。
-///
-/// 【为什么不是整份设置】试听设置还有音色/复音数等字段；每次开关都构造一份
-/// `MidiPreviewSettings::default()` 会把用户调过的音色与复音数静默重置。
+/// Patch of the audition settings: only the given fields change. Not a whole settings
+/// struct, because rebuilding `MidiPreviewSettings::default()` would reset timbre/polyphony.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MidiPreviewPatch {
@@ -408,7 +346,7 @@ pub struct MidiPreviewPatch {
     pub timbre: Option<MidiPreviewTimbre>,
     #[serde(default)]
     pub polyphony: Option<u16>,
-    /// 试听通道掩码（bit i = 通道 i）。
+    /// Audition channel mask (bit i = channel i).
     #[serde(default)]
     pub channels: Option<u16>,
 }
@@ -445,7 +383,7 @@ impl Default for MidiPreviewSettings {
     }
 }
 
-/// 试听音色。不是 GM 还原，只提供三种轻量参考音色。
+/// Audition timbre: three lightweight reference timbres, not a GM emulation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum MidiPreviewTimbre {
@@ -459,30 +397,32 @@ pub fn default_pitch_bend_ranges() -> [f32; 16] {
     [2.0; 16]
 }
 
-/// Take 级 MIDI 内容的**权威**表示。
+/// Authoritative take-level MIDI content.
 ///
-/// 音符的 `start_sec` / `end_sec` 是 Take 源域秒；允许重叠（复调）。
-/// `length_sec` 是内容总长度，空 MIDI item 也仍然可循环/裁剪。
+/// Note `start_sec` / `end_sec` are take source-domain seconds; overlap (polyphony) is
+/// allowed. `length_sec` is the total content length, so an empty MIDI item can still loop/trim.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MidiTakeData {
-    /// 音高来源的状态（开关 + 规则）。派生规则，**不是**内容。
+    /// Pitch-source state (switch + rules): a derivation rule, not content.
     ///
-    /// 【为什么不进 content_hash】改了来源通道或开关，音符一个都没变，撤销栈里
-    /// 不该出现一次「内容变更」。派生规则与内容正交，见 refresh_hash。
+    /// Not part of content_hash: changing the source channel/switch changes no note, so the
+    /// undo stack must not see a content change (see refresh_hash).
     #[serde(default, skip_serializing_if = "PitchSourceState::is_default")]
     pub pitch_source: PitchSourceState,
 
-    /// 这条 take 的音高线**取自哪里**（出处，不参与压平）。见 [`PitchSourceTarget`]。
+    /// Where this take's pitch line comes from (provenance; not used in flattening).
+    /// See [`PitchSourceTarget`].
     ///
-    /// 只在 `pitch_source.enabled` 时有意义：关闭来源就回到自己的音符。
+    /// Only meaningful while `pitch_source.enabled`: turning the source off returns to its own
+    /// notes.
     #[serde(default, skip_serializing_if = "PitchSourceTarget::is_own")]
     pub pitch_target: PitchSourceTarget,
 
-    /// 旧工程迁移：读到 `role` 就折算进 `pitch_source`，随后清空，永不落盘。
+    /// Legacy migration: a read `role` is folded into `pitch_source`, then cleared; never saved.
     #[serde(default, skip_serializing, rename = "role")]
     pub legacy_role: Option<MidiTakeRole>,
 
-    /// 旧工程迁移：旧的 `pitch_reference` 选项（含 `Channel(n)`）。
+    /// Legacy migration: the old `pitch_reference` options (including `Channel(n)`).
     #[serde(default, skip_serializing, rename = "pitch_reference")]
     pub legacy_pitch_reference: Option<LegacyPitchReferenceOptions>,
 
@@ -506,18 +446,15 @@ pub struct MidiTakeData {
     pub key_signatures: Vec<MidiKeySignatureEvent>,
     #[serde(default)]
     pub name: String,
-    /// 产生这份内容的 MIDI 源文件路径（仅当内容来自一次文件导入）。
-    ///
-    /// 【为什么它属于内容而不是片段】“按轨道拆分”必须重读**原始文件**：多轨合并
-    /// 之后，音符已经没有“来自第几条轨道”的标记，而角色 / BPM 这些重建片段的
-    /// 参数也属于同一份内容。放在 Take 上让复制 / 换 take 都能带着来源走。
-    /// 剪贴板来源没有文件路径，保持空串（拆分入口据此不出现）。
+    /// Path of the MIDI source file that produced this content (only for file imports).
+    /// Belongs to the content, not the clip: "split by track" must re-read the original file
+    /// and copy/take switching must carry it. Clipboard sources keep an empty string.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub source_path: String,
-    /// 运行时缓存键；不落盘。加载后由 [`Self::refresh_hash`] 重算。
+    /// Runtime cache key; not saved. Recomputed after load by [`Self::refresh_hash`].
     #[serde(default, skip_serializing)]
     pub content_hash: String,
-    /// 试听设置。与音高来源正交：成为来源**不**关掉试听。
+    /// Audition settings. Orthogonal to the pitch source: becoming a source does not mute audition.
     #[serde(default)]
     pub preview: MidiPreviewSettings,
 }
@@ -544,7 +481,8 @@ pub struct MidiKeySignatureEvent {
 }
 
 impl MidiTakeData {
-    /// 从旧音高参考音符迁移。旧数据没有“来源”概念，因此固定为音高来源。
+    /// Migrates from legacy pitch-reference notes. Old data has no "source" notion, so it is
+    /// always a pitch source.
     pub fn from_legacy_notes(notes: Vec<MidiNoteEvent>, fill_gaps: bool, name: String) -> Self {
         let length_sec = notes.iter().map(|n| n.end_sec).fold(0.0f64, f64::max);
         Self {
@@ -587,23 +525,20 @@ impl MidiTakeData {
         data
     }
 
-    /// 这条 take 是不是音高来源（I20 的唯一判据）。
-    ///
-    /// 【只看 enabled】规则是否存在不再等于「是不是来源」：关闭之后规则仍被
-    /// 保留（见 PitchSourceState），判据必须只看开关。
+    /// Whether this take is a pitch source (the only criterion of I20). Looks only at
+    /// `enabled`: rules are kept after disabling (see PitchSourceState).
     pub fn has_pitch_source(&self) -> bool {
         self.pitch_source.enabled
     }
 
-    /// 只是音符内容、不是来源（旧二态入口读它）。
+    /// Plain note content, not a source (read by the legacy two-state entry).
     pub fn is_pure_midi_take(&self) -> bool {
         !self.pitch_source.enabled
     }
 
-    /// 音高线是否**取自另一条片段**（独立 App 的「取自 MIDI 片段」）。
-    ///
-    /// 【为什么与 `has_pitch_source` 分开】「是不是来源」与「音符从哪来」是两个
-    /// 问题：插件里永远只有前者（恒为自己的音符），独立 App 才有后者。
+    /// Whether the pitch line comes from another clip (standalone app "from MIDI clip").
+    /// Separate from `has_pitch_source`: "is it a source" and "where do the notes come from"
+    /// are different questions; the plugin only has the former.
     pub fn pitch_reference(&self) -> Option<&PitchSourceTarget> {
         if !self.pitch_source.enabled {
             return None;
@@ -611,23 +546,11 @@ impl MidiTakeData {
         (!self.pitch_target.is_own()).then_some(&self.pitch_target)
     }
 
-    /// Take 的**内容长度**（内容长度 / 循环周期，源域秒）。
-    ///
-    /// 【为什么是 max 而不是「显式值优先」】内容长度描述的是「这段内容有多长」，
-    /// 而内容的末端由最后一个音符决定。如果允许显式值**小于**内容末端，用户
-    /// 就会得到一条「内容长度 4 秒、却有一个 12 秒的音符」的 take：Loop 周期是 4 秒，
-    /// 12 秒的音符永远落在循环之外，试听里根本听不到它，而画布上它明明在。
-    ///
-    /// 所以这里只有一条规则：
-    /// 内容长度 = max(显式内容长度, 最后一个音符末端, 最后一个控制器事件, 0)。
-    /// 它可以比内容更长（尾部静音 / 循环留白），但永远不会更短。
-    ///
-    /// 【为什么控制器事件也算内容】CC / 弯音同样是内容：在 8 秒处画一个 CC、
-    /// 而 take 长度停在 4 秒，Loop 周期就是 4 秒 —— 那个 CC **永远不会播**，
-    /// 而它明明画在画布上。旧实现只看音符。
-    /// [`Self::normalize`] 会把结果写回 length_sec，因此「长度不变量」只有
-    /// 一个写入口。前端 features/midiEditor/takeLength.ts 的
-    /// resolveTakeLength 与本函数逐字同构（同一组测试向量钉住）。
+    /// The take's content length (also the loop period, source-domain seconds):
+    /// `max(explicit length, last note end, last controller event, 0)`. It may exceed the
+    /// content (trailing silence / loop padding) but never be shorter. [`Self::normalize`]
+    /// writes the result back to length_sec, so the invariant has one write entry. The
+    /// frontend `resolveTakeLength` (features/midiEditor/takeLength.ts) mirrors it.
     pub fn effective_length_sec(&self) -> f64 {
         let explicit = if self.length_sec.is_finite() {
             self.length_sec
@@ -646,15 +569,16 @@ impl MidiTakeData {
             .map(|event| event.time_sec)
             .filter(|time| time.is_finite())
             .fold(0.0f64, f64::max);
-        // 所有输入都已过滤成有限值（显式值非有限时归零、音符末端与控制器时间
-        // 都先经 is_finite 过滤），因此这里与 max(0.0) 再 min(上限) 逐字等价。
+        // All inputs are already finite (non-finite explicit values become 0; note ends and
+        // controller times pass is_finite first), so this equals max(0.0) then min(upper bound).
         explicit
             .max(last_note_end)
             .max(last_expression)
             .clamp(0.0, MIDI_TAKE_MAX_SEC)
     }
 
-    /// 旧版本兼容镜像只允许承载音高来源；普通 MIDI Take 必须显式返回空。
+    /// The legacy compatibility mirror may only carry a pitch source; plain MIDI Takes must
+    /// return empty explicitly.
     pub fn legacy_mirror_notes(&self) -> Option<Vec<MidiNoteEvent>> {
         if self.has_pitch_source() {
             Some(self.baked_notes())
@@ -663,16 +587,13 @@ impl MidiTakeData {
         }
     }
 
-    /// 把所有时间/音高/力度整理成合法、稳定排序的数据。坏事件丢弃。
-    ///
-    /// 同时完成**旧工程的一次性迁移**：`role` / `pitch_reference` 折算进
-    /// `pitch_source`，随后清空。之后旧字段永远是 `None`，落盘时被
-    /// `skip_serializing` 抹掉 —— 工程文件因此是单向升级，不产生新旧两份字段。
+    /// Normalizes all times/pitches/velocities into valid, stably sorted data; bad events are
+    /// dropped. Also performs the one-time legacy migration: `role` / `pitch_reference` are
+    /// folded into `pitch_source` and cleared, so project files upgrade one way only.
     pub fn normalize(&mut self) {
         self.migrate_legacy_pitch_source();
-        // 出处只在「来源开着」时有意义：关掉来源就回到自己的音符（参考横幅与
-        // 片段头部的徽标随之消失）。留一条悬空出处会让 UI 显示「取自 X」，
-        // 而实际压平的是自己 —— 那是两个互相矛盾的说法。
+        // Provenance only matters while the source is on: turning it off returns to own notes.
+        // A dangling provenance would show "from X" while flattening itself.
         if !self.pitch_source.enabled {
             self.pitch_target = PitchSourceTarget::Own;
         }
@@ -698,7 +619,8 @@ impl MidiTakeData {
         self.expression.retain(|event| {
             event.time_sec.is_finite()
                 && event.time_sec >= 0.0
-                // 物理上界：超过 24 小时的事件一定是坏数据（前端同样夹在这个数）。
+                // Physical upper bound: events beyond 24 hours are bad data (the frontend clamps
+                // to the same number).
                 && event.time_sec <= MIDI_TAKE_MAX_SEC
                 && match &event.kind {
                     MidiExpressionKind::PitchBend { channel, value } => {
@@ -741,7 +663,7 @@ impl MidiTakeData {
         }
     }
 
-    /// 把旧 `role` / `pitch_reference` 折算成 `pitch_source`，然后清空旧字段。
+    /// Folds legacy `role` / `pitch_reference` into `pitch_source`, then clears the old fields.
     fn migrate_legacy_pitch_source(&mut self) {
         let legacy_role = self.legacy_role.take();
         let legacy = self.legacy_pitch_reference.take();
@@ -773,9 +695,8 @@ impl MidiTakeData {
         });
     }
 
-    /// 重新计算内容哈希（音符 + 表情 + 长度 + tempo/拍号/调号）。
-    ///
-    /// **不含 `pitch_source`**：派生规则不是内容。
+    /// Recomputes the content hash (notes + expression + length + tempo/time/key signature).
+    /// Excludes `pitch_source`: derivation rules are not content.
     pub fn refresh_hash(&mut self) {
         let canonical = serde_json::json!({
             "notes": self.notes,
@@ -791,10 +712,9 @@ impl MidiTakeData {
         self.content_hash = blake3::hash(&bytes).to_hex().to_string();
     }
 
-    /// 把弯音烘焙进音符并切分，得到旧音高路径可直接消费的单段音高事件。
-    ///
-    /// 新路径的音符保存**名义音高**；任何需要“音高线”的消费者（旧镜像、
-    /// 参数编辑器基线、音高来源压平）都通过本函数取得已经含弯音的值。
+    /// Bakes pitch bend into the notes and splits them into single-pitch events for the legacy
+    /// pitch path. Notes store the nominal pitch; every consumer needing a pitch line (legacy
+    /// mirror, parameter-editor baseline, source flattening) gets bent values from here.
     pub fn baked_notes(&self) -> Vec<MidiNoteEvent> {
         if !self
             .expression
@@ -841,8 +761,8 @@ impl MidiTakeData {
                     }
                     _ => None,
                 })
-                // 反向取最后一条匹配：`next_back` 从尾部起跳，`last` 会扫完整条
-                // 迭代器（这里每个音符都要调用一次）。
+                // Last match in reverse: `next_back` jumps in from the tail, `last` would scan the
+                // whole iterator (called once per note).
                 .next_back()
                 .unwrap_or(0.0);
             for (time, next_bend) in points {
@@ -876,7 +796,7 @@ impl MidiTakeData {
         out
     }
 
-    /// 按倍率缩放所有时间（BPM 模式/工程 BPM 对齐用）。
+    /// Scales all times by a factor (BPM mode / project BPM alignment).
     pub fn scale_time(&mut self, factor: f64) {
         if !factor.is_finite() || factor <= 0.0 {
             return;
@@ -901,7 +821,7 @@ impl MidiTakeData {
         self.refresh_hash();
     }
 
-    /// 去掉开头空白：所有事件减去第一个音符/事件的时间（不会产生负时间）。
+    /// Trims leading silence: subtracts the first note/event time from all events (never negative).
     pub fn trim_leading_silence(&mut self) {
         let first = self
             .notes
@@ -935,7 +855,8 @@ impl MidiTakeData {
         self.refresh_hash();
     }
 
-    /// 把另一条轨道的 MIDI 内容并入本 Take（多轨合并）。保留通道与表情。
+    /// Merges another track's MIDI content into this Take (multi-track merge); keeps channels
+    /// and expression.
     pub fn merge_from(&mut self, other: &MidiTakeData, time_offset_sec: f64) {
         for note in &other.notes {
             let mut note = *note;
@@ -955,7 +876,7 @@ impl MidiTakeData {
         self.refresh_hash();
     }
 
-    /// 这条 take 的派生行（None = 不是音高来源）。
+    /// This take's derived line (`None` = not a pitch source).
     pub fn pitch_source_notes(&self) -> Option<Vec<MidiNoteEvent>> {
         if !self.pitch_source.enabled {
             return None;
@@ -963,12 +884,10 @@ impl MidiTakeData {
         Some(self.flatten_with(self.pitch_source.options))
     }
 
-    /// 按给定规则压平。**唯一的 flatten 实现**（I20）。
-    ///
-    /// 三处与旧实现的差别，都是等价化简：
-    /// 1. 静音过滤提到扫描**之前**（旧实现每个区间都 `filter` 一次）；
-    /// 2. 通道过滤也提到扫描之前（旧实现每个区间都 `retain` 一次）；
-    /// 3. `Channel(n)` 的语义变成“掩码里只有第 n 位”，由迁移保证旧数据等价。
+    /// Flattens by the given rules. The only flatten implementation (I20). Differences from the
+    /// old one are equivalent simplifications: mute and channel filtering happen once before
+    /// the sweep, and `Channel(n)` means "only bit n in the mask" (migration keeps old data
+    /// equivalent). See docs page for the sweep-line rationale.
     pub fn flatten_with(&self, options: PitchSourceOptions) -> Vec<MidiNoteEvent> {
         let source: Vec<MidiNoteEvent> = self
             .baked_notes()
@@ -979,35 +898,16 @@ impl MidiTakeData {
         if source.is_empty() {
             return Vec::new();
         }
-        /*
-         * 【为什么是扫描线】旧实现对每个边界区间重新扫一遍全部音符：n 枚音符约
-         * 2n 个区间 × n 次比较 = O(n²)。1000 枚约 200 万次，20000 枚约 8 亿次 ——
-         * 而本函数在**每次读快照**、**每次参数块布局键**、**每次分析缓存键**、
-         * **每次装配**里都会被调用，且不缓存。扫描线把"当前在响的音符"做成一个
-         * 按 (音高, 序号) 排序的有序集合，每个边界只做 O(log n) 次增删。
-         *
-         * 【等价性为什么成立】边界是去重后的 b[0] < … < b[m-1]。旧实现里区间
-         * (b[i], b[i+1]) 的活动集合是 `start < b[i+1] - 1e-9 && end > b[i] + 1e-9`；
-         * 由于每个 start / end 本身就是某个边界、而相邻边界相距 > 1e-9，这两条
-         * 等价于 `start <= b[i]` 与 `end >= b[i+1]`。于是"走过边界 b[i] 时先移除
-         * end == b[i] 的、再加入 start == b[i] 的"恰好给出该区间的活动集合。
-         *
-         * 【并列取值为什么照旧】`max_by` 在并列时返回**最后**一个、`min_by` 返回
-         * **第一个**（std 的承诺）。有序集合的键是 (音高, 源序号)，于是
-         * `next_back()` / `next()` 分别给出"最大音高里序号最大"与"最小音高里
-         * 序号最小"——与旧实现逐位相同。
-         */
+        // Sweep line, O(n log n) instead of O(n^2); must match the old implementation bit for bit
+        // (tie-breaking by (pitch, source index)). Rationale: docs page.
         let mut times: Vec<f64> = Vec::with_capacity(source.len() * 2);
         for note in &source {
             times.push(note.start_sec);
             times.push(note.end_sec);
         }
         times.sort_by(f64::total_cmp);
-        /*
-         * 去重规则必须与 `Vec::dedup_by` 逐位相同：拿**当前元素与最后一个保留
-         * 元素**比较（而不是与前一个元素），容差 1e-9。写成"相邻比较"会在
-         * 1.0 / 1.0+0.6e-9 / 1.0+1.2e-9 这种链上给出不同的边界集合。
-         */
+        // Dedup must match `Vec::dedup_by` bit for bit: compare the current element with the last
+        // kept one (not the previous element), tolerance 1e-9.
         let mut bounds: Vec<f64> = Vec::with_capacity(times.len());
         for time in times {
             let same_as_last = bounds
@@ -1017,7 +917,7 @@ impl MidiTakeData {
                 bounds.push(time);
             }
         }
-        // 每个音符的起止落在哪个边界上（边界是所在等值段的**首个**时间，恒 <= 该时间）。
+        // Boundary index of each note's start/end (the first time of its equal run, always <= it).
         let bound_index = |time: f64| -> usize {
             bounds
                 .partition_point(|bound| *bound <= time)
@@ -1104,14 +1004,9 @@ impl Default for MidiTakeData {
 #[cfg(test)]
 mod tests;
 
-/// **跨语言一致性**：显示侧的派生行（`features/midiEditor/pitchRow.ts`）必须与
-/// 音频侧的 `flatten_with` 逐段相同。
-///
-/// 【为什么夹具在前端目录】它同时被 TS（`pitchRow.parity.test.ts`）与这里读。
-/// 放在任何一侧都会让另一侧跨仓库引用；放在 `frontend/tests/fixtures` 是因为
-/// 那个目录已经存在，且 `frontend/` 是 vitest 的工作目录，TS 侧读它更自然。
-/// 这里用 `CARGO_MANIFEST_DIR` 反向定位，路径不对时测试会直接报"目录不可读"，
-/// 不会静默跳过。
+/// Cross-language parity: the frontend derived row (`features/midiEditor/pitchRow.ts`) must
+/// equal the audio-side `flatten_with` segment by segment. Fixtures live in
+/// `frontend/tests/fixtures` (see docs page).
 #[cfg(test)]
 mod parity {
     use super::*;
@@ -1153,7 +1048,7 @@ mod parity {
             .join("pitch-row")
     }
 
-    /// 夹具逐段比对（容差 1e-6，与 TS 侧同值）。
+    /// Compares fixtures segment by segment (tolerance 1e-6, same as the TS side).
     #[test]
     fn the_display_projection_matches_the_audio_projection() {
         let dir = fixture_dir();

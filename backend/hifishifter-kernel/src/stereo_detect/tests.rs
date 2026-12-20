@@ -44,7 +44,7 @@ fn differing_planes_are_true_stereo() {
 
 #[test]
 fn tolerance_absorbs_codec_noise() {
-    // 有损编码后左右声道可能有 1e-5 级差异。
+    // Lossy encoding can leave ~1e-5 L/R differences.
     let pcm = interleave(&[[0.5, 0.5 + 2e-6], [0.25, 0.25 - 2e-6]]);
     let loose = DetectOptions {
         tolerance: 1e-5,
@@ -55,7 +55,7 @@ fn tolerance_absorbs_codec_noise() {
         ChannelVerdict::FakeStereo
     );
 
-    // 同一份数据在更严容差下判为真立体声。
+    // The same data is true stereo under a stricter tolerance.
     let strict = DetectOptions {
         tolerance: 1e-7,
         ..Default::default()
@@ -72,7 +72,7 @@ fn empty_and_degenerate_inputs_are_unknown() {
         analyze_interleaved(&[], 2, SR, &opts()),
         ChannelVerdict::Unknown
     );
-    // 尾部残缺（不足一帧）不该 panic。
+    // A truncated tail (less than one frame) must not panic.
     assert_eq!(
         analyze_interleaved(&[0.5f32], 2, SR, &opts()),
         ChannelVerdict::Unknown
@@ -81,8 +81,8 @@ fn empty_and_degenerate_inputs_are_unknown() {
 
 #[test]
 fn sampling_checks_the_tail_not_only_the_head() {
-    // 4 秒素材，前 3.9 秒完全一致、最后 0.1 秒分叉。
-    // 采样必须覆盖尾部，否则会误判为假立体声。
+    // 4 s of material: the first 3.9 s identical, the last 0.1 s diverging.
+    // Sampling must cover the tail, or it is misjudged as fake stereo.
     let frames = SR as usize * 4;
     let mut pcm = Vec::with_capacity(frames * 2);
     for i in 0..frames {
@@ -98,7 +98,7 @@ fn sampling_checks_the_tail_not_only_the_head() {
 
 #[test]
 fn window_count_zero_scans_everything() {
-    // 单窗口全量扫描时，中段分叉也必须被发现。
+    // In a single full-scan window, a mid-section divergence must still be found.
     let frames = SR as usize * 2;
     let mut pcm = Vec::with_capacity(frames * 2);
     for i in 0..frames {
@@ -133,7 +133,7 @@ fn sample_windows_cover_head_and_tail() {
 
 #[test]
 fn sample_windows_degenerate_cases() {
-    // 区间短于一个窗口 → 单窗口全覆盖。
+    // Region shorter than one window -> one window covers everything.
     let o = DetectOptions {
         window_sec: 1.0,
         window_count: 12,
@@ -187,28 +187,28 @@ fn verdict_cache_key_separates_fingerprint_policy_and_region() {
     };
     verdict_cache_put(base.clone(), real);
 
-    // 内容指纹变了（文件被替换）→ 必须失效。
+    // Content fingerprint changed (file replaced) -> must miss.
     let replaced = VerdictKey {
         fingerprint: Some(999),
         ..base.clone()
     };
     assert!(verdict_cache_get(&replaced).is_none());
 
-    // 策略签名变了（用户改了容差）→ 必须失效。
+    // Policy signature changed (user changed tolerance) -> must miss.
     let repolicy = VerdictKey {
         policy_sig: 2,
         ..base.clone()
     };
     assert!(verdict_cache_get(&repolicy).is_none());
 
-    // 区间变了 → 必须失效（判定只对给定区间负责）。
+    // Region changed -> must miss (a verdict only covers its region).
     let reregion = VerdictKey {
         region_q: Some((0, 1000)),
         ..base.clone()
     };
     assert!(verdict_cache_get(&reregion).is_none());
 
-    // 原键仍命中。
+    // The original key still hits.
     assert_eq!(verdict_cache_get(&base), Some(real));
 }
 
@@ -287,7 +287,7 @@ fn unknown_verdict_is_not_cached() {
 fn quantize_region_is_millisecond_and_none_preserving() {
     assert_eq!(quantize_region(None), None);
     assert_eq!(quantize_region(Some((1.0004, 2.9996))), Some((1000, 3000)));
-    // 非有限值不 panic。
+    // Non-finite values must not panic.
     assert_eq!(
         quantize_region(Some((f64::NAN, f64::INFINITY))),
         Some((0, 0))
@@ -296,8 +296,8 @@ fn quantize_region_is_millisecond_and_none_preserving() {
 
 #[test]
 fn plan_windows_lands_inside_a_late_region() {
-    // 回归（旧实现的核心缺陷）：区间起点远晚于抽样预算时，非 WAV 路径曾
-    // 直接放弃（Unknown）。现在窗口必须落在区间**内部**，一个都不能越界。
+    // Regression: when the region starts far past the sampling budget the non-WAV path used
+    // to give up (Unknown). Windows must now lie inside the region, none out of bounds.
     let opts = DetectOptions {
         window_sec: 0.25,
         window_count: 12,
@@ -305,8 +305,8 @@ fn plan_windows_lands_inside_a_late_region() {
         container_budget_sec: DEFAULT_CONTAINER_BUDGET_SEC,
     };
     let sr = 44_100u32;
-    let total = sr as u64 * 300; // 5 分钟
-    let start = sr as u64 * 60; // 从第 60 秒开始消费
+    let total = sr as u64 * 300; // 5 minutes
+    let start = sr as u64 * 60; // consumption starts at second 60
     let end = sr as u64 * 70;
     let (windows, truncated) = plan_region_windows(start, end, total, total, sr, &opts);
 
@@ -323,7 +323,8 @@ fn plan_windows_lands_inside_a_late_region() {
             window_start + *len as u64
         );
     }
-    // 首尾都要锚定在区间内：只看开头正是"该判没判"的成因。
+    // First and last windows are anchored inside the region (looking only at the start was
+    // the cause of missed verdicts).
     assert_eq!(
         windows.first().unwrap().0,
         start,
@@ -347,13 +348,13 @@ fn plan_windows_truncates_beyond_the_decode_budget() {
     let sr = 44_100u32;
     let total = sr as u64 * 300;
     let budget = sr as u64 * 30;
-    // 区间整个落在预算之外：没有窗口可收，且必须报告截断。
+    // Region entirely beyond the budget: no windows, and truncation must be reported.
     let (windows, truncated) =
         plan_region_windows(sr as u64 * 60, sr as u64 * 70, total, budget, sr, &opts);
     assert!(windows.is_empty(), "预算外的区间不该产出窗口");
     assert!(truncated, "预算外必须报告截断（上层据此不下折叠结论）");
 
-    // 区间横跨预算边界：只收预算内的窗口，仍然报告截断。
+    // Region straddles the budget: only in-budget windows, still reported as truncated.
     let (windows, truncated) = plan_region_windows(0, total, total, budget, sr, &opts);
     assert!(truncated, "横跨预算边界必须报告截断");
     assert!(!windows.is_empty(), "预算内的窗口仍应被收割");
@@ -366,7 +367,7 @@ fn plan_windows_truncates_beyond_the_decode_budget() {
 fn plan_windows_drops_what_the_file_cannot_hold() {
     let opts = DetectOptions::default();
     let sr = 44_100u32;
-    // header 声明 100 秒，但只规划到 50 秒：区间超出文件的部分要丢弃。
+    // Header says 100 s but only 50 s is planned: the part beyond the file is dropped.
     let total = sr as u64 * 100;
     let (windows, truncated) =
         plan_region_windows(sr as u64 * 50, sr as u64 * 120, total, u64::MAX, sr, &opts);
@@ -384,7 +385,7 @@ fn plan_windows_is_empty_for_a_degenerate_region() {
     let opts = DetectOptions::default();
     let sr = 44_100u32;
     let total = sr as u64 * 10;
-    // 起止相同（trim 到零长）→ 没有窗口，且不算"截断"（区间本身是空的）。
+    // Equal start/end (trimmed to zero length) -> no windows, not "truncated" (empty region).
     let (windows, truncated) = plan_region_windows(1000, 1000, total, total, sr, &opts);
     assert!(windows.is_empty());
     assert!(!truncated);
@@ -392,7 +393,7 @@ fn plan_windows_is_empty_for_a_degenerate_region() {
 
 #[test]
 fn incomplete_coverage_never_folds() {
-    // 折叠是不可逆的听感损失：覆盖不全时"假立体声"必须降级为"不做结论"。
+    // Folding is irreversible: with incomplete coverage "fake stereo" must degrade to Unknown.
     let fake = VerdictDetail {
         verdict: ChannelVerdict::FakeStereo,
         frames_compared: 100,
@@ -401,7 +402,7 @@ fn incomplete_coverage_never_folds() {
     };
     assert_eq!(degrade_incomplete(fake).verdict, ChannelVerdict::Unknown);
 
-    // "真立体声"是安全结论（不折叠），照常下发。
+    // "True stereo" is the safe verdict (no fold) and is reported as usual.
     let real = VerdictDetail {
         verdict: ChannelVerdict::TrueStereo,
         frames_compared: 100,
@@ -409,11 +410,11 @@ fn incomplete_coverage_never_folds() {
         max_abs_diff: 0.5,
     };
     assert_eq!(degrade_incomplete(real).verdict, ChannelVerdict::TrueStereo);
-    // 证据一并保留，便于用户判断要不要放宽容差。
+    // Evidence is kept so the user can decide whether to relax the tolerance.
     assert_eq!(degrade_incomplete(real).violating_frames, 7);
 }
 
-/// 写入一个临时 WAV（32f，指定声道内容）并返回路径。
+/// Writes a temporary WAV (32f, given channel content) and returns its path.
 fn write_temp_wav(name: &str, sample_rate: u32, frames: &[[f32; 2]]) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join("hifishifter_stereo_detect_test");
     std::fs::create_dir_all(&dir).expect("create temp dir");
@@ -433,18 +434,17 @@ fn write_temp_wav(name: &str, sample_rate: u32, frames: &[[f32; 2]]) -> std::pat
     path
 }
 
-/// 仓库自带的非 WAV 夹具（mp3）。相对路径取决于工作目录，因此从
-/// `CARGO_MANIFEST_DIR` 反推仓库根，避免夹具"永远找不到"而让测试空跑。
+/// The repo's non-WAV fixture (mp3). Resolved from `CARGO_MANIFEST_DIR` because relative
+/// paths depend on the working directory.
 fn demo_mp3() -> Option<std::path::PathBuf> {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("third_party/signalsmith-stretch/signalsmith-stretch/web/demo/loop.mp3");
     path.is_file().then_some(path)
 }
 
-/// 走**顺序**路径判定（与本模块的生产入口不同：它绕开"优先 seek"的选择逻辑）。
-///
-/// 存在的意义是给 seek 路径当对照物 —— 只有把两条取数路径摆在一起比，才能
-/// 证明"换了取数方式"没有顺带改掉"怎么判"。
+/// Detects via the sequential path (bypassing the "seek first" selection of the production
+/// entry). It is the reference for the seek path: comparing both proves that changing how
+/// data is fetched did not change how it is judged.
 fn verdicts_via_sequential_path(
     path: &Path,
     regions: &[Option<(f64, f64)>],
@@ -480,9 +480,8 @@ fn verdicts_via_sequential_path(
 
 #[test]
 fn seek_sampling_engages_and_agrees_with_the_sequential_path() {
-    // seek 采样是本模块唯一的"换一种取数方式"的优化。它必须能真的跑起来
-    //（否则这段代码是死码，长素材的覆盖问题一点没解决），且对同一份窗口
-    // 给出与顺序收割**相同的结论**（否则就是把优化变成了行为变更）。
+    // Seek sampling must really run (not dead code) and give the same verdict as sequential
+    // harvesting over the same windows (not a behavior change).
     let Some(path) = demo_mp3() else {
         return;
     };
@@ -512,10 +511,9 @@ fn seek_sampling_engages_and_agrees_with_the_sequential_path() {
 
 #[test]
 fn seek_gives_full_coverage_where_a_tight_sequential_budget_cannot() {
-    // 这条钉的是本次改动的**收益**：`container_budget_sec` 的语义从"能看多远"
-    // 变成"愿意付多少总解码量"。顺序路径的代价与文件长度成正比，预算一紧就
-    // 只能丢窗口 ⇒ 覆盖不完整 ⇒ FakeStereo 被降级成 Unknown（长素材永远折叠
-    // 不了）；seek 路径的代价只与窗口数有关，同样的预算下能覆盖到文件结尾。
+    // Pins the benefit: `container_budget_sec` means "total decode amount we pay". Sequential
+    // cost scales with file length, so a tight budget drops windows and degrades FakeStereo to
+    // Unknown; seek cost depends only on window count and reaches the file end.
     let Some(path) = demo_mp3() else {
         return;
     };
@@ -526,16 +524,18 @@ fn seek_gives_full_coverage_where_a_tight_sequential_budget_cannot() {
     let total = header.total_frames;
     let total_sec = total as f64 / sr as f64;
 
-    // 容差拉满 ⇒ 只要覆盖完整就必然判 FakeStereo，于是结论直接反映覆盖率。
+    // Maxed tolerance => complete coverage always yields FakeStereo, so the verdict reflects
+    // coverage directly.
     let opts = DetectOptions {
         tolerance: 1.0,
         ..Default::default()
     };
     let window_budget_sec = 12.0 * (opts.window_sec + SEEK_PRIMING_SEC);
-    // 预算必须"够 seek 抽完所有窗口、却不够顺序解到文件结尾"。
+    // The budget must suffice for seek to take all windows but not for sequential decoding to
+    // reach the file end.
     let budget_sec = window_budget_sec + 1.0;
     if total_sec <= budget_sec + 2.0 {
-        // 素材太短，顺序路径同样能覆盖到结尾：测不出差别，跳过。
+        // Material too short: sequential also reaches the end, no difference to test; skip.
         return;
     }
     let opts = DetectOptions {
@@ -562,18 +562,12 @@ fn seek_gives_full_coverage_where_a_tight_sequential_budget_cannot() {
     );
 }
 
-/// 生成一个**长**素材，供"长文件"用例使用。
+/// Generates a long fixture for the "long file" cases and returns `(path, seconds, sample_rate)`.
 ///
-/// # 为什么要自己造，而且特意用非 `.wav` 扩展名
-///
-/// - 仓库里没有长素材，而拼接 mp3 行不通：每段都自带声明时长的头，探出来的
-///   仍是第一段的时长（那样"长"是假的，测试会悄悄退化成空转）。
-/// - 造 WAV 内容但**存成 `.bin`**：`.wav` 会走 hound 的按窗口 seek 快路径，
-///   那条路径本来就不受预算的位置限制，测不出我们要测的东西；换个扩展名后
-///   才会走 Symphonia 的容器路径，也就是真实长素材（mp3/flac/m4a…）走的路。
-/// - RIFF 头里的 data 长度是**真实的**，所以探测出的总时长是准的。
-///
-/// 返回 `(路径, 秒数, 采样率)`。
+/// Built by hand because the repo has no long media and concatenated mp3s keep the first
+/// segment's header duration. WAV content is stored as `.bin` so it takes the Symphonia
+/// container path (a `.wav` would use hound's seek fast path, which ignores the position
+/// budget). The RIFF data length is real, so the probed duration is accurate.
 fn write_long_fake_stereo_wav(secs: usize, sample_rate: u32) -> Option<std::path::PathBuf> {
     let dir = std::env::temp_dir().join("hifishifter_stereo_detect");
     std::fs::create_dir_all(&dir).ok()?;
@@ -585,7 +579,7 @@ fn write_long_fake_stereo_wav(secs: usize, sample_rate: u32) -> Option<std::path
     let frames = secs * sample_rate as usize;
     let mut data = Vec::with_capacity(frames * 4);
     for i in 0..frames {
-        // 两个声道**逐样本相同** ⇒ 真正的假立体声，默认容差下必然判 FakeStereo。
+        // Both channels identical sample by sample => real fake stereo => FakeStereo.
         let phase = (i as f32 / sample_rate as f32) * 2.0 * std::f32::consts::PI * 220.0;
         let sample = (phase.sin() * 0.5 * i16::MAX as f32) as i16;
         data.extend_from_slice(&sample.to_le_bytes());
@@ -599,7 +593,7 @@ fn write_long_fake_stereo_wav(secs: usize, sample_rate: u32) -> Option<std::path
     out.extend_from_slice(b"fmt ");
     out.extend_from_slice(&16u32.to_le_bytes());
     out.extend_from_slice(&1u16.to_le_bytes()); // PCM
-    out.extend_from_slice(&2u16.to_le_bytes()); // 双声道
+    out.extend_from_slice(&2u16.to_le_bytes()); // stereo
     out.extend_from_slice(&sample_rate.to_le_bytes());
     out.extend_from_slice(&(sample_rate * 4).to_le_bytes()); // byte rate
     out.extend_from_slice(&4u16.to_le_bytes()); // block align
@@ -613,12 +607,9 @@ fn write_long_fake_stereo_wav(secs: usize, sample_rate: u32) -> Option<std::path
 
 #[test]
 fn a_long_container_folds_under_the_import_budget() {
-    // 用户报告的场景：拖入一个**很长的**素材，然后等了好几秒。
-    //
-    // 改动前，导入路径只有两条烂路：解到文件结尾（数秒等待），或在预算内丢
-    // 窗口 ⇒ 覆盖不完整 ⇒ 只敢下发 TrueStereo ⇒ 长素材永远折叠不了。
-    // 改动后 seek 采样让代价只随**窗口数**增长，于是同一份导入预算就够覆盖
-    // 全长 —— 这条测试把"更慢"与"漏判"两个方向一起钉住。
+    // Scenario: dragging in a very long clip used to wait seconds (decode to the end) or, within
+    // budget, drop windows and never fold. Seek sampling makes cost grow with window count only,
+    // so the import budget covers the full length; pins both "slower" and "missed verdict".
     const SECS: usize = 90;
     const SR: u32 = 22_050;
     let Some(long) = write_long_fake_stereo_wav(SECS, SR) else {
@@ -640,7 +631,7 @@ fn a_long_container_folds_under_the_import_budget() {
         "RIFF 头声明的时长必须真实（{total_sec}s ≈ {SECS}s），否则'长'是假的"
     );
 
-    // 默认容差：逐样本相同的两声道 ⇒ 覆盖完整就必然判 FakeStereo。
+    // Default tolerance: identical channels => complete coverage yields FakeStereo.
     let opts = DetectOptions {
         container_budget_sec: IMPORT_CONTAINER_BUDGET_SEC,
         ..Default::default()
@@ -654,7 +645,7 @@ fn a_long_container_folds_under_the_import_budget() {
     let budget_frames =
         ((opts.container_budget_sec * header.sample_rate as f64).round() as u64).max(1);
 
-    // ① seek 采样：代价只随窗口数增长 ⇒ 导入预算内覆盖 90 秒全长。
+    // 1) Seek sampling: cost grows with window count only => covers the full 90 s in budget.
     let by_seek = analyze_container_regions_by_seek(
         &long,
         &regions,
@@ -670,8 +661,8 @@ fn a_long_container_folds_under_the_import_budget() {
         "seek 采样必须在导入预算内覆盖长素材全长"
     );
 
-    // ② 对照：同样的预算下顺序路径够不到结尾，只能给出保守结论 —— 这正是
-    //    改动前长素材永远折叠不了的原因。
+    // 2) Control: with the same budget the sequential path cannot reach the end and gives
+    //    only the conservative verdict.
     let sequential = verdicts_via_sequential_path(&long, &regions, &opts);
     assert_eq!(
         sequential[0].verdict,
@@ -679,7 +670,7 @@ fn a_long_container_folds_under_the_import_budget() {
         "顺序路径在同样的导入预算下够不到结尾（改动要解决的就是它）"
     );
 
-    // ③ 生产入口（自动选路）必须真的走到 seek，而不是回落。
+    // 3) The production entry (auto path choice) must really use seek, not fall back.
     let production = analyze_other_container_regions(&long, &regions, &opts);
     assert_eq!(
         production[0].verdict,
@@ -692,9 +683,9 @@ fn a_long_container_folds_under_the_import_budget() {
 
 #[test]
 fn seek_path_is_abandoned_when_landing_off_target() {
-    // 全有或全无闸门的直接体现：落点容差是「请求起点 + 一个窗口长」。这里
-    // 不构造真实的错位 seek（那需要伪造容器），只钉住判定落点是否可接受的
-    // 那段纯逻辑，防止将来把容差放宽到"总是接受"。
+    // All-or-nothing gate: landing tolerance is requested start + one window length. A real
+    // misplaced seek needs a forged container, so only the pure acceptance logic is pinned
+    // (guards against loosening it to "always accept").
     let window_frames = 11_025u64; // 0.25s @ 44.1kHz
     let start = 441_000u64;
     let align_tolerance = window_frames;
@@ -715,10 +706,9 @@ fn seek_path_is_abandoned_when_landing_off_target() {
 
 #[test]
 fn a_truncated_region_does_not_degrade_its_siblings() {
-    // 回归：截断标记曾是一个**文件级**标志，回流到该文件所有区间。于是
-    // "文件里存在某个读不到的区间"会把同文件的其他区间全部降级成
-    // Unknown —— 表现为同一文件里有的 Take 折叠了、有的没有，而判定结果
-    // 取决于某个区间和谁被放在同一批里分析（批次边界一变，结论就变）。
+    // Regression: the truncation flag was file-level and flowed back to every region, so one
+    // unreadable region degraded all others of the same file to Unknown (verdicts depended on
+    // batch composition).
     let Some(path) = demo_mp3() else {
         return;
     };
@@ -728,18 +718,19 @@ fn a_truncated_region_does_not_degrade_its_siblings() {
     let sr = header.sample_rate;
     let total = header.total_frames;
     let total_sec = total as f64 / sr as f64;
-    // 容差拉满 ⇒ 任何差异都判"一致" ⇒ 覆盖完整就必然是 FakeStereo。
+    // Maxed tolerance => any difference counts as identical => complete coverage is FakeStereo.
     let opts = DetectOptions {
         tolerance: 1.0,
         container_budget_sec: 2.0,
         ..Default::default()
     };
 
-    // 区间 0 完全在预算内（0~1s）；区间 1 远超 2 秒预算 ⇒ 只有它被截断。
+    // Region 0 is fully within budget (0-1 s); region 1 is far beyond the 2 s budget, so only
+    // it is truncated.
     let r0 = Some((0.0, 1.0));
     let r1 = Some((total_sec * 0.8, total_sec * 0.8 + 0.5));
 
-    // 冷缓存：两个区间在**同一次**调用里一起分析（污染只在同批时发生）。
+    // Cold cache: both regions analyzed in the same call (contamination only happens in a batch).
     let both = verdict_for_regions_detailed(&path, &[r0, r1], &opts);
     assert_eq!(
         both[0].verdict,
@@ -759,9 +750,8 @@ fn a_truncated_region_does_not_degrade_its_siblings() {
 
 #[test]
 fn a_region_is_judged_the_same_whatever_it_is_batched_with() {
-    // 更强的性质：一个区间的判定**与批次无关** —— 单独判、和好区间一起判、
-    // 和坏区间一起判，都必须得到同一个结论。这条直接钉死"同文件有的折叠
-    // 有的没折叠"这类不一致。
+    // Stronger property: a region's verdict is independent of the batch (alone, with a good
+    // region, or with a bad region): same verdict each time.
     let Some(path) = demo_mp3() else {
         return;
     };
@@ -778,7 +768,7 @@ fn a_region_is_judged_the_same_whatever_it_is_batched_with() {
     verdict_cache_clear();
     let _cache_guard = verdict_cache_test_lock();
     let alone = verdict_for_regions_detailed(&path, &[good], &opts)[0].verdict;
-    // 每次都清缓存：命中缓存会掩盖批次相关的问题（这正是原 bug 难现的原因）。
+    // Clear the cache every time: a hit would mask batch-dependent problems.
     verdict_cache_clear();
     let with_bad = verdict_for_regions_detailed(&path, &[good, bad], &opts)[0].verdict;
     verdict_cache_clear();
@@ -792,9 +782,8 @@ fn a_region_is_judged_the_same_whatever_it_is_batched_with() {
 
 #[test]
 fn every_slice_of_one_fake_stereo_source_folds_together() {
-    // 直接映射用户报告的场景：同一文件（mp3）被切成多个 Take，消费区间
-    // 各不相同，有的甚至越出文件末尾。它们必须**全部**得出同一结论，
-    // 而不是有的折叠有的不折叠。
+    // Reported scenario: one mp3 cut into several takes with different consumed regions, some
+    // past the file end. All must reach the same verdict.
     let Some(path) = demo_mp3() else {
         return;
     };
@@ -802,16 +791,16 @@ fn every_slice_of_one_fake_stereo_source_folds_together() {
     let _cache_guard = verdict_cache_test_lock();
     let header = crate::audio_utils::try_read_audio_header_only(&path).expect("probe");
     let total_sec = header.total_frames as f64 / header.sample_rate as f64;
-    // 容差拉满 ⇒ 该文件处处判"一致"，于是覆盖完整的切片都应折叠。
+    // Maxed tolerance => identical everywhere, so every fully covered slice should fold.
     let opts = DetectOptions {
         tolerance: 1.0,
         ..Default::default()
     };
 
     let slices = vec![
-        Some((0.0, 1.0)),                               // 开头
-        Some((total_sec * 0.5, total_sec * 0.5 + 1.0)), // 中段
-        Some((total_sec - 1.0, total_sec)),             // 结尾
+        Some((0.0, 1.0)),                               // start
+        Some((total_sec * 0.5, total_sec * 0.5 + 1.0)), // middle
+        Some((total_sec - 1.0, total_sec)),             // end
     ];
     let details = verdict_for_regions_detailed(&path, &slices, &opts);
     for (index, detail) in details.iter().enumerate() {
@@ -825,9 +814,9 @@ fn every_slice_of_one_fake_stereo_source_folds_together() {
 
 #[test]
 fn container_region_far_into_the_file_is_still_judged() {
-    // 回归（旧实现的核心缺陷）：非 WAV 路径只能看文件头 3 秒，且区间起点
-    // 一旦晚于抽样预算就直接 `Unknown` —— 从中段切出来的 Take 在 mp3/flac
-    // 源上**永远判不出来**。现在窗口沿整个消费区间铺开，中段同样有结论。
+    // Regression: the non-WAV path only saw the first 3 s and returned `Unknown` for regions
+    // starting later, so mid-file takes of mp3/flac sources were never decided. Windows now
+    // spread over the whole consumed region.
     verdict_cache_clear();
     let _cache_guard = verdict_cache_test_lock();
     let Some(path) = demo_mp3() else {
@@ -840,7 +829,7 @@ fn container_region_far_into_the_file_is_still_judged() {
     assert!(total_sec > 10.0, "夹具太短，取不到'3 秒预算之外'的区间");
 
     let opts = DetectOptions::default();
-    // 区间整个落在旧预算（0.25 × 12 = 3 秒）之外。
+    // The region lies entirely beyond the old budget (0.25 x 12 = 3 s).
     let region = Some((total_sec * 0.6, (total_sec * 0.7).min(total_sec)));
     let detail = verdict_for_file_detailed(&path, region, &opts);
     assert_ne!(
@@ -856,8 +845,8 @@ fn container_region_far_into_the_file_is_still_judged() {
 
 #[test]
 fn container_windows_cover_the_head_and_tail_of_the_region() {
-    // 容器路径现在与 WAV 路径共用同一套窗口规划：首尾都锚定在区间内。
-    // 只判开头正是"该判没判"的成因（前几秒有立体声 intro、主体是单声道）。
+    // The container path shares the WAV window plan: first and last windows are anchored in
+    // the region (judging only the start missed stereo-intro + mono-body files).
     let Some(path) = demo_mp3() else {
         return;
     };
@@ -880,7 +869,7 @@ fn container_windows_cover_the_head_and_tail_of_the_region() {
 fn wav_file_fake_stereo_is_detected_via_seek_windows() {
     verdict_cache_clear();
     let _cache_guard = verdict_cache_test_lock();
-    // 2 秒，远超 12 × 0.25s 的抽样预算 → 走 seek 窗口路径。
+    // 2 s, far beyond the 12 x 0.25 s sampling budget -> takes the seek window path.
     let frames: Vec<[f32; 2]> = (0..SR as usize * 2)
         .map(|i| {
             let v = ((i as f32) * 0.001).sin() * 0.5;
@@ -919,7 +908,7 @@ fn wav_file_true_stereo_is_detected() {
 fn wav_verdict_is_memoized_and_region_scoped() {
     verdict_cache_clear();
     let _cache_guard = verdict_cache_test_lock();
-    // 前 1 秒一致、后 1 秒分叉。
+    // First second identical, last second diverging.
     let half = SR as usize;
     let frames: Vec<[f32; 2]> = (0..half * 2)
         .map(|i| {
@@ -933,19 +922,19 @@ fn wav_verdict_is_memoized_and_region_scoped() {
         .collect();
     let path = write_temp_wav("region_scoped.wav", SR, &frames);
 
-    // 只看前 1 秒 → 假立体声。
+    // Only the first second -> fake stereo.
     assert_eq!(
         verdict_for_file(&path, Some((0.0, 1.0)), &opts()),
         ChannelVerdict::FakeStereo
     );
-    // 整个文件 → 真立体声（尾部窗口覆盖到分叉段）。
+    // Whole file -> true stereo (the tail window covers the diverging part).
     assert_eq!(
         verdict_for_file(&path, None, &opts()),
         ChannelVerdict::TrueStereo
     );
 
-    // 记忆生效：同一区间重复查询仍返回首次结论（此处两次调用都命中缓存，
-    // 断言的是"结果稳定"而非"重新解码"——后者由 verdict_cache 单测覆盖）。
+    // Memoization: repeated queries return the first verdict (asserts stability, not
+    // re-decoding; the latter is covered by the verdict_cache tests).
     assert_eq!(
         verdict_for_file(&path, Some((0.0, 1.0)), &opts()),
         ChannelVerdict::FakeStereo
@@ -955,16 +944,16 @@ fn wav_verdict_is_memoized_and_region_scoped() {
 
 #[test]
 fn resolve_region_clamps_and_handles_none() {
-    // None → 整文件。
+    // None -> whole file.
     assert_eq!(resolve_region(None, 44_100, SR), (0, 44_100));
-    // 越界钳制。
+    // Out-of-range clamping.
     assert_eq!(resolve_region(Some((-5.0, 1e9)), 44_100, SR), (0, 44_100));
-    // 正常区间。
+    // Normal region.
     assert_eq!(
         resolve_region(Some((0.5, 1.0)), 44_100, SR),
         (22_050, 44_100)
     );
-    // 反向区间 → 空区间（起点与终点相同），不 panic。
+    // Reversed region -> empty region (same start and end); must not panic.
     let (s, e) = resolve_region(Some((2.0, 1.0)), 44_100, SR);
     assert_eq!(s, e);
 }

@@ -1,21 +1,18 @@
-//! f32 → 整数量化，WAV（i16/i24）与 FLAC 共用；支持可选 TPDF 抖动。
+//! f32 to integer quantization shared by WAV (i16/i24) and FLAC, with optional TPDF dither.
 //!
-//! 缩放约定：满幅 `[-1, 1] × 2^(bits-1)`，round-half-away-from-zero，
-//! 结果钳制到 `[-2^(bits-1), 2^(bits-1)-1]`。与重构前 WAV 16/24 导出行为
-//! 基本一致（差异仅在满幅附近的缩放基准 `×32767 → ×32768 后钳制`，
-//! 幅度差约 0.0003 dB，听感不可辨）。
+//! Design notes: docs/backend/hifishifter-kernel/encode/quantize.md
 
 use super::DitherMode;
 
-/// xorshift64* PRNG：抖动需要确定性输出（同一工程两次渲染逐样本一致），
-/// 因此使用固定种子的本地 PRNG，而非全局熵源。
+/// xorshift64* PRNG. Dither needs deterministic output (two renders of one project are identical
+/// sample by sample), so a local PRNG with a fixed seed is used instead of a global entropy source.
 pub struct DitherState {
     state: u64,
 }
 
 impl DitherState {
     pub fn new(seed: u64) -> Self {
-        // 全 0 是 xorshift64* 的不动点，强制非零。
+        // All-zero is the fixed point of xorshift64*; force non-zero.
         DitherState { state: seed | 1 }
     }
 
@@ -28,16 +25,15 @@ impl DitherState {
         x.wrapping_mul(0x2545_F491_4F6C_DD1D)
     }
 
-    /// `[0, 1)` 均匀分布（24-bit 尾数，远超 1 LSB 抖动所需的分辨率）。
+    /// Uniform on `[0, 1)` (24-bit mantissa, far finer than 1 LSB dither needs).
     fn next_f32(&mut self) -> f32 {
         (self.next_u64() >> 40) as f32 / (1u64 << 24) as f32
     }
 }
 
-/// 量化单个样本：f32 `[-1, 1]` → `bits` 位有符号整数。
-///
-/// TPDF 抖动在量化前注入：两个均匀分布之差构成 `[-1, 1)` 三角分布，
-/// 峰峰 2 LSB，可将量化噪声去相关化为白噪。
+/// Quantizes one sample: f32 `[-1, 1]` to a `bits`-wide signed integer. TPDF dither is injected
+/// before quantization: the difference of two uniform variables is a triangular distribution on
+/// `[-1, 1)`, 2 LSB peak-to-peak, which decorrelates quantization noise into white noise.
 pub fn quantize_sample(value: f32, bits: u32, dither: DitherMode, rng: &mut DitherState) -> i32 {
     let half = (1i64 << (bits - 1)) as f32;
     let min = -(1i64 << (bits - 1));
@@ -77,8 +73,8 @@ mod tests {
     #[test]
     fn quantize_rounds_half_away_from_zero() {
         let mut rng = DitherState::new(7);
-        // 0.5 LSB 处四舍五入远离零（0.25 × 32768 = 8192 恰为整数，无舍入；
-        // 用 8192.5 的等价值 0.25000763… 验证向上舍入）。
+        // 0.5 LSB rounds away from zero (0.25 x 32768 = 8192 is an exact integer, no rounding;
+        // the equivalent 0.25000763... of 8192.5 verifies rounding up).
         let v = (8192.5f64 / 32768.0) as f32;
         assert_eq!(quantize_sample(v, 16, NO_DITHER, &mut rng), 8193);
         let v_neg = (-8192.5f64 / 32768.0) as f32;
@@ -98,7 +94,7 @@ mod tests {
             .collect();
         assert_eq!(expected, replay, "同种子抖动序列必须可复现");
 
-        // 无抖动的基准量化值。
+        // Baseline quantized value without dither.
         let mut quiet = DitherState::new(1);
         let base = quantize_sample(v, 16, NO_DITHER, &mut quiet);
         for q in &expected {
@@ -108,7 +104,8 @@ mod tests {
                 "TPDF 抖动偏移必须落在 ±1 LSB 内（得到 {diff}）"
             );
         }
-        // 恒定输入下抖动应产生不止一个量化电平（去相关生效）。
+        // With constant input, dither must produce more than one quantization level
+        // (decorrelation works).
         let unique: std::collections::HashSet<i32> = expected.into_iter().collect();
         assert!(unique.len() >= 2, "抖动应在量化台阶间产生变化");
     }
@@ -116,7 +113,7 @@ mod tests {
     #[test]
     fn dither_state_seed_zero_is_valid() {
         let mut rng = DitherState::new(0);
-        // 种子 0 被强制置 1，输出不得恒为 0。
+        // Seed 0 is forced to 1; the output must not be constantly 0.
         assert_ne!(rng.next_u64(), 0);
     }
 }

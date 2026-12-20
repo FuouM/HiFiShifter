@@ -1,8 +1,7 @@
-//! 分块流式音高分析的全局配置。
+//! Global configuration of chunked streaming pitch analysis.
 //!
-//! 仅保留**实际接线**的字段：分块长度 / 上下文长度 / 是否启用分块。
-//! 历史上这里还带过一整套 VAD（RMS 窗口 → 有声区间 → 合并 → 分块 → 交叉淡化）
-//! 辅助函数与三个对应的环境变量，但那条链路从未接进任何调用方，已整体删除。
+//! Only the fields that are actually wired are kept: chunk length / context length / whether
+//! chunking is enabled.
 
 use std::sync::OnceLock;
 
@@ -10,11 +9,11 @@ use std::sync::OnceLock;
 pub struct PitchAnalysisConfig {
     pub chunk_sec: f64,
     pub chunk_ctx_sec: f64,
-    /// 是否启用分块流式分析。
+    /// Whether chunked streaming analysis is enabled.
     ///
-    /// 显式设 `HIFISHIFTER_PITCH_CHUNK_SEC=0` 可关闭分块，回落到一次性整份分析。
-    /// 这是超长素材内存问题的逃生阀：整份路径在素材不大时结果更"原样"（无块边界
-    /// 近似），也方便对照排查分块引入的差异。
+    /// Setting `HIFISHIFTER_PITCH_CHUNK_SEC=0` disables chunking and falls back to one-shot
+    /// whole-file analysis: an escape valve for memory problems on very long material, and a
+    /// way to compare against differences introduced by chunking.
     pub chunking_enabled: bool,
 }
 
@@ -22,7 +21,7 @@ impl PitchAnalysisConfig {
     pub fn global() -> &'static Self {
         static CFG: OnceLock<PitchAnalysisConfig> = OnceLock::new();
         CFG.get_or_init(|| {
-            // 注意 `env_f64` 会过滤掉 0，因此"关闭"要单独判一次原始字符串。
+            // `env_f64` filters out 0, so "disabled" needs its own check of the raw string.
             let chunk_env = std::env::var("HIFISHIFTER_PITCH_CHUNK_SEC").ok();
             let chunking_enabled = chunk_env
                 .as_deref()

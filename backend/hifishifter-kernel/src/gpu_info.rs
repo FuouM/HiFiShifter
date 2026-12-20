@@ -92,14 +92,13 @@ pub fn enumerate_gpus() -> GpuEnumerationResult {
     }
 }
 
-/// 载入 NVML 动态库。
+/// Loads the NVML dynamic library.
 ///
-/// 【为什么不能用裸文件名】libloading 的 `Library::new("nvml.dll")` 走的是操作系统
-/// 默认的 DLL 搜索顺序：进程当前工作目录与 `PATH` 里的目录都排在 System32 之前。
-/// 用户从下载目录、工程目录或 U 盘启动本程序时，同目录下任何一个同名 `nvml.dll`
-/// 都会被当作 NVIDIA 驱动加载并执行其 `DllMain` —— 典型的 DLL 预加载/劫持路径
-/// （CWE-426，以及 CWE-427 的不受控搜索路径）。NVML 只可能来自驱动安装的固定位置，
-/// 因此这里只接受**绝对路径**，一处都没有就按"没有 NVIDIA 驱动"降级。
+/// Never use a bare file name: `Library::new("nvml.dll")` follows the OS default DLL search
+/// order, where the working directory and `PATH` come before System32, so a same-named
+/// `nvml.dll` next to the program would be loaded and its `DllMain` run (DLL preloading /
+/// hijacking, CWE-426 / CWE-427). NVML only lives at fixed driver-install locations, so only
+/// absolute paths are accepted; if none exists, degrade as "no NVIDIA driver".
 fn load_nvml() -> Result<libloading::Library, String> {
     let candidates = nvml_candidates();
     let mut last_error: Option<String> = None;
@@ -125,10 +124,10 @@ fn load_nvml() -> Result<libloading::Library, String> {
     })
 }
 
-/// NVML 的候选**绝对路径**（驱动安装器写下的固定位置）。
+/// Candidate absolute paths for NVML (fixed locations the driver installer writes).
 ///
-/// 绝不包含相对路径或裸文件名：`load_nvml` 的整个安全前提就是"只加载驱动自己
-/// 装下的那一个文件"。
+/// Never include relative paths or bare file names: `load_nvml` is safe only because it loads
+/// just the file the driver itself installed.
 fn nvml_candidates() -> Vec<std::path::PathBuf> {
     #[cfg(windows)]
     {
@@ -283,10 +282,10 @@ fn try_enumerate() -> Result<Vec<GpuDeviceInfo>, String> {
 mod tests {
     use super::*;
 
-    /// **不变量：NVML 的候选路径必须全部是绝对路径。**
+    /// Invariant: every NVML candidate path must be absolute.
     ///
-    /// 这条测试守的是"动态库搜索路径劫持"的回归点：任何人把裸文件名
-    /// （`nvml.dll`）或相对路径塞回候选表，`is_absolute()` 会立刻失败。
+    /// Guards against library-search-path hijacking: putting a bare file name (`nvml.dll`) or a
+    /// relative path back into the candidate table fails `is_absolute()` immediately.
     #[test]
     fn nvml_candidates_are_always_absolute() {
         for candidate in nvml_candidates() {
@@ -298,11 +297,12 @@ mod tests {
         }
     }
 
-    /// 驱动不存在时必须返回可读错误（列出搜过的路径），而不是 panic 或静默成功。
+    /// Without a driver it must return a readable error (listing searched paths), not panic or
+    /// silently succeed.
     #[test]
     fn a_missing_driver_reports_where_it_looked() {
         match load_nvml() {
-            // 机器上确实装了 NVIDIA 驱动：这条断言无从验证，跳过。
+            // NVIDIA driver present on this machine: nothing to verify here, skip.
             Ok(_) => {}
             Err(error) => assert!(error.starts_with("Cannot load NVML"), "{error}"),
         }

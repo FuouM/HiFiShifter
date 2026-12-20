@@ -9,7 +9,7 @@ use std::path::PathBuf;
 const RATE: u32 = 44_100;
 const SRC_SEC: f64 = 0.5;
 
-/// 生成 440 Hz 正弦单声道源 WAV，返回路径。
+/// Generates a 440 Hz mono sine source WAV and returns its path.
 fn tone_source_wav(dir: &std::path::Path, sample_rate: u32, sec: f64) -> PathBuf {
     let path = dir.join(format!("tone_{sample_rate}_{sec:.3}s.wav"));
     let spec = hound::WavSpec {
@@ -30,7 +30,7 @@ fn tone_source_wav(dir: &std::path::Path, sample_rate: u32, sec: f64) -> PathBuf
     path
 }
 
-/// 单 clip 时间线：0 ~ `clip_len` 播放整个源文件。
+/// Single-clip timeline: plays the whole source file from 0 to `clip_len`.
 fn clip_timeline(source: &std::path::Path, clip_len: f64) -> TimelineState {
     let mut tl = TimelineState::default();
     let track_id = tl.tracks[0].id.clone();
@@ -130,11 +130,11 @@ fn render_to_flac_roundtrips_losslessly() {
     assert_eq!(info.channels, 2);
     let frames = planes[0].len();
     assert!(frames >= (SRC_SEC * RATE as f64).round() as usize - 1);
-    // 正弦起始样本应接近 0（16-bit 量化 + TPDF 抖动允许 ±2 LSB）。
+    // The sine's first sample should be near 0 (16-bit quantization + TPDF dither allows +/-2 LSB).
     let half = (1i64 << 15) as f64;
     let l0 = planes[0][0] as f64 / half;
     assert!(l0.abs() < 0.01, "正弦起始样本应接近 0：{l0}");
-    // 整体能量非零（确实编码了音频内容）。
+    // Overall energy is non-zero (audio content was really encoded).
     let energy: f64 = planes[0].iter().map(|&s| (s as f64 / half).powi(2)).sum();
     let rms = (energy / frames as f64).sqrt();
     assert!(rms > 0.3, "0.6 幅值正弦的 RMS 应明显高于量化噪声：{rms}");
@@ -161,7 +161,7 @@ fn render_to_mp3_has_id3_xing_and_roundtrips() {
     assert_eq!(&bytes[..3], b"ID3", "ID3v2 标签前置");
     assert!(result.bytes_written > 1024);
 
-    // rusty_mp3 自带解码器（与 FFmpeg 位精确对齐）做往返校验。
+    // Round-trip check with rusty_mp3's own decoder (bit-exact with FFmpeg).
     let mut decoder = rusty_mp3::Mp3Decoder::new();
     decoder.push(&bytes);
     decoder.flush();
@@ -178,8 +178,9 @@ fn render_to_mp3_has_id3_xing_and_roundtrips() {
         }
     }
     assert_eq!(decoded_channels, 2);
-    // 编码补齐到整帧（1152/帧）。Xing/Info 帧是合法 MP3 帧，多数解码器
-    // （含 rusty_mp3 自己）会把它解出为一段静音帧，故容差放宽到 ±2 帧。
+    // Encoding pads to whole frames (1152 per frame). The Xing/Info frame is a valid MP3 frame
+    // that most decoders (rusty_mp3 included) decode as a silent frame, so tolerance is +/-2
+    // frames.
     let expected = (SRC_SEC * RATE as f64).round() as usize;
     assert!(
         decoded_samples.abs_diff(expected) <= 1152 * 2,
@@ -232,13 +233,12 @@ fn render_to_mp3_rejects_unsupported_sample_rate() {
     assert!(!out.exists());
 }
 
-/// "倒放已支持"的声学级回归：`reversed` clip 的渲染必须等于同一 clip
-/// 正放渲染的**时间反转**。此前全部渲染比对夹具都是正放 —— 倒放路径
-/// （`take_geometry` 镜像 → 渲染窗口）一旦回归，症状只是"声音错了"，
-/// 没有任何测试会红。
+/// Acoustic regression for reverse playback: a `reversed` clip's render must equal the time
+/// reversal of the same clip rendered forward. All earlier render fixtures were forward-only, so
+/// a regression in the reverse path (`take_geometry` mirror -> render window) would be silent.
 ///
-/// 用非对称信号（0→1 斜坡 + 正弦）：倒放方向错了的话，斜坡方向立刻反掉，
-/// 逐帧对拍必红。
+/// An asymmetric signal (0->1 ramp + sine) makes a wrong direction flip the ramp and fail the
+/// frame-by-frame comparison.
 #[test]
 fn a_reversed_clip_renders_as_the_time_reversed_forward_render() {
     let dir = std::env::temp_dir().join(format!("hfs_reversed_render_{}", std::process::id()));
@@ -303,15 +303,15 @@ fn a_reversed_clip_renders_as_the_time_reversed_forward_render() {
     assert_eq!(forward.len(), reversed.len());
     assert_eq!(forward.len(), frames * 2, "0.5s 双声道交织");
 
-    // 全局必须**不是**同一个渲染（夹具对倒放敏感：斜坡方向反了）。
+    // The renders must not be identical (the fixture is reverse-sensitive: the ramp flips).
     let identical = forward
         .iter()
         .zip(&reversed)
         .all(|(a, b)| (*a - *b).abs() < 1e-6);
     assert!(!identical, "倒放渲染与正放完全一致 = 倒放被静默降级");
 
-    // 逐帧对拍：reversed[frame t] == forward[frame T-1-t]（整数倍率 1.0
-    // 下是纯索引重排；边界容差吸收插值窗口的半帧差异）。
+    // Frame-by-frame: reversed[frame t] == forward[frame T-1-t] (pure index reordering at rate
+    // 1.0; the boundary tolerance absorbs the half-frame of the interpolation window).
     let channels = 2;
     for f in 0..frames {
         let mirror = frames - 1 - f;

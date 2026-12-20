@@ -1,6 +1,7 @@
 use super::*;
 
-/// 查询分离能力不能在短快照调用结束后留下新建ORT会话的线程。
+/// Querying separation capability must not leave a thread creating a new ORT session after a
+/// short snapshot call ends.
 #[test]
 fn availability_query_does_not_start_model_prewarm() {
     let started = PREWARM_STARTED.load(Ordering::Acquire);

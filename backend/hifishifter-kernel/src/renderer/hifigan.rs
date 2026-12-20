@@ -1,18 +1,10 @@
-//! 基于 NSF-HiFiGAN ONNX 的渲染器实现。
+//! Renderer implementation based on NSF-HiFiGAN ONNX.
 //!
-//! # F0 数据源
+//! F0 comes from `clip_midi` (analysed source MIDI) and `pitch_edit` (user target, 0 = no edit),
+//! shared with [`WorldRenderer`]; an empty `clip_midi` skips inference and returns the raw PCM.
+//! Long audio uses its own chunk cache, invalidated by `param_hash` comparison.
 //!
-//! `midi_at_time` 回调与 [`WorldRenderer`] 共用同一套 F0 数据源：
-//! - `clip_midi`：由 Harvest 分析得到的原始 MIDI 曲线（时间轴对齐）
-//! - `pitch_edit`：用户编辑的目标 MIDI 曲线（0 表示无编辑）
-//!
-//! 两条链路切换时无需重新分析，直接复用已有的 `clip_midi`。
-//! 若 `clip_midi` 为空（Harvest 尚未完成），则跳过推理并返回原始 PCM。
-//!
-//! # 分块缓存
-//!
-//! 长音频推理使用独立的分块缓存，靠 `param_hash` 比对自然失效，
-//! 不受 clip 级 `invalidate_clip_all_caches` 影响。
+//! Design notes: docs/backend/hifishifter-kernel/renderer/hifigan.md
 
 use super::traits::{RenderContext, Renderer, RendererCapabilities};
 use super::utils::{clip_midi_at_time, edit_midi_at_time_or_none};
@@ -20,28 +12,15 @@ use crate::state::SynthPipelineKind;
 use crate::sync::MutexExt;
 use std::sync::{Arc, Mutex, OnceLock};
 
-// ─── 分块缓存（独立于 SynthClipCache，靠 hash 比对自然失效）───────────────────
-
 pub struct ChunkCacheEntry {
     pub param_hash: u64,
-    /// 用 `Arc` 而不是裸 `Vec`：命中路径（HIT 分支）把整块波形交还给装配器时
-    /// 消费方只读（`is_finite` 扫描 + `accumulate_chunk` OLA 叠加），按值 clone
-    /// 意味着每次命中都付一次整块 memcpy（默认块长 10s ≈ 1.7MB，3 分钟工程
-    /// 一次重渲 ≈ 30MB 纯拷贝）。共享所有权后命中只剩一次引用计数。
+    /// `Arc` so a cache hit shares the waveform with the assembler instead of copying it.
     pub waveform: Arc<Vec<f32>>,
 }
 
-/// 分块缓存的键：`(clip_id, 声道位, 块起点的 mel 帧号)`。
-///
-/// 【为什么必须含声道位】真立体声（Normal/Swap + 双声道源）会以
-/// `channel_index = 0/1` 把同一 clip **交错**送进处理器两次（见
-/// `pitch_editing::maybe_apply_pitch_edit_to_clip_segment` 的逐声道扇出），
-/// 而参数哈希**含** `channel_index`（契约见 [`crate::renderer::traits`] 中
-/// `ClipProcessContext::channel_index` 的说明）。键里缺声道位时，第二次访问
-/// 只能看到第一次留下的条目：哈希必然不等 ⇒ 走 STALE 分支并被 `remove` ⇒
-/// 两个声道每次渲染都全量重推理（实测：参数完全未变的 ch0/ch1 交替，
-/// 命中恒为 0）。这与缺了声道位就"第二个声道命中第一个声道的推理结果"是
-/// 同一处契约的两个方向。
+/// Chunk cache key: `(clip_id, channel index, mel frame of the chunk start)`. The channel index
+/// is required: true stereo feeds the same clip twice (`channel_index` 0/1) and the parameter hash
+/// includes it; see the design notes page.
 type Key = (String, u16, usize);
 
 const CHUNK_CACHE_BYTES: usize = 128 * 1024 * 1024;
@@ -75,7 +54,8 @@ impl ChunkCache {
             self.bytes -= old.waveform.len() * 4;
         }
     }
-    /// 字节驱逐只释放缓存所有权；已取出的 `Arc` 克隆与当前就绪快照不受影响。
+    /// Byte eviction only releases cache ownership; already-taken `Arc` clones and the current
+    /// ready snapshot are unaffected.
     fn insert(&mut self, key: Key, entry: ChunkCacheEntry) {
         let bytes = entry.waveform.len().saturating_mul(4);
         if bytes > self.max_bytes || entry.waveform.is_empty() {
@@ -98,23 +78,16 @@ impl ChunkCache {
 }
 static CHUNK_CACHE: OnceLock<Mutex<ChunkCache>> = OnceLock::new();
 
-/// 曲线编辑对**本块之外**音频的影响半径（秒）。
-///
-/// 分块哈希窗口必须向外扩这么多，否则每次编辑都会在块边界残留旧音频：
-/// - mel 分析窗（`n_fft` 2048 @ hop 512）使一帧 mel 影响约 ±23ms 音频；
-/// - 张力在**波形域**做 STFT/ISTFT（`N_FFT` 2048、`HOP` 256）外加 20ms Rd 增益平滑，
-///   实测一个张力样本约影响 ±60~90ms 音频。
-///
-/// 取 0.1s 覆盖上述两者并留余量。只多算几个 f32，局部性不受影响。
+/// Influence radius (seconds) of curve edits on audio outside the chunk. The chunk hash window
+/// is widened by this much: the mel window affects about +-23 ms and tension (STFT/ISTFT plus 20
+/// ms Rd smoothing) about +-60..90 ms; 0.1 s covers both with margin.
 const CURVE_INFLUENCE_MARGIN_SEC: f64 = 0.1;
 
 pub fn global_chunk_cache_ref() -> &'static Mutex<ChunkCache> {
     CHUNK_CACHE.get_or_init(|| Mutex::new(ChunkCache::new(CHUNK_CACHE_BYTES)))
 }
 
-/// 清空整个 chunk 推理缓存。
-///
-/// 缓存key含clip/声道/块起点，已由128MiB字节LRU约束；工程切换仍可主动清理。
+/// Clears the whole chunk inference cache (bounded by a 128 MiB byte LRU anyway).
 pub fn clear_chunk_cache() {
     if let Ok(mut cache) = global_chunk_cache_ref().lock() {
         let dropped = cache.len();
@@ -133,8 +106,7 @@ pub fn clear_chunk_cache() {
     }
 }
 
-/// 使指定 clip_id 的所有 chunk 推理缓存失效。
-/// 当源文件被替换时调用，避免 HiFiGAN 推理复用旧文件的输出。
+/// Invalidates all chunk inference caches of a clip_id (call when the source file is replaced).
 pub fn invalidate_chunk_cache_for_clip(clip_id: &str) {
     if let Ok(mut cache) = global_chunk_cache_ref().lock() {
         let keys: Vec<Key> = cache
@@ -160,16 +132,13 @@ fn debug_enabled() -> bool {
 }
 
 fn chunk_debug(msg: &str) {
-    // 【为什么是 TRACE 而不是 WARN】分块缓存每一次 HIT / MISS / STALE 都是**正常**
-    // 的缓存行为；旧实现用 WARN 输出，一条 332 s 的素材单次渲染就能刷出上千行
-    // WARN，把真正的失败淹掉。失败路径（缓存锁中毒、写入失败）各有自己的 warn/error，
-    // 不受这里影响。
+    // TRACE, not WARN: every chunk HIT / MISS / STALE is normal cache behaviour; failure paths
+    // log their own warn/error.
     if debug_enabled() {
         log::trace!("[hifigan-chunk] {msg}");
     }
 }
 
-/// 基于 NSF-HiFiGAN ONNX 的渲染器。
 pub struct HiFiGanRenderer;
 
 impl Renderer for HiFiGanRenderer {
@@ -203,17 +172,14 @@ impl Renderer for HiFiGanRenderer {
 }
 
 impl HiFiGanRenderer {
-    /// 内部实现：带共振峰偏移曲线的渲染方法。
+    /// Internal render method with a formant-shift curve.
     ///
-    /// `formant_shift_curve`：共振峰偏移曲线（cents），`None` 或空表示无偏移。
-    /// 曲线按 `frame_period_ms` 采样，`curve[0]` 对应绝对时间 0。
+    /// `formant_shift_curve`: cents, `None` or empty = no shift; sampled by `frame_period_ms`,
+    /// `curve[0]` = absolute time 0.
     ///
-    /// `tension_curve`：张力曲线（%）。**这里不施加它** —— 张力已由调用方在
-    /// mel 分析之前作用于波形（见 `chain.rs` 的 `apply_rd_tension`）。
-    /// 传入只为让它**参与分块哈希**：张力改变会改变送入声码器的波形，
-    /// 哈希必须能感知，否则会命中陈旧的分块缓存。该曲线由
-    /// `compute_param_hash` 按各分块的时间范围切片，因此只有与编辑区间
-    /// 相交的块失效（详见 `compute_param_hash` 的 extra_curves 说明）。
+    /// `tension_curve`: tension (%). Not applied here (the caller already applied it to the
+    /// waveform before mel analysis, see `chain.rs::apply_rd_tension`); it is passed only so it
+    /// takes part in the chunk hash, sliced per chunk by `compute_param_hash`.
     pub fn render_with_formant(
         &self,
         ctx: &RenderContext<'_>,
@@ -223,10 +189,9 @@ impl HiFiGanRenderer {
         self.render_with_formant_with_growl(ctx, formant_shift_curve, tension_curve, None)
     }
 
-    /// 与 [`Self::render_with_formant`] 相同，额外把 `hifigan_growl` 曲线纳入
-    /// 分块哈希。怒音本身已在进入本函数前作用于波形（见 `chain.rs` 的
-    /// `apply_growl`），这里**不重复施加**；该曲线只用于让分块缓存感知变化，
-    /// 否则修改怒音后会命中旧块，听感与缓存行为不一致。
+    /// Same as [`Self::render_with_formant`], additionally putting the `hifigan_growl` curve into
+    /// the chunk hash. Growl is already applied to the waveform (`chain.rs::apply_growl`) and is
+    /// not applied again; the curve only lets the chunk cache notice changes.
     pub fn render_with_formant_with_growl(
         &self,
         ctx: &RenderContext<'_>,
@@ -247,10 +212,8 @@ impl HiFiGanRenderer {
             ctx.seg_end_sec
         );
 
-        // 源 F0 不可用（空，或非空但全 0 —— 两者对 F0 驱动的声码器是同一语义）
-        // 时明确跳过，与 WORLD 链路行为一致，返回原始 PCM。
-        // 【为什么不是只判 `is_empty`】见 `pitch_curve_is_renderable`：全 0 的曲线
-        // 会穿过去，渲出静音或（有分离时）只剩气声 —— 那正是真机报障的形状。
+        // Unusable source F0 (empty, or non-empty but all 0): skip and return the raw PCM, as the
+        // WORLD chain does. Not just `is_empty`: see `pitch_curve_is_renderable`.
         if !crate::renderer::pitch_curve_is_renderable(clip_midi) {
             if crate::log_policy::probes_enabled() {
                 log::warn!(
@@ -269,20 +232,17 @@ impl HiFiGanRenderer {
             crate::nsf_hifigan_onnx::cache_identity()?
         );
         let seg_start_frame = (ctx.seg_start_sec * sr as f64).round().max(0.0) as u64;
-        // 直接引用上下文里的 pitch_edit，不再 to_vec()
-        // `pitch_orig` 必须传 `clip_midi`：`midi_fn` 在 `pitch_edit` 无编辑处
-        // 回落到它，所以它**确实参与**声码器输入。此前传空切片，等于把源 F0
-        // 排除在推理缓存键之外 —— 重跑音高分析（`pitch_orig` 变、`pitch_edit`
-        // 因用户已编辑而保持不变）时会命中用旧 F0 渲染的块。
+        // Reference pitch_edit from the context directly (no to_vec()). `pitch_orig` must be
+        // `clip_midi`: `midi_fn` falls back to it where `pitch_edit` has no edit, so it really
+        // feeds the vocoder and must be part of the cache key (re-running pitch analysis).
         let curves_snapshot = crate::pitch_editing::PitchCurvesSnapshot {
             frame_period_ms: fp,
             pitch_orig: ctx.clip_midi,
             pitch_edit,
         };
 
-        // 构建元组数组，不再 new() HashMap 并 clone() 大数组。
-        // 张力曲线一并纳入：它虽已在进入本函数前施加到波形上，但**分块缓存的
-        // 哈希必须知道它**，否则改张力会命中陈旧块（见函数文档）。
+        // Tuple array instead of a cloned HashMap. The tension curve is included: the chunk hash
+        // must know it, or a tension edit would hit stale chunks (see the function docs).
         let mut extra_curves: Vec<(&str, &[f32])> = Vec::with_capacity(3);
         if let Some(c) = formant_shift_curve {
             extra_curves.push(("formant_shift_cents", c));
@@ -294,28 +254,18 @@ impl HiFiGanRenderer {
             extra_curves.push(("hifigan_growl", c));
         }
 
-        // `curves_snapshot.pitch_orig` 是 **clip 本地**曲线（索引 0 ↔ clip 起点，
-        // 见 `build_clip_input_pitch_curve`）；哈希窗口是时间轴绝对秒，必须把
-        // 曲线原点声明出去，切片才能与 `clip_midi_at_time` 的本地化读取对齐。
-        // 此前按绝对索引切本地曲线，块哈希与实际读取的曲线区间错位一个
-        // clip 起点：clip 不在时间轴原点时，改音高会命中渲染旧 F0 的陈旧块。
+        // `curves_snapshot.pitch_orig` is clip-local (index 0 = clip start, see
+        // `build_clip_input_pitch_curve`) while the hash window is absolute seconds: declare the
+        // curve origin so slices align with `clip_midi_at_time`.
         let pitch_orig_origin_sec = ctx.clip_start_sec;
 
-        // 【已删除的 per-segment 合成缓存查询】这里曾对整段曲线切片做一次
-        // `compute_param_hash`（长 clip 数百 KB~MB 逐字节 FNV）再锁全局缓存查询
-        // `(clip_id, param_hash)` —— 但全仓库从未有过任何插入方（该缓存家族
-        // 已随 2026-10 审查删除），命中分支永远不会走，每次渲染白白付出全段
-        // 哈希 + 一次全局锁。真正生效的缓存是下方的**分块**缓存（按块区间
-        // 切片哈希，`chunk_hash`），未受影响。
-        // midi_at_time 回调使用 clip_midi_at_time + edit_midi_at_time_or_none
-        // 的组合逻辑，与 WorldRenderer 共用同一套 F0 查询语义。
+        // The midi_at_time callback combines clip_midi_at_time + edit_midi_at_time_or_none, the
+        // same F0 lookup semantics as WorldRenderer. Caching is by chunk (`chunk_hash`) below.
 
-        // 构造共振峰偏移回调
         let fp_local = fp.max(0.1);
 
-        // 共振峰的越界语义是 FallToDefault（=0）：越界后继续插值会混入末值与
-        // frac，产生 0..末值 的锯齿振荡，污染末参数点之后的音频（Bug 复现：
-        // 共振峰偏移点之后应回退 0，却渲染出 0..359 剧烈抖动的偏移）。
+        // Formant out-of-range semantics is FallToDefault (=0): interpolating further would mix in
+        // the last value and frac, giving a 0..last sawtooth after the last parameter point.
         let formant_shift_fn = move |abs_time_sec: f64| -> f32 {
             let Some(curve) = formant_shift_curve else {
                 return 0.0;
@@ -345,23 +295,21 @@ impl HiFiGanRenderer {
             }
         };
 
-        // ── 所有音频统一走分块优化路径（支持 per-chunk 缓存）─────────────
         let clip_id = ctx.clip_id.to_string();
 
         let seg_start = seg_start_frame;
 
-        // 分块哈希窗口：回调给出**模型域算好的绝对时间（秒）**，这里只做
-        // `秒 × 输出采样率`。**不要**再用 `mel_start * 512` 自行换算 ——
-        // 那会把模型域样本数加到输出域帧号上，二者仅在 44100 输出时相等，
-        // 在 48000 等常见设备采样率下错位约 8%，使块尾部落在自己的哈希窗口
-        // 之外，编辑该处反而命中陈旧块（详见声码器侧 `chunk_time_span` 文档）。
+        // Chunk hash window: the callback gives absolute seconds computed in the model domain;
+        // only do `seconds x output sample rate` here. Do not recompute from `mel_start * 512`
+        // (model-domain samples vs output-domain frames only agree at 44100; see the vocoder's
+        // `chunk_time_span`).
         //
-        // 同时向外扩 `CURVE_INFLUENCE_MARGIN_SEC`：块内音频还受窗口外曲线影响。
+        // Also widen by `CURVE_INFLUENCE_MARGIN_SEC`: chunk audio depends on curves outside it.
         let chunk_hash = |c0: f64, c1: f64| -> u64 {
             let lo = (c0 - CURVE_INFLUENCE_MARGIN_SEC).max(0.0);
             let hi = c1 + CURVE_INFLUENCE_MARGIN_SEC;
             let start_frame = (lo * sr as f64) as u64;
-            // +1 覆盖 `sample_curve_at` 的线性插值右端点（i0 / i0+1）。
+            // +1 covers the right end of `sample_curve_at`'s linear interpolation (i0 / i0+1).
             let end_frame = (hi * sr as f64).ceil() as u64 + 1;
             crate::synth_clip_cache::compute_param_hash(
                 ctx.clip_id,
@@ -376,8 +324,7 @@ impl HiFiGanRenderer {
                 ctx.extra_params,
             )
         };
-        // 【为什么判 debug_enabled】与下方五个 per-chunk 站点同一条纪律：调试关闭时
-        // 不先付 format! 的成本（每次 render 都会走到这里）。
+        // Check debug_enabled first (as the per-chunk sites below): skip the format! cost when off.
         if debug_enabled() {
             chunk_debug(&format!(
                 "chunked_opt path: clip={} samples={} seg_start_frame={}",
@@ -394,13 +341,9 @@ impl HiFiGanRenderer {
             midi_fn,
             formant_shift_fn,
             &|mel_start: usize, mel_end: usize, c0: f64, c1: f64| -> Option<Arc<Vec<f32>>> {
-                // 参数哈希（**不含波形指纹**），张力曲线按本块区间切片。
-                //
-                // 【为什么不再指纹化波形】波形指纹必须 bit-exact 才有意义，而
-                // Rd 张力对整段做 STFT/ISTFT，未编辑处的往返误差虽仅 2e-16，
-                // 却足以让**每个** chunk 的指纹都变化 ⇒ 改 1 秒也要整段重推理
-                // （已实测）。改为按"曲线在本块区间内的取值"判等后，只有与编辑
-                // 区间相交的块失效，未相交的块保持命中。
+                // Parameter hash (no waveform fingerprint); the tension curve is sliced to this
+                // chunk's range, so only chunks intersecting the edit are invalidated (see the
+                // design notes page).
                 let hash = chunk_hash(c0, c1);
                 let cache_key = (clip_id.clone(), ctx.channel_index, mel_start);
 
@@ -413,7 +356,6 @@ impl HiFiGanRenderer {
                                 ctx.channel_index,
                             ));
                         }
-                        // 命中零拷贝：只克隆 Arc，波形本体留在缓存里由装配器只读。
                         Some(Arc::clone(&entry.waveform))
                     }
                     Some(entry) => {
@@ -481,9 +423,8 @@ impl HiFiGanRenderer {
             playback_rate
         );
 
-        // 与 `render_with_formant` 同一条判据：不可用的源 F0（空或全 0）不推理。
-        // 调用方（`chain`）在进入本函数前已把不可用情形改道外部拉伸，因此这里是
-        // 防御性兜底。
+        // Same criterion as `render_with_formant`: unusable source F0 (empty or all 0) is not
+        // inferred. `chain` already reroutes that case to external stretching; this is a guard.
         if !crate::renderer::pitch_curve_is_renderable(clip_midi) {
             return Ok(ctx.mono_pcm.to_vec());
         }
@@ -492,9 +433,8 @@ impl HiFiGanRenderer {
         let overlap_sec = crate::nsf_hifigan_onnx::env_overlap_sec();
         let fp_local = fp.max(0.1);
 
-        // 共振峰的越界语义是 FallToDefault（=0）：越界后继续插值会混入末值与
-        // frac，产生 0..末值 的锯齿振荡，污染末参数点之后的音频（Bug 复现：
-        // 共振峰偏移点之后应回退 0，却渲染出 0..359 剧烈抖动的偏移）。
+        // Formant out-of-range semantics is FallToDefault (=0): interpolating further would mix in
+        // the last value and frac, giving a 0..last sawtooth after the last parameter point.
         let formant_shift_fn = move |abs_time_sec: f64| -> f32 {
             let Some(curve) = formant_shift_curve else {
                 return 0.0;

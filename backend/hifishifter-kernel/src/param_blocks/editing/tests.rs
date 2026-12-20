@@ -56,11 +56,12 @@ fn base_blocks_materialize_split_resize_and_delete() {
     assert_eq!(resized_view.blocks[1].end_frame_exclusive, 150);
     let (deleted, snapshots) =
         delete_blocks(&timeline, &resized, &resized_view.blocks, 5.0).unwrap();
-    // 基块衬底下，resize 后视图包含左半、右半、右侧基块余段三块。
+    // Over a base-block substrate, after resize the view holds three blocks: left half, right
+    // half, right base remainder.
     assert_eq!(snapshots.len(), 3);
     let deleted_view = compose_param_block_view(&timeline, "root", &deleted, 5.0).unwrap();
-    // 基块衬底仍会显示（用户删掉的是自己的编辑，不是原始曲线）；只要求
-    // 视图里不再有任何用户块。与下面 split 视图的过滤判据保持同一口径。
+    // The base substrate is still shown (the user deleted their own edit, not the original curve);
+    // only require no user block in the view, filtered like the split view below.
     assert!(deleted_view
         .blocks
         .iter()
@@ -205,7 +206,7 @@ fn grouped_blocks_split_and_resize() {
 
     let resized = resize_block(&timeline, &grouped, &group_id, "right", 150, 5.0).unwrap();
     let resized_view = compose_param_block_view(&timeline, "root", &resized, 5.0).unwrap();
-    // 组伸缩会重建容器（新 id），因此按结果几何断言而不是按 id 找回。
+    // Group stretch rebuilds the container (new id): assert on the resulting geometry, not by id.
     let user_blocks: Vec<_> = resized_view
         .blocks
         .iter()
@@ -280,8 +281,8 @@ fn root_block_middle_cut_keeps_both_pieces() {
         .any(|block| block.end_frame_exclusive == 200));
 }
 
-/// 两个**相差 1 帧**的成员：合成会把它们并成一个 run，并在帧 100 处留下
-/// "块内有、成员内无"的缝（合并容差是 `start <= last.end + 1`）。
+/// Two members one frame apart: composition merges them into one run and leaves a gap at frame
+/// 100 that is inside the block but in no member (merge tolerance is `start <= last.end + 1`).
 fn gap_member_edits() -> ParamBlockEditSet {
     let member = |start: f64, end: f64| TakeSpan {
         clip_id: "clip".into(),
@@ -311,18 +312,18 @@ fn gap_member_edits() -> ParamBlockEditSet {
 }
 
 /*
- * 【run 合并容差的缝】旧实现只找"严格包含该帧的成员"，落进缝里就
- * `split outside block` —— 菜单可点、播放光标在块内，却切不了。
- * 兜底规则：取帧距离最近的成员，把切点钳进它内部。
+ * Gap from the run merge tolerance: the old code only looked for a member strictly containing
+ * the frame, so a frame in the gap gave `split outside block` (menu clickable, cursor inside the
+ * block, yet no split). Fallback: take the member nearest to the frame and clamp the cut into it.
  */
 #[test]
 fn split_inside_a_merged_run_gap() {
     let timeline = timeline();
     let edits = gap_member_edits();
     let view = compose_param_block_view(&timeline, "root", &edits, 5.0).unwrap();
-    // 两个 member 之间的缝会露出一格基块衬底：视图是
-    // [user 0..100, base 100..101, user 101..200]，不再是"合并成一块"。
-    // 与下面 split_view 的判据一致，只数用户块。
+    // The gap between two members exposes one cell of base substrate: the view is
+    // [user 0..100, base 100..101, user 101..200], no longer "merged into one block". Count only
+    // user blocks, like split_view below.
     let user_blocks: Vec<_> = view
         .blocks
         .iter()
@@ -331,18 +332,19 @@ fn split_inside_a_merged_run_gap() {
     assert_eq!(user_blocks.len(), 2);
     assert_eq!(user_blocks[0].start_frame, 0);
     assert_eq!(user_blocks[1].end_frame_exclusive, 200);
-    // 多成员 run 不是可逆编组：它照样可以切分。
+    // A multi-member run is not a reversible group: it can still be split.
     assert!(user_blocks
         .iter()
         .all(|block| block.kind == ProjectedBlockKind::User));
 
-    // 旧实现把两个 member 并成一块、缝里（帧 100）也能切；现在缝由一格
-    // base 衬底覆盖，两侧各是一个用户块，切点必须落在用户块内部。取左半
-    // 的帧 50，仍守住"多成员块切一刀之后还能再切"这条回归。
+    // The old code merged both members into one block so even the gap (frame 100) could be cut;
+    // now the gap is covered by one base cell with a user block on each side, so the cut must land
+    // inside a user block. Frame 50 of the left half still guards the regression "a multi-member
+    // block can still be cut again after one cut".
     let split = split_block(&timeline, &edits, &user_blocks[0].id, 50, 5.0).unwrap();
     let split_view = compose_param_block_view(&timeline, "root", &split, 5.0).unwrap();
-    // 切完左半：0..50、50..100 两块，加上缝里的 base 与右半 101..200，
-    // 用户块共三块。
+    // After cutting the left half: blocks 0..50 and 50..100, plus the base in the gap and the
+    // right half 101..200: three user blocks.
     let user_blocks: Vec<_> = split_view
         .blocks
         .iter()
@@ -352,7 +354,7 @@ fn split_inside_a_merged_run_gap() {
     assert_eq!(user_blocks[0].start_frame, 0);
     assert_eq!(user_blocks[2].end_frame_exclusive, 200);
 
-    // 切完的右半仍然可以再切（回归"多成员块切一刀之后就切不动了"）。
+    // The right half can be cut again (regression: a multi-member block stuck after one cut).
     let right_user = split_view
         .blocks
         .iter()

@@ -1,17 +1,14 @@
-//! 声码器参数能力查询命令。
-//!
-//! 提供 `get_processor_params(algo)` 命令，返回指定算法支持的参数描述符列表。
-//! 前端据此动态渲染参数面板（Tab 标签 + 曲线编辑器）。
-//!
-//! 返回内容 = **共通混音级参数（volume / pan / dyn，与算法无关）** + 算法专有参数。
-//! 见 `renderer::all_param_descriptors`。
+//! Vocoder parameter capability query: `get_processor_params(algo)` returns the parameter
+//! descriptors an algorithm supports (common mix-level volume / pan / dyn plus the
+//! algorithm-specific ones, see `renderer::all_param_descriptors`); the frontend renders its
+//! parameter panel from them.
 
 use crate::renderer::ParamKind;
 use serde::Serialize;
 
-// ─── 可序列化 DTO ─────────────────────────────────────────────────────────────
+// ─── Serializable DTOs ────────────────────────────────────────────────────────
 
-/// 参数种类（序列化给前端）。
+/// Parameter kind (serialized to the frontend).
 #[derive(Debug, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ParamKindDto {
@@ -27,7 +24,7 @@ pub enum ParamKindDto {
     },
 }
 
-/// 参数描述符（序列化给前端）。
+/// Parameter descriptor (serialized to the frontend).
 #[derive(Debug, Serialize)]
 pub struct ParamDescriptorDto {
     pub id: &'static str,
@@ -36,16 +33,14 @@ pub struct ParamDescriptorDto {
     pub kind: ParamKindDto,
 }
 
-// ─── 命令实现 ─────────────────────────────────────────────────────────────────
+// ─── Command ──────────────────────────────────────────────────────────────────
 
-/// 查询指定算法可编辑的参数描述符列表。
+/// Lists the editable parameter descriptors of an algorithm.
 ///
-/// # 参数
-/// - `algo`：算法标识字符串，例 "world_dll"、"nsf_hifigan_onnx"、"vslib"、"none"。
-///
-/// # 返回值
-/// 共通混音级参数（volume / pan / dyn）+ 该算法链路所有 [`ParamDescriptor`] 的
-/// 可序列化 DTO 列表。音高面板（pitch）不在此列表中，由前端固定显示。
+/// `algo` is the algorithm id, e.g. "world_dll", "nsf_hifigan_onnx", "vslib", "none".
+/// Returns the common mix-level parameters (volume / pan / dyn) plus every
+/// [`ParamDescriptor`] of that algorithm chain. The pitch panel is not in the list; the
+/// frontend always shows it.
 pub fn get_processor_params(algo: String) -> Vec<ParamDescriptorDto> {
     let kind = algo_to_kind(&algo);
     crate::renderer::all_param_descriptors(kind)
@@ -78,12 +73,10 @@ pub fn get_processor_params(algo: String) -> Vec<ParamDescriptorDto> {
         .collect()
 }
 
-/// 将前端算法字符串映射到 `SynthPipelineKind`。
+/// Maps the frontend algorithm string to `SynthPipelineKind`.
 ///
-/// 复用 [`PitchAnalysisAlgo::from_id`] + [`SynthPipelineKind::from_track_algo`]，
-/// 不再自持一份映射：此前的副本漏掉了 `world_dll`（靠 `_` 兜底才碰巧正确），
-/// 又把未识别值兜成 WORLD —— 与 `from_track_algo` 的"未知 → 默认算法"不一致，
-/// 于是界面显示 nsf-hifigan 的参数集、轨道头却写着别的算法。
+/// Reuses [`PitchAnalysisAlgo::from_id`] + [`SynthPipelineKind::from_track_algo`] so unknown
+/// values fall back to the default algorithm exactly like the track header does.
 fn algo_to_kind(algo: &str) -> crate::state::SynthPipelineKind {
     use crate::state::{PitchAnalysisAlgo, SynthPipelineKind};
     SynthPipelineKind::from_track_algo(&PitchAnalysisAlgo::from_id(algo))

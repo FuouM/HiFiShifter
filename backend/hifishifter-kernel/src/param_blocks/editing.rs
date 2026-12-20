@@ -1,8 +1,8 @@
-//! 参数块的源域编辑原语。
+//! Source-domain edit primitives of parameter blocks.
 //!
-//! 职责：所有编辑都只改写 \`ParamBlockEditSet\`，绝不写绝对帧。
-//! 关系：\`compose\` 消费编辑结果；App/插件只通过本文件改块。
-//! 维护约束：新块必须经过 \`place_user_block\`，由它裁剪被覆盖的旧用户块。
+//! Every edit only rewrites `ParamBlockEditSet`, never absolute frames; `compose` consumes the
+//! result; App/plugin change blocks only through this file. New blocks must go through
+//! `place_user_block`, which trims the old user blocks they cover.
 
 use super::projection::{
     normalize_loop_span, project_span, source_at_projected_frame, ClipProjection,
@@ -72,7 +72,7 @@ fn root_piece_id(block: &UserParamBlock, index: usize, start: f64, end: f64) -> 
     }
 }
 
-/// 用 target 覆盖旧用户块；被部分覆盖的块保留未覆盖成员。
+/// Covers old user blocks with target; partially covered blocks keep their uncovered members.
 fn trim_block_against(existing: &UserParamBlock, target: &UserParamBlock) -> Vec<UserParamBlock> {
     if let BlockGeometry::Group { children } = &target.geometry {
         let mut out = vec![existing.clone()];
@@ -176,7 +176,7 @@ pub fn place_user_block(
         if block.id == target.id {
             continue;
         }
-        // 墓碑只抑制 base，不参与可见用户块的互相裁剪。
+        // Tombstones only suppress base and do not take part in trimming visible user blocks.
         if block.deleted || target.deleted {
             blocks.push(block.clone());
             continue;
@@ -214,8 +214,8 @@ fn projected_members_to_spans(
             cycle: member.cycle,
             source_start_sec: start,
             source_end_sec: end,
-            // 片段不再拥有完整基块身份；保留 syllable_id 会让 BaseCover.full
-            // 误伤同一基块的其他片段。
+            // The fragment no longer owns the whole base block identity; keeping syllable_id would
+            // let BaseCover.full wrongly hit other fragments of the same base block.
             syllable_id: if full {
                 member.syllable_id.clone()
             } else {
@@ -324,7 +324,8 @@ fn materialize_projected_fragment(
     Ok((next, child))
 }
 
-/// 确保一个投影块可以按普通用户块编辑；base 与多 run 片段在这里物化。
+/// Ensures a projected block can be edited as a plain user block; base and multi-run fragments
+/// are materialized here.
 pub fn ensure_editable_user_block(
     timeline: &TimelineState,
     edits: &ParamBlockEditSet,
@@ -395,10 +396,9 @@ fn first_projected_frame(
         .unwrap_or(u32::MAX)
 }
 
-/// 顶层替换：删除指定 id 后原样放入 replacements。组编辑专用。
-///
-/// 不能走 `place_user_block`：Group 没有可裁剪的成员，旧顶层块必须显式移除，
-/// 否则组会和被它包含的原块同时存在。
+/// Top-level replacement: deletes the given ids and inserts replacements verbatim; for group
+/// edits only. It cannot use `place_user_block`: a Group has no trimmable members, so old top-level
+/// blocks must be removed explicitly or the group and the blocks it contains would coexist.
 fn replace_top_level_blocks(
     edits: &ParamBlockEditSet,
     remove_ids: &std::collections::BTreeSet<String>,
@@ -431,9 +431,10 @@ pub fn group_blocks(
         return Err("Invalid: group blocks overlap".into());
     }
     /*
-     * 多 run 逻辑块在一次选择里会出现多个 ProjectedParamBlock。先按逻辑 id
-     * 收敛成一个块，再物化；否则每个 run 都会各自 materialize 一次，父块
-     * 的剩余成员会被拆成兄弟块，组里就会漏进未选中的片段。
+     * A multi-run logical block shows up as several ProjectedParamBlocks in one selection.
+     * Collapse them to one block by logical id first, then materialize; otherwise each run
+     * materializes on its own, the parent's remaining members split into sibling blocks, and
+     * unselected fragments leak into the group.
      */
     let mut by_logical: std::collections::BTreeMap<String, ProjectedParamBlock> =
         std::collections::BTreeMap::new();
@@ -667,7 +668,8 @@ fn find_projected_block(
     Err("Invalid: block not found".into())
 }
 
-/// 按分割帧把 baseCover 拆成左右两份；跨切点的 span 两侧都降为 full:false。
+/// Splits baseCover into left and right parts at the split frame; a span crossing the cut drops
+/// to full:false on both sides.
 fn split_base_cover(
     timeline: &TimelineState,
     cover: &Option<BaseCover>,
@@ -1330,8 +1332,8 @@ pub fn resize_block(
             return place_user_block(&working, next);
         }
         BlockGeometry::Take { .. } => {}
-        // 上面已把 Group 分流到 resize_group_block；这里再出现 Group 只可能是
-        // 新增枚举变体 / 前期分流被改动。返回明确错误而不是 panic（渲染线程）。
+        // Groups were routed to resize_group_block above; a Group here means a new enum variant or
+        // a changed earlier branch. Return a clear error instead of panicking (render thread).
         BlockGeometry::Group { .. } => {
             return Err("Invalid: group block must use the group resize path".into());
         }
@@ -1549,8 +1551,9 @@ fn augment_base_cover_for_delete(
             continue;
         };
         /*
-         * 目标块自己会遮住它覆盖的基块；要找出这些基块，必须把目标块从编辑集里
-         * 临时移除后再合成一次，否则只能看到目标块之外露出的基块余段。
+         * The target block hides the base blocks it covers; to find them, temporarily remove it
+         * from the edit set and compose once more, or only the base remainders outside the target
+         * would be visible.
          */
         let mut without_target = edits.clone();
         without_target.blocks.retain(|block| block.id != user.id);
@@ -1626,11 +1629,13 @@ fn make_tombstone(user: &UserParamBlock, member: &TakeSpan, seq: u64) -> UserPar
 #[derive(Clone, Debug)]
 pub struct DeletedParamBlockSnapshot {
     pub block: UserParamBlock,
-    /// 组删除时为 base 派生 child 生成的墓碑；恢复时按这些 id 精确移除。
+    /// Tombstones generated for base-derived children on group deletion; restoring removes
+    /// exactly these ids.
     pub child_tombstones: Vec<UserParamBlock>,
 }
 
-/// 删除块并返回精确到源区间的可逆快照。base 与多 run 片段先物化。
+/// Deletes a block and returns a reversible snapshot exact to the source interval; base and
+/// multi-run fragments are materialized first.
 pub fn delete_blocks(
     timeline: &TimelineState,
     edits: &ParamBlockEditSet,
@@ -1688,7 +1693,8 @@ pub fn delete_blocks(
     }
     let mut tombstones = Vec::new();
     for snapshot in &snapshots {
-        // 纯手工块删除后必须让基块回来：它没有 base_cover，也不需要墓碑。
+        // Deleting a pure manual block must bring the base block back: it has no base_cover and
+        // needs no tombstone.
         if snapshot.block.manual && snapshot.block.base_cover.is_none() {
             continue;
         }
@@ -1730,7 +1736,8 @@ pub fn delete_blocks(
     Ok((working, snapshots))
 }
 
-/// 按快照恢复删除的块，只移除与快照成员精确匹配的墓碑。
+/// Restores deleted blocks from a snapshot, removing only tombstones that exactly match the
+/// snapshot members.
 pub fn restore_deleted_blocks(
     edits: &ParamBlockEditSet,
     snapshots: &[DeletedParamBlockSnapshot],
@@ -1806,8 +1813,8 @@ fn source_spans_for_timeline_range(
             continue;
         }
         /*
-         * 覆盖整个周期时，源域是 [anchor, media] + [0, anchor] 两段；只算
-         * source_at(a/b) 会得到 [anchor, media]，漏掉回绕后的尾部。
+         * When a whole period is covered, the source domain is [anchor, media] + [0, anchor];
+         * computing only source_at(a/b) gives [anchor, media] and misses the wrapped tail.
          */
         if projection.loop_enabled && !projection.reversed && a <= cycle_start && b >= cycle_end {
             let anchor = projection.source_window_start_sec;
@@ -1847,8 +1854,8 @@ fn source_spans_for_timeline_range(
             continue;
         };
         /*
-         * 正放时 source_a > source_b 表示区间跨过媒体末尾回绕；必须拆成
-         * [source_a, media] + [0, source_b]，否则会被当成一条从 0 到 media 的巨段。
+         * Forward, source_a > source_b means the interval wraps past the media end; it must be
+         * split into [source_a, media] + [0, source_b], or it is read as one giant span 0..media.
          */
         if projection.loop_enabled && !projection.reversed && source_a > source_b + EPS {
             let media = projection
@@ -1922,7 +1929,8 @@ pub fn create_block(
     )
 }
 
-/// 带调用方 id 的创建入口：UI 的预览 / 选择 / 交接必须命中同一个实际块 id。
+/// Creation entry with a caller-supplied id: UI preview / selection / hand-off must hit the same
+/// actual block id.
 pub fn create_block_with_id(
     timeline: &TimelineState,
     root_track_id: &str,
@@ -2273,7 +2281,8 @@ pub fn restore_game_blocks(
     Ok(next)
 }
 
-/// 多段范围还原：每一段独立执行一次 GAME 基线还原，段间保持原样。
+/// Multi-range restore: each range runs one GAME baseline restore independently; everything
+/// between stays untouched.
 pub fn restore_game_block_ranges(
     timeline: &TimelineState,
     root_track_id: &str,

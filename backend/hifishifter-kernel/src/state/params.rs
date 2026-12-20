@@ -1,17 +1,12 @@
-//! `TimelineState` 的 **参数线命令层**：linked param curves 的读写、区间裁剪、
-//! 拉伸重采样、clip ↔ root track 之间的提取/回写，以及旧版参数曲线的迁移。
+//! `TimelineState` parameter-curve command layer: linked param curve read/write, range
+//! clearing, stretch resampling, clip <-> root track extract/apply, legacy curve migration.
 //!
-//! 【为什么单独一个文件】参数线是内核最热的编辑路径（三层模型与不变量见
-//! `docs/param-blocks.md`）。方法从 `model.rs` 的巨型 `impl` 块机械搬家而来
-//! —— 零行为变化；类型真值仍在 [`super::model`]。
+//! Design notes: docs/backend/hifishifter-kernel/state/params.md
 
 use super::model::*;
 
-/// `HFS_PITCH_KEY_INVALIDATE_ON_READ=1`：恢复"读参数时比较缓存键"的旧行为。
-///
-/// 【为什么留这个开关】失效点从读路径搬到写路径之后，唯一的失败模式是"某个写者忘了
-/// 调用失效"—— 表现是"改了不生效"。打开这个开关就能立刻区分"写者漏了"与"别的原因"：
-/// 如果打开后问题消失，那就是漏了一处写者。
+/// `HFS_PITCH_KEY_INVALIDATE_ON_READ=1`: restores the old "compare cache keys on param read"
+/// behavior, to tell a writer that forgot to invalidate from other causes.
 fn read_path_key_invalidation_enabled() -> bool {
     std::env::var("HFS_PITCH_KEY_INVALIDATE_ON_READ")
         .ok()
@@ -19,29 +14,17 @@ fn read_path_key_invalidation_enabled() -> bool {
 }
 
 impl TimelineState {
-    /// 投影变了（clip 集合 / 几何 / 源身份 / 方向 / Loop）⇒ 原线缓存作废。
-    ///
-    /// 【为什么必须在**写者**身上】读路径（GUI 每帧取参数）做失效，等于让"读一次"变成
-    /// "可能重算一次"：任何一次投影不一致都会变成每秒数次的整轨重组装。写者知道自己
-    /// 改了什么，读路径不知道 —— 判据必须放在知道事实的那一侧。
-    ///
-    /// 判据本身仍是**同一份键**（[crate::pitch_analysis::build_root_pitch_key] /
-    /// `build_root_pitch_layout_key`）：写者不必自己描述"我改了什么"，只要问一句
-    /// "现在算出来的键还是我记着的那个吗"。这既不会漏（任何进键的字段变了都会失配），
-    /// 也不会误伤（键没变就不动 —— 键只由参与组装的字段构成，与显示层无关）。
-    ///
-    /// 返回被作废的根数量（读数用）。
+    /// Projection changed (clip set / geometry / source identity / direction / loop) =>
+    /// the original-pitch cache is invalidated. Called by writers, never by the read path.
+    /// Compares the same keys ([crate::pitch_analysis::build_root_pitch_key] /
+    /// `build_root_pitch_layout_key`). Returns the number of invalidated roots.
     pub fn invalidate_pitch_caches_for_projection_change(&mut self) -> usize {
         let roots: Vec<String> = self.params_by_root_track.keys().cloned().collect();
         let mut invalidated = 0usize;
         for root in roots {
-            // 【为什么早退只看内容键】内容键为空 = 这条根从来没有组装成功过，没什么可
-            // 作废，下一轮 `build_pitch_job` 会照常组装。早退还省掉两次全量哈希 ——
-            // 本函数在每次装配发布时都会跑，真正昂贵的是"每次装配都白算一遍"的那些轮次。
-            //
-            // 【为什么**不**看布局键】布局键为空是另一回事：它可能只是"上一轮已经作废过、
-            // 还没重装"，但**内容**仍可能在这一轮变了（换素材 / 换分析算法）。那种情况下
-            // 内容键必须被清掉，否则一条描述着别的素材的曲线会被当成这份内容的原线。
+            // Early exit looks only at the content key: an empty content key means this root
+            // never assembled, and the early exit saves two full hashes. The layout key is
+            // deliberately NOT checked (see docs): content may change while it is empty.
             if self
                 .params_by_root_track
                 .get(&root)
@@ -59,29 +42,25 @@ impl TimelineState {
             if !content_changed && !layout_changed {
                 continue;
             }
-            // 【计数只记一次状态迁移】"布局键被清空"是一个**状态**，不是一次事件：同一次
-            // 布局变化之后每轮装配都会再问一遍「键还是那个吗」，答「不是」并不代表又
-            // 发生了一次变化。上面那条早退（布局键已经为空 ⇒ 跳过）就是这条计数的实现：
-            // 计数若跟着键走，读数会变成每轮一次。
+            // Count one state transition only, not one per mismatch (see docs).
             if content_changed {
                 if entry.pitch_orig_key.is_some() {
                     invalidated += 1;
                 }
-                // 内容真的变了：旧曲线描述的是**另一份内容**，不能当降级结果继续用。
-                // 清内容键 ⇒ 推导出来的状态就是 `Absent`（见 `pitch_ledger`）。
+                // Content really changed: the old curve describes other content, so it cannot
+                // serve as a degraded result. Clearing the content key derives `Absent`
+                // (see `pitch_ledger`).
                 entry.pitch_orig_key = None;
             } else if entry.pitch_layout_key.is_some() {
-                // 纯布局变化：曲线留着（它是同一份内容的），只丢布局键。
-                // 【计数判据是"布局键还在不在"】它回答的是"这次是不是一次状态迁移"，
-                // 而不是"这一轮有没有发现失配" —— 后者每轮都成立。
+                // Layout-only change: keep the curve (same content), drop only the layout key.
+                // Counted only while the layout key is still set (a state transition).
                 invalidated += 1;
             }
             crate::editor::pitch_ledger::invalidate_layout(entry);
         }
         if invalidated > 0 && crate::log_policy::probes_enabled() {
-            // 【为什么带上投影指纹】"哪个根的键变了"回答不了"为什么变"。clip 数与
-            // 前 8 字节哈希能一眼分开"clip 集合变了（52 vs 50）"与"同一条 clip 的
-            // 几何变了"—— 前者是投影不一致，后者是真实编辑。
+            // Include the projection fingerprint (clip count + hash) so "clip set changed"
+            // can be told apart from "geometry of the same clip changed".
             let roots: Vec<String> = self.params_by_root_track.keys().cloned().collect();
             for root in roots {
                 log::debug!(
@@ -154,26 +133,22 @@ impl TimelineState {
     ) -> Option<LinkedParamCurvesPayload> {
         self.ensure_params_for_root(root_track_id);
         let frame_period_ms = self.frame_period_ms().max(0.1);
-        // 【抽取用**定位**窗口】搬走的就是这个片段自己的那几帧 —— 与组装侧写入的
-        // 窗口逐帧相同。用覆盖窗口会多带一帧邻居的数据，粘贴后变成 1 帧串音。
+        // Extraction uses the **locate** window: exactly this clip's own frames, identical to
+        // what assembly writes. The cover window would carry one neighbour frame (1-frame bleed).
         let (start_frame, end_frame) =
             crate::frame_grid::clip_frame_window(start_sec, length_sec, frame_period_ms);
         let kind = self.root_track_kind(root_track_id);
         let entry = self.params_by_root_track.get(root_track_id)?;
 
-        // ⚠ 必须用带填充的切片，禁止 `get(start..end)`：
-        // extra_curves 不是工程长度 —— set_param_frames 只把它增长到最后一次
-        // 写入的帧，`ensure_params_for_root` 也不补齐它们。因此当剪辑范围
-        // 超出曲线数组末尾（即剪辑包含该参数的最后一个有效点、其后全是
-        // 默认值）时，`get()` 返回 None → 提取出空曲线 → 移动/复制时旧范围
-        // 被清除而新范围什么都没写，用户数据被整体销毁（表现为"被初始化"）。
-        // pitch/tension 始终保持工程长度所以未受影响；这里统一改为
-        // 不足处补参考值（pitch/tension 补 0，extra 补参数默认值）。
+        // WARNING: use padded slices, never `get(start..end)`. `extra_curves` do not span the
+        // project length, so a clip past the end of a curve would extract an empty curve and
+        // a move/copy would wipe the old range while writing nothing. Missing frames are padded
+        // (pitch/tension with 0, extra curves with the parameter default).
         let frame_count = end_frame.saturating_sub(start_frame);
-        // 【T11：搬的是**编辑**，不是显示数组】显示数组里未编辑的帧等于 pitch_orig，
-        // 直接整段搬走会把**旧的**原始值带到新位置（用户看到"移动之后原始线还是旧的"）。
-        // 先提取编辑曲线，再按"未编辑 = 默认值"渲染成 payload，接收侧才有机会用
-        // **目标位置自己的**原始值填满那些帧。
+        // T11: move the **edits**, not the display array. Unedited display frames equal
+        // `pitch_orig`, which would carry stale original values to the new position. Render
+        // the edit curves with "unedited = default" so the receiver fills those frames with
+        // the target position's own original values.
         let edits = crate::editor::param_edit::extract_edit_curves(entry);
         let dense = |key: &str, pad_value: f32| -> Vec<f32> {
             let mut values = vec![pad_value; frame_count];
@@ -221,9 +196,8 @@ impl TimelineState {
     ) {
         self.ensure_params_for_root(root_track_id);
         let frame_period_ms = self.frame_period_ms().max(0.1);
-        // 【清空用**覆盖**窗口】宁可多清一帧，也不能留下片段自己最后一帧的残渣
-        // （用户看到的是"移动之后旧位置还有一小截曲线删不掉"）。见
-        // `frame_grid::clip_frame_cover` 的说明：覆盖终点与定位终点会各差一帧。
+        // Clearing uses the **cover** window: clear one frame too many rather than leave
+        // residue of the clip's last frame (see `frame_grid::clip_frame_cover`).
         let (start_frame, end_frame) =
             crate::frame_grid::clip_frame_cover(start_sec, length_sec, frame_period_ms);
         let kind = self.root_track_kind(root_track_id);
@@ -275,16 +249,16 @@ impl TimelineState {
     ) {
         self.ensure_params_for_root(root_track_id);
         let frame_period_ms = self.frame_period_ms().max(0.1);
-        // 与 `extract_linked_params_from_root_range` 的起点同一算式：抽取与写回
-        // 必须落在同一个帧号上，否则"移动片段"会把参数线整体挪一帧。
+        // Same start formula as `extract_linked_params_from_root_range`: extract and apply
+        // must land on the same frame or "move clip" shifts the curves by one frame.
         let start_frame = crate::frame_grid::frame_at_time(start_sec, frame_period_ms);
         let frame_len = Self::linked_param_frame_len(linked_params);
         let end_frame = start_frame.saturating_add(frame_len);
         let kind = self.root_track_kind(root_track_id);
         let has_pitch = !linked_params.pitch_edit.is_empty();
 
-        // 粘贴/导入带 pitch_edit 的曲线时，目标根轨道必须进入合成模式，
-        // 否则后续异步 pitch_orig 分析会跳过该轨道，声码器也会直接返回原声。
+        // Pasting/importing pitch_edit puts the target root track into compose mode; otherwise
+        // async pitch_orig analysis skips it and the vocoder returns the original voice.
         if has_pitch {
             if let Some(track) = self
                 .tracks
@@ -307,8 +281,8 @@ impl TimelineState {
 
         let required_len = entry.pitch_edit.len().max(end_frame);
         if has_pitch {
-            // 先清空目标窗口，再只写 payload 中的显式目标；0 保持 0。
-            // 未编辑帧的显示回退由读取侧按 pitch_orig 完成。
+            // Clear the target window, then write only the explicit targets (0 stays 0); the
+            // read side falls back to pitch_orig for unedited frames.
             Self::clear_curve_range(
                 &mut entry.pitch_edit,
                 required_len,
@@ -396,8 +370,8 @@ impl TimelineState {
         true
     }
 
-    /// 把旧范围内的曲线段取出（不足处补 pad 值），与 get_param_frames 的
-    /// 越界回退语义一致。
+    /// Extracts a curve segment from the old range (padding with `pad`), matching the
+    /// out-of-range fallback of `get_param_frames`.
     fn curve_slice(curve: &[f32], start: usize, count: usize, pad: f32) -> Vec<f32> {
         let mut out = Vec::with_capacity(count);
         for offset in 0..count {
@@ -411,8 +385,8 @@ impl TimelineState {
         out
     }
 
-    /// 线性时域重采样。`pitch_zero_semantics` 时 0 视为"无声帧"，
-    /// 不跨 0 插值（与前端旧 stretchLinkedParams 的行为逐位一致）。
+    /// Linear time-domain resampling. With `pitch_zero_semantics`, 0 means "unvoiced frame"
+    /// and is never interpolated across (bit-identical to the old frontend stretchLinkedParams).
     fn resample_curve(values: &[f32], target_len: usize, pitch_zero_semantics: bool) -> Vec<f32> {
         let mut out = vec![0.0f32; target_len];
         if values.is_empty() || target_len == 0 {
@@ -438,7 +412,7 @@ impl TimelineState {
             let hi_val = values[hi];
             *slot = if pitch_zero_semantics {
                 if lo_val == 0.0 {
-                    // lo 无声 ⇒ 结果无声（与 hi 同时无声的分支合并：二者等价）。
+                    // Unvoiced lo => unvoiced result (also covers unvoiced hi: equivalent).
                     0.0
                 } else if hi_val == 0.0 {
                     if frac < 0.5 {
@@ -456,9 +430,10 @@ impl TimelineState {
         out
     }
 
-    /// 计算"旧范围中不被任何新范围覆盖"的帧段（闭区间），用于恢复参考值。
-    /// 与前端旧 subtractIntervals 的批量语义一致：先写全部新范围，再恢复
-    /// 未被覆盖的旧帧，避免相邻剪辑的恢复互相擦除新写入的值。
+    /// Computes the closed frame segments of the old ranges not covered by any new range,
+    /// for restoring reference values. Same batch semantics as the old frontend
+    /// subtractIntervals: write all new ranges first, then restore uncovered old frames, so
+    /// neighbouring clips' restores never erase freshly written values.
     fn uncovered_old_segments(mappings: &[(usize, usize, usize, usize)]) -> Vec<(usize, usize)> {
         // (old_start, old_count, new_start, new_count)
         let mut segments: Vec<(usize, usize)> = Vec::new();
@@ -495,16 +470,15 @@ impl TimelineState {
         segments
     }
 
-    /// "锁定参数线"：剪辑拉伸后把旧范围内的参数曲线时域映射到新范围。
+    /// "Locked param curves": after a clip stretch, maps the old range's curves in the time
+    /// domain onto the new range, for **all** curves in the clip range regardless of UI
+    /// activation, descriptors or user data:
+    /// - `pitch`: mapped only if the user edited it (otherwise rebuilt from clip geometry);
+    /// - `tension`: always mapped;
+    /// - `extra_curves`: every existing curve (volume/pan/breath/sub-track offset, ...).
     ///
-    /// 支持该剪辑范围涉及到的**所有**参数曲线——无论参数是否在 UI 中被
-    /// 激活、是否有描述符、是否已有用户数据：
-    /// - `pitch`：仅当用户手动编辑过时映射（否则由后端按剪辑几何重建）；
-    /// - `tension`：始终映射；
-    /// - `extra_curves`：映射所有已存在的曲线（volume/pan/气声/子轨道偏移等）。
-    ///
-    /// 批量语义：先写全部新范围，再把不被任何新范围覆盖的旧范围帧恢复为
-    /// 参考值（pitch → pitch_orig；tension/extra → 参数默认值）。
+    /// Batch semantics: write all new ranges first, then restore old-range frames not covered
+    /// by any new range to reference values (pitch -> pitch_orig; tension/extra -> default).
     pub fn stretch_linked_params_in_root_range(
         &mut self,
         root_track_id: &str,
@@ -516,7 +490,7 @@ impl TimelineState {
         self.ensure_params_for_root(root_track_id);
         let fp = self.frame_period_ms().max(0.1);
 
-        // 秒 → 帧；跳过几何没有变化的映射。
+        // Seconds -> frames; skip mappings whose geometry did not change.
         let mut frame_mappings: Vec<(usize, usize, usize, usize)> = Vec::new();
         for m in mappings {
             let (old_start_sec, old_len, new_start_sec, new_len) = (
@@ -561,9 +535,9 @@ impl TimelineState {
             return;
         };
 
-        // 写入前先取出旧范围快照，避免写/读互相覆盖。
-        // 【T11：重采样的是**编辑层**】显示数组里未编辑的帧等于旧 `pitch_orig`；
-        // 把它一起重采样会把旧原始值拉到新位置。这里只取编辑，未编辑帧留 0。
+        // Snapshot the old ranges before writing so reads and writes do not overlap.
+        // T11: resample the **edit layer**. Unedited display frames equal the old `pitch_orig`,
+        // which would drag old original values to the new position; take edits only (0 = unedited).
         let pitch_sources: Vec<Vec<f32>> = if pitch_user_modified {
             let edits = crate::editor::param_edit::extract_edit_curves(entry);
             frame_mappings
@@ -619,7 +593,7 @@ impl TimelineState {
             .max(entry.tension_edit.len())
             .max(max_new_end);
 
-        // 写入阶段：先把所有新范围写满，恢复阶段才不会擦掉新值。
+        // Write phase: fill all new ranges first so the restore phase cannot erase new values.
         if pitch_user_modified {
             if entry.pitch_edit.len() < required_len {
                 entry.pitch_edit.resize(required_len, 0.0);
@@ -652,10 +626,9 @@ impl TimelineState {
             if curve.len() < required_len {
                 curve.resize(required_len, *default_value);
             }
-            // `dyn` 的 `-1` 是「沿用原声」哨兵而非数值：通用线性重采样会在它与
-            // 真实目标电平之间插出一串负数 / 近 0 的中间值，被增益语义读成
-            // "压平到静音"（详见 `resample_dyn_curve` 的说明）。两条路径在
-            // "两端都是显式目标"时逐值相同，只在跨越哨兵处分叉。
+            // `dyn`'s `-1` is a "keep original voice" sentinel, not a value: generic linear
+            // resampling would interpolate negative / near-0 values read as "flatten to
+            // silence" (see `resample_dyn_curve`). Both paths agree when both ends are explicit.
             let is_dyn = key == crate::renderer::common_params::DYN_PARAM_ID;
             for (slice, &(.., new_start, new_count)) in slices.iter().zip(frame_mappings.iter()) {
                 let values = if is_dyn {
@@ -669,7 +642,7 @@ impl TimelineState {
             }
         }
 
-        // 新范围里"没有编辑"的帧取**目标位置**这一代分析出的原始值。
+        // Unedited frames in the new range take the original values analysed at the **target**.
         if pitch_user_modified {
             let original = entry.pitch_orig.clone();
             for &(_, _, new_start, new_count) in &frame_mappings {
@@ -687,7 +660,7 @@ impl TimelineState {
             }
         }
 
-        // 恢复阶段：旧范围中不被任何新范围覆盖的帧还原为参考值。
+        // Restore phase: old-range frames not covered by any new range return to reference values.
         let segments = Self::uncovered_old_segments(&frame_mappings);
         if pitch_user_modified {
             for (start, end) in &segments {
@@ -714,15 +687,15 @@ impl TimelineState {
             }
         }
 
-        // 与 restore_param_frames 一致：恢复后重算用户编辑标记。
-        // 【不能拿 e 与 orig 的差当判据】target == orig 也是合法的显式目标（导入
-        // 的目标恰好等于分析原线）；0 才是「回到原线」的哨兵。
+        // Like restore_param_frames: recompute the user-edit flag after restoring. Do not
+        // compare edit with orig: target == orig is a legal explicit target; 0 is the
+        // "back to original" sentinel.
         if pitch_user_modified {
             entry.pitch_edit_user_modified = entry.pitch_edit.iter().any(|value| *value > 0.0);
         }
 
-        // 与 apply_linked_params_to_root_range 一致：写入了用户 pitch 数据时，
-        // 根轨道必须处于合成模式，否则曲线不会参与渲染。
+        // Like apply_linked_params_to_root_range: user pitch data needs the root track in
+        // compose mode, or the curve does not take part in rendering.
         if pitch_user_modified {
             if let Some(track) = self
                 .tracks
@@ -744,26 +717,16 @@ impl TimelineState {
         (frames as usize).max(1)
     }
 
-    /// 确保某个根的参数条目存在，并把**存储**长度补齐到当前工程长度。
-    ///
-    /// 【这里**不**再比较缓存键 —— 读路径必须无副作用（I7）】
-    ///
-    /// 此前本函数顺带做"发现键变了就清键 + 打 `[INVALIDATE]`"，而它唯一的调用者是
-    /// 参数取数（GUI 每秒 6 次 × 3 个参数）。于是"读一次参数"变成"可能重算一次"：
-    /// 任何一次投影不一致都会被读放大成每秒数次的整轨重组装 —— 现场 389 条
-    /// `[INVALIDATE]` / 86 s，每条后面跟着 50 条 `[pitch:trim]`。
-    ///
-    /// 失效现在归**写者**（[Self::invalidate_pitch_caches_for_projection_change]，由
-    /// 装配 / 几何 / 源内容这些**知道事实**的路径调用），而"要不要组装"的唯一判据是
-    /// `pitch_analysis::analysis::build_pitch_job`（它本来就比较键与长度）。
-    /// 读路径因此只剩"确保条目存在 + 只增长不截断的 resize"。
+    /// Ensures a root's param entry exists and pads its **storage** length up to the project
+    /// length. The read path must be side-effect free (I7): it does not compare cache keys;
+    /// invalidation belongs to writers ([Self::invalidate_pitch_caches_for_projection_change]).
+    /// It only ensures the entry and grows (never truncates) the arrays.
     pub fn ensure_params_for_root(&mut self, root_track_id: &str) {
         let fp = self.frame_period_ms();
         let target = self.target_param_frames(fp);
 
-        // 【逃生阀】`HFS_PITCH_KEY_INVALIDATE_ON_READ=1` 恢复旧的读路径比较。
-        // 它只用于"失效点搬家漏了一处 ⇒ 改了不生效"的现场排查：打开后行为与改动前
-        // 逐字相同（代价是自激回来了）。
+        // Escape hatch: `HFS_PITCH_KEY_INVALIDATE_ON_READ=1` restores the old read-path
+        // comparison, for diagnosing a writer that forgot to invalidate.
         let legacy_expected_key = read_path_key_invalidation_enabled()
             .then(|| crate::pitch_analysis::build_root_pitch_key(self, root_track_id));
 
@@ -775,26 +738,20 @@ impl TimelineState {
                 ..TrackParamsState::default()
             });
 
-        // 旧工程使用算法专有的 `hifigan_volume`；统一迁移到共通 `volume`，
-        // 保证切换算法时曲线仍然生效。
+        // Legacy projects use the algorithm-specific `hifigan_volume`; migrate it to the
+        // common `volume` so the curve survives algorithm switches.
         Self::migrate_legacy_common_curves_in_entry(entry);
 
         entry.frame_period_ms = fp;
 
-        // 【缓存失效 ≠ 用户数据消失】这里此前把 `pitch_orig` 与 `pitch_edit` 一起清空。
-        // 而"键变了"只说明**我们手上的原线可能是旧的**，不说明用户画的那条线无效：
-        // 键会因为一次素材重发布、一次采样率变化、甚至一次会话重建而变。清空之后，
-        // 用户看到的是自己的曲线凭空消失，随后被重新分析的结果覆盖回一条**不一样**的
-        // 曲线 —— 一次可见的闪烁 + 一次数据丢失。
-        //
-        // 现在只把键置 None（下次组装会重算），曲线原样保留：绘制侧按 `pitch_orig_key`
-        // 是否为空决定透明度，重分析完成后被**更完整**的值替换。纪律：同一条根的
-        // `pitch_edit` 只允许被"更完整"的值替换，不允许被空值替换。
+        // Cache invalidation is not user-data loss: a changed key only means our original
+        // line may be stale. Set the key to None and keep the curves; `pitch_edit` may only be
+        // replaced by more complete values, never by empty ones (see docs).
         if let Some(expected_key) = legacy_expected_key.as_deref() {
             let key_changed = entry.pitch_orig_key.as_deref() != Some(expected_key);
             if key_changed && entry.pitch_orig_key.is_some() {
-                // 内容键失配 ⇒ 曲线可能描述的是**另一份内容**：清内容键之后推导出来
-                // 的状态就是 `Absent`（见 `crate::editor::pitch_ledger`）。
+                // Content key mismatch => the curve may describe other content; clearing the
+                // key derives `Absent` (see `crate::editor::pitch_ledger`).
                 entry.pitch_orig_key = None;
                 log::warn!(
                     "state: [INVALIDATE] invalidated the original-pitch cache key for root_track={} \
@@ -806,18 +763,8 @@ impl TimelineState {
             }
         }
 
-        /// 只增长、**绝不截断**。
-        ///
-        /// 【为什么必须去掉截断】数组长度是**存储**，工程时长是**几何**。让几何去裁剪
-        /// 数据，等于"把最后一个 clip 往左拖一格，整条轨的参数线就短一格" —— 而那条
-        /// 线是用户画的东西，不是可以随窗口变小的缓存。
-        ///
-        /// 【它为什么会命中"编辑 clip 就重置"】`target` 来自 `project_duration_sec()`，
-        /// 而把最后一个 clip 左移 / 裁短都会让它变小 ⇒ `pitch_edit` / `tension_edit` /
-        /// 所有 `extra_curves` 一起被截断，且**移回去也补不回来**（只补 `fill`）。
-        ///
-        /// 【渲染窗口怎么办】裁剪是**读取方**的事：合成只看它需要的那一段。存储保持
-        /// 单调，才可能让"改回去"恢复原样。
+        /// Grow only, **never truncate**: array length is storage, project length is geometry,
+        /// and user-drawn curves must not shrink with the window (see docs).
         #[allow(clippy::ptr_arg)]
         fn resize_curve(v: &mut Vec<f32>, target: usize, fill: f32) {
             if v.len() < target {
@@ -825,7 +772,7 @@ impl TimelineState {
             }
         }
 
-        /// 分析产物的缩放：**两端都裁**，长度恒等于本轮窗口。
+        /// Resize for analysis products: **trim both ways**, length always equals this window.
         #[allow(clippy::ptr_arg)]
         fn resize_exact(v: &mut Vec<f32>, target: usize, fill: f32) {
             if v.len() < target {
@@ -835,44 +782,41 @@ impl TimelineState {
             }
         }
 
-        // 【为什么分析产物与用户曲线用两种缩放】`*_orig` 是**缓存**（分析结果），
-        // 它的长度必须等于本轮窗口 —— 分析调度与门禁都按 `pitch_orig.len() == target`
-        // 判"是否最新"，截断与补零都是正确语义。
-        //
-        // `*_edit` 是**用户数据**，只能增长（见 `resize_curve` 的说明）。
+        // `*_orig` is a cache whose length must equal this window (scheduling and gating
+        // compare `pitch_orig.len() == target`), so it is trimmed and padded. `*_edit` is user
+        // data and may only grow (see `resize_curve`).
         resize_exact(&mut entry.pitch_orig, target, 0.0);
         resize_curve(&mut entry.pitch_edit, target, 0.0);
         resize_exact(&mut entry.tension_orig, target, 0.0);
         resize_curve(&mut entry.tension_edit, target, 0.0);
 
-        // 【读路径不得改值】旧格式的「pitch_edit = pitch_orig 全量副本」迁移已经
-        // 搬到加载边界（`TimelineState::migrate_legacy_dense_pitch_edit`）。这里
-        // 只允许增长数组，绝不按值做归一化 —— VocalShifter 导入恰好把两条写成
-        // 同一份曲线，第一次 get_param_frames 曾因此把整条 pitch_edit 清零。
+        // The read path must not change values: the legacy "pitch_edit = full copy of
+        // pitch_orig" migration lives at the load boundary
+        // (`TimelineState::migrate_legacy_dense_pitch_edit`). Only grow arrays here; never
+        // normalize by value (VocalShifter imports write both as the same curve).
     }
 
     fn migrate_legacy_common_curves_in_entry(entry: &mut TrackParamsState) {
-        // `hifigan_volume` → 共通 `volume`。
+        // `hifigan_volume` -> common `volume`.
         if !entry.extra_curves.contains_key("volume") {
             if let Some(legacy) = entry.extra_curves.remove("hifigan_volume") {
                 entry.extra_curves.insert("volume".to_string(), legacy);
             }
         } else {
-            // 已存在共通曲线时，旧键不再参与渲染，直接移除避免缓存键重复计算。
+            // With a common curve present the old key no longer renders; drop it to avoid
+            // duplicate cache-key work.
             entry.extra_curves.remove("hifigan_volume");
         }
-        // 旧 VocalShifter 导入曾把 `dyn_orig` / `dyn_edit` 两条曲线直接写进
-        // extra_curves。现在动态由 `dyn`（目标电平）+ 后台分析出的原声基线表达，
-        // 那两个旧键已无任何消费点 —— 必须删除，否则它们会继续占着
-        // `extra_curves` 的键位（污染渲染缓存键，并让参数下拉多出两个幽灵参数）。
-        // 数值本身没有丢失：导入时已按 `volume × dyn_edit/dyn_orig` 折算进
-        // `volume` 曲线，响度不变。
+        // Old VocalShifter imports wrote `dyn_orig` / `dyn_edit` into extra_curves. Dynamics are
+        // now `dyn` (target level) plus a background-analysed baseline, so these keys have no
+        // consumer and must go (they pollute the render cache key and add ghost parameters).
+        // No loudness is lost: import folded them into `volume` (`volume × dyn_edit/dyn_orig`).
         entry.extra_curves.remove("dyn_edit");
         entry.extra_curves.remove("dyn_orig");
     }
 
-    /// 工程加载/导入时执行参数迁移：
-    /// 旧版 NSF-HiFiGAN 的 `hifigan_volume` 曲线统一迁移到共通 `volume` 曲线。
+    /// Param migration on project load/import: the legacy NSF-HiFiGAN `hifigan_volume` curve
+    /// becomes the common `volume` curve.
     pub fn migrate_legacy_common_param_curves(&mut self) {
         for entry in self.params_by_root_track.values_mut() {
             Self::migrate_legacy_common_curves_in_entry(entry);
@@ -886,23 +830,16 @@ impl TimelineState {
                 } else {
                     curves.remove("hifigan_volume");
                 }
-                // 与轨道级同理：clip 级覆盖里的旧 dyn 键一并清除。
+                // As at track level: drop the old dyn keys in clip-level overrides too.
                 curves.remove("dyn_edit");
                 curves.remove("dyn_orig");
             }
         }
     }
 
-    /// 旧格式一次性迁移：把「`pitch_edit` 是 `pitch_orig` 的全量副本」整条清成 0 哨兵。
-    ///
-    /// 【为什么在加载边界而不是读路径】读路径每次 `get_param_frames` 都会跑，按值
-    /// 逐帧归一化会把 VocalShifter 导入的目标线（`pitch_edit == pitch_orig`）当场
-    /// 清零（2026-12-16 现场）。迁移只在工程加载时跑一次。
-    ///
-    /// 【判据是整条曲线的形状，不是 project_file_version】v7 跨了 dense→sparse 两种
-    /// 语义。只有“长度与 orig 相同、所有 orig>0 的帧逐帧相等、其余帧全 0”这一种
-    /// 形状才是旧副本；sparse 的目标线（中间有 0 洞）不会被误伤 —— 哪怕 target 的
-    /// 某个值恰好等于 orig。
+    /// One-time legacy migration: clears a `pitch_edit` that is a full copy of `pitch_orig`
+    /// to the 0 sentinel. Runs at the load boundary, keyed on the curve shape rather than
+    /// `project_file_version` (see docs).
     pub fn migrate_legacy_dense_pitch_edit(&mut self) -> usize {
         let mut cleared = 0usize;
         for entry in self.params_by_root_track.values_mut() {
@@ -934,56 +871,22 @@ impl TimelineState {
         cleared
     }
 
-    /// 旧工程迁移：曲线非默认却未开「气声分离」时，自动置位开关。
-    ///
-    /// # 为什么需要这一步
-    /// 在本次参数对齐之前，张力是**渲染后处理**，与 HNSEP 无关
-    /// （`ensure_hifigan_tension_cache` 独立于 `breath_enabled` 调用）。
-    /// 也就是说：**旧版即使开关关闭，张力曲线也照常生效**。
-    ///
-    /// 而现在张力改成了 Rd 声门模型（只重塑谐波支），必须经由分离；
-    /// 且开关关闭时曲线会被剥离、彻底不参与合成（见
-    /// `pitch_editing::gate_separation_curves`）。若不迁移，
-    /// 那些「画了张力但没开开关」的工程会**静默失去张力效果** ——
-    /// 用户会以为工程坏了。
-    ///
-    /// # 判据
-    /// 曲线**偏离默认值**才算"用户真的编辑过"：
-    /// - `hifigan_tension` 默认 `0.0`
-    /// - `hifigan_growl` 默认 `0.0`
-    /// - `breath_gain` 默认 `1.0`
-    ///
-    /// 刻意不用"曲线是否存在"作为判据：空曲线与全默认值曲线语义等价，
-    /// 按存在性判断会让仅被物化过、实际未编辑的曲线也触发开关，
-    /// 从而无端产生一次 HNSEP 分离开销。
-    ///
-    /// 开关**已开启**时不做任何事（保持用户既有选择）。
-    /// 非有限值（NaN/Inf）不算偏离，与 `TENSION_ACTIVE_EPSILON` 的口径一致。
-    ///
-    /// # 必须只跑一次（`project_file_version` 门控）
-    /// 本迁移是"把旧工程的开关打开"，而**不是**"保证开关是打开的"。
-    /// 二者差别在于：用户可以在打开旧工程后**手动关掉**开关 —— 那是合法且被
-    /// 设计支持的（关掉后曲线仍保留，只是不参与合成）。若每次打开工程都重跑，
-    /// 这个手动选择会在下次打开时被静默改回"开"，张力又出现、音频又变化。
-    ///
-    /// 因此仅在 `project_file_version < 6`（引入本开关语义的版本）时执行；
-    /// 工程一旦以 v6 保存，开关状态就完全由用户决定。
-    /// **不要**改用"开关键是否存在"判断：旧工程里用户把开关关掉时该键同样
-    /// 存在且为 0.0，而那恰是本迁移需要覆盖的情形。
+    /// Legacy-project migration: switches on "breath separation" when a curve is non-default
+    /// but the switch is off. Runs only for `project_file_version < 6` (one-shot: the user may
+    /// turn the switch off afterwards). Only curves deviating from their defaults count
+    /// (`hifigan_tension` 0.0, `hifigan_growl` 0.0, `breath_gain` 1.0); an already-enabled
+    /// switch is left alone; non-finite values never count. Rationale in docs.
     pub fn migrate_legacy_breath_separation(&mut self, project_file_version: u32) {
         use crate::pitch_editing::extra_param_enabled;
 
-        // v6 起开关状态由用户全权决定，不再迁移（见上方 one-shot 说明）。
+        // From v6 on the user owns the switch; no migration (see the one-shot note above).
         if project_file_version >= 6 {
             return;
         }
 
-        /// 曲线是否偏离默认值（全区间）。非有限值不参与判定。
-        ///
-        /// 阈值用与其余"曲线是否生效"判定一致的 `TENSION_ACTIVE_EPSILON`（1e-3），
-        /// **不是** `f32::EPSILON`（1.19e-7）：后者会把肉眼不可见、且按全codebase
-        /// 口径都算"未编辑"的极小值也判为偏离，从而无端打开开关、触发一次
-        /// 昂贵的 HNSEP 渲染并改变音频。
+        /// Whether the curve deviates from its default anywhere; non-finite values are
+        /// ignored. The threshold is `TENSION_ACTIVE_EPSILON` (1e-3), not `f32::EPSILON`:
+        /// the latter would flag invisible values and needlessly enable an expensive HNSEP render.
         fn curve_edited(curve: Option<&Vec<f32>>, default_value: f32) -> bool {
             curve.is_some_and(|c| {
                 c.iter().any(|v| {
@@ -1000,19 +903,19 @@ impl TimelineState {
                 || curve_edited(curves.get("breath_gain"), 1.0)
         };
 
-        // ── 1. 轨道级：决定哪些 root track 需要置位 ────────────────────────
+        // 1. Track level: decide which root tracks need the switch.
         let mut needs_switch: std::collections::HashSet<String> = std::collections::HashSet::new();
 
         for (root_id, entry) in self.params_by_root_track.iter() {
             if extra_param_enabled(&entry.extra_params, "breath_enabled") {
-                continue; // 已开启，尊重用户选择
+                continue; // already on: respect the user's choice
             }
             if has_edited_curves(&entry.extra_curves) {
                 needs_switch.insert(root_id.clone());
             }
         }
 
-        // ── 2. clip 级覆盖：clip 自带曲线时，其所属 root track 也要置位 ────
+        // 2. Clip-level overrides: a clip with its own curves also flags its root track.
         for clip in &self.clips {
             let Some(curves) = clip.extra_curves.as_ref() else {
                 continue;
@@ -1031,12 +934,8 @@ impl TimelineState {
             }
         }
 
-        // ── 3. 写入 ────────────────────────────────────────────────────────
-        //
-        // 必须用 `entry().or_default()` 而非 `get_mut()`：只有 clip 级曲线、
-        // 轨道级尚无参数记录的工程，`params_by_root_track` 里**没有**该 root 的条目，
-        // `get_mut` 会返回 `None` 从而**静默跳过**写入 —— 而那正是本迁移要覆盖的
-        // 场景之一（clip 自带曲线绕过轨道级设置）。
+        // 3. Write. Use `entry().or_default()`, not `get_mut()`: a project with only
+        // clip-level curves has no entry for the root, and `get_mut` would silently skip it.
         for root_id in needs_switch {
             log::info!(
                 "migrate: enabling harmonic separation for root track {root_id} \

@@ -1,8 +1,8 @@
-//! WAV 编码器（hound）：16/24-bit 整数与 32-bit 浮点，增量写盘。
+//! WAV encoder (hound): 16/24-bit integer and 32-bit float, written incrementally.
 //!
-//! 整数位深经 [`super::quantize`] 量化（可选 TPDF 抖动）；浮点直接写样本。
-//! hound 在 `WavWriter::create` 时即创建 / 截断目标文件，随后逐块写入；
-//! 取消或失败时半成品文件的删除由上层错误路径统一负责（与重构前行为一致）。
+//! Integer depths are quantized through [`super::quantize`] (optional TPDF dither); float is
+//! written directly. hound creates / truncates the target at `WavWriter::create`; deleting a
+//! partial file on cancel or failure is the upper error path's job (same as before the refactor).
 
 use super::quantize;
 use super::{
@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
-/// hound 错误 → 编码错误：I/O 原样保留，格式类错误转错误码。
+/// hound error -> encode error: I/O is kept as is, format errors become error codes.
 fn map_hound_error(e: hound::Error) -> EncodeError {
     match e {
         hound::Error::IoError(io) => EncodeError::Io(io),
@@ -26,7 +26,7 @@ pub struct WavFileEncoder {
     path: PathBuf,
     spec: WavSpec,
     dither: DitherMode,
-    /// `None` 表示已 finalize（或从未成功创建）。
+    /// `None` means already finalized (or never created successfully).
     writer: Option<WavWriter<std::io::BufWriter<std::fs::File>>>,
     dither_state: quantize::DitherState,
     cancel_flag: Option<Arc<AtomicBool>>,
@@ -116,7 +116,7 @@ mod tests {
     use super::*;
     use crate::encode::{DitherMode, WavBitDepth, WavEncodeOptions};
 
-    /// 编码一组样本到临时文件再读回；调用后临时文件已删除。
+    /// Encodes samples to a temp file and reads them back; the temp file is deleted afterwards.
     fn encode(
         name: &str,
         bit_depth: WavBitDepth,
@@ -129,14 +129,14 @@ mod tests {
         let mut encoder =
             WavFileEncoder::new(&path, &options, DitherMode::None, 1, 48_000, None).unwrap();
         encoder.push(samples).unwrap();
-        // `finish` 的接收者是 `Box<Self>`（trait 契约），不是 `&mut self`。
+        // `finish` receives a `Box<Self>` (trait contract), not `&mut self`.
         Box::new(encoder).finish().unwrap();
         let reader = hound::WavReader::open(&path).unwrap();
         let _ = std::fs::remove_file(&path);
         reader
     }
 
-    /// 浮点位深逐样本原样写出，不做量化。
+    /// Float depths are written sample by sample without quantization.
     #[test]
     fn float_output_round_trips_samples_verbatim() {
         let samples = [0.0_f32, 0.25, -0.5, 1.0];
@@ -150,7 +150,7 @@ mod tests {
         assert_eq!(read, samples);
     }
 
-    /// 整型位深经量化：满量程映射到接近 i16 上限，零映射到零。
+    /// Integer depths are quantized: full scale maps close to the i16 limit and zero to zero.
     #[test]
     fn integer_output_quantizes_to_the_bit_depth() {
         let reader = encode("i16", WavBitDepth::I16, &[0.0, 1.0, -1.0]);
@@ -164,7 +164,7 @@ mod tests {
         assert!(read[2] < -32_000, "{read:?}");
     }
 
-    /// 取消标志在 push 前生效时立即返回 `Cancelled`，不写出数据。
+    /// A cancel flag set before push returns `Cancelled` at once and writes no data.
     #[test]
     fn a_cancelled_encoder_refuses_to_push() {
         let path =

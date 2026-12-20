@@ -1,15 +1,6 @@
-//! 渲染缓存的磁盘存储层：目录布局、原子写、扫描与清理。
+//! Disk storage layer of the render cache: directory layout, atomic writes, scan and cleanup.
 //!
-//! 目录布局（`v1` 为格式世代，破坏性变更时切世代整体弃用旧目录）：
-//! ```text
-//! <root>/v1/rendered/<hash 前 2 位>/<hash>.hsrc
-//! <root>/v1/tension/<hash 前 2 位>/<hash>.hsrc
-//! <root>/v1/noise/<hash 前 2 位>/<hash>.hsrc
-//! ```
-//!
-//! 分片是为了把单目录条目数控制在千级以内（避免文件系统遍历退化）；
-//! 每类变体独立目录是因为失效条件不同（tension 依赖 base + tension 曲线、
-//! noise 与 formant 无关），必须能各自独立命中/回收。
+//! Design notes: docs/backend/hifishifter-kernel/render_cache/store.md
 
 use std::fs::{self, File};
 use std::io::{self, BufReader, BufWriter, Write};
@@ -18,13 +9,13 @@ use std::time::SystemTime;
 
 use super::format::{self, EntryKind, LoadedEntry};
 
-/// 目录世代。
+/// Directory generation.
 pub const DIR_VERSION: &str = "v1";
 
 const ENTRY_SUFFIX: &str = ".hsrc";
 const TMP_SUFFIX: &str = ".hsrc.tmp";
 
-/// 磁盘上的一条缓存条目（扫描结果，只含头部元数据）。
+/// A cache entry on disk (scan result, header metadata only).
 #[derive(Debug, Clone)]
 pub struct ScannedEntry {
     pub path: PathBuf,
@@ -36,7 +27,7 @@ pub struct ScannedEntry {
 }
 
 impl ScannedEntry {
-    /// 文件龄（秒）；无法读取修改时间时返回 `None`。
+    /// File age in seconds; `None` when the modification time is unreadable.
     pub fn age_secs(&self) -> Option<u64> {
         self.modified
             .and_then(|m| SystemTime::now().duration_since(m).ok())
@@ -44,13 +35,13 @@ impl ScannedEntry {
     }
 }
 
-/// 目录扫描统计。
+/// Directory scan statistics.
 #[derive(Debug, Default, Clone)]
 pub struct ScanReport {
     pub entries: Vec<ScannedEntry>,
-    /// 无法解析（损坏/半写/旧世代）而被清理的文件数。
+    /// Files removed because they could not be parsed (corrupt / half-written / old generation).
     pub dropped_corrupt: u64,
-    /// 清理 `*.tmp` 残留的文件数。
+    /// Leftover `*.tmp` files removed.
     pub dropped_tmp: u64,
 }
 
@@ -60,26 +51,26 @@ impl ScanReport {
     }
 }
 
-/// 一个世代目录的存储句柄（无状态，可随时构造）。
+/// Storage handle for one generation directory (stateless, cheap to construct).
 #[derive(Debug, Clone)]
 pub struct Store {
     root: PathBuf,
 }
 
 impl Store {
-    /// `base` 为缓存根目录（例如 `<app_cache_dir>/hifishifter/render_cache`）。
+    /// `base` is the cache root (e.g. `<app_cache_dir>/hifishifter/render_cache`).
     pub fn new(base: PathBuf) -> Self {
         Self {
             root: base.join(DIR_VERSION),
         }
     }
 
-    /// 确保三类目录存在。
+    /// Ensures the three kind directories exist.
     pub fn ensure_dirs(&self) -> io::Result<()> {
         for kind in [
             EntryKind::Rendered,
-            // 已废弃但仍参与目录清理/统计：旧版本写入的张力变体文件
-            // 需要能被回收，否则会永久占用磁盘。
+            // Deprecated but still part of cleanup/stats: tension files written by old versions
+            // must be reclaimable, or they would occupy disk forever.
             EntryKind::DeprecatedTension,
             EntryKind::Noise,
         ] {
@@ -92,18 +83,18 @@ impl Store {
         self.root.join(kind.dir_name())
     }
 
-    /// 条目文件路径。
+    /// Entry file path.
     pub fn path_for(&self, kind: EntryKind, hash: u64) -> PathBuf {
         self.kind_dir(kind)
             .join(format!("{:02x}", (hash >> 56) & 0xFF))
             .join(format!("{hash:016x}{ENTRY_SUFFIX}"))
     }
 
-    /// 尝试读取一条条目。
+    /// Tries to read an entry.
     ///
-    /// 任何失败（不存在、截断、校验失败、哈希/采样率错配）都返回 `None`，并且
-    /// 把损坏文件删除——缓存的自愈语义是"当作 miss 重渲染"，绝不能把异常
-    /// 抛给渲染链路或播放链路。
+    /// Any failure (missing, truncated, bad checksum, hash/sample-rate mismatch) returns `None`
+    /// and deletes the corrupt file: self-healing means "treat as a miss and re-render"; errors
+    /// must never reach the render or playback chain.
     pub fn load(
         &self,
         kind: EntryKind,
@@ -113,9 +104,9 @@ impl Store {
     ) -> Option<LoadedEntry> {
         let path = self.path_for(kind, hash);
         let file = File::open(&path).ok()?;
-        // 头声明的 payload 长度以文件实际大小为上界：frames/payload_bytes 都是
-        // 未校验的头字段，自洽的垃圾值会让 read_entry 尝试巨额分配（分配失败 =
-        // 进程 abort）。宁可判损坏重渲染。
+        // The declared payload length is bounded by the real file size: frames/payload_bytes are
+        // unverified header fields and self-consistent garbage would make read_entry attempt a
+        // huge allocation (failure aborts the process). Treat as corrupt and re-render instead.
         let file_len = file.metadata().map(|m| m.len()).unwrap_or(0);
         let mut reader = BufReader::with_capacity(256 * 1024, file);
         match format::read_entry(
@@ -150,9 +141,10 @@ impl Store {
         }
     }
 
-    /// 原子写入一条条目：`<hash>.hsrc.tmp` → `<hash>.hsrc`。
+    /// Atomically writes an entry: `<hash>.hsrc.tmp` -> `<hash>.hsrc`.
     ///
-    /// 返回写入的字节数。崩溃最多留下 `.tmp` 残留，由扫描/启动清理回收。
+    /// Returns the bytes written. A crash leaves at most a `.tmp` file, reclaimed by scan/startup
+    /// cleanup.
     pub fn write(
         &self,
         kind: EntryKind,
@@ -189,23 +181,22 @@ impl Store {
         }
         let bytes_written = fs::metadata(&tmp).map(|m| m.len()).unwrap_or(0);
 
-        // rename 直接覆盖已存在目标（Windows 走 MoveFileExW(REPLACE_EXISTING)，
-        // POSIX 本就如此）：不需要"先删旧文件"。先删反而引入两个问题 —— 删到改名
-        // 之间条目短暂缺失（并发读退化为 miss），以及"删成功、改名失败"会把新旧
-        // 两份一起丢掉。
+        // rename overwrites an existing target (MoveFileExW(REPLACE_EXISTING) on Windows), so do
+        // not delete the old file first: that would leave a window where the entry is missing
+        // (concurrent reads miss) and lose both copies if rename fails after the delete.
         fs::rename(&tmp, &path)?;
         Ok(bytes_written)
     }
 
-    /// 扫描全部条目（读取头部元数据），并顺手清理损坏文件与 `.tmp` 残留。
+    /// Scans all entries (header metadata) and cleans corrupt files and `.tmp` leftovers.
     ///
-    /// 只在统计/容量回收/清理这些低频路径调用；命中热路径只做定点读取。
+    /// Low-frequency paths only (stats, eviction, cleanup); the hit hot path does point reads.
     pub fn scan(&self) -> ScanReport {
         let mut report = ScanReport::default();
         for kind in [
             EntryKind::Rendered,
-            // 已废弃但仍参与目录清理/统计：旧版本写入的张力变体文件
-            // 需要能被回收，否则会永久占用磁盘。
+            // Deprecated but still part of cleanup/stats: tension files written by old versions
+            // must be reclaimable, or they would occupy disk forever.
             EntryKind::DeprecatedTension,
             EntryKind::Noise,
         ] {
@@ -271,13 +262,13 @@ impl Store {
         }
     }
 
-    /// 目录当前占用字节数（不读头部，仅元数据；用于写盘线程的水位维护）。
+    /// Current bytes used by the directory (metadata only, no header reads; writer watermark).
     pub fn total_bytes(&self) -> u64 {
         let mut total = 0u64;
         for kind in [
             EntryKind::Rendered,
-            // 已废弃但仍参与目录清理/统计：旧版本写入的张力变体文件
-            // 需要能被回收，否则会永久占用磁盘。
+            // Deprecated but still part of cleanup/stats: tension files written by old versions
+            // must be reclaimable, or they would occupy disk forever.
             EntryKind::DeprecatedTension,
             EntryKind::Noise,
         ] {
@@ -286,14 +277,14 @@ impl Store {
         total
     }
 
-    /// 清空全部条目（含 `.tmp` 残留），返回 `(文件数, 字节数)`。
+    /// Clears all entries (incl. `.tmp` leftovers), returning `(files, bytes)`.
     pub fn clear_all(&self) -> (u64, u64) {
         let mut files = 0u64;
         let mut bytes = 0u64;
         for kind in [
             EntryKind::Rendered,
-            // 已废弃但仍参与目录清理/统计：旧版本写入的张力变体文件
-            // 需要能被回收，否则会永久占用磁盘。
+            // Deprecated but still part of cleanup/stats: tension files written by old versions
+            // must be reclaimable, or they would occupy disk forever.
             EntryKind::DeprecatedTension,
             EntryKind::Noise,
         ] {
@@ -304,7 +295,7 @@ impl Store {
         (files, bytes)
     }
 
-    /// 按谓词删除条目，返回 `(文件数, 字节数)`。
+    /// Deletes entries matching a predicate, returning `(files, bytes)`.
     pub fn clear_matching(&self, mut predicate: impl FnMut(&ScannedEntry) -> bool) -> (u64, u64) {
         let report = self.scan();
         let mut files = 0u64;
@@ -319,8 +310,8 @@ impl Store {
                     bytes += entry.bytes;
                 }
                 Err(e) => {
-                    // 【逐文件的失败必须限流】淘汰是成批删的：一个目录的权限问题
-                    // 会让每一条都失败，而"删不掉"这件事只值得看一眼。
+                    // Per-file failures must be rate-limited: eviction deletes in batches and one
+                    // permission problem would fail every entry; it is worth one look only.
                     crate::log_limiter::emit_limited_key(
                         log::Level::Warn,
                         "render_cache.remove-failed",
@@ -335,10 +326,11 @@ impl Store {
         (files, bytes)
     }
 
-    /// 按"最旧优先"淘汰，直到总占用回落到 `target_bytes` 以内。
+    /// Evicts oldest first until total usage is within `target_bytes`.
     ///
-    /// 返回 `(删除文件数, 释放字节数)`。容量回收是低优先级行为：候选按
-    /// 修改时间升序（近似 LRU —— 读取命中会触碰 mtime），只删到水位即止。
+    /// Returns `(files deleted, bytes freed)`. Low priority: candidates are sorted by mtime
+    /// ascending (approximate LRU, since read hits touch mtime) and deleted only down to the
+    /// watermark.
     pub fn evict_to(&self, target_bytes: u64) -> (u64, u64) {
         let report = self.scan();
         let mut total = report.total_bytes();
@@ -363,7 +355,7 @@ impl Store {
         (files, bytes)
     }
 
-    /// 删除超过 `max_age_secs` 未写入的条目（0 表示不限龄）。
+    /// Deletes entries not written for more than `max_age_secs` (0 = no age limit).
     pub fn prune_older_than(&self, max_age_secs: u64) -> (u64, u64) {
         if max_age_secs == 0 {
             return (0, 0);

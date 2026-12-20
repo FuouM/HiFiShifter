@@ -1,31 +1,7 @@
-//! 宿主几何变化 → 参数 run 放置变换。
+//! Host geometry change to parameter-run placement transform. Lock only affects one geometry
+//! transaction: `placement` and boundary splits change, `values` never do.
 //!
-//! 锁定只影响**一次几何事务**：关闭时只更新几何日志；开启时只改
-//! `placement` 与边界切分，`values` 逐字节不动。
-//!
-//! # 分类契约（这一节就是"锁定参数线"的全部语义）
-//!
-//! 一次几何变化只有三种可能，判据只看**宿主给的三个事实**：
-//!
-//! | 变化 | 判据 | 参数线 |
-//! |---|---|---|
-//! | 移动 | 源窗口不变、工程起点变 | 整段平移 |
-//! | 拉伸 | **播放倍率**变了、工程时长也变了 | 按新旧时长比缩放 |
-//! | 其余 | 以上都不成立 | **原地不动** |
-//!
-//! "其余"包含裁剪、**分割**、滑源、倒放、Loop 开关、换素材 —— 它们改变的是
-//! "这条 clip 露出素材的哪一段"，不是"素材被拉长压短"。用户把一条 item 一刀切两半，
-//! 两半各自仍然播放原来那段时间上的原速内容：**分割不是压缩**，参数线一根都不该动。
-//!
-//! 【为什么倍率必须是宿主读数而不是除出来的】`源窗口跨度 / 工程时长` 这个商只在
-//! "源窗口就是消费窗口"时等于倍率。**循环源**（REAPER 的 `B_LOOPSRC`，新建 item
-//! 的默认值）的源窗口是 `[锚点, 媒体末)` —— 它比消费窗口长得多，于是任何一次长度
-//! 变化都会让这个商变化。据此判成拉伸，就会把整条参数线压进新长度里：用户看到
-//! "分割一个 item，它的参数线被压缩到半段之内"。倍率是宿主自己报的量，分割与裁剪
-//! 都不改它，所以按它分类，分割就不可能冒充拉伸。
-//!
-//! 【为什么阈值不是 1e-9】见 [`crate::host_value`]：f32 往返与采样量化会带来
-//! ~1e-7 的相对误差，用绝对阈值判"倍率变没变"会把舍入当成编辑。
+//! Design notes: docs/backend/hifishifter-kernel/editor/param_geometry.md
 
 use super::param_authority::{ParamAuthority, PlacedRun, RootParamAuthority, RunPlacement};
 use crate::state::Clip;
@@ -34,15 +10,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 const EPS: f64 = 1e-9;
 
-/// 宿主几何的**稳定身份**。
-///
-/// 【为什么不用 `clip.id`】呈现层的 id 会在 `ara-region-{key}` 与 `ara-item-{guid}`
-/// 之间迁移（见 `ara::model::remap_and_log` 的认领循环）。用 id 做键，一次迁移就会让
-/// 几何日志"少一条、多一条"，下一次移动因此算不出 Move —— 用户看到的就是"锁开了
-/// 跟没开一样"。
-///
-/// 【为什么优先 item GUID】GUID 跨会话存活、且**移动不会改变它**；region key 只在本次
-/// 会话内稳定；`clip:{id}` 只是最后兜底（`ara-clip-N` 形态）。
+/// Stable identity of host geometry: item GUID first, then region key, then `clip:{id}` as a
+/// last resort (see the design notes for why not `clip.id`).
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct GeometryKey(String);
@@ -71,7 +40,8 @@ impl std::fmt::Display for GeometryKey {
     }
 }
 
-/// 一条 Clip 在项目时间轴上的几何事实。身份键优先 item GUID，ARA-only 用稳定指纹。
+/// Geometry facts of one clip on the project timeline. Identity prefers the item GUID;
+/// ARA-only uses a stable fingerprint.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ClipGeometry {
@@ -80,20 +50,13 @@ pub struct ClipGeometry {
     pub project_start: f64,
     pub project_duration: f64,
     pub source_start: f64,
-    /// 源窗口的跨度（秒）。**循环源的窗口是 `[锚点, 媒体末)`**，因此它不等于
-    /// `project_duration × rate` —— 只有非循环 clip 才有那个等式。
+    /// Source window span (seconds). A looping source's window is `[anchor, media end)`, so this
+    /// is not `project_duration x rate` (that holds only for non-looping clips).
     pub source_duration: f64,
-    /// 这条 clip 的**有效播放倍率**（`Clip::playback_rate`，即 item 倍率 × take 倍率）。
-    ///
-    /// 【为什么不能由 `source_duration / project_duration` 除出来】那个商只在
-    /// "源窗口 == 消费窗口"时等于倍率，而循环源的源窗口是 `[锚点, 媒体末)`：它比
-    /// 消费窗口长得多，于是任何一次长度变化（分割、裁剪）都会让这个商变化。分类器
-    /// 据此判成一次 Stretch，把整条参数线压进新长度里 —— 用户看到的正是"分割一个
-    /// item，它的参数线被压缩到半段之内"。倍率是宿主自己给的读数，分割/裁剪不改它。
-    ///
-    /// 【取值口径】与渲染键同一个函数（[`crate::render_key::clip_playback_rate`]）：
-    /// 非法值按 1.0，与实时引擎一致。两处各写一份，就会出现"渲染按 0.5 倍速、
-    /// 几何按 1.0 分类"的错位。
+    /// Effective playback rate (`Clip::playback_rate`, item rate x take rate), a host reading
+    /// that must not be derived as `source_duration / project_duration` (see the design notes).
+    /// Same function as the render key ([`crate::render_key::clip_playback_rate`]): invalid
+    /// values count as 1.0.
     pub rate: f64,
     pub reversed: bool,
     pub loop_enabled: bool,
@@ -123,12 +86,8 @@ impl ClipGeometry {
             && !self.source_id.is_empty()
     }
 
-    /// 一行几何读数：`pos=…+… src=[…+…] rate=… loop=… rev=…`。
-    ///
-    /// 【为什么要它】"锁定参数线没生效"这一类报障，唯一的判据是**这一帧的两个窗口
-    /// 差在哪**。旧日志只写 `deltas=[item:{GUID}:stretch]` —— 它说"判成了拉伸"，
-    /// 却不说"哪一项让它这么判"。于是排查只能从代码反推，而真正的答案（循环源的
-    /// 窗口不随长度收缩 ⇒ 除出来的倍率翻倍）恰恰藏在被丢掉的那几个数里。
+    /// One-line geometry readout: `pos=...+... src=[...+...] rate=... loop=... rev=...`, so a
+    /// "lock did not take effect" report shows which window term drove the classification.
     pub fn trace_facts(&self) -> String {
         format!(
             "pos={:.6}+{:.6} src=[{:.6}+{:.6}] rate={:.6} loop={} rev={}",
@@ -155,7 +114,7 @@ impl ClipGeometry {
             project_duration: clip.length_sec,
             source_start,
             source_duration,
-            // 【宿主读数，不是除出来的】见 `rate` 字段的说明。
+            // A host reading, not a quotient: see the `rate` field.
             rate: crate::render_key::clip_playback_rate(clip),
             reversed: clip.reversed,
             loop_enabled: clip.loop_enabled,
@@ -198,7 +157,7 @@ pub enum GeometryOp {
         new: GeometryWindow,
     },
     TrimOrNone,
-    /// 原生/宿主复制：把源窗口搬一份到目标窗口。
+    /// Native/host copy: duplicate the source window into the target window.
     Copy {
         source: GeometryWindow,
         target: GeometryWindow,
@@ -211,14 +170,10 @@ impl GeometryOp {
     }
 }
 
-/// 与独立 App 对齐的分类（契约见模块文档）：
-/// * **倍率**与工程时长同时变化 => Stretch；
-/// * 源窗不变、工程起点变化 => Move；
-/// * 其余（裁剪/**分割**/滑源/倒放/Loop/Section/换素材）=> 不搬参数。
-///
-/// 【为什么全部比较都走 `host_value::compatible`】这些量来自宿主 f64 与模型 f32
-/// 的往返，1e-7 量级的相对误差是**常态**而不是编辑。判据偏严的代价不是"少刷新
-/// 一次"，而是把一次分割当成一次拉伸（见模块文档与 `ClipGeometry::rate`）。
+/// Classification aligned with the standalone app (contract in the design notes): rate and
+/// project duration both change => Stretch; source window unchanged and project start changed
+/// => Move; anything else (trim / split / slip / reverse / loop / section / new source) moves
+/// no parameters. All comparisons go through `host_value::compatible`.
 pub fn classify(old: &ClipGeometry, new: &ClipGeometry) -> GeometryOp {
     use crate::host_value::compatible;
     if old.source_id != new.source_id {
@@ -248,7 +203,7 @@ pub fn classify(old: &ClipGeometry, new: &ClipGeometry) -> GeometryOp {
     GeometryOp::TrimOrNone
 }
 
-/// 一个已确认的几何变化。`priority` 用于重叠窗口的确定性裁决。
+/// A confirmed geometry change; `priority` deterministically resolves overlapping windows.
 #[derive(Clone, Debug, PartialEq)]
 pub struct GeometryDelta {
     pub key: GeometryKey,
@@ -287,11 +242,8 @@ impl GeometryDelta {
     }
 
     fn contains_old(&self, sec: f64) -> bool {
-        // 【为什么是半开】窗口 `[起, 止)` 覆盖到的**格**才有资格被搬走：第 i 个
-        // 样本拥有 `[t_i, t_i + spf)` 这一格，恰好落在 `止` 上的样本其实是下一段
-        // 素材的第一格。闭区间会把这一格一起带走 —— 用户看到"移动 clip 之后，
-        // 后面那条线少了第一帧"。判据与 `PlacedRun::value_at_project_sec` 同源，
-        // 见 `param_authority::window_covers`。
+        // Half-open window `[start, end)`: a sample exactly on `end` is the next material's first
+        // cell. Same criterion as `param_authority::window_covers`.
         crate::editor::param_authority::window_covers(sec, self.old.start_sec, self.old.end_sec())
     }
 
@@ -308,12 +260,9 @@ pub struct TransformReport {
     pub dropped_frames: usize,
     pub unknown: usize,
     pub applied_deltas: usize,
-    /// 这一笔几何事务**碰到**的根轨（old 与 new 两侧）。
-    ///
-    /// 【为什么不从 `authority.roots` 反推】一次拉伸完全可能落在一条**从没画过线**的
-    /// 根上：那时 `authority.roots` 是空的，事务提前返回默认报告 —— 而原线仍然必须
-    /// 按新布局重组装（那正是用户报的"拉伸之后原线不动"）。报告回答"我改了什么"，
-    /// 这一格回答"谁的世界变了"，两者不能混。
+    /// Root tracks this geometry transaction touched (old and new sides). Not derived from
+    /// `authority.roots`: a stretch can land on a root that never had a line (see the design
+    /// notes).
     pub touched_roots: std::collections::BTreeSet<String>,
 }
 
@@ -323,13 +272,14 @@ impl TransformReport {
     }
 }
 
-/// 把全部 Move/Stretch 当作一个原子事务：要么全部应用，要么权威保持原样。
+/// Applies all Move/Stretch deltas as one atomic transaction: all or nothing for the authority.
 pub fn apply_geometry_transaction(
     authority: &mut ParamAuthority,
     deltas: &[GeometryDelta],
 ) -> Result<TransformReport, String> {
-    // 【在早退之前先记下"谁的世界变了"】下面三条早退都会返回一个**空**报告，
-    // 而调用方仍然必须知道哪些根需要重组装（见 `TransformReport::touched_roots`）。
+    // Record which roots changed before any early return: the three early returns below yield an
+    // empty report, yet callers still need to know which roots must reassemble (see
+    // `TransformReport::touched_roots`).
     let touched_roots = deltas
         .iter()
         .flat_map(|delta| [delta.old_root.clone(), delta.new_root.clone()])
@@ -355,9 +305,9 @@ pub fn apply_geometry_transaction(
             ..Default::default()
         });
     }
-    // 【没有任何编辑时，几何事务必须是纯 no-op】否则一次"移动了 clip、但这条轨还没画过线"
-    // 也会把 authority.revision 推进一格 —— 那个代次是渲染守卫的一部分，于是每次宿主
-    // 移动都会让在途渲染变成 superseded（"尚未应用"的另一条成因）。
+    // With no edits the transaction must be a pure no-op: otherwise a clip move on a track with
+    // no line would bump authority.revision, part of the render guard, and supersede in-flight
+    // renders.
     if authority.roots.is_empty() {
         return Ok(TransformReport {
             touched_roots,
@@ -422,7 +372,7 @@ pub fn apply_geometry_transaction(
         }
     }
 
-    // App 的批量语义：目标窗口内的旧编辑先被清除；搬过去的 run 最后插入。
+    // App batch semantics: old edits in the target window are cleared first; moved runs go in last.
     for delta in &active {
         if let Some(root) = kept_by_root.get_mut(&delta.new_root) {
             for runs in root.runs.values_mut() {
@@ -431,7 +381,7 @@ pub fn apply_geometry_transaction(
                     let before = kept.len();
                     clear_run_window(run, delta.new.start_sec, delta.new.end_sec(), &mut kept);
                     if kept.len() == before {
-                        // 这条 run 完全落在目标窗口里。
+                        // This run lies entirely inside the target window.
                         report.cleared_runs += 1;
                     } else if kept.len() > before + 1 {
                         report.cleared_runs += 1;
@@ -468,8 +418,9 @@ pub fn apply_geometry_transaction(
             sanitize.dropped_runs
         ));
     }
-    // 【残影守卫】Move/Stretch 的每一帧都必须落到新位置；任何一帧被丢弃（例如目标
-    // 起点为负）都会在旧位置留下"搬不走的残影"。宁可整笔不生效，也不要留半条线。
+    // Ghost guard: every frame of a Move/Stretch must land at the new position; a dropped frame
+    // (e.g. negative target start) would leave an unmovable ghost at the old position. Better to
+    // skip the whole stroke than leave half a line.
     if report.dropped_frames > 0 {
         return Err(format!(
             "geometry transaction would drop {} frame(s); the authority was left unchanged",
@@ -477,7 +428,8 @@ pub fn apply_geometry_transaction(
         ));
     }
     report.applied_deltas += active.len();
-    // 复制必须在移动后的目标上执行，但源数据取事务开始前的快照。
+    // Copy runs on the moved targets, but its source data is the snapshot from before the
+    // transaction.
     if !copies.is_empty() {
         let source_snapshot = authority.clone();
         for delta in &copies {
@@ -568,7 +520,8 @@ fn copy_runs_from_window(
     count
 }
 
-/// 复制/粘贴：把源工程窗口内的 run 映射到目标窗口，目标范围先清。
+/// Copy/paste: maps runs of the source project window onto the target window, clearing the
+/// target range first.
 pub fn copy_geometry_window(
     authority: &mut ParamAuthority,
     source_root: &str,
@@ -580,7 +533,7 @@ pub fn copy_geometry_window(
         return Err("invalid copy window".into());
     }
     if (source_window.duration_sec - target_window.duration_sec).abs() <= EPS {
-        // 纯位置复制也走同一仿射公式。
+        // A pure position copy uses the same affine formula.
     }
     let source = authority.root(source_root).cloned().unwrap_or_default();
     let mut copied = RootParamAuthority::default();
@@ -639,16 +592,8 @@ pub fn copy_geometry_window(
     Ok(report)
 }
 
-/// 两条几何是否描述**同一份素材、同样长的一段**（与"同一时刻"无关）。
-///
-/// 【为什么这是配对判据】宿主在移动 / 跨轨拖动时可能销毁并重建 region，clip 身份因此
-/// 变化，但"源文件 + 源窗口 + 速率 + 方向 + 工程时长"逐项不变。满足这条的
-/// "消失 + 出现"就是一次 **移动**，而不是"复制"。
-///
-/// 【为什么工程时长也必须在判据里】移动与复制都**整条**搬同一段素材，长度不变。
-/// 长度变了就不是"同一条 clip 换了个身份"，而是一次同时改了长度与位置的编辑 ——
-/// 那种情形按移动处理会把曲线**整体平移却不缩放**（长度变了、曲线间距没变），
-/// 比不做更糟。宁可这一帧不配对，等下一帧几何稳定后再算。
+/// Whether two geometries describe the same material over the same length (independent of
+/// time): the pairing criterion for a disappear + appear Move (see the design notes).
 fn same_content(a: &ClipGeometry, b: &ClipGeometry) -> bool {
     use crate::host_value::compatible;
     a.source_id == b.source_id
@@ -659,22 +604,14 @@ fn same_content(a: &ClipGeometry, b: &ClipGeometry) -> bool {
         && a.reversed == b.reversed
 }
 
-/// 一帧几何事实。
-///
-/// 【为什么需要 `complete`】"这一帧没看到某个 clip"有五种正常来源：呈现层过滤、
-/// scope 暂时为空、工作区身份迁移窗口、轨道全 mute、`is_well_formed` 失败。把它们
-/// 一律当成"clip 被删了"会让几何日志被**空帧清空** —— 那正是"锁定失效"的头号成因。
-/// 只有枚举方明确声明"这一帧覆盖了全部对象"时，才允许丢弃没见到的条目。
+/// Geometry facts of one frame; `complete` says whether it enumerated every object (see the
+/// design notes).
 #[derive(Clone, Debug, Default)]
 pub struct GeometryFrame {
     pub clips: Vec<ClipGeometry>,
     pub complete: bool,
-    /// 这一帧为什么**不完整**（只有 `complete == false` 时有意义）。
-    ///
-    /// 【为什么要有它】`[geom] … complete=false` 这一行在现场是"锁定看起来没生效"的
-    /// 第一现场，而它只说得出"不完整"，说不出"因为谁不完整"。五个已知来源的处置各不
-    /// 相同（呈现层过滤要改过滤、scope 为空要等授权、身份迁移窗口只要重试……），
-    /// 没有原因就只能通读调用链。这里是那条原因的唯一落点。
+    /// Why this frame is incomplete (meaningful only when `complete == false`); the single
+    /// landing place of that reason for diagnostics.
     pub incomplete_reason: Option<&'static str>,
 }
 
@@ -687,7 +624,7 @@ impl GeometryFrame {
         }
     }
 
-    /// 给这一帧记下"为什么不完整"。
+    /// Records why this frame is incomplete.
     pub fn with_reason(mut self, reason: &'static str) -> Self {
         if !self.complete {
             self.incomplete_reason = Some(reason);
@@ -695,7 +632,7 @@ impl GeometryFrame {
         self
     }
 
-    /// 完整帧（宿主清单枚举成功时的常态）。
+    /// Complete frame (the normal case when host manifest enumeration succeeds).
     pub fn complete(clips: Vec<ClipGeometry>) -> Self {
         Self {
             clips,
@@ -704,7 +641,7 @@ impl GeometryFrame {
         }
     }
 
-    /// 不完整帧：只允许**新增/更新**，绝不剪枝。
+    /// Incomplete frame: only add/update, never prune.
     pub fn partial(clips: Vec<ClipGeometry>) -> Self {
         Self {
             clips,
@@ -714,7 +651,8 @@ impl GeometryFrame {
     }
 }
 
-/// 运行时几何日志：不存档，可由宿主清单重建。只比较“旧日志 → 当前事实”。
+/// Runtime geometry log: not saved, rebuildable from the host manifest; compares only "old log
+/// to current facts".
 #[derive(Clone, Debug, Default)]
 pub struct GeometryJournal {
     entries: BTreeMap<GeometryKey, ClipGeometry>,
@@ -735,16 +673,9 @@ impl GeometryJournal {
         &self.unknown_keys
     }
 
-    /// 与这一帧几何比较，产出 Move / Stretch / Copy。
-    ///
-    /// 【三条与旧实现的实质差别】
-    /// 1. **不在 `diff` 里剪枝**。"没看到"不等于"被删了"；日志的推进只发生在
-    ///    `commit` / `observe_only`（即"这一轮真的处理完了"），且完整帧才丢条目。
-    /// 2. **消失 ↔ 出现会配对成 Move**。身份迁移（region → item GUID）与"宿主销毁重建
-    ///    region 的移动"都表现为"一条消失、一条出现"，内容窗口完全一致。旧实现把它
-    ///    当 Copy，于是源保留 ⇒ 旧位置永远留着一条线。
-    /// 3. **Copy 只在源仍在当前帧时成立**。真正的复制/粘贴，源必然还在；源不在就不是
-    ///    复制，是移动。
+    /// Compares with this frame's geometry, producing Move / Stretch / Copy. It never prunes,
+    /// pairs disappear + appear into a Move, and Copy requires the source still present (see the
+    /// design notes).
     pub fn diff(&mut self, frame: &GeometryFrame) -> Vec<GeometryDelta> {
         self.epoch = self.epoch.saturating_add(1);
         let mut current = BTreeMap::<GeometryKey, (usize, &ClipGeometry)>::new();
@@ -756,7 +687,7 @@ impl GeometryJournal {
             current.insert(geometry.key.clone(), (order, geometry));
         }
         let mut deltas = Vec::new();
-        // ① 键相同的：正常分类（Move / Stretch / 其余丢弃）。
+        // 1. Same key: classify normally (Move / Stretch / drop the rest).
         for (key, (order, geometry)) in &current {
             let Some(old) = self.entries.get(key) else {
                 continue;
@@ -766,7 +697,7 @@ impl GeometryJournal {
                 deltas.push(delta);
             }
         }
-        // ② 消失 ↔ 出现：按内容窗口配对。
+        // 2. Disappear + appear: pair by content window.
         let vanished = self
             .entries
             .iter()
@@ -789,8 +720,8 @@ impl GeometryJournal {
                 .filter(|(index, old)| !consumed.contains(index) && same_content(old, fresh))
                 .map(|(index, _)| index)
                 .collect::<Vec<_>>();
-            // 多个候选 ⇒ 不配对（宁可不动，也不要错搬）。但它仍然"可能是一次移动"，
-            // 因此绝不能在同一帧里再把它当成复制 —— 否则源保留、旧位置永远有线。
+            // Several candidates: do not pair (better not to move than to misplace). It may still
+            // be a move, so it must not also be treated as a copy in the same frame.
             if candidates.len() > 1 {
                 ambiguous.insert(fresh.key.clone());
                 continue;
@@ -822,11 +753,11 @@ impl GeometryJournal {
                     });
                 }
             } else {
-                // 只是身份升级（同一位置、同一内容）：不产生 delta，只换键。
+                // Identity upgrade only (same position, same content): no delta, just swap the key.
                 upgraded.insert(fresh.key.clone());
             }
         }
-        // ③ 复制：源必须**仍在当前帧**里。
+        // 3. Copy: the source must still be in the current frame.
         for (order, fresh) in &appeared {
             if upgraded.contains(&fresh.key)
                 || paired.contains(&fresh.key)
@@ -862,10 +793,8 @@ impl GeometryJournal {
         deltas
     }
 
-    /// 只有事务成功后调用：把这一帧几何并入日志。
-    ///
-    /// 完整帧整份替换（消失的条目随之丢弃）；不完整帧只做**并集**（绝不因为"这一轮
-    /// 没枚举到"而丢掉一条活着的 clip）。
+    /// Call only after a successful transaction: merges this frame into the log. A complete
+    /// frame replaces it wholesale; an incomplete frame only unions (never drops a live clip).
     pub fn commit(&mut self, frame: &GeometryFrame, epoch: u64) {
         let mut next = if frame.complete {
             BTreeMap::new()
@@ -885,7 +814,7 @@ impl GeometryJournal {
         self.unknown_keys.clear();
     }
 
-    /// 锁定关闭/事务失败时只更新日志（I5）。
+    /// With lock off / transaction failure only the log is updated (I5).
     pub fn observe_only(&mut self, frame: &GeometryFrame) {
         let epoch = self.epoch.saturating_add(1);
         self.commit(frame, epoch);
@@ -956,7 +885,7 @@ fn transform_segment(
     let seq = (*seq_cursor).max(1);
     *seq_cursor = seq.saturating_add(1);
     Some(PlacedRun {
-        // id 只用于诊断；seq 是覆盖顺序。
+        // id is diagnostic only; seq is the overwrite order.
         id: segment.id,
         seq,
         values: segment.values,
@@ -989,7 +918,7 @@ fn clear_run_window(run: PlacedRun, lo: f64, hi: f64, out: &mut Vec<PlacedRun>) 
     }
 }
 
-/// 让 seq 在几何搬移后保持“后写者胜”：返回给事务调用方统一分配。
+/// Keeps seq "later writer wins" after a geometry move: the transaction caller allocates uniformly.
 pub fn allocate_geometry_sequences(authority: &mut ParamAuthority, count: usize) {
     for _ in 0..count {
         authority.next_seq = authority.next_seq.saturating_add(1).max(1);

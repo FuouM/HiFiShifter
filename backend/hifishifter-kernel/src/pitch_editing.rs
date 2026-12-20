@@ -1,3 +1,7 @@
+//! Pitch edit decisions and per-clip rendering glue (effect gates, stretch, export offsets).
+//!
+//! Design notes: docs/backend/hifishifter-kernel/pitch_editing.md
+
 use crate::state::{PitchAnalysisAlgo, SynthPipelineKind, TimelineState};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -187,107 +191,31 @@ pub fn hifigan_tension_curve_for_clip<'a>(
         .map(|v| v.as_slice())
 }
 
-/// 张力曲线在该 clip 区间内是否"活跃"（**决策侧**判据）。
-///
-/// # 作用
-/// 决定是否**预渲染**、是否跳过外部时间拉伸、以及导出能否复用渲染缓存。
-/// 它不负责施加张力 —— 施加发生在 `renderer::chain::HiFiGanStage::apply_rd_tension`。
-///
-/// # 为什么这里要判开关
-/// `breath_enabled`（UI 名「气声分离」）是张力的前提：关闭时该曲线已在
-/// `ClipProcessContext` 的构造点被剥离，实际不会参与合成。若此处不判，
-/// `audio/mixdown.rs` 会因本函数返回 `true` 而放弃缓存复用、做一次**结果正确
-/// 但完全白费**的重渲染。
-///
-/// # 与合成侧的分工
-/// - **决策侧**（本函数）：避免无谓的重渲染与拉伸决策偏差。
-/// - **合成侧**（`ClipProcessContext` 构造点的曲线剥离）：保证真的不生效。
-/// 两侧都需要，且都以 `extra_param_enabled(.., "breath_enabled")` 为同源判据。
-///
-/// # 参数
-/// - `entry`：clip 所属 root track 的参数状态（提供轨道级曲线与帧周期）
-/// - `clip`：目标 clip（其 `extra_curves` / `extra_params` 为 clip 级覆盖）
-/// - `clip_start_sec`：clip 在时间轴上的起点（秒）
-/// 气声分离开关闭时，需要从下发数据中剥离的曲线键。
-///
-/// # 为什么是这三个
-/// - `breath_gain`：噪声支的混入增益。噪声支只存在于 HNSEP 分离路径。
-/// - `hifigan_tension`：Rd 张力。它只重塑**谐波**支，同样依赖分离。
-/// - `hifigan_growl`：GRWC 怒音。它只调制**谐波**支，同样依赖分离。
-///
-/// `formant_shift_cents` **不在**其中：共振峰走 mel 阶段的 `keyShift`，
-/// 与 HNSEP 无关，关闭分离时照常可用。
-///
-/// # 命名
-/// 键名与 `renderer::chain` 的参数描述符 id 一致；常量在此集中定义，
-/// 避免两处字符串字面量漂移。
+/// Whether the tension curve is active inside the clip interval (decision side: pre-render,
+/// external stretch, export cache reuse; it does not apply tension). Curve keys stripped when
+/// the breath separation switch is off (not `formant_shift_cents`); see the design notes page.
 pub const HIFIGAN_SEPARATION_GATED_CURVES: [&str; 3] =
     ["breath_gain", "hifigan_tension", "hifigan_growl"];
 
-/// 按开关状态剥离被门禁的曲线，返回需要**下发**给处理器的曲线集合。
-///
-/// # 作用
-/// 实现需求「开关关闭 ⇒ 气声与张力**不参与合成**」的**合成侧**落地。
-///
-/// # 流程
-/// 1. 开关开启（含曲线本就不存在）⇒ 原样返回借用，**零克隆**（常态路径）。
-/// 2. 开关关闭且确有被门禁的键 ⇒ 克隆一次并移除这些键。
-///
-/// # 为什么必须剥离而不是传零值
-/// 曲线**缺失**是本项目既有的"未编辑"语义：`breath_gain` 缺失 ⇒ 默认增益 1.0
-/// （噪声原样混回），`hifigan_tension` 缺失 ⇒ 无张力。
-/// 而 `breath_gain = 0` 表示"噪声整条静音"——那是**另一种行为**，听感不同。
-///
-/// # 参数
-/// - `curves`：已合并 clip/track 覆盖后的生效曲线
-/// - `extra_params`：同源的生效静态参数（用于读取开关）
-///
-/// # 返回
-/// 应当下发的曲线集合。返回值可能借用入参（未剥离时），
-/// 也可能借用内部克隆（`Cow` 语义由调用方的局部变量承载）。
-/// Compose 关闭时必须剥离的轨道级 HiFiGAN 曲线。
-///
-/// 需求：**Compose 关闭 ⇒ 听到未经任何改动的原音频**。Compose 影响的是
-/// 音高、共振峰、气声、张力这四类"合成"参数；音高由既有判定处理
-/// （不下发 pitch_edit / 不触发合成），这里覆盖其余三条曲线。
-///
-/// # 刻意不包含音量与声相
-/// 音量/声相/动态是**混音级**参数，**刻意不受 Compose 限制** ——
-/// 未开 Compose 的原始音频轨道同样支持它们（见 `pitch/pitch_clip.rs` 中
-/// 关于动态（DYN）电平分析"刻意不检查 compose_enabled"的说明）。
-/// 把它们塞进这里会破坏该语义。
+/// Track-level HiFiGAN curves stripped when Compose is off (the user hears the original audio).
+/// Volume, pan and dynamics are mix-level and deliberately not gated by Compose.
 pub const HIFIGAN_COMPOSE_GATED_CURVES: [&str; 3] =
     ["breath_gain", "hifigan_tension", "formant_shift_cents"];
 
-/// Compose 关闭时必须剥离的曲线，另加怒音。保持单独常量是为了让
-/// `HIFIGAN_COMPOSE_GATED_CURVES` 的既有契约（三条）不被无意改变，
-/// 同时让新增的怒音有唯一可检索的归属。
+/// Growl, stripped when Compose is off in addition (keeps the three-curve contract above).
 const HIFIGAN_COMPOSE_GATED_GROWL: &str = "hifigan_growl";
 
-/// 按 **Compose 开关**与**气声分离开关**的状态剥离曲线，返回下发给处理器的集合。
-///
-/// # 两道门禁
-/// 1. **Compose 关闭** ⇒ 剥离 [`HIFIGAN_COMPOSE_GATED_CURVES`]（共振峰/气声/张力）
-///    与 `hifigan_growl`。
-///    这是"听到原音频"的**合成侧兜底**：即使处理器因其它原因（音高参考块、
-///    子轨共振峰偏移）仍需运行，也读不到这些曲线。
-/// 2. **气声分离开关关闭** ⇒ 剥离 [`HIFIGAN_SEPARATION_GATED_CURVES`]（气声/张力/怒音）。
-///    注意共振峰**不**依赖分离开关，故不在其中。
-///
-/// # 为什么两道门禁集中在一个函数里
-/// `ClipProcessContext` 全仓库只有一处构造，两道门禁都在此处落地，可一次覆盖
-/// 所有消费点（`apply_rd_tension` 读张力、`process_breath` 读气声、mel 提取读
-/// 共振峰），避免"每个消费点各判一次"造成的口径漂移。
-///
-/// # 性能
-/// 常态（Compose 开启且无需剥离）返回 [`std::borrow::Cow::Borrowed`]，**零克隆**。
+/// Strip curves by the Compose and breath separation switches; returns the set dispatched to
+/// the processor. Compose off strips [`HIFIGAN_COMPOSE_GATED_CURVES`] and `hifigan_growl`;
+/// separation off strips [`HIFIGAN_SEPARATION_GATED_CURVES`]. The common case returns
+/// [`std::borrow::Cow::Borrowed`] with zero clones.
 pub fn gate_hifigan_effect_curves<'a>(
     curves: &'a HashMap<String, Vec<f32>>,
     extra_params: &HashMap<String, f64>,
     compose_enabled: bool,
 ) -> std::borrow::Cow<'a, HashMap<String, Vec<f32>>> {
     let gated: &[&str] = if !compose_enabled {
-        // 拼成一次性切片会分配；这里用两个阶段剥离，常态仍走 Borrowed。
+        // A one-off slice would allocate; strip in two stages, the common case stays Borrowed.
         if curves.contains_key(HIFIGAN_COMPOSE_GATED_GROWL) {
             let mut stripped = curves.clone();
             for key in HIFIGAN_COMPOSE_GATED_CURVES {
@@ -317,8 +245,7 @@ pub fn hifigan_tension_active_for_clip(
     clip: &crate::state::Clip,
     clip_start_sec: f64,
 ) -> bool {
-    // 开关关闭 ⇒ 张力不参与合成，也就不存在"活跃"。
-    // clip 级 extra_params 覆盖优先，与其它判定口径一致。
+    // Switch off: never active. Clip-level extra_params win.
     let extra_params = clip.extra_params.as_ref().unwrap_or(&entry.extra_params);
     if !extra_param_enabled(extra_params, crate::renderer::HIFIGAN_SEPARATION_PARAM_ID) {
         return false;
@@ -334,11 +261,8 @@ pub fn hifigan_tension_active_for_clip(
     )
 }
 
-/// 怒音曲线在该 clip 区间内是否活跃（决策侧判据）。
-///
-/// 与 [`hifigan_tension_active_for_clip`] 同构：开关关闭、或曲线在该区间内
-/// 全部为 0 时返回 false。它只决定是否预渲染/是否走内部拉伸；真正施加在
-/// `renderer::chain::HiFiGanStage::apply_growl`。
+/// Whether the growl curve is active inside the clip interval (decision side, like
+/// [`hifigan_tension_active_for_clip`]).
 pub fn hifigan_growl_active_for_clip(
     entry: &crate::state::TrackParamsState,
     clip: &crate::state::Clip,
@@ -357,18 +281,9 @@ pub fn hifigan_growl_active_for_clip(
     )
 }
 
-/// 该 clip 是否会走气声（HNSEP 分离 + 独立 noise stem）渲染路径。
-///
-/// ★ **唯一实现**：预览渲染（`commands::playback::render_single_clip`）与导出侧的
-/// **渲染缓存复用门禁**都必须经由它。两处各写一份必然漂移，而漂移的后果分两种，
-/// 都不可接受：
-/// - 预览侧漏判 → WORLD/vslib 白跑一次 HNSEP 推理（见 `render_single_clip` 的说明）；
-/// - 导出侧漏判 → 把"谐波（`breath_gain=0`）+ 独立噪声 stem"的缓存产物当成
-///   "链内已按 breath_gain 混好的成品"复用，导出音频静默变化。
-///
-/// 判据与预览侧逐字一致：渲染器必须是 NSF-HiGAN（切换算法**不会**清空
-/// `extra_params`，残留的 `breath_enabled` 不得放行），且 `extra_params.breath_enabled`
-/// 为真（clip 级覆盖优先、轨道级兜底）。
+/// Whether the clip takes the breath (HNSEP + noise stem) render path: the single implementation
+/// shared by preview rendering and the export cache-reuse gate. Needs the NSF-HiGAN renderer and
+/// `extra_params.breath_enabled` (clip override first).
 pub fn clip_breath_active(timeline: &TimelineState, clip: &crate::state::Clip) -> bool {
     let Some(clip_root) = timeline.resolve_root_track_id(&clip.track_id) else {
         return false;
@@ -398,7 +313,7 @@ pub fn clip_breath_active(timeline: &TimelineState, clip: &crate::state::Clip) -
         .unwrap_or(false)
 }
 
-/// 解析 clip 级覆盖优先、轨道级兜底的 extra_curve。
+/// Resolve an extra_curve, clip-level override first and track level as fallback.
 pub fn extra_curve_for_clip<'a>(
     entry: &'a crate::state::TrackParamsState,
     clip: &'a crate::state::Clip,
@@ -411,7 +326,7 @@ pub fn extra_curve_for_clip<'a>(
         .map(|v| v.as_slice())
 }
 
-/// 共通音量曲线（新 key `volume`，兼容旧 `hifigan_volume`）。
+/// Common volume curve (new key `volume`, legacy `hifigan_volume` accepted).
 pub fn common_volume_curve_for_clip<'a>(
     entry: &'a crate::state::TrackParamsState,
     clip: &'a crate::state::Clip,
@@ -420,7 +335,7 @@ pub fn common_volume_curve_for_clip<'a>(
         .or_else(|| extra_curve_for_clip(entry, clip, "hifigan_volume"))
 }
 
-/// 共通声像曲线。
+/// Common pan curve.
 pub fn common_pan_curve_for_clip<'a>(
     entry: &'a crate::state::TrackParamsState,
     clip: &'a crate::state::Clip,
@@ -428,15 +343,10 @@ pub fn common_pan_curve_for_clip<'a>(
     extra_curve_for_clip(entry, clip, "pan")
 }
 
-/// 共通动态曲线（DYN，用户绘制的**目标电平**）。
-///
-/// 曲线里可能出现 `DYN_FOLLOW_ORIG`（−1）哨兵帧，表示「该帧沿用原声电平」。
-///
-/// ⚠ 这里返回的是**存储形态**（含哨兵）。**音频路径**（实时引擎 / 离线导出）
-/// 在装配 clip 时必须先经
-/// [`crate::renderer::common_params::resolve_dyn_sentinels_for_audio`] 把哨兵
-/// 解析成真实目标电平 —— 逐样本插值穿过负哨兵会掉到静音（咔哒）。
-/// 显示路径在 `get_param_frames` 出口自行解析，两者语义一致。
+/// Common dynamics curve (DYN, the user-drawn **target level**), in **stored form**: it may
+/// contain `DYN_FOLLOW_ORIG` (-1) sentinels. Audio paths must first call
+/// [`crate::renderer::common_params::resolve_dyn_sentinels_for_audio`] (interpolating through a
+/// sentinel drops to silence).
 pub fn common_dyn_curve_for_clip<'a>(
     entry: &'a crate::state::TrackParamsState,
     clip: &'a crate::state::Clip,
@@ -444,10 +354,7 @@ pub fn common_dyn_curve_for_clip<'a>(
     extra_curve_for_clip(entry, clip, crate::renderer::common_params::DYN_PARAM_ID)
 }
 
-/// 原声电平基线（`dyn_orig`，轨道级派生数据，无 clip 级覆盖）。
-///
-/// 由后台响度分析写入 `TrackParamsState.dyn_orig`；分析未就绪时返回 None，
-/// 此时动态增益退化为 1.0（等效「沿用原声」）。
+/// Original level baseline (`dyn_orig`, track-level); None while not ready (gain degrades to 1.0).
 pub fn dyn_orig_curve_for_clip<'a>(
     entry: &'a crate::state::TrackParamsState,
     _clip: &'a crate::state::Clip,
@@ -458,14 +365,8 @@ pub fn dyn_orig_curve_for_clip<'a>(
     Some(entry.dyn_orig.as_slice())
 }
 
-/// 该合成链路是否在 processor 内部消费 volume/pan。
-///
-/// **始终返回 false**：音量/声像/动态是算法无关的混音级参数，一律由音频引擎的
-/// mix 阶段应用（实时播放 `audio_engine/mix.rs`、离线导出 `audio/mixdown.rs`）。
-/// 任何处理器都不得再应用它们，否则会出现二次增益/声像。
-///
-/// 保留该函数（而非各处内联 `false`）是为了让「不存在 processor 烘焙」这一事实
-/// 有唯一的、可被搜索与断言的落点。
+/// Always false: volume/pan/dynamics are mix-level parameters applied by the audio engine's mix
+/// stage; no processor may apply them again (double gain/pan).
 #[inline]
 pub fn processor_bakes_common_mix_curves(_kind: SynthPipelineKind) -> bool {
     false
@@ -477,10 +378,8 @@ fn vslib_curve_active_for_clip(
     clip: &crate::state::Clip,
     clip_start_sec: f64,
 ) -> bool {
-    // 只有 vslib **专有**的参数需要触发预渲染（它们由 processor 写进控制点）。
-    // volume / pan / dyn 是混音级参数，由音频引擎的 mix 阶段实时应用，
-    // 改动它们**不得**触发底层重合成 —— 这正是「拖动音量/动态即时生效」的基础，
-    // 也是把这三个参数从 vslib 控制点里搬出来要换取的核心收益。
+    // Only vslib-specific parameters trigger pre-render; volume / pan / dyn are applied by the
+    // mix stage and must not trigger re-synthesis.
     let defaults: &[(&str, f32)] = &[("formant_shift_cents", 0.0), ("breathiness", 0.0)];
     defaults.iter().any(|&(key, default)| {
         let curve = extra_curve_for_clip(entry, clip, key);
@@ -498,7 +397,7 @@ fn track_requests_extra_processing(
     algo: PitchEditAlgorithm,
     entry: &crate::state::TrackParamsState,
     clip: &crate::state::Clip,
-    // 仅 vslib 分支消费；无 vslib 构建下保留参数以维持统一调用面。
+    // Consumed only by the vslib branch; kept in builds without vslib for a uniform call surface.
     _clip_start_sec: f64,
 ) -> bool {
     match algo {
@@ -541,7 +440,7 @@ pub fn hifigan_formant_shift_active_for_clip(
     )
 }
 
-/// 轨道级 HiFiGAN 效果（气声 / 张力 / 怒音 / 共振峰）的生效标志。
+/// Effective flags of the track-level HiFiGAN effects (breath / tension / growl / formant).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 struct HifiganEffectFlags {
     breath: bool,
@@ -551,32 +450,15 @@ struct HifiganEffectFlags {
 }
 
 impl HifiganEffectFlags {
-    /// 是否有任一轨道级效果生效。
+    /// Whether any track-level effect is in effect.
     fn any(self) -> bool {
         self.breath || self.tension || self.formant || self.growl
     }
 }
 
-/// 计算轨道级 HiFiGAN 效果的生效标志，**已应用 Compose 门禁**。
-///
-/// # 为什么必须集中在这一处
-/// 有三个判定点需要它：外部预拉伸决策（[`processor_should_handle_stretch`]）、
-/// 逐段渲染决策（`should_process_segment`）、整 clip 预渲染决策
-/// （`does_clip_need_processor_render`）。三者口径必须完全一致 —— 历史上它们
-/// 各写一份，漂移的后果是"外部不拉伸、内部也不拉伸"（音频被截断/补零，
-/// 或回退成源速率变调播放），或者"参数已置灰、用户却仍能听到它"。
-///
-/// # Compose 门禁（本函数的核心语义）
-/// Compose 关闭 ⇒ 一律 `false`。需求是"Compose 关闭时听到**未经任何改动的
-/// 原音频**"，因此气声/张力/共振峰既不能参与合成，也**不能触发处理器渲染**；
-/// 否则处理器照样运行，用户仍能听到张力等改动。
-///
-/// 曲线本身的剥离另见 [`gate_hifigan_effect_curves`]（合成侧兜底）：即使处理器
-/// 因其它原因（音高参考块、子轨共振峰偏移）仍要运行，也读不到这些曲线。
-///
-/// # 刻意不包含的项
-/// 子轨共振峰偏移（`active_child_formant_offset_config`）**不在此处**：那是
-/// 子轨自身的参数，与根轨 Compose 无关，由调用方按需单独叠加。
+/// Effective flags of the track-level HiFiGAN effects with the Compose gate applied (Compose
+/// off: always false). One place so the pre-stretch, per-segment and whole-clip decisions agree;
+/// child-track formant offsets are not included (callers add them).
 fn hifigan_effect_flags(
     algo: PitchEditAlgorithm,
     track: &crate::state::Track,
@@ -595,13 +477,9 @@ fn hifigan_effect_flags(
     }
 }
 
-/// 判定当前 clip 是否应由处理器内部消费 Mel Stretch。
-///
-/// 调用方跳过外部拉伸前必须使用同一个判定；否则气声/张力/共振峰这类
-/// 独立效果在 Compose 关闭时会出现“外部不拉伸、内部也不拉伸”的错位。
-/// 注意：本判定不探测合成后端的运行时可用性（ONNX 会话加载失败等）——
-/// 那类失败由 [`maybe_apply_pitch_edit_to_clip_segment`] 在渲染时回退
-/// 外部拉伸兜底，此处保持纯静态判定以保证行为可预测、测试可确定。
+/// Whether the clip's Mel Stretch should be consumed inside the processor. Callers must use this
+/// before skipping external stretching. Purely static: backend failures are covered by the
+/// external-stretch fallback in [`maybe_apply_pitch_edit_to_clip_segment`].
 pub fn processor_should_handle_stretch(
     timeline: &TimelineState,
     clip: &crate::state::Clip,
@@ -648,11 +526,9 @@ impl PitchEditAlgorithm {
                 // fall through to track algo below
             }
         }
-        // 未知算法按工程默认算法处理（见 `PitchAnalysisAlgo::effective`）。
-        // 此前它与 `WorldDll` 并在一起走 WORLD：工程里存着一个本构建不认识的
-        // 算法名时，引擎会静默换成 WORLD 声码器，而界面显示的是 nsf-hifigan。
+        // An unknown algorithm is the project default (see `PitchAnalysisAlgo::effective`).
         match algo.effective() {
-            // `effective()` 已把 `Unknown` 归一为默认算法；此处列出只为穷举。
+            // `effective()` already normalized `Unknown` to the default; listed for exhaustiveness.
             PitchAnalysisAlgo::NsfHifiganOnnx | PitchAnalysisAlgo::Unknown => Self::NsfHifiganOnnx,
             PitchAnalysisAlgo::WorldDll => Self::WorldVocoder,
             #[cfg(feature = "vslib")]
@@ -934,7 +810,7 @@ fn active_child_formant_offset_config<'a>(
     track.parent_id.as_ref()?;
 
     let root_track_id = timeline.resolve_root_track_id(clip_track_id)?;
-    // 只有支持逐帧 formant_shift_cents 的声码器链路才消费子轨共振峰差。
+    // Only vocoder chains with per-frame formant_shift_cents consume child formant offsets.
     let root_kind = timeline
         .tracks
         .iter()
@@ -957,7 +833,7 @@ fn active_child_formant_offset_config<'a>(
 
     let entry = timeline.params_by_root_track.get(&root_track_id);
 
-    // 从当前子轨向上收集父轨层级（应用顺序与音分差/度数差一致：根 → 父 → 子）。
+    // Collect the parent hierarchy upward (application order: root, parent, child).
     let mut lineage_child_ids: Vec<&str> = Vec::new();
     let mut cursor = Some(clip_track_id);
     let mut safety = 0usize;
@@ -1019,10 +895,8 @@ fn sample_child_formant_offset_cents(layer: &ChildFormantOffsetLayer<'_>, frame_
         .unwrap_or(CHILD_FORMANT_OFFSET_CENTS_DEFAULT)
 }
 
-/// 构建 clip 实际生效的共振峰偏移曲线：
-/// 根轨 / clip 覆盖的 `formant_shift_cents` + 该子轨沿父轨层级累加的
-/// `child_formant_offset_cents@...`。无子轨共振峰差时返回 None，调用方继续
-/// 使用原始 `extra_curves`，避免任何额外分配。
+/// The clip's effective formant offset curve (`formant_shift_cents` + accumulated
+/// `child_formant_offset_cents@...`); None without child offsets.
 pub fn build_clip_effective_formant_shift_curve(
     timeline: &TimelineState,
     clip: &crate::state::Clip,
@@ -1098,49 +972,22 @@ fn apply_child_pitch_offset_to_midi(
     current
 }
 
-/// REAPER 导出用的逐帧音高偏移样本（`compute_clip_export_pitch_offsets`）。
+/// Per-frame pitch offset samples for REAPER export (`compute_clip_export_pitch_offsets`).
 #[derive(Debug, Clone)]
 pub struct ExportPitchOffsetFrames {
-    /// 逐帧半音偏移（绝对半音量，可直接写 take PITCHENV 值）；
-    /// **0 = 该帧不做音高修正**（`pitch_orig ≤ 0` 或 `pitch_edit ≤ 0` 的
-    /// 无声/未分析/未编辑帧，与渲染端"值 ≤ 0 不变换"语义一致）。
-    /// 帧周期与根轨道 entry 一致（调用方切片同源）。
+    /// Per-frame absolute semitone offsets (take PITCHENV values); 0 = no pitch correction.
     pub offsets: Vec<f32>,
-    /// 哪些帧**至少有一侧定义了音高**：`(pitch_orig > 0) || (pitch_edit > 0)`。
-    ///
-    /// 【它回答的是"这一帧有没有音高"，不是"偏移是不是 0"】`offsets` 为 0 有两种
-    /// 来源：这一帧没有音高（这里 `false`），或者用户把音高画回原调 / 整段画成 0
-    /// （这里 `true`）。导出侧的未识别帧填充**只允许动前者** —— 后者是用户的意思。
-    ///
-    /// 【口径与 `PitchCurvesSnapshot::is_voiced_at_time` 逐字同义】那里也是
-    /// `(orig > 0) || (edit > 0)`，两处必须一起改。
-    ///
-    /// 【为什么不能用 `orig > 0 && edit > 0`】整条没编辑过的有声帧 `edit == 0`
-    /// （用户没碰过 ⇒ 不需要偏移）。那样判会把**用户从未编辑过的整段**判成
-    /// unvoiced 并填成邻居的值 —— 等于凭空给它们加了移调。
-    ///
-    /// 【越界帧是 `false`，这是对的】`pitch_orig` 可能比导出窗口短，越界帧本来就
-    /// 没有依据。不要把它"修"成 `true`。
+    /// Frames with a pitch on at least one side: `(pitch_orig > 0) || (pitch_edit > 0)`, as
+    /// `PitchCurvesSnapshot::is_voiced_at_time` (change both together). Out-of-range frames are
+    /// `false` on purpose.
     pub voiced: Vec<bool>,
 }
 
-/// 计算 clip 时间范围内的总音高偏移（REAPER take PITCHENV 的值源）。
-///
-/// 与渲染语义逐帧对齐（见 `apply_child_pitch_offset_to_midi` 的消费点）：
-/// - 根轨道编辑线：`pitch_edit − pitch_orig`（读取规则与 `get_param_frames`
-///   / MIDI 导出一致）；
-/// - **`pitch_orig ≤ 0` 或 `pitch_edit ≤ 0` 的帧一律偏移 = 0（"不做音高
-///   修正"）**——渲染端对值 ≤ 0 的帧不应用编辑与子轨变换，导出必须同款处理。
-///   本函数**不做任何桥接**：哪些帧"没有音高"由 `voiced` 如实标出，桥接是上层
-///   （[`compute_clip_take_pitch_offsets`]）的职责 —— 混在这一层就等于顺手改掉
-///   渲染端的输入；
-/// - 子轨音分差/度数差：作用在**编辑后**音高上的再变换（度数差先、音分差
-///   后，root → 父 → 子逐层），度数差为依赖音阶的非线性换算；
-/// - 总偏移 = 子轨变换后的有效音高 − 原始音高（可超过 ±24，REAPER PIT
-///   包络值域无限制，不做钳制）；
-/// - `pitch_orig` 为空（未分析）时回退 `pending_pitch_offset` 切片（缺失
-///   帧 = 0 = 不做修正）；
-/// - 两者皆无 → 返回 None（不导出音高包络）。
+/// Total pitch offset inside the clip time range (REAPER take PITCHENV values), aligned frame
+/// by frame with rendering: `pitch_edit - pitch_orig` plus child-track degree/cent re-transforms
+/// of the edited pitch (no clamping). Frames with `pitch_orig <= 0` or `pitch_edit <= 0` are 0;
+/// bridging is [`compute_clip_take_pitch_offsets`]'s job. An empty `pitch_orig` falls back to
+/// `pending_pitch_offset`; with neither, None.
 pub fn compute_clip_export_pitch_offsets(
     timeline: &TimelineState,
     clip: &crate::state::Clip,
@@ -1156,11 +1003,8 @@ pub fn compute_clip_export_pitch_offsets(
     let mut voiced: Vec<bool> = Vec::with_capacity(frame_count);
 
     if entry.pitch_orig.is_empty() {
-        // 未分析：回退 pending（REAPER 导入的待应用偏移）；缺失帧 = 0。
-        //
-        // 【全部标成"有定义"】没有 F0 信息 ⇒ 没有任何一帧可以被称为"未识别"，填充
-        // 因此是恒等变换。反过来（全标 false）会让填充在"还没分析"的片段上凭空
-        // 造出一条包络。
+        // Unanalyzed: fall back to pending offsets (missing frames 0) and mark all frames
+        // "defined" so filling is an identity transform.
         let pending = entry.pending_pitch_offset.as_ref()?;
         for frame_idx in start_frame..end_frame {
             let value = pending
@@ -1181,10 +1025,9 @@ pub fn compute_clip_export_pitch_offsets(
         let edit_raw = entry.pitch_edit.get(frame_idx).copied().unwrap_or(0.0) as f64;
         let orig_defined = orig.is_finite() && orig > 0.0;
         let edit_defined = edit_raw.is_finite() && edit_raw > 0.0;
-        // 口径见 `ExportPitchOffsetFrames::voiced`：**至少有一侧**定义了音高。
+        // Definition: see `ExportPitchOffsetFrames::voiced` (a pitch on at least one side).
         voiced.push(orig_defined || edit_defined);
-        // 原始音高或当前音高为 0 → "不做音高修正"（偏移 0）。
-        // 渲染端对 ≤ 0 的帧不应用编辑与子轨变换，导出保持一致。
+        // Original or current pitch 0: offset 0 (the renderer transforms no such frames).
         if !orig_defined || !edit_defined {
             offsets.push(0.0);
             continue;
@@ -1208,11 +1051,7 @@ pub fn compute_clip_export_pitch_offsets(
     Some(ExportPitchOffsetFrames { offsets, voiced })
 }
 
-/// 导出窗口（`frame_grid` 的**定位**窗口）与它所属根轨道的参数 entry。
-///
-/// 【为什么单独一个函数】"算偏移"与"取逐帧电平"必须落在**同一个**窗口上。各写一遍
-/// `clip_frame_window` 迟早一处改了口径，而"两条曲线差一帧"正是最难查的那类 bug。
-/// 换算本身仍然只有 `frame_grid` 一个来源。
+/// Export window (`frame_grid` positioning window) and its root track entry.
 fn clip_export_frame_range<'a>(
     timeline: &'a TimelineState,
     clip: &crate::state::Clip,
@@ -1220,30 +1059,16 @@ fn clip_export_frame_range<'a>(
     let root_track_id = timeline.resolve_root_track_id(&clip.track_id)?;
     let entry = timeline.params_by_root_track.get(&root_track_id)?;
     let frame_period_ms = entry.frame_period_ms.max(0.1);
-    // 【窗口 = 组装侧写进去的那几帧】起点必须 `round`：栅格是点采样，帧 k 代表
-    // t = k·fp，而 `schedule.rs` 就是把片段第 0 帧写在 `round(start)` 上。此前这里
-    // 用 `floor`，当 `start·1000/fp` 的小数部分 ≥ 0.5 时读到的每个值都属于**前一帧**
-    // —— 导出的 PIT 包络整体晚 5 ms，而参数编辑器的参考线是准的。
+    // The window equals the frames assembly wrote: the start must be `round` (`schedule.rs`
+    // writes frame 0 at `round(start)`), not `floor`.
     let (start_frame, end_frame) =
         crate::frame_grid::clip_frame_window(clip.start_sec, clip.length_sec, frame_period_ms);
     Some((entry, start_frame, end_frame))
 }
 
-/// 导出侧的**唯一**入口：逐帧偏移 + 未识别帧填充。
-///
-/// 【为什么要有这一层】两个导出调用点（REAPER 剪贴板 / `.rpp`、插件桥接）如果各自
-/// 写一遍"算完再填"，迟早一处改了另一处没改 —— 而两处的听感差异恰恰是最难被察觉的
-/// 那类 bug。渲染端（`mixdown`）继续调 [`compute_clip_export_pitch_offsets`]：
-/// 那边对无 F0 帧的语义就是"不变换"，填充只属于导出。
-///
-/// `energy` 取自 `entry.dyn_orig` —— 它与 `pitch_orig` **同一栅格**（同一批后台
-/// 任务按同一套 `frame_grid` 窗口组装），只用于判断"这段长间隙可不可闻"。缺失时传
-/// `None`（= 未知 ⇒ 保守 hold），**绝不补 0**：补 0 等于把"不知道"判成"确定的静音"，
-/// 长间隙会走插值路径。
-///
-/// 【口径的保守方向】`dyn_orig` 是整条根轨组**融合后**的电平，不是"本 take 的电平"。
-/// 用它判断"这段 unvoiced 区可不可闻"会偏保守（别的 clip 在响 ⇒ 判为可闻 ⇒ 走
-/// hold）。保守方向正确：宁可少插值，也不要凭空造中间调。
+/// The single export-side entry: per-frame offsets + unvoiced frame filling (the renderer keeps
+/// calling [`compute_clip_export_pitch_offsets`]). `energy` comes from `entry.dyn_orig`; when
+/// missing pass `None` (hold), never pad with 0.
 pub fn compute_clip_take_pitch_offsets(
     timeline: &TimelineState,
     clip: &crate::state::Clip,
@@ -1252,9 +1077,7 @@ pub fn compute_clip_take_pitch_offsets(
     let frames = compute_clip_export_pitch_offsets(timeline, clip)?;
     let (entry, start_frame, end_frame) = clip_export_frame_range(timeline, clip)?;
     let frame_count = end_frame - start_frame;
-    // 【长度对不上就是"未知"】`dyn_orig` 部分命中时返回的是"当前可得的部分"
-    // （`dyn_analysis::assemble_dyn_orig_from_cache`），可能短于工程帧数 —— 那种
-    // 情况下尾部帧"可不可闻"没有依据。**不补 0**。
+    // A length mismatch means "unknown" (partial `dyn_orig`): never pad with 0.
     let energy = entry
         .dyn_orig
         .get(start_frame..end_frame)
@@ -1267,11 +1090,7 @@ pub fn compute_clip_take_pitch_offsets(
     ))
 }
 
-/// 导出侧的策略来源：配置档位 + 帧周期换算 + 环境变量 A/B 覆盖。
-///
-/// 【为什么收成一个函数】两条导出路径（REAPER 剪贴板 / `.rpp`、插件桥接）各拼一次
-/// "读配置 + 换算 + 环境变量"，迟早一处漏了其中一步 —— 而 A/B 时恰恰靠环境变量区分
-/// 两档听感，漏掉就等于"改了环境变量没反应"，那是最难查的一种"没生效"。
+/// Export-side policy: config mode + frame-period conversion + environment A/B override.
 pub fn take_pitch_fill_policy(frame_period_ms: f64) -> crate::pitch_bridge::UnvoicedFillPolicy {
     crate::pitch_bridge::UnvoicedFillPolicy::for_frame_period(
         crate::config::unvoiced_pitch_policy(),
@@ -1295,7 +1114,7 @@ pub fn build_clip_input_pitch_curve(
     } else {
         let clip_pitch = crate::pitch_clip::get_clip_pitch_midi_global(clip, frame_period_ms)?;
 
-        // 非 Loop 倒放：传入真实消费窗口 [se−len·r, se]。
+        // Non-Loop reverse: pass the real consumption window [se-len*r, se].
         let (trim_src_start, trim_src_end) = crate::state::clip_pitch_trim_window_sec(clip);
         let mut tm = crate::pitch_clip::trim_and_resample_midi(
             &clip_pitch,
@@ -1305,16 +1124,12 @@ pub fn build_clip_input_pitch_curve(
             clip_playback_rate,
             clip.length_sec.max(0.0),
             clip.loop_enabled,
-            // Loop 模式的回绕周期 = 完整媒体时长；倒放从 source_end 向下环绕，
-            // 与 build_loop_tiled_segment 生成的 PCM 顺序逐帧对齐。
+            // Loop wrap period = full media duration; reverse wraps downward from source_end,
+            // frame-aligned with the PCM order of build_loop_tiled_segment.
             crate::state::clip_source_media_duration_sec(clip),
             clip.reversed && clip.loop_enabled,
         );
-        // 非 Loop 倒放：trim_and_resample_midi 按升序窗口映射（文档契约
-        // "调用方在输出后整体翻转"）。本曲线的下游全部按**时间线帧**消费
-        // （pitch_edit 覆盖、子轨偏移、处理器输入），必须先翻转 —— 否则
-        // 倒放 Clip 的输入音高相对音频整体镜像（与 midi_export / schedule
-        // 的 rate≈1 分支一致）。
+        // Non-Loop reverse: flip the ascending-window result first (as midi_export / schedule do).
         if clip.reversed && !clip.loop_enabled {
             tm.reverse();
         }
@@ -1327,7 +1142,7 @@ pub fn build_clip_input_pitch_curve(
     let timeline_midi = if let Some(ref cfg) = child_offset_cfg {
         let fp = frame_period_ms.max(0.1);
         let start_idx = crate::frame_grid::frame_at_time(clip_start_sec, fp);
-        // Tempo Map 感知：按帧时刻解析生效音阶（帧时间单调递增，使用游标）。
+        // Tempo Map aware: resolve the effective scale per frame time (monotonic, uses a cursor).
         let scale_segments = timeline.scale_segments();
         let mut cursor = ScaleSegmentsCursor::new(&scale_segments);
         timeline_midi_raw
@@ -1347,7 +1162,7 @@ pub fn build_clip_input_pitch_curve(
     Some(timeline_midi)
 }
 
-/// 单调帧时间的音阶段游标（scale_segments 按时间升序）。
+/// Cursor over scale segments for monotonic frame times (scale_segments ascending by time).
 pub struct ScaleSegmentsCursor<'a> {
     segments: &'a [(f64, Vec<u8>)],
     index: usize,
@@ -1508,12 +1323,13 @@ fn any_user_edit_in_range(
         return false;
     }
 
-    // 短片段必须密集采样，否则会漏掉尾部编辑点（导致短 clip 被误判为“无编辑”）。
+    // Short segments must be sampled densely, or tail edit points are missed (a short clip would
+    // be judged "unedited").
     let span = end_f.saturating_sub(start_f);
     let stride = if span <= 256 {
         1
     } else {
-        ((20.0 / fp).round() as usize).max(1) // ~20ms for long regions
+        ((20.0 / fp).round() as usize).max(1) // about 20 ms for long regions
     };
     let mut i = start_f;
     let mut last_checked = start_f;
@@ -1644,19 +1460,17 @@ pub fn maybe_apply_pitch_edit_to_clip_segment(
         return Ok(false);
     }
 
-    // 三处判定同源（见 [`hifigan_effect_flags`]），且**已应用 Compose 门禁**：
-    // Compose 关闭时这三个标志全为 false，因此下面的每一个"是否触发渲染"
-    // 判定都不会再因为张力/气声/共振峰而放行 —— 用户听到的就是原音频。
+    // The three decisions share [`hifigan_effect_flags`] (Compose gate applied).
     let fx = hifigan_effect_flags(algo, track, entry, clip, clip_start_sec);
     let extra_processing = fx.breath;
     let tension_processing = fx.tension;
     let formant_processing = fx.formant;
     let growl_processing = fx.growl;
     /*
-     * 【恢复"效果门禁"的诊断读数，但只在结论变化时打】这四个布尔值正是排查
-     * "气声 / 张力 / 怒音无效"与"参考线不更新"唯一需要的读数；逐 clip 逐次打点
-     * （现场 1 152 行）会让它被 8 MiB 轮转吃掉，而那正是它被删掉之后诊断能力
-     * 倒退的地方。边沿触发把"每一帧都是 extra=false"压成一行，把真正的翻转留下。
+     * Diagnostic readout of the effect gates, logged only when the result changes: these four
+     * booleans are what is needed to debug "breath / tension / growl has no effect" and "the
+     * reference line does not update". Per-clip per-call logging (1152 lines on site) gets eaten
+     * by the 8 MiB rotation; edge triggering keeps only the real flips.
      */
     crate::log_limiter::emit_on_change(
         log::Level::Debug,
@@ -1676,8 +1490,8 @@ pub fn maybe_apply_pitch_edit_to_clip_segment(
         },
     );
 
-    // 若这类效果启用而 Mel Stretch 又被选中，外部预拉伸必须跳过，让
-    // processor 使用真实 playback_rate 完成内部时间伸缩。
+    // When such effects are on and Mel Stretch is selected, the external pre-stretch must be
+    // skipped so the processor does the internal time stretch with the real playback_rate.
     let processor_effect_processing = matches!(algo, PitchEditAlgorithm::NsfHifiganOnnx)
         && (extra_processing
             || tension_processing
@@ -1685,17 +1499,15 @@ pub fn maybe_apply_pitch_edit_to_clip_segment(
             || growl_processing
             || has_child_formant_offset);
 
-    // Compose 关闭、且没有音高参考块、也没有子轨共振峰偏移时，不进入处理器。
-    // 此时调用方按 [`processor_should_handle_stretch`] 走**外部**预拉伸
-    // （该判定同样已应用 Compose 门禁），因此不存在"外部不拉伸、内部也不运行"
-    // 的错位 —— 两边口径由 [`hifigan_effect_flags`] 保证一致。
+    // Compose off with no pitch reference block and no child formant offset: do not enter the
+    // processor; the caller pre-stretches externally per [`processor_should_handle_stretch`].
     if !track.compose_enabled && !entry.has_pitch_adjustment_active && !processor_effect_processing
     {
         return Ok(false);
     }
 
-    // 当处理器声明 handles_time_stretch 且 playback_rate != 1.0 时，
-    // 即使用户没有编辑音高/张力/共振峰，也需要触发处理器渲染以执行其内部拉伸。
+    // A processor declaring handles_time_stretch with playback_rate != 1.0 must render for its
+    // internal stretch even when the user edited no pitch/tension/formant.
     let needs_processor_stretch = {
         let kind = SynthPipelineKind::from_track_algo(&track.pitch_analysis_algo);
         let compose_or_pitch_adjust = track.compose_enabled || entry.has_pitch_adjustment_active;
@@ -1709,9 +1521,9 @@ pub fn maybe_apply_pitch_edit_to_clip_segment(
 
     // v2 semantics: do nothing until the user actually modified the edit curve.
     // This avoids treating auto-synced `pitch_edit` (e.g. copied from pitch_orig) as an edit.
-    // 例外：needs_processor_stretch 时必须进入处理器以执行其内部拉伸。
-    // 例外：has_pitch_adjustment_active 时，音高参考块提供的 MIDI 音高数据已写入 pitch_edit，
-    //       即使 pitch_edit_user_modified 为 false 也应触发渲染。
+    // Exception: needs_processor_stretch must enter the processor for its internal stretch.
+    // Exception: with has_pitch_adjustment_active the MIDI pitch from the reference block is
+    //   already in pitch_edit and rendering is needed even if pitch_edit_user_modified is false.
     if !entry.pitch_edit_user_modified
         && !entry.has_pitch_adjustment_active
         && !extra_processing
@@ -1727,10 +1539,8 @@ pub fn maybe_apply_pitch_edit_to_clip_segment(
     let frame_period_ms = entry.frame_period_ms.max(0.1);
     let pitch_edit = entry.pitch_edit.as_slice();
 
-    // 预计算处理器能力：决定 seg_end_sec 的时间轴计算方式。
-    // - handles_time_stretch=true（如 vslib）：
-    //     输入 PCM 为源速率，输出 = 源帧数 / playback_rate（时间轴帧数）
-    // - handles_time_stretch=false：输入 PCM 已由外部时间拉伸预拉伸，帧数 = 时间轴帧数
+    // Processor capabilities decide seg_end_sec: with handles_time_stretch (e.g. vslib) input is
+    // at source rate and output = source frames / playback_rate; otherwise PCM is pre-stretched.
     let kind = SynthPipelineKind::from_track_algo(&track.pitch_analysis_algo);
     let clip_playback_rate = (clip.playback_rate as f64).max(1e-6);
     let processor_handles_stretch = crate::renderer::processor_handles_time_stretch(
@@ -1740,13 +1550,15 @@ pub fn maybe_apply_pitch_edit_to_clip_segment(
 
     // Quick skip when user never set a target in this segment window.
     let seg_frames = pcm_stereo.len() / 2;
-    // 输出帧数（时间轴帧数）：内部拉伸时需折算，外部预拉伸时 seg_frames 已是时间轴帧数
+    // Output frame count (timeline frames): converted for internal stretch; with external
+    // pre-stretch seg_frames already is the timeline frame count.
     let expected_out_frames = if processor_handles_stretch {
         ((seg_frames as f64) / clip_playback_rate).round().max(2.0) as usize
     } else {
         seg_frames
     };
-    // seg_end_sec 始终以时间轴坐标（输出帧）计，确保音高编辑范围检测与声码器上下文一致
+    // seg_end_sec is always in timeline coordinates (output frames), keeping pitch edit range
+    // detection consistent with the vocoder context.
     let seg_end_sec = seg_start_sec + (expected_out_frames as f64) / (sample_rate.max(1) as f64);
     let has_pitch_user_edit =
         any_user_edit_in_range(frame_period_ms, pitch_edit, seg_start_sec, seg_end_sec)
@@ -1762,10 +1574,8 @@ pub fn maybe_apply_pitch_edit_to_clip_segment(
         return Ok(false);
     }
 
-    // 合成后端不可用（如 ONNX 会话加载失败）时，处理器只会原样返回输入，
-    // 不会兑现"内部拉伸"的承诺 —— 而调用方已按 processor_should_handle_stretch
-    // 跳过外部拉伸。此处必须回退外部拉伸保证长度正确，否则音频以源速率
-    // 被截断/补零（导出）或变调播放（实时）。
+    // Backend unavailable (e.g. the ONNX session failed to load): the processor returns its input
+    // unchanged although external stretching was skipped, so fall back to external stretching here.
     if !pitch_edit_backend_available_for_algo(algo) {
         if processor_handles_stretch && (clip_playback_rate - 1.0).abs() > 1e-6 {
             *pcm_stereo = crate::time_stretch::time_stretch_interleaved(
@@ -1789,17 +1599,15 @@ pub fn maybe_apply_pitch_edit_to_clip_segment(
         entry.pitch_edit_user_modified
     );
 
-    // vslib 使用自身内部分析（ANALYZE_OPTION_VOCAL_SHIFTER），不依赖 WORLD 音高轮廓；
-    // 向 VslibSetPitchArray 传递绝对目标音高，不需要原始 MIDI 曲线。
-    // 因此对 vslib 跳过 get_or_compute_clip_pitch_midi_global 和 any_effective_pitch_change_in_range，
-    // 仅凭 any_user_edit_in_range（已在上方通过）即可触发合成。
+    // vslib uses its own analysis and absolute target pitch (VslibSetPitchArray), so the original
+    // MIDI curve is not needed: any_user_edit_in_range alone triggers synthesis.
     #[cfg(feature = "vslib")]
     let is_vslib = matches!(algo, PitchEditAlgorithm::VocalShifterVslib);
     #[cfg(not(feature = "vslib"))]
     let is_vslib = false;
 
-    // 在渲染前统一构建 clip 输入 pitch 曲线（根轨对应曲线 + 子轨偏移变换）。
-    // 音高合成依赖分析曲线；纯效果/拉伸处理（如 Compose 关闭时的气声）不依赖。
+    // Build the clip input pitch curve (root curve + child-track offsets); pure effect/stretch
+    // processing does not need the analysis curve.
     let pitch_edit_pending = has_pitch_user_edit || entry.has_pitch_adjustment_active;
     let timeline_midi: Vec<f32> = match build_clip_input_pitch_curve(
         timeline,
@@ -1811,11 +1619,10 @@ pub fn maybe_apply_pitch_edit_to_clip_segment(
     ) {
         Some(v) => v,
         None => {
-            // 曲线尚未就绪（分析未完成/不可用），无法做音高合成。
+            // The curve is not ready (analysis unfinished/unavailable): no pitch synthesis.
             if pitch_edit_pending {
-                // 若外部拉伸已被跳过（承诺由处理器内部完成），必须在此回退
-                // 外部拉伸，保证该窗口内音频长度正确（否则会以源速率被
-                // 截断/补零）；分析完成后 ClipPitchReady 会触发重渲染。
+                // Fall back to external stretching (it was skipped) so the audio length is right;
+                // ClipPitchReady re-renders once analysis completes.
                 if processor_handles_stretch && (clip_playback_rate - 1.0).abs() > 1e-6 {
                     *pcm_stereo = crate::time_stretch::time_stretch_interleaved(
                         pcm_stereo,
@@ -1827,15 +1634,14 @@ pub fn maybe_apply_pitch_edit_to_clip_segment(
                 }
                 return Ok(false);
             }
-            // 纯效果/拉伸处理：不依赖音高曲线，传空曲线让处理器继续运行，
-            // 其内部会以外部算法回退完成时间拉伸（breath 与非 breath 路径
-            // 均已实现该回退）。
+            // Pure effect/stretch processing: pass an empty curve; the processor falls back to an
+            // external time-stretch algorithm.
             Vec::new()
         }
     };
 
     if has_pitch_user_edit && !has_child_pitch_offset && !is_vslib {
-        // 若音高编辑值与原始音高完全一致（无实际变化），且不需要其他效果处理，则跳过。
+        // Skip when the edited pitch equals the original and no other effect needs processing.
         let has_effective_pitch_change = any_effective_pitch_change_in_range(
             frame_period_ms,
             pitch_edit,
@@ -1856,7 +1662,7 @@ pub fn maybe_apply_pitch_edit_to_clip_segment(
 
     let mut effective_pitch_edit: Vec<f32> = pitch_edit.to_vec();
     if let Some(ref cfg) = child_offset_cfg {
-        // Tempo Map 感知：按帧时刻解析生效音阶（帧时间单调递增，使用游标）。
+        // Tempo Map aware: resolve the effective scale per frame time (monotonic, uses a cursor).
         let scale_segments = timeline.scale_segments();
         let mut cursor = ScaleSegmentsCursor::new(&scale_segments);
         for (frame_idx, value) in effective_pitch_edit.iter_mut().enumerate() {
@@ -1888,35 +1694,14 @@ pub fn maybe_apply_pitch_edit_to_clip_segment(
     }
     let pitch_edit_for_ctx = effective_pitch_edit.as_slice();
 
-    // ── 声道扇出（channel fan-out）─────────────────────────────────────────
-    // 合成算法链（ClipProcessor）是单声道的；有效声道数 > 1（真立体声素材
-    // 的 Normal/Swap 模式）时，L/R 各自完整走一遍处理器链（音高曲线/参数
-    // 两声道相同）后交错合并 —— 双声道进、双声道出，通道差异全程保留。
-    //
-    // 等效单声道（mono 源、MonoMix/MonoLeft/MonoRight 条件化）时，两个平面
-    // 内容相同，只处理一次后复制 —— 与旧实现（取左声道再复制）逐位一致，
-    // 单声道工作流 CPU/内存零回归。
-    //
-    // source_channels 未知（旧工程 take 未记录）时按单声道处理：条件化后两
-    // 平面相同（mono 源复制），输出与旧实现一致；若源实为立体声但未记录，
-    // 退化为旧的"左声道坍缩"行为（与升级前一致，不引入新的错误）。
-    //
-    // ── 为什么扇出是串行的（不要改成 rayon 并行）──────────────────────────
-    // 曾评估把 L/R 两路并行化以缩短真立体声的渲染耗时。实测前置条件不成立：
-    // 三个 ONNX 模型的推理会话都是**单个共享 `Arc<Mutex<Session>>`**
-    // （`nsf_hifigan_onnx.rs` / `hnsep_onnx.rs` / `fcpe_onnx.rs` 的
-    // `SHARED_SESSION`），HiFiGAN 的分块缓存与 HNSEP 的分离缓存也是全局
-    // `Mutex`。而 ONNX 推理正是本链路的耗时主体，两路并行只会在同一把会话锁
-    // 上互相争用 —— 墙钟收益接近零甚至为负。
-    //
-    // 更关键的是风险不对称：WORLD 路径会进入 WORLD C 库，其重入性无法从本
-    // 工程侧证实，一旦判断错误是**静默的音频损坏**而非报错。
-    //
-    // 真立体声的提速因此走另一条路：把"内容是单声道、被混流成双声道"的假
-    // 立体声在导入时折叠为单声道（见 `crate::channel_policy`），使
-    // `fanout_channels` 恒为 1 —— 对这类素材是无损的，且不需要任何并发。
+    // -- Channel fan-out --
+    // The chain is mono: true stereo runs L and R through it and interleaves; an effectively mono
+    // source (or unknown source_channels) is processed once and copied.
+    // Serial on purpose, do not use rayon: the ONNX sessions are shared `Mutex`es and WORLD's
+    // reentrancy is unverified (silent corruption). See the design notes page.
     let frames = seg_frames;
-    // kind / clip_playback_rate / processor_handles_stretch / expected_out_frames 已在函数上方计算
+    // kind / clip_playback_rate / processor_handles_stretch / expected_out_frames are computed
+    // above the function.
     let source_channels = clip.source_channels.unwrap_or(1).max(1) as usize;
     let fanout_channels =
         crate::channel_mode::effective_channels(source_channels as u16, clip.take_channel_mode())
@@ -1926,24 +1711,24 @@ pub fn maybe_apply_pitch_edit_to_clip_segment(
         MONO_SCRATCH.with(|buf| -> Result<Option<Vec<Vec<f32>>>, String> {
             let mut mono = buf.borrow_mut();
 
-            // 通过 ClipProcessor trait 调用，解耦合成链路（含音高合成）。
+            // Called through the ClipProcessor trait (decouples the synthesis chain).
             let processor = crate::renderer::get_processor(kind);
             if !processor.is_available() {
                 return Ok(None);
             }
 
-            // 从 TrackParamsState 读取声码器专属曲线/参数（Phase 5 新增字段）
+            // Read vocoder-specific curves/parameters from TrackParamsState (Phase 5 fields).
             let extra_curves = &entry.extra_curves;
             let extra_params = &entry.extra_params;
 
-            // 若 Clip 有 clip 级别覆盖，优先使用；否则 fall back 到 track 级别
+            // A clip-level override wins; otherwise fall back to the track level.
             let extra_curves: &std::collections::HashMap<String, Vec<f32>> =
                 clip.extra_curves.as_ref().unwrap_or(extra_curves);
             let extra_params: &std::collections::HashMap<String, f64> =
                 clip.extra_params.as_ref().unwrap_or(extra_params);
 
-            // 子轨共振峰差：把沿父轨层级累加后的生效曲线注入处理器。
-            // 仅存在 child_formant_offset 时克隆 HashMap，避免普通路径额外分配。
+            // Child-track formant offset: inject the effective curve accumulated along the parent
+            // hierarchy into the processor. The HashMap is cloned only when a child offset exists.
             let child_formant_curve = if has_child_formant_offset {
                 build_clip_effective_formant_shift_curve(
                     timeline,
@@ -1967,36 +1752,22 @@ pub fn maybe_apply_pitch_edit_to_clip_segment(
                     extra_curves
                 };
 
-            // ── 气声分离开关闭时，把被门禁的曲线从下发数据中剥离 ──────────────
-            //
-            // 【为什么必须在这里做】需求是「开关关闭 ⇒ 气声与张力**不参与合成**」。
-            // 仅靠 UI 置灰或决策侧判定都不够 —— 真正施加张力的是
-            // `renderer::chain::HiFiGanStage::apply_rd_tension`，它直接读
-            // `cc.extra_curves["hifigan_tension"]`；`process_breath` 也直接读
-            // `breath_gain`。两者都不看开关。若不下发这两条曲线，
-            // 处理器**根本收不到**它们，无论其内部逻辑如何都不会生效，
-            // 分离路径也不会被触发（即不进 HNSEP）。
-            //
-            // 【为什么选这个位置】`ClipProcessContext` 全仓库只有这一处构造，
-            // 在这里剥离可一次覆盖张力与气声两个消费点（以及将来新增的消费点），
-            // 避免"每个消费点各判一次"带来的漂移 —— 本项目已经出现过
-            // "以为有单一实现、实际存在第 2 份"的教训。
-            //
-            // 【性能】常态（Compose 开启且无需剥离）返回借用、零克隆；
-            // 详见 `gate_hifigan_effect_curves`。
+            // Strip gated curves when a switch is off: consumers read the curves without looking
+            // at the switch, so they must not be delivered. `ClipProcessContext` is built only
+            // here (see `gate_hifigan_effect_curves`).
             let gated_curves =
                 gate_hifigan_effect_curves(extra_curves_for_ctx, extra_params, track.compose_enabled);
             let extra_curves_for_ctx: &std::collections::HashMap<String, Vec<f32>> = &gated_curves;
 
-            // 若处理器自己处理时间拉伸（如 vslib 使用 Timing 控制点），传递实际 playback_rate；
-            // 否则 PCM 已由外部时间拉伸预处理，rate=1.0。
+            // If the processor handles time stretching itself (e.g. vslib Timing control points),
+            // pass the real playback_rate; otherwise the PCM is pre-stretched and rate=1.0.
             let ctx_playback_rate = if processor_handles_stretch { clip_playback_rate } else { 1.0 };
 
             let mut outs: Vec<Vec<f32>> = Vec::with_capacity(fanout_channels);
             for channel in 0..fanout_channels {
                 mono.clear();
-                mono.reserve(frames); // 预分配内存
-                // 跨步读取目标声道平面，消除 memset 和越界检查。
+                mono.reserve(frames); // preallocate
+                // Strided read of the target channel plane, avoiding memset and bounds checks.
                 if channel == 0 {
                     mono.extend(pcm_stereo.iter().step_by(2).take(frames).copied());
                 } else {
@@ -2036,13 +1807,8 @@ pub fn maybe_apply_pitch_edit_to_clip_segment(
                         ctx.playback_rate,
                     );
                 }
-                // ★ 声明本声道是"clip 内 N 个并行单元"中的第几个。
-                //
-                // 【为什么必须在 process() 之前、且由这一层声明】处理器内部的进度
-                // 上报（mel chunk / WORLD 合成块）分母只含**本声道**的块数，它拿不到
-                // 扇出倍数。没有这个作用域，两个声道会各自把 0→1 当成本 clip 的
-                // 完成度上报，状态栏进度条就跑两遍（0%→50%→100%，再 50%→100%）。
-                // 折叠成 clip 级进度的公式在 `renderer::progress`，本层只声明事实。
+                // Declare which of the clip's N parallel units this channel is (progress folding
+                // is in `renderer::progress`), before process().
                 let _unit = crate::renderer::progress::ClipUnitGuard::enter(channel, fanout_channels);
                 let out = processor.process(&ctx)?;
                 if is_vslib && channel == 0 {
@@ -2065,8 +1831,9 @@ pub fn maybe_apply_pitch_edit_to_clip_segment(
         return Ok(false);
     };
 
-    // 若输出尺寸与输入不同，调整 Vec 大小并写入（逐声道帧数取 min，防御
-    // 处理器输出不一致 —— 正常路径两声道都等于 expected_out_frames）。
+    // If the output size differs from the input, resize the Vec and write (per-channel frame count
+    // is min'd to guard against inconsistent processor output; normally both are
+    // expected_out_frames).
     let actual_frames = processed_channels
         .iter()
         .map(|c| c.len())
@@ -2090,7 +1857,7 @@ pub fn maybe_apply_pitch_edit_to_clip_segment(
     pcm_stereo.clear();
     pcm_stereo.reserve(stereo_out);
     if processed_channels.len() <= 1 {
-        // 等效单声道：复制到双声道（消除索引越界检查，批量写入）。
+        // Effectively mono: copy to both channels (no index bounds checks, bulk write).
         if let Some(processed) = processed_channels.first() {
             for &v in processed.iter().take(actual_frames) {
                 pcm_stereo.push(v);
@@ -2098,7 +1865,7 @@ pub fn maybe_apply_pitch_edit_to_clip_segment(
             }
         }
     } else {
-        // 真立体声：L/R 交错合并。
+        // True stereo: interleave L/R.
         let l = &processed_channels[0];
         let r = &processed_channels[1];
         for f in 0..actual_frames {
@@ -2115,12 +1882,8 @@ pub fn maybe_apply_pitch_edit_to_clip_segment(
         pcm_stereo.truncate(expected_out_frames * 2);
     }
 
-    // 【写出前统一净化】seam.rs 的契约：声码器的 STFT/ISTFT 与 ONNX 推理都存在
-    // 产生 NaN 的路径（0 除、log(0)、非有限权重），在写出前统一净化，而不是指望
-    // 每条上游路径都保证有限。实时混音路径（audio_engine/mix.rs）已经这么做；
-    // 此前这条离线合并路径没有 —— 一个 NaN 会同时进内存缓存、磁盘渲染缓存
-    // （重启后照样命中）与导出（MP3 编码器对 NaN 不安全）。净化语义与实时路径
-    // 完全一致：非有限归零 + 夹到 [-1, 1]。
+    // Sanitize before writing out (seam.rs contract): non-finite to 0, clamp to [-1, 1], as the
+    // realtime mix path does; a NaN would reach the caches and export.
     crate::seam::sanitize_finite_in_place(pcm_stereo);
 
     Ok(true)
@@ -2180,8 +1943,7 @@ pub fn semitone_to_ratio(semitones: f64) -> f64 {
     semitone_ratio(semitones)
 }
 
-/// 检测指定clip是否需要pitch edit
-/// 返回true表示该clip需要pitch edit处理
+/// Whether the clip needs pitch edit processing.
 pub fn does_clip_need_pitch_edit(
     timeline: &TimelineState,
     clip: &crate::state::Clip,
@@ -2212,15 +1974,14 @@ pub fn does_clip_need_processor_render(
         return false;
     }
 
-    // 与 [`processor_should_handle_stretch`] / `should_process_segment` 同源，
-    // 且已应用 Compose 门禁（见 [`hifigan_effect_flags`]）。
+    // Same source as [`processor_should_handle_stretch`] / `should_process_segment`, with the
+    // Compose gate applied (see [`hifigan_effect_flags`]).
     let fx = hifigan_effect_flags(algo, track, entry, clip, clip_start_sec);
     let effect_processing = matches!(algo, PitchEditAlgorithm::NsfHifiganOnnx)
         && (fx.any() || has_child_formant_offset);
 
-    // 当存在非静音的音高参考块时，即使 compose_enabled 为 false，
-    // 也需要触发处理器预渲染，确保音高参考块的 MIDI 数据能应用到同组的音频块。
-    // 同样，用户手动绘制了 pitch 曲线时也必须触发渲染。
+    // With an unmuted pitch reference block, pre-render even when compose_enabled is false so its
+    // MIDI data reaches the audio blocks of the same group; likewise for hand-drawn pitch curves.
     if !track.compose_enabled
         && !entry.has_pitch_adjustment_active
         && !entry.pitch_edit_user_modified
@@ -2228,10 +1989,8 @@ pub fn does_clip_need_processor_render(
     {
         return false;
     }
-    // 后端不可用且用户没有音高编辑时无需预渲染 —— 例外：效果处理仍在
-    // 预渲染路径中由 maybe_apply 回退外部拉伸，保证拉伸后长度正确
-    // （此判定为 true 时调用方已跳过外部拉伸，若这里不放行会回到
-    // varispeed 变调播放）。
+    // Backend unavailable and no pitch edit: no pre-render, except effect processing, which falls
+    // back to external stretching in maybe_apply.
     if !pitch_edit_backend_available_for_track(track)
         && !entry.pitch_edit_user_modified
         && !effect_processing
@@ -2239,8 +1998,8 @@ pub fn does_clip_need_processor_render(
         return false;
     }
 
-    // 当处理器声明 handles_time_stretch 且 playback_rate != 1.0 时，
-    // 即使用户没有编辑音高，也需要触发处理器预渲染以执行其内部拉伸。
+    // A processor declaring handles_time_stretch with playback_rate != 1.0 pre-renders for its
+    // internal stretch even without a pitch edit.
     let needs_processor_stretch = {
         let kind = crate::state::SynthPipelineKind::from_track_algo(&track.pitch_analysis_algo);
         let compose_or_pitch_adjust = track.compose_enabled || entry.has_pitch_adjustment_active;
@@ -2253,9 +2012,9 @@ pub fn does_clip_need_processor_render(
     // v2 semantics: only treat pitch edit as active after the user modified the edit curve.
     // Otherwise `pitch_edit` may be auto-synced to `pitch_orig` and contain non-zero MIDI values,
     // which should NOT trigger synthesis / prerender.
-    // 例外：needs_processor_stretch 时必须触发预渲染以执行其内部拉伸。
-    // 例外：has_pitch_adjustment_active 时，音高参考块提供的 MIDI 音高数据已写入 pitch_edit，
-    //       即使 pitch_edit_user_modified 为 false 也应触发渲染。
+    // Exception: needs_processor_stretch must pre-render for the internal stretch.
+    // Exception: with has_pitch_adjustment_active the MIDI pitch from the reference block is
+    //   already in pitch_edit and rendering is needed even if pitch_edit_user_modified is false.
     if !entry.pitch_edit_user_modified
         && !entry.has_pitch_adjustment_active
         && !fx.breath
@@ -2283,9 +2042,8 @@ pub fn does_clip_need_processor_render(
     let frame_period_ms = entry.frame_period_ms.max(0.1);
     let pitch_edit = entry.pitch_edit.as_slice();
 
-    // 检查clip时间范围内是否有用户设置的pitch edit
-    // 注意：这里必须使用 clip 在时间线上的可见长度（length_sec），而不是源文件时长（duration_sec）。
-    // 否则当 playback_rate < 1（减速拉伸）时，clip 时间线长度会变长，后半段的编辑将不会触发合成。
+    // Check for a user pitch edit inside the clip range, using the visible timeline length
+    // (length_sec), not the source duration (it grows at playback_rate < 1).
     let clip_end_sec = clip_start_sec + clip.length_sec.max(0.0);
     any_user_edit_in_range(frame_period_ms, pitch_edit, clip_start_sec, clip_end_sec)
 }

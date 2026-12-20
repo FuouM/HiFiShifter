@@ -27,7 +27,7 @@ fn point(time_sec: f64, value: f32) -> PastePoint {
 
 #[test]
 fn adjacent_enabled_anchors_are_linearly_filled() {
-    // 10 ms 一帧：0 s / 50 ms 两个锚点 → 6 帧，中间 4 帧线性补。
+    // 10 ms per frame: anchors at 0 s / 50 ms -> 6 frames, the 4 in between linearly filled.
     let plan = plan_paste(
         &[point(0.0, 60.0), point(0.05, 70.0)],
         10.0,
@@ -65,7 +65,7 @@ fn a_disabled_point_keeps_the_original_value() {
 
 #[test]
 fn a_paste_respects_multi_range_gaps() {
-    // 选区 [0,3) ∪ [10,13)：4 ms 一帧，锚点 0/12 ms。
+    // Selection [0,3) ∪ [10,13): 4 ms per frame, anchors at 0/12 ms.
     let plan = plan_paste(
         &[point(0.0, 60.0), point(0.048, 72.0)],
         4.0,
@@ -80,13 +80,13 @@ fn a_paste_respects_multi_range_gaps() {
         "断层必须保持原值"
     );
     assert!(plan.present[10..13].iter().all(|present| *present));
-    // 两段内各补两帧；断层 3..10 内的插值帧一个都不许写。
+    // Two frames filled in each range; no interpolated frame may be written in the gap 3..10.
     assert_eq!(plan.filled, 4, "只在两段内补帧，断层内不补");
 }
 
 #[test]
 fn the_first_point_aligns_to_the_selection_start() {
-    // 锚点从 1.0 s 开始；选区首段从第 500 帧开始 → 第一个点落在 500。
+    // Anchors start at 1.0 s; the first range starts at frame 500 -> the first point lands on 500.
     let plan = plan_paste(
         &[point(1.0, 60.0), point(1.05, 70.0)],
         10.0,

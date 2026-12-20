@@ -1,54 +1,45 @@
-//! Clip / Take / Track 增益的线性值域与分层语义。
+//! Linear value range and layering semantics of Clip / Take / Track gain.
 //!
-//! 【唯一权威】模型层只存线性值：0 是唯一的静音表示，dB 只出现在文本与
-//! 输入边界。上界 16 对应 REAPER item 增益上限 +24.08 dB；两层相乘后的
-//! 上限由 GAIN_PRODUCT_MAX 单独兜底，不再把乘积钳回单层上限。
-//!
-//! 【为什么 take 要单独一个钳制入口】REAPER 用负的 take volume 表达极性
-//! 反转：-0.5 不是静音，而是半幅反相。用非负的 clamp_gain 处理 take
-//! 会把反相 take 静音，波形与听感同时消失。
-//!
-//! 【前端镜像】frontend/src/utils/gainDb.ts 必须与本文件的常量、边界逐条
-//! 一致；两边的数值差异会直接表现为“界面显示的值不是实际渲染的值”。
+//! Design notes: docs/backend/hifishifter-kernel/gain.md
 
-/// 线性增益下界（0 = −inf dB，静音）。
+/// Linear gain floor (0 = −inf dB, silence).
 pub const GAIN_MIN: f32 = 0.0;
 
-/// 线性增益上界（16 = +24.08 dB，与 REAPER 的 item 增益上限一致）。
+/// Linear gain ceiling (16 = +24.08 dB, the REAPER item gain limit).
 pub const GAIN_MAX: f32 = 16.0;
 
-/// 显示下界（REAPER 读数下限）：低于它显示 -inf。
+/// Display floor (REAPER readout minimum): below it shows -inf.
 pub const GAIN_FLOOR_DB: f64 = -150.0;
 
-/// 显示下界对应的线性值：10^(−150/20) ≈ 3.1622777e−8。
+/// Linear value of the display floor: 10^(−150/20) ≈ 3.1622777e−8.
 ///
-/// 低于它的正值统一归零，避免出现“界面显示 −inf、混音却还有值”的僵尸区。
+/// Positive values below it are zeroed, so the UI never shows −inf while the mix still has signal.
 pub const GAIN_FLOOR: f32 = 3.162_277_7e-8;
 
-/// 两层同时提升时的乘积上限（16 × 16）。
+/// Product ceiling when two layers are both boosted (16 × 16).
 ///
-/// 它只用于防溢出，**不是**对单层的第二次钳制：item +12 dB 与 take +12 dB
-/// 叠加后应当得到 +24 dB（16×），而不是被压回 +24.08 dB 的单层上限。
+/// Overflow guard only, not a second clamp on one layer: item +12 dB and take +12 dB stack to
+/// +24 dB (16×), not back down to the +24.08 dB single-layer limit.
 pub const GAIN_PRODUCT_MAX: f32 = GAIN_MAX * GAIN_MAX;
 
-/// 哪一方负责施加增益层。
+/// Which side applies the gain layers.
 ///
-/// 独立 App / 导出自己乘 item × take × track；ARA 插件里这三层都由宿主施加，
-/// 插件渲染时必须保持干声（1.0），否则同一个旋钮会被乘两遍。
+/// The standalone app / export multiplies item × take × track itself; in the ARA plugin the
+/// host applies all three, so plugin rendering must stay dry (1.0) or a knob is applied twice.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum GainScope {
-    /// 独立 App / 导出：所有增益层由本进程施加。
+    /// Standalone app / export: this process applies all gain layers.
     #[default]
     AppOwned,
-    /// ARA 插件：所有增益层由宿主施加；本进程只显示与写回。
+    /// ARA plugin: the host applies all gain layers; this process only displays and writes back.
     HostOwned,
 }
 
-/// 把非负层（item / track）钳进 [0, 16]。
+/// Clamps a non-negative layer (item / track) into [0, 16].
 ///
-/// - NaN → 1.0（不增不减，坏字段不该让整段静音或爆音）；
-/// - ≤ 0 或低于显示下界 → 0（唯一的静音表示）；
-/// - +inf → 16；−inf → 0。
+/// - NaN → 1.0 (neutral; a bad field must not mute or blast the clip);
+/// - ≤ 0 or below the display floor → 0 (the only silence representation);
+/// - +inf → 16; −inf → 0.
 pub fn clamp_gain(value: f32) -> f32 {
     if value.is_nan() {
         return 1.0;
@@ -59,9 +50,9 @@ pub fn clamp_gain(value: f32) -> f32 {
     value.min(GAIN_MAX)
 }
 
-/// 把 take 层钳进 [−16, 16]，**保留符号**（负值 = 极性反转）。
+/// Clamps the take layer into [−16, 16], preserving the sign (negative = polarity inversion).
 ///
-/// 幅度低于显示下界时归零；NaN → 1.0。符号不参与钳制方向：−32 → −16。
+/// Magnitudes below the display floor become 0; NaN → 1.0. −32 → −16.
 pub fn clamp_take_gain(value: f32) -> f32 {
     if value.is_nan() {
         return 1.0;
@@ -73,21 +64,21 @@ pub fn clamp_take_gain(value: f32) -> f32 {
     value.clamp(-GAIN_MAX, GAIN_MAX)
 }
 
-/// 线性 → dB；静音返回 None（不是 −150，避免把“没有声音”说成“很小声”）。
+/// Linear → dB; silence returns None (not −150, which would say "very quiet" for "no sound").
 pub fn gain_to_db(linear: f32) -> Option<f64> {
     let gain = clamp_gain(linear);
     if gain <= 0.0 {
         None
     } else {
-        // f32 的 GAIN_FLOOR 与 f64 的 −150 端点不是逐位同值；把结果抬到
-        // 显示下界，保证“最小可表示值”不会被自己的 dB 边界判成静音。
+        // f32 GAIN_FLOOR and the f64 −150 endpoint are not bit-identical; lift the result to
+        // the display floor so the smallest representable value is not judged silent.
         Some((20.0 * f64::from(gain).log10()).max(GAIN_FLOOR_DB))
     }
 }
 
-/// dB → 线性；低于 −150 dB 或非有限值 → 0（静音）。
+/// dB → linear; below −150 dB or non-finite → 0 (silence).
 ///
-/// 注意是**严格小于**：−150 dB 本身仍是可表示的最小非零值。
+/// Strictly less than: −150 dB itself is still the smallest representable non-zero value.
 pub fn db_to_gain(db: f64) -> f32 {
     if !db.is_finite() || db < GAIN_FLOOR_DB {
         0.0

@@ -1,22 +1,21 @@
 use super::*;
 use crate::state::TrackParamsState;
 
-/// 一根根轨 + 一条**可分析**的 clip（有源路径、长度为正）。
+/// A root track plus one **analyzable** clip (source path, positive length).
 ///
-/// 【为什么源路径是必需的】门禁问的是"这条原线还产不产得出来"，而"产得出来"的
-/// 前提是调度侧能算出内容键 —— 那要求 clip 有内容身份且长度为正（见
-/// `clip_pitch_key`）。没有内容身份的 clip 谁都产不出东西，门禁**必须**为假
-/// （否则就是一条永远无法被满足的等待）。
+/// The source path is required: "can still be produced" needs a content key, which needs a
+/// content identity and positive length (see `clip_pitch_key`). Without one the gate must be
+/// false, otherwise it is a wait that can never be satisfied.
 ///
 fn timeline(compose: bool) -> TimelineState {
     timeline_with_source(compose, "C:/hifishifter-tests/analysis-gate/root.wav")
 }
 
-/// 同 [`timeline`]，但可以指定源路径。
+/// Like [`timeline`], with an explicit source path.
 ///
-/// 【为什么要能换路径】负记忆（"这一份产不出原线"）按内容键记账，而内容键含源路径
-/// 字符串。同一进程里并行的两条测试若共用路径，一条的结论就会泄漏给另一条 ——
-/// 那种失败会随调度顺序出现或消失，是最难查的一类。
+/// Negative memory ("this one cannot produce an original line") is keyed by content key,
+/// which contains the source path. Parallel tests sharing a path would leak conclusions into
+/// each other, giving order-dependent failures.
 fn timeline_with_source(compose: bool, source_path: &str) -> TimelineState {
     let mut tl = TimelineState::default();
     tl.tracks = serde_json::from_value(serde_json::json!([
@@ -35,19 +34,18 @@ fn timeline_with_source(compose: bool, source_path: &str) -> TimelineState {
     tl
 }
 
-/// **不变量：渲染门禁要等的原线，分析门禁必须能产出。**
+/// **Invariant: whatever the render gate waits for, the analysis gate must produce.**
 ///
-/// 【为什么这是回归测试】分析器的门禁此前不看"手绘曲线"，而渲染门禁
-/// （`does_clip_need_processor_render`）看。两者对同一个根给出相反结论：渲染门禁
-/// 在等一个永远不会被调度的任务 ⇒ 插件永久 "pitch analysis pending"，以 150 ms
-/// 一轮无限重试（用户报障：关掉合成后左下角一直"渲染中"）。插件曾用"在分析快照
-/// 里强制打开 compose"绕过，但 `build_root_pitch_key` 把 compose 计入键，于是分析
-/// 键与会话键不符、`pitch_orig_key` 被反复清空 —— 绕过本身也是错的。
-/// 现在分析门禁直接复用渲染门禁的逐 clip 判据，覆盖关系**由构造保证**。
+/// Regression: the analysis gate ignored hand-drawn curves while the render gate
+/// (`does_clip_need_processor_render`) did not, so rendering waited on a task never scheduled
+/// (plugin stuck in "pitch analysis pending", retrying every 150 ms). The old plugin
+/// workaround (forcing compose on in the analysis snapshot) was also wrong: the key includes
+/// compose, so keys mismatched and `pitch_orig_key` was cleared repeatedly. The analysis gate
+/// now reuses the render gate's per-clip predicate, so coverage holds by construction.
 #[test]
 fn the_assembly_gate_covers_every_render_gate_cause() {
     let mut tl = timeline(false);
-    // 造一条"确实需要处理器渲染"的 clip：手绘曲线落在 clip 的时间范围内。
+    // A clip that really needs processor rendering: a hand-drawn curve inside its time range.
     {
         let params = tl.params_by_root_track.get_mut("root").unwrap();
         params.pitch_edit_user_modified = true;
@@ -70,11 +68,12 @@ fn the_assembly_gate_covers_every_render_gate_cause() {
     );
 }
 
-/// **不变量：Stale 不是"在等"。**
+/// **Invariant: Stale is not "waiting".**
 ///
-/// 【为什么钉死】布局变化的正确处置是"继续画、继续渲染，下一轮替换"。一旦把
-/// Stale 也算成 pending，渲染门禁就会为一次纯几何变化无限等待 —— 真机症状是
-/// "拉伸一个 item 之后，参考线整条变灰、声音停住"。
+/// After a layout change the right behavior is to keep drawing and rendering and replace on
+/// the next round. Counting Stale as pending made the render gate wait forever on a pure
+/// geometry change (symptom: after stretching an item the reference line greys out and the
+/// sound stops).
 #[test]
 fn a_stale_original_pitch_never_blocks_the_render_gate() {
     let mut tl = timeline(true);
@@ -92,7 +91,7 @@ fn a_stale_original_pitch_never_blocks_the_render_gate() {
     );
 }
 
-/// **不变量：布局键作废就必须重新组装。**
+/// **Invariant: an invalidated layout key forces reassembly.**
 #[test]
 fn a_missing_layout_key_schedules_a_reassembly() {
     let mut tl = timeline(true);
@@ -110,7 +109,7 @@ fn a_missing_layout_key_schedules_a_reassembly() {
     );
 }
 
-/// 组装完成后（`pitch_orig_key` 已置位）不再 pending —— 否则渲染门禁会永久卡住。
+/// After assembly (`pitch_orig_key` set) it is no longer pending, or the render gate hangs.
 #[test]
 fn a_converged_root_is_not_pending() {
     let mut tl = timeline(true);
@@ -127,7 +126,7 @@ fn a_converged_root_is_not_pending() {
     assert!(build_pitch_job(&tl, "root").is_none());
 }
 
-/// 算法为 `None` 时不产生任务（纯混音不受门禁阻塞）。
+/// No task when the algorithm is `None` (pure mixing is not blocked by the gate).
 #[test]
 fn a_disabled_algorithm_is_never_pending() {
     let mut tl = timeline(true);
@@ -139,11 +138,11 @@ fn a_disabled_algorithm_is_never_pending() {
     assert!(!root_pitch_assembly_pending(&tl, "root"));
 }
 
-/// **只挂了 HiFiGAN 效果（没有手绘音高）时也必须等原线。**
+/// **With only a HiFiGAN effect (no hand-drawn pitch) the gate must still wait for the line.**
 ///
-/// 【为什么这条要单独钉】效果（气声 / 张力 / 共振峰）与音高共用同一条原线：少了它
-/// 效果会被静默丢掉 —— 界面上的勾还在，声音里没有。这与"手绘曲线"是两条不同的
-/// 成因，都要能唤起分析（见 `assembly_gate_open` 的不变量注释）。
+/// Effects (breath / tension / formant) share the original line with pitch; without it they
+/// are silently dropped (checkmark in the UI, nothing in the sound). This is a different cause
+/// from hand-drawn curves and must also wake analysis (see `assembly_gate_open`).
 #[test]
 fn an_effect_only_root_also_waits_for_the_original_line() {
     let mut tl = timeline(true);
@@ -166,16 +165,15 @@ fn an_effect_only_root_also_waits_for_the_original_line() {
     );
 }
 
-/// **已经证明产不出的原线不许继续挡着渲染。**
+/// **An original line already proven unproducible must stop blocking rendering.**
 ///
-/// 【为什么这条必须存在】"要不要等"与"产不产得出来"是两件事。等待有理由（原线是
-/// 渲染的输入之一），但**没有终点**的等待会让渲染一次都不跑：用户画完参数线听不到
-/// 任何变化，状态栏永久停在"正在自动应用"，而且**没有任何东西会来解开它** ——
-/// 用户报障的正是这个。这条把"调度侧一旦证明产不出，门禁就必须放行"钉住。
+/// A wait with no end means rendering never runs: the user draws a parameter line, hears no
+/// change and the status bar stays on "applying automatically" with nothing to release it.
+/// Once the scheduler proves it cannot produce, the gate must open.
 ///
-/// 【为什么走真调度而不是手写标记】负记忆的唯一写入者是调度侧与产出侧；测试自己
-/// 塞一条标记就只是测了自己。这里喂一条源文件不存在的 clip（真实宿主的常见情形：
-/// 素材被移走 / 物化副本还没落盘），让真的调度器给出结论。
+/// This goes through the real scheduler rather than a hand-written marker: negative memory is
+/// only written by the scheduler/producer side. The clip's source file does not exist (common
+/// in real hosts: media moved, materialized copy not yet on disk).
 #[test]
 fn a_root_whose_line_can_never_be_produced_stops_blocking_the_render() {
     let mut tl = timeline_with_source(

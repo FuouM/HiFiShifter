@@ -1,16 +1,16 @@
 use super::*;
 
-/// 【本模块存在的理由】`0.5026 s × 200 = 100.52`：最近的是 101，不晚于它的是 100。
-/// 组装侧取 101；读侧若取 100，整条曲线就早了一帧。
+/// Why this module exists: `0.5026 s × 200 = 100.52`; the nearest frame is 101, the one not
+/// later is 100. The writer takes 101; if the reader took 100 the curve would be a frame early.
 #[test]
 fn a_time_maps_to_the_nearest_frame_not_the_one_before_it() {
     assert_eq!(frame_at_time(0.5026, 5.0), 101);
     assert_eq!(frame_at_time(0.5023, 5.0), 100);
-    // 不钉"正好半帧"的行为：`0.5025 × 200` 在二进制里落在 100.4999…，
-    // 断言它等于 101 只是在赌浮点表示，不是在设计。
+    // Do not pin the exact-half-frame case: `0.5025 × 200` is 100.4999… in binary, so
+    // asserting 101 would bet on float representation, not design.
 }
 
-/// 帧号与时刻互逆到半帧以内，且再映射一次仍是同一帧（幂等）。
+/// Frame index and time are inverse to within half a frame; re-mapping gives the same frame.
 #[test]
 fn frame_and_time_round_trip_within_half_a_frame() {
     for fp in [5.0_f64, 10.0, 2.5] {
@@ -28,23 +28,23 @@ fn frame_and_time_round_trip_within_half_a_frame() {
     }
 }
 
-/// 片段窗口必须等于组装侧写进去的那几帧：起点 `round`、长度 `round`。
+/// The clip window must equal the frames the writer wrote: start `round`, length `round`.
 #[test]
 fn a_clip_window_is_exactly_what_the_writer_wrote() {
     let fp = 5.0;
-    // 起点 1.0026 s ⇒ 帧 201（不是 200）；长度 1.0 s ⇒ 200 帧（不是 201）。
+    // Start 1.0026 s ⇒ frame 201 (not 200); length 1.0 s ⇒ 200 frames (not 201).
     let (start, end) = clip_frame_window(1.0026, 1.0, fp);
     assert_eq!(start, 201);
     assert_eq!(end - start, 200);
-    // 长度 1.0023 s ⇒ `round` 200、`ceil` 201：读侧多读的那一帧不属于本片段。
+    // Length 1.0023 s ⇒ `round` 200, `ceil` 201: the extra frame belongs to another clip.
     assert_eq!(frame_count_for_length(1.0023, fp), 200);
 }
 
-/// 非零时长**至少占一帧**：片段的起点永远落在某一帧的半帧以内，那一帧就是它的
-/// 第一帧。只有零时长才不占帧。
+/// A non-zero length occupies at least one frame (a clip start is always within half a frame
+/// of some frame, which is its first frame). Only zero length occupies none.
 #[test]
 fn a_non_zero_length_always_occupies_at_least_one_frame() {
-    // 4 样本 @44.1kHz = 0.09 ms，远短于 5 ms 一帧 —— 真机现场就是这种极短区间。
+    // 4 samples @44.1kHz = 0.09 ms, far shorter than a 5 ms frame; a real ARA case.
     let four_samples = 4.0 / 44_100.0;
     assert_eq!(frame_count_for_length(four_samples, 5.0), 1);
     let (start, end) = clip_frame_window(0.0, four_samples, 5.0);
@@ -53,7 +53,7 @@ fn a_non_zero_length_always_occupies_at_least_one_frame() {
     assert_eq!(frame_count_for_length(-1.0, 5.0), 0);
 }
 
-/// 覆盖起点永远不晚于定位起点（`floor ≤ round`）。
+/// The cover start is never later than the positioning start (`floor ≤ round`).
 #[test]
 fn the_covering_span_starts_at_or_before_the_placement_start() {
     let fp = 5.0;
@@ -66,10 +66,9 @@ fn the_covering_span_starts_at_or_before_the_placement_start() {
     }
 }
 
-/// 【为什么清空范围要用 [`clip_frame_cover`] 而不是 [`frame_span_covering`]】
-/// 覆盖终点由 `ceil((s+L)·k)` 算出，而 `(s+L)` 在浮点里**不等于** `s·k + L·k`：
-/// 两端各差半帧时，覆盖终点可能比定位终点少一帧 —— 清空就会留下片段自己最后
-/// 一帧的残渣。并集窗口把两条都兜住。
+/// Clearing must use [`clip_frame_cover`], not [`frame_span_covering`]: with half-frame
+/// offsets at both ends the cover end can be one frame short of the positioning end, leaving
+/// residue. The union window covers both.
 #[test]
 fn the_cover_window_contains_both_the_placement_and_the_covering_window() {
     let fp = 5.0;
@@ -84,9 +83,9 @@ fn the_cover_window_contains_both_the_placement_and_the_covering_window() {
     }
 }
 
-/// 【耦合】`mixdown` 把导出偏移写回 `pitch_edit` 时用的起点（[`frame_at_time`]）必须
-/// 等于导出侧读窗口的起点（[`clip_frame_window`] 的 `.0`）。两者各写一份取整就会
-/// 把"这一帧的原值 + 下一帧的偏移量"拼在一起 —— 这条断言把"同一处"钉住。
+/// Coupling: the start `mixdown` uses to write export offsets back into `pitch_edit`
+/// ([`frame_at_time`]) must equal the export read window's start ([`clip_frame_window`]'s
+/// `.0`); separate roundings would pair one frame's value with the next frame's offset.
 #[test]
 fn the_apply_origin_equals_the_export_window_start() {
     for fp in [5.0_f64, 10.0, 2.5] {
@@ -102,15 +101,15 @@ fn the_apply_origin_equals_the_export_window_start() {
     }
 }
 
-/// 负数 / NaN / 0 帧周期都不能产出巨大的帧号或 panic。
+/// Negative / NaN / zero frame periods must not produce huge frame numbers or panic.
 #[test]
 fn hostile_inputs_clamp_to_the_first_frame() {
     assert_eq!(frame_at_time(-5.0, 5.0), 0);
     assert_eq!(frame_at_time(f64::NAN, 5.0), 0);
     assert_eq!(frame_at_time(f64::INFINITY, 5.0), 0);
     assert_eq!(frame_count_for_length(-1.0, 5.0), 0);
-    // 帧周期的兜底沿用全仓库的 `.max(0.1)`（NaN 被 max 吃掉 ⇒ 0.1 ms），
-    // 所以 1 s 会算出 10000 帧 —— 荒谬但不 panic，且与其它调用点口径一致。
+    // The period floor is the repo-wide `.max(0.1)` (NaN is swallowed by max ⇒ 0.1 ms), so
+    // 1 s gives 10000 frames: absurd but no panic, and consistent with other call sites.
     assert_eq!(frame_count_for_length(1.0, f64::NAN), 10_000);
     assert_eq!(frame_at_time(1.0, 0.0), 10_000, "0 帧周期按 0.1ms");
     assert_eq!(frame_span_covering(-1.0, -0.5, 5.0), (0, 0));

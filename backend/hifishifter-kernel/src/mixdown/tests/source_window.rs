@@ -4,7 +4,7 @@ use crate::state::TimelineState;
 const RATE: u32 = 44_100;
 const SOURCE_PATH: &str = "ara://window";
 
-/// 一段可分辨的交错立体声（左右反相，便于发现声道串位）。
+/// A distinguishable interleaved stereo signal (L/R in antiphase, to expose channel mixups).
 fn ramp_frames(frames: usize) -> Vec<f32> {
     (0..frames)
         .flat_map(|i| {
@@ -14,7 +14,7 @@ fn ramp_frames(frames: usize) -> Vec<f32> {
         .collect()
 }
 
-/// 单 clip：时间线 `[start, start+len)`，消费源同相位的一段。
+/// Single clip: timeline `[start, start+len)`, consuming the source segment at the same phase.
 fn timeline(source_sec: f64, start_sec: f64, len_sec: f64) -> TimelineState {
     let mut tl = TimelineState::default();
     let track_id = tl.tracks[0].id.clone();
@@ -78,7 +78,7 @@ fn render(tl: &TimelineState, sources: &HashMap<String, MixdownPcm>) -> Vec<f32>
         .3
 }
 
-/// **窗口化不得改变任何一个样本。**
+/// Windowing must not change a single sample.
 #[test]
 fn a_windowed_source_renders_exactly_like_the_whole_one() {
     let total = 10 * RATE as usize;
@@ -103,7 +103,7 @@ fn a_windowed_source_renders_exactly_like_the_whole_one() {
     );
 }
 
-/// **窗口不够必须报错，不能钳位、不能补零。**
+/// An insufficient window must be an error: no clamping, no zero padding.
 #[test]
 fn a_window_that_does_not_cover_the_read_range_fails_loudly() {
     let total = 10 * RATE as usize;
@@ -116,14 +116,14 @@ fn a_window_that_does_not_cover_the_read_range_fails_loudly() {
     );
 }
 
-/// **窗口越过媒体末端要报错。**
+/// A window past the media end must be an error.
 #[test]
 fn a_window_past_the_media_end_is_rejected() {
     let total = 10 * RATE as usize;
     let tl = timeline(10.0, 5.0, 0.1);
     let mut sources = host(ramp_frames(1_000), total, total - 500);
-    // 人为造一个"窗口超出媒体"的形状：500 帧的缓冲声称从 total−500 开始，
-    // 但 total 被写小 ⇒ origin + frames > total。
+    // Craft a "window beyond media" shape: a 500-frame buffer claims to start at total-500 but
+    // total is written smaller => origin + frames > total.
     sources.get_mut(SOURCE_PATH).unwrap().total_frames = total - 600;
     let error = render_mixdown_with_pcm(&tl, options(), &sources).unwrap_err();
     assert!(
@@ -132,10 +132,9 @@ fn a_window_past_the_media_end_is_rejected() {
     );
 }
 
-/// **媒体总时长来自 `total_frames`，不是窗口长度。**
-///
-/// 一条跨过媒体末端的 clip：只有前 0.05 s 有内容，其余是尾部静音。若实现拿窗口
-/// 长度当媒体长度，`src_end_limit` 会夹到窗口内 ⇒ 整条 clip 变静音。
+/// The media length comes from `total_frames`, not the window length. For a clip crossing the
+/// media end (only the first 0.05 s has content, the rest is tail silence), using the window
+/// length as media length would clamp `src_end_limit` into the window and silence the clip.
 #[test]
 fn the_media_duration_comes_from_total_frames_not_from_the_window() {
     let total = 10 * RATE as usize;
@@ -150,12 +149,12 @@ fn the_media_duration_comes_from_total_frames_not_from_the_window() {
     let boundary = (10.0 * f64::from(RATE)) as usize * 2;
     let head: f32 = out[..boundary].iter().map(|value| value.abs()).sum();
     assert!(head > 1.0, "媒体末端之前的内容必须还在，实际幅度和 {head}");
-    // 重采样后的混音窗口按帧取整，末端允许 1~2 帧的落点余量。
+    // The resampled mix window rounds to frames, so allow 1-2 frames of slack at the end.
     let tail: f32 = out[boundary + 4..].iter().map(|value| value.abs()).sum();
     assert!(tail < 1e-3, "媒体末端之后必须是静音，实际幅度和 {tail}");
 }
 
-/// **循环源：不跨末端可窗口化；跨了就必须整份媒体。**
+/// Looping source: windowable when it does not cross the end; the whole media when it does.
 #[test]
 fn a_loop_clip_needs_the_whole_media_only_when_it_wraps() {
     let total = RATE as usize; // 1 s
@@ -178,7 +177,7 @@ fn a_loop_clip_needs_the_whole_media_only_when_it_wraps() {
     assert!(by_window == by_whole, "不跨末端的循环段必须逐样本一致");
     assert!(by_whole.iter().any(|value| *value != 0.0));
 
-    // 锚点推到末尾：回绕让所需帧集合变成 [a, D) ∪ [0, b)。
+    // Anchor pushed to the end: wrapping makes the needed frame set [a, D) U [0, b).
     tl.clips[0].source_start_sec = 0.95;
     tl.clips[0].source_end_sec = 0.95;
     assert_eq!(

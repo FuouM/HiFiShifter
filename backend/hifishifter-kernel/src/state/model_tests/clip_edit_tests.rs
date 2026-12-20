@@ -48,7 +48,7 @@ fn patch_clips_state_updates_multiple_clips_in_one_pass() {
     assert_eq!(timeline.clips[1].fade_in_sec, 0.25);
 }
 
-/// 造一个带两个 Take 的 Clip（active = 第一个），返回 (timeline, clip_id)。
+/// Builds a clip with two takes (active = the first); returns (timeline, clip_id).
 fn timeline_with_two_takes() -> (TimelineState, String) {
     let mut tl = TimelineState::default();
     let track_id = tl.tracks[0].id.clone();
@@ -70,10 +70,10 @@ fn timeline_with_two_takes() -> (TimelineState, String) {
     (tl, clip_id)
 }
 
-/// “同步编辑所有 Take”必须把源窗口编辑当成**相对位移**：
-/// - 只改 Clip 起点 / 长度 / 拉伸，绝不触碰其他 Take 的窗口；
-/// - Slip 两端同移时，其他 Take 按自己的速率平移同样长的时间；
-/// - trim 单端移动时，按该 Take 自己的方向改对应端点（不写绝对窗口）。
+/// "Sync edit all takes" must treat source-window edits as **relative shifts**: changing only
+/// clip start / length / stretch never touches other takes' windows; a Slip (both ends) shifts
+/// other takes by the same time at their own rate; a single-end trim edits the matching end by
+/// that take's own direction (no absolute window written).
 #[test]
 fn sync_edits_apply_source_edits_as_relative_deltas() {
     let _sync_guard = SYNC_EDITS_TEST_LOCK.lock_or_recover();
@@ -98,7 +98,6 @@ fn sync_edits_apply_source_edits_as_relative_deltas() {
         second.loop_enabled = false;
     }
 
-    // ① 只移动 Clip 起点：容器级编辑，其他 Take 的源窗口一字不动。
     tl.patch_clip_state(
         &clip_id,
         ClipStatePatch {
@@ -112,7 +111,7 @@ fn sync_edits_apply_source_edits_as_relative_deltas() {
         assert!((clip.takes[1].source_end_sec - 104.0).abs() < 1e-9);
     }
 
-    // ② Slip：active 源窗口整体 +0.5s；第二个 Take 速率 2 ⇒ 源域 +1.0s。
+    // 2. Slip: active window +0.5 s; the second take at rate 2 => +1.0 s in the source domain.
     tl.patch_clip_state(
         &clip_id,
         ClipStatePatch {
@@ -129,8 +128,8 @@ fn sync_edits_apply_source_edits_as_relative_deltas() {
         assert!((clip.takes[1].source_end_sec - 105.0).abs() < 1e-9);
     }
 
-    // ③ 左缘裁切 +0.5s：active 的 ss 10.5→11.0、se 不变；第二个 Take
-    // 速率 2 ⇒ ss +1.0（se 固定），窗口长度仍由新 Clip 长度×速率决定。
+    // 3. Left-edge trim +0.5 s: active ss 10.5 -> 11.0, se unchanged; the second take at rate 2
+    // => ss +1.0 (se fixed); the window length still follows new clip length x rate.
     tl.patch_clip_state(
         &clip_id,
         ClipStatePatch {
@@ -147,7 +146,7 @@ fn sync_edits_apply_source_edits_as_relative_deltas() {
         assert!((clip.takes[1].source_end_sec - 105.0).abs() < 1e-9);
     }
 
-    // ④ 拉伸（长度 + Clip 倍率）：仍然不写其他 Take 的源窗口。
+    // 4. Stretch (length + clip multiplier): other takes' source windows are still not written.
     tl.patch_clip_state(
         &clip_id,
         ClipStatePatch {
@@ -167,7 +166,7 @@ fn sync_edits_apply_source_edits_as_relative_deltas() {
 
 #[test]
 fn bulk_patch_channel_mode_follows_the_global_sync_setting() {
-    // 复用本模块既有的同步设置守卫：该全局的其它用例也持有同一把锁。
+    // Reuse the module's sync-setting guard: other cases of that global hold the same lock.
     let _sync_guard = SYNC_EDITS_TEST_LOCK.lock_or_recover();
     let original = crate::config::sync_edits_across_takes();
 
@@ -292,12 +291,10 @@ fn ripple_track_mode_moves_following_clips_on_same_track_only() {
     let affected: HashSet<String> = HashSet::from([track_a]);
     let shifted = timeline.ripple_shift_clips(&edited, Some(&affected), 2.0, 1.0, false);
 
-    // A 轨上的后续剪辑 a2 右移 1s。
     assert!(shifted.contains(&a2));
-    // 被编辑的 a1 与更早的 a0 不动。
     assert!(!shifted.contains(&a1));
     assert!(!shifted.contains(&a0));
-    // B 轨上的 b0（与 a1 同时刻）不动（Track 模式）。
+    // b0 on track B (same time as a1) stays (Track mode).
     assert!(!shifted.contains(&b0));
 
     assert_eq!(find_clip_start(&timeline, &a0), 0.0);
@@ -334,13 +331,13 @@ fn ripple_all_mode_moves_following_clips_on_every_track() {
         None,
     );
 
-    // 删除 a1（2~4s）：All 模式下所有轨道上 start >= 2 的后续剪辑左移 2s。
+    // Delete a1 (2~4 s): in All mode later clips with start >= 2 on all tracks shift left by 2 s.
     let delta = 2.0 - 4.0; // origin - old_right_edge
     let edited: Vec<&str> = vec![a1.as_str()];
     let shifted = timeline.ripple_shift_clips(&edited, None, 2.0, delta, false);
 
     assert_eq!(find_clip_start(&timeline, &a2), 2.0);
-    // b0 起点 2 >= origin 2，被平移左移 2s → 0。
+    // b0 starts at 2 >= origin 2, so it shifts left by 2 s -> 0.
     assert_eq!(find_clip_start(&timeline, &b0), 0.0);
     assert!(shifted.contains(&a2));
     assert!(shifted.contains(&b0));
@@ -372,7 +369,7 @@ fn ripple_off_and_zero_delta_are_noops() {
         None,
     );
 
-    // delta = 0（如“锁定参数线关闭时的纯纵向/无位移编辑”）不产生平移。
+    // delta = 0 (e.g. a purely vertical edit with locked curves off) produces no shift.
     let shifted = timeline.ripple_shift_clips(&[a1.as_str()], None, 2.0, 0.0, false);
     assert!(shifted.is_empty());
     assert_eq!(find_clip_start(&timeline, &a2), 4.0);
@@ -411,7 +408,6 @@ fn close_gaps_anchors_on_previous_clip_tail() {
         Some(0.5),
         None,
     );
-    // 其他轨道不受影响。
     let _b0 = timeline.add_clip(
         Some(other.clone()),
         Some("b0".into()),
@@ -428,7 +424,8 @@ fn close_gaps_anchors_on_previous_clip_tail() {
             .unwrap_or(f64::NAN)
     };
 
-    // 在 a0、a1 之间的空隙（T0=6.0）右键：a1 头对齐 a0 尾（3.0），后续依次首尾相连。
+    // Right-click in the gap between a0 and a1 (T0=6.0): a1's head aligns to a0's tail (3.0),
+    // later clips follow end to end.
     let moves = timeline.close_track_gaps_moves(&track, 6.0);
     timeline.move_clips(&moves, false);
     assert_eq!(start_of(&timeline, "a0"), 1.0);
@@ -436,7 +433,7 @@ fn close_gaps_anchors_on_previous_clip_tail() {
     assert_eq!(start_of(&timeline, "a2"), 4.0);
     assert_eq!(start_of(&timeline, "a3"), 6.0);
     assert_eq!(start_of(&timeline, "b0"), 8.0);
-    // 移动集只包含受影响轨道上 T0 之后的 Clip。
+    // The move set contains only clips after T0 on the affected tracks.
     assert_eq!(moves.len(), 3);
     assert!(moves.iter().all(|m| {
         let c = timeline.clips.iter().find(|c| c.id == m.clip_id).unwrap();
@@ -463,7 +460,7 @@ fn close_gaps_without_previous_clip_anchors_at_project_start() {
         None,
     );
 
-    // 前方无 Clip：第一个受影响 Clip 对齐工程最开头（0）。
+    // No clip before: the first affected clip aligns to the project start (0).
     let moves = timeline.close_track_gaps_moves(&track, 5.0);
     timeline.move_clips(&moves, false);
     assert_eq!(find_clip_start(&timeline, &a0), 0.0);
@@ -474,8 +471,8 @@ fn close_gaps_without_previous_clip_anchors_at_project_start() {
 fn close_gaps_treats_clip_containing_click_as_anchor_and_keeps_overlaps() {
     let mut timeline = TimelineState::default();
     let track = timeline.add_track(Some("A".into()), None, None);
-    // a1 重叠在 a0 尾部上（不动）；a3 与 a2 原本重叠（跟随 a2 的位移，
-    // 保持交叠）；a4 与 a3 之间有正向间隙（闭合到重叠群末端）。
+    // a1 overlaps a0's tail (stays); a3 overlapped a2 (follows a2's shift, keeping the overlap);
+    // a4 has a positive gap after a3 (closes to the end of the overlap group).
     let a0 = timeline.add_clip(
         Some(track.clone()),
         Some("a0".into()),
@@ -512,9 +509,8 @@ fn close_gaps_treats_clip_containing_click_as_anchor_and_keeps_overlaps() {
         None,
     );
 
-    // T0=2.0 落在 a0 内：a0/a1 不动；a2 闭合 a1 尾后的间隙（→4.5）；
-    // a3 与 a2 原本重叠 → 继承 a2 的 -1.5 位移（→5.5）；a4 闭合到
-    // 就位内容尾端 6.5。
+    // T0=2.0 lies inside a0: a0/a1 stay; a2 closes the gap after a1 (-> 4.5); a3 overlapped a2
+    // -> inherits a2's -1.5 shift (-> 5.5); a4 closes to the placed content's end 6.5.
     let moves = timeline.close_track_gaps_moves(&track, 2.0);
     timeline.move_clips(&moves, false);
     assert_eq!(find_clip_start(&timeline, &a0), 1.0);
@@ -543,13 +539,13 @@ fn silence_removal_close_splits_removes_and_compacts() {
         0.005,
         false,
     );
-    // 3 个发声段保留：[0,2] [2,4] [4,6]，静音段被删除。
+    // Three audible segments stay: [0,2] [2,4] [4,6]; silent parts are deleted.
     assert_eq!(outcome.kept_clip_ids.len(), 3);
     assert_eq!(timeline.clips.len(), 3);
     let mut starts: Vec<f64> = timeline.clips.iter().map(|c| c.start_sec).collect();
     starts.sort_by(|a, b| a.partial_cmp(b).unwrap());
     assert_eq!(starts, vec![0.0, 2.0, 4.0]);
-    // 切边淡化：首段无 fade-in、有 fade-out；中间段两者皆有；末段反之。
+    // Cut-edge fades: first segment no fade-in but fade-out; middle both; last the reverse.
     let first = timeline.clips.iter().find(|c| c.start_sec == 0.0).unwrap();
     assert!(first.fade_in_sec.abs() < 1e-9);
     assert!((first.fade_out_sec - 0.005).abs() < 1e-9);
@@ -582,7 +578,6 @@ fn silence_removal_keep_preserves_gaps() {
         0.0,
         false,
     );
-    // 保留间隙：发声段位置不变。
     assert_eq!(outcome.kept_clip_ids.len(), 3);
     let mut starts: Vec<f64> = timeline.clips.iter().map(|c| c.start_sec).collect();
     starts.sort_by(|a, b| a.partial_cmp(b).unwrap());
@@ -608,7 +603,7 @@ fn silence_removal_split_keeps_silent_pieces() {
         0.0,
         false,
     );
-    // 仅切分：全部段（含静音段）保留，不做淡化。
+    // Split only: all segments (silent included) are kept, no fades.
     assert_eq!(outcome.kept_clip_ids.len(), 3);
     assert_eq!(outcome.removed_clip_ids.len(), 0);
     assert!(timeline.clips.iter().all(|c| c.fade_in_sec.abs() < 1e-9));
@@ -626,7 +621,6 @@ fn silence_removal_fully_silent_clip_is_removed_or_kept() {
         None,
     );
 
-    // 删除全静音 Clip。
     let outcome = timeline.apply_silence_removal(
         &[(clip_id.clone(), vec![(1.0, 5.0)])],
         SilenceRemovalAction::Close,
@@ -637,7 +631,6 @@ fn silence_removal_fully_silent_clip_is_removed_or_kept() {
     assert_eq!(outcome.removed_clip_ids, vec![clip_id.clone()]);
     assert!(timeline.clips.is_empty());
 
-    // delete_silent_clips = false → 保留原样。
     let clip_id2 = timeline.add_clip(
         Some(track.clone()),
         Some("b".into()),
@@ -667,7 +660,6 @@ fn close_gaps_click_after_last_clip_is_noop() {
         Some(2.0),
         None,
     );
-    // 点击位置在所有 Clip 之后 → 无受影响 Clip。
     assert!(timeline.close_track_gaps_moves(&track, 10.0).is_empty());
 }
 
@@ -976,8 +968,8 @@ fn duplicate_clips_bulk_new_tracks_follow_source_track_order() {
 
 #[test]
 fn clip_formant_morph_defaults_to_disabled_when_missing() {
-    // Clip 的持久化格式是 snake_case（无 rename_all）；
-    // formant_morph 缺失时必须反序列化为 None → 默认禁用。
+    // Clip persists as snake_case (no rename_all); a missing formant_morph must deserialize to
+    // None (disabled by default).
     let json = serde_json::json!({
         "id": "clip-1",
         "track_id": "track_main",

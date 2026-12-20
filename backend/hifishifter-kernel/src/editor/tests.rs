@@ -73,7 +73,8 @@ fn present_false_never_materializes_a_pitch_target() {
     assert!(!entry.pitch_edit_user_modified);
 }
 
-/// 缺少非checkpoint副作用会使最后一笔无法自动应用；既有undo步数不能被增加。
+/// Without non-checkpoint side effects the last stroke cannot auto-apply; the undo step count
+/// must not grow.
 #[test]
 fn noncheckpoint_tail_updates_curve_and_publication_without_extra_undo() {
     let host = host();
@@ -118,10 +119,8 @@ fn noncheckpoint_tail_updates_curve_and_publication_without_extra_undo() {
         &[60., 64.]
     );
 }
-/// ★ 没有 clip 覆盖的范围，动态参数线（orig/edit）都落在 0。
-///
-/// 0 = 静音 = 这段范围的实际电平。旧实现回落到描述符默认值 1.0（0 dBFS），
-/// 于是空白区在动态面板上是一条凭空的满电平曲线。
+/// Ranges no clip covers keep the dyn curves (orig/edit) at 0: 0 = silence = the real level
+/// there (the old implementation used the descriptor default 1.0, a phantom full-level curve).
 #[test]
 fn dyn_parameter_line_is_silent_where_no_clip_covers() {
     let host = host();
@@ -137,7 +136,8 @@ fn dyn_parameter_line_is_silent_where_no_clip_covers() {
     assert!(payload.edited.iter().all(|flag| !flag));
 }
 
-/// 平滑/恢复/静态写入必须经过同一共享命令，不因平台hook换掉原参数结果。
+/// Smooth / restore / static writes must go through the same shared command; platform hooks
+/// must not change the parameter result.
 #[test]
 fn static_parameters_and_restore_share_original_command_semantics() {
     let host = host();

@@ -1,7 +1,7 @@
 use super::build_loop_tiled_segment;
 use super::*;
 
-/// 用例里的固定内容身份（内容不变 ⇒ 身份不变）。
+/// Fixed content identity for the cases (same content => same identity).
 pub(super) fn test_identity() -> SourceIdentity {
     SourceIdentity {
         version: 0,
@@ -9,34 +9,24 @@ pub(super) fn test_identity() -> SourceIdentity {
     }
 }
 
-/// 【导出复用整 Clip 渲染缓存】往返契约。
+/// Round-trip contract of "export reuses the whole-clip render cache": pass A renders and
+/// backfills the disk cache, pass B hits and must equal A sample for sample, pass C overwrites
+/// the cache with a sentinel and the result must change (proving the read path is live).
 ///
-/// 三趟渲染分别钉住三件事：
-/// - A 首次渲染 → **回填**磁盘缓存（`contains_rendered` 为真）；
-/// - B 命中复用 → 与 A **逐样本一致**（复用不得改变导出音频）；
-/// - C 用哨兵条目覆盖缓存 → 结果**必须改变**（证明读取路径真的生效，
-///   而不是"看起来命中、实际照旧渲染"）。
+/// The reuse gate needs the exported audio to equal the cached audio: non-Loop, no leading
+/// silence, `playback_rate == 1`, no breath/tension, segment length == clip local frames.
+/// `pitch_edit == pitch_orig` makes the processor return `Ok(false)` early, so no synthesis
+/// backend (ONNX / model) is needed.
 ///
-/// 【夹具为什么这样取】复用门禁要求"导出此刻要产出的那段音频 == 缓存里存的那段"：
-/// 非 Loop、无前导静音、`playback_rate == 1`、非气声 / 非张力，且 segment 长度
-/// 恰好等于 clip 局部帧数（源窗口与 clip 长度对齐到帧网格即可满足）。
-/// `pitch_edit_user_modified = true` 让该 clip 参与渲染（于是有缓存键），
-/// 而 `pitch_edit == pitch_orig` 让处理器在"范围内无用户编辑"时**提前返回**
-/// `Ok(false)` —— 测试因此不依赖任何合成后端（ONNX / 模型）是否可用。
-/// 复用类测试的互斥锁。
-///
-/// 【为什么需要】渲染缓存的目录/开关是**进程级全局**（`render_cache::init` /
-/// `apply_settings`），而 `cargo test` 并行运行：两个复用测试各自指定自己的临时
-/// 目录时会互相改走对方 —— A 刚把条目写进 X，B 却去 Y 读，表现为"偶发未命中"
-/// （实测 3/8 失败；诊断显示读到的是另一个测试的目录）。
-/// 只有这两个测试会碰渲染缓存，因此一把模块内互斥即可；取锁顺序统一为
-/// "先缓存锁、后 `render_key::test_locks` 的读锁"。
+/// Mutex of the reuse tests. The render-cache directory/switch is process-global
+/// (`render_cache::init` / `apply_settings`) while tests run in parallel, so two reuse tests
+/// with their own temp dirs would redirect each other (sporadic misses, 3/8 failures
+/// observed). Lock order: cache lock first, then the read lock of `render_key::test_locks`.
 pub(super) static REUSE_CACHE_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-/// 导出复用测试的夹具：0.5s @44.1k 立体声源 + 一个"需要处理器渲染"的 clip。
-///
-/// `clip_id` 决定缓存键（不同 id ⇒ 不同键，便于各断言互不干扰）；
-/// `breath_enabled` 打开气声（渲染器已是 NSF-HiGAN，只需 extra_params 开关）。
+/// Fixture of the export-reuse tests: a 0.5 s @44.1k stereo source plus a clip that needs
+/// processor rendering. `clip_id` determines the cache key (different id => different key);
+/// `breath_enabled` switches breath on via extra_params.
 pub(super) fn reuse_test_timeline(
     source_path: &str,
     clip_id: &str,
@@ -46,12 +36,13 @@ pub(super) fn reuse_test_timeline(
 
     let mut tl = TimelineState::default();
     let track_id = tl.tracks[0].id.clone();
-    // 让该 clip 参与处理器渲染（⇒ 有缓存键）：算法非 Bypass + 用户改过曲线。
+    // Make the clip take part in processor rendering (=> has a cache key): algo is not Bypass
+    // and the curve is user-modified.
     tl.tracks[0].pitch_analysis_algo = crate::state::PitchAnalysisAlgo::NsfHifiganOnnx;
     let mut entry = crate::state::TrackParamsState::default();
     entry.pitch_edit_user_modified = true;
     entry.frame_period_ms = 5.0;
-    // 曲线相等 ⇒ 范围内"无用户编辑" ⇒ 处理器提前返回 Ok(false)（不需要模型）。
+    // Equal curves => no user edit in range => the processor returns Ok(false) early (no model).
     entry.pitch_edit = vec![60.0; 8];
     entry.pitch_orig = vec![60.0; 8];
     if breath_enabled {
@@ -118,21 +109,19 @@ pub(super) fn reuse_test_timeline(
     tl
 }
 
-/// WP-2b：**按窗口取源**的判据。
-///
-/// 这组用例钉的是同一件事的三个面：窗口化的渲染必须与整份源**逐样本一致**；
-/// 窗口不够时必须**响亮地失败**（而不是悄悄少读一段）；以及"媒体总时长"必须来自
-/// `total_frames` 而不是窗口长度。
+/// WP-2b: criteria for windowed source reads. Windowed rendering must equal the whole source
+/// sample for sample; an insufficient window must fail loudly; the media length must come
+/// from `total_frames`, not the window length.
 mod source_window;
 
-/// 宿主 PCM 注入的真实音频断言。
+/// Real-audio assertions for host PCM injection.
 mod host_pcm;
 
 mod clip_cache;
 mod loop_tiling;
 mod render_modes;
 
-// ── 导出编码（render_mixdown_to_file）────────────────────────────────
-// 覆盖 WAV 16/32f、FLAC（魔数 + 无损回读）、MP3（ID3 + Xing 头 + 解码
-// 往返）、Mono 下混、取消与 MP3 采样率硬校验。
+// -- export encoding (render_mixdown_to_file) --
+// Covers WAV 16/32f, FLAC (magic + lossless readback), MP3 (ID3 + Xing header + decode
+// round trip), mono downmix, cancellation and the hard MP3 sample-rate check.
 mod encode_render;

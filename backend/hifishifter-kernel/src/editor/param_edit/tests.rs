@@ -172,11 +172,11 @@ fn an_anchor_maps_project_and_source_in_both_directions() {
 
 #[test]
 fn an_anchored_run_keeps_its_project_position_after_a_move() {
-    // 用户在第 4 秒画了一格 64；clip 随后被移到第 10 秒。
+    // The user draws one cell of 64 at 4 s; the clip is then moved to 10 s.
     let mut curve = EditCurve::new(5.0);
     curve.runs.push(EditRun::anchored(800, vec![64.0], 0));
     let pinned = anchor("root", 4.0, 0.005, 4.0, false);
-    // 钉住的这一笔仍然只出现在它被画的那一段工程时间上。
+    // The pinned stroke still appears only on the project time it was drawn on.
     let (values, edited) =
         compose_curve_in_layer("pitch_edit", &[60.0; 3], Some(&curve), Some(0), |frame| {
             pinned
@@ -185,7 +185,7 @@ fn an_anchored_run_keeps_its_project_position_after_a_move() {
         });
     assert_eq!(values, vec![64.0, 60.0, 60.0]);
     assert_eq!(edited, vec![true, false, false]);
-    // 无锚层看不到它：锁定状态下这一笔必须跟着素材，而不是留在旧位置。
+    // The unanchored layer does not see it: when locked, the stroke must follow the material.
     assert_eq!(curve.value_at_in_layer(800.0, "pitch_edit", None), None);
     assert_eq!(
         curve.value_at_in_layer(800.0, "pitch_edit", Some(0)),
@@ -198,8 +198,8 @@ fn two_runs_over_the_same_source_with_different_anchors_stay_apart() {
     let mut curve = EditCurve::new(5.0);
     curve.runs.push(EditRun::new(0, vec![61.0]));
     curve.runs.push(EditRun::anchored(0, vec![64.0], 0));
-    // "任意层"取样按**合成时的优先级**回答：锚层压过无锚层（见 `Rank`）。
-    // 分层读取仍然各拿各的 —— 这才是"两层互不覆盖"的真正判据。
+    // Any-layer sampling follows composition priority: anchored beats unanchored (see `Rank`).
+    // Per-layer reads still return their own values: the two layers never override each other.
     assert_eq!(curve.value_at(0.0, "pitch_edit"), Some(64.0));
     assert_eq!(curve.value_at_in_layer(0.0, "pitch_edit", None), Some(61.0));
     assert_eq!(
@@ -231,7 +231,7 @@ fn a_layer_survives_range_edits_and_shifts() {
     assert!(curve.shift_by(5));
     assert_eq!(curve.runs[0].first_frame, 15);
     assert_eq!(curve.runs[0].anchor, Some(3));
-    // 另一层不受影响。
+    // The other layer is unaffected.
     curve.remove_range_in_layer(0, 100, None);
     assert_eq!(curve.runs.len(), 1);
 }
@@ -244,8 +244,8 @@ fn normalize_layer_merges_adjacent_and_trims_overlap() {
     curve.runs.push(EditRun::new(1, vec![9.0, 9.0]));
     curve.normalize();
     assert_eq!(curve.runs.len(), 1, "相邻的 run 必须合并成一条");
-    // 重叠段保留**先写入**的那一条（它是这一段原本的采样），后写入的只保留
-    // 未被覆盖的尾部 —— 这样"把两层钉进同一层"永远不会丢任何一帧数据。
+    // On overlap the first-written run is kept (the original samples) and the later one keeps
+    // only its uncovered tail, so pinning two layers into one never loses a frame.
     assert_eq!(curve.runs[0].values, vec![1.0, 2.0, 9.0]);
 }
 

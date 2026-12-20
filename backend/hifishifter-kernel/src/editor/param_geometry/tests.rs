@@ -1,7 +1,7 @@
 use super::*;
 use crate::editor::param_authority::{compose_root_view, ParamAuthority, RootBaseline};
 
-/// 一份"什么都没编辑"的基线（逐帧 60）。
+/// A baseline with nothing edited (60 on every frame).
 fn baseline(count: usize) -> RootBaseline {
     RootBaseline {
         frame_period_ms: 5.0,
@@ -45,14 +45,15 @@ fn delta(old: &ClipGeometry, new: &ClipGeometry) -> GeometryDelta {
     GeometryDelta::from_geometry(old, new, 0).unwrap()
 }
 
-/// 一条真实 `Clip`：走产品同一条反序列化 + 物化路径（默认值只有一个来源）。
+/// A real `Clip` through the product's own deserialization + materialization path.
 fn clip_from(value: serde_json::Value) -> Clip {
     let mut clip: Clip = serde_json::from_value(value).unwrap();
     clip.normalize_takes();
     clip
 }
 
-/// 循环源 item：媒体 10 s，源窗口恒为 `[锚点, 媒体末)`（与 item 长度无关）。
+/// Looping-source item: 10 s of media, source window always `[anchor, media end)` regardless of
+/// item length.
 fn loop_item(length: f64) -> Clip {
     clip_from(serde_json::json!({
         "id": "ara-item-{A}", "track_id": "root", "name": "vocal",
@@ -69,16 +70,9 @@ fn geometry_of(clip: &Clip) -> ClipGeometry {
     ClipGeometry::from_clip(clip, "root", GeometryKey::item("{A}"))
 }
 
-/// **分割不是压缩。**
-///
-/// 【为什么这条必须存在】REAPER 新建 item 默认打开"循环源"（`B_LOOPSRC=1`），
-/// 于是源窗口是 `[锚点, 媒体末)` —— 它**不随 item 长度收缩**。旧实现把倍率算成
-/// `源窗口跨度 / 工程时长`，分割之后这个商从 1.0 变成 2.0，分类器据此判成一次
-/// Stretch，把整条参数线压进左半段。用户报的就是这个："分割 item，参数线被压缩
-/// 到该 item 范围内"。
-///
-/// 判据取"没有 delta"，因为那正是 `锁定参数线` 开启时唯一正确的处置：分割只改变
-/// "这条 clip 露出素材的哪一段"，素材本身一个采样都没有被拉长压短。
+/// A split is not a compression. With a looping source (`B_LOOPSRC=1`, the REAPER default) the
+/// source window does not shrink with the item; the old quotient rate went 1.0 -> 2.0 after a
+/// split and was classified as a Stretch. The right outcome with the lock on is no delta.
 #[test]
 fn a_loop_source_split_is_not_a_stretch() {
     let parent = loop_item(10.0);
@@ -97,7 +91,7 @@ fn a_loop_source_split_is_not_a_stretch() {
     );
 }
 
-/// 同一个 item 的**右边缘裁剪**同理：素材没被拉伸，曲线留在原地。
+/// Trimming the right edge of the same item likewise leaves the curve in place.
 #[test]
 fn a_loop_source_trim_is_not_a_stretch() {
     let parent = loop_item(10.0);
@@ -108,10 +102,9 @@ fn a_loop_source_trim_is_not_a_stretch() {
     );
 }
 
-/// 真正的拉伸（宿主改 `D_PLAYRATE` 并同步改长度）仍然必须缩放曲线。
-///
-/// 【为什么循环源也要测】倍率改口径之后，唯一的风险是"把真的拉伸也当成裁剪"。
-/// 这条用例把那个方向钉死：1.0 倍 → 0.5 倍、10 s → 20 s，曲线间距必须翻倍。
+/// A real stretch (host changes `D_PLAYRATE` and the length) must still scale the curve:
+/// 1.0x -> 0.5x and 10 s -> 20 s doubles the curve spacing (guards against treating a real
+/// stretch as a trim).
 #[test]
 fn a_real_stretch_of_a_loop_source_still_scales_the_curve() {
     let parent = loop_item(10.0);
@@ -137,7 +130,8 @@ fn a_real_stretch_of_a_loop_source_still_scales_the_curve() {
     );
 }
 
-/// 非循环 item 的分割同样什么都不搬（回归护栏：修循环源不能反过来放松这一条）。
+/// Splitting a non-looping item also moves nothing (guard: the looping-source fix must not
+/// loosen this).
 #[test]
 fn a_plain_split_is_not_a_stretch_either() {
     let parent = clip_from(serde_json::json!({
@@ -155,21 +149,16 @@ fn a_plain_split_is_not_a_stretch_either() {
     assert!(GeometryDelta::from_geometry(&geometry_of(&parent), &geometry_of(&left), 0).is_none());
 }
 
-/// **分割本身什么都不搬。**
-///
-/// 【为什么这条必须存在】用户报的"分割之后右半段的参数线被重置"，根因是插件侧
-/// 把分割当成一次几何事件、并试图把父段的曲线"喂"给右半段。这条用例钉死的是
-/// 相反的事实：分割之后宿主给出的是**两条新的 clip**（源窗各自是父段的一半），
-/// 而参数 run 活在工程时间上 —— 它既没被删、也没被移动，**根本不需要任何处理**。
-///
-/// 判据取"分割前后 compose_root_view 逐帧相等"，因为那正是用户看见的东西。
+/// A split itself moves nothing: after it the host gives two new clips (half the source window
+/// each) while runs live in project time, so nothing needs processing. Judged by
+/// `compose_root_view` being frame-equal before and after.
 #[test]
 fn a_split_moves_nothing_and_needs_no_lineage() {
     let mut authority = authority_with_run();
     let before = compose_root_view("root", &authority, &baseline(20), 0);
-    // 宿主把 [0.0, 0.2) 一刀切成 [0.0, 0.1) 与 [0.1, 0.2)：两条新 clip，源窗各半。
-    // 它们与父段**没有**共同的内容窗口（各自只有一半），因此几何日志不会把它们
-    // 配对成 Move —— 这里显式断言这一点。
+    // The host cuts [0.0, 0.2) into [0.0, 0.1) and [0.1, 0.2): two new clips, half the source
+    // each. They share no content window with the parent, so the journal does not pair them
+    // into a Move; asserted explicitly below.
     let parent = clip(0.0, 0.2, 0.0, 0.2, 1.0);
     let left = clip(0.0, 0.1, 0.0, 0.1, 1.0);
     let right = clip(0.1, 0.1, 0.1, 0.1, 1.0);
@@ -191,51 +180,49 @@ fn a_split_moves_nothing_and_needs_no_lineage() {
     assert_eq!(authority.revision, before.authority_revision);
 }
 
-/// 分割之后拖动**右半段**：只有右半段的线跟着走，左半段原地不动。
-///
-/// 【为什么这是锁关闭语义的完整表达】"线跟着素材走"只在用户真的搬动素材时发生；
-/// 分割本身不搬。这条用例把两个动作分开验证：先分割（什么都不变），再移动右半段
-/// （只有右半段那一段线被平移，且跨过分割点的那条 run 被切干净）。
+/// Dragging the right half after a split: only the right half's line follows; the left stays.
+/// Split (nothing changes) and move (only the right segment shifts, and the run crossing the
+/// split point is cut cleanly) are verified separately.
 #[test]
 fn moving_one_half_after_a_split_leaves_the_other_half_in_place() {
     let mut authority = ParamAuthority::default();
-    // 显式钉住帧周期：本用例的窗口算术全部以 10 ms 为单位。
+    // Pin the frame period: the window arithmetic below is in 10 ms units.
     authority.frame_period_ms = 10.0;
-    // 一条横跨分割点的 run：工程 [0.0, 0.3)，30 帧 × 10 ms。
+    // A run across the split point: project [0.0, 0.3), 30 frames x 10 ms.
     authority
         .write_range("root", "pitch", 0, &[61.0; 30], &[true; 30], 0.0)
         .unwrap();
-    // 宿主在 0.1 s 处分割；右半段 [0.1, 0.2) 被拖到 [0.4, 0.5)。
+    // The host splits at 0.1 s; the right half [0.1, 0.2) is dragged to [0.4, 0.5).
     let old = clip(0.1, 0.1, 0.1, 0.1, 1.0);
     let new = clip(0.4, 0.1, 0.1, 0.1, 1.0);
     apply_geometry_transaction(&mut authority, &[delta(&old, &new)]).unwrap();
 
     let runs = &authority.roots["root"].runs["pitch_edit"];
-    // 左半段（含分割点左侧）必须原地不动。
+    // The left half (up to the split point) must stay put.
     let head = runs
         .iter()
         .find(|run| run.placement.start_sec.abs() < 1e-9)
         .expect("左半段必须留在原位");
-    // 切点按**格**取：0.10 那一格属于被搬走的那一段，0.20 那一格不属于
-    // （它是分割点右侧之后的第一格）。
+    // Cut by cell: the 0.10 cell belongs to the moved segment, the 0.20 cell does not (it is
+    // the first cell after the dragged window).
     assert_eq!(head.values, vec![61.0; 10], "[0.00, 0.09] 共 10 格");
-    // 右半段必须出现在新位置。
+    // The right half must appear at the new position.
     let moved = runs
         .iter()
         .find(|run| (run.placement.start_sec - 0.4).abs() < 1e-9)
         .expect("右半段必须跟着素材走");
-    // 被搬走的是窗口覆盖到的 10 格：[0.10, 0.20)。闭区间会把 0.20 那一格
-    // 也带走 —— 那是下一段素材的第一格。
+    // The moved part is the 10 cells covered by [0.10, 0.20); a closed interval would also
+    // carry the 0.20 cell, the first cell of the next material.
     assert_eq!(moved.values, vec![61.0; 10], "[0.10, 0.19] 共 10 格");
-    // 旧位置不得留下残影。
+    // No ghost may remain at the old position.
     assert!(
         !runs
             .iter()
             .any(|run| (run.placement.start_sec - 0.1).abs() < 1e-9),
         "搬走的那一段不能在旧位置留残影"
     );
-    // 分割点右侧 0.2 s 之后的部分（不在被拖动的窗口里）必须留在原位，
-    // 且必须包含 0.20 那一格 —— 它是"下一段素材"的第一格，不能跟着走。
+    // The part after 0.2 s (outside the dragged window) must stay, including the 0.20 cell:
+    // the first cell of the next material must not follow.
     let tail = runs
         .iter()
         .find(|run| (run.placement.start_sec - 0.2).abs() < 1e-9)
@@ -419,7 +406,7 @@ fn journal_diff_is_one_shot_and_commit_advances_epoch() {
     assert!(journal.diff(&GeometryFrame::complete(vec![new])).is_empty());
 }
 
-/// G1：空帧**不得**剪掉日志 —— 这是"锁定失效"的头号成因。
+/// G1: an empty frame must not prune the log (the top cause of "lock stopped working").
 #[test]
 fn empty_frame_never_prunes_the_journal() {
     let mut journal = GeometryJournal::default();
@@ -438,7 +425,7 @@ fn empty_frame_never_prunes_the_journal() {
     );
 }
 
-/// G2：不完整帧只允许新增/更新，绝不能因为"没枚举到"丢掉活着的条目。
+/// G2: an incomplete frame only adds/updates; never drop a live entry for "not enumerated".
 #[test]
 fn incomplete_frame_keeps_unseen_entries() {
     let mut journal = GeometryJournal::default();
@@ -454,7 +441,7 @@ fn incomplete_frame_keeps_unseen_entries() {
     assert_eq!(journal.entries().len(), 1, "complete commit must replace");
 }
 
-/// G4：身份变了、素材没变 ⇒ 一次 **Move**（不是 Copy）。
+/// G4: identity changed, material did not => a Move (not a Copy).
 #[test]
 fn a_move_with_new_identity_becomes_a_move_not_a_copy() {
     let mut journal = GeometryJournal::default();
@@ -472,7 +459,7 @@ fn a_move_with_new_identity_becomes_a_move_not_a_copy() {
     assert!(matches!(deltas[0].op, GeometryOp::Move { .. }));
     let mut authority = authority_with_run();
     apply_geometry_transaction(&mut authority, &deltas).unwrap();
-    // 旧窗口被清空、新窗口接上；窗口之外的样本原地保留（那是另一段时间）。
+    // The old window is cleared and the new one attached; samples outside stay (other time).
     let runs = &authority.roots["root"].runs["pitch_edit"];
     assert!(
         runs.iter()
@@ -486,11 +473,8 @@ fn a_move_with_new_identity_becomes_a_move_not_a_copy() {
     );
 }
 
-/// 身份变了、源窗口一样、但**长度**变了 ⇒ 不是一次移动。
-///
-/// 【为什么不配对】宿主在"销毁并重建 region"的同时顺手裁短了这条 clip。若配对判据
-/// 只看源窗口，它会被判成一次 Move —— 于是曲线被**整体平移却不缩放**：长度变了、
-/// 曲线间距没变，比不动更糟。宁可这一帧不配对，等几何稳定后再算。
+/// Identity changed and source window same but length changed => not a Move: pairing on the
+/// source window alone would translate the curve without scaling (worse than not moving).
 #[test]
 fn a_length_change_with_a_new_identity_is_not_a_move() {
     let mut journal = GeometryJournal::default();
@@ -511,7 +495,7 @@ fn a_length_change_with_a_new_identity_is_not_a_move() {
     );
 }
 
-/// G5：只是身份升级（位置不变）⇒ 不产生 delta。
+/// G5: identity upgrade only (position unchanged) => no delta.
 #[test]
 fn an_identity_upgrade_produces_no_delta() {
     let mut journal = GeometryJournal::default();
@@ -531,7 +515,7 @@ fn an_identity_upgrade_produces_no_delta() {
     assert_eq!(journal.entries().len(), 1);
 }
 
-/// G6：真正的复制（源仍在）⇒ Copy，源曲线逐字节不变。
+/// G6: a real copy (source still present) => Copy; the source curve is byte-identical.
 #[test]
 fn a_duplicate_keeps_the_source_curve() {
     let mut journal = GeometryJournal::default();
@@ -546,7 +530,7 @@ fn a_duplicate_keeps_the_source_curve() {
     assert!(matches!(deltas[0].op, GeometryOp::Copy { .. }));
 }
 
-/// G7：同内容多条同时出现 ⇒ 不猜。
+/// G7: several same-content entries appearing together => do not guess.
 #[test]
 fn ambiguous_pairs_are_not_guessed() {
     let mut journal = GeometryJournal::default();
@@ -571,18 +555,14 @@ fn ambiguous_pairs_are_not_guessed() {
     );
 }
 
-/// **拉伸之后，剪辑范围内的每一帧都必须还是编辑值。**
-///
-/// 【为什么这条必须存在】run 存的是**格**：第 i 个 value 拥有
-/// `[start + i·spf, start + (i+1)·spf)`。旧实现把覆盖区间当成"末样本那一刻"，
-/// 于是一次拉伸之后新时长比 `(n−1)·spf` 正好长出一格 —— 那一帧落回基线。
-/// 用户报的就是这个："开了锁定参数线，拉伸一下，音高/动态参数线的边缘帧变回
-/// 原始值"。判据取"逐帧仍等于编辑值"，因为那正是用户看见的东西。
+/// After a stretch every frame inside the clip range must still be an edited value. Runs store
+/// cells, and the old "last sample instant" coverage let one frame fall back to the baseline
+/// (see `param_authority.md`); judged frame by frame, as the user sees it.
 #[test]
 fn a_stretch_keeps_the_last_cell_of_every_curve() {
     const DRAWN: f32 = 0.6;
     let mut authority = ParamAuthority::default();
-    // 剪辑 [0, 0.2)：40 格 × 5 ms，两条曲线都画满整条。
+    // Clip [0, 0.2): 40 cells x 5 ms, both curves fully drawn.
     authority
         .write_range("root", "pitch", 0, &[61.0; 40], &[true; 40], 0.0)
         .unwrap();
@@ -593,7 +573,7 @@ fn a_stretch_keeps_the_last_cell_of_every_curve() {
     let new = clip(0.0, 0.4, 0.0, 0.2, 0.5);
     apply_geometry_transaction(&mut authority, &[delta(&old, &new)]).unwrap();
     let view = compose_root_view("root", &authority, &baseline(200), 0);
-    // 拉伸后剪辑覆盖 80 格（0 … 0.395 s）。
+    // After the stretch the clip covers 80 cells (0 ... 0.395 s).
     assert!(
         view.params.pitch_edit.len() >= 80,
         "视图至少要覆盖拉伸后的整条剪辑：{} 帧",
@@ -615,11 +595,9 @@ fn a_stretch_keeps_the_last_cell_of_every_curve() {
     );
 }
 
-/// 移动只搬**窗口覆盖到的格**：窗口终点那一格属于下一段素材。
-///
-/// 【为什么要单独钉】`contains_old` 曾经是闭区间，于是移动一条 clip 会把
-/// 它右边紧邻的那一格也带走 —— 后一条 clip 的第一帧因此消失。判据取"被搬走的
-/// 格数 == 窗口格数"，并用逐帧视图确认邻段首帧仍在原位。
+/// A move carries only the cells the window covers; the cell at the window end belongs to the
+/// next material (`contains_old` was once closed and took it along). Judged by moved cells ==
+/// window cells, with the neighbor's first frame confirmed in place.
 #[test]
 fn a_move_keeps_the_cell_after_the_window_where_it_belongs() {
     let mut authority = ParamAuthority::default();
@@ -643,7 +621,7 @@ fn a_move_keeps_the_cell_after_the_window_where_it_belongs() {
     );
 }
 
-/// G9：applied_deltas 必须把 Copy 也算进去。
+/// G9: applied_deltas must count Copy too.
 #[test]
 fn geometry_transaction_reports_every_delta() {
     let mut authority = authority_with_run();

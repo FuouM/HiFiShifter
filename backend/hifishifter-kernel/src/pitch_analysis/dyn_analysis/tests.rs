@@ -1,8 +1,8 @@
 use super::*;
 use crate::state::{Clip, TimelineState};
 
-/// 最小可用的 Clip（与 `pitch_editing::tests::make_clip` 逐字段同口径；
-/// `Clip` 未实现 `Default`，必须完整构造）。
+/// Minimal usable Clip (field-for-field like `pitch_editing::tests::make_clip`; `Clip` has no
+/// `Default`, so it must be fully constructed).
 fn make_clip(id: &str, start: f64, len: f64) -> Clip {
     Clip {
         loop_period_sec: None,
@@ -60,7 +60,7 @@ fn make_clip(id: &str, start: f64, len: f64) -> Clip {
     }
 }
 
-/// 最小可用的 Track（`Track` 未实现 `Default`；借用 `add_track` 的默认值）。
+/// Minimal usable Track (`Track` has no `Default`; borrows the defaults of `add_track`).
 fn make_track(id: &str) -> crate::state::Track {
     let mut tl = TimelineState::default();
     tl.add_track(Some(id.to_string()), None, None);
@@ -75,25 +75,25 @@ fn dyn_key_changes_with_clip_geometry() {
     tl.clips.push(make_clip("c1", 0.0, 1.0));
     let k1 = build_root_dyn_key(&tl, "root", GainScope::AppOwned);
 
-    // 仅移动位置也应改变键（窗口映射随之变化）。
+    // Moving alone must change the key (the window mapping changes with it).
     tl.clips[0].start_sec = 2.0;
     let k2 = build_root_dyn_key(&tl, "root", GainScope::AppOwned);
     assert_ne!(k1, k2);
 
-    // 增益变化同样改变键（融合权重依赖它）。
+    // A gain change changes the key as well (the fused level depends on it).
     tl.clips[0].gain = 0.5;
     let k3 = build_root_dyn_key(&tl, "root", GainScope::AppOwned);
     assert_ne!(k2, k3);
 
-    // 无变化时稳定。
+    // Stable when nothing changes.
     assert_eq!(k3, build_root_dyn_key(&tl, "root", GainScope::AppOwned));
 }
 
-/// **四种几何手势都必须改变溯源键** —— 参数编辑器的「拖拽期间搬运基线、
-/// 直到基线反映新几何为止」依赖这条性质（见 `ParamFramesPayload.dyn_orig_key`）。
-///
-/// 任何一类手势漏掉都会让映射在提交后**永不撤下**（新基线被再搬一次 =
-/// 加倍错位），也就是用户报告的"松手闪一下"。
+/// **All four geometry gestures must change the provenance key**: the param editor carries the
+/// baseline during a drag until the baseline reflects the new geometry (see
+/// `ParamFramesPayload.dyn_orig_key`). A missed gesture leaves the mapping in place after
+/// commit (the new baseline is moved again, doubling the offset): the reported "flash on
+/// release".
 #[test]
 fn dyn_key_changes_for_every_clip_gesture() {
     let mut tl = TimelineState::default();
@@ -101,51 +101,53 @@ fn dyn_key_changes_for_every_clip_gesture() {
     tl.clips.push(make_clip("c1", 1.0, 2.0));
     let baseline_key = build_root_dyn_key(&tl, "root", GainScope::AppOwned);
 
-    // ① 移动：只有 start_sec 变。
+    // 1. Move: only start_sec changes.
     tl.clips[0].start_sec = 3.0;
     let moved_key = build_root_dyn_key(&tl, "root", GainScope::AppOwned);
     assert_ne!(baseline_key, moved_key, "移动必须改变溯源键");
 
-    // ② Slip：起点/长度/速率都不变，只有源窗口平移。
+    // 2. Slip: start/length/rate unchanged, only the source window shifts.
     tl.clips[0].source_start_sec = 5.0;
     tl.clips[0].source_end_sec = 7.0;
     let slipped_key = build_root_dyn_key(&tl, "root", GainScope::AppOwned);
     assert_ne!(moved_key, slipped_key, "Slip 必须改变溯源键");
 
-    // ③ 拉伸：源窗口不动，长度与速率同时变（内容跨度为常量）。
+    // 3. Stretch: source window fixed, length and rate change together (constant content span).
     tl.clips[0].length_sec = 4.0;
     tl.clips[0].playback_rate = 0.5;
     let stretched_key = build_root_dyn_key(&tl, "root", GainScope::AppOwned);
     assert_ne!(slipped_key, stretched_key, "拉伸必须改变溯源键");
 
-    // ④ 延伸/截短：速率不变，长度与源窗口终点一起变。
+    // 4. Extend/shorten: rate unchanged, length and source window end change together.
     tl.clips[0].length_sec = 3.0;
     tl.clips[0].source_end_sec = 6.0;
     let trimmed_key = build_root_dyn_key(&tl, "root", GainScope::AppOwned);
     assert_ne!(stretched_key, trimmed_key, "延伸/截短必须改变溯源键");
 
-    // 无变化时稳定（拖拽期间后端几何被冻结 ⇒ 键必须恒定，映射才有意义）。
+    // Stable when nothing changes (geometry is frozen during a drag, so the key must be
+    // constant for the mapping to make sense).
     assert_eq!(
         trimmed_key,
         build_root_dyn_key(&tl, "root", GainScope::AppOwned)
     );
 }
 
-/// 能量域融合的口径守护（文件头"电平的物理口径"的逐条断言）。
+/// Guards the energy-domain fusion definition (the physical level definition in the design
+/// notes, assertion by assertion).
 ///
-/// 单 clip：基线 = 电平 × clip 增益（静态增益必须兑现到基线里 ——
-/// 旧实现把它当权重、被加权平均约掉，clip 增益 0.5 的轨道上"画 1.0"
-/// 只得到参考电平的一半）。
+/// Single clip: baseline = level x clip gain (static gain must reach the baseline; the old
+/// implementation used it as a weight that the weighted mean cancelled, so "draw 1.0" on a
+/// clip-gain-0.5 track only reached half the reference level).
 #[test]
 fn fuse_energy_includes_clip_gain_and_overlaps_as_energy_sum() {
     use super::fuse_level_energy;
-    // 单 clip，电平恒 0.5、增益 0.25 → fused = 0.125（不是 0.5）。
+    // Single clip, level 0.5, gain 0.25: fused = 0.125 (not 0.5).
     let fused = fuse_level_energy(4, vec![(0usize, 0.25f64, vec![0.5f32, 0.5, 0.5, 0.5])]);
     for v in &fused {
         assert!((v - 0.125).abs() < 1e-6, "got {v}");
     }
 
-    // 两个等电平 clip 完全重叠 → sqrt(2) × l × g（不是加权平均的 l×g）。
+    // Two equal-level clips fully overlapping: sqrt(2) x l x g (not the weighted mean l x g).
     let fused = fuse_level_energy(
         4,
         vec![
@@ -160,7 +162,7 @@ fn fuse_energy_includes_clip_gain_and_overlaps_as_energy_sum() {
         );
     }
 
-    // 相邻不重叠：各自贡献自己的能量。
+    // Adjacent, non-overlapping: each contributes its own energy.
     let fused = fuse_level_energy(
         4,
         vec![
@@ -173,7 +175,7 @@ fn fuse_energy_includes_clip_gain_and_overlaps_as_energy_sum() {
     assert_eq!(fused.len(), 4);
 }
 
-/// 两层增益与 scope 都必须进入 dyn 缓存键。
+/// Both gain layers and the scope must enter the dyn cache key.
 #[test]
 fn dyn_key_hashes_both_gain_layers_and_scope() {
     let mut tl = TimelineState::default();
@@ -193,21 +195,22 @@ fn dyn_key_hashes_both_gain_layers_and_scope() {
     assert_ne!(take_changed, host_scope, "scope 必须进入缓存键");
 }
 
-/// ★ 量纲守护：基线必须是**绝对电平**，不得被任何归一化改写。
+/// Unit guard: the baseline must be the **absolute level**, never rewritten by normalization.
 ///
-/// 回归：历史实现把融合结果除以"99 百分位参考电平"，于是 1.0 的含义从
-/// "0 dBFS"变成"本组最响的段落"，DAW 里 −4.7 dB（0.582）的一段被读成
-/// 1.126 —— 用户的外部测量与 HiFiShifter 的读数对不上。
+/// Regression: a historical implementation divided the fused result by a "99th percentile
+/// reference level", turning 1.0 from "0 dBFS" into "the loudest passage of the group", so a
+/// -4.7 dB (0.582) passage in the DAW read as 1.126 and external measurements disagreed.
 #[test]
 fn fused_level_is_absolute_not_normalized() {
     use super::fuse_level_energy;
-    // −4.7 dB 的稳态段（10^(−4.7/20) = 0.5819…）必须原样保留，
-    // 无论同组还有多响的段落存在。
+    // A steady -4.7 dB passage (10^(-4.7/20) = 0.5819...) must be kept as is, however loud the
+    // other passages of the group are.
     let db = -4.7f64;
     let level = 10f64.powf(db / 20.0) as f32;
     assert!((level - 0.5819).abs() < 1e-3, "got {level}");
 
-    // 同组里夹一段满量程（0 dBFS）的响段：归一化实现会把 quiet 段抬到 ~1.72。
+    // A full-scale (0 dBFS) loud passage in the same group: a normalizing implementation would
+    // lift the quiet passage to about 1.72.
     let fused = fuse_level_energy(
         4,
         vec![(0usize, 1.0f64, vec![level, level, 1.0f32, 1.0f32])],

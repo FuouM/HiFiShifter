@@ -1,9 +1,9 @@
 use super::*;
 
-/// `HIFISHIFTER_ORT_EP=cpu` 必须压过运行时覆盖：UI 设置的默认值是 `auto`，
-/// 而它会在进程启动时通过 `set_runtime_ep_override` 写入。少了这条优先级，
-/// 无 GPU 的 CI runner 会去建 WebGPU 会话，并在 Dawn/Tint 线程里把堆写坏。
-/// 环境变量是进程级状态，用 serial() 与别的用例隔开，退出前恢复原值。
+/// `HIFISHIFTER_ORT_EP=cpu` must override the runtime override: the UI default is `auto`, written
+/// at startup via `set_runtime_ep_override`; without this priority a GPU-less CI runner would
+/// build a WebGPU session and corrupt the heap in a Dawn/Tint thread. Environment variables are
+/// process state: isolate with serial() and restore the original value before exit.
 #[test]
 fn a_cpu_only_pin_outranks_the_runtime_override() {
     let _serial = serial();
@@ -26,8 +26,9 @@ fn a_cpu_only_pin_outranks_the_runtime_override() {
     assert_eq!(ep_choice_for_role(OrtSessionRole::Separator), "cpu");
 }
 
-/// 预算作用域重叠（启动时三个预热线程并发进入）时，先结束的不得解除上限，
-/// 最后一个离开者必须清零 —— 旧实现会把上限永久泄漏成 2（第 5 轮审查 P2-1）。
+/// With overlapping budget scopes (three prewarm threads enter concurrently at startup) the first
+/// to finish must not lift the cap and the last to leave must clear it; the old code leaked the
+/// cap as 2 forever (review round 5, P2-1).
 #[test]
 fn overlapping_diagnostic_budgets_clear_the_cap_only_when_the_last_one_ends() {
     DIAGNOSTIC_THREAD_CAP.store(0, Ordering::Release);
@@ -48,17 +49,18 @@ fn overlapping_diagnostic_budgets_clear_the_cap_only_when_the_last_one_ends() {
     );
 }
 
-/// 全局租约是进程级的：涉及它的用例必须串行，否则一个用例持锁会让另一个用例
-/// 读到"别人在构建"。
+/// The global lease is process-wide: cases involving it must be serialized, or one case holding
+/// the lock makes another see "someone else is building".
 static LEASE_SERIAL: Mutex<()> = Mutex::new(());
 
 fn serial() -> std::sync::MutexGuard<'static, ()> {
     LEASE_SERIAL.lock_or_recover()
 }
 
-/// 每个租约用例的收尾：无论成败（panic 也走 Drop），把进程级租约与测试时钟
-/// 复位。进程级状态 + cargo 并行测试意味着一个用例留下的孤儿票据会把
-/// 后续**所有**租约用例污染成"busy" —— 失败必须失败得干净。
+/// Cleanup of every lease case: resets the process-level lease and the test clock whether it
+/// passes or fails (panics also go through Drop). With process-level state and parallel test
+/// threads, an orphan ticket would pollute every later lease case into "busy"; failures must
+/// fail cleanly.
 struct LeaseReset;
 impl Drop for LeaseReset {
     fn drop(&mut self) {
@@ -67,12 +69,11 @@ impl Drop for LeaseReset {
     }
 }
 
-/// **不变量：租约挡得住别的线程、挡不住自己、释放后能再取。**
-///
-/// 【为什么这三条必须一起钉】诊断运行现在整段持有它（`begin_diagnostic_run`）：
-/// * 挡不住别的线程 ⇒ 两个 DML 会话并发创建 ⇒ 驱动层挂起；
-/// * 挡不住自己 ⇒ 诊断内部的构建路径等满 20 秒后失败 ⇒ 基准测试永远跑不完；
-/// * 释放不掉 ⇒ 之后所有渲染都拿不到会话。
+/// Invariant: the lease blocks other threads, does not block itself (re-entrant), and can be taken
+/// again after release. A diagnostic run holds it for the whole run (`begin_diagnostic_run`):
+/// - not blocking other threads => two DML sessions created concurrently => driver hang;
+/// - blocking itself => the build path inside a diagnostic fails after 20 s, benchmark never ends;
+/// - failing to release => no later render ever gets a session.
 #[test]
 fn the_build_lease_is_held_exclusively_and_is_reentrant_on_its_own_thread() {
     let _serial = serial();
@@ -80,17 +81,17 @@ fn the_build_lease_is_held_exclusively_and_is_reentrant_on_its_own_thread() {
     let outer =
         acquire_session_build_lock(std::time::Duration::from_secs(5)).expect("空闲时租约必须可得");
 
-    // 同线程重入：立刻成功（1 ms 预算），而不是等满再失败。
+    // Same-thread re-entry: succeeds at once (1 ms budget) instead of waiting then failing.
     let nested = acquire_session_build_lock(std::time::Duration::from_millis(1))
         .expect("同线程重入必须立刻成功，否则诊断会自锁");
     drop(nested);
-    // 内层释放不得放掉外层。
+    // Releasing the inner guard must not release the outer one.
     assert!(
         lease().load(Ordering::Acquire) != 0,
         "内层守卫 Drop 不得释放外层租约"
     );
 
-    // 另一个线程：有界失败，而不是永久阻塞。
+    // Another thread: bounded failure instead of blocking forever.
     let blocked = std::thread::spawn(|| {
         acquire_session_build_lock(std::time::Duration::from_millis(50)).is_err()
     })
@@ -103,13 +104,10 @@ fn the_build_lease_is_held_exclusively_and_is_reentrant_on_its_own_thread() {
     assert!(again.is_ok(), "释放后必须可以再取");
 }
 
-/// **不变量：心跳推进持有时间戳，但不改变票据身份。**
-///
-/// 【为什么这是回归测试】抢占阈值读的是票据里的时间戳。若心跳改写了票据本身
-/// （而不只是高位时间戳），`Drop` 的 `compare_exchange` 就对不上 —— 租约永远
-/// 释放不掉，之后所有会话构建都会在 20 秒后失败。若没有心跳，一次合法但慢的
-/// 基准测试（实测 31–134 秒）会在 90 秒处被判卡死并遭抢占，而抢占的后果正是
-/// 那把锁要防的驱动层挂起。
+/// Invariant: a heartbeat advances the holding timestamp but does not change the ticket identity.
+/// Regression: if a heartbeat rewrote the ticket itself, `Drop`'s `compare_exchange` would not
+/// match and the lease could never be released; without heartbeats a legitimate slow benchmark
+/// (31-134 s measured) would be judged stuck at 90 s and preempted.
 #[test]
 fn a_heartbeat_refreshes_the_hold_timestamp_and_keeps_the_ticket() {
     let _serial = serial();
@@ -138,21 +136,16 @@ fn a_heartbeat_refreshes_the_hold_timestamp_and_keeps_the_ticket() {
     );
 }
 
-/// **不变量：抢占成功必须把守卫交给抢占者，而不是把租约孤立。**
-///
-/// 【为什么这是回归测试】曾经的实现里，抢占 CAS 成功后走的是 `continue`：下一轮
-/// 看到的是**自己上一轮写入的票据**，`CAS(0, …)` 永远不再成立，等待者只能等满
-/// 超时失败 —— 而租约从此停在一个无人持有的票据上：原持有者的心跳与 Drop 都
-/// 对不上号，抢占者没拿到守卫。之后每一次会话构建都会等满超时失败，直到进程
-/// 重启 —— 恰好是这把锁要防的"永久失去渲染能力"。
+/// Invariant: a successful preemption must hand the guard to the preemptor and not orphan the
+/// lease. Regression: the old code did `continue` after the preempting CAS, saw its own ticket the
+/// next round and never succeeded again, leaving the lease on an ownerless ticket until restart.
 #[test]
 fn a_successful_steal_returns_a_usable_guard() {
     let _serial = serial();
     let _reset = LeaseReset;
-    // 伪造一个远超阈值前取得、再无人推进的票据（模拟持有者卡死）。
-    // 【为什么拨快测试时钟】单调时钟的零点是进程启动，刚起进程时 now_ms 很小，
-    // "now - 100s" 会饱和成 0 —— 票据反而显得年轻。测试时钟把时刻抬到
-    // 1000s，伪造与真实取锁共用同一时钟，读数一致。
+    // Forge a ticket acquired far beyond the threshold ago and never advanced (holder stuck). The
+    // test clock is raised to 1000 s: the monotonic clock starts at process start, so "now - 100 s"
+    // would saturate to 0 and make the ticket look young; forging and real acquisition share it.
     TEST_CLOCK_MS.store(1_000_000, Ordering::Relaxed);
     let age = LEASE_STEAL_AFTER.as_millis() as u64 + 30_000;
     let stale = ((now_ms().saturating_sub(age) & 0x0000_FFFF_FFFF_FFFF) << 16) | 0x0B0B;
@@ -178,26 +171,25 @@ fn a_successful_steal_returns_a_usable_guard() {
     );
 }
 
-/// **不变量：本线程的租约被抢占后，再获取必须是真实持有，不得走嵌套旁路。**
-///
-/// 【为什么这是回归测试】可重入判据若只记"我持过锁"（布尔）而不记票据，被抢后
-/// 本线程仍会被记为持锁者，嵌套获取会拿到一个**不设防的空守卫**直接去建会话
-/// —— 重新打开两种致命并发（并发建 DML 会话、建会话撞上首次推理）。这里让
-/// "小偷"拿完就走（租约归零），隔离出纯粹的"TLS 记录 vs 实际租约"失配场景。
+/// Invariant: after this thread's lease is preempted, a new acquire must be a real hold and not
+/// the nested bypass. Regression: a bool re-entrancy criterion would give an unprotected empty
+/// guard. The "thief" leaves at once (lease back to zero) to isolate the TLS record vs actual
+/// lease mismatch.
 #[test]
 fn a_thread_whose_lease_was_stolen_re_acquires_normally() {
     let _serial = serial();
     let _reset = LeaseReset;
     let victim =
         acquire_session_build_lock(std::time::Duration::from_secs(5)).expect("空闲时租约必须可得");
-    // 模拟"被抢走又释放"：租约现在是空的，victim 的 TLS 记录还指着自己的票据。
+    // Simulate "stolen and then released": the lease is empty, the victim's TLS record still
+    // points to its own ticket.
     lease().store(0, Ordering::SeqCst);
 
     let again = acquire_session_build_lock(std::time::Duration::from_secs(5))
         .expect("租约空闲时本线程必须能重新真实持有");
     assert!(!again.nested, "TLS 记录失配时不得返回空守卫（嵌套旁路）");
 
-    // 而且这次持有是真的：另一线程必须拿不到。
+    // And this hold is real: another thread must not get it.
     let blocked = std::thread::spawn(|| {
         acquire_session_build_lock(std::time::Duration::from_millis(50)).is_err()
     })
@@ -206,21 +198,20 @@ fn a_thread_whose_lease_was_stolen_re_acquires_normally() {
     assert!(blocked, "重新持有期间其它线程必须拿不到租约");
 
     drop(again);
-    drop(victim); // 它的释放 CAS 对不上号，必须无害
+    drop(victim); // its release CAS does not match and must be harmless
     assert_eq!(lease().load(Ordering::Acquire), 0, "最终租约必须归零");
 }
 
-/// **不变量：持续心跳的合法长跑绝不遭抢占；静默超过阈值才可被抢。**
-///
-/// 【为什么两条钉在一起】心跳机制的全部意义就是把"跑得久"与"卡死了"分开：
-/// 单轮推理的超时（120s）一度大于抢占阈值（90s），且预热轮之前没有心跳 ——
-/// 健康但慢的基准测试会被误判卡死，抢占者与被抢占者同时在驱动层操作 DML。
-/// 用测试时钟拨快"持有时长"，免去真实等待。
+/// Invariant: a legitimate long run with continuous heartbeats is never preempted; only silence
+/// past the threshold may be. The heartbeat exists to tell "long running" from "stuck" (the
+/// single-round timeout 120 s once exceeded the steal threshold 90 s, so slow benchmarks were
+/// misjudged). The test clock fast-forwards the holding time to avoid real waiting.
 #[test]
 fn a_heartbeating_holder_is_never_stolen_and_a_silent_one_is() {
     let _serial = serial();
     let _reset = LeaseReset;
-    // 阶段一：持有者持续心跳，时钟推进远超阈值 —— 等待者必须等满自己的超时失败。
+    // Phase 1: the holder keeps heartbeating while the clock advances far past the threshold; the
+    // waiter must wait out its own timeout and fail.
     TEST_CLOCK_MS.store(1_000, Ordering::Relaxed);
     let holder =
         acquire_session_build_lock(std::time::Duration::from_secs(5)).expect("空闲时租约必须可得");
@@ -229,7 +220,8 @@ fn a_heartbeating_holder_is_never_stolen_and_a_silent_one_is() {
     });
     let start = std::time::Instant::now();
     while start.elapsed() < std::time::Duration::from_secs(2) {
-        // 每 50ms 真实时间把虚拟时钟推 30s：远超阈值，但心跳总在前头。
+        // Every 50 ms of real time advance the virtual clock by 30 s: far above the threshold,
+        // but the heartbeat always comes first.
         TEST_CLOCK_MS.fetch_add(30_000, Ordering::Relaxed);
         holder.heartbeat();
         std::thread::sleep(std::time::Duration::from_millis(50));
@@ -239,7 +231,8 @@ fn a_heartbeating_holder_is_never_stolen_and_a_silent_one_is() {
         "心跳中的持有者不得被抢占（等待者应超时失败）"
     );
 
-    // 阶段二：停止心跳，把时钟推过阈值 —— 等待者必须抢占成功并拿到守卫。
+    // Phase 2: stop heartbeats and push the clock past the threshold; the waiter must preempt and
+    // get the guard.
     let holder_ticket = holder.ticket.get();
     TEST_CLOCK_MS.fetch_add(4 * LEASE_STEAL_AFTER.as_millis() as u64, Ordering::Relaxed);
     let stealer = std::thread::spawn(|| {
@@ -254,15 +247,13 @@ fn a_heartbeating_holder_is_never_stolen_and_a_silent_one_is() {
         "抢占者必须拿到自己的新票据"
     );
     drop(stealer);
-    drop(holder); // 它的释放 CAS 对不上号（租约已易主又归零），必须无害
+    drop(holder); // its release CAS does not match (lease changed hands); harmless
     assert_eq!(lease().load(Ordering::Acquire), 0, "收尾时租约必须归零");
 }
 
-/// **不变量：租约被占不算"模型不可用"。**
-///
-/// 【为什么这是回归测试】预热把结果缓存进 `PREWARM`，而 `is_available() == false`
-/// 会让渲染链整条跳过直到重启。于是"用户恰好在预热跑完前点了基准测试"会变成
-/// 一次永久停机 —— 除非这两类失败不被记账。
+/// Invariant: a busy lease does not mean "model unavailable". Prewarm caches its result in
+/// `PREWARM` and `is_available() == false` skips the render chain until restart, so these failures
+/// must not be booked.
 #[test]
 fn a_deferred_prewarm_is_not_verdict_about_the_model() {
     assert!(
@@ -282,7 +273,7 @@ fn a_deferred_prewarm_is_not_verdict_about_the_model() {
     assert!(prewarm_verdict(Ok(())).is_some());
 }
 
-/// 诊断预算只能**收紧**线程数，绝不能把它放大到超过渲染级预算。
+/// A diagnostic budget may only tighten the thread count, never raise it above the render budget.
 #[test]
 fn the_diagnostic_cap_only_ever_shrinks_the_thread_budget() {
     assert_eq!(super::apply_diagnostic_cap(16, 0), 16, "0 = 不限制");
@@ -296,7 +287,8 @@ fn the_diagnostic_cap_only_ever_shrinks_the_thread_budget() {
     assert_eq!(super::apply_diagnostic_cap(0, 2), 1, "下限恒为 1");
 }
 use super::{smoke_probe_frames, OrtSessionRole, PITCH_SMOKE_FRAMES, VOCODER_SMOKE_FRAMES};
-/// 动态整段分离不复用巨型工作区；其它角色和Intel macOS原策略保持。
+/// Dynamic whole-clip separation does not reuse the huge workspace; other roles and Intel macOS
+/// keep the original policy.
 #[test]
 fn cpu_allocator_reuse_is_role_specific() {
     assert!(super::cpu_memory_reuse(OrtSessionRole::Vocoder));
@@ -306,7 +298,8 @@ fn cpu_allocator_reuse_is_role_specific() {
         cfg!(all(target_os = "macos", target_arch = "x86_64"))
     );
 }
-/// 新旧CPU分配策略运行同一真实HNSEP mask，输出逐bit一致；不以更小内存改变DSP语义。
+/// Old and new CPU allocation policies run the same real HNSEP mask with bit-identical output;
+/// lower memory must not change DSP semantics.
 #[test]
 #[ignore = "真实HNSEP CPU分配策略短输入oracle：显式运行"]
 fn separator_cpu_allocator_policy_preserves_real_mask_bits() {
@@ -345,7 +338,8 @@ fn separator_cpu_allocator_policy_preserves_real_mask_bits() {
         .zip(&new)
         .all(|(old, new)| old.to_bits() == new.to_bits()));
 }
-/// 10秒整段输入记录真实ORT算子形状/输出大小，用于定位长源峰值，不修改模型或切块。
+/// A 10 s whole-clip input records real ORT operator shapes / output sizes to locate long-source
+/// peaks, without changing the model or chunking.
 #[test]
 #[ignore = "真实HNSEP算子资源profile：显式运行并提供隔离日志前缀"]
 fn profile_full_separator_cpu_operators() {
@@ -377,17 +371,12 @@ fn profile_full_separator_cpu_operators() {
     println!("SEPARATOR_OPERATOR_PROFILE {path}");
 }
 
-/// 烟测探针的帧数必须按角色区分。
-///
-/// 【为什么必须钉住】HNSEP 的 mask-only 模型输入是 `[batch, 2, 1025, n_frames]`；
-/// 若把声码器的帧数套到**每个**动态维，探针张量是 `[1, 2, 1025, 4096]`
-/// = **32 MB**（旧波形域模型只要 16 KB）。烟测只为证明"EP 能跑通一次推理"，
-/// 不该分配几十 MB。
-///
-/// 声码器的探针还必须等于**生产推理长度**（512 帧）—— 见
-/// [`VOCODER_SMOKE_FRAMES`] 的说明：探针比生产大 8 倍，会把"慢"误判成"挂起"。
-/// 该值与 `nsf_hifigan_onnx::CHUNK_MAX_FRAMES_DEFAULT` 的耦合由那边的
-/// `vocoder_smoke_probe_matches_the_render_chunk` 测试钉住。
+/// Smoke probe frame counts must differ by role. HNSEP's mask-only input is
+/// `[batch, 2, 1025, n_frames]`; applying the vocoder's frame count to every dynamic axis would
+/// make a 32 MB tensor. The vocoder probe must also equal the production inference length (512
+/// frames; see [`VOCODER_SMOKE_FRAMES`]); the coupling to
+/// `nsf_hifigan_onnx::CHUNK_MAX_FRAMES_DEFAULT` is pinned there by
+/// `vocoder_smoke_probe_matches_the_render_chunk`.
 #[test]
 fn smoke_probe_frames_are_role_specific() {
     assert_eq!(
@@ -405,11 +394,9 @@ fn smoke_probe_frames_are_role_specific() {
     );
 }
 
-/// HNSEP 探针长度必须满足模型对帧轴的整除约束（`n_frames % 32 == 0`）。
-///
-/// 【为什么重要】该约束来自 `hnsep_dsp::SEGMENT_FRAMES`（网络要求帧数是 32 的
-/// 倍数，见该常量说明）。探针若给出非法帧数，DML/CoreML 可能仅在烟测阶段失败，
-/// 表现为"GPU 不可用"而实际是探针长度选错 —— 极难定位。
+/// The HNSEP probe length must satisfy the model's frame-axis divisibility (`n_frames % 32 == 0`,
+/// from `hnsep_dsp::SEGMENT_FRAMES`); an illegal count could fail only in the smoke test and look
+/// like "GPU unavailable".
 #[test]
 fn hnsep_probe_frames_satisfy_model_divisibility() {
     let f = smoke_probe_frames(OrtSessionRole::Separator);
@@ -417,15 +404,14 @@ fn hnsep_probe_frames_satisfy_model_divisibility() {
     assert!(f >= 32, "must fit at least one segment, got {f}");
 }
 
-/// 探针张量规模必须保持在**千字节级**，不得因新增模型而膨胀到 MB 级。
-///
-/// 用 HNSEP 的真实形状 `[1, 2, 1025, frames]` 计算并断言上界；
-/// 这是防止"未来某个模型又套上 4096"的回归闸门。
+/// Probe tensors must stay at kilobyte scale and not grow to MB with new models: computed from
+/// HNSEP's real shape `[1, 2, 1025, frames]` with an asserted upper bound (a gate against some
+/// future model reusing 4096).
 #[test]
 fn hnsep_probe_tensor_stays_small() {
     let bins = 1025usize; // n_fft/2 + 1
     let f = smoke_probe_frames(OrtSessionRole::Separator);
-    // 形状 [1, 2, 1025, frames]（batch, channels, bins, frames）
+    // Shape [1, 2, 1025, frames] (batch, channels, bins, frames)
     let shape = [1usize, 2, bins, f];
     let bytes = shape.iter().product::<usize>() * std::mem::size_of::<f32>();
     assert!(
@@ -433,7 +419,7 @@ fn hnsep_probe_tensor_stays_small() {
         "HNSEP smoke probe would allocate {} KB; keep it small",
         bytes / 1024
     );
-    // 与旧值对比：若误用 4096 会是 32 MB
+    // Versus the old value: wrongly using 4096 would be 32 MB
     let wrong_shape = [1usize, 2, bins, PITCH_SMOKE_FRAMES];
     let wrong = wrong_shape.iter().product::<usize>() * std::mem::size_of::<f32>();
     assert!(
@@ -443,13 +429,9 @@ fn hnsep_probe_tensor_stays_small() {
     );
 }
 
-/// DirectML 的禁用记账必须**按设备**，不能按进程。
-///
-/// 【为什么必须钉住】旧实现是一个 `AtomicBool`：集显（device 1）首次推理
-/// 超时就把整个进程的 DirectML 关掉 —— 独显（device 0）从此不会被尝试，
-/// 而基准测试的 DirectML 分支会静默退化成 CPU（用户只看到"DirectML 可用 /
-/// 失败"）。实测日志：`disable_directml` 之后紧跟
-/// `DirectML disabled for this process (earlier smoke test hung) — using CPU`。
+/// DirectML disable bookkeeping must be per device, not per process. The old `AtomicBool` turned
+/// DirectML off for the whole process after an integrated-GPU (device 1) timeout, so the discrete
+/// GPU was never tried and the benchmark silently fell back to CPU.
 #[cfg(target_os = "windows")]
 #[test]
 fn the_directml_disable_latch_is_per_device() {
@@ -457,18 +439,19 @@ fn the_directml_disable_latch_is_per_device() {
     assert!(!state.is_disabled(Some(0)));
     assert!(!state.is_disabled(Some(1)));
 
-    // 只禁用集显：独显必须保持可用。
+    // Disable the integrated GPU only: the discrete GPU must stay usable.
     assert!(state.disable(Some(1)), "first disable flips the state");
     assert!(state.is_disabled(Some(1)));
     assert!(!state.is_disabled(Some(0)), "the dGPU must survive");
     assert!(!state.disable(Some(1)), "second disable is a no-op");
 
-    // 诊断跑通后可以撤销，用户不必重启应用。
+    // Undoable after a diagnostic run succeeds, so the user need not restart the app.
     assert!(state.enable(Some(1)));
     assert!(!state.is_disabled(Some(1)));
     assert!(!state.enable(Some(1)), "re-enabling twice is a no-op");
 
-    // 不知道设备时（DXGI 枚举失败）只能整体禁用，且此时任何设备都算禁用。
+    // With an unknown device (DXGI enumeration failed) only a global disable is possible, and then
+    // every device counts as disabled.
     assert!(state.disable(None));
     assert!(state.is_disabled(None));
     assert!(state.is_disabled(Some(0)));

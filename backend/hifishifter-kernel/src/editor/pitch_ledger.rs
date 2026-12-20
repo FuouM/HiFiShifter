@@ -1,52 +1,34 @@
-//! 原线（`pitch_orig`）的唯一表示、唯一组装入口与唯一写入口。
+//! The single representation, single assembly entry and single write entry of the original line
+//! (`pitch_orig`).
 //!
-//! 【为什么需要这个模块】上一轮把「原线是哪一份」存成了一个字段（`pitch_state`），
-//! 而那个字段没有任何一个生产者负责维护：显示合成每轮用 `..Default::default()` 重建
-//! 数组，把它重置成「没有」；同时布局键被**没有参与组装**的两处代码盖上「当前布局」。
-//! 于是现场同时出现两个相反的报障 —— 前端**一条虚线都没有**，而渲染用的参考 F0
-//! 永远停在旧布局。
-//!
-//! 这一轮把两条都变成**结构上不可能**：
-//!
-//! 1. **三态是推导的**（[`original_pitch_state`]）。它不是字段，于是没有任何一处
-//!    "忘记维护"的余地。输入只有四样：曲线、内容键、布局键、当前布局。
-//! 2. **曲线与布局键是不可分割的一对**（[`PitchBaseline`]）。[`apply_assembled_pitch`]
-//!    是**唯一**同时写它们的函数；[`invalidate_layout`] 是**唯一**允许把布局键置空
-//!    的函数（且它保留曲线与内容键 ⇒ 状态是 `Stale` 而不是 `Absent`）。
-//!
-//! 【与 `param_authority::RootBaseline` 的分工】`RootBaseline` 是**显示合成**的输入
-//! （曲线 + 轨道设置 + 帧网格），它由这份模块的产物填充；本模块只回答"原线是哪一份、
-//! 它属不属于当前布局"。两者不共用字段，避免又一次"一个字段两种含义"。
+//! Design notes: docs/backend/hifishifter-kernel/editor/pitch_ledger.md
 
 use std::collections::BTreeMap;
 
 use crate::state::{monotonic_ms, OriginalPitchState, TimelineState, TrackParamsState};
 
-/// 一条根轨的原线：曲线与「它属于哪一份布局」是不可分割的一对。
-///
-/// 【为什么不是两个字段】「曲线」与「布局键」分开存，就一定会出现「键是新的、曲线是
-/// 旧的」。现场两处盖章（`install_document_params` / `refresh_analysis_baseline_for_root`）
-/// 都源于这个可分离性。
+/// One root's original line: the curve and "which layout it belongs to" are an inseparable pair
+/// (stored separately they drift to "new key, old curve").
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PitchBaseline {
-    /// 按工程帧索引的原始 F0（0 = 该帧没有值）。
+    /// Original F0 indexed by project frame (0 = no value on this frame).
     pub curve: Vec<f32>,
-    /// 内容键（[`crate::pitch_analysis::build_root_pitch_key`]）：只回答"要不要重跑分析"。
+    /// Content key ([`crate::pitch_analysis::build_root_pitch_key`]): only answers "rerun
+    /// analysis?".
     pub content_key: Option<String>,
-    /// 布局键（[`crate::pitch_analysis::build_root_pitch_layout_key`]）：回答"这条曲线
-    /// 是按哪一份 clip 摆放组装的"。
+    /// Layout key ([`crate::pitch_analysis::build_root_pitch_layout_key`]): which clip placement
+    /// this curve was assembled for.
     pub layout_key: Option<String>,
-    /// 组装时刻（进程内单调毫秒，只用于诊断读数）。
     pub assembled_at_ms: u64,
 }
 
 impl PitchBaseline {
-    /// 有没有一条**可画**的曲线（空曲线与无内容键都算"没有"）。
+    /// Whether a **drawable** curve exists (an empty curve or no content key counts as none).
     pub fn is_absent(&self) -> bool {
         self.curve.is_empty() || self.content_key.is_none()
     }
 
-    /// 相对**当前布局**的三态。纯函数，不读任何存储字段。
+    /// Tri-state relative to the **current layout**; a pure function reading no stored field.
     pub fn state(&self, current_layout: &str) -> OriginalPitchState {
         original_pitch_state(
             &self.curve,
@@ -57,15 +39,10 @@ impl PitchBaseline {
     }
 }
 
-/// 原线三态：**推导**，不存储。
-///
-/// 【为什么 `Stale` 是"可以画"而不是"没有"】曲线描述的是上一份布局：旧位置上有值、
-/// 新位置上是 0。整条不画会让用户以为分析失败了；照常画（前端降透明度）才是事实。
-/// 而 `Absent` 是真的没有：从未组装成功过，渲染门禁必须等。
-///
-/// 【`since_ms` 的语义】三态推导之后没有"进入 Stale 的时刻"可存 —— 这里给的是
-/// **本次读到不匹配的时刻**。它只用于诊断读数（前端只取三态本身），因此"晚一点"
-/// 不影响任何判定。
+/// Original-line tri-state: derived, never stored. `Stale` is drawable (the curve describes the
+/// previous layout; values at old positions, 0 at new ones; the frontend lowers opacity), while
+/// `Absent` means never assembled successfully and render gates must wait. `since_ms` is the time
+/// this read saw the mismatch; diagnostics only, so being late affects no decision.
 pub fn original_pitch_state(
     curve: &[f32],
     content_key: Option<&str>,
@@ -83,11 +60,8 @@ pub fn original_pitch_state(
     OriginalPitchState::Ready
 }
 
-/// 从一份参数表读出它的原线（显示数组的视角）。
-///
-/// 【为什么需要它】读边界拿到的是一整份 `TrackParamsState`（权威合成之后的显示数组），
-/// 而三态只关心其中三样。抽成函数是为了让"读哪三个字段"只有一处定义 —— 上一轮
-/// 就是因为读的是一个**第四样**（一个专用字段），才被合成路径重置成默认值。
+/// Reads the original line from a parameter table (the display-array view). One function so "which
+/// three fields are read" is defined once; a dedicated fourth field was reset by composition.
 pub fn baseline_of(params: &TrackParamsState) -> PitchBaseline {
     PitchBaseline {
         curve: params.pitch_orig.clone(),
@@ -97,7 +71,6 @@ pub fn baseline_of(params: &TrackParamsState) -> PitchBaseline {
     }
 }
 
-/// 一份参数表相对当前布局的三态。
 pub fn state_of(params: &TrackParamsState, current_layout: &str) -> OriginalPitchState {
     original_pitch_state(
         &params.pitch_orig,
@@ -107,11 +80,9 @@ pub fn state_of(params: &TrackParamsState, current_layout: &str) -> OriginalPitc
     )
 }
 
-/// **唯一的写入点**：曲线、内容键、布局键**同时**写。
-///
-/// 【为什么必须原子】三者描述的是同一件事（"这一份曲线属于这一份内容、这一份布局"）。
-/// 分开写就必然存在一个中间状态，而那个中间状态会被读到：键新曲线旧 ⇒ 永远不重组装；
-/// 曲线新键旧 ⇒ 永远在重组装。两者都不可恢复。
+/// The single write point: curve, content key and layout key are written together. They describe
+/// one fact, so a split write exposes a readable intermediate state (new key + old curve never
+/// reassembles; new curve + old key reassembles forever), and neither recovers.
 pub fn apply_assembled_pitch(entry: &mut TrackParamsState, baseline: &PitchBaseline) {
     entry.pitch_orig = baseline.curve.clone();
     entry.pitch_orig_key = baseline.content_key.clone();
@@ -119,32 +90,29 @@ pub fn apply_assembled_pitch(entry: &mut TrackParamsState, baseline: &PitchBasel
     entry.pitch_assembly_partial = false;
 }
 
-/// **唯一的作废点**：只把布局键清空。
-///
-/// 【为什么不清内容键】内容键回答的是"曲线描述的是不是这份内容"，而布局变化**不改变
-/// 内容**（[`crate::pitch_analysis::build_root_pitch_key`] 明确不写工程位置）。清掉它
-/// 等于把一次纯几何变化说成"要重跑分析"，渲染门禁会为它等一整轮分析。
+/// The single invalidation point: clears only the layout key. The content key stays because a
+/// layout change does not change content ([`crate::pitch_analysis::build_root_pitch_key`]
+/// deliberately omits project position); clearing it would make a pure geometry change wait for
+/// a whole analysis round.
 pub fn invalidate_layout(entry: &mut TrackParamsState) {
     entry.pitch_layout_key = None;
 }
 
-/// 一次组装的结果。
 #[derive(Clone, Debug)]
 pub struct Assembly {
-    /// 曲线 + 内容键 + 布局键（原子的一份）。
+    /// Curve + content key + layout key (one atomic unit).
     pub baseline: PitchBaseline,
-    /// 是否**全部**命中内容缓存。未全量命中时曲线里缺缓存的段是 0，不得写进显示数组。
+    /// Whether **all** clips hit the content cache; uncached spans are 0 and must not enter the
+    /// display array.
     pub all_cache_hit: bool,
-    /// 本根是否有活跃的音高调整（渲染门禁用）。
+    /// Whether this root has an active pitch adjustment (render gate).
     pub has_pitch_adjustment: bool,
 }
 
-/// 按**当前布局**从内容缓存组装一条根轨的原线。
-///
-/// 【为什么是纯函数式】输入只有时间线（几何 + 轨道设置）与内容缓存。绝不读用户编辑、
-/// 绝不读显示数组 —— 那正是"用户编辑被固化成原始值"的入口。
-///
-/// 返回 `None` 只在内容缓存不可用时（当前实现永远返回 `Some`，保留兜底）。
+/// Assembles one root's original line from the content cache for the **current layout**. Inputs
+/// are only the timeline (geometry + track settings) and the content cache; never user edits or
+/// the display array. Returns `None` only when the content cache is unavailable (currently
+/// always `Some`).
 pub fn assemble(timeline: &TimelineState, root: &str) -> Option<Assembly> {
     let (curve, all_cache_hit, has_pitch_adjustment) =
         crate::pitch_analysis::schedule::assemble_pitch_orig_from_cache(timeline, root)?;
@@ -162,19 +130,17 @@ pub fn assemble(timeline: &TimelineState, root: &str) -> Option<Assembly> {
     })
 }
 
-/// 文档级唯一组装器：每条根轨最多一份 [`PitchBaseline`]。
-///
-/// 【它解决什么】"这条根现在有没有一份**属于当前布局**的原线"必须是一个可判定的
-/// 事实，而不是若干字段的拼凑。持有这个类型的一方（插件侧是 `DocumentSession`）
-/// 因此只有两种操作：`assemble` 与 `insert`（后者用于"编辑器会话发布了它自己算好的
-/// 那一份"，因为文档视图的 `source_path` 是 ARA 的 persistent id，读不了内容缓存）。
+/// Document-level single assembler: at most one [`PitchBaseline`] per root. Its owner (the
+/// plugin's `DocumentSession`) has only `assemble` and `insert` (the latter for an editor session
+/// publishing its own result, since a document view's `source_path` is an ARA persistent id that
+/// cannot read the content cache).
 #[derive(Clone, Debug, Default)]
 pub struct PitchLedger {
     roots: BTreeMap<String, PitchBaseline>,
 }
 
 impl PitchLedger {
-    /// 按当前布局组装并落库；返回是否真的产生了变化。
+    /// Assembles for the current layout and stores; returns whether anything changed.
     pub fn assemble(&mut self, timeline: &TimelineState, root: &str) -> bool {
         let Some(assembly) = assemble(timeline, root) else {
             return false;
@@ -182,7 +148,7 @@ impl PitchLedger {
         self.insert(root, assembly.baseline)
     }
 
-    /// 落库一份**已经组装好**的基线（唯一写入口）。
+    /// Stores an already-assembled baseline (the single write entry).
     pub fn insert(&mut self, root: &str, baseline: PitchBaseline) -> bool {
         match self.roots.get(root) {
             Some(old) if *old == baseline => false,
@@ -197,7 +163,6 @@ impl PitchLedger {
         self.roots.get(root)
     }
 
-    /// 这条根相对当前布局的三态。
     pub fn state(&self, root: &str, current_layout: &str) -> OriginalPitchState {
         self.roots
             .get(root)
@@ -205,7 +170,6 @@ impl PitchLedger {
             .unwrap_or(OriginalPitchState::Absent)
     }
 
-    /// 只保留这些根（实例作用域的存档载荷用）。
     pub fn retain_roots(&mut self, allowed: &std::collections::BTreeSet<String>) {
         self.roots.retain(|root, _| allowed.contains(root));
     }
@@ -236,7 +200,7 @@ mod tests {
         }
     }
 
-    /// **不变量：三态只由四个输入决定，与任何存储字段无关。**
+    /// Invariant: the tri-state depends only on the four inputs, never on a stored field.
     #[test]
     fn the_state_is_a_pure_function_of_the_curve_and_the_two_keys() {
         let ready = params(vec![100.0, 200.0], "content", "layout-a");
@@ -256,7 +220,7 @@ mod tests {
         assert_eq!(state_of(&no_key, "layout-a"), OriginalPitchState::Absent);
     }
 
-    /// **不变量：写入是原子的 —— 曲线、内容键、布局键一起换。**
+    /// Invariant: writes are atomic; curve, content key and layout key change together.
     #[test]
     fn applying_a_baseline_replaces_all_three_at_once() {
         let mut entry = params(vec![100.0], "content", "layout-a");
@@ -274,7 +238,7 @@ mod tests {
         assert!(!entry.pitch_assembly_partial, "组装完成必须复位等待标记");
     }
 
-    /// **不变量：作废只丢布局键，曲线与内容键都留着。**
+    /// Invariant: invalidation drops only the layout key; curve and content key stay.
     #[test]
     fn invalidating_the_layout_keeps_the_curve() {
         let mut entry = params(vec![100.0], "content", "layout-a");
@@ -290,7 +254,6 @@ mod tests {
         ));
     }
 
-    /// 账本只保留被允许的根。
     #[test]
     fn the_ledger_prunes_to_the_allowed_roots() {
         let mut ledger = PitchLedger::default();

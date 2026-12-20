@@ -1,6 +1,6 @@
 use super::*;
 
-/// 等功率权重在 `t` 的同一处满足 `sin²+cos²=1`。
+/// Equal-power weights satisfy `sin^2 + cos^2 = 1` at the same `t`.
 #[test]
 fn equal_power_weights_are_unit_norm() {
     for i in 0..=100 {
@@ -13,7 +13,7 @@ fn equal_power_weights_are_unit_norm() {
     }
 }
 
-/// 线性互补权重在 `t` 的同一处和为 1。
+/// Linear complementary weights sum to 1 at the same `t`.
 #[test]
 fn linear_weights_are_complementary() {
     for i in 0..=100 {
@@ -26,19 +26,17 @@ fn linear_weights_are_complementary() {
     }
 }
 
-/// 相邻两块的窗口在重叠区**严格互补** —— 这是归一化后能精确重建的前提。
-///
-/// 构造：块长 8、重叠 4。块 A 是 [0,8)、块 B 是 [4,12)（step = 4）。
-/// A 的渐出权重应与 B 的渐入权重在同一输出位置上逐点配对。
+/// Adjacent chunk windows are strictly complementary in the overlap (the precondition of exact
+/// reconstruction after normalisation). Setup: chunk length 8, overlap 4; A is [0,8), B is [4,12).
 #[test]
 fn adjacent_chunk_windows_are_complementary_in_overlap() {
     let (len, ov) = (8usize, 4usize);
     let mut wa = Vec::new();
     let mut wb = Vec::new();
-    chunk_window(len, 0, ov, FadeShape::EqualPower, &mut wa); // 非末块：有渐出
-    chunk_window(len, ov, 0, FadeShape::EqualPower, &mut wb); // 非首块：有渐入
+    chunk_window(len, 0, ov, FadeShape::EqualPower, &mut wa); // not the last chunk: fades out
+    chunk_window(len, ov, 0, FadeShape::EqualPower, &mut wb); // not the first chunk: fades in
 
-    // A 的尾部 [len-ov, len) 对应 B 的头部 [0, ov)
+    // The tail [len-ov, len) of A matches the head [0, ov) of B
     for i in 0..ov {
         let a = wa[len - ov + i];
         let b = wb[i];
@@ -49,7 +47,7 @@ fn adjacent_chunk_windows_are_complementary_in_overlap() {
     }
 }
 
-/// 首块无渐入、末块无渐出 —— 否则整条素材会有人为的淡入/淡出包络。
+/// No fade-in on the first chunk and no fade-out on the last (else an artificial envelope).
 #[test]
 fn first_and_last_chunk_have_no_outer_ramp() {
     let mut w = Vec::new();
@@ -62,7 +60,7 @@ fn first_and_last_chunk_have_no_outer_ramp() {
     assert_eq!(w[15], 1.0, "末块必须在块尾保持满权重");
 }
 
-/// 重叠区超过块长时退化为纯交叉淡化，不得 panic、不得出现负长度。
+/// An overlap longer than the chunk degrades to a pure crossfade without panic or negative length.
 #[test]
 fn oversized_overlap_degenerates_without_panic() {
     let mut w = Vec::new();
@@ -71,7 +69,7 @@ fn oversized_overlap_degenerates_without_panic() {
     assert!(w.iter().all(|v| v.is_finite() && *v >= 0.0 && *v <= 1.0));
 }
 
-/// 长度 0 不 panic。
+/// Length 0 does not panic.
 #[test]
 fn zero_length_window_is_empty() {
     let mut w = vec![9.0];
@@ -79,19 +77,19 @@ fn zero_length_window_is_empty() {
     assert!(w.is_empty());
 }
 
-/// 叠加而非覆盖：同一位置被两个块贡献时应当**相加**。
+/// Add rather than overwrite: a position contributed by two chunks accumulates.
 #[test]
 fn overlap_add_accumulates_instead_of_overwriting() {
     let mut out = vec![0.0f32; 4];
     let mut wsum = vec![0.0f32; 4];
     overlap_add(&mut out, &mut wsum, 0, &[1.0, 1.0], &[1.0, 1.0]);
     overlap_add(&mut out, &mut wsum, 1, &[1.0, 1.0], &[1.0, 1.0]);
-    // 位置 1 被两次贡献
+    // Position 1 is contributed twice
     assert_eq!(out, vec![1.0, 2.0, 1.0, 0.0]);
     assert_eq!(wsum, vec![1.0, 2.0, 1.0, 0.0]);
 }
 
-/// 越界叠加被截断，不 panic。
+/// Out-of-range adds are truncated without panic.
 #[test]
 fn overlap_add_clamps_at_buffer_end() {
     let mut out = vec![0.0f32; 2];
@@ -100,7 +98,7 @@ fn overlap_add_clamps_at_buffer_end() {
     assert_eq!(out, vec![0.0, 5.0]);
 }
 
-/// 归一化在权重和近零处置 0 而非 NaN/Inf。
+/// Normalisation yields 0 (not NaN/Inf) where the weight sum is near zero.
 #[test]
 fn normalize_by_wsum_handles_empty_coverage() {
     let mut out = vec![5.0f32, 4.0, 6.0];
@@ -111,20 +109,18 @@ fn normalize_by_wsum_handles_empty_coverage() {
     assert_eq!(out[2], 0.0);
 }
 
-/// 内容末端与补零/截断的交界处必须收敛到 ≈0（两侧都测）。
-///
-/// 【为什么是"≈0"而不是"==0"】斜坡是 `(target - i) / n`，在最后一个
-/// 保留样本处取到 `1/n`。要求恰好为 0 需要把斜坡挪到 `i+1`，那会改变
-/// 既有工程的输出波形。契约是"边界处足够小"，阈值取 1/n 的量级。
+/// The content end must converge to about 0 at the zero-pad/truncate boundary (both sides). The
+/// ramp is `(target - i) / n`, so the last kept sample is `1/n`; exactly 0 would shift the ramp and
+/// change existing projects' output, so the threshold is of order 1/n.
 #[test]
 fn smooth_tail_then_align_lands_on_zero() {
-    // 截断：内容比目标长
+    // Truncate: content longer than the target
     let mut out = vec![1.0f32; 250];
     smooth_tail_then_align(&mut out, 200, 50);
     assert_eq!(out.len(), 200);
     assert!(out[199].abs() < 0.03, "截断点必须落在收尾内: {}", out[199]);
 
-    // 补零：内容比目标短
+    // Zero-pad: content shorter than the target
     let mut out2 = vec![1.0f32; 120];
     smooth_tail_then_align(&mut out2, 160, 50);
     assert_eq!(out2.len(), 160);
@@ -136,7 +132,7 @@ fn smooth_tail_then_align_lands_on_zero() {
     assert_eq!(out2[159], 0.0);
 }
 
-/// ramp 过短（<2 样本）时不做收尾，但仍须完成长度对齐。
+/// A ramp that is too short (< 2 samples) skips the tail but still aligns the length.
 #[test]
 fn smooth_tail_then_align_tolerates_tiny_ramp() {
     let mut out = vec![1.0f32; 5];
@@ -148,7 +144,7 @@ fn smooth_tail_then_align_tolerates_tiny_ramp() {
     assert_eq!(out2.len(), 6);
 }
 
-/// NaN / ±Inf 被净化为 0，有限值被夹到 [-1,1]。
+/// NaN / +-Inf become 0 and finite values are clamped to [-1,1].
 #[test]
 fn sanitize_removes_non_finite_and_clamps() {
     let mut buf = vec![f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 0.5, 2.0, -3.0];
@@ -156,16 +152,17 @@ fn sanitize_removes_non_finite_and_clamps() {
     assert_eq!(buf, vec![0.0, 0.0, 0.0, 0.5, 1.0, -1.0]);
 }
 
-/// tail_ramp_samples 按采样率换算，且不溢出。
+/// tail_ramp_samples scales with the sample rate and does not overflow.
 #[test]
 fn tail_ramp_scales_with_sample_rate() {
     assert_eq!(tail_ramp_samples(512, 44_100, 44_100), 1024);
     assert_eq!(tail_ramp_samples(512, 44_100, 48_000), 1116);
-    // 极端值不 panic（saturating）
+    // Extreme values do not panic (saturating)
     assert!(tail_ramp_samples(usize::MAX, 1, u32::MAX) > 0);
 }
 
-/// 门控平滑：只在**过渡处**产生斜坡，远离边界保持原值，且单调。
+/// Gate smoothing ramps only at transitions, keeps the original value away from the boundary and
+/// is monotonic.
 #[test]
 fn binary_gate_smoothing_ramps_only_at_transitions() {
     let mut gate = vec![1.0f32; 40];
@@ -185,7 +182,7 @@ fn binary_gate_smoothing_ramps_only_at_transitions() {
     }
 }
 
-/// `ramp < 2` 时不产生任何改变（没有可平滑的空间）。
+/// `ramp < 2` changes nothing (no room to smooth).
 #[test]
 fn binary_gate_smoothing_is_a_noop_for_tiny_ramps() {
     let mut gate = vec![1.0f32, 1.0, 0.0, 0.0];

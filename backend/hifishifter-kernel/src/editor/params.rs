@@ -1,4 +1,7 @@
-//! 参数命令：checkpoint控制undo，成功写入仍须独立记录工程dirty。
+//! Parameter commands: checkpoint controls undo, and a successful write must still record
+//! project dirty.
+//!
+//! Design notes: docs/backend/hifishifter-kernel/editor/params.md
 use super::{ConvertRange, ParamEditIntent, ParamHost};
 use crate::sync::MutexExt;
 
@@ -111,11 +114,9 @@ pub fn resolve_extra_curve_default_value(
     crate::renderer::automation_curve_default_value(kind, param).unwrap_or(0.0)
 }
 
-/// 参数在「无数据」时该填什么（用于区间填充、平移补位、前端请求越界帧）。
-///
-/// 与 `resolve_extra_curve_default_value` 的唯一差别是 `dyn`：它的描述符默认值
-/// 1.0 表示「压平到参考电平」（一个真实动作），而「无数据」应表达为沿用原声。
-/// 详见 `common_params::automation_curve_pad_value`。
+/// What to fill when a parameter has "no data" (range fill, shift padding, out-of-range frames
+/// requested by the frontend). It differs from `resolve_extra_curve_default_value` only for
+/// `dyn`; see `common_params::automation_curve_pad_value`.
 fn resolve_extra_curve_pad_value(kind: crate::state::SynthPipelineKind, param: &str) -> f32 {
     crate::renderer::common_params::automation_curve_pad_value(kind, param)
 }
@@ -124,8 +125,9 @@ fn resolve_param_reference_value(kind: crate::state::SynthPipelineKind, param: &
     match param {
         "pitch" => 0.0,
         "tension" => 0.0,
-        // 写路径的参考值 = 填充值：对 `dyn` 是「沿用原声」哨兵 (−1)，而不是
-        // 描述符默认值 1.0（那会把无数据帧解释成"压平到参考电平"）。
+        // Write-path reference value = pad value: for `dyn` the "follow original" sentinel (-1),
+        // not the descriptor default 1.0 (which would read no-data frames as "flatten to
+        // reference").
         _ => resolve_extra_curve_pad_value(kind, param),
     }
 }
@@ -164,7 +166,7 @@ fn resolve_static_param_default_value(kind: crate::state::SynthPipelineKind, par
         .unwrap_or(0.0)
 }
 
-/// 原GUI读参数入口；stride、二进制和默认值语义在两个运行模式保持一致。
+/// Legacy GUI read entry; stride, binary and default-value semantics match in both run modes.
 pub fn get_param_frames(
     state: &impl ParamHost,
     track_id: String,
@@ -212,17 +214,15 @@ pub fn get_param_frames(
             },
         };
     }
-    // 【这是探针，不是告警】每一次参数取数都打一行 WARN，现场 App 日志里它占 850 行
-    // （该文件 WARN 共 5 734 行，占 15%），把真告警压在里面。它回答的是"界面刚才取了
-    // 哪一段"，属于开发期读数，因此降到 DEBUG —— 探针开关（`probes_enabled`）本身
-    // 仍然保留：需要读数时打开它就能逐条看到，不需要时它不该出现。
+    // A probe, not a warning: it answers "which span did the UI just fetch" and is a
+    // development readout, so it logs at DEBUG; the `probes_enabled` switch stays.
     if crate::log_policy::probes_enabled() {
         log::debug!(
             "get_param_frames(track_id={}, param={}, start_frame={}, frame_count={}, stride={:?} binary={:?})",
             track_id, param, start_frame, frame_count, stride, binary
         );
     }
-    // 二进制模式：orig/edit 以 Base64 单条返回，JSON 里不再展开成 number[]。
+    // Binary mode: orig/edit return as one Base64 blob instead of number[] in JSON.
     let binary = binary.unwrap_or(false);
     let (
         root,
@@ -270,7 +270,7 @@ pub fn get_param_frames(
 
         tl.ensure_params_for_root(&root);
         let fp = tl.frame_period_ms();
-        // 输出帧数的收口基准（见下方 count 的钳制）：曲线本身按它定长组装。
+        // Bound for the output frame count (see the count clamp below); the curve is built to it.
         let param_frame_target = tl.target_param_frames(fp);
 
         let track = tl.tracks.iter().find(|t| t.id == root);
@@ -361,12 +361,12 @@ pub fn get_param_frames(
         None
     };
 
-    // 「动态」：先把原声电平基线组装进 state（同步路径只读已算好的 per-clip 缓存），
-    // 再按普通 extra 曲线的口径读取 —— 下面是复制一份，因为 curve 需要重新读取。
-    //
-    // 前端请求 dyn 参数 == 动态面板正在显示这个轨道组。这里顺带登记该状态，
-    // 使"面板已打开但用户还没落笔"时后台也会去算原声电平（虚线基线与 dB
-    // 波形才能显示），并且**不依赖 `compose_enabled`** —— 动态是混音级参数。
+    // Dynamics: assemble the original-level baseline into state first (the sync path reads only
+    // the computed per-clip cache), then read as an ordinary extra curve (a copy, since the curve
+    // must be re-read). Asking for dyn means the dynamics panel shows this track group, so this
+    // registers that state to compute the original level in the background even before the user
+    // draws (dashed baseline and dB waveform need it), independent of `compose_enabled`:
+    // dynamics is a mix-level parameter.
     let dyn_analysis_pending = if param == "dyn" {
         if let Ok(mut roots) = crate::pitch_clip::dyn_panel_open_roots().lock() {
             roots.insert(root.clone());
@@ -379,11 +379,9 @@ pub fn get_param_frames(
     } else {
         None
     };
-    // 【为什么 pitch 也要重读一份】调度入口会**同步**改写这条根的原线状态：
-    // 部分命中（几何变、内容没变）当场把它标成 Stale，全量命中当场标回 Ready。
-    // 前面那份 entry 是调度**之前**拍的快照，用它回答 orig_state 会把"刚变旧"
-    // 报成"还是新的" —— 那正是用户看到的"拉伸之后虚线看着没动"。曲线本身不受
-    // 影响（Stale 保留曲线），因此重读只改状态的来源，不改任何数值。
+    // Re-read pitch: scheduling rewrites this root's original-line state synchronously (a partial
+    // hit marks Stale, a full hit marks Ready), so the earlier `entry` snapshot would report
+    // "just went stale" as "still fresh". Curves are unaffected, only the state's source changes.
     let (entry, param_reference_value) = if param == "dyn" || param == "pitch" {
         let tl = state.timeline().lock_or_recover();
         let e = tl
@@ -400,22 +398,20 @@ pub fn get_param_frames(
     }
 
     let start = start_frame as usize;
-    // frame_count 来自 UI（u32）：异常大值会让下面三个输出 Vec 按它预分配并
-    // 逐帧填充，把内存打爆（u32 满值 ≈ 50GB，分配失败即进程 abort）。
-    //
-    // 【语义保持】越出工程帧数的读数照旧返回默认值（不截断返回长度）——
-    // 合法请求至多覆盖"整个工程 ± 边缘平滑扩展"，因此在 target 之外加一段
-    // 固定余量作为预分配上界：合法窗口与改动前逐帧一致，异常大值被挡住。
+    // frame_count comes from the UI (u32): a huge value would make the three output Vecs
+    // preallocate and fill per frame (u32::MAX ~ 50 GB, allocation failure aborts the process).
+    // Reads beyond the project frame count still return defaults (the length is not cut); a legal
+    // request covers at most "whole project +- edge smoothing", so a fixed margin past the target
+    // is the preallocation bound: legal windows match the old result frame for frame.
     const PARAM_FRAMES_HEADROOM: usize = 1 << 20;
     let requested = (frame_count as usize).max(1);
     let count = requested.min(param_frame_target.saturating_add(PARAM_FRAMES_HEADROOM));
-    // 【"被截断"必须自报家门】见 `ParamFramesPayload::truncated`：前端拿到的点数少于它
-    // 要的时，无法区分"服务端截断"与"这段真的没有数据"。
+    // Truncation must announce itself (see `ParamFramesPayload::truncated`): otherwise the
+    // frontend cannot tell "server truncated" from "this span has no data".
     let truncated = count < requested;
     if truncated {
-        // 【为什么必须留痕】截断是"防御畸形 `frame_count`"的上限，正常取数不会命中。
-        // 真命中时它是"这一段参数线为什么画不全"的唯一线索 —— 没有它，前端只能看到
-        // "返回的点比要的少"，而那与"这段真的没有数据"在回包里同形。
+        // Leave a trace: truncation is the cap against malformed `frame_count` and normal reads
+        // never hit it; when it does, it is the only clue to "why this span is not fully drawn".
         crate::log_limiter::emit_limited_key(
             log::Level::Warn,
             "params.frames-truncated",
@@ -429,7 +425,7 @@ pub fn get_param_frames(
 
     let mut orig = Vec::with_capacity(count);
     let mut edit = Vec::with_capacity(count);
-    // dyn 的"未画"位图（仅 with_sentinel 时填充；其他参数恒 None）。
+    // dyn's "unset" bitmap (filled only with `with_sentinel`; None for other parameters).
     let mut edit_sentinel: Option<Vec<bool>> = None;
     let mut edited: Vec<bool> = Vec::with_capacity(count);
 
@@ -459,18 +455,16 @@ pub fn get_param_frames(
             }
         }
         "dyn" => {
-            // 动态（DYN）：`orig` = 原声电平基线（虚线），`edit` = 用户目标电平。
-            //
-            // 曲线里的 `DYN_FOLLOW_ORIG`(−1) 哨兵在**出口**解析成真实基线值：
-            // 前端永远看不到负值，绘制/平滑/量化全都按普通 0..4 曲线处理。
-            // 没有 clip 覆盖的帧没有声音 ⇒ 两条都落在 0（见
-            // `common_params::DYN_NO_CONTENT_LEVEL`）；分析未就绪时同理。
-            //
-            // 【哨兵位图】批量操作（平滑/量化/平均/拖拽提交/复制粘贴）走
-            // "读-变换-写回"，若拿不到哨兵信息就会把**未画帧**物化成显式基线值
-            // ——当下听感不变，但日后基线重分析时这些帧不再跟随（响度漂移）。
-            // `with_sentinel` 请求方据此拿到逐帧"该帧是否未画"的位图，写回时
-            // 把哨兵帧原样写回哨兵（pitch 的 0 哨兵在拖拽里已有同款约定）。
+            // DYN: `orig` = original level baseline (dashed), `edit` = the user's target level.
+            // The `DYN_FOLLOW_ORIG` (-1) sentinel in the curve is resolved to the real baseline
+            // value at the exit, so the frontend never sees negatives and draws / smooths /
+            // quantizes it like an ordinary 0..4 curve. Frames no clip covers have no sound, so
+            // both land at 0 (see `common_params::DYN_NO_CONTENT_LEVEL`); same while analysis is
+            // not ready. Sentinel bitmap: batch operations (smooth / quantize / average / drag
+            // commit / copy-paste) read-transform-write back, and without sentinel information
+            // unset frames would be materialized as explicit baseline values (loudness drifts
+            // on re-analysis). With `with_sentinel` the caller gets a per-frame "is unset" bitmap
+            // and writes sentinel frames back as the sentinel (pitch's 0 sentinel does the same).
             let orig_curve = entry.dyn_orig.as_slice();
             let user_curve = entry.extra_curves.get("dyn").map(|v| v.as_slice());
             let want_sentinel = with_sentinel.unwrap_or(false);
@@ -479,9 +473,9 @@ pub fn get_param_frames(
                 let idx = start.saturating_add(i.saturating_mul(step));
                 let baseline = crate::renderer::common_params::dyn_orig_level_at(orig_curve, idx);
                 let user = user_curve.and_then(|c| c.get(idx)).copied();
-                // 「未画」位图与目标电平解析同源（唯一判定见
-                // `common_params::dyn_frame_is_unset`）：分叉会让写回路径把未画帧
-                // 物化成显式目标电平。
+                // The "unset" bitmap shares its source with the target-level resolution (single
+                // judgment: `common_params::dyn_frame_is_unset`); diverging would make write-back
+                // materialize unset frames into explicit target levels.
                 if want_sentinel {
                     sentinels.push(crate::renderer::common_params::dyn_frame_is_unset(user));
                 }
@@ -508,8 +502,9 @@ pub fn get_param_frames(
         }
     }
 
-    // 显式编辑位图：与 value 同源判定。pitch 用 0 哨兵，dyn 用 -1 哨兵，
-    // extra 用参数默认值；绝不从 orig/edit 的数值差异反推（那会把原值物化）。
+    // Explicit edit bitmap, judged from the same source as the value: pitch uses the 0 sentinel,
+    // dyn -1, extra the parameter default; never inferred from orig/edit differences (that would
+    // materialize the original).
     edited.clear();
     for i in 0..count {
         let idx = start.saturating_add(i.saturating_mul(step));
@@ -540,8 +535,8 @@ pub fn get_param_frames(
         edited.push(is_edited);
     }
 
-    // dyn 的分析待定标志：与 pitch 共用 `analysis_pending` 字段（前端只关心
-    // "这个参数是否还在后台分析"，语义一致）。
+    // dyn's analysis-pending flag shares the `analysis_pending` field with pitch (the frontend
+    // only cares whether the parameter is still being analyzed in the background).
     let analysis_pending = analysis_pending.or(dyn_analysis_pending);
 
     crate::models::ParamFramesPayload {
@@ -560,20 +555,19 @@ pub fn get_param_frames(
         geometry_signature: Some(geometry_signature.clone()),
         reference_kind: resolve_param_reference_kind(&param),
         analysis_pending,
-        // 【三态在读边界推导】见 `crate::editor::pitch_ledger`：它只由
-        // (曲线, 内容键, 布局键, 当前布局) 决定，不存在"忘了维护"的字段。
-        // `geometry_signature` 就是当前布局键 —— 与 `baseline_for` 比较的是同一个值。
+        // The tri-state is derived at the read boundary (see `crate::editor::pitch_ledger`) from
+        // (curve, content key, layout key, current layout); `geometry_signature` is the current
+        // layout key, the same value `baseline_for` compares.
         orig_state: (param == "pitch")
             .then(|| crate::editor::pitch_ledger::state_of(&entry, &geometry_signature).into()),
         analysis_progress: None,
         pitch_edit_user_modified,
         pitch_edit_backend_available,
         edit_sentinel,
-        // 溯源键：dyn 之外恒 None（别的参数的 orig 不是几何推导出来的）。
-        // 用 `dyn_orig_source_key`（每次组装都写）而不是 `dyn_orig_key`（只在全量
-        // 命中时写）—— 后者在部分命中时为空，而那份基线的几何同样是可回答的。
-        // `entry` 是 dyn 分支里 maybe_schedule_dyn_orig 之后重新克隆的副本，
-        // 因此这里的 key 与上面读出的 `dyn_orig` 是同一次组装的产物。
+        // Provenance key: None except for dyn (other parameters' orig is not geometry-derived).
+        // Uses `dyn_orig_source_key` (written on every assembly) rather than `dyn_orig_key`
+        // (written only on a full hit); `entry` is the re-cloned copy after
+        // maybe_schedule_dyn_orig, so this key matches the `dyn_orig` read above.
         dyn_orig_key: if param == "dyn" {
             entry.dyn_orig_source_key.clone()
         } else {
@@ -582,20 +576,16 @@ pub fn get_param_frames(
         truncated,
     }
 }
-/// 供插件权威路径复用的 PFB2 编码入口。
+/// PFB2 encoding entry reused by the plugin authority path.
 pub fn encode_pfb2(orig: &[f32], edit: &[f32], edited: &[bool]) -> String {
     encode_param_frames_binary(orig, edit, edited)
 }
 
-/// 将 orig/edit 两组 f32 曲线编码为 Base64 二进制。
-///
-/// 协议：`[Header 16B: "PFB2"+count+flags+reserved][orig][edit][edited u8]`，小端序。
-///   - Header: magic `"PFB1"`（4B）+ count（u32 LE，两组长度相同）
-///
-/// 注意布局是**平面**（先整个 orig、再整个 edit），而不是 orig/edit 交错。
-/// 平面布局下前端可以用 `new Float32Array(buffer, offset, count)` 直接建零拷贝
-/// 视图，无需逐元素反交错。与前端 `paramFramesBinaryCodec.ts` 配套，
-/// 改动任一侧必须同步另一侧。
+/// Encodes the orig/edit f32 curves as Base64 binary, little-endian:
+/// `[Header 16B: "PFB2"+count+flags+reserved][orig][edit][edited u8]`. The layout is planar
+/// (all of orig, then all of edit), so the frontend can build zero-copy
+/// `new Float32Array(buffer, offset, count)` views. It pairs with the frontend
+/// `paramFramesBinaryCodec.ts`: change one side only together with the other.
 pub fn encode_param_frames_binary(orig: &[f32], edit: &[f32], edited: &[bool]) -> String {
     use base64::Engine as _;
 
@@ -623,7 +613,7 @@ pub fn encode_param_frames_binary(orig: &[f32], edit: &[f32], edited: &[bool]) -
     base64::engine::general_purpose::STANDARD.encode(bytes)
 }
 
-/// 写入参数帧（旧 App 入口；等价的显式位图入口见下）。
+/// Writes parameter frames (legacy app entry; the explicit-bitmap entry is below).
 pub fn set_param_frames(
     state: &impl ParamHost,
     track_id: String,
@@ -643,7 +633,8 @@ pub fn set_param_frames(
     )
 }
 
-/// 写入参数帧：`present` 是显式编辑位图；插件权威路径只认它，不做整条数组差分。
+/// Writes parameter frames: `present` is the explicit edit bitmap; the plugin authority path
+/// honors only it and never diffs whole arrays.
 pub fn set_param_frames_with_present(
     state: &impl ParamHost,
     track_id: String,
@@ -678,7 +669,7 @@ pub fn set_param_frames_with_present(
     )
 }
 
-/// 旧 App 的数组写入主体；插件权威路径在进入这里之前已返回。
+/// Array-write body of the legacy app; the plugin authority path has already returned before it.
 fn set_param_frames_legacy_body(
     state: &impl ParamHost,
     track_id: String,
@@ -729,7 +720,7 @@ fn set_param_frames_legacy_body(
         "pitch" => &mut entry.pitch_edit,
         "tension" => &mut entry.tension_edit,
         _ => {
-            // 不变式：上方 ensure 已保证 extra_curves[&param] 存在。
+            // Invariant: the ensure above guarantees extra_curves[&param] exists.
             entry
                 .extra_curves
                 .get_mut(&param)
@@ -760,8 +751,9 @@ fn set_param_frames_legacy_body(
 
         let present_frame = present.is_none_or(|mask| mask.get(i).copied().unwrap_or(false));
         let mut v = if !present_frame {
-            // present=false 是“这一帧没有用户目标”：pitch/tension 回 0，
-            // dyn / extra 回到各自默认哨兵。绝不能把旧值或基线物化进来。
+            // present=false means "no user target on this frame": pitch/tension return to 0,
+            // dyn / extra return to their default sentinels. Never materialize old values or
+            // baseline.
             if is_extra_curve {
                 if param == "dyn" {
                     crate::renderer::common_params::DYN_FOLLOW_ORIG
@@ -815,8 +807,8 @@ fn set_param_frames_legacy_body(
                 v = vv;
             }
             "volume" | "hifigan_volume" => {
-                // 音量：乘性增益，钳到描述符值域 0..2（±6 dB）。负值对音量无意义，
-                // 一并钳到 0（全静音）。
+                // Volume: multiplicative gain clamped to the descriptor range 0..2 (+-6 dB);
+                // negative values are meaningless and clamp to 0 (full mute).
                 let vv = v.clamp(0.0, 2.0);
                 if vv != v {
                     clamped += 1;
@@ -824,15 +816,13 @@ fn set_param_frames_legacy_body(
                 v = vv;
             }
             "dyn" => {
-                // 动态：正值是目标电平（0..1 倍率，见 common_params::DYN_PARAM
-                // 的值域说明）；负值统一收敛到「沿用原声」哨兵 —— **不允许**前端
-                // 把哨兵写成 −0.7 之类的中间值，只要符号为负就是同一个语义，
-                // 值本身无意义。
-                //
-                // 上界必须与描述符值域**逐字一致**（0..1）：写路径曾独立钳到 2.0，
-                // 于是前端能画出 1.0 以上的目标，而描述符、互转、轴刻度全都按
-                // 0..1 处理 —— 同一份曲线在不同路径下含义不同。边界只有描述符
-                // 一个真源，这里从它读。
+                // Dyn: a positive value is the target level (0..1 ratio, see the range notes of
+                // common_params::DYN_PARAM); any negative value converges to the "follow
+                // original" sentinel (the frontend must not write intermediate values like -0.7).
+                // The upper bound must match the descriptor range (0..1) exactly: the write path
+                // once clamped to 2.0 on its own, so the frontend could draw targets above 1.0
+                // while descriptor, conversion and axis all use 0..1. The descriptor is the only
+                // source of the bound; read it from there.
                 let vv = if v < 0.0 {
                     crate::renderer::common_params::DYN_FOLLOW_ORIG
                 } else {
@@ -869,11 +859,12 @@ fn set_param_frames_legacy_body(
         entry.pitch_edit_user_modified = entry.pitch_edit.iter().any(|value| *value > 0.0);
     }
 
-    // checkpoint只决定undo；分块尾段/异步平滑也须在timeline锁内重新标脏。
+    // checkpoint only decides undo; chunk tails / async smoothing must re-mark dirty inside the
+    // lock.
     state.mark_dirty();
 
-    // 写入动态后基线的组装前提可能刚成立（例如用户第一次画了 dyn），
-    // 主动触发一次组装/调度，让用户画完就能听到正确的（而非 1.0 占位）结果。
+    // Writing dyn may have just satisfied the baseline's assembly precondition (first dyn line):
+    // trigger assembly/scheduling so the user hears the right result, not the 1.0 placeholder.
     let dyn_touched = param == "dyn";
     let root_for_dyn = root.clone();
 
@@ -890,12 +881,11 @@ fn set_param_frames_legacy_body(
     // Ensure realtime playback reflects edits immediately.
     state.publish_timeline(tl.clone());
 
-    // ★ 必须先释放上面的 timeline 锁，再调用下面这条会**再次加锁**的路径。
-    //
-    // `std::sync::Mutex` 不可重入：`entry` 借自 `tl`，因此本函数直到 return
-    // 都持有守卫；而 `maybe_schedule_dyn_orig` 内部会 `state.timeline().lock()`。
-    // 在持锁状态下调用它 = 同线程二次加锁 = 永久挂死（用户观感即"画完动态线
-    // 就崩溃"）。这也是为什么必须在锁外调用，而不是把 root 传进去。
+    // Release the timeline lock above before calling the path below, which locks AGAIN.
+    // `std::sync::Mutex` is not reentrant: `entry` borrows from `tl`, so the guard lives until
+    // return, and `maybe_schedule_dyn_orig` takes `state.timeline().lock()` internally. Calling it
+    // while holding the guard would self-deadlock (the user sees "crash after drawing a dyn line").
+    // That is why it is called outside the lock rather than passing root in.
     drop(tl);
 
     if dyn_touched {
@@ -909,7 +899,8 @@ fn set_param_frames_legacy_body(
     serde_json::json!({"ok": true})
 }
 
-/// 恢复参数到原始或默认值：非checkpoint尾段也与提交清dirty保持锁内全序。
+/// Restores parameters to original or default values; a non-checkpoint tail also keeps the
+/// in-lock ordering with the commit that clears dirty.
 pub fn restore_param_frames(
     state: &impl ParamHost,
     track_id: String,
@@ -953,8 +944,8 @@ pub fn restore_param_frames(
 
     match param.as_str() {
         "pitch" => {
-            // 【没有原始值就没有"初始化"】`pitch_orig` 缺席时写 0 会把整条线清零
-            // （用户看到的正是"点一下初始化，参数线掉到底"）。保留当前值，等基线到达。
+            // Without an original value there is nothing to initialize to: writing 0 would zero
+            // the whole line. Keep the current value until the baseline arrives.
             if entry.pitch_orig.is_empty() {
                 return serde_json::json!({"ok": true, "pending": true});
             }
@@ -963,8 +954,8 @@ pub fn restore_param_frames(
                 if idx >= entry.pitch_edit.len() {
                     break;
                 }
-                // “初始化” = 放弃显式目标，回到 0 哨兵；读取侧自动回退到
-                // pitch_orig，而不是把基线值写进用户编辑层。
+                // "Initialize" = drop the explicit target, back to the 0 sentinel; readers fall
+                // back to pitch_orig instead of writing baseline values into the edit layer.
                 entry.pitch_edit[idx] = 0.0;
             }
             entry.pitch_edit_user_modified = entry.pitch_edit.iter().any(|value| *value > 0.0);
@@ -980,8 +971,8 @@ pub fn restore_param_frames(
             }
         }
         "dyn" => {
-            // 「初始化」对动态 = 回到原声（写哨兵），而不是写描述符默认值 1.0。
-            // 后者是把整段压平到参考电平，一个用户点"初始化"绝不想看到的响度巨变。
+            // "Initialize" for dyn = back to the original (write the sentinel), not the descriptor
+            // default 1.0, which would flatten to the reference level (a big loudness jump).
             let follow = crate::renderer::common_params::DYN_FOLLOW_ORIG;
             if let Some(curve) = entry.extra_curves.get_mut("dyn") {
                 for i in 0..count {
@@ -1020,58 +1011,31 @@ pub fn restore_param_frames(
     // Ensure realtime playback reflects edits immediately.
     state.publish_timeline(tl.clone());
 
-    // 非checkpoint恢复可能晚于ARA成功响应，不能沿用已清除的dirty。
+    // A non-checkpoint restore may land after the ARA success response; do not reuse a cleared
+    // dirty.
     state.mark_dirty();
     serde_json::json!({"ok": true})
 }
 
-// ===================== 音量 ↔ 动态 互转（混音级参数） =====================
+// ===================== volume <-> dyn conversion (mix-level parameters) =====================
 
-/// 互转方向（命令入参）。
+/// Conversion direction (command input).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum MixConversionDirection {
-    /// 音量 → 动态。
+    /// Volume to dyn.
     VolumeToDyn,
-    /// 动态 → 音量。
+    /// Dyn to volume.
     DynToVolume,
 }
 
-/// 一帧的互转换算（**纯函数**，正确性的唯一落点，供单测直接验证）。
+/// Converts one frame between volume and dyn (pure; the single place correctness lives, tested
+/// directly). The conversion compensates for the baseline so the effective gain is unchanged;
+/// derivation, silence-floor rule and clamp asymmetry are in the design notes.
 ///
-/// ## 为什么要基线补偿（等效性推导）
-///
-/// 渲染的最终增益是 `out = in × volume(t) × dyn_gain(t) × …`，其中
-/// `dyn_gain = 目标电平 / 原声基线`。所以：
-///
-/// - **volume → dyn**：要满足 `1.0 × (target/orig) = v`，必须写
-///   `target = v × orig`。直接搬 `target = v` 会得到 `v/orig` —— 不等效。
-/// - **dyn → volume**：要满足 `vol = target/orig`（哨兵帧 target=orig → vol=1.0，
-///   自动正确）。直接搬 `vol = target` 同样不等效，且会把"未画"的哨兵帧
-///   物化成显式基线值，凭空改变那些帧的响度。
-///
-/// ## 无内容帧的约定
-///
-/// `orig < DYN_SILENCE_FLOOR`（−60 dBFS）时后端增益恒 1（绝不放大无内容帧），
-/// 因此反向换算写 `vol = 1.0`（保持"不改变"），而不是一个巨大的 `target/orig` 商。
-/// 注意门限远低于常见内容电平 —— 真实素材的安静段（−34…−55 dBFS）照样能互转，
-/// 不会被误判成"保护帧"。
-/// 换算结果超出目标参数值域时按各自值域钳制 —— 钳制帧的等效性破缺是
-/// 已知的、被接受的（只发生在极端值组合下）。两个方向的不对称由此而来：
-/// - dyn 值域 0..1（`> 1` 会削顶，无意义），故 **volume → dyn** 时任何
-///   `v × orig > 1`（= 目标超过 0 dBFS）都被钳到 1.0，响度回落。这类帧
-///   本质上应由音量参数承载。
-/// - 音量值域 0..2（±6 dB），故 **dyn → volume** 时把安静段提升 +6 dB 以上
-///   的帧（增益 > ×2）会被钳到 2.0。
-///
-/// # 参数
-/// - `direction` 互转方向。
-/// - `volume_value` 该帧 volume 曲线的原始值；`None` = 该帧无数据（曲线不存在或更短）。
-/// - `dyn_raw` 该帧 dyn 曲线的原始值（**未解析哨兵**）；`None` = 无数据。
-/// - `baseline` 该帧的原声基线（`dyn_orig`，调用方保证 > 0 且有限）。
-///
-/// # 返回
-/// `(new_volume, new_dyn)` —— 两个字段都恒有值（选区内的每一帧都要么换算、
-/// 要么归位到"无变化"），由调用方原样写回。
+/// Parameters: `direction`; `volume_value` raw volume value (`None` = no data); `dyn_raw` raw dyn
+/// value with the sentinel unresolved (`None` = no data); `baseline` the frame's original level
+/// (`dyn_orig`, caller guarantees finite and > 0). Returns `(new_volume, new_dyn)`, both always
+/// set (every selected frame is converted or reset to "no change"); the caller writes them as is.
 fn convert_mix_frame_value(
     direction: MixConversionDirection,
     volume_value: Option<f32>,
@@ -1079,17 +1043,18 @@ fn convert_mix_frame_value(
     baseline: f32,
 ) -> (f32, f32) {
     let sentinel = crate::renderer::common_params::DYN_FOLLOW_ORIG;
-    // 目标侧值域从描述符读（唯一真源，见 common_params::DYN_VALUE_MAX）。
+    // Target-side ranges come from the descriptor (single source, see
+    // common_params::DYN_VALUE_MAX).
     let dyn_max = crate::renderer::common_params::DYN_VALUE_MAX;
-    let vol_max = 2.0_f32; // 与 volume 描述符值域一致（0..2，±6 dB）
+    let vol_max = 2.0_f32; // matches the volume descriptor range (0..2, +-6 dB)
     match direction {
         MixConversionDirection::VolumeToDyn => {
-            // 音量归位 1.0；动态接管（有数据的帧换算，无数据的帧表达"沿用原声"）。
-            // 反解目标电平：使 `compute_dyn_gain(new_dyn, baseline) == v`。
-            // 下限之上即 `v × 基线`（精确）；下限之下增益公式含"无内容淡出"，
-            // 严格反解会要求超过值域的目标值，因此这里仍按 `v × 基线` 近似 ——
-            // 该情形下转换后该帧会更**轻**（无内容是静音，方向安全），
-            // 与 `volume_to_dyn_is_effect_equivalent` 用例声明的边界一致。
+            // Volume resets to 1.0; dyn takes over (frames with data convert, frames without
+            // express "follow original"). Inverse of `compute_dyn_gain(new_dyn, baseline) == v`:
+            // above the floor it is exactly `v x baseline`; below it the gain formula's "no
+            // content fade" would need an out-of-range target, so the approximation is kept and
+            // the frame ends up quieter (safe direction; matches
+            // `volume_to_dyn_is_effect_equivalent`).
             let new_dyn = match volume_value {
                 Some(v) if v.is_finite() && baseline > 0.0 => (v * baseline).clamp(0.0, dyn_max),
                 _ => sentinel,
@@ -1097,17 +1062,15 @@ fn convert_mix_frame_value(
             (1.0, new_dyn)
         }
         MixConversionDirection::DynToVolume => {
-            // 动态归位哨兵（沿用原声）；音量接管。
+            // Dyn returns to the sentinel (follow original); volume takes over.
             let new_volume = match dyn_raw {
-                // 用户画过的帧：换算成等效音量 —— **直接取该帧的动态增益**（唯一真源
-                // 是 `compute_dyn_gain`）。此处曾自己重算 `t / max(基线, 下限)`，
-                // 一旦增益公式里加入别的因素（如"无内容淡出"）就会与音频分叉，
-                // 违背"互转前后增益逐帧一致"的承诺。
+                // Frames the user drew: take the frame's dynamic gain directly from
+                // `compute_dyn_gain` (single source of truth) so gains stay equal frame by frame.
                 Some(t) if t.is_finite() && t >= 0.0 => {
                     crate::renderer::common_params::compute_dyn_gain(t, baseline)
                         .clamp(0.0, vol_max)
                 }
-                // 哨兵 / 无数据帧：原本就是"不改变" → 音量 1.0。
+                // Sentinel / no-data frame: already "no change", so volume 1.0.
                 _ => 1.0,
             };
             (new_volume, sentinel)
@@ -1115,20 +1078,12 @@ fn convert_mix_frame_value(
     }
 }
 
-/// 一段选区的互转换算（纯函数）。
-///
-/// 逐帧取 `(volume, dyn_raw, baseline)` 并套用 [`convert_mix_frame_value`]；
-/// 基线越界 / 无效（`dyn_orig` 缺该帧、非有限、≤ 0）的帧**不产出写入值**
-/// （`None`）并计入 `skipped`。正常情况下基线长度 = 工程帧数、选区不会越出
-/// 工程末端，skipped 恒为 0；该分支只是不让异常数据错位写盘。
-///
-/// 为什么跳帧是"不写"而不是"写中性值"：写 `volume=1.0` 并非无变化 ——
-/// `DynToVolume` 会把用户已有的音量冲掉，`VolumeToDyn` 会把用户音量归位 1.0。
-/// "互转只作用于有效帧"要求跳帧保持原样，由调用方把 `None` 帧从写段里剔除。
-///
-/// # 返回
-/// `(volume_values, dyn_values, skipped)`：前两者长度恒等于 `count`，与选区
-/// 逐帧对齐；被跳过的帧为 `None`，调用方不得写入该帧。
+/// Conversion of one selection range (pure): applies [`convert_mix_frame_value`] per frame with
+/// `(volume, dyn_raw, baseline)`. Frames with an out-of-range / invalid baseline (missing
+/// `dyn_orig`, non-finite, <= 0) yield `None` and count into `skipped`; normally skipped is 0.
+/// Skipping means "do not write", not "write a neutral value" (writing `volume=1.0` would
+/// overwrite the user's volume). Returns `(volume_values, dyn_values, skipped)`, the first two of
+/// length `count`, frame-aligned with the selection; the caller must not write `None` frames.
 fn compute_mix_conversion_range(
     direction: MixConversionDirection,
     volume_curve: Option<&[f32]>,
@@ -1164,24 +1119,12 @@ fn compute_mix_conversion_range(
     (volume_out, dyn_out, skipped)
 }
 
-/// 音量 ↔ 动态 曲线互转命令（后端单事务）。
-///
-/// ## 为什么互转必须在后端做（前端纯搬迁方案已被证伪）
-///
-/// 1. **等效性需要基线**：`dyn_target = volume × orig` / `volume = dyn_target/orig`
-///    都要逐帧的权威基线（`TrackParamsState.dyn_orig`，全分辨率），前端拿不到
-///    （`get_param_frames` 的 edit 出口已解析哨兵，`orig` 只随窗口下发）。
-/// 2. **曲线存在性只有后端知道**：volume 曲线哪些帧"有数据"取决于
-///    `extra_curves` 的存在与长度，前端无从判断（会把无数据帧物化成显式值）。
-/// 3. **原子性**：此前前端分两次 `set_param_frames`（先写目标、再归位源），
-///    两次 `update_timeline` 之间存在"dyn 已生效而 volume 未归位"的快照窗口，
-///    播放中表现为瞬时响度突跳。本命令单次加锁、单个撤销点、单次快照提交。
-///
-/// ## 基线未就绪
-///
-/// 互转前必须保证 `dyn_orig` 已按当前时间线组装完成（key 命中）。未命中时返回
-/// `{ok:false, reason:"analysis_pending"}` 并顺带触发后台分析；前端在
-/// `dyn_orig_updated` 后重试。绝不能按占位基线（1.0）换算 —— 那会把错误永久写进曲线。
+/// Volume <-> dyn curve conversion command (one backend transaction). It must run in the backend
+/// because equivalence needs the per-frame baseline, only the backend knows which frames have
+/// volume data, and the conversion must be atomic (single lock, single undo point, single
+/// snapshot commit; see the design notes). If `dyn_orig` is not ready it returns
+/// `{ok:false, reason:"analysis_pending"}` and triggers background analysis; the frontend retries
+/// after `dyn_orig_updated`. It never converts against the placeholder baseline (1.0).
 pub fn convert_mix_param(
     state: &impl ParamHost,
     track_id: String,
@@ -1205,7 +1148,7 @@ pub fn convert_mix_param(
         }
     };
 
-    // 基线必须就绪（key 命中）。未命中则触发组装/调度后明确拒绝。
+    // The baseline must be ready (key hit); otherwise schedule assembly and reject explicitly.
     let analysis_pending = crate::pitch_analysis::maybe_schedule_dyn_orig(
         state.timeline(),
         &root,
@@ -1216,22 +1159,21 @@ pub fn convert_mix_param(
     }
 
     let mut tl = state.timeline().lock_or_recover();
-    // 先校验、后 checkpoint：`params_missing` 的失败路径不留"空 undo 步"
-    // （与 `set_clip_take_channel_mode` 的同口径约定一致）。
+    // Validate before checkpoint: the `params_missing` failure path leaves no empty undo step
+    // (same convention as `set_clip_take_channel_mode`).
     if !tl.params_by_root_track.contains_key(&root) {
         return serde_json::json!({"ok": false, "reason": "params_missing"});
     }
-    // 整批一个撤销点：Ctrl+Z 一次回退全部选区的换算与归位。
+    // One undo point for the whole batch: a single Ctrl+Z reverts conversion and reset together.
     state.checkpoint_timeline(&tl, crate::state::HistoryOp::ParamCurve);
 
-    // 写回的 `resize` 以 start+count 为目标：u32 入参异常大值会按它分配，
-    // 按工程帧数收口（合法选区不会越出工程末端）。
+    // `resize` targets start+count: bound a huge u32 input by the project frame count.
     let param_frame_target = tl.target_param_frames(tl.frame_period_ms());
     let Some(entry) = tl.params_by_root_track.get_mut(&root) else {
         return serde_json::json!({"ok": false, "reason": "params_missing"});
     };
 
-    // volume 曲线：新键优先，旧 `hifigan_volume` 兜底读取（只读，不写旧键）。
+    // volume curve: new key first, the old `hifigan_volume` is read-only legacy (never written).
     let volume_snapshot: Vec<f32> = entry
         .extra_curves
         .get("volume")
@@ -1252,8 +1194,8 @@ pub fn convert_mix_param(
 
     for range in &ranges {
         let start = range.start_frame as usize;
-        // 选区段合法时不会越出工程末端；越界 / 异常大值按工程帧数截断 ——
-        // 否则写回的 `resize(start+count)` 与逐帧循环都按 u32 量级展开。
+        // A valid selection stays inside the project; out-of-range / huge values truncate to the
+        // project frame count so `resize(start+count)` and the loop do not expand to u32 scale.
         let count = (range.frame_count as usize)
             .max(1)
             .min(param_frame_target.saturating_sub(start));
@@ -1274,17 +1216,17 @@ pub fn convert_mix_param(
             count,
         );
         skipped_frames += skipped;
-        // 选区段升序到达：相邻/重叠段合并（后到覆盖先到，与前端多段写入的
-        // 确定性一致）；互不相交的段保持独立 —— **缝隙帧不写**（互转只作用于
-        // 选区，缝隙里的曲线原样保留）。段内基线缺失的帧同样不写（None 被
-        // 切成子段，见 `merge_write_segment_skipping_gaps`）。
+        // Selection segments arrive ascending: adjacent/overlapping ones merge (later wins, as with
+        // the frontend's multi-segment writes); disjoint ones stay separate, so gap frames are not
+        // written. Frames with a missing baseline are skipped too (see
+        // `merge_write_segment_skipping_gaps`).
         merge_write_segment_skipping_gaps(&mut volume_writes, start, &volume_values);
         merge_write_segment_skipping_gaps(&mut dyn_writes, start, &dyn_values);
         converted_frames += count - skipped;
     }
 
-    // 写回：曲线不够长时用**该参数的"无变化"值**扩尾（volume=1.0、dyn=哨兵），
-    // 避免凭空填入"压平到参考电平"之类的真实动作。
+    // Write back: extend a short curve with that parameter's "no change" value (volume=1.0,
+    // dyn=sentinel), never inventing a real action such as "flatten to reference level".
     for (start, values) in &volume_writes {
         let volume_curve = entry.extra_curves.entry("volume".to_string()).or_default();
         let needed = start + values.len();
@@ -1310,11 +1252,12 @@ pub fn convert_mix_param(
     }
 
     let root_for_dyn = root.clone();
-    // Ensure realtime playback reflects the conversion immediately（单次快照提交）。
+    // Ensure realtime playback reflects the conversion immediately (single snapshot commit).
     state.publish_timeline(tl.clone());
     drop(tl);
-    // dyn 曲线可能刚获得第一个非哨兵值（volume→dyn 方向），与 set_param_frames
-    // 的既有约定一致：锁外补一次组装/调度（基线已就绪时它是 no-op）。
+    // The dyn curve may just have got its first non-sentinel value (volume -> dyn); as in
+    // set_param_frames, assemble/schedule once outside the lock (a no-op when the baseline is
+    // ready).
     let _ = crate::pitch_analysis::maybe_schedule_dyn_orig(
         state.timeline(),
         &root_for_dyn,
@@ -1328,12 +1271,10 @@ pub fn convert_mix_param(
     })
 }
 
-/// 把一段写入并入写窗口列表：与最后一段**相接**（start == 旧段终点）则拼接，
-/// 否则另起新段。段列表按写入顺序逐段应用到曲线 —— 同一帧被多段覆盖时
-/// "后者胜"，行为确定。
-///
-/// 调用方保证 `start` 按升序到达（选区段升序）。选区段本就互不相交，因此
-/// 现实路径只有"相接拼接"与"新段"两种；重叠输入不发生，无需在此处理。
+/// Merges one write into the write-window list: a segment adjacent to the last one
+/// (start == old end) is concatenated, otherwise a new segment starts. Segments apply to the
+/// curve in write order, so later wins on overlap. The caller guarantees ascending `start`;
+/// selection segments are disjoint, so overlapping input does not occur.
 fn merge_write_segment(writes: &mut Vec<(usize, Vec<f32>)>, start: usize, values: &[f32]) {
     if values.is_empty() {
         return;
@@ -1352,11 +1293,10 @@ fn merge_write_segment(writes: &mut Vec<(usize, Vec<f32>)>, start: usize, values
     writes.push((start, values.to_vec()));
 }
 
-/// 把带"跳帧洞"的换算输出拆成连续子段写入：`None` 帧（基线缺失）**不写**、
-/// 该帧曲线保持原值，连续的 `Some` 帧合成为一段交给 [`merge_write_segment`]。
-///
-/// 子段仍按升序到达（选区段升序，洞只会把段切得更碎），满足
-/// `merge_write_segment` 的调用契约。
+/// Splits conversion output with skipped-frame holes into contiguous sub-segments: `None` frames
+/// (missing baseline) are not written and keep their value; contiguous `Some` frames become one
+/// segment for [`merge_write_segment`]. Sub-segments still arrive in ascending order, as its
+/// call contract requires.
 fn merge_write_segment_skipping_gaps(
     writes: &mut Vec<(usize, Vec<f32>)>,
     start: usize,
@@ -1381,7 +1321,7 @@ fn merge_write_segment_skipping_gaps(
     }
 }
 
-/// 读取轨道静态参数，缺值仍使用现有renderer描述符默认值。
+/// Reads track static parameters; missing values use the existing renderer descriptor defaults.
 pub fn get_static_param(
     state: &impl ParamHost,
     track_id: String,
@@ -1422,7 +1362,7 @@ pub fn get_static_param(
     }
 }
 
-/// 写入轨道静态参数：合并undo不会取消本次成功写入的dirty记账。
+/// Writes track static parameters; merged undo does not cancel the dirty accounting of this write.
 pub fn set_static_param(
     state: &impl ParamHost,
     track_id: String,
@@ -1452,15 +1392,11 @@ pub fn set_static_param(
     serde_json::json!({"ok": true})
 }
 
-/// "锁定参数线"：剪辑拉伸后把旧范围内的参数曲线时域映射到新范围。
-///
-/// 后端一次性完成 pitch（用户编辑过时）/ tension / 所有已存在的自动化曲线
-/// （无论参数是否在 UI 激活）的批量映射，取代旧前端逐参数 get/set/restore
-/// 的多请求流程（旧流程只覆盖 pitch+tension，遗漏其余全部参数曲线）。
-///
-/// 默认不产生独立撤销检查点：曲线映射与剪辑几何变更合并为同一撤销步
-/// （与旧前端 set/restore(checkpoint=false) 的流程保持一致）。
-/// 独立checkpoint开关不影响成功映射后的dirty记账。
+/// "Lock parameter line": after a clip stretch, maps the parameter curves of the old range onto
+/// the new range in one backend pass (pitch when user-edited, tension, and every existing
+/// automation curve regardless of UI activation). By default it creates no separate undo
+/// checkpoint: the curve mapping merges with the clip geometry change into one undo step; the
+/// standalone checkpoint switch does not affect dirty accounting after a successful mapping.
 pub fn stretch_track_linked_params(
     state: &impl ParamHost,
     track_id: String,

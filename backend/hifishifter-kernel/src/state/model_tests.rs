@@ -1,4 +1,4 @@
-//! `state/model.rs` 及其各域 `impl` 块的行为测试（自 `model.rs` 内联模块机械外移）。
+//! Behavior tests for `state/model.rs` and the per-domain `impl` blocks (moved out of `model.rs`).
 
 use super::*;
 mod clip_edit_tests;
@@ -9,11 +9,8 @@ mod takes_reverse_tests;
 mod tracks_tests;
 mod window_tests;
 
-/// 拖放导入的显示名必须是**原始文件名**，而不是磁盘上的 \`import_<uuid>\`。
-///
-/// 【为什么这条是用户可见的正确性】拖进来的音频块此前一律叫 \`import_a1b2c3d4\`
-/// —— 用户在时间线上完全认不出哪个是哪个，而磁盘名恰恰是为了避免同名覆盖才
-/// 变成 UUID 的。两者必须分开表达。
+/// A drag-drop import's display name must be the **original file name**, not the on-disk
+/// `import_<uuid>` (the disk name is a UUID only to avoid collisions; keep them separate).
 #[test]
 fn import_audio_item_uses_the_display_name_for_the_clip() {
     let dir = std::env::temp_dir().join(format!("hfs-display-name-{}", std::process::id()));
@@ -33,7 +30,7 @@ fn import_audio_item_uses_the_display_name_for_the_clip() {
     );
     assert_eq!(timeline.clips[0].name, "01 Take.wav");
 
-    // 不传显示名时退回磁盘文件名（按路径导入走这条路）。
+    // Without a display name it falls back to the disk file name (path imports take this road).
     timeline.import_audio_item(
         &path.to_string_lossy(),
         Some(track),
@@ -46,20 +43,15 @@ fn import_audio_item_uses_the_display_name_for_the_clip() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// 串行化触及进程级“同步编辑所有 Take”开关的测试：该设置是全局原子，
-/// 无 per-test 作用域，并行测试会互相踩踏（一个测试把开关改回 true 时，
-/// 另一个正在断言“关闭同步”行为的测试就会读到错误的值）。
+/// Serializes tests touching the process-wide "sync edit all takes" switch: it is a global
+/// atomic without per-test scope, so parallel tests would trample each other.
 pub(super) static SYNC_EDITS_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-/// **内核不得把"用户数据"标记的音高曲线当陈旧分析结果清掉，也不得在读路径上改状态。**
-///
-/// 【契约（I7）】缓存键的失效只发生在**写者**身上
-/// （`invalidate_pitch_caches_for_projection_change`），而 `ensure_params_for_root` 是
-/// **读路径**（GUI 每次取参数都会调）—— 它只补长度、只迁移旧键，不比较、不清键。
-/// 这条测试同时钉住两件事：
-/// 1. 用户曲线（`pitch_edit` / `pitch_orig`）在任何路径下都不得被清空；
-/// 2. "键变了"这件事由写者清、由读者留 —— 反过来的话，一次投影不一致会被读放大成
-///    每秒数次的整轨重组装（现场 389 条 INVALIDATE / 86 s）。
+/// **The kernel must not clear user-data pitch curves as stale analysis, nor mutate state on
+/// the read path.** Contract (I7): cache-key invalidation happens only on **writers**
+/// (`invalidate_pitch_caches_for_projection_change`); `ensure_params_for_root` is the **read
+/// path** (called on every GUI param fetch), which only pads lengths and migrates old keys.
+/// Pinned: user curves are never cleared, and the writer (not the reader) clears keys.
 #[test]
 fn a_stale_key_survives_a_read_and_the_writer_clears_it() {
     let mut timeline = TimelineState::default();
@@ -87,14 +79,14 @@ fn a_stale_key_survives_a_read_and_the_writer_clears_it() {
         "原线不得被清空（它仍是我们手上最可信的一份）：{:?}",
         &entry.pitch_orig[..entry.pitch_orig.len().min(8)]
     );
-    // 【读路径无副作用】键仍是那个旧值：`ensure_params_for_root` 不再比较键。
+    // The read path has no side effects: the key is still the old value.
     assert_eq!(
         entry.pitch_orig_key.as_deref(),
         Some("stale-key"),
         "读路径不得改键 —— 失效归写者"
     );
 
-    // 【写者清它】投影算出来的键与记着的那个不符 ⇒ 作废（重分析才会发生）。
+    // The writer clears it: the projection's key mismatches the remembered one => invalidate.
     assert_eq!(timeline.invalidate_pitch_caches_for_projection_change(), 1);
     let entry = &timeline.params_by_root_track["root"];
     assert!(
@@ -106,8 +98,8 @@ fn a_stale_key_survives_a_read_and_the_writer_clears_it() {
         "失效 ≠ 用户数据消失"
     );
 }
-/// 算法 id 是前后端与工程文件共用的规范字符串：必须与 serde 的 wire 形式
-/// 逐字一致，且能往返解析。
+/// Algorithm ids are canonical strings shared by frontend, backend and project files: they must
+/// equal the serde wire form exactly and round-trip.
 #[test]
 fn pitch_algo_id_round_trips_and_accepts_historical_aliases() {
     for algo in [
@@ -125,7 +117,6 @@ fn pitch_algo_id_round_trips_and_accepts_historical_aliases() {
         );
     }
 
-    // 历史别名（旧工程与前端都出现过）。
     assert_eq!(
         PitchAnalysisAlgo::from_id("nsf_hifigan"),
         PitchAnalysisAlgo::NsfHifiganOnnx
@@ -135,20 +126,15 @@ fn pitch_algo_id_round_trips_and_accepts_historical_aliases() {
         PitchAnalysisAlgo::VocalShifterVslib
     );
 
-    // 不认识的字符串归入 `Unknown` 而**不是**直接给默认值：先把"不认识"
-    // 记下来，回退口径由 `effective` 一处决定。
     assert_eq!(
         PitchAnalysisAlgo::from_id("world_onnx_2027"),
         PitchAnalysisAlgo::Unknown
     );
 }
 
-/// 工程里存着一个本构建不认识的算法名时，必须按**工程默认算法**执行，
-/// 而不是 WORLD。
-///
-/// 回归对象：`SynthPipelineKind::from_track_algo` 曾用 `_ => WorldVocoder`
-/// 兜底，于是未知算法被静默渲染成 WORLD 声码器，而前端下拉按同一规则
-/// 显示的是 nsf-hifigan —— 界面与声音对不上。
+/// An algorithm name unknown to this build must run as the **project default**, not WORLD.
+/// Regression: `SynthPipelineKind::from_track_algo` once used `_ => WorldVocoder`, so unknown
+/// algorithms rendered as WORLD while the frontend dropdown showed nsf-hifigan.
 #[test]
 fn unknown_pitch_algo_degrades_to_the_default_not_to_world() {
     let unknown = PitchAnalysisAlgo::Unknown;
@@ -174,12 +160,11 @@ fn check_source_files_changed_uses_persisted_fingerprint_after_open_baseline_ref
     ));
     let _ = std::fs::remove_file(&test_path);
 
-    // 保存工程时磁盘上是内容 A。
     std::fs::write(&test_path, b"content-A").unwrap();
     let saved_fingerprint =
         crate::audio_utils::compute_file_fingerprint(&test_path).expect("fingerprint A");
 
-    // 关闭工程后，用户在资源管理器中用内容 B 替换了同名文件。
+    // After closing, the user replaces the same-named file with content B in the file manager.
     std::fs::write(&test_path, b"content-B-different").unwrap();
 
     let mut tl = TimelineState::default();
@@ -194,7 +179,7 @@ fn check_source_files_changed_uses_persisted_fingerprint_after_open_baseline_ref
 
     {
         let clip = tl.clips.iter_mut().find(|c| c.id == clip_id).unwrap();
-        // 模拟打开工程后的状态：持久化指纹仍是 A，但 mtime/size 已按 B 刷新。
+        // Simulate the reopened state: the persisted fingerprint is still A, mtime/size are B's.
         let meta = std::fs::metadata(&test_path).unwrap();
         let mtime = meta
             .modified()
@@ -217,7 +202,7 @@ fn check_source_files_changed_uses_persisted_fingerprint_after_open_baseline_ref
         "fingerprint change must be detected even when mtime/size match the just-opened file"
     );
 
-    // 用户重新加载 B 后，运行时指纹更新为 B，不应再报告变更。
+    // After the user reloads B the runtime fingerprint becomes B: no change should be reported.
     if let Some(clip) = tl.clips.iter_mut().find(|c| c.id == clip_id) {
         clip.source_file_fingerprint = crate::audio_utils::compute_file_fingerprint(&test_path);
         clip.sync_take_from_flat();
@@ -231,8 +216,8 @@ fn check_source_files_changed_uses_persisted_fingerprint_after_open_baseline_ref
     let _ = std::fs::remove_file(&test_path);
 }
 
-/// **读路径不得按值归一化**：VocalShifter 形状的导入（pitch_edit 是目标、
-/// pitch_orig 初始为空）在第一次 ensure_params_for_root 之后目标必须原样保留。
+/// **The read path must not normalize by value**: a VocalShifter-shaped import (pitch_edit is
+/// the target, pitch_orig starts empty) keeps its target after the first ensure_params_for_root.
 #[test]
 fn a_dense_pitch_target_survives_ensure_params_for_root() {
     let mut timeline = TimelineState::default();
@@ -270,7 +255,7 @@ fn a_dense_pitch_target_survives_ensure_params_for_root() {
     );
 }
 
-/// **target == orig 是合法目标**：读路径不得把“和原线相等”当没编辑。
+/// **target == orig is a legal target**: the read path must not treat it as unedited.
 #[test]
 fn ensure_params_for_root_never_normalises_a_target_equal_to_the_original() {
     let mut timeline = TimelineState::default();
@@ -295,8 +280,8 @@ fn ensure_params_for_root_never_normalises_a_target_equal_to_the_original() {
     );
 }
 
-/// 加载迁移：旧 dense 副本整条清零；sparse 的目标（中间有 0 洞）即使个别帧等于
-/// 原线也必须原样保留。
+/// Load migration: an old dense copy is cleared entirely; a sparse target (zero holes) is
+/// kept as is even if some frames equal the original.
 #[test]
 fn legacy_dense_pitch_edit_normalises_only_the_whole_curve_copy_shape() {
     let mut timeline = TimelineState::default();
@@ -336,8 +321,8 @@ fn legacy_dense_pitch_edit_normalises_only_the_whole_curve_copy_shape() {
     assert!(timeline.params_by_root_track["sparse"].pitch_edit_user_modified);
 }
 
-/// 拉伸后重算 user-modified 不能用 `|edit - orig|`：target 恰好等于原线时
-/// 仍然是显式目标（旧实现会在此处把标记清成 false）。
+/// After a stretch, user-modified must not be recomputed from `|edit - orig|`: a target equal
+/// to the original is still explicit (the old code cleared the flag here).
 #[test]
 fn stretch_keeps_a_target_equal_to_the_original() {
     let mut tl = TimelineState::default();

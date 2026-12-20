@@ -1,11 +1,8 @@
-//! 音符块来源与工程时间轴投影的共享实现。
+//! Shared note-block sources and project-timeline projection (read-only: no analysis, no audio
+//! decode, no timeline writes).
 //!
-//! 参数块与静音检测必须消费同一份来源优先级：
-//! 1. `syllable_analysis`（GAME/VAD 分析结果）；
-//! 2. `game_block_baseline`；
-//! 3. `midi_note_data`。
-//!
-//! 这里只读，不触发分析、不解码音频，也不写 timeline。
+//! Source priority, shared by parameter blocks and silence detection: 1. `syllable_analysis`
+//! (GAME/VAD result); 2. `game_block_baseline`; 3. `midi_note_data`.
 
 use crate::param_blocks::projection::{project_span_part, split_loop_span_parts, ClipProjection};
 use crate::param_blocks::types::{BlockLabel, TakeSpan};
@@ -29,7 +26,7 @@ pub struct NoteBlockSpan {
     pub event_id: Option<String>,
 }
 
-/// 与 param_blocks/base.rs 完全相同的来源优先级。
+/// Same source priority as param_blocks/base.rs.
 pub fn source_note_spans(take: &ClipTake) -> Option<(Vec<NoteBlockSpan>, NoteBlockSource)> {
     if let Some(analysis) = take
         .syllable_analysis
@@ -100,7 +97,8 @@ pub fn source_note_spans(take: &ClipTake) -> Option<(Vec<NoteBlockSpan>, NoteBlo
     None
 }
 
-/// 源域音符块 → 工程时间轴绝对秒（复用参数块投影）。
+/// Source-domain note blocks -> absolute project-timeline seconds (reuses the parameter-block
+/// projection).
 pub fn projected_note_spans(clip: &Clip, take: &ClipTake, frame_period_ms: f64) -> Vec<(f64, f64)> {
     let Some((spans, _source)) = source_note_spans(take) else {
         return Vec::new();

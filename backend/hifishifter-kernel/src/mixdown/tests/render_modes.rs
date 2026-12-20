@@ -1,13 +1,13 @@
 use super::*;
 
-/// 端到端：真实立体声 WAV → decode → 窗口 → 重采样 → 声道条件化 → 混音。
-/// 锁定"切换 Take 声道模式必须改变导出渲染结果"——这是用户报告的
-/// "只改波形不改渲染"症状的回归防线。
+/// End to end: real stereo WAV -> decode -> window -> resample -> channel conditioning -> mix.
+/// Locks "switching the Take channel mode must change the export render", the regression
+/// guard for the reported "waveform changes but render does not" symptom.
 #[test]
 fn mixdown_honors_take_channel_mode() {
     use crate::state::{Clip, TimelineState};
 
-    // ── 1. 写一个立体声 WAV：L ≈ 0.5 恒定，R ≈ -0.25 恒定（左右可分辨）。
+    // -- 1. Write a stereo WAV: L ~ 0.5 constant, R ~ -0.25 constant (channels distinguishable).
     let dir = std::env::temp_dir().join(format!("hfs_mix_mode_{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let wav_path = dir.join("stereo.wav");
@@ -27,7 +27,7 @@ fn mixdown_honors_take_channel_mode() {
     }
     let source_path = wav_path.to_string_lossy().to_string();
 
-    // ── 2. 组装 TimelineState：默认轨 + 单 clip，gain=1，无 fade。
+    // -- 2. Build a TimelineState: default track + one clip, gain=1, no fade.
     let build_timeline = |channel_mode: i32| {
         let mut tl = TimelineState::default();
         let track_id = tl.tracks[0].id.clone();
@@ -108,7 +108,7 @@ fn mixdown_honors_take_channel_mode() {
             },
         )
         .unwrap();
-        // 取中段一帧，避开任何边缘淡化。
+        // Take a mid frame to avoid any edge fade.
         let mid = (mix.len() / 2) & !1;
         (mix[mid], mix[mid + 1])
     };
@@ -140,11 +140,11 @@ fn mixdown_honors_take_channel_mode() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// 【QualityPreset 惰性契约】`MixdownOptions::quality_preset` 目前是"写入但
-/// 忽略"的占位（见 `QualityPreset` 的文档：让它生效必须先定义两档差异并用
-/// 真实素材 A/B 验证）。本测试把"忽略"钉死：两档预设的渲染输出必须逐字节
-/// 一致。若未来要消费该字段，请先完成文档要求的 A/B 验证，再**有意地**
-/// 改写本测试（届时它守护的是"档位差异确实按预期生效"）。
+/// QualityPreset inertness contract: `MixdownOptions::quality_preset` is currently a
+/// "written but ignored" placeholder (see the `QualityPreset` docs: defining two tiers and an
+/// A/B check on real material must come first). This test pins "ignored": both presets must
+/// render byte-identical output. When the field gets consumed, do the documented A/B check
+/// first, then rewrite this test deliberately.
 #[test]
 fn quality_preset_is_currently_inert() {
     use crate::state::{Clip, TimelineState};
@@ -267,9 +267,9 @@ fn quality_preset_is_currently_inert() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// 【导出进度】混音阶段的进度必须：从 0 起、单调不减、结束时到 1.0，且在
-/// 多 clip 下按 clip 加权推进（不是一步跳到 1）。守护 `MixdownProgress` 的
-/// 单调性与两级公式。
+/// Export progress: the mix-phase progress must start at 0, never decrease, end at 1.0 and,
+/// with several clips, advance weighted by clip (not jump to 1 in one step). Guards the
+/// monotonicity and two-level formula of `MixdownProgress`.
 #[test]
 fn interleaved_reports_monotonic_clip_weighted_progress() {
     use crate::state::{Clip, TimelineState};

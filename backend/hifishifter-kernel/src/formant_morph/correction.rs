@@ -1,58 +1,38 @@
-/*
- * formant_morph/correction.rs - 共振峰校正滤波器的构造与保护逻辑。
- *
- * 主要内容：
- * - moved_pole_freq：极点迁移公式 f' = f + (target − f)·strength。
- * - h_ratio_db：由原/目标 LPC 系数构造 STFT 域幅频比值 H(k)（dB，限幅 ±24）。
- *   Y(k) = X(k)·10^(H·gate/20)，完全保留原相位 —— 这是"只搬共振峰、
- *   不动音色身份"的核心。
- * - VoicingGate：浊音权重的时间平滑（attack 30ms / release 80ms），
- *   替代旧路线逐帧乱跳的 confidence（抖动/门限感的根因）。
- * - match_frame_energy：逐帧 RMS 对齐（clamp 0.5–2.0），防响度漂移。
- * - soft_limit：峰值保护 + 软膝限幅（tanh），替代末端硬 clamp 0.99。
- *
- * 与其他模块的关系：
- * - 被 formant_morph/mod.rs 的 STFT 编排逐帧调用。
- * - 系数约定与 lpc.rs 一致：a[1..=p]（A(z) = 1 + Σ a_k·z⁻ᵏ）。
- *
- * 维护说明：
- * - H 的限幅与 gate 的时间平滑是"防止搬过头/抖动"的最后防线，禁止移除。
- * - all_pole_mag_db 复用 track.rs 的实现（单一真相）。
- */
+//! Construction and protection logic of the formant correction filter.
+//!
+//! Design notes: docs/backend/hifishifter-kernel/formant_morph/correction.md
 
 use super::track::all_pole_mag_db;
 
-// ── 保护常量 ─────────────────────────────────────────────────────────────
+// -- Protection constants -----------------------------------------------------------
 
-/// H 幅频比值限幅（dB）：单点最大提升/衰减。
+/// Limit of the H magnitude ratio (dB): maximum boost/cut at a single point.
 pub const H_LIMIT_DB: f32 = 24.0;
-/// H 幅频响应在模型奈奎斯特之上不可信，向 0 dB 衰减的过渡带宽（Hz）。
+/// H is untrustworthy above the model's Nyquist; width (Hz) of the transition band that decays
+/// to 0 dB.
 const MODEL_FADE_HZ: f32 = 500.0;
-/// 浊音 gate 上升时间（秒）。
 pub const GATE_ATTACK_SEC: f32 = 0.03;
-/// 浊音 gate 释放时间（秒）。
 pub const GATE_RELEASE_SEC: f32 = 0.08;
-/// 逐帧 RMS 对齐的最小/最大增益。
+/// Minimum/maximum gain of per-frame RMS alignment.
 pub const RMS_MATCH_MIN: f32 = 0.5;
 pub const RMS_MATCH_MAX: f32 = 2.0;
-/// 软膝限幅的拐点。
 const SOFT_KNEE: f32 = 0.85;
 
-/// 极点迁移：f' = f + (target − f)·strength。
-///
-/// strength ∈ [0,1]；返回值 clamp 到 (0, sr/2) 防御。
+/// Pole shift: f' = f + (target - f)*strength. strength is in [0,1]; the result is clamped to
+/// (0, sr/2) as a guard.
 pub fn moved_pole_freq(current_hz: f32, target_hz: f32, strength: f32) -> f32 {
     let strength = strength.clamp(0.0, 1.0);
     let moved = current_hz + (target_hz - current_hz) * strength;
-    // 文档承诺的防御：把迁移结果限回可听的 (0, sr/2)。上游通常已钳制，
-    // 这里兜底 NaN/越界输入（如参数被旧工程文件直传）。
+    // The documented guard: limit the shifted result back into the audible (0, sr/2). Upstream
+    // usually clamps already; this guards NaN / out-of-range input (e.g. parameters passed
+    // straight from an old project file).
     if !moved.is_finite() || moved <= 0.0 {
         return current_hz.max(1.0);
     }
     moved
 }
 
-/// 浊音权重的一阶平滑器（非线性 attack/release）。
+/// First-order smoother of the voicing weight (non-linear attack/release).
 #[derive(Debug, Clone)]
 pub struct VoicingGate {
     state: f32,
@@ -69,8 +49,8 @@ impl VoicingGate {
         VoicingGate { state: 0.0 }
     }
 
-    /// 推进一帧：raw 为本帧的瞬时浊音判定（0/1 或小数），
-    /// 上升走 attack、下降走 release，输出 clamp 到 [0,1]。
+    /// Advances one frame: `raw` is this frame's instantaneous voicing decision (0/1 or
+    /// fractional); rising uses attack, falling uses release; the output is clamped to [0,1].
     pub fn advance(&mut self, raw: f32, dt_sec: f32) -> f32 {
         let raw = raw.clamp(0.0, 1.0);
         let dt = dt_sec.max(1.0e-4);
@@ -85,21 +65,18 @@ impl VoicingGate {
     }
 }
 
-/// 计算幅频比值 H(k)（dB），bin 覆盖 [0, fft_size/2]。
+/// Computes the magnitude ratio H(k) in dB, with bins covering [0, fft_size/2].
+/// 1. Bin k is real frequency f = k*stft_sr/fft_size; the LPC coefficients were fitted in the
+///    **analysis domain** (rate `model_rate`), so evaluation must use w = 2*pi*f/model_rate.
+///    Normalizing by the STFT rate maps poles to (stft_sr/model_rate) times their frequency (the
+///    direct cause of the old "cannot move" bug).
+/// 2. H_db = 20*log10(|A_orig| / |A_target|), clamped to +-H_LIMIT_DB.
+/// 3. The LPC model is trustworthy only below `model_rate`/2; above it H decays to 0 dB with a
+///    cosine (transition band MODEL_FADE_HZ), so extrapolation noise does not pollute the highs.
 ///
-/// 流程：
-/// 1. bin k 对应真实频率 f = k·stft_sr/fft_size；LPC 系数是 **分析域**
-///    （采样率 `model_rate`）拟合的，求值时必须用 w = 2π·f/model_rate
-///    —— 用 STFT 采样率归一化会把极点映射到 (stft_sr/model_rate) 倍频率处
-///    （曾导致"搬不动"的直接 bug）。
-/// 2. H_db = 20·log10(|A_orig| / |A_target|)，clamp 到 ±H_LIMIT_DB。
-/// 3. LPC 模型仅在 `model_rate`/2 以下可信：其上向 0 dB 余弦衰减
-///    （过渡带 MODEL_FADE_HZ），避免外推噪声污染高频。
-///
-/// 参数：
-/// - `coeffs_orig` / `coeffs_target`：a[1..=p] 分析约定系数（分析域拟合）。
-/// - `stft_sr`：STFT 域采样率（决定 bin → 真实频率映射）。
-/// - `model_rate`：LPC 分析域采样率（决定系数的归一化频率轴）。
+/// Parameters: `coeffs_orig` / `coeffs_target` are a[1..=p] in the analysis convention (fitted in
+/// the analysis domain); `stft_sr` is the STFT-domain rate (decides the bin -> real frequency
+/// map); `model_rate` is the LPC analysis-domain rate (decides the coefficients' normalized axis).
 pub fn h_ratio_db(
     coeffs_orig: &[f32],
     coeffs_target: &[f32],
@@ -131,7 +108,7 @@ pub fn h_ratio_db(
     out
 }
 
-/// 逐帧 RMS 对齐：把 `wet` 的 RMS 缩放到与 `dry` 一致（增益 clamp 0.5–2.0）。
+/// Per-frame RMS alignment: scales the RMS of `wet` to match `dry` (gain clamped to 0.5-2.0).
 pub fn match_frame_energy(dry: &[f32], wet: &mut [f32]) {
     let n = dry.len().min(wet.len());
     if n == 0 {
@@ -148,12 +125,11 @@ pub fn match_frame_energy(dry: &[f32], wet: &mut [f32]) {
     }
 }
 
-/// 输出保护：整体峰值 ≤ 输入峰值 × 1.6，随后对超膝样本做 tanh 软限幅。
-///
-/// 软膝：|x| ≤ SOFT_KNEE 线性通过；超过部分
-/// f(x) = k + (1−k)·tanh((|x|−k)/(1−k))，拐点处斜率连续，渐近 1.0。
+/// Output protection: overall peak <= input peak x 1.6, then tanh soft limiting of samples above
+/// the knee. Soft knee: |x| <= SOFT_KNEE passes linearly; above it
+/// f(x) = k + (1-k)*tanh((|x|-k)/(1-k)), slope-continuous at the knee and asymptotic to 1.0.
 pub fn soft_limit(out: &mut [f32], input: &[f32]) {
-    // 1. 整体峰值保护
+    // 1. Overall peak protection
     let in_peak = input
         .iter()
         .fold(0.0_f32, |p, s| p.max(s.abs()))
@@ -166,7 +142,7 @@ pub fn soft_limit(out: &mut [f32], input: &[f32]) {
             *s *= gain;
         }
     }
-    // 2. 软膝限幅
+    // 2. Soft-knee limiting
     for s in out.iter_mut() {
         if !s.is_finite() {
             *s = 0.0;

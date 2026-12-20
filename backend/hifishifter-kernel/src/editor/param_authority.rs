@@ -1,14 +1,6 @@
-//! 项目时间的参数编辑权威。
+//! Parameter-edit authority in project time: sparse runs of explicit user edits.
 //!
-//! 这里只存用户**显式编辑**的稀疏 run；显示数组永远由
-//! `(当前分析基线 + 本权威)` 纯函数合成。源域曲线、锚层、差分捕获都不属于
-//! 这一层——它们会让“这一笔钉在哪个几何上”变成第二份真相。
-//!
-//! 关键边界：
-//! * `values` 只含非默认值；pitch 0 / tension 0 / dyn −1 / volume 1.0 都是“未编辑”；
-//! * `placement` 是项目秒，允许非 1:1 的 `seconds_per_frame`，拉伸只改放置、不重采样；
-//! * 所有写入口都以 `(start_frame, values, present)` 显式表达意图，绝不从显示数组差分；
-//! * `revision` 单调递增，前端据此丢弃在途旧响应。
+//! Design notes: docs/backend/hifishifter-kernel/editor/param_authority.md
 
 use crate::state::{Clip, TrackParamsState};
 use serde::{Deserialize, Serialize};
@@ -24,27 +16,14 @@ const DEFAULT_FRAME_PERIOD_MS: f64 = 5.0;
 const MAX_RUN_VALUES: usize = 1_000_000;
 const MAX_RUNS_PER_PARAM: usize = 65_536;
 
-/// 时间比较的量化余量（秒）。
-///
-/// 【为什么不是更小】这些秒来自宿主 f64 与模型 f32 的往返，1e-7 量级的相对误差是
-/// 常态而不是编辑；比它更小的余量会把一次"没有变化"判成变化。
+/// Quantization tolerance for time comparisons (seconds); see the design notes.
 const EPS: f64 = 1e-9;
 
-/// 帧位置空间的量化余量（格）。
-///
-/// 【为什么单独一份】`(sec - start) / spf` 会把秒的余量按帧周期放大：以 5 ms 为
-/// 例，1e-9 秒在位置空间是 2e-7 格。用秒的余量去判"这一格在不在窗口里"，边界上
-/// 就会随机偏一格。
+/// Quantization tolerance in frame-position space (cells); see the design notes.
 const POS_EPS: f64 = 1e-9;
 
-/// `sec` 是否落在**半开**窗口 `[start, end)` 内。
-///
-/// 【为什么"有没有编辑"只能有一条判据】run 存的是**格**：第 i 个 value 描述
-/// `[start + i·spf, start + (i+1)·spf)` 这一格。把它当成"只在样本时刻上有效"，
-/// 最后一格就无人覆盖 —— 一次拉伸之后新时长比 `(n−1)·spf` 正好长出一格，那一帧
-/// 回落到基线（用户看到的"边缘的帧变回原始值"）。反过来，把窗口当成**闭**区间，
-/// 又会把窗口终点那一格（属于下一段素材）也搬走。两种错法是同一个问题的两侧，
-/// 因此只在这里定义一次。
+/// Whether `sec` lies inside the half-open window `[start, end)`. The single criterion for
+/// "is there an edit here" (see the design notes).
 pub(crate) fn window_covers(sec: f64, start: f64, end: f64) -> bool {
     sec.is_finite() && end > start && sec >= start - EPS && sec < end - EPS
 }
@@ -53,9 +32,8 @@ fn default_frame_period_ms() -> f64 {
     DEFAULT_FRAME_PERIOD_MS
 }
 
-/// 一个参数键的默认值（“未编辑”语义）。
-///
-/// 这个函数是唯一默认值表：写路径、校验、显示都无法各自解释“什么算编辑”。
+/// Default value of a parameter key ("unedited" semantics). The single default table, so write
+/// paths, validation and display cannot each interpret "what counts as an edit".
 pub fn default_value_for_key(key: &str) -> f32 {
     match key {
         PITCH_EDIT | TENSION_EDIT => 0.0,
@@ -65,7 +43,7 @@ pub fn default_value_for_key(key: &str) -> f32 {
     }
 }
 
-/// `true` = 这个样本表达的是用户编辑，而不是“回到基线”。
+/// `true` = this sample expresses a user edit rather than "back to baseline".
 pub fn is_edited_value(key: &str, value: f32, default_value: f32) -> bool {
     if !value.is_finite() {
         return false;
@@ -78,7 +56,6 @@ pub fn is_edited_value(key: &str, value: f32, default_value: f32) -> bool {
     }
 }
 
-/// 把 UI 参数名规范化为权威键。
 pub fn canonical_param_key(param: &str) -> String {
     match param {
         "pitch" | PITCH_EDIT => PITCH_EDIT.to_owned(),
@@ -91,7 +68,6 @@ pub fn canonical_param_key(param: &str) -> String {
     }
 }
 
-/// 权威键 → 前端/内核参数名。
 pub fn api_param_name(key: &str) -> &str {
     match key {
         PITCH_EDIT => "pitch",
@@ -103,7 +79,7 @@ pub fn api_param_name(key: &str) -> &str {
     }
 }
 
-/// GUI / 分组**可编辑**的曲线集合（不含分析派生数组）。
+/// Curves the GUI / groups can edit (no analysis-derived arrays).
 fn editable_display_curves(params: &TrackParamsState) -> Vec<(String, &[f32])> {
     let mut curves = vec![
         (PITCH_EDIT.to_owned(), params.pitch_edit.as_slice()),
@@ -118,7 +94,6 @@ fn editable_display_curves(params: &TrackParamsState) -> Vec<(String, &[f32])> {
     curves
 }
 
-/// 从一份显示参数里取某个权威键对应的数组。
 fn display_curve<'a>(params: &'a TrackParamsState, key: &str) -> Option<&'a [f32]> {
     match key {
         PITCH_EDIT => Some(params.pitch_edit.as_slice()),
@@ -130,47 +105,43 @@ fn display_curve<'a>(params: &'a TrackParamsState, key: &str) -> Option<&'a [f32
     }
 }
 
-/// 两帧是否算"用户改过"（浮点尾差不该造出一条 run）。
+/// Whether two frames count as "user changed" (float tail noise must not create a run).
 fn differs(a: f32, b: f32) -> bool {
     !a.is_finite() || !b.is_finite() || (a - b).abs() > 1e-4
 }
 
-/// 一条 run 在项目时间轴上的放置。
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct RunPlacement {
-    /// 第 0 个 value 的工程秒。
     pub start_sec: f64,
-    /// 每个 value 占用的工程秒；创建时 = frame_period_ms / 1000。
+    /// Project seconds each value occupies; at creation = frame_period_ms / 1000.
     pub seconds_per_frame: f64,
 }
 
 impl RunPlacement {
-    /// 最后一个样本的时刻（**不含**它自己那一格的长度）。
+    /// Time of the last sample (excluding the length of its own cell).
     pub fn end_sec(&self, value_count: usize) -> f64 {
         self.start_sec + value_count.saturating_sub(1) as f64 * self.seconds_per_frame
     }
 
-    /// 半开区间终点：最后一个样本之后一格。
+    /// Half-open interval end: one cell after the last sample.
     pub fn span_end_sec(&self, value_count: usize) -> f64 {
         self.start_sec + value_count as f64 * self.seconds_per_frame
     }
 
-    /// 这个放置（`value_count` 格）是否覆盖 `sec`。
     pub fn covers(&self, sec: f64, value_count: usize) -> bool {
         window_covers(sec, self.start_sec, self.span_end_sec(value_count))
     }
 }
 
-/// 一条显式编辑 run。
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct PlacedRun {
-    /// 诊断/去重。几何切分后仍沿用原 id 的后缀只在诊断里体现。
+    /// Diagnostics/dedup. A suffix kept after geometry splitting shows only in diagnostics.
     pub id: u64,
-    /// 同一帧重叠时后写者胜。
+    /// Later writer wins when runs overlap on a frame.
     pub seq: u64,
-    /// 只含显式编辑值；绝不存默认值/原始值。
+    /// Explicit edit values only; never default or original values.
     pub values: Vec<f32>,
     pub placement: RunPlacement,
 }
@@ -193,11 +164,9 @@ impl PlacedRun {
         self.placement.span_end_sec(self.values.len())
     }
 
-    /// 在某个工程秒处线性插值；这条 run 不覆盖这一秒时返回 None。
-    ///
-    /// 【覆盖口径】第 i 个 value 拥有第 i **格**，最后一格里保持末值 —— 不是
-    /// "末值只在它自己那一瞬有效"。判据见 [`window_covers`]：与几何切分、目标
-    /// 范围清理共用同一个半开区间，"哪一秒有编辑"因此在全链路只有一个答案。
+    /// Linearly interpolates at a project second; None when this run does not cover it.
+    /// Value i owns cell i and the last value holds through its cell; coverage is
+    /// [`window_covers`], shared with geometry splitting and range clearing.
     pub fn value_at_project_sec(&self, sec: f64) -> Option<f32> {
         if !sec.is_finite() || self.values.is_empty() || self.placement.seconds_per_frame <= 0.0 {
             return None;
@@ -216,13 +185,9 @@ impl PlacedRun {
         Some(self.values[lo] * (1.0 - t) + self.values[hi] * t)
     }
 
-    /// 切出与半开窗口 `[lo, hi)` 相交的**格**。切点按格边界取整。
-    ///
-    /// 【为什么 hi 要退一格】窗口终点就是下一格的起点：恰好落在 `hi` 上的样本属于
-    /// 窗口**之外**。不退这一格，复制一段 `[a, b)` 就会把 `b` 处那一格也带走 ——
-    /// 粘贴结果比源长一格，而"长出来的那一格"正是下一段素材的编辑。
-    ///
-    /// 结果保留原始 value 字节；边界样本不重采样，因此不会在多次几何操作里累积误差。
+    /// Slices out the cells intersecting the half-open window `[lo, hi)`, cut at cell
+    /// boundaries (a sample exactly on `hi` is outside; see the design notes). Original value
+    /// bytes are kept and boundary samples are not resampled, so geometry ops accumulate no error.
     pub fn slice_by_project_sec(&self, lo: f64, hi: f64) -> Option<PlacedRun> {
         if self.values.is_empty() || hi - EPS < lo {
             return None;
@@ -251,7 +216,6 @@ impl PlacedRun {
     }
 }
 
-/// 每条根轨的显式编辑集合。
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct RootParamAuthority {
@@ -281,7 +245,7 @@ impl RootParamAuthority {
     }
 }
 
-/// 参数编辑权威。每条根轨一份，项目时间域，单调 revision。
+/// Parameter-edit authority: one per root track, in project time, with a monotonic revision.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ParamAuthority {
@@ -312,7 +276,6 @@ pub struct AuthoritySanitizeReport {
     pub dropped_samples: usize,
 }
 
-/// 单条 run 的校验错误。
 #[derive(Clone, Debug, PartialEq)]
 pub struct InvalidRun {
     pub reason: String,
@@ -346,14 +309,15 @@ impl ParamAuthority {
             .sum()
     }
 
-    /// 序列化内容哈希。用于 I5/I7/I8 这类“操作前后权威必须逐字相同”的断言。
+    /// Serialized content hash, for assertions like I5/I7/I8 ("authority must be identical
+    /// before and after the operation").
     pub fn content_hash(&self) -> String {
         let bytes = serde_json::to_vec(self).unwrap_or_default();
         blake3::hash(&bytes).to_hex().to_string()
     }
 
-    /// 全量校验。默认值/NaN/超长 run 都返回错误；调用方可以改用 `Self::sanitize`
-    /// 做逐 run 隔离。
+    /// Full validation. Default values / NaN / over-long runs return an error; callers may use
+    /// `Self::sanitize` to isolate per run instead.
     pub fn validate(&self) -> Result<(), String> {
         if !self.frame_period_ms.is_finite() || !(0.1..=1000.0).contains(&self.frame_period_ms) {
             return Err("invalid authority frame period".into());
@@ -373,7 +337,8 @@ impl ParamAuthority {
         Ok(())
     }
 
-    /// 逐 run 隔离坏数据：坏 run 被丢弃，其所在根轨与其它参数不受影响。
+    /// Isolates bad data per run: a bad run is dropped, its root and other parameters are
+    /// unaffected.
     pub fn sanitize(&mut self) -> AuthoritySanitizeReport {
         let mut report = AuthoritySanitizeReport {
             dropped_runs: 0,
@@ -405,10 +370,10 @@ impl ParamAuthority {
         report
     }
 
-    /// 区间替换写：`present[i] == false` 表示该帧回到基线（删除编辑）。
-    ///
-    /// 这是唯一写入口。它先切掉所有与 `[start_frame, start_frame+len)` 相交的旧 run，
-    /// 再按连续 `present=true` 段创建新 run；不读 `pitch_orig`，也不做整条数组差分。
+    /// Range-replace write: `present[i] == false` means the frame returns to baseline (edit
+    /// removed). The only write entry: it cuts every old run intersecting
+    /// `[start_frame, start_frame+len)`, then creates new runs per contiguous `present=true`
+    /// segment; it never reads `pitch_orig` or diffs a whole array.
     pub fn write_range(
         &mut self,
         root: &str,
@@ -489,15 +454,9 @@ impl ParamAuthority {
         Ok(self.revision)
     }
 
-    /// 删除区间内所有编辑（右键重置/初始化）。
-    ///
-    /// 【为什么返回值带 `changed`】调用方据此决定"要不要压撤销点、要不要重渲染"。
-    /// 旧实现只回 revision，于是"什么都没擦"与"擦掉一条"在下游长得一模一样 ——
-    /// 空操作也会压一步撤销（用户按下去什么都不会发生）。
-    ///
-    /// 【为什么不受 `project_sec` 限制】run 活在**工程时间**，与 clip 无关。用户
-    /// 完全可以在最后一个 clip 之后再画一条线（写入路径一直允许），那么他也必须
-    /// 能把那条线擦掉。区间上限只有"一次请求最多擦多少帧"。
+    /// Deletes all edits in the range (right-click reset / initialize). Returns
+    /// `(revision, changed)` so callers can skip empty undo points; not bounded by
+    /// `project_sec` (see the design notes).
     pub fn restore_range(
         &mut self,
         root: &str,
@@ -538,10 +497,8 @@ impl ParamAuthority {
         (self.revision, changed)
     }
 
-    /// 这个区间里有没有任何 run（"这次重置会不会真的改东西"）。
-    ///
-    /// 【为什么不看显示数组】`pitch_edit` / `tension_edit` 都是派生缓存；"有没有编辑"
-    /// 只由 run 回答。用显示数组判断会让"基线恰好等于某个值"被当成编辑。
+    /// Whether any run exists in this range ("would this reset change anything"). Asks the
+    /// runs, not the display arrays, which are derived caches.
     pub fn has_runs_in(
         &self,
         root: &str,
@@ -571,11 +528,8 @@ impl ParamAuthority {
             })
     }
 
-    /// 只保留给定根上的 run（逐实例存档裁剪用）。
-    ///
-    /// 【为什么需要它】组件状态是**逐实例**的存档：一个实例只服务它被分配的轨道，
-    /// 因此它写出的载荷只能带这些根。不裁剪会让一个实例把另一个实例的参数写进自己的
-    /// 存档，恢复时再灌回错误的轨。
+    /// Keeps only the runs on the given roots (per-instance state trimming). One instance must
+    /// not write another instance's parameters into its own state.
     pub fn retain_roots(&mut self, keep: &std::collections::BTreeSet<String>) {
         let before = self.roots.len();
         self.roots.retain(|root, _| keep.contains(root));
@@ -584,21 +538,9 @@ impl ParamAuthority {
         }
     }
 
-    /// 把"客户端交上来的显示数组"折回权威（**工程时间**差分）。
-    ///
-    /// 【为什么这是取代图集 `capture()` 的正确形式】图集把显示数组当成**源域**曲线的
-    /// 来源，于是它必须再解一次"这段显示对应哪段源" —— 而那正是分割 / 倒放 / 循环下
-    /// 解不对的那一步。权威本身就活在工程时间上：显示数组与 `compose_root_view` 的差，
-    /// 就是用户改的那几帧，位置一一对应，不需要任何映射。
-    ///
-    /// 只比较**可编辑**曲线（`pitch_edit` / `tension_edit` / `extra:*`）；分析派生数组
-    /// 不是用户输入，永远不参与。
-    ///
-    /// 【"改回默认值"怎么表达】`write_range` 的 `present` 位为 false 就表示"这一帧回到
-    /// 基线"，它同时会把该帧上已有的 run 切掉。所以判据只需 `is_edited_value`：
-    /// 值等于默认 ⇒ 不写（并清除），否则写入。
-    ///
-    /// 返回写入的**区间数**（连续改动的帧段）。
+    /// Folds a client-submitted display array back into the authority (project-time diff
+    /// against `compose_root_view`; see the design notes). Only editable curves are compared.
+    /// Returns the number of written spans (contiguous changed frame segments).
     pub fn absorb_display(
         &mut self,
         root: &str,
@@ -613,8 +555,9 @@ impl ParamAuthority {
                 continue;
             };
             if values.len() != before.len() {
-                // 长度不同说明客户端与后端不是同一份工程（或帧率变了）。整段丢弃比
-                // 按较短的一侧硬对齐安全：后者会把曲线尾部静默截断。
+                // A length mismatch means client and backend are not on the same project (or the
+                // frame rate changed). Dropping the curve is safer than aligning to the shorter
+                // side, which would silently truncate the tail.
                 continue;
             }
             let default = default_value_for_key(&key);
@@ -642,23 +585,8 @@ impl ParamAuthority {
         Ok(spans)
     }
 
-    /// 把一份"只有显示数组"的旧载荷折算成稀疏 run。
-    ///
-    /// # 为什么需要它
-    ///
-    /// v4 及更早的存档把用户曲线存在 `params.pitch_edit` / `tension_edit` /
-    /// `extra_curves` 里，`authority` 可能是空的。v5 只写权威；读旧档时那一份
-    /// **唯一**的用户数据必须先搬进权威，否则"打开旧工程 → 存档一次 → 用户画的线
-    /// 消失"。这不是兼容性洁癖：那条曲线没有任何别的副本可以重建。
-    ///
-    /// # 三条判据
-    ///
-    /// 1. 只搬**可编辑**曲线（分析派生数组永不参与）；
-    /// 2. 帧率不一致就**不搬**：显示数组的下标只有在"一帧 = `frame_period_ms` 毫秒"
-    ///    成立时才是工程位置，帧率不同意味着这份载荷来自别的构建，猜位置比丢掉更糟；
-    /// 3. `write_range` 是唯一写入口：它自己会把"回到默认值的帧"切成 run 边界。
-    ///
-    /// 返回搬进去的曲线条数。
+    /// Folds a legacy display-array-only payload into sparse runs (see the design notes for the
+    /// three criteria). Returns the number of curves adopted.
     pub fn adopt_legacy_display(
         &mut self,
         root: &str,
@@ -677,9 +605,8 @@ impl ParamAuthority {
                 continue;
             }
             let default = default_value_for_key(&key);
-            // 【为什么按 1M 帧切窗】`write_range` 单次最多收 `MAX_RUN_VALUES` 个样本。
-            // 不切窗时一条 83 分钟以上的旧曲线会整条搬不进来 —— 而"搬不进来"在这里
-            // 只有一个后果：存档把它丢掉。宁可变成一串 run，也不能静默丢数据。
+            // Chunk by 1M frames: `write_range` takes at most `MAX_RUN_VALUES` samples per call,
+            // and a curve that cannot be adopted is silently lost.
             for (window, chunk) in values.chunks(MAX_RUN_VALUES).enumerate() {
                 let present = vec![true; chunk.len()];
                 self.write_range(
@@ -696,16 +623,9 @@ impl ParamAuthority {
         Ok(adopted)
     }
 
-    /// 把一批**工程时间**曲线切片搬到另一个工程窗口（复制 / 粘贴）。
-    ///
-    /// 【为什么入参是切片而不是窗口】粘贴的源窗口可能已经不存在了（跨工程、源片段已
-    /// 删除）。剪贴板带着它复制那一刻的 run 切片走，粘贴时只做一次线性重映射 —— 与
-    /// `GeometryOp::Copy` 同一条公式，只是数据来自剪贴板而不是当前权威。
-    ///
-    /// 【为什么目标窗口先清】与复制同一语义：粘贴是"这一段现在归这份数据"，旧内容必须
-    /// 让位。否则两次粘贴会叠出两条互相覆盖的曲线，而"谁赢"取决于 run 的 `seq`。
-    ///
-    /// 返回落下的 run 条数。
+    /// Moves project-time curve slices to another project window (copy / paste). Takes slices
+    /// rather than a window and clears the target first (see the design notes). Returns the
+    /// number of runs placed.
     pub fn place_runs_from_window(
         &mut self,
         target_root: &str,
@@ -769,18 +689,8 @@ impl ParamAuthority {
         placed
     }
 
-    /// 取某个工程窗口内的全部 run **切片**（剪贴板用）。
-    ///
-    /// 【为什么返回切片而不是整条 run】窗口之外的部分不该被复制走 —— 一条 run 可能
-    /// 横跨整段工程。`slice_by_project_sec` 已经保证边界样本不重采样，因此"复制一次
-    /// 再粘贴"不会让曲线在多次往返里漂移。
-    ///
-    /// 【为什么按 `(start_sec, seq, id)` 排序】调用方要把这些片段重新落到目标窗口，
-    /// 而重叠裁决依赖顺序。源里本来就是按这个顺序排的，照搬即可 —— 重新排序会让
-    /// "后写者胜"的结论在复制前后不一致。
-    ///
-    /// 【为什么用秒而不是帧】剪贴板的窗口来自宿主几何（工程秒），帧号是另一套坐标；
-    /// 在这里转换一次，调用方就不必再关心 `frame_period`。
+    /// Returns the run **slices** inside a project window (for the clipboard), sorted by
+    /// `(start_sec, seq, id)`; the window is in project seconds (see the design notes).
     pub fn runs_in_window(
         &self,
         root: &str,
@@ -807,15 +717,8 @@ impl ParamAuthority {
         slices
     }
 
-    /// 把一段编辑**克隆**到另一个工程窗口（宿主分割 / 复制）。
-    ///
-    /// 【为什么放在权威层而不是图集】分割谱系原本由 `ParameterAtlas` 的
-    /// `copy_seeds` / `split_parents` 承担 —— 那是第二套编辑表示。权威本身就能
-    /// 表达"这段曲线现在也存在于那个窗口"，只要按帧采样一次再写回。
-    ///
-    /// 【为什么按帧采样而不是搬 run】源窗口可能横跨多条 run、也可能被 `seq` 覆盖过；
-    /// 采样是唯一能把这些情况收敛成一条新 run 的做法，且结果与用户看到的一致。
-    /// 重叠裁决沿用 `write_range` 的规则（目标区间先被切掉）。
+    /// Clones a span of edits into another project window (host split / copy) by sampling
+    /// per frame and writing back; overlap follows `write_range` (see the design notes).
     pub fn inherit_range(
         &mut self,
         root: &str,
@@ -847,7 +750,7 @@ impl ParamAuthority {
         let mut any = false;
         for (index, slot) in values.iter_mut().enumerate() {
             let sec = (source_start_frame.saturating_add(index)) as f64 * fp;
-            // 后写者胜：与 `compose_root_view` 的 `seq` 规则一致。
+            // Later writer wins, as in the `seq` rule of `compose_root_view`.
             let mut hit: Option<(u64, f32)> = None;
             for run in &runs {
                 let Some(value) = run.value_at_project_sec(sec) else {
@@ -886,7 +789,8 @@ impl ParamAuthority {
         self.revision = self.revision.saturating_add(1);
     }
 
-    /// 重映射根轨身份。唯一映射搬移整份权威；旧根保留为空时删除。
+    /// Remaps root-track identities. A unique mapping moves the whole authority; an old root
+    /// left empty is removed.
     pub fn remap_roots(&mut self, mapping: &BTreeMap<String, String>) {
         let mut moved = BTreeMap::new();
         for (old, authority) in std::mem::take(&mut self.roots) {
@@ -903,12 +807,11 @@ impl ParamAuthority {
     }
 }
 
-/// 合成输出：显示数组 + 编辑位图。
 #[derive(Clone, Debug)]
 pub struct RootParamView {
     pub root: String,
     pub params: TrackParamsState,
-    /// 与 params 逐帧对齐；没有条目的参数 = 全部 false。
+    /// Frame-aligned with params; a parameter without an entry is all false.
     pub edited: BTreeMap<String, Vec<bool>>,
     pub authority_revision: u64,
     pub baseline_revision: u64,
@@ -954,48 +857,31 @@ impl RootParamView {
     }
 }
 
-/// 一条根轨的分析基线。
-///
-/// 【它是什么】`pitch_orig` / `dyn_orig` 是**按工程帧索引**的数组，由内容缓存按当前
-/// clip 布局同步组装而来（见 `DocumentSession::baseline_for`）。它**不是**"分析结果
-/// 快照"：分析结果按内容寻址缓存，基线是"内容缓存 × 当前布局"的纯函数。
-///
-/// 【为什么必须带 `layout_key`】没有它，"移动了 clip"与"基线仍然有效"无法区分。
-/// 旧实现只在 `!baseline_is_ready()` 时发布一次，于是移动之后基线永远描述旧布局：
-/// 旧位置留着原曲线、新位置 `pitch_orig = 0`（渲染器判定"无源 F0"而直通原音）。
-///
-/// 【为什么删掉 `pitch_target`】它的值来自 `params.pitch_edit`（显示数组，含用户
-/// 编辑），是"用户编辑变成基线"的入口；而 `compose_clip_params` 从不切它。显示层的
-/// "未编辑帧"本来就该等于 `pitch_orig`。
+/// Analysis baseline of one root track: `pitch_orig` / `dyn_orig` indexed by project frame,
+/// a pure function of content cache x current layout (see the design notes).
 #[derive(Clone, Debug, Default)]
 pub struct RootBaseline {
     pub frame_period_ms: f64,
-    /// 这份数组是按哪一份 clip 布局排出来的（`build_root_pitch_layout_key`）。
+    /// The clip layout this array was arranged for (`build_root_pitch_layout_key`).
     pub layout_key: Option<String>,
-    /// 内容键（`build_root_pitch_key`）：只回答"要不要重跑分析"。
+    /// Content key (`build_root_pitch_key`): only answers "must analysis rerun".
     pub content_key: Option<String>,
     pub pitch_orig: Vec<f32>,
     pub dyn_orig: Vec<f32>,
-    /// 历史遗留字段（内核 `project.rs` 明确它从未参与渲染），只随存档搬运。
+    /// Legacy field (kernel `project.rs` states it never took part in rendering); carried with
+    /// saves only.
     pub tension_orig: Vec<f32>,
     pub pitch_key: Option<String>,
     pub dyn_key: Option<String>,
     pub ready: bool,
     pub revision: u64,
-    /// 分析未完成时保留上一份完整基线；该标记只用于 UI 提示，不参与合成。
+    /// While analysis is unfinished the previous complete baseline is kept; this flag is a UI
+    /// hint only and does not take part in composition.
     pub analysis_pending: bool,
-    /// **不属于帧网格**的轨道设置（声码器静态参数：`breath_enabled` /
-    /// `synth_mode` / `hifigan_tension` …）。
-    ///
-    /// 【为什么它住在基线里】`compose_root_view` 的输入只有"权威 + 基线"，而它
-    /// 输出的 `TrackParamsState` 必须是一份**完整**的轨道参数视图 —— 曲线由权威
-    /// 逐帧覆写，设置则由基线原样搬运。此前基线只搬曲线，`display()` 用
-    /// `..Default::default()` 把 `extra_params` 留成空表，于是每一次显示合成都
-    /// 把用户打开的开关抹掉，`gate_hifigan_effect_curves` 随即剥离气声 / 张力 /
-    /// 怒音三条曲线（"这三个参数完全无效"）。
-    ///
-    /// 【新增设置的规矩】任何"用户设置、不随几何变化、不参与帧网格"的字段都必须
-    /// 进 `display()` 的搬运清单，否则它会以同样的方式在下一次合成里消失。
+    /// Track settings that are not part of the frame grid (static vocoder parameters:
+    /// `breath_enabled` / `synth_mode` / `hifigan_tension` ...). They live in the baseline
+    /// because `compose_root_view` only sees authority + baseline; any new such field must join
+    /// the carry list of `display()` (see the design notes).
     pub extra_params: BTreeMap<String, f64>,
 }
 
@@ -1007,14 +893,9 @@ impl RootBaseline {
             } else {
                 DEFAULT_FRAME_PERIOD_MS
             },
-            // 【布局键随参数表走】它由**组装者**写进 `TrackParamsState`
-            // （见 `crate::editor::pitch_ledger::apply_assembled_pitch`），这里原样搬运。
-            //
-            // 【为什么上一轮是 `None`】当时的注释写着"布局键只有组装者知道，由
-            // `baseline_for` 在第一次用到时重建一次"。那个假设在 ARA 形态下不成立：
-            // 文档时间线的 `source_path` 是宿主的 persistent id，内容缓存按真实路径
-            // 建键，`baseline_for` 永远重建不出东西 —— 于是"第一次"永远不会到来，
-            // 基线永久停在"未知布局"，而下游把它当成"就是当前布局"。
+            // The layout key travels with the parameter table: the assembler writes it into
+            // `TrackParamsState` (see `crate::editor::pitch_ledger::apply_assembled_pitch`);
+            // carry it as is. It must not be left `None` (see the design notes).
             layout_key: params.pitch_layout_key.clone(),
             content_key: params.pitch_orig_key.clone(),
             pitch_orig: params.pitch_orig.clone(),
@@ -1028,7 +909,7 @@ impl RootBaseline {
                 || !params.tension_orig.is_empty(),
             revision: 1,
             analysis_pending: false,
-            // 【轨道设置随基线走】它们不是曲线，但显示数组必须带上它们 —— 见字段文档。
+            // Track settings travel with the baseline: not curves, but the display must carry them.
             extra_params: params
                 .extra_params
                 .iter()
@@ -1037,22 +918,17 @@ impl RootBaseline {
         }
     }
 
-    /// 给这份基线打上布局键 —— **只允许测试夹具使用**。
-    ///
-    /// 【为什么生产路径不允许】"把布局键盖成当前布局"正是这一轮要杀掉的缺陷：
-    /// 曲线是按旧布局组装的，键却写成新的，于是组装器认为"已经是最新的"，永远不再
-    /// 重组装。生产路径的布局键只有一个来源：组装时一起算出来的那一个。
+    /// Stamps a layout key on this baseline: test fixtures only. In production the layout key
+    /// has exactly one source, the one computed during assembly.
     #[cfg(test)]
     pub fn with_layout_for_tests(mut self, layout_key: String) -> Self {
         self.layout_key = Some(layout_key);
         self
     }
 
-    /// 从**显示数组**反推一份基线。
-    ///
-    /// 【只给测试夹具与旧捕获路径用】生产路径的基线必须来自内容缓存（`baseline_for`）。
-    /// 这里会把 `pitch_edit` 当成 `pitch_orig` 填进去 —— 那正是"用户编辑被固化成
-    /// 原始值"的形状，绝不能出现在在线路径上。
+    /// Derives a baseline from a display array: test fixtures and the legacy capture path only.
+    /// It fills `pitch_orig` from `pitch_edit` ("user edits frozen into originals"), so it must
+    /// never run on the live path, whose baseline comes from the content cache (`baseline_for`).
     pub fn from_display(params: &TrackParamsState) -> Self {
         let mut baseline = Self::from_params(params);
         if baseline.pitch_orig.is_empty() && !params.pitch_edit.is_empty() {
@@ -1105,14 +981,9 @@ impl RootBaseline {
         }
     }
 
-    /// 基线层的显示数组：未编辑帧就是派生原始值。
-    ///
-    /// 【不变量：这里必须搬运"不属于帧网格的轨道设置"】`..Default::default()` 的
-    /// 语义是"其余字段一律回默认值"，它只对**派生缓存**成立。轨道设置不是派生缓存：
-    /// 把它们留在默认值上，就等于在每一次显示合成里把用户的选择清空一次。
-    /// 当前的搬运清单只有两项 —— `extra_params`（声码器静态参数）与
-    /// `frame_period_ms`（帧网格本身）。任何新的轨道设置都必须进这份清单，
-    /// 并由 `scripts/checks/check-effect-params-survive-compose.py` 看住。
+    /// Display arrays of the baseline layer: unedited frames are the derived originals.
+    /// Invariant: track settings outside the frame grid (`extra_params`, `frame_period_ms`)
+    /// must be carried over, guarded by `scripts/checks/check-effect-params-survive-compose.py`.
     pub fn display(&self) -> TrackParamsState {
         let count = self.frame_count();
         let pitch_orig = self.pitch_orig.clone();
@@ -1122,10 +993,9 @@ impl RootBaseline {
             dyn_orig: self.dyn_orig.clone(),
             tension_orig: self.tension_orig.clone(),
             pitch_orig_key: self.pitch_key.clone(),
-            // 【布局键必须原样带出】它是"这条曲线属于哪一份布局"的唯一答案，而三态
-            // 由它推导（见 `crate::editor::pitch_ledger`）。上一轮这里被
-            // `..Default::default()` 一起清零，于是前端永远读到 `Absent` —— 用户
-            // 报的"ARA 插件版根本无法展示原始音高参数线"就是这一行。
+            // The layout key must be carried out as is: it is the only answer to "which layout
+            // this curve belongs to" and the three-state is derived from it (see
+            // `crate::editor::pitch_ledger`).
             pitch_layout_key: self.layout_key.clone(),
             dyn_orig_key: self.dyn_key.clone(),
             extra_params: self
@@ -1135,8 +1005,8 @@ impl RootBaseline {
                 .collect(),
             ..Default::default()
         };
-        // 0 是“未编辑”的唯一哨兵；目标曲线由 `compose_root_view` 的 run 覆写。
-        // 不能再把 pitch_orig 整条复制进来 —— 那会把基线伪装成用户所有权。
+        // 0 is the only "unedited" sentinel; `compose_root_view` overwrites it with runs.
+        // Do not copy the whole pitch_orig in: that would disguise the baseline as user-owned.
         params.pitch_edit = vec![0.0; count];
         params.tension_edit = vec![0.0; count];
         params
@@ -1146,16 +1016,8 @@ impl RootBaseline {
     }
 }
 
-/// 一条 run 可能覆盖到的帧下标区间 `[lo, hi)`（**保守上界**）。
-///
-/// 【为什么需要它】`compose_root_view` 的语义是"每个 run 逐帧问一次
-/// `value_at_project_sec`"，而那条函数对窗口外的帧直接返回 `None`。按整条工程
-/// 帧数逐帧问，成本就是 `帧数 × run 数` —— 一个纯粹由写法造成的二次方：它不改变
-/// 任何一个数值，只把"滚一下界面"变成几百毫秒的合成。
-///
-/// 【为什么可以放宽】返回的是**超集**：区间之外的帧照旧由
-/// `value_at_project_sec` 的 `covers` 判据过滤掉。多扫几帧不影响正确性，少扫一帧
-/// 会让编辑线缺一段 —— 所以两端各留了一格余量。
+/// Frame-index range `[lo, hi)` a run can cover (conservative superset, one cell of slack on
+/// each end; see the design notes).
 fn run_frame_window(run: &PlacedRun, frame_period_ms: f64, count: usize) -> std::ops::Range<usize> {
     if count == 0 {
         return 0..0;
@@ -1163,7 +1025,7 @@ fn run_frame_window(run: &PlacedRun, frame_period_ms: f64, count: usize) -> std:
     let fp = frame_period_ms.max(0.1);
     let to_frame = |sec: f64| sec * 1000.0 / fp;
     let lo = to_frame(run.placement.start_sec).floor();
-    // `span_end_sec` 是半开区间终点：最后一格仍然属于这条 run，故向上取整再 +1。
+    // `span_end_sec` is the half-open end: the last cell still belongs to the run, so ceil + 1.
     let hi = to_frame(run.span_end_sec()).ceil() + 1.0;
     if !lo.is_finite() || !hi.is_finite() || hi <= 0.0 {
         return 0..0;
@@ -1173,7 +1035,8 @@ fn run_frame_window(run: &PlacedRun, frame_period_ms: f64, count: usize) -> std:
     lo..hi.max(lo)
 }
 
-/// 由权威 + 基线合成唯一显示视图。纯函数：不读设置、不写状态、不依赖调用顺序。
+/// Composes the single display view from authority + baseline. Pure: reads no settings, writes
+/// no state, independent of call order.
 pub fn compose_root_view(
     root: &str,
     authority: &ParamAuthority,
@@ -1186,8 +1049,8 @@ pub fn compose_root_view(
     } else {
         baseline.frame_period_ms
     };
-    // 权威 run 可以比分析基线更长（先画线、后分析，或冷启动只有存档 run）。
-    // 显示帧数必须由两者共同决定，否则 compose 会在 run 的第一帧前就 break。
+    // Authority runs can be longer than the analysis baseline (draw first, analyze later, or a
+    // cold start with only saved runs), so the frame count is decided by both.
     let authority_frames = authority
         .root(root)
         .map(|root_authority| {
@@ -1195,17 +1058,16 @@ pub fn compose_root_view(
                 .runs
                 .values()
                 .flat_map(|runs| runs.iter())
-                // 【为什么用 span_end 而不是 last sample】run 存的是**格**：最后一格
-                // 一直铺到 `span_end_sec`。按末样本定长度会让视图少一格 —— 拉伸之后的
-                // 那一帧根本没有下标可写，用户看到"边缘的帧变回原始值"。
+                // Size by span_end, not the last sample: a run stores cells and the last cell
+                // extends to `span_end_sec`.
                 .map(|run| (run.span_end_sec() * 1000.0 / fp.max(0.1)).ceil() as usize)
                 .max()
                 .unwrap_or(0)
         })
         .unwrap_or(0);
-    // 【上限】run 的工程位置来自存档/宿主，理论上可以很大；显示数组必须按
-    // 真实工程帧数分配，绝不能由一条越界的 run 决定长度（否则一次恢复就能
-    // 申请出数 GB）。1M 帧与内核既有的"参数帧预算"同量级。
+    // Cap: run positions come from saves/host and can be huge; the display array must never be
+    // sized by an out-of-range run (one restore could allocate gigabytes). 1M frames matches the
+    // kernel's existing parameter-frame budget.
     const MAX_VIEW_FRAMES: usize = 1_000_000;
     let count = baseline
         .frame_count()
@@ -1242,11 +1104,8 @@ pub fn compose_root_view(
             .entry(key.clone())
             .or_insert_with(|| vec![false; count]);
         for run in ordered {
-            // 【只扫这条 run 覆盖的帧】见 [`run_frame_window`]：此前是 `0..count`，
-            // 于是合成成本是「工程帧数 × run 数」。24 万帧（20 分钟 @ 5 ms）配 64 条
-            // 编辑 run，单次合成在 debug 构建里就要 215 ms —— 而它挂在**每一次**参数
-            // 取数上（GUI 的每一次缩放 / 滚动都会走这条路）。窗口化之后成本回到
-            // 「工程帧数 + Σ run 跨度」，与工程长度解耦。
+            // Scan only the frames this run covers ([`run_frame_window`]); `0..count` made the
+            // cost frames x runs on every parameter fetch (see the design notes).
             for frame in run_frame_window(run, fp, count) {
                 let sec = frame as f64 * fp / 1000.0;
                 let Some(mut value) = run.value_at_project_sec(sec) else {
@@ -1289,7 +1148,8 @@ pub fn compose_root_view(
     }
 }
 
-/// 从根视图切出 Clip 局部数组。切窗而不重建曲线，是 App 根数组语义的直接对应。
+/// Slices the clip-local arrays out of the root view. Windowing without rebuilding curves
+/// mirrors the app's root-array semantics.
 pub fn compose_clip_params(
     view: &RootParamView,
     clip: &Clip,
@@ -1300,19 +1160,19 @@ pub fn compose_clip_params(
     } else {
         view.params.frame_period_ms
     };
-    // 【切窗必须与写入同源】根数组的片段内容由 `schedule.rs` 写在
-    // `round(start)` 起的那几帧上；这里用 `floor` 切，渲染器拿到的基线就整体早一帧
-    // （表现为"原始线"与音频差 5 ms，且在 App 路径才出现 —— ARA 路径 start 恒为 0）。
+    // The window must match the writer: `schedule.rs` writes clip content from `round(start)`;
+    // slicing with `floor` would shift the baseline one frame early (5 ms; app path only, as
+    // ARA start is always 0).
     let (start, end) = crate::frame_grid::clip_frame_window(clip.start_sec, clip.length_sec, fp);
     let slice = |values: &[f32], pad: f32| -> Vec<f32> {
         (start..end)
             .map(|index| values.get(index).copied().unwrap_or(pad))
             .collect()
     };
-    // 【空数组的语义是“这一层没有基线”，不是一列零】clip 局部数组是渲染器
-    // 判断“是否有原始值”的唯一入口：把空的 dyn_orig 补成 0 会让 DYN 的 -1
-    // 哨兵解析到 0 dB，整条 clip 被静音；pitch_orig 补零也会让“缺 F0”伪装成
-    // 合法源曲线。非空但较短的曲线仍按 0 补齐，避免越界采样。
+    // An empty array means "this layer has no baseline", not a column of zeros: padding an
+    // empty dyn_orig with 0 would resolve the DYN -1 sentinel to 0 dB and mute the clip, and a
+    // zero pitch_orig would pass "missing F0" off as a valid source curve. Non-empty but
+    // shorter curves are still zero-padded to avoid out-of-bounds sampling.
     let slice_optional = |values: &[f32]| -> Vec<f32> {
         if values.is_empty() {
             Vec::new()
@@ -1403,7 +1263,7 @@ fn normalize_runs(runs: &mut Vec<PlacedRun>) {
     });
 }
 
-/// 切掉 run 与 `[lo, hi)` 相交的样本；区间外的左右残段保留。
+/// Cuts the samples where a run intersects `[lo, hi)`; the left/right remnants outside stay.
 fn split_outside_range(run: PlacedRun, lo: f64, hi: f64, out: &mut Vec<PlacedRun>) {
     if run.values.is_empty() {
         return;

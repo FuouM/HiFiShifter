@@ -13,7 +13,8 @@ fn temp_dir(tag: &str) -> PathBuf {
     dir
 }
 
-/// 顶层媒体进本组、子目录成组、非媒体与隐藏项被筛掉。
+/// Top-level media go in this group, subdirectories form groups, non-media and hidden are
+/// filtered out.
 #[test]
 fn scan_groups_by_directory_and_filters_media() {
     let root = temp_dir("basic");
@@ -41,7 +42,8 @@ fn scan_groups_by_directory_and_filters_media() {
         }),
     );
     assert_eq!(deep.total_files, 2);
-    // 顶层组在前，子目录组在后；子目录的 label 是**相对路径**（前端据此建轨道树）。
+    // Top-level group first, subdirectory groups after; a subdirectory label is a relative path
+    // (the frontend builds the track tree from it).
     assert_eq!(deep.groups.len(), 2);
     assert!(deep.groups[1].label.ends_with("/Takes"));
     assert!(deep.groups[1].paths[0].ends_with("take2.flac"));
@@ -49,12 +51,12 @@ fn scan_groups_by_directory_and_filters_media() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// 文件系统根与不存在的路径被拒绝，且**不**产生空组。
+/// File system roots and missing paths are rejected and produce **no** empty group.
 #[test]
 fn scan_rejects_drive_roots_and_missing_paths() {
-    // 判据是"没有 parent"，因此 Windows 是盘符根、Unix 是 `/`。此前这里硬编码
-    // `C:\`，在 Unix 上它只是个不存在的相对路径（理由变成 `not_found`），
-    // 断言 `drive_root` 必然失败 —— 该用例只在 Windows 上跑得通。
+    // The criterion is "no parent": a drive root on Windows, `/` on Unix. A hard-coded
+    // drive-letter path would be a nonexistent relative path on Unix (reason `not_found`), so
+    // asserting `drive_root` would fail there; the case only ran on Windows.
     let root_path = if cfg!(windows) { r"C:\" } else { "/" };
     let missing = temp_dir("reject").join("gone");
     let result = collect_folder_media(
@@ -82,7 +84,7 @@ fn scan_rejects_drive_roots_and_missing_paths() {
     assert!(reasons.contains(&"virtual_path"));
 }
 
-/// 触顶必须回传 `truncated`，而不是静默给半份结果。
+/// Hitting the cap must return `truncated` instead of silently giving half a result.
 #[test]
 fn scan_reports_truncation_instead_of_silently_cutting() {
     let root = temp_dir("truncate");

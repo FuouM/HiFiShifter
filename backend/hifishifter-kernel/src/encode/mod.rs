@@ -1,13 +1,6 @@
-//! 统一的导出编码层：WAV（hound）/ MP3（rusty_mp3）/ FLAC（rusty_flac）。
+//! Unified export encoding layer: WAV (hound) / MP3 (rusty_mp3) / FLAC (rusty_flac).
 //!
-//! `crate::mixdown` 完成交错 f32 混音后，由 [`create_encoder`] 按
-//! [`OutputSpec`] 创建对应的 [`FileAudioEncoder`]；各实现负责量化
-//! （整数位深可选 TPDF 抖动）、编码与落盘，并在分块推送之间响应取消标志。
-//!
-//! 落盘策略：WAV 走 hound 增量写盘；MP3 与 FLAC 因编码器约束
-//! （rusty_mp3 的 Xing/Info 头、rusty_flac 的 `finish(self)` 全量输出）
-//! 在内存缓冲后一次性写盘，内存峰值 ≈ 成品文件大小 + 编码器内部的全量
-//! PCM/平面缓冲，详见各自模块注释。
+//! Design notes: docs/backend/hifishifter-kernel/encode/mod.md
 
 pub mod flac;
 pub mod mp3;
@@ -19,9 +12,9 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-// ─── 输出描述 ─────────────────────────────────────────────────────────────────
+// --- Output description ----------------------------------------------------------
 
-/// 导出文件格式（serde 序列化为小写字符串）。
+/// Export file format (serialized by serde as a lowercase string).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum OutputFormat {
@@ -44,7 +37,8 @@ impl OutputFormat {
         self.extension()
     }
 
-    /// 宽松解析：用于持久化设置中的字符串字段，非法值由调用方回退默认。
+    /// Lenient parse for string fields of persisted settings; the caller applies its default
+    /// for invalid values.
     pub fn from_name(value: &str) -> Option<Self> {
         match value.trim().to_ascii_lowercase().as_str() {
             "wav" => Some(OutputFormat::Wav),
@@ -55,7 +49,7 @@ impl OutputFormat {
     }
 }
 
-/// WAV 位深：16 / 24-bit 整数与 32-bit 浮点。
+/// WAV bit depth: 16 / 24-bit integer and 32-bit float.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum WavBitDepth {
@@ -65,7 +59,7 @@ pub enum WavBitDepth {
     F32,
 }
 
-/// FLAC 位深：rusty_flac 支持 8/16/24，导出面开放 16/24。
+/// FLAC bit depth: rusty_flac supports 8/16/24, the export surface offers 16/24.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum FlacBitDepth {
@@ -74,13 +68,13 @@ pub enum FlacBitDepth {
     I24,
 }
 
-/// 抖动模式：仅作用于整数位深输出（WAV i16/i24、FLAC）；浮点输出忽略。
+/// Dither mode: applies only to integer bit depths (WAV i16/i24, FLAC); ignored for float output.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum DitherMode {
     #[default]
     None,
-    /// TPDF（三角概率密度函数）抖动，峰峰幅度 2 LSB。
+    /// TPDF (triangular probability density) dither, 2 LSB peak-to-peak.
     Tpdf,
 }
 
@@ -92,7 +86,7 @@ impl DitherMode {
         }
     }
 
-    /// 宽松解析：非法值回退 `None`。
+    /// Lenient parse: an invalid value becomes `None`.
     pub fn from_name(value: &str) -> Option<Self> {
         match value.trim().to_ascii_lowercase().as_str() {
             "none" => Some(DitherMode::None),
@@ -102,7 +96,7 @@ impl DitherMode {
     }
 }
 
-/// 导出声道模式：Mono = (L+R)×0.5 下混，在编码分叉点之前完成。
+/// Export channel mode: Mono = (L+R) x 0.5 downmix, done before the encoder fork.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ChannelMode {
@@ -119,7 +113,7 @@ impl ChannelMode {
         }
     }
 
-    /// 宽松解析：非法值回退 `Stereo`。
+    /// Lenient parse: an invalid value becomes `Stereo`.
     pub fn from_name(value: &str) -> Option<Self> {
         match value.trim().to_ascii_lowercase().as_str() {
             "stereo" => Some(ChannelMode::Stereo),
@@ -129,11 +123,10 @@ impl ChannelMode {
     }
 }
 
-/// MP3 码率模式：CBR 固定码率（rusty_mp3 内部 `snap_bitrate` 吸附到 MPEG
-/// 合法档位）；VBR 为 ffmpeg/LAME 式质量档（`-q:a`，0 = 最优 ~ 9 = 最小），
-/// 经 `rusty_mp3::vbr_quality_index` 映射为目标平均码率。
-///
-/// 立体声 / 联合立体声由 rusty_mp3 逐帧自动决策，不作为用户参数暴露。
+/// MP3 bitrate mode: CBR is a fixed bitrate (rusty_mp3 `snap_bitrate` snaps it to a legal MPEG
+/// tier); VBR is an ffmpeg/LAME-style quality tier (`-q:a`, 0 = best ... 9 = smallest) mapped to a
+/// target average bitrate by `rusty_mp3::vbr_quality_index`. Stereo / joint stereo is decided per
+/// frame by rusty_mp3 and is not exposed as a user parameter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(
     tag = "mode",
@@ -147,12 +140,12 @@ pub enum Mp3BitrateMode {
 
 impl Default for Mp3BitrateMode {
     fn default() -> Self {
-        // VBR q2 ≈ 190 kbps 均值，LAME 社区公认的近似透明档。
+        // VBR q2 ~ 190 kbps average, the near-transparent tier accepted in the LAME community.
         Mp3BitrateMode::Vbr { quality_index: 2 }
     }
 }
 
-/// MP3 ID3v2 标签；写入前会按 [`Mp3Tags::normalized`] 修剪并跳过全空标签。
+/// MP3 ID3v2 tag; trimmed by [`Mp3Tags::normalized`] before writing, all-empty tags are skipped.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Mp3Tags {
@@ -175,7 +168,7 @@ impl Mp3Tags {
             .map(str::to_string)
     }
 
-    /// 修剪空白；全部字段为空 ⇒ `None`（调用方跳过 ID3 写入）。
+    /// Trims whitespace; all fields empty => `None` (the caller skips ID3 writing).
     pub fn normalized(&self) -> Option<Mp3Tags> {
         let tags = Mp3Tags {
             title: Self::trim_opt(&self.title),
@@ -217,7 +210,7 @@ pub struct FlacEncodeOptions {
 
 impl Default for FlacEncodeOptions {
     fn default() -> Self {
-        // 级别 5 = libFLAC/ffmpeg 默认，速度与压缩率的平衡点。
+        // Level 5 = libFLAC/ffmpeg default, the balance of speed and compression.
         FlacEncodeOptions {
             bit_depth: FlacBitDepth::I24,
             compression_level: 5,
@@ -225,7 +218,8 @@ impl Default for FlacEncodeOptions {
     }
 }
 
-/// 完整导出编码描述。采样率由 `MixdownOptions.sample_rate` 决定，不在此处。
+/// Full export encoding description. The sample rate comes from `MixdownOptions.sample_rate`,
+/// not from here.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct OutputSpec {
@@ -238,12 +232,13 @@ pub struct OutputSpec {
 }
 
 impl OutputSpec {
-    /// 内部渲染（临时文件、胶合烘焙）：32-bit float WAV，不受用户设置影响。
+    /// Internal rendering (temp files, glue bake): 32-bit float WAV, unaffected by user settings.
     pub fn wav_32f() -> Self {
         Self::default()
     }
 
-    /// 旧协议兼容：仅 bit_depth 驱动的 WAV 导出（16/24 → 整数，其余 → 32f）。
+    /// Legacy-protocol compatibility: WAV export driven by bit_depth only (16/24 -> integer,
+    /// otherwise 32f).
     pub fn wav_legacy(bit_depth: u32) -> Self {
         let mut spec = Self::default();
         spec.wav.bit_depth = match bit_depth {
@@ -255,21 +250,21 @@ impl OutputSpec {
     }
 }
 
-// ─── 扩展名联动 ───────────────────────────────────────────────────────────────
+// --- Extension linkage -----------------------------------------------------------
 
-/// 已知可替换的音频扩展名（ASCII 大小写不敏感）。
+/// Known replaceable audio extensions (ASCII case-insensitive).
 const KNOWN_AUDIO_EXTENSIONS: &[&str] = &["wav", "mp3", "flac"];
 
-/// 把文件名（或相对路径的末段）的扩展名替换 / 补全为目标格式扩展名。
-///
-/// 规则：末段已有 wav/mp3/flac 扩展名 → 原地替换；其余情况（无扩展名或
-/// 其他扩展名）→ 追加。用于格式切换时输出路径的自动联动。
+/// Replaces / completes the extension of a file name (or the last segment of a relative path)
+/// with the target format's. A last segment already ending in wav/mp3/flac is replaced in place;
+/// otherwise (no or another extension) the extension is appended. Used to keep the output path in
+/// step when the format is switched.
 pub fn with_format_extension(file_name: &str, format: OutputFormat) -> String {
     let target = format.extension();
     let lower = file_name.to_ascii_lowercase();
     for ext in KNOWN_AUDIO_EXTENSIONS {
         let suffix = format!(".{ext}");
-        // 严格长于后缀，避免把 ".wav" 这类裸扩展名误当词干。
+        // Strictly longer than the suffix, so a bare extension like ".wav" is not taken as a stem.
         if lower.len() > suffix.len() && lower.ends_with(&suffix) {
             let stem = &file_name[..file_name.len() - suffix.len()];
             return format!("{stem}.{target}");
@@ -278,16 +273,15 @@ pub fn with_format_extension(file_name: &str, format: OutputFormat) -> String {
     format!("{file_name}.{target}")
 }
 
-// ─── 编码器接口 ───────────────────────────────────────────────────────────────
+// --- Encoder interface -----------------------------------------------------------
 
-/// 导出编码错误；`Display` 直接产出命令层的错误码字符串。
+/// Export encoding error; `Display` yields the command layer's error code string directly.
 #[derive(Debug)]
 pub enum EncodeError {
-    /// 用户取消（错误码 `export_cancelled`，与既有导出取消语义一致）。
+    /// User cancelled (error code `export_cancelled`, as in the existing export-cancel semantics).
     Cancelled,
-    /// 参数或输入不合法；携带既有风格的错误码。
+    /// Invalid parameters or input; carries an error code in the existing style.
     Invalid(String),
-    /// 文件 I/O 失败。
     Io(std::io::Error),
 }
 
@@ -313,30 +307,30 @@ impl From<std::io::Error> for EncodeError {
     }
 }
 
-/// 编码完成摘要。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EncodeSummary {
     pub bytes_written: u64,
 }
 
-/// 文件音频编码器：接收 interleaved f32 `[-1, 1]` 分块直至
-/// [`FileAudioEncoder::finish`]。
+/// File audio encoder: receives interleaved f32 `[-1, 1]` chunks until
+/// [`FileAudioEncoder::finish`].
 pub trait FileAudioEncoder {
-    /// 推送一段交错样本（长度必须是声道数的整数倍）。
-    /// 实现内部负责量化与编码；取消标志应在每个分块边界被检查。
+    /// Pushes interleaved samples (length must be a multiple of the channel count). The
+    /// implementation quantizes and encodes; the cancel flag is checked at every chunk boundary.
     fn push(&mut self, interleaved: &[f32]) -> Result<(), EncodeError>;
 
-    /// 结束输入并落盘，返回写盘摘要。取消或失败时由上层负责清理半成品。
+    /// Ends input and writes the file, returning a summary; on cancel or failure the caller
+    /// cleans up the partial file.
     fn finish(self: Box<Self>) -> Result<EncodeSummary, EncodeError>;
 }
 
-/// MP3 支持的采样率（MPEG-2.5 / MPEG-2 / MPEG-1 Layer III 表）。
-/// 88.2/96/176.4/192 kHz 不受支持 —— 由 UI 预先纠正，这里硬校验兜底。
+/// Sample rates MP3 supports (MPEG-2.5 / MPEG-2 / MPEG-1 Layer III tables). 88.2/96/176.4/192
+/// kHz are unsupported: the UI corrects them first and this is the hard check behind it.
 pub const MP3_SAMPLE_RATES: &[u32] = &[
     8_000, 11_025, 12_000, 16_000, 22_050, 24_000, 32_000, 44_100, 48_000,
 ];
 
-/// 按 [`OutputSpec`] 创建对应格式的编码器。
+/// Creates the encoder of the matching format for an [`OutputSpec`].
 pub fn create_encoder(
     output_path: &Path,
     spec: &OutputSpec,

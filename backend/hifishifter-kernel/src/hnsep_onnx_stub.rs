@@ -1,10 +1,11 @@
-//! 未启用ONNX时保留HNSEP接口契约，不把缺模型报告为成功。
+//! Keeps the HNSEP interface contract when ONNX is disabled; a missing model is never
+//! reported as success.
 
 pub fn is_available() -> bool {
     false
 }
 
-/// 与 onnx 变体同名；无 onnx 构建下无调用方，保留以维持接口一致。
+/// Same name as the onnx variant; no callers without onnx, kept for interface parity.
 pub fn probe_load() -> Result<String, String> {
     Err("onnx feature disabled".to_string())
 }
@@ -27,21 +28,21 @@ pub fn ensure_background_prewarm() {}
 
 pub fn ensure_cache_capacity(_min_capacity: usize) {}
 
-/// 与 onnx 变体同名：take 切换等场景的缓存失效在 stub 下为 no-op。
+/// Same name as the onnx variant: cache invalidation (e.g. take switches) is a no-op here.
 pub fn clear_separation_cache() {}
 
-/// 未编译模型时无推理/缓存占用。
+/// No inference / cache use without a compiled model.
 pub fn separation_cache_stats() -> (u64, u64, usize) {
     (0, 0, 0)
 }
 
-/// 未编译模型时不能签发合成缓存身份。
+/// Without a compiled model no synthesis cache identity can be issued.
 pub fn cache_identity() -> Result<String, String> {
     Err("onnx feature disabled".into())
 }
 
-/// 仅返回噪声 stem 的便捷封装；stub 下与完整分离一致地报错，
-/// 调用方（气声路径）已有降级处理。
+/// Convenience wrapper returning only the noise stem; errors like full separation in the stub,
+/// and the caller (breath path) already degrades.
 pub fn infer_noise_mono(
     _clip_id: &str,
     _audio_mono: &[f32],

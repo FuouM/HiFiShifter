@@ -2,8 +2,9 @@ use super::*;
 
 const SR: f32 = 11_025.0;
 
-/// 合成稳态元音：脉冲串（F0）经两个二阶共振器**并联**求和（Klatt 并联式）。
-/// 并联求和的谱峰位于各共振器极点附近（级联式会因乘积响应使峰位偏移）。
+/// Synthesizes a steady-state vowel: a pulse train (F0) through two second-order resonators in
+/// **parallel** (Klatt parallel form). Parallel summing puts spectral peaks near each resonator's
+/// poles (a cascade would shift them through the product response).
 fn synth_vowel(f0: f32, f1: f32, f2: f32, sr: f32, secs: f32) -> Vec<f32> {
     let n = (sr * secs) as usize;
     let period = (sr / f0).round() as usize;
@@ -16,11 +17,11 @@ fn synth_vowel(f0: f32, f1: f32, f2: f32, sr: f32, secs: f32) -> Vec<f32> {
     let mut out = Vec::with_capacity(n);
     for i in 0..n {
         let x = if i % period == 0 { 1.0 } else { 0.0 };
-        // 共振器 1
+        // Resonator 1
         let o1 = x + 2.0 * r1 * t1.cos() * y1[0] - r1 * r1 * y1[1];
         y1[1] = y1[0];
         y1[0] = o1;
-        // 共振器 2（独立激励 = 并联）
+        // Resonator 2 (independent excitation = parallel)
         let o2 = x + 2.0 * r2 * t2.cos() * y2[0] - r2 * r2 * y2[1];
         y2[1] = y2[0];
         y2[0] = o2;
@@ -48,8 +49,8 @@ fn poly_roots_rejects_non_monic_or_degenerate() {
     assert!(poly_roots(&[]).is_none());
 }
 
-/// 白噪声（LCG 确定性）激励两个并联共振器：教科书式 AR 模型，
-/// LPC 理论上应精确恢复极点。
+/// Deterministic (LCG) white noise excites two parallel resonators: a textbook AR model whose
+/// poles LPC should recover exactly in theory.
 fn synth_ar(f1: f32, f2: f32, sr: f32, secs: f32) -> Vec<f32> {
     let n = (sr * secs) as usize;
     let r1 = (-(std::f32::consts::PI * 80.0) / sr).exp();
@@ -61,7 +62,7 @@ fn synth_ar(f1: f32, f2: f32, sr: f32, secs: f32) -> Vec<f32> {
     let mut seed = 0x12345678_u32;
     let mut out = Vec::with_capacity(n);
     for _ in 0..n {
-        // LCG → [-1, 1) 白噪声
+        // LCG -> white noise in [-1, 1)
         seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
         let x = (seed as f32 / u32::MAX as f32) * 2.0 - 1.0;
         let o1 = x + 2.0 * r1 * t1.cos() * y1[0] - r1 * r1 * y1[1];
@@ -77,7 +78,8 @@ fn synth_ar(f1: f32, f2: f32, sr: f32, secs: f32) -> Vec<f32> {
 
 #[test]
 fn levinson_durbin_recovers_ar_poles() {
-    // 教科书式 AR 模型（白噪声激励）下，LPC 极点应落在真值 10% 以内。
+    // For a textbook AR model (white-noise excitation), LPC poles should land within 10% of the
+    // truth.
     let signal = synth_ar(800.0, 1_200.0, SR, 0.3);
     let frame_len = (SR * 0.025) as usize;
     let start = signal.len() / 2;
@@ -109,7 +111,7 @@ fn levinson_durbin_recovers_synth_vowel_formants() {
     let f2_true = 1_200.0_f32;
     let signal = synth_vowel(150.0, f1_true, f2_true, SR, 0.3);
     let frame_len = (SR * 0.025) as usize;
-    // 取信号中段一帧（避开起振暂态）
+    // Take one frame from mid-signal (avoid the onset transient)
     let start = signal.len() / 2;
     let frame = &signal[start..start + frame_len];
     let lpc = analyze_frame(frame, SR, 12).expect("voiced frame must analyze");
@@ -188,7 +190,7 @@ fn poles_to_coeffs_roundtrip() {
 
 #[test]
 fn roots_to_poles_drops_unstable_roots() {
-    // 根 1.2（不稳定）与 0.5∠1rad ± 共轭（稳定共轭对）
+    // Root 1.2 (unstable) and 0.5 at angle 1 rad +- conjugate (a stable conjugate pair)
     let angle = 1.0_f32;
     let radius = 0.5_f32;
     let roots = vec![
@@ -213,7 +215,7 @@ fn analyze_frame_returns_none_on_silence() {
 
 #[test]
 fn poles_to_coeffs_clamps_unstable_radius() {
-    // 带宽极小 → 半径可能 >= 1，必须被 clamp 到稳定域
+    // Tiny bandwidth -> the radius may be >= 1 and must be clamped into the stable domain
     let pairs = [Pole {
         freq_hz: 500.0,
         bandwidth_hz: 0.0,

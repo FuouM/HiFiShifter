@@ -1,32 +1,11 @@
-//! 整 Clip 渲染键（render key）的**唯一**构建处。
+//! The single place where whole-clip render keys are built.
 //!
-//! 【为什么单独成模块】渲染缓存（内存 `RenderedClipCache` + 磁盘 `render_cache`）的
-//! 键必须来自同一份输入口径：任何一处参数漂移都会让"写入的键"与"查询的键"不一致 ——
-//! 轻则缓存永久 miss，重则跨参数误命中（把为别的参数渲染的音频当成本次结果）。
-//!
-//! 这份口径原先只存在于 `commands/playback.rs` 的私有函数里。把它上提为独立模块的
-//! 目的是：**让导出等新的消费方也能算出与预览完全一致的键**，而不是各写一份。
-//! 导出若要复用渲染缓存，这是前置条件。
-//!
-//! # 契约
-//! - 键由三部分组成：clip 自身（源身份 / 时间与源窗口 / 速率 / 倒放 / Loop / 声道 /
-//!   formant / Take）、根轨道的参数状态（pitch 曲线切片、extra 曲线与参数、帧周期）、
-//!   以及调用方传入的渲染器 id、采样率、Compose 开关与音阶签名；随后由
-//!   [`crate::synth_clip_cache::compute_rendered_clip_hash`] 混入**管线指纹**与
-//!   拉伸设置。
-//! - "这个 clip 是否参与渲染"由 [`resolve_render_material`] 统一回答
-//!   （muted / 无源 / 无需处理器渲染 → 不参与）。它同时是"能否复用缓存"的天然门禁。
-//!
-//! # 特殊说明（给将来的导出复用）
-//! 键**不包含任何"处理窗口"信息**：导出范围、Loop 平铺的窗口量化、前导静音的对齐
-//! 方式都不在键里。所以"键相同"只说明**输入相同**；消费方还必须自行保证
-//! "自己处理的那段音频 == 缓存里存的那段"（缓存存的是整条 clip、clip 局部帧 0 起、
-//! 含前导静音），否则仍会误用。这条约束是导出复用设计里最容易漏掉的一环。
+//! Design notes: docs/backend/hifishifter-kernel/render_key.md
 
 use crate::state::{Clip, TimelineState, Track, TrackParamsState};
 use crate::synth_clip_cache::RenderedClipHashInput;
 
-/// Clip 播放速率（非法值按 1.0 处理，与实时引擎口径一致）。
+/// Clip playback rate (invalid values count as 1.0, matching the realtime engine).
 pub fn clip_playback_rate(clip: &Clip) -> f64 {
     let rate = clip.playback_rate as f64;
     if rate.is_finite() && rate > 0.0 {
@@ -36,20 +15,19 @@ pub fn clip_playback_rate(clip: &Clip) -> f64 {
     }
 }
 
-/// clip 的渲染材料：根轨道的参数与轨道本身。
+/// Render material of a clip: the root track's parameters and the track itself.
 pub struct ClipRenderMaterial<'a> {
     pub entry: &'a TrackParamsState,
     pub track: &'a Track,
 }
 
-/// 解析 clip 的渲染材料，并回答"这个 clip 当前是否需要渲染"。
+/// Resolves a clip's render material and answers "does this clip need rendering now".
 ///
-/// ★ 这是该判定的**唯一实现**：收集待渲染（热路径）与 miss 归因诊断都必须经由
-/// 它。两处各写一份必然漂移，而漂移的后果是"写入的键"与"查询的键"不一致 ——
-/// 轻则永久 miss，重则跨参数误命中（见本模块与 `synth_clip_cache` 的契约）。
+/// This is the only implementation of that decision: pending-render collection (hot path) and
+/// miss-attribution diagnostics must both use it, or written and queried keys drift apart.
 ///
-/// `find_track` 由调用方注入：热路径传预构建的 O(1) 查找表，诊断路径传线性查找
-/// （每次 miss 至多一次，轨道数是常数级）。
+/// `find_track` is injected: the hot path passes a prebuilt O(1) lookup, diagnostics a linear
+/// search (at most once per miss; track count is small).
 pub fn resolve_render_material<'a>(
     timeline: &'a TimelineState,
     clip: &Clip,
@@ -58,23 +36,22 @@ pub fn resolve_render_material<'a>(
     if clip.muted || clip.source_path.is_none() {
         return None;
     }
-    // 使用新的检测逻辑：检查 clip 是否需要 pitch edit
+    // Check whether the clip needs pitch editing
     let clip_start_sec = clip.start_sec.max(0.0);
     if !crate::pitch_editing::does_clip_need_processor_render(timeline, clip, clip_start_sec) {
         return None;
     }
-    // 获取 pitch edit 参数（按根轨道）
+    // Fetch the pitch-edit parameters (per root track)
     let clip_root = timeline.resolve_root_track_id(&clip.track_id)?;
     let entry = timeline.params_by_root_track.get(&clip_root)?;
     let track = find_track(&clip_root)?;
     Some(ClipRenderMaterial { entry, track })
 }
 
-/// 构造整 Clip 渲染哈希输入。
+/// Builds the whole-clip render hash input.
 ///
-/// ★ 所有需要计算渲染缓存键的位置（收集待渲染、气声噪声键、快照回退，以及将来的
-/// 导出复用）都必须经由本函数：任何一处参数口径漂移都会让"写入的键"与"查询的键"
-/// 不一致 —— 轻则缓存永久 miss，重则跨参数误命中。
+/// Every place that computes a render-cache key (pending collection, breath-noise key, snapshot
+/// fallback, future export reuse) must go through this function so key inputs cannot drift.
 pub fn build_rendered_hash_input<'a>(
     clip: &'a Clip,
     entry: &'a TrackParamsState,
@@ -118,7 +95,8 @@ pub fn build_rendered_hash_input<'a>(
     }
 }
 
-/// 组装单个 clip 的渲染键输入（与收集、快照回退共用同一口径）。
+/// Assembles the render-key input of one clip (same definition as collection and snapshot
+/// fallback).
 pub fn rendered_hash_input_for_clip<'a>(
     timeline: &'a TimelineState,
     clip: &'a Clip,
@@ -142,16 +120,8 @@ pub fn rendered_hash_input_for_clip<'a>(
     ))
 }
 
-/// 计算渲染键的测试必须持有的**共享锁**。
-///
-/// 【为什么需要】渲染键会混入「运行时拉伸设置」这个**进程级全局**
-/// （`time_stretch::current_runtime_stretch_settings`），而 `cargo test` 默认多线程并行。
-/// 于是"读全局算键"的测试与"改全局"的测试并发时，同一个测试内的两次键计算可能跨越一次
-/// 全局变更 —— 产生与代码无关的间歇性失败（实测：5 次运行失败 1 次）。
-///
-/// 约定：凡是**计算渲染键**的测试都持读锁（可并发），唯一改写该全局的测试持写锁。
-/// 新增"算键"的测试（如 `audio::mixdown` 的导出复用往返测试）也必须持读锁 ——
-/// 否则会以同样方式偶发失败，且失败信息指向被测代码，极难定位。
+/// Shared lock that tests computing render keys must hold: tests that compute keys take the read
+/// lock, the one test that rewrites the runtime stretch settings takes the write lock.
 #[cfg(test)]
 pub mod test_locks {
     use crate::sync::RwLockExt;
@@ -159,12 +129,12 @@ pub mod test_locks {
 
     static STRETCH_GLOBAL_LOCK: RwLock<()> = RwLock::new(());
 
-    /// 读锁：允许并发，但排除"正在改全局"的测试。
+    /// Read lock: concurrent, but excludes tests that are changing the global.
     pub fn lock_stretch_global_read() -> RwLockReadGuard<'static, ()> {
         STRETCH_GLOBAL_LOCK.read_or_recover()
     }
 
-    /// 写锁：仅"改写运行时拉伸设置"的测试持有。
+    /// Write lock: held only by tests that rewrite the runtime stretch settings.
     pub fn lock_stretch_global_write() -> RwLockWriteGuard<'static, ()> {
         STRETCH_GLOBAL_LOCK.write_or_recover()
     }

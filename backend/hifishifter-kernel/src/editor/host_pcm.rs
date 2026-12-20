@@ -1,4 +1,7 @@
-//! 宿主PCM的私有分析副本：只写调用方提供的私有目录，绝不把宿主ID当文件读取。
+//! Private analysis copies of host PCM: writes only into the caller's private directory and
+//! never reads a host ID as a file.
+//!
+//! Design notes: docs/backend/hifishifter-kernel/editor/host_pcm.md
 use crate::state::TimelineState;
 use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
@@ -9,41 +12,25 @@ pub struct PcmView<'a> {
     pub planes: &'a [Vec<f32>],
 }
 
-/// 遇到倒放 clip 时怎么办。
-///
-/// 【为什么需要两种】两条调用路径对"倒放"的含义完全不同：
-/// - **独立 App** 的工程文件里倒放是合法内容（导入/导出都支持），遇到它说明数据或调用方
-///   有问题 —— 硬失败是对的，能立刻暴露。
-/// - **ARA 插件**里的倒放是**宿主**的既有状态（REAPER 的 `SOURCE SECTION MODE` /
-///   负 `PLAYRATE`），用户没做错任何事。ARA 又不提供反向 PCM，插件渲染不出正确的反向
-///   内容 —— 但"一个片段倒放"不该升级成"整个插件打不开"。所以插件要**隔离**：
-///   该 clip 不物化（无源、界面显示为宿主处理），其余照常。
+/// What to do when a clip is reversed. The standalone app rejects it; the plugin isolates or
+/// materializes it (see the design notes).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReversePolicy {
-    /// 遇到倒放即整份失败（独立 App 的既有行为）。
+    /// Fail the whole call on a reversed clip (standalone app behavior).
     Reject,
-    /// 跳过倒放 clip：不物化、不报错，其余照常。
+    /// Skip reversed clips: no materialization, no error, the rest proceeds.
     Isolate,
-    /// 照常物化倒放 clip —— 方向交给下游消费方。
-    ///
-    /// 【为什么插件用这一支而不是 `Isolate`】隔离是"宁可显示占位，也不拿正向 PCM
-    /// 当反向内容"的安全选择，代价是倒放片段**永远渲染不出来**。当播种层已按宿主
-    /// 事实把 ARA 的**镜像窗口翻回正向**（`project_host_take_facts_locked`）后，
-    /// 内核的倒放消费数学（`clip_playback_window_sec` 反向取窗 + `reverse_*`）
-    /// 自会产出正确的反向内容 —— 此时物化的**正向** WAV 是正确输入，隔离反而
-    /// 会让它缺失。分析也依赖它（分析读正向完整源，装配期再镜像）。
+    /// Materialize reversed clips as usual; direction is left to the downstream consumer
+    /// (the plugin's choice; see the design notes).
     Materialize,
 }
 
-/// 宿主 PCM 的累计字节上限。
-///
-/// 【为什么不再是 512 MiB】那个数字来自"载荷要穿过一条 64 MiB 的 IPC 帧"的年代：
-/// 它守的是**传输**，不是磁盘。工作区交接把音频落成磁盘文件之后，唯一需要防的是
-/// "一次导入把内存吃光"，而不是"这一份能不能过管道"。16 GiB 留作一条理智线。
+/// Cumulative byte cap for host PCM. A sanity line, not a transport limit (see design notes).
 pub const MAX_HOST_PCM_BYTES: usize = 16 * 1024 * 1024 * 1024;
 
-/// 在所有源/几何校验成功后生成只用于波形与分析的WAV，返回路径→宿主ID反向表。
-/// 音频渲染仍从ARA授权PCM注入；不回读这些文件作为宿主供音。
+/// After all source/geometry checks pass, writes WAVs used only for waveform and analysis and
+/// returns a path -> host ID reverse map. Audio rendering still injects ARA-authorized PCM;
+/// these files are never read back as host-supplied audio.
 pub fn materialize(
     timeline: TimelineState,
     sources: &[PcmView<'_>],
@@ -58,8 +45,10 @@ pub fn materialize(
     )
 }
 
-/// 同进程授权源已由调用者计入硬预算；文件流式写出不复制PCM，不按时长拒绝正常长源。
-/// 外部IPC入口仍走materialize的64MiB限制，不能借此扩大旧传输协议。
+/// In-process authorized sources are already counted against the hard budget by the caller;
+/// files are streamed without copying PCM, so long sources are not rejected by duration.
+/// The external IPC entry still uses the 64 MiB limit of `materialize`; do not widen the old
+/// transport protocol through this.
 pub fn materialize_with_byte_limit(
     timeline: TimelineState,
     sources: &[PcmView<'_>],
@@ -156,11 +145,8 @@ fn materialize_impl(
             .ok_or("host PCM size overflow")?;
         if bytes > byte_limit
             || pcm.persistent_id.is_empty()
-            // 【为什么不再限定 44.1/48k】与 `render/source.rs` 的读取门保持**同一条判据**。
-            // 那一侧已经放开到 8k..=384k（宿主工程与素材可能是 88.2/96/176.4/192k），
-            // 理由写在它的注释里：读取是离线的，下游两处都会重采样。这里若仍只认
-            // 44.1/48k，就会出现"读进来了、`publish` 了，然后 `materialize` 整会话失败"
-            // —— 一个 96 kHz 素材就能让插件打不开。两处判据分叉是这次的真实缺陷。
+            // Same sample-rate criterion as the read gate in `render/source.rs` (8k..=384k);
+            // the two must not diverge.
             || !(8000..=384_000).contains(&pcm.sample_rate)
             || !(1..=2).contains(&pcm.planes.len())
             || frames == 0
@@ -173,15 +159,11 @@ fn materialize_impl(
             return Err("invalid or oversized host PCM".into());
         }
     }
-    // 被隔离（跳过物化）的倒放 clip。第二趟改写路径时也要跳过它们 ——
-    // 它们已经没有源引用，`known[...]` 会失败。
+    // Isolated (not materialized) reversed clips; the second pass must skip them since they
+    // no longer hold a source reference.
     let mut isolated: BTreeSet<String> = BTreeSet::new();
-    // 【T-C2：缺 PCM 的 clip 逐条降级，而不是让整份快照失败】
-    //
-    // 旧契约是"任意一条 clip 的源不在本次 sources 里 ⇒ 整份失败"。而它唯一的消费者
-    // （插件的工作区快照）只能靠"提前把所有缺源的 clip 清掉"来绕开 —— 代价是
-    // "这一轮有没有 PCM"直接决定"这一轮有没有身份"，一次收回访问就让所有片段变占位。
-    // 现在：缺源的那几条**只**在这份快照里没有源（界面按占位渲染），其余全部照常。
+    // T-C2: clips whose PCM is missing degrade individually instead of failing the whole
+    // snapshot; they lose their source only in this snapshot (shown as placeholders).
     let mut missing: BTreeSet<String> = BTreeSet::new();
     for clip in &mut timeline.clips {
         clip.normalize_takes();
@@ -191,9 +173,8 @@ fn materialize_impl(
                     return Err("ARA reverse playback is unsupported".into());
                 }
                 ReversePolicy::Isolate => {
-                    // 隔离：**不物化**。清掉源引用而不是留着它 —— 留着会让下游把它当成
-                    // "有源"，于是拿正向 PCM 当反向内容渲染（那是错的，且不可见）。
-                    // 清掉之后界面按"无源占位"渲染，与"宿主在处理这一条"是同一个事实。
+                    // Isolate: clear the source reference rather than keep it, or downstream
+                    // would render forward PCM as reversed content (wrong, and invisible).
                     clip.source_path = None;
                     clip.source_path_relative = None;
                     for take in &mut clip.takes {
@@ -203,7 +184,7 @@ fn materialize_impl(
                     isolated.insert(clip.id.clone());
                     continue;
                 }
-                // 照常物化：走下面的常规几何校验与路径改写。
+                // Materialize as usual via the geometry checks and path rewrite below.
                 ReversePolicy::Materialize => {}
             }
         }
@@ -224,7 +205,7 @@ fn materialize_impl(
             std::iter::once(&clip.source_path).chain(clip.takes.iter().map(|t| &t.source_path))
         {
             match id.as_deref() {
-                // 本来就没有源：占位片段，不是缺 PCM。
+                // No source at all: a placeholder clip, not missing PCM.
                 None => {}
                 Some(id) if !known.contains_key(id) => lacking = true,
                 Some(_) => {}
@@ -300,12 +281,12 @@ fn materialize_impl(
         reverse.insert(path, pcm.persistent_id.to_owned());
     }
     for clip in &mut timeline.clips {
-        // 被隔离的倒放 clip 没有源引用，跳过 —— 它们保持无源（界面按占位渲染）。
+        // Isolated reversed clips hold no source reference; keep them source-less.
         if isolated.contains(&clip.id) {
             continue;
         }
-        // 【T-C2】这一轮没有 PCM 的 clip：只清掉它**这份快照里**的源引用，
-        // 身份本身留在文档侧（下一次读到 PCM 就恢复），其余 clip 不受影响。
+        // T-C2: clear the source reference only in this snapshot; the clip identity stays on
+        // the document side and recovers when PCM is read again.
         if missing.contains(&clip.id) {
             clip.source_path = None;
             clip.source_path_relative = None;
@@ -321,17 +302,9 @@ fn materialize_impl(
             .and_then(|id| paths.get(id).cloned());
         clip.source_path_relative = None;
         for take in &mut clip.takes {
-            /*
-             * 【没有源的 take 不是"缺 PCM"】MIDI take（以及宿主侧的占位 take）本来
-             * 就没有音频源：它们的内容在 `midi_take` 里，PCM 与它们无关。
-             *
-             * 旧实现用 `ok_or("missing host PCM")?` 把"没有源"当成致命错误 —— 而上面
-             * 第一趟已经明确把 `None` 当作"占位、不是缺 PCM"。两趟判据分叉的后果是：
-             * 时间线里只要有一条 MIDI clip，整份 `materialize_with_byte_limit` 就返回
-             * `Err`，`ensure_loaded` 随之失败，所有依赖会话的命令（参数帧、音高、
-             * 波形、选择、编辑）全部报 `missing host PCM` —— **连音频 clip 也一起死**。
-             * 现场日志里 42 条 `missing host PCM` 全部来自这一行。
-             */
+            // A take without a source is not "missing PCM": MIDI and placeholder takes have no
+            // audio source (their content is in `midi_take`). Keep this consistent with the
+            // first pass, which treats `None` as a placeholder.
             let Some(source_id) = take.source_path.clone() else {
                 take.source_path = None;
                 take.source_path_relative = None;
@@ -355,7 +328,7 @@ fn materialize_impl(
         clip.normalize_takes();
     }
     if !missing.is_empty() {
-        // 【T-C2】只记一行，不打断流程：这是"这一轮没读到"，不是"这些片段坏了"。
+        // T-C2: log one line and continue; this is "not read this round", not "clips broken".
         log::warn!(
             "[host-pcm] {} clip(s) have no PCM this round and are shown as placeholders: {}",
             missing.len(),
@@ -365,19 +338,12 @@ fn materialize_impl(
     Ok((timeline, reverse))
 }
 
-/// 校验并解码宿主提供的 PCM 文件，返回 `(采样率, 平面)`。
-///
-/// 【为什么必须校验摘要】路径是**可变的**：宿主写完、接收端读之前，那个文件可能被
-/// 别的东西覆盖（临时目录清理、用户操作）。不校验就会静默地把**别的音频**当成用户的
-/// 编辑存进工程 —— 那是最难排查的一类故障，所以摘要不符时**拒收**，绝不"凑合读"。
-///
-/// 【为什么只认 32-bit float WAV】契约把它写死为唯一形态：一种格式 = 一种判据，
-/// 不必为"某个宿主的容器"维护解码分支。宿主侧转成正向 float WAV 是一行的事，
-/// 而倒放等需要宿主侧先渲染成正向（见契约 §6.9）。
+/// Validates and decodes a host-supplied PCM file, returning `(sample rate, planes)`.
+/// Rejects on digest mismatch; only 32-bit float WAV is accepted (see the design notes).
 pub fn load_pcm_file(path: &Path, expected_blake3: &str) -> Result<(u32, Vec<Vec<f32>>), String> {
     let mut file = std::fs::File::open(path)
         .map_err(|e| format!("open host PCM file {}: {e}", path.display()))?;
-    // 流式摘要：文件可能很大，不在内存里再放一份完整副本。
+    // Streaming digest: the file may be large; avoid a second full in-memory copy.
     let mut hasher = blake3::Hasher::new();
     std::io::copy(&mut file, &mut hasher)
         .map_err(|e| format!("read host PCM file {}: {e}", path.display()))?;
@@ -413,16 +379,9 @@ pub fn load_pcm_file(path: &Path, expected_blake3: &str) -> Result<(u32, Vec<Vec
     Ok((spec.sample_rate, planes))
 }
 
-/// 授权 PCM 的私有分析文件是否可复用。
-///
-/// 【为什么不再逐样本回读比对】缓存文件名 `source-{blake3}.wav` 已经把**整份授权内容**
-/// （persistent_id + 采样率 + 声道数 + 每个样本的 bit 模式）编进名字：内容一变文件名就变，
-/// 旧文件根本不会被选中。于是再逐样本回读整份 WAV 只是在重复推导同一个事实，代价却是
-/// 一次全量 I/O + 解码 —— 长工程上每次导入都要把整首歌再读一遍。
-///
-/// 【现在查什么】头（率/声道/位深/浮点格式）+ 帧数 + **末尾样本可读**：截断与格式损坏
-/// 仍然会被发现并触发原子重建（`materialize` 的 tmp+rename），而载荷内部的随机位翻转
-/// 不再被发现 —— 文件名即内容令牌，这条取舍是有意的。
+/// Whether the private analysis file for authorized PCM can be reused. The file name already
+/// encodes the content, so only header, frame count and last-sample readability are checked
+/// (see the design notes).
 fn matches_authorized_pcm(path: &Path, pcm: &PcmView<'_>) -> bool {
     let Ok(mut wav) = hound::WavReader::open(path) else {
         return false;
@@ -437,7 +396,7 @@ fn matches_authorized_pcm(path: &Path, pcm: &PcmView<'_>) -> bool {
     {
         return false;
     }
-    // 廉价完整性：能读到**最后一个**样本才算数据区没被截断（O(1)，不逐样本比对）。
+    // Cheap integrity check: reading the last sample proves the data was not truncated (O(1)).
     let last = (frames * pcm.planes.len()).saturating_sub(1);
     let last = u32::try_from(last).unwrap_or(u32::MAX);
     matches!(wav.seek(last), Ok(())) && matches!(wav.samples::<f32>().next(), Some(Ok(_)))

@@ -1,24 +1,7 @@
-//! 渲染缓存：分块合成缓存键（`compute_param_hash`）、整 clip 预渲染缓存
-//! （`RenderedClipCache`）与渲染状态集成。
+//! Render caches: chunk synthesis cache key (`compute_param_hash`), the whole-clip prerender
+//! cache (`RenderedClipCache`) and render-state integration.
 //!
-//! 【已删除：per-segment 合成缓存】`SynthClipCache` / `SynthClipCacheEntry` /
-//! `global_synth_clip_cache` 及其 `is_clip_rendered` / `mark_clip_rendering_*`
-//! 家族在 2026-10 审查中删除：全仓库从未有过任何**插入方**，`render_with_formant`
-//! 里"每段先付一次全段参数哈希 + 全局锁查询一个不可能命中的键"是纯浪费，
-//! "命中取左声道"的分支也不可达。真正生效的缓存是 `renderer::hifigan`
-//! 的**分块**缓存（`chunk_hash`，按块区间切片）与本文件的 `RenderedClipCache`。
-//!
-//! # 浮点参数量化（2026-06-30 修复）
-//! 在 `compute_rendered_clip_hash` 中, formant_morph 的 f1 / f2 / strength
-//! 不再直接按 raw bits 哈希, 而是与 `formant_cache.rs::make_formant_cache_key`
-//! 保持一致的量化粒度后再混入哈希:
-//! - target_f1_hz / target_f2_hz: 0.1 Hz 步长
-//! - strength:                    0.001 步长
-//!
-//! 原因: 前后端 JSON 往返 / serde 反序列化 / React 状态重建等场景容易让 f64
-//! 的 raw bits 在用户感知不到的精度下抖动, 若直接按 bits 哈希会让用户"没改
-//! 共振峰参数"的情况下 RenderedClipCache 反复 miss, 表现为"共振峰参数
-//! 频繁出现异常的缓存失效"。
+//! Design notes: docs/backend/hifishifter-kernel/synth_clip_cache.md
 
 use crate::sync::MutexExt;
 use std::collections::{HashMap, HashSet};
@@ -27,19 +10,9 @@ use std::sync::{Mutex, OnceLock};
 
 use crate::pitch_editing::PitchCurvesSnapshot;
 
-// 导入 clip 渲染状态管理器
 use crate::byte_budget_cache::ByteBudgetCache;
 use crate::clip_rendering_state::{global_clip_rendering_state, ClipRenderingState};
 
-// ─── Clip 渲染状态集成 ──────────────────────────────────────────────────────────
-//
-// 【已删除的包装家族】`is_clip_rendered` / `is_clip_ready` / `set_clip_rendering_state` /
-// `mark_clip_rendering_start` / `mark_clip_rendering_complete` / `mark_clip_rendering_failed`
-// 一并移除：它们要么只服务于永不命中的 per-segment 缓存（见文件头），要么在
-// 调用方（src-tauri 的 playback.rs）直接经 `global_clip_rendering_state()` 写入后
-// 再无调用者。保留 `get_clip_rendering_state`（snapshot.rs 的读数口）。
-
-/// 获取 clip 渲染状态
 pub fn get_clip_rendering_state(clip_id: &str) -> Option<ClipRenderingState> {
     let state_manager = global_clip_rendering_state()
         .lock()
@@ -48,28 +21,17 @@ pub fn get_clip_rendering_state(clip_id: &str) -> Option<ClipRenderingState> {
     state_manager.get_state(clip_id).map(|info| info.state)
 }
 
-// ─── param_hash 计算 ───────────────────────────────────────────────────────────
+// --- param_hash computation ---
 
-/// 曲线参数的越界语义是否为 hold-last（`renderer::chain::sample_curve_at_abs_sec`
-/// 家族：曲线画到哪，增益保持到哪）。
-///
-/// 【为什么按参数名判】哈希切片拿到的只有 `(参数名, 曲线)`，越界语义没有随数据
-/// 一起传进来。已知的例外只有 `formant_shift_cents`：hifigan 的
-/// `formant_shift_fn` 明确用 FallToDefault（越界回 0，与"曲线为空"同语义，
-/// 末值不影响越界后的音频）。未知参数按 hold-last 处理是**安全方向** ——
-/// 多失效（多一次重合成）永远不会错，漏失效（陈旧渲染命中）才是本仓定义的
-/// 最严重缓存缺陷。
+/// Whether a curve parameter holds its last value beyond the curve end
+/// (`renderer::chain::sample_curve_at_abs_sec` family). Decided by name; unknown names
+/// default to hold-last (safe direction: over-invalidating is harmless, a stale hit is not).
 fn is_hold_last_curve(param_id: &str) -> bool {
     param_id != "formant_shift_cents"
 }
 
-/// 窗口越过曲线末尾时，把 hold-last 曲线的末值混进哈希。
-///
-/// 【为什么必须有这条】hold-last 曲线在末尾之后**仍以 `curve.last()` 作用于音频**
-/// （`sample_curve_linear_beyond`），而切片 `curve[lo..hi]` 在窗口整段越过末尾时
-/// 是空的 —— 末值从未进哈希，改末值无法让那些块/整 clip 缓存失效。陈旧命中不只
-/// 发生在内存缓存：整 clip 级哈希喂给**磁盘**渲染缓存，坏条目重启后照样命中。
-/// FallToDefault 的曲线越界读缺省值、不受末值影响，跳过混入以免无谓失效。
+/// Mixes the last value of a hold-last curve into the hash when the window passes the curve
+/// end (the slice is empty there, so the tail value would otherwise never be hashed).
 macro_rules! mix_hold_last_tail {
     ($h:expr, $key:expr, $curve:expr, $start_idx:expr, $end_idx:expr) => {
         if $end_idx > $curve.len() && !$curve.is_empty() && is_hold_last_curve($key) {
@@ -82,29 +44,16 @@ macro_rules! mix_hold_last_tail {
     };
 }
 
-/// 计算 clip 的参数哈希（FNV-1a 64-bit）。
+/// Computes the parameter hash of a clip (FNV-1a 64-bit).
 ///
-/// 输入覆盖：
-/// - `clip_id`：clip 唯一标识
-/// - `start_frame` / `end_frame`：查询窗口在时间轴上的帧范围
-/// - `sr`：采样率
-/// - `pitch_edit` 曲线中与窗口时间范围重叠的片段（时间轴绝对索引）
-/// - `pitch_orig` 曲线中与窗口时间范围重叠的片段；其索引原点由
-///   `pitch_orig_origin_sec` 声明（见下）
-/// - `extra_curves`：声码器专属自动化曲线（AutomationCurve 类型）
-/// - `extra_params`：声码器专属静态参数（StaticEnum 类型）
+/// Inputs: `clip_id`, the `start_frame` / `end_frame` window (timeline frames), `sr`, the
+/// parts of `pitch_edit` (timeline-absolute) and `pitch_orig` overlapping the window,
+/// `extra_curves` (AutomationCurve) and `extra_params` (StaticEnum).
 ///
-/// 【`pitch_orig_origin_sec` 为什么必须显式声明】`pitch_orig` 有两套并存的时间
-/// 口径：整 clip 渲染键里的 `entry.pitch_orig` 是**时间轴绝对**（索引 0 ↔ 时间轴
-/// 0s），而分块推理路径传入的 `ctx.clip_midi` 是 **clip 本地**（索引 0 ↔ clip
-/// 起点，见 `build_clip_input_pitch_curve` 与 `clip_midi_at_time` 的本地化读取）。
-/// 哈希切片若按绝对索引切一条本地曲线，窗口会整体前移 `clip_start_sec·1000/fp`
-/// 个点：clip 越靠后，"哈希覆盖的曲线区间"与"渲染实际读取的区间"错得越远；
-/// `clip_start ≥ clip 长度` 时切片甚至恒为空，重跑音高分析不再让任何块失效
-/// （陈旧 F0 的音频被当作新渲染写回缓存）。调用方必须声明曲线索引 0 对应的
-/// 时间轴秒数，本函数据此换算切片窗口；时间轴绝对曲线传 0。
+/// `pitch_orig_origin_sec` declares the timeline second at which `pitch_orig` index 0 sits
+/// (0 for timeline-absolute curves, the clip start for clip-local ones); see the docs page.
 ///
-/// 任意参数变化 → hash 变化 → 缓存失效 → 重新合成。
+/// Any parameter change changes the hash, invalidating the cache.
 pub fn compute_param_hash<K, V, I>(
     clip_id: &str,
     start_frame: u64,
@@ -122,7 +71,6 @@ where
     V: AsRef<[f32]>,
     I: IntoIterator<Item = (K, V)>,
 {
-    // FNV-1a 64-bit 初始值
     let mut h: u64 = 14695981039346656037u64;
 
     macro_rules! mix_bytes {
@@ -139,30 +87,20 @@ where
     mix_bytes!(&start_frame.to_le_bytes());
     mix_bytes!(&end_frame.to_le_bytes());
     mix_bytes!(&sr.to_le_bytes());
-    // 混入声道位：逐声道扇出时同一 clip/参数会以不同输入调用多次，
-    // 缺少该值会让第二个声道命中第一个声道的缓存（立体声坍缩）。
+    // Mix in the channel bit: per-channel fan-out calls with the same clip/params, and without it
+    // the second channel would hit the first channel's cache (stereo collapse).
     mix_bytes!(&channel_index.to_le_bytes());
 
-    // 混入与 clip 时间范围重叠的 pitch_edit 曲线片段
     let fp = curves.frame_period_ms.max(0.1);
     let start_sec = start_frame as f64 / sr.max(1) as f64;
     let end_sec = end_frame as f64 / sr.max(1) as f64;
     let start_idx = ((start_sec * 1000.0) / fp).floor().max(0.0) as usize;
     let end_idx = ((end_sec * 1000.0) / fp).ceil().max(0.0) as usize;
 
-    // `pitch_orig`（源 F0 / clip_midi）同样**按时间范围切片**哈希。
-    //
-    // 【为什么必须纳入】渲染时 `midi_fn` 在 `pitch_edit` 无编辑处回落到
-    // `clip_midi`，所以它参与声码器输入。而重跑音高分析会改 `pitch_orig`
-    // 却**保持** `pitch_edit` 不变（用户已编辑的曲线不被覆盖）—— 若不纳入，
-    // 该 clip 的推理块会以"参数未变"为由命中用旧 F0 渲染的音频。
-    // 切片而非整条，与 `pitch_edit` 同理：保证编辑局部性。
-    //
-    // 【切片索引必须换算回曲线自己的时间口径】`start_idx`/`end_idx` 是时间轴
-    // 绝对索引；`pitch_orig` 的索引 0 位于 `pitch_orig_origin_sec`（clip 本地
-    // 曲线时 = clip 起点）。先用原点把窗口平移回曲线本地，再钳制切片 ——
-    // 否则哈希覆盖的区间与渲染实际读取的区间整体错位一个 clip 起点
-    // （见本函数文档的失效场景）。
+    // `pitch_orig` (source F0 / clip_midi) is hashed as a time-range slice too: `midi_fn` falls
+    // back to `clip_midi` where `pitch_edit` is unedited, and re-running pitch analysis changes
+    // `pitch_orig` while keeping `pitch_edit`. `start_idx`/`end_idx` are timeline-absolute and
+    // must be shifted by `pitch_orig_origin_sec` back to the curve's local index first.
     {
         let orig = &curves.pitch_orig;
         let origin = if pitch_orig_origin_sec.is_finite() {
@@ -187,23 +125,10 @@ where
         mix_bytes!(&v.to_bits().to_le_bytes());
     }
 
-    // 混入 extra_curves（AutomationCurve 类型参数），按 key 排序保证确定性。
-    //
-    // ★ 与 `pitch_edit` 同样是**按时间范围切片**，不是整条曲线。
-    //
-    // 【为什么必须切片，否则编辑延迟极高】分块推理缓存以本哈希判等；若把整条
-    // 曲线纳入，则**改动任意一段都会让所有 chunk 的哈希同时变化** —— 用户改
-    // 一个小节，整条 clip 的所有块全部重推理。实测（30s、4096 帧/块）：改 1 秒
-    // 张力会使全部块失效。切片后只有**时间范围相交的块**失效，未相交的块保持
-    // 命中，编辑延迟与"改动长度"而非"clip 长度"成正比。
-    //
-    // 【索引换算与 `pitch_edit` 完全一致】曲线按 `frame_period_ms` 逐点采样，
-    // 点的索引 = `绝对秒 * 1000 / frame_period_ms`。此处沿用同一换算，
-    // 保证"哈希覆盖的曲线区间"与"渲染实际读取的曲线区间"对齐。
-    //
-    // 【越界钳制】曲线可能比 clip 短（用户只画了前面一段）或长（撤销后的残留）。
-    // 两端都用 `.min(len)` 钳制，与 `pitch_edit` 的处理相同。曲线为空时
-    // `lo == hi == 0`，只混入 key 名 —— 语义是"该参数未编辑"，与缺失等价。
+    // Mix in extra_curves (AutomationCurve), sorted by key for determinism. Hashed as a time
+    // slice, not the whole curve, so editing one part only invalidates intersecting chunks.
+    // Index = abs_sec * 1000 / frame_period_ms, clamped with `.min(len)`; an empty curve
+    // mixes only the key name (equivalent to "not edited").
     let mut sorted_curves: Vec<(K, V)> = extra_curves.into_iter().collect();
     sorted_curves.sort_by(|(k1, _), (k2, _)| k1.as_ref().cmp(k2.as_ref()));
     for (k, v) in sorted_curves {
@@ -217,7 +142,6 @@ where
         mix_hold_last_tail!(h, k.as_ref(), curve, start_idx, end_idx);
     }
 
-    // 混入 extra_params（StaticEnum 类型参数），按 key 排序保证确定性
     let mut sorted_params: Vec<(&String, &f64)> = extra_params.iter().collect();
     sorted_params.sort_by_key(|(k, _)| k.as_str());
     for (k, v) in sorted_params {
@@ -228,9 +152,8 @@ where
     h
 }
 
-// ─── 整 Clip 渲染缓存（Phase 2: Clip 级预渲染 + 实时混音）────────────────────
+// --- Whole-clip render cache (Phase 2: clip-level prerender + realtime mix) ---
 
-/// 整 Clip 渲染缓存默认容量。
 const DEFAULT_RENDERED_CLIP_CAPACITY: usize = 1024;
 
 static RENDERED_CLIP_CAPACITY: OnceLock<usize> = OnceLock::new();
@@ -245,63 +168,52 @@ fn rendered_clip_capacity() -> usize {
     })
 }
 
-/// 整 Clip 渲染缓存的 key。
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct RenderedClipCacheKey {
     pub clip_id: String,
-    /// 综合参数哈希（覆盖 pitch_edit + source_path + trim + playback_rate）。
+    /// Combined parameter hash (pitch_edit + source_path + trim + playback_rate).
     pub param_hash: u64,
 }
 
-/// 整 Clip 渲染缓存的 entry：预渲染后的完整 clip stereo PCM。
+/// Entry of the whole-clip render cache: the prerendered full-clip stereo PCM.
 #[derive(Debug, Clone)]
 pub struct RenderedClipCacheEntry {
-    /// Stereo interleaved PCM（从 clip local frame 0 开始），长度 = clip_frames * 2。
+    /// Stereo interleaved PCM (from clip-local frame 0), length = clip_frames * 2.
     pub pcm_stereo: Arc<Vec<f32>>,
-    /// 可选的独立气声 stem；存在时在播放回调中按当前 breath_gain 曲线实时混入。
+    /// Optional separate breath stem, mixed in the playback callback by the current breath_gain.
     pub breath_noise_stereo: Option<Arc<Vec<f32>>>,
-    /// clip 帧数。
     pub frames: u64,
-    /// 采样率（Hz）。
     pub sample_rate: u32,
-    /// 渲染时该 Clip 的 active take id。用于垫音（fallback）查找时识别跨
-    /// Take 的旧渲染：undo 回退等场景下同 clip_id 换了 take，旧条目的内容
-    /// 与当前可听内容无关，不得作为垫音（None = 旧条目/未知，宽松放行）。
+    /// Active take id of the clip at render time. Lets the pad (fallback) lookup reject renders
+    /// of another take (e.g. after undo); `None` = old/unknown entry, allowed.
     pub rendered_take_id: Option<String>,
 }
 
-/// 整 Clip 渲染结果的 byte-budgeted LRU 缓存。
-///
-/// 与已删除的 per-segment 合成缓存（见文件头）相对，本缓存用于 Clip 级预渲染。
-/// audio callback 中通过 `EngineClip.rendered_pcm` 直接读取，不经过此缓存。
-/// 此缓存主要在 `build_snapshot` 阶段查询并填充 `rendered_pcm`。
+/// Byte-budgeted LRU cache of whole-clip render results. The audio callback reads
+/// `EngineClip.rendered_pcm` directly, not this cache; it is queried in `build_snapshot`.
 pub struct RenderedClipCache {
     inner: ByteBudgetCache<RenderedClipCacheKey, RenderedClipCacheEntry>,
 }
 
 impl RenderedClipCache {
-    /// 创建指定容量和字节预算的缓存。
     pub fn new(capacity: usize, budget_bytes: u64) -> Self {
         Self {
             inner: ByteBudgetCache::new(capacity, budget_bytes),
         }
     }
 
-    /// 查询缓存。命中时将 key 移到 front（最近使用）。
+    /// Looks up an entry; a hit moves the key to the front (most recent).
     pub fn get(&mut self, key: &RenderedClipCacheKey) -> Option<&RenderedClipCacheEntry> {
         self.inner.get(key)
     }
 
-    /// 是否存在该键的条目（**不**提升 LRU 顺序）。
-    ///
-    /// 用于"还有没有活要干"的判定（见
-    /// `commands::playback::retain_clips_needing_work`）：那里只想知道条目在不在，
-    /// 不该因为一次探测就改变淘汰顺序。
+    /// Whether an entry exists (does not touch LRU order; see
+    /// `commands::playback::retain_clips_needing_work`).
     pub fn contains_key(&self, key: &RenderedClipCacheKey) -> bool {
         self.inner.contains_key(key)
     }
 
-    /// 插入缓存。字节预算自动管理淘汰。
+    /// Inserts an entry; the byte budget drives eviction.
     pub fn insert(&mut self, key: RenderedClipCacheKey, entry: RenderedClipCacheEntry) {
         let pcm_bytes = entry.pcm_stereo.len() as u64 * 4;
         let noise_bytes = entry
@@ -313,39 +225,33 @@ impl RenderedClipCache {
         self.inner.insert(key, entry, weight);
     }
 
-    /// 使指定 clip_id 的所有缓存失效（不论 param_hash）。
     pub fn invalidate(&mut self, clip_id: &str) {
         self.inner.invalidate_where(|k| k.clip_id == clip_id);
     }
 
-    /// 清空所有缓存。
     pub fn clear(&mut self) {
         self.inner.clear();
     }
 
-    /// 当前缓存条目数。
     pub fn len(&self) -> usize {
         self.inner.len()
     }
 
-    /// 当前缓存总字节数。
     pub fn total_bytes(&self) -> u64 {
         self.inner.total_bytes()
     }
 
-    /// 确保缓存容量不小于给定值（仅增不减）。
     pub fn ensure_capacity(&mut self, min_capacity: usize) {
         self.inner.ensure_capacity(min_capacity);
     }
 }
 
-// ─── 整 Clip 渲染缓存全局实例 ─────────────────────────────────────────────────
+// --- Global whole-clip render cache instance ---
 
 static GLOBAL_RENDERED_CLIP_CACHE: OnceLock<Mutex<RenderedClipCache>> = OnceLock::new();
 
-/// 获取进程级全局整 Clip 渲染缓存。
-///
-/// 首次调用时初始化，容量为 `rendered_clip_capacity()`。
+/// Returns the process-wide whole-clip render cache, initialized on first use with capacity
+/// `rendered_clip_capacity()`.
 pub fn global_rendered_clip_cache() -> &'static Mutex<RenderedClipCache> {
     GLOBAL_RENDERED_CLIP_CACHE.get_or_init(|| {
         let budget = crate::byte_budget_cache::env_cache_budget_bytes() / 2; // 1/2 of total budget
@@ -353,79 +259,55 @@ pub fn global_rendered_clip_cache() -> &'static Mutex<RenderedClipCache> {
     })
 }
 
-// ─── Pending Rendered Keys（渲染线程 → snapshot 的 cache_key 传递）──────────
+// --- Pending rendered keys (render thread -> snapshot cache_key hand-off) ---
 
 static PENDING_RENDERED_KEYS: OnceLock<Mutex<HashMap<String, RenderedClipCacheKey>>> =
     OnceLock::new();
 
-/// 获取进程级全局 pending_rendered_keys。
-///
-/// 渲染线程成功渲染 clip 后将 `(clip_id, cache_key)` 写入此 map，
-/// `build_snapshot` 优先从此 map 查找 cache_key（避免双重 hash 计算的不一致问题）。
+/// Process-wide pending_rendered_keys: the render thread writes `(clip_id, cache_key)` after
+/// rendering, and `build_snapshot` looks the key up here first (avoids double-hash drift).
 pub fn global_pending_rendered_keys() -> &'static Mutex<HashMap<String, RenderedClipCacheKey>> {
     PENDING_RENDERED_KEYS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-/// 渲染线程调用：注册一个 clip 的 cache_key。
-///
-/// 调用方在完成一个 Clip 的渲染（写入缓存条目）或命中缓存后注册 key，
-/// 并随即通知引擎刷新快照（见
-/// `crate::audio_engine::AudioEngine::refresh_rendered_snapshot`）——那是
-/// "原地等待渲染"解除的唯一入口。
+/// Render thread: registers a clip's cache_key after rendering or a cache hit; the caller
+/// must then notify the engine (`crate::audio_engine::AudioEngine::refresh_rendered_snapshot`),
+/// the only way to release "wait in place for render".
 pub fn register_pending_rendered_key(clip_id: &str, key: RenderedClipCacheKey) {
     let mut map = global_pending_rendered_keys().lock_or_recover();
     map.insert(clip_id.to_string(), key);
 }
 
-/// `build_snapshot` 调用：查找某个 clip 的渲染线程 cache_key。
-///
-/// 若找到，则使用此 key 查询 `rendered_clip_cache`，避免自行重新计算 hash。
+/// `build_snapshot`: looks up a clip's render-thread cache_key (avoids recomputing the hash).
 pub fn lookup_pending_rendered_key(clip_id: &str) -> Option<RenderedClipCacheKey> {
     let map = global_pending_rendered_keys().lock_or_recover();
     map.get(clip_id).cloned()
 }
 
-/// 清除单个 clip 的 pending rendered key。
 pub fn remove_pending_rendered_key(clip_id: &str) {
     let mut map = global_pending_rendered_keys().lock_or_recover();
     map.remove(clip_id);
 }
 
-/// 清空所有 pending rendered keys（播放停止或新一轮渲染开始时调用）。
 pub fn clear_pending_rendered_keys() {
     let mut map = global_pending_rendered_keys().lock_or_recover();
     map.clear();
 }
 
-// ─── 起播等待期垫音抑制（pad suppression）───────────────────────────────────────
+// --- Pad suppression while waiting at playback start ---
 //
-// "垫音"指快照在当前参数渲染未命中时回退到该 clip 最近一次旧渲染（见
-// `build_snapshot` 的 seamless pad）：播放中段的参数编辑里，旧渲染正是正在
-// 播放的内容，垫音 = 编辑零中断、新渲染落地后无缝切换 —— 这是它存在的理由。
-//
-// 但**起播**时垫音是错的：用户按下播放期待听到当前参数的结果，先播一段旧
-// 版本再中途切换既出乎意料，也与"首次渲染 clip 诚实冻结"不一致。因此
-// `play_original` 武装传输层时，把本次起播仍需渲染的 clip 整体登记进本集合；
-// `build_snapshot` 对集合内的 clip 跳过垫音回退 —— 起播行为统一为"就绪即
-// 播，未就绪原地等待 + 自动恢复"，与后台预渲染开关无关。
-//
-// 生命周期：
-//   1. 登记：`play_original` 起播路径整体替换（幂等播放的早退分支不重复
-//      登记，避免改变播放中段的垫音语义）；
-//   2. 解除：`build_snapshot` 发现该 clip **当前参数**渲染命中时逐条移除
-//      —— 之后的播放中段参数编辑照常垫音；
-//   3. 清空：`handle_stop`（播放会话结束）；下一次起播整体替换登记。
-//
-// 顺序保证：登记发生在 SeekSec / UpdateTimeline / SetPlaying 入队**之前**，
-// 引擎 worker 按命令序处理，构建的首个起播快照即生效。
+// A "pad" is the fallback to a clip's previous render when the current params are not yet
+// rendered (see `build_snapshot`). At playback start the pad is wrong, so `play_original`
+// registers the clips still needing render here and `build_snapshot` skips the pad for them.
+// Lifecycle: registered (replaced wholesale) by `play_original`; removed per clip once its
+// current-params render hits; cleared by `handle_stop`.
+// Ordering: registration happens BEFORE SeekSec / UpdateTimeline / SetPlaying are enqueued.
 
-/// 获取进程级全局垫音抑制集合。
 pub fn global_pad_suppressed_clips() -> &'static Mutex<HashSet<String>> {
     static PAD_SUPPRESSED_CLIPS: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
     PAD_SUPPRESSED_CLIPS.get_or_init(|| Mutex::new(HashSet::new()))
 }
 
-/// 起播登记：整体替换抑制集合（上次会话的残留一并清除）。
 pub fn set_pad_suppressed_clips<I>(clip_ids: I)
 where
     I: IntoIterator<Item = String>,
@@ -434,163 +316,88 @@ where
     *set = clip_ids.into_iter().collect();
 }
 
-/// `build_snapshot` 调用：该 clip 当前渲染未就绪期间是否禁止垫音。
+/// `build_snapshot`: whether the pad is forbidden for this clip while its render is pending.
 pub fn is_pad_suppressed(clip_id: &str) -> bool {
     global_pad_suppressed_clips()
         .lock_or_recover()
         .contains(clip_id)
 }
 
-/// `build_snapshot` 调用：该 clip 当前参数的渲染已就绪，解除其垫音抑制。
+/// `build_snapshot`: the clip's current-params render is ready; lifts its pad suppression.
 pub fn remove_pad_suppressed_clip(clip_id: &str) {
     let mut set = global_pad_suppressed_clips().lock_or_recover();
     set.remove(clip_id);
 }
 
-/// 播放会话结束：清空抑制集合（`handle_stop` 调用，下一次起播重新登记）。
 pub fn clear_pad_suppressed_clips() {
     let mut set = global_pad_suppressed_clips().lock_or_recover();
     set.clear();
 }
 
-// ─── 渲染管线指纹 ───────────────────────────────────────────────────────────────
+// --- Render pipeline fingerprint ---
 
-/// 渲染管线指纹。
-///
-/// 任何会改变"同一组输入产生不同 PCM"的实现变更（声码器实现、处理器链、
-/// 后处理算法、量化口径…）都必须递增此值：它混入渲染缓存键，并在磁盘缓存
-/// 文件头中二次记录（不匹配直接判废），从而把"升级后读到旧算法的结果"
-/// 收敛为必然失效而不是偶发错播。
-///
-/// v2：vslib 不再把 volume/pan 烘焙进合成输出（改由 mix 阶段统一应用）。
-/// 旧缓存里这些 PCM 已含音量/声像，若沿用会与新混音层叠加成二次增益，
-/// 因此必须整体失效。
-/// v3：声道条件化（take 级 channel_mode）与合成链逐声道扇出。旧缓存是
-/// "取左声道 → 处理 → 复制双声道"的坍缩结果，与新语义必然不同，整体失效。
-/// v4：渲染键补齐了此前缺失的渲染输入（Compose 开关、生效音阶签名、源文件
-/// 大小、气声曲线缺失时按描述符默认 1.0 处理的语义）。这些输入此前只依赖
-/// **命令式**失效调用点传导，漏掉一个调用点就会"参数已变、仍播上一版 PCM"，
-/// 而磁盘缓存会让这种错配跨会话持续存在。纳入按键后，正确性不再依赖调用点是
-/// 否记得失效。
-/// v5：共振峰偏移（`formant_shift_cents`）的实现从"mel 域 bin 线性插值"换成
-/// OpenUtau hifisampler 的 `PitchAdjustableMelSpectrogram`（按 keyShift 伸缩
-/// FFT/窗长后用原始 mel 基投影）。同一曲线值产出不同 PCM，且值域扩到 ±1200，
-/// 必须整体失效。
-/// v7：修复 HNSEP 在非 44100 输出率下**没有把 stem 重采样回原采样率**的缺陷。
-/// 此前只做 truncate/zero-pad，48000 下谐波/噪声内容被时间压缩 8.1%、尾部 8.1%
-/// 为纯静音，听感"跑调 / 整体不对"。同一工程在 44100 设备上渲染正确、在 48000
-/// 设备上错误，因此必须整体失效，避免按设备采样率混用两套结果。
-/// v6：HiFiGAN 分块粒度从 4096 mel 帧（≈47.6s）改为 512 帧（≈5.9s）。
-/// 分块位置改变会改变输出波形 —— 实测不同块大小的差异是**纯相位/时移**性质
-/// （幅度谱余弦相似度 1.000000、逐块 RMS 比 1.002~1.008），音色与能量不变，
-/// 但 PCM 逐样本不同。若不失效，磁盘上的旧 PCM 会与新块粒度长期混用
-/// （同一工程新旧 clip 相位基准不一致）。
-/// v8：HiFiGAN 批量固定上限改变随机激励分配次序，旧磁盘 PCM 不得伪装为本版本结果。
-/// v9：分块接缝整体治理：
-/// - WORLD 去掉逐块去均值/峰值归一（改全局）、重叠区改为真正的加权叠加、
-///   干/湿混合权重改为与分块无关的居中平滑、不再使用流式合成器；
-/// - HiFiGAN 主路径的块间拼接从"直接覆盖"改为带上下文的等功率交叉淡化；
-/// - 渲染键纳入**模型文件内容摘要**。
-/// 以上每一条都改变输出 PCM（块边界位置与波形都变），必须整体失效，
-/// 否则新旧基准会长期混用 —— 表现正是"某些 clip 在接缝处仍有杂音"。
-///
-/// v10：新增 `hifigan_growl`（GRWC 怒音）——它在谐波支上改变波形，
-/// 旧缓存不得被当作本版本结果返回。
-/// v11：WORLD 的干/湿门极性修正。可闻的无 F0 帧（齿音、气声、爆破）恢复走干声，
-/// 此前它们被当成湿声交给 WORLD 做随机相位重合成（听感是"沙"）。这条改变了既有
-/// 工程的渲染结果，必须整体失效，否则升级后会读到旧算法的 PCM。
+/// Render pipeline fingerprint. Bump it on any change that makes the same inputs produce
+/// different PCM; it is mixed into the render key and recorded again in the disk cache header
+/// (mismatch discards the file). Per-version history: see the docs page.
 pub const RENDER_PIPELINE_VERSION: u32 = 11;
 
-/// [`compute_rendered_clip_hash`] 的输入集合。
-///
-/// 采用结构体而非长参数列表：新增渲染输入时只需扩字段，调用方按名填写，
-/// 不会因位置参数错排而静默产出错误哈希 —— 那是本缓存"宁失效不误用"
-/// 契约最危险的破坏方式。
+/// Input set of [`compute_rendered_clip_hash`]. A struct rather than positional arguments so
+/// callers fill fields by name (a misordered argument would silently yield a wrong hash).
 #[derive(Debug, Clone, Copy)]
 pub struct RenderedClipHashInput<'a> {
-    /// clip 唯一标识。
     pub clip_id: &'a str,
-    /// 源文件路径。
     pub source_path: &'a str,
-    /// 源文件 mtime（Unix 秒，运行时元数据，不持久化）。
+    /// Source file mtime (Unix seconds, runtime metadata, not persisted).
     pub source_file_mtime: Option<u64>,
-    /// 源文件内容指纹（head+tail+size，随工程持久化）。
+    /// Source content fingerprint (head+tail+size, persisted with the project).
     pub source_file_fingerprint: Option<u64>,
-    /// 当前活跃 Take 的 id。
     pub active_take_id: Option<&'a str>,
-    /// 渲染器 id（world_vocoder / nsf_hifigan_onnx / vslib）。
+    /// Renderer id (world_vocoder / nsf_hifigan_onnx / vslib).
     pub renderer_id: &'a str,
-    /// clip 在时间轴上的起始帧。
     pub start_frame: u64,
-    /// clip 在时间轴上的结束帧。
     pub end_frame: u64,
-    /// 输出采样率（Hz）。
     pub sample_rate: u32,
-    /// 播放速率。
     pub playback_rate: f64,
-    /// 是否倒放（同窗口下正向/倒向输出完全不同）。
+    /// Reversed playback (forward and reverse outputs differ for the same window).
     pub reversed: bool,
-    /// 是否 Loop（循环源）。
     pub loop_enabled: bool,
-    /// 声道模式（0..=4，对齐 REAPER CHANMODE）：条件化发生在渲染输入段上，
-    /// 同一源窗口/速率下不同模式产出不同内容，必须参与哈希。
+    /// Channel mode (0..=4, matches REAPER CHANMODE); conditions the render input, so it must
+    /// be hashed.
     pub channel_mode: i32,
-    /// 量化的源窗口 `(source_start_sec·1000, source_end_sec·1000)`。
+    /// Quantized source window `(source_start_sec*1000, source_end_sec*1000)`.
     pub source_range_q: (i64, i64),
-    /// 全局 pitch_edit 曲线。
     pub pitch_edit: &'a [f32],
-    /// 原始音高曲线（音高分析结果）。
     pub pitch_orig: Option<&'a [f32]>,
-    /// 分析帧周期（毫秒）。
     pub frame_period_ms: f64,
-    /// 声码器专属自动化曲线（AutomationCurve 类型）。
     pub extra_curves: &'a std::collections::HashMap<String, Vec<f32>>,
-    /// 声码器专属静态参数（StaticEnum 类型）。
     pub extra_params: &'a std::collections::HashMap<String, f64>,
-    /// Clip 级共振峰形变。
     pub formant_morph: Option<&'a crate::state::ClipFormantMorph>,
-    /// 渲染输入 pitch 曲线（clip 局部时间轴）。
     pub input_pitch_curve: Option<&'a [f32]>,
-    /// 该轨道的 Compose 开关。
-    ///
-    /// `compose_enabled` 直接决定处理器链是否运行、以及外部预拉伸是否被跳过
-    /// （见 `pitch_editing::processor_should_handle_stretch`）。开着与关着产出
-    /// 的 PCM 完全不同，却从未进入按键 —— 切换开关后只能靠命令式失效点传导。
+    /// Compose switch of the track: decides whether the processor chain runs and whether
+    /// external pre-stretch is skipped (see `pitch_editing::processor_should_handle_stretch`).
     pub compose_enabled: bool,
-    /// 实际生效音阶的签名（工程音阶 + Tempo Map 分段音阶）。
-    ///
-    /// 子轨音高/共振峰差经音阶量化后写进渲染输入（`apply_child_pitch_offset_to_midi`
-    /// 消费 `scale_segments()`），而音阶此前完全不在按键里：改音阶只能靠四处
-    /// 命令式失效调用点覆盖，漏一处就会长期播错音高。
+    /// Signature of the effective scale (project scale + tempo-map segment scales); child
+    /// pitch/formant offsets are quantized by it (`apply_child_pitch_offset_to_midi`).
     pub scale_signature: &'a str,
-    /// 源文件大小（字节）。
-    ///
-    /// `source_file_mtime` 只有整秒精度，同秒内被替换为**同大小**文件时 mtime
-    /// 可能不变；`source_file_fingerprint` 覆盖 head+tail+size，但旧工程可能
-    /// 没有该值（None 时只按 mtime 判）。补上大小可把这类"假命中"再收敛一层。
+    /// Source file size (bytes). Narrows false hits when a same-size file replaces the source
+    /// within the same mtime second and the project has no fingerprint (old projects).
     pub source_file_size: Option<u64>,
 }
 
-/// 计算渲染键时**排除**哪些输入（仅供诊断，生产路径永远用全量参与）。
-///
-/// 渲染键是不可逆的摘要，单看两个哈希无法判断"哪个输入变了"。但排除某项后
-/// 重算、若反而能在磁盘上找到条目，就唯一地指向该输入在两次会话之间发生了
-/// 漂移。这是"整库静默失效"唯一可行的归因手段 —— 没有它，任何 1 ULP 级的
-/// 非确定性都会表现为"命中率低"而无法定位。
+/// Which inputs to exclude when computing the render key. Diagnostics only (production always
+/// uses everything): recomputing without one input and finding a disk entry pinpoints drift.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct HashExclusions {
-    /// 排除原始音高曲线（`pitch_orig`，跨会话重分析最易抖动）。
+    /// Exclude the original pitch curve (`pitch_orig`, most prone to cross-session jitter).
     pub pitch_orig: bool,
-    /// 排除渲染输入 pitch 曲线（clip 局部时间轴）。
     pub input_pitch_curve: bool,
-    /// 排除全局拉伸设置（默认算法 / HiFiGAN mel 拉伸开关）。
+    /// Exclude global stretch settings (default algorithm / HiFiGAN mel stretch switch).
     pub stretch_settings: bool,
-    /// 排除源身份（mtime / 内容指纹 / 文件大小）。
+    /// Exclude source identity (mtime / content fingerprint / file size).
     pub source_identity: bool,
 }
 
 impl HashExclusions {
-    /// 全量参与（生产口径）。
     pub const NONE: HashExclusions = HashExclusions {
         pitch_orig: false,
         input_pitch_curve: false,
@@ -598,10 +405,8 @@ impl HashExclusions {
         source_identity: false,
     };
 
-    /// 诊断候选：逐项单独排除，`(标签, 排除集)`。
-    ///
-    /// 覆盖四类"跨会话可能变化、但用户并未真正编辑"的输入。标签直接进日志，
-    /// 因此保持与字段同名，便于对照。
+    /// Diagnostic candidates, each excluding one item: `(label, exclusion set)`. Labels go to
+    /// the log, so they match the field names.
     pub const DIAGNOSTIC_CANDIDATES: [(&'static str, HashExclusions); 4] = [
         (
             "pitch_orig",
@@ -634,29 +439,23 @@ impl HashExclusions {
     ];
 }
 
-/// 计算整 Clip 渲染的参数哈希（渲染缓存键的核心）。
+/// Computes the whole-clip render parameter hash (core of the render cache key).
 ///
-/// # 契约（新增渲染输入必须同步加入本函数）
-/// 覆盖：clip_id、源身份（path + mtime + 内容指纹）、活跃 Take、渲染器、
-/// 管线指纹、时间轴帧范围、输出采样率、播放速率、倒放、Loop、源窗口、
-/// 拉伸设置、分析帧周期、pitch_edit、pitch_orig、extra 曲线/参数、formant morph、
-/// 渲染输入 pitch 曲线。
-///
-/// 以上任一项变化都必须产出不同哈希，否则会出现跨会话/跨参数的错误复用。
+/// Contract: any new render input must be added here; every input (clip id, source identity,
+/// active take, renderer, pipeline fingerprint, frame range, sample rate, rate, reverse,
+/// loop, source window, stretch settings, frame period, curves, params, formant morph,
+/// render-input pitch curve) must change the hash when it changes.
 pub fn compute_rendered_clip_hash(input: &RenderedClipHashInput<'_>) -> u64 {
     compute_rendered_clip_hash_excluding(input, HashExclusions::NONE)
 }
 
-/// [`compute_rendered_clip_hash`] 的可排除变体。
-///
-/// 唯一的调用场景是 miss 归因诊断（见 [`HashExclusions`]）：生产路径一律传
-/// [`HashExclusions::NONE`]。之所以做成参数而不是复制一份函数，是因为渲染键
-/// 最危险的失效方式是"两处口径漂移"—— 复制必然漂移。
+/// Exclusion variant of [`compute_rendered_clip_hash`], for miss-attribution diagnostics only
+/// (see [`HashExclusions`]); production passes [`HashExclusions::NONE`]. A parameter rather
+/// than a copy, because two copies of the key logic would drift.
 pub fn compute_rendered_clip_hash_excluding(
     input: &RenderedClipHashInput<'_>,
     exclusions: HashExclusions,
 ) -> u64 {
-    // 解构输入（结构体是 Copy）：让下游混入代码保持单纯的字段名读写。
     let RenderedClipHashInput {
         clip_id,
         source_path,
@@ -684,8 +483,8 @@ pub fn compute_rendered_clip_hash_excluding(
         source_file_size,
     } = *input;
 
-    // 被排除的可选输入直接置空：下游混入代码因此保持**与全量口径逐字一致**，
-    // 不存在"某处忘了加守卫"的风险 —— 这正是排除法诊断可信的前提。
+    // Excluded optional inputs are simply emptied, so the mixing code stays identical to the
+    // full path (no missed guards; what makes the diagnostic trustworthy).
     let pitch_orig = if exclusions.pitch_orig {
         None
     } else {
@@ -706,17 +505,15 @@ pub fn compute_rendered_clip_hash_excluding(
     let mut h: u64 = 14695981039346656037u64;
 
     fn include_rendered_extra_curve(_renderer_id: &str, param_id: &str) -> bool {
-        // 共通 volume/pan/dyn 一律在 mix 阶段实时应用，改变它们不应触发底层重渲染。
-        // 这里没有按算法区分的分支：任何处理器都不再烘焙它们（vslib 的旧行为已移除）。
+        // Common volume/pan/dyn are applied at the mix stage; changing them must not trigger a
+        // re-render. No processor bakes them in any more.
         if crate::renderer::common_params::is_common_mix_param(param_id) {
             return false;
         }
-        // nsf-hifigan 的**气声**是渲染后处理：预览靠 `breath_noise_stereo` +
-        // `audio_engine/mix.rs` 实时混音，把它混进底层哈希会让每次拖曲线都重合成。
-        //
-        // `hifigan_tension` / `hifigan_growl` **不再**排除：二者都已迁入
-        // 声码器内部的谐波支处理（`audio/rd_tension.rs`、`audio/growl.rs`），
-        // 是渲染流程的一部分 —— 必须参与哈希，否则改参数会命中旧渲染。
+        // nsf-hifigan breath is post-render processing (previewed through `breath_noise_stereo` +
+        // `audio_engine/mix.rs`); hashing it would re-synthesize on every curve drag.
+        // `hifigan_tension` / `hifigan_growl` are NOT excluded: they live inside the vocoder's
+        // harmonic branch (`audio/rd_tension.rs`, `audio/growl.rs`) and must be hashed.
         !(_renderer_id == "nsf_hifigan_onnx" && matches!(param_id, "breath_gain"))
     }
 
@@ -731,14 +528,12 @@ pub fn compute_rendered_clip_hash_excluding(
 
     mix_bytes!(clip_id.as_bytes());
     mix_bytes!(source_path.as_bytes());
-    // 混入 source_file_mtime：同路径不同文件内容 → 不同 mtime → 不同 hash → 缓存自动失效
     if let Some(mtime) = source_file_mtime {
         mix_bytes!(&mtime.to_le_bytes());
     }
-    // 混入 source_file_fingerprint（源文件内容指纹：head+tail+size）：mtime 只有
-    // 整秒精度，同秒内被替换为同大小文件会产生"假命中"；内容指纹把这类场景收敛
-    // 为必然失效。指纹随工程持久化，此处零额外 I/O；旧工程无该值时为 None，
-    // 只可能额外 miss，绝不会误命中。
+    // Mix in source_file_fingerprint (head+tail+size): mtime has one-second resolution, so a
+    // same-size replacement in the same second would falsely hit. Persisted with the project
+    // (no extra I/O); None for old projects can only add misses.
     if let Some(fingerprint) = source_file_fingerprint {
         mix_bytes!(b"src_fingerprint");
         mix_bytes!(&fingerprint.to_le_bytes());
@@ -747,63 +542,42 @@ pub fn compute_rendered_clip_hash_excluding(
         mix_bytes!(b"src_size");
         mix_bytes!(&size.to_le_bytes());
     }
-    // 混入 active_take_id：同一 Clip 切换 Take（undo 回退、垫音复用等场景）后，
-    // 即便源路径与窗口碰巧一致，可听内容也已不同。
     if let Some(take_id) = active_take_id {
         mix_bytes!(b"active_take");
         mix_bytes!(take_id.as_bytes());
     }
     mix_bytes!(renderer_id.as_bytes());
-    // 混入**模型文件内容摘要**：磁盘上的模型被替换后，旧 PCM 不得继续命中。
-    //
-    // 【为什么在这里算而不作为入参】渲染键在两处独立构造（内核
-    // `build_rendered_hash_input` 与 app 侧 `audio_engine/snapshot.rs`），
-    // 把它做成入参就要两边都记得填 —— 那正是本项目"口径漂移"的老毛病。
-    // 放在哈希函数内部按 `renderer_id` 判定，两条路径自动一致。
-    //
-    // 【为什么不用 `cache_identity()`】那需要先建 ONNX 会话，而渲染键在
-    // 命令/快照路径上就要算出来，那里不允许同步建会话。`model_digest_cached`
-    // 只读文件、惰性缓存，见其文档。
-    //
-    // 只对**依赖外部模型文件**的渲染器生效：WORLD 静态链接进二进制，
-    // 其版本由 `RENDER_PIPELINE_VERSION` 覆盖。
+    // Mix in the model file content digest, so replacing the model on disk invalidates old PCM.
+    // Computed here (not an argument) because the key is built in two places and both must
+    // agree; `cache_identity()` is unusable (needs an ONNX session). Only for renderers that
+    // depend on external model files (WORLD is covered by `RENDER_PIPELINE_VERSION`).
     if renderer_id == "nsf_hifigan_onnx" {
         if let Some(digest) = crate::nsf_hifigan_onnx::model_digest_cached() {
             mix_bytes!(b"model_digest");
             mix_bytes!(digest.as_bytes());
         }
     }
-    // 混入渲染管线指纹：实现变更（声码器/处理器链/后处理算法）必须整体失效。
     mix_bytes!(b"pipeline");
     mix_bytes!(&RENDER_PIPELINE_VERSION.to_le_bytes());
     mix_bytes!(&start_frame.to_le_bytes());
     mix_bytes!(&end_frame.to_le_bytes());
     mix_bytes!(&sr.to_le_bytes());
     mix_bytes!(&playback_rate.to_bits().to_le_bytes());
-    // 混入 reversed：同一源窗口下正向/倒向的渲染输出完全不同（segment 反转 /
-    // Loop 回绕索引方向不同）。漏掉它会让"反转开关"直接命中旧渲染结果。
     mix_bytes!(&[u8::from(reversed)]);
     mix_bytes!(&[u8::from(loop_enabled)]);
-    // 混入 channel_mode：同窗口下 Swap/mono 系模式的条件化输出不同。
     mix_bytes!(&channel_mode.to_le_bytes());
     mix_bytes!(&source_range_q.0.to_le_bytes());
     mix_bytes!(&source_range_q.1.to_le_bytes());
-    // 混入 Compose 开关：它决定处理器链是否运行以及外部预拉伸是否被跳过，
-    // 同一组曲线/参数在开与关下产出完全不同的 PCM。缺少它会让开关切换后的
-    // 旧渲染持续被命中（只在恰好有命令式失效调用点的路径上才碰巧正确）。
     mix_bytes!(b"compose");
     mix_bytes!(&[u8::from(compose_enabled)]);
-    // 混入生效音阶签名：子轨音高/共振峰差经音阶量化后进入渲染输入，音阶变化
-    // 必须产出不同哈希。此前它只靠四处命令式失效调用点覆盖，漏一处即长期错音高。
     if !scale_signature.is_empty() {
         mix_bytes!(b"scale");
         mix_bytes!(scale_signature.as_bytes());
     }
 
-    // 混入拉伸设置：渲染输出依赖拉伸模式 —— HiFiGAN Mel Stretch 开启时由
-    // 处理器在 mel 域内部拉伸，关闭时由外部算法预拉伸后以 rate=1 渲染；
-    // 气声噪声 stem 同样跟随外部算法。用户切换算法/开关后旧缓存必须失效，
-    // 否则会持续返回旧算法的渲染结果（谐波与气声都不更新）。
+    // Mix in stretch settings: with HiFiGAN Mel Stretch on, the processor stretches in the mel
+    // domain; off, an external algorithm pre-stretches and rendering runs at rate=1 (the breath
+    // noise stem follows too). Switching must invalidate old renders.
     {
         if !exclusions.stretch_settings {
             let stretch = crate::time_stretch::current_runtime_stretch_settings();
@@ -823,20 +597,14 @@ pub fn compute_rendered_clip_hash_excluding(
         }
     }
 
-    // 混入分析帧周期（量化到 0.001ms，与音高分析键同一约定）。
-    //
-    // 【为什么必须混】帧周期是声码器的帧步长，直接决定渲染结果；而它此前**只**通过
-    // "曲线切片窗口"间接影响本键 —— 当曲线长度不足以区分两种周期时（切片边界相同），
-    // 改变周期不会改变哈希，缓存就会把按旧周期渲染的音频当成新周期的结果返回
-    // （陈旧音频 = 跨参数误命中，本模块契约里最严重的一类）。`pitch_analysis` 的
-    // 分析缓存键一直混入量化后的帧周期（`pitch_analysis/mod.rs` 的同名键），
-    // 渲染键此前漏了它 —— 由 `render_key` 的键敏感性测试发现并钉住。
+    // Mix in the analysis frame period (quantized to 0.001 ms, same convention as the pitch
+    // analysis key). It drives the vocoder frame step; without it, equal slice boundaries
+    // would hide a period change and return stale audio.
     mix_bytes!(b"frame_period_ms");
     mix_bytes!(
         &crate::pitch_analysis::quantize_u32(frame_period_ms.max(0.1), 1000.0).to_le_bytes()
     );
 
-    // 混入与 clip 时间范围重叠的 pitch_edit 曲线片段
     let fp = frame_period_ms.max(0.1);
     let start_sec = start_frame as f64 / sr.max(1) as f64;
     let end_sec = end_frame as f64 / sr.max(1) as f64;
@@ -849,10 +617,6 @@ pub fn compute_rendered_clip_hash_excluding(
         mix_bytes!(&v.to_bits().to_le_bytes());
     }
 
-    // 混入 pitch_orig（原始音高分析结果）在 clip 时间范围内的片段：
-    // 渲染是"pitch_orig + pitch_edit"共同决定的，重新分析 / 更换分析算法 /
-    // 源文件重分析都可能让 pitch_orig 变化而 pitch_edit 不变 —— 只哈希
-    // pitch_edit 会把新分析结果当作旧渲染的命中（音高错误）。
     if let Some(pitch_orig) = pitch_orig {
         mix_bytes!(b"pitch_orig");
         let orig_lo = start_idx.min(pitch_orig.len());
@@ -862,8 +626,6 @@ pub fn compute_rendered_clip_hash_excluding(
         }
     }
 
-    // 混入“渲染输入 pitch curve”（clip 局部时间轴），
-    // 以便缓存键直接跟随渲染输入变化，而不依赖额外 offset salt。
     if let Some(curve) = input_pitch_curve {
         mix_bytes!(b"input_pitch_curve");
         for &v in curve {
@@ -871,14 +633,12 @@ pub fn compute_rendered_clip_hash_excluding(
         }
     }
 
-    // 混入 extra_curves，并且【只 Hash 当前时间切片的片段】，避免性能问题与错误缓存失效
     let mut sorted_curves: Vec<(&String, &[f32])> = extra_curves
         .iter()
         .map(|(k, v)| (k, v.as_slice()))
         .collect();
     sorted_curves.sort_by_key(|(k, _)| k.as_str());
     for (k, v) in sorted_curves {
-        // 调用已定义好的过滤函数，防止后处理参数改变引发灾难级的底层重渲染
         if !include_rendered_extra_curve(renderer_id, k) {
             continue;
         }
@@ -888,12 +648,11 @@ pub fn compute_rendered_clip_hash_excluding(
         for &val in &v[curve_lo..curve_hi] {
             mix_bytes!(&val.to_bits().to_le_bytes());
         }
-        // 整 clip 级哈希喂给磁盘渲染缓存：hold-last 末值不进哈希的漏失效会在重启
-        // 后照样命中，比分块缓存那一侧更持久（见 mix_hold_last_tail! 的说明）。
+        // The clip-level hash feeds the disk render cache: a missed hold-last tail would keep
+        // hitting after restart (see `mix_hold_last_tail!`).
         mix_hold_last_tail!(h, k.as_str(), v, start_idx, end_idx);
     }
 
-    // 混入 extra_params（StaticEnum 类型参数），按 key 排序保证确定性
     let mut sorted_params: Vec<(&String, &f64)> = extra_params.iter().collect();
     sorted_params.sort_by_key(|(k, _)| k.as_str());
     for (k, v) in sorted_params {
@@ -904,11 +663,10 @@ pub fn compute_rendered_clip_hash_excluding(
     if let Some(formant) = formant_morph {
         mix_bytes!(b"clip_formant_morph");
         mix_bytes!(&[u8::from(formant.enabled)]);
-        // 量化后再哈希, 避免浮点 raw bits 的微小抖动 (前后端 round-trip / 状态
-        // 重建等场景) 触发 RenderedClipCache 误失效, 与 formant_cache.rs 中
-        // make_formant_cache_key 的量化粒度保持一致 (Bug 修复, 2026-06-30):
-        //   - target_f1_hz / target_f2_hz: 0.1 Hz 步长
-        //   - strength:                    0.001 步长 (千分位)
+        // Quantize before hashing to absorb raw-bit jitter (round trips / state rebuilds), same
+        // granularity as `formant_cache.rs::make_formant_cache_key`:
+        //   - target_f1_hz / target_f2_hz: 0.1 Hz steps
+        //   - strength:                    0.001 steps
         let f1_q: i64 = (formant.target_f1_hz * 10.0).round() as i64;
         let f2_q: i64 = (formant.target_f2_hz * 10.0).round() as i64;
         let st_q: i64 = (formant.strength * 1000.0).round() as i64;
@@ -921,16 +679,11 @@ pub fn compute_rendered_clip_hash_excluding(
 }
 
 pub fn compute_breath_noise_hash(input: &RenderedClipHashInput<'_>) -> u64 {
-    // 气声噪声 stem 与"只作用于谐波分量"的参数无关，因此显式排除它们，
-    // 使这些参数变化时可直接复用噪声 stem，省掉一次 HNSEP：
-    // - 曲线级 `formant_shift_cents`（gender / 共振峰：只改谐波支的 mel）
-    // - clip 级 `formant_morph`（同上）
-    // - `hifigan_tension`（Rd 张力：只重塑谐波结构，噪声支原样保留）
-    // - `hifigan_growl`（GRWC 怒音：同样只作用于谐波支）
-    //
-    // 【张力为什么也要排除】张力迁入声码器后已参与**渲染键**（见
-    // `include_rendered_extra_curve`），但噪声 stem 本身与张力无关 ——
-    // HNSEP 的输出只取决于源音频。不排除会让"只调张力"白跑一次 HNSEP 分离。
+    // The breath noise stem is independent of parameters that only act on the harmonic part,
+    // so they are excluded (the stem is reused, saving one HNSEP):
+    // - curve-level `formant_shift_cents`, clip-level `formant_morph` (harmonic mel only)
+    // - `hifigan_tension` (Rd tension) and `hifigan_growl` (GRWC): harmonic branch only
+    // HNSEP output depends only on the source audio, even though tension is in the render key.
     let filtered_curves: std::collections::HashMap<String, Vec<f32>> = input
         .extra_curves
         .iter()
@@ -945,28 +698,24 @@ pub fn compute_breath_noise_hash(input: &RenderedClipHashInput<'_>) -> u64 {
     compute_rendered_clip_hash(&RenderedClipHashInput {
         extra_curves: &filtered_curves,
         input_pitch_curve: None,
-        // 只排除曲线不够：clip 级 morph 同样只作用于谐波分量，留着它会让
-        // "仅改 morph" churn 掉噪声缓存，违背本函数的存在意义。
+        // Excluding curves is not enough: clip-level morph also acts on harmonics only.
         formant_morph: None,
         ..*input
     })
 }
 
-// ─── Breath Noise 独立缓存（formant 变化时可复用，避免重复 HNSEP 分离）─────────
+// --- Breath noise cache (reusable across formant changes, avoids repeated HNSEP) ---
 
-/// Breath Noise 缓存的 key：使用不含 formant 的 base hash。
-///
-/// 曲线级 `formant_shift_cents` 与 clip 级 `formant_morph` 都不参与
-/// （见 `compute_breath_noise_hash`）：formant 变化时 RenderedClipCache 的
-/// hash 不变，但如果其他参数（pitch_edit、playback_rate 等）变化，此 key 也会变化。
+/// Key of the breath noise cache: the base hash without formant (curve-level
+/// `formant_shift_cents` and clip-level `formant_morph` are excluded; see
+/// `compute_breath_noise_hash`).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct BreathNoiseCacheKey {
     pub clip_id: String,
-    /// 与 RenderedClipCacheKey.param_hash 相同（不含曲线级与 clip 级 formant）。
+    /// Same as RenderedClipCacheKey.param_hash (without curve-level and clip-level formant).
     pub param_hash: u64,
 }
 
-/// Breath Noise 缓存的 entry：HNSEP 分离后的 noise stem（stereo interleaved）。
 #[derive(Debug, Clone)]
 pub struct BreathNoiseCacheEntry {
     pub noise_stereo: Arc<Vec<f32>>,
@@ -974,12 +723,8 @@ pub struct BreathNoiseCacheEntry {
     pub sample_rate: u32,
 }
 
-/// Breath Noise 独立 byte-budgeted LRU 缓存。
-///
-/// 在 Breath 路径中，`breath_noise_stereo`（= unity_mix - harmonic_only）不受
-/// formant 影响（曲线级 shift 与 clip 级 morph 均只作用于谐波分量）。
-/// 当仅 formant 变化时，可直接复用此缓存中的 noise stem，跳过第二次 render_variant 调用，
-/// 从而避免每个 clip 的两次 HNSEP 推理变为一次。
+/// Separate byte-budgeted LRU cache for breath noise. `breath_noise_stereo` is unaffected by
+/// formant, so formant-only changes reuse the stem and skip the second `render_variant`.
 pub struct BreathNoiseCache {
     inner: ByteBudgetCache<BreathNoiseCacheKey, BreathNoiseCacheEntry>,
 }
@@ -1004,17 +749,14 @@ impl BreathNoiseCache {
         self.inner.invalidate_where(|k| k.clip_id == clip_id);
     }
 
-    /// 当前缓存条目数。
     pub fn len(&self) -> usize {
         self.inner.len()
     }
 
-    /// 确保缓存容量不小于给定值（仅增不减）。
     pub fn ensure_capacity(&mut self, min_capacity: usize) {
         self.inner.ensure_capacity(min_capacity);
     }
 
-    /// 当前缓存总字节数。
     pub fn total_bytes(&self) -> u64 {
         self.inner.total_bytes()
     }
@@ -1022,7 +764,6 @@ impl BreathNoiseCache {
 
 static GLOBAL_BREATH_NOISE_CACHE: OnceLock<Mutex<BreathNoiseCache>> = OnceLock::new();
 
-/// 获取进程级全局 Breath Noise 缓存。
 pub fn global_breath_noise_cache() -> &'static Mutex<BreathNoiseCache> {
     GLOBAL_BREATH_NOISE_CACHE.get_or_init(|| {
         let budget = crate::byte_budget_cache::env_cache_budget_bytes() / 8;
@@ -1030,25 +771,14 @@ pub fn global_breath_noise_cache() -> &'static Mutex<BreathNoiseCache> {
     })
 }
 
-/// 使指定 clip 的所有渲染缓存失效（RenderedClipCache + BreathNoiseCache；
-/// 分块合成缓存靠参数哈希自然失效，无需显式清）。
-///
-/// 此函数应在 pitch_edit 或其他影响合成的参数发生变化时调用，
-/// 确保旧的预渲染结果不会被错误复用。
-///
-/// # 诊断
-/// 会打印诊断日志帮助调试缓存失效相关问题。
+/// Invalidates all render caches of a clip (RenderedClipCache + BreathNoiseCache; the chunk
+/// cache invalidates naturally through its hash). Call when pitch_edit or other synthesis
+/// parameters change. Prints diagnostic logs.
 pub fn invalidate_clip_all_caches(clip_id: &str) {
-    // 0. 同步移除该 clip 的 pending rendered key —— 这是 key 映射**唯一**的
-    // 失效点：快照的 rendered_pcm 解析依赖 "key → 缓存条目"，key 必须在该
-    // clip 的渲染失效时同步移除，否则快照会经旧 key 命中陈旧 PCM。
-    // （旧实现在每轮渲染开始时 `clear_pending_rendered_keys()` 一刀切清空
-    //  所有 key —— 那会让等待中的传输层在重建快照时把**已渲染**的 clip 视为
-    //  未渲染而重新静音冻结；渲染重启风暴下形成"播放→静音冻结"的持续闪烁，
-    //  表现为音频断续、播放光标近乎不动。按需移除没有这个问题。）
+    // Remove the pending key first: the only invalidation point of the key map (else the snapshot
+    // hits stale PCM through the old key).
     crate::synth_clip_cache::remove_pending_rendered_key(clip_id);
 
-    // 1. RenderedClipCache 失效（整 Clip 预渲染缓存）
     {
         let mut cache = global_rendered_clip_cache().lock_or_recover();
         let before = cache.len();
@@ -1062,7 +792,6 @@ pub fn invalidate_clip_all_caches(clip_id: &str) {
         }
     }
 
-    // 3. BreathNoiseCache 失效（Breath Noise 独立缓存）
     {
         let mut cache = global_breath_noise_cache().lock_or_recover();
         let before = cache.len();
@@ -1075,7 +804,6 @@ pub fn invalidate_clip_all_caches(clip_id: &str) {
         }
     }
 
-    // 5. pending_rendered_keys 清除（渲染线程正在处理的 clip）
     {
         let mut map = global_pending_rendered_keys().lock_or_recover();
         if map.remove(clip_id).is_some() {
@@ -1086,8 +814,7 @@ pub fn invalidate_clip_all_caches(clip_id: &str) {
         }
     }
 
-    // 6. HiFiGAN 推理 chunk 缓存失效（按 clip_id 索引）
-    //    当源文件被替换后，旧的推理输出不再有效，必须使 chunk 缓存失效。
+    // Invalidate the HiFiGAN inference chunk cache (stale once the source file is replaced).
     crate::renderer::hifigan::invalidate_chunk_cache_for_clip(clip_id);
 
     debug_eprintln!(
@@ -1096,36 +823,24 @@ pub fn invalidate_clip_all_caches(clip_id: &str) {
     );
 }
 
-/// 专门为音高编辑提供的“柔性”缓存失效策略：仅失效片段级合成缓存，并解除旧的
-/// `pending_rendered_keys` 绑定。
-///
-/// 必须保留 `RenderedClipCache`：
-///
-/// 1. 该缓存的 key 已经包含完整渲染参数（pitch_edit、renderer、curves、params、
-///    source/trim/rate/formant 等），真实参数变化会自动产生新的 hash，旧条目
-///    自然不会再被精确命中，不会造成错误复用。
-/// 2. 保留最近一次渲染结果，可在新渲染完成前无缝垫音，避免播放瞬间出现静音。
-/// 3. 引擎 `last_timeline` 有时晚于 AppState 时间线更新（例如音高分析完成后
-///    异步组装 pitch_orig/pitch_edit 的场景），播放时据此产生的“假失效”不应摧毁
-///    已经按当前参数渲染好的缓存；否则首次播放会整段静音、气声缺失，第二次播放才恢复。
+/// "Soft" invalidation for pitch edits: drops the stale `pending_rendered_keys` binding but
+/// keeps `RenderedClipCache` (its key already contains all render parameters, the last render
+/// serves as a seamless pad, and false invalidations must not destroy current renders).
 pub fn invalidate_clip_for_pitch_edit(clip_id: &str) {
-    // 同上：pitch 参数已变，旧 key 必须移除（否则快照经旧 key 命中旧 PCM）。
     crate::synth_clip_cache::remove_pending_rendered_key(clip_id);
 
     debug_eprintln!(
         "[cache:invalidate] clip_id={clip_id} pitch_edit invalidated (pending keys cleared, rendered cache kept)"
     );
-    // （per-segment SynthClipCache 已删除，见文件头；分块缓存靠哈希自然失效。）
-    // pending_rendered_keys 清除
     {
         let mut map = global_pending_rendered_keys().lock_or_recover();
         map.remove(clip_id);
     }
-    // 注意：不要失效 RenderedClipCache，原因见上方文档注释。
+    // NOTE: do not invalidate RenderedClipCache; see the doc comment above.
 }
 
-/// 垫音身份校验：条目与当前 Clip 的 active take 都已知时必须一致。
-/// 任一方未知（旧条目 / 无 take 工程）保持既有宽松行为，避免回归。
+/// Pad identity check: when both the entry and the clip's active take are known they must
+/// match; if either is unknown, stay permissive.
 fn take_identity_matches(entry_take: Option<&str>, active_take: Option<&str>) -> bool {
     match (entry_take, active_take) {
         (Some(a), Some(b)) => a == b,
@@ -1133,10 +848,8 @@ fn take_identity_matches(entry_take: Option<&str>, active_take: Option<&str>) ->
     }
 }
 
-/// 获取指定 clip 最近一次成功的整 clip 渲染结果（用作平滑过渡的垫音）。
-///
-/// `active_take_id` 为当前活跃 take：同 clip_id 换了 take 的旧渲染（undo
-/// 回退等场景）与当前可听内容无关，不得作为垫音。
+/// Returns the clip's most recent successful whole-clip render (used as a pad). Renders of
+/// another take (given `active_take_id`) must not be used as a pad.
 pub fn get_latest_rendered_pcm(
     clip_id: &str,
     active_take_id: Option<&str>,
@@ -1149,18 +862,9 @@ pub fn get_latest_rendered_pcm(
         .find(|(k, v)| {
             k.clip_id == clip_id
                 && take_identity_matches(v.rendered_take_id.as_deref(), active_take_id)
-                // 长度守卫：垫音只用于"同一段音频、参数刚变"的过渡场景，此时
-                // 帧数必然一致。若帧数不同（clip 被移动/拉伸/换 Take），这条
-                // 旧渲染对应的是**另一个窗口**的内容 —— 垫上去就是把错误位置
-                // 的音频播给用户（表现为搬移后先响一下旧位置的声、再切换）。
-                //
-                // 【为什么比对 `pcm_stereo.len()/2` 而不是存储字段 `frames`】
-                // `frames` 是写入时记录的**声明值**，与 `pcm_stereo` 的实际长度
-                // 之间没有任何强制关系。历史上有写入点只填其一（`mixdown` 的
-                // 合成路径构造过 `vec![0.0; frames*2]` 与 `segment.len()/2`
-                // 两种来源）。一旦两者不符，按声明值放行的垫音会被后续
-                // `rendered[idx]` 越界读取或提前截断 —— 直接是不连续。
-                // **真实长度**才是唯一可信的判据；声明值不再参与判定。
+                // Length guard: a pad is only valid for "same audio, params just changed", so
+                // frame counts must match; otherwise it is another window's audio. Compare
+                // `pcm_stereo.len()/2`, not the declared `frames` field (no enforced relation).
                 && expected_frames.is_none_or(|want| v.pcm_stereo.len() / 2 == want as usize)
         })
         .map(|(_, v)| v)?;

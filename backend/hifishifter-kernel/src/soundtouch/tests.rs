@@ -32,34 +32,28 @@ fn runtime_library_name_is_pinned() {
     }
 }
 
-/// **SoundTouch 是可选运行期依赖，不再是链接期 `#[link]`。**
-///
-/// 【为什么这条是那次「捕获后没有音高原线」的架构回归】链接期依赖时代它恒真，
-/// 于是 CLAP 只能关掉整个默认 feature 集来避开 DLL 解析，连带把 `onnx` 也关掉。
-/// 现在 `is_available()` 如实反映"DLL 有没有被加载"，且查询本身不碰 CWD / PATH：
-/// 找不到就是 false，`time_stretch` 走 Signalsmith，插件照常工作。
+/// SoundTouch is an optional run-time dependency, not a link-time `#[link]`: `is_available()`
+/// reports whether the DLL was loaded, and the lookup never touches the CWD / PATH. Not found
+/// means false and `time_stretch` uses Signalsmith (the old link-time dependency forced CLAP to
+/// disable default features, including `onnx`).
 #[test]
 fn availability_is_a_runtime_fact_not_a_link_time_guarantee() {
-    // 不依赖构建产物是否恰好在模块目录：两次查询结果必须一致（OnceLock 只解析一次），
-    // 且查询绝不 panic / 绝不因 CWD 里的同名文件而改变。
+    // Independent of whether the build output sits in the module directory: two queries must
+    // agree (OnceLock resolves once) and never panic or change due to a same-named file in the CWD.
     let first = super::is_available();
     assert_eq!(super::is_available(), first);
-    // 无论 DLL 在不在，FFI wrapper 都必须安全：create 返回空 handle，
-    // 计数类返回 0，调用方的既有判据会落到降级分支，而不是 UB。
+    // With or without the DLL the FFI wrapper must be safe: create returns a null handle and
+    // counters return 0, so callers' checks reach the degraded branch instead of UB.
     let handle = unsafe { super::ffi::soundtouch_createInstance() };
     if !first {
         assert!(handle.is_null(), "DLL 不可用时不得凭空造出句柄");
     }
 }
 
-/// 打包布局候选必须覆盖每一种随包部署形态。
-///
-/// 【为什么逐项钉死】缺一项的表现是打包形态下的静音降级（`is_available()`
-/// 变 false、time_stretch 落到 Signalsmith），没有任何崩溃或日志能暴露它；
-/// CI 的产物门禁（AppImage / .app 自检）断言的是**文件在哪**，这一条断言的是
-/// **加载器往哪找** —— 两份清单必须互为镜像。
-/// 安装器版 CLAP 的 SoundTouch 落在全机共享资源目录，路径必须与安装器的
-/// `HFS_CLAP_RES_DIR` 一致。
+/// Packaging-layout candidates must cover every bundled deployment shape. The CI artifact gate
+/// asserts where the files are; this asserts where the loader looks, so the two lists must mirror
+/// each other. A missing entry degrades silently. The installer CLAP's SoundTouch lives in the
+/// machine-wide shared resource directory, which must match the installer's `HFS_CLAP_RES_DIR`.
 #[cfg(target_os = "windows")]
 #[test]
 fn the_shared_plugin_resources_dir_is_a_candidate() {
@@ -94,19 +88,19 @@ fn shared_programdata_root_falls_back_to_system_drive() {
 fn pack_layout_candidates_cover_every_bundled_location() {
     let dir = std::path::Path::new("/app/bin");
     let name = super::runtime_library_name();
-    // Path::join('.') 会保留 "/./"，比较前归一掉，Windows 的 '\' 也统一成 '/'。
+    // Path::join('.') keeps "/./"; normalise it and Windows '\' to '/' before comparing.
     let normalize = |path: &str| path.replace('\\', "/").replace("/./", "/");
     let joined: Vec<String> = super::pack_layout_candidates(dir, name)
         .iter()
         .map(|path| normalize(&path.to_string_lossy()))
         .collect();
     for expected in [
-        format!("/app/bin/{name}"), // 与二进制同级（NSIS / 便携包 / AppImage 的 usr/bin）
-        format!("/app/bin/HiFiShifter-resources/{name}"), // 单文件 CLAP 的私有资源目录
-        format!("/app/bin/../lib/HiFiShifter/{name}"), // Linux AppImage 的 REQUIRED_FILES 布局
+        format!("/app/bin/{name}"), // next to the binary (NSIS / portable / AppImage usr/bin)
+        format!("/app/bin/HiFiShifter-resources/{name}"), // single-file CLAP private resources
+        format!("/app/bin/../lib/HiFiShifter/{name}"), // Linux AppImage REQUIRED_FILES layout
         format!("/app/bin/../Frameworks/{name}"), // macOS bundle.macOS.frameworks
         format!("/app/bin/../Resources/{name}"), // macOS bundle.macOS.files
-        format!("/app/bin/../Resources/macos/{name}"), // macOS ORT dylib 暂存区
+        format!("/app/bin/../Resources/macos/{name}"), // macOS ORT dylib staging
     ] {
         assert!(
             joined.contains(&expected),

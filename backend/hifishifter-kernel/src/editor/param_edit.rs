@@ -1,45 +1,29 @@
-//! 参数编辑的稀疏权威表示：只记录用户显式改过的帧。
+//! Sparse authoritative representation of parameter edits: only frames the user explicitly
+//! changed are recorded.
 //!
-//! 分析派生的 pitch_orig / dyn_orig / tension_orig 与用户编辑共用同一个
-//! TrackParamsState，但二者的生命周期相反：前者每次几何变化都要重新分析，后者
-//! 必须跨越移动、拉伸、裁剪和分割保持源域身份。把它们都当成整条曲线数组存储，
-//! 任何一次几何刷新都会用旧的分析快照覆盖新的分析结果，用户看到的就是参数线回到原值。
-//!
-//! 本模块把用户显式编辑收敛为稀疏的连续 run：未出现的帧永远没有编辑，显示时再
-//! 与当前分析基线合成。独立 App 与 ARA 插件共用同一套提取、重映射和合成原语。
-//!
-//! 【为什么 run 需要锚】「锁定参数线」的两种语义只差一件事：这条编辑**跟着素材走**
-//! 还是**钉在工程位置**。旧模型把这件事存在权威级（一份 `Placement`），于是"移动之后
-//! 再画一笔"这一笔没有自己的位置可钉 —— 它只能继承整份权威的冻结窗口，而那窗口
-//! 描述的是**上一次**的几何。锚把它下沉到 run：每个 run 记住自己被画在哪一段工程
-//! 时间上，锁定 = 没有锚（跟随素材），不锁定 = 有锚（钉住）。开关因此是纯元数据
-//! 操作：只改 run 的 `anchor` 字段，源帧与数值一格不动。
+//! Design notes: docs/backend/hifishifter-kernel/editor/param_edit.md
 
 use crate::state::TrackParamsState;
 use serde::{Deserialize, Serialize};
 
-/// 一条编辑 run 在工程时间上的**锚**：它被画在哪一段工程时间 / 哪一段源时间上。
-///
-/// 【为什么锚是纯数据】它只描述一次映射（工程窗口 ⇄ 源窗口），任何时刻都能重新算出
-/// 一一对应，因此"钉住 / 不钉住"是可逆的：拨开关只改 `EditRun::anchor` 这个下标，
-/// 曲线本身一个字节都不动。旧模型把"钉在哪"存成权威级的 `frozen: Vec<RegionGeometry>`，
-/// 于是它只能描述**建立权威那一刻**的几何 —— 之后新画的笔画无处可钉，只能被解释成
-/// "跟随素材"，这正是"移动之后再画一笔，线落在错地方"的成因。
+/// Anchor of an edit run: which project-time / source-time window it was drawn on. Pure data
+/// (a project window <-> source window mapping), so pin/unpin is reversible (see the design
+/// notes).
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct EditAnchor {
-    /// 这条锚落在哪条根轨上（工程时间的坐标属于一条根轨）。
+    /// Root track this anchor lives on (project-time coordinates belong to one root).
     pub root: String,
     pub project_start_sec: f64,
     pub project_duration_sec: f64,
     pub source_start_sec: f64,
     pub source_duration_sec: f64,
-    /// 倒放：工程时间增、源位置减。
+    /// Reversed: source position decreases as project time increases.
     #[serde(default)]
     pub reversed: bool,
 }
 
 impl EditAnchor {
-    /// 窗口是否可用于映射（有限、正长度）。
+    /// Whether the window is usable for mapping (finite, positive length).
     pub fn is_valid(&self) -> bool {
         [
             self.project_start_sec,
@@ -53,14 +37,15 @@ impl EditAnchor {
             && self.source_duration_sec > 0.0
     }
 
-    /// 工程秒 → 源秒。窗口外返回 `None`（这一帧没有编辑），绝不钳到端点 ——
-    /// 钳位会把第一格编辑复制到整条空白区。
+    /// Project seconds to source seconds. Outside the window returns `None` (no edit there);
+    /// never clamp to the endpoint, which would copy the first cell across the whole blank area.
     pub fn project_to_source(&self, project_sec: f64) -> Option<f64> {
         if !self.is_valid() || !project_sec.is_finite() {
             return None;
         }
         let end = self.project_start_sec + self.project_duration_sec;
-        // 右端是**闭**的：输出的最后一格常常正好落在窗口终点上（ceil 取整）。
+        // The right end is closed: the last output cell often lands exactly on the window end
+        // (ceil rounding).
         if project_sec < self.project_start_sec - 1e-9 || project_sec > end + 1e-9 {
             return None;
         }
@@ -73,7 +58,6 @@ impl EditAnchor {
         })
     }
 
-    /// 源秒 → 工程秒。源窗口外返回 `None`。
     pub fn source_to_project(&self, source_sec: f64) -> Option<f64> {
         if !self.is_valid() || !source_sec.is_finite() {
             return None;
@@ -91,7 +75,7 @@ impl EditAnchor {
         })
     }
 
-    /// 同一个窗口（同一根、同一段工程/源区间、同方向）。
+    /// Same window (same root, same project/source ranges, same direction).
     pub fn equivalent(&self, other: &Self) -> bool {
         self.root == other.root
             && self.reversed == other.reversed
@@ -106,33 +90,28 @@ impl EditAnchor {
     }
 }
 
-/// 工程秒 → 源秒（显式给定锚）。
 pub fn anchor_project_to_source(anchor: &EditAnchor, project_sec: f64) -> Option<f64> {
     anchor.project_to_source(project_sec)
 }
 
-/// 源秒 → 工程秒（显式给定锚）。
 pub fn anchor_source_to_project(anchor: &EditAnchor, source_sec: f64) -> Option<f64> {
     anchor.source_to_project(source_sec)
 }
 
-/// 一条连续的用户编辑 run（闭区间，按帧索引）。
+/// One contiguous user-edit run (closed interval, frame-indexed).
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct EditRun {
     pub first_frame: usize,
     pub values: Vec<f32>,
-    /// 该 run 的锚（索引到 `EditCurveSet::anchors`）；`None` = 跟随素材。
-    ///
-    /// 【为什么是下标而不是内联结构】同一条 clip 上的一笔通常覆盖几十个 run
-    /// （pitch / tension / dyn 各一条曲线），它们共享同一个窗口。内联会把同一份
-    /// 窗口数据重复几十遍，而 `u32` 让"这一笔钉在哪"变成一个可以整体重指的指针 ——
-    /// 锁定开关因此是 O(run 数) 的下标清零，不是数据搬运。
+    /// Anchor of this run (index into `EditCurveSet::anchors`); `None` = follows the material.
+    /// An index rather than an inline struct so a stroke's runs share one window (see the
+    /// design notes).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub anchor: Option<u32>,
 }
 
 impl EditRun {
-    /// 跟随素材的 run（独立 App 与锁定模式都用它）。
+    /// A run that follows the material (standalone app and locked mode).
     pub fn new(first_frame: usize, values: Vec<f32>) -> Self {
         Self {
             first_frame,
@@ -141,7 +120,6 @@ impl EditRun {
         }
     }
 
-    /// 钉在某个锚上的 run。
     pub fn anchored(first_frame: usize, values: Vec<f32>, anchor: u32) -> Self {
         Self {
             first_frame,
@@ -159,8 +137,8 @@ impl EditRun {
         frame.is_finite() && frame >= self.first_frame as f64 && frame <= self.end_frame() as f64
     }
 
-    /// 在 run 内线性取样。绝不跨 run 插值：两个 run 之间的帧是“没有编辑”，
-    /// 用相邻 run 的端点补洞会把用户画的断点连成一条线。
+    /// Samples linearly inside the run. Never interpolates across runs: frames between runs are
+    /// "no edit", and bridging them would join the user's deliberate breaks into one line.
     pub fn sample(&self, frame: f64, key: &str) -> Option<f32> {
         if self.values.is_empty() || !self.contains(frame) {
             return None;
@@ -179,7 +157,7 @@ impl EditRun {
     }
 }
 
-/// 一条用户显式编辑曲线，按源帧（插件）或工程帧（独立 App）索引。
+/// A user-edit curve indexed by source frame (plugin) or project frame (standalone app).
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct EditCurve {
     pub frame_ms: f64,
@@ -198,24 +176,19 @@ impl EditCurve {
         self.runs.is_empty()
     }
 
-    /// 末端帧（**所有层**的最大值）。
-    ///
-    /// 【为什么不是 `runs.last()`】run 按 `(first_frame, anchor)` 排序，跨层可以重叠；
-    /// 最后一条的末端不一定是整条曲线的末端。用 `max` 才是"这条曲线覆盖到哪"。
+    /// Last frame (max over all layers). Not `runs.last()`: runs sort by `(first_frame, anchor)`
+    /// and layers can overlap.
     pub fn end_frame(&self) -> Option<usize> {
         self.runs.iter().map(EditRun::end_frame).max()
     }
 
-    /// 一条曲线里属于某个锚层（`None` = 跟随素材）的 run。
-    ///
-    /// 【为什么按层取而不是"取全部"】同一个源帧可能同时存在"钉住的旧笔画"与
-    /// "跟随素材的新笔画"。合成时必须分两层各自映射，否则其中一层会被另一层的
-    /// 工程位置解释，用户看到的就是"拨一下开关，线跑到别处"。
+    /// Runs of one anchor layer (`None` = follows the material). Layers must be mapped
+    /// separately, or one layer is read with the other's project position and the line jumps
+    /// when the switch is toggled.
     pub fn runs_in_layer(&self, anchor: Option<u32>) -> impl Iterator<Item = &EditRun> {
         self.runs.iter().filter(move |run| run.anchor == anchor)
     }
 
-    /// 只保留某一层的 run（其它层原样丢弃）。
     pub fn layer(&self, anchor: Option<u32>) -> Self {
         Self {
             frame_ms: self.frame_ms,
@@ -223,16 +196,12 @@ impl EditCurve {
         }
     }
 
-    /// 某一层里是否真的有一条编辑。
     pub fn has_layer(&self, anchor: Option<u32>) -> bool {
         self.runs_in_layer(anchor).next().is_some()
     }
 
-    /// 任意层里取样（旧存档迁移与 App 用）。
-    ///
-    /// 【为什么倒序线性扫】`partition_point` 要求 run 按 `end_frame` 单调，而跨层重叠时
-    /// 这个前提不成立（同一层的 run 会被别的层隔开），它会跳过真正覆盖该帧的那一条。
-    /// 倒序找到的第一条是"后写入的那一段"，与"最新意图优先"一致。
+    /// Samples across all layers (legacy save migration and the app). Scans in reverse so the
+    /// latest-written run wins; `partition_point` is invalid across overlapping layers.
     pub fn value_at(&self, frame: f64, key: &str) -> Option<f32> {
         if !frame.is_finite() {
             return None;
@@ -244,10 +213,7 @@ impl EditCurve {
             .and_then(|run| run.sample(frame, key))
     }
 
-    /// 只在某一层里取样。
-    ///
-    /// 一层里的 run 通常只有几条（一笔 = 一条），线性扫描既正确又便宜；
-    /// 跨层交错让任何基于"全局有序"的二分都失去前提。
+    /// Samples within one layer only; a layer has few runs, so a linear scan is correct and cheap.
     pub fn value_at_in_layer(&self, frame: f64, key: &str, anchor: Option<u32>) -> Option<f32> {
         if !frame.is_finite() {
             return None;
@@ -257,7 +223,7 @@ impl EditCurve {
             .and_then(|run| run.sample(frame, key))
     }
 
-    /// 展开成逐帧 map，便于捕获时做并集/删除证据。
+    /// Expands into a per-frame map (union / deletion evidence during capture).
     pub fn frame_values(&self) -> std::collections::BTreeMap<usize, f32> {
         let mut out = std::collections::BTreeMap::new();
         for run in &self.runs {
@@ -268,7 +234,7 @@ impl EditCurve {
         out
     }
 
-    /// 从逐帧 map 重建稀疏 run（只保留默认值之外的样本）。
+    /// Rebuilds sparse runs from a per-frame map (non-default samples only).
     pub fn from_frame_values(
         frame_ms: f64,
         key: &str,
@@ -277,7 +243,7 @@ impl EditCurve {
         Self::from_frame_values_in_layer(frame_ms, key, None, values)
     }
 
-    /// 从逐帧 map 重建**某一层**的稀疏 run。
+    /// Rebuilds the sparse runs of one layer from a per-frame map.
     pub fn from_frame_values_in_layer(
         frame_ms: f64,
         key: &str,
@@ -303,7 +269,6 @@ impl EditCurve {
         curve
     }
 
-    /// 展开成逐帧 map，只取某一层。
     pub fn frame_values_in_layer(
         &self,
         anchor: Option<u32>,
@@ -317,7 +282,8 @@ impl EditCurve {
         out
     }
 
-    /// 这条曲线用到的所有层：`None`（跟随素材）在最前，其余按锚下标升序。
+    /// All layers this curve uses: `None` (follows the material) first, the rest ascending by
+    /// anchor index.
     pub fn layers(&self) -> Vec<Option<u32>> {
         let mut out: Vec<Option<u32>> = Vec::new();
         for run in &self.runs {
@@ -329,16 +295,14 @@ impl EditCurve {
         out
     }
 
-    /// 某一层的 run（便利入口；与 `runs_in_layer` 同义，供校验与诊断遍历）。
+    /// Runs of one layer (convenience alias of `runs_in_layer` for validation / diagnostics).
     pub fn layer_slice(&self, anchor: Option<u32>) -> Vec<&EditRun> {
         self.runs_in_layer(anchor).collect()
     }
 
-    /// 规范化某一层：按帧排序、合并相邻、裁掉重叠（后写者胜）。
-    ///
-    /// 【为什么必须能裁】`set_lock_mode` 会把"无锚层"整体钉到某个锚上；若那个锚上
-    /// 已经有笔画，两层就落在同一个层里。不裁的话 `validate` 会认为这条曲线非法，
-    /// 而它本该是"用户最后画的那一笔赢"。
+    /// Normalizes one layer: sort by frame, merge adjacent runs, trim overlaps (later writer
+    /// wins). Trimming is required because `set_lock_mode` can pin the unanchored layer onto an
+    /// anchor that already has strokes.
     pub fn normalize_layer(&mut self, anchor: Option<u32>) {
         let mut mine: Vec<EditRun> = self
             .runs
@@ -355,7 +319,7 @@ impl EditCurve {
             if let Some(previous) = merged.last_mut() {
                 let previous_end = previous.end_frame();
                 if first <= previous_end {
-                    // 重叠：后写者胜 —— 裁掉被覆盖的头部。
+                    // Overlap: later writer wins; trim the covered head.
                     let skip = previous_end + 1 - first;
                     if skip >= values.len() {
                         continue;
@@ -379,18 +343,14 @@ impl EditCurve {
         self.runs.sort_by_key(|run| (run.first_frame, run.anchor));
     }
 
-    /// 规范化所有层。
     pub fn normalize(&mut self) {
         for anchor in self.layers() {
             self.normalize_layer(anchor);
         }
     }
 
-    /// 把给定源帧从**所有**层里删掉。
-    ///
-    /// 【为什么是"所有层"】用户在同一段素材上再画一次，意图是覆盖那几帧，不是
-    /// 再叠一份。只清"当前层"会让旧锚层的同一批帧继续投影到另一个工程位置 ——
-    /// 那正是"移动之后线还在旧地方"的形状。
+    /// Removes the given source frames from all layers: redrawing means overwrite, and clearing
+    /// only the current layer would keep projecting the old anchor layer to another position.
     pub fn remove_frames_everywhere(&mut self, frames: &std::collections::BTreeSet<usize>) {
         if frames.is_empty() {
             return;
@@ -436,15 +396,14 @@ impl EditCurve {
                 .any(|run| run.first_frame <= first && run.end_frame() >= last)
     }
 
-    /// 用一批逐帧值替换 [first_frame, first_frame + values.len())。
-    ///
-    /// 只保留“不是默认值”的帧。用户把某帧画回默认值等价于删除该帧的编辑；
-    /// 这是独立 App 既有语义（保存层与 compact_params 都按此精简）。
+    /// Replaces [first_frame, first_frame + values.len()) with per-frame values, keeping only
+    /// non-default frames (drawing a frame back to default deletes its edit; existing app
+    /// semantics, also used by the save layer and compact_params).
     pub fn replace_range(&mut self, first_frame: usize, values: &[f32], key: &str) {
         self.replace_range_in_layer(first_frame, values, key, None);
     }
 
-    /// 与 [`Self::replace_range`] 相同，但只动一层（其它层原样保留）。
+    /// Like [`Self::replace_range`] but touches one layer only.
     pub fn replace_range_in_layer(
         &mut self,
         first_frame: usize,
@@ -499,7 +458,6 @@ impl EditCurve {
         self.runs = next;
     }
 
-    /// 删除一段帧上的编辑（所有层）。
     pub fn remove_range(&mut self, first_frame: usize, last_frame: usize) {
         if first_frame > last_frame {
             return;
@@ -530,7 +488,6 @@ impl EditCurve {
         self.runs = next;
     }
 
-    /// 删除某一层里的一段帧上的编辑。
     pub fn remove_range_in_layer(
         &mut self,
         first_frame: usize,
@@ -567,7 +524,6 @@ impl EditCurve {
         self.runs = next;
     }
 
-    /// 平移所有帧。返回 false 表示越界（调用方应保留旧曲线）。
     pub fn shift_by(&mut self, delta_frames: i64) -> bool {
         let mut shifted = Vec::with_capacity(self.runs.len());
         for run in &self.runs {
@@ -585,9 +541,8 @@ impl EditCurve {
         true
     }
 
-    /// 把一段源窗口的编辑按比例映射到新窗口（拉伸）。
-    ///
-    /// 目标帧在旧窗口之外时不产生编辑；旧窗口内按比例取样。返回值仍是稀疏 run。
+    /// Maps edits of a source window proportionally onto a new window (stretch). Target frames
+    /// outside the old window get no edit; the result stays sparse runs.
     pub fn stretch_window(
         &self,
         old_first: f64,
@@ -641,7 +596,6 @@ impl EditCurve {
         out
     }
 
-    /// 反转窗口内的帧顺序（倒放）。
     pub fn reverse_window(&self, first: f64, last: f64, key: &str) -> Self {
         if last <= first {
             return self.clone();
@@ -678,11 +632,12 @@ impl EditCurve {
     }
 }
 
-/// 一条轨道的全部显式编辑；frame_ms 与 TrackParamsState.frame_period_ms 同源。
+/// All explicit edits of one track; frame_ms shares its source with
+/// TrackParamsState.frame_period_ms.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct EditCurveSet {
     pub frame_ms: f64,
-    /// 去重后的锚表。同一条 clip 上的一笔只存一份窗口。
+    /// Deduplicated anchor table; one stroke on a clip stores one window.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub anchors: Vec<EditAnchor>,
     pub curves: std::collections::BTreeMap<String, EditCurve>,
@@ -693,7 +648,7 @@ impl EditCurveSet {
         self.curves.is_empty()
     }
 
-    /// 某个窗口的锚下标；没有就追加一条（按窗口去重）。
+    /// Anchor index of a window; appended (deduplicated by window) if missing.
     pub fn intern_anchor(&mut self, anchor: &EditAnchor) -> u32 {
         if let Some(index) = self
             .anchors
@@ -706,12 +661,10 @@ impl EditCurveSet {
         (self.anchors.len() - 1) as u32
     }
 
-    /// 锚表里的一条。
     pub fn anchor(&self, index: u32) -> Option<&EditAnchor> {
         self.anchors.get(index as usize)
     }
 
-    /// 曲线里是否真的存在某一层。
     pub fn has_layer(&self, key: &str, anchor: Option<u32>) -> bool {
         self.curves
             .get(key)
@@ -729,18 +682,15 @@ impl EditCurveSet {
     }
 }
 
-/// 把一条曲线里属于某个锚层（`None` = 无锚层）的 run 取出来。
+/// Extracts the runs of one anchor layer (`None` = unanchored) from a curve.
 pub fn runs_for_anchor(curve: &EditCurve, anchor: Option<u32>) -> impl Iterator<Item = &EditRun> {
     curve.runs_in_layer(anchor)
 }
 
-/// 这个值是否表达“用户显式编辑”。
-///
-/// `pitch_edit` 的 0 哨兵表示「回到原线」，**任何 > 0 的值都是显式目标** —— 即使
-/// 它恰好等于分析出的原线（VocalShifter 导入的 target 就可能如此）。不能用
-/// `value ≈ orig` 判等值：那是 dense 格式时代的遗留，会把合法的 target == orig 判成
-/// 没编辑。`orig` 参数保留给其它参数/调用方的既有形状，pitch 分支不再读它。
-/// pad 是曲线无数据时的填充值。
+/// Whether this value expresses a user-explicit edit. For `pitch_edit`, 0 is the "back to
+/// original" sentinel and any value > 0 is an explicit target, even if it equals the analyzed
+/// original (a VocalShifter import can); never judge by `value ~ orig`. The `orig` parameter is
+/// kept for other callers and is unused on the pitch branch. `pad` fills curves without data.
 pub fn is_edited_value(key: &str, value: f32, _orig: Option<f32>, pad: Option<f32>) -> bool {
     if !value.is_finite() {
         return false;
@@ -756,7 +706,7 @@ pub fn is_edited_value(key: &str, value: f32, _orig: Option<f32>, pad: Option<f3
     }
 }
 
-/// 与图集 / 渲染参数层共用的“无数据”值。
+/// The "no data" value shared with the atlas / render parameter layer.
 pub fn default_pad_for_key(key: &str) -> f32 {
     if key == "extra:volume" || key == "extra:breath_gain" {
         1.0
@@ -801,10 +751,8 @@ fn scan_curve<F>(
     }
 }
 
-/// 从当前轨道视图提取“用户显式编辑”。
-///
-/// 绝不读取 pitch_orig / dyn_orig / tension_orig 作为可写曲线：它们只作为 pitch
-/// 判定的参考（未编辑的 pitch_edit 是它的副本）。
+/// Extracts the user's explicit edits from the current track view. Never reads pitch_orig /
+/// dyn_orig / tension_orig as writable curves; they are only a pitch reference.
 pub fn extract_edit_curves(params: &TrackParamsState) -> EditCurveSet {
     let frame_ms = if params.frame_period_ms.is_finite() && params.frame_period_ms > 0.0 {
         params.frame_period_ms
@@ -813,9 +761,9 @@ pub fn extract_edit_curves(params: &TrackParamsState) -> EditCurveSet {
     };
     let mut curves = std::collections::BTreeMap::new();
 
-    // 【为什么只信这个标记】`pitch_edit` 在未编辑时是**分析目标曲线**（等于
-    // `pitch_orig`，或用户导入的 MIDI 目标），它与原始值不同不代表用户改过 ——
-    // 拿它做差分会把"分析结果"整条当成编辑写回。标记由每一次真正的写入设置。
+    // Trust only this flag: an unedited `pitch_edit` is the analysis target curve, so differing
+    // from the original does not mean the user edited it; diffing would write the analysis
+    // result back as an edit. The flag is set by every real write.
     if params.pitch_edit_user_modified {
         scan_curve(
             &params.pitch_edit,
@@ -847,10 +795,9 @@ pub fn extract_edit_curves(params: &TrackParamsState) -> EditCurveSet {
     }
 }
 
-/// 把一份编辑值合成到显示数组：未编辑帧取 defaults，编辑帧覆盖。
-///
-/// map_frame 把输出帧映射到编辑曲线的帧号；返回的布尔数组标记哪些输出帧来自
-/// 显式编辑。map_frame 返回 None 表示该帧没有源映射（保持默认）。
+/// Composes edit values into a display array: unedited frames take defaults, edited frames
+/// override. `map_frame` maps an output frame to an edit-curve frame (None = no source mapping,
+/// stays default); the returned bool array marks frames that came from explicit edits.
 pub fn compose_curve<F>(
     key: &str,
     defaults: &[f32],
@@ -863,11 +810,8 @@ where
     compose_curve_in_layer(key, defaults, edit, None, map_frame)
 }
 
-/// 与 [`compose_curve`] 相同，但只应用**某一层**的 run。
-///
-/// 【为什么要分层】锁定（无锚）与不锁定（有锚）是两层独立的编辑：无锚层跟着
-/// 当前几何走，有锚层钉在各自的工程窗口上。把两层混在一次取样里，其中一层就会
-/// 被另一层的映射解释 —— 这正是"拨一下开关，线跑到别处"的形状。
+/// Like [`compose_curve`] but applies the runs of one layer only; the unanchored and anchored
+/// layers must not be sampled together (see the design notes).
 pub fn compose_curve_in_layer<F>(
     key: &str,
     defaults: &[f32],
@@ -898,7 +842,8 @@ where
     (values, edited)
 }
 
-/// 把一条曲线投影到另一组帧上，只保留有编辑的区间。独立 App 的拉伸路径可复用。
+/// Projects a curve onto another set of frames, keeping only edited spans (reusable by the
+/// app's stretch path).
 pub fn resample_curve<F>(
     curve: &EditCurve,
     key: &str,

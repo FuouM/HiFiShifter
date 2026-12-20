@@ -88,8 +88,8 @@ fn loop_analysis_window_is_the_audible_ring() {
 
 #[test]
 fn reversed_section_loop_window_descends_from_the_anchor() {
-    // 倒放的 section loop：锚点在窗口末端，环从锚点向下延伸 —— 与
-    // source_at_projected_frame / take_geometry / mixdown 三处消费方一致。
+    // Reversed section loop: anchor at the window end, ring extends downward from it, matching
+    // source_at_projected_frame / take_geometry / mixdown.
     let section = clip(serde_json::json!({
         "id":"clip","track_id":"root","name":"c","start_sec":0.0,"length_sec":4.0,
         "reversed":true,"loop_enabled":true,"loop_period_sec":1.0,
@@ -98,7 +98,7 @@ fn reversed_section_loop_window_descends_from_the_anchor() {
     }));
     let projection = ClipProjection::from_clip(&section).unwrap();
     assert_eq!(projection.audible_source_window(), (0.25, 1.25));
-    // 越过源起点的 cycle 回绕整圈媒体：环从锚点向下越过 0。
+    // A cycle past the source start wraps the whole media ring: it descends below 0.
     let wrapped = clip(serde_json::json!({
         "id":"clip","track_id":"root","name":"c","start_sec":0.0,"length_sec":4.0,
         "reversed":true,"loop_enabled":true,"loop_period_sec":2.0,
@@ -139,17 +139,17 @@ fn audible_window_follows_rate_and_direction() {
 
 #[test]
 fn a_sub_frame_sliver_at_the_clip_end_stays_inside_the_clip() {
-    // 交叠 [2.9995, 3.0] 取整后两端都落在 Clip 的最后一帧上：非 Loop 路径
-    // 不得把它"提升"成 [visible_end, visible_end+1) —— 那会画出 Clip 之外的
-    // 一帧，并与相邻 Clip 的首个块在 validate_view 里撞车（loop 路径
-    // 早已用 start < visible_end 守住同一种情况）。
+    // Overlap [2.9995, 3.0] rounds to the clip's last frame at both ends: the non-loop path
+    // must not promote it to [visible_end, visible_end+1), which would draw a frame outside
+    // the clip and collide with the next clip's first block in validate_view (the loop path
+    // already guards this with start < visible_end).
     let edge = clip(serde_json::json!({
         "id":"clip","track_id":"root","name":"c","start_sec":0.0,"length_sec":2.0,
         "takes":[{"id":"take","source_path":"a","source_start_sec":1.0,"source_end_sec":3.0}]
     }));
     let projection = ClipProjection::from_clip(&edge).unwrap();
     assert!(project_span(&projection, &span(2.9995, 3.5), 5.0).is_empty());
-    // 左缘的亚帧残片仍然保留（fabricate 落在可见范围内）。
+    // A sub-frame sliver at the left edge is kept (the fabricated frame is inside the range).
     let sliver = project_span(&projection, &span(1.0, 1.0004), 5.0);
     assert_eq!(sliver.len(), 1);
     assert_eq!(
@@ -310,7 +310,8 @@ fn loop_sub_frame_head_survives_as_one_frame() {
 
 #[test]
 fn section_loop_anchor_crossing_uses_the_section_cycle() {
-    // SECTION 循环：周期 1s 小于媒体时长 4s，锚点仍按 source_start 起算。
+    // SECTION loop: period 1s is shorter than the 4s media; the anchor still counts from
+    // source_start.
     let clip = clip(serde_json::json!({
         "id":"clip","track_id":"root","name":"c","start_sec":0.0,"length_sec":4.0,
         "loop_enabled":true,"loop_period_sec":1.0,

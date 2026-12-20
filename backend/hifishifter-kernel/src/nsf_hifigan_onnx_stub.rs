@@ -1,8 +1,8 @@
-//! 未编译ONNX时保持HiFiGAN接口，不伪造可用模型、推理或缓存身份。
+//! HiFiGAN interface without ONNX: no fake model, inference or cache identity.
 //!
-//! 【为什么签名必须与真实现逐字一致】`lib.rs` 在关闭 `onnx` feature 时用本文件
-//! `#[path]` 顶替同名模块；调用方（`renderer/hifigan.rs`）的闭包类型标注只有一个。
-//! 真实现改签名时这里必须跟着改，否则无 ONNX 构建先红（35e9f1fc 的教训）。
+//! Signatures must match the real implementation exactly: `lib.rs` swaps this file in via
+//! `#[path]` when the `onnx` feature is off, and callers have one closure type annotation. Change
+//! both together, or the no-ONNX build goes red first (lesson of 35e9f1fc).
 
 use std::sync::Arc;
 
@@ -54,12 +54,13 @@ pub fn ep_choice() -> String {
     "disabled".to_string()
 }
 
-/// 与 onnx 变体同名；无 onnx 构建下无调用方，保留以维持接口一致。
+/// Same name as the onnx variant; no callers in a no-onnx build, kept for interface consistency.
 pub fn active_ep() -> String {
     "none".to_string()
 }
 
-/// 与 onnx 变体同名；无 onnx 构建下没有会话，因此返回空串（UI 不显示设备）。
+/// Same name as the onnx variant; no session without onnx, so an empty string (the UI shows no
+/// device).
 pub fn active_backend_name() -> &'static str {
     ""
 }
@@ -99,12 +100,10 @@ pub fn run_benchmark_smoke(_frames: usize, _runs: usize) -> Result<u128, String>
     Err("ONNX feature not compiled".to_string())
 }
 
-// ─── 分块推理 stub（与 nsf_hifigan_onnx.rs 接口保持一致）──────────────────────
-// 注：df4e17b4 已从真实现删除无调用方的 `infer_pitch_edit_chunked`
-// （被 infer_pitch_edit_chunked_optimized / _mel_stretch 取代），stub 同步移除，
-// 两个特性变体的公共面保持一致。
-// 注：渲染进度上报已移入与特性无关的 `renderer::progress`（WORLD 等处理器
-// 共用同一通道），此处不再需要 stub。
+// -- chunked-inference stubs (same interface as nsf_hifigan_onnx.rs) --
+// NOTE: the callerless `infer_pitch_edit_chunked` was removed from the real implementation
+// (replaced by infer_pitch_edit_chunked_optimized / _mel_stretch), so it is gone here too.
+// NOTE: render progress reporting moved to the feature-independent `renderer::progress`.
 
 pub fn env_chunk_sec() -> f64 {
     10.0
@@ -144,15 +143,15 @@ pub fn infer_pitch_edit_chunked_optimized(
 ) -> Result<Vec<f32>, String> {
     Ok(mono_pcm.to_vec())
 }
-/// 未编译ONNX时不提供模型缓存身份。
+/// Without ONNX no model cache identity is provided.
 pub fn cache_identity() -> Result<String, String> {
     Err("onnx feature disabled".into())
 }
-/// 未编译 ONNX 时没有模型文件可摘要；与真实现同名以维持接口一致。
+/// Without ONNX there is no model file to digest; same name as the real implementation.
 pub fn model_digest_cached() -> Option<&'static str> {
     None
 }
-/// 未编译模型时无神经推理。
+/// No neural inference without the compiled model.
 pub fn inference_runs() -> u64 {
     0
 }

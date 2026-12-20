@@ -1,8 +1,7 @@
-//! 工程文件序列化 / 迁移 / 紧凑 JSON 的内核测试。
+//! Kernel tests for project file serialization / migration / compact JSON.
 //!
-//! 原先和通道扫描测试一起住在 app 的 `project_tests.rs`；它们只依赖内核
-//! 自己的行为，所以搬到 `project.rs` 旁边。需要 `commands::channel_scan` 的
-//! 扫描测试仍留在 app。
+//! They only depend on kernel behavior, so they live next to `project.rs`; the scan tests that
+//! need `commands::channel_scan` stay in the app.
 
 use super::*;
 use crate::state::{PitchAnalysisAlgo, SynthPipelineKind, TimelineState};
@@ -21,8 +20,9 @@ fn project_file_with_clip(tl: TimelineState) -> ProjectFile {
 
 #[test]
 fn channel_decision_record_survives_a_project_roundtrip() {
-    // 判定档案是"漏判不再永久化"的载体：它必须随工程持久化，否则每次
-    // 打开都会退回"从未判定"，重判成本（解码）永远付不完。
+    // The decision record carries "a miss is not made permanent": it must persist with the
+    // project, or every open falls back to "never judged" and the re-judging cost (decoding)
+    // is never paid off.
     let mut tl = timeline_with_clip_and_zero_curves();
     let record = crate::channel_decision::ChannelDecisionRecord::auto(
         crate::channel_decision::VERDICT_FAKE_STEREO,
@@ -35,8 +35,8 @@ fn channel_decision_record_survives_a_project_roundtrip() {
         clip.sync_take_from_flat();
         clip.takes[0].channel_decision = Some(record);
         clip.takes[0].channel_mode = 2;
-        // 与生产一致：Take 是权威，改完必须物化回 Clip 投影，否则下一次
-        // sync 会用旧投影把 Take 覆盖回去。
+        // As in production: the Take is authoritative; materialize back into the Clip projection
+        // after editing, or the next sync overwrites the Take with the old projection.
         let take = clip.takes[0].clone();
         take.apply_to_clip(clip);
     }
@@ -53,8 +53,8 @@ fn channel_decision_record_survives_a_project_roundtrip() {
 
 #[test]
 fn saving_does_not_mint_a_decision_where_there_was_none() {
-    // 反方向同样重要：没有档案的 Take 存盘后必须**仍然**没有档案，
-    // 否则一次保存就会把"从未判定"伪装成"已定论"。
+    // The reverse matters as well: a Take without a record must still have none after saving, or
+    // one save would disguise "never judged" as "decided".
     let mut tl = timeline_with_clip_and_zero_curves();
     {
         let clip = &mut tl.clips[0];
@@ -93,10 +93,10 @@ fn timeline_with_clip_and_zero_curves() -> TimelineState {
 
 #[test]
 fn finalize_restores_clip_audio_metadata_dropped_by_serialization() {
-    // 复现「读取 -UNDO 后撤销 → Clip 里的音频内容被清空」的根因：
-    // `Clip` 的媒体字段只是 active take 的内存投影，序列化时被
-    // `skip_serializing` 省略；权威数据只在 `takes` 里。任何反序列化后
-    // 直接使用（不做 normalize）的恢复路径都会得到「有位置没音频」的 Clip。
+    // Reproduce the root cause of "undo after reading -UNDO empties the Clip audio": the media
+    // fields of `Clip` are only an in-memory projection of the active take, omitted by
+    // `skip_serializing`; authority is in `takes`. Any recovery path that uses the result right
+    // after deserialization (without normalize) gets a Clip with a position but no audio.
     let tl = timeline_with_clip_and_zero_curves();
     let round_tripped: TimelineState =
         serde_json::from_slice(&serde_json::to_vec(&tl).expect("serialize")).expect("deserialize");
@@ -126,8 +126,8 @@ fn json_project_output_is_compact() {
     let bytes = serialize_project_file_for_path(&pf, Path::new("test.json")).unwrap();
     let text = std::str::from_utf8(&bytes).unwrap();
     assert!(!text.contains('\n'), "JSON project should be compact");
-    // 用常量而非字面量：版本号每 bump 一次都改测试是纯噪音，
-    // 这条测试要钉的是"输出是紧凑 JSON 且带 version 字段"。
+    // Use the constant, not a literal: editing the test on every version bump is noise; what is
+    // pinned is "compact JSON output with a version field".
     assert!(text.contains(&format!("\"version\":{}", CURRENT_PROJECT_FILE_VERSION)));
 }
 
@@ -168,7 +168,8 @@ fn prepare_project_save_strips_waveform_and_zero_curves() {
 
 #[test]
 fn compact_json_keeps_required_and_core_fields() {
-    // 即使全部处于默认值，工程核心参数与旧版本必需的基础字段也必须始终出现。
+    // Even when everything is default, the core project parameters and the base fields old
+    // versions require must always appear.
     let tl = prepare_timeline_for_project_save(
         timeline_with_clip_and_zero_curves(),
         Path::new("test.hshp"),
@@ -191,7 +192,7 @@ fn compact_json_keeps_required_and_core_fields() {
         );
     }
 
-    // Track / Clip 容器 / TimelineState 的基础语义字段必须始终出现。
+    // The base semantic fields of Track / Clip container / TimelineState must always appear.
     for key in [
         "\"parent_id\"",
         "\"muted\"",
@@ -212,7 +213,7 @@ fn compact_json_keeps_required_and_core_fields() {
         assert!(text.contains(key), "field {key} must always be serialized");
     }
 
-    // v4 起媒体字段位于 ClipTake 中；Clip 顶层不再平铺源媒体字段。
+    // Since v4 the media fields live in ClipTake; the Clip top level no longer flattens them.
     for key in [
         "\"takes\"",
         "\"active_take_id\"",
@@ -310,9 +311,9 @@ fn compact_json_roundtrip_preserves_non_default_fields() {
     }
     {
         let clip = &mut tl.clips[0];
-        // 【为什么写 clip_gain】item / take 分层之后，旋钮值在 item 层
-        //（`clip_gain`）；`gain` 是活跃 take 的旧镜像。只改镜像会在加载时
-        // 被 `apply_to_clip` 覆盖回 1.0（见 `migrate_gain_split` 的说明）。
+        // Why clip_gain: after the item / take split the knob value lives on the item layer
+        // (`clip_gain`); `gain` is the old mirror of the active take. Changing only the mirror is
+        // overwritten back to 1.0 by `apply_to_clip` on load (see `migrate_gain_split`).
         clip.clip_gain = 0.75;
         clip.muted = true;
         clip.source_start_sec = 0.25;
@@ -404,7 +405,7 @@ fn compact_json_roundtrip_preserves_non_default_fields() {
 
     let take = &clip.takes[0];
     assert_eq!(take.id, clip.active_take_id.as_deref().unwrap());
-    // item 层承载 0.75；take 层保持中性 1.0（可听增益 = 0.75 × 1.0）。
+    // The item layer carries 0.75; the take layer stays neutral 1.0 (audible gain = 0.75 x 1.0).
     assert!((take.gain - 1.0).abs() < f32::EPSILON);
     assert!((clip.audible_gain() - 0.75).abs() < 1e-6);
     assert_eq!(take.source_start_sec, 0.25);
@@ -466,8 +467,9 @@ fn legacy_flat_clip_json_migrates_to_single_take() {
     let take = &clip.takes[0];
     assert_eq!(clip.active_take_id.as_deref(), Some(take.id.as_str()));
     assert_eq!(take.source_path.as_deref(), Some("C:/audio/a.wav"));
-    // 旧工程的单层增益被 `migrate_gain_split` 提升到 item 层：take 归 1.0，
-    // 可听增益保持 0.5（见 kernel 的 legacy_take_gain_is_hoisted_into_the_item_layer）。
+    // The old single-layer gain is hoisted to the item layer by `migrate_gain_split`: the take
+    // returns to 1.0 and the audible gain stays 0.5 (see the kernel's
+    // legacy_take_gain_is_hoisted_into_the_item_layer).
     assert!((take.gain - 1.0).abs() < f32::EPSILON);
     assert!((clip.clip_gain - 0.5).abs() < f32::EPSILON);
     assert_eq!(take.source_start_sec, 1.0);
@@ -481,7 +483,7 @@ fn legacy_flat_clip_json_migrates_to_single_take() {
         "旧镜像随 take 归中性"
     );
     assert!((clip.audible_gain() - 0.5).abs() < 1e-6);
-    // 旧命名曲线在加载时换算为 REAPER 形状/曲率模型（sine → 轻微 S）。
+    // Old named curves convert to the REAPER shape/curvature model on load (sine: a slight S).
     assert_eq!(clip.fade_in_shape, 5.0);
     assert_eq!(clip.fade_out_shape, 5.0);
     assert_eq!(clip.fade_in_dir, 0.0);
@@ -525,10 +527,10 @@ fn legacy_named_curves_migrate_to_reaper_shapes() {
     let bytes = serde_json::to_vec(&value).unwrap();
     let pf = load_project_file(&bytes).expect("legacy JSON should load");
     let clip = &pf.timeline.clips[0];
-    // exponential（晚起）→ 形状 2；logarithmic（早起）→ 形状 1。
+    // exponential (late start): shape 2; logarithmic (early start): shape 1.
     assert_eq!(clip.fade_in_shape, 2.0);
     assert_eq!(clip.fade_out_shape, 1.0);
-    // 迁移后旧字符串被清空，新保存不再写出。
+    // After migration the old string is cleared and new saves no longer write it.
     let serialized = serde_json::to_string(&pf).expect("project must serialize");
     assert!(
         !serialized.contains("\"fade_in_curve\""),
@@ -541,7 +543,7 @@ fn reaper_fade_fields_roundtrip_through_project_file() {
     let mut tl = timeline_with_clip_and_zero_curves();
     {
         let clip = &mut tl.clips[0];
-        clip.fade_in_shape = 1.1; // REAPER 小数变体原样透传
+        clip.fade_in_shape = 1.1; // REAPER fractional variant passes through unchanged
         clip.fade_in_dir = 0.25;
         clip.fade_out_shape = 6.0;
         clip.fade_out_dir = -1.0;

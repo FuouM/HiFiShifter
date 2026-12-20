@@ -1,13 +1,11 @@
-//! 增益**分层**的契约：item 层与 take 层是两个旋钮，任何一次写入只能动一层。
+//! Gain layering contract: the item layer and the take layer are two knobs, and any write
+//! touches exactly one of them.
 //!
-//! 【为什么单独一个文件】这条不变量跨三个模块（内核的 patch、插件的写回回执、前端的
-//! 载荷字段名），而它此前被违反过一次：时间轴的行内编辑把 **item** 层的值发在裸
-//! `gain` 上，而后端把裸 `gain` 读成 **take** 层。现场因此出现一对镜像读数
-//! （`gain=4.0 expected 1.0` 与 `gain=1.0 expected 4.0`），用户看到的是"旋钮回弹"。
+//! Design notes: docs/backend/hifishifter-kernel/state/gain_layer_tests.md
 
 use super::model::{ClipStatePatch, TimelineState};
 
-/// 造一条只有一个 clip 的时间线（active take 与 flat 投影已同步）。
+/// Builds a timeline with a single clip (active take and flat projection in sync).
 fn timeline_with_clip() -> (TimelineState, String) {
     let mut timeline = TimelineState::default();
     let track_id = timeline.tracks[0].id.clone();
@@ -24,7 +22,7 @@ fn timeline_with_clip() -> (TimelineState, String) {
     (timeline, clip_id)
 }
 
-/// **不变量：take 层补丁只改 take 层。**
+/// **Invariant: a take-layer patch changes only the take layer.**
 #[test]
 fn a_take_gain_patch_never_changes_the_item_gain() {
     let (mut timeline, clip_id) = timeline_with_clip();
@@ -44,7 +42,7 @@ fn a_take_gain_patch_never_changes_the_item_gain() {
     assert!((clip.takes[0].gain - 4.0).abs() < 1e-6, "权威值在 take 上");
 }
 
-/// **不变量：item 层补丁只改 item 层。**
+/// **Invariant: an item-layer patch changes only the item layer.**
 #[test]
 fn an_item_gain_patch_never_changes_the_take_gain() {
     let (mut timeline, clip_id) = timeline_with_clip();
@@ -64,10 +62,9 @@ fn an_item_gain_patch_never_changes_the_take_gain() {
     assert!((clip.takes[0].gain - 1.0).abs() < 1e-6);
 }
 
-/// **不变量：旧前端的裸 `gain` 被读成 take 层。**
+/// **Invariant: a legacy frontend's bare `gain` is read as the take layer.**
 ///
-/// 【为什么保留这条别名】改名不能把已经保存的载荷读丢。但新代码一律发 `takeGain` ——
-/// 别名只服务旧数据，不是"裸 gain 也可以继续用"。
+/// The alias keeps saved payloads readable; new code always sends `takeGain`.
 #[test]
 fn the_legacy_gain_key_is_read_as_the_take_layer() {
     let patch: ClipStatePatch = serde_json::from_value(serde_json::json!({
@@ -86,14 +83,14 @@ fn the_legacy_gain_key_is_read_as_the_take_layer() {
     assert_eq!(named.item_gain, Some(4.0));
 }
 
-/// **不变量：+12 dB 再归零，两层各自回到 1.0。**
+/// **Invariant: +12 dB then back to 0 returns both layers to 1.0.**
 ///
-/// 【为什么这条要端到端跑一遍】用户报障的形状是"先旋钮 +12 dB，再行内编辑回 0"。
-/// 单层的用例都能过，而两层的顺序组合才暴露"写错层"：item 停在 4.0、take 变成 1.0。
+/// Reported shape: knob to +12 dB, then inline edit back to 0. Only the two-step sequence
+/// exposes a wrong-layer write (item stuck at 4.0, take at 1.0).
 #[test]
 fn a_twelve_db_round_trip_leaves_both_layers_at_unity() {
     let (mut timeline, clip_id) = timeline_with_clip();
-    // 旋钮拖拽：item 层 +12 dB。
+    // Knob drag: item layer +12 dB.
     timeline.patch_clip_state(
         &clip_id,
         ClipStatePatch {
@@ -101,7 +98,7 @@ fn a_twelve_db_round_trip_leaves_both_layers_at_unity() {
             ..Default::default()
         },
     );
-    // 行内编辑 / 双击复位：item 层回到 0 dB。
+    // Inline edit / double-click reset: item layer back to 0 dB.
     timeline.patch_clip_state(
         &clip_id,
         ClipStatePatch {
@@ -118,7 +115,7 @@ fn a_twelve_db_round_trip_leaves_both_layers_at_unity() {
     assert!((clip.takes[0].gain - 1.0).abs() < 1e-6);
 }
 
-/// 可听增益是两层的**乘积**：只改一层就只改变一层。
+/// Audible gain is the **product** of both layers: changing one layer changes only its factor.
 #[test]
 fn the_audible_gain_is_the_product_of_both_layers() {
     let (mut timeline, clip_id) = timeline_with_clip();
@@ -134,7 +131,8 @@ fn the_audible_gain_is_the_product_of_both_layers() {
     assert!((clip.audible_gain() - 6.0).abs() < 1e-5);
 }
 
-/// **不变量：normalize_takes 只物化投影，绝不在层间搬增益。**
+/// **Invariant: `normalize_takes` only materializes the projection; it never moves gain
+/// between layers.**
 #[test]
 fn normalize_takes_never_moves_gain_between_layers() {
     let (mut timeline, clip_id) = timeline_with_clip();
@@ -154,7 +152,7 @@ fn normalize_takes_never_moves_gain_between_layers() {
     assert!((clip.gain - 0.5).abs() < 1e-6, "扁平投影随 take");
 }
 
-/// **回归：反相 take 不是静音。**
+/// **Regression: a phase-inverted take is not muted.**
 #[test]
 fn a_negative_take_gain_is_not_silence() {
     let (mut timeline, clip_id) = timeline_with_clip();
@@ -170,7 +168,7 @@ fn a_negative_take_gain_is_not_silence() {
     assert!((clip.audible_gain() + 0.25).abs() < 1e-6);
 }
 
-/// **跨 Clip 聚合：旧 item × 旧 take 折进新 take，新 item 保持 0 dB。**
+/// **Cross-clip packing: old item × old take fold into the new take; new item stays 0 dB.**
 #[test]
 fn packed_takes_fold_item_gain_and_mute() {
     let (mut timeline, first) = timeline_with_clip();
@@ -209,7 +207,7 @@ fn packed_takes_fold_item_gain_and_mute() {
     assert!((packed.takes[1].gain - 0.0).abs() < 1e-6, "静音源折成静音");
 }
 
-/// 渲染作用域是所有权，不是数值：HostOwned 必须输出干声 1.0。
+/// Render scope is ownership, not a value: `HostOwned` must output dry gain 1.0.
 #[test]
 fn host_owned_scope_never_multiplies_the_layers_again() {
     let (mut timeline, clip_id) = timeline_with_clip();

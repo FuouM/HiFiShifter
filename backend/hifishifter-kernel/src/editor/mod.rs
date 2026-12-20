@@ -1,4 +1,5 @@
-//! 独立app与插件共享的原编辑命令；平台只适配undo、dirty与音频发布副作用。
+//! Primitive editing commands shared by the standalone app and the plugin; each platform only
+//! adapts the undo, dirty and audio-publish side effects.
 pub mod assembly;
 pub mod capabilities;
 pub mod clipboard_paste;
@@ -19,7 +20,7 @@ use crate::state::{HistoryOp, TimelineState};
 pub use selection::{ParamSelectionWindow, SelectionFrameRange};
 use std::sync::Mutex;
 
-/// 互转选区段，保持原Tauri命令JSON形状和帧语义。
+/// Conversion selection range; keeps the original Tauri command JSON shape and frame semantics.
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConvertRange {
@@ -27,9 +28,9 @@ pub struct ConvertRange {
     pub frame_count: u32,
 }
 
-/// 一次参数写入的**显式意图**：范围来自命令本身，不依赖旧几何的整份数组差分。
-///
-/// ARA 插件用它把"用户确实写了哪几帧"记进会话；独立 App 可以忽略（默认 no-op）。
+/// Explicit intent of one parameter write: the range comes from the command itself, not from a
+/// whole-array diff against old geometry. The ARA plugin records which frames the user wrote;
+/// the standalone app may ignore it (default no-op).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ParamEditIntent {
     SetFrames {
@@ -46,29 +47,34 @@ pub enum ParamEditIntent {
     },
 }
 
-/// 原参数命令所需的最小运行时边界；不包含Tauri、窗口或设备句柄。
+/// Minimal runtime boundary for the primitive parameter commands; no Tauri, window or device
+/// handles.
 pub trait ParamHost {
     fn timeline(&self) -> &Mutex<TimelineState>;
     fn checkpoint_timeline(&self, timeline: &TimelineState, operation: HistoryOp);
-    /// 即使checkpoint=false的成功尾块也必须标记编辑代次与dirty。
+    /// Must mark the edit generation and dirty even for a successful tail chunk with
+    /// checkpoint=false.
     fn mark_dirty(&self);
-    /// 独立app更新设备快照；插件只排后台自动渲染，不能在这里跑设备/推理。
+    /// The standalone app updates its device snapshot; the plugin only queues a background
+    /// render and must not run device/inference work here.
     fn publish_timeline(&self, timeline: TimelineState);
-    /// 记录一笔显式参数写入意图；默认实现供独立 App 忽略。
+    /// Records an explicit parameter-write intent; the default implementation ignores it.
     fn note_param_edit(&self, _intent: ParamEditIntent) {}
 
-    /// 参数权威是否在时间线**之外**（ARA 插件），而不是时间线本身（独立 App / Capture）。
-    ///
-    /// 【为什么需要一条显式能力位】导入类命令要在"写权威"与"写时间线数组"之间二选一，
-    /// 而两条路的**撤销点**压在不同地方（权威的撤销点要再取一次时间线锁，因此不能在
-    /// 持锁时压）。没有这条判据就只能先试写一次 —— 那会在失败时留下一个不该有的撤销步。
+    /// Whether the parameter authority lives outside the timeline (ARA plugin) rather than being
+    /// the timeline itself (standalone app / Capture). Import commands pick between "write the
+    /// authority" and "write the timeline array", and the undo points differ (the authority's
+    /// takes the timeline lock again, so it cannot be pushed while holding it). Without this
+    /// bit a trial write would leave a spurious undo step on failure.
     fn uses_param_authority(&self) -> bool {
         false
     }
 
-    /// 插件权威读入口。返回 Some 时内核不再读/写整条显示数组。
+    /// Plugin authority read entry. When it returns Some the kernel no longer reads/writes the
+    /// whole display array.
     ///
-    /// 独立 App 保持 None，走原有 project-frame 数组语义；ARA 插件实现这一组方法。
+    /// The standalone app keeps None (project-frame array semantics); the ARA plugin implements
+    /// this group of methods.
     fn read_authority_frames(
         &self,
         _track_id: &str,
@@ -105,7 +111,7 @@ pub trait ParamHost {
         None
     }
 
-    /// 当前权威 revision（插件用于在 UI 载荷里给前端水位）。
+    /// Current authority revision (the plugin puts it in UI payloads as the frontend watermark).
     fn authority_revision(&self) -> u64 {
         0
     }

@@ -1,9 +1,8 @@
-//! 参数块的源域身份与用户编辑覆盖层。
+//! Source-domain identity and user edit overlay of param blocks, plus the derived view types.
 //!
-//! 职责：定义 Take 源域锚点、用户声明式块、以及派生视图的稳定类型。
-//! 关系：`projection` 只消费本文件的源域类型；`compose` 产出 `ParamBlockView`；
-//! `editing` 只改写 `ParamBlockEditSet`。维护约束：任何“块在工程上的绝对帧”
-//! 都不得出现在 `UserParamBlock` 中，绝对帧只能是 `ParamBlockView` 的派生结果。
+//! `projection` consumes only the source-domain types; `compose` produces `ParamBlockView`;
+//! `editing` only rewrites `ParamBlockEditSet`. No absolute project frame may appear in
+//! `UserParamBlock`; absolute frames are derived results in `ParamBlockView` only.
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -12,11 +11,11 @@ fn is_false(value: &bool) -> bool {
     !*value
 }
 
-/// 一个 Take 在工程中的稳定出现身份。
+/// Stable identity of a Take occurrence in the project.
 ///
-/// 【身份规则】`clip_id` 是项目内稳定的 Clip 身份，不是宿主运行时命名空间；
-/// `take_id` 是内容身份。两者必须同时存在：同一个 Take 可以在多个 Clip 出现，
-/// 同一个 Clip 也可以切换 Take。
+/// `clip_id` is the project-stable Clip identity (not a host runtime namespace); `take_id` is
+/// the content identity. Both are required: one Take can appear in several Clips, and one Clip
+/// can switch Takes.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TakeKey {
@@ -24,10 +23,10 @@ pub struct TakeKey {
     pub take_id: String,
 }
 
-/// 一个源域区间，属于某个 Take 的某个循环周期。
+/// A source-domain interval belonging to one loop cycle of a Take.
 ///
-/// 【坐标】`source_start_sec` / `source_end_sec` 是源媒体秒，绝不存工程秒。
-/// `cycle = 0` 表示非 Loop Clip 的唯一周期；Loop 下每个周期一个具体值。
+/// `source_start_sec` / `source_end_sec` are source-media seconds, never project seconds.
+/// `cycle = 0` is the only cycle of a non-Loop Clip; a Loop Clip has one value per cycle.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct TakeSpan {
@@ -59,7 +58,7 @@ impl TakeSpan {
     }
 }
 
-/// 块的语义标签，只用于 UI 与调试，不参与合成优先级。
+/// Semantic label of a block; UI and debugging only, no effect on compose priority.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum BlockLabel {
@@ -70,7 +69,7 @@ pub enum BlockLabel {
     Manual,
 }
 
-/// 没有 Take 来源的自由块。只有真正画在空白处的块才允许使用它。
+/// Free block with no Take origin; only for blocks drawn in empty space.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RootSpan {
@@ -84,7 +83,7 @@ impl RootSpan {
     }
 }
 
-/// 用户块的几何：Take 源域成员，或真正的空白自由块。
+/// Geometry of a user block: Take source-domain members, or a free block in empty space.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum BlockGeometry {
@@ -94,17 +93,18 @@ pub enum BlockGeometry {
     Root {
         span: RootSpan,
     },
-    /// 一等公民的组容器：children 是唯一几何真值，组自身不再保存合并成员或快照。
+    /// First-class group container: `children` is the only geometric truth; the group keeps no
+    /// merged members or snapshot.
     Group {
         children: Vec<UserParamBlock>,
     },
 }
 
-/// 用户块对基块的“所有权覆盖”。
+/// Ownership override of a user block over base blocks.
 ///
-/// - `full = true`：这些 span 命中完整基块时，隐藏整个基块；即使可见几何被
-///   缩短，缩短掉的部分也保持空白；
-/// - `full = false`：只覆盖这些 span 自身的投影区间（基块片段）。
+/// - `full = true`: when these spans hit a whole base block, hide the entire base block; any
+///   part cut off by a shortened visible geometry stays empty;
+/// - `full = false`: cover only the projected intervals of these spans (base block fragments).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct BaseCover {
@@ -112,33 +112,34 @@ pub struct BaseCover {
     pub full: bool,
 }
 
-/// 用户声明式块。
+/// Declarative user block.
 ///
-/// 【单一事实】用户只声明“哪些源域区间属于同一个块”。最终显示区间、成员投影、
-/// 过渡宽度全部由 `compose` 派生，不在本类型中保存绝对帧。
+/// The user only declares which source intervals belong to one block. Display intervals,
+/// member projection and transition widths are all derived by `compose`; no absolute frames
+/// are stored here.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", from = "UserParamBlockWire")]
 pub struct UserParamBlock {
-    /// 稳定用户块 id，创建后不再改变。
+    /// Stable user block id; never changes after creation.
     pub id: String,
     pub geometry: BlockGeometry,
-    /// 删除墓碑：只抑制 base，不产生显示块。
+    /// Deletion tombstone: suppresses base only, produces no display block.
     #[serde(default, skip_serializing_if = "is_false")]
     pub deleted: bool,
-    /// 手动画的块；用于 UI 菜单与 value 语义。
+    /// Manually drawn block; drives UI menus and value semantics.
     #[serde(default, skip_serializing_if = "is_false")]
     pub manual: bool,
-    /// 手动块/Pitch 块的逻辑中心；其他参数通常为 None。
+    /// Logical center of a manual/Pitch block; usually None for other params.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<f64>,
-    /// 本块右边界与下一块的圆滑宽度，源域秒。
-    /// 只对 Take 块有意义；Root 块用工程秒解释。
+    /// Smoothing width between this block's right edge and the next block, source seconds.
+    /// Meaningful for Take blocks only; Root blocks interpret it as project seconds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub transition_out_sec: Option<f64>,
-    /// 同一 revision 内创建多个块时的确定性排序键。
+    /// Deterministic sort key when several blocks are created in one revision.
     #[serde(default)]
     pub created_seq: u64,
-    /// 从基块派生时记录“我替代了哪一段基块”。普通手工块为 None。
+    /// Records which base block segment this block replaces; None for plain manual blocks.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base_cover: Option<BaseCover>,
 }
@@ -166,7 +167,7 @@ impl UserParamBlock {
         matches!(self.geometry, BlockGeometry::Group { .. })
     }
 
-    /// 组内拍平。组创建时已禁止嵌套；这里递归只是防御旧数据。
+    /// Flatten a group. Nesting is forbidden at creation; recursion only guards old data.
     pub fn flatten_children(&self) -> Vec<&UserParamBlock> {
         let mut out = Vec::new();
         fn visit<'a>(block: &'a UserParamBlock, out: &mut Vec<&'a UserParamBlock>) {
@@ -187,7 +188,7 @@ impl UserParamBlock {
         out
     }
 
-    /// Group 递归收集全部叶子成员。
+    /// Collect all leaf members of a group recursively.
     pub fn leaf_members(&self) -> Vec<TakeSpan> {
         self.flatten_children()
             .into_iter()
@@ -195,7 +196,7 @@ impl UserParamBlock {
             .collect()
     }
 
-    /// 所有 child 的 value 完全一致时才返回该值。
+    /// The common value, only when every child has the same value.
     pub fn group_common_value(&self) -> Option<f64> {
         let children = self.flatten_children();
         let first = children.first()?.value?;
@@ -206,11 +207,11 @@ impl UserParamBlock {
     }
 }
 
-/// 线协议 v1 -> v2 的一次性加载规整。
+/// One-time load normalization from wire v1 to v2.
 ///
-/// v1 的组是 “合并 geometry + groupedFrom 快照” 的双重表示；v2 只认
-/// `BlockGeometry::Group { children }`。这里把旧快照转成容器后立即丢弃旧字段，
-/// 运行期不再存在第二份几何真值。
+/// v1 groups were a dual "merged geometry + groupedFrom snapshot" form; v2 only knows
+/// `BlockGeometry::Group { children }`. The old snapshot is converted and its fields dropped,
+/// so no second geometric truth exists at runtime.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct UserParamBlockWire {
@@ -286,7 +287,7 @@ struct ParamBlockEditSetWire {
 
 impl From<ParamBlockEditSetWire> for ParamBlockEditSet {
     fn from(value: ParamBlockEditSetWire) -> Self {
-        // v1 与缺失版本都在加载时规整为当前版本；运行期只认 2。
+        // v1 and missing versions are normalized on load; runtime only sees 2.
         let _ = value.schema_version;
         Self {
             schema_version: 2,
@@ -296,7 +297,7 @@ impl From<ParamBlockEditSetWire> for ParamBlockEditSet {
     }
 }
 
-/// 一个 root 参数线的用户编辑覆盖层。
+/// User edit overlay of one root parameter line.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(
     rename_all = "camelCase",
@@ -342,7 +343,7 @@ impl ParamBlockEditSet {
             .saturating_add(1)
     }
 
-    /// 整体替换用户块，revision 只增不减。
+    /// Replace all user blocks; the revision only increases.
     pub fn replace(
         &self,
         expected_revision: u64,
@@ -360,17 +361,19 @@ impl ParamBlockEditSet {
         Ok(next)
     }
 
-    /// 从历史快照恢复，revision 由宿主重新分配更大的值。
+    /// Restore from a history snapshot; the host reassigns a larger revision.
     pub fn restore_snapshot(snapshot: &ParamBlockEditSet, current_revision: u64) -> Self {
         let mut restored = snapshot.clone();
         restored.revision = current_revision.saturating_add(1);
         restored
     }
 
-    /// 清理指向已不存在 Take 的成员。返回被清理的块数；orphan 默认保留，
-    /// 只有调用方明确要求“删除无效块”时才使用本函数。
+    /// Remove members pointing at Takes that no longer exist; returns the number of pruned
+    /// blocks. Orphans are kept by default; call this only when the caller explicitly asks
+    /// to delete invalid blocks.
     ///
-    /// Group 递归清理子块；空组删除，只剩一个子块时自然退化为普通块。
+    /// Groups prune their children recursively; an empty group is deleted and a group left
+    /// with one child degrades to a plain block.
     pub fn prune_missing_takes(&mut self, allowed: &BTreeSet<TakeKey>) -> usize {
         fn prune_block(
             block: &UserParamBlock,
@@ -418,7 +421,7 @@ impl ParamBlockEditSet {
     }
 }
 
-/// 派生视图。它永远不是权威，App 保存前必须清空。
+/// Derived view. Never authoritative; the App must clear it before saving.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ParamBlockView {
@@ -449,12 +452,13 @@ impl ParamBlockView {
     }
 }
 
-/// 一个投影后的可见块。
+/// A projected visible block.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectedParamBlock {
     pub id: String,
-    /// 派生视图块所属的用户块 id。base 块没有；多 run 用户块的每个片段都指向父块。
+    /// Id of the owning user block. Base blocks have none; every fragment of a multi-run user
+    /// block points at its parent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub user_block_id: Option<String>,
     pub start_frame: u32,
@@ -479,7 +483,7 @@ pub struct ProjectedParamBlock {
     pub cut_start: bool,
     #[serde(default, skip_serializing_if = "is_false")]
     pub cut_end: bool,
-    /// 基块候选的所有权覆盖；用户块为 None。
+    /// Ownership override of a base block candidate; None for user blocks.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base_cover: Option<BaseCover>,
 }
@@ -494,15 +498,17 @@ pub struct ProjectedMember {
     pub source_end_sec: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub syllable_id: Option<String>,
-    /// 成员的语义标签；编辑回写时保留。
+    /// Semantic label of the member; preserved on edit write-back.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<BlockLabel>,
     pub start_frame: u32,
     pub end_frame_exclusive: u32,
-    /// 该可见帧区间起点 / 终点对应的源域秒（有方向；倒放时 start > end）。
+    /// Source seconds at the start / end of this visible frame interval (directional:
+    /// start > end when reversed).
     pub frame_source_start_sec: f64,
     pub frame_source_end_sec: f64,
-    /// 可见区间覆盖的源域范围（source 顺序，供 BaseCover / 片段物化使用）。
+    /// Source range covered by the visible interval (source order; for BaseCover / fragment
+    /// materialization).
     pub visible_source_start_sec: f64,
     pub visible_source_end_sec: f64,
     #[serde(default, skip_serializing_if = "is_false")]
@@ -511,16 +517,10 @@ pub struct ProjectedMember {
     pub cut_end: bool,
 }
 
-/// 视图块的编辑能力标签。
+/// Edit-capability tag of a view block.
 ///
-/// 【@BT@Grouped@BT@ 只有一条语义】可逆编组（@BT@UserParamBlock::grouped_from@BT@ 非空）：
-/// 它的几何是"若干成员 + 一份快照"的联合，横向切开 / 伸缩没有唯一解，必须先取消
-/// 编组（内核以 @BT@grouped_locked@BT@ 拒绝）。
-///
-/// 它与"这一 run 里有几个成员"**无关**。多成员 run（手工跨两条相邻 Clip 拖出来的
-/// 块、或对 2 成员块切一刀之后的左右两半）只是几何事实，不影响编辑能力：切分有
-/// 唯一解（找到包含切点的那个成员按源域一分为二），伸缩也有。把它标成 @BT@Grouped@BT@
-/// 会让 UI 静默禁掉一条本来正确的路径（"播放光标确实在块内，却切不了"）。
+/// `Grouped` means only a reversible group; the member count of a run does not matter.
+/// See `ProjectedBlockKind` in the design notes page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ProjectedBlockKind {
@@ -530,7 +530,8 @@ pub enum ProjectedBlockKind {
     Manual,
 }
 
-/// GAME 初始分段基线：源域快照，只有用户显式刷新才替换。
+/// GAME initial segmentation baseline: a source-domain snapshot, replaced only by an explicit
+/// user refresh.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GameBlockBaseline {

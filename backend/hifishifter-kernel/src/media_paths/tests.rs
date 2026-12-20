@@ -28,7 +28,7 @@ fn write(path: &Path, body: &[u8]) {
     std::fs::write(path, body).unwrap();
 }
 
-/// 有工程 → 落工程素材目录，且目录名是"工程名 + _media"。
+/// With a project → the project media directory, named "<project name>_media".
 #[test]
 fn import_target_dir_prefers_project_media_dir() {
     let scratch = Scratch::new("project");
@@ -41,7 +41,7 @@ fn import_target_dir_prefers_project_media_dir() {
     assert!(!dir.to_string_lossy().contains("unsaved"));
 }
 
-/// 没有工程 → 落本地数据根下的未保存会话目录。
+/// No project → the unsaved-session directory under the local data root.
 #[test]
 fn unsaved_session_dir_is_under_local_root() {
     let scratch = Scratch::new("unsaved");
@@ -58,13 +58,13 @@ fn unsaved_session_dir_is_under_local_root() {
     );
 }
 
-/// 两者都不可用 → None（调用方退回临时目录，而不是 panic）。
+/// Neither available → None (the caller falls back to a temp dir, not a panic).
 #[test]
 fn import_target_dir_is_none_without_project_and_local_root() {
     assert_eq!(import_target_dir(None, None, "s"), None);
 }
 
-/// 保存工程时：文件搬进工程素材目录，路径按新目录改写。
+/// On project save: files move into the project media directory and paths are rewritten.
 #[test]
 fn save_as_moves_unsaved_media_and_rewrites_paths() {
     let scratch = Scratch::new("adopt");
@@ -90,7 +90,7 @@ fn save_as_moves_unsaved_media_and_rewrites_paths() {
     );
 }
 
-/// 工程已有素材目录时**合并**进去（不是整体 rename），重名加后缀。
+/// An existing project media directory is merged into (not renamed over); clashes get a suffix.
 #[test]
 fn moving_into_an_existing_media_dir_merges_without_overwriting() {
     let scratch = Scratch::new("merge");
@@ -108,7 +108,7 @@ fn moving_into_an_existing_media_dir_merges_without_overwriting() {
     );
 }
 
-/// 不在 `from` 之下的路径一个字都不改。
+/// Paths not under `from` are left untouched.
 #[test]
 fn rebase_path_leaves_foreign_paths_alone() {
     let from = std::env::temp_dir().join("hfs-media-from");
@@ -118,7 +118,7 @@ fn rebase_path_leaves_foreign_paths_alone() {
     assert_eq!(rebase_path("   ", &from, &to), None);
 }
 
-/// 过期会话被清掉，最近使用过的留下。
+/// Expired sessions are removed; recently used ones stay.
 #[test]
 fn expired_unsaved_sessions_are_pruned() {
     let scratch = Scratch::new("prune");
@@ -128,9 +128,9 @@ fn expired_unsaved_sessions_are_pruned() {
     write(&old.join("a.wav"), b"1234");
     write(&fresh.join("b.wav"), b"5678");
 
-    // 把 old 里那个文件的时间往前拨 8 天（"最后一次使用"由它决定）。
-    // 【为什么不去改目录的 mtime】Windows 上不能用 OpenOptions 打开目录，
-    // 实现也不依赖目录自身的 mtime —— 见 `newest_modified`。
+    // Move the file in `old` back 8 days (it decides "last used"). Not the directory mtime:
+    // Windows cannot open a directory with OpenOptions, and the implementation does not use
+    // the directory's own mtime (see `newest_modified`).
     let eight_days_ago = SystemTime::now() - Duration::from_secs(8 * 24 * 3600);
     let file = std::fs::OpenOptions::new()
         .write(true)

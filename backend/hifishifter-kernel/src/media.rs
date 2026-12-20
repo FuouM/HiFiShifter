@@ -1,8 +1,6 @@
-//! Media-file (audio + video container) support via Symphonia.
+//! Media-file (audio + video container) support via Symphonia, with a hound WAV fast path.
 //!
-//! Both audio-only files and audio tracks embedded in video containers are
-//! decoded with Symphonia. The registry additionally registers the FDK AAC and
-//! libopus adapters so AAC-HE / Opus media decode through those codecs.
+//! Design notes: docs/backend/hifishifter-kernel/media.md
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -17,21 +15,15 @@ use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::{MetadataOptions, Tag};
 use symphonia::core::units::{Duration, TimeBase};
 
-/// 可作为媒体导入的音频扩展名。
-///
-/// 【为什么必须与前端一致】目录导入（[`crate::folder_scan`]）与拖放准入都按扩展名
-/// 先筛，筛出来的路径随后交给导入流程。这份名单比前端宽，用户就会"导入一个不认识的
-/// 格式然后失败"；比前端窄，文件浏览器里能拖的文件、拖文件夹时却被漏掉。前端
-/// `fileBrowser/fileKinds.ts` 是唯一来源，app 侧的 `media_extensions_match_frontend`
-/// 测试直接读它的源码比对。
-///
-/// MIDI 不在其中：它走独立的导入对话框，塞进同一条批量管线会引入半配置状态。
+/// Audio extensions importable as media. Must match the frontend `fileBrowser/fileKinds.ts`
+/// (the single source; the app-side `media_extensions_match_frontend` test compares them).
+/// MIDI is not included: it has its own import dialog.
 pub const AUDIO_EXTENSIONS: &[&str] = &[
     "wav", "mp3", "flac", "ogg", "oga", "opus", "aac", "m4a", "aif", "aiff", "wma", "ac3", "eac3",
     "ape", "wv", "mp2", "mpa", "dts", "amr",
 ];
 
-/// 可作为媒体导入的视频容器扩展名（按音轨导入）。与 [`AUDIO_EXTENSIONS`] 同一份口径。
+/// Video-container extensions importable by audio track; same policy as [`AUDIO_EXTENSIONS`].
 pub const VIDEO_EXTENSIONS: &[&str] = &[
     "mp4", "m4v", "mov", "mkv", "webm", "avi", "flv", "wmv", "ts", "mts", "m2ts", "vob", "mpg",
     "mpeg", "3gp", "3g2", "ogv", "rm", "rmvb",
@@ -99,24 +91,14 @@ pub fn codec_registry() -> &'static CodecRegistry {
     })
 }
 
-// ─── WAV 快路径（hound）───────────────────────────────────────────────────────
+// ─── WAV fast path (hound) ────────────────────────────────────────────────────
 //
-// 【为什么 media 层也要有 hound 分支】symphonia 的 RIFF 解析对"RIFF 长度比真实
-// 长度少 2 字节"的文件是**硬错**：它拿 `riff_len - 4` 当父块长度，而
-// `fmt `(18 字节) 加上 `data` 的字节数恰好比它多 2，于是读到 `data` 就判
-// `riff: chunk length exceeds parent (list) chunk length`。VocalShifter 导出的
-// WAV 全是这种头（实测 48 kHz / 立体声 / float32，RIFF 长度 = 文件长度 − 10）。
-//
-// 【为什么它的表现是"能导入、能播，就是不能分析"】hound 早就被 `audio_utils`
-// 与 App 的音频引擎用作 WAV 快路径（先试 hound，失败再退回 symphonia），而**这条**
-// 入口（media）只有 symphonia。同一个文件因此分叉：导入 / 预览 / 渲染正常，波形镜像
-// （`hfspeaks_v2`）与音高分析（`streaming_pitch`）整条失败 —— 三个地方
-// 各写一份解码器的必然结果。
-//
-// 【修法】把容错收进 media 层：所有媒体读取都从这里出去，WAV 一律先走 hound
-// （它按块读，工作集只与块长有关），打不开或格式不认识时才退回 symphonia。
+// All media reads go out from this layer; WAVs try hound first (it reads in blocks, working set
+// bounded by block length) and fall back to symphonia only when it cannot open the file or does
+// not know the format. Why a hound branch is needed: see the docs page (RIFF length tolerance).
 
-/// WAV 快路径的块长（帧）。分析路径靠它维持"工作集与素材长度无关"的承诺。
+/// Block length (frames) of the WAV fast path; analysis relies on it to keep the working set
+/// independent of media length.
 const WAV_BLOCK_FRAMES: usize = 8192;
 
 fn is_wav_path(path: &Path) -> bool {
@@ -126,8 +108,8 @@ fn is_wav_path(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
-/// 打开 WAV。返回 `None` 表示"不是 WAV / hound 打不开 / 采样格式不认识"，
-/// 调用方一律回退 symphonia（让它给出它自己的诊断，而不是被这里吞掉）。
+/// Opens a WAV. `None` means not a WAV / hound cannot open it / unknown sample format; callers
+/// fall back to symphonia (so it gives its own diagnostics instead of being swallowed here).
 fn open_wav(path: &Path) -> Option<hound::WavReader<std::io::BufReader<std::fs::File>>> {
     use hound::SampleFormat;
 
@@ -152,8 +134,8 @@ fn open_wav(path: &Path) -> Option<hound::WavReader<std::io::BufReader<std::fs::
     Some(reader)
 }
 
-/// 帧数上界：`hound::duration()` 读的是头字段，损坏文件可以声称巨量帧数，
-/// 因此按文件长度钳一遍（每帧按"声道数 × 每样本字节数"算）。
+/// Frame-count upper bound: `hound::duration()` reads a header field and a corrupt file can claim
+/// a huge count, so clamp by file length (per frame: channels × bytes per sample).
 fn wav_total_frames(path: &Path, spec: &hound::WavSpec, declared: u32) -> u64 {
     let bytes_per_frame =
         (u64::from(spec.channels.max(1)) * u64::from((spec.bits_per_sample / 8).max(1))).max(1);
@@ -163,8 +145,8 @@ fn wav_total_frames(path: &Path, spec: &hound::WavSpec, declared: u32) -> u64 {
     u64::from(declared).min(file_bound)
 }
 
-/// WAV 头。`None` = 不是 WAV / 打不开 / 请求的不是第 0 个流（WAV 只有一路，
-/// 越界请求交给 symphonia 报出准确的错）。
+/// WAV header. `None` = not a WAV / cannot open / stream other than 0 requested (a WAV has one
+/// stream; out-of-range requests go to symphonia for an accurate error).
 fn wav_media_header(path: &Path, preferred_stream: Option<usize>) -> Option<MediaHeader> {
     if preferred_stream.is_some_and(|index| index != 0) {
         return None;
@@ -184,7 +166,6 @@ fn wav_media_header(path: &Path, preferred_stream: Option<usize>) -> Option<Medi
     })
 }
 
-/// WAV 的流列表（恒为一路）。
 fn wav_audio_streams(path: &Path) -> Option<Vec<MediaAudioStream>> {
     let reader = open_wav(path)?;
     let spec = reader.spec();
@@ -200,8 +181,9 @@ fn wav_audio_streams(path: &Path) -> Option<Vec<MediaAudioStream>> {
     }])
 }
 
-/// 逐样本搬运 + 按块回调。四种采样格式只差一个转换函数，循环本身共用一份：
-/// 复制四遍"攒块 / 记帧数 / 到限就返回"的逻辑，是最容易在某一支上漏掉边界的地方。
+/// Moves samples one by one and calls back per block. The four sample formats differ only in a
+/// conversion function, so the loop is shared: four copies of the accumulate / count / return at
+/// limit logic are where a boundary is easiest to miss.
 fn stream_wav_samples<S, F>(
     reader: &mut hound::WavReader<std::io::BufReader<std::fs::File>>,
     sample_rate: u32,
@@ -218,8 +200,8 @@ where
     let block_samples = WAV_BLOCK_FRAMES
         .saturating_mul(channel_count)
         .max(channel_count);
-    // 调用方给了上限时按上限切块：`decode_media_audio_prefix_f32` 承诺"至多 N 帧"，
-    // 若这里仍按整块刷出，一次前缀读取就会多吐将近一个块。
+    // With a caller limit, cut blocks at it: `decode_media_audio_prefix_f32` promises "at most N
+    // frames", and flushing whole blocks would emit almost one block too many.
     let flush_at = if max_frames == usize::MAX {
         block_samples
     } else {
@@ -254,7 +236,7 @@ where
     Ok((sample_rate, channels, false))
 }
 
-/// 流式解码 WAV。`None` = 交给 symphonia；`Some` 才是本函数的结论。
+/// Streams a WAV decode. `None` = hand over to symphonia; only `Some` is this function's verdict.
 fn decode_wav_track_frames_until<F>(
     path: &Path,
     max_frames: usize,
@@ -302,7 +284,7 @@ where
             |value: i32| value as f32 / i32::MAX as f32,
             on_frame,
         ),
-        // 已经是 f32 的 float32 WAV：不缩放（hound 的 Float 分支就是原始值）。
+        // Already f32 WAV: no scaling (hound's Float branch is the raw value).
         _ => stream_wav_samples(
             &mut reader,
             sample_rate,
@@ -475,7 +457,6 @@ struct MediaHeader {
 }
 
 fn read_media_header(path: &Path, preferred_stream: Option<usize>) -> Result<MediaHeader, String> {
-    // WAV 快路径：见本节开头关于 RIFF 长度容错的说明。
     if let Some(header) = wav_media_header(path, preferred_stream) {
         return Ok(header);
     }
@@ -556,7 +537,7 @@ fn track_titles(format: &mut dyn FormatReader) -> HashMap<u32, String> {
 }
 
 pub fn list_audio_streams(path: &Path) -> Result<Vec<MediaAudioStream>, String> {
-    // WAV 恒为一路；走 hound 才看得见 RIFF 长度不规整的文件（见本节开头）。
+    // A WAV has one stream; only hound handles an irregular RIFF length (see the section start).
     if let Some(streams) = wav_audio_streams(path) {
         return Ok(streams);
     }
@@ -785,7 +766,6 @@ fn decode_track_frames_until<F>(
 where
     F: FnMut(&[f32], u32, u16) -> Result<(), String>,
 {
-    // WAV 快路径：见本节开头关于 RIFF 长度容错的说明。`None` 表示交给 symphonia。
     if preferred_stream.is_none_or(|index| index == 0) {
         if let Some(result) = decode_wav_track_frames_until(path, max_frames, on_frame) {
             return result;
@@ -808,8 +788,8 @@ where
         .map(|c| c.count())
         .unwrap_or(1)
         .max(1) as u16;
-    // 实际解码到的声道数：帧按 `spec().channels()` 交错排布，返回值必须与之一致
-    // —— 容器声明的声道数只是兜底（一帧都没解出来时才用）。
+    // Channel count actually decoded: frames interleave by `spec().channels()` and the return
+    // value must match; the container's declared count is only a fallback (nothing decoded yet).
     let mut observed_channels: Option<u16> = None;
     let track_id = track.id;
     let mut emitted_frames = 0usize;
@@ -876,21 +856,13 @@ where
     ))
 }
 
-/// 单遍顺序解码，沿途把 `windows` 指定的帧区间收割出来。
+/// Single-pass sequential decode that harvests the frame ranges given by `windows` on the way.
 ///
-/// 每个窗口以 `(start_frame, frame_count)` 给出，回调收到 `(窗口下标, 交错 PCM,
-/// 声道数, 采样率)`。窗口之间可以乱序、可以重叠、可以超出文件长度（收不到的
-/// 窗口不会被回调）；解码在最后一个窗口的终点处停止。
-///
-/// # 为什么需要它
-///
-/// Symphonia 的逐包解码不保证随机访问 —— 想比较"第 4 分钟"的左右声道，就只能
-/// 从文件头一路解到第 4 分钟。但**解码**和**保留**是两件事：本函数只保留窗口
-/// 覆盖的那几段（默认每段 0.25 秒 × 12 段），途经的其余帧解完即弃，内存占用
-/// 与文件长度无关。
-///
-/// 这是"非 WAV 素材只能看文件头 3 秒"那个缺陷的替代品：它让容器判定也能覆盖
-/// 消费区间的**首尾**，而不只是开头。
+/// Each window is `(start_frame, frame_count)`; the callback receives `(window index, interleaved
+/// PCM, channels, sample rate)`. Windows may be unordered, overlap or exceed the file length
+/// (unreachable windows get no callback); decoding stops at the end of the last window. Only the
+/// window ranges are retained, so memory is independent of file length (rationale: see the docs
+/// page).
 pub fn visit_media_audio_windows<F>(
     path: &Path,
     preferred_stream: Option<usize>,
@@ -905,8 +877,8 @@ where
         return Ok(0);
     }
 
-    // 按起点排序（保留原下标，回调要按调用方的编号汇报）。乱序输入不算错误，
-    // 但顺序扫描必须有序 —— 在这里收敛掉，调用方不必操心。
+    // Sort by start (keeping the original index; the callback reports the caller's numbering).
+    // Unordered input is no error but a sequential scan needs order, so settle it here.
     let mut ordered: Vec<(u64, usize, usize)> = windows
         .iter()
         .enumerate()
@@ -917,13 +889,10 @@ where
     let mut harvested = 0usize;
     let mut cursor: u64 = 0;
     let mut next = 0usize;
-    // 已解码但尚未被窗口消费的帧，覆盖 `[retained_start, retained_start + frames)`。
-    //
-    // 【为什么必须保留而不是只维护"当前累积器"】窗口之间**可以重叠**：同一
-    // 音频被两个 Take 以相互重叠的消费区间引用时（切片素材的常态），两个区间的
-    // 窗口可能落在同一段音频上。若只按解码游标顺序累积，走到第二个窗口时游标
-    // 已经越过它的起点，就会拿**当前位置**的音频冒充该窗口 —— 静默地比较了
-    // 错误的音频位置。保留一段已解码缓冲后，每个窗口都从自己的起点精确取数。
+    // Decoded frames not yet consumed by a window, covering `[retained_start, retained_start +
+    // frames)`. Windows may overlap, so a decode-cursor-only accumulator would serve the current
+    // position's audio for a window whose start was already passed; with a retained buffer every
+    // window reads exactly from its own start.
     let mut retained: Vec<f32> = Vec::new();
     let mut retained_start: u64 = 0;
     let mut channels_seen: u16 = 0;
@@ -939,8 +908,8 @@ where
                 return Ok(());
             }
 
-            // 声道数在同一个容器内变化（罕见）：保留缓冲的交错步长随之失效，
-            // 丢弃它并重新起算。
+            // Channel count changes inside one container (rare): the retained buffer's
+            // interleave stride is invalid, so drop it and start over.
             if channels_seen != channels {
                 retained.clear();
                 retained_start = cursor;
@@ -950,7 +919,6 @@ where
             retained.extend_from_slice(&frame[..frame_count * ch]);
             cursor += frame_count as u64;
 
-            // 顺序满足所有"终点已解码到"的窗口。
             while next < ordered.len() {
                 let (start, len, index) = ordered[next];
                 let end = start.saturating_add(len as u64);
@@ -958,9 +926,9 @@ where
                     break;
                 }
                 if start < retained_start {
-                    // 起点已被丢弃（声道数变化等）⇒ 该窗口无法精确取数：跳过它，
-                    // 不拿错位的音频充数。调用方会看到"没收到"并据此只允许
-                    // 下发安全结论。
+                    // Start already discarded (channel change etc.) ⇒ the window cannot be read
+                    // exactly: skip it rather than pass off misaligned audio. The caller sees
+                    // "not received" and may only draw safe conclusions.
                     next += 1;
                     continue;
                 }
@@ -975,7 +943,7 @@ where
                 next += 1;
             }
 
-            // 丢弃不再被任何剩余窗口需要的保留前缀，使内存与文件长度无关。
+            // Drop the retained prefix no remaining window needs (memory stays length independent).
             let keep_from = if next < ordered.len() {
                 ordered[next].0
             } else {
@@ -989,7 +957,6 @@ where
             }
 
             if next >= ordered.len() {
-                // 全部窗口已收割：用哨兵错误让解码循环提前收尾。
                 return Err(WINDOWS_DONE.to_string());
             }
             Ok(())
@@ -998,36 +965,21 @@ where
 
     match result {
         Ok(_) => Ok(harvested),
-        // 提前收尾不是错误 —— 这是我们主动请求的停止。
         Err(error) if error == WINDOWS_DONE => Ok(harvested),
         Err(error) => Err(error),
     }
 }
 
-/// [`visit_media_audio_windows`] 提前收尾用的内部哨兵（不会外泄给调用方）。
+/// Internal sentinel for [`visit_media_audio_windows`] to end early (never leaks to callers).
 const WINDOWS_DONE: &str = "__hifi_windows_done__";
 
-/// 用容器的 seek 能力逐窗口取样，避开"从第 0 帧一路解到最后一个窗口"。
-///
-/// 语义与 [`visit_media_audio_windows`] 完全一致（同样的入参、同样的回调、同样
-/// 按原下标汇报），只是取数方式不同：那一个是单遍顺序解码沿途收割，本函数对每个
-/// 窗口 seek 到它附近的码流位置后只解出这一段。**窗口数远小于文件长度时**（默认
-/// 12 个 0.25 秒窗口 vs 半小时音频）这能省掉几个数量级的解码量。
-///
-/// # 为什么会判不准，以及怎么兜住
-///
-/// 有损编码只能从关键帧起解，且 seek 是 Coarse 语义（尽力落在请求点附近）。
-/// 因此 seek 后实际拿到的第一帧可能早于也可能晚于请求的窗口起点。本函数按
-/// [`symphonia::core::formats::SeekedTo::actual_ts`] 报告的**实际**时间戳对齐：
-/// 只从 ≥ 窗口起点的那一帧开始收割，一旦越过窗口终点立即停。
-///
-/// 由调用方判断"实际起点是否晚于允许的范围"来决定要不要丢弃这个窗口 —— 音频
-/// 判定宁可少看一段（走保守结论），也绝不能拿**错位的音频**冒充目标位置。
-/// 返回值的 `Vec<Option<u64>>` 就是每个窗口的实际起始帧（`None` = 没拿到），
-/// 与 `windows` 一一对应。
-///
-/// 任何一步失败（不支持 seek / seek 报错 / 解不出足够样本）时返回 `Err`，调用方
-/// 据此回落到顺序收割路径 —— 这是一次纯增量的性能优化，不引入新的失败模式。
+/// Samples window by window using the container's seek ability instead of decoding from frame 0
+/// up to the last window. Same semantics as [`visit_media_audio_windows`] (same inputs, callback
+/// and original-index reporting); alignment goes by the actual timestamp reported by
+/// [`symphonia::core::formats::SeekedTo::actual_ts`] because seek is Coarse. The returned
+/// `Vec<Option<u64>>` gives each window's actual start frame (`None` = not obtained). Any
+/// failure returns `Err` and the caller falls back to the sequential path: a pure performance
+/// optimization with no new failure mode (rationale: see the docs page).
 pub fn visit_media_audio_windows_by_seek<F>(
     path: &Path,
     preferred_stream: Option<usize>,
@@ -1045,8 +997,8 @@ where
     let stride = max_decode_frames_per_window.max(1);
 
     let mut starts: Vec<Option<u64>> = vec![None; windows.len()];
-    // 每个窗口独立一次 seek + 短解码。逐窗独立的实现复杂度远低于对所有窗口做
-    // 全局排序与规划，而窗口数本来就只有十几个。
+    // One seek + short decode per window: far simpler than global sorting and planning, and
+    // there are only a dozen windows anyway.
     for (index, (start_frame, want_frames)) in windows.iter().enumerate() {
         if *want_frames == 0 {
             continue;
@@ -1057,15 +1009,15 @@ where
         let params = audio_params(&track)?.clone();
         let track_id = track.id;
         let codec_rate = params.sample_rate.unwrap_or(sample_rate_hint).max(1);
-        // 求 seek 时间戳要用容器自己的采样率，否则请求的位置会系统性偏移。
+        // Use the container's own sample rate for the seek timestamp, or positions shift.
         let rate_for_seek = if sample_rate_hint > 0 {
             sample_rate_hint
         } else {
             codec_rate
         };
 
-        // Coarse：允许落在请求点附近。对抽样判定足够了 —— 我们随后按实际时间戳
-        // 对齐，宁可少收也不错位。
+        // Coarse: landing near the requested point is enough for sampling decisions; we align
+        // by the actual timestamp afterwards, better to collect less than to misalign.
         let Some(target_time) = symphonia::core::units::Time::try_from_secs_f64(
             *start_frame as f64 / rate_for_seek as f64,
         ) else {
@@ -1081,9 +1033,9 @@ where
             return Err("seek not supported".to_string());
         };
 
-        // 实际落点：容器报告落在哪一帧就按哪一帧算，绝不假设它等于请求值。
-        // `actual_ts` 是 track timebase 下的 tick，用 Symphonia 自己的换算得到秒
-        // （比手算 numer/denom 更不容易搞反），再乘采样率得到帧位。
+        // Actual landing: use the frame the container reports, never assume the requested one.
+        // `actual_ts` is in track-timebase ticks; convert to seconds with Symphonia's own
+        // conversion (harder to get wrong than numer/denom), then multiply by the sample rate.
         let seeked_frame = {
             let seconds = track
                 .time_base
@@ -1106,7 +1058,7 @@ where
         let mut out: Vec<f32> = Vec::new();
         let mut channels_seen: u16 = 0;
         let mut rate_seen: u32 = 0;
-        // 已累积的音频覆盖多少个"自 seek 落点起算"的帧位，用于算真正的起点。
+        // Frames of accumulated audio counted from the seek landing (to compute the real start).
         let mut cursor: u64 = seeked_frame;
         let mut first_collected_frame: Option<u64> = None;
         let mut decoded_frames = 0usize;
@@ -1144,14 +1096,14 @@ where
             if frame_count == 0 {
                 continue;
             }
-            // 声道数中途变化（罕见）会让已收集缓冲的交错步长失效。
+            // A mid-stream channel change (rare) invalidates the collected buffer's stride.
             if channels_seen != 0 && channels_seen != channels {
                 break 'pump;
             }
             channels_seen = channels;
             rate_seen = rate;
 
-            // 逐帧决定是否收集：缓冲区内帧是均匀的，直接按帧位切片。
+            // Decide per frame whether to collect; buffer frames are uniform, slice by position.
             for local in 0..frame_count {
                 let frame_pos = cursor;
                 if frame_pos >= end {
@@ -1174,7 +1126,7 @@ where
         let _ = decoder.finalize();
 
         let Some(first) = first_collected_frame else {
-            // 一个目标帧都没收到（seek 落到窗口之后 / 文件更短）：记为没拿到。
+            // No target frame received (seek landed after the window / file shorter): not obtained.
             continue;
         };
         let got_frames = out.len() / channels_seen.max(1) as usize;

@@ -130,12 +130,8 @@ pub fn should_use_hifigan_mel_stretch() -> bool {
 const STRETCH_SILENCE_WINDOW_MS: f64 = 10.0;
 const STRETCH_MIN_SILENCE_MS: f64 = 20.0;
 const STRETCH_SILENCE_RMS: f32 = 1.0e-4;
-/// 静音段边界的门控斜坡时长（毫秒）。
-///
-/// 旧实现把判定为静音的块**整体硬置零**：块边界处信号从满幅瞬间变 0，
-/// 是一次等于信号幅度的单帧台阶（咔哒）。`STRETCH_SILENCE_RMS = 1e-4`
-/// 在安静人声上会频繁触发，因此这类咔哒并不罕见。5ms 足以抹平台阶，
-/// 又短到不会吞掉静音段两侧的真实内容。
+/// Gate ramp duration at silence boundaries (ms). Hard-zeroing silent blocks leaves a
+/// full-amplitude single-frame step (click); 5 ms smooths it without eating real content.
 const STRETCH_SILENCE_RAMP_MS: f64 = 5.0;
 
 fn env_f32(name: &str) -> Option<f32> {
@@ -226,11 +222,9 @@ fn preserve_hard_silence_after_stretch(
         (in_frames - 1) as f64 / (out_frames - 1) as f64
     };
 
-    // 逐输出帧求门控（0 = 静音段，1 = 保留），再平滑成斜坡。
-    //
-    // 【为什么不再就地置零】硬置零在静音段的**边界**留下一个等于信号幅度的
-    // 单帧台阶 —— 正是要消除的咔哒。改成"先求 0/1 门控、再居中平滑、最后相乘"：
-    // 静音段内部仍是精确 0，只有边界被一段斜坡抹平。
+    // Per-output-frame gate (0 = silent, 1 = keep), smoothed into a ramp. Not zeroed in place:
+    // a hard zero leaves a click at the boundary; gate -> centered smoothing -> multiply keeps
+    // the interior exactly 0 and only ramps the boundary.
     let mut gate = vec![1.0f32; out_frames];
     for (out_frame, g) in gate.iter_mut().enumerate() {
         let source_frame = if out_frames <= 1 || in_frames <= 1 {
@@ -285,8 +279,7 @@ pub fn time_stretch_interleaved(
             }
             let ratio = (out_frames as f64) / (in_frames as f64);
 
-            // 优先使用实时模式，与 stretch_stream 路径统一。
-            // 若实时模式失败，回退到离线模式。
+            // Prefer realtime mode (as in stretch_stream); fall back to offline on failure.
             let result = crate::sstretch::try_time_stretch_interleaved_realtime(
                 input,
                 channels,
@@ -306,15 +299,10 @@ pub fn time_stretch_interleaved(
 
             match result {
                 Ok(mut out) => {
-                    // 先对齐长度并做收尾，再施加静音门控。
-                    //
-                    // 【为什么不能裸 resize】拉伸器少给几帧时，裸 `resize(0.0)`
-                    // 会在**非过零点**切断内容、再直接接上数字静音 —— 两处都是
-                    // 台阶。`smooth_tail_then_align` 在边界前做 ~5ms 线性收尾，
-                    // 让切点落在 ≈0 上。
-                    //
-                    // 顺序：先对齐、后门控。门控按 `output.len()` 推算输出帧数，
-                    // 放在对齐之后才能覆盖最终长度。
+                    // Align length and tail first, then gate silence. No bare resize (it cuts
+                    // at a non-zero point); `smooth_tail_then_align` ends with a ~5 ms linear
+                    // tail. Order matters: the gate derives frames from `output.len()`, so
+                    // it must run after alignment.
                     let ramp = ((0.005 * sample_rate.max(1) as f64).round() as usize).max(2)
                         * channels.max(1);
                     crate::seam::smooth_tail_then_align(&mut out, out_frames * channels, ramp);
@@ -335,11 +323,10 @@ pub fn time_stretch_interleaved(
             }
         }
         StretchAlgorithm::SoundTouchDll => {
-            // 【为什么仍留一条 cfg 分支】`soundtouch` 现已是运行期 libloading，三种格式
-            // 默认都开启；这条分支只为「显式关闭该 feature 的轻量构建」保留。
-            // 【为什么退到线性而不是直通】线性重采样至少保持时长与内容；直通会让"改了速率"
-            // 听起来完全没生效，那是更糟的谎。DLL 缺席时 SoundTouchState::new 返回
-            // RuntimeUnavailable，下面的 Err 分支同样落到线性降级。
+            // The cfg branch is kept for lightweight builds with the feature disabled
+            // (`soundtouch` is otherwise loaded at runtime). Falling back to linear keeps
+            // duration and content; passthrough would make a rate change sound ignored. A missing
+            // DLL makes `SoundTouchState::new` return RuntimeUnavailable, handled the same way.
             #[cfg(not(feature = "soundtouch"))]
             {
                 linear_time_stretch_interleaved(input, channels, out_frames)
@@ -374,15 +361,10 @@ pub fn time_stretch_interleaved(
 
                 match result {
                     Ok(mut out) => {
-                        // 先对齐长度并做收尾，再施加静音门控。
-                        //
-                        // 【为什么不能裸 resize】拉伸器少给几帧时，裸 `resize(0.0)`
-                        // 会在**非过零点**切断内容、再直接接上数字静音 —— 两处都是
-                        // 台阶。`smooth_tail_then_align` 在边界前做 ~5ms 线性收尾，
-                        // 让切点落在 ≈0 上。
-                        //
-                        // 顺序：先对齐、后门控。门控按 `output.len()` 推算输出帧数，
-                        // 放在对齐之后才能覆盖最终长度。
+                        // Align length and tail first, then gate silence. No bare resize (it cuts
+                        // at a non-zero point); `smooth_tail_then_align` ends with a ~5 ms linear
+                        // tail. Order matters: the gate derives frames from `output.len()`, so
+                        // it must run after alignment.
                         let ramp = ((0.005 * sample_rate.max(1) as f64).round() as usize).max(2)
                             * channels.max(1);
                         crate::seam::smooth_tail_then_align(&mut out, out_frames * channels, ramp);
@@ -404,7 +386,7 @@ pub fn time_stretch_interleaved(
             }
         }
         StretchAlgorithm::ElastiqueSoloist => {
-            // ROADMAP(elastique): 商业 SDK，未集成。集成前此分支不可达（见枚举上的说明）。
+            // ROADMAP(elastique): commercial SDK, not integrated; unreachable until then.
             // For now, fall back to the existing linear method to keep the app functional.
             linear_time_stretch_interleaved(input, channels, out_frames)
         }
@@ -503,22 +485,19 @@ mod tests {
         ));
         assert!(!should_use_hifigan_mel_stretch());
 
-        // 恢复默认：这些是进程级全局设置，测试结束必须还原，否则会把
-        // 生效算法永久留在 Linear，与并行测试（如 stretch 任务调度断言
-        // Signalsmith）竞态。
+        // Restore defaults: these are process-global settings; leaving Linear active would race
+        // with parallel tests (e.g. stretch scheduling asserting Signalsmith).
         update_runtime_stretch_settings(UserStretchAlgorithm::Signalsmith, true, None, None);
     }
 
-    /// 静音段边界必须有斜坡，不得是"等于信号幅度"的单帧台阶。
-    ///
-    /// 旧实现把静音块整体硬置零，边界处信号从满幅瞬间变 0 —— 一次咔哒。
-    /// `STRETCH_SILENCE_RMS = 1e-4` 在安静人声上频繁触发，所以这不是罕见路径。
+    /// Silence boundaries need a ramp, not a single-frame step as large as the signal (the old
+    /// hard zeroing clicked; `STRETCH_SILENCE_RMS = 1e-4` triggers often on quiet vocals).
     #[test]
     fn silence_gate_ramps_at_region_boundaries() {
         let sr = 44_100u32;
         let channels = 1usize;
         let frames = sr as usize;
-        // 1 秒：前 0.4s 满幅正弦，中间 0.2s 真静音，后 0.4s 满幅正弦。
+        // 1 s: 0.4 s full-scale sine, 0.2 s true silence, 0.4 s full-scale sine.
         let mut input = vec![0.0f32; frames];
         for (i, v) in input.iter_mut().enumerate() {
             let t = i as f64 / sr as f64;
@@ -530,12 +509,12 @@ mod tests {
         let mut output = input.clone();
         super::preserve_hard_silence_after_stretch(&input, &mut output, channels, sr);
 
-        // 静音段中部必须被真正清零（门控仍然生效，只是边界变缓）
+        // The middle of the silence must be zeroed (the gate still works, only the edges ramp)
         let mid = (0.5 * sr as f64) as usize;
         assert_eq!(output[mid], 0.0, "静音段内部必须是精确 0");
 
-        // 边界处不得出现"单帧从满幅跳到 0"：最大相邻跳变不应显著超过
-        // 信号自身的相邻跳变（440Hz @ 0.8 ≈ 0.05）。
+        // No single-frame full-scale jump to 0 at the boundary: the max adjacent jump must not
+        // clearly exceed the signal's own (440 Hz @ 0.8 ~ 0.05).
         let max_jump = output
             .windows(2)
             .map(|w| (w[1] - w[0]).abs())

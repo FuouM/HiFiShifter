@@ -1,13 +1,9 @@
-//! 宿主 mono 合成 PCM 的内容磁盘缓存（宿主经 ARA 交来的素材）；不参与文件 App 缓存，
-//! 不在实时线程调用。完整内容/模型键与完整 payload 摘要校验，固定配额、原子替换；
-//! 缓存失败只退回原推理。
+//! Content-addressed disk cache of host mono synthesized PCM (material handed over by the
+//! host via ARA). Not used by the file-app cache, never called on the realtime thread. Full
+//! content/model key and full payload digest checks, fixed quota, atomic replace; a cache
+//! failure just falls back to the original inference.
 //!
-//! 【为什么这里不再出现 "ARA"】它缓存的是"宿主交来的 PCM 经处理器之后"的中间产物，
-//! 与 ARA 本身无关（捕获通路不经过它，但同属插件侧的宿主素材）。此前目录名、魔数、
-//! 哈希盐里都带着 `ara`，而覆盖变量又叫 `HIFISHIFTER_ARA_CACHE_DIR` —— 同一个概念
-//! 在四处各写一遍 "ARA"，改一处就会漏三处。现在统一成 `plugin` / `HFS...`。
-//!
-//! 全部改名是安全的：这是**可重算**的缓存，旧条目读不出来只会被丢弃并重算一次。
+//! Design notes: docs/backend/hifishifter-kernel/host_pcm_cache.md
 
 use crate::renderer::ClipProcessContext;
 use crate::sync::MutexExt;
@@ -24,7 +20,8 @@ static HITS: AtomicU64 = AtomicU64::new(0);
 static STORES: AtomicU64 = AtomicU64::new(0);
 static MAINTENANCE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-/// 独立命名空间；测试可显式指向worktree，不改变App的磁盘设置/缓存世代。
+/// Separate namespace; tests can point it at a worktree without changing the app's disk
+/// settings / cache generation.
 fn root() -> PathBuf {
     if let Some(path) = std::env::var_os("HIFISHIFTER_PLUGIN_CACHE_DIR").filter(|p| !p.is_empty()) {
         return PathBuf::from(path);
@@ -43,7 +40,8 @@ fn root() -> PathBuf {
         .join("plugin-content-v1")
 }
 
-/// 不包含clip名/声道序号，实际mono内容自行区分平面；共通混音参数不属于合成输入。
+/// Excludes clip name / channel index (the actual mono content distinguishes planes); shared
+/// mix parameters are not synthesis input.
 pub(crate) fn key(
     ctx: &ClipProcessContext<'_>,
     vocoder: &str,
@@ -110,7 +108,8 @@ fn invalid() -> std::io::Error {
     std::io::Error::new(std::io::ErrorKind::InvalidData, "invalid ARA PCM cache")
 }
 
-/// 校验未受信任的文件头、精确文件大小与完整payload；分块解码避免第二份整段byte缓冲。
+/// Validates the untrusted header, exact file size and full payload; chunked decoding avoids
+/// a second whole-clip byte buffer.
 fn read(path: &Path, key: blake3::Hash, rate: u32, frames: usize) -> std::io::Result<Vec<f32>> {
     let bytes = frames
         .checked_mul(4)
@@ -153,7 +152,8 @@ fn read(path: &Path, key: blake3::Hash, rate: u32, frames: usize) -> std::io::Re
     Ok(out)
 }
 
-/// 只删除本命名空间内准确内容键的损坏文件；缓存缺失/权限失败均不是产品错误。
+/// Deletes only corrupt files with the exact content key in this namespace; a missing cache
+/// or a permission failure is not a product error.
 pub(crate) fn load(key: blake3::Hash, rate: u32, frames: usize) -> Option<Vec<f32>> {
     let path = path_for(&root(), key);
     match read(&path, key, rate, frames) {
@@ -193,7 +193,8 @@ fn temporary_entry_name(path: &Path) -> bool {
                     && uuid::Uuid::parse_str(&stem[65..]).is_ok()
             })
 }
-/// 单层精确cache文件集合按字节驱逐；不递归删除目录、不碰其它名称/链接/用户资产。
+/// Evicts a single-level set of exact cache files by bytes; never deletes directories
+/// recursively or touches other names / links / user assets.
 fn prune(root: &Path, limit: u64) -> std::io::Result<()> {
     let mut entries = Vec::new();
     let mut total = 0_u64;
@@ -235,7 +236,8 @@ fn prune(root: &Path, limit: u64) -> std::io::Result<()> {
     Ok(())
 }
 
-/// 有界原子写在worker完成，不排队克隆整段；取消/过期任务由调用方在此入口前拒绝。
+/// Bounded atomic write finishes on the worker without queueing a whole-clip clone; callers
+/// reject cancelled / stale tasks before this entry.
 fn write(root: &Path, key: blake3::Hash, rate: u32, pcm: &[f32]) -> std::io::Result<()> {
     if pcm
         .len()
@@ -284,11 +286,8 @@ fn write(root: &Path, key: blake3::Hash, rate: u32, pcm: &[f32]) -> std::io::Res
     result
 }
 
-/// 一段合成输出是否**不值得缓存**。
-///
-/// 全 0 的输出几乎总是"F0 不可用被渲成的静音"，而不是真实的静音素材；把它写进磁盘
-/// 缓存会让后续每一次渲染都命中同一条坏结果 —— 即使分析随后补齐也一样（真机症状
-/// 因此"顽固且与分析是否补上无关"）。代价只是下次重算一遍。
+/// Whether a synthesized output is not worth caching: all-zero output is almost always
+/// "silence rendered because F0 was unavailable", and caching it would pin a bad result.
 fn is_unworthy_output(pcm: &[f32]) -> bool {
     !pcm.is_empty() && pcm.iter().all(|value| *value == 0.0)
 }
@@ -314,7 +313,7 @@ pub(crate) fn store(key: blake3::Hash, rate: u32, pcm: &[f32]) {
         Err(error) => log::warn!("[ara-cache] write skipped: {error}"),
     }
 }
-/// 非实时诊断统计；不包含模型session烟测，也不代表native宿主验收。
+/// Non-realtime diagnostic stats; no model session smoke test, not a native host acceptance.
 pub fn stats() -> (u64, u64) {
     (HITS.load(Ordering::Relaxed), STORES.load(Ordering::Relaxed))
 }

@@ -184,7 +184,7 @@ fn a_pre_take_project_still_moves_its_gain_to_the_item_layer() {
     assert!((clip.gain - 1.0).abs() < 1e-6);
     assert_eq!(clip.takes[0].source_path.as_deref(), Some("C:/audio/a.wav"));
 }
-/// 旧 dense 副本的归零只发生在加载边界，且判据是整条曲线的形状。
+/// The old dense copy is zeroed only at the load boundary, judged by the shape of the whole curve.
 #[test]
 fn legacy_dense_pitch_edit_is_cleared_once_at_load() {
     let timeline = serde_json::from_value(serde_json::json!({
@@ -219,7 +219,7 @@ fn legacy_dense_pitch_edit_is_cleared_once_at_load() {
     );
     assert!(!entry.pitch_edit_user_modified);
 
-    // 稀疏目标（中间有 0 洞）即使某个帧等于原线也不得被清掉。
+    // A sparse target (with 0 holes) must not be cleared even if a frame equals the original.
     let timeline = serde_json::from_value(serde_json::json!({
         "tracks": [], "clips": [], "bpm": 120.0, "project_sec": 1.0
     }))

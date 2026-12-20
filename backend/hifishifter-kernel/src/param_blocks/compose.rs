@@ -1,8 +1,7 @@
-//! base 分段与用户覆盖层的合成。
-//!
-//! 职责：抑制、优先级、重叠消解、过渡、视图校验。
-//! 关系：`base` 提供 base 块，`projection` 提供投影，`layout` 提供布局键。
-//! 维护约束：用户显式编辑 > base 分析；deleted 墓碑只抑制 base，不显示。
+//! Composes base segments with the user override layer: suppression, priority, overlap
+//! resolution, transitions and view validation. `base` provides base blocks, `projection` the
+//! projection, `layout` the layout key. User edits win over base analysis; a deleted tombstone
+//! only suppresses base and is never shown.
 
 use super::base::{base_blocks_for_root, root_analysis_pending};
 use super::layout::layout_key;
@@ -141,7 +140,7 @@ fn member_from(
     }
 }
 
-/// 把用户块投影成连续的候选块。返回 (候选, orphan 成员数)。
+/// Projects user blocks into contiguous candidate blocks. Returns (candidates, orphan members).
 fn project_take_members(
     timeline: &TimelineState,
     id: &str,
@@ -170,9 +169,9 @@ fn project_take_members(
         for part in split_loop_span_parts(&projection, member) {
             for interval in project_span_part(&projection, &part, frame_period_ms) {
                 /*
-                 * 用户成员是周期特定的：cycle=N 只画第 N 个周期。基块
-                 * 在 base_candidates 中用 < 收集后续周期；用户块若也用 <，
-                 * 一个 cycle=0 成员会吞掉整段 Loop 后面的基块。
+                 * User members are cycle-specific: cycle=N draws only cycle N. Base blocks collect
+                 * later cycles with `<` in base_candidates; with `<` here too, a cycle=0 member
+                 * would swallow every base block after it in the whole Loop.
                  */
                 if interval.cycle != part.span.cycle {
                     continue;
@@ -263,8 +262,8 @@ fn project_group_block(
         .any(|child| matches!(child.geometry, BlockGeometry::Root { .. }));
     if has_root {
         /*
-         * 根块组必须按每个 child 生成独立 run；min..max 包围盒会把子块之间
-         * 的空白也填成组，等于凭空制造几何。
+         * A root block group must produce one run per child; a min..max bounding box would also
+         * fill the gaps between children into the group, inventing geometry.
          */
         let mut runs: Vec<(u32, u32)> = leaves
             .iter()
@@ -331,7 +330,7 @@ fn project_group_block(
     )
 }
 
-/// 把用户块投影成连续的候选块。返回 (候选, orphan 成员数)。
+/// Projects user blocks into contiguous candidate blocks. Returns (candidates, orphan members).
 fn project_user_block(
     timeline: &TimelineState,
     block: &UserParamBlock,
@@ -396,7 +395,8 @@ fn project_user_block(
     }
 }
 
-/// 把一个用户块单独投影成视图块，供编辑原语在不知道完整 view 时定位几何。
+/// Projects one user block alone into a view block, so edit primitives can locate geometry
+/// without the full view.
 pub fn project_single_user_block(
     timeline: &TimelineState,
     block: &UserParamBlock,
@@ -433,8 +433,8 @@ pub fn project_single_user_block(
     }))
 }
 
-/// 把逻辑块的全部可见 run 合成一个投影块。组算法 / 切分应使用它，
-/// 而不是只看第一个 run。
+/// Merges all visible runs of a logical block into one projected block; group algorithms /
+/// splitting should use it instead of looking at the first run only.
 pub fn project_logical_user_block(
     timeline: &TimelineState,
     block: &UserParamBlock,
@@ -504,7 +504,7 @@ fn base_span_of(candidate: &Candidate) -> Option<&TakeSpan> {
         .and_then(|cover| cover.spans.first())
 }
 
-/// 递归收集组内全部叶子的 base_cover；组本身不携带 base_cover。
+/// Recursively collects the base_cover of all leaves in a group; the group itself carries none.
 fn collect_base_covers(block: &UserParamBlock) -> Vec<&BaseCover> {
     let mut covers: Vec<&BaseCover> = Vec::new();
     if let Some(cover) = block.base_cover.as_ref() {
@@ -518,10 +518,9 @@ fn collect_base_covers(block: &UserParamBlock) -> Vec<&BaseCover> {
     covers
 }
 
-/// 收集所有会“拥有”这个基块的覆盖区间。
-///
-/// 普通手工块没有 base_cover，不在这里出现；它只通过占用区间覆盖基块，
-/// 因此会留下两侧剩余段。
+/// Collects all cover intervals that "own" this base block. A plain manual block has no
+/// base_cover and is absent here; it covers a base block only by occupying an interval, leaving
+/// the remainders on both sides.
 fn cover_intervals_for_base(
     timeline: &TimelineState,
     base: &Candidate,
@@ -534,9 +533,9 @@ fn cover_intervals_for_base(
     let mut intervals = Vec::new();
     for block in &edits.blocks {
         /*
-         * 旧版墓碑没有 base_cover：它只有“删除即抑制基块”的语义。为了兼容旧
-         * 工程，把 deleted + 无 base_cover 的块按它自己的成员投影区间当作覆盖。
-         * 组则递归收集全部叶子的 base_cover。
+         * Old tombstones have no base_cover and only mean "deleted = suppress the base block". For
+         * old projects, a deleted block without base_cover counts as covering its own member
+         * projection interval. Groups collect the base_cover of all leaves recursively.
          */
         let covers = collect_base_covers(block);
         if covers.is_empty() {
@@ -872,7 +871,8 @@ pub fn compose_param_block_view(
             .is_some_and(|member| member.cut_end);
     }
 
-    // 过渡只作用于相邻块，宽度受本块与右块限制。
+    // Transitions apply to adjacent blocks only, with the width limited by this block and the
+    // right one.
     for index in 0..accepted.len().saturating_sub(1) {
         let (left, right) = accepted.split_at_mut(index + 1);
         let prev = &mut left[index];

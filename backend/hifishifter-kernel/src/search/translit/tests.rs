@@ -64,7 +64,7 @@ fn kana_long_vowel_variant() {
 
 #[test]
 fn japanese_kanji_falls_back_to_pinyin() {
-    // wana_kana 不处理汉字，汉字部分走拼音兜底（中文用户搜日语工程时正是这个习惯）。
+    // wana_kana does not handle Han; the Han part falls back to pinyin (as Chinese users search).
     let out = t("波形表示");
     assert_eq!(out.compact, "boxingbiaoshi");
     assert_eq!(out.script, Script::Han);
@@ -93,10 +93,10 @@ fn ascii_is_preserved_and_folded() {
 
 #[test]
 fn ascii_fast_path_matches_the_full_path() {
-    // 快路径（`source.is_ascii()`）与完整路径必须给出同样的形态，
-    // 否则「纯 ASCII 文件名」与「含全角字符的文件名」会有两套行为。
+    // The fast path (`source.is_ascii()`) and the full path must give the same forms, or ASCII
+    // and full-width names would behave differently.
     let fast = t("Vocal_Take01.WAV");
-    let slow = t("Vocal_Take01.WAＶ"); // 末字符为全角
+    let slow = t("Vocal_Take01.WAＶ"); // the last character is full-width
     assert_eq!(fast.compact, "vocaltake01wav");
     assert_eq!(slow.compact, "vocaltake01wav");
     assert_eq!(fast.script, Script::Latin);

@@ -1,4 +1,4 @@
-//! 时间线内容指纹（可见量变化才推进）的契约测试。
+//! Contract tests for the timeline content fingerprint (advances only on visible changes).
 
 use super::*;
 
@@ -15,8 +15,8 @@ fn timeline() -> TimelineState {
     .unwrap()
 }
 
-/// 同一份时间线算两次必须相同 —— 否则"没变"永远判不出来，通知就退化成原来的
-/// 无条件广播。
+/// The same timeline hashed twice must be equal, or "unchanged" can never be detected and
+/// notifications degrade to unconditional broadcasts.
 #[test]
 fn the_fingerprint_is_stable_for_identical_timelines() {
     assert_eq!(
@@ -25,8 +25,9 @@ fn the_fingerprint_is_stable_for_identical_timelines() {
     );
 }
 
-/// GUI 会看到的每一个量变化都必须改变指纹。这一条是"漏一个字段 = 界面停在旧值"
-/// 的护栏：它比逐字段断言更宽，但足以抓住"新加了字段却忘了并进指纹"。
+/// Every GUI-visible quantity must change the fingerprint: the guard against "a missed field =
+/// the UI stays on the old value", wider than per-field assertions but enough to catch a new
+/// field that was not folded in.
 #[test]
 fn every_user_visible_change_moves_the_fingerprint() {
     let base = timeline_fingerprint(&timeline());
@@ -63,13 +64,10 @@ fn every_user_visible_change_moves_the_fingerprint() {
     }
 }
 
-/// **音高原线落地必须改变指纹，否则界面永远停在"没有原线"。**
-///
-/// 【为什么这条是现场报障的正身】捕获结束后分析把 `pitch_orig` 从全 0 填成
-/// 真实 F0，而 `plugin_host_changed` 是"该重取了"的唯一通用信号。旧指纹只哈希
-/// `pitch_edit`：这次变化纹丝不动 ⇒ 前端不重取 ⇒ 用户看到一片空白，直到他自己
-/// 画一笔（那次写入改了 `pitch_edit` 才顺带触发重取）——正是"捕获完毕后没有
-/// 立即展示原始音高线、必须手动画线才开始分析"的成因。
+/// **The original pitch line landing must change the fingerprint, or the UI stays on "no
+/// original line".** Field case: after capture, analysis fills `pitch_orig` from zeros with real
+/// F0 and `plugin_host_changed` is the only generic "refetch" signal; the old fingerprint hashed
+/// only `pitch_edit`, so the frontend showed blank until the user drew a stroke.
 #[test]
 fn a_landed_pitch_baseline_moves_the_fingerprint() {
     let mut timeline = timeline();
@@ -94,8 +92,8 @@ fn a_landed_pitch_baseline_moves_the_fingerprint() {
     );
 }
 
-/// 选区必须进指纹（插件里没有别的通道把它送到 GUI），播放头**不**进
-/// （它每帧都在变，且由 `get_playback_state` 单独送）。
+/// Selection must enter the fingerprint (the plugin has no other channel to the GUI); the
+/// playhead must **not** (it changes every frame and `get_playback_state` delivers it).
 #[test]
 fn selection_moves_the_fingerprint_but_the_playhead_does_not() {
     let base = timeline_fingerprint(&timeline());
@@ -141,9 +139,9 @@ fn refresh_midi_hash(tl: &mut TimelineState) {
         .refresh_hash();
 }
 
-/// MIDI 编辑不一定改 clip 的几何或曲线。只改一个音符的力度 / 音高 / 通道，
-/// 或者只翻 pitch_source 开关，也必须让编辑指纹推进；否则 MCP 的 revision、
-/// scope CAS 与 `committed` 都会停在旧值上。
+/// A MIDI edit need not change clip geometry or curves: changing one note's velocity / pitch /
+/// channel, or just flipping the pitch_source switch, must still advance the edit fingerprint, or
+/// MCP revision, scope CAS and `committed` stay on the old value.
 #[test]
 fn midi_take_content_and_derived_state_move_both_fingerprints() {
     let base = midi_timeline();

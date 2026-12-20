@@ -1,49 +1,32 @@
-/*
- * formant_morph/analysis.rs - Clip 源共振峰统计（供前端可视化）。
- *
- * 主要内容：
- * - FormantAnalysisSummary：统计 F1/F2（检出帧中位数）+ 稀疏轨迹 +
- *   浊音帧占比 + 诊断消息。
- * - analyze_clip_formants：mono PCM → 分析域降采样 → LPC → 候选筛选 →
- *   统计。**与 DSP 主流程共用同一套 lpc/track 代码**，保证
- *   "UI 显示的位置 == 算法实际认定的位置"（否则诊断会误导）。
- *
- * 与其他模块的关系：
- * - 只做纯计算（无 I/O、无缓存）；解码/缓存由 formant_cache.rs 负责，
- *   Tauri 命令封装在 commands/formant.rs。
- *
- * 维护说明：
- * - 本模块的阈值筛选与 DSP 完全同源，若调整 lpc/track 的筛选参数，
- *   此处显示结果会自动跟随，无需同步维护。
- */
+//! Clip source formant statistics (for frontend visualization).
+//!
+//! Design notes: docs/backend/hifishifter-kernel/formant_morph/analysis.md
 
 use super::decimator::Decimator;
 use super::{lpc, track, ANALYSIS_FRAME_SEC, ANALYSIS_HOP_SEC, ANALYSIS_TARGET_RATE, LPC_ORDER};
 
-/// 轨迹稀疏采样的最大点数（控制 IPC 载荷大小）。
+/// Maximum points of the sparse track sampling (bounds the IPC payload size).
 const TRACK_MAX_POINTS: usize = 64;
 
-/// 源共振峰分析结果。
 #[derive(Debug, Clone)]
 pub struct FormantAnalysisSummary {
-    /// 统计意义上的源 F1（检出帧中位数，Hz；无检出为 0）。
+    /// Statistical source F1 (median over detected frames, Hz; 0 when nothing detected).
     pub source_f1_hz: f32,
-    /// 统计意义上的源 F2（Hz；无检出为 0）。
     pub source_f2_hz: f32,
-    /// 稀疏轨迹 (t_norm ∈ [0,1], f1_hz, f2_hz)，仅含检出帧，按时间升序。
+    /// Sparse track (t_norm in [0,1], f1_hz, f2_hz): detected frames only, ascending in time.
     pub track: Vec<(f32, f32, f32)>,
-    /// 检出候选的分析帧占比 [0,1]。过低说明素材不适合做共振峰调整。
+    /// Fraction of analysis frames with detected candidates, [0,1]. Too low means the material
+    /// is unsuited to formant adjustment.
     pub voiced_ratio: f32,
-    /// 诊断消息："source_too_short" / "no_voiced_frames"。
+    /// Diagnostic message: "source_too_short" / "no_voiced_frames".
     pub message: Option<&'static str>,
 }
 
-/// 分析一段 mono PCM 的源共振峰。
-///
-/// 流程：
-/// 1. 采样率/长度校验（不足两个分析帧 → source_too_short）。
-/// 2. 降采样到分析域 → 逐帧 LPC → 求根 → 候选筛选（与 DSP 同源）。
-/// 3. 统计中位数 F1/F2、浊音占比，轨迹下采样到 ≤TRACK_MAX_POINTS。
+/// Analyzes the source formants of mono PCM:
+/// 1. Validate rate/length (fewer than two analysis frames -> source_too_short).
+/// 2. Downsample to the analysis domain -> per-frame LPC -> root finding -> candidate screening
+///    (same source as the DSP).
+/// 3. Median F1/F2 and voiced ratio; the track is downsampled to <= TRACK_MAX_POINTS.
 pub fn analyze_clip_formants(mono: &[f32], sr: u32) -> FormantAnalysisSummary {
     let empty = |msg| FormantAnalysisSummary {
         source_f1_hz: 0.0,
@@ -64,7 +47,7 @@ pub fn analyze_clip_formants(mono: &[f32], sr: u32) -> FormantAnalysisSummary {
         return empty("source_too_short");
     }
 
-    // 逐帧分析（与 DSP 主流程完全同源）
+    // Per-frame analysis (identical in source to the DSP main flow)
     let mut detected: Vec<(f32, f32, f32)> = Vec::new(); // (t_sec, f1, f2)
     let mut total_frames = 0usize;
     let mut start = 0usize;
@@ -95,7 +78,7 @@ pub fn analyze_clip_formants(mono: &[f32], sr: u32) -> FormantAnalysisSummary {
         return empty("no_voiced_frames");
     }
 
-    // 中位数统计（F1/F2 独立取中位数）
+    // Median statistics (F1/F2 medians taken independently)
     let median = |mut vals: Vec<f32>| -> f32 {
         vals.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
         vals[vals.len() / 2]
@@ -103,7 +86,7 @@ pub fn analyze_clip_formants(mono: &[f32], sr: u32) -> FormantAnalysisSummary {
     let f1s: Vec<f32> = detected.iter().map(|d| d.1).collect();
     let f2s: Vec<f32> = detected.iter().map(|d| d.2).collect();
 
-    // 轨迹下采样到 ≤ TRACK_MAX_POINTS，t 归一化到 [0,1]
+    // Downsample the track to <= TRACK_MAX_POINTS, t normalized to [0,1]
     let total_sec = analysis.len() as f32 / analysis_rate;
     let stride = detected.len().div_ceil(TRACK_MAX_POINTS);
     let track: Vec<(f32, f32, f32)> = detected
@@ -127,7 +110,7 @@ mod tests {
 
     const SR: u32 = 48_000;
 
-    /// 合成稳态元音（并联共振器 + 脉冲串），与 DSP 测试同一构造。
+    /// Synthesizes a steady-state vowel (parallel resonators + pulse train), as in the DSP tests.
     fn synth_vowel(f0: f32, f1: f32, f2: f32, sr: u32, secs: f32) -> Vec<f32> {
         let sr = sr as f32;
         let n = (sr * secs) as usize;
@@ -174,7 +157,7 @@ mod tests {
         );
         assert!(!summary.track.is_empty());
         assert!(summary.track.len() <= TRACK_MAX_POINTS);
-        // t 归一化严格递增
+        // t is normalized and strictly increasing
         for w in summary.track.windows(2) {
             assert!(w[1].0 > w[0].0);
         }
@@ -182,7 +165,7 @@ mod tests {
 
     #[test]
     fn silence_reports_no_voiced_frames() {
-        let signal = vec![0.0_f32; SR as usize]; // 1s 静音
+        let signal = vec![0.0_f32; SR as usize]; // 1 s of silence
         let summary = analyze_clip_formants(&signal, SR);
         assert_eq!(summary.message, Some("no_voiced_frames"));
         assert!((summary.voiced_ratio - 0.0).abs() < 1e-6);

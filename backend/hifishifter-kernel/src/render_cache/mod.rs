@@ -1,24 +1,6 @@
-//! 渲染缓存持久化（Render Cache Persistence）。
+//! Render cache persistence: whole-clip render results stored on disk keyed by content hash.
 //!
-//! 把进程内的整 Clip 渲染结果（[`RenderedClipCacheEntry`] / 气声噪声 stem）
-//! 以内容哈希为键落盘，使"重新打开工程"不再需要重新合成未变更的片段。
-//!
-//! 注：张力变体（`DeprecatedTension`）已废弃 —— 张力迁入声码器后随
-//! `Rendered` 条目一起产出，不再需要独立类别；该判别值仅为兼容旧文件保留。
-//!
-//! # 三条铁律（改动本模块前请先读）
-//! 1. **音频回调不读盘**：磁盘回退只允许发生在渲染循环里（`commands/playback.rs`
-//!    的 `render_background_pass`）。`build_snapshot` 在锁内查内存缓存，任何
-//!    在那里引入 I/O 的改动都会卡住音频线程。
-//! 2. **内存失效 ≠ 磁盘失效**：[`crate::synth_clip_cache::invalidate_clip_all_caches`]
-//!    只清内存。磁盘条目的失效靠**键变化**自然发生（旧文件由容量/超龄回收），
-//!    打开工程时的全量失效因此不会摧毁本功能。
-//! 3. **写盘不阻塞渲染**：渲染线程只投递（见 [`writer`]），失败静默降级。
-//!
-//! # 正确性
-//! 键由 [`crate::synth_clip_cache::compute_rendered_clip_hash`] 统一产出
-//! （源身份 / 渲染器 / 管线指纹 / 时间与源窗口 / 曲线 / formant / Take…），
-//! 文件头另存 `param_hash` 与采样率做二次校验：宁可判损坏重渲染，绝不误用。
+//! Design notes: docs/backend/hifishifter-kernel/render_cache/mod.md
 
 pub mod format;
 mod store;
@@ -38,14 +20,14 @@ use crate::synth_clip_cache::{
     BreathNoiseCacheEntry, BreathNoiseCacheKey, RenderedClipCacheEntry, RenderedClipCacheKey,
 };
 
-/// 缓存写入模式。
+/// Cache write mode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WriteMode {
-    /// 渲染完成即异步落盘（默认，最稳健）。
+    /// Write asynchronously as soon as rendering finishes (default, most robust).
     Immediate,
-    /// 退出应用时批量落盘（省 I/O；崩溃会丢未落盘条目）。
+    /// Write in a batch at app exit (saves I/O; a crash loses unwritten entries).
     OnExit,
-    /// 仅在保存工程时落盘（对 I/O 最敏感的用户的兜底选项）。
+    /// Write only when the project is saved (fallback for the most I/O-sensitive users).
     Manual,
 }
 
@@ -59,7 +41,7 @@ impl WriteMode {
     }
 }
 
-/// 运行时设置的不可变快照（跨线程传递用）。
+/// Immutable snapshot of the runtime settings (passed across threads).
 #[derive(Debug, Clone)]
 pub struct RuntimeSettingsSnapshot {
     pub enabled: bool,
@@ -71,20 +53,20 @@ pub struct RuntimeSettingsSnapshot {
     pub write_mode: WriteMode,
     pub verify_checksum: bool,
     pub min_free_disk_bytes: u64,
-    /// 导出音频时是否复用渲染缓存（管理面板的设置；默认开启）。
+    /// Whether audio export reuses the render cache (management panel setting; default on).
     pub export_reuse_enabled: bool,
-    /// 生效的缓存根目录（已解析 custom / system）。
+    /// Effective cache root (custom / system already resolved).
     pub base_dir: PathBuf,
 }
 
 #[derive(Debug, Clone)]
 struct Runtime {
     snapshot: RuntimeSettingsSnapshot,
-    /// 系统缓存根目录（`app_cache_dir()/hifishifter/render_cache`）。
+    /// System cache root (injected at startup).
     system_dir: PathBuf,
 }
 
-/// 默认（未初始化/未应用设置时）的保守配置：开启、无上限、系统临时目录。
+/// Conservative default (before init / before settings are applied): on, no cap, system temp dir.
 fn default_runtime() -> Runtime {
     let system_dir = std::env::temp_dir()
         .join("hifishifter")
@@ -113,8 +95,6 @@ fn runtime() -> &'static RwLock<Runtime> {
     RUNTIME.get_or_init(|| RwLock::new(default_runtime()))
 }
 
-// ─── 会话统计（进程内，不持久化）───────────────────────────────────────────────
-
 static SESSION_HITS: AtomicU64 = AtomicU64::new(0);
 static SESSION_MISSES: AtomicU64 = AtomicU64::new(0);
 static SESSION_STORED: AtomicU64 = AtomicU64::new(0);
@@ -138,40 +118,27 @@ fn note_miss() {
     SESSION_MISSES.fetch_add(1, Ordering::Relaxed);
 }
 
-// ─── 落盘准入统计 ──────────────────────────────────────────────────────────────
-
-/// 一条渲染产物被拒绝落盘的原因。
-///
-/// 这类拒绝**曾经完全静默**：产物照常进内存缓存、播放一切正常，只是永远不落盘，
-/// 于是每次重开工程都要重新合成一遍 —— 实测一个 465 片段的工程有 37.6% 的片段
-/// 落在这个状态里，而日志与 UI 都没有任何线索。把它变成一等公民后，同类问题
-/// 可以在一次 pass 的日志里自证。
+/// Why a render product was rejected for persistence (see the design notes page).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SkipReason {
-    /// 持久化缓存总开关关闭。
+    /// The persistent cache master switch is off.
     Disabled,
-    /// 产物为空（0 帧 / 0 采样率）。
+    /// Empty product (0 frames / 0 sample rate).
     Empty,
-    /// 短于用户设置的时长下限。
+    /// Shorter than the user's duration floor.
     TooShort,
-    /// 小于单条大小下限。
+    /// Smaller than the per-entry size floor.
     TooSmall,
-    /// 超过单条大小上限。
+    /// Larger than the per-entry size cap.
     TooLarge,
-    /// 磁盘可用空间低于保留值。
+    /// Free disk space is below the reserved amount.
     LowDiskSpace,
-    /// 产物含非有限采样（NaN / ±Inf）。
-    ///
-    /// 【为什么是硬门】声码器的 STFT/ISTFT 与 ONNX 推理都存在产生 NaN 的路径
-    /// （`seam.rs` 的契约），而 NaN 一旦落盘就是**永久毒化**：重启后 `load_rendered`
-    /// 照样命中，导出（MP3 编码器对 NaN 不安全）跟着坏。生产侧的净化
-    /// （`sanitize_finite_in_place`）负责让产物有限，这道门负责**证明**它 ——
-    /// 任何一条没来得及净化的新生产路径，坏产物在这里止步，而不是进磁盘。
+    /// Product contains non-finite samples (NaN / ±Inf); a hard gate, see the design notes page.
     NonFinite,
 }
 
 impl SkipReason {
-    /// 全部原因，按固定顺序（统计输出稳定，便于比对与测试）。
+    /// All reasons in a fixed order (stable statistics output for comparison and tests).
     pub const ALL: [SkipReason; 7] = [
         SkipReason::Disabled,
         SkipReason::Empty,
@@ -182,7 +149,7 @@ impl SkipReason {
         SkipReason::NonFinite,
     ];
 
-    /// 稳定标识（日志 / JSON 键，勿随文案改动）。
+    /// Stable identifier (log / JSON key; do not change with wording).
     pub fn id(self) -> &'static str {
         match self {
             SkipReason::Disabled => "disabled",
@@ -195,7 +162,7 @@ impl SkipReason {
         }
     }
 
-    /// 在 [`AdmissionCounters::skipped_by_reason`] 中的下标。
+    /// Index into [`AdmissionCounters::skipped_by_reason`].
     pub fn index(self) -> usize {
         match self {
             SkipReason::Disabled => 0,
@@ -209,22 +176,22 @@ impl SkipReason {
     }
 }
 
-/// 会话级准入计数快照。
+/// Session-level admission counter snapshot.
 ///
-/// 计数只增不减，调用方用"前后差值"取某一轮的增量 —— 后台渲染会反复重启，
-/// 全局累计值直接当每轮结果会互相污染。
+/// Counters only grow; callers take before/after deltas per round, because background rendering
+/// restarts repeatedly and the global total would pollute per-round results.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct AdmissionCounters {
-    /// 通过准入、已投递给写盘线程的条目数（不代表已成功落盘，见 `session_stored`）。
+    /// Entries that passed admission and were handed to the writer (not necessarily on disk; see
+    /// `session_stored`).
     pub accepted: u64,
-    /// 被拒绝的条目总数。
     pub skipped: u64,
-    /// 按 [`SkipReason::ALL`] 顺序的拒绝数。
+    /// Rejection counts in [`SkipReason::ALL`] order.
     pub skipped_by_reason: [u64; SkipReason::ALL.len()],
 }
 
 impl AdmissionCounters {
-    /// 两快照之差（`self` 为较早的一份）。
+    /// Difference of two snapshots (`self` is the earlier one).
     pub fn since(&self, earlier: &AdmissionCounters) -> AdmissionCounters {
         let mut skipped_by_reason = [0u64; SkipReason::ALL.len()];
         for (slot, (now, before)) in skipped_by_reason.iter_mut().zip(
@@ -241,7 +208,7 @@ impl AdmissionCounters {
         }
     }
 
-    /// 形如 `tooShort=175` 的原因分解（仅列出非零项；全零时为空串）。
+    /// Reason breakdown like `tooShort=175` (non-zero items only; empty when all zero).
     pub fn reason_summary(&self) -> String {
         let mut parts: Vec<String> = Vec::new();
         for reason in SkipReason::ALL {
@@ -255,9 +222,8 @@ impl AdmissionCounters {
 }
 
 static SESSION_ACCEPTED: AtomicU64 = AtomicU64::new(0);
-// 【长度钉在 SkipReason::ALL 上】此前硬编码 6：新增原因时这里不会跟着变，
-// `note_skipped` 就会越界索引 panic。类型跟着 `ALL.len()` 走，初始化器少了
-// 一个直接编译失败。
+// The array length is pinned to SkipReason::ALL.len(): a missing initializer fails to compile
+// instead of panicking out of bounds in `note_skipped`.
 static SESSION_SKIPPED: [AtomicU64; SkipReason::ALL.len()] = [
     AtomicU64::new(0),
     AtomicU64::new(0),
@@ -272,11 +238,8 @@ fn note_accepted() {
     SESSION_ACCEPTED.fetch_add(1, Ordering::Relaxed);
 }
 
-/// 磁盘缓存的有限性不变量：给出的每一条 payload 都不得含非有限采样（NaN / ±Inf）。
-///
-/// 【为什么是纯函数】`store_*` 的门槛要可单测 —— 直接调 `store_rendered` 会真往
-/// 磁盘投递（Immediate 模式）并污染会话级准入计数；这条不变量本身的判据
-/// （"NaN 进磁盘 = 永久毒化"）值得一条不依赖全局状态的回归测试。
+/// Finiteness invariant of the disk cache: no payload may contain non-finite samples (NaN /
+/// ±Inf). A pure function so it can be unit-tested without touching global state.
 fn payload_is_finite(bufs: &[&[f32]]) -> bool {
     bufs.iter().all(|buf| buf.iter().all(|v| v.is_finite()))
 }
@@ -285,7 +248,7 @@ fn note_skipped(reason: SkipReason) {
     SESSION_SKIPPED[reason.index()].fetch_add(1, Ordering::Relaxed);
 }
 
-/// 会话级落盘准入计数（供每轮 pass 取增量、供统计面板展示）。
+/// Session-level admission counters (per-pass deltas and the statistics panel).
 pub fn admission_counters() -> AdmissionCounters {
     let mut skipped_by_reason = [0u64; SkipReason::ALL.len()];
     let mut skipped = 0u64;
@@ -301,20 +264,18 @@ pub fn admission_counters() -> AdmissionCounters {
     }
 }
 
-/// 已成功落盘的条目数（写盘线程异步累加，与 [`admission_counters`] 的
-/// `accepted` 存在天然延迟差）。
+/// Entries successfully written (accumulated asynchronously by the writer thread, so it lags
+/// `accepted` of [`admission_counters`]).
 pub fn session_stored() -> u64 {
     SESSION_STORED.load(Ordering::Relaxed)
 }
 
-// ─── 初始化与设置 ──────────────────────────────────────────────────────────────
-
-/// 注入系统缓存根目录（`lib.rs` 启动时调用；未调用时退化为临时目录）。
+/// Injects the system cache root (called at `lib.rs` startup; falls back to a temp dir if not).
 pub fn init(system_dir: PathBuf) {
     let mut rt = runtime().write_or_recover();
     rt.system_dir = system_dir.clone();
     if rt.snapshot.base_dir != system_dir {
-        // 仅在用户尚未自定义目录（即仍是默认值）时跟随系统目录。
+        // Follow the system directory only if the user has not customised it (still the default).
         let is_default = rt.snapshot.base_dir == default_runtime().system_dir;
         if is_default {
             rt.snapshot.base_dir = system_dir;
@@ -322,7 +283,7 @@ pub fn init(system_dir: PathBuf) {
     }
 }
 
-/// 应用 UI 设置（`get_ui_settings` / `save_ui_settings` 时调用）。
+/// Applies UI settings (called from `get_ui_settings` / `save_ui_settings`).
 pub fn apply_settings(settings: &crate::config::RenderCacheSettings) {
     let normalized = settings.normalized();
     let (dir_changed, max_age_secs) = {
@@ -356,7 +317,7 @@ pub fn apply_settings(settings: &crate::config::RenderCacheSettings) {
     if dir_changed {
         let _ = Store::new(current_dir()).ensure_dirs();
     }
-    // 启动后第一次应用设置时做一轮超龄清理（异步，不阻塞 UI）。
+    // Run one age-based cleanup on the first settings application after startup (async).
     if !PRUNED_ONCE.swap(true, Ordering::AcqRel) {
         writer::enqueue_prune(max_age_secs);
     }
@@ -365,30 +326,30 @@ pub fn apply_settings(settings: &crate::config::RenderCacheSettings) {
     }
 }
 
-/// 是否启用持久化缓存。
+/// Whether the persistent cache is enabled.
 pub fn enabled() -> bool {
     runtime_snapshot().enabled
 }
 
-/// 导出音频时是否复用渲染缓存。
+/// Whether audio export reuses the render cache.
 ///
-/// 与总开关 [`enabled`] 分开：总开关控制"要不要这个缓存"，本项控制"**导出**要不要
-/// 读/写它"。关掉它之后导出总是自行渲染，缓存仍照常服务预览与播放。
+/// Separate from the master switch [`enabled`]: this only controls whether **export** reads and
+/// writes the cache; with it off, export renders itself while preview/playback still use it.
 pub fn export_reuse_enabled() -> bool {
     runtime_snapshot().export_reuse_enabled
 }
 
-/// 生效的缓存根目录。
+/// Effective cache root.
 pub fn current_dir() -> PathBuf {
     runtime_snapshot().base_dir
 }
 
-/// 当前运行时快照。
+/// Current runtime snapshot.
 pub fn runtime_snapshot() -> RuntimeSettingsSnapshot {
     runtime().read_or_recover().snapshot.clone()
 }
 
-/// 记录当前工程身份（打开/新建/另存工程时调用），用于"清理当前工程"。
+/// Records the current project identity (on open/new/save-as), used by "clear current project".
 pub fn set_current_project_id(id: u64) {
     CURRENT_PROJECT_ID.store(id, Ordering::Relaxed);
 }
@@ -397,11 +358,10 @@ pub fn current_project_id() -> u64 {
     CURRENT_PROJECT_ID.load(Ordering::Relaxed)
 }
 
-/// 由工程路径推导工程身份哈希（0 表示未知）。
+/// Derives the project identity hash from the project path (0 = unknown).
 ///
-/// 使用规范化小写路径（分隔符统一）：同一工程在不同大小写/分隔符写法下
-/// 命中同一身份；工程移动或重命名后会被视为新工程（可接受——缓存只是
-/// 多占一份容量，不会误用）。
+/// Uses a normalised lowercase path with unified separators, so spelling variants hit the same
+/// identity. A moved or renamed project counts as new (acceptable: only extra capacity is used).
 pub fn project_id_for_path(path: Option<&str>) -> u64 {
     let Some(path) = path else {
         return 0;
@@ -417,7 +377,7 @@ pub fn project_id_for_path(path: Option<&str>) -> u64 {
     if normalized.is_empty() {
         return 0;
     }
-    // FNV-1a 64，最高位置 1 以避开"0 = 未知"。
+    // FNV-1a 64; the top bit is set to avoid the "0 = unknown" value.
     let mut h: u64 = 14695981039346656037;
     for b in normalized.as_bytes() {
         h ^= *b as u64;
@@ -426,9 +386,7 @@ pub fn project_id_for_path(path: Option<&str>) -> u64 {
     h | 1
 }
 
-// ─── 读取（仅在渲染循环中调用）─────────────────────────────────────────────────
-
-/// 读取整 Clip 渲染条目。
+/// Reads a whole-clip render entry.
 pub fn load_rendered(
     key: &RenderedClipCacheKey,
     expected_sample_rate: u32,
@@ -462,10 +420,10 @@ pub fn load_rendered(
     })
 }
 
-/// 磁盘上是否存在该键的整 Clip 渲染条目（只做存在性检查，不读 payload）。
+/// Whether a whole-clip entry exists on disk for the key (existence only, payload not read).
 ///
-/// ★ 仅用于 miss 归因诊断。命中路径必须走 [`load_rendered`] —— 它会校验文件头、
-/// 采样率、管线指纹与校验和；"文件存在"绝不等于"条目可用"。
+/// For miss-attribution diagnostics only. The hit path must use [`load_rendered`], which verifies
+/// header, sample rate, pipeline fingerprint and checksum; "file exists" never means "usable".
 pub fn contains_rendered(hash: u64) -> bool {
     let rt = runtime_snapshot();
     if !rt.enabled {
@@ -476,7 +434,7 @@ pub fn contains_rendered(hash: u64) -> bool {
         .is_file()
 }
 
-/// 读取独立的气声噪声 stem。
+/// Reads the standalone breath-noise stem.
 pub fn load_noise(
     key: &BreathNoiseCacheKey,
     expected_sample_rate: u32,
@@ -507,9 +465,7 @@ pub fn load_noise(
     })
 }
 
-// ─── 写入（异步投递）───────────────────────────────────────────────────────────
-
-/// 投递整 Clip 渲染条目。
+/// Queues a whole-clip render entry.
 pub fn store_rendered(key: &RenderedClipCacheKey, entry: &RenderedClipCacheEntry) {
     let payload_bytes = entry.pcm_stereo.len() as u64 * 4
         + entry
@@ -522,8 +478,9 @@ pub fn store_rendered(key: &RenderedClipCacheKey, entry: &RenderedClipCacheEntry
         note_skipped(reason);
         return;
     }
-    // 有限性扫描放在许可检查之后：缓存关闭/条目超限时不必白扫一遍大缓冲。
-    // 这是磁盘缓存的唯一入口（`store_*`），在这里把非有限产物挡在门外。
+    // The finiteness scan runs after the permission checks (no wasted scan when the cache is off
+    // or the entry too large). This is the only disk-cache entry (`store_*`): block non-finite
+    // products here.
     let secondary_finite = entry
         .breath_noise_stereo
         .as_ref()
@@ -548,7 +505,7 @@ pub fn store_rendered(key: &RenderedClipCacheKey, entry: &RenderedClipCacheEntry
     );
 }
 
-/// 投递独立的气声噪声 stem。
+/// Queues the standalone breath-noise stem.
 pub fn store_noise(key: &BreathNoiseCacheKey, entry: &BreathNoiseCacheEntry) {
     let payload_bytes = entry.noise_stereo.len() as u64 * 4;
     let rt = runtime_snapshot();
@@ -556,7 +513,7 @@ pub fn store_noise(key: &BreathNoiseCacheKey, entry: &BreathNoiseCacheEntry) {
         note_skipped(reason);
         return;
     }
-    // 与 store_rendered 同一条磁盘不变量（见 SkipReason::NonFinite）。
+    // Same disk invariant as store_rendered (see SkipReason::NonFinite).
     if !payload_is_finite(&[&entry.noise_stereo]) {
         note_skipped(SkipReason::NonFinite);
         return;
@@ -577,21 +534,12 @@ pub fn store_noise(key: &BreathNoiseCacheKey, entry: &BreathNoiseCacheEntry) {
     );
 }
 
-/// 落盘准入判定（纯函数，便于测试）。
+/// Persistence admission decision (pure function, testable).
 ///
-/// # 判据
-/// 1. **开关**：关闭即全部拒绝。
-/// 2. **空产物**：0 帧 / 0 采样率无意义（文件头也拒绝）。
-/// 3. **大小下限**（[`RuntimeSettingsSnapshot::min_entry_bytes`]）：这是准入的
-///    主判据。它直接对应"这份产物值不值得占一个文件"，出厂 4 KB。
-/// 4. **时长下限**（[`RuntimeSettingsSnapshot::min_clip_secs`]）：**默认 0（关闭）**。
-///    时长与渲染成本弱相关、与存储成本强相关，用它当闸门会剔除性价比最高的
-///    短片段（见 `config::RenderCacheSettings::min_clip_secs` 的实测数据）。
-///    保留此判据只为兼容用户显式的旧偏好。
-/// 5. **大小上限 / 磁盘保留空间**：容量保护。
-///
-/// 注意判据顺序：先便宜且确定的（开关 / 空），再大小，最后才做磁盘探测
-/// （`available_disk_bytes` 是一次系统调用）。这样绝大多数拒绝都不付 I/O 成本。
+/// Criteria in order: master switch, empty product, size floor
+/// ([`RuntimeSettingsSnapshot::min_entry_bytes`], the main criterion, 4 KB by default), duration
+/// floor ([`RuntimeSettingsSnapshot::min_clip_secs`], default 0 = off), size cap / reserved
+/// disk space. Cheap deterministic checks run first; the disk probe (a syscall) runs last.
 fn admit(
     rt: &RuntimeSettingsSnapshot,
     frames: u64,
@@ -630,7 +578,7 @@ fn dispatch(entry: writer::PendingEntry, rt: &RuntimeSettingsSnapshot) {
             let mut pending = pending_queue().lock_or_recover();
             pending.bytes = pending.bytes.saturating_add(entry.bytes);
             pending.entries.push_back(entry);
-            // 缓冲上限：避免"退出时批量写"模式在超长会话里吃光内存。
+            // Buffer cap: keeps the "write at exit" mode from eating all memory in long sessions.
             const MAX_PENDING_BYTES: u64 = 512 * 1024 * 1024;
             while pending.bytes > MAX_PENDING_BYTES {
                 match pending.entries.pop_front() {
@@ -658,7 +606,7 @@ fn pending_queue() -> &'static Mutex<PendingQueue> {
     })
 }
 
-/// 把缓冲队列（`onExit` / `manual` 模式）投递给写盘线程。
+/// Hands the buffered queue (`onExit` / `manual` modes) to the writer thread.
 pub fn flush_pending() {
     let drained: Vec<writer::PendingEntry> = {
         let mut pending = pending_queue().lock_or_recover();
@@ -671,15 +619,12 @@ pub fn flush_pending() {
     }
 }
 
-/// 等待写盘队列排空（退出前调用；先投递缓冲队列）。
+/// Waits for the write queue to drain (call before exit; flushes the buffered queue first).
 pub fn flush_blocking(timeout: Duration) -> bool {
     flush_pending();
     writer::flush_blocking(timeout)
 }
 
-// ─── 统计与清理 ────────────────────────────────────────────────────────────────
-
-/// 分类统计。
 #[derive(Debug, Clone)]
 pub struct KindStats {
     pub kind: &'static str,
@@ -687,7 +632,7 @@ pub struct KindStats {
     pub bytes: u64,
 }
 
-/// 缓存统计（面板展示 + 命中率）。
+/// Cache statistics (panel display + hit rate).
 #[derive(Debug, Clone)]
 pub struct CacheStats {
     pub enabled: bool,
@@ -700,33 +645,29 @@ pub struct CacheStats {
     pub session_misses: u64,
     pub session_stored: u64,
     pub session_write_errors: u64,
-    /// 本会话通过准入、已投递写盘的条目数。
+    /// Entries admitted and queued for writing in this session.
     pub session_accepted: u64,
     pub max_size_bytes: u64,
     pub max_age_days: u64,
 }
 
-/// 清理作用域。
 #[derive(Debug, Clone)]
 pub enum ClearScope {
-    /// 全部条目。
     All,
-    /// 仅当前工程。
     CurrentProject,
-    /// 超过 `days` 天未写入的条目。
+    /// Entries not written for more than `days` days.
     OlderThan(u64),
-    /// 与给定采样率不同的条目（切换音频设备后的回收）。
+    /// Entries with a sample rate other than the given one.
     OtherSampleRates(u32),
 }
 
-/// 清理结果。
 #[derive(Debug, Clone, Default)]
 pub struct ClearReport {
     pub files: u64,
     pub bytes: u64,
 }
 
-/// 采集统计（会扫描目录读取文件头，低频调用）。
+/// Collects statistics (scans directories and reads headers; low-frequency).
 pub fn stats() -> CacheStats {
     let rt = runtime_snapshot();
     let store = Store::new(rt.base_dir.clone());
@@ -739,8 +680,8 @@ pub fn stats() -> CacheStats {
         let slot = match entry.kind {
             EntryKind::Rendered => &mut rendered,
             EntryKind::Noise => &mut noise,
-            // 废弃的张力变体：旧文件仍占用磁盘（由 `clear_all` 回收），
-            // 但不计入统计面板的任何一类。
+            // Deprecated tension variant: old files still use disk (reclaimed by `clear_all`) but
+            // count toward no category of the statistics panel.
             EntryKind::DeprecatedTension => continue,
         };
         slot.0 += 1;
@@ -775,7 +716,7 @@ pub fn stats() -> CacheStats {
     }
 }
 
-/// 执行清理。
+/// Runs a cleanup.
 pub fn clear(scope: ClearScope) -> ClearReport {
     let rt = runtime_snapshot();
     let store = Store::new(rt.base_dir.clone());
@@ -794,14 +735,12 @@ pub fn clear(scope: ClearScope) -> ClearReport {
             store.clear_matching(|entry| entry.sample_rate != sample_rate)
         }
     };
-    // 让写盘线程的水位统计与磁盘实际状态重新对齐。
+    // Realign the writer thread's watermark accounting with the actual disk state.
     writer::enqueue_evict();
     ClearReport { files, bytes }
 }
 
-// ─── 磁盘空间 ──────────────────────────────────────────────────────────────────
-
-/// 探测 `path` 所在卷的可用字节数（探测失败返回 `None`，调用方按"未知"处理）。
+/// Probes the free bytes of the volume holding `path` (`None` on failure = "unknown").
 #[cfg(target_os = "windows")]
 fn available_disk_bytes(path: &Path) -> Option<u64> {
     use std::os::windows::ffi::OsStrExt;
@@ -837,7 +776,7 @@ fn available_disk_bytes(_path: &Path) -> Option<u64> {
     None
 }
 
-/// 目录是否可写（不存在则尝试创建）。
+/// Whether the directory is writable (created if missing).
 fn ensure_writable(dir: &Path) -> bool {
     if std::fs::create_dir_all(dir).is_err() {
         return false;

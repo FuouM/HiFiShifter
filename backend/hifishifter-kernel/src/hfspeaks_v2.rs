@@ -1,93 +1,51 @@
-//! HFSPeaks v2 多级 Mipmap 峰值格式
+//! HFSPeaks v2 multi-level mipmap peak format.
 //!
-//! 参考 Reaper REAPEAKS 格式设计，支持多级分辨率峰值数据，
-//! 实现任意缩放级别的快速波形渲染。
-//!
-//! ## 文件格式布局
-//! ```text
-//! Header (48 bytes)
-//! ├─ Magic: "HFSP" (4 bytes)
-//! ├─ Version: u16 (2 bytes)
-//! ├─ Channels: u16 (2 bytes)
-//! ├─ Sample Rate: u32 (4 bytes)
-//! ├─ Total Frames: u64 (8 bytes)
-//! ├─ Source File Size: u64 (8 bytes)
-//! ├─ Source Modified (ns): u64 (8 bytes)
-//! ├─ Mipmap Count: u32 (4 bytes)
-//! └─ Reserved: [u8; 8]
-//!
-//! Mipmap Headers (n × 16 bytes)
-//! ├─ Division Factor: u32 (samples per peak)
-//! ├─ Peak Count: u32
-//! └─ Data Offset: u64
-//!
-//! Mipmap Data
-//! ├─ Level 0: peak_count × channels × 8 bytes (min: f32, max: f32)
-//! ├─ Level 1: ...
-//! └─ Level n: ...
-//! ```
+//! Design notes: docs/backend/hifishifter-kernel/hfspeaks_v2.md
 
 use std::io::{Read, Write};
 
-// ============== 常量定义 ==============
-
-/// 文件魔数
 pub const MAGIC: &[u8; 4] = b"HFSP";
 
-/// 当前格式版本
+/// Current format version.
 ///
-/// v3：峰值数据真正按声道存储（`min`/`max` 为 channel-major 平面拼接，
-/// 每峰值 `channels` 组极值）。v2 及更早的文件虽然头部声明了 `channels`，
-/// 但数据实际只含一组跨声道合并极值（读取端按 channels 倍增读取必然
-/// EOF 失败），本版本一并修复；VERSION 递增使旧缓存全部重建。
+/// v3: peaks are really stored per channel (`min`/`max` are channel-major planes, `channels`
+/// extremes per peak). Files up to v2 declared `channels` in the header but held only one
+/// cross-channel merged extreme, so reading `channels` times the data hit EOF. Bumping the
+/// version rebuilds all old caches.
 pub const VERSION: u16 = 3;
 
-/// WFPK IPC 载荷格式版本（v2：28 字节头含 channels，逐声道分块）。
+/// WFPK IPC payload format version (v2: 28-byte header with channels, per-channel blocks).
 pub const WFPK_FORMAT_VERSION: u32 = 2;
 
-/// 最大 mipmap 级别数
 pub const MAX_MIPMAP_LEVELS: usize = 3;
 
-/// 默认 mipmap 除数因子 (针对 44.1kHz 优化)
-/// 三级 mipmap 缓存方案：
-/// - L0 (div=16):   精细级，近距离对轨，spp ≤ 512
-/// - L1 (div=512):  中间级，日常编辑，512 < spp ≤ 1024
-/// - L2 (div=4096): 全局级，预览/导航，spp > 1024
+/// Default mipmap division factors (tuned for 44.1 kHz). Three-level scheme:
+/// - L0 (div=16):   fine, close-up alignment, spp ≤ 512
+/// - L1 (div=512):  middle, everyday editing, 512 < spp ≤ 1024
+/// - L2 (div=4096): global, preview/navigation, spp > 1024
 pub const DEFAULT_DIVISION_FACTORS: [u32; MAX_MIPMAP_LEVELS] = [
-    16,   // Level 0: ~2756 peaks/sec at 44.1kHz (精细级，近距离对轨)
-    512,  // Level 1: ~86 peaks/sec at 44.1kHz (中间级，日常编辑)
-    4096, // Level 2: ~11 peaks/sec at 44.1kHz (全局级，预览/导航)
+    16,   // Level 0: ~2756 peaks/sec at 44.1kHz (fine)
+    512,  // Level 1: ~86 peaks/sec at 44.1kHz (middle)
+    4096, // Level 2: ~11 peaks/sec at 44.1kHz (global)
 ];
 
-/// 级别选择的 spp (samples_per_pixel) 阈值
+/// spp (samples_per_pixel) thresholds for level selection.
 /// spp ≤ SPP_THRESHOLDS[0] → L0
 /// SPP_THRESHOLDS[0] < spp ≤ SPP_THRESHOLDS[1] → L1
 /// spp > SPP_THRESHOLDS[1] → L2
 pub const SPP_THRESHOLDS: [f64; 2] = [512.0, 1024.0];
 
-// ============== 文件头结构 ==============
-
-/// HFSPeaks 文件头 (48 bytes)
 #[repr(C, packed)]
 #[derive(Debug, Clone, Copy)]
 pub struct HfsPeakHeader {
-    /// 魔数 "HFSP"
     pub magic: [u8; 4],
-    /// 格式版本
     pub version: u16,
-    /// 声道数
     pub channels: u16,
-    /// 采样率
     pub sample_rate: u32,
-    /// 总帧数
     pub total_frames: u64,
-    /// 源文件大小
     pub source_file_size: u64,
-    /// 源文件修改时间 (纳秒)
     pub source_modified_ns: u64,
-    /// Mipmap 级别数量
     pub mipmap_count: u32,
-    /// 保留字段
     pub reserved: [u8; 8],
 }
 
@@ -108,10 +66,8 @@ impl Default for HfsPeakHeader {
 }
 
 impl HfsPeakHeader {
-    /// 头部大小 (bytes)
     pub const SIZE: usize = 48;
 
-    /// 从字节数组解析
     pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
         if bytes.len() < Self::SIZE {
             return None;
@@ -147,7 +103,6 @@ impl HfsPeakHeader {
         })
     }
 
-    /// 转换为字节数组
     pub fn to_bytes(&self) -> [u8; Self::SIZE] {
         let mut buf = [0u8; Self::SIZE];
 
@@ -165,25 +120,19 @@ impl HfsPeakHeader {
     }
 }
 
-// ============== Mipmap 头结构 ==============
-
-/// 单个 Mipmap 级别的头部信息 (16 bytes)
+/// Header of one mipmap level (16 bytes).
 #[repr(C, packed)]
 #[derive(Debug, Clone, Copy, Default)]
 pub struct MipmapHeader {
-    /// 除数因子：每个峰值代表的采样数
+    /// Division factor: samples represented by each peak.
     pub division_factor: u32,
-    /// 峰值数量
     pub peak_count: u32,
-    /// 数据在文件中的偏移量
     pub data_offset: u64,
 }
 
 impl MipmapHeader {
-    /// 头部大小 (bytes)
     pub const SIZE: usize = 16;
 
-    /// 从字节数组解析
     pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
         if bytes.len() < Self::SIZE {
             return None;
@@ -199,7 +148,6 @@ impl MipmapHeader {
         })
     }
 
-    /// 转换为字节数组
     pub fn to_bytes(&self) -> [u8; Self::SIZE] {
         let mut buf = [0u8; Self::SIZE];
 
@@ -211,26 +159,22 @@ impl MipmapHeader {
     }
 }
 
-// ============== Mipmap 数据结构 ==============
-
-/// 单个 Mipmap 级别的峰值数据（v3：逐声道存储）。
+/// Peak data of one mipmap level (v3: stored per channel).
 ///
-/// `min`/`max` 为 **channel-major 平面拼接**：
-/// `min[ch * peak_count + p]` 为第 `ch` 声道第 `p` 个峰值的极小值。
-/// 磁盘布局 = min 全部值（按此顺序）+ max 全部值，与 [`MipmapData::write_to`]
-/// / [`MipmapData::read_from`] 一一对应。
+/// `min`/`max` are channel-major planes: `min[ch * peak_count + p]` is the minimum of peak `p`
+/// of channel `ch`. Disk layout = all min values, then all max values, matching
+/// [`MipmapData::write_to`] / [`MipmapData::read_from`] one to one.
 #[derive(Debug, Clone)]
 pub struct MipmapData {
-    /// 声道数（数据布局的一部分）。
+    /// Channel count (part of the data layout).
     pub channels: u16,
-    /// 最小值数组（channel-major 拼接，长度 = peak_count × channels）。
+    /// Minimum array (channel-major, length = peak_count × channels).
     pub min: Vec<f32>,
-    /// 最大值数组（channel-major 拼接，长度 = peak_count × channels）。
+    /// Maximum array (channel-major, length = peak_count × channels).
     pub max: Vec<f32>,
 }
 
 impl MipmapData {
-    /// 创建空的峰值数据
     pub fn new() -> Self {
         Self {
             channels: 1,
@@ -239,18 +183,16 @@ impl MipmapData {
         }
     }
 
-    /// 每声道峰值数
     pub fn len(&self) -> usize {
         let ch = self.channels.max(1) as usize;
         self.min.len().min(self.max.len()) / ch
     }
 
-    /// 是否为空
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
 
-    /// 指定声道的 min 切片（长度 = peak_count）。
+    /// Min slice of one channel (length = peak_count).
     pub fn channel_min(&self, channel: usize) -> &[f32] {
         let ch = self.channels.max(1) as usize;
         let count = self.len();
@@ -258,7 +200,7 @@ impl MipmapData {
         &self.min[start..start + count]
     }
 
-    /// 指定声道的 max 切片（长度 = peak_count）。
+    /// Max slice of one channel (length = peak_count).
     pub fn channel_max(&self, channel: usize) -> &[f32] {
         let ch = self.channels.max(1) as usize;
         let count = self.len();
@@ -266,12 +208,10 @@ impl MipmapData {
         &self.max[start..start + count]
     }
 
-    /// 计算数据大小 (bytes)
     pub fn data_size(&self) -> usize {
         (self.min.len() + self.max.len()) * 4
     }
 
-    /// 写入到 Writer
     pub fn write_to<W: Write>(&self, writer: &mut W) -> std::io::Result<()> {
         for &v in &self.min {
             writer.write_all(&v.to_le_bytes())?;
@@ -282,7 +222,6 @@ impl MipmapData {
         Ok(())
     }
 
-    /// 从 Reader 读取
     pub fn read_from<R: Read>(
         reader: &mut R,
         peak_count: usize,
@@ -293,14 +232,12 @@ impl MipmapData {
         let mut min = vec![0.0f32; total_values];
         let mut max = vec![0.0f32; total_values];
 
-        // 读取 min 值
         for v in &mut min {
             let mut buf = [0u8; 4];
             reader.read_exact(&mut buf)?;
             *v = f32::from_le_bytes(buf);
         }
 
-        // 读取 max 值
         for v in &mut max {
             let mut buf = [0u8; 4];
             reader.read_exact(&mut buf)?;
@@ -321,21 +258,14 @@ impl Default for MipmapData {
     }
 }
 
-// ============== 完整的 HFSPeaks 文件结构 ==============
-
-/// 完整的 HFSPeaks v2 文件数据
 #[derive(Debug, Clone)]
 pub struct HfsPeakFile {
-    /// 文件头
     pub header: HfsPeakHeader,
-    /// Mipmap 头部列表
     pub mipmap_headers: Vec<MipmapHeader>,
-    /// Mipmap 数据列表
     pub mipmap_data: Vec<MipmapData>,
 }
 
 impl HfsPeakFile {
-    /// 创建新的 HFSPeaks 文件结构
     pub fn new(
         channels: u16,
         sample_rate: u32,
@@ -360,19 +290,17 @@ impl HfsPeakFile {
         }
     }
 
-    /// 添加一个 mipmap 级别
     pub fn add_mipmap(&mut self, division_factor: u32, data: MipmapData) {
         let peak_count = data.len() as u32;
 
-        // 计算数据偏移量
         let data_offset = if self.mipmap_headers.is_empty() {
-            // 第一个 mipmap 数据紧跟在所有头部之后
+            // The first mipmap data follows all headers
             let header_size = HfsPeakHeader::SIZE as u64;
             let mipmap_headers_size =
                 (self.mipmap_headers.len() + 1) as u64 * MipmapHeader::SIZE as u64;
             header_size + mipmap_headers_size
         } else {
-            // 后续 mipmap 数据在前一个 mipmap 数据之后
+            // Later mipmap data follows the previous one
             let last = self.mipmap_headers.last().unwrap();
             last.data_offset + last.peak_count as u64 * self.header.channels as u64 * 8
         };
@@ -386,18 +314,18 @@ impl HfsPeakFile {
         self.header.mipmap_count = self.mipmap_headers.len() as u32;
     }
 
-    /// 根据缩放级别选择最佳 mipmap 级别
+    /// Selects the best mipmap level for a zoom level.
     ///
-    /// # 参数
-    /// - `samples_per_pixel`: 每像素对应的采样数
+    /// # Parameters
+    /// - `samples_per_pixel`: samples per pixel
     ///
-    /// # 返回
-    /// 最佳 mipmap 级别索引
+    /// # Returns
+    /// Index of the best mipmap level.
     pub fn select_mipmap_level(&self, samples_per_pixel: f64) -> usize {
-        // 根据 spp 阈值选择最佳 mipmap 级别
-        // spp ≤ 512 → L0 (div=16, 精细级)
-        // 512 < spp ≤ 1024 → L1 (div=512, 中间级)
-        // spp > 1024 → L2 (div=4096, 全局级)
+        // Pick the best level by spp threshold:
+        // spp ≤ 512 → L0 (div=16, fine)
+        // 512 < spp ≤ 1024 → L1 (div=512, middle)
+        // spp > 1024 → L2 (div=4096, global)
         let max_level = self.mipmap_headers.len().saturating_sub(1);
 
         if samples_per_pixel <= SPP_THRESHOLDS[0] {
@@ -411,7 +339,7 @@ impl HfsPeakFile {
 
     /// Estimated in-memory byte cost of all mipmap vectors.
     pub fn estimated_byte_size(&self) -> u64 {
-        // min/max 各 (peak_count × channels) 个 f32。
+        // min/max each hold (peak_count × channels) f32 values.
         self.mipmap_data
             .iter()
             .map(|data| (data.min.len() + data.max.len()) as u64)
@@ -419,9 +347,9 @@ impl HfsPeakFile {
             .saturating_mul(4)
     }
 
-    /// 将指定级别的 mipmap 数据序列化为二进制格式
+    /// Serializes a mipmap level into the binary wire format.
     ///
-    /// 二进制协议格式（v2，28 字节头）：
+    /// Binary protocol (v2, 28-byte header):
     /// ```text
     /// [Header (28 bytes)] [ch0_min] [ch0_max] [ch1_min] [ch1_max] …
     ///
@@ -434,8 +362,8 @@ impl HfsPeakFile {
     ///   bytes 20-23: level (u32, little-endian)
     ///   bytes 24-27: channels (u32, little-endian)
     ///
-    /// 逐声道分块：每声道先 ch_min: peak_count × f32 (little-endian)，
-    /// 紧接 ch_max: peak_count × f32 (little-endian)。
+    /// Per-channel blocks: for each channel first ch_min: peak_count × f32 (little-endian),
+    /// then ch_max: peak_count × f32 (little-endian).
     /// ```
     pub fn to_binary_level(&self, level: usize) -> Vec<u8> {
         let level = level.min(self.mipmap_data.len().saturating_sub(1));
@@ -458,7 +386,7 @@ impl HfsPeakFile {
         buf.extend_from_slice(&(level as u32).to_le_bytes());
         buf.extend_from_slice(&(data.channels as u32).to_le_bytes());
 
-        // 逐声道分块：ch0_min / ch0_max / ch1_min / ch1_max …
+        // Per-channel blocks: ch0_min / ch0_max / ch1_min / ch1_max …
         for ch in 0..channels {
             for &v in data.channel_min(ch) {
                 buf.extend_from_slice(&v.to_le_bytes());
@@ -471,8 +399,6 @@ impl HfsPeakFile {
         buf
     }
 }
-
-// ============== API 响应结构 ==============
 
 /// Byte-budgeted in-memory cache for decoded peak files.
 ///
@@ -575,11 +501,9 @@ impl WaveformPeakCache {
     }
 }
 
-// ============== 辅助函数 ==============
-
-/// 根据采样率计算 mipmap 除数因子
+/// Computes the mipmap division factors for a sample rate.
 pub fn calculate_division_factors(sample_rate: u32) -> Vec<u32> {
-    // 以 44100Hz 为基准，按比例调整
+    // Scale relative to the 44100 Hz baseline
     let base_rate = 44100.0;
     let scale = sample_rate as f64 / base_rate;
 
@@ -589,33 +513,30 @@ pub fn calculate_division_factors(sample_rate: u32) -> Vec<u32> {
         .collect()
 }
 
-// ============== 多级 Mipmap 峰值计算 ==============
+// ============== Multi-level mipmap peak computation ==============
 
 use std::path::Path;
 
-/// 单个级别的逐声道累积器
+/// Per-channel accumulator of one level.
 struct LevelAccumulator {
-    /// 各声道的运行 min（长度 = channels）
+    /// Running min per channel (length = channels).
     acc_min: Vec<f32>,
-    /// 各声道的运行 max（长度 = channels）
+    /// Running max per channel (length = channels).
     acc_max: Vec<f32>,
     frame_count: usize,
 }
 
-/// 多级 Mipmap 峰值计算器（v3：逐声道）
+/// Multi-level mipmap peak calculator (v3: per channel).
 ///
-/// 只保留驱动计算所需的派生状态（除数因子 + 逐级累积器）：除数因子由采样率算出、
-/// 累积器按声道数分配。采样率 / 声道数 / 总帧数都是"构造时用完即弃"的输入，不作为
-/// 字段留存 —— 存下来没有任何读取方，只会让输入伪装成状态。
+/// Keeps only the derived state needed to drive the computation (division factors +
+/// per-level accumulators). Sample rate / channel count / total frames are construction-time
+/// inputs and are not stored as fields; nothing would read them.
 pub struct MipmapPeakCalculator {
-    /// 各级别的除数因子
     division_factors: Vec<u32>,
-    /// 各级别的累积器
     accumulators: Vec<LevelAccumulator>,
 }
 
 impl MipmapPeakCalculator {
-    /// 创建新的计算器
     pub fn new(sample_rate: u32, channels: u16) -> Self {
         let division_factors = calculate_division_factors(sample_rate);
         let ch = channels.max(1) as usize;
@@ -634,13 +555,13 @@ impl MipmapPeakCalculator {
         }
     }
 
-    /// 处理一帧数据
+    /// Processes one frame.
     ///
-    /// # 参数
-    /// - `frame_min`: 各声道该帧的最小值（长度 = channels）
-    /// - `frame_max`: 各声道该帧的最大值（长度 = channels）
-    /// - `output_callback`: 当某级别完成一个峰值时调用
-    ///   （参数为 level_idx、各声道 min 切片、各声道 max 切片）
+    /// # Parameters
+    /// - `frame_min`: per-channel minimum of this frame (length = channels)
+    /// - `frame_max`: per-channel maximum of this frame (length = channels)
+    /// - `output_callback`: called when a level completes a peak
+    ///   (arguments: level_idx, per-channel min slice, per-channel max slice)
     pub fn process_frame<F: FnMut(usize, &[f32], &[f32])>(
         &mut self,
         frame_min: &[f32],
@@ -648,7 +569,6 @@ impl MipmapPeakCalculator {
         output_callback: &mut F,
     ) {
         for (level_idx, acc) in self.accumulators.iter_mut().enumerate() {
-            // 更新累积器（逐声道）
             for (c, &v) in frame_min.iter().enumerate() {
                 if v < acc.acc_min[c] {
                     acc.acc_min[c] = v;
@@ -661,7 +581,6 @@ impl MipmapPeakCalculator {
             }
             acc.frame_count += 1;
 
-            // 检查是否需要输出
             let divisor = self.division_factors[level_idx] as usize;
             if acc.frame_count >= divisor {
                 for v in acc.acc_min.iter_mut() {
@@ -672,7 +591,6 @@ impl MipmapPeakCalculator {
                 }
                 output_callback(level_idx, &acc.acc_min, &acc.acc_max);
 
-                // 重置累积器
                 for v in acc.acc_min.iter_mut() {
                     *v = f32::INFINITY;
                 }
@@ -684,7 +602,6 @@ impl MipmapPeakCalculator {
         }
     }
 
-    /// 刷新剩余的累积数据
     pub fn flush<F: FnMut(usize, &[f32], &[f32])>(&mut self, mut output_callback: F) {
         for (level_idx, acc) in self.accumulators.iter_mut().enumerate() {
             if acc.frame_count > 0 {
@@ -696,7 +613,6 @@ impl MipmapPeakCalculator {
                 }
                 output_callback(level_idx, &acc.acc_min, &acc.acc_max);
 
-                // 重置
                 for v in acc.acc_min.iter_mut() {
                     *v = f32::INFINITY;
                 }
@@ -709,7 +625,7 @@ impl MipmapPeakCalculator {
     }
 }
 
-/// 逐声道峰值输出缓冲（channel-major 存储，最终构建 [`MipmapData`]）
+/// Per-channel peak output buffer (channel-major, finally builds a [`MipmapData`]).
 struct PerChannelPeakBuffer {
     channels: usize,
     /// min[channel][peak]
@@ -753,22 +669,20 @@ impl PerChannelPeakBuffer {
     }
 }
 
-/// 从音频文件计算多级 mipmap 峰值
+/// Computes multi-level mipmap peaks from an audio file.
 ///
-/// 支持 WAV (通过 hound) 和其他格式 (通过 symphonia)
+/// Supports WAV (via hound) and other formats (via symphonia).
 ///
-/// # 参数
-/// - `progress_cb`: 可选的进度回调，参数为 0.0~1.0 的进度值
+/// # Parameters
+/// - `progress_cb`: optional progress callback taking a 0.0~1.0 value
 pub fn compute_mipmap_peaks(path: &Path) -> Result<HfsPeakFile, String> {
     compute_mipmap_peaks_with_progress(path, None::<fn(f32)>)
 }
 
-/// 带进度回调的多级 mipmap 峰值计算
 pub fn compute_mipmap_peaks_with_progress<F: FnMut(f32)>(
     path: &Path,
     mut progress_cb: Option<F>,
 ) -> Result<HfsPeakFile, String> {
-    // 获取文件元数据
     let meta = std::fs::metadata(path).map_err(|e| e.to_string())?;
     let source_file_size = meta.len();
     let source_modified_ns = meta
@@ -778,7 +692,7 @@ pub fn compute_mipmap_peaks_with_progress<F: FnMut(f32)>(
         .map(|d| d.as_nanos() as u64)
         .unwrap_or(0);
 
-    // 尝试用 hound 处理 WAV 文件
+    // Try hound for WAV files
     let is_wav = path
         .extension()
         .and_then(|e| e.to_str())
@@ -793,11 +707,10 @@ pub fn compute_mipmap_peaks_with_progress<F: FnMut(f32)>(
         }
     }
 
-    // 其他格式（含视频容器中的音轨）统一走 Symphonia 解码峰值计算。
+    // Other formats (including audio tracks in video containers) go through Symphonia.
     compute_mipmap_peaks_media(path, source_file_size, source_modified_ns, &mut progress_cb)
 }
 
-/// 使用 hound 计算 WAV 文件的多级峰值
 fn compute_mipmap_peaks_hound<F: FnMut(f32)>(
     path: &Path,
     source_file_size: u64,
@@ -817,36 +730,30 @@ fn compute_mipmap_peaks_hound<F: FnMut(f32)>(
     let total_frames = reader.duration() as u64;
     let sample_rate = spec.sample_rate;
 
-    // 初始化输出缓冲区（逐声道）
     let division_factors = calculate_division_factors(sample_rate);
     let mut output_buffers: Vec<PerChannelPeakBuffer> = division_factors
         .iter()
         .map(|_| PerChannelPeakBuffer::new(channels))
         .collect();
 
-    // 创建计算器
     let mut calculator = MipmapPeakCalculator::new(sample_rate, channels);
 
-    // 重新打开文件读取采样数据
     let mut reader = WavReader::open(path).map_err(|e| e.to_string())?;
 
-    // 输出回调（per-channel 切片）
     let mut output_callback = |level: usize, min: &[f32], max: &[f32]| {
         if level < output_buffers.len() {
             output_buffers[level].push(min, max);
         }
     };
 
-    // 进度跟踪
     let mut frames_processed: u64 = 0;
-    let progress_interval = (total_frames / 20).max(1); // 每 ~5% 报告一次
+    let progress_interval = (total_frames / 20).max(1); // report about every 5%
 
-    // 每帧逐声道极值暂存（复用，避免逐帧分配）
+    // Per-frame per-channel extremes scratch (reused to avoid per-frame allocation)
     let ch_usize = channels.max(1) as usize;
     let mut frame_min = vec![0.0f32; ch_usize];
     let mut frame_max = vec![0.0f32; ch_usize];
 
-    // 根据格式处理采样
     match (spec.sample_format, spec.bits_per_sample) {
         (SampleFormat::Int, 16) => {
             let mut buf = vec![0i16; ch_usize];
@@ -933,10 +840,8 @@ fn compute_mipmap_peaks_hound<F: FnMut(f32)>(
         _ => return Err("unsupported wav format".to_string()),
     }
 
-    // 刷新剩余数据
     calculator.flush(&mut output_callback);
 
-    // 构建 HfsPeakFile
     let mut file = HfsPeakFile::new(
         channels,
         sample_rate,
@@ -952,7 +857,7 @@ fn compute_mipmap_peaks_hound<F: FnMut(f32)>(
     Ok(file)
 }
 
-/// 使用 Symphonia 计算非 WAV 媒体（音频与视频容器）的多级峰值。
+/// Computes multi-level peaks of non-WAV media (audio and video containers) with Symphonia.
 fn compute_mipmap_peaks_media<F: FnMut(f32)>(
     path: &Path,
     source_file_size: u64,
@@ -985,7 +890,7 @@ fn compute_mipmap_peaks_media<F: FnMut(f32)>(
         44100
     };
 
-    // 每帧逐声道极值暂存（复用，避免逐帧分配）
+    // Per-frame per-channel extremes scratch (reused to avoid per-frame allocation)
     let mut frame_min = vec![0.0f32; channels.max(1) as usize];
     let mut frame_max = vec![0.0f32; channels.max(1) as usize];
 
@@ -1001,7 +906,8 @@ fn compute_mipmap_peaks_media<F: FnMut(f32)>(
                     let v = if c < ch {
                         frame.get(base + c).copied().unwrap_or(0.0)
                     } else {
-                        // 报告声道数少于缓冲槽位时补零，避免残留上一帧极值。
+                        // Zero-fill when fewer channels are reported than buffer slots, so the
+                        // previous frame's extremes do not linger.
                         0.0
                     };
                     *slot = v;
@@ -1041,9 +947,7 @@ fn compute_mipmap_peaks_media<F: FnMut(f32)>(
     Ok(file)
 }
 
-// ============== 辅助函数 ==============
-
-/// 计算 i16 帧缓冲的**逐声道**极值（v3）
+/// Per-channel extremes of an i16 frame buffer (v3).
 fn frame_channel_extremes_i16(buf: &[i16], out_min: &mut [f32], out_max: &mut [f32]) {
     for (c, &x) in buf.iter().enumerate().take(out_min.len()) {
         let v = x as f32 / i16::MAX as f32;
@@ -1052,7 +956,7 @@ fn frame_channel_extremes_i16(buf: &[i16], out_min: &mut [f32], out_max: &mut [f
     }
 }
 
-/// 计算 i32 帧缓冲的**逐声道**极值（v3）
+/// Per-channel extremes of an i32 frame buffer (v3).
 fn frame_channel_extremes_i32(buf: &[i32], denom: f32, out_min: &mut [f32], out_max: &mut [f32]) {
     for (c, &x) in buf.iter().enumerate().take(out_min.len()) {
         let v = x as f32 / denom;
@@ -1061,7 +965,7 @@ fn frame_channel_extremes_i32(buf: &[i32], denom: f32, out_min: &mut [f32], out_
     }
 }
 
-/// 计算 f32 帧缓冲的**逐声道**极值（v3）
+/// Per-channel extremes of an f32 frame buffer (v3).
 fn frame_channel_extremes_f32(buf: &[f32], out_min: &mut [f32], out_max: &mut [f32]) {
     for (c, &v) in buf.iter().enumerate().take(out_min.len()) {
         out_min[c] = v;
@@ -1069,33 +973,26 @@ fn frame_channel_extremes_f32(buf: &[f32], out_min: &mut [f32], out_max: &mut [f
     }
 }
 
-// ============== 文件存储与加载 ==============
-
 use std::fs::File;
 use std::io::{BufReader, BufWriter};
 
 impl HfsPeakFile {
-    /// 保存峰值数据到文件
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
-        // 确保父目录存在
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
 
-        // 写入临时文件，然后原子性重命名
+        // Write a temp file, then rename atomically
         let tmp_path = path.with_extension("hfspeaks.tmp");
         let file = File::create(&tmp_path)?;
         let mut writer = BufWriter::new(file);
 
-        // 写入文件头
         writer.write_all(&self.header.to_bytes())?;
 
-        // 写入 mipmap headers
         for mh in &self.mipmap_headers {
             writer.write_all(&mh.to_bytes())?;
         }
 
-        // 写入 mipmap data
         for data in &self.mipmap_data {
             data.write_to(&mut writer)?;
         }
@@ -1103,18 +1000,15 @@ impl HfsPeakFile {
         writer.flush()?;
         drop(writer);
 
-        // 原子性重命名
         std::fs::rename(&tmp_path, path)?;
 
         Ok(())
     }
 
-    /// 从文件加载峰值数据
     pub fn load(path: &Path) -> std::io::Result<Self> {
         let file = File::open(path)?;
         let mut reader = BufReader::new(file);
 
-        // 读取文件头
         let mut header_buf = [0u8; HfsPeakHeader::SIZE];
         reader.read_exact(&mut header_buf)?;
 
@@ -1122,7 +1016,6 @@ impl HfsPeakFile {
             std::io::Error::new(std::io::ErrorKind::InvalidData, "invalid header")
         })?;
 
-        // 验证魔数和版本
         if &header.magic != MAGIC {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::InvalidData,
@@ -1136,7 +1029,6 @@ impl HfsPeakFile {
             ));
         }
 
-        // 读取 mipmap headers
         let mipmap_count = header.mipmap_count as usize;
         let mut mipmap_headers = Vec::with_capacity(mipmap_count);
 
@@ -1149,7 +1041,6 @@ impl HfsPeakFile {
             mipmap_headers.push(mh);
         }
 
-        // 读取 mipmap data
         let mut mipmap_data = Vec::with_capacity(mipmap_count);
         for mh in &mipmap_headers {
             let data = MipmapData::read_from(&mut reader, mh.peak_count as usize, header.channels)?;
@@ -1163,8 +1054,8 @@ impl HfsPeakFile {
         })
     }
 
-    /// 从文件加载，仅读取指定级别的 mipmap 数据
-    /// 用于按需加载，减少内存占用
+    /// Loads from a file, reading only the given level's mipmap data.
+    /// For on-demand loading to reduce memory use.
     pub fn load_mipmap_level(
         path: &Path,
         level: usize,
@@ -1172,7 +1063,6 @@ impl HfsPeakFile {
         let file = File::open(path)?;
         let mut reader = BufReader::new(file);
 
-        // 读取文件头
         let mut header_buf = [0u8; HfsPeakHeader::SIZE];
         reader.read_exact(&mut header_buf)?;
 
@@ -1187,7 +1077,6 @@ impl HfsPeakFile {
             ));
         }
 
-        // 跳过前面的 mipmap headers
         let mipmap_count = header.mipmap_count as usize;
         let mut mipmap_headers = Vec::with_capacity(mipmap_count);
 
@@ -1202,17 +1091,15 @@ impl HfsPeakFile {
 
         let target_mh = &mipmap_headers[level];
 
-        // 跳到目标数据位置
         let current_pos = HfsPeakHeader::SIZE + mipmap_count * MipmapHeader::SIZE;
         let target_pos = target_mh.data_offset;
 
         if target_pos > current_pos as u64 {
-            // 需要跳过前面级别的数据
+            // Skip the data of earlier levels
             let skip_bytes = target_pos - current_pos as u64;
             std::io::copy(&mut reader.by_ref().take(skip_bytes), &mut std::io::sink())?;
         }
 
-        // 读取目标数据
         let data =
             MipmapData::read_from(&mut reader, target_mh.peak_count as usize, header.channels)?;
 
@@ -1220,18 +1107,16 @@ impl HfsPeakFile {
     }
 }
 
-// ============== 缓存管理 ==============
-
 use std::path::PathBuf;
 
-/// 缓存清理统计（原 waveform_disk_cache::ClearStats）
+/// Cache clear statistics (formerly waveform_disk_cache::ClearStats).
 #[derive(Debug, Clone, Copy)]
 pub struct ClearStats {
     pub removed_files: u64,
     pub removed_bytes: u64,
 }
 
-/// 获取默认缓存目录路径（原 waveform_disk_cache::default_cache_dir）
+/// Default cache directory path (formerly waveform_disk_cache::default_cache_dir).
 pub fn default_cache_dir() -> PathBuf {
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
@@ -1243,12 +1128,12 @@ pub fn default_cache_dir() -> PathBuf {
         .join("waveform_peaks_cache")
 }
 
-/// 确保目录存在（原 waveform_disk_cache::ensure_dir）
+/// Ensures the directory exists (formerly waveform_disk_cache::ensure_dir).
 pub fn ensure_cache_dir(dir: &Path) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())
 }
 
-/// 清理缓存目录中的 .hfspeaks 文件（原 waveform_disk_cache::clear_dir）
+/// Clears .hfspeaks files in the cache directory (formerly waveform_disk_cache::clear_dir).
 pub fn clear_cache_dir(dir: &Path) -> ClearStats {
     let mut removed_files = 0u64;
     let mut removed_bytes = 0u64;
@@ -1289,7 +1174,6 @@ pub fn clear_cache_dir(dir: &Path) -> ClearStats {
     }
 }
 
-/// HFSPeaks v2 缓存管理器
 pub struct HfsPeaksCache {
     cache_dir: PathBuf,
 }
@@ -1299,14 +1183,13 @@ impl HfsPeaksCache {
         Self { cache_dir }
     }
 
-    /// 确保缓存目录存在
     pub fn ensure_dir(&self) -> std::io::Result<()> {
         std::fs::create_dir_all(&self.cache_dir)
     }
 
-    /// 计算缓存文件路径
+    /// Computes the cache file path.
     ///
-    /// 使用文件路径 + 大小 + 修改时间的哈希作为缓存键
+    /// The cache key is a hash of file path + size + modification time.
     pub fn cache_file_path(&self, source_path: &Path) -> PathBuf {
         let canonical = source_path
             .canonicalize()
@@ -1325,50 +1208,42 @@ impl HfsPeaksCache {
         self.cache_dir.join(name)
     }
 
-    /// 尝试从缓存加载
     pub fn try_load(&self, source_path: &Path) -> Option<HfsPeakFile> {
         let cache_path = self.cache_file_path(source_path);
 
-        // 验证缓存是否有效
         if !cache_path.exists() {
             return None;
         }
 
-        // 加载并验证
         let file = HfsPeakFile::load(&cache_path).ok()?;
 
-        // 验证源文件指纹
         let (current_len, current_mtime) = get_metadata_fingerprint(source_path);
         if file.header.source_file_size != current_len
             || file.header.source_modified_ns != current_mtime
         {
-            // 源文件已更改，缓存无效
+            // The source file changed; the cache is invalid
             return None;
         }
 
         Some(file)
     }
 
-    /// 保存到缓存
     pub fn save(&self, source_path: &Path, peaks: &HfsPeakFile) -> std::io::Result<()> {
         self.ensure_dir()?;
         let cache_path = self.cache_file_path(source_path);
         peaks.save(&cache_path)
     }
 
-    /// 获取或计算峰值数据
+    /// Gets or computes peak data.
     ///
-    /// 优先从缓存加载，缓存不存在时计算并保存
+    /// Loads from the cache first; when absent, computes and saves.
     pub fn get_or_compute(&self, source_path: &Path) -> Result<HfsPeakFile, String> {
-        // 尝试从缓存加载
         if let Some(cached) = self.try_load(source_path) {
             return Ok(cached);
         }
 
-        // 计算新的峰值数据
         let peaks = compute_mipmap_peaks(source_path)?;
 
-        // 保存到缓存
         if let Err(e) = self.save(source_path, &peaks) {
             log::error!("Warning: failed to save peaks cache: {}", e);
         }
@@ -1376,7 +1251,6 @@ impl HfsPeaksCache {
         Ok(peaks)
     }
 
-    /// 清理缓存目录
     pub fn clear(&self) -> std::io::Result<(u64, u64)> {
         let mut removed_files = 0u64;
         let mut removed_bytes = 0u64;
@@ -1411,7 +1285,6 @@ impl HfsPeaksCache {
     }
 }
 
-/// 获取文件元数据指纹
 fn get_metadata_fingerprint(path: &Path) -> (u64, u64) {
     let meta = match std::fs::metadata(path) {
         Ok(m) => m,

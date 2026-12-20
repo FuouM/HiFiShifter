@@ -1,58 +1,30 @@
-//! MIDI Take 的**编辑原语**。
+//! Editing primitives of a MIDI Take (pure functions over [`MidiTakeData`] and [`MidiEditPatch`]).
 //!
-//! 这一层只做纯函数：输入一份 [`MidiTakeData`]、一个 [`MidiEditPatch`]，输出
-//! 一份新的 [`MidiTakeData`]。它不碰时间线、不碰宿主、不碰撤销栈 —— 因此独立
-//! App 与 ARA 插件可以共用同一套音符编辑语义（插入 / 删除 / 更新 / 替换 /
-//! 量化 / 移调 / 连奏），而“一次手势 = 一次历史”由命令层负责。
-//!
-//! ## 为什么用 patch 而不是“整份数据写回”
-//!
-//! 编辑器打开期间宿主或另一扇窗口可能已经改过这份 MIDI。整份写回会静默覆盖
-//! 那些改动；patch 携带 `expected_hash`，应用前校验内容哈希，冲突时明确失败
-//! （`midi_take_conflict`），调用方刷新后再让用户重做。
-//!
-//! ## 索引语义
-//!
-//! `RemoveNotes` / `UpdateNotes` 的下标相对于 **expected_hash 对应的已排序快照**
-//! （[`MidiTakeData::normalize`] 之后的顺序）。一次 patch 里所有下标都按同一份
-//! 快照解释，不随前一个操作改变 —— 这正是前端拖拽多个音符时最不容易出错的口径。
+//! Design notes: docs/backend/hifishifter-kernel/midi_edit.md
 
 use crate::midi_import::MidiNoteEvent;
 use crate::midi_take::{MidiExpressionEvent, MidiTakeData};
 use serde::{Deserialize, Serialize};
 
-/// 一次编辑的**语义种类**：只用于撤销历史的名字，不参与编辑本身。
-///
-/// ## 为什么由前端给
-///
-/// “这一步是量化还是移调”只有发起命令的那一层知道：patch 里的 op 都是
-/// `ReplaceNotes`，量化、移调、连奏、力度、表情在数据形状上**一模一样**。
-/// 后端无法从 op 反推语义，也不该猜 —— 猜错的代价是撤销列表里出现错误的操作名。
-///
-/// ## 为什么 `Option`
-///
-/// 老前端（以及内核自己的测试）不带这个字段。缺省 = 未标注，命令层按
-/// `EditMidiNotes` 记账 —— 与加入这个字段之前的行为完全一致，因此这是一个
-/// **向后兼容**的加法，不需要迁移历史记录。
+/// Semantic kind of an edit: used only for the undo-history name, not for the edit itself. It is
+/// optional (`None` = unlabelled, recorded as `EditMidiNotes`), a backward-compatible addition;
+/// why the frontend supplies it: see the docs page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MidiEditStep {
-    /// 画 / 删 / 拖音符（未标注时的默认种类）。
+    /// Draw / delete / drag notes (the kind used when unlabelled).
     Notes,
-    /// 改力度。
     Velocity,
-    /// 改表情（CC）曲线。
     Expression,
-    /// 变换类：移调、连奏、人性化、时值伸缩、和弦印章。
+    /// Transforms: transpose, legato, humanize, time stretch, chord stamp.
     Transform,
-    /// 量化。
     Quantize,
-    /// 把 take 标成 / 取消人声音高线来源。
+    /// Mark / unmark the take as the vocal pitch-line source.
     PitchSource,
 }
 
 impl MidiEditStep {
-    /// 语言无关的历史 key 后缀（前端按 `history_op_<key>` 本地化）。
+    /// Language-neutral history key suffix (the frontend localizes `history_op_<key>`).
     pub fn history_key(self) -> &'static str {
         match self {
             MidiEditStep::Notes => "edit_midi_notes",
@@ -65,35 +37,30 @@ impl MidiEditStep {
     }
 }
 
-/// 一次编辑提交。
-///
-/// 【为什么 derive `Default`】测试里构造"只关心 ops 的那一份"时写
-/// `MidiEditPatch { expected_hash, ops, ..Default::default() }` —— 之后再给这个
-/// 结构体加字段（比如这里的 `step`），六个测试构造点不用各改一遍。
+/// One edit submission. Derives `Default` so tests can write
+/// `MidiEditPatch { expected_hash, ops, ..Default::default() }` and adding fields later needs no
+/// change at every test construction site.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MidiEditPatch {
-    /// 提交者看到的内容哈希。空串 = 不校验（仅限内部/测试调用）。
+    /// Content hash the submitter saw. Empty = no check (internal / test calls only).
     #[serde(default)]
     pub expected_hash: String,
     #[serde(default)]
     pub ops: Vec<MidiEditOp>,
-    /// 这一步的种类；缺省 = 未标注（命令层按 `EditMidiNotes` 记账）。
-    ///
-    /// 序列化时省略 —— 这样"没有种类"的 patch 与加字段之前**逐字节相同**，
-    /// 任何做快照比对的地方都不会因为多出一个 `null` 而失败。
+    /// Kind of this step; default = unlabelled (the command layer records `EditMidiNotes`).
+    /// Omitted on serialization, so an unlabelled patch stays byte-identical to before the
+    /// field existed and no snapshot comparison fails on an extra `null`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub step: Option<MidiEditStep>,
 }
 
-/// 一条编辑操作。
+/// One edit operation.
 ///
-/// 【字段名契约】变体名是 `snake_case`，变体内的字段名是 `camelCase` —— 这两个
-/// 名字空间由 serde 的两个**不同**属性控制：`rename_all` 只作用于**变体名**，
-/// 字段名要靠 `rename_all_fields`。少写后者时，只有字段名含下划线的变体
-/// （当前是 `SetLength { length_sec }`）会拒绝前端发来的 `lengthSec`，而错误
-/// 发生在反序列化阶段、被命令层包装成 `invalid_patch`，看起来像"什么都没发生"。
-/// 这条契约由 `tests/midi_edit_op_json.rs` 逐变体钉住，改字段名必须同时改那个测试。
+/// Field-name contract: variant names are `snake_case` and fields inside variants are
+/// `camelCase`, controlled by two different serde attributes (`rename_all` and
+/// `rename_all_fields`). Pinned per variant by `tests/midi_edit_op_json.rs`; renaming a field
+/// requires changing that test too (rationale: see the docs page).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(
     tag = "type",
@@ -101,39 +68,33 @@ pub struct MidiEditPatch {
     rename_all_fields = "camelCase"
 )]
 pub enum MidiEditOp {
-    /// 追加音符（不改变已有音符）。
-    InsertNotes { notes: Vec<MidiNoteEvent> },
-    /// 按下标删除音符。
-    RemoveNotes { indices: Vec<usize> },
-    /// 按下标替换音符的完整字段。
-    UpdateNotes { updates: Vec<MidiNoteUpdate> },
-    /// 整表替换。与其它音符操作互斥。
-    ReplaceNotes { notes: Vec<MidiNoteEvent> },
-    /// 整表替换表情/控制事件。
+    InsertNotes {
+        notes: Vec<MidiNoteEvent>,
+    },
+    RemoveNotes {
+        indices: Vec<usize>,
+    },
+    UpdateNotes {
+        updates: Vec<MidiNoteUpdate>,
+    },
+    /// Replace the whole table; mutually exclusive with other note operations.
+    ReplaceNotes {
+        notes: Vec<MidiNoteEvent>,
+    },
     SetExpression {
         expression: Vec<MidiExpressionEvent>,
     },
-    /// 显式设置 **take 的内容长度**（源域秒）。
-    ///
-    /// 这是「内容长度」唯一的写入口。它写的是 `MidiTakeData.length_sec` ——
-    /// **不是** `clip.length_sec`：内容长度是内容事实（循环周期 / 内容总长），
-    /// 片段长度是放置事实（时间轴上的矩形宽度）。改内容长度不移动片段边界，
-    /// 改片段长度也不改内容长度；两者只在 Loop 播放窗口里通过
-    /// `clip_playback_window_sec` 发生关系。
-    ///
-    /// 【为什么低于内容末端会被抬高】`MidiTakeData::normalize` 把内容长度收敛到
-    /// `max(显式内容长度, 最后一个音符末端)`。允许更短会造出「内容长度 4 秒、
-    /// 却有一个 12 秒的音符」的 take：Loop 周期 4 秒，12 秒的音符永远落在循环外，
-    /// 试听里听不到，而画布上它明明在。
-    ///
-    /// 【两个键名都收】`rename_all_fields` 让序列化只发 `lengthSec`；`alias`
-    /// 让旧调用方（插件、脚本、缓存的补丁）继续能发 `length_sec`。
+    /// Explicitly sets the take's content length (source-domain seconds): the only write entry
+    /// of the content length. It writes `MidiTakeData.length_sec`, not `clip.length_sec`. A value
+    /// below the content end is raised to it, and both `lengthSec` and the alias `length_sec` are
+    /// accepted (see the docs page).
     SetLength {
         #[serde(alias = "length_sec")]
         length_sec: f64,
     },
-    /// 设置内容名称。
-    SetName { name: String },
+    SetName {
+        name: String,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -143,7 +104,6 @@ pub struct MidiNoteUpdate {
     pub note: MidiNoteEvent,
 }
 
-/// 量化目标。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum QuantizeTarget {
@@ -152,22 +112,21 @@ pub enum QuantizeTarget {
     Both,
 }
 
-/// 连奏模式。
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum LegatoMode {
-    /// 终点延伸到下一个音符的起点，不留重叠。
+    /// Extend the end to the next note's start, no overlap.
     NextNote,
-    /// 终点延伸到下一个音符的起点并叠加固定重叠。
+    /// Extend the end to the next note's start plus a fixed overlap.
     NextNoteOverlap { overlap_sec: f64 },
-    /// 每个音符改成固定长度。
+    /// Set every note to a fixed length.
     FixedLength { length_sec: f64 },
 }
 
 const MAX_NOTES: usize = 1_000_000;
 const MAX_OPS: usize = 100_000;
 
-/// 校验 patch 的形状与规模。失败时不修改任何数据。
+/// Validates the shape and size of a patch. Modifies no data on failure.
 pub fn validate_patch(patch: &MidiEditPatch) -> Result<(), String> {
     if patch.expected_hash.len() > 256 {
         return Err("invalid_patch: expected_hash too long".into());
@@ -245,10 +204,8 @@ fn validate_note(note: &MidiNoteEvent) -> Result<(), String> {
     Ok(())
 }
 
-/// 应用一次 patch。
-///
-/// 顺序：校验 patch → 校验内容哈希 → 归一化输入 → 按下标读取原始快照 →
-/// 应用操作 → 归一化输出 → 重算内容哈希。任何一步失败都不返回部分结果。
+/// Applies a patch: apply the operations → normalize the output → recompute the content hash.
+/// No partial result is returned when any step fails.
 pub fn apply_patch(data: &MidiTakeData, patch: &MidiEditPatch) -> Result<MidiTakeData, String> {
     validate_patch(patch)?;
 
@@ -334,7 +291,7 @@ pub fn apply_patch(data: &MidiTakeData, patch: &MidiEditPatch) -> Result<MidiTak
     Ok(next)
 }
 
-/// 量化音符。`selection` 为 `None` 时作用于全部音符。
+/// Quantizes notes; with `selection == None` all notes are affected.
 pub fn quantize_notes(
     data: &MidiTakeData,
     grid_sec: f64,
@@ -375,7 +332,8 @@ pub fn quantize_notes(
     Ok(notes)
 }
 
-/// 半音移调。越界时整笔拒绝（而不是逐个 clamp —— 那会把旋律压成平线）。
+/// Semitone transpose. Out-of-range rejects the whole operation (not per-note clamping, which
+/// would flatten the melody).
 pub fn transpose_notes(
     data: &MidiTakeData,
     semitones: i32,
@@ -395,7 +353,7 @@ pub fn transpose_notes(
     Ok(notes)
 }
 
-/// 按音阶度数移调。`scale_notes` 是半音集合（0..11）。
+/// Transposes by scale degrees; `scale_notes` is a semitone set (0..11).
 pub fn transpose_notes_by_scale(
     data: &MidiTakeData,
     steps: i32,
@@ -420,7 +378,7 @@ pub fn transpose_notes_by_scale(
     Ok(notes)
 }
 
-/// 连奏。`selection` 只处理选中音符；未选中的音符作为“下一个音符”的参照。
+/// Legato. `selection` processes selected notes only; unselected ones are "next note" references.
 pub fn legato_notes(
     data: &MidiTakeData,
     mode: LegatoMode,

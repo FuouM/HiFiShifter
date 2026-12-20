@@ -1,9 +1,7 @@
-//! `TimelineState` 的 **Take 命令层**：take 与 flat 投影的同步、倒放、声道模式、
-//! 打包（pack）与展开（explode）。
+//! `TimelineState` take command layer: take / flat-projection sync, reversal, channel mode,
+//! pack and explode.
 //!
-//! 【为什么单独一个文件】Take 是"一个 clip 装多个版本"的域逻辑，与 Clip 的几何
-//! 命令（[`super::clips`]）关注点不同。方法从 `model.rs` 的巨型 `impl` 块机械
-//! 搬家而来 —— 零行为变化；类型真值仍在 [`super::model`]。
+//! Design notes: docs/backend/hifishifter-kernel/state/takes.md
 
 use super::model::*;
 use crate::midi_take::{
@@ -11,45 +9,31 @@ use crate::midi_take::{
 };
 
 impl TimelineState {
-    /// 全部 Clip 统一规范化 Take：旧工程（takes 为空）由 active 投影生成
-    /// 单 Take；新工程把 active take 物化到内存投影。
-    ///
-    /// 同时执行旧 Fade 曲线字段的一次性兼容迁移（v3 / 早期开发版 v4 的
-    /// 命名曲线字符串 → REAPER 形状/曲率模型）。工程加载、剪贴板片段
-    /// 合并等所有反序列化边界都会经过这里，确保迁移不遗漏。
+    /// Normalizes takes on every clip: legacy projects (empty `takes`) get one take built from
+    /// the active projection; otherwise the active take is materialized into the projection.
+    /// Also runs the one-time legacy fade migration (v3 / early v4 named curve strings ->
+    /// REAPER shape/curvature). Every deserialization boundary passes through here.
     pub fn normalize_clip_takes(&mut self) {
         for clip in &mut self.clips {
             clip.reconcile_legacy_fade_fields();
             clip.normalize_takes();
         }
-        // 加载/撤销边界顺手修一次悬空出处：工程文件可能来自「源片段已被删除」的
-        // 那一刻（保存与删除之间没有中间态可落盘，但撤销/合并可以造出来）。
+        // Repair dangling pitch references at load/undo boundaries (undo/merge can produce
+        // a state where the source clip is already deleted).
         self.project_pitch_references();
     }
 
-    /// 把全部 Clip 的 active 投影写回对应 Take（运行时字段修改后的同步）。
+    /// Writes every clip's active projection back to its take (sync after runtime edits).
     pub fn sync_clip_takes_from_flat(&mut self) {
         for clip in &mut self.clips {
             clip.sync_take_from_flat();
         }
     }
 
-    /// 把源片段的 MIDI 内容挂到目标片段的 active take 上，并打开音高参考。
-    ///
-    /// 写的是**目标 take 自己**（音频 + MIDI 同一个 take）—— 与 ARA 同构。
-    /// 不新建片段、不新建轨道、不新建 take（I707）。
-    ///
-    /// 【为什么关掉试听】参考不是用来听的：用户要的是「人声跟着这段 MIDI 的音高
-    /// 线唱」，不是「再听一遍这段 MIDI」。试听开着会让人声与参考音同时响，
-    /// 而用户会以为是双重播放的 bug。
-    ///
-    /// 【为什么名字要改成「参考 · X」】这条 take 的内容从此不是本片段自己的：
-    /// 打开 MIDI 编辑器时用户必须一眼看出它从哪来，否则「我什么时候给人声画过
-    /// 这些音符」就是必然的下一个问题。
-    ///
-    /// 【为什么源窗口不被覆盖】目标片段通常是有音频的（`source_path` 非空），
-    /// `set_midi_take` 只在纯 MIDI take 上补 `source_end_sec`；人声的裁剪窗口
-    /// 由它自己决定，挂一条参考不该让它跳回内容长度。
+    /// Attaches the source clip's MIDI content to the target clip's active take and enables
+    /// the pitch reference. Writes the **target take itself** (audio + MIDI in one take, like
+    /// ARA); no new clip, track or take (I707). Preview is turned off, the take is renamed
+    /// to name its origin, and the target's source window is left alone.
     pub fn attach_midi_pitch_source(
         &mut self,
         target_clip_id: &str,
@@ -63,10 +47,10 @@ impl TimelineState {
             take_id: source_take_id.map(str::to_string),
             options: Some(options),
         };
-        // 校验先行：命令层在 checkpoint 之前会再跑一遍，这里再跑一次是为了让
-        // 「直接调本方法」的调用方也拿到同一条错误。
+        // Validate first: the command layer validates before its checkpoint too; repeating it
+        // gives direct callers the same error.
         self.validate_attach_midi_pitch_source(&request)?;
-        // 1. 读源内容（克隆）。读不到就是 not_a_midi_take —— 校验已经排除。
+        // 1. Clone the source content (validation already ruled out `not_a_midi_take`).
         let source = self
             .clips
             .iter()
@@ -88,12 +72,12 @@ impl TimelineState {
             .clone()
             .ok_or_else(|| "not_a_midi_take".to_string())?;
         let source_name = source.name.clone();
-        // 2. 参考不是用来听的：打开来源、关掉试听。
+        // 2. A reference is not for listening: enable the source, disable preview.
         data.pitch_source = PitchSourceState::enabled_with(options);
         data.preview.enabled = false;
-        // 3. 名字说出它的来历。
+        // 3. The name states its origin.
         data.name = format!("参考 · {source_name}");
-        // 4. 出处：只记身份，不参与压平（压平仍只有 flatten_with 一条路）。
+        // 4. Provenance: identity only; it does not affect flattening (still only `flatten_with`).
         data.pitch_target = PitchSourceTarget::Clip {
             clip_id: source_clip_id.to_string(),
             take_id: source_take_id
@@ -101,7 +85,7 @@ impl TimelineState {
                 .map(str::to_string),
         };
         let note_count = data.notes.len();
-        // 5. 写目标 take 自己。
+        // 5. Write the target take itself.
         let clip = self
             .clips
             .iter_mut()
@@ -113,7 +97,7 @@ impl TimelineState {
             .get_mut(index)
             .ok_or_else(|| "take_not_found".to_string())?;
         take.set_midi_take(data);
-        // 6. 目标 take → 片段投影。
+        // 6. Target take -> clip projection.
         let active = clip.active_take().clone();
         active.apply_to_clip(clip);
         Ok(super::AttachPitchSourceOutcome {
@@ -122,17 +106,11 @@ impl TimelineState {
         })
     }
 
-    /// 把悬空的「取自 MIDI 片段」出处回落成自己的音符，返回回落条数。
-    ///
-    /// 【为什么需要它】出处是一个 id。源片段被删掉、源 take 被删掉、或者源 take
-    /// 不再是 MIDI 内容之后，这个 id 就悬空了：横幅还会写「取自「Bass」」，
-    /// 而音符其实早就是本 take 自己的了。
-    ///
-    /// 【为什么只改出处、不动音符】音符是用户看得见、可撤销的内容；删掉一条源
-    /// 片段不该顺带删掉另一条片段的内容。回落之后人声继续按已经写进来的音符唱。
+    /// Turns dangling "taken from MIDI clip" provenance back into the take's own notes and
+    /// returns how many were repaired. Only the provenance changes, never the notes.
     pub fn project_pitch_references(&mut self) -> usize {
-        // 先把「哪些出处仍然有效」算成 owned 集合，再统一回落 —— 这样只有一次
-        // 可变借用，也不会在遍历时读到半改的状态。
+        // Compute the still-valid provenance set as owned data first: one mutable borrow and
+        // no half-edited state seen while iterating.
         let mut midi_take_ids: std::collections::HashMap<
             String,
             std::collections::HashSet<String>,
@@ -172,7 +150,7 @@ impl TimelineState {
                     continue;
                 }
                 data.pitch_target = PitchSourceTarget::Own;
-                // 出处不进 content_hash（派生规则不是内容），因此不重算哈希。
+                // Provenance is not part of content_hash (a derivation rule is not content).
                 dirty = true;
                 repaired += 1;
             }
@@ -184,29 +162,19 @@ impl TimelineState {
         repaired
     }
 
-    /// 修改某条 Take 的**音高来源**（I20）。独立 App 的唯一写入口；插件侧由
-    /// `EditState.midi_pitch_sources` 持久化后在投影边界调用。
-    ///
-    /// 补丁语义：`enabled` 只翻开关，`options` 只改规则，两者互不牵连。
-    /// 关掉来源时规则**原样保留**（重开不需要重新选一遍），且**内容一个音符都不动**：
-    /// 派生是内容的函数，取消派生不会改写内容（旧实现「切回 MIDI Take 时音符还在」
-    /// 的期待必须继续成立）。
-    ///
-    /// 【为什么不再同时改试听】音高来源与试听是两根正交的轴：用户可以既是来源又
-    /// 要试听，也可以两者都不是。开关只改开关。
-    ///
-    /// 【`keep_indices` 为什么用静音表达"只要这几枚"】静音是已有的、可见的、
-    /// 可撤销的、可编辑的内容属性，而 flatten 本来就跳过静音音符。用一个新的
-    /// "是否参与派生"标志会造出第二个"音符是否有效"的概念，而它与静音的区别
-    /// 用户永远说不清。
+    /// Updates a take's **pitch source** (I20). The only write entry of the standalone app;
+    /// the plugin side calls it at the projection boundary after persisting
+    /// `EditState.midi_pitch_sources`. Patch semantics: `enabled` flips only the switch and
+    /// `options` changes only the rules; disabling keeps the rules and leaves every note
+    /// untouched. `keep_indices` is expressed as muting the other notes.
     pub fn set_midi_pitch_source(
         &mut self,
         clip_id: &str,
         take_id: Option<&str>,
         update: crate::state::PitchSourceUpdate,
     ) -> Result<(), String> {
-        // 校验先行：命令层在 checkpoint 之前会再跑一遍（`validate_midi_pitch_source`），
-        // 这里再跑一次是为了让"直接调本方法"的调用方也拿到同一条错误。
+        // Validate first (the command layer also runs `validate_midi_pitch_source` before its
+        // checkpoint); repeating it gives direct callers the same error.
         self.validate_midi_pitch_source(clip_id, take_id, &update)?;
         let clip = self
             .clips
@@ -230,7 +198,8 @@ impl TimelineState {
             .midi_take
             .as_mut()
             .ok_or_else(|| "not_a_midi_take".to_string())?;
-        // 【CAS 必须在任何写入之前】否则"哈希不符"会在内容已经被改了一半之后才报错。
+        // The CAS check must come before any write, or a hash mismatch is reported after
+        // the content is half edited.
         if let Some(expected) = update
             .expected_content_hash
             .as_deref()
@@ -249,26 +218,25 @@ impl TimelineState {
                 note.muted = !wanted.contains(&index);
             }
         }
-        // 【补丁语义】只改传入的字段。关掉来源不动规则，改规则不动开关 ——
-        // 这正是「关掉再打开会丢掉选过的音符」的修法：开关不是规则。
+        // Patch semantics: only the supplied fields change; the switch is not the rules.
         if let Some(enabled) = update.enabled {
             data.pitch_source.enabled = enabled;
         }
         if let Some(options) = update.options {
             data.pitch_source.options = options;
         }
-        // 静音改了内容（它进 content_hash），因此哈希必须重算。
+        // Muting changes content (it is part of content_hash), so the hash must be recomputed.
         data.refresh_hash();
-        // 旧镜像必须跟着来源走：时间轴的旧读取路径仍靠它画曲线。
+        // The legacy mirror must follow the source: the old timeline read path still draws
+        // curves from it.
         take.sync_legacy_midi_mirror();
         let active = clip.active_take().clone();
         active.apply_to_clip(clip);
         Ok(())
     }
 
-    /// 以**补丁语义**修改 MIDI 试听设置：只改传入字段，其余保留。
-    ///
-    /// 只影响监听，不参与 `pitch_orig`。
+    /// Patches MIDI preview settings (only supplied fields change). Monitoring only; not part
+    /// of `pitch_orig`.
     pub fn set_midi_preview_patch(
         &mut self,
         clip_id: &str,
@@ -303,7 +271,7 @@ impl TimelineState {
         Ok(())
     }
 
-    /// 修改 MIDI 试听开关/音量。只影响监听，不参与 `pitch_orig`。
+    /// Sets MIDI preview switch/volume. Monitoring only; not part of `pitch_orig`.
     pub fn set_midi_preview(
         &mut self,
         clip_id: &str,
@@ -338,15 +306,13 @@ impl TimelineState {
         Ok(())
     }
 
-    /// 翻转单个 Take 的播放方向（正放 ↔ 倒放）。
+    /// Flips one take's playback direction (forward <-> reversed).
     ///
-    /// 与 [`TimelineState::patch_clip_state`] 的方向翻转同口径：按翻转前的
-    /// 消费窗口换算该 Take 的源窗口/Loop 锚点（span 用该 Take 的组合消费
-    /// 速率），使消费内容不变。**不**受“同步编辑所有 Take”影响 —— 这是
-    /// 针对单个 Take 的内容操作。
-    ///
-    /// 返回该 Take 是否为 active take（调用方据此决定是否需要重调度音频
-    /// 分析/共振峰重建 —— inactive take 的翻转不改变当前可听内容）。
+    /// Same convention as the direction flip in [`TimelineState::patch_clip_state`]: the take's
+    /// source window / loop anchor is converted from the pre-flip consumption window (span
+    /// uses the take's combined rate) so the consumed content is unchanged. NOT affected by
+    /// "sync edit all takes". Returns whether the take is active (the caller then reschedules
+    /// analysis / formant rebuild; flipping an inactive take changes nothing audible).
     pub fn set_clip_take_reversed(
         &mut self,
         clip_id: &str,
@@ -362,8 +328,8 @@ impl TimelineState {
         let clip_rate = clip.clip_playback_rate;
         let is_active = clip.active_take_id.as_deref() == Some(take_id);
         if is_active {
-            // active take 以内存投影为消费权威：先把 flat 物化到 Take 条目，
-            // 避免条目滞后的窗口被当作翻转前的消费窗口。
+            // The in-memory projection is authoritative for the active take: materialize
+            // flat into the take entry first so a stale window is not read as pre-flip.
             clip.sync_take_from_flat();
         }
         let take = clip
@@ -376,17 +342,16 @@ impl TimelineState {
             take.reversed = reversed;
         }
         if is_active {
-            // active take 的翻转改变可听内容：物化到内存投影。
+            // Flipping the active take changes audible content: materialize to the projection.
             let take = take.clone();
             take.apply_to_clip(clip);
         }
         Ok(is_active)
     }
 
-    /// 设置 Take 的声道模式（0..=4，对齐 REAPER CHANMODE）。
-    ///
-    /// 返回该 Take 是否为 active take（active 的模式改变可听内容与渲染缓存
-    /// 语义，调用方据此决定是否重调度分析/共振峰重建）。
+    /// Sets a take's channel mode (0..=4, matching REAPER CHANMODE). Returns whether the take
+    /// is active (an active mode change alters audible content and render-cache semantics, so
+    /// the caller reschedules analysis / formant rebuild).
     pub fn set_clip_take_channel_mode(
         &mut self,
         clip_id: &str,
@@ -401,8 +366,8 @@ impl TimelineState {
             .ok_or_else(|| format!("clip not found: {clip_id}"))?;
         let is_active = clip.active_take_id.as_deref() == Some(take_id);
         if is_active {
-            // active take 以内存投影为消费权威：先物化，避免投影中的旧模式
-            // 在下方 apply_to_clip 时把新值覆盖回去。
+            // Materialize first so the projection's stale mode is not written back over the
+            // new value by `apply_to_clip` below.
             clip.sync_take_from_flat();
         }
         let take = clip
@@ -411,9 +376,9 @@ impl TimelineState {
             .find(|t| t.id == take_id)
             .ok_or_else(|| format!("take not found: {take_id}"))?;
         take.channel_mode = mode.raw();
-        // 用户显式设置 ⇒ 盖"用户决定"封印：自动声道扫描从此永不改写这个 Take。
-        // 封印必须记下**用户选的模式**，否则它不可信、会被加载边界当作伪造档案
-        // 清掉（见 `clear_untrusted_channel_seals`）。
+        // An explicit user choice stamps the "user decision" seal: auto channel scan never
+        // rewrites this take. The seal must record the user's mode, or the load boundary
+        // treats it as forged and clears it (see `clear_untrusted_channel_seals`).
         take.channel_decision = Some(crate::channel_decision::ChannelDecisionRecord::user(
             take.channel_mode,
         ));
@@ -424,13 +389,13 @@ impl TimelineState {
         Ok(is_active)
     }
 
-    /// 把选中的多个 Clip 聚合为一个多 Take Clip。
+    /// Packs the selected clips into one multi-take clip.
     ///
-    /// - 结果 Clip 的时间范围为所有源 Clip 的最小起点～最大终点；
-    /// - 每个源 Clip 的全部 Take 都进入结果 Clip，并按源 Clip 在时间轴上的
-    ///   原始位置换算 source 窗口（正放/倒放/Loop 分别处理），使内容在
-    ///   时间轴上保持原对齐；
-    /// - 结果 Clip 放在 `clip_ids` 第一个源 Clip 的轨道上，并删除所有源 Clip。
+    /// - The result spans the earliest start to the latest end of the sources.
+    /// - Every take of every source enters the result, with its source window converted from
+    ///   the source clip's timeline position (forward / reversed / loop handled separately) so
+    ///   content stays aligned.
+    /// - The result lands on the first source's track and all sources are deleted.
     pub fn pack_clips_into_takes(&mut self, clip_ids: &[String]) -> Option<String> {
         let mut sources: Vec<Clip> = Vec::new();
         for id in clip_ids {
@@ -460,18 +425,14 @@ impl TimelineState {
         let mut packed_takes: Vec<ClipTake> = Vec::new();
         for source in &mut sources {
             source.normalize_takes();
-            // 源 Clip 在合并区间内的本地偏移（start 为全部源的最小起点，
-            // 故 delta ≥ 0）。打包后每个 Take 的内容必须仍在自己原本的
-            // 时间位置出声：
-            // - 非 Loop 正放：窗口 [ss,se) 整体前移 δ·rate —— 新起点
-            //   ss−δ·r 使内容在 t=δ 处开始播放（负起点 = 前导静音），
-            //   窗口长度保持源自身的裁剪长度，其余区段渲染静音；
-            // - 非 Loop 倒放：消费锚点是 source_end，整体后移 δ·rate；
-            // - Loop：回绕发生在整个媒体文件上，按锚点在 mod-D 域内
-            //   平移（正放减、倒放加），容器全长由回绕铺满。
-            // 注意：与 split 不同，这里**有意**不继承源 Clip 的 fade/
-            // muted/snap_offset/formant 覆盖 —— 打包产物是全新的多 Take
-            // 容器，这些 Item 级属性以第一个源之外的默认值起步。
+            // Local offset of the source in the merged span (delta >= 0). Each take must still
+            // sound at its original timeline position:
+            // - non-loop forward: shift window [ss,se) by delta*rate (negative start = leading
+            //   silence); window length stays the source's trim length;
+            // - non-loop reversed: the anchor is source_end, shifted the other way;
+            // - loop: wrap happens over the whole media, so shift the anchor mod duration.
+            // Unlike split, fade/muted/snap_offset/formant overrides are intentionally NOT
+            // inherited: the packed container starts with default item-level properties.
             let delta = (source.start_sec - start).max(0.0);
             for take in &source.takes {
                 let source_clip_rate =
@@ -485,8 +446,8 @@ impl TimelineState {
                 } else {
                     1.0
                 };
-                // 原 Clip 级速率并入新 Take；新 Clip 级速率归一为 1，
-                // 因此时间轴消费速率保持不变。
+                // The old clip-level rate folds into the new take; the new clip rate is 1, so
+                // the timeline consumption rate is unchanged.
                 let rate = source_clip_rate * take_rate;
                 let mut packed = take.clone();
                 packed.id = new_id("take");
@@ -516,7 +477,7 @@ impl TimelineState {
                             }
                         }
                         None => {
-                            // 媒体时长未知：退化为不回绕的相位平移（尽力而为）。
+                            // Media duration unknown: non-wrapping shift (best effort).
                             if take.reversed {
                                 packed.source_end_sec = take.source_end_sec + delta * rate;
                             } else {
@@ -537,11 +498,10 @@ impl TimelineState {
                         note.end_sec += delta;
                     }
                 }
-                // 【跨 Clip 聚合必须折算 item 层】旧 take 增益与旧 Clip(item)
-                // 增益在源 Clip 上是相乘关系；新容器只有 take 一层可承载，
-                // 因此把 item 折进 take，并把新 Clip 的 item 层保持 1.0。
-                // 源 Clip 静音时把它的 take 折成 0：内容仍在，切过去是静音，
-                // 而不是“打包后突然出声”。
+                // Fold the item layer into the take: on the source, take and item gain
+                // multiply, but the new container has only the take layer, so the new clip's
+                // item layer stays 1.0. A muted source folds its takes to 0 (silent, not
+                // suddenly audible after packing).
                 let mute_fold = if source.muted { 0.0 } else { 1.0 };
                 packed.gain =
                     crate::gain::clamp_take_gain(packed.gain * source.item_gain() * mute_fold);
@@ -628,13 +588,12 @@ impl TimelineState {
         Some(packed_id)
     }
 
-    /// 把一个多 Take Clip 展开为多个独立 Clip（每个 Take 一个），
-    /// 保留原 Clip 的几何位置、长度与容器级属性。返回新 Clip id 列表。
+    /// Explodes a multi-take clip into one clip per take, keeping the original geometry and
+    /// container-level properties; returns the new clip ids.
     ///
-    /// 放置采用"向下展开"：第 idx 个 Take 放到源轨道可视顺序下方第 idx 行的
-    /// 轨道上（idx=0 即源轨道本身）；下方没有现成轨道时，克隆源轨道的设置
-    /// （父轨道 / 算法 / 音量 / 颜色等）在可视顺序底部新建轨道，保证每个
-    /// Take 独占一行，而不是全部挤在源轨道上。
+    /// Placement expands downward: take `idx` goes to the track `idx` rows below the source in
+    /// visual order (idx 0 is the source track). Missing tracks are created at the bottom by
+    /// cloning the source track's settings, so each take gets its own row.
     pub fn explode_clip_takes(&mut self, clip_id: &str) -> Vec<String> {
         let Some(mut source) = self.clips.iter().find(|c| c.id == clip_id).cloned() else {
             return Vec::new();
@@ -654,8 +613,8 @@ impl TimelineState {
 
         let mut created = Vec::new();
         for (idx, take) in source.takes.iter().enumerate() {
-            // 目标行 = 源轨道下方第 idx 行；没有现成轨道则新建（克隆源轨道
-            // 设置，追加到可视顺序末尾）并重算可视行表。
+            // Target row = `idx` rows below the source; create tracks as needed and
+            // recompute the visual row list.
             let target_row = source_row + idx;
             while visual_ids.len() <= target_row {
                 let Some(template) = source_track.as_ref() else {
@@ -675,7 +634,7 @@ impl TimelineState {
                 };
                 self.next_track_order += 1;
                 self.tracks.push(track);
-                // 维持"Vec 顺序 == 显示顺序"不变式（visual_track_ids 按 Vec 序）。
+                // Keep "Vec order == display order" (visual_track_ids uses Vec order).
                 self.normalize_track_vec();
                 visual_ids = self.visual_track_ids();
             }

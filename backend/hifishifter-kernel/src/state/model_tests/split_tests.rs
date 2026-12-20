@@ -4,9 +4,8 @@ use crate::models::PitchRange;
 
 #[test]
 fn pitch_reference_content_duration_uses_note_extent() {
-    // 纯音高参考块（无源媒体）的内容时长 = 音符内容最大结束时间，
-    // 使其 Loop 周期与普通媒体 Clip 完全一致（回绕整个内容，
-    // 而非窗口跨度 [source_start, source_end]）。
+    // A pure pitch-reference block's content duration = max note end, so its loop period equals
+    // an ordinary media clip's (wraps the whole content, not the window span).
     let json = serde_json::json!({
         "id": "pref-1",
         "track_id": "track_main",
@@ -43,10 +42,10 @@ fn pitch_reference_content_duration_uses_note_extent() {
     assert_eq!(clip_loop_cycle_span_sec(&clip), Some(4.25));
 }
 
-// ── 音高参考块（Pitch Reference）的分割：不变式 PN ──────────────
+// Splitting pitch-reference blocks: invariant PN.
 
-/// 造一个纯音高参考块（无源媒体），音符铺满 `[0, length_sec]`。
-/// 返回 `(timeline, clip_id, 原始音符)`。
+/// Builds a pure pitch-reference block (no source media) with notes filling `[0, length_sec]`.
+/// Returns `(timeline, clip_id, original notes)`.
 fn make_pitch_reference_clip(length_sec: f64) -> (TimelineState, String, Vec<MidiNoteEvent>) {
     let mut tl = TimelineState::default();
     let tid = tl.add_track(Some("T1".into()), None, None);
@@ -57,7 +56,6 @@ fn make_pitch_reference_clip(length_sec: f64) -> (TimelineState, String, Vec<Mid
         Some(length_sec),
         None,
     );
-    // 四个逐秒音符：60 / 61 / 62 / 63 —— 分割后能一眼看出左右两段各显示哪一半。
     let notes: Vec<MidiNoteEvent> = (0..4)
         .map(|i| MidiNoteEvent {
             start_sec: i as f64,
@@ -77,7 +75,7 @@ fn make_pitch_reference_clip(length_sec: f64) -> (TimelineState, String, Vec<Mid
         min: 0.0,
         max: 127.0,
     });
-    // 不变式 PN 的基准形态：窗口 == 音符内容域。
+    // Baseline shape of invariant PN: window == note content domain.
     clip.source_start_sec = 0.0;
     clip.source_end_sec = length_sec;
     clip.playback_rate = 1.0;
@@ -87,12 +85,10 @@ fn make_pitch_reference_clip(length_sec: f64) -> (TimelineState, String, Vec<Mid
     (tl, id, notes)
 }
 
-/// 分割音高参考块后，**两段都保留完整音符**，只有窗口按常规 Clip 的规则派生。
-///
-/// 回归背景：旧实现在 `split_clip_take_window` 里把右段音符平移 `-left_len`
-/// 并裁剪/丢弃越界音符，与同一函数按**源域**派生的窗口坐标系不一致 ——
-/// 右段的音符整体落在自己的窗口之外，音高线直接消失；Loop 下还会让内容
-/// 时长 D 漂移，永久改变回绕周期。
+/// After splitting a pitch-reference block **both parts keep the full notes**; only the windows
+/// derive by the ordinary clip rules. Regression: the old `split_clip_take_window` shifted the
+/// right part's notes by `-left_len` and clipped them, leaving them outside their own
+/// source-domain window (the pitch line vanished; under loop D drifted).
 #[test]
 fn split_pitch_reference_keeps_full_notes_in_both_halves() {
     let (mut tl, clip_id, original) = make_pitch_reference_clip(4.0);
@@ -111,11 +107,9 @@ fn split_pitch_reference_keeps_full_notes_in_both_halves() {
         .find(|c| c.id == right_id)
         .expect("right half");
 
-    // 音符一个字节都没动（这是"完全不影响音高线数据"的字面含义）。
     assert_eq!(left.midi_note_data.as_deref(), Some(original.as_slice()));
     assert_eq!(right.midi_note_data.as_deref(), Some(original.as_slice()));
 
-    // 窗口/几何按常规 Clip 的规则派生。
     assert!((left.length_sec - 2.0).abs() < 1e-9);
     assert!((left.source_start_sec - 0.0).abs() < 1e-9);
     assert!((left.source_end_sec - 2.0).abs() < 1e-9);
@@ -125,10 +119,9 @@ fn split_pitch_reference_keeps_full_notes_in_both_halves() {
     assert!((right.source_end_sec - 4.0).abs() < 1e-9);
 }
 
-/// 右段显示的必须是音高线的**后半段**（而不是空白、也不是整条线）。
-///
-/// 用生产路径 `build_fallback_pitch_from_midi`（引擎 / assemble / export
-/// 共用的音符 → 可见曲线映射）来判定，避免在测试里复刻一份渲染数学。
+/// The right part must show the **second half** of the pitch line (not blank, not the whole
+/// line), judged through the production path `build_fallback_pitch_from_midi` (shared by engine /
+/// assemble / export) to avoid duplicating render math.
 #[test]
 fn split_pitch_reference_right_half_shows_second_half_of_curve() {
     let (mut tl, clip_id, _) = make_pitch_reference_clip(4.0);
@@ -148,7 +141,7 @@ fn split_pitch_reference_right_half_shows_second_half_of_curve() {
         loop_cycle,
     );
 
-    // 右段窗口 [2,4] → 只应出现 62 / 63；左半段的 60 / 61 一律不得出现。
+    // Right window [2,4]: only 62 / 63 may appear; 60 / 61 of the left half must not.
     assert!(
         curve.iter().all(|&v| v == 0.0 || v >= 62.0),
         "left-half pitches leaked into the right half: {:?}",
@@ -156,11 +149,11 @@ fn split_pitch_reference_right_half_shows_second_half_of_curve() {
     );
     assert_eq!(curve.first().copied(), Some(62.0));
     assert_eq!(curve.get(200).copied(), Some(63.0));
-    // 4s 的音高线在右段里应当铺满 2s，而不是只剩零头。
+    // The 4 s pitch line must fill 2 s in the right part, not just a remnant.
     assert!(curve.iter().filter(|&&v| v > 0.0).count() >= 380);
 }
 
-/// Loop 下分割不得改变内容时长 D（= 音符最大结束时间），否则回绕周期漂移。
+/// Under loop a split must not change the content duration D (max note end), or the period drifts.
 #[test]
 fn split_pitch_reference_loop_keeps_content_duration() {
     let (mut tl, clip_id, _) = make_pitch_reference_clip(4.0);
@@ -174,29 +167,25 @@ fn split_pitch_reference_loop_keeps_content_duration() {
     let left = tl.clips.iter().find(|c| c.id == clip_id).unwrap();
     let right = tl.clips.iter().find(|c| c.id == right_id).unwrap();
 
-    // 两段的内容时长仍是完整音符跨度 —— 裁剪音符会让它掉到 2.0。
+    // Both parts keep the full note span as content duration (clipping would drop it to 2.0).
     assert_eq!(clip_source_media_duration_sec(left), Some(4.0));
     assert_eq!(clip_source_media_duration_sec(right), Some(4.0));
-    // Loop 左段保留原锚点；右段锚点按左段消费量对 D 回绕。
+    // Loop: the left keeps the anchor; the right anchor wraps by the left's consumption over D.
     assert!((left.source_start_sec - 0.0).abs() < 1e-9);
     assert!((right.source_start_sec - 2.0).abs() < 1e-9);
 }
 
 // ── can_split_at ─────────────────────────────────────────────
-/// **不变量：`can_split_at` 与 `split_clip` 的判据逐点一致。**
-///
-/// 命令层靠 `can_split_at` 决定「要不要打撤销点」（空操作分割不得在历史里
-/// 留下一步），前端靠它决定「在此处分割」是否可点。三者只要有一处漂移，
-/// 就会重现用户报的两种症状之一：按了没反应，或撤销栈里塞满空步。
-///
-/// 这里用**同一批采样点**分别跑两个函数，断言二者同真同假 —— 比各自写死
-/// 期望值更能防住将来的常数改动（比如把 1e-6 改成 1e-3）。
+/// **Invariant: `can_split_at` and `split_clip` agree point by point.** The command layer uses
+/// `can_split_at` to decide whether to checkpoint (a no-op split must leave no undo step) and
+/// the frontend to enable "split here"; drift reproduces either "nothing happens" or an undo
+/// stack full of empty steps. Both functions run over the **same sample points** and must agree,
+/// which guards future constant changes (e.g. 1e-6 -> 1e-3) better than hard-coded expectations.
 #[test]
 fn can_split_at_matches_split_clip_edge_convention() {
     let mut tl = TimelineState::default();
     let tid = tl.add_track(Some("T1".into()), None, None);
     let clip = tl.add_clip(Some(tid), Some("A".into()), Some(1.0), Some(2.0), None);
-    // 片段覆盖 [1.0, 3.0]。
     let samples = [
         -1.0,
         0.0,
@@ -224,11 +213,11 @@ fn can_split_at_matches_split_clip_edge_convention() {
             "can_split_at 与 split_clip 在 t={t} 处不一致"
         );
     }
-    // 不存在的 clip 一律不可分割（命令层据此直接返回，不打点）。
+    // A nonexistent clip can never be split (the command layer returns without a checkpoint).
     assert!(!tl.can_split_at("no-such-clip", 1.5));
 }
 
-/// 空操作分割必须**零副作用**：不能新建 clip、不能改几何、不能动工程长度。
+/// A no-op split must have **zero side effects** (no new clip, no geometry or length change).
 #[test]
 fn split_at_edge_is_noop() {
     let mut tl = TimelineState::default();
@@ -445,8 +434,8 @@ fn split_clips_at_mixed_groups() {
 
     assert_ne!(group_a, group_b);
 
-    // Split one clip from each group（切割点必须落在对应 clip 范围内，
-    // 否则 split 是无操作、不会产生右组 —— 见 split_clips_at 的 clamp 规则）
+    // Split one clip from each group (the cut must lie inside its clip, else the split is a
+    // no-op and creates no right group; see the clamp rule of split_clips_at).
     tl.split_clips_at(std::slice::from_ref(&a1), 1.0);
     tl.split_clips_at(std::slice::from_ref(&b1), 6.0);
 
@@ -472,7 +461,7 @@ fn split_clip_with_transition_fade_only_sets_boundary_fades() {
     let clip_id = tl.add_clip(Some(track_id), Some("A".into()), Some(0.0), Some(2.0), None);
     {
         let clip = tl.clips.iter_mut().find(|c| c.id == clip_id).unwrap();
-        // 本用例验证**非 Loop** 的分割窗口推进语义（新建 Clip 默认 Loop 开启）。
+        // This case verifies **non-loop** split-window semantics (new clips default to loop on).
         clip.loop_enabled = false;
         clip.source_start_sec = 1.0;
         clip.source_end_sec = 5.0;
@@ -501,7 +490,7 @@ fn split_clip_with_transition_fade_only_sets_boundary_fades() {
     assert!((right.length_sec - 1.5).abs() < 1e-9);
     assert!((right.fade_in_sec - 0.1).abs() < 1e-9);
     assert!((right.source_start_sec - 2.0).abs() < 1e-9);
-    // 新版预设（lateSlight = 形状 2）：淡出侧默认曲率 -1、淡入侧 +1。
+    // New preset (lateSlight = shape 2): fade-out default curvature -1, fade-in +1.
     assert_eq!(left.fade_out_shape, 2.0);
     assert_eq!(left.fade_out_dir, -1.0);
     assert_eq!(right.fade_in_shape, 2.0);
@@ -510,14 +499,13 @@ fn split_clip_with_transition_fade_only_sets_boundary_fades() {
 
 #[test]
 fn split_transition_keep_preserves_original_fade_curves() {
-    // "keep"（curve=None）= 分割后保留原 Clip 的淡化曲线类型，不再修改：
-    // 只写淡化时长，不碰 shape/dir。
+    // "keep" (curve=None) leaves the original curve type alone: only durations are written.
     let mut tl = TimelineState::default();
     let track_id = tl.add_track(Some("Track".to_string()), None, None);
     let clip_id = tl.add_clip(Some(track_id), Some("A".into()), Some(0.0), Some(2.0), None);
     {
         let clip = tl.clips.iter_mut().find(|c| c.id == clip_id).unwrap();
-        clip.fade_out_shape = 3.5; // 小数变体（基础族 3）
+        clip.fade_out_shape = 3.5; // fractional variant (base family 3)
         clip.fade_out_dir = 0.6;
         clip.fade_in_shape = 5.1;
         clip.fade_in_dir = -0.4;
@@ -529,7 +517,7 @@ fn split_transition_keep_preserves_original_fade_curves() {
         duration_unit: SplitTransitionDurationUnit::Seconds,
         duration_sec: 0.1,
         duration_percent: 1.0,
-        curve: None, // "keep" → 调用层映射为 None
+        curve: None, // "keep" is mapped to None by the caller
         overlap_fades: false,
     };
     let right_id = tl
@@ -538,18 +526,17 @@ fn split_transition_keep_preserves_original_fade_curves() {
 
     let left = tl.clips.iter().find(|c| c.id == clip_id).unwrap();
     let right = tl.clips.iter().find(|c| c.id == right_id).unwrap();
-    // 时长照常写入……
     assert!((left.fade_out_sec - 0.1).abs() < 1e-9);
     assert!((right.fade_in_sec - 0.1).abs() < 1e-9);
-    // ……但曲线类型（形状/曲率）原样保留，包括小数变体。
+    // but the curve type (shape / curvature) is kept as is, including the fractional variant.
     assert_eq!(left.fade_out_shape, 3.5);
     assert_eq!(left.fade_out_dir, 0.6);
     assert_eq!(right.fade_in_shape, 5.1);
     assert_eq!(right.fade_in_dir, -0.4);
 }
 
-/// 活跃 Take 为 MIDI 时，分割过渡（淡化 / 延伸重叠）必须被忽略：
-/// 分割照常发生，但不得在 MIDI 块上写 fade / auto fade / 延长几何。
+/// With a MIDI active take the split transition (fade / extend-overlap) must be ignored: the
+/// split still happens but writes no fade / auto fade / extension geometry on the MIDI block.
 #[test]
 fn split_transition_is_ignored_for_midi_active_take() {
     let note = MidiNoteEvent {
@@ -582,7 +569,6 @@ fn split_transition_is_ignored_for_midi_active_take() {
         clip_id
     };
 
-    // ① 淡化模式：不写 fade。
     let mut tl = TimelineState::default();
     let clip_id = make_clip(&mut tl);
     let fade_options = SplitTransitionOptions {
@@ -606,7 +592,6 @@ fn split_transition_is_ignored_for_midi_active_take() {
         assert!((right.fade_in_sec - 0.0).abs() < 1e-9);
     }
 
-    // ② 延伸重叠模式：分割几何保持原样，不产生重叠/auto fade。
     let mut tl2 = TimelineState::default();
     let clip_id2 = make_clip(&mut tl2);
     let overlap_options = SplitTransitionOptions {
@@ -639,7 +624,7 @@ fn split_clip_with_transition_extend_overlap_preserves_source_position() {
     let clip_id = tl.add_clip(Some(track_id), Some("A".into()), Some(0.0), Some(2.0), None);
     {
         let clip = tl.clips.iter_mut().find(|c| c.id == clip_id).unwrap();
-        // 非 Loop 语义用例（新建 Clip 默认 Loop 开启）。
+        // Non-loop semantics case (new clips default to loop on).
         clip.loop_enabled = false;
         clip.source_start_sec = 1.0;
         clip.source_end_sec = 5.0;
@@ -691,7 +676,7 @@ fn split_clip_loop_keeps_window_and_wraps_right_piece() {
     );
     {
         let clip = tl.clips.iter_mut().find(|c| c.id == clip_id).unwrap();
-        // 媒体总长 10s；Clip 锚点从 1s 进入，窗口 [1,3]。
+        // Media total 10 s; the clip anchor enters at 1 s, window [1,3].
         clip.source_start_sec = 1.0;
         clip.source_end_sec = 3.0;
         clip.duration_sec = Some(10.0);
@@ -715,14 +700,13 @@ fn split_clip_loop_keeps_window_and_wraps_right_piece() {
     let left = tl.clips.iter().find(|c| c.id == clip_id).unwrap();
     let right = tl.clips.iter().find(|c| c.id == right_id).unwrap();
 
-    // 左段：保持锚点与窗口不变，仅缩短长度。
     assert!((left.length_sec - 2.5).abs() < 1e-9);
     assert!((left.source_start_sec - 1.0).abs() < 1e-9);
     assert!((left.source_end_sec - 3.0).abs() < 1e-9);
     assert!(left.loop_enabled);
 
-    // 右段：切割点在整个媒体上的环绕位置 = floor_mod(1 + 2.5, 10) = 3.5
-    // （Loop 模式下音频只依赖锚点与媒体时长，另一端字段保持原值）。
+    // Right part: the cut's wrapped position over the whole media = floor_mod(1 + 2.5, 10) = 3.5
+    // (under loop audio depends only on anchor and media duration; the other end is unchanged).
     assert!((right.start_sec - 2.5).abs() < 1e-9);
     assert!((right.length_sec - 3.5).abs() < 1e-9);
     assert!(right.loop_enabled);
@@ -737,8 +721,8 @@ fn split_transition_extend_overlap_allows_loop_growth_beyond_media() {
     let clip_id = tl.add_clip(Some(track_id), Some("A".into()), Some(0.0), Some(2.0), None);
     {
         let clip = tl.clips.iter_mut().find(|c| c.id == clip_id).unwrap();
-        // 媒体只有 2 秒（duration 未设置时 source_file_duration_sec 回退
-        // 到 source_end），窗口即整个媒体；Loop 下延伸不再受其限制。
+        // The media is only 2 s (source_file_duration_sec falls back to source_end when duration
+        // is unset), so the window is the whole media; under loop extension is not limited by it.
         clip.source_start_sec = 0.0;
         clip.source_end_sec = 2.0;
         clip.duration_sec = Some(2.0);
@@ -760,14 +744,13 @@ fn split_transition_extend_overlap_allows_loop_growth_beyond_media() {
 
     let left = tl.clips.iter().find(|c| c.id == clip_id).unwrap();
     let right = tl.clips.iter().find(|c| c.id == right_id).unwrap();
-    // 左段向右延伸 0.5s：源窗口保持不变（循环回绕填充）。
     assert!((left.length_sec - 1.5).abs() < 1e-9);
     assert!((left.source_start_sec - 0.0).abs() < 1e-9);
     assert!((left.source_end_sec - 2.0).abs() < 1e-9);
-    // 右段向左延伸 0.5s：锚点沿消费方向**等价回退并环绕**
-    // （floor_mod(1.0 − 0.5, 2) = 0.5），保持原有内容的绝对时间线位置
-    // —— 与非 Loop 分支"扩展窗口保内容位置"的语义一致；否则重叠区内
-    // 左尾与右头会播放错相的内容。另一端字段在 Loop 下不参与渲染。
+    // Right part extends left by 0.5 s: the anchor **moves back along the consumption direction
+    // and wraps** (floor_mod(1.0 - 0.5, 2) = 0.5), keeping content at its absolute timeline
+    // position (like the non-loop "extend window, keep content position"); otherwise the overlap
+    // would play out-of-phase content. The other end plays no part in render under loop.
     assert!((right.start_sec - 0.5).abs() < 1e-9);
     assert!((right.length_sec - 1.5).abs() < 1e-9);
     assert!((right.source_start_sec - 0.5).abs() < 1e-9);
@@ -795,7 +778,6 @@ fn split_clip_with_transition_percent_uses_combined_clip_length() {
 
     let left = tl.clips.iter().find(|c| c.id == clip_id).unwrap();
     let right = tl.clips.iter().find(|c| c.id == right_id).unwrap();
-    // 前 0.5s + 后 1.5s = 2.0s，1% = 0.02s
     assert!((left.fade_out_sec - 0.02).abs() < 1e-9);
     assert!((right.fade_in_sec - 0.02).abs() < 1e-9);
     assert!((left.length_sec - 0.5).abs() < 1e-9);
@@ -838,7 +820,7 @@ fn split_clip_with_transition_overlap_handles_reversed_clips() {
     let clip_id = tl.add_clip(Some(track_id), Some("A".into()), Some(0.0), Some(2.0), None);
     {
         let clip = tl.clips.iter_mut().find(|c| c.id == clip_id).unwrap();
-        // 非 Loop 语义用例（新建 Clip 默认 Loop 开启）。
+        // Non-loop semantics case (new clips default to loop on).
         clip.loop_enabled = false;
         clip.source_start_sec = 3.0;
         clip.source_end_sec = 7.0;
@@ -910,8 +892,8 @@ fn split_clip_with_transition_overlap_grows_into_silence_beyond_material() {
     let clip_id = tl.add_clip(Some(track_id), Some("A".into()), Some(0.0), Some(1.0), None);
     {
         let clip = tl.clips.iter_mut().find(|c| c.id == clip_id).unwrap();
-        // 非 Loop：向左/向右延伸均无界 —— 左段尾部越过素材末尾(3.0)的
-        // 部分渲染为静音；不再按素材可用量钳制。
+        // Non-loop: extension is unbounded both ways; the left tail beyond the material end (3.0)
+        // renders as silence and is no longer clamped to available material.
         clip.loop_enabled = false;
         clip.source_start_sec = 2.0;
         clip.source_end_sec = 3.0;
@@ -937,12 +919,12 @@ fn split_clip_with_transition_overlap_grows_into_silence_beyond_material() {
     assert!((left.length_sec - 1.05).abs() < 1e-9);
     assert!((left.source_end_sec - 3.05).abs() < 1e-9);
     assert!((right.start_sec - 0.85).abs() < 1e-9);
-    // 右段内容长度 0.05 + 头部延伸 0.1 = 0.15（尾部保持在原 clip 末端 1.0，
-    // 延伸只向外侧扩展）。
+    // Right content length 0.05 + head extension 0.1 = 0.15 (the tail stays at the original clip
+    // end 1.0; extension only grows outward).
     assert!((right.length_sec - 0.15).abs() < 1e-9);
     assert!((right.source_start_sec - 2.85).abs() < 1e-9);
-    // 重叠 = 左尾增长 + 右头增长 = 0.2；写入时按各自长度钳制
-    //（右段长 0.15 < 重叠 0.2）。
+    // Overlap = left tail growth + right head growth = 0.2; clamped to each length on write
+    // (right length 0.15 < overlap 0.2).
     assert!((left.auto_fade_out_sec - 0.2).abs() < 1e-9);
     assert!((right.auto_fade_in_sec - 0.15).abs() < 1e-9);
 }
@@ -954,7 +936,7 @@ fn split_clip_clears_auto_fades_on_cut_edges() {
     let clip_id = tl.add_clip(Some(track_id), Some("B".into()), Some(0.0), Some(3.0), None);
     {
         let clip = tl.clips.iter_mut().find(|c| c.id == clip_id).unwrap();
-        // B 与左侧邻居的自动交叉淡化在 fadeIn，与右侧邻居的自动交叉淡化在 fadeOut。
+        // B's auto crossfade with the left neighbour is on fadeIn, with the right one on fadeOut.
         clip.fade_in_sec = 0.1;
         clip.fade_out_sec = 0.2;
         clip.auto_fade_in_sec = 0.4;
@@ -968,13 +950,12 @@ fn split_clip_clears_auto_fades_on_cut_edges() {
     let left = tl.clips.iter().find(|c| c.id == clip_id).unwrap();
     let right = tl.clips.iter().find(|c| c.id == right_id).unwrap();
 
-    // 切割产生的新边缘（左 clip 右缘、右 clip 左缘）不继承任何淡化（手动/自动）。
+    // New cut edges (left clip right, right clip left) inherit no fades (manual or auto).
     assert!((left.fade_out_sec - 0.0).abs() < 1e-9);
     assert!((left.auto_fade_out_sec - 0.0).abs() < 1e-9);
     assert!((right.fade_in_sec - 0.0).abs() < 1e-9);
     assert!((right.auto_fade_in_sec - 0.0).abs() < 1e-9);
 
-    // 外缘仍然保留对应侧淡化，并按新长度钳制。
     assert!((left.fade_in_sec - 0.1).abs() < 1e-9);
     assert!((left.auto_fade_in_sec - 0.4).abs() < 1e-9);
     assert!((right.fade_out_sec - 0.2).abs() < 1e-9);

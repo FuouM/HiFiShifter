@@ -1,29 +1,18 @@
-//! 演唱音节边界估计（纯 Rust，无模型依赖）。
+//! Singing syllable boundary estimation (pure Rust, no model dependency).
 //!
-//! ## 为什么不做“歌词音节识别”
+//! Estimates syllable boundaries inside voiced segments from per-frame level and pitch;
+//! output intervals are source-domain seconds, contiguous and non-overlapping.
 //!
-//! 没有歌词或音素强制对齐时，无法从音频唯一确定“第几个字”。本模块只估计
-//! **发声段内部的音节边界**：以现有逐帧电平做 VAD，用音高稳定度与能量/谱通量
-//! 变化挑出候选起点，再用最短/最长段约束收敛。
-//!
-//! ## 输入
-//!
-//! `level` 与 `pitch` 同帧率（项目现有分析缓存为 5 ms/帧），覆盖源媒体。
-//! `level` 为线性幅值；`pitch` 为 MIDI 音高，0 表示无声帧。两者都可以缺项：
-//! 只有电平时退化为 VAD + 能量变化，只有音高时仍可使用音高跳变。
-//!
-//! ## 输出边界
-//!
-//! 返回的区间是**源域秒**，首尾相接、不重叠，供 Take 持久化；显示时再按
-//! 裁切 / 速率 / 倒放 / Loop 投影到时间轴。
+//! Design notes: docs/backend/hifishifter-kernel/pitch_analysis/syllable.md
 
 use serde::{Deserialize, Serialize};
 
-/// 算法标识：改算法时必须同时升版本，旧缓存与合并引用才能正确失效。
+/// Algorithm id: bump the version together with any algorithm change so old caches and merge
+/// references invalidate correctly.
 pub const SYLLABLE_ALGORITHM: &str = "level_vad+pitch_stability+spectral_onset";
 pub const SYLLABLE_ALGORITHM_VERSION: u32 = 2;
 
-/// 源域音节区间（秒）。
+/// Source-domain syllable interval (seconds).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SyllableSpan {
@@ -62,13 +51,14 @@ pub fn normalize_source_spans(mut spans: Vec<SyllableSpan>) -> Vec<SyllableSpan>
     spans
 }
 
-/// Take 上持久化的音节分析结果。
+/// Syllable analysis result persisted on a Take.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TakeSyllableAnalysis {
     pub algorithm: String,
     pub algorithm_version: u32,
-    /// 分析所依据的源媒体签名；文件内容或分析帧率变化时整体失效。
+    /// Signature of the source media analyzed; invalidates as a whole when the file content or
+    /// analysis frame rate changes.
     /// Only the source identity; window validity is expressed separately.
     pub source_digest: String,
     pub source_spans_sec: Vec<SyllableSpan>,
@@ -81,24 +71,25 @@ pub struct TakeSyllableAnalysis {
 /// contains the current audible window and it has at least one note event.
 /// This controls whether another inference can be skipped; it never controls
 /// whether still-intersecting cached events are drawn.
-/// 当前音节分析是否已被用户取消（层关闭 / 切换根轨道）。
+/// Whether the user cancelled the current syllable analysis (layer closed / root track
+/// switched).
 ///
-/// 【为什么是进程级】分析跑在慢车道上，取消来自 UI 线程；两端没有共享的会话句柄
-/// 可以传一个 token。这个标志只需要回答"下一次检查时该不该停"，一个原子量就够。
+/// Process-wide: the analysis runs on the slow lane, cancellation comes from the UI thread and
+/// they share no session handle; one atomic answers "should we stop at the next check".
 static SYLLABLE_CANCELLED: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
-/// 请求取消当前/下一次音节分析。
+/// Request cancellation of the current/next syllable analysis.
 pub fn cancel_syllable_analysis() {
     SYLLABLE_CANCELLED.store(true, std::sync::atomic::Ordering::Release);
 }
 
-/// 分析开始时清掉上一次的取消请求。
+/// Clear the previous cancellation request when an analysis starts.
 pub fn resume_syllable_analysis() {
     SYLLABLE_CANCELLED.store(false, std::sync::atomic::Ordering::Release);
 }
 
-/// 当前分析是否应停止。
+/// Whether the current analysis should stop.
 pub fn syllable_analysis_cancelled() -> bool {
     SYLLABLE_CANCELLED.load(std::sync::atomic::Ordering::Acquire)
 }
@@ -145,14 +136,14 @@ impl TakeSyllableAnalysis {
     }
 }
 
-/// 一处候选边界（源域秒）及其证据强度。
+/// A candidate boundary (source seconds) with its evidence strength.
 #[derive(Debug, Clone, Copy)]
 struct BoundaryCandidate {
     sec: f64,
     strength: f64,
 }
 
-/// 分析参数集中在一处，便于产品调参与回归。
+/// Analysis parameters, kept in one place for tuning and regression.
 #[derive(Debug, Clone, Copy)]
 pub struct SyllableConfig {
     pub min_span_sec: f64,
@@ -160,8 +151,9 @@ pub struct SyllableConfig {
     pub silence_floor: f64,
     pub pitch_jump_semitones: f64,
     pub min_probation_sec: f64,
-    /// 长段内“弱边界”的最小间隔。弱边界只在没有明确音节起点时用于拆开
-    /// 持续发声，避免把整句长音压成一个不可编辑的巨块。
+    /// Minimum gap of "weak boundaries" inside a long segment. Weak boundaries only split
+    /// sustained voicing when there is no clear syllable onset, so a long note does not become
+    /// one uneditable block.
     pub weak_boundary_min_gap_sec: f64,
 }
 
@@ -178,10 +170,11 @@ impl Default for SyllableConfig {
     }
 }
 
-/// 估计源域音节区间。
+/// Estimate source-domain syllable intervals.
 ///
-/// `level` / `pitch` 的长度决定帧率；`frame_period_ms` 必须与它们一致。
-/// 电平全静音、数组为空或参数非法时返回空（调用方回退为整个 Clip 一个块）。
+/// The lengths of `level` / `pitch` define the frame rate; `frame_period_ms` must match them.
+/// Returns empty for all-silent level, empty arrays or invalid parameters (the caller falls
+/// back to one block for the whole Clip).
 pub fn estimate_syllable_spans(
     level: &[f32],
     pitch: &[f32],
@@ -193,8 +186,8 @@ pub fn estimate_syllable_spans(
     if frames < 2 {
         return Vec::new();
     }
-    // 两个输入可以缺项（FCPE 缺席时只有 level），但向下取下标时必须有一致长度：
-    // 缺失帧按“静音 / 无音高”补齐，不能按原数组长度切。
+    // Either input may be missing (only level when FCPE is absent), but indexing needs equal
+    // lengths: pad missing frames as "silent / no pitch" instead of slicing by the original length.
     let mut level_owned;
     let level: &[f32] = if level.len() == frames {
         level
@@ -216,8 +209,8 @@ pub fn estimate_syllable_spans(
     let max_frames = ((config.max_span_sec * fps).round() as usize).max(min_frames + 1);
     let probation_frames = ((config.min_probation_sec * fps).round() as usize).max(1);
 
-    // 用较高的 VAD 门限找到“确定有声”的核心，再向两侧扩到较低门限；
-    // 这样弱起音不会被截掉，也不会把底噪当成整段音节。
+    // Find the "surely voiced" core with a high VAD threshold, then extend both sides to a
+    // lower one: weak onsets are not cut off and noise floor does not become a whole syllable.
     let peak = level
         .iter()
         .copied()
@@ -252,7 +245,7 @@ pub fn estimate_syllable_spans(
         }
         let start = i;
         let mut end = i + 1;
-        // 短于 probations 的掉音视为同一次发声内部的波动。
+        // Dropouts shorter than probations count as fluctuation inside one utterance.
         while end < frames {
             if voiced[end] {
                 end += 1;
@@ -338,7 +331,8 @@ fn collect_candidates(
     pitch_jump: f64,
 ) -> Vec<BoundaryCandidate> {
     let mut out = Vec::new();
-    // 能量与谱通量的代理：|Δlevel| 归一化。无 FFT 也比逐帧零散跳变稳定。
+    // Proxy for energy and spectral flux: normalized |delta level|; more stable than raw
+    // frame-by-frame jumps even without an FFT.
     for i in 2..level.len().saturating_sub(2) {
         let prev = level[i - 1] as f64;
         let cur = level[i] as f64;
@@ -370,7 +364,7 @@ fn collect_candidates(
         let strength = energy_strength * 0.45 + pitch_strength * 0.75;
         if strength > 0.035 {
             let absolute_frame = frame_offset + i;
-            // 帧中心，避免边界整体早半帧。
+            // Frame center, so boundaries are not half a frame early overall.
             out.push(BoundaryCandidate {
                 sec: (absolute_frame as f64 + 0.5) * frame_period_ms / 1000.0,
                 strength,
@@ -448,7 +442,8 @@ fn collect_candidates(
     out
 }
 
-/// 在区间内按候选边界切段；候选太密时保留更强的一侧，太稀时按最长段均分。
+/// Cut a region at candidate boundaries; dense candidates keep the stronger one, sparse
+/// regions are split evenly by the longest span.
 fn split_region(
     start_sec: f64,
     end_sec: f64,
@@ -472,7 +467,7 @@ fn split_region(
         }
         if let Some(last) = cuts.last() {
             if candidate.sec - *last < min_span_sec {
-                // 保留更强候选：用强度比较替掉刚放进去的弱候选。
+                // Keep the stronger candidate: replace the weak one just pushed.
                 let prev_index = cuts.len() - 1;
                 let prev_strength = candidates
                     .iter()
@@ -555,8 +550,9 @@ fn merge_touching_spans(spans: Vec<SyllableSpan>) -> Vec<SyllableSpan> {
     let mut out: Vec<SyllableSpan> = Vec::new();
     for span in sorted {
         if let Some(last) = out.last_mut() {
-            // 只合并真正重叠的区间。首尾相接是正常的音节边界：把它们并起来
-            // 会把整句重新压成一个块，也会让 max_span 的拆分白做。
+            // Merge only truly overlapping intervals. Touching ends are normal syllable
+            // boundaries; merging them would collapse the phrase into one block and undo the
+            // max_span split.
             if span.start_sec < last.end_sec - 1e-9 {
                 last.end_sec = last.end_sec.max(span.end_sec);
                 continue;
@@ -567,12 +563,12 @@ fn merge_touching_spans(spans: Vec<SyllableSpan>) -> Vec<SyllableSpan> {
     out
 }
 
-/// 把分析得到的发声段补齐到可见窗口，同时保留真实音节边界。
+/// Fill analyzed voiced segments up to the visible window while keeping real syllable
+/// boundaries.
 ///
-/// 这里只做两件事：裁到窗口、填未覆盖的静音间隙。**绝不合并相邻段**：
-/// 分析器已经把 `max_span_sec` 内的音节切开，若显示层再把首尾相接的段并起来，
-/// 长素材会重新退化成整段一个块。真正重叠的段由调用方或前端最终的
-/// “不得重叠”不变量处理，不在这里做二次归并。
+/// Only clips to the window and fills uncovered silent gaps. Never merges adjacent segments
+/// (long material would degrade to one block); truly overlapping segments are left to the
+/// caller or the final frontend "no overlap" invariant.
 pub fn fill_spans_without_merging(
     spans: &[SyllableSpan],
     window_start: f64,

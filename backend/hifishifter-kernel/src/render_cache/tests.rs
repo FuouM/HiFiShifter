@@ -11,7 +11,7 @@ fn project_id_is_stable_and_case_insensitive() {
     assert_ne!(a, project_id_for_path(Some("d:/projects/other.hshp")));
 }
 
-/// 准入测试用的快照：默认按"出厂值"（时长下限关闭、字节下限 4 KB、不限容量）。
+/// Admission-test snapshot with factory defaults (no duration floor, 4 KB byte floor, no cap).
 fn snapshot() -> RuntimeSettingsSnapshot {
     RuntimeSettingsSnapshot {
         enabled: true,
@@ -28,23 +28,22 @@ fn snapshot() -> RuntimeSettingsSnapshot {
     }
 }
 
-/// 参考工程里最短的片段（0.023 s @ 48k 立体声 f32 ≈ 8.8 KB）必须落盘。
-///
-/// 这条断言是本模块最重要的一条：它的失败意味着"按秒数过滤"回归了 ——
-/// 那正是让一个 465 片段的工程有 175 个片段永远无法落盘的原因。
+/// The shortest clip in the reference project (0.023 s @ 48k stereo f32, about 8.8 KB) must be
+/// persisted. This is the module's most important assertion: failing means "filter by seconds"
+/// regressed, which left 175 of 465 clips in one project unable to ever reach disk.
 #[test]
 fn short_clips_are_persisted_by_default() {
     let rt = snapshot();
-    // 0.023 s @ 48k → 1104 帧 → 8.8 KB，远在 4 KB 之上。
+    // 0.023 s @ 48k -> 1104 frames -> 8.8 KB, well above 4 KB.
     assert_eq!(admit(&rt, 1_104, 48_000, 8_832), Ok(()));
-    // 0.25 s @ 48k → 96 KB。
+    // 0.25 s @ 48k -> 96 KB.
     assert_eq!(admit(&rt, 12_000, 48_000, 96_000), Ok(()));
-    // 1 s @ 48k → 384 KB。
+    // 1 s @ 48k -> 384 KB.
     assert_eq!(admit(&rt, 48_000, 48_000, 384_000), Ok(()));
 }
 
-/// NaN / ±Inf 一律不得进磁盘缓存：NaN 一旦落盘就是永久毒化（重启后照样命中，
-/// 导出跟着坏），这条不变量必须能在不触碰全局计数与真实落盘的情况下被验证。
+/// NaN / ±Inf must never reach the disk cache: once persisted, NaN poisons permanently (hit again
+/// after restart, export breaks). Verified without touching global counters or real disk.
 #[test]
 fn non_finite_payloads_fail_the_finiteness_invariant() {
     assert!(payload_is_finite(&[&[0.0, 0.5, -0.5]]));
@@ -52,20 +51,20 @@ fn non_finite_payloads_fail_the_finiteness_invariant() {
     assert!(!payload_is_finite(&[&[0.0, f32::NAN]]));
     assert!(!payload_is_finite(&[&[0.0, f32::INFINITY]]));
     assert!(!payload_is_finite(&[&[0.0], &[f32::NEG_INFINITY]]));
-    // 空缓冲没有坏样本：不是拒绝理由（空产物由 admit 的 Empty 判据负责）。
+    // An empty buffer has no bad samples: not a reason to reject (admit's Empty check covers it).
     assert!(payload_is_finite(&[&[]]));
 }
 
 #[test]
 fn degenerate_entries_are_rejected_as_too_small() {
     let rt = snapshot();
-    // 4 KB 下限之下：单帧 / 极短产物不占文件。
+    // Below the 4 KB floor: single-frame / tiny outputs take no file.
     assert_eq!(admit(&rt, 1, 48_000, 8), Err(SkipReason::TooSmall));
     assert_eq!(
         admit(&rt, 100, 48_000, 4 * 1024 - 1),
         Err(SkipReason::TooSmall)
     );
-    // 恰好等于下限 → 放行（判据是严格小于）。
+    // Exactly at the floor -> admitted (the criterion is strictly less than).
     assert_eq!(admit(&rt, 100, 48_000, 4 * 1024), Ok(()));
 }
 
@@ -73,13 +72,13 @@ fn degenerate_entries_are_rejected_as_too_small() {
 fn duration_floor_is_opt_in_only() {
     let mut rt = snapshot();
     rt.min_clip_secs = 0.5;
-    // 用户显式设了时长下限时才生效。
+    // Only effective when the user sets a duration floor explicitly.
     assert_eq!(
         admit(&rt, 12_000, 48_000, 96_000),
         Err(SkipReason::TooShort)
     );
     assert_eq!(admit(&rt, 48_000, 48_000, 384_000), Ok(()));
-    // 关掉（默认）即不再拒绝短片段。
+    // Off (default): short clips are no longer rejected.
     rt.min_clip_secs = 0.0;
     assert_eq!(admit(&rt, 12_000, 48_000, 96_000), Ok(()));
 }
@@ -130,8 +129,8 @@ fn admission_counters_diff_and_summarise() {
     assert_eq!(delta.skipped, 177);
     assert_eq!(delta.skipped_by_reason[SkipReason::TooShort.index()], 172);
     assert_eq!(delta.skipped_by_reason[SkipReason::TooSmall.index()], 5);
-    // 分解只列非零项，且顺序稳定。
+    // The breakdown lists non-zero items only, in a stable order.
     assert_eq!(delta.reason_summary(), "tooShort=172 tooSmall=5");
-    // 无跳过时不产出任何噪声。
+    // No skips -> no noise output.
     assert_eq!(AdmissionCounters::default().reason_summary(), "");
 }

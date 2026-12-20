@@ -22,7 +22,7 @@ fn converter_with(points: &[TempoPointData], fallback_bpm: f64) -> TempoTickConv
 #[test]
 fn fallback_converts_at_constant_tempo() {
     let converter = TempoTickConverter::new(&TimelineState::default(), 90.0);
-    // 90 BPM = 1.5 beat/s × 480 ticks/beat = 720 ticks/s。
+    // 90 BPM = 1.5 beat/s × 480 ticks/beat = 720 ticks/s.
     assert_eq!(converter.sec_to_ticks(0.0), 0);
     assert_eq!(converter.sec_to_ticks(1.0), 720);
     assert_eq!(converter.sec_to_ticks(2.5), 1_800);
@@ -38,7 +38,7 @@ fn integrates_each_segment_at_its_own_bpm() {
     ];
     let converter = converter_with(&points, 120.0);
     assert_eq!(converter.sec_to_ticks(0.0), 0);
-    // 变化点边界处仍按前一段的 BPM 计算。
+    // At a change-point boundary the previous segment's BPM still applies.
     assert_eq!(converter.sec_to_ticks(10.0), 9_600);
     assert_eq!(converter.sec_to_ticks(15.0), 12_000);
     assert_eq!(converter.sec_to_ticks(20.0), 14_400);
@@ -118,16 +118,16 @@ fn non_compose_export_reads_midi_clip_fallback() {
         clip_id: Some(clip_id),
     };
 
-    // 即使 Compose 关闭且 track 级曲线为空，也应自动走 clip 级读取。
+    // Even with Compose off and an empty track-level curve, clip-level reading is used.
     let (pitch, fp) = read_pitch_for_export(&timeline, &entry).expect("clip fallback export");
     assert_eq!(fp, EXPORT_FRAME_PERIOD_MS);
     assert!(pitch.iter().any(|value| *value > 0.0));
 }
 
-/// "复制 MIDI 到剪贴板" 与 "导出 .mid" 必须逐字节同源。
+/// "Copy MIDI to clipboard" and "export .mid" must be byte-identical in source.
 ///
-/// 钉三件事：字节能被 midly 解析回来；音符数一致；tempo/拍号/调号在
-/// conductor 轨道里（Format 1），而不是被压进唯一轨道。
+/// Pins three things: the bytes parse back with midly; the note count matches; tempo / time
+/// signature / key signature live in the conductor track (Format 1), not the single track.
 #[test]
 fn build_midi_take_bytes_round_trips_through_midly() {
     let notes = vec![

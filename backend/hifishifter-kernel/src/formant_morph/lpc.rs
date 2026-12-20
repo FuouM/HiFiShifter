@@ -1,65 +1,43 @@
-/*
- * formant_morph/lpc.rs - LPC 分析与极点（共振峰）参数化。
- *
- * 主要内容：
- * - 自相关 + Levinson-Durbin：求一帧信号的 LPC 系数（a[0]=1 的全极点模型）
- *   与残差能量比（供浊音 gate 使用）。
- * - Durand-Kerner 复数求根：把 LPC 多项式分解为极点。
- * - 极点 ↔ (中心频率, 带宽) 互转：共振峰的物理参数化，以及迁移后重建系数。
- * - analyze_frame：加 Hann 窗的单帧完整分析入口。
- *
- * 与其他模块的关系：
- * - 被 formant_morph/mod.rs（DSP 主流程）与 formant_morph/analysis.rs
- *   （IPC 源共振峰统计）共用，保证"UI 显示的位置 == 算法认定的位置"。
- * - 复数类型用 crate 既有依赖 num_complex。
- *
- * 维护说明：
- * - 任何返回 None / 空 vec 的路径都表示"分析失败"，调用方必须走恒等直通，
- *   严禁用兜底常量冒充分析结果（2026-06-30 路线的教训）。
- * - 所有数值路径必须防 NaN/Inf：非有限值一律丢弃而不是传播。
- */
+//! LPC analysis and pole (formant) parameterization.
+//!
+//! Design notes: docs/backend/hifishifter-kernel/formant_morph/lpc.md
 
 use num_complex::Complex32;
 
-/// FIR 阶数（多项式阶数）的求根迭代上限。
+/// Iteration cap of root finding (polynomial order).
 const ROOT_ITERATIONS: usize = 100;
-/// 求根收敛阈值（根位移）。
+/// Root-finding convergence threshold (root displacement).
 const ROOT_EPSILON: f32 = 1.0e-8;
-/// 认为是"实根"的虚部阈值以下（相对半径）。
+/// Imaginary-part threshold (relative to radius) below which a root counts as real.
 const REAL_ROOT_IMAG_EPS: f32 = 1.0e-4;
 
-/// 一个共轭极点对（正虚部侧）的物理参数。
+/// Physical parameters of one conjugate pole pair (positive imaginary side).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Pole {
-    /// 中心频率（Hz）。
     pub freq_hz: f32,
-    /// 3dB 带宽近似（Hz）。
+    /// Approximate 3 dB bandwidth (Hz).
     pub bandwidth_hz: f32,
-    /// 极点半径（0..1）。
     pub radius: f32,
 }
 
-/// 一帧信号分解出的全部极点。
+/// All poles decomposed from one frame of signal.
 #[derive(Debug, Clone, Default)]
 pub struct FramePoles {
-    /// 共轭极点对（正虚部），按频率升序。
+    /// Conjugate pole pairs (positive imaginary side), ascending by frequency.
     pub pairs: Vec<Pole>,
-    /// 实根（|z| < 1）。
     pub real_roots: Vec<f32>,
 }
 
-/// 单帧 LPC 分析结果。
 #[derive(Debug, Clone)]
 pub struct FrameLpc {
-    /// LPC 系数（升幂，a[0] = 1 隐含，即返回 a[1..=order]）。
+    /// LPC coefficients (ascending power, a[0] = 1 implicit, so a[1..=order] is returned).
     pub coeffs: Vec<f32>,
-    /// 残差能量 / 信号能量（0..1]，越小说明全极点模型拟合越好（浊音特征）。
+    /// Residual energy / signal energy (0..1]; smaller means a better all-pole fit (voiced trait).
     pub residual_ratio: f32,
 }
 
-/// 计算帧的自相关（0..=order 阶，有偏估计）。
-///
-/// 返回 `None`：帧能量过低（静音）、含非有限值或阶数超过帧长。
+/// Autocorrelation of a frame (orders 0..=order, biased estimate). Returns `None` for too-low
+/// frame energy (silence), non-finite values or an order above the frame length.
 pub fn autocorrelation(frame: &[f32], order: usize) -> Option<Vec<f32>> {
     if order == 0 || frame.len() <= order {
         return None;
@@ -86,12 +64,10 @@ pub fn autocorrelation(frame: &[f32], order: usize) -> Option<Vec<f32>> {
     Some(ac)
 }
 
-/// Levinson-Durbin 递推求 LPC 系数。
-///
-/// 约定：A(z) = 1 + a1·z⁻¹ + … + ap·z⁻ⁿ，残差 e[n] = x[n] + Σ a_k·x[n-k]。
-///
-/// 参数：`ac` 为 0..=order 阶自相关。
-/// 返回 `None`：能量过低、反射系数越界（|k| ≥ 1，模型不稳定）或出现非有限值。
+/// Levinson-Durbin recursion for the LPC coefficients. Convention: A(z) = 1 + a1*z^-1 + ... +
+/// ap*z^-n, residual e[n] = x[n] + sum a_k*x[n-k]. `ac` is the autocorrelation of orders
+/// 0..=order. Returns `None` for too-low energy, an out-of-range reflection coefficient
+/// (|k| >= 1, unstable model) or a non-finite value.
 pub fn levinson_durbin(ac: &[f32], order: usize) -> Option<FrameLpc> {
     if order == 0 || ac.len() < order + 1 {
         return None;
@@ -99,11 +75,11 @@ pub fn levinson_durbin(ac: &[f32], order: usize) -> Option<FrameLpc> {
     if !ac.iter().all(|c| c.is_finite()) || ac[0] <= 1.0e-12 {
         return None;
     }
-    let mut a = vec![0.0_f32; order + 1]; // a[1..=order]，a[0] 恒为 1（隐含）
+    let mut a = vec![0.0_f32; order + 1]; // a[1..=order]; a[0] is always 1 (implicit)
     let mut error = ac[0];
     for i in 1..=order {
-        // 正规方程 Σ_k a_k·ac[i−k] = −ac[i] ⇒ 反射系数
-        // k_i = −(ac[i] + Σ_j a_j·ac[i−j]) / E_{i−1}
+        // Normal equations sum_k a_k*ac[i-k] = -ac[i] => reflection coefficient
+        // k_i = -(ac[i] + sum_j a_j*ac[i-j]) / E_{i-1}
         let mut acc = ac[i];
         for j in 1..i {
             acc += a[j] * ac[i - j];
@@ -115,7 +91,7 @@ pub fn levinson_durbin(ac: &[f32], order: usize) -> Option<FrameLpc> {
         if !k.is_finite() || k.abs() >= 1.0 {
             return None;
         }
-        // 就地更新需要旧值：a_new[j] = a[j] + k·a[i−j]
+        // In-place update needs the old values: a_new[j] = a[j] + k*a[i-j]
         let prev = a.clone();
         for j in 1..i {
             a[j] = prev[j] + k * prev[i - j];
@@ -129,21 +105,19 @@ pub fn levinson_durbin(ac: &[f32], order: usize) -> Option<FrameLpc> {
     })
 }
 
-/// 由 LPC 系数（a[1..=p]）构造首一多项式的升幂系数（供 poly_roots 使用）。
-///
-/// A(z) = 1 + a1·z⁻¹ + … + ap·z⁻ᵖ 两边乘 zᵖ 得 A'(z) = zᵖ + a1·zᵖ⁻¹ + … + ap，
-/// 其升幂系数为 [ap, …, a1, 1]。
+/// Builds the monic ascending-power coefficients (for poly_roots) from LPC coefficients a[1..=p]:
+/// multiplying A(z) = 1 + a1*z^-1 + ... + ap*z^-p by z^p gives A'(z) = z^p + a1*z^(p-1) + ... + ap,
+/// whose ascending coefficients are [ap, ..., a1, 1].
 pub fn coeffs_to_monic(a: &[f32]) -> Vec<f32> {
     let mut c: Vec<f32> = a.iter().rev().copied().collect();
     c.push(1.0);
     c
 }
 
-/// Durand-Kerner 求首一多项式的全部复根。
-///
-/// 参数：`coeffs` 升幂系数，最高次必须为 1（首一）。
-/// 迭代内部使用 f64：12 阶 LPC 多项式在 f32 下会因根簇碰撞发散出非有限值。
-/// 返回 `None`：多项式退化 / 迭代发散 / 出现非有限根。
+/// Durand-Kerner: finds all complex roots of a monic polynomial. `coeffs` are ascending-power
+/// with the highest coefficient 1. The iteration runs in f64: a 12th-order LPC polynomial in f32
+/// diverges to non-finite values through root-cluster collisions. Returns `None` for a degenerate
+/// polynomial / divergence / a non-finite root.
 pub fn poly_roots(coeffs: &[f32]) -> Option<Vec<Complex32>> {
     if coeffs.len() < 2 {
         return None;
@@ -154,7 +128,7 @@ pub fn poly_roots(coeffs: &[f32]) -> Option<Vec<Complex32>> {
     }
     let c64: Vec<f64> = coeffs.iter().map(|&c| c as f64).collect();
 
-    // 初值：(0.4 + 0.9i)^k，角度分散、模长 ~0.985^k
+    // Initial values: (0.4 + 0.9i)^k, spread angles, modulus ~0.985^k
     let init = num_complex::Complex64::new(0.4, 0.9);
     let mut z: Vec<num_complex::Complex64> = Vec::with_capacity(n);
     let mut cur = num_complex::Complex64::new(1.0, 0.0);
@@ -200,7 +174,7 @@ pub fn poly_roots(coeffs: &[f32]) -> Option<Vec<Complex32>> {
     )
 }
 
-/// 升幂系数的 Horner 求值（f64 内部）：p(z) = c0 + c1·z + … + cn·zⁿ。
+/// Horner evaluation of ascending-power coefficients (f64 inside): p(z) = c0 + c1*z + ... + cn*z^n.
 fn eval_poly_f64(coeffs: &[f64], z: num_complex::Complex64) -> num_complex::Complex64 {
     let mut acc = num_complex::Complex64::new(*coeffs.last().unwrap_or(&0.0), 0.0);
     for &c in coeffs.iter().rev().skip(1) {
@@ -209,12 +183,9 @@ fn eval_poly_f64(coeffs: &[f64], z: num_complex::Complex64) -> num_complex::Comp
     acc
 }
 
-/// 把复根分类为共轭极点对（正虚部）与实根。
-///
-/// 规则：
-/// - 丢弃 |z| >= 1（不稳定极点，出现在病态帧）。
-/// - 虚部绝对值 < 1e-4 的根归入实根。
-/// - pairs 按频率升序。
+/// Classifies complex roots into conjugate pole pairs (positive imaginary side) and real roots.
+/// Roots with |z| >= 1 (unstable poles, from ill-conditioned frames) are dropped; roots with
+/// |imag| < 1e-4 go to the real roots; pairs are ascending by frequency.
 pub fn roots_to_poles(roots: &[Complex32], sr: f32) -> FramePoles {
     if sr <= 0.0 {
         return FramePoles::default();
@@ -230,7 +201,7 @@ pub fn roots_to_poles(roots: &[Complex32], sr: f32) -> FramePoles {
             continue;
         }
         if z.im <= 0.0 {
-            continue; // 只取正虚部侧，共轭对不重复计
+            continue; // positive imaginary side only; a conjugate pair is not counted twice
         }
         let freq = z.arg() * sr / (2.0 * std::f32::consts::PI);
         let bandwidth = -z.norm().ln() * sr / std::f32::consts::PI;
@@ -248,13 +219,11 @@ pub fn roots_to_poles(roots: &[Complex32], sr: f32) -> FramePoles {
     FramePoles { pairs, real_roots }
 }
 
-/// 由（可能已迁移的）极点重建多项式系数。
-///
-/// 返回 z 的升幂首一多项式（常数项在前，最高次系数为 1），其根即极点 ——
-/// 与 poly_roots 的输入约定一致；对其在单位圆 e^{-jw} 求值即得
-/// A(e^{-jw}) 的幅频（差一个 zᵖ 相位因子，幅度不变）。
-///
-/// 规则：半径 clamp 到 0.9995 保证全极点滤波器稳定；带宽下限 1 Hz 防止 r=1。
+/// Rebuilds the polynomial coefficients from (possibly shifted) poles: a monic ascending-power
+/// polynomial in z (constant term first, highest coefficient 1) whose roots are the poles,
+/// matching the input convention of poly_roots; evaluating it on the unit circle e^{-jw} gives
+/// the magnitude of A(e^{-jw}) (off by a z^p phase factor; magnitude unchanged). Rule: radius is
+/// clamped to 0.9995 so the all-pole filter is stable; bandwidth has a 1 Hz floor to avoid r=1.
 pub fn poles_to_coeffs(pairs: &[Pole], real_roots: &[f32], sr: f32) -> Vec<f32> {
     if sr <= 0.0 {
         return vec![1.0];
@@ -264,18 +233,18 @@ pub fn poles_to_coeffs(pairs: &[Pole], real_roots: &[f32], sr: f32) -> Vec<f32> 
         let bandwidth = pair.bandwidth_hz.max(1.0);
         let radius = (-(std::f32::consts::PI * bandwidth) / sr).exp().min(0.9995);
         let theta = 2.0 * std::f32::consts::PI * pair.freq_hz / sr;
-        // 共轭对因子：(z − re^{iθ})(z − re^{−iθ}) = z² − 2r·cosθ·z + r²
+        // Conjugate-pair factor: (z - re^{i*theta})(z - re^{-i*theta})
+        //   = z^2 - 2r*cos(theta)*z + r^2
         poly = poly_mul(&poly, &[radius * radius, -2.0 * radius * theta.cos(), 1.0]);
     }
     for &x in real_roots {
         let x = x.clamp(-0.9995, 0.9995);
-        // 实根因子：(z − x)
+        // Real-root factor: (z - x)
         poly = poly_mul(&poly, &[-x, 1.0]);
     }
     poly
 }
 
-/// 升幂多项式乘法。
 fn poly_mul(a: &[f32], b: &[f32]) -> Vec<f32> {
     let mut out = vec![0.0_f32; a.len() + b.len() - 1];
     for (i, &x) in a.iter().enumerate() {
@@ -286,16 +255,15 @@ fn poly_mul(a: &[f32], b: &[f32]) -> Vec<f32> {
     out
 }
 
-/// 预加重系数（一阶高通，抵消声源频谱倾斜，改善共振峰极点定位精度）。
+/// Pre-emphasis coefficient (first-order high-pass; cancels source spectral tilt and improves
+/// pole localization accuracy).
 pub const PREEMPHASIS: f32 = 0.97;
 
-/// 单帧完整分析：预加重 → Hann 加窗 → 自相关 → Levinson-Durbin。
-///
-/// 注意：返回的系数建模的是**预加重后**的信号；构造校正滤波器时
-/// 调用方必须给分子分母同时补上 (1 − PREEMPHASIS·z⁻¹) 因子，
-/// 保证 H = |A_orig/A_target| 的零点结构一致。
-///
-/// 返回 `None`：帧能量过低、数据不足或拟合失败。
+/// Full single-frame analysis: pre-emphasis -> Hann window -> autocorrelation -> Levinson-Durbin.
+/// Note the returned coefficients model the **pre-emphasized** signal: when building the
+/// correction filter, the caller must add the factor (1 - PREEMPHASIS*z^-1) to both numerator and
+/// denominator so the zero structure of H = |A_orig/A_target| stays consistent. Returns `None`
+/// for too-low frame energy, insufficient data, or a failed fit.
 pub fn analyze_frame(frame: &[f32], sr: f32, order: usize) -> Option<FrameLpc> {
     let _ = sr;
     if order < 2 || frame.len() < order * 2 {
@@ -318,7 +286,6 @@ pub fn analyze_frame(frame: &[f32], sr: f32, order: usize) -> Option<FrameLpc> {
     levinson_durbin(&ac, order)
 }
 
-/// Hann 窗。
 pub fn hann_window(len: usize) -> Vec<f32> {
     if len <= 1 {
         return vec![1.0; len];
@@ -329,8 +296,8 @@ pub fn hann_window(len: usize) -> Vec<f32> {
         .collect()
 }
 
-// ─────────────────────────────────────────────────────────────────────────
-// 测试
-// ─────────────────────────────────────────────────────────────────────────
+// -------------------------------------------------------------------------
+// Tests
+// -------------------------------------------------------------------------
 #[cfg(test)]
 mod tests;

@@ -1,26 +1,20 @@
-//! VslibProcessor：基于 VocalShifter vslib 的原生全链路处理器。
+//! VslibProcessor: native whole-chain processor based on VocalShifter vslib.
 //!
-//! 仅在 `feature = "vslib"` 下编译（VocalShifter 仅限 Windows）。
+//! Compiled only with `feature = "vslib"` (VocalShifter is Windows-only). It does not consume
+//! volume / pan / dyn: those are mix-stage parameters (see `renderer::common_params`).
 //!
-//! vslib 原生支持：
-//! - 时间拉伸（Timing 控制点，不需要外部 Signalsmith Stretch）
-//! - 共振峰偏移（formant_shift_cents）
-//! - 气声强度（breathiness）
-//! - 合成模式（SYNTHMODE_M / SYNTHMODE_MF / SYNTHMODE_P）
-//!
-//! **不**消费音量（volume）/ 声像（pan）/ 动态（dyn）：这三者是算法无关的
-//! 混音级参数，一律由音频引擎的 mix 阶段应用（见 `renderer::common_params`）。
+//! Design notes: docs/backend/hifishifter-kernel/renderer/vslib_processor.md
 
 use super::traits::{
     ClipProcessContext, ClipProcessor, ParamDescriptor, ParamKind, ProcessorCapabilities,
     RenderContext, Renderer, RendererCapabilities,
 };
 
-// ─── VslibRenderer（Renderer trait stub，仅用于 renderer_id = "vslib"）─────────
+// --- VslibRenderer (Renderer trait stub, only for renderer_id = "vslib") ---
 //
-// `Renderer::render()` 不会在 vslib 路径上被调用（实际合成走 VslibProcessor::process()），
-// 这里只实现 id() 和其他必需方法，确保 get_renderer(VocalShifterVslib).id() 返回 "vslib"，
-// 而不是 "world"（否则缓存 key 会与 world 碰撞，导致 vslib 永远被命中旧 world 缓存）。
+// `Renderer::render()` is never called on the vslib path (synthesis goes through
+// VslibProcessor::process()); the stub makes `get_renderer(VocalShifterVslib).id()` return
+// "vslib" so cache keys do not collide with world.
 
 #[cfg(feature = "vslib")]
 pub struct VslibRenderer;
@@ -44,7 +38,7 @@ impl Renderer for VslibRenderer {
     }
 
     fn render(&self, _ctx: &RenderContext<'_>) -> Result<Vec<f32>, String> {
-        // vslib 通过 VslibProcessor（ClipProcessor）渲染，不走此路径。
+        // vslib renders through VslibProcessor (ClipProcessor), not this path.
         Err("VslibRenderer::render() 不应被直接调用；请使用 get_processor()".to_string())
     }
 
@@ -57,31 +51,22 @@ impl Renderer for VslibRenderer {
     }
 }
 
-// ─── feature-gated 辅助函数 ───────────────────────────────────────────────────
-
-/// 返回 vslib 可用的 ASCII 安全临时目录。
-///
-/// vslib DLL 使用 Windows ANSI API（CP_ACP）打开文件，
-/// 若 %TEMP% 含非 ASCII 字符（如中文用户名），会导致 VSERR_WAVEOPEN=4。
-///
-/// 策略（按优先级）：
-/// 1. %TEMP% 已是纯 ASCII → 直接返回
-/// 2. 通过 `GetShortPathNameW` 获取 8.3 短路径（纯 ASCII）→ 返回短路径
-/// 3. C:\Windows\Temp（可写验证）→ 回退
-/// 4. 原始 %TEMP%（最终回退，vslib 可能报错）
+/// Returns an ASCII-safe temp directory for vslib. The vslib DLL opens files through the ANSI
+/// API, so a non-ASCII %TEMP% (e.g. a localised user name) fails with VSERR_WAVEOPEN=4. Order:
+/// ASCII %TEMP%; the 8.3 short path from `GetShortPathNameW`; the writable Windows system temp
+/// directory; finally the original %TEMP% (vslib may fail).
 #[cfg(feature = "vslib")]
 fn vslib_temp_dir() -> std::path::PathBuf {
     let t = std::env::temp_dir();
     if t.to_string_lossy().bytes().all(|b| b.is_ascii()) {
-        // %TEMP% 是纯 ASCII，优先使用 hifishifter/vslib/ 子目录统一管理
+        // ASCII %TEMP%: prefer the hifishifter/vslib/ subdirectory
         let unified = t.join("hifishifter").join("vslib");
         if std::fs::create_dir_all(&unified).is_ok() {
             return unified;
         }
         return t;
     }
-    // %TEMP% 含非 ASCII 字符（常见于中文 Windows 用户名），
-    // 尝试通过 GetShortPathNameW 获取 8.3 短路径（纯 ASCII）
+    // Non-ASCII %TEMP%: try the 8.3 short path (ASCII) from GetShortPathNameW
     if let Some(short) = get_short_path(&t) {
         if short.to_string_lossy().bytes().all(|b| b.is_ascii()) {
             log::warn!(
@@ -91,7 +76,7 @@ fn vslib_temp_dir() -> std::path::PathBuf {
             return short;
         }
     }
-    // 短路径不可用（NTFS 8.3 名称生成可能被禁用），回退到 C:\Windows\Temp
+    // Short path unavailable (8.3 name generation may be disabled): fall back to the system temp
     let win_temp = std::path::PathBuf::from(r"C:\Windows\Temp");
     if win_temp.is_dir() {
         let probe = win_temp.join(".hs_vslib_probe");
@@ -101,20 +86,17 @@ fn vslib_temp_dir() -> std::path::PathBuf {
             return win_temp;
         }
     }
-    // 最后回退：原始 temp 路径（vslib 可能报 VSERR_WAVEOPEN）
+    // Last resort: the original temp path (vslib may report VSERR_WAVEOPEN)
     log::warn!("[vslib] WARNING: temp dir is non-ASCII and C:\\Windows\\Temp is not writable; vslib will likely fail");
     t
 }
 
-/// 使用 Windows `GetShortPathNameW` API 获取 8.3 短路径。
-///
-/// 短路径仅包含 ASCII 字符，可安全传给使用 ANSI API 的 vslib DLL。
-/// 如果系统禁用了 8.3 名称生成或调用失败，返回 `None`。
+/// Gets the 8.3 short path via `GetShortPathNameW` (ASCII, safe for the ANSI-API vslib DLL);
+/// `None` when 8.3 generation is disabled or the call fails.
 #[cfg(feature = "vslib")]
 fn get_short_path(path: &std::path::Path) -> Option<std::path::PathBuf> {
     use std::os::windows::ffi::{OsStrExt, OsStringExt};
 
-    // 直接声明 Windows API，避免引入 winapi / windows-sys crate
     extern "system" {
         fn GetShortPathNameW(
             lpszLongPath: *const u16,
@@ -123,18 +105,15 @@ fn get_short_path(path: &std::path::Path) -> Option<std::path::PathBuf> {
         ) -> u32;
     }
 
-    // 转换为以 null 结尾的 UTF-16 宽字符串
     let wide: Vec<u16> = path
         .as_os_str()
         .encode_wide()
         .chain(std::iter::once(0))
         .collect();
-    // 第一次调用：获取所需缓冲区长度
     let len = unsafe { GetShortPathNameW(wide.as_ptr(), std::ptr::null_mut(), 0) };
     if len == 0 {
         return None;
     }
-    // 第二次调用：填充短路径
     let mut buf = vec![0u16; len as usize];
     let written = unsafe { GetShortPathNameW(wide.as_ptr(), buf.as_mut_ptr(), len) };
     if written == 0 || written >= len {
@@ -146,7 +125,6 @@ fn get_short_path(path: &std::path::Path) -> Option<std::path::PathBuf> {
     )))
 }
 
-/// 将单声道 f32 PCM 写入临时 WAV 文件（16-bit int），返回文件路径。
 #[cfg(feature = "vslib")]
 fn write_temp_wav_mono(pcm: &[f32], sample_rate: u32) -> Result<std::path::PathBuf, String> {
     use hound::{SampleFormat, WavSpec, WavWriter};
@@ -168,7 +146,6 @@ fn write_temp_wav_mono(pcm: &[f32], sample_rate: u32) -> Result<std::path::PathB
     Ok(path)
 }
 
-/// RAII 辅助：drop 时删除临时文件。
 #[cfg(feature = "vslib")]
 struct TempFileGuard(std::path::PathBuf);
 
@@ -179,15 +156,12 @@ impl Drop for TempFileGuard {
     }
 }
 
-/// 在 `curve` 中按绝对时间插值（curve[i] = i * frame_period_ms/1000 秒）。
-/// 返回 `None` 表示 curve 为空或未提供，调用方应使用默认值。
+/// Interpolates `curve` at an absolute time (curve[i] = i * frame_period_ms/1000 s); `None` means
+/// empty or missing, so the caller uses the default.
 #[cfg(feature = "vslib")]
 fn curve_at_abs_sec(curve: Option<&[f32]>, abs_sec: f64, frame_period_ms: f64) -> Option<f32> {
-    // 越界（超出曲线末点）返回 None：调用方保留 vslib 控制点的默认值，
-    // 而不是钳制到最后一个元素 —— 否则最后一个参数点之后的 formant /
-    // volume / pan / breathiness 会被末值污染（Bug 复现：共振峰偏移点
-    // 之后本应回退 0，却持续被 359.15 污染到 clip 末尾）。语义统一见
-    // `utils::BeyondEnd`（本处即 FallToDefault）。
+    // Out of range (past the last point) returns None so the vslib control point keeps its
+    // default instead of the last value; this is `utils::BeyondEnd::FallToDefault`.
     super::utils::sample_curve_linear_beyond(
         curve.unwrap_or(&[]),
         abs_sec,
@@ -290,13 +264,11 @@ fn apply_head_declick_ramp(samples: &mut [f32], sample_rate: u32) {
     }
 }
 
-// ─── 静态参数描述符 ───────────────────────────────────────────────────────────
-
-/// 仅 vslib 专有的参数；共通混音级参数（volume / pan / dyn）**不在此处**
-/// —— 它们由 `renderer::common_params` 统一提供，并且只由音频引擎的 mix 阶段
-/// 应用（见该模块文件头）。vslib 处理器绝不再写 `VSCPINFOEX2.volume/pan`。
+/// vslib-only parameters; shared mix parameters (volume / pan / dyn) come from
+/// `renderer::common_params` and are applied by the mix stage only. Never write
+/// `VSCPINFOEX2.volume/pan` here.
 static VSLIB_PARAMS: &[ParamDescriptor] = &[
-    // 合成模式（按钮切换）
+    // Synthesis mode (button group)
     ParamDescriptor {
         id: "synth_mode",
         display_name: "合成模式",
@@ -304,13 +276,13 @@ static VSLIB_PARAMS: &[ParamDescriptor] = &[
         kind: ParamKind::StaticEnum {
             options: &[
                 ("单音", 0),            // SYNTHMODE_M
-                ("单音+共振峰补正", 1), // SYNTHMODE_MF（默认）
+                ("单音+共振峰补正", 1), // SYNTHMODE_MF (default)
                 ("和音", 2),            // SYNTHMODE_P
             ],
             default_value: 1, // SYNTHMODE_MF
         },
     },
-    // 共振峰偏移（AutomationCurve）
+    // Formant shift (AutomationCurve)
     ParamDescriptor {
         id: "formant_shift_cents",
         display_name: "共振峰偏移",
@@ -322,7 +294,7 @@ static VSLIB_PARAMS: &[ParamDescriptor] = &[
             max_value: 2400.0,
         },
     },
-    // 气声强度（AutomationCurve）
+    // Breathiness (AutomationCurve)
     ParamDescriptor {
         id: "breathiness",
         display_name: "气声",
@@ -334,13 +306,11 @@ static VSLIB_PARAMS: &[ParamDescriptor] = &[
             max_value: 10000.0,
         },
     },
-    // NOTE: eq1 / eq2 / heq 不暴露给用户。
-    // NOTE: nnOffset / nnRange 由后端分析阶段固定，不在此处声明。
+    // NOTE: eq1 / eq2 / heq are not exposed to users.
+    // NOTE: nnOffset / nnRange are fixed by the backend analysis stage and not declared here.
 ];
 
-// ─── VslibProcessor ───────────────────────────────────────────────────────────
-
-/// 仅在 `feature = "vslib"` 下可用的 vslib 原生全链路处理器。
+/// Native whole-chain vslib processor (only with `feature = "vslib"`).
 #[cfg(feature = "vslib")]
 pub struct VslibProcessor;
 
@@ -355,14 +325,14 @@ impl ClipProcessor for VslibProcessor {
     }
 
     fn is_available(&self) -> bool {
-        // vslib DLL 加载状态由 crate::vslib 子模块维护。
-        // 此处简单返回 true（DLL 加载失败时 process() 内部会报错）。
+        // The DLL load state is kept by `crate::vslib`; return true here (process() reports a
+        // load failure).
         true
     }
 
     fn capabilities(&self) -> ProcessorCapabilities {
         ProcessorCapabilities {
-            handles_time_stretch: true, // 使用 Timing 控制点，不需要外部 Signalsmith Stretch
+            handles_time_stretch: true, // uses Timing control points, no external Signalsmith
             supports_formant: true,
             supports_breathiness: true,
         }
@@ -386,7 +356,6 @@ impl ClipProcessor for VslibProcessor {
             return Ok(vec![0.0f32; ctx.out_frames]);
         }
 
-        // ── 1. 写入临时 WAV（单声道 16-bit）──────────────────────────────────
         let wav_path = write_temp_wav_mono(ctx.mono_pcm, ctx.sample_rate)?;
         let _guard = TempFileGuard(wav_path.clone());
         let debug = vslib_debug_enabled();
@@ -409,18 +378,16 @@ impl ClipProcessor for VslibProcessor {
             wav_path.display(),
         );
 
-        // vslib 期望 Windows ANSI 路径；对于纯 ASCII 路径 UTF-8 == ANSI。
-        // 如果路径含非 ASCII 字符，CString::new 本身不失败，但 vslib 可能打不开文件。
+        // vslib expects a Windows ANSI path (UTF-8 == ANSI for ASCII). A non-ASCII path does not
+        // fail CString::new, but vslib may not open the file.
         let path_str = wav_path.to_string_lossy();
         let c_path = CString::new(path_str.as_ref())
             .map_err(|_| "vslib: 临时 WAV 路径含非法字符（null byte）".to_string())?;
 
-        // ── 2. 创建项目（RAII，drop 时自动 VslibDeleteProject）──────────────
         let proj = VsProject::create().map_err(|e| format!("VslibCreateProject: {e}"))?;
 
-        // ── 2b. 设置项目采样率（必须在 VslibAddItemEx 之前，否则返回 VSERR_FREQ=6）──
-        //  vslib 项目默认 sampFreq=0，需要显式设置为 WAV 文件的采样率，
-        //  否则内部分析频率计算失败。
+        // -- 2b. Set the project sample rate (before VslibAddItemEx, else VSERR_FREQ=6) --
+        // The project defaults to sampFreq=0; set it to the WAV rate or analysis fails.
         {
             let mut prj_info = unsafe { std::mem::zeroed::<VSPRJINFO>() };
             check(unsafe { VslibGetProjectInfo(proj.0, &mut prj_info) })
@@ -437,10 +404,8 @@ impl ClipProcessor for VslibProcessor {
             }
         }
 
-        // ── 3. 加载 WAV 并全量分析（vslib 原生引擎）──────────────────────────
-        //  nnOffset=36(C2)、nnRange=60(5 octaves to C7)——覆盖全部人声 MIDI 范围。
-        //  C2(~65Hz) 起始可覆盖 bass/baritone 男声，nnRange=60 到 C7 覆盖女高音。
-        //  原 nnOffset=48(C3) 会漏掉大部分男声基频（男声 F0 可低至 C2~E2）。
+        // nnOffset=36 (C2), nnRange=60 (to C7) covers the whole vocal MIDI range; a start at C3
+        // would miss most male fundamentals (down to C2..E2).
         let mut item_num: c_int = 0;
         check(unsafe {
             VslibAddItemEx(
@@ -454,7 +419,6 @@ impl ClipProcessor for VslibProcessor {
         })
         .map_err(|e| format!("VslibAddItemEx: {e}"))?;
 
-        // ── 4. 读取 item 元信息 ───────────────────────────────────────────────
         let mut info = proj
             .item_info(item_num)
             .map_err(|e| format!("VslibGetItemInfo: {e}"))?;
@@ -475,8 +439,8 @@ impl ClipProcessor for VslibProcessor {
             info.channel,
         );
 
-        // 分析结果合法性检查：若 VocalShifter 引擎未能识别出任何控制点，
-        // 后续 VslibGetMixSample 会返回 0，合成无法进行。
+        // Sanity check: with no control points VslibGetMixSample would return 0 and synthesis
+        // cannot proceed.
         if ctrl_pnt_num <= 0 || ctrl_pnt_ps <= 0 {
             return Err(format!(
                 "vslib VocalShifter 分析未产生控制点 \
@@ -485,7 +449,6 @@ impl ClipProcessor for VslibProcessor {
             ));
         }
 
-        // ── 5. 写入合成模式（SYNTHMODE_M / MF / P）───────────────────────────
         let synth_mode = ctx
             .extra_params
             .get("synth_mode")
@@ -501,19 +464,12 @@ impl ClipProcessor for VslibProcessor {
             synth_mode,
         );
 
-        // ── 6. （已移除 VslibSetPitchArray）──────────────────────────────────
-        //  原步骤 6 使用 VslibSetPitchArray 批量写入 pitch，但与步骤 7 的逐控制点
-        //  VslibSetCtrlPntInfoEx2 写入 pitEdit 形成双重写入，导致 vslib DLL 内部
-        //  合成引擎数据不一致，触发 STATUS_ACCESS_VIOLATION (0xc0000005) 崩溃。
-        //  现在仅保留步骤 7 的逐控制点写入，这是官方 sample1.c 推荐的标准做法。
+        // -- 6. (VslibSetPitchArray removed) --
+        // Do not write pitch in bulk: together with the per-control-point pitEdit writes of step
+        // 7 it is a double write that corrupts the DLL's engine state and crashes with an access
+        // violation. Only step 7 remains (the approach of the official sample1.c).
 
-        // ── 7. 逐控制点写入 pitch / formant / breathiness ────────────────────
-        //  按官方 sample1.c 方式逐控制点写入 pitEdit + pitFlgEdit，
-        //  确保音高编辑一定生效。
-        //
-        //  注意：**不写** cp2.volume / cp2.pan —— 音量/声像/动态是算法无关的
-        //  混音级参数，由音频引擎 mix 阶段应用（历史版本曾在此烘焙，导致
-        //  「未开 Compose 不生效」+「mix 阶段必须跳过」的双重特判，已移除）。
+        // Do not write cp2.volume / cp2.pan: volume/pan/dyn are mix-stage parameters.
         let has_curves = ctx.extra_curves.values().any(|v| !v.is_empty());
         let has_pitch = !ctx.pitch_edit.is_empty() && ctx.frame_period_ms > 0.0;
         if (has_curves || has_pitch) && ctrl_pnt_num > 0 && ctrl_pnt_ps > 0 {
@@ -532,11 +488,10 @@ impl ClipProcessor for VslibProcessor {
             let mut pitch_applied_count = 0usize;
 
             for pnt in 0..ctrl_pnt_num {
-                // 控制点处于**源音频时间轴**（vslib 自己处理时间拉伸，见下方
-                // Timing 控制点段），而 formant/breathiness 曲线与 pitch_edit 一样
-                // 按 timeline 时间索引 —— 必须先除以 playback_rate 映射回 timeline
-                // 再采样（与下方 pitch 分支同一换算）。漏除会让 rate≠1 时曲线整体
-                // 错位：画在 10s 的共振峰偏移实际作用在源域 10s（timeline 20s）处。
+                // Control points are on the source-audio time axis (vslib stretches itself) while
+                // the formant/breathiness curves are indexed by timeline time, so divide by
+                // playback_rate first (same as the pitch branch); otherwise curves shift for
+                // rate != 1.
                 let at_abs = seg_start + (pnt as f64) * cp_interval_sec / playback_rate;
                 let mut cp2 = unsafe { std::mem::zeroed::<VSCPINFOEX2>() };
                 if check(unsafe { VslibGetCtrlPntInfoEx2(proj.0, item_num, pnt, &mut cp2) })
@@ -545,29 +500,24 @@ impl ClipProcessor for VslibProcessor {
                     continue;
                 }
 
-                // ── 音高编辑：将 ctx.pitch_edit（MIDI 值）转换为 vslib cent 写入 pitEdit ──
-                //  控制点处于源音频时间轴，需要考虑 playback_rate 映射回 timeline 时间，
-                //  再从 timeline 时间索引 pitch_edit 数组。
-                //  pitEdit 单位 = cent（MIDI * 100），pitFlgEdit = 1 表示有声帧。
-                //  仅当 pitch_edit 中该位置有有效值（> 0）时才覆盖，否则保留 vslib 分析结果。
+                // Pitch edit: write ctx.pitch_edit (MIDI) into pitEdit in cents (MIDI * 100;
+                // pitFlgEdit = 1 = voiced), mapping the control point back to timeline time. Only
+                // values > 0 overwrite; otherwise the vslib analysis result is kept.
                 if has_pitch {
-                    // 控制点在源音频时间轴的位置（秒）
                     let source_sec = (pnt as f64) * cp_interval_sec;
-                    // 映射到 timeline 绝对时间
                     let timeline_sec = seg_start + source_sec / playback_rate;
-                    // 与组装侧同一个换算：`pitch_edit` 是工程栅格数组，帧 k 代表 k·fp。
+                    // Same conversion as the assembly side: `pitch_edit` is a project-grid array,
+                    // frame k = k*fp.
                     let edit_idx = crate::frame_grid::frame_at_time(timeline_sec, fp);
                     let midi_val = ctx.pitch_edit.get(edit_idx).copied().unwrap_or(0.0);
                     if midi_val > 0.0 {
                         cp2.pitEdit = (midi_val * 100.0).round() as c_int;
-                        cp2.pitFlgEdit = 1; // 标记为有声帧
+                        cp2.pitFlgEdit = 1; // mark as a voiced frame
                         pitch_applied_count += 1;
                     }
-                    // midi_val == 0 → 保留 vslib 分析得到的 pitEdit 和 pitFlgEdit 不变
                 }
 
                 if let Some(v) = curve_at_abs_sec(formant_c, at_abs, fp) {
-                    // formant_shift_cents 单位与 vslib VSCPINFOEX2.formant 单位相同（cent）
                     cp2.formant = v.round() as c_int;
                 }
                 if let Some(v) = curve_at_abs_sec(breathiness_c, at_abs, fp) {
@@ -599,13 +549,13 @@ impl ClipProcessor for VslibProcessor {
             }
         }
 
-        // ── 8. Timing 控制点（时間拉伸）──────────────────────────────────────
-        //  VslibAddTimeCtrlPnt 的 time1/time2 单位为采样数（sample），参见 vslib 文档。
-        //  time1 = 原始音频总采样数（编辑前），time2 = time1 / playback_rate（编辑后采样数）。
-        //  playback_rate > 1 → 压缩（time2 < time1），< 1 → 拉伸（time2 > time1）。
-        //  注意：即使此步骤失败也不中止，后续步骤仍可产生音高变化后的音频（不带时间拉伸）。
+        // -- 8. Timing control points (time stretch) --
+        // time1/time2 are samples: time1 = original total, time2 = time1 / playback_rate.
+        // rate > 1 compresses (time2 < time1), < 1 stretches.
+        // A failure here does not abort: later steps still produce pitch-shifted audio.
         if (ctx.playback_rate - 1.0).abs() > 1e-6 && sample_org > 0 {
-            // 显式写入起点和终点，避免库端不把“只有终点”视为有效的时间映射。
+            // Write both start and end explicitly: the library may not treat an end-only mapping
+            // as valid.
             let stretch_points = [
                 (0 as c_int, 0 as c_int),
                 (
@@ -726,13 +676,9 @@ impl ClipProcessor for VslibProcessor {
             }
         }
 
-        // ── 9. 获取输出帧数（触发 vslib 内部计算）──────────────────────────
-        //  VslibGetMixSample 返回每声道帧数（frame count per channel），
-        //  与 VSITEMINFO.sampleOrg 单位相同，与输出声道数无关。
-        //  catch_unwind 防护：拦的是 **Rust panic**（把它转成 Err）。SEH 硬异常
-        //  （ACCESS_VIOLATION 等）**不会**被 catch_unwind 捕获，仍会终止进程 ——
-        //  这层包裹提供的是"我们的包装代码 panic 不炸渲染线程"，不是"DLL 任何
-        //  异常都可恢复"（同类约束见 vocoder_ort_session.rs 对 C 级 SIGSEGV 的说明）。
+        // VslibGetMixSample returns frames per channel (same unit as VSITEMINFO.sampleOrg).
+        // catch_unwind only catches Rust panics; SEH hard exceptions (access violation) still
+        // terminate the process (see the C-level SIGSEGV note in vocoder_ort_session.rs).
         let mix_frames =
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| proj.mix_sample()))
                 .map_err(|_| {
@@ -743,28 +689,22 @@ impl ClipProcessor for VslibProcessor {
             return Err("VslibGetMixSample returned 0 frames".into());
         }
 
-        // ── 10. 读取混音 PCM（立体声 16-bit，与 sample1.c 一致）────────────────
-        //  vslib 唯一经文档验证的输出模式是 channel=2（参考 sample1.c）。
-        //
-        //  关键：VslibGetMixData 的 size 参数是每声道帧数（frame count per channel），
-        //  与 VslibGetMixSample 返回值单位相同。vslib 内部将 size × channel 转换为
-        //  实际写入的 i16 数：size * 2 = mix_frames * 2 个 i16。
-        //
-        //  因此缓冲区需分配 mix_frames * 2 个 i16，但传给 size 只能是 mix_frames（帧数）。
-        //  传 mix_frames * 2 会让 vslib 写入 (mix_frames * 2) * 2 = mix_frames * 4 个 i16
-        //  → 越界写堆 → STATUS_HEAP_CORRUPTION (0xc0000374)。
+        // -- 10. Read the mix PCM (stereo 16-bit, as sample1.c) --
+        // channel=2 is the only documented output mode. The `size` of VslibGetMixData is frames
+        // per channel (same unit as VslibGetMixSample): the buffer holds mix_frames * 2 i16, but
+        // pass mix_frames; passing mix_frames * 2 makes vslib write twice the buffer and corrupts
+        // the heap.
         let mut buf_stereo = vec![0i16; (mix_frames as usize) * 2];
-        //  catch_unwind 防护：VslibGetMixData 是 vslib 合成引擎的核心调用，
-        //  拦 Rust panic 转为安全的错误返回（SEH 硬异常不在此列，见上方说明）。
+        // catch_unwind turns Rust panics into an error (SEH hard exceptions excluded, see above).
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             check(unsafe {
                 VslibGetMixData(
                     proj.0,
                     buf_stereo.as_mut_ptr() as *mut std::ffi::c_void,
                     16,         // bit depth
-                    2,          // channel=2（立体声，与 sample1.c 一致）
-                    0,          // start（帧索引）
-                    mix_frames, // size = 帧数（每声道），vslib 内部 × channel → 总 i16 数
+                    2,          // channel=2 (stereo, as sample1.c)
+                    0,          // start (frame index)
+                    mix_frames, // size = frames per channel; vslib multiplies by channel
                 )
             })
         }))
@@ -797,17 +737,14 @@ impl ClipProcessor for VslibProcessor {
             );
         }
 
-        // ── 11. 立体声 i16 → 单声道 f32，并对齐到 ctx.out_frames ──────────────
-        //  默认使用双声道平均；如果某一侧完全静音，则退化为非静音侧，避免只取左声道时把有效输出吞掉。
         let mut out = stereo_i16_to_mono_f32(&buf_stereo);
-        // trim / zero-pad：保证输出长度与调用方期望一致
         match out.len().cmp(&ctx.out_frames) {
             std::cmp::Ordering::Greater => out.truncate(ctx.out_frames),
             std::cmp::Ordering::Less => out.resize(ctx.out_frames, 0.0),
             std::cmp::Ordering::Equal => {}
         }
 
-        // vslib occasionally starts with a hard non-zero onset; add a short head ramp to prevent clip-start clicks.
+        // vslib may start with a hard non-zero onset; a short head ramp prevents clip-start clicks.
         apply_head_declick_ramp(&mut out, ctx.sample_rate);
 
         let out_stats = sample_stats_f32(&out);
@@ -823,9 +760,7 @@ impl ClipProcessor for VslibProcessor {
     }
 }
 
-// ─── 静态描述符暴露（即使不启用 vslib feature 也可查询）──────────────────────
-
-/// 返回 vslib 声码器参数描述符静态切片（供前端 UI 查询，不依赖 DLL）。
+/// Static slice of the vslib parameter descriptors (for the frontend UI; no DLL needed).
 pub fn vslib_param_descriptors() -> &'static [ParamDescriptor] {
     VSLIB_PARAMS
 }
@@ -834,24 +769,19 @@ pub fn vslib_param_descriptors() -> &'static [ParamDescriptor] {
 mod tests {
     #[test]
     fn curve_at_abs_sec_beyond_end_returns_none() {
-        // 回归：末点之后必须返回 None（调用方保留控制点默认值），
-        // 而不是钳制到最后一个元素 —— 否则共振峰偏移点之后的音频
-        // 会被末值（如 359.15）持续污染到 clip 末尾。
-        let curve = vec![0.0f32, 0.0, 0.0, 359.15]; // 末点 359.15 @ idx 3
+        // Regression: past the last point must return None (the control point keeps its default),
+        // not clamp to the last element, which would pollute the audio to the clip end.
+        let curve = vec![0.0f32, 0.0, 0.0, 359.15]; // last point 359.15 @ idx 3
         let fp = 5.0;
-        // idx 3.0（末点本身）→ Some(359.15)
         let at_last = super::curve_at_abs_sec(Some(&curve), 3.0 * fp / 1000.0, fp);
         assert_eq!(at_last, Some(359.15f32));
-        // idx ∈ [3.0, 4.0)：最后一个元素的保持区间 → 仍为末值
         let hold = super::curve_at_abs_sec(Some(&curve), 3.5 * fp / 1000.0, fp);
         assert_eq!(hold, Some(359.15f32));
-        // idx >= 4.0（超出数组末尾）→ None（修复前为 Some(359.15)）
         assert_eq!(
             super::curve_at_abs_sec(Some(&curve), 4.5 * fp / 1000.0, fp),
             None
         );
         assert_eq!(super::curve_at_abs_sec(Some(&curve), 100.0, fp), None);
-        // 空曲线 / None → None
         assert_eq!(super::curve_at_abs_sec(Some(&[]), 1.0, fp), None);
         assert_eq!(super::curve_at_abs_sec(None, 1.0, fp), None);
     }
@@ -860,10 +790,8 @@ mod tests {
     fn curve_at_abs_sec_interpolates_within_range() {
         let curve = vec![0.0f32, 100.0, 200.0];
         let fp = 5.0;
-        // idx 0.5 → 50
         let mid = super::curve_at_abs_sec(Some(&curve), 0.5 * fp / 1000.0, fp);
         assert!((mid.unwrap() - 50.0).abs() < 1e-4);
-        // 负时间 → idx 0 → 第一个元素
         let neg = super::curve_at_abs_sec(Some(&curve), -2.0, fp);
         assert_eq!(neg, Some(0.0f32));
     }

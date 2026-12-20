@@ -1,25 +1,6 @@
-//! 节拍器（Metronome）：跟随网格标尺与 Tempo Map 的点击声。
+//! Metronome: clicks that follow the grid ruler and the Tempo Map.
 //!
-//! 设计要点（与前端 `utils/tempoMap.ts` 的 Tempo Map 语义**逐段完全一致**）：
-//! - **响点 = 时间标尺/背景网格画出的网格线（弱网格线 ∪ 小节线）**，
-//!   与小节线重合的响点用重音。网格步长镜像前端 `gridStepBeats`（含附点
-//!   ×1.5、三连音 ×2/3）；小节线独立于弱网格参与展开 —— 时间标尺同样会
-//!   单独画出不落在弱网格上的小节线（如 7/8 段内 3.5 拍处），节拍器若
-//!   只跟弱网格会丢失强拍；
-//! - **每个 Tempo 变化点处重新对齐小节/节拍**（`buildTempoGridLines` 的
-//!   "逐段局部对齐"规则）：弱网格线 = 段起点 + k×step×每拍秒数；小节线 =
-//!   段起点 + k×beatsPerBar×每拍秒数。BPM 变化点同样重新对齐 —— 段起点本身
-//!   就是一条小节线（段末尾不足一小节的余拍计为"不完整小节"，
-//!   与 `beatToBarBeat` 一致）；
-//! - **Swing 只作用于弱网格线的奇数格**（与 `swingAt` / `swingOffsetSec`
-//!   同一公式），小节线永不偏移；
-//! - 拍号 carry 语义镜像 `effectiveTimeSignatures`：null 跟随前点，种子为
-//!   4/4（与 `DEFAULT_TIME_SIGNATURE` / `effective_time_signature_at` 一致）；
-//! - 响点表（[`MetronomeClick`] 升序列表）在命令层预展开，经
-//!   `EngineCommand::SetMetronomeSchedule` 换入 [`MetronomeRt::schedule`]；
-//!   RT 回调只做二分查找 + 少量叠加合成，跨块尾音由 [`MetronomeVoices`]
-//!   承接（换表时按世代整体清理，绝无新旧叠加）；
-//! - 混音导出（离线 mixdown）不含节拍器 —— 本模块仅存在于实时回调路径。
+//! Design notes: docs/backend/hifishifter-kernel/metronome.md
 
 use crate::sync::MutexExt;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, Ordering};
@@ -29,15 +10,14 @@ use arc_swap::ArcSwapOption;
 
 use crate::rt_retirement::RetirementKeeper;
 
-/// 单个响点：`frame` 相对工程 0 点（输出设备采样率域，升序），`accent` =
-/// 该响点是否落在小节线（强网格）上。
+/// One click: `frame` is relative to project zero (output-device sample-rate domain, ascending);
+/// `accent` = whether the click falls on a bar line (strong grid).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MetronomeClick {
     pub frame: u64,
     pub accent: bool,
 }
 
-/// 细分模式：跟随网格 / 仅每拍 / 仅小节首。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum MetronomeMode {
     #[default]
@@ -46,7 +26,6 @@ pub enum MetronomeMode {
     Bar,
 }
 
-/// 音色（程序化合成，无资源文件）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum MetronomeSound {
     #[default]
@@ -73,34 +52,34 @@ impl MetronomeSound {
     }
 }
 
-/// 节拍器配置（命令线程构造，RT 侧经原子读取）。
-///
-/// 细分模式不在此处：响点表由命令层按模式预展开，RT 只消费响点表。
+/// Metronome configuration (built on the command thread, read atomically on the RT side). The
+/// subdivision mode is not here: the command layer pre-expands the click table per mode and RT
+/// only consumes the table.
 #[derive(Debug, Clone, Copy)]
 pub struct MetronomeConfig {
     pub enabled: bool,
-    /// 0..1（映射自前端 0..100%）。
+    /// 0..1 (mapped from the frontend's 0..100%).
     pub gain: f32,
-    /// 关闭时全部响点使用非重音音色。
+    /// When off, all clicks use the non-accent timbre.
     pub accent_enabled: bool,
     pub sound: MetronomeSound,
 }
 
-/// RT 共享状态：worker（命令处理）写，音频回调读。所有字段无锁。
+/// RT shared state: the worker (command handling) writes, the audio callback reads. Lock-free.
 pub struct MetronomeRt {
     enabled: AtomicBool,
     gain_bits: AtomicU32,
     accent_enabled: AtomicBool,
     sound: AtomicU8,
-    /// 响点表世代：schedule / config 每次 `store_*` 换入即 +1。RT 侧据此
-    /// 丢弃跨换表的残留尾音——旧响点表的声音数据被**整体、立即**清理，
-    /// 不会与换表后的新响点叠加。
+    /// Click-table generation: +1 on every `store_*` of schedule / config. The RT side drops
+    /// residual tails across a swap, so old-table sound is cleared wholly and at once and never
+    /// stacks with the new table's clicks.
     generation: AtomicU64,
-    /// 响点表（升序）。None = 尚未构建 / 工程为空。
+    /// Click table (ascending). None = not built yet / project empty.
     schedule: ArcSwapOption<Vec<MetronomeClick>>,
-    /// 被换下的响点表暂存区：见 [`crate::rt_retirement`]。**只被发布线程触碰**
-    /// （`store_schedule` 的调用方），音频回调永远不读它 —— 因此这里的 `Mutex`
-    /// 不在实时路径上。
+    /// Staging area for replaced click tables: see [`crate::rt_retirement`]. Touched only by the
+    /// publishing thread (the caller of `store_schedule`); the audio callback never reads it, so
+    /// this `Mutex` is not on the realtime path.
     retired_schedules: Mutex<RetirementKeeper<Arc<Vec<MetronomeClick>>>>,
 }
 
@@ -124,8 +103,8 @@ impl MetronomeRt {
     }
 
     pub fn store_config(&self, config: &MetronomeConfig) {
-        // 先存载荷再推进世代（Release）：RT 读到新世代必见新配置。
-        // 换音色 / 换增益时旧的尾音一并作废。
+        // Store the payload first, then advance the generation (Release): RT that sees the new
+        // generation sees the new config. Old tails are invalidated on timbre / gain change too.
         self.enabled
             .store(config.enabled, std::sync::atomic::Ordering::Relaxed);
         self.gain_bits
@@ -138,14 +117,13 @@ impl MetronomeRt {
     }
 
     pub fn store_schedule(&self, clicks: Arc<Vec<MetronomeClick>>) {
-        // 先存表再推进世代（Release）：RT 读到新世代必见新表 —— 换表后
-        // 绝无"修改前 + 修改后"的响点叠加。
+        // Store the table first, then advance the generation (Release): RT that sees the new
+        // generation sees the new table, so old and new clicks never stack after a swap.
         //
-        // 用 `swap` 而不是 `store`：`store` 等价于 `drop(swap(v))`，会在**本线程**
-        // 立刻丢掉旧表；而旧表此刻仍被音频回调持有（它要等到下一个块才发现世代
-        // 变了），于是"最后一个持有者"就变成了回调 —— 数万条的响点表会在实时
-        // 线程上析构。改为把旧表交给暂存区，由本线程稍后释放。详见
-        // [`crate::rt_retirement`]。
+        // Use `swap`, not `store`: `store` drops the old table on this thread while the audio
+        // callback may still hold it, which would make the callback the last owner and destruct a
+        // table of tens of thousands of clicks on the realtime thread. Hand the old table to the
+        // staging area instead; see [`crate::rt_retirement`].
         let previous = self.schedule.swap(Some(clicks));
         if let Some(previous) = previous {
             self.retired_schedules.lock_or_recover().retire(previous);
@@ -174,9 +152,9 @@ impl MetronomeRt {
     }
 }
 
-// ─── RT 合成 ─────────────────────────────────────────────────────────────────
+// ─── RT synthesis ─────────────────────────────────────────────────────────────
 
-/// 单个音色的合成参数：基频 + 二次谐波比例 + 衰减时间常数。
+/// Synthesis parameters of one timbre: fundamental + second-harmonic ratio + decay time constant.
 #[derive(Debug, Clone, Copy)]
 struct ClickTimbre {
     freq: f32,
@@ -186,7 +164,7 @@ struct ClickTimbre {
 
 fn click_timbre(sound: MetronomeSound, accent: bool) -> ClickTimbre {
     match (sound, accent) {
-        // 短促点击：重音高、非重音低。
+        // Short click: high for accent, low for non-accent.
         (MetronomeSound::Click, true) => ClickTimbre {
             freq: 1800.0,
             tau: 0.012,
@@ -197,7 +175,7 @@ fn click_timbre(sound: MetronomeSound, accent: bool) -> ClickTimbre {
             tau: 0.012,
             harm2: 0.0,
         },
-        // 木鱼：更短促、带少量二次谐波增加"木质感"。
+        // Wood block: shorter, with a little second harmonic for a "woody" feel.
         (MetronomeSound::Woodblock, true) => ClickTimbre {
             freq: 1900.0,
             tau: 0.008,
@@ -208,7 +186,7 @@ fn click_timbre(sound: MetronomeSound, accent: bool) -> ClickTimbre {
             tau: 0.008,
             harm2: 0.35,
         },
-        // 蜂鸣：长尾、双音高。
+        // Beep: long tail, two pitches.
         (MetronomeSound::Beep, true) => ClickTimbre {
             freq: 880.0,
             tau: 0.06,
@@ -222,9 +200,9 @@ fn click_timbre(sound: MetronomeSound, accent: bool) -> ClickTimbre {
     }
 }
 
-/// 包络衰减到 1e-4 的尾长上限（秒）。9.2·τ 已足够安静（−80 dB），
-/// 上限只为防极端参数：Beep（τ=0.06）需 0.55 s 才自然衰减到底，
-/// 封顶过低会在尾端留下可闻的幅度阶跃（截断咔哒声）。
+/// Tail-length cap (seconds) for the envelope decaying to 1e-4. 9.2·τ is already quiet enough
+/// (−80 dB); the cap only guards extreme parameters. Beep (τ=0.06) needs 0.55 s to decay fully,
+/// and a cap that is too low leaves an audible amplitude step at the tail (a truncation click).
 const CLICK_MAX_TAIL_SEC: f32 = 0.6;
 
 fn click_tail_frames(timbre: &ClickTimbre, sample_rate: u32) -> i64 {
@@ -232,11 +210,11 @@ fn click_tail_frames(timbre: &ClickTimbre, sample_rate: u32) -> i64 {
     (tail * sample_rate as f32).ceil() as i64
 }
 
-/// 峰值幅度系数：留出叠加余量，最终输出仍经 `clamp11`。
+/// Peak amplitude factor: leaves stacking headroom; the final output still goes through `clamp11`.
 const CLICK_PEAK: f32 = 0.8;
 
-/// 同时存在的响点尾音上限。极限情形（1/64 网格 @ 960 BPM ≈ 3.9 ms 步长，
-/// beep 尾长 600 ms）约 150 个；超限时丢弃最旧的尾音。
+/// Cap on simultaneous click tails. The extreme case (1/64 grid @ 960 BPM ≈ 3.9 ms step, beep
+/// tail 600 ms) gives about 150; beyond the cap the oldest tail is dropped.
 const MAX_METRONOME_VOICES: usize = 64;
 
 struct ActiveClick {
@@ -245,11 +223,11 @@ struct ActiveClick {
     timbre: ClickTimbre,
 }
 
-/// RT 本地（每音频回调线程一份）的响点尾音池：承接跨块边界的尾音。
+/// RT-local click-tail pool (one per audio-callback thread): carries tails across block boundaries.
 pub struct MetronomeVoices {
-    /// 上次混音时的响点表世代；失配即清空残留尾音（见 [`Self::mix`]）。
+    /// Click-table generation at the last mix; a mismatch clears tails (see [`Self::mix`]).
     generation: u64,
-    /// 活跃尾音（生成顺序按 start_frame 升序；位置回退后不保证单调）。
+    /// Active tails (spawn order ascending by start_frame; not monotonic after a position rewind).
     active: Vec<ActiveClick>,
 }
 
@@ -263,10 +241,10 @@ impl Default for MetronomeVoices {
 }
 
 impl MetronomeVoices {
-    /// 将 `[pos0, pos1)` 块内需要发声的响点叠加进 stereo interleaved scratch。
+    /// Mixes the clicks sounding in block `[pos0, pos1)` into the stereo interleaved scratch.
     ///
-    /// 调用约定与 `mix_into_scratch_stereo` 一致：仅在 `is_playing` 且快照
-    /// 可渲染时调用（自动暂停等静音路径不响节拍器）。
+    /// Same calling convention as `mix_into_scratch_stereo`: call only when `is_playing` and the
+    /// snapshot is renderable (silent paths such as auto-pause do not click).
     pub fn mix(
         &mut self,
         scratch: &mut [f32],
@@ -275,15 +253,15 @@ impl MetronomeVoices {
         pos1: u64,
         sample_rate: u32,
     ) {
-        // ① 世代失配（换响点表 / 换配置）→ 旧表的残留尾音整体丢弃，
-        //    保证换表后绝无"修改前 + 修改后"的响点叠加。
+        // ① Generation mismatch (click table / config swapped) → drop all residual tails of
+        //    the old table, so old and new clicks never stack.
         let generation_at_entry = metro.generation();
         if generation_at_entry != self.generation {
             self.active.clear();
             self.generation = generation_at_entry;
         }
 
-        // ② 无条件剪枝：尾部已越过高水位线的尾音一律移除。
+        // ② Unconditional pruning: remove every tail already past the high-water mark.
         let pos0_i64 = pos0 as i64;
         self.active.retain(|v| v.end_frame > pos0_i64);
 
@@ -294,10 +272,11 @@ impl MetronomeVoices {
         if gain <= 1e-4 {
             return;
         }
-        // ③ 成对读取世代与响点表（写侧先存表后推进世代，Release/Acquire）：
-        //    校验窗口内世代未变 → 该表即该世代的表；窗口内恰逢又换表
-        //    （罕见）→ 按新世代重读（读到新世代必见新表），并按新世代清空
-        //    尾音，绝不在未清尾音的旧世代上混合新表。
+        // ③ Read generation and click table as a pair (writer stores the table, then advances the
+        //    generation, Release/Acquire): if the generation is unchanged across the window, that
+        //    table belongs to that generation; if the table was swapped again (rare), re-read for
+        //    the new generation and clear tails for it, never mixing a new table on an old
+        //    generation with uncleared tails.
         let g1 = metro.generation();
         let mut schedule = metro.schedule.load_full();
         let mut generation = g1;
@@ -314,15 +293,15 @@ impl MetronomeVoices {
         };
         let schedule: &[MetronomeClick] = &schedule;
 
-        // 生成：块内新起的响点（schedule 升序，二分定位起点）。
+        // Spawn: clicks starting inside the block (schedule ascending; binary-search the start).
         let accent_enabled = metro.accent_enabled();
         let sound = metro.sound();
         let mut idx = schedule.partition_point(|c| c.frame < pos0);
         while idx < schedule.len() && schedule[idx].frame < pos1 {
             let click = &schedule[idx];
             let start = click.frame as i64;
-            // ④ 起振去重：该帧的尾音已在池中（位置回退 / 播放头回跳后
-            //    重新覆盖同一帧区间）则跳过，绝不叠加第二次起振。
+            // ④ Start dedup: if this frame's tail is already pooled (position rewind / playhead
+            //    jump re-covers the range), skip it; never start a second time.
             if !self.active.iter().any(|v| v.start_frame == start) {
                 let accent = click.accent && accent_enabled;
                 let timbre = click_timbre(sound, accent);
@@ -344,7 +323,7 @@ impl MetronomeVoices {
             return;
         }
 
-        // 叠加合成：闭式公式直接按绝对相位取样，无需跨块相位状态。
+        // Overlay synthesis: closed-form samples at absolute phase, no cross-block phase state.
         let sr = sample_rate.max(1) as f32;
         let two_pi = std::f32::consts::TAU;
         let frames = (pos1 - pos0).min((scratch.len() / 2) as u64) as usize;
@@ -369,24 +348,23 @@ impl MetronomeVoices {
     }
 }
 
-// ─── 响点表构建（命令线程；逐段镜像前端 buildTempoGridLines 语义）───────────
+// ─── Click-table construction (command thread; mirrors frontend buildTempoGridLines) ─────
 
-/// Tempo Map 分段（镜像前端 `tempoMapSegments` 的节奏相关字段）。
+/// Tempo Map segment (mirrors the tempo-related fields of the frontend `tempoMapSegments`).
 #[derive(Debug, Clone, Copy)]
 pub struct MetroSegment {
-    /// 段起始时间（秒）= 变化点位置。
     pub start_sec: f64,
-    /// 段结束时间（秒）= 下一变化点位置（末段 = 展开地平线）。
+    /// Segment end time (seconds) = next change-point position (last segment = expansion horizon).
     pub end_sec: f64,
-    /// 每拍秒数（60 / BPM，BPM 钳制 10..960）。
+    /// Seconds per beat (60 / BPM, BPM clamped to 10..960).
     pub sec_per_beat: f64,
-    /// 每小节拍数（分子 × 4 ÷ 分母；允许小数，如 7/8 = 3.5）。
+    /// Beats per bar (numerator × 4 ÷ denominator; fractional allowed, e.g. 7/8 = 3.5).
     pub beats_per_bar: f64,
 }
 
-/// 工程拍号 → 无 Tempo Map 时的每小节拍数。与前端 `buildTempoGridLines`
-/// 无 Map 分支一致：`beatsPerBarOf({ numerator, denominator: 4 })` = 分子
-/// （拍号 7/8 → 小节步长 7 拍，与时间标尺画出的 7/8 小节线一致）。
+/// Project time signature → beats per bar without a Tempo Map. Matches the frontend
+/// `buildTempoGridLines` no-Map branch: `beatsPerBarOf({ numerator, denominator: 4 })` = the
+/// numerator (7/8 → bar step of 7 beats, as the time ruler's 7/8 bar lines).
 fn project_bar_beats(beats_per_bar: u32) -> f64 {
     if beats_per_bar >= 1 {
         beats_per_bar as f64
@@ -395,13 +373,14 @@ fn project_bar_beats(beats_per_bar: u32) -> f64 {
     }
 }
 
-/// 由工程 BPM / Tempo Map 构建展开分段。
+/// Builds the expanded segments from project BPM / Tempo Map.
 ///
-/// - 无 Tempo Map：单段（工程 BPM + 工程拍号，小节步长 = 分子，与
-///   `buildTempoGridLines` 无 Map 分支一致），网格从工程 0 点全局对齐；
-/// - 有 Tempo Map：**每个变化点一段**，拍号按 `effectiveTimeSignatures`
-///   carry（null 跟随前点，种子 4/4）。`normalize_tempo_map` 已保证点升序、
-///   去重、首点位于 0 且显式携带拍号；此处仍做防御性规范化。
+/// - No Tempo Map: a single segment (project BPM + time signature, bar step = numerator, as in
+///   the `buildTempoGridLines` no-Map branch), with the grid aligned globally from project zero.
+/// - With a Tempo Map: one segment per change point; time signatures carry per
+///   `effectiveTimeSignatures` (null follows the previous point, seed 4/4).
+///   `normalize_tempo_map` already guarantees ascending, de-duplicated points with the first at
+///   0 and an explicit time signature; defensive normalization is still done here.
 pub fn build_tempo_segments(
     bpm: f64,
     tempo_map: Option<&[crate::state::TempoPointData]>,
@@ -429,8 +408,8 @@ pub fn build_tempo_segments(
         }];
     };
 
-    // 防御性规范化（与 normalize_tempo_map / normalizeTempoMap 契约一致）：
-    // 升序、去重（< 1e-6）、首点钉在 0。
+    // Defensive normalization (same contract as normalize_tempo_map / normalizeTempoMap):
+    // ascending, de-duplicated (< 1e-6), first point pinned at 0.
     let mut points: Vec<crate::state::TempoPointData> = points.to_vec();
     points.sort_by(|a, b| {
         a.position_sec
@@ -442,8 +421,8 @@ pub fn build_tempo_segments(
         return Vec::new();
     }
     if points[0].position_sec > 1e-9 {
-        // 首点不在 0：按 normalize 契约补一个工程基准点（BPM = 工程 BPM，
-        // 拍号 4/4 —— 与 DEFAULT_TIME_SIGNATURE 的 carry 种子一致）。
+        // First point not at 0: add a project base point per the normalize contract (BPM =
+        // project BPM, time signature 4/4, the same as the DEFAULT_TIME_SIGNATURE carry seed).
         points.insert(
             0,
             crate::state::TempoPointData {
@@ -457,8 +436,8 @@ pub fn build_tempo_segments(
         );
     }
 
-    // 逐段展开：拍号 carry（null 跟随前点，种子 4/4，镜像
-    // `effectiveTimeSignatures` / `effective_time_signature_at`）。
+    // Expand per segment: time-signature carry (null follows the previous point, seed 4/4,
+    // mirrors `effectiveTimeSignatures` / `effective_time_signature_at`).
     let mut segments: Vec<MetroSegment> = Vec::with_capacity(points.len());
     let mut carry: (u32, u32) = (4, 4);
     for (i, point) in points.iter().enumerate() {
@@ -493,8 +472,8 @@ pub fn build_tempo_segments(
     segments
 }
 
-/// 镜像前端 `gridStepBeats`（frontend/src/components/layout/timeline/grid.ts）：
-/// 基础值按拍（1 拍 = 四分音符）计，附点 ×1.5、三连音 ×2/3。
+/// Mirrors the frontend `gridStepBeats` (frontend/src/components/layout/timeline/grid.ts): base
+/// values in beats (1 beat = quarter note), dotted ×1.5, triplet ×2/3.
 pub fn grid_step_beats(grid: &str) -> Option<f64> {
     let (base_part, suffix) = match grid.rfind(['d', 't']) {
         Some(idx) if idx > 1 => (&grid[..idx], &grid[idx..]),
@@ -519,19 +498,19 @@ pub fn grid_step_beats(grid: &str) -> Option<f64> {
     (step.is_finite() && step > 0.0).then_some(step)
 }
 
-/// 由分段 + 步长展开响点表（升序，含重音标记）。
+/// Expands the click table from segments + step (ascending, with accent marks).
 ///
-/// 逐段**局部对齐**，响点 = 时间标尺画出的网格线（镜像 `buildTempoGridLines`
-/// 的 Tempo Map 分支，弱线与强线取并集）：
-/// - 弱响点（`step_beats > 0`）：`段起点 + k×step×每拍秒数`，k = 0,1,2…
-///   （变化点本身就是网格线）；奇数 k 施加 Swing 偏移
-///   （`(swing/100) × 0.5 × step × 每拍秒数`，仅弱线且不与小节线重合时，
-///   镜像 `swingAt`；小节线永不偏移）；
-/// - 强响点（小节线）：`段起点 + k×beatsPerBar×每拍秒数`，全部重音、
-///   不受 Swing 影响。小节线**独立于弱网格**参与展开（如 7/8 段内 3.5 拍
-///   处不在 1/4 网格上，但时间标尺同样画出它）——否则强拍会丢失；
-/// - 弱线与段内小节线重合时同样标记重音（`k×step` 是 `beats_per_bar`
-///   的整数倍）；同帧响点在末尾合并（段边界 = 前段末线 + 后段 k=0）。
+/// Local alignment per segment; clicks = grid lines drawn by the time ruler (mirrors the
+/// `buildTempoGridLines` Tempo Map branch, union of weak and strong lines):
+/// - Weak clicks (`step_beats > 0`): `segment start + k×step×seconds-per-beat`, k = 0, 1, 2, ...
+///   (the change point itself is a grid line); odd k gets the Swing offset (only for weak lines
+///   that do not coincide with a bar line; mirrors `swingAt`; bar lines never shift).
+/// - Strong clicks (bar lines): `segment start + k×beatsPerBar×seconds-per-beat`, all accented
+///   and unaffected by Swing. Bar lines expand independently of the weak grid (e.g. 3.5 beats in
+///   a 7/8 segment is off the 1/4 grid but the ruler draws it too), or strong beats would be lost.
+/// - A weak line coinciding with an in-segment bar line is accented too (`k×step` is a multiple
+///   of `beats_per_bar`); clicks on the same frame merge at the end (segment boundary = last line
+///   of the previous segment + k=0 of the next).
 pub fn build_click_schedule(
     segments: &[MetroSegment],
     step_beats: f64,
@@ -548,8 +527,8 @@ pub fn build_click_schedule(
     let swing = swing_percent.clamp(0.0, 100.0) / 100.0;
     let bar_only = !(step_beats.is_finite() && step_beats > eps);
     let step = if bar_only { 0.0 } else { step_beats };
-    // 防御性上限：极端网格 × 时长组合下防止无界内存/排序耗时。
-    // 命中即截断并告警（后段整段丢弃，不产生半张表）。
+    // Defensive cap against unbounded memory / sort time for extreme grid × duration
+    // combinations. On a hit, truncate and warn (the later segment is dropped whole).
     const MAX_SCHEDULE_CLICKS: usize = 2_000_000;
     let mut truncated = false;
 
@@ -559,14 +538,14 @@ pub fn build_click_schedule(
             continue;
         }
         let bpb = seg.beats_per_bar.max(1.0);
-        // 弱网格线（bar_only 模式跳过）。
+        // Weak grid lines (skipped in bar_only mode).
         if !bar_only {
             let line_sec = step * seg.sec_per_beat;
             let line_count = (seg_len / line_sec + eps).floor().max(0.0) as u64;
             for k in 0..=line_count {
-                // Swing：仅弱网格线的奇数格（镜像前端 swingAt：k % 2 == 1）；
-                // 与段内小节线重合的弱线不再偏移 —— 小节线永不偏移，
-                // 否则同一拍点出现"偏移的弱响 + 未偏移的小节响"双击。
+                // Swing: odd cells of weak grid lines only (mirrors frontend swingAt: k % 2 == 1).
+                // A weak line coinciding with an in-segment bar line does not shift: bar lines
+                // never shift, or the same beat would double-click (shifted weak + unshifted bar).
                 let r = (k as f64 * step) % bpb;
                 let accent = r < 1e-4 || (bpb - r).abs() < 1e-4;
                 let swing_sec = if k % 2 == 1 && !accent {
@@ -586,7 +565,7 @@ pub fn build_click_schedule(
                 }
             }
         }
-        // 强网格线（小节线，全部重音；永不偏移）。
+        // Strong grid lines (bar lines, all accented, never shifted).
         let bar_sec = bpb * seg.sec_per_beat;
         let bar_count = (seg_len / bar_sec + eps).floor().max(0.0) as u64;
         for k in 0..=bar_count {
@@ -609,8 +588,9 @@ pub fn build_click_schedule(
         log::warn!("metronome click schedule truncated at {MAX_SCHEDULE_CLICKS} clicks");
     }
 
-    // 段边界（下一变化点位置）同时是前段末线与后段 k=0 小节线：同帧合并，
-    // 重音取并集（变化点本身总是小节线，与 beatToBarBeat 一致）。
+    // The segment boundary (next change point) is both the last line of the previous segment and
+    // k=0 bar line of the next: merge on the same frame, accent is the union (a change point is
+    // always a bar line, as in beatToBarBeat).
     clicks.sort_by_key(|c| c.frame);
     let mut merged: Vec<MetronomeClick> = Vec::with_capacity(clicks.len());
     for click in clicks {

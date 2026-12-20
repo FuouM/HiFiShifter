@@ -16,31 +16,29 @@ fn baseline(count: usize) -> RootBaseline {
     }
 }
 
-/// 剪贴板取窗口：只交出与窗口相交的那一段，边界样本不丢也不重采样。
+/// Clipboard window fetch: hands out only the intersecting slice; boundary samples are neither
+/// lost nor resampled.
 #[test]
 fn runs_in_window_hands_out_exactly_the_intersecting_slice() {
     let mut authority = ParamAuthority::default();
-    // 显式钉住帧周期：本用例的窗口算术全部以 10 ms 为单位。
+    // Pin the frame period: the window arithmetic below is in 10 ms units.
     authority.frame_period_ms = 10.0;
-    // 20 帧 × 10 ms = 工程 [0.0, 0.2)。
+    // 20 frames x 10 ms = project [0.0, 0.2).
     authority
         .write_range("root", "pitch", 0, &[61.0; 20], &[true; 20], 0.0)
         .unwrap();
-    // 窗口 [0.05, 0.12) ⇒ 帧 5..=11，共 7 个样本。
-    //
-    // 【为什么终点那一格不算】帧 12 覆盖 [0.12, 0.13)，那是窗口**之外**的
-    // 下一段素材。把端点当闭区间，复制一段 [a, b) 就会把 b 处那一格也带走，
-    // 粘贴结果比源长一格 —— 用户看到的正是"复制之后末尾多出一帧"。
+    // Window [0.05, 0.12) => frames 5..=11, 7 samples. Frame 12 covers [0.12, 0.13), which is
+    // outside the window (a closed end would make paste one frame longer than the source).
     let slice = authority.runs_in_window("root", "pitch", 0.05, 0.12);
     assert_eq!(slice.len(), 1);
     assert_eq!(slice[0].values.len(), 7, "窗口终点那一格属于下一段素材");
     assert!((slice[0].placement.start_sec - 0.05).abs() < 1e-9);
     assert_eq!(slice[0].values, vec![61.0; 7]);
-    // 窗口完全在 run 之外 ⇒ 什么都不交。
+    // Window entirely outside the run: nothing handed out.
     assert!(authority
         .runs_in_window("root", "pitch", 0.5, 0.6)
         .is_empty());
-    // 反向 / 非有限窗口不 panic，也不交东西。
+    // Reversed / non-finite windows neither panic nor hand out anything.
     assert!(authority
         .runs_in_window("root", "pitch", 0.6, 0.5)
         .is_empty());
@@ -49,11 +47,8 @@ fn runs_in_window_hands_out_exactly_the_intersecting_slice() {
         .is_empty());
 }
 
-/// **一格一值**：run 覆盖 `[start, start + n·spf)`，最后一格里保持末值。
-///
-/// 【为什么这条必须存在】把覆盖区间当成"样本时刻"（`[start, start + (n−1)·spf]`）
-/// 时，最后一格没有归属：一次拉伸把它放大成一整帧，那一帧就落回基线 —— 用户
-/// 报的"边缘的帧变回原始值"。反方向也不能越界：终点之后的第一格属于下一段素材。
+/// One cell per value: a run covers `[start, start + n*spf)` and holds its last value through
+/// the last cell; the first cell after the end belongs to the next material.
 #[test]
 fn a_run_owns_its_last_cell_and_nothing_after_it() {
     let mut authority = ParamAuthority::default();
@@ -85,7 +80,7 @@ fn a_run_owns_its_last_cell_and_nothing_after_it() {
         None,
         "终点之后的第一格属于下一段素材"
     );
-    // 视图长度必须容得下末格：4 格 × 10 ms ⇒ 至少 4 帧。
+    // The view must fit the last cell: 4 cells x 10 ms => at least 4 frames.
     let view = compose_root_view("root", &authority, &baseline(0), 0);
     assert!(
         view.params.pitch_edit.len() >= 4,
@@ -99,7 +94,7 @@ fn a_run_owns_its_last_cell_and_nothing_after_it() {
 fn empty_authority_displays_the_current_baseline() {
     let authority = ParamAuthority::default();
     let view = compose_root_view("root", &authority, &baseline(8), 0);
-    // 0 = 未编辑；显示/渲染出口回退到 pitch_orig，不在编辑层复制基线。
+    // 0 = unedited; display/render falls back to pitch_orig, the edit layer does not copy it.
     assert_eq!(view.params.pitch_edit, vec![0.0; 8]);
     assert_eq!(view.params.tension_edit, vec![0.0; 8]);
     assert_eq!(view.params.extra_curves["dyn"], vec![-1.0; 8]);
@@ -221,14 +216,11 @@ fn content_hash_is_stable_and_revision_is_monotonic() {
     assert!(authority.revision > revision);
 }
 
-/// 【第三轮 K1】clip 之外（工程任意位置）的 run 必须能被擦掉。
-///
-/// 旧实现的夹取把"最后一个 clip 之后"变成不可擦区；用户报的"右键拖拽回弹"
-/// 就是这条的直接后果。
+/// Round 3 K1: runs outside every clip (anywhere in the project) must be erasable.
 #[test]
 fn restore_outside_every_clip_erases_the_run() {
     let mut authority = ParamAuthority::default();
-    // 帧 2000 = 10 s（fp=5ms），远超任何"clip 终点"。
+    // Frame 2000 = 10 s (fp = 5 ms), far beyond any clip end.
     authority
         .write_range("root", "pitch", 2000, &[61.0; 10], &[true; 10], 0.0)
         .unwrap();
@@ -240,7 +232,7 @@ fn restore_outside_every_clip_erases_the_run() {
     assert!(!authority.has_runs_in("root", "pitch", 2000, 10));
 }
 
-/// 【第三轮 K2】区间越界到"工程尾之后"仍然是合法擦除域。
+/// Round 3 K2: a range beyond the project end is still a valid erase domain.
 #[test]
 fn restore_beyond_project_end_is_not_a_noop() {
     let mut authority = ParamAuthority::default();
@@ -252,7 +244,7 @@ fn restore_beyond_project_end_is_not_a_noop() {
     assert!(authority.is_pristine());
 }
 
-/// 【第三轮 K3】重复擦除是幂等的，第二次必须报 `changed == false`。
+/// Round 3 K3: repeated erase is idempotent; the second must report `changed == false`.
 #[test]
 fn restore_is_idempotent_and_reports_changed() {
     let mut authority = ParamAuthority::default();
@@ -266,9 +258,8 @@ fn restore_is_idempotent_and_reports_changed() {
     assert_eq!(first_rev, second_rev, "no-op 不得推进 revision");
 }
 
-/// 【第三轮 K4】整条轨一个 clip 都没有时，run 仍然要显示出来。
-///
-/// `baseline.frame_count() == 0` 是"这条轨没有任何分析结果"，不是"没有可显示的帧"。
+/// Round 3 K4: with no clip on the track, runs must still display
+/// (`baseline.frame_count() == 0` means "no analysis", not "no frames to show").
 #[test]
 fn compose_keeps_runs_outside_clips_visible() {
     let mut authority = ParamAuthority::default();
@@ -287,7 +278,7 @@ fn compose_keeps_runs_outside_clips_visible() {
     assert_eq!(&view.edited_mask("pitch")[100..103], &[true, true, true]);
 }
 
-/// 【第三轮 K5】写一笔再擦同一笔，权威回到 pristine（不留空根、不留空 run）。
+/// Round 3 K5: write then erase the same stroke returns the authority to pristine.
 #[test]
 fn write_then_restore_round_trip_leaves_no_runs() {
     let mut authority = ParamAuthority::default();
@@ -300,7 +291,7 @@ fn write_then_restore_round_trip_leaves_no_runs() {
     assert_eq!(authority.roots.len(), 0);
 }
 
-/// 【第三轮 K6】空区间 / 不存在的根一律 `false`，绝不误报。
+/// Round 3 K6: empty ranges / missing roots are always `false`.
 #[test]
 fn has_runs_in_is_false_for_an_empty_range() {
     let mut authority = ParamAuthority::default();
@@ -313,20 +304,20 @@ fn has_runs_in_is_false_for_an_empty_range() {
     assert!(authority.has_runs_in("root", "pitch", 0, 1));
 }
 
-/// 【第三轮 K7】宿主分割：父段的重叠部分克隆给子段，并按新偏移重新放置。
+/// Round 3 K7: host split clones the parent's overlap into the child at the new offset.
 #[test]
 fn inherit_range_copies_the_overlap_and_offsets_it() {
     let mut authority = ParamAuthority::default();
-    // 父段：帧 100..200 一条 61.0 的 run（0.5 s .. 1.0 s）。
+    // Parent: one 61.0 run on frames 100..200 (0.5 s .. 1.0 s).
     authority
         .write_range("root", "pitch", 100, &[61.0; 100], &[true; 100], 0.0)
         .unwrap();
-    // 子段从父段的 150 帧处切出（0.75 s），搬到 0.25 s。
+    // The child is cut from the parent at frame 150 (0.75 s) and moved to 0.25 s.
     let revision = authority.inherit_range("root", "pitch", 150, 50, 50, 50);
     assert!(revision > 0);
     let runs = &authority.root("root").unwrap().runs[PITCH_EDIT];
     assert_eq!(runs.len(), 2, "父段与子段各一条");
-    // 子段落在帧 50..100，值逐帧相同。
+    // The child lands on frames 50..100 with identical values.
     let child = runs
         .iter()
         .find(|run| (run.placement.start_sec - 0.25).abs() < 1e-9)
@@ -335,20 +326,16 @@ fn inherit_range_copies_the_overlap_and_offsets_it() {
     assert!(child.values.iter().all(|value| *value == 61.0));
 }
 
-/// **轨道设置必须活着穿过显示合成**（第五轮 P1）。
-///
-/// 【回归对象】`RootBaseline::display()` 用 `..Default::default()` 重建
-/// `TrackParamsState`，`extra_params` 因此每次合成后都是空表。提交闸
-/// （`accept_workspace_edits_with_groups`）把合成结果整份写回编辑权威，
-/// 于是用户打开的开关在下一次提交时被自己抹掉 —— 而
-/// `gate_hifigan_effect_curves` 读不到 `breath_enabled` 就把气声 / 张力 /
-/// 怒音三条曲线一起剥离，用户看到的是"这三个参数完全无效"。
+/// Track settings must survive display composition (round 5 P1). Regression: `display()`
+/// rebuilt `TrackParamsState` with `..Default::default()`, wiping `extra_params`; see
+/// `docs/backend/hifishifter-kernel/editor/param_authority.md`.
 #[test]
 fn compose_root_view_preserves_static_track_params() {
     let mut base = baseline(8);
     base.extra_params.insert("breath_enabled".into(), 1.0);
     base.extra_params.insert("synth_mode".into(), 2.0);
-    // 空权威：没有曲线覆写，视图**只有**基线能提供内容 —— 设置最容易被丢掉的一档。
+    // Empty authority: no curve overrides, only the baseline supplies content (the case where
+    // settings are most easily lost).
     let view = compose_root_view("root", &ParamAuthority::default(), &base, 0);
     assert_eq!(
         view.params.extra_params.len(),
@@ -359,7 +346,7 @@ fn compose_root_view_preserves_static_track_params() {
     assert_eq!(view.params.extra_params.get("breath_enabled"), Some(&1.0));
     assert_eq!(view.params.extra_params.get("synth_mode"), Some(&2.0));
 
-    // 有曲线覆写时同样不许丢：曲线走权威，设置走基线，两条路互不覆盖。
+    // Also kept with overrides: curves come from the authority, settings from the baseline.
     let mut authority = ParamAuthority::default();
     authority
         .write_range("root", "pitch", 0, &[61.0; 4], &[true; 4], 0.0)
@@ -369,7 +356,7 @@ fn compose_root_view_preserves_static_track_params() {
     assert_eq!(&view.params.pitch_edit[..4], &[61.0; 4]);
 }
 
-/// 从**参数表**反推基线时也要带上设置（冷恢复第一帧走这条路）。
+/// A baseline built from the parameter table keeps the settings too (first frame of cold restore).
 #[test]
 fn a_baseline_built_from_params_keeps_the_track_settings() {
     let params = TrackParamsState {
@@ -408,12 +395,9 @@ fn a_bad_run_is_quarantined_alone() {
     assert_eq!(report.dropped_runs, 1);
     assert!(authority.roots.is_empty());
 }
-/// **不变量：扫描窗口只由 run 自己决定，与工程长度无关。**
-///
-/// 这条用例钉住的是"合成成本不再随工程长度增长"这件事的形状：一条 100 s 处的
-/// 10 格 run，在一百万帧的工程里只应扫到它自己那 10 格（加一格余量）。区间算宽
-/// 只是白扫，算窄就会少画一段编辑线 —— 两种都不会报错，只会在现场表现为
-/// "某一段的编辑值变回原始值"。
+/// Invariant: the scan window depends only on the run, not on project length. A 10-cell run at
+/// 100 s in a million-frame project scans only its own 10 cells plus one cell of slack; too wide
+/// wastes work, too narrow drops part of the edit line.
 #[test]
 fn the_run_scan_window_is_bounded_by_the_run() {
     let run = PlacedRun::new(
@@ -430,14 +414,12 @@ fn the_run_scan_window_is_bounded_by_the_run() {
     assert_eq!(window.end, 10_011, "10 格 + 1 格余量");
 }
 
-/// **不变量：窗口化扫描不改变任何一个数值。**
-///
-/// 参考实现是旧写法（每个 run 逐帧全扫）。两者必须逐帧相同 —— 包括起点不在格上
-/// 的 run、与帧周期不一致的采样间隔（要求插值）、以及同一参数上的多条 run。
+/// Invariant: windowed scanning changes no value. The reference is the old full per-run scan;
+/// results must match frame by frame (off-grid starts, interpolated sampling, multiple runs).
 #[test]
 fn the_windowed_run_scan_matches_a_full_scan() {
     let frames = 400usize;
-    let fp = 10.0f64; // 100 帧 / 秒
+    let fp = 10.0f64; // 100 frames / s
     let baseline = RootBaseline {
         frame_period_ms: fp,
         pitch_orig: vec![100.0; frames],
@@ -445,7 +427,7 @@ fn the_windowed_run_scan_matches_a_full_scan() {
         ..Default::default()
     };
     let runs = vec![
-        // 起点 0.55 s 不在格上（格点是 0.56 s），覆盖到 0.85 s。
+        // Start 0.55 s is off-grid (grid point 0.56 s), covering up to 0.85 s.
         PlacedRun::new(
             1,
             1,
@@ -455,7 +437,7 @@ fn the_windowed_run_scan_matches_a_full_scan() {
                 seconds_per_frame: 0.01,
             },
         ),
-        // 紧接其后的一段，验证"上一条刚结束、下一条立刻开始"。
+        // The next segment, checking "one run ends, the next starts right away".
         PlacedRun::new(
             2,
             2,
@@ -465,7 +447,7 @@ fn the_windowed_run_scan_matches_a_full_scan() {
                 seconds_per_frame: 0.01,
             },
         ),
-        // 采样间隔 5 ms（比帧网格细一倍）：必须走插值。
+        // 5 ms sampling (twice as fine as the grid): must interpolate.
         PlacedRun::new(
             3,
             3,
@@ -484,7 +466,7 @@ fn the_windowed_run_scan_matches_a_full_scan() {
 
     let view = compose_root_view("root", &authority, &baseline, 0);
 
-    // 参考实现：旧写法（每个 run 从 0 扫到 count）。
+    // Reference: the old approach (each run scanned from 0 to count).
     let mut expected = vec![0.0f32; frames];
     let mut mask = vec![false; frames];
     let mut ordered = runs.iter().collect::<Vec<_>>();

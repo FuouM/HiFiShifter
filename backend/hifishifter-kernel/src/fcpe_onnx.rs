@@ -1,5 +1,6 @@
-//! FCPE ONNX音高检测：为片段分析提供F0，替代WORLD Harvest/DIO。
-//! 可用性查询只读；App生命周期显式预热，实际分析按需加载模型。
+//! FCPE ONNX pitch detection: supplies F0 for clip analysis in place of WORLD Harvest/DIO.
+//! Availability queries are read-only; the app lifecycle prewarms explicitly and real analysis
+//! loads the model on demand.
 
 use crate::sync::MutexExt;
 use num_complex::Complex32;
@@ -84,8 +85,8 @@ fn default_model_guess() -> Option<PathBuf> {
         return Some(bundled);
     }
 
-    // 开发树兜底：模型仍放在 app crate 的 `resources/` 下（那才是打包时带的东西）。
-    // 见 `nsf_hifigan_onnx.rs` 里同一处的说明。
+    // Dev-tree guard: the model still sits under the app crate's `resources/` (that is what
+    // packaging ships). See the same note in `nsf_hifigan_onnx.rs`.
     let app_bundled = manifest.parent().map(|p| {
         p.join("src-tauri")
             .join("resources")
@@ -104,7 +105,7 @@ fn default_model_guess() -> Option<PathBuf> {
         return Some(root_model);
     }
 
-    // 发布/便携环境：模型位于可执行文件同级的 models/ 目录中
+    // Release/portable environment: the models live in a models/ directory next to the executable
     if let Ok(exe) = std::env::current_exe() {
         if let Some(exe_dir) = exe.parent() {
             let p = exe_dir.join("models").join("fcpe").join("fcpe.onnx");
@@ -150,7 +151,7 @@ fn build_session_with_ep(onnx_path: &Path) -> Result<Session, String> {
 fn get_or_init_shared_session(
 ) -> Result<Arc<Mutex<Session>>, crate::vocoder_ort_session::SessionBuildError> {
     let mutex = SHARED_SESSION.get_or_init(|| Mutex::new(None));
-    // 快路径：已有会话直接克隆返回。
+    // Fast path: an existing session is cloned and returned.
     if let Some(session) = mutex
         .lock()
         .map_err(|e| format!("SHARED_SESSION lock poisoned: {e}"))?
@@ -158,22 +159,23 @@ fn get_or_init_shared_session(
     {
         return Ok(session);
     }
-    // 慢路径：构建在全局构建锁内进行（与 Vocoder / HNSEP 串行化，避免并发
-    // D3D12 初始化在驱动层死锁），且**不持有容器锁** —— 构建是秒级操作，
-    // 持容器锁构建会让设备切换与关机清理全部卡死。
-    // ★ 全局单飞锁：同一时刻全局只允许一次会话构建（创建 + 烟测整体）。
-    // DirectML 的设备创建与首次推理都不能与其他 DML 操作并发 —— 两种并发
-    // 都会在驱动层挂起（见 ort_session::session_build_lock 的说明）。同一
-    // 模块的第二个到达者在此等待，构建完成后经下方的双重检查直接复用结果，
-    // 因此**不会出现同一模块并发构建**。
-    // 挂起由烟测超时兜底：持有者最多持锁一个 SMOKE_TEST_TIMEOUT
-    // （DirectML 10s），随后 DirectML 被禁用、等待者立即以 CPU 继续 ——
-    // 等待有界，绝不永久卡死。
-    // 有界等待（20s）：持有者的构建挂起时不再让渲染线程永久阻塞 ——
-    // 超时返回 Err，本次会话加载失败 → 该 Clip 失败但 pass 继续推进。
+    // Slow path: build inside the global build lock (serialized with Vocoder / HNSEP, so
+    // concurrent D3D12 initialization cannot deadlock at the driver) and WITHOUT holding the
+    // container lock: building takes seconds, and holding the container lock would freeze device
+    // switching and shutdown cleanup. The global single-flight lock allows one session build
+    // (create + smoke test together) at a time: DirectML device creation and first inference must
+    // not run concurrently with other DML operations, or the driver hangs (see
+    // ort_session::session_build_lock). A second arrival for the same module waits here and reuses
+    // the result through the double check below, so one module is never built concurrently. A hang
+    // is bounded by the smoke-test timeout: the holder keeps the lock for at most one
+    // SMOKE_TEST_TIMEOUT (DirectML 10 s), then DirectML is disabled and waiters continue on CPU at
+    // once. The wait is also bounded (20 s): a hung build no longer blocks the render thread
+    // forever; on timeout it returns Err, the session load fails, that clip fails and the pass
+    // continues.
     let _build_flight =
         crate::vocoder_ort_session::acquire_session_build_lock(std::time::Duration::from_secs(20))?;
-    // 双重检查：等待期间其他线程（设备切换的异步预热）可能已完成构建。
+    // Double check: another thread (async prewarm after a device switch) may have finished
+    // building while waiting.
     if let Some(session) = mutex
         .lock()
         .map_err(|e| format!("SHARED_SESSION lock poisoned: {e}"))?
@@ -181,7 +183,8 @@ fn get_or_init_shared_session(
     {
         return Ok(session);
     }
-    // 构建期间 EP 设置再次变化（用户连续切换设备）→ 丢弃陈旧结果并重建。
+    // The EP setting changed again during the build (user switching devices repeatedly): discard
+    // the stale result and rebuild.
     for _ in 0..3 {
         let generation_before = crate::vocoder_ort_session::ep_settings_generation();
         ensure_ort_init()?;
@@ -196,8 +199,9 @@ fn get_or_init_shared_session(
         let mut guard = mutex
             .lock()
             .map_err(|e| format!("SHARED_SESSION lock poisoned: {e}"))?;
-        // 其他线程（设备切换的异步预热 / 并发的渲染线程）可能已完成构建：
-        // 复用已存在的会话，避免无谓替换与重复烟测。
+        // Another thread (async prewarm after a device switch / a concurrent render thread) may
+        // have finished building: reuse the existing session to avoid a needless swap and a
+        // repeated smoke test.
         if let Some(existing) = guard.as_ref() {
             return Ok(existing.clone());
         }
@@ -235,8 +239,9 @@ pub fn update_ort_ep(_choice: &str, _device_id: Option<i32>) {
             *guard = None;
         }
     }
-    // 异步预热：立即在后台用新 EP 重建会话，把秒级构建移出 pitch 分析热路径。
-    // 【测试进程不能留游离构建线程】见 `async_session_prewarm_enabled`。
+    // Async prewarm: rebuild the session in the background with the new EP right away, moving the
+    // seconds-long build off the pitch-analysis hot path. A test process must not leave stray
+    // build threads (see `async_session_prewarm_enabled`).
     if !crate::vocoder_ort_session::async_session_prewarm_enabled() {
         return;
     }
@@ -250,16 +255,16 @@ pub fn update_ort_ep(_choice: &str, _device_id: Option<i32>) {
         .ok();
 }
 
-/// 后台预热结果：None = 尚未尝试/进行中；Some(Ok) = 就绪；Some(Err) = 失败。
-/// `is_available()` 的非阻塞依据。
+/// Background prewarm result: None = not tried / in progress; Some(Ok) = ready; Some(Err) = failed.
+/// The non-blocking basis of `is_available()`.
 static PREWARM: OnceLock<Mutex<Option<Result<(), String>>>> = OnceLock::new();
 static PREWARM_STARTED: AtomicBool = AtomicBool::new(false);
 
-/// 幂等地启动一次后台会话预热（**绝不阻塞**调用线程）。
-///
-/// App启动流程显式调用；`is_available()`只读结果，不启动预热。会话构建可能耗时数秒
-/// （GPU EP 的首次推理尤其慢），绝不能发生在 UI 线程 / 前端初始化命令 /
-/// 引擎 worker / 快照构建上 —— 那会阻塞前端初始化与全部 IPC。
+/// Idempotently starts one background session prewarm (never blocks the calling thread). Called
+/// explicitly by the app startup flow; `is_available()` only reads the result and starts no
+/// prewarm. Session construction can take seconds (the first GPU-EP inference is especially
+/// slow) and must never happen on the UI thread / frontend init commands / the engine worker /
+/// snapshot building, where it would block frontend init and all IPC.
 pub fn ensure_background_prewarm() {
     if PREWARM_STARTED.swap(true, Ordering::AcqRel) {
         return;
@@ -267,14 +272,16 @@ pub fn ensure_background_prewarm() {
     let _ = std::thread::Builder::new()
         .name("ort-prewarm-fcpe".to_string())
         .spawn(|| {
-            // 【预热也要静音】预热做的是"建会话 + 首推理烟测"，与基准测试同一类负载，
-            // 而且它在**启动时**自动跑 —— 用户报的"启动就有杂音"正是它。
+            // Prewarm must be silent too: "build session + first-inference smoke test" is the same
+            // kind of load as the benchmark, and it runs automatically at startup (the reported
+            // "noise at startup").
             let _busy = crate::diagnostics_busy::enter("prewarm-fcpe");
             let _budget = crate::vocoder_ort_session::DiagnosticBudget::enter(2);
             let res = get_or_init_shared_session().map(|_| ());
-            // 【等不到租约不是结论】见 `prewarm_verdict`：诊断运行整段持有构建租约，
-            // 预热可能在它上面等到超时。那既不代表模型坏，也不该被缓存成"不可用"
-            // （那会让渲染链整条跳过直到重启）。
+            // Not getting a lease is not a verdict (see `prewarm_verdict`): a diagnostic run holds
+            // the build lease throughout and prewarm may time out waiting on it. That neither means
+            // the model is broken nor should be cached as "unavailable" (the render chain would
+            // skip everything until restart).
             match crate::vocoder_ort_session::prewarm_verdict(res) {
                 Some(verdict) => {
                     *PREWARM.get_or_init(|| Mutex::new(None)).lock_or_recover() = Some(verdict);
@@ -284,7 +291,7 @@ pub fn ensure_background_prewarm() {
         });
 }
 
-/// 已明确判定不可用时的错误信息（"尚未尝试"不算不可用）。
+/// Error message once definitively judged unavailable ("not attempted yet" is not unavailable).
 fn confirmed_unavailable() -> Option<String> {
     let guard = PREWARM.get_or_init(|| Mutex::new(None)).lock_or_recover();
     match guard.as_ref() {
@@ -293,12 +300,13 @@ fn confirmed_unavailable() -> Option<String> {
     }
 }
 
-/// **非阻塞**可用性查询：绝不构建会话（构建交给后台预热 / 显式加载路径）。
-///
-/// 尚未预热完成时返回 true（乐观）—— 调用方在 false 时会跳过处理器/分离/
-/// 分析路径，乐观是安全侧；真实失败会在首次实际使用或预热完成时暴露并缓存。
+/// Non-blocking availability query: never builds a session (building is left to background
+/// prewarm / the explicit load path). Before prewarm completes it returns true (optimistic):
+/// callers skip processor/separation/analysis paths on false, so optimism is the safe side, and
+/// a real failure shows up on first real use or at prewarm completion and is cached.
 pub fn is_available() -> bool {
-    // 保持只读；预热由宿主生命周期显式启动，实际分析仍按需加载，不能因查询创建后台线程。
+    // Stay read-only: the host lifecycle starts prewarm explicitly and real analysis still loads
+    // on demand, so a query must not create a background thread.
     match confirmed_unavailable() {
         Some(e) => {
             if debug_enabled() && !LOGGED_UNAVAILABLE.swap(true, Ordering::Relaxed) {
@@ -422,11 +430,10 @@ fn env_fcpe_fmax(sr: u32) -> f32 {
     })
 }
 
-/// 每次分析都要用到的、只由进程级常量决定的 STFT 前置产物。
-///
-/// `n_fft` / `win_size` 来自 `CACHED_FCPE_*`（env 读一次即固定），因此窗口系数与
-/// FFT plan 在整个进程内只需构建一次。原实现每次推理都 `FftPlanner::new()` +
-/// `hann_window()` 重建，分块后每 30 s 调一次，属于纯浪费。
+/// STFT precomputation used by every analysis and determined only by process-level constants:
+/// `n_fft` / `win_size` come from `CACHED_FCPE_*` (env read once, then fixed), so the window
+/// coefficients and FFT plan are built once per process. The old code rebuilt `FftPlanner::new()`
+/// + `hann_window()` on every inference, called every 30 s after chunking: pure waste.
 struct MelStftPlan {
     n_fft: usize,
     win_size: usize,
@@ -441,7 +448,8 @@ fn mel_stft_plan_cached(n_fft: usize, win_size: usize) -> Arc<MelStftPlan> {
     let mut guard = slot.lock_or_recover();
     if let Some(plan) = guard.as_ref() {
         if plan.n_fft == n_fft && plan.win_size == win_size {
-            // 取 Arc 后即释放锁：整段 mel 计算不该被这把锁串行化。
+            // Release the lock right after taking the Arc: the whole mel computation must not be
+            // serialized by it.
             return Arc::clone(plan);
         }
     }
@@ -456,11 +464,10 @@ fn mel_stft_plan_cached(n_fft: usize, win_size: usize) -> Arc<MelStftPlan> {
     plan
 }
 
-/// mel 滤波bank，展平为行主序 `[n_mels × n_freqs]`。
-///
-/// 同样只由进程级常量决定，构建一次即可。展平（而非保留 `Array2`）是为了让
-/// "某一 mel 带与功率谱的点积"退化成一次连续切片的 zip 求和 —— `Array2` 的
-/// `[[m, f]]` 逐元素索引在 128 × 513 的双重循环里无法向量化。
+/// The mel filter bank flattened row-major `[n_mels x n_freqs]`, also fixed by process-level
+/// constants and built once. Flattened (rather than keeping `Array2`) so "dot of one mel band
+/// with the power spectrum" becomes a zip-sum over one contiguous slice; `Array2` `[[m, f]]`
+/// element indexing cannot vectorize in a 128 x 513 double loop.
 struct MelFilterbank {
     sr: u32,
     n_fft: usize,
@@ -511,19 +518,19 @@ fn mel_filterbank_cached(
     flat
 }
 
-/// 计算 log-mel 频谱，返回 `(mel, n_frames)`。
+/// Computes the log-mel spectrum, returning `(mel, n_frames)`. `time_major` picks the output
+/// layout: `true` is `[n_frames x n_mels]` (one frame's mel contiguous), `false` is
+/// `[n_mels x n_frames]`; the caller asks for the axis the model expects, so a `[B,T,M]` model no
+/// longer needs a whole-block transpose copy.
 ///
-/// `time_major` 决定输出布局：`true` → `[n_frames × n_mels]`（一帧的 mel 连续），
-/// `false` → `[n_mels × n_frames]`。由调用方按模型期望的输入轴直接索取，因此
-/// `[B,T,M]` 的模型不再需要一次整块转置拷贝。
-///
-/// ## 为什么按帧融合，而不是先算整张频谱再乘 bank
-///
-/// 原实现先把功率谱写进一张 `n_freqs × n_frames`（= 513 × T）矩阵，第二遍才乘
-/// 滤波bank。那张矩阵是分析期单项最大的分配：16 kHz / hop 160 下 1 小时素材是
-/// 36 万帧 → 513 × 360k × 4B ≈ **739 MB**；而它每一列（一帧）算完即被消费、
-/// 从不回看。融合后只需 `n_freqs` 长度的功率 scratch，内存与素材长度彻底解耦，
-/// 顺带消除了"逐帧跨 513 行跳写"的糟糕缓存局部性。
+/// Why per-frame fusion instead of computing the whole spectrum first and multiplying the bank:
+/// the old implementation wrote the power spectrum into an `n_freqs x n_frames` (513 x T) matrix
+/// and multiplied the filter bank in a second pass. That matrix was the largest single allocation
+/// of analysis: at 16 kHz / hop 160, one hour of material is 360k frames, so
+/// 513 x 360k x 4 B ~ 739 MB, while every column (one frame) is consumed as soon as it is
+/// computed and never revisited. Fused, only an `n_freqs`-long power scratch is needed, memory is
+/// decoupled from material length, and the poor cache locality of strided writes across 513 rows
+/// disappears.
 fn build_mel_from_waveform(
     waveform: &[f32],
     in_sr: u32,
@@ -540,10 +547,10 @@ fn build_mel_from_waveform(
     if hop == 0 || n_fft == 0 || win_size == 0 || n_mels == 0 {
         return Err("fcpe mel config invalid".to_string());
     }
-    // win_size 与 n_fft 来自两个独立的环境变量，必须交叉校验：
-    // win_size > n_fft 时下方 `fft_buf[i]`（0..win_size 覆盖到 n_fft 之外）
-    // 与 `fft_buf[win_size..]` 都会直接越界 panic —— 环境变量是用户可配的
-    // 输入，这里必须把它变成一条可恢复的 Err。
+    // win_size and n_fft come from two independent env vars and must be cross-checked: with
+    // win_size > n_fft, `fft_buf[i]` (0..win_size reaches past n_fft) and `fft_buf[win_size..]`
+    // both index out of bounds and panic. The env vars are user-configurable input, so this must
+    // become a recoverable Err.
     if win_size > n_fft {
         return Err(format!(
             "fcpe mel config invalid: HIFISHIFTER_FCPE_WIN_SIZE ({win_size}) must not exceed HIFISHIFTER_FCPE_N_FFT ({n_fft})"
@@ -565,7 +572,7 @@ fn build_mel_from_waveform(
     let fb = mel_filterbank_cached(target_sr, n_fft, n_mels, fmin, fmax);
 
     let mut fft_buf = vec![Complex32::new(0.0, 0.0); n_fft];
-    // 单帧功率谱 scratch：整段分析里唯一与帧数无关的工作缓冲。
+    // Single-frame power spectrum scratch: the only working buffer independent of frame count.
     let mut power = vec![0.0f32; n_freqs];
     let mut frame_mel = vec![0.0f32; n_mels];
     let mut mel = vec![0.0f32; n_mels * n_frames];
@@ -735,29 +742,29 @@ fn build_waveform_tensor_for_rank(rank: usize, waveform: Vec<f32>) -> Result<Ten
     }
 }
 
-/// FCPE 模型的 I/O 元数据快照。
+/// Snapshot of the FCPE model's I/O metadata.
 struct FcpeModelIo {
-    /// 输入插口的 (名称, 张量秩, 元素类型)。
+    /// (name, tensor rank, element type) of each input slot.
     input_meta: Vec<(String, usize, Option<TensorElementType>)>,
-    /// 首个输入的声明形状（mel 输入用它判断 M=128 落在哪条轴）。
+    /// Declared shape of the first input (the mel input uses it to decide which axis holds M=128).
     mel_shape: Vec<i64>,
-    /// 人类可读的 I/O 概要，进错误信息与调试日志。
+    /// Human-readable I/O summary for error messages and debug logs.
     io_summary: String,
 }
 
-/// 双输入模型的具名标量副输入（sr 或占位 config）。
+/// Named scalar side input of a two-input model (sr or a placeholder config).
 enum FcpeScalarInput {
     Int64(Tensor<i64>),
     Int32(Tensor<i32>),
     Aux(Tensor<f32>),
 }
 
-/// 已构建完毕、等待推理的 FCPE 输入。
+/// FCPE inputs that are fully built and waiting for inference.
 enum PreparedFcpeInput {
     Single {
         name: String,
         tensor: Tensor<f32>,
-        /// 进 "FCPE run failed (...)" 错误信息的分支标签。
+        /// Branch tag for the "FCPE run failed (...)" error message.
         label: &'static str,
     },
     WithSecond {
@@ -769,11 +776,10 @@ enum PreparedFcpeInput {
     },
 }
 
-/// 读取 FCPE 模型的 I/O 元数据（会话对象初始化后固定不变）。
-///
-/// 【为什么单独一趟】把它从推理里拆出来，重 CPU 的 mel STFT 与输入张量
-/// 构建就能在**共享会话锁外**完成 —— 旧实现把整段 STFT 放在锁内，
-/// 多个分析线程会为一次与 ORT 无关的纯 CPU 计算互相排队。
+/// Reads the FCPE model's I/O metadata (fixed once the session object is initialized). It is a
+/// separate pass so the CPU-heavy mel STFT and input tensor construction happen **outside the
+/// shared session lock**; the old implementation ran the whole STFT inside the lock and analysis
+/// threads queued on pure CPU work unrelated to ORT.
 fn read_fcpe_model_io(session: &Session) -> FcpeModelIo {
     let input_meta: Vec<(String, usize, Option<TensorElementType>)> = session
         .inputs()
@@ -843,11 +849,10 @@ fn read_fcpe_model_io(session: &Session) -> FcpeModelIo {
     }
 }
 
-/// 按模型元数据构建全部输入张量（mel STFT / 波形拷贝 / 标量副输入）。
-///
-/// 纯 CPU 计算，不触碰 ORT 会话 —— 调用方必须在**共享会话锁外**执行它。
-/// 错误信息与旧实现逐字一致（含 io_summary 与分支标签），任何测试或日志
-/// 匹配都不受影响。
+/// Builds all input tensors from the model metadata (mel STFT / waveform copy / scalar side
+/// inputs). Pure CPU work that does not touch the ORT session: callers must run it outside the
+/// shared session lock. Error messages are verbatim identical to the old implementation (with
+/// io_summary and branch tag), so tests and log matching are unaffected.
 fn prepare_fcpe_input(
     io: &FcpeModelIo,
     waveform: &[f32],
@@ -858,7 +863,8 @@ fn prepare_fcpe_input(
         return Err("FCPE model has no inputs".to_string());
     }
 
-    // 直接按模型期望的轴序产出 mel，省掉一次整块转置拷贝。
+    // Produce the mel directly in the model's expected axis order, saving a whole-block
+    // transpose copy.
     let build_mel = || -> Result<Tensor<f32>, String> {
         let mel_axis = io.mel_shape.iter().position(|&d| d == 128).unwrap_or(2);
         let n_mels = 128usize;
@@ -971,7 +977,7 @@ fn prepare_fcpe_input(
     ))
 }
 
-/// 持锁推理已构建好的输入（唯一的锁内工作就是 `session.run`）。
+/// Runs inference on already-built inputs under the lock (the only in-lock work is `session.run`).
 fn run_prepared_fcpe_input(
     session: &mut Session,
     prepared: PreparedFcpeInput,
@@ -1019,10 +1025,9 @@ fn run_prepared_fcpe_input(
     ))
 }
 
-/// F0 推理（单声道 f32 输入）。
-///
-/// 分析流水线本身就以 f32 持有单声道素材（FCPE 的通道输入也是 f32），因此这是
-/// 首选入口 —— 走它就不会为了调用而把整段素材转成 f64 再转回来。
+/// F0 inference (mono f32 input). The analysis pipeline already holds mono material as f32 (the
+/// FCPE channel input is f32 too), so this is the preferred entry: it avoids converting the whole
+/// material to f64 and back just for the call.
 pub fn infer_f0_hz_f32(
     mono: &[f32],
     sample_rate: u32,
@@ -1046,8 +1051,8 @@ pub fn infer_f0_hz_f32(
 
     let shared = get_or_init_shared_session()?;
 
-    // 第一段（短暂持锁）：读取模型 I/O 元数据。会话对象初始化后元数据固定
-    // 不变；即使共享会话随后被重建（设备切换），同一路模型文件的元数据也一致。
+    // Stage 1 (brief lock): read the model I/O metadata. It is fixed once the session object is
+    // initialized, and stays identical for one model file even if the session is rebuilt.
     let io = {
         let session = shared
             .lock()
@@ -1055,11 +1060,11 @@ pub fn infer_f0_hz_f32(
         read_fcpe_model_io(&session)
     };
 
-    // 第二段（锁外）：构建输入张量。mel STFT 是纯 CPU 计算、与 ORT 无关，
-    // 放在共享会话锁内会让所有分析线程为它排队（旧实现的问题）。
+    // Stage 2 (unlocked): build the input tensors. The mel STFT is pure CPU work unrelated to
+    // ORT; inside the shared session lock it would queue every analysis thread (the old behavior).
     let prepared = prepare_fcpe_input(&io, mono, sample_rate)?;
 
-    // 第三段（持锁）：推理。锁内只剩 session.run 本身。
+    // Stage 3 (locked): inference; only session.run itself stays inside the lock.
     let mut session = shared
         .lock()
         .map_err(|e| format!("FCPE session lock poisoned: {e}"))?;

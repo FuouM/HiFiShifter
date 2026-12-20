@@ -1,6 +1,6 @@
 use super::*;
 
-/// LF 频谱在若干 (rd, f0, freq) 上必须是有限正值。
+/// The LF spectrum must be finite and positive at several (rd, f0, freq) points.
 #[test]
 fn lf_spectrum_is_finite_and_positive() {
     for &rd in &[0.1f64, 0.5, 1.0, 2.0, 2.9] {
@@ -19,21 +19,22 @@ fn lf_spectrum_is_finite_and_positive() {
     }
 }
 
-/// `TenseRd`：+100 减半、-100 翻倍，并钳在 [0.02, 3.0]。
+/// `TenseRd`: +100 halves, -100 doubles, clamped to [0.02, 3.0].
 #[test]
 fn tense_rd_halves_and_doubles() {
     assert!((GlottalRd::tense_rd(1.0, 100.0) - 0.5).abs() < 1e-12);
     assert!((GlottalRd::tense_rd(1.0, -100.0) - 2.0).abs() < 1e-12);
     assert!((GlottalRd::tense_rd(1.0, 0.0) - 1.0).abs() < 1e-12);
-    // 钳制
+    // Clamping
     assert!((GlottalRd::tense_rd(2.0, 100.0) - 1.0).abs() < 1e-12);
     assert_eq!(GlottalRd::tense_rd(0.001, 100.0), GlottalRd::MIN_RD);
     assert_eq!(GlottalRd::tense_rd(100.0, -100.0), GlottalRd::MAX_RD);
 }
 
-/// **不重新归一化的契约**：任何 Rd 变化下第一谐波增益恒为 1。
+/// No-renormalization contract: the first-harmonic gain stays 1 under any Rd change.
 ///
-/// 这是张力不改变感知响度的基础；若第一谐波被一起缩放，调张力会听到响度漂移。
+/// Tension leaves perceived loudness unchanged because of this; scaling the first harmonic
+/// too would make loudness drift when tension is adjusted.
 #[test]
 fn gains_keep_first_harmonic_at_unity() {
     for &(rd, rd2) in &[(1.0f64, 0.5f64), (1.0, 2.0), (0.5, 1.5), (2.5, 0.3)] {
@@ -46,8 +47,8 @@ fn gains_keep_first_harmonic_at_unity() {
     }
 }
 
-/// 张力为正（Rd 减小）时，高次谐波必须被**提升**（更亮）；
-/// 张力为负时被衰减。这是张力的方向契约。
+/// With positive tension (Rd decreases) higher harmonics must be boosted (brighter); with
+/// negative tension they are attenuated. This is the direction contract of tension.
 #[test]
 fn positive_tension_boosts_upper_harmonics() {
     let up = GlottalRd::gains(1.0, GlottalRd::tense_rd(1.0, 100.0), 220.0, 40);
@@ -64,13 +65,13 @@ fn positive_tension_boosts_upper_harmonics() {
     );
 }
 
-/// `Fit` 必须能从已知 Rd 生成的谐波幅度还原出该 Rd。
+/// `Fit` must recover Rd from harmonic amplitudes generated with a known Rd.
 #[test]
 fn fit_recovers_known_rd() {
     let f0 = 220.0;
     for &rd in &[0.4f64, 1.0, 1.8, 2.6] {
         let shape = GlottalRd::flow_shape(rd, f0, 40);
-        // 造出"经唇辐射后的观测幅度"
+        // Build the observed amplitudes after lip radiation.
         let amps: Vec<f64> = shape
             .iter()
             .enumerate()
@@ -84,7 +85,7 @@ fn fit_recovers_known_rd() {
     }
 }
 
-/// 谐波不足时 `Fit` 返回中性 1.0，而不是 panic 或荒谬值。
+/// With too few harmonics `Fit` returns the neutral 1.0, not a panic or absurd value.
 #[test]
 fn fit_with_too_few_harmonics_is_neutral() {
     assert_eq!(GlottalRd::fit(&[], 220.0), 1.0);
@@ -92,7 +93,7 @@ fn fit_with_too_few_harmonics_is_neutral() {
     assert_eq!(GlottalRd::fit(&[1.0, 0.5], 0.0), 1.0);
 }
 
-/// `Smooth`：未浊音帧由邻近浊音帧填充；全未浊音 → 1.0。
+/// `Smooth`: unvoiced frames are filled from neighboring voiced ones; none voiced → 1.0.
 #[test]
 fn smooth_fills_unvoiced_frames() {
     let rd = vec![0.5, 0.0, 0.0, 2.0];
@@ -100,7 +101,7 @@ fn smooth_fills_unvoiced_frames() {
     let out = GlottalRd::smooth(&rd, &voiced, 1);
     assert!((out[0] - 0.5).abs() < 1e-9);
     assert!((out[3] - 2.0).abs() < 1e-9);
-    // 中间两帧线性插值
+    // The two middle frames are linearly interpolated.
     assert!((out[1] - 1.0).abs() < 1e-6, "got {}", out[1]);
     assert!((out[2] - 1.5).abs() < 1e-6, "got {}", out[2]);
 
@@ -109,7 +110,7 @@ fn smooth_fills_unvoiced_frames() {
     assert!(out.iter().all(|&v| (v - 1.0).abs() < 1e-12));
 }
 
-/// 滑动平均窗必须真的平滑掉逐帧抖动。
+/// The moving-average window must actually smooth out frame-to-frame jitter.
 #[test]
 fn smooth_window_reduces_jitter() {
     let rd: Vec<f64> = (0..64)
@@ -125,26 +126,26 @@ fn smooth_window_reduces_jitter() {
     );
 }
 
-/// `GainAt`：第一谐波以下为 1；谐波之间对数线性；末谐波以上取末值。
+/// `GainAt`: 1 below the first harmonic; log-linear between harmonics; last value above.
 #[test]
 fn gain_at_interpolates_between_harmonics() {
     let gains = vec![1.0, 2.0, 4.0, 8.0];
     let f0 = 100.0;
-    // 第一谐波以下恒 1
+    // Always 1 below the first harmonic
     assert!((GlottalRd::gain_at(&gains, f0, 50.0) - 1.0).abs() < 1e-12);
-    // 恰在谐波上
+    // Exactly on a harmonic
     assert!((GlottalRd::gain_at(&gains, f0, 200.0) - 2.0).abs() < 1e-9);
-    // 谐波之间：1→2 的对数中点 = sqrt(2)
+    // Between harmonics: log midpoint of 1→2 = sqrt(2)
     let mid = GlottalRd::gain_at(&gains, f0, 150.0);
     assert!((mid - 2.0f64.sqrt()).abs() < 1e-9, "got {mid}");
-    // 末谐波以上取末值
+    // Last value above the last harmonic
     assert!((GlottalRd::gain_at(&gains, f0, 100_000.0) - 8.0).abs() < 1e-12);
-    // 空/非法输入 → 1
+    // Empty / invalid input → 1
     assert!((GlottalRd::gain_at(&[], f0, 200.0) - 1.0).abs() < 1e-12);
     assert!((GlottalRd::gain_at(&gains, 0.0, 200.0) - 1.0).abs() < 1e-12);
 }
 
-/// 唇辐射增益随频率单调上升。
+/// Lip-radiation gain rises monotonically with frequency.
 #[test]
 fn lip_gain_is_monotonic_increasing() {
     let mut prev = 0.0;

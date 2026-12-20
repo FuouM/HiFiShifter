@@ -1,18 +1,17 @@
 use super::*;
 
-/// ★★ 未画 DYN 不得成为"静音门"：基线的 0 只表示"这一帧没分析到内容"，
-/// 绝不能被当成增益 0（用户报告的"每隔一小会儿一个静音断点"）。
+/// An undrawn DYN must not become a "silence gate": a 0 in the baseline only means "no
+/// content analyzed for this frame" and must never be treated as gain 0 (users reported
+/// periodic silent gaps).
 ///
-/// 【现场形状】真实 31.8 s 人声（4 段数字静音）上，把一份**含 0 缺口**的电平基线
-/// 与一条**全线未画**的 `dyn` 曲线一起交给混音：静音段从 4 段变成 38 段、静音总量
-/// 63k → 221k 帧，洞全部落在有内容的帧上（听感即"每隔一小会儿一个静音断点"，
-/// 且倒放/取消倒放后洞会跟着上一次渲染的静音区走）。
-/// 根因是未画帧被解析成"目标 = 基线"，`compute_dyn_gain` 于是退化成
-/// `no_content_fade(基线)` —— 一个由响度分析曲线驱动的静音门。
+/// Observed case: on a real 31.8 s vocal (4 digital-silence runs), a level baseline with 0
+/// gaps plus a fully undrawn `dyn` curve turned 4 silent runs into 38 (63k -> 221k silent
+/// frames), all inside content. Root cause: undrawn frames resolved to "target = baseline", so
+/// `compute_dyn_gain` degraded to `no_content_fade(baseline)`, a gate driven by the loudness
+/// analysis curve.
 ///
-/// 【正对照为什么必须有】没有它，这条用例在"夹具根本没让 DYN 生效"时也会通过。
-/// 把同一区间画成目标 1.0（基线 0.5）后，该区间必须被放大成两倍 —— 证明 DYN 确实
-/// 接在这条夹具上。
+/// The positive control is required: without it the case would also pass when the fixture
+/// never engages DYN. Drawing the same range as target 1.0 (baseline 0.5) must double it.
 #[test]
 fn an_unset_dyn_curve_never_gates_the_audio_against_its_baseline() {
     let identity = "ara://dyn-gate";
@@ -20,7 +19,7 @@ fn an_unset_dyn_curve_never_gates_the_audio_against_its_baseline() {
     let root = plain.tracks[0].id.clone();
     const FRAMES: usize = 100; // 0.5 s @ 5 ms
     const GAP: std::ops::Range<usize> = 40..60;
-    // 基线在 GAP 里是 0（"这里没分析到内容"），其余 0.5。
+    // The baseline is 0 inside GAP ("no content analyzed here"), 0.5 elsewhere.
     let mut baseline_with_holes = vec![0.5f32; FRAMES];
     for value in &mut baseline_with_holes[GAP] {
         *value = 0.0;
@@ -33,7 +32,7 @@ fn an_unset_dyn_curve_never_gates_the_audio_against_its_baseline() {
         entry.extra_curves.insert("dyn".to_string(), curve);
         view
     };
-    // 0.5 s / 44.1 kHz 的谐波音（纯正弦会被分析判为清音，见 host_pcm::tone 的说明）。
+    // 0.5 s / 44.1 kHz harmonic tone (a pure sine is judged unvoiced, see host_pcm::tone).
     let samples: Vec<f32> = (0..22_050)
         .flat_map(|i| {
             let phase = 2.0 * std::f64::consts::PI * 220.0 * i as f64 / 44_100.0;
@@ -65,7 +64,7 @@ fn an_unset_dyn_curve_never_gates_the_audio_against_its_baseline() {
             .unwrap()
             .3
     };
-    // 帧 → 交错样本：一帧 5 ms ⇒ 每帧 220.5 个样本，两声道交错 ⇒ ×2。
+    // Frame -> interleaved samples: 5 ms per frame => 220.5 samples, x2 for stereo interleave.
     let gap_start = GAP.start * 5 * 44_100 / 1000 * 2;
     let gap_end = GAP.end * 5 * 44_100 / 1000 * 2;
     let peak = |buf: &[f32], lo: usize, hi: usize| -> f32 {
@@ -80,7 +79,7 @@ fn an_unset_dyn_curve_never_gates_the_audio_against_its_baseline() {
         "全线未画的 DYN 必须逐样本旁路：基线里的 0 不是增益 0"
     );
 
-    // 正对照：同一区间改成"目标 1.0 / 基线 0.5" ⇒ 必须放大成两倍。
+    // Positive control: the same range as "target 1.0 / baseline 0.5" => must double.
     let mut drawn = vec![-1.0f32; FRAMES];
     for value in &mut drawn[GAP] {
         *value = 1.0;
@@ -97,24 +96,25 @@ fn an_unset_dyn_curve_never_gates_the_audio_against_its_baseline() {
 fn export_reuses_rendered_clip_cache_faithfully() {
     use crate::state::TimelineState;
 
-    // 先缓存锁（串行化两个复用测试），再读锁（串行化"改拉伸全局"的用例）。
+    // Cache lock first (serializes the reuse tests), then the read lock (serializes tests
+    // that change the stretch global).
     let _cache_lock = REUSE_CACHE_TEST_LOCK.lock_or_recover();
 
-    // 渲染键会混入「运行时拉伸设置」这个进程级全局：算键的测试必须持读锁，
-    // 否则与"改该全局"的用例并发时，同一测试内的两次键计算会跨越一次全局变更
-    // —— 表现为"哨兵可见却没命中"的偶发失败（详见 `render_key::test_locks`）。
+    // The render key mixes in the process-global runtime stretch setting: key-computing tests
+    // must hold the read lock, or two key computations in one test can straddle a global change
+    // (sporadic "sentinel visible but no hit"; see `render_key::test_locks`).
     let _stretch_global = crate::render_key::test_locks::lock_stretch_global_read();
 
     let dir = std::env::temp_dir().join(format!("hfs_mix_reuse_{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    // 渲染缓存指向临时目录并启用（默认 enabled=true；location=system → system_dir）。
-    // 其它用例的 clip 都带 `apply_pitch_edit: false`，不满足复用门禁，
-    // 因此这次全局设置不会改变它们的行为。
+    // Point the render cache at a temp dir and enable it (default enabled=true;
+    // location=system -> system_dir). Other cases' clips use `apply_pitch_edit: false`, fail
+    // the reuse gate, and are unaffected by this global setting.
     crate::render_cache::init(dir.join("render_cache"));
     crate::render_cache::apply_settings(&crate::config::RenderCacheSettings::default());
 
     let wav_path = dir.join("tone.wav");
-    // 0.5s @44.1k 立体声：与 clip 长度对齐，使 segment 长度 == clip 局部帧数。
+    // 0.5 s @44.1k stereo, aligned to the clip length so segment length == clip local frames.
     {
         let spec = hound::WavSpec {
             channels: 2,
@@ -132,7 +132,7 @@ fn export_reuses_rendered_clip_cache_faithfully() {
     }
     let source_path = wav_path.to_string_lossy().to_string();
 
-    // 夹具按 clip id 参数化：不同 id ⇒ 不同缓存键，各断言互不干扰。
+    // The fixture is parameterized by clip id: different id => different cache key.
     let build_timeline = |clip_id: &str| reuse_test_timeline(&source_path, clip_id, false);
 
     let timeline = build_timeline("clip_reuse");
@@ -145,7 +145,7 @@ fn export_reuses_rendered_clip_cache_faithfully() {
                 start_sec: 0.0,
                 end_sec: Some(0.5),
                 stretch: crate::time_stretch::StretchAlgorithm::LinearResample,
-                apply_pitch_edit: true, // 复用门禁要求（与生产调用点一致）
+                apply_pitch_edit: true, // required by the reuse gate (as in production callers)
                 output: crate::encode::OutputSpec::wav_32f(),
                 quality_preset: QualityPreset::Export,
                 cancel_flag: None,
@@ -158,19 +158,17 @@ fn export_reuses_rendered_clip_cache_faithfully() {
         mix
     };
 
-    // 渲染缓存的目录/开关是**进程级全局状态**，而本套件里其它用例（以及
-    // `render_cache` 自身的用例）都可能改动它。每一步前都重新确立本测试的
-    // 目录与开关，断言因此不依赖"当前恰好还是上一次的设置"。
+    // The cache directory/switch is process-global and other cases (including `render_cache`'s
+    // own) may change it, so re-establish this test's dir and switch before every step.
     let setup_cache = || {
         crate::render_cache::init(dir.join("render_cache"));
         crate::render_cache::apply_settings(&crate::config::RenderCacheSettings::default());
     };
 
-    // ── A 回填 → B 命中：同一轮内自洽，不依赖循环外算出的键 ──────────────
-    // 渲染键会混入进程级全局（运行时拉伸设置），而本套件并行运行：把键算在
-    // 循环外、再去渲染，一旦全局在两次计算之间变了，两边就对不上 —— 表现为
-    // "偶发未命中"，与复用逻辑无关。因此每轮都重新"回填 → 命中"一遍：
-    // 两次渲染相邻，且键都由各自那次调用内部计算，天然自洽。
+    // -- A backfill -> B hit: self-consistent within one round --
+    // The render key mixes in a process-global (runtime stretch setting); computing it outside
+    // the loop can straddle a global change (sporadic misses unrelated to reuse). So every
+    // round redoes backfill -> hit: both renders are adjacent and compute their own keys.
     let mut faithful = false;
     let mut last = (0u32, 0u32);
     for _ in 0..40 {
@@ -196,10 +194,10 @@ fn export_reuses_rendered_clip_cache_faithfully() {
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
     if !faithful && last.0 == 0 {
-        // 【本环境的合成后端不稳定】并行测试下 ONNX 会话/模型可能渲染失败；
-        // 处理器报错时导出**拒绝回填**（半成品不得进缓存 —— 这正是
-        // `render_single_clip` 明确拒绝缓存的那类产物），因此没有条目可命中。
-        // 这不是复用逻辑的问题：这里断言那条**不变式**，而不是假装往返成功。
+        // The synthesis backend can be unstable here (ONNX session/model may fail under parallel
+        // tests). On processor errors export refuses to backfill (partial output must not enter
+        // the cache, as `render_single_clip` refuses), so nothing can hit. That is not a reuse
+        // bug: assert that invariant rather than pretend the round trip succeeded.
         assert_eq!(last.0, 0, "渲染失败时不得回填缓存");
         eprintln!(
             "[skip] 本环境处理器渲染失败（stored=0）：已断言「失败不缓存」不变式，跳过复用往返断言"
@@ -215,21 +213,21 @@ fn export_reuses_rendered_clip_cache_faithfully() {
             crate::render_cache::current_dir()
         );
 
-    // 复原：关闭缓存，避免影响同一进程内的其它用例。
+    // Restore: disable the cache so other cases in this process are unaffected.
     let mut off = crate::config::RenderCacheSettings::default();
     off.enabled = false;
     crate::render_cache::apply_settings(&off);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// 【导出复用整 Clip 渲染缓存 · 气声】缓存里的主 PCM 是"谐波（breath_gain=0）"，
-/// 气声是**独立 stem**；导出必须按同一条曲线把它混进成品（与播放同口径），
-/// 并且**不回填** —— 未命中时导出产出的是链内混好的成品，与缓存形态不同，
-/// 写进去会毒化播放路径。
+/// Export reusing the whole-clip render cache, breath variant: the cached main PCM is the
+/// harmonic part (breath_gain=0) and breath is an independent stem, which export must mix in
+/// along the same curve as playback and must not backfill (a miss produces an in-chain mixed
+/// result of a different shape that would poison playback).
 ///
-/// 这里手工写入一条"谐波全零 + stem 全 1"的条目：命中后输出应 ≈1.0
-/// （默认增益 1.0、clip/轨道增益 1.0、无淡化、声像居中），而不是 0 ——
-/// 这同时证明了两件事：气声层确实来自缓存，且混入路径真的执行了。
+/// An entry "harmonics all zero + stem all 1" is written by hand: a hit must output about 1.0
+/// (unit gains, no fade, centered pan), not 0, proving the breath layer comes from the cache
+/// and the mix path really ran.
 #[test]
 fn export_mixes_the_cached_breath_layer() {
     let _cache_lock = REUSE_CACHE_TEST_LOCK.lock_or_recover();
@@ -259,16 +257,17 @@ fn export_mixes_the_cached_breath_layer() {
 
     let frames = 22_050usize;
 
-    // 【为什么要重试】渲染键混入了进程级全局（运行时拉伸设置），而本套件并行运行：
-    // 即便持了共享读锁，仍可能与"改该全局"的用例交错一拍。漂移是瞬时的，
-    // 每次重写条目并重渲即可收敛；从未命中才说明读取路径没生效。
+    // Retry because the render key mixes in a process-global (runtime stretch setting) and
+    // suites run in parallel: even with the shared read lock a change can interleave. The drift
+    // is transient; rewriting the entry and re-rendering converges. Never hitting means the
+    // read path is not live.
     let mut outcome: Option<(Vec<f32>, (u32, u32))> = None;
     for _ in 0..40 {
         crate::render_cache::init(dir.join("render_cache"));
         crate::render_cache::apply_settings(&crate::config::RenderCacheSettings::default());
-        // 键**每轮重算**：它混入进程级全局（运行时拉伸设置），一旦全局在两次
-        // 计算之间变了，按旧键写的条目就永远不可能被命中 —— 那正是"重试也救不回"
-        // 的假失败。重算后，条目与下一次渲染必然用同一把键。
+        // Recompute the key every round: it mixes in the process-global stretch setting, and an
+        // entry written under a stale key can never hit. This way the entry and the next render
+        // share one key.
         let attempt_timeline = build("clip_breath");
         let key = export_clip_render_cache_key(
             &attempt_timeline,

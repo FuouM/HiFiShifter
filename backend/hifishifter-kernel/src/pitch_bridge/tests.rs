@@ -1,6 +1,7 @@
 use super::*;
 
-/// u ↔ 偏移必须严格互逆，且速率取绝对值（倒放的负速率不改变坐标域）。
+/// u <-> offset must be exact inverses, and the rate is taken as an absolute value (a negative
+/// reverse rate does not change the coordinate domain).
 #[test]
 fn the_take_time_domain_round_trips() {
     for rate in [1.0, 0.5, 2.0, -1.5] {
@@ -9,12 +10,12 @@ fn the_take_time_domain_round_trips() {
             assert!((take_u_to_offset(u, rate) - offset).abs() < 1e-12);
         }
     }
-    // 非法速率按 1 处理，而不是产生 NaN/0。
+    // An invalid rate counts as 1 instead of producing NaN/0.
     assert_eq!(offset_to_take_u(2.0, 0.0), 2.0);
     assert_eq!(offset_to_take_u(2.0, f64::NAN), 2.0);
 }
 
-/// 采样在点之间插值，在区间外保持端点值（不是 0）。
+/// Sampling interpolates between points and holds the end values outside the range (not 0).
 #[test]
 fn sampling_interpolates_and_holds_the_ends() {
     let points = [EnvelopePoint::new(1.0, 2.0), EnvelopePoint::new(3.0, 6.0)];
@@ -24,14 +25,15 @@ fn sampling_interpolates_and_holds_the_ends() {
     assert_eq!(sample_envelope(&[], 1.0), 0.0, "没有包络 = 不改音高");
 }
 
-/// 全零曲线不产生任何断点（保持宿主原状，不写空包络）。
+/// An all-zero curve produces no breakpoints (host state untouched, no empty envelope).
 #[test]
 fn a_flat_default_curve_produces_no_points() {
     let offsets = vec![0.0_f32; 64];
     assert!(build_take_pitch_points(&offsets, 5.0, 1.0, 1.0).is_empty());
 }
 
-/// 平坦非零曲线压成恰好两个端点，且换到 u 域（端点 = 0 与 长度×速率）。
+/// A flat non-zero curve compresses to exactly two endpoints in the u domain (0 and
+/// length x rate).
 #[test]
 fn a_flat_non_zero_curve_becomes_two_endpoints_in_take_time() {
     let offsets = vec![2.0_f32; 32];
@@ -43,7 +45,7 @@ fn a_flat_non_zero_curve_becomes_two_endpoints_in_take_time() {
     assert!((points[1].value - 2.0).abs() < 1e-9);
 }
 
-/// 斜坡只保留折点：点数远小于帧数，且首末值正确。
+/// A ramp keeps only its knees: far fewer points than frames, with correct first/last values.
 #[test]
 fn a_ramp_is_reduced_to_its_corners() {
     let offsets: Vec<f32> = (0..200).map(|index| index as f32 * 0.01).collect();
@@ -53,11 +55,12 @@ fn a_ramp_is_reduced_to_its_corners() {
     assert!((points[points.len() - 1].value - 1.99).abs() < 0.03);
 }
 
-// ─── 断点精简（弦斜率窗口实现） ──────────────────────────────────────
+// --- Breakpoint simplification (chord-slope window implementation) ---
 
-/// 直接求值的朴素参考实现：与弦斜率窗口版**逐点同判据**，只是每个候选都
-/// 从头复扫中间样本（平方）。它钉住"线性化不改语义"这件事 —— 窗口版与它
-/// 的差异只允许来自浮点舍入，任何构造出的曲线都不得给出不同的断点序列。
+/// Naive direct-evaluation reference: the same criterion point by point as the chord-slope
+/// window version, but rescanning the intermediate samples from scratch for every candidate
+/// (quadratic). It pins "linearization does not change semantics": the window version may
+/// differ only by float rounding, and no curve may produce a different breakpoint sequence.
 fn simplify_breakpoints_reference(
     samples: &[(f64, f64)],
     range_start: f64,
@@ -179,7 +182,8 @@ fn simplify_breakpoints_reference(
     out
 }
 
-/// 确定性伪随机（无外部依赖）：足够搅动出各种折线形态，且每次运行一致。
+/// Deterministic pseudo-random sequence (no external dependency): varied polylines, identical
+/// on every run.
 fn noise_sequence(length: usize, seed: u64) -> Vec<f64> {
     let mut state = seed | 1;
     (0..length)
@@ -193,13 +197,14 @@ fn noise_sequence(length: usize, seed: u64) -> Vec<f64> {
         .collect()
 }
 
-/// 窗口版必须与直接求值版给出**相同**的断点序列：随机折线（各种长度/容差）、
-/// 长直线接折点（曾经的平方路径）、重复时间戳与时间倒退（畸形输入）都要一致。
+/// The window version must give the same breakpoint sequence as direct evaluation: random
+/// polylines (various lengths/tolerances), a long line into a knee (the former quadratic
+/// path), duplicate timestamps and time going backwards (malformed input).
 #[test]
 fn the_slope_window_simplifier_matches_direct_evaluation() {
     let cases: Vec<Vec<(f64, f64)>> = {
         let mut cases = Vec::new();
-        // 随机折线：长度 × 种子 × 容差都扫一遍。
+        // Random polylines: sweep length x seed x tolerance.
         for length in [2usize, 3, 8, 64, 257] {
             for seed in [1u64, 7, 12345, 0xDEADBEEF] {
                 let noise = noise_sequence(length * 2, seed);
@@ -207,7 +212,7 @@ fn the_slope_window_simplifier_matches_direct_evaluation() {
                     .map(|i| {
                         (
                             i as f64 * 0.005,
-                            // 大幅值：让相邻点的差远超容差，逼出折点。
+                            // Large values force knees.
                             noise[i * 2] * 8.0,
                         )
                     })
@@ -219,7 +224,7 @@ fn the_slope_window_simplifier_matches_direct_evaluation() {
                 cases.push(gentle);
             }
         }
-        // 长直线段接折点（一段滑音接颤音的形态）：曾经的平方路径。
+        // A long straight segment into a knee (a glide into vibrato): the former quadratic path.
         let bent: Vec<(f64, f64)> = (0..4000usize)
             .map(|i| {
                 let t = i as f64 * 0.005;
@@ -232,7 +237,7 @@ fn the_slope_window_simplifier_matches_direct_evaluation() {
             })
             .collect();
         cases.push(bent);
-        // 重复时间戳（畸形）：同刻不同值、同刻同值各一组。
+        // Duplicate timestamps (malformed): one group with differing values, one with equal.
         cases.push(vec![
             (0.0, 1.0),
             (0.0, 1.0 + 0.02),
@@ -241,7 +246,7 @@ fn the_slope_window_simplifier_matches_direct_evaluation() {
             (0.02, 0.5),
         ]);
         cases.push(vec![(0.0, 1.0), (0.0, 1.0), (0.005, 1.0), (0.01, 2.0)]);
-        // 时间倒退（畸形）。
+        // Time going backwards (malformed).
         cases.push(vec![(0.02, 1.0), (0.01, 2.0), (0.005, 0.5), (0.03, 1.5)]);
         cases
     };
@@ -257,7 +262,7 @@ fn the_slope_window_simplifier_matches_direct_evaluation() {
     }
 }
 
-// ─── 未识别帧填充 ───────────────────────────────────────────────────────
+// --- Unvoiced frame filling ---
 
 fn policy(fill: UnvoicedFill, max_bridge_frames: usize) -> UnvoicedFillPolicy {
     UnvoicedFillPolicy {
@@ -270,7 +275,8 @@ fn policy(fill: UnvoicedFill, max_bridge_frames: usize) -> UnvoicedFillPolicy {
     }
 }
 
-/// 把"变量名 → 值"对当环境变量用（`with_env_overrides` 的注入版）。
+/// Use "name -> value" pairs as environment variables (the injected form of
+/// `with_env_overrides`).
 fn env<'a>(pairs: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<String> + 'a {
     move |name| {
         pairs
@@ -280,7 +286,7 @@ fn env<'a>(pairs: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<String> +
     }
 }
 
-/// `Zero` 是回归开关：输出必须与输入逐元素相同（含 0）。
+/// `Zero` is the regression switch: the output must equal the input element by element (0s too).
 #[test]
 fn zero_policy_reproduces_the_input_verbatim() {
     let offsets = [12.0f32, 0.0, 0.0, 7.0];
@@ -295,7 +301,7 @@ fn zero_policy_reproduces_the_input_verbatim() {
     assert_eq!(out, offsets.to_vec());
 }
 
-/// 全 voiced ⇒ 恒等（填充是恒等变换，不是"平滑"）。
+/// All voiced: identity (filling is an identity transform, not "smoothing").
 #[test]
 fn an_all_voiced_curve_is_untouched() {
     let offsets = [0.0f32, 2.0, 0.0];
@@ -306,7 +312,7 @@ fn an_all_voiced_curve_is_untouched() {
     );
 }
 
-/// 全 unvoiced ⇒ 恒等（没有可填的来源，不能凭空造值）。
+/// All unvoiced: identity (no source to fill from, no inventing values).
 #[test]
 fn an_all_unvoiced_curve_is_untouched() {
     let offsets = [0.0f32, 1.0, 2.0];
@@ -317,7 +323,7 @@ fn an_all_unvoiced_curve_is_untouched() {
     );
 }
 
-/// 段首：只有右侧有依据 ⇒ hold 后值。
+/// Segment start: only the right side has evidence, so hold the later value.
 #[test]
 fn a_leading_unvoiced_run_holds_the_first_voiced_value() {
     let offsets = [0.0f32, 0.0, 0.0, 5.0, 6.0];
@@ -328,7 +334,7 @@ fn a_leading_unvoiced_run_holds_the_first_voiced_value() {
     );
 }
 
-/// 段尾：只有左侧有依据 ⇒ hold 前值。
+/// Segment end: only the left side has evidence, so hold the earlier value.
 #[test]
 fn a_trailing_unvoiced_run_holds_the_last_voiced_value() {
     let offsets = [5.0f32, 6.0, 0.0, 0.0];
@@ -339,7 +345,7 @@ fn a_trailing_unvoiced_run_holds_the_last_voiced_value() {
     );
 }
 
-/// 间隙长度**正好等于**阈值 ⇒ 插值（阈值是"≤"，不是"<"）。
+/// A gap **exactly equal** to the threshold interpolates (the threshold is "<=", not "<").
 #[test]
 fn a_gap_exactly_at_the_threshold_is_interpolated() {
     let offsets = [2.0f32, 0.0, 0.0, 3.0];
@@ -349,7 +355,7 @@ fn a_gap_exactly_at_the_threshold_is_interpolated() {
     assert!((out[2] - 8.0 / 3.0).abs() < 1e-6, "{out:?}");
 }
 
-/// 间隙比阈值长一帧 ⇒ 走长间隙规则（hold）。
+/// A gap one frame longer than the threshold follows the long-gap rule (hold).
 #[test]
 fn a_gap_one_frame_past_the_threshold_holds() {
     let offsets = [2.0f32, 0.0, 0.0, 0.0, 3.0];
@@ -358,7 +364,8 @@ fn a_gap_one_frame_past_the_threshold_holds() {
     assert_eq!(&out[1..4], &[2.0, 2.0, 2.0]);
 }
 
-/// 插值不得改写两端的有声帧，且中间严格单调。
+/// Interpolation must not rewrite the voiced frames at both ends and is strictly monotonic
+/// in between.
 #[test]
 fn interpolation_never_touches_the_bounding_frames() {
     let offsets = [2.0f32, 0.0, 0.0, 0.0, 3.0];
@@ -370,7 +377,7 @@ fn interpolation_never_touches_the_bounding_frames() {
     assert!(out[1] > 2.0 && out[3] < 3.0, "严格夹在两端之间：{out:?}");
 }
 
-/// 两端异号 ⇒ hold，绝不造出穿过 0 的中间值。
+/// Opposite signs at the two ends: hold, never invent intermediate values crossing 0.
 #[test]
 fn a_sign_flip_gap_holds_instead_of_crossing_zero() {
     let offsets = [12.0f32, 0.0, 0.0, -5.0];
@@ -379,7 +386,7 @@ fn a_sign_flip_gap_holds_instead_of_crossing_zero() {
     assert_eq!(&out[1..3], &[12.0, 12.0], "{out:?}");
 }
 
-/// 差值超过跨度上限 ⇒ hold（哪怕间隙很短）。
+/// A difference above the span limit: hold (even for a short gap).
 #[test]
 fn a_large_span_gap_holds() {
     let offsets = [12.0f32, 0.0, 0.0, 7.0];
@@ -388,7 +395,8 @@ fn a_large_span_gap_holds() {
     assert_eq!(&out[1..3], &[12.0, 12.0], "{out:?}");
 }
 
-/// 长**静音**间隙插值：听不见，但消掉了落在下一句起音上的阶跃。
+/// A long **silent** gap interpolates: inaudible, but it removes the step landing on the next
+/// phrase's onset.
 #[test]
 fn a_silent_long_gap_is_interpolated() {
     let offsets = [2.0f32, 0.0, 0.0, 0.0, 3.0];
@@ -405,7 +413,7 @@ fn a_silent_long_gap_is_interpolated() {
     assert!((out[3] - 2.75).abs() < 1e-6, "{out:?}");
 }
 
-/// 长**可闻**间隙 hold：插值会让辅音被移调到中间调。
+/// A long **audible** gap holds: interpolating would shift consonants to an intermediate pitch.
 #[test]
 fn a_loud_long_gap_holds() {
     let offsets = [2.0f32, 0.0, 0.0, 0.0, 3.0];
@@ -420,18 +428,18 @@ fn a_loud_long_gap_holds() {
     assert_eq!(&out[1..4], &[2.0, 2.0, 2.0], "{out:?}");
 }
 
-/// **缺失的能量 ≠ 静音**：`None` 必须走 hold，不能走插值。
+/// **Missing energy is not silence**: `None` must hold, never interpolate.
 ///
-/// 【为什么这条最容易写错】"没有电平数据"看起来像"电平是 0"，而 0 低于静音门
-/// ⇒ 判成静音 ⇒ 插值。于是"未知"被悄悄翻译成"确定的静音"，一条本该 hold 的
-/// 长间隙开始凭空造中间调。
+/// Easy to get wrong: "no level data" looks like "level is 0", which is below the silence
+/// gate, so it is judged silent and interpolated. "Unknown" is silently turned into "certainly
+/// silent", and a long gap that should hold starts inventing intermediate pitches.
 #[test]
 fn missing_energy_is_not_treated_as_silence() {
     let offsets = [2.0f32, 0.0, 0.0, 0.0, 3.0];
     let voiced = [true, false, false, false, true];
     let out = fill_unvoiced_offsets(&offsets, &voiced, None, &policy(UnvoicedFill::Bridge, 1));
     assert_eq!(&out[1..4], &[2.0, 2.0, 2.0], "{out:?}");
-    // 电平比窗口短同样是"不知道"。
+    // A level table shorter than the window is also "unknown".
     let short = [0.0f32, 0.0];
     let out = fill_unvoiced_offsets(
         &offsets,
@@ -446,7 +454,8 @@ fn missing_energy_is_not_treated_as_silence() {
     );
 }
 
-/// 用户主动画成 0 的**有声**帧必须原样保留 —— 那是用户的意思，不是"没有音高"。
+/// **Voiced** frames the user deliberately drew as 0 must be kept as is: that is intent, not
+/// "no pitch".
 #[test]
 fn a_user_zero_frame_is_never_filled() {
     let offsets = [3.0f32, 0.0, 0.0, 2.0];
@@ -457,7 +466,7 @@ fn a_user_zero_frame_is_never_filled() {
     assert_eq!(out[3], 2.0);
 }
 
-/// `Dry`：长可闻间隙 hold **0**，与渲染端"无 F0 有能量 ⇒ 干声"对齐。
+/// `Dry`: a long audible gap holds **0**, matching the renderer's "no F0 but energy = dry".
 #[test]
 fn dry_policy_holds_zero_inside_a_long_audible_gap() {
     let offsets = [3.0f32, 0.0, 0.0, 0.0, 4.0];
@@ -471,7 +480,7 @@ fn dry_policy_holds_zero_inside_a_long_audible_gap() {
     );
     assert_eq!(&out[1..4], &[0.0, 0.0, 0.0], "{out:?}");
 
-    // 带斜坡时尾部爬到右侧值（`to` 是下一帧 voiced 的实际值）。
+    // With a ramp the tail climbs to the right value (`to` is the actual next voiced value).
     let mut ramped = policy(UnvoicedFill::Dry, 1);
     ramped.ramp_frames = 2;
     let out = fill_unvoiced_offsets(&offsets, &voiced, Some(&energy), &ramped);
@@ -480,11 +489,12 @@ fn dry_policy_holds_zero_inside_a_long_audible_gap() {
     assert!((out[3] - 4.0).abs() < 1e-6, "{out:?}");
 }
 
-/// 斜坡长度只改"过渡多长"，不改断点预算（线性段仍被压成两端点）。
+/// Ramp length only changes how long the transition is, not the breakpoint budget (linear
+/// segments still compress to two endpoints).
 #[test]
 fn ramp_frames_does_not_change_the_point_count() {
-    // frames 0..10 voiced 0；10..30 unvoiced 且可闻（hold 前值 0）；
-    // 30..40 voiced 12 ⇒ 一个阶跃。ramp=4 把它磨成 4 帧线性。
+    // frames 0..10 voiced 0; 10..30 unvoiced and audible (hold the earlier 0);
+    // 30..40 voiced 12: a step. ramp=4 turns it into a 4-frame linear segment.
     let mut offsets = vec![0.0f32; 40];
     for slot in offsets.iter_mut().skip(30) {
         *slot = 12.0;
@@ -503,7 +513,8 @@ fn ramp_frames_does_not_change_the_point_count() {
     assert_eq!(count(0), count(4), "线性斜坡不该增加断点");
 }
 
-/// 四个常量的取值只能靠听 ⇒ 环境变量 A/B 钩子必须真的能改到它们。
+/// The four constants can only be tuned by ear, so the environment A/B hook must really change
+/// them.
 #[test]
 fn the_environment_can_switch_the_policy_and_its_thresholds() {
     let base = UnvoicedFillPolicy::for_frame_period(UnvoicedFill::Bridge, 5.0);
@@ -518,12 +529,12 @@ fn the_environment_can_switch_the_policy_and_its_thresholds() {
     assert_eq!(tuned.max_bridge_frames, 24, "120 ms ÷ 5 ms = 24 帧");
     assert_eq!(tuned.ramp_frames, 4);
     assert!((tuned.silence_peak - 0.01).abs() < 1e-9);
-    // 0 毫秒是合法值：禁用插值（等价于纯 hold）。
+    // 0 ms is valid: it disables interpolation (equivalent to pure hold).
     let off = base.with_overrides_from(env(&[("HIFISHIFTER_TAKE_PITCH_MAX_BRIDGE_MS", "0")]));
     assert_eq!(off.max_bridge_frames, 0);
 }
 
-/// 解析不了的值**保持原值**，不做部分覆盖。
+/// Values that cannot be parsed **keep the original value**; no partial override.
 #[test]
 fn an_unparsable_override_keeps_the_default() {
     let base = UnvoicedFillPolicy::for_frame_period(UnvoicedFill::Bridge, 5.0);
@@ -539,7 +550,8 @@ fn an_unparsable_override_keeps_the_default() {
     assert_eq!(tuned.fill, UnvoicedFill::Bridge, "非法档位回退默认");
 }
 
-/// 配置里存的是名字，两个方向必须互逆（否则"存 dry、读回 bridge"）。
+/// Config stores names, so both directions must be inverses (else "store dry, read back
+/// bridge").
 #[test]
 fn the_policy_names_round_trip_through_the_loose_parser() {
     for fill in [

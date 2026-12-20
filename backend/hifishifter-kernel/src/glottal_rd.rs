@@ -1,39 +1,12 @@
-//! 声门源 LF 模型的 Rd 参数：拟合与逐谐波增益（张力 / tension 的核心）。
+//! Rd of the LF glottal-source model: fitting and per-harmonic gain (the core of tension).
 //!
-//! # 主要内容
-//! - [`LfModel`]：Liljencrants-Fant 声门流导数模型。由 Rd 求模型时序参数
-//!   （Fant 1995 / Huber & Roebel 2014），并求其频谱（Doval & d'Alessandro 1997）。
-//! - [`GlottalRd`]：由谐波幅度拟合 Rd；求 Rd 变化时各谐波的增益；在谐波之间插值。
-//!
-//! # 作用
-//! 提供「张力」参数的物理模型层：张力不直接做频谱倾斜，而是解释为**声门源形状
-//! 参数 Rd 的变化**——Rd 越小声门闭合越急促、频谱越亮（越"紧"）。因此张力编辑
-//! 只重塑谐波结构，不改变基频、不引入噪声，感知响度也天然稳定（第一谐波恒为
-//! 参考点，不重新归一化）。
-//!
-//! # 与其他模块的关系
-//! - 由 [`crate::rd_tension`] 在 HNSep 谐波支上驱动：先拟合源 Rd，再按张力求
-//!   目标 Rd 的逐谐波增益，施加到目标音高的谐波位置上。
-//! - 由 [`crate::renderer::chain`] 的 `HiFiGanStage` 在 mel 分析**之前**调用，
-//!   使声码器重合成出新的音色。
-//! - 采样率无关：所有计算都在归一化时间（周期 T0 的比例）与 Hz 域完成。
-//!
-//! # 来源
-//! 移植自 OpenUtau 0.1.571-beta（MIT）的 `OpenUtau.Core/Analysis/LfModel.cs` 与
-//! `OpenUtau.Core/Analysis/GlottalRd.cs`；后者的 LF 模型部分又是 ciglet
-//! （Kanru Hua，BSD-3-Clause）的 `cig_lfmodel_from_rd` / `cig_lfmodel_spectrum`
-//! 的移植。本文件为 Rust 改写，算法与常量保持一致，仅调整了数据结构与命名。
-//!
-//! # 维护说明
-//! - `Fit` 的 Itakura-Saito 距离与 64 点网格 + 抛物线细化是**数值契约**：
-//!   改动网格范围/密度会改变所有既有工程渲染出的音色。
-//! - `FlowShape` 的第一谐波归一化是「不重新归一化」约定的基础，不得移除。
+//! Design notes: docs/backend/hifishifter-kernel/glottal_rd.md
 
 use std::f64::consts::PI;
 
-// ─── LF 声门模型 ──────────────────────────────────────────────────────────────
+// ─── LF glottal model ─────────────────────────────────────────────────────────
 
-/// LF 模型的时序参数（以周期 T0 的比例表示）与激励幅度。
+/// Timing parameters of the LF model (as fractions of the period T0) and excitation amplitude.
 #[derive(Debug, Clone, Copy)]
 pub struct LfModelParams {
     pub tp: f64,
@@ -43,7 +16,7 @@ pub struct LfModelParams {
     pub ee: f64,
 }
 
-/// 展开后的模型系数（频谱求值用）。
+/// Expanded model coefficients (for spectrum evaluation).
 #[derive(Debug, Clone, Copy, Default)]
 struct LfParam {
     t0: f64,
@@ -60,13 +33,13 @@ struct LfParam {
     scale: f64,
 }
 
-/// 声门源 LF 模型。
+/// LF glottal-source model.
 pub struct LfModel;
 
 impl LfModel {
-    /// 由 Rd 求 LF 时序参数（Fant 1995 / Huber & Roebel 2014 的拟合式）。
+    /// LF timing parameters from Rd (fit of Fant 1995 / Huber & Roebel 2014).
     ///
-    /// 分段点 `rd = 0.21` / `rd = 2.7` 来自原实现的拟合区间划分，不要调整。
+    /// The breakpoints `rd = 0.21` / `rd = 2.7` come from the original fit ranges; do not change.
     pub fn from_rd(rd: f64, t0: f64, ee: f64) -> LfModelParams {
         let rap = if rd < 0.21 {
             1e-6
@@ -109,7 +82,7 @@ impl LfModel {
         2.0 * p.sin_wg_te * p.a_coef * x + p.sin_wg_te - p.wg * p.te * (-x * p.te).exp()
     }
 
-    /// 牛顿迭代 8 次求 a（原实现固定 8 次，不做收敛判定）。
+    /// 8 Newton iterations for a (the original uses a fixed 8, no convergence test).
     fn newton_search(p: &LfParam) -> f64 {
         let mut a = 0.0;
         for _ in 0..8 {
@@ -126,7 +99,7 @@ impl LfModel {
         let mut scale = 1.0;
         const MAX_HZ: f64 = 800.0;
         let mut t0 = model.t0;
-        // 高于 800 Hz 的 f0 用缩放后的模型近似（LF 模型的有效上限）。
+        // f0 above 800 Hz uses a scaled model approximation (the LF model's effective limit).
         if t0 < 1.0 / MAX_HZ {
             scale = 1.0 / t0 / MAX_HZ;
             t0 = 1.0 / MAX_HZ;
@@ -154,10 +127,10 @@ impl LfModel {
         ret
     }
 
-    /// 声门流导数频谱在给定频率（Hz）处的幅度。
+    /// Magnitude of the glottal-flow-derivative spectrum at the given frequencies (Hz).
     ///
-    /// 移植自 ciglet 的 `cig_lfmodel_spectrum`（Doval & d'Alessandro 1997）。
-    /// `freq` 为空时返回空 Vec。
+    /// Ported from ciglet's `cig_lfmodel_spectrum` (Doval & d'Alessandro 1997).
+    /// Returns an empty Vec when `freq` is empty.
     pub fn spectrum(model: LfModelParams, freq: &[f64]) -> Vec<f64> {
         let p = Self::param_from_model(model);
         let (e, a, wg, e0) = (p.e, p.a, p.wg, p.e0);
@@ -193,7 +166,7 @@ impl LfModel {
             let (num_re, num_im) = exp_complex(0.0, -omega * te);
             let num_re = model.ee * num_re;
             let num_im = model.ee * num_im;
-            // 分母 d1 = i*e*Ta*Omega, d2 = e + i*Omega
+            // Denominators d1 = i*e*Ta*Omega, d2 = e + i*Omega
             let (d1_re, d1_im) = (0.0, e * ta * omega);
             let (d2_re, d2_im) = (e, omega);
             let den_re = d1_re * d2_re - d1_im * d2_im;
@@ -210,7 +183,7 @@ impl LfModel {
 
             // P4
             let (p4_re, p4_im) = if e1e_ta < 1.0 {
-                // 数值稳定近似
+                // Numerically stable approximation
                 (0.0, -e * ta * omega)
             } else {
                 let (x_re, x_im) = exp_complex(0.0, -omega * (t0 - te));
@@ -228,16 +201,16 @@ impl LfModel {
     }
 }
 
-/// exp(re + i*im) → (re, im)。
+/// exp(re + i*im) → (re, im).
 #[inline]
 fn exp_complex(re: f64, im: f64) -> (f64, f64) {
     let e = re.exp();
     (e * im.cos(), e * im.sin())
 }
 
-/// Brent 求根（原实现为 `FZero`，移植自 scipy 风格实现）。
+/// Brent root finding (`FZero` in the original, ported from a scipy-style implementation).
 ///
-/// 区间端点同号时退化为中点（原实现行为）。
+/// Falls back to the midpoint when the endpoints have the same sign (original behavior).
 fn fzero<F: Fn(f64) -> f64>(func: F, xmin: f64, xmax: f64) -> f64 {
     const EPS: f64 = 1e-8;
     let (mut a, mut b) = (xmin, xmax);
@@ -261,12 +234,12 @@ fn fzero<F: Fn(f64) -> f64>(func: F, xmin: f64, xmax: f64) -> f64 {
     let mut mflag = true;
     while fb.abs() > EPS && (a - b).abs() > EPS {
         let s = if fa != fc && fb != fc {
-            // 逆二次插值
+            // Inverse quadratic interpolation
             a * fb * fc / (fa - fb) / (fa - fc)
                 + b * fa * fc / (fb - fa) / (fb - fc)
                 + c * fa * fb / (fc - fa) / (fc - fb)
         } else {
-            // 割线
+            // Secant
             b - fb * (b - a) / (fb - fa)
         };
         let cond = (s < (3.0 * a + b) / 4.0 || s > b)
@@ -277,7 +250,7 @@ fn fzero<F: Fn(f64) -> f64>(func: F, xmin: f64, xmax: f64) -> f64 {
         let s = if cond {
             let s = (a + b) / 2.0;
             if s == b || s == a {
-                break; // 已达精度极限
+                break; // precision limit reached
             }
             mflag = true;
             s
@@ -304,32 +277,28 @@ fn fzero<F: Fn(f64) -> f64>(func: F, xmin: f64, xmax: f64) -> f64 {
     b
 }
 
-// ─── Rd 拟合与增益 ────────────────────────────────────────────────────────────
+// ─── Rd fitting and gain ──────────────────────────────────────────────────────
 
-/// 声门源形状参数 Rd：由谐波幅度拟合，并给出移动 Rd 时的逐谐波增益。
+/// Glottal-source shape parameter Rd: fitted from harmonic amplitudes, and gives the
+/// per-harmonic gain when Rd moves.
 ///
-/// Rd 越小 → 声门闭合越急促 → 高频越强（听感"更紧、更亮"）。
-/// **第一谐波是参考点**：编辑保持它不变，只重塑其余谐波。
+/// Smaller Rd → faster glottal closure → stronger highs ("tighter, brighter").
+/// The first harmonic is the reference point: edits keep it fixed and reshape the rest.
 pub struct GlottalRd;
 
 impl GlottalRd {
     pub const MIN_RD: f64 = 0.02;
     pub const MAX_RD: f64 = 3.0;
-    /// 拟合时考察的最高谐波频率（Hz）。
+    /// Highest harmonic frequency considered when fitting (Hz).
     pub const MAX_FIT_HZ: f64 = 8000.0;
     const MAX_FIT_HARMONICS: usize = 80;
     const GRID_SIZE: usize = 64;
     const LIP_RADIUS_CM: f64 = 1.5;
 
-    /// 每个网格 Rd 对应的**谐波功率形状**（`FlowShape^2`，长 `MAX_FIT_HARMONICS`）。
+    /// Harmonic power shape per grid Rd (`FlowShape^2`, length `MAX_FIT_HARMONICS`).
     ///
-    /// 【为什么必须是进程级常量】这张表**不依赖输入**（谐波次数上 LF 形状与 f0 无关，
-    /// 见 `flow_shape` 的说明），但 `fit` 是**逐帧**调用的。若在 `fit` 内部现算，
-    /// 每帧都要重跑 64 次 LF 频谱求值（每次含 Brent 求根 + 8 次牛顿迭代）——
-    /// 实测 0.658 ms/帧，占 `fit` 总耗时的 99%，1 分钟音频要多花约 6.9 秒。
-    /// OpenUtau 用 `static readonly double[][] flowPower` 只算一次，此处对齐该做法。
-    ///
-    /// 用 `OnceLock` 而非 `const`：表的内容需要浮点运算才能得到，无法在编译期求值。
+    /// Process-wide constant because it does not depend on the input, while `fit` runs per
+    /// frame (see the docs page). `OnceLock` rather than `const`: it needs float math.
     fn flow_power_table() -> &'static [Vec<f64>] {
         static TABLE: std::sync::OnceLock<Vec<Vec<f64>>> = std::sync::OnceLock::new();
         TABLE.get_or_init(|| {
@@ -345,7 +314,6 @@ impl GlottalRd {
         })
     }
 
-    /// Rd 网格（MinRd..MaxRd 均分 GRID_SIZE 点）。
     fn grid() -> [f64; Self::GRID_SIZE] {
         let mut g = [0.0f64; Self::GRID_SIZE];
         for (i, v) in g.iter_mut().enumerate() {
@@ -355,15 +323,16 @@ impl GlottalRd {
         g
     }
 
-    /// 张力（-100..100）对应的 Rd：+100 使 Rd 减半，-100 使 Rd 翻倍。
+    /// Rd for a tension in -100..100: +100 halves Rd, -100 doubles it.
     pub fn tense_rd(rd: f64, tension: f64) -> f64 {
         (rd * 2.0f64.powf(-tension / 100.0)).clamp(Self::MIN_RD, Self::MAX_RD)
     }
 
-    /// 声门流幅度（LF 导数频谱除以频率）在 f0 的第 1..n 次谐波上的相对值，
-    /// **以第一谐波归一化**。
+    /// Glottal-flow magnitude (LF derivative spectrum divided by frequency) on harmonics 1..n
+    /// of f0, normalized by the first harmonic.
     ///
-    /// 谐波次数上 LF 形状不依赖 f0（在模型 800 Hz 上限以下），故拟合时可用单一 f0。
+    /// Per harmonic number the LF shape does not depend on f0 (below the model's 800 Hz limit),
+    /// so fitting can use a single f0.
     pub fn flow_shape(rd: f64, f0: f64, n: usize) -> Vec<f64> {
         if n == 0 {
             return Vec::new();
@@ -384,9 +353,9 @@ impl GlottalRd {
             .collect()
     }
 
-    /// 活塞式唇辐射增益：`|j w L R / (R + j w L)|`。
+    /// Piston lip-radiation gain: `|j w L R / (R + j w L)|`.
     ///
-    /// `R` / `L` 是唇半径对应的辐射阻与辐射感。
+    /// `R` / `L` are the radiation resistance and inductance for the lip radius.
     pub fn lip_gain(hz: f64) -> f64 {
         let r = 128.0 / (9.0 * PI * PI);
         let l = 8.0 * Self::LIP_RADIUS_CM / 100.0 / (3.0 * PI * 340.0);
@@ -395,15 +364,14 @@ impl GlottalRd {
         wl * r / (r * r + wl * wl).sqrt()
     }
 
-    /// 由谐波幅度拟合 Rd。
+    /// Fits Rd from harmonic amplitudes.
     ///
-    /// 流程：
-    /// 1. 逐谐波除掉唇辐射，转成功率域；
-    /// 2. 在 64 点 Rd 网格上以 **Itakura-Saito 距离**（功率域）比较，
-    ///    模型增益由第一谐波定出；
-    /// 3. 用抛物线在最优网格点附近细化。
+    /// 1. Divide out lip radiation per harmonic and convert to the power domain;
+    /// 2. Compare on the 64-point Rd grid with the Itakura-Saito distance (power domain); the
+    ///    model gain is fixed by the first harmonic;
+    /// 3. Refine around the best grid point with a parabola.
     ///
-    /// 少于 2 个谐波时返回 1.0（无法拟合）。`amplitudes` 为空同样返回 1.0。
+    /// Returns 1.0 with fewer than 2 harmonics (cannot fit), and also for empty `amplitudes`.
     pub fn fit(amplitudes: &[f64], f0: f64) -> f64 {
         let n = amplitudes.len().min(Self::MAX_FIT_HARMONICS);
         if n < 2 || !(f0 > 0.0) {
@@ -415,7 +383,7 @@ impl GlottalRd {
             power[k] = a * a + 1e-20;
         }
 
-        // 进程级常量表（只算一次），不再逐帧重建。
+        // Process-wide constant table (computed once), not rebuilt per frame.
         let shapes = Self::flow_power_table();
 
         let mut distance = vec![0.0f64; Self::GRID_SIZE];
@@ -453,9 +421,10 @@ impl GlottalRd {
         Self::MIN_RD + (Self::MAX_RD - Self::MIN_RD) * index / (Self::GRID_SIZE - 1) as f64
     }
 
-    /// Rd 轨迹的平滑：未浊音帧由最近浊音帧填充（线性插值），再做滑动平均。
+    /// Rd track smoothing: unvoiced frames are filled from the nearest voiced ones (linear
+    /// interpolation), then a moving average is applied.
     ///
-    /// 全未浊音时全部填 1.0。`window <= 1` 时只做填充。
+    /// All 1.0 when nothing is voiced. With `window <= 1` only the fill is done.
     pub fn smooth(rd: &[f64], voiced: &[bool], window: usize) -> Vec<f64> {
         let n = rd.len();
         if n == 0 {
@@ -497,7 +466,7 @@ impl GlottalRd {
         smoothed
     }
 
-    /// Rd 从 `rd` 变到 `rd2` 时，f0 的第 1..n 次谐波的幅度增益（第一谐波为 1）。
+    /// Amplitude gain on harmonics 1..n of f0 as Rd goes from `rd` to `rd2` (first harmonic is 1).
     pub fn gains(rd: f64, rd2: f64, f0: f64, n: usize) -> Vec<f64> {
         let from = Self::flow_shape(rd, f0, n);
         let to = Self::flow_shape(rd2, f0, n);
@@ -506,9 +475,9 @@ impl GlottalRd {
             .collect()
     }
 
-    /// 由 f0 的逐谐波增益插值出任意频率处的增益。
+    /// Interpolates the gain at an arbitrary frequency from f0's per-harmonic gains.
     ///
-    /// 谐波之间**对数线性**插值；第一谐波以下恒为 1；最后一个谐波以上取末值。
+    /// Log-linear between harmonics; 1 below the first harmonic; last value above the last one.
     pub fn gain_at(gains: &[f64], f0: f64, hz: f64) -> f64 {
         if gains.is_empty() || !(f0 > 0.0) {
             return 1.0;

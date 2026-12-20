@@ -1,12 +1,9 @@
 use std::path::Path;
 
-/// 解码任意媒体文件为交错 f32 PCM。
+/// Decodes any media file to interleaved f32 PCM.
 ///
-/// 【为什么这里只剩一次转发】WAV 的容错曾经有三份实现：这里一份、App 的音频引擎
-/// 一份、而 `media` 自己只有 symphonia。于是同一个文件"能导入、能播、能导出"，
-/// 音高分析与波形镜像却整条失败 —— 三份实现必然只修在其中一份上。
-/// hound 快路径现已收进 `media`（见那里的说明），这里不再保留第二份：
-/// 多一份转换就多一处采样定标（i16 除以 32767 还是 32768）可能悄悄分叉的地方。
+/// Only forwards to `media`: a second conversion path would let sample scaling (i16 divided
+/// by 32767 or 32768) silently diverge.
 pub fn decode_audio_f32_interleaved(path: &Path) -> Result<(u32, u16, Vec<f32>), String> {
     if path.as_os_str().is_empty() {
         return Err("empty path".to_string());
@@ -17,9 +14,9 @@ pub fn decode_audio_f32_interleaved(path: &Path) -> Result<(u32, u16, Vec<f32>),
 
 pub struct WavInfo {
     pub sample_rate: u32,
-    pub total_frames: u64, // 精确的frame总数
-    pub duration_sec: f64, // 兼容性保留，从frames计算
-    /// 源文件声道数（0 = 未知；symphonia 兜底路径以外全可知）。
+    pub total_frames: u64, // exact frame count
+    pub duration_sec: f64, // kept for compatibility, derived from frames
+    /// Source channel count (0 = unknown; known on every path except the symphonia fallback).
     pub channels: u16,
     pub waveform_preview: Vec<f32>,
 }
@@ -46,7 +43,7 @@ pub fn try_read_wav_info(path: &Path, preview_points: usize) -> Option<WavInfo> 
     })
 }
 
-/// 快速只读 sample_rate / total_frames / duration_sec，不生成 waveform_preview。
+/// Fast read of sample_rate / total_frames / duration_sec only; no waveform_preview.
 pub fn try_read_audio_header_only(path: &Path) -> Option<WavInfo> {
     if path
         .extension()
@@ -77,10 +74,10 @@ fn try_read_wav_info_hound(path: &Path, preview_points: usize) -> Option<WavInfo
         return None;
     }
 
-    // hound::duration() 返回每声道的帧数（frames），直接就是 total_frames
+    // hound::duration() is frames per channel, i.e. total_frames directly.
     let total_frames = reader.duration() as u64;
     let duration_sec = total_frames as f64 / spec.sample_rate as f64;
-    // total_samples 用于 preview 步长计算（逐样本迭代，包含所有声道）
+    // total_samples drives the preview stride (iterates per sample, all channels).
     let total_samples = total_frames as usize * spec.channels as usize;
 
     let preview_len = preview_points.max(2);
@@ -167,13 +164,12 @@ fn try_read_wav_info_hound(path: &Path, preview_points: usize) -> Option<WavInfo
     })
 }
 
-// ─── 文件内容指纹（用于检测外部修改）─────────────────────────────────────────
+// ─── File content fingerprint (detects external modification) ────────────────
 
-/// 源文件的轻量内容指纹（FNV-1a 64-bit）。
+/// Lightweight content fingerprint of a source file (FNV-1a 64-bit).
 ///
-/// 对文件头部 64KB + 尾部 64KB（若文件 < 128KB 则读取全文）计算哈希。
-/// 用于在窗口聚焦时快速验证文件内容是否真正被外部修改，
-/// 避免因云同步回写时间戳等纯元数据变更而产生误报。
+/// Hashes the first 64 KB + last 64 KB (the whole file if under 128 KB). Used on window focus
+/// to tell real content changes from metadata-only ones (e.g. cloud-sync timestamp rewrites).
 pub fn compute_file_fingerprint(path: &Path) -> Option<u64> {
     use std::io::Read;
     let mut file = std::fs::File::open(path).ok()?;
@@ -190,7 +186,7 @@ pub fn compute_file_fingerprint(path: &Path) -> Option<u64> {
         }
     };
 
-    // 混入文件总长度
+    // Mix in the total file length.
     hasher(&file_len.to_le_bytes());
 
     if file_len <= HEAD_TAIL_BYTES * 2 {

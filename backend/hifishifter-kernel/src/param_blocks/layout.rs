@@ -1,13 +1,13 @@
-//! 参数块视图的布局键。
+//! Layout key of a param-block view: which Clip/Take geometry and analysis produced it.
 //!
-//! 职责：回答“这份视图由哪份 Clip/Take 几何与哪份分析生成”。
-//! 关系：`compose` 把结果写进 `ParamBlockView.layout_key`；缓存与前端冲突检测共用。
-//! 维护约束：键必须覆盖所有会改变投影结果的输入，但不能包含 edit revision。
+//! `compose` writes the key into `ParamBlockView.layout_key`; the cache and frontend conflict
+//! detection share it. The key must cover every input that changes the projection, but must
+//! not include the edit revision.
 
 use super::base::clip_layer_order;
 use crate::state::TimelineState;
 
-/// 视图缓存：只有布局键或编辑 revision 变化才重新 compose。
+/// View cache: recompose only when the layout key or the edit revision changes.
 #[derive(Clone, Debug)]
 pub struct ParamBlockViewCache {
     pub layout_key: String,

@@ -1,7 +1,7 @@
 use super::*;
 
-/// 验证"锁定参数线"移动剪辑时，pitch / tension / 自动化曲线（extra curves）
-/// 都必须搬运到新位置，旧位置恢复默认。
+/// Moving a clip with "locked param curves": pitch / tension / automation curves (extra curves)
+/// must all move to the new position and the old position returns to defaults.
 #[test]
 fn move_clips_linked_params_carry_all_curves() {
     let mut tl = TimelineState::default();
@@ -16,10 +16,10 @@ fn move_clips_linked_params_carry_all_curves() {
     let root_track_id = tl.resolve_root_track_id(&track_id).unwrap();
     tl.ensure_params_for_root(&root_track_id);
 
-    // 构造：用户编辑过的 pitch、非默认 tension、非默认 volume 自动化曲线。
+    // Setup: user-edited pitch, non-default tension, non-default volume automation.
     {
         let entry = tl.params_by_root_track.get_mut(&root_track_id).unwrap();
-        let frames = (2.0f64 * 1000.0 / 5.0).ceil() as usize; // 2s @ 5ms = 400 帧
+        let frames = (2.0f64 * 1000.0 / 5.0).ceil() as usize; // 2 s @ 5 ms = 400 frames
         for i in 0..frames {
             entry.pitch_edit[i] = 60.0 + (i as f32) * 0.1;
             entry.tension_edit[i] = 10.0 + (i as f32) * 0.05;
@@ -30,7 +30,6 @@ fn move_clips_linked_params_carry_all_curves() {
         entry.pitch_edit_user_modified = true;
     }
 
-    // 向右移动 1 秒（锁定参数线开启）。
     tl.move_clips(
         &[MoveClipPayload {
             clip_id: clip_id.clone(),
@@ -50,7 +49,7 @@ fn move_clips_linked_params_carry_all_curves() {
 
     let entry = tl.params_by_root_track.get(&root_track_id).unwrap();
 
-    // 新范围：pitch / tension / volume 都应搬运到位。
+    // New range: pitch / tension / volume must all have moved.
     assert!(
         (entry.pitch_edit[new_idx] - 60.0).abs() < 1e-4,
         "pitch must follow the clip, got {}",
@@ -71,7 +70,7 @@ fn move_clips_linked_params_carry_all_curves() {
         volume[new_idx]
     );
 
-    // 旧范围：应恢复默认（tension=0、volume 默认值；pitch 在用户编辑过时被清 0）。
+    // Old range: back to defaults (tension=0, volume default; user-edited pitch cleared to 0).
     assert!(
         entry.pitch_edit[old_idx] == 0.0,
         "vacated pitch range must be cleared, got {}",
@@ -91,18 +90,17 @@ fn move_clips_linked_params_carry_all_curves() {
     let _ = frames;
 }
 
-/// **锁定参数线移动**：曲线必须落在新片段**自己**的帧窗口上，旧位置不能留残渣。
-///
-/// 【回归对象】抽取 / 写回 / 清空都用 `floor`+`ceil`，而组装写原线用 `round`+`round`。
-/// 起点小数部分 ≥ 0.5 时窗口整体早一帧：开头多带一帧邻居、**末尾漏掉片段自己的
-/// 最后一帧**；清空窗口的终点又可能比片段末帧少一帧，旧位置留下残渣。
-/// 抽取与写回的 `floor` 曾经互相抵消，所以这个缺陷只在"末帧丢失 + 旧位置残渣"
-/// 这两处露头 —— 更难被当成"差一帧"来发现。
+/// **Locked-curve move**: curves must land on the new clip's **own** frame window and leave no
+/// residue at the old position. Regression: extract / apply / clear used `floor`+`ceil` while
+/// assembly writes the original line with `round`+`round`; with a start fraction >= 0.5 the
+/// window is one frame early (a neighbour frame at the start, the clip's last frame lost at the
+/// end, residue at the old position). The `floor`s of extract and apply once cancelled out, so
+/// the bug only showed as "last frame lost + old-position residue".
 #[test]
 fn move_clips_linked_params_land_on_the_fractional_clip_window() {
     let mut tl = TimelineState::default();
     let track_id = tl.tracks[0].id.clone();
-    // 0.0026 s × 200 = 0.52 ⇒ 片段的第 0 帧在工程帧 1（`floor` 会给 0）。
+    // 0.0026 s x 200 = 0.52 => the clip's frame 0 is project frame 1 (`floor` would give 0).
     let clip_id = tl.add_clip(
         Some(track_id.clone()),
         Some("FractionalMove".into()),
@@ -126,7 +124,7 @@ fn move_clips_linked_params_land_on_the_fractional_clip_window() {
         entry.pitch_edit_user_modified = true;
     }
 
-    // 2.0026 s × 200 = 400.52 ⇒ 新窗口起点是工程帧 401。
+    // 2.0026 s x 200 = 400.52 => the new window starts at project frame 401.
     let new_start_sec = 2.0026;
     tl.move_clips(
         &[MoveClipPayload {
@@ -163,9 +161,9 @@ fn move_clips_linked_params_land_on_the_fractional_clip_window() {
     }
 }
 
-/// 验证"锁定参数线"拉伸剪辑时，pitch / tension / 自动化曲线都被时域映射
-/// 到新范围，且旧范围中不再被新范围覆盖的帧恢复为参考值。
-/// 回归背景：旧前端实现只映射 pitch+tension，其余自动化曲线遗留在旧位置。
+/// Stretching a clip with "locked param curves": pitch / tension / automation curves are all
+/// time-mapped to the new range and uncovered old frames return to reference values.
+/// Regression: the old frontend mapped only pitch+tension, leaving other curves behind.
 #[test]
 fn stretch_linked_params_maps_all_curves() {
     let mut tl = TimelineState::default();
@@ -180,7 +178,7 @@ fn stretch_linked_params_maps_all_curves() {
     let root_track_id = tl.resolve_root_track_id(&track_id).unwrap();
     tl.ensure_params_for_root(&root_track_id);
 
-    // 在 1~3s（帧 200..600）写入非默认曲线：pitch=60+0.1i、tension=10、volume=0.8。
+    // Write non-default curves over 1~3 s (frames 200..600): pitch=60+0.1i, tension=10, volume=0.8.
     {
         let entry = tl.params_by_root_track.get_mut(&root_track_id).unwrap();
         let start_f = 200usize;
@@ -196,7 +194,6 @@ fn stretch_linked_params_maps_all_curves() {
         entry.pitch_edit_user_modified = true;
     }
 
-    // 拉伸并左移：[1.0s, 3.0s) → [0.0s, 1.0s)。
     tl.stretch_linked_params_in_root_range(
         &root_track_id,
         &[StretchLinkedRangeSec {
@@ -208,8 +205,8 @@ fn stretch_linked_params_maps_all_curves() {
     );
 
     let entry = tl.params_by_root_track.get(&root_track_id).unwrap();
-    // 新范围帧 0..200 应有映射后的值；旧范围帧 200..600 中不再被覆盖的
-    // 部分应恢复参考值（tension→0、volume→1.0、pitch→pitch_orig=0）。
+    // New frames 0..200 hold mapped values; uncovered old frames 200..600 return to reference
+    // values (tension->0, volume->1.0, pitch->pitch_orig=0).
     assert!(
         (entry.tension_edit[0] - 10.0).abs() < 1e-4
             && (entry.tension_edit[100] - 10.0).abs() < 1e-4,
@@ -250,20 +247,18 @@ fn stretch_linked_params_maps_all_curves() {
         "mapped pitch edits must keep the user-modified flag"
     );
 
-    // 没有数据的参数不应被映射过程物化出来。
+    // Parameters without data must not be materialized by the mapping.
     assert!(
         !entry.extra_curves.contains_key("breath_gain"),
         "stretch mapping must not materialize curves for untouched params"
     );
 }
 
-/// ★ 回归：拉伸**不得把 `dyn` 的未画帧物化成显式目标电平**。
-///
-/// 症状（用户报告）：拉伸拖拽期间波形正常，**松手后反而崩溃**。原因是提交时
-/// `stretch_linked_params_in_root_range` 用通用线性重采样处理 `dyn`，在
-/// 「沿用原声」哨兵（−1）与相邻真实目标之间插出一串中间值；落进 `(0, 目标)`
-/// 的那些被增益语义当成显式目标 ⇒ 该段被压成静音。因为写的是持久状态，
-/// 撤销前不会恢复。
+/// Regression: a stretch **must not materialize `dyn`'s undrawn frames as explicit target
+/// levels**. Symptom: waveforms were fine while dragging and broke **after release**: generic
+/// linear resampling interpolated values between the "keep original voice" sentinel (-1) and a
+/// neighbouring real target, and those in `(0, target)` read as explicit targets (silence); the
+/// state is persistent, so only undo restores it.
 #[test]
 fn stretch_linked_params_keeps_dyn_sentinels_unset() {
     let mut tl = TimelineState::default();
@@ -278,7 +273,7 @@ fn stretch_linked_params_keeps_dyn_sentinels_unset() {
     let root_track_id = tl.resolve_root_track_id(&track_id).unwrap();
     tl.ensure_params_for_root(&root_track_id);
 
-    // 1~3s（帧 200..600）里只在 [300, 500) 画了 0.6，其余全未画。
+    // Within 1~3 s (frames 200..600) only [300, 500) holds 0.6; the rest is undrawn.
     const DRAWN: f32 = 0.6;
     {
         let entry = tl.params_by_root_track.get_mut(&root_track_id).unwrap();
@@ -290,7 +285,7 @@ fn stretch_linked_params_keeps_dyn_sentinels_unset() {
         entry.extra_curves.insert("dyn".to_string(), dyn_curve);
     }
 
-    // 压缩一半：[1.0s, 3.0s) → [1.0s, 2.0s)。
+    // Compress by half: [1.0 s, 3.0 s) -> [1.0 s, 2.0 s).
     tl.stretch_linked_params_in_root_range(
         &root_track_id,
         &[StretchLinkedRangeSec {
@@ -316,16 +311,16 @@ fn stretch_linked_params_keeps_dyn_sentinels_unset() {
              （跨哨兵插值的中间值）—— 这正是「松手后响度崩溃」的根因"
         );
     }
-    // 已画的段落仍应被搬到新范围里（修复不能变成"整条曲线不动"）。
+    // The drawn segment must still move to the new range (the fix must not freeze the curve).
     assert!(
         curve[..400].iter().any(|&v| (v - DRAWN).abs() < 1e-4),
         "已画段落必须仍然被重采样进新范围"
     );
 }
 
-/// 拉伸**已画满**的 `dyn` 曲线时，走的是常规线性插值（与其它 extra 曲线同口径）。
-///
-/// 与上一条互为回归守护：只做"不跨哨兵"而不做插值会让曲线变成阶梯。
+/// Stretching a fully drawn `dyn` curve uses ordinary linear interpolation (as other extra
+/// curves); paired with the previous test, "no crossing the sentinel" without interpolation would
+/// turn the curve into steps.
 #[test]
 fn stretch_linked_params_interpolates_drawn_dyn_curve() {
     let mut tl = TimelineState::default();
@@ -340,8 +335,8 @@ fn stretch_linked_params_interpolates_drawn_dyn_curve() {
     let root_track_id = tl.resolve_root_track_id(&track_id).unwrap();
     tl.ensure_params_for_root(&root_track_id);
 
-    // 在 clip 范围 [200, 600) 上画一条 0.2 → 1.0 的斜坡，范围外平延。全部是显式值
-    //（无哨兵），从而"两端都是显式 ⇒ 仍然线性插值"这一条能被真正检验。
+    // Draw a 0.2 -> 1.0 ramp over the clip range [200, 600), flat outside. All values are
+    // explicit (no sentinel) so "both ends explicit => still linear" is really tested.
     {
         let entry = tl.params_by_root_track.get_mut(&root_track_id).unwrap();
         let len = entry.pitch_edit.len();
@@ -370,7 +365,7 @@ fn stretch_linked_params_interpolates_drawn_dyn_curve() {
         .extra_curves
         .get("dyn")
         .unwrap();
-    // 单调不减（插值未制造折点），且首尾仍落在原斜坡上。
+    // Monotonic non-decreasing (no kinks from interpolation), ends still on the original ramp.
     for pair in curve[200..400].windows(2) {
         assert!(pair[1] + 1e-5 >= pair[0], "已画曲线必须保持单调");
     }
@@ -378,7 +373,7 @@ fn stretch_linked_params_interpolates_drawn_dyn_curve() {
     assert!((curve[399] - 1.0).abs() < 0.03, "got {}", curve[399]);
 }
 
-/// 跨根轨道移动：曲线必须从旧 root 搬到新 root（旧 root 恢复默认）。
+/// Cross-root move: curves must move from the old root to the new root (the old root resets).
 #[test]
 fn move_clips_linked_params_cross_root_track() {
     let mut tl = TimelineState::default();
@@ -437,7 +432,7 @@ fn move_clips_linked_params_cross_root_track() {
     );
 }
 
-/// 拖拽复制（copyLinkedParams）：副本必须携带全部曲线，且不影响源曲线。
+/// Drag copy (copyLinkedParams): the copy must carry all curves without touching the source.
 #[test]
 fn duplicate_clips_bulk_copies_all_linked_curves() {
     let mut tl = TimelineState::default();
@@ -474,12 +469,11 @@ fn duplicate_clips_bulk_copies_all_linked_curves() {
     assert_eq!(created.len(), 1);
 
     let entry = tl.params_by_root_track.get(&root).unwrap();
-    // 源范围保持不变。
     assert!(
         (entry.tension_edit[0] - 10.0).abs() < 1e-4,
         "source tension intact"
     );
-    // 新范围（3s → 帧 600）携带副本曲线。
+    // The new range (3 s -> frame 600) carries the copied curves.
     assert!(
         (entry.tension_edit[600] - 10.0).abs() < 1e-4,
         "duplicate must carry tension, got {}",
@@ -491,11 +485,10 @@ fn duplicate_clips_bulk_copies_all_linked_curves() {
     );
 }
 
-/// ⭐ 核心回归（用户实测场景）：extra 曲线不是工程长度 ——
-/// `set_param_frames` 只把它增长到最后一次写入的帧。当剪辑范围超出
-/// 曲线数组末尾（剪辑包含该参数的最后一个有效点、其后全是默认值）时，
-/// 旧实现的 `get(start..end)` 返回 None → 提取为空 → 移动时旧范围被
-/// 清除而新范围什么都没写，曲线被整体销毁（表现为"被初始化"）。
+/// Core regression (user-measured): extra curves do not span the project length;
+/// `set_param_frames` grows them only to the last written frame. When the clip range extends
+/// past the end of a curve array, the old `get(start..end)` returned None, extraction was empty,
+/// and a move cleared the old range while writing nothing (curves looked "initialized").
 #[test]
 fn move_clips_survives_extra_curve_shorter_than_clip_range() {
     let mut tl = TimelineState::default();
@@ -504,7 +497,7 @@ fn move_clips_survives_extra_curve_shorter_than_clip_range() {
         Some(track_id.clone()),
         Some("ShortCurve".into()),
         Some(0.0),
-        Some(2.0), // 剪辑 [0s, 2s) = 帧 0..400
+        Some(2.0), // clip [0 s, 2 s) = frames 0..400
         Some("C:/audio/a.wav".into()),
     );
     let root_track_id = tl.resolve_root_track_id(&track_id).unwrap();
@@ -512,19 +505,18 @@ fn move_clips_survives_extra_curve_shorter_than_clip_range() {
 
     {
         let entry = tl.params_by_root_track.get_mut(&root_track_id).unwrap();
-        // tension 是工程长度曲线：整个剪辑范围都有数据。
+        // tension is a project-length curve: data over the whole clip range.
         for value in entry.tension_edit.iter_mut().take(400) {
             *value = 10.0;
         }
-        // volume 模拟 set_param_frames 的增长语义：只写到 0..1s（帧 0..200），
-        // 数组长度 = 200。剪辑后半段（200..400）超出数组 = 默认值 1.0，
-        // 且 200 就是"最后一个有效参数点"之后的数组末尾。
+        // volume mimics set_param_frames growth: written only to 0..1 s (frames 0..200), array
+        // length 200. The clip's second half (200..400) is beyond the array = default 1.0.
         entry
             .extra_curves
             .insert("volume".to_string(), vec![0.5; 200]);
     }
 
-    // 向右移动 1s：剪辑 [1s, 3s) = 帧 200..600。
+    // Move right by 1 s: clip [1 s, 3 s) = frames 200..600.
     tl.move_clips(
         &[MoveClipPayload {
             clip_id: clip_id.clone(),
@@ -536,7 +528,7 @@ fn move_clips_survives_extra_curve_shorter_than_clip_range() {
     );
 
     let entry = tl.params_by_root_track.get(&root_track_id).unwrap();
-    // 有效数据搬运到新范围前半段（帧 200..400）。
+    // The valid data moves to the first half of the new range (frames 200..400).
     let volume = entry
         .extra_curves
         .get("volume")
@@ -547,18 +539,16 @@ fn move_clips_survives_extra_curve_shorter_than_clip_range() {
         volume[200],
         volume[399]
     );
-    // 剪辑内有效点之后的部分仍是默认值（帧 400..600）。
+    // Past the last valid point inside the clip stays default (frames 400..600).
     assert!(
         (volume[500] - 1.0).abs() < 1e-4,
         "frames past the last valid point must stay default, got {}",
         volume[500]
     );
-    // 旧范围恢复默认。
     assert!(
         (volume[0] - 1.0).abs() < 1e-4 && (volume[100] - 1.0).abs() < 1e-4,
         "vacated range must be restored to default"
     );
-    // tension 照常搬运。
     assert!(
         (entry.tension_edit[200] - 10.0).abs() < 1e-4,
         "tension must follow the clip"

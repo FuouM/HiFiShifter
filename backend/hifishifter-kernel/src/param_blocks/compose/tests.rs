@@ -302,14 +302,14 @@ fn base_blocks_follow_slip_and_merge_suppresses_base() {
 
     let merged = compose_param_block_view(&song, "root", &merged_edits(), 5.0).unwrap();
     assert_eq!(merged.blocks.len(), 1);
-    // 两个相邻成员合成一个 run：这是几何事实，**不是**可逆编组 —— 它照样可以
-    // 切分 / 伸缩，所以 `kind` 必须是 `User`（见 `ProjectedBlockKind` 的文档）。
+    // Two adjacent members compose one run: a geometric fact, not a reversible group (it can still
+    // be split / stretched), so `kind` must be `User` (see `ProjectedBlockKind`).
     assert_eq!(merged.blocks[0].kind, ProjectedBlockKind::User);
     assert_eq!(merged.blocks[0].start_frame, 0);
     assert_eq!(merged.blocks[0].end_frame_exclusive, 200);
 
-    // Alt+Slip：只改源窗口。把 Clip 放在 1.0s，源窗口滑到 0.5s，
-    // 合并块成员整体 +0.5s，投影应落在工程 1.0..2.0。
+    // Alt+Slip changes only the source window: Clip at 1.0 s, source window slid to 0.5 s, merged
+    // block members +0.5 s as a whole, so the projection lands on project 1.0..2.0.
     let slipped = timeline(1.0, 0.5);
     let mut edits = merged_edits();
     if let BlockGeometry::Take { members } = &mut edits.blocks[0].geometry {

@@ -1,6 +1,6 @@
 use super::*;
 
-/// 高频UI/快照查询不得创建ORT会话或异步预热线程。
+/// Frequent UI/snapshot queries must not create an ORT session or an async prewarm thread.
 #[test]
 fn availability_query_does_not_start_model_prewarm() {
     let started = PREWARM_STARTED.load(Ordering::Acquire);
@@ -12,11 +12,11 @@ fn availability_query_does_not_start_model_prewarm() {
     assert_eq!(SHARED_SESSION.get().is_some(), session_exists);
 }
 
-/// 融合改造前 `build_mel_from_waveform` 的逐字复制：先把整张功率谱写进
-/// `n_freqs × n_frames` 矩阵，第二遍才逐 (mel 带, 帧) 乘滤波bank。
-///
-/// 保留它作为行为基准 —— mel 计算的任何改动都必须与此逐位一致，否则
-/// 音高曲线会整体偏移，而这类偏差极难从听感或 UI 上发现。
+/// Verbatim copy of `build_mel_from_waveform` from before the fusion refactor: it wrote the whole
+/// power spectrum into an `n_freqs x n_frames` matrix and multiplied the filter bank per
+/// (mel band, frame) in a second pass. Kept as the behavior baseline: any change to the mel
+/// computation must match it bit for bit, or the pitch curve shifts as a whole, a deviation very
+/// hard to notice by ear or in the UI.
 fn reference_mel_two_pass(waveform: &[f32], in_sr: u32, n_mels: usize) -> (Vec<f32>, usize) {
     let target_sr = env_fcpe_sr();
     let hop = env_fcpe_hop();
@@ -76,8 +76,9 @@ fn test_waveform(sr: u32, secs: f32) -> Vec<f32> {
     (0..n)
         .map(|i| {
             let t = i as f32 / sr as f32;
-            // 两个非谐波分量 + 慢速幅度调制：既覆盖安静的窄带，也覆盖
-            // 会让滤波bank 多带同时非零的富谐波情形。
+            // Two inharmonic components + slow amplitude modulation: covers both a quiet narrow
+            // band and the harmonic-rich case that makes several filter-bank bands non-zero at
+            // once.
             (0.6 * (2.0 * std::f32::consts::PI * 220.0 * t).sin()
                 + 0.3 * (2.0 * std::f32::consts::PI * 1310.0 * t).sin())
                 * (0.5 + 0.5 * (2.0 * std::f32::consts::PI * 3.0 * t).sin())
@@ -96,8 +97,8 @@ fn fused_mel_is_bit_identical_to_two_pass() {
 
     assert_eq!(ref_frames, fm_frames);
     assert_eq!(reference.len(), freq_major.len());
-    // 融合版对每个 (mel 带, 帧) 仍按 f 升序累加，与两遍版求和顺序一致，
-    // 因此这里要求逐位相同，而不是"近似相等"。
+    // The fused version still accumulates each (mel band, frame) in ascending f, matching the
+    // two-pass summation order, so bitwise equality is required rather than "approximately equal".
     assert_eq!(
         reference, freq_major,
         "fused mel diverged from the two-pass reference"
@@ -127,7 +128,8 @@ fn time_major_layout_is_the_same_values_transposed() {
     }
 }
 
-/// 短于一个 FFT 窗的输入走早退分支，两种布局都必须仍是 `n_mels` 长。
+/// Input shorter than one FFT window takes the early-exit branch; both layouts must still be
+/// `n_mels` long.
 #[test]
 fn too_short_input_returns_single_frame() {
     let sr = 44_100u32;

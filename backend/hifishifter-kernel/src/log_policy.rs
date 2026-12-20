@@ -1,48 +1,36 @@
-//! 日志详细程度的**唯一**事实来源。
+//! Single source of truth for log verbosity.
 //!
-//! 【为什么必须在内核】同一份代码跑在三个进程形态里（独立 App / VST3-ARA / CLAP），
-//! 过去 App 的 `logging.rs` 与插件的 `diagnostics.rs` 各写了一份级别解析、各有一个
-//! 出厂默认值（release 下 App=Info、插件=Warn），五语手册却统一写成 `info`。
-//! 用户选择档位时，"四档是什么""谁覆盖谁""改档后哪些通道要关"必须在**一处**回答，
-//! 否则帮助菜单只是一个看起来能点的控件。
-//!
-//! 【为什么不用 `log::set_logger` 热切换】logger 是进程级单例，只能成功安装一次
-//! （插件在宿主已装 logger 时还会直接失败）。运行时改档只能改 `log::set_max_level`
-//! 与各 sink 共同读取的原子量。本模块的 `CURRENT` 就是那个原子量。
-//!
-//! 【为什么这个文件不依赖 Tauri / React / settings_store】日志初始化早于 Tauri setup、
-//! 早于前端 store、插件甚至早于 DLL 的组件创建（见 `app_paths_migrate` 的顺序约束）。
-//! 策略读取只能依赖 `log`、`serde`、标准库与 `app_paths`。
+//! Design notes: docs/backend/hifishifter-kernel/log_policy.md
 
 use crate::sync::MutexExt;
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Mutex, OnceLock};
 
-/// 出厂默认档位。**用户可见的默认值 = 低**。
+/// Built-in verbosity level (Low).
 pub const DEFAULT_VERBOSITY: LogVerbosity = LogVerbosity::Low;
-/// 新策略文件格式版本；兼容升级用（未来值回落默认，不丢弃用户的"不要日志"选择）。
+/// Policy file format version, for compatible upgrades (a future value falls back to the
+/// built-in level without discarding the user's "no logs" choice).
 pub const POLICY_VERSION: u32 = 1;
-/// 新环境变量（两个宿主通用）。
 pub const VERBOSITY_ENV: &str = "HIFISHIFTER_LOG_VERBOSITY";
-/// 兼容旧环境变量；取值 `off|error|warn|info|debug|trace`。
+/// Legacy environment variable; values `off|error|warn|info|debug|trace`.
 pub const LEGACY_LOG_ENV: &str = "HIFISHIFTER_LOG";
 
-/// 用户可选的四档详细程度。
+/// The four verbosity levels a user can choose.
 ///
-/// serde 的 `rename_all` 决定 `log_settings.json` 与命令载荷里的字面量；
-/// 前端 `LogVerbosity` 联合类型逐字对应，不做第二份映射。
+/// serde's `rename_all` fixes the literals in `log_settings.json` and command payloads; the
+/// frontend `LogVerbosity` union matches them verbatim, with no second mapping.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum LogVerbosity {
-    /// 什么都不产生。
+    /// Produces nothing.
     Off,
-    /// 故障信号（Error / Warn）。
+    /// Failure signals (Error / Warn).
     #[default]
     Low,
-    /// 低 + 会话边界、用户操作、关键生命周期。
+    /// Low + session boundaries, user actions, key lifecycle.
     Medium,
-    /// 中 + 逐回调 / 逐块诊断、探针、环境明细。
+    /// Medium + per-callback / per-block diagnostics, probes, environment details.
     High,
 }
 
@@ -64,7 +52,7 @@ impl LogVerbosity {
             .find(|level| level.as_str() == value.trim().to_ascii_lowercase())
     }
 
-    /// 档位 → `log` 门面的唯一映射。
+    /// Level → `log` facade: the only mapping.
     pub fn level_filter(self) -> log::LevelFilter {
         match self {
             Self::Off => log::LevelFilter::Off,
@@ -74,13 +62,15 @@ impl LogVerbosity {
         }
     }
 
-    /// 档位 → 完整策略的唯一映射。禁止宿主与前端再写 `if verbosity == "high"`。
+    /// Level → full policy: the only mapping. Hosts and the frontend must not write
+    /// `if verbosity == "high"` themselves.
     pub fn policy(self) -> LogPolicy {
         let (max_file_bytes, max_files, detail_cap_chars) = match self {
             Self::Off => (0, 0, 0),
             Self::Low => (8 * 1024 * 1024, 3, 1000),
             Self::Medium => (8 * 1024 * 1024, 3, 2000),
-            // 排障期保留更多上下文；诊断包与帮助菜单的状态行按策略读数展示。
+            // Keep more context while troubleshooting; the diagnostics bundle and the help-menu
+            // status line show the policy readout.
             Self::High => (8 * 1024 * 1024, 5, 4000),
         };
         let enabled = self != Self::Off;
@@ -105,7 +95,7 @@ impl LogVerbosity {
     }
 }
 
-/// 前端四个级别是否被接收（低档只回传 error，见策略矩阵）。
+/// Which of the four frontend levels are accepted (Low forwards error only; see the policy matrix).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FrontendAccept {
     pub error: bool,
@@ -129,17 +119,18 @@ pub struct LogPolicy {
     pub max_files: usize,
 }
 
-/// 生效档位来自哪里。UI 据此把四个单选项禁用并给出说明（不新增入口）。
+/// Where the effective level comes from. The UI disables the four options accordingly and
+/// explains why (no new entry point).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum PolicySource {
     Default,
     Persisted,
-    /// 新的 `HIFISHIFTER_LOG_VERBOSITY` 或 `--log-verbosity`。
+    /// The new `HIFISHIFTER_LOG_VERBOSITY` or `--log-verbosity`.
     Env,
-    /// 旧 `HIFISHIFTER_LOG` 兼容映射。
+    /// Legacy `HIFISHIFTER_LOG` compatibility mapping.
     EnvLegacy,
-    /// App 的 `--log-verbosity=<...>` 显式覆盖。
+    /// Explicit override by the app's `--log-verbosity=<...>`.
     Cli,
 }
 
@@ -153,13 +144,14 @@ impl PolicySource {
             Self::Cli => "cli",
         }
     }
-    /// 启动参数/环境变量覆盖时，帮助菜单的四档必须禁用（改了不会生效）。
+    /// With a startup-argument / environment override the help menu's four options must be
+    /// disabled (a change would not take effect).
     pub fn overrides_ui(self) -> bool {
         matches!(self, Self::Env | Self::EnvLegacy | Self::Cli)
     }
 }
 
-/// 一条档位变更（内存环形，导出到诊断包的 `policy_changes.jsonl`）。
+/// One level change (in-memory ring, exported to the diagnostics bundle's `policy_changes.jsonl`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct PolicyChange {
     pub at: String,
@@ -168,7 +160,7 @@ pub struct PolicyChange {
     pub source: String,
 }
 
-/// 进程级当前档位。`0..3` 与 `LogVerbosity::ALL` 的下标一致。
+/// Process-wide current level. `0..3` matches the indices of `LogVerbosity::ALL`.
 static CURRENT: AtomicU8 = AtomicU8::new(LogVerbosity::Low as u8);
 static SOURCE: Mutex<PolicySource> = Mutex::new(PolicySource::Default);
 static OVERRIDE_HINT: OnceLock<String> = OnceLock::new();
@@ -179,7 +171,7 @@ static SESSION_ID: OnceLock<String> = OnceLock::new();
 static CHANGES: Mutex<Vec<PolicyChange>> = Mutex::new(Vec::new());
 const CHANGE_CAPACITY: usize = 64;
 
-/// 旧环境变量 → 四档的兼容映射（**唯一**实现）。
+/// Legacy environment variable → four levels compatibility mapping (the only implementation).
 pub fn legacy_env_verbosity(value: &str) -> Option<LogVerbosity> {
     match value.trim().to_ascii_lowercase().as_str() {
         "off" => Some(LogVerbosity::Off),
@@ -190,7 +182,7 @@ pub fn legacy_env_verbosity(value: &str) -> Option<LogVerbosity> {
     }
 }
 
-/// 从 `--log-verbosity=<x>` / `--log-verbosity x` 解析显式覆盖。
+/// Parses an explicit override from `--log-verbosity=<x>` / `--log-verbosity x`.
 pub fn cli_verbosity(args: &[String]) -> Option<LogVerbosity> {
     let mut iter = args.iter();
     while let Some(arg) = iter.next() {
@@ -204,9 +196,10 @@ pub fn cli_verbosity(args: &[String]) -> Option<LogVerbosity> {
     None
 }
 
-/// 优先级链的**纯**实现，便于单测注入任意组合（不触碰进程级环境变量）。
+/// Pure implementation of the priority chain, so tests can inject any combination (no
+/// process-wide environment variables touched).
 ///
-/// `① CLI/probe 显式覆盖 > ② 旧 HIFISHIFTER_LOG > ③ 持久化设置 > ④ 默认 Low`。
+/// `① CLI/probe explicit override > ② legacy HIFISHIFTER_LOG > ③ persisted setting > ④ Low`.
 pub fn resolve_initial(
     cli: Option<LogVerbosity>,
     new_env: Option<&str>,
@@ -238,10 +231,11 @@ fn env_value(key: &str) -> Option<String> {
         .filter(|value| !value.trim().is_empty())
 }
 
-/// 启动期装载策略：读持久化文件 → 应用优先级链 → 安装 `log::set_max_level`。
+/// Startup policy load: read the persisted file → apply the priority chain → install
+/// `log::set_max_level`.
 ///
-/// 两个宿主都在日志器安装之前调用它；`load_initial` 是幂等的（`INIT` 只跑一次），
-/// 插件与 CLAP 外壳先后调用不会重复写变更历史。
+/// Both hosts call it before the logger is installed; `load_initial` is idempotent (`INIT` runs
+/// once), so the plugin and the CLAP shell calling in turn do not duplicate the change history.
 pub fn load_initial(args: &[String]) -> LogPolicy {
     static INIT: std::sync::Once = std::sync::Once::new();
     INIT.call_once(|| {
@@ -264,7 +258,7 @@ pub fn load_initial(args: &[String]) -> LogPolicy {
             }
         }
         CURRENT.store(level as u8, Ordering::SeqCst);
-        // session id 只生成一次；会话头、会话尾、诊断包都读它。
+        // The session id is generated once; session header, footer and diagnostics read it.
         let id = crate::logfile::short_session_id();
         let _ = SESSION_ID.set(id);
         apply_to_log_facade(level);
@@ -273,13 +267,14 @@ pub fn load_initial(args: &[String]) -> LogPolicy {
     current().policy()
 }
 
-/// 把当前档位写进 `log` 门面。**唯一**允许调用 `set_max_level` 的入口。
+/// Writes the current level into the `log` facade. The only entry allowed to call `set_max_level`.
 fn apply_to_log_facade(level: LogVerbosity) {
     log::set_max_level(level.level_filter());
 }
 
-/// 运行时热切换（帮助菜单调用）。覆盖态下 UI 会禁用四档；后端仍显式拒绝，
-/// 避免卫星窗口或旧版本前端绕过。返回 `false` 表示持久化失败。
+/// Runtime hot switch (called by the help menu). Under an override the UI disables the four
+/// options; the backend still rejects explicitly so satellite windows or old frontends cannot
+/// bypass it. Returns `false` when persisting failed.
 pub fn apply(verbosity: LogVerbosity, source: PolicySource) -> bool {
     if SOURCE.lock_or_recover().overrides_ui() {
         return false;
@@ -291,14 +286,14 @@ pub fn apply(verbosity: LogVerbosity, source: PolicySource) -> bool {
     true
 }
 
-/// 只改内存态（测试、探针、未来的临时提级共用；不写盘）。
+/// Changes in-memory state only (tests, probes, future temporary elevation; no disk write).
 pub fn set_current(verbosity: LogVerbosity, source: PolicySource) {
     let previous = current();
     CURRENT.store(verbosity as u8, Ordering::SeqCst);
     *SOURCE.lock_or_recover() = source;
     apply_to_log_facade(verbosity);
-    // 在新档生效**之后**写自证行：低档也能看见"用户把档位调走了"，
-    // 否则改成「无」之后日志里没有任何东西能解释随后的沉默。
+    // Write the self-proof line after the new level takes effect: Low still shows that the user
+    // changed the level, otherwise nothing would explain the silence after switching to Off.
     if previous != verbosity {
         log::warn!(
             "[log] verbosity {}→{} source={} at={}",
@@ -359,7 +354,7 @@ pub fn probes_enabled() -> bool {
     policy().probes && log::max_level() >= log::LevelFilter::Debug
 }
 
-/// 诊断包 `log_policy.json` 的内容：当前策略 + 来源 + 会话 + 健康度。
+/// Content of the diagnostics bundle's `log_policy.json`: policy + source + session + health.
 pub fn diagnostics_json() -> serde_json::Value {
     let policy = self::policy();
     serde_json::json!({
@@ -390,7 +385,7 @@ pub fn diagnostics_json() -> serde_json::Value {
     })
 }
 
-/// 诊断包 `policy_changes.jsonl` 的内容（内存环形最近 64 条）。
+/// Content of the diagnostics bundle's `policy_changes.jsonl` (latest 64 ring entries).
 pub fn diagnostics_changes_jsonl() -> String {
     change_log()
         .into_iter()
@@ -411,9 +406,10 @@ pub fn change_log() -> Vec<PolicyChange> {
     CHANGES.lock_or_recover().clone()
 }
 
-// ── 日志健康度（G5 / G14 / G15）────────────────────────────────────────────
+// ── Log health (G5 / G14 / G15) ─────────────────────────────────────────────
 
-/// 插件 `log::set_logger` 已被宿主抢先占用：文件日志不可用，必须明确回报。
+/// The host took `log::set_logger` before the plugin: file logging is unavailable and must be
+/// reported explicitly.
 pub fn mark_host_logger_owned() {
     HOST_LOGGER_OWNED.store(true, Ordering::SeqCst);
     mark_unhealthy("host process already installed a global logger; file logging unavailable");
@@ -437,7 +433,7 @@ pub fn last_error() -> Option<String> {
     (!error.is_empty()).then_some(error)
 }
 
-/// 仅测试用：把进程级策略状态复位（依赖 crate 的单测也要能调它）。
+/// Tests only: resets process-wide policy state (dependent crates' tests must be able to call it).
 pub fn reset_for_tests() {
     CURRENT.store(DEFAULT_VERBOSITY as u8, Ordering::SeqCst);
     *SOURCE.lock_or_recover() = PolicySource::Default;

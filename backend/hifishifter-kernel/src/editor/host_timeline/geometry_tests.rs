@@ -16,7 +16,7 @@ fn timeline_with_one_clip() -> TimelineState {
     .unwrap()
 }
 
-/// 同一份时间线的两次投影必须逐位相同 —— 否则每次提交都会误报漂移。
+/// Two projections of the same timeline must be bit-identical, or every commit reports drift.
 #[test]
 fn the_projection_is_deterministic() {
     let timeline = timeline_with_one_clip();
@@ -26,7 +26,7 @@ fn the_projection_is_deterministic() {
     );
 }
 
-/// **参数改动不是几何漂移。** 曲线与轨道混音由用户拥有，不属于正向名单。
+/// Parameter edits are not geometry drift: curves and track mix are user-owned.
 #[test]
 fn parameter_edits_are_not_geometry_drift() {
     let before = timeline_with_one_clip();
@@ -52,7 +52,7 @@ fn parameter_edits_are_not_geometry_drift() {
     .is_empty());
 }
 
-/// **几何改动必须被指名字段地报出来。**
+/// Geometry changes must be reported with the field named.
 #[test]
 fn geometry_drift_names_the_field() {
     let before = timeline_with_one_clip();
@@ -77,7 +77,7 @@ fn geometry_drift_names_the_field() {
     );
 }
 
-/// 删除与新增都是差异，且长度变化被单独指出。
+/// Adding and removing are both differences, and the length change is called out.
 #[test]
 fn clip_add_and_remove_are_both_drift() {
     let before = timeline_with_one_clip();
@@ -94,11 +94,8 @@ fn clip_add_and_remove_are_both_drift() {
     );
 }
 
-/// **最后一位的浮点噪声不是漂移**，而真实的编辑仍然是漂移。
-///
-/// 【为什么这条必须钉住】同一份时间轴经过不同的计算路径会给出 1 ULP 的差
-/// （JSON 往返、f32/f64、take 归一化顺序都会）。把噪声报成"你改了宿主字段"，
-/// 用户拿到的是一句无法据以行动的指控 —— 这正是旧实现最大的可用性问题。
+/// Last-bit float noise (1 ULP, from JSON round trips, f32/f64, normalization order) is not
+/// drift, while a real edit still is.
 #[test]
 fn last_bit_float_noise_is_not_drift_but_a_real_edit_is() {
     let mut before = timeline_with_one_clip();
@@ -114,7 +111,7 @@ fn last_bit_float_noise_is_not_drift_but_a_real_edit_is() {
         "1 ULP 的差不是漂移"
     );
 
-    // 一个采样点（48 kHz 下 20 µs）是真实编辑，必须被报出来。
+    // One sample (20 us at 48 kHz) is a real edit and must be reported.
     let mut edited = before.clone();
     edited.clips[0].length_sec += 2.0e-5;
     let differences = geometry_differences(
@@ -127,7 +124,7 @@ fn last_bit_float_noise_is_not_drift_but_a_real_edit_is() {
     );
 }
 
-/// 差异列表必须有上限 —— 拒绝原因是给人看的。
+/// The difference list must be bounded: rejection reasons are for people.
 #[test]
 fn differences_are_bounded() {
     let before = timeline_with_one_clip();

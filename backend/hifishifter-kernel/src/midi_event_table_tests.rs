@@ -1,7 +1,5 @@
-//! `midi_event_table` 的行为回归。
-//!
-//! 这些测试只碰纯字节，不构造宿主；它们钉住的是“写回时不得丢数据”的四条底线：
-//! 空表、mute flags、SysEx/Meta 原样、坏 delta 拒绝。
+//! Behavior regressions for `midi_event_table`. Pure bytes, no host; they pin four write-back
+//! floors: empty table, mute flags, SysEx/Meta verbatim, bad delta rejected.
 
 use super::{expression_message, MidiEvent, MidiEventTable};
 use crate::midi_take::{MidiExpressionKind, MidiTakeData};

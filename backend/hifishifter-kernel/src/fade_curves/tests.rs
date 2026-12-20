@@ -44,8 +44,8 @@ fn gain_is_monotonic_in_t() {
     }
 }
 
-/// 双语（Rust/TS）一致性锚点。改公式或常数时必须同步
-/// `reaperFade.test.ts` 的 golden 用例（同一组数值）。
+/// Bilingual (Rust/TS) consistency anchors: changing a formula or constant must be synced with
+/// the golden cases of `reaperFade.test.ts` (the same set of values).
 #[test]
 fn golden_values_match_typescript_anchor_set() {
     // (shape, out, dir, t, expected)
@@ -89,8 +89,8 @@ fn lut_matches_direct_evaluation_in_and_out() {
     }
 }
 
-/// 着陆窗在衔接点两侧连续（C⁰；导数零由窗函数定义保证，这里验证
-/// 一阶采样步长在衔接点不突跳）。
+/// The landing window is continuous across the joint (C0; zero derivative is guaranteed by the
+/// window definition; this checks that the first-order sampling step does not jump at the joint).
 #[test]
 fn landing_window_is_continuous_at_junctions() {
     let eps = 1e-9;
@@ -107,13 +107,13 @@ fn landing_window_is_continuous_at_junctions() {
     }
 }
 
-/// 端点锁定后的逐帧采样（淡出用 (k+1)/N 进度、淡入对称）必须：
-/// 1. 最后一帧（淡出）/ 第一帧（淡入）精确落在 0；
-/// 2. 且整条增益序列的逐帧步长有界 —— 对“先慢后快”最恶劣组合
-///    （e 低至 ~0.04）也不得再留下可闻单帧阶跃。
+/// Per-frame sampling after endpoint locking (fade-out uses (k+1)/N progress, fade-in symmetric)
+/// must: 1. land exactly on 0 at the last frame (fade-out) / first frame (fade-in); 2. keep the
+/// per-frame step of the whole gain sequence bounded, leaving no audible single-frame step even in
+/// the worst slow-then-fast case (e down to ~0.04).
 #[test]
 fn per_frame_gain_step_is_click_safe_for_slow_start_fade_outs() {
-    // (shape, dir) 使淡出 u = -dir < 0 → e < 1（末端陡峭）。
+    // (shape, dir) such that fade-out u = -dir < 0 -> e < 1 (steep end).
     let worst_cases: &[(f64, f64)] = &[(1.0, 1.0), (1.0, 0.6), (3.0, 1.0), (3.0, 0.35)];
     for &(shape, dir) in worst_cases {
         for &frames in &[480usize, 2048, 48000] {
@@ -121,7 +121,8 @@ fn per_frame_gain_step_is_click_safe_for_slow_start_fade_outs() {
             let mut prev = 1.0f32;
             let mut max_step = 0.0f32;
             for frame in 0..frames {
-                // 端点锁定约定：最后一帧进度恰为 1（与 mix.rs/mixdown.rs 一致）。
+                // Endpoint-locked convention: the last frame's progress is exactly 1 (as in
+                // mix.rs/mixdown.rs).
                 let consumed = (frame + 1) as f64 / frames as f64;
                 let g = sample_fade_lut(&table, consumed * FADE_LUT_SIZE as f64);
                 assert!(
@@ -145,7 +146,7 @@ fn per_frame_gain_step_is_click_safe_for_slow_start_fade_outs() {
 
 #[test]
 fn per_frame_gain_step_is_click_safe_for_fast_start_fade_ins() {
-    // 淡入 u = dir < 0 → e < 1（起点陡峭），对称于淡出问题。
+    // Fade-in u = dir < 0 -> e < 1 (steep start), symmetric to the fade-out problem.
     let worst_cases: &[(f64, f64)] = &[(1.0, -1.0), (1.0, -0.6), (3.0, -1.0), (3.0, -0.35)];
     for &(shape, dir) in worst_cases {
         for &frames in &[480usize, 2048, 48000] {
@@ -170,9 +171,10 @@ fn per_frame_gain_step_is_click_safe_for_fast_start_fade_ins() {
     }
 }
 
-/// 宿主两轴求值器必须**连续**：旧实现（前端）在实测表坐标处换曲线、差一个 ulp
-/// 就走混合分支，曲率动 0.05 增益跳半个满量程。这条按细网格扫两根轴，
-/// 断言相邻采样的增益差有界。
+/// The host two-axis evaluator must be continuous: the old frontend switched curves at the
+/// measured table coordinates and one ulp off took a blended branch, so moving curvature by 0.05
+/// jumped half of full scale. Scans both axes on a fine grid and asserts a bounded gain
+/// difference between neighboring samples.
 #[test]
 fn axes_gain_is_continuous_in_both_axes() {
     const STEPS: usize = 400;
@@ -209,8 +211,8 @@ fn axes_gain_is_continuous_in_both_axes() {
     }
 }
 
-/// 七个实测预设坐标上，两轴求值器必须**逐点等于**各自的预设曲线
-/// （前端 `hostFadeDisplay.test.ts` 钉同一组等式）。
+/// At the seven measured preset coordinates the two-axis evaluator must equal each preset curve
+/// point for point (the frontend `hostFadeDisplay.test.ts` pins the same equalities).
 #[test]
 fn axes_reproduce_every_measured_preset_exactly() {
     for (index, (curvature, s)) in crate::fade_axes::HOST_FADE_PRESET_AXES.iter().enumerate() {
@@ -233,7 +235,8 @@ fn axes_reproduce_every_measured_preset_exactly() {
     }
 }
 
-/// 两轴**正交**：S 只进 S 族、curvature 只进幂族；`(c, S)` 不等价于 `(c + S, 0)`。
+/// The two axes are orthogonal: S enters only the S family, curvature only the power family;
+/// `(c, S)` is not equivalent to `(c + S, 0)`.
 #[test]
 fn axes_stay_orthogonal_instead_of_being_summed() {
     for (c, s) in [(0.0, 0.5), (0.5, 0.5), (-0.5, 0.5)] {
@@ -244,7 +247,7 @@ fn axes_stay_orthogonal_instead_of_being_summed() {
             "(c={c}, S={s}) must not equal (c+S, 0): both={both} summed={summed}"
         );
     }
-    // S = 0 时是纯幂族：结果与 S 的符号无关（不掺 S）。
+    // At S = 0 it is a pure power family: the result does not depend on the sign of S.
     for c in [-1.0, -0.5, 0.25, 1.0] {
         assert_eq!(
             fade_gain_axes(c, 0.0, false, 0.4),
@@ -253,16 +256,17 @@ fn axes_stay_orthogonal_instead_of_being_summed() {
     }
 }
 
-/// 黄金值：与前端 `hostFadeDisplay.test.ts` 同一组采样点。改这里必须同步前端。
+/// Golden values: the same sample points as the frontend `hostFadeDisplay.test.ts`; change here
+/// only together with the frontend.
 #[test]
 fn axes_golden_values_match_the_frontend() {
-    // 线性预设（(0, 0)）就是恒等。
+    // The linear preset ((0, 0)) is the identity.
     assert_eq!(fade_gain_axes(0.0, 0.0, false, 0.5), 0.5);
-    // 轻微凸（c = 0.5, S = 0）指数为 0.45。
+    // Mild convex (c = 0.5, S = 0) has exponent 0.45.
     assert!((fade_gain_axes(0.5, 0.0, false, 0.5) - 0.5_f64.powf(0.45)).abs() < 1e-12);
-    // 锐利 S（c = 0, S = 1）在中点仍为 0.5（S 族对称）。
+    // Sharp S (c = 0, S = 1) is still 0.5 at the midpoint (the S family is symmetric).
     assert!((fade_gain_axes(0.0, 1.0, false, 0.5) - 0.5).abs() < 1e-12);
-    // 端点精确。
+    // Exact endpoints.
     for out in [false, true] {
         assert_eq!(
             fade_gain_axes(0.3, 0.7, out, 0.0),
@@ -273,7 +277,7 @@ fn axes_golden_values_match_the_frontend() {
             if out { 0.0 } else { 1.0 }
         );
     }
-    // 全域有界。
+    // Bounded over the whole domain.
     for c in [-1.0, -0.5, 0.0, 0.5, 1.0] {
         for s in [-1.0, -0.5, 0.0, 0.5, 1.0] {
             for i in 0..=20 {
@@ -284,8 +288,9 @@ fn axes_golden_values_match_the_frontend() {
     }
 }
 
-/// 形状支持域必须与 `resolve_shape` 的接受域逐字对齐：凡它接受的就该被判为支持，
-/// 凡它**静默退化为线性**的就该被拒（否则"存得进去、读回来变样"）。
+/// The supported shape domain must match `resolve_shape`'s accepted domain exactly: whatever it
+/// accepts is supported, and whatever it silently degrades to linear is rejected (otherwise
+/// "saves fine, reads back changed").
 #[test]
 fn supported_shapes_match_the_curve_families() {
     let supported = [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 1.1, 1.9, 5.1, 6.5, 6.999];
@@ -308,14 +313,15 @@ fn supported_shapes_match_the_curve_families() {
     }
 }
 
-/// `ClipFade::gain_at` 的端点契约（收口前这是两份复制的应用循环各自的口头约定，
-/// 现在钉在唯一实现上）：首帧按 1/N 帧中心取值（不硬归零）、区间之间增益为 1、
-/// 末帧端点锁定精确为 0（该性质来自淡出 LUT 的末位值为 0 —— 生产路径
-/// `frames > 0` 时必建 LUT，`None` 只是退化兜底）、调用方保证
-/// `local < clip_total_frames`。
+/// Endpoint contract of `ClipFade::gain_at`, pinned on the single implementation: the first frame
+/// samples at the 1/N frame centre (no hard zero); gain is 1 between the intervals; the last frame
+/// is endpoint-locked to exactly 0 (the last fade-out LUT value is 0; production always builds
+/// the LUT when `frames > 0`, and `None` is only a degenerate guard); the caller guarantees
+/// `local < clip_total_frames`.
 #[test]
 fn clip_fade_gain_endpoints_match_the_documented_contract() {
-    // 4 帧淡入 + 4 帧淡出（区间起点 6），clip 总长 10 帧，真实 LUT（线性形状）。
+    // 4 fade-in frames + 4 fade-out frames (interval start 6), clip total 10 frames, real LUT
+    // (linear shape).
     let fade_in = build_fade_lut(0.0, 0.0, false);
     let fade_out = build_fade_lut(0.0, 0.0, true);
     let fade = ClipFade {
@@ -346,9 +352,10 @@ fn clip_fade_gain_endpoints_match_the_documented_contract() {
     );
 }
 
-/// 生成跨语言黄金向量：`tests/fixtures/fade-gain-golden.json` 由本函数写出，
-/// 前端 `reaperFade.golden.test.ts` 读同一份文件比对 TS 镜像公式 —— 曲线数学
-/// 的 Rust/TS 两份实现从此绑在同一份机械证据上。手动跑：
+/// Generates the cross-language golden vectors: `tests/fixtures/fade-gain-golden.json` is written
+/// by this function and the frontend `reaperFade.golden.test.ts` compares the TS mirror formula
+/// against the same file, binding both implementations to one piece of mechanical evidence. Run
+/// manually (via the `cargo test` command for `regenerate_fade_gain_golden` with `--ignored`):
 /// `cargo test -p hifishifter-kernel --lib regenerate_fade_gain_golden -- --ignored --nocapture`
 #[test]
 #[ignore = "generator: writes the committed fixture"]
@@ -385,7 +392,7 @@ fn regenerate_fade_gain_golden() {
             }
         }
     }
-    // 12 位小数足够钉住 f64 比较（1e-12 容差），文件体积减半。
+    // 12 decimals suffice to pin f64 comparison (1e-12 tolerance) and halve the file size.
     let round = |v: serde_json::Value| -> serde_json::Value {
         match v {
             serde_json::Value::Object(map) => {
@@ -417,8 +424,8 @@ fn regenerate_fade_gain_golden() {
     println!("wrote {}", path.display());
 }
 
-/// 常规门：黄金向量必须与当前实现一致（向量过期 = 实现变了，需有意识地
-/// 重生成并同步前端测试）。
+/// Regular gate: the golden vectors must match the current implementation (a stale vector means
+/// the implementation changed; regenerate deliberately and sync the frontend test).
 #[test]
 fn fade_gain_matches_the_committed_golden_vectors() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

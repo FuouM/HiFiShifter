@@ -1,13 +1,6 @@
-// MIDI 文件解析模块。
+// Standard MIDI file parsing (midly) into track info and note events for pitch_edit import.
 //
-// 使用 midly crate 解析标准 MIDI 文件（.mid / .midi），
-// 提取轨道信息和音符事件，用于导入到 pitch_edit。
-//
-// 弯音轮支持（per MIDI 1.0 Specification）：
-// - Pitch Bend Change (EnH): 14-bit 分辨率，中心 8192 / 00H 40H，范围 0-16383
-// - Pitch Bend Sensitivity: RPN 00 00，默认 ±2 半音，可通过 CC 101/100 → CC 6/38 调整
-// - 弯音轮偏移在解析时直接烘焙到音符音高中：弯音轮事件会即时切分当前正在发声的音符，
-//   使每段音符携带正确的弯音轮偏移后的音高值，无需额外参数存储。
+// Design notes: docs/backend/hifishifter-kernel/midi_import.md
 
 use crate::sync::MutexExt;
 use std::fs;
@@ -16,18 +9,18 @@ use std::path::Path;
 use midly::{MetaMessage, MidiMessage, Smf, TrackEventKind};
 use serde::{Deserialize, Serialize};
 
-/// 单个 MIDI 轨道的摘要信息
+/// Summary of one MIDI track.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct MidiTrackInfo {
-    /// 轨道索引（从 0 开始）
+    /// Track index (0-based).
     pub index: usize,
-    /// 轨道名称（从 Meta 事件中提取，可能为空）
+    /// Track name from Meta events; may be empty.
     pub name: String,
-    /// 该轨道中的音符数量
+    /// Number of notes in the track.
     pub note_count: usize,
-    /// 最低音高 (MIDI note number)
+    /// Lowest pitch (MIDI note number).
     pub min_note: u8,
-    /// 最高音高 (MIDI note number)
+    /// Highest pitch (MIDI note number).
     pub max_note: u8,
     pub channel_mask: u16,
     pub has_pitch_bend: bool,
@@ -40,63 +33,61 @@ pub struct MidiTrackInfo {
     pub key_signature_count: usize,
 }
 
-/// 单个音符事件
+/// One note event.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct MidiNoteEvent {
-    /// 起始时间（秒）
+    /// Start time (seconds).
     #[serde(alias = "startSec")]
     pub start_sec: f64,
-    /// 结束时间（秒）
+    /// End time (seconds).
     #[serde(alias = "endSec")]
     pub end_sec: f64,
-    /// MIDI note number (0.0-127.0)，已包含弯音轮偏移
+    /// MIDI note number (0.0-127.0), pitch-bend offset included.
     pub note: f32,
-    /// 力度 (0-127)
+    /// Velocity (0-127).
     #[serde(alias = "velocity")]
     pub velocity: u8,
-    /// MIDI 通道 (0-15)
+    /// MIDI channel (0-15).
     #[serde(alias = "channel")]
     pub channel: u8,
-    /// 音符是否静音（宿主/文件里的 mute 标记）。
+    /// Whether the note is muted (host/file mute flag).
     #[serde(default)]
     pub muted: bool,
-    /// Note Off 力度；文件没有时为 0。
+    /// Note Off velocity; 0 when the file has none.
     #[serde(default)]
     pub release_velocity: u8,
 }
 
-/// MIDI 文件解析结果
+/// Result of parsing a MIDI file.
 pub struct MidiParseResult {
     pub tracks: Vec<MidiTrackInfo>,
-    /// 每个轨道的音符事件列表（旧音高路径：弯音已烘焙、复调已切分）
+    /// Per-track note events (legacy pitch path: bend baked in, polyphony split).
     pub track_notes: Vec<Vec<MidiNoteEvent>>,
-    /// 每个轨道的完整 MIDI Take 数据（新路径：名义音高 + 表情/控制事件）
+    /// Per-track full MIDI Take data (new path: nominal pitch + expression/control events).
     pub track_data: Vec<crate::midi_take::MidiTakeData>,
-    /// MIDI 初始 BPM（第一个 Tempo 事件的 BPM，或回退默认值）
+    /// Initial BPM (first Tempo event, or the fallback).
     pub initial_bpm: f64,
-    /// MIDI 文件是否包含实际的 Tempo 事件（非回退值）
+    /// Whether the file contains real Tempo events (not the fallback).
     pub has_tempo: bool,
-    /// 全局 Tempo 事件：(abs_tick, 微秒/拍)。
+    /// Global Tempo events: (abs_tick, microseconds per beat).
     pub tempo_events: Vec<(u64, f64)>,
-    /// 全局拍号事件：(abs_tick, 分子, 分母)。
+    /// Global time-signature events: (abs_tick, numerator, denominator).
     pub time_signature_events: Vec<(u64, u32, u32)>,
-    /// 全局音阶（调号）事件：(abs_tick, 升降号数 -7..=7)。
+    /// Global key-signature events: (abs_tick, sharps/flats -7..=7).
     pub key_signature_events: Vec<(u64, i8, bool)>,
-    /// 每四分音符 tick 数（SMTPE 时为每秒 tick 数）。
+    /// Ticks per quarter note (ticks per second for SMPTE).
     pub ticks_per_beat: f64,
     pub is_smpte: bool,
 }
 
-/// 将弯音轮原始值和弯音灵敏度转换为半音偏移量。
+/// Converts a raw pitch-bend value and bend range to a semitone offset.
 #[inline]
 fn raw_pb_to_semitones(raw: i16, range_semitones: f32) -> f32 {
     (raw as f32 - 8192.0) / 8192.0 * range_semitones
 }
 
-/// 在弯音轮事件发生时，切分当前通道上所有正在发声的音符。
-///
-/// 对于每个在该通道上正在发声的音符，关闭当前段（用旧的弯音轮偏移写入音高），
-/// 并立即以当前时间开启新段。这样弯音轮的连续变化被正确地反映到音符数据中。
+/// On a pitch-bend event, splits every sounding note on the channel: closes the current
+/// segment with the old bend offset and opens a new one at the current time.
 fn split_active_notes_on_channel(
     active_notes: &mut [Option<(f64, u8, u8)>; 128],
     notes: &mut Vec<MidiNoteEvent>,
@@ -122,26 +113,24 @@ fn split_active_notes_on_channel(
                     muted: false,
                     release_velocity: 0,
                 });
-                // 开启新段（从当前时间继续）
+                // Open a new segment from the current time.
                 active_notes[note_idx as usize] = Some((split_time_sec, velocity, note_ch));
             }
         }
     }
 }
 
-/// 解析 MIDI 文件，返回轨道信息和音符事件。
+/// Parses a MIDI file into track info and note events.
 ///
-/// `fallback_bpm`：当 MIDI 文件不包含 Tempo 事件时，使用此值作为
-/// 默认 BPM。传 `None` 则沿用 120 BPM 默认值。
+/// `fallback_bpm` is used when the file has no Tempo event; `None` means 120 BPM.
 pub fn parse_midi_file(path: &Path, fallback_bpm: Option<f64>) -> Result<MidiParseResult, String> {
     let data = fs::read(path).map_err(|e| format!("io_error: {}", e))?;
     parse_midi_data(&data, fallback_bpm)
 }
 
-/// 从字节数据解析 MIDI，返回轨道信息和音符事件。
+/// Parses MIDI bytes into track info and note events.
 ///
-/// `fallback_bpm`：当 MIDI 数据本身不包含 Tempo 事件时，使用此值作为
-/// 默认 BPM（而非硬编码 120）。传 `None` 则沿用 120 BPM 默认值。
+/// `fallback_bpm` is used when the data has no Tempo event; `None` means 120 BPM.
 pub fn parse_midi_bytes(data: &[u8], fallback_bpm: Option<f64>) -> Result<MidiParseResult, String> {
     parse_midi_data(data, fallback_bpm)
 }
@@ -163,7 +152,7 @@ fn parse_midi_data(data: &[u8], fallback_bpm: Option<f64>) -> Result<MidiParseRe
         return Err("midi_event_budget_exceeded".to_string());
     }
 
-    // 解析 tempo map（用于将 tick 转换为秒）
+    // Parse the tempo map (used to convert ticks to seconds).
     let ticks_per_beat = match smf.header.timing {
         midly::Timing::Metrical(tpb) => tpb.as_int() as f64,
         midly::Timing::Timecode(fps, sub) => {
@@ -178,7 +167,7 @@ fn parse_midi_data(data: &[u8], fallback_bpm: Option<f64>) -> Result<MidiParseRe
         }
     };
 
-    // 收集全局 tempo 事件
+    // Collect global tempo events.
     let mut tempo_events: Vec<(u64, f64)> = Vec::new(); // (abs_tick, microseconds_per_beat)
     for track in &smf.tracks {
         let mut abs_tick: u64 = 0;
@@ -190,12 +179,11 @@ fn parse_midi_data(data: &[u8], fallback_bpm: Option<f64>) -> Result<MidiParseRe
         }
     }
 
-    // 收集全局拍号事件（FF 58 04 nn dd cc bb）。
-    // 注意：MIDI 规格中 dd 是“2 的指数”（2^dd = 以几分音符为一拍），
-    // 例：dd=2 → 四分音符（分母 4）。midly 的 TimeSignature 第二个字段
-    // 就是原始指数字节，需要转换成实际分母值。
+    // Collect global time-signature events (FF 58 04 nn dd cc bb).
+    // `dd` is a power of two (dd=2 -> quarter note, denominator 4); midly's second
+    // TimeSignature field is that raw exponent and must be converted to the denominator.
     let mut time_signature_events: Vec<(u64, u32, u32)> = Vec::new();
-    // 收集全局音阶/调号事件（FF 59 02 sf mi）
+    // Collect global key-signature events (FF 59 02 sf mi).
     let mut key_signature_events: Vec<(u64, i8, bool)> = Vec::new();
     for track in &smf.tracks {
         let mut abs_tick: u64 = 0;
@@ -221,7 +209,7 @@ fn parse_midi_data(data: &[u8], fallback_bpm: Option<f64>) -> Result<MidiParseRe
 
     let has_tempo = !tempo_events.is_empty();
 
-    // 如果没有 tempo 事件，使用 fallback_bpm 或默认 120 BPM
+    // No tempo event: use fallback_bpm or the default 120 BPM.
     if !has_tempo {
         let us_per_beat = match fallback_bpm {
             Some(bpm) if bpm > 0.0 && bpm.is_finite() => 60_000_000.0 / bpm,
@@ -231,7 +219,7 @@ fn parse_midi_data(data: &[u8], fallback_bpm: Option<f64>) -> Result<MidiParseRe
     }
     tempo_events.sort_by_key(|&(tick, _)| tick);
 
-    // 提取初始 BPM
+    // Extract the initial BPM.
     let initial_bpm = {
         let first_us = tempo_events.first().map(|&(_, us)| us).unwrap_or(500_000.0);
         if first_us > 0.0 && first_us.is_finite() {
@@ -251,19 +239,19 @@ fn parse_midi_data(data: &[u8], fallback_bpm: Option<f64>) -> Result<MidiParseRe
         let mut track_name = String::new();
         let mut notes: Vec<MidiNoteEvent> = Vec::new();
 
-        // 记录正在发声的音符: 索引即 key -> (start_sec, velocity, channel)
+        // Sounding notes: index is the key -> (start_sec, velocity, channel).
         let mut active_notes: [Option<(f64, u8, u8)>; 128] = [None; 128];
         let mut abs_tick: u64 = 0;
 
-        // ── 每通道弯音轮状态 ──
-        // 当前弯音轮原始值 (0-16383, 8192=中心)
+        // -- per-channel pitch-bend state --
+        // Current raw bend value (0-16383, 8192 = center).
         let mut channel_pb: [i16; 16] = [8192; 16];
-        // 每通道弯音灵敏度（半音），默认 ±2 半音，可通过 RPN 00 00 修改
+        // Per-channel bend range in semitones; default +/-2, changed via RPN 00 00.
         let mut channel_bend_range: [f32; 16] = [2.0; 16];
-        // RPN 参数号选择状态
+        // RPN parameter selection state.
         let mut rpn_msb: [u8; 16] = [0x7F; 16];
         let mut rpn_lsb: [u8; 16] = [0x7F; 16];
-        // 暂存的 Data Entry LSB（cents 部分）
+        // Pending Data Entry LSB (cents part).
         let mut pending_bend_range_cents: [Option<f32>; 16] = [None; 16];
 
         for event in track {
@@ -285,7 +273,7 @@ fn parse_midi_data(data: &[u8], fallback_bpm: Option<f64>) -> Result<MidiParseRe
                                 tick_to_sec(abs_tick, ticks_per_beat, &tempo_events, is_smpte);
 
                             if velocity == 0 {
-                                // NoteOn with velocity 0 等同于 NoteOff
+                                // NoteOn with velocity 0 is a NoteOff.
                                 if let Some((start_sec, start_vel, note_ch)) =
                                     active_notes[raw_note as usize].take()
                                 {
@@ -305,7 +293,7 @@ fn parse_midi_data(data: &[u8], fallback_bpm: Option<f64>) -> Result<MidiParseRe
                                     });
                                 }
                             } else {
-                                // 如果已有同音高的音符在发声，先关闭它
+                                // Close an already sounding note of the same key first.
                                 if let Some((start_sec, start_vel, prev_ch)) =
                                     active_notes[raw_note as usize].take()
                                 {
@@ -353,8 +341,8 @@ fn parse_midi_data(data: &[u8], fallback_bpm: Option<f64>) -> Result<MidiParseRe
                         MidiMessage::PitchBend { bend } => {
                             let current_sec =
                                 tick_to_sec(abs_tick, ticks_per_beat, &tempo_events, is_smpte);
-                            // 切分当前通道上所有正在发声的音符（让已发声的部分用旧弯音值关闭，
-                            // 并在当前时间开启新段）
+                            // Split all sounding notes on this channel (old bend closes the
+                            // played part, a new segment opens now).
                             split_active_notes_on_channel(
                                 &mut active_notes,
                                 &mut notes,
@@ -363,7 +351,7 @@ fn parse_midi_data(data: &[u8], fallback_bpm: Option<f64>) -> Result<MidiParseRe
                                 &channel_pb,
                                 &channel_bend_range,
                             );
-                            // 更新弯音轮值
+                            // Update the bend value.
                             let raw = bend.0.as_int() as i16;
                             channel_pb[ch as usize] = raw;
                         }
@@ -407,7 +395,7 @@ fn parse_midi_data(data: &[u8], fallback_bpm: Option<f64>) -> Result<MidiParseRe
             }
         }
 
-        // 关闭所有未结束的音符（在轨道末尾）
+        // Close all unterminated notes at the end of the track.
         let end_sec = tick_to_sec(abs_tick, ticks_per_beat, &tempo_events, is_smpte);
         for (note_idx, note_data) in active_notes.iter().enumerate() {
             if let Some((start_sec, velocity, ch)) = *note_data {
@@ -426,7 +414,7 @@ fn parse_midi_data(data: &[u8], fallback_bpm: Option<f64>) -> Result<MidiParseRe
             }
         }
 
-        // 按起始时间排序
+        // Sort by start time.
         notes.sort_by(|a, b| {
             a.start_sec
                 .partial_cmp(&b.start_sec)
@@ -522,11 +510,9 @@ fn parse_midi_data(data: &[u8], fallback_bpm: Option<f64>) -> Result<MidiParseRe
     })
 }
 
-/// 把一条轨道解析成完整的 MIDI Take 数据（名义音高 + 表情/控制事件）。
+/// Parses one track into full MIDI Take data (nominal pitch + expression/control events).
 ///
-/// 与上面的旧解析器**并行存在**：旧解析器把弯音烘焙进音符并按弯音切分，供
-/// 音高参考路径使用；本函数保留名义音高与原始表情，供 MIDI Take 路径使用。
-/// 两条路径共享同一个 tick→秒换算，因此导入后时间轴完全一致。
+/// Lives alongside the legacy parser; both share the same tick-to-seconds conversion.
 fn build_track_data(
     smf: &Smf,
     ticks_per_beat: f64,
@@ -578,7 +564,7 @@ fn build_track_data(
         .map(|(track_index, track)| {
             let mut name = format!("MIDI {}", track_index + 1);
             let mut notes: Vec<MidiNoteEvent> = Vec::new();
-            // 每个 (channel,key) 一个栈：同一音高重叠时 NoteOff 先关闭最早的一个。
+            // One stack per (channel, key): on overlap, NoteOff closes the earliest note.
             let mut active: Vec<Vec<(f64, u8)>> = vec![Vec::new(); 16 * 128];
             let mut expression: Vec<MidiExpressionEvent> = Vec::new();
             let mut bend_ranges = [2.0f32; 16];
@@ -812,7 +798,7 @@ fn meta_to_expression(meta: MetaMessage<'_>) -> Option<(u8, Vec<u8>)> {
     }
 }
 
-/// 将 MIDI 调号（升降号数 -7..=7）映射为 HiFiShifter 内置音阶键名。
+/// Maps a MIDI key signature (sharps/flats -7..=7) to a built-in HiFiShifter scale key.
 fn key_signature_to_scale_key(sf: i8) -> Option<String> {
     let key = match sf {
         0 => "C",
@@ -835,12 +821,12 @@ fn key_signature_to_scale_key(sf: i8) -> Option<String> {
     Some(key.to_string())
 }
 
-/// 由 MIDI 事件构建 Tempo Map 变化点列表（时间锚定，秒）。
+/// Builds the Tempo Map change points (time-anchored, seconds) from MIDI events.
 ///
-/// - `import_tempo` / `import_time_signature` / `import_key_signature` 控制导入哪些参数；
-/// - 事件时间用 MIDI 自身的 Tempo 事件积分换算为秒；
-/// - 返回的列表已按位置升序，第一个点位于 0（始终存在）；
-/// - 仅当存在“0 之后的实际变化”时返回 Some（否则 None，交由调用方按工程基准处理）。
+/// - `import_tempo` / `import_time_signature` / `import_key_signature` select what to import;
+/// - event times come from integrating the MIDI Tempo events;
+/// - the list is sorted by position and always starts with a point at 0;
+/// - returns `Some` only if there is a real change after 0 (otherwise `None`).
 pub fn build_tempo_map_points_from_midi(
     result: &MidiParseResult,
     import_tempo: bool,
@@ -850,7 +836,7 @@ pub fn build_tempo_map_points_from_midi(
     fallback_beats_per_bar: u32,
     fallback_denominator: u32,
 ) -> Option<Vec<crate::state::TempoPointData>> {
-    // 收集事件（位置为秒；跳过被关闭的导入类型）。
+    // Collect events (position in seconds; skip disabled import types).
     struct Event {
         sec: f64,
         bpm: Option<f64>,
@@ -870,11 +856,8 @@ pub fn build_tempo_map_points_from_midi(
     let mut events: Vec<Event> = Vec::new();
     if import_tempo {
         for &(tick, us_per_beat) in &result.tempo_events {
-            // 【为什么要钳到 10..960】`us_per_beat > 0 && is_finite` 挡不住
-            // `1e-300` 这种畸形值：算出的 bpm ≈ 6e303，导出时
-            // `60_000_000 / bpm` 变成 0，写出一个 0 us/beat 的 tempo 事件
-            // （DAW 里就是除零 / 冻结）。项目支持的 BPM 区间与导出端
-            // `fallback_bpm.clamp(10, 960)` 一致，这里从入口就收住。
+            // Clamp BPM to 10..960 (see docs page): `is_finite` alone lets malformed values
+            // through.
             if us_per_beat > 0.0 && us_per_beat.is_finite() {
                 let bpm = (60_000_000.0 / us_per_beat).clamp(10.0, 960.0);
                 events.push(Event {
@@ -921,7 +904,7 @@ pub fn build_tempo_map_points_from_midi(
             .unwrap_or(std::cmp::Ordering::Equal)
     });
 
-    // 逐事件合并到变化点（同一位置合并多个参数）。
+    // Merge events into change points (several parameters may share a position).
     let mut merged: Vec<Event> = Vec::new();
     for event in events {
         let sec = event.sec.max(0.0);
@@ -941,7 +924,7 @@ pub fn build_tempo_map_points_from_midi(
         return None;
     }
 
-    // 计算每个位置生效的参数（向前继承；无前值用 fallback）。
+    // Compute the effective parameters per position (inherit forward; fallback if none).
     let mut current_bpm = fallback_bpm.clamp(10.0, 960.0);
     let mut current_num = fallback_beats_per_bar.clamp(1, 32);
     let mut current_den: u32 = if matches!(fallback_denominator, 1 | 2 | 4 | 8 | 16 | 32) {
@@ -978,7 +961,7 @@ pub fn build_tempo_map_points_from_midi(
         });
     }
 
-    // 确保 0 位置点存在。
+    // Ensure a point at position 0 exists.
     if points
         .first()
         .map(|p| p.position_sec > 1e-9)
@@ -1001,14 +984,12 @@ pub fn build_tempo_map_points_from_midi(
         );
     }
 
-    // 始终返回列表（至少包含 0 位置点）；调用方判断是否存在“0 之后的实际变化”。
+    // Always return the list (at least the 0 point); the caller checks for real changes after 0.
     Some(points)
 }
 
-/// 在写入 MIDI 音符之前，清除 pitch_edit 中将被音符覆盖的帧范围。
-///
-/// 这确保已有的 pitch 编辑不会阻止新导入的 MIDI 音符（例如旧的高音不会阻挡新的低音）。
-/// "最高音优先"规则仍然适用于同一批次内重叠的音符。
+/// Clears the pitch_edit frame ranges the notes will cover, so existing edits cannot block
+/// newly imported notes. "Highest note wins" still applies within one batch.
 pub fn clear_pitch_edit_range_for_notes(
     notes: &[MidiNoteEvent],
     frame_period_ms: f64,
@@ -1043,19 +1024,17 @@ pub fn clear_pitch_edit_range_for_notes(
     }
 }
 
-/// 将 MIDI 音符事件写入 pitch_edit 帧数组。
+/// Writes MIDI note events into the pitch_edit frame array.
 ///
-/// - `notes`: 要写入的音符事件列表（已按时间排序）
-/// - `frame_period_ms`: 每帧的时间间隔（毫秒）
-/// - `pitch_edit`: 目标 pitch_edit 帧数组（就地修改）
-/// - `offset_sec`: 时间偏移量（秒）
+/// - `notes`: note events, sorted by time
+/// - `frame_period_ms`: frame interval (ms)
+/// - `pitch_edit`: target frame array (modified in place)
+/// - `offset_sec`: time offset (seconds)
 ///
-/// 采用阶梯式写入：音符持续期间内所有帧直接设为该音符的 note number。
-/// 音符之间的间隙保持原有值不变。
-/// 重叠音符时取最高音。
-/// 弯音轮偏移已在解析阶段直接写入 note 值中。
+/// Step-wise: every frame within a note is set to its note number; gaps keep their values;
+/// overlapping notes take the highest pitch. Bend offsets are already in the note values.
 ///
-/// 返回写入的帧数量。
+/// Returns the number of frames written.
 pub fn write_notes_to_pitch_edit(
     notes: &[MidiNoteEvent],
     frame_period_ms: f64,
@@ -1099,24 +1078,21 @@ pub fn write_notes_to_pitch_edit(
     touched
 }
 
-/// 填充 pitch_edit 中音符之间的空隙。
-///
-/// 从第一个非零帧到最后一个非零帧，将值为 0 的帧用前一个非零值填充。
-/// 不填充第一个音符之前和最后一个音符之后的区域。
-/// 返回填充的帧数量。
+/// Fills gaps between notes in pitch_edit: zero frames between the first and last non-zero
+/// frame take the previous non-zero value. Returns the number of frames filled.
 pub fn fill_gaps_in_pitch_edit(pitch_edit: &mut [f32]) -> usize {
     let total_frames = pitch_edit.len();
     if total_frames == 0 {
         return 0;
     }
 
-    // 找到第一个非零帧
+    // Find the first non-zero frame.
     let first_nonzero = match pitch_edit.iter().position(|&v| v > 0.0) {
         Some(pos) => pos,
         None => return 0,
     };
 
-    // 找到最后一个非零帧
+    // Find the last non-zero frame.
     let last_nonzero = match pitch_edit.iter().rposition(|&v| v > 0.0) {
         Some(pos) => pos,
         None => return 0,
@@ -1142,7 +1118,7 @@ pub fn fill_gaps_in_pitch_edit(pitch_edit: &mut [f32]) -> usize {
     filled
 }
 
-/// 将 MIDI tick 转换为秒。
+/// Converts MIDI ticks to seconds.
 fn tick_to_sec(tick: u64, ticks_per_beat: f64, tempo_events: &[(u64, f64)], is_smpte: bool) -> f64 {
     if is_smpte {
         return tick as f64 / ticks_per_beat;
@@ -1150,7 +1126,7 @@ fn tick_to_sec(tick: u64, ticks_per_beat: f64, tempo_events: &[(u64, f64)], is_s
 
     let mut sec = 0.0;
     let mut last_tick: u64 = 0;
-    let mut current_tempo: f64 = 500_000.0; // 默认 120 BPM
+    let mut current_tempo: f64 = 500_000.0; // default 120 BPM
 
     for &(tempo_tick, tempo_us) in tempo_events {
         if tempo_tick >= tick {
@@ -1168,19 +1144,14 @@ fn tick_to_sec(tick: u64, ticks_per_beat: f64, tempo_events: &[(u64, f64)], is_s
     sec
 }
 
-/// 将 MIDI 轨道的音符按音高拆分为不重叠的组。
-///
-/// 检测在时间上重叠的音符，将其拆分到不同的组中，
-/// 使得每个组内部的音符在时间轴上互不重叠。
-/// 音高高的音符优先分配到编号较小的组。
-///
-/// 返回一个 Vec，每个元素是一组不重叠的音符。
+/// Splits a track's notes into non-overlapping groups; higher notes go to lower-numbered
+/// groups. Each element of the result is one group.
 pub fn split_notes_into_non_overlapping_groups(notes: &[MidiNoteEvent]) -> Vec<Vec<MidiNoteEvent>> {
     if notes.is_empty() {
         return vec![];
     }
 
-    // 按起始时间排序，起始时间相同时按音高降序（高音在前）
+    // Sort by start time; ties by pitch descending (high first).
     let mut sorted: Vec<&MidiNoteEvent> = notes.iter().collect();
     sorted.sort_by(|a, b| {
         a.start_sec
@@ -1198,7 +1169,7 @@ pub fn split_notes_into_non_overlapping_groups(notes: &[MidiNoteEvent]) -> Vec<V
 
     for note in sorted {
         let mut placed = false;
-        // 尝试放入已有的组（不重叠即可放入）
+        // Try existing groups (fits if it does not overlap).
         for (gi, &end_time) in group_end_times.iter().enumerate() {
             if note.start_sec >= end_time - 1e-9 {
                 groups[gi].push(*note);
@@ -1208,7 +1179,7 @@ pub fn split_notes_into_non_overlapping_groups(notes: &[MidiNoteEvent]) -> Vec<V
             }
         }
         if !placed {
-            // 创建新组
+            // Create a new group.
             groups.push(vec![*note]);
             group_end_times.push(note.end_sec);
         }
@@ -1217,34 +1188,28 @@ pub fn split_notes_into_non_overlapping_groups(notes: &[MidiNoteEvent]) -> Vec<V
     groups
 }
 
-// ── 文件摘要（拖放伪影用）────────────────────────────────────────────────
+// -- file summary (for the drag-and-drop ghost) --
 
-/// 一个 MIDI 文件的**摘要**：落成片段之后它有多长、有多大。
-///
-/// 【为什么不是"整份音符"】拖放伪影只要一个宽度。把 `track_notes` 全送到前端，
-/// 一次拖拽要传几百 KB 的 JSON —— 而伪影在指针移动时每秒重画几十次。
-///
-/// 【为什么 `duration_sec` 是 `end - start`】导入默认 `close_leading_gap = true`
-/// （见 `import_midi_as_clip`）：片段长度就是内容跨度，不是"文件末事件的时间"。
-/// 伪影若按后者画，用户会看到"放下去之后变短了"。
+/// Summary of a MIDI file: how long and how big it becomes once placed as a clip.
+/// `duration_sec` is `end - start` (see docs page).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MidiFileSummary {
-    /// 第一枚音符的起点（秒）。
+    /// Start of the first note (seconds).
     pub content_start_sec: f64,
-    /// 最后一枚音符的终点（秒）。
+    /// End of the last note (seconds).
     pub content_end_sec: f64,
-    /// 导入之后片段的长度。
+    /// Clip length after import.
     pub duration_sec: f64,
-    /// 有音符的轨道数（= 能导入的轨道数）。
+    /// Tracks with notes (= importable tracks).
     pub track_count: usize,
     pub note_count: usize,
-    /// 文件里的初始 BPM（没有 Tempo 事件时是回退值）。
+    /// Initial BPM in the file (the fallback when there is no Tempo event).
     pub initial_bpm: f64,
 }
 
 impl MidiParseResult {
-    /// 这份解析结果落成**一个片段**时的跨度与规模。
+    /// Span and size when this parse result becomes a single clip.
     pub fn summary(&self) -> MidiFileSummary {
         let mut start = f64::INFINITY;
         let mut end = f64::NEG_INFINITY;
@@ -1271,10 +1236,8 @@ impl MidiParseResult {
                 initial_bpm: self.initial_bpm,
             };
         }
-        /*
-         * 【为什么至少 0.1 秒】与 `import_midi_as_clip` 的 `length_sec` 逐字一致：
-         * 零长度片段在时间轴上不可见、也抓不住。
-         */
+        // At least 0.1 s, matching `import_midi_as_clip`'s `length_sec`: zero-length clips
+        // are invisible and cannot be grabbed.
         MidiFileSummary {
             content_start_sec: start,
             content_end_sec: end,
@@ -1286,10 +1249,10 @@ impl MidiParseResult {
     }
 }
 
-/// 摘要缓存的容量。
+/// Capacity of the summary cache.
 const MIDI_SUMMARY_CACHE_MAX: usize = 8;
 
-/// 缓存键：`(路径, mtime 毫秒, 字节数)`。
+/// Cache key: `(path, mtime ms, byte size)`.
 type MidiSummaryCacheKey = (String, u64, u64);
 
 fn midi_summary_cache(
@@ -1300,11 +1263,7 @@ fn midi_summary_cache(
     CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::VecDeque::new()))
 }
 
-/// 读一个 MIDI 文件的摘要（带 `(path, mtime, size)` 的 8 项 LRU 缓存）。
-///
-/// 【为什么键里有 mtime 与 size】拖拽期间同一个文件会被问几十次，而摘要不会变；
-/// 但用户完全可能在两次拖拽之间重新导出一份同名文件。键里带上它们之后，
-/// "文件变了"自然失效 —— 不需要任何"清缓存"入口，也就不会有人忘了清。
+/// Reads a MIDI file's summary, with an 8-entry LRU cache keyed by `(path, mtime, size)`.
 pub fn midi_file_summary(
     path: &Path,
     fallback_bpm: Option<f64>,
@@ -1320,7 +1279,7 @@ pub fn midi_file_summary(
     {
         let mut cache = midi_summary_cache().lock_or_recover();
         if let Some(index) = cache.iter().position(|(cached, _)| *cached == key) {
-            // 命中即提到队尾：这八项的顺序是"最近用过"，不是"最近写过"。
+            // A hit moves to the back: order is "recently used", not "recently written".
             let (cached_key, cached) = cache.remove(index).expect("index from position");
             let summary = cached.clone();
             cache.push_back((cached_key, cached));
@@ -1338,10 +1297,8 @@ pub fn midi_file_summary(
     Ok(summary)
 }
 
-/// 摘要的 IPC 载荷：`{ ok: true, ...summary }`。
-///
-/// 【为什么形状在核心里】独立 App 与插件是两条 IPC 通道，而前端只认一种形状。
-/// 各写一份 `json!({...})` 就是两份会漂移的字段名。
+/// IPC payload of the summary: `{ ok: true, ...summary }`. The shape lives in the core
+/// (see docs page).
 pub fn midi_file_summary_payload(summary: MidiFileSummary) -> serde_json::Value {
     match serde_json::to_value(summary) {
         Ok(serde_json::Value::Object(mut fields)) => {
@@ -1368,7 +1325,7 @@ mod summary_tests {
         }
     }
 
-    /// 只填摘要用得到的字段：其余字段在这三条断言里不参与计算。
+    /// Fills only the fields the summary uses; the rest are unused by these assertions.
     fn parsed(tracks: Vec<Vec<MidiNoteEvent>>) -> MidiParseResult {
         MidiParseResult {
             tracks: vec![],
@@ -1392,8 +1349,9 @@ mod summary_tests {
         assert_eq!(summary.duration_sec, 0.0);
     }
 
-    /// 前导空隙：跨度是 `末音符终点 - 首音符起点`，不是"文件末事件的时间"。
-    /// 导入默认 `close_leading_gap`，片段落地之后就是 6 秒 —— 伪影必须画 6 秒。
+    /// Leading gap: the span is `last note end - first note start`, not the time of the last
+    /// file event. Import defaults to `close_leading_gap`, so the clip is 6 s and the ghost
+    /// must draw 6 s.
     #[test]
     fn summary_measures_the_content_span_not_the_file_end() {
         let summary = parsed(vec![vec![note(2.0, 5.0), note(6.0, 8.0)]]).summary();
@@ -1402,7 +1360,8 @@ mod summary_tests {
         assert_eq!(summary.duration_sec, 6.0);
     }
 
-    /// 多轨：合并之后的跨度横跨所有轨道的音符；只有带音符的轨道算"能导入的轨道"。
+    /// Multi-track: the merged span covers all tracks' notes; only tracks with notes count
+    /// as importable.
     #[test]
     fn summary_spans_every_track_with_notes() {
         let summary = parsed(vec![vec![note(1.0, 2.0)], vec![], vec![note(3.0, 9.0)]]).summary();
@@ -1411,7 +1370,7 @@ mod summary_tests {
         assert_eq!(summary.duration_sec, 8.0);
     }
 
-    /// 零长度文件给 0.1 秒：与 `import_midi_as_clip` 的 `length_sec` 逐字一致。
+    /// A zero-length file yields 0.1 s, identical to `import_midi_as_clip`'s `length_sec`.
     #[test]
     fn summary_never_returns_a_zero_length_clip() {
         let summary = parsed(vec![vec![note(4.0, 4.0)]]).summary();

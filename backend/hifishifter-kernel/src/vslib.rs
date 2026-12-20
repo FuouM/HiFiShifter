@@ -1,6 +1,6 @@
 //! VocalShifter Library (vslib) FFI bindings.
 //!
-//! vslib v1.56 — by あっきー (ackiesound@hotmail.co.jp)
+//! vslib v1.56 - by Akkie (ackiesound@hotmail.co.jp)
 //! License: free for personal/non-commercial freeware only.
 //!
 //! Provides pitch analysis, formant shifting, time stretching,
@@ -14,13 +14,13 @@
 use std::ffi::{c_char, c_double, c_int, c_uint, c_void};
 
 //--------------------------------------------------------------
-// 宏定义常量
+// Macro constants
 //--------------------------------------------------------------
 pub const VSLIB_MAX_PATH: usize = 256;
 pub const VSLIB_MAX_TRACK: usize = 64;
 pub const VSLIB_MAX_ITEM: usize = 1024;
 
-// 错误码
+// Error codes
 pub const VSERR_NOERR: c_int = 0;
 pub const VSERR_PRM: c_int = 1;
 pub const VSERR_PRJOPEN: c_int = 2;
@@ -31,18 +31,18 @@ pub const VSERR_FREQ: c_int = 6;
 pub const VSERR_MAX: c_int = 7;
 pub const VSERR_NOMEM: c_int = 8;
 
-// 合成模式
-pub const SYNTHMODE_M: c_int = 0; // 单音
-pub const SYNTHMODE_MF: c_int = 1; // 单音 + 共振峰补偿
-pub const SYNTHMODE_P: c_int = 2; // 和音
+// Synthesis modes
+pub const SYNTHMODE_M: c_int = 0; // mono
+pub const SYNTHMODE_MF: c_int = 1; // mono + formant compensation
+pub const SYNTHMODE_P: c_int = 2; // chord
 
-// 分析选项
+// Analysis options
 pub const ANALYZE_OPTION_SKIP_PIT_ANALYZE: c_uint = 0x00000001;
-pub const ANALYZE_OPTION_WORLD: c_uint = 0x00000000; // WORLD 分析引擎
-pub const ANALYZE_OPTION_VOCAL_SHIFTER: c_uint = 0x00000002; // VocalShifter 自有引擎
+pub const ANALYZE_OPTION_WORLD: c_uint = 0x00000000; // WORLD analysis engine
+pub const ANALYZE_OPTION_VOCAL_SHIFTER: c_uint = 0x00000002; // VocalShifter native engine
 
 //--------------------------------------------------------------
-// 句柄
+// Handles
 //--------------------------------------------------------------
 #[repr(C)]
 pub struct HVSPRJ__ {
@@ -51,27 +51,27 @@ pub struct HVSPRJ__ {
 pub type HVSPRJ = *mut HVSPRJ__;
 
 //--------------------------------------------------------------
-// 结构体
+// Structs
 //--------------------------------------------------------------
 
-/// 项目信息
+/// Project info
 #[repr(C)]
 pub struct VSPRJINFO {
-    pub masterVolume: c_double, // 主音量倍数
-    pub sampFreq: c_int,        // 采样率 [Hz]
+    pub masterVolume: c_double, // master volume multiplier
+    pub sampFreq: c_int,        // sample rate [Hz]
 }
 
-/// 轨道信息（基础）
+/// Track info (basic)
 #[repr(C)]
 pub struct VSTRACKINFO {
-    pub volume: c_double,   // 音量倍数
-    pub pan: c_double,      // 声像 (-1.0 ~ 1.0)
-    pub invPhaseFlg: c_int, // 反相标志
-    pub soloFlg: c_int,     // 独奏标志
-    pub muteFlg: c_int,     // 静音标志
+    pub volume: c_double,   // volume multiplier
+    pub pan: c_double,      // pan (-1.0 ~ 1.0)
+    pub invPhaseFlg: c_int, // phase invert flag
+    pub soloFlg: c_int,     // solo flag
+    pub muteFlg: c_int,     // mute flag
 }
 
-/// 轨道信息（扩展）
+/// Track info (extended)
 #[repr(C)]
 pub struct VSTRACKINFOEX {
     pub name: [c_char; 64],
@@ -87,41 +87,41 @@ pub struct VSTRACKINFOEX {
     pub reserved2: [c_int; 10],
 }
 
-/// 素材（Item）信息
+/// Item info
 #[repr(C)]
 pub struct VSITEMINFO {
     pub fileName: [c_char; VSLIB_MAX_PATH],
-    pub sampFreq: c_int,   // 采样率 [Hz]
-    pub channel: c_int,    // 声道数
-    pub sampleOrg: c_int,  // 原始样本数
-    pub sampleEdit: c_int, // 编辑后样本数
-    pub ctrlPntPs: c_int,  // 每秒控制点数
-    pub ctrlPntNum: c_int, // 总控制点数
-    pub synthMode: c_int,  // 合成模式 (R/W)
-    pub trackNum: c_int,   // 轨道编号 (R/W)
-    pub offset: c_int,     // 偏移量 [sample] (R/W)
+    pub sampFreq: c_int,   // sample rate [Hz]
+    pub channel: c_int,    // channel count
+    pub sampleOrg: c_int,  // original sample count
+    pub sampleEdit: c_int, // edited sample count
+    pub ctrlPntPs: c_int,  // control points per second
+    pub ctrlPntNum: c_int, // total control points
+    pub synthMode: c_int,  // Synthesis modes (R/W)
+    pub trackNum: c_int,   // track number (R/W)
+    pub offset: c_int,     // offset [sample] (R/W)
 }
 
-/// 控制点信息（扩展）
+/// Control point info (extended)
 #[repr(C)]
 pub struct VSCPINFOEX {
-    pub dynOrg: c_double,   // 编辑前动态倍数（只读）
-    pub dynEdit: c_double,  // 编辑后动态倍数
-    pub volume: c_double,   // 音量倍数
-    pub pan: c_double,      // 声像 (-1.0 ~ 1.0)
-    pub spcDyn: c_double,   // 频谱动态（只读）
-    pub pitAna: c_int,      // 音高分析值 [cent]（只读）
-    pub pitOrg: c_int,      // 编辑前音高 [cent]
-    pub pitEdit: c_int,     // 编辑后目标音高 [cent]（核心写入字段）
-    pub formant: c_int,     // 共振峰偏移 [cent]
-    pub pitFlgOrg: c_int,   // 编辑前有声标志（只读）
-    pub pitFlgEdit: c_int,  // 编辑后有声标志
-    pub breathiness: c_int, // 气声强度 (-10000 ~ 10000)
+    pub dynOrg: c_double,   // dynamics multiplier before edit (read-only)
+    pub dynEdit: c_double,  // dynamics multiplier after edit
+    pub volume: c_double,   // volume multiplier
+    pub pan: c_double,      // pan (-1.0 ~ 1.0)
+    pub spcDyn: c_double,   // spectral dynamics (read-only)
+    pub pitAna: c_int,      // analyzed pitch [cent] (read-only)
+    pub pitOrg: c_int,      // pitch before edit [cent]
+    pub pitEdit: c_int,     // target pitch after edit [cent] (main write field)
+    pub formant: c_int,     // formant shift [cent]
+    pub pitFlgOrg: c_int,   // voiced flag before edit (read-only)
+    pub pitFlgEdit: c_int,  // voiced flag after edit
+    pub breathiness: c_int, // breathiness (-10000 ~ 10000)
     pub eq1: c_int,         // EQ1 (-10000 ~ 10000)
     pub eq2: c_int,         // EQ2 (-10000 ~ 10000)
 }
 
-/// 控制点信息（扩展 v2，含 HEQ）
+/// Control point info (extended v2, with HEQ)
 #[repr(C)]
 pub struct VSCPINFOEX2 {
     pub dynOrg: c_double,
@@ -139,22 +139,22 @@ pub struct VSCPINFOEX2 {
     pub breathiness: c_int,
     pub eq1: c_int,
     pub eq2: c_int,
-    pub heq: c_int, // 谐波 EQ (-10000 ~ 10000)
+    pub heq: c_int, // harmonic EQ (-10000 ~ 10000)
     pub reserved2: [c_int; 6],
 }
 
-/// ASAnalyzer 分析参数
+/// ASAnalyzer analysis parameters
 #[repr(C)]
 pub struct AWDINFO {
-    pub wavdatasize: c_int, // 数据大小 [样本]
-    pub wavsampleps: c_int, // 采样率 [Hz]
-    pub wavbit: c_int,      // 位深 (8 或 16)
-    pub wavchannel: c_int,  // 声道数 (1 或 2)
-    pub nnoffset: c_int,    // 最低分析音高 [Note Number]
-    pub nnrange: c_int,     // 分析音域范围 [半音]
-    pub blockpn: c_int,     // 每半音的块数 (1-20)
-    pub dynsize: c_int,     // 音量检测区间 [样本]
-    pub targetch: c_int,    // 目标声道
+    pub wavdatasize: c_int, // data size [samples]
+    pub wavsampleps: c_int, // sample rate [Hz]
+    pub wavbit: c_int,      // bit depth (8 or 16)
+    pub wavchannel: c_int,  // channels (1 or 2)
+    pub nnoffset: c_int,    // lowest analyzed pitch [note number]
+    pub nnrange: c_int,     // analysis range [semitones]
+    pub blockpn: c_int,     // blocks per semitone (1-20)
+    pub dynsize: c_int,     // volume detection span [samples]
+    pub targetch: c_int,    // target channel
 }
 
 pub fn vslib_error_name(code: c_int) -> &'static str {
@@ -172,25 +172,24 @@ pub fn vslib_error_name(code: c_int) -> &'static str {
     }
 }
 
-/// 可用性探测：只调用不需要任何项目句柄的 `VslibGetVersion`。
-///
-/// DLL 在进程加载期就由导入库链入（见下方 `#[link(name = "vslib_x64")]`），
-/// 文件缺失会让进程根本起不来 —— 因此这里验证的是「符号可调用且返回了合法
-/// 版本号」，而不是「文件存在」。返回 `None` 表示探测失败（版本号非正）。
+/// Availability probe: calls only `VslibGetVersion`, which needs no project handle. The DLL is
+/// linked by the import library at process load (see `#[link(name = "vslib_x64")]` below), so
+/// this checks "symbol callable and a valid version returned", not "file exists". `None` means
+/// the probe failed (non-positive version).
 pub fn probe() -> Option<c_int> {
     let version = unsafe { VslibGetVersion() };
     (version > 0).then_some(version)
 }
 
 //--------------------------------------------------------------
-// 外部函数声明 (Windows system ABI)
+// External function declarations (Windows system ABI)
 //--------------------------------------------------------------
 #[link(name = "vslib_x64")]
 extern "system" {
-    // 库版本
+    // Library version
     pub fn VslibGetVersion() -> c_int;
 
-    // 项目生命周期
+    // Project lifecycle
     pub fn VslibCreateProject(hVsprj: *mut HVSPRJ) -> c_int;
     pub fn VslibOpenProject(hVsprj: *mut HVSPRJ, fileName: *const c_char) -> c_int;
     pub fn VslibSaveProject(hVsprj: HVSPRJ, fileName: *const c_char) -> c_int;
@@ -198,7 +197,7 @@ extern "system" {
     pub fn VslibGetProjectInfo(hVsprj: HVSPRJ, info: *mut VSPRJINFO) -> c_int;
     pub fn VslibSetProjectInfo(hVsprj: HVSPRJ, info: *mut VSPRJINFO) -> c_int;
 
-    // 轨道操作
+    // Track operations
     pub fn VslibGetTrackMaxNum(hVsprj: HVSPRJ, trackMaxNum: *mut c_int) -> c_int;
     pub fn VslibAddTrack(hVsprj: HVSPRJ) -> c_int;
     pub fn VslibDeleteTrack(hVsprj: HVSPRJ, trackNum: c_int) -> c_int;
@@ -207,7 +206,7 @@ extern "system" {
     pub fn VslibGetTrackInfoEx(hVsprj: HVSPRJ, trackNum: c_int, info: *mut VSTRACKINFOEX) -> c_int;
     pub fn VslibSetTrackInfoEx(hVsprj: HVSPRJ, trackNum: c_int, info: *mut VSTRACKINFOEX) -> c_int;
 
-    // 素材操作
+    // Item operations
     pub fn VslibGetItemMaxNum(hVsprj: HVSPRJ, itemMaxNum: *mut c_int) -> c_int;
     pub fn VslibAddItem(hVsprj: HVSPRJ, fileName: *const c_char, itemNum: *mut c_int) -> c_int;
     pub fn VslibAddItemEx(
@@ -222,7 +221,7 @@ extern "system" {
     pub fn VslibGetItemInfo(hVsprj: HVSPRJ, itemNum: c_int, info: *mut VSITEMINFO) -> c_int;
     pub fn VslibSetItemInfo(hVsprj: HVSPRJ, itemNum: c_int, info: *mut VSITEMINFO) -> c_int;
 
-    // 控制点读写
+    // Control point read/write
     pub fn VslibGetCtrlPntInfoEx(
         hVsprj: HVSPRJ,
         itemNum: c_int,
@@ -254,7 +253,7 @@ extern "system" {
     pub fn VslibGetHEQGain(hVsprj: HVSPRJ, itemNum: c_int, gain: *mut c_int) -> c_int;
     pub fn VslibSetHEQGain(hVsprj: HVSPRJ, itemNum: c_int, gain: *mut c_int) -> c_int;
 
-    // Timing 控制点（时间拉伸）
+    // Timing control points (time stretch)
     pub fn VslibGetTimeCtrlPntNum(hVsprj: HVSPRJ, itemNum: c_int, num: *mut c_int) -> c_int;
     pub fn VslibGetTimeCtrlPnt(
         hVsprj: HVSPRJ,
@@ -286,7 +285,7 @@ extern "system" {
         time_edt: *mut c_double,
     ) -> c_int;
 
-    // 混音输出
+    // Mix output
     pub fn VslibGetStretchOrgSample(
         hVsprj: HVSPRJ,
         itemNum: c_int,
@@ -315,13 +314,13 @@ extern "system" {
         channel: c_int,
     ) -> c_int;
 
-    // 单位换算
+    // Unit conversion
     pub fn VslibCent2Freq(cent: c_int) -> c_double;
     pub fn VslibFreq2Cent(freq: c_double) -> c_int;
     pub fn VslibNoteNum2Freq(noteNum: c_int) -> c_double;
     pub fn VslibFreq2NoteNum(freq: c_double) -> c_int;
 
-    // 批量音高写入
+    // Batch pitch write
     pub fn VslibSetPitchArray(
         hVsprj: HVSPRJ,
         itemNum: c_int,
@@ -332,10 +331,10 @@ extern "system" {
 }
 
 //--------------------------------------------------------------
-// 安全封装
+// Safe wrappers
 //--------------------------------------------------------------
 
-/// vslib 错误类型
+/// vslib error type
 #[derive(Debug)]
 pub enum VslibError {
     Code(c_int),
@@ -351,7 +350,7 @@ impl std::fmt::Display for VslibError {
 
 impl std::error::Error for VslibError {}
 
-/// 检查 vslib 返回码，非零转为 Err
+/// Checks a vslib return code; non-zero becomes Err
 pub fn check(code: c_int) -> Result<(), VslibError> {
     if code == VSERR_NOERR {
         Ok(())
@@ -360,7 +359,7 @@ pub fn check(code: c_int) -> Result<(), VslibError> {
     }
 }
 
-/// RAII 封装：自动调用 VslibDeleteProject
+/// RAII wrapper: calls VslibDeleteProject automatically
 pub struct VsProject(pub HVSPRJ);
 
 impl VsProject {
@@ -398,9 +397,9 @@ impl VsProject {
         Ok(n)
     }
 
-    /// 取混音 PCM 数据（16-bit 立体声）到给定 buffer。
-    /// `buf` 长度须为帧数 × 2（channel=2 立体声 i16 交错）。
-    /// size 参数 = 帧数（= buf.len() / 2），vslib 内部 × channel 计算写入量。
+    /// Reads mix PCM (16-bit stereo) into `buf`, whose length must be frames x 2 (interleaved
+    /// stereo i16). The size argument is the frame count (`buf.len() / 2`); vslib multiplies by
+    /// the channel count internally.
     pub fn mix_data_i16(&self, buf: &mut [i16], index: c_int) -> Result<(), VslibError> {
         check(unsafe {
             VslibGetMixData(
@@ -409,7 +408,7 @@ impl VsProject {
                 16,
                 2,
                 index,
-                (buf.len() / 2) as c_int, // 帧数 = 总 i16 / channel(2)
+                (buf.len() / 2) as c_int, // frames = total i16 / channel(2)
             )
         })
     }

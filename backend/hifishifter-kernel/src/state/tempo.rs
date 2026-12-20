@@ -1,8 +1,7 @@
-//! `TimelineState` 的 **Tempo/工程时轴层**：Tempo Map 归一化、拍号解析、音阶
-//! 分段、工程时长与参数帧数推算。
+//! `TimelineState` tempo / project-timeline layer: tempo map normalization, time-signature
+//! resolution, scale segments, project length.
 //!
-//! 【为什么单独一个文件】Tempo Map 与音阶的读写是自洽的小域。方法从 `model.rs`
-//! 的巨型 `impl` 块机械搬家而来 —— 零行为变化；类型真值仍在 [`super::model`]。
+//! Design notes: docs/backend/hifishifter-kernel/state/tempo.md
 
 use super::model::*;
 
@@ -29,7 +28,7 @@ impl TimelineState {
 
     // ─── Tempo Map ────────────────────────────────────────────────
 
-    /// 序列化 Tempo Map 供前端载荷使用（None = 无 Tempo Map）。
+    /// Serializes the tempo map for the frontend payload (`None` = no tempo map).
     pub(super) fn tempo_map_payload(&self) -> Option<Vec<crate::models::TempoPointPayload>> {
         self.tempo_map.as_ref().map(|points| {
             points
@@ -50,8 +49,9 @@ impl TimelineState {
         })
     }
 
-    /// 规范化 Tempo Map：排序、钳制、确保首点位于 0；无有效点返回 None。
-    /// 0 位置初始点即工程基准记录，必须显式携带拍号（缺失时按 4/4 物化）。
+    /// Normalizes the tempo map: sort, clamp, ensure the first point sits at 0; no valid
+    /// point yields `None`. The initial point is the project baseline record and must carry
+    /// an explicit time signature (materialized as 4/4 when missing).
     pub fn normalize_tempo_map(&mut self) {
         let Some(points) = self.tempo_map.take() else {
             return;
@@ -71,8 +71,8 @@ impl TimelineState {
             };
             valid.push(p);
         }
-        // 先排序再去重：若在排序前去重，输入乱序时相邻的重复点（如 [2,5,2]）
-        // 会同时保留，破坏“位置严格递增”的不变量（下游二分查找/积分依赖它）。
+        // Sort before dedup: deduping first keeps duplicates like [2,5,2], breaking the
+        // strictly-increasing invariant that downstream binary search / integration rely on.
         valid.sort_by(|a, b| {
             a.position_sec
                 .partial_cmp(&b.position_sec)
@@ -92,7 +92,7 @@ impl TimelineState {
                     bpm: self.bpm,
                     numerator: Some(4),
                     denominator: Some(4),
-                    // 初始点即工程基准记录：携带工程音阶（内置键反查，否则保留音级集合）。
+                    // Baseline record: carries the project scale (built-in key, else notes).
                     scale: Some(TempoScaleData {
                         key: key_for_scale_notes(&self.project_scale_notes),
                         name: None,
@@ -102,7 +102,7 @@ impl TimelineState {
             );
         }
         valid[0].position_sec = 0.0;
-        // 初始点必须显式携带拍号（工程基准记录不存在“之前”可跟随）。
+        // The initial point must carry an explicit time signature (nothing precedes it).
         if valid[0].numerator.is_none() || valid[0].denominator.is_none() {
             valid[0].numerator = Some(valid[0].numerator.unwrap_or(4));
             valid[0].denominator = Some(valid[0].denominator.unwrap_or(4));
@@ -110,8 +110,8 @@ impl TimelineState {
         self.tempo_map = Some(valid);
     }
 
-    /// 下标处变化点的生效拍号（跟随之前的拍号时向前解析为实际值）。
-    /// 0 位置初始点由规范化保证显式携带拍号，因此任何下标都有确定值。
+    /// Effective time signature at a point index (a point that follows the previous one is
+    /// resolved forward). Normalization guarantees the initial point is explicit.
     pub fn effective_time_signature_at(points: &[TempoPointData], index: usize) -> (u32, u32) {
         let mut carry: (u32, u32) = (4, 4);
         for (i, point) in points.iter().enumerate() {
@@ -125,8 +125,8 @@ impl TimelineState {
         carry
     }
 
-    /// 逐段生效音阶（(段起始秒, 音级集合)，按时间升序；首段从 0 开始）。
-    /// 供逐帧渲染路径使用（帧时间单调递增，可用游标快速查询）。
+    /// Effective scale per segment as `(start sec, pitch classes)`, ascending, first from 0.
+    /// For the per-frame render path (frame times increase, so a cursor lookup works).
     pub fn scale_segments(&self) -> Vec<(f64, Vec<u8>)> {
         let Some(points) = self.tempo_map.as_ref() else {
             return vec![(0.0, self.project_scale_notes.clone())];
@@ -166,13 +166,10 @@ impl TimelineState {
         segments
     }
 
-    /// 渲染相关的“生效音阶”签名。
-    ///
-    /// 该签名基于 `scale_segments()` 的实际生效音阶，并压缩相邻相同音阶段。
-    /// 与只统计“显式音阶变化点”不同，因此：
-    /// - 创建 / 清除只含“初始点 = 工程基准”的 Tempo Map 不会产生签名变化；
-    /// - 移动只有 BPM / 拍号、没有音阶变化的变化点不会产生签名变化；
-    /// - 音阶键、音级集合、音阶生效位置或工程基准音阶变化时签名会变化。
+    /// Render-relevant effective-scale signature, built from `scale_segments()` with
+    /// adjacent equal segments merged. It changes only when a scale key, pitch-class set,
+    /// scale position or the project baseline scale changes; BPM/time-signature-only edits
+    /// and baseline-only tempo maps leave it unchanged.
     pub fn render_scale_signature(&self) -> String {
         let mut segments: Vec<String> = Vec::new();
         let mut last_notes: Option<Vec<u8>> = None;

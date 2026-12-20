@@ -1,17 +1,13 @@
-//! 外部剪贴板锚点 → 一次区间写入的规划。
+//! Plans one range write from external clipboard anchors (pure computation, shared by the app
+//! and the plugin).
 //!
-//! 【为什么需要一个规划层】VocalShifter 剪贴板是**离散锚点**（每个采样点一行），
-//! 而参数权威的唯一写入口是**连续区间 + present 位图**（见 ParamAuthority::write_range）。
-//! 把"锚点 + 选区 + 补帧"翻译成"哪一帧写什么"的规则如果由每个调用方各写一遍，
-//! 就会出现"App 粘出来是连续的、插件粘出来是锯齿的"这种只在用户那里才看得见的差异。
-//!
-//! 本模块只做纯计算，不碰时间线、不碰宿主，因此两端可以共用同一份语义，
-//! 也可以用最直接的方式把每一条契约钉成测试。
+//! Design notes: docs/backend/hifishifter-kernel/editor/clipboard_paste.md
 
 use super::ParamSelectionWindow;
 use std::collections::BTreeMap;
 
-/// 一个锚点：时间（源域秒）+ 目标值 + 是否被用户禁用（禁用 = 恢复原值）。
+/// One anchor: time (source-domain seconds), target value, and whether the user disabled it
+/// (disabled = restore the original value).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PastePoint {
     pub time_sec: f64,
@@ -19,18 +15,18 @@ pub struct PastePoint {
     pub disabled: bool,
 }
 
-/// 一次粘贴要写入的帧窗口。
+/// The frame window one paste writes.
 ///
-/// values/present 等长，且从 start_frame 开始连续；present=false 的帧表示
-/// "回到基线（原始值）"，不是"写 0"。
+/// `values`/`present` have equal length and run contiguously from `start_frame`; a frame
+/// with `present=false` means "back to baseline (original value)", not "write 0".
 #[derive(Debug, Clone, PartialEq)]
 pub struct PastePlan {
     pub start_frame: usize,
     pub values: Vec<f32>,
     pub present: Vec<bool>,
-    /// 落在锚点上的帧数（含被禁用的锚点：它们同样是一次有意的写入）。
+    /// Frames that land on anchors (disabled anchors included: they are deliberate writes too).
     pub updated: usize,
-    /// 由相邻启用锚点线性补出来的帧数。
+    /// Frames linearly filled between adjacent enabled anchors.
     pub filled: usize,
 }
 
@@ -40,14 +36,12 @@ impl PastePlan {
     }
 }
 
-/// 把锚点映射成计划。
-///
-/// 语义（与 App 的 VocalShifter 粘贴逐条对齐）：
-/// 1. 选区存在时，剪贴板最小时间对齐到**首段起点**；
-/// 2. 多选区时只写落在任一段内的帧，**断层保持原值**；
-/// 3. disabled 点恢复原值（present=false）；
-/// 4. 相邻 enabled 锚点之间线性补帧，且不跨断层补帧；
-/// 5. 同一帧有多个锚点时，后一个点胜（文件顺序即时间顺序）。
+/// Maps anchors to a plan (matches the app's VocalShifter paste rule by rule):
+/// 1. With a selection, the earliest clipboard time aligns to the start of the first range;
+/// 2. With several ranges, only frames inside a range are written; gaps keep the original;
+/// 3. Disabled points restore the original value (`present=false`);
+/// 4. Adjacent enabled anchors are linearly filled, never across a gap;
+/// 5. When several anchors hit one frame the later one wins (file order is time order).
 pub fn plan_paste(
     points: &[PastePoint],
     frame_period_ms: f64,
@@ -65,7 +59,7 @@ pub fn plan_paste(
         return empty;
     }
 
-    // 偏移基准：剪贴板里最早的可读时间 → 选区首段起点。
+    // Offset base: earliest readable clipboard time -> start of the first selection range.
     let min_time = points
         .iter()
         .filter(|point| point.time_sec.is_finite() && point.time_sec >= 0.0)
@@ -83,7 +77,7 @@ pub fn plan_paste(
         origin
     };
 
-    // 同一帧保留最后一个锚点；BTreeMap 同时给出有序遍历。
+    // Keep the last anchor per frame; the BTreeMap also gives ordered iteration.
     let mut anchors: BTreeMap<usize, (bool, f32)> = BTreeMap::new();
     for point in points {
         if !point.time_sec.is_finite() || point.time_sec < 0.0 {

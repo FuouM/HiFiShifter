@@ -34,7 +34,7 @@ fn planes() -> Vec<Vec<f32>> {
     vec![vec![0.1, 0.2, 0.3, 0.4], vec![0.4, 0.3, 0.2, 0.1]]
 }
 
-/// 严格策略：任何一条不合格都整份拒绝，且与 `materialize` 的判据一致。
+/// Strict policy: any invalid item rejects the whole timeline, matching `materialize`.
 #[test]
 fn strict_admission_rejects_the_whole_timeline_on_any_bad_item() {
     let storage = planes();
@@ -52,7 +52,7 @@ fn strict_admission_rejects_the_whole_timeline_on_any_bad_item() {
     .expect_err("一条坏 clip 必须让严格策略整份拒绝");
     assert_eq!(error, "invalid or unsupported host clip geometry");
 
-    // 越界采样率同理。
+    // An out-of-range sample rate is rejected likewise.
     let mut sources = vec![PcmView {
         persistent_id: "host-a",
         sample_rate: 20_000_000,
@@ -67,7 +67,8 @@ fn strict_admission_rejects_the_whole_timeline_on_any_bad_item() {
     .is_err());
 }
 
-/// 降级策略：坏 clip 跳过、悬空轨道改写、其余照常，并逐条报出原因。
+/// Degrade policy: bad clips are skipped, dangling tracks rewritten, the rest proceeds, and
+/// each reason is reported.
 #[test]
 fn degrade_admission_skips_bad_items_and_reports_each_reason() {
     let storage = planes();
@@ -77,7 +78,7 @@ fn degrade_admission_skips_bad_items_and_reports_each_reason() {
             sample_rate: 44100,
             planes: &storage,
         },
-        // 越界采样率 → 该素材被拒，其引用者随之被跳过。
+        // Out-of-range sample rate: the source is rejected and its referrers are skipped.
         PcmView {
             persistent_id: "host-b",
             sample_rate: 1_000,
@@ -116,7 +117,7 @@ fn degrade_admission_skips_bad_items_and_reports_each_reason() {
     assert!(report.summary().contains("host-b"));
 }
 
-/// 两种策略都不接受损坏的顶层时间轴（这不是"某一条坏了"）。
+/// Neither policy accepts a corrupt top-level timeline (not a single bad item).
 #[test]
 fn both_admissions_reject_a_corrupt_top_level_timeline() {
     for admission in [Admission::Strict, Admission::Degrade] {
@@ -142,7 +143,7 @@ fn both_admissions_reject_a_corrupt_top_level_timeline() {
     }
 }
 
-/// 降级策略下"没有轨道"是不可恢复的：兜底轨道都不存在，clip 无处可挂。
+/// Degrade with no tracks is unrecoverable: there is no fallback track for clips.
 #[test]
 fn degrade_admission_needs_at_least_one_track() {
     let mut input = timeline();
@@ -158,7 +159,7 @@ fn degrade_admission_needs_at_least_one_track() {
     );
 }
 
-/// 累计字节预算：超限的素材被拒，其后更小的仍可接受（不是"一超全废"）。
+/// Cumulative byte budget: an over-limit source is rejected, a later smaller one still passes.
 #[test]
 fn degrade_admission_applies_the_byte_budget_per_source() {
     let big = vec![vec![0.0_f32; 1024]];
@@ -176,7 +177,7 @@ fn degrade_admission_applies_the_byte_budget_per_source() {
         },
     ];
     let mut input = timeline();
-    // 只留 good（引用 host-a），其余 clip 会因引用缺失被跳过 —— 不影响本用例。
+    // Only `good` (host-a) survives; the other clips are skipped for missing references.
     let report =
         sanitize_host_timeline(&mut input, &mut sources, 2048, Admission::Degrade).unwrap();
     assert_eq!(sources.len(), 1);

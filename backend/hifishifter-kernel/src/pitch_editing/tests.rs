@@ -2,17 +2,16 @@
 fn sparse_pitch_edit_only_claims_its_own_range() {
     let mut pitch = vec![0.0f32; 400];
     pitch[100..120].fill(64.0);
-    // 5ms 帧：100..120 = 0.5s..0.6s
+    // 5 ms frames: 100..120 = 0.5 s..0.6 s
     assert!(any_user_edit_in_range(5.0, &pitch, 0.49, 0.61));
     assert!(!any_user_edit_in_range(5.0, &pitch, 0.0, 0.49));
     assert!(!any_user_edit_in_range(5.0, &pitch, 0.61, 1.0));
 }
 
-// 这两项本身与 `vslib` feature 无关：`processor_bakes_common_mix_curves`
-// 是无条件定义的，`SynthPipelineKind` 也只是**变体**受 feature 门控。
-// 此前它们被错误地门控在 `feature = "vslib"` 下，于是关闭 vslib 的构建
-// 整个测试模块编译不过（`cargo test --no-default-features` 报
-// "cannot find function / type"）—— 而那正是没有 vslib DLL 时的构建方式。
+// These two items do not depend on the `vslib` feature: `processor_bakes_common_mix_curves` is
+// unconditional and only the **variants** of `SynthPipelineKind` are feature-gated. They used
+// to be wrongly gated on `feature = "vslib"`, which broke compilation of the whole test module
+// in builds without vslib (the build mode without the vslib DLL).
 use super::any_user_edit_in_range;
 use super::processor_bakes_common_mix_curves;
 use super::{
@@ -26,20 +25,19 @@ use crate::state::SynthPipelineKind;
 use crate::state::{Clip, PitchAnalysisAlgo, TimelineState, TrackParamsState};
 use std::collections::HashMap;
 
-/// 未知算法在 pitch edit 链路里同样按工程默认算法处理。
+/// An unknown algorithm is treated as the project default algorithm in the pitch edit chain too.
+/// Regression: `Unknown` used to share the WORLD branch with `WorldDll`, silently switching to
+/// the WORLD vocoder while the UI showed nsf-hifigan; the render chain and the pitch edit chain
+/// must give one answer.
 ///
-/// 回归对象：`Unknown` 曾与 `WorldDll` 并在一起走 WORLD，于是工程里存着
-/// 本构建不认识的算法名时，引擎静默换成 WORLD 声码器 —— 而界面显示的是
-/// nsf-hifigan。两处（渲染链路与 pitch edit 链路）必须给出同一个答案。
-/// **轨道设置必须活着穿过显示合成，一直走到合成侧的门禁**（第五轮 P1）。
-///
-/// 【为什么这条测试必须走完整链路】用户看到的症状是"气声 / 张力 / 怒音一个都
-/// 不起作用"，它由两个环节共同造成：显示合成把 `extra_params` 抹成空表
-/// （`RootBaseline::display` 的 `..Default::default()`），随后
-/// `gate_hifigan_effect_curves` 读不到 `breath_enabled`，把三条曲线一起剥离，
-/// 决策侧 `hifigan_tension_active_for_clip` 也一并返回 false。
-/// 只钉住前半段，后半段换一种写法就会静默失效 —— 所以这里从"基线带设置"
-/// 一路断言到"合成侧不剥离、决策侧判定为活跃"，再反证"没有开关时三条一起消失"。
+/// **Track settings must survive display synthesis all the way to the synthesis-side gate.**
+/// The symptom was "breath / tension / growl have no effect at all": display synthesis wiped
+/// `extra_params` to an empty table (`RootBaseline::display` with `..Default::default()`), so
+/// `gate_hifigan_effect_curves` could not read `breath_enabled` and stripped all three curves,
+/// and the decision side `hifigan_tension_active_for_clip` returned false too. Pinning only
+/// the first half would silently fail in the second, so this asserts from "baseline carries the
+/// settings" to "synthesis side does not strip, decision side judges active", then the converse
+/// "without the switch all three disappear".
 #[test]
 fn a_composed_track_entry_keeps_the_separation_gate_open() {
     use crate::editor::param_authority::{
@@ -57,7 +55,7 @@ fn a_composed_track_entry_keeps_the_separation_gate_open() {
     base.extra_params
         .insert(crate::renderer::HIFIGAN_SEPARATION_PARAM_ID.into(), 1.0);
 
-    // 三条被门禁的曲线各画一段（16 帧 × 5 ms = 80 ms）。
+    // Draw a segment of each of the three gated curves (16 frames x 5 ms = 80 ms).
     let mut authority = ParamAuthority::default();
     for param in super::HIFIGAN_SEPARATION_GATED_CURVES {
         authority
@@ -73,7 +71,7 @@ fn a_composed_track_entry_keeps_the_separation_gate_open() {
         "显示合成丢了轨道设置"
     );
 
-    // 渲染器读的是 clip 局部数组：它必须同样带着开关。
+    // The renderer reads the clip-local array, which must carry the switch too.
     let mut clip = make_clip();
     clip.track_id = "root".to_string();
     clip.start_sec = 0.0;
@@ -87,13 +85,13 @@ fn a_composed_track_entry_keeps_the_separation_gate_open() {
         "clip 局部参数丢了轨道设置"
     );
 
-    // 合成侧：开关打开 ⇒ 三条曲线一条都不剥离。
+    // Synthesis side: switch on, none of the three curves is stripped.
     let gated =
         gate_hifigan_effect_curves(&clip_params.extra_curves, &clip_params.extra_params, true);
     for param in super::HIFIGAN_SEPARATION_GATED_CURVES {
         assert!(gated.contains_key(param), "开关打开时 {param} 不得被剥离");
     }
-    // 决策侧：张力在该 clip 区间内必须被判为活跃。
+    // Decision side: tension must be judged active inside the clip interval.
     assert!(
         super::hifigan_tension_active_for_clip(&clip_params, &clip, 0.0),
         "开关打开时张力必须参与渲染决策"
@@ -104,7 +102,7 @@ fn a_composed_track_entry_keeps_the_separation_gate_open() {
         0.0
     ));
 
-    // 反证：开关缺席时三条曲线一起消失 —— 这正是用户报障的形状。
+    // Converse: with the switch absent all three curves disappear, the shape of the user report.
     let mut without = clip_params.clone();
     without.extra_params.clear();
     let stripped = gate_hifigan_effect_curves(&without.extra_curves, &without.extra_params, true);
@@ -133,7 +131,7 @@ fn unknown_track_algo_edits_with_the_default_algorithm() {
     );
 }
 
-/// 一根根轨 + 一个 clip + 可选的手绘音高曲线的测试夹具。
+/// Test fixture: a root track + a clip + an optional hand-drawn pitch curve.
 fn timeline_with_curve(compose: bool, drawn: bool) -> (TimelineState, String) {
     let mut timeline = TimelineState::default();
     let root = timeline.add_track(Some("root".to_string()), None, None);
@@ -156,15 +154,15 @@ fn timeline_with_curve(compose: bool, drawn: bool) -> (TimelineState, String) {
     (timeline, root)
 }
 
-/// **渲染门禁与"分析会不会跑"必须一致** —— 不一致就是死锁，而用户看到的是
-/// "画完参数线不生效"。
+/// **The render gate and "will analysis run" must agree**; a mismatch is a deadlock (the user
+/// sees "drawn parameter lines have no effect").
 ///
-/// 【为什么需要一条测试专门钉这个】这两件事此前是**两份独立的条件**，于是真的相反过：
-/// 门禁靠兜底判据（`does_clip_need_processor_render`，手绘曲线让它为真）在等，
-/// 而调度侧只认 compose/dyn ⇒ 没有任何任务会产出原线 ⇒ 渲染永久 pending，
-/// 状态栏挂着一个永不收敛的错误。现在两边共用
-/// [`crate::pitch_clip::clip_is_analysis_candidate`]，这条测试把"共用"钉住：
-/// **门禁在等的每一个组合，调度侧都必须会跑。**
+/// The two used to be **independent conditions** and really disagreed: the gate waited through
+/// its fallback predicate (`does_clip_need_processor_render`, true for hand-drawn curves) while
+/// the scheduler only accepted compose/dyn, so no task would produce the original line and
+/// rendering stayed pending with a never-converging status error. Both sides now share
+/// [`crate::pitch_clip::clip_is_analysis_candidate`] and this test pins it: **every combination
+/// the gate waits for must be run by the scheduler.**
 #[test]
 fn the_render_gate_and_the_analysis_scheduler_agree() {
     for compose in [false, true] {
@@ -187,8 +185,8 @@ fn the_render_gate_and_the_analysis_scheduler_agree() {
     }
 }
 
-/// **没有 FCPE 又不需要 dyn 时谁都不许等**：一条无法被满足的等待比降级输出更糟
-/// （降级至少还能听见未处理的音频）。
+/// **Nobody may wait without FCPE and without dyn**: an unsatisfiable wait is worse than
+/// degraded output (which at least plays the unprocessed audio).
 #[test]
 fn without_fcpe_nothing_waits_for_the_original_pitch_line() {
     let (timeline, _root) = timeline_with_curve(true, true);
@@ -197,11 +195,12 @@ fn without_fcpe_nothing_waits_for_the_original_pitch_line() {
         !crate::pitch_clip::clip_is_analysis_candidate(&timeline, clip, false),
         "没有可产出的数据 ⇒ 这个 clip 不该入选分析"
     );
-    // 门禁那一侧用同一个函数判断"能不能产出"（`pitch_analysis_can_run`），
-    // 所以它同样不会再等 —— 两边是同一个判据，不是两份。
+    // The gate side uses the same function to judge "can it produce" (`pitch_analysis_can_run`),
+    // so it does not wait either: one criterion, not two copies.
 }
 
-/// 导入的目标线即使逐帧等于原线，也必须触发处理器渲染。
+/// An imported target line must trigger processor rendering even when it equals the original
+/// line frame by frame.
 #[test]
 fn an_imported_pitch_target_equal_to_the_original_still_needs_a_render() {
     let (mut timeline, root) = timeline_with_curve(true, false);
@@ -318,11 +317,10 @@ fn clip_track_root(timeline: &TimelineState, clip: &Clip) -> Option<String> {
     timeline.resolve_root_track_id(&clip.track_id)
 }
 
-/// 需求：**Compose 关闭 ⇒ 听到未经任何改动的原音频**。
-///
-/// 因此即使气声开关为开、playback_rate ≠ 1，处理器也**不得**声明自己处理
-/// 时间拉伸 —— 一旦声明，调用方就会跳过外部拉伸，转而由处理器重新合成
-/// （用户于是仍能听到气声/张力等改动）。拉伸交由**外部**算法完成。
+/// Requirement: **Compose off means the unmodified original audio is heard.** So even with the
+/// breath switch on and playback_rate != 1 the processor must not claim time stretching: the
+/// caller would skip external stretching and the processor would re-synthesize (the user would
+/// still hear breath/tension changes). Stretching is left to the **external** algorithm.
 #[test]
 fn compose_off_effects_do_not_claim_time_stretch() {
     crate::time_stretch::update_runtime_stretch_settings(
@@ -363,9 +361,9 @@ fn compose_off_effects_do_not_claim_time_stretch() {
 }
 
 fn breath_only_timeline() -> (TimelineState, Clip) {
-    // 构造"Compose 关闭 + 气声开启 + Mel Stretch + rate=0.5"的场景。
-    // 注意：新语义下这组设置**不应**触发任何处理器渲染或内部拉伸 ——
-    // 气声属于"合成"参数，Compose 关闭时必须完全静默。
+    // Scenario: Compose off + breath on + Mel Stretch + rate=0.5. Under the new semantics this
+    // must not trigger any processor rendering or internal stretch: breath is a "synthesis"
+    // parameter and must be fully silent with Compose off.
     crate::time_stretch::update_runtime_stretch_settings(
         crate::time_stretch::UserStretchAlgorithm::Signalsmith,
         true,
@@ -399,11 +397,10 @@ fn breath_only_timeline() -> (TimelineState, Clip) {
     (timeline, clip)
 }
 
-/// Compose 关闭时，轨道级效果**不得**触发预渲染。
-///
-/// 两个判定（外部拉伸决策 / 整 clip 预渲染决策）必须同源：这里断言二者
-/// 一致为 false。若预渲染放行而拉伸判定不放行，实时引擎会拿到一份
-/// 处理器重新合成过的 PCM —— 等于 Compose 关了却仍听得到效果。
+/// With Compose off, track-level effects must **not** trigger pre-render. The two decisions
+/// (external stretch / whole-clip pre-render) share one source and both must be false: if
+/// pre-render passes but the stretch decision does not, the realtime engine would get PCM
+/// re-synthesized by the processor, i.e. effects heard with Compose off.
 #[test]
 fn compose_off_effects_require_no_processor_render() {
     let (timeline, clip) = breath_only_timeline();
@@ -417,19 +414,15 @@ fn compose_off_effects_require_no_processor_render() {
     );
 }
 
-/// Compose 关闭时，处理器**不得改写** PCM。
-///
-/// 【契约变更说明】本测试此前断言"输出长度必须等于时间轴帧数"，因为当时
-/// 效果会在 Compose 关闭时照样进入处理器并接管内部拉伸。新需求是
-/// "Compose 关闭 ⇒ 未经任何改动的原音频"，于是拉伸责任回到**调用方**
-/// （外部预拉伸，由 `processor_should_handle_stretch == false` 决定）。
-/// 因此这里断言 PCM 逐样本不变 —— 调用方拿到的必须是原样数据。
-/// 若处理器仍改写 PCM，用户就会听到被重新合成过的音频。
+/// With Compose off the processor must **not rewrite** the PCM. Stretching is the caller's job
+/// (external pre-stretch, decided by `processor_should_handle_stretch == false`), so the PCM
+/// must be sample-for-sample unchanged; a processor that still rewrites it would play
+/// re-synthesized audio.
 #[test]
 fn compose_off_leaves_pcm_untouched() {
     let (timeline, clip) = breath_only_timeline();
 
-    // 0.1s @ 44.1k 立体声（短输入让可能的 ONNX 推理保持快速）。
+    // 0.1 s @ 44.1k stereo (short input keeps any ONNX inference fast).
     let frames_in = 4_410usize;
     let original = vec![0.25f32; frames_in * 2];
     let mut pcm = original.clone();
@@ -454,11 +447,12 @@ fn compose_off_leaves_pcm_untouched() {
 
 #[test]
 fn mel_stretch_with_pending_analysis_keeps_timeline_length() {
-    // 回归：Compose 开启 + Mel Stretch + rate≠1，但音高分析尚未就绪
-    //（pitch 曲线缓存为空）。外部拉伸已被跳过，此前 maybe_apply 在
-    // build_clip_input_pitch_curve 返回 None 时直接放弃 → 音频保持源
-    // 速率被截断/补零。修复后纯拉伸场景传空曲线让处理器内部回退外部
-    // 算法拉伸（后端不可用时在 maybe_apply 兜底），长度必须正确。
+    // Regression: Compose on + Mel Stretch + rate != 1 while pitch analysis is not ready (pitch
+    // curve cache empty). External stretching was skipped and maybe_apply used to give up when
+    // build_clip_input_pitch_curve returned None, leaving audio truncated/zero-padded at source
+    // rate. Now a pure-stretch scenario passes an empty curve so the processor falls back to an
+    // external stretch algorithm (maybe_apply backs it up when the backend is unavailable); the
+    // length must be right.
     crate::time_stretch::update_runtime_stretch_settings(
         crate::time_stretch::UserStretchAlgorithm::Signalsmith,
         true,
@@ -488,7 +482,7 @@ fn mel_stretch_with_pending_analysis_keeps_timeline_length() {
     let mut clip = make_clip();
     clip.track_id = root;
     clip.playback_rate = 0.5;
-    // 无气声、无音高编辑 —— 纯 Mel Stretch 场景。
+    // No breath, no pitch edit: a pure Mel Stretch scenario.
 
     let frames_in = 4_410usize;
     let mut pcm = vec![0.25f32; frames_in * 2];
@@ -557,7 +551,7 @@ fn clip_level_common_curves_take_precedence_over_track_curves() {
     let mut clip = make_clip();
     clip.extra_curves = Some(HashMap::from([("pan".to_string(), vec![0.5, -0.5])]));
 
-    // clip 覆盖 pan；clip 没有覆盖 volume，回退到 track 级曲线。
+    // The clip overrides pan; it does not override volume, which falls back to the track curve.
     assert_eq!(
         extra_curve_for_clip(&entry, &clip, "pan").map(|v| v.to_vec()),
         Some(vec![0.5, -0.5])
@@ -574,8 +568,8 @@ fn clip_level_common_curves_take_precedence_over_track_curves() {
 
 #[test]
 fn no_algorithm_bakes_common_mix_curves_into_processor_output() {
-    // 音量/声像/动态一律由混音层应用；任何算法都不得在处理器内部再应用一次，
-    // 否则会出现二次增益/声像（vslib 曾如此，已移除）。
+    // Volume/pan/dynamics are applied by the mix layer only; no algorithm may apply them again
+    // inside the processor (double gain/pan; vslib once did, now removed).
     assert!(!processor_bakes_common_mix_curves(
         SynthPipelineKind::NsfHifiganOnnx
     ));
@@ -590,9 +584,9 @@ fn no_algorithm_bakes_common_mix_curves_into_processor_output() {
 
 #[test]
 fn vslib_exposes_no_common_mix_curves_as_processor_params() {
-    // 回归护栏：共通参数只能由 `renderer::all_param_descriptors` 提供。
-    // 若某个处理器的 descriptor 列表里又出现 volume/pan/dyn，
-    // 说明有人把"混音级参数"重新塞回了算法内部（正是本次改造要消除的耦合）。
+    // Regression guard: common parameters may only come from `renderer::all_param_descriptors`.
+    // A processor descriptor list containing volume/pan/dyn again means mix-level parameters were
+    // pushed back into the algorithm (the coupling this refactor removed).
     for kind in [
         SynthPipelineKind::WorldVocoder,
         SynthPipelineKind::NsfHifiganOnnx,
@@ -609,7 +603,7 @@ fn vslib_exposes_no_common_mix_curves_as_processor_params() {
     }
 }
 
-// ── 气声分离开关的曲线门禁（需求：关闭时气声与张力不参与合成）──────────
+// -- Curve gate of the breath separation switch --
 
 fn params_with_separation(on: bool) -> HashMap<String, f64> {
     let mut m = HashMap::new();
@@ -617,11 +611,9 @@ fn params_with_separation(on: bool) -> HashMap<String, f64> {
     m
 }
 
-/// **Compose 关闭 ⇒ 剥离全部轨道级 HiFiGAN 效果曲线。**
-///
-/// 需求：Compose 关闭时听到的是**未经任何改动的原音频**，因此共振峰、
-/// 气声、张力三条曲线都必须收不到 —— 这是"用户仍能听到张力改动"
-/// 这一缺陷的合成侧断言。
+/// **Compose off strips all track-level HiFiGAN effect curves.** The original audio must be
+/// heard, so formant, breath and tension curves must not arrive: the synthesis-side assertion
+/// for the defect "the user still hears tension changes".
 #[test]
 fn compose_off_strips_all_hifigan_effect_curves() {
     let mut curves = HashMap::new();
@@ -630,7 +622,7 @@ fn compose_off_strips_all_hifigan_effect_curves() {
     curves.insert("hifigan_growl".to_string(), vec![70.0f32]);
     curves.insert("formant_shift_cents".to_string(), vec![120.0f32]);
 
-    // 即使分离开关是**开**的，Compose 关闭也必须全部剥离。
+    // Even with the separation switch **on**, Compose off must strip them all.
     let gated = gate_hifigan_effect_curves(&curves, &params_with_separation(true), false);
 
     for key in [
@@ -646,12 +638,10 @@ fn compose_off_strips_all_hifigan_effect_curves() {
     }
 }
 
-/// **Compose 关闭不得剥离音量 / 声相这类混音级参数。**
-///
-/// 需求口径：Compose 只影响**音高、共振峰、气声、张力**这四类"合成"参数；
-/// 音量与声相是**混音级**参数，未开 Compose 的原始音频轨道同样要支持
-/// （项目里对动态(DYN)已有同样说明："刻意不检查 compose_enabled"）。
-/// 若把它们一并剥离，关掉 Compose 就会连音量/声相一起失效。
+/// **Compose off must not strip mix-level parameters such as volume / pan.** Compose only
+/// affects the four "synthesis" parameters (pitch, formant, breath, tension); volume and pan are
+/// mix-level and plain audio tracks without Compose support them too (as DYN deliberately does
+/// not check compose_enabled). Stripping them would disable volume/pan with Compose.
 #[test]
 fn compose_off_keeps_mix_level_curves() {
     let mut curves = HashMap::new();
@@ -671,17 +661,16 @@ fn compose_off_keeps_mix_level_curves() {
     }
 }
 
-/// 关闭开关必须剥掉 `breath_gain`、`hifigan_tension` 与 `hifigan_growl`。
-///
-/// 这是需求「不参与合成」的**合成侧**核心断言：处理器收不到这两条曲线，
-/// 无论其内部逻辑如何都不会生效，分离路径也不会被触发。
+/// Switching off must strip `breath_gain`, `hifigan_tension` and `hifigan_growl`: the core
+/// synthesis-side assertion of "takes no part in synthesis" (the processor never receives the
+/// curves, so they cannot take effect and the separation path is not triggered).
 #[test]
 fn separation_off_strips_all_gated_curves() {
     let mut curves = HashMap::new();
     curves.insert("breath_gain".to_string(), vec![0.5f32, 0.8]);
     curves.insert("hifigan_tension".to_string(), vec![80.0f32, -40.0]);
     curves.insert("hifigan_growl".to_string(), vec![70.0f32]);
-    // 对照项：共振峰与分离无关，必须保留
+    // Control: formant does not depend on separation and must be kept.
     curves.insert("formant_shift_cents".to_string(), vec![120.0f32]);
 
     let gated = gate_hifigan_effect_curves(&curves, &params_with_separation(false), true);
@@ -705,7 +694,7 @@ fn separation_off_strips_all_gated_curves() {
     );
 }
 
-/// 开启开关必须**原样保留**两条曲线（不得误剥）。
+/// Switching on must keep both curves as they are (no wrong stripping).
 #[test]
 fn separation_on_keeps_all_gated_curves() {
     let mut curves = HashMap::new();
@@ -729,10 +718,9 @@ fn separation_on_keeps_all_gated_curves() {
     );
 }
 
-/// 剥离必须是"键缺失"，**不能**退化成"传零值"。
-///
-/// `breath_gain = 0` 表示"噪声整条静音"，而缺失表示"未编辑 ⇒ 默认增益 1.0
-/// （原样混回）"。两者听感不同，混淆会让关闭开关时齿音/气声消失。
+/// Stripping must mean "key missing", never "pass a zero value": `breath_gain = 0` means "mute
+/// the whole noise branch", while missing means "unedited, default gain 1.0 (mixed back as is)".
+/// They sound different, and confusing them makes sibilants/breath vanish when switching off.
 #[test]
 fn stripping_removes_the_key_rather_than_zeroing_it() {
     let mut curves = HashMap::new();
@@ -746,15 +734,13 @@ fn stripping_removes_the_key_rather_than_zeroing_it() {
     );
 }
 
-/// 常态路径（开关开启、或没有相关曲线）必须**借用**、零克隆。
-///
-/// 关闭开关是少数情况；若为了它让每次渲染都克隆整张曲线表，
-/// 就为了一个边界情况牺牲了主路径。
+/// The common path (switch on, or no relevant curve) must **borrow** with zero clones; cloning
+/// the whole curve table per render for the rare switch-off case would sacrifice the main path.
 #[test]
 fn common_path_borrows_without_cloning() {
     use std::borrow::Cow;
 
-    // 开关开启
+    // Switch on.
     let mut curves = HashMap::new();
     curves.insert("breath_gain".to_string(), vec![0.5f32]);
     assert!(matches!(
@@ -762,37 +748,36 @@ fn common_path_borrows_without_cloning() {
         Cow::Borrowed(_)
     ));
 
-    // 开关关闭但没有被门禁的键（无需克隆）
+    // Switch off but no gated key (no clone needed).
     let empty: HashMap<String, Vec<f32>> = HashMap::new();
     assert!(matches!(
         gate_hifigan_effect_curves(&empty, &params_with_separation(false), true),
         Cow::Borrowed(_)
     ));
 
-    // 开关关闭且确有被门禁的键 ⇒ 此时才克隆
+    // Switch off with a gated key present: only then clone.
     assert!(matches!(
         gate_hifigan_effect_curves(&curves, &params_with_separation(false), true),
         Cow::Owned(_)
     ));
 }
 
-/// **导出窗口 = 组装窗口**：片段起点落在两帧之间时，导出必须读组装写进去的那几帧。
-///
-/// 【回归对象】导出侧曾用 `floor(start·1000/fp)` 而组装侧用 `round`。小数部分 ≥ 0.5
-/// 时两者差一帧 ⇒ 导出的 PIT 包络整体晚 5 ms，而参数编辑器的参考线是准的 ——
-/// 用户看到的是"导出的和界面上不一样"，却查不出差在哪一帧上。
+/// **Export window = assembly window**: when the clip start falls between two frames, export
+/// must read the frames assembly wrote. Regression: export used `floor(start*1000/fp)` while
+/// assembly used `round`; with a fraction >= 0.5 they differ by a frame, delaying the exported
+/// PIT envelope by 5 ms while the parameter editor's reference line is right.
 #[test]
 fn the_export_reads_the_frames_the_assembly_wrote() {
     let mut timeline = TimelineState::default();
     let root = timeline.add_track(Some("root".to_string()), None, None);
     let mut clip = make_clip();
     clip.track_id = root.clone();
-    // 1.0026 s × 200 = 200.52 ⇒ 组装写在工程帧 201（`floor` 会给 200）。
+    // 1.0026 s x 200 = 200.52: assembly writes at project frame 201 (`floor` would give 200).
     clip.start_sec = 1.0026;
     clip.length_sec = 1.0;
     timeline.clips.push(clip.clone());
 
-    // 偏移 = edit − orig = k × 0.01 ⇒ `offsets[0]` 直接暴露"读的是第几帧"。
+    // offset = edit - orig = k x 0.01, so `offsets[0]` directly exposes which frame was read.
     let frames = 600usize;
     timeline.params_by_root_track.insert(
         root,
@@ -813,21 +798,20 @@ fn the_export_reads_the_frames_the_assembly_wrote() {
         offsets[0],
         (offsets[0] / 0.01).round()
     );
-    // 长度 = `round(1.0 s × 200)` = 200（不是 `ceil` 的 201）：多读的那一帧
-    // 属于下一个片段，会在包络末尾造出一个与内容无关的点。
+    // Length = `round(1.0 s x 200)` = 200 (not `ceil`'s 201): the extra frame belongs to the next
+    // clip and would add a content-unrelated point at the envelope end.
     assert_eq!(offsets.len(), 200);
 }
 
-// ─── 导出的 `voiced` 口径 ───────────────────────────────────────────────
+// --- Definition of the exported `voiced` ---
 //
-// 这一组用例钉的是**唯一**容易做错的那一步：`voiced` 回答"这一帧有没有音高"，
-// 不回答"偏移是不是 0"。用 `orig > 0 && edit > 0` 判会把"用户从未编辑过的
-// 有声帧"（`edit == 0`，偏移本来就是 0）全部判成 unvoiced 并填成邻居的值 ——
-// 等于凭空给它们加了移调。
+// These cases pin the one step that is easy to get wrong: `voiced` answers "does this frame
+// have a pitch", not "is the offset 0". Judging by `orig > 0 && edit > 0` would classify
+// "voiced frames the user never edited" (`edit == 0`, offset already 0) as unvoiced and fill
+// them with a neighbor's value, adding a pitch shift out of thin air.
 
-/// 一根根轨 + 一个 clip + 指定原线/编辑线的导出夹具。
-///
-/// `length_sec` 由原线长度反算，保证导出窗口正好是 `orig.len()` 帧。
+/// Export fixture: a root track + a clip + a given original/edit line. `length_sec` is derived
+/// from the original line length so the export window is exactly `orig.len()` frames.
 fn export_fixture(orig: Vec<f32>, edit: Vec<f32>) -> (TimelineState, Clip) {
     let mut timeline = TimelineState::default();
     let root = timeline.add_track(Some("root".to_string()), None, None);
@@ -848,7 +832,7 @@ fn export_fixture(orig: Vec<f32>, edit: Vec<f32>) -> (TimelineState, Clip) {
     (timeline, clip)
 }
 
-/// 有声但用户没编辑过（`edit == 0`）⇒ **有定义**，偏移保持 0。
+/// Voiced but never edited (`edit == 0`): **defined**, offset stays 0.
 #[test]
 fn voiced_marks_frames_with_an_original_pitch() {
     let (timeline, clip) = export_fixture(vec![60.0, 61.0], vec![0.0, 0.0]);
@@ -861,7 +845,7 @@ fn voiced_marks_frames_with_an_original_pitch() {
     );
 }
 
-/// 原线与编辑线都为 0 ⇒ 没有音高（这正是要填的那一类）。
+/// Original and edit line both 0: no pitch (the kind of frame to fill).
 #[test]
 fn unvoiced_frames_have_no_original_pitch() {
     let (timeline, clip) = export_fixture(vec![0.0, 60.0], vec![0.0, 62.0]);
@@ -870,23 +854,22 @@ fn unvoiced_frames_have_no_original_pitch() {
     assert_eq!(frames.voiced, vec![false, true]);
 }
 
-/// 没有原线但用户手绘了目标 ⇒ 与 `is_voiced_at_time` 同义：算"有定义"。
-///
-/// 【为什么不能算 unvoiced】那一帧是用户**明确点过**的。把它填成邻居的值等于
-/// 覆盖用户的意思；保持 0 至少与今天一致。
+/// No original line but the user hand-drew a target: same as `is_voiced_at_time`, "defined".
+/// It must not count as unvoiced: the user explicitly drew that frame, and filling it with a
+/// neighbor's value would override intent; staying 0 matches today's behavior.
 #[test]
 fn a_painted_frame_without_an_original_pitch_counts_as_defined() {
     let (timeline, clip) = export_fixture(vec![0.0, 60.0], vec![62.0, 62.0]);
     let frames = super::compute_clip_export_pitch_offsets(&timeline, &clip).expect("frames");
     assert_eq!(frames.voiced, vec![true, true]);
-    // 偏移仍是 0：没有原线就无从算差值，渲染端也不做变换。
+    // The offset is still 0: without an original line there is no difference to compute and the
+    // renderer applies no transform.
     assert_eq!(frames.offsets, vec![0.0, 2.0]);
 }
 
-/// 未分析（`pitch_orig` 为空）走 pending 回退 ⇒ 全部标成"有定义"。
-///
-/// 没有 F0 信息 ⇒ 没有任何一帧可以被称为"未识别"，填充因此是恒等变换。
-/// 反过来（全标 `false`）会让填充在"还没分析"的片段上凭空造出一条包络。
+/// Unanalyzed (`pitch_orig` empty) takes the pending fallback: all frames are marked "defined".
+/// With no F0 information no frame is "unrecognized", so filling is an identity transform
+/// (all `false` would invent an envelope on not-yet-analyzed clips).
 #[test]
 fn the_pending_offset_fallback_marks_every_frame_as_defined() {
     let mut timeline = TimelineState::default();
@@ -894,7 +877,7 @@ fn the_pending_offset_fallback_marks_every_frame_as_defined() {
     let mut clip = make_clip();
     clip.track_id = root.clone();
     clip.start_sec = 0.0;
-    clip.length_sec = 0.02; // 4 帧
+    clip.length_sec = 0.02; // 4 frames
     timeline.clips.push(clip.clone());
     timeline.params_by_root_track.insert(
         root,
@@ -909,14 +892,13 @@ fn the_pending_offset_fallback_marks_every_frame_as_defined() {
     assert_eq!(frames.voiced, vec![true; 4]);
 }
 
-/// 逐帧电平比导出窗口**短** ⇒ 按"未知"处理（hold），不是按静音处理（插值）。
-///
-/// 【为什么这条最容易写错】"没有电平数据"看起来像"电平是 0"，而 0 低于静音门 ⇒
-/// 判成静音 ⇒ 插值。于是"不知道"被悄悄翻译成"确定的静音"，一条本该 hold 的长间隙
-/// 开始凭空造中间调。补 0 是这里唯一**不能**做的"容错"。
+/// A per-frame level **shorter** than the export window means "unknown" (hold), not silence
+/// (interpolate). Easy to get wrong: "no level data" looks like "level is 0", which is below the
+/// silence gate and would interpolate, turning "unknown" into "certainly silent". Padding 0 is
+/// the one forbidden "fault tolerance" here.
 #[test]
 fn a_short_level_curve_is_unknown_not_silent() {
-    // 10 帧：0 与 9 有声（+2 / +3），1..9 是无 F0 的 8 帧间隙（40 ms > 默认 30 ms）。
+    // 10 frames: 0 and 9 voiced (+2 / +3), 1..9 an 8-frame gap without F0 (40 ms > 30 ms).
     let mut orig = vec![0.0f32; 10];
     orig[0] = 60.0;
     orig[9] = 60.0;
@@ -930,7 +912,7 @@ fn a_short_level_curve_is_unknown_not_silent() {
     );
     let root = clip.track_id.clone();
 
-    // 电平齐全且整段低于静音门 ⇒ 插值。
+    // Complete level table, all below the silence gate: interpolate.
     timeline
         .params_by_root_track
         .get_mut(&root)
@@ -940,7 +922,7 @@ fn a_short_level_curve_is_unknown_not_silent() {
     assert!((filled[1] - 2.0 - 1.0 / 9.0).abs() < 1e-5, "{filled:?}");
     assert!((filled[8] - 2.0 - 8.0 / 9.0).abs() < 1e-5, "{filled:?}");
 
-    // 电平只有前 5 帧 ⇒ 尾部"不知道" ⇒ hold 前值。
+    // Level covers only the first 5 frames: the tail is "unknown", hold the earlier value.
     timeline
         .params_by_root_track
         .get_mut(&root)
@@ -953,7 +935,7 @@ fn a_short_level_curve_is_unknown_not_silent() {
     );
 }
 
-/// 全 voiced ⇒ 填充是恒等变换（导出侧新增的那一层不得改动任何值）。
+/// All voiced: filling is an identity transform (the export-side layer must change no value).
 #[test]
 fn the_fill_is_identity_when_every_frame_is_voiced() {
     let (timeline, clip) = export_fixture(vec![60.0; 8], vec![62.0; 8]);
@@ -969,7 +951,7 @@ fn the_fill_is_identity_when_every_frame_is_voiced() {
     assert_eq!(filled, raw);
 }
 
-/// 开关**缺失**等同关闭（`extra_param_enabled` 的既有语义）。
+/// A **missing** switch equals off (existing semantics of `extra_param_enabled`).
 #[test]
 fn missing_switch_behaves_as_off() {
     let mut curves = HashMap::new();

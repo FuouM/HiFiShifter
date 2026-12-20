@@ -1,15 +1,14 @@
-//! 原线性撤销历史的共享操作；状态惰性补齐与redo分支语义不因运行模式改变。
+//! Shared operations of the linear undo history; lazy state fill-in and redo-branch semantics
+//! do not depend on the run mode.
+//!
+//! Design notes: docs/backend/hifishifter-kernel/editor/history.md
 use crate::state::*;
 
-/// 登记操作前状态，截断redo分支并保留现有100步上限；notes只在旧实现需要时读取。
+/// Records the pre-operation state, truncates the redo branch and keeps the 100-step cap;
+/// `notes` is only read when the old implementation needs it.
 ///
-/// 【返回值：这一次从**头部**淘汰了几条】调用方可能同时维护着"按位置索引"的旁路表
-/// （插件里的 `authority_history` / `block_edit_history` 就是）。淘汰会让**所有**位置
-/// 左移一格，而 `position` 自己也在左移 —— 两者一起移时表面上"没变"，于是那些表
-/// 里的键从此全部错位：撤销第 N 步读到的是第 N-E 步的快照。
-///
-/// 报告淘汰条数是让调用方能把键一起左移的唯一办法。**0 是常态**（不到上限就一条都不淘汰），
-/// 所以调用方通常什么都不用做。
+/// Returns how many records were evicted from the head (0 is the normal case); callers with
+/// position-indexed side tables must shift their keys by that count.
 pub fn checkpoint(
     h: &mut TimelineHistory,
     snapshot: &TimelineState,
@@ -22,8 +21,7 @@ pub fn checkpoint(
     }
     let started_at_ms = h.started_at_ms;
     if h.records.is_empty() {
-        // 初始状态行：此刻的实时状态就是第 0 个状态（工程打开 /
-        // 新建之后、第一次编辑之前）。
+        // Initial row: the live state is state 0 (after open/new, before the first edit).
         h.records.push(HistoryRecord {
             label: None,
             at_ms: started_at_ms,
@@ -34,19 +32,13 @@ pub fn checkpoint(
         h.position = 0;
     } else {
         let position = h.position;
-        // 新操作丢弃当前位置之后的分支（旧 redo 栈）。
+        // A new operation drops the branch after the current position (the old redo stack).
         h.records.truncate(position + 1);
-        // 当前位置的记录是占位（None）：用实时时间线补齐 —— 它此刻
-        // 正是这个状态本身，之后跳回该位置要靠这份快照。
-        //
-        // 记事本同理：本步**离开**的那个状态，其记事本内容就是即将
-        // 被这次操作改掉之前的值。显式取 `notes_markdown` 入参（记事本
-        // 编辑路径传入"编辑前"的文本）而不依赖"调用方还没写新值"的
-        // 时序 —— 后者一旦被重构打乱，撤销就会静默丢内容。
-        //
-        // 选区快照（`param_selection`）**必须清空**：位置被复用意味着
-        // 这里要放的是**新**一步，而旧分支那一步的选区快照不属于它 ——
-        // 留着会让撤销这步时把选区跳到一条已被丢弃的分支上。
+        // The current record is a placeholder (None): fill it from the live timeline.
+        // Notes: take the `notes_markdown` argument (the pre-edit text), do not rely on the
+        // caller not having written the new value yet.
+        // `param_selection` MUST be cleared: the slot is reused for a new step and the old
+        // branch's selection snapshot does not belong to it.
         if let Some(current) = h.records.get_mut(position) {
             current.state = Some(snapshot.clone());
             if current.notes_markdown.is_none() {
@@ -55,8 +47,8 @@ pub fn checkpoint(
             current.param_selection = None;
         }
     }
-    // 追加这一步：label/at 描述紧随其后的操作，快照留待下一次
-    // 打点或跳转时补齐（届时它就是实时时间线本身）。
+    // Append this step: label/at describe the operation that follows; the snapshot is filled
+    // at the next checkpoint or jump (when it is the live timeline itself).
     h.records.push(HistoryRecord {
         label: Some(label),
         at_ms: now,
@@ -65,10 +57,8 @@ pub fn checkpoint(
         param_selection: None,
     });
     h.position = h.records.len() - 1;
-    // 上限：丢最旧的状态（当前位置随之左移）。
-    //
-    // 【为什么要数】见本函数的返回值说明：`position` 与旁路表的键必须**同步**左移，
-    // 否则"撤销第 N 步"会读到第 N-E 步的快照。此前没有任何调用方能知道淘汰了几条。
+    // Cap: drop the oldest states (the current position shifts left with them); count them
+    // so callers can shift their side-table keys in step.
     let mut evicted = 0usize;
     while h.records.len() > MAX_UNDO_HISTORY + 1 {
         h.records.remove(0);
@@ -78,7 +68,8 @@ pub fn checkpoint(
     evicted
 }
 
-/// 历史跳转的纯状态部分；窗口、设备、dirty等副作用由各宿主执行。
+/// Pure-state part of a history jump; window, device and dirty side effects are done by
+/// each host.
 pub fn jump(
     h: &mut TimelineHistory,
     current: &TimelineState,

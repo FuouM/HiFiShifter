@@ -1,6 +1,6 @@
 use super::*;
 
-/// 三个平台的目录都必须能被用户认出来：产品目录名是唯一看得见的那一层。
+/// Every platform's directories must be recognizable: the product name is the only visible layer.
 #[test]
 fn every_user_directory_names_the_product() {
     for (label, dir) in [
@@ -10,7 +10,7 @@ fn every_user_directory_names_the_product() {
         ("log", log_dir()),
     ] {
         let Some(dir) = dir else {
-            // 环境缺少 HOME/APPDATA 时无从判定，跳过（CI 与本地开发都会命中）。
+            // Without HOME/APPDATA nothing can be decided; skip.
             continue;
         };
         assert!(
@@ -20,8 +20,7 @@ fn every_user_directory_names_the_product() {
     }
 }
 
-/// 缓存与日志必须与本地数据分开：`HiFiShifter\cache` / `HiFiShifter\logs` 是
-/// 用户与清理工具能安全识别的两层，混进本地数据就再也分不出来。
+/// Cache and logs must stay separate layers below the local data root.
 #[test]
 fn caches_and_logs_live_below_the_local_root() {
     #[cfg(windows)]
@@ -35,8 +34,8 @@ fn caches_and_logs_live_below_the_local_root() {
     }
 }
 
-/// 三个平台都必须有明确的共享库落点；Windows 只有一个，Unix 允许用户级
-/// 与系统级共存。
+/// Every platform needs an explicit shared-store root; Windows has one, Unix may have user
+/// and system level side by side.
 #[test]
 fn every_installer_platform_has_a_shared_store_root() {
     let dirs = shared_data_dirs();
@@ -65,7 +64,7 @@ fn every_installer_platform_has_a_shared_store_root() {
     assert!(shared_data_subdir("models").is_some());
 }
 
-/// 旧根的映射必须把子路径整段带过去，且缓存被**拆到**缓存根。
+/// A legacy root remaps whole sub-paths and splits caches into the cache root.
 #[test]
 fn a_legacy_root_remaps_children_and_splits_caches() {
     let root = LegacyRoot {
@@ -90,16 +89,11 @@ fn a_legacy_root_remaps_children_and_splits_caches() {
             "/new/HiFiShifter/cache/waveform_peaks_cache/x.hfs"
         ))
     );
-    // 不在旧根之下的路径一个字都不动。
+    // Paths outside the old root are left untouched.
     assert_eq!(root.remap(Path::new("/home/user/Music/take.wav")), None);
 }
 
-/*
- * ── Android 沙箱根的两级来源 ────────────────────────────────────────
- *
- * 这两个纯函数是"设置存不进去"那个缺陷的判据。它们在**宿主上**也能测，
- * 因为只做字符串解析 —— Android 专属的只剩"读 /proc + 校验 uid"那两步。
- */
+/* Android sandbox root: the two pure parsers below run on the host (string parsing only). */
 
 #[test]
 fn tmpdir_must_look_like_the_app_cache_dir() {
@@ -109,18 +103,17 @@ fn tmpdir_must_look_like_the_app_cache_dir() {
         sandbox_root_from_tmpdir(OsStr::new("/data/user/0/com.example.app/cache")),
         Some(PathBuf::from("/data/user/0/com.example.app"))
     );
-    // 工作资料的 user id 不是 0：照样成立（这正是"只认 /data/data"做不到的）。
+    // A work profile's user id is not 0: still works.
     assert_eq!(
         sandbox_root_from_tmpdir(OsStr::new("/data/user/10/com.example.app/cache")),
         Some(PathBuf::from("/data/user/10/com.example.app"))
     );
-    // `/data/local/tmp` 是 shell 的临时目录：**不能**当沙箱根。
-    // 旧实现把它原样当成根，于是算出 /data/local/tmp/files/... —— 永远建不出来。
+    // `/data/local/tmp` is the shell's temp directory: it must NOT be the sandbox root.
     assert_eq!(
         sandbox_root_from_tmpdir(OsStr::new("/data/local/tmp")),
         None
     );
-    // 相对路径、空值、以 cache 结尾但层级不对的路径一律拒绝。
+    // Relative paths, empty values and wrongly nested `cache` paths are rejected.
     assert_eq!(sandbox_root_from_tmpdir(OsStr::new("cache")), None);
     assert_eq!(sandbox_root_from_tmpdir(OsStr::new("")), None);
 }
@@ -131,12 +124,12 @@ fn package_name_comes_from_the_process_cmdline() {
         package_name_from_cmdline(b"com.example.app\0--flag\0"),
         Some("com.example.app".to_string())
     );
-    // Android 会重命名子进程，但数据目录只按包名算。
+    // Android renames child processes; the data directory is keyed by package name only.
     assert_eq!(
         package_name_from_cmdline(b"com.example.app:remote\0"),
         Some("com.example.app".to_string())
     );
-    // 读到的不是应用进程（`/system/bin/app_process64` 之类）：宁可 None。
+    // Not an app process (`/system/bin/app_process64` and the like): None.
     assert_eq!(package_name_from_cmdline(b"app_process64\0"), None);
     assert_eq!(package_name_from_cmdline(b"\0"), None);
     assert_eq!(package_name_from_cmdline(b""), None);

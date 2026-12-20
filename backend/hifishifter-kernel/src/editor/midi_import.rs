@@ -1,17 +1,7 @@
-//! MIDI 导入命令：解析 → 算帧窗口 → 写 `pitch_edit`，独立 App 与 ARA 插件共用。
+//! MIDI import commands: parse, compute the frame window, write `pitch_edit`; shared by the
+//! standalone app and the ARA plugin.
 //!
-//! 【为什么在 kernel】整条链路只依赖 `TimelineState` 与 `crate::midi_import` 的纯
-//! 函数，既不碰音频设备也不碰宿主写 API。两边各写一份的代价是同一个 MIDI 文件会落到
-//! 不同的帧上 —— 与 `midi_export` 被搬进内核是同一条理由。
-//!
-//! 【为什么只有一个 trait 差异】宿主差异只有两处：剪贴板 MIDI 载荷缓存归谁持有，
-//! 以及曲线写完后谁去发布（App 推给音频引擎，插件只排后台渲染）。后者已经在
-//! [`ParamHost::publish_timeline`] 里，所以这里只需要补上前者。
-//!
-//! 【为什么不做 `import_midi_as_clip`】它创建的是"只有音符、没有音频源"的片段，而
-//! 插件的时间线是**宿主清单的投影**（`workspace_timeline_locked` 只保留已分配 region
-//! 的 clip）。在插件里凭空造一个本地片段，下一次宿主同步就会把它抹掉 —— 那不是
-//! 未实现，是做不到。写进参数曲线则完全属于插件自己的权威范围。
+//! Design notes: docs/backend/hifishifter-kernel/editor/midi_import.md
 
 use crate::sync::MutexExt;
 use std::collections::VecDeque;
@@ -22,32 +12,27 @@ use crate::midi_import::{self, MidiTrackInfo};
 use crate::state::{HistoryOp, PitchAnalysisAlgo, TimelineState, Track};
 
 fn midi_log(message: impl AsRef<str>) {
-    // 失败/拒绝：必须默认可见（用户报障时第一现场就是这一行）。
+    // Failures/rejections must stay visible: this line is the first thing seen in a bug report.
     log::error!("[midi_import] {}", message.as_ref());
 }
 
-/// 成功路径的读数：**不是错误**。
-///
-/// 【为什么要分开】整条链路的日志此前共用一个 `log::error!`，于是"导入成功、写了
-/// 1234 帧"在日志里也是一条红色 ERROR —— 用户按颜色判断"是不是出错了"，得到的
-/// 答案是"每次都出错"。成功是叙事，失败才是告警。
+/// Success-path readout: not an error, so it must not use `log::error!`.
 fn midi_success(message: impl AsRef<str>) {
     log::debug!("[midi_import] {}", message.as_ref());
 }
 
-/// 剪贴板 MIDI 载荷的内存缓存上限（条）。
+/// Memory cache cap for clipboard MIDI payloads (entries).
 pub const CLIPBOARD_MIDI_CACHE_MAX: usize = 16;
 
-/// MIDI 导入所需的最小宿主边界。
-///
-/// 除剪贴板缓存外全部复用 [`ParamHost`]：`timeline` 取曲线、`checkpoint_timeline`
-/// 记撤销步、`publish_timeline` 把结果交给各自的消费者。
+/// Minimal host boundary for MIDI import. Everything but the clipboard cache reuses
+/// [`ParamHost`]: `timeline` reads curves, `checkpoint_timeline` records undo steps,
+/// `publish_timeline` hands results to each consumer.
 pub trait MidiImportHost: ParamHost {
-    /// 剪贴板 MIDI 载荷缓存。App 与插件各自持有同一形状的 LRU。
+    /// Clipboard MIDI payload cache. App and plugin each hold an LRU of the same shape.
     fn clipboard_midi(&self) -> &Mutex<VecDeque<(String, Vec<u8>)>>;
 }
 
-/// 读取剪贴板 MIDI 载荷（不消费；导入命令完成后再 take 掉）。
+/// Reads a clipboard MIDI payload without consuming it (taken after the import completes).
 pub fn peek_clipboard_midi(host: &impl MidiImportHost, guid: &str) -> Option<Vec<u8>> {
     let cache = host.clipboard_midi().lock_or_recover();
     cache
@@ -56,7 +41,6 @@ pub fn peek_clipboard_midi(host: &impl MidiImportHost, guid: &str) -> Option<Vec
         .map(|(_, bytes)| bytes.clone())
 }
 
-/// 移除剪贴板 MIDI 载荷（导入完成后一次性消费）。
 pub fn take_clipboard_midi(host: &impl MidiImportHost, guid: &str) {
     let mut cache = host.clipboard_midi().lock_or_recover();
     if let Some(pos) = cache.iter().position(|(key, _)| key == guid) {
@@ -64,11 +48,9 @@ pub fn take_clipboard_midi(host: &impl MidiImportHost, guid: &str) {
     }
 }
 
-/// 存入剪贴板 MIDI 载荷，按**插入顺序**淘汰，最多保留 [`CLIPBOARD_MIDI_CACHE_MAX`] 条。
-///
-/// 【为什么不能用 HashMap】曾经的实现用 `HashMap::keys().next()` 当"最旧"，
-/// 但那只是任意顺序：缓存溢出时可能把**刚插入**的条目自己挤掉，后续
-/// `import_midi_*` 立刻报 `midi_clipboard_guid_not_found`。
+/// Stores a clipboard MIDI payload, evicting in **insertion order**, keeping at most
+/// [`CLIPBOARD_MIDI_CACHE_MAX`]. Not a HashMap: its arbitrary order could evict the entry just
+/// inserted.
 pub fn put_clipboard_midi(host: &impl MidiImportHost, guid: String, bytes: Vec<u8>) {
     let mut cache = host.clipboard_midi().lock_or_recover();
     if let Some(pos) = cache.iter().position(|(key, _)| *key == guid) {
@@ -80,9 +62,10 @@ pub fn put_clipboard_midi(host: &impl MidiImportHost, guid: String, bytes: Vec<u
     }
 }
 
-/// 解析 MIDI 来源：可以是文件路径或剪贴板 GUID。
+/// Resolves a MIDI source: a file path or a clipboard GUID.
 ///
-/// 返回 `(MidiParseResult, Option<显示名称>)`。显示名称仅在文件来源时有值（文件 stem）。
+/// Returns `(MidiParseResult, Option<display name>)`; the name is set only for file sources
+/// (the file stem).
 pub fn resolve_midi_source(
     host: &impl MidiImportHost,
     midi_path: Option<&String>,
@@ -116,7 +99,8 @@ pub fn resolve_midi_source(
     }
 }
 
-/// 设置工程 BPM，并在 Tempo Map 存在时同步 0 位置点（保持回退一致）。
+/// Sets the project BPM and, when a tempo map exists, syncs its position-0 point (keeps the
+/// fallback consistent).
 pub fn set_project_bpm_syncing_tempo_map(tl: &mut TimelineState, bpm: f64) {
     let clamped = bpm.clamp(10.0, 960.0);
     tl.bpm = clamped;
@@ -127,7 +111,8 @@ pub fn set_project_bpm_syncing_tempo_map(tl: &mut TimelineState, bpm: f64) {
     }
 }
 
-/// 目标根轨必须既在合成、又有音高分析算法 —— 否则写进去的曲线没有任何消费者。
+/// The target root track must be composing and have a pitch-analysis algorithm; otherwise the
+/// written curve has no consumer.
 pub fn validate_midi_import_target(track: &Track) -> Result<(), &'static str> {
     if !track.compose_enabled {
         return Err("pitch_requires_compose");
@@ -140,7 +125,6 @@ pub fn validate_midi_import_target(track: &Track) -> Result<(), &'static str> {
     Ok(())
 }
 
-/// 读取 MIDI 文件（或剪贴板缓存）并返回轨道摘要列表。
 pub fn get_midi_tracks(
     host: &impl MidiImportHost,
     midi_path: String,
@@ -189,14 +173,12 @@ pub fn get_midi_tracks(
     })
 }
 
-/// 把系统剪贴板里的 "Standard MIDI File" 字节存进内存缓存并解析。
+/// Stores the system clipboard's "Standard MIDI File" bytes in the memory cache and parses
+/// them. No temporary file. Returns the GUID, track list and initial BPM for the frontend
+/// dialog; the raw bytes stay cached and later import commands refer to them by GUID.
 ///
-/// 不创建临时文件。返回 GUID、轨道列表和初始 BPM，供前端弹窗展示；MIDI 原始字节
-/// 留在缓存里，后续导入命令通过 GUID 引用。
-///
-/// `midi_data` 是调用方（平台层）读到的结果：任何读取失败都折成
-/// `midi_clipboard_empty`，真实原因只进日志 —— 前端对这个错误只有一句"剪贴板里没有
-/// MIDI"，把内部错误码透出去只会变成无法据以行动的技术信息。
+/// `midi_data` is what the platform layer read: any read failure folds into
+/// `midi_clipboard_empty` and the real cause goes only to the log.
 pub fn read_midi_clipboard_to_memory(
     host: &impl MidiImportHost,
     midi_data: Result<Vec<u8>, String>,
@@ -218,7 +200,7 @@ pub fn read_midi_clipboard_to_memory(
         return serde_json::json!({"ok": false, "error": "midi_clipboard_empty"});
     }
 
-    // 用 blake3 哈希生成 GUID（前 8 字节 → 16 位 hex）
+    // GUID = blake3 hash (first 8 bytes -> 16 hex digits)
     let hash = blake3::hash(&midi_data);
     let guid: String = hash.as_bytes()[..8]
         .iter()
@@ -264,7 +246,8 @@ pub fn read_midi_clipboard_to_memory(
     })
 }
 
-/// `import_midi_to_pitch` 的全部入参（前端 `importMidiToPitch` 的 camelCase 形状）。
+/// All parameters of `import_midi_to_pitch` (camelCase shape of the frontend
+/// `importMidiToPitch`).
 #[derive(Debug, Clone, Default, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ImportMidiToPitchRequest {
@@ -288,11 +271,13 @@ pub struct ImportMidiToPitchRequest {
     pub close_leading_gap: Option<bool>,
 }
 
-/// 将 MIDI 文件中指定轨道的音符写入当前选中根轨的 `pitch_edit`。
+/// Writes the notes of the chosen MIDI tracks into the selected root track's `pitch_edit`.
 ///
-/// - 使用工程 BPM 作为 Tempo 回退
-/// - 偏移量为光标位置或选区首段起点对应秒，**第一个音符对齐该偏移量**（整体平移）
-/// - 支持多选区约束：只写入落在任一段内的帧，断层保持原值（见下方的掩码回滚）
+/// - Uses the project BPM as the tempo fallback.
+/// - The offset is the cursor position or the first selection start in seconds; the **first
+///   note aligns to that offset** (whole-block shift).
+/// - Multi-range selections: only frames inside some range are written, gaps keep their value
+///   (see the mask rollback below).
 pub fn import_midi_to_pitch(
     host: &impl MidiImportHost,
     request: ImportMidiToPitchRequest,
@@ -313,15 +298,15 @@ pub fn import_midi_to_pitch(
         midi_path, clipboard_guid, track_indices, selection_ranges, fill_gaps, note_bpm_mode, specified_bpm, import_midi_bpm_as_project, close_leading_gap
     ));
 
-    // 先短暂锁定读取 bpm / playhead 等信息；MIDI 磁盘解析放在锁外 ——
-    // 本命令是同步命令（主线程），持锁解析会在阻塞主线程的同时冻结
-    // 所有其他命令与 UI 轮询。
+    // Briefly lock to read bpm / playhead; parse the MIDI from disk outside the lock. This
+    // command runs on the main thread, so parsing under the lock would freeze every other
+    // command and UI polling.
     let (project_bpm, playhead_sec, frame_period_ms_raw) = {
         let tl = host.timeline().lock_or_recover();
         (tl.bpm, tl.playhead_sec, tl.frame_period_ms().max(0.1))
     };
 
-    // 使用工程 BPM 作为 fallback tempo（与 Reaper 剪贴板路径一致）
+    // Project BPM is the fallback tempo (same as the Reaper clipboard path).
     let parse_result = match resolve_midi_source(
         host,
         Some(&midi_path).filter(|s| !s.is_empty()),
@@ -339,7 +324,7 @@ pub fn import_midi_to_pitch(
 
     let initial_bpm = parse_result.initial_bpm;
 
-    // ── BPM 导入与重映射 ──
+    // -- BPM import and remapping --
     let import_as_project = import_midi_bpm_as_project.unwrap_or(false);
     if import_as_project {
         set_project_bpm_syncing_tempo_map(&mut tl, initial_bpm);
@@ -352,19 +337,19 @@ pub fn import_midi_to_pitch(
     let target_bpm: Option<f64> = match mode {
         "project" => {
             if import_as_project {
-                None // 工程 BPM 已设为 MIDI BPM，视为"MIDI 自身 BPM"
+                None // project BPM was set to the MIDI BPM: treat as the MIDI's own BPM
             } else {
                 Some(project_bpm)
             }
         }
         "specified" => specified_bpm.filter(|&b| b > 0.0 && b.is_finite()),
-        _ => None, // "midi" 模式：不重映射
+        _ => None, // "midi" mode: no remapping
     };
 
-    // 收集要写入的音符：合并所有选中轨道的音符
+    // Collect the notes to write: merge the notes of all selected tracks.
     let mut notes: Vec<midi_import::MidiNoteEvent> = {
         let mut all: Vec<midi_import::MidiNoteEvent> = if track_indices.is_empty() {
-            // 未指定轨道则合并所有轨道
+            // No track given: merge all tracks.
             parse_result.track_notes.into_iter().flatten().collect()
         } else {
             track_indices
@@ -386,7 +371,7 @@ pub fn import_midi_to_pitch(
         all
     };
 
-    // 应用 BPM 重映射
+    // Apply the BPM remap.
     if let Some(tbpm) = target_bpm {
         let scale = initial_bpm / tbpm;
         midi_log(format!(
@@ -405,7 +390,7 @@ pub fn import_midi_to_pitch(
         notes.last().map(|n| n.end_sec).unwrap_or(0.0),
     ));
 
-    // 确定目标轨道
+    // Resolve the target track.
     let Some(selected_track_id) = tl.selected_track_id.clone() else {
         midi_log("import_midi_to_pitch: no_pitch_line_selected (selected_track_id missing)");
         return serde_json::json!({"ok": false, "error": "no_pitch_line_selected"});
@@ -437,8 +422,8 @@ pub fn import_midi_to_pitch(
     tl.ensure_params_for_root(&root_track_id);
     let frame_period_ms = tl.frame_period_ms().max(0.1);
 
-    // 【撤销点分两处压】权威路径的撤销点由 `write_authority_frames` 在**锁外**压
-    // （它要再取一次时间线锁），所以这里只给旧路径压。
+    // The authority path's undo checkpoint is pushed by `write_authority_frames` outside the
+    // lock (it re-takes the timeline lock), so only the legacy path checkpoints here.
     if !host.uses_param_authority() {
         host.checkpoint_timeline(&tl, HistoryOp::ImportMidi);
     }
@@ -451,14 +436,12 @@ pub fn import_midi_to_pitch(
         return serde_json::json!({"ok": false, "error": "params_missing"});
     };
 
-    // 【导入前的曲线留一份】权威路径要靠它算"这次导入改了哪几帧"（见文末）。
+    // Keep the pre-import curve: the authority path diffs against it (see `pitch_write_window`).
     let before_curve = entry.pitch_edit.clone();
 
-    // 计算对齐偏移量和写入范围
-    //
-    // 多选区（selection_ranges）：对齐偏移仍取**首段起点**，写入范围为末段末尾；
-    // 写完后再按窗口做一次**掩码回滚** —— 落在断层里的帧恢复导入前的值，
-    // 保证"导入不会把两段之间的缺口填上"。
+    // Alignment offset and write range. Multi-range: the offset still uses the first range
+    // start and the write range ends at the last range end; a mask rollback afterwards
+    // restores gap frames so the import never fills the gap between ranges.
     let close_gap = close_leading_gap.unwrap_or(true);
     let first_start = notes
         .iter()
@@ -498,7 +481,7 @@ pub fn import_midi_to_pitch(
         (ao, None)
     };
 
-    // 多选区掩码回滚用的导入前快照（仅在确实存在多段约束时才需要）
+    // Pre-import snapshot for the mask rollback (only needed with real multi-range constraints).
     let mask_before: Option<Vec<f32>> =
         if selection_ranges.is_some() && !selection_window.is_empty() {
             Some(entry.pitch_edit.clone())
@@ -512,7 +495,7 @@ pub fn import_midi_to_pitch(
         &mut entry.pitch_edit[..]
     };
 
-    // 先清除目标范围，避免已有编辑阻挡新导入的 MIDI 音符
+    // Clear the target range first so existing edits do not block the imported notes.
     midi_import::clear_pitch_edit_range_for_notes(
         &notes,
         frame_period_ms,
@@ -523,10 +506,10 @@ pub fn import_midi_to_pitch(
     let touched =
         midi_import::write_notes_to_pitch_edit(&notes, frame_period_ms, target_slice, align_offset);
 
-    // 填补音符之间的空隙（仅在导入的音符范围内）
+    // Fill the gaps between notes (only within the imported note range).
     if fill_gaps.unwrap_or(false) {
-        // 计算导入音符的实际帧范围，避免 fill_gaps_in_pitch_edit
-        // 在已有非零音高值的历史编辑区域产生意外的填充
+        // Use the imported notes' actual frame range so `fill_gaps_in_pitch_edit` does not
+        // fill into earlier edited regions that already hold non-zero pitch.
         let mut min_frame = usize::MAX;
         let mut max_frame = 0usize;
         for note in &notes {
@@ -551,8 +534,8 @@ pub fn import_midi_to_pitch(
         }
     }
 
-    // 多选区掩码回滚：断层（未选中）的帧恢复导入前的值 —— 导入同样不得
-    // 把两段之间的缺口填平（与前端"不合并断层"语义一致）。
+    // Multi-range mask rollback: unselected gap frames get their pre-import value back
+    // (matches the frontend's "do not merge gaps" semantics).
     if let Some(before) = mask_before {
         let mut reverted = 0usize;
         for idx in 0..entry.pitch_edit.len() {
@@ -587,11 +570,11 @@ pub fn import_midi_to_pitch(
         return serde_json::json!({"ok": false, "error": "no_frames_touched"});
     }
 
-    // 【导入后的曲线也留一份】权威路径写的是"差分出来的那一段"。
+    // Keep the post-import curve too: the authority path writes the diffed window.
     let after_curve = entry.pitch_edit.clone();
-    // 【两条路都必须在放手之前决定】权威路径**不能**持锁调用
-    // `write_authority_frames`（它会再取一次时间线锁压撤销点、刷新显示 ⇒ 自死锁）；
-    // 旧路径要的正是"放手之前"的那份快照。
+    // Decide both paths before releasing the lock. The authority path must NOT call
+    // `write_authority_frames` while holding it (it re-takes the timeline lock: self-deadlock);
+    // the legacy path needs the snapshot taken before release.
     let legacy_snapshot = if host.uses_param_authority() {
         None
     } else {
@@ -601,13 +584,9 @@ pub fn import_midi_to_pitch(
     drop(tl);
     match legacy_snapshot {
         Some(snapshot) => host.publish_timeline(snapshot),
-        // 【插件：写进权威，而不是只写显示数组】
-        //
-        // `params_by_root_track` 在 ARA 形态下是 `(authority, baseline, geometry)` 的
-        // 派生缓存：`accept_workspace_edits_with_groups` 收尾会用权威重新合成它，于是
-        // "只改显示数组"的写入会被下一次合成抹掉 —— 用户点了导入、界面闪一下音符、
-        // 然后曲线自己回去了（Step 4A.4）。独立 App 与 Capture 没有权威，那里的时间线
-        // **就是**权威，照旧写数组并发布。
+        // Plugin: write into the authority, not only the display array (Step 4A.4; see the
+        // design notes). The standalone app and Capture have no authority: their timeline is
+        // the authority, so they write the array and publish.
         None => {
             if let Some((start, values, present)) = pitch_write_window(&before_curve, &after_curve)
             {
@@ -627,7 +606,7 @@ pub fn import_midi_to_pitch(
                         return serde_json::json!({"ok": false, "error": error});
                     }
                     None => {
-                        // 权威在半路消失（文档已销毁）：至少让界面看到这次导入。
+                        // Authority vanished midway (document destroyed): at least show the import.
                         let snapshot = host.timeline().lock_or_recover().clone();
                         host.publish_timeline(snapshot);
                     }
@@ -649,13 +628,8 @@ pub fn import_midi_to_pitch(
     })
 }
 
-/// 导入前后差出的那一段：`(起始帧, 值, present 位图)`。
-///
-/// 【为什么 present 按"值是不是编辑"算，而不是按"值与导入前是否相同"】
-/// `ParamAuthority::write_range` 里 `present == false` 表示"这一帧回到基线"，
-/// 它**会**把该帧上已有的 run 切掉。而导入算完的这条曲线就是"导入之后应该显示的
-/// 样子"，所以窗口内逐帧照它的值判定：真音高 ⇒ 写，0（未设置）⇒ 清。
-/// 窗口本身由差分定界 —— 窗口之外一个 run 都不碰。
+/// The span that differs before/after the import: `(start frame, values, present bitmap)`.
+/// `present` follows whether each value is an edit (see the design notes).
 pub fn pitch_write_window(before: &[f32], after: &[f32]) -> Option<(u32, Vec<f32>, Vec<bool>)> {
     use crate::editor::param_authority::{default_value_for_key, is_edited_value, PITCH_EDIT};
     let len = before.len().min(after.len());

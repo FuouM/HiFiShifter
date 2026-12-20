@@ -21,18 +21,18 @@ fn cache_key(id: usize) -> GameSourceKey {
     }
 }
 
-/// **不变量：批量进度预演的窗口数与真正分析的合并规则一致。**
+/// Invariant: the dry-run window count for batch progress matches the real analysis merge rule.
 ///
-/// 【为什么这是回归测试】进度条的总数来自 merged_window_count，真正的
-/// 分析来自 analyze_source_windows 内部的 merge_windows。两者若各写
-/// 一份合并规则，进度会在重叠窗口处倒退或超过 100%。
+/// Regression: the progress total comes from merged_window_count while the real analysis uses
+/// merge_windows inside analyze_source_windows; separate merge rules would make progress go
+/// backwards or exceed 100% on overlapping windows.
 #[test]
 fn merged_window_count_follows_the_same_overlap_rules_as_analysis() {
     assert_eq!(merged_window_count(&[(0.0, 1.0), (0.5, 1.5)], 0.0), 1);
     assert_eq!(merged_window_count(&[(0.0, 1.0), (2.0, 3.0)], 0.0), 2);
-    // pad 让两个本来分开的窗口相邻 ⇒ 合并成一次推理。
+    // The pad makes two separate windows adjacent ⇒ merged into one inference.
     assert_eq!(merged_window_count(&[(0.0, 1.0), (1.1, 2.0)], 0.1), 1);
-    // 退化窗口不占进度名额。
+    // Degenerate windows take no progress slot.
     assert_eq!(merged_window_count(&[(1.0, 1.0)], 0.1), 0);
 }
 
@@ -268,10 +268,10 @@ fn real_model_decodes_a_voiced_region_from_a_wav_file() {
     }
 }
 
-/// 诊断用：逐个加载 GAME 子模型，显式要求 CoreML，打印实际 EP。
+/// Diagnostic: loads each GAME submodel with CoreML explicitly required and prints the actual EP.
 ///
-/// 不参与默认测试：需要本机 GAME 权重与 macOS CoreML。用它回答“GAME
-/// 有没有真的走 CoreML”，而不是靠上层回退后的最终 EP 猜。
+/// Not part of the default tests: needs local GAME weights and macOS CoreML. Answers "did GAME
+/// really use CoreML" instead of guessing from the EP left after upper-layer fallback.
 #[cfg(feature = "onnx")]
 #[test]
 #[ignore = "requires the GAME ONNX weights and macOS CoreML"]
@@ -295,10 +295,11 @@ fn coreml_ep_probe_for_each_game_submodel() {
     }
 }
 
-/// 诊断用：逐个加载 GAME 子模型，显式要求 DirectML，打印实际 EP。
+/// Diagnostic: loads each GAME submodel with DirectML explicitly required and prints the actual EP.
 ///
-/// 不参与默认测试：需要本机 GAME 权重与 Windows DirectML。保持独立进程运行，
-/// 这样某个 ORT/provider 组合发生原生崩溃时仍能先从输出定位到具体模型。
+/// Not part of the default tests: needs local GAME weights and Windows DirectML. Run it in a
+/// separate process so a native crash of some ORT/provider combination can still be traced
+/// to a model from the output.
 #[cfg(feature = "onnx")]
 #[test]
 #[ignore = "requires the GAME ONNX weights and Windows DirectML"]

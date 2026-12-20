@@ -1,4 +1,4 @@
-//! `plugin_musical_projection`（ARA musical context 投影）的契约测试。
+//! Contract tests for `plugin_musical_projection` (the ARA musical-context projection).
 
 use super::*;
 use crate::config::{PluginMusicalContext, PluginScalePoint};
@@ -12,7 +12,7 @@ fn point(position_sec: f64, key: &str) -> PluginScalePoint {
     }
 }
 
-/// 基准音阶必须真的落到渲染锚点上 —— 这正是"插件里音阶没生效"那条缺陷的判据。
+/// The baseline scale must really reach the render anchors.
 #[test]
 fn base_scale_reaches_project_scale_notes() {
     let mut musical = PluginMusicalContext::default();
@@ -25,7 +25,7 @@ fn base_scale_reaches_project_scale_notes() {
     );
 }
 
-/// 自定义音阶开启时压过基准键名；这是插件里唯一能让"自定义音阶"生效的路径。
+/// A custom scale overrides the baseline key name.
 #[test]
 fn custom_scale_wins_when_enabled() {
     let mut musical = PluginMusicalContext::default();
@@ -40,7 +40,8 @@ fn custom_scale_wins_when_enabled() {
     assert_eq!(notes, vec![0, 2, 4, 6, 8, 10]);
 }
 
-/// 变化点必须产出一条以 0 位置初始点开头的 Tempo Map，宿主 BPM/拍号如实填在每个点上。
+/// Change points must yield a tempo map starting with an initial point at 0, with the host BPM /
+/// time signature filled on every point.
 #[test]
 fn scale_points_build_a_tempo_map_with_an_explicit_initial_point() {
     let mut musical = PluginMusicalContext::default();
@@ -49,7 +50,7 @@ fn scale_points_build_a_tempo_map_with_an_explicit_initial_point() {
     assert_eq!(notes, scale_notes_for_key("C").unwrap());
     let map = map.expect("scale points must produce a tempo map");
     assert_eq!(map.len(), 2);
-    // 0 位置初始点必须显式带拍号（前端 effectiveTimeSignatures 依赖它）。
+    // The initial point must carry an explicit time signature.
     assert_eq!(map[0].position_sec, 0.0);
     assert_eq!(map[0].numerator, Some(3));
     assert_eq!(map[0].denominator, Some(4));
@@ -66,7 +67,8 @@ fn scale_points_build_a_tempo_map_with_an_explicit_initial_point() {
     );
 }
 
-/// 已经带 0 位置变化点时不再补初始点（否则同一位置两个点，破坏严格递增）。
+/// With a change point already at 0 no initial point is added (two points at one position would
+/// break strict increase).
 #[test]
 fn a_point_at_zero_is_not_duplicated() {
     let mut musical = PluginMusicalContext::default();
@@ -78,7 +80,7 @@ fn a_point_at_zero_is_not_duplicated() {
     assert_eq!(map[1].position_sec, 8.0);
 }
 
-/// 无效点被丢弃、未知键名被拒；全部无效时退回"无 Tempo Map"。
+/// Invalid points are dropped and unknown keys rejected; all invalid => no tempo map.
 #[test]
 fn invalid_points_are_dropped() {
     let mut musical = PluginMusicalContext::default();
@@ -106,8 +108,8 @@ fn invalid_points_are_dropped() {
     assert!(map.is_none(), "no usable point means no tempo map");
 }
 
-/// **端到端**：投影出来的 Tempo Map 必须真的让 `scale_segments()` 产生两段 ——
-/// 也就是"随时间变化的音阶"确实生效，而不只是数据摆在那里。
+/// **End to end**: the projected tempo map must really give `scale_segments()` two segments, i.e.
+/// the time-varying scale takes effect, not just exists as data.
 #[test]
 fn the_projection_actually_drives_scale_segments() {
     let mut musical = PluginMusicalContext::default();
@@ -123,7 +125,7 @@ fn the_projection_actually_drives_scale_segments() {
     assert_eq!(segments[0].1, scale_notes_for_key("C").unwrap());
     assert_eq!(segments[1].0, 4.0);
     assert_eq!(segments[1].1, scale_notes_for_key("Gb").unwrap());
-    // 音阶变了，渲染缓存键也必须跟着变（否则改音阶会命中旧缓存）。
+    // A scale change must change the render cache key too.
     let mut other = timeline.clone();
     other.tempo_map = None;
     assert_ne!(
@@ -132,8 +134,8 @@ fn the_projection_actually_drives_scale_segments() {
     );
 }
 
-/// id 必须是确定性的：随机 id 会让 `workspace_projection` 每轮都变，
-/// `ensure_loaded` 的早退永远不成立（每次回调都整体重载）。
+/// Ids must be deterministic: random ids would change `workspace_projection` every round and the
+/// `ensure_loaded` early exit would never hold (a full reload on every callback).
 #[test]
 fn ids_are_deterministic() {
     let mut musical = PluginMusicalContext::default();

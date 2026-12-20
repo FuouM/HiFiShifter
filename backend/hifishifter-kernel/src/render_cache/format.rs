@@ -1,73 +1,37 @@
-//! `.hsrc` 渲染缓存文件格式（编码 / 解码 / 校验）。
+//! `.hsrc` render-cache file format (encode / decode / verify).
 //!
-//! # 为什么是自定义容器而不是 WAV
-//! - 一条渲染条目可能包含两条 stem（主 PCM + 气声噪声），WAV 需要两个文件，
-//!   命中主条目却要再开一次气声文件，读写原子性也更差；
-//! - 缓存需要携带元数据（键哈希、工程身份、管线指纹、Take id）用于二级校验，
-//!   这些塞进 WAV 的自定义 chunk 反而更绕；
-//! - 格式固定为 f32 LE，读写都是纯内存搬运，没有编码/解码成本。
-//!
-//! # 布局（小端）
-//! ```text
-//! 偏移  长度  字段
-//! 0     4     magic          = b"HSRC"
-//! 4     2     format_version
-//! 6     1     kind           (0=rendered, 1=tension, 2=noise)
-//! 7     1     flags          (bit0=有第二 stem, bit1=有 take id)
-//! 8     4     sample_rate
-//! 12    4     frames         (单声道帧数)
-//! 16    1     stems          (1..=2)
-//! 17    7     reserved
-//! 24    8     param_hash     (键哈希原文，防错配)
-//! 32    8     project_id     (工程身份哈希，0=未知)
-//! 40    4     pipeline_version
-//! 44    4     header_len     (含 take id，便于前向兼容)
-//! 48    8     payload_bytes
-//! 56    4     checksum       (payload 的 blake3 截断)
-//! 60    2     take_id_len
-//! 62    2     reserved2
-//! 64    ..    take_id (UTF-8)
-//! ..    ..    payload: stems × frames × 2 × f32 LE
-//! ```
+//! Design notes: docs/backend/hifishifter-kernel/render_cache/format.md
 
 use std::io::{self, Read, Write};
 
-/// 文件魔数。
+/// File magic.
 pub const MAGIC: [u8; 4] = *b"HSRC";
-/// 格式版本（与 `render_cache/v{N}` 目录世代同步）。
+/// Format version (kept in step with the `render_cache/v{N}` directory generation).
 pub const FORMAT_VERSION: u16 = 1;
-/// 固定头长度（take id 之前的字节数）。
+/// Fixed header length (bytes before the take id).
 pub const FIXED_HEADER_LEN: usize = 64;
 
 const FLAG_SECONDARY: u8 = 0b0000_0001;
 const FLAG_TAKE_ID: u8 = 0b0000_0010;
 
-/// 单次转换的样本数（32 KB 缓冲）。
+/// Samples converted per pass (32 KB buffer).
 const CHUNK_FRAMES: usize = 8 * 1024;
 const CHUNK_BYTES: usize = CHUNK_FRAMES * 4;
 
-/// 缓存条目类别。
+/// Cache entry kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EntryKind {
-    /// 整 clip 渲染结果（可含气声 stem）。
+    /// Whole-clip render result (may carry a breath stem).
     Rendered = 0,
-    /// **已废弃**：HiFiGAN tension 后处理变体。
-    ///
-    /// 张力已迁移为声码器内部的 mel 域操作（见 `audio/rd_tension.rs`），
-    /// 不再需要独立的缓存变体 —— 它现在由 `Rendered` 条目连同
-    /// `hifigan_tension` 曲线一起参与渲染键哈希。
-    ///
-    /// 该判别值**保留占位**：磁盘格式里 `1` 曾是张力变体，直接删掉这个变体
-    /// 会让 `from_u8(1)` 变成"未知类别"，旧缓存文件（可能残留数月）会被判为
-    /// 损坏而不是被静默忽略。保留占位后旧文件仍可解析，只是永远不再写入；
-    /// `from_u8` 返回 `None`，读取方按"无此缓存"处理。
+    /// Deprecated HiFiGAN tension variant. The discriminant `1` is kept as a placeholder and is
+    /// never written; `from_u8` returns `None` for it.
     DeprecatedTension = 1,
-    /// 独立的气声噪声 stem（formant 变化时可复用）。
+    /// Standalone breath-noise stem (reusable when the formant changes).
     Noise = 2,
 }
 
 impl EntryKind {
-    /// 磁盘子目录名。
+    /// On-disk subdirectory name.
     pub fn dir_name(self) -> &'static str {
         match self {
             EntryKind::Rendered => "rendered",
@@ -76,7 +40,7 @@ impl EntryKind {
         }
     }
 
-    /// 中文显示名（统计面板用）。
+    /// Chinese display name (used by the statistics panel).
     pub fn display_name(self) -> &'static str {
         match self {
             EntryKind::Rendered => "合成渲染",
@@ -88,8 +52,7 @@ impl EntryKind {
     fn from_u8(value: u8) -> Option<Self> {
         match value {
             0 => Some(EntryKind::Rendered),
-            // 1 曾为张力变体，现已废弃：按"未知类别"返回 None，
-            // 旧文件被静默忽略而不是当成损坏。
+            // 1 was the deprecated tension variant: None, so old files are ignored, not corrupt.
             1 => None,
             2 => Some(EntryKind::Noise),
             _ => None,
@@ -97,10 +60,10 @@ impl EntryKind {
     }
 }
 
-/// 头部元数据（调用方实际需要的字段）。
+/// Header metadata (only the fields callers need).
 ///
-/// 其余字段（键哈希 / 工程身份 / 管线指纹 / 长度 / 校验和）在解析阶段即完成
-/// 校验，校验通过后不再向上保留 —— 避免出现"看起来可用但从未被读"的死字段。
+/// The remaining fields (key hash, project id, pipeline fingerprint, lengths, checksum) are
+/// verified while parsing and not kept afterwards, so there are no dead fields.
 #[derive(Debug, Clone)]
 pub struct EntryHeader {
     pub kind: EntryKind,
@@ -109,17 +72,17 @@ pub struct EntryHeader {
     pub take_id: Option<String>,
 }
 
-/// 从磁盘读出的完整条目。
+/// A complete entry read from disk.
 #[derive(Debug, Clone)]
 pub struct LoadedEntry {
     pub header: EntryHeader,
-    /// 主 stem（交错立体声）。
+    /// Primary stem (interleaved stereo).
     pub primary: Vec<f32>,
-    /// 第二 stem（仅 rendered 的气声噪声）。
+    /// Second stem (breath noise, `Rendered` only).
     pub secondary: Option<Vec<f32>>,
 }
 
-/// 计算 payload 校验和（两条 stem 依序混入）。
+/// Computes the payload checksum (both stems mixed in order).
 pub fn checksum_of(primary: &[f32], secondary: Option<&[f32]>) -> u32 {
     let mut hasher = blake3::Hasher::new();
     update_hasher(&mut hasher, primary);
@@ -155,7 +118,7 @@ fn write_samples<W: Write>(writer: &mut W, data: &[f32]) -> io::Result<()> {
     Ok(())
 }
 
-/// 读取 `frames * 2` 个 f32，并同步把原始字节混入校验和。
+/// Reads `frames * 2` f32 values and mixes the raw bytes into the checksum.
 fn read_samples<R: Read>(
     reader: &mut R,
     frames: u32,
@@ -180,10 +143,10 @@ fn read_samples<R: Read>(
     Ok(out)
 }
 
-/// 写入一条完整条目（头部 + payload）。
+/// Writes a complete entry (header + payload).
 ///
-/// `primary` / `secondary` 交错立体声；校验和由本函数按 [`checksum_of`] 的口径
-/// 计算后写入头部（调用方不必自行计算，避免口径漂移）。
+/// `primary` / `secondary` are interleaved stereo; the checksum is computed here with
+/// [`checksum_of`] so callers cannot drift from its definition.
 pub fn write_entry<W: Write>(
     writer: &mut W,
     kind: EntryKind,
@@ -237,19 +200,20 @@ pub fn write_entry<W: Write>(
     Ok(())
 }
 
-/// 读取并校验一条条目。
+/// Reads and verifies an entry.
 ///
-/// # 参数
-/// - `expected_param_hash`：调用方期望的键哈希。与文件头不一致说明文件名与内容
-///   错配（哈希碰撞或人为改名），按损坏处理 —— 宁可重渲染也不播放错误音频。
-/// - `expected_sample_rate`：0 表示不校验。
-/// - `expected_pipeline_version`：渲染管线指纹（实现变更后旧条目必须判废，
-///   与"指纹混入哈希"形成双重保险）。
-/// - `verify_checksum`：是否做 payload 级校验（长度与头部自检始终执行）。
-/// - `max_payload_bytes`：头部声明的 payload 长度上限。`frames` / `payload_bytes`
-///   都来自**未校验的头**，两个自洽的垃圾值会在这里触发一次巨额分配（分配失败
-///   = 进程 abort，不可恢复）。从磁盘读时必须传文件长度，`None` 仅用于内存内
-///   的自洽数据（测试）。
+/// # Parameters
+/// - `expected_param_hash`: key hash the caller expects. A mismatch means file name and content
+///   disagree (hash collision or manual rename): treated as corrupt, re-render rather than play
+///   wrong audio.
+/// - `expected_sample_rate`: 0 skips the check.
+/// - `expected_pipeline_version`: render pipeline fingerprint; old entries are rejected after an
+///   implementation change (double safety with the fingerprint in the key hash).
+/// - `verify_checksum`: whether to verify the payload (length and header checks always run).
+/// - `max_payload_bytes`: cap on the header-declared payload length. `frames` and
+///   `payload_bytes` come from the unverified header, so two self-consistent garbage values would
+///   trigger a huge allocation (allocation failure aborts the process). Pass the file length when
+///   reading from disk; `None` is only for self-consistent in-memory data (tests).
 pub fn read_entry<R: Read>(
     reader: &mut R,
     expected_param_hash: u64,
@@ -299,9 +263,8 @@ pub fn read_entry<R: Read>(
     if payload_bytes != expected_payload {
         return Err(invalid("payload length mismatch"));
     }
-    // 【必须在任何分配之前】头声明的 payload 比文件本身还大 ⇒ 头必然损坏
-    // （位衰减 / 半写入 / 人为构造），且校验和救不了它 —— 校验和覆盖的是
-    // payload 本身，而此刻一个字节都还没读。
+    // Must run before any allocation: a header declaring a payload larger than the file is
+    // corrupt, and the checksum cannot catch it because nothing has been read yet.
     if let Some(max) = max_payload_bytes {
         if payload_bytes > max {
             return Err(invalid("payload length exceeds file size"));
@@ -346,9 +309,9 @@ pub fn read_entry<R: Read>(
     })
 }
 
-/// 只读取头部（扫描/统计用，不加载 payload）。
+/// Reads only the header (for scans/statistics; the payload is not loaded).
 ///
-/// 返回 `(kind, sample_rate, frames, param_hash, project_id, pipeline_version)`。
+/// Returns `(kind, sample_rate, frames, param_hash, project_id, pipeline_version)`.
 pub fn read_header_only<R: Read>(
     reader: &mut R,
 ) -> io::Result<(EntryKind, u32, u32, u64, u64, u32)> {

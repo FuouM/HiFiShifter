@@ -28,7 +28,7 @@ pub struct ProjectMetaPayload {
     pub grid_size: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stretch_algorithm_override: Option<UserStretchAlgorithm>,
-    /// 保存本工程时是否一并写出 UNDO 操作记录数据（工程级开关）。
+    /// Whether saving the project also writes the UNDO record data (project-level switch).
     pub save_undo_history: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hifigan_mel_stretch_override: Option<bool>,
@@ -49,7 +49,7 @@ pub struct TimelineTrack {
     pub compose_enabled: bool,
     pub pitch_analysis_algo: String,
 
-    /// 轨道主题色，hex 字符串，如 "#4f8ef7"
+    /// Track theme color, hex string such as "#4f8ef7".
     #[serde(default)]
     pub color: String,
 }
@@ -76,26 +76,26 @@ pub struct TimelineClipTake {
     pub playback_rate: f32,
     pub reversed: bool,
     pub loop_enabled: bool,
-    /// 声道模式：0..=4 对齐 REAPER CHANMODE（0 正常 / 1 交换 / 2 混合 / 3 仅左 / 4 仅右）。
+    /// Channel mode: 0..=4 aligned with REAPER CHANMODE (0 normal / 1 swap / 2 mix / 3 left only /
+    /// 4 right only).
     pub channel_mode: i32,
-    /// 源文件声道数（未知时 None；前端波形带数/徽章兜底用）。
+    /// Source file channel count (None when unknown; fallback for the frontend waveform lanes
+    /// and badge).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source_channels: Option<u16>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub midi_note_data: Option<Vec<MidiNoteEvent>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub midi_fill_gaps: Option<bool>,
-    /// MIDI **内容种类**（`midi_take` / `pitch_reference`）；不是角色。
+    /// MIDI content kind (`midi_take` / `pitch_reference`); not a role.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub midi_content_kind: Option<String>,
-    /// 音高来源的**派生规则**（I20）。`None` = 不是来源；与内容种类正交。
-    ///
-    /// 【为什么发规则而不是布尔】前端要自己画派生线（时间轴 body、参数编辑器），
-    /// 而"画成什么样"由 `channels` / `flatten` / `fill_gaps` 三个字段决定。
-    /// 发规则（3 个标量）比发结果（压平后上万段）小三个数量级。
+    /// Derivation rules of the pitch source (I20); `None` = not a source, orthogonal to the content
+    /// kind. Rules (3 scalars: `channels` / `flatten` / `fill_gaps`) are sent instead of a boolean
+    /// or the result, three orders of magnitude smaller than the flattened segments.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub midi_pitch_source: Option<crate::midi_take::PitchSourceState>,
-    /// 「取自 MIDI 片段」的出处（`None` = 音高线来自本 take 自己的音符）。
+    /// "From MIDI clip" provenance (`None` = the pitch line comes from this take's own notes).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub midi_pitch_reference: Option<MidiPitchReferencePayload>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -108,11 +108,12 @@ pub struct TimelineClipTake {
     pub midi_preview_enabled: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub midi_preview_gain_db: Option<f32>,
-    /// MIDI 内容哈希（短字符串）。lite 载荷也携带，编辑器据此判断缓存是否失效；
-    /// 完整内容仍走 `get_midi_take` 按需读取，不进入常规载荷。
+    /// MIDI content hash (short string). Lite payloads carry it so the editor can tell whether its
+    /// cache is stale; full content is read on demand via `get_midi_take`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub midi_take_content_hash: Option<String>,
-    /// 源域音节区间；前端据此派生参数块，不重复做时间映射。
+    /// Source-domain syllable spans; the frontend derives parameter blocks from them without
+    /// redoing time mapping.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub syllable_spans_sec: Option<Vec<[f64; 2]>>,
     /// Parallel array of representative MIDI notes for `syllable_spans_sec`.
@@ -130,10 +131,9 @@ pub struct TimelineClipTake {
 }
 
 impl TimelineClipTake {
-    /// 转换 Take 投影；`include_midi` 只控制 MIDI 音符是否随载荷下发。
-    ///
-    /// 参数块的音节区间不是 MIDI 内容，lite 轮询也必须携带；否则前端每次
-    /// 常规刷新都会看到“尚未分析”，再触发一次慢车道分析。
+    /// Converts a Take projection; `include_midi` only controls whether MIDI notes are sent. The
+    /// syllable spans of parameter blocks are not MIDI content and lite polling must carry them,
+    /// or every routine refresh would look "not analyzed yet" and trigger a slow-lane analysis.
     pub fn from_take(take: &crate::state::ClipTake, include_midi: bool) -> Self {
         Self {
             id: take.id.clone(),
@@ -166,8 +166,8 @@ impl TimelineClipTake {
                 crate::state::MidiContentKind::PitchReference => "pitch_reference".to_string(),
             }),
             midi_pitch_source: take.midi_take.as_ref().map(|data| data.pitch_source),
-            // 单个 take 不知道自己被哪条片段引用，因此名字留空；片段级载荷
-            // （`state::payload`）会把它解析成源片段名。
+            // A single take does not know which clip references it, so the name stays empty; the
+            // clip-level payload (`state::payload`) resolves it to the source clip name.
             midi_pitch_reference: take
                 .midi_take
                 .as_ref()
@@ -185,16 +185,16 @@ impl TimelineClipTake {
             },
             midi_preview_enabled: take.midi_take.as_ref().map(|data| data.preview.enabled),
             midi_preview_gain_db: take.midi_take.as_ref().map(|data| data.preview.gain_db),
-            // 空串 = "还没有哈希"（工程文件不落盘缓存键），映射成 None 让前端走兜底判据。
-            // 见 state/payload.rs 同一字段的说明。
+            // Empty string = "no hash yet" (cache keys are not persisted); map to None so the
+            // frontend uses its fallback criterion (see the same field in state/payload.rs).
             midi_take_content_hash: take
                 .midi_take
                 .as_ref()
                 .map(|data| data.content_hash.clone())
                 .filter(|hash| !hash.is_empty()),
-            // 音节区间是参数块的前端输入，不是 MIDI 内容。它必须在 lite
-            // 轮询里照常下发，否则插件/App 的常规刷新会把刚写回的缓存
-            // 当成“尚未分析”，触发无限重分析（编辑器表现为卡死）。
+            // Syllable spans are frontend input of parameter blocks, not MIDI content. They must
+            // be sent in lite polling too, or routine refreshes treat the just-written cache as
+            // "not analyzed" and trigger endless re-analysis (the editor appears frozen).
             syllable_spans_sec: take.syllable_analysis.as_ref().map(|a| {
                 a.source_spans_sec
                     .iter()
@@ -244,7 +244,7 @@ pub struct TimelineClip {
     pub length_sec: f64,
     pub color: String,
 
-    /// 全部 take（active take 的缓存字段不含在此，避免重复传输波形等大数据）。
+    /// All takes (the active take's cache fields are excluded to avoid re-sending waveforms etc.).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub takes: Vec<TimelineClipTake>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -258,40 +258,40 @@ pub struct TimelineClip {
     pub waveform_preview: Option<Vec<f32>>,
     pub pitch_range: Option<PitchRange>,
 
-    /// Take 级增益（active take 投影；take 属性面板编辑它）。
+    /// Take-level gain (active take projection; edited in the take properties panel).
     pub gain: Option<f32>,
-    /// Item 级增益（时间轴旋钮编辑它；REAPER 的 `D_VOL`）。
-    ///
-    /// 【为什么单列】REAPER 的 item 增益与 take 增益是两个旋钮。前端把两者都渲染出来
-    /// 之后，屏幕上任何一个"增益读数"必须说清它是哪一层 —— 混用会显示成
-    /// "旋钮在 0 dB、声音却是 −6 dB"。
+    /// Item-level gain (edited by the timeline knob; REAPER `D_VOL`). Listed separately because
+    /// REAPER's item gain and take gain are two knobs, and any on-screen gain readout must say
+    /// which layer it is, or it shows "knob at 0 dB but sound at -6 dB".
     pub clip_gain: Option<f32>,
     pub muted: Option<bool>,
     pub source_start_sec: Option<f64>,
     pub source_end_sec: Option<f64>,
     pub playback_rate: Option<f32>,
-    /// Clip 级播放倍率；实际速率 = clip_playback_rate × active take playback_rate。
+    /// Clip-level playback rate; effective rate = clip_playback_rate x active take playback_rate.
     pub clip_playback_rate: Option<f32>,
     pub reversed: Option<bool>,
-    /// 声道模式（active take 投影）：0..=4 对齐 REAPER CHANMODE。
+    /// Channel mode (active take projection): 0..=4 aligned with REAPER CHANMODE.
     pub channel_mode: Option<i32>,
-    /// 源文件声道数（active take 投影；未知时 None）。
+    /// Source file channel count (active take projection; None when unknown).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source_channels: Option<u16>,
-    /// Loop（循环源）属性：超出源媒体区间时按周期回绕产生循环内容。
+    /// Loop source property: beyond the source media interval, content wraps periodically.
     #[serde(default)]
     pub loop_enabled: bool,
-    /// 吸附偏移（秒）：相对 Clip 起点的偏移，默认 0；旧工程缺失补齐为 0。
+    /// Snap offset (seconds) relative to the clip start, default 0; filled with 0 for old projects.
     pub snap_offset_sec: Option<f64>,
     pub fade_in_sec: Option<f64>,
     pub fade_out_sec: Option<f64>,
-    /// REAPER 浮点形状 id（整数 0..6 为标准七预设；小数变体原样透传）。
+    /// REAPER float shape id (integers 0..6 are the seven standard presets; fractional variants
+    /// pass through).
     pub fade_in_shape: Option<f64>,
     pub fade_out_shape: Option<f64>,
-    /// 曲率（REAPER D_FADEINDIR），范围 [-1, 1]。
+    /// Curvature (REAPER D_FADEINDIR), range [-1, 1].
     pub fade_in_dir: Option<f64>,
     pub fade_out_dir: Option<f64>,
-    /// 自动交叉淡化长度（秒），与手动 fade（fade_in_sec/fade_out_sec）分离存储。
+    /// Auto crossfade length (seconds), stored apart from the manual fades
+    /// (fade_in_sec/fade_out_sec).
     pub auto_fade_in_sec: Option<f64>,
     pub auto_fade_out_sec: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -302,17 +302,15 @@ pub struct TimelineClip {
     pub midi_note_data: Option<Vec<MidiNoteEvent>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub midi_fill_gaps: Option<bool>,
-    /// MIDI **内容种类**（`midi_take` / `pitch_reference`）；不是角色。
+    /// MIDI content kind (`midi_take` / `pitch_reference`); not a role.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub midi_content_kind: Option<String>,
-    /// 音高来源的**派生规则**（I20）。`None` = 不是来源；与内容种类正交。
-    ///
-    /// 【为什么发规则而不是布尔】前端要自己画派生线（时间轴 body、参数编辑器），
-    /// 而"画成什么样"由 `channels` / `flatten` / `fill_gaps` 三个字段决定。
-    /// 发规则（3 个标量）比发结果（压平后上万段）小三个数量级。
+    /// Derivation rules of the pitch source (I20); `None` = not a source, orthogonal to the content
+    /// kind. Rules (3 scalars: `channels` / `flatten` / `fill_gaps`) are sent instead of a boolean
+    /// or the result, three orders of magnitude smaller than the flattened segments.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub midi_pitch_source: Option<crate::midi_take::PitchSourceState>,
-    /// 「取自 MIDI 片段」的出处（`None` = 音高线来自本 take 自己的音符）。
+    /// "From MIDI clip" provenance (`None` = the pitch line comes from this take's own notes).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub midi_pitch_reference: Option<MidiPitchReferencePayload>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -325,37 +323,34 @@ pub struct TimelineClip {
     pub midi_preview_enabled: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub midi_preview_gain_db: Option<f32>,
-    /// MIDI 内容哈希（短字符串）。lite 载荷也携带，编辑器据此判断缓存是否失效；
-    /// 完整内容仍走 `get_midi_take` 按需读取，不进入常规载荷。
+    /// MIDI content hash (short string). Lite payloads carry it so the editor can tell whether its
+    /// cache is stale; full content is read on demand via `get_midi_take`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub midi_take_content_hash: Option<String>,
-    /// MIDI 内容的源文件路径（仅文件导入的 Take 有值）。
-    ///
-    /// 供「按轨道拆分」重读原始文件；剪贴板来源与旧工程没有这个字段，前端据此
-    /// 隐藏拆分入口（而不是让命令在点击后报错）。
+    /// Source file path of the MIDI content (only file-imported Takes). Used by "split by track" to
+    /// re-read the original file; clipboard sources and old projects lack it and the frontend hides
+    /// the split entry instead of letting the command fail on click.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub midi_source_path: Option<String>,
 }
 
-/// 「取自 MIDI 片段」的出处（片段级载荷）。
-///
-/// 【为什么单独一份载荷】横幅要写「取自「Bass」」，片段头部要显示 `◇ 参考` 徽标。
-/// 两者是「这条 take 的音高线来自别处」这同一个事实的两种画法，因此只有一份载荷 ——
-/// 前端不该为了写一个名字去翻片段数组。
+/// "From MIDI clip" provenance (clip-level payload): one payload serves both the banner ("from
+/// Bass") and the clip header badge, two drawings of the same fact, so the frontend need not search
+/// the clip array just to get a name.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub struct MidiPitchReferencePayload {
     pub clip_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub take_id: Option<String>,
-    /// 源片段名（解析后的显示名）。源片段已被删除时为 `None`。
+    /// Source clip name (resolved display name); `None` when the source clip was deleted.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source_name: Option<String>,
 }
 
 impl MidiPitchReferencePayload {
-    /// 由 take 上的出处构造载荷；`source_name` 由调用方解析（内核知道片段名，
-    /// 单个 take 不知道自己被谁引用）。
+    /// Builds the payload from a take's provenance; `source_name` is resolved by the caller (the
+    /// kernel knows clip names, a single take does not know who references it).
     pub fn from_target(
         target: &crate::midi_take::PitchSourceTarget,
         source_name: Option<String>,
@@ -387,7 +382,8 @@ impl From<&ClipFormantMorph> for ClipFormantMorphPayload {
     }
 }
 
-/// 源文件变更检测结果：当用户切换回窗口时，检测导入的媒体文件是否被外部替换或删除。
+/// Source-file change detection result: when the user returns to the window, checks whether
+/// imported media was replaced or deleted externally.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub struct SourceFileChangePayload {
@@ -404,28 +400,29 @@ pub struct CheckSourceFilesChangedPayload {
     pub changed: Vec<SourceFileChangePayload>,
 }
 
-/// “搜索文件夹”的匹配模式。
+/// Match mode of "search folder".
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub enum SearchSourceFileMode {
-    /// 精准文件名匹配：按源文件的完整文件名（含扩展名）搜索。
+    /// Exact file-name match: search by the source file's full name (with extension).
     #[serde(rename = "file_name")]
     ByFileName,
-    /// 文件扩展名 + 哈希匹配：扫描所有相同扩展名的文件，按内容指纹匹配。
+    /// Extension + hash match: scan all files with the same extension and match by content
+    /// fingerprint.
     #[serde(rename = "extension_hash")]
     ByExtensionHash,
 }
 
-/// 按文件名称搜索到的候选源文件。
+/// Candidate source file found by file-name search.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub struct SourceFileMatchCandidatePayload {
-    /// 候选文件的绝对路径。
+    /// Absolute path of the candidate file.
     pub path: String,
-    /// 内容指纹是否与工程记录的源文件完全一致。
+    /// Whether the content fingerprint exactly matches the project's recorded source file.
     pub exact_hash: bool,
 }
 
-/// 批量搜索候选源文件的返回载荷，key 为 clip_id。
+/// Return payload of the batch candidate-source search, keyed by clip_id.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub struct SearchSourceFileMatchesPayload {
@@ -440,8 +437,8 @@ pub struct TempoScalePayload {
     pub notes: Option<Vec<u8>>,
 }
 
-/// Tempo Map 变化点（前端载荷，camelCase；同时用于 `set_timeline_tempo_map` 命令参数）。
-/// 拍号 numerator/denominator 为 null 表示“跟随之前的拍号”。
+/// Tempo Map change point (frontend payload, camelCase; also the `set_timeline_tempo_map`
+/// argument). A null time-signature numerator/denominator means "follow the previous one".
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TempoPointPayload {
@@ -453,40 +450,42 @@ pub struct TempoPointPayload {
     pub scale: Option<TempoScalePayload>,
 }
 
-// ─── 静音检测（Silence Detection）载荷 ───────────────────────────────────────
+// -- silence detection payloads --
 
-/// 静音检测选项（与 audio/silence_detect.rs 的 SilenceDetectOptions 一一对应）。
+/// Silence detection options (one-to-one with SilenceDetectOptions in audio/silence_detect.rs).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SilenceDetectOptionsPayload {
-    /// "rms"（默认）| "peak"。
+    /// "rms" (default) | "peak".
     #[serde(default)]
     pub method: String,
-    /// 阈值 dBFS（−96…−6）。
+    /// Threshold in dBFS (-96..-6).
     #[serde(default)]
     pub threshold_db: f64,
-    /// 自适应阈值（估计噪底 + 6 dB，忽略 threshold_db）。
+    /// Adaptive threshold (estimated noise floor + 6 dB, ignoring threshold_db).
     #[serde(default)]
     pub adaptive: bool,
-    /// 最短静音时长 ms。
+    /// Minimum silence duration (ms).
     #[serde(default)]
     pub min_silence_ms: f64,
-    /// 最短发声时长 ms（0 = 关）。
+    /// Minimum sounding duration (ms, 0 = off).
     #[serde(default)]
     pub min_sound_ms: f64,
-    /// 保留余量 ms。
+    /// Padding to keep (ms).
     #[serde(default)]
     pub padding_ms: f64,
-    /// 切口淡化 ms（0 = 关）。
+    /// Cut fade (ms, 0 = off).
     #[serde(default)]
     pub cut_fade_ms: f64,
-    /// 动作："close"（切除并闭合，默认）| "keep"（仅切除保留间隙）| "split"（仅切分）。
+    /// Action: "close" (cut and close the gap, default) | "keep" (cut, keep the gap) | "split"
+    /// (split only).
     #[serde(default)]
     pub action: String,
-    /// 全静音 Clip 是否删除。
+    /// Whether fully silent clips are deleted.
     #[serde(default = "default_true_value")]
     pub delete_silent_clips: bool,
-    /// 跨 Take 同步：true = 所有 Take 的静音并集决定切点；false = 仅活跃 Take。
+    /// Cross-take sync: true = the union of all Takes' silence decides the cuts; false = active
+    /// Take only.
     #[serde(default)]
     pub sync_all_takes: bool,
 }
@@ -495,7 +494,7 @@ fn default_true_value() -> bool {
     true
 }
 
-/// 单个静音区间（时间线绝对秒锚定）。
+/// One silent span (anchored in absolute timeline seconds).
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SilenceRegionPayload {
@@ -503,13 +502,13 @@ pub struct SilenceRegionPayload {
     pub end_sec: f64,
 }
 
-/// 单个 Clip 的静音分析报告。
+/// Silence analysis report of one Clip.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ClipSilenceReportPayload {
     pub clip_id: String,
     pub ok: bool,
-    /// 跳过 / 失败原因："no_audio_source" | "source_missing" | 其他后端消息。
+    /// Skip / failure reason: "no_audio_source" | "source_missing" | other backend message.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
     pub fully_silent: bool,
@@ -517,7 +516,7 @@ pub struct ClipSilenceReportPayload {
     pub regions: Vec<SilenceRegionPayload>,
 }
 
-/// `analyze_clip_silence`（干跑预览）结果。
+/// Result of `analyze_clip_silence` (dry-run preview).
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SilenceAnalyzeResultPayload {
@@ -525,14 +524,14 @@ pub struct SilenceAnalyzeResultPayload {
     pub reports: Vec<ClipSilenceReportPayload>,
 }
 
-/// `remove_clip_silence`（执行切除）结果：整包时间线快照 + 报告 + 选区线索。
+/// Result of `remove_clip_silence`: whole timeline snapshot + report + selection hint.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RemoveSilenceResultPayload {
     pub ok: bool,
     pub timeline: TimelineStatePayload,
     pub reports: Vec<ClipSilenceReportPayload>,
-    /// 处理后仍存在的片段 id（供前端恢复选区）。
+    /// Ids of clips that still exist after processing (for the frontend to restore selection).
     pub kept_clip_ids: Vec<String>,
     pub removed_clip_ids: Vec<String>,
 }
@@ -562,97 +561,75 @@ pub struct TimelineStatePayload {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub disabled_group_ids: Vec<String>,
 
-    /// Tempo Map（None = 无 Tempo Map）。始终序列化该字段，保证前端能区分“无 Tempo Map”。
+    /// Tempo Map (None = no Tempo Map). Always serialized so the frontend can tell "no Tempo Map".
     #[serde(default)]
     pub tempo_map: Option<Vec<TempoPointPayload>>,
 
-    /// 撤销栈深度（当前可撤销的步数）。
-    ///
-    /// 仅由与历史直接相关的响应填充：`undo_timeline` / `redo_timeline` /
-    /// `begin_undo_group` / `get_history_state`。其余命令保持 `None`，前端
-    /// 沿用最近一次已知值；深度变化另有 `history_state` 事件广播（每次
-    /// 打点 / 清空历史都会发出），前端据此置灰「撤销 / 重做」菜单项。
+    /// Undo stack depth (steps currently undoable). Filled only by history-related responses
+    /// (`undo_timeline` / `redo_timeline` / `begin_undo_group` / `get_history_state`); other
+    /// commands keep `None` and the frontend keeps its last known value. Depth changes are also
+    /// broadcast as the `history_state` event (each checkpoint / history clear), which greys out
+    /// the undo/redo menu items.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub undo_depth: Option<usize>,
 
-    /// 重做栈深度（当前可重做的步数）。语义同 `undo_depth`。
+    /// Redo stack depth (steps currently redoable); same semantics as `undo_depth`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub redo_depth: Option<usize>,
 
-    /// 撤销/重做目标那一步的记事本内容。
-    ///
-    /// 记事本不在 `TimelineState` 里（它在 `ProjectState`），所以必须单独
-    /// 带回，否则前端无从恢复它。`None`（与记事本无关的响应）表示前端沿用
-    /// 现有值。只有 `undo_timeline` / `redo_timeline` /
-    /// `set_history_position` 会填它。
+    /// Notebook content of the undo/redo target step. The notebook lives in `ProjectState`, not
+    /// `TimelineState`, so it must be returned separately; `None` means the frontend keeps its
+    /// value. Only `undo_timeline` / `redo_timeline` / `set_history_position` fill it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notes_markdown: Option<String>,
 
-    /// 撤销/重做/跳转后**应当恢复的参数编辑器选区**（`[[startFrame, frameCount], …]`，
-    /// **帧**单位）。
-    ///
-    /// 来自被跨越的那一步自己记录的选区快照（`HistoryRecord::param_selection`），
-    /// 与 `notes_markdown` 同一套路：只有「边缘拉伸」这类同时改变选区的步骤才有，
-    /// 其余情况为 `None` —— 前端收到 `None` 时**不动**用户当前的选区。
-    ///
-    /// 单位是工程级帧栅格（`frame_period_ms` 常量），与 BPM / Tempo Map 无关，
-    /// 因此恢复出来的选区不会因为期间改过 BPM 而落到别的时间上。
-    ///
-    /// 【为什么不带空数组】空数组表示"当时确实没有选区"（要清空），与 `None`
-    /// （这一步与选区无关）是两种不同的语义，前端据此区分。
+    /// Parameter-editor selection to restore after undo/redo/jump (`[[startFrame, frameCount],
+    /// ...]` in frames), taken from the selection snapshot of the crossed step
+    /// (`HistoryRecord::param_selection`, like `notes_markdown`); only steps that also change the
+    /// selection (such as edge stretch) have it, otherwise `None` and the frontend leaves the
+    /// current selection alone. Units are the project frame grid (`frame_period_ms`), independent
+    /// of BPM / Tempo Map. An empty array means "there really was no selection" (clear it), which
+    /// differs from `None` (this step is unrelated to selection).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub param_selection_restore: Option<Vec<[f32; 2]>>,
 
-    /// 这份载荷对应的**时间线版本号**（单调递增，见 `AppState::timeline_payload`）。
-    ///
-    /// 【为什么载荷要自带版本】前端同时存在「轮询取数」和「编辑回包」两条通路，
-    /// 它们在 WebView 里**乱序到达**（移动端尤其明显：单线程 JS 桥 + 主线程
-    /// 阻塞）。旧实现用一个全局槽 `_latestEditRequestId` 近似「谁更新」，
-    /// 代价是**不同动作互相作废** —— 分割的回包会被随后一个改音量的回包
-    /// 挤掉，用户看到「切了但没切」。版本号让判断退化成一次大小比较：
-    /// 旧载荷丢弃、新载荷落地，与「是谁发的请求」无关。
-    ///
-    /// 【为什么是可选的】旧后端不填 ⇒ 前端走兼容分支；新后端多填一个没人读
-    /// 的字段对旧前端也无害。字段缺省时**不得**当作 0 处理。
+    /// Timeline version of this payload (monotonic, see `AppState::timeline_payload`). The payload
+    /// carries its version because polling and edit replies arrive out of order in the WebView
+    /// (notably on mobile); the old global `_latestEditRequestId` slot made different actions
+    /// invalidate each other (a split reply overridden by a later volume reply), while a version
+    /// reduces the decision to one comparison. Optional: an old backend omits it and the frontend
+    /// takes the compatibility branch; a missing field must not be treated as 0.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub revision: Option<u64>,
 
-    /// 这份载荷对应的**参数模型版本**（只有参数/几何真的变化时才推进）。
-    ///
-    /// 【为什么与 revision 分开】revision 回答"哪份载荷更新"（每个回包都推进），
-    /// params_revision 回答"参数曲线需要重取吗"。前端此前把后者等同于前者，
-    /// 于是任何一次时间线刷新（包括与参数无关的）都让参数编辑器重取整窗；
-    /// 现场读数 ui.fetch.repeat 同一窗口每秒 6 次。只有这份版本变化时才推进
-    /// 参数 epoch，其余刷新继续走普通 revision 仲裁。
+    /// Parameter-model version of this payload (advances only when parameters/geometry really
+    /// change). Separate from revision: revision answers "which payload is newer" (advances on
+    /// every reply), `params_revision` answers "must the curves be re-fetched". The frontend once
+    /// treated them as equal, so any timeline refresh made the parameter editor re-fetch the
+    /// whole window (field reading `ui.fetch.repeat`: 6 times per second for the same window).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub params_revision: Option<u64>,
 
-    /// 本次载荷的**作用域**：`clips` 只描述这些 clip，其余条目保持原值。
-    ///
-    /// 【为什么需要它】一次「批量改两条片段」与「改整个工程」此前回同一种载荷：
-    /// 整份工程、每条 clip 都带完整的 `midi_take_note_data`。一个 5 万音符的 take
-    /// 序列化出来是 4–6 MB，工程里有几条就是几十 MB —— 全部要在 WebView 主线程上
-    /// 反序列化并逐条映射。Slip 松手时那一下停顿就来自这里。
-    ///
-    /// 【为什么不是 lite 载荷】lite 会丢掉 `midi_note_data` / `waveform_preview`，
-    /// 需要一整套「按 hash 回填」的兜底；作用域载荷保留**完整字段**，只是范围更小。
-    ///
-    /// `None` = 全量（与旧行为逐位相同）。
+    /// Scope of this payload: `clips` describes only these clips and other entries keep their
+    /// values; `None` = full (identical to the old behavior). Needed because "batch edit two clips"
+    /// used to return the whole project with full `midi_take_note_data` per clip (4-6 MB for a 50k
+    /// note take), all deserialized on the WebView main thread. Not a lite payload, which drops
+    /// `midi_note_data` / `waveform_preview` and needs a hash-backfill fallback.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scope_clip_ids: Option<Vec<String>>,
 }
 
-/// `open_project` 的返回载荷。
-///
-/// 除正常时间轴状态外，还可能携带“工程文件版本高于当前程序”的确认信息。
-/// 该确认信息出现时后端尚未加载工程，前端应展示警告并在用户确认后以
-/// `force = true` 再次调用 `open_project`。
+/// Return payload of `open_project`. Besides the timeline state it may carry a confirmation that
+/// the project file is newer than this program; then the backend has not loaded the project yet and
+/// the frontend shows a warning and calls `open_project` again with `force = true` after the user
+/// confirms.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub struct OpenProjectPayload {
     #[serde(flatten)]
     pub timeline: TimelineStatePayload,
-    /// 打开失败的具体原因（文件不存在/无权限/解析失败等），前端用于展示。
+    /// Concrete reason for an open failure (missing file / no permission / parse failure), for
+    /// display.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -679,11 +656,9 @@ pub struct RuntimeInfoPayload {
     /// Empty until the first session has been built (or after an EP switch
     /// that has not been picked up by a render yet).
     pub gpu_backend: String,
-    /// 构建身份（`{version, commit, commitShort, dirty, repoUrl, host}`）。
-    ///
-    /// 【为什么运行时状态必须带它】日志头是判断"宿主到底加载了哪个构建"的唯一权威，
-    /// 而用户在界面里看不到它 —— 于是"我装了新包但还是旧行为"只能靠翻日志排除。
-    /// 这一条让前端（关于对话框 / MIDI 信息对话框）能直接显示短哈希。
+    /// Build identity (`{version, commit, commitShort, dirty, repoUrl, host}`). Carried in runtime
+    /// state so the frontend (about / MIDI info dialogs) can show the short hash; otherwise "I
+    /// installed the new package but behavior is old" could only be ruled out by reading logs.
     pub build: serde_json::Value,
 }
 
@@ -709,8 +684,9 @@ pub struct ModelConfig {
 pub struct PlaybackStatePayload {
     pub ok: bool,
     pub is_playing: bool,
-    /// "传输层原地等待渲染"：is_playing=true 但引擎位置冻结（等待后台渲染
-    /// 完成后自动开始/继续播放）。前端轮询据此跳过时延外推、冻结播放光标。
+    /// Transport waiting in place for rendering: is_playing=true but the engine position is frozen
+    /// (playback starts/continues automatically when background rendering completes). Frontend
+    /// polling skips latency extrapolation and freezes the play cursor.
     pub waiting_for_render: bool,
     pub target: Option<String>,
     pub base_sec: f64,
@@ -725,24 +701,18 @@ pub enum ParamReferenceKind {
     DefaultValue,
 }
 
-/// 原线（虚线）的三态，供前端区分"没有"、"是旧的"、"是当前布局的"。
-///
-/// 【为什么不能复用 analysis_pending】那个布尔回答的是"重组装还没跑完吗"，
-/// 而 RC-3 之后后端有三态：真的没有原线（Absent）、手上这条是**上一份布局**
-/// 装的（Stale，可画可渲染，但必须被下一轮组装替换）、以及当前布局的
-/// （Ready）。前两态在"待组装"里混成同一个 true，前端于是只能二选一：
-/// 要么把"没有"画成旧线，要么把"旧线"画成新线。三态让两种降级各自可辨。
-///
-/// 【为什么只有 pitch 带它】原线是音高专用的概念；dyn 的基线由它自己的
-/// dyn_orig_key 溯源，其余参数的"虚线"是处理器默认值，不存在"旧的"这回事。
+/// Three states of the original (dashed) line, so the frontend can tell "none", "old" and "of the
+/// current layout". `analysis_pending` cannot be reused: it answers "has re-assembly finished",
+/// merging Absent and Stale into one `true`. Only pitch carries it: the original line is a
+/// pitch-specific concept (dyn baselines trace their own `dyn_orig_key`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ParamOrigState {
-    /// 这条根还没有任何原线数据 —— 前端画空。
+    /// This root has no original-line data yet; the frontend draws nothing.
     Absent,
-    /// 曲线描述的是上一份布局：照常画（降透明度）、照常渲染。
+    /// The curve describes the previous layout: drawn (faded) and rendered as usual.
     Stale,
-    /// 曲线与当前布局一致。
+    /// The curve matches the current layout.
     Ready,
 }
 
@@ -768,7 +738,7 @@ pub struct ParamFramesPayload {
     pub start_frame: u32,
     pub orig: Vec<f32>,
     pub edit: Vec<f32>,
-    /// 与 `orig`/`edit` 逐帧对齐的显式编辑位图（PFB2/JSON 都携带）。
+    /// Explicit-edit bitmap aligned frame by frame with `orig`/`edit` (carried by PFB2 and JSON).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub edited: Vec<bool>,
     #[serde(default)]
@@ -777,10 +747,10 @@ pub struct ParamFramesPayload {
     pub baseline_revision: u64,
     #[serde(default)]
     pub geometry_revision: u64,
-    /// 二进制编码的曲线数据（请求带 `binary=true` 时返回）。
+    /// Binary-encoded curve data (returned when the request has `binary=true`).
     ///
-    /// 协议见 `commands/params.rs::encode_param_frames_binary`，与前端
-    /// `paramFramesBinaryCodec.ts` 配套。启用时 `orig`/`edit` 为空。
+    /// Protocol: `commands/params.rs::encode_param_frames_binary`, paired with the frontend
+    /// `paramFramesBinaryCodec.ts`. `orig`/`edit` are empty when enabled.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub binary: Option<String>,
     pub reference_kind: ParamReferenceKind,
@@ -788,11 +758,10 @@ pub struct ParamFramesPayload {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub analysis_pending: Option<bool>,
 
-    /// 原线三态（仅 pitch 携带；见 [ParamOrigState]）。
-    ///
-    /// 【为什么它与 analysis_pending 并存】后者是"重组装还没跑完"的**过程**读数，
-    /// 前者是"手上这条属于哪份布局"的**结论**。前端要用两条不同的降级：Stale
-    /// 降透明度照常画，Absent 画空。缺省（旧后端 / 非 pitch）按 Ready 处理。
+    /// Original-line state (pitch only, see [ParamOrigState]). Coexists with analysis_pending (a
+    /// process reading) because this is the conclusion "which layout this line belongs to":
+    /// Stale is drawn faded, Absent is drawn empty. Missing (old backend / non-pitch) counts as
+    /// Ready.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub orig_state: Option<ParamOrigState>,
 
@@ -805,38 +774,36 @@ pub struct ParamFramesPayload {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pitch_edit_backend_available: Option<bool>,
 
-    /// 动态（DYN）的「未画」位图（仅请求带 `with_sentinel=true` 时返回）。
-    ///
-    /// `true` = 该帧没有用户数据（哨兵 / 曲线缺失），`edit` 里是解析后的基线值。
-    /// 批量操作（平滑/量化/平均/拖拽/复制粘贴）写回时据此把未画帧**原样写回
-    /// 哨兵**，避免把"沿用原声"物化成显式目标电平（基线重分析后不再跟随）。
+    /// Dynamics (DYN) "undrawn" bitmap (returned only for `with_sentinel=true`): `true` = no user
+    /// data for the frame (sentinel / missing curve), `edit` holds the resolved baseline. Batch
+    /// operations (smooth/quantize/average/drag/paste) write undrawn frames back as the sentinel,
+    /// so "follow the original" is not materialized into an explicit target (which would stop
+    /// following after baseline re-analysis).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub edit_sentinel: Option<Vec<bool>>,
 
-    /// 本次返回的 `orig`（DYN 原声基线）**所依据的 clip 几何**的溯源键
-    /// （`build_root_dyn_key`；仅 `param == "dyn"` 且全量缓存命中时有值）。
-    ///
-    /// 【为什么前端需要它】拖拽期间 clip 几何只在**前端 Redux** 里乐观变化，后端
-    /// 侧几何被冻结，因此这段时间返回的基线一律是"按下之前"的几何。参数编辑器
-    /// 需要在本地把这份基线搬到新位置（见 `loudnessGeometryWarp`）。而"什么时候
-    /// 该停止搬运"不能靠取数序号猜（提交会先 `checkpointHistory` 递增
-    /// `paramsEpoch`，早于后端写入，序号水位必然错拍），只能靠**事实**：
-    /// 键变了 ⇔ 这份基线反映的几何变了。于是撤下映射与快照落地可以落在同一个
-    /// 渲染里，从结构上消除"松手闪一下"。
+    /// Provenance key of the clip geometry the returned `orig` (DYN baseline) is based on
+    /// (`build_root_dyn_key`; only for `param == "dyn"` with a full cache hit). During a drag the
+    /// clip geometry changes optimistically only in the frontend Redux while the backend geometry
+    /// is frozen, so the baseline is the pre-press geometry and the parameter editor warps it
+    /// locally (see `loudnessGeometryWarp`). When to stop warping cannot be guessed from fetch
+    /// sequence numbers (commit bumps `paramsEpoch` before the backend writes); the fact is the
+    /// key: key changed <=> the baseline's geometry changed, so removing the warp and landing the
+    /// snapshot happen in one render, with no flash on release.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dyn_orig_key: Option<String>,
 
-    /// 请求的 `frame_count` 被服务端上限**截断**了（返回的采样点比要的少）。
-    ///
-    /// 【为什么要有这个读数】后端必须有一道上限（一个 `u32` 满值的 `frame_count`
-    /// 会让三个输出 Vec 按它预分配 ≈ 50 GB，分配失败即进程 abort）。但"被截断"与
-    /// "这段真的没有数据"在回包里长得一模一样：两者都是"返回的点数少于我要的"。
-    /// 前端据此就知道该缩小窗口 / 放大 stride，而不是把缺的那段当成静音画出来。
+    /// The requested `frame_count` was truncated by the server cap (fewer points returned). The
+    /// backend needs a cap (a full `u32` frame_count would preallocate about 50 GB across the three
+    /// output Vecs and abort), but "truncated" looks like "no data here" in the reply, so the
+    /// frontend uses this to shrink the window / enlarge the stride instead of drawing the gap as
+    /// silence.
     #[serde(default, skip_serializing_if = "is_false")]
     pub truncated: bool,
 }
 
-/// `skip_serializing_if` 的谓词：`false` 不打进 JSON（与"旧后端不带该字段"同义）。
+/// `skip_serializing_if` predicate: `false` is not written to JSON (same as "old backend omits
+/// the field").
 fn is_false(value: &bool) -> bool {
     !*value
 }
@@ -887,72 +854,68 @@ pub struct SynthesizePayload {
     pub duration_sec: f64,
 }
 
-/// 假立体声扫描的逐 Take 明细。
+/// Per-Take detail of the fake-stereo scan.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub struct FakeStereoScanEntry {
     pub clip_id: String,
     pub take_id: String,
     pub name: String,
-    /// 判定原因：`mono` / `fakeStereo` / `trueStereo` / `pending` /
-    /// `policyOff` / `forcedMono` / `noSource`（见 `channel_policy::ChannelScanOutcome`）。
+    /// Verdict reason: `mono` / `fakeStereo` / `trueStereo` / `pending` / `policyOff` /
+    /// `forcedMono` / `noSource` (see `channel_policy::ChannelScanOutcome`).
     pub verdict: String,
-    /// 本次实际写入的声道模式（`None` = 未改动）。
+    /// Channel mode actually written this time (`None` = unchanged).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub applied_mode: Option<i32>,
-    /// 判定为真立体声时的诊断证据：超差样本占比。
-    ///
-    /// 只有 `trueStereo` 才有值。`0.0001` 表示万分之一的样本超差（很可能只是
-    /// 编解码残留，放宽容差就能折叠）；`0.4` 表示四成样本超差（确实是立体声）。
-    /// 这是用户决定要不要调容差的唯一依据 —— 比一句"不是假立体声"有用得多。
+    /// Diagnostic evidence for true stereo: fraction of out-of-tolerance samples (`trueStereo`
+    /// only). `0.0001` is likely codec residue (a looser tolerance would fold it), `0.4` is really
+    /// stereo; the user's only basis for adjusting the tolerance.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub violating_ratio: Option<f64>,
-    /// 判定为真立体声时观测到的最大绝对差（满幅为 1）。
+    /// Maximum absolute difference observed for true stereo (full scale is 1).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max_abs_diff: Option<f32>,
 }
 
-/// 假立体声扫描结果。
+/// Fake-stereo scan result.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub struct FakeStereoScanPayload {
     pub ok: bool,
-    /// 被检查的 Take 数。
+    /// Takes checked.
     pub scanned: usize,
-    /// 实际被折叠为单声道的 Take 数（`dry_run` 时为"将会被折叠"的数量）。
+    /// Takes actually folded to mono (in `dry_run`, the number that would be folded).
     pub converted: usize,
-    /// 本次**没能得出结论**的 Take 数（源缺失 / 不可解码 / 覆盖不完整）。
-    ///
-    /// 与"单声道、无事可做"严格区分：这些 Take 记着"待重试"，下次打开工程会
-    /// 自动再判一次。
+    /// Takes with no conclusion this time (source missing / undecodable / incomplete coverage);
+    /// distinct from "mono, nothing to do": they are marked "retry" and re-judged on next project
+    /// open.
     pub pending: usize,
     pub entries: Vec<FakeStereoScanEntry>,
-    /// 待重试的源文件路径（去重），供 UI 提示"这些文件这次没读到"。
+    /// Source file paths to retry (deduplicated), for the UI hint "these files could not be read
+    /// this time".
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pending_files: Option<Vec<String>>,
-    /// 候选筛选的去向统计。`scanned == 0` 时用它解释**为什么**一个候选都没有。
+    /// Where candidates went; explains why there is no candidate when `scanned == 0`.
     pub eligibility: FakeStereoScanEligibility,
 }
 
-/// 候选筛选的去向统计（后端 `channel_scan::ScanEligibility`）。
-///
-/// "0 个 Take" 有几种完全不同的成因：选区与后端对不上、选中的 Clip 确实没有
-/// 音频源、全都已被用户显式设置过声道模式。没有这份统计，它们在界面上长得
-/// 一模一样，用户只能看到"这个功能什么都不做"。
+/// Candidate screening statistics (backend `channel_scan::ScanEligibility`). "0 Takes" has quite
+/// different causes (selection does not match the backend, selected clips have no audio source,
+/// all were explicitly set by the user); without these numbers they look identical in the UI.
 #[derive(Debug, Clone, Copy, Default, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub struct FakeStereoScanEligibility {
-    /// 工程里的 Clip 总数（不受选区筛选影响）。
+    /// Total clips in the project (unaffected by selection filtering).
     pub project_clips: usize,
-    /// 命中筛选条件的 Clip 数。
+    /// Clips matching the filter.
     pub matched_clips: usize,
-    /// 这些 Clip 里被检查的 Take 总数。
+    /// Takes checked among those clips.
     pub takes_seen: usize,
-    /// 因没有音频源而跳过。
+    /// Skipped for having no audio source.
     pub skipped_no_source: usize,
-    /// 因用户已显式设置过声道模式而跳过（只有自动扫描会跳过）。
+    /// Skipped because the user explicitly set a channel mode (automatic scans only).
     pub skipped_user_seal: usize,
-    /// 带着用户设置、但被这次显式命令纳入判定的 Take 数。
+    /// Takes that carry a user setting but were included by this explicit command.
     pub overrode_user_seal: usize,
 }
 
@@ -960,13 +923,11 @@ pub struct FakeStereoScanEligibility {
 mod tests {
     use super::*;
 
-    /// 假立体声扫描载荷的**线上字段名**是前后端的硬契约，必须钉死。
-    ///
-    /// 教训：这两个结构带 `rename_all = "snake_case"`，而前端曾按 camelCase 读
-    /// （`eligibility.matchedClips`）。字段名对不上时读到的是 `undefined`，
-    /// 再被 `?? 0` 兜成 0 —— **界面会把"原因未知"显示成"选中的音频块找不到"**，
-    /// 一句听起来像用户操作有误、实际完全虚假的话。这类错误没有任何编译期
-    /// 信号，只能靠这里断言真实 JSON 键名。
+    /// The wire field names of the fake-stereo scan payload are a hard frontend/backend contract.
+    /// Lesson: these structs use `rename_all = "snake_case"` while the frontend once read camelCase
+    /// (`eligibility.matchedClips`); the mismatch gave `undefined`, defaulted to 0 by `?? 0`, and
+    /// the UI showed "unknown reason" as "selected audio blocks not found", a false statement with
+    /// no compile-time signal. Only asserting the real JSON keys here catches it.
     #[test]
     fn fake_stereo_scan_payload_wire_keys_are_pinned() {
         let payload = FakeStereoScanPayload {
@@ -995,7 +956,7 @@ mod tests {
         };
         let value = serde_json::to_value(&payload).expect("serialize");
 
-        // 顶层：前端读 `scanned` / `converted` / `pending` / `pending_files`。
+        // Top level: the frontend reads `scanned` / `converted` / `pending` / `pending_files`.
         for key in [
             "ok",
             "scanned",
@@ -1010,7 +971,7 @@ mod tests {
         assert_eq!(value["scanned"], serde_json::json!(3));
         assert_eq!(value["pending_files"], serde_json::json!(["a.wav"]));
 
-        // 逐条明细：前端读 `max_abs_diff` / `applied_mode`（snake_case！）。
+        // Per-entry detail: the frontend reads `max_abs_diff` / `applied_mode` (snake_case!).
         let entry = &value["entries"][0];
         for key in [
             "clip_id",
@@ -1024,7 +985,7 @@ mod tests {
             assert!(entry.get(key).is_some(), "明细必须带 `{key}` 键");
         }
 
-        // 去向统计：前端读 `matched_clips` / `takes_seen` / `skipped_*`。
+        // Eligibility stats: the frontend reads `matched_clips` / `takes_seen` / `skipped_*`.
         let eligibility = &value["eligibility"];
         for key in [
             "project_clips",

@@ -1,34 +1,31 @@
-//! `TimelineState` 的 **轨道命令层**：增删、移动、复制、排序、树形结构归一化、
-//! 状态选择，以及 root track 的解析与音量投算。
+//! `TimelineState` track command layer: add, remove, move, clone, order, tree normalization,
+//! selection, and root-track resolution / gain computation.
 //!
-//! 【为什么单独一个文件】轨道树的递归操作（normalize/walk/place）自成一体。
-//! 方法从 `model.rs` 的巨型 `impl` 块机械搬家而来 —— 零行为变化；类型真值
-//! 仍在 [`super::model`]。
+//! Design notes: docs/backend/hifishifter-kernel/state/tracks.md
 
 use super::model::*;
 use std::collections::HashMap;
 
-/// 一条轨道的**有效输出状态**（含父链音量、静音与 solo 的最终结果）。
+/// Effective output state of one track (parent-chain gain, mute and solo resolved).
 ///
-/// 这是“轨道推子/静音/solo 如何作用于声音”的唯一语义。App 播放快照、离线
-/// 混音与 MIDI 试听都必须从同一份结果取值 —— 三处各写一份父子链与 solo
-/// 优先规则，迟早会出现“推子一样、试听却不一样响”的相位差。
+/// The single source of truth for how fader/mute/solo affect sound: playback snapshot,
+/// offline mixdown and MIDI audition must all read from the same result.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TrackOutputGain {
-    /// 沿父链逐节点钳制后相乘的线性增益。
+    /// Linear gain: per-node clamped factors multiplied along the parent chain.
     pub gain: f32,
-    /// 父链静音与 solo 规则合并后的最终静音。
+    /// Final mute after parent-chain mute and solo rules are merged.
     pub muted: bool,
-    /// 当前工程存在 solo 时，该轨道是否属于被 solo 的分支。
+    /// When the project has any solo: whether this track is in a soloed branch.
     pub solo_ok: bool,
 }
 
-/// 计算全部轨道的有效输出状态。
+/// Computes the effective output state of every track.
 ///
-/// 规则与音频引擎历史实现逐字一致：
-/// - 增益沿 parent 链相乘（folder 推子天然串联）；
-/// - 任一祖先静音即静音；
-/// - 存在任何 solo 时，只有被 solo 的分支可听；且 solo 覆盖自身/祖先的 mute。
+/// Rules match the audio engine's historical behavior exactly:
+/// - gain multiplies along the parent chain (folder faders chain naturally);
+/// - a muted ancestor mutes the track;
+/// - with any solo, only soloed branches are audible, and solo overrides self/ancestor mute.
 pub fn compute_track_output_gains(tracks: &[Track]) -> HashMap<String, TrackOutputGain> {
     let by_id: HashMap<&str, &Track> = tracks.iter().map(|t| (t.id.as_str(), t)).collect();
     let any_solo = tracks.iter().any(|t| t.solo);
@@ -99,28 +96,16 @@ impl TimelineState {
         }
     }
 
-    /// 一次性构建 `track_id -> root_track_id` 映射。
+    /// Builds the `track_id -> root_track_id` map in one pass.
     ///
-    /// 【为什么需要】[`Self::resolve_root_track_id`] 每次调用都要沿 parent 链走
-    /// 一遍，每跳一次 `to_string` 分配加一次对 `tracks` 的线性 `find`。它在
-    /// **按 clip** 的热循环里被反复调用（`build_snapshot`、
-    /// `handle_update_timeline`、`schedule_stretch_jobs`），于是整段成本是
-    /// O(clips × tracks × depth)。这里一次建表，后续查询 O(1)。
-    ///
-    /// 【与 `resolve_root_track_id` 的关系】两者语义**必须**一致，由
-    /// `tests/root_track_map.rs` 逐例对拍守住。注意 `resolve_root_track_id` 对
-    /// **未知** track_id 返回的是它自己（而不是 `None`），因此消费方要写
-    /// `map.get(id).copied().unwrap_or(id)` 才是逐字等价。
-    ///
-    /// 【环】parent 链成环时 `resolve_root_track_id` 靠 `safety > 2048` 才停下，
-    /// 落点取决于循环次数的奇偶，本身就没有可依赖的语义；本函数在**重访**时立即
-    /// 停在环内当前节点，保证构表一定终止。
+    /// Must stay equivalent to [`Self::resolve_root_track_id`] (unknown ids map to
+    /// themselves); see the docs page for why and for cycle handling.
     pub fn root_track_map(&self) -> HashMap<&str, &str> {
         let by_id: HashMap<&str, &Track> = self.tracks.iter().map(|t| (t.id.as_str(), t)).collect();
         let mut roots: HashMap<&str, &str> = HashMap::with_capacity(self.tracks.len());
         for track in &self.tracks {
-            // 沿 parent 链上行；路径上的每个节点都写进表里（共享同一根），
-            // 因此整棵树的构表成本是 O(tracks) 而不是 O(tracks × depth)。
+            // Walk up the parent chain; every node on the path is written to the map
+            // (sharing one root), so the whole build is O(tracks), not O(tracks x depth).
             let mut path: Vec<&str> = Vec::new();
             let mut cur = track.id.as_str();
             let root = loop {
@@ -132,10 +117,9 @@ impl TimelineState {
                 }
                 path.push(cur);
                 match by_id.get(cur).and_then(|t| t.parent_id.as_deref()) {
-                    // 父节点**不需要真实存在**：`resolve_root_track_id` 会把
-                    // `parent_id` 直接当成下一个 cur，下一轮 `find` 找不到才停 ——
-                    // 于是"父缺失"时它返回的是**那个缺失父的 id**，而不是子节点自己。
-                    // 这里必须逐字复刻，否则子轨道参数会挂到不同的根上。
+                    // The parent need not exist: `resolve_root_track_id` returns the missing
+                    // parent's id, not the child's. Replicate exactly, or params attach to
+                    // a different root.
                     Some(parent) if !parent.trim().is_empty() => {
                         cur = parent;
                     }
@@ -149,9 +133,9 @@ impl TimelineState {
         roots
     }
 
-    /// 轨道有效推子增益：沿 parent 链逐节点相乘（与渲染端
-    /// `compute_track_gains` 的音量部分同款）。供 REAPER 包络导出的
-    /// "绝对值 = 链式增益 × 曲线" 与导入的相对化除法使用。
+    /// Effective fader gain: multiplied along the parent chain (same as the volume part of
+    /// the renderer's `compute_track_gains`). Used by REAPER envelope export
+    /// ("absolute = chain gain x curve") and the import-side division.
     pub fn effective_track_volume(&self, track_id: &str) -> f32 {
         let mut gain = 1.0f32;
         let mut cur: Option<String> = Some(track_id.to_string());
@@ -170,22 +154,20 @@ impl TimelineState {
         gain
     }
 
-    /// 轨道顺序的单一事实来源：`tracks` Vec 的顺序 == UI 显示顺序（树形 DFS）。
+    /// Single source of truth for track order: `tracks` Vec order == UI display order
+    /// (tree DFS).
     ///
-    /// - 同级排序键 = (order, 归一化前的 Vec 下标)：对历史数据 / 归一化前的
-    ///   临时 order 值也能得到稳定确定的结果；
-    /// - 孤儿（parent 不存在）、环、超深链（>64 层）的轨道兜底为根轨道；
-    /// - 归一化后每个 `order` = 同级序号（0-based），`next_track_order`
-    ///   收敛为 `tracks.len() + 1`。
+    /// - sibling sort key = (order, pre-normalization Vec index), stable for legacy data;
+    /// - orphans (missing parent), cycles and over-deep chains (>64 levels) become roots;
+    /// - afterwards each `order` is the 0-based sibling index and `next_track_order`
+    ///   is `tracks.len() + 1`.
     ///
-    /// 所有改变轨道集合 / 层级 / 顺序的入口（增删移克隆、导入、粘贴、
-    /// 工程加载、撤销恢复）都必须在收尾调用一次。此后所有消费方**直接按
-    /// Vec 顺序**读取显示顺序（REAPER 导出、粘贴轨道映射、payload 构造），
-    /// 不再各自按 `order` 排序。
-    /// 合并外部导入的轨道（REAPER / VocalShifter 导入与剪贴板粘贴共用）：
-    /// 导入轨道的 order 统一置为"现有根级数量"（同级排序键相同 → 归一化时
-    /// 按 Vec 序稳定排在既有根之后），随后 normalize_track_vec 重写全部
-    /// 同级序号。抽取为单一入口，防止四处合并规则分叉。
+    /// Every entry point that changes the track set / hierarchy / order must call this once
+    /// at the end; consumers then read Vec order directly instead of sorting by `order`.
+    /// Merges externally imported tracks (shared by REAPER / VocalShifter import and
+    /// clipboard paste): their order is set to the current root count so they sort after
+    /// existing roots, then `normalize_track_vec` rewrites all sibling indices. A single
+    /// entry point keeps the merge rules from diverging.
     pub fn append_imported_tracks(&mut self, tracks: Vec<Track>) {
         if tracks.is_empty() {
             return;
@@ -204,7 +186,7 @@ impl TimelineState {
             return;
         }
 
-        // 1) 同级分组：parent_id → 归一化前的 Vec 下标列表。
+        // 1) Sibling groups: parent_id -> pre-normalization Vec indices.
         let mut children_of: HashMap<Option<String>, Vec<usize>> = HashMap::new();
         for (idx, t) in self.tracks.iter().enumerate() {
             children_of
@@ -212,17 +194,16 @@ impl TimelineState {
                 .or_default()
                 .push(idx);
         }
-        // 2) 同级排序键 = (order, 归一化前 Vec 下标)。
+        // 2) Sibling sort key = (order, pre-normalization Vec index).
         for siblings in children_of.values_mut() {
             siblings.sort_by_key(|&idx| (self.tracks[idx].order, idx));
         }
 
-        // 3) 根级 = parent 为空 + 兜底（parent 指向不存在轨道的孤儿）。
-        //    孤儿的悬空 parent_id 直接修复为 None（作为真根参与 DFS）：
-        //    否则"Vec 顺序 == 显示顺序"不变式在三处消费者之间破裂 ——
-        //    normalize 把孤儿按根排序、visual_track_ids 完全丢掉它、
-        //    build_track_payload 把它追加到末尾，同一份数据呈现三种顺序。
-        //    （parent 存在但成环 / 超深的轨道在 DFS 后统一兜底为根。）
+        // 3) Roots = empty parent + orphans (parent points to a missing track).
+        //    An orphan's dangling parent_id is repaired to None so it joins the DFS as a
+        //    real root; otherwise normalize, visual_track_ids and build_track_payload
+        //    would each order it differently. (Cyclic / over-deep tracks fall back to
+        //    roots after the DFS.)
         let mut roots: Vec<usize> = children_of
             .get(&None::<String>)
             .cloned()
@@ -260,8 +241,8 @@ impl TimelineState {
             }
             visited[idx] = true;
             let mut track = tracks[idx].clone();
-            // 同级序号按 DFS 访问顺序连续分配（同 parent 的子轨道在 DFS 中
-            // 连续访问，故计数器按 parent 键累计即可）。
+            // Sibling indices are assigned in DFS visit order (children of one parent are
+            // visited consecutively, so a per-parent counter suffices).
             let rank = sibling_rank.entry(track.parent_id.clone()).or_insert(0);
             track.order = *rank;
             *rank += 1;
@@ -295,9 +276,9 @@ impl TimelineState {
                 &mut new_vec,
             );
         }
-        // 兜底：环 / 超深等不可达轨道按 (order, 原下标) 追加为根。
-        // 同样修复悬空引用：不可达子树的挂链整体拍平为独立根，保证
-        // visual_track_ids / build_track_payload 与 Vec 顺序一致。
+        // Fallback: unreachable tracks (cycles, over-deep) are appended as roots by
+        // (order, original index). Dangling refs are repaired the same way, flattening
+        // unreachable subtrees into independent roots.
         let mut leftovers: Vec<usize> = (0..total).filter(|&idx| !visited[idx]).collect();
         leftovers.sort_by_key(|&idx| (self.tracks[idx].order, idx));
         for &idx in &leftovers {
@@ -319,9 +300,9 @@ impl TimelineState {
         self.next_track_order = self.tracks.len() as i32 + 1;
     }
 
-    /// 把 `track_id` 安插到其同级序列的 `target_index` 位（0-based，
-    /// 不含自身计数——与前端 `computeDropSpec` 的语义一致）：
-    /// 重写同级 order 后归一化，物理重排整个 Vec。
+    /// Inserts `track_id` at `target_index` among its siblings (0-based, excluding itself;
+    /// matches the frontend `computeDropSpec`): rewrites sibling order, normalizes, and
+    /// physically reorders the Vec.
     fn place_track_among_siblings(&mut self, track_id: &str, target_index: usize) {
         let parent_id = self
             .tracks
@@ -332,7 +313,7 @@ impl TimelineState {
             Some(idx) => idx,
             None => return,
         };
-        // 同级（不含自身），按当前显示顺序（order, Vec 下标）稳定排序。
+        // Siblings (excluding self), stably sorted by current display order (order, Vec index).
         let mut siblings: Vec<usize> = self
             .tracks
             .iter()
@@ -359,8 +340,8 @@ impl TimelineState {
         let order = self.next_track_order;
         self.next_track_order += 1;
 
-        // 调色板第一个颜色就是灰色（初始 Main 轨道色）：新建工程 Main = 灰
-        // （palette[0]），此后添加的轨道按 蓝 → 紫 → … → 红 → 灰 → … 循环。
+        // palette[0] is gray (initial Main track color); later tracks cycle
+        // blue -> purple -> ... -> red -> gray -> ...
         let color = track_palette_color(self.tracks.len());
 
         let track = Track {
@@ -378,8 +359,8 @@ impl TimelineState {
         };
         self.tracks.push(track);
 
-        // 归一化：order 字段重写为同级序号、Vec 重排为 DFS 显示顺序。
-        // 指定了插入位置时先按该位置安插同级序号。
+        // Normalize: rewrite `order` as sibling index and reorder the Vec in DFS display
+        // order. With an explicit insert position, place the sibling index there first.
         if let Some(i) = index {
             self.place_track_among_siblings(&id, i);
         } else {
@@ -390,20 +371,10 @@ impl TimelineState {
         id
     }
 
-    /// 批量建出一整棵轨道子树，返回新建轨道的 id（按输入下标）。
-    ///
-    /// 【为什么必须批量】`add_track` 每建一条都跑一次 `normalize_track_vec`，而它要
-    /// 重排整个 Vec、重写全部 order —— 建 N 条就是 O(N²) 次比较，外加 N 次
-    /// `TimelineStatePayload` 全量快照的 IPC 往返（前端只能串行 await，因为
-    /// `normalize_track_vec` 的孤儿修复要求父先于子存在）。建 48 条轨道因此是 48 次
-    /// 全量快照。本方法在整棵树建完后只归一化一次，往返降到 1 次。
-    ///
-    /// 【为什么用下标而不是 id 描述父】调用方在建之前不可能知道新轨道的 id。用
-    /// 下标描述整棵树，一次调用就能描述完。代价：**父必须排在子之前**（DFS 先序），
-    /// 否则 `parent_index` 指向尚未创建的下标，会被当作根轨道。
-    ///
-    /// 【落点】`insert_index` 是整棵树的第一条根轨道在**根级**的目标位置，后续根轨道
-    /// 依次紧随其后（`place_track_among_siblings` 的语义是"同级第 index 位"）。
+    /// Builds a whole track subtree in one batch and returns the new track ids (by input
+    /// index). Parents must precede children (DFS pre-order), or a `parent_index` pointing
+    /// at a not-yet-created entry is treated as a root. `insert_index` is the root-level
+    /// target of the first root; later roots follow it. See the docs page for rationale.
     pub fn add_track_tree(
         &mut self,
         nodes: &[TrackTreeNode],
@@ -438,10 +409,10 @@ impl TimelineState {
             ids.push(id);
         }
 
-        // 一次归一化（见方法头注释）。根轨道此时按输入顺序排在末尾。
+        // Normalize once. Roots currently sit at the end in input order.
         self.normalize_track_vec();
 
-        // 整棵树的根级落点：把根轨道按顺序安插到 `insert_index` 起的位置。
+        // Root-level placement: insert the roots in order starting at `insert_index`.
         if let Some(base) = insert_index {
             for (offset, node_index) in root_indices.iter().enumerate() {
                 let id = ids[*node_index].clone();
@@ -449,20 +420,19 @@ impl TimelineState {
             }
         }
 
-        // 选中第一条根轨道。`add_track` 会把选中设成"最后建的那条"（通常是某个
-        // 子轨道），对"我刚导入的东西在哪"这个问题给不出答案。
+        // Select the first root; `add_track` would select the last-created (usually a child).
         if let Some(first_root) = root_indices.first() {
             self.selected_track_id = Some(ids[*first_root].clone());
         }
         ids
     }
 
-    /// 克隆轨道：
-    /// - 普通子轨道：创建新子轨道（同 parent），克隆所有 clip
-    /// - 根轨道：创建整个轨道组（根 + 后代），克隆所有 clip + params_by_root_track
+    /// Clones a track:
+    /// - child track: new child (same parent) with all clips cloned;
+    /// - root track: whole group (root + descendants) with all clips + params_by_root_track.
     ///
-    /// 克隆体安插在源轨道显示位置之后一位；同级序号与 Vec 顺序由
-    /// `normalize_track_vec` 统一重写（无需移位启发式，也不产生 order 冲突）。
+    /// The clone goes right after the source in display order; sibling indices and Vec
+    /// order are rewritten by `normalize_track_vec`.
     pub fn duplicate_track(&mut self, track_id: &str) -> Vec<String> {
         use std::collections::HashMap;
 
@@ -474,7 +444,7 @@ impl TimelineState {
         let is_root = source.parent_id.is_none();
 
         if is_root {
-            // ── 根轨道：收集整棵子树 ──
+            // -- Root track: collect the whole subtree --
             let mut all_ids = vec![track_id.to_string()];
             let mut idx = 0;
             while idx < all_ids.len() {
@@ -494,7 +464,7 @@ impl TimelineState {
                 }
             }
 
-            // old_id → new_id 映射
+            // old_id -> new_id map
             let id_map: HashMap<String, String> = all_ids
                 .iter()
                 .map(|old| (old.clone(), new_id("track")))
@@ -502,7 +472,7 @@ impl TimelineState {
 
             let mut new_track_ids = Vec::new();
 
-            // 克隆轨道。order 暂拷源值（归一化时统一重写为同级序号）。
+            // Clone tracks. `order` is copied as-is; normalization rewrites it.
             for old_id in &all_ids {
                 let src_track = match self.tracks.iter().find(|t| &t.id == old_id) {
                     Some(t) => t,
@@ -519,7 +489,7 @@ impl TimelineState {
                 cloned.id = new_tid.clone();
                 cloned.parent_id = new_parent;
                 cloned.order = src_track.order;
-                // 根轨道名称加 " (Copy)" 后缀
+                // Root track name gets a " (Copy)" suffix
                 if old_id == track_id {
                     cloned.name = format!("{} (Copy)", cloned.name);
                 }
@@ -527,7 +497,7 @@ impl TimelineState {
                 new_track_ids.push(new_tid);
             }
 
-            // 克隆所有 clip
+            // Clone all clips
             let clips_to_clone: Vec<Clip> = self
                 .clips
                 .iter()
@@ -543,14 +513,14 @@ impl TimelineState {
                 self.clips.push(cloned);
             }
 
-            // 克隆 params_by_root_track
+            // Clone params_by_root_track
             let new_root_id = id_map[track_id].clone();
             if let Some(params) = self.params_by_root_track.get(track_id).cloned() {
                 self.params_by_root_track
                     .insert(new_root_id.clone(), params);
             }
 
-            // 克隆根安插到源根显示位置之后一位（Vec 序 == 显示序，不变式）。
+            // Insert the cloned root right after the source root (Vec order == display order).
             let source_rank = self
                 .tracks
                 .iter()
@@ -562,8 +532,8 @@ impl TimelineState {
             self.selected_track_id = Some(new_root_id);
             new_track_ids
         } else {
-            // ── 普通子轨道：只克隆单个轨道 + 其 clip ──
-            // 源轨道在同级显示序列（Vec 序，不变式）中的位置。
+            // -- Child track: clone one track + its clips --
+            // Source position in the sibling display sequence (Vec order).
             let parent_id = source.parent_id.clone();
             let source_rank = self
                 .tracks
@@ -580,7 +550,7 @@ impl TimelineState {
             cloned.order = source.order;
             self.tracks.push(cloned);
 
-            // 克隆 clip
+            // Clone clips
             let clips_to_clone: Vec<Clip> = self
                 .clips
                 .iter()
@@ -595,7 +565,7 @@ impl TimelineState {
                 self.clips.push(cloned);
             }
 
-            // 安插到源轨道之后一位（同级序号重写 + 归一化）。
+            // Insert right after the source track (sibling index rewrite + normalize).
             self.place_track_among_siblings(&new_tid, source_rank + 1);
 
             self.selected_track_id = Some(new_tid.clone());
@@ -603,12 +573,11 @@ impl TimelineState {
         }
     }
 
-    /// 克隆轨道并把克隆子树放置到指定位置（目标父级 + 同级 index）。
+    /// Clones a track and places the clone subtree at a target (parent + sibling index).
     ///
-    /// 用于“复制拖动”修饰键下的轨道头拖拽：克隆内容与 `duplicate_track`
-    /// 一致（根轨道含整棵子树），随后把克隆子树移动到用户拖放的位置。
-    /// 目标位置以“不含被拖拽源轨道”的当前树为基准计算（前端
-    /// `computeDropSpec` 的语义），因此不存在自嵌套环。
+    /// Used for header drags with the "copy" modifier: same cloning as `duplicate_track`,
+    /// then the clone is moved to the drop position. The target is computed against the
+    /// tree without the dragged source (frontend `computeDropSpec`), so no self-nesting cycle.
     pub fn duplicate_track_to(
         &mut self,
         track_id: &str,
@@ -623,12 +592,12 @@ impl TimelineState {
     }
 
     fn reorder_siblings(&mut self, track_id: &str, target_index: usize) {
-        // 同级序号重写 + Vec 物理重排（单一事实来源见 normalize_track_vec）。
+        // Rewrite sibling indices + physically reorder the Vec (see normalize_track_vec).
         self.place_track_among_siblings(track_id, target_index);
     }
 
     pub fn remove_track(&mut self, track_id: &str) {
-        // 守卫：如果目标是根轨道且只剩最后一个根轨道，禁止删除。
+        // Guard: refuse to delete the last remaining root track.
         let target = self.tracks.iter().find(|t| t.id == track_id);
         let is_root = target.is_some_and(|t| t.parent_id.is_none());
         if is_root {
@@ -638,7 +607,7 @@ impl TimelineState {
             }
         }
 
-        // BFS 收集要删除的轨道及其所有后代。
+        // BFS-collect the tracks to delete and all their descendants.
         let mut to_remove = vec![track_id.to_string()];
         let mut idx = 0;
         while idx < to_remove.len() {
@@ -671,7 +640,7 @@ impl TimelineState {
                 self.selected_clip_id = None;
             }
         }
-        // 关闭同级序号空洞，维持“Vec 顺序 == 显示顺序”不变式。
+        // Close sibling-index gaps; keeps the "Vec order == display order" invariant.
         self.normalize_track_vec();
     }
 
@@ -681,9 +650,9 @@ impl TimelineState {
         target_index: usize,
         parent_track_id: Option<String>,
     ) {
-        // 环与存在性校验：parent 必须存在，且不能是 track_id 自身或其后代。
-        // 否则后续按 parent 链的遍历（如导出排序的递归 DFS）会无限递归
-        // 直至栈溢出，且坏数据会随撤销历史/保存文件持久化。
+        // Cycle/existence check: the parent must exist and not be track_id or its descendant;
+        // otherwise parent-chain walks (e.g. recursive export DFS) overflow the stack and the
+        // bad data persists in undo history and saved files.
         if let Some(ref pid) = parent_track_id {
             if pid == track_id {
                 return;
@@ -702,7 +671,7 @@ impl TimelineState {
                 match next {
                     Some(p) => {
                         if p == track_id {
-                            // pid 位于 track_id 的子树内 → 会成环，拒绝移动。
+                            // pid is inside track_id's subtree -> would form a cycle; reject.
                             return;
                         }
                         cursor = p;
@@ -711,7 +680,7 @@ impl TimelineState {
                 }
                 safety += 1;
                 if safety > self.tracks.len() {
-                    // 既有数据已存在环，同样拒绝移动。
+                    // Existing data already has a cycle; reject as well.
                     return;
                 }
             }
@@ -719,7 +688,7 @@ impl TimelineState {
         if let Some(t) = self.tracks.iter_mut().find(|t| t.id == track_id) {
             t.parent_id = parent_track_id;
         }
-        // 同级安插 + Vec 归一化（含新 parent 下的显示位置）。
+        // Sibling insert + Vec normalization (including display position under the new parent).
         self.reorder_siblings(track_id, target_index);
     }
 
@@ -769,7 +738,7 @@ impl TimelineState {
         }
     }
 
-    /// 与 build_track_payload 一致的 DFS 可视顺序（自上而下的轨道 id 列表）。
+    /// DFS visual order matching build_track_payload (top-to-bottom track ids).
     pub(super) fn visual_track_ids(&self) -> Vec<String> {
         let mut by_parent: HashMap<Option<String>, Vec<&Track>> = HashMap::new();
         for t in &self.tracks {

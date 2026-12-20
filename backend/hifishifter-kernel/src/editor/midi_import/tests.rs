@@ -1,10 +1,9 @@
 use super::*;
 use crate::state::TimelineState;
 
-/// 最小合法 SMF：格式 0、单轨、480 ticks/四分音符，C4 从 0 弹到半秒。
-///
-/// 【为什么手写字节而不是带 fixture 文件】这条链路的测试要跑在 App 与插件两侧，
-/// 而两侧的工作目录不同；把二十个字节写在测试里，比让两侧各猜一次相对路径稳。
+/// Minimal valid SMF: format 0, one track, 480 ticks/quarter note, C4 from 0 to half a second.
+/// Hand-written bytes instead of a fixture file: the tests run on both app and plugin sides with
+/// different working directories.
 fn minimal_midi() -> Vec<u8> {
     let mut bytes = Vec::new();
     bytes.extend_from_slice(b"MThd");
@@ -31,8 +30,8 @@ fn midi_dir() -> std::path::PathBuf {
 fn write_midi(name: &str) -> String {
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT: AtomicU64 = AtomicU64::new(0);
-    // 测试并行运行；固定文件名会让一个测试读到自己/别的测试尚未写完的
-    // 字节时偶发 "not a midi file"。文件名只需在本进程内唯一。
+    // Tests run in parallel; a fixed name can make one test read half-written bytes ("not a
+    // midi file"). The name only needs to be unique within this process.
     let counter = NEXT.fetch_add(1, Ordering::Relaxed);
     let stem = name.strip_suffix(".mid").unwrap_or(name);
     let path = midi_dir().join(format!("{stem}-{}-{counter}.mid", std::process::id()));
@@ -89,7 +88,7 @@ fn request(midi_path: String) -> ImportMidiToPitchRequest {
     }
 }
 
-/// 共享编排必须真的写进曲线、记一次撤销步、并发布给宿主。
+/// The shared orchestration must write the curve, record one undo step, and publish to the host.
 #[test]
 fn imports_notes_into_the_pitch_curve() {
     let host = host(true, "nsf_hifigan_onnx");
@@ -101,7 +100,7 @@ fn imports_notes_into_the_pitch_curve() {
 
     let timeline = host.timeline.lock().unwrap();
     let curve = &timeline.params_by_root_track["track"];
-    // 480 ticks/四分音符 + 回退 120 BPM → 音符持续 0.5 s；5 ms/帧 → 前 100 帧。
+    // 480 ticks/quarter + fallback 120 BPM -> note lasts 0.5 s; 5 ms/frame -> first 100 frames.
     assert_eq!(curve.pitch_edit[0], 60.0);
     assert_eq!(curve.pitch_edit[99], 60.0);
     assert_eq!(curve.pitch_edit[100], 0.0);
@@ -115,7 +114,8 @@ fn imports_notes_into_the_pitch_curve() {
     assert_eq!(*host.published.lock().unwrap(), 1);
 }
 
-/// 目标根轨不能接收曲线时，必须给出**可据以行动**的错误码，而不是静默成功。
+/// A target root track that cannot carry a curve must yield an actionable error code, not a
+/// silent success.
 #[test]
 fn rejects_targets_that_cannot_carry_a_curve() {
     let path = write_midi("note.mid");
@@ -138,12 +138,13 @@ fn rejects_targets_that_cannot_carry_a_curve() {
         import_midi_to_pitch(&host, request(path))["error"],
         "no_pitch_line_selected"
     );
-    // 被拒绝时不得留下撤销步或发布。
+    // A rejection must leave no undo step and no publish.
     assert!(host.checkpoints.lock().unwrap().is_empty());
     assert_eq!(*host.published.lock().unwrap(), 0);
 }
 
-/// 剪贴板来源按 GUID 取字节；GUID 失效必须是独立错误码，不能退化成"文件不存在"。
+/// Clipboard sources fetch bytes by GUID; a stale GUID needs its own error code, not "file not
+/// found".
 #[test]
 fn resolves_clipboard_payloads_by_guid() {
     let host = host(true, "nsf_hifigan_onnx");
@@ -173,11 +174,12 @@ fn resolves_clipboard_payloads_by_guid() {
         },
     );
     assert_eq!(result["ok"], true, "{result}");
-    // 导入成功后载荷被消费，同一条 GUID 不再可用（避免过期字节被反复导入）。
+    // The payload is consumed after a successful import so stale bytes are not re-imported.
     assert!(peek_clipboard_midi(&host, &guid).is_none());
 }
 
-/// 剪贴板读失败只对外报"剪贴板里没有 MIDI"，真实原因留在日志里。
+/// A clipboard read failure reports only "no MIDI on the clipboard"; the real cause stays in the
+/// log.
 #[test]
 fn clipboard_read_failure_reports_an_empty_clipboard() {
     let host = host(true, "nsf_hifigan_onnx");
@@ -192,13 +194,15 @@ fn clipboard_read_failure_reports_an_empty_clipboard() {
     assert!(peek_clipboard_midi(&host, &guid).is_some());
 }
 
-/// 多选区导入不得把两段之间的缺口填上（与前端"不合并断层"同一语义）。
+/// A multi-range import must not fill the gap between ranges (same as the frontend's "do not
+/// merge gaps").
 #[test]
 fn selection_window_keeps_the_gap_untouched() {
     let host = host(true, "nsf_hifigan_onnx");
     let path = write_midi("note.mid");
 
-    // 只允许 [0,10) 与 [100,110) 两段：音符覆盖 0..100 帧，缺口 10..100 必须保持 0。
+    // Only [0,10) and [100,110) are allowed: the note covers frames 0..100, the gap 10..100
+    // must stay 0.
     let result = import_midi_to_pitch(
         &host,
         ImportMidiToPitchRequest {
@@ -226,7 +230,7 @@ fn selection_window_keeps_the_gap_untouched() {
     assert_eq!(curve[99], 0.0);
 }
 
-/// 剪贴板 LRU 只保留最近 16 条，且按**插入顺序**淘汰（不是任意顺序）。
+/// The clipboard LRU keeps the latest 16 entries and evicts in insertion order.
 #[test]
 fn clipboard_cache_evicts_the_oldest_entry() {
     let host = host(true, "nsf_hifigan_onnx");

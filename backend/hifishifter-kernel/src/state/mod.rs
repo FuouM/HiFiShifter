@@ -1,12 +1,12 @@
-//! 时间线数据模型。
+//! Timeline data model.
 //!
-//! 从 app 的 `state.rs` 拆出来的纯模型部分 —— 不含 `AppState`
-//! （那是持有 Tauri 句柄与设备层句柄的运行时容器，留在 app 层）。
+//! The pure model split out of the app's `state.rs`; `AppState` (the runtime container that
+//! holds Tauri and device handles) stays in the app layer.
 
 pub mod model;
 
-// `impl TimelineState` 按域拆分出的 `impl` 块（Rust 允许同一类型跨文件 impl）。
-// 类型真值与自由函数仍在 `model.rs`；各文件只承载对应域的方法实现。
+// `impl TimelineState` blocks split by domain. Types and free functions stay in `model.rs`;
+// each file holds only the methods of its domain.
 mod clips;
 mod midi;
 mod params;

@@ -1,3 +1,7 @@
+//! Per-clip pitch + level analysis: result cache, scheduling, content key and trim/resample.
+//!
+//! Design notes: docs/backend/hifishifter-kernel/pitch_clip.md
+
 use crate::byte_budget_cache::ByteBudgetCache;
 use crate::state::{Clip, TimelineState};
 use crate::sync::MutexExt;
@@ -7,31 +11,24 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering as AtomicOrdering};
 use std::sync::{mpsc, Arc, Mutex, OnceLock};
 use std::time::Instant;
 
-/// pitch 分析 worker 池的最大并发数。分析瓶颈是共享 FCPE 会话锁，池再大也只是
-/// 多占内存工作集；取 4 足以在锁间隙重叠 IO 与 CPU 阶段。
+/// Maximum concurrency of the pitch analysis worker pool (bounded by the shared FCPE session lock).
 const PITCH_ANALYSIS_WORKER_CAP: usize = 4;
 
-// ── 全局 clip pitch 分析进度状态 ─────────────────────────────────────────────
+// -- Global clip pitch analysis progress --
 
-/// 当前批次的进度状态（供前端轮询）
+/// Progress of the current batch (polled by the frontend).
 #[derive(Debug, Clone, Default)]
 pub struct ClipPitchBatchProgress {
-    /// 当前正在分析的 clip 名称
     pub current_clip_name: Option<String>,
-    /// 已完成的 clip 数量
     pub completed_clips: u32,
-    /// 本批次需要分析的 clip 总数
     pub total_clips: u32,
-    /// 整体进度 0.0~1.0
+    /// Overall progress, 0.0..1.0.
     pub progress: f32,
 }
 
 struct GlobalBatchState {
-    /// 本批次总 clip 数
     total_clips: AtomicU32,
-    /// 已完成 clip 数
     completed_clips: AtomicU32,
-    /// 当前正在分析的 clip 名称
     current_clip_name: Mutex<Option<String>>,
 }
 
@@ -86,7 +83,7 @@ fn global_batch_state() -> &'static GlobalBatchState {
     GLOBAL_BATCH_STATE.get_or_init(GlobalBatchState::new)
 }
 
-/// 获取当前 clip pitch 批次分析进度（供 `get_pitch_analysis_progress` 命令调用）
+/// Batch progress for the `get_pitch_analysis_progress` command.
 pub fn get_clip_pitch_batch_progress() -> Option<ClipPitchBatchProgress> {
     let s = global_batch_state().snapshot();
     if s.total_clips == 0 {
@@ -106,49 +103,33 @@ struct ClipPitchKey {
 #[derive(Debug, Clone)]
 pub struct CachedClipPitch {
     pub key: String,
-    /// 全量源音频的逐帧 MIDI 音高（0 = 无声帧）。
-    ///
-    /// **可能为空**：FCPE 不可用时仍会缓存电平（见 `level`），此时该字段为空
-    /// 向量；消费方应把空向量视同「无音高数据」。
+    /// Per-frame MIDI pitch of the full source audio (0 = silent frame). Empty when FCPE is
+    /// unavailable: treat it as "no pitch data".
     pub midi: Vec<f32>,
-    /// 全量源音频的逐帧电平（f32 linear，1.0 = 数字满量程），与 `midi` 同帧率。
-    ///
-    /// 与 `midi` 同一次解码 / 重采样产出（零额外 I/O），供 DYN 参数的原声电平
-    /// 基线使用。响度分析不依赖声码器可用性，因此 FCPE 缺席时它照样产出。
+    /// Per-frame level of the full source audio (f32 linear, 1.0 = digital full scale), at the
+    /// frame rate of `midi`; produced regardless of FCPE availability (DYN baseline).
     pub level: Vec<f32>,
 }
 
-/// 单次解码产出的分析结果（音高 + 电平）。
+/// Analysis result of one decode: `midi` is empty when FCPE is unavailable or fails.
 pub struct ClipPitchAnalysis {
-    /// 逐帧 MIDI 音高（0 = 无声帧）。FCPE 不可用或推理失败时为空。
     pub midi: Vec<f32>,
-    /// 逐帧电平（linear）。与 `midi` 同帧率。
     pub level: Vec<f32>,
 }
 
-// ── 结果缓存 ─────────────────────────────────────────────────────────────────
-//
-// 每个条目是**整个源文件**的音高 + 电平曲线（全量分析策略：key 只含源文件内容
-// 签名，trim/rate 变化在组装阶段按需截取）。长素材单条可达数 MB，因此缓存必须
-// 同时受"条目数"和"字节数"约束 —— 与仓库里其它 PCM 缓存（`ByteBudgetCache`）
-// 保持同一口径。
-//
-// 【为什么必须是真 LRU】旧实现用 `HashMap` + `keys().take(n)` 驱逐，而
-// `HashMap::keys()` 是哈希序 —— 等于随机驱逐。刚算完的大条目可能立刻被逐出，
-// 而 key 是确定性哈希，下次调度必然 miss 并重新整份解码 + 推理，形成抖动。
+// -- Result cache --
+// Each entry is the pitch + level curve of a whole source file, bounded by entry count and
+// bytes; it must be a true LRU (see the design notes page).
 static GLOBAL_CLIP_PITCH_CACHE: OnceLock<Mutex<ClipPitchByteCache>> = OnceLock::new();
 static GLOBAL_CLIP_PITCH_INFLIGHT: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
 static CLIP_PITCH_CACHE_MAX_ENTRIES: OnceLock<usize> = OnceLock::new();
 static CLIP_PITCH_CACHE_BUDGET_BYTES: OnceLock<u64> = OnceLock::new();
 
 const DEFAULT_CLIP_PITCH_CACHE_MAX_ENTRIES: usize = 4096;
-/// 缓存字节预算默认取 PCM 预算的 1/16（默认 1 GB → 64 MB）。
-///
-/// 音高曲线比 PCM 小两个数量级，参照仓库既有比例（formant 取 1/8、合成缓存取
-/// 1/2）取一个更保守的值即可 —— 64 MB 足以容纳数十条长素材的曲线。
+/// Default byte budget: 1/16 of the PCM budget (1 GB -> 64 MB).
 const CLIP_PITCH_CACHE_BUDGET_DIVISOR: u64 = 16;
-/// `HIFISHIFTER_CLIP_PITCH_CACHE_MAX_ENTRIES=0` 语义为"不限条目数"。LruCache 需要
-/// 一个有限容量，用这个足够大的值代替 —— 真正的上限由字节预算把关。
+/// Stand-in capacity for `HIFISHIFTER_CLIP_PITCH_CACHE_MAX_ENTRIES=0` ("unlimited"); the byte
+/// budget is the real bound.
 const UNBOUNDED_ENTRY_CAPACITY: usize = 1 << 20;
 
 fn clip_pitch_cache_max_entries() -> usize {
@@ -164,7 +145,7 @@ fn clip_pitch_cache_max_entries() -> usize {
     })
 }
 
-/// 对外汇报用的条目数上限（`None` = 不限条目数，由字节预算把关）。
+/// Entry-count limit for reporting (`None` = unlimited).
 pub fn clip_pitch_cache_entry_limit() -> Option<usize> {
     let cap = clip_pitch_cache_max_entries();
     if cap >= UNBOUNDED_ENTRY_CAPACITY {
@@ -189,7 +170,7 @@ fn clip_pitch_cache_budget_bytes() -> u64 {
     })
 }
 
-/// 缓存条目权重：两份 f32 曲线 + key 字符串。
+/// Cache entry weight in bytes.
 fn cached_pitch_bytes(entry: &CachedClipPitch) -> u64 {
     ((entry.midi.len() + entry.level.len()) as u64)
         .saturating_mul(std::mem::size_of::<f32>() as u64)
@@ -211,27 +192,17 @@ fn global_inflight() -> &'static Mutex<HashSet<String>> {
     GLOBAL_CLIP_PITCH_INFLIGHT.get_or_init(|| Mutex::new(HashSet::new()))
 }
 
-// ── 分析代次（generation）：让在途分析线程在工程切换后自行放弃 ──────────────────
-//
-// 音高分析是"整份源音频解码 + 全量 FCPE 推理"的重活，单条任务在长素材上可达
-// 分钟级。分析线程是游离的（无 JoinHandle），无法 join 或 abort，因此用代次令牌
-// 做协作式取消：切换工程时递增代次，线程在关键节点（拿到结果后、写缓存前）比对
-// 自己出发时的代次，不一致就丢弃结果并退出。
-//
-// 【为什么必须丢弃而不是照常写入】结果缓存的 key 由源文件内容签名派生，新工程里
-// 没有任何 clip 能生成同一个 key —— 照常写入等于往全局缓存塞一条永远不可达、
-// 也无人清理的常驻条目，正是"切换工程后内存不降"的直接来源。
-//
-// 同一模式在 `commands::channel_scan` 里已用于声道扫描（`bump_generation`），此处
-// 保持一致。
+// -- Analysis generation: lets in-flight analysis threads give up after a project switch --
+// Cancellation is cooperative: threads compare the generation before the cache write and
+// discard stale results (see the design notes page).
 static PITCH_GENERATION: AtomicU64 = AtomicU64::new(0);
 
-/// 递增分析代次：所有已出发的分析线程在下一个检查点放弃结果。
+/// Bump the analysis generation: started threads drop their result at the next checkpoint.
 pub fn bump_pitch_generation() -> u64 {
     PITCH_GENERATION.fetch_add(1, AtomicOrdering::AcqRel) + 1
 }
 
-/// 当前分析代次。分析线程出发时记录，检查点比对。
+/// Current analysis generation.
 pub fn current_pitch_generation() -> u64 {
     PITCH_GENERATION.load(AtomicOrdering::Acquire)
 }
@@ -241,20 +212,17 @@ fn release_inflight(key: &str) {
     set.remove(key);
 }
 
-/// 音高分析相关进程级状态的内存快照（诊断用）。
+/// Memory snapshot of the pitch analysis state (diagnostics).
 #[derive(Debug, Clone, Copy, Default)]
 pub struct PitchCacheMemoryStats {
-    /// 缓存条目数（每个条目 = 一个源文件的全量曲线）。
+    /// One entry = the full curve of one source file.
     pub entries: usize,
-    /// 全部条目的估算字节数。
     pub total_bytes: u64,
-    /// 最大单条目的字节数。
     pub largest_entry_bytes: u64,
-    /// 在途分析任务数。
     pub inflight: usize,
 }
 
-/// 估算音高分析缓存的驻留内存。
+/// Estimated resident memory of the pitch analysis cache.
 pub fn pitch_cache_memory_stats() -> PitchCacheMemoryStats {
     let mut stats = PitchCacheMemoryStats::default();
     if let Ok(cache) = global_cache().lock() {
@@ -270,13 +238,9 @@ pub fn pitch_cache_memory_stats() -> PitchCacheMemoryStats {
     stats
 }
 
-/// 清空音高分析的全部进程级状态，返回递增后的分析代次。
-///
-/// 【调用时机】新建/打开工程时必须调用 —— 缓存条目只按源文件内容签名索引，
-/// 跨工程没有语义，留着只会白占内存。用户手动"清空音高缓存"也走这里。
-///
-/// 顺序有讲究：**先递增代次**，让在途线程在其后的检查点放弃；否则它们会在我们
-/// 清空之后又把旧工程的结果写回来（清空与写入的竞态）。
+/// Clear all process-level pitch analysis state; returns the bumped generation. Call when
+/// creating/opening a project. Order matters: bump the generation first so in-flight threads
+/// give up instead of writing old results back after the clear.
 pub fn clear_pitch_analysis_state() -> u64 {
     let generation = bump_pitch_generation();
 
@@ -312,31 +276,9 @@ fn hz_to_midi(hz: f64) -> f32 {
     }
 }
 
-/// 逐帧原声电平分析（DYN 的 `dyn_orig` 来源）。
-///
-/// 口径：`HOP = 5 ms`（与参数线 `frame_period_ms` 对齐）、`窗口 = 20 ms`、
-/// **峰值**（窗内 `max|x|`），1.0 = 数字满量程 = **0 dBFS**。
-/// 窗口以帧中心为基准、向两侧各半窗展开并在片段端点处收缩，因此
-/// 输出帧数 = `ceil(frames * 1000 / (sample_rate * fp_ms))`。
-///
-/// ## 为什么是峰值而不是 RMS
-///
-/// DYN 面板的波形画的是**峰值包络**（波形 mipmap 的 min/max 列）。基线只有与
-/// 它同口径，"虚线 = 原声"才真的贴着未编辑的波形走，用户画一笔目标电平也才
-/// 看得见波形立刻跟到那个高度 —— 这是该参数最核心的反馈回路。RMS 口径下
-/// 波形会系统性地比曲线高出一个波峰因数（稳态正弦即 3 dB），虚线与波形、
-/// 曲线与波形都永远差着一截。
-///
-/// 增益是比值（`目标 / 原声`），因此口径只决定"1.0 是多响"，不影响的增益
-/// 正确性；取峰值即把锚点定成 DAW 峰值电平表的 0 dBFS。
-///
-/// ## 时间栅格必须由实数除法定义（不能先取整 hop）
-///
-/// 帧 `h` 的中心固定在 `h × (fp/1000) × sr` 秒处。当该值不是整数样本时
-/// （44.1 kHz + 5 ms 帧 → 220.5 样本/帧），**绝不能**先把 hop 取整再累加：
-/// `round(220.5) = 221` 会让每帧多走 0.5 样本，累积成 2.27 ms/s 的漂移 ——
-/// 30 s 处已达 68 ms（≈ "检测值比真实值左偏 0.07 s"），且随时间线性增长，
-/// 与真实音频逐帧错位。取整只发生在换算**该帧的窗口边界**这一步。
+/// Per-frame original level analysis (source of DYN's `dyn_orig`): window 20 ms, **peak**
+/// (`max|x|`), 1.0 = 0 dBFS, frame count `ceil(frames * 1000 / (sample_rate * fp_ms))`. The time
+/// grid uses real division, never a rounded hop (see the design notes page).
 pub fn compute_frame_levels(mono: &[f32], sample_rate: u32, frame_period_ms: f64) -> Vec<f32> {
     const WINDOW_MS: f64 = 20.0;
     let fp = frame_period_ms.max(0.1);
@@ -344,27 +286,23 @@ pub fn compute_frame_levels(mono: &[f32], sample_rate: u32, frame_period_ms: f64
     if mono.is_empty() {
         return Vec::new();
     }
-    // 实数 hop（样本/帧）：时间栅格的唯一真源，不取整。
+    // Real-valued hop (samples/frame): the sole source of the time grid, never rounded.
     let hop_samples_f = (fp / 1000.0) * sr;
     let window_samples = (((WINDOW_MS / 1000.0) * sr).round() as usize).max(1);
-    // 帧数 = ceil(样本数 / 实数 hop)：同样不能先把 hop 取整（否则 40 s 素材会
-    // 多算 19 帧）。减一个相对 epsilon 抵消浮点余量，避免整倍数时多出一帧。
+    // Frame count = ceil(samples / real hop); do not round the hop first (a 40 s clip would
+    // gain 19 frames). A relative epsilon absorbs float residue so exact multiples add no frame.
     let total_hops = (((mono.len() as f64) / hop_samples_f) - 1e-9)
         .ceil()
         .max(1.0) as usize;
 
-    // 窗内 max|x|：单调队列一次线性扫描（窗口随帧单调右移），
-    // 避免每帧重扫 20 ms 窗（44.1 kHz 下 882 样本 × 上万帧）。
-    //
-    // 队列直接存 `(索引, |x|)` 而不是索引 + 一份全长的 `|x|` 副本：后者在 1 小时
-    // 素材上是 635 MB 的 f64 数组，只为做一次滑窗最大值 —— 而这里每个元素只会被
-    // 入队/出队一次，值本身随元素一起进出即可，不需要回查数组。
+    // Window max|x| via a monotonic queue in one linear scan; it stores `(index, |x|)` to avoid
+    // a full-length `|x|` copy.
     let mut out = Vec::with_capacity(total_hops);
     let mut deque: std::collections::VecDeque<(usize, f64)> = std::collections::VecDeque::new();
     let mut next_push: usize = 0;
 
     for hop in 0..total_hops {
-        // 帧中心 = hop × 实数 hop 长度：无累积取整误差（见函数头说明）。
+        // Frame center = hop x real hop length: no accumulated rounding error.
         let center = hop as f64 * hop_samples_f + hop_samples_f * 0.5;
         let start = (center - window_samples as f64 * 0.5).max(0.0) as usize;
         let end = ((center + window_samples as f64 * 0.5) as usize).min(mono.len());
@@ -372,7 +310,7 @@ pub fn compute_frame_levels(mono: &[f32], sample_rate: u32, frame_period_ms: f64
             out.push(0.0);
             continue;
         }
-        // 推进队列右端到 end（保持递减）。
+        // Advance the right end of the queue to `end` (kept decreasing).
         while next_push < end {
             let a = (mono[next_push] as f64).abs();
             let v = if a.is_finite() { a } else { 0.0 };
@@ -386,7 +324,7 @@ pub fn compute_frame_levels(mono: &[f32], sample_rate: u32, frame_period_ms: f64
             deque.push_back((next_push, v));
             next_push += 1;
         }
-        // 弹出已滑出窗口左端的索引。
+        // Pop indices that slid out of the window's left end.
         while let Some(&(front, _)) = deque.front() {
             if front < start {
                 deque.pop_front();
@@ -400,22 +338,16 @@ pub fn compute_frame_levels(mono: &[f32], sample_rate: u32, frame_period_ms: f64
     out
 }
 
-/// 把 f0 曲线对齐到电平曲线所在的帧网格（**以电平为准**）。
-///
-/// 【为什么以电平为准】电平的帧数由**真实样本数**定义
-/// （`ceil(样本数 / 实数 hop)`，见 [`compute_frame_levels`]）；f0 的帧数是音高检测器
-/// 自己的约定（实测 FCPE 比电平少一帧）。两条曲线写进同一个 `CachedClipPitch`，
-/// 而下游（`trim_and_resample_*` / 组装 / 导出）一律假定它们逐帧对齐 —— 差一帧的表现
-/// 是同一片段上两条曲线整体错位一格，且没有任何报错。
-///
-/// 返回 `Some((原长, 对齐后长度))` 表示真的动过；`None` = 本来就对齐（或没有 f0）。
+/// Align the f0 curve to the level curve's frame grid (the level wins: its count is defined by
+/// the real sample count, see [`compute_frame_levels`]). Returns `Some((original, aligned))`
+/// when it changed anything.
 pub fn align_to_level_grid(midi: &mut Vec<f32>, level_frames: usize) -> Option<(usize, usize)> {
     if midi.is_empty() || midi.len() == level_frames {
         return None;
     }
     let before = midi.len();
     if before < level_frames {
-        // 补 0 = "这一帧没有 F0"（与检测器自己表达无声的方式一致）。
+        // Pad 0 = "no F0 in this frame" (how the detector itself expresses silence).
         midi.resize(level_frames, 0.0);
     } else {
         midi.truncate(level_frames);
@@ -437,7 +369,7 @@ fn quantize_u32(x: f64, scale: f64) -> u32 {
     }
 }
 
-// ── file_sig 缓存（TTL 10 秒，避免每次 UpdateTimeline 都做文件系统 I/O）────────
+// -- file_sig cache (10 s TTL, avoids filesystem I/O on every UpdateTimeline) --
 
 struct FileSigEntry {
     sig: (u64, u64),
@@ -450,12 +382,12 @@ fn global_file_sig_cache() -> &'static Mutex<HashMap<PathBuf, FileSigEntry>> {
     GLOBAL_FILE_SIG_CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-/// 获取文件签名 (len_bytes, modified_ms)，结果缓存 10 秒，避免频繁文件系统 I/O。
+/// File signature (len_bytes, modified_ms), cached for 10 s to avoid frequent filesystem I/O.
 fn file_sig(path: &Path) -> (u64, u64) {
     const TTL_SECS: u64 = 10;
     let path_buf = path.to_path_buf();
 
-    // 先查缓存
+    // Check the cache first.
     {
         let cache = global_file_sig_cache().lock_or_recover();
         if let Some(entry) = cache.get(&path_buf) {
@@ -465,11 +397,11 @@ fn file_sig(path: &Path) -> (u64, u64) {
         }
     }
 
-    // 缓存未命中或已过期，做真实 I/O
+    // Cache miss or expired: do the real I/O.
     let meta = match std::fs::metadata(path) {
         Ok(m) => m,
         Err(_) => {
-            // 文件不存在，缓存 (0,0) 并返回
+            // File missing: cache (0,0) and return.
             let mut cache = global_file_sig_cache().lock_or_recover();
             cache.insert(
                 path_buf,
@@ -501,20 +433,14 @@ fn file_sig(path: &Path) -> (u64, u64) {
     sig
 }
 
-/// 检查文件是否存在，复用 file_sig 缓存（len > 0 表示文件存在）。
+/// Whether the file exists, reusing the file_sig cache (len > 0 means it exists).
 fn file_exists_cached(path: &Path) -> bool {
     let (len, _) = file_sig(path);
     len > 0
 }
 
-/// 这条 clip 的媒体引用是不是一个**真的能读的文件**。
-///
-/// 【为什么要问这个】原线（`pitch_orig`）只能从**分析侧**组装出来，而分析侧读的是
-/// 物化出来的真实文件。渲染视图里的 `source_path` 是宿主的**源句柄**
-/// （ARA 的 `AudioSource.persistentID`），它不是一个路径 —— 拿它去组装原线只会得到
-/// 一列 0，而"一列 0 但标记为就绪"的基线会被渲染门禁当成"已经有原线了"，于是
-/// 第一轮渲染就带着空参考进声码器（用户听到的是"参数线画好了，声音没变"）。
-/// 判据与调度侧同一份实现（同一个 10 秒 TTL 缓存），不额外 stat。
+/// Whether the clip's media reference is a **really readable file** (in the render view
+/// `source_path` may be an ARA `persistentID`, not a path). Shares the scheduler's 10 s cache.
 pub fn source_path_is_readable(path: &str) -> bool {
     !path.is_empty() && file_exists_cached(Path::new(path))
 }
@@ -551,17 +477,8 @@ fn resample_curve_linear(values: &[f32], out_len: usize) -> Vec<f32> {
     out
 }
 
-/// 本 clip 的**内容键**：全仓唯一的键构造点。
-///
-/// 【为什么签名里没有 timeline / 根轨 / clip 的媒体字段】见 [`ClipContentIdentity`]：
-/// 键只能从**一份身份**算出来。此前的签名要求调用方把 clip 递进来，于是每个调用点
-/// 都各自从 clip 上现读 `source_path` / `content_id` / `source_file_fingerprint` ——
-/// 而这三个字段是**视图相关**的（渲染视图里 `source_path` 是 ARA 源的 persistentID，
-/// 编辑器/分析视图里却是物化分析副本的文件路径），同一个内容因此算出两个键，
-/// 而缓存只有一个槽位：分析写进键 A，渲染拿键 B 去读 —— **写成功、读不到**。
-///
-/// 【为什么还看 `length_sec`】它不是键的一部分，而是"这条 clip 有没有可分析的内容"
-/// 的判据：0 长度的 clip 没有任何帧要分析，提前返回 `None` 让调度侧直接跳过。
+/// The **content key** of this clip, computed from one identity ([`ClipContentIdentity`]), never
+/// from view-dependent clip fields. A zero-length clip returns `None` (nothing to analyze).
 fn clip_pitch_key(clip: &Clip, frame_period_ms: f64) -> Option<ClipPitchKey> {
     let identity = clip.resolved_content_identity()?;
     let clip_timeline_len_sec = clip.length_sec.max(0.0);
@@ -571,34 +488,25 @@ fn clip_pitch_key(clip: &Clip, frame_period_ms: f64) -> Option<ClipPitchKey> {
     Some(content_pitch_key(&identity, frame_period_ms))
 }
 
-/// 内容代次的**唯一权威**：令牌 → 代次。
-///
-/// 【为什么代次住在这里，而不是住在 `ClipContentIdentity` 里】代次回答的是
-/// "这份**内容**变没变"，不是"这条 **clip** 记得什么"。把它放进值对象，就必须由
-/// 每一个视图各自把它抄一遍 —— 而视图之间本来就会分叉（编辑器视图的 `source_path`
-/// 是物化副本，渲染视图是 ARA 的 persistentID），这正是本轮要消灭的那类缺陷。
-/// 放在进程级注册表里，发布方写一次、所有视图读同一份，键因此在结构上只有一种。
-///
-/// 生命周期：进程级。发布方（ARA 模型 / Capture）在"内容换代"那一刻写它。
+/// The single authority of content generations (token -> generation), written by publishers
+/// (ARA model / Capture) when content changes generation.
 static CONTENT_GENERATIONS: OnceLock<Mutex<HashMap<String, u64>>> = OnceLock::new();
 
 fn content_generations() -> &'static Mutex<HashMap<String, u64>> {
     CONTENT_GENERATIONS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-/// 发布方宣告"这个内容令牌换代了"。**只允许发布方调用。**
+/// A publisher declares "this content token changed generation". Publishers only.
 pub fn note_content_generation(token: &str, generation: u64) {
     let mut table = content_generations().lock_or_recover();
-    // 【有界】令牌是内容身份，长会话里可能见到很多份（每次换素材一个）。上限取
-    // 4096：超过就整表清空 —— 代价是"每个源各重分析一次"，而收益是这张表永远
-    // 不会变成第二个内存泄漏点。
+    // Bounded: above 4096 tokens the table is cleared (cost: one re-analysis per source).
     if table.len() >= 4096 && !table.contains_key(token) {
         table.clear();
     }
     table.insert(token.to_owned(), generation);
 }
 
-/// 某个内容令牌当前的代次（0 = 从未宣告过换代）。
+/// Current generation of a content token (0 = never declared).
 pub fn content_generation(token: &str) -> u64 {
     content_generations()
         .lock_or_recover()
@@ -607,15 +515,9 @@ pub fn content_generation(token: &str) -> u64 {
         .unwrap_or(0)
 }
 
-/// 身份 → 键。**唯一**的键构造点：想改键的组成，只能改这里。
-///
-/// 【为什么键是可读字符串而不是哈希】两个理由，都在真机上咬过人：
-///   1. **内容换代要能按内容作废**。发布方说"这个源的内容变了"，而缓存是按键存的 ——
-///      哈希过的键没法反查，只能整表清空（代价是全部重分析）。可读键让"按内容令牌
-///      前缀逐出"变成一次线性扫描，代价与**真正变了的那一份**成正比。
-///   2. **排障要能一眼看出来**。现场最贵的一行日志是"两个键不一样"，而两个 64 位十六
-///      进制串既不回答"哪里不一样"，也不回答"哪个视图算的"。可读键把令牌与代次原样
-///      写在键里，一次字符串比较就能定位。
+/// Identity to key: the only key construction point; to change the key composition, change
+/// only this. The key is a readable string, not a hash (so content generations can evict by
+/// token prefix, and key mismatches are diagnosable): see the design notes page.
 const CONTENT_KEY_NAMESPACE: &str = "clip_pitch_v6";
 
 fn content_pitch_key(
@@ -635,17 +537,9 @@ fn content_pitch_key(
     }
 }
 
-/// 一条 clip 的**参考音高曲线**（推给前端画参考线的那一份）。
-///
-/// 【为什么它住在内核】App 与插件都要发同一条曲线，而"按 clip 窗口截取 + 重采样"
-/// 的数学只有一份（`trim_and_resample_midi`）。此前两份实现分别在 App 的引擎与
-/// 插件里，插件那份干脆没有 —— 于是插件里根本没有 `clip_pitch_data` 事件，
-/// 参考线只能靠前端补取，移动一次就永久消失。
-///
-/// `source_window_sec` 是**这份曲线描述的是哪一段源**。前端据此判断"这条曲线还
-/// 属不属于这条 clip 的当前窗口"：移动 clip 不换窗口（曲线仍然有效，只是画在别处），
-/// 而裁剪 / 拉伸换窗口（曲线必须重取）。少了它，前端只能比较 `curveStartSec`，
-/// 而那是**工程位置** —— 一移动就判成失效，正是用户报的"移动后参考线消失"。
+/// The **reference pitch curve** of a clip pushed to the frontend. `source_window_sec` says which
+/// part of the source it describes, so the frontend can tell whether it still matches the clip's
+/// window (moving keeps it, trim/stretch changes it).
 #[derive(Debug, Clone)]
 pub struct ClipPitchCurve {
     pub clip_id: String,
@@ -655,30 +549,14 @@ pub struct ClipPitchCurve {
     pub frame_period_ms: f64,
 }
 
-/// 这个 clip 的 `clip_pitch_data` 是否必须重发。
-///
-/// 【为什么判据是"可见窗口"而不是"源文件"】曲线按
-/// `[start_sec, start_sec + length_sec)` 截取 + resample 后推送；窗口任何一项变了，
-/// 旧曲线就不再对应这个 clip。
-///
-/// 旧实现把这件事拆成三处内联判据，漏了两类：
-/// - **新建**（分割出的右半）：`old` 为 `None` 时一律跳过，而内容缓存命中又不会走
-///   `ClipPitchReady` 回调 —— 它永远拿不到曲线；
-/// - **只改 `length_sec`**（Loop 分割）：四个比较项里没有它 —— 左半保留着分割前那条
-///   **比 clip 更长**的曲线。
-///
-/// 【为什么用位相等而不是容差】这里回答的是"用户有没有动它"，不是"数值是否可视为
-/// 相同"：落库的值是精确的，中间帧的乐观值不经过这条路。
+/// Whether this clip's `clip_pitch_data` must be re-sent: the visible window changed (compared
+/// bitwise); creation and `length_sec`-only changes count too (see the design notes page).
 pub fn clip_pitch_data_needs_emit(old: Option<&Clip>, new: &Clip) -> bool {
     old.is_none_or(|old| clip_pitch_emit_key(old) != clip_pitch_emit_key(new))
 }
 
-/// 决定"这条 clip 的曲线要不要重发"的那一小组事实的指纹。
-///
-/// 【为什么是哈希而不是逐字段比较】比较清单只有一份（就在下面），而消费方需要的
-/// 是"和上一次推送时相比变了吗" —— 它必须把上一次的状态留在手边。留整条 `Clip`
-/// 意味着每条 clip 的波形预览与 MIDI 内容都被复制一份常驻内存（52 条 clip 就是
-/// 几十 MB）；留一个 u64 什么都不占。
+/// Fingerprint (u64) of the facts that decide whether the curve must be re-sent; cheaper than
+/// keeping a `Clip` copy.
 pub fn clip_pitch_emit_key(clip: &Clip) -> u64 {
     let mut hasher = blake3::Hasher::new();
     hasher.update(b"clip_pitch_emit_v1");
@@ -700,7 +578,7 @@ pub fn clip_pitch_emit_key(clip: &Clip) -> u64 {
     hasher.update(clip.source_path.as_deref().unwrap_or("").as_bytes());
     hasher.update(&clip.source_file_mtime.unwrap_or(0).to_le_bytes());
     hasher.update(clip.active_take_id.as_deref().unwrap_or("").as_bytes());
-    // 音高参考音符与 MIDI Take：只有存在时才付序列化的代价（音频 clip 恒为 None）。
+    // Pitch reference notes and MIDI Take (None for audio clips).
     if let Some(notes) = clip.midi_note_data.as_ref() {
         hasher.update(&(notes.len() as u64).to_le_bytes());
         for note in notes {
@@ -711,34 +589,27 @@ pub fn clip_pitch_emit_key(clip: &Clip) -> u64 {
         }
     }
     if let Some(take) = clip.midi_take.as_ref() {
-        // `MidiTakeData` 没有实现 Hash（它带 Vec 与嵌套结构）；用它的稳定 JSON 形态。
-        // 这条分支只在 MIDI Take 上走到，音频 clip 一次序列化都不做。
+        // `MidiTakeData` has no Hash; use its stable JSON form.
         if let Ok(text) = serde_json::to_string(take) {
             hasher.update(text.as_bytes());
         }
     }
-    // 取前 8 字节当指纹：碰撞概率与"用户恰好在同一帧上改了同一个值"同量级。
+    // The first 8 bytes serve as the fingerprint.
     let digest = hasher.finalize();
     u64::from_le_bytes(digest.as_bytes()[..8].try_into().expect("8 bytes"))
 }
 
-/// 计算曲线第 0 帧对应的 timeline 绝对时间（秒）。
-///
-/// 无论 playback_rate 是多少，emit 的都是「已按 clip 窗口截取 / 重采样」的曲线，
-/// 第 0 帧一律对应 clip 在时间线上的起点，因此这里恒为 `start_sec`。
-///
-/// 【与帧网格的关系】这个秒值是**未量化**的浮点起点；前端落笔时必须把它换算成
-/// 工程帧 `round(start_sec·1000/fp)`（与 `pv.orig`、参数块投影同一把尺子），
-/// 否则每条 Clip 会各偏一个亚帧相位（≤2.5 ms），放大后与原始音高线错开数像素。
+/// Absolute timeline time (seconds) of frame 0 of the curve: always `start_sec`, unquantized.
+/// The frontend must convert it to the project frame `round(start_sec*1000/fp)`, or each clip
+/// is off by a sub-frame phase (up to 2.5 ms).
 fn curve_start_sec(clip: &crate::state::Clip) -> f64 {
-    // 统一截取后传送：curve 起点 = clip 在时间线上的起始位置
+    // Trim uniformly, then send: curve start = clip start on the timeline.
     clip.start_sec.max(0.0)
 }
 
-/// 统一的 clip pitch data 推送辅助函数。
-/// 从全量缓存中读取 MIDI 曲线，根据 playback_rate 决定是否做 source range 截取 + resample。
-/// - rate==1：全量传送，curveStartSec = start_sec - source_start_sec，前端 ctx.clip() 裁剪
-/// - rate!=1：source range 截取 → resample 到 clip timeline 长度，curveStartSec = start_sec
+/// Build the clip pitch data to push. rate==1: send in full, curveStartSec = start_sec -
+/// source_start_sec (the frontend clips); rate!=1: trim the source range and resample to the
+/// clip timeline length, curveStartSec = start_sec.
 pub fn build_clip_pitch_curve(
     timeline: &crate::state::TimelineState,
     clip: &Clip,
@@ -756,8 +627,7 @@ pub fn build_clip_pitch_curve(
      */
     let (window_start_sec, window_end_sec) = crate::state::clip_playback_window_sec(clip);
     let window_span_sec = window_end_sec - window_start_sec;
-    // 【trace 档】逐 clip 的窗口读数：一条 clip 一行，52 条 clip 的工程每轮 52 行。
-    // 它回答的是"这条 clip 的窗口对不对"，只在排查单条 clip 时需要。
+    // Trace level: per-clip window readout.
     log::trace!(
         "[pitch:emit] clip_id={} start={:.3}s len={:.3}s window=[{:.3},{:.3}) span={:.3} ok={} pr={:.3} loop={} root={}",
         clip.id,
@@ -772,7 +642,7 @@ pub fn build_clip_pitch_curve(
         root,
     );
 
-    // ── 音高参考路径：普通 MIDI Take 不得覆盖原声 ──
+    // -- Pitch reference path: a plain MIDI Take must not override the original sound --
     if let Some(notes) = clip.pitch_source_notes() {
         let fp = frame_period_ms.max(0.1);
         let clip_len_sec = clip.length_sec.max(0.0);
@@ -781,13 +651,12 @@ pub fn build_clip_pitch_curve(
 
         let pr = clip.playback_rate as f64;
         let pr_valid = if pr.is_finite() && pr > 0.0 { pr } else { 1.0 };
-        // 消费窗口（非 Loop 倒放锚定 se：win=[se−len·r, se]，可为负/超界，
-        // 域外为静音；正放/Loop 保持原字段）。音符可见性与镜像全部以该窗口
-        // 为基准 —— 否则延伸过的倒放 Clip 曲线整体错位。
+        // Consumption window (non-Loop reverse anchors at se: win=[se-len*r, se], may be out of
+        // range, silent outside); note visibility and mirroring are relative to it.
         let src_end = if clip.source_end_sec > 0.0 {
             clip.source_end_sec
         } else {
-            // 估算源范围终点：用最后一个音符的结束时间
+            // Estimate the source range end from the end time of the last note.
             notes
                 .iter()
                 .map(|n| n.end_sec)
@@ -805,10 +674,8 @@ pub fn build_clip_pitch_curve(
         let clip_visible_frames = target_frames;
 
         for note in &notes {
-            // Loop（循环源）：按媒体时长 D 的锚点回绕放置音符（与音频渲染的
-            // floor_mod 映射逐帧一致；纯 MIDI clip 无媒体 → 周期退化为窗口
-            // 跨度）。不能用窗口比较做可见性过滤 —— split 产生的"环绕窗口"
-            // （start > end）会把所有音符误判为越界而全部丢弃。
+            // Loop: wrap notes around the anchor by media duration D (as the audio floor_mod). Do
+            // not filter by the window: a split's wrap-around window (start > end) drops all notes.
             if let Some(placement) =
                 crate::state::place_note_occurrence_in_loop(clip, note.start_sec, note.end_sec, fp)
             {
@@ -832,7 +699,7 @@ pub fn build_clip_pitch_curve(
             if rel_end <= rel_start {
                 continue;
             }
-            // 倒放时镜像音符位置
+            // Mirror the note position when reversed.
             let (eff_start, eff_end) = if clip.reversed {
                 (
                     (src_total_len - rel_end).max(0.0),
@@ -847,7 +714,7 @@ pub fn build_clip_pitch_curve(
             let note_start_frame = ((eff_start / pr_valid * 1000.0) / fp).round() as usize;
             let note_end_frame = ((eff_end / pr_valid * 1000.0) / fp).round() as usize;
             let note_value = note.note;
-            // 非 Loop：单次写入（Loop 已在上方 placement 分支处理）。
+            // Non-Loop: single write (Loop is handled by the placement branch above).
             {
                 let write_end = note_end_frame.min(target_frames);
                 if note_start_frame < write_end {
@@ -861,7 +728,7 @@ pub fn build_clip_pitch_curve(
             }
         }
 
-        // 填补音符之间的空隙
+        // Fill the gaps between notes.
         if clip.midi_fill_gaps && target_frames > 0 {
             let first = midi_curve.iter().position(|&v| v > 0.0);
             let last = midi_curve.iter().rposition(|&v| v > 0.0);
@@ -898,9 +765,9 @@ pub fn build_clip_pitch_curve(
         });
     }
 
-    // ── 音频 clip 路径：从 FCPE 缓存获取音高曲线 ──
+    // -- Audio clip path: take the pitch curve from the FCPE cache --
     let Some(cached_midi) = get_clip_pitch_midi_global(clip, frame_period_ms) else {
-        // 未命中是"分析还没跑完"的正常现象，计数交给调用方的每轮汇总。
+        // A miss is normal ("analysis not finished yet"); the caller's per-round summary counts it.
         log::trace!("[pitch:emit] clip_id={} → cache miss, skipping", clip.id);
         return None;
     };
@@ -911,10 +778,10 @@ pub fn build_clip_pitch_curve(
         cached_midi.len(),
     );
 
-    // 统一截取 + resample（rate==1 时 resample 实际为无损复制）
+    // Trim + resample uniformly (at rate==1 the resample is a lossless copy).
     let pr = clip.playback_rate as f64;
     let pr = if pr.is_finite() && pr > 0.0 { pr } else { 1.0 };
-    // 非 Loop 倒放：传入真实消费窗口 [se−len·r, se]。
+    // Non-Loop reverse: pass the real consumption window [se-len*r, se].
     let (trim_src_start, trim_src_end) = crate::state::clip_pitch_trim_window_sec(clip);
     let mut midi_curve = crate::pitch_clip::trim_and_resample_midi(
         &cached_midi,
@@ -927,10 +794,9 @@ pub fn build_clip_pitch_curve(
         crate::state::clip_source_media_duration_sec(clip),
         clip.reversed && clip.loop_enabled,
     );
-    // 非 Loop 倒放：trim_and_resample_midi 按升序窗口映射（文档契约
-    // "调用方在输出后整体翻转"）。前端按时间线顺序直接绘制本曲线，
-    // 必须在此翻转 —— 否则倒放 Clip 的音高曲线相对音频整体镜像
-    // （与 midi_export / assemble_pitch_orig 的处理保持一致）。
+    // Non-Loop reverse: trim_and_resample_midi maps an ascending window (contract: the caller
+    // flips afterwards). The frontend draws this curve in timeline order, so flip here, as
+    // midi_export / assemble_pitch_orig do, or reversed clips mirror the audio.
     if clip.reversed && !clip.loop_enabled {
         midi_curve.reverse();
     }
@@ -954,10 +820,8 @@ pub fn build_clip_pitch_curve(
     })
 }
 
-/// 让某个**内容令牌**的全部缓存条目作废（发布方宣告"这份内容换代了"时调用）。
-///
-/// inflight 与负记忆一起清 —— 留着它们会让"刚刚变过内容"的那一份既不被重算，
-/// 也被判成"产不出来"。
+/// Invalidate every cache entry of a **content token** (publisher declared a new generation),
+/// including in-flight marks and negative memory.
 pub fn invalidate_content_token(token: &str) {
     let prefix = format!("{CONTENT_KEY_NAMESPACE}|{token}|");
     {
@@ -974,26 +838,20 @@ pub fn invalidate_content_token(token: &str) {
     }
 }
 
-/// 查询 clip 的**逐帧电平**缓存（DYN 的原声基线）。
-///
-/// 只克隆 `level`：调用方（`dyn_analysis`）不需要音高。旧实现把整个条目
-/// （音高 + 电平两份全长曲线）克隆出去，长素材上每次组装都要白白多拷一份
-/// 数 MB 的曲线。也**不**在未命中时同步计算 —— 调用方应提前通过
-/// `schedule_clip_pitch_jobs` 触发异步预计算。
+/// Per-frame **level** cache lookup (DYN baseline); clones only `level`. A miss is not computed;
+/// trigger `schedule_clip_pitch_jobs`.
 pub fn get_clip_level_global(clip: &Clip, frame_period_ms: f64) -> Option<Vec<f32>> {
     let ck = clip_pitch_key(clip, frame_period_ms)?;
     let mut cache = global_cache().lock_or_recover();
-    // 以内容哈希为 key 查找 —— 相同源文件的多个 clip 共享同一缓存条目。
+    // Look up by content hash: clips of the same source file share one cache entry.
     cache
         .get(&ck.key)
         .filter(|cached| !cached.level.is_empty())
         .map(|cached| cached.level.clone())
 }
 
-/// 分析音频的逐帧电平与 MIDI 音高（仅在缓存未命中时同步计算）。
-///
-/// 供音节分析这类**用户显式触发**的一次性任务使用；常规渲染路径仍应通过
-/// `schedule_clip_pitch_jobs` 异步预热，避免把解码塞进 UI 热路径。
+/// Per-frame level and MIDI pitch, computed synchronously on a cache miss. For user-triggered
+/// one-off tasks (syllable analysis); the render path should use `schedule_clip_pitch_jobs`.
 pub fn analyze_clip_for_syllables(
     clip: &Clip,
     frame_period_ms: f64,
@@ -1011,12 +869,7 @@ pub fn analyze_clip_for_syllables(
     Some((analysis.level, analysis.midi))
 }
 
-/// 音节分析专用的逐帧电平/音高提取。
-///
-/// 与 [`analyze_clip_for_syllables`] 的区别只有一条：**不把结果写入全局
-/// 渲染缓存**。音频分析始终在慢车道 worker 上跑，而全局缓存是渲染线程也在
-/// 读写的共享资源；让一次显式分析把整份长素材塞进渲染缓存，既会挤掉真正
-/// 需要的条目，也会让“分析失败”留下半份看似可用的缓存。
+/// Like [`analyze_clip_for_syllables`] but does **not** write the global render cache.
 pub fn analyze_clip_for_syllables_isolated(
     clip: &Clip,
     frame_period_ms: f64,
@@ -1029,10 +882,7 @@ pub fn analyze_clip_for_syllables_isolated(
     Some((analysis.level, analysis.midi))
 }
 
-/// 查询 clip 的音高（MIDI）缓存。缓存命中但音高缺失（FCPE 不可用时仍会缓存电平）
-/// 时返回 `None`。
-///
-/// 只克隆 `midi`，理由同 [`get_clip_level_global`]。
+/// Pitch (MIDI) cache lookup; `None` on a hit without pitch. Clones only `midi`.
 pub fn get_clip_pitch_midi_global(clip: &Clip, frame_period_ms: f64) -> Option<Vec<f32>> {
     let ck = clip_pitch_key(clip, frame_period_ms)?;
     let mut cache = global_cache().lock_or_recover();
@@ -1042,55 +892,40 @@ pub fn get_clip_pitch_midi_global(clip: &Clip, frame_period_ms: f64) -> Option<V
         .map(|cached| cached.midi.clone())
 }
 
-/// 这条 clip 当前的内容缓存键。
-///
-/// 【为什么要有这个读法】两个地方需要它，而且都必须与缓存**同一把尺子**：
-/// 分析完成的写入点（`store_clip_pitch_cache`）与现场诊断（"两个视图算出的键到底
-/// 差在哪"）。让它们各自重算一遍，就等于把键的组成写成三份。
-/// 这个键现在在缓存里吗？（诊断读数用：`[pitch:f0-key]` 的 `cached=`）
+/// Whether this key is in the cache now (diagnostic readout: `cached=` of `[pitch:f0-key]`).
 pub fn clip_pitch_cache_contains(key: &str) -> bool {
     global_cache()
         .lock_or_recover()
         .contains_key(&key.to_owned())
 }
 
+/// The clip's current content cache key.
 pub fn clip_pitch_cache_key(clip: &Clip, frame_period_ms: f64) -> Option<String> {
     clip_pitch_key(clip, frame_period_ms).map(|key| key.key)
 }
 
-/// 将计算结果写入全局缓存（供异步 worker 调用）。
-/// 以内容哈希（`cached.key`）为 key，相同源文件的多个 clip 共享同一条目。
+/// Write a computed result into the global cache (clips of one source share an entry).
 pub fn store_clip_pitch_cache(cached: CachedClipPitch) {
     let content_key = cached.key.clone();
     let weight = cached_pitch_bytes(&cached);
     let mut cache = global_cache().lock_or_recover();
-    // 逐出由 `ByteBudgetCache` 按真 LRU + 字节预算处理（见缓存定义的注释）。
+    // Eviction is handled by `ByteBudgetCache` (true LRU + byte budget, see the cache definition).
     cache.insert(content_key.clone(), cached, weight);
     drop(cache);
-    // 【为什么要撤销负记忆】同一份内容这次产出了数据（例如上一次是临时读不到文件），
-    // 那么"它产不出原线"这条结论已经不成立 —— 留着会让渲染门禁继续放行降级渲染，
-    // 用户就听不到本来已经能算出来的处理结果。
+    // Revoke negative memory: this content produced data now.
     global_unproducible().lock_or_recover().remove(&content_key);
 }
 
-/// 遍历 timeline 中所有可见 clip，对缓存未命中的 clip 异步提交分析任务
-/// （音高 + 逐帧电平，同一次解码产出）。
-/// 任务完成后通过 `engine_tx` 发送 `EngineCommand::ClipPitchReady`，触发 snapshot rebuild。
-///
-/// 利用 `GLOBAL_CLIP_PITCH_INFLIGHT` 去重，同一 clip 不会重复提交。
-///
-/// 入选条件（任一满足）：
-/// - 所在根轨道开启了 Compose（音高曲线需要它）；
-/// - 所在根轨道**正在使用动态（DYN）**，即 dyn 曲线上存在真实目标值 ——
-///   动态是混音级参数，未开 Compose 也要生效，因此它的原声基线必须照常分析。
-///
-/// `stretch_cache`：若 clip 已有拉伸后 PCM，优先使用它作为音高检测输入。
+/// Submit analysis for cache-missing clips (pitch + level from one decode); completion sends
+/// `EngineCommand::ClipPitchReady`. Deduplicated via `GLOBAL_CLIP_PITCH_INFLIGHT`; selection:
+/// [`clip_is_analysis_candidate`].
 pub fn schedule_clip_pitch_jobs(
     tl: &TimelineState,
     engine_tx: &mpsc::Sender<crate::engine_command::EngineCommand>,
     _out_rate: u32,
 ) {
-    // 独立app保持原游离worker行为；插件使用下方可取消且可join的同一实现。
+    // The standalone app keeps the detached-worker behavior; the plugin uses the same
+    // cancellable, joinable implementation below.
     drop(schedule_clip_pitch_jobs_scoped(
         tl,
         engine_tx,
@@ -1098,30 +933,27 @@ pub fn schedule_clip_pitch_jobs(
     ));
 }
 
-/// 宿主拥有分析worker寿命；会话取消不推进进程全局generation，不取消另一FX。
+/// Host-owned worker lifetime: session cancellation does not advance the global generation.
 pub fn schedule_clip_pitch_jobs_scoped(
     tl: &TimelineState,
     engine_tx: &mpsc::Sender<crate::engine_command::EngineCommand>,
     cancelled: Arc<std::sync::atomic::AtomicBool>,
 ) -> Vec<std::thread::JoinHandle<()>> {
-    // 【为什么是 trace】这是"每 clip 一行"的逐实体打点：一次启动 52 条 clip 就 52 行，
-    // 而它携带的信息（"这一轮扫了几条"）在下面的汇总里已经有一条。逐条细节只留到
-    // trace 档 —— 排查单条 clip 时才需要，稳态下它只是把轮转额度吃掉。
+    // Trace level: per-clip detail; the summary below carries the round totals.
     log::trace!(
         "[pitch_clip] schedule_clip_pitch_jobs called, clips={}",
         tl.clips.len()
     );
 
-    // 注意：这里**不再**因 FCPE 不可用而整体早退 —— 分析同时产出 DYN 所需的
-    // 原声电平，而电平不依赖声码器（见 `analyze_clip_pitch_and_level`）。
+    // No early return when FCPE is unavailable: the DYN level does not depend on the vocoder.
     let fcpe_available = crate::fcpe_onnx::is_available();
 
     use crate::pitch_analysis::PitchOrigAnalysisProgressEvent;
 
-    // 收集需要计算的 clip 快照（避免持锁期间做耗时操作）
+    // Collect snapshots of the clips to compute (no slow work under the lock).
     let frame_period_ms = 5.0f64;
 
-    // ── 阶段1：收集所有需要分析的 clip ──────────────────────────────────────
+    // -- Phase 1: collect all clips to analyze --
     struct PendingJob {
         clip: Clip,
         ck: ClipPitchKey,
@@ -1130,14 +962,14 @@ pub fn schedule_clip_pitch_jobs_scoped(
     }
 
     let mut pending_jobs: Vec<PendingJob> = Vec::new();
-    // 这一轮的去向计数（见结尾的汇总）：把"每条 clip 一行"压成"每轮一行"。
+    // Per-round outcome counters (see the summary at the end).
     let mut no_source = 0usize;
     let mut not_candidate = 0usize;
     let mut cached = 0usize;
     let mut inflight = 0usize;
 
     for clip in &tl.clips {
-        // 跳过无效 clip
+        // Skip invalid clips.
         let source_path = match clip.source_path.as_deref() {
             Some(p) if !p.is_empty() => p,
             _ => {
@@ -1147,7 +979,7 @@ pub fn schedule_clip_pitch_jobs_scoped(
             }
         };
 
-        // 入选条件：见 [`clip_is_analysis_candidate`]（门禁侧用的是同一个函数）。
+        // Selection: [`clip_is_analysis_candidate`] (the gate side uses the same function).
         {
             if !clip_is_analysis_candidate(tl, clip, fcpe_available) {
                 log::trace!(
@@ -1159,16 +991,14 @@ pub fn schedule_clip_pitch_jobs_scoped(
             }
         }
 
-        // 尝试构建 key
+        // Try to build the key.
         let ck = match clip_pitch_key(clip, frame_period_ms) {
             Some(k) => k,
             None => continue,
         };
 
-        // 【为什么文件检查要排在键之后】门禁（`clip_pitch_analysis_can_be_produced`）
-        // 要靠**这个键**知道"这一份内容已经被证明产不出东西"，从而不再为它挡住渲染。
-        // 检查排在键之前时键还没算出来，就没有地方记这条结论 —— 于是源文件缺失会让
-        // 渲染门禁永远为真：渲染一次都不跑，状态栏永久停在"正在自动应用"（用户报障）。
+        // The file check must come after the key: the gate learns "proven unproducible" through
+        // the key (see the design notes page).
         if !file_exists_cached(Path::new(source_path)) {
             log::trace!(
                 "[pitch_clip] clip '{}' skipped: file not found: {}",
@@ -1179,7 +1009,7 @@ pub fn schedule_clip_pitch_jobs_scoped(
             continue;
         }
 
-        // 缓存命中则跳过（以内容哈希为 key，相同源文件的 clip 共享缓存）
+        // Skip on a cache hit (keyed by content hash; clips of one source share the cache).
         {
             let cache = global_cache().lock_or_recover();
             if cache.contains_key(&ck.key) {
@@ -1198,7 +1028,7 @@ pub fn schedule_clip_pitch_jobs_scoped(
             );
         }
 
-        // inflight 去重：以内容哈希为 key，相同源文件只允许一个分析任务
+        // inflight dedup: keyed by content hash, one analysis task per source file.
         let inflight_key = ck.key.clone();
         let should_spawn = {
             let mut set = global_inflight().lock_or_recover();
@@ -1219,8 +1049,8 @@ pub fn schedule_clip_pitch_jobs_scoped(
             continue;
         }
 
-        // 改动后：始终分析原始源 PCM，不再需要 stretch_cache。
-        // trim/rate 变化时在推送/组装阶段按需截取+resample。
+        // Always analyze the original source PCM (no stretch_cache needed); trim/rate changes
+        // are applied on demand at push/assembly time.
 
         let root_track_id = tl.resolve_root_track_id(&clip.track_id).unwrap_or_default();
         pending_jobs.push(PendingJob {
@@ -1231,9 +1061,7 @@ pub fn schedule_clip_pitch_jobs_scoped(
         });
     }
 
-    // 【每轮一行】旧实现是"每条 clip 一行 HIT/MISS/inflight"：52 条 clip 的工程一次启动
-    // 就是 104+ 行，而它们回答的其实是同一个问题 —— 这一轮有几个要算。汇总把这个问题
-    // 直接答了；逐条细节留在 trace 档。
+    // One summary line per round instead of per-clip lines.
     crate::pass_summary!(
         "pitch_clip",
         clips = tl.clips.len(),
@@ -1247,15 +1075,12 @@ pub fn schedule_clip_pitch_jobs_scoped(
         return Vec::new();
     }
 
-    // ── 阶段2：重置全局进度状态，批量提交分析任务 ────────────────────────────
+    // -- Phase 2: reset the global progress state and submit analysis tasks in batch --
     let total = pending_jobs.len() as u32;
     global_batch_state().reset(total);
 
-    // 发送分析开始事件。
-    //
-    // 【为什么不再有 `if let Some(app)`】事件出口已改为内核的进程级出口
-    // （`crate::events::events()`）；"宿主是否在线"由出口自己处理，
-    // 调用点不必再拿着 `tauri::AppHandle` 做判空 —— 那正是本模块离不开 Tauri 的原因。
+    // Send the analysis-start event through the kernel's process-level sink
+    // (`crate::events::events()`), which handles "is a host online" itself.
     let root_track_id = pending_jobs
         .first()
         .map(|j| j.root_track_id.clone())
@@ -1271,7 +1096,7 @@ pub fn schedule_clip_pitch_jobs_scoped(
             key: String::new(),
         },
     );
-    // 发送初始进度（0%，显示第一个 clip 名称）
+    // Send the initial progress (0%, showing the first clip name).
     let first_clip_name = pending_jobs.first().map(|j| j.clip.name.clone());
     debug_eprintln!(
         "[pitch_clip] emitting initial progress 0/{}, first_clip={:?}",
@@ -1289,19 +1114,12 @@ pub fn schedule_clip_pitch_jobs_scoped(
         },
     );
 
-    // 所有 job 共享同一份 timeline 快照。逐 job `tl.clone()` 会为每个待分析 clip
-    // 复制一次 `params_by_root_track` 的全部曲线（长工程下每条曲线可达 MB 级），
-    // 而这些副本会被闭包持有到线程结束 —— 10 个待分析 clip 就是十几份纯曲线副本。
-    // 分析只读 timeline，因此共享一份即可。
+    // All jobs share one timeline snapshot (per-job clones would copy every curve).
     let tl_shared = Arc::new(tl.clone());
     let generation = current_pitch_generation();
 
-    // 【并发上界】此前逐 job `std::thread::spawn`：大工程（数百 clip 待分析）会
-    // 一口气开出数百条线程，而所有分析最终都要在同一把共享 FCPE 会话互斥锁上
-    // 串行化（fcpe_onnx::SHARED_SESSION），扇出既不增加并行度，还会同时发起
-    // 数百份"两次全文件扫描"的磁盘 / CPU 风暴。改为固定大小的 worker 池从共享
-    // 队列取 job：有效并发由会话锁天然钳住，池大小只决定同时持有分析工作集的
-    // 上限（内存峰值的边界）。
+    // A fixed-size worker pool takes jobs from a shared queue; analysis serializes on
+    // fcpe_onnx::SHARED_SESSION anyway, so the pool size only bounds the memory peak.
     let worker_count = std::thread::available_parallelism()
         .map(|n| n.get())
         .unwrap_or(2)
@@ -1315,10 +1133,9 @@ pub fn schedule_clip_pitch_jobs_scoped(
 
         let cancelled = cancelled.clone();
         workers.push(std::thread::spawn(move || loop {
-            // 锁毒化沿用全库约定（into_inner 继续）：队列状态由 pop_front 的
-            // 原子性保证，毒化不影响其中剩余 job 的有效性。
+            // Lock poisoning: continue with into_inner (pop_front is atomic).
             let job = queue.lock_or_recover().pop_front();
-            let Some(job) = job else { break }; // 队列空：本 worker 退出
+            let Some(job) = job else { break }; // queue empty: this worker exits
             run_pitch_analysis_job(
                 &job,
                 &tx,
@@ -1331,10 +1148,8 @@ pub fn schedule_clip_pitch_jobs_scoped(
         }));
     }
 
-    /// 单个分析 job 的完整生命周期：跑分析 → 推进度 → 释放 inflight → 写缓存 → 通知引擎。
-    ///
-    /// 【进度事件不再需要 `AppHandle`】事件走内核的进程级出口，见本文件
-    /// `schedule_clip_pitch_jobs` 里的说明。
+    /// Full lifecycle of one analysis job: analyze, push progress, release inflight, write the
+    /// cache, notify the engine. Events go through the kernel's process-level sink.
     fn run_pitch_analysis_job(
         job: &PendingJob,
         tx: &mpsc::Sender<crate::engine_command::EngineCommand>,
@@ -1346,19 +1161,14 @@ pub fn schedule_clip_pitch_jobs_scoped(
     ) {
         use crate::pitch_analysis::PitchOrigAnalysisProgressEvent;
 
-        // 通知进度：开始分析此 clip。
-        //
-        // 【为什么是 trace 而不是 warn】这是**逐 clip 的进度**，不是"需要人看一眼"的
-        // 事件。用 WARN 记进度等于把 WARN 渠道变成"全部输出" —— 现场日志里这类行
-        // 一条都没被人看过，却把真正的告警挤出了 8 MiB 的轮转。
+        // Progress: starting this clip (trace level; per-clip progress is not a warning).
         log::trace!(
             "[pitch_clip] thread: starting analysis for clip '{}'",
             job.clip.name
         );
         global_batch_state().set_current(Some(job.clip.name.clone()));
 
-        // 块间取消：工程一旦切换就尽早退出，否则旧素材还要占着分析期的工作集
-        // 一直跑到结束（那正是内存峰值的来源）。
+        // Cancel between chunks: exit early on a project switch to free the working set.
         let cancelled = || {
             scope_cancelled.load(AtomicOrdering::Acquire)
                 || current_pitch_generation() != generation
@@ -1370,8 +1180,8 @@ pub fn schedule_clip_pitch_jobs_scoped(
         let analysis =
             analyze_clip_pitch_and_level_cancellable(&job.clip, frame_period_ms, &cancelled);
 
-        // 取消检查：分析期间工程可能已切换（或缓存已被清空）。此时结果属于
-        // 旧工程 —— 既不该写进新工程的全局缓存，也不该再推进旧批次的进度。
+        // The project may have switched during analysis: the result belongs to the old project,
+        // so do not write the cache or advance the old batch's progress.
         if cancelled() {
             log::debug!(
                 "[pitch_clip] thread: discarding result for clip '{}' (generation changed)",
@@ -1381,26 +1191,21 @@ pub fn schedule_clip_pitch_jobs_scoped(
             return;
         }
 
-        // 只要拿到电平（或音高）就值得写缓存：DYN 的原声基线独立于声码器。
+        // Level (or pitch) alone is worth caching.
         let has_data = analysis
             .as_ref()
             .map(|a| !a.midi.is_empty() || !a.level.is_empty())
             .unwrap_or(false);
 
-        // 完成一个 clip，更新进度
+        // One clip done: update progress.
         let completed = global_batch_state().complete_one();
         global_batch_state().set_current(None);
-        // 【为什么把 F0 与电平分开报】`has_data` 只要电平非空就为真（DYN 基线需要它），
-        // 于是"FCPE 不可用 ⇒ midi 为空"伪装成一次成功的分析：现场日志里只有
-        // `has_data=true`，57 ms 就"分析完成"，而 `pitch_orig` 其实永远组装不出来、
-        // 渲染门禁 pending 到 60 s 超时。分开两个数，这类降级一眼可见。
+        // Report F0 and level separately: `has_data` alone hides "FCPE unavailable, midi empty".
         let (midi_frames, level_frames) = analysis
             .as_ref()
             .map(|a| (a.midi.len(), a.level.len()))
             .unwrap_or((0, 0));
-        // 【不变量：两条曲线同网格】`analyze_clip_pitch_and_level_cancellable` 已经在
-        // 返回前对齐过（见那里的说明）；这里再断言一次，是因为**缓存写入是不可回滚的** ——
-        // 一条错位的曲线进了全局缓存，之后每一次组装都会把它当成真值。
+        // Invariant: both curves share one grid (a cache write cannot be rolled back).
         debug_assert!(
             analysis
                 .as_ref()
@@ -1418,7 +1223,7 @@ pub fn schedule_clip_pitch_jobs_scoped(
             total
         );
 
-        // 发送进度事件（走内核的进程级事件出口，理由同上）。
+        // Send the progress event (kernel process-level event sink, as above).
         let progress = if total == 0 {
             1.0
         } else {
@@ -1435,14 +1240,8 @@ pub fn schedule_clip_pitch_jobs_scoped(
             },
         );
 
-        // 【为什么 inflight 要等到**写入之后**才释放】它此前在这里就被清掉了，而缓存
-        // 写入在十几行之后。那个窗口里 `maybe_schedule_pitch_orig` 会看到"没有 inflight、
-        // 也没有缓存"，于是又起一份全量分析 —— 而 `schedule_analysis` 在每一条命令
-        // （含纯读轮询）之后都会被调用。用户看到的是"分析永远做不完"。
-        //
-        // 写缓存前再确认一次代次：进度事件与缓存写入之间仍可能发生工程切换，
-        // 而写入是不可回滚的 —— 一旦写进全局缓存，条目在新工程里既不可达
-        // 也无人清理。
+        // Release inflight only after the cache write (else another full analysis starts), and
+        // re-check the generation before writing.
         if cancelled() {
             release_inflight(&job.inflight_key);
             log::debug!(
@@ -1459,10 +1258,10 @@ pub fn schedule_clip_pitch_jobs_scoped(
                 level: analysis.level,
             };
             store_clip_pitch_cache(cached);
-            // 【缓存落地之后才允许别人再调度】见上面的说明。
+            // Others may only reschedule after the cache write (see above).
             release_inflight(&job.inflight_key);
-            // 通知引擎缓存已就绪，触发 snapshot rebuild。
-            // 以内容哈希查找所有共享该源文件的 clip，逐一发送通知。
+            // Tell the engine the cache is ready (snapshot rebuild): notify every clip that
+            // shares this source file, found by content hash.
             let sharing_clip_ids: Vec<String> = tl_shared
                 .clips
                 .iter()
@@ -1481,19 +1280,12 @@ pub fn schedule_clip_pitch_jobs_scoped(
                     tx.send(crate::engine_command::EngineCommand::ClipPitchReady { clip_id: cid });
             }
         } else {
-            // 【为什么"没有数据"要记进负记忆】分析确实跑过了、也确实什么都没产出
-            // （解码失败 / 全静音到没有任何帧级结果）。此时缓存里没有条目、也没有
-            // 任何通知，于是下一次调度会**再**排一个一模一样的任务 —— 而渲染门禁在
-            // 这中间一直是"在等"，于是渲染一次都不跑，用户看到的是一句永不收敛的
-            // "正在自动应用"（用户报障）。记下这条结论之后，门禁不再为它等待：
-            // 降级输出（内核在缺少原线时的既定回退）远好过一次白等。
+            // Record "no data" in negative memory so the render gate stops waiting (see the
+            // design notes page).
             mark_unproducible(&job.ck.key);
-            // 这一支没有缓存可写，但 inflight 仍然必须释放 —— 否则"不可产出"的结论
-            // 永远不会被再试一次（负记忆本身是有寿命的）。
+            // Inflight must still be released, or "unproducible" is never retried.
             release_inflight(&job.inflight_key);
-            // 【这一条留 WARN，但必须限流】它是真的"要人看一眼"（渲染门禁因此不再等
-            // 这条线）。而它逐 clip 发生：一张坏素材可以一次产出几十条 —— 于是把
-            // 它压成"每 10 秒一条 + 抑制计数"，系统性缺陷仍然一眼可见。
+            // WARN, rate-limited (one per 10 s plus a suppression count): it happens per clip.
             crate::log_limiter::emit_limited_key(
                 log::Level::Warn,
                 "pitch_clip.unproducible",
@@ -1505,7 +1297,7 @@ pub fn schedule_clip_pitch_jobs_scoped(
             );
         }
 
-        // 所有 clip 完成后，重置全局进度状态
+        // After all clips finish, reset the global progress state.
         if completed >= total {
             log::debug!(
                 "[pitch_clip] thread: all {} clips done, resetting batch state",
@@ -1517,14 +1309,9 @@ pub fn schedule_clip_pitch_jobs_scoped(
     workers
 }
 
-/// 分析单个 clip 的源音频，产出**音高曲线 + 逐帧电平**。
-///
-/// 一次解码同时服务两个用途（零额外 I/O）：FCPE 推理得到 MIDI 音高，同一份
-/// mono PCM 上再做逐帧峰值得到电平。音高需要 FCPE（不可用时 `midi` 为空），
-/// 电平不需要 —— DYN 参数的原声基线在任何环境下都要能算出来。
-///
-/// 默认走**分块流式**路径（见 `crate::streaming_pitch`），工作集只与块长有关；
-/// 设 `HIFISHIFTER_PITCH_CHUNK_SEC=0` 可回落到一次性整份分析。
+/// Analyze one clip's source audio into a **pitch curve + per-frame level** from one decode.
+/// Defaults to the chunked streaming path (`crate::streaming_pitch`);
+/// `HIFISHIFTER_PITCH_CHUNK_SEC=0` falls back to one-shot whole-file analysis.
 pub fn analyze_clip_pitch_and_level(
     clip: &Clip,
     frame_period_ms: f64,
@@ -1532,11 +1319,7 @@ pub fn analyze_clip_pitch_and_level(
     analyze_clip_pitch_and_level_cancellable(clip, frame_period_ms, &|| false)
 }
 
-/// 同 [`analyze_clip_pitch_and_level`]，但允许调用方在分块之间请求放弃。
-///
-/// 【为什么需要】超长素材的分析可持续数分钟。没有块间取消，用户切换工程后就只能
-/// 等旧素材整份跑完才开始释放 —— 而分析期的工作集正是内存峰值所在。取消命中时
-/// 返回 `None`，调用方按"无结果"处理即可（结果本来也属于已被放弃的工程）。
+/// Like [`analyze_clip_pitch_and_level`], but cancellable between chunks; `None` when cancelled.
 pub fn analyze_clip_pitch_and_level_cancellable(
     clip: &Clip,
     frame_period_ms: f64,
@@ -1569,8 +1352,7 @@ pub fn analyze_clip_pitch_and_level_cancellable(
                 (streamed.f0_hz, streamed.level, streamed.cancelled)
             }
             Err(e) => {
-                // 【真失败，但要限流】逐 clip 一次：一张坏素材能让整批都失败，
-                // 逐条 ERROR 会把真正独有的那条冲掉。
+                // A real failure, rate-limited so one bad source does not drown other errors.
                 crate::log_limiter::emit_limited_key(
                     log::Level::Error,
                     "pitch_clip.stream-analysis-failed",
@@ -1600,8 +1382,8 @@ pub fn analyze_clip_pitch_and_level_cancellable(
         return None;
     }
 
-    // ── 音高 → MIDI ─────────────────────────────────────────────────────
-    // FCPE 不可用时只让 midi 为空：电平是有独立价值的产出（DYN 不需要声码器）。
+    // -- Pitch to MIDI --
+    // When FCPE is unavailable only midi is empty: level is a valuable product on its own.
     let mut midi: Vec<f32> = Vec::new();
     if f0_hz.len() >= 2 {
         midi = Vec::with_capacity(f0_hz.len());
@@ -1619,17 +1401,8 @@ pub fn analyze_clip_pitch_and_level_cancellable(
         );
     }
 
-    // ── 帧网格：`midi` 与 `level` 必须逐帧对齐（唯一一处收口）──
-    //
-    // 【为什么必须在返回前对齐】两者由**两条不同的路径**产出：电平走
-    // `compute_frame_levels`（帧数 = ceil(样本数 / 实数 hop)），音高走 FCPE
-    // （帧数是模型自己的约定，实测比电平**少一帧**）。而下游（`trim_and_resample_*`
-    // / `assemble_pitch_orig_from_cache` / 导出）一律假定它们同网格 —— 差一帧的表现是
-    // 同一片段上两条曲线整体错位一格，且没有任何报错。
-    //
-    // 【为什么以电平为准】电平的帧数是由**真实样本数**定义的（见 `compute_frame_levels`
-    // 的说明），音高的帧数是模型实现的细节。所以短的补静音（0 = 无声，与"这一帧没有
-    // F0"同义）、长的截断 —— 绝不反过来给电平补值。
+    // -- Frame grid: `midi` and `level` must be frame-aligned (the single enforcement point) --
+    // The level wins: pad a short midi with 0, truncate a long one, never pad the level.
     if let Some((before, after)) = align_to_level_grid(&mut midi, level.len()) {
         log::debug!(
             "[pitch_clip] aligned the f0 grid to the level grid for clip '{}': f0={before} \
@@ -1638,10 +1411,7 @@ pub fn analyze_clip_pitch_and_level_cancellable(
         );
     }
 
-    // ── 全量曲线直接返回 ──────────────────────────────────────────────
-    // 缓存中始终存全量源音频的曲线。
-    // trim 截取 + rate resample 在推送（handle_clip_pitch_ready）
-    // 和组装（assemble_pitch_orig_from_cache）阶段按需执行。
+    // The cache stores the full-source curve; trim + rate resample happen on demand.
 
     // Small gap fill.
     let gap_ms = std::env::var("HIFISHIFTER_FCPE_F0_GAP_MS")
@@ -1669,15 +1439,9 @@ pub fn analyze_clip_pitch_and_level_cancellable(
     Some(ClipPitchAnalysis { midi, level })
 }
 
-/// 一次性整份分析：解码整个源文件，整份降混 / 去直流 / 推理。
-///
-/// 【为什么保留】它有两个用途：
-/// 1. `HIFISHIFTER_PITCH_CHUNK_SEC=0` 时的逃生阀 —— 分块会给块边界带来亚帧级的
-///    近似，怀疑分块有问题时可以一键回到"完全原样"的行为；
-/// 2. 作为分块结果的**对照基准**，回归测试逐帧比对两者（见本文件测试模块）。
-///
-/// 代价是内存与素材长度线性相关：1 小时 44.1 kHz 立体声素材峰值约 1.9 GB，因此
-/// 默认不启用。新增分析逻辑请改分块路径，不要在这里加东西。
+/// One-shot whole-file analysis: the `HIFISHIFTER_PITCH_CHUNK_SEC=0` escape valve and the
+/// reference for chunked results. Memory grows linearly with material length (about 1.9 GB for
+/// 1 hour of stereo), so it is off by default; add analysis logic to the chunked path instead.
 fn analyze_whole_source(
     source_path: &Path,
     analysis_rate: u32,
@@ -1690,10 +1454,7 @@ fn analyze_whole_source(
     if pcm.len() / in_channels_usize < 2 {
         return None;
     }
-    // 分析采样率恒为 44.1 kHz，而绝大多数素材本身就是 44.1 kHz。
-    // `linear_resample_interleaved` 在采样率相同时直接 `input.to_vec()`，也就是
-    // 把整份解码结果再拷一遍（1 小时立体声 ≈ 1.27 GB）。直接移动即可 —— 源缓冲
-    // 此后不再使用。`audio_engine/io.rs` 的解码路径已为长音频做过同样处理。
+    // At equal rates `linear_resample_interleaved` would copy the whole decode; move it instead.
     let analysis_pcm = if in_rate == analysis_rate {
         pcm
     } else {
@@ -1703,8 +1464,7 @@ fn analyze_whole_source(
             in_rate,
             analysis_rate,
         );
-        // 重采样完成后解码缓冲不再需要。显式释放，否则它会随函数作用域一直存活到
-        // 分析结束 —— 长素材上那正是整份立体声 PCM。
+        // Release the decode buffer explicitly (it is the whole stereo PCM on long material).
         drop(pcm);
         resampled
     };
@@ -1715,12 +1475,7 @@ fn analyze_whole_source(
         return None;
     }
 
-    // ── 转 mono（f32）─────────────────────────────────────────────────────
-    //
-    // 【为什么用 f32 而不是 f64】FCPE 的输入本来就是 f32，它内部的第一件事就是
-    // 把整段 f64 转成 f32；电平分析只取 20 ms 窗内的峰值。用 f64 表示等于把整段
-    // 素材的驻留翻倍、再在推理入口转回来 —— 1 小时素材上是白白多出的两个
-    // 635 MB 缓冲。累加（均值 / 峰值）仍以 f64 标量进行，精度不受影响。
+    // -- Downmix to mono (f32, not f64: FCPE takes f32; accumulation still uses f64 scalars) --
     let mut mono: Vec<f32> = Vec::with_capacity(analysis_frames);
     for f in 0..analysis_frames {
         let base = f * analysis_channels;
@@ -1730,7 +1485,7 @@ fn analyze_whole_source(
         }
         mono.push(sum / analysis_channels as f32);
     }
-    // 交错 PCM 到此不再需要。
+    // Interleaved PCM is no longer needed.
     drop(analysis_pcm);
 
     // remove DC + clamp like other WORLD callers
@@ -1753,13 +1508,9 @@ fn analyze_whole_source(
         1.0
     };
 
-    // ── 逐帧电平（DYN 的原声基线）───────────────────────────────────────
-    // 用**去直流但未归一化**的信号：归一化（scale）是为 FCPE 准备的动态范围
-    // 拉伸，若把它算进电平，响度就会随"这一片段有多响"被反复改写，
-    // DYN 的目标电平也就失去了绝对意义。
-    //
-    // 先算电平、再把 `mono` **原地**归一化。反过来的话就要为归一化前的形态
-    // 再留一份整段副本。
+    // -- Per-frame level (DYN baseline) --
+    // Use the DC-removed but **unnormalized** signal (normalization would destroy the absolute
+    // meaning of DYN); compute the level first, then normalize `mono` in place.
     let level: Vec<f32> = {
         let dc_removed: Vec<f32> = mono.iter().map(|&v| (v as f64 - mean) as f32).collect();
         compute_frame_levels(&dc_removed, analysis_rate, frame_period_ms)
@@ -1791,8 +1542,7 @@ fn analyze_whole_source(
     Some((f0_hz, level))
 }
 
-/// 兼容包装：只要音高曲线。FCPE 不可用或推理失败时返回 None
-/// （与旧行为一致 —— 调用方据此判定"音高不可用"）。
+/// Compatibility wrapper: pitch curve only; None when FCPE is unavailable or inference fails.
 pub fn compute_clip_pitch_midi(clip: &Clip, frame_period_ms: f64) -> Option<Vec<f32>> {
     let analysis = analyze_clip_pitch_and_level(clip, frame_period_ms)?;
     if analysis.midi.is_empty() {
@@ -1801,16 +1551,9 @@ pub fn compute_clip_pitch_midi(clip: &Clip, frame_period_ms: f64) -> Option<Vec<
     Some(analysis.midi)
 }
 
-/// 该根轨道组是否需要**原声电平（DYN 基线）**分析。
-///
-/// 判定条件（任一）：
-/// - `dyn` 曲线上已有真实目标值（用户画过线）；
-/// - 参数面板正在编辑动态（前端显式登记，见 `dyn_panel_open_roots`）——
-///   用户刚切到动态面板、尚未落笔时也必须先把基线算出来，否则面板里的
-///   虚线（原声电平）与按 dB 缩放的波形都是空的。
-///
-/// 该函数**刻意不检查 `compose_enabled`**：动态是混音级参数，与"合成"无关，
-/// 未开启合成的原始音频轨道同样支持。
+/// Whether the root track group needs **DYN baseline** analysis: the `dyn` curve has real
+/// targets, or the dynamics panel is open (see `dyn_panel_open_roots`). Deliberately ignores
+/// `compose_enabled` (mix-level parameter).
 pub fn dyn_needs_level_analysis(tl: &TimelineState, root_track_id: &str) -> bool {
     if let Some(entry) = tl.params_by_root_track.get(root_track_id) {
         let drawn = entry
@@ -1822,8 +1565,7 @@ pub fn dyn_needs_level_analysis(tl: &TimelineState, root_track_id: &str) -> bool
             return true;
         }
     }
-    // 面板打开集合用"读取即释放"的方式查询：绝不能在持锁时再调用任何会
-    // 加同一把锁的代码（std::sync::Mutex 不可重入）。
+    // Read-and-release: never re-take the same lock while holding it (not reentrant).
     let panel_open = match dyn_panel_open_roots().lock() {
         Ok(roots) => roots.contains(root_track_id),
         Err(e) => e.into_inner().contains(root_track_id),
@@ -1834,41 +1576,15 @@ pub fn dyn_needs_level_analysis(tl: &TimelineState, root_track_id: &str) -> bool
     false
 }
 
-/// 前端正在编辑「动态」面板的根轨道集合（面板打开期间登记）。
-///
-/// 作用：让"打开了动态面板但还没画任何线"的状态也能触发原声电平分析，
-/// 这是虚线基线与 dB 波形能立刻显示出来的前提。面板离开时注销，
-/// 避免为一个没人看的参数持续付出分析开销。
+/// Root tracks whose "dynamics" panel the frontend has open (registered while open).
 pub fn dyn_panel_open_roots() -> &'static std::sync::Mutex<std::collections::HashSet<String>> {
     static ROOTS: OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> = OnceLock::new();
     ROOTS.get_or_init(|| std::sync::Mutex::new(std::collections::HashSet::new()))
 }
 
-/// 本 clip 是否**入选分析**（调度侧与门禁侧共用的唯一判据）。
-///
-/// # 为什么两边必须是同一个函数
-///
-/// 渲染门禁问的是"要不要等这根的原线"（`root_pitch_assembly_pending`），而分析调度问的是
-/// "要不要为这个 clip 跑分析"。两者一旦相反就是**死锁**：门禁在等一个永远不会被调度的
-/// 任务，渲染永久 pending —— 用户看到的是"画完参数线不生效"，外加状态栏一个永不收敛的
-/// 错误。这条不变量在 `pitch_analysis::analysis::assembly_gate_open` 的注释里写着，而
-/// 这里此前是**另写一份**条件，于是真的相反了两次：
-///
-/// 1. **手绘曲线 + 关掉 Compose**：门禁靠兜底判据（`does_clip_need_processor_render`）
-///    为真，而这里只认 compose/dyn ⇒ 调度跳过 ⇒ 永久等待。
-/// 2. **FCPE 不可用**：这里跳过（没有可产出的数据），而门禁照旧为真 ⇒ 永久等待。
-///
-/// 现在两边都调这个函数，"相反"在结构上不可能发生。`fcpe_available` 作为参数而不是在
-/// 内部查询，是为了让"没有 FCPE"这条分支可被测试覆盖（`fcpe_onnx::is_available` 在测试
-/// 里是乐观的 true）。
-///
-/// 入选条件（任一满足）：
-/// - 根轨道开启 Compose（音高曲线需要它）；
-/// - 该根轨道需要动态（DYN）的原声电平 —— **刻意不看 compose**：动态是混音级参数，
-///   未开启合成的原始音频轨道同样支持；
-/// - 渲染门禁需要它（手绘曲线、已生效的音高调整、内部拉伸、子轨共振峰偏移……）。
-///
-/// 且必须有可产出的数据：F0 要 FCPE，dyn 电平与音高同一次解码产出、不依赖 FCPE。
+/// Whether this clip is **selected for analysis**: the single predicate shared by the scheduler
+/// and the render gate (Compose on, DYN needed, or needed by the render gate; and data must be
+/// producible). `fcpe_available` is a parameter so the "no FCPE" branch is testable.
 pub fn clip_is_analysis_candidate(
     tl: &TimelineState,
     clip: &crate::state::Clip,
@@ -1883,30 +1599,18 @@ pub fn clip_is_analysis_candidate(
     (compose_enabled || dyn_needed || render_gate_open) && (fcpe_available || dyn_needed)
 }
 
-/// 已被**证明产出不了**原线的内容键（见 [`clip_pitch_analysis_can_be_produced`]）。
-///
-/// 【为什么需要一份"负记忆"】渲染门禁问的是"要不要等这根的原线"。等待是对的（原线是
-/// 渲染的输入之一），但**必须是有限度的**：当调度侧已经证明这份内容产出不了任何东西
-/// （源文件不在、分析跑完却没有任何数据）时，继续等就是等一个不会来的东西 —— 渲染
-/// 一次都不跑，用户既听不到处理结果也看不到进展（用户报障：状态栏永久停在"正在自动
-/// 应用"，画完的参数线一次都没生效）。
-///
-/// 记在**内容键**上而不是 clip id 上：产出能力是内容（源文件）的性质，与它落在时间轴
-/// 哪里无关，而且换一份素材自然就是一个新键。
-///
-/// 【为什么不由门禁自己写】门禁是纯查询。这份记忆只由**调度侧与产出侧**写：它们才是
-/// "已经试过、确实产不出"的证据来源。
+/// Content keys proven unable to produce an original line ("negative memory", see
+/// [`clip_pitch_analysis_can_be_produced`]); written only by the scheduler/producer side.
 static GLOBAL_UNPRODUCIBLE: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
 
-/// 负记忆的条数上限。到顶就整体清空 —— 它只是"别再等这一份"的加速器，丢掉的代价是
-/// 多等一次分析（并最终由超时兜底），而不是正确性。
+/// Entry cap of the negative memory; cleared as a whole at the cap (costs one extra wait).
 const UNPRODUCIBLE_CAP: usize = 512;
 
 fn global_unproducible() -> &'static Mutex<HashSet<String>> {
     GLOBAL_UNPRODUCIBLE.get_or_init(|| Mutex::new(HashSet::new()))
 }
 
-/// 记下"这份内容产出不了原线"（调度侧的结构性跳过 / 分析跑完却没有数据）。
+/// Record "this content cannot produce an original line".
 fn mark_unproducible(key: &str) {
     let mut set = global_unproducible().lock_or_recover();
     if set.len() >= UNPRODUCIBLE_CAP {
@@ -1915,26 +1619,15 @@ fn mark_unproducible(key: &str) {
     set.insert(key.to_owned());
 }
 
-/// 这份内容是否已经被证明产出不了原线。
+/// Whether this content is already proven unable to produce an original line.
 fn is_unproducible(key: &str) -> bool {
     global_unproducible().lock_or_recover().contains(key)
 }
 
-/// 这个 clip 的原线**还有可能产出吗** —— 也就是"再等下去真的会有结果"。
-///
-/// 【为什么门禁必须问这一条，而不是"能不能分析"】[`clip_is_analysis_candidate`] 回答的是
-/// 一个**静态**问题：只要后端可用、只要这条 clip 有源文件，它就一直为真 —— 包括
-/// **分析已经跑完却没有产出任何东西**之后。而渲染门禁问的是"要不要等"。两者用同一个
-/// 静态判据时，"在等"并不蕴含"会产出"：调度侧会跳过（源文件不在 / 片段长度非正 /
-/// 结果为空所以没写缓存），门禁却照旧为真 —— 于是渲染一次都不跑（用户报障）。
-///
-/// 所以这一条在静态判据之上再减去两个**动态**事实：键都建不起来（调度侧必然跳过），
-/// 以及这份内容已经被证明产不出东西（见 [`global_unproducible`]）。
-///
-/// 两者都不成立 ⇒ 没有人会产出它 ⇒ 门禁必须放行渲染。内核在缺少原线时本来就有既定
-/// 回退语义（见 [`crate::pitch_editing::PitchCurvesSnapshot::midi_at_time`] 的
-/// "Allow it to work even when `pitch_orig` is missing (all zeros)"）：
-/// **降级输出永远好过一条无法被满足的等待** —— 前者至少还能听见东西。
+/// Whether this clip's original line **can still be produced** (waiting can still yield a
+/// result). [`clip_is_analysis_candidate`] is static; this also subtracts keys that cannot be
+/// built and content proven unproducible ([`global_unproducible`]); the gate then lets
+/// rendering pass (fallback: [`crate::pitch_editing::PitchCurvesSnapshot::midi_at_time`]).
 pub fn clip_pitch_analysis_can_be_produced(
     tl: &TimelineState,
     clip: &crate::state::Clip,
@@ -1943,19 +1636,15 @@ pub fn clip_pitch_analysis_can_be_produced(
     if !clip_is_analysis_candidate(tl, clip, crate::fcpe_onnx::is_available()) {
         return false;
     }
-    // 内容身份缺失 / 片段长度非正 ⇒ 调度侧同样跳过（`clip_pitch_key` 返回 `None`），
-    // 门禁不能声称"会产出"一个调度侧根本不会调度的东西。
+    // No key (missing identity / non-positive length): the scheduler skips, so claim nothing.
     let Some(ck) = clip_pitch_key(clip, frame_period_ms) else {
         return false;
     };
     !is_unproducible(&ck.key)
 }
 
-/// 逐帧分析曲线（电平/音高皆可）从**全量源音频域**映射到 clip 可见区间。
-///
-/// `trim_and_resample_midi` 的数学与参数种类无关（截取窗口、Loop 回绕、倒放锚定、
-/// 前导静音、按 rate 重采样），因此这里直接委托，只提供一个语义正确的名字，
-/// 避免在电平分析处出现「midi」字样的误导。**单一实现**，不要在别处复制。
+/// Map a per-frame analysis curve (level or pitch) from the full source domain to the clip's
+/// visible interval; delegates to `trim_and_resample_midi` (single implementation).
 pub fn trim_and_resample_curve(
     full_curve: &[f32],
     frame_period_ms: f64,
@@ -1980,21 +1669,16 @@ pub fn trim_and_resample_curve(
     )
 }
 
-/// 从全量 MIDI 曲线中截取 source range 区间并按 playback_rate 重采样。
-/// 返回对应 clip 在时间线上可见区间的 MIDI 曲线。
+/// Trim the source range from the full MIDI curve and resample by playback_rate; returns the
+/// curve of the clip's visible interval.
 ///
-/// - `full_midi`：全量源音频的 MIDI 曲线（FCPE 输出，每帧间隔 `frame_period_ms`）
-/// - `source_start_sec`：clip 的 source_start_sec（源音频有效区间起点）
-/// - `source_end_sec`：clip 的 source_end_sec（源音频有效区间终点）
-/// - `playback_rate`：clip 的 playback_rate（>1 加速，<1 减速）
-/// - `clip_timeline_len_sec`：clip 在时间线上的可见长度（秒）
-/// - `loop_enabled`：Loop（循环源）属性
-/// - `media_total_sec`：源媒体总时长（Loop 模式的回绕周期 D）；非 Loop 或未知传 None
-/// - `reversed`：是否倒放。Loop 模式下倒放从 `source_end` 向下遍历并回绕，
-///   与音频渲染的环绕方向一致；非 Loop 时函数内部按升序窗口处理，
-///   调用方须传入重定向窗口 `[se−len·r, se]`（见
-///   `clip_pitch_trim_window_sec`）并在输出后整体翻转 —— 翻转使前导/
-///   尾部静音自动落到正确一侧。
+/// - `full_midi`: full-source MIDI curve (FCPE output, `frame_period_ms` apart);
+/// - `playback_rate`: >1 faster, <1 slower;
+/// - `clip_timeline_len_sec`: visible clip length on the timeline;
+/// - `media_total_sec`: total media duration (Loop wrap period D); None for non-Loop or unknown;
+/// - `reversed`: Loop walks down from `source_end` and wraps; non-Loop uses an ascending
+///   window, so pass the redirected window `[se-len*r, se]` (`clip_pitch_trim_window_sec`) and
+///   flip the output afterwards.
 pub fn trim_and_resample_midi(
     full_midi: &[f32],
     frame_period_ms: f64,
@@ -2009,39 +1693,30 @@ pub fn trim_and_resample_midi(
     let fp = frame_period_ms.max(0.1);
     let src_start = source_start_sec.max(0.0);
 
-    // 速率净化：非有限 / 过小的速率按 1.0 处理（两条 Loop 路径共用）。
+    // Sanitize the rate: non-finite / too small counts as 1.0.
     let rate = if playback_rate.is_finite() && playback_rate > 1e-6 {
         playback_rate
     } else {
         1.0
     };
 
-    // 派生窗口（非 Loop 正放）：终点 = 起点 + 时间线长度×速率，与音频渲染、
-    // 前端编辑模型一致。循环开关反复切换或历史数据可能留下与长度脱钩的
-    // 陈旧 source_end —— 在此统一派生，避免曲线窗口被冻结在错误位置。
-    // 注意用**原始** source_start（可为负，前导静音场景），不是上面的
-    // clamp 值；Loop / 倒放保持调用方传入的锚点字段。
+    // Derived window (non-Loop forward): end = start + timeline length x rate, as in audio
+    // rendering; a stale stored source_end must not freeze the window. Use the raw source_start
+    // (may be negative); Loop / reverse keep the caller's anchor fields.
     let source_end_sec = if !loop_enabled && !reversed {
         source_start_sec + clip_timeline_len_sec.max(0.0) * rate
     } else {
         source_end_sec
     };
 
-    // 从全量曲线中截取 source range 区间
+    // Cut the source range from the full curve.
     let src_start_frame = ((src_start * 1000.0) / fp).round().max(0.0) as usize;
 
-    // 时间线侧的目标帧数（输出长度）：先算出来，切片右端要用它对齐。
+    // Target frame count on the timeline (output length), needed to align the slice end.
     let target_frames = ((clip_timeline_len_sec * 1000.0) / fp).round().max(1.0) as usize;
 
-    // 切片右端。
-    //
-    // 【rate≈1 时必须正好是 target_frames 帧】消费窗口在源域上就是
-    // `[src_start, src_start + len·rate)`，rate = 1 时正好是 target_frames 帧。
-    // 若改用 `round(source_end_sec / fp)` 求终点，两端小数部分跨过 0.5 的方向
-    // 相反时会得到 target_frames ± 1，随后 `resample_curve_linear` 把**整条
-    // 曲线**线性缩放一帧 —— 曲线相对 pv.orig（逐帧点映射）沿 Clip 逐渐漂移，
-    // 越到 Clip 末尾偏得越多（5 ms，放大后肉眼可见）。音频本身就是逐帧点映射的，
-    // 对齐音频才是正确解。
+    // Slice end: at rate about 1 it must be exactly target_frames frames (round(source_end/fp)
+    // can be off by one and would scale the whole curve, drifting against pv.orig).
     let src_end_frame = if !loop_enabled && (rate - 1.0).abs() <= 1e-6 {
         src_start_frame.saturating_add(target_frames)
     } else {
@@ -2049,13 +1724,10 @@ pub fn trim_and_resample_midi(
     };
     let src_end_frame = src_end_frame.min(full_midi.len());
 
-    // ── Loop（循环源）：对整个媒体文件做模运算回绕 ────────────────────────────
-    // idx(i) = floor_mod(anchor ± round(i·rate), N)，N 覆盖完整媒体时长；
-    // 正放锚点 = 原始 source_start（可为负，floor_mod 正确环绕），
-    // 倒放锚点 = min(source_end, D)（向下遍历）。
-    // 该路径不依赖源窗口的先后次序 —— Loop 下 split 等编辑会产生
-    // start > end 的"环绕窗口"（音频只由锚点与 D 决定），必须先于
-    // 窗口空判执行，否则这类 clip 的音高曲线会被误判为空。
+    // -- Loop: wrap modulo the whole media file --
+    // idx(i) = floor_mod(anchor +/- round(i*rate), N); forward anchor = raw source_start, reverse
+    // anchor = min(source_end, D). Must run before the empty-window check: a Loop split creates a
+    // wrap-around window (start > end).
     if loop_enabled {
         if let Some(total_sec) = media_total_sec.filter(|v| v.is_finite() && *v > 0.0) {
             if full_midi.is_empty() {
@@ -2065,8 +1737,7 @@ pub fn trim_and_resample_midi(
                 .min(full_midi.len())
                 .max(1);
             let anchor_f = ((source_start_sec * 1000.0) / fp).round() as i64;
-            // 倒放锚点与音频路径同约定：min(source_end, D) 后不做 max(0)，
-            // 负 source_end 由 rem_euclid 统一环绕。
+            // Reverse anchor as in audio: min(source_end, D), no max(0); negatives wrap.
             let anchor_r = ((source_end_sec.min(total_sec)) * 1000.0 / fp).round() as i64;
             let target_frames = ((clip_timeline_len_sec * 1000.0) / fp).round().max(1.0) as usize;
             let mut out = Vec::with_capacity(target_frames);
@@ -2084,10 +1755,8 @@ pub fn trim_and_resample_midi(
         }
     }
 
-    // Loop（循环源）+ 媒体时长未知 + 环绕窗口（split 产生 start > end）：
-    // 若落到下方 `src_start_frame >= src_end_frame` 的空判会把曲线整体清空。
-    // 退化为"整条缓存曲线即回绕周期"（与 assemble_pitch_orig_from_cache 的
-    // 回退一致），保证仍有内容可显示/编辑。
+    // Loop + unknown media duration + wrap-around window: the empty check below would clear the
+    // curve; fall back to "the whole cached curve is the wrap period".
     if loop_enabled && src_start_frame >= src_end_frame {
         if full_midi.is_empty() {
             return Vec::new();
@@ -2110,11 +1779,9 @@ pub fn trim_and_resample_midi(
         return out;
     }
 
-    // 非 Loop：窗口越出媒体域（负起点的前导静音 / 终点越过缓存末端甚至
-    // 整窗在媒体外的尾部静音 —— 编辑器无界延伸可达）时，走**带静音的
-    // 窗口映射**：输出帧 i ↔ 源坐标 win_start + (i−lead)·rate，域外为静音。
-    // 完全在媒体域内的窗口保持既有"截取 + 线性重采样"路径不变（含下方
-    // Loop 回退与 rate≈1 防御性 clamp）。
+    // Non-Loop: a window leaving the media domain uses the window mapping with silence (output
+    // frame i = source coordinate win_start + (i - lead)*rate, silent outside); windows fully
+    // inside keep the "trim + linear resample" path.
     if !loop_enabled {
         let raw_end_frame_i64 = ((source_end_sec * 1000.0) / fp).round() as i64;
         let window_crosses_media = source_start_sec < 0.0
@@ -2136,10 +1803,7 @@ pub fn trim_and_resample_midi(
     }
 
     if src_start_frame >= src_end_frame {
-        // 【为什么降级 + 限流】这条是**逐 clip** 打点：一次整段渲染会把同一形状
-        // 重复上百遍（现场 136 秒 1 840 行），而它描述的是一件通常**正确**的事
-        // （这一段源窗口本来就是空的）。判据不变、级别降到「高」档，并按 10 秒窗口
-        // 限流 —— 数得清「发生过几次」，又不至于把日志额度烧光。
+        // Rate-limited: this per-clip log repeats often and usually describes a correct state.
         crate::log_limiter::emit_limited_key(
             log::Level::Debug,
             "pitch.trim.empty",
@@ -2157,10 +1821,9 @@ pub fn trim_and_resample_midi(
 
     let trimmed = &full_midi[src_start_frame..src_end_frame];
 
-    // 按 1/playback_rate 重采样到 clip timeline 长度（target_frames 已在上方算出）
+    // Resample by 1/playback_rate to the clip timeline length (target_frames computed above).
 
-    // 媒体时长未知：退化为窗口回绕，保证仍有内容可显示。
-    // 倒放从窗口末端向下遍历（与音频方向一致），不能忽略 reversed。
+    // Unknown media duration: degrade to window wrapping; reverse walks down from the window end.
     if loop_enabled && target_frames > trimmed.len() {
         let window_frames = trimmed.len();
         let mut out = Vec::with_capacity(target_frames);
@@ -2177,8 +1840,7 @@ pub fn trim_and_resample_midi(
         return out;
     }
 
-    // 防御性 clamp：当 playback_rate ≈ 1.0 时，target_frames 不应超过 trimmed 长度，
-    // 避免前端 sourceEndSec 超出源文件实际时长导致曲线被不合理拉伸。
+    // Defensive clamp: at rate about 1.0 target_frames must not exceed the trimmed length.
     let rate_near_one = (playback_rate - 1.0).abs() <= 0.01;
     let target_frames = if !loop_enabled
         && rate_near_one
@@ -2199,11 +1861,7 @@ pub fn trim_and_resample_midi(
         target_frames
     };
 
-    // 【为什么必须在这里校验比例】`trimmed.len() / target_frames` 就是**时间伸缩比**：
-    // 窗口里有多少源帧、时间线上要铺多少帧，两者的商必须等于 `rate`。任何系统性偏差
-    // 都以"音高对了、时长差一截"的形式出现 —— 耳朵很难定位，而一个数就能证明。
-    // 实测现场出现过 8.8% 的偏差（`rate=0.92` 而窗口却按正放算），当时日志里每一行
-    // 都"正常"，没有任何一处说这两个数对不上。
+    // Validate the time-stretch ratio: `trimmed.len() / target_frames` must equal `rate`.
     if !loop_enabled && !trimmed.is_empty() {
         let expected = target_frames as f64 * rate;
         let delta = trimmed.len() as f64 - expected;
@@ -2222,9 +1880,7 @@ pub fn trim_and_resample_midi(
             );
         }
     }
-    // 【为什么不是 warn】这条是逐 clip、逐渲染趟都触发的追踪探针，不是异常：
-    // 走 warn 会让默认日志级别下每次渲染都格式化 8 个值并刷屏。上面的 CLAMP /
-    // MISMATCH 才是真异常（保留 warn）；这条降为热路径调试日志。
+    // Hot-path tracing probe, not an anomaly (the CLAMP / MISMATCH above are the warnings).
     log::trace!(
         "[pitch:trim] src_start={:.3}s src_end={:.3}s rate={:.2} tl_len={:.3}s \
          full_midi_len={} trimmed=[{}..{}]={} → target_frames={}",
@@ -2242,16 +1898,10 @@ pub fn trim_and_resample_midi(
     resample_curve_linear(trimmed, target_frames)
 }
 
-/// 非 Loop **消费窗口 → clip 时间线帧曲线**（带静音的窗口映射）。
-///
-/// 输出长度恒为 `target_frames`；输出帧 `i` 对应源坐标
-/// `win_start_sec + i·rate`（消费自窗口起点开始），源坐标落在
-/// `[0, win_end_frame)` 之外（媒体前导/尾部越界区）输出 0 —— 与音频
-/// 渲染的静音表达逐帧一致。
-///
-/// 窗口完全在媒体域内时无需走此路径（保留既有线性重采样管线）；
-/// 倒放由调用方先以重定向窗口 `[se−len·r, se]` 调用、再整体翻转输出
-/// （翻转后前导/尾部静音自动互换到正确一侧）。
+/// Non-Loop **consumption window to clip timeline frame curve** (with silence): output frame
+/// `i` maps to source coordinate `win_start_sec + i*rate`; coordinates outside the media output 0.
+/// Length is always `target_frames`. Reverse: call with the redirected window `[se-len*r, se]`,
+/// then flip the output.
 pub fn assemble_nonloop_pitch_from_window(
     full_midi: &[f32],
     fp: f64,
@@ -2265,37 +1915,22 @@ pub fn assemble_nonloop_pitch_from_window(
         return out;
     }
     let win_start_frame_f = (win_start_sec * 1000.0) / fp;
-    // 【必须同时钳到曲线长度】窗口终点可以合法地越过缓存末端（编辑器允许把
-    // Clip 无界延伸出媒体之外，那段应当是静音）。此前的判定只比较
-    // `idx >= win_end_frame`，于是在"窗口越界 + 索引落在 win_end 与缓存末端
-    // 之间"时直接越界索引 —— 曲线上限必须参与判定，否则这是一个必然 panic
-    // （release 下 panic=abort，表现为整个应用崩溃）。
-    //
-    // 历史：音高路径靠调用方的 `window_crosses_media` 预判掩盖了大部分场景，
-    // 但只要窗口终点超过缓存长度且曲线比 win_end 短就会触发；DYN 的电平曲线
-    // 长度与音高帧数未必逐帧一致，因此这条路径被高频命中。
-    //
-    // 【上界必须是**未取整**的窗口终点】消费窗口是 `[win_start, win_end)`，输出
-    // 第 target−1 个采样对应的源坐标仍然 < win_end；若先 `round(win_end)` 再比较，
-    // 小数部分 < 0.5 时会把**最后一个合法采样**判成越界而清零 —— 表现是 Clip
-    // 末尾缺一帧（5 ms，放大后约 17 px），正好落在用户盯着看的尾部。
+    // Clamp to the curve length too: the window end may pass the cache end (a certain panic
+    // otherwise). The upper bound is the **unrounded** window end, or the last legal sample is
+    // zeroed. See the design notes page.
     let win_end_limit = ((win_end_sec * 1000.0) / fp).min(full_midi.len() as f64);
-    // 消费方向：时间线帧 i 直接对应源坐标 win_start + i·rate（消费自窗口
-    // 起点开始）；窗口起点在媒体起点之前的部分自然落为前导静音。
     for (i, slot) in out.iter_mut().enumerate() {
         let src_f = win_start_frame_f + i as f64 * rate;
         let idx = src_f.round() as i64;
         if idx < 0 || (idx as f64) >= win_end_limit {
-            continue; // 媒体域外 → 静音
+            continue; // outside the media domain: silence
         }
         *slot = full_midi[idx as usize];
     }
     out
 }
 
-/// 使指定 clip 的 pitch MIDI 缓存失效（例如源文件变化后调用）。
-/// 以 clip 所对应的 content_hash 为 key 删除缓存，影响所有共享该源文件的 clip。
-/// 下次 `schedule_clip_pitch_jobs` 时会重新提交检测任务。
+/// Invalidate the pitch cache of a clip (affects every clip sharing the source).
 pub fn invalidate_clip_pitch_cache(clip: &Clip) {
     let Some(ck) = clip_pitch_key(clip, 5.0) else {
         return;
@@ -2304,9 +1939,7 @@ pub fn invalidate_clip_pitch_cache(clip: &Clip) {
     cache.pop(&ck.key);
 }
 
-/// 清除指定 clip 对应源文件的 inflight 标记。
-/// 当拉伸完成（handle_stretch_ready）后调用，确保后续的
-/// schedule_clip_pitch_jobs 不会因为残留的 inflight 标记而跳过该 clip。
+/// Clear the inflight mark of the clip's source file (after handle_stretch_ready).
 pub fn clear_clip_inflight(clip: &Clip) {
     let Some(ck) = clip_pitch_key(clip, 5.0) else {
         return;

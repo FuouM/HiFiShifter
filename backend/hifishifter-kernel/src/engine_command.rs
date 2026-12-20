@@ -1,12 +1,6 @@
-//! 内核与设备层之间的命令词汇表。
+//! Command vocabulary between the kernel and the device layer.
 //!
-//! 【为什么在内核里】内核 worker（音高分析、渲染调度）需要向设备层投递命令，
-//! 而设备层（cpal 流、`audio_engine/engine.rs`）是宿主相关的、不进内核。
-//! 命令本身是**纯数据**，所以它属于内核：这样内核既不需要认识 cpal，也不需要认识 Tauri。
-//!
-//! 【为什么没有 `SetAppHandle`】那个变体曾把 `tauri::AppHandle` 塞进命令通道，
-//! 使整个枚举无法离开 app 层。现在 engine worker 需要的句柄改从
-//! `app_events::app_handle()` 取（它已经是进程级出口），命令通道回到纯数据。
+//! Design notes: docs/backend/hifishifter-kernel/engine_command.md
 
 use crate::metronome::{MetronomeClick, MetronomeConfig};
 use crate::state::TimelineState;
@@ -14,26 +8,23 @@ use crate::time_stretch::UserStretchAlgorithm;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-/// 解码缓存键：源路径 + 目标采样率。
+/// Decode cache key: source path + target sample rate.
 pub type AudioKey = (PathBuf, u32);
 
-/// 拉伸任务键。
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct StretchKey {
     pub path: PathBuf,
     pub out_rate: u32,
     pub algorithm: UserStretchAlgorithm,
-    /// 保留字段以兼容 `Hash`，固定为 0。
+    /// Kept for `Hash` compatibility; fixed at 0.
     pub bpm_q: u32,
     pub trim_start_q: i64,
     pub trim_end_q: i64,
     pub playback_rate_q: u32,
 }
 
-/// 一次增益试听要覆盖的目标层。
-///
-/// 【为什么不是 delta】试听帧最终按 clip 索引存**绝对可听增益**，0 / 负 take
-/// 都能被直接表达；delta 在 0 与反相处没有定义。
+/// Target layer of one gain audition. Audition frames store the absolute audible gain per clip
+/// index, so 0 / negative takes are directly expressible (a delta is undefined at 0 and inversion).
 #[derive(Debug, Clone, serde::Deserialize)]
 #[serde(
     tag = "kind",
@@ -52,7 +43,6 @@ pub enum GainPreviewTarget {
         item_gain: Option<f32>,
         #[serde(default)]
         take_gain: Option<f32>,
-        /// 淡化长度（秒）；None = 沿用快照。
         #[serde(default)]
         fade_in_sec: Option<f64>,
         #[serde(default)]
@@ -65,7 +55,7 @@ pub enum GainPreviewTarget {
         fade_out_shape: Option<f64>,
         #[serde(default)]
         fade_out_dir: Option<f64>,
-        /// 音量自动化窗口（clip 级覆盖）。
+        /// Volume automation window (clip-level override).
         #[serde(default)]
         volume_curve_window: Option<VolumeCurveWindow>,
     },
@@ -73,7 +63,7 @@ pub enum GainPreviewTarget {
         track_id: String,
         volume: f32,
     },
-    /// 根轨道的参数曲线窗口（音量自动化是轨道级参数，不是逐 clip 的）。
+    /// Parameter curve window of a root track (volume automation is track-level, not per clip).
     TrackCurve {
         track_id: String,
         param_id: String,
@@ -81,7 +71,7 @@ pub enum GainPreviewTarget {
     },
 }
 
-/// 参数曲线的一段窗口覆盖（绝对工程帧）。
+/// One window override of a parameter curve (absolute project frames).
 #[derive(Debug, Clone, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VolumeCurveWindow {
@@ -95,19 +85,19 @@ fn default_curve_stride() -> usize {
     1
 }
 
-/// 内核与设备层之间的命令。**纯数据**，不含任何宿主句柄。
+/// Commands between the kernel and the device layer. Pure data, no host handles.
 pub enum EngineCommand {
     UpdateTimeline(TimelineState),
     SeekSec {
         sec: f64,
     },
-    /// 从绝对秒开始播放时间线（seek + set_playing 原子化）。
-    ///
-    /// `sec = None` 表示"从引擎**在命令序里的真实位置**起播"：位置在 worker
-    /// 应用完此前所有命令（SeekSec / UpdateTimeline…）之后才解析。IPC 线程
-    /// 直接读原子拿到的是未应用命令之前的旧值 —— 队列里还有 SeekSec 时，
-    /// 按旧值起播既覆盖掉那次 seek，又把光标拖回去。调用方负责确认当前
-    /// 会话目标是时间线（文件预览的 base 是文件域偏移，不含这个语义）。
+    /// Starts timeline playback from absolute seconds (seek + set_playing atomically).
+    /// `sec = None` means "start from the engine's real position in command order": it resolves
+    /// only after the worker applied every earlier command (SeekSec / UpdateTimeline ...). The
+    /// IPC thread's atomic read is the stale value from before unapplied commands, and starting
+    /// there would override a queued SeekSec and drag the cursor back. The caller confirms the
+    /// current session target is the timeline (a file preview's base is a file-domain offset and
+    /// lacks this semantics).
     PlayFrom {
         sec: Option<f64>,
     },
@@ -120,12 +110,11 @@ pub enum EngineCommand {
         offset_sec: f64,
         target: String,
     },
-    /// 系统默认输出设备（或它的默认格式）发生变化；worker 自己重新查询 cpal。
-    ///
-    /// `force` = 跳过"身份没变就不重建"的判等，强制重建一次流。
-    /// RT 侧 `err_fn`（`RtFault::StreamError`）与切换失败后的重试都用它 ——
-    /// 设备被拔出后的回退设备可能与旧身份完全相同，按身份判等会永远不重建，
-    /// 表现为"界面在播、实际永久静音"。
+    /// The system default output device (or its default format) changed; the worker re-queries
+    /// cpal itself. `force` skips the "identity unchanged, do not rebuild" check and rebuilds the
+    /// stream once: the RT-side `err_fn` (`RtFault::StreamError`) and the retry after a failed
+    /// switch use it, because after an unplug the replacement device can have exactly the old
+    /// identity, and an identity check would never rebuild ("UI plays, permanently silent").
     DefaultOutputDeviceChanged {
         force: bool,
     },
@@ -135,51 +124,52 @@ pub enum EngineCommand {
     AudioReady {
         key: AudioKey,
     },
-    /// clip pitch MIDI 异步预计算完成，触发 snapshot rebuild。
+    /// Clip pitch MIDI async precompute finished; triggers a snapshot rebuild.
     ClipPitchReady {
         clip_id: String,
     },
-    /// 请求 worker 侧为「动态（DYN）」提交后台分析任务。
-    ///
-    /// 为什么需要它：`schedule_clip_pitch_jobs` 需要 worker 持有的 sender，
-    /// 命令层拿不到；而动态是**混音级**参数，未开启合成的轨道同样需要它，
-    /// 因此不能挂在 pitch（受 compose_enabled 门控）的调度上。
+    /// Asks the worker to submit a background analysis job for "dynamics (DYN)". The command
+    /// layer cannot reach the sender the worker holds, which `schedule_clip_pitch_jobs` needs;
+    /// and dynamics is a mix-level parameter that tracks without synthesis need too, so it cannot
+    /// hang on the pitch scheduling (gated by compose_enabled).
     ScheduleDynLevelAnalysis,
-    /// 请求 worker 按当前时间线提交缺失的逐 clip 音高分析任务。
-    ///
-    /// MCP 的 `hfs_wait_ready(trigger_analysis=true)` 需要启动真实的分析任务，
-    /// 而不只是同步组装已有缓存（逐 clip 分析需要 worker 持有的命令 sender）。
+    /// Asks the worker to submit the missing per-clip pitch analysis jobs for the current
+    /// timeline. MCP `hfs_wait_ready(trigger_analysis=true)` needs real analysis jobs started,
+    /// not just a synchronous assembly of the existing cache (per-clip analysis needs the
+    /// worker's command sender).
     SchedulePitchAnalysis,
-    /// 拖动增益时的瞬时试听帧：不取时间线锁、不写 undo、不重建大快照。
+    /// Transient audition frames while dragging gain: no timeline lock, no undo, no big snapshot
+    /// rebuild.
     SetGainPreview {
         gesture_id: String,
         seq: u64,
         targets: Vec<GainPreviewTarget>,
     },
-    /// 手势结束/取消：只清同名试听，迟到 clear 不会误伤新手势。
+    /// Gesture ended/cancelled: clears only the preview of that name, so a late clear cannot hit
+    /// a new gesture.
     ClearGainPreview {
         gesture_id: String,
     },
-    /// 使指定源路径的解码缓存和拉伸缓存失效（源文件被替换时调用）。
+    /// Invalidates the decode and stretch caches of a source path (called when the file is
+    /// replaced).
     EvictSourcePath {
         path: String,
     },
-    /// 更新节拍器配置（开关 / 音量 / 细分模式 / 重音 / 音色）。
+    /// Updates the metronome configuration (on/off / volume / subdivision / accent / timbre).
     SetMetronome {
         config: MetronomeConfig,
     },
-    /// 换入节拍器响点表（命令层按工程 Tempo Map + 网格预展开）。
+    /// Swaps in the metronome click table (pre-expanded by the command layer from the project
+    /// Tempo Map + grid).
     SetMetronomeSchedule {
         clicks: Arc<Vec<MetronomeClick>>,
     },
-    /// 渲染结果已变更（**发送方是渲染线程**）：每处理完一个 Clip（写入缓存
-    /// 或命中缓存并注册 key）后立即发送，worker 据此按当前 last_timeline
-    /// 重建快照。
-    ///
-    /// 这是"原地等待渲染"解除的**唯一**机制，取代了此前依赖
-    /// RT 上报 → 观察线程轮询比对 → 触发重建的被动链（任一环节漏掉都会让
-    /// 等待永久悬空）。推送模型下：产出者发布 → worker 换入新快照 → RT
-    /// 回调下一块自动重新判定（就绪即前进），不存在观测窗口与时序竞态。
+    /// The render result changed (sent by the render thread): sent right after each clip is
+    /// processed (written to cache, or cache hit with its key registered); the worker rebuilds
+    /// the snapshot from the current last_timeline. This is the only mechanism that releases
+    /// "wait in place for rendering": the producer publishes, the worker swaps in the new
+    /// snapshot, and the RT callback re-decides on the next block, with no observation window or
+    /// ordering race.
     RenderedClipsChanged,
     Stop,
     Shutdown,
@@ -189,10 +179,8 @@ pub enum EngineCommand {
 mod tests {
     use super::*;
 
-    /// 命令必须能跨线程投递给 device worker。
-    ///
-    /// 【为什么钉住】`EngineCommand` 是内核 → 设备层的唯一通道，而设备层在另一条线程上。
-    /// 一旦某个变体塞进 `Rc` / 裸指针这类非 `Send` 的东西，整个通道就断了。
+    /// Commands must be deliverable across threads to the device worker: `EngineCommand` is the
+    /// only kernel -> device channel, and one non-`Send` variant (`Rc`, raw pointer) breaks it.
     #[test]
     fn commands_are_send() {
         fn assert_send<T: Send>() {}

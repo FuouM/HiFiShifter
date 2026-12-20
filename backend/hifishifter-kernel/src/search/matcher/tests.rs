@@ -78,8 +78,8 @@ fn initials_prefix_when_name_is_longer() {
 
 #[test]
 fn initials_subsequence() {
-    // `fy` 不是初声串 `fgypk` 的前缀，但按顺序出现 —— 这一档专门收留
-    // 「记不全中间几个字」的缩写。
+    // `fy` is not a prefix of the initials `fgypk` but occurs in order: this tier catches
+    // abbreviations that skip middle characters.
     let info = expect_score(
         "分割音频块.wav",
         "fy",
@@ -88,7 +88,7 @@ fn initials_subsequence() {
     );
     assert_eq!(info.kind, MatchKind::Pinyin);
     assert_eq!(info.form, "fy");
-    // 前缀命中仍然走更高的那一档。
+    // A prefix match still takes the higher tier.
     expect_score(
         "分割音频块.wav",
         "fg",
@@ -105,7 +105,8 @@ fn separators_are_ignored_by_pinyin_band() {
         SearchMode::Smart,
         SCORE_FULL_PREFIX,
     );
-    // 纯拉丁文本忽略分隔符时也走全拼档，但语义上仍是字面命中。
+    // Pure Latin text ignoring separators also takes the full-form tier but is still a literal
+    // match.
     let info = expect_score(
         "vocal_take_01.wav",
         "vocaltake",
@@ -117,9 +118,9 @@ fn separators_are_ignored_by_pinyin_band() {
 
 #[test]
 fn single_char_query_does_not_use_translit_bands() {
-    // 目标：搜 `z` 不该把半个磁盘拉出来。
+    // Goal: searching `z` must not pull in half the disk.
     assert!(hit("主歌01.wav", "z", SearchMode::Smart).is_none());
-    // 但字面档不受影响。
+    // The literal tier is unaffected.
     assert!(hit("zebra.wav", "z", SearchMode::Smart).is_some());
 }
 
@@ -145,7 +146,7 @@ fn japanese_kana_matches_romaji() {
 
 #[test]
 fn japanese_kana_matches_long_vowel_form() {
-    // 主形态 bookaru 不含 bokaru；长音变体让后者也能命中。
+    // The main form bookaru does not contain bokaru; the long-vowel variant makes it match.
     expect_score(
         "ボーカル.wav",
         "bokaru",
@@ -181,7 +182,7 @@ fn fuzzy_only_in_fuzzy_mode() {
 #[test]
 fn fuzzy_requires_three_chars() {
     assert!(hit("主歌01.wav", "zg", SearchMode::Fuzzy).is_some());
-    // 两字符在 fuzzy 模式下走的是初声档，不是模糊档。
+    // Two characters in fuzzy mode take the initials tier, not the fuzzy tier.
     let info = hit("主歌01.wav", "zg", SearchMode::Fuzzy).unwrap();
     assert_ne!(info.kind, MatchKind::Fuzzy);
 }
@@ -207,7 +208,7 @@ fn chinese_query_matches_chinese_text_literally() {
 
 #[test]
 fn chinese_query_matches_latin_text_via_romanization() {
-    // 查询侧转写成 romaji 后对拉丁文件名命中（跨语系素材包的常见情形）。
+    // A query transliterated to romaji matches Latin file names (common in cross-language packs).
     expect_score(
         "bokaru_take.wav",
         "ボーカル",
@@ -218,7 +219,8 @@ fn chinese_query_matches_latin_text_via_romanization() {
 
 #[test]
 fn heteronym_variant_matches_other_reading() {
-    // 「重做」主形态是 zhongzuo，多音字变体让 chongzuo 也命中。
+    // The main form of the Chinese for "redo" is zhongzuo; the heteronym variant also matches
+    // chongzuo.
     expect_score("重做.wav", "chongzuo", SearchMode::Smart, SCORE_FULL_PREFIX);
 }
 

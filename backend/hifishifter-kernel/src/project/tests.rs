@@ -18,7 +18,7 @@ fn project(name: &str) -> ProjectFile {
     )
 }
 
-/// 版本探针两种线格式都要能读；坏字节必须报 `None` 而不是猜一个版本。
+/// The version probe reads both wire formats; bad bytes give `None`, not a guessed version.
 #[test]
 fn the_version_probe_reads_both_wire_formats() {
     let pf = project("song");
@@ -35,14 +35,15 @@ fn the_version_probe_reads_both_wire_formats() {
     assert_eq!(read_project_file_version(b"not a project"), None);
 }
 
-/// 未来版本的工程体即使无法完整反序列化，也必须能先读到版本号发出警告。
+/// Even if a future project body cannot be fully deserialized, its version must be readable
+/// first so a warning can be shown.
 #[test]
 fn a_newer_version_is_reported_even_when_the_body_does_not_parse() {
     let json = br#"{"version":99,"unknown_future_field":{"x":1}}"#;
     assert_eq!(read_project_file_version(json), Some(99));
 }
 
-/// 两种线格式都要能"存了再读"回来，且语义字段不变。
+/// Both wire formats must round-trip ("save then read") with unchanged semantic fields.
 #[test]
 fn project_files_round_trip_in_both_wire_formats() {
     let mut pf = project("roundtrip");
@@ -58,7 +59,7 @@ fn project_files_round_trip_in_both_wire_formats() {
     }
 }
 
-/// 参数块编辑集与 GAME 基线往返；旧字段不参与新格式。
+/// The param block edit set and the GAME baseline round-trip; old fields are not part of it.
 #[test]
 fn param_block_edit_set_round_trips_and_view_is_never_persisted() {
     let mut pf = project("blocks");
@@ -137,10 +138,9 @@ fn json_paths_are_recognized_case_insensitively() {
     assert!(!is_json_project_path(Path::new("noext")));
 }
 
-/// 工程素材目录里的素材必须按**相对路径**写进工程文件。
-///
-/// 【为什么这条是"工程可搬走"的判据】相对路径落在工程旁边的 \`<工程名>_media\`
-/// 目录里，工程连同这个目录一起拷走就还能打开；写成绝对路径则换个目录就断。
+/// Material in the project media directory must be written into the project file by **relative
+/// path**: the relative path points into the `<project name>_media` directory next to the
+/// project, so copying both keeps it openable (an absolute path breaks in another directory).
 #[test]
 fn relative_path_is_written_for_project_media() {
     let root = std::env::temp_dir().join(format!("hfs-project-media-{}", std::process::id()));
@@ -200,7 +200,7 @@ fn resolve_source_paths_matches_nfc_and_nfd_variants_without_directory_scan() {
         Some("ド.wav")
     );
 
-    // 不同名文件不自动匹配：没有目录扫描 / 指纹兜底。
+    // Files with different names are not matched: no directory scan / fingerprint fallback.
     std::fs::write(root.join("renamed.wav"), b"RIFF").unwrap();
     let mut tl2 = timeline();
     let track2 = tl2.add_track(Some("Track".to_string()), None, None);
@@ -278,7 +278,8 @@ fn save_prepares_nfc_relative_paths() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// 旧布局下的绝对路径必须被**读时**映射到当前布局（迁移之后老工程仍能打开）。
+/// Absolute paths from the old layout must be mapped to the current layout **at read time** (old
+/// projects still open after the migration).
 #[test]
 fn a_legacy_app_path_is_remapped_when_the_project_opens() {
     let _guard = crate::test_env::guard();
@@ -316,8 +317,8 @@ fn a_legacy_app_path_is_remapped_when_the_project_opens() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// 命中旧根但新位置没有这个文件时：保持原路径（走既有缺失流程），**不要**编一个
-/// 不存在的路径出来。
+/// When an old root matches but the new location lacks the file: keep the original path (the
+/// existing missing-file flow) and do not invent a nonexistent path.
 #[test]
 fn a_legacy_path_without_a_new_file_is_left_alone() {
     let _guard = crate::test_env::guard();
@@ -353,11 +354,10 @@ fn a_legacy_path_without_a_new_file_is_left_alone() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// 用户自己的素材路径（不在任何"应用私有旧根"之下）一个字都不许动。
-///
-/// 【为什么用临时目录当"用户素材"】它在三个平台上都是绝对路径、且一定不落在
-/// `com.arounder.hifishifter` 之下；写死 `/home/user/...` 在 Windows 上根本不是
-/// 绝对路径，测的就不是同一件事了。
+/// A user's own material path (not under any "app-private old root") must not be touched at all.
+/// A temp directory stands in for "user material": it is absolute on all three platforms and
+/// never under `com.arounder.hifishifter`; a hard-coded `/home/user/...` is not absolute on
+/// Windows and would test something else.
 #[test]
 fn a_user_media_path_is_never_remapped() {
     let user_path = std::env::temp_dir()
@@ -379,7 +379,8 @@ fn the_project_name_is_the_file_stem() {
     assert_eq!(project_name_from_path(Path::new("noext")), "noext");
 }
 
-/// 自定义音阶：音符取模 12 去重排序；空值回落默认大调与占位名。
+/// Custom scale: notes are taken modulo 12, deduplicated and sorted; empty values fall back to the
+/// default major scale and a placeholder name.
 #[test]
 fn a_custom_scale_normalizes_notes_and_defaults() {
     let scale = CustomScale {
@@ -390,7 +391,7 @@ fn a_custom_scale_normalizes_notes_and_defaults() {
     .normalized();
     assert_eq!(scale.id, "custom");
     assert_eq!(scale.name, "Custom Scale");
-    // 14%12=2、26%12=2 去重；排序后 [0, 2]。
+    // 14%12=2 and 26%12=2 deduplicate; sorted: [0, 2].
     assert_eq!(scale.notes, vec![0, 2]);
     let empty = CustomScale {
         id: "id".into(),

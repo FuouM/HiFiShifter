@@ -1,23 +1,23 @@
-//! 临时文件统一管理模块。
+//! Unified temporary-file management.
 //!
-//! 所有 HiFiShifter 产生的临时文件统一放在 `%TEMP%/hifishifter/` 下，
-//! 应用启动时自动清理上次遗留的临时文件。
+//! All HiFiShifter temp files live under `%TEMP%/hifishifter/`; leftovers from the previous
+//! run are cleaned at startup.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// 返回 HiFiShifter 统一临时目录：`%TEMP%/hifishifter/`。
+/// Returns the unified temp directory `%TEMP%/hifishifter/`.
 ///
-/// 若目录不存在会自动创建。
+/// Created if missing.
 pub fn hifishifter_temp_dir() -> Result<PathBuf, String> {
     let dir = std::env::temp_dir().join("hifishifter");
     fs::create_dir_all(&dir).map_err(|e| format!("创建临时目录失败: {e}"))?;
     Ok(dir)
 }
 
-/// 在创建新的 synth 临时 WAV 前，删除旧的临时文件。
+/// Deletes the old temp file before a new synth temp WAV is created.
 ///
-/// `old_path` 是 `runtime.synthesized_wav_path` 中保存的上一次路径。
+/// `old_path` is the previous path stored in `runtime.synthesized_wav_path`.
 pub fn remove_old_synth_temp(old_path: Option<&str>) {
     if let Some(p) = old_path {
         let path = Path::new(p);
@@ -41,45 +41,35 @@ pub fn remove_old_synth_temp(old_path: Option<&str>) {
     }
 }
 
-/// 应用启动时清理遗留的临时文件。
+/// Cleans leftover temp files at startup. Scope:
+/// - `%TEMP%/hifishifter/synth_*.wav` (derived cache, removed unconditionally);
+/// - `%TEMP%/hifishifter/glue_*.wav` and `import_*.*`, only when older than 7 days (saved
+///   projects may reference them as clip sources);
+/// - `%TEMP%/hs_vslib_*.wav` (vslib crash leftovers).
 ///
-/// 清理范围：
-/// - `%TEMP%/hifishifter/synth_*.wav`（合成临时文件，派生缓存，可无条件清理）
-/// - `%TEMP%/hifishifter/glue_*.wav`、`%TEMP%/hifishifter/import_*.*`
-///   （仅清理超过 7 天的：已保存的工程会直接引用它们作为 clip 源，无条件清理
-///   会弄坏最近的工程；按文件龄清理只限制无主的陈旧残留）
-/// - `%TEMP%/hs_vslib_*.wav`（vslib 崩溃残留）
-///
-/// 注意：拖放导入（`import_audio_bytes`）早已改为落**持久目录**，不在此清理范围内。
-/// 落点见 `crate::media_paths`（有工程 → `<工程目录>/<工程名>_media/`，没有 →
-/// `<本地根>/unsaved/<会话>/`）。这里只兜底清理历史遗留：早期版本把 `import_*`
-/// 写在 `%TEMP%/hifishifter/` 下，那些文件可能仍被**已保存的老工程**引用。
-///
-/// 此函数不会阻塞，内部 spawn 后台线程执行。
+/// Drag-drop import (`import_audio_bytes`) now writes to a persistent directory (see
+/// `crate::media_paths`); only historical `import_*` leftovers are cleaned here.
+/// Does not block: spawns a background thread.
 pub fn cleanup_stale_temp_files() {
     std::thread::spawn(|| {
         let mut total_removed = 0u64;
         let mut total_bytes = 0u64;
 
-        // 1. 清理 %TEMP%/hifishifter/ 下的 synth_*，以及超过 7 天的
-        //    glue_*.wav / import_*.*
+        // 1. Clean synth_* under %TEMP%/hifishifter/, plus glue_* / import_* older than 7 days
         if let Ok(hs_dir) = hifishifter_temp_dir() {
-            // synth_* 是派生缓存（可从源重建），可无条件清理。
+            // synth_* is a derived cache (rebuildable), safe to remove unconditionally.
             let (removed, bytes) = cleanup_dir_by_prefix(&hs_dir, &["synth_"]);
             total_removed += removed;
             total_bytes += bytes;
-            // glue_* 与 import_* 都可能被**已保存的工程**直接引用为 clip 源
-            // （glue 是烘焙文件；旧版本的拖放导入落在临时目录），无条件清理
-            // 会弄坏工程 —— 按文件龄清理，只限制无主的陈旧残留。
-            // 新版本的拖放导入已改落持久目录（见 `media_paths`），
-            // 这里只兜底清理历史遗留。
+            // glue_* and import_* may be referenced by saved projects as clip sources, so only
+            // stale ones are removed (by file age).
             let (removed, bytes) =
                 cleanup_dir_by_prefix_older_than(&hs_dir, &["glue_", "import_"], 7 * 24 * 3600);
             total_removed += removed;
             total_bytes += bytes;
         }
 
-        // 2. 清理 %TEMP% 下的 hs_vslib_*.wav（进程崩溃残留）
+        // 2. Clean hs_vslib_*.wav under %TEMP% (process crash leftovers)
         let sys_temp = std::env::temp_dir();
         let (removed, bytes) = cleanup_dir_by_prefix(&sys_temp, &["hs_vslib_"]);
         total_removed += removed;
@@ -95,10 +85,10 @@ pub fn cleanup_stale_temp_files() {
     });
 }
 
-/// 扫描目录，删除文件名以指定前缀开头、且修改时间早于 `max_age_sec`
-/// 秒之前的文件。`max_age_sec = 0` 等价于不限龄。
+/// Scans a directory and deletes files whose name starts with the prefix and whose mtime is
+/// older than `max_age_sec` seconds. `max_age_sec = 0` means no age limit.
 ///
-/// 返回 `(删除文件数, 释放字节数)`。
+/// Returns `(files deleted, bytes freed)`.
 fn cleanup_dir_by_prefix_older_than(dir: &Path, prefixes: &[&str], max_age_sec: u64) -> (u64, u64) {
     let mut removed = 0u64;
     let mut bytes = 0u64;
@@ -140,8 +130,8 @@ fn cleanup_dir_by_prefix_older_than(dir: &Path, prefixes: &[&str], max_age_sec: 
                 removed += 1;
             }
             Err(e) => {
-                // 【逐文件的失败必须限流】一次清理遍历整个临时目录：占用或权限
-                // 问题会让每一条都失败，逐条 WARN 就是一次清理刷出几十行。
+                // Per-file failures must be rate limited: a locked or permission-denied
+                // directory would fail every entry and flood the log.
                 crate::log_limiter::emit_limited_key(
                     log::Level::Warn,
                     "temp_manager.cleanup-failed",
@@ -154,9 +144,9 @@ fn cleanup_dir_by_prefix_older_than(dir: &Path, prefixes: &[&str], max_age_sec: 
     (removed, bytes)
 }
 
-/// 扫描目录，删除文件名以指定前缀开头的文件。
+/// Scans a directory and deletes files whose name starts with the prefix.
 ///
-/// 返回 `(删除文件数, 释放字节数)`。
+/// Returns `(files deleted, bytes freed)`.
 fn cleanup_dir_by_prefix(dir: &Path, prefixes: &[&str]) -> (u64, u64) {
     cleanup_dir_by_prefix_older_than(dir, prefixes, 0)
 }
@@ -169,7 +159,7 @@ mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::{Duration, SystemTime};
 
-    /// 每个测试一个独立目录，用进程 id + 计数器避免并行测试互相踩踏；析构时清理。
+    /// One directory per test (process id + counter avoids parallel clashes); cleaned on drop.
     struct Scratch(PathBuf);
 
     impl Scratch {
@@ -201,7 +191,7 @@ mod tests {
         path
     }
 
-    /// 把文件的修改时间往回拨，模拟"陈旧残留"。
+    /// Moves the file's mtime back to simulate a stale leftover.
     fn age_file(path: &Path, age: Duration) {
         fs::OpenOptions::new()
             .write(true)

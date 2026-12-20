@@ -3,12 +3,8 @@ use super::*;
 const N_FFT: usize = 2048;
 const HOP: usize = 512;
 
-/// 构造 `[1, 2, bins, frames]` 布局的**复数**掩码。
-///
-/// 【为什么必须用这个辅助函数】布局是「实部整块 + 虚部整块」，
-/// 直接 `vec![1.0; 2*bins*frames]` 意味着实部与虚部**都是 1**，
-/// 即掩码 `1 + 1i` —— 那是幅度 ×√2、相位 +45°，**不是恒等**。
-/// 恒等掩码必须是 `(re=1, im=0)`。
+/// Builds a complex mask with layout `[1, 2, bins, frames]`. The identity mask must be
+/// `(re=1, im=0)`.
 fn complex_mask(bins: usize, frames: usize, re: f32, im: f32) -> Vec<f32> {
     let mut m = vec![0.0f32; 2 * bins * frames];
     for k in 0..bins * frames {
@@ -18,14 +14,12 @@ fn complex_mask(bins: usize, frames: usize, re: f32, im: f32) -> Vec<f32> {
     m
 }
 
-/// 恒等掩码必须**逐样本**还原原信号。
-///
-/// 这是 STFT/ISTFT 配对的正确性判据：加窗、零填充、居中与窗平方和归一化
-/// 四者只要有一处错位，往返就会有偏差或整体缩放。
+/// The identity mask must restore the original signal sample for sample. If any of the four
+/// stages is misaligned, the round trip shows a deviation or an overall scaling.
 #[test]
 fn identity_mask_reconstructs_the_signal() {
     let window = periodic_hann(N_FFT);
-    // 混合正弦，避开 DC/Nyquist 边界
+    // Mixed sines, avoiding the DC/Nyquist edges
     let n = 20_000;
     let x: Vec<f32> = (0..n)
         .map(|i| {
@@ -51,7 +45,7 @@ fn identity_mask_reconstructs_the_signal() {
     );
 }
 
-/// 零掩码必须产出静音（不得残留原信号）。
+/// A zero mask must produce silence (no residue of the original signal).
 #[test]
 fn zero_mask_produces_silence() {
     let window = periodic_hann(N_FFT);
@@ -65,7 +59,7 @@ fn zero_mask_produces_silence() {
     );
 }
 
-/// 帧数必须是 `SEGMENT_FRAMES` 的整数倍（网络硬性要求）。
+/// The frame count must be a multiple of `SEGMENT_FRAMES` (a hard network requirement).
 #[test]
 fn frames_are_a_multiple_of_segment_frames() {
     for &n in &[0usize, 1, 100, 512, 2048, 8192, 44_100, 100_000] {
@@ -78,14 +72,14 @@ fn frames_are_a_multiple_of_segment_frames() {
     }
 }
 
-/// 居中填充必须对齐到 hop 的整数倍，且长度足够容纳所有帧。
+/// Centered padding must align to a multiple of hop and be long enough to hold all frames.
 #[test]
 fn padding_is_hop_aligned_and_covers_all_frames() {
     for &n in &[0usize, 1, 512, 8192, 44_100] {
         let (frames, left, length) = align_frames(n, HOP);
         assert_eq!(left % HOP, 0, "left padding must be hop-aligned (n={n})");
         assert!(length >= n, "padded length must cover the signal (n={n})");
-        // 最后一帧的右端不得越过 padded 缓冲
+        // The right end of the last frame must not pass the padded buffer
         assert!(
             (frames - 1) * HOP + N_FFT <= length + N_FFT,
             "last frame overruns the buffer (n={n})"
@@ -93,7 +87,7 @@ fn padding_is_hop_aligned_and_covers_all_frames() {
     }
 }
 
-/// 退化输入不得 panic：极短、空、以及不足一帧。
+/// Degenerate input must not panic: very short, empty, and less than one frame.
 #[test]
 fn degenerate_inputs_are_safe() {
     let window = periodic_hann(N_FFT);
@@ -106,26 +100,26 @@ fn degenerate_inputs_are_safe() {
     }
 }
 
-/// 参数非法必须报错，而不是静默产出错位音频。
+/// Invalid parameters must error rather than silently produce misaligned audio.
 #[test]
 fn invalid_params_are_rejected() {
     let window = periodic_hann(N_FFT);
     let x = vec![0.1f32; 4096];
-    // 窗长不符
+    // Window length mismatch
     assert!(stft_mask_input(&x, N_FFT, HOP, &window[..100]).is_err());
     // hop = 0
     assert!(stft_mask_input(&x, N_FFT, 0, &window).is_err());
     // n_fft = 0
     assert!(stft_mask_input(&x, 0, HOP, &[]).is_err());
-    // 非 2 的幂
+    // Not a power of 2
     assert!(stft_mask_input(&x, 1000, HOP, &vec![1.0; 1000]).is_err());
 
-    // mask 形状不符
+    // Mask shape mismatch
     let sep = stft_mask_input(&x, N_FFT, HOP, &window).unwrap();
     assert!(istft_with_mask(&sep, &[1.0f32; 10], N_FFT, HOP, &window).is_err());
 }
 
-/// 掩码只影响幅度时，输出应落在合理范围内（不得爆音）。
+/// When the mask only affects magnitude, the output must stay in a sane range (no clipping blasts).
 #[test]
 fn half_gain_mask_halves_the_amplitude() {
     let window = periodic_hann(N_FFT);
@@ -146,7 +140,7 @@ fn half_gain_mask_halves_the_amplitude() {
     );
 }
 
-/// 常量掩码走 `separate` 的完整路径，验证闭包装配无误。
+/// A constant mask runs the full `separate` path, checking the closure wiring.
 #[test]
 fn separate_with_constant_mask_matches_direct_call() {
     let window = periodic_hann(N_FFT);
@@ -154,7 +148,7 @@ fn separate_with_constant_mask_matches_direct_call() {
     let x: Vec<f32> = (0..n).map(|i| ((i as f32) * 0.02).sin() * 0.4).collect();
     let y = separate(&x, N_FFT, HOP, &window, |inp| {
         assert_eq!(inp.len() % 2, 0);
-        // 输入布局是 [1,2,bins,frames] 展平 ⇒ 一半实部、一半虚部
+        // The input layout is [1,2,bins,frames] flattened ⇒ half real, half imaginary
         let half = inp.len() / 2;
         let mut m = vec![0.0f32; inp.len()];
         for k in 0..half {

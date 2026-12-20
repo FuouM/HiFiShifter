@@ -19,7 +19,7 @@ fn masked(channels: u16) -> PitchSourceOptions {
     }
 }
 
-/// I20：新建 take 默认**不是**音高来源。
+/// I20: a new take is not a pitch source by default.
 #[test]
 fn pitch_source_defaults_to_none() {
     let data = MidiTakeData::new_midi_take(vec![note(0.0, 1.0, 60.0, 0)], 1.0, "x".into());
@@ -29,7 +29,7 @@ fn pitch_source_defaults_to_none() {
     assert!(data.legacy_mirror_notes().is_none());
 }
 
-/// 通道掩码是“只要哪几路”的唯一表达方式。
+/// The channel mask is the only way to express "only these channels".
 #[test]
 fn pitch_source_filters_channels() {
     let mut data = MidiTakeData::new_midi_take(
@@ -48,7 +48,7 @@ fn pitch_source_filters_channels() {
     assert!(derived.iter().all(|event| (event.note - 72.0).abs() < 1e-6));
 }
 
-/// 静音的音符不参与派生（“仅以选中音符为来源”用静音表达）。
+/// Muted notes do not take part in derivation ("selected notes only" is expressed by muting).
 #[test]
 fn pitch_source_skips_muted() {
     let mut data = MidiTakeData::new_midi_take(
@@ -70,7 +70,7 @@ fn pitch_source_skips_muted() {
         .all(|event| (event.note - 60.0).abs() < 1e-6));
 }
 
-/// I20：派生规则不是内容 —— 开关来源前后 content_hash 相等。
+/// I20: derivation rules are not content: content_hash is equal before and after toggling.
 #[test]
 fn pitch_source_is_not_content() {
     let mut data = MidiTakeData::new_midi_take(vec![note(0.0, 1.0, 60.0, 0)], 1.0, "x".into());
@@ -84,7 +84,7 @@ fn pitch_source_is_not_content() {
     assert_eq!(data.content_hash, before);
 }
 
-/// 旧工程：`role: pitch_reference` + `flatten: Channel(2)` ⇒ 掩码 = 1 << 2。
+/// Legacy project: `role: pitch_reference` + `flatten: Channel(2)` => mask = 1 << 2.
 #[test]
 fn legacy_role_migrates_to_pitch_source() {
     let json = serde_json::json!({
@@ -105,7 +105,7 @@ fn legacy_role_migrates_to_pitch_source() {
     assert!(data.legacy_pitch_reference.is_none());
 }
 
-/// 旧工程：`role: midi_take` 或缺省 ⇒ 不是来源。
+/// Legacy project: `role: midi_take` or absent => not a source.
 #[test]
 fn legacy_midi_take_migrates_to_none() {
     for json in [
@@ -118,7 +118,7 @@ fn legacy_midi_take_migrates_to_none() {
     }
 }
 
-/// 迁移是单向的：落盘时旧字段消失、新字段出现。
+/// Migration is one-way: old fields vanish on save and new fields appear.
 #[test]
 fn migration_never_writes_the_legacy_fields_back() {
     let json = serde_json::json!({
@@ -131,12 +131,13 @@ fn migration_never_writes_the_legacy_fields_back() {
     let written = serde_json::to_value(&data).unwrap();
     assert!(written.get("role").is_none(), "旧 role 不得回写");
     assert!(written.get("pitch_reference").is_none(), "旧选项不得回写");
-    // 落盘形状是 { enabled, options }：开关与规则分开存，关掉也不会丢规则。
+    // Saved shape is { enabled, options }: switch and rules are stored apart, so turning it
+    // off keeps the rules.
     assert_eq!(written["pitch_source"]["enabled"], true);
     assert_eq!(written["pitch_source"]["options"]["flatten"], "lowest");
 }
 
-/// 关掉来源之后音符一枚都不少（旧实现的真实用户期待）。
+/// Turning the source off loses no notes (the legacy behavior users expect).
 #[test]
 fn disabling_the_source_keeps_every_note() {
     let notes = vec![note(0.0, 1.0, 60.0, 0), note(0.5, 1.5, 64.0, 1)];
@@ -168,7 +169,7 @@ fn flatten_highest_and_lowest_are_the_two_ways_to_pick() {
         .all(|event| event.note <= 60.0));
 }
 
-/// 空的通道掩码与空内容同义（不是“覆盖成 0”）。
+/// An empty channel mask is equivalent to empty content (not "overwrite with 0").
 #[test]
 fn an_empty_mask_yields_an_empty_derivation() {
     let mut data = MidiTakeData::new_midi_take(vec![note(0.0, 1.0, 60.0, 0)], 1.0, "x".into());
@@ -220,12 +221,10 @@ fn single_channel_reports_only_a_lone_bit() {
     assert_eq!(masked(0).single_channel(), None);
 }
 
-/// 旧实现的**逐字复制**（对每个边界区间全扫一遍）。
-///
-/// 【为什么留在测试里】扫描线必须与它逐位相同：并列取值（`max_by` 取最后、
-/// `min_by` 取第一）、边界去重（与最后一个保留值比较，容差 1e-9）、相邻段
-/// 合并（1e-6）三件事只要有一处不同，用户就会看到"升级之后派生线变了"。
-/// 参考实现 + 伪随机输入比手写夹具更能钉住这三件事。
+/// Verbatim copy of the old implementation (full scan per boundary interval). The sweep line
+/// must match it bit for bit: tie-breaking (`max_by` takes the last, `min_by` the first),
+/// boundary dedup (compare with the last kept value, tolerance 1e-9) and merging adjacent
+/// segments (1e-6). A reference plus pseudo-random input pins these better than fixtures.
 fn flatten_reference(data: &MidiTakeData, options: PitchSourceOptions) -> Vec<MidiNoteEvent> {
     let source: Vec<MidiNoteEvent> = data
         .baked_notes()
@@ -292,7 +291,7 @@ fn flatten_reference(data: &MidiTakeData, options: PitchSourceOptions) -> Vec<Mi
     out
 }
 
-/// 确定性伪随机（测试不用 rand：同一条种子必须给出同一组音符）。
+/// Deterministic pseudo-random (no rand: the same seed must give the same notes).
 struct Lcg(u64);
 
 impl Lcg {
@@ -313,7 +312,7 @@ impl Lcg {
     }
 }
 
-/// 扫描线压平与参考实现**逐位相同**（含并列取值 / 边界去重 / 合并）。
+/// Sweep-line flattening equals the reference bit for bit (ties / boundary dedup / merging).
 #[test]
 fn flatten_matches_the_brute_force_reference() {
     const PITCHES: [f32; 5] = [60.0, 64.0, 67.0, 67.0, 72.0];
@@ -322,10 +321,10 @@ fn flatten_matches_the_brute_force_reference() {
         let count = 4 + rng.next_u32(14) as usize;
         let mut notes = Vec::with_capacity(count);
         for index in 0..count {
-            // 起点 / 长度量化到 1/8 秒：同一时刻、同一长度的碰撞因此经常发生。
+            // Start/length quantized to 1/8 s so same-time, same-length collisions are common.
             let start = f64::from(rng.next_u32(24)) * 0.125;
             let length = f64::from(1 + rng.next_u32(8)) * 0.125;
-            // 每 7 枚里有 1 枚故意偏 5e-10：钉住"与最后一个保留值比较"的去重。
+            // 1 in 7 notes is deliberately off by 5e-10: pins dedup against the last kept value.
             let jitter = if index % 7 == 0 { 5e-10 } else { 0.0 };
             notes.push(MidiNoteEvent {
                 start_sec: start + jitter,
@@ -355,11 +354,11 @@ fn flatten_matches_the_brute_force_reference() {
     }
 }
 
-/// 扫描线的成本必须随音符数**近似线性**增长（旧实现是 O(n²)）。
+/// Sweep-line cost must grow roughly linearly with note count (the old one was O(n^2)).
 ///
-/// 预算按构建类型分开：release 下 50ms（计划里的门禁），debug 下 2s ——
-/// 旧实现在 20000 枚音符上要跑 8 亿次比较，debug 下是分钟级，因此 2s 已经
-/// 足以证明"不再是平方级"，而不会把门禁变成对机器速度的赌注。
+/// Budgets by build type: 50 ms in release (the plan's gate), 2 s in debug. The old code
+/// needed ~800M comparisons for 20000 notes (minutes in debug), so 2 s already proves it is
+/// no longer quadratic without betting the gate on machine speed.
 #[test]
 fn flatten_perf() {
     let mut rng = Lcg(0x5EED);
@@ -393,7 +392,7 @@ fn flatten_perf() {
     );
 }
 
-/// 音高 0（C-1）是**一个音高**，不是"无音高"。
+/// Pitch 0 (C-1) is a pitch, not "no pitch".
 #[test]
 fn pitch_zero_is_a_real_pitch() {
     let mut data = MidiTakeData::new_midi_take(vec![note(0.0, 1.0, 0.0, 0)], 1.0, "x".into());
@@ -403,14 +402,14 @@ fn pitch_zero_is_a_real_pitch() {
     assert_eq!(derived[0].note, 0.0);
 }
 
-/// 空 take 的内容长度是 0（不是 1，也不是 NaN）。
+/// An empty take has content length 0 (not 1, not NaN).
 #[test]
 fn an_empty_take_has_a_zero_length() {
     let data = MidiTakeData::default();
     assert_eq!(data.effective_length_sec(), 0.0);
 }
 
-/// 内容长度永远 >= 内容末端：这是"内容长度"这个词的唯一算术表达。
+/// Content length is always >= the content end: the only arithmetic meaning of the term.
 #[test]
 fn the_length_never_falls_below_the_last_note_end() {
     let mut data = MidiTakeData::new_midi_take(vec![note(0.0, 2.0, 60.0, 0)], 2.0, "x".into());
@@ -418,13 +417,13 @@ fn the_length_never_falls_below_the_last_note_end() {
     data.normalize();
     assert_eq!(data.length_sec, 2.0);
 
-    // 更长的显式内容长度被保留：尾部静音 / 循环留白是合法内容。
+    // A longer explicit content length is kept: trailing silence / loop padding is valid.
     data.length_sec = 8.0;
     data.normalize();
     assert_eq!(data.length_sec, 8.0);
 }
 
-/// 追加一个更远的音符之后，内容长度在同一次 normalize 里被抬到它。
+/// After appending a later note, content length is raised to it in the same normalize.
 #[test]
 fn a_far_note_raises_the_length_on_normalize() {
     let mut data = MidiTakeData::new_midi_take(vec![note(0.0, 1.0, 60.0, 0)], 1.0, "x".into());
@@ -433,11 +432,9 @@ fn a_far_note_raises_the_length_on_normalize() {
     assert_eq!(data.length_sec, 13.5);
 }
 
-/// ★ 控制器事件也是内容：一条远处的 CC 把内容长度抬到它。
-///
-/// 【为什么这条必须与音符那条并列】旧实现只看 `last_note_end`：在 8 秒处画
-/// 一个 CC，而 take 长度停在 4 秒 —— Loop 周期就是 4 秒，那个 CC **永远不会播**，
-/// 而它明明画在画布上。
+/// Controller events are content too: a distant CC raises the content length to it. The old
+/// code only looked at `last_note_end`: a CC drawn at 8 s with take length 4 s never played
+/// under a 4 s Loop period although it was on the canvas.
 #[test]
 fn a_far_expression_raises_the_length_on_normalize() {
     let mut data = MidiTakeData::new_midi_take(vec![], 4.0, "x".into());
@@ -451,13 +448,13 @@ fn a_far_expression_raises_the_length_on_normalize() {
     });
     data.normalize();
     assert_eq!(data.length_sec, 8.0);
-    // 音符更远时仍然取音符（取最大，不是相加）。
+    // A farther note still wins (max, not sum).
     data.notes.push(note(0.0, 12.0, 60.0, 0));
     data.normalize();
     assert_eq!(data.length_sec, 12.0);
 }
 
-/// 弯音同样算内容（它不是"音符的附属品"，是一条独立的事件表）。
+/// Pitch bend counts as content too (an independent event table, not a note attachment).
 #[test]
 fn a_far_pitch_bend_raises_the_length_on_normalize() {
     let mut data = MidiTakeData::new_midi_take(vec![], 2.0, "x".into());
@@ -472,10 +469,9 @@ fn a_far_pitch_bend_raises_the_length_on_normalize() {
     assert_eq!(data.length_sec, 6.0);
 }
 
-/// ★ 物理上界：24 小时之外的事件是坏数据，normalize 直接丢弃。
-///
-/// 【为什么必须丢】前端把编辑时间夹在同一个数上（`MIDI_TIME_MAX_SEC`）。
-/// 两个数一旦分家，就会出现一段"画得出来、存不下"的区间。
+/// Physical upper bound: events beyond 24 hours are bad data and normalize drops them. The
+/// frontend clamps edit time to the same number (`MIDI_TIME_MAX_SEC`); if the two diverged,
+/// a range would be drawable but not storable.
 #[test]
 fn expression_time_is_clamped_to_physical_max() {
     let mut data = MidiTakeData::new_midi_take(vec![], 1.0, "x".into());
@@ -501,7 +497,7 @@ fn expression_time_is_clamped_to_physical_max() {
     assert_eq!(data.length_sec, 2.0);
 }
 
-/// 非有限的内容长度被当成 0，不会把整个时间轴污染成 NaN。
+/// A non-finite content length is treated as 0 and cannot poison the timeline with NaN.
 #[test]
 fn a_non_finite_length_is_ignored() {
     let mut data = MidiTakeData::new_midi_take(vec![note(0.0, 3.0, 60.0, 0)], 3.0, "x".into());

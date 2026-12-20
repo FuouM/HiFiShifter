@@ -1,13 +1,15 @@
-//! 整段HNSEP推理前资源保护；不切块、不改样本或退化为未处理原声。
-//! 保守模型工作区估计来自实测算子形状，不等同插件PCM额度或承诺绝对不会OOM。
+//! Resource guard before whole-clip HNSEP inference: no chunking, no sample changes, no
+//! fallback to unprocessed audio. The conservative workspace estimate comes from measured
+//! operator shapes; it is not the plugin PCM quota and does not promise there is never an OOM.
 
 const MODEL_RATE: u64 = 44100;
 const HOP: u64 = 512;
 const SEGMENT: u64 = 32;
 const SAFETY_BYTES: u64 = 512 * 1024 * 1024;
 
-/// 原模型dec1_2的Concat同时保留65+32输入与97输出；按完整对齐谱帧估计峰值。
-/// 加入复数STFT/掩码等工作域及固定模型开销。新模型仍需重新实测，不能把它当通用上界。
+/// The original model's dec1_2 Concat holds the 65+32 inputs and the 97 output at once; peak
+/// is estimated per fully aligned spectrogram frame, plus complex STFT / mask working areas
+/// and fixed model overhead. A new model must be re-measured; this is not a general bound.
 pub fn estimated_working_bytes(frames: usize, sample_rate: u32) -> Result<u64, String> {
     if sample_rate == 0 {
         return Err("HNSEP资源预检：采样率无效".into());
@@ -29,7 +31,8 @@ pub fn estimated_working_bytes(frames: usize, sample_rate: u32) -> Result<u64, S
         .ok_or_else(|| "HNSEP资源预检：工作区大小溢出".into())
 }
 
-/// 成功缓存命中后无需本检查；真正STFT/网络分配前检查系统可用物理及提交空间。
+/// Not needed after a successful cache hit; checks available physical and commit memory
+/// before the real STFT / network allocations.
 pub(crate) fn preflight(frames: usize, sample_rate: u32) -> Result<(), String> {
     let required = estimated_working_bytes(frames, sample_rate)?;
     if let Some(available) = available_memory()? {
@@ -40,7 +43,8 @@ pub(crate) fn preflight(frames: usize, sample_rate: u32) -> Result<(), String> {
     Ok(())
 }
 
-/// 短缺内存不重试分配巨型Tensor；调用方显示失败并保留旧就绪音频/编辑权威。
+/// On a memory shortfall it does not retry allocating a giant tensor; the caller shows the
+/// failure and keeps the old ready audio / edit authority.
 fn check_available(required: u64, available: u64) -> Result<(), String> {
     let guarded = required
         .checked_add(SAFETY_BYTES)
@@ -51,7 +55,8 @@ fn check_available(required: u64, available: u64) -> Result<(), String> {
     Ok(())
 }
 
-/// Windows使用官方typed系统接口，Linux只读MemAvailable；其它平台不猜测可用内存。
+/// Windows uses the official typed system API, Linux reads only MemAvailable; other platforms
+/// do not guess available memory.
 fn available_memory() -> Result<Option<u64>, String> {
     #[cfg(target_os = "windows")]
     {
@@ -60,7 +65,8 @@ fn available_memory() -> Result<Option<u64>, String> {
             dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32,
             ..Default::default()
         };
-        // SAFETY: 结构与大小取自官方windows绑定，在同步系统调用期间保持可写。
+        // SAFETY: struct and size come from the official windows bindings and stay writable
+        // for the duration of the synchronous system call.
         unsafe { GlobalMemoryStatusEx(&mut state) }
             .map_err(|error| format!("HNSEP资源预检：系统内存查询失败：{error}"))?;
         Ok(Some(state.ullAvailPhys.min(state.ullAvailPageFile)))
@@ -100,7 +106,8 @@ fn parse_linux_available(text: &str) -> Result<u64, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    /// 估计严格使用整段谱帧，不按HiFiGAN神经块低估HNSEP；缺内存明确拒绝。
+    /// The estimate uses whole-clip spectrogram frames, not HiFiGAN neural chunks (which would
+    /// underestimate HNSEP); insufficient memory is rejected explicitly.
     #[test]
     fn twelve_second_chunk_stays_well_below_two_gib() {
         let chunk = estimated_working_bytes(12 * 44_100, 44_100).unwrap();

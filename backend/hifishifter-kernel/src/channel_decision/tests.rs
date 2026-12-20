@@ -18,11 +18,11 @@ fn settled_auto_record_needs_no_scan() {
 #[test]
 fn every_context_change_invalidates_the_record() {
     let record = ChannelDecisionRecord::auto(VERDICT_FAKE_STEREO, Some(FP), SIG, REGION);
-    // 源文件被替换
+    // Source file replaced.
     assert!(needs_auto_scan(Some(record), Some(FP + 1), SIG, REGION));
-    // 抽样策略变化
+    // Sampling policy changed.
     assert!(needs_auto_scan(Some(record), Some(FP), SIG + 1, REGION));
-    // 消费区间变化（trim / 拆分）
+    // Consumed region changed (trim / split).
     assert!(needs_auto_scan(
         Some(record),
         Some(FP),
@@ -36,7 +36,8 @@ fn pending_record_is_always_retried() {
     let record = ChannelDecisionRecord::pending(None, SIG, REGION);
     assert!(record.is_pending());
     assert!(needs_auto_scan(Some(record), None, SIG, REGION));
-    // 上下文一字未变也照样重试 —— 这正是「读不到」与「已定论」的区别。
+    // Retried even when the context is unchanged: that is the difference between "unreadable"
+    // and "decided".
     assert!(needs_auto_scan(Some(record), Some(FP), SIG, REGION));
 }
 
@@ -48,15 +49,15 @@ fn user_record_is_never_scanned() {
     assert_eq!(record.chosen_mode, Some(2));
     assert!(!record.is_authoritative_for(None, SIG, REGION));
     assert!(!needs_auto_scan(Some(record), Some(FP), SIG, REGION));
-    // 连上下文变化也不该把它拉回候选：用户的选择是终局的。
+    // Even a changed context must not make it a candidate again: the user's choice is final.
     assert!(!needs_auto_scan(Some(record), Some(FP + 1), SIG + 1, None));
 }
 
 #[test]
 fn a_user_seal_without_a_recorded_choice_is_not_a_seal() {
-    // 回归：加载边界曾把"没有档案"批量伪造成用户封印（标着用户决定、却没记
-    // 用户选了什么）。本程序写出的每个工程都是 v5，于是那个伪造让折叠功能
-    // 对所有保存过的工程永久失效 —— 右键"扫描假立体声并转换"什么都不做。
+    // Regression: the load boundary used to fabricate user seals from "no record" (marked as
+    // user-decided without recording a choice), which disabled folding for every saved
+    // project.
     let fabricated = ChannelDecisionRecord {
         origin: ORIGIN_USER,
         verdict: VERDICT_USER,
@@ -82,7 +83,7 @@ fn user_seal_round_trips_with_the_chosen_mode() {
     assert_eq!(back, record);
     assert_eq!(back.chosen_mode, Some(3));
 
-    // 越界模式在构造时被规范化，绝不会把非法值写进档案。
+    // An out-of-range mode is normalized at construction, never written into the record.
     assert_eq!(ChannelDecisionRecord::user(99).chosen_mode, Some(0));
 }
 
@@ -100,7 +101,8 @@ fn record_round_trips_through_serde() {
     let back: ChannelDecisionRecord = serde_json::from_str(&json).expect("deserialize");
     assert_eq!(record, back);
 
-    // 缺字段的旧档案必须能读出来（前向兼容：手改 / 未来加字段）。
+    // Old records with missing fields must still load (forward compatibility: hand edits,
+    // future fields).
     let sparse: ChannelDecisionRecord =
         serde_json::from_str(r#"{"origin":1,"verdict":4}"#).expect("sparse");
     assert_eq!(sparse.origin, ORIGIN_USER);

@@ -1,6 +1,6 @@
 use super::*;
 
-/// 每个测试一个独立沙箱（进程 id + 名字），析构时清理。
+/// One sandbox per test (process id + label), cleaned up on drop.
 struct Scratch(PathBuf);
 
 impl Scratch {
@@ -38,13 +38,13 @@ fn write(path: &Path, bytes: &[u8]) {
     std::fs::write(path, bytes).unwrap();
 }
 
-/// 设置搬过去、缓存被**拆到**缓存根、其余本地数据留在本地根。
+/// Settings move over, caches are split into the cache root, other local data stays.
 #[test]
 fn migrates_settings_and_splits_cache_from_local_data() {
     let scratch = Scratch::new("split");
-    // 【为什么分成两个父目录】真实布局里设置住在 Roaming、本地数据住在 Local；
-    // 两者的叶子同名不同大小写（HiFiShifter / hifishifter），放在同一个父目录下
-    // 在 Windows 上就是**同一个目录**（文件系统大小写不敏感），测试会测到别的东西。
+    // Two parent directories: the real layout keeps settings in Roaming and local data in
+    // Local, and the leaves differ only by case (HiFiShifter / hifishifter), which would be
+    // the same directory on a case-insensitive Windows filesystem.
     let legacy_config = scratch
         .path()
         .join("old-roaming/com.arounder.hifishifter/HiFiShifter");
@@ -99,7 +99,7 @@ fn migrates_settings_and_splits_cache_from_local_data() {
     assert!(scratch.marker().is_file(), "标记没有落下");
 }
 
-/// 新旧同时存在时**一份都不搬**，且不改动任何一边。
+/// When both exist nothing is moved and neither side is changed.
 #[test]
 fn does_not_merge_when_both_roots_exist() {
     let scratch = Scratch::new("both");
@@ -131,7 +131,7 @@ fn does_not_merge_when_both_roots_exist() {
     assert!(!scratch.marker().exists(), "跳过时不该写标记");
 }
 
-/// 第二次调用必须直接返回 AlreadyDone，且不再动任何文件。
+/// A second call returns AlreadyDone and touches nothing.
 #[test]
 fn is_idempotent_via_marker() {
     let scratch = Scratch::new("idempotent");
@@ -148,7 +148,7 @@ fn is_idempotent_via_marker() {
         run_migration(&roots, &scratch.marker(), &scratch.lock()).outcome,
         MigrationOutcome::Migrated
     );
-    // 旧位置又出现一份（老版本重装留下的）：标记在，就不再搬。
+    // A new copy appears at the old location (old version reinstalled): the marker stops a move.
     write(&legacy.join("a.json"), b"y");
     assert_eq!(
         run_migration(&roots, &scratch.marker(), &scratch.lock()).outcome,
@@ -158,7 +158,7 @@ fn is_idempotent_via_marker() {
     assert_eq!(std::fs::read(legacy.join("a.json")).unwrap(), b"y");
 }
 
-/// 局部失败（某项搬不动）不能中断其余项，也不写标记（下次还会重试）。
+/// A partial failure must not stop the other roots, and writes no marker (retried next time).
 #[test]
 fn survives_partial_local_move() {
     let scratch = Scratch::new("partial");
@@ -166,7 +166,7 @@ fn survives_partial_local_move() {
     let good_current = scratch.path().join("new/HiFiShifter");
     write(&good_legacy.join("a.json"), b"x");
 
-    // 「坏的」旧根指向一个不存在也不可读的位置：rename 与 copy 都会失败。
+    // The "broken" old root points at a missing, unreadable location: rename and copy both fail.
     let broken = scratch.path().join("old/missing");
     let broken_current = scratch.path().join("new/never");
 
@@ -184,13 +184,13 @@ fn survives_partial_local_move() {
     ];
     let report = run_migration(&roots, &scratch.marker(), &scratch.lock());
 
-    // 坏的那条根本不进 pending（目录不存在），好的那条照常搬完。
+    // The broken one never enters pending (no directory); the good one moves as usual.
     assert_eq!(report.outcome, MigrationOutcome::Migrated, "{report:?}");
     assert!(good_current.join("a.json").is_file());
 }
 
-/// 两个并发调用者：一个搬，另一个要么等标记、要么按各自结局收场，
-/// 但结果必须是"文件完整、没有半成品"。
+/// Two concurrent callers: one moves, the other waits or ends on its own; the result must be
+/// complete files with no half-moved state.
 #[test]
 fn two_concurrent_callers_do_not_corrupt() {
     let scratch = Scratch::new("concurrent");

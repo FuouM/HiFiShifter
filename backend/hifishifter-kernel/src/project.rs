@@ -1,3 +1,7 @@
+//! Project file model, serialization and load migrations.
+//!
+//! Design notes: docs/backend/hifishifter-kernel/project.md
+
 use crate::state::{SynthPipelineKind, TimelineState};
 use crate::time_stretch::UserStretchAlgorithm;
 use crate::unicode_path::{
@@ -42,33 +46,32 @@ impl CustomScale {
     }
 }
 
-// ─── 媒体注册表 ────────────────────────────────────────────────────────────────
+// --- Media registry ---
 
-/// 工程媒体文件注册表条目，用于追踪音频文件的路径和完整性。
+/// Project media registry entry.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MediaEntry {
-    /// 唯一标识符。
     pub id: String,
-    /// 导入时的原始绝对路径。
+    /// Original absolute path at import time.
     pub original_path: String,
-    /// 相对于工程文件的相对路径（保存时写入）。
+    /// Path relative to the project file (written on save).
     pub relative_path: String,
-    /// 文件内容的 SHA-256 哈希，用于完整性校验。
+    /// SHA-256 of the file content, for integrity checks.
     pub sha256: [u8; 32],
 }
 
-// ─── 合成配置 ──────────────────────────────────────────────────────────────────
+// --- Synthesis configuration ---
 
-/// 工程级合成配置。
+/// Project-level synthesis configuration.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct SynthConfig {
-    /// 工程默认合成管线，`None` 时由 Track 的 `pitch_analysis_algo` 决定。
+    /// Project default synthesis pipeline; with `None` the Track's `pitch_analysis_algo` decides.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_pipeline: Option<SynthPipelineKind>,
-    /// 工程级外部时间拉伸算法覆盖；`None` 表示继承全局默认值。
+    /// Project override of the external time stretch algorithm; `None` inherits the default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stretch_algorithm_override: Option<UserStretchAlgorithm>,
-    /// 工程级 HiFiGAN mel-stretch 开关覆盖；`None` 表示继承全局默认值。
+    /// Project override of the HiFiGAN mel-stretch switch; `None` inherits the default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hifigan_mel_stretch_override: Option<bool>,
 }
@@ -81,41 +84,16 @@ impl SynthConfig {
     }
 }
 
-// ─── 工程文件 ──────────────────────────────────────────────────────────────────
+// --- Project file ---
 
-/// 当前程序读写的最新工程文件版本号。
+/// Latest project file version read and written by this program.
 ///
-/// 打开工程时若文件版本高于该值，必须先经用户确认后才能尝试加载。
+/// A file with a higher version must be confirmed by the user before loading is attempted.
+/// Version history (v4 to v8) and the reason v7 keeps no compatibility branch:
+/// see docs/backend/hifishifter-kernel/project.md.
 ///
-/// v4：Clip Take 结构（`takes` + `active_take_id`）、`Clip.loop_enabled`
-/// （Loop / 循环源属性）与 `Clip.snap_offset_sec`。v3 及更早的扁平 Clip
-/// 打开时迁移为单 Take，并按"为新的音频块启用循环"设置补齐 Loop
-/// （见 open_project）。
-///
-/// v5：`ClipTake` 新增 `channel_mode`（声道模式，0..=4 对齐 REAPER
-/// CHANMODE）与 `source_channels`（源声道数）。旧工程反序列化时
-/// `channel_mode` 缺省为 0（正常）、`source_channels` 缺省为 None，
-/// `finalize_timeline_for_session` 阶段对越界值规范化 —— 无需数据搬移。
-///
-/// v5 同期还加入了记事本字段：`notes_markdown`（正文）与 `notebook_assets`
-/// （附件登记表 —— 图片与 HiFiShifter 剪贴板载荷，字节以 base64 **内嵌在
-/// 工程文件里**，因此工程自包含：拷走/分享/打包都不会丢图）。两者都带
-/// `serde(default)`，缺省为空，旧文件照常打开。
-/// 当前工程文件格式版本。
-///
-/// v7：参数块改为“Take 源域编辑集 + 派生视图”。
-///
-/// v8 有两件事同时落定：
-/// 1. 增益三层归一。v7 及更早的工程只有一个增益（存在 take 上），打开时
-///    一次性提升到 item 层；v8 起 normalize_takes 不再做层间搬移。
-/// 2. Take 级 MIDI 内容（`ClipTake.midi_take`）成为权威；旧
-///    `midi_note_data` 降为 `role=PitchReference` 的兼容镜像。加载时自动
-///    把旧音高参考块迁移成 `MidiTakeData{ role: PitchReference }`，因此旧工程
-///    的听感/渲染行为不变。
-///
-/// 【为什么 v7 不保留兼容分支】开发版从未分发给终端用户；旧的绝对帧块、
-/// 合并意图与切分/伸缩记录全部删除。旧工程里的这些字段被 serde 忽略，
-/// 块编辑从空集开始。
+/// v7: param blocks became "Take source-domain edit set + derived view"; v8: three-layer gain
+/// normalization and Take-level MIDI content (`ClipTake.midi_take`) became authoritative.
 pub const CURRENT_PROJECT_FILE_VERSION: u32 = 8;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -123,24 +101,21 @@ pub const CURRENT_PROJECT_FILE_VERSION: u32 = 8;
 pub struct ProjectFile {
     pub version: u32,
     pub name: String,
-    /// 用户笔记；为空时省略（旧版本已容忍缺省，且空内容无可丢失信息）。
+    /// User notes; omitted when empty.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub notes_markdown: String,
-    /// 记事本附件登记表：图片与剪贴板载荷，**字节（base64）内嵌在这里**。
-    ///
-    /// 用 `BTreeMap` 而非 `HashMap`：序列化顺序稳定，工程文件在不同次保存
-    /// 之间可二进制比对。
+    /// Notebook attachments (images / clipboard payloads) with **bytes (base64) embedded here**;
+    /// a `BTreeMap` keeps the serialization order stable.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub notebook_assets: BTreeMap<String, crate::notebook_assets::NotebookAsset>,
     pub timeline: TimelineState,
-    /// 工程的基础音乐参数（基准音阶/拍号/网格）始终序列化。
-    /// 这些参数定义工程的语义身份，不能依赖"缺省 = 默认值"的隐式规则：
-    /// 一旦未来版本调整默认值，历史文件将静默改变含义，且不利于跨版本兼容与维护。
+    /// Base musical parameters (scale / time signature / grid) are always serialized; they must
+    /// not rely on "absent = default".
     #[serde(default = "default_base_scale")]
     pub base_scale: String,
     #[serde(default = "default_beats_per_bar")]
     pub beats_per_bar: u32,
-    /// 工程基准拍号分母（v2 新增，旧工程反序列化时默认 4）。
+    /// Base time signature denominator (new in v2; old projects deserialize to 4).
     #[serde(default = "default_time_signature_denominator")]
     pub time_signature_denominator: u32,
     #[serde(default = "default_grid_size")]
@@ -149,17 +124,14 @@ pub struct ProjectFile {
     pub use_custom_scale: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub custom_scale: Option<CustomScale>,
-    /// 媒体文件注册表（v2 新增，旧工程反序列化时默认为空）。
+    /// Media file registry (new in v2; empty for old projects).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub media_registry: Vec<MediaEntry>,
-    /// 工程级合成配置（v2 新增，旧工程反序列化时使用默认值）。
+    /// Project-level synthesis configuration (new in v2; default for old projects).
     #[serde(default, skip_serializing_if = "SynthConfig::is_default")]
     pub synth_config: SynthConfig,
-    /// 保存本工程时是否一并写出 UNDO 操作记录数据。
-    ///
-    /// 这是**工程级**开关（与「新建工程默认值」的全局设置相互独立）：
-    /// 只影响保存，打开工程时总是尝试读取 UNDO 数据。缺省（旧文件没有该
-    /// 字段）= 不写出，与全局「新建工程默认值」一致（默认关闭）。
+    /// Whether saving also writes the UNDO operation records (project-level; opening always
+    /// tries to read them). Absent in old files means off.
     #[serde(default)]
     pub save_undo_history: bool,
 }
@@ -208,7 +180,7 @@ fn default_grid_size() -> String {
     "1/4".to_string()
 }
 
-// ─── 序列化 / 反序列化 ─────────────────────────────────────────────────────────
+// --- Serialization / deserialization ---
 
 #[derive(Debug, Deserialize)]
 struct ProjectFileVersionProbe {
@@ -216,10 +188,7 @@ struct ProjectFileVersionProbe {
     version: Option<u32>,
 }
 
-/// 只读取工程文件头部的版本号，不解析完整时间轴。
-///
-/// 即使未来版本的工程文件因结构变化而无法完整反序列化，打开工程时也能
-/// 先依据版本号向用户发出“可能不兼容”的警告。
+/// Read only the version number at the head of the project file (no full timeline parse).
 pub fn read_project_file_version(bytes: &[u8]) -> Option<u32> {
     if let Ok(probe) = rmp_serde::from_slice::<ProjectFileVersionProbe>(bytes) {
         if probe.version.is_some() {
@@ -231,36 +200,22 @@ pub fn read_project_file_version(bytes: &[u8]) -> Option<u32> {
         .and_then(|probe| probe.version)
 }
 
-/// 所有磁盘形态共用的加载迁移。
-///
-/// JSON 与 MessagePack 两条分支必须走同一套规则，否则同一种旧工程会因为保存
-/// 格式不同而表现不一致。
+/// Load migration shared by all on-disk forms (JSON and MessagePack follow the same rules).
 fn apply_load_migrations(mut pf: ProjectFile) -> ProjectFile {
-    // 【顺序红线】normalize_clip_takes() 必须发生在任何
-    // sync_clip_takes_from_flat() 之前。
-    //
-    // Clip 上的媒体字段（source_path / duration_* / loop_enabled / channel_mode…）
-    // 是 active take 的**内存投影**，用 #[serde(skip_serializing)] 省略。
-    // 刚从磁盘反序列化时它们全是 None；而 v7 及更早的工程把媒体只存在 takes
-    // 里。先 sync 会把空投影写回 Take，抹掉 source_path、时长、Loop、声道模式，
-    // 于是打开旧工程后每条 Clip 都变成"没有音频源"的无源占位 —— 界面再把它
-    // 误报成"正在等待宿主完成音频分配"。
-    //
-    // 正确方向永远是 Take → Clip：先 normalize 物化投影，再让后续迁移读 Take。
+    // Ordering red line: normalize_clip_takes() must run before any sync_clip_takes_from_flat()
+    // (the Clip media fields are only a projection of the active take; syncing first would erase
+    // them). The direction is always Take to Clip.
     pf.timeline.normalize_clip_takes();
-    // v8 一次性迁移：旧工程的"唯一那层增益"住在 take 上，而 v8 起旋钮编辑
-    // item 层。只在这里搬一次，normalize_takes / pack / duplicate 不再搬层。
-    // 必须放在 normalize 之后：v4 之前的扁平工程还没有 takes，normalize 会先
-    // 由 Clip 投影物化出单 Take，迁移才看得见那个增益。
+    // v8 one-shot migration: the old single gain moves from the take to the item layer, after
+    // normalize (pre-v4 flat projects have no takes until normalize materializes one).
     if pf.version < 8 {
         for clip in &mut pf.timeline.clips {
             clip.migrate_legacy_gain_split();
         }
     }
     pf.timeline.migrate_legacy_common_param_curves();
-    // 旧 dense 格式（pitch_edit 是 pitch_orig 的整条副本）只在这里归零一次；
-    // 读路径 `ensure_params_for_root` 不再按值归一化（那会把 VocalShifter 导入
-    // 的合法目标线清零）。
+    // The old dense format (pitch_edit a full copy of pitch_orig) is zeroed once here, not on
+    // the read path (that would clear legitimate VocalShifter-imported target lines).
     let cleared_dense = pf.timeline.migrate_legacy_dense_pitch_edit();
     if cleared_dense > 0 {
         log::info!(
@@ -294,15 +249,14 @@ fn apply_load_migrations(mut pf: ProjectFile) -> ProjectFile {
     pf
 }
 
-/// 从字节流加载工程文件，自动检测格式。
-///
-/// 优先尝试 MessagePack 格式（v3），失败后 fallback 到 JSON（v1/v2 兼容）。
+/// Load a project file from bytes with automatic format detection: MessagePack first (v3), then
+/// JSON as fallback (v1/v2 compatibility).
 pub fn load_project_file(bytes: &[u8]) -> Result<ProjectFile, String> {
-    // 先尝试 MessagePack（新格式）
+    // Try MessagePack first (new format).
     if let Ok(pf) = rmp_serde::from_slice::<ProjectFile>(bytes) {
         return Ok(apply_load_migrations(pf));
     }
-    // fallback：JSON（兼容旧工程文件）
+    // Fallback: JSON (old project files).
     serde_json::from_slice(bytes)
         .map_err(|e| format!("无法解析工程文件: {}", e))
         .map(apply_load_migrations)
@@ -317,15 +271,13 @@ pub fn is_json_project_path(path: &Path) -> bool {
 
 pub fn serialize_project_file_for_path(pf: &ProjectFile, path: &Path) -> Result<Vec<u8>, String> {
     if is_json_project_path(path) {
-        // 当用户选择 .json 后缀时，按 JSON 文本保存工程。
-        // 使用紧凑输出：工程文件以可移植/可读为主，不承担人工编辑的排版职责，
-        // pretty-printing 会给长参数曲线文件带来成倍的缩进开销。
+        // A .json suffix saves compact JSON (pretty-printing bloats long parameter curves).
         return serde_json::to_vec(pf).map_err(|e| e.to_string());
     }
     rmp_serde::to_vec_named(pf).map_err(|e| e.to_string())
 }
 
-// ─── 路径处理 ──────────────────────────────────────────────────────────────────
+// --- Path handling ---
 
 pub fn project_name_from_path(path: &Path) -> String {
     path.file_stem()
@@ -406,7 +358,7 @@ pub fn prepare_source_paths_for_save(mut tl: TimelineState, project_path: &Path)
                 take.source_path_relative = None;
             }
         }
-        // active take 的内存投影与磁盘数据保持一致。
+        // Keep the in-memory projection of the active take consistent with the on-disk data.
         let active_take = c
             .active_take_id
             .as_deref()
@@ -424,19 +376,10 @@ fn curve_is_all_zero(curve: &[f32]) -> bool {
     curve.iter().all(|value| *value == 0.0)
 }
 
-/// 保存工程文件前的专门精简处理。
-///
-/// 与内存中的运行时 `TimelineState` 不同，落盘数据采用如下策略：
-/// - 基础/语义参数（音准曲线之外的用户配置）一律原样序列化，确保自描述性
-///   与跨版本兼容（见 `Track` / `Clip` / `ProjectFile` 上的 serde 注解）。
-/// - 纯缓存/派生数据置空后仍以 `null`/空值落盘（字段保持存在，兼容旧版本
-///   反序列化要求字段必须存在），内容由现有分析/波形管线重新生成：
-///   - `waveform_preview`：波形预览缓存（前端另有 mipmap 二进制缓存）。
-///   - `pitch_edit` / `pitch_orig` 的冗余副本：未编辑时二者相同，只保留 orig；
-///     已编辑时 orig 仍可能作为未编辑帧的基线，因此按需保留。
-///   - `tension_orig`：从未参与渲染，属于历史遗留字段。
-///   - 全零曲线与空 `extra_curves`：与反序列化后的默认值语义完全一致。
-///   - `project_scale_notes`：可由 `base_scale` / `custom_scale` / tempo map 重建。
+/// Slimming before saving: base/semantic parameters are serialized as is; pure cache/derived
+/// data (`waveform_preview`, the redundant `pitch_edit` / `pitch_orig` copy, `tension_orig`,
+/// all-zero curves, `project_scale_notes`) is emptied but the fields stay (old versions need
+/// them) and are regenerated later.
 pub fn prepare_timeline_for_project_save(
     mut tl: TimelineState,
     project_path: &Path,
@@ -444,14 +387,12 @@ pub fn prepare_timeline_for_project_save(
     tl.sync_clip_takes_from_flat();
     for clip in &mut tl.clips {
         for take in &mut clip.takes {
-            // 保存前把权威 MIDI 内容写成旧版本可读镜像：音高参考仍可被旧
-            // 版本打开；普通 MIDI Take 的镜像为空（旧版本看到空片段，而不是
-            // 一条错误的音高覆盖）。
+            // Write the authoritative MIDI content as a mirror older versions can read (a plain
+            // MIDI Take mirrors as empty, not as a wrong pitch override).
             take.normalize_midi_take();
             take.waveform_preview = None;
-            // 保证保存的工程中携带用于后续哈希匹配的内容指纹。
-            // 已持久化或运行时刚更新的值保持不变；旧工程没有指纹时按当前
-            // 磁盘文件补算一次，文件缺失则继续保持 None。
+            // Ensure the saved project carries the content fingerprint: old projects without one
+            // get it computed once from disk (None when the file is missing).
             if take.source_file_fingerprint.is_none() {
                 if let Some(source_path) = take.source_path.as_deref().map(str::trim) {
                     if !source_path.is_empty() {
@@ -470,8 +411,7 @@ pub fn prepare_timeline_for_project_save(
         if let Some(take) = active_take {
             take.apply_to_clip(clip);
         }
-        // 注意：duration_sec / duration_frames / source_sample_rate 是基础媒体信息，
-        // 始终原样序列化（不省略），以免旧版本读取时缺少必需字段。
+        // Base media information (duration_*, source_sample_rate) is always serialized.
         if let Some(curves) = clip.extra_curves.as_mut() {
             curves.retain(|_, curve| !curve.is_empty());
             if curves.is_empty() {
@@ -486,11 +426,10 @@ pub fn prepare_timeline_for_project_save(
     }
 
     for params in tl.params_by_root_track.values_mut() {
-        // 派生视图不是权威，保存前必须清空；打开工程后按编辑集重建。
+        // The derived view is not authoritative: clear it before saving.
         params.param_block_view = None;
         if params.pitch_edit_user_modified {
-            // 用户只编辑了部分帧时，orig 仍是未编辑帧的显示/导出基线，保留；
-            // 全零 orig 没有信息量，直接省略。
+            // orig is the baseline of unedited frames and is kept; an all-zero orig is omitted.
             if curve_is_all_zero(&params.pitch_orig) {
                 params.pitch_orig.clear();
             }
@@ -498,30 +437,29 @@ pub fn prepare_timeline_for_project_save(
                 params.pitch_edit.clear();
             }
         } else {
-            // 未编辑时 pitch_edit 只是 pitch_orig 的同步副本，落盘一份即可。
+            // Unedited, pitch_edit is just a synced copy of pitch_orig; persisting one is enough.
             params.pitch_edit.clear();
             if curve_is_all_zero(&params.pitch_orig) {
                 params.pitch_orig.clear();
             }
         }
 
-        // tension_orig 目前没有任何读取路径写入非零数据，且渲染只消费
-        // extra_curves / tension_edit；落盘时始终省略。
+        // tension_orig is never read by rendering; always omitted on save.
         params.tension_orig.clear();
         if curve_is_all_zero(&params.tension_edit) {
             params.tension_edit.clear();
         }
 
-        // 空曲线与缺失 key 语义相同（都取参数默认值）。
+        // An empty curve and a missing key mean the same (the parameter default).
         params.extra_curves.retain(|_, curve| !curve.is_empty());
     }
-    // 精简后没有任何用户数据的 root-track 参数记录直接删除；
-    // 打开工程时会按需用 ensure_params_for_root 重新创建。
+    // A root-track parameter record with no user data after slimming is deleted; opening a
+    // project recreates it on demand with ensure_params_for_root.
     tl.params_by_root_track
         .retain(|_, params| !params.is_empty_project_data());
 
-    // project_scale_notes 是 base_scale / custom_scale / tempo map 的派生缓存，
-    // 打开工程时会重新计算（见 open_project 中的 effective_scale_notes）。
+    // project_scale_notes is a derived cache of base_scale / custom_scale / tempo map and is
+    // recomputed on open (see effective_scale_notes in open_project).
     tl.project_scale_notes.clear();
 
     prepare_source_paths_for_save(tl, project_path)
@@ -579,11 +517,9 @@ pub fn resolve_source_paths_on_open(
                 .as_ref()
                 .filter(|_| resolved_absolute.is_none())
             {
-                // 历史绝对路径的**读时**重映射：布局迁移（见 `crate::app_paths_migrate`）
-                // 把 `imported_media` 之类的素材搬走后，旧工程里的绝对路径会指向不存在的
-                // 旧根。只映射 app_paths 认识的旧根（用户自己的素材路径一个字都不动），
-                // 且映射后的文件必须真的存在 —— 否则保持原路径，走既有"缺失文件"流程。
-                // 这里**不写回**：用户下次保存工程时路径自然更新。
+                // Read-time remapping of historical absolute paths after the layout migration
+                // (`crate::app_paths_migrate`): only old roots known to app_paths are mapped, the
+                // mapped file must exist, and nothing is written back.
                 let p = crate::app_paths::remap_legacy_app_path(sp)
                     .unwrap_or_else(|| PathBuf::from(sp));
                 if p.is_absolute() {
@@ -661,7 +597,7 @@ pub fn resolve_source_paths_on_open(
                 missing_files.insert(missing_abs);
             }
         }
-        // 把 active take 的解析结果物化到内存投影。
+        // Materialize the resolved active take into the in-memory projection.
         let active_take = c
             .active_take_id
             .as_deref()
@@ -676,20 +612,10 @@ pub fn resolve_source_paths_on_open(
     (tl, missing_files.into_iter().collect())
 }
 
-/// 把**刚反序列化**出来的 `TimelineState` 整理成可投入会话使用的形态。
-///
-/// 磁盘形态（工程文件 / `-UNDO` 伴生文件）与运行时形态并不等价：
-/// - `Clip` 上的媒体字段（`source_path` / `duration_frames` /
-///   `source_sample_rate` / 内容指纹 / 波形预览…）是 active take 的**内存
-///   投影**，以 `#[serde(skip_serializing)]` 省略，权威数据只在 `takes` 里；
-/// - `source_file_mtime` / `source_file_size` 等运行时元数据是 `#[serde(skip)]`；
-/// - `project_scale_notes`、空参数记录等派生/可重建数据在保存时会精简掉。
-///
-/// 因此任何「反序列化后直接用」的路径都必须走这里统一物化：**少了
-/// `normalize_clip_takes()` 这一步，恢复出来的 Clip 就只有时间位置、没有
-/// 音频**（典型症状：读取 `-UNDO` 后撤销，Clip 里的音频内容被清空）。
-///
-/// 工程打开与操作记录恢复共用此函数，避免两条恢复路径各自演化而漂移。
+/// Turn a freshly deserialized `TimelineState` into a session-ready form. The on-disk form
+/// (project file / `-UNDO` file) differs from the runtime form (Clip media fields are a
+/// projection of the active take), so every "use right after deserialization" path must go
+/// through here; project open and operation-record recovery share it.
 pub fn finalize_timeline_for_session(
     timeline: crate::state::TimelineState,
     project_path: &Path,
@@ -697,9 +623,8 @@ pub fn finalize_timeline_for_session(
 ) -> (crate::state::TimelineState, Vec<String>) {
     let (mut tl, missing_files) = resolve_source_paths_on_open(timeline, project_path);
 
-    // 旧工程兼容迁移（仅 v3 及更早）：source_end_sec == 0.0 曾表示"到源文件
-    // 末尾"，新语义要求它是真实的结束时间，此处自动修正为 duration_sec 或
-    // length_sec。v4+ 工程的 se 恒为真实坐标，不得改写。
+    // v3 and earlier: source_end_sec == 0.0 meant "to the end of the source file"; correct it to
+    // duration_sec or length_sec. v4+ projects must not be rewritten.
     if project_file_version < 4 {
         for clip in &mut tl.clips {
             if clip.source_end_sec == 0.0 {
@@ -707,8 +632,8 @@ pub fn finalize_timeline_for_session(
             }
         }
     }
-    // v4 迁移：v3 及更早的工程 Clip 不携带 loop_enabled，按当前"为新的音频块
-    // 启用循环"设置作为这些既有**音频** Clip 的 Loop 属性。
+    // v4 migration: the "enable loop for new audio blocks" setting becomes the Loop attribute of
+    // existing **audio** Clips.
     if project_file_version < 4 {
         let default_loop = crate::config::loop_new_clips_default();
         for clip in &mut tl.clips {
@@ -717,42 +642,37 @@ pub fn finalize_timeline_for_session(
             }
         }
     }
-    // 非 Loop 存储窗口规范化（对**所有版本**生效）+ take 窗口自愈。
+    // Normalize the non-Loop stored window (all versions) + take window self-healing.
     for clip in &mut tl.clips {
         crate::state::normalize_nonloop_source_window(clip);
         crate::state::normalize_nonloop_all_take_windows(clip);
     }
-    // 上面的规范化改的是 active take 内存投影：先写回 Take 权威数据。
+    // Write the normalized projection back to the authoritative Take data first.
     tl.sync_clip_takes_from_flat();
-    // v8 一次性迁移：旧工程的“唯一那层增益”住在 take 上，而 v8 起旋钮编辑
-    // item 层。只在这里搬一次，normalize_takes / pack / duplicate 不再搬层。
+    // v8 one-shot migration: the old single gain moves from the take to the item layer, once.
     if project_file_version < 8 {
         for clip in &mut tl.clips {
             clip.migrate_legacy_gain_split();
         }
     }
-    // 再由 Take 物化回 Clip 投影（补齐 duration_frames / source_sample_rate /
-    // 指纹 / 波形等被序列化省略的字段），并顺带完成旧 Fade 字段迁移。
+    // Then materialize Take back into the Clip projection and finish the legacy Fade migration.
     tl.normalize_clip_takes();
     tl.migrate_legacy_common_param_curves();
-    // 张力/气声曲线存在但开关未开 ⇒ 自动置位开关（否则会静默失去效果，见该函数说明）。
-    // 传入版本号以**只跑一次**：见该函数的 one-shot 说明。
+    // Tension/breath curves present but the switch off: turn the switch on (else the effect is
+    // silently lost, see that function). The version number makes it run only once.
     tl.migrate_legacy_breath_separation(project_file_version);
-    // 归一化轨道顺序（Vec 顺序 == 显示顺序）与 Tempo Map（排序/钳制/补 0 点）。
+    // Normalize track order (Vec order == display order) and the Tempo Map (sort / clamp / add
+    // the 0 point).
     tl.normalize_track_vec();
     tl.normalize_tempo_map();
-    // 运行时文件元数据（外部文件变更检测）：不落盘，按当前磁盘补算。
+    // Runtime file metadata (external change detection): not persisted, computed from disk now.
     for clip in &mut tl.clips {
         crate::state::TimelineState::populate_clip_file_metadata(clip);
     }
     tl.sync_clip_takes_from_flat();
 
-    // 加载边界：清掉历史上被批量伪造的"用户封印"（标着用户决定、却没有记录
-    // 用户选了什么）。它们会让 Take 永久免疫于折叠，而本程序写出的每个工程都
-    // 是 v5，等于折叠功能对所有保存过的工程失效 —— 必须清回"未判定"重新裁决。
-    //
-    // 与工程版本**无关**：判定该不该扫的依据是档案本身（谁定的、选了什么），
-    // 不是版本号。这也是"版本号只用于格式迁移、不用于语义推断"的落点。
+    // Load boundary: clear historically mass-forged "user seals" (a user decision without a
+    // recorded choice) so they return to "undecided"; independent of the project version.
     let cleared = tl.clear_untrusted_channel_seals();
     if cleared > 0 {
         log::info!("[open_project] cleared {cleared} fabricated channel seal(s) back to undecided");

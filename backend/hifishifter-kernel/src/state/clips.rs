@@ -1,10 +1,8 @@
-//! `TimelineState` 的 **Clip 命令层**：新增、移动、删除、状态修补、批量创建/复制、
-//! 分割（含过渡选项）、粘合、编组、静音区间清除、导入替换、音高参考转换。
+//! `TimelineState` clip command layer: add, move, delete, state patching, bulk create/copy,
+//! split (with transitions), glue, grouping, silence cut, import/replace, pitch-reference
+//! conversion.
 //!
-//! 【为什么单独一个文件】`state/model.rs` 曾以单个 13k 行文件同时承载类型定义与
-//! 全部 `impl TimelineState` 方法，改任何一行都在上万行上下文里 review。本文件
-//! 只是把 `impl TimelineState` 的 Clip 域方法搬进独立 `impl` 块（Rust 允许同一
-//! 类型跨文件 `impl`）—— 纯机械搬家，零行为变化；类型真值仍在 [`super::model`]。
+//! Design notes: docs/backend/hifishifter-kernel/state/clips.md
 
 use super::model::*;
 use crate::audio_utils::try_read_wav_info;
@@ -15,12 +13,10 @@ use std::path::Path;
 use uuid::Uuid;
 
 impl TimelineState {
-    /// 新建一个 Clip（空白 / 引用已有媒体）。
-    ///
-    /// **本函数不做导入声道策略判定**：它在持锁状态下运行，而策略判定在智能
-    /// 模式下需要解码音频。需要判定的调用方应在锁外用
-    /// `crate::channel_policy::precompute_decision` 算好，再在锁内调用
-    /// [`Self::apply_channel_decision_to_clip`]。
+    /// Adds a clip (blank / referencing existing media). Does **not** decide the import
+    /// channel policy (it runs under the lock; smart mode decodes audio): callers compute it
+    /// outside the lock with `crate::channel_policy::precompute_decision`, then call
+    /// [`Self::apply_channel_decision_to_clip`] inside.
     pub fn add_clip(
         &mut self,
         track_id: Option<String>,
@@ -49,7 +45,7 @@ impl TimelineState {
                 pitch_analysis_algo: PitchAnalysisAlgo::default(),
                 color: track_palette_color(self.tracks.len()),
             });
-            // 维持"Vec 顺序 == 显示顺序"不变式（新轨道排在末尾）。
+            // Keep "Vec order == display order" (the new track goes last).
             self.normalize_track_vec();
         }
 
@@ -92,7 +88,7 @@ impl TimelineState {
             if let Some(sp) = source_path.as_deref() {
                 let p = std::path::Path::new(sp);
                 if p.exists() {
-                    // 记录文件元数据 + 内容指纹，用于检测外部修改
+                    // Record file metadata + content fingerprint to detect external edits.
                     if let Ok(meta) = std::fs::metadata(p) {
                         computed_size = Some(meta.len());
                         computed_mtime = meta
@@ -102,10 +98,9 @@ impl TimelineState {
                             .map(|d| d.as_secs());
                     }
                     computed_fp = crate::audio_utils::compute_file_fingerprint(p);
-                    // 视频文件只做 O(1) header 探测：try_read_wav_info 会为生成
-                    // preview 全量解码整条音轨，大视频导入时会造成长时间阻塞，
-                    // 且该结果随后会被 import_audio_item 的元数据覆盖（纯浪费）。
-                    // 波形由前端按需异步请求峰值缓存生成。
+                    // Video files get only an O(1) header probe (a full decode for the preview
+                    // would block big imports and be overwritten later); the frontend requests
+                    // waveform peaks on demand.
                     let info = if crate::media::is_video_extension(p) {
                         crate::audio_utils::try_read_audio_header_only(p)
                     } else {
@@ -165,8 +160,7 @@ impl TimelineState {
             reversed: false,
             channel_mode: 0,
             source_channels: computed_source_channels,
-            // 新 Clip 的 Loop 属性跟随"为新的音频块启用循环"设置
-            //（导入/录音/MIDI-as-clip/add_clip 等所有创建路径统一生效）。
+            // New clips follow the "loop new audio blocks" setting on every creation path.
             loop_enabled: crate::config::loop_new_clips_default(),
             snap_offset_sec: 0.0,
             fade_in_sec: 0.0,
@@ -189,7 +183,7 @@ impl TimelineState {
             midi_take: None,
         };
         self.clips.push(clip);
-        // 确保文件元数据始终被填充（包括继承 waveform 但未计算 metadata 的情况）
+        // Always populate file metadata (also when the waveform was inherited without metadata).
         if let Some(last) = self.clips.last_mut() {
             last.sync_take_from_flat();
             Self::populate_clip_file_metadata(last);
@@ -199,11 +193,10 @@ impl TimelineState {
         id
     }
 
-    /// 把一个**锁外预先算好**的导入声道决定应用到指定 Clip 的活跃 Take。
-    ///
-    /// 零解码、零 IO，可安全在持锁状态下调用。返回是否发生了改变。
-    /// 决定由 `crate::channel_policy::precompute_decision` 产出 —— 该函数会
-    /// 解码音频，绝不能在持锁时调用。
+    /// Applies an import channel decision, precomputed **outside the lock**, to the clip's
+    /// active take. No decode, no IO; returns whether anything changed. The decision comes
+    /// from `crate::channel_policy::precompute_decision`, which decodes: never call it
+    /// while holding the lock.
     pub fn apply_channel_decision_to_clip(
         &mut self,
         clip_id: &str,
@@ -221,31 +214,16 @@ impl TimelineState {
         if !crate::channel_policy::apply_resolution(take, resolution).mode_changed {
             return false;
         }
-        // 声道模式是 active take 的内存投影，写回 Take 后必须同步投影，
-        // 否则下一次 normalize/sync 会用旧值覆盖。
+        // Channel mode is part of the active take's projection; sync it after writing the
+        // take or the next normalize/sync overwrites it with the old value.
         let take = take.clone();
         take.apply_to_clip(clip);
         true
     }
 
-    /// 加载边界：把**不可信的伪造用户封印**清回"未判定"。
-    ///
-    /// 曾经这里做的是反过来的事：`project_file_version >= 5` 时把**所有**没有
-    /// 档案的 Take 批量盖成"用户决定"。那条规则有两个致命问题：
-    ///
-    /// 1. **本程序写出的每一个工程都是 v5**（`CURRENT_PROJECT_FILE_VERSION`），
-    ///    所以它在任何保存过的工程上都会触发，把所有 Take 一次性封印成"用户
-    ///    决定"，让折叠功能——无论后台扫描还是右键"扫描假立体声并转换"——
-    ///    对所有工程彻底失效；
-    /// 2. 它记的是"这是用户决定的"而不是"用户选了什么"，事后既无法验证也无法
-    ///    解释，属于凭空捏造意图。
-    ///
-    /// 现在只做**清理**：`ORIGIN_USER` 但没有 `chosen_mode` 的档案就是被那条
-    /// 规则伪造出来的，一律清回 `None`（= 未判定），交回扫描重新裁决。用户的
-    /// 真实选择由 [`crate::channel_decision::ChannelDecisionRecord::user`] 记录，
-    /// 带 `chosen_mode`，不受本函数影响。
-    ///
-    /// 返回被清理的档案数。
+    /// Load boundary: clears **untrusted forged user seals** back to "undecided" and returns
+    /// the number of cleared records. A `ORIGIN_USER` record without `chosen_mode` is forged
+    /// (see docs); real user choices carry `chosen_mode` and are untouched.
     pub fn clear_untrusted_channel_seals(&mut self) -> usize {
         let mut cleared = 0usize;
         for clip in &mut self.clips {
@@ -261,16 +239,15 @@ impl TimelineState {
         cleared
     }
 
-    /// 波纹编辑（自动跟进）：把“编辑点（origin）之后、且不属于被编辑集合的剪辑”
-    /// 整体平移 `delta_sec`（秒，可正可负）。
+    /// Ripple edit: shifts clips after the edit point (`origin`) that are not in the edited
+    /// set by `delta_sec` (seconds, signed).
     ///
-    /// - `edited_ids`：本次编辑直接作用到的剪辑（被移动/删除/重设尺寸），排除在平移之外；
-    /// - `affected_tracks`：`Some(轨道集合)` 时只平移这些轨道上的后续剪辑（Track 模式）；
-    ///   `None` 表示所有轨道（All 模式）。`Off` 模式由调用方直接跳过，无需传入；
-    /// - `move_linked_params`：是否把后续剪辑携带的轨道组参数线一起平移
-    ///   （与普通拖拽移动的 `move_linked_params` / “锁定参数线” 语义一致）。
+    /// - `edited_ids`: clips the edit acted on directly; excluded from the shift.
+    /// - `affected_tracks`: `Some(set)` shifts only those tracks (Track mode); `None` means
+    ///   all tracks (All mode). Off mode is skipped by the caller.
+    /// - `move_linked_params`: also shift the linked param curves (same as a drag move).
     ///
-    /// 返回实际被平移的剪辑 id 列表（供调用方调度音高重分析）。
+    /// Returns the ids of the shifted clips (for scheduling pitch reanalysis).
     pub fn ripple_shift_clips(
         &mut self,
         edited_ids: &[&str],
@@ -285,7 +262,7 @@ impl TimelineState {
         let edited: HashSet<&str> = edited_ids.iter().copied().collect();
         let origin_ok = origin.is_finite();
 
-        // 收集需要平移的剪辑 id 与目标位置（所有被波及剪辑共用同一平移量）。
+        // Collect clip ids and targets (all affected clips share one delta).
         let mut moves: Vec<MoveClipPayload> = Vec::new();
         let mut shifted_ids: Vec<String> = Vec::new();
         for clip in &self.clips {
@@ -316,22 +293,18 @@ impl TimelineState {
         shifted_ids
     }
 
-    /// 关闭间隙（Close Gaps）：计算 `track_id` 轨道上 `from_sec` 之后所有
-    /// Clip 为消除相互间隙所需的左移批量（纯计算，不修改状态）。
+    /// Close Gaps: computes the left shifts that remove gaps between all clips on `track_id`
+    /// after `from_sec` (pure; no state change).
     ///
-    /// 语义：
-    /// - `from_sec` 之前的 Clip 完全不动，只推进“游标”；
-    /// - 包含 `from_sec` 的 Clip 作为锚点不动（其首已在点击位置左侧）；
-    /// - 第一个受影响 Clip 的头对齐到**其前最后一个 Clip 的尾**（无前一个
-    ///   Clip 时对齐到工程最开头 0）；
-    /// - 与前一个 Clip 存在正向间隙的 Clip 左移闭合到游标（游标 = 已就位
-    ///   内容的最大尾端）；
-    /// - 与前一个 Clip 原本重叠 / 紧贴的 Clip **继承前一个 Clip 的位移**，
-    ///   保持原有交叠（交叉淡化）关系不被拉开或压平；游标取
-    ///   `max(cursor, clip_end)` 兼容交叠群。
+    /// - Clips before `from_sec` stay and only advance the cursor; the clip containing
+    ///   `from_sec` is an anchor and stays.
+    /// - The first affected clip aligns to the end of the last clip before it (0 if none).
+    /// - A clip with a positive gap shifts left to the cursor (max end of placed content).
+    /// - A clip that overlapped / touched its predecessor inherits the predecessor's shift,
+    ///   keeping crossfade overlaps; the cursor is `max(cursor, clip_end)`.
     ///
-    /// 返回的 `MoveClipPayload` 列表可直接交给 [`TimelineState::move_clips`]
-    /// （锁定参数线联动与撤销检查点由调用方决定）。
+    /// The returned `MoveClipPayload` list feeds [`TimelineState::move_clips`] directly (linked
+    /// params and undo checkpoint are the caller's decision).
     pub fn close_track_gaps_moves(&self, track_id: &str, from_sec: f64) -> Vec<MoveClipPayload> {
         let rows = self
             .clips
@@ -342,12 +315,12 @@ impl TimelineState {
         close_track_gaps_moves_from(&rows, from_sec)
     }
 
-    /// 应用静音切除变换：对每个 Clip 在静音边界切分（复用 [`Self::split_clip`]
-    /// 的几何与分 Take 窗口切分），按动作删除静音段 / 闭合间隙 / 设置切边淡化。
+    /// Silence cut: splits each clip at silence boundaries (reusing [`Self::split_clip`]),
+    /// then deletes silent parts / closes gaps / sets cut-edge fades per the action.
     ///
-    /// `per_clip`：`(clip_id, 静音区间列表)`——区间为**时间线绝对秒**锚定、
-    /// 升序、已合并（由分析层产出）。锁定参数线开启时（`move_linked_params`），
-    /// 闭合搬移走 [`Self::move_clips`]，静音区的曲线数据清零为参考值。
+    /// `per_clip`: `(clip_id, silence ranges)`, in **absolute timeline seconds**, ascending and
+    /// merged (from the analysis layer). With `move_linked_params`, closing moves go through
+    /// [`Self::move_clips`] and silent-range curves reset to reference values.
     pub fn apply_silence_removal(
         &mut self,
         per_clip: &[(String, Vec<(f64, f64)>)],
@@ -365,7 +338,7 @@ impl TimelineState {
             let track_id = clip.track_id.clone();
             let clip_start = clip.start_sec;
             let clip_end = clip.start_sec + clip.length_sec;
-            // 防御性收敛到 Clip 范围内（分析层已保证，此处兜底）。
+            // Defensive clamp into the clip range (the analysis layer already guarantees it).
             let regions: Vec<(f64, f64)> = regions
                 .iter()
                 .map(|(s, e)| ((*s).max(clip_start), (*e).min(clip_end)))
@@ -376,7 +349,6 @@ impl TimelineState {
                 continue;
             }
 
-            // 全静音（并集覆盖整段）：整 Clip 删除或跳过。
             let fully_silent = regions.first().unwrap().0 <= clip_start + eps
                 && regions.last().unwrap().1 >= clip_end - eps
                 && regions.windows(2).all(|w| w[1].0 - w[0].1 <= eps);
@@ -390,7 +362,6 @@ impl TimelineState {
                 continue;
             }
 
-            // 切点 = 静音区边界中落在 Clip 内部的部分（升序去重）。
             let mut cuts: Vec<f64> = regions
                 .iter()
                 .flat_map(|(s, e)| [*s, *e])
@@ -399,7 +370,8 @@ impl TimelineState {
             cuts.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
             cuts.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
 
-            // 切分：左段保留原 id；切点升序 → 含切点的段始终是当前最右段。
+            // Split: the left part keeps the id; with ascending cuts the cut segment is
+            // always the rightmost one.
             let mut pieces: Vec<String> = Vec::new();
             let mut right_id = clip_id.clone();
             for cut in &cuts {
@@ -413,7 +385,6 @@ impl TimelineState {
             }
             pieces.push(right_id);
 
-            // 分段几何（切分后、删除/搬移前）。
             let pieces_info: Vec<(String, f64, f64)> = pieces
                 .iter()
                 .filter_map(|id| {
@@ -444,7 +415,7 @@ impl TimelineState {
             }
 
             if action == SilenceRemovalAction::Split {
-                // 仅切分：静音段保留为独立片段，不做淡化（交给用户手工处理）。
+                // Split only: silent parts stay as separate clips, no fades (left to the user).
                 for (id, _, _) in &pieces_info {
                     outcome.kept_clip_ids.push(id.clone());
                 }
@@ -452,7 +423,7 @@ impl TimelineState {
             }
 
             if audible.is_empty() {
-                // 兜底：分段后无发声段（理论上已被 fully_silent 捕获）。
+                // Fallback: no audible segment after splitting (fully_silent should catch it).
                 if delete_silent_clips {
                     self.remove_clips(&silent_ids);
                     outcome.removed_clip_ids.extend(silent_ids);
@@ -464,8 +435,8 @@ impl TimelineState {
                 continue;
             }
 
-            // Close：先清空静音区的根轨道曲线数据（片段搬移前，旧窗口数据完好；
-            // 搬移的 extract/apply 只覆盖片段自身窗口，清不掉静音区残留）。
+            // Close: first clear root-track curves in silent ranges (before the move, while old
+            // window data is intact; extract/apply only covers the clip's own window).
             if action == SilenceRemovalAction::Close && move_linked_params {
                 if let Some(root) = self.resolve_root_track_id(&track_id) {
                     let had_user_pitch = self
@@ -490,7 +461,7 @@ impl TimelineState {
                 self.remove_clips(&silent_ids);
             }
 
-            // Close：同 Clip 内闭合——从原 Clip 起点开始紧凑排布发声段。
+            // Close: close within the clip by packing audible segments from the clip start.
             if action == SilenceRemovalAction::Close {
                 let mut moves: Vec<MoveClipPayload> = Vec::new();
                 let mut cursor = clip_start;
@@ -505,7 +476,7 @@ impl TimelineState {
                         });
                         cursor += len;
                     } else {
-                        // 已贴合 / 重叠：不动，游标取最大尾端。
+                        // Touching / overlapping: stay; cursor takes the max end.
                         cursor = cursor.max(*e);
                     }
                 }
@@ -514,7 +485,7 @@ impl TimelineState {
                 }
             }
 
-            // 切边淡化（按切割前的原始位置判断哪条边是切割边）。
+            // Cut-edge fades (the cut edge is judged by the original pre-cut positions).
             if cut_fade_sec > 1e-6 {
                 for (id, s, _) in &audible {
                     if *s > clip_start + 1e-6 {
@@ -539,7 +510,7 @@ impl TimelineState {
         outcome
     }
 
-    /// 批量删除多个 clip，只触发一次状态变更
+    /// Deletes several clips with a single state change.
     pub fn remove_clips(&mut self, clip_ids: &[String]) {
         let id_set: HashSet<&str> = clip_ids.iter().map(|s| s.as_str()).collect();
         self.clips.retain(|c| !id_set.contains(c.id.as_str()));
@@ -548,8 +519,8 @@ impl TimelineState {
                 self.selected_clip_id = None;
             }
         }
-        // 删掉一条 MIDI 片段会让挂在它上面的「取自」出处悬空：立刻回落成
-        // 自己的音符，别让横幅继续宣称「取自 Bass」而那条片段已经不在了。
+        // Deleting a MIDI clip leaves "taken from" provenance dangling: fall back to the
+        // take's own notes right away.
         self.project_pitch_references();
     }
 
@@ -729,9 +700,9 @@ impl TimelineState {
         let mut end_sec: Option<f64> = None;
         if let Some(c) = self.clips.iter_mut().find(|c| c.id == clip_id) {
             /*
-             * “同步编辑所有 Take”的源窗口是**相对**语义：需要知道编辑前的
-             * flat 投影与 active Take 速率，才能把 patch 的绝对写入换算成
-             * 其他 Take 的位移。
+             * "Sync edit all takes" source windows are **relative**: the pre-edit flat
+             * projection and active take rate are needed to turn the patch's absolute write
+             * into shifts of the other takes.
              */
             let before_source_start_sec = c.source_start_sec;
             let before_source_end_sec = c.source_end_sec;
@@ -751,7 +722,7 @@ impl TimelineState {
                 c.length_sec = v.max(0.0);
             }
             if let Some(v) = patch.take_gain {
-                // take 级：写投影，并同步进 active take（权威值在那里）。
+                // Take level: write the projection and sync into the active take (authoritative).
                 c.gain = crate::gain::clamp_take_gain(v);
             }
             if let Some(v) = patch.item_gain {
@@ -762,15 +733,15 @@ impl TimelineState {
             }
             if let Some(v) = patch.source_start_sec {
                 if v.is_finite() {
-                    // Negative values are allowed (slip-edit past the source start -> leading silence).
+                    // Negative values are allowed (slip past the source start = leading silence).
                     // Keep a reasonable bound to avoid accidental extreme values.
                     c.source_start_sec = v.clamp(-1_000_000.0, 1_000_000.0);
                 }
             }
             if let Some(v) = patch.source_end_sec {
-                // 与前端契约一致：source_end < 0 是合法状态（倒放 Clip 的消费窗口
-                // 锚定 se；整窗在媒体下方的静音段）。旧实现 v.max(0.0) 会把
-                // 前导静音/负窗口钳回 0，造成"拖拽时正常、后端快照回灌后跳变"。
+                // Frontend contract: source_end < 0 is legal (a reversed clip's window anchors
+                // at se; the whole window may lie below the media as silence). Clamping to 0
+                // would make drags look fine and then jump after a backend snapshot.
                 if v.is_finite() {
                     c.source_end_sec = v.clamp(-1_000_000.0, 1_000_000.0);
                 }
@@ -780,9 +751,9 @@ impl TimelineState {
             }
             if let Some(v) = patch.clip_playback_rate {
                 let next_clip_rate = v.clamp(0.1, 10.0);
-                // Clip 级倍率变化只改乘数：以 active Take 的自身速率重算
-                // 有效速率（不污染 Take 速率本身）。takes 为空（旧扁平数据）
-                // 时按“有效速率 ÷ 旧倍率”还原 Take 速率。
+                // A clip-level rate change only changes the multiplier: recompute the effective
+                // rate from the active take's own rate (take rate untouched). With empty takes
+                // (legacy flat data) the take rate is "effective rate / old multiplier".
                 let old_clip_rate =
                     if c.clip_playback_rate.is_finite() && c.clip_playback_rate > 1e-6 {
                         c.clip_playback_rate
@@ -801,20 +772,17 @@ impl TimelineState {
                 };
                 c.clip_playback_rate = next_clip_rate;
                 c.playback_rate = next_clip_rate * take_rate;
-                // 同一请求同时携带目标有效速率时以其为准 —— Take 自身速率
-                // 在下方“同步编辑所有 Take”阶段按新倍率统一反推，保证
-                // active / inactive take 口径一致。
+                // If the request also carries a target effective rate, it wins; take rates are
+                // derived from the new multiplier below so active / inactive takes agree.
                 if let Some(v) = patch.playback_rate {
                     c.playback_rate = v.clamp(0.1, 10.0);
                 }
             }
             if let Some(v) = patch.reversed {
-                // 方向翻转（且本请求未显式指定源窗口，如右键“倒放”）时，
-                // 按翻转前的消费窗口换算新方向的锚点字段 —— 派生窗口模型下
-                // 非锚定方向的存储字段可能陈旧，直接翻转布尔会让消费内容
-                // 跳变（裁剪过的 Clip 倒放后播到陈旧 se 所指的文件末段）。
-                // 显式携带 source_start/end 的请求（粘贴/导入等）以调用方
-                // 给出的窗口为准，不做换算。
+                // Direction flip without an explicit source window (e.g. right-click "reverse"):
+                // convert the new direction's anchor from the pre-flip consumption window, since
+                // the non-anchored stored field may be stale and a bare boolean flip would jump.
+                // Requests with explicit source_start/end (paste/import) use the caller's window.
                 if c.reversed != v
                     && patch.source_start_sec.is_none()
                     && patch.source_end_sec.is_none()
@@ -840,10 +808,9 @@ impl TimelineState {
             if let Some(v) = patch.loop_enabled {
                 c.loop_enabled = v;
             }
-            // SnapOffset 必须落在 [0, length] 内：负值无意义，超出 Clip
-            // 长度的偏移点不可见也不可吸附。trim/拉伸改写长度而未携带
-            // snap_offset 时，同步下钳已有偏移 —— 否则残留 offset > length
-            // 的"幻影吸附目标"（屏幕上不可见，但其它 Clip 仍会吸附到该位置）。
+            // SnapOffset must stay in [0, length]. When trim/stretch changes the length without
+            // a snap_offset, clamp the existing offset down, or an invisible "phantom snap
+            // target" remains that other clips still snap to.
             match patch.snap_offset_sec {
                 Some(v) if v.is_finite() => {
                     c.snap_offset_sec = v.clamp(0.0, c.length_sec.max(0.0));
@@ -889,21 +856,19 @@ impl TimelineState {
             if let Some(v) = patch.formant_morph {
                 c.formant_morph = Some(v);
             }
-            // 声道模式：先写 active 投影（与 gain/reversed 同口径，投影是
-            // active take 的权威），再在下方按"同步所有 Take"决定是否扩散。
+            // Channel mode: write the active projection first (authoritative, like gain /
+            // reversed), then spread per "sync all takes" below.
             if let Some(v) = patch.channel_mode {
                 c.channel_mode = crate::channel_mode::TakeChannelMode::normalize_raw(v);
             }
-            // “同步编辑所有 Take”：内容级编辑（源偏移/速率/倒放/Loop/增益/
-            // 声道模式）同步到该 Clip 的全部 Take；容器级属性（位置/长度/
-            // fade/颜色等）保持 Clip 级语义，不参与同步。
+            // "Sync edit all takes": content-level edits (source offset / rate / reverse / loop /
+            // gain / channel mode) go to every take; container-level properties (position,
+            // length, fades, color) stay clip-level.
             //
-            // 【源窗口必须按相对位移同步】patch 里的 source_start/end 是
-            // active Take 的**绝对**窗口。直接把同一个数写进其他 Take，会
-            // 把每条 Take 各自的素材位置与窗口长度一起抹掉 —— 用户拖一下
-            // Clip 起点/长度，inactive 波形就先跳到 active 的窗口、再被后端
-            // 快照拉回。这里只取 active 的“旧 → 新”位移，按每条 Take 自己的
-            // 速率缩放后平移它自己的窗口。
+            // Source windows sync by relative shift: the patch's source_start/end is the active
+            // take's **absolute** window, and writing it to other takes would erase their own
+            // material position and window length. Take only the active "old -> new" shift,
+            // scale it by each take's own rate and shift that take's window.
             if crate::config::sync_edits_across_takes() {
                 let clip_rate_for_sync =
                     if c.clip_playback_rate.is_finite() && c.clip_playback_rate > 1e-6 {
@@ -926,10 +891,10 @@ impl TimelineState {
                 let has_end = delta_end.abs() > 1e-9;
                 let slip = has_start && has_end;
                 /*
-                 * trim 的单端位移 → 被拖的是哪条时间轴边缘。
-                 * true = 左缘；false = 右缘；None = 无位移 / 无源窗口编辑。
-                 * 倒放下源字段与时间轴边缘镜像（与前端
-                 * `resolveTrimSourceWindow` 同一映射）。
+                 * Single-edge trim shift -> which timeline edge was dragged.
+                 * true = left edge; false = right edge; None = no shift / no source-window
+                 * edit. When reversed, source fields mirror the timeline edges (same mapping
+                 * as the frontend `resolveTrimSourceWindow`).
                  */
                 let trim_edge_left = if source_edited && !slip {
                     if has_start {
@@ -943,8 +908,8 @@ impl TimelineState {
                     None
                 };
                 for (idx, take) in c.takes.iter_mut().enumerate() {
-                    // active Take 由下面的 `sync_take_from_flat` 写入权威值；
-                    // 这里再翻一次方向会把它的窗口翻两遍。
+                    // The active take gets its authoritative value from `sync_take_from_flat`
+                    // below; flipping it here would flip its window twice.
                     if Some(idx) == active_idx {
                         continue;
                     }
@@ -969,8 +934,8 @@ impl TimelineState {
                             take.source_start_sec += delta_start * ratio;
                             take.source_end_sec += delta_end * ratio;
                         } else if let Some(edge_left) = trim_edge_left {
-                            // Loop 的右缘裁切只改长度：相位锚点决定左端内容，
-                            // 动它会把左端一起带走（与前端 trim 数学同源）。
+                            // Loop right-edge trim changes only the length: the phase anchor
+                            // fixes the left content (same math as the frontend trim).
                             if !(take_loop_before && !edge_left) {
                                 let delta = (if has_start { delta_start } else { delta_end })
                                     * ratio
@@ -1002,9 +967,9 @@ impl TimelineState {
                         }
                     }
                     if let Some(v) = content_sync_patch.reversed {
-                        // 与 flat 投影同口径：方向翻转时按各 Take **自身**的
-                        // 组合消费速率换算源窗口/锚点，保持每个 Take 的消费
-                        // 内容不变（不同 Take 速率/窗口各不相同，不能只翻布尔）。
+                        // Same as the flat projection: on a direction flip convert each take's
+                        // window/anchor by its **own** combined consumption rate so consumed
+                        // content is unchanged (takes differ; a bare boolean flip is wrong).
                         if take_reversed_before != v && !source_edited {
                             flip_take_playback_direction(
                                 take,
@@ -1023,15 +988,10 @@ impl TimelineState {
                 }
             }
             /*
-             * 修复塌陷的源窗口。
-             *
-             * 【为什么必须在 sync_take_from_flat 之前】那一步会把 Clip 的投影写回
-             * Take；顺序反了就会把 Take 里的塌陷值写回 Clip，修复白做。
-             *
-             * 【为什么每次 patch 都查一次】它是一次浮点比较；而"什么时候会写进一个
-             * 塌陷窗口"没有单一入口（set_clip_state / set_clips_state_bulk /
-             * 粘贴 / 分割 / 宿主同步都走这里）。放在唯一的公共出口上，才不需要
-             * 每个调用点各自记得校验。
+             * Repair a collapsed source window. It must run before `sync_take_from_flat`
+             * (otherwise the take's collapsed value is written back to the clip) and on every
+             * patch: it is one float comparison, and there is no single entry through which a
+             * collapsed window gets written, so the common exit is the only safe place.
              */
             if c.normalize_source_window() {
                 log::warn!(
@@ -1041,11 +1001,11 @@ impl TimelineState {
                     c.source_end_sec
                 );
             }
-            // active 投影已更新，写回 Take 权威数据。
+            // The active projection is updated; write it back to the authoritative take.
             c.sync_take_from_flat();
-            // 用户显式改声道模式 ⇒ 盖"用户决定"封印，自动扫描从此不再改写它。
-            // 必须在 `sync_take_from_flat` **之后**：那一步会保留既有档案，早盖
-            // 会被随后的写回覆盖掉。
+            // An explicit channel-mode change stamps the "user decision" seal (auto scan never
+            // rewrites it). It must come **after** `sync_take_from_flat`, which keeps the
+            // existing record and would overwrite an earlier stamp.
             if patch.channel_mode.is_some() {
                 let all_takes = crate::config::sync_edits_across_takes();
                 c.seal_user_channel_mode(all_takes);
@@ -1065,16 +1025,9 @@ impl TimelineState {
         }
     }
 
-    /// 修复**全部**塌陷的源窗口，返回修好的条数。
-    ///
-    /// 【用途】打开旧工程时跑一次。崩溃现场留下的是 `[99.211, 99.211)` 这样的
-    /// 零宽窗口，它已经被写进磁盘；只在前端 Slip 与写入路径上加闸，修不了
-    /// **已经存下来的**那些工程。
-    ///
-    /// 【为什么只修 Clip 不修 Take】Clip 的窗口是 Take 的投影（见
-    /// `ClipTake::apply_to_clip`），修好 Clip 之后一次 `sync_clip_takes_from_flat`
-    /// 就会把它投影到 Take；反过来在迁移里两头各修一遍，反而会造出两个不同步的
-    /// 值。
+    /// Repairs **all** collapsed source windows and returns the number fixed. Runs once when
+    /// opening an old project (zero-width windows like `[99.211, 99.211)` are already on
+    /// disk). Only clips are fixed, not takes: the clip window is the take's projection.
     pub fn normalize_clip_source_windows(&mut self) -> usize {
         let mut repaired = 0usize;
         for clip in &mut self.clips {
@@ -1094,9 +1047,9 @@ impl TimelineState {
                 {
                     let mut duplicated = source_clip.clone();
                     duplicated.id = new_id("clip");
-                    // 克隆后以投影为准写回 Take：运行时编辑全部发生在投影上，
-                    // 若存在尚未 sync 的最新修改，normalize_takes() 会用旧 Take
-                    // 数据覆盖它（如录音自动增益被回退）。
+                    // After cloning, write the projection back to the take: runtime edits happen
+                    // on the projection, and `normalize_takes()` would otherwise overwrite them
+                    // with stale take data (e.g. recording auto-gain rolled back).
                     duplicated.sync_take_from_flat();
                     duplicated.remap_take_ids();
                     duplicated.group_id = None;
@@ -1133,7 +1086,7 @@ impl TimelineState {
                     name: Some(template.name.clone()),
                     start_sec: Some(template.start_sec),
                     length_sec: Some(template.length_sec),
-                    // 模板里的 `gain` 是 take 层（`CreateClipTemplatePayload::gain`）。
+                    // The template's `gain` is the take layer (`CreateClipTemplatePayload::gain`).
                     take_gain: template.gain,
                     item_gain: template.clip_gain,
                     muted: template.muted,
@@ -1150,15 +1103,15 @@ impl TimelineState {
                     fade_out_shape: template.fade_out_shape,
                     fade_in_dir: template.fade_in_dir,
                     fade_out_dir: template.fade_out_dir,
-                    // S 参数是 REAPER 7.81+ 的宿主轴，独立 App 的模板不带它。
+                    // The S parameter is a REAPER 7.81+ host axis; standalone templates lack it.
                     fade_in_s: None,
                     fade_out_s: None,
                     auto_fade_in_sec: template.auto_fade_in_sec,
                     auto_fade_out_sec: template.auto_fade_out_sec,
                     color: None,
                     formant_morph: None,
-                    // 模板不带声道模式；导入策略由命令层在锁外判定后应用
-                    //（见 commands::timeline::create_clips_bulk）。
+                    // Templates carry no channel mode; the command layer applies the import
+                    // policy after deciding outside the lock (see create_clips_bulk).
                     channel_mode: None,
                     host_group_id: None,
                 },
@@ -1171,8 +1124,9 @@ impl TimelineState {
             if template.midi_note_data.is_some() || template.midi_fill_gaps.is_some() {
                 if let Some(clip) = self.clips.iter_mut().find(|c| c.id == created_id) {
                     if let Some(ref midi_data) = template.midi_note_data {
-                        // 写权威 MIDI 内容（旧镜像由 set_pitch_reference_notes 同步），
-                        // 不能只改投影再 sync —— 那样 fill_gaps 会随结构体拷贝漂移。
+                        // Write the authoritative MIDI content (the legacy mirror is synced by
+                        // set_pitch_reference_notes); editing only the projection and syncing
+                        // would let fill_gaps drift with the struct copy.
                         clip.set_pitch_reference_notes(
                             midi_data.clone(),
                             template.midi_fill_gaps.unwrap_or(false),
@@ -1293,9 +1247,9 @@ impl TimelineState {
             }
         }
 
-        // 在改动曲线之前一次性预提取全部源剪辑的联动参数线：应用某个副本的
-        // 曲线会写入目标范围，若与后续源剪辑的范围重叠，串行"提取→应用"会
-        // 让后续提取读到被覆盖后的值。
+        // Pre-extract all source clips' linked param curves before changing any curve:
+        // applying one copy writes into its target range, and serial "extract -> apply" would
+        // let later extractions read overwritten values when ranges overlap.
         let mut linked_params_by_index: Vec<Option<LinkedParamCurvesPayload>> =
             Vec::with_capacity(source_clips.len());
         for source in &source_clips {
@@ -1350,8 +1304,8 @@ impl TimelineState {
 
             let mut duplicated = source.clone();
             duplicated.id = new_id("clip");
-            // 同 create_clips_bulk：克隆后以 active 投影写回 Take，
-            // 避免未同步的最新投影修改被旧 Take 数据覆盖。
+            // As in create_clips_bulk: write the active projection back to the take after
+            // cloning so unsynced projection edits are not overwritten by stale take data.
             duplicated.sync_take_from_flat();
             duplicated.remap_take_ids();
             duplicated.track_id = target_track_id;
@@ -1410,14 +1364,12 @@ impl TimelineState {
         created_clip_ids
     }
 
-    /// 把 SnapOffset 按标记点的**时间线绝对位置**归属到分割后的两段之一：
-    /// 包含标记点的那段继承"标记位置 − 该段起点"（重新以段起点为基准），
-    /// 另一段为 0。右段优先（延伸重叠可能使右段起点越过标记点）。
-    ///
-    /// 调用方必须在两段的**最终几何**确定之后调用：
-    /// - 普通 `split_clip`：切割边界即最终边界；
-    /// - `split_clip_with_transition`："延伸重叠"会平移右段起点/延伸左段
-    ///   终点，须在过渡应用后再调用。
+    /// Assigns the SnapOffset to one of the two split parts by the marker's **absolute
+    /// timeline position**: the part containing the marker inherits "marker - part start",
+    /// the other gets 0; the right part wins (extend-overlap can move its start past the
+    /// marker). Call only after both parts' **final geometry** is known: for plain
+    /// `split_clip` the cut is final; for `split_clip_with_transition` call it after the
+    /// transition has shifted the right start / extended the left end.
     fn assign_snap_offset_to_split(&mut self, left_id: &str, right_id: &str, marker_pos_sec: f64) {
         let Some(l_idx) = self.clips.iter().position(|c| c.id == left_id) else {
             return;
@@ -1443,19 +1395,10 @@ impl TimelineState {
         }
     }
 
-    /// 该 Clip 能否在 `split_sec` 处被切开（不修改任何状态）。
-    ///
-    /// 【为什么要单独成方法】分割是**命令层先判后打点**的前提：
-    /// `checkpoint_timeline` 一旦执行就必然产生一个撤销步，而「在片段边界上
-    /// 分割」是一个**不改变任何字节**的操作 —— 用户按十次就在历史里留下十个
-    /// 空步，撤销要按十次才退回到真正的上一步。把判据抽出来之后，命令层可以
-    /// 在打点之前就把这类请求挡掉（见 `commands/timeline.rs::split_clip`）。
-    ///
-    /// 【边沿容差必须与 `split_clip` 完全一致】这里是 `1e-6`（秒），
-    /// `split_clip` 内部是同一个常数；前端 `splitTargets.ts` 的
-    /// `SPLIT_EDGE_EPSILON_SEC` 也是它。三处任何一处漂移，都会出现
-    /// 「前端说能切、后端说切不动」或反之 —— 因此这个判据**只允许**有这一份
-    /// 后端实现，前端不得再自行推导。
+    /// Whether the clip can be split at `split_sec` (changes no state). The command layer
+    /// asks before `checkpoint_timeline` so a split on a clip edge leaves no empty undo step.
+    /// The edge tolerance (`1e-6` s) must equal the one in `split_clip` and the frontend
+    /// `SPLIT_EDGE_EPSILON_SEC`; this is the only backend implementation (see docs).
     pub fn can_split_at(&self, clip_id: &str, split_sec: f64) -> bool {
         let Some(clip) = self.clips.iter().find(|c| c.id == clip_id) else {
             return false;
@@ -1472,19 +1415,17 @@ impl TimelineState {
     pub fn split_clip(&mut self, clip_id: &str, split_sec: f64) -> Option<String> {
         let idx = self.clips.iter().position(|c| c.id == clip_id)?;
 
-        // 分割是 Clip 容器级操作：无论“同步编辑所有 Take”是否启用，
-        // 都必须把每个 Take 的 source 窗口 / MIDI 内容切到对应侧。
+        // Splitting is container-level: regardless of "sync edit all takes", every take's
+        // source window / MIDI content is cut to its side.
         let mut left = self.clips[idx].clone();
-        // 先把 active 投影中的最新修改写回对应 Take；这样既保留其它 Take，
-        // 也保持旧逻辑对 active 字段直接修改的兼容行为。
+        // Write the latest active-projection edits back to their take first (keeps other
+        // takes and the legacy direct-edit behavior).
         left.sync_take_from_flat();
         let start = left.start_sec;
         let end = start + left.length_sec;
-        // 【NaN 必须挡在这里】`f64::clamp` 对 NaN 返回 NaN，而下面两个比较
-        // 对 NaN 都是 false —— 于是 NaN 会**穿过**边沿判据，造出一段长度为
-        // NaN 的 clip（几何从此全是 NaN，渲染与音频调度都读不懂）。
-        // 这个入口同时被命令层（鼠标/触摸落点）与撤销重做路径复用，
-        // 任何一个上游把除零/空值算成 NaN 都会走到这里，因此守在最里面。
+        // NaN must be stopped here: `f64::clamp` returns NaN and both comparisons below are
+        // false, so NaN would pass the edge test and create a NaN-length clip. This entry is
+        // shared by the command layer and undo/redo, so the guard sits innermost.
         if !split_sec.is_finite() {
             return None;
         }
@@ -1503,8 +1444,8 @@ impl TimelineState {
             1.0
         };
 
-        // 右侧也必须从分割前的同一份 Take 快照推导；
-        // 绝不能从已经改写过的左侧 Take 再二次推导。
+        // The right side must derive from the same pre-split take snapshot, never from the
+        // already rewritten left take.
         let source_clip = left.clone();
 
         left.length_sec = left_len;
@@ -1515,14 +1456,14 @@ impl TimelineState {
         // Fade semantics on split:
         // - fade-in is anchored to the original start, so only the left clip should keep it.
         // - fade-out is anchored to the original end, so only the right clip should keep it.
-        // - 切割产生的新边缘（左 clip 的右缘、右 clip 的左缘）**不继承任何淡化**，
-        //   包括自动交叉淡化与手动淡化。
+        // - New cut edges (left clip's right, right clip's left) inherit **no fades**, neither
+        //   auto crossfade nor manual.
         left.fade_in_sec = left.fade_in_sec.min(left_len.max(0.0));
         left.fade_out_sec = 0.0;
         left.auto_fade_out_sec = 0.0;
         left.auto_fade_in_sec = left.auto_fade_in_sec.min(left_len.max(0.0));
 
-        // SnapOffset 归属在两段最终几何确定后统一处理。
+        // SnapOffset ownership is resolved once both parts' final geometry is known.
         let marker_pos_sec = start + left.snap_offset_sec;
 
         let mut right = source_clip.clone();
@@ -1541,7 +1482,7 @@ impl TimelineState {
         // Propagate group_id to the split-off right clip
         right.group_id = left.group_id.clone();
 
-        // 把 active Take 物化到内存投影，供既有渲染/编辑消费者使用。
+        // Materialize the active take into the projection for existing render/edit consumers.
         left.normalize_takes();
         right.normalize_takes();
         self.clips[idx] = left;
@@ -1552,16 +1493,16 @@ impl TimelineState {
         Some(right_id)
     }
 
-    /// 分割 clip，并在分割完成后根据全局“分割过渡”设置应用淡入淡出或延伸重叠。
+    /// Splits a clip, then applies fades or extend-overlap per the global "split transition".
     pub fn split_clip_with_transition(
         &mut self,
         clip_id: &str,
         split_sec: f64,
         opts: &SplitTransitionOptions,
     ) -> Option<String> {
-        // 快照分割前的几何与 SnapOffset："延伸重叠"过渡会平移右段起点、
-        // 延伸左段终点 —— SnapOffset 的归属必须以**过渡后的最终几何**
-        // 重新计算（split_clip 内部按切割边界做的预分配会被此处覆盖）。
+        // Snapshot pre-split geometry and SnapOffset: extend-overlap moves the right start and
+        // extends the left end, so SnapOffset ownership is recomputed from the **final
+        // geometry** (overriding split_clip's cut-boundary pre-assignment).
         let (orig_start_sec, orig_snap_offset_sec) = {
             let c = self.clips.iter().find(|c| c.id == clip_id)?;
             (c.start_sec, c.snap_offset_sec)
@@ -1586,10 +1527,10 @@ impl TimelineState {
             }
         };
         /*
-         * 分割过渡只服务于音频。活跃 Take 是 MIDI（MIDI Take / 旧音高参考）时，
-         * 淡入淡出与延伸重叠都没有可处理的声音内容 —— 强行写入只会在 MIDI 块上
-         * 留下看不见的 fade / 重叠几何，并让相邻音频块据此错误地产生交叉淡化。
-         * 分割本身照常发生，只是跳过过渡处理。
+         * Split transitions serve audio only. With a MIDI active take (MIDI take / legacy
+         * pitch reference) fades and extend-overlap have nothing to act on and would leave
+         * invisible fade/overlap geometry that makes neighbouring audio crossfade wrongly.
+         * The split itself still happens; only the transition is skipped.
          */
         let midi_involved = [Some(clip_id), Some(right_id.as_str())]
             .into_iter()
@@ -1608,8 +1549,8 @@ impl TimelineState {
             self.apply_split_transition(clip_id, &right_id, opts, effective_duration_sec);
         }
 
-        // SnapOffset 重算："延伸重叠"已平移右段起点/延伸左段终点 ——
-        // 以最终几何按同一归属规则重新分配（覆盖 split_clip 的预分配）。
+        // SnapOffset recompute: extend-overlap already moved the right start / left end;
+        // reassign by the same rule on the final geometry (overrides split_clip's pre-assignment).
         let marker_pos_sec = orig_start_sec + orig_snap_offset_sec;
         self.assign_snap_offset_to_split(clip_id, &right_id, marker_pos_sec);
         Some(right_id)
@@ -1634,9 +1575,9 @@ impl TimelineState {
             return;
         }
 
-        // 仅淡入淡出模式：切割处创建的是“手动淡化”（不随重叠自动变化）。
-        // 淡化曲线：opts.curve=None（“keep”）时**不修改**两段的 shape/dir，
-        // 保留原 Clip 的曲线类型；否则按新版预设写入（含各侧默认曲率）。
+        // Fade-only mode creates "manual fades" at the cut (not following overlap). With
+        // opts.curve=None ("keep") shape/dir are left untouched; otherwise the new preset is
+        // written (including per-side default curvature).
         let set_manual_fade = |left: &mut Clip, right: &mut Clip, fade_len: f64| {
             left.fade_out_sec = fade_len.min(left.length_sec);
             right.fade_in_sec = fade_len.min(right.length_sec);
@@ -1651,8 +1592,8 @@ impl TimelineState {
                 right.fade_in_dir = dir_in;
             }
         };
-        // 延伸重叠模式：重叠区的交叉淡化写入“自动交叉淡化”长度（跟随重叠，
-        // 分开后自动归零、手动 fade 恢复），适配新的自动交叉淡化模型。
+        // Extend-overlap mode: the overlap crossfade goes into the "auto crossfade" length
+        // (follows the overlap; zero once separated, manual fade restored).
         let set_auto_fade = |left: &mut Clip, right: &mut Clip, fade_len: f64| {
             left.auto_fade_out_sec = fade_len.min(left.length_sec);
             right.auto_fade_in_sec = fade_len.min(right.length_sec);
@@ -1674,10 +1615,10 @@ impl TimelineState {
                 set_manual_fade(&mut left[left_idx], &mut right[0], duration);
             }
             SplitTransitionMode::ExtendOverlap => {
-                // 前 clip 与后 clip 各向外延长 X，形成 2X 秒的重叠区域。
-                // 源媒体可用量不再设限（产品决策：向左/向右延伸均无界）——
-                // 越出源素材的部分由渲染管线按静音填充；仅保留时间轴约束
-                //（后 clip 不能越过时间轴起点 0）。
+                // Both clips extend outward by X, forming a 2X-second overlap. Source media is
+                // not limiting (product decision: unbounded both ways); the render pipeline
+                // fills beyond-source parts with silence. Only the timeline constraint remains
+                // (the later clip cannot cross time 0).
                 let left_rate = {
                     let left = &self.clips[left_idx];
                     if left.playback_rate.is_finite() && left.playback_rate > 0.0 {
@@ -1703,15 +1644,14 @@ impl TimelineState {
                     return;
                 }
 
-                // 前 clip 末尾向后延长 left_grow，同时扩展 source 范围，
-                // 保证素材内容在时间轴上的位置不变（等价于拖拽 clip 末尾）。
-                // Loop（循环源）clip：延长部分由循环回绕内容填充，不改源窗口。
-                // 非 Loop：正放终点/倒放起点随增长派生，越出媒体的部分为静音。
+                // Extend the earlier clip's end by left_grow and widen the source range so
+                // content keeps its timeline position (like dragging the clip end). Loop clips
+                // fill the extension by wrapping (source window unchanged); non-loop derive the
+                // forward end / reversed start from the growth, beyond-media being silence.
                 //
-                // 与 split 相同的纪律：分割过渡是 Clip 容器级操作，必须把每个
-                // Take 的窗口按其自身组合速率（clip 倍率 × take 速率）做同一
-                // 变换；否则切换到 inactive 倒放/Loop take 时内容会错位
-                // grow×rate 秒。
+                // Same discipline as split: apply the same transform to every take's window by
+                // its own combined rate (clip multiplier x take rate), or an inactive
+                // reversed/loop take would be off by grow*rate seconds.
                 {
                     let left = &mut self.clips[left_idx];
                     let clip_rate =
@@ -1742,16 +1682,15 @@ impl TimelineState {
                             left.source_end_sec += left_grow * left_rate;
                         }
                     }
-                    // 源窗口写在 active 投影上，立即写回 Take 权威数据；
-                    // 否则后续克隆路径（复制/粘贴/合并）会用旧 Take 窗口
-                    // 覆盖这次延伸。
+                    // The window is written on the active projection; write it back to the
+                    // take now or later clone paths (copy/paste/merge) overwrite the extension.
                     left.sync_take_from_flat();
                 }
 
-                // 后 clip 起始位置向前延长 right_grow，同时扩展 source 范围。
+                // Extend the later clip's start by right_grow and widen the source range.
                 {
                     let media_dur = self.source_file_duration_sec(&self.clips[right_idx]);
-                    // Loop（循环源）锚点环绕：媒体时长未知时原样保留。
+                    // Loop anchor wrap: keep as is when the media duration is unknown.
                     let wrap_anchor = |value: f64| -> f64 {
                         match media_dur.filter(|d| d.is_finite() && *d > 1e-9) {
                             Some(d) => {
@@ -1784,10 +1723,10 @@ impl TimelineState {
                     right.start_sec = (right.start_sec - right_grow).max(0.0);
                     right.length_sec += right_grow;
                     if right.loop_enabled {
-                        // Loop：头部增长若不动源窗口，新起点会从旧相位重新消费，
-                        // 内容整体后移并与左尾交叉淡化错相。锚点须按增长量沿
-                        // 消费方向回退并环绕（正放减 / 倒放加），保持内容的
-                        // 绝对时间线位置不变 —— 与非 Loop 分支的语义一致。
+                        // Loop: growing the head without moving the window would re-consume from
+                        // the old phase and misalign the crossfade. Move the anchor back along
+                        // the consumption direction and wrap (forward subtract / reversed add) so
+                        // content keeps its absolute timeline position, like the non-loop branch.
                         if right.reversed {
                             right.source_end_sec =
                                 wrap_anchor(right.source_end_sec + right_grow * right_rate);
@@ -1795,7 +1734,7 @@ impl TimelineState {
                             right.source_start_sec =
                                 wrap_anchor(right.source_start_sec - right_grow * right_rate);
                         }
-                        // 每个 Take 的回绕周期是它自己的媒体时长。
+                        // Each take wraps at its own media duration.
                         for take in &mut right.takes {
                             let r = combined(take.playback_rate);
                             let take_media = clip_take_media_duration_sec(take)
@@ -1822,9 +1761,9 @@ impl TimelineState {
                             }
                         }
                     } else if right.reversed {
-                        // 倒放非 Loop：头部延伸使锚点(source_end)越过媒体时长
-                        // → 前导静音，不再按媒体时长钳制。窗口起点随新锚点/
-                        // 长度同步派生，保持存储字段 == 消费窗口。
+                        // Reversed non-loop: head extension pushes the anchor (source_end) past
+                        // the media duration -> leading silence, no clamp. The window start is
+                        // derived from the new anchor/length (stored fields == consumed window).
                         for take in &mut right.takes {
                             let r = combined(take.playback_rate);
                             take.source_end_sec += right_grow * r;
@@ -1834,9 +1773,9 @@ impl TimelineState {
                         right.source_start_sec =
                             right.source_end_sec - right.length_sec * right_rate;
                     } else {
-                        // 正放非 Loop：头部延伸使起点向下穿越媒体起点 → 前导
-                        // 静音（派生窗口），不再钳制到 0。终点同步派生，
-                        // 保持存储字段 == 消费窗口。
+                        // Forward non-loop: head extension pushes the start below the media start
+                        // -> leading silence (derived window), no clamp to 0; the end is derived
+                        // too (stored fields == consumed window).
                         for take in &mut right.takes {
                             let r = combined(take.playback_rate);
                             take.source_start_sec -= right_grow * r;
@@ -1846,7 +1785,7 @@ impl TimelineState {
                         right.source_end_sec =
                             right.source_start_sec + right.length_sec * right_rate;
                     }
-                    // 与左侧同理：源窗口修改必须写回 Take 权威数据。
+                    // As on the left: source-window changes must be written back to the take.
                     right.sync_take_from_flat();
                 }
 
@@ -1885,7 +1824,7 @@ impl TimelineState {
         self.split_clips_at_with_options(clip_ids, split_sec, None);
     }
 
-    /// 同 `split_clips_at`，但在每个分割上应用“分割过渡”设置。
+    /// Like `split_clips_at`, applying the "split transition" setting to each split.
     pub fn split_clips_at_with_transition(
         &mut self,
         clip_ids: &[String],
@@ -1936,10 +1875,10 @@ impl TimelineState {
             return;
         }
 
-        // 5. 仅对**确实发生了分割**的组生成右组 UUID。
-        //    输入 clip 的切割点可能被 clamp 在其范围外（返回 None、无新 clip），
-        //    这类组不得发生右侧迁移 —— 否则整个组会被错误地搬进一个空降的新组。
-        //    判定依据：该组内出现了本次新增的 clip（右半继承原组 id，见 split_clip）。
+        // 5. Generate the right-group UUID only for groups that **really split**. A cut point may
+        //    be clamped outside its clip (None, no new clip); such groups must not migrate.
+        //    Test: a clip added by this call appears in the group (the right half inherits the
+        //    group id, see split_clip).
         let mut right_group_map: HashMap<String, Option<String>> = HashMap::new();
         for gid_opt in &affected_groups {
             let Some(ref gid) = gid_opt else { continue };
@@ -1952,9 +1891,8 @@ impl TimelineState {
             }
         }
 
-        // 6. 右侧成员迁移（仅限实际发生分割的组）：新右半必然进入新组；
-        //    未被切开但完全位于切割点右侧的同组成员也迁入新组；
-        //    位于左侧的成员保留原组。
+        // 6. Right-side migration (split groups only): new right halves and unsplit members
+        //    fully right of the cut join the new group; left members keep the old group.
         for (gid, new_gid) in &right_group_map {
             let Some(ref migrated_gid) = new_gid else {
                 continue;
@@ -1963,18 +1901,17 @@ impl TimelineState {
                 if clip.group_id.as_ref() != Some(gid) {
                     continue;
                 }
-                // 新右半必然进入新组；未被切开但完全位于切割点右侧的成员同样迁入。
+                // New right halves and unsplit members fully right of the cut join the new group.
                 if new_ids.contains(&clip.id) || clip.start_sec >= split_sec - 1e-6 {
                     clip.group_id = Some(migrated_gid.clone());
                 }
             }
         }
 
-        // 7. Dissolve single-member groups（仅限本次操作涉及的组）
-        // 只溶解"本次分割新建"的单成员组；用户原有的编组即使因成员迁移到
-        // 右组而暂时只剩 1 个成员也不得拆散。此外必须**只扫描本次涉及**的组：
-        // 连续多次 split 时，前一次调用合法保留下来的单成员原组，
-        // 不能被后一次调用的全局溶解误伤。
+        // 7. Dissolve single-member groups (only groups touched by this call). Only groups
+        // newly created by this split dissolve; a user's original group that is left with one
+        // member stays. Scan only the touched groups: a legitimate single-member original group
+        // kept by an earlier split call must not be hit by a later global dissolve.
         let protected_original_groups: HashSet<&String> = affected_groups
             .iter()
             .filter_map(|gid_opt| gid_opt.as_ref())
@@ -2024,7 +1961,7 @@ impl TimelineState {
         }
         selected.sort_by(|a, b| a.start_sec.total_cmp(&b.start_sec));
 
-        // 针对音高参考块的胶合流程
+        // Glue flow for pitch-reference blocks.
         let all_pitch = selected.iter().all(|c| c.has_pitch_source());
         if all_pitch {
             let original_ids: Vec<String> = clip_ids.to_vec();
@@ -2049,10 +1986,10 @@ impl TimelineState {
         glued.name = "Glued".to_string();
         glued.start_sec = start;
         glued.length_sec = (end - start).max(0.01);
-        // Loop（循环源）：无论烘焙成功与否，胶合产物都不应再按首个片段的
-        // 窗口回绕 —— 失败兜底路径会保留 first 的源窗口铺满合并跨度，
-        // 若保留 loop=true 会把首段内容循环成整段（凭空捏造内容）。
-        // 成功路径下方也会重置；此处提前统一关闭。
+        // Loop: whether or not baking succeeds, the glued result must not wrap by the first
+        // clip's window (the failure fallback keeps first's window over the merged span, and
+        // loop=true would repeat the first segment as fabricated content). The success path
+        // resets it too; turn it off early here.
         glued.loop_enabled = false;
 
         // Render selected clips into one baked audio file so glue includes all selected data,
@@ -2089,7 +2026,7 @@ impl TimelineState {
                     end_sec: Some(end),
                     stretch: crate::time_stretch::resolved_external_stretch_algorithm(),
                     apply_pitch_edit: true,
-                    // 胶合烘焙固定 32-bit float WAV（内部临时文件）。
+                    // Glue baking is fixed to 32-bit float WAV (internal temp file).
                     output: crate::encode::OutputSpec::wav_32f(),
                     quality_preset: crate::mixdown::QualityPreset::Export,
                     cancel_flag: None,
@@ -2115,8 +2052,7 @@ impl TimelineState {
                 glued.source_end_sec = rendered_duration_sec;
                 glued.playback_rate = 1.0;
                 glued.reversed = false;
-                // 胶合产物是完整烘焙的独立源文件（覆盖原循环内容），
-                // Loop 属性不再有意义，重置为关闭。
+                // The result is a fully baked standalone source; Loop is meaningless, reset it.
                 glued.loop_enabled = false;
                 glued.gain = 1.0;
                 glued.clip_gain = 1.0;
@@ -2134,15 +2070,14 @@ impl TimelineState {
                     max: 24.0,
                 });
             } else {
-                // 渲染失败：半成品 glue 文件没人引用，立即删除，避免泄漏。
+                // Render failed: nothing references the half-written glue file; delete it.
                 let _ = std::fs::remove_file(&glue_path);
             }
         }
 
-        // 胶合产物是"烘焙出的单 Take 新 Clip"（对齐 REAPER glue 语义）：
-        // 清空源 takes 集合，由当前投影重建唯一 active Take。若保留继承来的
-        // inactive takes，它们会带着旧源文件的旧窗口套在合并后的新几何上，
-        // 用户切一下 take 就会听到与胶合结果完全错位的原始内容。
+        // The glue result is a "baked single-take new clip" (REAPER glue semantics): clear the
+        // source takes and rebuild the only active take from the projection. Inherited inactive
+        // takes would carry old windows over the merged geometry and play misaligned content.
         glued.takes.clear();
         glued.active_take_id = None;
         glued.sync_take_from_flat();
@@ -2151,7 +2086,7 @@ impl TimelineState {
         self.selected_clip_id = Some(glued.id);
     }
 
-    /// 将选中的音频块编入同一组。
+    /// Puts the selected audio blocks into one group.
     pub fn group_clips(&mut self, clip_ids: &[String]) {
         if clip_ids.len() < 2 {
             return;
@@ -2165,12 +2100,10 @@ impl TimelineState {
         }
     }
 
-    /// 将选中音频块从其所属组中移除（解组）。
-    /// 仅移除指定音频块的组关系，若某组剩余成员 ≤1 则自动解散该组。
+    /// Removes the selected blocks from their groups; a group left with <= 1 member dissolves.
     pub fn ungroup_clips(&mut self, clip_ids: &[String]) {
         let clip_id_set: HashSet<&str> = clip_ids.iter().map(|s| s.as_str()).collect();
 
-        // 收集受影响的组 ID
         let affected_groups: HashSet<String> = self
             .clips
             .iter()
@@ -2182,14 +2115,12 @@ impl TimelineState {
             return;
         }
 
-        // 仅移除指定音频块的 group_id
         for c in &mut self.clips {
             if clip_id_set.contains(c.id.as_str()) {
                 c.group_id = None;
             }
         }
 
-        // 自动解散成员数 ≤1 的组
         for gid in &affected_groups {
             let count = self
                 .clips
@@ -2207,7 +2138,7 @@ impl TimelineState {
         }
     }
 
-    /// 切换编组的禁用状态。返回新的状态（true = 已禁用）。
+    /// Toggles a group's disabled state; returns the new state (true = disabled).
     pub fn toggle_group_disabled(&mut self, group_id: &str) -> bool {
         if self.disabled_group_ids.contains(group_id) {
             self.disabled_group_ids.remove(group_id);
@@ -2218,9 +2149,8 @@ impl TimelineState {
         }
     }
 
-    /// 将指定的常规音频块转换为音高参考块。
-    /// 获取每个音频块的原始音高数据，转换为 midi_note_data，
-    /// 并清除 source_path 使其成为纯音高参考块。
+    /// Converts regular audio blocks to pitch-reference blocks: original pitch data becomes
+    /// `midi_note_data` and `source_path` is cleared.
     pub fn convert_clips_to_pitch_reference(&mut self, clip_ids: &[String]) {
         let fp_ms = default_frame_period_ms();
         let fp_sec = fp_ms / 1000.0;
@@ -2231,13 +2161,13 @@ impl TimelineState {
                 None => continue,
             };
 
-            // 跳过已经是音高参考块的 clip；普通 MIDI Take 有内容但不是参考。
+            // Skip existing pitch references (a plain MIDI take has content but is not one).
             if clip.has_pitch_source() {
                 continue;
             }
 
-            // 【只做归属校验】内容键不再需要根轨（见 `ClipContentIdentity`），但"这条
-            // clip 找不到根轨"仍然说明它不在任何可渲染的根组里 —— 不为它写音符。
+            // Ownership check only: a clip with no root track is in no renderable root group,
+            // so write no notes for it (the content key no longer needs the root).
             if self.resolve_root_track_id(&clip.track_id).is_none() {
                 continue;
             }
@@ -2248,13 +2178,12 @@ impl TimelineState {
                 _ => continue,
             };
 
-            // 将 pitch 曲线转换为 midiNoteData（合并相邻的相同音符）。
+            // Convert the pitch curve to midiNoteData (merging adjacent equal notes).
             //
-            // 曲线是**时间线域**的（`compute_clip_pitch_midi` 返回可见区间），
-            // 而音符按不变式 PN 必须存**源域**坐标 —— 因此用与
-            // `update_pitch_reference_from_track_params` 完全相同的映射写回。
-            // 少了这一步，带速率 / 倒放 / Loop 的音频 Clip 转换出来的音高线
-            // 会落在错误的域里，渲染端按窗口求交时整体错位。
+            // The curve is in the **timeline domain** while notes must be stored in the **source
+            // domain** (invariant PN), so write back with the same mapping as
+            // `update_pitch_reference_from_track_params`; otherwise clips with rate / reverse /
+            // loop get a pitch line in the wrong domain and misalign at window intersection.
             let midi_notes = Self::pitch_curve_to_midi_notes(&pitch_midi, fp_sec, clip.length_sec);
             let (src_start, src_end, loop_cycle) = midi_remap_context(clip);
             let midi_notes = Self::remap_midi_note_times(
@@ -2267,7 +2196,6 @@ impl TimelineState {
                 loop_cycle,
             );
 
-            // 更新 clip
             if let Some(clip) = self.clips.iter_mut().find(|c| c.id == *clip_id) {
                 clip.set_pitch_reference_notes(midi_notes, true);
                 clip.source_path = None;
@@ -2280,13 +2208,12 @@ impl TimelineState {
                     min: 0.0,
                     max: 127.0,
                 });
-                // 音频 → MIDI 的内容替换写在投影上；必须写回 Take 权威数据，
-                // 否则 Take 里残留的旧音频 source_path 会在克隆/切换时"复活"。
+                // The audio -> MIDI replacement is written on the projection; write it back to
+                // the take or the old audio source_path resurrects on clone/switch.
                 clip.sync_take_from_flat();
-                // 转换产物是"由当前可听内容派生的单 Take 音高参考块"
-                // （与 glue 的单 Take 语义对齐）：清空源 takes 集合后由投影
-                // 重建唯一 active Take。若保留继承来的 inactive 音频 take，
-                // 用户切一下 take 就会把旧音频内容整体物化回来，转换静默丢失。
+                // The result is a single-take pitch-reference block derived from the audible
+                // content (like glue): clear the source takes and rebuild the only active take,
+                // or switching takes would materialize the old audio again.
                 clip.takes.clear();
                 clip.active_take_id = None;
                 clip.sync_take_from_flat();
@@ -2294,14 +2221,14 @@ impl TimelineState {
         }
     }
 
-    /// 将所选音高参考块的 midi_note_data 更新为轨道上对应范围内的 pitch_edit 曲线。
-    /// 对未编辑区域（pitch_edit 中为 0 的帧）回退到 clip 原有的 midi_note_data。
-    /// 正确处理 stretch（playback_rate）和倒放（reversed）的时间映射。
+    /// Updates the selected pitch-reference blocks' `midi_note_data` from the track's
+    /// `pitch_edit` curve in range; unedited frames (0) fall back to the clip's existing
+    /// notes. Handles stretch (playback_rate) and reverse time mapping.
     pub fn update_pitch_reference_from_track_params(&mut self, clip_ids: &[String]) {
         let fp = self.frame_period_ms();
         let fp_sec = fp / 1000.0;
 
-        // 先收集每个 clip 的必要信息，避免同时持有不可变借用和可变借用
+        // Collect per-clip info first to avoid overlapping shared and mutable borrows.
         struct ClipMeta {
             clip_id: String,
             root: String,
@@ -2309,7 +2236,7 @@ impl TimelineState {
             length_sec: f64,
             playback_rate: f32,
             reversed: bool,
-            /// Loop（循环源）回绕描述：(周期D, 正放锚点, 倒放锚点末端)；None = 非 Loop。
+            /// Loop wrap: (period D, forward anchor, reversed anchor end); None = no loop.
             loop_cycle: Option<(f64, f64, f64)>,
             src_start: f64,
             src_end: f64,
@@ -2322,8 +2249,8 @@ impl TimelineState {
                 let clip = self.clips.iter().find(|c| c.id == *clip_id)?;
                 let original_midi = clip.pitch_source_notes()?;
                 let root = self.resolve_root_track_id(&clip.track_id)?;
-                // 源域上下文（消费窗口 + Loop 回绕描述）与转换路径共用同一份
-                // 实现，保证两条写音符的路径落在同一个坐标系里。
+                // The source-domain context is shared with the conversion path so both note
+                // writers use one coordinate system.
                 let (src_start, src_end, loop_cycle) = midi_remap_context(clip);
                 Some(ClipMeta {
                     clip_id: clip_id.clone(),
@@ -2341,7 +2268,7 @@ impl TimelineState {
             .collect();
 
         for info in &clip_infos {
-            // Step 1: 从 clip 原有的 midi_note_data 构建回退音高曲线
+            // Step 1: build the fallback pitch curve from the clip's existing midi_note_data.
             let fallback_curve = Self::build_fallback_pitch_from_midi(
                 info.length_sec,
                 fp,
@@ -2353,7 +2280,6 @@ impl TimelineState {
                 info.loop_cycle,
             );
 
-            // Step 2: 同步 params 并读取 pitch_edit
             self.ensure_params_for_root(&info.root);
 
             let entry = match self.params_by_root_track.get(&info.root) {
@@ -2374,8 +2300,7 @@ impl TimelineState {
                 continue;
             }
 
-            // Step 3: 合并 pitch_edit 与回退曲线 ——
-            // 帧中 pitch_edit 值 <= 0 表示未被编辑或无效，回退到原有 midi 数据
+            // Step 3: merge pitch_edit with the fallback (pitch_edit <= 0 = unedited/invalid).
             let merged: Vec<f32> = extracted
                 .iter()
                 .enumerate()
@@ -2388,10 +2313,8 @@ impl TimelineState {
                 })
                 .collect();
 
-            // Step 4: 转换为 MIDI 音符事件
             let midi_notes = Self::pitch_curve_to_midi_notes(&merged, fp_sec, info.length_sec);
 
-            // Step 5: 根据 stretch / reverse / loop 重映射音符时间
             let remapped = Self::remap_midi_note_times(
                 midi_notes,
                 info.length_sec,
@@ -2402,7 +2325,7 @@ impl TimelineState {
                 info.loop_cycle,
             );
 
-            // Step 6: 写回 clip，同时重新计算 pitch_range
+            // Step 6: write back to the clip and recompute pitch_range.
             if let Some(clip) = self.clips.iter_mut().find(|c| c.id == info.clip_id) {
                 let min_note = remapped.iter().fold(127.0f32, |m, n| m.min(n.note));
                 let max_note = remapped.iter().fold(0.0f32, |m, n| m.max(n.note));
@@ -2419,13 +2342,12 @@ impl TimelineState {
             }
         }
 
-        // Step 7: 为每个受影响的 root track 立即重组 pitch_orig / pitch_edit
+        // Step 7: reassemble pitch_orig / pitch_edit for every affected root track.
         let roots: std::collections::HashSet<&str> =
             clip_infos.iter().map(|info| info.root.as_str()).collect();
         for root in &roots {
-            // 【组装只有一个入口】见 `crate::editor::pitch_ledger`：曲线、内容键、布局键
-            // 由同一个函数算出来、由同一个函数写进去。这里此前自己算三遍 —— 那是
-            // "键是新的、曲线是旧的"这一类缺陷的温床。
+            // Assembly has one entry (`crate::editor::pitch_ledger`): curve, content key and
+            // layout key are computed and written by the same function.
             let Some(assembly) = crate::editor::pitch_ledger::assemble(self, root) else {
                 continue;
             };
@@ -2437,11 +2359,11 @@ impl TimelineState {
         }
     }
 
-    /// 从 midi_note_data 构建一段 clip 时长内的回退音高曲线（单位：MIDI note number）。
-    /// 时间映射与 `assemble_pitch_orig_from_cache` 中的 MIDI clip 路径保持一致。
-    /// Loop（循环源）启用时，音符按媒体时长 D 的锚点回绕重复铺满整个 clip 长度
-    /// （与音频渲染的 floor_mod 映射一致；纯 MIDI clip 无媒体 → D 退化为窗口跨度）。
-    /// `loop_cycle = Some((周期D, 正放锚点, 倒放锚点末端))`；None 为非循环路径。
+    /// Builds the fallback pitch curve (MIDI note numbers) over the clip length from
+    /// midi_note_data, with the same time mapping as the MIDI clip path in
+    /// `assemble_pitch_orig_from_cache`. With loop enabled, notes wrap at the media duration D
+    /// (like the audio floor_mod; a pure MIDI clip has no media, so D is the window span).
+    /// `loop_cycle = Some((D, forward anchor, reversed anchor end))`; None = non-loop.
     pub(super) fn build_fallback_pitch_from_midi(
         length_sec: f64,
         fp: f64,
@@ -2465,8 +2387,8 @@ impl TimelineState {
         for note in midi_notes {
             let note_value = note.note;
 
-            // Loop（循环源）：媒体时长锚点回绕放置（不能用窗口比较过滤可见性 ——
-            // split 的环绕窗口 start > end 会把音符全部误判为越界）。
+            // Loop: place by wrapping at the media duration (no window-based visibility filter:
+            // a split's wrapped window has start > end and would flag every note out of range).
             if let Some((cycle_src_sec, fwd_anchor, rev_anchor_end)) = loop_cycle {
                 if let Some(placement) = crate::state::place_note_occurrence_frames(
                     reversed,
@@ -2511,7 +2433,7 @@ impl TimelineState {
             let frame_end_raw = (eff_end / pr) / fp_sec;
             let frame_end_raw = frame_end_raw.round() as usize;
             {
-                // 非 Loop：单次写入（Loop 已在上方 placement 分支处理）。
+                // Non-loop: single write (loop is handled by the placement branch above).
                 let frame_end = frame_end_raw.min(total_frames);
                 if frame_start < frame_end {
                     for f in frame_start..frame_end {
@@ -2526,16 +2448,14 @@ impl TimelineState {
         curve
     }
 
-    /// 将 pitch_curve_to_midi_notes 输出的"提取时间"坐标重映射为 source-time 坐标，
-    /// 以匹配 stretch（playback_rate）和倒放（reversed）参数。
-    ///
-    /// Loop（循环源）启用时（`loop_cycle = Some((周期D, 正放锚点, 倒放锚点末端))`），
-    /// 提取时间按音频渲染的 floor_mod 锚点映射回**媒体文件域** `[0, D)`：
-    ///   正放 s(proj) = floor_mod(source_start + proj·rate, D)
-    ///   倒放 s(proj) = floor_mod(min(source_end, D) − proj·rate, D)
-    /// 跨越回绕边界的音符会被拆分，保证存储坐标始终落在 [0, D) 内 —— 与
-    /// assemble / emit / build_fallback 的音符放置算法使用同一坐标系。
-    /// 非 Loop 保持既有窗口映射约定不变。
+    /// Remaps the "extraction time" coordinates from pitch_curve_to_midi_notes to source-time
+    /// for stretch (playback_rate) and reverse. With loop (`loop_cycle = Some((D, forward
+    /// anchor, reversed anchor end))`) extraction time maps into the media-file domain
+    /// `[0, D)` via the audio floor_mod anchor:
+    ///   forward  s(proj) = floor_mod(source_start + proj*rate, D)
+    ///   reversed s(proj) = floor_mod(min(source_end, D) - proj*rate, D)
+    /// Notes crossing the wrap boundary are split so stored coordinates stay in [0, D), the
+    /// same system as assemble / emit / build_fallback. Non-loop keeps the window mapping.
     fn remap_midi_note_times(
         notes: Vec<MidiNoteEvent>,
         length_sec: f64,
@@ -2546,8 +2466,8 @@ impl TimelineState {
         loop_cycle: Option<(f64, f64, f64)>,
     ) -> Vec<MidiNoteEvent> {
         let mut out: Vec<MidiNoteEvent> = Vec::with_capacity(notes.len());
-        // 速率净化提前：Loop 分支同样使用净化后的速率（非有限/过小的速率按
-        // 1.0 处理），避免 NaN/负值把音符映射成垃圾坐标后被静默丢弃。
+        // Sanitize the rate first (non-finite / tiny -> 1.0); the loop branch uses it too, so
+        // NaN / negative rates do not map notes to garbage that is silently dropped.
         let pr = if playback_rate.is_finite() && playback_rate > 0.0 {
             playback_rate as f64
         } else {
@@ -2555,12 +2475,12 @@ impl TimelineState {
         };
 
         for note in notes {
-            let proj_start = note.start_sec; // 当前为提取时间（相对 clip 起点的项目时间）
+            let proj_start = note.start_sec; // extraction time (project time from clip start)
             let proj_end = note.end_sec;
 
             if let Some((cycle, fwd_anchor, rev_anchor_end)) = loop_cycle {
                 if !reversed {
-                    // 正放：v = 锚点 + 消费量，直接对 D 取模得文件域坐标。
+                    // Forward: v = anchor + consumed, modulo D gives the file-domain coordinate.
                     let v_start = proj_start * pr + fwd_anchor;
                     let v_end = proj_end * pr + fwd_anchor;
                     for (s, e) in split_range_into_periods(v_start, v_end, cycle) {
@@ -2571,7 +2491,7 @@ impl TimelineState {
                         });
                     }
                 } else {
-                    // 倒放：w = 倒放锚点 − 消费量，对 D 取模得文件域坐标。
+                    // Reversed: w = reversed anchor - consumed, modulo D gives the coordinate.
                     let w_lo = rev_anchor_end - proj_end * pr;
                     let w_hi = rev_anchor_end - proj_start * pr;
                     for (s, e) in split_range_into_periods(w_lo, w_hi, cycle) {
@@ -2607,9 +2527,8 @@ impl TimelineState {
         out
     }
 
-    /// 将 pitch 曲线（Vec<f32> of MIDI note numbers）转换为 MidiNoteEvent 列表。
-    /// 使用原始的浮点音高值，不进行半音量化。
-    /// 相邻帧中音高差异极小时合并为一个事件。
+    /// Converts a pitch curve (MIDI note numbers) to `MidiNoteEvent`s using the raw float
+    /// pitch (no semitone quantization); adjacent frames with a tiny difference merge.
     fn pitch_curve_to_midi_notes(
         curve: &[f32],
         frame_period_sec: f64,
@@ -2625,7 +2544,7 @@ impl TimelineState {
 
         for i in 1..curve.len() {
             let note: f32 = curve[i];
-            // 仅当音高差异大于 0.001 半音时才分段
+            // Start a new segment only when the pitch differs by more than 0.001 semitone.
             if (note - current_note).abs() > 0.001 {
                 let start_sec = seg_start_frame as f64 * frame_period_sec;
                 let end_sec = i as f64 * frame_period_sec;
@@ -2643,7 +2562,6 @@ impl TimelineState {
             }
         }
 
-        // 最后一段
         let end_sec = curve.len() as f64 * frame_period_sec;
         notes.push(MidiNoteEvent {
             start_sec: seg_start_frame as f64 * frame_period_sec,
@@ -2658,8 +2576,8 @@ impl TimelineState {
         notes
     }
 
-    /// 胶合音高参考块：合并多个同轨道音高参考块的 midi_note_data，
-    /// 用空音高填充间隙，生成新的音高参考块。
+    /// Glues pitch-reference blocks: merges the `midi_note_data` of several blocks on one
+    /// track, filling gaps with empty pitch, into a new block.
     fn glue_pitch_clips(&mut self, selected: &[Clip], original_clip_ids: &[String]) {
         let start = selected.first().map(|c| c.start_sec).unwrap_or(0.0);
         let end = selected
@@ -2670,7 +2588,6 @@ impl TimelineState {
 
         self.ensure_project_end_sec(end);
 
-        // 合并所有 midiNoteData，按时间偏移
         let mut merged_notes: Vec<MidiNoteEvent> = Vec::new();
         for clip in selected {
             let offset = clip.start_sec - start;
@@ -2689,19 +2606,18 @@ impl TimelineState {
             }
         }
 
-        // 按 start_sec 排序
         merged_notes.sort_by(|a, b| {
             a.start_sec
                 .partial_cmp(&b.start_sec)
                 .unwrap_or(std::cmp::Ordering::Equal)
         });
 
-        // 填补间隙：如果两个连续音符之间存在空隙，插入 rest 音符
+        // Fill gaps: insert a rest note between consecutive notes with a gap.
         let mut filled_notes: Vec<MidiNoteEvent> = Vec::new();
         let mut cursor = 0.0f64;
         for note in &merged_notes {
             if note.start_sec > cursor + 0.001 {
-                // 间隙 > 1ms，插入 rest 音符
+                // Gap > 1 ms: insert a rest note.
                 filled_notes.push(MidiNoteEvent {
                     start_sec: cursor,
                     end_sec: note.start_sec,
@@ -2716,7 +2632,7 @@ impl TimelineState {
             cursor = note.end_sec;
         }
 
-        // 如果末尾有剩余空间，也插入 rest
+        // Also insert a rest for any remaining space at the end.
         if cursor < length - 0.001 {
             filled_notes.push(MidiNoteEvent {
                 start_sec: cursor,
@@ -2729,7 +2645,6 @@ impl TimelineState {
             });
         }
 
-        // 创建新的胶合音高参考块
         let mut glued = selected[0].clone();
         glued.id = new_id("clip");
         glued.name = "Glued".to_string();
@@ -2739,12 +2654,12 @@ impl TimelineState {
         glued.color = "cyan".to_string();
         glued.source_path = None;
         glued.source_path_relative = None;
-        // 重置 source trim 和播放参数，使 midiNoteData 完整映射到 clip 时间轴
+        // Reset source trim and playback params so midiNoteData maps fully onto the clip timeline.
         glued.source_start_sec = 0.0;
         glued.source_end_sec = length;
         glued.playback_rate = 1.0;
         glued.reversed = false;
-        // 音符已铺满整个胶合区间（含 rest），Loop 回绕不再有意义。
+        // Notes already fill the glued span (rests included); loop wrapping is meaningless.
         glued.loop_enabled = false;
         glued.duration_sec = None;
         glued.duration_frames = None;
@@ -2754,7 +2669,7 @@ impl TimelineState {
             max: 127.0,
         });
 
-        // 与音频 glue 一致：胶合产物是单 Take 新 Clip，清空继承的 takes 集合。
+        // As with audio glue: the result is a single-take clip; clear the inherited takes.
         glued.takes.clear();
         glued.active_take_id = None;
         glued.sync_take_from_flat();
@@ -2780,15 +2695,11 @@ impl TimelineState {
         }
     }
 
-    /// 导入一个媒体文件作为新 Clip。
-    ///
-    /// `channel_decision` 由调用方在**锁外**按导入声道策略预先算好
-    /// （见 `crate::channel_policy::precompute_decision`）：本函数在持锁状态
-    /// 下运行，绝不能在此解码音频。`ChannelResolution::NOOP` 表示什么都不写。
-    ///
-    /// `display_name` 是 clip 的**显示名**；为 `None` 时退回磁盘文件名。拖放导入
-    /// 的磁盘名是 `import_<uuid>.wav`（避免同名覆盖），用户看到的却应该是
-    /// `01.wav` —— 两者必须分开表达，否则每个拖进来的音频块都叫 import_xxxx。
+    /// Imports a media file as a new clip. `channel_decision` is precomputed by the caller
+    /// **outside the lock** (see `crate::channel_policy::precompute_decision`); never decode
+    /// audio here. `ChannelResolution::NOOP` writes nothing. `display_name` is the clip's
+    /// **display name** (`None` falls back to the disk file name): drag-drop imports use
+    /// `import_<uuid>.wav` on disk but users should see `01.wav`.
     pub fn import_audio_item(
         &mut self,
         audio_path: &str,
@@ -2814,8 +2725,8 @@ impl TimelineState {
         let mut source_sample_rate: Option<u32> = None;
         let mut waveform_preview: Option<Vec<f32>> = None;
 
-        // 视频文件导入只做 O(1) header 探测，不在导入线程里全量解码；
-        // 波形由前端按需异步请求峰值缓存生成。
+        // Video imports get an O(1) header probe only (no full decode on the import thread);
+        // the frontend requests waveform peaks on demand.
         let is_video_source = crate::media::is_video_extension(Path::new(audio_path));
         let import_info = if is_video_source {
             crate::audio_utils::try_read_audio_header_only(Path::new(audio_path))
@@ -2865,7 +2776,7 @@ impl TimelineState {
             }
         }
 
-        // 使用精确的frame计算length_sec（直接用秒，不依赖BPM）
+        // Compute length_sec from exact frames (seconds directly, independent of BPM).
         let computed_length_sec =
             if let (Some(frames), Some(sr)) = (duration_frames, source_sample_rate) {
                 frames as f64 / sr as f64
@@ -2881,7 +2792,7 @@ impl TimelineState {
             Some(audio_path.to_string()),
         );
 
-        // DEBUG: 打印导入clip时的关键参数
+        // DEBUG: print key parameters of the imported clip.
         if crate::log_policy::probes_enabled() {
             log::warn!(
                 "import_audio_item: clip created: clip_id={}, duration_frames={:?}, sample_rate={:?}, computed_length_sec={:.6}",
@@ -2897,15 +2808,15 @@ impl TimelineState {
             c.duration_frames = duration_frames;
             c.source_sample_rate = source_sample_rate;
             c.waveform_preview = waveform_preview;
-            // 文件元数据 + 内容指纹已由 add_clip → populate_clip_file_metadata 填充，
-            // 此处只需确保 waveform_preview 等音频信息正确落盘即可。
-            // 投影字段被直接覆盖，必须写回 Take 权威数据 —— 否则 take 里的
-            // 旧元数据会在下次 normalize/sync 时回流覆盖这里的值（例如视频
-            // header-only 探测与 add_clip 内完整解码结果存在差异时）。
+            // File metadata + fingerprint were filled by add_clip -> populate_clip_file_metadata;
+            // only audio info like waveform_preview must be persisted here. Projection fields
+            // are overwritten directly, so write them back to the take or its old metadata
+            // flows back on the next normalize/sync (e.g. video header-only probe vs the full
+            // decode inside add_clip).
             c.sync_take_from_flat();
-            // 导入声道策略（锁外已判定）：把"假立体声"折叠为单声道，使渲染
-            // 退回单声道路径；同时落下判定档案（"读不到"的记待重试，让后台
-            // 扫描下次接着补）。apply_resolution 是零成本操作，不会在锁内解码。
+            // Import channel policy (decided outside the lock): fold "fake stereo" to mono and
+            // record the decision (unreadable ones are marked for retry by the background scan).
+            // `apply_resolution` is free and never decodes under the lock.
             if let Some(take) = c.takes.first_mut() {
                 if crate::channel_policy::apply_resolution(take, channel_decision).mode_changed {
                     let take = take.clone();
@@ -2916,12 +2827,10 @@ impl TimelineState {
         clip_id
     }
 
-    /// 将目标 Clip 的源媒体替换为新文件。
-    ///
-    /// 语义边界：只替换 **active take** 的媒体（经投影写入后 sync 回该 Take）；
-    /// inactive takes 保留各自的旧源文件。这与"切换 take 对比不同素材"的
-    /// 多 take 用法一致 —— 整体替换全部 take 属于破坏性操作，如需提供应
-    /// 作为独立命令并向前端明示。
+    /// Replaces the target clip's source media with a new file. Only the **active take's**
+    /// media is replaced (written on the projection, then synced back); inactive takes keep
+    /// their old sources, matching the "compare different material across takes" use.
+    /// Replacing all takes is destructive and would need its own command.
     pub fn replace_clip_sources(
         &mut self,
         clip_ids: &[String],
@@ -2942,9 +2851,10 @@ impl TimelineState {
             }
         }
 
-        // 目标文件的头信息。WAV 走 hound（顺带拿到波形预览）；非 WAV 时
-        // `try_read_wav_info` 只认 WAV、各项全为 None（Clip 会丢掉时长、渲染
-        // 按 4 秒回退），因此再补一次 O(1) 的容器探测，与导入路径同口径。
+        // Header info of the target file. WAV goes through hound (waveform preview too);
+        // `try_read_wav_info` only knows WAV and returns all None otherwise (the clip would
+        // lose its duration and render with a 4 s fallback), so add an O(1) container probe,
+        // same as the import path.
         let wav_info = try_read_wav_info(Path::new(new_source_path), 4096);
         let container_header = if wav_info.is_some() {
             None
@@ -2970,7 +2880,6 @@ impl TimelineState {
             .filter(|channels| *channels > 0);
         let waveform_preview = wav_info.map(|v| v.waveform_preview);
 
-        // 记录新源文件的元数据 + 内容指纹
         let new_meta = std::fs::metadata(new_source_path).ok();
         let new_mtime = new_meta
             .as_ref()
@@ -3007,21 +2916,17 @@ impl TimelineState {
             clip.source_sample_rate = source_sample_rate;
             clip.source_file_mtime = new_mtime;
             clip.source_file_size = new_size;
-            // 仅在新指纹成功计算时才更新，避免因文件锁等原因丢失指纹数据
             if let Some(fp) = new_fp {
                 clip.source_file_fingerprint = Some(fp);
             }
-            // 声道数必须跟着换成**新文件**的：留着旧文件的声道数会经投影污染
-            // 下游的 `effective_channels`，把扇出倍数算错（单声道文件按立体声
-            // 跑两遍，或立体声文件只跑一遍）。
+            // The channel count must switch to the **new file's**: the old one would pollute
+            // downstream `effective_channels` via the projection and get the fan-out wrong.
             clip.source_channels = new_channels;
             clip.waveform_preview = waveform_preview.clone();
             clip.sync_take_from_flat();
-            // 判定档案必须作废：它记录的是**旧文件**的判定上下文（指纹/区间），
-            // 新文件既可能不是同一个声道数，也可能不是同一个结论。清空后由
-            // 可恢复扫描按当前策略重判 —— 这也是"重链媒体"这条路径此前完全
-            // 绕过声道判定的修复点（旧实现让重链后的 Take 永远保持旧结论，
-            // 而工程一旦存成 v5 就再没有第二次机会）。
+            // The decision record must be invalidated: it holds the **old file's** context
+            // (fingerprint / ranges). Clearing lets the recoverable scan re-decide under the
+            // current policy (relinking used to bypass channel decisions entirely).
             for take in clip.takes.iter_mut() {
                 if take.source_path.as_deref() == Some(new_source_path) {
                     take.source_channels = new_channels;

@@ -7,7 +7,7 @@ const SR: u32 = 44_100;
 const RENDERER: &str = "nsf_hifigan_onnx";
 const SCALE: &str = "scale-signature";
 
-/// 基准 clip：字段取"常见值"，与 `pitch_editing` 的测试夹具同形。
+/// Baseline clip with common values, shaped like the `pitch_editing` test fixture.
 fn base_clip() -> Clip {
     Clip {
         loop_period_sec: None,
@@ -65,7 +65,7 @@ fn base_clip() -> Clip {
     }
 }
 
-/// 基准参数：带两条非空曲线，避免"空切片"让某些字段变化不可见。
+/// Baseline params with two non-empty curves so empty slices do not hide field changes.
 fn base_entry() -> TrackParamsState {
     let mut entry = TrackParamsState::default();
     entry.frame_period_ms = 5.0;
@@ -87,11 +87,9 @@ fn identical_inputs_produce_identical_hash() {
     );
 }
 
-/// 键的**敏感性**：任一影响渲染结果的输入变化都必须改变哈希。
-///
-/// 【为什么逐项钉住】键一旦漏掉某个渲染输入，两种不同参数的渲染就会共用同一个
-/// 缓存条目 —— 缓存会把为 A 参数渲染的音频当作 B 参数的结果返回，属于本模块
-/// 契约里最严重的"跨参数误命中"。新增渲染输入时，必须同时在这里补一行。
+/// Key sensitivity: any input that affects the render result must change the hash. Each input is
+/// pinned because a missed input makes different parameters share one cache entry (cross-parameter
+/// mis-hit). Add a row here whenever a render input is added.
 #[test]
 fn every_render_input_changes_the_hash() {
     let base = hash_of(&base_clip(), &base_entry());
@@ -106,7 +104,7 @@ fn every_render_input_changes_the_hash() {
         };
     }
 
-    // ── clip 侧 ──
+    // -- clip side --
     let mut c = base_clip();
     c.id = "clip-b".to_string();
     assert_changes!("clip_id", hash_of(&c, &base_entry()));
@@ -172,7 +170,7 @@ fn every_render_input_changes_the_hash() {
     });
     assert_changes!("formant_morph", hash_of(&c, &base_entry()));
 
-    // ── 参数侧 ──
+    // -- params side --
     let mut e = base_entry();
     e.pitch_edit[2] = 9.0;
     assert_changes!("pitch_edit", hash_of(&base_clip(), &e));
@@ -196,9 +194,9 @@ fn every_render_input_changes_the_hash() {
     e.extra_params = HashMap::from([("breath_enabled".to_string(), 1.0)]);
     assert_changes!("extra_params", hash_of(&base_clip(), &e));
 
-    // ── 调用方上下文 ──
-    // 注意：`RenderedClipHashInput` 借用 clip / entry，必须先落成局部变量，
-    // 否则返回值的生命周期长于临时量。
+    // -- caller context --
+    // `RenderedClipHashInput` borrows clip / entry; bind them to locals first or the return value
+    // outlives the temporaries.
     let clip = base_clip();
     let entry = base_entry();
 
@@ -222,23 +220,18 @@ fn every_render_input_changes_the_hash() {
     assert_changes!("input_pitch_curve", compute_rendered_clip_hash(&with_curve));
 }
 
-/// 反向契约：**刻意不参与**本键的输入必须留在键外。
-///
-/// 【为什么也要钉住】`breath_gain` 有独立的缓存键（噪声 stem，见
-/// `synth_clip_cache::include_rendered_extra_curve`），把它并进渲染键会让
-/// "只调了气声"也触发整段重渲染 —— 那是本缓存设计里被明确避免的开销。
-/// 反过来，`volume` / `pan` / `dyn` 在混音阶段实时应用，同样不该进键。
-///
-/// 【`hifigan_tension` 已**移出**本清单】张力不再是"渲染后处理 + 独立缓存变体"，
-/// 而是声码器内部的 mel 域操作（`audio/rd_tension.rs`），随渲染一起产出。
-/// 它因此**必须**参与渲染键 —— 见 `tension_participates_in_the_key`。
+/// Inverse contract: inputs deliberately excluded from the key must stay out. `breath_gain` has
+/// its own cache key (noise stem, see `synth_clip_cache::include_rendered_extra_curve`); adding it
+/// here would force a full re-render for a breath-only tweak. `volume` / `pan` / `dyn` are applied
+/// live at mix time and also stay out. `hifigan_tension` is not in this list: see
+/// `tension_participates_in_the_key`.
 #[test]
 fn deliberately_excluded_inputs_stay_out_of_the_key() {
     let base = hash_of(&base_clip(), &base_entry());
 
     for excluded in [
         "breath_gain",
-        // 共通混音参数：实时应用，不烘焙进渲染。
+        // Common mix parameters: applied live, not baked into the render.
         "volume",
         "pan",
         "dyn",
@@ -253,12 +246,9 @@ fn deliberately_excluded_inputs_stay_out_of_the_key() {
     }
 }
 
-/// 正向契约：`hifigan_tension` **必须**参与渲染键。
-///
-/// 【为什么必须钉住】张力迁移为声码器内部的 mel 域操作后，它的独立性消失了：
-/// 不再有 `TensionRenderedClipCache`，也没有任何后处理步骤会在快照阶段按张力
-/// 曲线重新加工 PCM。若它仍被排除在键外，"改张力 → 命中同一 hash → 播旧音频"
-/// 就会静默发生，且磁盘缓存会让这种错配跨会话持续。
+/// Positive contract: `hifigan_tension` must take part in the render key. Tension is now a
+/// vocoder-internal mel-domain operation with no post-process step; excluding it would silently
+/// replay old audio after a tension edit, persisted across sessions by the disk cache.
 #[test]
 fn tension_participates_in_the_key() {
     let base = hash_of(&base_clip(), &base_entry());
@@ -272,10 +262,9 @@ fn tension_participates_in_the_key() {
     );
 }
 
-/// 正向契约：`hifigan_growl` 同样必须参与渲染键。
-///
-/// 怒音在谐波支上改变送入声码器的波形；若不进键，改曲线会命中旧渲染
-/// （跨会话的磁盘缓存还会让错配持续）。它和 tension 属于同一类输入。
+/// Positive contract: `hifigan_growl` must also take part in the render key. Growl changes the
+/// waveform fed to the vocoder on the harmonic branch; otherwise editing the curve hits an old
+/// render. Same class of input as tension.
 #[test]
 fn growl_participates_in_the_key() {
     let base = hash_of(&base_clip(), &base_entry());

@@ -1,13 +1,14 @@
 use super::*;
-/// 全 0 的合成输出不得落盘 —— 它是"F0 不可用"的产物，缓存它会固化坏结果。
+/// All-zero synthesized output must not hit disk: it is the product of "F0 unavailable".
 #[test]
 fn an_all_zero_synthesis_output_is_never_cached() {
     assert!(is_unworthy_output(&[0.0; 32]));
-    // 只要有一帧非 0 就是真实结果（静音素材里夹一个样本也必须可缓存）。
+    // A single non-zero frame makes it a real result (silent material with one sample must cache).
     let mut nearly_silent = vec![0.0_f32; 32];
     nearly_silent[7] = 1e-9;
     assert!(!is_unworthy_output(&nearly_silent));
-    // 空输出不是"值得缓存"的候选，但也不该被这条判据拦下（长度 0 另由写入侧拒绝）。
+    // Empty output is not a caching candidate, but this predicate must not block it (length 0
+    // is rejected on the write side).
     assert!(!is_unworthy_output(&[]));
 }
 

@@ -1,38 +1,9 @@
-//! 导入声道策略 → Take `channel_mode` 的统一入口。
+//! Single entry from the import channel policy to a take's `channel_mode`.
 //!
-//! # 生效边界（改动前请先读）
+//! Design notes: docs/backend/hifishifter-kernel/channel_policy.md
 //!
-//! 判定规则只有一条：**该 Take 的 `channel_mode` 是否已有权威来源**。
-//! 权威来源由 [`crate::channel_decision::ChannelDecisionRecord`] 显式记录：
-//! 用户显式设置过（[`crate::channel_decision::ORIGIN_USER`]）就尊重，没有
-//! 权威档案就走策略。
-//!
-//! | 路径 | 是否走策略 | 理由 |
-//! | --- | --- | --- |
-//! | 媒体导入（`import_audio_item` / `import_media_files_as_takes` / `add_clip_take_from_media`） | 是 | 文件不携带声道语义 |
-//! | `add_clip`（粘贴 / 新建 / 重复） | 是 | 同上 |
-//! | VocalShifter 工程 / 剪贴板导入 | 是 | VS 格式无声道字段 |
-//! | v4 及更早工程升级 | 是 | Take 无判定档案 |
-//! | **REAPER 导入 / 剪贴板 / 导出** | **否** | REAPER 自带 `CHANMODE` 权威字段 |
-//! | 已定论且上下文未变的 Take | 否 | 档案权威 ⇒ 零解码直接采用 |
-//!
-//! # 为什么不再用工程版本号
-//!
-//! 旧实现以 `project_file_version < 5` 判断"这个 Take 有没有权威来源"。那是
-//! **一次性**的：打开瞬间没判成的 Take 停在 `channel_mode = 0`，工程一保存成
-//! v5 就再没有第二次机会，而 0 会被当成"用户显式决定"永久尊重。于是"第一次
-//! 打开时漏判的，永远漏"。
-//!
-//! 现在判定结论连同**上下文**（内容指纹 / 策略签名 / 消费区间）一起落进
-//! [`crate::channel_decision::ChannelDecisionRecord`]，因此判定是幂等、可恢复、
-//! 可重跑的：读不到的 Take 记 [`ChannelScanOutcome::Pending`]，下次打开自动重试。
-//!
-//! # 锁外约定
-//!
-//! [`precompute_decision`] / [`precompute_take_decision`] **会解码音频**，调用方
-//! 必须保证不在持有 timeline 全局锁时调用（慢盘/网络盘上可能耗时数百毫秒，而
-//! 该锁是所有命令与 UI 轮询的串行点）。锁内只允许调用零成本的
-//! [`apply_resolution`]。
+//! Lock rule: [`precompute_decision`] / [`precompute_take_decision`] decode audio and MUST NOT
+//! be called under the global timeline lock; only [`apply_resolution`] is allowed inside it.
 
 use std::path::Path;
 
@@ -44,26 +15,18 @@ use crate::config::ChannelImportPolicy;
 use crate::state::ClipTake;
 use crate::stereo_detect::{self, ChannelVerdict};
 
-/// 一次判定的**上下文快照**：与判定档案里三个可失效字段一一对应。
-///
-/// 「结论还有效吗」只由这三项决定 —— 源文件被换掉（指纹）、用户改了抽样策略
-/// （签名）、Take 的消费区间被 trim 改变（区间）。
+/// Context snapshot of one decision, matching the three invalidating fields of the record:
+/// replaced source (fingerprint), changed sampling policy (signature), trimmed region.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DecisionContext {
-    /// 源文件内容指纹（取 Take 上持久化的那份，跨会话稳定）。
     pub fingerprint: Option<u64>,
-    /// 判定时的策略签名。
     pub policy_sig: u64,
-    /// 判定的源域区间（毫秒量化）；`None` = 整个文件。
     pub region_q: Option<(i64, i64)>,
 }
 
 impl DecisionContext {
-    /// 由「Take 的持久化指纹 + 消费区间 + 判定参数」构造。
-    ///
-    /// 签名取自 `opts` 而非 policy：容器解码预算也是签名的一部分，短预算
-    /// （导入路径）与长预算（后台扫描）必须产出不同的上下文，否则短预算的
-    /// 结论会被当成权威结论而跳过重判。
+    /// From the take's persisted fingerprint + consumed region + decision options. The
+    /// signature comes from `opts` (the decoding budget is part of it).
     pub fn for_take(take: &ClipTake, opts: &stereo_detect::DetectOptions) -> Self {
         Self {
             fingerprint: take.source_file_fingerprint,
@@ -72,7 +35,6 @@ impl DecisionContext {
         }
     }
 
-    /// 由显式给出的区间构造（导入路径：区间即整文件）。
     pub fn for_region(
         fingerprint: Option<u64>,
         region: Option<(f64, f64)>,
@@ -86,20 +48,15 @@ impl DecisionContext {
     }
 }
 
-/// 一次判定在 Take 上的**完整落点**：写什么模式 + 记什么档案。
-///
-/// 取代原先只表达"写什么模式"的 `ChannelDecision`：判定档案是「漏判不再永久化」
-/// 的载体，必须与模式一起落盘，否则读不到的 Take 会被当成"已定论"。
+/// Full outcome of one decision on a take: which mode to write + which record to keep. The
+/// record must be persisted with the mode (see the docs page).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ChannelResolution {
-    /// 要写入的声道模式；`None` = 不改写（保持既有 / 用户的选择）。
     pub mode: Option<i32>,
-    /// 要写入的判定档案；`None` = 什么都不记（策略关闭 / 无源 Take）。
     pub record: Option<ChannelDecisionRecord>,
 }
 
 impl ChannelResolution {
-    /// 只记账、不改模式（已定论但无需动作的结论）。
     pub fn record_only(record: ChannelDecisionRecord) -> Self {
         Self {
             mode: None,
@@ -107,41 +64,29 @@ impl ChannelResolution {
         }
     }
 
-    /// 什么都不做（策略关闭 / 无源 Take）。
     pub const NOOP: Self = Self {
         mode: None,
         record: None,
     };
 
-    /// 该落点是否会**改变听感**（模式变了才需要失效渲染缓存）。
     pub fn changes_mode(self) -> bool {
         self.mode.is_some()
     }
 }
 
-/// 判定结果（含可展示的原因）。
-///
-/// 与 [`ChannelResolution`] 分开是因为两者回答的问题不同：本枚举回答"为什么"，
-/// 用于扫描报告与日志；`ChannelResolution` 回答"做什么"，用于写回 Take。
+/// Decision outcome with a displayable reason ("why", for scan reports and logs; see
+/// [`ChannelResolution`] for "what to do").
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChannelScanOutcome {
-    /// 策略关闭：未做任何判定。
     PolicyOff,
-    /// 该 Take 没有音频源（MIDI / 空白 Clip）：不属于声道折叠的适用范围。
     NoSource,
-    /// 单声道源（`channels < 2`）：本就单声道，无需折叠。
     MonoSource,
-    /// 策略为"全部转换"：不判定内容，直接折叠。
     ForcedMono,
-    /// 假立体声（L/R 在容差内一致）：折叠。
     FakeStereo,
-    /// 真立体声：保持。
     TrueStereo,
-    /// **本次读不到**（源缺失 / 不可解码 / 探测不出声道数 / 覆盖不完整）：
-    /// 保持，并记下"待重试"。
-    ///
-    /// 与 [`ChannelScanOutcome::MonoSource`] 严格区分 —— 把"读不了"记成
-    /// "单声道"会让漏判永久静默（报告里显示成"无事可做"而不是"我没读到"）。
+    /// **Unreadable this time** (source missing / undecodable / channel count unknown /
+    /// incomplete coverage): keep and record "retry". Distinct from
+    /// [`ChannelScanOutcome::MonoSource`].
     Pending,
 }
 
@@ -158,15 +103,11 @@ impl ChannelScanOutcome {
         }
     }
 
-    /// 是否值得在报告里提醒用户"这次没读到"。
     pub fn is_pending(self) -> bool {
         self == ChannelScanOutcome::Pending
     }
 
-    /// 由判定结果导出可执行落点。
-    ///
-    /// 先看策略总开关：策略关闭时任何判定结果都不折叠（`scan_source` 本就不会
-    /// 在关闭时给出 `FakeStereo`，但本函数不该依赖调用方顺序才正确）。
+    /// Derives the executable outcome. The policy master switch is checked first.
     pub fn resolution(
         self,
         policy: &ChannelImportPolicy,
@@ -174,9 +115,8 @@ impl ChannelScanOutcome {
     ) -> ChannelResolution {
         let policy = policy.normalized();
         if policy.is_off() {
-            // 策略关闭：不折叠，也**不记档案** —— 用户关掉了这个功能，我们不该
-            // 在他的工程里留下"我们看过了"的痕迹，否则将来重新打开功能时，
-            // 这些 Take 会被当成"已定论"而跳过。
+            // Policy off: no folding and NO record, or these takes would count as "decided"
+            // when the feature is turned on again.
             return ChannelResolution::NOOP;
         }
         let target = policy.mono_target_mode;
@@ -223,11 +163,10 @@ impl ChannelScanOutcome {
     }
 }
 
-/// 锁外：按策略判定一个源文件。
+/// Outside the lock: decides one source file by policy.
 ///
-/// `source_channels` 为已探测到的源声道数（`None` / `0` 时本函数自行做一次
-/// O(1) 的 header 探测）。`region` 是源域秒区间，判定只对该区间负责；
-/// `None` 表示整个文件。
+/// `source_channels` is the probed channel count (`None` / `0`: one O(1) header probe is
+/// done here). `region` is a source-domain seconds range; `None` = whole file.
 pub fn scan_source(
     source_path: Option<&Path>,
     source_channels: Option<u16>,
@@ -243,7 +182,6 @@ pub fn scan_source(
     )
 }
 
-/// [`scan_source`] 的显式判定参数版本（导入路径用它收窄容器解码预算）。
 pub fn scan_source_with_opts(
     source_path: Option<&Path>,
     source_channels: Option<u16>,
@@ -259,9 +197,8 @@ pub fn scan_source_with_opts(
         return ChannelScanOutcome::NoSource;
     };
 
-    // 声道数未知时探测一次（WAV 读头 / 容器探测，均为 O(1)）。
-    // **探测失败 ⇒ Pending，而不是"按单声道处理"**：把读不到当成单声道会让
-    // 假立体声素材被静默跳过、永不解码、永不重试，而报告里看起来"无事可做"。
+    // Probe once when the channel count is unknown (O(1)). A failed probe means Pending, NOT
+    // "treat as mono": that would skip fake-stereo material silently and never retry.
     let channels = match source_channels {
         Some(c) if c > 0 => c,
         _ => match crate::audio_utils::try_read_audio_header_only(path) {
@@ -274,7 +211,7 @@ pub fn scan_source_with_opts(
     }
 
     if !policy.is_smart() {
-        // alwaysMono：无需解码，直接折叠。
+        // alwaysMono: fold directly, no decoding.
         return ChannelScanOutcome::ForcedMono;
     }
 
@@ -282,29 +219,15 @@ pub fn scan_source_with_opts(
         ChannelVerdict::FakeStereo => ChannelScanOutcome::FakeStereo,
         ChannelVerdict::Mono => ChannelScanOutcome::MonoSource,
         ChannelVerdict::TrueStereo => ChannelScanOutcome::TrueStereo,
-        // 覆盖不完整 / 解码失败 / 文件被占用：一律"本次读不到"。
+        // Incomplete coverage / decode failure / file in use: all "unreadable this time".
         ChannelVerdict::Unknown => ChannelScanOutcome::Pending,
     }
 }
 
-/// 锁外：按策略为一个源文件算出落点（**交互式**口径）。
-///
-/// # 为什么默认就是短预算
-///
-/// 本函数是导入 / 粘贴 / 换源等**用户正在等待**的路径的入口。非 WAV 容器要
-/// 想看到"第 N 秒"就必须从文件头顺序解到第 N 秒（见
-/// [`crate::stereo_detect::DetectOptions::container_budget_sec`]），用长预算去
-/// 判定一个长素材意味着把用户钉在原地数秒。
-///
-/// 因此这里默认套用 [`crate::stereo_detect::IMPORT_CONTAINER_BUDGET_SEC`]。
-/// 短预算换来的不是"不判定"，而是"**这次可能判不到结尾**"：那些素材返回
-/// [`ChannelScanOutcome::Pending`]，由随后触发的后台扫描带完整预算补判。
-///
-/// 判定档案的签名含 `container_budget_sec`，所以短预算的结论**天然不会**被
-/// 当成权威结论顶掉后台的长预算重判（详见 [`DecisionContext::for_take`]）。
-///
-/// 以前这里隐式继承 [`ChannelImportPolicy::detect_options`]（长预算），导致
-/// 几条主导入路径实际从未享受到那套为低延迟设计的护栏。
+/// Outside the lock: the outcome for one source file, **interactive** flavour. It defaults to
+/// the short [`crate::stereo_detect::IMPORT_CONTAINER_BUDGET_SEC`] because the user is
+/// waiting; sources not reached return [`ChannelScanOutcome::Pending`] and the background
+/// scan completes them (see the docs page).
 pub fn precompute_decision(
     source_path: Option<&Path>,
     source_channels: Option<u16>,
@@ -317,11 +240,9 @@ pub fn precompute_decision(
     precompute_decision_with_opts(source_path, source_channels, region, policy, &opts)
 }
 
-/// [`precompute_decision`] 的显式判定参数版本。
-///
-/// 调用方自行决定解码预算：交互式路径用
-/// [`crate::stereo_detect::IMPORT_CONTAINER_BUDGET_SEC`]，后台扫描用
-/// [`crate::stereo_detect::DEFAULT_CONTAINER_BUDGET_SEC`]。
+/// [`precompute_decision`] with explicit options: the caller picks the decoding budget
+/// ([`crate::stereo_detect::IMPORT_CONTAINER_BUDGET_SEC`] interactive,
+/// [`crate::stereo_detect::DEFAULT_CONTAINER_BUDGET_SEC`] background).
 pub fn precompute_decision_with_opts(
     source_path: Option<&Path>,
     source_channels: Option<u16>,
@@ -334,11 +255,8 @@ pub fn precompute_decision_with_opts(
         .resolution(policy, ctx)
 }
 
-/// 交互式：按策略为一批源文件算出落点（**按路径分组去重**）。
-///
-/// 与逐条调用 [`precompute_decision`] 语义一致，但同一源文件只解码一次。
-/// 批量导入 / 批量新建常见"多个 Clip 指向同一素材"，逐条判定会把解码量随
-/// **引用数**线性放大，而批量路径用户同样在等，是最不能浪费解码的地方。
+/// Interactive: outcomes for a batch of sources, **grouped by path**: same semantics as
+/// calling [`precompute_decision`] one by one, but each file is decoded once.
 pub fn precompute_decisions_grouped(
     requests: &[ScanRequest<'_>],
     policy: &ChannelImportPolicy,
@@ -349,7 +267,6 @@ pub fn precompute_decisions_grouped(
     precompute_decisions_grouped_with_opts(requests, policy, &opts)
 }
 
-/// [`precompute_decisions_grouped`] 的显式判定参数版本。
 pub fn precompute_decisions_grouped_with_opts(
     requests: &[ScanRequest<'_>],
     policy: &ChannelImportPolicy,
@@ -366,8 +283,8 @@ pub fn precompute_decisions_grouped_with_opts(
         .collect()
 }
 
-/// 锁外：为一个 Take 算出落点（区间取自该 Take 的消费窗口，上下文取自该 Take
-/// 持久化的指纹 —— 跨会话稳定，正是判定档案要比对的那一份）。
+/// Outside the lock: the outcome for one take (region from its consumed window, context from
+/// its persisted fingerprint, which is what the record compares against).
 pub fn precompute_take_decision(
     take: &ClipTake,
     policy: &ChannelImportPolicy,
@@ -377,7 +294,6 @@ pub fn precompute_take_decision(
     scan_take(take, policy).resolution(policy, ctx)
 }
 
-/// 为一个 Take 判定并返回可展示的原因（区间取自其消费窗口）。
 pub fn scan_take(take: &ClipTake, policy: &ChannelImportPolicy) -> ChannelScanOutcome {
     scan_source(
         take.source_path.as_deref().map(Path::new),
@@ -387,28 +303,16 @@ pub fn scan_take(take: &ClipTake, policy: &ChannelImportPolicy) -> ChannelScanOu
     )
 }
 
-/// 批量判定的请求条目：[`scan_source`] 三参的打包形（便于按文件分组）。
 pub struct ScanRequest<'a> {
     pub source_path: Option<&'a Path>,
     pub source_channels: Option<u16>,
-    /// 源域秒区间；`None` = 整个文件。
     pub region: Option<(f64, f64)>,
 }
 
-/// 锁外：按「源文件」分组批量判定。
-///
-/// 同一源文件被多个 Take/Clip 以不同（甚至相同）消费区间引用是常态——人声
-/// 切片、多轨引用同一条伴奏。逐 Take 独立判定会对同一文件反复解码：一次整
-/// 工程扫描 / 一次 v4→v5 迁移的解码量随**引用数**线性放大。分组后解码与
-/// 头部/指纹探测都只随**文件数**增长；判定语义与逐条调用 [`scan_source`]
-/// 完全一致（逐区间独立判定，结果照样进出进程级判定缓存）。
-///
-/// 返回值与 `requests` 一一对应。同样**会解码音频**，调用方必须保证不在
-/// 持有 timeline 全局锁时调用。
-/// 锁外：按「源文件」分组批量判定（长预算口径，后台扫描 / 工程迁移用）。
-///
-/// 交互式路径请用 [`scan_sources_grouped`] —— 它套用短容器预算，不会让用户等着
-/// 一次全文件解码。
+/// Outside the lock: batch decision grouped by source file (long-budget flavour, for
+/// background scans and project migration). Same semantics as per-item [`scan_source`]; the
+/// result matches `requests` one to one; decodes audio, so never call under the timeline
+/// lock. Interactive paths use the short-budget variants.
 pub fn scan_sources_grouped(
     requests: &[ScanRequest<'_>],
     policy: &ChannelImportPolicy,
@@ -417,7 +321,6 @@ pub fn scan_sources_grouped(
     scan_sources_grouped_with_opts(requests, policy, &opts)
 }
 
-/// [`scan_sources_grouped`] 的显式判定参数版本。
 pub fn scan_sources_grouped_with_opts(
     requests: &[ScanRequest<'_>],
     policy: &ChannelImportPolicy,
@@ -432,17 +335,15 @@ pub fn scan_sources_grouped_with_opts(
         return outcomes;
     }
 
-    // ── 无 I/O 的快路径逐条分类；需要解码的按路径分组 ──
-    // 分组键的声道数先经一次 O(1) 头部探测定死（与 scan_source 相同的
-    // "未知即探测、**探测失败即 Pending**" 口径），同组共享同一份判定 I/O。
-    // `None` = 交给文件组批量判定；`Some` = 已就地定论（无需任何 I/O）。
+    // Classify each request on the I/O-free fast path; the rest are grouped by path. The
+    // channel count is fixed by one O(1) header probe (as in scan_source: a failed probe is
+    // Pending). `None` = left to the file group; `Some` = decided in place.
     let mut resolved: Vec<Option<ChannelScanOutcome>> = Vec::with_capacity(requests.len());
     let mut groups: Vec<(String, Vec<usize>)> = Vec::new();
 
     for (index, request) in requests.iter().enumerate() {
         if !policy.is_smart() {
-            // alwaysMono：不需要知道声道数，也不需要解码，直接折叠。
-            // 无源 Take 除外（MIDI / 空白 Clip 不在折叠范围内）。
+            // alwaysMono: no channel count or decoding needed; sourceless takes are excluded.
             resolved.push(Some(if request.source_path.is_some() {
                 ChannelScanOutcome::ForcedMono
             } else {
@@ -462,12 +363,12 @@ pub fn scan_sources_grouped_with_opts(
         };
         match channels {
             Some(channels) if channels >= 2 => {}
-            // 真的单声道源：定论，不需要解码。
+            // A real mono source: decided, no decoding.
             Some(_) => {
                 resolved.push(Some(ChannelScanOutcome::MonoSource));
                 continue;
             }
-            // 探测不出声道数 ⇒ Pending（不是"按单声道"）：留待下次重试。
+            // Channel count unknown => Pending (not "mono"): retried later.
             None => {
                 resolved.push(Some(ChannelScanOutcome::Pending));
                 continue;
@@ -485,13 +386,13 @@ pub fn scan_sources_grouped_with_opts(
         resolved.push(None);
     }
 
-    // ── 逐文件组判定：同组内相同区间只判一次（区间语义不变，纯去重）。 ──
+    // Decide per file group; identical regions inside a group are decided once (pure dedup).
     for (_, member_indices) in groups.into_iter() {
-        // 组内成员的路径一致（分组键即路径）。
+        // All members share the path (the group key is the path).
         let path = requests[member_indices[0]]
             .source_path
             .unwrap_or_else(|| Path::new(""));
-        // 组内唯一区间表（位模式做键，避免 f64 哈希歧义；语义上同键 = 同区间）。
+        // Unique regions of the group (bit patterns as keys, avoiding f64 hash ambiguity).
         let mut unique_regions: Vec<Option<(f64, f64)>> = Vec::new();
         let mut region_slots: std::collections::HashMap<(u64, u64), usize> =
             std::collections::HashMap::new();
@@ -521,7 +422,7 @@ pub fn scan_sources_grouped_with_opts(
         }
     }
 
-    // 就地定论的条目最后落位（分组覆盖不到它们）。
+    // Entries decided in place land last (the groups do not cover them).
     for (index, slot) in resolved.into_iter().enumerate() {
         if let Some(outcome) = slot {
             outcomes[index] = outcome;
@@ -530,11 +431,9 @@ pub fn scan_sources_grouped_with_opts(
     outcomes
 }
 
-/// 锁内：把一个已算好的落点应用到 Take。
-///
-/// 零解码、零 IO，可安全在持锁状态下调用。返回**分别**报告"模式变了"与
-/// "档案变了" —— 两者后果不同：模式变化改变听感（必须失效渲染/formant 缓存），
-/// 档案变化只是记账（不该触发任何失效，也不该产生撤销步）。
+/// Inside the lock: applies a computed outcome to a take. Zero decoding, zero IO. Reports
+/// "mode changed" and "record changed" separately: only the former invalidates render/formant
+/// caches.
 pub fn apply_resolution(take: &mut ClipTake, resolution: ChannelResolution) -> AppliedResolution {
     let mut applied = AppliedResolution::default();
     if let Some(mode) = resolution.mode {
@@ -553,13 +452,9 @@ pub fn apply_resolution(take: &mut ClipTake, resolution: ChannelResolution) -> A
     applied
 }
 
-/// 该落点若应用到 `take`，是否会改变它的**声道模式**。
-///
-/// 与"是否发生任何写入"不同：判定档案是内部记账，它从无到有不构成"用户的一次
-/// 编辑"，因此**不该**产生撤销步 —— 否则用户按下撤销会发现"什么都没变"。
-/// 只有模式真的变了（听感变了）才值得留一个撤销点。
-///
-/// 与 [`apply_resolution`] 用同一套模式判据，但**不改动** Take。
+/// Whether applying the outcome to `take` would change its **channel mode** (the record alone
+/// is bookkeeping and must not make an undo step). Same criterion as [`apply_resolution`],
+/// but does not modify the take.
 pub fn resolution_changes_mode(take: &ClipTake, resolution: ChannelResolution) -> bool {
     resolution
         .mode
@@ -567,26 +462,20 @@ pub fn resolution_changes_mode(take: &ClipTake, resolution: ChannelResolution) -
         .unwrap_or(false)
 }
 
-/// [`apply_resolution`] 的结果：两个变化维度分开报告。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct AppliedResolution {
-    /// 声道模式是否真的变了（听感变化 → 需要失效缓存 / 重调度）。
     pub mode_changed: bool,
-    /// 判定档案是否变了（纯记账 → 不需要失效任何东西）。
     pub record_changed: bool,
 }
 
 impl AppliedResolution {
-    /// 是否发生了任何写入（用于判断要不要留撤销步）。
     pub fn any(self) -> bool {
         self.mode_changed || self.record_changed
     }
 }
 
-/// Take 的源域消费区间；无效时返回 `None`（= 整文件）。
-///
-/// 判定只覆盖实际会被渲染/听到的那一段：同一文件被切成多个 Take 时，
-/// 某个 Take 可能只消费到"尚未分叉"的前半段，那一段折叠为单声道是无损的。
+/// The take's source-domain consumed region; `None` when invalid (= whole file). The decision
+/// covers only the segment that is actually heard.
 pub fn take_consumption_region(take: &ClipTake) -> Option<(f64, f64)> {
     let start = take.source_start_sec;
     let end = take.source_end_sec;
@@ -597,10 +486,9 @@ pub fn take_consumption_region(take: &ClipTake) -> Option<(f64, f64)> {
     }
 }
 
-/// 对一个 Clip 的全部 Take 应用（**会解码**，必须在锁外调用）。
-///
-/// 返回声道模式真正发生变化的 Take 数。用于 VocalShifter 导入等"整批 Take
-/// 都无权威声道信息"的场景。
+/// Applies to all takes of a clip (**decodes**, call outside the lock); returns how many
+/// takes changed channel mode. For batches without authoritative channel info (VocalShifter
+/// import).
 pub fn resolve_clip_takes_channel_mode(
     clip: &mut crate::state::Clip,
     policy: &ChannelImportPolicy,
@@ -619,12 +507,9 @@ pub fn resolve_clip_takes_channel_mode(
     changed
 }
 
-/// 对一批**刚导入、尚无声道权威信息**的 Clip 套用当前导入策略。
-///
-/// **会解码音频**，必须在锁外调用。返回被改写的 Take 总数。
-///
-/// 供 VocalShifter 工程 / 剪贴板导入使用。REAPER 导入自带 `CHANMODE`
-/// 权威字段，**不得**调用本函数。
+/// Applies the current import policy to freshly imported clips without channel authority.
+/// **Decodes audio**, call outside the lock; returns the number of rewritten takes. Never
+/// for REAPER import (it carries `CHANMODE`).
 pub fn apply_policy_to_clips(clips: &mut [crate::state::Clip]) -> usize {
     let policy = crate::config::channel_import_policy();
     if policy.is_off() {

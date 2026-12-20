@@ -1,3 +1,7 @@
+//! Application configuration persisted to `app_config.json`.
+//!
+//! Design notes: docs/backend/hifishifter-kernel/config.md
+
 use crate::project::CustomScale;
 use crate::sync::{MutexExt, RwLockExt};
 use crate::time_stretch::UserStretchAlgorithm;
@@ -6,7 +10,6 @@ use std::fs;
 use std::path::Path;
 use std::sync::Mutex;
 
-/// 时间轴吸附/网格设置（对标 REAPER Snap/Grid Settings）。
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct TimelineSnapSettings {
@@ -26,7 +29,6 @@ pub struct TimelineSnapSettings {
     pub snap_distance_px: u32,
     #[serde(default)]
     pub snap_relative_to_grid: bool,
-    /// 拖拽时显示吸附竖线高亮（纯视觉开关，不影响吸附行为）。
     #[serde(default = "default_true")]
     pub snap_highlight_enabled: bool,
     #[serde(default = "default_true")]
@@ -73,24 +75,16 @@ pub struct TimelineSnapSettings {
     pub force_selections_to_multiples: bool,
     #[serde(default = "default_grid_size")]
     pub selection_multiple: String,
-    /// 双击 MIDI Clip 主体是否打开 MIDI 编辑器（默认开）。
     #[serde(default = "default_true")]
     pub double_click_midi_clip_opens_editor: bool,
-    /// 参数编辑器是否绘制只读 MIDI 音符层（默认开）。
     #[serde(default = "default_true")]
     pub show_midi_notes_in_param_editor: bool,
-    /// MIDI 音高吸附范围：clip / root / reference。
     #[serde(default = "default_midi_pitch_snap_scope")]
     pub midi_pitch_snap_scope: String,
-    /// REAPER 工程 / REAPER 剪贴板导入的 MIDI item 是否**作为音高来源**。
-    ///
-    /// 【为什么默认是 true】REAPER 里 MIDI item 最常见的用途是给人声当参考线
-    /// （覆盖 pitch 曲线）；改成 false 会静默改变既有工程的打开效果。想要"只是
-    /// 一段 MIDI 内容"，用户在片段右键里取消来源即可 —— 而且**不必**再选一次，
-    /// 因为来源与内容现在可以同时成立。
+    /// Whether MIDI items imported from REAPER projects / clipboard are a **pitch source**
+    /// (default `true`; see the docs page).
     #[serde(default = "default_reaper_midi_import_pitch_source")]
     pub reaper_midi_import_pitch_source: bool,
-    /// 旧设置（字符串角色）。读到就折算进上面的布尔，随后清空，永不落盘。
     #[serde(default, skip_serializing, rename = "reaperMidiImportRole")]
     pub legacy_reaper_midi_import_role: Option<String>,
 }
@@ -153,11 +147,8 @@ impl Default for TimelineSnapSettings {
 }
 
 impl TimelineSnapSettings {
-    /// 网格取值的白名单（`1/1` … `1/64t`，共 21 项）。
-    ///
-    /// 【为什么公开】独立 App 的 `normalize_grid_size` 与插件侧的同名校验此前各抄了
-    /// 一份清单，改一处就会让两边接受的取值分叉 —— 用户在一个形态里设得进去的网格，
-    /// 在另一个形态里会被静默打回 `1/4`。这里是唯一一份。
+    /// Whitelist of grid values (`1/1` ... `1/64t`, 21 entries); the only copy, shared by the
+    /// app and the plugin.
     pub fn valid_grid(value: &str) -> bool {
         matches!(
             value,
@@ -185,9 +176,6 @@ impl TimelineSnapSettings {
         )
     }
 
-    /// 归一化网格取值：白名单外一律回落 `1/4`。
-    ///
-    /// 与 [`Self::valid_grid`] 一起构成网格取值的唯一一份判据。
     pub fn normalize_grid_size(raw: &str) -> String {
         if Self::valid_grid(raw) {
             raw.to_string()
@@ -208,33 +196,27 @@ impl TimelineSnapSettings {
         if !Self::valid_grid(&self.selection_multiple) {
             self.selection_multiple = default_grid_size();
         }
-        // 旧设置迁移：`"midi_take"` ⇒ 不设来源；其余（含手改坏的取值）⇒ 设来源。
-        // 【为什么坏值按"是来源"处理】默认值是 true；把坏值当成 false 会让一份
-        // 手改坏的配置静默改变所有旧工程的打开效果。
+        // Legacy migration: `"midi_take"` => no source; anything else (including hand-broken
+        // values) => source, because the default is true.
         if let Some(role) = self.legacy_reaper_midi_import_role.take() {
             self.reaper_midi_import_pitch_source = role != "midi_take";
         }
     }
 
-    /// REAPER 导入时 MIDI item 是否作为音高来源。
     pub fn reaper_midi_import_pitch_source(&self) -> bool {
         self.reaper_midi_import_pitch_source
     }
 }
 
-// 最小合理窗口尺寸与坐标阈值，用于校验从磁盘读取到的窗口状态，避免异常值导致窗口无法显示。
+// Minimum sane window size and coordinate limits, to validate window state read from disk.
 const MIN_WINDOW_WIDTH: f64 = 200.0;
 const MIN_WINDOW_HEIGHT: f64 = 160.0;
-// 某些平台/环境会把不可用的位置写成 -32768 之类的哨兵值，认为这是无效坐标。
+// Some platforms write sentinel values such as -32768 for unusable positions: invalid.
 const INVALID_COORD_MIN: i32 = -32000;
-// 也拒绝极端大的坐标值（防止溢出或误写入极端数值）
+// Extremely large coordinates are rejected too (overflow / garbage values).
 const MAX_COORD_ABS: i32 = 1_000_000;
 
-/// UI 设置（持久化到 app_config.json）
-///
-/// 该文件负责管理应用的可序列化配置项，包括 UI 相关的偏好
-/// 以及窗口状态。窗口状态用于在程序重启后恢复上次的窗口尺寸、位置和最大化/全屏状态。
-/// 静音检测对话框的上次使用参数。
+/// UI settings (persisted to app_config.json).
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct SilenceDetectSettings {
@@ -305,35 +287,25 @@ fn default_search_mode() -> String {
     "smart".to_string()
 }
 
-/// 搜索匹配设置（持久化到 `app_config.json` 的 `ui.search`）。
-///
-/// 【为什么「总开关 + 模式」是两个字段】用户说「我想关掉」和「我想收紧」是两件事。
-/// 合成一个三态枚举会让两者互相干扰：把宽严从 fuzzy 调回 smart 会顺带把功能打开，
-/// 而用户上次明明是关掉的。分开之后，总开关负责「这个功能存不存在」，模式负责
-/// 「匹配得多宽」。
-///
-/// 【为什么 mode 用字符串而不是枚举】手改坏的配置值（`"offf"`）必须能被规范化回
-/// 默认；枚举反序列化失败会让**整份** `UiSettings` 回退成默认值 —— 用户的其他设置
-/// 会被一起清掉。取值合法性由前端收口（与 `param_axis_units` 同一策略）。
+/// Search matching settings (persisted as `ui.search` in `app_config.json`). The master
+/// switch and the mode are separate fields, and `mode` is a string (see the docs page).
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchSettings {
-    /// 转写匹配总开关（默认开启）。关闭等价于 `mode = "off"`。
+    /// Master switch of transliteration matching (default on); off equals `mode = "off"`.
     #[serde(default = "default_true_value")]
     pub translit: bool,
-    /// `"off"` / `"smart"`（默认）/ `"fuzzy"`。
+    /// `"off"` / `"smart"` (default) / `"fuzzy"`.
     #[serde(default = "default_search_mode")]
     pub mode: String,
-    /// 多音字展开（默认开启）。
     #[serde(default = "default_true_value")]
     pub heteronym: bool,
-    /// 日文长音宽松匹配（默认开启）：`bokaru` 也命中「ボーカル」。
+    /// Lenient Japanese long-vowel matching (default on): `bokaru` also hits the katakana
+    /// spelling of "vocal".
     #[serde(default = "default_true_value")]
     pub japanese_long_vowel: bool,
-    /// 韩文初声匹配（默认开启）：`hg` 也命中「한국어」。
     #[serde(default = "default_true_value")]
     pub korean_choseong: bool,
-    /// 结果里显示「为什么命中」（默认关闭：纯展示偏好，列表默认保持紧凑）。
     #[serde(default = "default_false_value")]
     pub show_match_reason: bool,
 }
@@ -351,79 +323,59 @@ impl Default for SearchSettings {
     }
 }
 
-/// 文件浏览器的视图选项。
-///
-/// 字段与前端 `features/fileBrowser/fileBrowserViewOptions.ts` 一一对应（camelCase
-/// 序列化后同名）。取值合法性由前端的 `normalizeFileBrowserViewOptions` 收口 ——
-/// 后端只做透传存储，不重复校验枚举（否则"支持哪些取值"这个业务知识要在两处各写
-/// 一遍，正是 `param_axis_units` 注释里说明过的理由）。
+/// File browser view options. Pass-through storage: fields mirror the frontend's
+/// `fileBrowserViewOptions.ts` and validity is enforced there (see the docs page).
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct FileBrowserViewSettings {
-    /// 行密度：`"compact"`（默认）/ `"comfortable"`。
     #[serde(default = "default_file_browser_density")]
     pub density: String,
-    /// 排序依据：`"name"`（默认）/ `"date"` / `"size"`。
     #[serde(default = "default_file_browser_sort_mode")]
     pub sort_mode: String,
-    /// 是否降序。默认 false —— 与前端"名称升序"的自然方向一致；切到日期/大小时
-    /// 由前端改成 true（`DEFAULT_SORT_DESCENDING`）。
+    /// Descending order; default false (name ascending); the frontend sets true when switching
+    /// to date/size (`DEFAULT_SORT_DESCENDING`).
     #[serde(default)]
     pub sort_descending: bool,
-    /// 目录是否始终排在文件之前（默认是）。
     #[serde(default = "default_true_value")]
     pub folders_first: bool,
-    /// 是否显示隐藏文件（默认否）。
     #[serde(default = "default_false_value")]
     pub show_hidden_files: bool,
-    /// 详情列：`"size"`（默认）/ `"date"` / `"none"`。
     #[serde(default = "default_file_browser_details_column")]
     pub details_column: String,
-    /// 非搜索模式下是否也显示文件所在目录（默认否）。
     #[serde(default = "default_false_value")]
     pub show_path_hint: bool,
-    /// 仅显示可导入的媒体文件（默认否）。
     #[serde(default = "default_false_value")]
     pub media_only: bool,
-    /// 点击（左键单击 / 键盘回车）媒体文件时试听（默认是）。
     #[serde(default = "default_true_value")]
     pub preview_on_click: bool,
-    /// 键盘光标移动时自动试听（默认否）。
     #[serde(default = "default_false_value")]
     pub preview_on_navigate: bool,
-    /// 显示底部状态行（默认是）。
     #[serde(default = "default_true_value")]
     pub status_bar_visible: bool,
 }
 
-/// 目录导入的选项。
-///
-/// 字段与前端 `features/fileBrowser/folderImportOptions.ts` 一一对应（camelCase
-/// 序列化后同名）。与 `FileBrowserViewSettings` 同样的分工：后端只做透传存储，
-/// 取值合法性由前端的 `normalizeFolderImportOptions` 收口。
+/// Folder import options; pass-through storage like `FileBrowserViewSettings` (frontend
+/// `folderImportOptions.ts`, validated by `normalizeFolderImportOptions`).
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct FolderImportSettings {
-    /// 排布方式：`"across-time"` / `"across-tracks"`（默认）/ `"as-takes"`。
+    /// Layout: `"across-time"` / `"across-tracks"` (default) / `"as-takes"`.
     #[serde(default = "default_folder_import_mode")]
     pub mode: String,
-    /// 递归导入子目录中的文件（默认否，与 REAPER 的默认一致）。
     #[serde(default = "default_false_value")]
     pub recursive: bool,
-    /// 为每个文件夹创建轨道组（默认是；仅 `across-tracks` 时有效）。
     #[serde(default = "default_true_value")]
     pub create_folder_tracks: bool,
 }
 
 fn default_folder_import_mode() -> String {
-    // 与前端 `DEFAULT_FOLDER_IMPORT_OPTIONS.mode` 一致：它是唯一能让
-    // `createFolderTracks` 生效的模式，默认值之间必须自洽。
+    // Matches the frontend `DEFAULT_FOLDER_IMPORT_OPTIONS.mode`: the only mode where
+    // `createFolderTracks` takes effect.
     "across-tracks".to_string()
 }
 
-/// 手写 `Default` 而不是派生：派生会给 `mode` 一个空串、给 `create_folder_tracks`
-/// 一个 `false`，与前端默认值不一致 —— 配置里缺这一项时（老用户首次升级），
-/// 后端读出来的默认值就成了"排布方式未知、不建轨道组"。
+/// Hand-written `Default`, not derived: a derived one would disagree with the frontend
+/// defaults (empty `mode`, `create_folder_tracks = false`).
 impl Default for FolderImportSettings {
     fn default() -> Self {
         Self {
@@ -464,118 +416,78 @@ impl Default for FileBrowserViewSettings {
     }
 }
 
-/// MIDI 编辑器自己的网格 / 吸附 / 默认值设置片。
-///
-/// 字段表由前端 `features/midiEditor/settings.ts` 决定，两侧由门禁
-/// `G-SETTINGS-PERSISTED` 对齐（camelCase 序列化后同名）。与
-/// `TimelineSnapSettings` 同样的分工：后端只做透传存储，取值合法性由前端的
-/// `normalizeMidiEditorSettings` 收口 —— 这里再写一份校验会让"支持哪些网格"的
-/// 业务知识在两处各写一遍。
-///
-/// 【为什么必须有 `extra`】这一层是**透传存储**。前端加一个字段而后端忘了加时，
-/// 没有兜底就会在**下一次保存**时把它静默丢掉 —— 用户看到的是"设置重启就没了"，
-/// 而没有任何一处日志会说这件事（见计划 §0.5：24 个字段里有 15 个曾经这样丢掉）。
-///
-/// 【为什么必须是独立字段而不是复用 `snap_enabled` / `grid_size`】时间轴吸附服务
-/// 于 clip 边界与光标，MIDI 吸附服务于音符起止：常用划分不同（时间轴 1/4、MIDI 1/16）、
-/// 作用对象不同。共用一份会让"为了把音符对到 1/16 而改整个工程网格"成为唯一路径。
+/// The MIDI editor's own grid / snap / default settings slice. Pass-through storage; the
+/// field table is decided by the frontend `features/midiEditor/settings.ts` (gate
+/// `G-SETTINGS-PERSISTED`) and `extra` keeps unknown fields.
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct MidiEditorSettings {
-    /// 显示网格 / 吸附划分（`1/16` 等，与前端 `GridSize` 同一词表）。
+    /// Display grid / snap division (`1/16` etc., same vocabulary as the frontend `GridSize`).
     #[serde(default = "default_midi_editor_grid")]
     pub grid: String,
-    /// MIDI 吸附总开关（与时间轴 `snap_enabled` 无关）。
+    /// MIDI snap master switch (independent of the timeline `snap_enabled`).
     #[serde(default = "default_true")]
     pub snap_enabled: bool,
-    /// Swing 网格开关。
     #[serde(default)]
     pub swing_enabled: bool,
-    /// Swing 强度 0..100。
+    /// Swing amount, 0..100.
     #[serde(default)]
     pub swing_percent: f64,
-    /// 新音符默认长度。
     #[serde(default = "default_midi_editor_grid")]
     pub note_length: String,
-    /// 新音符默认力度 0..127。
+    /// Default velocity of new notes, 0..127.
     #[serde(default = "default_midi_editor_velocity")]
     pub default_velocity: u8,
-    /// 新音符默认通道 0..15。
+    /// Default channel of new notes, 0..15.
     #[serde(default)]
     pub default_channel: u8,
-    /// 是否显示同片段其他 take 的鬼影音符。
     #[serde(default)]
     pub show_ghosts: bool,
-    /// 显示网格是否跟随工程全局网格（只影响显示，不影响吸附）。
     #[serde(default)]
     pub follow_arrange_grid: bool,
-    /// 试听总开关（点击 / 绘制 / 拖动时发一个短音）。
     #[serde(default = "default_true")]
     pub audition_enabled: bool,
-    /// **编辑时试听**：画音符 / 拖音符音高时各发一个短音。
-    ///
-    /// 【为什么是一个字段】画与拖是同一个动作的两个粒度，它们回答同一个问题 ——
-    /// "我改内容的时候要不要听见它"。两个字段的后果是"一半有声音"的编辑器，
-    /// 而界面上没有任何东西解释为什么（见前端 `MidiEditorSettings`）。
+    /// **Audition while editing**: a short tone when drawing a note or dragging its pitch (one
+    /// field for both, see the docs page).
     #[serde(default = "default_true")]
     pub audition_while_editing: bool,
-    /// 时间轴选中 MIDI 片段时是否自动换源。
     #[serde(default)]
     pub follow_selection: bool,
-    /// 控制器**行栈**。
-    ///
-    /// `None` = 配置里没有这个字段（新装 / 旧版本），前端因此可以用自己的出厂
-    /// 行栈；`Some` = 用户搭过一份，原样存回去。**不写默认值**是刻意的：后端不认识
-    /// 行栈的内部形状，也就没有资格替用户决定"默认是哪几条行"。
+    /// Controller **lane stack**. `None` = absent from the config (frontend uses its factory
+    /// stack); `Some` = the user's own, stored back unchanged. No default is written on purpose.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lanes: Option<serde_json::Value>,
-    /// 行栈是否展开（与 `lanes` 正交：隐藏不丢配置）。
+    /// Whether the lane stack is expanded (orthogonal to `lanes`: hiding keeps the config).
     #[serde(default = "default_true")]
     pub lane_visible: bool,
-    /// 新音符是否吸附到当前音阶。
     #[serde(default)]
     pub scale_snap: bool,
-    /// 与其他 take 的差异高亮。
     #[serde(default)]
     pub highlight_take_diff: bool,
-    /// 音符着色模式（`channel` / `velocity` / `pitch`）。
     #[serde(default = "default_midi_note_color_mode")]
     pub note_color_mode: String,
-    /// 音符块上的**标签**：`none` / `channel` / `length` / `both`。
-    ///
-    /// 【为什么是一个四值枚举而不是两个布尔】"通道号"与"时值"写在同一枚音符的
-    /// 右端，两个布尔能造出四种状态，其中两种要靠用户自己记住哪个开关对应哪个
-    /// 数字。一个枚举把四种状态变成四个**名字**。
+    /// **Label** on note blocks: `none` / `channel` / `length` / `both` (an enum, not two
+    /// booleans; see the docs page).
     #[serde(default = "default_midi_note_labels")]
     pub note_labels: String,
-    /// 上一次用过的试听掩码（16 位）。
     #[serde(default = "default_channel_mask")]
     pub last_audible_channels: u32,
-    /// 可见通道掩码（16 位，1 = 画出来 / 可选）。
+    /// Visible channel mask (16 bits, 1 = drawn / selectable).
     #[serde(default = "default_channel_mask")]
     pub visible_channels: u32,
-    /// 参数编辑器的预览是否跟随可见通道过滤。
     #[serde(default = "default_true")]
     pub preview_follows_channel_filter: bool,
-    /// 吸附目标集合（形状同 `lanes`：`None` = 配置里没有）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub snap_targets: Option<serde_json::Value>,
-    /// 标尺单位（`barBeats` / `barDivisions` / `seconds` / `clock`）。
-    ///
-    /// 【为什么 MIDI 有自己的一份】卷帘的网格是**音乐**时值（十六分音符、小节线），
-    /// 而工程的主单位默认是秒 —— 同一根标尺上"格子是小节、刻度是秒"就是两个坐标系。
+    /// Ruler unit (`barBeats` / `barDivisions` / `seconds` / `clock`); MIDI keeps its own copy
+    /// because the piano roll grid is musical time.
     #[serde(default = "default_midi_ruler_unit")]
     pub ruler_unit: String,
-    /// 命令带（`Ctrl+K`）的最近使用：命令名，最多 8 条。
-    ///
-    /// 【为什么是字符串数组而不是枚举】它跨版本读写：删掉一条命令之后，旧配置里
-    /// 的那一项必须**安静地消失**，而不是让整份配置反序列化失败。过滤在读出时做
-    /// （前端 `midiCommandPaletteModel`）。
+    /// Command palette (`Ctrl+K`) recents: command names, at most 8. A string array so that
+    /// removed commands vanish quietly (filtered on read in the frontend).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub palette_recent: Vec<String>,
-    /// 前端新增、后端还没认识的字段：**原样保留**。
-    ///
-    /// 【为什么必须有】见类型注释。这一条是"下一次加字段不会再丢"的唯一保证。
+    /// Fields the frontend added that the backend does not know yet: **kept unchanged**.
     #[serde(flatten)]
     pub extra: serde_json::Map<String, serde_json::Value>,
 }
@@ -592,17 +504,14 @@ fn default_midi_note_color_mode() -> String {
     "channel".to_string()
 }
 
-/// 音符标签的出厂值：两者都写（见 `MidiEditorSettings::note_labels`）。
 fn default_midi_note_labels() -> String {
     "both".to_string()
 }
 
-/// 卷帘标尺的默认单位：**小节.拍**（与网格同一个坐标系）。
 fn default_midi_ruler_unit() -> String {
     "barBeats".to_string()
 }
 
-/// 16 位通道掩码的满值（"全部通道"）。
 fn default_channel_mask() -> u32 {
     0xffff
 }
@@ -640,7 +549,6 @@ impl Default for MidiEditorSettings {
 }
 
 impl MidiEditorSettings {
-    /// 收敛越界值（配置是运行时不可信输入）。
     pub fn normalize(&mut self) {
         if !TimelineSnapSettings::valid_grid(&self.grid) {
             self.grid = default_midi_editor_grid();
@@ -657,7 +565,7 @@ impl MidiEditorSettings {
         if !["none", "channel", "length", "both"].contains(&self.note_labels.as_str()) {
             self.note_labels = default_midi_note_labels();
         }
-        // 掩码是 16 位宽：这是**物理**上界，不是业务规则。
+        // The mask is 16 bits wide: a physical bound, not a business rule.
         self.last_audible_channels = self.last_audible_channels.min(0xffff);
         self.visible_channels = self.visible_channels.min(0xffff);
     }
@@ -668,7 +576,6 @@ impl MidiEditorSettings {
 pub struct UiSettings {
     #[serde(default = "default_true")]
     pub auto_crossfade: bool,
-    /// 空间足够时在 Clip 内显示全部 Take 波形。
     #[serde(default = "default_true")]
     pub show_all_takes: bool,
     #[serde(default = "default_true")]
@@ -689,16 +596,12 @@ pub struct UiSettings {
     pub snap_enabled: bool,
     #[serde(default = "default_grid_size")]
     pub grid_size: String,
-    /// 完整时间轴吸附/网格设置。
     #[serde(default)]
     pub timeline_snap: TimelineSnapSettings,
-    /// MIDI 编辑器自己的网格 / 吸附 / 默认值设置片。
-    ///
-    /// 【为什么必须在这里有字段】`save_ui_settings` 是「读-改-写整个配置文件」：
-    /// 本结构缺字段时前端每次保存都会把它**静默丢弃**，用户改完 MIDI 吸附重开就回到默认。
+    /// The MIDI editor's own grid / snap / default settings slice (must be a field here, see
+    /// the docs page).
     #[serde(default)]
     pub midi_editor: MidiEditorSettings,
-    /// Tempo Map 标尺行可见性（默认开启）。
     #[serde(default = "default_true")]
     pub tempo_map_visible: bool,
     #[serde(default = "default_primary_time_unit")]
@@ -707,15 +610,11 @@ pub struct UiSettings {
     pub secondary_time_unit: String,
     #[serde(default = "default_ruler_label_spacing_px")]
     pub ruler_label_spacing_px: u32,
-    /// 旧字段：只作为**迁移来源**保留（读盘时仍要能认出旧配置）。
+    /// Legacy field: kept only as a **migration source** (old configs must still be recognized).
     #[serde(default = "default_true")]
     pub show_playhead_time_in_track_header: bool,
-    /// 播放光标时间读数的放置位置：`auto` / `toolbar` / `statusBar` /
-    /// `trackHeader` / `hidden`。`None` = 旧配置（前端按旧布尔迁移）。
-    ///
-    /// 【为什么是 Option 而不是带默认值的字符串】"没有这个字段"与"用户选了 auto"
-    /// 是两件事：前者要按旧布尔迁移（轨道头 / 自动），后者是用户明确的决定。
-    /// 用默认值填平这个差别，会让所有老用户的读数从轨道头被悄悄挪到状态栏。
+    /// Placement of the playhead time readout: `auto` / `toolbar` / `statusBar` /
+    /// `trackHeader` / `hidden`. `None` = an old config (frontend migrates the old boolean).
     #[serde(default)]
     pub playhead_time_placement: Option<String>,
     #[serde(default = "default_true")]
@@ -728,24 +627,19 @@ pub struct UiSettings {
     pub pitch_snap_unit: String,
     #[serde(default)]
     pub pitch_snap_tolerance_cents: u32,
-    /// 音阶吸附使用的音阶（默认 C）。与前端 pitchSnapScale 对应。
+    /// Scale used by scale snapping (default C); matches the frontend `pitchSnapScale`.
     #[serde(default = "default_pitch_snap_scale")]
     pub pitch_snap_scale: String,
-    /// 新建参数块时是否同步归一化该段音高（默认关闭）。
     #[serde(default)]
     pub param_block_follow_pitch: bool,
-    /// 参数块图层可见性（本地记忆，默认关闭）。
     #[serde(default)]
     pub param_blocks_visible: bool,
     #[serde(default)]
     pub playhead_zoom: bool,
     #[serde(default)]
     pub auto_scroll: bool,
-    /// 自动滚屏模式：`"scroll"`（滚动式，实时跟随，默认）/ `"page"`（翻页式，越界翻一页）。
-    ///
-    /// 【为什么必须在这里有字段】`save_ui_settings` 是「读-改-写整个配置文件」：
-    /// 本结构缺字段时前端每次保存都会把它**静默丢弃** —— 用户选完模式重开就回到默认，
-    /// 而症状是"设置偶尔丢失"，极难复现（与 `search` / `file_browser` 同一条约束）。
+    /// Auto-scroll mode: `"scroll"` (continuous follow, default) / `"page"` (flip a page when
+    /// out of range). Must be a field here (see the docs page).
     #[serde(default = "default_auto_scroll_mode")]
     pub auto_scroll_mode: String,
     #[serde(default = "default_true")]
@@ -754,103 +648,67 @@ pub struct UiSettings {
     pub show_clipboard_preview: bool,
     #[serde(default = "default_true")]
     pub show_param_value_popup: bool,
-    /// 音高模式下是否绘制各 Clip 自己的源音高参考线（视图菜单的显示开关）。
-    ///
-    /// 与 `pv.orig`（根轨道组的单值合成基线）互补：Clip 重合、音高参考块覆盖时，
-    /// 只有它还能表达「每个 Clip 原本的音高」。纯展示开关，不进工程。
+    /// Draw each clip's own source pitch reference line in pitch mode (view menu switch);
+    /// display only, not stored in the project (see the docs page).
     #[serde(default = "default_true")]
     pub show_clip_pitch_overlay: bool,
-    /// 「自动写入 Take 音高」：插件里**每一次对音高参数的编辑**是否自动写成 REAPER 的
-    /// take 音高包络（`D_PITCH` 归零、`PITCHENV` 整块替换，与手动转换同一条命令）。
-    ///
-    /// 【为什么默认关闭】它是本仓库里唯一会在用户**没点任何东西**的情况下改写宿主工程
-    /// 数据的开关。自动化的边界只能由用户自己划：默认关、明确打开才生效；关着的时候
-    /// 一个字节都不碰宿主，也不留待办（免得打开开关的一瞬间补写历史编辑）。
-    ///
-    /// 【为什么不在这里判断宿主】字段是纯存储：只有 REAPER 能表达 take 音高
-    /// （其他宿主上 `takePitchBridge` 能力位恒假，消费方自己会短路），把宿主判断塞进
-    /// 配置层会让"这个值是什么"依赖"谁在读它"。
-    ///
-    /// 【为什么消费方读进程级副本而不是这个字段】它由会话 actor 的心跳每 100 ms 读一次，
-    /// 而 `UiSettings` 有几十个字段（含若干 `Value` 与 `Vec`）。见
-    /// [`reaper_auto_take_pitch_write`]。
+    /// "Auto write take pitch": pitch edits in the plugin are written as a REAPER take pitch
+    /// envelope. Default **off**; consumers read [`reaper_auto_take_pitch_write`].
     #[serde(default)]
     pub reaper_auto_take_pitch_write: bool,
-    /// 纵轴标尺的展示单位（参数 id → `"ratio"` / `"db"`）。
-    ///
-    /// 只对音量 / 动态这类线性幅值倍率参数有意义（`1× = 0 dB`）：同一个值既能读成
-    /// 倍率也能读成 dB，用户按习惯选择读法。空映射 = 全部按倍率（历史行为）。
-    ///
-    /// 取值合法性由前端收口（`normalizeParamAxisUnits`），后端只做透传存储 ——
-    /// 这里加一份校验会让"支持哪些参数"这个业务知识在两处各写一遍。
+    /// Vertical axis unit (parameter id -> `"ratio"` / `"db"`, `1x = 0 dB`); empty = all ratios.
+    /// Pass-through storage, validated by the frontend (`normalizeParamAxisUnits`).
     #[serde(default)]
     pub param_axis_units: std::collections::HashMap<String, String>,
-    /// 参数编辑器纵轴方向（参数 id → `"left-bottom"` / `"left-top"`）。
-    ///
-    /// 目前只有声像使用；取值合法性由前端 normalizePanAxisDirections 收口，
-    /// 后端只做透传存储（与 param_axis_units 同一约定）。
+    /// Parameter editor axis direction (parameter id -> `"left-bottom"` / `"left-top"`),
+    /// currently pan only; pass-through storage like `param_axis_units`.
     #[serde(default)]
     pub param_axis_directions: std::collections::HashMap<String, String>,
     #[serde(default = "default_true")]
     pub lock_param_lines: bool,
 
-    // ── 节拍器（Metronome）──
-    /// 是否启用（传输栏节拍器按钮 / playback.metronome 快捷键切换）。
+    /// Metronome enabled (transport bar button / `playback.metronome` shortcut).
     #[serde(default)]
     pub metronome_enabled: bool,
-    /// 音量 0..1（默认 0.5）。
+    /// Volume, 0..1 (default 0.5).
     #[serde(default = "default_metronome_gain")]
     pub metronome_gain: f64,
-    /// 细分模式：grid（跟随网格标尺，默认）/ beat（仅每拍）/ bar（仅小节首）。
+    /// Subdivision: grid (follow the grid ruler, default) / beat (every beat) / bar (bar start).
     #[serde(default = "default_metronome_mode")]
     pub metronome_mode: String,
-    /// 是否强调小节首（重音音色）。
     #[serde(default = "default_true")]
     pub metronome_accent: bool,
-    /// 音色：click（默认）/ woodblock / beep（程序化合成）。
+    /// Sound: click (default) / woodblock / beep (procedurally synthesized).
     #[serde(default = "default_metronome_sound")]
     pub metronome_sound: String,
 
-    /// 静音检测对话框的上次使用参数。
     #[serde(default)]
     pub silence_detect_options: SilenceDetectSettings,
 
-    /// 搜索匹配设置（转写 / 宽严 / 各语言子开关）。
-    ///
-    /// 【为什么必须在这里有字段】`save_ui_settings` 是「读-改-写整个配置文件」：
-    /// 它把合并后的 JSON 反序列化成 `UiSettings` 再落盘。若本结构没有这个字段，
-    /// 前端每次保存都会把 `ui.search` **静默丢弃** —— 用户改完设置重开就回到默认。
+    /// Search matching settings (transliteration / strictness / per-language switches); must be
+    /// a field here (see the docs page).
     #[serde(default)]
     pub search: SearchSettings,
 
-    /// 文件浏览器的视图选项（排序 / 密度 / 隐藏文件 / 详情列 …）。
-    ///
-    /// 【为什么必须在这里有字段】同 `search`：`save_ui_settings` 是「读-改-写整个
-    /// 配置文件」，本结构缺字段时前端每次保存都会把它**静默丢弃**。
+    /// File browser view options (sort / density / hidden files / detail column ...); must be a
+    /// field here, like `search`.
     #[serde(default)]
     pub file_browser: FileBrowserViewSettings,
 
-    /// 文件浏览器的常用位置（用户固定的目录，按固定顺序）。
-    ///
-    /// 单独一个字段而不是塞进 `file_browser`：那是"视图怎么画"，这是"常去哪里"，
-    /// 两者的变更原因与校验规则都不同（前者是受白名单约束的枚举，后者是任意路径）。
+    /// File browser favorite places (pinned directories, in fixed order). A separate field from
+    /// `file_browser`: "where the user goes" versus "how the view is drawn".
     #[serde(default)]
     pub file_browser_favorites: Vec<String>,
 
-    /// 目录导入的选项（排布方式 / 递归 / 建轨道组）。
-    ///
-    /// 【为什么必须在这里有字段】同 `file_browser`：`save_ui_settings` 是「读-改-写
-    /// 整个配置文件」，本结构缺字段时前端每次保存都会把它**静默丢弃**。
+    /// Folder import options (layout / recursion / track groups); must be a field here, like
+    /// `file_browser`.
     #[serde(default)]
     pub folder_import: FolderImportSettings,
 
     #[serde(default)]
     pub quick_search_auto_normalize: bool,
-    /// 新建工程默认是否保存 UNDO 操作记录数据（工程级开关的初值）。
-    ///
-    /// 只决定**新工程**的初始值：保存时是否写出 UNDO 由工程自身字段
-    /// （`ProjectFile::save_undo_history`）决定；打开工程时总是尝试读取
-    /// UNDO 数据。默认关闭（记录含完整时间线快照，按需开启）。
+    /// Initial value of the project-level "save UNDO history" switch for **new projects** (the
+    /// project's own `ProjectFile::save_undo_history` decides saving). Default off.
     #[serde(default)]
     pub save_undo_history_by_default: bool,
     #[serde(default)]
@@ -867,16 +725,12 @@ pub struct UiSettings {
     pub draw_drag_direction: String,
     #[serde(default = "default_draw_drag_direction")]
     pub line_vibrato_drag_direction: String,
-    /// 参数编辑器上次使用的工具（`select` / `draw` / `line` / `vibrato`）。
-    ///
-    /// `None` = 从未设置过（旧配置没有这一项），由前端回落出厂默认（绘制工具）。
-    /// 与拖动方向同属"本地记忆"，因此不需要配置迁移。
+    /// Last tool used in the parameter editor (`select` / `draw` / `line` / `vibrato`).
+    /// `None` = never set (old config); the frontend falls back to the draw tool.
     #[serde(default)]
     pub param_editor_tool: Option<String>,
-    /// 参数编辑器选择族子模式：`range` / `block`。`None` = range。
-    ///
-    /// block 不是独立工具族，而是选择工具的对象级子模式；旧配置没有这一项时
-    /// 前端按 range 回落，不需要迁移。
+    /// Selection sub-mode of the parameter editor: `range` / `block`; `None` = range. `block`
+    /// is an object-level sub-mode of the select tool, not a tool family.
     #[serde(default)]
     pub param_editor_selection_mode: Option<String>,
     #[serde(default, alias = "edgeSmoothnessPercent")]
@@ -885,46 +739,28 @@ pub struct UiSettings {
     pub scale_highlight_mode: String,
     #[serde(default)]
     pub custom_scale_presets: Vec<CustomScale>,
-    /// 用户自定义颤音预设。
-    ///
-    /// 系统预设（`builtin.*` 前缀）只存在于前端代码，不会写进这里 —— 因此这份
-    /// 列表只是"用户自己捏出来的那些"。形状、取值范围与默认值由前端收口，
-    /// 后端只做透传存储（与 `custom_scale_presets` 同一约定）。
+    /// User-defined vibrato presets. System presets (`builtin.*`) live only in frontend code;
+    /// shape and ranges are enforced by the frontend (pass-through, like `custom_scale_presets`).
     #[serde(default)]
     pub vibrato_presets: Vec<VibratoPreset>,
-    /// 当前活动颤音预设的 id（`builtin.natural` 一类的系统预设 id 也合法）。
-    ///
-    /// 存 id 而不是"用户列表里的下标"：预设被删除或重排后，下标会静默指向
-    /// 另一个预设；而 id 失效只会回落到出厂默认（见前端
-    /// `resolveActiveVibratoPreset`），不存在"指向了别的音色"这种错法。
+    /// Id of the active vibrato preset (system ids such as `builtin.natural` are valid). An id,
+    /// not an index, so a delete or reorder cannot silently select another preset.
     #[serde(default)]
     pub active_vibrato_preset_id: Option<String>,
-    /// 被停用的颤音预设 id（系统与用户预设共用一份名单）。
-    ///
-    /// 只影响前端的工具栏列表与拖拽中的循环切换，后端同样只做透传存储。
+    /// Ids of disabled vibrato presets (system and user presets share one list); affects only
+    /// the frontend toolbar list and drag cycling.
     #[serde(default)]
     pub disabled_vibrato_preset_ids: Vec<String>,
-    /// 系统预设的自定义顺序（id 列表）。空 = 出厂顺序。
     #[serde(default)]
     pub builtin_vibrato_preset_order: Vec<String>,
     #[serde(default)]
     pub ignore_grouping: bool,
-    /// 波纹编辑（自动跟进）总开关。
-    ///
-    /// 【为什么是 `Option<bool>` 而不是 `bool`】它是"这个键在文件里根本不存在"的
-    /// 显式表达 —— 那正是旧配置的形状。旧版把开关与方向压成了一个三值字符串
-    /// `rippleMode`（off / track / all）。若这里用 `#[serde(default)] bool`，
-    /// "用户关掉了它"与"没有这个键"就混成一件事：旧配置里 `rippleMode: "track"`
-    /// （用户是**开着**的）会被读成关闭，升级后用户会发现"我什么都没改，波纹编辑
-    /// 却关了"。`None` 专表示后者，由 `normalize_ripple_mode` 推断成 `Some`，
-    /// 此后永远是 `Some`。
+    /// Ripple editing master switch; `None` = key absent (an old config), inferred by
+    /// `normalize_ripple_mode` (see the docs page).
     #[serde(default)]
     pub ripple_enabled: Option<bool>,
-    /// 波纹编辑方向：`track`（仅被编辑轨道，默认）/ `all`（全部轨道）。
-    ///
-    /// 【与旧版的区别】这里曾是三值（含 `off`），开关与方向压在一起；
-    /// `normalize_ripple_mode` 会把旧值迁移过来（`off` → 关闭 + 按轨道）。
-    /// 引擎读的是"开关 × 方向"的折算结果，见 `commands/timeline.rs::ripple_settings`。
+    /// Ripple direction: `track` (edited track only, default) / `all` (all tracks); the engine
+    /// reads the folded result (`commands/timeline.rs::ripple_settings`).
     #[serde(default = "default_ripple_mode")]
     pub ripple_mode: String,
 
@@ -938,16 +774,14 @@ pub struct UiSettings {
     pub midi_import_bpm_as_project: bool,
     #[serde(default = "default_midi_note_bpm_mode")]
     pub midi_note_bpm_mode: String,
-    /// 指定 BPM 模式使用的 BPM 值（默认 120，与前端输入框初始值一致）。
+    /// BPM used by the fixed-BPM mode (default 120, as the frontend input's initial value).
     #[serde(default = "default_midi_specified_bpm")]
     pub midi_specified_bpm: Option<f64>,
     #[serde(default = "default_true")]
     pub midi_close_leading_gap: bool,
-    /// MIDI 导入目标（统一弹窗）：pitchRef = 创建音高参考块，pitchParam = 导入到音高参数。
-    /// 两个导入场景分别持久化、分别存储：
-    /// - 时间轴场景（文件菜单导入 / 拖拽到轨道视图）：默认 pitchRef；
-    /// - 参数编辑器场景（编辑器内导入按钮 / 拖拽到编辑器内）：默认 pitchParam。
-    /// （旧版单一字段 midiImportTarget 已移除，不再做读取兼容。）
+    /// MIDI import target (pitchRef = create a pitch reference block, pitchParam = import into the
+    /// pitch parameter), stored per scenario: timeline (default pitchRef) and parameter editor
+    /// (default pitchParam).
     #[serde(default = "default_midi_import_target_timeline")]
     pub midi_import_target_menu: String,
     #[serde(default = "default_midi_import_target_timeline")]
@@ -956,186 +790,89 @@ pub struct UiSettings {
     pub midi_import_target_param_editor: String,
     #[serde(default = "default_midi_import_target_param_editor")]
     pub midi_import_target_reaper_clipboard: String,
-    /// MIDI 导入为 Tempo Map（默认关闭）。
     #[serde(default)]
     pub midi_import_as_tempo_map: bool,
-    /// 导入 Tempo（默认开启）。
     #[serde(default = "default_true")]
     pub midi_import_tempo_map_tempo: bool,
-    /// 导入拍号（默认开启）。
     #[serde(default = "default_true")]
     pub midi_import_tempo_map_time_signature: bool,
-    /// 导入音阶（默认关闭：大多数 MIDI 文件只写默认 C 大调）。
+    /// Import scales (default off: most MIDI files only carry the default C major).
     #[serde(default)]
     pub midi_import_tempo_map_key_signature: bool,
     /// ONNX Runtime execution provider preference ("auto", "cpu", "gpu").
     /// Persisted so the user's GPU/CPU choice survives restarts.
     #[serde(default = "default_ort_ep")]
     pub ort_ep: String,
-    /// 选定的 DirectML 适配器：**稳定的 PCI 标识** `vendor:device`（如 `4318:9634`）。
-    ///
-    /// 【为什么不是 DXGI 序号】序号是**本进程**的，在混合显卡笔记本上会随进程
-    /// 变化。实测同一分钟内：独立 App 进程枚举到 `RTX 3050 = 1 / Intel UHD = 0`，
-    /// 而 VEGAS 插件进程枚举到 `RTX 3050 = 0 / Intel UHD = 1`。于是持久化的 `1`
-    /// 在 App 里是独显、在插件里是集显 —— 同一份设置，两种硬件：插件里 47.6 s 的
-    /// 烟测探针在集显上 10 s 不返回，整条 DirectML 被禁用，而 App 里 420 ms 跑完。
-    /// 换成 PCI 标识后与枚举顺序无关，由
-    /// `vocoder_ort_session::dml_device_index_for_key` 在每个进程内换算成本地序号。
-    ///
-    /// `None` = 自动选择（专用显存最大的那块）。
+    /// Selected DirectML adapter as a stable PCI identity `vendor:device` (e.g. `4318:9634`), not
+    /// a per-process DXGI index; `None` = automatic (most dedicated video memory).
     #[serde(default)]
     pub ort_device_key: Option<String>,
-    /// GPU 设备 ID（对应前端 gpuDeviceId，0 表示默认）。
     #[serde(default)]
     pub gpu_device_id: i32,
-    /// 后台预渲染：启用后，当编辑操作使渲染缓存失效时，
-    /// 立即在后台启动预渲染，而不是等到用户按下播放时才渲染。
-    /// 用户可在渲染进行中随时开始播放已渲染完成的部分。
-    /// Background pre-render: when enabled, immediately start
-    /// rendering in the background after editing invalidates the
-    /// render cache. Users can play already-rendered content
-    /// at any time during rendering.
+    /// Background pre-render: start rendering in the background as soon as an edit invalidates
+    /// the render cache.
     #[serde(default = "default_true")]
     pub auto_background_render: bool,
-    /// 自动重新加载已修改的媒体文件（默认开启）。
-    /// 启用后，窗口重新获得焦点并检测到媒体内容变化时，
-    /// 后端会在后台直接重新加载原路径，无需弹出确认窗口。
+    /// Auto-reload modified media files (default on): when the window regains focus and the
+    /// media content changed, the backend reloads the original path without a confirmation.
     #[serde(default = "default_true")]
     pub auto_reload_modified_media: bool,
-    /// 为新的音频块启用循环（Loop / 循环源，默认开启）。
-    ///
-    /// 作用范围（仅影响"新 Clip"，绝不自动修改时间轴上已有 Clip）：
-    /// - 导入新媒体作为 Clip（文件导入/拖放/录音等）时的初始 Loop 属性；
-    /// - 打开旧版本工程（v3 及更早，Clip 不携带 loop_enabled 字段）时的迁移默认值；
-    /// - REAPER 工程导入 / REAPER 剪贴板粘贴中未显式写出 LOOP 标记的 ITEM 的默认值；
-    /// - VocalShifter 等其他格式导入生成的音频 Clip 的默认值。
+    /// Enable looping for new audio blocks (default on). Only **new** clips are affected: newly
+    /// imported media, old-project migration (v3 and earlier), REAPER items without an explicit
+    /// LOOP flag, and clips from other formats such as VocalShifter.
     #[serde(default = "default_true")]
     pub loop_new_clips: bool,
-    /// 同步编辑所有 Take：启用后，对 active Take 的内容级编辑
-    /// （源偏移、播放速率、倒放、Loop、增益）会尝试同步到同一 Clip 的其余 Take。
+    /// Sync edits across all takes: content-level edits of the active take (source offset, rate,
+    /// reverse, Loop, gain) are propagated to the other takes of the same clip.
     #[serde(default = "default_true")]
     pub sync_edits_across_takes: bool,
-    /// 渲染缓存：把渲染结果落盘，重新打开工程时直接复用。
     #[serde(default)]
     pub render_cache: RenderCacheSettings,
-    /// 导入媒体时的声道处理策略（假立体声 → 单声道）。
     #[serde(default)]
     pub channel_import_policy: ChannelImportPolicy,
-    /// take 音高包络里**未识别帧**（辅音、气口、静音）的填充策略。
-    ///
-    /// `"zero"` | `"hold"` | `"bridge"` | `"dry"`，缺省 `"bridge"`。语义见
-    /// [`crate::pitch_bridge::UnvoicedFill`]：宿主包络是**连续控制信号**，把逐帧的
-    /// "这一帧没有音高"写成显式 0 点，等于让宿主的移调器在每个辅音处把比率从 +12
-    /// 拉到 0 再拉回 +12。
-    ///
-    /// 【为什么是字符串而不是 serde 枚举】配置是手可编辑的文本，一个拼写错误不该
-    /// 让整份设置加载失败（与 `ExportSettings` 的既有惯例一致）。解析走
-    /// `UnvoicedFill::from_name`，非法值回退 `bridge`。
+    /// Fill policy for unrecognized frames in the take pitch envelope: `"zero"` | `"hold"` |
+    /// `"bridge"` (default) | `"dry"` ([`crate::pitch_bridge::UnvoicedFill`]); invalid values fall
+    /// back to `bridge`.
     #[serde(default = "default_unvoiced_pitch_policy")]
     pub unvoiced_pitch_policy: String,
-    /// 记事本（Notebook）设置。
-    ///
-    /// **后端只做透传存储**：字段语义、取值合法性与默认值都在前端收口
-    /// （`components/layout/notebook/notebookSettings.ts` 的
-    /// `normalizeNotebookSettings`），理由与 `param_axis_units` 相同 ——
-    /// "支持哪些取值"属于业务知识，写两遍必然漂移。
-    ///
-    /// 用 `serde_json::Value` 而不是具体结构体还有一个实际好处：前端新增
-    /// 字段时后端不必同步改结构体，用户降级运行旧版本时未知字段也会原样保留。
+    /// Notebook settings. **Pass-through storage** as a `serde_json::Value`: semantics,
+    /// validity and defaults live in the frontend (`normalizeNotebookSettings`).
     #[serde(default)]
     pub notebook: serde_json::Value,
-    /// 停靠窗体系统设置与布局。
-    ///
-    /// 结构与 `notebook` 同理：**后端只做透传存储**，字段语义、合法性与默认
-    /// 值都在前端收口（`features/dock/dockSettings.ts` 的 `normalizeDockSettings`
-    /// 与 `dockSchema.ts` 的 `normalizeDockLayout`）。
-    ///
-    /// 用 `serde_json::Value` 而非具体结构体的额外理由：布局 schema 会随功能
-    /// 演进反复增删字段，强类型会让每次演进都触发后端改动与迁移代码，而这份
-    /// 数据的使用者自始至终只有前端。
-    ///
-    /// 注意：`"dock"` 必须在 `commands/ui_settings.rs` 的深度合并白名单里，
-    /// 否则"只保存行为选项"的部分写入会把 `layout` 子键整个清掉。
+    /// Dock settings and layout; pass-through like `notebook`. `"dock"` MUST be in the deep-merge
+    /// whitelist of `commands/ui_settings.rs`, or a partial write wipes the `layout` sub-key.
     #[serde(default)]
     pub dock: serde_json::Value,
-    /// 插件形态的停靠布局（与 `dock` **同形**，但两者互不干扰）。
-    ///
-    /// 【为什么必须分开】插件窗口下限是 640×400，而独立 App 是整屏。用户在插件里
-    /// 为了能用必然折叠面板、把分隔条拖到极端比例；这份布局若与 App 共用同一个字段，
-    /// 下次在 2560×1440 上开 App 恢复的就是一个为小视口调过的排布，反之亦然 ——
-    /// 两个形态会互相覆盖对方的布局，谁都留不住。
-    ///
-    /// 【为什么新建字段而不是给 `dock` 加模式子键】`dock` 的值是一个扁平对象
-    /// （行为选项平铺 + 一份 `layout`），前端按字段名读写；加一层子键要同时改
-    /// 前端的两处 thunk 与深度合并语义，而新增顶层字段只需前端按 `hostMode()` 选名字。
-    ///
-    /// 判据：**凡是"正确取值取决于窗口有多少像素"的设置分模式，凡是"取决于用户是谁"
-    /// 的共享**（locale / 快捷键 / 主题 / 设备选择仍然共用）。
+    /// Plugin-form dock layout (same shape as `dock`, independent of it; see the docs page).
     #[serde(default)]
     pub dock_plugin: serde_json::Value,
-    /// 移动形态的停靠布局（与 `dock` / `dock_plugin` **同形**，三者互不干扰）。
-    ///
-    /// 【为什么需要第三个槽位】移动端不是"更小的桌面"：390×844 上文件浏览器一开就
-    /// 只剩 134px 给时间轴（实测最小可用宽度是 684px），用户必然把面板全关掉、只留
-    /// 一个标签组。那份布局放到桌面上是"只剩一个面板"，放到插件里是"6 个面板全关"，
-    /// 都不是用户想要的。三个形态各留一份，谁也不覆盖谁。
-    ///
-    /// 判据与 `dock_plugin` 完全一致：**凡是"正确取值取决于视口有多少像素"的设置
-    /// 分形态**；locale / 快捷键 / 主题 / 设备选择仍然共用。
-    ///
-    /// 同样必须在 `editor::settings::DEEP_MERGE_KEYS` 里，否则一次"只改一个行为
-    /// 开关"的部分保存会把 `layout` 子键整块抹掉。
+    /// Mobile-form dock layout (same shape as `dock`). MUST be in
+    /// `editor::settings::DEEP_MERGE_KEYS`, or a partial save wipes the `layout` sub-key.
     #[serde(default)]
     pub dock_mobile: serde_json::Value,
-    /// 插件形态的音乐上下文。
-    ///
-    /// 【为什么必须存在】REAPER **没有工程调号概念**（`src-tauri/src/import/reaper_import.rs`
-    /// 里明写"音阶全部为跟随工程音阶"），所以音阶只能是 HiFiShifter 自有的用户设置。
-    /// 而插件的 `ProjectState` 是 per-ARA-document、且**从不落盘**的 —— 不存这里，
-    /// 用户在插件里选的音阶会在换工程/重启后归零。
-    ///
-    /// 这不是一个"可有可无的偏好"：HiFiShifter 的音高吸附、级数渲染与**渲染缓存键**
-    /// （`render_key.rs` 的 `scale-signature`）全都锚定音阶。音阶丢了，渲染结果与
-    /// 缓存键一起错。
-    ///
-    /// BPM 与拍号**不在这里**：它们由宿主提供（`render::transport` 从 VST3 进程上下文
-    /// 读），是只读的宿主权威，持久化只会造出第二个写入者。
+    /// Plugin-form musical context (the scale); BPM and time signature are host authority and
+    /// are NOT stored here (see the docs page).
     #[serde(default)]
     pub plugin_musical_context: PluginMusicalContext,
-    /// 指针设备（触控板 / 数位板 / 触控笔 / 触摸）的输入偏好。
-    ///
-    /// 与 `notebook` / `dock` 同理：**后端只做透传存储**，字段语义、取值范围与
-    /// 默认值都在前端收口（`services/api/settings.ts` 的
-    /// `DEFAULT_PEN_INPUT_SETTINGS` 与 `normalizePenInputSettings`）。
-    ///
-    /// 用 `serde_json::Value` 而非具体结构体：这是一批纯前端手感参数，未来会随
-    /// 设备测试反复增删字段，强类型会让每次微调都触发后端改动与迁移代码。
-    ///
-    /// 注意：`"penInput"` 同样必须在 `commands/ui_settings.rs` 的深度合并白名单里，
-    /// 否则"只改压感一项"的部分写入会把其余子键整个清掉。
+    /// Pointer device input preferences; pass-through like `notebook`. `"penInput"` MUST be in
+    /// the deep-merge whitelist of `commands/ui_settings.rs`.
     #[serde(default)]
     pub pen_input: serde_json::Value,
 }
 
-/// "为新的音频块启用循环"的进程级生效值（默认 true）。
-///
-/// 由 `commands::ui_settings::get_ui_settings` / `save_ui_settings` 在加载与
-/// 保存设置时同步；供 `TimelineState::add_clip`、各格式 importer、旧工程
-/// 迁移等无法访问 AppState 的创建点读取。
+/// Process-wide effective value of "enable looping for new audio blocks" (default true),
+/// synchronized on load/save of the settings; read by creation points without `AppState`.
 pub static LOOP_NEW_CLIPS_DEFAULT: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(true);
 
-/// 读取当前生效的"新 Clip 默认 Loop 属性"。
 pub fn loop_new_clips_default() -> bool {
     LOOP_NEW_CLIPS_DEFAULT.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-/// 同步"新 Clip 默认 Loop 属性"的进程级生效值。
 pub fn set_loop_new_clips_default(enabled: bool) {
     LOOP_NEW_CLIPS_DEFAULT.store(enabled, std::sync::atomic::Ordering::Relaxed);
 }
 
-/// "同步编辑所有 Take"的进程级生效值（默认开启）。
 pub static SYNC_EDITS_ACROSS_TAKES: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(true);
 
@@ -1147,32 +884,21 @@ pub fn set_sync_edits_across_takes(enabled: bool) {
     SYNC_EDITS_ACROSS_TAKES.store(enabled, std::sync::atomic::Ordering::Relaxed);
 }
 
-/// 「自动写入 Take 音高」的进程级生效值（默认关闭）。
-///
-/// 与 `SYNC_EDITS_ACROSS_TAKES` / `CHANNEL_IMPORT_POLICY` 同款：由
-/// `ui_settings_apply::apply` 在加载与保存设置时同步。
-///
-/// 【为什么不能直接读 `UiSettings`】消费方是**会话 actor 的心跳**（100 ms 一轮），
-/// 每轮克隆整份设置只为读一个布尔，代价与收益完全不成比例（与
-/// `REAPER_AUTO_TAKE_PITCH` 的自动导入同一条理由）。
+/// Process-wide value of "auto write take pitch" (default off), synchronized by
+/// `ui_settings_apply::apply`; read by the 100 ms session heartbeat.
 pub static REAPER_AUTO_TAKE_PITCH_WRITE: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
-/// 当前是否开启「自动写入 Take 音高」。
 pub fn reaper_auto_take_pitch_write() -> bool {
     REAPER_AUTO_TAKE_PITCH_WRITE.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-/// 同步「自动写入 Take 音高」的进程级生效值。
 pub fn set_reaper_auto_take_pitch_write(enabled: bool) {
     REAPER_AUTO_TAKE_PITCH_WRITE.store(enabled, std::sync::atomic::Ordering::Relaxed);
 }
 
-/// 导入声道处理策略的进程级生效值（默认"智能转换"）。
-///
-/// 与 `LOOP_NEW_CLIPS_DEFAULT` / `SYNC_EDITS_ACROSS_TAKES` 同款：由
-/// `commands::ui_settings` 在加载与保存设置时同步；供 `TimelineState::add_clip`、
-/// 各格式 importer、旧工程迁移等无法访问 `AppState` 的创建点读取。
+/// Process-wide effective value of the import channel policy (default "smart conversion"),
+/// synchronized by `commands::ui_settings` on load/save, like `LOOP_NEW_CLIPS_DEFAULT`.
 static CHANNEL_IMPORT_POLICY: std::sync::OnceLock<std::sync::RwLock<ChannelImportPolicy>> =
     std::sync::OnceLock::new();
 
@@ -1180,22 +906,17 @@ fn channel_import_policy_cell() -> &'static std::sync::RwLock<ChannelImportPolic
     CHANNEL_IMPORT_POLICY.get_or_init(|| std::sync::RwLock::new(ChannelImportPolicy::default()))
 }
 
-/// 读取当前生效的导入声道策略。
 pub fn channel_import_policy() -> ChannelImportPolicy {
     channel_import_policy_cell().read_or_recover().clone()
 }
 
-/// 同步导入声道策略的进程级生效值（入参先规范化）。
 pub fn set_channel_import_policy(policy: &ChannelImportPolicy) {
     let normalized = policy.normalized();
     *channel_import_policy_cell().write_or_recover() = normalized;
 }
 
-/// take 音高包络里未识别帧填充策略的进程级生效值（默认 `bridge`）。
-///
-/// 与 `CHANNEL_IMPORT_POLICY` 同款：由 `ui_settings_apply::apply` 下发，供导出边界
-/// （`pitch_editing::take_pitch_fill_policy`）读取。插件与独立 App 共用同一份
-/// `app_config.json`，因此这一个单元格同时决定两侧的导出行为 —— 不需要第二套机制。
+/// Process-wide unvoiced-frame fill policy (default `bridge`), delivered by
+/// `ui_settings_apply::apply` and read at the export boundary.
 static UNVOICED_PITCH_POLICY: std::sync::OnceLock<
     std::sync::RwLock<crate::pitch_bridge::UnvoicedFill>,
 > = std::sync::OnceLock::new();
@@ -1205,29 +926,19 @@ fn unvoiced_pitch_policy_cell() -> &'static std::sync::RwLock<crate::pitch_bridg
         .get_or_init(|| std::sync::RwLock::new(crate::pitch_bridge::UnvoicedFill::default()))
 }
 
-/// 读取当前生效的未识别帧填充策略。
 pub fn unvoiced_pitch_policy() -> crate::pitch_bridge::UnvoicedFill {
     *unvoiced_pitch_policy_cell().read_or_recover()
 }
 
-/// 同步未识别帧填充策略的进程级生效值（**宽松解析**，非法值回退默认）。
-///
-/// 【为什么不做去重、不做校验失败上报】它是一次纯赋值，代价为零；而"配置里写了
-/// `dry`、导出却按 `bridge` 跑"这类不一致没有任何别的信号能暴露出来。
+/// Synchronizes the process-wide unvoiced-frame fill policy (**lenient parsing**, invalid
+/// values fall back to the default).
 pub fn set_unvoiced_pitch_policy(value: &str) {
     *unvoiced_pitch_policy_cell().write_or_recover() =
         crate::pitch_bridge::UnvoicedFill::from_name(value);
 }
 
-/// 测试专用：串行化所有会改写**进程级设置**的测试。
-///
-/// 这些设置（导入声道策略、Loop 默认值、同步编辑所有 Take…）是进程级单例，
-/// 而 `cargo test` 默认并行跑用例 —— 一个用例把它设成 `off`、另一个用例依赖
-/// `smart` 时，会得到随机的假失败。所有触碰这些全局的测试都必须先拿这把锁。
-///
-/// 【为什么不加 `#[cfg(test)]`】app 侧还有一批测试（如 `project_tests.rs`）也要用它，
-/// 而那些测试跑在**另一个 crate 的 test 构建**里 —— 内核的 `#[cfg(test)]` 对它们不可见。
-/// 它就是一把锁，留在发布构建里也只是几十字节的静态量，不值得为它开一条条件编译。
+/// Test-only: serializes every test that rewrites **process-wide settings**; take this lock
+/// before touching those globals. Deliberately not `#[cfg(test)]` (see the docs page).
 pub fn channel_policy_test_guard() -> std::sync::MutexGuard<'static, ()> {
     static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
     LOCK.lock_or_recover()
@@ -1237,26 +948,16 @@ fn default_ort_ep() -> String {
     "auto".to_string()
 }
 
-/// take 音高包络未识别帧填充的缺省档位。
-///
-/// 【为什么默认 `bridge`】它是"短间隙插值 + 长可闻间隙 hold"的折中：既消掉辅音处
-/// 的比率跳变，又不在长气口里凭空造出一个谁也没画过的中间调。另外三档取决于素材
-/// 与算法，靠本配置项或 `HIFISHIFTER_TAKE_PITCH_UNVOICED` A/B，不需要重新编译。
-///
-/// 名字取自枚举本身（`as_name`）而不是手写字符串：默认值只能有一个来源。
+/// Default level of the take pitch unvoiced-frame fill: `bridge` (rationale in the docs page);
+/// the name comes from the enum (`as_name`) so the default has a single source.
 fn default_unvoiced_pitch_policy() -> String {
     crate::pitch_bridge::UnvoicedFill::default()
         .as_name()
         .to_string()
 }
 
-/// 导出音频设置（持久化到 app_config.json）
-///
-/// 用于记住导出窗口中不同导出类型的输出目录与文件名设置。
-///
-/// 新增的格式 / 编码参数字段沿用本文件既有惯例以字符串存枚举值
-/// （如 `"wav"`、`"tpdf"`），解析由 `crate::encode` 的 `from_name`
-/// 宽松完成，非法值回退默认，避免手改配置破坏整体加载。
+/// Export audio settings (persisted to app_config.json): output directory and file name per
+/// export type; enum fields are strings parsed leniently by `crate::encode` (`from_name`).
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct ExportSettings {
@@ -1272,16 +973,16 @@ pub struct ExportSettings {
     pub sample_rate: u32,
     #[serde(default = "default_export_bit_depth")]
     pub bit_depth: u32,
-    /// 输出格式："wav" | "mp3" | "flac"（缺省 → wav）。
+    /// Output format: "wav" | "mp3" | "flac" (default wav).
     #[serde(default)]
     pub format: Option<String>,
-    /// 导出声道："stereo" | "mono"（缺省 → stereo）。
+    /// Export channels: "stereo" | "mono" (default stereo).
     #[serde(default)]
     pub channel_mode: Option<String>,
-    /// 抖动："none" | "tpdf"（缺省 → none）。
+    /// Dither: "none" | "tpdf" (default none).
     #[serde(default)]
     pub dither: Option<String>,
-    /// MP3 码率模式："cbr" | "vbr"（缺省 → vbr）。
+    /// MP3 bitrate mode: "cbr" | "vbr" (default vbr).
     #[serde(default)]
     pub mp3_mode: Option<String>,
     #[serde(default)]
@@ -1290,19 +991,16 @@ pub struct ExportSettings {
     pub mp3_vbr_quality_index: Option<u8>,
     #[serde(default)]
     pub mp3_tags: Option<crate::encode::Mp3Tags>,
-    /// FLAC 位深："i16" | "i24"（缺省 → i24）。
+    /// FLAC bit depth: "i16" | "i24" (default i24).
     #[serde(default)]
     pub flac_bit_depth: Option<String>,
     #[serde(default)]
     pub flac_compression_level: Option<u8>,
 }
 
-/// 自动备份设置（持久化到 app_config.json）
-///
-/// - `save_on_save_enabled`: 手动保存/另存为时，保存前先轮换目标文件为备份副本。
-/// - `timed_backup_enabled`: 是否启用定时备份。
-/// - `timed_backup_interval_sec`: 定时备份判定间隔（秒）。
-/// - `timed_backup_path_template`: 备份目标路径模板，支持占位符与时间格式。
+/// Auto backup settings (persisted to app_config.json): `save_on_save_enabled` rotates the
+/// target into a backup copy before a manual save; `timed_backup_*` configure timed backup
+/// (interval in seconds, path template with placeholders and time formats).
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct AutoBackupSettings {
@@ -1356,88 +1054,63 @@ impl AutoBackupSettings {
     }
 }
 
-/// 渲染缓存设置（持久化到 app_config.json）
-///
-/// 渲染缓存把整 Clip 的合成结果（含气声 stem）按内容哈希落盘，
-/// 使"重新打开工程"不再重新合成未变更的片段。这里的每一项都对应管理面板上的
-/// 一个可调项；容量/年龄通过 `normalized()` 钳制，损坏的配置值不会让缓存失控。
+/// Render cache settings (persisted to app_config.json): whole-clip synthesis results stored
+/// by content hash; capacity and age are clamped by `normalized()`.
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct RenderCacheSettings {
-    /// 总开关：渲染结果写入磁盘并在重新打开工程时复用（关闭后行为与旧版本一致）。
+    /// Master switch: render results are written to disk and reused on reopen (off = old
+    /// behaviour).
     #[serde(default = "default_true")]
     pub enabled: bool,
-    /// 磁盘占用上限（MB；0 = 不限制）。超出后按最旧优先回收到 90% 水位。
+    /// Disk usage limit (MB; 0 = unlimited); beyond it the oldest entries are reclaimed down to
+    /// 90%.
     #[serde(default = "default_render_cache_max_size_mb")]
     pub max_size_mb: u32,
-    /// 超过 N 天未写入的条目自动清理（0 = 不限龄）。
+    /// Entries not written for N days are cleaned up (0 = no age limit).
     #[serde(default = "default_render_cache_max_age_days")]
     pub max_age_days: u32,
-    /// 小于该时长的片段不落盘（秒；**0 = 不设时长下限，出厂默认**）。
-    ///
-    /// ★ 时长不是渲染成本的代理变量。渲染开销由模型推理 / 解码 / 重采样这些
-    /// **固定**环节主导，与片段时长几乎无关（实测：0.2 s 片段 158 ms，0.45 s
-    /// 片段 203 ms —— 时长差 3 倍，耗时只差 1.3 倍）；而存储开销与时长线性相关。
-    /// 因此「按秒数过滤」恰好剔除了性价比最高的一类条目：短片段每 KB 换回的
-    /// 渲染时间约为长片段的 2.3 倍。
-    ///
-    /// 该判据历史上出厂为 `0.5`，实测使一个 465 片段的工程有 175 个（37.6%）
-    /// 永久无法落盘、每次打开都必须重新合成，而它们总共只值约 9.8 MB。
-    /// 现默认关闭，仅作为用户显式需要的可选闸门保留；真正防退化的是
-    /// [`Self::min_entry_kb`]（字节下限）。
+    /// Clips shorter than this are not persisted (seconds; **0 = no lower bound, factory
+    /// default**); the real guard is [`Self::min_entry_kb`] (see the docs page).
     #[serde(default = "default_render_cache_min_clip_secs")]
     pub min_clip_secs: f64,
-    /// 小于该大小的条目不落盘（KB；0 = 不限制，出厂 4 KB）。
-    ///
-    /// 字节才是准入判据的正确变量：它直接对应"这份产物值不值得占一个文件"。
-    /// 4 KB ≈ 10 ms @48 kHz 立体声 f32，只用于挡住空 / 单帧一类的退化条目。
+    /// Entries smaller than this are not persisted (KB; 0 = unlimited, factory 4 KB, about
+    /// 10 ms of 48 kHz stereo f32): only blocks empty / single-frame degenerate entries.
     #[serde(default = "default_render_cache_min_entry_kb")]
     pub min_entry_kb: u32,
-    /// 单条缓存上限（MB；0 = 不限制），防止单个巨型片段挤掉整库。
     #[serde(default = "default_render_cache_max_entry_mb")]
     pub max_entry_mb: u32,
-    /// 写入模式：`"immediate"`（渲染完即异步落盘，默认）/ `"onExit"`（退出时
-    /// 批量落盘）/ `"manual"`（仅保存工程时落盘）。
+    /// Write mode: `"immediate"` (async write right after rendering) / `"onExit"` (batch on
+    /// exit) / `"manual"` (only when the project is saved).
     #[serde(default = "default_render_cache_write_mode")]
     pub write_mode: String,
-    /// 缓存位置：`"system"`（应用缓存目录，默认）/ `"custom"`（自定义目录）。
+    /// Cache location: `"system"` (app cache directory, default) / `"custom"`.
     #[serde(default = "default_render_cache_location")]
     pub location: String,
-    /// 自定义缓存目录（`location = "custom"` 时生效；不可写时自动回退系统目录）。
+    /// Custom cache directory (with `location = "custom"`; falls back to the system directory
+    /// when not writable).
     #[serde(default)]
     pub custom_dir: Option<String>,
-    /// 读取时校验 payload 完整性（默认开启；关闭仅省极少 CPU，不建议）。
+    /// Verify payload integrity on read (default on; off saves very little CPU, not advised).
     #[serde(default = "default_true")]
     pub verify_checksum: bool,
-    /// 可用磁盘空间低于该值（MB）时暂停写入（0 = 不检查）。
+    /// Pause writing when free disk space drops below this (MB; 0 = no check).
     #[serde(default = "default_render_cache_min_free_disk_mb")]
     pub min_free_disk_mb: u32,
-    /// 打开工程后显示命中统计（默认开启）。
     #[serde(default = "default_true")]
     pub show_hit_stats: bool,
-    /// 导出音频时复用渲染缓存（默认开启）。
-    ///
-    /// 关闭后导出总是自行渲染（与引入复用之前的行为一致）。做成设置而不只是环境
-    /// 变量，是为了让用户能在管理面板里对比"复用 / 重渲染"的产物，也便于一键回退。
+    /// Reuse the render cache when exporting audio (default on); off = export always renders
+    /// by itself.
     #[serde(default = "default_true")]
     pub export_reuse_enabled: bool,
-    /// 准入策略版本（迁移标记，不面向用户）。
-    ///
-    /// `0`（缺省）= 出厂于"时长下限 0.5 s"时代的配置。升级到字节准入后，
-    /// [`crate::config::AppConfig::migrated`] 会把**恰好等于旧默认值**的
-    /// `min_clip_secs` 重置为 0 并把本字段置 2，避免存量用户的 `app_config.json`
-    /// 里的 0.5 永久锁死命中率。
-    ///
-    /// 版本号随 `save_ui_settings` 落盘：用户此后即使显式把时长设回 0.5，
-    /// 也不会被再次重置（迁移只认"仍是旧默认值"的配置）。
+    /// Admission policy version (migration marker, not user-facing); see
+    /// [`crate::config::AppConfig::migrated`] and the docs page.
     #[serde(default)]
     pub policy_version: u32,
 }
 
-/// 当前渲染缓存准入策略版本（见 [`RenderCacheSettings::policy_version`]）。
 pub const RENDER_CACHE_POLICY_VERSION: u32 = 2;
 
-/// 旧版出厂时长下限：只有恰好等于它的配置才会被迁移重置。
 const LEGACY_DEFAULT_MIN_CLIP_SECS: f64 = 0.5;
 
 fn default_render_cache_max_size_mb() -> u32 {
@@ -1447,8 +1120,7 @@ fn default_render_cache_max_age_days() -> u32 {
     90
 }
 fn default_render_cache_min_clip_secs() -> f64 {
-    // 0 = 不设时长下限。见 `RenderCacheSettings::min_clip_secs` 的说明：
-    // 时长与渲染成本弱相关，用它当准入闸门会剔除性价比最高的短片段。
+    // 0 = no duration lower bound (see `RenderCacheSettings::min_clip_secs`).
     0.0
 }
 fn default_render_cache_min_entry_kb() -> u32 {
@@ -1458,16 +1130,8 @@ fn default_render_cache_max_entry_mb() -> u32 {
     512
 }
 fn default_render_cache_write_mode() -> String {
-    // 出厂默认「仅保存工程时写入」（`manual`）。
-    //
-    // 【为什么不是 `immediate`】渲染产物动辄几十到几百 MB，"渲染完成就写盘"把每一次
-    // 试听 / 微调都变成一次大文件写入 —— 而用户当时并没有要求留档，只是在调音。落到
-    // "保存工程"这一明确意图上，写入时机与用户对成本的预期一致；要更早留档的人可以
-    // 在设置里显式改成 `immediate`。
-    //
-    // 【只改出厂默认】`app_config.json` 里已有显式取值的用户不受影响。前端
-    // `DEFAULT_RENDER_CACHE_SETTINGS` 必须与本函数保持一致（出厂值有两份，因为前端
-    // 要在后端还没应答时就能显示设置）。
+    // Factory default: write only when the project is saved (`manual`). The frontend
+    // `DEFAULT_RENDER_CACHE_SETTINGS` MUST stay consistent with this function.
     "manual".to_string()
 }
 fn default_render_cache_location() -> String {
@@ -1499,7 +1163,8 @@ impl Default for RenderCacheSettings {
 }
 
 impl RenderCacheSettings {
-    /// 规范化：钳制数值、校验枚举字符串（非法值回退默认，避免手改配置破坏行为）。
+    /// Normalizes: clamps numbers and validates enum strings (invalid values fall back to the
+    /// default).
     pub fn normalized(&self) -> Self {
         let mut s = self.clone();
         s.max_size_mb = s.max_size_mb.min(1024 * 1024); // ≤ 1 TB
@@ -1525,49 +1190,39 @@ impl RenderCacheSettings {
         s
     }
 
-    /// 占用上限（字节；0 = 不限）。
+    /// Size limit (bytes; 0 = unlimited).
     pub fn max_size_bytes(&self) -> u64 {
         (self.max_size_mb as u64) * 1024 * 1024
     }
 
-    /// 超龄阈值（秒；0 = 不限）。
+    /// Age threshold (seconds; 0 = unlimited).
     pub fn max_age_secs(&self) -> u64 {
         (self.max_age_days as u64) * 86_400
     }
 
-    /// 单条上限（字节；0 = 不限）。
+    /// Per-entry upper limit (bytes; 0 = unlimited).
     pub fn max_entry_bytes(&self) -> u64 {
         (self.max_entry_mb as u64) * 1024 * 1024
     }
 
-    /// 单条下限（字节；0 = 不限）。
+    /// Per-entry lower limit (bytes; 0 = unlimited).
     pub fn min_entry_bytes(&self) -> u64 {
         (self.min_entry_kb as u64) * 1024
     }
 
-    /// 磁盘保留空间（字节；0 = 不检查）。
+    /// Disk space to keep free (bytes; 0 = no check).
     pub fn min_free_disk_bytes(&self) -> u64 {
         (self.min_free_disk_mb as u64) * 1024 * 1024
     }
 
-    /// 准入策略迁移（幂等；只在**配置读取边界**调用，见 `AppConfig::migrated`）。
-    ///
-    /// 出厂默认从"时长下限 0.5 s"改为"字节下限 4 KB"后，存量用户的
-    /// `app_config.json` 里仍写着 `minClipSecs: 0.5`（那是旧默认值被序列化的结果，
-    /// 而非用户的主动选择）。不做迁移，这些用户的命中率会永久停留在旧行为上。
-    ///
-    /// 只重置**恰好等于旧默认值**的配置：刻意设过其他值的用户不受影响。
-    /// 方向也是安全的 —— 只会让更多片段落盘，绝不会产出错误音频。
-    ///
-    /// ★ 不可放进 `normalized()`：那是"每次读写都跑"的值钳制函数，放在那里会
-    /// 让用户日后显式设回 0.5 的选择被反复清掉。此处只认版本号，一次性生效。
+    /// Admission policy migration (idempotent; only at the config read boundary, see
+    /// `AppConfig::migrated`); must not go into `normalized()`.
     pub fn migrate_admission_policy(&mut self) {
         if self.policy_version >= RENDER_CACHE_POLICY_VERSION {
             return;
         }
-        // 只处理"旧出厂时长下限"。字节下限无需迁移：旧配置根本没有该字段，
-        // serde 的 `default = "default_render_cache_min_entry_kb"` 会补上出厂值
-        // （若在此处按 0 判断重置，反而会覆盖用户显式设置的 0 = 不设下限）。
+        // Only the old factory duration bound is handled; the byte bound needs no migration
+        // (serde fills the factory value, and resetting on 0 would overwrite an explicit 0).
         if (self.min_clip_secs - LEGACY_DEFAULT_MIN_CLIP_SECS).abs() < f64::EPSILON {
             self.min_clip_secs = default_render_cache_min_clip_secs();
         }
@@ -1575,64 +1230,34 @@ impl RenderCacheSettings {
     }
 }
 
-/// 导入媒体时的声道处理策略（持久化到 app_config.json 的 `ui.channelImportPolicy`）。
-///
-/// 背景：真立体声源在渲染时会把整条处理器链按声道跑两遍，耗时翻倍。大量
-/// "人力"素材实际是单声道内容被混流成双声道（两声道逐样本相同），折叠为
-/// 单声道后听感不变、耗时减半。
-///
-/// **作用范围仅限"无声道权威来源"的新建 Take**：媒体导入、`add_clip`、
-/// VocalShifter 导入、以及 v4 及更早工程的 Take 升级。REAPER 导入/导出
-/// 自带 `CHANMODE`，一律不走本策略（见 `import::channel_policy` 的模块说明）。
+/// Channel handling policy at media import (`ui.channelImportPolicy`). Applies only to new
+/// takes without channel authority; REAPER import/export carries `CHANMODE` and never uses it
+/// (see the docs page).
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct ChannelImportPolicy {
-    /// 总策略：`"smart"`（智能判定，默认）/ `"alwaysMono"` / `"off"`。
+    /// Overall policy: `"smart"` (default) / `"alwaysMono"` / `"off"`.
     #[serde(default = "default_channel_import_mode")]
     pub mode: String,
-    /// 抽样窗口时长（秒）。
     #[serde(default = "default_detect_window_sec")]
     pub window_sec: f64,
-    /// 抽样窗口数（0 = 不限，扫描整个消费区间）。
+    /// Number of sampling windows (0 = unlimited, scan the whole consumed region).
     #[serde(default = "default_detect_window_count")]
     pub window_count: usize,
-    /// 逐样本绝对差容差（覆盖有损编码的量化噪声）。
-    ///
-    /// 默认 1e-2（1%，约 -40 dBFS）：有损编码——尤其 mp3 joint stereo 的 M/S
-    /// 量化残留——解码后左右声道本就带着这个量级的差异，容差过严会把大量"内容
-    /// 其实一致"的素材判成真立体声（漏折叠）。判定是"任一样本超出即真立体声"，
-    /// 所以偏松只会让**几乎就是单声道**的素材被折叠（差异小于 -40 dB 本就听不出
-    /// 声像），不会把真立体声折错 —— 后者的差异比它大好几个数量级。
-    /// 归一化范围 `[0, 1]`（0 = 逐样本完全一致，1 = 满幅，界面按百分比 0~100%
-    /// 呈现）。
+    /// Per-sample absolute difference tolerance, normalized `[0, 1]` (1 = full scale); default
+    /// 1e-2 (1%, about -40 dBFS), rationale in the docs page.
     #[serde(default = "default_detect_tolerance")]
     pub tolerance: f32,
-    /// 转换目标模式：2 = 混合为单声道（默认）/ 3 = 仅左 / 4 = 仅右。
-    ///
-    /// 假立体声 L == R，故 `(L+R)/2 == L == R` 逐样本等价；默认取 2 是因为
-    /// 语义更诚实，且对**容差内**的近似假立体声，混合比丢弃一个声道更保真
-    /// （两声道量化噪声部分抵消）。
+    /// Conversion target mode: 2 = mix to mono (default) / 3 = left only / 4 = right only.
     #[serde(default = "default_mono_target_mode")]
     pub mono_target_mode: i32,
-    /// 容差默认值的迁移标记（迁移用，不面向用户）。
-    ///
-    /// `0`（缺省）= 出厂于"容差 0.1%"时代的配置。有损编码——尤其 mp3 joint
-    /// stereo 的 M/S 残留——解码后左右本就带着 1% 量级的差异，0.1% 会把大量
-    /// "内容其实一致"的素材判成真立体声（漏折叠）。读取边界会把**恰好等于旧
-    /// 默认值**的容差抬到新默认值，避免存量 `app_config.json` 里的 `0.001`
-    /// 永久锁死漏判。
-    ///
-    /// 版本号随保存落盘（它在 `DEEP_MERGE_KEYS` 的深合并里会被保留）：用户此后
-    /// 即使显式把容差设回 0.1%，也不会被再次重置 —— 迁移只认"仍是旧默认值"
-    /// 的配置。
+    /// Migration marker of the tolerance default (not user-facing; see the docs page).
     #[serde(default)]
     pub tolerance_version: u32,
 }
 
-/// 当前容差默认值的版本（见 [`ChannelImportPolicy::tolerance_version`]）。
 pub const CHANNEL_TOLERANCE_VERSION: u32 = 1;
 
-/// 旧版出厂容差：只有**恰好等于它**的配置才会被迁移抬高。
 pub const LEGACY_DEFAULT_TOLERANCE: f32 = 1e-3;
 
 fn default_channel_import_mode() -> String {
@@ -1645,8 +1270,7 @@ fn default_detect_window_count() -> usize {
     12
 }
 fn default_detect_tolerance() -> f32 {
-    // 单一事实来源：判定模块定义默认容差，策略层只引用它 —— 避免两处各自
-    // 维护一个字面量而悄悄漂移（这已经在"非有限值回退"上发生过一次）。
+    // Single source of truth: the detection module defines the default tolerance.
     crate::stereo_detect::DEFAULT_TOLERANCE
 }
 fn default_mono_target_mode() -> i32 {
@@ -1667,7 +1291,6 @@ impl Default for ChannelImportPolicy {
 }
 
 impl ChannelImportPolicy {
-    /// 规范化：校验枚举、钳制数值（非法值回退默认，避免手改配置破坏行为）。
     pub fn normalized(&self) -> Self {
         let mode = match self.mode.as_str() {
             "smart" | "alwaysMono" | "off" => self.mode.clone(),
@@ -1679,8 +1302,8 @@ impl ChannelImportPolicy {
             default_detect_window_sec()
         };
         let tolerance = if self.tolerance.is_finite() {
-            // 容差以满幅为 1：1%（默认）挡编解码量化噪声，上限放到 100%
-            //（= 任何差异都判"假立体声"）交由用户自担语义。
+            // Tolerance is relative to full scale = 1; the upper bound of 100% (any difference
+            // counts as fake stereo) is left to the user.
             self.tolerance.clamp(0.0, 1.0)
         } else {
             default_detect_tolerance()
@@ -1696,25 +1319,14 @@ impl ChannelImportPolicy {
             window_count: self.window_count.min(256),
             tolerance,
             mono_target_mode,
-            // 迁移标记不属于"值钳制"：原样带过，别在每次读写时把它抹掉
-            //（抹掉会让下面的迁移反复判定，用户显式设回旧值也留不住）。
+            // The migration marker is not "value clamping": pass it through unchanged, or the
+            // migration would re-decide on every read/write.
             tolerance_version: self.tolerance_version,
         }
     }
 
-    /// 容差默认值迁移（幂等；只在**配置读取边界**调用，见 `AppConfig::migrated`）。
-    ///
-    /// 出厂默认从 0.1%（`1e-3`）抬到 1%（`1e-2`）后，存量用户的
-    /// `app_config.json` 里仍写着 `"tolerance": 0.001` —— 那是旧默认值被序列化
-    /// 的结果，而非用户的主动选择。不做迁移，这些用户的漏判会永久停留在旧行为
-    /// 上（有损编码的左右残留常达 1% 量级，0.1% 会把它们判成真立体声）。
-    ///
-    /// 只抬**恰好等于旧默认值**的配置：刻意设过其他值的用户不受影响。
-    /// 方向也是安全的 —— 只会让更多"几乎就是单声道"的素材被折叠，绝不会把
-    /// 真立体声折错（后者差异比 1% 大几个数量级）。
-    ///
-    /// ★ 不可放进 `normalized()`：那是"每次读写都跑"的值钳制函数，放在那里会
-    /// 让用户日后显式设回 0.1% 的选择被反复清掉。此处只认版本号，一次性生效。
+    /// Tolerance default migration (idempotent; only at the config read boundary, see
+    /// `AppConfig::migrated`); must not go into `normalized()`.
     pub fn migrate_tolerance(&mut self) {
         if self.tolerance_version >= CHANNEL_TOLERANCE_VERSION {
             return;
@@ -1725,26 +1337,16 @@ impl ChannelImportPolicy {
         self.tolerance_version = CHANNEL_TOLERANCE_VERSION;
     }
 
-    /// 是否启用"智能判定"（需要解码音频内容）。
     pub fn is_smart(&self) -> bool {
         self.mode == "smart"
     }
 
-    /// 是否完全关闭自动转换。
     pub fn is_off(&self) -> bool {
         self.mode == "off"
     }
 
-    /// 供**显式**扫描命令（右键"扫描假立体声并转换"）使用的判定参数。
-    ///
-    /// `mode` 是**自动**导入策略：`off` = 不自动转换、`alwaysMono` = 全部折叠。
-    /// 显式命令两条都不能直接用：
-    /// - `off` 会让命令静默变成空操作（用户点了却什么都不发生）；
-    /// - `alwaysMono` 会让它无差别折叠**真立体声** —— 一个叫"扫描假立体声"
-    ///   的命令不该有这种破坏力。
-    ///
-    /// 因此显式命令一律按**检测**语义执行，只沿用用户调好的窗口/容差/目标模式；
-    /// 想无条件折叠应该用声道模式子菜单里的"混合为单声道"。
+    /// Detection parameters for the explicit scan command: always detection semantics, reusing
+    /// only the tuned window / tolerance / target mode (see the docs page).
     pub fn for_explicit_scan(&self) -> Self {
         Self {
             mode: "smart".to_string(),
@@ -1752,12 +1354,8 @@ impl ChannelImportPolicy {
         }
     }
 
-    /// 转换到判定模块所需的参数。
-    ///
-    /// 容器解码预算取**后台扫描**口径（[`crate::stereo_detect::DEFAULT_CONTAINER_BUDGET_SEC`]）：
-    /// 导入路径若想换取更低的同步延迟，自行用
-    /// `DetectOptions::with_container_budget_sec` 收窄 —— 预算计入策略签名，
-    /// 因此短预算得出的结论不会顶掉长预算的结论。
+    /// Parameters for the detection module, with the background-scan container budget
+    /// ([`crate::stereo_detect::DEFAULT_CONTAINER_BUDGET_SEC`]); import paths narrow it.
     pub fn detect_options(&self) -> crate::stereo_detect::DetectOptions {
         let n = self.normalized();
         crate::stereo_detect::DetectOptions {
@@ -1770,29 +1368,22 @@ impl ChannelImportPolicy {
     }
 }
 
-/// 录音设置（持久化到 app_config.json）
-///
-/// - `source_device`：录音源 ID。`"default"` 表示系统默认录音设备；
-///   `"input:<name>"` 表示具体录音设备；`"loopback:<name>"` 表示系统声音回环
-///   （Windows WASAPI 下可直接捕获播放器输出）。
-/// - `path_template`：输出路径模板，支持 `<ProjectFolder>`、`<ProjectName>`
-///   与 strftime 时间格式（例如 `%Y-%m-%d-%H-%M-%S`）。
+/// Recording settings (persisted to app_config.json). `source_device`: `"default"` (system
+/// input), `"input:<name>"` or `"loopback:<name>"` (system sound, WASAPI); `path_template`
+/// supports `<ProjectFolder>`, `<ProjectName>` and strftime formats.
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct RecordingSettings {
     #[serde(default = "default_recording_source_device")]
     pub source_device: String,
-    /// "device" (microphone), "loopback" (system sound) or "application".
     #[serde(default = "default_recording_capture_mode")]
     pub capture_mode: String,
     /// Output device used for system-sound capture: "default" or an endpoint
     /// id / legacy device name.
     #[serde(default = "default_recording_loopback_device")]
     pub loopback_device: String,
-    /// Selected application id, e.g. "pid:1234".
     #[serde(default)]
     pub capture_app_id: String,
-    /// Display name of the selected application (UI convenience only).
     #[serde(default)]
     pub capture_app_name: String,
     /// Executable name of the selected application, used to re-match the app
@@ -2012,16 +1603,12 @@ fn default_hifigan_mel_stretch() -> bool {
     true
 }
 
-/// 波纹编辑的出厂**方向**：按轨道。
-///
-/// 【为什么不是"全部轨道"】旧版三值循环里"关闭"的下一个状态就是"按轨道"，用户打开
-/// 开关时期待的就是这个最小作用范围；"全部轨道"会一次推动所有轨道，属于需要显式
-/// 选择的更大动作，不该是默认。
+/// Factory ripple **direction**: by track (the smallest scope; "all tracks" needs an explicit
+/// choice).
 fn default_ripple_mode() -> String {
     "track".to_string()
 }
 
-/// 自动滚屏模式的出厂值：滚动式（与引入翻页式之前的行为逐值一致）。
 fn default_auto_scroll_mode() -> String {
     "scroll".to_string()
 }
@@ -2054,8 +1641,8 @@ fn default_split_transition_duration_percent() -> f64 {
     1.0
 }
 
-/// 分割过渡“淡化曲线”：新版 REAPER 预设 id；"keep"（默认）= 分割后保留
-/// 原 Clip 的淡化曲线类型，不再修改。
+/// Split transition fade curve: a new-style REAPER preset id; "keep" (default) = keep the
+/// original clip's fade curve type after splitting.
 fn default_split_transition_curve() -> String {
     "keep".to_string()
 }
@@ -2076,17 +1663,14 @@ fn default_midi_note_bpm_mode() -> String {
     "midi".to_string()
 }
 
-/// 指定 BPM 模式的默认值（与前端输入框初始值一致）。
 fn default_midi_specified_bpm() -> Option<f64> {
     Some(120.0)
 }
 
-/// 时间轴 MIDI 导入场景（文件菜单 / 拖拽到轨道视图）的默认导入目标。
 fn default_midi_import_target_timeline() -> String {
     "pitchRef".to_string()
 }
 
-/// 参数编辑器 MIDI 导入场景（编辑器导入按钮 / 拖拽到编辑器内）的默认导入目标。
 fn default_midi_import_target_param_editor() -> String {
     "pitchParam".to_string()
 }
@@ -2128,7 +1712,7 @@ impl Default for UiSettings {
             show_clipboard_preview: true,
             show_param_value_popup: true,
             show_clip_pitch_overlay: true,
-            // 自动改写用户数据的功能默认关（见字段说明）。
+            // Features that rewrite user data automatically default to off (see the field docs).
             reaper_auto_take_pitch_write: false,
             param_axis_units: std::collections::HashMap::new(),
             param_axis_directions: std::collections::HashMap::new(),
@@ -2158,7 +1742,7 @@ impl Default for UiSettings {
             scale_highlight_mode: default_scale_highlight_mode(),
             custom_scale_presets: Vec::new(),
             vibrato_presets: Vec::new(),
-            // None = "还没选过"，由前端回落到出厂默认（直线）。
+            // None = "never chosen": the frontend falls back to the factory default (line).
             active_vibrato_preset_id: None,
             disabled_vibrato_preset_ids: Vec::new(),
             builtin_vibrato_preset_order: Vec::new(),
@@ -2202,13 +1786,8 @@ impl Default for UiSettings {
 }
 
 impl UiSettings {
-    /// 规范化分割过渡相关设置，避免损坏/越界的持久化值影响编辑行为。
-    ///
-    /// 【历史命名】本函数早已不只是"分割过渡"：它是**整份 `UiSettings` 的规范化
-    /// 总入口**（`get_ui_settings` / `save_ui_settings` / `ui_settings_snapshot`
-    /// 三条读路径都调它），波纹模式、时间显示、时间轴吸附与自动滚屏模式都在这里
-    /// 收口。新增一个需要"读盘即清洗"的字段时，挂在函数末尾即可，不必去改那 6 个
-    /// 调用点；名字保留是因为重命名会把一次纯机械的改动扩散到整个 crate。
+    /// Entry point of the **whole `UiSettings` normalization** (despite its historical name);
+    /// new "clean on read" fields hang at the end of the function (see the docs page).
     pub fn normalize_split_transition(&mut self) {
         if !["fade", "overlap"].contains(&self.split_transition_mode.as_str()) {
             self.split_transition_mode = default_split_transition_mode();
@@ -2228,9 +1807,9 @@ impl UiSettings {
             self.split_transition_duration_percent =
                 self.split_transition_duration_percent.clamp(0.01, 100.0);
         }
-        // 新版预设 id（"keep" + FADE_PRESETS）；旧命名曲线（淡化模型重构前）
-        // 在此迁移到等价预设：exponential→lateSlight、logarithmic→convexSlight、
-        // sine/scurve→sSlight、linear→linear；其余未知值回退默认 "keep"。
+        // New-style preset ids ("keep" + FADE_PRESETS); old named curves migrate to equivalent
+        // presets: exponential->lateSlight, logarithmic->convexSlight, sine/scurve->sSlight,
+        // linear->linear; other unknown values fall back to "keep".
         self.split_transition_curve = match self.split_transition_curve.as_str() {
             "keep" | "linear" | "convexSlight" | "lateSlight" | "convexSharp" | "lateSharp"
             | "sSlight" | "sSharp" => self.split_transition_curve.clone(),
@@ -2250,15 +1829,8 @@ impl UiSettings {
         self.normalize_auto_scroll_mode();
     }
 
-    /// 规范化波纹编辑设置，并把旧版的三值编码迁移成"开关 + 方向"。
-    ///
-    /// 【迁移规则】
-    /// - 没有 `rippleEnabled` 且 `rippleMode` 是 `track` / `all` → 开关为**开**，
-    ///   方向照旧（旧编码里这两个值就代表开着）；
-    /// - 没有 `rippleEnabled` 且 `rippleMode` 是 `off` / 未知值 → 开关为关，
-    ///   方向回到默认；
-    /// - 已有 `rippleEnabled` → 开关照旧，方向只做值域清洗（未知值 → 默认方向，
-    ///   并把开关落到关 —— 手改坏的配置不该让波纹编辑意外开启）。
+    /// Normalizes ripple editing and migrates the old three-valued `rippleMode` to "switch +
+    /// direction" (rules in the docs page; a hand-broken config must never turn ripple on).
     pub fn normalize_ripple_mode(&mut self) {
         let legacy_scope = match self.ripple_mode.as_str() {
             "track" => Some("track"),
@@ -2266,7 +1838,7 @@ impl UiSettings {
             _ => None,
         };
         self.ripple_enabled = Some(match self.ripple_enabled {
-            // 没有这一项 = 旧配置：三值编码里的 "off" 就是关闭。
+            // Absent = an old config: "off" of the three-valued code means off.
             None => legacy_scope.is_some(),
             Some(enabled) => enabled && legacy_scope.is_some(),
         });
@@ -2276,22 +1848,16 @@ impl UiSettings {
         };
     }
 
-    /// 规范化自动滚屏模式，避免损坏 / 未知的持久化值影响跟随行为。
-    ///
-    /// 前端也有一份归一化（`normalizeAutoScrollMode`）：两处职责不同 —— 这里守住
-    /// 磁盘与插件形态，那里守住水合进 Redux 的那一步。任何一侧缺失，脏值都会在
-    /// "保存一次再读回来"的往返里活下来。
+    /// Normalizes the auto-scroll mode. The frontend has its own normalization with a
+    /// different duty (see the docs page); both are needed.
     pub fn normalize_auto_scroll_mode(&mut self) {
         if !["scroll", "page"].contains(&self.auto_scroll_mode.as_str()) {
             self.auto_scroll_mode = default_auto_scroll_mode();
         }
     }
 
-    /// 规范化播放光标时间读数的放置位置。
-    ///
-    /// 【为什么非法值置 None 而不是默认值】`None` 是"没有这一项"，前端据此走**旧布尔
-    /// 迁移**；把非法值改写成 `"auto"` 会让一份手改坏的配置把老用户的读数从轨道头
-    /// 挪到状态栏 —— 脏数据不该改变用户的既有选择。
+    /// Normalizes the playhead time readout placement; an invalid value becomes `None`, not a
+    /// default (dirty data must not change an existing choice; see the docs page).
     pub fn normalize_playhead_time_placement(&mut self) {
         const VALID: [&str; 5] = ["auto", "toolbar", "statusBar", "trackHeader", "hidden"];
         if self
@@ -2303,7 +1869,6 @@ impl UiSettings {
         }
     }
 
-    /// 规范化时间轴时间显示相关设置，避免损坏/越界的持久化值影响界面。
     pub fn normalize_time_display(&mut self) {
         const VALID_UNITS: [&str; 4] = ["barBeats", "barDivisions", "seconds", "clock"];
         if !VALID_UNITS.contains(&self.primary_time_unit.as_str()) {
@@ -2321,7 +1886,6 @@ impl UiSettings {
 #[cfg(test)]
 mod tests;
 
-/// 持久化配置根结构。
 #[derive(serde::Serialize, serde::Deserialize, Default, Clone, Debug)]
 struct AppConfig {
     #[serde(default)]
@@ -2334,28 +1898,17 @@ struct AppConfig {
     auto_backup: AutoBackupSettings,
     #[serde(default)]
     recording: RecordingSettings,
-    /// 持久化的窗口状态（可选）。
     #[serde(default)]
     window: WindowState,
-    /// 前端偏好（原 `localStorage` 里的 `hifishifter.*` 键）。
-    ///
-    /// 【为什么是独立顶层字段而不是塞进 `ui`】这些值前端只按字符串读写，形状不由
-    /// `UiSettings` 约束。放进 `ui` 就得给 `UiSettings` 加一个 `BTreeMap`，而
-    /// `save_ui_settings` 的合并白名单（`DEEP_MERGE_KEYS`）是按对象做子键合并的 ——
-    /// 前端一次只发几个键的部分保存会把其余偏好整块抹掉。独立字段让两条写入路径
-    /// 互不干扰：`ui` 由 `save_ui_settings` 管，这里只由 KV 命令管。
+    /// Frontend preferences (the former `hifishifter.*` `localStorage` keys), a separate
+    /// top-level field managed only by the KV commands (see the docs page).
     #[serde(default)]
     frontend_prefs: std::collections::BTreeMap<String, String>,
 }
 
 impl AppConfig {
-    /// 读取边界上的配置迁移（幂等）。
-    ///
-    /// 放在这里而不是 `RenderCacheSettings::normalized()`：后者是"每次读写都跑"
-    /// 的值钳制函数，把一次性迁移塞进去会让用户后续的显式选择被反复覆盖。
-    /// 放在 `load_config` 则保证**所有**读者（`get_ui_settings`、
-    /// `save_ui_settings` 的基线、导出/备份设置…）看到同一份已迁移的值，
-    /// 迁移结果也会随下一次保存自然落盘。
+    /// Config migration at the read boundary (idempotent); not in `normalized()` (see the docs
+    /// page).
     fn migrated(mut self) -> Self {
         self.ui.render_cache.migrate_admission_policy();
         self.ui.channel_import_policy.migrate_tolerance();
@@ -2363,60 +1916,45 @@ impl AppConfig {
     }
 }
 
-/// 插件形态的音乐上下文（音阶）。
-///
-/// 与 `ProjectState` 的同名字段同形，但**持久化在用户设置里**而不是某个 ARA 文档里 ——
-/// 理由见 [`UiSettings::plugin_musical_context`]。
+/// Plugin-form musical context (scale): same shape as the `ProjectState` field of the same
+/// name, but persisted in the user settings (see [`UiSettings::plugin_musical_context`]).
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct PluginMusicalContext {
-    /// 基准音阶键名（`SCALE_KEYS` 之一）。
+    /// Base scale key (one of `SCALE_KEYS`).
     #[serde(default = "crate::project::default_base_scale")]
     pub base_scale: String,
-    /// 是否使用自定义音阶（覆盖 `base_scale`）。
     #[serde(default)]
     pub use_custom_scale: bool,
-    /// 自定义音阶（`use_custom_scale` 为真时生效）。
     #[serde(default)]
     pub custom_scale: Option<crate::project::CustomScale>,
-    /// 音阶变化点（Tempo Map 的**音阶轴**），按 `position_sec` 升序。
-    ///
-    /// 【为什么只存音阶轴】Tempo Map 的三个轴里，BPM 与拍号是**宿主权威**
-    /// （`render::transport` 从 VST3 进程上下文读，插件不写）；只有音阶是
-    /// HiFiShifter 自有的。把整份 Tempo Map 存进来会造出第二个 BPM 写入者。
-    ///
-    /// 【为什么不复用 `TempoPointData`】后者带 `bpm` / `numerator` / `denominator`
-    /// 三个宿主权威字段，复用等于承认"插件存了一份宿主真相"。
+    /// Scale change points (the scale axis of the Tempo Map), ascending by `position_sec`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub scale_points: Vec<PluginScalePoint>,
 }
 
-/// 一个音阶变化点：位置（秒）+ 该位置起的生效音阶。
-///
-/// 与 `TempoScaleData` 同形，但**不带**任何宿主权威字段（见
-/// [`PluginMusicalContext::scale_points`]）。
+/// One scale change point: position (seconds) + the scale in effect from there (see
+/// [`PluginMusicalContext::scale_points`]).
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct PluginScalePoint {
-    /// 变化点位置（秒）；负值在规范化时钳到 0。
+    /// Change point position (seconds); negative values are clamped to 0 on normalization.
     #[serde(default)]
     pub position_sec: f64,
-    /// 内置音阶键（`SCALE_KEYS` 之一）。
+    /// Built-in scale key (one of `SCALE_KEYS`).
     #[serde(default)]
     pub key: Option<String>,
-    /// 自定义音阶名（仅用于显示）。
     #[serde(default)]
     pub name: Option<String>,
-    /// 自定义音阶音级集合（0..12）。
+    /// Custom scale degree set (0..12).
     #[serde(default)]
     pub notes: Option<Vec<u8>>,
 }
 
 impl PluginScalePoint {
-    /// 规范化为内核可消费的形式；无有效音阶内容时返回 `None`（该点被丢弃）。
-    ///
-    /// 钳制口径与 `TimelineState::normalize_tempo_map` 一致：位置不为负、
-    /// 音级取模 12 后排序去重。
+    /// Normalizes to the form the kernel consumes; `None` (point dropped) without valid scale
+    /// content. Clamping matches `TimelineState::normalize_tempo_map`: non-negative position,
+    /// degrees taken modulo 12, sorted and deduplicated.
     pub fn normalized(&self) -> Option<Self> {
         if !self.position_sec.is_finite() {
             return None;
@@ -2456,21 +1994,14 @@ impl Default for PluginMusicalContext {
     }
 }
 
-/// 窗口状态（持久化）
 #[derive(serde::Serialize, serde::Deserialize, Default, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct WindowState {
-    /// 窗口左上角 x（屏幕坐标，逻辑像素）
     pub x: Option<i32>,
-    /// 窗口左上角 y（屏幕坐标，逻辑像素）
     pub y: Option<i32>,
-    /// 窗口宽度（逻辑像素）
     pub width: Option<f64>,
-    /// 窗口高度（逻辑像素）
     pub height: Option<f64>,
-    /// 是否最大化
     pub maximized: Option<bool>,
-    /// 是否全屏
     pub fullscreen: Option<bool>,
 }
 
@@ -2482,7 +2013,8 @@ fn load_config(config_dir: &Path) -> AppConfig {
     match serde_json::from_str::<AppConfig>(&data) {
         Ok(cfg) => cfg.migrated(),
         Err(e) => {
-            // 解析失败不能无痕回退默认值：那会静默丢掉全部用户设置。
+            // A parse failure must not silently fall back to defaults: that would drop every
+            // user setting.
             log::error!("app_config.json parse failed ({e}); trying .bak fallback");
             let bak = config_dir.join("app_config.json.bak");
             if let Ok(bak_data) = fs::read_to_string(&bak) {
@@ -2497,29 +2029,15 @@ fn load_config(config_dir: &Path) -> AppConfig {
 
 use crate::util::replace_file_atomically;
 
-// `app_config.json` 的原子写与 `log_settings.json` 共用同一份实现：Windows 的
-// `MoveFileExW` 语义只有一处，两个写盘点不会各自漂移。
+// The atomic write of `app_config.json` shares one implementation with `log_settings.json`,
+// so the Windows `MoveFileExW` semantics live in one place.
 
-/// 配置文件的读-改-写串行化锁（进程内）。
-///
-/// 【为什么必须有】每个 `save_*` 都是 `load_config` → 改**一个**字段 → 整体写回。两个
-/// 调用者交错时（Tauri 命令跑在线程池上，同一进程内就能并发），后写的那份会把先写的
-/// 那次改动丢掉 —— 用户表现为"刚调好的设置自己变回去了"。
-///
-/// 进程间的串行化由 [`acquire_config_file_lock`] 补上，两层锁缺一不可。
+/// In-process serialization lock of config read-modify-write. Cross-process serialization is
+/// added by [`acquire_config_file_lock`]; both layers are needed.
 static CONFIG_WRITE: Mutex<()> = Mutex::new(());
 
-/// 跨进程配置写锁：配置同目录下 `app_config.json.lock` 上的**排他文件锁**。
-///
-/// 【为什么进程内 Mutex 不够】独立 App 与 DAW 里的插件是两个进程（这正是产品的
-/// 正常形态），两边同时读-改-写时，后写者会用自己 load 时的快照把对方刚写的字段
-/// 盖掉 —— "偶发、无法复现"的设置丢失报障。文件锁把两个进程的读-改-写串行化；
-/// 锁文件与配置同目录，跟着同一份用户配置走。锁经 `File::lock`（Windows 上
-/// `LockFileEx`、unix 上 `flock`），不引入新依赖；锁文件本身永不被读写，只是
-/// 锁的挂靠对象，随配置目录存在，无需清理。
-///
-/// 【失败语义】个别文件系统不支持锁（某些网络卷）：记日志后放行 —— 退化为
-/// 没有跨进程锁的行为，而不是让设置保存直接失败。
+/// Cross-process config write lock: an exclusive file lock on `app_config.json.lock`. On a
+/// file system without lock support, log and continue without it.
 fn acquire_config_file_lock(config_dir: &Path) -> Option<std::fs::File> {
     let path = config_dir.join("app_config.json.lock");
     let file = fs::OpenOptions::new()
@@ -2539,11 +2057,8 @@ fn acquire_config_file_lock(config_dir: &Path) -> Option<std::fs::File> {
     }
 }
 
-/// 在两层串行化锁内做一次读-改-写；所有 `save_*` 都经它，不各自 `load_config`。
-///
-/// 文件锁在 `load` **之前**拿到、函数返回才释放：另一个进程的写入不会插进
-/// load 与 save 之间。进程内 Mutex 仍在外层 —— 同进程的并发写不必每个都开
-/// 一个文件句柄。
+/// One read-modify-write inside the two locks; every `save_*` goes through it. The file lock
+/// is taken **before** the load and released on return.
 fn update_config(config_dir: &Path, update: impl FnOnce(&mut AppConfig)) {
     let _guard = CONFIG_WRITE.lock_or_recover();
     let _cross_process = acquire_config_file_lock(config_dir);
@@ -2555,12 +2070,12 @@ fn update_config(config_dir: &Path, update: impl FnOnce(&mut AppConfig)) {
 fn save_config(config_dir: &Path, cfg: &AppConfig) {
     let path = config_dir.join("app_config.json");
     if let Ok(data) = serde_json::to_string_pretty(cfg) {
-        // 原子写：先写临时文件再替换，避免进程中断留下半截 JSON，
-        // 下次启动解析失败导致全部设置静默回退默认值。
+        // Atomic write: temp file then replace, so an interrupted process leaves no half JSON
+        // that would silently reset all settings on the next start.
         let tmp = config_dir.join("app_config.json.tmp");
         match fs::write(&tmp, &data).and_then(|()| replace_file_atomically(&tmp, &path)) {
             Ok(()) => {
-                // 保留上一份成功写入的副本，供解析失败时兜底恢复。
+                // Keep the last good copy for recovery when parsing fails.
                 let _ = fs::write(config_dir.join("app_config.json.bak"), &data);
             }
             Err(e) => {
@@ -2571,9 +2086,8 @@ fn save_config(config_dir: &Path, cfg: &AppConfig) {
     }
 }
 
-/// 读取持久化的窗口状态，如果不存在则返回默认值
 fn sanitize_window_state(mut ws: WindowState) -> WindowState {
-    // 宽高校验：必须是有限数且不小于最小尺寸，过大的值视为异常
+    // Size check: finite and not below the minimum; overly large values are abnormal.
     if let Some(w) = ws.width {
         if !w.is_finite() || !(MIN_WINDOW_WIDTH..=100_000.0).contains(&w) {
             ws.width = None;
@@ -2585,10 +2099,8 @@ fn sanitize_window_state(mut ws: WindowState) -> WindowState {
         }
     }
 
-    // 坐标校验：拒绝典型的哨兵值（如 -32768）或极端不合理的坐标。
-    // 注意：-25600 这类"中等偏移"在多显示器布局下是合法坐标（如左侧
-    // 副屏），不能靠阈值过滤 —— 是否落在已连接显示器内由恢复侧的
-    // 显示器交集校验负责（见 PhysicalRect / overlap_size）。
+    // Coordinate check: reject sentinels (such as -32768) and absurd values; moderate offsets
+    // such as -25600 are legal on multi-monitor layouts (restore checks monitor intersection).
     if let Some(x) = ws.x {
         if x <= INVALID_COORD_MIN || x.abs() > MAX_COORD_ABS {
             ws.x = None;
@@ -2603,10 +2115,8 @@ fn sanitize_window_state(mut ws: WindowState) -> WindowState {
     ws
 }
 
-/// 保存时合并：几何字段为 None（最小化/最大化/全屏/隐藏窗口时捕获不到
-/// 有意义的值）时保留上一次的好值；标志位总是更新。合并后再清洗一次，
-/// 保证任何情况下落盘的窗口状态都不会是明显的垃圾值（如历史版本在
-/// 最小化时落盘的 width=0.0）。
+/// Merge on save: geometry fields that are None (minimized / maximized / fullscreen / hidden)
+/// keep the last good value; flags always update. Sanitized again after merging.
 fn merge_window_state(mut prev: WindowState, incoming: WindowState) -> WindowState {
     if incoming.x.is_some() {
         prev.x = incoming.x;
@@ -2634,16 +2144,14 @@ pub fn load_window_state(config_dir: &Path) -> WindowState {
     sanitize_window_state(ws)
 }
 
-/// 将窗口状态写回配置文件（保留其他字段）。
 pub fn save_window_state(config_dir: &Path, ws: &WindowState) {
     update_config(config_dir, |cfg| {
         cfg.window = merge_window_state(cfg.window.clone(), ws.clone());
     });
 }
 
-// ── 窗口恢复的显示器交集校验（纯函数，lib.rs 在启动时调用） ────────────────
+// ── Monitor intersection check for window restore (pure functions, called by lib.rs) ──
 
-/// 物理像素矩形（f64，便于交集/钳制运算）。
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PhysicalRect {
     pub x: f64,
@@ -2652,20 +2160,17 @@ pub struct PhysicalRect {
     pub height: f64,
 }
 
-/// 恢复的窗口与显示器的可见重叠阈值：窗口至少要有这么大的区域落在某台
-/// 已连接显示器内，否则视为"屏幕外"，回退主显示器内居中。取值只需保证
-/// 用户能看到并拖到标题栏即可，不必覆盖大部分窗口。
+/// Visible overlap threshold of a restored window with a monitor; below it the window counts
+/// as off-screen and is centered on the primary monitor.
 pub const MIN_VISIBLE_OVERLAP_W: f64 = 120.0;
 pub const MIN_VISIBLE_OVERLAP_H: f64 = 60.0;
 
-/// 两矩形的相交宽高（不相交时为 (0, 0)）。
 pub fn overlap_size(a: &PhysicalRect, b: &PhysicalRect) -> (f64, f64) {
     let w = (a.x + a.width).min(b.x + b.width) - a.x.max(b.x);
     let h = (a.y + a.height).min(b.y + b.height) - a.y.max(b.y);
     (w.max(0.0), h.max(0.0))
 }
 
-/// 把窗口尺寸钳制到显示器边界内（窗口不允许大于显示器）。
 pub fn clamp_size_to_bounds(width: f64, height: f64, bounds: &PhysicalRect) -> (f64, f64) {
     (
         width.min(bounds.width).max(1.0),
@@ -2673,42 +2178,34 @@ pub fn clamp_size_to_bounds(width: f64, height: f64, bounds: &PhysicalRect) -> (
     )
 }
 
-/// 在显示器内居中放置窗口；窗口不小于显示器时贴左上角。
-/// 返回物理像素坐标（配合 `Position::Physical` 使用）。
+/// Centers the window on the monitor (top-left when not smaller than the monitor); returns
+/// physical pixel coordinates (for `Position::Physical`).
 pub fn centered_position(window: (f64, f64), bounds: &PhysicalRect) -> (i32, i32) {
     let x = bounds.x + ((bounds.width - window.0) / 2.0).max(0.0);
     let y = bounds.y + ((bounds.height - window.1) / 2.0).max(0.0);
     (x.round() as i32, y.round() as i32)
 }
 
-/// 从 config dir 读取最近工程列表；读取失败时返回空列表。
 pub fn load_recent(config_dir: &Path) -> Vec<String> {
     load_config(config_dir).recent
 }
 
-/// 将最近工程列表写入 config dir；写入失败时静默忽略。
-/// 保留现有配置中的其他字段（如 UI 设置）。
+/// Writes the recent project list to the config dir (failures ignored); other fields such as
+/// the UI settings are preserved.
 pub fn save_recent(config_dir: &Path, recent: &[String]) {
     update_config(config_dir, |cfg| cfg.recent = recent.to_vec());
 }
 
-/// 从 config dir 读取 UI 设置。
 pub fn load_ui_settings(config_dir: &Path) -> UiSettings {
     load_config(config_dir).ui
 }
 
-/// 将 UI 设置写入 config dir；保留现有配置中的其他字段。
 pub fn save_ui_settings(config_dir: &Path, ui: &UiSettings) {
     update_config(config_dir, |cfg| cfg.ui = ui.clone());
 }
 
-/// 在两层串行化锁内做一次 UI 设置的读-改-写，返回写回的最终值。
-///
-/// 【为什么不是调用方 load → 合并 → save_ui_settings】那样合并基准（load）在
-/// 文件锁**之外**读：插件进程在这中间保存过的 UI 字段会被本进程的旧快照盖掉
-/// —— 正是文件锁要消灭的"偶发、无法复现的设置丢失"。`f` 在锁内收到**当前**
-/// 的 `cfg.ui`（而不是调用方启动时的快照），返回要写回的值；返回值把最终值
-/// 带回调用方，供进程内缓存与"这次真的变了什么"检测使用。
+/// One read-modify-write of the UI settings inside the two locks, returning the final value
+/// written. `f` receives the **current** `cfg.ui` inside the lock (see the docs page).
 pub fn update_ui_settings_with(
     config_dir: &Path,
     f: impl FnOnce(UiSettings) -> UiSettings,
@@ -2719,50 +2216,36 @@ pub fn update_ui_settings_with(
         cfg.ui = next.clone();
         result = Some(next);
     });
-    // update_config 的闭包一定被调用一次，因此 result 必为 Some。兜底显式失败
-    // 而不是退回 load_ui_settings：后者会把本次补丁整个丢掉，却仍向前端回
-    // `ok: true`（用户看到"保存成功"但值没变），比报错更难排查。
+    // The closure is always called once, so `result` is always Some; falling back to
+    // `load_ui_settings` would drop this patch yet still answer `ok: true`.
     result.expect("update_config must invoke its update closure")
 }
 
-/// 从 config dir 读取导出设置。
 pub fn load_export_settings(config_dir: &Path) -> ExportSettings {
     load_config(config_dir).export
 }
 
-/// 将导出设置写入 config dir；保留现有配置中的其他字段。
 pub fn save_export_settings(config_dir: &Path, export: &ExportSettings) {
     update_config(config_dir, |cfg| cfg.export = export.clone());
 }
 
-/// 从 config dir 读取自动备份设置。
 pub fn load_auto_backup_settings(config_dir: &Path) -> AutoBackupSettings {
     load_config(config_dir).auto_backup.normalized()
 }
 
-/// 将自动备份设置写入 config dir；保留现有配置中的其他字段。
 pub fn save_auto_backup_settings(config_dir: &Path, settings: &AutoBackupSettings) {
     update_config(config_dir, |cfg| cfg.auto_backup = settings.normalized());
 }
 
-// ── 前端偏好（原 localStorage 的 `hifishifter.*` 键）───────────────────────
-//
-// 【为什么搬到后端】这些值原先只存在 WebView 的 localStorage 里，而插件窗口的
-// WebView2 用户数据目录是**每进程**的临时目录 —— 退出 REAPER 即丢，连"上次选的
-// 语言"都留不住。搬到配置文件后两个形态共用同一份，用户在 App 里调好的外观与
-// 快捷键在插件里直接生效。
-//
-// 键名沿用原来的 `hifishifter.*` 字符串：迁移时不必做映射表，排查时也能直接把
-// 浏览器里看到的键名对上。
+// ── Frontend preferences (the former `localStorage` `hifishifter.*` keys) ──
+// Stored in the config file so both forms share them; key names keep the original strings.
 
-/// 读取全部前端偏好。
 pub fn load_frontend_prefs(config_dir: &Path) -> std::collections::BTreeMap<String, String> {
     load_config(config_dir).frontend_prefs
 }
 
-/// 合并写入若干前端偏好（只覆盖给出的键，其余保持原样）。
-///
-/// 返回写入后的完整快照，调用方不必再读一次盘。
+/// Merges some frontend preferences (only the given keys are overwritten) and returns the full
+/// snapshot after writing, so the caller need not read the disk again.
 pub fn save_frontend_prefs(
     config_dir: &Path,
     patch: &std::collections::BTreeMap<String, String>,
@@ -2777,7 +2260,6 @@ pub fn save_frontend_prefs(
     snapshot
 }
 
-/// 删除若干前端偏好键（"重置为默认"用）。
 pub fn delete_frontend_prefs(
     config_dir: &Path,
     keys: &[String],
@@ -2792,12 +2274,10 @@ pub fn delete_frontend_prefs(
     snapshot
 }
 
-/// 从 config dir 读取录音设置。
 pub fn load_recording_settings(config_dir: &Path) -> RecordingSettings {
     load_config(config_dir).recording.normalized()
 }
 
-/// 将录音设置写入 config dir；保留现有配置中的其他字段。
 pub fn save_recording_settings(config_dir: &Path, settings: &RecordingSettings) {
     update_config(config_dir, |cfg| cfg.recording = settings.normalized());
 }

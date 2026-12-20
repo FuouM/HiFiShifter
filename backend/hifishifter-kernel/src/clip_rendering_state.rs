@@ -1,6 +1,4 @@
-//! Clip 渲染状态跟踪机制
-//!
-//! 支持 clip 级别的渲染状态跟踪，用于实现增量渲染和动态暂停/恢复机制。
+//! Per-clip rendering state tracking, used for incremental rendering and dynamic pause/resume.
 
 use std::collections::HashMap;
 use std::sync::{
@@ -8,44 +6,34 @@ use std::sync::{
     Mutex,
 };
 
-/// Clip 渲染状态枚举
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 pub enum ClipRenderingState {
-    /// 等待渲染（尚未开始）
     Pending,
-    /// 正在渲染中
     Rendering,
-    /// 渲染完成，可以播放
     Ready,
-    /// 渲染失败
     Failed,
 }
 
-/// Clip 渲染状态信息
 #[derive(Debug, Clone)]
 pub struct ClipRenderingInfo {
-    /// 当前渲染状态
     pub state: ClipRenderingState,
-    /// 渲染进度（0.0 - 1.0）
+    /// Render progress, 0.0 to 1.0.
     pub progress: f32,
-    /// 错误信息（如果状态为 Failed）
+    /// Error message (when `state` is Failed).
     pub error: Option<String>,
-    /// 渲染开始时间戳（用于超时检测）
+    /// Render start time (for timeout detection).
     pub start_time: Option<std::time::Instant>,
 }
 
-/// Clip 渲染状态管理器
 pub struct ClipRenderingStateManager {
-    /// Clip ID 到渲染状态的映射
     states: HashMap<String, ClipRenderingInfo>,
-    /// 渲染超时时间（秒）
+    /// Render timeout in seconds.
     timeout_seconds: u32,
-    /// 状态变更计数器（用于检测状态变化）
+    /// Bumped on every state change (lets callers detect changes).
     change_counter: AtomicU32,
 }
 
 impl ClipRenderingStateManager {
-    /// 创建新的状态管理器
     pub fn new(timeout_seconds: u32) -> Self {
         Self {
             states: HashMap::new(),
@@ -54,7 +42,6 @@ impl ClipRenderingStateManager {
         }
     }
 
-    /// 设置 clip 的渲染状态
     pub fn set_state(
         &mut self,
         clip_id: &str,
@@ -79,12 +66,10 @@ impl ClipRenderingStateManager {
         self.change_counter.fetch_add(1, Ordering::Relaxed);
     }
 
-    /// 获取 clip 的渲染状态
     pub fn get_state(&self, clip_id: &str) -> Option<&ClipRenderingInfo> {
         self.states.get(clip_id)
     }
 
-    /// 检查 clip 是否就绪（Ready 状态）
     pub fn is_ready(&self, clip_id: &str) -> bool {
         self.states
             .get(clip_id)
@@ -92,7 +77,6 @@ impl ClipRenderingStateManager {
             .unwrap_or(false)
     }
 
-    /// 检查 clip 是否正在渲染中（Rendering 状态）
     pub fn is_rendering(&self, clip_id: &str) -> bool {
         self.states
             .get(clip_id)
@@ -100,7 +84,6 @@ impl ClipRenderingStateManager {
             .unwrap_or(false)
     }
 
-    /// 检查 clip 是否失败（Failed 状态）
     pub fn is_failed(&self, clip_id: &str) -> bool {
         self.states
             .get(clip_id)
@@ -108,7 +91,6 @@ impl ClipRenderingStateManager {
             .unwrap_or(false)
     }
 
-    /// 检查 clip 是否等待渲染（Pending 状态）
     pub fn is_pending(&self, clip_id: &str) -> bool {
         self.states
             .get(clip_id)
@@ -116,7 +98,6 @@ impl ClipRenderingStateManager {
             .unwrap_or(false)
     }
 
-    /// 获取所有渲染中的 clip ID 列表
     pub fn get_rendering_clips(&self) -> Vec<String> {
         self.states
             .iter()
@@ -125,7 +106,6 @@ impl ClipRenderingStateManager {
             .collect()
     }
 
-    /// 获取所有就绪的 clip ID 列表
     pub fn get_ready_clips(&self) -> Vec<String> {
         self.states
             .iter()
@@ -134,7 +114,6 @@ impl ClipRenderingStateManager {
             .collect()
     }
 
-    /// 获取所有失败的 clip ID 列表
     pub fn get_failed_clips(&self) -> Vec<String> {
         self.states
             .iter()
@@ -143,7 +122,7 @@ impl ClipRenderingStateManager {
             .collect()
     }
 
-    /// 清理超时的渲染任务
+    /// Marks timed-out renders as Failed and returns their clip ids.
     pub fn cleanup_timeouts(&mut self) -> Vec<String> {
         let now = std::time::Instant::now();
         let timeout_duration = std::time::Duration::from_secs(self.timeout_seconds as u64);
@@ -169,12 +148,10 @@ impl ClipRenderingStateManager {
         timed_out
     }
 
-    /// 获取状态变更计数器（用于检测状态变化）
     pub fn get_change_counter(&self) -> u32 {
         self.change_counter.load(Ordering::Relaxed)
     }
 
-    /// 清除指定 clip 的状态
     pub fn remove_state(&mut self, clip_id: &str) -> bool {
         if self.states.remove(clip_id).is_some() {
             self.change_counter.fetch_add(1, Ordering::Relaxed);
@@ -184,49 +161,41 @@ impl ClipRenderingStateManager {
         }
     }
 
-    /// 清除所有状态
     pub fn clear(&mut self) {
         self.states.clear();
         self.change_counter.fetch_add(1, Ordering::Relaxed);
     }
 }
 
-/// 全局 clip 渲染状态管理器
 static GLOBAL_CLIP_RENDERING_STATE: std::sync::OnceLock<Mutex<ClipRenderingStateManager>> =
     std::sync::OnceLock::new();
 
-/// 获取全局 clip 渲染状态管理器
+/// The process-wide manager.
 pub fn global_clip_rendering_state() -> &'static Mutex<ClipRenderingStateManager> {
     GLOBAL_CLIP_RENDERING_STATE.get_or_init(|| {
-        Mutex::new(ClipRenderingStateManager::new(30)) // 默认30秒超时
+        Mutex::new(ClipRenderingStateManager::new(30)) // default timeout: 30 s
     })
 }
 
-/// 清空全部 clip 渲染状态。
-///
-/// 状态表按 clip_id 索引，只增不减（`remove_state` 仅在删除轨道时调用）。工程切换
-/// 后旧 clip_id 不会再收到移除请求，条目会随每次导入永久累积。
+/// Clears all clip rendering state. The table only grows (`remove_state` runs only on track
+/// deletion), so entries of old clip ids would accumulate across project switches.
 pub fn clear_all_clip_rendering_state() {
     if let Ok(mut manager) = global_clip_rendering_state().lock() {
         manager.clear();
     }
 }
 
-/// Clip 渲染状态事件（用于前端显示）
+/// Rendering state event (for frontend display).
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct ClipRenderingStateEvent {
-    /// Clip ID
     pub clip_id: String,
-    /// 渲染状态
     pub state: ClipRenderingState,
-    /// 渲染进度（0.0 - 1.0）
+    /// Render progress, 0.0 to 1.0.
     pub progress: f32,
-    /// 错误信息（如果有）
     pub error: Option<String>,
 }
 
 impl ClipRenderingStateEvent {
-    /// 创建新的状态事件
     pub fn new(
         clip_id: String,
         state: ClipRenderingState,
@@ -242,7 +211,6 @@ impl ClipRenderingStateEvent {
     }
 }
 
-/// 将 ClipRenderingState 转换为字符串表示
 impl std::fmt::Display for ClipRenderingState {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {

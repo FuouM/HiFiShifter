@@ -1,8 +1,8 @@
-//! HNSEP 长音频的有界分块计划。
+//! Bounded chunk plan for long HNSEP audio.
 //!
-//! 分块边界按 SEGMENT_FRAMES × HOP = 32 × 512 = 16,384 个 44.1kHz 样本对齐。
-//! 每个 core 为约 8 秒输出，左右各带约 2 秒上下文；相邻 core 有 16,384 样本
-//! 的交叉淡化区。计划只负责几何，不执行推理。
+//! Chunk boundaries align to SEGMENT_FRAMES × HOP = 32 × 512 = 16,384 samples at 44.1 kHz.
+//! Each core is about 8 s of output with about 2 s of context on each side; adjacent cores
+//! share a 16,384-sample crossfade. The plan only does geometry and runs no inference.
 
 pub const HNSEP_CHUNK_ALIGN_SAMPLES: usize = 32 * 512;
 pub const HNSEP_CHUNK_CORE_SAMPLES: usize =
