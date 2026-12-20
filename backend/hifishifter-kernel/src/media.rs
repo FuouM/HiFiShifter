@@ -85,7 +85,9 @@ pub fn codec_registry() -> &'static CodecRegistry {
         // Registered after the native codecs on purpose: registration for the
         // same codec id at the same tier replaces the previous decoder, so FDK
         // AAC wins over Symphonia's partial native AAC implementation.
+        #[cfg(not(target_family = "wasm"))]
         registry.register_audio_decoder::<symphonia_adapter_fdk_aac::AacDecoder>();
+        #[cfg(not(target_family = "wasm"))]
         registry.register_audio_decoder::<symphonia_adapter_libopus::OpusDecoder>();
         registry
     })
