@@ -160,11 +160,7 @@ static RENDERED_CLIP_CAPACITY: OnceLock<usize> = OnceLock::new();
 
 fn rendered_clip_capacity() -> usize {
     *RENDERED_CLIP_CAPACITY.get_or_init(|| {
-        std::env::var("HIFISHIFTER_RENDERED_CLIP_CACHE_CAPACITY")
-            .ok()
-            .and_then(|raw| raw.trim().parse::<usize>().ok())
-            .filter(|v| *v > 0)
-            .unwrap_or(DEFAULT_RENDERED_CLIP_CAPACITY)
+        crate::env_config::rendered_clip_cache_capacity().unwrap_or(DEFAULT_RENDERED_CLIP_CAPACITY)
     })
 }
 

@@ -134,12 +134,6 @@ const STRETCH_SILENCE_RMS: f32 = 1.0e-4;
 /// full-amplitude single-frame step (click); 5 ms smooths it without eating real content.
 const STRETCH_SILENCE_RAMP_MS: f64 = 5.0;
 
-fn env_f32(name: &str) -> Option<f32> {
-    std::env::var(name)
-        .ok()
-        .and_then(|s| s.trim().parse::<f32>().ok())
-}
-
 fn preserve_hard_silence_after_stretch(
     input: &[f32],
     output: &mut [f32],
@@ -156,7 +150,7 @@ fn preserve_hard_silence_after_stretch(
         return;
     }
 
-    let silence_rms = env_f32("HIFISHIFTER_STRETCH_SILENCE_RMS")
+    let silence_rms = crate::env_config::stretch_silence_rms()
         .unwrap_or(STRETCH_SILENCE_RMS)
         .max(0.0);
     let window_frames = ((sample_rate.max(1) as f64) * (STRETCH_SILENCE_WINDOW_MS / 1000.0))

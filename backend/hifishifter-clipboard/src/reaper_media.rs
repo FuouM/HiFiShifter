@@ -12,6 +12,16 @@ pub fn read_reaper_media() -> Result<Vec<u8>, String> {
 
     crate::system_clipboard::clipboard_session(|_clip| {
         let size = raw::size(format.get()).ok_or_else(|| "clipboard_empty".to_string())?;
+        // The owner declares the size: over the limit counts as "no media" (an allocation
+        // failure aborts the host; see `system_clipboard::MAX_CLIPBOARD_BYTES`).
+        if size.get() > crate::system_clipboard::MAX_CLIPBOARD_BYTES {
+            log::warn!(
+                "[clipboard] refusing a {}-byte REAPERMedia payload (limit {})",
+                size.get(),
+                crate::system_clipboard::MAX_CLIPBOARD_BYTES
+            );
+            return Err("clipboard_empty".to_string());
+        }
 
         let mut buf = vec![0u8; size.get()];
         let bytes_read = raw::get(format.get(), &mut buf)
@@ -27,6 +37,11 @@ pub fn read_reaper_media() -> Result<Vec<u8>, String> {
 pub fn read_reaper_media() -> Result<Vec<u8>, String> {
     use objc2_app_kit::NSPasteboard;
     use objc2_foundation::NSString;
+
+    // Hold the SAME lock as the write paths (clearContents + setData is not atomic).
+    let _guard = crate::system_clipboard::CLIPBOARD_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
 
     let pasteboard = NSPasteboard::generalPasteboard();
     let pb_type = NSString::from_str(crate::system_clipboard::REAPER_MEDIA_FORMAT);

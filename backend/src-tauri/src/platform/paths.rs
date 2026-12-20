@@ -55,6 +55,17 @@ pub fn documents_dir(app: &tauri::AppHandle) -> Option<PathBuf> {
     app.path().document_dir().ok()
 }
 
+/// Documents directory from the environment, for when no app handle exists:
+/// `%USERPROFILE%\Documents` on Windows, else `$HOME`.
+pub fn documents_dir_from_env() -> Option<PathBuf> {
+    if cfg!(target_os = "windows") {
+        if let Some(profile) = std::env::var_os("USERPROFILE") {
+            return Some(PathBuf::from(profile).join("Documents"));
+        }
+    }
+    std::env::var_os("HOME").map(PathBuf::from)
+}
+
 /// Creates the directory; a no-op when it already exists.
 pub fn ensure_dir(path: &Path) -> Result<(), String> {
     std::fs::create_dir_all(path).map_err(|error| format!("create {}: {error}", path.display()))

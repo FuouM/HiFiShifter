@@ -11,8 +11,7 @@
 use hifishifter_kernel::encode::OutputSpec;
 use hifishifter_kernel::gain::GainScope;
 use hifishifter_kernel::mixdown::{
-    render_mixdown_interleaved, render_mixdown_with_pcm, MixdownOptions, MixdownPcm, QualityPreset,
-    SourceIdentity,
+    render_mixdown_interleaved, render_mixdown_with_pcm, MixdownOptions, MixdownPcm, SourceIdentity,
 };
 use hifishifter_kernel::state::TimelineState;
 use hifishifter_kernel::time_stretch::StretchAlgorithm;
@@ -260,7 +259,6 @@ fn options(stretch: StretchAlgorithm) -> MixdownOptions {
         stretch,
         apply_pitch_edit: false,
         output: OutputSpec::default(),
-        quality_preset: QualityPreset::Export,
         cancel_flag: None,
         progress: None,
         cache_stats: None,

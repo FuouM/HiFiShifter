@@ -49,6 +49,7 @@ mod arbiter_tests;
 mod output_gate_tests;
 mod pinned_start_tests;
 mod position_tests;
+mod realtime_logging_tests;
 mod render_pass_tests;
 mod restore_state_tests;
 mod source_fade_tests;

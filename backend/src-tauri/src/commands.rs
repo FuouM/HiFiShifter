@@ -64,6 +64,7 @@ mod file_browser;
 mod json_export;
 mod log_settings;
 mod midi;
+pub(crate) mod naming;
 pub mod render_stats;
 // MIDI export lives in the kernel (`hifishifter_kernel::midi_export`) so the ARA plugin
 // side shares one implementation.

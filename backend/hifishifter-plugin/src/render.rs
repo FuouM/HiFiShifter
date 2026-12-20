@@ -4,7 +4,7 @@
 //! `MixdownOptions` or pick a stretch algorithm themselves.
 
 use hifishifter_kernel::encode::OutputSpec;
-use hifishifter_kernel::mixdown::{render_mixdown_interleaved, MixdownOptions, QualityPreset};
+use hifishifter_kernel::mixdown::{render_mixdown_interleaved, MixdownOptions};
 use hifishifter_kernel::state::TimelineState;
 
 pub(crate) mod admission;
@@ -68,7 +68,6 @@ pub fn render_timeline(
         stretch: hifishifter_kernel::time_stretch::resolved_external_stretch_algorithm(),
         apply_pitch_edit: false,
         output: OutputSpec::wav_32f(),
-        quality_preset: QualityPreset::Realtime,
         cancel_flag: None,
         progress: None,
         cache_stats: None,

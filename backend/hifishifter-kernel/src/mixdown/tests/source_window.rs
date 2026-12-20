@@ -46,7 +46,6 @@ fn options() -> MixdownOptions {
         stretch: StretchAlgorithm::LinearResample,
         apply_pitch_edit: false,
         output: OutputSpec::wav_32f(),
-        quality_preset: QualityPreset::Export,
         cancel_flag: None,
         progress: None,
         cache_stats: None,

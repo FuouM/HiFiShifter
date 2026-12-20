@@ -53,7 +53,6 @@ fn an_unset_dyn_curve_never_gates_the_audio_against_its_baseline() {
         stretch: StretchAlgorithm::LinearResample,
         apply_pitch_edit: false,
         output: OutputSpec::default(),
-        quality_preset: QualityPreset::Export,
         cancel_flag: None,
         progress: None,
         cache_stats: None,
@@ -147,7 +146,6 @@ fn export_reuses_rendered_clip_cache_faithfully() {
                 stretch: crate::time_stretch::StretchAlgorithm::LinearResample,
                 apply_pitch_edit: true, // required by the reuse gate (as in production callers)
                 output: crate::encode::OutputSpec::wav_32f(),
-                quality_preset: QualityPreset::Export,
                 cancel_flag: None,
                 progress: None,
                 cache_stats: Some(Arc::clone(stats)),
@@ -206,7 +204,7 @@ fn export_reuses_rendered_clip_cache_faithfully() {
     }
     assert!(
             faithful,
-            "导出未命中缓存（复用读取路径没生效）：应命中上一次导出回填的条目并逐样本一致；             最后一次尝试 stored={} reused={} enabled={} dir={:?}",
+            "导出未命中缓存（复用读取路径没生效）：应命中上一次导出回填的条目并逐样本一致； 最后一次尝试 stored={} reused={} enabled={} dir={:?}",
             last.0,
             last.1,
             crate::render_cache::enabled(),
@@ -300,7 +298,6 @@ fn export_mixes_the_cached_breath_layer() {
                 stretch: crate::time_stretch::StretchAlgorithm::LinearResample,
                 apply_pitch_edit: true,
                 output: crate::encode::OutputSpec::wav_32f(),
-                quality_preset: QualityPreset::Export,
                 cancel_flag: None,
                 progress: None,
                 cache_stats: Some(Arc::clone(&stats)),

@@ -1141,7 +1141,7 @@ pub(crate) fn execute_managed(
                 // No window => reject: with unreadable direction / no mirror axis there is no value
                 // to compare, and letting it pass would compare two coordinate systems.
                 .ok_or(
-                    "the host take window is not resolvable (direction or mirror axis                      missing); refresh the plugin window before editing a reversed take",
+                    "the host take window is not resolvable (direction or mirror axis missing); refresh the plugin window before editing a reversed take",
                 )?,
                 edit.before.source_start_sec,
             ) || !host_value_compatible(

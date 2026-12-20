@@ -167,7 +167,6 @@ fn render_wav(
         stretch: hifishifter_kernel::time_stretch::resolved_external_stretch_algorithm(),
         apply_pitch_edit,
         output: hifishifter_kernel::encode::OutputSpec::wav_32f(),
-        quality_preset: hifishifter_kernel::mixdown::QualityPreset::Export,
         cancel_flag: None,
         progress: None,
         gain_scope: hifishifter_kernel::gain::GainScope::AppOwned,

@@ -61,6 +61,10 @@ Invoke-Gate 'Clip pitch emit gate' { python scripts/checks/check-clip-pitch-emit
 # all. Four places have to agree and none of them is a compile error.
 Invoke-Gate 'Effect params survive compose gate' { python scripts/checks/check-effect-params-survive-compose.py }
 
+# Every HIFISHIFTER_* variable the kernel honours is one typed accessor in env_config.rs; a
+# string literal with that prefix elsewhere is a second parser of the same variable.
+Invoke-Gate 'Kernel env read gate' { python scripts/checks/check-kernel-env-reads.py }
+
 # Rate-limited logging allows only Warn / Error. Info/Debug under a limiter becomes a silent
 # black hole at the default log level: the code looks like it emits diagnostics but prints none.
 Invoke-Gate 'Log level gate' { python scripts/checks/check-log-levels.py }

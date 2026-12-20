@@ -1,6 +1,6 @@
 # budget.rs
 
-Source: `backend/hifishifter-capture/src/budget.rs`
+Source: `backend/hifishifter-plugin-core/src/budget.rs`
 
 Process-wide PCM budget shared by the source PCM and all retired renderer snapshots.
 

@@ -2011,7 +2011,6 @@ export const jaJP = {
     recording_error_finalize_wav: "録音ファイルを確定できませんでした。",
     recording_error_create_dir: "録音フォルダーを作成できませんでした。",
     recording_error_empty_path: "録音の出力パスが空です。",
-    recording_error_invalid_time_format: "録音パスに無効な時刻形式が含まれています。",
     recording_error_thread_panic: "録音スレッドが予期せず停止しました。",
     recording_error_writer_panic: "録音ライターが予期せず停止しました。",
     recording_error_build_monitor: "モニターストリームを開けませんでした。",

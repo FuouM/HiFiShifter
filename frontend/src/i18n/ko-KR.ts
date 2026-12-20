@@ -1986,7 +1986,6 @@ export const koKR = {
     recording_error_finalize_wav: "녹음 파일을 마무리할 수 없습니다.",
     recording_error_create_dir: "녹음 폴더를 만들 수 없습니다.",
     recording_error_empty_path: "녹음 출력 경로가 비어 있습니다.",
-    recording_error_invalid_time_format: "녹음 경로에 잘못된 시간 형식이 포함되어 있습니다.",
     recording_error_thread_panic: "녹음 스레드가 예기치 않게 중지되었습니다.",
     recording_error_writer_panic: "녹음 기록기 스레드가 예기치 않게 중지되었습니다.",
     recording_error_build_monitor: "모니터 스트림을 열 수 없습니다.",

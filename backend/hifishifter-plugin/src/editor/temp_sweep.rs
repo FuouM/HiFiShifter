@@ -96,7 +96,7 @@ pub(crate) fn sweep_step() -> bool {
             state.last_scan = now;
             if changed {
                 crate::gui_log_line(&format!(
-                    "webview profiles: dirs={} gone={} alive={} denied={} stale={}                      reclaimed={} failed={}",
+                    "webview profiles: dirs={} gone={} alive={} denied={} stale={} reclaimed={} failed={}",
                     stats.dirs,
                     stats.gone,
                     stats.alive,

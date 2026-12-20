@@ -28,9 +28,3 @@ log = { workspace = true, features = ["std"] }
 serde_json.workspace = true
 # take 内容指纹：捕获存储的对外行为（重启后按内容认回音频）。
 blake3.workspace = true
-
-[target.'cfg(windows)'.dependencies]
-windows = { workspace = true, features = ["Win32_System_SystemInformation"] }
-
-[target.'cfg(unix)'.dependencies]
-libc.workspace = true

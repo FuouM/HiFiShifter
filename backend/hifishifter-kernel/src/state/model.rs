@@ -1962,7 +1962,7 @@ impl Clip {
                 log::Level::Debug,
                 &format!("pitch.identity.derived.{}", self.id),
                 format_args!(
-                    "[pitch] clip {} carries no published content identity; deriving one from its                      media reference (a publish point is missing)",
+                    "[pitch] clip {} carries no published content identity; deriving one from its media reference (a publish point is missing)",
                     self.id
                 ),
             );

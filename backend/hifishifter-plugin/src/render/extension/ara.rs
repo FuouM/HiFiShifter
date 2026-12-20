@@ -1021,9 +1021,9 @@ impl ExtensionOwner {
             return self.settle_round("repeat-suppressed", model, edit, epoch);
         }
         if let Some(timeline) = input.timeline.as_ref() {
-            self.midi_preview.store(std::sync::Arc::new(
+            self.midi_preview.store(
                 hifishifter_kernel::midi_preview::MidiPreviewSchedule::from_timeline(timeline),
-            ));
+            );
             // Degenerate clips (empty source window, I9 degradation) render silence by design;
             // report them so "a section has no sound" is not mistaken for a render failure.
             let degenerate = timeline

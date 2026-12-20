@@ -344,27 +344,26 @@ impl UnvoicedFillPolicy {
     /// Environment A/B override: `HIFISHIFTER_TAKE_PITCH_{UNVOICED,MAX_BRIDGE_MS,RAMP_FRAMES,
     /// SILENCE_PEAK}`; unparsable values keep the original value.
     pub fn with_env_overrides(self) -> Self {
-        self.with_overrides_from(|name| std::env::var(name).ok())
+        self.with_overrides(crate::env_config::TakePitchEnv::from_process_env())
     }
 
     /// [`Self::with_env_overrides`] with an injectable value source (testable).
-    fn with_overrides_from(mut self, lookup: impl Fn(&str) -> Option<String>) -> Self {
-        let number = |name: &str| -> Option<f64> {
-            lookup(name)
-                .and_then(|raw| raw.trim().parse::<f64>().ok())
-                .filter(|value| value.is_finite())
-        };
+    #[cfg(test)]
+    fn with_overrides_from(self, lookup: impl Fn(&str) -> Option<String>) -> Self {
+        self.with_overrides(crate::env_config::TakePitchEnv::from_lookup(lookup))
+    }
 
-        if let Some(name) = lookup("HIFISHIFTER_TAKE_PITCH_UNVOICED") {
+    fn with_overrides(mut self, env: crate::env_config::TakePitchEnv) -> Self {
+        if let Some(name) = env.unvoiced {
             self.fill = UnvoicedFill::from_name(&name);
         }
-        if let Some(ms) = number("HIFISHIFTER_TAKE_PITCH_MAX_BRIDGE_MS") {
+        if let Some(ms) = env.max_bridge_ms {
             self.max_bridge_frames = bridge_frames_for(ms, self.frame_period_ms);
         }
-        if let Some(frames) = number("HIFISHIFTER_TAKE_PITCH_RAMP_FRAMES").filter(|v| *v >= 0.0) {
+        if let Some(frames) = env.ramp_frames.filter(|v| *v >= 0.0) {
             self.ramp_frames = frames.round() as usize;
         }
-        if let Some(peak) = number("HIFISHIFTER_TAKE_PITCH_SILENCE_PEAK") {
+        if let Some(peak) = env.silence_peak {
             self.silence_peak = peak.max(0.0) as f32;
         }
         self

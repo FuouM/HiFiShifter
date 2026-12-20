@@ -1111,12 +1111,7 @@ pub fn guess_model_dir() -> Option<PathBuf> {
 
 /// Explicit model directory (environment variable) for local verification and custom installs.
 pub fn model_dir_from_env() -> Option<PathBuf> {
-    let raw = std::env::var_os("HIFISHIFTER_GAME_MODEL_DIR")?;
-    let raw = raw.to_string_lossy().trim().trim_matches('"').to_owned();
-    if raw.is_empty() {
-        return None;
-    }
-    let dir = PathBuf::from(raw);
+    let dir = crate::env_config::game_model_dir()?;
     models_present(&dir).then_some(dir)
 }
 

@@ -312,7 +312,7 @@ impl EditorSession {
         *applied = observed.clone();
         if let Some(clip_id) = observed {
             log::debug!(
-                "[ara] host editor selection focused clip {clip_id}; adopting it as the                  plugin selection"
+                "[ara] host editor selection focused clip {clip_id}; adopting it as the plugin selection"
             );
             timeline.selected_clip_id = Some(clip_id);
         }

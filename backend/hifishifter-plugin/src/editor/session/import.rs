@@ -292,7 +292,7 @@ impl EditorSession {
             match self.source_files.prepare(
                 &snapshot.sources,
                 &dir,
-                hifishifter_capture::budget::global_budget().limit(),
+                hifishifter_plugin_core::budget::global_budget().limit(),
                 move || {
                     let _ = wake.try_send(Job::Wake);
                 },
@@ -348,7 +348,7 @@ impl EditorSession {
                 timeline,
                 &views,
                 &dir,
-                hifishifter_capture::budget::global_budget().limit(),
+                hifishifter_plugin_core::budget::global_budget().limit(),
                 hifishifter_kernel::editor::host_pcm::ReversePolicy::Materialize,
                 &paths,
             )?
@@ -357,7 +357,7 @@ impl EditorSession {
                 timeline,
                 &views,
                 &dir,
-                hifishifter_capture::budget::global_budget().limit(),
+                hifishifter_plugin_core::budget::global_budget().limit(),
                 hifishifter_kernel::editor::host_pcm::ReversePolicy::Materialize,
             )?
         };
@@ -513,7 +513,7 @@ impl EditorSession {
             timeline,
             &views,
             &dir,
-            hifishifter_capture::budget::global_budget().limit(),
+            hifishifter_plugin_core::budget::global_budget().limit(),
             hifishifter_kernel::editor::host_pcm::ReversePolicy::Materialize,
         )?;
         // Namespace first, then match curves by key (kept keys are already namespaced).
@@ -1080,7 +1080,7 @@ impl EditorSession {
             level,
             "state.pending.stuck",
             format_args!(
-                "[state] pending for {:.1}s (stage={stage}, blocked={blocked}): generation={generation} applied={applied}                  host={} inventory={} analysis={} rendering={} requested={requested} assembly_pending={assembly_pending} queued_updates={queued_updates} analysis_progress={analysis_progress}",
+                "[state] pending for {:.1}s (stage={stage}, blocked={blocked}): generation={generation} applied={applied} host={} inventory={} analysis={} rendering={} requested={requested} assembly_pending={assembly_pending} queued_updates={queued_updates} analysis_progress={analysis_progress}",
                 elapsed.as_secs_f32(),
                 u8::from(host),
                 u8::from(inventory),

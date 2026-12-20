@@ -206,16 +206,15 @@ fn resolve_output_path(state: &AppState, settings: &RecordingSettings) -> Result
     } else {
         settings.path_template.trim().to_string()
     };
-    let project_folder = crate::commands::project::resolve_project_folder_for_backup(state)
+    let project_folder = crate::commands::naming::resolve_project_folder(state)
         .display()
         .to_string();
-    let project_name = crate::commands::project::resolve_project_name_for_backup(state);
+    let project_name = crate::commands::naming::resolve_project_name(state);
     let replaced = template
         .replace("<ProjectFolder>", &project_folder)
         .replace("<ProjectName>", &project_name);
     let (formatted, _fallback_used) =
-        crate::commands::project::try_apply_time_format_with_fallback(&replaced, Local::now())
-            .map_err(|_| "recording_error_invalid_time_format".to_string())?;
+        crate::commands::naming::apply_time_format(&replaced, Local::now());
     let trimmed = formatted.trim();
     if trimmed.is_empty() {
         return Err("recording_error_empty_path".to_string());

@@ -1116,7 +1116,7 @@ impl ExtensionOwner {
             ),
             || {
                 format!(
-                    "[ara] host audio: state={} waiting={} assigned={} bound={} instances={}                      solve={:?} folder={:?}",
+                    "[ara] host audio: state={} waiting={} assigned={} bound={} instances={} solve={:?} folder={:?}",
                     reading.status.state.as_str(),
                     reading.status.waiting_items,
                     facts.assigned,
@@ -1137,7 +1137,7 @@ impl ExtensionOwner {
                 (facts.instances, facts.assigned),
                 || {
                     format!(
-                        "[ara] only {} of {} ARA instance(s) arrived; the connecting state                          exceeded {:?} and was downgraded to awaiting_binding",
+                        "[ara] only {} of {} ARA instance(s) arrived; the connecting state exceeded {:?} and was downgraded to awaiting_binding",
                         facts.instances,
                         facts.assigned,
                         crate::render::extension::CONNECTING_WATCHDOG,
@@ -1154,7 +1154,7 @@ impl ExtensionOwner {
             || {
                 let (assigned, bound) = own.unwrap_or((0, 0));
                 format!(
-                    "[ara] this instance solved {bound} of {assigned} assigned region(s)                      (document-wide: {} of {})",
+                    "[ara] this instance solved {bound} of {assigned} assigned region(s) (document-wide: {} of {})",
                     facts.bound, facts.assigned
                 )
             },

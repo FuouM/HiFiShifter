@@ -973,30 +973,27 @@ impl ExtensionOwner {
                     // and does not take part in read positions. Both domains are reported: `tape=` is the feed
                     // domain (from 0), `project=` the project domain (from the segment position; `n/a` = map
                     // not published). A single `local` was once read as two different things.
-                    log::info!(
-                        "[capture] feed begin kind=pinned raw={} tape={} frames={} project={} \
-                         mapping={} anchor={} probe={} first_raw={}",
-                        raw_start,
-                        decision.tape_frames_before,
-                        frames,
-                        format_project_position(project_position),
-                        format_project_mapping(project_position),
-                        format_anchor_source(geometry.anchor_source.load(Ordering::Acquire)),
-                        format_probe(
-                            geometry.anchor_score.load(Ordering::Acquire),
-                            geometry.anchor_second.load(Ordering::Acquire),
-                            geometry.anchor_probe_offset.load(Ordering::Acquire),
-                            geometry.anchor_source.load(Ordering::Acquire),
-                        ),
-                        session.tape.first_raw,
-                    );
+                    // Queued, not logged: formatting happens on the heartbeat (`rt_events`).
+                    self.note_rt_event(RtLogEvent::FeedBegin {
+                        raw: raw_start,
+                        tape_frames: decision.tape_frames_before,
+                        frames: frames as u64,
+                        project_position,
+                        anchor_source: geometry.anchor_source.load(Ordering::Acquire),
+                        score_bits: geometry.anchor_score.load(Ordering::Acquire),
+                        second_bits: geometry.anchor_second.load(Ordering::Acquire),
+                        probe_offset: geometry.anchor_probe_offset.load(Ordering::Acquire),
+                        first_raw: session.tape.first_raw,
+                    });
                 } else {
-                    log::info!(
-                        "[capture] feed end blocks={blocks} frames={fed} reason=transport first_raw={} last_raw={} passes={}",
-                        session.tape.first_raw,
-                        raw_start,
-                        geometry.pass.load(Ordering::Acquire),
-                    );
+                    self.note_rt_event(RtLogEvent::FeedEnd {
+                        reason: FeedEndReason::Transport,
+                        blocks,
+                        frames: fed,
+                        first_raw: session.tape.first_raw,
+                        last_raw: raw_start,
+                        passes: geometry.pass.load(Ordering::Acquire),
+                    });
                     // Feed stream ended: its anchor is voided, else the next stream would read a zero
                     // point of the previous stream before its first block.
                     geometry.anchor_source.store(0, Ordering::Release);
@@ -1209,6 +1206,17 @@ impl ExtensionOwner {
             ProcessStream::Offline,
         ] {
             let geometry = &self.streams[stream.index()];
+            // A pinned feed must end here or the next start continues it; read before clearing.
+            if geometry.feed.load(Ordering::Acquire) == FeedKind::Pinned.code() {
+                self.note_rt_event(RtLogEvent::FeedEnd {
+                    reason: FeedEndReason::Reset,
+                    blocks: geometry.feed_blocks.load(Ordering::Acquire),
+                    frames: geometry.feed_frames.load(Ordering::Acquire),
+                    first_raw: geometry.feed_first_raw.load(Ordering::Acquire),
+                    last_raw: geometry.last_raw_start.load(Ordering::Acquire),
+                    passes: geometry.pass.load(Ordering::Acquire),
+                });
+            }
             geometry.seen.store(false, Ordering::Release);
             geometry.last_start.store(0, Ordering::Release);
             geometry.last_end.store(0, Ordering::Release);
@@ -1225,17 +1233,6 @@ impl ExtensionOwner {
             geometry
                 .session_phase
                 .store(SessionPhase::Idle.code(), Ordering::Release);
-            // The feed stream ends in this reset; otherwise it becomes a cross-session "pinned" stream and the next start is taken as a continuation.
-            if geometry.feed.load(Ordering::Acquire) == FeedKind::Pinned.code() {
-                log::info!(
-                    "[capture] feed end blocks={} frames={} reason=reset first_raw={} last_raw={} passes={}",
-                    geometry.feed_blocks.load(Ordering::Acquire),
-                    geometry.feed_frames.load(Ordering::Acquire),
-                    geometry.feed_first_raw.load(Ordering::Acquire),
-                    geometry.last_raw_start.load(Ordering::Acquire),
-                    geometry.pass.load(Ordering::Acquire),
-                );
-            }
             geometry
                 .feed
                 .store(FeedKind::Transport.code(), Ordering::Release);
@@ -1470,26 +1467,22 @@ impl ExtensionOwner {
         if geometry.anchor_probe_logged.fetch_or(bit, Ordering::AcqRel) & bit != 0 {
             return;
         }
-        let policy = hifishifter_capture::transport::capture_anchor_mode();
-        let reason = match verdict.outcome {
-            ProbeOutcome::Content => "content".to_owned(),
-            ProbeOutcome::Undecided(reason) => format!("undecided reason={}", reason.as_str()),
-        };
         // This line must be written unconditionally: it is the only answer to "why not judged by
         // content"; without it `anchor=playhead` could mean either "content says here" or "the probe never ran".
-        log::info!(
-            "[capture] anchor probe: stream={} frames={} verdict={} offset={} score={:.3} \
-             second={:.3}@{} hint={} policy={}",
-            stream.as_str(),
-            verdict.frames,
-            reason,
-            verdict.offset,
-            verdict.score,
-            verdict.second,
-            verdict.second_offset,
+        // Queued; the heartbeat formats it (`rt_events`).
+        self.note_rt_event(RtLogEvent::AnchorProbe {
+            stream: stream.index() as i32,
+            frames: verdict.frames as u64,
+            undecided: match verdict.outcome {
+                ProbeOutcome::Content => None,
+                ProbeOutcome::Undecided(reason) => Some(reason),
+            },
+            offset: verdict.offset,
+            score_bits: verdict.score.to_bits(),
+            second_bits: verdict.second.to_bits(),
+            second_offset: verdict.second_offset,
             hint,
-            policy.as_str(),
-        );
+        });
     }
 
     /// Whether the host really is advancing the project position (lock-free, no allocation,
@@ -2332,21 +2325,9 @@ impl ExtensionOwner {
             // first 1-4 blocks of a render are -102 dBFS digital silence and 128-frame short blocks, which
             // the probe by design does not finalize, and the passthrough outputs the same silence, not a
             // fault and it must not look like one (it has the same shape as an old defect).
+            // The level is chosen when the heartbeat logs the note (`render_no_mapping`).
             let absence = evidence.map_or(AnchorAbsence::Mapping, |e| e.anchor_absence);
-            let level = if absence.is_expected() {
-                log::Level::Debug
-            } else {
-                log::Level::Warn
-            };
-            hifishifter_kernel::log_limiter::emit_limited_key(
-                level,
-                "capture.no-project-mapping",
-                format_args!(
-                    "[capture] no project mapping for this block (reason={}); passing the host input \
-                     through instead of reading a snapshot at an unknown position",
-                    absence.as_str(),
-                ),
-            );
+            self.note_no_project_mapping(absence);
             output = CaptureOutput::PassThrough;
         }
         if output == CaptureOutput::Recording {
@@ -2497,47 +2478,6 @@ pub(super) fn live_monitor_allowed(
     }
     let host_is_live = evidence.is_none_or(|evidence| evidence.playing || evidence.start_window);
     host_is_live && (pass_kind == CapturePassKind::Realtime || !pass_kind_enabled())
-}
-
-/// Anchor source used by this block (`none` = this block has no project position).
-fn format_anchor_source(code: u8) -> &'static str {
-    hifishifter_capture::project_map::AnchorSource::from_code(code)
-        .map(|source| source.as_str())
-        .unwrap_or("none")
-}
-
-/// The `probe=` field of `feed begin`: `best/second correlation @ measured offset`. Only has a
-/// value for `anchor=content`; the other two sources are position-rule verdicts without a score,
-/// and printing 0 would read as "the probe ran and found nothing".
-fn format_probe(score_bits: u32, second_bits: u32, offset: i64, source: u8) -> String {
-    if hifishifter_capture::project_map::AnchorSource::from_code(source)
-        != Some(hifishifter_capture::project_map::AnchorSource::Content)
-    {
-        return "n/a".to_owned();
-    }
-    format!(
-        "{:.3}/{:.3}@{}",
-        f32::from_bits(score_bits),
-        f32::from_bits(second_bits),
-        offset
-    )
-}
-
-/// Diagnostic spelling of a project position (`n/a` = map not published yet).
-fn format_project_position(position: i64) -> String {
-    if position == NO_POSITION {
-        "n/a".to_owned()
-    } else {
-        position.to_string()
-    }
-}
-
-/// Which mapping computed this project position.
-fn format_project_mapping(project_position: i64) -> &'static str {
-    if project_position == NO_POSITION {
-        return "n/a";
-    }
-    hifishifter_capture::transport::capture_map_mode().as_str()
 }
 
 /// HostClock domain -> diagnostic time-base code.

@@ -14,22 +14,6 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::Instant;
 
-// -- export format and quality preset --
-
-/// Quality preset (realtime preview vs. final export).
-///
-/// Currently a placeholder: `render_mixdown_interleaved` never reads
-/// [`MixdownOptions::quality_preset`], so changing it does not change the output. Do not
-/// assume behavior differences from it (see docs page).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum QualityPreset {
-    /// Fast mode for playback preview (default).
-    #[default]
-    Realtime,
-    /// Highest quality, for final export.
-    Export,
-}
-
 #[derive(Debug, Clone)]
 pub struct MixdownOptions {
     pub sample_rate: u32,
@@ -40,10 +24,6 @@ pub struct MixdownOptions {
     /// Export encoding (format / bit depth / bitrate / dither / channels), see
     /// `crate::encode::OutputSpec`.
     pub output: OutputSpec,
-    /// Quality preset, default [`QualityPreset::Realtime`].
-    ///
-    /// Not consumed yet, see [`QualityPreset`]; callers keep passing it correctly.
-    pub quality_preset: QualityPreset,
     /// Optional cancel flag: when true, rendering stops with `export_cancelled`.
     pub cancel_flag: Option<Arc<std::sync::atomic::AtomicBool>>,
     /// Optional progress callback with the overall progress (`0.0..=1.0`, non-decreasing).
@@ -596,14 +576,11 @@ pub fn media_duration_sec(sample_rate: u32, channels: u16, total_frames: usize) 
 /// (`RenderCacheSettings.enabled`) is checked in `render_cache`; when off, reads/writes degrade
 /// to misses.
 fn export_render_cache_reuse_enabled() -> bool {
-    match std::env::var("HIFISHIFTER_EXPORT_RENDER_CACHE") {
+    match crate::env_config::export_render_cache() {
         // The environment variable wins, for quick A/B and rollback without changing settings.
-        Ok(value) => !matches!(
-            value.trim().to_ascii_lowercase().as_str(),
-            "0" | "false" | "off" | "no"
-        ),
+        Some(enabled) => enabled,
         // Without the variable, follow the setting of the render-cache manager window (default on).
-        Err(_) => crate::render_cache::export_reuse_enabled(),
+        None => crate::render_cache::export_reuse_enabled(),
     }
 }
 

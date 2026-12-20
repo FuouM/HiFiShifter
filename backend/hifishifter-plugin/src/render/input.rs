@@ -7,8 +7,8 @@ use super::snapshot::{mix_plain_regions, PlaybackSnapshot};
 use super::source::{source_content_stamp, SourcePcm};
 use hifishifter_ara::mapping::AraPlaybackRegion;
 use hifishifter_kernel::mixdown::{
-    clip_source_read, render_mixdown_with_pcm, MixdownOptions, MixdownPcm, QualityPreset,
-    SourceIdentity, SourceRead,
+    clip_source_read, render_mixdown_with_pcm, MixdownOptions, MixdownPcm, SourceIdentity,
+    SourceRead,
 };
 use hifishifter_kernel::state::TimelineState;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -531,7 +531,7 @@ impl RenderInput {
             .checked_add(outputs)
             .and_then(|bytes| bytes.checked_add(working))
             .ok_or("render memory size overflow")?;
-        let budget = hifishifter_capture::budget::global_budget();
+        let budget = hifishifter_plugin_core::budget::global_budget();
         let mut batch = budget.reserve(required).ok_or_else(|| {
             format!(
                 "render PCM budget exceeded: required={required} used={} limit={}",
@@ -652,7 +652,6 @@ impl RenderInput {
                 stretch: hifishifter_kernel::time_stretch::resolved_external_stretch_algorithm(),
                 apply_pitch_edit: true,
                 output: hifishifter_kernel::encode::OutputSpec::wav_32f(),
-                quality_preset: QualityPreset::Export,
                 cancel_flag: Some(cancel.clone()),
                 progress: progress.clone(),
                 cache_stats: None,

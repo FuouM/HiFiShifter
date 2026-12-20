@@ -40,7 +40,7 @@ pub(crate) fn read_source_pcm(
         || frames > i64::MAX as usize
     {
         return Err(AraError::Unsupported(
-            "ARA requires nonempty mono/stereo sources within 8k..=384kHz; multichannel              sources need an explicit downmix policy",
+            "ARA requires nonempty mono/stereo sources within 8k..=384kHz; multichannel sources need an explicit downmix policy",
         ));
     }
     let source = host
@@ -50,7 +50,7 @@ pub(crate) fn read_source_pcm(
         .checked_mul(channels)
         .and_then(|n| n.checked_mul(4))
         .ok_or(AraError::InvalidState("PCM memory size overflow"))?;
-    let reservation = hifishifter_capture::budget::global_budget()
+    let reservation = hifishifter_plugin_core::budget::global_budget()
         .reserve(bytes)
         .ok_or(AraError::InvalidState("PCM memory budget exceeded"))?;
     let mut reader = host.audio_reader::<f32>(source, channels)?;
@@ -103,7 +103,7 @@ mod tests {
         let clients = unsafe { HostClients::from_raw(&host, ApiGeneration::V2Final) }.unwrap();
         let mut identity = 0_u8;
         let source = unsafe { HostAudioSourceRef::from_raw((&raw mut identity).cast()) }.unwrap();
-        let baseline = hifishifter_capture::budget::global_budget().used();
+        let baseline = hifishifter_plugin_core::budget::global_budget().used();
         let pcm = clients
             .with_audio_source_management(source, |scope| {
                 read_source_pcm(&scope, frames, 1, 44100, 3)
@@ -111,10 +111,10 @@ mod tests {
             .unwrap();
         assert_eq!(pcm.planes[0], fixture.planes[0]);
         assert_eq!(pcm.planes[0].len(), frames);
-        assert!(hifishifter_capture::budget::global_budget().used() >= baseline + frames * 4);
+        assert!(hifishifter_plugin_core::budget::global_budget().used() >= baseline + frames * 4);
         drop(pcm);
         assert_eq!(
-            hifishifter_capture::budget::global_budget().used(),
+            hifishifter_plugin_core::budget::global_budget().used(),
             baseline
         );
         assert_eq!(fixture.created.load(Ordering::Relaxed), 1);

@@ -398,6 +398,8 @@ pub(crate) struct ProcessingPass {
     pending_end_first_raw: AtomicI64,
     pending_end_first_local: AtomicI64,
     pending_end_ended_at: AtomicI64,
+    /// Pass-begin / run-cap diagnostics queued by the audio thread (drained via `rt_events`).
+    pub(super) events: RtEventRing<RtLogEvent>,
 }
 
 /// Behaviour switch of the render run (`HFS_RENDER_RUN=0` disables): on by default, and the
@@ -657,14 +659,13 @@ impl ProcessingPass {
         // The tail needs it: offline blocks also have a "last block host position".
         self.last_raw.store(raw_start, Ordering::Release);
         if new_pass {
-            log::debug!(
-                "[capture] pass begin run={} kind=offline raw={} local={} frames={} same_run={}",
-                self.run_id(),
-                raw_start,
-                position,
-                frames,
-                self.continues_render_run()
-            );
+            self.events.push(&RtLogEvent::OfflinePassBegin {
+                run: self.run_id(),
+                raw: raw_start,
+                local: position,
+                frames: frames as u64,
+                same_run: self.continues_render_run(),
+            });
         }
         self.note_run_first_block(raw_start, position);
         self.cursor_frames
@@ -897,17 +898,16 @@ impl ProcessingPass {
             pass_sequence,
         );
         // Evidence: one line per pass's first block (run id, verdict, host position, local start).
-        log::debug!(
-            "[capture] pass begin run={} pass={} gap_ms={} kind=frozen raw={} local={} frames={} silent={} same_run={}",
-            self.run_id(),
-            self.run_passes.load(Ordering::Acquire),
-            self.pass_gap_ms.load(Ordering::Acquire),
-            raw_start,
-            self.cursor_frames.load(Ordering::Acquire),
-            frames,
+        self.events.push(&RtLogEvent::FrozenPassBegin {
+            run: self.run_id(),
+            pass: self.run_passes.load(Ordering::Acquire),
+            gap_ms: self.pass_gap_ms.load(Ordering::Acquire),
+            raw: raw_start,
+            local: self.cursor_frames.load(Ordering::Acquire),
+            frames: frames as u64,
             silent,
-            self.continues_render_run()
-        );
+            same_run: self.continues_render_run(),
+        });
         self.last_block_frames
             .store(frames as i64, Ordering::Release);
         self.candidate_signal.store(!silent, Ordering::Release);
@@ -1004,11 +1004,9 @@ impl ProcessingPass {
         // continuous position) a run must not continue forever; past `RENDER_RUN_MAX_PASSES`
         // open a new run and leave a Warn.
         if continues && self.run_passes.load(Ordering::Acquire) >= RENDER_RUN_MAX_PASSES {
-            log::warn!(
-                "[capture] render run {run} reached {RENDER_RUN_MAX_PASSES} passes; \
-                 starting a new run (the continuation predicate is no longer trusted)",
-                run = self.run_id.load(Ordering::Acquire)
-            );
+            self.events.push(&RtLogEvent::RunPassCap {
+                run: self.run_id.load(Ordering::Acquire),
+            });
             continues = false;
         }
         self.run_continues.store(continues, Ordering::Release);

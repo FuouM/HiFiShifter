@@ -27,7 +27,7 @@ const HNSEP_MODEL_SR: u32 = 44_100;
 const HNSEP_N_FFT: usize = 2048;
 /// STFT hop: matches `hop_length` in `hnsep.yaml`.
 const HNSEP_HOP: usize = 512;
-/// Default HNSEP separation cache capacity (override with HIFISHIFTER_HNSEP_CACHE_CAPACITY).
+/// Default HNSEP separation cache capacity (override with `env_config::hnsep_cache_capacity`).
 const HNSEP_CACHE_CAPACITY_DEFAULT: usize = 128;
 /// The cache charges the two stems by actual bytes; this is the kernel model-cache limit, and
 /// extra use must be reported separately from the plugin budget.
@@ -38,11 +38,7 @@ static INFERENCE_RUNS: AtomicU64 = AtomicU64::new(0);
 
 /// Initial HNSEP cache capacity from the environment variable or the default.
 fn hnsep_cache_initial_capacity() -> usize {
-    std::env::var("HIFISHIFTER_HNSEP_CACHE_CAPACITY")
-        .ok()
-        .and_then(|raw| raw.trim().parse::<usize>().ok())
-        .filter(|v| *v > 0)
-        .unwrap_or(HNSEP_CACHE_CAPACITY_DEFAULT)
+    crate::env_config::hnsep_cache_capacity().unwrap_or(HNSEP_CACHE_CAPACITY_DEFAULT)
 }
 
 fn ensure_ort_init() -> Result<(), String> {
@@ -65,14 +61,6 @@ fn ensure_ort_init() -> Result<(), String> {
 
 fn debug_enabled() -> bool {
     crate::log_policy::probes_enabled()
-}
-
-fn env_path(name: &str) -> Option<PathBuf> {
-    std::env::var(name)
-        .ok()
-        .map(|s| s.trim().trim_matches('"').to_string())
-        .filter(|s| !s.is_empty())
-        .map(PathBuf::from)
 }
 
 fn default_model_dir_guess() -> Option<PathBuf> {
@@ -109,13 +97,13 @@ fn default_model_dir_guess() -> Option<PathBuf> {
 }
 
 fn resolve_model_path() -> Result<PathBuf, String> {
-    if let Some(onnx) = env_path("HIFISHIFTER_HNSEP_ONNX") {
+    if let Some(onnx) = crate::env_config::hnsep_onnx() {
         return Ok(onnx);
     }
 
     if let Some(dir) = crate::hnsep_model_dir()
         .map(|p| p.to_path_buf())
-        .or_else(|| env_path("HIFISHIFTER_HNSEP_MODEL_DIR"))
+        .or_else(crate::env_config::hnsep_model_dir)
         .or_else(default_model_dir_guess)
     {
         let onnx = dir.join("hnsep.onnx");

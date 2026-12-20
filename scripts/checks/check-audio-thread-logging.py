@@ -42,18 +42,17 @@ AUDIO_FUNCTIONS = (
     'render_block',
     'render_block_inner',
     'note_stream_geometry',
+    'note_stream_geometry_probed',
     'note_processing_block',
+    'capture_observe_block',
+    'capture_stage',
+    'observe_transport',
+    'note_anchor_probe',
+    'note_offline_block',
+    'note_preview_block',
+    'reset_transport_session',
+    'end_run',
 )
-
-# The one documented exception, with a tripwire.
-#
-# `note_stream_geometry_probed` prints "feed begin / feed end" -- the two lines that say
-# "this time axis just became a time axis". They fire on a **feed-kind transition**, which
-# is at most a couple of times per playback session (and never on a loop or a seek). Two
-# host calls' worth of logger work twice per session is not the click risk; a line per
-# block is. So they stay, and the count is pinned: a third log call in there fails.
-TRANSITION_FUNCTION = 'note_stream_geometry_probed'
-TRANSITION_BUDGET = 2
 
 # Anything that can block on the logger, or allocate for it.
 FORBIDDEN = re.compile(r'\b(log\s*::\s*\w+!|println!|eprintln!)')
@@ -80,23 +79,6 @@ def main() -> int:
     for name in AUDIO_FUNCTIONS:
         if name not in seen:
             problems.append(f'anchor missing: no function named `{name}` (renamed?)')
-    for path in rust_files():
-        src = blank_test_modules(strip_comments_and_strings(read_source(path)))
-        body = function_body(src, TRANSITION_FUNCTION)
-        if body is None:
-            continue
-        seen.add(TRANSITION_FUNCTION)
-        start, text = body
-        hits = list(FORBIDDEN.finditer(text))
-        if len(hits) > TRANSITION_BUDGET:
-            rel = os.path.relpath(path, REPO_ROOT).replace(os.sep, '/')
-            problems.append(
-                f'{rel}:{line_of(src, start + hits[TRANSITION_BUDGET].start())}: '
-                f'{TRANSITION_FUNCTION}() logs more than the {TRANSITION_BUDGET} documented '
-                f'feed-transition lines; a per-block line there is an audio-thread block'
-            )
-    if TRANSITION_FUNCTION not in seen:
-        problems.append(f'anchor missing: no function named `{TRANSITION_FUNCTION}` (renamed?)')
     if problems:
         print('the audio callback must not log:')
         for problem in problems:

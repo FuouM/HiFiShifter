@@ -645,7 +645,7 @@ impl DocumentSession {
                             log::Level::Warn,
                             "ara.media.identity.conflict",
                             format_args!(
-                                "[ara] media identity conflict for item {item}: assembly says                                  {known}, region mapping says {source}; keeping the assembly edge"
+                                "[ara] media identity conflict for item {item}: assembly says {known}, region mapping says {source}; keeping the assembly edge"
                             ),
                         );
                     }

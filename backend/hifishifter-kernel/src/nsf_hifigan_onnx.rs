@@ -214,14 +214,6 @@ struct NsfHifiganConfig {
     fmax: f32,
 }
 
-fn env_path(name: &str) -> Option<PathBuf> {
-    std::env::var(name)
-        .ok()
-        .map(|s| s.trim().trim_matches('"').to_string())
-        .filter(|s| !s.is_empty())
-        .map(PathBuf::from)
-}
-
 /// On macOS the CoreML-compatible model variant (static Pad pads) is used
 /// because the stock model's dynamic Pad input cannot be compiled by the
 /// CoreML EP ("output_features has no value for 'Sub_output_0'").  The
@@ -282,9 +274,9 @@ fn default_model_dir_guess() -> Option<PathBuf> {
 
 fn resolve_model_paths() -> Result<(PathBuf, PathBuf), String> {
     // Returns (onnx_path, config_path)
-    if let Some(onnx) = env_path("HIFISHIFTER_NSF_HIFIGAN_ONNX") {
+    if let Some(onnx) = crate::env_config::nsf_hifigan_onnx() {
         let dir = onnx.parent().map(|p| p.to_path_buf()).unwrap_or_default();
-        let cfg = env_path("HIFISHIFTER_NSF_HIFIGAN_CONFIG")
+        let cfg = crate::env_config::nsf_hifigan_config()
             .or_else(|| {
                 let p = dir.join("config.json");
                 if p.is_file() {
@@ -299,7 +291,7 @@ fn resolve_model_paths() -> Result<(PathBuf, PathBuf), String> {
 
     if let Some(dir) = crate::nsf_hifigan_model_dir()
         .map(|p| p.to_path_buf())
-        .or_else(|| env_path("HIFISHIFTER_NSF_HIFIGAN_MODEL_DIR"))
+        .or_else(crate::env_config::nsf_hifigan_model_dir)
         .or_else(default_model_dir_guess)
     {
         let preferred = dir.join(vocoder_model_filename());
@@ -1122,13 +1114,6 @@ impl NsfHifiganOnnx {
         )
     }
 
-    fn env_usize(name: &str) -> Option<usize> {
-        std::env::var(name)
-            .ok()
-            .and_then(|s| s.trim().parse::<usize>().ok())
-            .filter(|v| *v > 0)
-    }
-
     /// Recovery after an inference timeout: disables the currently hung EP and rebuilds the
     /// session. Dispatch must follow active_ep: an unconditional `disable_coreml` left the latch
     /// unset on Windows DirectML / Linux WebGPU timeouts, so the new session used the same EP and
@@ -1517,8 +1502,7 @@ pub fn model_load_error() -> Option<String> {
 }
 
 pub fn ep_choice() -> String {
-    std::env::var("HIFISHIFTER_ORT_EP")
-        .ok()
+    crate::env_config::ort_ep_raw()
         .unwrap_or_else(|| "auto".to_string())
         .trim()
         .to_ascii_lowercase()
@@ -1594,22 +1578,14 @@ pub fn diagnose_onnx_availability() -> OnnxDiagnosticInfo {
 /// ([`crate::renderer::hifigan::HiFiGanRenderer::render_mel_stretch_with_formant`]). The main
 /// path (rate = 1) uses the mel-frame-domain [`chunk_max_frames`] and is unrelated.
 pub fn env_chunk_sec() -> f64 {
-    std::env::var("HIFISHIFTER_ONNX_CHUNK_SEC")
-        .ok()
-        .and_then(|s| s.trim().parse::<f64>().ok())
-        .filter(|v| v.is_finite() && *v > 0.0)
-        .unwrap_or(10.0)
+    crate::env_config::onnx_chunk_sec().unwrap_or(10.0)
 }
 
 /// `HIFISHIFTER_ONNX_OVERLAP_SEC`: neighbor-chunk overlap (seconds, default 0.1) of the
 /// mel-stretch path only, like [`env_chunk_sec`]. The main path uses
 /// `HIFISHIFTER_ONNX_OVERLAP_FRAMES` (see [`chunk_overlap_frames`]).
 pub fn env_overlap_sec() -> f64 {
-    std::env::var("HIFISHIFTER_ONNX_OVERLAP_SEC")
-        .ok()
-        .and_then(|s| s.trim().parse::<f64>().ok())
-        .filter(|v| v.is_finite() && *v >= 0.0)
-        .unwrap_or(0.1)
+    crate::env_config::onnx_overlap_sec().unwrap_or(0.1)
 }
 
 // -- frame-level chunking constants --
@@ -1628,13 +1604,8 @@ static CHUNK_MAX_FRAMES_OVERRIDE: OnceLock<usize> = OnceLock::new();
 /// Max mel frames per chunk, overridable by `HIFISHIFTER_ONNX_CHUNK_FRAMES`; see
 /// [`CHUNK_MAX_FRAMES_DEFAULT`] for the trade-off.
 fn chunk_max_frames() -> usize {
-    *CHUNK_MAX_FRAMES_OVERRIDE.get_or_init(|| {
-        std::env::var("HIFISHIFTER_ONNX_CHUNK_FRAMES")
-            .ok()
-            .and_then(|v| v.trim().parse::<usize>().ok())
-            .filter(|v| *v > 0)
-            .unwrap_or(CHUNK_MAX_FRAMES_DEFAULT)
-    })
+    *CHUNK_MAX_FRAMES_OVERRIDE
+        .get_or_init(|| crate::env_config::onnx_chunk_frames().unwrap_or(CHUNK_MAX_FRAMES_DEFAULT))
 }
 
 /// Default mel frames of neighbor-chunk overlap (about 0.37 s @ hop=512, sr=44100). The overlap
@@ -1647,10 +1618,7 @@ static CHUNK_OVERLAP_FRAMES_OVERRIDE: OnceLock<usize> = OnceLock::new();
 /// Mel frames of neighbor-chunk overlap, overridable by `HIFISHIFTER_ONNX_OVERLAP_FRAMES`.
 fn chunk_overlap_frames() -> usize {
     *CHUNK_OVERLAP_FRAMES_OVERRIDE.get_or_init(|| {
-        std::env::var("HIFISHIFTER_ONNX_OVERLAP_FRAMES")
-            .ok()
-            .and_then(|v| v.trim().parse::<usize>().ok())
-            .unwrap_or(CHUNK_OVERLAP_FRAMES_DEFAULT)
+        crate::env_config::onnx_overlap_frames().unwrap_or(CHUNK_OVERLAP_FRAMES_DEFAULT)
     })
 }
 
@@ -2116,11 +2084,11 @@ impl NsfHifiganOnnx {
             .collect();
 
         // 6. Segmented inference (reusing the env-var controlled segment logic).
-        let seg_frames = Self::env_usize("HIFISHIFTER_NSF_HIFIGAN_SEGMENT_FRAMES").unwrap_or(0);
+        let seg_frames = crate::env_config::nsf_hifigan_segment_frames().unwrap_or(0);
         // The default overlap shares its source with the main path (`chunk_overlap_frames()`);
         // separate numbers once drifted ("main path fixed, stretch path still noisy").
-        let overlap_frames = Self::env_usize("HIFISHIFTER_NSF_HIFIGAN_OVERLAP_FRAMES")
-            .unwrap_or_else(chunk_overlap_frames);
+        let overlap_frames =
+            crate::env_config::nsf_hifigan_overlap_frames().unwrap_or_else(chunk_overlap_frames);
 
         let y_vec: Vec<f32> = if seg_frames >= 16 && t_new > seg_frames {
             let overlap_frames = overlap_frames.min(seg_frames.saturating_sub(1));

@@ -29,6 +29,7 @@ pub mod build_info;
 pub mod byte_budget_cache;
 pub mod config_location;
 pub mod engine_command;
+pub mod env_config;
 pub mod events;
 // File-type filter vocabulary of the save-as / open dialogs: shared by the plugin
 // (COM/GTK/Cocoa) and the standalone app (rfd).

@@ -10,25 +10,9 @@ pub const PRODUCT_DIR: &str = "HiFiShifter";
 /// Layout marker file under the **local data root**: the v2 migration is done.
 pub const LAYOUT_MARKER: &str = ".layout-v2.json";
 
-/// Environment variable overriding the config directory (lets tests use their own dir).
-pub const CONFIG_DIR_ENV: &str = "HIFISHIFTER_CONFIG_DIR";
-
-/// Environment variable overriding the log directory (same name and meaning in both hosts).
-pub const LOG_DIR_ENV: &str = "HIFISHIFTER_LOG_DIR";
-
 /// Top-level directory name of the historical layout (= the Tauri identifier); only for
 /// migration and read-time remapping.
 pub const LEGACY_IDENTIFIER: &str = "com.arounder.hifishifter";
-
-fn env_path(key: &str) -> Option<PathBuf> {
-    let raw = std::env::var_os(key)?;
-    let raw = raw.to_string_lossy().trim().to_owned();
-    if raw.is_empty() {
-        None
-    } else {
-        Some(PathBuf::from(raw))
-    }
-}
 
 #[cfg(windows)]
 fn roaming_base() -> Option<PathBuf> {
@@ -168,7 +152,7 @@ fn xdg_base(variable: &str, fallback: &str) -> Option<PathBuf> {
 }
 
 pub fn config_dir() -> Option<PathBuf> {
-    if let Some(dir) = env_path(CONFIG_DIR_ENV) {
+    if let Some(dir) = crate::env_config::config_dir() {
         return Some(dir);
     }
     #[cfg(windows)]
@@ -281,7 +265,7 @@ pub fn cache_dir() -> Option<PathBuf> {
 
 /// Log directory: both hosts write into the **same directory**, each with its own file name.
 pub fn log_dir() -> Option<PathBuf> {
-    if let Some(dir) = env_path(LOG_DIR_ENV) {
+    if let Some(dir) = crate::env_config::log_dir() {
         return Some(dir);
     }
     #[cfg(windows)]

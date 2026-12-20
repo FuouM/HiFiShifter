@@ -30,7 +30,6 @@ hifishifter-kernel = { workspace = true, features = ["onnx", "soundtouch"] }
 hifishifter-host-link.workspace = true
 hifishifter-clipboard.workspace = true
 blake3.workspace = true
-arc-swap.workspace = true
 # ARA2 的桥。共享层只需要两块：
 #   * `plugin` —— `PluginModel` 那套语义 trait（文档模型 / 角色位）；
 #   * 裸 `companion` —— 格式中立的 binding 层（`CompanionFactory` /

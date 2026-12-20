@@ -65,14 +65,6 @@ fn debug_enabled() -> bool {
     crate::log_policy::probes_enabled()
 }
 
-fn env_path(name: &str) -> Option<PathBuf> {
-    std::env::var(name)
-        .ok()
-        .map(|s| s.trim().trim_matches('"').to_string())
-        .filter(|s| !s.is_empty())
-        .map(PathBuf::from)
-}
-
 fn default_model_guess() -> Option<PathBuf> {
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
 
@@ -119,7 +111,7 @@ fn default_model_guess() -> Option<PathBuf> {
 }
 
 fn resolve_model_path() -> Result<PathBuf, String> {
-    if let Some(onnx) = env_path("HIFISHIFTER_FCPE_ONNX") {
+    if let Some(onnx) = crate::env_config::fcpe_onnx() {
         return Ok(onnx);
     }
 
@@ -127,7 +119,7 @@ fn resolve_model_path() -> Result<PathBuf, String> {
         return Ok(onnx);
     }
 
-    if let Some(dir) = env_path("HIFISHIFTER_FCPE_MODEL_DIR") {
+    if let Some(dir) = crate::env_config::fcpe_model_dir() {
         let p = dir.join("fcpe.onnx");
         if p.is_file() {
             return Ok(p);
@@ -135,8 +127,11 @@ fn resolve_model_path() -> Result<PathBuf, String> {
     }
 
     default_model_guess().ok_or_else(|| {
-        "FCPE ONNX model not found. Set HIFISHIFTER_FCPE_ONNX or HIFISHIFTER_FCPE_MODEL_DIR."
-            .to_string()
+        format!(
+            "FCPE ONNX model not found. Set {} or {}.",
+            crate::env_config::FCPE_ONNX_ENV,
+            crate::env_config::FCPE_MODEL_DIR_ENV
+        )
     })
 }
 
@@ -371,63 +366,27 @@ static CACHED_FCPE_FMIN: OnceLock<f32> = OnceLock::new();
 static CACHED_FCPE_FMAX: OnceLock<f32> = OnceLock::new();
 
 fn env_fcpe_sr() -> u32 {
-    *CACHED_FCPE_SR.get_or_init(|| {
-        std::env::var("HIFISHIFTER_FCPE_SAMPLE_RATE")
-            .ok()
-            .and_then(|s| s.trim().parse::<u32>().ok())
-            .filter(|&v| v > 0)
-            .unwrap_or(16_000)
-    })
+    *CACHED_FCPE_SR.get_or_init(|| crate::env_config::fcpe_sample_rate().unwrap_or(16_000))
 }
 
 fn env_fcpe_hop() -> usize {
-    *CACHED_FCPE_HOP.get_or_init(|| {
-        std::env::var("HIFISHIFTER_FCPE_HOP")
-            .ok()
-            .and_then(|s| s.trim().parse::<usize>().ok())
-            .filter(|&v| v > 0)
-            .unwrap_or(160)
-    })
+    *CACHED_FCPE_HOP.get_or_init(|| crate::env_config::fcpe_hop().unwrap_or(160))
 }
 
 fn env_fcpe_n_fft() -> usize {
-    *CACHED_FCPE_N_FFT.get_or_init(|| {
-        std::env::var("HIFISHIFTER_FCPE_N_FFT")
-            .ok()
-            .and_then(|s| s.trim().parse::<usize>().ok())
-            .filter(|&v| v > 0)
-            .unwrap_or(1024)
-    })
+    *CACHED_FCPE_N_FFT.get_or_init(|| crate::env_config::fcpe_n_fft().unwrap_or(1024))
 }
 
 fn env_fcpe_win() -> usize {
-    *CACHED_FCPE_WIN.get_or_init(|| {
-        std::env::var("HIFISHIFTER_FCPE_WIN_SIZE")
-            .ok()
-            .and_then(|s| s.trim().parse::<usize>().ok())
-            .filter(|&v| v > 0)
-            .unwrap_or(1024)
-    })
+    *CACHED_FCPE_WIN.get_or_init(|| crate::env_config::fcpe_win_size().unwrap_or(1024))
 }
 
 fn env_fcpe_fmin() -> f32 {
-    *CACHED_FCPE_FMIN.get_or_init(|| {
-        std::env::var("HIFISHIFTER_FCPE_FMIN")
-            .ok()
-            .and_then(|s| s.trim().parse::<f32>().ok())
-            .filter(|v| v.is_finite() && *v >= 0.0)
-            .unwrap_or(0.0)
-    })
+    *CACHED_FCPE_FMIN.get_or_init(|| crate::env_config::fcpe_fmin().unwrap_or(0.0))
 }
 
 fn env_fcpe_fmax(sr: u32) -> f32 {
-    *CACHED_FCPE_FMAX.get_or_init(|| {
-        std::env::var("HIFISHIFTER_FCPE_FMAX")
-            .ok()
-            .and_then(|s| s.trim().parse::<f32>().ok())
-            .filter(|v| v.is_finite() && *v > 0.0)
-            .unwrap_or((sr as f32) * 0.5)
-    })
+    *CACHED_FCPE_FMAX.get_or_init(|| crate::env_config::fcpe_fmax().unwrap_or((sr as f32) * 0.5))
 }
 
 /// STFT precomputation used by every analysis and determined only by process-level constants:

@@ -1,4 +1,5 @@
 use super::*;
+use crate::env_config::LOG_DIR_ENV;
 
 /// Lines inside a window produce no summary; crossing the window produces exactly one, normalized
 /// per minute. A tally that adds a line per log line is itself a noise source; one that never

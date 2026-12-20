@@ -269,14 +269,16 @@ struct SegmentMeta<'a> {
 /// Builds tapes from all takes and reports how many segments were dropped (NaN/Inf segments
 /// are dropped, not the whole take).
 pub fn build_tapes<'a>(takes: &[ProjectionTake<'a>]) -> (Vec<Tape<'a>>, usize) {
-    build_tapes_with(takes, |bytes| crate::budget::global_budget().reserve(bytes))
+    build_tapes_with(takes, |bytes| {
+        hifishifter_plugin_core::budget::global_budget().reserve(bytes)
+    })
 }
 
 /// `build_tapes` with an injected budget (tests use it to verify "budget exhausted => fall back
 /// to several clips").
 fn build_tapes_with<'a>(
     takes: &[ProjectionTake<'a>],
-    mut reserve: impl FnMut(usize) -> Option<crate::budget::Reservation>,
+    mut reserve: impl FnMut(usize) -> Option<hifishifter_plugin_core::budget::Reservation>,
 ) -> (Vec<Tape<'a>>, usize) {
     let mut dropped = 0_usize;
     // 1. Expand: every valid segment of every take becomes one metadata entry.
@@ -473,7 +475,7 @@ fn compose_loop_cluster(
     cluster: &[usize],
     loop_start: i64,
     loop_end: i64,
-    reserve: &mut impl FnMut(usize) -> Option<crate::budget::Reservation>,
+    reserve: &mut impl FnMut(usize) -> Option<hifishifter_plugin_core::budget::Reservation>,
 ) -> Option<(Segment, u64)> {
     let origin = cluster
         .iter()
@@ -930,7 +932,7 @@ pub fn raw_tape(takes: &[ProjectionTake<'_>]) -> Option<CaptureTape> {
         return None;
     }
     let bytes = frames.checked_mul(8)?;
-    let reservation = crate::budget::global_budget().reserve(bytes)?;
+    let reservation = hifishifter_plugin_core::budget::global_budget().reserve(bytes)?;
     let mut left = vec![0.0_f32; frames];
     let mut right = vec![0.0_f32; frames];
     // T1: true coverage in the host frame domain (frames copied from host samples only).

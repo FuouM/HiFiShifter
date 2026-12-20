@@ -12,8 +12,7 @@ use std::path::{Path, PathBuf};
 /// register the store or make a build think the whole model tree is ready.
 pub const OPTIONAL_MODEL_DIRS: &[&str] = &["GAME/"];
 
-/// Environment variable overriding the model directory (CI, troubleshooting, custom layouts).
-pub const MODELS_DIR_ENV: &str = "HIFISHIFTER_MODELS_DIR";
+use crate::env_config::MODELS_DIR_ENV;
 
 /// Model manifest file name; both bundles must carry it, or the store's usability cannot be judged.
 pub const MANIFEST_FILE: &str = "models.json";
@@ -217,21 +216,17 @@ fn resolve_models(
 ) -> Result<ModelOrigin, String> {
     // 1) Explicit override: use it directly, no shared-store creation (the user may point
     // elsewhere on purpose).
-    if let Some(raw) = std::env::var_os(MODELS_DIR_ENV) {
-        let raw = raw.to_string_lossy().trim().to_owned();
-        if !raw.is_empty() {
-            let dir = PathBuf::from(raw);
-            if survey_models(&dir, do_register) {
-                return Ok(ModelOrigin {
-                    version: read_manifest(&dir).map(|manifest| manifest.version),
-                    dir,
-                    source: ModelSource::Override,
-                    published: false,
-                    user_overlay: false,
-                });
-            }
-            log::warn!("{MODELS_DIR_ENV} 指向的目录缺少模型文件：{}", dir.display());
+    if let Some(dir) = crate::env_config::models_dir() {
+        if survey_models(&dir, do_register) {
+            return Ok(ModelOrigin {
+                version: read_manifest(&dir).map(|manifest| manifest.version),
+                dir,
+                source: ModelSource::Override,
+                published: false,
+                user_overlay: false,
+            });
         }
+        log::warn!("{MODELS_DIR_ENV} 指向的目录缺少模型文件：{}", dir.display());
     }
 
     // 2) User-supplied dir: register first, effective per file. `crate::model_paths` is

@@ -92,6 +92,8 @@ formatting allocated), while the VST3 boundary tests pin "zero allocation during
 unpredictable block is one dropout, and the line describes a normal pass change. The audio thread now
 does a few stores and the host tick assembles the same line (`ExtensionOwner::report_capture_passes`).
 
+The feed begin/end lines, the anchor probe line and the no-mapping note follow the same rule: the audio thread queues a plain record (`rt_events.rs`) and the actor heartbeat formats and logs it.
+
 ### UI playhead correction (`playhead_offset`)
 
 The feed position is not the host UI playhead. VEGAS render caching makes the FX feed lead the host's

@@ -66,7 +66,7 @@ impl RegionOwners {
         const REGION_OWNERS_SOFT_LIMIT: usize = 65_536;
         if self.regions.len() == REGION_OWNERS_SOFT_LIMIT {
             log::warn!(
-                "[ara] {REGION_OWNERS_SOFT_LIMIT} regions are registered across all documents;                  if the host is not calling destroyPlaybackRegion this table only grows"
+                "[ara] {REGION_OWNERS_SOFT_LIMIT} regions are registered across all documents; if the host is not calling destroyPlaybackRegion this table only grows"
             );
         }
         Ok(())

@@ -122,7 +122,6 @@ export const enUS = {
     recording_error_finalize_wav: "Could not finalize the recording file.",
     recording_error_create_dir: "Could not create the recording folder.",
     recording_error_empty_path: "The recording output path is empty.",
-    recording_error_invalid_time_format: "The recording path contains an invalid time format.",
     recording_error_thread_panic: "The recording thread stopped unexpectedly.",
     recording_error_writer_panic: "The recording writer stopped unexpectedly.",
     recording_error_build_monitor: "Could not open the monitor stream.",

@@ -415,7 +415,7 @@ impl HostUndo {
                 log::Level::Warn,
                 "undo.block.watchdog",
                 format_args!(
-                    "[undo] closing an undo block that outlived its gesture                      (max idle {}s / max {}s); the next edits must not merge into it",
+                    "[undo] closing an undo block that outlived its gesture (max idle {}s / max {}s); the next edits must not merge into it",
                     UNDO_BLOCK_MAX_IDLE.as_secs(),
                     UNDO_BLOCK_MAX.as_secs()
                 ),

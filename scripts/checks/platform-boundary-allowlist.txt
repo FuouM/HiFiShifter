@@ -11,14 +11,9 @@
 # decision (which module exists, which closed-source DLL is linked) or a
 # low-level per-OS implementation -- not a form decision.
 
-# -- backend/src-tauri/src/commands/project.rs
-# Windows drive-letter path comparison (case-insensitive). A pure string rule with
-# no platform facade of its own.
-backend/src-tauri/src/commands/project.rs :: if cfg!(target_os = "windows") {
-
 # -- backend/src-tauri/src/commands/synth.rs
-# Windows path normalisation before handing a file to vslib. Same rule as
-# commands/project.rs.
+# Windows path normalisation before handing a file to vslib. A pure string rule
+# with no platform facade of its own.
 backend/src-tauri/src/commands/synth.rs :: if cfg!(target_os = "windows") {
 
 # -- backend/src-tauri/src/commands/vslib_status.rs

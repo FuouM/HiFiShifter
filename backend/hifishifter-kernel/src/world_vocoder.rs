@@ -118,12 +118,7 @@ enum WorldF0Method {
 fn world_f0_method() -> WorldF0Method {
     static METHOD: OnceLock<WorldF0Method> = OnceLock::new();
     *METHOD.get_or_init(|| {
-        match std::env::var("HIFISHIFTER_WORLD_F0")
-            .ok()
-            .as_deref()
-            .map(|s| s.trim().to_ascii_lowercase())
-            .as_deref()
-        {
+        match crate::env_config::world_f0().as_deref() {
             Some("dio") => WorldF0Method::Dio,
             Some("harvest") => WorldF0Method::Harvest,
             // Default is DIO: `Harvest` returns all zeros in the statically linked WORLD (see
@@ -142,17 +137,11 @@ fn clamp11(x: f64) -> f64 {
     x.clamp(-1.0, 1.0)
 }
 
-fn env_f64(name: &str) -> Option<f64> {
-    std::env::var(name)
-        .ok()
-        .and_then(|s| s.trim().parse::<f64>().ok())
-}
-
 /// Upper bound of a "short hole" in milliseconds: `HIFISHIFTER_WORLD_F0_GAP_MS`, default 15;
 /// `<= 0` disables. Shared by the pitch line and the estimator so both agree on what a hole is.
 fn f0_gap_ms() -> f64 {
     static GAP_MS: OnceLock<f64> = OnceLock::new();
-    *GAP_MS.get_or_init(|| env_f64("HIFISHIFTER_WORLD_F0_GAP_MS").unwrap_or(15.0))
+    *GAP_MS.get_or_init(|| crate::env_config::world_f0_gap_ms().unwrap_or(15.0))
 }
 
 // -- Pitch-shift instruction: two absolute pitches --
@@ -857,10 +846,10 @@ where
     let sr = sample_rate.max(1) as i32;
     let total_frames = mono_pcm.len();
 
-    let chunk_sec = env_f64("HIFISHIFTER_WORLD_CHUNK_SEC")
+    let chunk_sec = crate::env_config::world_chunk_sec()
         .unwrap_or(WORLD_CHUNK_SEC_DEFAULT)
         .max(0.1);
-    let overlap_sec = env_f64("HIFISHIFTER_WORLD_OVERLAP_SEC")
+    let overlap_sec = crate::env_config::world_overlap_sec()
         .unwrap_or(WORLD_OVERLAP_SEC_DEFAULT)
         .max(0.0);
 

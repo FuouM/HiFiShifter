@@ -155,7 +155,6 @@ fn fade_out_tail_is_click_free_for_stretched_and_exhausted_clips() {
                 stretch: StretchAlgorithm::LinearResample,
                 apply_pitch_edit: false,
                 output: OutputSpec::wav_32f(),
-                quality_preset: QualityPreset::Export,
                 cancel_flag: None,
                 progress: None,
                 cache_stats: None,

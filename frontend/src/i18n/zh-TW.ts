@@ -1947,7 +1947,6 @@ export const zhTW = {
     recording_error_finalize_wav: "無法完成錄音檔案的寫入。",
     recording_error_create_dir: "無法建立錄音資料夾。",
     recording_error_empty_path: "錄音輸出路徑為空白。",
-    recording_error_invalid_time_format: "錄音路徑中包含無效的時間格式。",
     recording_error_thread_panic: "錄音執行緒意外停止。",
     recording_error_writer_panic: "錄音寫入執行緒意外停止。",
     recording_error_build_monitor: "無法開啟監聽串流。",

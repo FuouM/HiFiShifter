@@ -13,6 +13,10 @@ use std::sync::{Arc, Mutex, OnceLock};
 use tauri::{Emitter, State};
 
 use super::common::{new_temp_wav_path, render_timeline_to_wav};
+use super::naming::{
+    apply_time_format, resolve_documents_dir, resolve_project_folder, resolve_project_name,
+    sanitize_file_name_segment,
+};
 
 #[cfg(test)]
 mod synth_quick_export_tests;
@@ -315,7 +319,6 @@ pub(super) fn save_synthesized(
         apply_pitch_edit: true,
         // Legacy "save synthesis result" API: fixed 32-bit float WAV, same as before.
         output: encode::OutputSpec::wav_32f(),
-        quality_preset: mixdown::QualityPreset::Export,
         cancel_flag: None,
         progress: None,
         cache_stats: None,
@@ -451,7 +454,6 @@ pub(super) fn save_separated(state: State<'_, AppState>, output_dir: String) -> 
             apply_pitch_edit: true,
             // Legacy separated-export API: fixed 32-bit float WAV, same as before.
             output: encode::OutputSpec::wav_32f(),
-            quality_preset: mixdown::QualityPreset::Export,
             cancel_flag: None,
             progress: None,
             cache_stats: None,
@@ -995,7 +997,6 @@ pub(super) fn export_audio_advanced(
                 stretch: time_stretch::resolved_external_stretch_algorithm(),
                 apply_pitch_edit: true,
                 output: output_spec.clone(),
-                quality_preset: mixdown::QualityPreset::Export,
                 cancel_flag: Some(cancel_flag.clone()),
                 // Fine-grained progress: mixdown's "finished clips + in-clip fraction" becomes
                 // export_audio_progress events (project mode has one output: always 1/1).
@@ -1365,7 +1366,6 @@ pub(super) fn export_audio_advanced(
                     stretch: time_stretch::resolved_external_stretch_algorithm(),
                     apply_pitch_edit: true,
                     output: output_spec.clone(),
-                    quality_preset: mixdown::QualityPreset::Export,
                     cancel_flag: Some(cancel_flag.clone()),
                     // Overall progress = (finished targets + in-target fraction) / total targets,
                     // same as "rendering"; the loop-tail emit closes each file boundary with the
@@ -1605,15 +1605,7 @@ pub(super) fn quick_export_selected_clips(
         .replace("<ProjectFolder>", &project_folder)
         .trim()
         .to_string();
-    rendered_file_name = match try_apply_time_format(&rendered_file_name, export_start_time) {
-        Ok(value) => value,
-        Err(error) => {
-            return serde_json::json!({
-                "ok": false,
-                "error": error,
-            });
-        }
-    };
+    rendered_file_name = apply_time_format(&rendered_file_name, export_start_time).0;
     rendered_file_name = sanitize_file_name_segment(&rendered_file_name);
     if rendered_file_name.is_empty() {
         rendered_file_name = format!("{project_name}_quick_export");
@@ -1642,7 +1634,6 @@ pub(super) fn quick_export_selected_clips(
             stretch: time_stretch::resolved_external_stretch_algorithm(),
             apply_pitch_edit: true,
             output: output_spec.clone(),
-            quality_preset: mixdown::QualityPreset::Export,
             cancel_flag: None,
             progress: None,
             cache_stats: None,
@@ -1888,41 +1879,9 @@ fn resolve_separated_targets(
     Ok(normalized_targets)
 }
 
-fn sanitize_file_name_segment(raw: &str) -> String {
-    raw.chars()
-        .map(|ch| match ch {
-            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
-            _ => ch,
-        })
-        .collect::<String>()
-        .trim()
-        .to_string()
-}
-
 fn emit_export_audio_progress(state: &AppState, payload: ExportAudioProgressEvent) {
     if let Some(handle) = state.app_handle.get() {
         let _ = handle.emit("export_audio_progress", payload);
-    }
-}
-
-fn resolve_project_name(state: &AppState) -> String {
-    let project = state.project.lock_or_recover();
-
-    if let Some(path) = project.path.as_deref() {
-        let stem = Path::new(path)
-            .file_stem()
-            .and_then(|value| value.to_str())
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .unwrap_or("Untitled");
-        return sanitize_file_name_segment(stem);
-    }
-
-    let name = project.name.trim();
-    if name.is_empty() {
-        "Untitled".to_string()
-    } else {
-        sanitize_file_name_segment(name)
     }
 }
 
@@ -1975,84 +1934,6 @@ fn normalize_export_bit_depth(bit_depth: u32) -> u32 {
     }
 }
 
-/// Escapes every `%` that is not part of a complete two-character specifier to `%%`, so the
-/// later `format` never panics: valid date specifiers (e.g. `%Y%m%d`) stay, a dangling `%` is
-/// a literal.
-fn sanitize_time_format(template: &str) -> String {
-    // Allowed date specifiers: the common two-character set compatible with
-    // `chrono::format::strftime`.
-    const SPECIFIERS: &[char] = &[
-        'a', 'A', 'b', 'B', 'c', 'C', 'd', 'D', 'e', 'f', 'F', 'g', 'G', 'h', 'H', 'I', 'j', 'k',
-        'l', 'm', 'M', 'n', 'p', 'P', 'r', 'R', 's', 'S', 't', 'T', 'u', 'U', 'V', 'w', 'W', 'x',
-        'X', 'y', 'Y', 'z', 'Z', '%',
-    ];
-    let mut out = String::with_capacity(template.len());
-    let chars: Vec<char> = template.chars().collect();
-    let mut i = 0;
-    while i < chars.len() {
-        let c = chars[i];
-        if c == '%' {
-            // A trailing lone `%`, or `%` before an unknown specifier: escape it (no panic).
-            let next = chars.get(i + 1).copied();
-            if next == Some('%') {
-                out.push('%');
-                out.push('%');
-                i += 2;
-                continue;
-            }
-            if next.map(|n| SPECIFIERS.contains(&n)).unwrap_or(false) {
-                out.push('%');
-                out.push(next.unwrap());
-                i += 2;
-                continue;
-            }
-            // Dangling specifier: escape it as a literal `%`.
-            out.push_str("%%");
-            i += 1;
-            continue;
-        }
-        out.push(c);
-        i += 1;
-    }
-    out
-}
-
-fn try_apply_time_format(template: &str, time: chrono::DateTime<Local>) -> Result<String, String> {
-    let safe = sanitize_time_format(template);
-    // After sanitizing it no longer panics; format directly.
-    let value = time.format(&safe).to_string();
-    Ok(value)
-}
-
-fn resolve_project_folder(state: &AppState) -> PathBuf {
-    let project = state.project.lock_or_recover();
-    if let Some(path) = project.path.as_deref() {
-        let p = PathBuf::from(path);
-        if let Some(parent) = p.parent() {
-            return parent.to_path_buf();
-        }
-    }
-    resolve_documents_dir(state).unwrap_or_else(|| PathBuf::from("."))
-}
-
-fn resolve_documents_dir(state: &AppState) -> Option<PathBuf> {
-    // Mobile needs a directory the user can find (Android/media), not the system-hidden
-    // Android/data/<pkg>/files/Documents; see `platform::paths::documents_dir`.
-    if let Some(handle) = state.app_handle.get() {
-        if let Some(dir) = crate::platform::paths::documents_dir(handle) {
-            return Some(dir);
-        }
-    }
-
-    if cfg!(target_os = "windows") {
-        if let Some(profile) = std::env::var_os("USERPROFILE") {
-            return Some(PathBuf::from(profile).join("Documents"));
-        }
-    }
-
-    std::env::var_os("HOME").map(PathBuf::from)
-}
-
 fn resolve_project_output_path(
     state: &AppState,
     request: &ExportAudioRequest,
@@ -2090,7 +1971,7 @@ fn resolve_project_output_path(
             .replace("<ProjectFolder>", &project_folder)
             .trim()
             .to_string();
-        let mut file_name = try_apply_time_format(&file_name_template, Local::now())?;
+        let mut file_name = apply_time_format(&file_name_template, Local::now()).0;
 
         file_name = sanitize_file_name_segment(&file_name);
         if file_name.is_empty() {
@@ -2140,7 +2021,7 @@ fn resolve_output_dir_template(
         .replace("<ProjectFolder>", project_folder)
         .trim()
         .to_string();
-    try_apply_time_format(&replaced, export_start_time)
+    Ok(apply_time_format(&replaced, export_start_time).0)
 }
 
 fn normalize_export_relative_path(path: &str) -> PathBuf {
@@ -2224,7 +2105,7 @@ fn build_unique_export_file_name(
     rendered = rendered.replace("<TrackType>", track_type);
     rendered = rendered.replace("<TrackId>", track_id);
     rendered = rendered.replace("<ProjectName>", project_name);
-    rendered = try_apply_time_format(&rendered, export_time)?;
+    rendered = apply_time_format(&rendered, export_time).0;
 
     let mut relative = normalize_export_relative_path(&rendered);
     if relative.as_os_str().is_empty() {

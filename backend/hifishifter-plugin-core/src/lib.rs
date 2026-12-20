@@ -13,6 +13,8 @@
 )]
 
 #[allow(missing_docs)]
+pub mod budget;
+#[allow(missing_docs)]
 pub mod component_state;
 pub mod local_data;
 pub mod lock_watch;

@@ -19,7 +19,7 @@ pub struct CapturePcm {
     /// Empty = all.
     pub covered: Vec<Range<usize>>,
     /// Memory budget reservation: released with the data, never accounted separately.
-    pub _reservation: Option<crate::budget::Reservation>,
+    pub _reservation: Option<hifishifter_plugin_core::budget::Reservation>,
 }
 
 /// Raw tape: captured samples laid out by project frame for the render publisher. It is not
@@ -37,7 +37,7 @@ pub struct CaptureTape {
     /// Project frame ranges that really belong to us (ascending, non-overlapping). Empty = all.
     pub covered: Vec<Range<i64>>,
     /// Memory budget reservation.
-    pub reservation: Option<crate::budget::Reservation>,
+    pub reservation: Option<hifishifter_plugin_core::budget::Reservation>,
 }
 
 impl CaptureTape {

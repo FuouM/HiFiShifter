@@ -780,7 +780,6 @@ fn persisted_b_edits_follow_host_identity_after_deleting_a_and_reordering_creati
             stretch: hifishifter_kernel::time_stretch::StretchAlgorithm::LinearResample,
             apply_pitch_edit: false,
             output: hifishifter_kernel::encode::OutputSpec::wav_32f(),
-            quality_preset: hifishifter_kernel::mixdown::QualityPreset::Export,
             cancel_flag: None,
             progress: None,
             cache_stats: None,

@@ -173,7 +173,7 @@ impl ExtensionOwner {
         let trimmed = hifishifter_capture::timeline::clamp_timeline_to_project(&mut timeline);
         if trimmed > 0 {
             log::warn!(
-                "[capture] trimmed {trimmed} clip(s) that started before project time 0;                  every remaining clip keeps its own start"
+                "[capture] trimmed {trimmed} clip(s) that started before project time 0; every remaining clip keeps its own start"
             );
         }
         let input = super::input::RenderInput {
@@ -602,6 +602,15 @@ impl ExtensionOwner {
         let _ = Self::click_audit_enabled();
         // The buffer-audit switch is read once on the audio thread too.
         let _ = crate::audio_stats::buffer_audit_enabled();
+        // Env-backed `OnceLock` switches the block path reads: the first read allocates (env
+        // string), so it must happen here and never on the audio thread.
+        let _ = hifishifter_capture::transport::capture_map_mode();
+        let _ = hifishifter_capture::transport::capture_anchor_mode();
+        let _ = hifishifter_capture::transport::pinned_feed_enabled();
+        let _ = hifishifter_capture::anchor_probe::probe_enabled();
+        let _ = hifishifter_capture::anchor_probe::probe_min_score();
+        let _ = pass_kind_enabled();
+        let _ = render_run_enabled();
     }
 
     /// Whether the per-block click ledger is on (the "high" tier, off by default).

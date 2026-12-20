@@ -289,7 +289,7 @@ fn a_legacy_app_path_is_remapped_when_the_project_opens() {
     let media = root.join("imported_media").join("take.wav");
     std::fs::write(&media, b"RIFF").unwrap();
 
-    std::env::set_var(crate::app_paths::CONFIG_DIR_ENV, &root);
+    std::env::set_var(crate::env_config::CONFIG_DIR_ENV, &root);
     let legacy = crate::app_paths::legacy_roots()
         .into_iter()
         .find(|legacy| legacy.to == root)
@@ -307,7 +307,7 @@ fn a_legacy_app_path_is_remapped_when_the_project_opens() {
     );
 
     let (resolved, missing) = resolve_source_paths_on_open(tl, &root.join("song.hshp"));
-    std::env::remove_var(crate::app_paths::CONFIG_DIR_ENV);
+    std::env::remove_var(crate::env_config::CONFIG_DIR_ENV);
 
     assert!(missing.is_empty(), "素材应当已经找到：{missing:?}");
     assert_eq!(
@@ -326,7 +326,7 @@ fn a_legacy_path_without_a_new_file_is_left_alone() {
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
 
-    std::env::set_var(crate::app_paths::CONFIG_DIR_ENV, &root);
+    std::env::set_var(crate::env_config::CONFIG_DIR_ENV, &root);
     let legacy = crate::app_paths::legacy_roots()
         .into_iter()
         .find(|legacy| legacy.to == root)
@@ -344,7 +344,7 @@ fn a_legacy_path_without_a_new_file_is_left_alone() {
     );
 
     let (resolved, missing) = resolve_source_paths_on_open(tl, &root.join("song.hshp"));
-    std::env::remove_var(crate::app_paths::CONFIG_DIR_ENV);
+    std::env::remove_var(crate::env_config::CONFIG_DIR_ENV);
 
     assert_eq!(
         resolved.clips[0].source_path.as_deref(),

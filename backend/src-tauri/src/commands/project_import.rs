@@ -17,12 +17,7 @@ use std::path::PathBuf;
 use tauri::{State, Window};
 
 use super::core::get_timeline_state_from_ref;
-
-fn update_window_title(window: &Window, name: &str, dirty: bool) {
-    let suffix = if dirty { "*" } else { "" };
-    let title = format!("HiFiShifter - {}{}", name, suffix);
-    let _ = window.set_title(&title);
-}
+use super::naming::update_window_title;
 
 pub(super) fn import_project_dialog(app: &tauri::AppHandle) -> serde_json::Value {
     let picked = crate::platform::dialog::FileDialog::new()

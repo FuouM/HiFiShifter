@@ -1537,7 +1537,7 @@ impl DocumentSession {
                 log::Level::Warn,
                 "ara.item-map",
                 format_args!(
-                    "[ara] item map: items={items} regions={} unbound={} multi={multi}                      items_stamp={} regions_stamp={} deferred={deferred} unmatched_max_streak={max_streak}",
+                    "[ara] item map: items={items} regions={} unbound={} multi={multi} items_stamp={} regions_stamp={} deferred={deferred} unmatched_max_streak={max_streak}",
                     rows.len(),
                     assembly.unbound.len(),
                     inputs.0,
@@ -1576,7 +1576,7 @@ impl DocumentSession {
                 log::Level::Warn,
                 "ara.loop-period-unknown",
                 format_args!(
-                    "[ara] {} loop clip(s) have no resolvable wrap period ({}); they will not                      loop — the host reported neither a source section nor a source length",
+                    "[ara] {} loop clip(s) have no resolvable wrap period ({}); they will not loop — the host reported neither a source section nor a source length",
                     assembly.unknown_loop_period.len(),
                     assembly.unknown_loop_period.join(",")
                 ),
@@ -2643,10 +2643,10 @@ impl DocumentSession {
             .lock_or_recover_checked_ranked(sync::LockRank::Edits);
         if poisoned {
             log::error!(
-                "[ara] workspace edit refused: the edit authority was left half-written by an                  earlier panic; this edit is dropped instead of being derived from it"
+                "[ara] workspace edit refused: the edit authority was left half-written by an earlier panic; this edit is dropped instead of being derived from it"
             );
             return Err(
-                "Conflict: edit authority is in an unknown state after a panic; the edit was                  not applied"
+                "Conflict: edit authority is in an unknown state after a panic; the edit was not applied"
                     .into(),
             );
         }
@@ -2750,7 +2750,7 @@ impl DocumentSession {
         if hi <= lo {
             return None;
         }
-        let budget = hifishifter_capture::budget::global_budget();
+        let budget = hifishifter_plugin_core::budget::global_budget();
         let available = budget.limit().saturating_sub(budget.used());
         if input.estimate_bytes(hi - lo) <= available {
             // The whole span fits: unchanged behaviour.
@@ -2769,7 +2769,7 @@ impl DocumentSession {
             log::Level::Warn,
             "ara.render.window",
             format_args!(
-                "[render] span={:.1}s does not fit in the PCM budget (available={available});                  rendering a {window_sec:.0}s window from {start:.1}s instead",
+                "[render] span={:.1}s does not fit in the PCM budget (available={available}); rendering a {window_sec:.0}s window from {start:.1}s instead",
                 hi - lo
             ),
         );
@@ -4716,7 +4716,7 @@ impl DocumentSession {
                 log::Level::Warn,
                 "ara.update.refused",
                 format_args!(
-                    "[ara] {refused} modification update notification(s) were refused by the                      queue; the host will not be told those objects changed"
+                    "[ara] {refused} modification update notification(s) were refused by the queue; the host will not be told those objects changed"
                 ),
             );
         }
@@ -6120,7 +6120,7 @@ clips_src={clips_src} dupes={dupes} interleaved={interleaved_count}/{interleaved
                 log::Level::Warn,
                 "ara.render.epoch-storm",
                 format_args!(
-                    "[render] the render input was invalidated {THRESHOLD} times within one second;                      something re-invalidates it every tick, so the published snapshot can never be                      reused — this is what a render that never stops looks like from the inside"
+                    "[render] the render input was invalidated {THRESHOLD} times within one second; something re-invalidates it every tick, so the published snapshot can never be reused — this is what a render that never stops looks like from the inside"
                 ),
             );
         }

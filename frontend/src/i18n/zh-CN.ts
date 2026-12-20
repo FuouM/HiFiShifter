@@ -1944,7 +1944,6 @@ export const zhCN = {
     recording_error_finalize_wav: "无法完成录音文件的写入。",
     recording_error_create_dir: "无法创建录音文件夹。",
     recording_error_empty_path: "录音输出路径为空。",
-    recording_error_invalid_time_format: "录音路径中包含无效的时间格式。",
     recording_error_thread_panic: "录音线程意外停止。",
     recording_error_writer_panic: "录音写入线程意外停止。",
     recording_error_build_monitor: "无法打开监听流。",

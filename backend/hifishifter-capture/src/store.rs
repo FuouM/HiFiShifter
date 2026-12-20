@@ -1925,7 +1925,7 @@ impl CaptureBlockOutcome {
 /// the reservation fails (an exhausted budget must stop recording, not OOM).
 fn allocate_spare(capacity: usize, channels: u8) -> Option<Segment> {
     let bytes = capacity.checked_mul(channels as usize)?.checked_mul(4)?;
-    let reservation = crate::budget::global_budget().reserve(bytes)?;
+    let reservation = hifishifter_plugin_core::budget::global_budget().reserve(bytes)?;
     Some(Segment {
         origin: 0,
         sample_rate: 0,

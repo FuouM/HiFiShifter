@@ -23,8 +23,8 @@ static MAINTENANCE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 /// Separate namespace; tests can point it at a worktree without changing the app's disk
 /// settings / cache generation.
 fn root() -> PathBuf {
-    if let Some(path) = std::env::var_os("HIFISHIFTER_PLUGIN_CACHE_DIR").filter(|p| !p.is_empty()) {
-        return PathBuf::from(path);
+    if let Some(path) = crate::env_config::plugin_cache_dir() {
+        return path;
     }
     let base = if cfg!(windows) {
         std::env::var_os("LOCALAPPDATA").map(PathBuf::from)

@@ -110,7 +110,7 @@ pub(crate) fn execute(
         )
         // No window => refuse to split (same rule as `host_edit`: the two domains must not mix).
         .ok_or(
-            "the host take window is not resolvable (direction or mirror axis missing);              refresh the plugin window before splitting a reversed take",
+            "the host take window is not resolvable (direction or mirror axis missing); refresh the plugin window before splitting a reversed take",
         )?;
         if [
             (g.start_sec, before.start_sec),

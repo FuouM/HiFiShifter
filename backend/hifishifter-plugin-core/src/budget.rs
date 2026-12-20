@@ -1,6 +1,6 @@
 //! Process-wide PCM budget shared by the source PCM and all retired renderer snapshots.
 //!
-//! Design notes: docs/backend/hifishifter-capture/budget.md
+//! Design notes: docs/backend/hifishifter-plugin-core/budget.md
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
@@ -28,6 +28,26 @@ fn physical_memory_bytes() -> Option<usize> {
             usize::try_from(status.ullTotalPhys).ok()
         }
     }
+    #[cfg(target_os = "macos")]
+    {
+        let mut bytes: u64 = 0;
+        let mut len = std::mem::size_of::<u64>();
+        // SAFETY: `hw.memsize` is a 64-bit integer; `bytes`/`len` describe a writable u64 and
+        // no new value is set (null pointer, length 0).
+        let rc = unsafe {
+            libc::sysctlbyname(
+                c"hw.memsize".as_ptr(),
+                (&raw mut bytes).cast(),
+                &raw mut len,
+                std::ptr::null_mut(),
+                0,
+            )
+        };
+        if rc != 0 || bytes == 0 {
+            return None;
+        }
+        usize::try_from(bytes).ok()
+    }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
         // SAFETY: `sysconf` only reads system constants and has no side effects.
@@ -42,7 +62,7 @@ fn physical_memory_bytes() -> Option<usize> {
                 .checked_mul(usize::try_from(page_size).ok()?)
         }
     }
-    #[cfg(not(any(windows, all(unix, not(target_os = "macos")))))]
+    #[cfg(not(any(windows, unix)))]
     {
         None
     }
@@ -50,17 +70,22 @@ fn physical_memory_bytes() -> Option<usize> {
 
 /// PCM budget limit for this process.
 fn adaptive_limit() -> usize {
-    if let Some(mb) = std::env::var("HIFISHIFTER_VST_PCM_BUDGET_MB")
+    let override_mb = std::env::var("HIFISHIFTER_VST_PCM_BUDGET_MB")
         .ok()
-        .and_then(|value| value.trim().parse::<u64>().ok())
-        .filter(|value| *value > 0)
-    {
+        .and_then(|value| value.trim().parse::<u64>().ok());
+    limit_for(override_mb, physical_memory_bytes())
+}
+
+/// A positive `override_mb` wins (overflow saturates to the ceiling); otherwise a quarter of
+/// physical memory, clamped to the floor/ceiling, or the floor when memory is unknown.
+fn limit_for(override_mb: Option<u64>, physical: Option<usize>) -> usize {
+    if let Some(mb) = override_mb.filter(|value| *value > 0) {
         return usize::try_from(mb)
             .ok()
             .and_then(|mb| mb.checked_mul(1024 * 1024))
             .unwrap_or(MAX_LIMIT_BYTES);
     }
-    let Some(physical) = physical_memory_bytes() else {
+    let Some(physical) = physical else {
         return MIN_LIMIT_BYTES;
     };
     (physical / 4).clamp(MIN_LIMIT_BYTES, MAX_LIMIT_BYTES)
@@ -133,6 +158,28 @@ pub fn global_budget() -> &'static Arc<MemoryBudget> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const GIB: usize = 1024 * 1024 * 1024;
+
+    /// A quarter of RAM within [512 MiB, 4 GiB]; unknown RAM uses the floor; a positive
+    /// override wins even above the ceiling, zero is ignored.
+    #[test]
+    fn the_limit_follows_physical_memory_and_the_override() {
+        assert_eq!(limit_for(None, Some(16 * GIB)), 4 * GIB);
+        assert_eq!(limit_for(None, Some(8 * GIB)), 2 * GIB);
+        assert_eq!(limit_for(None, Some(GIB)), MIN_LIMIT_BYTES);
+        assert_eq!(limit_for(None, Some(64 * GIB)), MAX_LIMIT_BYTES);
+        assert_eq!(limit_for(None, None), MIN_LIMIT_BYTES);
+        assert_eq!(limit_for(Some(8192), Some(GIB)), 8 * GIB);
+        assert_eq!(limit_for(Some(0), Some(8 * GIB)), 2 * GIB);
+    }
+
+    /// Every supported desktop OS reports physical memory (macOS used to fall back to the floor).
+    #[cfg(any(windows, unix))]
+    #[test]
+    fn this_platform_reports_physical_memory() {
+        assert!(physical_memory_bytes().is_some_and(|bytes| bytes >= 256 * 1024 * 1024));
+    }
     /// Both holder kinds share the limit; releasing returns only its own share.
     #[test]
     fn shared_source_and_snapshot_reservations_cannot_exceed_the_budget() {

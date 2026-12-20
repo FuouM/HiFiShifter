@@ -27,5 +27,12 @@ workspace = true
 [dependencies]
 log = { workspace = true, features = ["std"] }
 
+# Physical-memory probe of the PCM budget (`budget.rs`).
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = ["Win32_System_SystemInformation"] }
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
 [dev-dependencies]
 serde_json.workspace = true

@@ -150,7 +150,6 @@ fn opts(pitch: bool) -> MixdownOptions {
         stretch: StretchAlgorithm::LinearResample,
         apply_pitch_edit: pitch,
         output: OutputSpec::default(),
-        quality_preset: QualityPreset::Export,
         cancel_flag: None,
         progress: None,
         cache_stats: None,

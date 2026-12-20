@@ -6,16 +6,14 @@ Offline timeline mixdown. The file entry (`render_mixdown_interleaved`) stays in
 the host; the host entry (`render_mixdown_with_pcm`) consumes only explicitly authorized PCM
 and never opens a source identity as a file path.
 
-## `QualityPreset`
+## No quality tiers
 
-Currently a placeholder: every call site passes the preset correctly, but
-`render_mixdown_interleaved` never reads `MixdownOptions::quality_preset`, so changing it does
-not change the output. Making it effective first requires defining what the two tiers differ
-in (for example stretch algorithm/quality, analysis window). That directly affects the output,
-and the stretch algorithm also decides time alignment: preview and export using different
-algorithms would misalign, so the algorithm cannot simply be switched per tier. Any such change
-needs an A/B listening check on real material. Until the semantics are completed the field is
-"written but ignored"; do not base optimizations on it.
+`MixdownOptions` has no preview/export quality switch. An earlier `quality_preset` field was
+never read and was removed. Adding tiers first requires defining what they differ in (for
+example stretch algorithm/quality, analysis window). That directly affects the output, and the
+stretch algorithm also decides time alignment: preview and export using different algorithms
+would misalign, so the algorithm cannot simply be switched per tier. Any such change needs an
+A/B listening check on real material.
 
 ## `MixdownOptions::progress`
 

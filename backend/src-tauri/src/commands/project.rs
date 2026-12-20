@@ -170,12 +170,9 @@ fn normalize_grid_size(raw: &str) -> String {
 
 use super::common::ok_bool;
 use super::core::{get_timeline_state, get_timeline_state_from_ref};
-
-fn update_window_title(window: &Window, name: &str, dirty: bool) {
-    let suffix = if dirty { "*" } else { "" };
-    let title = format!("HiFiShifter - {}{}", name, suffix);
-    let _ = window.set_title(&title);
-}
+use super::naming::{
+    apply_time_format, resolve_project_folder, resolve_project_name, update_window_title,
+};
 
 fn latest_clip_end_sec(timeline: &crate::state::TimelineState) -> f64 {
     timeline
@@ -286,84 +283,6 @@ fn restore_rotated_project_backup(backup_path: Option<&PathBuf>, project_path: &
     }
 }
 
-pub(crate) fn sanitize_file_name_segment(raw: &str) -> String {
-    raw.chars()
-        .map(|ch| match ch {
-            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
-            _ => ch,
-        })
-        .collect::<String>()
-        .trim()
-        .to_string()
-}
-
-fn resolve_documents_dir(state: &AppState) -> Option<PathBuf> {
-    // Same as `commands/synth.rs`: mobile uses the user-visible `platform::paths::documents_dir`.
-    if let Some(handle) = state.app_handle.get() {
-        if let Some(dir) = crate::platform::paths::documents_dir(handle) {
-            return Some(dir);
-        }
-    }
-
-    if cfg!(target_os = "windows") {
-        if let Some(profile) = std::env::var_os("USERPROFILE") {
-            return Some(PathBuf::from(profile).join("Documents"));
-        }
-    }
-
-    std::env::var_os("HOME").map(PathBuf::from)
-}
-
-pub(crate) fn resolve_project_folder_for_backup(state: &AppState) -> PathBuf {
-    let project = state.project.lock_or_recover();
-    if let Some(path) = project.path.as_deref() {
-        let p = PathBuf::from(path);
-        if let Some(parent) = p.parent() {
-            return parent.to_path_buf();
-        }
-    }
-    resolve_documents_dir(state).unwrap_or_else(|| PathBuf::from("."))
-}
-
-pub(crate) fn resolve_project_name_for_backup(state: &AppState) -> String {
-    let project = state.project.lock_or_recover();
-
-    if let Some(path) = project.path.as_deref() {
-        let stem = Path::new(path)
-            .file_stem()
-            .and_then(|value| value.to_str())
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .unwrap_or("Untitled");
-        return sanitize_file_name_segment(stem);
-    }
-
-    let name = project.name.trim();
-    if name.is_empty() {
-        "Untitled".to_string()
-    } else {
-        sanitize_file_name_segment(name)
-    }
-}
-
-pub(crate) fn try_apply_time_format_with_fallback(
-    template: &str,
-    time: chrono::DateTime<Local>,
-) -> Result<(String, bool), String> {
-    let direct = std::panic::catch_unwind(|| time.format(template).to_string());
-    if let Ok(value) = direct {
-        return Ok((value, false));
-    }
-
-    let escaped = template.replace('%', "%%");
-    let escaped_try = std::panic::catch_unwind(|| time.format(&escaped).to_string());
-    if let Ok(value) = escaped_try {
-        return Ok((value, true));
-    }
-
-    Err("auto_backup_invalid_time_format".to_string())
-}
-
 fn resolve_timed_backup_output_path(
     state: &AppState,
     template: &str,
@@ -375,16 +294,14 @@ fn resolve_timed_backup_output_path(
         template.trim().to_string()
     };
 
-    let project_folder = resolve_project_folder_for_backup(state)
-        .display()
-        .to_string();
-    let project_name = resolve_project_name_for_backup(state);
+    let project_folder = resolve_project_folder(state).display().to_string();
+    let project_name = resolve_project_name(state);
 
     let replaced = normalized_template
         .replace("<ProjectFolder>", &project_folder)
         .replace("<ProjectName>", &project_name);
 
-    let (formatted, fallback_used) = try_apply_time_format_with_fallback(&replaced, now)?;
+    let (formatted, fallback_used) = apply_time_format(&replaced, now);
     let trimmed = formatted.trim();
     if trimmed.is_empty() {
         return Err("timed_backup_path_resolves_to_empty".to_string());
@@ -392,7 +309,7 @@ fn resolve_timed_backup_output_path(
 
     let mut output_path = PathBuf::from(trimmed);
     if output_path.is_relative() {
-        output_path = resolve_project_folder_for_backup(state).join(output_path);
+        output_path = resolve_project_folder(state).join(output_path);
     }
 
     Ok((output_path, fallback_used))

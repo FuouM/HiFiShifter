@@ -469,6 +469,9 @@ impl EditorSession {
                     owner.log_click_report();
                     owner.log_capture_context();
                     owner.log_capture_report();
+                    // Pass-boundary diagnostics (`feed begin/end`, `pass begin`, anchor probe,
+                    // no-mapping note) are queued by the audio thread; log them here.
+                    owner.flush_realtime_logs();
                     // `run end` is stored by the audio thread in a pending slot (no format! on
                     // the RT thread); this non-realtime reader prints the line.
                     if let Some(line) = owner.take_pending_run_end_log() {

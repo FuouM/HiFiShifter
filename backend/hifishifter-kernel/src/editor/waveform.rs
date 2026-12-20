@@ -100,7 +100,6 @@ pub fn get_root_mix_waveform_peaks_segment(
             // on this path (render_mixdown_interleaved does not encode); a 32f placeholder is
             // enough.
             output: crate::encode::OutputSpec::wav_32f(),
-            quality_preset: crate::mixdown::QualityPreset::Realtime,
             cancel_flag: None,
             progress: None,
             cache_stats: None,
@@ -243,7 +242,6 @@ pub fn get_track_mix_waveform_peaks_segment(
             // on this path (render_mixdown_interleaved does not encode); a 32f placeholder is
             // enough.
             output: crate::encode::OutputSpec::wav_32f(),
-            quality_preset: crate::mixdown::QualityPreset::Realtime,
             cancel_flag: None,
             progress: None,
             cache_stats: None,

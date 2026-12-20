@@ -189,7 +189,7 @@ pub struct Segment {
     pub coverage_overrun: bool,
     /// Global budget reservation held by this segment's PCM. It travels with the segment so
     /// dropping a segment returns the budget at once.
-    pub _reservation: Option<crate::budget::Reservation>,
+    pub _reservation: Option<hifishifter_plugin_core::budget::Reservation>,
 }
 
 /// Max coverage ranges per segment (a segment is 8 s and holes come only from dropped blocks

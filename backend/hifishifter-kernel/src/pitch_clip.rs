@@ -128,16 +128,13 @@ static CLIP_PITCH_CACHE_BUDGET_BYTES: OnceLock<u64> = OnceLock::new();
 const DEFAULT_CLIP_PITCH_CACHE_MAX_ENTRIES: usize = 4096;
 /// Default byte budget: 1/16 of the PCM budget (1 GB -> 64 MB).
 const CLIP_PITCH_CACHE_BUDGET_DIVISOR: u64 = 16;
-/// Stand-in capacity for `HIFISHIFTER_CLIP_PITCH_CACHE_MAX_ENTRIES=0` ("unlimited"); the byte
-/// budget is the real bound.
+/// Stand-in capacity for `env_config::clip_pitch_cache_max_entries() == Some(0)` ("unlimited");
+/// the byte budget is the real bound.
 const UNBOUNDED_ENTRY_CAPACITY: usize = 1 << 20;
 
 fn clip_pitch_cache_max_entries() -> usize {
     *CLIP_PITCH_CACHE_MAX_ENTRIES.get_or_init(|| {
-        match std::env::var("HIFISHIFTER_CLIP_PITCH_CACHE_MAX_ENTRIES")
-            .ok()
-            .and_then(|raw| raw.trim().parse::<usize>().ok())
-        {
+        match crate::env_config::clip_pitch_cache_max_entries() {
             Some(0) => UNBOUNDED_ENTRY_CAPACITY,
             Some(v) => v.max(1),
             None => DEFAULT_CLIP_PITCH_CACHE_MAX_ENTRIES,
@@ -157,11 +154,7 @@ pub fn clip_pitch_cache_entry_limit() -> Option<usize> {
 
 fn clip_pitch_cache_budget_bytes() -> u64 {
     *CLIP_PITCH_CACHE_BUDGET_BYTES.get_or_init(|| {
-        let mb = std::env::var("HIFISHIFTER_PITCH_CACHE_BUDGET_MB")
-            .ok()
-            .and_then(|s| s.trim().parse::<u64>().ok())
-            .filter(|v| *v > 0);
-        match mb {
+        match crate::env_config::pitch_cache_budget_mb() {
             Some(mb) => mb.saturating_mul(1024 * 1024),
             None => (crate::byte_budget_cache::env_cache_budget_bytes()
                 / CLIP_PITCH_CACHE_BUDGET_DIVISOR)
@@ -1414,9 +1407,7 @@ pub fn analyze_clip_pitch_and_level_cancellable(
     // The cache stores the full-source curve; trim + rate resample happen on demand.
 
     // Small gap fill.
-    let gap_ms = std::env::var("HIFISHIFTER_FCPE_F0_GAP_MS")
-        .ok()
-        .and_then(|s| s.parse::<f64>().ok())
+    let gap_ms = crate::env_config::fcpe_f0_gap_ms()
         .unwrap_or(0.0)
         .clamp(0.0, 200.0);
     if gap_ms > 0.0 {
@@ -1808,7 +1799,7 @@ pub fn trim_and_resample_midi(
             log::Level::Debug,
             "pitch.trim.empty",
             format_args!(
-                "[pitch:trim] EMPTY: src_start={:.3}s src_end={:.3}s full_midi_len={}                  start_frame={} end_frame={} → empty",
+                "[pitch:trim] EMPTY: src_start={:.3}s src_end={:.3}s full_midi_len={} start_frame={} end_frame={} → empty",
                 source_start_sec,
                 source_end_sec,
                 full_midi.len(),

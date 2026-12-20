@@ -686,11 +686,9 @@ fn resolve_dml_device_id() -> Option<i32> {
         return Some(id);
     }
     // 2. Env var — explicit override, honoured for every choice.
-    if let Ok(val) = std::env::var("HIFISHIFTER_DML_DEVICE_ID") {
-        if let Ok(id) = val.trim().parse::<i32>() {
-            log::warn!("ort_session: HIFISHIFTER_DML_DEVICE_ID={id}");
-            return Some(id);
-        }
+    if let Some(id) = crate::env_config::dml_device_id() {
+        log::warn!("ort_session: {}={id}", crate::env_config::DML_DEVICE_ID_ENV);
+        return Some(id);
     }
     // 3. Auto-detect: pick the GPU with most VRAM.
     let adapters = crate::dml_adapters::enumerate_dml_adapters().adapters;
@@ -788,16 +786,13 @@ fn ep_choice_for_role(role: OrtSessionRole) -> String {
     // 1. Per-model env var — highest priority so a user can opt any single
     //    model (including HNSEP) onto the GPU even though its default is CPU.
     let role_env = match role {
-        OrtSessionRole::Vocoder => "HIFISHIFTER_HIFIGAN_ORT_EP",
-        OrtSessionRole::PitchDetector => "HIFISHIFTER_FCPE_ORT_EP",
-        OrtSessionRole::Separator => "HIFISHIFTER_HNSEP_ORT_EP",
-        OrtSessionRole::Game => "HIFISHIFTER_GAME_ORT_EP",
+        OrtSessionRole::Vocoder => crate::env_config::hifigan_ort_ep(),
+        OrtSessionRole::PitchDetector => crate::env_config::fcpe_ort_ep(),
+        OrtSessionRole::Separator => crate::env_config::hnsep_ort_ep(),
+        OrtSessionRole::Game => crate::env_config::game_ort_ep(),
     };
-    if let Ok(val) = std::env::var(role_env) {
-        let v = val.trim().to_ascii_lowercase();
-        if !v.is_empty() {
-            return v;
-        }
+    if let Some(v) = role_env {
+        return v;
     }
 
     // 2. Runtime override (set via UI or benchmark)
@@ -824,10 +819,7 @@ fn ep_choice_for_role(role: OrtSessionRole) -> String {
 /// The global `HIFISHIFTER_ORT_EP` env var, normalised, when it is set to a
 /// non-empty value.  `None` means "no global preference configured".
 fn global_env_ep_choice() -> Option<String> {
-    std::env::var("HIFISHIFTER_ORT_EP")
-        .ok()
-        .map(|v| v.trim().to_ascii_lowercase())
-        .filter(|v| !v.is_empty())
+    crate::env_config::ort_ep()
 }
 
 /// True when the process is explicitly pinned to CPU-only inference (`HIFISHIFTER_ORT_EP=cpu`,
@@ -1472,7 +1464,7 @@ fn smoke_test_gpu_session(
                     Ok(session)
                 }
                 Err(e) => Err(format!(
-                    "{ep_name} inference is not functional on this system.                      The EP registered but compute shader execution failed: {e}.                      Falling back to CPU."
+                    "{ep_name} inference is not functional on this system. The EP registered but compute shader execution failed: {e}. Falling back to CPU."
                 )),
             }
         }
@@ -1494,7 +1486,7 @@ fn smoke_test_gpu_session(
                 );
             }
             Err(format!(
-                "{ep_name} smoke test timed out after {timeout:?}.                  The EP registered but the first inference did not complete.                  Falling back to WebGPU/CPU."
+                "{ep_name} smoke test timed out after {timeout:?}. The EP registered but the first inference did not complete. Falling back to WebGPU/CPU."
             ))
         }
     }
@@ -1946,9 +1938,9 @@ fn build_cpu_session_with_memory_reuse(
     if matches!(role, OrtSessionRole::Separator) {
         // Enabled by explicit diagnostics only; the app / plugin do not produce ORT op logs, the
         // path comes from an isolated probe.
-        if let Some(prefix) = std::env::var_os("HIFISHIFTER_HNSEP_ORT_PROFILE_PREFIX") {
+        if let Some(prefix) = crate::env_config::hnsep_ort_profile_prefix() {
             builder = builder
-                .with_profiling(std::path::PathBuf::from(prefix))
+                .with_profiling(prefix)
                 .map_err(|error| format!("enable separator operator profile failed: {error}"))?;
         }
     }

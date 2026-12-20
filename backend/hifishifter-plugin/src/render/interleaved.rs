@@ -26,7 +26,7 @@ pub(crate) struct InterleavedSource {
     pub origin_frame: usize,
     pub samples: Arc<Vec<f32>>,
     /// Budget reservation for this copy; released with the entry.
-    _reservation: hifishifter_capture::budget::Reservation,
+    _reservation: hifishifter_plugin_core::budget::Reservation,
 }
 
 impl InterleavedSource {
@@ -55,13 +55,13 @@ impl InterleavedSource {
             .checked_mul(channels)
             .ok_or("source PCM size overflow")?;
         let bytes = total.checked_mul(4).ok_or("source PCM size overflow")?;
-        let reservation = hifishifter_capture::budget::global_budget()
+        let reservation = hifishifter_plugin_core::budget::global_budget()
             .reserve(bytes)
             .ok_or_else(|| {
                 format!(
                     "source PCM budget exceeded: required={bytes} used={} limit={}",
-                    hifishifter_capture::budget::global_budget().used(),
-                    hifishifter_capture::budget::global_budget().limit()
+                    hifishifter_plugin_core::budget::global_budget().used(),
+                    hifishifter_plugin_core::budget::global_budget().limit()
                 )
             })?;
         let mut samples = Vec::with_capacity(total);

@@ -12,9 +12,7 @@ pub const DEFAULT_VERBOSITY: LogVerbosity = LogVerbosity::Low;
 /// Policy file format version, for compatible upgrades (a future value falls back to the
 /// built-in level without discarding the user's "no logs" choice).
 pub const POLICY_VERSION: u32 = 1;
-pub const VERBOSITY_ENV: &str = "HIFISHIFTER_LOG_VERBOSITY";
-/// Legacy environment variable; values `off|error|warn|info|debug|trace`.
-pub const LEGACY_LOG_ENV: &str = "HIFISHIFTER_LOG";
+use crate::env_config::{LEGACY_LOG_ENV, VERBOSITY_ENV};
 
 /// The four verbosity levels a user can choose.
 ///
@@ -225,12 +223,6 @@ pub fn resolve_initial(
     }
 }
 
-fn env_value(key: &str) -> Option<String> {
-    std::env::var(key)
-        .ok()
-        .filter(|value| !value.trim().is_empty())
-}
-
 /// Startup policy load: read the persisted file → apply the priority chain → install
 /// `log::set_max_level`.
 ///
@@ -242,8 +234,8 @@ pub fn load_initial(args: &[String]) -> LogPolicy {
         let persisted = crate::log_settings::load_or_default().verbosity;
         let (level, source) = resolve_initial(
             cli_verbosity(args),
-            env_value(VERBOSITY_ENV).as_deref(),
-            env_value(LEGACY_LOG_ENV).as_deref(),
+            crate::env_config::log_verbosity().as_deref(),
+            crate::env_config::legacy_log().as_deref(),
             Some(persisted),
         );
         *SOURCE.lock_or_recover() = source;

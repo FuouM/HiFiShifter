@@ -31,11 +31,7 @@ pub fn default_budget_bytes() -> u64 {
 
 pub fn env_cache_budget_bytes() -> u64 {
     let fallback_mb = (default_budget_bytes() / (1024 * 1024)).max(1);
-    let mb = std::env::var("HIFISHIFTER_PCM_CACHE_BUDGET_MB")
-        .ok()
-        .and_then(|s| s.trim().parse::<u64>().ok())
-        .filter(|v| *v > 0)
-        .unwrap_or(fallback_mb);
+    let mb = crate::env_config::pcm_cache_budget_mb().unwrap_or(fallback_mb);
     mb.saturating_mul(1024 * 1024)
 }
 

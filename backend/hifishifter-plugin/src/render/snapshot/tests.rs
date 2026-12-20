@@ -55,7 +55,7 @@ fn a_source_window_past_the_end_is_tolerated_and_renders_silence() {
 /// truly different channels are not merged.
 #[test]
 fn mono_compaction_refunds_duplicate_pcm_and_preserves_stereo_samples() {
-    let budget = hifishifter_capture::budget::global_budget();
+    let budget = hifishifter_plugin_core::budget::global_budget();
     let mut snapshot = PlaybackSnapshot {
         sample_rate: 4,
         origin_sample: 0,

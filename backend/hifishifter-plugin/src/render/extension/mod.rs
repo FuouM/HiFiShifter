@@ -34,6 +34,8 @@ mod processing_pass;
 mod render_block;
 mod restore;
 mod roles;
+mod rt_cell;
+mod rt_events;
 mod session;
 mod stream;
 mod timebase;
@@ -44,6 +46,8 @@ mod types;
 use binding_retry::*;
 use processing_pass::*;
 use restore::*;
+use rt_cell::RtCell;
+use rt_events::*;
 use stream::*;
 use trace::*;
 use types::*;
@@ -210,9 +214,13 @@ pub struct ExtensionOwner {
     #[cfg(test)]
     prepare_requests: AtomicU64,
     pub snapshots: [super::snapshot::SnapshotPublisher; 2],
-    /// MIDI audition schedule (read-only; lock-free on the audio thread), rebuilt by the
-    /// background preparation from the timeline.
-    pub midi_preview: arc_swap::ArcSwap<hifishifter_kernel::midi_preview::MidiPreviewSchedule>,
+    /// MIDI audition schedule (read-only; lock-free and allocation-free on every audio thread,
+    /// see `RtCell`), rebuilt by the background preparation from the timeline.
+    pub midi_preview: RtCell<hifishifter_kernel::midi_preview::MidiPreviewSchedule>,
+    /// Audio-thread diagnostics queued for the heartbeat (pass boundary lines; see `rt_events`).
+    rt_events: RtEventRing<RtLogEvent>,
+    /// Latest-wins "no project mapping" note (`0` = none; see `encode_no_mapping`).
+    pending_no_mapping: AtomicU8,
     /// Unprocessed PCM of the active Capture take, shaped like the result (a `PlaybackSnapshot`).
     /// Gives the output fallback order "processed -> raw -> passthrough outside range", so any
     /// intermediate state has sound. Separate from `snapshots`: the processed result is reissued

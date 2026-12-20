@@ -5,8 +5,6 @@
 
 use std::path::{Path, PathBuf};
 
-pub use crate::app_paths::CONFIG_DIR_ENV;
-
 /// Platform default config directory; `None` when unknown (no panic: unsavable settings must
 /// not keep the host from starting).
 pub fn default_config_dir() -> Option<PathBuf> {
@@ -52,6 +50,7 @@ pub fn shared_data_subdir(name: &str) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::env_config::CONFIG_DIR_ENV;
 
     /// `HIFISHIFTER_CONFIG_DIR` is process-global and cargo runs cases in parallel; cases that
     /// touch it take this lock (one shared by the whole crate, see `crate::test_env`).

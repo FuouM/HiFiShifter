@@ -25,7 +25,7 @@ pub struct PlaybackSnapshot {
     /// Host-frame ranges this snapshot **really recorded/rendered** (ascending, disjoint).
     /// **Empty = the whole snapshot counts as covered** (ARA path and legacy tests).
     pub covered: Vec<std::ops::Range<i64>>,
-    pub _reservation: Option<hifishifter_capture::budget::Reservation>,
+    pub _reservation: Option<hifishifter_plugin_core::budget::Reservation>,
 }
 
 impl PlaybackSnapshot {
@@ -202,7 +202,7 @@ pub(crate) fn validate_regions_with_fades(
         .ok_or(SnapshotError::BudgetExceeded)?;
     if frames
         .checked_mul(8)
-        .is_none_or(|bytes| bytes > hifishifter_capture::budget::global_budget().limit())
+        .is_none_or(|bytes| bytes > hifishifter_plugin_core::budget::global_budget().limit())
     {
         return Err(SnapshotError::BudgetExceeded);
     }
@@ -231,7 +231,7 @@ pub(crate) fn mix_plain_regions(
             _reservation: None,
         });
     }
-    let reservation = hifishifter_capture::budget::global_budget()
+    let reservation = hifishifter_plugin_core::budget::global_budget()
         .reserve(frames * 8)
         .ok_or(SnapshotError::BudgetExceeded)?;
     let mut snapshot = PlaybackSnapshot {
@@ -304,7 +304,7 @@ pub struct SnapshotPublisher {
 }
 impl Default for SnapshotPublisher {
     fn default() -> Self {
-        Self::new(hifishifter_capture::budget::global_budget().limit())
+        Self::new(hifishifter_plugin_core::budget::global_budget().limit())
     }
 }
 
@@ -401,7 +401,7 @@ impl SnapshotPublisher {
             .ok_or(SnapshotError::BudgetExceeded)?;
         if snapshot._reservation.is_none() {
             snapshot._reservation = Some(
-                hifishifter_capture::budget::global_budget()
+                hifishifter_plugin_core::budget::global_budget()
                     .reserve(bytes)
                     .ok_or(SnapshotError::BudgetExceeded)?,
             );
@@ -497,7 +497,7 @@ impl SnapshotPublisher {
             retained.1 = total;
         } else {
             log::warn!(
-                "[ara] snapshot byte accounting is unknown (size overflow); keeping the previous                  total so publishing is not wedged permanently"
+                "[ara] snapshot byte accounting is unknown (size overflow); keeping the previous total so publishing is not wedged permanently"
             );
         }
     }

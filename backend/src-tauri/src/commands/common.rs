@@ -469,7 +469,6 @@ pub(crate) fn render_timeline_to_wav(
             apply_pitch_edit: true,
             // Temporary renders are always 32-bit float WAV (internal, ignores export settings).
             output: hifishifter_kernel::encode::OutputSpec::wav_32f(),
-            quality_preset: hifishifter_kernel::mixdown::QualityPreset::Export,
             cancel_flag: None,
             progress: None,
             cache_stats: None,

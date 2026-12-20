@@ -9,9 +9,6 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
-/// Environment variable that overrides the log directory (same name and meaning in both hosts).
-pub use crate::app_paths::LOG_DIR_ENV;
-
 pub const MAX_LOG_FILE_BYTES: u64 = 8 * 1024 * 1024;
 pub const MAX_ROTATED_LOGS: usize = 3;
 /// Lines written between rotation checks (avoids a `metadata` syscall per line).

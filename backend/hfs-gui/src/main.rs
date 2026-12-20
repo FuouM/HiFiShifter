@@ -23,11 +23,16 @@ mod x11 {
 
     pub type XWindow = libc::c_ulong;
 
-    #[link(name = "X11")]
+    // GDK's X11 backend symbols live in libgdk-3, not libX11.
+    #[link(name = "gdk-3")]
     extern "C" {
         pub fn gdk_x11_get_default_xdisplay() -> *mut c_void;
         pub fn gdk_x11_window_get_xid(window: *mut c_void) -> XWindow;
         pub fn gdk_window_set_override_redirect(window: *mut c_void, override_redirect: i32);
+    }
+
+    #[link(name = "X11")]
+    extern "C" {
         pub fn XReparentWindow(
             display: *mut c_void,
             window: XWindow,
@@ -332,6 +337,8 @@ fn main() {
     let mut xid = 0u64;
     if let Some(gdk_window) = window.window() {
         let raw: *mut gtk::gdk::ffi::GdkWindow = gdk_window.to_glib_none().0;
+        // SAFETY: `raw` is the realized GdkWindow of `window`, borrowed from `gdk_window`, which
+        // outlives this block; GDK runs the X11 backend (pinned before `gtk::init` above).
         unsafe {
             // Turn off WM management only when embedded (parent != 0): standalone keeps an
             // ordinary toplevel.
@@ -342,6 +349,8 @@ fn main() {
         }
     }
     if parent != 0 && xid != 0 {
+        // SAFETY: the default display is open (GTK is initialized and `window` realized); `xid`
+        // is our own live X window and `parent` is the host's window id from the protocol.
         unsafe {
             let dpy = x11::gdk_x11_get_default_xdisplay();
             x11::XReparentWindow(dpy, xid, parent as x11::XWindow, 0, 0);
@@ -391,6 +400,7 @@ fn main() {
                     if w > 0 && h > 0 {
                         window.resize(w, h);
                         if xid != 0 {
+                            // SAFETY: same display and our own live X window as at creation.
                             unsafe {
                                 let dpy = x11::gdk_x11_get_default_xdisplay();
                                 x11::XMoveResizeWindow(dpy, xid, 0, 0, w as u32, h as u32);

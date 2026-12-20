@@ -132,8 +132,8 @@ fn shared_plugin_resource_candidates(_name: &str) -> Vec<PathBuf> {
 fn load_api() -> Option<Api> {
     let name = runtime_library_name();
     let mut candidates: Vec<PathBuf> = Vec::new();
-    if let Some(path) = std::env::var_os("HIFISHIFTER_SOUNDTOUCH_DLL") {
-        candidates.push(PathBuf::from(path));
+    if let Some(path) = crate::env_config::soundtouch_dll() {
+        candidates.push(path);
     }
     if let Some(dir) = module_dir() {
         candidates.extend(pack_layout_candidates(&dir, name));
