@@ -11,7 +11,7 @@
 
 use super::client::{self, EditorClient};
 use super::port::{EditorHost, EditorPort, GuiFidelity, NativeWindow};
-use crate::sync::MutexExt;
+use hifishifter_plugin_core::sync::MutexExt;
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::path::PathBuf;

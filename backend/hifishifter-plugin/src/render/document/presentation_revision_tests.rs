@@ -1,4 +1,5 @@
 use super::*;
+use hifishifter_plugin_core::sync;
 
 fn pcm(version: u64) -> crate::render::source::SourcePcm {
     crate::render::source::SourcePcm {
@@ -64,7 +65,7 @@ fn document_with_one_empty_track(project_sec: f64) -> Arc<DocumentSession> {
     let document = DocumentSession::new(50_003);
     *document
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline) = Some(
+        .lock_or_recover_ranked(sync::LockRank::Timeline) = Some(
         serde_json::from_value(serde_json::json!({
             "tracks": [{"id": "track", "name": "t", "order": 0}],
             "clips": [],

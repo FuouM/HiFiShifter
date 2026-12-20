@@ -33,7 +33,7 @@
 //! 时归还。于是「源 × 文档 × 窗口」只计一次，而不是「源 × 实例 × 每一次渲染」。
 
 use super::source::{source_content_stamp, SourcePcm};
-use crate::sync::MutexExt;
+use hifishifter_plugin_core::sync::MutexExt;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::{Arc, Mutex};

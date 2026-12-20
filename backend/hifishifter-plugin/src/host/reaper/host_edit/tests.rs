@@ -1,4 +1,5 @@
 use super::*;
+use hifishifter_plugin_core::sync;
 use serde_json::json;
 /// clip音量写真实item D_VOL，支持零；不能写take音量/极性或靠本地gain冒充成功。
 #[test]
@@ -20,7 +21,7 @@ fn host_clip_gain_writes_item_volume_and_preserves_take_polarity() {
     editor.ensure_loaded(false).unwrap();
     let clip = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .clips[0]
         .clone();
     for gain in [0.5, 0.] {
@@ -93,7 +94,7 @@ fn the_take_gain_key_writes_only_the_take_layer() {
     editor.ensure_loaded(false).unwrap();
     let clip = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .clips[0]
         .clone();
     // 【先记 item 层】这一条要证明的是"item 层一位都没动"，所以基准必须来自
@@ -155,7 +156,7 @@ fn a_stale_echo_is_repaired_before_the_ui_applies_it() {
     editor.ensure_loaded(false).unwrap();
     let clip = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .clips[0]
         .clone();
     let plan = editor
@@ -231,7 +232,7 @@ fn an_untouched_field_never_reports_a_divergence() {
     editor.ensure_loaded(false).unwrap();
     let clip = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .clips[0]
         .clone();
     let plan = editor
@@ -270,7 +271,7 @@ fn a_poisoned_editor_timeline_refuses_host_edits() {
     editor.ensure_loaded(false).unwrap();
     let clip_id = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .clips[0]
         .id
         .clone();
@@ -279,7 +280,7 @@ fn a_poisoned_editor_timeline_refuses_host_edits() {
     let _ = std::thread::spawn(move || {
         let _guard = poisoned
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+            .lock_or_recover_ranked(sync::LockRank::Timeline);
         panic!("poison the editor timeline");
     })
     .join();
@@ -299,7 +300,7 @@ fn host_edit_planning_preserves_effective_rate_and_rejects_unknown_batch_fields(
     editor.ensure_loaded(false).unwrap();
     let clip = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .clips[0]
         .clone();
     let plan = editor
@@ -357,7 +358,7 @@ fn host_edit_planning_preserves_effective_rate_and_rejects_unknown_batch_fields(
     assert_eq!(
         editor
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+            .lock_or_recover_ranked(sync::LockRank::Timeline)
             .clips[0]
             .start_sec,
         clip.start_sec,
@@ -385,7 +386,7 @@ fn a_loop_slip_with_a_wrapped_window_keeps_its_length() {
     editor.ensure_loaded(false).unwrap();
     let clip = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .clips[0]
         .clone();
     // 回绕窗口：媒体长 2.0，slip 把窗口推过文件头，end(0.4) < start(1.6)。
@@ -442,7 +443,7 @@ fn host_edit_writes_directly_bound_item_under_one_project_undo_block() {
     editor.ensure_loaded(false).unwrap();
     let clip = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .clips[0]
         .clone();
     let plan = editor
@@ -478,7 +479,7 @@ fn host_edit_writes_directly_bound_item_under_one_project_undo_block() {
     assert_eq!(
         editor
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+            .lock_or_recover_ranked(sync::LockRank::Timeline)
             .clips[0]
             .start_sec,
         0.
@@ -493,7 +494,7 @@ fn host_edit_receipt_rejects_readable_old_geometry_and_waits_for_widths() {
     editor.ensure_loaded(false).unwrap();
     let clip = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .clips[0]
         .clone();
     let plan = editor
@@ -528,7 +529,7 @@ fn host_edit_receipt_uses_the_same_tolerance_as_the_writeback_precheck() {
     editor.ensure_loaded(false).unwrap();
     let clip = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .clips[0]
         .clone();
     let plan = editor
@@ -566,7 +567,7 @@ fn host_edit_accepts_plugin_local_clip_properties_without_writing_the_host() {
     editor.ensure_loaded(false).unwrap();
     let clip = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .clips[0]
         .clone();
 
@@ -626,7 +627,7 @@ fn host_edit_auto_fade_round_trips_and_the_receipt_matches_at_once() {
     editor.ensure_loaded(false).unwrap();
     let clip = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .clips[0]
         .clone();
     let plan = editor
@@ -694,7 +695,7 @@ fn a_move_writes_the_auto_fades_in_the_same_patch() {
     editor.ensure_loaded(false).unwrap();
     let clip = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .clips[0]
         .clone();
     // ① 宿主先自作主张了一次（真实形状：REAPER 按工程级 auto-crossfade 写了 1.0）。
@@ -749,7 +750,7 @@ fn host_edit_fade_width_writes_reaper_without_delegation_or_redundant_shape() {
     editor.ensure_loaded(false).unwrap();
     let clip = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .clips[0]
         .clone();
     let plan=editor.plan_host_edit("set_clip_state",&json!({"clipId":clip.id,"fadeInSec":0.00002,"fadeOutSec":0.00003,
@@ -935,7 +936,7 @@ fn reverse_is_written_back_as_a_source_section() {
     editor.ensure_loaded(false).unwrap();
     let clip = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .clips[0]
         .clone();
     let plan = editor
@@ -988,7 +989,7 @@ fn a_direction_only_patch_is_not_confirmed_by_the_stale_payload() {
     editor.ensure_loaded(false).unwrap();
     let clip = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .clips[0]
         .clone();
     let payload = |after: &Clip, reversed: bool, loop_enabled: bool| {
@@ -1063,7 +1064,7 @@ fn a_refused_item_chunk_sends_the_reverse_through_the_host_action() {
     editor.ensure_loaded(false).unwrap();
     let clip = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .clips[0]
         .clone();
     let plan = editor
@@ -1115,7 +1116,7 @@ fn a_successful_direction_write_projects_host_facts_into_the_editor_timeline_imm
     editor.ensure_loaded(false).unwrap();
     let clip = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .clips[0]
         .clone();
     let plan = editor
@@ -1191,7 +1192,7 @@ FILE \"ara://source\"
     editor.ensure_loaded(false).unwrap();
     let clip = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .clips[0]
         .clone();
     let sibling = clip
@@ -1264,7 +1265,7 @@ fn a_take_fx_reverse_succeeds_when_the_host_never_reported_a_direction() {
     editor.ensure_loaded(false).unwrap();
     let clip = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .clips[0]
         .clone();
     let plan = editor
@@ -1331,7 +1332,7 @@ FILE \"ara://source\"
     editor.ensure_loaded(false).unwrap();
     let clip = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .clips[0]
         .clone();
     let sibling = clip
@@ -1419,7 +1420,7 @@ fn a_sibling_take_channel_mode_write_lands_on_that_take() {
     editor.ensure_loaded(false).unwrap();
     let clip = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .clips[0]
         .clone();
     let sibling = clip
@@ -1470,7 +1471,7 @@ fn an_active_take_direction_patch_folds_into_the_clip_level_path() {
     editor.ensure_loaded(false).unwrap();
     let clip = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .clips[0]
         .clone();
     let active_take = clip
@@ -1512,7 +1513,7 @@ fn a_group_patch_writes_host_group_ids_and_waits_for_the_echo() {
     editor.ensure_loaded(false).unwrap();
     let clip = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .clips[0]
         .clone();
     let group = 123_456_789_i32;
@@ -1589,7 +1590,7 @@ fn fade_axis_edits_are_part_of_the_completion_receipt() {
     editor.ensure_loaded(false).unwrap();
     let clip = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .clips[0]
         .clone();
 
@@ -1699,7 +1700,7 @@ fn host_edit_snap_offset_receipt_uses_current_host_metadata() {
     editor.ensure_loaded(false).unwrap();
     let clip = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .clips[0]
         .clone();
     let plan = editor
@@ -1750,7 +1751,7 @@ fn host_edit_source_trim_rejects_stale_source_offset_before_any_write() {
     editor.ensure_loaded(false).unwrap();
     let clip = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .clips[0]
         .clone();
     let plan = editor

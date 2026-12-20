@@ -82,10 +82,7 @@ pub static GUI_EXT: clap_plugin_gui_t = clap_plugin_gui_t {
 /// 【为什么不在外壳里再定义一遍】尺寸是产品决策，不是 ABI 知识。此前 VST3 的
 /// `IPlugView::constrain` 用 640..=16384、这里用 720..=4096 × 480..=2400 —— 同一个
 /// 用户拖同一个窗口，在两种外壳里得到不同的边界，而两处注释都写着"这是产品的下限"。
-pub use hifishifter_plugin::editor::gui::{
-    clamp_editor_size, EDITOR_DEFAULT_SIZE as DEFAULT_EDITOR_SIZE,
-    EDITOR_MAX_SIZE as MAX_EDITOR_SIZE, EDITOR_MIN_SIZE as MIN_EDITOR_SIZE,
-};
+use hifishifter_plugin::editor::gui::{clamp_editor_size, EDITOR_DEFAULT_SIZE};
 /// 本平台**首选**的父窗口 API 名（`get_preferred_api` 的答案）。
 fn platform_api() -> Option<&'static str> {
     #[cfg(windows)]
@@ -237,7 +234,7 @@ unsafe extern "C" fn create(p: *const clap_plugin_t, api: *const c_char, floatin
             views.borrow_mut().insert(
                 key(p),
                 Slot {
-                    size: DEFAULT_EDITOR_SIZE,
+                    size: EDITOR_DEFAULT_SIZE,
                     link,
                     view: None,
                 },
@@ -246,8 +243,8 @@ unsafe extern "C" fn create(p: *const clap_plugin_t, api: *const c_char, floatin
         drop(previous);
         log::warn!(
             "[clap][gui] editor created ({}x{})",
-            DEFAULT_EDITOR_SIZE.0,
-            DEFAULT_EDITOR_SIZE.1
+            EDITOR_DEFAULT_SIZE.0,
+            EDITOR_DEFAULT_SIZE.1
         );
         true
     })
@@ -446,6 +443,7 @@ unsafe impl Send for clap_host_gui_t {}
 #[cfg(test)]
 mod tests {
     use super::*;
+    use hifishifter_plugin::editor::gui::{EDITOR_MAX_SIZE, EDITOR_MIN_SIZE};
 
     /// 宿主拖拽边框时**必须原样放行**用户要的尺寸（只夹到合法区间）。
     ///
@@ -456,7 +454,7 @@ mod tests {
         assert_eq!(clamp_editor_size(1200, 800), (1200, 800));
         assert_eq!(
             clamp_editor_size(10, 10),
-            MIN_EDITOR_SIZE,
+            EDITOR_MIN_SIZE,
             "below the floor the window must not collapse"
         );
         assert_eq!(
@@ -464,7 +462,7 @@ mod tests {
             (9000, 9000),
             "共享上限（16384）之内的尺寸必须原样放行 —— 那是 VST3 的同一条判据"
         );
-        assert_eq!(clamp_editor_size(20_000, 20_000), MAX_EDITOR_SIZE);
+        assert_eq!(clamp_editor_size(20_000, 20_000), EDITOR_MAX_SIZE);
         let (mut w, mut h) = (1280_u32, 720_u32);
         assert!(unsafe { adjust_size(std::ptr::null(), &mut w, &mut h) });
         assert_eq!((w, h), (1280, 720), "the requested size must pass through");

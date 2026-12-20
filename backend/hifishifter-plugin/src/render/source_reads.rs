@@ -1,6 +1,6 @@
 use super::{document::DocumentSession, source::SourcePcm};
-use crate::sync::MutexExt;
 use ara2_bridge::plugin::{HostAudioReader, HostContentScope};
+use hifishifter_plugin_core::sync::{self, MutexExt};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     mpsc, Arc, Condvar, Mutex, OnceLock,
@@ -164,9 +164,7 @@ impl SourceRead {
     }
     pub(crate) fn cancel(&self, document: &DocumentSession) {
         self.cancel.store(true, Ordering::Release);
-        drop(crate::sync::MutexExt::lock_or_recover(
-            &document.transaction,
-        ));
+        drop(sync::MutexExt::lock_or_recover(&document.transaction));
     }
     pub(crate) fn wait(&self) {
         self.cancel.store(true, Ordering::Release);

@@ -7,10 +7,10 @@ use crate::ara::model::ModelHandle;
 use crate::render::extension::ExtensionOwner;
 use crate::render::ownership::region_owners;
 use crate::render::source::SourcePcm;
-use crate::sync::MutexExt;
 use ara2_bridge::core::ApiGeneration;
 use ara2_bridge::plugin::ExtensionRoles;
 use hifishifter_kernel::state::TimelineState;
+use hifishifter_plugin_core::sync::{self, MutexExt};
 use serde_json::json;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -30,7 +30,7 @@ pub fn fixture() -> (ModelHandle, Arc<ExtensionOwner>, Box<u8>) {
     }
     *document
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline) = Some(timeline);
+        .lock_or_recover_ranked(sync::LockRank::Timeline) = Some(timeline);
     document.track_bindings.lock_or_recover().insert(
         "track".into(),
         vec![("modification".into(), "ara://source".into())],
@@ -94,7 +94,7 @@ pub fn workspace_fixture() -> (ModelHandle, Vec<Arc<ExtensionOwner>>, Vec<Box<u8
     {
         let mut host = document
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+            .lock_or_recover_ranked(sync::LockRank::Timeline);
         let host = host.as_mut().unwrap();
         let mut track = host.tracks[0].clone();
         track.id = "b".into();

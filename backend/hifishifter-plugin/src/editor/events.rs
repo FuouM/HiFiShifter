@@ -1,6 +1,6 @@
 //! 内核异步事件按文档私有ID/源路径分流；同文档全部活view共享事件，不跨工程广播。
 use super::session::EditorSession;
-use crate::sync::MutexExt;
+use hifishifter_plugin_core::sync::MutexExt;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 struct Router {
     sessions: Mutex<Vec<Weak<EditorSession>>>,

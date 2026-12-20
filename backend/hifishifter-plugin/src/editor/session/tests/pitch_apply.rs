@@ -1,4 +1,5 @@
 use super::*;
+use hifishifter_plugin_core::sync;
 
 /// 同一ARA源ID换为不同PCM后，原线从57重建为69，保留目标60；不靠读取原线推动分析。
 #[test]
@@ -30,14 +31,14 @@ fn same_host_source_identity_changed_pcm_invalidates_original_pitch_without_relo
     wait(&|| {
         editor
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+            .lock_or_recover_ranked(sync::LockRank::Timeline)
             .params_by_root_track
             .get(root)
             .is_some_and(|params| params.pitch_orig_key.is_some())
     });
     let old_path = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .clips[0]
         .source_path
         .clone()
@@ -45,7 +46,7 @@ fn same_host_source_identity_changed_pcm_invalidates_original_pitch_without_relo
     assert!(
         (editor
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+            .lock_or_recover_ranked(sync::LockRank::Timeline)
             .params_by_root_track[root]
             .pitch_orig[100]
             - 57.)
@@ -70,10 +71,9 @@ fn same_host_source_identity_changed_pcm_invalidates_original_pitch_without_relo
         })
         .collect();
     {
-        let _transaction = document.transaction.lock_or_recover_named(
-            crate::sync::DOCUMENT_TRANSACTION,
-            crate::sync::LockRank::Transaction,
-        );
+        let _transaction = document
+            .transaction
+            .lock_or_recover_named(sync::DOCUMENT_TRANSACTION, sync::LockRank::Transaction);
         let pcm = Arc::new(SourcePcm {
             covered: Vec::new(),
             sample_rate: 44100,
@@ -104,7 +104,7 @@ fn same_host_source_identity_changed_pcm_invalidates_original_pitch_without_relo
     wait(&|| {
         let timeline = editor
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+            .lock_or_recover_ranked(sync::LockRank::Timeline);
         timeline
             .params_by_root_track
             .get(root)
@@ -119,7 +119,7 @@ fn same_host_source_identity_changed_pcm_invalidates_original_pitch_without_relo
     wait(&|| {
         document
             .edits
-            .lock_or_recover_ranked(crate::sync::LockRank::Edits)
+            .lock_or_recover_ranked(sync::LockRank::Edits)
             .params
             .get("track")
             .is_some_and(|params| {
@@ -131,7 +131,7 @@ fn same_host_source_identity_changed_pcm_invalidates_original_pitch_without_relo
     });
     let timeline = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+        .lock_or_recover_ranked(sync::LockRank::Timeline);
     assert_ne!(
         timeline.clips[0].source_path.as_deref(),
         Some(old_path.as_str())
@@ -268,7 +268,7 @@ fn world_pitch_case(wait_for_analysis: bool) {
     {
         let mut known = document
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+            .lock_or_recover_ranked(sync::LockRank::Timeline);
         let timeline = known.as_mut().unwrap();
         timeline.project_sec = 2.;
         timeline.tracks[0].compose_enabled = true;
@@ -322,7 +322,7 @@ fn world_pitch_case(wait_for_analysis: bool) {
     {
         let live = editor
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+            .lock_or_recover_ranked(sync::LockRank::Timeline);
         assert!(live.tracks[0].compose_enabled);
         assert!(!live.clips[0].muted);
         assert_eq!(live.clips[0].track_id, live.tracks[0].id);
@@ -451,7 +451,7 @@ fn pending_pitch_analysis_keeps_the_curve_and_still_needs_the_original_line() {
     let root = {
         let mut timeline = editor
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+            .lock_or_recover_ranked(sync::LockRank::Timeline);
         timeline.tracks[0].pitch_analysis_algo = PitchAnalysisAlgo::WorldDll;
         timeline.tracks[0].compose_enabled = true;
         timeline.tracks[0].id.clone()
@@ -472,7 +472,7 @@ fn pending_pitch_analysis_keeps_the_curve_and_still_needs_the_original_line() {
     {
         let timeline = editor
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+            .lock_or_recover_ranked(sync::LockRank::Timeline);
         let entry = &timeline.params_by_root_track[&root];
         assert!(entry.pitch_edit_user_modified, "用户曲线必须被记为显式编辑");
         assert!(entry.pitch_orig_key.is_none(), "这一轮原线还没组装");
@@ -501,7 +501,7 @@ fn a_projection_divergence_writes_no_key() {
     editor.ensure_loaded(false).unwrap();
     let mut timeline = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+        .lock_or_recover_ranked(sync::LockRank::Timeline);
     let track_id = timeline.clips[0].track_id.clone();
     let root = timeline.resolve_root_track_id(&track_id).unwrap();
     let local_fingerprint =
@@ -549,7 +549,7 @@ fn a_key_mismatch_inside_one_projection_keeps_the_line_and_records_the_wait() {
     editor.ensure_loaded(false).unwrap();
     let mut timeline = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+        .lock_or_recover_ranked(sync::LockRank::Timeline);
     let track_id = timeline.clips[0].track_id.clone();
     let root = timeline.resolve_root_track_id(&track_id).unwrap();
     let local_fingerprint =

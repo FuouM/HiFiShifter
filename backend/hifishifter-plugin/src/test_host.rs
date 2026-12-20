@@ -10,9 +10,9 @@
 //! 计数真实、归档往返真实；内容访问（音符/和声/速度注解）故意回"不可用" —— 那不是
 //! 简化，是本仓插件不消费这些注解的诚实表态（真消费时再补）。
 
-use crate::sync::MutexExt;
 use ara2_bridge::sys::*;
 use hifishifter_kernel::sync::RwLockExt;
+use hifishifter_plugin_core::sync::MutexExt;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Mutex, RwLock, RwLockReadGuard, RwLockWriteGuard};

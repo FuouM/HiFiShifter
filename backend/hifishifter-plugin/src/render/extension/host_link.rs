@@ -1,5 +1,6 @@
 //! ARA render inputs: geometry and PCM come from the live host document.
 use super::*;
+use hifishifter_plugin_core::sync;
 
 impl ExtensionOwner {
     /// 调用方在短事务内冻结几何/参数/PCM，只复制本renderer授权源，不执行合成。
@@ -65,7 +66,7 @@ impl ExtensionOwner {
                 // 权威表里的锚层与 `pitch_edit_user_modified`。
                 // 【为什么读冻结的 `edits` 而不是再锁一次 `document.edits`】本函数在
                 // 调用方的短事务里工作，`edits` 就是那一刻冻结的快照（各调用点都写作
-                // `document.edits.lock_or_recover_ranked(crate::sync::LockRank::Edits).clone()`）。回头去锁活表既与本函数
+                // `document.edits.lock_or_recover_ranked(sync::LockRank::Edits).clone()`）。回头去锁活表既与本函数
                 // 其余输入不是同一代数据，也会在"调用方仍持有那把锁"的写法下**自锁**：
                 // `Mutex` 不可重入，整条渲染路径就此停死。
                 let edited = edits
@@ -228,7 +229,7 @@ impl ExtensionOwner {
         }
         let mut timeline = document
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+            .lock_or_recover_ranked(sync::LockRank::Timeline)
             .clone()
             .ok_or("host timeline unavailable")?;
         if let Some(tempo) = document.clock.tempo() {

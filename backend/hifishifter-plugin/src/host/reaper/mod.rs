@@ -1,9 +1,9 @@
 //! 核对官方REAPER SDK的原生宿主适配：只在原始UI/model线程读所属project的真实位置。
 //! ABI依据 justinfrankel/reaper-sdk c0eafe87863b2bf69c5c822760f1b32a753b211b，
 //! sdk/reaper_vst3_interfaces.h 与 reaper_plugin_functions.h。手写适配，不是SDK原文件。
-use crate::sync::MutexExt;
 use crate::vst3_abi::UnknownVtbl;
 use crate::vst3_abi::{alternate_iid, platform_iid, K_RESULT_OK};
+use hifishifter_plugin_core::sync::MutexExt;
 use std::ffi::{c_char, c_void};
 pub(super) mod item_chunk;
 pub(crate) use item_chunk::RewrittenItem;
@@ -564,7 +564,7 @@ impl NativeHost {
         placement: HostPlacement,
         chain: &dyn fx_state::FxChain,
     ) -> FxBypass {
-        let reading = match fx_state::read_chain(chain, crate::CLASS_NAME) {
+        let reading = match fx_state::read_chain(chain, hifishifter_plugin_core::CLASS_NAME) {
             Ok(reading) => reading,
             Err(error) => {
                 *self.bypass_note.lock_or_recover() = format!("{chain_kind} chain: {error}");

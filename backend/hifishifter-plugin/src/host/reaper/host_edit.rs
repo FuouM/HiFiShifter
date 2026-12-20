@@ -3,8 +3,8 @@ use super::{checked, HostClipTarget};
 use crate::editor::session::EditorSession;
 use crate::host::geometry::host_value_compatible;
 use crate::render::extension::{ExtensionOwner, RenderDirtyReason};
-use crate::sync::{MutexExt, DOCUMENT_TRANSACTION};
 use hifishifter_kernel::state::{Clip, ClipStatePatch, TimelineState};
+use hifishifter_plugin_core::sync::{self, MutexExt, DOCUMENT_TRANSACTION};
 use serde_json::Value;
 use std::ffi::{c_void, CStr};
 use std::sync::Arc;
@@ -1316,7 +1316,7 @@ pub(crate) fn execute_managed(
             let clip = {
                 let timeline = document
                     .timeline
-                    .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+                    .lock_or_recover_ranked(sync::LockRank::Timeline);
                 timeline
                     .as_ref()
                     .ok_or("host timeline unavailable")?
@@ -1378,7 +1378,7 @@ pub(crate) fn execute_managed(
                 }
                 let mut style = document
                     .edits
-                    .lock_or_recover_ranked(crate::sync::LockRank::Edits)
+                    .lock_or_recover_ranked(sync::LockRank::Edits)
                     .fades
                     .get(&target.geometry.item_id)
                     .cloned()
@@ -1725,10 +1725,8 @@ pub(crate) fn execute_managed(
         {
             let _transaction = document
                 .transaction
-                .lock_or_recover_named(DOCUMENT_TRANSACTION, crate::sync::LockRank::Transaction);
-            let mut edits = document
-                .edits
-                .lock_or_recover_ranked(crate::sync::LockRank::Edits);
+                .lock_or_recover_named(DOCUMENT_TRANSACTION, sync::LockRank::Transaction);
+            let mut edits = document.edits.lock_or_recover_ranked(sync::LockRank::Edits);
             edits.fades.extend(styles);
             edits.revision = edits
                 .revision
@@ -1744,10 +1742,8 @@ pub(crate) fn execute_managed(
         let changed = {
             let _transaction = document
                 .transaction
-                .lock_or_recover_named(DOCUMENT_TRANSACTION, crate::sync::LockRank::Transaction);
-            let mut edits = document
-                .edits
-                .lock_or_recover_ranked(crate::sync::LockRank::Edits);
+                .lock_or_recover_named(DOCUMENT_TRANSACTION, sync::LockRank::Transaction);
+            let mut edits = document.edits.lock_or_recover_ranked(sync::LockRank::Edits);
             let mut changed = false;
             for (item, local) in locals {
                 let entry = edits.clip_local.entry(item).or_default();

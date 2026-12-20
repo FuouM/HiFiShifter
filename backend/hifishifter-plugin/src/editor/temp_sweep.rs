@@ -48,7 +48,7 @@
 //! 也说明它数的是**尝试次数**而不是目录数。所以 `failures` 是一张按路径去重的
 //! "路径 → 原因"表，汇总行按原因分组。
 
-use crate::sync::MutexExt;
+use hifishifter_plugin_core::sync::MutexExt;
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};

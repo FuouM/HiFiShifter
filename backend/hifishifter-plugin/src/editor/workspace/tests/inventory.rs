@@ -1,4 +1,5 @@
 use super::*;
+use hifishifter_plugin_core::sync;
 
 #[test]
 fn item_source_snapshot_does_not_hold_items_while_waiting_for_regions() {
@@ -106,7 +107,7 @@ fn a_host_item_presents_exactly_one_clip_during_the_identity_upgrade() {
     Arc::make_mut(
         &mut *document
             .ui_tracks
-            .lock_or_recover_ranked(crate::sync::LockRank::UiTracks),
+            .lock_or_recover_ranked(sync::LockRank::UiTracks),
     )
     .insert(track.guid.clone(), track);
     document.present_host_inventory(&mut timeline, "");
@@ -152,7 +153,7 @@ fn a_region_shaped_relic_is_dropped_when_the_host_exposes_items() {
     Arc::make_mut(
         &mut *document
             .region_items
-            .lock_or_recover_ranked(crate::sync::LockRank::RegionItems),
+            .lock_or_recover_ranked(sync::LockRank::RegionItems),
     )
     .insert(key, item_id.clone());
     document
@@ -162,7 +163,7 @@ fn a_region_shaped_relic_is_dropped_when_the_host_exposes_items() {
     Arc::make_mut(
         &mut *document
             .ui_tracks
-            .lock_or_recover_ranked(crate::sync::LockRank::UiTracks),
+            .lock_or_recover_ranked(sync::LockRank::UiTracks),
     )
     .insert(track.guid.clone(), track);
     let mut timeline: TimelineState = serde_json::from_value(serde_json::json!({
@@ -224,7 +225,7 @@ fn two_host_tracks_must_not_collapse_into_one_model_track() {
     {
         let mut guard = document
             .ui_tracks
-            .lock_or_recover_ranked(crate::sync::LockRank::UiTracks);
+            .lock_or_recover_ranked(sync::LockRank::UiTracks);
         let tracks = Arc::make_mut(&mut *guard);
         tracks.insert(track_a.guid.clone(), track_a);
         tracks.insert(track_b.guid.clone(), track_b);
@@ -241,13 +242,13 @@ fn two_host_tracks_must_not_collapse_into_one_model_track() {
     Arc::make_mut(
         &mut *document
             .region_items
-            .lock_or_recover_ranked(crate::sync::LockRank::RegionItems),
+            .lock_or_recover_ranked(sync::LockRank::RegionItems),
     )
     .insert(11, item_a.clone());
     Arc::make_mut(
         &mut *document
             .region_items
-            .lock_or_recover_ranked(crate::sync::LockRank::RegionItems),
+            .lock_or_recover_ranked(sync::LockRank::RegionItems),
     )
     .insert(22, item_b.geometry.item_id.clone());
 
@@ -330,7 +331,7 @@ fn a_track_leaving_the_host_inventory_is_dropped_once_not_forever() {
     {
         let mut guard = document
             .ui_tracks
-            .lock_or_recover_ranked(crate::sync::LockRank::UiTracks);
+            .lock_or_recover_ranked(sync::LockRank::UiTracks);
         let tracks = Arc::make_mut(&mut *guard);
         tracks.insert(staying.guid.clone(), staying.clone());
         tracks.insert(leaving.guid.clone(), leaving.clone());
@@ -349,7 +350,7 @@ fn a_track_leaving_the_host_inventory_is_dropped_once_not_forever() {
     Arc::make_mut(
         &mut *document
             .ui_tracks
-            .lock_or_recover_ranked(crate::sync::LockRank::UiTracks),
+            .lock_or_recover_ranked(sync::LockRank::UiTracks),
     )
     .remove(&leaving.guid);
     document.present_host_inventory(&mut timeline, "");
@@ -412,7 +413,7 @@ fn a_clip_whose_item_leaves_the_inventory_is_dropped() {
     Arc::make_mut(
         &mut *document
             .ui_tracks
-            .lock_or_recover_ranked(crate::sync::LockRank::UiTracks),
+            .lock_or_recover_ranked(sync::LockRank::UiTracks),
     )
     .insert(track.guid.clone(), track);
 
@@ -428,7 +429,7 @@ fn a_clip_whose_item_leaves_the_inventory_is_dropped() {
     for track in Arc::make_mut(
         &mut *document
             .ui_tracks
-            .lock_or_recover_ranked(crate::sync::LockRank::UiTracks),
+            .lock_or_recover_ranked(sync::LockRank::UiTracks),
     )
     .values_mut()
     {
@@ -482,7 +483,7 @@ fn media_in_flight_items_excludes_terminal_states() {
     Arc::make_mut(
         &mut *document
             .region_items
-            .lock_or_recover_ranked(crate::sync::LockRank::RegionItems),
+            .lock_or_recover_ranked(sync::LockRank::RegionItems),
     )
     .insert(7, "{G}".into());
     document.regions.lock_or_recover().insert(

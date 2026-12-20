@@ -1,4 +1,5 @@
 use super::*;
+use hifishifter_plugin_core::sync;
 
 /// 原前端以base+position消费；停播seek也必须得到宿主绝对位置。
 #[test]
@@ -78,7 +79,7 @@ fn host_changes_and_bpm_sync_automatically_without_reloading() {
     let document = model.session();
     document
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .as_mut()
         .unwrap()
         .clips[0]
@@ -88,7 +89,7 @@ fn host_changes_and_bpm_sync_automatically_without_reloading() {
     loop {
         let synced = editor
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+            .lock_or_recover_ranked(sync::LockRank::Timeline)
             .clone();
         if synced.clips[0].start_sec == 2. && synced.bpm == 150. {
             break;
@@ -117,7 +118,7 @@ fn a_reversed_clip_is_materialized_instead_of_failing_the_session() {
     let document = model.session();
     let mut timeline = document
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+        .lock_or_recover_ranked(sync::LockRank::Timeline);
     let clip = &mut timeline.as_mut().unwrap().clips[0];
     clip.reversed = true;
     clip.takes[0].reversed = true;
@@ -127,7 +128,7 @@ fn a_reversed_clip_is_materialized_instead_of_failing_the_session() {
     wait_for_source_files(&editor);
     let loaded = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .clone();
     let clip = &loaded.clips[0];
     assert!(clip.reversed, "宿主事实要保留下来，界面才能显示倒放标记");
@@ -286,7 +287,7 @@ fn an_ara_only_host_loads_a_timeline_with_media_and_reports_read_only() {
     // 时间线：clip 带媒体身份，不是"等待宿主提供音频"的占位。
     let timeline = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .clone();
     assert_eq!(timeline.clips.len(), 1, "ARA-only 也必须出时间线");
     let source = timeline.clips[0]
@@ -314,7 +315,7 @@ fn forward_time_stretch_loads_the_real_host_geometry_in_original_gui_state() {
     {
         let mut timeline = document
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+            .lock_or_recover_ranked(sync::LockRank::Timeline);
         let clip = &mut timeline.as_mut().unwrap().clips[0];
         clip.length_sec = 8.0 / 44100.0;
         clip.takes[0].playback_rate = 0.5;
@@ -331,7 +332,7 @@ fn forward_time_stretch_loads_the_real_host_geometry_in_original_gui_state() {
     wait_for_source_files(&editor);
     let timeline = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+        .lock_or_recover_ranked(sync::LockRank::Timeline);
     assert_eq!(timeline.clips[0].playback_rate, 0.5);
     assert_eq!(timeline.clips[0].length_sec, 8.0 / 44100.0);
     drop(timeline);
@@ -406,7 +407,7 @@ fn playback_observation_does_not_wait_for_actor_timeline_or_render() {
     };
     let held = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+        .lock_or_recover_ranked(sync::LockRank::Timeline);
     editor
         .enqueue(UiRequest {
             id: 1,
@@ -504,7 +505,7 @@ fn effect_only_analysis_gate_does_not_block_none_or_plain_mix() {
     wait_for_source_files(&editor);
     let mut timeline = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .clone();
     let root = timeline.tracks[0].id.clone();
     timeline.ensure_params_for_root(&root);

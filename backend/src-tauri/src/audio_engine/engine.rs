@@ -12,9 +12,9 @@ use std::sync::{
 use std::thread;
 use std::time::{Duration, Instant};
 
-use super::byte_budget_cache::ByteBudgetCache;
 use arc_swap::ArcSwap;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use hifishifter_kernel::byte_budget_cache::ByteBudgetCache;
 
 use crate::state::TimelineState;
 use hifishifter_kernel::rt_retirement::RetirementKeeper;

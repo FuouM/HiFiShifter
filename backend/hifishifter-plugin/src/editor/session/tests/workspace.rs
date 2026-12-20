@@ -1,4 +1,5 @@
 use super::*;
+use hifishifter_plugin_core::sync;
 
 /// 某个组件存档里，所有权威的某条曲线是否包含给定取值。
 ///
@@ -32,7 +33,7 @@ fn goal_feedback_private_group_actor_edit_and_state_roundtrip() {
         Arc::make_mut(
             &mut *document
                 .ui_tracks
-                .lock_or_recover_ranked(crate::sync::LockRank::UiTracks),
+                .lock_or_recover_ranked(sync::LockRank::UiTracks),
         )
         .insert(guid.into(), track);
     }
@@ -71,7 +72,7 @@ fn goal_feedback_private_group_actor_edit_and_state_roundtrip() {
     assert!(
         document
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+            .lock_or_recover_ranked(sync::LockRank::Timeline)
             .as_ref()
             .unwrap()
             .tracks
@@ -82,7 +83,7 @@ fn goal_feedback_private_group_actor_edit_and_state_roundtrip() {
     assert_eq!(
         document
             .edits
-            .lock_or_recover_ranked(crate::sync::LockRank::Edits)
+            .lock_or_recover_ranked(sync::LockRank::Edits)
             .params["b"]
             .extra_curves["hifigan_tension"][0],
         20.,
@@ -99,9 +100,7 @@ fn goal_feedback_private_group_actor_edit_and_state_roundtrip() {
     // 【T2：曲线只在权威里】显示数组不再承载用户曲线，读权威的稀疏 run。
     for id in ["track", "b"] {
         let curve = {
-            let state = document
-                .edits
-                .lock_or_recover_ranked(crate::sync::LockRank::Edits);
+            let state = document.edits.lock_or_recover_ranked(sync::LockRank::Edits);
             state
                 .authority
                 .root(id)
@@ -129,7 +128,7 @@ fn goal_feedback_private_group_actor_edit_and_state_roundtrip() {
         restored.groups,
         document
             .edits
-            .lock_or_recover_ranked(crate::sync::LockRank::Edits)
+            .lock_or_recover_ranked(sync::LockRank::Edits)
             .groups,
         "组件保存必须保留共享GUID分组"
     );
@@ -142,14 +141,14 @@ fn goal_feedback_private_group_actor_edit_and_state_roundtrip() {
         .store(true, Ordering::Release);
     *cold_document
         .ui_tracks
-        .lock_or_recover_ranked(crate::sync::LockRank::UiTracks) = document.ui_tracks_snapshot();
+        .lock_or_recover_ranked(sync::LockRank::UiTracks) = document.ui_tracks_snapshot();
     cold_owners[0].restore_state(&parent_state).unwrap();
     cold_owners[1].restore_state(&encoded).unwrap();
     let cold_editor = cold_owners[0].editor_session().unwrap();
     wait_for_source_files(&cold_editor);
     let cold = cold_editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .clone();
     let cold_b = cold
         .tracks
@@ -165,7 +164,7 @@ fn goal_feedback_private_group_actor_edit_and_state_roundtrip() {
     );
     let cold_bytes = cold_document
         .edits
-        .lock_or_recover_ranked(crate::sync::LockRank::Edits)
+        .lock_or_recover_ranked(sync::LockRank::Edits)
         .encode()
         .unwrap();
     assert!(
@@ -297,14 +296,14 @@ fn workspace_components_share_the_original_actor_and_cross_track_history() {
     call(&a, &sa, &rx, 7, "history_step", json!({"delta":-1}));
     assert_eq!(
         a.timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+            .lock_or_recover_ranked(sync::LockRank::Timeline)
             .params_by_root_track[ta]
             .pitch_edit[0],
         60.
     );
     assert_eq!(
         a.timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+            .lock_or_recover_ranked(sync::LockRank::Timeline)
             .params_by_root_track[tb]
             .pitch_edit[0],
         64.
@@ -312,7 +311,7 @@ fn workspace_components_share_the_original_actor_and_cross_track_history() {
     call(&b, &sb, &rb, 8, "history_step", json!({"delta":1}));
     assert_eq!(
         a.timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+            .lock_or_recover_ranked(sync::LockRank::Timeline)
             .params_by_root_track[tb]
             .pitch_edit[0],
         67.
@@ -348,7 +347,7 @@ fn workspace_queued_requests_revalidate_original_routes_and_reject_unknown_views
     // 真实命令在timeline锁上停住，随后命令一定排队；clear/bind不需持document事务。
     let held = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+        .lock_or_recover_ranked(sync::LockRank::Timeline);
     editor
         .enqueue(UiRequest {
             id: 1,
@@ -376,7 +375,7 @@ fn workspace_queued_requests_revalidate_original_routes_and_reject_unknown_views
         model
             .session()
             .edits
-            .lock_or_recover_ranked(crate::sync::LockRank::Edits)
+            .lock_or_recover_ranked(sync::LockRank::Edits)
             .revision,
         0
     );
@@ -464,7 +463,7 @@ fn workspace_queued_origin_close_cannot_borrow_the_other_live_component() {
     };
     let held = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+        .lock_or_recover_ranked(sync::LockRank::Timeline);
     editor
         .enqueue(UiRequest {
             id: 1,
@@ -531,7 +530,7 @@ fn workspace_document_close_joins_actor_revokes_views_and_releases_model_pcm() {
     assert!(editor.analysis_workers.lock_or_recover().is_empty());
     assert!(document
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .is_none());
     assert!(document.edit_sources.lock_or_recover().is_empty());
     assert!(
@@ -571,7 +570,7 @@ fn workspace_scope_and_geometry_checks_reject_partial_or_stale_transactions() {
         assert_eq!(
             document
                 .edits
-                .lock_or_recover_ranked(crate::sync::LockRank::Edits)
+                .lock_or_recover_ranked(sync::LockRank::Edits)
                 .revision,
             0,
             "拒绝前不能部分提交"
@@ -589,7 +588,7 @@ fn workspace_scope_and_geometry_checks_reject_partial_or_stale_transactions() {
     assert_eq!(
         document
             .edits
-            .lock_or_recover_ranked(crate::sync::LockRank::Edits)
+            .lock_or_recover_ranked(sync::LockRank::Edits)
             .revision,
         0
     );
@@ -769,7 +768,7 @@ fn invalid_track_patch_cannot_partially_mutate_volume_or_create_history() {
     wait_for_source_files(&editor);
     let track = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .tracks[0]
         .id
         .clone();
@@ -782,7 +781,7 @@ fn invalid_track_patch_cannot_partially_mutate_volume_or_create_history() {
     assert_eq!(
         editor
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+            .lock_or_recover_ranked(sync::LockRank::Timeline)
             .tracks[0]
             .volume,
         1.

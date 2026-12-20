@@ -1,4 +1,5 @@
 use super::*;
+use hifishifter_plugin_core::sync;
 
 /// **音节分析只写回 actor 内的 active Take，且可见窗口被补成连续块。**
 ///
@@ -12,30 +13,30 @@ fn syllable_analysis_commit_fills_the_visible_window_and_is_not_history() {
     wait_for_source_files(&editor);
     let clip_id = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .clips[0]
         .id
         .clone();
     let track_id = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .tracks[0]
         .id
         .clone();
     let take_id = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .clips[0]
         .active_take()
         .id
         .clone();
     let frame_period_ms = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .frame_period_ms();
     let source_path = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .clips[0]
         .active_take()
         .source_path
@@ -44,7 +45,7 @@ fn syllable_analysis_commit_fills_the_visible_window_and_is_not_history() {
     let digest = {
         let timeline = editor
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+            .lock_or_recover_ranked(sync::LockRank::Timeline);
         syllable_source_digest(
             &source_path,
             timeline.clips[0].active_take(),
@@ -61,7 +62,7 @@ fn syllable_analysis_commit_fills_the_visible_window_and_is_not_history() {
         source_window: (0.0, 4.0 / 44100.0),
         snapshot: editor
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+            .lock_or_recover_ranked(sync::LockRank::Timeline)
             .clone(),
     };
     editor.syllable_flights.lock_or_recover().insert(
@@ -93,7 +94,7 @@ fn syllable_analysis_commit_fills_the_visible_window_and_is_not_history() {
     });
     let timeline = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+        .lock_or_recover_ranked(sync::LockRank::Timeline);
     let analysis = timeline.clips[0]
         .active_take()
         .syllable_analysis
@@ -156,7 +157,7 @@ fn a_stale_syllable_result_is_dropped_without_touching_the_timeline() {
     let (clip_id, take_id, source_path) = {
         let timeline = editor
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+            .lock_or_recover_ranked(sync::LockRank::Timeline);
         let clip = &timeline.clips[0];
         (
             clip.id.clone(),
@@ -191,7 +192,7 @@ fn a_stale_syllable_result_is_dropped_without_touching_the_timeline() {
     assert!(
         editor
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+            .lock_or_recover_ranked(sync::LockRank::Timeline)
             .clips[0]
             .active_take()
             .syllable_analysis
@@ -250,14 +251,14 @@ fn a_committed_syllable_result_is_captured_into_the_document_edits() {
             // the ARA-only fixture and Capture keep their original Take IDs.
             let mut live = editor
                 .timeline
-                .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+                .lock_or_recover_ranked(sync::LockRank::Timeline);
             let take_id = format!("{}take", editor.namespace);
             live.clips[0].takes[0].id = take_id.clone();
             live.clips[0].active_take_id = Some(take_id);
         }
         let timeline = editor
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+            .lock_or_recover_ranked(sync::LockRank::Timeline)
             .clone();
         let clip = &timeline.clips[0];
         let take = clip.active_take().clone();
@@ -300,7 +301,7 @@ fn a_committed_syllable_result_is_captured_into_the_document_edits() {
             .unwrap();
         let committed = editor
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+            .lock_or_recover_ranked(sync::LockRank::Timeline)
             .clips[0]
             .active_take()
             .syllable_analysis
@@ -309,7 +310,7 @@ fn a_committed_syllable_result_is_captured_into_the_document_edits() {
         assert_eq!(
             document
                 .edits
-                .lock_or_recover_ranked(crate::sync::LockRank::Edits)
+                .lock_or_recover_ranked(sync::LockRank::Edits)
                 .take_syllables
                 .get(&crate::state_channel::TakeSyllableKey {
                     clip_id: "clip".into(),
@@ -322,7 +323,7 @@ fn a_committed_syllable_result_is_captured_into_the_document_edits() {
         assert_eq!(
             editor
                 .timeline
-                .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+                .lock_or_recover_ranked(sync::LockRank::Timeline)
                 .clips[0]
                 .active_take()
                 .syllable_analysis
@@ -335,7 +336,7 @@ fn a_committed_syllable_result_is_captured_into_the_document_edits() {
         assert_eq!(
             editor
                 .timeline
-                .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+                .lock_or_recover_ranked(sync::LockRank::Timeline)
                 .clips[0]
                 .active_take()
                 .syllable_analysis
@@ -361,7 +362,7 @@ fn a_committed_syllable_result_is_captured_into_the_document_edits() {
             request.source_path,
             cold_editor
                 .timeline
-                .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+                .lock_or_recover_ranked(sync::LockRank::Timeline)
                 .clips[0]
                 .active_take()
                 .source_path
@@ -370,7 +371,7 @@ fn a_committed_syllable_result_is_captured_into_the_document_edits() {
         );
         let cold_clip_id = cold_editor
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+            .lock_or_recover_ranked(sync::LockRank::Timeline)
             .clips[0]
             .id
             .clone();
@@ -386,7 +387,7 @@ fn a_committed_syllable_result_is_captured_into_the_document_edits() {
         );
         let restored = cold_editor
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+            .lock_or_recover_ranked(sync::LockRank::Timeline)
             .clips[0]
             .active_take()
             .syllable_analysis
@@ -421,7 +422,7 @@ fn a_committed_syllable_result_is_captured_into_the_document_edits() {
         assert!(
             cold_editor
                 .timeline
-                .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+                .lock_or_recover_ranked(sync::LockRank::Timeline)
                 .clips[0]
                 .active_take()
                 .syllable_analysis
@@ -445,7 +446,7 @@ fn take_syllables_do_not_invalidate_the_audio_workspace_projection() {
     let before = document.workspace_projection().unwrap();
     document
         .edits
-        .lock_or_recover_ranked(crate::sync::LockRank::Edits)
+        .lock_or_recover_ranked(sync::LockRank::Edits)
         .take_syllables
         .insert(
             crate::state_channel::TakeSyllableKey {

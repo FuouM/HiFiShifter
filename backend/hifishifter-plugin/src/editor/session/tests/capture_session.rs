@@ -1,4 +1,5 @@
 use super::*;
+use hifishifter_plugin_core::sync;
 
 /// **从未绑定过 ARA 的实例必须能拿到编辑器会话 —— 哪怕形态还没落定。**
 ///
@@ -160,7 +161,7 @@ fn capture_session_body(session: &Arc<EditorSession>) {
     let (root, path) = {
         let timeline = session
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+            .lock_or_recover_ranked(sync::LockRank::Timeline);
         assert_eq!(timeline.tracks.len(), 1, "Capture 只有一条自建轨道");
         assert_eq!(timeline.clips.len(), 1, "录进来的音频必须出现在时间线上");
         assert_eq!(
@@ -187,7 +188,7 @@ fn capture_session_body(session: &Arc<EditorSession>) {
     {
         let mut timeline = session
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+            .lock_or_recover_ranked(sync::LockRank::Timeline);
         let params = timeline.params_by_root_track.get_mut(&root).unwrap();
         params.pitch_edit = vec![62.0; 8];
         params.pitch_edit_user_modified = true;
@@ -196,7 +197,7 @@ fn capture_session_body(session: &Arc<EditorSession>) {
     {
         let timeline = session
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+            .lock_or_recover_ranked(sync::LockRank::Timeline);
         let params = timeline.params_by_root_track.get(&root).unwrap();
         // 【为什么不断言长度】`ensure_params_for_root` 会把曲线规整到"当前工程长度的
         // 目标帧数"（这里比 8 长），那是它的既定职责。要看的是**用户写下的那几个值
@@ -226,7 +227,7 @@ fn capture_session_body(session: &Arc<EditorSession>) {
     assert!(!session.transport().1, "Capture 没有宿主播放控制");
     let current = session
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .clone();
     session.publish_timeline(current);
     assert!(

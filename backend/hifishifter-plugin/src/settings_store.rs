@@ -13,8 +13,8 @@
 //! 的用户配置，一次 `cargo test` 就会改掉开发者自己的设置，并行测试之间也会互踩。
 //! 测试一律落在进程私有的临时目录。
 
-use crate::sync::MutexExt;
 use hifishifter_kernel::config::UiSettings;
+use hifishifter_plugin_core::sync::MutexExt;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Mutex;

@@ -1,5 +1,5 @@
 use super::*;
-use crate::sync::MutexExt;
+use hifishifter_plugin_core::sync::{self, MutexExt};
 
 /// **不变量 I4：一条 take 都读不出来时，这一条 item 降级，清单绝不 panic。**
 ///
@@ -59,7 +59,7 @@ fn ui_inventory_keeps_muted_item_and_empty_track_without_audio_assignments() {
     Arc::make_mut(
         &mut *document
             .ui_tracks
-            .lock_or_recover_ranked(crate::sync::LockRank::UiTracks),
+            .lock_or_recover_ranked(sync::LockRank::UiTracks),
     )
     .insert(track.guid.clone(), track.clone());
     let mut timeline = hifishifter_kernel::state::TimelineState::default();
@@ -77,7 +77,7 @@ fn ui_inventory_keeps_muted_item_and_empty_track_without_audio_assignments() {
     Arc::make_mut(
         &mut *document
             .ui_tracks
-            .lock_or_recover_ranked(crate::sync::LockRank::UiTracks),
+            .lock_or_recover_ranked(sync::LockRank::UiTracks),
     )
     .insert(empty.guid.clone(), empty);
     document.present_host_inventory(&mut timeline, "ui-");
@@ -374,7 +374,7 @@ fn loop_source_is_read_from_the_item_and_projected() {
     Arc::make_mut(
         &mut *document
             .ui_tracks
-            .lock_or_recover_ranked(crate::sync::LockRank::UiTracks),
+            .lock_or_recover_ranked(sync::LockRank::UiTracks),
     )
     .insert(track.guid.clone(), track);
     let mut timeline = hifishifter_kernel::state::TimelineState::default();
@@ -413,7 +413,7 @@ fn inventory_projects_the_curvature_of_the_host_axis_in_use() {
     Arc::make_mut(
         &mut *document
             .ui_tracks
-            .lock_or_recover_ranked(crate::sync::LockRank::UiTracks),
+            .lock_or_recover_ranked(sync::LockRank::UiTracks),
     )
     .insert(track.guid.clone(), track);
     let mut timeline = hifishifter_kernel::state::TimelineState::default();
@@ -439,7 +439,7 @@ fn host_media_state_separates_the_causes() {
     Arc::make_mut(
         &mut *document
             .ui_tracks
-            .lock_or_recover_ranked(crate::sync::LockRank::UiTracks),
+            .lock_or_recover_ranked(sync::LockRank::UiTracks),
     )
     .insert(track.guid.clone(), track);
 
@@ -633,13 +633,13 @@ fn claimed_item(
     Arc::make_mut(
         &mut *document
             .ui_tracks
-            .lock_or_recover_ranked(crate::sync::LockRank::UiTracks),
+            .lock_or_recover_ranked(sync::LockRank::UiTracks),
     )
     .insert(track.guid.clone(), track);
     Arc::make_mut(
         &mut *document
             .region_items
-            .lock_or_recover_ranked(crate::sync::LockRank::RegionItems),
+            .lock_or_recover_ranked(sync::LockRank::RegionItems),
     )
     .insert(7, item_id.clone());
     document
@@ -699,7 +699,7 @@ fn a_switched_take_is_reported_immediately_and_stays_idempotent() {
     Arc::make_mut(
         &mut *document
             .ui_tracks
-            .lock_or_recover_ranked(crate::sync::LockRank::UiTracks),
+            .lock_or_recover_ranked(sync::LockRank::UiTracks),
     )
     .insert(track.guid.clone(), track);
 
@@ -707,7 +707,7 @@ fn a_switched_take_is_reported_immediately_and_stays_idempotent() {
     Arc::make_mut(
         &mut *document
             .region_items
-            .lock_or_recover_ranked(crate::sync::LockRank::RegionItems),
+            .lock_or_recover_ranked(sync::LockRank::RegionItems),
     )
     .insert(7, item_id.clone());
     document
@@ -753,13 +753,13 @@ fn an_authorized_but_unreadable_source_reports_its_real_reason() {
     Arc::make_mut(
         &mut *document
             .ui_tracks
-            .lock_or_recover_ranked(crate::sync::LockRank::UiTracks),
+            .lock_or_recover_ranked(sync::LockRank::UiTracks),
     )
     .insert(track.guid.clone(), track);
     Arc::make_mut(
         &mut *document
             .region_items
-            .lock_or_recover_ranked(crate::sync::LockRank::RegionItems),
+            .lock_or_recover_ranked(sync::LockRank::RegionItems),
     )
     .insert(7, item_id.clone());
     document.regions.lock_or_recover().insert(
@@ -804,7 +804,7 @@ fn skipped_regions_are_reported_in_the_payload() {
     Arc::make_mut(
         &mut *document
             .ui_tracks
-            .lock_or_recover_ranked(crate::sync::LockRank::UiTracks),
+            .lock_or_recover_ranked(sync::LockRank::UiTracks),
     )
     .insert(track.guid.clone(), track);
     document
@@ -845,7 +845,7 @@ fn an_unreadable_direction_is_assumed_forward() {
     Arc::make_mut(
         &mut *document
             .ui_tracks
-            .lock_or_recover_ranked(crate::sync::LockRank::UiTracks),
+            .lock_or_recover_ranked(sync::LockRank::UiTracks),
     )
     .insert(track.guid.clone(), track);
 
@@ -856,7 +856,7 @@ fn an_unreadable_direction_is_assumed_forward() {
     Arc::make_mut(
         &mut *document
             .region_items
-            .lock_or_recover_ranked(crate::sync::LockRank::RegionItems),
+            .lock_or_recover_ranked(sync::LockRank::RegionItems),
     )
     .insert(7, item_id.clone());
     document.decorate_host_media_locked(&mut payload, "ui-");
@@ -892,7 +892,7 @@ fn host_take_set_projects_every_take_without_any_source_path() {
     Arc::make_mut(
         &mut *document
             .ui_tracks
-            .lock_or_recover_ranked(crate::sync::LockRank::UiTracks),
+            .lock_or_recover_ranked(sync::LockRank::UiTracks),
     )
     .insert(track.guid.clone(), track);
     let mut timeline = hifishifter_kernel::state::TimelineState::default();
@@ -936,14 +936,14 @@ fn an_authorized_take_keeps_its_media_through_inventory_rebuild() {
     Arc::make_mut(
         &mut *document
             .ui_tracks
-            .lock_or_recover_ranked(crate::sync::LockRank::UiTracks),
+            .lock_or_recover_ranked(sync::LockRank::UiTracks),
     )
     .insert(track.guid.clone(), track);
     // ARA 侧认领了该 item，并记下了授权那一刻的 active take GUID。
     Arc::make_mut(
         &mut *document
             .region_items
-            .lock_or_recover_ranked(crate::sync::LockRank::RegionItems),
+            .lock_or_recover_ranked(sync::LockRank::RegionItems),
     )
     .insert(7, item_id.clone());
     document
@@ -991,7 +991,7 @@ fn an_authorized_take_keeps_its_media_through_inventory_rebuild() {
     Arc::make_mut(
         &mut *document
             .ui_tracks
-            .lock_or_recover_ranked(crate::sync::LockRank::UiTracks),
+            .lock_or_recover_ranked(sync::LockRank::UiTracks),
     )
     .insert(grown.guid.clone(), grown);
     document
@@ -1041,7 +1041,7 @@ fn media_is_not_withheld_when_the_authorization_record_is_missing() {
     Arc::make_mut(
         &mut *document
             .ui_tracks
-            .lock_or_recover_ranked(crate::sync::LockRank::UiTracks),
+            .lock_or_recover_ranked(sync::LockRank::UiTracks),
     )
     .insert(track.guid.clone(), track);
     // 该 item 已被某条活 region 认领 —— 但授权记录**一条都没有**（重开工程的形状）。
@@ -1052,7 +1052,7 @@ fn media_is_not_withheld_when_the_authorization_record_is_missing() {
     Arc::make_mut(
         &mut *document
             .region_items
-            .lock_or_recover_ranked(crate::sync::LockRank::RegionItems),
+            .lock_or_recover_ranked(sync::LockRank::RegionItems),
     )
     .insert(7, item_id.clone());
     assert!(document.authorized_takes.lock_or_recover().is_empty());
@@ -1110,13 +1110,13 @@ fn a_take_switch_to_the_same_file_keeps_the_authorized_media() {
     Arc::make_mut(
         &mut *document
             .ui_tracks
-            .lock_or_recover_ranked(crate::sync::LockRank::UiTracks),
+            .lock_or_recover_ranked(sync::LockRank::UiTracks),
     )
     .insert(track.guid.clone(), track);
     Arc::make_mut(
         &mut *document
             .region_items
-            .lock_or_recover_ranked(crate::sync::LockRank::RegionItems),
+            .lock_or_recover_ranked(sync::LockRank::RegionItems),
     )
     .insert(7, item_id.clone());
     // GUID 对不上任何一个 take（模拟"切到了别的 take"），但文件路径对得上。
@@ -1185,7 +1185,7 @@ fn a_channel_mode_change_survives_the_inventory_rebuild() {
     Arc::make_mut(
         &mut *document
             .ui_tracks
-            .lock_or_recover_ranked(crate::sync::LockRank::UiTracks),
+            .lock_or_recover_ranked(sync::LockRank::UiTracks),
     )
     .insert(track.guid.clone(), track);
     let mut timeline = hifishifter_kernel::state::TimelineState::default();
@@ -1200,7 +1200,7 @@ fn a_channel_mode_change_survives_the_inventory_rebuild() {
     Arc::make_mut(
         &mut *document
             .ui_tracks
-            .lock_or_recover_ranked(crate::sync::LockRank::UiTracks),
+            .lock_or_recover_ranked(sync::LockRank::UiTracks),
     )
     .insert(refreshed.guid.clone(), refreshed);
     document.present_host_inventory(&mut timeline, "ui-");
@@ -1236,7 +1236,7 @@ fn an_unclaimed_item_reports_unclaimed() {
     Arc::make_mut(
         &mut *document
             .ui_tracks
-            .lock_or_recover_ranked(crate::sync::LockRank::UiTracks),
+            .lock_or_recover_ranked(sync::LockRank::UiTracks),
     )
     .insert(track.guid.clone(), track);
     // 【刻意不写 region_items】这正是"这一轮没有任何 region 认领它"的形状。

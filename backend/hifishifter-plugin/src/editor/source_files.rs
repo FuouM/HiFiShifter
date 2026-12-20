@@ -1,5 +1,5 @@
 use crate::render::source::SourcePcm;
-use crate::sync::MutexExt;
+use hifishifter_plugin_core::sync::MutexExt;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{

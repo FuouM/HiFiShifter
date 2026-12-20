@@ -32,7 +32,7 @@
 //! 下一次，而那次错误的后果是"take 实例去读轨道链"（回到今天的 bug）。
 
 use super::{checked, fx_state, HostVtbl, NativeHost};
-use crate::sync::MutexExt;
+use hifishifter_plugin_core::sync::MutexExt;
 use std::ffi::{c_void, CStr};
 
 /// 本实例在宿主里挂在哪里。
@@ -250,7 +250,8 @@ impl NativeHost {
             if !take.is_null() && self.validate_object(take, c"MediaItem_Take*", authorized) {
                 if let Some(row) = self.take_chain_owner(take, authorized) {
                     let chain = fx_state::TakeChain::new(take_api, take, authorized);
-                    if let Ok(facts) = fx_state::probe(&chain, crate::CLASS_NAME) {
+                    if let Ok(facts) = fx_state::probe(&chain, hifishifter_plugin_core::CLASS_NAME)
+                    {
                         probe.take = Some(TakeProbe {
                             track: row.0,
                             item: row.1,
@@ -267,7 +268,7 @@ impl NativeHost {
             .unwrap_or(std::ptr::null_mut());
         if !track.is_null() && self.validate_object(track, c"MediaTrack*", authorized) {
             let chain = fx_state::TrackChain::new(&api.track, track, authorized);
-            if let Ok(facts) = fx_state::probe(&chain, crate::CLASS_NAME) {
+            if let Ok(facts) = fx_state::probe(&chain, hifishifter_plugin_core::CLASS_NAME) {
                 probe.track = Some(TrackProbe {
                     track: track as usize,
                     facts,

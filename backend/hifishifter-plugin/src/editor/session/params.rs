@@ -6,6 +6,7 @@
 //! 方法自 `session.rs` 的巨型 `impl` 块机械搬家而来 —— 会话语义不动。
 
 use super::*;
+use hifishifter_plugin_core::sync;
 /// 把 64 位十六进制的 blake3 摘要截成日志里可读的短形式。
 ///
 /// 【为什么截】两个完整摘要并排就是 128 个字符，那会把整行挤出日志查看器的可视宽度，
@@ -30,13 +31,13 @@ impl EditorSession {
         let current: hifishifter_kernel::param_blocks::ParamBlockEditSet = {
             let timeline = self
                 .timeline
-                .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+                .lock_or_recover_ranked(sync::LockRank::Timeline)
                 .clone();
             let native = root.strip_prefix(&self.namespace).unwrap_or(root);
             if let Some(document) = self.document() {
                 document
                     .edits
-                    .lock_or_recover_ranked(crate::sync::LockRank::Edits)
+                    .lock_or_recover_ranked(sync::LockRank::Edits)
                     .param_block_edits
                     .get(native)
                     .cloned()
@@ -71,7 +72,7 @@ impl EditorSession {
         } else {
             let mut timeline = self
                 .timeline
-                .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+                .lock_or_recover_ranked(sync::LockRank::Timeline);
             if !patches.is_empty()
                 && expected_curve != Some(self.generation.load(Ordering::Acquire))
             {
@@ -91,7 +92,7 @@ impl EditorSession {
         {
             let mut timeline = self
                 .timeline
-                .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+                .lock_or_recover_ranked(sync::LockRank::Timeline);
             timeline.ensure_params_for_root(root);
             timeline
                 .params_by_root_track
@@ -128,13 +129,13 @@ impl EditorSession {
         let (current, timeline) = {
             let timeline = self
                 .timeline
-                .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+                .lock_or_recover_ranked(sync::LockRank::Timeline)
                 .clone();
             let native = root.strip_prefix(&self.namespace).unwrap_or(root);
             let current = if let Some(document) = self.document() {
                 document
                     .edits
-                    .lock_or_recover_ranked(crate::sync::LockRank::Edits)
+                    .lock_or_recover_ranked(sync::LockRank::Edits)
                     .param_block_edits
                     .get(native)
                     .cloned()
@@ -214,7 +215,7 @@ impl EditorSession {
         let document = self.document()?;
         let timeline = self
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+            .lock_or_recover_ranked(sync::LockRank::Timeline)
             .clone();
         let mut history = self.history.lock_or_recover();
         let previous = history.position;
@@ -300,7 +301,7 @@ impl EditorSession {
             Ok(curve_changed) => {
                 let hash_after = document
                     .edits
-                    .lock_or_recover_ranked(crate::sync::LockRank::Edits)
+                    .lock_or_recover_ranked(sync::LockRank::Edits)
                     .authority
                     .content_hash();
                 log::info!(
@@ -317,7 +318,7 @@ impl EditorSession {
                 }
                 let layouts = document
                     .edits
-                    .lock_or_recover_ranked(crate::sync::LockRank::Edits)
+                    .lock_or_recover_ranked(sync::LockRank::Edits)
                     .param_block_edits
                     .clone();
                 for root in layouts.keys() {

@@ -1,6 +1,6 @@
 //! ARA 文档绑定、region 分配与离线准备。
 use super::*;
-use crate::sync::DOCUMENT_TRANSACTION;
+use hifishifter_plugin_core::sync::{self, DOCUMENT_TRANSACTION};
 
 /// 实例 **writer 身份**的发号器（诊断 / 日志读数，不参与任何行为判定 —— 旁通表决
 /// 看的是输入读数，不是身份）。
@@ -183,10 +183,9 @@ impl ExtensionOwner {
                         return;
                     };
                     // assignment写入、撤销和最终发布必须共用此短事务，消除check→publish竞态。
-                    let _transaction = document.transaction.lock_or_recover_named(
-                        DOCUMENT_TRANSACTION,
-                        crate::sync::LockRank::Transaction,
-                    );
+                    let _transaction = document
+                        .transaction
+                        .lock_or_recover_named(DOCUMENT_TRANSACTION, sync::LockRank::Transaction);
                     let keys = keys.iter().map(|key| *key as RegionKey).collect::<Vec<_>>();
                     // 【为什么逐条过滤而不是整批作废】`resolve` 是整批语义：一条坏 key
                     // （跨文档/已销毁）就让**整批**返回 `Err`。而宿主会把当前分配整体重发，
@@ -777,7 +776,7 @@ impl ExtensionOwner {
         {
             let _transaction = document
                 .transaction
-                .lock_or_recover_named(DOCUMENT_TRANSACTION, crate::sync::LockRank::Transaction);
+                .lock_or_recover_named(DOCUMENT_TRANSACTION, sync::LockRank::Transaction);
             if !document.is_alive() {
                 return Err("offline renderer closed".into());
             }
@@ -789,7 +788,7 @@ impl ExtensionOwner {
                 model: document.revision.load(Ordering::Acquire),
                 edit: document
                     .edits
-                    .lock_or_recover_ranked(crate::sync::LockRank::Edits)
+                    .lock_or_recover_ranked(sync::LockRank::Edits)
                     .revision,
                 epoch: document.render_epoch.load(Ordering::Acquire),
                 assignment: self.assignment_revision(),
@@ -884,10 +883,9 @@ impl ExtensionOwner {
         let mut attempts = 0usize;
         loop {
             {
-                let _transaction = document.transaction.lock_or_recover_named(
-                    DOCUMENT_TRANSACTION,
-                    crate::sync::LockRank::Transaction,
-                );
+                let _transaction = document
+                    .transaction
+                    .lock_or_recover_named(DOCUMENT_TRANSACTION, sync::LockRank::Transaction);
                 if self.is_closed() || !document.is_alive() {
                     return Err("offline renderer closed".into());
                 }
@@ -899,7 +897,7 @@ impl ExtensionOwner {
                     model: document.revision.load(Ordering::Acquire),
                     edit: document
                         .edits
-                        .lock_or_recover_ranked(crate::sync::LockRank::Edits)
+                        .lock_or_recover_ranked(sync::LockRank::Edits)
                         .revision,
                     epoch: document.render_epoch.load(Ordering::Acquire),
                     assignment: self.assignment_revision(),
@@ -1164,7 +1162,7 @@ impl ExtensionOwner {
         let (model, edit, epoch, assignment, keys, version, input) = {
             let _transaction = document
                 .transaction
-                .lock_or_recover_named(DOCUMENT_TRANSACTION, crate::sync::LockRank::Transaction);
+                .lock_or_recover_named(DOCUMENT_TRANSACTION, sync::LockRank::Transaction);
             if !document.model_settled.load(Ordering::Acquire) {
                 // 【这一条是"完全不渲染"的头号来源】`model_settled` 只有
                 // `prepare_renderers` 能置真，而它自己会因为拿不到事务而早退（现场
@@ -1177,7 +1175,7 @@ impl ExtensionOwner {
             }
             let edits = document
                 .edits
-                .lock_or_recover_ranked(crate::sync::LockRank::Edits)
+                .lock_or_recover_ranked(sync::LockRank::Edits)
                 .clone();
             let (keys, input) = self.ara_render_input(&document, &edits, edits.revision > 0)?;
             // 【版本必须与输入同代】assignment 在 `ara_render_input` 之前读：它描述的是
@@ -1395,7 +1393,7 @@ impl ExtensionOwner {
         let superseded = {
             let _transaction = document
                 .transaction
-                .lock_or_recover_named(DOCUMENT_TRANSACTION, crate::sync::LockRank::Transaction);
+                .lock_or_recover_named(DOCUMENT_TRANSACTION, sync::LockRank::Transaction);
             if cancel.load(Ordering::Acquire) || !document.model_settled.load(Ordering::Acquire) {
                 // 【这里丢掉的是**一份已经算完的快照**】渲染已经跑完了，只是世界在
                 // 这之后变了。丢掉它是正确的（旧内容不能发布），但把脏位一起清掉是
@@ -1405,7 +1403,7 @@ impl ExtensionOwner {
             if document.revision.load(Ordering::Acquire) != model
                 || document
                     .edits
-                    .lock_or_recover_ranked(crate::sync::LockRank::Edits)
+                    .lock_or_recover_ranked(sync::LockRank::Edits)
                     .revision
                     != edit
                 || document.render_epoch.load(Ordering::Acquire) != epoch

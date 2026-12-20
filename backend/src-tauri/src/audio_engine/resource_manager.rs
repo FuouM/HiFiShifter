@@ -3,9 +3,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
 
-use super::byte_budget_cache::ByteBudgetCache;
 use super::io::decode_resampled_stereo;
 use super::types::{AudioKey, EngineCommand, ResampledStereo};
+use hifishifter_kernel::byte_budget_cache::ByteBudgetCache;
 
 /// Maximum number of decoded audio entries to retain in memory.
 /// Prevents unbounded RAM growth when many unique sources are loaded.

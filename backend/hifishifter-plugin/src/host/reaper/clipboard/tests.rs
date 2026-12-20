@@ -1,4 +1,5 @@
 use super::*;
+use hifishifter_plugin_core::sync;
 
 /// 确切宿主创建已回流时不等神经PCM；来源未授权仍显式pending且没有路径可读。
 #[test]
@@ -14,7 +15,7 @@ fn goal_feedback_media_receipt_returns_before_audio_is_ready() {
     Arc::make_mut(
         &mut *document
             .ui_tracks
-            .lock_or_recover_ranked(crate::sync::LockRank::UiTracks),
+            .lock_or_recover_ranked(sync::LockRank::UiTracks),
     )
     .insert(track.guid.clone(), track.clone());
     let mut timeline = hifishifter_kernel::state::TimelineState::default();

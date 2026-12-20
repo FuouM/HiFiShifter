@@ -12,6 +12,7 @@
  */
 
 use super::session::EditorSession;
+use hifishifter_plugin_core::sync;
 use serde::Serialize;
 use serde_json::Value;
 
@@ -33,7 +34,7 @@ impl EditorSession {
         let clip_id = input["clipId"].as_str().ok_or("clipId missing")?;
         let clip = self
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+            .lock_or_recover_ranked(sync::LockRank::Timeline)
             .clips
             .iter()
             .find(|clip| clip.id == clip_id)

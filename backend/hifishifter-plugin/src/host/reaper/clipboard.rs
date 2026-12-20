@@ -4,9 +4,9 @@ use crate::editor::session::EditorSession;
 use crate::host::geometry::{host_value_compatible, HostClipGeometry};
 use crate::render::document::DocumentSession;
 use crate::render::extension::{ExtensionOwner, RenderDirtyReason};
-use crate::sync::{MutexExt, DOCUMENT_TRANSACTION};
 use hifishifter_kernel::editor::param_authority::PlacedRun;
 use hifishifter_kernel::state::{Clip, TimelineState};
+use hifishifter_plugin_core::sync::{self, MutexExt, DOCUMENT_TRANSACTION};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
@@ -113,7 +113,7 @@ fn selected_clips(
     }
     let timeline = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+        .lock_or_recover_ranked(sync::LockRank::Timeline);
     let mut seen = BTreeSet::new();
     ids.into_iter()
         .map(|id| {
@@ -173,7 +173,7 @@ fn capture(
     let mut clips = selected_clips(editor, input, false)?;
     let mut tracks = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .tracks
         .clone();
     tracks.sort_by_key(|track| track.order);
@@ -239,16 +239,14 @@ fn capture(
 fn capture_curve_seed(document: &DocumentSession, clip: &Clip) -> Option<ClipCurveSeed> {
     let _transaction = document
         .transaction
-        .lock_or_recover_named(DOCUMENT_TRANSACTION, crate::sync::LockRank::Transaction);
+        .lock_or_recover_named(DOCUMENT_TRANSACTION, sync::LockRank::Transaction);
     // 【锁序】文档声明的顺序是 `transaction → edits → timeline`。这里先克隆
     // `timeline`（guard 立即释放）再取 `edits`，不构成嵌套。
     let timeline = document
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .clone()?;
-    let edits = document
-        .edits
-        .lock_or_recover_ranked(crate::sync::LockRank::Edits);
+    let edits = document.edits.lock_or_recover_ranked(sync::LockRank::Edits);
     let root = root_track_of(&timeline, &clip.track_id);
     let authority = edits.authority.root(&root)?;
     let start = clip.start_sec;
@@ -514,7 +512,7 @@ pub(crate) fn plan_paste(
     let (mut current, selected) = {
         let timeline = editor
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+            .lock_or_recover_ranked(sync::LockRank::Timeline);
         (timeline.tracks.clone(), timeline.selected_track_id.clone())
     };
     current.sort_by_key(|track| track.order);
@@ -610,10 +608,8 @@ pub(crate) fn execute_paste(
         if let Some(seed) = item.seed.as_ref().filter(|seed| !seed.is_empty()) {
             let _transaction = document
                 .transaction
-                .lock_or_recover_named(DOCUMENT_TRANSACTION, crate::sync::LockRank::Transaction);
-            let mut edits = document
-                .edits
-                .lock_or_recover_ranked(crate::sync::LockRank::Edits);
+                .lock_or_recover_named(DOCUMENT_TRANSACTION, sync::LockRank::Transaction);
+            let mut edits = document.edits.lock_or_recover_ranked(sync::LockRank::Edits);
             edits.authority.place_runs_from_window(
                 &root,
                 (seed.start_sec, seed.start_sec + seed.length_sec),
@@ -771,7 +767,7 @@ impl MediaReceipt {
             }
             let track = document
                 .ui_tracks
-                .lock_or_recover_ranked(crate::sync::LockRank::UiTracks)
+                .lock_or_recover_ranked(sync::LockRank::UiTracks)
                 .get(track_guid)
                 .map(|track| track.id.clone());
             if track.is_none_or(|track| clip["track_id"] != format!("{namespace}{track}")) {

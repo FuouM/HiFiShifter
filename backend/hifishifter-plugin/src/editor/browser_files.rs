@@ -3,7 +3,7 @@
 //! ARA 供源。唯一的例外是三个**只读媒体探测**命令（元信息 / 解码前缀 / 容器音轨表），
 //! 它们额外接受用户显式指过的绝对媒体路径 —— 判据见 `browser_media_path`。
 use super::session::EditorSession;
-use crate::sync::MutexExt;
+use hifishifter_plugin_core::sync::MutexExt;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 

@@ -1,4 +1,5 @@
 use super::*;
+use hifishifter_plugin_core::sync;
 
 /// **MIDI 片段的媒体状态是 `midi_ready`，不是 `ready`。**
 ///
@@ -41,7 +42,7 @@ fn a_midi_item_without_any_region_does_not_break_the_workspace_timeline() {
     let document = DocumentSession::new(40_004);
     *document
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline) = Some(
+        .lock_or_recover_ranked(sync::LockRank::Timeline) = Some(
         serde_json::from_value(serde_json::json!({
             "tracks":[{"id":"host-track-{midi}","name":"MIDI","order":0}],
             "clips":[{

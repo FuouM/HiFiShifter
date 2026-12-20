@@ -2,6 +2,7 @@ use super::*;
 use ara2_bridge::core::ApiGeneration;
 use ara2_bridge::plugin::{FactoryBuilder, PluginBuilder};
 use ara2_bridge::sys::*;
+use hifishifter_plugin_core::sync;
 
 /// **存档合入的退避必须能被"输入变了"打断。**
 ///
@@ -48,7 +49,7 @@ fn document_with_one_empty_track(project_sec: f64) -> Arc<DocumentSession> {
     let document = DocumentSession::new(9_001);
     *document
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline) = Some(
+        .lock_or_recover_ranked(sync::LockRank::Timeline) = Some(
         serde_json::from_value(serde_json::json!({
             "tracks": [{"id": "track", "name": "t", "order": 0}],
             "clips": [],
@@ -84,7 +85,7 @@ fn document_with_a_loop_clip() -> Arc<DocumentSession> {
     }
     *document
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline) = Some(timeline);
+        .lock_or_recover_ranked(sync::LockRank::Timeline) = Some(timeline);
     document
 }
 
@@ -94,13 +95,11 @@ fn reconcile_geometry_once(
 ) -> hifishifter_kernel::editor::param_geometry::TransformReport {
     let host = document
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .clone()
         .expect("the fixture installs a timeline");
     let frame = document.geometry_frame(&host, true);
-    let mut edits = document
-        .edits
-        .lock_or_recover_ranked(crate::sync::LockRank::Edits);
+    let mut edits = document.edits.lock_or_recover_ranked(sync::LockRank::Edits);
     document
         .reconcile_parameter_geometry_locked(&frame, &mut edits)
         .expect("a well-formed frame must reconcile")
@@ -463,7 +462,7 @@ fn a_loop_source_split_leaves_the_authority_byte_identical() {
         .unwrap();
     let before = document
         .edits
-        .lock_or_recover_ranked(crate::sync::LockRank::Edits)
+        .lock_or_recover_ranked(sync::LockRank::Edits)
         .authority
         .content_hash();
     assert!(
@@ -473,7 +472,7 @@ fn a_loop_source_split_leaves_the_authority_byte_identical() {
     // 宿主在 5 s 处分割：item 变短，循环源的源窗口不变（仍是 [0, 10)）。
     document
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .as_mut()
         .unwrap()
         .clips[0]
@@ -483,7 +482,7 @@ fn a_loop_source_split_leaves_the_authority_byte_identical() {
     assert_eq!(
         document
             .edits
-            .lock_or_recover_ranked(crate::sync::LockRank::Edits)
+            .lock_or_recover_ranked(sync::LockRank::Edits)
             .authority
             .content_hash(),
         before,
@@ -509,14 +508,14 @@ fn host_edits_leave_the_authority_alone_when_the_lock_is_off() {
         .unwrap();
     let before = document
         .edits
-        .lock_or_recover_ranked(crate::sync::LockRank::Edits)
+        .lock_or_recover_ranked(sync::LockRank::Edits)
         .authority
         .content_hash();
     assert!(reconcile_geometry_once(&document).is_empty());
     {
         let mut slot = document
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+            .lock_or_recover_ranked(sync::LockRank::Timeline);
         let clip = &mut slot.as_mut().unwrap().clips[0];
         clip.start_sec = 3.0; // 移动
         clip.length_sec = 5.0; // 分割 / 裁剪
@@ -530,7 +529,7 @@ fn host_edits_leave_the_authority_alone_when_the_lock_is_off() {
     assert_eq!(
         document
             .edits
-            .lock_or_recover_ranked(crate::sync::LockRank::Edits)
+            .lock_or_recover_ranked(sync::LockRank::Edits)
             .authority
             .content_hash(),
         before,
@@ -560,14 +559,14 @@ fn moving_a_clip_carries_its_parameter_line_when_the_lock_is_on() {
         .unwrap();
     let period_ms = document
         .edits
-        .lock_or_recover_ranked(crate::sync::LockRank::Edits)
+        .lock_or_recover_ranked(sync::LockRank::Edits)
         .authority
         .frame_period_ms;
     let frames_per_second = (1000.0 / period_ms).round() as u32;
     assert!(reconcile_geometry_once(&document).is_empty());
     document
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .as_mut()
         .unwrap()
         .clips[0]
@@ -633,7 +632,7 @@ fn restore_authority_range_beyond_project_sec_still_erases() {
     assert_eq!(value["changed"], serde_json::json!(true));
     assert!(document
         .edits
-        .lock_or_recover_ranked(crate::sync::LockRank::Edits)
+        .lock_or_recover_ranked(sync::LockRank::Edits)
         .authority
         .is_pristine());
 }
@@ -672,7 +671,7 @@ fn the_diag_line_names_the_ring_that_broke_and_prints_once() {
     Arc::make_mut(
         &mut *document
             .region_items
-            .lock_or_recover_ranked(crate::sync::LockRank::RegionItems),
+            .lock_or_recover_ranked(sync::LockRank::RegionItems),
     )
     .insert(7, "item-a".to_owned());
     let line = document.diag_line();
@@ -880,7 +879,7 @@ fn refreshing_while_the_transaction_is_held_does_not_deadlock() {
         std::thread::spawn(move || {
             let _transaction = document
                 .transaction
-                .lock_or_recover_named(DOCUMENT_TRANSACTION, crate::sync::LockRank::Transaction);
+                .lock_or_recover_named(DOCUMENT_TRANSACTION, sync::LockRank::Transaction);
             owner.refresh_document_locked(&document);
             let _ = sender.send(());
         })
@@ -997,12 +996,10 @@ fn a_host_undo_replay_replaces_the_live_authority() {
         .unwrap();
     *document
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline) = Some(timeline.clone());
+        .lock_or_recover_ranked(sync::LockRank::Timeline) = Some(timeline.clone());
     // 用户画了一笔。
     {
-        let mut edits = document
-            .edits
-            .lock_or_recover_ranked(crate::sync::LockRank::Edits);
+        let mut edits = document.edits.lock_or_recover_ranked(sync::LockRank::Edits);
         edits
             .authority
             .write_range("track", "pitch", 0, &[61.0; 8], &[true; 8], 0.0)
@@ -1010,7 +1007,7 @@ fn a_host_undo_replay_replaces_the_live_authority() {
     }
     assert!(!document
         .edits
-        .lock_or_recover_ranked(crate::sync::LockRank::Edits)
+        .lock_or_recover_ranked(sync::LockRank::Edits)
         .authority
         .is_pristine());
 
@@ -1036,7 +1033,7 @@ fn a_host_undo_replay_replaces_the_live_authority() {
     assert!(
         document
             .edits
-            .lock_or_recover_ranked(crate::sync::LockRank::Edits)
+            .lock_or_recover_ranked(sync::LockRank::Edits)
             .authority
             .is_pristine(),
         "宿主回放的载荷必须覆盖在线权威，否则撤销等于没发生"
@@ -1061,11 +1058,9 @@ fn a_payload_that_is_not_a_replay_only_fills_missing_roots() {
         .unwrap();
     *document
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline) = Some(timeline.clone());
+        .lock_or_recover_ranked(sync::LockRank::Timeline) = Some(timeline.clone());
     {
-        let mut edits = document
-            .edits
-            .lock_or_recover_ranked(crate::sync::LockRank::Edits);
+        let mut edits = document.edits.lock_or_recover_ranked(sync::LockRank::Edits);
         edits
             .authority
             .write_range("track", "pitch", 0, &[61.0; 8], &[true; 8], 0.0)
@@ -1084,7 +1079,7 @@ fn a_payload_that_is_not_a_replay_only_fills_missing_roots() {
     assert!(
         !document
             .edits
-            .lock_or_recover_ranked(crate::sync::LockRank::Edits)
+            .lock_or_recover_ranked(sync::LockRank::Edits)
             .authority
             .is_pristine(),
         "非回放的旧载荷不得抹掉在线权威"

@@ -1,4 +1,5 @@
 use super::*;
+use hifishifter_plugin_core::sync;
 
 /// 在会话时间线上写一条用户曲线（Capture 形态下"处理"的全部内容）。
 fn seed_capture_curve(owner: &Arc<ExtensionOwner>) -> Arc<crate::editor::session::EditorSession> {
@@ -6,7 +7,7 @@ fn seed_capture_curve(owner: &Arc<ExtensionOwner>) -> Arc<crate::editor::session
     {
         let mut timeline = session
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+            .lock_or_recover_ranked(sync::LockRank::Timeline);
         timeline.tracks.clear();
         timeline.tracks.push(hifishifter_kernel::state::Track {
             id: "capture-track".into(),
@@ -42,7 +43,7 @@ fn capture_curves_are_saved_with_the_component_state() {
     let session = seed_capture_curve(&owner);
 
     let bytes = owner.encode_state().expect("save succeeds");
-    let state = crate::component_state::ComponentState::decode(&bytes).unwrap();
+    let state = hifishifter_plugin_core::component_state::ComponentState::decode(&bytes).unwrap();
     let edits = crate::editor::capture_edits::CaptureEdits::decode(
         state
             .capture_edits
@@ -98,7 +99,7 @@ fn saving_without_an_open_editor_succeeds_and_has_no_capture_edits() {
     let bytes = owner
         .encode_state()
         .expect("save succeeds without a session");
-    let state = crate::component_state::ComponentState::decode(&bytes).unwrap();
+    let state = hifishifter_plugin_core::component_state::ComponentState::decode(&bytes).unwrap();
     assert!(
         state.capture_edits.is_none(),
         "没有会话 ⇒ 没有用户曲线可存，但清单仍然要在"

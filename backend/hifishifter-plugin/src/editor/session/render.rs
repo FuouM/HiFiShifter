@@ -6,6 +6,7 @@
 //! 块机械搬家而来 —— 会话语义不动。
 
 use super::*;
+use hifishifter_plugin_core::sync;
 
 /// 状态栏要读的五个渲染读数（[`EditorSession::render_readout`] 的返回值）。
 ///
@@ -45,7 +46,7 @@ impl EditorSession {
     pub(crate) fn render_timeline(&self) -> Result<TimelineState, String> {
         self.native_timeline(
             self.timeline
-                .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+                .lock_or_recover_ranked(sync::LockRank::Timeline)
                 .clone(),
         )
     }
@@ -152,7 +153,7 @@ impl EditorSession {
         let document = self.require_document()?;
         let groups = document
             .edits
-            .lock_or_recover_ranked(crate::sync::LockRank::Edits)
+            .lock_or_recover_ranked(sync::LockRank::Edits)
             .groups
             .clone();
         let groups = if groups.is_empty() {
@@ -260,7 +261,7 @@ impl EditorSession {
         if self.requires_analysis(
             &self
                 .timeline
-                .lock_or_recover_ranked(crate::sync::LockRank::Timeline),
+                .lock_or_recover_ranked(sync::LockRank::Timeline),
         ) {
             return Err("pitch analysis pending".into());
         }
@@ -481,7 +482,7 @@ impl EditorSession {
         if self.requires_analysis(
             &self
                 .timeline
-                .lock_or_recover_ranked(crate::sync::LockRank::Timeline),
+                .lock_or_recover_ranked(sync::LockRank::Timeline),
         ) {
             return Err("pitch analysis pending".into());
         }

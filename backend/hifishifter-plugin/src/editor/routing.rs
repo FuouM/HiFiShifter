@@ -1,6 +1,6 @@
 //! 经真实VST3 connection消息关联实例；只接受本进程登记的活令牌，不猜最后一轨。
 use crate::render::extension::ExtensionOwner;
-use crate::sync::MutexExt;
+use hifishifter_plugin_core::sync::MutexExt;
 // `IComponentHandler2` 是 VST3 宿主独有的接口；词汇来自共享层的 `vst3_abi`
 // （REAPER 原生扩展同理，见该模块文档）。
 use crate::vst3_abi::{platform_iid, TResult, UnknownVtbl, K_RESULT_OK};

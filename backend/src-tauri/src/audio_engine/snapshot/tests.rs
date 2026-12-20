@@ -1,8 +1,8 @@
 use super::build_snapshot;
-use crate::audio_engine::byte_budget_cache::ByteBudgetCache;
 use crate::audio_engine::resource_manager::DecodeCache;
 use crate::audio_engine::types::{ResampledStereo, StretchKey};
 use crate::state::Clip;
+use hifishifter_kernel::byte_budget_cache::ByteBudgetCache;
 use hifishifter_kernel::sync::MutexExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};

@@ -27,7 +27,7 @@
 use super::midi_target_registry::{resolve, MidiTargetError};
 use super::midi_workspace::{HostMidiTarget, HostMidiWorkspace};
 use super::reaper::{HostTrackTarget, NativeHost};
-use crate::sync::MutexExt;
+use hifishifter_plugin_core::sync::MutexExt;
 use std::sync::{Arc, Mutex};
 
 /// 宿主 MIDI 的**唯一**入口。

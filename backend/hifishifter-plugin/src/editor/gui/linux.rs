@@ -20,7 +20,7 @@
 use super::client::{self, EditorClient};
 use super::port::{EditorHost, EditorPort, GuiFidelity, NativeWindow};
 use super::protocol;
-use crate::sync::MutexExt;
+use hifishifter_plugin_core::sync::MutexExt;
 // `IPlugFrame` 查 `IRunLoop` 是共享视图栈消费 VST3 ABI 的唯一位置；词汇来自
 // 共享层的 `vst3_abi`（REAPER 原生扩展同理，见该模块文档）。
 use crate::vst3_abi::{platform_iid, UnknownVtbl};

@@ -67,9 +67,8 @@ pub use audio_abi::BufferError;
 pub mod audio_block;
 /// 音频回调的跨格式读数（panic / 慢块 / 写满审计开关）。
 pub mod audio_stats;
-mod capture;
-pub use hifishifter_plugin_core::component_state;
 pub mod block_context;
+mod capture;
 /// 两种格式共用的**唯一**文件日志实现；格式外壳在自己的模块入口调 `init()`。
 pub mod diagnostics;
 pub mod editor;
@@ -77,7 +76,6 @@ pub mod editor;
 pub mod fade;
 #[allow(missing_docs)]
 pub mod host_identity;
-pub use hifishifter_plugin_core::plugin_log_name;
 pub mod render;
 pub mod runtime;
 mod settings_store;
@@ -92,7 +90,6 @@ mod state_codec;
 #[cfg(any(test, feature = "test-support"))]
 pub use state_codec::decode_component_state_json;
 pub mod state_stream;
-pub use hifishifter_plugin_core::sync;
 #[cfg(any(test, feature = "test-support"))]
 mod test_allocator;
 #[cfg(any(test, feature = "test-support"))]
@@ -122,7 +119,7 @@ pub mod test_support {
     /// 【为什么不直接公开 `region_owners`】注册表类型与其错误类型是实现细节；
     /// 外壳测试只需要"登记一条"这一个动作。
     pub fn register_region_owner(key: u64, document: u64, slot: usize) -> Result<(), String> {
-        use crate::sync::MutexExt;
+        use hifishifter_plugin_core::sync::MutexExt;
         crate::render::ownership::region_owners()
             .lock_or_recover()
             .register(key, document, slot)
@@ -142,9 +139,6 @@ mod test_prewarm_guard {
         hifishifter_kernel::vocoder_ort_session::set_async_session_prewarm(false);
     }
 }
-
-/// VST3 类名。**必须与 ARA 工厂的 plugInName 一致** —— ARA 的 VST3 配对规则要求如此。
-pub use hifishifter_plugin_core::CLASS_NAME;
 pub(crate) mod host;
 /// 版本号（展示用）。
 ///
@@ -154,10 +148,6 @@ pub(crate) mod host;
 /// 「关于」对话框报出不同版本（已经真实发生过一次）。`tests/version_parity.rs`
 /// 再把 Cargo.toml / package.json 等其余副本钉在这一个值上。
 pub(crate) const VERSION: &str = env!("HFS_PRODUCT_VERSION");
-/// ARA 文档归档 ID。
-pub use hifishifter_plugin_core::ARCHIVE_ID;
-/// ARA 工厂的持久 ID。
-pub use hifishifter_plugin_core::FACTORY_ID;
 
 /// 「关于」对话框与诊断包里的**形态标识**。
 ///

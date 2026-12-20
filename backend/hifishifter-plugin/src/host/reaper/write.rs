@@ -1,7 +1,7 @@
 //! 核对锁定官方REAPER API的主线程片段写入口；GUID来自真实直接take绑定，不猜活动工程。
 use super::{checked, Guid, HostVtbl, NativeHost};
 use crate::host::geometry::HostClipGeometry;
-use crate::sync::MutexExt;
+use hifishifter_plugin_core::sync::MutexExt;
 use std::ffi::{c_char, c_void, CStr};
 use std::sync::Arc;
 

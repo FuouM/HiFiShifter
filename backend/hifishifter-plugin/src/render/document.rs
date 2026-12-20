@@ -2,11 +2,11 @@
 
 use super::extension::{ExtensionOwner, RenderDirtyReason};
 use super::ownership::DocumentId;
-use crate::sync::{try_lock_or_recover, MutexExt, DOCUMENT_TRANSACTION};
 use ara2_bridge::companion::CompanionControllerBinding;
 use ara2_bridge::core::{ApiGeneration, AraError};
 use ara2_bridge::plugin::ExtensionControllerLease;
 use hifishifter_kernel::state::Track;
+use hifishifter_plugin_core::sync::{self, try_lock_or_recover, MutexExt, DOCUMENT_TRANSACTION};
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
@@ -1707,11 +1707,8 @@ pub(crate) fn exit_verdict(
 
 impl DocumentSession {
     /// 取一次事务，**拿不到就返回 `None`**（从不等待）。
-    pub(crate) fn try_transaction(&self) -> Option<crate::sync::RankedGuard<'_, ()>> {
-        crate::sync::try_lock_or_recover_ranked(
-            &self.transaction,
-            crate::sync::LockRank::Transaction,
-        )
+    pub(crate) fn try_transaction(&self) -> Option<sync::RankedGuard<'_, ()>> {
+        sync::try_lock_or_recover_ranked(&self.transaction, sync::LockRank::Transaction)
     }
 
     /// 宿主查询路径的取事务方式：**在宿主线程上绝不等待**，其余线程照常等。
@@ -1733,13 +1730,13 @@ impl DocumentSession {
     /// 【为什么其余线程照常等】写回路径（导入 / 分割 / 剪贴板）**依赖**同步把新几何
     /// 取回来；在那里"拿不到就算了"会让一次成功的写回看起来像失败。它们跑在 actor /
     /// 命令线程上，等一个 20 ms 级的短事务是正常代价。
-    pub(crate) fn host_query_transaction(&self) -> Option<crate::sync::RankedGuard<'_, ()>> {
+    pub(crate) fn host_query_transaction(&self) -> Option<sync::RankedGuard<'_, ()>> {
         if crate::host::on_host_thread() {
             return self.try_transaction();
         }
         Some(
             self.transaction
-                .lock_or_recover_named(DOCUMENT_TRANSACTION, crate::sync::LockRank::Transaction),
+                .lock_or_recover_named(DOCUMENT_TRANSACTION, sync::LockRank::Transaction),
         )
     }
 
@@ -1752,7 +1749,7 @@ impl DocumentSession {
         {
             let _transaction = self
                 .transaction
-                .lock_or_recover_named(DOCUMENT_TRANSACTION, crate::sync::LockRank::Transaction);
+                .lock_or_recover_named(DOCUMENT_TRANSACTION, sync::LockRank::Transaction);
             if !self.is_alive() || cancelled.load(Ordering::Acquire) {
                 return;
             }
@@ -1838,7 +1835,7 @@ impl DocumentSession {
     pub(crate) fn publish_source_pcm(&self, id: String, pcm: Arc<super::source::SourcePcm>) {
         let _transaction = self
             .transaction
-            .lock_or_recover_named(DOCUMENT_TRANSACTION, crate::sync::LockRank::Transaction);
+            .lock_or_recover_named(DOCUMENT_TRANSACTION, sync::LockRank::Transaction);
         // 【同一代内容不重复发布】见 `publish_source_read_result` 的说明：重读幂等。
         if let Some(existing) = self.edit_sources.lock_or_recover().get(&id) {
             if Self::same_pcm_generation(existing, &pcm) {
@@ -1989,7 +1986,7 @@ impl DocumentSession {
             .load(std::sync::atomic::Ordering::Acquire)
             && self
                 .timeline
-                .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+                .lock_or_recover_ranked(sync::LockRank::Timeline)
                 .as_ref()
                 .is_some_and(|timeline| !timeline.clips.is_empty())
         {
@@ -2050,7 +2047,7 @@ impl DocumentSession {
             .collect();
         let previous_clips = self
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+            .lock_or_recover_ranked(sync::LockRank::Timeline)
             .as_ref()
             .map(|timeline| timeline.clips.clone())
             .unwrap_or_default();
@@ -2141,7 +2138,7 @@ impl DocumentSession {
         {
             let mut slot = self
                 .timeline
-                .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+                .lock_or_recover_ranked(sync::LockRank::Timeline);
             let previous = slot.clone();
             for track in &mut timeline.tracks {
                 let Some(old) = previous
@@ -2403,7 +2400,7 @@ impl DocumentSession {
     pub(crate) fn encode_archive(&self) -> Result<Vec<u8>, String> {
         let _transaction = self
             .transaction
-            .lock_or_recover_named(DOCUMENT_TRANSACTION, crate::sync::LockRank::Transaction);
+            .lock_or_recover_named(DOCUMENT_TRANSACTION, sync::LockRank::Transaction);
         // 【I3：只要还有一份**没合入**的载荷，交回宿主的就是那一份】
         //
         // 这是"永不回退"最直接的一条实现，也是本轮把"修不好"与"丢数据"解耦的地方：
@@ -2446,9 +2443,7 @@ impl DocumentSession {
                 );
                 return Ok(cached);
             }
-            let edits = self
-                .edits
-                .lock_or_recover_ranked(crate::sync::LockRank::Edits);
+            let edits = self.edits.lock_or_recover_ranked(sync::LockRank::Edits);
             return match edits.encode() {
                 Ok(bytes) => Ok(bytes),
                 Err(error) => {
@@ -2465,9 +2460,7 @@ impl DocumentSession {
                 }
             };
         }
-        let mut edits = self
-            .edits
-            .lock_or_recover_ranked(crate::sync::LockRank::Edits);
+        let mut edits = self.edits.lock_or_recover_ranked(sync::LockRank::Edits);
         if let Err(error) = edits.reconcile(&self.track_bindings.lock_or_recover()) {
             // 身份暂时对不上不该让整份存档失败；保留未裁剪状态，恢复端会逐条 reconcile。
             log::warn!("[ara] archive store reconcile failed: {error}");
@@ -2625,13 +2618,13 @@ impl DocumentSession {
     pub(crate) fn editor_versions(&self) -> Result<(u64, u64, u64), String> {
         let _transaction = self
             .transaction
-            .lock_or_recover_named(DOCUMENT_TRANSACTION, crate::sync::LockRank::Transaction);
+            .lock_or_recover_named(DOCUMENT_TRANSACTION, sync::LockRank::Transaction);
         if !self.is_alive() {
             return Err(crate::editor::errors::DOCUMENT_CLOSED.error());
         }
         Ok((
             self.edits
-                .lock_or_recover_ranked(crate::sync::LockRank::Edits)
+                .lock_or_recover_ranked(sync::LockRank::Edits)
                 .revision,
             self.revision.load(Ordering::Acquire),
             self.scope_revision.load(Ordering::Acquire),
@@ -2877,14 +2870,14 @@ impl DocumentSession {
         &self,
     ) -> Arc<std::collections::BTreeMap<String, crate::host::UiTrack>> {
         self.ui_tracks
-            .lock_or_recover_ranked(crate::sync::LockRank::UiTracks)
+            .lock_or_recover_ranked(sync::LockRank::UiTracks)
             .clone()
     }
 
     /// `region_items` 的 Arc 快照（同上）。
     pub(crate) fn region_items_snapshot(&self) -> Arc<HashMap<u64, String>> {
         self.region_items
-            .lock_or_recover_ranked(crate::sync::LockRank::RegionItems)
+            .lock_or_recover_ranked(sync::LockRank::RegionItems)
             .clone()
     }
 
@@ -2952,12 +2945,8 @@ impl DocumentSession {
     pub(crate) fn workspace_projection(&self) -> Result<String, String> {
         let _transaction = self
             .transaction
-            .lock_or_recover_named(DOCUMENT_TRANSACTION, crate::sync::LockRank::Transaction);
-        self.workspace_projection_locked(
-            &self
-                .edits
-                .lock_or_recover_ranked(crate::sync::LockRank::Edits),
-        )
+            .lock_or_recover_named(DOCUMENT_TRANSACTION, sync::LockRank::Transaction);
+        self.workspace_projection_locked(&self.edits.lock_or_recover_ranked(sync::LockRank::Edits))
     }
 
     /// 一份**自洽**的工作区视图：指纹与逐根轨参数在同一事务里读出。
@@ -2968,10 +2957,8 @@ impl DocumentSession {
     pub(crate) fn workspace_view(&self) -> Result<Arc<WorkspaceView>, String> {
         let _transaction = self
             .transaction
-            .lock_or_recover_named(DOCUMENT_TRANSACTION, crate::sync::LockRank::Transaction);
-        let mut edits = self
-            .edits
-            .lock_or_recover_ranked(crate::sync::LockRank::Edits);
+            .lock_or_recover_named(DOCUMENT_TRANSACTION, sync::LockRank::Transaction);
+        let mut edits = self.edits.lock_or_recover_ranked(sync::LockRank::Edits);
         let mut timeline = self.workspace_timeline_locked()?;
         // 【锁序】`edits → timeline → baseline → host facts`（文档声明的顺序）。
         edits.apply(&mut timeline);
@@ -2995,15 +2982,13 @@ impl DocumentSession {
     > {
         let _transaction = self
             .transaction
-            .lock_or_recover_named(DOCUMENT_TRANSACTION, crate::sync::LockRank::Transaction);
+            .lock_or_recover_named(DOCUMENT_TRANSACTION, sync::LockRank::Transaction);
         if !self.is_alive() {
             return Err(crate::editor::errors::DOCUMENT_CLOSED.error());
         }
         let host = self.workspace_timeline_locked()?;
         Self::validate_workspace_geometry(&host, selection)?;
-        let edits = self
-            .edits
-            .lock_or_recover_ranked(crate::sync::LockRank::Edits);
+        let edits = self.edits.lock_or_recover_ranked(sync::LockRank::Edits);
         let mut grouped = host;
         edits.apply(&mut grouped);
         grouped.selected_clip_id = selection.selected_clip_id.clone();
@@ -3288,7 +3273,7 @@ impl DocumentSession {
         let _startup_span = crate::startup::Span::new("document.snapshot", self.id, 0);
         let _transaction = self
             .transaction
-            .lock_or_recover_named(DOCUMENT_TRANSACTION, crate::sync::LockRank::Transaction);
+            .lock_or_recover_named(DOCUMENT_TRANSACTION, sync::LockRank::Transaction);
         // 【T-D7：恢复失败不能连坐显示】这里以前用 `?` 把恢复的**致命**错误传播出去，
         // 于是一份坏存档会让整份工作区快照失败 ⇒ 界面停在空时间线（用户看到的不是
         // "参数没读回来"，而是"什么都没有"）。恢复的载荷与显示的载荷是两件事：
@@ -3311,9 +3296,7 @@ impl DocumentSession {
         // 的 `edits → host facts`（它持 `edits` 时调 `parameter_identities_locked`）
         // 构成 ABBA —— 两条路径分别跑在编辑器 actor 与 ARA 模型线程上，是真死锁候选。
         // `workspace_timeline_locked` 本身不碰 `edits`，所以把顺序倒过来是安全的。
-        let mut edits = self
-            .edits
-            .lock_or_recover_ranked(crate::sync::LockRank::Edits);
+        let mut edits = self.edits.lock_or_recover_ranked(sync::LockRank::Edits);
         let mut timeline = self.workspace_timeline_locked()?;
         edits.reconcile(&self.track_bindings.lock_or_recover())?;
         // 【为什么这里**不**重投影视图】`workspace_snapshot` 是**读**路径：它随时可能被
@@ -3496,7 +3479,7 @@ impl DocumentSession {
     ) -> Result<(u64, u64, Arc<WorkspaceView>), String> {
         let _transaction = self
             .transaction
-            .lock_or_recover_named(DOCUMENT_TRANSACTION, crate::sync::LockRank::Transaction);
+            .lock_or_recover_named(DOCUMENT_TRANSACTION, sync::LockRank::Transaction);
         let model = self.revision.load(Ordering::Acquire);
         if model != base_model {
             return Err(format!(
@@ -3519,7 +3502,7 @@ impl DocumentSession {
         // 宁可放弃这一次编辑并留痕，也不要拿半写状态去改宿主。
         let (mut edits, poisoned) = self
             .edits
-            .lock_or_recover_checked_ranked(crate::sync::LockRank::Edits);
+            .lock_or_recover_checked_ranked(sync::LockRank::Edits);
         if poisoned {
             log::error!(
                 "[ara] workspace edit refused: the edit authority was left half-written by an                  earlier panic; this edit is dropped instead of being derived from it"
@@ -3757,7 +3740,7 @@ impl DocumentSession {
         let (ticket, inputs) = {
             let _transaction = self
                 .transaction
-                .lock_or_recover_named(DOCUMENT_TRANSACTION, crate::sync::LockRank::Transaction);
+                .lock_or_recover_named(DOCUMENT_TRANSACTION, sync::LockRank::Transaction);
             // 【入口：模型没收口 ⇒ 这一轮根本没开始算】
             //
             // 【为什么它必须是"被取代"而不是 code 17】冲突的语义是"算完了，但世界在
@@ -3778,7 +3761,7 @@ impl DocumentSession {
             self.refresh_workspace_tracks_locked();
             let edits = self
                 .edits
-                .lock_or_recover_ranked(crate::sync::LockRank::Edits)
+                .lock_or_recover_ranked(sync::LockRank::Edits)
                 .clone();
             let inputs = self
                 .renderer_owners()
@@ -3845,7 +3828,7 @@ impl DocumentSession {
         }
         let _transaction = self
             .transaction
-            .lock_or_recover_named(DOCUMENT_TRANSACTION, crate::sync::LockRank::Transaction);
+            .lock_or_recover_named(DOCUMENT_TRANSACTION, sync::LockRank::Transaction);
         // 【复核只认票据】它回答的是作业真正要问的那一个问题：「我算出来的这份东西，
         // 还对应我读到的那一个版本吗」。票据已经含 `edit / model / epoch` 三个分量，
         // 比任何一个布尔都精确。
@@ -4167,7 +4150,7 @@ impl DocumentSession {
     /// 【拿不到怎么办】调用方把这一笔记成"待补拍"，由宿主节拍在**不持锁**的上下文里
     /// 补上。宁可晚一拍，也不能把宿主冻住。
     pub(crate) fn snapshot_edit_state(&self) -> Option<Arc<crate::state_channel::EditState>> {
-        crate::sync::try_lock_or_recover_ranked(&self.edits, crate::sync::LockRank::Edits)
+        sync::try_lock_or_recover_ranked(&self.edits, sync::LockRank::Edits)
             .map(|edits| Arc::new(edits.clone()))
     }
 
@@ -4352,7 +4335,7 @@ impl DocumentSession {
         };
         let Some(mut host) = self
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+            .lock_or_recover_ranked(sync::LockRank::Timeline)
             .clone()
         else {
             return Ok(false);
@@ -4363,9 +4346,7 @@ impl DocumentSession {
         saved.arrived_in_edit_session = self.in_edit_session();
         match self.merge_restore_locked(&saved, &host, &bindings)? {
             RestoreMerge::Merged => {
-                let mut edits = self
-                    .edits
-                    .lock_or_recover_ranked(crate::sync::LockRank::Edits);
+                let mut edits = self.edits.lock_or_recover_ranked(sync::LockRank::Edits);
                 if let Err(error) = self.resync_parameter_view_locked(&mut edits, &mut host) {
                     log::warn!("[ara] parameter view resync after undo failed: {error}");
                 }
@@ -4392,9 +4373,7 @@ impl DocumentSession {
         let frame = self
             .geometry_frame(&host, false)
             .with_reason("the workspace timeline is instance-scoped (assignment filter)");
-        let mut edits = self
-            .edits
-            .lock_or_recover_ranked(crate::sync::LockRank::Edits);
+        let mut edits = self.edits.lock_or_recover_ranked(sync::LockRank::Edits);
         self.reconcile_parameter_geometry_locked(&frame, &mut edits)
     }
 
@@ -4414,9 +4393,7 @@ impl DocumentSession {
         let Some(root) = host.resolve_root_track_id(track_id) else {
             return false;
         };
-        let edits = self
-            .edits
-            .lock_or_recover_ranked(crate::sync::LockRank::Edits);
+        let edits = self.edits.lock_or_recover_ranked(sync::LockRank::Edits);
         edits
             .authority
             .has_runs_in(&root, param, start_frame as usize, frame_count as usize)
@@ -4466,7 +4443,7 @@ impl DocumentSession {
         &self,
     ) -> hifishifter_kernel::editor::param_authority::ParamAuthority {
         self.edits
-            .lock_or_recover_ranked(crate::sync::LockRank::Edits)
+            .lock_or_recover_ranked(sync::LockRank::Edits)
             .authority
             .clone()
     }
@@ -4481,11 +4458,9 @@ impl DocumentSession {
     ) -> Result<bool, String> {
         let _transaction = self
             .transaction
-            .lock_or_recover_named(DOCUMENT_TRANSACTION, crate::sync::LockRank::Transaction);
+            .lock_or_recover_named(DOCUMENT_TRANSACTION, sync::LockRank::Transaction);
         let mut host = self.workspace_timeline_locked()?;
-        let mut edits = self
-            .edits
-            .lock_or_recover_ranked(crate::sync::LockRank::Edits);
+        let mut edits = self.edits.lock_or_recover_ranked(sync::LockRank::Edits);
         authority.sanitize();
         let changed = authority.content_hash() != edits.authority.content_hash();
         if changed {
@@ -4548,7 +4523,7 @@ impl DocumentSession {
         RenderTicket {
             edit: self
                 .edits
-                .lock_or_recover_ranked(crate::sync::LockRank::Edits)
+                .lock_or_recover_ranked(sync::LockRank::Edits)
                 .revision,
             model: self.revision.load(Ordering::Acquire),
             epoch: self.render_epoch.load(Ordering::Acquire),
@@ -4579,7 +4554,7 @@ impl DocumentSession {
     /// 当前参数权威 revision（前端水位；只读）。
     pub(crate) fn authority_revision(&self) -> u64 {
         self.edits
-            .lock_or_recover_ranked(crate::sync::LockRank::Edits)
+            .lock_or_recover_ranked(sync::LockRank::Edits)
             .authority
             .revision
     }
@@ -4875,14 +4850,12 @@ impl DocumentSession {
         let started = std::time::Instant::now();
         let _transaction = self
             .transaction
-            .lock_or_recover_named(DOCUMENT_TRANSACTION, crate::sync::LockRank::Transaction);
+            .lock_or_recover_named(DOCUMENT_TRANSACTION, sync::LockRank::Transaction);
         let host = self.workspace_timeline_locked()?;
         let root = host
             .resolve_root_track_id(track_id)
             .ok_or_else(|| "unknown parameter track".to_owned())?;
-        let edits = self
-            .edits
-            .lock_or_recover_ranked(crate::sync::LockRank::Edits);
+        let edits = self.edits.lock_or_recover_ranked(sync::LockRank::Edits);
         let fp = if edits.authority.frame_period_ms.is_finite()
             && edits.authority.frame_period_ms > 0.0
         {
@@ -5150,14 +5123,12 @@ impl DocumentSession {
         hifishifter_kernel::param_blocks::validate_curve_patches(patches)?;
         let _transaction = self
             .transaction
-            .lock_or_recover_named(DOCUMENT_TRANSACTION, crate::sync::LockRank::Transaction);
+            .lock_or_recover_named(DOCUMENT_TRANSACTION, sync::LockRank::Transaction);
         let host = self.workspace_timeline_locked()?;
         if !host.tracks.iter().any(|track| track.id == root) {
             return Err("unknown root parameter line".into());
         }
-        let edits = self
-            .edits
-            .lock_or_recover_ranked(crate::sync::LockRank::Edits);
+        let edits = self.edits.lock_or_recover_ranked(sync::LockRank::Edits);
         let current = edits
             .param_block_edits
             .get(root)
@@ -5216,9 +5187,7 @@ impl DocumentSession {
         let revision = next.authority.revision;
         drop(edits);
         before_commit();
-        *self
-            .edits
-            .lock_or_recover_ranked(crate::sync::LockRank::Edits) = next;
+        *self.edits.lock_or_recover_ranked(sync::LockRank::Edits) = next;
         self.archive_cache.lock_or_recover().take();
         if changed {
             self.notify_parameters_changed();
@@ -5240,7 +5209,7 @@ impl DocumentSession {
         }
         let _transaction = self
             .transaction
-            .lock_or_recover_named(DOCUMENT_TRANSACTION, crate::sync::LockRank::Transaction);
+            .lock_or_recover_named(DOCUMENT_TRANSACTION, sync::LockRank::Transaction);
         let host = self.workspace_timeline_locked()?;
         let root = host
             .resolve_root_track_id(track_id)
@@ -5254,9 +5223,7 @@ impl DocumentSession {
             .map(ToOwned::to_owned)
             .unwrap_or_else(|| vec![true; normalized.len()]);
         self.checkpoint_authority(checkpoint)?;
-        let mut edits = self
-            .edits
-            .lock_or_recover_ranked(crate::sync::LockRank::Edits);
+        let mut edits = self.edits.lock_or_recover_ranked(sync::LockRank::Edits);
         // `EditState.tracks` 是轨道级设置的持久化容器；新权威写路径也必须
         // 在第一次写入时把当前宿主轨道登记进去，否则存档/诊断会看到空轨道表。
         if edits.tracks.is_empty() {
@@ -5349,7 +5316,7 @@ impl DocumentSession {
     ) -> Result<serde_json::Value, String> {
         let _transaction = self
             .transaction
-            .lock_or_recover_named(DOCUMENT_TRANSACTION, crate::sync::LockRank::Transaction);
+            .lock_or_recover_named(DOCUMENT_TRANSACTION, sync::LockRank::Transaction);
         let host = self.workspace_timeline_locked()?;
         let root = host
             .resolve_root_track_id(track_id)
@@ -5364,9 +5331,7 @@ impl DocumentSession {
             }));
         }
         self.checkpoint_authority(checkpoint)?;
-        let mut edits = self
-            .edits
-            .lock_or_recover_ranked(crate::sync::LockRank::Edits);
+        let mut edits = self.edits.lock_or_recover_ranked(sync::LockRank::Edits);
         let (mut revision, mut changed) = edits.authority.restore_range(&root, param, start, count);
         // 【分组根重置 = 整组重置】与写入同一条理由（见 `private_group_descendants`）：
         // 右键"重置"作用的是分组共享的那一条线，子轨必须一起回到基线。
@@ -5592,7 +5557,7 @@ impl DocumentSession {
     ) -> Result<Vec<u8>, String> {
         let _transaction = self
             .transaction
-            .lock_or_recover_named(DOCUMENT_TRANSACTION, crate::sync::LockRank::Transaction);
+            .lock_or_recover_named(DOCUMENT_TRANSACTION, sync::LockRank::Transaction);
         if !self.model_settled.load(Ordering::Acquire) {
             // 部分存档没有"最后一份同筛选快照"可复用；返回完整缓存是安全的超集，
             // 宿主恢复时会按文档状态合入。没有缓存才返回空载荷（而不是失败）。
@@ -5610,9 +5575,7 @@ impl DocumentSession {
             );
             return Ok(Vec::new());
         }
-        let mut edits = self
-            .edits
-            .lock_or_recover_ranked(crate::sync::LockRank::Edits);
+        let mut edits = self.edits.lock_or_recover_ranked(sync::LockRank::Edits);
         if let Err(error) = edits.reconcile(&self.track_bindings.lock_or_recover()) {
             log::warn!("[ara] partial archive reconcile failed: {error}");
         }
@@ -5699,9 +5662,7 @@ impl DocumentSession {
         if pending.is_empty() {
             return;
         }
-        let mut edits = self
-            .edits
-            .lock_or_recover_ranked(crate::sync::LockRank::Edits);
+        let mut edits = self.edits.lock_or_recover_ranked(sync::LockRank::Edits);
         for partial in pending {
             for (root, authority) in partial.authority.roots {
                 edits.authority.roots.insert(root, authority);
@@ -5881,7 +5842,7 @@ impl DocumentSession {
         {
             let _transaction = self
                 .transaction
-                .lock_or_recover_named(DOCUMENT_TRANSACTION, crate::sync::LockRank::Transaction);
+                .lock_or_recover_named(DOCUMENT_TRANSACTION, sync::LockRank::Transaction);
             if !self.alive.swap(false, Ordering::AcqRel) {
                 return;
             }
@@ -5947,7 +5908,7 @@ impl DocumentSession {
         Arc::make_mut(
             &mut *self
                 .region_items
-                .lock_or_recover_ranked(crate::sync::LockRank::RegionItems),
+                .lock_or_recover_ranked(sync::LockRank::RegionItems),
         )
         .clear();
         // 授权/事实映射随文档一起释放：此前 `region_items` / `authorized_takes` /
@@ -5964,7 +5925,7 @@ impl DocumentSession {
         Arc::make_mut(
             &mut *self
                 .ui_tracks
-                .lock_or_recover_ranked(crate::sync::LockRank::UiTracks),
+                .lock_or_recover_ranked(sync::LockRank::UiTracks),
         )
         .clear();
         self.ui_known_tracks.lock_or_recover().clear();
@@ -5972,12 +5933,10 @@ impl DocumentSession {
         *self.ui_inventory_sampled_at.lock_or_recover() = None;
         *self.render_facts.lock_or_recover() = Default::default();
         self.timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+            .lock_or_recover_ranked(sync::LockRank::Timeline)
             .take();
         self.track_bindings.lock_or_recover().clear();
-        *self
-            .edits
-            .lock_or_recover_ranked(crate::sync::LockRank::Edits) = Default::default();
+        *self.edits.lock_or_recover_ranked(sync::LockRank::Edits) = Default::default();
         self.sources.lock_or_recover().clear();
         self.edit_sources.lock_or_recover().clear();
         self.media_facts.lock_or_recover().clear();
@@ -6064,7 +6023,7 @@ impl DocumentSession {
             (
                 marked,
                 self.edits
-                    .lock_or_recover_ranked(crate::sync::LockRank::Edits)
+                    .lock_or_recover_ranked(sync::LockRank::Edits)
                     .revision,
             ),
             || {
@@ -6257,7 +6216,7 @@ impl DocumentSession {
     pub(crate) fn payload_already_merged(&self, digest: u64) -> bool {
         let revision = self
             .edits
-            .lock_or_recover_ranked(crate::sync::LockRank::Edits)
+            .lock_or_recover_ranked(sync::LockRank::Edits)
             .revision;
         self.last_merged
             .lock_or_recover()
@@ -6272,7 +6231,7 @@ impl DocumentSession {
     pub(crate) fn note_payload_merged(&self, digest: u64) {
         let revision = self
             .edits
-            .lock_or_recover_ranked(crate::sync::LockRank::Edits)
+            .lock_or_recover_ranked(sync::LockRank::Edits)
             .revision;
         *self.last_merged.lock_or_recover() = Some((digest, revision));
     }
@@ -6361,9 +6320,7 @@ impl DocumentSession {
         // 曲线真相在下面的 `authority` 合并里（显示由 `compose_param_view_with` 重算）。
         let mut client = host.clone();
         restored.apply(&mut client);
-        let mut edits = self
-            .edits
-            .lock_or_recover_ranked(crate::sync::LockRank::Edits);
+        let mut edits = self.edits.lock_or_recover_ranked(sync::LockRank::Edits);
         let mut merged = edits.merge(host, &client, edits.revision)?;
         merged.groups = restored.groups.clone();
         let clip_ids = host
@@ -6550,7 +6507,7 @@ impl DocumentSession {
             members.hash(&mut hasher);
         }
         self.timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+            .lock_or_recover_ranked(sync::LockRank::Timeline)
             .as_ref()
             .map_or(0, |timeline| timeline.clips.len())
             .hash(&mut hasher);
@@ -6600,7 +6557,7 @@ impl DocumentSession {
         };
         let Some(host) = self
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+            .lock_or_recover_ranked(sync::LockRank::Timeline)
             .clone()
         else {
             *self.pending_archive_restore.lock_or_recover() = Some(saved);
@@ -6618,9 +6575,7 @@ impl DocumentSession {
                 }
                 // 【合入之后必须重投影一次】合入是"权威刚换了"，而视图重建只在"几何
                 // 代次变了"时发生。不补这一步，重开工程后第一帧仍然看不见曲线。
-                let mut edits = self
-                    .edits
-                    .lock_or_recover_ranked(crate::sync::LockRank::Edits);
+                let mut edits = self.edits.lock_or_recover_ranked(sync::LockRank::Edits);
                 let mut host = host;
                 if let Err(error) = self.resync_parameter_view_locked(&mut edits, &mut host) {
                     log::warn!("[ara] parameter view resync after archive merge failed: {error}");
@@ -7134,7 +7089,7 @@ impl DocumentSession {
         let (clips, clips_src) = {
             let timeline = self
                 .timeline
-                .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+                .lock_or_recover_ranked(sync::LockRank::Timeline);
             let clips = timeline.as_ref().map_or(0, |timeline| timeline.clips.len());
             let with_source = timeline.as_ref().map_or(0, |timeline| {
                 timeline
@@ -7333,7 +7288,7 @@ clips_src={clips_src} dupes={dupes} interleaved={interleaved_count}/{interleaved
     pub fn clear_renderers(&self) {
         let _transaction = self
             .transaction
-            .lock_or_recover_named(DOCUMENT_TRANSACTION, crate::sync::LockRank::Transaction);
+            .lock_or_recover_named(DOCUMENT_TRANSACTION, sync::LockRank::Transaction);
         self.clear_renderers_locked();
     }
 
@@ -7361,7 +7316,7 @@ clips_src={clips_src} dupes={dupes} interleaved={interleaved_count}/{interleaved
     pub fn revoke_renderers(&self) {
         let _transaction = self
             .transaction
-            .lock_or_recover_named(DOCUMENT_TRANSACTION, crate::sync::LockRank::Transaction);
+            .lock_or_recover_named(DOCUMENT_TRANSACTION, sync::LockRank::Transaction);
         self.revoke_snapshots();
     }
 

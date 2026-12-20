@@ -1,6 +1,5 @@
 //! 真实ARA文档共享原编辑命令actor：UI只排队，分析/文件/离线渲染均不在音频或UI回调执行。
 use crate::render::document::{ApplyOutcome, DocumentSession};
-use crate::sync::MutexExt;
 use hifishifter_kernel::editor::{
     history,
     host_pcm::{materialize_with_byte_limit, PcmView},
@@ -9,6 +8,7 @@ use hifishifter_kernel::editor::{
 };
 use hifishifter_kernel::param_blocks::projection::clip_audible_source_window as clip_audible_window;
 use hifishifter_kernel::state::*;
+use hifishifter_plugin_core::sync::{self, MutexExt};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -810,7 +810,7 @@ impl EditorTimelineLock {
     #[track_caller]
     pub(crate) fn lock_or_recover_ranked(
         &self,
-        _rank: crate::sync::LockRank,
+        _rank: sync::LockRank,
     ) -> std::sync::MutexGuard<'_, TimelineState> {
         self.0.lock_or_recover()
     }

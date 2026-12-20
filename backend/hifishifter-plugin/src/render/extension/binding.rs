@@ -1,5 +1,6 @@
 //! 宿主适配器绑定、region → item 几何求解、清单刷新与退避。
 use super::*;
+use hifishifter_plugin_core::sync;
 const HOST_QUERY_BUSY: &str = "host query deferred: document transaction busy";
 
 /// 一次宿主查询的**授权票据**：它冻结了「这一轮枚举是按哪一版事实开始的」。
@@ -1013,7 +1014,7 @@ impl ExtensionOwner {
             let preferred = stamp
                 .document
                 .region_items
-                .lock_or_recover_ranked(crate::sync::LockRank::RegionItems)
+                .lock_or_recover_ranked(sync::LockRank::RegionItems)
                 .get(key)
                 .cloned();
             match unique_geometry_for_region(&region, &candidates, preferred.as_deref()) {
@@ -2087,7 +2088,7 @@ impl ExtensionOwner {
         let known_owner: std::collections::HashMap<String, (String, Option<String>)> = stamp
             .document
             .ui_tracks
-            .lock_or_recover_ranked(crate::sync::LockRank::UiTracks)
+            .lock_or_recover_ranked(sync::LockRank::UiTracks)
             .iter()
             .map(|(guid, track)| (track.id.clone(), (guid.clone(), track.parent_guid.clone())))
             .collect();
@@ -2202,7 +2203,7 @@ impl ExtensionOwner {
                 let timeline = stamp
                     .document
                     .timeline
-                    .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+                    .lock_or_recover_ranked(sync::LockRank::Timeline);
                 let ids = stamp.document.clip_ids.lock_or_recover();
 
                 // 这条宿主轨能从 clip 学到的模型身份（见下面的"只学一次"）。
@@ -2245,7 +2246,7 @@ impl ExtensionOwner {
                     let previous = stamp
                         .document
                         .ui_tracks
-                        .lock_or_recover_ranked(crate::sync::LockRank::UiTracks)
+                        .lock_or_recover_ranked(sync::LockRank::UiTracks)
                         .get(&track.guid)
                         .map(|old| old.id.clone());
                     let own_guid = track.guid.clone();
@@ -2410,7 +2411,7 @@ impl ExtensionOwner {
                 stamp
                     .document
                     .region_items
-                    .lock_or_recover_ranked(crate::sync::LockRank::RegionItems)
+                    .lock_or_recover_ranked(sync::LockRank::RegionItems)
                     .values()
                     .cloned(),
             )
@@ -2461,7 +2462,7 @@ impl ExtensionOwner {
         *stamp
             .document
             .ui_tracks
-            .lock_or_recover_ranked(crate::sync::LockRank::UiTracks) = Arc::new(tracks);
+            .lock_or_recover_ranked(sync::LockRank::UiTracks) = Arc::new(tracks);
         // 【装配输入 B 的代次】装配器用它与 region 表的代次一起判断"这一轮读到的两份
         // 输入，与上一次尝试相比动过吗"。见 `DocumentSession::assembly_consumed`：
         // `unbound` 非空且输入动过 ⇒ 推迟发布、下一个安全点重试（那是"粘贴 / 拖动之后
@@ -2921,7 +2922,7 @@ impl ExtensionOwner {
                 let mut items_guard = stamp
                     .document
                     .region_items
-                    .lock_or_recover_ranked(crate::sync::LockRank::RegionItems);
+                    .lock_or_recover_ranked(sync::LockRank::RegionItems);
                 let items = Arc::make_mut(&mut *items_guard);
                 items.retain(|key, _| live.contains(key));
                 // 【T22：授权记录在这里也有一个写者】此前 `authorized_takes` /

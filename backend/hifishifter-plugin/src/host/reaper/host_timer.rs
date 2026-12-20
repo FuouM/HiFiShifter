@@ -19,7 +19,7 @@
 //! 泵也拆掉。
 
 use super::PluginRegister;
-use crate::sync::MutexExt;
+use hifishifter_plugin_core::sync::MutexExt;
 use std::ffi::c_void;
 
 struct TimerState {

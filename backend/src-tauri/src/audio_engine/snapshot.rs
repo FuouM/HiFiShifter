@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{mpsc, Arc, Mutex};
 
-use super::byte_budget_cache::ByteBudgetCache;
+use hifishifter_kernel::byte_budget_cache::ByteBudgetCache;
 
 use crate::state::{Clip, TimelineState, Track};
 

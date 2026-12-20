@@ -10,7 +10,6 @@
 
 use crate::render::document::DocumentSession;
 use crate::render::ownership::{region_owners, DocumentId};
-use crate::sync::MutexExt;
 use ara2_bridge::core::{
     ApiGeneration, AraError, AudioModificationProperties, AudioSourceProperties, BarSignatures,
     ContentTimeRange, ContentUpdateScopes, DocumentProperties, KeySignatures,
@@ -25,6 +24,7 @@ use hifishifter_ara::mapping::{
     AraRegionSequence,
 };
 use hifishifter_kernel::state::TimelineState;
+use hifishifter_plugin_core::sync::{self, MutexExt};
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -1114,7 +1114,7 @@ impl ModelHandle {
                 let timeline = self
                     .session
                     .timeline
-                    .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+                    .lock_or_recover_ranked(sync::LockRank::Timeline)
                     .clone()
                     .unwrap_or_default();
                 // 记下"授权这一刻"的 active take GUID。
@@ -1205,7 +1205,7 @@ impl ModelHandle {
                     let mut edits = self
                         .session
                         .edits
-                        .lock_or_recover_ranked(crate::sync::LockRank::Edits);
+                        .lock_or_recover_ranked(sync::LockRank::Edits);
                     if !edits.needs_rebind {
                         // 【唯一几何事务入口】锁定状态只在事务开始时读一次；关闭时
                         // 这里只更新几何日志，权威哈希不变。分割/裁剪不产生 Move，
@@ -1242,7 +1242,7 @@ impl ModelHandle {
                 if let Err(error) = self
                     .session
                     .edits
-                    .lock_or_recover_ranked(crate::sync::LockRank::Edits)
+                    .lock_or_recover_ranked(sync::LockRank::Edits)
                     .reconcile(&bindings)
                 {
                     log::error!("[ara] edit identity unresolved: {error}");
@@ -1458,7 +1458,7 @@ impl ModelHandle {
             let edits = self
                 .session
                 .edits
-                .lock_or_recover_ranked(crate::sync::LockRank::Edits);
+                .lock_or_recover_ranked(sync::LockRank::Edits);
             (
                 edits.authority.roots.len(),
                 edits.authority.run_count(),
@@ -1500,7 +1500,7 @@ impl ModelHandle {
         let edits_revision = self
             .session
             .edits
-            .lock_or_recover_ranked(crate::sync::LockRank::Edits)
+            .lock_or_recover_ranked(sync::LockRank::Edits)
             .revision;
         let model_revision = self.session.revision.load(Ordering::Acquire);
         let scope_revision = self.session.scope_revision.load(Ordering::Acquire);
@@ -2696,7 +2696,7 @@ impl ModelHandle {
         let model_published = self
             .session
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+            .lock_or_recover_ranked(sync::LockRank::Timeline)
             .is_some();
         // 【判据收敛到一处】判定在 `InputVerdict::decide`（纯函数、带单测）。
         // `authorized` 仍然照常上报，但**不再单独决定** verdict —— 否则"宿主不授权
@@ -3204,7 +3204,7 @@ impl PlaybackRegions for ModelHandle {
                 &mut *self
                     .session
                     .region_items
-                    .lock_or_recover_ranked(crate::sync::LockRank::RegionItems),
+                    .lock_or_recover_ranked(sync::LockRank::RegionItems),
             )
             .remove(&key);
             self.session.authorized_takes.lock_or_recover().remove(&key);

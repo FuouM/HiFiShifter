@@ -1,4 +1,5 @@
 use super::*;
+use hifishifter_plugin_core::sync;
 
 /// **回归：待定导入在下一轮清单/发布时必须转正，而不是永远挂着。**
 ///
@@ -43,7 +44,7 @@ fn a_pending_import_resolves_on_the_next_publish() {
     Arc::make_mut(
         &mut *document
             .ui_tracks
-            .lock_or_recover_ranked(crate::sync::LockRank::UiTracks),
+            .lock_or_recover_ranked(sync::LockRank::UiTracks),
     )
     .insert(guid, track);
     let resolved = document.resolve_pending_imports(
@@ -89,7 +90,7 @@ fn a_pending_import_is_dropped_once_resolved() {
     Arc::make_mut(
         &mut *document
             .ui_tracks
-            .lock_or_recover_ranked(crate::sync::LockRank::UiTracks),
+            .lock_or_recover_ranked(sync::LockRank::UiTracks),
     )
     .insert(guid, track);
     assert_eq!(
@@ -215,7 +216,7 @@ fn the_first_inventory_pass_after_an_import_reports_nothing() {
     Arc::make_mut(
         &mut *document
             .ui_tracks
-            .lock_or_recover_ranked(crate::sync::LockRank::UiTracks),
+            .lock_or_recover_ranked(sync::LockRank::UiTracks),
     )
     .insert(other_guid, other);
 
@@ -244,7 +245,7 @@ fn the_first_inventory_pass_after_an_import_reports_nothing() {
     Arc::make_mut(
         &mut *document
             .ui_tracks
-            .lock_or_recover_ranked(crate::sync::LockRank::UiTracks),
+            .lock_or_recover_ranked(sync::LockRank::UiTracks),
     )
     .insert(guid, track);
     document.present_host_inventory(&mut timeline, "");
@@ -297,7 +298,7 @@ fn an_import_does_not_deadlock_the_inventory_pass() {
     Arc::make_mut(
         &mut *document
             .ui_tracks
-            .lock_or_recover_ranked(crate::sync::LockRank::UiTracks),
+            .lock_or_recover_ranked(sync::LockRank::UiTracks),
     )
     .insert(guid, track);
     document.begin_pending_import(crate::render::document::PendingImport {

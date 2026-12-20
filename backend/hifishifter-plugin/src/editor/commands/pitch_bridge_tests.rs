@@ -1,4 +1,5 @@
 use super::*;
+use hifishifter_plugin_core::sync;
 
 /// 音高互转必须能从**呈现 id** 找到宿主 take。
 ///
@@ -24,7 +25,7 @@ fn the_pitch_bridge_accepts_a_presented_clip_id() {
     editor.ensure_loaded(false).unwrap();
     let clip = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .clips[0]
         .clone();
     let native = clip
@@ -66,7 +67,7 @@ fn exporting_the_take_envelope_keeps_the_hifishifter_line() {
     let (clip_id, root) = {
         let mut timeline = editor
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+            .lock_or_recover_ranked(sync::LockRank::Timeline);
         let clip_id = timeline.clips[0].id.clone();
         let track_id = timeline.clips[0].track_id.clone();
         // 窗口拉长到 8 帧（5 ms 一帧）：旧实现的 `restore_authority_frames` 会正好
@@ -145,7 +146,7 @@ fn importing_the_take_pitch_leaves_the_host_envelope_alone() {
     let (clip_id, root) = {
         let mut timeline = editor
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+            .lock_or_recover_ranked(sync::LockRank::Timeline);
         let clip_id = timeline.clips[0].id.clone();
         let track_id = timeline.clips[0].track_id.clone();
         let root = timeline.resolve_root_track_id(&track_id).unwrap();
@@ -165,7 +166,7 @@ fn importing_the_take_pitch_leaves_the_host_envelope_alone() {
         {
             let mut timeline = editor
                 .timeline
-                .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+                .lock_or_recover_ranked(sync::LockRank::Timeline);
             timeline.ensure_params_for_root(&root);
             let params = timeline.params_by_root_track.get_mut(&root).unwrap();
             params.frame_period_ms = 5.0;
@@ -228,7 +229,7 @@ fn importing_a_filled_envelope_leaves_unvoiced_frames_alone() {
     let (clip_id, root) = {
         let mut timeline = editor
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+            .lock_or_recover_ranked(sync::LockRank::Timeline);
         let clip_id = timeline.clips[0].id.clone();
         let track_id = timeline.clips[0].track_id.clone();
         let root = timeline.resolve_root_track_id(&track_id).unwrap();
@@ -241,7 +242,7 @@ fn importing_a_filled_envelope_leaves_unvoiced_frames_alone() {
     {
         let mut timeline = editor
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+            .lock_or_recover_ranked(sync::LockRank::Timeline);
         // 【几何必须在预热之后写】否则被上面那次重建还原成宿主的 D_LENGTH
         // （4 样本 ⇒ 1 帧），这条用例就退化成"只导一帧"。
         if let Some(clip) = timeline.clips.iter_mut().find(|clip| clip.id == clip_id) {
@@ -264,7 +265,7 @@ fn importing_a_filled_envelope_leaves_unvoiced_frames_alone() {
         {
             let mut timeline = editor
                 .timeline
-                .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+                .lock_or_recover_ranked(sync::LockRank::Timeline);
             timeline.ensure_params_for_root(&root);
             let params = timeline.params_by_root_track.get_mut(&root).unwrap();
             params.frame_period_ms = 5.0;
@@ -313,7 +314,7 @@ fn a_batch_skips_an_unknown_clip_id_but_a_single_clip_still_fails() {
     let clip_id = {
         let mut timeline = editor
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+            .lock_or_recover_ranked(sync::LockRank::Timeline);
         let clip_id = timeline.clips[0].id.clone();
         let track_id = timeline.clips[0].track_id.clone();
         let root = timeline.resolve_root_track_id(&track_id).unwrap();
@@ -380,7 +381,7 @@ fn a_clip_without_a_host_take_is_reported_but_does_not_fail_the_batch() {
     let clip_id = {
         let mut timeline = editor
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+            .lock_or_recover_ranked(sync::LockRank::Timeline);
         let clip_id = timeline.clips[0].id.clone();
         // 第二条片段：时间线上存在，但没有任何宿主 take 绑定它。
         let mut ghost = timeline.clips[0].clone();
@@ -430,7 +431,7 @@ fn a_batch_import_leaves_lines_alone_when_the_take_has_no_pitch() {
     let clip_id = {
         let mut timeline = editor
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+            .lock_or_recover_ranked(sync::LockRank::Timeline);
         let clip_id = timeline.clips[0].id.clone();
         let track_id = timeline.clips[0].track_id.clone();
         let root = timeline.resolve_root_track_id(&track_id).unwrap();
@@ -490,7 +491,7 @@ fn a_batch_export_leaves_the_host_envelope_alone_until_analysis_lands() {
     let clip_id = {
         let mut timeline = editor
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+            .lock_or_recover_ranked(sync::LockRank::Timeline);
         let clip_id = timeline.clips[0].id.clone();
         let track_id = timeline.clips[0].track_id.clone();
         let root = timeline.resolve_root_track_id(&track_id).unwrap();

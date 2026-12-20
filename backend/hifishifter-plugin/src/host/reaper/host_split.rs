@@ -6,8 +6,8 @@ use crate::render::{
     document::DocumentSession,
     extension::{ExtensionOwner, RenderDirtyReason},
 };
-use crate::sync::{MutexExt, DOCUMENT_TRANSACTION};
 use hifishifter_kernel::state::Clip;
+use hifishifter_plugin_core::sync::{self, MutexExt, DOCUMENT_TRANSACTION};
 use serde_json::{json, Value};
 use std::sync::Arc;
 
@@ -45,7 +45,7 @@ impl EditorSession {
         }
         let timeline = self
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+            .lock_or_recover_ranked(sync::LockRank::Timeline);
         let mut seen = std::collections::HashSet::new();
         let mut clips = Vec::new();
         for id in ids {
@@ -166,10 +166,8 @@ pub(crate) fn execute(
         {
             let _transaction = document
                 .transaction
-                .lock_or_recover_named(DOCUMENT_TRANSACTION, crate::sync::LockRank::Transaction);
-            let mut edits = document
-                .edits
-                .lock_or_recover_ranked(crate::sync::LockRank::Edits);
+                .lock_or_recover_named(DOCUMENT_TRANSACTION, sync::LockRank::Transaction);
+            let mut edits = document.edits.lock_or_recover_ranked(sync::LockRank::Edits);
             edits.revision = edits
                 .revision
                 .checked_add(1)
@@ -248,7 +246,7 @@ mod tests {
         editor.ensure_loaded(false).unwrap();
         let clip = editor
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+            .lock_or_recover_ranked(sync::LockRank::Timeline)
             .clips[0]
             .clone();
         let mid = clip.start_sec + clip.length_sec / 2.;
@@ -269,7 +267,7 @@ mod tests {
         assert_eq!(
             editor
                 .timeline
-                .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+                .lock_or_recover_ranked(sync::LockRank::Timeline)
                 .clips
                 .len(),
             1
@@ -296,7 +294,7 @@ mod tests {
         editor.ensure_loaded(false).unwrap();
         let clip = editor
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+            .lock_or_recover_ranked(sync::LockRank::Timeline)
             .clips[0]
             .clone();
         let plan = editor
@@ -321,7 +319,7 @@ mod tests {
         assert_eq!(
             editor
                 .timeline
-                .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+                .lock_or_recover_ranked(sync::LockRank::Timeline)
                 .clips
                 .len(),
             1,

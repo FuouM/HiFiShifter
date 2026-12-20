@@ -6,6 +6,7 @@
 //! 搬家而来 —— 会话语义不动。
 
 use super::*;
+use hifishifter_plugin_core::sync;
 
 enum BeginSyllableAnalysis {
     /// A slow-lane request was created.
@@ -92,7 +93,7 @@ impl EditorSession {
     pub(super) fn pending_analysis_roots(&self) -> Vec<String> {
         let timeline = self
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+            .lock_or_recover_ranked(sync::LockRank::Timeline);
         timeline
             .params_by_root_track
             .keys()
@@ -115,7 +116,7 @@ impl EditorSession {
         let roots = {
             let mut timeline = self
                 .timeline
-                .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+                .lock_or_recover_ranked(sync::LockRank::Timeline);
             // 首次载入尚未 get_param_frames 时也必须有根状态，否则完成通知找不到接收原线的条目。
             let active_roots = timeline
                 .clips
@@ -165,7 +166,7 @@ impl EditorSession {
         if self.is_capture() {
             let mut timeline = self
                 .timeline
-                .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+                .lock_or_recover_ranked(sync::LockRank::Timeline);
             for root in roots {
                 let Some(next) = params.get(&root) else {
                     continue;
@@ -537,7 +538,7 @@ impl EditorSession {
         let written = self.auto_pitch_write.lock_or_recover().written.clone();
         let timeline = self
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+            .lock_or_recover_ranked(sync::LockRank::Timeline);
         let frame_period_ms = timeline.frame_period_ms().max(0.1);
         let policy = hifishifter_kernel::pitch_editing::take_pitch_fill_policy(frame_period_ms);
         // 轨道 id（可能是子轨）→ 根轨道：窗口是按根轨道的栅格记的。
@@ -628,7 +629,7 @@ impl EditorSession {
     ) -> Result<BeginSyllableAnalysis, String> {
         let timeline = self
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+            .lock_or_recover_ranked(sync::LockRank::Timeline);
         let clip = timeline
             .clips
             .iter()
@@ -897,7 +898,7 @@ impl EditorSession {
         for (root, frame_period_ms) in roots {
             let mut timeline = self
                 .timeline
-                .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+                .lock_or_recover_ranked(sync::LockRank::Timeline);
             match Self::publish_param_block_view_locked(&mut timeline, &root, frame_period_ms) {
                 Ok(view) => {
                     drop(timeline);
@@ -1058,7 +1059,7 @@ impl EditorSession {
         let (current_source, digest) = {
             let timeline = self
                 .timeline
-                .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+                .lock_or_recover_ranked(sync::LockRank::Timeline);
             let clip = timeline
                 .clips
                 .iter()
@@ -1107,7 +1108,7 @@ impl EditorSession {
         };
         let mut timeline = self
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+            .lock_or_recover_ranked(sync::LockRank::Timeline);
         let clip = timeline
             .clips
             .iter_mut()
@@ -1153,9 +1154,7 @@ impl EditorSession {
         // and update only the committed Take after releasing the timeline.
         drop(timeline);
         if let Some(document) = self.document() {
-            let mut edits = document
-                .edits
-                .lock_or_recover_ranked(crate::sync::LockRank::Edits);
+            let mut edits = document.edits.lock_or_recover_ranked(sync::LockRank::Edits);
             edits.take_syllables.insert(
                 crate::state_channel::TakeSyllableKey {
                     clip_id: request
@@ -1241,7 +1240,7 @@ impl EditorSession {
     pub(super) fn analysis_timeline(&self) -> TimelineState {
         let timeline = self
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+            .lock_or_recover_ranked(sync::LockRank::Timeline)
             .clone();
         // 【不再按 `clip_ids` 过滤 —— 那条过滤正是自激渲染的一半】
         //
@@ -1315,7 +1314,7 @@ impl EditorSession {
         let (payloads, built, unchanged, misses) = {
             let timeline = self
                 .timeline
-                .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+                .lock_or_recover_ranked(sync::LockRank::Timeline);
             let fp = timeline.frame_period_ms();
             let mut previous = self.emitted_clip_pitch.lock_or_recover();
             let mut seq = self.clip_pitch_emit_seq.load(Ordering::Acquire);
@@ -1418,7 +1417,7 @@ impl EditorSession {
         {
             let mut timeline = self
                 .timeline
-                .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+                .lock_or_recover_ranked(sync::LockRank::Timeline);
             for update in updates {
                 if let hifishifter_kernel::engine_command::EngineCommand::ClipPitchReady {
                     clip_id,
@@ -1535,7 +1534,7 @@ impl EditorSession {
         let frames = {
             let timeline = self
                 .timeline
-                .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+                .lock_or_recover_ranked(sync::LockRank::Timeline);
             timeline.target_param_frames(timeline.frame_period_ms())
         };
         // 【读数口径】正常一轮是"几十微秒到几毫秒"；超过 8 ms 说明这条根很大或缓存
@@ -1568,7 +1567,7 @@ impl EditorSession {
         let root = {
             let timeline = self
                 .timeline
-                .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+                .lock_or_recover_ranked(sync::LockRank::Timeline);
             if timeline.tracks.iter().any(|track| track.id == preferred) {
                 preferred
             } else if timeline.tracks.iter().any(|track| track.id == host_root) {
@@ -1594,7 +1593,7 @@ impl EditorSession {
             identity(
                 &self
                     .timeline
-                    .lock_or_recover_ranked(crate::sync::LockRank::Timeline),
+                    .lock_or_recover_ranked(sync::LockRank::Timeline),
             )
         };
         if param == "pitch" {
@@ -1611,7 +1610,7 @@ impl EditorSession {
             identity(
                 &self
                     .timeline
-                    .lock_or_recover_ranked(crate::sync::LockRank::Timeline),
+                    .lock_or_recover_ranked(sync::LockRank::Timeline),
             )
         };
         let Some((pitch_key, layout_key, dyn_key)) = after.as_ref() else {
@@ -1642,7 +1641,7 @@ impl EditorSession {
         let snapshot = {
             let timeline = self
                 .timeline
-                .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+                .lock_or_recover_ranked(sync::LockRank::Timeline);
             timeline.params_by_root_track.get(&root).cloned()
         };
         if let (Some(params), Some(document)) = (snapshot, self.document()) {

@@ -1,4 +1,5 @@
 use super::*;
+use hifishifter_plugin_core::sync;
 
 /// **回归：缺宿主几何的委托淡化必须降级，而不是让整份合成失败。**
 ///
@@ -112,7 +113,7 @@ fn region_items_remain_the_fallback_media_edge() {
     Arc::make_mut(
         &mut *document
             .region_items
-            .lock_or_recover_ranked(crate::sync::LockRank::RegionItems),
+            .lock_or_recover_ranked(sync::LockRank::RegionItems),
     )
     .insert(key, "{MAPPED}".into());
     assert_eq!(
@@ -149,7 +150,7 @@ fn a_pending_placeholder_adopts_the_assembled_source() {
     Arc::make_mut(
         &mut *document
             .ui_tracks
-            .lock_or_recover_ranked(crate::sync::LockRank::UiTracks),
+            .lock_or_recover_ranked(sync::LockRank::UiTracks),
     )
     .insert(guid, track);
 
@@ -177,7 +178,7 @@ fn a_pending_placeholder_adopts_the_assembled_source() {
     host_timeline.clips.push(assembled);
     *document
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline) = Some(host_timeline);
+        .lock_or_recover_ranked(sync::LockRank::Timeline) = Some(host_timeline);
 
     // ③ 下一轮清单刷新必须把它升级成有源 clip。
     document.present_host_inventory(&mut editor, "");

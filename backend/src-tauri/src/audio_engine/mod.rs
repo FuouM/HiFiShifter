@@ -1,6 +1,3 @@
-// 已迁到 `hifishifter-kernel`。再导出，`crate::audio_engine::byte_budget_cache::…`
-// 与模块内 `super::byte_budget_cache::…` 的路径都保持不变。
-pub(crate) use hifishifter_kernel::byte_budget_cache;
 mod device_watch;
 mod engine;
 mod io;

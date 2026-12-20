@@ -6,6 +6,7 @@
 //! `impl` 块机械搬家而来 —— 会话语义不动。
 
 use super::*;
+use hifishifter_plugin_core::sync;
 
 /// "等一次组装"的预算（毫秒）。
 ///
@@ -216,7 +217,7 @@ impl EditorSession {
             && document.renderer_owners().is_empty()
             && !self
                 .timeline
-                .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+                .lock_or_recover_ranked(sync::LockRank::Timeline)
                 .clips
                 .is_empty()
         {
@@ -389,9 +390,7 @@ impl EditorSession {
                             .selected_track_id
                             .or_else(|| metadata.tracks.first().map(|t| t.id.clone()));
                         self.restore_plugin_clip_state(
-                            &document
-                                .edits
-                                .lock_or_recover_ranked(crate::sync::LockRank::Edits),
+                            &document.edits.lock_or_recover_ranked(sync::LockRank::Edits),
                             &mut metadata,
                         );
                         {
@@ -407,7 +406,7 @@ impl EditorSession {
                             .store(metadata.clips.len() as u64, Ordering::Release);
                         *self
                             .timeline
-                            .lock_or_recover_ranked(crate::sync::LockRank::Timeline) = metadata;
+                            .lock_or_recover_ranked(sync::LockRank::Timeline) = metadata;
                         for owner in document.renderer_owners() {
                             owner.startup_stage(crate::startup::Stage::Metadata);
                         }
@@ -458,16 +457,14 @@ impl EditorSession {
         Self::restore_materialized_source_paths(&mut timeline, &reverse_paths);
         self.retain_display_waveforms(&mut timeline, true);
         self.restore_plugin_clip_state(
-            &document
-                .edits
-                .lock_or_recover_ranked(crate::sync::LockRank::Edits),
+            &document.edits.lock_or_recover_ranked(sync::LockRank::Edits),
             &mut timeline,
         );
         // 音频迟到只能补齐资源，不能把用户已选中的新粘贴片段跳回首个clip。
         {
             let previous = self
                 .timeline
-                .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+                .lock_or_recover_ranked(sync::LockRank::Timeline);
             if previous
                 .selected_track_id
                 .as_ref()
@@ -499,7 +496,7 @@ impl EditorSession {
         }
         *self
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline) = timeline;
+            .lock_or_recover_ranked(sync::LockRank::Timeline) = timeline;
         {
             let loaded = self.loaded.lock_or_recover();
             if force
@@ -592,7 +589,7 @@ impl EditorSession {
             .unwrap_or_default();
         kept.extend(
             self.timeline
-                .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+                .lock_or_recover_ranked(sync::LockRank::Timeline)
                 .params_by_root_track
                 .iter()
                 .map(|(root, params)| (root.clone(), params.clone())),
@@ -700,7 +697,7 @@ impl EditorSession {
         {
             let previous = self
                 .timeline
-                .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+                .lock_or_recover_ranked(sync::LockRank::Timeline);
             if previous
                 .selected_track_id
                 .as_ref()
@@ -766,7 +763,7 @@ impl EditorSession {
             .store(timeline.clips.len() as u64, Ordering::Release);
         *self
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline) = timeline;
+            .lock_or_recover_ranked(sync::LockRank::Timeline) = timeline;
         *self.loaded.lock_or_recover() = Loaded {
             initialized: true,
             metadata_loaded: true,
@@ -917,7 +914,7 @@ impl EditorSession {
                 let mut host = document.workspace_timeline()?;
                 if !document
                     .edits
-                    .lock_or_recover_ranked(crate::sync::LockRank::Edits)
+                    .lock_or_recover_ranked(sync::LockRank::Edits)
                     .groups
                     .is_empty()
                 {
@@ -969,7 +966,7 @@ impl EditorSession {
             drop(ids);
             let host = document
                 .timeline
-                .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+                .lock_or_recover_ranked(sync::LockRank::Timeline);
             if let Some(host) = host.as_ref() {
                 timeline
                     .tracks
@@ -1031,13 +1028,13 @@ impl EditorSession {
         };
         let current = self.native_timeline(
             self.timeline
-                .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+                .lock_or_recover_ranked(sync::LockRank::Timeline)
                 .clone(),
         )?;
         let roots = document.selected_source_parameters(&current)?;
         let mut timeline = self
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+            .lock_or_recover_ranked(sync::LockRank::Timeline);
         timeline.params_by_root_track.extend(
             roots
                 .into_iter()
@@ -1055,7 +1052,7 @@ impl EditorSession {
         let mut fingerprint = hifishifter_kernel::state::timeline_fingerprint(
             &self
                 .timeline
-                .lock_or_recover_ranked(crate::sync::LockRank::Timeline),
+                .lock_or_recover_ranked(sync::LockRank::Timeline),
         );
         if let Some(document) = self.document() {
             fingerprint ^= document

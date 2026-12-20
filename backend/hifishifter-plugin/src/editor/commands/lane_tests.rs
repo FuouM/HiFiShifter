@@ -1,4 +1,5 @@
 use super::*;
+use hifishifter_plugin_core::sync;
 
 /// **不变量：慢车道表里的每条命令都真的能在慢车道上执行。**
 ///
@@ -80,7 +81,7 @@ fn param_block_commands_are_wired_in_the_plugin() {
     {
         let mut timeline = editor
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+            .lock_or_recover_ranked(sync::LockRank::Timeline);
         timeline.clips[0].takes[0].syllable_analysis =
             Some(hifishifter_kernel::pitch_analysis::TakeSyllableAnalysis {
                 algorithm: hifishifter_kernel::pitch_analysis::SYLLABLE_ALGORITHM.into(),

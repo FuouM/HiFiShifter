@@ -2,7 +2,7 @@
 
 use super::*;
 use hifishifter_plugin::audio_abi::{AudioBusBuffers, ProcessData};
-use hifishifter_plugin::sync::MutexExt;
+use hifishifter_plugin_core::sync::MutexExt;
 
 /// 让文档上另有一个实例持 playback 角色。
 ///

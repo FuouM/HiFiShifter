@@ -1,9 +1,9 @@
 //! 按锁定iplugview.h实现的原生VST3视图ABI；只操作自有子窗口。
-use hifishifter_plugin::sync::MutexExt;
 use hifishifter_plugin::vst3_abi::{
     iid_matches, TResult, UnknownVtbl, K_INVALID_ARGUMENT, K_NO_INTERFACE, K_RESULT_FALSE,
     K_RESULT_OK,
 };
+use hifishifter_plugin_core::sync::MutexExt;
 use std::ffi::{c_char, c_void, CStr};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU32, Ordering};

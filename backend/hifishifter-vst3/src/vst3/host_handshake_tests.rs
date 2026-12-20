@@ -46,7 +46,7 @@ fn probe_factory() -> &'static Factory {
     Box::leak(Box::new(
         FactoryBuilder::new("org.hfs.handshake.probe", "org.hfs.handshake.probe.archive")
             .display(
-                hifishifter_plugin::CLASS_NAME,
+                hifishifter_plugin_core::CLASS_NAME,
                 "HiFiShifter",
                 "https://github.com/ARounder-183/HiFiShifter",
                 crate::VERSION,

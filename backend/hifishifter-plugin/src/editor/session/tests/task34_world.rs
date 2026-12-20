@@ -1,4 +1,5 @@
 use super::*;
+use hifishifter_plugin_core::sync;
 
 /// 生产route尾块在view关闭后仍先入权威；render失败也能保存，共享undo保存后无GUI恢复供音。
 #[test]
@@ -89,7 +90,7 @@ fn task34_tail_and_shared_undo_save_restore_both_world_tracks_without_gui() {
     );
     let held = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+        .lock_or_recover_ranked(sync::LockRank::Timeline);
     editor
         .enqueue(UiRequest {
             id: 6,
@@ -252,7 +253,7 @@ fn task34_tail_and_shared_undo_save_restore_both_world_tracks_without_gui() {
     assert_eq!(published["ok"], true, "{published}");
     let local = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+        .lock_or_recover_ranked(sync::LockRank::Timeline);
     assert_eq!(local.params_by_root_track[ta].pitch_edit[100], 60.);
     assert_eq!(local.params_by_root_track[tb].pitch_edit[100], 64.);
     drop(local);
@@ -350,7 +351,7 @@ fn task34_document_close_releases_state_even_when_the_closed_actor_is_retained()
     assert!(
         editor
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+            .lock_or_recover_ranked(sync::LockRank::Timeline)
             .clips
             .is_empty(),
         "join后旧actor不得继续持有分析投影"

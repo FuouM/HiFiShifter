@@ -1,4 +1,5 @@
 use super::*;
+use hifishifter_plugin_core::sync;
 
 /// 参考线命令的曲线来自**这条 clip 自己的内容缓存**，并且没分析到就不返回 payload。
 ///
@@ -20,7 +21,7 @@ fn the_pitch_reference_curve_comes_from_the_clip_content_cache() {
     let (clip_id, clip, period) = {
         let mut timeline = editor
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+            .lock_or_recover_ranked(sync::LockRank::Timeline);
         let clip_id = timeline.clips[0].id.clone();
         let clip = timeline
             .clips
@@ -103,7 +104,7 @@ fn seed_pitch_reference_clip(
     let (clip_id, clip, period) = {
         let mut timeline = editor
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+            .lock_or_recover_ranked(sync::LockRank::Timeline);
         let clip_id = timeline.clips[0].id.clone();
         let clip = timeline
             .clips
@@ -166,7 +167,7 @@ fn a_pull_returns_the_same_emit_seq_as_the_last_push() {
     let clip = {
         let timeline = editor
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+            .lock_or_recover_ranked(sync::LockRank::Timeline);
         timeline
             .clips
             .iter()

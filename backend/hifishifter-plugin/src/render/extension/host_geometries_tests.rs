@@ -1,6 +1,6 @@
 //! 多 region 几何匹配的纯函数回归。
 
-use crate::sync::MutexExt;
+use hifishifter_plugin_core::sync::{self, MutexExt};
 use std::sync::Arc;
 
 /// 把某条 region 调成与夹具 item 相容的窗口。
@@ -379,7 +379,7 @@ fn a_verified_binding_costs_no_host_calls() {
     {
         let mut items = document
             .region_items
-            .lock_or_recover_ranked(crate::sync::LockRank::RegionItems);
+            .lock_or_recover_ranked(sync::LockRank::RegionItems);
         let items = Arc::make_mut(&mut *items);
         for entry in &bound {
             items.insert(entry.region_key, entry.geometry.item_id.clone());
@@ -434,7 +434,7 @@ fn a_deleted_item_enters_a_bounded_wait() {
     {
         let mut items = document
             .region_items
-            .lock_or_recover_ranked(crate::sync::LockRank::RegionItems);
+            .lock_or_recover_ranked(sync::LockRank::RegionItems);
         let items = Arc::make_mut(&mut *items);
         for entry in &bound {
             items.insert(entry.region_key, entry.geometry.item_id.clone());
@@ -450,7 +450,7 @@ fn a_deleted_item_enters_a_bounded_wait() {
     for track in Arc::make_mut(
         &mut *document
             .ui_tracks
-            .lock_or_recover_ranked(crate::sync::LockRank::UiTracks),
+            .lock_or_recover_ranked(sync::LockRank::UiTracks),
     )
     .values_mut()
     {
@@ -510,7 +510,7 @@ fn the_solve_matches_against_the_published_inventory() {
     Arc::make_mut(
         &mut *document
             .region_items
-            .lock_or_recover_ranked(crate::sync::LockRank::RegionItems),
+            .lock_or_recover_ranked(sync::LockRank::RegionItems),
     )
     .clear();
     assert!(

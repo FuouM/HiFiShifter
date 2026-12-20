@@ -21,7 +21,7 @@
 //! 此后所有准备都只排队、不执行，表现是"编辑之后永远不生效"。
 
 use super::stall_watch::{mark, StallTicket};
-use crate::sync::MutexExt;
+use hifishifter_plugin_core::sync::MutexExt;
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};

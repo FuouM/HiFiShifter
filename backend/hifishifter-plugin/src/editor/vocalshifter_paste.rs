@@ -12,6 +12,7 @@
 use hifishifter_kernel::editor::clipboard_paste::{plan_paste, PastePoint};
 use hifishifter_kernel::editor::{params, ParamSelectionWindow, SelectionFrameRange};
 use hifishifter_kernel::state::PitchAnalysisAlgo;
+use hifishifter_plugin_core::sync;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -69,7 +70,7 @@ pub(crate) fn paste_vocalshifter_clipboard(
     let (track_id, root, frame_period_ms, max_frames, algorithm) = {
         let mut timeline = session
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+            .lock_or_recover_ranked(sync::LockRank::Timeline);
         let Some(track_id) = timeline.selected_track_id.clone() else {
             return Ok(json!({"ok": false, "error": "no_pitch_line_selected"}));
         };

@@ -1,6 +1,7 @@
 //! `assigned_timeline` 的保留规则回归。
 
 use super::*;
+use hifishifter_plugin_core::sync;
 
 /// 空 folder 轨 / 只有静音 item 的子轨仍须作为参数根存在。
 ///
@@ -15,7 +16,7 @@ fn a_sequence_without_clips_still_yields_a_parameter_root() {
     {
         let mut timeline = document
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+            .lock_or_recover_ranked(sync::LockRank::Timeline);
         let timeline = timeline.as_mut().unwrap();
         timeline.tracks.push(
             serde_json::from_value(

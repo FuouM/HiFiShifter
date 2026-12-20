@@ -7,6 +7,7 @@
 //! 方法自 `session.rs` 的巨型 `impl` 块机械搬家而来 —— 会话语义不动。
 
 use super::*;
+use hifishifter_plugin_core::sync;
 impl EditorSession {
     /// 导入目标只接受当前原GUI已授权轨道；未指定时由native直接parent决定空轨首次导入。
     pub(crate) fn host_track_id(&self, id: &str) -> Result<String, String> {
@@ -447,7 +448,7 @@ impl EditorSession {
         // 旧view可继续持有已关闭actor的Arc；join之后释放分析投影/历史/波形缓存。
         *self
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline) = Default::default();
+            .lock_or_recover_ranked(sync::LockRank::Timeline) = Default::default();
         *self.history.lock_or_recover() = Default::default();
         *self.loaded.lock_or_recover() = Default::default();
         self.peaks.lock_or_recover().clear();
@@ -1054,7 +1055,7 @@ impl EditorSession {
         let analysis_pending = self.requires_analysis(
             &self
                 .timeline
-                .lock_or_recover_ranked(crate::sync::LockRank::Timeline),
+                .lock_or_recover_ranked(sync::LockRank::Timeline),
         );
         // 【五个读数一次取齐】见 `RenderReadout`：进度只属于**当前作业**（没有票据 /
         // 票据过期 / `publishing` 阶段一律报 `null`），而"有没有任务"读的是**门槛
@@ -1074,7 +1075,7 @@ impl EditorSession {
         let inventory_pending = {
             let timeline = self
                 .timeline
-                .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+                .lock_or_recover_ranked(sync::LockRank::Timeline);
             self.document()
                 .is_some_and(|document| document.media_in_flight_items(&timeline) > 0)
         };

@@ -16,7 +16,7 @@
 use crate::ara_entry::HostEntry;
 use hifishifter_plugin::audio_abi::ProcessSetup;
 use hifishifter_plugin::render::extension::ExtensionOwner;
-use hifishifter_plugin::sync::MutexExt;
+use hifishifter_plugin_core::{sync::MutexExt, CLASS_NAME};
 // ABI 词汇（TResult / K_* / TUID 布局 / iid_matches）的唯一来源是共享层的
 // `vst3_abi`：`host/reaper`、`editor/routing`、`editor/gui/linux` 等共享代码也消费
 // 它，而依赖方向（壳 → 共享层）决定了词汇不能住在本模块。本模块只保留工厂 /
@@ -317,7 +317,7 @@ fn class_declaration(index: i32) -> Option<ClassDeclaration> {
     Some(ClassDeclaration {
         cid,
         category,
-        name: hifishifter_plugin::CLASS_NAME,
+        name: CLASS_NAME,
         class_flags,
         sub_categories,
         vendor: VENDOR,
@@ -927,7 +927,7 @@ impl Processor {
         let entry = HostEntry::new(
             runtime.companion.clone(),
             CompanionRoles::all(),
-            hifishifter_plugin::CLASS_NAME,
+            CLASS_NAME,
             extension_owner.clone(),
         )
         .ok()?;
@@ -2660,7 +2660,7 @@ static CONTROLLER_CONNECTION_VTBL: crate::connection::ConnectionVtbl =
 /// 建立 ARA 主工厂适配器（`ARA::IMainFactory`）。
 pub fn new_main_factory_adapter() -> Option<Vst3MainFactoryAdapter> {
     let runtime = hifishifter_plugin::runtime::runtime()?;
-    Vst3MainFactoryAdapter::new(hifishifter_plugin::CLASS_NAME, runtime.companion.clone()).ok()
+    Vst3MainFactoryAdapter::new(CLASS_NAME, runtime.companion.clone()).ok()
 }
 
 #[cfg(test)]

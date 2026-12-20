@@ -1,5 +1,6 @@
 //! Capture host-link edit merging, kept out of the large session actor module.
 use super::*;
+use hifishifter_plugin_core::sync;
 
 pub(super) fn apply(
     session: &EditorSession,
@@ -12,7 +13,7 @@ pub(super) fn apply(
     let known: std::collections::BTreeSet<String> = {
         let timeline = session
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+            .lock_or_recover_ranked(sync::LockRank::Timeline);
         timeline
             .tracks
             .iter()
@@ -32,7 +33,7 @@ pub(super) fn apply(
     }
     let mut timeline = session
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .clone();
     timeline.params_by_root_track = params.clone();
     for edited in tracks {
@@ -51,7 +52,7 @@ pub(super) fn apply(
     }
     *session
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline) = timeline;
+        .lock_or_recover_ranked(sync::LockRank::Timeline) = timeline;
     session.request_reload();
     Ok(())
 }

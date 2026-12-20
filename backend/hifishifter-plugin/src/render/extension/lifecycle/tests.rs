@@ -1,4 +1,5 @@
 use super::*;
+use hifishifter_plugin_core::sync;
 
 /// 组件终止必须让 owner 进入 closed。
 ///
@@ -50,7 +51,7 @@ fn an_offline_setup_hands_the_work_to_a_worker_instead_of_waiting() {
     let document = model.session();
     *document
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline) = Some(
+        .lock_or_recover_ranked(sync::LockRank::Timeline) = Some(
         serde_json::from_value(serde_json::json!({
             "tracks": [], "clips": [], "bpm": 120, "project_sec": 0
         }))

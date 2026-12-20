@@ -37,9 +37,6 @@ pub mod vst3;
 
 use std::ffi::c_void;
 
-/// VST3 类名。**必须与 ARA 工厂的 plugInName 一致** —— ARA 的 VST3 配对规则要求如此。
-pub use hifishifter_plugin::CLASS_NAME;
-
 /// 产品版本（展示用）。
 ///
 /// 【为什么不是 `CARGO_PKG_VERSION`】产品版本的**单一来源**是

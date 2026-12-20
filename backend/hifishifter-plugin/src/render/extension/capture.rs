@@ -1,5 +1,6 @@
 //! 捕获通路：渲染输入、准备作业、输出仲裁与读数。
 use super::*;
+use hifishifter_plugin_core::sync;
 
 /// `[click]` 读数的合并窗口（不可归因的那一半）。
 ///
@@ -361,7 +362,7 @@ impl ExtensionOwner {
                 // 来，空时间线的会话会在这里永远“不空转”。
                 if session
                     .timeline
-                    .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+                    .lock_or_recover_ranked(sync::LockRank::Timeline)
                     .clips
                     .is_empty()
                 {

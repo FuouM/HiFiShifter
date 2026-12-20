@@ -1,8 +1,8 @@
 //! 工程编辑权限是同一活ARA文档renderer区域并集，音频输出仍按各renderer原分配隔离。
 use crate::render::document::{DocumentSession, ImportClaims};
 use crate::render::ownership::region_owners;
-use crate::sync::{MutexExt, DOCUMENT_TRANSACTION};
 use hifishifter_kernel::state::TimelineState;
+use hifishifter_plugin_core::sync::{self, MutexExt, DOCUMENT_TRANSACTION};
 use std::collections::BTreeSet;
 use std::sync::atomic::Ordering;
 
@@ -662,9 +662,7 @@ impl DocumentSession {
     pub(crate) fn present_private_groups(&self, timeline: &mut TimelineState, namespace: &str) {
         // 锁序固定为 edits → host_owned（见 `host_folder_children` 的说明）：
         // `project_private_group_view` 等路径在持 edits 时读 host_owned，反向获取会死锁。
-        let edits = self
-            .edits
-            .lock_or_recover_ranked(crate::sync::LockRank::Edits);
+        let edits = self.edits.lock_or_recover_ranked(sync::LockRank::Edits);
         let host_owned = self.host_folder_children.lock_or_recover().clone();
         edits
             .groups
@@ -725,12 +723,10 @@ impl DocumentSession {
     ) -> Result<(TimelineState, TimelineState), String> {
         let _transaction = self
             .transaction
-            .lock_or_recover_named(DOCUMENT_TRANSACTION, crate::sync::LockRank::Transaction);
+            .lock_or_recover_named(DOCUMENT_TRANSACTION, sync::LockRank::Transaction);
         let mut flat = self.workspace_timeline_locked()?;
         flat.selected_clip_id = selected;
-        let edits = self
-            .edits
-            .lock_or_recover_ranked(crate::sync::LockRank::Edits);
+        let edits = self.edits.lock_or_recover_ranked(sync::LockRank::Edits);
         // 锁序 edits → host_owned（见 `present_private_groups` 的说明）。
         let host_owned = self.host_folder_children.lock_or_recover().clone();
         edits.apply(&mut flat);
@@ -845,21 +841,18 @@ impl DocumentSession {
         // 的一支，而不是错误。用仓库的 `try_lock_or_recover` 而不是裸 `try_lock`：
         // 毒化过的锁也要能读到（见 `hifishifter_plugin_core::sync` 的模块文档）。
         let assembled: std::collections::HashMap<String, hifishifter_kernel::state::Clip> =
-            crate::sync::try_lock_or_recover_ranked(
-                &self.timeline,
-                crate::sync::LockRank::Timeline,
-            )
-            .and_then(|slot| {
-                slot.as_ref().map(|timeline| {
-                    timeline
-                        .clips
-                        .iter()
-                        .filter(|clip| clip.id.starts_with("ara-item-"))
-                        .map(|clip| (clip.id.clone(), clip.clone()))
-                        .collect::<std::collections::HashMap<_, _>>()
+            sync::try_lock_or_recover_ranked(&self.timeline, sync::LockRank::Timeline)
+                .and_then(|slot| {
+                    slot.as_ref().map(|timeline| {
+                        timeline
+                            .clips
+                            .iter()
+                            .filter(|clip| clip.id.starts_with("ara-item-"))
+                            .map(|clip| (clip.id.clone(), clip.clone()))
+                            .collect::<std::collections::HashMap<_, _>>()
+                    })
                 })
-            })
-            .unwrap_or_default();
+                .unwrap_or_default();
         // 【媒体总时长索引整段删除】它此前只为"占位 clip 的源窗口解算"服务，而那段
         // 解算已经搬进 `hifishifter_kernel::editor::assembly::clip_for_item`（装配器
         // 在装配前会按 region 侧补齐每个 item 的媒体总时长，见
@@ -870,7 +863,7 @@ impl DocumentSession {
         // 一次取出，避免在 track/item 双层循环里反复取锁。
         let delegated_fades = self
             .edits
-            .lock_or_recover_ranked(crate::sync::LockRank::Edits)
+            .lock_or_recover_ranked(sync::LockRank::Edits)
             .fades
             .clone();
         // 哪些 item 的边界包络被委托给 HFS（按 item GUID 收集，判据与
@@ -1659,7 +1652,7 @@ impl DocumentSession {
     pub(crate) fn clip_for_host_item(&self, item: &str) -> Option<String> {
         let _transaction = self
             .transaction
-            .lock_or_recover_named(DOCUMENT_TRANSACTION, crate::sync::LockRank::Transaction);
+            .lock_or_recover_named(DOCUMENT_TRANSACTION, sync::LockRank::Transaction);
         if !self.is_alive() {
             return None;
         }
@@ -1759,14 +1752,14 @@ impl DocumentSession {
     pub(crate) fn decorate_host_fades(&self, payload: &mut serde_json::Value, namespace: &str) {
         let _transaction = self
             .transaction
-            .lock_or_recover_named(DOCUMENT_TRANSACTION, crate::sync::LockRank::Transaction);
+            .lock_or_recover_named(DOCUMENT_TRANSACTION, sync::LockRank::Transaction);
         if self.is_alive() {
             self.decorate_host_fades_locked(
                 payload,
                 namespace,
                 &self
                     .edits
-                    .lock_or_recover_ranked(crate::sync::LockRank::Edits)
+                    .lock_or_recover_ranked(sync::LockRank::Edits)
                     .fades,
             );
             self.decorate_host_media_locked(payload, namespace);
@@ -2368,7 +2361,7 @@ unavailable={unavailable} unknown={unknown} clips={total} facts={} dupes={} notr
         if state == crate::render::extension::HostAudioState::Ready {
             let timeline = self
                 .timeline
-                .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+                .lock_or_recover_ranked(sync::LockRank::Timeline);
             let in_flight = timeline
                 .as_ref()
                 .map_or(0, |timeline| self.media_in_flight_items(timeline));
@@ -2685,7 +2678,7 @@ unavailable={unavailable} unknown={unknown} clips={total} facts={} dupes={} notr
         let (media_by_item, media_by_source) = {
             let mapped = self
                 .timeline
-                .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+                .lock_or_recover_ranked(sync::LockRank::Timeline);
             mapped
                 .as_ref()
                 .map(media_duration_indexes)
@@ -2969,13 +2962,13 @@ unavailable={unavailable} unknown={unknown} clips={total} facts={} dupes={} notr
     pub(crate) fn ui_fade_projection(&self) -> Result<FadeProjection, String> {
         let _transaction = self
             .transaction
-            .lock_or_recover_named(DOCUMENT_TRANSACTION, crate::sync::LockRank::Transaction);
+            .lock_or_recover_named(DOCUMENT_TRANSACTION, sync::LockRank::Transaction);
         if !self.is_alive() {
             return Err(crate::editor::errors::DOCUMENT_CLOSED.error());
         }
         let fades = self
             .edits
-            .lock_or_recover_ranked(crate::sync::LockRank::Edits)
+            .lock_or_recover_ranked(sync::LockRank::Edits)
             .fades
             .clone();
         Ok(self.project_ui_fades_locked(&fades))
@@ -2986,7 +2979,7 @@ unavailable={unavailable} unknown={unknown} clips={total} facts={} dupes={} notr
     pub(crate) fn workspace_scope(&self) -> Result<WorkspaceScope, String> {
         let _transaction = self
             .transaction
-            .lock_or_recover_named(DOCUMENT_TRANSACTION, crate::sync::LockRank::Transaction);
+            .lock_or_recover_named(DOCUMENT_TRANSACTION, sync::LockRank::Transaction);
         self.workspace_scope_locked()
     }
     /// 调用方已持transaction；真实model-ref所有权再次校验，拒绝跨文档或已销毁区域。
@@ -3069,7 +3062,7 @@ unavailable={unavailable} unknown={unknown} clips={total} facts={} dupes={} notr
     pub fn workspace_timeline(&self) -> Result<TimelineState, String> {
         let _transaction = self
             .transaction
-            .lock_or_recover_named(DOCUMENT_TRANSACTION, crate::sync::LockRank::Transaction);
+            .lock_or_recover_named(DOCUMENT_TRANSACTION, sync::LockRank::Transaction);
         self.workspace_timeline_locked()
     }
     pub(crate) fn workspace_timeline_locked(&self) -> Result<TimelineState, String> {
@@ -3105,7 +3098,7 @@ unavailable={unavailable} unknown={unknown} clips={total} facts={} dupes={} notr
         }
         let mut timeline = self
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+            .lock_or_recover_ranked(sync::LockRank::Timeline)
             .clone()
             .ok_or("host timeline unavailable")?;
         // MIDI item 没有 ARA region，但仍必须出现在工作区时间线里；它是

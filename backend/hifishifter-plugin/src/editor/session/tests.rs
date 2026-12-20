@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::test_support::{fixture, workspace_fixture};
+use hifishifter_plugin_core::sync;
 
 /// 等后台投影线程"追上来"的上限。
 ///
@@ -155,7 +156,7 @@ fn task34_world_fixture() -> (ModelHandle, Vec<Arc<ExtensionOwner>>, Vec<Box<u8>
     {
         let mut known = document
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+            .lock_or_recover_ranked(sync::LockRank::Timeline);
         let timeline = known.as_mut().unwrap();
         timeline.project_sec = 2.;
         for track in &mut timeline.tracks {

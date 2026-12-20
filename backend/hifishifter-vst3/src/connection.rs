@@ -1,9 +1,9 @@
 //! 锁定SDK的IConnectionPoint/IHostApplication/IMessage ABI；消息允许宿主放置代理。
-use hifishifter_plugin::sync::MutexExt;
 use hifishifter_plugin::vst3_abi::{
     iid_matches, TResult, UnknownVtbl, K_INVALID_ARGUMENT, K_NOT_IMPLEMENTED, K_NO_INTERFACE,
     K_RESULT_FALSE, K_RESULT_OK,
 };
+use hifishifter_plugin_core::sync::MutexExt;
 use std::ffi::{c_char, c_void, CStr};
 use std::sync::Mutex;
 pub(crate) const IID_CONNECTION: [u32; 4] = [0x70A4156F, 0x6E6E4026, 0x989148BF, 0xAA60D8D1];

@@ -21,12 +21,12 @@
 //! `render`），由下面那条 `use super::{document, …}` 维持。
 
 use super::ownership::{region_owners, RegionKey};
-use crate::sync::MutexExt;
 use ara2_bridge::core::{ApiGeneration, AraError};
 use ara2_bridge::plugin::{ExtensionBinding, ExtensionRoles};
 use hifishifter_capture::recorder::{
     BlockContext, BlockSplit, PositionSource, ProcessStream, SubBlock, TransportPhase,
 };
+use hifishifter_plugin_core::sync::MutexExt;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::atomic::{
     AtomicBool, AtomicI32, AtomicI64, AtomicU32, AtomicU64, AtomicU8, Ordering,

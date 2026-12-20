@@ -42,7 +42,7 @@
 //! 宿主调用。解析结果按"退路命令号"缓存在 [`super::NativeHost`] 上，一次解析终身有效。
 
 use super::checked;
-use crate::sync::MutexExt;
+use hifishifter_plugin_core::sync::MutexExt;
 use std::ffi::{c_char, c_void, CStr};
 
 /// 主动作段的 unique id（`SectionFromUniqueID(0)`）。

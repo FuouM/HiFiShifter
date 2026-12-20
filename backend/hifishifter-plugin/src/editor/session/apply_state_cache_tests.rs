@@ -1,6 +1,7 @@
 //! 应用状态缓存（出站去重）的回归测试（自 `session.rs` 内联模块机械外移）。
 
 use super::*;
+use hifishifter_plugin_core::sync;
 
 /// **不变量：状态缓存可以在一把被占住的时间线锁之外被读到。**
 ///
@@ -27,7 +28,7 @@ fn the_apply_state_is_readable_while_the_timeline_is_locked() {
         std::thread::spawn(move || {
             let _guard = editor
                 .timeline
-                .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+                .lock_or_recover_ranked(sync::LockRank::Timeline);
             let _ = ready_tx.send(());
             while !released.load(Ordering::Acquire) {
                 std::thread::sleep(std::time::Duration::from_millis(1));

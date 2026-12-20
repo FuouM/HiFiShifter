@@ -1,4 +1,5 @@
 use super::*;
+use hifishifter_plugin_core::sync;
 
 /// 一段 pending 只在持续过久时报一次 —— 报完就不再重复，避免诊断变成刷屏。
 #[test]
@@ -143,7 +144,7 @@ fn async_dsp_does_not_block_parameter_commands_or_state_barriers() {
     wait_for_source_files(&editor);
     let track = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .tracks[0]
         .id
         .clone();
@@ -331,7 +332,7 @@ fn host_clip_gain_display_is_removed_before_parameter_commit() {
     wait_for_source_files(&editor);
     let mut display = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .clone();
     display.clips[0].gain = 0.5;
     display.clips[0].takes[0].gain = 0.5;
@@ -365,7 +366,7 @@ fn a_derived_publish_only_advances_the_render_revision_when_content_changes() {
     {
         let mut timeline = session
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+            .lock_or_recover_ranked(sync::LockRank::Timeline);
         timeline.bpm = if timeline.bpm.is_finite() && timeline.bpm > 0.0 {
             timeline.bpm + 1.0
         } else {
@@ -563,7 +564,7 @@ fn a_slow_command_replies_without_touching_the_actor_queue() {
     // actor 仍然活着：紧接着的一条普通命令照常得到回答。
     let track = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .tracks[0]
         .id
         .clone();
@@ -631,7 +632,7 @@ fn derived_publication_deduplicates_metadata_but_keeps_audio_updates() {
     {
         let mut timeline = editor
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+            .lock_or_recover_ranked(sync::LockRank::Timeline);
         let root = timeline.tracks[0].id.clone();
         timeline.ensure_params_for_root(&root);
         timeline
@@ -650,7 +651,7 @@ fn derived_publication_deduplicates_metadata_but_keeps_audio_updates() {
     {
         let mut timeline = editor
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+            .lock_or_recover_ranked(sync::LockRank::Timeline);
         let root = timeline.tracks[0].id.clone();
         let params = timeline.params_by_root_track.get_mut(&root).unwrap();
         // 分析基线"到达"在真实流程里就是曲线从无到有/由旧变新 —— 这里按同一形状喂
@@ -695,13 +696,13 @@ fn a_batch_of_52_clips_freezes_one_request_per_clip() {
     };
     let template = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .clips[0]
         .clone();
     {
         let mut timeline = editor
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+            .lock_or_recover_ranked(sync::LockRank::Timeline);
         timeline.clips.clear();
         for index in 0..52 {
             let mut clip = template.clone();

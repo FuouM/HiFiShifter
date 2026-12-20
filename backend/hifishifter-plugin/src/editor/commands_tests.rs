@@ -1,6 +1,6 @@
 //! 参数分组编辑与组件状态回归；验证 actor/state，不代替真实宿主 GUI 验收。
 use super::*;
-use crate::sync::{MutexExt, DOCUMENT_TRANSACTION};
+use hifishifter_plugin_core::sync::{self, MutexExt, DOCUMENT_TRANSACTION};
 use std::sync::{atomic::AtomicBool, mpsc, Arc};
 
 #[test]
@@ -10,7 +10,7 @@ fn param_block_edits_are_independent_of_clip_members_and_survive_component_save(
     editor.ensure_loaded(false).unwrap();
     let root = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .tracks[0]
         .id
         .clone();
@@ -52,7 +52,7 @@ fn param_block_edits_are_independent_of_clip_members_and_survive_component_save(
     cold_editor.ensure_loaded(false).unwrap();
     let cold_root = cold_editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .tracks[0]
         .id
         .clone();
@@ -74,7 +74,7 @@ fn param_block_edit_and_curve_commit_or_reject_together() {
     editor.ensure_loaded(false).unwrap();
     let root = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .tracks[0]
         .id
         .clone();
@@ -134,7 +134,7 @@ fn param_block_boundary_undo_keeps_audio_generation_and_empty_layout() {
     editor.ensure_loaded(false).unwrap();
     let root = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .tracks[0]
         .id
         .clone();
@@ -196,16 +196,16 @@ fn timeline_payload_omits_redundant_waveforms_and_preserves_all_block_sources() 
     // This test exercises serialization of an isolated snapshot, not the ARA inventory pump.
     let snapshot = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .clone();
     editor.close();
     *editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline) = snapshot;
+        .lock_or_recover_ranked(sync::LockRank::Timeline) = snapshot;
     let original_bytes = {
         let mut timeline = editor
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+            .lock_or_recover_ranked(sync::LockRank::Timeline);
         let mut clip = timeline.clips[0].clone();
         clip.waveform_preview = Some(vec![0.1234567; 4096]);
         let notes = vec![hifishifter_kernel::midi_import::MidiNoteEvent {
@@ -430,7 +430,7 @@ fn the_project_scale_can_be_set_and_survives_a_restart() {
     assert_eq!(
         editor
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+            .lock_or_recover_ranked(sync::LockRank::Timeline)
             .project_scale_notes,
         expected,
         "音阶必须真的进内核，而不是只改了 GUI 显示值"
@@ -446,7 +446,7 @@ fn the_project_scale_can_be_set_and_survives_a_restart() {
     assert_eq!(
         editor
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+            .lock_or_recover_ranked(sync::LockRank::Timeline)
             .project_scale_notes,
         expected,
         "音阶必须在每次 ARA 重建后重新播种，否则会被冲回 C 大调"
@@ -527,7 +527,7 @@ fn the_tempo_map_keeps_only_the_scale_axis() {
     assert_eq!(
         editor
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+            .lock_or_recover_ranked(sync::LockRank::Timeline)
             .scale_segments()
             .len(),
         2
@@ -730,9 +730,7 @@ fn midi_import_writes_the_curve_but_never_a_local_clip() {
         .to_owned();
     let curve = {
         let document = editor.document().unwrap();
-        let state = document
-            .edits
-            .lock_or_recover_ranked(crate::sync::LockRank::Edits);
+        let state = document.edits.lock_or_recover_ranked(sync::LockRank::Edits);
         state
             .authority
             .root(&root)
@@ -821,7 +819,7 @@ fn startup_editor_lookup_does_not_wait_for_pcm_or_geometry_transaction() {
     let expected = document.editor_session().unwrap();
     let transaction = document
         .transaction
-        .lock_or_recover_named(DOCUMENT_TRANSACTION, crate::sync::LockRank::Transaction);
+        .lock_or_recover_named(DOCUMENT_TRANSACTION, sync::LockRank::Transaction);
     let (tx, rx) = mpsc::channel();
     let concurrent = document.clone();
     let reader = std::thread::spawn(move || {
@@ -871,7 +869,7 @@ fn source_preparation_returns_inventory_before_files_and_preserves_history() {
     );
     assert!(editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .clips[0]
         .source_path
         .as_ref()

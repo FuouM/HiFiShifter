@@ -22,7 +22,7 @@
 //! 位占上，同一邮箱绝不会有两条线程同时跑。执行器线程之间没有共享的可变状态
 //! （就绪队列只有 push/pop 的短锁），所以不存在「互相等对方的临界区」。
 
-use crate::sync::MutexExt;
+use hifishifter_plugin_core::sync::MutexExt;
 use std::collections::VecDeque;
 #[cfg(test)]
 use std::sync::atomic::AtomicU64;

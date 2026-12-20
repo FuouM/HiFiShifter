@@ -10,12 +10,12 @@
 //! 的一次调用，其余一律不重复实现。
 
 use crate::render::{document::DocumentSession, extension::ExtensionOwner};
-use crate::sync::MutexExt;
 use ara2_bridge::companion::{
     CompanionControllerBinding, CompanionFactory, CompanionProcessorBinding, CompanionRoles,
 };
 use ara2_bridge::core::AraError;
 use ara2_bridge::plugin::ExtensionRoles;
+use hifishifter_plugin_core::sync::MutexExt;
 use std::ffi::c_void;
 use std::sync::{Arc, Mutex};
 

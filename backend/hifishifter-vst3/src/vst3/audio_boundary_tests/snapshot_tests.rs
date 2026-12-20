@@ -231,8 +231,8 @@ fn offline_setup_waits_for_the_current_snapshot_and_the_post_edit_export_reads_d
     // SAFETY: Box保留稳定处理器地址到离线setup测试线程join。
     let audio = unsafe { audio_ptr(&mut *processor) };
     let held = document.transaction.lock_or_recover_named(
-        hifishifter_plugin::sync::DOCUMENT_TRANSACTION,
-        hifishifter_plugin::sync::LockRank::Transaction,
+        hifishifter_plugin_core::sync::DOCUMENT_TRANSACTION,
+        hifishifter_plugin_core::sync::LockRank::Transaction,
     );
     owners[0].prepare();
     let mut normal = ProcessSetup {
@@ -292,16 +292,16 @@ fn offline_setup_waits_for_the_current_snapshot_and_the_post_edit_export_reads_d
     }
     {
         let _transaction = document.transaction.lock_or_recover_named(
-            hifishifter_plugin::sync::DOCUMENT_TRANSACTION,
-            hifishifter_plugin::sync::LockRank::Transaction,
+            hifishifter_plugin_core::sync::DOCUMENT_TRANSACTION,
+            hifishifter_plugin_core::sync::LockRank::Transaction,
         );
         let mut edits = document
             .edits
-            .lock_or_recover_ranked(hifishifter_plugin::sync::LockRank::Edits);
+            .lock_or_recover_ranked(hifishifter_plugin_core::sync::LockRank::Edits);
         edits.revision += 1;
         let mut track = document
             .timeline
-            .lock_or_recover_ranked(hifishifter_plugin::sync::LockRank::Timeline)
+            .lock_or_recover_ranked(hifishifter_plugin_core::sync::LockRank::Timeline)
             .as_ref()
             .unwrap()
             .tracks[0]

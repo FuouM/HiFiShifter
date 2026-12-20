@@ -14,7 +14,7 @@
 //! `plugin_register("timer")` 节拍）。宿主完全空闲时泵可能不来 —— 无限等待就是
 //! 编辑器卡死。超时后返回错误，行为退回今天的失败形态，只是多了一行可读的原因。
 
-use crate::sync::MutexExt;
+use hifishifter_plugin_core::sync::MutexExt;
 use std::collections::VecDeque;
 use std::ffi::c_void;
 use std::sync::{Arc, Condvar, Mutex, OnceLock};

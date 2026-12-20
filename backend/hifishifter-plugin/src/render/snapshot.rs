@@ -1,8 +1,8 @@
 //! 不可变播放快照；实时读者仅进入原子读区，退役缓冲由非实时发布线程安全回收。
 
 use super::source::SourcePcm;
-use crate::sync::MutexExt;
 use hifishifter_ara::mapping::AraPlaybackRegion;
+use hifishifter_plugin_core::sync::MutexExt;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicI64, AtomicPtr, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};

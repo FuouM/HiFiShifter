@@ -1,7 +1,7 @@
 //! 宿主音频分类的纯函数回归。
 
 use super::*;
-use crate::sync::DOCUMENT_TRANSACTION;
+use hifishifter_plugin_core::sync::{self, DOCUMENT_TRANSACTION};
 
 /// 造一组事实。
 ///
@@ -294,7 +294,7 @@ fn render_input_invalidation_reaches_the_playback_instance() {
     // **不**取事务，所以这里不会自锁。
     let held = document
         .transaction
-        .lock_or_recover_named(DOCUMENT_TRANSACTION, crate::sync::LockRank::Transaction);
+        .lock_or_recover_named(DOCUMENT_TRANSACTION, sync::LockRank::Transaction);
     document.invalidate_render_input();
     assert!(
         document.render_epoch.load(Ordering::Acquire) > epoch_before,

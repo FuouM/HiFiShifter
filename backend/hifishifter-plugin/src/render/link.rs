@@ -6,11 +6,11 @@
 //! the plug-in only exports its own Capture timeline, where both the geometry
 //! and PCM belong to the plug-in.
 use super::extension::ExtensionOwner;
-use crate::sync::MutexExt;
 use hifishifter_host_link::{
     now_ms, AudioState, Capability, EditManifest, LinkManifest, LinkStatus, Producer, Revisions,
     SourceEntry, SourceKind, Workspace,
 };
+use hifishifter_plugin_core::sync::{self, MutexExt};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -197,11 +197,13 @@ impl ExtensionOwner {
         if let Err(error) = session.flush_with_budget(std::time::Duration::from_millis(200)) {
             log::warn!("[link] flush before export exceeded its budget: {error}");
         }
-        let state = crate::component_state::ComponentState::decode(&self.encode_state()?)?;
+        let state = hifishifter_plugin_core::component_state::ComponentState::decode(
+            &self.encode_state()?,
+        )?;
         let mut timeline = self.capture().session_timeline().0;
         let live = session
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+            .lock_or_recover_ranked(sync::LockRank::Timeline)
             .clone();
         let namespace = session.link_namespace();
         // Projected ids are stable; bind the live, namespaced user data back to
@@ -417,7 +419,7 @@ impl ExtensionOwner {
     }
 }
 
-fn capture_doc_key(state: &crate::component_state::ComponentState) -> String {
+fn capture_doc_key(state: &hifishifter_plugin_core::component_state::ComponentState) -> String {
     let bytes = state
         .capture
         .as_deref()

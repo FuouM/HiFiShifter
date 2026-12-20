@@ -1,9 +1,9 @@
 //! 原GUI命令的插件准入与类型适配；使用共享原参数/历史/波形实现，不接收宿主几何变更。
 use super::session::EditorSession;
-use crate::sync::MutexExt;
 use base64::Engine as _;
 use hifishifter_kernel::editor::{history, params, waveform, ParamHost};
 use hifishifter_kernel::state::*;
+use hifishifter_plugin_core::sync::{self, MutexExt};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::atomic::Ordering;
@@ -702,7 +702,7 @@ fn export_audio_to_file(
     let (start_sec, end_sec) = {
         let timeline = session
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+            .lock_or_recover_ranked(sync::LockRank::Timeline)
             .clone();
         let range = &request["range"];
         match range["kind"].as_str().unwrap_or("all") {
@@ -740,7 +740,7 @@ fn export_audio_to_file(
             .ok_or("no ARA instance is bound to this document yet")?;
         let edits = document
             .edits
-            .lock_or_recover_ranked(crate::sync::LockRank::Edits)
+            .lock_or_recover_ranked(sync::LockRank::Edits)
             .clone();
         owner.ara_render_input(&document, &edits, false)?.1
     };
@@ -931,7 +931,7 @@ fn pitch_bridge_collect(
 ) -> Result<(Vec<PitchBridgeClip>, Vec<String>), String> {
     let snapshot = session
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .clone();
     let mut collected = Vec::with_capacity(clip_ids.len());
     let mut unresolved: Vec<String> = Vec::new();
@@ -1011,7 +1011,7 @@ fn import_host_take_pitch(session: &EditorSession, input: &Value) -> Result<Valu
     {
         let mut timeline = session
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+            .lock_or_recover_ranked(sync::LockRank::Timeline);
         let frame_period_ms = timeline.frame_period_ms().max(0.1);
         let mut before_by_root: std::collections::BTreeMap<String, Vec<f32>> =
             std::collections::BTreeMap::new();
@@ -1181,7 +1181,7 @@ pub(super) fn export_host_take_pitch(
     } else {
         clips
     };
-    // 能量通道：必须在下面的 `session.timeline.lock_or_recover_ranked(crate::sync::LockRank::Timeline)` **之前**
+    // 能量通道：必须在下面的 `session.timeline.lock_or_recover_ranked(sync::LockRank::Timeline)` **之前**
     // （`maybe_schedule_dyn_orig` 内部会再取一次时间线锁）。
     schedule_dyn_orig_for_roots(session, clips.iter().map(|clip| clip.root_track.as_str()));
     let mut converted = 0usize;
@@ -1193,7 +1193,7 @@ pub(super) fn export_host_take_pitch(
     {
         let timeline = session
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+            .lock_or_recover_ranked(sync::LockRank::Timeline);
         let frame_period_ms = timeline.frame_period_ms().max(0.1);
         // 【策略只解析一次】放在循环外：循环内每次重算等于每个 clip 读一遍配置、
         // 四次环境变量 —— 而结果对整批 clip 完全相同。
@@ -1324,7 +1324,7 @@ fn clip_pitch_data(session: &EditorSession, input: &Value) -> Result<Value, Stri
     }
     let timeline = session
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+        .lock_or_recover_ranked(sync::LockRank::Timeline);
     let period = timeline.frame_period_ms().max(0.1);
     let mut payloads = Vec::new();
     // 【为什么要把"没给出来"也告诉前端】补取路径此前只看到"没有这条 clip 的
@@ -1386,7 +1386,7 @@ fn quick_export_selected_clips(
     let (start_sec, end_sec) = {
         let timeline = session
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+            .lock_or_recover_ranked(sync::LockRank::Timeline);
         let mut range: Option<(f64, f64)> = None;
         for clip in timeline
             .clips
@@ -1543,7 +1543,7 @@ pub(crate) fn payload(session: &EditorSession, lite: bool) -> Result<Value, Stri
     let (position, _) = session.transport();
     let timeline = session
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+        .lock_or_recover_ranked(sync::LockRank::Timeline);
     // 【为什么在这里判，而不是在投递处判】只有这里还拿得到 `TimelineState` ——
     // 一旦它变成 `Value`，"降级"就无从做起了。判据是**估算**体积（见上）。
     let estimated = if lite {
@@ -1640,7 +1640,7 @@ pub(crate) fn history_state(session: &EditorSession) -> Value {
 fn track_exists(session: &EditorSession, track: &str) -> Result<(), String> {
     if session
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .tracks
         .iter()
         .any(|t| t.id == track)
@@ -1783,7 +1783,7 @@ fn after_musical_context_write(session: &EditorSession) {
     document.project_plugin_musical_context_locked(
         &mut session
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline),
+            .lock_or_recover_ranked(sync::LockRank::Timeline),
     );
     document.render_epoch.fetch_add(1, Ordering::AcqRel);
 }
@@ -1977,13 +1977,13 @@ pub(super) fn dispatch(
                 track_exists(session, id)?;
                 session
                     .timeline
-                    .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+                    .lock_or_recover_ranked(sync::LockRank::Timeline)
                     .select_track(id);
             } else {
                 let id = input["clipId"].as_str().map(str::to_owned);
                 let mut timeline = session
                     .timeline
-                    .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+                    .lock_or_recover_ranked(sync::LockRank::Timeline);
                 if let Some(id) = &id {
                     if !timeline.clips.iter().any(|clip| &clip.id == id) {
                         return Err("unknown host clip".into());
@@ -1995,7 +1995,7 @@ pub(super) fn dispatch(
             let authorized = {
                 let timeline = session
                     .timeline
-                    .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+                    .lock_or_recover_ranked(sync::LockRank::Timeline);
                 timeline.selected_clip_id.as_ref().is_none_or(|id| {
                     timeline
                         .clips
@@ -2025,7 +2025,7 @@ pub(super) fn dispatch(
             let clip_id = input["clipId"].as_str().ok_or("clipId missing")?;
             let timeline = session
                 .timeline
-                .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+                .lock_or_recover_ranked(sync::LockRank::Timeline);
             let clip = timeline
                 .clips
                 .iter()
@@ -2305,7 +2305,7 @@ pub(super) fn dispatch(
                     {
                         let mut timeline = session
                             .timeline
-                            .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+                            .lock_or_recover_ranked(sync::LockRank::Timeline);
                         document.present_host_inventory(&mut timeline, &session.namespace);
                         // 与 `ensure_loaded` 同一条不变量：清单之后补一次事实投影，
                         // 否则倒放窗口在这里会被重新打回镜像。
@@ -2457,7 +2457,7 @@ pub(super) fn dispatch(
             let (host_bpm, host_numerator, host_denominator) = {
                 let timeline = session
                     .timeline
-                    .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+                    .lock_or_recover_ranked(sync::LockRank::Timeline);
                 let project = session.project.lock_or_recover();
                 (
                     timeline.bpm,
@@ -2679,7 +2679,7 @@ pub(super) fn dispatch(
             let (_, playing) = session.transport();
             let clip_count = session
                 .timeline
-                .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+                .lock_or_recover_ranked(sync::LockRank::Timeline)
                 .clips
                 .len();
             Ok(json!({
@@ -2729,7 +2729,7 @@ pub(super) fn dispatch(
                 if position.is_finite() {
                     session
                         .timeline
-                        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+                        .lock_or_recover_ranked(sync::LockRank::Timeline)
                         .playhead_sec = position.max(0.);
                 }
             }
@@ -2785,7 +2785,7 @@ pub(super) fn dispatch(
             }
             let timeline = session
                 .timeline
-                .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+                .lock_or_recover_ranked(sync::LockRank::Timeline)
                 .clone();
             Ok(hifishifter_kernel::midi_export::export_pitch_to_midi(
                 &timeline, request,
@@ -2820,7 +2820,7 @@ pub(super) fn dispatch(
             let (data, bpm) = {
                 let timeline = session
                     .timeline
-                    .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+                    .lock_or_recover_ranked(sync::LockRank::Timeline);
                 let clip = timeline
                     .clips
                     .iter()
@@ -2875,7 +2875,7 @@ pub(super) fn dispatch(
             let take_id = input["takeId"].as_str();
             let timeline = session
                 .timeline
-                .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+                .lock_or_recover_ranked(sync::LockRank::Timeline);
             let mut snapshot = timeline
                 .midi_take_snapshot(clip_id, take_id)
                 .map_err(|error| error.to_string())?;
@@ -2903,7 +2903,7 @@ pub(super) fn dispatch(
             let (bytes, notes) = {
                 let timeline = session
                     .timeline
-                    .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+                    .lock_or_recover_ranked(sync::LockRank::Timeline);
                 let snapshot = timeline
                     .midi_take_snapshot(clip_id, take_id)
                     .map_err(|error| error.to_string())?;
@@ -2940,7 +2940,7 @@ pub(super) fn dispatch(
             let (bytes, notes) = {
                 let timeline = session
                     .timeline
-                    .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+                    .lock_or_recover_ranked(sync::LockRank::Timeline);
                 let snapshot = timeline
                     .midi_take_snapshot(clip_id, take_id)
                     .map_err(|error| error.to_string())?;
@@ -2966,7 +2966,7 @@ pub(super) fn dispatch(
             let fallback_bpm = input["fallbackBpm"].as_f64().unwrap_or_else(|| {
                 session
                     .timeline
-                    .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+                    .lock_or_recover_ranked(sync::LockRank::Timeline)
                     .bpm
             });
             match hifishifter_clipboard::read_standard_midi_file() {
@@ -2990,7 +2990,7 @@ pub(super) fn dispatch(
             let fallback_bpm = input["fallbackBpm"].as_f64().unwrap_or_else(|| {
                 session
                     .timeline
-                    .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+                    .lock_or_recover_ranked(sync::LockRank::Timeline)
                     .bpm
             });
             match std::fs::read(&path) {
@@ -3014,7 +3014,7 @@ pub(super) fn dispatch(
             let fallback_bpm = input["fallbackBpm"].as_f64().unwrap_or_else(|| {
                 session
                     .timeline
-                    .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+                    .lock_or_recover_ranked(sync::LockRank::Timeline)
                     .bpm
             });
             match hifishifter_kernel::midi_import::midi_file_summary(
@@ -3054,7 +3054,7 @@ pub(super) fn dispatch(
             let take_key = {
                 let tl = session
                     .timeline
-                    .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+                    .lock_or_recover_ranked(sync::LockRank::Timeline);
                 let clip = tl.clips.iter().find(|clip| clip.id == clip_id);
                 let take = clip.and_then(|clip| {
                     let wanted = take_id.as_deref();
@@ -3069,7 +3069,7 @@ pub(super) fn dispatch(
             };
             let mut tl = session
                 .timeline
-                .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+                .lock_or_recover_ranked(sync::LockRank::Timeline);
             let mutable_id = clip_id.clone();
             if let Some(request) = pitch_request {
                 let update = request.into_update();
@@ -3091,7 +3091,7 @@ pub(super) fn dispatch(
                 if let Some(document) = &document {
                     document
                         .edits
-                        .lock_or_recover_ranked(crate::sync::LockRank::Edits)
+                        .lock_or_recover_ranked(sync::LockRank::Edits)
                         .midi_pitch_sources
                         .insert(take_key.clone(), next);
                 }
@@ -3133,7 +3133,7 @@ pub(super) fn dispatch(
                 if let Some(document) = &document {
                     document
                         .edits
-                        .lock_or_recover_ranked(crate::sync::LockRank::Edits)
+                        .lock_or_recover_ranked(sync::LockRank::Edits)
                         .midi_previews
                         .insert(take_key, preview);
                 }
@@ -3145,7 +3145,7 @@ pub(super) fn dispatch(
         "get_track_summary" => {
             let timeline = session
                 .timeline
-                .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+                .lock_or_recover_ranked(sync::LockRank::Timeline);
             Ok(
                 json!({"ok":true,"track_id":input["trackId"].as_str().map(str::to_owned).or_else(||timeline.selected_track_id.clone()),
                 "waveform_preview":[],"pitch_range":{"min":-24,"max":24}}),
@@ -3292,7 +3292,7 @@ pub(super) fn dispatch(
             }
             let mut timeline = session
                 .timeline
-                .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+                .lock_or_recover_ranked(sync::LockRank::Timeline);
             let mut candidate = timeline.clone();
             let track = candidate.tracks.iter_mut().find(|t| t.id == id).unwrap();
             if let Some(volume) = patch.volume {
@@ -3325,7 +3325,7 @@ pub(super) fn dispatch(
         "history_step" | "history_seek" => {
             let mut timeline = session
                 .timeline
-                .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+                .lock_or_recover_ranked(sync::LockRank::Timeline);
             let mut recorded = session.history.lock_or_recover();
             // 【离开的这一步是不是参数手势】判据取**当前位置**，不是目标位置：参数手势
             // 把"写入前"的权威挂在 `previous`、把"写入后"的挂在 `next`，而当前位置
@@ -3659,7 +3659,7 @@ pub(super) fn dispatch(
             // `extract_*` 取 `&mut self`（为借用便利），但它不改时间线：克隆一份调用。
             let mut timeline = session
                 .timeline
-                .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+                .lock_or_recover_ranked(sync::LockRank::Timeline)
                 .clone();
             match timeline.extract_clip_linked_params(input["clipId"].as_str().unwrap_or_default())
             {
@@ -3673,7 +3673,7 @@ pub(super) fn dispatch(
                 args(input.get("linkedParams").cloned().unwrap_or(Value::Null))?;
             let mut timeline = session
                 .timeline
-                .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+                .lock_or_recover_ranked(sync::LockRank::Timeline);
             session.checkpoint_timeline(&timeline, HistoryOp::ApplyLinkedParams);
             let mut candidate = timeline.clone();
             candidate.apply_linked_params_to_clip(&clip_id, &linked);
@@ -3690,7 +3690,7 @@ pub(super) fn dispatch(
                 .map_err(|_| "invalid clip id list".to_string())?;
             let mut timeline = session
                 .timeline
-                .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+                .lock_or_recover_ranked(sync::LockRank::Timeline);
             session.checkpoint_timeline(&timeline, HistoryOp::PitchReference);
             let mut candidate = timeline.clone();
             if command == "convert_clips_to_pitch_reference" {

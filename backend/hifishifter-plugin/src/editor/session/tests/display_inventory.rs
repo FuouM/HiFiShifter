@@ -1,4 +1,5 @@
 use super::*;
+use hifishifter_plugin_core::sync;
 
 #[test]
 fn ui_inventory_keeps_the_materialized_source_for_game_and_pitch() {
@@ -22,7 +23,7 @@ fn ui_inventory_keeps_the_materialized_source_for_game_and_pitch() {
     Arc::make_mut(
         &mut *document
             .region_items
-            .lock_or_recover_ranked(crate::sync::LockRank::RegionItems),
+            .lock_or_recover_ranked(sync::LockRank::RegionItems),
     )
     .insert(key, item.geometry.item_id.clone());
     document
@@ -34,7 +35,7 @@ fn ui_inventory_keeps_the_materialized_source_for_game_and_pitch() {
     {
         let mut timeline = document
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+            .lock_or_recover_ranked(sync::LockRank::Timeline);
         let timeline = timeline.as_mut().unwrap();
         timeline.tracks[0].id = track.id.clone();
         timeline.clips[0].id = clip_id;
@@ -50,7 +51,7 @@ fn ui_inventory_keeps_the_materialized_source_for_game_and_pitch() {
     Arc::make_mut(
         &mut *document
             .ui_tracks
-            .lock_or_recover_ranked(crate::sync::LockRank::UiTracks),
+            .lock_or_recover_ranked(sync::LockRank::UiTracks),
     )
     .insert(track.guid.clone(), track);
     let editor = owner.editor_session().unwrap();
@@ -58,7 +59,7 @@ fn ui_inventory_keeps_the_materialized_source_for_game_and_pitch() {
         wait_for_source_files(&editor);
         let source = editor
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+            .lock_or_recover_ranked(sync::LockRank::Timeline)
             .clips[0]
             .active_take()
             .source_path
@@ -74,7 +75,7 @@ fn ui_inventory_keeps_the_materialized_source_for_game_and_pitch() {
         assert_eq!(
             editor
                 .timeline
-                .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+                .lock_or_recover_ranked(sync::LockRank::Timeline)
                 .clips[0]
                 .active_take()
                 .source_path
@@ -119,7 +120,7 @@ fn inventory_only_read_refreshes_existing_editor_without_resetting_parameter_his
         super::super::super::commands::dispatch(&editor, "get_history_state", json!({})).unwrap();
     let selected = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .selected_clip_id
         .clone();
     let host = crate::host::MockHost::new();
@@ -135,7 +136,7 @@ fn inventory_only_read_refreshes_existing_editor_without_resetting_parameter_his
     Arc::make_mut(
         &mut *document
             .ui_tracks
-            .lock_or_recover_ranked(crate::sync::LockRank::UiTracks),
+            .lock_or_recover_ranked(sync::LockRank::UiTracks),
     )
     .insert(track.guid.clone(), track.clone());
     document.ui_geometry_revision.fetch_add(1, Ordering::AcqRel);
@@ -144,7 +145,7 @@ fn inventory_only_read_refreshes_existing_editor_without_resetting_parameter_his
     Arc::make_mut(
         &mut *document
             .ui_tracks
-            .lock_or_recover_ranked(crate::sync::LockRank::UiTracks),
+            .lock_or_recover_ranked(sync::LockRank::UiTracks),
     )
     .insert(track.guid.clone(), track.clone());
     document.ui_geometry_revision.fetch_add(1, Ordering::AcqRel);
@@ -167,7 +168,7 @@ fn inventory_only_read_refreshes_existing_editor_without_resetting_parameter_his
     assert_eq!(
         editor
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+            .lock_or_recover_ranked(sync::LockRank::Timeline)
             .selected_clip_id,
         selected
     );
@@ -175,7 +176,7 @@ fn inventory_only_read_refreshes_existing_editor_without_resetting_parameter_his
     Arc::make_mut(
         &mut *document
             .ui_tracks
-            .lock_or_recover_ranked(crate::sync::LockRank::UiTracks),
+            .lock_or_recover_ranked(sync::LockRank::UiTracks),
     )
     .insert(track.guid.clone(), track);
     document.ui_geometry_revision.fetch_add(1, Ordering::AcqRel);
@@ -216,7 +217,7 @@ fn muted_display_keeps_authorized_waveform_without_reentering_audio_assignment()
     let mut track = host_api.ui_track(&|| true).unwrap();
     let mut audio = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .clips[0]
         .clone();
     let path = audio.source_path.clone().unwrap();
@@ -228,7 +229,7 @@ fn muted_display_keeps_authorized_waveform_without_reentering_audio_assignment()
     Arc::make_mut(
         &mut *document
             .ui_tracks
-            .lock_or_recover_ranked(crate::sync::LockRank::UiTracks),
+            .lock_or_recover_ranked(sync::LockRank::UiTracks),
     )
     .insert(track.guid.clone(), track.clone());
     let mut visible = TimelineState::default();
@@ -239,7 +240,7 @@ fn muted_display_keeps_authorized_waveform_without_reentering_audio_assignment()
     Arc::make_mut(
         &mut *document
             .ui_tracks
-            .lock_or_recover_ranked(crate::sync::LockRank::UiTracks),
+            .lock_or_recover_ranked(sync::LockRank::UiTracks),
     )
     .insert(track.guid.clone(), track.clone());
     visible.clips.clear();
@@ -252,7 +253,7 @@ fn muted_display_keeps_authorized_waveform_without_reentering_audio_assignment()
     Arc::make_mut(
         &mut *document
             .ui_tracks
-            .lock_or_recover_ranked(crate::sync::LockRank::UiTracks),
+            .lock_or_recover_ranked(sync::LockRank::UiTracks),
     )
     .insert(track.guid.clone(), track);
     visible.clips.clear();
@@ -281,7 +282,7 @@ fn a_display_waveform_survives_a_short_inventory_gap() {
     let track = host_api.ui_track(&|| true).unwrap();
     let mut audio = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .clips[0]
         .clone();
     audio.id = format!(
@@ -292,7 +293,7 @@ fn a_display_waveform_survives_a_short_inventory_gap() {
     Arc::make_mut(
         &mut *document
             .ui_tracks
-            .lock_or_recover_ranked(crate::sync::LockRank::UiTracks),
+            .lock_or_recover_ranked(sync::LockRank::UiTracks),
     )
     .insert(track.guid.clone(), track.clone());
     let mut visible = TimelineState::default();
@@ -305,7 +306,7 @@ fn a_display_waveform_survives_a_short_inventory_gap() {
     Arc::make_mut(
         &mut *document
             .ui_tracks
-            .lock_or_recover_ranked(crate::sync::LockRank::UiTracks),
+            .lock_or_recover_ranked(sync::LockRank::UiTracks),
     )
     .clear();
     visible.clips[0].source_path = None;
@@ -361,7 +362,7 @@ fn an_evicted_display_waveform_is_restored_from_the_pcm_identity() {
     let track = host_api.ui_track(&|| true).unwrap();
     let mut audio = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .clips[0]
         .clone();
     audio.id = format!(
@@ -372,7 +373,7 @@ fn an_evicted_display_waveform_is_restored_from_the_pcm_identity() {
     Arc::make_mut(
         &mut *document
             .ui_tracks
-            .lock_or_recover_ranked(crate::sync::LockRank::UiTracks),
+            .lock_or_recover_ranked(sync::LockRank::UiTracks),
     )
     .insert(track.guid.clone(), track);
     let mut visible = TimelineState::default();
@@ -388,7 +389,7 @@ fn an_evicted_display_waveform_is_restored_from_the_pcm_identity() {
     Arc::make_mut(
         &mut *document
             .ui_tracks
-            .lock_or_recover_ranked(crate::sync::LockRank::UiTracks),
+            .lock_or_recover_ranked(sync::LockRank::UiTracks),
     )
     .clear();
     visible.clips[0].source_path = None;
@@ -495,7 +496,7 @@ fn cached_other_track_pitch_applies_after_selection_without_reload_or_parameter_
     let restored = owners[1].encode_state().unwrap();
     let accepted = document
         .edits
-        .lock_or_recover_ranked(crate::sync::LockRank::Edits)
+        .lock_or_recover_ranked(sync::LockRank::Edits)
         .params["b"]
         .pitch_edit[100];
     document.close();

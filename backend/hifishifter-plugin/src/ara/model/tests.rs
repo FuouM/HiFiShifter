@@ -42,9 +42,7 @@ fn source_parameters_move_and_stretch_in_real_document_transactions() {
         },
     );
     {
-        let mut edits = document
-            .edits
-            .lock_or_recover_ranked(crate::sync::LockRank::Edits);
+        let mut edits = document.edits.lock_or_recover_ranked(sync::LockRank::Edits);
         edits.authority.frame_period_ms = 100.;
         // clip 是 [0, 0.5)，也就是 5 格 × 100 ms。这里**只能画 5 帧**：
         // 第 6 帧（0.5 s）是窗口终点那一格，属于下一段素材。写进去会让它跟着
@@ -64,7 +62,7 @@ fn source_parameters_move_and_stretch_in_real_document_transactions() {
     }
     assert!(!document
         .edits
-        .lock_or_recover_ranked(crate::sync::LockRank::Edits)
+        .lock_or_recover_ranked(sync::LockRank::Edits)
         .authority
         .is_pristine());
     // 生产路径在绑定/收口时已经用初始几何建立日志；这里是直接写权威的测试夹具，
@@ -94,6 +92,7 @@ fn source_parameters_move_and_stretch_in_real_document_transactions() {
 }
 use super::*;
 use ara2_bridge::core::{RegionSequenceKind, Registry};
+use hifishifter_plugin_core::sync;
 
 fn identity_document(order: &[&str]) -> AraDocument {
     let mut doc = hifishifter_ara::mapping::ara_document_from_json(include_str!(
@@ -459,7 +458,7 @@ fn a_stuck_rebind_request_skips_projection_and_says_so() {
     model
         .session
         .edits
-        .lock_or_recover_ranked(crate::sync::LockRank::Edits)
+        .lock_or_recover_ranked(sync::LockRank::Edits)
         .authority
         .write_range(
             "ara-track-0",
@@ -474,7 +473,7 @@ fn a_stuck_rebind_request_skips_projection_and_says_so() {
     model
         .session
         .edits
-        .lock_or_recover_ranked(crate::sync::LockRank::Edits)
+        .lock_or_recover_ranked(sync::LockRank::Edits)
         .needs_rebind = true;
 
     // 宿主做了一次真实编辑（几何变了）⇒ 收口必须跑，指纹必须推进。
@@ -501,7 +500,7 @@ fn a_stuck_rebind_request_skips_projection_and_says_so() {
     let start = model
         .session
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .as_ref()
         .and_then(|timeline| timeline.clips.first().map(|clip| clip.start_sec))
         .expect("发布时间线必须带 clip");
@@ -513,7 +512,7 @@ fn a_stuck_rebind_request_skips_projection_and_says_so() {
     let edits = model
         .session
         .edits
-        .lock_or_recover_ranked(crate::sync::LockRank::Edits);
+        .lock_or_recover_ranked(sync::LockRank::Edits);
     assert!(
         !edits.authority.is_pristine(),
         "权威本身必须保留（跳过投影不等于丢掉曲线）"
@@ -859,17 +858,16 @@ fn persisted_b_edits_follow_host_identity_after_deleting_a_and_reordering_creati
     *model
         .session
         .edits
-        .lock_or_recover_ranked(crate::sync::LockRank::Edits) =
-        crate::state_channel::EditState::default()
-            .merge(&view, &client, 0)
-            .unwrap();
+        .lock_or_recover_ranked(sync::LockRank::Edits) = crate::state_channel::EditState::default()
+        .merge(&view, &client, 0)
+        .unwrap();
     // 同live图中删A区间，但B的会话slot不压缩。
     model.destroyed_regions.insert(0);
     model.remap_and_log();
     let bytes = model
         .session
         .edits
-        .lock_or_recover_ranked(crate::sync::LockRank::Edits)
+        .lock_or_recover_ranked(sync::LockRank::Edits)
         .encode()
         .unwrap();
     for order in [vec!["B"], vec!["B", "A"]] {
@@ -878,7 +876,7 @@ fn persisted_b_edits_follow_host_identity_after_deleting_a_and_reordering_creati
         reopened
             .session
             .edits
-            .lock_or_recover_ranked(crate::sync::LockRank::Edits)
+            .lock_or_recover_ranked(sync::LockRank::Edits)
             .restore(&bytes)
             .unwrap();
         reopened.remap_and_log();
@@ -886,7 +884,7 @@ fn persisted_b_edits_follow_host_identity_after_deleting_a_and_reordering_creati
         reopened
             .session
             .edits
-            .lock_or_recover_ranked(crate::sync::LockRank::Edits)
+            .lock_or_recover_ranked(sync::LockRank::Edits)
             .apply(&mut timeline);
         assert_eq!(timeline.tracks[0].name, "B");
         assert_eq!(

@@ -6,7 +6,7 @@
 //! 机械搬家而来 —— 会话语义不动。
 
 use super::*;
-use crate::sync::DOCUMENT_TRANSACTION;
+use hifishifter_plugin_core::sync::{self, DOCUMENT_TRANSACTION};
 impl EditorSession {
     pub(in crate::editor) fn move_private_track(
         &self,
@@ -16,7 +16,7 @@ impl EditorSession {
     ) -> Result<(), String> {
         let before = self
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+            .lock_or_recover_ranked(sync::LockRank::Timeline)
             .clone();
         if !before.tracks.iter().any(|track| track.id == id) || index > 10000 {
             return Err("unknown private track or invalid index".into());
@@ -39,7 +39,7 @@ impl EditorSession {
             self.checkpoint_timeline(&before, HistoryOp::MoveTrack);
             *self
                 .timeline
-                .lock_or_recover_ranked(crate::sync::LockRank::Timeline) = candidate;
+                .lock_or_recover_ranked(sync::LockRank::Timeline) = candidate;
             self.mark_dirty();
             self.render_requested.store(true, Ordering::Release);
             self.schedule_analysis();
@@ -59,10 +59,8 @@ impl EditorSession {
         let revision = {
             let _transaction = document
                 .transaction
-                .lock_or_recover_named(DOCUMENT_TRANSACTION, crate::sync::LockRank::Transaction);
-            let mut edits = document
-                .edits
-                .lock_or_recover_ranked(crate::sync::LockRank::Edits);
+                .lock_or_recover_named(DOCUMENT_TRANSACTION, sync::LockRank::Transaction);
+            let mut edits = document.edits.lock_or_recover_ranked(sync::LockRank::Edits);
             if (
                 edits.revision,
                 document.revision.load(Ordering::Acquire),
@@ -87,7 +85,7 @@ impl EditorSession {
         self.checkpoint_timeline(&before, HistoryOp::MoveTrack);
         *self
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline) = candidate;
+            .lock_or_recover_ranked(sync::LockRank::Timeline) = candidate;
         {
             let view = document.workspace_view()?;
             let mut loaded = self.loaded.lock_or_recover();
@@ -198,7 +196,7 @@ impl EditorSession {
         };
         document
             .edits
-            .lock_or_recover_ranked(crate::sync::LockRank::Edits)
+            .lock_or_recover_ranked(sync::LockRank::Edits)
             .midi_pitch_sources
             .insert(
                 crate::state_channel::midi_clip_pitch_source_key(&format!("ara-item-{item_guid}")),
@@ -223,7 +221,7 @@ impl EditorSession {
     pub(crate) fn has_live_capture_edits(&self) -> bool {
         let timeline = self
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+            .lock_or_recover_ranked(sync::LockRank::Timeline);
         !timeline.params_by_root_track.is_empty()
             || !timeline.tracks.is_empty()
             || !timeline.project_scale_notes.is_empty()
@@ -262,7 +260,7 @@ impl EditorSession {
         crate::editor::capture_edits::capture(
             &self
                 .timeline
-                .lock_or_recover_ranked(crate::sync::LockRank::Timeline),
+                .lock_or_recover_ranked(sync::LockRank::Timeline),
             &self.namespace,
         )
         .encode()
@@ -447,7 +445,7 @@ impl EditorSession {
             Some(tempo) => {
                 let mut timeline = self
                     .timeline
-                    .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+                    .lock_or_recover_ranked(sync::LockRank::Timeline);
                 let changed = (timeline.bpm - tempo).abs() > 1e-6;
                 timeline.bpm = tempo;
                 changed
@@ -560,7 +558,7 @@ impl EditorSession {
                 if view.provenance == crate::render::transport::Provenance::Stale && !view.playing {
                     return (
                         self.timeline
-                            .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+                            .lock_or_recover_ranked(sync::LockRank::Timeline)
                             .playhead_sec,
                         false,
                     );
@@ -569,7 +567,7 @@ impl EditorSession {
             }
             None => (
                 self.timeline
-                    .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+                    .lock_or_recover_ranked(sync::LockRank::Timeline)
                     .playhead_sec,
                 false,
             ),

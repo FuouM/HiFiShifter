@@ -1,4 +1,5 @@
 use super::*;
+use hifishifter_plugin_core::sync;
 
 /// **诊断**：素材长度 → "画一条线"到"输出是处理结果"要多久。
 ///
@@ -36,7 +37,7 @@ fn measure_convergence_against_material_length() {
         session.ensure_loaded(true).unwrap();
         let root = session
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+            .lock_or_recover_ranked(sync::LockRank::Timeline)
             .params_by_root_track
             .keys()
             .next()
@@ -97,7 +98,7 @@ fn a_drawn_curve_reaches_the_processed_output() {
         session.ensure_loaded(true).unwrap();
         let root = session
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+            .lock_or_recover_ranked(sync::LockRank::Timeline)
             .params_by_root_track
             .keys()
             .next()
@@ -174,7 +175,7 @@ fn a_published_timeline_change_advances_the_render_version_without_marking_dirty
         // 模拟 `convert_mix_param` 的收尾：发布，但不标脏。
         let snapshot = session
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+            .lock_or_recover_ranked(sync::LockRank::Timeline)
             .clone();
         session.publish_timeline(snapshot);
         assert_ne!(
@@ -266,7 +267,7 @@ fn an_assembly_publish_never_flashes_the_gui_fades_to_zero() {
     Arc::make_mut(
         &mut *document
             .ui_tracks
-            .lock_or_recover_ranked(crate::sync::LockRank::UiTracks),
+            .lock_or_recover_ranked(sync::LockRank::UiTracks),
     )
     .insert(track.guid.clone(), track);
     document.ui_geometry_revision.fetch_add(1, Ordering::AcqRel);
@@ -282,7 +283,7 @@ fn an_assembly_publish_never_flashes_the_gui_fades_to_zero() {
         document.flush_pending_assembly();
         let ready = document
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+            .lock_or_recover_ranked(sync::LockRank::Timeline)
             .as_ref()
             .is_some_and(|timeline| {
                 timeline
@@ -300,7 +301,7 @@ fn an_assembly_publish_never_flashes_the_gui_fades_to_zero() {
     {
         let timeline = document
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+            .lock_or_recover_ranked(sync::LockRank::Timeline);
         let timeline = timeline.as_ref().expect("装配必须发布一份时间线");
         let zeroed = timeline
             .clips
@@ -319,7 +320,7 @@ fn an_assembly_publish_never_flashes_the_gui_fades_to_zero() {
     let read = |editor: &EditorSession| {
         let timeline = editor
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+            .lock_or_recover_ranked(sync::LockRank::Timeline);
         timeline
             .clips
             .iter()

@@ -1,4 +1,5 @@
 use super::*;
+use hifishifter_plugin_core::sync;
 
 /// 构造"宿主报镜像窗口 `[host_start, +host_span]`、速率 1.0"的**共享几何输入**。
 ///
@@ -230,7 +231,7 @@ fn reversed_facts_project_onto_a_namespaced_editor_timeline() {
     Arc::make_mut(
         &mut *document
             .ui_tracks
-            .lock_or_recover_ranked(crate::sync::LockRank::UiTracks),
+            .lock_or_recover_ranked(sync::LockRank::UiTracks),
     )
     .insert(track.guid.clone(), track);
 
@@ -248,7 +249,7 @@ fn reversed_facts_project_onto_a_namespaced_editor_timeline() {
     }
     *document
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline) = Some(mapped);
+        .lock_or_recover_ranked(sync::LockRank::Timeline) = Some(mapped);
 
     // 编辑器时间线：id 带 GUI namespace 前缀 —— 与 `rewrite_ids(to_ui=true)` 同形。
     let namespace = "hfs-ui-1-1-";

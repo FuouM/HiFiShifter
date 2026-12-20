@@ -1,6 +1,7 @@
 //! 自动音高写回（静默合并 + 批量上限）的回归测试（自 `session.rs` 内联模块机械外移）。
 
 use super::*;
+use hifishifter_plugin_core::sync;
 
 /// 装好一个"有唯一宿主 take、take 上不带静态音高"的会话。
 ///
@@ -33,7 +34,7 @@ fn bind_take_host(
 fn eight_frame_clip(editor: &EditorSession) -> (String, String) {
     let mut timeline = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+        .lock_or_recover_ranked(sync::LockRank::Timeline);
     let clip_id = timeline.clips[0].id.clone();
     let track_id = timeline.clips[0].track_id.clone();
     let clip = timeline
@@ -59,7 +60,7 @@ fn eight_frame_clip(editor: &EditorSession) -> (String, String) {
 fn feed_original_pitch(editor: &EditorSession, root: &str, semitones: f32) {
     let mut timeline = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+        .lock_or_recover_ranked(sync::LockRank::Timeline);
     let frames = (timeline.project_sec.max(0.0) * 1000.0 / timeline.frame_period_ms().max(0.1))
         .ceil() as usize;
     let params = timeline.params_by_root_track.get_mut(root).unwrap();

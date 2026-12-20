@@ -1,4 +1,5 @@
 use super::*;
+use hifishifter_plugin_core::sync;
 use std::cell::Cell;
 
 fn document() -> std::sync::Arc<super::super::document::DocumentSession> {
@@ -37,13 +38,11 @@ fn the_same_payload_does_not_advance_the_edit_revision() {
         "还没合入过的载荷必须合入"
     );
     // 模拟第一个实例真的合入了它。
-    *document
-        .edits
-        .lock_or_recover_ranked(crate::sync::LockRank::Edits) = payload.clone();
+    *document.edits.lock_or_recover_ranked(sync::LockRank::Edits) = payload.clone();
     document.note_payload_merged(digest);
     let revision = document
         .edits
-        .lock_or_recover_ranked(crate::sync::LockRank::Edits)
+        .lock_or_recover_ranked(sync::LockRank::Edits)
         .revision;
     // 第二个实例（自己从没合入过任何东西）拿到同一份载荷。
     assert!(
@@ -53,7 +52,7 @@ fn the_same_payload_does_not_advance_the_edit_revision() {
     assert_eq!(
         document
             .edits
-            .lock_or_recover_ranked(crate::sync::LockRank::Edits)
+            .lock_or_recover_ranked(sync::LockRank::Edits)
             .revision,
         revision,
         "跳过合入不得推进权威水位"
@@ -81,7 +80,7 @@ fn a_genuine_undo_is_never_redundant() {
     // 用户此后画了一笔：权威动过，同一份载荷再合一次就是一次真实的回退。
     document
         .edits
-        .lock_or_recover_ranked(crate::sync::LockRank::Edits)
+        .lock_or_recover_ranked(sync::LockRank::Edits)
         .revision += 1;
     let asked = Cell::new(0);
     assert!(
@@ -118,7 +117,7 @@ fn a_payload_still_in_flight_is_never_skipped() {
     // 权威动过（水位失配），于是只剩"本实例"那条判据在起作用。
     document
         .edits
-        .lock_or_recover_ranked(crate::sync::LockRank::Edits)
+        .lock_or_recover_ranked(sync::LockRank::Edits)
         .revision += 1;
     assert!(
         !ExtensionOwner::restore_is_redundant(

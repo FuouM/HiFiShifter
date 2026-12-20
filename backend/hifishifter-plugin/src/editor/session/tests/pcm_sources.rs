@@ -1,4 +1,5 @@
 use super::*;
+use hifishifter_plugin_core::sync;
 
 /// 三分钟真实授权PCM同进程Arc冻结，原GUI流式分析副本不受旧30秒门禁或整源复制影响。
 #[test]
@@ -27,7 +28,7 @@ fn long_host_source_loads_original_gui_through_shared_pcm_without_ipc_copy() {
     {
         let mut timeline = document
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+            .lock_or_recover_ranked(sync::LockRank::Timeline);
         let timeline = timeline.as_mut().unwrap();
         timeline.project_sec = seconds;
         for clip in &mut timeline.clips {
@@ -52,7 +53,7 @@ fn long_host_source_loads_original_gui_through_shared_pcm_without_ipc_copy() {
     wait_for_source_files(&editor);
     let timeline = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+        .lock_or_recover_ranked(sync::LockRank::Timeline);
     assert_eq!(timeline.clips[0].length_sec, seconds);
     assert_eq!(timeline.clips[0].duration_frames, Some(frames as u64));
     let path = timeline.clips[0].source_path.clone().unwrap();
@@ -90,13 +91,12 @@ fn two_long_tracks_update_atomically_with_old_ready_audio_inside_pcm_budget() {
     let a = source(0.25);
     let b = source(0.5);
     {
-        let _transaction = document.transaction.lock_or_recover_named(
-            crate::sync::DOCUMENT_TRANSACTION,
-            crate::sync::LockRank::Transaction,
-        );
+        let _transaction = document
+            .transaction
+            .lock_or_recover_named(sync::DOCUMENT_TRANSACTION, sync::LockRank::Transaction);
         let mut timeline = document
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+            .lock_or_recover_ranked(sync::LockRank::Timeline);
         let timeline = timeline.as_mut().unwrap();
         timeline.project_sec = seconds;
         for (index, clip) in timeline.clips.iter_mut().enumerate() {
@@ -282,7 +282,7 @@ fn host_move_without_local_generation_reapplies_and_reuses_analysis_file() {
     wait_for_source_files(&editor);
     let before_path = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .clips[0]
         .source_path
         .clone()
@@ -292,13 +292,12 @@ fn host_move_without_local_generation_reapplies_and_reuses_analysis_file() {
         std::time::Duration::from_secs(10),
     );
     {
-        let _transaction = document.transaction.lock_or_recover_named(
-            crate::sync::DOCUMENT_TRANSACTION,
-            crate::sync::LockRank::Transaction,
-        );
+        let _transaction = document
+            .transaction
+            .lock_or_recover_named(sync::DOCUMENT_TRANSACTION, sync::LockRank::Transaction);
         let mut timeline = document
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+            .lock_or_recover_ranked(sync::LockRank::Timeline);
         let timeline = timeline.as_mut().unwrap();
         timeline.clips[0].start_sec = 1.;
         timeline.project_sec = 2.;
@@ -342,7 +341,7 @@ fn host_move_without_local_generation_reapplies_and_reuses_analysis_file() {
     }
     let after_path = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .clips[0]
         .source_path
         .clone()
@@ -364,7 +363,7 @@ fn late_host_pcm_refreshes_existing_editor_without_model_change() {
     wait_for_source_files(&editor);
     let root = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .tracks[0]
         .id
         .clone();
@@ -377,7 +376,7 @@ fn late_host_pcm_refreshes_existing_editor_without_model_change() {
     let versions = document.editor_versions().unwrap();
     let selected = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline)
+        .lock_or_recover_ranked(sync::LockRank::Timeline)
         .selected_clip_id
         .clone();
     let history = editor.history.lock_or_recover().position;
@@ -385,7 +384,7 @@ fn late_host_pcm_refreshes_existing_editor_without_model_change() {
     {
         let mut timeline = editor
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+            .lock_or_recover_ranked(sync::LockRank::Timeline);
         timeline.clips[0].source_path = None;
         for take in &mut timeline.clips[0].takes {
             take.source_path = None;
@@ -405,7 +404,7 @@ fn late_host_pcm_refreshes_existing_editor_without_model_change() {
     editor.refresh_host();
     let timeline = editor
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+        .lock_or_recover_ranked(sync::LockRank::Timeline);
     let clip = &timeline.clips[0];
     let path = clip
         .source_path

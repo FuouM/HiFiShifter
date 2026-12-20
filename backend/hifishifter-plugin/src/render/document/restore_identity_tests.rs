@@ -1,4 +1,5 @@
 use super::*;
+use hifishifter_plugin_core::sync;
 
 /// 两条顶层轨，几何固定：本模块只关心"哪几根被重合成"与"权威被谁替换"。
 fn host_with_two_roots() -> hifishifter_kernel::state::TimelineState {
@@ -20,7 +21,7 @@ fn document_with(
     let document = DocumentSession::new(50_101);
     *document
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline) = Some(host.clone());
+        .lock_or_recover_ranked(sync::LockRank::Timeline) = Some(host.clone());
     document
 }
 
@@ -76,7 +77,7 @@ fn the_document_remembers_the_payload_it_just_merged() {
     // 权威动一次（用户画了一笔，或另一个实例合入了别的根）之后水位失配。
     document
         .edits
-        .lock_or_recover_ranked(crate::sync::LockRank::Edits)
+        .lock_or_recover_ranked(sync::LockRank::Edits)
         .revision += 1;
     assert!(
         !document.payload_already_merged(digest),
@@ -179,9 +180,7 @@ fn a_genuine_undo_still_overwrites_the_authority() {
     let host = host_with_two_roots();
     let document = document_with(&host);
     {
-        let mut edits = document
-            .edits
-            .lock_or_recover_ranked(crate::sync::LockRank::Edits);
+        let mut edits = document.edits.lock_or_recover_ranked(sync::LockRank::Edits);
         edits.authority = curve_authority(&["root-a", "root-b"]);
         edits.revision = 7;
     }
@@ -198,7 +197,7 @@ fn a_genuine_undo_still_overwrites_the_authority() {
     }
     let roots = document
         .edits
-        .lock_or_recover_ranked(crate::sync::LockRank::Edits)
+        .lock_or_recover_ranked(sync::LockRank::Edits)
         .authority
         .roots
         .keys()

@@ -5,6 +5,7 @@
 //! 事，混在一起时一旦失败，读的人分不清是绑定语义变了还是锁序变了。
 
 use super::*;
+use hifishifter_plugin_core::sync;
 
 /// **不变量：健康探活不碰时间线锁，也不创建会话。**
 ///
@@ -33,7 +34,7 @@ fn the_health_snapshot_answers_while_the_timeline_is_locked() {
     let guard = std::thread::spawn(move || {
         let _timeline = holder
             .timeline
-            .lock_or_recover_ranked(crate::sync::LockRank::Timeline);
+            .lock_or_recover_ranked(sync::LockRank::Timeline);
         locked_tx.send(()).unwrap();
         // 一直持锁，直到主线程量完这次探活。
         let _ = release_rx.recv_timeout(std::time::Duration::from_secs(5));

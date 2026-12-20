@@ -1,4 +1,5 @@
 use super::*;
+use hifishifter_plugin_core::sync;
 
 /// **WP-5 回归：旧的 `region_items → ui_tracks` 反向取锁不再阻塞。**
 ///
@@ -19,14 +20,14 @@ fn publish_host_audio_does_not_block_region_items() {
         std::thread::spawn(move || {
             let tracks = document
                 .ui_tracks
-                .lock_or_recover_ranked(crate::sync::LockRank::UiTracks);
+                .lock_or_recover_ranked(sync::LockRank::UiTracks);
             let _ = holding.send(());
             let _ = proceed_rx.recv_timeout(std::time::Duration::from_secs(5));
             // 旧 publish_host_audio 会持 region_items 等 ui_tracks；若它仍那样，
             // 这一句将永远拿不到 region_items。
             let _items = document
                 .region_items
-                .lock_or_recover_ranked(crate::sync::LockRank::RegionItems);
+                .lock_or_recover_ranked(sync::LockRank::RegionItems);
             drop(tracks);
             let _ = holder_done.send(());
         })
@@ -84,12 +85,12 @@ fn three_thread_lock_order_no_cycle() {
     Arc::make_mut(
         &mut *document
             .ui_tracks
-            .lock_or_recover_ranked(crate::sync::LockRank::UiTracks),
+            .lock_or_recover_ranked(sync::LockRank::UiTracks),
     )
     .insert(track.guid.clone(), track);
     *document
         .timeline
-        .lock_or_recover_ranked(crate::sync::LockRank::Timeline) = Some(TimelineState::default());
+        .lock_or_recover_ranked(sync::LockRank::Timeline) = Some(TimelineState::default());
     let barrier = Arc::new(std::sync::Barrier::new(3));
     let (done, done_rx) = mpsc::channel();
     const ROUNDS: usize = 40;
@@ -101,10 +102,9 @@ fn three_thread_lock_order_no_cycle() {
         threads.push(std::thread::spawn(move || {
             for _ in 0..ROUNDS {
                 barrier.wait();
-                let _transaction = document.transaction.lock_or_recover_named(
-                    crate::sync::DOCUMENT_TRANSACTION,
-                    crate::sync::LockRank::Transaction,
-                );
+                let _transaction = document
+                    .transaction
+                    .lock_or_recover_named(sync::DOCUMENT_TRANSACTION, sync::LockRank::Transaction);
                 let _ = document.workspace_timeline_locked();
             }
             let _ = done.send(());

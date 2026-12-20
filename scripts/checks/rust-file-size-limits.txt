@@ -43,9 +43,9 @@ test 2906 backend/hifishifter-plugin/src/host/reaper/tests.rs
 prod 2110 backend/hifishifter-plugin/src/host/reaper/write.rs
 prod 7637 backend/hifishifter-plugin/src/render/document.rs
 prod 1698 backend/hifishifter-plugin/src/render/extension/ara.rs
-prod 2997 backend/hifishifter-plugin/src/render/extension/binding.rs
+prod 2998 backend/hifishifter-plugin/src/render/extension/binding.rs
 test 2041 backend/hifishifter-plugin/src/render/extension/bound_tests.rs
-prod 1256 backend/hifishifter-plugin/src/render/extension/capture.rs
+prod 1257 backend/hifishifter-plugin/src/render/extension/capture.rs
 prod 2782 backend/hifishifter-plugin/src/render/extension/playback.rs
 prod 1536 backend/hifishifter-plugin/src/render/extension/processing_pass.rs
 prod 1333 backend/hifishifter-plugin/src/render/extension/session.rs
