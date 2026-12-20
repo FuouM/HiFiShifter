@@ -15,6 +15,7 @@ fn legacy_take_gain_is_hoisted_into_the_item_layer() {
         Some(0.0),
         Some(1.0),
         Some("C:/audio/a.wav".into()),
+        Default::default(),
     );
     {
         // Legacy shape: a single gain layer, stored on the take.
@@ -64,6 +65,7 @@ fn app_move_recomposes_unedited_frames_from_the_new_pitch_orig() {
         Some(0.0),
         Some(2.0),
         Some("C:/audio/a.mp3".into()),
+        Default::default(),
     );
     let root = tl.resolve_root_track_id(&track_id).unwrap();
     tl.ensure_params_for_root(&root);

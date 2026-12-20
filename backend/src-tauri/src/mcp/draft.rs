@@ -1,7 +1,8 @@
 //! Validate on an isolated timeline, then commit with compare-and-swap under the live timeline lock.
 use hifishifter_kernel::sync::MutexExt;
 use hifishifter_kernel::{
-    editor::{params, ParamHost},
+    editor::{params, ConfiguredClipCommands, ParamHost},
+    pitch_analysis::clip_analysis::prepare_draft_pitch,
     state::*,
 };
 use hifishifter_mcp::{
@@ -474,14 +475,14 @@ pub(super) fn apply(
                 let mut tl = lock(&draft);
                 let target = resolve(&ids, track_id);
                 track(&tl, &target)?;
-                let id = tl.add_clip(
+                let id = tl.add_clip_configured(
                     Some(target),
                     None,
                     Some(*start_sec),
                     Some(length),
                     Some(path.to_string_lossy().into_owned()),
                 );
-                tl.patch_clip_state(
+                tl.patch_clip_state_configured(
                     &id,
                     ClipStatePatch {
                         length_sec: Some(length),
@@ -598,14 +599,14 @@ pub(super) fn apply(
                 let mut custom_names = Vec::with_capacity(prepared.len());
                 for (path_str, custom_name, source, length, rate, gain, normalization) in prepared {
                     prepared_normalizations.push(normalization);
-                    let cid = tl.add_clip(
+                    let cid = tl.add_clip_configured(
                         Some(target.clone()),
                         custom_name.clone(),
                         Some(*start_sec),
                         Some(length),
                         Some(path_str),
                     );
-                    tl.patch_clip_state(
+                    tl.patch_clip_state_configured(
                         &cid,
                         ClipStatePatch {
                             name: custom_name.clone(),
@@ -696,7 +697,7 @@ pub(super) fn apply(
                         "gain",
                     )?;
                 }
-                tl.patch_clip_state(
+                tl.patch_clip_state_configured(
                     &id,
                     ClipStatePatch {
                         name: patch.name.clone(),
@@ -1080,7 +1081,7 @@ pub(super) fn apply(
                 let pitch_options = pitch_source.as_ref().map(super::midi::options_from_spec);
                 let previous_selected_clip = tl.selected_clip_id.clone();
                 let clip_id = tl
-                    .create_midi_clip(
+                    .create_midi_clip_configured(
                         Some(track_id),
                         *start_sec,
                         *length_sec,
@@ -1359,7 +1360,7 @@ fn transform_curve(
                 && c.start_sec + c.length_sec > start
                 && detached.resolve_root_track_id(&c.track_id).as_deref() == Some(root.as_str())
         }) {
-            hifishifter_kernel::pitch_analysis::clip_analysis::prepare_draft_pitch(&mut detached, &root);
+            prepare_draft_pitch(&mut detached, &root);
         }
     }
     let fp = lock(draft).frame_period_ms();

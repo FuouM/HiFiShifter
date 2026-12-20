@@ -4,6 +4,8 @@
 //!
 //! Design notes: docs/backend/hifishifter-kernel/state/clips.md
 
+use super::clip_policy::ClipPolicy;
+use super::glue::BakedGlueSource;
 use super::model::*;
 use crate::audio_utils::try_read_wav_info;
 use crate::midi_import::MidiNoteEvent;
@@ -24,6 +26,7 @@ impl TimelineState {
         start_sec: Option<f64>,
         length_sec: Option<f64>,
         source_path: Option<String>,
+        policy: ClipPolicy,
     ) -> String {
         let track_id = track_id
             .or_else(|| self.selected_track_id.clone())
@@ -161,7 +164,7 @@ impl TimelineState {
             channel_mode: 0,
             source_channels: computed_source_channels,
             // New clips follow the "loop new audio blocks" setting on every creation path.
-            loop_enabled: crate::config::loop_new_clips_default(),
+            loop_enabled: policy.loop_new_clips,
             snap_offset_sec: 0.0,
             fade_in_sec: 0.0,
             fade_out_sec: 0.0,
@@ -660,6 +663,7 @@ impl TimelineState {
         reversed: Option<bool>,
         fade_in_sec: Option<f64>,
         fade_out_sec: Option<f64>,
+        policy: ClipPolicy,
     ) {
         self.patch_clip_state(
             clip_id,
@@ -692,10 +696,11 @@ impl TimelineState {
                 host_group_id: None,
                 item_gain: None,
             },
+            policy,
         );
     }
 
-    pub fn patch_clip_state(&mut self, clip_id: &str, patch: ClipStatePatch) {
+    pub fn patch_clip_state(&mut self, clip_id: &str, patch: ClipStatePatch, policy: ClipPolicy) {
         let content_sync_patch = patch.clone();
         let mut end_sec: Option<f64> = None;
         if let Some(c) = self.clips.iter_mut().find(|c| c.id == clip_id) {
@@ -869,7 +874,7 @@ impl TimelineState {
             // take's **absolute** window, and writing it to other takes would erase their own
             // material position and window length. Take only the active "old -> new" shift,
             // scale it by each take's own rate and shift that take's window.
-            if crate::config::sync_edits_across_takes() {
+            if policy.sync_edits_across_takes {
                 let clip_rate_for_sync =
                     if c.clip_playback_rate.is_finite() && c.clip_playback_rate > 1e-6 {
                         c.clip_playback_rate
@@ -1007,7 +1012,7 @@ impl TimelineState {
             // rewrites it). It must come **after** `sync_take_from_flat`, which keeps the
             // existing record and would overwrite an earlier stamp.
             if patch.channel_mode.is_some() {
-                let all_takes = crate::config::sync_edits_across_takes();
+                let all_takes = policy.sync_edits_across_takes;
                 c.seal_user_channel_mode(all_takes);
             }
 
@@ -1019,9 +1024,9 @@ impl TimelineState {
         }
     }
 
-    pub fn patch_clips_state(&mut self, updates: &[BulkClipStatePatch]) {
+    pub fn patch_clips_state(&mut self, updates: &[BulkClipStatePatch], policy: ClipPolicy) {
         for update in updates {
-            self.patch_clip_state(&update.clip_id, update.patch.clone());
+            self.patch_clip_state(&update.clip_id, update.patch.clone(), policy);
         }
     }
 
@@ -1038,7 +1043,11 @@ impl TimelineState {
         repaired
     }
 
-    pub fn create_clips_bulk(&mut self, payload: &CreateClipsBulkPayload) -> Vec<String> {
+    pub fn create_clips_bulk(
+        &mut self,
+        payload: &CreateClipsBulkPayload,
+        policy: ClipPolicy,
+    ) -> Vec<String> {
         let mut created_clip_ids = Vec::with_capacity(payload.templates.len());
 
         for template in &payload.templates {
@@ -1068,6 +1077,7 @@ impl TimelineState {
                         Some(template.start_sec),
                         Some(template.length_sec),
                         template.source_path.clone(),
+                        policy,
                     )
                 }
             } else {
@@ -1077,6 +1087,7 @@ impl TimelineState {
                     Some(template.start_sec),
                     Some(template.length_sec),
                     template.source_path.clone(),
+                    policy,
                 )
             };
 
@@ -1115,6 +1126,7 @@ impl TimelineState {
                     channel_mode: None,
                     host_group_id: None,
                 },
+                policy,
             );
 
             if let Some(linked_params) = template.linked_params.as_ref() {
@@ -1942,24 +1954,13 @@ impl TimelineState {
         }
     }
 
-    pub fn glue_clips(&mut self, clip_ids: &[String]) {
-        if clip_ids.len() < 2 {
+    /// Glues the clips into one. `baked` is the rendered audio of the selection (from
+    /// [`Self::glue_bake_plan`]); `None` means the bake failed or was not needed, and the glued
+    /// clip keeps the first clip's source over the merged span.
+    pub fn glue_clips(&mut self, clip_ids: &[String], baked: Option<BakedGlueSource>) {
+        let Some(selected) = self.glue_selection(clip_ids) else {
             return;
-        }
-        let mut selected: Vec<Clip> = self
-            .clips
-            .iter()
-            .filter(|c| clip_ids.contains(&c.id))
-            .cloned()
-            .collect();
-        if selected.len() < 2 {
-            return;
-        }
-        let track_id = selected[0].track_id.clone();
-        if selected.iter().any(|c| c.track_id != track_id) {
-            return;
-        }
-        selected.sort_by(|a, b| a.start_sec.total_cmp(&b.start_sec));
+        };
 
         // Glue flow for pitch-reference blocks.
         let all_pitch = selected.iter().all(|c| c.has_pitch_source());
@@ -1992,86 +1993,43 @@ impl TimelineState {
         // resets it too; turn it off early here.
         glued.loop_enabled = false;
 
-        // Render selected clips into one baked audio file so glue includes all selected data,
-        // not only the first clip's source payload.
-        let selected_id_set: HashSet<String> = selected.iter().map(|c| c.id.clone()).collect();
+        // The baked audio holds every selected clip, not only the first clip's source payload.
+        if let Some(BakedGlueSource {
+            path: glue_path,
+            info,
+        }) = baked
+        {
+            let rendered_duration_sec = info
+                .as_ref()
+                .map(|v| v.duration_sec)
+                .unwrap_or(glued.length_sec);
 
-        let temp_glue_path = crate::temp_manager::hifishifter_temp_dir()
-            .map(|dir| dir.join(format!("glue_{}.wav", Uuid::new_v4().simple())));
-
-        if let Ok(glue_path) = temp_glue_path {
-            let mut render_timeline = self.clone();
-            render_timeline
-                .clips
-                .retain(|c| selected_id_set.contains(&c.id));
-
-            for tr in &mut render_timeline.tracks {
-                if tr.id == track_id {
-                    tr.muted = false;
-                    tr.solo = false;
-                    tr.volume = 1.0;
-                } else {
-                    tr.muted = true;
-                    tr.solo = false;
-                    tr.volume = 0.0;
-                }
-            }
-
-            let render_result = crate::mixdown::render_mixdown_to_file(
-                &render_timeline,
-                &glue_path,
-                crate::mixdown::MixdownOptions {
-                    sample_rate: 44_100,
-                    start_sec: start,
-                    end_sec: Some(end),
-                    stretch: crate::time_stretch::resolved_external_stretch_algorithm(),
-                    apply_pitch_edit: true,
-                    // Glue baking is fixed to 32-bit float WAV (internal temp file).
-                    output: crate::encode::OutputSpec::wav_32f(),
-                    cancel_flag: None,
-                    progress: None,
-                    cache_stats: None,
-                    gain_scope: crate::gain::GainScope::AppOwned,
-                },
-            );
-
-            if render_result.is_ok() {
-                let info = try_read_wav_info(&glue_path, 4096);
-                let rendered_duration_sec = info
-                    .as_ref()
-                    .map(|v| v.duration_sec)
-                    .unwrap_or(glued.length_sec);
-
-                glued.source_path = Some(glue_path.to_string_lossy().to_string());
-                glued.duration_sec = Some(rendered_duration_sec);
-                glued.duration_frames = info.as_ref().map(|v| v.total_frames);
-                glued.source_sample_rate = info.as_ref().map(|v| v.sample_rate);
-                glued.waveform_preview = info.map(|v| v.waveform_preview);
-                glued.source_start_sec = 0.0;
-                glued.source_end_sec = rendered_duration_sec;
-                glued.playback_rate = 1.0;
-                glued.reversed = false;
-                // The result is a fully baked standalone source; Loop is meaningless, reset it.
-                glued.loop_enabled = false;
-                glued.gain = 1.0;
-                glued.clip_gain = 1.0;
-                glued.muted = false;
-                glued.fade_in_sec = 0.0;
-                glued.fade_out_sec = 0.0;
-                glued.fade_in_shape = 0.0;
-                glued.fade_out_shape = 0.0;
-                glued.fade_in_dir = 0.0;
-                glued.fade_out_dir = 0.0;
-                glued.extra_curves = None;
-                glued.extra_params = None;
-                glued.pitch_range = Some(PitchRange {
-                    min: -24.0,
-                    max: 24.0,
-                });
-            } else {
-                // Render failed: nothing references the half-written glue file; delete it.
-                let _ = std::fs::remove_file(&glue_path);
-            }
+            glued.source_path = Some(glue_path.to_string_lossy().to_string());
+            glued.duration_sec = Some(rendered_duration_sec);
+            glued.duration_frames = info.as_ref().map(|v| v.total_frames);
+            glued.source_sample_rate = info.as_ref().map(|v| v.sample_rate);
+            glued.waveform_preview = info.map(|v| v.waveform_preview);
+            glued.source_start_sec = 0.0;
+            glued.source_end_sec = rendered_duration_sec;
+            glued.playback_rate = 1.0;
+            glued.reversed = false;
+            // The result is a fully baked standalone source; Loop is meaningless, reset it.
+            glued.loop_enabled = false;
+            glued.gain = 1.0;
+            glued.clip_gain = 1.0;
+            glued.muted = false;
+            glued.fade_in_sec = 0.0;
+            glued.fade_out_sec = 0.0;
+            glued.fade_in_shape = 0.0;
+            glued.fade_out_shape = 0.0;
+            glued.fade_in_dir = 0.0;
+            glued.fade_out_dir = 0.0;
+            glued.extra_curves = None;
+            glued.extra_params = None;
+            glued.pitch_range = Some(PitchRange {
+                min: -24.0,
+                max: 24.0,
+            });
         }
 
         // The glue result is a "baked single-take new clip" (REAPER glue semantics): clear the
@@ -2148,11 +2106,35 @@ impl TimelineState {
         }
     }
 
+    /// Frame period of the pitch curves [`Self::convert_clips_to_pitch_reference`] expects.
+    pub fn pitch_reference_frame_period_ms() -> f64 {
+        default_frame_period_ms()
+    }
+
+    /// The clips of `clip_ids` that [`Self::convert_clips_to_pitch_reference`] would convert
+    /// given a curve: audio blocks (not yet pitch references) under a root track.
+    pub fn pitch_reference_conversion_candidates(&self, clip_ids: &[String]) -> Vec<&Clip> {
+        clip_ids
+            .iter()
+            .filter_map(|clip_id| self.clips.iter().find(|c| c.id == *clip_id))
+            .filter(|clip| {
+                !clip.has_pitch_source() && self.resolve_root_track_id(&clip.track_id).is_some()
+            })
+            .collect()
+    }
+
     /// Converts regular audio blocks to pitch-reference blocks: original pitch data becomes
     /// `midi_note_data` and `source_path` is cleared.
-    pub fn convert_clips_to_pitch_reference(&mut self, clip_ids: &[String]) {
-        let fp_ms = default_frame_period_ms();
-        let fp_sec = fp_ms / 1000.0;
+    ///
+    /// `pitch_curves` maps clip id to its analysed pitch curve (MIDI per frame, at
+    /// [`Self::pitch_reference_frame_period_ms`]); clips without a non-empty curve are skipped.
+    /// Callers compute them for [`Self::pitch_reference_conversion_candidates`].
+    pub fn convert_clips_to_pitch_reference(
+        &mut self,
+        clip_ids: &[String],
+        pitch_curves: &HashMap<String, Vec<f32>>,
+    ) {
+        let fp_sec = Self::pitch_reference_frame_period_ms() / 1000.0;
 
         for clip_id in clip_ids {
             let clip = match self.clips.iter().find(|c| c.id == *clip_id) {
@@ -2171,11 +2153,10 @@ impl TimelineState {
                 continue;
             }
 
-            let pitch_midi: Vec<f32> =
-                match crate::pitch_analysis::clip_analysis::compute_clip_pitch_midi(clip, fp_ms) {
-                    Some(curve) if !curve.is_empty() => curve,
-                    _ => continue,
-                };
+            let pitch_midi: &[f32] = match pitch_curves.get(clip_id) {
+                Some(curve) if !curve.is_empty() => curve,
+                _ => continue,
+            };
 
             // Convert the pitch curve to midiNoteData (merging adjacent equal notes).
             //
@@ -2183,7 +2164,7 @@ impl TimelineState {
             // domain** (invariant PN), so write back with the same mapping as
             // `update_pitch_reference_from_track_params`; otherwise clips with rate / reverse /
             // loop get a pitch line in the wrong domain and misalign at window intersection.
-            let midi_notes = Self::pitch_curve_to_midi_notes(&pitch_midi, fp_sec, clip.length_sec);
+            let midi_notes = Self::pitch_curve_to_midi_notes(pitch_midi, fp_sec, clip.length_sec);
             let (src_start, src_end, loop_cycle) = midi_remap_context(clip);
             let midi_notes = Self::remap_midi_note_times(
                 midi_notes,
@@ -2706,6 +2687,7 @@ impl TimelineState {
         start_sec: Option<f64>,
         channel_decision: crate::channel_policy::ChannelResolution,
         display_name: Option<&str>,
+        policy: ClipPolicy,
     ) -> String {
         let name = display_name
             .map(str::trim)
@@ -2789,6 +2771,7 @@ impl TimelineState {
             start_sec,
             Some(computed_length_sec),
             Some(audio_path.to_string()),
+            policy,
         );
 
         // DEBUG: print key parameters of the imported clip.
@@ -2939,5 +2922,7 @@ impl TimelineState {
     }
 }
 
+#[cfg(test)]
+mod glue_tests;
 #[cfg(test)]
 mod slip_guard_tests;

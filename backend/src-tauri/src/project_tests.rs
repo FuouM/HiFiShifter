@@ -39,6 +39,7 @@ fn timeline_with_legacy_take(source: &std::path::Path) -> TimelineState {
         Some(0.0),
         Some(1.0),
         Some(source.to_string_lossy().to_string()),
+        Default::default(),
     );
     let clip = tl.clips.iter_mut().find(|c| c.id == clip_id).expect("clip");
     clip.sync_take_from_flat();

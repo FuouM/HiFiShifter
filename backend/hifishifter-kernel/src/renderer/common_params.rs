@@ -5,15 +5,14 @@
 //! Design notes: docs/backend/hifishifter-kernel/renderer/common_params.md
 
 use super::traits::{ParamDescriptor, ParamKind};
+use crate::param_defaults::{
+    dyn_explicit_target, dyn_frame_is_unset, DYN_FOLLOW_ORIG, DYN_PARAM_ID,
+};
 
 pub const VOLUME_PARAM_ID: &str = "volume";
 pub const PAN_PARAM_ID: &str = "pan";
-pub const DYN_PARAM_ID: &str = "dyn";
 /// Legacy NSF-HiFiGAN name, migrated to `volume` on load.
 pub const LEGACY_HIFIGAN_VOLUME_PARAM_ID: &str = "hifigan_volume";
-
-/// "Unset" sentinel of the dyn curve (`-1.0`): follow the original level. Backend only.
-pub const DYN_FOLLOW_ORIG: f32 = -1.0;
 
 /// Lower bound of the dyn gain's level denominator: -60 dBFS (design notes page).
 pub const DYN_SILENCE_FLOOR: f32 = 0.001;
@@ -210,68 +209,11 @@ pub struct AudioDynCurves {
     pub baseline: Vec<f32>,
 }
 
-/// Explicit target level of a frame; `None` = undrawn (the single "drawn" decision).
-#[inline]
-fn dyn_explicit_target(user_value: Option<f32>) -> Option<f32> {
-    user_value.filter(|v| v.is_finite() && *v >= 0.0)
-}
-
-/// Whether a frame is undrawn, for the `get_param_frames` bitmap; must share its source with the
-/// target resolution.
-#[inline]
-pub(crate) fn dyn_frame_is_unset(user_value: Option<f32>) -> bool {
-    dyn_explicit_target(user_value).is_none()
-}
-
 /// Single resolution rule of one frame's DYN target: drawn frames as is, undrawn frames follow the
 /// original level. Display and audio paths share it; change it only here.
 #[inline]
 pub(crate) fn dyn_resolved_target_at(user_value: Option<f32>, baseline: f32) -> f32 {
     dyn_explicit_target(user_value).unwrap_or(baseline)
-}
-
-/// Linear resampling of a DYN curve that never interpolates across the sentinel: between two
-/// explicit targets it interpolates, otherwise it takes the nearer end (design notes page).
-pub(crate) fn resample_dyn_curve(values: &[f32], target_len: usize) -> Vec<f32> {
-    let mut out = vec![DYN_FOLLOW_ORIG; target_len];
-    if values.is_empty() || target_len == 0 {
-        return out;
-    }
-    let old_max_idx = values.len() - 1;
-    let new_max_idx: f32 = if target_len > 1 {
-        (target_len - 1) as f32
-    } else {
-        1.0
-    };
-    let ratio = old_max_idx as f32 / new_max_idx;
-    for (i, slot) in out.iter_mut().enumerate() {
-        let old_idxf = i as f32 * ratio;
-        let lo = (old_idxf as usize).min(old_max_idx);
-        let hi = if lo < old_max_idx {
-            lo + 1
-        } else {
-            old_max_idx
-        };
-        let frac = old_idxf - lo as f32;
-        let lo_val = values[lo];
-        let hi_val = values[hi];
-        let lo_set = !dyn_frame_is_unset(Some(lo_val));
-        let hi_set = !dyn_frame_is_unset(Some(hi_val));
-        *slot = if lo_set && hi_set {
-            lo_val + (hi_val - lo_val) * frac
-        } else if frac < 0.5 {
-            if lo_set {
-                lo_val
-            } else {
-                DYN_FOLLOW_ORIG
-            }
-        } else if hi_set {
-            hi_val
-        } else {
-            DYN_FOLLOW_ORIG
-        };
-    }
-    out
 }
 
 /// Converts a stored DYN curve and baseline into the audio-path form; a missing or short baseline

@@ -330,7 +330,7 @@ pub(super) fn apply_host_pitch_edit(
         let persistent = if kind == crate::state::SynthPipelineKind::NsfHifiganOnnx {
             let vocoder = crate::nsf_hifigan_onnx::cache_identity()?;
             let separator =
-                if crate::pitch_editing::extra_param_enabled(extra_params, "breath_enabled") {
+                if crate::param_defaults::extra_param_enabled(extra_params, "breath_enabled") {
                     Some(crate::hnsep_onnx::cache_identity()?)
                 } else {
                     None

@@ -22,7 +22,7 @@ fn migration_enables_switch_for_non_default_tension() {
     let on = tl
         .params_by_root_track
         .get(&root)
-        .map(|e| crate::pitch_editing::extra_param_enabled(&e.extra_params, "breath_enabled"))
+        .map(|e| crate::param_defaults::extra_param_enabled(&e.extra_params, "breath_enabled"))
         .unwrap_or(false);
     assert!(
         on,
@@ -48,7 +48,7 @@ fn migration_enables_switch_for_non_default_breath_gain() {
     let on = tl
         .params_by_root_track
         .get(&root)
-        .map(|e| crate::pitch_editing::extra_param_enabled(&e.extra_params, "breath_enabled"))
+        .map(|e| crate::param_defaults::extra_param_enabled(&e.extra_params, "breath_enabled"))
         .unwrap_or(false);
     assert!(
         on,
@@ -77,7 +77,7 @@ fn migration_ignores_curves_that_are_all_default() {
     let on = tl
         .params_by_root_track
         .get(&root)
-        .map(|e| crate::pitch_editing::extra_param_enabled(&e.extra_params, "breath_enabled"))
+        .map(|e| crate::param_defaults::extra_param_enabled(&e.extra_params, "breath_enabled"))
         .unwrap_or(false);
     assert!(
         !on,
@@ -94,7 +94,7 @@ fn migration_is_a_noop_without_curves() {
     let on = tl
         .params_by_root_track
         .get(&root)
-        .map(|e| crate::pitch_editing::extra_param_enabled(&e.extra_params, "breath_enabled"))
+        .map(|e| crate::param_defaults::extra_param_enabled(&e.extra_params, "breath_enabled"))
         .unwrap_or(false);
     assert!(!on, "a project with no curves must be untouched");
 }
@@ -127,7 +127,14 @@ fn migration_keeps_an_already_enabled_switch() {
 fn migration_considers_clip_level_overrides() {
     let mut tl = TimelineState::default();
     let root = tl.tracks[0].id.clone();
-    let clip_id = tl.add_clip(Some(root.clone()), None, None, None, None);
+    let clip_id = tl.add_clip(
+        Some(root.clone()),
+        None,
+        None,
+        None,
+        None,
+        Default::default(),
+    );
     {
         let clip = tl.clips.iter_mut().find(|c| c.id == clip_id).unwrap();
         clip.extra_curves = Some(
@@ -142,7 +149,7 @@ fn migration_considers_clip_level_overrides() {
     let on = tl
         .params_by_root_track
         .get(&root)
-        .map(|e| crate::pitch_editing::extra_param_enabled(&e.extra_params, "breath_enabled"))
+        .map(|e| crate::param_defaults::extra_param_enabled(&e.extra_params, "breath_enabled"))
         .unwrap_or(false);
     assert!(
         on,
@@ -168,7 +175,7 @@ fn migration_ignores_non_finite_values() {
     let on = tl
         .params_by_root_track
         .get(&root)
-        .map(|e| crate::pitch_editing::extra_param_enabled(&e.extra_params, "breath_enabled"))
+        .map(|e| crate::param_defaults::extra_param_enabled(&e.extra_params, "breath_enabled"))
         .unwrap_or(false);
     assert!(!on, "NaN/Inf must not count as a user edit");
 }

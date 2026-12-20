@@ -6,10 +6,10 @@ prod 3134 backend/hifishifter-capture/src/recorder.rs
 prod 2059 backend/hifishifter-capture/src/store.rs
 prod 1304 backend/hifishifter-kernel/src/hfspeaks_v2.rs
 prod 1203 backend/hifishifter-kernel/src/media.rs
-prod 1314 backend/hifishifter-kernel/src/midi_export.rs
+prod 1313 backend/hifishifter-kernel/src/midi_export.rs
 prod 1311 backend/hifishifter-kernel/src/midi_import.rs
-prod 2045 backend/hifishifter-kernel/src/pitch_editing.rs
-prod 2941 backend/hifishifter-kernel/src/state/clips.rs
+prod 2042 backend/hifishifter-kernel/src/pitch_editing.rs
+prod 2924 backend/hifishifter-kernel/src/state/clips.rs
 prod 3428 backend/hifishifter-kernel/src/state/model.rs
 prod 1426 backend/hifishifter-mcp/src/contract.rs
 prod 1516 backend/hifishifter-mcp/src/voicebank/library.rs
@@ -22,7 +22,7 @@ prod 3191 backend/hifishifter-plugin/src/editor/commands.rs
 prod 3058 backend/hifishifter-plugin/src/editor/gui/client.rs
 prod 1558 backend/hifishifter-plugin/src/editor/gui/linux.rs
 prod 1785 backend/hifishifter-plugin/src/editor/gui/windows.rs
-prod 1581 backend/hifishifter-plugin/src/editor/session/analysis.rs
+prod 1578 backend/hifishifter-plugin/src/editor/session/analysis.rs
 prod 2903 backend/hifishifter-plugin/src/editor/workspace.rs
 prod 1777 backend/hifishifter-plugin/src/host/reaper/host_edit.rs
 prod 1833 backend/hifishifter-plugin/src/host/reaper/mod.rs
@@ -35,9 +35,9 @@ test 2012 backend/hifishifter-plugin/src/render/extension/bound_tests.rs
 prod 2521 backend/hifishifter-plugin/src/render/extension/playback.rs
 prod 1415 backend/hifishifter-plugin/src/render/extension/processing_pass.rs
 prod 2432 backend/hifishifter-vst3/src/vst3.rs
-prod 2635 backend/src-tauri/src/audio_engine/engine.rs
+prod 2634 backend/src-tauri/src/audio_engine/engine.rs
 prod 1343 backend/src-tauri/src/audio_engine/mix.rs
-prod 1688 backend/src-tauri/src/commands/midi.rs
+prod 1687 backend/src-tauri/src/commands/midi.rs
 prod 2083 backend/src-tauri/src/commands/playback.rs
 prod 1872 backend/src-tauri/src/commands/project.rs
 prod 2156 backend/src-tauri/src/commands/synth.rs
@@ -45,7 +45,7 @@ prod 2883 backend/src-tauri/src/commands/timeline.rs
 prod 2420 backend/src-tauri/src/import/reaper_import.rs
 prod 1694 backend/src-tauri/src/import/reaper_parser.rs
 prod 2672 backend/src-tauri/src/import/vocalshifter_import.rs
-prod 1569 backend/src-tauri/src/mcp/draft.rs
+prod 1570 backend/src-tauri/src/mcp/draft.rs
 prod 2461 backend/src-tauri/src/mcp/editor.rs
 prod 1411 backend/src-tauri/src/mcp/voicebank.rs
 prod 1344 backend/src-tauri/src/state/app.rs

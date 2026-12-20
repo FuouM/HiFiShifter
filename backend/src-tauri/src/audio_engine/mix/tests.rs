@@ -167,9 +167,7 @@ fn dyn_gain_boosts_very_quiet_content() {
 fn dyn_follow_orig_sentinel_is_unity() {
     // Sentinel (negative) = follow the original -> gain 1.0, even if the original is tiny.
     let clip = clip_with_dyn(
-        Some(vec![
-            hifishifter_kernel::renderer::common_params::DYN_FOLLOW_ORIG,
-        ]),
+        Some(vec![hifishifter_kernel::param_defaults::DYN_FOLLOW_ORIG]),
         Some(vec![0.0001f32]),
     );
     let (l, _r) = apply_mix_automation(&clip, 0, 1.0, 1.0);
@@ -190,9 +188,8 @@ fn dyn_follow_orig_sentinel_is_unity() {
 /// across the boundary, and normal baselines must change very little between samples.
 #[test]
 fn dyn_sentinel_boundary_must_stay_continuous() {
-    use hifishifter_kernel::renderer::common_params::{
-        resolve_dyn_curves_for_audio, DYN_FOLLOW_ORIG,
-    };
+    use hifishifter_kernel::param_defaults::DYN_FOLLOW_ORIG;
+    use hifishifter_kernel::renderer::common_params::resolve_dyn_curves_for_audio;
 
     // 44.1 kHz + 5 ms frame period => one frame is about 220.5 samples.
     let last_sample = 662u64;
@@ -336,9 +333,8 @@ fn dyn_missing_orig_curve_is_unity() {
 /// catches that divergence.
 #[test]
 fn dyn_gain_stays_inaudible_at_dither_level_through_assembly() {
-    use hifishifter_kernel::renderer::common_params::{
-        resolve_dyn_curves_for_audio, DYN_FOLLOW_ORIG,
-    };
+    use hifishifter_kernel::param_defaults::DYN_FOLLOW_ORIG;
+    use hifishifter_kernel::renderer::common_params::resolve_dyn_curves_for_audio;
 
     let dither = 10f32.powf(-90.0 / 20.0);
     for target in [0.25f32, 0.5, 1.0] {

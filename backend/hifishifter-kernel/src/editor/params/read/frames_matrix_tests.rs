@@ -195,8 +195,9 @@ fn every_stride_sentinel_and_binary_combination_answers_the_same_frames() {
                             let bits = bits.clone().expect("dyn sentinel bitmap");
                             assert_eq!(bits.len(), frames.edit.len(), "{ctx}");
                             // Fixture: even frames are -1 (unset).
-                            let expect: Vec<bool> =
-                                (0..bits.len()).map(|i| (i * step).is_multiple_of(2)).collect();
+                            let expect: Vec<bool> = (0..bits.len())
+                                .map(|i| (i * step).is_multiple_of(2))
+                                .collect();
                             assert_eq!(bits, expect, "{ctx}");
                         }
                         _ => assert_eq!(bits, None, "{ctx}"),

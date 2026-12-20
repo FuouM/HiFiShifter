@@ -46,6 +46,7 @@ fn loop_placement_reversed_window_span_keeps_raw_source_end_anchor() {
             Some(0.0),
             Some(10.0),
             None,
+            Default::default(),
         )
         .clone();
     {
@@ -136,6 +137,7 @@ fn clip_loop_cycle_span_prefers_media_duration_and_falls_back_to_window() {
             Some(0.0),
             Some(12.0),
             None,
+            Default::default(),
         )
         .clone();
     {
@@ -175,7 +177,14 @@ fn playback_window_and_leading_silence_directional() {
     let mut tl = TimelineState::default();
     let track_id = tl.tracks[0].id.clone();
     let clip_id = tl
-        .add_clip(Some(track_id), Some("W".into()), Some(0.0), Some(4.0), None)
+        .add_clip(
+            Some(track_id),
+            Some("W".into()),
+            Some(0.0),
+            Some(4.0),
+            None,
+            Default::default(),
+        )
         .clone();
     {
         let c = tl.clips.iter_mut().find(|c| c.id == clip_id).unwrap();
@@ -256,6 +265,7 @@ fn normalize_nonloop_source_window_matches_consumed_window() {
             Some(0.0),
             Some(3.0),
             None,
+            Default::default(),
         );
         {
             let c = tl.clips.iter_mut().find(|c| c.id == id).unwrap();
@@ -431,6 +441,7 @@ fn clip_with_window(length_sec: f64, rate: f32) -> Clip {
             Some(0.0),
             Some(length_sec),
             None,
+            Default::default(),
         )
         .clone();
     let mut clip = tl.clips.iter().find(|c| c.id == clip_id).cloned().unwrap();
@@ -555,6 +566,7 @@ fn normalize_clip_source_windows_reports_how_many_it_fixed() {
                 Some(index as f64),
                 Some(4.0),
                 None,
+                Default::default(),
             )
             .clone();
         if index < 2 {

@@ -96,6 +96,7 @@ fn non_compose_export_reads_midi_clip_fallback() {
         Some(0.0),
         Some(2.0),
         None,
+        Default::default(),
     );
     if let Some(clip) = timeline.clips.iter_mut().find(|clip| clip.id == clip_id) {
         clip.midi_note_data = Some(vec![MidiNoteEvent {

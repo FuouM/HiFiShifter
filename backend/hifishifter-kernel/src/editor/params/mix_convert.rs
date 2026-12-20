@@ -28,7 +28,7 @@ fn convert_mix_frame_value(
     dyn_raw: Option<f32>,
     baseline: f32,
 ) -> (f32, f32) {
-    let sentinel = crate::renderer::common_params::DYN_FOLLOW_ORIG;
+    let sentinel = crate::param_defaults::DYN_FOLLOW_ORIG;
     // Target-side ranges come from the descriptor (single source, see
     // common_params::DYN_VALUE_MAX).
     let dyn_max = crate::renderer::common_params::DYN_VALUE_MAX;
@@ -168,7 +168,7 @@ pub fn convert_mix_param(
         .unwrap_or_default();
     let dyn_snapshot: Vec<f32> = entry
         .extra_curves
-        .get(crate::renderer::common_params::DYN_PARAM_ID)
+        .get(crate::param_defaults::DYN_PARAM_ID)
         .cloned()
         .unwrap_or_default();
     let dyn_orig_snapshot: Vec<f32> = entry.dyn_orig.clone();
@@ -226,11 +226,11 @@ pub fn convert_mix_param(
     for (start, values) in &dyn_writes {
         let dyn_curve = entry
             .extra_curves
-            .entry(crate::renderer::common_params::DYN_PARAM_ID.to_string())
+            .entry(crate::param_defaults::DYN_PARAM_ID.to_string())
             .or_default();
         let needed = start + values.len();
         if dyn_curve.len() < needed {
-            dyn_curve.resize(needed, crate::renderer::common_params::DYN_FOLLOW_ORIG);
+            dyn_curve.resize(needed, crate::param_defaults::DYN_FOLLOW_ORIG);
         }
         for (k, v) in values.iter().enumerate() {
             dyn_curve[start + k] = *v;

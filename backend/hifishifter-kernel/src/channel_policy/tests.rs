@@ -18,7 +18,14 @@ fn resolve_full(take: &mut ClipTake, policy: &ChannelImportPolicy) -> AppliedRes
 fn blank_take() -> ClipTake {
     let mut tl = crate::state::TimelineState::default();
     let track = tl.tracks.first().map(|t| t.id.clone());
-    let id = tl.add_clip(track, Some("t".into()), Some(0.0), Some(1.0), None);
+    let id = tl.add_clip(
+        track,
+        Some("t".into()),
+        Some(0.0),
+        Some(1.0),
+        None,
+        Default::default(),
+    );
     let clip = tl.clips.iter_mut().find(|c| c.id == id).expect("clip");
     clip.sync_take_from_flat();
     clip.takes[0].clone()
@@ -367,7 +374,14 @@ fn consumption_region_ignores_degenerate_windows() {
 fn resolve_clip_takes_counts_changes() {
     let mut tl = crate::state::TimelineState::default();
     let track = tl.tracks.first().map(|t| t.id.clone());
-    let id = tl.add_clip(track, Some("t".into()), Some(0.0), Some(1.0), None);
+    let id = tl.add_clip(
+        track,
+        Some("t".into()),
+        Some(0.0),
+        Some(1.0),
+        None,
+        Default::default(),
+    );
     let clip = tl.clips.iter_mut().find(|c| c.id == id).expect("clip");
     clip.sync_take_from_flat();
 

@@ -32,6 +32,7 @@ fn make_clip(
         Some(0.0),
         Some(length),
         None,
+        Default::default(),
     );
     {
         let c = tl.clips.iter_mut().find(|c| c.id == id).unwrap();
@@ -59,6 +60,7 @@ fn make_state_clip(
         Some(0.0),
         Some(length),
         None,
+        Default::default(),
     );
     {
         let c = tl.clips.iter_mut().find(|c| c.id == id).unwrap();

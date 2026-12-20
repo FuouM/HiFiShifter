@@ -362,6 +362,7 @@ mod scoped_payload_tests {
                     format!("clip-{index}"),
                     None,
                     None,
+                    Default::default(),
                 )
                 .unwrap();
             ids.push(id);

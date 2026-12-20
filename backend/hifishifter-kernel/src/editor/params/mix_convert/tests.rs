@@ -50,7 +50,7 @@ fn dyn_to_volume_is_effect_equivalent() {
                 Some(target),
                 baseline,
             );
-            assert_eq!(new_dyn, crate::renderer::common_params::DYN_FOLLOW_ORIG);
+            assert_eq!(new_dyn, crate::param_defaults::DYN_FOLLOW_ORIG);
             let before = GAIN(target, baseline);
             if before <= 2.0 {
                 // Inside the volume range (0..2): the effect must be equivalent frame by frame.
@@ -81,7 +81,7 @@ fn dyn_to_volume_follows_floor_and_clamp() {
         floor * 0.5,
     );
     assert_eq!(vol, 0.0, "无内容帧（−66 dBFS 以下）换算后必须仍然不放大");
-    assert_eq!(new_dyn, crate::renderer::common_params::DYN_FOLLOW_ORIG);
+    assert_eq!(new_dyn, crate::param_defaults::DYN_FOLLOW_ORIG);
 
     // At the floor (lowest level with content): gain = 1/floor = x1000 -> clamped to 2.
     let (vol_at_floor, _) =
@@ -119,7 +119,7 @@ fn unset_frames_stay_unset() {
     // (that would materialize "unset" as "flatten to reference level").
     let (_, new_dyn) =
         convert_mix_frame_value(MixConversionDirection::VolumeToDyn, None, None, 0.7);
-    assert_eq!(new_dyn, crate::renderer::common_params::DYN_FOLLOW_ORIG);
+    assert_eq!(new_dyn, crate::param_defaults::DYN_FOLLOW_ORIG);
     // dyn -> volume: sentinel frame -> volume 1.0 (the original meaning is "no change").
     let (new_volume, _) =
         convert_mix_frame_value(MixConversionDirection::DynToVolume, None, Some(-1.0), 0.7);
@@ -226,7 +226,7 @@ fn range_conversion_dyn_to_volume_respects_sentinels() {
     assert_eq!(v_out[1], Some(2.0)); // 2.0 / 0.5 = gain 4 -> clamped to 2 by the volume range
     assert_eq!(v_out[2], Some(1.0)); // sentinel frame -> no change
     for d in d_out {
-        assert_eq!(d, Some(crate::renderer::common_params::DYN_FOLLOW_ORIG));
+        assert_eq!(d, Some(crate::param_defaults::DYN_FOLLOW_ORIG));
     }
 }
 

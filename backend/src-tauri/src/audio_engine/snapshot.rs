@@ -639,7 +639,7 @@ pub(crate) fn build_snapshot(
             .and_then(
                 |(_, _, frame_period_ms, renderer_id, _, extra_curves, extra_params)| {
                     if renderer_id == "nsf_hifigan_onnx"
-                        && hifishifter_kernel::pitch_editing::extra_param_enabled(
+                        && hifishifter_kernel::param_defaults::extra_param_enabled(
                             extra_params,
                             "breath_enabled",
                         )
@@ -852,7 +852,7 @@ pub(crate) fn build_snapshot(
                             let needs_breath = processor_params.is_some_and(
                                 |(_, _, _, renderer_id, entry, _, _)| {
                                     renderer_id == "nsf_hifigan_onnx"
-                                        && hifishifter_kernel::pitch_editing::extra_param_enabled(
+                                        && hifishifter_kernel::param_defaults::extra_param_enabled(
                                             &entry.extra_params,
                                             "breath_enabled",
                                         )

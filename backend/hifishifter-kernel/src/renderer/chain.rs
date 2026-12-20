@@ -9,14 +9,11 @@ use super::traits::{
     ClipProcessContext, ClipProcessor, ParamDescriptor, ProcessorCapabilities, RenderContext,
     Renderer,
 };
+use crate::param_defaults::{extra_param_enabled, TENSION_ACTIVE_EPSILON};
 
 static HIFIGAN_BREATH_OPTIONS: [(&str, i32); 2] = [("Off", 0), ("On", 1)];
 
 pub const HIFIGAN_SEPARATION_PARAM_ID: &str = "breath_enabled";
-
-/// Threshold for "tension curve is active"; shared with
-/// `state::TimelineState::migrate_legacy_breath_separation`.
-pub const TENSION_ACTIVE_EPSILON: f32 = 1.0e-3;
 
 /// NSF-HiFiGAN-only parameters (shared mix parameters: `renderer::common_params`).
 static HIFIGAN_PARAM_DESCRIPTORS: [ParamDescriptor; 5] = [
@@ -261,7 +258,7 @@ impl ProcessingStage for HiFiGanStage {
         // Separation gate: tension also requires separation; switch off must not run HNSEP
         // (design notes page). Keep the `tension_active ||` term.
         let separation_switch_on =
-            crate::pitch_editing::extra_param_enabled(cc.extra_params, HIFIGAN_SEPARATION_PARAM_ID);
+            extra_param_enabled(cc.extra_params, HIFIGAN_SEPARATION_PARAM_ID);
 
         let needs_separation = tension_active || growl_active || separation_switch_on;
 

@@ -29,6 +29,14 @@ pub fn set_sync_edits_across_takes(enabled: bool) {
     SYNC_EDITS_ACROSS_TAKES.store(enabled, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// Snapshot of the clip settings above, passed to the `TimelineState` clip commands.
+pub fn clip_policy() -> crate::state::ClipPolicy {
+    crate::state::ClipPolicy {
+        loop_new_clips: loop_new_clips_default(),
+        sync_edits_across_takes: sync_edits_across_takes(),
+    }
+}
+
 /// Process-wide value of "auto write take pitch" (default off), synchronized by
 /// `ui_settings_apply::apply`; read by the 100 ms session heartbeat.
 pub static REAPER_AUTO_TAKE_PITCH_WRITE: std::sync::atomic::AtomicBool =

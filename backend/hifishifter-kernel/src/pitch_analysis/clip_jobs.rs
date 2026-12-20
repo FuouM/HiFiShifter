@@ -459,7 +459,7 @@ pub fn dyn_needs_level_analysis(tl: &TimelineState, root_track_id: &str) -> bool
     if let Some(entry) = tl.params_by_root_track.get(root_track_id) {
         let drawn = entry
             .extra_curves
-            .get(crate::renderer::common_params::DYN_PARAM_ID)
+            .get(crate::param_defaults::DYN_PARAM_ID)
             .map(|curve| curve.iter().any(|&v| v >= 0.0))
             .unwrap_or(false);
         if drawn {

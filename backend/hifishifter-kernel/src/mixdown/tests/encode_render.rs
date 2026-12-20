@@ -40,6 +40,7 @@ fn clip_timeline(source: &std::path::Path, clip_len: f64) -> TimelineState {
         Some(0.0),
         Some(clip_len),
         None,
+        Default::default(),
     );
     {
         let c = tl.clips.iter_mut().find(|c| c.id == clip_id).unwrap();

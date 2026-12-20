@@ -4,7 +4,7 @@ use crate::sync::MutexExt;
 /// DYN level analysis must not depend on `compose_enabled` (dynamics is a mix-level parameter).
 #[test]
 fn dyn_level_analysis_is_independent_of_compose_enabled() {
-    use crate::renderer::common_params::DYN_PARAM_ID;
+    use crate::param_defaults::DYN_PARAM_ID;
 
     let mut tl = crate::state::TimelineState::default();
     let root_id = tl.add_track(Some("root".to_string()), None, None);
@@ -35,7 +35,7 @@ fn dyn_level_analysis_is_independent_of_compose_enabled() {
     );
 
     // 3) Only sentinel frames (-1 = follow the original), panel closed: no analysis.
-    let sentinel_only = crate::renderer::common_params::DYN_FOLLOW_ORIG;
+    let sentinel_only = crate::param_defaults::DYN_FOLLOW_ORIG;
     entry
         .extra_curves
         .insert(DYN_PARAM_ID.to_string(), vec![sentinel_only; 8]);

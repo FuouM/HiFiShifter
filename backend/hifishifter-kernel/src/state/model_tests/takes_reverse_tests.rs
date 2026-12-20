@@ -1,5 +1,4 @@
 use super::*;
-use crate::sync::MutexExt;
 
 #[test]
 fn clip_take_switch_cycle_and_remove_keep_projection_in_sync() {
@@ -12,6 +11,7 @@ fn clip_take_switch_cycle_and_remove_keep_projection_in_sync() {
             Some(0.0),
             Some(4.0),
             Some("C:/audio/a.wav".into()),
+            Default::default(),
         )
         .clone();
 
@@ -53,7 +53,6 @@ fn clip_take_switch_cycle_and_remove_keep_projection_in_sync() {
 
 #[test]
 fn split_clip_splits_every_take_independent_of_sync_setting() {
-    let _sync_guard = SYNC_EDITS_TEST_LOCK.lock_or_recover();
     let mut tl = TimelineState::default();
     let track_id = tl.tracks[0].id.clone();
     let clip_id = tl
@@ -63,6 +62,7 @@ fn split_clip_splits_every_take_independent_of_sync_setting() {
             Some(0.0),
             Some(4.0),
             Some("C:/a.wav".into()),
+            Default::default(),
         )
         .clone();
     let take_ids = {
@@ -88,8 +88,7 @@ fn split_clip_splits_every_take_independent_of_sync_setting() {
         vec![first_id, clip.takes[1].id.clone()]
     };
 
-    // Turn off the process-wide sync setting: a split must still act on all takes.
-    crate::config::set_sync_edits_across_takes(false);
+    // `split_clip` takes no sync setting: it always acts on all takes.
     let right_id = tl.split_clip(&clip_id, 2.0).unwrap();
 
     let left = tl.clips.iter().find(|c| c.id == clip_id).unwrap();
@@ -129,7 +128,6 @@ fn split_clip_splits_every_take_independent_of_sync_setting() {
         2,
         "original ids captured for mapping sanity"
     );
-    crate::config::set_sync_edits_across_takes(true);
 }
 
 #[test]
@@ -143,6 +141,7 @@ fn pack_and_explode_clips_into_takes_roundtrip_geometry() {
             Some(1.0),
             Some(2.0),
             Some("C:/a.wav".into()),
+            Default::default(),
         )
         .clone();
     let b = tl
@@ -152,6 +151,7 @@ fn pack_and_explode_clips_into_takes_roundtrip_geometry() {
             Some(0.0),
             Some(2.5),
             Some("C:/b.wav".into()),
+            Default::default(),
         )
         .clone();
     // The clip-level stretch rate folds into the packed take's own rate; the new clip rate is 1.
@@ -201,6 +201,7 @@ fn explode_clip_takes_places_takes_downward_across_tracks() {
         Some(0.0),
         Some(2.0),
         Some("C:/audio/a.wav".into()),
+        Default::default(),
     );
     {
         let clip = tl.clips.iter_mut().find(|c| c.id == clip_id).unwrap();
@@ -252,7 +253,14 @@ fn clip_take_remap_preserves_active_pointer() {
     let mut tl = TimelineState::default();
     let track_id = tl.tracks[0].id.clone();
     let clip_id = tl
-        .add_clip(Some(track_id), Some("R".into()), Some(0.0), Some(2.0), None)
+        .add_clip(
+            Some(track_id),
+            Some("R".into()),
+            Some(0.0),
+            Some(2.0),
+            None,
+            Default::default(),
+        )
         .clone();
     let old_ids = {
         let clip = tl.clips.iter_mut().find(|c| c.id == clip_id).unwrap();
@@ -293,6 +301,7 @@ fn reverse_flip_preserves_consumed_window_with_stale_source_end() {
             Some(0.0),
             Some(8.0),
             Some("C:/a.wav".into()),
+            Default::default(),
         )
         .clone();
     {
@@ -311,6 +320,7 @@ fn reverse_flip_preserves_consumed_window_with_stale_source_end() {
             reversed: Some(true),
             ..Default::default()
         },
+        Default::default(),
     );
     let clip = tl.clips.iter().find(|c| c.id == clip_id).unwrap();
     assert!(clip.reversed);
@@ -341,6 +351,7 @@ fn unreverse_flip_preserves_consumed_window_with_stale_source_start() {
             Some(0.0),
             Some(8.0),
             Some("C:/a.wav".into()),
+            Default::default(),
         )
         .clone();
     {
@@ -358,6 +369,7 @@ fn unreverse_flip_preserves_consumed_window_with_stale_source_start() {
             reversed: Some(false),
             ..Default::default()
         },
+        Default::default(),
     );
     let clip = tl.clips.iter().find(|c| c.id == clip_id).unwrap();
     assert!(!clip.reversed);
@@ -375,8 +387,6 @@ fn unreverse_flip_preserves_consumed_window_with_stale_source_start() {
 /// rate (clip multiplier x take rate); the flat window must not be shared.
 #[test]
 fn reverse_flip_sync_converts_every_take_with_own_rate() {
-    let _sync_guard = SYNC_EDITS_TEST_LOCK.lock_or_recover();
-    crate::config::set_sync_edits_across_takes(true);
     let mut tl = TimelineState::default();
     let track_id = tl.tracks[0].id.clone();
     let clip_id = tl
@@ -386,6 +396,7 @@ fn reverse_flip_sync_converts_every_take_with_own_rate() {
             Some(0.0),
             Some(4.0),
             Some("C:/a.wav".into()),
+            Default::default(),
         )
         .clone();
     {
@@ -407,6 +418,7 @@ fn reverse_flip_sync_converts_every_take_with_own_rate() {
             reversed: Some(true),
             ..Default::default()
         },
+        Default::default(),
     );
     let clip = tl.clips.iter().find(|c| c.id == clip_id).unwrap();
     assert!(clip.reversed);
@@ -424,15 +436,12 @@ fn reverse_flip_sync_converts_every_take_with_own_rate() {
         "take2（rate 2）se 应为 5 + 4×2 = 13，实际 {}",
         take2.source_end_sec
     );
-    crate::config::set_sync_edits_across_takes(true);
 }
 
 /// With the sync setting off, a clip-level reverse flips only the active take; inactive takes
 /// keep direction and window.
 #[test]
 fn reverse_flip_without_sync_touches_active_take_only() {
-    let _sync_guard = SYNC_EDITS_TEST_LOCK.lock_or_recover();
-    crate::config::set_sync_edits_across_takes(false);
     let mut tl = TimelineState::default();
     let track_id = tl.tracks[0].id.clone();
     let clip_id = tl
@@ -442,6 +451,7 @@ fn reverse_flip_without_sync_touches_active_take_only() {
             Some(0.0),
             Some(4.0),
             Some("C:/a.wav".into()),
+            Default::default(),
         )
         .clone();
     {
@@ -462,6 +472,10 @@ fn reverse_flip_without_sync_touches_active_take_only() {
             reversed: Some(true),
             ..Default::default()
         },
+        ClipPolicy {
+            sync_edits_across_takes: false,
+            ..Default::default()
+        },
     );
     let clip = tl.clips.iter().find(|c| c.id == clip_id).unwrap();
     assert!(clip.reversed);
@@ -470,15 +484,12 @@ fn reverse_flip_without_sync_touches_active_take_only() {
     assert!(!clip.takes[1].reversed, "inactive take 不被翻转");
     assert!((clip.takes[1].source_start_sec - 20.0).abs() < 1e-9);
     assert!((clip.takes[1].source_end_sec - 24.0).abs() < 1e-9);
-    crate::config::set_sync_edits_across_takes(true);
 }
 
 /// Single-take reverse command: the target take's window converts by its own rate; an inactive
 /// take leaves the flat projection alone, an active take is materialized into it.
 #[test]
 fn set_clip_take_reversed_flips_only_target_take() {
-    let _sync_guard = SYNC_EDITS_TEST_LOCK.lock_or_recover();
-    crate::config::set_sync_edits_across_takes(false);
     let mut tl = TimelineState::default();
     let track_id = tl.tracks[0].id.clone();
     let clip_id = tl
@@ -488,6 +499,7 @@ fn set_clip_take_reversed_flips_only_target_take() {
             Some(0.0),
             Some(4.0),
             Some("C:/a.wav".into()),
+            Default::default(),
         )
         .clone();
     let take2_id = {
@@ -545,7 +557,6 @@ fn set_clip_take_reversed_flips_only_target_take() {
         let clip = tl.clips.iter().find(|c| c.id == clip_id).unwrap();
         assert!((clip.source_end_sec - 14.0).abs() < 1e-9);
     }
-    crate::config::set_sync_edits_across_takes(true);
 }
 
 /// A loop take's direction flip converts the anchor by the **old direction's consumption
@@ -563,6 +574,7 @@ fn reverse_flip_loop_anchors_at_consumption_end() {
             Some(0.0),
             Some(4.0),
             Some("C:/a.wav".into()),
+            Default::default(),
         )
         .clone();
     {
@@ -579,6 +591,7 @@ fn reverse_flip_loop_anchors_at_consumption_end() {
             reversed: Some(true),
             ..Default::default()
         },
+        Default::default(),
     );
     {
         let clip = tl.clips.iter().find(|c| c.id == clip_id).unwrap();
@@ -596,6 +609,7 @@ fn reverse_flip_loop_anchors_at_consumption_end() {
             reversed: Some(false),
             ..Default::default()
         },
+        Default::default(),
     );
     {
         let clip = tl.clips.iter().find(|c| c.id == clip_id).unwrap();
@@ -622,6 +636,7 @@ fn reverse_flip_loop_trimmed_region_plays_backwards_in_place() {
             Some(0.0),
             Some(2.0),
             Some("C:/a.wav".into()),
+            Default::default(),
         )
         .clone();
     {
@@ -640,6 +655,7 @@ fn reverse_flip_loop_trimmed_region_plays_backwards_in_place() {
             reversed: Some(true),
             ..Default::default()
         },
+        Default::default(),
     );
     let clip = tl.clips.iter().find(|c| c.id == clip_id).unwrap();
     assert!(clip.reversed);
@@ -664,6 +680,7 @@ fn reverse_flip_loop_with_rate_uses_combined_span() {
             Some(0.0),
             Some(2.0),
             Some("C:/a.wav".into()),
+            Default::default(),
         )
         .clone();
     {
@@ -681,6 +698,7 @@ fn reverse_flip_loop_with_rate_uses_combined_span() {
             reversed: Some(true),
             ..Default::default()
         },
+        Default::default(),
     );
     let clip = tl.clips.iter().find(|c| c.id == clip_id).unwrap();
     assert!(clip.reversed);
@@ -704,6 +722,7 @@ fn reverse_patch_with_explicit_window_skips_conversion() {
             Some(0.0),
             Some(8.0),
             Some("C:/a.wav".into()),
+            Default::default(),
         )
         .clone();
     {
@@ -722,6 +741,7 @@ fn reverse_patch_with_explicit_window_skips_conversion() {
             source_end_sec: Some(6.0),
             ..Default::default()
         },
+        Default::default(),
     );
     let clip = tl.clips.iter().find(|c| c.id == clip_id).unwrap();
     assert!(clip.reversed);

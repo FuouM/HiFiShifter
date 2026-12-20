@@ -11,6 +11,7 @@ fn legacy_timeline() -> TimelineState {
         Some(0.0),
         Some(1.0),
         None,
+        Default::default(),
     );
     let clip = tl.clips.iter_mut().find(|clip| clip.id == clip_id).unwrap();
     clip.gain = 0.5;

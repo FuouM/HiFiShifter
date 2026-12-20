@@ -183,7 +183,7 @@ fn set_param_frames_legacy_body(
             // baseline.
             if is_extra_curve {
                 if param == "dyn" {
-                    crate::renderer::common_params::DYN_FOLLOW_ORIG
+                    crate::param_defaults::DYN_FOLLOW_ORIG
                 } else {
                     extra_curve_default
                 }
@@ -251,7 +251,7 @@ fn set_param_frames_legacy_body(
                 // while descriptor, conversion and axis all use 0..1. The descriptor is the only
                 // source of the bound; read it from there.
                 let vv = if v < 0.0 {
-                    crate::renderer::common_params::DYN_FOLLOW_ORIG
+                    crate::param_defaults::DYN_FOLLOW_ORIG
                 } else {
                     v.clamp(0.0, crate::renderer::common_params::DYN_VALUE_MAX)
                 };

@@ -154,6 +154,7 @@ fn internal_copy_paste_shifts_wholesale_params_with_anchor() {
         Some(45.0),
         Some(2.0),
         Some("C:/audio/a.wav".to_string()),
+        Default::default(),
     );
     tl.params_by_root_track.insert(
         track_id.clone(),

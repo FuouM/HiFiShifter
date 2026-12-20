@@ -629,10 +629,10 @@ impl TimelineState {
             // `dyn`'s `-1` is a "keep original voice" sentinel, not a value: generic linear
             // resampling would interpolate negative / near-0 values read as "flatten to
             // silence" (see `resample_dyn_curve`). Both paths agree when both ends are explicit.
-            let is_dyn = key == crate::renderer::common_params::DYN_PARAM_ID;
+            let is_dyn = key == crate::param_defaults::DYN_PARAM_ID;
             for (slice, &(.., new_start, new_count)) in slices.iter().zip(frame_mappings.iter()) {
                 let values = if is_dyn {
-                    crate::renderer::common_params::resample_dyn_curve(slice, new_count)
+                    crate::param_defaults::resample_dyn_curve(slice, new_count)
                 } else {
                     Self::resample_curve(slice, new_count, false)
                 };
@@ -877,7 +877,7 @@ impl TimelineState {
     /// (`hifigan_tension` 0.0, `hifigan_growl` 0.0, `breath_gain` 1.0); an already-enabled
     /// switch is left alone; non-finite values never count. Rationale in docs.
     pub fn migrate_legacy_breath_separation(&mut self, project_file_version: u32) {
-        use crate::pitch_editing::extra_param_enabled;
+        use crate::param_defaults::extra_param_enabled;
 
         // From v6 on the user owns the switch; no migration (see the one-shot note above).
         if project_file_version >= 6 {
@@ -891,8 +891,7 @@ impl TimelineState {
             curve.is_some_and(|c| {
                 c.iter().any(|v| {
                     v.is_finite()
-                        && (v - default_value).abs()
-                            > crate::renderer::chain::TENSION_ACTIVE_EPSILON
+                        && (v - default_value).abs() > crate::param_defaults::TENSION_ACTIVE_EPSILON
                 })
             })
         }

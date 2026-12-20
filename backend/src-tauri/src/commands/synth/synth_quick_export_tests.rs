@@ -13,9 +13,24 @@ fn quick_export_filters_to_selected_clips_and_preserves_range() {
         Some(1.0),
         Some(2.0),
         None,
+        Default::default(),
     );
-    let _clip_b = timeline.add_clip(Some(track_a), Some("B".into()), Some(5.0), Some(1.0), None);
-    let clip_c = timeline.add_clip(Some(track_b), Some("C".into()), Some(9.0), Some(0.5), None);
+    let _clip_b = timeline.add_clip(
+        Some(track_a),
+        Some("B".into()),
+        Some(5.0),
+        Some(1.0),
+        None,
+        Default::default(),
+    );
+    let clip_c = timeline.add_clip(
+        Some(track_b),
+        Some("C".into()),
+        Some(9.0),
+        Some(0.5),
+        None,
+        Default::default(),
+    );
 
     let (export_timeline, start_sec, end_sec) =
         build_quick_export_timeline_and_range(&timeline, &[clip_a.clone(), clip_c.clone()])

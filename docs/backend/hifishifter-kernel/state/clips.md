@@ -14,6 +14,25 @@ only moves the clip-domain methods into their own `impl` block (Rust allows one 
 implemented across files). It is a purely mechanical move with zero behavior change; the types
 still live in `super::model`.
 
+## Layering: no upward calls
+
+The commands here are pure data mutation; render, analysis and process config stay with the
+caller:
+
+- **Settings** reach the commands as a [`ClipPolicy`] argument (`add_clip`, `create_clips_bulk`,
+  `import_audio_item`, `create_midi_clip`, `bake_midi_pitch_source` read `loop_new_clips`;
+  `patch_clip_state`, `patch_clips_state`, `set_clip_state` read `sync_edits_across_takes`).
+  Production callers pass `config::clip_policy()`; `ClipPolicy::default()` (both on) is the
+  process default and is what tests use.
+- **Glue**: `glue_bake_plan` says what to render; `editor::glue::bake_glue` renders the temp WAV
+  and reads its info; `glue_clips(ids, baked)` applies the descriptor (`None` = no bake or a
+  failed bake, the glued clip then keeps the first clip's source). `editor::glue::glue_clips`
+  chains the three.
+- **Pitch reference**: `convert_clips_to_pitch_reference(ids, curves)` receives the analysed
+  curve per clip; `editor::pitch_reference::convert_clips_to_pitch_reference` computes them for
+  `pitch_reference_conversion_candidates`. `update_pitch_reference_from_track_params` never
+  analysed audio and is unchanged.
+
 ## `TimelineState::clear_untrusted_channel_seals`
 
 This used to do the opposite: when `project_file_version >= 5` it stamped **every** take without a

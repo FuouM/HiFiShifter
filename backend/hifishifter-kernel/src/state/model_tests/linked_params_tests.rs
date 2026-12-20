@@ -12,6 +12,7 @@ fn move_clips_linked_params_carry_all_curves() {
         Some(0.0),
         Some(2.0),
         Some("C:/audio/a.wav".into()),
+        Default::default(),
     );
     let root_track_id = tl.resolve_root_track_id(&track_id).unwrap();
     tl.ensure_params_for_root(&root_track_id);
@@ -107,6 +108,7 @@ fn move_clips_linked_params_land_on_the_fractional_clip_window() {
         Some(0.0026),
         Some(1.0),
         Some("C:/audio/a.wav".into()),
+        Default::default(),
     );
     let root_track_id = tl.resolve_root_track_id(&track_id).unwrap();
     tl.ensure_params_for_root(&root_track_id);
@@ -174,6 +176,7 @@ fn stretch_linked_params_maps_all_curves() {
         Some(1.0),
         Some(2.0),
         Some("C:/audio/a.wav".into()),
+        Default::default(),
     );
     let root_track_id = tl.resolve_root_track_id(&track_id).unwrap();
     tl.ensure_params_for_root(&root_track_id);
@@ -269,6 +272,7 @@ fn stretch_linked_params_keeps_dyn_sentinels_unset() {
         Some(1.0),
         Some(2.0),
         Some("C:/audio/a.wav".into()),
+        Default::default(),
     );
     let root_track_id = tl.resolve_root_track_id(&track_id).unwrap();
     tl.ensure_params_for_root(&root_track_id);
@@ -278,7 +282,7 @@ fn stretch_linked_params_keeps_dyn_sentinels_unset() {
     {
         let entry = tl.params_by_root_track.get_mut(&root_track_id).unwrap();
         let len = entry.pitch_edit.len();
-        let mut dyn_curve = vec![crate::renderer::common_params::DYN_FOLLOW_ORIG; len];
+        let mut dyn_curve = vec![crate::param_defaults::DYN_FOLLOW_ORIG; len];
         for value in &mut dyn_curve[300..500] {
             *value = DRAWN;
         }
@@ -305,8 +309,7 @@ fn stretch_linked_params_keeps_dyn_sentinels_unset() {
         .expect("dyn curve must exist");
     for (idx, &value) in curve.iter().enumerate() {
         assert!(
-            value == crate::renderer::common_params::DYN_FOLLOW_ORIG
-                || (value - DRAWN).abs() < 1e-4,
+            value == crate::param_defaults::DYN_FOLLOW_ORIG || (value - DRAWN).abs() < 1e-4,
             "frame {idx}: 拉伸把未画帧物化成了显式目标电平 {value} \
              （跨哨兵插值的中间值）—— 这正是「松手后响度崩溃」的根因"
         );
@@ -331,6 +334,7 @@ fn stretch_linked_params_interpolates_drawn_dyn_curve() {
         Some(1.0),
         Some(2.0),
         Some("C:/audio/a.wav".into()),
+        Default::default(),
     );
     let root_track_id = tl.resolve_root_track_id(&track_id).unwrap();
     tl.ensure_params_for_root(&root_track_id);
@@ -385,6 +389,7 @@ fn move_clips_linked_params_cross_root_track() {
         Some(0.0),
         Some(2.0),
         Some("C:/audio/a.wav".into()),
+        Default::default(),
     );
 
     let root_a = tl.resolve_root_track_id(&track_a).unwrap();
@@ -443,6 +448,7 @@ fn duplicate_clips_bulk_copies_all_linked_curves() {
         Some(0.0),
         Some(2.0),
         Some("C:/audio/a.wav".into()),
+        Default::default(),
     );
     let root = tl.resolve_root_track_id(&track_id).unwrap();
     tl.ensure_params_for_root(&root);
@@ -499,6 +505,7 @@ fn move_clips_survives_extra_curve_shorter_than_clip_range() {
         Some(0.0),
         Some(2.0), // clip [0 s, 2 s) = frames 0..400
         Some("C:/audio/a.wav".into()),
+        Default::default(),
     );
     let root_track_id = tl.resolve_root_track_id(&track_id).unwrap();
     tl.ensure_params_for_root(&root_track_id);

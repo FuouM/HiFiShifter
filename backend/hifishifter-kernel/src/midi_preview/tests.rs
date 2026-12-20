@@ -290,6 +290,7 @@ fn midi_only_preview_is_audible() {
         Some(0.0),
         Some(0.5),
         None,
+        Default::default(),
     );
     let clip = timeline
         .clips
@@ -335,6 +336,7 @@ fn timeline_schedule_uses_clip_and_track_parameters() {
         Some(0.0),
         Some(0.6),
         None,
+        Default::default(),
     );
     let clip = timeline
         .clips

@@ -159,6 +159,7 @@ fn relative_path_is_written_for_project_media() {
         Some(0.0),
         Some(1.0),
         Some(media.display().to_string()),
+        Default::default(),
     );
 
     let prepared = prepare_source_paths_for_save(tl, &root.join("song.hshp"));
@@ -184,6 +185,7 @@ fn resolve_source_paths_matches_nfc_and_nfd_variants_without_directory_scan() {
         Some(0.0),
         Some(1.0),
         None,
+        Default::default(),
     );
     let clip = tl.clips.iter_mut().find(|clip| clip.id == clip_id).unwrap();
     let take = clip.takes.first_mut().unwrap();
@@ -212,6 +214,7 @@ fn resolve_source_paths_matches_nfc_and_nfd_variants_without_directory_scan() {
         Some(0.0),
         Some(1.0),
         None,
+        Default::default(),
     );
     let take2 = tl2
         .clips
@@ -238,7 +241,14 @@ fn collected_copy_prefers_local_media_over_existing_original() {
     std::fs::write(&local, b"copy").unwrap();
     let mut tl = timeline();
     let track = tl.add_track(None, None, None);
-    let id = tl.add_clip(Some(track), None, Some(0.), Some(1.), None);
+    let id = tl.add_clip(
+        Some(track),
+        None,
+        Some(0.),
+        Some(1.),
+        None,
+        Default::default(),
+    );
     let clip = tl.clips.iter_mut().find(|c| c.id == id).unwrap();
     clip.takes[0].source_path = Some(old.to_string_lossy().to_string());
     clip.takes[0].source_path_relative = Some("Media/a.wav".into());
@@ -271,6 +281,7 @@ fn save_prepares_nfc_relative_paths() {
         Some(0.0),
         Some(1.0),
         Some(media.display().to_string()),
+        Default::default(),
     );
     let prepared = prepare_source_paths_for_save(tl, &root.join("song.hshp"));
     assert_eq!(
@@ -306,6 +317,7 @@ fn a_legacy_app_path_is_remapped_when_the_project_opens() {
         Some(0.0),
         Some(1.0),
         Some(legacy_path.display().to_string()),
+        Default::default(),
     );
 
     let (resolved, missing) = resolve_source_paths_on_open(tl, &root.join("song.hshp"));
@@ -343,6 +355,7 @@ fn a_legacy_path_without_a_new_file_is_left_alone() {
         Some(0.0),
         Some(1.0),
         Some(legacy_path.display().to_string()),
+        Default::default(),
     );
 
     let (resolved, missing) = resolve_source_paths_on_open(tl, &root.join("song.hshp"));

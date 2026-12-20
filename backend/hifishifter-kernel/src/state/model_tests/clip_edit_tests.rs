@@ -1,5 +1,4 @@
 use super::*;
-use crate::sync::MutexExt;
 use std::collections::HashSet;
 
 fn find_clip_start(timeline: &TimelineState, clip_id: &str) -> f64 {
@@ -21,27 +20,38 @@ fn patch_clips_state_updates_multiple_clips_in_one_pass() {
         Some(0.0),
         Some(1.0),
         None,
+        Default::default(),
     );
-    timeline.add_clip(Some(track_id), Some("B".into()), Some(1.0), Some(1.0), None);
+    timeline.add_clip(
+        Some(track_id),
+        Some("B".into()),
+        Some(1.0),
+        Some(1.0),
+        None,
+        Default::default(),
+    );
 
     let ids: Vec<String> = timeline.clips.iter().map(|clip| clip.id.clone()).collect();
-    timeline.patch_clips_state(&[
-        BulkClipStatePatch {
-            clip_id: ids[0].clone(),
-            patch: ClipStatePatch {
-                take_gain: Some(1.5),
-                ..Default::default()
+    timeline.patch_clips_state(
+        &[
+            BulkClipStatePatch {
+                clip_id: ids[0].clone(),
+                patch: ClipStatePatch {
+                    take_gain: Some(1.5),
+                    ..Default::default()
+                },
             },
-        },
-        BulkClipStatePatch {
-            clip_id: ids[1].clone(),
-            patch: ClipStatePatch {
-                muted: Some(true),
-                fade_in_sec: Some(0.25),
-                ..Default::default()
+            BulkClipStatePatch {
+                clip_id: ids[1].clone(),
+                patch: ClipStatePatch {
+                    muted: Some(true),
+                    fade_in_sec: Some(0.25),
+                    ..Default::default()
+                },
             },
-        },
-    ]);
+        ],
+        Default::default(),
+    );
 
     assert_eq!(timeline.clips[0].gain, 1.5);
     assert!(timeline.clips[1].muted);
@@ -58,6 +68,7 @@ fn timeline_with_two_takes() -> (TimelineState, String) {
         Some(0.0),
         Some(2.0),
         Some("C:/audio/a.wav".into()),
+        Default::default(),
     );
     {
         let clip = tl.clips.iter_mut().find(|c| c.id == clip_id).unwrap();
@@ -76,10 +87,6 @@ fn timeline_with_two_takes() -> (TimelineState, String) {
 /// that take's own direction (no absolute window written).
 #[test]
 fn sync_edits_apply_source_edits_as_relative_deltas() {
-    let _sync_guard = SYNC_EDITS_TEST_LOCK.lock_or_recover();
-    let original = crate::config::sync_edits_across_takes();
-    crate::config::set_sync_edits_across_takes(true);
-
     let (mut tl, clip_id) = timeline_with_two_takes();
     {
         let clip = tl.clips.iter_mut().find(|c| c.id == clip_id).unwrap();
@@ -104,6 +111,7 @@ fn sync_edits_apply_source_edits_as_relative_deltas() {
             start_sec: Some(5.0),
             ..Default::default()
         },
+        Default::default(),
     );
     {
         let clip = tl.clips.iter().find(|c| c.id == clip_id).unwrap();
@@ -119,6 +127,7 @@ fn sync_edits_apply_source_edits_as_relative_deltas() {
             source_end_sec: Some(12.5),
             ..Default::default()
         },
+        Default::default(),
     );
     {
         let clip = tl.clips.iter().find(|c| c.id == clip_id).unwrap();
@@ -139,6 +148,7 @@ fn sync_edits_apply_source_edits_as_relative_deltas() {
             source_end_sec: Some(12.5),
             ..Default::default()
         },
+        Default::default(),
     );
     {
         let clip = tl.clips.iter().find(|c| c.id == clip_id).unwrap();
@@ -154,30 +164,25 @@ fn sync_edits_apply_source_edits_as_relative_deltas() {
             clip_playback_rate: Some(2.0),
             ..Default::default()
         },
+        Default::default(),
     );
     {
         let clip = tl.clips.iter().find(|c| c.id == clip_id).unwrap();
         assert!((clip.takes[1].source_start_sec - 102.0).abs() < 1e-9);
         assert!((clip.takes[1].source_end_sec - 105.0).abs() < 1e-9);
     }
-
-    crate::config::set_sync_edits_across_takes(original);
 }
 
 #[test]
-fn bulk_patch_channel_mode_follows_the_global_sync_setting() {
-    // Reuse the module's sync-setting guard: other cases of that global hold the same lock.
-    let _sync_guard = SYNC_EDITS_TEST_LOCK.lock_or_recover();
-    let original = crate::config::sync_edits_across_takes();
-
+fn bulk_patch_channel_mode_follows_the_sync_policy() {
     let (mut tl, clip_id) = timeline_with_two_takes();
-    crate::config::set_sync_edits_across_takes(true);
     tl.patch_clip_state(
         &clip_id,
         ClipStatePatch {
             channel_mode: Some(2),
             ..Default::default()
         },
+        Default::default(),
     );
     {
         let clip = tl.clips.iter().find(|c| c.id == clip_id).unwrap();
@@ -185,11 +190,14 @@ fn bulk_patch_channel_mode_follows_the_global_sync_setting() {
     }
 
     let (mut tl2, clip_id2) = timeline_with_two_takes();
-    crate::config::set_sync_edits_across_takes(false);
     tl2.patch_clip_state(
         &clip_id2,
         ClipStatePatch {
             channel_mode: Some(2),
+            ..Default::default()
+        },
+        ClipPolicy {
+            sync_edits_across_takes: false,
             ..Default::default()
         },
     );
@@ -199,8 +207,6 @@ fn bulk_patch_channel_mode_follows_the_global_sync_setting() {
         assert_eq!(clip.takes[0].channel_mode, 2);
         assert_eq!(clip.takes[1].channel_mode, 0, "全局关闭时只改 active take");
     }
-
-    crate::config::set_sync_edits_across_takes(original);
 }
 
 #[test]
@@ -212,6 +218,7 @@ fn bulk_patch_normalizes_out_of_range_channel_mode() {
             channel_mode: Some(42),
             ..Default::default()
         },
+        Default::default(),
     );
     let clip = tl.clips.iter().find(|c| c.id == clip_id).unwrap();
     assert_eq!(clip.channel_mode, 0, "越界模式回落 Normal");
@@ -229,24 +236,35 @@ fn bulk_patch_channel_mode_applies_to_every_selected_clip() {
         Some(0.0),
         Some(1.0),
         None,
+        Default::default(),
     );
-    let b = tl.add_clip(Some(track_id), Some("B".into()), Some(2.0), Some(1.0), None);
-    tl.patch_clips_state(&[
-        BulkClipStatePatch {
-            clip_id: a.clone(),
-            patch: ClipStatePatch {
-                channel_mode: Some(2),
-                ..Default::default()
+    let b = tl.add_clip(
+        Some(track_id),
+        Some("B".into()),
+        Some(2.0),
+        Some(1.0),
+        None,
+        Default::default(),
+    );
+    tl.patch_clips_state(
+        &[
+            BulkClipStatePatch {
+                clip_id: a.clone(),
+                patch: ClipStatePatch {
+                    channel_mode: Some(2),
+                    ..Default::default()
+                },
             },
-        },
-        BulkClipStatePatch {
-            clip_id: b.clone(),
-            patch: ClipStatePatch {
-                channel_mode: Some(4),
-                ..Default::default()
+            BulkClipStatePatch {
+                clip_id: b.clone(),
+                patch: ClipStatePatch {
+                    channel_mode: Some(4),
+                    ..Default::default()
+                },
             },
-        },
-    ]);
+        ],
+        Default::default(),
+    );
     let find = |id: &str| tl.clips.iter().find(|c| c.id == id).unwrap();
     assert_eq!(find(&a).channel_mode, 2);
     assert_eq!(find(&b).channel_mode, 4);
@@ -264,6 +282,7 @@ fn ripple_track_mode_moves_following_clips_on_same_track_only() {
         Some(0.0),
         Some(2.0),
         None,
+        Default::default(),
     );
     let a1 = timeline.add_clip(
         Some(track_a.clone()),
@@ -271,6 +290,7 @@ fn ripple_track_mode_moves_following_clips_on_same_track_only() {
         Some(2.0),
         Some(2.0),
         None,
+        Default::default(),
     );
     let a2 = timeline.add_clip(
         Some(track_a.clone()),
@@ -278,6 +298,7 @@ fn ripple_track_mode_moves_following_clips_on_same_track_only() {
         Some(4.0),
         Some(2.0),
         None,
+        Default::default(),
     );
     let b0 = timeline.add_clip(
         Some(track_b.clone()),
@@ -285,6 +306,7 @@ fn ripple_track_mode_moves_following_clips_on_same_track_only() {
         Some(2.0),
         Some(2.0),
         None,
+        Default::default(),
     );
 
     let edited: Vec<&str> = vec![a1.as_str()];
@@ -315,6 +337,7 @@ fn ripple_all_mode_moves_following_clips_on_every_track() {
         Some(2.0),
         Some(2.0),
         None,
+        Default::default(),
     );
     let a2 = timeline.add_clip(
         Some(track_a.clone()),
@@ -322,6 +345,7 @@ fn ripple_all_mode_moves_following_clips_on_every_track() {
         Some(4.0),
         Some(2.0),
         None,
+        Default::default(),
     );
     let b0 = timeline.add_clip(
         Some(track_b.clone()),
@@ -329,6 +353,7 @@ fn ripple_all_mode_moves_following_clips_on_every_track() {
         Some(2.0),
         Some(4.0),
         None,
+        Default::default(),
     );
 
     // Delete a1 (2~4 s): in All mode later clips with start >= 2 on all tracks shift left by 2 s.
@@ -353,6 +378,7 @@ fn ripple_off_and_zero_delta_are_noops() {
         Some(0.0),
         Some(2.0),
         None,
+        Default::default(),
     );
     let a1 = timeline.add_clip(
         Some(track.clone()),
@@ -360,6 +386,7 @@ fn ripple_off_and_zero_delta_are_noops() {
         Some(2.0),
         Some(2.0),
         None,
+        Default::default(),
     );
     let a2 = timeline.add_clip(
         Some(track.clone()),
@@ -367,6 +394,7 @@ fn ripple_off_and_zero_delta_are_noops() {
         Some(4.0),
         Some(2.0),
         None,
+        Default::default(),
     );
 
     // delta = 0 (e.g. a purely vertical edit with locked curves off) produces no shift.
@@ -386,6 +414,7 @@ fn close_gaps_anchors_on_previous_clip_tail() {
         Some(1.0),
         Some(2.0),
         None,
+        Default::default(),
     );
     let _a1 = timeline.add_clip(
         Some(track.clone()),
@@ -393,6 +422,7 @@ fn close_gaps_anchors_on_previous_clip_tail() {
         Some(8.0),
         Some(1.0),
         None,
+        Default::default(),
     );
     let _a2 = timeline.add_clip(
         Some(track.clone()),
@@ -400,6 +430,7 @@ fn close_gaps_anchors_on_previous_clip_tail() {
         Some(12.0),
         Some(2.0),
         None,
+        Default::default(),
     );
     let _a3 = timeline.add_clip(
         Some(track.clone()),
@@ -407,6 +438,7 @@ fn close_gaps_anchors_on_previous_clip_tail() {
         Some(14.5),
         Some(0.5),
         None,
+        Default::default(),
     );
     let _b0 = timeline.add_clip(
         Some(other.clone()),
@@ -414,6 +446,7 @@ fn close_gaps_anchors_on_previous_clip_tail() {
         Some(8.0),
         Some(1.0),
         None,
+        Default::default(),
     );
 
     let start_of = |tl: &TimelineState, name: &str| {
@@ -451,6 +484,7 @@ fn close_gaps_without_previous_clip_anchors_at_project_start() {
         Some(10.0),
         Some(2.0),
         None,
+        Default::default(),
     );
     let a1 = timeline.add_clip(
         Some(track.clone()),
@@ -458,6 +492,7 @@ fn close_gaps_without_previous_clip_anchors_at_project_start() {
         Some(15.0),
         Some(1.0),
         None,
+        Default::default(),
     );
 
     // No clip before: the first affected clip aligns to the project start (0).
@@ -479,6 +514,7 @@ fn close_gaps_treats_clip_containing_click_as_anchor_and_keeps_overlaps() {
         Some(1.0),
         Some(3.0),
         None,
+        Default::default(),
     );
     let a1 = timeline.add_clip(
         Some(track.clone()),
@@ -486,6 +522,7 @@ fn close_gaps_treats_clip_containing_click_as_anchor_and_keeps_overlaps() {
         Some(3.5),
         Some(1.0),
         None,
+        Default::default(),
     );
     let a2 = timeline.add_clip(
         Some(track.clone()),
@@ -493,6 +530,7 @@ fn close_gaps_treats_clip_containing_click_as_anchor_and_keeps_overlaps() {
         Some(6.0),
         Some(2.0),
         None,
+        Default::default(),
     );
     let a3 = timeline.add_clip(
         Some(track.clone()),
@@ -500,6 +538,7 @@ fn close_gaps_treats_clip_containing_click_as_anchor_and_keeps_overlaps() {
         Some(7.0),
         Some(1.0),
         None,
+        Default::default(),
     );
     let a4 = timeline.add_clip(
         Some(track.clone()),
@@ -507,6 +546,7 @@ fn close_gaps_treats_clip_containing_click_as_anchor_and_keeps_overlaps() {
         Some(20.0),
         Some(1.0),
         None,
+        Default::default(),
     );
 
     // T0=2.0 lies inside a0: a0/a1 stay; a2 closes the gap after a1 (-> 4.5); a3 overlapped a2
@@ -530,6 +570,7 @@ fn silence_removal_close_splits_removes_and_compacts() {
         Some(0.0),
         Some(10.0),
         None,
+        Default::default(),
     );
 
     let outcome = timeline.apply_silence_removal(
@@ -569,6 +610,7 @@ fn silence_removal_keep_preserves_gaps() {
         Some(0.0),
         Some(10.0),
         None,
+        Default::default(),
     );
 
     let outcome = timeline.apply_silence_removal(
@@ -594,6 +636,7 @@ fn silence_removal_split_keeps_silent_pieces() {
         Some(0.0),
         Some(10.0),
         None,
+        Default::default(),
     );
 
     let outcome = timeline.apply_silence_removal(
@@ -619,6 +662,7 @@ fn silence_removal_fully_silent_clip_is_removed_or_kept() {
         Some(1.0),
         Some(4.0),
         None,
+        Default::default(),
     );
 
     let outcome = timeline.apply_silence_removal(
@@ -637,6 +681,7 @@ fn silence_removal_fully_silent_clip_is_removed_or_kept() {
         Some(1.0),
         Some(4.0),
         None,
+        Default::default(),
     );
     let outcome = timeline.apply_silence_removal(
         &[(clip_id2.clone(), vec![(1.0, 5.0)])],
@@ -659,6 +704,7 @@ fn close_gaps_click_after_last_clip_is_noop() {
         Some(1.0),
         Some(2.0),
         None,
+        Default::default(),
     );
     assert!(timeline.close_track_gaps_moves(&track, 10.0).is_empty());
 }
@@ -668,67 +714,70 @@ fn create_clips_bulk_creates_multiple_snapshot_clips() {
     let mut timeline = TimelineState::default();
     let track_id = timeline.add_track(Some("Track".to_string()), None, None);
 
-    let created = timeline.create_clips_bulk(&CreateClipsBulkPayload {
-        templates: vec![
-            CreateClipTemplatePayload {
-                track_id: track_id.clone(),
-                name: "Snap A".into(),
-                start_sec: 1.0,
-                length_sec: 2.0,
-                source_clip_id: None,
-                source_path: Some("a.wav".into()),
-                gain: Some(1.25),
-                clip_gain: None,
-                muted: Some(true),
-                source_start_sec: Some(0.3),
-                source_end_sec: Some(1.8),
-                playback_rate: Some(0.8),
-                reversed: Some(true),
-                loop_enabled: None,
-                snap_offset_sec: None,
-                fade_in_sec: Some(0.15),
-                fade_out_sec: Some(0.25),
-                fade_in_shape: Some(5.0),
-                fade_out_shape: Some(1.0),
-                fade_in_dir: Some(-0.25),
-                fade_out_dir: None,
-                auto_fade_in_sec: None,
-                auto_fade_out_sec: None,
-                linked_params: None,
-                midi_fill_gaps: Some(false),
-                midi_note_data: None,
-            },
-            CreateClipTemplatePayload {
-                track_id,
-                name: "Snap B".into(),
-                start_sec: 4.0,
-                length_sec: 1.5,
-                source_clip_id: None,
-                source_path: None,
-                gain: Some(0.9),
-                clip_gain: None,
-                muted: Some(false),
-                source_start_sec: Some(0.0),
-                source_end_sec: Some(1.5),
-                playback_rate: Some(1.0),
-                reversed: Some(false),
-                loop_enabled: None,
-                snap_offset_sec: None,
-                fade_in_sec: Some(0.05),
-                fade_out_sec: Some(0.1),
-                fade_in_shape: Some(0.0),
-                fade_out_shape: Some(5.0),
-                fade_in_dir: None,
-                fade_out_dir: None,
-                auto_fade_in_sec: None,
-                auto_fade_out_sec: None,
-                linked_params: None,
-                midi_fill_gaps: Some(false),
-                midi_note_data: None,
-            },
-        ],
-        select_created_clips: true,
-    });
+    let created = timeline.create_clips_bulk(
+        &CreateClipsBulkPayload {
+            templates: vec![
+                CreateClipTemplatePayload {
+                    track_id: track_id.clone(),
+                    name: "Snap A".into(),
+                    start_sec: 1.0,
+                    length_sec: 2.0,
+                    source_clip_id: None,
+                    source_path: Some("a.wav".into()),
+                    gain: Some(1.25),
+                    clip_gain: None,
+                    muted: Some(true),
+                    source_start_sec: Some(0.3),
+                    source_end_sec: Some(1.8),
+                    playback_rate: Some(0.8),
+                    reversed: Some(true),
+                    loop_enabled: None,
+                    snap_offset_sec: None,
+                    fade_in_sec: Some(0.15),
+                    fade_out_sec: Some(0.25),
+                    fade_in_shape: Some(5.0),
+                    fade_out_shape: Some(1.0),
+                    fade_in_dir: Some(-0.25),
+                    fade_out_dir: None,
+                    auto_fade_in_sec: None,
+                    auto_fade_out_sec: None,
+                    linked_params: None,
+                    midi_fill_gaps: Some(false),
+                    midi_note_data: None,
+                },
+                CreateClipTemplatePayload {
+                    track_id,
+                    name: "Snap B".into(),
+                    start_sec: 4.0,
+                    length_sec: 1.5,
+                    source_clip_id: None,
+                    source_path: None,
+                    gain: Some(0.9),
+                    clip_gain: None,
+                    muted: Some(false),
+                    source_start_sec: Some(0.0),
+                    source_end_sec: Some(1.5),
+                    playback_rate: Some(1.0),
+                    reversed: Some(false),
+                    loop_enabled: None,
+                    snap_offset_sec: None,
+                    fade_in_sec: Some(0.05),
+                    fade_out_sec: Some(0.1),
+                    fade_in_shape: Some(0.0),
+                    fade_out_shape: Some(5.0),
+                    fade_in_dir: None,
+                    fade_out_dir: None,
+                    auto_fade_in_sec: None,
+                    auto_fade_out_sec: None,
+                    linked_params: None,
+                    midi_fill_gaps: Some(false),
+                    midi_note_data: None,
+                },
+            ],
+            select_created_clips: true,
+        },
+        Default::default(),
+    );
 
     assert_eq!(created.len(), 2);
     let first = timeline
@@ -760,6 +809,7 @@ fn create_clips_bulk_uses_source_clip_id_when_available() {
         Some(0.5),
         Some(1.0),
         Some("source.wav".into()),
+        Default::default(),
     );
 
     timeline.patch_clip_state(
@@ -777,6 +827,7 @@ fn create_clips_bulk_uses_source_clip_id_when_available() {
             fade_out_dir: Some(0.75),
             ..Default::default()
         },
+        Default::default(),
     );
     if let Some(source_clip) = timeline
         .clips
@@ -786,37 +837,40 @@ fn create_clips_bulk_uses_source_clip_id_when_available() {
         source_clip.color = "amber".into();
     }
 
-    let created = timeline.create_clips_bulk(&CreateClipsBulkPayload {
-        templates: vec![CreateClipTemplatePayload {
-            track_id: track_id.clone(),
-            name: "Pasted".into(),
-            start_sec: 3.0,
-            length_sec: 1.0,
-            source_clip_id: Some(source_clip_id.clone()),
-            source_path: Some("source.wav".into()),
-            gain: Some(1.5),
-            clip_gain: None,
-            muted: Some(true),
-            source_start_sec: Some(0.25),
-            source_end_sec: Some(0.9),
-            playback_rate: Some(0.8),
-            reversed: Some(true),
-            loop_enabled: None,
-            snap_offset_sec: None,
-            fade_in_sec: Some(0.1),
-            fade_out_sec: Some(0.2),
-            fade_in_shape: Some(6.0),
-            fade_out_shape: Some(3.0),
-            fade_in_dir: Some(0.4),
-            fade_out_dir: None,
-            auto_fade_in_sec: None,
-            auto_fade_out_sec: None,
-            linked_params: None,
-            midi_fill_gaps: Some(false),
-            midi_note_data: None,
-        }],
-        select_created_clips: true,
-    });
+    let created = timeline.create_clips_bulk(
+        &CreateClipsBulkPayload {
+            templates: vec![CreateClipTemplatePayload {
+                track_id: track_id.clone(),
+                name: "Pasted".into(),
+                start_sec: 3.0,
+                length_sec: 1.0,
+                source_clip_id: Some(source_clip_id.clone()),
+                source_path: Some("source.wav".into()),
+                gain: Some(1.5),
+                clip_gain: None,
+                muted: Some(true),
+                source_start_sec: Some(0.25),
+                source_end_sec: Some(0.9),
+                playback_rate: Some(0.8),
+                reversed: Some(true),
+                loop_enabled: None,
+                snap_offset_sec: None,
+                fade_in_sec: Some(0.1),
+                fade_out_sec: Some(0.2),
+                fade_in_shape: Some(6.0),
+                fade_out_shape: Some(3.0),
+                fade_in_dir: Some(0.4),
+                fade_out_dir: None,
+                auto_fade_in_sec: None,
+                auto_fade_out_sec: None,
+                linked_params: None,
+                midi_fill_gaps: Some(false),
+                midi_note_data: None,
+            }],
+            select_created_clips: true,
+        },
+        Default::default(),
+    );
 
     let pasted = timeline
         .clips
@@ -847,8 +901,16 @@ fn duplicate_clips_bulk_duplicates_multiple_clips_with_delta() {
         Some(0.0),
         Some(1.0),
         None,
+        Default::default(),
     );
-    timeline.add_clip(Some(track_id), Some("B".into()), Some(2.0), Some(1.5), None);
+    timeline.add_clip(
+        Some(track_id),
+        Some("B".into()),
+        Some(2.0),
+        Some(1.5),
+        None,
+        Default::default(),
+    );
 
     let source_ids: Vec<String> = timeline.clips.iter().map(|clip| clip.id.clone()).collect();
     let created = timeline.duplicate_clips_bulk(&DuplicateClipsBulkPayload {
@@ -879,7 +941,14 @@ fn duplicate_clips_bulk_duplicates_multiple_clips_with_delta() {
 fn duplicate_clips_bulk_can_preserve_source_names() {
     let mut timeline = TimelineState::default();
     let track_id = timeline.add_track(Some("Track".to_string()), None, None);
-    timeline.add_clip(Some(track_id), Some("A".into()), Some(0.0), Some(1.0), None);
+    timeline.add_clip(
+        Some(track_id),
+        Some("A".into()),
+        Some(0.0),
+        Some(1.0),
+        None,
+        Default::default(),
+    );
 
     let source_clip_id = timeline.clips[0].id.clone();
     let created = timeline.duplicate_clips_bulk(&DuplicateClipsBulkPayload {
@@ -912,6 +981,7 @@ fn duplicate_clips_bulk_new_tracks_follow_source_track_order() {
         Some(0.0),
         Some(1.0),
         None,
+        Default::default(),
     );
     timeline.add_clip(
         Some(high_track_id.clone()),
@@ -919,6 +989,7 @@ fn duplicate_clips_bulk_new_tracks_follow_source_track_order() {
         Some(0.5),
         Some(1.0),
         None,
+        Default::default(),
     );
 
     let low_clip_id = timeline

@@ -99,6 +99,7 @@ pub mod fade_curves;
 pub mod frame_grid;
 pub mod gain;
 pub mod models;
+pub mod param_defaults;
 pub mod pitch_bridge;
 pub mod pitch_config;
 pub mod vibrato;

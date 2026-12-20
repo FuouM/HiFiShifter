@@ -167,6 +167,7 @@ fn note_blocks_produce_silence_without_decoding_audio() {
         Some(0.0),
         Some(3.0),
         None,
+        Default::default(),
     );
     let clip = timeline
         .clips

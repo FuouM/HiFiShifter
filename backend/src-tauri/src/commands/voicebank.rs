@@ -4,6 +4,7 @@
 //! `hifishifter_mcp::voicebank` so the App UI commands and MCP tools share one
 //! authoritative implementation.
 use crate::state::AppState;
+use hifishifter_kernel::editor::ConfiguredClipCommands;
 use hifishifter_kernel::sync::MutexExt;
 use hifishifter_mcp::voicebank::{
     compute_library_revision, load_library, publish_review_update, read_wav_info, sha256_file,
@@ -527,7 +528,7 @@ pub(super) fn import(
                 continue;
             }
         }
-        let id = tl.import_audio_item(
+        let id = tl.import_audio_item_configured(
             &part.path,
             track.clone(),
             Some((target + part.offset).max(0.0)),

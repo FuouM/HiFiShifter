@@ -4,6 +4,7 @@
 //!
 //! Design notes: docs/backend/hifishifter-kernel/state/midi.md
 
+use super::clip_policy::ClipPolicy;
 use super::model::*;
 use crate::midi_edit::{apply_patch, MidiEditPatch};
 use crate::midi_import::MidiNoteEvent;
@@ -324,6 +325,7 @@ impl TimelineState {
         name: String,
         pitch_source: Option<PitchSourceOptions>,
         init: Option<MidiTakeInit>,
+        policy: ClipPolicy,
     ) -> Result<String, String> {
         if !start_sec.is_finite() || start_sec < 0.0 {
             return Err("invalid_start_sec".into());
@@ -356,6 +358,7 @@ impl TimelineState {
             Some(start_sec),
             Some(length),
             None,
+            policy,
         );
         if let Some(clip) = self.clips.iter_mut().find(|clip| clip.id == clip_id) {
             clip.set_midi_take(data);
@@ -393,6 +396,7 @@ impl TimelineState {
         &mut self,
         request: &BakePitchSourceRequest,
         fallback_name: &str,
+        policy: ClipPolicy,
     ) -> Result<BakePitchSourceOutcome, String> {
         let source_index = self
             .clips
@@ -464,6 +468,7 @@ impl TimelineState {
             Some(source.start_sec),
             Some(source.length_sec),
             None,
+            policy,
         );
         let mut next = MidiTakeData::new_midi_take(notes.clone(), source.length_sec, name);
         next.pitch_source = PitchSourceState::enabled_with(options);

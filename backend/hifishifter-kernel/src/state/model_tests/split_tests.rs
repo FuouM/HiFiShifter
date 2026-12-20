@@ -55,6 +55,7 @@ fn make_pitch_reference_clip(length_sec: f64) -> (TimelineState, String, Vec<Mid
         Some(0.0),
         Some(length_sec),
         None,
+        Default::default(),
     );
     let notes: Vec<MidiNoteEvent> = (0..4)
         .map(|i| MidiNoteEvent {
@@ -185,7 +186,14 @@ fn split_pitch_reference_loop_keeps_content_duration() {
 fn can_split_at_matches_split_clip_edge_convention() {
     let mut tl = TimelineState::default();
     let tid = tl.add_track(Some("T1".into()), None, None);
-    let clip = tl.add_clip(Some(tid), Some("A".into()), Some(1.0), Some(2.0), None);
+    let clip = tl.add_clip(
+        Some(tid),
+        Some("A".into()),
+        Some(1.0),
+        Some(2.0),
+        None,
+        Default::default(),
+    );
     let samples = [
         -1.0,
         0.0,
@@ -222,7 +230,14 @@ fn can_split_at_matches_split_clip_edge_convention() {
 fn split_at_edge_is_noop() {
     let mut tl = TimelineState::default();
     let tid = tl.add_track(Some("T1".into()), None, None);
-    let clip = tl.add_clip(Some(tid), Some("A".into()), Some(1.0), Some(2.0), None);
+    let clip = tl.add_clip(
+        Some(tid),
+        Some("A".into()),
+        Some(1.0),
+        Some(2.0),
+        None,
+        Default::default(),
+    );
     let before_clips = tl.clips.len();
     let before_project_sec = tl.project_sec;
     for t in [1.0, 3.0, 0.5, 99.0] {
@@ -245,8 +260,16 @@ fn split_clips_at_basic() {
         Some(0.0),
         Some(2.0),
         None,
+        Default::default(),
     );
-    let c2 = tl.add_clip(Some(tid), Some("B".into()), Some(3.0), Some(2.0), None);
+    let c2 = tl.add_clip(
+        Some(tid),
+        Some("B".into()),
+        Some(3.0),
+        Some(2.0),
+        None,
+        Default::default(),
+    );
     tl.group_clips(&[c1.clone(), c2.clone()]);
 
     let orig_group = tl
@@ -290,8 +313,16 @@ fn split_clips_at_dissolves_small_groups() {
         Some(0.0),
         Some(2.0),
         None,
+        Default::default(),
     );
-    let c2 = tl.add_clip(Some(tid), Some("B".into()), Some(0.5), Some(0.3), None);
+    let c2 = tl.add_clip(
+        Some(tid),
+        Some("B".into()),
+        Some(0.5),
+        Some(0.3),
+        None,
+        Default::default(),
+    );
     tl.group_clips(&[c1.clone(), c2.clone()]);
 
     // Split c1 at 1.0. c2 starts at 0.5 < 1.0 so stays in original (left) group.
@@ -339,8 +370,16 @@ fn split_clips_at_unsplit_member_to_right() {
         Some(0.0),
         Some(2.0),
         None,
+        Default::default(),
     );
-    let c2 = tl.add_clip(Some(tid), Some("right".into()), Some(2.5), Some(1.0), None);
+    let c2 = tl.add_clip(
+        Some(tid),
+        Some("right".into()),
+        Some(2.5),
+        Some(1.0),
+        None,
+        Default::default(),
+    );
     tl.group_clips(&[c1.clone(), c2.clone()]);
 
     let orig_group = tl
@@ -371,8 +410,16 @@ fn split_clips_at_unsplit_member_stays_left() {
         Some(0.0),
         Some(1.0),
         None,
+        Default::default(),
     );
-    let c2 = tl.add_clip(Some(tid), Some("later".into()), Some(3.0), Some(2.0), None);
+    let c2 = tl.add_clip(
+        Some(tid),
+        Some("later".into()),
+        Some(3.0),
+        Some(2.0),
+        None,
+        Default::default(),
+    );
     tl.group_clips(&[c1.clone(), c2.clone()]);
 
     let orig_group = tl
@@ -403,6 +450,7 @@ fn split_clips_at_mixed_groups() {
         Some(0.0),
         Some(2.0),
         None,
+        Default::default(),
     );
     let a2 = tl.add_clip(
         Some(tid.clone()),
@@ -410,6 +458,7 @@ fn split_clips_at_mixed_groups() {
         Some(3.0),
         Some(1.0),
         None,
+        Default::default(),
     );
     tl.group_clips(&[a1.clone(), a2.clone()]);
     let group_a = tl
@@ -421,8 +470,22 @@ fn split_clips_at_mixed_groups() {
         .clone();
 
     // Group B
-    let b1 = tl.add_clip(Some(tid), Some("B1".into()), Some(5.0), Some(2.0), None);
-    let b2 = tl.add_clip(None, Some("B2".into()), Some(8.0), Some(1.0), None);
+    let b1 = tl.add_clip(
+        Some(tid),
+        Some("B1".into()),
+        Some(5.0),
+        Some(2.0),
+        None,
+        Default::default(),
+    );
+    let b2 = tl.add_clip(
+        None,
+        Some("B2".into()),
+        Some(8.0),
+        Some(1.0),
+        None,
+        Default::default(),
+    );
     tl.group_clips(&[b1.clone(), b2.clone()]);
     let group_b = tl
         .clips
@@ -458,7 +521,14 @@ fn split_clips_at_mixed_groups() {
 fn split_clip_with_transition_fade_only_sets_boundary_fades() {
     let mut tl = TimelineState::default();
     let track_id = tl.add_track(Some("Track".to_string()), None, None);
-    let clip_id = tl.add_clip(Some(track_id), Some("A".into()), Some(0.0), Some(2.0), None);
+    let clip_id = tl.add_clip(
+        Some(track_id),
+        Some("A".into()),
+        Some(0.0),
+        Some(2.0),
+        None,
+        Default::default(),
+    );
     {
         let clip = tl.clips.iter_mut().find(|c| c.id == clip_id).unwrap();
         // This case verifies **non-loop** split-window semantics (new clips default to loop on).
@@ -502,7 +572,14 @@ fn split_transition_keep_preserves_original_fade_curves() {
     // "keep" (curve=None) leaves the original curve type alone: only durations are written.
     let mut tl = TimelineState::default();
     let track_id = tl.add_track(Some("Track".to_string()), None, None);
-    let clip_id = tl.add_clip(Some(track_id), Some("A".into()), Some(0.0), Some(2.0), None);
+    let clip_id = tl.add_clip(
+        Some(track_id),
+        Some("A".into()),
+        Some(0.0),
+        Some(2.0),
+        None,
+        Default::default(),
+    );
     {
         let clip = tl.clips.iter_mut().find(|c| c.id == clip_id).unwrap();
         clip.fade_out_shape = 3.5; // fractional variant (base family 3)
@@ -557,6 +634,7 @@ fn split_transition_is_ignored_for_midi_active_take() {
                 Some(0.0),
                 Some(2.0),
                 None,
+                Default::default(),
             )
             .clone();
         let clip = tl.clips.iter_mut().find(|c| c.id == clip_id).unwrap();
@@ -621,7 +699,14 @@ fn split_transition_is_ignored_for_midi_active_take() {
 fn split_clip_with_transition_extend_overlap_preserves_source_position() {
     let mut tl = TimelineState::default();
     let track_id = tl.add_track(Some("Track".to_string()), None, None);
-    let clip_id = tl.add_clip(Some(track_id), Some("A".into()), Some(0.0), Some(2.0), None);
+    let clip_id = tl.add_clip(
+        Some(track_id),
+        Some("A".into()),
+        Some(0.0),
+        Some(2.0),
+        None,
+        Default::default(),
+    );
     {
         let clip = tl.clips.iter_mut().find(|c| c.id == clip_id).unwrap();
         // Non-loop semantics case (new clips default to loop on).
@@ -673,6 +758,7 @@ fn split_clip_loop_keeps_window_and_wraps_right_piece() {
         Some(0.0),
         Some(6.0),
         None,
+        Default::default(),
     );
     {
         let clip = tl.clips.iter_mut().find(|c| c.id == clip_id).unwrap();
@@ -718,7 +804,14 @@ fn split_clip_loop_keeps_window_and_wraps_right_piece() {
 fn split_transition_extend_overlap_allows_loop_growth_beyond_media() {
     let mut tl = TimelineState::default();
     let track_id = tl.add_track(Some("Track".to_string()), None, None);
-    let clip_id = tl.add_clip(Some(track_id), Some("A".into()), Some(0.0), Some(2.0), None);
+    let clip_id = tl.add_clip(
+        Some(track_id),
+        Some("A".into()),
+        Some(0.0),
+        Some(2.0),
+        None,
+        Default::default(),
+    );
     {
         let clip = tl.clips.iter_mut().find(|c| c.id == clip_id).unwrap();
         // The media is only 2 s (source_file_duration_sec falls back to source_end when duration
@@ -761,7 +854,14 @@ fn split_transition_extend_overlap_allows_loop_growth_beyond_media() {
 fn split_clip_with_transition_percent_uses_combined_clip_length() {
     let mut tl = TimelineState::default();
     let track_id = tl.add_track(Some("Track".to_string()), None, None);
-    let clip_id = tl.add_clip(Some(track_id), Some("A".into()), Some(0.0), Some(2.0), None);
+    let clip_id = tl.add_clip(
+        Some(track_id),
+        Some("A".into()),
+        Some(0.0),
+        Some(2.0),
+        None,
+        Default::default(),
+    );
 
     let options = SplitTransitionOptions {
         enabled: true,
@@ -788,7 +888,14 @@ fn split_clip_with_transition_percent_uses_combined_clip_length() {
 fn split_clip_with_transition_overlap_without_fades_keeps_zero_fades() {
     let mut tl = TimelineState::default();
     let track_id = tl.add_track(Some("Track".to_string()), None, None);
-    let clip_id = tl.add_clip(Some(track_id), Some("A".into()), Some(0.0), Some(2.0), None);
+    let clip_id = tl.add_clip(
+        Some(track_id),
+        Some("A".into()),
+        Some(0.0),
+        Some(2.0),
+        None,
+        Default::default(),
+    );
 
     let options = SplitTransitionOptions {
         enabled: true,
@@ -817,7 +924,14 @@ fn split_clip_with_transition_overlap_without_fades_keeps_zero_fades() {
 fn split_clip_with_transition_overlap_handles_reversed_clips() {
     let mut tl = TimelineState::default();
     let track_id = tl.add_track(Some("Track".to_string()), None, None);
-    let clip_id = tl.add_clip(Some(track_id), Some("A".into()), Some(0.0), Some(2.0), None);
+    let clip_id = tl.add_clip(
+        Some(track_id),
+        Some("A".into()),
+        Some(0.0),
+        Some(2.0),
+        None,
+        Default::default(),
+    );
     {
         let clip = tl.clips.iter_mut().find(|c| c.id == clip_id).unwrap();
         // Non-loop semantics case (new clips default to loop on).
@@ -854,7 +968,14 @@ fn split_clip_with_transition_overlap_handles_reversed_clips() {
 fn split_clip_with_transition_overlap_clamps_near_timeline_start() {
     let mut tl = TimelineState::default();
     let track_id = tl.add_track(Some("Track".to_string()), None, None);
-    let clip_id = tl.add_clip(Some(track_id), Some("A".into()), Some(0.0), Some(2.0), None);
+    let clip_id = tl.add_clip(
+        Some(track_id),
+        Some("A".into()),
+        Some(0.0),
+        Some(2.0),
+        None,
+        Default::default(),
+    );
     {
         let clip = tl.clips.iter_mut().find(|c| c.id == clip_id).unwrap();
         clip.source_start_sec = 1.0;
@@ -889,7 +1010,14 @@ fn split_clip_with_transition_overlap_clamps_near_timeline_start() {
 fn split_clip_with_transition_overlap_grows_into_silence_beyond_material() {
     let mut tl = TimelineState::default();
     let track_id = tl.add_track(Some("Track".to_string()), None, None);
-    let clip_id = tl.add_clip(Some(track_id), Some("A".into()), Some(0.0), Some(1.0), None);
+    let clip_id = tl.add_clip(
+        Some(track_id),
+        Some("A".into()),
+        Some(0.0),
+        Some(1.0),
+        None,
+        Default::default(),
+    );
     {
         let clip = tl.clips.iter_mut().find(|c| c.id == clip_id).unwrap();
         // Non-loop: extension is unbounded both ways; the left tail beyond the material end (3.0)
@@ -933,7 +1061,14 @@ fn split_clip_with_transition_overlap_grows_into_silence_beyond_material() {
 fn split_clip_clears_auto_fades_on_cut_edges() {
     let mut tl = TimelineState::default();
     let track_id = tl.add_track(Some("Track".to_string()), None, None);
-    let clip_id = tl.add_clip(Some(track_id), Some("B".into()), Some(0.0), Some(3.0), None);
+    let clip_id = tl.add_clip(
+        Some(track_id),
+        Some("B".into()),
+        Some(0.0),
+        Some(3.0),
+        None,
+        Default::default(),
+    );
     {
         let clip = tl.clips.iter_mut().find(|c| c.id == clip_id).unwrap();
         // B's auto crossfade with the left neighbour is on fadeIn, with the right one on fadeOut.

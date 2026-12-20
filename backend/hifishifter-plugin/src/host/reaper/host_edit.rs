@@ -798,7 +798,7 @@ impl EditorSession {
                 clips: vec![before.clone()],
                 ..Default::default()
             };
-            view.patch_clip_state(id, patch.clone());
+            view.patch_clip_state(id, patch.clone(), hifishifter_kernel::config::clip_policy());
             let mut after = view.clips.remove(0);
             if let Some(end) = patch.source_end_sec {
                 if patch.length_sec.is_none() {

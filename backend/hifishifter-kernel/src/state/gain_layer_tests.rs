@@ -15,6 +15,7 @@ fn timeline_with_clip() -> (TimelineState, String) {
         Some(0.0),
         Some(2.0),
         Some("C:/audio/g.wav".into()),
+        Default::default(),
     );
     if let Some(clip) = timeline.clips.iter_mut().find(|c| c.id == clip_id) {
         clip.sync_take_from_flat();
@@ -32,6 +33,7 @@ fn a_take_gain_patch_never_changes_the_item_gain() {
             take_gain: Some(4.0),
             ..Default::default()
         },
+        Default::default(),
     );
     let clip = timeline.clips.iter().find(|c| c.id == clip_id).unwrap();
     assert!((clip.gain - 4.0).abs() < 1e-6, "take 层必须改");
@@ -52,6 +54,7 @@ fn an_item_gain_patch_never_changes_the_take_gain() {
             item_gain: Some(4.0),
             ..Default::default()
         },
+        Default::default(),
     );
     let clip = timeline.clips.iter().find(|c| c.id == clip_id).unwrap();
     assert!((clip.clip_gain - 4.0).abs() < 1e-6, "item 层必须改");
@@ -97,6 +100,7 @@ fn a_twelve_db_round_trip_leaves_both_layers_at_unity() {
             item_gain: Some(4.0),
             ..Default::default()
         },
+        Default::default(),
     );
     // Inline edit / double-click reset: item layer back to 0 dB.
     timeline.patch_clip_state(
@@ -105,6 +109,7 @@ fn a_twelve_db_round_trip_leaves_both_layers_at_unity() {
             item_gain: Some(1.0),
             ..Default::default()
         },
+        Default::default(),
     );
     let clip = timeline.clips.iter().find(|c| c.id == clip_id).unwrap();
     assert!((clip.clip_gain - 1.0).abs() < 1e-6, "item 层必须回到 1.0");
@@ -126,6 +131,7 @@ fn the_audible_gain_is_the_product_of_both_layers() {
             item_gain: Some(3.0),
             ..Default::default()
         },
+        Default::default(),
     );
     let clip = timeline.clips.iter().find(|c| c.id == clip_id).unwrap();
     assert!((clip.audible_gain() - 6.0).abs() < 1e-5);
@@ -162,6 +168,7 @@ fn a_negative_take_gain_is_not_silence() {
             take_gain: Some(-0.25),
             ..Default::default()
         },
+        Default::default(),
     );
     let clip = timeline.clips.iter().find(|c| c.id == clip_id).unwrap();
     assert!((clip.take_gain() + 0.25).abs() < 1e-6);
@@ -179,6 +186,7 @@ fn packed_takes_fold_item_gain_and_mute() {
         Some(0.0),
         Some(1.0),
         Some("C:/audio/h.wav".into()),
+        Default::default(),
     );
     for (id, take_gain, item_gain, muted) in [
         (&first, 0.5_f32, 2.0_f32, false),
@@ -218,6 +226,7 @@ fn host_owned_scope_never_multiplies_the_layers_again() {
             item_gain: Some(4.0),
             ..Default::default()
         },
+        Default::default(),
     );
     let clip = timeline.clips.iter().find(|c| c.id == clip_id).unwrap();
     assert!((clip.render_gain(crate::gain::GainScope::AppOwned) + 2.0).abs() < 1e-6);

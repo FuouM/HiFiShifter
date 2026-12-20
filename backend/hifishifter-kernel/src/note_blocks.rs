@@ -155,6 +155,7 @@ mod tests {
             Some(0.0),
             Some(1.0),
             None,
+            Default::default(),
         );
         let clip = timeline
             .clips

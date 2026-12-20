@@ -27,6 +27,7 @@ fn multi_take_export_preserves_combined_rates_and_nonzero_active_index() {
         Some(0.0),
         Some(2.0),
         Some("C:/audio/a.wav".to_string()),
+        Default::default(),
     );
     {
         let clip = timeline

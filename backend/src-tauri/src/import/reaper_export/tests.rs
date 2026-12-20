@@ -13,6 +13,7 @@ fn multi_take_export_uses_reaper_takevolpan_layout() {
         Some(0.0),
         Some(2.0),
         Some("C:/audio/a.wav".to_string()),
+        Default::default(),
     );
     if let Some(clip) = timeline.clips.iter_mut().find(|clip| clip.id == clip_id) {
         // Sync after writing projection fields: takes are the export authority, or
@@ -50,6 +51,7 @@ fn multi_take_export_preserves_rates_and_nonzero_active_index() {
         Some(0.0),
         Some(2.0),
         Some("C:/audio/a.wav".to_string()),
+        Default::default(),
     );
     if let Some(clip) = timeline.clips.iter_mut().find(|clip| clip.id == clip_id) {
         // takes = [Rates(1.0), Second(1.0)]; then clip rate 2.0, second take rate 1.5 (combined
@@ -92,6 +94,7 @@ fn audio_clip_roundtrips_through_reaper_clipboard() {
         Some(1.5),
         Some(2.0),
         Some("C:/audio/test.wav".to_string()),
+        Default::default(),
     );
     if let Some(clip) = timeline.clips.iter_mut().find(|clip| clip.id == clip_id) {
         clip.source_start_sec = 0.25;
@@ -130,6 +133,7 @@ fn source_type_for_path(path: &str) -> String {
         Some(0.0),
         Some(1.0),
         Some(path.to_string()),
+        Default::default(),
     );
 
     let export = build_reaper_clipboard(&timeline, &[clip_id], &BTreeMap::new()).unwrap();
@@ -165,6 +169,7 @@ fn midi_clip_roundtrips_through_reaper_clipboard() {
         Some(0.0),
         Some(2.0),
         None,
+        Default::default(),
     );
     if let Some(clip) = timeline.clips.iter_mut().find(|clip| clip.id == clip_id) {
         clip.midi_note_data = Some(vec![MidiNoteEvent {
@@ -200,6 +205,7 @@ fn unsupported_clip_is_skipped() {
         Some(0.0),
         Some(1.0),
         None,
+        Default::default(),
     );
     if let Some(clip) = timeline.clips.iter_mut().find(|clip| clip.id == clip_id) {
         clip.source_path = None;
@@ -219,6 +225,7 @@ fn looping_clip_roundtrips_loop_flag_and_section_window() {
         Some(0.0),
         Some(6.0),
         Some("C:/audio/loop.wav".to_string()),
+        Default::default(),
     );
     if let Some(clip) = timeline.clips.iter_mut().find(|clip| clip.id == clip_id) {
         clip.duration_sec = Some(4.0);
@@ -278,6 +285,7 @@ fn negative_soffs_silence_tail_roundtrips() {
         Some(20.0),
         Some(16.81342267992402),
         Some("C:/audio/Vocal-1-3.wav".to_string()),
+        Default::default(),
     );
     if let Some(clip) = timeline.clips.iter_mut().find(|clip| clip.id == clip_id) {
         clip.duration_sec = Some(15.25232042998004);
@@ -312,6 +320,7 @@ fn reversed_clip_exports_the_host_own_mirror_encoding() {
         Some(0.0),
         Some(3.0),
         Some("C:/audio/reverse.wav".to_string()),
+        Default::default(),
     );
     if let Some(clip) = timeline.clips.iter_mut().find(|clip| clip.id == clip_id) {
         clip.duration_sec = Some(10.0);
@@ -354,6 +363,7 @@ fn pitch_envelope_stays_in_playback_time_when_the_source_starts_late() {
         Some(0.0),
         Some(2.0),
         Some("C:/audio/late.wav".to_string()),
+        Default::default(),
     );
     {
         let clip = timeline
@@ -428,6 +438,7 @@ fn reversed_loop_clip_exports_whole_file_section_with_anchor() {
         Some(0.0),
         Some(6.0),
         Some("C:/audio/loop.wav".to_string()),
+        Default::default(),
     );
     if let Some(clip) = timeline.clips.iter_mut().find(|clip| clip.id == clip_id) {
         clip.duration_sec = Some(4.0);
@@ -489,6 +500,7 @@ fn reaper_export_track_order_follows_display_order_after_drag() {
         Some(0.0),
         Some(1.0),
         Some("C:/audio/a.wav".into()),
+        Default::default(),
     );
     let clip_b = timeline.add_clip(
         Some(track_b.clone()),
@@ -496,6 +508,7 @@ fn reaper_export_track_order_follows_display_order_after_drag() {
         Some(0.0),
         Some(1.0),
         Some("C:/audio/b.wav".into()),
+        Default::default(),
     );
 
     // Drag: B moves to the top.
@@ -607,6 +620,7 @@ fn pitch_env_zero_frames_mean_no_correction() {
         Some(0.0),
         Some(0.015),
         Some("C:/audio/a.wav".to_string()),
+        Default::default(),
     );
     // 3 frames (5 ms): orig [60, 0, 60], edit [62, 62, 0] => offsets [2, 0, 0].
     timeline.params_by_root_track.insert(
@@ -652,6 +666,7 @@ fn clip_in_track_group_resolves_root_track_curves() {
         Some(0.0),
         Some(0.05),
         Some("C:/audio/a.wav".to_string()),
+        Default::default(),
     );
     timeline.params_by_root_track.insert(
         root_id,
@@ -705,6 +720,7 @@ fn reaper_pitch_export_gated_by_root_track_compose() {
         Some(0.0),
         Some(0.01),
         Some("C:/audio/a.wav".to_string()),
+        Default::default(),
     );
     let root_clip_id = timeline.add_clip(
         Some(root_id.clone()),
@@ -712,6 +728,7 @@ fn reaper_pitch_export_gated_by_root_track_compose() {
         Some(0.0),
         Some(0.01),
         Some("C:/audio/a.wav".to_string()),
+        Default::default(),
     );
     timeline.params_by_root_track.insert(
         root_id.clone(),
@@ -797,6 +814,7 @@ fn export_pitch_offsets_fold_child_scale_and_cents_offsets() {
         Some(0.0),
         Some(0.01),
         Some("C:/audio/a.wav".to_string()),
+        Default::default(),
     );
     timeline.params_by_root_track.insert(
         root_id,
@@ -922,6 +940,7 @@ fn a_consonant_gap_no_longer_dips_to_zero() {
         Some(0.0),
         Some(0.2),
         Some("C:/audio/voice.wav".to_string()),
+        Default::default(),
     );
     // 40 frames = 0.2 s: frames 10..16 are a 6-frame (30 ms) consonant without F0 (threshold).
     let mut pitch_orig = vec![60.0f32; 40];
@@ -975,6 +994,7 @@ fn pitch_timeline(orig: Vec<f32>, edit: Vec<f32>) -> (TimelineState, String) {
         Some(0.0),
         Some(orig.len() as f64 * 0.005),
         Some("C:/audio/voice.wav".to_string()),
+        Default::default(),
     );
     timeline.params_by_root_track.insert(
         root_id,
@@ -1169,6 +1189,7 @@ fn envseg_seg_range_uses_project_absolute_positions() {
         Some(45.0),
         Some(2.0),
         Some("C:/audio/a.wav".to_string()),
+        Default::default(),
     );
     let mut curves_by_clip = BTreeMap::new();
     curves_by_clip.insert(
@@ -1223,6 +1244,7 @@ fn pan_envelope_export_flips_sign_for_reaper() {
         Some(0.0),
         Some(2.0),
         Some("C:/audio/a.wav".to_string()),
+        Default::default(),
     );
     let mut pan = vec![0.0f32; 400];
     for (i, value) in pan.iter_mut().enumerate() {
@@ -1264,6 +1286,7 @@ fn pan_export_import_round_trip_preserves_hifi_values() {
         Some(0.0),
         Some(2.0),
         Some("C:/audio/a.wav".to_string()),
+        Default::default(),
     );
     let mut pan = vec![0.0f32; 400];
     for (i, value) in pan.iter_mut().enumerate() {
@@ -1313,6 +1336,7 @@ fn envseg_export_writes_seg_range_and_dual_timebase_points() {
         Some(0.0),
         Some(2.0),
         Some("C:/audio/a.wav".to_string()),
+        Default::default(),
     );
     let mut curves_by_clip = BTreeMap::new();
     curves_by_clip.insert(
@@ -1358,6 +1382,7 @@ fn envelope_round_trip_aligns_first_position_to_paste_cursor() {
         Some(45.0),
         Some(2.0),
         Some("C:/audio/a.wav".into()),
+        Default::default(),
     );
     let mut curves_by_clip = BTreeMap::new();
     curves_by_clip.insert(
@@ -1437,6 +1462,7 @@ fn envseg_qn_fields_follow_tempo_map() {
         Some(10.0),
         Some(2.0),
         Some("C:/audio/a.wav".into()),
+        Default::default(),
     );
     let mut curves_by_clip = BTreeMap::new();
     curves_by_clip.insert(
@@ -1482,6 +1508,7 @@ fn envseg_multi_clip_segments_match_native_sample_layout() {
         Some(45.0),
         Some(3.824),
         Some("C:/audio/v5.wav".into()),
+        Default::default(),
     );
     let clip_b = timeline.add_clip(
         Some(track_id),
@@ -1489,6 +1516,7 @@ fn envseg_multi_clip_segments_match_native_sample_layout() {
         Some(49.0),
         Some(3.727),
         Some("C:/audio/v6.wav".into()),
+        Default::default(),
     );
     let mut curves_by_clip = BTreeMap::new();
     curves_by_clip.insert(
@@ -1553,6 +1581,7 @@ fn envseg_volume_uses_effective_track_chain_gain() {
         Some(0.0),
         Some(1.0),
         Some("C:/audio/a.wav".to_string()),
+        Default::default(),
     );
     let mut curves_by_clip = BTreeMap::new();
     curves_by_clip.insert(
@@ -1582,6 +1611,7 @@ fn envseg_volume_values_scale_with_track_fader() {
         Some(0.0),
         Some(1.0),
         Some("C:/audio/a.wav".to_string()),
+        Default::default(),
     );
     let mut curves_by_clip = BTreeMap::new();
     curves_by_clip.insert(
@@ -1610,6 +1640,7 @@ fn envelope_export_round_trips_to_import_curves() {
         Some(0.0),
         Some(2.0),
         Some("C:/audio/a.wav".to_string()),
+        Default::default(),
     );
     let mut curves_by_clip = BTreeMap::new();
     curves_by_clip.insert(

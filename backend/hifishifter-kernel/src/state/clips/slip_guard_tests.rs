@@ -10,7 +10,15 @@ fn a_non_finite_source_window_is_ignored_not_panicked() {
     let mut state = TimelineState::default();
     let track = state.tracks[0].id.clone();
     let clip = state
-        .create_midi_clip(Some(track), 0.0, 4.0, "slip".into(), None, None)
+        .create_midi_clip(
+            Some(track),
+            0.0,
+            4.0,
+            "slip".into(),
+            None,
+            None,
+            Default::default(),
+        )
         .unwrap();
     let (before_start, before_end) = {
         let c = state.clips.iter().find(|c| c.id == clip).unwrap();
@@ -27,6 +35,7 @@ fn a_non_finite_source_window_is_ignored_not_panicked() {
         None,
         None,
         None,
+        Default::default(),
     );
     let after = state.clips.iter().find(|c| c.id == clip).unwrap();
     assert_eq!(after.source_start_sec, before_start, "NaN 不得写进窗口");
@@ -46,6 +55,7 @@ fn a_non_finite_source_window_is_ignored_not_panicked() {
         None,
         None,
         None,
+        Default::default(),
     );
     let moved = state.clips.iter().find(|c| c.id == clip).unwrap();
     assert!((moved.source_start_sec - (before_start + 0.5)).abs() < 1e-9);
@@ -68,6 +78,7 @@ fn slip_with_extreme_window_keeps_the_take_intact() {
             "slip-midi".into(),
             Some(crate::midi_take::PitchSourceOptions::default()),
             None,
+            Default::default(),
         )
         .unwrap();
 
@@ -95,6 +106,7 @@ fn slip_with_extreme_window_keeps_the_take_intact() {
             None,
             None,
             None,
+            Default::default(),
         );
         let after = state.clips.iter().find(|c| c.id == clip).unwrap();
         assert!(after.midi_take.is_some(), "Slip 不得顺带丢掉 MIDI Take");

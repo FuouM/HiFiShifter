@@ -133,6 +133,7 @@ fn fade_out_tail_is_click_free_for_stretched_and_exhausted_clips() {
                 Some(0.0),
                 Some(len_sec),
                 None,
+                Default::default(),
             );
             {
                 let c = tl.clips.iter_mut().find(|c| c.id == clip_id).unwrap();

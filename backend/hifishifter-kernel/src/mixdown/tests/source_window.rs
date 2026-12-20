@@ -24,6 +24,7 @@ fn timeline(source_sec: f64, start_sec: f64, len_sec: f64) -> TimelineState {
         Some(start_sec),
         Some(len_sec),
         None,
+        Default::default(),
     );
     {
         let c = tl.clips.iter_mut().find(|c| c.id == clip_id).unwrap();

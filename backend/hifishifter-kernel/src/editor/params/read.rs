@@ -320,7 +320,7 @@ pub fn get_param_frames(
                 // judgment: `common_params::dyn_frame_is_unset`); diverging would make write-back
                 // materialize unset frames into explicit target levels.
                 if want_sentinel {
-                    sentinels.push(crate::renderer::common_params::dyn_frame_is_unset(user));
+                    sentinels.push(crate::param_defaults::dyn_frame_is_unset(user));
                 }
                 orig.push(baseline);
                 edit.push(crate::renderer::common_params::dyn_resolved_target_at(

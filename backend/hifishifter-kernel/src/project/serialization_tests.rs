@@ -78,6 +78,7 @@ fn timeline_with_clip_and_zero_curves() -> TimelineState {
         Some(0.0),
         Some(3.0),
         Some("C:/audio/Vocal.wav".to_string()),
+        Default::default(),
     );
     if let Some(clip) = tl.clips.iter_mut().find(|c| c.id == clip_id) {
         clip.waveform_preview = Some(vec![0.25f32; 4096]);

@@ -12,7 +12,7 @@ mod window_state;
 
 pub use plugin_musical::{PluginMusicalContext, PluginScalePoint};
 pub use process_policy::{
-    channel_import_policy, channel_policy_test_guard, loop_new_clips_default,
+    channel_import_policy, channel_policy_test_guard, clip_policy, loop_new_clips_default,
     reaper_auto_take_pitch_write, set_channel_import_policy, set_loop_new_clips_default,
     set_reaper_auto_take_pitch_write, set_sync_edits_across_takes, set_unvoiced_pitch_policy,
     sync_edits_across_takes, unvoiced_pitch_policy, LOOP_NEW_CLIPS_DEFAULT,

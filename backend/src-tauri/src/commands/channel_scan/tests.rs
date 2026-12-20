@@ -36,6 +36,7 @@ fn timeline_with_take(source: Option<&std::path::Path>) -> crate::state::Timelin
         Some(0.0),
         Some(1.0),
         source.map(|p| p.to_string_lossy().to_string()),
+        Default::default(),
     );
     let clip = tl.clips.iter_mut().find(|c| c.id == clip_id).expect("clip");
     clip.sync_take_from_flat();
@@ -169,7 +170,14 @@ fn eligibility_explains_a_zero_candidate_result() {
     let policy = ChannelImportPolicy::default();
     let mut tl = timeline_with_take(Some(std::path::Path::new("C:/audio/a.wav")));
     let track = tl.tracks[0].id.clone();
-    tl.add_clip(Some(track), Some("M".into()), Some(2.0), Some(1.0), None);
+    tl.add_clip(
+        Some(track),
+        Some("M".into()),
+        Some(2.0),
+        Some(1.0),
+        None,
+        Default::default(),
+    );
     let track = tl.tracks[0].id.clone();
     let id = tl.add_clip(
         Some(track),
@@ -177,6 +185,7 @@ fn eligibility_explains_a_zero_candidate_result() {
         Some(4.0),
         Some(1.0),
         Some("C:/audio/s.wav".into()),
+        Default::default(),
     );
     {
         let clip = tl.clips.iter_mut().find(|c| c.id == id).expect("clip");
@@ -534,6 +543,7 @@ fn collect_targets_honours_a_clip_filter() {
         Some(2.0),
         Some(1.0),
         Some("C:/y.wav".to_string()),
+        Default::default(),
     );
     let only_first: std::collections::HashSet<String> =
         [tl.clips[0].id.clone()].into_iter().collect();

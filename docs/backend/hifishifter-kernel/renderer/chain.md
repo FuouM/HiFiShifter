@@ -9,6 +9,8 @@ the previous step and returns new PCM; `ProcessorChain` runs several stages and 
 
 ## `TENSION_ACTIVE_EPSILON`
 
+Defined in `param_defaults.rs` (a crate leaf shared with `state`).
+
 Threshold that decides whether the tension curve is "active". It has the same order as
 `pitch_editing::hifigan_tension_active_for_clip` (tolerance 1e-3): a curve that is near 0 overall
 counts as unedited, so no HNSEP separation and no per-frame Rd fit run for nothing.

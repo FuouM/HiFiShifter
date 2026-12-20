@@ -2,6 +2,7 @@
 //!
 //! Design notes: docs/backend/hifishifter-kernel/pitch_editing.md
 
+use crate::param_defaults::extra_param_enabled;
 use crate::pitch_analysis::{cache, curve};
 use crate::state::{PitchAnalysisAlgo, SynthPipelineKind, TimelineState};
 use std::cell::RefCell;
@@ -130,10 +131,6 @@ fn pitch_edit_backend_available_for_algo(algo: PitchEditAlgorithm) -> bool {
 fn pitch_edit_backend_available_for_track(track: &crate::state::Track) -> bool {
     let algo = PitchEditAlgorithm::from_track_algo(&track.pitch_analysis_algo);
     pitch_edit_backend_available_for_algo(algo)
-}
-
-pub fn extra_param_enabled(extra_params: &HashMap<String, f64>, key: &str) -> bool {
-    extra_params.get(key).copied().unwrap_or(0.0) >= 0.5
 }
 
 fn curve_differs_from_default_in_range(
@@ -349,7 +346,7 @@ pub fn common_dyn_curve_for_clip<'a>(
     entry: &'a crate::state::TrackParamsState,
     clip: &'a crate::state::Clip,
 ) -> Option<&'a [f32]> {
-    extra_curve_for_clip(entry, clip, crate::renderer::common_params::DYN_PARAM_ID)
+    extra_curve_for_clip(entry, clip, crate::param_defaults::DYN_PARAM_ID)
 }
 
 /// Original level baseline (`dyn_orig`, track-level); None while not ready (gain degrades to 1.0).

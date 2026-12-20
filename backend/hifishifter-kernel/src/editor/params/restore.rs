@@ -81,7 +81,7 @@ pub fn restore_param_frames(
         "dyn" => {
             // "Initialize" for dyn = back to the original (write the sentinel), not the descriptor
             // default 1.0, which would flatten to the reference level (a big loudness jump).
-            let follow = crate::renderer::common_params::DYN_FOLLOW_ORIG;
+            let follow = crate::param_defaults::DYN_FOLLOW_ORIG;
             if let Some(curve) = entry.extra_curves.get_mut("dyn") {
                 for i in 0..count {
                     let idx = start.saturating_add(i);

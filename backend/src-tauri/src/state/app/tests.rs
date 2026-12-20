@@ -39,7 +39,14 @@ fn notes_edit_is_recorded_in_history_and_kept_across_other_undos() {
     {
         let mut tl = state.timeline.lock().unwrap();
         let track_id = tl.tracks[0].id.clone();
-        let clip_id = tl.add_clip(Some(track_id), None, Some(0.0), Some(1.0), None);
+        let clip_id = tl.add_clip(
+            Some(track_id),
+            None,
+            Some(0.0),
+            Some(1.0),
+            None,
+            Default::default(),
+        );
         drop(tl);
         let prev_sec = find_clip_start(&state.timeline.lock().unwrap(), &clip_id);
         let mut tl = state.timeline.lock().unwrap();
@@ -264,7 +271,14 @@ fn auto_fade_rides_on_the_same_history_step_as_geometry() {
     let clip_id = {
         let mut tl = state.timeline.lock().unwrap();
         let track_id = tl.tracks[0].id.clone();
-        let clip_id = tl.add_clip(Some(track_id), None, Some(0.0), Some(1.0), None);
+        let clip_id = tl.add_clip(
+            Some(track_id),
+            None,
+            Some(0.0),
+            Some(1.0),
+            None,
+            Default::default(),
+        );
         let clip = tl.clips.iter_mut().find(|c| c.id == clip_id).unwrap();
         clip.auto_fade_in_sec = 0.1;
         clip.fade_in_sec = 0.05;

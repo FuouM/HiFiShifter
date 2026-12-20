@@ -6,7 +6,15 @@ fn state_with_clip() -> (TimelineState, String) {
     let mut state = TimelineState::default();
     let track = state.tracks[0].id.clone();
     let clip = state
-        .create_midi_clip(Some(track), 0.0, 4.0, "Guide".into(), None, None)
+        .create_midi_clip(
+            Some(track),
+            0.0,
+            4.0,
+            "Guide".into(),
+            None,
+            None,
+            Default::default(),
+        )
         .unwrap();
     (state, clip)
 }
@@ -195,6 +203,7 @@ fn patching_the_item_boundary_never_touches_the_content_length() {
         None,
         None,
         None,
+        Default::default(),
     );
 
     let clip_ref = state.clips.iter().find(|c| c.id == clip).unwrap();
@@ -380,6 +389,7 @@ fn baking_writes_the_derived_line_into_a_new_clip() {
                 expected_content_hash: snapshot.content_hash.clone(),
             },
             "Pitch Source",
+            Default::default(),
         )
         .unwrap();
     assert_eq!(outcome.created_clip_ids.len(), 1);
@@ -422,6 +432,7 @@ fn baking_a_take_that_is_not_a_source_is_an_error() {
                 expected_content_hash: String::new(),
             },
             "Pitch Source",
+            Default::default(),
         )
         .unwrap_err();
     assert_eq!(error, "midi_pitch_source_missing");
@@ -594,7 +605,7 @@ fn bake_validation_matches_the_write() {
             .validate_bake_midi_pitch_source(&not_a_source)
             .unwrap_err(),
         state
-            .bake_midi_pitch_source(&not_a_source, "Pitch Source")
+            .bake_midi_pitch_source(&not_a_source, "Pitch Source", Default::default())
             .unwrap_err()
     );
     // 2. A source whose derived line is empty (no note at all).
@@ -605,7 +616,7 @@ fn bake_validation_matches_the_write() {
     assert_eq!(
         state.validate_bake_midi_pitch_source(&empty).unwrap_err(),
         state
-            .bake_midi_pitch_source(&empty, "Pitch Source")
+            .bake_midi_pitch_source(&empty, "Pitch Source", Default::default())
             .unwrap_err()
     );
     {
@@ -618,7 +629,7 @@ fn bake_validation_matches_the_write() {
     assert_eq!(
         state.validate_bake_midi_pitch_source(&stale).unwrap_err(),
         state
-            .bake_midi_pitch_source(&stale, "Pitch Source")
+            .bake_midi_pitch_source(&stale, "Pitch Source", Default::default())
             .unwrap_err()
     );
 }
@@ -710,7 +721,15 @@ fn state_with_a_vocal_target() -> (TimelineState, String, String) {
     let mut state = TimelineState::default();
     let track = state.tracks[0].id.clone();
     let source = state
-        .create_midi_clip(Some(track.clone()), 8.0, 4.0, "Bass".into(), None, None)
+        .create_midi_clip(
+            Some(track.clone()),
+            8.0,
+            4.0,
+            "Bass".into(),
+            None,
+            None,
+            Default::default(),
+        )
         .unwrap();
     let target = state.add_clip(
         Some(track),
@@ -718,6 +737,7 @@ fn state_with_a_vocal_target() -> (TimelineState, String, String) {
         Some(0.0),
         Some(4.0),
         None,
+        Default::default(),
     );
     (state, target, source)
 }

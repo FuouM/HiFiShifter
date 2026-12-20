@@ -27,6 +27,7 @@ fn import_audio_item_uses_the_display_name_for_the_clip() {
         Some(0.0),
         crate::channel_policy::ChannelResolution::NOOP,
         Some("01 Take.wav"),
+        Default::default(),
     );
     assert_eq!(timeline.clips[0].name, "01 Take.wav");
 
@@ -37,15 +38,12 @@ fn import_audio_item_uses_the_display_name_for_the_clip() {
         Some(0.0),
         crate::channel_policy::ChannelResolution::NOOP,
         None,
+        Default::default(),
     );
     assert_eq!(timeline.clips[1].name, "import_deadbeef.wav");
 
     let _ = std::fs::remove_dir_all(&dir);
 }
-
-/// Serializes tests touching the process-wide "sync edit all takes" switch: it is a global
-/// atomic without per-test scope, so parallel tests would trample each other.
-pub(super) static SYNC_EDITS_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// **The kernel must not clear user-data pitch curves as stale analysis, nor mutate state on
 /// the read path.** Contract (I7): cache-key invalidation happens only on **writers**
@@ -175,6 +173,7 @@ fn check_source_files_changed_uses_persisted_fingerprint_after_open_baseline_ref
         Some(0.0),
         Some(1.0),
         Some(test_path.display().to_string()),
+        Default::default(),
     );
 
     {
@@ -333,6 +332,7 @@ fn stretch_keeps_a_target_equal_to_the_original() {
         Some(1.0),
         Some(2.0),
         Some("C:/audio/a.wav".into()),
+        Default::default(),
     );
     let root_track_id = tl.resolve_root_track_id(&track_id).unwrap();
     tl.ensure_params_for_root(&root_track_id);

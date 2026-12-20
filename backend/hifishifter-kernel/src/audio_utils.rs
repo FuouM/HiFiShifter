@@ -12,6 +12,7 @@ pub fn decode_audio_f32_interleaved(path: &Path) -> Result<(u32, u16, Vec<f32>),
     crate::media::decode_media_audio_f32_interleaved(path, None)
 }
 
+#[derive(Debug)]
 pub struct WavInfo {
     pub sample_rate: u32,
     pub total_frames: u64, // exact frame count

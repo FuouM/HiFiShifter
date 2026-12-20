@@ -1,6 +1,7 @@
 use crate::recording::{self, RecordingFinishedInfo};
 use crate::state::AppState;
 use hifishifter_kernel::config::RecordingSettings;
+use hifishifter_kernel::editor::ConfiguredClipCommands;
 use hifishifter_kernel::models::TimelineStatePayload;
 use hifishifter_kernel::sync::MutexExt;
 use tauri::State;
@@ -128,7 +129,7 @@ fn import_finished_recording(
         timeline.add_track(Some(recording_track_name), None, None)
     };
 
-    timeline.import_audio_item(
+    timeline.import_audio_item_configured(
         &finished.output_path,
         Some(target_track_id.clone()),
         Some(start_sec),

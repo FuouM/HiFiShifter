@@ -4,7 +4,7 @@
 //! Design notes: docs/backend/hifishifter-plugin/editor/commands.md
 use super::session::EditorSession;
 use base64::Engine as _;
-use hifishifter_kernel::editor::{history, params, waveform, ParamHost};
+use hifishifter_kernel::editor::{history, params, pitch_reference, waveform, ParamHost};
 use hifishifter_kernel::state::*;
 use hifishifter_plugin_core::sync::{self, MutexExt};
 use serde::Deserialize;
@@ -3241,7 +3241,7 @@ pub(super) fn dispatch(
             session.checkpoint_timeline(&timeline, HistoryOp::PitchReference);
             let mut candidate = timeline.clone();
             if command == "convert_clips_to_pitch_reference" {
-                candidate.convert_clips_to_pitch_reference(&clip_ids);
+                pitch_reference::convert_clips_to_pitch_reference(&mut candidate, &clip_ids);
             } else {
                 candidate.update_pitch_reference_from_track_params(&clip_ids);
             }

@@ -7,7 +7,9 @@ pub mod model;
 
 // `impl TimelineState` blocks split by domain. Types and free functions stay in `model.rs`;
 // each file holds only the methods of its domain.
+mod clip_policy;
 mod clips;
+mod glue;
 mod midi;
 mod params;
 mod payload;
@@ -16,6 +18,8 @@ mod takes;
 mod tempo;
 mod tracks;
 
+pub use clip_policy::ClipPolicy;
+pub use glue::{BakedGlueSource, GlueBakePlan};
 pub use midi::{
     AttachPitchSourceOutcome, AttachPitchSourceRequest, BakePitchSourceOutcome,
     BakePitchSourceRequest, BakeTarget, MidiPitchSourceRequest, MidiTakeInit, MidiTakeSnapshot,

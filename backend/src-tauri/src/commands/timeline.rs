@@ -1,12 +1,12 @@
-use crate::state::AppState;
-use crate::state::SplitTransitionDurationUnit;
-use crate::state::SplitTransitionMode;
-use crate::state::SplitTransitionOptions;
+use crate::state::{
+    AppState, SplitTransitionDurationUnit, SplitTransitionMode, SplitTransitionOptions,
+};
 use base64::Engine;
 use hifishifter_kernel::sync::MutexExt;
 use hifishifter_kernel::{
-    audio_utils, channel_policy, clip_rendering_state, config, formant_cache, media, models,
-    pitch_analysis, stereo_detect, synth_clip_cache,
+    audio_utils, channel_policy, clip_rendering_state, config,
+    editor::{pitch_reference, ConfiguredClipCommands},
+    formant_cache, media, models, pitch_analysis, stereo_detect, synth_clip_cache,
 };
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -282,7 +282,7 @@ pub(super) fn import_audio_bytes(
 
     // The disk name is import_<uuid>.<ext> (no name clashes); the display name is the original
     // file name the user sees.
-    let clip_id = tl.import_audio_item(
+    let clip_id = tl.import_audio_item_configured(
         &path.display().to_string(),
         resolved_track_id,
         start_sec,
@@ -405,7 +405,7 @@ pub(super) fn import_audio_item(
     };
 
     // Import by path: the display name is the disk file name, nothing extra to specify.
-    let clip_id = tl.import_audio_item(
+    let clip_id = tl.import_audio_item_configured(
         &source_path,
         resolved_track_id,
         start_sec,
@@ -629,7 +629,7 @@ pub(super) fn add_clip(
 
     let mut tl = state.timeline.lock_or_recover();
     state.checkpoint_timeline(&tl, crate::state::HistoryOp::AddClip);
-    let clip_id = tl.add_clip(track_id, name, start_sec, length_sec, source_path);
+    let clip_id = tl.add_clip_configured(track_id, name, start_sec, length_sec, source_path);
     tl.apply_channel_decision_to_clip(&clip_id, channel_decision);
     state.audio_engine.update_timeline(tl.clone());
     let mut payload = state.timeline_payload(&tl);
@@ -693,7 +693,7 @@ pub(super) fn create_clips_bulk(
 
     let mut tl = state.timeline.lock_or_recover();
     state.checkpoint_timeline(&tl, crate::state::HistoryOp::AddClip);
-    let created_clip_ids = tl.create_clips_bulk(&payload);
+    let created_clip_ids = tl.create_clips_bulk_configured(&payload);
     for (clip_id, decision) in created_clip_ids.iter().zip(decisions) {
         if let Some(decision) = decision {
             tl.apply_channel_decision_to_clip(clip_id, decision);
@@ -854,7 +854,7 @@ pub(super) fn move_clips(
             })
             .collect();
         if !auto_fade_updates.is_empty() {
-            tl.patch_clips_state(&auto_fade_updates);
+            tl.patch_clips_state_configured(&auto_fade_updates);
         }
 
         // Ripple edit: shift later clips by the change of the edited region's right edge.
@@ -1002,7 +1002,7 @@ pub(super) fn set_clip_state(
     if do_checkpoint {
         state.checkpoint_timeline(&tl, crate::state::HistoryOp::EditClip);
     }
-    tl.patch_clip_state(
+    tl.patch_clip_state_configured(
         &clip_id,
         crate::state::ClipStatePatch {
             name,
@@ -1140,7 +1140,7 @@ pub(super) fn set_clips_state_bulk(
         })
         .collect();
 
-    tl.patch_clips_state(&updates);
+    tl.patch_clips_state_configured(&updates);
 
     // A channel-mode change alters the render input semantics (render hash / formant key / HNSEP
     // channel bit): invalidate the related caches wholesale and reschedule analysis, as in
@@ -2672,7 +2672,7 @@ pub(super) fn glue_clips(
     // long selections. The fix is the two-phase pattern of import_media_files_as_takes (clone the
     // sub-timeline under the lock, render outside, short lock to write back), a structural
     // refactor not done here.
-    tl.glue_clips(&clip_ids);
+    hifishifter_kernel::editor::glue::glue_clips(&mut tl, &clip_ids);
     state.audio_engine.update_timeline(tl.clone());
     let mut payload = state.timeline_payload(&tl);
     payload.project = Some(state.project_meta_payload());
@@ -2702,7 +2702,7 @@ pub(super) fn convert_clips_to_pitch_reference(
         .collect::<std::collections::HashSet<_>>()
         .into_iter()
         .collect();
-    tl.convert_clips_to_pitch_reference(&clip_ids);
+    pitch_reference::convert_clips_to_pitch_reference(&mut tl, &clip_ids);
     state.audio_engine.update_timeline(tl.clone());
     let mut payload = state.timeline_payload(&tl);
     payload.project = Some(state.project_meta_payload());
@@ -2919,7 +2919,14 @@ mod tests {
         let clip_id = {
             let mut tl = state.timeline.lock().unwrap();
             let track_id = tl.tracks[0].id.clone();
-            tl.add_clip(Some(track_id), None, Some(0.0), Some(1.0), None)
+            tl.add_clip(
+                Some(track_id),
+                None,
+                Some(0.0),
+                Some(1.0),
+                None,
+                Default::default(),
+            )
         };
         let updates = || {
             vec![BulkClipStatePatch {

@@ -1,4 +1,5 @@
 use super::*;
+use crate::param_defaults::{dyn_frame_is_unset, resample_dyn_curve};
 use crate::state::SynthPipelineKind;
 
 #[test]

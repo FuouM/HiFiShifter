@@ -2529,7 +2529,7 @@ pub struct ClipStatePatch {
     pub formant_morph: Option<ClipFormantMorph>,
     /// Channel mode (0..=4 as REAPER CHANMODE; see [`crate::channel_mode`]). A **content-
     /// level** property like gain / reversed / loop_enabled, so it takes part in "sync edit all
-    /// takes" ([`crate::config::sync_edits_across_takes`]).
+    /// takes" ([`ClipPolicy::sync_edits_across_takes`](super::ClipPolicy)).
     #[serde(default)]
     pub channel_mode: Option<i32>,
     /// REAPER item I_GROUPID adapted by the plugin host; the standalone app never fills it.

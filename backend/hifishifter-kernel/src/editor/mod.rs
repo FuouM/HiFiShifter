@@ -2,7 +2,9 @@
 //! adapts the undo, dirty and audio-publish side effects.
 pub mod assembly;
 pub mod capabilities;
+pub mod clip_commands;
 pub mod clipboard_paste;
+pub mod glue;
 pub mod history;
 pub mod host;
 pub mod host_pcm;
@@ -13,10 +15,12 @@ pub mod param_edit;
 pub mod param_geometry;
 pub mod params;
 pub mod pitch_ledger;
+pub mod pitch_reference;
 pub mod selection;
 pub mod settings;
 pub mod waveform;
 use crate::state::{HistoryOp, TimelineState};
+pub use clip_commands::ConfiguredClipCommands;
 pub use selection::{ParamSelectionWindow, SelectionFrameRange};
 use std::sync::Mutex;
 

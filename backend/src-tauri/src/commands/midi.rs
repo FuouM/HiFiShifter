@@ -1,17 +1,11 @@
 // MIDI import commands (thin adapters over the kernel's `editor::midi_import`; the plugin
-// runs the same implementation).
-//
-// - get_midi_tracks: parse a MIDI file and return the track list for the track picker
-// - read_midi_clipboard_to_memory: read "Standard MIDI File" from the clipboard and cache it
-// - import_midi_to_pitch: write the selected MIDI tracks' notes into pitch_edit
-// - import_midi_as_clip / replace_midi_clip_data: create/edit notes-only clips (no audio)
-//
-// Only local MIDI clips stay app-side: the plugin timeline is a projection of the host
-// manifest (`workspace_timeline_locked` keeps only clips with an assigned region).
+// runs the same implementation). Only local MIDI clips stay app-side: the plugin timeline is a
+// projection of the host manifest (`workspace_timeline_locked` keeps only clips with an
+// assigned region).
 
 use crate::state::AppState;
-use hifishifter_kernel::midi_import;
 use hifishifter_kernel::sync::MutexExt;
+use hifishifter_kernel::{editor::ConfiguredClipCommands, midi_import};
 
 use super::param_selection_window::SelectionFrameRange;
 
@@ -200,7 +194,7 @@ pub(super) fn split_midi_clip_tracks(
             current_track_id = Some(tl.add_track(Some(track_label.clone()), None, None));
         }
         let length = data.effective_length_sec().max(0.1);
-        let new_clip_id = tl.add_clip(
+        let new_clip_id = tl.add_clip_configured(
             current_track_id.clone(),
             Some(track_label),
             Some(start_sec),
@@ -530,7 +524,7 @@ pub(super) fn import_midi_as_clip(
 
         state.checkpoint_timeline(&tl, crate::state::HistoryOp::ImportMidi);
 
-        let clip_id = tl.add_clip(
+        let clip_id = tl.add_clip_configured(
             track_id,
             Some(file_stem),
             Some(start_sec),
@@ -665,7 +659,7 @@ pub(super) fn import_midi_as_clip(
                     format!("{} - {}", file_stem, track_name)
                 };
 
-                let clip_id = tl.add_clip(
+                let clip_id = tl.add_clip_configured(
                     current_track_id.clone(),
                     Some(clip_name),
                     Some(start_sec),
@@ -863,7 +857,7 @@ pub(super) fn import_midi_as_take(
         merged.source_path = source_path.clone();
         merged.preview.enabled = pitch_source.is_none();
         let length = merged.effective_length_sec().max(0.1);
-        let clip_id = tl.add_clip(
+        let clip_id = tl.add_clip_configured(
             current_track_id.clone(),
             Some(file_stem.clone()),
             Some(start_sec),
@@ -911,7 +905,7 @@ pub(super) fn import_midi_as_take(
             } else {
                 format!("{} - {}", file_stem, data.name)
             };
-            let clip_id = tl.add_clip(
+            let clip_id = tl.add_clip_configured(
                 current_track_id.clone(),
                 Some(name),
                 Some(start_sec),
@@ -1051,11 +1045,17 @@ pub(super) fn create_midi_clip(
         .then(hifishifter_kernel::midi_take::PitchSourceOptions::default);
     let mut tl = state.timeline.lock_or_recover();
     state.checkpoint_timeline(&tl, crate::state::HistoryOp::AddClip);
-    let clip_id =
-        match tl.create_midi_clip(track_id, start_sec, length_sec, name, pitch_source, init) {
-            Ok(clip_id) => clip_id,
-            Err(error) => return serde_json::json!({"ok": false, "error": error}),
-        };
+    let clip_id = match tl.create_midi_clip_configured(
+        track_id,
+        start_sec,
+        length_sec,
+        name,
+        pitch_source,
+        init,
+    ) {
+        Ok(clip_id) => clip_id,
+        Err(error) => return serde_json::json!({"ok": false, "error": error}),
+    };
     tl.sync_clip_takes_from_flat();
     state.audio_engine.update_timeline(tl.clone());
     // Read the snapshot before `drop(tl)`: it is the sole authority on what the take is now and
@@ -1286,7 +1286,7 @@ pub(super) fn bake_midi_pitch_source(
     }
     // Baking is a "source" step too: the user sees "vocal pitch line source", not "edit MIDI".
     state.checkpoint_timeline(&tl, crate::state::HistoryOp::EditMidiPitchSource);
-    let outcome = match tl.bake_midi_pitch_source(&request, "Pitch Source") {
+    let outcome = match tl.bake_midi_pitch_source_configured(&request, "Pitch Source") {
         Ok(outcome) => outcome,
         Err(error) => return error_payload(&error),
     };
@@ -1334,7 +1334,6 @@ pub(super) fn set_midi_preview(
     payload
 }
 
-///
 /// Export a MIDI take's polyphonic content directly, without flattening the pitch curve.
 ///
 /// With `note_indices = Some(..)` only those notes are exported ("export selection"); tempo map,

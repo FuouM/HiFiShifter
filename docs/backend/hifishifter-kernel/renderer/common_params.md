@@ -16,6 +16,9 @@ would give double gain).
 
 ## `DYN_FOLLOW_ORIG`
 
+Defined in `param_defaults.rs` (a crate leaf shared with `state`), together with `DYN_PARAM_ID`,
+`resample_dyn_curve`, `dyn_frame_is_unset` and `dyn_explicit_target` below.
+
 Why a sentinel is needed: the legal range of dyn is `0..1` (0 = full silence, 1.0 = reference
 level), so "1.0" semantically means "flatten this section to the reference level" and is **not** a
 no-op. "Do not change loudness" can only be expressed by a marker outside the range, `-1.0`.
@@ -214,6 +217,8 @@ unaffected).
 
 ## `resample_dyn_curve`
 
+(In `param_defaults.rs`.)
+
 Linear time-domain resampling of a DYN curve: **never interpolate across the sentinel**.
 
 Why the generic linear resampler cannot be reused: the `-1` of `dyn` (`DYN_FOLLOW_ORIG`) is not a
@@ -254,6 +259,8 @@ isomorphism convention of frontend `paramRanges::computeDynGain` and backend `co
 the same). Any change of the decision must be made in this function.
 
 ## `dyn_frame_is_unset`
+
+(In `param_defaults.rs`.)
 
 For the `get_param_frames(with_sentinel)` bitmap. The bitmap and the target-level resolution
 **must share their source**: write-back paths (smooth / quantise / average / drag commit /

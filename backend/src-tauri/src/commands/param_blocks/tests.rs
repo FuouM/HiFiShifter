@@ -42,6 +42,7 @@ fn state_without_analysis() -> (AppState, String, String, String) {
             Some(0.0),
             Some(2.0),
             Some("a.wav".into()),
+            Default::default(),
         );
         root
     };
