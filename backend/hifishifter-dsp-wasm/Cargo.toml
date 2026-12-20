@@ -1,0 +1,31 @@
+# The kernel's DSP, compiled to WebAssembly for the TypeScript backend.
+#
+# Why a separate crate: the TS port (docs/plans/2026-12-20-ts-port.md) keeps the DSP in
+# Rust and calls it from TS. This crate is the only wasm-facing surface: a small C ABI
+# over `hifishifter-kernel` (no wasm-bindgen, so the same module loads under Node's WASI,
+# a browser WASI shim and a webview alike). Build with `scripts/wasm/build-dsp-wasm.sh`.
+#
+# Native builds compile it too (`cargo test --workspace`): the exported functions are
+# plain Rust functions there, and the native tests pin the reference outputs the wasm
+# smoke test compares against.
+[package]
+name = "hifishifter-dsp-wasm"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "HiFiShifter kernel DSP as a WebAssembly module for the TypeScript backend"
+
+[lib]
+name = "hifishifter_dsp_wasm"
+crate-type = ["cdylib", "rlib"]
+
+[lints]
+workspace = true
+
+[dependencies]
+# No default features: no ONNX Runtime (inference runs in onnxruntime-web on the TS side),
+# no SoundTouch DLL loading and no vslib.
+hifishifter-kernel.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

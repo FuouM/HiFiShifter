@@ -1,0 +1,171 @@
+//! A C ABI over the kernel's DSP, for the TypeScript backend.
+//!
+//! # Calling convention
+//!
+//! The host (TS) owns no Rust memory directly. It asks for a buffer with [`hfs_alloc`],
+//! copies its input in, calls a DSP entry point and reads the result:
+//!
+//! - Entry points return a pointer to an `f32` array, or null on failure.
+//! - [`hfs_result_len`] gives the length (in `f32` elements) of the last result.
+//! - On failure, [`hfs_error_ptr`] / [`hfs_error_len`] give a UTF-8 message.
+//! - The host frees every buffer it allocated and every result with [`hfs_free_f32`].
+//!
+//! Why not wasm-bindgen: the module is built for `wasm32-wasip1` (the C++ parts of the
+//! kernel need a libc++), and a plain C ABI loads the same way under Node's `node:wasi`,
+//! a browser WASI shim and a webview.
+//!
+//! The module is single-threaded: results and errors live in one slot each, overwritten
+//! by the next call.
+
+use std::cell::RefCell;
+
+thread_local! {
+    static LAST_LEN: RefCell<usize> = const { RefCell::new(0) };
+    static LAST_ERROR: RefCell<String> = const { RefCell::new(String::new()) };
+}
+
+/// ABI version. Bump when an exported signature changes; the TS loader checks it.
+pub const ABI_VERSION: u32 = 1;
+
+#[no_mangle]
+pub extern "C" fn hfs_abi_version() -> u32 {
+    ABI_VERSION
+}
+
+/// Allocates `len` zeroed `f32` values and returns the pointer (never null for `len > 0`).
+#[no_mangle]
+pub extern "C" fn hfs_alloc_f32(len: usize) -> *mut f32 {
+    into_raw(vec![0.0f32; len])
+}
+
+/// Frees a buffer from [`hfs_alloc_f32`] or a result of an entry point.
+///
+/// # Safety
+/// `ptr` must come from this module with exactly `len` elements, and be freed once.
+#[no_mangle]
+pub unsafe extern "C" fn hfs_free_f32(ptr: *mut f32, len: usize) {
+    if ptr.is_null() {
+        return;
+    }
+    // SAFETY: `into_raw` leaked a boxed slice of exactly `len` elements at `ptr`.
+    drop(unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(ptr, len)) });
+}
+
+/// Length (in `f32` elements) of the last successful result.
+#[no_mangle]
+pub extern "C" fn hfs_result_len() -> usize {
+    LAST_LEN.with(|len| *len.borrow())
+}
+
+/// Pointer to the last error message (UTF-8, not NUL-terminated).
+#[no_mangle]
+pub extern "C" fn hfs_error_ptr() -> *const u8 {
+    LAST_ERROR.with(|e| e.borrow().as_ptr())
+}
+
+/// Byte length of the last error message.
+#[no_mangle]
+pub extern "C" fn hfs_error_len() -> usize {
+    LAST_ERROR.with(|e| e.borrow().len())
+}
+
+/// WORLD Harvest f0 in Hz per frame (0 = unvoiced), as the CLAP shell's ONNX-free path.
+///
+/// # Safety
+/// `samples` must point to `len` readable `f32` values.
+#[no_mangle]
+pub unsafe extern "C" fn hfs_world_f0(
+    samples: *const f32,
+    len: usize,
+    sample_rate: u32,
+    frame_period_ms: f64,
+) -> *mut f32 {
+    // SAFETY: the caller guarantees `len` readable values at `samples`.
+    let input = unsafe { input_slice(samples, len) };
+    finish(Ok(world_f0(input, sample_rate, frame_period_ms)))
+}
+
+/// Offline Signalsmith time stretch of interleaved PCM (1 or 2 channels).
+///
+/// # Safety
+/// `samples` must point to `len` readable `f32` values.
+#[no_mangle]
+pub unsafe extern "C" fn hfs_stretch_offline(
+    samples: *const f32,
+    len: usize,
+    channels: u32,
+    sample_rate: u32,
+    time_ratio: f64,
+) -> *mut f32 {
+    // SAFETY: the caller guarantees `len` readable values at `samples`.
+    let input = unsafe { input_slice(samples, len) };
+    finish(stretch_offline(
+        input,
+        channels as usize,
+        sample_rate,
+        time_ratio,
+    ))
+}
+
+/// Safe core of [`hfs_world_f0`] (shared with the native reference tests).
+pub fn world_f0(samples: &[f32], sample_rate: u32, frame_period_ms: f64) -> Vec<f32> {
+    hifishifter_kernel::world_vocoder::estimate_f0_hz(samples, sample_rate, frame_period_ms)
+}
+
+/// Safe core of [`hfs_stretch_offline`].
+pub fn stretch_offline(
+    samples: &[f32],
+    channels: usize,
+    sample_rate: u32,
+    time_ratio: f64,
+) -> Result<Vec<f32>, String> {
+    hifishifter_kernel::sstretch::try_time_stretch_interleaved_offline(
+        samples,
+        channels,
+        sample_rate,
+        time_ratio,
+        0,
+    )
+}
+
+unsafe fn input_slice<'a>(ptr: *const f32, len: usize) -> &'a [f32] {
+    if ptr.is_null() || len == 0 {
+        return &[];
+    }
+    // SAFETY: forwarded from the entry point's contract.
+    unsafe { std::slice::from_raw_parts(ptr, len) }
+}
+
+fn finish(result: Result<Vec<f32>, String>) -> *mut f32 {
+    match result {
+        Ok(values) => {
+            LAST_LEN.with(|len| *len.borrow_mut() = values.len());
+            into_raw(values)
+        }
+        Err(message) => {
+            LAST_LEN.with(|len| *len.borrow_mut() = 0);
+            LAST_ERROR.with(|e| *e.borrow_mut() = message);
+            std::ptr::null_mut()
+        }
+    }
+}
+
+fn into_raw(values: Vec<f32>) -> *mut f32 {
+    Box::into_raw(values.into_boxed_slice()) as *mut f32
+}
+
+/// The WASI libc++ is built with exceptions, the kernel's C++ never throws on valid input,
+/// and the module is built without wasm exception handling. A throw aborts, which is what
+/// a wasm build without exception support would do anyway.
+#[cfg(target_family = "wasm")]
+mod cxx_exception_stubs {
+    #[no_mangle]
+    pub extern "C" fn __cxa_allocate_exception(_size: usize) -> *mut u8 {
+        std::process::abort()
+    }
+
+    #[no_mangle]
+    pub extern "C" fn __cxa_throw(_exception: *mut u8, _type_info: *mut u8, _dtor: *mut u8) -> ! {
+        std::process::abort()
+    }
+}

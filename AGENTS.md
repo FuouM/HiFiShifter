@@ -45,6 +45,7 @@ pwsh scripts/checks/run-rust-gates.ps1
 | `hifishifter-host-link` | `hifishifter-host-link` | Lock-free two-file workspace handoff (`manifest.hfslink` + `edits.hfsedit` + sample-hashed float WAVs). |
 | `hifishifter-clipboard` | `hifishifter-clipboard` | Native OS + REAPER / VocalShifter / MIDI clipboard codecs. |
 | `hifishifter-mcp` | `hifishifter-mcp` | Streamable HTTP (`rmcp`) + `stdio` proxy, instance discovery, and typed `EditorRequest` schemas (`docs/schemas/`). |
+| `hifishifter-dsp-wasm` | `hifishifter-dsp-wasm` | The kernel's DSP as a `wasm32-wasip1` module with a plain C ABI, for the TypeScript backend (`docs/plans/2026-12-20-ts-port.md`). Kernel with no default features (no ONNX, no SoundTouch DLL). Build: `scripts/wasm/build-dsp-wasm.sh`; check: `node scripts/wasm/smoke-dsp-wasm.mjs`. |
 
 *(Separate out-of-workspace crate: `backend/hfs-gui` — standalone GUI helper process for Linux/Unix plugin embedding; remember to format its `Cargo.toml` when editing it.)*
 
