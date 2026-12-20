@@ -1,33 +1,22 @@
-//! 传输会话（TransportSession）：一次“播放”从开始到停止的显式生命周期。
+//! Transport session (`TransportSession`): the explicit lifecycle of one play, start to stop.
 //!
-//! 旧代码用四个互相独立的信号推断“在不在播”：kPlaying、位置有没有动、输入内容
-//! 有没有变、prefetch 播放位。停播后宿主仍送块时，这四个信号可以同时给出“在走”的
-//! 假象。这里把它们收敛成一个状态机：只有 Starting（有界起播窗口）或 Rolling
-//! 允许时间前进；Paused 与 Stopped 一律冻结。
-//!
-//! 【本轮的职责收缩】它只回答“这是不是同一次播放、何时冻结”。坐标域由
-//! `HostClock` 回答，离线/冻结预览由 `ProcessingPass` 回答。三者顺序固定：
-//! ProcessingPass -> HostClock -> TransportSession。
-//!
-//! 【为什么 Starting -> Rolling 不递增 epoch】VEGAS Event FX 的域切换恰好发生在
-//! kPlaying 上升沿：pre-roll 的绝对域块先打开 Starting 窗口，下一块 kPlaying 置位
-//! 并切到相对域。若这里把上升沿判成新会话，域切换就永远没有机会执行 —— 现场
-//! 那 0.68 秒绝对域首段正是这样留下的。
+//! Design notes: docs/backend/hifishifter-capture/transport.md
 
-/// 传输会话的相位。
+/// Phase of a transport session.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum SessionPhase {
     #[default]
     Idle,
-    /// 已经收到块，但宿主的 kPlaying 还没置位；只允许一个有界的起点窗口。
+    /// Blocks arrive but the host `kPlaying` is not set yet; only a bounded start window.
     Starting,
-    /// 宿主明确在播放。
+    /// The host is explicitly playing.
     Rolling,
-    /// kPlaying 已落，但捕获仍 armed：可以续录，位置必须冻结。
+    /// `kPlaying` fell but capture is still armed: may keep recording, position must freeze.
     Paused,
-    /// 用户停止 / 离线 pass 结束。
+    /// User stopped / offline pass ended.
     Stopped,
-    /// 离线 pass 的本地游标（由 ProcessingPass 驱动，保留编码兼容）。
+    /// Local cursor of an offline pass (driven by `ProcessingPass`; kept for encoding
+    /// compatibility).
     OfflineRolling,
 }
 
@@ -73,23 +62,14 @@ impl SessionPhase {
     }
 }
 
-/// 宿主喂给我们的东西属于哪一类时间轴。
-///
-/// 【为什么要分两类】"宿主没报传输"有两种完全不同的成因：
-///
-///   * **起播前预热**：真的还没开始，窗口一关就该冻结；
-///   * **钉住的时间轴**：宿主在渲染/离线出图，它不报 kPlaying、也不动位置，却持续
-///     把彼此不同的音频按块喂进来。那不是预热，是一条**时间轴** —— 该一直推进到它
-///     改口为止。
-///
-/// 把后者当前者，窗口就每秒重开一次，每次重开都伴随一个新 epoch，而新 epoch 会把
-/// 位置重锚回 `raw_start`（= 0）：现场那 31 次"每 1.024 s 重来一遍"正是这样来的。
+/// Which kind of timeline the host feeds us (warm-up before start vs a pinned timeline).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum FeedKind {
-    /// 宿主报传输（kPlaying / offline），或它开始报新位置：一切以宿主为准。
+    /// The host reports transport (`kPlaying` / offline) or starts reporting a new position:
+    /// follow the host.
     #[default]
     Transport,
-    /// 宿主不报传输、却持续喂彼此不同的音频：这是一条钉住的时间轴。
+    /// The host reports no transport but keeps feeding different audio: a pinned timeline.
     Pinned,
 }
 
@@ -116,32 +96,20 @@ impl FeedKind {
     }
 }
 
-/// "第一块 raw 未知"的哨兵。
-///
-/// 【为什么不用 0】工程 0 是合法起点；用 0 当哨兵会让「首块在工程 0」被读成「未知」。
+/// Sentinel for "first raw reading unknown" (not 0: project 0 is a legal start).
 pub const NO_RAW: i64 = i64::MIN;
 
-/// 工程位置的来源（环境变量 `HFS_CAPTURE_MAP`）。
-///
-/// 【为什么这是一个可切换的判据】"喂入域的第几帧对应工程第几帧"是这一轮唯一改变
-/// 声音位置的决定。它有三种历史答案，而它们在产物上**完全同形**（都是"某段音频
-/// 出现在错误的时间上"）：
-///
-///   * `clip`（默认，本轮）：由捕获片段在工程里的位置决定 —— 唯一有证据的答案；
-///   * `origin`（第四轮）：喂入域的 0 就是工程 0；
-///   * `raw`（第三轮）：喂入域的 0 是首块 `projectTimeSamples`。
-///
-/// 留一个开关，现场就能**一键对照**三种映射，不必重新出包 —— 与 `HFS_PINNED_FEED` /
-/// `HFS_RENDER_RUN` / `HFS_HOST_WAIT_MS` 同一条纪律。判读方法：把同一段素材渲染三次，
-/// 只有正确的那个映射会给出零偏移。
+/// Source of the project position (env `HFS_CAPTURE_MAP`): a switchable criterion so the field
+/// can compare the three historical mappings without a new build.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum CaptureMapMode {
-    /// 工程位置由捕获片段的位置决定（`project = clip_start + (tape - clip_source_start)`）。
+    /// Position decided by the capture clip position
+    /// (`project = clip_start + (tape - clip_source_start)`).
     #[default]
     Clip,
-    /// 喂入域的 0 = 工程 0（第四轮行为）。
+    /// Feed-domain 0 = project 0 (round-4 behaviour).
     Origin,
-    /// 喂入域的 0 = 首块 `projectTimeSamples`（第三轮行为）。
+    /// Feed-domain 0 = first block `projectTimeSamples` (round-3 behaviour).
     Raw,
 }
 
@@ -155,11 +123,8 @@ impl CaptureMapMode {
     }
 }
 
-/// 当前的工程位置来源。
-///
-/// 【为什么 `HFS_PINNED_ORIGIN` 还留着】它是第三轮那个开关的名字。现场脚本与排查
-/// 笔记里都写着它，直接删掉会让"照着旧笔记复现"变成一次静默的无效操作。这里把它
-/// 读成 `HFS_CAPTURE_MAP=raw` 的别名，并在日志里记一条 deprecation。
+/// The current project-position source. `HFS_PINNED_ORIGIN` is still read as a deprecated alias
+/// of `HFS_CAPTURE_MAP=raw`.
 pub fn capture_map_mode() -> CaptureMapMode {
     static MODE: std::sync::OnceLock<CaptureMapMode> = std::sync::OnceLock::new();
     *MODE.get_or_init(|| {
@@ -190,10 +155,7 @@ pub fn capture_map_mode() -> CaptureMapMode {
     })
 }
 
-/// 锚点策略（环境变量 `HFS_CAPTURE_ANCHOR`）。
-///
-/// 【为什么它必须与 `HFS_CAPTURE_MAP` 分开】`MAP` 回答"用哪张表"，`ANCHOR` 回答
-/// "表的零点在哪"。两者正交，而且各自的错误在产物上同形 —— 分开才能一键定位。
+/// Anchor policy (env `HFS_CAPTURE_ANCHOR`), orthogonal to `HFS_CAPTURE_MAP`.
 pub fn capture_anchor_mode() -> crate::project_map::AnchorPolicy {
     use crate::project_map::AnchorPolicy;
     static MODE: std::sync::OnceLock<AnchorPolicy> = std::sync::OnceLock::new();
@@ -220,27 +182,18 @@ pub fn capture_anchor_mode() -> crate::project_map::AnchorPolicy {
     })
 }
 
-/// 一条喂入流**自己的**走带位置。只有一个域。
-///
-/// 【为什么它必须与工程位置分开】此前同一个 `i64` 同时被当成"喂入流的第几帧"与
-/// "工程第几帧"，于是"钉住流的 0 是不是工程 0"这个问题只能靠一个环境变量回答
-/// （见 `CaptureMapMode`）。答案是两个都不是：喂入域的 0 是**这条流**的
-/// 第一帧，它在工程里的位置由 `project_map::FeedAnchor` 给出。
-///
-/// 【为什么不在这里存 origin】存了它，下一个读代码的人就会拿它当工程起点 ——
-/// 那正是上一轮的错误。本类型只回答"这条流已经喂进来多少帧"，一个纯粹的计数。
+/// The own position of one feed stream (one domain only): a pure count of frames fed so far.
+/// It stores no project origin on purpose.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TapeCursor {
-    /// 本遍已经喂进来的帧数（从 0 起，**提级不重置、不复用**）。
+    /// Frames fed in this pass (from 0; promotion neither resets nor reuses it).
     pub frames: u64,
-    /// 首块宿主读数（只作诊断；`NO_RAW` = 未知）。
+    /// First host reading (diagnostic only; `NO_RAW` = unknown).
     pub first_raw: i64,
 }
 
 impl Default for TapeCursor {
-    /// 【为什么手写而不是 derive】`derive(Default)` 会给 `first_raw` 一个 0，而 0 是
-    /// **合法的宿主读数**（工程 0）。用 0 当"未知"会让"首块在工程 0"被读成"未知"，
-    /// 于是 `note_first_raw` 永远记不下第一块 —— 诊断值静默变成假的。
+    /// Handwritten, not derived: `first_raw` must default to `NO_RAW`, not 0.
     fn default() -> Self {
         Self {
             frames: 0,
@@ -250,26 +203,26 @@ impl Default for TapeCursor {
 }
 
 impl TapeCursor {
-    /// 归零（传输事件 / 复位）。
+    /// Reset to zero (transport event / reset).
     pub fn reset(&mut self) {
         *self = Self::default();
     }
 
-    /// 记下首块的宿主读数（只诊断，不参与换算）。
+    /// Records the host reading of the first block (diagnostic only, not used for conversion).
     pub fn note_first_raw(&mut self, raw: i64) {
         if self.first_raw == NO_RAW {
             self.first_raw = raw;
         }
     }
 
-    /// 本块之后的走带位置（喂入域）。
+    /// Position after this block (feed domain).
     pub fn advance(&mut self, frames: u32) -> u64 {
         self.frames = self.frames.saturating_add(u64::from(frames));
         self.frames
     }
 }
 
-/// 一个传输会话的纯状态。
+/// The pure state of a transport session.
 #[derive(Clone, Copy, Debug)]
 pub struct TransportSession {
     pub epoch: u64,
@@ -277,18 +230,16 @@ pub struct TransportSession {
     pub session_frames: u64,
     pub last_playing: bool,
     pub max_start_window_frames: u64,
-    /// 这一块属于哪一类时间轴。
+    /// Which kind of timeline this block belongs to.
     pub feed: FeedKind,
-    /// 起点窗口是否**已经用掉**（一次性）。只有真正的传输事件能让它复原。
+    /// Whether the start window is already spent (single-use); only a real transport event
+    /// restores it.
     pub window_spent: bool,
-    /// "raw 被钉住 + 没有 kPlaying"期间收到的、彼此不同的有信号帧数。
-    /// 到 [`FEED_PROMOTE_SEC`] 就把窗口提级成 [`FeedKind::Pinned`]。
+    /// Distinct frames with signal received while raw is pinned and `kPlaying` is off; at
+    /// [`FEED_PROMOTE_SEC`] the window is promoted to [`FeedKind::Pinned`].
     pub pinned_signal_frames: u64,
-    /// 这条喂入流自己的走带位置（见 [`TapeCursor`]）。
-    ///
-    /// 【为什么它必须跨块存活】本结构体每块都是临时重建的（见 playback.rs 的构造），
-    /// 所以它像 feed / window_spent / pinned_signal_frames 一样持久化在流几何里，
-    /// 在构造时读入、observe 之后写回。
+    /// The feed stream's own position (see [`TapeCursor`]). Persisted in the stream geometry
+    /// because this struct is rebuilt per block (see `playback.rs`).
     pub tape: TapeCursor,
 }
 
@@ -308,22 +259,12 @@ impl Default for TransportSession {
     }
 }
 
-/// 一只钉住的喂入流要跑多久才被认出来（秒）。
-///
-/// 【为什么是 0.5】足以排除"预卷的第一块"（它通常只有一块），又远小于任何一次真实
-/// 渲染。它与起点窗口（1 秒）的关系是"窗口的一半"：识别必须在窗口用掉**之前**发生，
-/// 否则位置已经冻结过一段，再推进就出现了洞。
+/// How long a pinned feed must run before it is recognized, in seconds: half the start window,
+/// so recognition happens before the window is spent.
 pub const FEED_PROMOTE_SEC: f64 = 0.5;
 
-/// 钉住喂入流的**行为**开关（环境变量 `HFS_PINNED_FEED=0` 关闭）。
-///
-/// 【为什么要有开关】这条判据改变的是"位置由谁决定"：开着时我们不再把位置拉回锚点，
-/// 输出随宿主喂入的顺序走。判据本身有三道（pinned + 有信号 + 未布防），但"某个宿主
-/// 的块序列恰好长得像钉住"这种误判在离线环境里无法穷举。留一个开关，现场就能一键退回
-/// 旧行为，不必重新出包 —— 与 `HFS_RENDER_RUN` 同一条纪律。
-///
-/// 【为什么用 OnceLock 而不是每次读环境变量】它在音频线程上被调用；getenv 只在进程内
-/// 第一次发生，之后是一次原子读。
+/// Behaviour switch for pinned feeds (env `HFS_PINNED_FEED=0` disables), read once via
+/// `OnceLock` because it is called on the audio thread.
 pub fn pinned_feed_enabled() -> bool {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ENABLED.get_or_init(|| {
@@ -331,7 +272,7 @@ pub fn pinned_feed_enabled() -> bool {
     })
 }
 
-/// 本块看到的传输事实。
+/// Transport facts seen in this block.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SessionInput {
     pub playing: bool,
@@ -340,44 +281,39 @@ pub struct SessionInput {
     pub host_reset: bool,
     pub offline: bool,
     pub frames: u32,
-    /// 宿主这一块报的位置与上一块相同（"钉住"）。
+    /// The host position of this block equals the previous one ("pinned").
     pub pinned: bool,
-    /// 这一块有**彼此不同**的非静音内容（不是同一份缓冲的重复投递）。
+    /// This block has distinct non-silent content (not a repeat of the same buffer).
     pub signal: bool,
-    /// 捕获已武装：录制中绝不发明时间（录制的时间只能来自宿主）。
+    /// Capture is armed: never invent time while recording (it can only come from the host).
     pub armed: bool,
-    /// 宿主这一块报的原始位置（帧）。只用于给 [`TapeCursor`] 记首块诊断值。
+    /// Raw host position of this block (frames); only used for the [`TapeCursor`] first-block
+    /// diagnostic.
     pub raw_start: i64,
-    /// 本块之前这条流已经有块了（`!had` 的反面）。
-    ///
-    /// 【为什么要显式传】"首块"是喂入流起点的唯一可用证据：首块上 `pinned` 天然为假
-    /// （没有上一块可比），而漏掉它会让整条时间轴晚一块才开始。
+    /// This stream already had blocks before this one. Passed explicitly because "first block"
+    /// is the only evidence of the feed start (see the design notes).
     pub had_previous: bool,
 }
 
-/// 状态机结论。
+/// State machine verdict.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SessionDecision {
     pub phase: SessionPhase,
     pub new_epoch: bool,
-    /// 本块是否有权推进位置 / 写捕获。
+    /// Whether this block may advance the position / write capture.
     pub transport_active: bool,
-    /// 起点窗口还开着：窗口内的块可以按块长前进，即使 kPlaying 还是 0。
+    /// The start window is open: blocks inside it advance by block length even if `kPlaying`
+    /// is 0.
     pub start_window_open: bool,
-    /// 本块之后的喂入流类别（用于诊断与 `playback` 侧的决策）。
+    /// Feed kind after this block (for diagnostics and `playback` decisions).
     pub feed: FeedKind,
-    /// 本块刚刚完成了"窗口 → 钉住的喂入流"的提级。
+    /// This block just completed the "window -> pinned feed" promotion.
     pub promoted: bool,
-    /// 本块属于「钉住候选」，但还没到 0.5 s 提级。
-    ///
-    /// 【为什么候选也要算进喂入域】候选块已经按块长推进位置了（起点窗口）。若只有
-    /// 提级之后的块走 TapeCursor，前 0.5 s 就会留在 raw 域里，接缝处出现一个洞。
+    /// This block is a pinned candidate that has not reached the 0.5 s promotion yet. It still
+    /// counts in the feed domain (see the design notes).
     pub candidate: bool,
-    /// 本块**之前**已经喂进来的帧数（喂入域，含起点窗口里的块）。
-    ///
-    /// 【为什么不再附带一个 origin】工程位置**不在这里**：它由
-    /// `project_map::ProjectMapCell` 从磁带帧号算出来。把 origin 放在这里，下一个读
-    /// 代码的人就会拿它当工程起点 —— 那正是上一轮的错误。
+    /// Frames fed before this block (feed domain, including blocks in the start window). No
+    /// origin is attached: the project position comes from `project_map::ProjectMapCell`.
     pub tape_frames_before: u64,
 }
 
@@ -391,36 +327,34 @@ impl TransportSession {
         session
     }
 
-    /// 起点窗口对应多少帧（= 1 秒 × 采样率；见 `with_rate`）。
+    /// Frames of the start window (= 1 s x sample rate; see `with_rate`).
     fn window_frames(&self) -> u64 {
         self.max_start_window_frames.max(1)
     }
 
-    /// 提级成"钉住的喂入流"需要多少帧有信号内容。
-    ///
-    /// 【为什么取窗口的一半】见 [`FEED_PROMOTE_SEC`]：识别必须在窗口用掉之前完成。
+    /// Frames with signal needed to promote to a pinned feed (half the window; see
+    /// [`FEED_PROMOTE_SEC`]).
     fn promote_frames(&self) -> u64 {
         ((self.window_frames() as f64) * FEED_PROMOTE_SEC)
             .round()
             .max(1.0) as u64
     }
 
-    /// 【规则 1】真正的传输事件：宿主在报播放 / 离线，或它开始报新位置。
-    ///
-    /// 它同时复原起点窗口与提级计数 —— "钉住的时间轴"到这一刻结束了。
+    /// Rule 1: a real transport event (host reports play / offline, or a new position). It
+    /// restores both the start window and the promotion count.
     fn note_transport(&mut self) {
         self.feed = FeedKind::Transport;
         self.window_spent = false;
         self.pinned_signal_frames = 0;
-        // 【为什么连时间轴一起归零】规则 1 的语义是「钉住流到此结束」。留着 frames 会
-        // 让下一条钉住流从上一条的末尾接着数 —— 一次渲染就凭空多出几十秒的偏移。
+        // The timeline is zeroed too: keeping `frames` would make the next pinned stream count
+        // on from the end of the previous one.
         self.tape.reset();
     }
 
-    /// 前进一步。host_reset = 宿主位置倒退或跳变；它是新会话的强证据之一。
+    /// Advances one step. `host_reset` = host position went backwards or jumped (strong
+    /// evidence of a new session). Rules: see the design notes.
     pub fn observe(&mut self, input: SessionInput) -> SessionDecision {
-        // 【本块之前已经喂进来多少帧】必须在任何分支之前读：下面 `note_transport` 会
-        // 在传输事件上把它清零。
+        // Frames fed before this block: read before any branch, `note_transport` clears it.
         let tape_frames_before = self.tape.frames;
         let mut candidate = false;
         let mut new_epoch = false;
@@ -428,8 +362,7 @@ impl TransportSession {
         let mut start_window_open = false;
         let mut promoted = false;
 
-        // 【规则 1：传输优先】宿主报播放、报离线，或开始报**新位置**，都说明它在
-        // 自己的时间轴上走 —— 钉住的喂入流到此结束。
+        // Rule 1, transport first: the host walks its own timeline; a pinned feed ends here.
         if input.playing || input.offline || !input.pinned {
             self.note_transport();
         }
@@ -457,14 +390,14 @@ impl TransportSession {
 
         if input.playing {
             match self.phase {
-                // 真正的新起播：从 Idle / Paused / Stopped 进入 Rolling。
+                // A real new start: into Rolling from Idle / Paused / Stopped.
                 SessionPhase::Idle | SessionPhase::Paused | SessionPhase::Stopped => {
                     self.epoch = self.epoch.saturating_add(1);
                     self.session_frames = 0;
                     self.phase = SessionPhase::Rolling;
                     new_epoch = true;
                 }
-                // 【关键】pre-roll 与正文是同一次演奏：不新开 epoch。
+                // Key: pre-roll and body are one performance; no new epoch.
                 SessionPhase::Starting => {
                     self.phase = SessionPhase::Rolling;
                 }
@@ -475,11 +408,8 @@ impl TransportSession {
             self.session_frames = self.session_frames.saturating_add(u64::from(input.frames));
             transport_active = true;
         } else if self.feed == FeedKind::Pinned {
-            // 【规则 2：钉住的喂入流一直走到宿主改口】
-            //
-            // 不新开 epoch、不重开窗口、不动锚点：位置由调用方按块长继续往下数。
-            // 这就是"一次渲染只有一个 pass"的全部秘密 —— 位置重锚只可能由新 epoch
-            // 触发，而这条分支一个都不产生。
+            // Rule 2: a pinned feed runs until the host changes its tune. No new epoch, no
+            // reopened window, no anchor change; the caller keeps counting by block length.
             self.phase = SessionPhase::Rolling;
             self.session_frames = self.session_frames.saturating_add(u64::from(input.frames));
             transport_active = true;
@@ -490,19 +420,19 @@ impl TransportSession {
                 self.phase = SessionPhase::Starting;
                 new_epoch = true;
             }
-            // 【规则 4：窗口是一次性的】用掉之后只有规则 1 能让它复原。
+            // Rule 4: the window is single-use; only rule 1 restores it.
             start_window_open = !self.window_spent && self.session_frames < self.window_frames();
             transport_active = start_window_open;
             self.session_frames = self.session_frames.saturating_add(u64::from(input.frames));
         } else if self.last_playing || self.phase == SessionPhase::Rolling {
-            // 【停播优先于窗口】kPlaying 从 1 落到 0：立即冻结。绝不再用内容变化/静音
-            // 重新解释，也不再给起点窗口续命（那不是"还没开始"，是"已经停了"）。
+            // Stop wins over the window: `kPlaying` 1 -> 0 freezes at once; never reinterpret
+            // from content change/silence or extend the start window.
             self.phase = SessionPhase::Paused;
         } else if !self.window_spent
             && self.phase == SessionPhase::Starting
             && self.session_frames < self.window_frames()
         {
-            // 起播窗口：宿主还来不及置 kPlaying，但窗口有严格上限。
+            // Start window: the host has not set `kPlaying` yet, but the window is bounded.
             start_window_open = true;
             transport_active = true;
             self.session_frames = self.session_frames.saturating_add(u64::from(input.frames));
@@ -510,16 +440,8 @@ impl TransportSession {
             self.phase = SessionPhase::Paused;
         }
 
-        // 【规则 3：窗口 → 钉住的喂入流】
-        //
-        // 【判据为什么是这三条】`pinned` 说明宿主没在报位置；`signal` 说明它喂的确实是
-        // 彼此不同的音频（排除 FL Studio 式的"停播反复送同一份缓冲"）；`!armed` 说明
-        // 用户没有在录（录制的时间只能来自宿主，插件绝不发明）。三条同时成立，才承认
-        // "这是一条钉住的时间轴"。
-        // 【首块也是这条喂入流的第一帧】`pinned` 在首块上天然为假（没有上一块可比），
-        // 但"宿主没在播放 + 块里有内容 + 没在录"已经足以说明它是一条喂入流的开头：
-        // 真实播放的 kPlaying 会同时到达，那时 `start_window_open` 根本不成立。
-        // 少算这一块，整条时间轴就从第 1 块之后才开始 —— 位置在提级处跳回 0。
+        // Rule 3: window -> pinned feed. All three criteria (`pinned`, `signal`, `!armed`) must
+        // hold; the first block counts too (see the design notes).
         if start_window_open
             && (input.pinned || !input.had_previous)
             && input.signal
@@ -538,18 +460,14 @@ impl TransportSession {
                 start_window_open = false;
             }
         }
-        // 【喂入域的推进】候选块与钉住块都算 —— 它们喂进来的就是这条时间轴的连续内容。
-        // 提级本身不改变 origin：一次渲染只有一个起点，提级只是「认出它是时间轴」。
-        // 【喂入域的推进】候选块与钉住块都算 —— 它们喂进来的就是这条时间轴的连续内容。
-        // 提级本身不改变走带位置：一次渲染只有一个起点，提级只是「认出它是时间轴」。
-        // 计数从**第一块**就开始，于是提级那一刻位置是连续的（此前候选窗口的 0.489 s
-        // 会被算成一次硬跳变）。
+        // Feed-domain advance counts candidate and pinned blocks, from the first block, so the
+        // position is continuous at promotion; promotion itself does not change it.
         if candidate || self.feed == FeedKind::Pinned {
             self.tape.note_first_raw(input.raw_start);
             self.tape.advance(input.frames);
         }
 
-        // 【窗口用掉】跑到上限就是"用掉了"：此后不再重开，直到规则 1 复原它。
+        // Window spent: reaching the limit means "spent"; not reopened until rule 1.
         if self.session_frames >= self.window_frames() && self.feed == FeedKind::Transport {
             self.window_spent = true;
         }

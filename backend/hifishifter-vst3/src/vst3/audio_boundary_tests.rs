@@ -1,16 +1,14 @@
-//! `vst3.rs` 的音频边界测试（缓冲布局、清零、快照透传）。从内联模块纯搬到这里。
+//! Audio boundary tests of `vst3.rs` (buffer layout, clearing, snapshot pass-through).
 
 use super::*;
 use hifishifter_plugin::audio_abi::{AudioBusBuffers, ProcessData};
 use hifishifter_plugin_core::sync::MutexExt;
 
-/// 让文档上另有一个实例持 playback 角色。
-///
-/// 【为什么必须要它】"透传"的判据现在是**文档级**的：文档上没有任何 playback 实例时，
-/// 唯一的编辑实例会**接管渲染**（见 `host_audio_state_tests::
-/// a_sole_editor_instance_takes_over_rendering`），因为实测 Cubase 15 正是"只给一个
-/// 编辑实例、于是插件永远不发声"的形态。本文件的用例要测的是"编辑实例与播放实例**并存**时的
-/// 透传"（REAPER 的形态），所以必须把播放实例摆出来。
+/// Gives the document another instance holding the playback role. Pass-through is judged per
+/// document: with no playback instance the sole editor instance takes over rendering (see
+/// `host_audio_state_tests::a_sole_editor_instance_takes_over_rendering`, the Cubase 15 shape).
+/// These cases test editor and playback instances coexisting (the REAPER shape), so the playback
+/// instance must exist.
 pub(super) fn with_a_playback_sibling(
     model: &hifishifter_plugin::ara::model::ModelHandle,
 ) -> std::sync::Arc<hifishifter_plugin::render::extension::ExtensionOwner> {

@@ -1,8 +1,6 @@
-//! `HostEntry`（ARA↔VST3 COM 入口）的两条端到端用例，随壳从共享层搬来。
-//!
-//! 【为什么在壳里】它们驱动的是 `ara_entry.rs` 的 COM 面（`ara2_vst3_plugin_entry_bind`
-//! 与真 C++ companion shim），而那面只存在于本 crate。绑定决策本身（角色校验、幂等
-//! 复位）仍由共享层 `ara/binder.rs` 的用例覆盖。
+//! Two end-to-end cases of `HostEntry` (the ARA <-> VST3 COM entry), moved with the shell from the
+//! shared layer. They drive the COM surface of `ara_entry.rs` with the real C++ companion shim;
+//! the binding decisions themselves stay covered by `ara/binder.rs` in the shared layer.
 
 use super::*;
 use crate::ara_entry::HostEntry;
@@ -12,7 +10,8 @@ use ara2_bridge::core::ApiGeneration;
 use ara2_bridge::plugin::{FactoryBuilder, PluginBuilder};
 use ara2_bridge::sys::*;
 
-/// 真实空文档绑定也必须收到销毁；不依赖 first region assignment 猜 document。
+/// A real empty-document binding must also receive destruction; no guessing the document from the
+/// first region assignment.
 #[test]
 fn bound_native_entry_is_tombstoned_by_actual_document_teardown() {
     let _registry = hifishifter_plugin::test_support::shared_assert_registry();
@@ -47,7 +46,7 @@ fn bound_native_entry_is_tombstoned_by_actual_document_teardown() {
         structSize: std::mem::size_of::<ARADocumentProperties>(),
         name: c"bound empty".as_ptr(),
     };
-    // SAFETY: test host、factory 和 properties 保持到实际 controller 终止。
+    // SAFETY: the test host, factory and properties stay alive until the actual controller ends.
     let raw = unsafe {
         (factory
             .raw_copy()
@@ -55,23 +54,24 @@ fn bound_native_entry_is_tombstoned_by_actual_document_teardown() {
             .unwrap())(&host, &properties)
     };
     assert!(!raw.is_null());
-    // SAFETY: 原生工厂返回完整 packed 实例。
+    // SAFETY: the native factory returns a complete packed instance.
     let controller = unsafe { raw.read_unaligned() };
     let document = hifishifter_plugin::render::document::DocumentSession::lookup(
         controller.documentControllerRef as usize,
     )
     .unwrap();
-    // SAFETY: test factory backing 已保留到进程结束。
+    // SAFETY: the test factory backing is kept until the process ends.
     let association = unsafe { CompanionFactory::from_raw("bound", &*factory.as_raw()) }.unwrap();
     let owner = Arc::new(ExtensionOwner::default());
-    // `HostEntry` 现在自己建 companion（重开工程时要能重建），所以传原始 factory。
+    // `HostEntry` builds the companion itself (it must rebuild on project reopen), so pass the raw
+    // factory.
     let entry = HostEntry::new(association, CompanionRoles::all(), "bound", owner.clone()).unwrap();
-    // 探针必须指向**真正被绑定**的那一份 (HostEntry 内部的绑定)。
+    // The probe must point at the binding that is really bound (inside `HostEntry`).
     let probe = entry
         .lifetime_probe()
         .expect("HostEntry 必须持有初始绑定探针");
     let mut extension_raw = std::ptr::null();
-    // SAFETY: real C++ shim 调真实产品 bind，controller 存活且已登记。
+    // SAFETY: the real C++ shim calls the real product bind; the controller is alive and registered.
     assert_eq!(
         unsafe {
             ara2_vst3_plugin_entry_bind(
@@ -90,7 +90,7 @@ fn bound_native_entry_is_tombstoned_by_actual_document_teardown() {
     let identity = Box::new(0_u8);
     let key = (&*identity as *const u8) as u64;
     hifishifter_plugin::test_support::register_region_owner(key, document.id, 0).unwrap();
-    // SAFETY: extension 与 controller 保留；region 仅作为不透明身份。
+    // SAFETY: extension and controller are retained; the region is only an opaque identity.
     unsafe {
         let extension = extension_raw
             .cast::<ARAPlugInExtensionInstance>()
@@ -100,7 +100,7 @@ fn bound_native_entry_is_tombstoned_by_actual_document_teardown() {
             .unwrap())(extension.playbackRendererRef, key as *mut _);
     }
     assert_eq!(owner.assignments_snapshot(1), &[key]);
-    // SAFETY: actual controller destructor invokes ModelHandle::destroy_document。
+    // SAFETY: the actual controller destructor invokes ModelHandle::destroy_document.
     unsafe {
         ((*controller.documentControllerInterface)
             .destroyDocumentController
@@ -109,7 +109,8 @@ fn bound_native_entry_is_tombstoned_by_actual_document_teardown() {
     assert!(owner.has_no_assignments());
     assert!(owner.assigned_regions().is_err());
     assert!(!probe.controller_alive());
-    // SAFETY: native entry 仍保留 companion storage；销毁文档后回调必须被 tombstone 拒绝。
+    // SAFETY: the native entry still keeps the companion storage; after the document is destroyed
+    // the callback must be rejected by the tombstone.
     unsafe {
         let extension = extension_raw
             .cast::<ARAPlugInExtensionInstance>()
@@ -124,15 +125,14 @@ fn bound_native_entry_is_tombstoned_by_actual_document_teardown() {
     factory.entry().uninitialize().unwrap();
 }
 
-/// **重开工程：上一份文档关闭后，同一实例必须能重新绑定。**
+/// Reopening a project: after the previous document closes, the same instance must bind again.
 ///
-/// 【为什么这是问题二的主回归】companion 的 `bound` 是一次性的：`Drop` 都不复位它。
-/// 宿主重开工程复用同一个处理器实例，于是第二次 `bind` 必然被 "already bound" 拒绝。
-/// 上一版把这条误当成"宿主重复绑定"，把 null 扩展实例交给宿主 —— 插件加载了却永远
-/// 不绑，既有 ARA 数据与新导入音频都不加载，只有删掉插件再添加才好。
-///
-/// 本用例走真实 C++ shim：第一次绑定成功 → 关闭文档（`closed = true`，binding 保留）
-/// → 再次绑定必须**复位 companion 后成功**，而不是返回 null。
+/// The companion `bound` flag is one-shot (not even `Drop` resets it), and a reopened project
+/// reuses the same processor, so the second `bind` is rejected as "already bound". The old version
+/// took that for a duplicate host bind and handed a null extension instance to the host, so the
+/// plugin loaded but never bound. This runs the real C++ shim: first bind succeeds -> close the
+/// document (`closed = true`, binding kept) -> bind again must succeed after resetting the
+/// companion, not return null.
 #[test]
 fn a_reopened_document_rebinds_through_a_reset_companion() {
     use ara2_bridge::companion::CompanionFactory;
@@ -170,7 +170,7 @@ fn a_reopened_document_rebinds_through_a_reset_companion() {
         structSize: std::mem::size_of::<ARADocumentProperties>(),
         name: c"rebind".as_ptr(),
     };
-    // SAFETY: test host、factory 与 properties 保持到 controller 终止。
+    // SAFETY: the test host, factory and properties stay alive until the controller ends.
     let raw = unsafe {
         (factory
             .raw_copy()
@@ -178,16 +178,16 @@ fn a_reopened_document_rebinds_through_a_reset_companion() {
             .unwrap())(&host, &properties)
     };
     assert!(!raw.is_null());
-    // SAFETY: 原生工厂返回完整 packed 实例。
+    // SAFETY: the native factory returns a complete packed instance.
     let controller = unsafe { raw.read_unaligned() };
-    // SAFETY: test factory backing 保留到进程结束。
+    // SAFETY: the test factory backing is kept until the process ends.
     let association = unsafe { CompanionFactory::from_raw("rebind", &*factory.as_raw()) }.unwrap();
     let owner = Arc::new(ExtensionOwner::default());
     let entry =
         HostEntry::new(association, CompanionRoles::all(), "rebind", owner.clone()).unwrap();
 
     let mut first = std::ptr::null();
-    // SAFETY: controller 存活且已登记。
+    // SAFETY: the controller is alive and registered.
     assert_eq!(
         unsafe {
             ara2_vst3_plugin_entry_bind(
@@ -204,7 +204,8 @@ fn a_reopened_document_rebinds_through_a_reset_companion() {
     assert!(!first.is_null(), "第一次绑定必须成功");
     assert_eq!(owner.companion_reset_count(), 0);
 
-    // 工程关闭：文档撤销 lease，实例被关闭（binding 仍保留给宿主最后几次回调）。
+    // Project closed: the document revokes its lease and the instance is closed (the binding is
+    // kept for the host's last few callbacks).
     owner.document_closed();
     assert!(owner.was_bound_before(), "历史事实不回落");
     assert!(
@@ -213,7 +214,7 @@ fn a_reopened_document_rebinds_through_a_reset_companion() {
     );
 
     let mut second = std::ptr::null();
-    // SAFETY: 同一 controller，宿主重开工程会这样调用。
+    // SAFETY: same controller, as the host calls it when reopening a project.
     assert_eq!(
         unsafe {
             ara2_vst3_plugin_entry_bind(
@@ -234,7 +235,7 @@ fn a_reopened_document_rebinds_through_a_reset_companion() {
     assert_eq!(owner.companion_reset_count(), 1, "必须复位一次 companion");
     assert_eq!(owner.rebind_generation_count(), 1, "必须走重绑路径");
 
-    // SAFETY: 真实 controller 析构会撤销文档。
+    // SAFETY: the real controller destructor revokes the document.
     unsafe {
         ((*controller.documentControllerInterface)
             .destroyDocumentController

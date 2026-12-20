@@ -1,8 +1,8 @@
-//! 控制器身份感知的 ARA entry；复用 audited C++ shim 和 companion 绑定，不手写 ARA COM vtable。
+//! Controller-identity-aware ARA entry; reuses the audited C++ shim and companion binding
+//! instead of handwriting an ARA COM vtable.
 //!
-//! 【绑定逻辑不在这里】角色校验、文档查找、代数协商检查、companion 复位与幂等复用全在
-//! [`hifishifter_plugin::ara::binder::AraBinder`] —— CLAP 外壳调的是**同一个方法**。本文件只剩 VST3 的
-//! COM 外壳：把 shim 的三个回调转成对 binder 的调用，并持有唯一的 owning COM 引用。
+//! Binding logic is not here: it lives in [`hifishifter_plugin::ara::binder::AraBinder`], which
+//! the CLAP shell calls too. This file is only the VST3 COM shell around its three callbacks.
 
 use ara2_bridge::companion::vst3::ffi::*;
 use ara2_bridge::companion::{CompanionFactory, CompanionRoles};
@@ -18,20 +18,19 @@ struct Context {
     binder: AraBinder,
 }
 
-/// 唯一 Rust owning native COM 引用；查询返回的引用另由宿主释放。
+/// The single Rust-owned native COM reference; references returned by queries are released by
+/// the host.
 pub(crate) struct HostEntry {
     interface: NonNull<c_void>,
-    /// 初始 companion 绑定的生命周期探针（仅测试使用）。
-    ///
-    /// 【为什么在创建时抓一份】Context 归原生 shim 所有，Rust 侧只留接口指针；
-    /// 测试要观察"真实销毁是否把控制器侧一并 tombstone"，就必须在创建时留下弱引用。
-    /// 复位会换掉绑定对象，而这一份探针仍然指向被宿主实际用过的那个状态。
+    /// Lifetime probe of the initial companion binding (tests only). Captured at creation
+    /// because the Context belongs to the native shim and a reset replaces the binding object.
     #[cfg(test)]
     probe: Option<ara2_bridge::companion::CompanionLifetimeProbe<'static>>,
 }
 
 impl HostEntry {
-    /// 让原生绑定回调携带实际 controller，而不是只通知两个 role 参数。
+    /// Makes the native binding callback carry the actual controller, not only two role
+    /// parameters.
     pub fn new(
         factory: CompanionFactory<'static>,
         supported_roles: CompanionRoles,
@@ -49,10 +48,11 @@ impl HostEntry {
             drop: Some(destroy),
         };
         let mut interface = std::ptr::null_mut();
-        // SAFETY: shim 成功时接管 context，最后 COM release 回调唯一释放。
+        // SAFETY: on success the shim takes over the context; the final COM release callback
+        // frees it exactly once.
         let result = unsafe { ara2_vst3_plugin_entry_create(&callbacks, &raw mut interface) };
         if result != ARA2_VST3_OK {
-            // SAFETY: 创建失败时 shim 未接管 context。
+            // SAFETY: when creation fails the shim has not taken over the context.
             unsafe { drop(Box::from_raw(context.cast::<Context>())) };
             return Err(AraError::Peer("native entry creation failed"));
         }
@@ -62,7 +62,7 @@ impl HostEntry {
             probe,
         })
     }
-    /// 初始 companion 绑定的生命周期探针（测试）。
+    /// Lifetime probe of the initial companion binding (tests).
     #[cfg(test)]
     pub(crate) fn lifetime_probe(
         &self,
@@ -74,7 +74,7 @@ impl HostEntry {
     }
     pub fn query_interface(&self, kind: Ara2Vst3InterfaceKind) -> Result<*mut c_void, AraError> {
         let mut output = std::ptr::null_mut();
-        // SAFETY: 本 adapter 保留原生 owning 引用到同步查询结束。
+        // SAFETY: this adapter keeps the native owning reference until the synchronous query ends.
         if unsafe { ara2_vst3_query_interface(self.as_raw(), kind, &raw mut output) }
             != ARA2_VST3_OK
             || output.is_null()
@@ -87,14 +87,15 @@ impl HostEntry {
 impl Drop for HostEntry {
     fn drop(&mut self) {
         let mut remaining = 0;
-        // SAFETY: 消耗本 adapter 唯一 owning COM 引用，其他宿主引用不受影响。
+        // SAFETY: consumes this adapter's only owning COM reference; other host references are
+        // unaffected.
         unsafe { ara2_vst3_release(self.as_raw(), &raw mut remaining) };
     }
 }
 
 unsafe extern "C" fn get_factory(context: *mut c_void) -> *const c_void {
     catch_unwind(AssertUnwindSafe(|| {
-        // SAFETY: 原生对象保留 Context 到最终 release。
+        // SAFETY: the native object keeps the Context until the final release.
         let context = unsafe { &*context.cast::<Context>() };
         context.binder.factory_raw()
     }))
@@ -108,7 +109,8 @@ unsafe extern "C" fn bind(
     assigned: i32,
 ) -> *const c_void {
     catch_unwind(AssertUnwindSafe(|| {
-        // SAFETY: Context 由 shim 保留，宿主按 ARA/VST3 契约提供完整实例记录。
+        // SAFETY: the shim retains the Context; the host provides a complete instance record per
+        // the ARA/VST3 contract.
         let context = unsafe { &*context.cast::<Context>() };
         context.binder.bind(controller, known, assigned)
     }))
@@ -117,7 +119,7 @@ unsafe extern "C" fn bind(
 
 unsafe extern "C" fn destroy(context: *mut c_void) {
     let _ = catch_unwind(AssertUnwindSafe(|| {
-        // SAFETY: native shim 只在最终 owning COM release 时调用一次。
+        // SAFETY: the native shim calls this once, at the final owning COM release.
         unsafe { drop(Box::from_raw(context.cast::<Context>())) };
     }));
 }

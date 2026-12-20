@@ -1,113 +1,42 @@
-//! Capture 音频的落盘：sidecar 文件。
+//! Capture audio persistence: sidecar files. PCM goes to a sidecar file; the component state
+//! carries only the manifest.
 //!
-//! # 为什么不能嵌进组件 state
-//!
-//! `IComponent::getState` 的载荷是宿主存档的一部分，会被写进每一次保存、撤销快照与
-//! 模板。而组件 state 的预算是 64 MiB（`MAX_COMPONENT_STATE`），4 分钟立体声 96 kHz 已是
-//! 184 MB —— 是上限的三倍。**即使放得下也不该放**：把上百 MB 音频塞进宿主存档，
-//! 等于让用户的工程文件与撤销历史一起爆炸。
-//!
-//! 所以：**PCM 落 sidecar 文件，组件 state 只带清单**（take 号、段几何、文件路径）。
-//! 清单是几 KB，撞不到任何上限。
-//!
-//! # 文件格式
-//!
-//! ```text
-//! magic     8 字节  "HFSXFERC"
-//! version   u32     = 3
-//! hash      32 字节 BLAKE3（采样内容 + 采样率 + 声道 + 帧数；take_id 不参与）
-//! segments  u32
-//! 每段:
-//!   origin   i64    工程采样起点
-//!   rate     u32    采样率
-//!   channels u32
-//!   frames   u64
-//!   loop     i64    循环起点（`i64::MIN` = 非循环段）
-//!   loop_end i64    循环终点（v3+；`i64::MIN` = 非循环段 / 未知）
-//!   coverage u32 个 (start u32, end u32) —— 段内**真正拷到宿主样本**的帧区间
-//!   samples  frames × channels × f32（小端，平面顺序）
-//! digest    32 字节 BLAKE3（覆盖以上全部内容）
-//! ```
-//!
-//! 【为什么要有尾部摘要】截断的写入（磁盘满、进程被杀）会留下一个"看起来合法、
-//! 读出来是半个段"的文件。没有摘要，那种文件会被当成完整音频载入 —— 用户听到的是
-//! 一段被砍掉的录音，而没有任何提示。摘要让"文件不完整"变成一次明确的读取失败。
-//!
-//! 【为什么不是 WAV】sidecar 只在插件与自己的渲染管线之间传递，不需要互操作性；
-//! 而 WAV 的头部字段（fmt 块、块对齐、容器位深）带来的是一整类"写对了但读错了"
-//! 的问题。这里的格式只有几个字段，且有测试钉住。
-//!
-//! # 版本与向后兼容
-//!
-//! 当前写 v3。v2 增加内容哈希，v3 增加循环区域终点（`loop_end`）。读取侧接受
-//! v1..=v3：v1 没有内容哈希（由 PCM 重算），v2 没有 `loop_end`（投影按起点
-//! 分组、组内最大段尾作区域终点）。更早的、重置前构建留下的文件魔数不同，会被
-//! 明确拒绝并给出可执行的下一步（删除或重录）—— 它们与当前格式的几何/覆盖语义
-//! 不兼容，静默误读比报错更糟。
-//!
-//! 【为什么只保留这三条读路径】v1/v2 是重置后真实分发过的两种形状；再往前是
-//! 开发机上的临时格式，没有第二份拷贝。每多一条读路径，就要多一组"这段字段在
-//! 旧版里是什么"的分支，而它们永远不会再被写出。
+//! Design notes (file format, versions): docs/backend/hifishifter-capture/sidecar.md
 
 use crate::recorder::{ClosedReason, Segment, SegmentLoss};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-/// 文件魔数。只回答"这是不是 HiFiShifter 的捕获 sidecar"，**不含版本**。
-///
-/// 【为什么去掉版本位】此前的 `HFSXFER1` 里那个 `1` 与载荷里的 `VERSION`（当时是 5）
-/// 早已不一致 —— 魔数里的版本位是个死的副本，真正被解析的只有载荷里那个 u32。
-/// 两份真相必然漂移，所以只留一份。
-///
-/// 【为什么仍然占满 8 字节】`MAGIC.len()` 参与最小长度判据，8 是齐整字长，
-/// 且 `&[u8; 8]` 与旧类型一致 —— 改动面最小。
 const MAGIC: &[u8; 8] = b"HFSXFERC";
-/// 载荷版本：v3 增加循环区域终点。
+/// Payload version: v3 adds the loop region end.
 const VERSION: u32 = 3;
-/// v1 是重置后的第一版（无内容哈希）；只读兼容，用来读早期构建留下的文件。
+/// v1 is the first post-reset version (no content hash); read-only compatibility for files
+/// left by early builds.
 const LEGACY_VERSION: u32 = 1;
-/// 尾部摘要长度。
 const DIGEST_LEN: usize = 32;
-/// 单次读取允许的最大帧数（防一个损坏的长度字段撑爆内存）。
-///
-/// 【为什么需要一个上限】`frames` 是文件里的一个 u64。损坏或被篡改的文件可以让它
-/// 变成 2^63，而"按声明的长度分配"就是一次必然的 OOM。上限取 2 小时 @ 384 kHz。
+/// Max frames accepted per read (a corrupted length field must not exhaust memory): 2 hours
+/// at 384 kHz.
 const MAX_FRAMES: u64 = 384_000 * 3600 * 2;
-/// 临时文件后缀（写完后原子改名为目标文件）。
+/// Temporary file extension (atomically renamed to the target after writing).
 const TEMP_EXT: &str = "hfscap.part";
-/// 最终文件的扩展名。
 const FILE_EXT: &str = "hfscap";
 
-/// sidecar 目录：本地数据目录下的 `capture/`。
-///
-/// 【为什么不是配置目录】配置目录会随用户配置漫游/同步，而这是可能上百 MB 的缓存；
-/// 把它放进同步目录是给用户的网络与配额添麻烦。
+/// Sidecar directory: `capture/` under the local data directory (not the roaming config
+/// directory, since it can hold hundreds of MB of cache).
 pub fn default_dir() -> Option<PathBuf> {
     hifishifter_kernel::config_location::default_local_data_dir().map(|dir| dir.join("capture"))
 }
 
-/// 一个 take 的 sidecar 路径。
-///
-/// 【为什么文件名里有一个 nonce，而不只是 `take-{id}`】`take_id` 是**插件实例级**的
-/// 计数器：两个不同的宿主工程各自录第一个 take，都叫 `take-1` —— 而它们共用同一个
-/// 缓存目录。只按号命名时，后录的会**覆盖**先录的：打开第一个工程会读到第二个工程
-/// 的音频，而且没有任何报错。
-///
-/// 【为什么不是 `{工程id}-take-{id}`】捕获通路**根本没有工程身份**（宿主不给几何，
-/// 也不给工程路径 —— 那正是这条通路存在的理由）。给每个 take 一个一次性 nonce
-/// 不需要任何跨层管道，而且比"每个工程一个前缀"更强：它连"同一工程的两个实例"
-/// 都分得开。
-///
-/// 清单里存的是**绝对路径**，所以恢复不依赖这条命名规则。
+/// Sidecar path of one take. The file name carries a nonce because `take_id` is per plugin
+/// instance and would collide across projects. The manifest stores the absolute path, so
+/// recovery does not depend on this naming rule.
 fn take_path(dir: &Path, take_id: u64, nonce: &str) -> PathBuf {
     dir.join(format!("capture-{take_id}-{nonce}.{FILE_EXT}"))
 }
 
-/// 生成一个 take 的一次性文件名后缀（16 位十六进制）。
-///
-/// 【为什么不引入 uuid/rand】本 crate 没有那两个依赖，而这里要的只是"同一进程内
-/// 单调、跨进程几乎不撞"。进程号 + 单调计数 + 墙钟纳秒足够，且不需要新依赖 ——
-/// 与 `hifishifter-host-link` 的 `link_id` 同一套取舍。
+/// Generates a one-off file-name suffix for a take (16 hex digits). Process id + counter +
+/// wall-clock nanoseconds, no uuid/rand dependency (same trade-off as `link_id` in
+/// `hifishifter-host-link`).
 fn take_nonce(take_id: u64) -> String {
     use std::sync::atomic::{AtomicU64, Ordering};
     static SEQ: AtomicU64 = AtomicU64::new(0);
@@ -125,11 +54,9 @@ fn take_nonce(take_id: u64) -> String {
     hasher.finalize().to_hex()[..16].to_string()
 }
 
-/// 由采样内容派生内容身份。
-///
-/// 【为什么不含 take_id】take_id 是实例级计数器，跨工程/跨会话会复用；把它编进
-/// 内容身份会让“同一份 PCM 换个 take 号”变成新的分析缓存，而“take 号相同、内容
-/// 不同”仍会命中旧缓存。内容身份必须只由采样内容 + 采样率 + 声道数 + 帧数决定。
+/// Derives the content identity from the samples. It must depend only on sample content,
+/// sample rate, channel count and frame count, never on `take_id` (instance-level counter,
+/// reused across projects and sessions).
 pub fn content_hash(segments: &[Segment]) -> [u8; 32] {
     let mut hasher = blake3::Hasher::new();
     hasher.update(b"hfs-capture-content-v2");
@@ -138,7 +65,7 @@ pub fn content_hash(segments: &[Segment]) -> [u8; 32] {
         hasher.update(&(segment.planes.len() as u32).to_le_bytes());
         hasher.update(&(segment.filled as u64).to_le_bytes());
         for plane in &segment.planes {
-            // 逐样本喂给 BLAKE3，避免在 promote 时再复制一整份 PCM。
+            // Feed samples one by one to avoid copying the whole PCM during promote.
             for sample in plane.iter().take(segment.filled) {
                 hasher.update(&sample.to_le_bytes());
             }
@@ -147,14 +74,15 @@ pub fn content_hash(segments: &[Segment]) -> [u8; 32] {
     *hasher.finalize().as_bytes()
 }
 
-/// 把段写成 sidecar。返回实际写入的路径。
+/// Writes the segments as a sidecar. Returns the path actually written.
 #[cfg(test)]
 pub fn write(dir: &Path, take_id: u64, segments: &[Segment]) -> Result<PathBuf, String> {
     let hash = content_hash(segments);
     write_with_hash(dir, take_id, &hash, segments)
 }
 
-/// 用调用方已经算好的内容哈希写 sidecar（promote 路径用，避免重复扫 PCM）。
+/// Writes a sidecar with a content hash the caller already computed (promote path; avoids a
+/// second PCM scan).
 pub fn write_with_hash(
     dir: &Path,
     take_id: u64,
@@ -176,8 +104,9 @@ pub fn write_with_hash(
         payload.extend_from_slice(&(segment.filled as u64).to_le_bytes());
         payload.extend_from_slice(&segment.loop_start.unwrap_or(i64::MIN).to_le_bytes());
         payload.extend_from_slice(&segment.loop_end.unwrap_or(i64::MIN).to_le_bytes());
-        // 覆盖区间。槽位用尽时写 0 个区间 —— 读回来就是"整段都算录到"。
-        // 见 `Segment::coverage` 的说明：那四类零都是"我们没拿到样本"，不是"录到静音"。
+        // Coverage ranges. When the slots overflow, write 0 ranges: it reads back as "the
+        // whole segment counts as captured". See `Segment::coverage`: those zeros mean "we
+        // did not get samples", not "recorded silence".
         let ranges = if segment.coverage_overrun {
             &segment.coverage[..0]
         } else {
@@ -196,9 +125,8 @@ pub fn write_with_hash(
     }
     let digest = blake3::hash(&payload);
     payload.extend_from_slice(digest.as_bytes());
-    // 【为什么先写临时文件再改名】直接写目标路径时，进程被杀会留下半个文件 ——
-    // 而它在名字上已经是"完整"的。改名是原子的，于是磁盘上要么是旧版本、要么是
-    // 完整的新版本，不存在中间态。
+    // Write a temp file, then rename: rename is atomic, so disk holds either the old version
+    // or the complete new one, never a half file under the final name.
     let temp = path.with_extension(TEMP_EXT);
     {
         let mut file =
@@ -215,23 +143,20 @@ pub fn write_with_hash(
     Ok(path)
 }
 
-/// 读回一个 sidecar。
-///
-/// 【错误文案为什么是可执行的】重置格式之后，开发者自己机器上还留着旧版文件。
-/// 一句"`unsupported version 5`"只会让人去翻代码；这里直接说明"这是重置前构建留下的"
-/// 并给出下一步（删掉或重录）。
+/// Reads a sidecar back. Error messages are actionable (stale pre-reset file: delete it or
+/// re-capture).
 #[cfg(test)]
 pub fn read(path: &Path) -> Result<Vec<Segment>, String> {
     read_with_hash(path).map(|(segments, _)| segments)
 }
 
-/// 读 sidecar 并同时返回内容哈希。
+/// Reads a sidecar and returns its content hash too.
 pub fn read_with_hash(path: &Path) -> Result<(Vec<Segment>, [u8; 32]), String> {
     let bytes = std::fs::read(path).map_err(|e| format!("read {}: {e}", path.display()))?;
     if bytes.len() < MAGIC.len() + 4 + 4 + DIGEST_LEN {
         return Err(format!("{}: truncated capture sidecar", path.display()));
     }
-    // 摘要校验必须在**任何解析之前**：先信内容再验摘要，等于让损坏的字段参与解析。
+    // Verify the digest before any parsing, or corrupted fields would take part in parsing.
     let split = bytes.len() - DIGEST_LEN;
     let (payload, digest) = bytes.split_at(split);
     if blake3::hash(payload).as_bytes() != digest {
@@ -275,16 +200,16 @@ pub fn read_with_hash(path: &Path) -> Result<(Vec<Segment>, [u8; 32]), String> {
         let frames = cursor.u64()?;
         let raw_loop = cursor.i64()?;
         let loop_start = (raw_loop != i64::MIN).then_some(raw_loop);
-        // v3 起写入循环终点；v2 及更早没有这一项，读成 `None`（投影会按起点
-        // 分组并用组内最大段尾作为区域终点的回退）。
+        // v3 writes the loop end; v2 and earlier read as `None` (the projection groups by
+        // start and uses the largest segment end in the group as the region end).
         let loop_end = if version >= 3 {
             let raw_loop_end = cursor.i64()?;
             (raw_loop_end != i64::MIN).then_some(raw_loop_end)
         } else {
             None
         };
-        // 覆盖区间：按声明长度读，越界就是文件损坏。
-        // 槽位用尽 ⇒ 整段都算录到（宁可少过滤，也不能分配）。
+        // Coverage ranges: read by declared length; out of range means a corrupt file. Slots
+        // exhausted => the whole segment counts as captured (filter less rather than allocate).
         let mut coverage = std::array::from_fn(|_| 0_usize..0_usize);
         let mut coverage_len = 0_usize;
         let range_count = cursor.u32()?;
@@ -305,7 +230,7 @@ pub fn read_with_hash(path: &Path) -> Result<(Vec<Segment>, [u8; 32]), String> {
                 ));
             }
             if coverage_len >= crate::recorder::COVERAGE_SLOTS {
-                // 超出版本允许的槽位：整段都算录到。
+                // Beyond the slots this version allows: the whole segment counts as captured.
                 coverage_len = 0;
                 break;
             }
@@ -334,9 +259,9 @@ pub fn read_with_hash(path: &Path) -> Result<(Vec<Segment>, [u8; 32]), String> {
             sample_rate,
             planes,
             filled: frames as usize,
-            // 【为什么 loss 恒为 First】loss 描述的是"本段与前一段的关系"，它是
-            // **本次捕获**的诊断事实，不是音频的属性。载入时没有前一段可比，
-            // 谎报 `None`（"连续"）会让界面显示一条不存在的连续性保证。
+            // `loss` is always `First`: it describes the relation to the previous segment of
+            // this capture, not a property of the audio. Reporting `None` ("continuous") on
+            // load would claim continuity that does not exist.
             loss: SegmentLoss::First,
             loop_start,
             loop_end,
@@ -354,15 +279,8 @@ pub fn read_with_hash(path: &Path) -> Result<(Vec<Segment>, [u8; 32]), String> {
     Ok((segments, hash))
 }
 
-/// 永久删除一个 sidecar。
-///
-/// 【为什么不再进回收站】sidecar 是**可丢弃的捕获缓存**：清单是它唯一的引用者，
-/// 而被删掉的 take 在工程里已经没有任何入口 —— 回收站里那份既不会被本应用再读，
-/// 也不会自动过期。每个 take 一个文件（文件名带 nonce），反复"丢弃全部录音"就会
-/// 在用户的系统回收站里堆出一座认不出来的音频垃圾山，且只有手工清理才能收场。
-///
-/// 【为什么文件不存在不算失败】清单里存的是绝对路径，它可能来自另一台机器，
-/// 也可能已被用户手工清掉。此时"目标状态已达成"，再报一次错只会污染日志。
+/// Permanently deletes a sidecar (no recycle bin: it is a discardable cache). A missing file
+/// is not a failure: the target state is already reached.
 pub fn remove(path: &Path) {
     match std::fs::remove_file(path) {
         Ok(()) => {}
@@ -371,7 +289,7 @@ pub fn remove(path: &Path) {
     }
 }
 
-/// 极简的小端读取游标；越界一律是明确错误而不是 panic。
+/// Minimal little-endian read cursor; out of range is an explicit error, never a panic.
 struct Cursor<'a> {
     bytes: &'a [u8],
     at: usize,

@@ -21,10 +21,10 @@ fn segment(origin: i64, values: &[f32]) -> Segment {
     }
 }
 
-/// 带循环区域的段（模拟 capture 在回卷时写下的 `loop_start` / `loop_end`）。
+/// A segment with a loop region (as capture writes `loop_start` / `loop_end` on wrap).
 ///
-/// 【为什么区域终点要显式给】一圈可能只录了区域的前 40 帧；区域终点仍是宿主
-/// 给的 100，而不是段长。用段长推导会让"部分第二圈"变成另一个区域。
+/// The region end is explicit: a lap may record only the first 40 frames while the region end
+/// stays 100; deriving it from the segment length would turn a partial lap into another region.
 fn segment_loop(origin: i64, values: &[f32], loop_start: i64, loop_end: i64) -> Segment {
     Segment {
         loop_start: Some(loop_start),
@@ -33,16 +33,16 @@ fn segment_loop(origin: i64, values: &[f32], loop_start: i64, loop_end: i64) -> 
     }
 }
 
-/// 单 take 的便利投影。
+/// Convenience projection of a single take.
 fn one(take: u64, segments: &[Segment]) -> (TimelineState, TimelineSummary) {
     build(segments, take, 120.0)
 }
 
-/// **不变量：正起点的片段不被裁剪。**
+/// Invariant: a clip with a positive start is not clamped.
 ///
-/// 【为什么这条必须钉住】裁剪函数的名字里带 "to_project"，很容易被读成"把素材
-/// 挪到工程 0"。它真正裁的只有**负**工程时间（pre-roll）。一个 28.000 s 起的
-/// 片段必须原样保留 —— 否则"从 28 s 渲染到 61 s"就会变成"从 0 渲染"。
+/// The clamp function name contains "to_project" and could be read as "move the material to
+/// project 0"; it only clamps negative project time (pre-roll). A clip starting at 28.000 s must
+/// stay as it is, or "render from 28 s to 61 s" would become "render from 0".
 #[test]
 fn clamp_keeps_a_positive_start() {
     let segments = [segment(28_000, &[0.5; 100])];
@@ -53,11 +53,11 @@ fn clamp_keeps_a_positive_start() {
     assert_eq!(timeline.clips[0].start_sec, 28.0);
 }
 
-/// **不变量：映射跟着片段在工程里的位置走，不跟宿主播放头走。**
+/// Invariant: the map follows the clip position in the project, not the host playhead.
 ///
-/// 【现场原形】片段在工程 28.000 s（1000 Hz 下 28 000 帧），长 100 帧。映射必须
-/// 答 `project(0) == 28 000` —— 不是 0（第四轮的自造起点），也不是宿主留在最后
-/// 播放头的那个读数（第三轮的锚点）。
+/// Clip at project 28.000 s (28 000 frames at 1000 Hz), 100 frames long: the map must answer
+/// `project(0) == 28 000`, not 0 (round-4 invented start) and not the last host playhead reading
+/// (round-3 anchor).
 #[test]
 fn the_project_map_follows_the_clip_start() {
     let segments = [segment(28_000, &[0.5; 100])];
@@ -74,11 +74,11 @@ fn the_project_map_follows_the_clip_start() {
     assert_eq!(map[0].project_end(), 28_100);
 }
 
-/// **洞把映射切成两段，第二段不是"磁带帧 = 工程帧"。**
+/// A hole splits the map in two, and the second part is not "tape frame = project frame".
 ///
-/// 【为什么这条必须钉住】"磁带帧号加一个起点"只能表达一片。有洞的素材上，第二片
-/// 的磁带偏移与工程起点**不再相等**（这里差 100 帧），任何"起点 + 帧数"的单段
-/// 映射都会在洞之后整体错位。
+/// "Tape frame plus one start" can express only one piece. With a hole, the tape offset of the
+/// second piece no longer equals its project start (100 frames apart here), so any single
+/// "start + frames" map would be off after the hole.
 #[test]
 fn the_project_map_is_piecewise_across_a_hole() {
     let segments = [segment(0, &[0.5; 100]), segment(200, &[0.5; 100])];
@@ -100,19 +100,16 @@ fn the_project_map_is_piecewise_across_a_hole() {
     );
 }
 
-/// **桥接出来的洞不能被宣称成"我们录到的素材"。**
+/// A bridged hole must not be claimed as recorded material.
 ///
-/// 【为什么这是"起播 0.4~0.7 s 一次咔"的接线端】起播窗口里我们没拿到样本的帧
-/// 在段里是数字零、在 `Segment::coverage` 里是**不存在**。`raw_tape` 一直如实发布
-/// 这份覆盖，而**处理结果**读的是 `Tape::concat_planes()` —— 覆盖在那里丢了，于是
-/// "我们没录到"被当成"我们录到的静音"按满幅输出，洞的两侧各是一次硬切。
-///
-/// 本用例钉住 `Tape::covered_ranges()` 的形状：它必须与段的覆盖逐帧对应，
-/// 且**不含**洞。
+/// This is the wire end of the "click at 0.4~0.7 s after start" fix: frames we never received
+/// are zeros in the segment and absent from `Segment::coverage`, but the processed result reads
+/// `Tape::concat_planes()` where the coverage is lost. This pins the shape of
+/// `Tape::covered_ranges()`: it must match the segment coverage frame by frame and exclude holes.
 #[test]
 fn a_bridged_hole_is_not_claimed_as_our_material() {
     let mut with_hole = segment(0, &[0.5; 100]);
-    // 前 40 帧与后 40 帧是真拷来的样本，中间 20 帧是桥接出来的零。
+    // The first 40 and last 40 frames are really copied; the middle 20 are bridged zeros.
     with_hole.coverage[0] = 0..40;
     with_hole.coverage[1] = 60..100;
     with_hole.coverage_len = 2;
@@ -130,18 +127,17 @@ fn a_bridged_hole_is_not_claimed_as_our_material() {
     );
 }
 
-/// **"位置由我们按块长接着数"的帧仍然是我们的素材。**
+/// Frames whose position we carried forward by block length are still our material.
 ///
-/// 【为什么这条契约与 round 23 相反】round 23 曾把 `PositionSource::Synthesized`
-/// （现名 `Carried`）期间的帧从覆盖里排除，理由是"位置是我们推的"。实测否掉了它：
-/// 宿主在起播窗口里钉住 `projectTimeSamples`、却已经按块长送来时间上相邻的样本，
-/// 而我们接着数下去的位置与宿主恢复后给出的读数**一致到块级**（偏移 0.658 s，
-/// 一直被 `POSITION_DRIFT_TOLERANCE_SEC` 接受）。把这些帧标成"不是我们的"，
-/// 等于把一段真实录音声明成洞：播放侧于是回退宿主原声（前 0.658 s 不受参数线
-/// 影响），并在边界处做一次源切换 —— 那正是用户听到的那一下"咔"。
-///
-/// 【真正的"不属于我们"是什么形状】是"根本没写"：桥接、丢块、回卷裁缝都不登记
-/// `coverage`。所以一张表就够了，这条用例钉住的就是"只有一张表"。
+/// This contract is the opposite of round 23, which excluded frames during
+/// `PositionSource::Synthesized` (now `Carried`) from coverage. Measurements rejected that: the
+/// host pins `projectTimeSamples` in the start window but already sends time-adjacent samples,
+/// and our carried position agrees with the position the host reports after resuming to block
+/// level (offset 0.658 s, accepted by `POSITION_DRIFT_TOLERANCE_SEC`). Marking them "not ours"
+/// declares a real recording a hole, so playback falls back to the host audio for the first
+/// 0.658 s and switches source at the boundary: the audible click. "Not ours" really means "never
+/// written" (bridging, dropped blocks and loop-wrap stitching register no `coverage`), so one
+/// table suffices; this pins "only one table".
 #[test]
 fn a_carried_position_is_still_our_material() {
     let mut carried = segment(0, &[0.5; 100]);
@@ -160,7 +156,7 @@ fn a_carried_position_is_still_our_material() {
     );
 }
 
-/// 用户真的安静时那一段也是我们的（覆盖不等于"有信号"）。
+/// A stretch where the user was really quiet is also ours (coverage does not mean "has signal").
 #[test]
 fn a_silent_but_transcribed_block_is_still_claimed() {
     let mut silent = segment(0, &[0.0; 100]);
@@ -174,24 +170,25 @@ fn a_silent_but_transcribed_block_is_still_claimed() {
     }]);
     assert_eq!(tapes[0].covered_ranges(), vec![0..100]);
 }
-/// 洞**不**给内部边界加 2 ms 边缘淡化：那份工作只属于覆盖边（一份实现）。
+/// A hole does not add the 2 ms edge fade at the internal boundary: that belongs to the
+/// coverage edge only (one implementation).
 #[test]
 fn a_hole_does_not_add_an_edge_fade_to_the_inner_boundary() {
-    // 第一段 [0,100) 与第二段 [200,300) 在工程上不相邻 ⇒ 投影出两条 clip。
+    // Segments [0,100) and [200,300) are not adjacent in the project => two clips.
     let segments = [segment(0, &[0.5; 100]), segment(200, &[0.5; 100])];
     let (timeline, _) = one(1, &segments);
     assert_eq!(timeline.clips.len(), 2);
-    // 第一条是 take 的头（有淡入），但它**不是** take 的尾（后面还有内容）
-    // ⇒ 不得有淡出；第二条反过来。
+    // The first clip is the take head (fade-in) but not the take tail => no fade-out; the
+    // second is the reverse.
     assert!(timeline.clips[0].fade_in_sec > 0.0, "take 头要有淡入");
     assert_eq!(timeline.clips[0].fade_out_sec, 0.0, "内部边界不得再淡一次");
     assert_eq!(timeline.clips[1].fade_in_sec, 0.0, "内部边界不得再淡一次");
     assert!(timeline.clips[1].fade_out_sec > 0.0, "take 尾要有淡出");
 }
-/// 没有覆盖记录的段（旧 sidecar / 测试夹具）按"整段都算录到了"处理。
+/// Segments without coverage records (old sidecars, fixtures) count as fully recorded.
 ///
-/// 【为什么必须与上一条并存】覆盖是**可选**信息：把它当成"缺省为洞"会让所有
-/// 旧工程与全部 ARA 通路变成"我们不拥有任何帧"，整条轨回退宿主原声。
+/// Coverage is optional information; "default to hole" would make old projects and all ARA paths
+/// own no frames, and the whole track would fall back to the host audio.
 #[test]
 fn a_segment_without_a_coverage_record_counts_as_fully_ours() {
     let segments = [segment(0, &[0.5; 100])];
@@ -203,10 +200,10 @@ fn a_segment_without_a_coverage_record_counts_as_fully_ours() {
     assert_eq!(tapes[0].covered_ranges(), vec![0..100]);
 }
 
-/// **多段拼接时覆盖必须平移到带内偏移并合并。**
+/// With several segments, coverage must be shifted to in-tape offsets and merged.
 ///
-/// 【为什么要单独钉】源窗是**带内**坐标系：段 k 的带内起点等于前面所有段的帧数
-/// 之和。覆盖若留在段内坐标，渲染侧会把第 2 段的洞画到第 1 段里去。
+/// The source window is in tape coordinates (segment k starts at the sum of earlier frame
+/// counts); coverage left in segment coordinates would draw segment 2's hole inside segment 1.
 #[test]
 fn coverage_follows_the_tape_offset_across_segments() {
     let first = segment(0, &[0.5; 10]);
@@ -226,10 +223,8 @@ fn coverage_follows_the_tape_offset_across_segments() {
     );
 }
 
-/// **投影 clip 的外部边界必须有微淡化。**
-///
-/// 【为什么这是问题一的回归】Capture 的 clip 可能从波形中间开始；没有淡化时
-/// 播放/停止会听到阶跃。2 ms 不可闻，但足以消除"咔"。
+/// The outer edges of a projected clip must have a micro fade (a clip can start mid-waveform;
+/// without it playback start/stop clicks; 2 ms is inaudible but removes the click).
 #[test]
 fn projected_clips_get_a_micro_fade_at_their_edges() {
     let (timeline, _) = one(1, &[segment(0, &[0.5; 100])]);
@@ -238,7 +233,7 @@ fn projected_clips_get_a_micro_fade_at_their_edges() {
     assert!((clip.fade_out_sec - 0.002).abs() < 1e-9);
 }
 
-/// 很短的 clip 两侧各淡半长，避免淡入淡出叠在一起。
+/// A very short clip fades half its length on each side so the fades do not overlap.
 #[test]
 fn a_short_clip_clamps_the_edge_fade_to_half_its_length() {
     let (timeline, _) = one(1, &[segment(0, &[0.5; 2])]);
@@ -247,11 +242,11 @@ fn a_short_clip_clamps_the_edge_fade_to_half_its_length() {
     assert!((clip.fade_out_sec - 0.001).abs() < 1e-9);
 }
 
-/// **不变量：片段名里的秒数是它的时长，不是它在工程上的起点。**
+/// Invariant: the seconds in a clip name are its duration, not its project start.
 ///
-/// 【为什么钉住】这个名字是用户在时间轴上唯一能读到的数字。写起点等于把已经画在
-/// 那一格的信息重复一遍；而"这一段有多长"没有别的显示位置。1000 Hz 下起点 200 帧
-/// 应当是 0.200s、长 50 帧应当是 0.050s —— 名字里必须出现后者。
+/// The name is the only number the user can read on the timeline; the start is already drawn.
+/// At 1000 Hz a start of 200 frames is 0.200s and a length of 50 frames is 0.050s; the name must
+/// contain the latter.
 #[test]
 fn a_clip_is_named_after_its_duration() {
     let (timeline, _) = one(1, &[segment(200, &[0.5; 50])]);
@@ -268,33 +263,32 @@ fn a_clip_is_named_after_its_duration() {
     );
 }
 
-/// 不相交的两段各生成一个片段，且**位置就是工程位置**。
+/// Two disjoint segments each produce a clip, and the position is the project position.
 #[test]
 fn disjoint_segments_become_clips_at_their_project_positions() {
     let segments = vec![segment(0, &[0.1; 10]), segment(100, &[0.2; 10])];
     let (timeline, summary) = one(7, &segments);
     assert_eq!(summary.clips, 2);
     assert_eq!(timeline.clips.len(), 2);
-    // 1000 Hz 下 100 帧 = 0.1 秒。
+    // 100 frames at 1000 Hz = 0.1 s.
     assert!((timeline.clips[0].start_sec - 0.0).abs() < 1e-9);
     assert!((timeline.clips[0].length_sec - 0.01).abs() < 1e-9);
     assert!((timeline.clips[1].start_sec - 0.1).abs() < 1e-9);
 }
 
-/// **重叠时后来的胜出**，且被覆盖的部分从胜出者的**带内**偏移开始。
+/// On overlap the later one wins, and the surviving part starts at the winner's in-tape offset.
 #[test]
 fn a_later_segment_overwrites_an_earlier_overlap() {
-    // 段 1 覆盖 [0,20)，段 2 覆盖 [10,30)。
+    // Segment 1 covers [0,20), segment 2 covers [10,30).
     let segments = vec![segment(0, &[1.0; 20]), segment(10, &[2.0; 20])];
     let (timeline, summary) = one(1, &segments);
     assert_eq!(summary.clips, 2, "应切成 [0,10) 与 [10,30) 两片");
-    // 第一片：段 1 的 [0,10)。
+    // First piece: [0,10) of segment 1.
     assert!((timeline.clips[0].start_sec - 0.0).abs() < 1e-9);
     assert!((timeline.clips[0].length_sec - 0.01).abs() < 1e-9);
     assert!((timeline.clips[0].source_start_sec - 0.0).abs() < 1e-9);
-    // 第二片：段 2 的 [10,30)。它的带内起点是 20（段 1 有 20 帧），因此源窗从
-    // **带上**的 20 开始 —— 不是从 0。这是"一个 take 一份源"的直接后果：源域是
-    // 整条带，而段 2 落在带的后半。
+    // Second piece: [10,30) of segment 2. Its in-tape start is 20 (segment 1 has 20 frames), so
+    // the source window starts at tape 20, not 0 (one source per take).
     assert!((timeline.clips[1].start_sec - 0.01).abs() < 1e-9);
     assert!((timeline.clips[1].length_sec - 0.02).abs() < 1e-9);
     assert!((timeline.clips[1].source_start_sec - 0.02).abs() < 1e-9);
@@ -304,7 +298,7 @@ fn a_later_segment_overwrites_an_earlier_overlap() {
         .is_some_and(|take| take.source_path.as_deref() == Some("capture://1")));
 }
 
-/// 后来的段完全盖住早先的段 ⇒ 早先那段整个消失。
+/// A later segment fully covering an earlier one makes the earlier one disappear.
 #[test]
 fn a_later_segment_can_swallow_an_earlier_one_whole() {
     let segments = vec![segment(10, &[1.0; 10]), segment(0, &[2.0; 40])];
@@ -317,11 +311,11 @@ fn a_later_segment_can_swallow_an_earlier_one_whole() {
         .is_some_and(|take| take.source_path.as_deref() == Some("capture://1")));
 }
 
-/// **补录一句只替换它盖住的那一段**（跨 take 的 later-wins）。
+/// Re-recording a phrase replaces only the part it covers (cross-take later-wins).
 ///
-/// 【为什么这是本模块最重要的契约】第二次录制此前会**整条换掉**时间轴（活动 take
-/// 单选）：用户补录一句，之前录的全不见了。这里钉住的是"补录的那一句胜出、其余原样
-/// 保留"，并且剩下的片仍然指向**原来那一次**录制的素材。
+/// This is the most important contract of the module: a second recording used to replace the
+/// whole timeline (single active take). The re-recorded phrase wins, the rest stays, and the
+/// remaining pieces still point at the original recording's material.
 #[test]
 fn a_second_take_replaces_only_the_range_it_covers() {
     let first = vec![segment(0, &[1.0; 100])];
@@ -350,7 +344,7 @@ fn a_second_take_replaces_only_the_range_it_covers() {
     assert!((spans[0].0 - 0.0).abs() < 1e-9 && (spans[0].1 - 0.04).abs() < 1e-9);
     assert!((spans[1].0 - 0.04).abs() < 1e-9 && (spans[1].1 - 0.02).abs() < 1e-9);
     assert!((spans[2].0 - 0.06).abs() < 1e-9 && (spans[2].1 - 0.04).abs() < 1e-9);
-    // 补录那一片取第二次录制的素材；两侧仍然是第一次的。
+    // The re-recorded piece uses the second recording; both sides are still the first.
     let sources: Vec<String> = timeline
         .clips
         .iter()
@@ -361,20 +355,20 @@ fn a_second_take_replaces_only_the_range_it_covers() {
         vec!["capture://1", "capture://2", "capture://1"],
         "补录只替换它盖住的那一段，两侧仍是第一次录制"
     );
-    // 尾片的源偏移必须跟着被切掉的长度走（否则源窗会跨过不存在的素材）。
+    // The tail's source offset must follow the cut length (else the window crosses material
+    // that does not exist).
     let tail = timeline.clips[2].active_take();
     assert!((tail.source_start_sec - 0.06).abs() < 1e-9);
 }
 
-/// **一次连续录制横跨多个段 ⇒ 时间轴上是**一个**片段。
+/// One continuous recording spanning several segments is one clip on the timeline.
 ///
-/// 【为什么这是本轮最重要的回归测试】段是内存容器（8 秒定长），而"一次演奏"是内容。
-/// 此前合并要求"同一个段"，于是一次 40 秒录制（5 段）在时间轴上是 5 个片段 ——
-/// 用户看到一条被切碎的时间轴，而切分原因对他毫无意义。带（[`Tape`]）让跨段的
-/// 偏移连续之后，这条限制才真正消失。
+/// Segments are 8 s memory containers while a performance is content; merging used to require
+/// "the same segment", so a 40 s recording (5 segments) became 5 clips. [`Tape`] makes offsets
+/// continuous across segments and removes that limit.
 #[test]
 fn one_recording_becomes_one_clip_across_many_segments() {
-    // 五个首尾相接的段，工程上连续、带内也连续 —— 就是"段满自动切段"的形状。
+    // Five segments end to end, continuous in project and tape: the "segment full, cut" shape.
     let segments = vec![
         segment(0, &[0.1; 8]),
         segment(8, &[0.1; 8]),
@@ -394,21 +388,21 @@ fn one_recording_becomes_one_clip_across_many_segments() {
         "片段必须覆盖全部 40 帧，实际 {}",
         timeline.clips[0].length_sec
     );
-    // 源窗必须**逐字**覆盖整条带：这正是"跨段也能是一个连续源窗"的证据。
+    // The source window must cover the whole tape exactly: one contiguous window across segments.
     let take = timeline.clips[0].active_take();
     assert!((take.source_start_sec - 0.0).abs() < 1e-9);
     assert!((take.source_end_sec - 0.04).abs() < 1e-9);
-    // 整条带一份源。
+    // One source for the whole tape.
     assert_eq!(take.source_path.as_deref(), Some("capture://3"));
 }
 
-/// **静音留在片段里**：起唱前的静音不再把乐句切成两半。
+/// Silence stays in the clip: silence before the first note no longer splits the phrase.
 ///
-/// 【为什么这条必须钉住】静音此前被逐片丢弃，于是"我在这两秒停了手"从时间轴上
-/// 消失、后面的内容前移 —— 用户对着自己工程里的位置找不到刚录的东西。
+/// Silence used to be dropped piece by piece, so "I stopped for two seconds" vanished and later
+/// content moved forward.
 #[test]
 fn silence_inside_a_continuous_recording_stays_in_the_clip() {
-    // 一段全零（用户还没开口）紧接一段有声：两者工程连续、带内也连续。
+    // An all-zero segment (user not yet singing) followed by a sounding one; both continuous.
     let segments = vec![segment(0, &[0.0; 10]), segment(10, &[0.5; 10])];
     let (timeline, summary) = one(1, &segments);
     assert_eq!(summary.clips, 1, "静音不该把乐句切成两半");
@@ -420,10 +414,10 @@ fn silence_inside_a_continuous_recording_stays_in_the_clip() {
     assert_eq!(summary.covered_frames, 20);
 }
 
-/// **只有右声道有内容时不算静音**。
+/// Content only in the right channel is not silence.
 ///
-/// 【为什么这条必须钉住】静音判据此前只看第一条平面 —— 于是一个"左声道没接上"
-/// 的宿主会让用户录到的内容整片消失，而时间轴上空着、没有任何解释。
+/// The silence test used to look only at the first plane, so a host with "left channel not
+/// connected" made the recording vanish with no explanation.
 #[test]
 fn content_on_the_second_channel_is_not_silence() {
     let mut segment = segment(0, &[0.0; 10]);
@@ -433,7 +427,7 @@ fn content_on_the_second_channel_is_not_silence() {
     assert_eq!(timeline.clips.len(), 1);
 }
 
-/// 同一个段里连续的片合并成一个片段（不是一片一个）。
+/// Contiguous pieces inside one segment merge into one clip (not one clip per piece).
 #[test]
 fn contiguous_pieces_from_one_segment_merge_into_a_single_clip() {
     let segments = vec![segment(0, &[0.3; 30])];
@@ -442,7 +436,8 @@ fn contiguous_pieces_from_one_segment_merge_into_a_single_clip() {
     assert!((timeline.clips[0].length_sec - 0.03).abs() < 1e-9);
 }
 
-/// 含非有限采样的段被丢弃，其余照常 —— 一段坏音频不该让整条时间线消失。
+/// A segment with non-finite samples is dropped, the rest is fine: one bad segment must not
+/// erase the timeline.
 #[test]
 fn a_segment_with_nonfinite_samples_is_dropped_without_losing_the_rest() {
     let mut bad = segment(0, &[0.1; 10]);
@@ -454,7 +449,7 @@ fn a_segment_with_nonfinite_samples_is_dropped_without_losing_the_rest() {
     assert!((timeline.clips[0].start_sec - 0.02).abs() < 1e-9);
 }
 
-/// 片段 id 稳定：没被覆盖的片在补录之后仍然是同一个 id（否则用户的编辑会错位）。
+/// Clip ids are stable: an uncovered piece keeps its id after re-recording (else edits shift).
 #[test]
 fn clip_ids_are_stable_across_reprojection() {
     let segments = vec![segment(0, &[0.1; 10]), segment(100, &[0.2; 10])];
@@ -468,10 +463,11 @@ fn clip_ids_are_stable_across_reprojection() {
             .collect::<Vec<_>>()
     };
     assert_eq!(ids(&first), ids(&second));
-    // 键是 `(take, 带内偏移)`：段 2 落在带上的第 10 帧。
+    // The key is `(take, in-tape offset)`: segment 2 starts at tape frame 10.
     assert_eq!(ids(&first), vec!["capture-clip-42-0", "capture-clip-42-10"]);
 
-    // 再录一遍（盖住后半段）：前一片的 id 不变，尾片的偏移变了 ⇒ 换 id。
+    // Record again (covering the second half): the first piece keeps its id, the tail's offset
+    // changed => new id.
     let overlay = vec![segment(100, &[0.3; 10])];
     let merged = project(
         &[
@@ -492,7 +488,7 @@ fn clip_ids_are_stable_across_reprojection() {
     assert_eq!(ids(&merged)[0], "capture-clip-42-0", "未被覆盖的片保持 id");
 }
 
-/// 投影出的时间线必须能被内核的渲染入口接受（源窗与几何自洽）。
+/// The projected timeline must be accepted by the kernel render entry (consistent geometry).
 #[test]
 fn the_projection_is_renderable() {
     let segments = vec![segment(0, &[0.1; 10]), segment(100, &[0.2; 10])];
@@ -504,7 +500,7 @@ fn the_projection_is_renderable() {
         let take = clip.active_take();
         assert!(take.source_path.is_some(), "每个片段必须有源引用");
         assert!(take.source_end_sec > take.source_start_sec);
-        // 1:1 映射：clip 长度 == 源窗长度。
+        // 1:1 mapping: clip length == source window length.
         assert!(
             ((take.source_end_sec - take.source_start_sec) - clip.length_sec).abs() < 1e-9,
             "Capture 是 1:1 映射，源窗长度必须等于片段长度"
@@ -513,12 +509,11 @@ fn the_projection_is_renderable() {
     assert!(timeline.project_sec > 0.0);
 }
 
-/// **原始磁带必须是捕获样本的逐样本拷贝。**
+/// The raw tape must be a sample-for-sample copy of the captured samples.
 ///
-/// 【为什么这是"录出来是噪音"的回归测试】此前原始磁带用 ARA 通路的
-/// `mix_plain_regions` 铺片，而那个函数的 `start_in_modification_time` 遵循**宿主**的
-/// 单位约定（工程速率秒）。Capture 给的是**源速率秒**，于是"秒"被当成"样本下标"读：
-/// 一秒之内反复读同一个样本，铺出来是阶梯状的垃圾 —— 听感上就是噪音。
+/// Regression for "the recording is noise": the raw tape used the ARA `mix_plain_regions`,
+/// whose `start_in_modification_time` is in host units (project-rate seconds) while Capture
+/// gives source-rate seconds, so "seconds" were read as sample indices (a staircase of garbage).
 #[test]
 fn the_raw_tape_is_a_verbatim_copy_of_the_captured_samples() {
     let mut segment = segment(4800, &[0.0; 8]);
@@ -545,7 +540,7 @@ fn the_raw_tape_is_a_verbatim_copy_of_the_captured_samples() {
     );
 }
 
-/// **原始磁带与时间轴必须给出同一份覆盖关系**（否则"听到的"与"看到的"分叉）。
+/// The raw tape and the timeline must give the same overlap result (else heard and seen diverge).
 #[test]
 fn the_raw_tape_follows_the_same_overlap_rules_as_the_timeline() {
     let first = vec![segment(0, &[1.0; 100])];
@@ -571,7 +566,7 @@ fn the_raw_tape_follows_the_same_overlap_rules_as_the_timeline() {
     assert_eq!(timeline.clips.len(), 3, "时间轴与它说的是同一件事");
 }
 
-/// 没有任何 take（或全是静音）时给出一条**空的**时间线，而不是 `None`。
+/// With no take (or only silence) the result is an empty timeline, not `None`.
 #[test]
 fn an_empty_projection_still_yields_a_timeline() {
     let (timeline, summary) = project(&[], 120.0);
@@ -587,11 +582,9 @@ fn an_empty_projection_still_yields_a_timeline() {
     assert_eq!(summary.covered_frames, 0, "没有任何可听内容");
 }
 
-/// **Capture 轨道默认开启合成** —— 否则"画完参数线不生效"是默认行为。
-///
-/// 【为什么这条必须钉住】`compose_enabled` 是"要不要处理这条轨"的总开关。这条轨道
-/// 只为被处理而存在（它是插件自己造的编辑轨，宿主那边没有"原声"语义要保留），
-/// 所以默认必须是开。默认关着的时候，用户画完线拿到的是一份**静默未处理**的结果。
+/// The Capture track has compose enabled by default, else "drawn lines have no effect" would be
+/// the default. `compose_enabled` is the master switch and this track exists only to be
+/// processed, so it must default to on.
 #[test]
 fn the_capture_track_processes_by_default() {
     let (timeline, _) = one(1, &[segment(0, &[0.5; 10])]);
@@ -602,10 +595,8 @@ fn the_capture_track_processes_by_default() {
         "Capture 轨道默认必须开启合成，否则画完参数线不会有任何变化"
     );
 }
-/// **负 origin 的段在投影时被夹到工程 0，源窗口同步前移。**
-///
-/// 【为什么必须同时移动源窗口】渲染侧把窗口起点夹到 0 时不会平移源窗口；
-/// 只夹 `span.start` 会让 clip 从源的第 0 帧开始播放 —— 整段内容提前一个 pre-roll。
+/// A segment with a negative origin is clamped to project 0 and the source window shifts with it
+/// (clamping only `span.start` would play from source frame 0, one pre-roll early).
 #[test]
 fn a_negative_origin_segment_is_clamped_and_keeps_its_source_alignment() {
     let values: Vec<f32> = (0..10).map(|index| index as f32).collect();
@@ -621,7 +612,7 @@ fn a_negative_origin_segment_is_clamped_and_keeps_its_source_alignment() {
         "源窗口必须跳过与 pre-roll 等长的帧数"
     );
 
-    // raw_tape 与投影看到同一个域：工程 0 对应源第 5 帧。
+    // `raw_tape` and the projection see the same domain: project 0 is source frame 5.
     let raw = raw_tape(&[ProjectionTake {
         id: 11,
         segments: &segments,
@@ -633,7 +624,7 @@ fn a_negative_origin_segment_is_clamped_and_keeps_its_source_alignment() {
     assert_eq!(raw.left.len(), 5);
 }
 
-/// **整段都在 0 之前：不产生 clip，也不产生原始带。**
+/// A segment entirely before 0 produces neither a clip nor a raw tape.
 #[test]
 fn a_fully_negative_segment_projects_to_nothing() {
     let values = [1.0_f32; 4];
@@ -649,7 +640,8 @@ fn a_fully_negative_segment_projects_to_nothing() {
     .is_none());
 }
 
-/// **已在内存里的负起点 clip：渲染输入裁剪会同时移动窗口与源偏移。**
+/// A negative-start clip already in memory: the render-input clamp moves window and source
+/// offset together.
 #[test]
 fn clamp_timeline_to_project_moves_the_window_and_the_source() {
     let mut timeline = TimelineState::default();
@@ -676,7 +668,7 @@ fn clamp_timeline_to_project_moves_the_window_and_the_source() {
     assert_eq!(clip.fade_in_sec, 0.25);
     assert_eq!(clip.snap_offset_sec, 0.0);
 
-    // 倒放：被裁掉的是源窗口的**尾端**。
+    // Reversed: the clipped part is the tail of the source window.
     let mut reversed: hifishifter_kernel::state::Clip = serde_json::from_value(json!({
         "id": "reversed",
         "track_id": "track",
@@ -696,12 +688,11 @@ fn clamp_timeline_to_project_moves_the_window_and_the_source() {
     assert_eq!(timeline.clips[0].source_end_sec, 2.5);
 }
 
-/// **完整一圈 + 部分第二圈 ⇒ 一个合成 Clip。**
+/// A full lap plus a partial second lap compose into one clip.
 ///
-/// 【为什么这是 FL Studio 报障的回归】旧投影按"最后一圈原子替换整圈"处理，
-/// 结果只剩第二圈开头 1.9 s；用户看到两个 Clip，且第一圈尾部被整段删掉。
-/// 新语义：后一圈只覆盖它实际录到的帧，没覆盖到的帧保留前一圈 —— 于是
-/// 时间线上只有一个 Clip，内容 = 第二圈开头 + 第一圈其余部分。
+/// Regression for an FL Studio report: the old projection replaced the whole lap atomically
+/// and kept only the first 1.9 s of lap two (two clips, lap one's tail deleted). Now the later
+/// lap overwrites only the frames it recorded: one clip = start of lap two + rest of lap one.
 #[test]
 fn a_full_loop_pass_and_a_partial_second_pass_become_one_clip() {
     let segments = vec![
@@ -721,7 +712,7 @@ fn a_full_loop_pass_and_a_partial_second_pass_become_one_clip() {
         clip.active_take().source_path.as_deref(),
         Some("capture://loop/0/100")
     );
-    // 合成 PCM：前 40 帧来自第二圈，后 60 帧保留第一圈。
+    // Composed PCM: first 40 frames from lap two, last 60 kept from lap one.
     let raw = raw_tape(&[ProjectionTake {
         id: 1,
         segments: &segments,
@@ -732,7 +723,7 @@ fn a_full_loop_pass_and_a_partial_second_pass_become_one_clip() {
     assert_eq!(&raw.left[40..], &[1.0; 60]);
 }
 
-/// **同一循环区域里两段互不重叠的录制仍是两个 Clip。**
+/// Two non-overlapping recordings in the same loop region stay two clips.
 #[test]
 fn two_disjoint_regions_inside_the_same_loop_stay_two_clips() {
     let segments = vec![
@@ -745,7 +736,7 @@ fn two_disjoint_regions_inside_the_same_loop_stay_two_clips() {
     assert_eq!(summary.loop_regions, 0, "没有重叠就没有合成源");
 }
 
-/// **真正的 seek（循环区域之外）保持独立 Clip。**
+/// A real seek (outside the loop region) stays a separate clip.
 #[test]
 fn a_genuine_seek_outside_the_loop_stays_a_separate_clip() {
     let segments = vec![
@@ -758,7 +749,7 @@ fn a_genuine_seek_outside_the_loop_stays_a_separate_clip() {
     assert!((timeline.clips[1].start_sec - 0.2).abs() < 1e-9);
 }
 
-/// **跨 take 的循环圈也合成一个 Clip。**
+/// Loop laps across takes also compose into one clip.
 #[test]
 fn cross_take_loop_passes_compose_into_one_clip() {
     let first = vec![segment_loop(0, &[1.0; 100], 0, 100)];
@@ -801,12 +792,13 @@ fn cross_take_loop_passes_compose_into_one_clip() {
     assert_eq!(&raw.left[40..], &[1.0; 60]);
 }
 
-/// **后一圈的洞保留前一圈内容，且合成 coverage 不宣称洞。**
+/// A hole in the later lap keeps the earlier lap's content, and the composed coverage does not
+/// claim the hole.
 #[test]
 fn a_hole_in_the_later_pass_does_not_erase_the_earlier_pass() {
     let first = segment_loop(0, &[1.0; 100], 0, 100);
     let mut second = segment_loop(0, &[2.0; 100], 0, 100);
-    // 第二圈只真的录到 0..40 与 60..100；40..60 是洞（丢块/桥接）。
+    // Lap two really recorded only 0..40 and 60..100; 40..60 is a hole (dropped/bridged).
     second.coverage[0] = 0..40;
     second.coverage[1] = 60..100;
     second.coverage_len = 2;
@@ -822,7 +814,7 @@ fn a_hole_in_the_later_pass_does_not_erase_the_earlier_pass() {
     assert_eq!(&raw.left[60..], &[2.0; 40]);
 }
 
-/// **预算不足时退回多 Clip，不丢素材。**
+/// When the budget is insufficient fall back to several clips; no material is lost.
 #[test]
 fn an_unavailable_composition_budget_falls_back_to_per_pass_clips() {
     let segments = vec![
@@ -834,7 +826,7 @@ fn an_unavailable_composition_budget_falls_back_to_per_pass_clips() {
         segments: &segments,
         content_fingerprint: None,
     }];
-    // 预算注入为"永远拿不到额度"：合成必须降级，而不是 panic 或丢段。
+    // Budget injected as "never granted": composition must degrade, not panic or drop segments.
     let (tapes, _) = build_tapes_with(&takes, |_| None);
     assert!(tapes.iter().all(|tape| !tape.is_composite()));
     let (timeline, summary) = project_tapes(&tapes, 0, 120.0);
@@ -843,7 +835,7 @@ fn an_unavailable_composition_budget_falls_back_to_per_pass_clips() {
     assert_eq!(summary.loop_regions, 0);
 }
 
-/// **两圈完整循环：只留下最后一圈，仍然是一个 clip。**
+/// Two full laps: only the last lap remains, still one clip.
 #[test]
 fn two_complete_loop_passes_leave_one_clip() {
     let segments = vec![
@@ -865,12 +857,12 @@ fn two_complete_loop_passes_leave_one_clip() {
     );
 }
 
-/// **没有循环身份的普通补录保持多 Clip。**
+/// Plain re-recording without a loop identity stays several clips.
 ///
-/// 【为什么不是"循环"】这两段的 `loop_start` 都是 `None`：投影无法区分
-/// "用户回到同一处重录"与"用户只补了开头"，而把任意重叠都合成会吞掉真实的
-/// 多段录制。捕获侧在**观测到回卷**时才会写循环身份（见
-/// `Capture::note_loop_identity_from_backward_jump`）；有身份的重叠才走合成。
+/// Both segments have `loop_start == None`; the projection cannot tell "re-record the same
+/// place" from "added the start", and composing arbitrary overlaps would swallow real
+/// multi-segment recordings. Capture writes a loop identity only on an observed wrap (see
+/// `Capture::note_loop_identity_from_backward_jump`); only identified overlaps compose.
 #[test]
 fn an_implicit_loop_pass_merges_by_coverage_not_by_metadata() {
     let segments = vec![segment(0, &[1.0; 100]), segment(0, &[2.0; 40])];
@@ -881,16 +873,15 @@ fn an_implicit_loop_pass_merges_by_coverage_not_by_metadata() {
     assert!((timeline.clips[1].length_sec - 0.06).abs() < 1e-9);
 }
 
-/// **跨 take：新 take 只覆盖它走到的那一段，旧 take 的其余部分保留。**
+/// Across takes: the new take covers only the part it reached; the rest of the old take stays.
 ///
-/// 【为什么不再"整组替换"】跨 take 的整组替换同样是推断出来的：投影无法知道
-/// 用户是"重录整个循环"还是"只补了开头"。按覆盖范围处理是唯一不会丢素材的
-/// 解释；要整体丢弃旧 take，应该用 take 管理显式删除。
+/// Whole-group replacement across takes would also be inferred; the projection cannot know
+/// "re-record the whole loop" from "added the start". Overlap-based handling is the only reading
+/// that never loses material; discarding an old take is an explicit delete in take management.
 #[test]
 fn a_new_take_replaces_only_the_range_it_covers() {
-    // 【为什么用普通段】本条测的是跨 take 的"只覆盖实际范围"；循环身份会让
-    // 两段进入合成路径，那是 `cross_take_loop_passes_compose_into_one_clip`
-    // 的契约。去掉循环身份，语义才回到本条要钉的补录规则。
+    // Plain segments: a loop identity would route both into composition, which is the contract
+    // of `cross_take_loop_passes_compose_into_one_clip`.
     let first = vec![segment(0, &[1.0; 100])];
     let second = vec![segment(0, &[2.0; 40])];
     let (timeline, summary) = project(
@@ -923,14 +914,13 @@ fn a_new_take_replaces_only_the_range_it_covers() {
     assert!((timeline.clips[0].length_sec - 0.04).abs() < 1e-9);
     assert!((timeline.clips[1].length_sec - 0.06).abs() < 1e-9);
 }
-/// **`lead_in` 必须能识别"把一段真实录音声明成洞"。**
+/// `lead_in` must detect "a real recording declared a hole".
 ///
-/// 【为什么这条是本轮的回归】round 23 的 `trusted` 表把 0.658 s 的真实音乐排除出
-/// 覆盖，播放侧于是在那一段回退宿主原声（参数线不生效）并在边界咔一下。当时唯一的
-/// 发现途径是用户复听；这条断言把同一件事变成一行 ERROR。
+/// Round 23's `trusted` table excluded 0.658 s of real music from coverage, so playback fell
+/// back to host audio there and clicked at the boundary; this turns that into one ERROR line.
 #[test]
 fn a_falsified_lead_in_is_reported() {
-    // 覆盖从第 8 帧起，但第 0 帧就已经有信号 ⇒ 那一段是真实录音，不该被声明成洞。
+    // Coverage starts at frame 8 but signal exists at frame 0 => real recording, not a hole.
     let mut covered = segment(0, &[0.5, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]);
     covered.coverage[0] = 8..10;
     covered.coverage_len = 1;
@@ -939,7 +929,7 @@ fn a_falsified_lead_in_is_reported() {
     assert!(lead.falsified, "第 0 帧有信号而覆盖从第 8 帧起 ⇒ 这是假洞");
 }
 
-/// 真实的前导静音（整段全零）**不是**假洞。
+/// Real leading silence (all zeros) is not a false hole.
 #[test]
 fn a_genuine_silent_lead_in_is_not_falsified() {
     let mut covered = segment(0, &[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.5, 0.6]);

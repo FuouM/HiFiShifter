@@ -1,8 +1,8 @@
-//! 实时流门控、prefetch 与审计边界测试（从 `audio_boundary_tests` 纯搬出）。
+//! Boundary tests of real-time stream gating, prefetch and the buffer audit.
 
 use super::*;
 
-/// 通过真实 `process` 入口跑一块，返回输出左右平面。
+/// Runs one block through the real `process` entry and returns the left/right output planes.
 fn run_stream_block(
     processor: &mut Processor,
     mode: i32,
@@ -48,10 +48,9 @@ fn run_stream_block(
     (output_left, output_right)
 }
 
-/// **prefetch 块（`kPlaying == 0`）的输出不得被实时传输状态清空。**
-///
-/// 【为什么这是“开头 0.7 s 空洞”的回归】ASIO Guard 会在起播前预取；这批输出
-/// 稍后才被播放。此刻的 `kPlaying` 与内容正确性无关。
+/// The output of a prefetch block (`kPlaying == 0`) must not be cleared by the real-time transport
+/// state. Regression of the "0.7 s hole at the start": ASIO Guard prefetches before playback and
+/// that output is played later, so `kPlaying` at that moment is unrelated to content correctness.
 #[test]
 fn a_prefetch_block_without_playing_still_outputs_audio() {
     let mut processor = Processor::create().unwrap();
@@ -70,10 +69,10 @@ fn a_prefetch_block_without_playing_still_outputs_audio() {
     );
 }
 
-/// 门控清零的新语义：块内不得重新输出重复内容，只允许上一块尾巴的淡出。
-///
-/// 【为什么不再断言"全零"】去咔要求门控**淡到零**而不是阶跃到零；短块（< 1.3 ms）
-/// 会整块都是这段淡出。判据因此是"单调衰减且块尾归零"，而不是"每个样本都是零"。
+/// New gate-clearing semantics: a block must not output repeated content again, only the fade-out
+/// of the previous block's tail. The criterion is "monotonic decay and a zero block end", not "every
+/// sample is zero", because declicking requires fading to zero and a short block (< 1.3 ms) is
+/// entirely that fade.
 fn assert_gate_faded_out(block: &[f32], what: &str) {
     assert_eq!(
         block.last().copied(),
@@ -86,10 +85,9 @@ fn assert_gate_faded_out(block: &[f32], what: &str) {
     );
 }
 
-/// **同一实时区间重复投递：第一次出音，之后静音。**
-///
-/// 【为什么不能靠“首块保守静音”】那会把真正起播的第一块吞掉；区间去重才能
-/// 同时满足“第一次必须能听到”和“停播光标不嗡嗡响”。
+/// The same real-time interval delivered repeatedly: the first sounds, then silence. Conservative
+/// "silence the first block" would swallow the real first block; interval dedup satisfies both
+/// "the first must be heard" and "a stopped cursor does not hum".
 #[test]
 fn a_repeated_realtime_block_is_silenced_after_the_first_occurrence() {
     let mut processor = Processor::create().unwrap();
@@ -98,9 +96,9 @@ fn a_repeated_realtime_block_is_silenced_after_the_first_occurrence() {
         .note_binding_window_closed_without_ara();
     let (first, _) = run_stream_block(&mut processor, 0, 0, 0, 8, 0.5);
     assert_eq!(first, vec![0.5; 8], "首次出现的区间必须出音");
-    // 【T20：单块抖动不静音】门控要求**连续两块**都不推进才淡出。播放中途的
-    // 一次调度抖动 / 一次区间复用只命中单块，若逐块静音，用户听到的是一次
-    // 1.3 ms 的掉零 —— 那正是"播放过程中随机地咔"。
+    // T20: single-block jitter does not silence: the gate fades out only after two consecutive
+    // non-advancing blocks, otherwise a mid-playback jitter would be a 1.3 ms dropout ("random
+    // click").
     let (second, _) = run_stream_block(&mut processor, 0, 0, 0, 8, 0.5);
     assert_eq!(second, vec![0.5; 8], "单块重复仍要出声（抖动不该变成咔）");
     let (third, _) = run_stream_block(&mut processor, 0, 0, 0, 8, 0.5);
@@ -109,10 +107,9 @@ fn a_repeated_realtime_block_is_silenced_after_the_first_occurrence() {
     assert_eq!(diagnostics["streams"]["realtime"]["gate_cleared"], 1);
 }
 
-/// **FL Studio 形态：停播仍置 `kPlaying = 1`，同一块反复到达也不能反复出音。**
-///
-/// 【为什么这条是问题四的回归】旧门控只在 `kPlaying == 0` 时才清输出；只要宿主
-/// 一直置 1，位置钉住的块就会每块都把同一段快照重写一遍。
+/// FL Studio shape: it keeps `kPlaying = 1` after stopping, and a block arriving repeatedly must not
+/// sound repeatedly. The old gate cleared output only when `kPlaying == 0`, so a host that kept 1
+/// rewrote the same snapshot segment every block at a pinned position.
 #[test]
 fn a_pinned_block_with_playing_one_is_silenced_after_the_first_occurrence() {
     let mut processor = Processor::create().unwrap();
@@ -122,7 +119,7 @@ fn a_pinned_block_with_playing_one_is_silenced_after_the_first_occurrence() {
     let playing = hifishifter_plugin::audio_abi::PROCESS_CONTEXT_PLAYING;
     let (first, _) = run_stream_block(&mut processor, 0, playing, 0, 8, 0.5);
     assert_eq!(first, vec![0.5; 8], "首次出现的区间必须出音");
-    // 【T20】同上去抖：连续两块不推进才静音。
+    // T20: same debounce as above: silent only after two non-advancing blocks.
     let (second, _) = run_stream_block(&mut processor, 0, playing, 0, 8, 0.5);
     assert_eq!(second, vec![0.5; 8], "单块重复仍要出声");
     let (third, _) = run_stream_block(&mut processor, 0, playing, 0, 8, 0.5);
@@ -131,7 +128,8 @@ fn a_pinned_block_with_playing_one_is_silenced_after_the_first_occurrence() {
     assert_eq!(diagnostics["streams"]["realtime"]["gate_cleared"], 1);
 }
 
-/// **prefetch/实时交错时，捕获只跟随被选举的那条流，开头窗口完整。**
+/// When prefetch and real-time interleave, capture follows only the elected stream and the start
+/// window is complete.
 #[test]
 fn interleaved_prefetch_and_realtime_capture_the_whole_first_window() {
     let mut processor = Processor::create().unwrap();
@@ -174,13 +172,11 @@ fn interleaved_prefetch_and_realtime_capture_the_whole_first_window() {
     );
 }
 
-/// **VEGAS 形状：1 帧、in-place、直通 + 高详细度审计，输出必须保持有限。**
-///
-/// 【为什么这是 +inf dB 的边界回归】现场日志里 VEGAS 的首块是 1 帧直通
-/// （kind=6），`[buf] audit` 报 `unwritten=2`。根因不是漏写，而是审计先把
-/// 与输入共享的输出平面写成 NaN，直通分支在 `source == target` 时跳过了复制 ——
-/// 宿主电平计于是把 NaN 显示成 +inf dB。本用例把那条链路原样摆出来：同一个
-/// `AudioBusBuffers` 同时当输入与输出，审计打开，样本必须逐位不变且有限。
+/// VEGAS shape: 1 frame, in-place, pass-through plus verbose audit; the output must stay finite.
+/// The audit used to write NaN into the output plane shared with the input and the pass-through
+/// branch skipped the copy when `source == target`, so the host level meter showed +inf dB. Here one
+/// `AudioBusBuffers` is both input and output with the audit on; samples must stay bit-identical
+/// and finite.
 #[test]
 fn in_place_passthrough_is_not_poisoned_by_high_verbosity_audit() {
     let mut processor = Processor::create().unwrap();
@@ -208,7 +204,7 @@ fn in_place_passthrough_is_not_poisoned_by_high_verbosity_audit() {
         process_context: &raw mut context,
         ..Default::default()
     };
-    // 审计只在本线程打开：并行用例不会因此被点亮。
+    // The audit is enabled on this thread only, so parallel cases are not affected.
     let _audit = hifishifter_plugin::audio_stats::test_support::enable_buffer_audit();
     let result =
         unsafe { (AUDIO_VTBL.process)(audio_ptr(&mut *processor), (&raw mut data).cast()) };

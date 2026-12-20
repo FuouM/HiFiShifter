@@ -1,4 +1,4 @@
-//! `vst3.rs` 的实时路径测试。从内联模块纯搬到这里。
+//! Real-time path tests of `vst3.rs`.
 
 use super::*;
 use std::cell::Cell;
@@ -22,14 +22,15 @@ impl log::Log for ObservingLogger {
     fn flush(&self) {}
 }
 
-/// setProcessing 和 process 都可在音频线程运行，不能触发同步文件日志。
+/// setProcessing and process may run on the audio thread and must not trigger synchronous file
+/// logging.
 #[test]
 fn realtime_callbacks_do_not_enter_the_file_logger() {
     static LOGGER: ObservingLogger = ObservingLogger;
     log::set_logger(&LOGGER).unwrap();
     log::set_max_level(log::LevelFilter::Info);
     let mut processor = Processor::create().expect("processor creation");
-    // SAFETY: 取真实音频处理器子对象地址，而非组件基址。
+    // SAFETY: takes the address of the real audio processor sub-object, not the component base.
     let this = unsafe { audio_ptr(&mut *processor) };
     let mut left = [1.0_f32; 2];
     let mut right = [1.0_f32; 2];
@@ -46,7 +47,7 @@ fn realtime_callbacks_do_not_enter_the_file_logger() {
         ..Default::default()
     };
     IN_REALTIME_CALLBACK.with(|flag| flag.set(true));
-    // SAFETY: 处理器在两次状态回调期间存活。
+    // SAFETY: the processor lives across the two state callbacks.
     unsafe {
         assert_eq!(audio_set_processing(this, 1), K_RESULT_OK);
         assert_eq!(

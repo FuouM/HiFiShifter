@@ -1,54 +1,11 @@
-//! 音频线程上的捕获：把宿主播放中的音频按**工程位置**写进定长段。
+//! Audio-thread capture: writes host playback audio into fixed-length segments by **project
+//! position**. No allocation, no blocking, no lock contended with the UI.
 //!
-//! # 为什么是"定长段 + 预分配备用缓冲"
-//!
-//! 音频线程上不能分配、不能阻塞、不能取会与 UI 争用的锁。而捕获天然需要"越录越长"，
-//! 任何"往一个 Vec 里追加"的表示都会在某一块上 realloc —— 那是一次不确定时长的
-//! 内存操作，发生在 DAW 的音频回调里。
-//!
-//! 所以这里的容器是**定长**的：段的平面在分配时就是最终长度，只有 `filled` 这个
-//! 整数在动。段满（或宿主位置跳跃）时，音频线程把它封口、从备用缓冲里取一个新的
-//! 继续写。备用缓冲由非音频线程预先分配并补充；取不到时**停止捕获并记原因**，
-//! 绝不阻塞、绝不分配、绝不覆盖已封口的数据。
-//!
-//! # 为什么按"块首区间是否首尾相接"切段
-//!
-//! `projectTimeSamples` 是 SDK 唯一保证始终有效的工程位置（见
-//! `audio_abi::ProcessContext`）。它在一趟连续播放内单调，块首的读数权威。
-//! 于是"上一块 `[a,b)` 与当前块 `[c,d)` 连续"就等价于 `c == b` —— 一个整数比较。
-//!
-//! 【为什么不用 `continuousTimeSamples`】SDK 对它的全部表述只有 "project time,
-//! without loop" 五个词。宿主绑不绑、跳不跳全看实现，是一张空白支票：在绑了的宿主
-//! 上会**少切段**（循环回卷不切，覆盖关系就丢了），在不绑的宿主上会**多切段**。
-//! 它只作为诊断读数采集，不参与判据。
-//!
-//! # 覆盖语义
-//!
-//! 段之间可以重叠（宿主 seek 回退、循环回卷）。这里不做合并 —— 合并是**时间线视图**
-//! 的事（`timeline.rs`），规则是"后来的段胜出"。音频线程只负责把每一块准确地写到
-//! 它该在的工程位置上。
-//!
-//! # 素材位置由**播放**决定，不由按键决定
-//!
-//! 一次捕获有两个阶段：
-//!
-//! | 阶段 | 条件 | 音频线程做什么 |
-//! |---|---|---|
-//! | **待命**（standby） | 已武装，但宿主还没播过 | **什么都不写** |
-//! | **录制中** | 宿主播放过至少一块 | 按工程位置写 |
-//!
-//! 起播的那一刻（第一块 `playing == true`）记下 [`Capture::anchor`] —— 素材的第一帧
-//! 就在那里。**这是本模块最重要的一条语义**：用户按录制键的时机与宿主播放的时机是
-//! 两件独立的事，而"素材从哪开始"只由后者决定。否则同一个动作（先按录制、再按播放）
-//! 会得到两种结果，取决于用户按得多快 —— 行为随按键时机漂移是最难被用户理解的一类缺陷。
-//!
-//! 停播**不结束**这次捕获：它只是让素材停止增长。用户会停下来听一遍、再接着录，
-//! 那是同一次录制的继续。因此 `playing == false` 的块一律跳过 —— 既包括待命期的块，
-//! 也包括停播后宿主仍会送来的那些"位置钉住不动"的块（REAPER 就是这样）。
+//! Design notes: docs/backend/hifishifter-capture/recorder.md
 
 use std::ops::Range;
 
-/// 一次捕获最多上报多少个"已覆盖区间"（见 `Recorder::covered_runs`）。
+/// Max "covered runs" reported per capture (see `Recorder::covered_runs`).
 pub const MAX_CAPTURE_RUNS: usize = 256;
 
 /**
@@ -92,53 +49,40 @@ pub fn merge_runs(runs: impl IntoIterator<Item = Range<i64>>, cap: usize) -> Vec
     merged
 }
 
-/// 距单次录制上限还有这么多秒时开始预警。
-///
-/// 【为什么是 10 秒】它要足够长到用户能**做完手上的事**（唱完这一句、把光标挪开），
-/// 又要足够短到不会被当成常驻噪声。10 秒在 120 BPM 下是 5 小节，覆盖绝大多数乐句。
+/// Seconds before the single-recording limit at which the warning starts (long enough to
+/// finish a phrase, short enough not to be constant noise).
 const LIMIT_WARNING_SEC: u64 = 10;
 
-/// resync 接缝处的去咔长度（帧）。48 kHz 下约 5.3 ms。
-///
-/// 【为什么必须在捕获侧做】空洞两端的样本都在源 PCM 里；在源上做淡入淡出后，
-/// 处理结果与原始磁带都会听到同一个平滑边界，不需要输出层再猜哪里是接缝。
+/// De-click length (frames) at a resync seam, about 5.3 ms at 48 kHz. Done on the capture side
+/// so processed result and raw tape both hear the same smooth boundary.
 const DECLICK_FRAMES: usize = 256;
-/// 向前桥接的上限（秒）。超过它就不是"记账纠正"，而是真实 seek。
+/// Forward-bridge limit (seconds); beyond it this is a real seek, not a bookkeeping correction.
 const MAX_BRIDGE_SEC: u64 = 2;
-/// 封口段缓冲在非音频线程上预先备好的容量（条）。
-///
-/// 【为什么是 4】非音频线程每个 tick 都会 `drain_sealed`，所以缓冲里通常只有
-/// 0~1 条；4 给足抖动余量，又不至于让每次换段都占着更多内存（每条是一整段 PCM
-/// 的 `Vec` 头，数据本身已经在 spares 里）。
+/// Capacity (entries) of the sealed-segment buffer prepared ahead on the non-audio thread
+/// (normally 0-1 are in use; 4 leaves jitter margin).
 const SEALED_HEADROOM: usize = 4;
 
-/// 一个段的**结束原因**。它是用户可见诊断的一部分：为什么录到这里就断了。
+/// Why a segment **ended**; part of the user-visible diagnostics.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ClosedReason {
-    /// 段满（正常切段，不是异常）。
+    /// Segment full (a normal split, not an error).
     Full,
-    /// 宿主位置跳跃（seek / 循环回卷 / 录音中移动光标）。
+    /// Host position jumped (seek / loop rewind / cursor moved while recording).
     Jump,
-    /// 新的传输 epoch 开始：上一遍的尾巴必须封口，不能与新一遍续成一段。
     NewPass,
-    /// 用户停止。
     Stopped,
-    /// 到达用户设定的单次录制上限（`CaptureOptions::max_duration_sec`）。
-    ///
-    /// 【为什么它必须是一个**结束**原因】上限的意义就是"不要超过它"：到点必须真的停，
-    /// 而不是记一笔然后继续录。它是本文件里唯一由**用户设置**触发的中止，因此也是唯一
-    /// 需要提前预警（见 [`Capture::limit_warning`]）的那一个。
+    /// Reached the user's single-recording limit (`CaptureOptions::max_duration_sec`). Must be
+    /// an **end** reason: recording really stops. The only abort triggered by a user setting,
+    /// hence the only one warned in advance (see [`Capture::limit_warning`]).
     LimitReached,
-    /// 全局 PCM 预算耗尽。
     BudgetFull,
-    /// 备用缓冲用尽（非音频线程没跟上）。
+    /// Spare buffers exhausted (the non-audio thread did not keep up).
     NoSpare,
-    /// 宿主工程的采样率变了：本 take 的样本域不再一致。
     RateChanged,
 }
 
 impl ClosedReason {
-    /// 语言无关的分类名；前端按此查 catalog。
+    /// Language-neutral category name; the frontend looks it up in its catalog.
     pub fn as_str(self) -> &'static str {
         match self {
             ClosedReason::Full => "full",
@@ -152,11 +96,8 @@ impl ClosedReason {
         }
     }
 
-    /// 这个原因是否意味着"用户需要知道"（正常切段不需要提示）。
-    ///
-    /// 【为什么 `LimitReached` 算"需要知道"】录制自己停了，而原因是用户自己设的一个
-    /// 数值 —— 不说清就只能是"录着录着就断了"。它与 `NoSpare`（内存没跟上）同一类：
-    /// 都是"不是用户按的停"，都必须能被归因。
+    /// Whether the user needs to know (a normal split needs no notice). `LimitReached` counts,
+    /// like `NoSpare`: recording stopped by itself and the cause must be attributable.
     pub fn is_notable(self) -> bool {
         !matches!(
             self,
@@ -164,10 +105,8 @@ impl ClosedReason {
         )
     }
 
-    /// 稳定的编码值（`0` = 没有）。**只增不改**。
-    ///
-    /// 【为什么不用 `as u8`】显式编码让"哪个数字是哪一条"成为契约的一部分：
-    /// 将来插入或重排枚举成员不会静默改变已写出去的数字。
+    /// Stable code (`0` = none). **Append only, never change.** Explicit (not `as u8`) so that
+    /// reordering enum members cannot silently change written numbers.
     pub fn code(self) -> u8 {
         match self {
             ClosedReason::Full => 1,
@@ -181,7 +120,7 @@ impl ClosedReason {
         }
     }
 
-    /// [`Self::code`] 的逆。未知编码返回 `None`（而不是猜一个）。
+    /// Inverse of [`Self::code`]; an unknown code returns `None` (never a guess).
     pub fn from_code(code: u8) -> Option<Self> {
         match code {
             1 => Some(ClosedReason::Full),
@@ -197,94 +136,68 @@ impl ClosedReason {
     }
 }
 
-/// 一个段与它前一段之间的关系。
+/// Relation between a segment and the previous one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SegmentLoss {
-    /// 与上一段首尾相接（正常）。
+    /// Contiguous with the previous segment (normal).
     None,
-    /// 与上一段之间有跳跃：中间那段工程时间**没有被录到**。
+    /// A jump from the previous segment: the project time in between was **not recorded**.
     Gap {
-        /// 跳过的工程帧数。
         skipped_frames: u64,
     },
-    /// 宿主位置倒退了（seek 回退 / 循环回卷）。
+    /// The host position went backwards (seek back / loop rewind).
     Backward,
-    /// 这是本 take 的第一段。
     First,
 }
 
-/// 一段**物理连续**捕获的音频。
-///
-/// 【不变式】封口后 `span().len() == planes[ch].len()`，且所有平面等长。
-/// 活跃期间平面长度是**容量**，`filled` 才是有效长度 —— 封口时截断。
+/// One **physically contiguous** stretch of captured audio. Invariant: once sealed,
+/// `span().len() == planes[ch].len()` and all planes have equal length. While active, plane
+/// length is **capacity** and `filled` is the valid length (truncated at sealing).
 #[derive(Debug)]
 pub struct Segment {
-    /// 工程采样域起点（`projectTimeSamples` 的域）。
+    /// Start in the project sample domain (the domain of `projectTimeSamples`).
     pub origin: i64,
     pub sample_rate: u32,
-    /// 每声道一条平面。
     pub planes: Vec<Vec<f32>>,
-    /// 已写入的帧数。
     pub filled: usize,
     pub loss: SegmentLoss,
-    /// 本段所属循环 pass 的工程起点（`None` = 不是循环回卷产生的段）。
-    ///
-    /// 【为什么跟着段走】一个 pass 可能被容量切成多段；投影需要把它们认成同一圈，
-    /// 才能把“最后一圈原子替换整圈”落在同一组里。它不影响音频，只影响投影分组。
+    /// Project start of the loop pass this segment belongs to (`None` = not from a loop
+    /// rewind). Travels with the segment so projection can group one lap cut into several
+    /// segments; it affects projection grouping only, not audio.
     pub loop_start: Option<i64>,
-    /// 本段所属循环区域的工程终点（`None` = 非循环段 / 宿主没给终点）。
-    ///
-    /// 【为什么必须与起点成对】只按起点分组会把"用户改了循环长度后在同一位置录的
-    /// 两次"误合成一个区域；终点是区域身份的一部分。旧 sidecar 没有它时按起点分组、
-    /// 组内取 `max(span.end)` 作为回退终点。
+    /// Project end of the loop region (`None` = non-loop / the host gave no end). Paired with
+    /// the start because the end is part of region identity; old sidecars without it group by
+    /// start and fall back to `max(span.end)` within the group.
     pub loop_end: Option<i64>,
-    /// 本段属于哪一次传输 pass（诊断 + 新 pass 隔离）。
+    /// Which transport pass this segment belongs to (diagnostics + new-pass isolation).
     pub pass_id: u64,
-    /// 本段的内容身份（由 promote 在非音频线程写入；音频线程只用 None）。
-    /// 同一份 PCM 的所有段共享同一个 id，分析缓存据此跨 take 复用。
+    /// Content identity (written by promote on a non-audio thread; the audio thread uses only
+    /// `None`). All segments of the same PCM share one id; the analysis cache reuses it across
+    /// takes.
     pub source_key: Option<String>,
-    /// 每声道峰值（绝对值的最大值）。
+    /// Per-channel peak (maximum absolute value).
     pub peak: [f32; 2],
     pub closed: ClosedReason,
-    /// 本段**真正有宿主样本**的帧区间（段内相对帧、升序、不重叠；空 = 整段都有）。
-    ///
-    /// 【为什么必须有它】旧的隐含契约是"`span()` 之内都属于我们"，于是以下四类
-    /// **零**都会按权重 1.0 盖掉宿主原声，而它们全都是"我们没拿到样本"而不是
-    /// "录到静音"：① 起播窗口里宿主送来的静音块；② 窗口整段用静音桥接；
-    /// ③ 丢块造成的 Gap 空洞；④ 循环回卷裁掉尾巴后的接缝。
-    /// 用户听到的是"音乐消失 -> 静音 -> 硬起"这一下"咔"。
-    ///
-    /// 只有从宿主块里真正拷贝过样本的帧才登记；桥接、空洞、预卷一律不登记 ——
-    /// 于是"我们没有"会退回宿主原声，而原声正是那段时间里真实播放的内容。
-    /// 本段**真正有宿主样本**的帧区间（段内相对帧、升序、不重叠）。
-    ///
-    /// 【为什么是定长内联数组而不是 `Vec`】这一字段写在**音频线程**上：一次 `Vec`
-    /// push 就是一次分配，而 `audio_boundary_tests` 用计数器钉住"录制路径不得在
-    /// 音频线程上分配"。`COVERAGE_SLOTS = 8` 足够覆盖一段里的全部空洞（一段 8 秒，
-    /// 空洞只可能来自丢块与桥接，实测是个位数）；溢出时置 `coverage_overrun`，
-    /// 语义退化为"整段都算录到"（旧行为）—— 宁可少过滤，也不能分配。
+    /// Frame ranges of this segment that **really hold host samples** (segment-relative,
+    /// ascending, disjoint; empty = the whole segment). Only frames copied from a host block are
+    /// registered; bridged frames, holes and pre-roll never are, so "we do not have it" falls back
+    /// to host audio. Audio thread: a fixed inline array, no `Vec` (no allocation); on overflow
+    /// `coverage_overrun` is set and the meaning degrades to "whole segment captured". See the
+    /// design notes for the four kinds of zeros this separates from recorded silence.
     pub coverage: [std::ops::Range<usize>; COVERAGE_SLOTS],
     pub coverage_len: usize,
     pub coverage_overrun: bool,
-    /// 该段 PCM 占用的全局预算额度。
-    ///
-    /// 【为什么额度跟着段走而不是由 store 统一持有】段一旦封口就不再增长，
-    /// 它的额度也就固定了。跟着段走意味着"丢弃一个段"立刻归还额度，
-    /// 不需要 store 再维护一张并行的账。
+    /// Global budget reservation held by this segment's PCM. It travels with the segment so
+    /// dropping a segment returns the budget at once.
     pub _reservation: Option<crate::budget::Reservation>,
 }
 
-/// 一段里能登记的覆盖区间个数上限。
-///
-/// 【为什么是 8】一段是 8 秒；空洞只来自丢块与桥接，两者在正常宿主上都是个位数。
-/// 8 给足余量，又不让 `Segment` 变得更大。
+/// Max coverage ranges per segment (a segment is 8 s and holes come only from dropped blocks
+/// and bridging, single digits on normal hosts).
 pub const COVERAGE_SLOTS: usize = 8;
 
-/// 只保留 `limit` 之前（段内相对帧）的覆盖区间。
-///
-/// 【为什么单独一个函数】`trim_active_tail_exact`（resync 向后纠正）与容量封口都会让
-/// `filled` 收缩；coverage 必须**同时**收缩，否则输出侧会把已经裁掉的内容当成
-/// 真实录到的帧。零散区间就地裁剪，不分配。
+/// Keeps only coverage ranges before `limit` (segment-relative frames), trimming in place
+/// without allocation. Whenever `filled` shrinks, coverage must shrink with it.
 fn retain_before(coverage: &mut [std::ops::Range<usize>], len: &mut usize, limit: usize) {
     let mut write = 0_usize;
     for read in 0..*len {
@@ -301,7 +214,7 @@ fn retain_before(coverage: &mut [std::ops::Range<usize>], len: &mut usize, limit
     *len = write;
 }
 
-/// 段首被裁掉 `drop` 帧后，把覆盖表同步左移。
+/// Shifts the coverage table left after `drop` frames were trimmed from the segment head.
 fn retain_after(coverage: &mut [std::ops::Range<usize>], len: &mut usize, drop: usize) {
     if drop == 0 {
         return;
@@ -319,7 +232,7 @@ fn retain_after(coverage: &mut [std::ops::Range<usize>], len: &mut usize, drop: 
     *len = write;
 }
 
-/// 平移一个段；返回 (是否发生平移, 被裁掉的帧数)。
+/// Shifts a segment; returns (whether it shifted, frames trimmed).
 fn shift_segment(segment: &mut Segment, shift: i64) -> (bool, u64) {
     if shift == 0 {
         return (false, 0);
@@ -347,9 +260,9 @@ fn shift_segment(segment: &mut Segment, shift: i64) -> (bool, u64) {
         let capacity = plane.len();
         plane.copy_within(drop..segment.filled, 0);
         plane.truncate(keep);
-        // 【裁头后必须恢复容量】音频线程接下来还要往这段里写；truncate 只缩小
-        // len、保留 capacity，直接索引 filled.. 会越界 panic。补零到原长度，
-        // 让“没写过的帧是零”这条既有纪律继续成立。
+        // Restore capacity after trimming the head: the audio thread keeps writing here, and
+        // `truncate` keeps capacity but shrinks len, so indexing `filled..` would panic. Pad with
+        // zeros so "unwritten frames are zero" still holds.
         plane.resize(capacity, 0.0);
     }
     segment.filled = keep;
@@ -358,10 +271,9 @@ fn shift_segment(segment: &mut Segment, shift: i64) -> (bool, u64) {
     (true, drop as u64)
 }
 
-/// 把一段帧并进覆盖集合（相邻就合并）。
-///
-/// 返回 false 表示**槽位用尽**：调用方必须把该段标记成 overrun（语义退化为
-/// "整段都算录到"），而不是分配一个 `Vec` —— 这里是音频线程。
+/// Merges a frame range into the coverage set (adjacent ranges merge). Returns false when the
+/// **slots are exhausted**: the caller must mark the segment overrun, not allocate (audio
+/// thread).
 fn cover_range(
     coverage: &mut [std::ops::Range<usize>],
     len: &mut usize,
@@ -388,17 +300,11 @@ fn cover_range(
     true
 }
 
-/// 把"空表 = 整段都是我们的"这个**隐式**约定，在它第一次被拆开时**显式**写成 `0..upto`。
-///
-/// 【为什么必须有】[`cover_range`] 在 `len == 0` 时会直接把第一条区间写成 `coverage[0]`，
-/// 于是"之前那些帧"从"整段都算录到"变成了"一个洞"。实测**每一个 take** 的首块
-/// （lookbehind 提交的那一块）都因此变成 25 ms 的洞：播放时那 25 ms 回退宿主原声、
-/// 边界处再切一次源 —— 那就是用户从第三轮起就在报的"起播一次咔"。日志里它一直以
-/// `FALSIFIED LEAD-IN` 的 ERROR 形式自我举报（`falsified_lead_in=1`，每个 take 都有）。
-///
-/// 【为什么放在这里而不是只改 `cover_range`】`cover_range` 不知道 `upto` 是多少（那是
-/// 调用方才知道的"已经写到哪里"）。把它做成一个独立的、必须在 `cover_range` 之前调用
-/// 的显式步骤，任何新增的写入点只要照抄这两行就自动正确。
+/// Makes the **implicit** "empty table = the whole segment is ours" explicit as `0..upto` the
+/// first time it is split. Must be called before [`cover_range`]: with `len == 0` that
+/// function writes the first range as `coverage[0]`, turning the earlier frames into a hole (this
+/// made a 25 ms hole at every take's first block; see the design notes). Every new write
+/// site must copy both calls.
 fn claim_whole_before(coverage: &mut [std::ops::Range<usize>], len: &mut usize, upto: usize) {
     if *len == 0 && upto > 0 {
         coverage[0] = 0..upto;
@@ -407,17 +313,17 @@ fn claim_whole_before(coverage: &mut [std::ops::Range<usize>], len: &mut usize, 
 }
 
 impl Segment {
-    /// 本段覆盖的工程采样区间（左闭右开）。
+    /// Project sample range covered by this segment (half-open).
     pub fn span(&self) -> Range<i64> {
         self.origin..self.origin + self.filled as i64
     }
 
-    /// 段的采样区间是否**全部**为零（且没有非有限值）。
+    /// Whether the segment is **entirely** zero (and has no non-finite value). An all-zero
+    /// segment merges with neighbouring content in the timeline view instead of forming its own
+    /// clip, so "recorded silence" stays distinguishable from "did not record".
     ///
-    /// 【为什么要这个判据】全零段在时间线视图里与相邻内容合并，不单独成片 ——
-    /// 这既省内存，也让"用户录了一段静音"与"用户没录"在界面上可区分。
-    ///
-    /// 段内是否含非有限采样。含 NaN/Inf 的段不能进渲染。
+    /// Whether the segment contains non-finite samples. Segments with NaN/Inf must not reach
+    /// rendering.
     pub fn has_nonfinite(&self) -> bool {
         self.planes
             .iter()
@@ -425,51 +331,46 @@ impl Segment {
     }
 }
 
-/// 一个音频块的输入视图（音频线程构造，**不拥有**数据，因此不分配）。
+/// Input view of one audio block (built on the audio thread; borrows the data, so no
+/// allocation).
 #[derive(Clone, Copy)]
 pub struct InputBlock<'a> {
-    /// 块首的工程位置（`projectTimeSamples`）。
+    /// Project position of the block start (`projectTimeSamples`).
     pub start: i64,
-    /// 帧数（`num_samples`）。
+    /// Frame count (`num_samples`).
     pub frames: usize,
-    /// 宿主在 `ProcessContext` 里报的采样率。
+    /// Sample rate the host reports in `ProcessContext`.
     pub sample_rate: f64,
-    /// 至多两条输入平面；`None` = 该声道缺失或宿主标记为静音。
+    /// At most two input planes; `None` = channel missing or flagged silent by the host.
     pub planes: [Option<&'a [f32]>; 2],
-    /// 宿主此刻是否在播放（`ProcessContext::state` 的 `kPlaying`）。
-    ///
-    /// 【为什么它必须与音频一起给出来】位置、采样率、样本与"在不在播放"是**同一个块**的
-    /// 属性，而捕获对四者缺一不可：没有播放位就分不出"待命"与"录制中"，也就无法保证
-    /// "素材从宿主起播那一帧开始"（见文件头的说明）。
+    /// Whether the host is playing now (`kPlaying` in `ProcessContext::state`). It must come
+    /// with the audio: position, rate, samples and "playing" are properties of the **same
+    /// block**, and without the flag standby and recording cannot be told apart.
     pub playing: bool,
 }
 
 impl InputBlock<'_> {
-    /// 本块有没有**任何**可用输入。
     pub fn has_audio(&self) -> bool {
         self.planes.iter().any(|plane| plane.is_some())
     }
 }
 
-/// 本块属于 VST3 的哪条进程流。
-///
-/// 【为什么这不是诊断字段】SDK 明确允许宿主在 `kRealtime` 与 `kPrefetch` 之间切换，
-/// 且切换不需要 `setupProcessing`（`ivstaudioprocessor.h:138-143`）。两条流的
-/// `projectTimeSamples` 节奏、块长与“此刻是否被听到”都不同；把它们塞进同一份
-/// `last_block_*` / `expected_next` 会让一条流替另一条流作证。捕获与输出都必须
-/// 按流隔离状态。
+/// Which VST3 process stream this block belongs to. Not a diagnostic field: the host may switch
+/// between `kRealtime` and `kPrefetch` without `setupProcessing` (`ivstaudioprocessor.h:138-143`),
+/// and the two differ in position cadence, block size and audibility, so capture and output must
+/// keep state per stream.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProcessStream {
-    /// `kRealtime`（0）。
+    /// `kRealtime` (0).
     Realtime,
-    /// `kPrefetch`（1）。
+    /// `kPrefetch` (1).
     Prefetch,
-    /// `kOffline`（2）。
+    /// `kOffline` (2).
     Offline,
 }
 
 impl ProcessStream {
-    /// 未知 mode 必须显式失败，不能静默归为 realtime。
+    /// An unknown mode must fail explicitly, never silently count as realtime.
     pub fn from_mode(mode: i32) -> Option<Self> {
         match mode {
             0 => Some(Self::Realtime),
@@ -487,7 +388,8 @@ impl ProcessStream {
         }
     }
 
-    /// 捕获侧预分配缓冲的下标：离线与实时互斥，共用 0。
+    /// Index of the capture-side preallocated buffer: offline and realtime are mutually
+    /// exclusive and share 0.
     fn pending_slot(self) -> usize {
         match self {
             Self::Prefetch => 1,
@@ -495,7 +397,7 @@ impl ProcessStream {
         }
     }
 
-    /// 稳定编码（只增不改，诊断用）。
+    /// Stable code (append only, diagnostics).
     pub fn code(self) -> u8 {
         match self {
             Self::Realtime => 1,
@@ -522,19 +424,15 @@ impl ProcessStream {
     }
 }
 
-/// 捕获自身的相位（与 Record 键、kPlaying 分开）。
+/// Capture's own phase (separate from the Record key and `kPlaying`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum CapturePhase {
-    /// 已武装，宿主还没播过。
+    /// Armed, the host has not played yet.
     #[default]
     Standby,
-    /// 新的传输 epoch 已经开始，但还没写下第一块。
     Starting,
-    /// 正在写。
     Recording,
-    /// 宿主停播：保留 take，位置冻结，等待下一次起播。
     Paused,
-    /// 已结束，等 promote。
     Stopped,
 }
 
@@ -554,24 +452,21 @@ impl CapturePhase {
     }
 }
 
-/// 一块音频相对“同一流上一块”的传输相位。
-///
-/// 【为什么不能只看 `kPlaying`】宿主可以在停播时仍置 `kPlaying`（FL Studio），也可以
-/// 在起播第一块滞后置位（VEGAS/REAPER）。真正能跨宿主成立的判据只有“位置是否在
-/// 推进”。`Resting` 表示同一块首已经出现过：这不是新素材，也不是新的输出位置。
+/// Transport phase of a block relative to the previous block on the same stream. `kPlaying`
+/// alone is unreliable (FL sets it while stopped, VEGAS/REAPER set it late), so the criterion is
+/// whether the position advances; `Resting` means the same block start was already seen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TransportPhase {
-    /// 本流首块，或 `kPlaying`/`kRecording` 上升沿后的第一块。
+    /// First block of the stream, or first after a `kPlaying`/`kRecording` rising edge.
     #[default]
     Start,
-    /// 块首相对上一块发生了变化（前进、后退、seek、循环回卷）。
+    /// Block start changed relative to the previous block (advance, back, seek, loop rewind).
     Rolling,
-    /// 同一块首已经至少出现过一次：位置钉住 / 停播重复。
     Resting,
 }
 
 impl TransportPhase {
-    /// 稳定编码（只增不改，诊断用）。
+    /// Stable code (append only, diagnostics).
     pub fn code(self) -> u8 {
         match self {
             Self::Start => 1,
@@ -581,45 +476,24 @@ impl TransportPhase {
     }
 }
 
-/// 本块有效工程位置的**来源**。
-///
-/// 【唯一的一档不是"宿主说的"】
-///
-/// `Project` / `Continuous` / `Music` / `Cycle` 都是宿主在 `ProcessContext` 里直接
-/// 给的坐标。宿主在起播窗口里可能把 `projectTimeSamples` 钉在起点不动，却已经按自己的
-/// 块长连续送时间上相邻的样本 —— 那时唯一自洽的换算就是"每块前进 frames"，而它由
-/// `StreamGeometry::note_stream_geometry` 的 R2 完成，**不经过这个枚举**。
-///
-/// 【为什么不再有 `Carried` 这一档】它曾经同时表示两件不同的事：
-///
-///   * "宿主读数没动，位置由我们按块长数出来"（真·计数器）；
-///
-///   * "宿主读数在动，但因为锁存了偏移，标签仍是我们"（宿主说的）。
-///
-/// 两者在读数上不可区分，于是 `[capture] clock` 的 `carried=` 在任何会话里都接近
-/// 100% —— 它既不能证明宿主钉住过位置，也不能证明没有。标签粘住之后，下游每一条判据
-/// （1.5 s 容差、锁存偏移）都建立在一个"不知道这一块到底是宿主给的还是我们数的"
-/// 基础之上。现在：**位置由计数器给出时，`counted_blocks` 单独计数，而标签永远是
-/// `Project`** —— 两种事实分开记，谁也不冒充谁。
-///
-/// 【它不参与覆盖判定】覆盖只回答一件事："这一段样本，我们从宿主块里拷过吗"。
-/// round 23 曾把"位置由插件接着数"判成"位置不可信"并排除出覆盖，结果是把一段真实
-/// 录音声明成洞：播放侧回退宿主原声（前 0.658 s 不受参数线影响），并在边界处做一次
-/// 源切换 —— 那一下就是用户听到的"咔"。
+/// **Source** of this block's effective project position. Hosts may pin `projectTimeSamples`
+/// at the start while feeding consecutive audio; advancing by `frames` per block is then done
+/// by `StreamGeometry::note_stream_geometry` (R2) and does not go through this enum. There is
+/// no `Carried` tier any more: position produced by our counter is counted separately in
+/// `counted_blocks` and the label is always `Project`. It does not take part in coverage
+/// decisions (see the design notes).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum PositionSource {
-    /// `projectTimeSamples`（正常路径）。
+    /// `projectTimeSamples` (normal path).
     #[default]
     Project,
-    /// 工程位置钉住、`continuousTimeSamples` 在前进：用增量锚定。
+    /// Project position pinned, `continuousTimeSamples` advancing: anchor by delta.
     Continuous,
-    /// 工程位置钉住、`projectTimeMusic` 在前进：用音乐时间增量锚定。
+    /// Project position pinned, `projectTimeMusic` advancing: anchor by music-time delta.
     Music,
-    /// 循环播放：使用会回卷的工程位置（不是 continuous）。
+    /// Loop playback: uses the rewinding project position (not continuous).
     Cycle,
-    /// 离线 pass 的本地游标。
     Offline,
-    /// 冻结预览 pass 的本地游标。
     Preview,
 }
 
@@ -630,17 +504,15 @@ impl PositionSource {
             Self::Continuous => 2,
             Self::Music => 3,
             Self::Cycle => 4,
-            // 5 是已删除的 `Carried`；编码值只增不改，故留空。
+            // 5 was the removed `Carried`; codes are append-only, so it stays unused.
             Self::Offline => 6,
             Self::Preview => 7,
         }
     }
 
-    /// 语言无关的名字（诊断行用）。
-    ///
-    /// 【为什么它必须可读】`[capture] ctx` 里的 `music=` / `continuous=` 是宿主给的
-    /// 原始读数，而读者要回答的下一个问题是「那我们到底用了哪个」。答案就是这一栏：
-    /// 一个荒谬的 `music=16677.1` 配 `src=project`，意思是「宿主给了，我们没信它」。
+    /// Language-neutral name (diagnostic lines). Readable because `[capture] ctx` shows raw
+    /// host readings and this column says which one was used (`music=16677.1` with
+    /// `src=project` means "the host gave it, we did not trust it").
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Project => "project",
@@ -665,15 +537,13 @@ impl PositionSource {
     }
 }
 
-/// 一个宿主块在循环边界处切分出的一段。
-///
-/// 【为什么需要它】SDK 明确允许宿主不按 cycle 边界切块；一个块的后半段可能已经是
-/// 下一圈的开头。按原位置整块写入会把那一段放到 loop 终点之后，形成悬挂尾巴。
+/// One piece of a host block split at a loop boundary. The SDK lets hosts not cut blocks at
+/// the cycle boundary; writing the whole block at its position would leave a dangling tail
+/// beyond the loop end.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SubBlock {
-    /// 这一段在工程时间轴上的起点（回卷后是 cycle start）。
+    /// Start of this piece on the project timeline (cycle start after a rewind).
     pub position: i64,
-    /// 这一段在宿主块内的帧偏移。
     pub input_offset: usize,
     pub frames: usize,
 }
@@ -686,7 +556,7 @@ impl SubBlock {
     };
 }
 
-/// 一个宿主块的切分结果（1 或 2 段）。
+/// Split result of one host block (1 or 2 pieces).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BlockSplit {
     pub parts: [SubBlock; 2],
@@ -729,113 +599,90 @@ impl BlockSplit {
     }
 }
 
-/// 一块音频的进程流上下文（与样本视图分开：`InputBlock` 仍然只描述音频）。
+/// Process-stream context of one audio block (separate from the sample view: `InputBlock`
+/// describes only audio).
 #[derive(Debug, Clone, Copy)]
 #[allow(dead_code)]
 pub struct BlockContext {
     pub stream: ProcessStream,
-    /// 本块所属的捕获世代。
     pub capture_epoch: u64,
-    /// 本块有效工程位置的来源（见 [`PositionSource`]）。
-    ///
-    /// 【为什么捕获需要它】它让诊断能区分"宿主给的坐标"与"我们按块长接着数的坐标"。
-    /// 两者**都是合法记账**，所以它**不**参与覆盖判定 —— 覆盖只回答一件事：
-    /// "这一段样本我们拷过吗"。
+    /// Source of this block's effective project position (see [`PositionSource`]). Diagnostic
+    /// only: host coordinate vs our own counting are both legal bookkeeping, so it takes no
+    /// part in coverage decisions ("did we copy these samples").
     pub position_source: PositionSource,
-    /// 本块的 `kPlaying`（与样本一起使用的强证据）。
+    /// This block's `kPlaying` (strong evidence used with the samples).
     pub playing: bool,
-    /// `ProcessContext::state & kRecording`。
+    /// `ProcessContext::state & kRecording`.
     pub recording: bool,
-    /// 本流内：块首、块首移动、或同一块首的重复。
     pub phase: TransportPhase,
-    /// `kPlaying` 从 0 变 1 的那一块。
+    /// The block where `kPlaying` went from 0 to 1.
     pub playing_rising: bool,
-    /// `kRecording` 从 0 变 1 的那一块。
+    /// The block where `kRecording` went from 0 to 1.
     pub recording_rising: bool,
-    /// 本块由一次循环回卷开始（块首可以与上一块相同）。
+    /// This block starts with a loop rewind (its start may equal the previous block's).
     pub cycle_wrap: bool,
-    /// 循环起点（工程采样域；`None` = 宿主没给可用的 cycle 元数据）。
+    /// Loop start (project sample domain; `None` = host gave no usable cycle metadata).
     pub cycle_start: Option<i64>,
-    /// 循环区域终点（工程采样域；`None` = 宿主没给可用的 cycle 元数据）。
-    ///
-    /// 【为什么要终点】循环身份 = `(loop_start, loop_end)`：只按起点分组会把
-    /// 用户改了循环长度后在同一位置录的两次误合成一个区域。
+    /// Loop region end (project sample domain; `None` = no usable cycle metadata). Loop
+    /// identity is `(loop_start, loop_end)`.
     pub cycle_end: Option<i64>,
-    /// 本块开始了一个新的 pass（回卷、位置后退或新传输 epoch）。
+    /// This block starts a new pass (rewind, position went back, or a new transport epoch).
     pub new_pass: bool,
-    /// 本块是否有权推进位置/写捕获。kPlaying=0 且不在起点窗口时恒为 false。
+    /// Whether this block may advance position / write capture; always false when kPlaying=0
+    /// outside the start window.
     pub transport_active: bool,
-    /// 有界起点窗口仍开着（kPlaying 可能滞后）。
+    /// The bounded start window is still open (kPlaying may lag).
     pub start_window: bool,
-    /// 本块所属传输 epoch。
     pub epoch: u64,
-    /// 本块是否开启了新 epoch。
     pub new_epoch: bool,
-    /// 域切换时整条 take 需要平移的帧数；0 = 不是域切换。
+    /// Frames the whole take must shift on a domain switch; 0 = not a domain switch.
     pub rebase_frames: i64,
-    /// 本段属于循环切分的第几段（0 = 第一段；只有 0 更新候选/几何计数）。
+    /// Index of this piece of a loop split (0 = first; only 0 updates candidates / geometry
+    /// counters).
     pub part: u8,
-    /// 本流最近是否观测到"输入内容在变化"（音频在流动）。
-    ///
-    /// 【为什么捕获需要它】停播时宿主会重复投递同一区间（内容逐块**相同**）；
-    /// 循环回卷时块首也会回到同一位置，但内容仍在变化。只按几何无法区分两者 ——
-    /// 前者必须丢弃，后者必须另起一段。
+    /// Whether the stream recently showed "input content is changing" (audio flowing). While
+    /// stopped hosts redeliver the same range (identical content, discard); on a loop rewind the
+    /// start returns to the same position but content keeps changing (start a new segment).
     pub advancing: bool,
-    /// 本块**宿主报出了一个与计数器不同的位置**（`StreamGeometry` 的 R3）。
-    ///
-    /// 【为什么捕获需要它】起播窗口里位置由计数器推进；宿主恢复报告后，那个读数才是
-    /// 权威。两者的差不是 seek，是记账纠正：向前用静音桥接、向后裁掉多记的尾巴，
-    /// 两种都**继续同一段**，不能切 clip。
+    /// The host **reported a position that differs from the counter** (`StreamGeometry` R3).
+    /// Not a seek but a bookkeeping correction: forward is bridged with silence, backward trims
+    /// the over-counted tail; both **continue the same segment**, never cut a clip.
     pub resync: bool,
-    /// 允许当作"记账纠正"的最大帧差（本 pass 内计数器已推进的帧数 + 本块）。
-    ///
-    /// 【为什么它就是"计数器的权威范围"】`0` 表示本 pass 里计数器一个字节都没记过
-    /// （位置一直来自宿主），于是任何差值都只能是真 seek。非零则说明"这一段是我们
-    /// 数出来的，最多可能差这么多" —— 用事实当上限，而不是用常量。
+    /// Max frame difference accepted as a "bookkeeping correction" (frames the counter advanced
+    /// in this pass + this block). `0` means the counter never counted (position always from the
+    /// host), so any difference is a real seek. The limit is a fact, not a constant.
     pub resync_limit_frames: u64,
-    /// 本块之前连续静音的帧数（起播窗口的前导静音）。
-    ///
-    /// 【为什么捕获需要它】宿主可能先送 0.4 s 静音再送内容；静音块被 `Resting`
-    /// 早退丢掉时，快照会从内容起点才开始覆盖，播放时就在 0.4 s 发生块内源切换。
-    /// 捕获侧只需要帧数，就能在段首合成等长静音，把段起点前移到播放起点。
+    /// Frames of continuous silence before this block (leading silence of the start window).
+    /// With the count alone, capture can synthesize equal silence at the segment head and move
+    /// the segment start to the playback start.
     pub preceding_silent_frames: u64,
-    /// 本块位置是否由**计数器**推进（`StreamGeometry` 的 R2，宿主没报新位置）。
-    ///
-    /// 【为什么单独一位而不是 `position_source` 的一个取值】"位置由我们数"与
-    /// "位置来自哪条宿主时钟"是**两个正交的事实**：计数器推进时标签仍是 `Project`
-    /// （宿主给的那个起点确实是 `Project`），只是这一块没有新的宿主报告。把它们
-    /// 混进一个枚举，就得到了 round 24 那个粘住整场会话的 `Carried`。
+    /// Whether this block's position was advanced by the **counter** (`StreamGeometry` R2, no
+    /// new host position). A separate bit, orthogonal to `position_source`: merging them into
+    /// one enum gave the `Carried` label that stuck for a whole session.
     pub counted: bool,
-    /// 本块是"停播很久之后的上升沿"：之前累积的静音属于停播，不是播放时间。
-    ///
-    /// 【为什么需要单独一位】`preceding_silent_frames` 在这一块被置 0，但捕获侧
-    /// 可能已经从停播块暂存了前导值。只靠"本块的值是 0"无法撤销它，
-    /// 必须显式要求丢弃。
+    /// This block is "a rising edge long after stopping": silence accumulated earlier belongs
+    /// to the stopped period. `preceding_silent_frames` is zeroed here but capture may already
+    /// hold a parked leading value, so discarding must be requested explicitly.
     pub discard_pre_roll: bool,
-    /// 本块宿主原始读数（`projectTimeSamples`）。
-    ///
-    /// 【为什么需要它】`start` 是**有效位置**（R2 记账可能推进过）；域切换要的是
-    /// 宿主原始读数，用它才能定出事件起点。
+    /// Raw host reading of this block (`projectTimeSamples`). `start` is the effective
+    /// position (R2 bookkeeping may have advanced it); a domain switch needs the raw reading to
+    /// fix the event start.
     pub raw_start: i64,
-    /// 本块位置可以发布（`HostClock::position_trusted`）。
+    /// This block's position may be published (`HostClock::position_trusted`).
     pub position_trusted: bool,
-    /// 本块位置暂不发布（`PendingAbsolute`）。
+    /// This block's position is not published yet (`PendingAbsolute`).
     pub publish_deferred: bool,
-    /// 域切换后需要丢弃的、位于该本地位置之前的不连续前缀（0 = 不裁剪）。
+    /// Discontinuous prefix before this local position to discard after a domain switch (0 =
+    /// no trimming).
     pub prune_before: i64,
-    /// 本块所属的全局 pass 序号。
     pub pass_sequence: u64,
-    /// 本块所属的传输代次。
     pub transport_generation: u64,
-    /// 本块来自一个冻结预览 pass。
     pub preview: bool,
 }
 
 impl BlockContext {
-    /// "无证据的实时块"构造器：只被测试用来喂块。
-    ///
-    /// 【为什么带 `#[cfg(test)]`】生产路径从 `ProcessContext` 逐字段构造
-    /// （`BlockContext::from_process` 一类），这个便捷构造器没有生产调用点。
+    /// Constructor for a "realtime block without evidence": only tests use it (production
+    /// builds the fields from `ProcessContext`).
     pub fn realtime(flow: bool) -> Self {
         Self {
             stream: ProcessStream::Realtime,
@@ -877,45 +724,42 @@ impl BlockContext {
     }
 }
 
-/// 交接所需的最少连续块数。
-///
-/// 【为什么不是 8】块长由宿主决定；0.7 s 的块长下 8 块是 5.6 s，静音/错误的流
-/// 会长期占着捕获。块数只作为“避免单块交错”的下限，真正的量级由
-/// [`HANDOVER_SEC`] 决定。
+/// Minimum consecutive blocks needed for a handover. A lower bound only against single-block
+/// interleaving; the real magnitude comes from [`HANDOVER_SEC`] (block length is the host's
+/// choice, so a large count would let a silent or wrong stream hold capture too long).
 const HANDOVER_BLOCKS: u32 = 2;
-/// 交接所需的连续供料时长（秒）。长块宿主上一块即可超过它。
+/// Continuous feeding time (seconds) needed for a handover; one block can exceed it on
+/// long-block hosts.
 const HANDOVER_SEC: f64 = 0.12;
 
-/// 单条进程流的候选状态（只存整数，不分配）。
+/// Candidate state of one process stream (integers only, no allocation).
 #[derive(Debug, Clone, Copy, Default)]
 struct StreamCandidate {
     seen: bool,
     last_start: i64,
     last_frames: usize,
     last_end: i64,
-    /// 本流内部首尾相接的连续块数。
     contiguous: u32,
-    /// 本流内部首尾相接的连续帧数（长块宿主上比块数更有意义）。
+    /// Consecutive contiguous frames within this stream (more meaningful than blocks on
+    /// long-block hosts).
     contiguous_frames: u32,
     playing_blocks: u32,
     recording_blocks: u32,
     non_silent_blocks: u32,
-    /// 本流内位置真的在推进（相位非 Resting）的块数 / 帧数。
+    /// Blocks / frames where the position really advances (phase not Resting).
     moving_blocks: u32,
     moving_frames: u32,
-    /// 本流内非静音的帧数。
     non_silent_frames: u32,
     playing_frames: u32,
     recording_frames: u32,
-    /// 最后一次见到的全局块序号（诊断用）。
+    /// Global block number last seen (diagnostics).
     last_seen_seq: u64,
 }
 
-/// 候选流的证据强度（用于首次选举的平局）。
-///
-/// 【为什么把 recording/playing 放在最前】它们是宿主对“这一块是不是真实播放/录音”
-/// 的直接声明；位置推进与非静音是辅助证据。元组按字典序比较，越靠后的项只在
-/// 前面完全相等时才起作用。
+/// Evidence strength of a candidate stream (tie-break of the first election). recording /
+/// playing come first: they are the host's direct declaration that the block is real
+/// playback/recording; position advance and non-silence are supporting evidence. Tuples compare
+/// lexicographically.
 fn candidate_evidence(candidate: &StreamCandidate) -> (u8, u32, u32, u32) {
     let tier = if candidate.recording_frames > 0 {
         3
@@ -934,49 +778,41 @@ fn candidate_evidence(candidate: &StreamCandidate) -> (u8, u32, u32, u32) {
     )
 }
 
-/// 一条流的 lookbehind 缓冲。
-///
-/// 【为什么每流一份】候选首块在选举之前就要暂存；两条流共用一个 `pending` 会让
-/// 后到的流覆盖先到的流。备用缓冲在 `start()` 里一次性分配，音频线程只改 `filled`。
+/// Lookbehind buffer of one stream. One per stream because a candidate first block is parked
+/// before election and a shared `pending` would let the later stream overwrite the earlier one.
+/// Spare buffers are allocated once in `start()`; the audio thread only changes `filled`.
 #[derive(Default)]
 struct Pending {
     buffer: Option<Segment>,
     ready: bool,
     key: Option<(i64, u32, u32)>,
-    /// 这块候选属于哪条流。离线与实时共用 0 号槽，因此不能只看槽位。
+    /// Which stream this candidate belongs to (offline and realtime share slot 0, so the slot
+    /// alone is not enough).
     stream: Option<ProcessStream>,
 }
 
-/// 一次 `on_block` 的结果（给调用方决定输出）。
+/// Result of one `on_block` (the caller decides the output from it).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CaptureOutcome {
-    /// 已写入（可能同时封了口）。
+    /// Written (possibly sealing a segment).
     Captured,
-    /// 本块没有可用输入：写了等长的零，保持时间轴连续。
     SilentInput,
-    /// 宿主没给可用的工程位置或采样率：**丢弃**本块（写进去会污染时间轴）。
+    /// The host gave no usable project position or rate: block **discarded** (writing it would
+    /// pollute the timeline).
     NoPosition,
-    /// 宿主此刻没在播放：**不写**本块。
-    ///
-    /// 待命期（还没起播）与停播期（已录了一段、用户按了暂停）都是这一条 ——
-    /// 两者的**动作**相同（什么都不写），区别只在状态读数上，由 [`Capture::is_started`]
-    /// 回答。分开成两个枚举值会让调用方为同一件事写两个分支。
+    /// The host is not playing: block **not written**. Standby and paused-after-recording share
+    /// this variant (same action); [`Capture::is_started`] tells them apart.
     NotPlaying,
-    /// 同一流把**同一个工程区间**又送了一遍：不是新素材，跳过（不产生段）。
-    ///
-    /// 【为什么不是 `NotPlaying`】两者都“没写”，但原因不同：后者是宿主没在播，
-    /// 前者是宿主在播（或预取）却重复投递同一块。诊断必须能分开，否则
-    /// “开头为什么有重复内容”无法归因。
+    /// The same stream delivered the **same project range** again: not new material, skipped.
+    /// Distinct from `NotPlaying` (the host is playing or prefetching but redelivers one block)
+    /// so "why is there duplicate content at the start" can be attributed.
     Repeated,
-    /// 采样率与本次捕获不一致：已停止捕获。
     RateChanged,
-    /// 备用缓冲用尽：已停止捕获。
     OutOfSpares,
-    /// 到达用户设定的单次录制上限：已停止捕获。
     LimitReached,
 }
 
-/// 捕获侧诊断快照（`capture_status` 与诊断包读取）。
+/// Capture-side diagnostic snapshot (read by `capture_status` and the diagnostic bundle).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct CaptureDiagnostics {
     pub preroll_frames_dropped: u64,
@@ -991,222 +827,170 @@ pub struct CaptureDiagnostics {
     pub oversized_blocks: u64,
     pub silent_blocks: u64,
     pub spared: usize,
-    /// 当前为捕获供料的进程流（`None` = 尚未选举）。
+    /// Process stream currently feeding capture (`None` = not elected yet).
     pub elected: Option<ProcessStream>,
-    /// 进程流交接次数。
     pub stream_switches: u64,
-    /// 同一区间被重复投递而跳过的块数。
     pub repeated_blocks: u64,
-    /// 交接/重叠处被裁掉的前缀帧数。
     pub overlapped_frames: u64,
-    /// 因 `Resting` 被抑制的块数 / 帧数。
+    /// Blocks / frames suppressed because of `Resting`.
     pub resting_blocks: u64,
     pub resting_frames: u64,
-    /// 上升沿覆盖写：块数 / 帧数。
     pub overwritten_blocks: u64,
     pub overwritten_frames: u64,
-    /// 回卷时裁掉的悬挂尾巴帧数。
     pub overhang_trimmed_frames: u64,
-    /// 循环边界切分次数。
     pub cycle_splits: u64,
-    /// 起播 resync 时用静音桥接的帧数。
     pub resync_bridged_frames: u64,
-    /// 起播窗口**整段都没写下**、由 resync 兜底补出同一个段落的次数。
-    ///
-    /// 【为什么单独计数】它与 `resync_bridged_frames` 描述不同的事：后者是"记账差
-    /// 一小段"，前者是"窗口里的块一个都没留下来"。T1 生效后这个数应该为 0；
-    /// 只要它 > 0，说明暂存/提交链路上仍有漏，但 T2 保证了时间线不断。
+    /// Times the start window left **nothing written** and the resync fallback produced the
+    /// segment (counted apart from `resync_bridged_frames`); should be 0 since T1, and > 0
+    /// means a leak in the park/commit chain (T2 keeps the timeline unbroken).
     pub bridged_window_blocks: u64,
-    /// 因前导静音扩展段首的帧数（诊断）。
+    /// Frames by which leading silence extended the segment head (diagnostic).
     pub pre_roll_frames: u64,
-    /// 位置由**计数器**推进（`BlockContext::counted`）而写入的块数 / 帧数。
-    ///
-    /// 【为什么这是 I-3 的读数】起播窗口里宿主钉住 `projectTimeSamples`，我们按块长
-    /// 推进位置。这些帧**是**我们的素材（见 `Segment::coverage` 的说明），但"位置是
-    /// 我们接着数的"这件事必须可观测：它是"宿主时钟偏移锁存是否生效"的唯一证据，
-    /// 也是下一轮排查"位置为什么会跳"时第一个要看的数。
+    /// Blocks / frames written while the position was advanced by the **counter**
+    /// (`BlockContext::counted`), the I-3 reading: observable evidence of whether the host clock
+    /// offset latch works, and the first number to check when "position jumps".
     pub counted_blocks: u64,
     pub counted_frames: u64,
-    /// 首段整段平移的次数 / 累计平移帧数（时间基切换）。
-    ///
-    /// 【为什么必须可观测】它是"宿主换了时间基"这一事件的唯一证据。日志里出现
-    /// `rebases=1 rebased_frames=31568` 就说明那一次 Event 级 FX 的断层被正确识别成
-    /// 摆放错误（整段平移），而不是被切成两段。
+    /// Times the first segment shifted as a whole / total frames shifted (time-base switch).
+    /// The only evidence that "the host changed time base" was recognised as misplacement
+    /// (`rebases=1 rebased_frames=31568` in logs) and not split into two segments.
     pub rebases: u64,
     pub rebased_frames: u64,
 }
 
-/// 捕获状态机。**只有音频线程写**；非音频线程在锁下补充备用缓冲与收走封口的段。
+/// Capture state machine. **Only the audio thread writes it**; non-audio threads refill spare
+/// buffers and collect sealed segments under the lock.
 pub struct Capture {
-    /// 正在写的段；`None` = 尚未开始或已停止。
+    /// Segment being written; `None` = not started or stopped.
     active: Option<Segment>,
-    /// 预分配的备用缓冲（非音频线程补充）。
+    /// Preallocated spare buffers (refilled by a non-audio thread).
     spares: Vec<Segment>,
-    /// 已封口、等待非音频线程收走的段。
     sealed: Vec<Segment>,
-    /// 上一块的区间终点（连续性判据）。
+    /// End of the previous block's range (continuity criterion).
     expected_next: Option<i64>,
-    /// 本次捕获的工程采样率（第一块确定）；`0` = 尚未确定。
+    /// Project sample rate of this capture (fixed by the first block); `0` = undecided.
     sample_rate: u32,
-    /// 声道数（第一块确定）。
+    /// Channel count (fixed by the first block).
     channels: u8,
-    /// 单段容量（帧）。
+    /// Capacity of one segment (frames).
     capacity: usize,
-    /// 停止原因；`Some` = 捕获已结束，等非音频线程 promote。
+    /// Stop reason; `Some` = capture ended, awaiting promote by a non-audio thread.
     stopped: Option<ClosedReason>,
-    /// 已写入的工程帧总数（含静音块）。
+    /// Total project frames written (including silent blocks).
     captured_frames: u64,
-    /// 最后写入的工程位置终点。
     last_position: Option<i64>,
-    /// 每条流自己的候选首块（一块 lookbehind）。
-    ///
-    /// 【为什么需要它】宿主可以在 `kPlaying` 置位之前就送来起播的第一块
-    /// （ASIO Guard / anticipative FX / pre-roll）。只按 `kPlaying` 判断会丢掉这块；
-    /// 一看到位置推进就写又会把“停播时 seek 的一块”录进来。先暂存一块，等下一块
-    /// **首尾相接**才提交，才能同时满足两边。
-    ///
-    /// 【为什么每流一份】选举之前两条流都可能送来首块；共用一份会让后到的流
-    /// 覆盖先到的流（见 [`Pending`]）。
+    /// Per-stream candidate first block (one block of lookbehind). Hosts may deliver the first
+    /// playback block before `kPlaying` rises (ASIO Guard / anticipative FX / pre-roll):
+    /// waiting for `kPlaying` loses it, writing on any position advance would record a seek made
+    /// while stopped. Park one block and commit when the next one is **contiguous**. One per
+    /// stream (see [`Pending`]).
     pendings: [Pending; 2],
-    /// 起播窗口里暂存过的最早记账位置（`None` = 这一轮还没暂存过任何块）。
-    ///
-    /// 【为什么不等 pending 存活】pending 会被"下一块与它不连续"或"另一条流占槽"两种
-    /// 理由丢弃，而丢掉的这一刻正是 resync 兜底最需要锚点的时候。把最早位置单独记下来，
-    /// 兜底就不依赖 pending 的存活。
-    ///
-    /// 【什么时候清】真正写下第一块时清（那时 `expected_next` 已经接管）。
+    /// Earliest bookkeeping position parked in the start window (`None` = nothing parked this
+    /// round). Kept apart from `pending`, which can be dropped (discontinuity / other stream)
+    /// exactly when the resync fallback needs the anchor. Cleared when the first block is
+    /// really written (`expected_next` takes over).
     window_anchor: Option<i64>,
-    /// 起播窗口里被暂存过、但随后因不连续而丢弃的帧数累计。
-    ///
-    /// 【为什么需要】窗口整段没写下时，兜底要从锚点桥出静音。可桥的跨度不能凭空
-    /// 取 `MAX_BRIDGE_SEC`：真正的 seek 也会走到同一支。这个计数回答"我们究竟看见过
-    /// 多少帧却没写下来"，把桥接上限钉在事实之上。
+    /// Frames parked in the start window and then dropped as discontinuous. Bounds the bridge
+    /// by what we really saw instead of `MAX_BRIDGE_SEC` (a real seek would take the same
+    /// branch).
     window_pending_frames: u64,
-    /// 暂存块里是否出现过"流在推进"的证据（`phase == Rolling`）。
-    ///
-    /// 【为什么必须区分】暂存发生在两种完全不同的处境：
-    ///
-    ///   * 宿主停在光标处反复送同一块（用户先按录制、后按播放）—— 那些帧**不是**
-    ///     播放时间，绝不能桥接；
-    ///
-    ///   * 起播窗口内宿主把位置钉住、但相位是 `Rolling`（内容在按块长流动）——
-    ///     那些帧是真实播放过的时间，事后必须补出来。
-    ///
-    /// 两者的唯一差别就是这里。没有它，`the_first_frame_follows_the_host_not_the_button`
-    /// 会把"按下录制时停的位置"桥进素材。
+    /// Whether the parked blocks showed "the stream is advancing" (`phase == Rolling`).
+    /// Needed to tell two situations apart: the host sitting at the cursor and resending one
+    /// block (frames are **not** playback time, never bridge) versus a pinned position with
+    /// `Rolling` content (real playback, bridge afterwards). Without it
+    /// `the_first_frame_follows_the_host_not_the_button` would bridge the stopped position.
     window_rolled: bool,
-    /// 当前块之前连续静音的帧数（由 `BlockContext` 带来）。
-    ///
-    /// 【为什么放在 Capture 而不是每次调用传参】`write_block` 有 10 个参数，
-    /// 而这两个值描述的是"当前块"，与 `resync` 同属块级证据；存成字段后
-    /// 所有既有调用点不必改签名。
+    /// Frames of continuous silence before the current block (from `BlockContext`). A field
+    /// because `write_block` already has 10 parameters and this is block-level evidence like
+    /// `resync`.
     block_preceding_silent: u64,
-    /// 本块有效位置的来源（见 [`PositionSource`]）。
-    ///
-    /// 【为什么放在 `self` 上而不是加一个参数】`write_block` 已经有 9 个参数，而
-    /// 这是**当前块**的属性，与 `block_preceding_silent` / `block_counted`
-    /// 同源、同寿命、同写法。三者一起在 `on_block_with_context` 里落下。
+    /// Source of the current block's effective position (see [`PositionSource`]). A field for
+    /// the same reason as `block_preceding_silent` / `block_counted`; all three are set together
+    /// in `on_block_with_context`.
     block_position_source: PositionSource,
-    /// 本块位置是否由**计数器**推进（见 `BlockContext::counted`）。
-    ///
-    /// 【为什么保留这个读数】它不参与覆盖判定（覆盖只回答"这一段我们拷过吗"），
-    /// 但"位置是谁给的"是诊断里最需要分开的一件事：`counted_blocks` 突然变多，
-    /// 说明宿主在钉住位置；`counted_frames` 与写入帧数一致，说明时钟没被丢掉。
+    /// Whether this block's position was advanced by the **counter** (see
+    /// `BlockContext::counted`). Not used in coverage, but the most important thing to separate
+    /// in diagnostics: growing `counted_blocks` means the host pins the position;
+    /// `counted_frames` equal to frames written means the clock was not lost.
     block_counted: bool,
-    /// 整张 take 第一段的前导静音帧数（只消费一次）。
-    ///
-    /// 【为什么不是"将要成为段首那一块的值"】lookbehind 会先把首块暂存、由**第二块**
-    /// 提交；提交那一刻 `active` 已存在、`started` 已为真，`write_block` 的
-    /// `first_segment` 恒为假（round 15 的 T1 因此在生产路径上整段丢失）。
-    /// 前导静音的归属是"整张 take 的第一段"，与"哪一次调用建段"无关，
-    /// 所以它必须是一次性的段属性，由 [`Self::commit_pending`] 与
-    /// `write_block` 的兜底分支共同消费，`take_pre_roll_taken` 保证只生效一次。
+    /// Leading-silence frames of the first segment of the whole take (consumed once). A
+    /// one-shot segment property, not "the value of the block that becomes the head": lookbehind
+    /// commits the first block with the **second** block, when `write_block`'s `first_segment`
+    /// is always false. Consumed by [`Self::commit_pending`] and the `write_block` fallback;
+    /// `take_pre_roll_taken` guarantees it takes effect once.
     take_pre_roll: u64,
-    /// 前导静音是否已经消费（或已确定这一张 take 没有前导）。
+    /// Whether leading silence was consumed (or this take is known to have none).
     take_pre_roll_taken: bool,
-    /// 因前导静音扩展段首的累计帧数（诊断）。
+    /// Total frames by which leading silence extended the head (diagnostic).
     pub pre_roll_frames: u64,
-    /// 当前为捕获供料的流。
     elected: Option<ProcessStream>,
-    /// 每条流自己的候选读数（选举与交接）。
+    /// Per-stream candidate readings (election and handover).
     candidates: [StreamCandidate; 3],
-    /// 当前流连续供料了多少块。
     elected_run: u32,
-    /// 当前流之后又有多少块来自别的流（用于判断“另一条流是否接管”）。
+    /// Blocks from other streams since the current stream (does another stream take over?).
     elected_idle: u32,
-    /// 当前流之后别的流累计供料的帧数（长块宿主上的交接证据）。
+    /// Frames fed by other streams since the current stream (handover evidence on long-block
+    /// hosts).
     elected_idle_frames: u32,
-    /// 当前流连续给出静音块的次数（用于“真正的输入在另一条流上”的接管）。
+    /// Consecutive silent blocks of the current stream (takeover when the real input is on
+    /// another stream).
     elected_silent_blocks: u32,
-    /// 当前流连续静音的帧数。
     elected_silent_frames: u32,
-    /// 全局块序号（只用于诊断）。
+    /// Global block number (diagnostics only).
     block_seq: u64,
-    /// 当前 pass 的循环起点；容量切段时由后续段继承。
     current_loop_start: Option<i64>,
-    /// 当前 pass 的循环终点；与起点一起构成区域身份，容量切段时继承。
+    /// Loop end of the current pass; with the start it forms the region identity, inherited on
+    /// capacity splits.
     current_loop_end: Option<i64>,
-    /// 当前流上一块**实际写入**的区间；用于识别同一区间的重复投递。
     last_written: Option<(i64, usize)>,
-    /// 本次捕获的峰值（各段峰值的最大值）。
+    /// Peak of this capture (maximum of the segment peaks).
     peak: [f32; 2],
-    /// 宿主是否**已经播过**至少一块（`false` = 待命）。
+    /// Whether the host has **already played** at least one block (`false` = standby).
     started: bool,
-    /// 当前捕获相位（见 [`CapturePhase`]）。
+    /// Current capture phase (see [`CapturePhase`]).
     phase: CapturePhase,
-    /// 当前传输 epoch / pass。新 epoch 会封口上一遍并清空 expected_next。
+    /// Current transport epoch / pass. A new epoch seals the previous pass and clears
+    /// `expected_next`.
     transport_epoch: u64,
-    /// 本次捕获的世代（输出仲裁用）。
+    /// Epoch of this capture (used by output arbitration).
     epoch: u64,
     pass_id: u64,
-    /// 最近一块的帧数（给前端自适应捕获带右缘）。
+    /// Frames of the latest block (the frontend adapts the band's right edge to it).
     last_block_frames: u32,
-    /// 单次录制的帧数上限（`0` = 不限）。
+    /// Frame limit of one recording (`0` = unlimited).
     max_frames: u64,
-    /// 诊断计数。
     pub gaps: u64,
     pub backwards: u64,
     pub dropouts: u64,
     pub oversized_blocks: u64,
     pub silent_blocks: u64,
-    /// 负时间（宿主 pre-roll）被夹掉的帧数。工程时间轴从 0 开始，这部分不可听。
+    /// Frames clamped away at negative time (host pre-roll); the project timeline starts at 0.
     pub preroll_frames_dropped: u64,
-    /// lookbehind 的三个结果（诊断用）。
+    /// The three lookbehind results (diagnostics).
     pub pending_stashed: u64,
     pub pending_committed: u64,
     pub pending_discarded: u64,
-    /// 流交接次数。
     pub stream_switches: u64,
-    /// 同一区间被重复投递而跳过的块数。
     pub repeated_blocks: u64,
-    /// 交接/重叠处被裁掉的前缀帧数。
     pub overlapped_frames: u64,
-    /// 因 `Resting` 被抑制的块数 / 帧数。
+    /// Blocks / frames suppressed because of `Resting`.
     pub resting_blocks: u64,
     pub resting_frames: u64,
-    /// 上升沿覆盖写：块数 / 帧数。
     pub overwritten_blocks: u64,
     pub overwritten_frames: u64,
-    /// 回卷时裁掉的悬挂尾巴帧数。
     pub overhang_trimmed_frames: u64,
-    /// 循环边界切分次数。
     pub cycle_splits: u64,
-    /// 起播 resync 时用静音桥接的帧数。
     pub resync_bridged_frames: u64,
-    /// 起播窗口**整段都没写下**、由 resync 兜底补出同一个段落的次数。
-    ///
-    /// 【为什么单独计数】它与 `resync_bridged_frames` 描述不同的事：后者是"记账差
-    /// 一小段"，前者是"窗口里的块一个都没留下来"。T1 生效后这个数应该为 0；
-    /// 只要它 > 0，说明暂存/提交链路上仍有漏，但 T2 保证了时间线不断。
+    /// Times the start window left **nothing written** and the resync fallback produced the
+    /// segment (counted apart from `resync_bridged_frames`); should be 0 since T1, and > 0
+    /// means a leak in the park/commit chain (T2 keeps the timeline unbroken).
     pub bridged_window_blocks: u64,
-    /// 位置由插件接着数而写入的块数 / 帧数（见 `CaptureDiagnostics` 的同名字段）。
+    /// Blocks / frames written with the position counted by the plugin (see the same field of
+    /// `CaptureDiagnostics`).
     pub counted_blocks: u64,
     pub counted_frames: u64,
-    /// 首段整段平移的次数 / 累计平移帧数（时间基切换，见 [`Self::rebase_take`]）。
-    ///
-    /// 【为什么必须可观测】它是"宿主换了时间基"这一事件的唯一证据。现场日志里
-    /// 出现 `rebases=1 rebased_frames=31568` 就说明那一次 Event 级 FX 的断层被正确
-    /// 识别成了摆放错误，而不是被切成两段。
+    /// Times the first segment shifted as a whole / total frames shifted (time-base switch, see
+    /// [`Self::rebase_take`]); the only evidence of a recognised host time-base change.
     pub rebases: u64,
     pub rebased_frames: u64,
 }
@@ -1282,12 +1066,10 @@ impl Default for Capture {
 }
 
 impl Capture {
-    /// 开始一次捕获。
-    ///
-    /// `capacity_frames` 是单段容量；`spares` 是调用方**预先分配好**的备用缓冲
-    /// （每个都是空的、长度为容量的平面）；`pendings` 是两条流各自的 lookbehind
-    /// 专用缓冲（`None` = 预算不足，关闭该流的 lookbehind）；`max_frames` 是
-    /// 本次录制的帧数上限（`0` = 不限）。非音频线程调用。
+    /// Starts a capture (non-audio thread). `capacity_frames`: single-segment capacity;
+    /// `spares`: **preallocated** empty spare buffers (planes of capacity length); `pendings`:
+    /// per-stream lookbehind buffers (`None` = budget short, that stream's lookbehind is off);
+    /// `max_frames`: frame limit of the recording (`0` = unlimited).
     pub fn start(
         &mut self,
         channels: u8,
@@ -1311,35 +1093,30 @@ impl Capture {
         };
     }
 
-    /// 宿主是否**已经播过**至少一块（`false` = 待命）。
-    ///
-    /// 【为什么界面需要它】待命与录制中是两种不同的等待：前者等的是**用户去按播放**，
-    /// 后者等的是**时间积累**。合成一个"已录 0.0 秒"会让待命看起来像失败。
+    /// Whether the host has **already played** at least one block (`false` = standby). The UI
+    /// needs it: standby waits for the user, recording waits for time.
     pub fn is_started(&self) -> bool {
         self.started
     }
 
-    /// 本次捕获的世代。
     pub fn epoch(&self) -> u64 {
         self.epoch
     }
 
-    /// 当前捕获相位（音频线程写，非音频线程读）。
+    /// Current capture phase (written by the audio thread, read by non-audio threads).
     pub fn phase(&self) -> CapturePhase {
         self.phase
     }
 
-    /// 最近一块的帧数（0 = 还没有块）。
+    /// Frames of the latest block (0 = no block yet).
     pub fn last_block_frames(&self) -> u32 {
         self.last_block_frames
     }
 
-    /// 开启一个新的传输 epoch / pass。
-    ///
-    /// 【为什么不能只清 expected_next】上一遍的 active 段仍然存在；若不清掉它，
-    /// 下一次起播的第一块会被当作“上一块的延续”覆盖写，听起来像上一遍的尾巴。
-    /// 这里封口 active，并清空所有跨 pass 的记账；同一 take 内后续段由时间线
-    /// 的“后来者胜出”规则覆盖。
+    /// Opens a new transport epoch / pass. Seals the active segment and clears all cross-pass
+    /// bookkeeping (not just `expected_next`, or the next start would be treated as a
+    /// continuation of the previous pass and overwrite its tail); later segments of the same take
+    /// are resolved by the timeline's "later wins" rule.
     pub fn begin_transport_pass(&mut self, epoch: u64) {
         if self.transport_epoch == epoch {
             return;
@@ -1354,13 +1131,13 @@ impl Capture {
         self.window_anchor = None;
         self.window_pending_frames = 0;
         self.window_rolled = false;
-        // 【为什么必须清】新 pass 的循环身份只由新 pass 的元数据/回卷决定；
-        // 继承上一遍会把两次不同的循环录制并进同一个区域。
+        // Clear: a new pass's loop identity comes only from its own metadata / rewind;
+        // inheriting would merge two different loop recordings into one region.
         self.current_loop_start = None;
         self.current_loop_end = None;
-        // 【上一遍的候选块必须整批作废】它们的位置属于上一遍；新 epoch 里一旦
-        // 被 commit_pending 提升，就会在新 take 开头凭空多出一段旧位置的素材。
-        // 只清 ready/key/stream，保留预分配缓冲（音频线程不能分配）。
+        // Invalidate the whole batch of previous-pass candidates (their positions belong to
+        // the previous pass). Clear only ready/key/stream and keep the preallocated buffers
+        // (the audio thread cannot allocate).
         for pending in &mut self.pendings {
             pending.ready = false;
             pending.key = None;
@@ -1369,11 +1146,9 @@ impl Capture {
         self.phase = CapturePhase::Starting;
     }
 
-    /// 距单次录制上限不足 [`LIMIT_WARNING_SEC`] 秒。
-    ///
-    /// 【为什么要有预警】上限到点会**自己停**，而那是用户设的一个数值 —— 不预警的话
-    /// 用户只能看到"录着录着就断了"。预警必须早于上限，且必须由后端给（只有它知道
-    /// 已捕获多少帧）。
+    /// Less than [`LIMIT_WARNING_SEC`] seconds to the single-recording limit. Warn ahead because
+    /// reaching the limit stops recording by itself; only the backend knows how many frames
+    /// were captured.
     pub fn limit_warning(&self) -> bool {
         if self.max_frames == 0 || self.sample_rate == 0 {
             return false;
@@ -1382,31 +1157,27 @@ impl Capture {
         remaining < u64::from(self.sample_rate) * LIMIT_WARNING_SEC
     }
 
-    /// 是否已经结束（等 promote）。
+    /// Whether it has ended (awaiting promote).
     pub fn is_stopped(&self) -> bool {
         self.stopped.is_some()
     }
 
-    /// 停止原因。
     pub fn stopped_reason(&self) -> Option<ClosedReason> {
         self.stopped
     }
 
-    /// 备用缓冲还剩几个（非音频线程据此补充）。
+    /// Spare buffers left (the non-audio thread refills by it).
     pub fn spare_count(&self) -> usize {
         self.spares.len()
     }
 
-    /// 已封口、尚未被收走的段数。
     pub fn sealed_len(&self) -> usize {
         self.sealed.len()
     }
 
-    /// 本次捕获**已经覆盖**的工程区间（并集，含正在写的那一段）。
-    ///
-    /// 【为什么取并集而不是"首段起点 .. 最后写入位置"】宿主 seek 回退或循环回卷会让
-    /// 后面的段落在前面：那时"最后写入位置"反而在起点左侧，用区间端点算出来的带子会
-    /// 缩回去甚至翻号。界面要的是"我录过哪些地方"，并集才是那个问题的答案。
+    /// Project range **already covered** by this capture (union, including the segment being
+    /// written). A union, not "first start .. last written": after a seek back or loop rewind
+    /// later segments lie earlier and endpoint arithmetic would shrink or flip the band.
     pub fn span(&self) -> Option<Range<i64>> {
         let mut start = i64::MAX;
         let mut end = i64::MIN;
@@ -1427,20 +1198,10 @@ impl Capture {
         (start < end).then_some(start..end)
     }
 
-    /// 本次捕获**已经覆盖**的工程区间**列表**（升序、互不相交、相邻已合并）。
-    ///
-    /// 【为什么不能只给并集】宿主 seek 跳到 30 秒再继续录时，并集是"0 秒到 33 秒连续
-    /// 一段" —— 而中间那 30 秒什么都没录到。界面据此画出来的带子在撒谎：用户以为自己
-    /// 录满了，回放时那一段是空的。要如实表达"录过哪些地方"，只能给区间列表。
-    ///
-    /// 【为什么在这里合并而不是让前端合并】区间来自段（8 秒定长容器），相邻段首尾相接
-    /// 是常态；不合并的话一次 40 秒录制就是五段、界面画五条紧贴的带子，接缝处会出现
-    /// 抗锯齿缝。合并规则与 `timeline::project` 的"相邻即合并"同口径。
-    ///
-    /// 【为什么有上限】区间列表每 200 ms 走一次 IPC。跳播极多时它会长到几百条，
-    /// 而画面上根本分辨不出 1 毫秒的缝隙。超过上限就反复合并**最小的间隙**，
-    /// 丢掉的是"这里有一点点空隙"的信息，保留的是"大段没录到"的信息 —— 那才是用户
-    /// 需要看见的东西。
+    /// **List** of covered project ranges (ascending, disjoint, adjacent merged). The union alone
+    /// would draw "jump to 30 s and keep recording" as one continuous band. Merged here (segments
+    /// are 8 s containers) with the rule of `timeline::project`; capped because it crosses IPC
+    /// every 200 ms (above the cap the smallest gaps merge first).
     pub fn covered_runs(&self) -> Vec<Range<i64>> {
         merge_runs(
             self.sealed.iter().chain(self.active.iter()).map(|segment| {
@@ -1452,26 +1213,21 @@ impl Capture {
         )
     }
 
-    /// 已写入的工程帧总数。
     pub fn captured_frames(&self) -> u64 {
         self.captured_frames
     }
 
-    /// 最后写入的工程位置终点。
     pub fn last_position(&self) -> Option<i64> {
         self.last_position
     }
 
-    /// promote 之后重置捕获状态，但保留诊断计数。
-    ///
-    /// 【为什么保留】录音结束后正是用户最需要看"开头丢了多少 pre-roll / lookbehind
-    /// 补了几块"的时刻；`*capture = default()` 会把这些读数一起清掉，诊断就永远只能
-    /// 在录制**过程中**读到。
+    /// Resets capture state after promote but keeps the diagnostic counters, so the lookbehind
+    /// / pre-roll readings remain available after recording ends.
     pub fn reset_after_promote(&mut self) {
         let diagnostics = self.diagnostics();
         *self = Self {
-            // 保留“这次录制最后用哪条流供料”的读数：用户按下停止后仍要能诊断
-            // 起播窗口，而不是一停止就变成 `None`。
+            // Keep the "which stream fed this recording" reading so the start window can still
+            // be diagnosed after stop.
             elected: diagnostics.elected,
             gaps: diagnostics.gaps,
             backwards: diagnostics.backwards,
@@ -1498,7 +1254,7 @@ impl Capture {
         };
     }
 
-    /// 捕获侧诊断快照（非音频线程调用）。
+    /// Capture-side diagnostic snapshot (non-audio thread).
     pub fn diagnostics(&self) -> CaptureDiagnostics {
         CaptureDiagnostics {
             preroll_frames_dropped: self.preroll_frames_dropped,
@@ -1533,46 +1289,38 @@ impl Capture {
         }
     }
 
-    /// 当前为捕获供料的进程流（`None` = 尚未选举）。
+    /// Process stream currently feeding capture (`None` = not elected yet).
     pub fn elected_stream(&self) -> Option<ProcessStream> {
         self.elected
     }
 
-    /// 本次捕获的峰值。
     pub fn peak(&self) -> [f32; 2] {
         self.peak
     }
 
-    /// 本次捕获的工程采样率（`0` = 尚未确定）。
+    /// Project sample rate of this capture (`0` = undecided).
     pub fn sample_rate(&self) -> u32 {
         self.sample_rate
     }
 
-    /// 补充一个备用缓冲（非音频线程）。
-    ///
-    /// 【为什么要"补充"而不是"预留一大把"】预留 N 个等于预留 N×8 秒的内存，而绝大多数
-    /// 录制只用得起一两个。按需补充让内存占用跟随实际录制长度，同时保证音频线程手上
-    /// **总有**一个可用的。
+    /// Adds one spare buffer (non-audio thread). Refilled on demand, not reserved up front:
+    /// memory follows the real recording length while the audio thread always has one.
     pub fn push_spare(&mut self, spare: Segment) {
         self.spares.push(spare);
     }
 
-    /// 收走已封口的段（非音频线程）。
-    ///
-    /// 【为什么要在这里重新备好容量】`mem::take` 把 `sealed` 换成一个**零容量**的
-    /// `Vec`，于是音频线程上下一次 `sealed.push` 就是一次分配 —— 而它发生在音频
-    /// 线程上，且每次换段都会发生（8 秒一段）。这里（非音频线程）先备好容量，
-    /// 音频线程的 push 就落在既有容量里。
+    /// Collects sealed segments (non-audio thread). Capacity is restored here:
+    /// `mem::take` leaves a **zero-capacity** `Vec`, so the audio thread's next `sealed.push`
+    /// would allocate on every segment change.
     pub fn drain_sealed(&mut self) -> Vec<Segment> {
         let taken = std::mem::take(&mut self.sealed);
         self.sealed.reserve(SEALED_HEADROOM);
         taken
     }
 
-    /// 收走全部段：封口当前段 + 已封口的（promote 用，非音频线程）。
-    ///
-    /// 【为什么 pending 直接丢弃】它只是“尚未被下一块证明”的候选首块；用户按下
-    /// stop 时，没有证据的那一块不能算素材（否则一次误按会产生一个幽灵 take）。
+    /// Collects all segments: seals the current one plus the sealed ones (promote, non-audio
+    /// thread). `pending` is dropped: an unproven candidate must not count as material (a
+    /// mistaken press would make a ghost take).
     pub fn finish(&mut self, reason: ClosedReason) -> Vec<Segment> {
         for pending in &mut self.pendings {
             pending.buffer = None;
@@ -1589,28 +1337,25 @@ impl Capture {
         self.drain_sealed()
     }
 
-    /// 音频线程入口（兼容既有调用：没有块流证据时等价于“只在 `kPlaying` 时写”）。
-    /// 【为什么带 `#[cfg(test)]`】生产路径走 `on_block_with_context`（带进程流与块流
-    /// 证据）；这两个"只带 flow"的包装只被测试用来喂块。
+    /// Audio-thread entry (compatibility: without block-flow evidence it means "write only when
+    /// `kPlaying`"). `#[cfg(test)]`: production uses `on_block_with_context`.
     #[cfg(test)]
     pub fn on_block(&mut self, block: InputBlock<'_>) -> CaptureOutcome {
         self.on_block_with_flow(block, false)
     }
 
-    /// 音频线程入口，带“本块相对上一块是否在推进”的弱证据。
-    ///
-    /// 【为什么 `flow` 不能直接等于“写”】位置推进既可能是起播，也可能是停播时
-    /// 拖了一次播放头。弱证据先暂存一块，下一块**首尾相接**才提交（lookbehind）。
+    /// Audio-thread entry with weak evidence of "this block advanced relative to the previous".
+    /// `flow` cannot mean "write" directly (a start, or a playhead drag while stopped): park one
+    /// block and commit when the next is contiguous (lookbehind).
     #[cfg(test)]
     pub fn on_block_with_flow(&mut self, block: InputBlock<'_>, flow: bool) -> CaptureOutcome {
         self.on_block_with_context(block, BlockContext::realtime(flow))
     }
 
-    /// 音频线程入口：带进程流与块流证据。
-    ///
-    /// 【职责划分】本函数只做三件事：夹掉 pre-roll、更新**本流**候选、决定是否
-    /// 选举/交接；真正的 lookbehind 与写入是 [`Self::capture_elected`]。这样
-    /// “哪条流供料”与“这一块怎么写”不会在同一个 if 树里互相污染。
+    /// Audio-thread entry with process-stream and block-flow evidence. This function only clamps
+    /// pre-roll, updates **this stream's** candidate and decides election/handover; lookbehind and
+    /// writing are in [`Self::capture_elected`], so "which stream feeds" and "how to write" do not
+    /// pollute each other.
     pub fn on_block_with_context(
         &mut self,
         block: InputBlock<'_>,
@@ -1619,8 +1364,8 @@ impl Capture {
         if self.stopped.is_some() {
             return CaptureOutcome::Captured;
         }
-        // 【旧世代的迟到块】旁路补写/预取可能把上一张 take 的块带到这里；
-        // 写进新 take 会在开头凭空多出一段旧位置素材。
+        // Late block of an old epoch: bypass replay / prefetch may bring a previous take's block
+        // here; writing it would add material at an old position to the new take's head.
         if ctx.capture_epoch != 0 && self.epoch != 0 && ctx.capture_epoch != self.epoch {
             return CaptureOutcome::NotPlaying;
         }
@@ -1628,8 +1373,9 @@ impl Capture {
         if ctx.new_epoch {
             self.begin_transport_pass(ctx.epoch);
         }
-        // 【为什么零帧块要单独处理】旧的语义是“在播放的零帧块 ⇒ 起播”，
-        // 它不产生素材但会把状态从待命推进到录制中。负时间裁剪不能把这个语义吃掉。
+        // Zero-frame blocks are handled separately: "a zero-frame block while playing means
+        // start"; it makes no material but moves standby to recording. Negative-time clamping
+        // must not swallow that.
         if block.frames == 0 {
             if block.playing {
                 self.started = true;
@@ -1637,17 +1383,16 @@ impl Capture {
             }
             return CaptureOutcome::NotPlaying;
         }
-        // 【为什么非法位置要丢弃而不是当 0】把一块音频写到工程位置 0 会**污染**时间轴：
-        // 用户听到的那一小段会出现在开头。丢弃只损失这一块，且被计数。
+        // An invalid position is discarded, not treated as 0: writing at project position 0
+        // would pollute the timeline. Discarding loses one block and is counted.
         let Some(rate) = normalize_rate(block.sample_rate) else {
             self.dropouts = self.dropouts.saturating_add(1);
             return CaptureOutcome::NoPosition;
         };
-        // 【为什么负时间必须在这里夹掉】`projectTimeSamples < 0` 是宿主 pre-roll
-        // （Cubase 的 ASIO Guard / PDC 会给出负位置）。工程时间轴从 0 开始，
-        // 负的部分不可听；若原样存进段，投影会生成负起点 clip，而渲染侧把窗口
-        // 起点夹到 0 时**不会**同步平移源窗口 —— 整段内容会前移一个 pre-roll。
-        // 夹掉是对齐的唯一正确做法：源偏移跟着跳过同样的帧数。
+        // Negative time must be clamped here: `projectTimeSamples < 0` is host pre-roll (Cubase
+        // ASIO Guard / PDC). The project timeline starts at 0, and a negative clip start would
+        // shift the whole content by the pre-roll on the render side. Clamping, with the source
+        // offset skipping the same frames, is the only correct alignment.
         let skip = block.start.saturating_neg().min(block.frames as i64).max(0) as usize;
         let start = block.start.saturating_add(skip as i64);
         let frames = block.frames - skip;
@@ -1655,7 +1400,8 @@ impl Capture {
             self.preroll_frames_dropped = self.preroll_frames_dropped.saturating_add(skip as u64);
         }
         if frames == 0 {
-            // 整块都在工程 0 之前：没有可听内容，也不把状态推进到“录制中”。
+            // Entirely before project 0: nothing audible, and state does not advance to
+            // "recording".
             return CaptureOutcome::NotPlaying;
         }
 
@@ -1666,19 +1412,22 @@ impl Capture {
             start_window: ctx.start_window || block.playing,
             ..ctx
         };
-        // 本块的前导静音证据必须在这里落到 Capture 上：选举之前的 `stash_if_needed`
-        // 也会暂存首块，而那条路径不经过 `capture_elected`。
+        // Leading-silence evidence must land on Capture here: the pre-election
+        // `stash_if_needed` also parks the first block and does not pass `capture_elected`.
         self.block_preceding_silent = ctx.preceding_silent_frames;
         self.block_position_source = ctx.position_source;
         self.block_counted = ctx.counted;
-        // 停播很久之后的上升沿：此前暂存的前导属于停播时间，整段作废。
+        // Rising edge long after stopping: any parked leading value belongs to stopped time and
+        // is voided.
         if ctx.discard_pre_roll && !self.take_pre_roll_taken {
             self.take_pre_roll = 0;
         }
-        // 循环 pass 的元数据：新一圈开始时记下 cycle start；同一 pass 的容量切段
-        // 继续继承它。没有 cycle 元数据时保持 None（投影会按相同起点隐式分组）。
+        // Loop-pass metadata: note the cycle start when a new lap begins; capacity splits of the
+        // same pass inherit it. Without cycle metadata it stays `None` (projection groups by
+        // equal start implicitly).
         if ctx.part > 0 {
-            // 循环切分的第二段继承第一段的区域身份；宿主在这一段不一定重复给元数据。
+            // The second piece of a loop split inherits the first piece's region identity; the
+            // host need not repeat metadata for it.
             if ctx.cycle_start.is_some() {
                 self.current_loop_start = ctx.cycle_start;
             }
@@ -1686,21 +1435,23 @@ impl Capture {
                 self.current_loop_end = ctx.cycle_end;
             }
         } else if ctx.new_pass || self.active.is_none() || ctx.cycle_wrap {
-            // 新一圈以宿主本块给的元数据为准；没有元数据时两者都是 `None`，
-            // 随后由 `write_block` 的回卷推断补上（见
-            // `note_loop_identity_from_backward_jump`）。
+            // A new lap follows this block's host metadata; without it both are `None` and
+            // `write_block`'s rewind inference fills them (see
+            // `note_loop_identity_from_backward_jump`).
             self.current_loop_start = ctx.cycle_start;
             self.current_loop_end = ctx.cycle_end;
         }
-        // 【kPlaying=0 且不在有界起点窗口】位置必须冻结，捕获一个样本都不写。
-        // 这是“停播后光标继续走”“反复起播串成上一遍”两条问题的共同闸门。
+        // kPlaying=0 outside the bounded start window: the position must freeze and not one
+        // sample is written (the shared gate against "cursor keeps moving after stop" and
+        // "repeated starts chained into the previous pass").
         if !ctx.transport_active {
             if self.started {
                 self.phase = CapturePhase::Paused;
             } else {
                 self.phase = CapturePhase::Standby;
-                // 【lookbehind 仍然工作】kPlaying 滞后时，首块必须先暂存，等下一块
-                // 连续才能证明“这一段真的在播放”。暂存不写素材，也不推进位置。
+                // Lookbehind still works: when kPlaying lags, park the first block and let the
+                // next contiguous block prove "this is really playing". Parking writes no
+                // material and does not advance position.
                 self.stash_if_needed(ctx.stream, &block, start, frames, skip, rate);
                 if ctx.phase == TransportPhase::Rolling {
                     self.window_rolled = true;
@@ -1713,15 +1464,17 @@ impl Capture {
         }
         self.phase = CapturePhase::Recording;
         self.last_block_frames = u32::try_from(block.frames).unwrap_or(u32::MAX);
-        // 【Resting 必须在候选/选举/写入之前拦下】同一块首的重复既不是新素材，
-        // 也不能替另一条流作证。上升沿例外：真正的起播首块可能与停播块同几何。
+        // Stop `Resting` before candidate/election/write: a repeated block start is neither new
+        // material nor evidence for another stream. Exception: a rising edge (the real first
+        // block may have the same geometry as the stopped block).
         if ctx.phase == TransportPhase::Resting && !ctx.playing_rising && !ctx.recording_rising {
             self.resting_blocks = self.resting_blocks.saturating_add(1);
             self.resting_frames = self.resting_frames.saturating_add(frames as u64);
             return CaptureOutcome::NotPlaying;
         }
         if ctx.part > 0 {
-            // 循环切分的第二段复用第一段选出的流；不重复更新候选/交接计数。
+            // The second piece of a loop split reuses the first piece's stream; no repeated
+            // candidate / handover counting.
             if self.elected == Some(ctx.stream) {
                 return self.capture_elected(
                     ctx.stream,
@@ -1739,7 +1492,8 @@ impl Capture {
                         advancing: ctx.advancing,
                         resync: false,
                         resync_limit_frames: 0,
-                        // 循环切分的第二段不是起播起点：前导静音/钉住纠正只属于第一段。
+                        // The second piece is not a start point: leading silence / pinned
+                        // correction belong to the first piece only.
                         preceding_silent_frames: 0,
                         counted: false,
                         transport_active: ctx.transport_active,
@@ -1776,7 +1530,8 @@ impl Capture {
                     .elected_idle_frames
                     .saturating_add(u32::try_from(frames).unwrap_or(u32::MAX));
                 if !self.should_handover(ctx, rate) {
-                    // 非供料流的块只更新候选；它自己的 pending 留给之后的交接。
+                    // A block of a non-feeding stream only updates the candidate; its own
+                    // pending is kept for a later handover.
                     self.stash_if_needed(ctx.stream, &block, start, frames, skip, rate);
                     return CaptureOutcome::NotPlaying;
                 }
@@ -1784,7 +1539,8 @@ impl Capture {
             }
             None => {
                 if !self.try_elect(ctx.stream) {
-                    // 选举之前也要暂存：首块的 lookbehind 是下一块能提交它的前提。
+                    // Park before election too: the first block's lookbehind is what lets the
+                    // next block commit it.
                     self.stash_if_needed(ctx.stream, &block, start, frames, skip, rate);
                     return CaptureOutcome::NotPlaying;
                 }
@@ -1819,7 +1575,7 @@ impl Capture {
         )
     }
 
-    /// 更新**本流**的候选读数；绝不与另一条流比较。
+    /// Updates **this stream's** candidate readings; never compared with another stream.
     fn note_candidate(&mut self, ctx: BlockContext, start: i64, frames: usize, audible: bool) {
         let frames32 = u32::try_from(frames).unwrap_or(u32::MAX);
         let candidate = &mut self.candidates[ctx.stream.index()];
@@ -1853,10 +1609,9 @@ impl Capture {
         candidate.last_seen_seq = self.block_seq;
     }
 
-    /// 首次选举。返回是否成功选出一条流。
-    ///
-    /// 【证据顺序】离线（显式）> 录音中 > 播放位 > 位置真的在推进 >
-    /// 非静音。非静音不能单独当选：用户真实的静音演奏也必须能被录下来。
+    /// First election; returns whether a stream was elected. Evidence order, strongest first:
+    /// offline (explicit), recording, playing, position really advancing, non-silent.
+    /// Non-silence alone cannot win: a real silent performance must still be recordable.
     fn try_elect(&mut self, stream: ProcessStream) -> bool {
         if stream == ProcessStream::Offline {
             self.elect(stream);
@@ -1892,7 +1647,7 @@ impl Capture {
         self.elected_silent_frames = 0;
     }
 
-    /// 另一条流是否已经提供了“可以接管”的持续证据。
+    /// Whether another stream has already provided sustained evidence to take over.
     fn should_handover(&self, ctx: BlockContext, rate: u32) -> bool {
         if ctx.stream == ProcessStream::Offline {
             return true;
@@ -1901,8 +1656,9 @@ impl Capture {
         let frames_needed = ((rate as f64) * HANDOVER_SEC)
             .round()
             .clamp(1.0, u32::MAX as f64) as u32;
-        // `kRecording` 是强证据：录音轨上的真实输入在实时路径上，晚接管会丢掉正在录的
-        // 第一块。其余证据要求“块数下限 + 帧数阈值”，长块宿主不会退化成按块数等数秒。
+        // `kRecording` is strong evidence (the real input is on the realtime path; taking over
+        // late loses the first recorded block). Other evidence needs a block-count floor plus a
+        // frame threshold so long-block hosts do not wait seconds by block count.
         ctx.recording
             || (ctx.playing
                 && candidate.contiguous >= HANDOVER_BLOCKS
@@ -1918,11 +1674,11 @@ impl Capture {
                 && candidate.contiguous >= HANDOVER_BLOCKS)
     }
 
-    /// 把供料流切换到 `next`。
-    ///
-    /// 【交接时的四条纪律】1) 新流接着当前时间线时**不封口**（同一遍播放不能因为
-    /// 流切换被切成两段）；2) 只有真正的跳跃才封口；3) 新流在选举前暂存的首块，
-    /// 若与当前块连续/半重叠就提交；4) 其他流的候选一律丢弃。
+    /// Switches the feeding stream to `next`. Four rules: (1) a new stream continuing the
+    /// current timeline does **not** seal (one playback pass must not split on a stream switch);
+    /// (2) only a real jump seals; (3) the first block the new stream parked before election is
+    /// committed when contiguous / half-overlapping with the current block; (4) other streams'
+    /// candidates are all discarded.
     fn switch_to(&mut self, next: ProcessStream, start: i64, frames: usize, rate: u32) {
         let continues = match (
             self.active.as_ref().map(|active| active.origin),
@@ -1941,8 +1697,9 @@ impl Capture {
             }
         }
         if continues {
-            // 新流覆盖的是 active 已经写过的区间（或正好接在终点）：同一遍播放。
-            // pending 只会与 active 重叠，丢弃它比把重复内容再写一次更安全。
+            // The new stream covers a range active already wrote (or joins exactly at its end):
+            // the same pass. `pending` only overlaps active; dropping it is safer than writing
+            // the duplicate content again.
             self.discard_pending(next);
             self.elected = Some(next);
             self.elected_run = 1;
@@ -1981,7 +1738,8 @@ impl Capture {
         self.stream_switches = self.stream_switches.saturating_add(1);
     }
 
-    /// 选举之前暂存候选首块；同一流已有连续候选时保留最早那块。
+    /// Parks a candidate first block before election; when the same stream already has a
+    /// contiguous candidate the earliest block is kept.
     fn stash_if_needed(
         &mut self,
         stream: ProcessStream,
@@ -1996,7 +1754,8 @@ impl Capture {
         }
         if self.pending_ready_for(stream) {
             if self.pending_is_contiguous(stream, start, rate) {
-                // 首块已经证明是这段连续播放的起点；不要用后续块覆盖它。
+                // The first block already proved to be the start of this continuous playback;
+                // later blocks must not overwrite it.
                 return;
             }
             self.discard_pending(stream);
@@ -2004,12 +1763,10 @@ impl Capture {
         self.stash_pending(stream, block, start, frames, skip, rate);
     }
 
-    /// 被选举流上的 lookbehind + 写入判定。
-    ///
-    /// 【为什么几何与证据各一个参数】`start` / `frames` / `skip` / `rate` 永远是
-    /// 一起出现的（它们共同描述"本块写哪一段"），`BlockEvidence` 里的 8 个字段也
-    /// 永远是同一批事实。分成两个参数后签名是 5 个（self / stream / block / geom /
-    /// evidence），加一条证据不必再改四个调用点。
+    /// Lookbehind + write decision on the elected stream. Geometry and evidence are separate
+    /// parameters because `start`/`frames`/`skip`/`rate` always travel together, as do the
+    /// fields of `BlockEvidence`; adding one evidence field then needs no signature change at
+    /// four call sites.
     fn capture_elected(
         &mut self,
         stream: ProcessStream,
@@ -2045,12 +1802,14 @@ impl Capture {
         if !transport_active {
             return CaptureOutcome::NotPlaying;
         }
-        // 【时间基切换】把整条 take 平移到新域；这一步必须在 expected_next 的连续性
-        // 判定之前，否则一次域切换会被误读成巨大的 Gap/Backward 并切成两段。
+        // Time-base switch: shift the whole take to the new domain. Must precede the
+        // `expected_next` continuity test, or a domain switch would read as a huge Gap/Backward
+        // and split into two segments.
         if part == 0 && rebase_frames != 0 {
             let _ = self.rebase_take(rebase_frames);
-            // 【必须与 rebase 原子完成】只平移不裁剪会把绝对域预卷留在 take 开头，
-            // 形成一段与正文不连续的假前缀（现场 0.68 s + 67.7 ms 洞）。
+            // Must be atomic with the rebase: shifting without trimming would leave the
+            // absolute-domain pre-roll at the take head as a false prefix (field case: a 0.68 s
+            // + 67.7 ms hole).
             if prune_before > 0 {
                 self.prune_before(prune_before);
             }
@@ -2058,14 +1817,15 @@ impl Capture {
         } else if part == 0 && prune_before > 0 {
             self.prune_before(prune_before);
         }
-        // 【为什么取 max 而不是覆盖】内容块读到的是完整跨度（它之前累积的静音），
-        // 紧随其后的连续块读到的是 0；覆盖会把已经观察到的跨度抹掉。只增不减
-        // 同时保证"停播很久后的上升沿"由上层传 0 时不会被旧值污染。
+        // Take the max, do not overwrite: the content block reads the full span of silence
+        // before it and the next contiguous block reads 0; overwriting would erase the observed
+        // span. Non-decreasing also keeps a "rising edge long after stop" (upper layer passes 0)
+        // from being polluted by the old value.
         if !self.take_pre_roll_taken && self.last_written.is_none() && self.active.is_none() {
             self.take_pre_roll = self.take_pre_roll.max(preceding_silent_frames);
         }
-        // 传输会话已授权（kPlaying、离线 pass 或有界起点窗口）：直接开始。
-        // 若 pending 恰好连续，先把那一块补上。
+        // Transport session authorised (kPlaying, offline pass or bounded start window): start
+        // directly; if `pending` is contiguous, commit that block first.
         if transport_active {
             if self.pending_ready_for(stream) {
                 if self.pending_is_contiguous(stream, start, rate) {
@@ -2089,7 +1849,8 @@ impl Capture {
             );
         }
 
-        // 弱证据：位置流在推进。第一块只暂存，第二块连续才提交。
+        // Weak evidence: the position stream is advancing. Park the first block, commit when the
+        // second is contiguous.
         if flow {
             if self.pending_ready_for(stream) {
                 if self.pending_is_contiguous(stream, start, rate) {
@@ -2113,13 +1874,14 @@ impl Capture {
             }
             if !self.started {
                 self.stash_pending(stream, block, start, frames, skip, rate);
-                // 这一块来自"位置流在推进"的弱证据分支：相位是 Rolling，说明宿主
-                // 确实在按块长送时间上相邻的音频。只有这种暂存才允许事后桥接。
+                // From the weak-evidence branch: phase is Rolling, so the host really feeds
+                // time-adjacent audio. Only such parking may be bridged afterwards.
                 self.window_rolled = true;
                 return CaptureOutcome::NotPlaying;
             }
-            // 已经开录之后，只有“接着上一块”的滞后续录才写；停播时的 seek 块不写。
-            // `expected_next == None` 是流交接后的第一块：没有可比的终点，直接写。
+            // After recording has started, only a lagging continuation of the previous block is
+            // written; a seek block while stopped is not. `expected_next == None` is the first
+            // block after a stream handover: no end to compare, write directly.
             if self.expected_next.is_none() || self.expected_next == Some(start) {
                 return self.write_block(
                     block,
@@ -2137,10 +1899,12 @@ impl Capture {
             return CaptureOutcome::NotPlaying;
         }
 
-        // 没有播放位、也没有位置推进：可能是钉住的停播块，也可能是“同头同长”的
-        // 起播第一块。先暂存；下一块连续时由上面的分支提交。
+        // No playing flag and no position advance: either a pinned stopped block or a
+        // "same head, same length" first block of playback. Park it; the next contiguous block
+        // commits it through the branch above.
         if self.started && self.expected_next.is_none() {
-            // 刚交接：新流的第一块没有可比终点，即使没有 flow 也要写。
+            // Just handed over: the new stream's first block has no end to compare; write it even
+            // without flow.
             return self.write_block(
                 block,
                 start,
@@ -2190,7 +1954,7 @@ impl Capture {
         pending.buffer.take()
     }
 
-    /// 把一块写成某条流的 pending（只拷贝，不改变“是否已开始”的状态）。
+    /// Writes a block as some stream's pending (copy only, does not change "has started").
     fn stash_pending(
         &mut self,
         stream: ProcessStream,
@@ -2201,14 +1965,14 @@ impl Capture {
         rate: u32,
     ) {
         let slot = stream.pending_slot();
-        // 【前导静音的证据跟着**被暂存的那一块**走】暂存块才是将来提交成段首的
-        // 候选；提交它的那一块（下一块）读到的前导是 0。只增不减，避免连续的
-        // 后续块把已经观察到的跨度覆盖掉。
+        // Leading-silence evidence travels with the **parked block** (the future segment head;
+        // the committing block reads 0). Non-decreasing so later blocks cannot overwrite the
+        // observed span.
         if !self.take_pre_roll_taken && self.last_written.is_none() && self.active.is_none() {
             self.take_pre_roll = self.take_pre_roll.max(self.block_preceding_silent);
         }
-        // 槽位可能被另一条流占着（离线与实时共用 0 号）：先清掉，避免把它的内容
-        // 冒充成当前流的候选。
+        // The slot may be held by another stream (offline and realtime share slot 0): clear it
+        // so its content does not pose as this stream's candidate.
         if self.pendings[slot].ready && self.pendings[slot].stream != Some(stream) {
             self.pendings[slot].ready = false;
             self.pendings[slot].key = None;
@@ -2227,7 +1991,8 @@ impl Capture {
         }
         let key = (start, writable as u32, rate);
         if self.pendings[slot].key == Some(key) && pending.filled == writable {
-            // 宿主停在一个光标处反复送同一块：内容与长度都没变，不必每块重拷。
+            // The host sits at one cursor and resends the same block: content and length are
+            // unchanged, no need to recopy.
             return;
         }
         pending.origin = start;
@@ -2237,10 +2002,9 @@ impl Capture {
         pending.loss = SegmentLoss::First;
         pending.closed = ClosedReason::Full;
         pending.peak = [0.0; 2];
-        // 【拷进来的帧就是"我们的"】与 `write_block` 同一口径：只有真的从宿主样本里
-        // 拷过才算录到。此前这里只拷样本、不登记覆盖，于是 `commit_pending` 把 pending
-        // 变成 active 时 `coverage_len == 0`（= 整段都算录到），紧接着的 `write_block`
-        // 一调 `cover_range` 就把哨兵覆盖成单区间 —— 首块那 1200 帧从此变成洞。
+        // Copied frames are "ours", the same rule as `write_block`: only samples really copied
+        // from the host count as recorded. Register coverage here too, or `commit_pending`
+        // yields `coverage_len == 0` and the next `cover_range` turns the first block into a hole.
         let transcribed = block
             .planes
             .iter()
@@ -2273,21 +2037,22 @@ impl Capture {
         }
         self.pendings[slot].key = Some(key);
         self.pendings[slot].ready = true;
-        // 起播窗口锚点：保留**最早**那一块的记账位置（见字段说明）。
+        // Start-window anchor: keep the bookkeeping position of the **earliest** block (see the
+        // field docs).
         self.window_anchor = Some(match self.window_anchor {
             Some(previous) => previous.min(start),
             None => start,
         });
         self.pendings[slot].stream = Some(stream);
         self.pending_stashed = self.pending_stashed.saturating_add(1);
-        // 暂存过多少帧，就是"看见过但还没写下来"的跨度；兜底桥接的上限读它。
+        // Frames parked are the span "seen but not yet written"; the fallback bridge limit
+        // reads it.
         self.window_pending_frames = self.window_pending_frames.saturating_add(writable as u64);
     }
 
-    /// 把某条流的 pending 提升为 active；下一块的连续性从它的终点开始。
-    ///
-    /// 返回是否提交。采样率与既有捕获不一致时丢弃（本 take 的样本域不再一致，
-    /// 交给 `write_block` 的 `RateChanged` 处理，而不是把两份不同率的样本拼进一段）。
+    /// Promotes a stream's pending to active; the next block's continuity starts from its end.
+    /// Returns whether it committed. A sample-rate mismatch is discarded and left to
+    /// `write_block`'s `RateChanged` instead of joining two rates into one segment.
     fn commit_pending(&mut self, stream: ProcessStream) -> bool {
         let Some(mut pending) = self.take_pending(stream) else {
             return false;
@@ -2300,30 +2065,18 @@ impl Capture {
         pending.loop_end = self.current_loop_end;
         self.sample_rate = pending.sample_rate;
         self.channels = pending.planes.len().clamp(1, 2) as u8;
-        // 【记账终点先按**内容**算】前导静音只扩展段的覆盖范围，不推进播放记账：
-        // `expected_next` / `captured_frames` / `last_written` 都必须留在内容域，
-        // 否则下一块的连续性判定与重复投递判定会整体前移。
+        // Compute the bookkeeping end from the **content** first: leading silence does not
+        // advance playback bookkeeping; `expected_next` / `captured_frames` / `last_written`
+        // must stay in the content domain or continuity and redelivery tests shift.
         let content_origin = pending.origin;
         let content_frames = pending.filled;
-        // 整张 take 的第一段在这里补前导静音。为什么必须在 `commit_pending`：
-        // lookbehind 提交的这一刻就是首段被立起来的那一刻，而随后的 `write_block`
-        // 看到的 `active` 已存在，`first_segment` 恒假（见 `take_pre_roll` 的说明）。
-        // 【T15：前导静音只**记录**，不再**前插**】
-        //
-        // 旧做法是在段首插入 N 帧零、并把 origin 前移 N（`plane.copy_within` + `fill`）。
-        // 它假设"这段没录到的窗口里，素材本来就是静音"—— 而那只在"用户从静音处起播"
-        // 时成立。从波形中间起播时，那 N 帧里是**有内容的音乐**，于是：
-        //
-        //   * 快照的覆盖范围被扩大到播放起点之前，覆盖范围内却是一段**纯零**；
-        //   * 而渲染侧的覆盖权重在范围内恒为 1.0（`snapshot.rs` 的 `edge_weight`），
-        //     于是那段零**按满幅输出**，把宿主原声整个盖掉；
-        //   * 紧接着是内容的第一帧 —— 一次无淡化的硬起。
-        //
-        // 用户听到的就是"音乐消失 → 静音 0.4 s → 咔"。
-        //
-        // 正确的做法是把"我们没录到"如实表达成**不覆盖**：段仍从内容起点开始，
-        // 那一段由宿主原声照常播放（`copy_block_layered_at` 在覆盖范围外回退到输入）。
-        // `take_pre_roll` 保留为**诊断读数**（`pre_roll_frames`），不再改变几何。
+        // The first segment of the take gets its leading-silence evidence here (commit is the
+        // moment the first segment is created; see `take_pre_roll`). T15: leading silence is
+        // only **recorded**, never **prepended**: prepending zeros would extend coverage before
+        // the playback start with pure zeros that render at full weight over host audio (music
+        // disappears, 0.4 s silence, a click). The segment keeps starting at the content start
+        // and host audio plays outside coverage. `take_pre_roll` stays a diagnostic reading
+        // (`pre_roll_frames`) and no longer changes geometry.
         if !self.take_pre_roll_taken {
             self.pre_roll_frames = self.pre_roll_frames.saturating_add(self.take_pre_roll);
             self.take_pre_roll = 0;
@@ -2337,7 +2090,8 @@ impl Capture {
         self.last_written = Some((content_origin, content_frames));
         self.active = Some(pending);
         self.started = true;
-        // 第一块已经写下来：窗口锚点与暂存跨度不再需要（见 `begin_segment_at`）。
+        // First block written: window anchor and parked span are no longer needed (see
+        // `begin_segment_at`).
         self.window_anchor = None;
         self.window_pending_frames = 0;
         self.window_rolled = false;
@@ -2345,7 +2099,7 @@ impl Capture {
         true
     }
 
-    /// 丢弃某条流的 pending（非音频线程不参与；只由音频线程在状态切换时调用）。
+    /// Discards a stream's pending (audio thread only, on state switches).
     fn discard_pending(&mut self, stream: ProcessStream) {
         let pending = &mut self.pendings[stream.pending_slot()];
         if pending.ready && pending.stream == Some(stream) {
@@ -2356,14 +2110,13 @@ impl Capture {
         }
     }
 
-    /// 用本块的样本覆盖 active 段内一段**已经写过**的区间。
-    ///
-    /// 【为什么需要它】停播/预卷时宿主可能先送一块同几何的块（被写成素材），真正
-    /// 起播时再送同一几何、不同内容的首块。几何判重会把真正的首块当成重复丢掉；
-    /// 上升沿时改为覆盖写，才是“这一遍真的开始了”。
-    ///
-    /// 覆盖不增加 `captured_frames`，也不改变 `expected_next`。目标必须完全落在
-    /// active 的已写范围内；落在已封口段时返回 false（由调用方退化为 Repeated）。
+    /// Overwrites a range of the active segment that was **already written** with this block's
+    /// samples. Needed because while stopped / in pre-roll the host may send a same-geometry
+    /// block that was written as material, then a same-geometry different-content first block at
+    /// the real start; geometry de-duplication would drop the real one, so on a rising edge it is
+    /// overwritten. Does not change `captured_frames` or `expected_next`. The target must lie
+    /// fully inside the active written range; a sealed segment returns false (the caller
+    /// degrades to Repeated).
     fn overwrite_range(
         &mut self,
         start: i64,
@@ -2390,8 +2143,8 @@ impl Capture {
         if end > active.filled {
             return false;
         }
-        // 【T1：覆盖写入同样是"真的拷了样本"】上升沿允许用新内容覆盖停播时写过的
-        // 同几何块；那段因此变成真实录到的内容，必须并进 coverage。
+        // T1: an overwrite is also "samples really copied": the range becomes real recorded
+        // content and must merge into coverage.
         let transcribed = block
             .planes
             .iter()
@@ -2406,14 +2159,14 @@ impl Capture {
             }
         }
         if transcribed {
-            // 【先转写哨兵】`len == 0` 的意思是"整段都算录到"；直接 `cover_range` 会把
-            // 它覆盖成单区间，于是 `0..offset` 从"录到了"变成"一个洞"。
+            // Convert the sentinel first: `len == 0` means "whole segment captured", and a bare
+            // `cover_range` would turn `0..offset` into a hole.
             claim_whole_before(&mut active.coverage, &mut active.coverage_len, offset);
             if !cover_range(&mut active.coverage, &mut active.coverage_len, offset..end) {
                 active.coverage_overrun = true;
             }
         }
-        // 峰值只服务 UI；覆盖后保守地重算整段峰值，避免显示一个已经不存在的峰值。
+        // The peak serves the UI only; recompute it conservatively over the whole segment.
         for (channel, plane) in active.planes.iter().enumerate() {
             let peak = plane[..active.filled].iter().fold(0.0_f32, |acc, value| {
                 if value.is_finite() {
@@ -2430,7 +2183,7 @@ impl Capture {
         true
     }
 
-    /// 本块起点是否落在当前循环区域 `[loop_start, loop_end)` 内。
+    /// Whether this block's start lies inside the current loop region `[loop_start, loop_end)`.
     fn position_inside_current_loop(&self, start: i64) -> bool {
         match (self.current_loop_start, self.current_loop_end) {
             (Some(loop_start), Some(loop_end)) => start >= loop_start && start < loop_end,
@@ -2438,12 +2191,10 @@ impl Capture {
         }
     }
 
-    /// 无 cycle 元数据时，用"回卷到已存在段的起点"推断循环区域。
-    ///
-    /// 【为什么只认 `origin == start`】循环回卷的特征是**回到同一圈的开头**；
-    /// 跳到区间中部的任意位置是用户 seek，不是新一圈。命中时把覆盖该起点的段
-    /// 的 `[origin, span().end)` 作为区域身份 —— 它是我们已经录过的真实几何，
-    /// 不是猜出来的循环长度。
+    /// Infers the loop region without cycle metadata from "rewound to an existing segment's
+    /// start". Only `origin == start` counts: a loop rewind returns to the **start of the lap**;
+    /// a jump to the middle is a user seek. The region is the real recorded geometry
+    /// `[origin, span().end)`, not a guessed loop length.
     fn note_loop_identity_from_backward_jump(&mut self, start: i64) {
         let covering = self
             .sealed
@@ -2457,11 +2208,10 @@ impl Capture {
         }
     }
 
-    /// 回卷/向后跳跃时裁掉 active 末尾的“悬挂尾巴”。
-    ///
-    /// 【裁到哪里】只从**最后一次写入的块首**开始裁：更早的块一定属于上一遍的有效
-    /// 内容，不能因为新一遍从更早的位置开始就把它们删掉。代价是至多损失一个块在
-    /// 回卷点之前的有效音频；换来的是不会把错位的下一圈开头留在 loop 终点之后。
+    /// Trims the active segment's "dangling tail" on a rewind / backward jump. Trimming starts
+    /// only from the **start of the last written block** (earlier blocks are valid content of the
+    /// previous lap); the cost is at most one block of valid audio before the rewind point, and
+    /// the misplaced start of the next lap is never left after the loop end.
     fn trim_active_tail_to(&mut self, new_start: i64) -> bool {
         let last_written = self.last_written;
         let Some(active) = self.active.as_ref() else {
@@ -2482,7 +2232,7 @@ impl Capture {
         let dropped = active.filled - keep;
         if let Some(active) = self.active.as_mut() {
             active.filled = keep;
-            // 【T1：与 `filled` 同步收缩】回卷裁掉的尾巴不再是真实录到的帧。
+            // T1: shrink with `filled`; the trimmed tail is no longer really recorded.
             retain_before(&mut active.coverage, &mut active.coverage_len, keep);
         }
         self.captured_frames = self.captured_frames.saturating_sub(dropped as u64);
@@ -2496,11 +2246,10 @@ impl Capture {
         true
     }
 
-    /// 把 active 裁到**精确**的工程位置（resync 向后纠正）。
-    ///
-    /// 【为什么不能用 `trim_active_tail_to`】那个函数只从"最后一次写入的块首"开始裁，
-    /// 目的是保住循环回卷前的有效内容；resync 向后纠正时，多记的整段都是我们按块长
-    /// 推出来的，宿主已经明确告诉我们真实位置在更前面 —— 必须精确裁到 `new_start`。
+    /// Trims the active segment to an **exact** project position (resync backward correction).
+    /// Not `trim_active_tail_to`, which trims from the last written block start to protect loop
+    /// content; here the over-counted span came from our own block counting and the host told us
+    /// the real position is earlier, so it must trim exactly to `new_start`.
     fn trim_active_tail_exact(&mut self, new_start: i64) -> bool {
         let Some(active) = self.active.as_mut() else {
             return false;
@@ -2510,11 +2259,10 @@ impl Capture {
             return false;
         }
         let keep = (new_start - active.origin) as usize;
-        // 【T13：先淡出边界前的一小段，再裁】向前纠正（`bridge_silence`）早就有
-        // `fade_active_tail_out(DECLICK_FRAMES)` 与后续块的淡入配对；向后纠正此前
-        // 只有 `truncate`，于是保留下来的最后一帧是满幅，而紧随其后的新块从零淡入
-        // —— 边界处是一次"满幅 → 零"的阶跃，被原样烤进快照，播放时如实还原。
-        // 把淡化放进本函数而不是调用点，是为了让"裁剪必然伴随淡化"成为不变式。
+        // T13: fade out a short stretch before the boundary, then trim. Forward correction
+        // (`bridge_silence`) already pairs a fade-out with the next block's fade-in; backward
+        // correction used to only `truncate`, baking a full-scale-to-zero step into the snapshot.
+        // The fade lives here so "trimming always comes with fading" is an invariant.
         let fade = DECLICK_FRAMES.min(keep);
         if fade > 0 {
             let from = keep - fade;
@@ -2526,8 +2274,8 @@ impl Capture {
         }
         let dropped = active.filled - keep;
         active.filled = keep;
-        // 【T1：被裁掉的帧不再是"录到了"】coverage 与 filled 必须同步收缩，
-        // 否则输出侧会把已经裁掉的内容当成真实录到的帧输出。
+        // T1: trimmed frames are no longer "recorded"; coverage and `filled` must shrink
+        // together.
         retain_before(&mut active.coverage, &mut active.coverage_len, keep);
         self.captured_frames = self.captured_frames.saturating_sub(dropped as u64);
         self.expected_next = Some(new_start);
@@ -2537,22 +2285,20 @@ impl Capture {
         true
     }
 
-    /// 把**整条 take**（sealed + active + lookbehind pending）平移到新的本地域。
-    ///
-    /// 这是 Event FX 域切换唯一正确的动作：音频是连续的，换的只是尺子。漏掉任何
-    /// 一项都会在下一次连续性判定里变成 Gap/Backward：
-    ///
-    /// * sealed / active / pending 的段原点；
-    /// * pending 的去重键（旧键等于旧起点，下一块会被误判成重复而丢掉）；
-    /// * 候选读数（选举/交接用 last_end 判连续）；
-    /// * last_written / window_anchor / current_loop_start / expected_next。
+    /// Shifts the **whole take** (sealed + active + lookbehind pending) to a new local domain.
+    /// The only correct action on an Event-FX domain switch: the audio is continuous, only the
+    /// ruler changes. Missing any of these would read as Gap/Backward at the next continuity test:
+    /// segment origins; the pending de-dup key (the old key equals the old start, so the next
+    /// block would be dropped as a repeat); candidate readings (election/handover use `last_end`);
+    /// `last_written` / `window_anchor` / `current_loop_start` / `expected_next`.
     fn rebase_take(&mut self, shift: i64) -> bool {
         if shift == 0 {
             return true;
         }
         if self.sample_rate == 0 {
-            // 【pending-only 的域切换】首块还在 lookbehind 里时 active/sealed 都为空，
-            // 但 pending 自己带着采样率；没有它 rebase 会被误判成“还没开始”。
+            // Pending-only domain switch: while the first block is still in lookbehind, active and
+            // sealed are empty but pending carries the sample rate; without it the rebase would
+            // read as "not started".
             self.sample_rate = self
                 .active
                 .as_ref()
@@ -2576,8 +2322,9 @@ impl Capture {
             moved_any |= moved;
             dropped_total = dropped_total.saturating_add(dropped);
         }
-        // 【空段必须删掉】平移可能把一段整段裁掉（filled = 0）；sidecar 会把它
-        // 写成 frames=0 的幽灵段，投影也会多出一个零长度 clip。
+        // Empty segments must be deleted: shifting can trim a whole segment (filled = 0), which
+        // the sidecar would write as a ghost frames=0 segment and projection as a zero-length
+        // clip.
         self.sealed.retain(|segment| segment.filled > 0);
         if let Some(active) = self.active.as_mut() {
             let (moved, dropped) = shift_segment(active, shift);
@@ -2594,11 +2341,11 @@ impl Capture {
                     pending.stream = None;
                 }
             }
-            // 旧键 = (旧起点, 长度, 采样率)；平移后它不再代表任何真实块。
+            // Old key = (old start, length, rate); after shifting it matches no real block.
             pending.key = None;
         }
-        // 候选读数也要平移：选举与交接用 last_end == start 判连续，只移段不移候选，
-        // 下一次交接会把同一遍播放判成跳变。
+        // Candidate readings shift too: election/handover test `last_end == start`; moving only
+        // segments would make the next handover read the same pass as a jump.
         for candidate in &mut self.candidates {
             if candidate.seen {
                 candidate.last_start = candidate.last_start.saturating_add(shift);
@@ -2629,8 +2376,9 @@ impl Capture {
             .map(|segment| segment.origin.saturating_add(segment.filled as i64))
             .max()
         {
-            // 【必须接上已封口段的终点】否则下一次 write_block 会以 0 为段原点，
-            // 把确认块写到 take 开头（预览确认时正好会踩中）。
+            // Must continue from the sealed segment's end, or the next `write_block` would use 0
+            // as the segment origin and write the confirm block at the take head (preview confirm
+            // hits this).
             self.expected_next = Some(end);
             self.last_position = Some(end);
         } else if let Some(position) = self.last_position {
@@ -2656,24 +2404,20 @@ impl Capture {
         true
     }
 
-    /// 丢弃域切换后位于 `limit` 之前的、与正文不连续的前缀。
-    ///
-    /// 【为什么必须与 rebase 一起做】`rebase_take` 只平移。VEGAS Event FX 的
-    /// 绝对域预卷块平移后会落在 `0..32768`，而第一个相对域块在 `36016`；
-    /// 中间 3248 帧没有内容。只平移不裁剪，take 开头就留下 0.68 s 假内容 + 一个洞。
-    ///
-    /// 规则：
-    ///   * `end == limit`：邻接，保留（Event 从起点播放时的预卷属于正文）；
-    ///   * `end < limit`：不连续前缀，整段丢弃；
-    ///   * `origin < limit < end`：裁头到 `limit`；
-    ///   * 其它：保留。
+    /// Drops the prefix before `limit` that is discontinuous with the body after a domain
+    /// switch. Must go with the rebase: `rebase_take` only shifts, and VEGAS Event FX's
+    /// absolute-domain pre-roll lands at `0..32768` while the first relative block sits at
+    /// `36016` (3248 empty frames), leaving 0.68 s of false content plus a hole at the take
+    /// head. Rules: `end == limit` adjacent, keep; `end < limit` discontinuous prefix, drop;
+    /// `origin < limit < end` trim the head to `limit`; otherwise keep.
     fn prune_before(&mut self, limit: i64) -> bool {
         if limit <= 0 {
             return false;
         }
         let mut dropped = 0_u64;
         let mut segments_changed = false;
-        // 返回 (保留, 有改动, 丢弃帧数)；不捕获任何可变状态，避免 retain_mut 的借用冲突。
+        // Returns (keep, changed, dropped frames); captures no mutable state to avoid a
+        // `retain_mut` borrow conflict.
         let apply = |segment: &mut Segment| -> (bool, bool, u64) {
             if segment.filled == 0 {
                 return (false, true, 0);
@@ -2725,7 +2469,8 @@ impl Capture {
                 dropped = dropped.saturating_add(drop);
                 segments_changed |= changed;
                 if !keep {
-                    // 【不能释放预分配缓冲】它要在下一块继续使用；只把内容清空。
+                    // Do not free the preallocated buffer (the next block reuses it); only clear
+                    // its content.
                     buffer.origin = 0;
                     buffer.filled = 0;
                     buffer.coverage_len = 0;
@@ -2733,10 +2478,11 @@ impl Capture {
                     pending.stream = None;
                 }
             }
-            // 旧键 = 旧起点；裁剪之后它不再代表任何真实块。
+            // Old key = old start; after trimming it matches no real block.
             pending.key = None;
         }
-        // 候选读数：选举与交接用 last_end == start 判连续，必须跟着裁。
+        // Candidate readings: election/handover test `last_end == start`, so they must be
+        // trimmed too.
         for candidate in &mut self.candidates {
             if !candidate.seen {
                 continue;
@@ -2765,8 +2511,8 @@ impl Capture {
         self.expected_next = active_end.or(kept_end);
         self.last_position = self.expected_next;
         if segments_changed {
-            // 【前导静音必须重算】被裁/丢的那一段正是 take 的第一段；它的 pre-roll
-            // 不再属于这张 take。新首段（第一个相对块）自己会带来新的前导值。
+            // Recompute leading silence: the trimmed/dropped part was the take's first segment, so
+            // its pre-roll no longer belongs to this take; the new first segment brings its own.
             self.take_pre_roll = 0;
             self.take_pre_roll_taken = true;
             self.pre_roll_frames = 0;
@@ -2774,12 +2520,8 @@ impl Capture {
         segments_changed || dropped > 0
     }
 
-    /// 把 active 段的原点设到 `origin`（**还没有** active 时用它起段）。
-    ///
-    /// 【为什么需要它】起播窗口整段都没写下时，`expected_next` 是 `None`，而宿主位置
-    /// 已经跳到窗口末尾。此时必须先把段的原点立在**窗口起点**，桥接才有意义；
-    /// 否则 `bridge_silence` 会以 `expected_next.unwrap_or(0)` 起段，把窗口起点之前
-    /// 也一起写成静音。
+    /// Starts a segment at `origin` when there is **no** active yet: the origin must stand at the
+    /// **window start** before bridging (see the design notes).
     fn begin_segment_at(&mut self, origin: i64, rate: u32) {
         if self.active.is_some() {
             return;
@@ -2801,32 +2543,24 @@ impl Capture {
         self.expected_next = Some(origin);
         self.last_position = Some(origin);
         self.started = true;
-        // 段已经立起来，窗口锚点/暂存跨度完成使命。留着它们会让后续一次
-        // `expected_next == None`（换流交接）从很久以前的锚点桥出一段静音。
+        // The segment now exists; the window anchor / parked span are done. Keeping them would let
+        // a later `expected_next == None` (stream handover) bridge silence from a long-gone anchor.
         self.window_anchor = None;
         self.window_pending_frames = 0;
         self.window_rolled = false;
-        // 这一段从窗口锚点开始、已经把起播前的静音桥接进来；前导静音不再叠加。
+        // This segment starts at the window anchor and already bridged the pre-start silence; do
+        // not add leading silence again.
         self.take_pre_roll = 0;
         self.take_pre_roll_taken = true;
     }
 
-    /// 用静音桥接 `frames` 帧（resync 向前纠正）。
-    ///
-    /// 返回是否全部写入；备用缓冲不够时返回 false，调用方退回"新开段"的旧行为。
-    /// **只推进记账，不写样本**：起播窗口里我们没录到的那一段（T2）。
-    ///
-    /// 【为什么不再写零】旧实现在这里 `fill(0.0)`，于是"我们没拿到样本"被写成
-    /// "我们录到了静音"，并按覆盖权重 1.0 盖掉宿主原声 —— 用户听到的是
-    /// "音乐消失 -> 0.4~0.66 s 静音 -> 内容硬起"这一下"咔"，且它的长度随宿主
-    /// 在钉住窗口里到底送了多少块而浮动。
-    ///
-    /// 几何仍然照常推进：`filled` / `expected_next` 必须保持，否则后面所有帧的位置
-    /// 都会错。只是这些帧**不进 coverage**，输出侧于是回退到宿主原声 ——
-    /// 而那正是这段时间里真实播放的内容。
-    ///
-    /// 桥接帧计入 `captured_frames`（它是 take 的一部分），也计入
-    /// `resync_bridged_frames`（诊断）。
+    /// Bridges `frames` frames with silence (resync forward correction). Returns whether all were
+    /// written; when spares run short it returns false and the caller falls back to starting a
+    /// new segment. **Bookkeeping only, no samples**: the span of the start window we did not
+    /// record (T2). It no longer writes zeros, since that turned "we did not get samples" into
+    /// "recorded silence" covering host audio at full weight. Geometry still advances (`filled` /
+    /// `expected_next`), but these frames are **not in coverage**, so output falls back to host
+    /// audio. Bridged frames count in `captured_frames` and `resync_bridged_frames`.
     fn advance_without_samples(&mut self, frames: usize) -> bool {
         let mut remaining = frames;
         while remaining > 0 {
@@ -2862,9 +2596,9 @@ impl Capture {
                 return false;
             }
             let start = active.origin.saturating_add(active.filled as i64);
-            // 【为什么仍然清零这一片】下一段内容可能不会写满整片，而残留的旧采样
-            // 会在被 coverage 排除之后**不再可能被读到**；但万一区间被误登记，
-            // 残留就是随机的爆音。清零让"没被覆盖"与"没有被写"都无法变成声音。
+            // Still zero this piece: stale samples are never read once excluded from coverage, but
+            // a wrongly registered range would make random pops; zeroing makes "not covered" and
+            // "not written" both silent.
             for plane in active.planes.iter_mut() {
                 plane[active.filled..active.filled + writable].fill(0.0);
             }
@@ -2879,7 +2613,7 @@ impl Capture {
         }
         true
     }
-    /// 对 active 末尾 `frames` 帧做线性淡出（桥接前的去咔）。
+    /// Linear fade-out of the last `frames` frames of active (de-click before bridging).
     fn fade_active_tail_out(&mut self, frames: usize) {
         let Some(active) = self.active.as_mut() else {
             return;
@@ -2898,11 +2632,10 @@ impl Capture {
         }
     }
 
-    /// 真正写入一块（裁剪后的 `start`/`frames`，源偏移 `skip`）。
-    ///
-    /// `rising` = 本块是 `kPlaying`/`kRecording` 的上升沿：允许用新内容覆盖停播时
-    /// 写过的同几何块。`part` = 循环切分段号；第 1 段是**有意**的向后换位，不参与
-    /// “重复/裁剪”判定。
+    /// Actually writes one block (clamped `start`/`frames`, source offset `skip`). `rising` = the
+    /// block is a `kPlaying`/`kRecording` rising edge (may overwrite a same-geometry block written
+    /// while stopped). `part` = loop-split index; piece 1 is an **intentional** backward move and
+    /// skips the repeat/trim tests.
     #[allow(clippy::too_many_arguments)]
     fn write_block(
         &mut self,
@@ -2921,18 +2654,18 @@ impl Capture {
             self.sample_rate = rate;
             self.channels = channels_of(block);
         } else if self.sample_rate != rate {
-            // 工程率变了：本 take 里已录样本的"秒"与后续块的"秒"不再可比。
+            // Project rate changed: "seconds" of recorded samples and of later blocks are no
+            // longer comparable.
             self.stop(ClosedReason::RateChanged);
             return CaptureOutcome::RateChanged;
         }
 
-        // 【为什么先裁半重叠】两条流在交接处经常给出首尾重叠的块（prefetch 已铺到
-        // `P+N`，实时流从 `P+N-M` 开始）。把整个块当 `Backward` 另起一段会让同一段
-        // 内容被写两次；裁掉已经录过的前缀、只写新增部分，才是“同一遍的延续”。
-        //
-        // 完全落在已录区间内的块：宿主重复投递同一区间（跳过），或真正的循环回卷/
-        // seek（另起一段、后来者胜出）。循环切分的第 1 段是有意换位，跳过这一整段
-        // 判定，直接按 Backward 开新段。
+        // Trim half-overlap first: at a stream handover two streams often give overlapping blocks
+        // (prefetch already laid down to `P+N`, realtime starts at `P+N-M`); treating the whole
+        // block as `Backward` would write the same content twice, so trim the already-recorded
+        // prefix and write only the new part. A block fully inside the recorded range is either a
+        // redelivery (skip) or a real loop rewind / seek (new segment, later wins). Piece 1 of a
+        // loop split is an intentional move: skip this test and open a new segment as Backward.
         let raw = (start, frames);
         let mut start = start;
         let mut frames = frames;
@@ -2940,25 +2673,19 @@ impl Capture {
         if part == 1 {
             self.cycle_splits = self.cycle_splits.saturating_add(1);
         }
-        // 【resync 纠正：这不是 seek】起播窗口里我们自己推进的位置与宿主恢复后的位置
-        // 可能差一小段。向前用静音桥接（缺的正是真实播放的静音），向后裁掉多记的尾巴；
-        // 两种都继续同一段，不能因为一个记账误差把 take 切成两个 clip。
+        // Resync correction is not a seek: the position we advanced in the start window may
+        // differ slightly from the host's recovered one. Forward is bridged, backward trims the
+        // over-counted tail; both continue the same segment.
         let mut resync_continued = false;
         if part == 0 {
             match self.expected_next {
                 Some(expected) => {
                     let delta = start.saturating_sub(expected);
                     let limit = resync_limit_frames.max(64);
-                    // 【纠正的判据只有一条：这个差值落在"计数器可能错过的范围"之内】
-                    //
-                    // `resync_limit_frames` 由 `StreamGeometry` 用**事实**给出：本 pass
-                    // 里计数器推进过的帧数 + 本块。它为 0 时说明位置一直来自宿主，
-                    // 于是任何差值都只能是真 seek（不纠正）。
-                    //
-                    // 早先还有一条"刚刚还在钉住区间里"的旁证（`pinned_recent`）——
-                    // 那是为"没有上升沿的钉住窗口里 `last_source` 一直是 Project"
-                    // 这个盲区打的补丁。现在位置与来源分开记账（`counted`），
-                    // 盲区本身不存在了，旁证也就不需要了。
+                    // The only criterion: the difference lies within what the counter may have
+                    // missed. `resync_limit_frames` comes from `StreamGeometry` as a fact (frames
+                    // the counter advanced in this pass + this block); 0 means the position always
+                    // came from the host, so any difference is a real seek (no correction).
                     let magnitude = delta.unsigned_abs();
                     let bridge_limit = u64::from(rate).saturating_mul(MAX_BRIDGE_SEC);
                     let bridgeable = magnitude <= limit && magnitude <= bridge_limit;
@@ -2968,8 +2695,9 @@ impl Capture {
                         && magnitude <= limit
                         && (delta < 0 || magnitude <= bridge_limit)
                     {
-                        // 【记账纠正】差值落在"计数器可能错过多少帧"之内：
-                        // 向前用静音桥接、向后裁掉多记的尾巴，两种都继续同一段。
+                        // Bookkeeping correction: the difference is within what the counter may
+                        // have missed; forward is bridged, backward trims, both continue the
+                        // segment.
                         if delta > 0 {
                             self.fade_active_tail_out(DECLICK_FRAMES);
                             resync_continued = self.advance_without_samples(delta as usize);
@@ -2979,41 +2707,28 @@ impl Capture {
                     }
                 }
                 None => {
-                    // 起播窗口整段都没写过：窗口内的块被 `stash_pending` 暂存后
-                    // 因连续性判据不通过而逐个 `discard_pending`，`expected_next`
-                    // 始终是 `None`。等宿主位置恢复前进，下面的 `SegmentLoss::First`
-                    // 会**从 `start` 起**新开一段 —— 于是 0.66 s 窗口内容全丢，
-                    // 时间线上表现为"在 0.66 s 处断开"。
-                    //
-                    // 这里用 pending 里那一块的记账位置作锚：它记录的是窗口**起点**。
-                    // 从它到 `start` 的一段是真实播放过的时间，用静音补出来，
-                    // clip 才能从窗口起点开始、内容位置才正确。
-                    //
-                    // 【为什么这一支不再要求 `resync`】`resync` 由**流级**位置证据算出
-                    // （`last_source ∈ Continuous/Music` 或计数器推进过）。起播窗口里宿主
-                    // 位置被钉住、位置回退从未启用时，`last_source` 停在 `Project` ——
-                    // 于是"窗口整段没写"这个最需要兜底的形状恰好拿不到 `resync`，
-                    // 兜底代码从未执行。把判据换成**本捕获自己的状态**（一段都没写过）
-                    // 之后，它与宿主是否提供回退证据无关。
-                    //
-                    // 【为什么仍然不会把真正的 seek 桥成静音】只有 `last_written`
-                    // 与 `active` 都为空（这张 take 还一段都没写）时才允许；一旦写过
-                    // 任何一块，seek 仍旧走下面的 `SegmentLoss::First` 另起一段。
+                    // The start window wrote nothing: blocks parked by `stash_pending` were
+                    // discarded for continuity and `expected_next` stayed `None`; the content of
+                    // the whole window would be lost and the clip would start late. Anchor on the
+                    // bookkeeping position of the parked block (the window **start**) and bridge
+                    // with silence up to `start`. This branch does not require `resync`: it is
+                    // decided by this capture's own state (nothing written yet), and a real seek
+                    // after any written block still goes to `SegmentLoss::First` below.
                     if self.last_written.is_none() && self.active.is_none() && self.window_rolled {
                         if let Some(anchor) = self.window_anchor {
                             let gap = start.saturating_sub(anchor);
-                            // 【为什么上限取 `window_pending_frames + 本块`】`resync`
-                            // 为假时 `resync_limit_frames` 是 0（默认上下文），只留
-                            // `.max(64)` 会把 0.66 s 的窗口挡在门外。真正可桥的跨度
-                            // 就是我们**看见过却没写下来**的帧数 —— 用事实而不是常量。
+                            // Limit = `window_pending_frames` + this block: with `resync` false
+                            // `resync_limit_frames` is 0 and `.max(64)` alone would exclude a
+                            // 0.66 s window; the bridgeable span is the frames we saw but did not
+                            // write (a fact, not a constant).
                             let observed = self.window_pending_frames.saturating_add(frames as u64);
                             let limit = resync_limit_frames.max(observed).max(64);
                             if gap > 0
                                 && gap as u64 <= limit
                                 && (gap as u64) <= u64::from(rate).saturating_mul(MAX_BRIDGE_SEC)
                             {
-                                // 先把窗口起点立成 active 段的原点，再桥接，最后本块
-                                // 接着同一段写 —— 全程一个段。
+                                // Stand the window start up as the active origin, bridge, then
+                                // write this block into the same segment: one segment throughout.
                                 self.begin_segment_at(anchor, rate);
                                 self.resync_bridged_frames =
                                     self.resync_bridged_frames.saturating_add(gap as u64);
@@ -3031,7 +2746,8 @@ impl Capture {
                 if start < expected {
                     let covered = usize::try_from(expected - start).unwrap_or(usize::MAX);
                     if covered < frames {
-                        // 上升沿：先覆盖已写前缀（若仍在 active 内），再写新增尾部。
+                        // Rising edge: overwrite the written prefix first (if still in active),
+                        // then write the new tail.
                         if rising {
                             let _ = self.overwrite_range(start, covered, block, skip);
                         }
@@ -3064,8 +2780,9 @@ impl Capture {
                             .as_ref()
                             .is_some_and(|active| start > active.origin)
                     {
-                        // 落在 active 内部（不是段首）的完全重复：不是新素材。
-                        // 段首的向后跳跃可能是循环回卷/seek，必须继续走到 Backward 分支。
+                        // A complete repeat inside active (not at its head) is not new material;
+                        // a backward jump at the head may be a loop rewind / seek and must reach
+                        // the Backward branch.
                         self.repeated_blocks = self.repeated_blocks.saturating_add(1);
                         return CaptureOutcome::Repeated;
                     }
@@ -3077,17 +2794,18 @@ impl Capture {
             return CaptureOutcome::Repeated;
         }
 
-        // 循环回卷的兜底：没有 cycle 元数据时，把上一段末尾“越过新起点”的尾巴裁掉。
-        // 只从**最后一次写入的块首**开始裁：更早的块一定属于上一遍的有效内容。
+        // Loop-rewind fallback: without cycle metadata trim the tail of the previous segment that
+        // crosses the new start, from the **last written block start** only.
         let trimmed = if part == 0 && !resync_continued {
             self.trim_active_tail_to(start)
         } else {
             false
         };
 
-        // 连续性：上一块的终点是否正好接上这一块的首点。
+        // Continuity: does the previous block's end meet this block's start?
         let loss = if resync_continued {
-            // 桥接/精确裁剪已经把 `expected_next` 对齐到 `start`；这是同一段的延续。
+            // Bridging / exact trimming already aligned `expected_next` with `start`; this is a
+            // continuation of the same segment.
             SegmentLoss::None
         } else if trimmed {
             self.backwards = self.backwards.saturating_add(1);
@@ -3103,25 +2821,20 @@ impl Capture {
                     }
                 }
                 Some(_) => {
-                    // 位置倒退：宿主 seek 回退或**循环回卷**。
-                    //
-                    // 【为什么是"另起一段"而不是"丢弃"】循环录制是本功能的主要用法之一：
-                    // 用户让宿主循环播放，唱一遍、再唱一遍。每一圈都是**新内容**，
-                    // 丢掉第二圈等于把用户刚唱的那一遍扔了。另起一段之后，覆盖关系交给
-                    // 时间线视图按"后来的胜出"解决（`timeline.rs`），默认留下最后一圈 ——
-                    // 这正是 Melodyne 式 Capture 的默认语义。
+                    // Position went backwards: host seek back or **loop rewind**. Start a new
+                    // segment, not drop: loop recording is a main use, each lap is new content,
+                    // and the timeline's "later wins" rule (`timeline.rs`) keeps the last lap by
+                    // default.
                     self.backwards = self.backwards.saturating_add(1);
                     SegmentLoss::Backward
                 }
             }
         };
-        // 【没有 cycle 元数据时的保守回卷推断】宿主不给 `cycleStartMusic` 时，
-        // 回卷到**某个已存在段的起点**是"这是同一循环区域的又一遍"的唯一可核对
-        // 证据。只认这一个形状：跳到别处（包括回退到新位置）一律不推断，保持多 Clip。
-        //
-        // 【为什么已经有身份时还要复核】上一圈推断出的区域可能已经结束；用户随后
-        // 回退到区域之外的某个位置，不能继续继承旧区域，否则会把两次无关的录制
-        // 并进同一个循环组。
+        // Conservative rewind inference without cycle metadata: rewinding to the **start of an
+        // existing segment** is the only checkable evidence of "another lap of the same loop
+        // region"; any other jump is not inferred (stays multiple clips). An identity already set
+        // is re-checked because the inferred region may have ended and must not be inherited by
+        // an unrelated recording.
         if matches!(loss, SegmentLoss::Backward) {
             if self.current_loop_start.is_none() {
                 self.note_loop_identity_from_backward_jump(start);
@@ -3130,12 +2843,9 @@ impl Capture {
                 self.current_loop_end = None;
             }
         }
-        // 正向跳跃（seek 到别处）退出当前循环 pass：后续段不能继承 loop_start，
-        // 否则投影会把一段非循环内容误并进循环组。
-        //
-        // 【为什么小跳跃不算】起播窗口里宿主把位置钉住、恢复前进时可能留下一个
-        // 块级的小缺口（本插件按块长记账的终点与宿主真实位置之间的取整差）。那不是
-        // "跳到了别处"，只是记账误差；按它清掉循环身份会把同一圈拆成两组。
+        // A forward jump (seek elsewhere) leaves the current loop pass: later segments must not
+        // inherit `loop_start`. Small jumps do not count: a block-sized gap after a pinned start
+        // window is bookkeeping rounding, and clearing the identity would split one lap in two.
         let small_gap = match loss {
             SegmentLoss::Gap { skipped_frames } => {
                 skipped_frames <= (frames as u64).saturating_mul(4).max(64)
@@ -3147,17 +2857,16 @@ impl Capture {
             self.current_loop_end = None;
         }
 
-        // 段满或跳跃 ⇒ 换段。跳跃必须换段，否则一个段里会含两段不相邻的工程时间。
+        // Segment full or a jump means a new segment; a jump must split, or one segment would
+        // hold two non-adjacent project times.
         let needs_new = match &self.active {
             None => true,
             Some(active) => {
                 active.filled + frames > self.capacity || !matches!(loss, SegmentLoss::None)
             }
         };
-        // 【前导静音只属于整张 take 的第一段】捕获起点可能晚于播放起点（宿主先送
-        // 0.4 s 静音，内容出现时才进入 Rolling）。这段静音没有 PCM 可写，但它的
-        // **帧数**是真实的播放时间：把它补在段首，快照就从播放起点开始覆盖，
-        // 播放时不会在 0.4 s 发生块内源切换。后续段绝不向前看。
+        // Leading silence belongs only to the take's first segment (the capture start may be
+        // later than the playback start); later segments never look back. See `take_pre_roll`.
         let first_segment = self.active.is_none()
             && self.last_written.is_none()
             && self.captured_frames == 0
@@ -3172,23 +2881,18 @@ impl Capture {
                 self.sealed.push(seal(active, reason));
             }
             let Some(mut spare) = self.spares.pop() else {
-                // 备用缓冲用尽：停止而不是阻塞或分配。用户看到的是"录制已停止"，
-                // 而不是 DAW 卡顿或数据被覆盖。
+                // Spares exhausted: stop rather than block or allocate (the user sees "recording
+                // stopped", not a DAW stall or overwritten data).
                 self.stop(ClosedReason::NoSpare);
                 return CaptureOutcome::OutOfSpares;
             };
-            // 【T15：前导静音只记录、不前插】见 `commit_pending` 里同一段说明。
-            // 这里曾经把 `pre_roll` 帧零写进段首并把 origin 前移 —— 于是快照的覆盖
-            // 范围扩大到播放起点之前，而那一段是**纯零**，在覆盖权重 1.0 下把宿主
-            // 原声整个盖掉，紧接着就是内容的第一帧。用户听到的是"静音 0.4 s → 咔"。
-            //
-            // 现在只把"我们没录到多少帧"记进诊断（`pre_roll_frames`），几何不动：
-            // 段从内容起点开始，之前那段由宿主原声照常播放。
+            // T15: leading silence is only recorded, never prepended (see `commit_pending`);
+            // only `pre_roll_frames` is kept as a diagnostic and geometry is untouched.
             if first_segment && !self.take_pre_roll_taken {
                 self.pre_roll_frames = self.pre_roll_frames.saturating_add(self.take_pre_roll);
             }
-            // 无论这次取到多少，第一段一旦建立，前导静音的消费就结束了：
-            // 后续段绝不向前看（容量切段、循环回卷、seek 都不该把开头静音再补一遍）。
+            // Once the first segment exists, leading-silence consumption ends: later segments
+            // never look back (capacity split, loop rewind, seek).
             self.take_pre_roll = 0;
             self.take_pre_roll_taken = true;
             spare.origin = start;
@@ -3204,13 +2908,13 @@ impl Capture {
         }
 
         let Some(active) = self.active.as_mut() else {
-            // 上面刚建过；走到这里说明 `capacity == 0`（未正确 start）。
+            // Just created above; reaching here means `capacity == 0` (not started properly).
             self.stop(ClosedReason::NoSpare);
             return CaptureOutcome::OutOfSpares;
         };
 
-        // 【为什么超大块只截断并计数】容量是 8 秒而宿主单块通常 ≤ 6 秒；超过说明宿主
-        // 行为异常。截断只损失超出部分，而"整块丢弃"会留下一个洞。
+        // An oversized block is only truncated and counted (capacity is 8 s, host blocks are
+        // usually <= 6 s); truncating loses only the excess while dropping would leave a hole.
         let writable = frames.min(self.capacity.saturating_sub(active.filled));
         if writable < frames {
             self.oversized_blocks = self.oversized_blocks.saturating_add(1);
@@ -3223,13 +2927,11 @@ impl Capture {
             self.silent_blocks = self.silent_blocks.saturating_add(1);
         }
         let written_offset = active.filled;
-        // 【T1：只有真正从宿主样本里拷过来的帧才算"录到了"】
-        //
-        // 判据是**平面可用且真的拷了样本**，而不是"帧数为正"：
-        //   * 宿主标记静音、或平面比声名的帧数短 —— 连样本都没有，更不能算录到；
-        //   * 起播窗口里宿主送来的是**真实音频但那段时间属于窗口**—— 那种由上面的
-        //     `advance_without_samples` 处理，它不登记 coverage。
-        // 只有"有声明的平面且拷到了样本"才把这段并进 coverage；其余回退宿主原声。
+        // T1: only frames really copied from host samples count as recorded. The criterion is
+        // "plane available and samples copied", not "frame count positive": a host-flagged
+        // silent or too-short plane has no samples, and start-window audio is handled by
+        // `advance_without_samples`, which registers no coverage. Everything else falls back to
+        // host audio.
         let transcribed = block
             .planes
             .iter()
@@ -3240,9 +2942,8 @@ impl Capture {
                 Some(source) if source.len() >= skip + writable => {
                     target.copy_from_slice(&source[skip..skip + writable]);
                 }
-                // 声道缺失 / 宿主标记静音 / 平面比声明的帧数短：写零。
-                // 【为什么不能跳过不写】跳过会把**上一次使用的残留**留在缓冲里 ——
-                // 那听起来是随机的爆音，且完全不可归因。
+                // Channel missing / host-flagged silent / plane shorter than declared: write
+                // zeros (skipping would leave stale buffer content, heard as random pops).
                 _ => target.fill(0.0),
             }
             let peak = target.iter().fold(0.0_f32, |acc, value| {
@@ -3260,8 +2961,7 @@ impl Capture {
             self.counted_frames = self.counted_frames.saturating_add(writable as u64);
         }
         if transcribed {
-            // 【先转写哨兵，再并入本块】见 `claim_whole_before`：不做这一步，首块
-            // （lookbehind 提交的那一块）会变成一个 25 ms 的洞。
+            // Convert the sentinel first, then merge this block (see `claim_whole_before`).
             claim_whole_before(
                 &mut active.coverage,
                 &mut active.coverage_len,
@@ -3272,7 +2972,8 @@ impl Capture {
                 &mut active.coverage_len,
                 written_offset..written_offset + writable,
             ) {
-                // 槽位用尽：退化为"整段都算录到"（旧语义）。不分配 —— 这是音频线程。
+                // Slots exhausted: degrade to "whole segment captured". No allocation (audio
+                // thread).
                 active.coverage_overrun = true;
             }
         }
@@ -3283,10 +2984,9 @@ impl Capture {
         self.peak[0] = self.peak[0].max(active.peak[0]);
         self.peak[1] = self.peak[1].max(active.peak[1]);
         if resync_continued {
-            // 桥接/裁剪后的第一块开头做淡入；与桥接前的淡出配对，接缝不再有阶跃。
-            //
-            // 【为什么平移之后不做】平移保留的是**连续音频**：上一帧与这一帧本来就
-            // 接着，再淡入一次就是一次凭空的凹陷。
+            // Fade in the head of the first block after bridging/trimming, paired with the
+            // fade-out before bridging. Not after a rebase: a rebase keeps continuous audio and a
+            // second fade-in would be a gratuitous dip.
             let fade = DECLICK_FRAMES.min(writable);
             if fade > 0 {
                 for plane in active.planes.iter_mut() {
@@ -3300,14 +3000,15 @@ impl Capture {
             }
         }
 
-        // 恰好写满 ⇒ 立刻封口，让非音频线程尽早拿到完整段。
+        // Exactly full: seal at once so the non-audio thread gets the complete segment early.
         if active.filled >= self.capacity {
             if let Some(active) = self.active.take() {
                 self.sealed.push(seal(active, ClosedReason::Full));
             }
         }
-        // 【为什么上限在音频线程判】只有这里知道"已经捕获了多少帧"，而判据只是一次
-        // 整数比较。放到非音频线程会有一个块的滞后 —— 而上限的全部意义就是**不要超**。
+        // The limit is tested on the audio thread: only here is the captured frame count known,
+        // and the test is one integer comparison; a non-audio check would lag a block, and the
+        // whole point is **not to exceed** it.
         if self.max_frames > 0 && self.captured_frames >= self.max_frames {
             self.stop(ClosedReason::LimitReached);
             return CaptureOutcome::LimitReached;
@@ -3319,7 +3020,8 @@ impl Capture {
         }
     }
 
-    /// 宿主停止处理：冻结位置、保留 active 段与 take，等待下一次起播。
+    /// Host stopped processing: freezes position, keeps the active segment and take, waits for
+    /// the next start.
     pub fn pause(&mut self) {
         if self.started {
             self.phase = CapturePhase::Paused;
@@ -3331,7 +3033,7 @@ impl Capture {
         self.window_rolled = false;
     }
 
-    /// 停止捕获（幂等）。
+    /// Stops capture (idempotent).
     fn stop(&mut self, reason: ClosedReason) {
         if let Some(active) = self.active.take() {
             self.sealed.push(seal(active, reason));
@@ -3344,67 +3046,52 @@ impl Capture {
     }
 }
 
-/// 记录器写入判定需要的**本块几何**。
-///
-/// 【为什么不是复用 `render::extension::BlockEvidence`】同一个理由：那个结构体服务
-/// 输出仲裁，字段远多于此。这四个量（起点 / 帧数 / 跳过 / 采样率）在记录器里永远
-/// 一起出现 —— 它们共同描述"本块写哪一段"，拆成四个位置参数只会让调用点反复核对
-/// 顺序（`start, frames, skip, rate` 的顺序错了不会报错，只会录出错位的内容）。
+/// **Block geometry** the recorder's write decision needs. These four values (start / frames /
+/// skip / rate) always travel together; four positional parameters would invite wrong-order
+/// calls that compile and record misaligned content.
 #[derive(Debug, Clone, Copy)]
 pub struct BlockGeometry {
-    /// 本块在工程域的有效起点（已夹掉负位置）。
+    /// Effective start of this block in the project domain (negative position clamped).
     pub start: i64,
-    /// 有效帧数（已扣掉 `skip`）。
+    /// Effective frame count (`skip` already subtracted).
     pub frames: usize,
-    /// 本块开头被夹掉的帧数（宿主 pre-roll）。
+    /// Frames clamped from the block head (host pre-roll).
     pub skip: usize,
-    /// 本块的工程采样率。
     pub rate: u32,
 }
 
-/// 记录器写入判定需要的**块级证据**子集。
-///
-/// 【为什么不是复用 `render::extension::BlockEvidence`】那个结构体服务的是输出仲裁，
-/// 带着位置、切分、门控结论等十几个字段；记录器只用到其中 8 个。把整个结构体传进来，
-/// 每次"给记录器加一条证据"都要先给输出仲裁加一条 —— 两个关注点被迫同步演进。
-///
-/// 因此这里是它的一个**显式子集**：由调用方从 `BlockContext` / `BlockEvidence`
-/// 里挑出来（见 `on_block_with_context` 的两个构造点），字段一一对应。
+/// The subset of **block-level evidence** the recorder's write decision needs. An explicit subset
+/// (not `render::extension::BlockEvidence`, which serves output arbitration with a dozen more
+/// fields) so the two concerns need not evolve in lockstep; picked from `BlockContext` /
+/// `BlockEvidence` at the two construction points in `on_block_with_context`.
 #[derive(Debug, Clone, Copy)]
 pub struct BlockEvidence {
-    /// 位置流在推进的弱证据（宿主没报 `kPlaying` 时唯一的起播依据）。
+    /// Weak evidence that the position stream advances (the only start basis when the host does
+    /// not report `kPlaying`).
     pub flow: bool,
-    /// `kPlaying` / `kRecording` 的上升沿。
+    /// Rising edge of `kPlaying` / `kRecording`.
     pub rising: bool,
-    /// 本块属于第几段切分（0 = 没有切分）。
+    /// Index of the split piece this block belongs to (0 = no split).
     pub part: u8,
-    /// 本块是否让记账位置前进。
     pub advancing: bool,
-    /// 位置被重新对齐过（回退 seek）。
+    /// The position was realigned (backward seek).
     pub resync: bool,
-    /// 本次 resync 允许的最大帧数。
     pub resync_limit_frames: u64,
-    /// 本块之前连续静音的帧数（前导静音计入）。
+    /// Frames of continuous silence before this block (leading silence included).
     pub preceding_silent_frames: u64,
-    /// 本块的位置是按插件记账域推进出来的。
     pub counted: bool,
-    /// 本块是否有权推进位置/写捕获。
     pub transport_active: bool,
-    /// 有界起点窗口仍开着。
     pub start_window: bool,
-    /// 本块所属传输 epoch。
     pub epoch: u64,
-    /// 本块是否开启新 epoch。
     pub new_epoch: bool,
-    /// 域切换时整条 take 需要平移的帧数。
     pub rebase_frames: i64,
-    /// 域切换后需要丢弃的、位于该本地位置之前的不连续前缀（0 = 不裁剪）。
+    /// Discontinuous prefix before this local position to discard after a domain switch (0 =
+    /// no trimming).
     pub prune_before: i64,
 }
-/// 封口：把平面截到实际写入长度，让"平面长度 == 段长度"成为交付不变式。
-///
-/// 【为什么 `truncate` 可以在音频线程做】对 `f32` 它只改长度字段，不释放、不分配、
-/// 不移动数据。
+/// Seals: truncates the planes to the written length so "plane length == segment length" holds
+/// on delivery. `truncate` is safe on the audio thread: for `f32` it only changes the length
+/// field (no free, no allocation, no data move).
 fn seal(mut segment: Segment, reason: ClosedReason) -> Segment {
     let filled = segment.filled;
     for plane in &mut segment.planes {
@@ -3414,12 +3101,11 @@ fn seal(mut segment: Segment, reason: ClosedReason) -> Segment {
     segment
 }
 
-/// 采样率必须是有限的正常值，否则本块没有可用的时间基。
-/// 本块是否有任何非零样本（选举的辅助证据）。
-///
-/// 【为什么可以扫全块】它只在音频线程上做一次顺序读，和随后的拷贝同一量级；
-/// 而“哪条流有真正的输入”是判断 ASIO Guard 静音流不能覆盖 prefetch 内容的关键。
-/// 任意声道有非零即算有信号；NaN/Inf 也按“有内容”处理（它们会走后续的丢弃规则）。
+/// The sample rate must be a finite, normal value, otherwise this block has no usable time base.
+/// Whether this block has any non-zero sample (supporting election evidence). One sequential
+/// scan of the whole block on the audio thread, the same order as the following copy, and it is
+/// what keeps a silent ASIO Guard stream from overriding prefetch content. Any non-zero channel
+/// counts; NaN/Inf count as content (later discard rules handle them).
 fn block_has_signal(block: &InputBlock<'_>, skip: usize, frames: usize) -> bool {
     block.planes.iter().flatten().any(|plane| {
         let end = skip.saturating_add(frames).min(plane.len());
@@ -3440,7 +3126,7 @@ fn normalize_rate(rate: f64) -> Option<u32> {
     Some(rounded as u32)
 }
 
-/// 本块实际有几个声道（只取前两个）。
+/// Number of channels this block really has (only the first two are used).
 fn channels_of(block: &InputBlock<'_>) -> u8 {
     let count = block.planes.iter().filter(|plane| plane.is_some()).count();
     count.clamp(1, 2) as u8

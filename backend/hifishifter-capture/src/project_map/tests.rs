@@ -15,10 +15,11 @@ fn segment(tape_start: i64, tape_end: i64, project_start: i64, take: u64) -> Pro
     }
 }
 
-/// **不变量：宿主读数落在片段之外时，工程位置跟着片段走。**
+/// Invariant: when the host reading falls outside the clip, the project position follows
+/// the clip.
 ///
-/// 【现场原形】片段起点 28.000 s（= 1 344 000 帧），宿主 `projectTimeSamples` 被
-/// VEGAS 留在 893 720（18.62 s）。锚点必须答 1 344 000，而不是 893 720，也不是 0。
+/// Field case: clip start 28.000 s (1 344 000 frames), host `projectTimeSamples` left at
+/// 893 720 by VEGAS. The anchor must be 1 344 000, not 893 720 and not 0.
 #[test]
 fn project_position_follows_the_clip_when_the_playhead_is_outside_it() {
     const RATE: i64 = 48_000;
@@ -29,19 +30,19 @@ fn project_position_follows_the_clip_when_the_playhead_is_outside_it() {
     assert_eq!(anchor.source, AnchorSource::Clip);
     assert_eq!(anchor.project(0), Some(28 * RATE));
     assert_eq!(anchor.project(RATE), Some(29 * RATE));
-    // 宿主读数在窗口之外时只是一个无用的数：不参与换算。
+    // A host reading outside the window is a useless number: it takes no part.
     assert_eq!(
         cell.anchor(0, AnchorPolicy::Auto).map(|a| a.project(0)),
         Some(Some(28 * RATE))
     );
 }
 
-/// **不变量：宿主读数是片段内的播放头时，锚点跟着播放头。**
+/// Invariant: when the host reading is a playhead inside the clip, the anchor follows it.
 ///
-/// 【现场原形】VEGAS 预览：片段在 15.000 s，播放头在 33.625 s（1 614 000），预卷
-/// 从播放头开始喂 9 040 帧。第五轮把喂入域 0 锚在片段起点 ⇒ 整段预卷读的是
-/// `[15.000 s, 15.188 s]`，而宿主正在播 `[33.625 s, 33.813 s]` —— 用户听到的
-/// 就是"片段起点的处理结果"，直到 kPlaying 升起、喂入流切回传输域才恢复。
+/// Field case, VEGAS preview: clip at 15.000 s, playhead at 33.625 s (1 614 000), pre-roll
+/// feeds 9 040 frames from the playhead. Anchoring feed 0 at the clip start (round 5) made
+/// the pre-roll read `[15.000, 15.188]` while the host played `[33.625, 33.813]`, so the user
+/// heard the clip start's processing until kPlaying rose.
 #[test]
 fn a_preview_that_starts_mid_item_anchors_on_the_playhead() {
     const RATE: i64 = 48_000;
@@ -61,11 +62,8 @@ fn a_preview_that_starts_mid_item_anchors_on_the_playhead() {
     );
 }
 
-/// **不变量：从片段起点起播时，两条判据给出同一个数。**
-///
-/// 【为什么这条要留】它是"新规则不改变旧行为"的那一半：片段起点 = 播放头时，
-/// 播放头锚点与片段锚点逐帧相同。第五轮的全部现场都是这个形状，所以那批用例
-/// **不可能**发现缺陷 —— 这条把"为什么"钉在测试里。
+/// Invariant: when playback starts at the clip start, both criteria give the same number.
+/// All round-5 field cases had this shape, so they could not reveal the defect; this pins why.
 #[test]
 fn a_preview_at_the_item_start_is_unchanged() {
     const RATE: i64 = 48_000;
@@ -84,7 +82,7 @@ fn a_preview_at_the_item_start_is_unchanged() {
     }
 }
 
-/// 没有映射时回答 `None` —— 调用方据此退回直通。
+/// No mapping answers `None` (the caller falls back to pass-through).
 #[test]
 fn an_empty_table_answers_none() {
     let cell = ProjectMapCell::default();
@@ -92,7 +90,7 @@ fn an_empty_table_answers_none() {
     assert!(cell.is_empty());
 }
 
-/// 落在所有片段之外时回答 `None`。
+/// Outside every segment answers `None`.
 #[test]
 fn a_tape_frame_outside_every_segment_answers_none() {
     let cell = cell(&[segment(0, 960, 5_000, 1)]);
@@ -104,10 +102,11 @@ fn a_tape_frame_outside_every_segment_answers_none() {
     assert!(before.project(-1).is_none());
 }
 
-/// 多 take：宿主读数落在哪一片，就选哪一片；落在两片之外时退回工程上最早的一片。
+/// Multiple takes: the segment containing the host reading wins; outside all of them, the
+/// earliest segment in the project is used.
 #[test]
 fn the_hint_disambiguates_two_takes() {
-    // 两个 take 的磁带帧号都从 0 起（各自一份源），工程位置不同。
+    // Both takes' tape frames start at 0 (one source each); project positions differ.
     let cell = cell(&[segment(0, 1_000, 10_000, 1), segment(0, 1_000, 40_000, 2)]);
     let second = cell.anchor(40_500, AnchorPolicy::Auto).unwrap();
     assert_eq!(second.take, 2, "读数在第二片里，必须选第二片");
@@ -124,7 +123,7 @@ fn the_hint_disambiguates_two_takes() {
     assert_eq!(fallback.project(0), Some(10_000));
 }
 
-/// 重新发布之后旧读数立刻失效（代次与内容一起换）。
+/// After republishing, old readings are invalid at once (revision and content change together).
 #[test]
 fn republishing_replaces_the_table() {
     let cell = cell(&[segment(0, 1_000, 10_000, 1)]);
@@ -136,8 +135,8 @@ fn republishing_replaces_the_table() {
             .map(|a| a.project(1_500)),
         Some(Some(21_500))
     );
-    // 旧表覆盖磁带 [0, 1000)；新表覆盖 [0, 2000)。2 500 帧只在新表之外 ——
-    // 它必须解析不到任何东西，而不是退回旧片段的起点。
+    // The old table covered tape [0, 1000), the new one [0, 2000). Frame 2 500 is outside the
+    // new table: it must resolve to nothing, not fall back to the old clip start.
     assert!(
         cell.anchor(10_000, AnchorPolicy::Auto)
             .and_then(|a| a.project(2_500))
@@ -146,7 +145,7 @@ fn republishing_replaces_the_table() {
     );
 }
 
-/// 表超过容量时截断，而不是越界。
+/// A table over capacity is truncated, not overrun.
 #[test]
 fn a_table_bigger_than_the_capacity_is_truncated() {
     let segments = (0..PROJECT_MAP_SLOTS as i64 + 4)
@@ -160,7 +159,8 @@ fn a_table_bigger_than_the_capacity_is_truncated() {
         .is_none());
 }
 
-/// **开关的三种取值各自能被观测。** 现场要靠它一键对照"渲染是不是也跟着播放头跑"。
+/// Each policy value is observable; the field uses it to check whether a render also follows
+/// the playhead.
 #[test]
 fn the_policy_switches_the_anchor_source() {
     const RATE: i64 = 48_000;
@@ -181,7 +181,7 @@ fn the_policy_switches_the_anchor_source() {
             .project(0),
         Some(START)
     );
-    // 宿主读数在片段之外时，强制播放头仍然按播放头建锚（那是这条开关的用途）。
+    // Host reading outside the clip: a forced playhead still anchors on the playhead.
     let outside = START - 100_000;
     let forced = cell.anchor(outside, AnchorPolicy::Playhead).unwrap();
     assert_eq!(forced.source, AnchorSource::Playhead);

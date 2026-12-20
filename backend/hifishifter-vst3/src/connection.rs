@@ -1,4 +1,6 @@
-//! 锁定SDK的IConnectionPoint/IHostApplication/IMessage ABI；消息允许宿主放置代理。
+//! Locks the SDK IConnectionPoint/IHostApplication/IMessage ABI; the host may proxy messages.
+//!
+//! Design notes: docs/backend/hifishifter-vst3/connection.md
 use hifishifter_plugin::vst3_abi::{
     iid_matches, TResult, UnknownVtbl, K_INVALID_ARGUMENT, K_NOT_IMPLEMENTED, K_NO_INTERFACE,
     K_RESULT_FALSE, K_RESULT_OK,
@@ -21,12 +23,7 @@ pub(crate) struct ConnectionVtbl {
 struct HostVtbl {
     base: UnknownVtbl,
     name: unsafe extern "system" fn(*mut c_void, *mut u16) -> TResult,
-    /// `IHostApplication::createInstance`。
-    ///
-    /// 【为什么保留但不再调用】本仓改为自带 `IMessage`（见 `ConnectionState::send`）：
-    /// 这条工厂是**可选**的，宿主回 `kNotImplemented` 时整条编辑器路由会静默失败。
-    /// 槽位留着，这张表才是 `IHostApplication` 的完整 ABI 镜像 —— 没有它，
-    /// 下一次有人往表里补字段时就得重新数一遍偏移。
+    /// `IHostApplication::createInstance`; kept as an ABI slot but no longer called.
     #[allow(dead_code)]
     create:
         unsafe extern "system" fn(*mut c_void, *const u8, *const u8, *mut *mut c_void) -> TResult,
@@ -81,25 +78,23 @@ impl Drop for Owned {
     }
 }
 
-/// 读回宿主应用名（未识别为 `None`）。
-///
-/// 【为什么是共享层的转发】`IHostApplication::getName` 的读数是进程级事实：ARA 绑定
-/// 路径（共享层 `render/extension/binding.rs`）也读它。存储与证据链都在
-/// `hifishifter_plugin::host_identity`；本外壳只负责在握手成功时**写入**。
+/// Reads back the host application name (`None` when not recognized); forwards to
+/// `hifishifter_plugin::host_identity`, this shell only writes it on a successful handshake.
 pub(crate) fn host_application_name() -> Option<String> {
     hifishifter_plugin::host_identity::host_application_name()
 }
 
-/// 调用 `IHostApplication::getName` 并记录；失败/空名一律静默（诊断信息不是硬依赖）。
+/// Calls `IHostApplication::getName` and records it; failure or an empty name is silent
+/// (diagnostics are not a hard dependency).
 ///
 /// # Safety
-/// `host` 必须是 `IHostApplication`（`initialize` 的实参）且持有一份 owning 引用。
+/// `host` must be an `IHostApplication` (the `initialize` argument) with an owning reference held.
 unsafe fn record_host_name(host: *mut c_void) {
     if host.is_null() {
         return;
     }
-    // SAFETY: host 指向 IHostApplication vtable；name 的签名为 `TResult(String128)`，
-    // 即写入一个 128 个 UTF-16 单元的调用方缓冲（VST3 SDK 的 String128）。
+    // SAFETY: host points at an IHostApplication vtable; `name` has the signature
+    // `TResult(String128)`, i.e. it writes a caller buffer of 128 UTF-16 units (SDK String128).
     let table = unsafe { &**host.cast::<*const HostVtbl>() };
     let mut buffer = empty_host_name_buffer();
     if unsafe { (table.name)(host, buffer.as_mut_ptr().cast()) } != K_RESULT_OK {
@@ -110,21 +105,16 @@ unsafe fn record_host_name(host: *mut c_void) {
     };
     hifishifter_plugin::host_identity::note_host_application_name(&name);
     hifishifter_plugin::log_line(&format!("host application (vst3 name): {name}"));
-    // 宿主名不是「问一次」就能得到的：包装器进程（sfvstwrap / fruity-wrapper）会冒充
-    // 宿主，Cubase 加载期只给 unknown。真正的判定在 `host_identity` 里，靠证据链
-    // （环境变量 / ARA 名 / 进程映像 / 祖先链 / VST3 名）取第一个能认出的。
+    // The host name cannot be had by asking once; the real decision is an evidence chain in
+    // `host_identity` (see the design notes).
     resolve_and_record_host_identity();
 }
 
-/// VST3 侧的宿主身份解析入口：在进程证据之上追加 `IHostApplication::getName` 读数。
-///
-/// 编排（收集 → 解析 → 登记 → 切日志）只有 `host_identity::resolve_and_record` 一份；
-/// 重复调用的幂等语义（Cubase 迟到的名字）也钉在那里。
+/// VST3 host identity resolution: appends the `IHostApplication::getName` reading to the process
+/// evidence. The orchestration and its idempotence live in `host_identity::resolve_and_record`.
 pub(crate) fn resolve_and_record_host_identity() -> hifishifter_plugin::host_identity::HostIdentity
 {
-    // 收集 → 解析 → 登记 → 切日志的编排只有共享层那一份（`host_identity::
-    // resolve_and_record`）；这里只负责把 VST3 专属的证据（`IHostApplication::getName`
-    // 的读数）追加到进程证据上。CLAP 没有对应接口，走的是不带追加的便捷入口。
+    // Only the VST3-specific evidence is appended here; CLAP uses the entry without it.
     let mut evidence = hifishifter_plugin::host_identity::process_evidence();
     if let Some(name) = host_application_name() {
         evidence.push(hifishifter_plugin::host_identity::Evidence {
@@ -135,36 +125,15 @@ pub(crate) fn resolve_and_record_host_identity() -> hifishifter_plugin::host_ide
     hifishifter_plugin::host_identity::resolve_and_record(&evidence)
 }
 
-/// 装 `IHostApplication::getName` 结果的缓冲。
-///
-/// 【为什么类型随平台变】VST3 的 `String128` **不是一种编码**：
-///
-/// `cpp
-/// #if SMTG_OS_WINDOWS
-/// typedef char16 String128[128];   // UTF-16
-/// #else
-/// typedef char   String128[128];   // UTF-8
-/// #endif
-/// `
-///
-/// 按 UTF-16 解 Linux 的缓冲会得到一串乱码 ⇒ `from_utf16` 失败 ⇒ 宿主名永远是
-/// `unknown` ⇒ 日志文件名永远停在 `plugin-<format>-unknown.log`。用户报的"日志没有按宿主名分类"
-/// 就是这一条：这段代码只在 Windows 上被跑过。
+/// Buffer for the `IHostApplication::getName` result. The type follows the platform because the
+/// VST3 `String128` is UTF-16 on Windows and UTF-8 elsewhere.
 #[cfg(windows)]
 type HostNameBuffer = [u16; 128];
-// 【为什么留 256 字节】宿主写多少字节由**它**的 `String128` 定义决定，而不是由我们的
-// 解码方式决定：Windows 是 128 个 UTF-16 单元（256 字节），Unix 是 128 字节。缓冲比
-// 两者都大，才不会被"对方用的是另一种编码"写穿 —— 那会是一次栈溢出，在 ARA 宿主里
-// 表现为一个语焉不详的 `ARA Error`。之前这里只有 128 字节，正好踩中。
+// 256 bytes: larger than both host layouts, so a host using the other encoding cannot overrun it.
 #[cfg(not(windows))]
 type HostNameBuffer = [u8; 256];
 
-/// 一份清零的 `String128` 缓冲。
-///
-/// 【为什么要一个函数】缓冲长度是类型的一部分（Windows 是 128 个 UTF-16 单元、Unix 是
-/// 256 字节），而 `[0; N]` 里的 N 必须跟着平台走。写在一处，另一边改长度时编译器会
-/// 直接指着这里报错 —— 而不是让某个平台的构建悄悄坏掉（此前正是这样：Windows 侧写着
-/// `[0; 256]`，在 `[u16; 128]` 上根本编译不过）。
+/// A zeroed `String128` buffer (one place, so a length change breaks the build visibly).
 fn empty_host_name_buffer() -> HostNameBuffer {
     #[cfg(windows)]
     {
@@ -176,10 +145,8 @@ fn empty_host_name_buffer() -> HostNameBuffer {
     }
 }
 
-/// `String128` → `String`；空串/非法编码返回 `None`。
-///
-/// 【为什么单独抽出来】宿主名是纯诊断信息，绝不能因为一次读名失败影响加载；把"怎么
-/// 解释这段缓冲"独立出来，边界就能单测，不必造一个真实宿主接口。
+/// `String128` to `String`; an empty string or invalid encoding returns `None`. Separate so the
+/// boundary can be unit tested without a real host interface.
 #[cfg(windows)]
 fn decode_string128(buffer: &HostNameBuffer) -> Option<String> {
     let end = buffer
@@ -192,11 +159,8 @@ fn decode_string128(buffer: &HostNameBuffer) -> Option<String> {
 
 #[cfg(not(windows))]
 fn decode_string128(buffer: &HostNameBuffer) -> Option<String> {
-    // 【为什么这里有两种编码】VST3 的 `String128` 在 Unix 上是 `char[128]`（UTF-8），
-    // 但宿主不一定照办：实测 REAPER/Linux 按 **UTF-16LE** 写（"REAPER" 写成
-    // `R\0E\0A\0P\0E\0R\0`）。只按 UTF-8 解会停在第一个 NUL 上得到 "R"，
-    // 于是宿主名永远是 `unknown`、日志文件名永远停在 `plugin-<format>-unknown.log` ——
-    // 症状与"根本没拿到宿主名"完全同形，这正是它藏了这么久的原因。
+    // Two encodings on Unix: REAPER/Linux was measured writing UTF-16LE, which a UTF-8 decode
+    // would cut at the first NUL.
     if looks_like_utf16le(buffer) {
         if let Some(name) = decode_utf16le(buffer) {
             return Some(name);
@@ -210,17 +174,14 @@ fn decode_string128(buffer: &HostNameBuffer) -> Option<String> {
     (!name.is_empty()).then_some(name)
 }
 
-/// 这段缓冲是不是 UTF-16LE 写出来的？
-///
-/// 判据只有一条：**第二个字节是 0**。ASCII 名字的 UTF-16LE 一定长成 `R\0E\0…`；
-/// 而 UTF-8 名字的第二个字节不可能是 0（空名除外，空名两种解都得到空串）。
-/// 单字符 UTF-8 名（"X"）也会命中，但两种解都得到 "X"，没有区别。
+/// Whether the buffer was written as UTF-16LE: the second byte is 0 (see the design notes).
 #[cfg(not(windows))]
 fn looks_like_utf16le(buffer: &HostNameBuffer) -> bool {
     buffer.first().is_some_and(|byte| *byte != 0) && buffer.get(1) == Some(&0)
 }
 
-/// 按 UTF-16LE 解到第一个 0 单元；空串/非法代理对返回 `None`。
+/// Decodes UTF-16LE up to the first 0 unit; an empty string or an invalid surrogate pair gives
+/// `None`.
 #[cfg(not(windows))]
 fn decode_utf16le(buffer: &HostNameBuffer) -> Option<String> {
     let mut units = Vec::new();
@@ -245,18 +206,16 @@ fn decode_utf16le(buffer: &HostNameBuffer) -> Option<String> {
 mod host_name_tests {
     use super::*;
 
-    /// 未连接宿主时读不到名字 —— 诊断包据此报 `null`，而不是一个编出来的占位名。
+    /// With no host connected there is no name; diagnostics report `null`, not an invented name.
     #[test]
     fn the_host_name_is_absent_before_any_host_is_recorded() {
-        // 注意：本用例不写 `HOST_NAME`（进程级静态），只读。
+        // Note: this case only reads `HOST_NAME` (process-level static), never writes it.
         let name = host_application_name();
         assert!(name.is_none() || !name.unwrap().is_empty());
     }
 
-    /// **不变量：`String128` 按平台的真实编码解码。**
-    ///
-    /// 【为什么钉死】Linux 上按 UTF-16 解会得到乱码，宿主名永远是 `unknown`，日志文件
-    /// 永远叫 `plugin-unknown.log` —— 一个"什么都没坏、但诊断全废"的静默缺陷。
+    /// Invariant: `String128` decodes per the real platform encoding (a wrong decode silently
+    /// ruins diagnostics).
     #[cfg(windows)]
     #[test]
     fn string128_decoding_stops_at_the_terminator() {
@@ -265,24 +224,21 @@ mod host_name_tests {
             buffer[slot] = unit;
         }
         assert_eq!(decode_string128(&buffer).as_deref(), Some("TestHost"));
-        // 全是 NUL ⇒ 空名 ⇒ None（不是 `Some("")`）。
+        // All NUL => empty name => None (not `Some("")`).
         assert_eq!(decode_string128(&[0u16; 128]), None);
-        // 没有终结符时取整段。
-        //
-        // 【为什么用 128 个 'A' 而不是两个字面量】`HostNameBuffer` 在 Windows 上是
-        // `[u16; 128]`，长度是类型的一部分；两元素字面量在这里**编译不过**（与 Unix
-        // 那条用例同一个坑的镜像）。
+        // Without a terminator the whole buffer is taken. 128 'A' instead of a short literal:
+        // the buffer length is part of the type (`[u16; 128]` on Windows).
         assert_eq!(
             decode_string128(&[b'A' as u16; 128]).map(|name| name.len()),
             Some(128)
         );
-        // 非法 UTF-16（孤立高位代理）⇒ None，不 panic。
+        // Invalid UTF-16 (lone high surrogate) => None, no panic.
         let mut lone_surrogate = [0u16; 128];
         lone_surrogate[0] = 0xD800;
         assert_eq!(decode_string128(&lone_surrogate), None);
     }
 
-    /// Unix：`String128` 是 `char[128]`（UTF-8），不是 UTF-16。
+    /// Unix: `String128` is `char[128]` (UTF-8), not UTF-16.
     #[cfg(not(windows))]
     #[test]
     fn string128_decoding_stops_at_the_terminator() {
@@ -293,8 +249,7 @@ mod host_name_tests {
         assert_eq!(decode_string128(&buffer).as_deref(), Some("Reaper"));
         assert_eq!(decode_string128(&[0u8; 256]), None);
 
-        // 宿主按 **UTF-16LE** 写（实测 REAPER/Linux）：必须整名读回，而不是只读到 "R"。
-        // 这一条与上面那条一起，钉住"同一个缓冲的两种合法写法"。
+        // The host writes UTF-16LE (REAPER/Linux): the whole name must be read back, not just "R".
         let mut utf16 = [0u8; 256];
         for (slot, unit) in "REAPER".encode_utf16().enumerate() {
             utf16[slot * 2] = unit as u8;
@@ -302,18 +257,14 @@ mod host_name_tests {
         }
         assert_eq!(decode_string128(&utf16).as_deref(), Some("REAPER"));
 
-        // 非 ASCII 的宿主名（中文/日文宿主名并不罕见）必须原样解出来。
+        // Non-ASCII host names (Chinese/Japanese names are not rare) must decode unchanged.
         let mut wide = [0u8; 256];
         for (slot, byte) in "宿主".as_bytes().iter().enumerate() {
             wide[slot] = *byte;
         }
         assert_eq!(decode_string128(&wide).as_deref(), Some("宿主"));
 
-        // 非法 UTF-8 ⇒ None，不 panic。
-        //
-        // 【为什么不用 `&[0xFF, 0xFE, 0]` 字面量】`HostNameBuffer` 在 Unix 上是
-        // `[u8; 256]`，长度是类型的一部分；三元素字面量在 Linux 上**编译不过**
-        // （这条用例此前只在 Windows 上跑过）。
+        // Invalid UTF-8 => None, no panic. Not a short literal: the length is part of the type.
         let mut invalid = [0u8; 256];
         invalid[0] = 0xFF;
         invalid[1] = 0xFE;
@@ -326,41 +277,31 @@ pub(crate) struct ConnectionState {
     peer: Mutex<usize>,
 }
 impl ConnectionState {
-    /// 宿主提供message对象，不能把Rust Arc裸指针当跨代理协议。
-    ///
-    /// 【为什么不再 queryInterface】VST3 的 `initialize (IHostApplication*)` 契约里，
-    /// 实参**就是**宿主应用接口。此前为了拿一份 owning 引用去 QI，等于把"编辑器能不能
-    /// 连上处理器"绑死在 IID 的字节布局上 —— 布局一错，宿主名与整条消息通道一起死，
-    /// 而用户看到的只是每个命令都回一句 "FX editor not connected to its processor yet"。
-    /// 直接 addRef 就够了：它只碰 FUnknown 的前三个槽，与任何 IID 无关。
+    /// The host provides the message object; a Rust `Arc` raw pointer is not a cross-proxy
+    /// protocol. The argument is the host application interface itself, so a plain `addRef`
+    /// is used instead of a QI (see the design notes).
     pub unsafe fn initialize(&self, context: *mut c_void) {
         if context.is_null() {
             return;
         }
-        // SAFETY: initialize 的实参按 VST3 契约是 IHostApplication*；addRef 只读 vtable
-        // 第 1 槽，不依赖任何 IID。
+        // SAFETY: per the VST3 contract the `initialize` argument is an IHostApplication*;
+        // addRef reads only vtable slot 1 and depends on no IID.
         let owned = unsafe { Owned::retain(context) };
         let old = std::mem::replace(&mut *self.host.lock_or_recover(), owned.0);
         std::mem::forget(owned);
         drop(Owned(old));
     }
-    /// 读一次宿主应用名（`IHostApplication::getName`）。
-    ///
-    /// 【为什么由调用方在**健康路径**上触发】`initialize` 期间的宿主调用可能重入关闭
-    /// 组件（见 `component_initialize` 的重入测试）。读名是一次额外的宿主调用，不该
-    /// 发生在"已经被重入关闭"的那条路径上 —— 那时组件正在拒绝初始化，任何多余的宿主
-    /// 交互都没有意义。
+    /// Reads the host application name once (`IHostApplication::getName`). The caller triggers it
+    /// on the healthy path only, since host calls during `initialize` may re-enter and shut the
+    /// component down.
     pub fn record_host_name(&self) {
         let host = *self.host.lock_or_recover() as *mut c_void;
-        // SAFETY: host 是本状态持有的 IHostApplication 引用（initialize 里 addRef 登记）。
+        // SAFETY: host is the IHostApplication reference held by this state (addRef in
+        // `initialize`).
         unsafe { record_host_name(host) };
     }
-    /// 本组件持有的宿主应用接口（`IHostApplication*`）。
-    ///
-    /// 【为什么可以在 `setActive` 上重新绑定】`NativeHost::from_context` 只需要一个
-    /// `FUnknown*` 去 QI `IReaperHostApplication`。组件初始化时 QI 成功得到的
-    /// `IHostApplication` 引用在本组件生命周期内一直有效；宿主若在另一个线程上
-    /// 调用 `setActive`，用同一个引用重建适配器就能把线程亲和性纠正到实际模型线程。
+    /// The host application interface held by this component (`IHostApplication*`); valid for the
+    /// component lifetime, so `setActive` may rebind the adapter from it on another thread.
     pub(crate) fn host_raw(&self) -> *mut c_void {
         *self.host.lock_or_recover() as *mut c_void
     }
@@ -391,24 +332,16 @@ impl ConnectionState {
         drop(Owned(peer));
         drop(Owned(host));
     }
-    /// 在无内部锁时调用宿主，notify可同步重入另一个connection并请求回信。
-    ///
-    /// 【为什么消息对象由**我们**分配】`IMessage` 只是 6 个槽位（`FUnknown` 3 个 +
-    /// 自己的 3 个），规范**建议**插件经 `IHostApplication::createInstance` 申请，
-    /// 但这不是协议要求。实测宿主分两类：实现了消息工厂的（REAPER），与只回
-    /// `kNotImplemented` 的。后者让这条握手静默失败 —— 而握手是编辑器与处理器之间
-    /// **唯一**的身份来源，失败的表现是界面空着、每条命令都回
-    /// 「FX editor not connected to its processor yet」。自带一份消息对象，
-    /// 就把这个变量从「宿主是否实现某个可选工厂」变成「不需要」。
+    /// Calls the host with no internal lock held: `notify` can synchronously re-enter another
+    /// connection and request a reply. The message object is allocated by us, not by the host
+    /// factory (see the design notes).
     pub fn send(&self, token: Option<&str>) -> TResult {
         let peer = {
             let peer = self.peer.lock_or_recover();
             unsafe { Owned::retain(*peer as *mut c_void) }
         };
         if peer.0 == 0 {
-            // 【为什么是 Warn】这是「编辑器为什么没连上」的第一现场。此前的记录走
-            // 按语义分级：真正的故障写 Warn，常规生命周期写 Info（由用户档位控制）。
-            // 于是「宿主没 connect」与「宿主拒绝消息」在用户日志里完全同形。
+            // First scene of "why the editor did not connect": a real fault is logged as warn.
             log::warn!("[gui] editor route: no peer connection; the route message was not sent");
             return K_RESULT_FALSE;
         }
@@ -442,16 +375,9 @@ impl ConnectionState {
     }
 }
 
-/// 我们自己实现的 `Vst::IMessage`（`FUnknown` + `getMessageID` / `setMessageID` /
-/// `getAttributes`）。
-///
-/// 【为什么引用计数从 1 起】`send` 是唯一的初始持有者：把裸指针交给 `notify`，
-/// 返回后立刻 release 自己那一份。宿主若想长期保留，按 COM 规则必须先 `addRef` ——
-/// 这也是它必须是堆对象、而不是栈上临时量的原因。
-///
-/// 【为什么 id 是 `*const c_char` 而不是 `String`】两个消息 ID 都是编译期常量
-/// （`HiFiShifter.Editor.Route.v1` / `….RequestRoute.v1`），宿主只在 `notify`
-/// 期间读它；存静态指针既省一次分配，也让「谁拥有这块内存」没有歧义。
+/// Our own `Vst::IMessage` (`FUnknown` + `getMessageID` / `setMessageID` / `getAttributes`).
+/// The reference count starts at 1 (`send` is the only initial holder); the id is a static
+/// `*const c_char`.
 #[repr(C)]
 struct OwnedMessage {
     vtbl: *const MessageVtbl,
@@ -461,7 +387,7 @@ struct OwnedMessage {
 }
 
 impl OwnedMessage {
-    /// 分配一条消息（引用计数 1，属性表 1 份引用）。
+    /// Allocates a message (refcount 1, one reference to the attribute table).
     fn allocate(id: &'static CStr) -> *mut OwnedMessage {
         let attrs = Box::into_raw(Box::new(OwnedAttributes {
             vtbl: &OWNED_ATTRIBUTES_VTBL,
@@ -477,41 +403,37 @@ impl OwnedMessage {
         }))
     }
 
-    /// 写入路由令牌（UTF-16，无终结符 —— 终结由 `getString` 负责补）。
+    /// Writes the route token (UTF-16, no terminator; `getString` adds it).
     ///
     /// # Safety
-    /// `self` 必须是一条仍然存活的消息。
+    /// `self` must be a live message.
     unsafe fn set_route(&self, token: &str) -> bool {
         if self.attrs.is_null() {
             return false;
         }
-        // SAFETY: attrs 由 allocate 分配，与消息同寿。
+        // SAFETY: attrs is allocated by `allocate` and lives as long as the message.
         let attrs = unsafe { &mut *self.attrs };
         attrs.route = token.encode_utf16().collect();
         true
     }
 
     /// # Safety
-    /// 同上。
+    /// Same as above.
     unsafe fn set_process_id(&self, pid: i64) {
         if self.attrs.is_null() {
             return;
         }
-        // SAFETY: 同上。
+        // SAFETY: same as above.
         unsafe { (*self.attrs).pid = pid };
     }
 }
 
-/// 消息的属性表。
-///
-/// 【为什么与消息分开分配】`getAttributes` 交出去的是**另一个** COM 接口：宿主会对它
-/// 单独 `addRef` / `release`。让它们各自计数，是唯一不会在「宿主先放消息、后放属性」
-/// 这种顺序下把内存释放两次的形状。
+/// The attribute table of a message, allocated separately so each COM interface has its own count.
 #[repr(C)]
 struct OwnedAttributes {
     vtbl: *const AttributesVtbl,
     refs: std::sync::atomic::AtomicU32,
-    /// 路由令牌（UTF-16，无终结符）。
+    /// Route token (UTF-16, no terminator).
     route: Vec<u16>,
     pid: i64,
 }
@@ -519,7 +441,7 @@ struct OwnedAttributes {
 const ROUTE_ATTRIBUTE: &CStr = c"hfs_editor_route";
 const PID_ATTRIBUTE: &CStr = c"hfs_process_id";
 
-/// `FUnknown` 的 IID（与 `vst3.rs` 里那份同值；本模块不导出它，避免两处耦合）。
+/// IID of `FUnknown` (same value as in `vst3.rs`; not exported to avoid coupling the two).
 const IID_UNKNOWN: [u32; 4] = [0x0000_0000, 0x0000_0000, 0xC000_0000, 0x0000_0046];
 
 unsafe extern "system" fn message_query(
@@ -531,14 +453,14 @@ unsafe extern "system" fn message_query(
         if out.is_null() || iid.is_null() || this.is_null() {
             return K_INVALID_ARGUMENT;
         }
-        // SAFETY: out 是调用方提供的输出槽。
+        // SAFETY: out is a caller-provided output slot.
         unsafe { *out = std::ptr::null_mut() };
-        // SAFETY: iid 指向 16 字节 TUID；两个候选 IID 都是本模块的常量。
+        // SAFETY: iid points at a 16-byte TUID; both candidate IIDs are constants of this module.
         let hit = unsafe { iid_matches(iid, IID_MESSAGE) || iid_matches(iid, IID_UNKNOWN) };
         if !hit {
             return K_NO_INTERFACE;
         }
-        // SAFETY: this 是 OwnedMessage；交出自己那一份的副本引用。
+        // SAFETY: this is an OwnedMessage; hands out a copy of our own reference.
         unsafe {
             (*this.cast::<OwnedMessage>())
                 .refs
@@ -551,7 +473,7 @@ unsafe extern "system" fn message_query(
 
 unsafe extern "system" fn message_add_ref(this: *mut c_void) -> u32 {
     hifishifter_plugin_core::guard_ffi(0, || {
-        // SAFETY: this 是仍然存活的消息对象。
+        // SAFETY: this is a live message object.
         unsafe {
             (*this.cast::<OwnedMessage>())
                 .refs
@@ -565,15 +487,15 @@ unsafe extern "system" fn message_release(this: *mut c_void) -> u32 {
     hifishifter_plugin_core::guard_ffi(0, || unsafe { release_message(this) })
 }
 
-/// 递减消息的引用计数；归零时连同属性表一起释放。
+/// Decrements the message refcount; at zero it is freed together with the attribute table.
 ///
 /// # Safety
-/// `this` 必须来自 `OwnedMessage::allocate`（或它的某个已 addRef 的副本）。
+/// `this` must come from `OwnedMessage::allocate` (or an addRef'ed copy of it).
 unsafe fn release_message(this: *mut c_void) -> u32 {
     if this.is_null() {
         return 0;
     }
-    // SAFETY: 调用方保证指针来自 allocate。
+    // SAFETY: the caller guarantees the pointer comes from `allocate`.
     let message = unsafe { &mut *this.cast::<OwnedMessage>() };
     let previous = message
         .refs
@@ -582,7 +504,7 @@ unsafe fn release_message(this: *mut c_void) -> u32 {
         return previous - 1;
     }
     let attrs = message.attrs;
-    // SAFETY: 计数归零，没有其它持有者。
+    // SAFETY: the count reached zero; there is no other holder.
     unsafe { drop(Box::from_raw(this.cast::<OwnedMessage>())) };
     unsafe { release_attributes(attrs.cast()) };
     0
@@ -590,17 +512,15 @@ unsafe fn release_message(this: *mut c_void) -> u32 {
 
 unsafe extern "system" fn message_id(this: *mut c_void) -> *const c_char {
     hifishifter_plugin_core::guard_ffi(std::ptr::null(), || {
-        // SAFETY: this 是仍然存活的消息对象。
+        // SAFETY: this is a live message object.
         unsafe { (*this.cast::<OwnedMessage>()).id }
     })
 }
 
-/// `setMessageID` 对我们是空操作：消息 ID 决定这条消息的**语义**，而我们只发两种、
-/// 都在分配时定好了。让宿主（或某个代理）改写它，就等于允许对端把「路由」读成
-/// 「请求路由」，那是没有意义的组合。
+/// `setMessageID` is a no-op for us: the id fixes the message semantics at allocation.
 unsafe extern "system" fn message_set_id(_this: *mut c_void, _id: *const c_char) {
-    // 空操作也要带守卫：thread-model §1.1 的合同是「每个宿主可调入口自带 panic
-    // 遏制」，不因为函数体平凡而豁免。
+    // Even a no-op carries the guard: thread-model §1.1 requires panic containment on every
+    // host-callable entry.
     hifishifter_plugin_core::guard_ffi((), || {})
 }
 
@@ -609,18 +529,15 @@ unsafe extern "system" fn message_attributes(this: *mut c_void) -> *mut c_void {
         if this.is_null() {
             return std::ptr::null_mut();
         }
-        // SAFETY: this 是仍然存活的消息对象。
+        // SAFETY: this is a live message object.
         let attrs = unsafe { (*this.cast::<OwnedMessage>()).attrs };
         if attrs.is_null() {
             return std::ptr::null_mut();
         }
-        // SAFETY: attrs 与消息同寿；交出的是**借用**，不另立引用 —— 与 VST3 SDK 的
-        // `IMessage::getAttributes` 事实语义一致（"Returns the attribute list
-        // associated to the message"：表归消息所有，随消息消失）。此前这里 AddRef
-        // 一份，而本仓唯一的读者（`read`）按借用语义不 release，于是每次路由回执
-        // 都把属性表漏掉一份引用，消息放掉后它永远停在 1。若改回"交引用"的口径，
-        // 读者就必须区分宿主自有消息（宿主的 getAttributes 十有八九按借用交出，
-        // 对它 release 是 use-after-free）—— 借用口径对两种来源都安全。
+        // SAFETY: attrs lives as long as the message; a borrow is handed out, not a new
+        // reference, matching the SDK `IMessage::getAttributes` semantics (the table belongs to
+        // the message). Handing out a reference would make `read` release host-owned tables
+        // (use-after-free); see the design notes.
         attrs.cast()
     })
 }
@@ -634,13 +551,13 @@ unsafe extern "system" fn attributes_query(
         if out.is_null() || iid.is_null() || this.is_null() {
             return K_INVALID_ARGUMENT;
         }
-        // SAFETY: out 是调用方提供的输出槽。
+        // SAFETY: out is a caller-provided output slot.
         unsafe { *out = std::ptr::null_mut() };
-        // SAFETY: iid 指向 16 字节 TUID。
+        // SAFETY: iid points at a 16-byte TUID.
         if !unsafe { iid_matches(iid, IID_ATTRIBUTE_LIST) || iid_matches(iid, IID_UNKNOWN) } {
             return K_NO_INTERFACE;
         }
-        // SAFETY: this 是 OwnedAttributes。
+        // SAFETY: this is an OwnedAttributes.
         unsafe {
             (*this.cast::<OwnedAttributes>())
                 .refs
@@ -653,7 +570,7 @@ unsafe extern "system" fn attributes_query(
 
 unsafe extern "system" fn attributes_add_ref(this: *mut c_void) -> u32 {
     hifishifter_plugin_core::guard_ffi(0, || {
-        // SAFETY: this 是仍然存活的属性表。
+        // SAFETY: this is a live attribute table.
         unsafe {
             (*this.cast::<OwnedAttributes>())
                 .refs
@@ -668,33 +585,33 @@ unsafe extern "system" fn attributes_release(this: *mut c_void) -> u32 {
 }
 
 /// # Safety
-/// `this` 必须来自 `OwnedMessage::allocate` 的属性表（或它的某个已 addRef 的副本）。
+/// `this` must be an attribute table from `OwnedMessage::allocate` (or an addRef'ed copy).
 unsafe fn release_attributes(this: *mut c_void) -> u32 {
     if this.is_null() {
         return 0;
     }
-    // SAFETY: 调用方保证指针来自 allocate。
+    // SAFETY: the caller guarantees the pointer comes from `allocate`.
     let attrs = unsafe { &mut *this.cast::<OwnedAttributes>() };
     let previous = attrs.refs.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
     if previous > 1 {
         return previous - 1;
     }
-    // SAFETY: 计数归零，没有其它持有者。
+    // SAFETY: the count reached zero; there is no other holder.
     unsafe { drop(Box::from_raw(this.cast::<OwnedAttributes>())) };
     0
 }
 
-/// 读一个以 NUL 结尾的 UTF-16 串；超出上限即拒绝（不做无界读）。
+/// Reads a NUL-terminated UTF-16 string; refuses past the limit (no unbounded read).
 ///
 /// # Safety
-/// `value` 必须是调用方可读的、以 0 结尾的 `TChar*`（Windows 上是 char16）。
+/// `value` must be a caller-readable, 0-terminated `TChar*` (char16 on Windows).
 unsafe fn read_tchar(value: *const u16, limit: usize) -> Option<Vec<u16>> {
     if value.is_null() {
         return None;
     }
     let mut units = Vec::new();
     for index in 0..=limit {
-        // SAFETY: 调用方保证可读到第一个 0 为止；limit 是防御上界。
+        // SAFETY: the caller guarantees readability up to the first 0; limit is a defensive bound.
         let unit = unsafe { *value.add(index) };
         if unit == 0 {
             return Some(units);
@@ -713,11 +630,11 @@ unsafe extern "system" fn attributes_set_int(
         if this.is_null() || key.is_null() {
             return K_INVALID_ARGUMENT;
         }
-        // SAFETY: key 是调用方给的 NUL 结尾 C 串。
+        // SAFETY: key is a caller-provided NUL-terminated C string.
         if unsafe { CStr::from_ptr(key) } != PID_ATTRIBUTE {
             return K_RESULT_FALSE;
         }
-        // SAFETY: this 是仍然存活的属性表。
+        // SAFETY: this is a live attribute table.
         unsafe { (*this.cast::<OwnedAttributes>()).pid = value };
         K_RESULT_OK
     })
@@ -732,18 +649,18 @@ unsafe extern "system" fn attributes_get_int(
         if this.is_null() || key.is_null() || value.is_null() {
             return K_INVALID_ARGUMENT;
         }
-        // SAFETY: key 是调用方给的 NUL 结尾 C 串。
+        // SAFETY: key is a caller-provided NUL-terminated C string.
         if unsafe { CStr::from_ptr(key) } != PID_ATTRIBUTE {
             return K_RESULT_FALSE;
         }
-        // SAFETY: value 是调用方提供的输出槽。
+        // SAFETY: value is a caller-provided output slot.
         unsafe { *value = (*this.cast::<OwnedAttributes>()).pid };
         K_RESULT_OK
     })
 }
 
-/// `setString` 的 `TChar*` 在 Windows 上是 UTF-16、且**以 NUL 结尾**（无长度参数）。
-/// 这与 `ivstattributes.h` 的声明逐一对应：错一位就会把内存读穿。
+/// `setString` takes a UTF-16, NUL-terminated `TChar*` on Windows (no length parameter), exactly
+/// as declared in `ivstattributes.h`.
 unsafe extern "system" fn attributes_set_string(
     this: *mut c_void,
     key: *const c_char,
@@ -753,21 +670,21 @@ unsafe extern "system" fn attributes_set_string(
         if this.is_null() || key.is_null() {
             return K_INVALID_ARGUMENT;
         }
-        // SAFETY: key 是调用方给的 NUL 结尾 C 串。
+        // SAFETY: key is a caller-provided NUL-terminated C string.
         if unsafe { CStr::from_ptr(key) } != ROUTE_ATTRIBUTE {
             return K_RESULT_FALSE;
         }
-        // SAFETY: 路由令牌由我们自己写入，最长 64 个 UTF-16 单元；留一倍余量。
+        // SAFETY: the route token is written by us, at most 64 UTF-16 units; double margin.
         let Some(units) = (unsafe { read_tchar(value, 256) }) else {
             return K_INVALID_ARGUMENT;
         };
-        // SAFETY: this 是仍然存活的属性表。
+        // SAFETY: this is a live attribute table.
         unsafe { (*this.cast::<OwnedAttributes>()).route = units };
         K_RESULT_OK
     })
 }
 
-/// `getString` 的 size 单位是**字节**（不是字符），且调用方保证缓冲够大。
+/// The `getString` size is in bytes (not characters); the caller guarantees a large enough buffer.
 unsafe extern "system" fn attributes_get_string(
     this: *mut c_void,
     key: *const c_char,
@@ -778,7 +695,7 @@ unsafe extern "system" fn attributes_get_string(
         if this.is_null() || key.is_null() || buffer.is_null() {
             return K_INVALID_ARGUMENT;
         }
-        // SAFETY: key 是调用方给的 NUL 结尾 C 串。
+        // SAFETY: key is a caller-provided NUL-terminated C string.
         if unsafe { CStr::from_ptr(key) } != ROUTE_ATTRIBUTE {
             return K_RESULT_FALSE;
         }
@@ -786,7 +703,7 @@ unsafe extern "system" fn attributes_get_string(
         if capacity == 0 {
             return K_INVALID_ARGUMENT;
         }
-        // SAFETY: this 是仍然存活的属性表；缓冲容量由调用方保证。
+        // SAFETY: this is a live attribute table; the caller guarantees the buffer capacity.
         unsafe {
             let attrs = &*this.cast::<OwnedAttributes>();
             let copy = attrs.route.len().min(capacity - 1);
@@ -797,9 +714,9 @@ unsafe extern "system" fn attributes_get_string(
     })
 }
 
-// 数值/二进制属性我们既不发布也不消费（属性表只承载「编辑器路由」一个字符串键，
-// 见 attributes_query），四个入口恒回未实现。入口平凡不代表可以裸奔：守卫是
-// thread-model §1.1 的合同，漏一个 check-ffi-guards.py 就全量红。
+// Numeric/binary attributes are neither published nor consumed (see `attributes_query`), so the
+// four entries always answer "not implemented"; they still carry the panic guard
+// (thread-model §1.1, enforced by check-ffi-guards.py).
 unsafe extern "system" fn attributes_set_float(
     _this: *mut c_void,
     _key: *const c_char,
@@ -834,7 +751,7 @@ unsafe extern "system" fn attributes_get_binary(
     hifishifter_plugin_core::guard_ffi(K_NOT_IMPLEMENTED, || K_NOT_IMPLEMENTED)
 }
 
-/// `Vst::IAttributeList` 的 IID。
+/// IID of `Vst::IAttributeList`.
 const IID_ATTRIBUTE_LIST: [u32; 4] = [0x1E5F_0AEB, 0xCC7F_4533, 0xA254_4011, 0x38AD_5EE4];
 
 static OWNED_MESSAGE_VTBL: MessageVtbl = MessageVtbl {
@@ -874,7 +791,8 @@ pub(crate) enum Message {
     RequestRoute,
     Route { pid: i64, token: String },
 }
-/// 读取宿主拥有的活message；严格按UTF16字节容量和NUL边界处理属性。
+/// Reads a live host-owned message; handles attributes strictly by UTF-16 byte capacity and NUL
+/// boundary.
 pub(crate) unsafe fn read(message: *mut c_void) -> Result<Message, String> {
     if message.is_null() {
         return Err("null VST3 message".into());
@@ -891,8 +809,7 @@ pub(crate) unsafe fn read(message: *mut c_void) -> Result<Message, String> {
     if id != ROUTE_ID {
         return Err("unknown VST3 message".into());
     }
-    // getAttributes 交出的是**借用**（表归消息所有，随消息消失）—— 只在本回调内
-    // 读它，不 release；对宿主自有消息 release 才是真正的 use-after-free。
+    // `getAttributes` hands out a borrow: read it only inside this callback, never release it.
     let attrs = unsafe { (table.attributes)(message) };
     if attrs.is_null() {
         return Err("route attributes missing".into());
@@ -916,7 +833,8 @@ pub(crate) unsafe fn read(message: *mut c_void) -> Result<Message, String> {
         token: String::from_utf16(&wide[..length]).map_err(|e| e.to_string())?,
     })
 }
-/// 判断IID仅在真实queryInterface入口使用，不把其它VST对象误当connection。
+/// Checks the IID only at the real queryInterface entry, so other VST objects are not mistaken
+/// for a connection.
 pub(crate) unsafe fn is_connection(iid: *const u8) -> bool {
     unsafe { iid_matches(iid, IID_CONNECTION) }
 }
@@ -927,13 +845,11 @@ mod owned_message_tests {
 
     const TOKEN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
-    /// **不变量：自带的消息对象与自带的 reader 使用同一套 ABI。**
-    ///
-    /// 【为什么钉死】这两个半边的字段顺序、`TChar` 宽度、`getString` 的字节语义
-    /// 只要有一处对不上，表现都是「握手静默失败」—— 而它不是崩溃，是一整块空界面。
+    /// Invariant: the own message object and the own reader use the same ABI (a mismatch is a
+    /// silent handshake failure, i.e. an empty UI).
     #[test]
     fn an_owned_message_round_trips_the_route_attributes() {
-        // SAFETY: 消息由 allocate 分配，read 只在本线程内读取它。
+        // SAFETY: the message is allocated by `allocate`; `read` only reads it on this thread.
         unsafe {
             let message = OwnedMessage::allocate(ROUTE_ID);
             assert!((*message).set_route(TOKEN), "route token must be accepted");
@@ -950,16 +866,11 @@ mod owned_message_tests {
         }
     }
 
-    /// **不变量：`getAttributes` 交出的是与消息同寿的借用。**
-    ///
-    /// 【为什么钉死成"借用"】本仓唯一的读者（`read`）按 SDK 语义不 release；此前
-    /// getAttributes 另立一份引用，每次路由回执就把属性表漏掉一份引用（消息放掉后
-    /// refs 永远停在 1）。借用口径让"我们的消息往返"零泄漏，也让读者对宿主自有
-    /// 消息安全（宿主的 getAttributes 十有八九按借用交出，对它 release 是
-    /// use-after-free）。重复调用必须返回同一指针：属性表只有一份。
+    /// Invariant: `getAttributes` hands out a borrow that lives as long as the message; repeated
+    /// calls return the same pointer (one attribute table).
     #[test]
     fn get_attributes_hands_out_a_borrowed_list_tied_to_the_message() {
-        // SAFETY: 全程单线程，指针都在本用例里产生与释放。
+        // SAFETY: single-threaded; all pointers are created and released in this case.
         unsafe {
             let message = OwnedMessage::allocate(ROUTE_ID);
             let first = message_attributes(message.cast());
@@ -973,15 +884,15 @@ mod owned_message_tests {
                 1,
                 "借用不另立引用：计数仍是消息自己那一份"
             );
-            // 消息放掉，属性表随之消失 —— 之后不得再碰 first。
+            // The message is released and the table goes with it; `first` must not be touched.
             release_message(message.cast());
         }
     }
 
-    /// 未知属性名必须被拒绝，而不是写进一个随便的位置。
+    /// An unknown attribute name must be refused, not written to some arbitrary place.
     #[test]
     fn unknown_attribute_keys_are_refused() {
-        // SAFETY: 同上。
+        // SAFETY: same as above.
         unsafe {
             let message = OwnedMessage::allocate(ROUTE_ID);
             let attrs = message_attributes(message.cast());
@@ -996,7 +907,7 @@ mod owned_message_tests {
                 K_RESULT_FALSE
             );
             assert_eq!(pid, 7, "被拒绝的读不能改动输出槽");
-            // attrs 是借用，随消息释放；不能对它单独 release。
+            // attrs is a borrow released with the message; never release it separately.
             release_message(message.cast());
         }
     }
@@ -1009,17 +920,13 @@ mod host_handshake_tests;
 mod ffi_guard_tests {
     use super::*;
 
-    /// **不变量：每个宿主可调入口都自带 panic 遏制，且对垃圾指针无害。**
-    ///
-    /// 【为什么钉死】thread-model §1.1 的合同是「panic 越过 FFI 边界 = abort = DAW
-    /// 崩溃」。编辑器消息这一批入口是后加的，此前漏包守卫让全量门禁红了一轮；
-    /// 这里把五个入口对非法指针的行为钉住——既验证守卫在（不 panic），
-    /// 也验证 stub 的诚实返回值不被将来顺手改掉。
+    /// Invariant: every host-callable entry carries its own panic containment and is harmless
+    /// for garbage pointers (thread-model §1.1: a panic across FFI is an abort).
     #[test]
     fn the_trivial_entries_survive_garbage_pointers() {
-        // SAFETY: 传入的"宿主指针"全是悬空/垃圾值，正是要用守卫兜住的情形；
-        // 五个入口都不解引用 this，panic 与否只取决于守卫是否存在。
-        // 悬空指针用 std::ptr::dangling_mut 造出来：只比较/传递、绝不解引用。
+        // SAFETY: the "host pointers" are all dangling/garbage, the case the guards must absorb;
+        // none of the five entries dereferences `this`. Dangling pointers come from
+        // `std::ptr::dangling_mut` and are only compared or passed, never dereferenced.
         let garbage_a = std::ptr::dangling_mut::<c_void>();
         let garbage_b = std::ptr::dangling_mut::<c_void>();
         let garbage_c = std::ptr::dangling_mut::<c_void>();

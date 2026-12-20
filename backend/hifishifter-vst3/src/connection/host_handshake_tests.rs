@@ -2,19 +2,16 @@ use super::*;
 use std::sync::atomic::AtomicU32;
 use std::sync::{Arc, Mutex};
 
-/// 一个**不实现** `IHostApplication::createInstance` 的宿主。
-///
-/// 【为什么这是关键样本】它正是现场里「界面能开、时间轴全空」的那类宿主：
-/// 连接点齐全，消息工厂缺席。此前 `send` 会在这里返回 `K_RESULT_FALSE`，
-/// 于是编辑器永远没有 owner，每条命令都回「FX editor not connected to its
-/// processor yet」。
+/// A host that does not implement `IHostApplication::createInstance`: connection points present,
+/// message factory absent. `send` used to return `K_RESULT_FALSE` here, so the editor never got an
+/// owner and every command answered "FX editor not connected to its processor yet".
 #[repr(C)]
 struct FakeHost {
     vtbl: *const HostVtbl,
     refs: AtomicU32,
 }
 
-/// 宿主放在两个组件之间的代理连接点。
+/// A proxy connection point the host puts between the two components.
 #[repr(C)]
 struct FakePeer {
     vtbl: *const ConnectionVtbl,
@@ -28,7 +25,7 @@ unsafe extern "system" fn fake_query(
     out: *mut *mut c_void,
 ) -> TResult {
     if !out.is_null() {
-        // SAFETY: out 是调用方提供的输出槽。
+        // SAFETY: out is a caller-provided output slot.
         unsafe { *out = std::ptr::null_mut() };
     }
     K_NO_INTERFACE
@@ -46,7 +43,7 @@ unsafe extern "system" fn fake_host_name(_this: *mut c_void, _name: *mut u16) ->
     K_RESULT_OK
 }
 
-/// **这里就是那个兼容性分水岭**：真实宿主在这一格回 `kNotImplemented`。
+/// This is the compatibility watershed: real hosts answer `kNotImplemented` here.
 unsafe extern "system" fn fake_host_create(
     _this: *mut c_void,
     _cid: *const u8,
@@ -54,7 +51,7 @@ unsafe extern "system" fn fake_host_create(
     out: *mut *mut c_void,
 ) -> TResult {
     if !out.is_null() {
-        // SAFETY: out 是调用方提供的输出槽。
+        // SAFETY: out is a caller-provided output slot.
         unsafe { *out = std::ptr::null_mut() };
     }
     K_NOT_IMPLEMENTED
@@ -69,7 +66,7 @@ unsafe extern "system" fn fake_disconnect(_this: *mut c_void, _other: *mut c_voi
 }
 
 unsafe extern "system" fn fake_notify(this: *mut c_void, message: *mut c_void) -> TResult {
-    // SAFETY: this 是 FakePeer；message 由 send 构造并在 notify 期间有效。
+    // SAFETY: this is a FakePeer; message is built by send and valid during notify.
     let peer = unsafe { &*(this as *const FakePeer) };
     match unsafe { read(message) } {
         Ok(Message::Route { pid, token }) => {
@@ -103,11 +100,9 @@ static FAKE_PEER_VTBL: ConnectionVtbl = ConnectionVtbl {
 
 const TOKEN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
-/// **不变量：宿主没有消息工厂时，路由仍然送达。**
-///
-/// 【为什么钉死】这一格是「非 ARA 宿主里编辑器完全不可用」的直接原因。修复之后，
-/// 整条链路不再依赖宿主的可选能力：我们自带消息对象，宿主只需要实现它本来就必须
-/// 实现的 `IConnectionPoint`。
+/// Invariant: the route is still delivered when the host has no message factory. The chain no
+/// longer depends on optional host capabilities: we bring our own message object and the host only
+/// needs the `IConnectionPoint` it must implement anyway.
 #[test]
 fn a_route_is_delivered_even_when_the_host_has_no_message_factory() {
     let seen = Arc::new(Mutex::new(None));
@@ -121,7 +116,8 @@ fn a_route_is_delivered_even_when_the_host_has_no_message_factory() {
         seen: Arc::clone(&seen),
     });
     let state = ConnectionState::default();
-    // SAFETY: 两个假对象都活到本用例结束；ConnectionState 只持有它们的引用。
+    // SAFETY: both fake objects live until the end of this case; ConnectionState only holds
+    // references to them.
     unsafe {
         let host_ptr = (&*host as *const FakeHost).cast::<c_void>() as *mut c_void;
         let peer_ptr = (&*peer as *const FakePeer).cast::<c_void>() as *mut c_void;
@@ -142,10 +138,8 @@ fn a_route_is_delivered_even_when_the_host_has_no_message_factory() {
     assert_eq!(captured.1, std::process::id() as i64);
 }
 
-/// **不变量：没有对端时如实失败，而不是假装发过。**
-///
-/// 【为什么钉死】静默返回失败正是这条链路此前最难查的形态：日志里什么都没有，
-/// 而用户看到的只是「编辑器没连上」。现在它至少有一步明确的拒绝。
+/// Invariant: with no peer the send fails honestly instead of pretending. A silent failure was the
+/// hardest shape of this chain to diagnose; now there is at least one explicit refusal.
 #[test]
 fn a_route_without_a_peer_is_refused() {
     let host = Box::new(FakeHost {
@@ -153,7 +147,7 @@ fn a_route_without_a_peer_is_refused() {
         refs: AtomicU32::new(1),
     });
     let state = ConnectionState::default();
-    // SAFETY: 同上。
+    // SAFETY: same as above.
     unsafe {
         let host_ptr = (&*host as *const FakeHost).cast::<c_void>() as *mut c_void;
         state.initialize(host_ptr);

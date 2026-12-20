@@ -1,26 +1,14 @@
-//! HiFiShifter 的手写 VST3 模块 ABI：产品级插件外壳（工厂 + 组件/音频处理器 +
-//! 编辑控制器 + 连接点）。
+//! Handwritten VST3 module ABI of HiFiShifter: the plugin shell (factory, component / audio
+//! processor, edit controller, connection points).
 //!
-//! 宿主加载本 cdylib 后有两种可能：支持 ARA 的（REAPER 等）会把 ARA 对象推给
-//! `ara2-bridge` 的文档控制器（见 `model.rs` 的计数）；不支持的则只当作常规 VST3
-//! 插件实例化，走 `capture` 通路。两条路共用本文件的工厂与组件实现。渲染调度、
-//! 快照输出与编辑器生命周期都在本文件与 `render/`、`editor/` 模块里落地。
-//!
-//! 这里为什么手写 vtbl 而不引入 `vst3-sys`：cargo 缓存里没有现成的 VST3 绑定，
-//! 且只用得到少量接口。vtbl 的槽位顺序、结构体布局与调用约定都按锁定的
-//! VST3 SDK `v3.8.0_build_66` 头文件逐条对齐（`ipluginbase.h` / `ivstcomponent.h` /
-//! `ivstaudioprocessor.h` / `funknown.h`）。ARA 侧的接口（`IMainFactory`、
-//! `IPlugInEntryPoint`、`IPlugInEntryPoint2`）不在这里实现，而是转发给
-//! `ara2-bridge-companion` 的 C++ 适配器，避免重复实现引用计数语义。
+//! Design notes: docs/backend/hifishifter-vst3/vst3.md
 
 use crate::ara_entry::HostEntry;
 use hifishifter_plugin::audio_abi::ProcessSetup;
 use hifishifter_plugin::render::extension::ExtensionOwner;
 use hifishifter_plugin_core::{sync::MutexExt, CLASS_NAME};
-// ABI 词汇（TResult / K_* / TUID 布局 / iid_matches）的唯一来源是共享层的
-// `vst3_abi`：`host/reaper`、`editor/routing`、`editor/gui/linux` 等共享代码也消费
-// 它，而依赖方向（壳 → 共享层）决定了词汇不能住在本模块。本模块只保留工厂 /
-// 组件 / 处理器 / 控制器的实现与自己的类 ID、接口 IID。
+// The ABI vocabulary (TResult / K_* / TUID layout / iid_matches) lives in the shared layer
+// `vst3_abi`; this module keeps only the implementation and its own class IDs and IIDs.
 use ara2_bridge::companion::vst3::ffi::{
     ara2_vst3_interface_id, ara2_vst3_main_factory_category, Ara2Vst3InterfaceId,
     Ara2Vst3InterfaceKind, ARA2_VST3_OK,
@@ -36,82 +24,47 @@ use std::mem::offset_of;
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::Arc;
 
-/// `PClassInfo::kManyInstances`。
+/// `PClassInfo::kManyInstances`.
 const K_MANY_INSTANCES: i32 = 0x7FFF_FFFF;
 
-/// 控制器 `getState` 的占位标记：组件那一份已经写出了完整文档。
-///
-/// 【为什么是 1 字节】它必须**不可能**被误认成一份真载荷：状态容器以 `HFS5` 开头、
-/// v4 旧档以 `{` 开头，两者都不是大写 `C`。同时它足够小 —— 宿主把两份 state
-/// 都塞进工程文件时，第二份的代价从一个完整文档降到 1 字节。
+/// Placeholder of the controller `getState`: the component's copy already holds the full
+/// document. One byte, and not a valid start of any real payload (`HFS5` / `{`).
 const CONTROLLER_STATE_MARKER: &[u8] = b"C";
 
-/// 处理器 / 控制器 / ARA 工厂的身份**字**（四个 32 位字，与 C++ 侧 `DECLARE_CLASS_IID` 同形）。
+/// Identity words of the processor / controller / ARA factory (four 32-bit words, same shape as
+/// `DECLARE_CLASS_IID` on the C++ side).
 ///
-/// 【为什么存"字"而不是存"字节"】宿主把类 ID 写进工程时用的是**平台自己的文本化规则**：
-/// Windows 按 COM/GUID 展开（首字小端、第二三字拆成 u16 小端），macOS / Linux 按
-/// `COM_COMPATIBLE=0` 逐字大端展开。**同一串字节在两个平台上文本化出来的字符串不同**，
-/// 而宿主认工程里那个字符串 —— 这就是"macOS 存的工程在 Windows 上打开时插件丢失"的根因。
-/// 实测（REAPER 7.85，同一个 RPP）：Windows 只接受 `9C3A4F1700001E8B00004D02B7A13C6E`，
-/// 把 macOS 写的那串 `174F3A9C00008B1E00004D02B7A13C6E` 原样丢回来就是"效果不可用"；
-/// 只把这一串换掉、别的一个字节不动，同一个文件立刻加载。
-///
-/// 【为什么是 `platform_iid`，而不是"让两边都等于 macOS 那串"】判据是"两个平台文本化出
-/// 同一个字符串"，`alternate_iid` 与 `platform_iid` 两种布局都能满足 —— 区别只在于
-/// **落在哪一串上**：
-///
-/// * `platform_iid`（当前选择）→ 两边都落在 `9C3A4F17…`，**就是 Windows 现役产物与
-///   存量工程用的那串**。Windows 侧字节零变化：已扫描的缓存、已保存的工程、用户机器上
-///   的每一个实例都不受影响；
-/// * 另一种布局 → 两边都落在 `174F3A9C…`，只有 0.2.0 的 macOS 产物用过它。
-///
-/// 产品存量在 Windows，所以取前者。macOS 侧字节会变（`uid_guid` → `uid_be`），0.2.0
-/// 的 macOS 工程因此认不回来 —— 那批工程用
-/// `scripts/migrate/vst3-identity.py` 改一行文本即可（把工程里的 `174F3A9C…` 换成
-/// `9C3A4F17…`），不需要重装或重建插件。
-///
-/// 【这三个值一旦发布就再也不能改】它们写在宿主工程里，换掉等于让所有已存在的实例
-/// 认不出来（表现为"插件丢失"）。当前仍是开发期（从未分发），因此这一轮把探针时代的
-/// 名字一并换掉；此后的任何改动都必须视为破坏性变更。
+/// Never change these once published: they are written into host projects and the platforms
+/// textualize class IDs differently (see the design notes).
 const PROCESSOR_WORDS: [u32; 4] = [0x9C3A_4F17, 0x1E8B, 0x4D02, 0xB7A1_3C6E];
 const CONTROLLER_WORDS: [u32; 4] = [0x9C3A_4F18, 0x1E8B, 0x4D02, 0xB7A1_3C6E];
 const FACTORY_WORDS: [u32; 4] = [0x9C3A_4F19, 0x1E8B, 0x4D02, 0xB7A1_3C6E];
 
 const PROCESSOR_CID: Tuid = platform_iid(PROCESSOR_WORDS);
-/// 编辑器控制器类 ID。
+/// Editor controller class ID.
 const CONTROLLER_CID: Tuid = platform_iid(CONTROLLER_WORDS);
-/// ARA 主工厂类 ID。
+/// ARA main factory class ID.
 const FACTORY_CID: Tuid = platform_iid(FACTORY_WORDS);
 
-/// `Component Controller Class`（`kVstComponentControllerClass`）。
+/// `Component Controller Class` (`kVstComponentControllerClass`).
 const COMPONENT_CONTROLLER_CLASS: &str = "Component Controller Class";
 
 const IID_FUNKNOWN: [u32; 4] = [0x0000_0000, 0x0000_0000, 0xC000_0000, 0x0000_0046];
 const IID_IPLUGIN_BASE: [u32; 4] = [0x2288_8DDB, 0x156E_45AE, 0x8358_B348, 0x0819_0625];
 const IID_IPLUGIN_FACTORY: [u32; 4] = [0x7A4D_811C, 0x5211_4A1F, 0xAED9_D2EE, 0x0B43_BF9F];
 const IID_IPLUGIN_FACTORY2: [u32; 4] = [0x0007_B650, 0xF24B_4C0B, 0xA464_EDB9, 0xF00B_2ABB];
-/// `IPluginFactory3`（`ipluginbase.h`）。它只比 `IPluginFactory2` 多一个
-/// `getClassInfoUnicode`，但 Steinberg 自家宿主（Cubase / Nuendo）会**主动查询**它：
-/// 实测日志里 `factory queryInterface miss iid=ABA2554523C1574E9B12291036878931` 就是
-/// 它。此前我们回 `K_NO_INTERFACE`，等于对宿主说"这个工厂没有你认识的那版接口"。
+/// `IPluginFactory3` (`ipluginbase.h`); Steinberg hosts query it actively (see the design notes).
 const IID_IPLUGIN_FACTORY3: [u32; 4] = [0x4555_A2AB, 0xC123_4E57, 0x9B12_2910, 0x3687_8931];
 const IID_ICOMPONENT: [u32; 4] = [0xE831_FF31, 0xF2D5_4301, 0x928E_BBEE, 0x2569_7802];
 const IID_IAUDIO_PROCESSOR: [u32; 4] = [0x4204_3F99, 0xB7DA_453C, 0xA569_E79D, 0x9AAE_C33D];
 const IID_IEDIT_CONTROLLER: [u32; 4] = [0xDCD7_BBE3, 0x7742_448D, 0xA874_AACC, 0x979C_759E];
 
-/// `Vst::IProcessContextRequirements`（`ivstaudioprocessor.h`，VST 3.7 起）。
-///
-/// 【为什么这个 IID 是必需的，而不是"锦上添花"】SDK 对该接口的原文：
-/// "To get accurate process context information (Vst::ProcessContext), it is now required
-/// to implement this interface and return the desired bit mask of flags which your audio
-/// effect needs. **If you do not implement this interface, you may not get any information
-/// at all of the process function!**" 此前插件从不实现它，却依赖 `ProcessContext` 的
-/// `kPlaying` 与 `projectTimeSamples` —— 那是在赌宿主发一件我们没声明要的东西。
-/// 3.7 之前的 SDK 会无条件发全量，所以旧行为在旧宿主上"碰巧能用"。
+/// `Vst::IProcessContextRequirements` (`ivstaudioprocessor.h`, since VST 3.7). Required, not a
+/// nicety: without it the host may send no process context at all (see the design notes).
 const IID_IPROCESS_CONTEXT_REQUIREMENTS: [u32; 4] =
     [0x2A654303, 0xEF764E3D, 0x95B5FE83, 0x730EF6D0];
 
-/// 把 16 字节标识转成十六进制，便于在日志里核对宿主实际请求的 IID。
+/// Formats a 16-byte identifier as hex so the IID the host really asked for can be checked in logs.
 fn hex16(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(32);
     for byte in bytes.iter().take(16) {
@@ -120,30 +73,22 @@ fn hex16(bytes: &[u8]) -> String {
     out
 }
 
-/// 读取宿主传入的 16 字节 IID 并转成十六进制（空指针时返回 `"<null>"`）。
+/// Reads the 16-byte IID passed by the host as hex (`"<null>"` for a null pointer).
 unsafe fn hex_iid(iid: *const u8) -> String {
     if iid.is_null() {
         return "<null>".to_owned();
     }
-    // SAFETY: 调用方保证 iid 指向可读的 16 字节 TUID。
+    // SAFETY: the caller guarantees iid points at a readable 16-byte TUID.
     hex16(unsafe { std::slice::from_raw_parts(iid, 16) })
 }
 
-/// 记录一次"查询未命中"，同一接口每 10 秒最多一条。
-///
-/// 【为什么要限流】宿主会成批查询它认识的每一个接口（Cubase 一次会话里就有几十条），
-/// 全部记 INFO 会把真正有用的行冲掉。**首次仍然记** —— 未命中的接口清单是判断"宿主
-/// 想用什么"的第一手证据（例如 Cubase 查询 `IPluginFactory3` 而未命中）；重复项交给
-/// 内核限流器汇总成 `[throttled] N message(s) suppressed`，信息不丢，只是不重复。
-///
-/// 【为什么按接口分桶】不同接口的未命中是不同的事实。用一个粗桶会让"新出现的未命中"
-/// 被已有噪音吞掉 —— 那正是需要看见的时刻。
+/// Records one "query missed" line, at most one per interface every 10 seconds (rate limited and
+/// bucketed per interface; see the design notes).
 fn log_query_interface_miss(owner: &str, iid: *const u8) {
-    // SAFETY: 调用方保证 iid 指向可读的 16 字节 TUID（或为空）。
+    // SAFETY: the caller guarantees iid points at a readable 16-byte TUID (or is null).
     let iid = unsafe { hex_iid(iid) };
-    // 探一个可选接口没命中是**正常**的（这里会逐个试很多 IID），属于跟踪信息。
-    // 【为什么是进程级首次】同一个 IID 在一轮枚举里会被查询几十次（每个对象各一次），
-    // 重复行不携带任何新事实。首次一行足够回答"宿主想用什么"；后续重复交给 trace 档。
+    // Missing an optional interface is normal (many IIDs are probed), so this is tracing
+    // information; only the process-level first occurrence is kept at a higher level.
     static SEEN: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> =
         std::sync::OnceLock::new();
     let seen = SEEN.get_or_init(|| std::sync::Mutex::new(std::collections::HashSet::new()));
@@ -155,10 +100,10 @@ fn log_query_interface_miss(owner: &str, iid: *const u8) {
     }
 }
 
-/// 读取 companion 侧声明的 ARA 接口 IID（四个 32 位字）。
+/// Reads the ARA interface IID declared by the companion (four 32-bit words).
 fn ara_iid_words(kind: Ara2Vst3InterfaceKind) -> Option<[u32; 4]> {
     let mut id = Ara2Vst3InterfaceId { words: [0; 4] };
-    // SAFETY: 输出槽可写，kind 是合法的枚举值。
+    // SAFETY: the output slot is writable and kind is a valid enum value.
     let result = unsafe { ara2_vst3_interface_id(kind, &mut id) };
     if result == ARA2_VST3_OK {
         Some(id.words)
@@ -167,88 +112,81 @@ fn ara_iid_words(kind: Ara2Vst3InterfaceKind) -> Option<[u32; 4]> {
     }
 }
 
-/// `PFactoryInfo`。
+/// `PFactoryInfo`.
 #[repr(C)]
 pub struct PFactoryInfo {
-    /// 厂商名（64 字节）。
+    /// Vendor name (64 bytes).
     pub vendor: [c_char; 64],
-    /// 厂商 URL（256 字节）。
+    /// Vendor URL (256 bytes).
     pub url: [c_char; 256],
-    /// 联系邮箱（128 字节）。
+    /// Contact email (128 bytes).
     pub email: [c_char; 128],
-    /// `PFactoryInfo::FactoryFlags`。
+    /// `PFactoryInfo::FactoryFlags`.
     pub flags: i32,
 }
 
-/// `PClassInfo`。
+/// `PClassInfo`.
 #[repr(C)]
 pub struct PClassInfo {
-    /// 类 ID。
+    /// Class ID.
     pub cid: Tuid,
-    /// 基数（多实例用 `kManyInstances`）。
+    /// Cardinality (`kManyInstances` for multiple instances).
     pub cardinality: i32,
-    /// 类类别（32 字节，如 `Audio Module Class`）。
+    /// Class category (32 bytes, e.g. `Audio Module Class`).
     pub category: [c_char; 32],
-    /// 类名（64 字节，必须等于 ARA 工厂的 plugInName）。
+    /// Class name (64 bytes, must equal the plugInName of the ARA factory).
     pub name: [c_char; 64],
 }
 
-/// `PClassInfo2`（`IPluginFactory2::getClassInfo2`）。
+/// `PClassInfo2` (`IPluginFactory2::getClassInfo2`).
 #[repr(C)]
 pub struct PClassInfo2 {
-    /// 类 ID。
+    /// Class ID.
     pub cid: Tuid,
-    /// 基数。
+    /// Cardinality.
     pub cardinality: i32,
-    /// 类类别。
+    /// Class category.
     pub category: [c_char; 32],
-    /// 类名。
+    /// Class name.
     pub name: [c_char; 64],
-    /// 类别标志。
+    /// Class flags.
     pub class_flags: u32,
-    /// 子类别（128 字节）。当前是 `"Fx"`（见 `class_declaration` 的说明）。
+    /// Sub-categories (128 bytes); currently `"Fx"` (see `class_declaration`).
     pub sub_categories: [c_char; 128],
-    /// 厂商覆盖（64 字节）。
+    /// Vendor override (64 bytes).
     pub vendor: [c_char; 64],
-    /// 版本（64 字节）。
+    /// Version (64 bytes).
     pub version: [c_char; 64],
-    /// SDK 版本（64 字节）。
+    /// SDK version (64 bytes).
     pub sdk_version: [c_char; 64],
 }
 
-/// `PClassInfoW`（`IPluginFactory3::getClassInfoUnicode`）。
-///
-/// 与 [`PClassInfo2`] 同形，差别只在 `name` / `vendor` / `version` / `sdk_version`
-/// 是 UTF-16（`char16`）。
+/// `PClassInfoW` (`IPluginFactory3::getClassInfoUnicode`): same shape as [`PClassInfo2`], but
+/// `name` / `vendor` / `version` / `sdk_version` are UTF-16 (`char16`).
 #[repr(C)]
 pub struct PClassInfoW {
-    /// 类 ID。
+    /// Class ID.
     pub cid: Tuid,
-    /// 基数。
+    /// Cardinality.
     pub cardinality: i32,
-    /// 类类别。
+    /// Class category.
     pub category: [c_char; 32],
-    /// 类名（UTF-16，64 个 char16）。
+    /// Class name (UTF-16, 64 char16).
     pub name: [u16; 64],
-    /// 类别标志。
+    /// Class flags.
     pub class_flags: u32,
-    /// 子类别（128 字节）。当前是 `"Fx"`（见 `class_declaration` 的说明）。
+    /// Sub-categories (128 bytes); currently `"Fx"` (see `class_declaration`).
     pub sub_categories: [c_char; 128],
-    /// 厂商覆盖（UTF-16）。
+    /// Vendor override (UTF-16).
     pub vendor: [u16; 64],
-    /// 版本（UTF-16）。
+    /// Version (UTF-16).
     pub version: [u16; 64],
-    /// SDK 版本（UTF-16）。
+    /// SDK version (UTF-16).
     pub sdk_version: [u16; 64],
 }
 
-/// 一个 VST3 类的声明内容 —— `getClassInfo` / `getClassInfo2` /
-/// `getClassInfoUnicode` 三个入口共用**同一份事实**。
-///
-/// 【为什么必须共用】ARA 契约要求处理器类的 `PClassInfo.name` 与
-/// `ARAFactory.plugInName` 一致，宿主据此把 ARA 主工厂与音频处理器配成一对
-/// （见 `ARAVST3.h` 的 `IMainFactory` 说明）。三个入口各写一份字面量时，任何一处
-/// 漂移都会让宿主配不上对 —— 而症状是"插件能加载但从不进入 ARA"，极难定位。
+/// Declaration of one VST3 class; `getClassInfo` / `getClassInfo2` / `getClassInfoUnicode` share
+/// the same facts so the ARA name pairing cannot drift.
 struct ClassDeclaration {
     cid: Tuid,
     category: String,
@@ -260,12 +198,10 @@ struct ClassDeclaration {
     sdk_version: &'static str,
 }
 
-/// 类别索引 → 声明内容；越界返回 `None`（宿主只该问 0..=2）。
-///
-/// 索引与 `factory_count_classes` 的注释一致：0 = 音频处理器组件，1 = ARA 主工厂，
-/// 2 = 编辑器控制器。
+/// Class index to declaration; out of range returns `None` (the host should only ask 0..=2).
+/// 0 = audio processor component, 1 = ARA main factory, 2 = editor controller.
 fn class_declaration(index: i32) -> Option<ClassDeclaration> {
-    /// 所有类共用的 SDK 版本串。
+    /// SDK version string shared by all classes.
     const SDK_VERSION: &str = "VST 3.8.0";
     const VENDOR: &str = "HiFiShifter";
 
@@ -273,31 +209,18 @@ fn class_declaration(index: i32) -> Option<ClassDeclaration> {
         0 => (
             PROCESSOR_CID,
             AUDIO_MODULE_CLASS.to_owned(),
-            // 【为什么不再是 `Fx|OnlyARA`】`kOnlyARA` 的语义是"必须 ARA 才能工作，
-            // 作为普通插入插件不工作"（`ivstaudioprocessor.h`）。这在**当时**是事实：
-            // 非 ARA 插入时没有文档、没有授权 PCM，`audio_process` 只能输出静音。
-            //
-            // 现在它不再是事实 —— 插件有了 **Capture** 通路：在非 ARA 实例上，
-            // 音频从 VST3 输入总线实时（或离线）捕获，按 `ProcessContext` 的
-            // `projectTimeSamples` 对到插件自己的时间轴上，再照常处理并输出。
-            // 于是"作为普通插入插件"是**真的能工作**的，继续声明 `OnlyARA`
-            // 会变成一句会误导宿主的谎：多数宿主据此不把插件列进普通 FX 列表，
-            // 用户连试都试不了。
-            //
-            // 【为什么绝不能顺手加 `kNoOfflineProcess`】bounce / 导出是 Capture 的
-            // 第二条（且质量最好的）通路：宿主以 `kOffline` 快于实时地跑完整个区间。
-            // 声明"我不参与离线处理"等于自断一臂。
-            //
-            // 【与 ARA 配对的关系】ARA 契约要求处理器类名与 `ARAFactory.plugInName`
-            // 一致（见 `ClassDeclaration` 的说明）；subCategories 不参与那个配对，
-            // 改它不会让 ARA 入口失效。
+            // Plain `Fx`, not `Fx|OnlyARA`: the Capture path makes the plugin work as a normal
+            // insert, and `kNoOfflineProcess` must not be added since offline bounce is a Capture
+            // path (see the design notes).
             "Fx",
             0,
         ),
         1 => {
-            // 主工厂的类别串由适配器给出（与 shim 的常量同源）；取不到时退回规范字面量。
+            // The main factory category string comes from the adapter (same source as the shim
+            // constant); falls back to the canonical literal when unavailable.
             let mut buffer = [0 as c_char; 32];
-            // SAFETY: 适配器返回常驻 NUL 结尾 C 字符串（或 null），缓冲足够。
+            // SAFETY: the adapter returns a resident NUL-terminated C string (or null); the buffer
+            // is large enough.
             unsafe { copy_str_ptr(&mut buffer, ara2_vst3_main_factory_category()) };
             let category = if buffer[0] == 0 {
                 "ARA Main Factory Class".to_owned()
@@ -326,54 +249,53 @@ fn class_declaration(index: i32) -> Option<ClassDeclaration> {
     })
 }
 
-/// `Vst::BusInfo`。
+/// `Vst::BusInfo`.
 #[repr(C)]
 pub struct BusInfo {
-    /// `Vst::MediaTypes`。
+    /// `Vst::MediaTypes`.
     pub media_type: i32,
-    /// `Vst::BusDirections`。
+    /// `Vst::BusDirections`.
     pub direction: i32,
-    /// 通道数。
+    /// Channel count.
     pub channel_count: i32,
-    /// 总线名（UTF-16，128 个 char16）。
+    /// Bus name (UTF-16, 128 char16).
     pub name: [u16; 128],
-    /// `Vst::BusTypes`。
+    /// `Vst::BusTypes`.
     pub bus_type: i32,
-    /// `Vst::BusInfo::BusFlags`。
+    /// `Vst::BusInfo::BusFlags`.
     pub flags: u32,
 }
 
-/// `Vst::RoutingInfo`。
+/// `Vst::RoutingInfo`.
 #[repr(C)]
 pub struct RoutingInfo {
-    /// `Vst::MediaTypes`。
+    /// `Vst::MediaTypes`.
     pub media_type: i32,
-    /// 总线下标。
+    /// Bus index.
     pub bus_index: i32,
-    /// 通道（-1 表示全部）。
+    /// Channel (-1 means all).
     pub channel: i32,
 }
 
-// `Vst::ProcessSetup` 与其余缓冲/时间结构镜像同住 `audio_abi`：布局基准
-// （`expected_layout`）逐项枚举它，壳只消费。
+// `Vst::ProcessSetup` and the other buffer/time struct mirrors live in `audio_abi`, whose layout
+// baseline (`expected_layout`) enumerates them; the shell only consumes them.
 
-/// 把 UTF-8 字符串按 NUL 补齐写入定长 `c_char` 缓冲。
+/// Writes a UTF-8 string into a fixed-size `c_char` buffer, NUL padded.
 fn copy_str<const N: usize>(dst: &mut [c_char; N], src: &str) {
     for (slot, byte) in dst.iter_mut().zip(src.bytes()) {
         *slot = byte as c_char;
     }
 }
 
-/// 把 `&str` 按 UTF-16 写入定长 `char16` 缓冲（`PClassInfoW` 的字段用）。
-///
-/// 与 [`copy_str`] 同一纪律：只填前 N 个码元，剩余留给调用方清零的尾部。
+/// Writes a `&str` as UTF-16 into a fixed-size `char16` buffer (for `PClassInfoW` fields); same
+/// discipline as [`copy_str`]: only the first N units are filled, the tail is left zeroed.
 fn copy_wide_str<const N: usize>(dst: &mut [u16; N], src: &str) {
     for (slot, unit) in dst.iter_mut().zip(src.encode_utf16()) {
         *slot = unit;
     }
 }
 
-/// 把 C 字符串指针按 NUL 补齐写入定长缓冲。
+/// Writes a C string pointer into a fixed-size buffer, NUL padded.
 unsafe fn copy_str_ptr<const N: usize>(dst: &mut [c_char; N], src: *const c_char) {
     if src.is_null() {
         return;
@@ -382,7 +304,7 @@ unsafe fn copy_str_ptr<const N: usize>(dst: &mut [c_char; N], src: *const c_char
         if index + 1 >= N {
             break;
         }
-        // SAFETY: 调用方保证 src 是以 NUL 结尾的可读 C 字符串。
+        // SAFETY: the caller guarantees src is a readable NUL-terminated C string.
         let byte = unsafe { *src.add(index) };
         if byte == 0 {
             break;
@@ -392,53 +314,53 @@ unsafe fn copy_str_ptr<const N: usize>(dst: &mut [c_char; N], src: *const c_char
 }
 
 // ---------------------------------------------------------------------------
-// 工厂对象
+// Factory object
 // ---------------------------------------------------------------------------
 
-/// `IPluginFactory3` 的超集 vtbl（只 advertise `FUnknown`/`IPluginFactory`/`IPluginFactory2`）。
-///
-/// 注意：`IPluginFactory` 直接继承自 `FUnknown`（**不是** `IPluginBase`），
-/// 因此 release 之后紧接 `getFactoryInfo`，中间没有 `initialize`/`terminate`。
+/// Superset vtable of `IPluginFactory3` (advertises only `FUnknown`/`IPluginFactory`/
+/// `IPluginFactory2`). `IPluginFactory` inherits `FUnknown` directly (not `IPluginBase`), so
+/// `getFactoryInfo` follows `release` with no `initialize`/`terminate` in between.
 #[repr(C)]
 pub struct PluginFactoryVtbl {
-    /// `FUnknown::queryInterface`。
+    /// `FUnknown::queryInterface`.
     pub query_interface:
         unsafe extern "system" fn(*mut c_void, *const u8, *mut *mut c_void) -> TResult,
-    /// `FUnknown::addRef`。
+    /// `FUnknown::addRef`.
     pub add_ref: unsafe extern "system" fn(*mut c_void) -> u32,
-    /// `FUnknown::release`。
+    /// `FUnknown::release`.
     pub release: unsafe extern "system" fn(*mut c_void) -> u32,
-    /// `IPluginFactory::getFactoryInfo`。
+    /// `IPluginFactory::getFactoryInfo`.
     pub get_factory_info: unsafe extern "system" fn(*mut c_void, *mut PFactoryInfo) -> TResult,
-    /// `IPluginFactory::countClasses`。
+    /// `IPluginFactory::countClasses`.
     pub count_classes: unsafe extern "system" fn(*mut c_void) -> i32,
-    /// `IPluginFactory::getClassInfo`。
+    /// `IPluginFactory::getClassInfo`.
     pub get_class_info: unsafe extern "system" fn(*mut c_void, i32, *mut PClassInfo) -> TResult,
-    /// `IPluginFactory::createInstance`。
+    /// `IPluginFactory::createInstance`.
     pub create_instance: unsafe extern "system" fn(
         *mut c_void,
         *const c_char,
         *const c_char,
         *mut *mut c_void,
     ) -> TResult,
-    /// `IPluginFactory2::getClassInfo2`。
+    /// `IPluginFactory2::getClassInfo2`.
     pub get_class_info2: unsafe extern "system" fn(*mut c_void, i32, *mut PClassInfo2) -> TResult,
-    /// `IPluginFactory3::getClassInfoUnicode`。
+    /// `IPluginFactory3::getClassInfoUnicode`.
     pub get_class_info_unicode: unsafe extern "system" fn(*mut c_void, i32, *mut c_void) -> TResult,
-    /// `IPluginFactory3::setHostContext`（探针不 advertise 该接口）。
+    /// `IPluginFactory3::setHostContext` (the probe does not advertise this interface).
     pub set_host_context: unsafe extern "system" fn(*mut c_void, *mut c_void) -> TResult,
 }
 
-/// 进程级单例工厂对象。
+/// Process-level singleton factory object.
 #[repr(C)]
 struct PluginFactoryObj {
     vtbl: *const PluginFactoryVtbl,
     refcount: AtomicI32,
 }
 
-// SAFETY: 工厂对象只在进程内共享；vtbl 指向常驻静态表，引用计数是原子的。
+// SAFETY: the factory object is shared only inside the process; the vtbl points at a resident
+// static table and the refcount is atomic.
 unsafe impl Send for PluginFactoryObj {}
-// SAFETY: 同上，见 Send 说明。
+// SAFETY: same as above, see the Send note.
 unsafe impl Sync for PluginFactoryObj {}
 
 static FACTORY: PluginFactoryObj = PluginFactoryObj {
@@ -452,16 +374,14 @@ unsafe extern "system" fn factory_query_interface(
     obj: *mut *mut c_void,
 ) -> TResult {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `K_NO_INTERFACE` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: host-called entry, a panic crossing the boundary aborts (thread-model.md).
         hifishifter_plugin_core::guard_ffi(K_NO_INTERFACE, || {
             if obj.is_null() {
                 return K_INVALID_ARGUMENT;
             }
-            // SAFETY: obj 是宿主提供的输出槽。
+            // SAFETY: obj is a host-provided output slot.
             unsafe { *obj = std::ptr::null_mut() };
-            // 接受的接口 → 名字。**命中与未命中都记**：未命中的清单是判断"宿主想用
-            // 什么"的第一手证据，命中的则回答"宿主拿走了哪一版工厂接口"。
+            // Accepted interface to name; both hits and misses are logged (see the design notes).
             let accepted = [
                 (IID_FUNKNOWN, "FUnknown"),
                 (IID_IPLUGIN_FACTORY, "IPluginFactory"),
@@ -477,9 +397,9 @@ unsafe extern "system" fn factory_query_interface(
                 return K_NO_INTERFACE;
             };
             let factory = this as *const PluginFactoryObj;
-            // SAFETY: this 是形如 PluginFactoryObj 的常驻单例。
+            // SAFETY: this is the resident PluginFactoryObj singleton.
             unsafe { (*factory).refcount.fetch_add(1, Ordering::AcqRel) };
-            // SAFETY: 输出槽非空。
+            // SAFETY: the output slot is non-null.
             unsafe { *obj = this };
             hifishifter_plugin::log_line(&format!("factory queryInterface hit {name}"));
             K_RESULT_OK
@@ -489,11 +409,10 @@ unsafe extern "system" fn factory_query_interface(
 
 unsafe extern "system" fn factory_add_ref(this: *mut c_void) -> u32 {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `0` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: host-called entry, a panic crossing the boundary aborts (thread-model.md).
         hifishifter_plugin_core::guard_ffi(0, || {
             let factory = this as *const PluginFactoryObj;
-            // SAFETY: this 是形如 PluginFactoryObj 的常驻单例。
+            // SAFETY: this is the resident PluginFactoryObj singleton.
             unsafe { (*factory).refcount.fetch_add(1, Ordering::AcqRel) as u32 + 1 }
         })
     }
@@ -501,11 +420,10 @@ unsafe extern "system" fn factory_add_ref(this: *mut c_void) -> u32 {
 
 unsafe extern "system" fn factory_release(this: *mut c_void) -> u32 {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `0` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: host-called entry, a panic crossing the boundary aborts (thread-model.md).
         hifishifter_plugin_core::guard_ffi(0, || {
             let factory = this as *const PluginFactoryObj;
-            // SAFETY: this 是形如 PluginFactoryObj 的常驻单例；探针不销毁它。
+            // SAFETY: this is the resident PluginFactoryObj singleton; the probe never destroys it.
             let previous = unsafe { (*factory).refcount.fetch_sub(1, Ordering::AcqRel) };
             (previous - 1) as u32
         })
@@ -517,13 +435,12 @@ unsafe extern "system" fn factory_get_factory_info(
     info: *mut PFactoryInfo,
 ) -> TResult {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `K_RESULT_FALSE` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: host-called entry, a panic crossing the boundary aborts (thread-model.md).
         hifishifter_plugin_core::guard_ffi(K_RESULT_FALSE, || {
             if info.is_null() {
                 return K_INVALID_ARGUMENT;
             }
-            // SAFETY: info 是宿主提供的可写 PFactoryInfo。
+            // SAFETY: info is a host-provided writable PFactoryInfo.
             let info = unsafe { &mut *info };
             copy_str(&mut info.vendor, "HiFiShifter");
             copy_str(&mut info.url, "https://github.com/ARounder-183/HiFiShifter");
@@ -537,26 +454,25 @@ unsafe extern "system" fn factory_get_factory_info(
 
 unsafe extern "system" fn factory_count_classes(_this: *mut c_void) -> i32 {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `0` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: host-called entry, a panic crossing the boundary aborts (thread-model.md).
         hifishifter_plugin_core::guard_ffi(0, || {
-            // 0: 音频处理器组件，1: ARA 主工厂类，2: 编辑器控制器。
+            // 0: audio processor component, 1: ARA main factory class, 2: editor controller.
             hifishifter_plugin::log_line("factory countClasses -> 3");
             3
         })
     }
 }
 
-/// 以下两个类共用的静态元数据。
+/// Static metadata shared by the following two classes.
 const AUDIO_MODULE_CLASS: &str = "Audio Module Class";
 
 unsafe fn fill_class_info(info: *mut PClassInfo, index: i32) {
-    // SAFETY: info 是宿主提供的可写 PClassInfo；先清零再写字段。
+    // SAFETY: info is a host-provided writable PClassInfo; zero it first, then write the fields.
     let info = unsafe { &mut *info };
-    // SAFETY: 整个结构体是 POD，可直接清零。
+    // SAFETY: the whole struct is POD and can be zeroed directly.
     unsafe { std::ptr::write_bytes(info as *mut PClassInfo, 0, 1) };
     info.cardinality = K_MANY_INSTANCES;
-    // `PClassInfo` 是精简版：只有 cid / cardinality / category / name。
+    // `PClassInfo` is the slim version: only cid / cardinality / category / name.
     let Some(declaration) = class_declaration(index) else {
         return;
     };
@@ -571,13 +487,12 @@ unsafe extern "system" fn factory_get_class_info(
     info: *mut PClassInfo,
 ) -> TResult {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `K_RESULT_FALSE` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: host-called entry, a panic crossing the boundary aborts (thread-model.md).
         hifishifter_plugin_core::guard_ffi(K_RESULT_FALSE, || {
             if info.is_null() || !(0..=2).contains(&index) {
                 return K_INVALID_ARGUMENT;
             }
-            // SAFETY: info 是宿主提供的可写 PClassInfo。
+            // SAFETY: info is a host-provided writable PClassInfo.
             unsafe { fill_class_info(info, index) };
             hifishifter_plugin::log_line(&format!("factory getClassInfo({index}) ok"));
             K_RESULT_OK
@@ -591,15 +506,14 @@ unsafe extern "system" fn factory_get_class_info2(
     info: *mut PClassInfo2,
 ) -> TResult {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `K_RESULT_FALSE` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: host-called entry, a panic crossing the boundary aborts (thread-model.md).
         hifishifter_plugin_core::guard_ffi(K_RESULT_FALSE, || {
             if info.is_null() || !(0..=2).contains(&index) {
                 return K_INVALID_ARGUMENT;
             }
-            // SAFETY: info 是宿主提供的可写 PClassInfo2。
+            // SAFETY: info is a host-provided writable PClassInfo2.
             let info = unsafe { &mut *info };
-            // SAFETY: POD 清零。
+            // SAFETY: POD, zeroing is valid.
             unsafe { std::ptr::write_bytes(info as *mut PClassInfo2, 0, 1) };
             info.cardinality = K_MANY_INSTANCES;
             let Some(declaration) = class_declaration(index) else {
@@ -608,7 +522,8 @@ unsafe extern "system" fn factory_get_class_info2(
             info.cid = declaration.cid;
             copy_str(&mut info.category, &declaration.category);
             copy_str(&mut info.name, declaration.name);
-            // 二期编辑会话在宿主本进程，不宣称跨进程 processor/controller 分布。
+            // The phase-two edit session lives in the host process; no cross-process
+            // processor/controller split is claimed.
             info.class_flags = declaration.class_flags;
             copy_str(&mut info.sub_categories, declaration.sub_categories);
             copy_str(&mut info.vendor, declaration.vendor);
@@ -619,29 +534,25 @@ unsafe extern "system" fn factory_get_class_info2(
     }
 }
 
-/// `IPluginFactory3::getClassInfoUnicode`。
+/// `IPluginFactory3::getClassInfoUnicode`.
 ///
-/// 【为什么必须真的实现】Steinberg 自家宿主会**主动查询** `IPluginFactory3`（实测
-/// Cubase 日志里 `factory queryInterface miss iid=ABA25545…`）。此前这个入口回
-/// `K_NOT_IMPLEMENTED`，且 `factory_query_interface` 也不接受该接口 —— 对宿主而言
-/// 就是"这个工厂没有你认识的那版接口"。名字走 UTF-16 是这套接口存在的唯一理由，
-/// 因此内容与 [`factory_get_class_info2`] **同源**（见 [`class_declaration`]），
-/// 不另写一份字面量。
+/// Must be a real implementation: Steinberg hosts query `IPluginFactory3` actively, and the
+/// content is shared with [`factory_get_class_info2`] (see [`class_declaration`] and the design
+/// notes).
 unsafe extern "system" fn factory_get_class_info_unicode(
     _this: *mut c_void,
     index: i32,
     info: *mut c_void,
 ) -> TResult {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `K_RESULT_FALSE` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: host-called entry, a panic crossing the boundary aborts (thread-model.md).
         hifishifter_plugin_core::guard_ffi(K_RESULT_FALSE, || {
             if info.is_null() || !(0..=2).contains(&index) {
                 return K_INVALID_ARGUMENT;
             }
-            // SAFETY: info 是宿主提供的可写 PClassInfoW。
+            // SAFETY: info is a host-provided writable PClassInfoW.
             let info = unsafe { &mut *info.cast::<PClassInfoW>() };
-            // SAFETY: POD 清零。
+            // SAFETY: POD, zeroing is valid.
             unsafe { std::ptr::write_bytes(info as *mut PClassInfoW, 0, 1) };
             info.cardinality = K_MANY_INSTANCES;
             let Some(declaration) = class_declaration(index) else {
@@ -666,8 +577,7 @@ unsafe extern "system" fn factory_set_host_context(
     _context: *mut c_void,
 ) -> TResult {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `K_RESULT_FALSE` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: host-called entry, a panic crossing the boundary aborts (thread-model.md).
         hifishifter_plugin_core::guard_ffi(K_RESULT_FALSE, || K_RESULT_OK)
     }
 }
@@ -679,18 +589,17 @@ unsafe extern "system" fn factory_create_instance(
     obj: *mut *mut c_void,
 ) -> TResult {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `K_RESULT_FALSE` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: host-called entry, a panic crossing the boundary aborts (thread-model.md).
         hifishifter_plugin_core::guard_ffi(K_RESULT_FALSE, || {
             if obj.is_null() {
                 return K_INVALID_ARGUMENT;
             }
-            // SAFETY: obj 是宿主提供的输出槽。
+            // SAFETY: obj is a host-provided output slot.
             unsafe { *obj = std::ptr::null_mut() };
             if cid.is_null() || iid.is_null() {
                 return K_INVALID_ARGUMENT;
             }
-            // SAFETY: cid 指向宿主从 getClassInfo 拿到的 16 字节 TUID。
+            // SAFETY: cid points at a 16-byte TUID the host got from getClassInfo.
             let cid = unsafe { std::slice::from_raw_parts(cid as *const u8, 16) };
             hifishifter_plugin::log_line(&format!(
                 "factory createInstance cid={} iid={}",
@@ -702,15 +611,17 @@ unsafe extern "system" fn factory_create_instance(
                     return K_NO_INTERFACE;
                 };
                 let base = Box::into_raw(processor) as *mut c_void;
-                // SAFETY: base 是新分配的 Processor，iid/obj 来自宿主。
+                // SAFETY: base is a newly allocated Processor; iid/obj come from the host.
                 let result = unsafe { component_query_interface(base, iid as *const u8, obj) };
                 if result != K_RESULT_OK {
-                    // 宿主没有要任何我们实现的接口：按 VST3 约定销毁刚创建的对象。
-                    // SAFETY: 引用计数仍为 1，且未把指针交给宿主。
+                    // The host asked for none of our interfaces: destroy the object per VST3.
+                    // SAFETY: the refcount is still 1 and the pointer was not handed to the host.
                     unsafe { drop(Box::from_raw(base as *mut Processor)) };
                 } else {
-                    // queryInterface 已交出一个宿主引用；工厂必须消耗自己的初始引用。
-                    // SAFETY: 宿主 owning 引用仍保留对象，此处仅减少工厂的那一份。
+                    // queryInterface handed out a host reference; the factory must consume its own
+                    // initial reference.
+                    // SAFETY: the host owning reference keeps the object; this only drops the
+                    // factory reference.
                     unsafe { processor_release(base as *mut Processor) };
                 }
                 return result;
@@ -719,50 +630,44 @@ unsafe extern "system" fn factory_create_instance(
                 let Some(adapter) = new_main_factory_adapter() else {
                     return K_NO_INTERFACE;
                 };
-                // VST3 契约：`createInstance` 只交付宿主**确实请求**的接口；请求的 IID
-                // 不受支持时必须销毁刚建的对象并回 `kNoInterface`。此前这里无条件交出
-                // 主接口 —— 宿主若问的是别的接口，就会拿着**错误的 vtable** 去调用方法，
-                // 而故障点会落在宿主的代码里（实测 Cubase 15 在 `araservice.dll` 内
-                // 空指针写入崩溃，我们的模块既不在栈上、也不在崩溃进程的模块表里，
-                // 正是"宿主用了不属于它的接口"这类问题的典型形态）。
-                //
-                // 适配器支持的两个接口：`ARA::IMainFactory`（自身）与 `FUnknown`（基类，
-                // 同一对象基址）。两者都直接把主接口交出去。
+                // VST3 contract: `createInstance` hands out only the interface the host really
+                // requested; for an unsupported IID destroy the object and answer `kNoInterface`
+                // (handing out the main interface unconditionally crashed hosts; see the design
+                // notes). The adapter supports `ARA::IMainFactory` and `FUnknown` (same base).
                 let supported = unsafe { iid_matches(iid as *const u8, IID_FUNKNOWN) }
                     || ara_iid_words(Ara2Vst3InterfaceKind::MainFactory)
                         .is_some_and(|words| unsafe { iid_matches(iid as *const u8, words) });
                 if !supported {
-                    // `adapter` 在此 drop：消耗它唯一的 COM 引用，宿主拿不到对象。
+                    // `adapter` is dropped here: its only COM reference is consumed.
                     hifishifter_plugin::log_line(
                         "factory createInstance ARA main factory: unsupported iid",
                     );
                     return K_NO_INTERFACE;
                 }
-                // 【为什么记这一行】创建 ARA 主工厂是宿主**明确要走 ARA 路径**的第一个
-                // 信号（Cubase 实测：加载前创建了它两次）。把它与"之后是否真的绑定了
-                // 文档控制器"放在同一条时间线上，一眼就能看出宿主走到哪一步停住。
+                // Logged: creating the ARA main factory is the first signal that the host wants
+                // the ARA path, so it shares a timeline with the later document-controller bind.
                 hifishifter_plugin::log_line("factory createInstance ARA main factory");
                 let raw = adapter.as_raw();
-                // 交付成功：把适配器泄漏给宿主管理引用计数，直到最终 release。
+                // Delivered: leak the adapter to the host, which manages the refcount until the
+                // final release.
                 std::mem::forget(adapter);
-                // SAFETY: obj 是宿主提供的输出槽。
+                // SAFETY: obj is a host-provided output slot.
                 unsafe { *obj = raw };
                 return K_RESULT_OK;
             }
             if cid == CONTROLLER_CID {
                 let controller = Box::into_raw(Box::new(EditController::new())) as *mut c_void;
-                // SAFETY: controller 是新分配的控制器对象。
+                // SAFETY: controller is a newly allocated controller object.
                 let result =
                     unsafe { edit_controller_query_interface(controller, iid as *const u8, obj) };
                 if result != K_RESULT_OK {
-                    // 宿主没有要任何我们实现的接口：按 VST3 约定销毁刚创建的对象。
-                    // SAFETY: 引用计数仍为 1，且未把指针交给宿主。
+                    // The host asked for none of our interfaces: destroy the object per VST3.
+                    // SAFETY: the refcount is still 1 and the pointer was not handed to the host.
                     unsafe { drop(Box::from_raw(controller as *mut EditController)) };
                 } else {
-                    // queryInterface 已交出一个宿主引用；工厂必须消耗自己的初始引用。
-                    // 此前漏掉这一步：每交付一个控制器实例就永久泄漏一份
-                    // ConnectionState（含 Arc 与两个 Mutex），宿主反复插拔 FX 时慢性增长。
-                    // SAFETY: 宿主 owning 引用仍保留对象，此处仅减少工厂的那一份。
+                    // queryInterface handed out a host reference; the factory must consume its own
+                    // initial reference (otherwise each controller leaks a ConnectionState).
+                    // SAFETY: the host owning reference keeps the object; this only drops the factory reference.
                     unsafe { edit_controller_release(controller) };
                 }
                 return result;
@@ -785,7 +690,7 @@ static FACTORY_VTBL: PluginFactoryVtbl = PluginFactoryVtbl {
     set_host_context: factory_set_host_context,
 };
 
-/// 返回进程级单例工厂指针（每次调用增加一个引用，符合 VST3 约定）。
+/// Returns the process-level singleton factory pointer (adds one reference per call, per VST3).
 pub fn get_plugin_factory() -> *mut c_void {
     hifishifter_plugin::log_line("GetPluginFactory called");
     FACTORY.refcount.fetch_add(1, Ordering::AcqRel);
@@ -793,99 +698,89 @@ pub fn get_plugin_factory() -> *mut c_void {
 }
 
 // ---------------------------------------------------------------------------
-// 处理器组件对象（IComponent + IAudioProcessor + ARA 入口点转发）
+// Processor component object (IComponent + IAudioProcessor + ARA entry point forwarding)
 // ---------------------------------------------------------------------------
 
-/// `IComponent` 的 vtbl（含继承自 `IPluginBase` / `FUnknown` 的槽位）。
+/// Vtable of `IComponent` (including the slots inherited from `IPluginBase` / `FUnknown`).
 #[repr(C)]
 pub struct ComponentVtbl {
-    /// `FUnknown::queryInterface`。
+    /// `FUnknown::queryInterface`.
     pub query_interface:
         unsafe extern "system" fn(*mut c_void, *const u8, *mut *mut c_void) -> TResult,
-    /// `FUnknown::addRef`。
+    /// `FUnknown::addRef`.
     pub add_ref: unsafe extern "system" fn(*mut c_void) -> u32,
-    /// `FUnknown::release`。
+    /// `FUnknown::release`.
     pub release: unsafe extern "system" fn(*mut c_void) -> u32,
-    /// `IPluginBase::initialize`。
+    /// `IPluginBase::initialize`.
     pub initialize: unsafe extern "system" fn(*mut c_void, *mut c_void) -> TResult,
-    /// `IPluginBase::terminate`。
+    /// `IPluginBase::terminate`.
     pub terminate: unsafe extern "system" fn(*mut c_void) -> TResult,
-    /// `IComponent::getControllerClassId`。
+    /// `IComponent::getControllerClassId`.
     pub get_controller_class_id: unsafe extern "system" fn(*mut c_void, *mut u8) -> TResult,
-    /// `IComponent::setIoMode`。
+    /// `IComponent::setIoMode`.
     pub set_io_mode: unsafe extern "system" fn(*mut c_void, i32) -> TResult,
-    /// `IComponent::getBusCount`。
+    /// `IComponent::getBusCount`.
     pub get_bus_count: unsafe extern "system" fn(*mut c_void, i32, i32) -> i32,
-    /// `IComponent::getBusInfo`。
+    /// `IComponent::getBusInfo`.
     pub get_bus_info:
         unsafe extern "system" fn(*mut c_void, i32, i32, i32, *mut BusInfo) -> TResult,
-    /// `IComponent::getRoutingInfo`。
+    /// `IComponent::getRoutingInfo`.
     pub get_routing_info:
         unsafe extern "system" fn(*mut c_void, *mut RoutingInfo, *mut RoutingInfo) -> TResult,
-    /// `IComponent::activateBus`。
+    /// `IComponent::activateBus`.
     pub activate_bus: unsafe extern "system" fn(*mut c_void, i32, i32, i32, i8) -> TResult,
-    /// `IComponent::setActive`。
+    /// `IComponent::setActive`.
     pub set_active: unsafe extern "system" fn(*mut c_void, i8) -> TResult,
-    /// `IComponent::setState`。
+    /// `IComponent::setState`.
     pub set_state: unsafe extern "system" fn(*mut c_void, *mut c_void) -> TResult,
-    /// `IComponent::getState`。
+    /// `IComponent::getState`.
     pub get_state: unsafe extern "system" fn(*mut c_void, *mut c_void) -> TResult,
 }
 
-/// `IAudioProcessor` 的 vtbl（独立的子对象，避免与 `IComponent` 槽位冲突）。
+/// Vtable of `IAudioProcessor` (a separate sub-object, avoiding slot conflicts with `IComponent`).
 #[repr(C)]
 pub struct AudioProcessorVtbl {
-    /// `FUnknown::queryInterface`。
+    /// `FUnknown::queryInterface`.
     pub query_interface:
         unsafe extern "system" fn(*mut c_void, *const u8, *mut *mut c_void) -> TResult,
-    /// `FUnknown::addRef`。
+    /// `FUnknown::addRef`.
     pub add_ref: unsafe extern "system" fn(*mut c_void) -> u32,
-    /// `FUnknown::release`。
+    /// `FUnknown::release`.
     pub release: unsafe extern "system" fn(*mut c_void) -> u32,
-    /// `IAudioProcessor::setBusArrangements`。
+    /// `IAudioProcessor::setBusArrangements`.
     pub set_bus_arrangements:
         unsafe extern "system" fn(*mut c_void, *mut u64, i32, *mut u64, i32) -> TResult,
-    /// `IAudioProcessor::getBusArrangement`。
+    /// `IAudioProcessor::getBusArrangement`.
     pub get_bus_arrangement: unsafe extern "system" fn(*mut c_void, i32, i32, *mut u64) -> TResult,
-    /// `IAudioProcessor::canProcessSampleSize`。
+    /// `IAudioProcessor::canProcessSampleSize`.
     pub can_process_sample_size: unsafe extern "system" fn(*mut c_void, i32) -> TResult,
-    /// `IAudioProcessor::getLatencySamples`。
+    /// `IAudioProcessor::getLatencySamples`.
     pub get_latency_samples: unsafe extern "system" fn(*mut c_void) -> u32,
-    /// `IAudioProcessor::setupProcessing`。
+    /// `IAudioProcessor::setupProcessing`.
     pub setup_processing: unsafe extern "system" fn(*mut c_void, *mut ProcessSetup) -> TResult,
-    /// `IAudioProcessor::setProcessing`。
+    /// `IAudioProcessor::setProcessing`.
     pub set_processing: unsafe extern "system" fn(*mut c_void, i8) -> TResult,
-    /// `IAudioProcessor::process`。
+    /// `IAudioProcessor::process`.
     pub process: unsafe extern "system" fn(*mut c_void, *mut c_void) -> TResult,
-    /// `IAudioProcessor::getTailSamples`。
+    /// `IAudioProcessor::getTailSamples`.
     pub get_tail_samples: unsafe extern "system" fn(*mut c_void) -> u32,
 }
 
-/// `Vst::IProcessContextRequirements` 的 vtbl。
-///
-/// 【为什么是**独立子对象**而不是给 `AudioProcessorVtbl` 追加第 12 个槽】
-/// SDK 的原声明是 `class IProcessContextRequirements : public FUnknown` ——
-/// 它**不**继承 `IAudioProcessor`（对比 `IComponentHandler2 : public FUnknown`、
-/// `IComponentHandler3 : public FUnknown`，这是 VST3 对"扩展接口"的一贯写法）。
-/// 因此它的 vtable 只有 4 个槽：`FUnknown` 的 3 个 + `getProcessContextRequirements`。
-/// 若误按"继承 IAudioProcessor"去追加第 12 槽，宿主会在**槽 3** 上调
-/// `getProcessContextRequirements`，而那里是 `setBusArrangements` —— 宿主会拿着
-/// 一个返回值当位掩码用。这类错误在宿主里表现为随机的图优化异常，极难归因。
-///
-/// 返回指针沿用 `connection_vtbl` 的既有手法：指向对象内嵌的 vtbl 字段，
-/// 由 `base_from_context_requirements` 反解回 `Processor`。
+/// Vtable of `Vst::IProcessContextRequirements`: an independent sub-object with 4 slots (not a
+/// 12th slot of `AudioProcessorVtbl`; see the design notes). The returned pointer points at the
+/// embedded vtbl field and `base_from_context_requirements` maps it back to `Processor`.
 #[repr(C)]
 pub struct ProcessContextRequirementsVtbl {
     pub base: UnknownVtbl,
-    /// `IProcessContextRequirements::getProcessContextRequirements`。
+    /// `IProcessContextRequirements::getProcessContextRequirements`.
     pub get_process_context_requirements: unsafe extern "system" fn(*mut c_void) -> u32,
 }
 
-/// 处理器对象。
+/// The processor object.
 ///
-/// 前三个字段（组件 vtbl 指针、共享引用计数、处理器子对象 vtbl 指针）是布局契约：
-/// `IComponent*` 指向对象首地址，`IAudioProcessor*` 指向 `audio_vtbl` 字段地址。
-/// 其余字段只被 Rust 侧使用。
+/// Layout contract: the first three fields (component vtbl pointer, shared refcount, processor
+/// sub-object vtbl pointer). `IComponent*` points at the object start and `IAudioProcessor*` at the
+/// `audio_vtbl` field; the other fields are Rust-only.
 #[repr(C)]
 struct Processor {
     component_vtbl: *const ComponentVtbl,
@@ -896,34 +791,29 @@ struct Processor {
     active: AtomicI32,
     connection_vtbl: *const crate::connection::ConnectionVtbl,
     connection: crate::connection::ConnectionState,
-    /// `IProcessContextRequirements` 子对象（见该 vtbl 的说明）。
-    ///
-    /// 【为什么每个实例一份而不是共享静态】子对象身份必须与拥有者一一对应：
-    /// 宿主可能对同一模块的多个实例各查一次，而 `queryInterface` 返回的指针
-    /// 要能被反解回**正确的那个** `Processor`。共享一个静态对象会让两个实例
-    /// 拿到同一个地址。
+    /// `IProcessContextRequirements` sub-object, one per instance (not a shared static) so the
+    /// pointer maps back to the right `Processor`.
     context_requirements_vtbl: *const ProcessContextRequirementsVtbl,
     route: hifishifter_plugin::editor::RouteLease,
 }
 
 impl Processor {
-    /// 建立处理器：为每个实例单独建一个 companion 处理器绑定 + ARA 入口适配器，
-    /// 这样多个实例不会互相抢同一次绑定。
+    /// Builds the processor: one companion processor binding plus ARA entry adapter per instance,
+    /// so instances do not compete for one binding.
     fn create() -> Option<Box<Processor>> {
         let runtime = hifishifter_plugin::runtime::runtime()?;
-        // 【音频线程零分配】这两个开关用环境变量初始化（会分配 String）。
-        // 在组件创建时（宿主 UI 线程）预热，音频回调第一次进入时就不再分配。
+        // Audio thread: no allocation. These two switches are initialized from environment
+        // variables (allocating a `String`), so warm them up at creation on the host UI thread.
         let _ = hifishifter_plugin::audio_stats::buffer_audit_enabled();
-        // 【宿主身份必须在 create 解析一次】initialize 不一定会被调用，getName 也
-        // 可能返回 unknown；预览判定不能挂在一个只在 initialize 写的诊断字段上。
+        // Resolve the host identity once in `create`: `initialize` may not be called and
+        // `getName` may return unknown.
         crate::connection::resolve_and_record_host_identity();
         let extension_owner = Arc::new(ExtensionOwner::default());
         extension_owner.warm_audio_caches();
         let route = hifishifter_plugin::editor::RouteLease::new(&extension_owner);
-        // 【为什么把 factory/roles 交给 HostEntry】companion 的 "already bound" 是
-        // 处理器级的：宿主重开工程会复用同一个 `Processor`，而上一份文档关闭后
-        // 这个一次性标志仍然为真。`HostEntry` 必须在同一个位置重建一个等价绑定，
-        // 所以它需要原始构造参数，而不是只拿一次创建好的对象。
+        // `HostEntry` gets factory/roles because the companion's "already bound" flag is
+        // processor-level and a reopened project reuses this `Processor`; it must rebuild an
+        // equivalent binding from the original arguments.
         let entry = HostEntry::new(
             runtime.companion.clone(),
             CompanionRoles::all(),
@@ -946,39 +836,39 @@ impl Processor {
     }
 }
 
-/// 处理器子对象相对对象基址的偏移。
+/// Offset of the processor sub-object relative to the object base.
 fn audio_offset() -> usize {
     offset_of!(Processor, audio_vtbl)
 }
 
-/// 从 `IAudioProcessor*` 回到对象基址。
+/// From `IAudioProcessor*` back to the object base.
 unsafe fn base_from_audio(audio: *mut c_void) -> *mut Processor {
-    // SAFETY: audio 由 audio_ptr 生成，指向 Processor 的 audio_vtbl 字段。
+    // SAFETY: audio comes from audio_ptr and points at the audio_vtbl field of the Processor.
     unsafe { (audio as *mut u8).sub(audio_offset()) as *mut Processor }
 }
 
-/// 取 `IAudioProcessor*`（即 audio_vtbl 字段地址）。
+/// Takes `IAudioProcessor*` (the address of the audio_vtbl field).
 unsafe fn audio_ptr(processor: *mut Processor) -> *mut c_void {
-    // SAFETY: processor 是活动对象，addr_of 不产生引用。
+    // SAFETY: processor is a live object; addr_of creates no reference.
     unsafe { std::ptr::addr_of!((*processor).audio_vtbl) as *mut c_void }
 }
 
-/// 递增共享引用计数。
+/// Increments the shared refcount.
 unsafe fn processor_add_ref(processor: *mut Processor) -> u32 {
-    // SAFETY: processor 是活动对象。
+    // SAFETY: processor is a live object.
     unsafe { (*processor).refcount.fetch_add(1, Ordering::AcqRel) as u32 + 1 }
 }
 
-/// 递减共享引用计数，归零时销毁对象。
+/// Decrements the shared refcount and destroys the object at zero.
 unsafe fn processor_release(processor: *mut Processor) -> u32 {
-    // SAFETY: processor 是活动对象。
+    // SAFETY: processor is a live object.
     let previous = unsafe { (*processor).refcount.fetch_sub(1, Ordering::AcqRel) };
     let remaining = previous - 1;
     if remaining == 0 {
         unsafe {
             (*processor).extension_owner.stop_editor();
         }
-        // SAFETY: 引用计数归零，且没有其它持有者。
+        // SAFETY: the refcount reached zero and there is no other holder.
         unsafe { drop(Box::from_raw(processor)) };
     }
     remaining as u32
@@ -990,13 +880,12 @@ unsafe extern "system" fn component_query_interface(
     obj: *mut *mut c_void,
 ) -> TResult {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `K_NO_INTERFACE` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: host-called entry, a panic crossing the boundary aborts (thread-model.md).
         hifishifter_plugin_core::guard_ffi(K_NO_INTERFACE, || {
             if obj.is_null() {
                 return K_INVALID_ARGUMENT;
             }
-            // SAFETY: obj 是宿主提供的输出槽。
+            // SAFETY: obj is a host-provided output slot.
             unsafe { *obj = std::ptr::null_mut() };
             let processor = this as *mut Processor;
             if unsafe { crate::connection::is_connection(iid) } {
@@ -1006,9 +895,8 @@ unsafe extern "system" fn component_query_interface(
                 }
                 return K_RESULT_OK;
             }
-            // `IProcessContextRequirements`（VST 3.7 起 mandatory）。宿主在 Setup Done 时
-            // 查一次并缓存，因此这里必须**先于**通用未命中日志返回，否则日志会把它
-            // 记成"宿主查了个我们不认识的接口"。
+            // `IProcessContextRequirements` (mandatory since VST 3.7): the host queries it once at
+            // Setup Done, so return before the generic miss log.
             if unsafe { iid_matches(iid, IID_IPROCESS_CONTEXT_REQUIREMENTS) } {
                 hifishifter_plugin::log_line(
                     "component queryInterface hit IProcessContextRequirements",
@@ -1019,7 +907,7 @@ unsafe extern "system" fn component_query_interface(
                 }
                 return K_RESULT_OK;
             }
-            // FUnknown / IPluginBase / IComponent 共用对象基址。
+            // FUnknown / IPluginBase / IComponent share the object base.
             if unsafe { iid_matches(iid, IID_FUNKNOWN) }
                 || unsafe { iid_matches(iid, IID_IPLUGIN_BASE) }
                 || unsafe { iid_matches(iid, IID_ICOMPONENT) }
@@ -1027,32 +915,27 @@ unsafe extern "system" fn component_query_interface(
                 if unsafe { iid_matches(iid, IID_ICOMPONENT) } {
                     hifishifter_plugin::log_line("component queryInterface hit IComponent");
                 }
-                // SAFETY: processor 是活动对象。
+                // SAFETY: processor is a live object.
                 unsafe { processor_add_ref(processor) };
-                // SAFETY: 输出槽非空。
+                // SAFETY: the output slot is non-null.
                 unsafe { *obj = this };
                 return K_RESULT_OK;
             }
             if unsafe { iid_matches(iid, IID_IAUDIO_PROCESSOR) } {
                 hifishifter_plugin::log_line("component queryInterface hit IAudioProcessor");
-                // SAFETY: processor 是活动对象。
+                // SAFETY: processor is a live object.
                 unsafe { processor_add_ref(processor) };
-                // SAFETY: 输出槽非空。
+                // SAFETY: the output slot is non-null.
                 unsafe { *obj = audio_ptr(processor) };
                 return K_RESULT_OK;
             }
-            // ARA 入口点：转发给 companion 适配器，由它做 IID 匹配与引用计数。
-            // 关键：必须先按宿主**实际请求的 IID** 判断，不能无条件转发 ——
-            // companion 的 query_interface(kind) 是按给定 kind 去问"你支持这个 ARA 接口吗"，
-            // 它永远会成功。若宿主问的是别的接口（实测会问 IEditController），
-            // 无条件返回 ARA 指针会让宿主用错误的 vtable 调用方法而崩溃。
-            // SAFETY: processor 是活动对象；entry 在对象生命周期内有效。
-            // 【宿主兼容闸门】VEGAS 家族（ACID Pro 11 实测）的 VST3 桥会把扫描期命中
-            // ARA 入口点的模块记成 ARA 插件，随后在添加路径里因自家基础设施缺失直接
-            // 拒绝加载（0x8004E204，模块根本不被加载）——对该家族隐藏入口点，让插件
-            // 以普通插入形态加载。证据链与开关见
-            // `hifishifter_plugin::host_identity::hide_ara_entry_points`；
-            // `HIFISHIFTER_NO_ARA=1` 仍是不分宿主的全局探针。
+            // ARA entry points are forwarded to the companion adapter (IID matching and
+            // refcounting). Judge by the IID the host really requested first: forwarding
+            // unconditionally makes the host call methods with the wrong vtable.
+            // SAFETY: processor is a live object; entry is valid for the object lifetime.
+            // Host compatibility gate: entry points are hidden for the VEGAS family (see
+            // `hifishifter_plugin::host_identity::hide_ara_entry_points`);
+            // `HIFISHIFTER_NO_ARA=1` is still a global probe regardless of host.
             let ara_hidden = hifishifter_plugin::host_identity::hide_ara_entry_points();
             let mut requested_ara_kind = None;
             for kind in [
@@ -1075,14 +958,13 @@ unsafe extern "system" fn component_query_interface(
                                 "component queryInterface ARA hit iid={}",
                                 unsafe { hex_iid(iid) }
                             ));
-                            // SAFETY: 输出槽非空。
+                            // SAFETY: the output slot is non-null.
                             unsafe { *obj = interface };
                             return K_RESULT_OK;
                         }
                     }
                 } else {
-                    // 命中 ARA IID 但被闸门隐藏：单独记一行，把"为什么 miss"说清楚，
-                    // 不落进泛泛的 queryInterface miss。
+                    // ARA IID hit but hidden by the gate: log it separately to explain the miss.
                     hifishifter_plugin::log_line(&format!(
                         "component queryInterface ARA hidden for this host (vegas-family bridge rejects ARA-flagged modules; HIFISHIFTER_FORCE_ARA=1 overrides) iid={}",
                         unsafe { hex_iid(iid) }
@@ -1097,10 +979,9 @@ unsafe extern "system" fn component_query_interface(
 
 unsafe extern "system" fn component_add_ref(this: *mut c_void) -> u32 {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `0` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: host-called entry, a panic crossing the boundary aborts (thread-model.md).
         hifishifter_plugin_core::guard_ffi(0, || {
-            // SAFETY: this 是组件接口指针（对象基址）。
+            // SAFETY: this is the component interface pointer (object base).
             unsafe { processor_add_ref(this as *mut Processor) }
         })
     }
@@ -1108,10 +989,9 @@ unsafe extern "system" fn component_add_ref(this: *mut c_void) -> u32 {
 
 unsafe extern "system" fn component_release(this: *mut c_void) -> u32 {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `0` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: host-called entry, a panic crossing the boundary aborts (thread-model.md).
         hifishifter_plugin_core::guard_ffi(0, || {
-            // SAFETY: this 是组件接口指针（对象基址）。
+            // SAFETY: this is the component interface pointer (object base).
             unsafe { processor_release(this as *mut Processor) }
         })
     }
@@ -1119,10 +999,10 @@ unsafe extern "system" fn component_release(this: *mut c_void) -> u32 {
 
 unsafe extern "system" fn component_initialize(this: *mut c_void, context: *mut c_void) -> TResult {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `K_RESULT_FALSE` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: host-called entry, a panic crossing the boundary aborts (thread-model.md).
         hifishifter_plugin_core::guard_ffi(K_RESULT_FALSE, || {
-            // QI/GetApi可重入释放宿主组件引用；短引用只保活本次调用的插件存储，不保活project/take。
+            // QI/GetApi may re-entrantly release the host component reference; the short
+            // reference only keeps the plugin storage of this call alive, not the project/take.
             struct CallReference(*mut c_void);
             impl Drop for CallReference {
                 fn drop(&mut self) {
@@ -1144,7 +1024,8 @@ unsafe extern "system" fn component_initialize(this: *mut c_void, context: *mut 
                 (*(this as *mut Processor)).connection.initialize(context);
             }
             if owner.is_closed() {
-                // QI可能先重入close再返回新引用；拒绝初始化时不能把该引用留在closed connection。
+                // QI may re-enter close before returning a new reference; on a rejected
+                // initialization that reference must not stay in a closed connection.
                 unsafe {
                     (*this.cast::<Processor>()).connection.close();
                 }
@@ -1159,8 +1040,8 @@ unsafe extern "system" fn component_initialize(this: *mut c_void, context: *mut 
                 }
                 return K_RESULT_FALSE;
             }
-            // 走到这里说明组件没有在 QI/bind 期间被重入关闭；此时才读一次宿主应用名
-            // （只用于诊断，见 `connection::host_application_name`）。
+            // Reaching here means no re-entrant close during QI/bind; only now read the host
+            // application name once (diagnostics only, see `connection::host_application_name`).
             unsafe {
                 (*this.cast::<Processor>()).connection.record_host_name();
             }
@@ -1172,8 +1053,7 @@ unsafe extern "system" fn component_initialize(this: *mut c_void, context: *mut 
 
 unsafe extern "system" fn component_terminate(this: *mut c_void) -> TResult {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `K_RESULT_FALSE` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: host-called entry, a panic crossing the boundary aborts (thread-model.md).
         hifishifter_plugin_core::guard_ffi(K_RESULT_FALSE, || {
             unsafe {
                 let processor = &*(this as *mut Processor);
@@ -1191,14 +1071,13 @@ unsafe extern "system" fn component_get_controller_class_id(
     class_id: *mut u8,
 ) -> TResult {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `K_RESULT_FALSE` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: host-called entry, a panic crossing the boundary aborts (thread-model.md).
         hifishifter_plugin_core::guard_ffi(K_RESULT_FALSE, || {
             if class_id.is_null() {
                 return K_INVALID_ARGUMENT;
             }
-            // 探针提供一个最小编辑器控制器：REAPER 需要它才能完成 ARA 插入。
-            // SAFETY: class_id 是宿主提供的可写 TUID。
+            // The probe provides a minimal edit controller: REAPER needs it to finish ARA insertion.
+            // SAFETY: class_id is a host-provided writable TUID.
             unsafe { std::ptr::copy_nonoverlapping(CONTROLLER_CID.as_ptr(), class_id, 16) };
             hifishifter_plugin::log_line("IComponent::getControllerClassId -> controller class id");
             K_RESULT_OK
@@ -1208,8 +1087,7 @@ unsafe extern "system" fn component_get_controller_class_id(
 
 unsafe extern "system" fn component_set_io_mode(_this: *mut c_void, _mode: i32) -> TResult {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `K_RESULT_FALSE` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: host-called entry, a panic crossing the boundary aborts (thread-model.md).
         hifishifter_plugin_core::guard_ffi(K_RESULT_FALSE, || K_RESULT_OK)
     }
 }
@@ -1220,8 +1098,7 @@ unsafe extern "system" fn component_get_bus_count(
     _direction: i32,
 ) -> i32 {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `0` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: host-called entry, a panic crossing the boundary aborts (thread-model.md).
         hifishifter_plugin_core::guard_ffi(0, || if media_type == 0 { 1 } else { 0 })
     }
 }
@@ -1234,29 +1111,23 @@ unsafe extern "system" fn component_get_bus_info(
     bus: *mut BusInfo,
 ) -> TResult {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `K_RESULT_FALSE` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: host-called entry, a panic crossing the boundary aborts (thread-model.md).
         hifishifter_plugin_core::guard_ffi(K_RESULT_FALSE, || {
             if bus.is_null() || media_type != 0 || index != 0 {
                 return K_INVALID_ARGUMENT;
             }
-            // SAFETY: bus 是宿主提供的可写 BusInfo。
+            // SAFETY: bus is a host-provided writable BusInfo.
             let bus = unsafe { &mut *bus };
-            // SAFETY: POD 清零。
+            // SAFETY: POD, zeroing is valid.
             unsafe { std::ptr::write_bytes(bus as *mut BusInfo, 0, 1) };
             bus.media_type = 0;
             bus.direction = direction;
-            // 如实报告**协商结果**：`setBusArrangements` 接受宿主给出的任意扬声器布局
-            // （值是位掩码：kMono=1、kStereo=3、5.1=63…），声道数即置位数。此前
-            // `1 => 1, _ => 2` 的映射只认 mono/stereo —— 宿主协商 5.1 时
-            // `getBusArrangement` 回 6、这里却报 2，注释与两处实现互相矛盾。渲染面已
-            // 泛化到任意声道数（`copy_block` 只处理前两个声道，`audio_abi::clear_outputs`
-            // 按 `num_channels` 清零其余），所以这里照实报即可。未协商时
-            // `bus_arrangement` 默认 kStereo(3) ⇒ 2。
+            // Report the negotiated result: any speaker arrangement is accepted and the channel
+            // count is the number of set bits; kStereo(3) => 2 when nothing was negotiated.
             bus.channel_count = if this.is_null() {
                 2
             } else {
-                // SAFETY: `this` 是存活 component（即 `Processor`）。
+                // SAFETY: `this` is a live component (a `Processor`).
                 unsafe {
                     (*this.cast::<Processor>())
                         .extension_owner
@@ -1267,9 +1138,7 @@ unsafe extern "system" fn component_get_bus_info(
             bus.bus_type = 0;
             bus.flags = 1; // kDefaultActive
 
-            // 【为什么用共享常量】宿主的路由界面把总线名直接显示给用户；CLAP 的端口名
-            // 是同一件事的另一种 ABI。此前这里写死单字符 'M'、CLAP 那边是空串 ——
-            // 同一个插件在两种外壳里显示成两个名字。
+            // Shared constant so the bus name is the same in the VST3 and CLAP shells.
             copy_wide_str(&mut bus.name, hifishifter_plugin_core::MAIN_BUS_NAME);
             K_RESULT_OK
         })
@@ -1282,8 +1151,7 @@ unsafe extern "system" fn component_get_routing_info(
     _out_info: *mut RoutingInfo,
 ) -> TResult {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `K_RESULT_FALSE` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: host-called entry, a panic crossing the boundary aborts (thread-model.md).
         hifishifter_plugin_core::guard_ffi(K_RESULT_FALSE, || K_NOT_IMPLEMENTED)
     }
 }
@@ -1296,41 +1164,32 @@ unsafe extern "system" fn component_activate_bus(
     _state: i8,
 ) -> TResult {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `K_RESULT_FALSE` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: host-called entry, a panic crossing the boundary aborts (thread-model.md).
         hifishifter_plugin_core::guard_ffi(K_RESULT_FALSE, || K_RESULT_OK)
     }
 }
 
 unsafe extern "system" fn component_set_active(this: *mut c_void, state: i8) -> TResult {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `K_RESULT_FALSE` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: host-called entry, a panic crossing the boundary aborts (thread-model.md).
         hifishifter_plugin_core::guard_ffi(K_RESULT_FALSE, || {
             let _callback = hifishifter_plugin::ara_callback_scope("setActive");
             let processor = this as *mut Processor;
-            // SAFETY: processor 是活动对象。
+            // SAFETY: processor is a live object.
             unsafe { (*processor).active.store(state as i32, Ordering::SeqCst) };
-            // SAFETY: processor 是活动对象。
+            // SAFETY: processor is a live object.
             let owner = unsafe { (*processor).extension_owner.clone() };
             if state != 0 {
-                // 【为什么在 setActive 上重建宿主适配器】组件初始化线程与宿主真正
-                // 运行模型/UI 回调的线程可能不同（工程加载线程 vs UI 线程），而
-                // `NativeHost` 的所有查询都要求回到它绑定的线程。旧适配器线程不匹配
-                // 时，`refresh_ui_inventory` / `refresh_host_geometry` 会静默失败，
-                // 表现为"等待宿主音频"。这里用组件持有的 `IHostApplication` 引用
-                // 在**当前**线程重建一次；失败只降级为 ARA-only，不会比现状更糟。
+                // Rebuild the host adapter on `setActive`: the component init thread may differ
+                // from the host model/UI thread and `NativeHost` queries must stay on their bound
+                // thread. A failure only degrades to ARA-only.
                 let host = unsafe { (*processor).connection.host_raw() };
                 if !host.is_null() && owner.native_adapter_unavailable() {
                     unsafe { owner.rebind_host_adapter(host) };
                 }
-                // 【为什么记这一行】`setActive` 是 ARA 绑定窗口的关闭点：契约规定
-                // `bindToDocumentControllerWithRoles` 只能在它之前调用（ARAVST3.h 的
-                // `IPlugInEntryPoint2`）。`ara_bound` 为假就是"宿主把本插件当普通插入
-                // 效果器"的直接证据 —— Cubase 实测正是如此，而此前日志里没有任何一行
-                // 直接说出这件事，得靠对比两个会话才能推断。
-                // 激活序列（恢复挂起预览 / 清上一遍几何 / 主动重同步）由共享生命周期入口给出：
-                // CLAP 的 activate 调的是同一个方法。
+                // Logged: `setActive` closes the ARA binding window, so `ara_bound == false` is
+                // direct evidence of "host treats the plugin as a normal insert". The activation
+                // sequence comes from the shared lifecycle entry (CLAP `activate` calls the same).
                 owner.component_activated();
                 hifishifter_plugin::log_line(&format!(
                     "IComponent::setActive({state}): ara_bound={}",
@@ -1339,9 +1198,8 @@ unsafe extern "system" fn component_set_active(this: *mut c_void, state: i8) -> 
             } else {
                 owner.component_deactivated();
                 hifishifter_plugin::log_line(&format!("IComponent::setActive({state})"));
-                // 【为什么在这里落盘】`setActive(0)` 是宿主"这次用完了"的时刻，也常常是
-                // 挂起前的最后一站（编辑器关掉、工程被卸载）。日志的 2 秒年龄闸兜不住
-                // "紧接着就冻住"这一类；卸载点主动落一次，成本是一次 write。
+                // Flush logs here: `setActive(0)` is often the last stop before suspension and the
+                // 2-second age gate cannot catch "frozen right after"; the cost is one write.
                 hifishifter_plugin::diagnostics::flush_pending();
             }
             K_RESULT_OK
@@ -1353,9 +1211,8 @@ unsafe extern "system" fn component_set_state(this: *mut c_void, state: *mut c_v
     if this.is_null() || state.is_null() {
         return K_INVALID_ARGUMENT;
     }
-    // 【为什么恢复失败也回 OK】`setState` 返回失败时，宿主可能中止该实例的恢复，
-    // 或者在重开工程时把插件标成"状态损坏"。一份读不出来的旧存档只该丢掉那份
-    // 编辑，不该让整份工程加载失败。
+    // Restore failures still return OK: an unreadable old save should only drop that edit, not fail
+    // the whole project load (see the design notes).
     let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let bytes = match unsafe { hifishifter_plugin::state_stream::read_state(state) } {
             Ok(bytes) => bytes,
@@ -1366,9 +1223,8 @@ unsafe extern "system" fn component_set_state(this: *mut c_void, state: *mut c_v
         };
         let owner = unsafe { &(*this.cast::<Processor>()).extension_owner };
         if let Err(error) = owner.restore_state(&bytes) {
-            // 【为什么仍回 OK】见上面的说明：一份读不出来的旧存档只该丢掉那份编辑，
-            // 不该让整份工程加载失败。但"丢掉"必须是**可见的**：把真因记进恢复状态，
-            // 界面报 `restore_unresolved`，诊断包里能读到原因。
+            // Still OK (see above), but the drop must be visible: record the cause in the restore
+            // state so the UI reports `restore_unresolved` and the diagnostics bundle shows it.
             owner.note_restore_failed(&error);
             log::error!(
                 "[state] component setState ignored: {error}; the host document load continues"
@@ -1386,8 +1242,8 @@ unsafe extern "system" fn component_get_state(this: *mut c_void, state: *mut c_v
     if this.is_null() || state.is_null() {
         return K_INVALID_ARGUMENT;
     }
-    // 【为什么编码失败也回 OK】`encode_state` 的契约是"永远给出一份可用载荷"；
-    // 即使它意外失败，也要写一份合法的空状态，而不是让宿主把这次保存当成失败。
+    // Encoding failure still returns OK: `encode_state` always yields a usable payload, so a valid
+    // empty state is written rather than failing the host save.
     let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let _callback = hifishifter_plugin::ara_callback_scope("getState");
         let owner = unsafe { &(*this.cast::<Processor>()).extension_owner };
@@ -1395,8 +1251,8 @@ unsafe extern "system" fn component_get_state(this: *mut c_void, state: *mut c_v
             log::error!("[state] component getState degraded to an empty payload: {error}");
             Vec::new()
         });
-        // 【只在真的写出了一份完整载荷之后才置标记】失败时载荷是空的，控制器仍然
-        // 应该拿到一份完整的那一份（它会自己再编码一次）。
+        // Set the marker only after a complete payload was really written; on failure the payload
+        // is empty and the controller should still write a complete one itself.
         if !bytes.is_empty() {
             owner.mark_component_state_saved();
         }
@@ -1415,12 +1271,11 @@ unsafe extern "system" fn audio_query_interface(
     obj: *mut *mut c_void,
 ) -> TResult {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `K_NO_INTERFACE` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: host-called entry, a panic crossing the boundary aborts (thread-model.md).
         hifishifter_plugin_core::guard_ffi(K_NO_INTERFACE, || {
-            // SAFETY: this 是 IAudioProcessor 子对象指针。
+            // SAFETY: this is an IAudioProcessor sub-object pointer.
             let base = unsafe { base_from_audio(this) } as *mut c_void;
-            // SAFETY: 转发到基址查询。
+            // SAFETY: forwards to the base query.
             unsafe { component_query_interface(base, iid, obj) }
         })
     }
@@ -1428,10 +1283,9 @@ unsafe extern "system" fn audio_query_interface(
 
 unsafe extern "system" fn audio_add_ref(this: *mut c_void) -> u32 {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `0` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: host-called entry, a panic crossing the boundary aborts (thread-model.md).
         hifishifter_plugin_core::guard_ffi(0, || {
-            // SAFETY: this 是 IAudioProcessor 子对象指针。
+            // SAFETY: this is an IAudioProcessor sub-object pointer.
             unsafe { processor_add_ref(base_from_audio(this)) }
         })
     }
@@ -1439,10 +1293,9 @@ unsafe extern "system" fn audio_add_ref(this: *mut c_void) -> u32 {
 
 unsafe extern "system" fn audio_release(this: *mut c_void) -> u32 {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `0` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: host-called entry, a panic crossing the boundary aborts (thread-model.md).
         hifishifter_plugin_core::guard_ffi(0, || {
-            // SAFETY: this 是 IAudioProcessor 子对象指针。
+            // SAFETY: this is an IAudioProcessor sub-object pointer.
             unsafe { processor_release(base_from_audio(this)) }
         })
     }
@@ -1456,28 +1309,24 @@ unsafe extern "system" fn audio_set_bus_arrangements(
     num_outputs: i32,
 ) -> TResult {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `K_RESULT_FALSE` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: host-called entry, a panic crossing the boundary aborts (thread-model.md).
         hifishifter_plugin_core::guard_ffi(K_RESULT_FALSE, || {
-            // 【为什么 0 也算不支持】宿主提出"这条总线不要了"时，正确的回答是
-            // `kResultFalse`（"我做不到动态增减总线"），宿主于是沿用我们声明的 1 进 1 出。
-            // 假装接受会让 `getBusCount` 与 `getBusInfo` 互相矛盾 —— 对宿主撒谎。
+            // 0 also counts as unsupported: answer `kResultFalse` so the host keeps our declared
+            // 1-in 1-out; accepting would make `getBusCount` and `getBusInfo` contradict.
             if num_inputs != 1 || num_outputs != 1 {
                 return K_RESULT_FALSE;
             }
             if this.is_null() || inputs.is_null() || outputs.is_null() {
                 return K_INVALID_ARGUMENT;
             }
-            // SAFETY: 宿主按数量提供合法布局数组；本批声明一进一出。
-            // 【为什么接受任意布局】此前只认 `kMono`(1) 与 `kStereo`(3)，而多数宿主在
-            // `setBusArrangements` 返回 `kResultFalse` 时会把插件**踢出插槽**（用户看到
-            // "插件不见了"，且没有提示）。5.1 / 7.1 / 任意环绕轨道因此完全不可用。
-            // 现在的取舍：接受宿主给的布局、内部只处理前两个声道、其余保持静音 ——
-            // 宁可部分工作，也不要从插槽里消失（渲染面见 `PlaybackSnapshot::copy_block`，
-            // 清零点见 `audio_abi::clear_outputs`）。
+            // SAFETY: the host provides valid arrangement arrays by count; this plugin declares
+            // one input and one output.
+            // Any arrangement is accepted: refusing makes most hosts kick the plugin out of the
+            // slot. Only the first two channels are processed and the rest stay silent (see
+            // `PlaybackSnapshot::copy_block` and `audio_abi::clear_outputs`).
             let (input, output) = unsafe { (*inputs, *outputs) };
-            // 记下协商结果：`getBusArrangement` 必须如实回吐，否则宿主按错误声道数组织缓冲。
-            // SAFETY: this 为存活音频接口。
+            // Record the negotiated result: `getBusArrangement` must answer it faithfully.
+            // SAFETY: this is a live audio interface.
             unsafe { &(*base_from_audio(this)).extension_owner }
                 .set_bus_arrangements(input, output);
             K_RESULT_OK
@@ -1492,14 +1341,13 @@ unsafe extern "system" fn audio_get_bus_arrangement(
     arrangement: *mut u64,
 ) -> TResult {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `K_RESULT_FALSE` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: host-called entry, a panic crossing the boundary aborts (thread-model.md).
         hifishifter_plugin_core::guard_ffi(K_RESULT_FALSE, || {
             if this.is_null() || arrangement.is_null() {
                 return K_INVALID_ARGUMENT;
             }
-            // SAFETY: this 为存活音频接口；arrangement 是宿主提供的可写 SpeakerArrangement。
-            // 回吐**协商结果**（未协商时默认 kStereo），不再无条件写死 kStereo。
+            // SAFETY: this is a live audio interface; arrangement is a host-provided writable
+            // SpeakerArrangement. Answers the negotiated result (kStereo when none).
             let negotiated =
                 unsafe { &(*base_from_audio(this)).extension_owner }.bus_arrangement(direction);
             unsafe { *arrangement = negotiated };
@@ -1513,8 +1361,7 @@ unsafe extern "system" fn audio_can_process_sample_size(
     symbolic_sample_size: i32,
 ) -> TResult {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `K_RESULT_FALSE` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: host-called entry, a panic crossing the boundary aborts (thread-model.md).
         hifishifter_plugin_core::guard_ffi(K_RESULT_FALSE, || {
             if symbolic_sample_size == 0 {
                 K_RESULT_OK
@@ -1527,8 +1374,7 @@ unsafe extern "system" fn audio_can_process_sample_size(
 
 unsafe extern "system" fn audio_get_latency_samples(_this: *mut c_void) -> u32 {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `0` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: host-called entry, a panic crossing the boundary aborts (thread-model.md).
         hifishifter_plugin_core::guard_ffi(0, || 0)
     }
 }
@@ -1538,13 +1384,12 @@ unsafe extern "system" fn audio_setup_processing(
     setup: *mut ProcessSetup,
 ) -> TResult {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `K_RESULT_FALSE` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: host-called entry, a panic crossing the boundary aborts (thread-model.md).
         hifishifter_plugin_core::guard_ffi(K_RESULT_FALSE, || {
             if this.is_null() || setup.is_null() {
                 return K_INVALID_ARGUMENT;
             }
-            // SAFETY: 宿主提供调用期间可读的 SDK setup 结构。
+            // SAFETY: the host provides an SDK setup structure readable for the call.
             let setup = unsafe { &*setup };
             if !setup.sample_rate.is_finite()
                 || setup.sample_rate <= 0.0
@@ -1553,48 +1398,33 @@ unsafe extern "system" fn audio_setup_processing(
             {
                 return K_INVALID_ARGUMENT;
             }
-            // SAFETY: this 是存活的音频接口；setupProcessing 在 process 之前调用。
+            // SAFETY: this is a live audio interface; setupProcessing runs before process.
             let owner = unsafe { &(*base_from_audio(this)).extension_owner };
-            // setupProcessing 是宿主 UI 线程上的确定时刻；在这里再解析一次身份，
-            // 让包装器/祖先链证据在第一次 process 之前就位（幂等）。
+            // setupProcessing is a determinate moment on the host UI thread; resolve the identity
+            // once more so wrapper/ancestor evidence is in place before the first process.
             crate::connection::resolve_and_record_host_identity();
-            // 【为什么这里不再写 process mode】它由 owner.setup_processing 一处落定
-            // （CLAP 的 activate 调的是同一个方法）。两个写入点必然漂移：VST3 曾经
-            // 写 1（kPrefetch），而 CLAP 连写都不写。
-            // 诊断：宿主声明的单块上限（不是分配上限；当前实现不依赖它分配）。
+            // The process mode is settled in one place by `owner.setup_processing` (CLAP `activate`
+            // calls the same method). Diagnostic: the host-declared per-block maximum (not an
+            // allocation limit).
             owner.note_max_samples_per_block(setup.max_samples_per_block);
-            // 【为什么不再按采样率拒绝】此前只认 44.1/48k，其余 `kResultFalse` —— 而多数宿主
-            // 收到 `kResultFalse` 会把插件**整条踢出链路**：96k/192k 工程里用户看到"插件不见了"，
-            // 没有任何提示。内部渲染仍按 44.1/48k 出快照，其余率由
-            // `PlaybackSnapshot::copy_block` 做线性重采样（降级、可听、有日志）。真正的多率
-            // 渲染管线是独立一期工作；**先保证插件在场**。
+            // Sample rates are no longer rejected: `kResultFalse` makes most hosts kick the plugin
+            // out of the chain. Other rates are resampled linearly by
+            // `PlaybackSnapshot::copy_block` (degraded, audible, logged); a real multi-rate render
+            // pipeline is separate work.
             if setup.symbolic_sample_size != 0 {
-                // 【为什么返回 OK 而不是 `kResultFalse`】`kResultFalse` 会让多数宿主把插件
-                // **整条踢出链路**（用户看到"插件不见了"）。我们读不了 f64 平面，但可以在
-                // `process` 里按实际宽度静音（`silence_unsupported_sample_size`）—— 静音但在场
-                // 是可诊断的降级，优于静默消失。
-                //
-                // 【为什么不再在这里 `return`】此前的早退把下面两件事一起跳过了：
-                // `set_setup_sample_rate`（`process` 选快照用的权威率）与
-                // `arm_capture_rendering`（宿主时钟 + 合成队列的装载）。于是"宿主用 64-bit
-                // 样本"这一档在日志里表现为**插件什么都不做**：没有时钟、没有捕获、没有一条
-                // 能指向原因的记录。现在照常走完 setup，只把"输出会是静音"说清楚。
-                //
-                // 【为什么日志是 WARN】它此前走 INFO，而默认日志级别看不到 —— 现场日志里
-                // `[vst3]` 行数为 **0**，用户报障时我们连"宿主声明了什么"都不知道。
+                // OK, not `kResultFalse`: we cannot read f64 planes but silence them in `process`
+                // (`silence_unsupported_sample_size`); silent-but-present is diagnosable. No early
+                // `return`: setup must still run `set_setup_sample_rate` and
+                // `arm_capture_rendering`; only "the output will be silence" is stated.
                 log::warn!(
                     "[vst3] setupProcessing: sampleSize={} is not 32-bit float; the plugin stays in \
                      the chain and outputs silence (see silence_unsupported_sample_size)",
                     setup.symbolic_sample_size
                 );
             }
-            // 【接受域与 `render::source` 对齐（8k..=384k）】此前下限是 44.1k，理由是"内部快照
-            // 永不降采样"。但宿主率低于 44.1k 时返回 `kResultFalse` 会让多数宿主把插件**整条
-            // 踢出链路**（用户看到"插件不见了"，与 `symbolic_sample_size` 同一类失败）。源读取域
-            // 本就接受 8k（`render/source.rs`），这里与它对齐：接受后用
-            // `PlaybackSnapshot::copy_block` 的线性重采样出音。**低于 44.1k 时是降采样**，线性
-            // 插值没有抗混叠滤波 ⇒ 有明显镜像，所以单独记一条警告 —— 可诊断的降级优于静默消失。
-            // 真正按宿主率渲染内部快照（消除这次降采样）是独立一期工作。
+            // Accepted domain aligned with `render::source` (8k..=384k): rejecting low rates would
+            // kick the plugin out of the chain. Below 44.1k this is a linear-interpolation
+            // downsample without an anti-alias filter, so a separate warning is logged.
             if !hifishifter_plugin::render::extension::SUPPORTED_SAMPLE_RATE
                 .contains(&setup.sample_rate)
             {
@@ -1619,23 +1449,20 @@ unsafe extern "system" fn audio_setup_processing(
                 setup.sample_rate
             ));
             }
-            // 记下权威采样率：`process` 用它（而非 `ProcessContext::sample_rate`）选快照，
-            // 保证"setup 接受过的率"在音频线程上不会再被拒（见 `ExtensionOwner::setup_sample_rate`）。
-            // SAFETY: this 为存活音频接口。
+            // Record the authoritative sample rate: `process` selects snapshots by it (not
+            // `ProcessContext::sample_rate`), so a rate accepted by setup is never rejected later
+            // (see `ExtensionOwner::setup_sample_rate`).
+            // SAFETY: this is a live audio interface.
             let owner = unsafe { &(*base_from_audio(this)).extension_owner };
             hifishifter_plugin::log_line(&format!(
                 "IAudioProcessor::setupProcessing mode={} rate={}",
                 setup.process_mode, setup.sample_rate
             ));
-            // 【为什么采样率与离线准备在这里一起落定】`setupProcessing` 是 SDK 保证在任何
-            // `process` 之前、且在宿主 UI 线程上被调用的唯一时刻：宿主时钟、合成队列与
-            // `prepare_owner` 都必须在第一块之前就位，离线渲染更必须在出第一块之前把结果
-            // 准备好（否则产物里是静音，属于数据正确性失败）。CLAP 没有独立的 setup 回调，
-            // 它由 `activate` 调同一个方法（见 `ExtensionOwner::setup_processing`）。
-            //
-            // 【为什么失败仍返回 `kResultOk`】`kResultFalse` 会让多数宿主把插件**整个踢出
-            // 链路**（用户看到"插件不见了"，没有任何提示）。保留插件则离线产物静音，且日志里
-            // 有一条明确的原因 —— 可诊断的降级优于静默的消失。
+            // Sample rate and offline preparation are settled together here: `setupProcessing` is
+            // the only moment guaranteed before any `process` and on the host UI thread (CLAP's
+            // `activate` calls the same method, see `ExtensionOwner::setup_processing`). A failure
+            // still returns `kResultOk`: `kResultFalse` makes most hosts kick the plugin out of the
+            // chain; keeping it gives a silent offline product plus a clear log reason.
             if let Err(error) = owner.setup_processing(setup.sample_rate, setup.process_mode == 2) {
                 hifishifter_plugin::log_line(&format!(
                     "Offline preparation failed after setupProcessing: {error}. Keeping the plugin in the chain; offline output will be silent until preparation succeeds."
@@ -1649,16 +1476,15 @@ unsafe extern "system" fn audio_setup_processing(
 
 unsafe extern "system" fn audio_set_processing(this: *mut c_void, state: i8) -> TResult {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `K_RESULT_FALSE` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: host-called entry, a panic crossing the boundary aborts (thread-model.md).
         hifishifter_plugin_core::guard_ffi(K_RESULT_FALSE, || {
-            // SDK 允许从音频线程调用此函数；禁止触发同步文件日志。
+            // The SDK may call this from the audio thread; no synchronous file logging.
             if this.is_null() {
                 return K_INVALID_ARGUMENT;
             }
             let owner = unsafe { &(*base_from_audio(this)).extension_owner };
-            // 处理开始/停止的整条序列由共享生命周期入口给出（CLAP 的
-            // start_processing / stop_processing 调的是同一对方法）。
+            // The whole start/stop sequence comes from the shared lifecycle entry (CLAP
+            // start_processing / stop_processing call the same pair).
             if state == 0 {
                 owner.processing_stopped();
             } else {
@@ -1669,32 +1495,27 @@ unsafe extern "system" fn audio_set_processing(this: *mut c_void, state: i8) -> 
     }
 }
 
-/// 宿主音频回调：完整渲染调度 + PCM 快照输出都在 `audio_process_inner` 里完成；
-/// 本层负责 panic 遏制与慢块计量。
+/// Host audio callback: render scheduling and PCM snapshot output happen in
+/// `audio_process_inner`; this layer does panic containment and slow-block metering.
 ///
-/// 【为什么守卫必须在 extern 函数体里】本回调由**宿主音频线程**调用，panic 越过
-/// `extern "system"` 边界是 UB，而且会带走整个 DAW 会话（thread-model.md 的统一纪律，
-/// `check-ffi-guards.py` 按入口强制）。捕获后输出静音（不留上一次的残留），并只做原子
-/// 计数：音频线程不得写文件、不得加锁等待。
-///
-/// 【为什么计数与慢块在共享层】`crate::audio_stats` 是两种格式共用的一份读数：CLAP 的
-/// process 记的是同一组原子量。此前它们长在本文件里，于是 CLAP 会话的诊断包永远报 0。
+/// Audio thread: the guard must sit inside the extern function body (a panic across the boundary
+/// is UB), then output silence and only count atomically: no file writes, no lock waits. The
+/// counters live in the shared `crate::audio_stats`.
 unsafe extern "system" fn audio_process(this: *mut c_void, data: *mut c_void) -> TResult {
     let started = std::time::Instant::now();
     let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
         audio_process_inner(this, data)
     }));
-    // 【为什么只记原子量而不打日志】音频线程不能写文件、也不能抢限流表/日志锁
-    // （`realtime_callbacks_do_not_enter_the_file_logger`）—— 而慢块恰恰在最坏时刻
-    // 出现。计数 + 峰值进原子量，由诊断包（`audioSlowBlockCount` / `audioSlowBlockPeakMs`）
-    // 落盘；既有测试保证健康小块零日志零分配。
+    // Only atomics, no log: the audio thread cannot write files or take the limiter/log locks
+    // (`realtime_callbacks_do_not_enter_the_file_logger`); the diagnostics bundle writes the
+    // counters out.
     hifishifter_plugin::audio_stats::note_block_elapsed(started.elapsed());
     match outcome {
         Ok(result) => result,
         Err(_) => {
             hifishifter_plugin::audio_stats::note_panic();
-            // SAFETY: 宿主提供的 ProcessData；清空失败（形状非法）也只能返回 OK，
-            // 不能二次 panic。
+            // SAFETY: host-provided ProcessData; a failed clear (invalid shape) can only return OK
+            // and must not panic twice.
             let _ = unsafe { hifishifter_plugin::audio_abi::clear_outputs(data.cast()) };
             K_RESULT_OK
         }
@@ -1702,77 +1523,77 @@ unsafe extern "system" fn audio_process(this: *mut c_void, data: *mut c_void) ->
 }
 
 unsafe fn audio_process_inner(this: *mut c_void, data: *mut c_void) -> TResult {
-    // SAFETY: VST3 宿主按 SDK 布局提供回调数据，函数内部处理空指针与非法字段。
+    // SAFETY: the VST3 host provides callback data in the SDK layout; null pointers and invalid
+    // fields are handled inside.
     if this.is_null() {
         return K_INVALID_ARGUMENT;
     }
     let shape = unsafe { hifishifter_plugin::audio_abi::validate(data.cast()) };
-    // 【为什么 Capture 的观察与捕获在形状判定**之前】** 见 `ExtensionOwner::capture_observe`：
-    // 录制只依赖“宿主给的位置”与“宿主给的输入”，与输出总线的形状无关。此前它在下面的
-    // `num_outputs == 0` 早退之后 —— 于是“宿主没接我们的输出”这一个无关事实会让插件
-    // 既录不到东西，又让 `sawContext` 永不置位（界面上的录制键一直是灰的）。
-    //
-    // 只跳过 `InvalidArgument`（data 本身非法）：那种情况下连字段读取都不该做。
+    // Capture observation and capture come before the shape check (see
+    // `ExtensionOwner::capture_observe`): recording depends only on the host position and input,
+    // not on the output bus shape. Only `InvalidArgument` is skipped.
     let mut evidence = None;
     if !matches!(
         shape,
         Err(hifishifter_plugin::audio_abi::BufferError::InvalidArgument)
     ) {
-        // SAFETY: 宿主持有 Processor；data 的字段布局由 `validate` 的调用契约保证。
+        // SAFETY: the host holds the Processor; the data field layout is guaranteed by the
+        // `validate` calling contract.
         let probe = unsafe { &mut *data.cast::<hifishifter_plugin::audio_abi::ProcessData>() };
-        // SAFETY: this 是存活的音频接口子对象。
+        // SAFETY: this is a live audio interface sub-object.
         let owner = unsafe { &(*base_from_audio(this)).extension_owner };
-        // 【T23】`process` 是宿主**一定会周期性到达**的少数入口之一，因此它是“宿主不再
-        // 回调”这条死路在插件侧最可靠的出口；样本精度也在这一步记账。两者都在
-        // `begin_process_block` 里（CLAP 的 process 调的是同一个方法）—— 它们必须
-        // 发生在任何形状判定之前：输出总线形状不合法时，录制与“为什么静音”照样要记。
+        // T23: `process` is one of the few entries the host always reaches periodically, so it is
+        // the most reliable plugin-side exit for "the host no longer calls back"; sample precision
+        // is accounted here too, both in `begin_process_block` before any shape check (CLAP's
+        // `process` calls the same method).
         owner.begin_process_block(probe.symbolic_sample_size);
-        // 【为什么必须要求 32-bit 浮点】非 32-bit 时 `channelBuffers32` 那个联合体成员
-        // 实际是 `channelBuffers64`，按 `f32` 读会读到垃圾。
+        // 32-bit float is required: otherwise the `channelBuffers32` union member is really
+        // `channelBuffers64`.
         if probe.symbolic_sample_size == 0 && !probe.process_context.is_null() {
-            // SAFETY: VST3 processContext 的完整 SDK 结构在当前回调期间存活。
+            // SAFETY: the full SDK VST3 processContext struct lives for this callback.
             let context = unsafe { &*probe.process_context };
-            // 【为什么在这里转成中立描述】VST3 的 state 位只在这一处解码；之后只看事实。
+            // Convert to a neutral description here: the VST3 state bits are decoded only here.
             let block = hifishifter_plugin::block_context::BlockContext::from_vst3(context);
-            // 【观察顺序：离线 pass → 捕获 → 宿主采样】三步的顺序与依赖写在
-            // `observe_input_block` 里（CLAP 走的是同一个方法），外壳不再复述。
+            // Observation order (offline pass -> capture -> host samples) is documented in
+            // `observe_input_block`, shared with CLAP.
             evidence = unsafe { owner.capture_observe(probe, block) };
         }
     }
     match shape {
         Ok(()) => {
-            // SAFETY: 宿主持有 Processor，validate已验证当前数据和音频总线。
+            // SAFETY: the host holds the Processor; validate checked the data and audio buses.
             let data = unsafe { &mut *data.cast::<hifishifter_plugin::audio_abi::ProcessData>() };
             if data.num_samples == 0 || data.num_outputs == 0 {
                 return K_RESULT_OK;
             }
-            // SAFETY: this 是存活的音频接口子对象。
+            // SAFETY: this is a live audio interface sub-object.
             let owner = unsafe { &(*base_from_audio(this)).extension_owner };
-            // 【为什么先翻译成中立块再仲裁】输出通路的每一道判据（门控、in-place 不清、
-            // 分层拷贝前不预清、离线失败、未知形态直通）都只与“这一块多长、宿主给了
-            // 什么平面、要不要直通”有关，与宿主是 VST3 还是 CLAP 无关。翻译一次之后
-            // 两种格式走的是同一段代码（见 `render::extension::render_block`）。
+            // Translate into a neutral block before arbitration: every output-path criterion is
+            // format independent, so VST3 and CLAP share the code (see
+            // `render::extension::render_block`).
             let context = if data.process_context.is_null() {
                 None
             } else {
-                // SAFETY: VST3 processContext 的完整 SDK 结构在当前回调期间存活。
+                // SAFETY: the full SDK VST3 processContext struct lives for this callback.
                 Some(hifishifter_plugin::block_context::BlockContext::from_vst3(
                     unsafe { &*data.process_context },
                 ))
             };
-            // SAFETY: validate 已确认输出总线非空、非空平面至少含 num_samples 帧。
+            // SAFETY: validate confirmed a non-empty output bus whose non-null planes hold at least
+            // num_samples frames.
             let Some(mut block) = (unsafe { hifishifter_plugin::audio_abi::block_from_vst3(data) })
             else {
                 return K_RESULT_OK;
             };
-            // SAFETY: 与 `block_from_vst3` 同一份宿主缓冲，且只在本次回调内使用。
+            // SAFETY: the same host buffer as `block_from_vst3`, used only within this callback.
             match unsafe { owner.render_block(&mut block, context, evidence) } {
                 hifishifter_plugin::render::extension::RenderOutcome::Done => K_RESULT_OK,
                 hifishifter_plugin::render::extension::RenderOutcome::NotReady => K_RESULT_FALSE,
                 hifishifter_plugin::render::extension::RenderOutcome::Invalid => K_INVALID_ARGUMENT,
                 hifishifter_plugin::render::extension::RenderOutcome::Unsupported => {
-                    // 样本宽度不支持（kSample64）时按实际宽度静音并留在链路里；其余形状
-                    // 问题仍按失败上报 —— 见 `silence_unsupported_sample_size`。
+                    // An unsupported sample width (kSample64) is silenced by its real width and
+                    // the plugin stays in the chain; other shape problems are reported as failure
+                    // (see `silence_unsupported_sample_size`).
                     if unsafe {
                         hifishifter_plugin::audio_abi::silence_unsupported_sample_size(
                             data as *mut hifishifter_plugin::audio_abi::ProcessData,
@@ -1787,8 +1608,9 @@ unsafe fn audio_process_inner(this: *mut c_void, data: *mut c_void) -> TResult {
         }
         Err(hifishifter_plugin::audio_abi::BufferError::InvalidArgument) => K_INVALID_ARGUMENT,
         Err(hifishifter_plugin::audio_abi::BufferError::UnsupportedFormat) => {
-            // 样本宽度不支持（kSample64）时按实际宽度静音并留在链路里；其余形状问题
-            // （多总线等）仍按失败上报 —— 见 `silence_unsupported_sample_size`。
+            // An unsupported sample width (kSample64) is silenced by its real width and the plugin
+            // stays in the chain; other shape problems (multiple buses and so on) are reported as
+            // failure (see `silence_unsupported_sample_size`).
             if unsafe {
                 hifishifter_plugin::audio_abi::silence_unsupported_sample_size(
                     data.cast::<hifishifter_plugin::audio_abi::ProcessData>(),
@@ -1803,8 +1625,7 @@ unsafe fn audio_process_inner(this: *mut c_void, data: *mut c_void) -> TResult {
 }
 unsafe extern "system" fn audio_get_tail_samples(_this: *mut c_void) -> u32 {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `0` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: host-called entry, a panic crossing the boundary aborts (thread-model.md).
         hifishifter_plugin_core::guard_ffi(0, || 0)
     }
 }
@@ -1841,14 +1662,13 @@ static AUDIO_VTBL: AudioProcessorVtbl = AudioProcessorVtbl {
 };
 
 // ---------------------------------------------------------------------------
-// 编辑器控制器对象：内嵌原GUI的原生view入口，编辑会话关联另由connection提供。
+// Editor controller object: native view entry embedding the original GUI; the edit session link
+// is provided by the connection.
 // ---------------------------------------------------------------------------
 
-/// `IEditController` 的 vtbl（`IPluginBase` 之后是 13 个控制器方法）。
-///
-/// 目前控制器参数尚未使用；createView返回真实原生视图。REAPER需要getControllerClassId
-/// 指向一个真实类，
-/// 否则会判定插入失败并卸载模块。
+/// Vtable of `IEditController` (13 controller methods after `IPluginBase`). Controller parameters
+/// are not used yet; `createView` returns a real native view, and `getControllerClassId` must point
+/// at a real class or REAPER judges the insertion failed and unloads the module.
 #[repr(C)]
 pub struct EditControllerVtbl {
     pub query_interface:
@@ -1881,11 +1701,8 @@ struct EditController {
     connection_vtbl: *const crate::connection::ConnectionVtbl,
     connection: crate::connection::ConnectionState,
     editor_link: Arc<hifishifter_plugin::editor::EditorLink>,
-    /// 控制器先于路由拿到状态时的暂存。
-    ///
-    /// 【为什么需要】宿主可以只走 `IEditController` 通道；`setComponentState` /
-    /// `setState` 往往发生在 `createView` 与视图连接之前，此时 `editor_link` 还没有
-    /// owner。先存下来，等 `setComponentHandler` / `createView` 时补投。
+    /// Staging for state the controller receives before the route exists; re-delivered at
+    /// `setComponentHandler` / `createView` (the host may use only the `IEditController` channel).
     pending_state: std::sync::Mutex<Option<Vec<u8>>>,
 }
 
@@ -1898,8 +1715,8 @@ impl EditController {
             connection: Default::default(),
             editor_link: {
                 let link = Arc::new(Default::default());
-                // 控制器在视图之前就可能持有 owner（宿主可以只走 IEditController 通道），
-                // 于是它也要进心跳表，否则那段时间里没有任何人推进宿主侧周期工作。
+                // The controller may hold an owner before the view, so it also enters the heartbeat
+                // table; otherwise nobody advances host-side periodic work meanwhile.
                 <hifishifter_plugin::editor::EditorLink>::register_heartbeat(&link);
                 link
             },
@@ -1907,7 +1724,7 @@ impl EditController {
         }
     }
 
-    /// 把暂存状态交给 owner；owner 还不可用时原样放回。
+    /// Hands the staged state to the owner; puts it back unchanged while the owner is unavailable.
     fn flush_pending_state(&self) {
         let bytes = self.pending_state.lock_or_recover().take();
         let Some(bytes) = bytes else {
@@ -1916,9 +1733,8 @@ impl EditController {
         match self.editor_link.owner() {
             Ok(owner) => {
                 if let Err(error) = owner.restore_state(&bytes) {
-                    // 【为什么记进恢复读数】与 `IComponent::setState` 同一条纪律：失败必须
-                    // 在界面与诊断包里可见（`restore_unresolved`），否则用户只看到
-                    // "参数没了"，日志里连一行错都没有。
+                    // Record into the restore reading, same discipline as `IComponent::setState`:
+                    // failure must be visible in the UI and diagnostics (`restore_unresolved`).
                     owner.note_restore_failed(&error);
                     log::error!(
                         "[state] controller pending state ignored: {error}; the host load continues"
@@ -1931,18 +1747,12 @@ impl EditController {
         }
     }
 
-    /// 控制器通道的状态载荷：owner 可用时镜像组件状态，否则用暂存/空状态。
+    /// State payload of the controller channel: mirrors the component state when the owner is
+    /// available, otherwise the staged or empty state.
     ///
-    /// # 组件已经写过时只回一个标记
-    ///
-    /// VST3 要求组件与控制器各自 `getState`，而宿主会把两份字节都放进工程文件。
-    /// 两份内容逐字节相同时，工程体积里有一半是同一份文档 —— 真机取证：`<VST>`
-    /// 块里两份 251 KB 的 JSON，SHA-1 相同。组件已经写完时控制器只需回
-    /// [`CONTROLLER_STATE_MARKER`]，读回来被认出就是 no-op。
-    ///
-    /// 【为什么这样是安全的】标记是"组件那一份已经在了"的断言，而宿主调
-    /// `getState` 的顺序永远是组件在前（VST3 的保存顺序）。若宿主只保存控制器
-    /// （不调组件 `getState`），标记不会被置上，控制器照旧写完整载荷。
+    /// When the component has already written, only [`CONTROLLER_STATE_MARKER`] is returned, so
+    /// the project file does not hold two identical documents (see the design notes). If the host
+    /// saves only the controller, the marker is not set and the full payload is written.
     fn state_bytes(&self) -> Vec<u8> {
         if let Ok(owner) = self.editor_link.owner() {
             if owner.component_state_saved() {
@@ -1959,23 +1769,22 @@ impl EditController {
             .unwrap_or_else(hifishifter_plugin::state_channel::empty_state_payload)
     }
 
-    /// 控制器通道的恢复：owner 可用就直接应用，否则暂存。
+    /// Restore on the controller channel: apply directly when the owner is available, else stage.
     fn restore_bytes(&self, bytes: Vec<u8>) {
         if bytes.is_empty() {
             return;
         }
-        // 组件那一份已经恢复过了（见 `state_bytes`）：这是它的占位标记，不是数据。
+        // The component's copy is already restored (see `state_bytes`): this is its marker, not data.
         if bytes.as_slice() == CONTROLLER_STATE_MARKER {
-            // 标记的含义就是"组件那一份已经在了"。这里不再置位：读到标记说明这次
-            // 加载的工程里组件载荷确实存在，而组件自己的 `setState` 会把标记置上。
+            // The marker means "the component's copy is already there"; it is not set again here,
+            // the component's own `setState` sets it.
             return;
         }
         match self.editor_link.owner() {
             Ok(owner) => {
                 if let Err(error) = owner.restore_state(&bytes) {
-                    // 【为什么与组件通道同一条】两条通道（`IComponent::setState` 与
-                    // `IEditController::setState`）读的是同一份载荷、失败的是同一件事；
-                    // 只在其中一条记读数，等于让另一半用户看不到"参数没读回来"。
+                    // Same reading as the component channel: both channels read the same payload
+                    // and fail on the same thing.
                     owner.note_restore_failed(&error);
                     log::error!(
                         "[state] controller setState ignored: {error}; the host load continues"
@@ -1995,13 +1804,12 @@ unsafe extern "system" fn edit_controller_query_interface(
     obj: *mut *mut c_void,
 ) -> TResult {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `K_NO_INTERFACE` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: host-called entry, a panic crossing the boundary aborts (thread-model.md).
         hifishifter_plugin_core::guard_ffi(K_NO_INTERFACE, || {
             if obj.is_null() {
                 return K_INVALID_ARGUMENT;
             }
-            // SAFETY: obj 是宿主提供的输出槽。
+            // SAFETY: obj is a host-provided output slot.
             unsafe { *obj = std::ptr::null_mut() };
             if unsafe { crate::connection::is_connection(iid) } {
                 let controller = this as *mut EditController;
@@ -2016,9 +1824,9 @@ unsafe extern "system" fn edit_controller_query_interface(
                 || unsafe { iid_matches(iid, IID_IEDIT_CONTROLLER) }
             {
                 let controller = this as *const EditController;
-                // SAFETY: this 是活动控制器对象。
+                // SAFETY: this is a live controller object.
                 unsafe { (*controller).refcount.fetch_add(1, Ordering::AcqRel) };
-                // SAFETY: 输出槽非空。
+                // SAFETY: the output slot is non-null.
                 unsafe { *obj = this };
                 return K_RESULT_OK;
             }
@@ -2030,11 +1838,10 @@ unsafe extern "system" fn edit_controller_query_interface(
 
 unsafe extern "system" fn edit_controller_add_ref(this: *mut c_void) -> u32 {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `0` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: host-called entry, a panic crossing the boundary aborts (thread-model.md).
         hifishifter_plugin_core::guard_ffi(0, || {
             let controller = this as *const EditController;
-            // SAFETY: this 是活动控制器对象。
+            // SAFETY: this is a live controller object.
             unsafe { (*controller).refcount.fetch_add(1, Ordering::AcqRel) as u32 + 1 }
         })
     }
@@ -2042,15 +1849,14 @@ unsafe extern "system" fn edit_controller_add_ref(this: *mut c_void) -> u32 {
 
 unsafe extern "system" fn edit_controller_release(this: *mut c_void) -> u32 {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `0` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: host-called entry, a panic crossing the boundary aborts (thread-model.md).
         hifishifter_plugin_core::guard_ffi(0, || {
             let controller = this as *mut EditController;
-            // SAFETY: this 是活动控制器对象。
+            // SAFETY: this is a live controller object.
             let previous = unsafe { (*controller).refcount.fetch_sub(1, Ordering::AcqRel) };
             let remaining = previous - 1;
             if remaining == 0 {
-                // SAFETY: 引用计数归零，且没有其它持有者。
+                // SAFETY: the refcount reached zero and there is no other holder.
                 unsafe { drop(Box::from_raw(controller)) };
             }
             remaining as u32
@@ -2063,8 +1869,7 @@ unsafe extern "system" fn edit_controller_initialize(
     context: *mut c_void,
 ) -> TResult {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `K_RESULT_FALSE` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: host-called entry, a panic crossing the boundary aborts (thread-model.md).
         hifishifter_plugin_core::guard_ffi(K_RESULT_FALSE, || {
             unsafe {
                 (*(this as *mut EditController))
@@ -2079,8 +1884,7 @@ unsafe extern "system" fn edit_controller_initialize(
 
 unsafe extern "system" fn edit_controller_terminate(this: *mut c_void) -> TResult {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `K_RESULT_FALSE` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: host-called entry, a panic crossing the boundary aborts (thread-model.md).
         hifishifter_plugin_core::guard_ffi(K_RESULT_FALSE, || {
             unsafe {
                 let controller = &*(this as *mut EditController);
@@ -2103,8 +1907,8 @@ unsafe extern "system" fn edit_controller_set_component_state(
     if this.is_null() || state.is_null() {
         return K_INVALID_ARGUMENT;
     }
-    // 【为什么不再回 `E_NOTIMPL`】少数宿主只走控制器通道；回 not-implemented 会让
-    // 它们保存/恢复不到任何编辑。这里与 `IComponent::setState` 共用同一份恢复逻辑。
+    // No `E_NOTIMPL`: a few hosts use only the controller channel; this shares the restore logic
+    // with `IComponent::setState`.
     hifishifter_plugin_core::guard_ffi(K_RESULT_FALSE, || {
         let controller = unsafe { &*(this as *const EditController) };
         match unsafe { hifishifter_plugin::state_stream::read_state(state) } {
@@ -2164,8 +1968,7 @@ unsafe extern "system" fn edit_controller_get_state(
 
 unsafe extern "system" fn edit_controller_get_parameter_count(_this: *mut c_void) -> i32 {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `0` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: host-called entry, a panic crossing the boundary aborts (thread-model.md).
         hifishifter_plugin_core::guard_ffi(0, || 0)
     }
 }
@@ -2176,8 +1979,7 @@ unsafe extern "system" fn edit_controller_get_parameter_info(
     _info: *mut c_void,
 ) -> TResult {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `K_RESULT_FALSE` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: host-called entry, a panic crossing the boundary aborts (thread-model.md).
         hifishifter_plugin_core::guard_ffi(K_RESULT_FALSE, || K_NOT_IMPLEMENTED)
     }
 }
@@ -2189,8 +1991,7 @@ unsafe extern "system" fn edit_controller_get_param_string_by_value(
     _string: *mut u16,
 ) -> TResult {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `K_RESULT_FALSE` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: host-called entry, a panic crossing the boundary aborts (thread-model.md).
         hifishifter_plugin_core::guard_ffi(K_RESULT_FALSE, || K_NOT_IMPLEMENTED)
     }
 }
@@ -2202,8 +2003,7 @@ unsafe extern "system" fn edit_controller_get_param_value_by_string(
     _value: *mut f64,
 ) -> TResult {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `K_RESULT_FALSE` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: host-called entry, a panic crossing the boundary aborts (thread-model.md).
         hifishifter_plugin_core::guard_ffi(K_RESULT_FALSE, || K_NOT_IMPLEMENTED)
     }
 }
@@ -2214,8 +2014,7 @@ unsafe extern "system" fn edit_controller_normalized_param_to_plain(
     value: f64,
 ) -> f64 {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `0.0` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: host-called entry, a panic crossing the boundary aborts (thread-model.md).
         hifishifter_plugin_core::guard_ffi(0.0, || value)
     }
 }
@@ -2226,8 +2025,7 @@ unsafe extern "system" fn edit_controller_plain_param_to_normalized(
     value: f64,
 ) -> f64 {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `0.0` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: host-called entry, a panic crossing the boundary aborts (thread-model.md).
         hifishifter_plugin_core::guard_ffi(0.0, || value)
     }
 }
@@ -2237,8 +2035,7 @@ unsafe extern "system" fn edit_controller_get_param_normalized(
     _id: u32,
 ) -> f64 {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `0.0` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: host-called entry, a panic crossing the boundary aborts (thread-model.md).
         hifishifter_plugin_core::guard_ffi(0.0, || 0.0)
     }
 }
@@ -2249,8 +2046,7 @@ unsafe extern "system" fn edit_controller_set_param_normalized(
     _value: f64,
 ) -> TResult {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `K_RESULT_FALSE` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: host-called entry, a panic crossing the boundary aborts (thread-model.md).
         hifishifter_plugin_core::guard_ffi(K_RESULT_FALSE, || K_NOT_IMPLEMENTED)
     }
 }
@@ -2260,14 +2056,14 @@ unsafe extern "system" fn edit_controller_set_component_handler(
     handler: *mut c_void,
 ) -> TResult {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `K_RESULT_FALSE` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: host-called entry, a panic crossing the boundary aborts (thread-model.md).
         hifishifter_plugin_core::guard_ffi(K_RESULT_FALSE, || {
             if this.is_null() {
                 return K_INVALID_ARGUMENT;
             }
             let controller = unsafe { &*(this as *const EditController) };
-            // SAFETY: handler 由宿主在 setComponentHandler 契约下传入，本次调用期间可读。
+            // SAFETY: handler is passed by the host under the setComponentHandler contract and is
+            // readable for this call.
             if unsafe { controller.editor_link.set_component_handler(handler) }.is_err() {
                 return K_RESULT_FALSE;
             }
@@ -2279,7 +2075,8 @@ unsafe extern "system" fn edit_controller_set_component_handler(
                     "connected"
                 }
             ));
-            // 宿主连接控制器后，路由通常已经建立；补投早到的控制器状态。
+            // After the host connects the controller the route is usually established; re-deliver
+            // early controller state.
             controller.flush_pending_state();
             K_RESULT_OK
         })
@@ -2291,8 +2088,7 @@ unsafe extern "system" fn edit_controller_create_view(
     name: *const c_char,
 ) -> *mut c_void {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `std::ptr::null_mut()` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: host-called entry, a panic crossing the boundary aborts (thread-model.md).
         hifishifter_plugin_core::guard_ffi(std::ptr::null_mut(), || {
             if this.is_null()
                 || name.is_null()
@@ -2300,18 +2096,18 @@ unsafe extern "system" fn edit_controller_create_view(
             {
                 return std::ptr::null_mut();
             }
-            // 【为什么是 WARN】它是"宿主真的要开窗了"的唯一证据。放在 INFO 上时，
-            // 用户日志里连这一行都没有，于是"面板空白"到底是没开窗还是开窗失败无从判断。
+            // Logged at WARN: the only evidence that the host really wants to open a window.
             hifishifter_plugin::gui_log_line("IEditController::createView -> native editor");
-            // 【临时探针】HIFISHIFTER_NO_VIEW=1 时完全不产生 IPlugView，用来判定
-            // "宿主冻结"是否出在我们这套视图实现上。
+            // Temporary probe: HIFISHIFTER_NO_VIEW=1 produces no IPlugView, to decide whether a
+            // host freeze comes from this view implementation.
             if std::env::var("HIFISHIFTER_NO_VIEW").is_ok_and(|value| value.trim() == "1") {
                 hifishifter_plugin::gui_log_line("createView suppressed by HIFISHIFTER_NO_VIEW");
                 return std::ptr::null_mut();
             }
             let controller = unsafe { &*(this as *const EditController) };
             let view = crate::view::create_view_with_link(controller.editor_link.clone());
-            // 视图创建后路由可能已可用；把早到的控制器状态补投一次（不可用则放回）。
+            // The route may be available after view creation; re-deliver early controller state
+            // once (put back when unavailable).
             controller.flush_pending_state();
             view
         })
@@ -2339,7 +2135,7 @@ static EDIT_CONTROLLER_VTBL: EditControllerVtbl = EditControllerVtbl {
     create_view: edit_controller_create_view,
 };
 
-/// 从真实connection子对象回到对应拥有者，所有接口共享同一个COM引用计数。
+/// From the real connection sub-object back to its owner; all interfaces share one COM refcount.
 unsafe fn processor_from_connection(this: *mut c_void) -> *mut Processor {
     unsafe {
         this.cast::<u8>()
@@ -2355,7 +2151,8 @@ unsafe fn controller_from_connection(this: *mut c_void) -> *mut EditController {
     }
 }
 
-/// 从 `IProcessContextRequirements` 子对象回到 `Processor`（手法同 `connection_vtbl`）。
+/// From the `IProcessContextRequirements` sub-object back to `Processor` (same technique as
+/// `connection_vtbl`).
 unsafe fn base_from_context_requirements(this: *mut c_void) -> *mut Processor {
     unsafe {
         this.cast::<u8>()
@@ -2364,47 +2161,31 @@ unsafe fn base_from_context_requirements(this: *mut c_void) -> *mut Processor {
     }
 }
 
-// ── 我们要宿主提供哪些 `ProcessContext` 字段 ────────────────────────────────────
-//
-// 【为什么必须精确，而不是"全都要"】这个掩码在 Setup Done 时被问一次，
-// **之后不可更改**（SDK 原文 "It cannot be changed afterwards."）。两个方向都有代价：
-//
-// * 要得**太少** ⇒ 那个字段的有效位永远不置位。代价是**可检测的**（我们本来就读有效位，
-//   读不到就退回上一有效读数），且只影响需要它的那一个功能。
-// * 要得**太多** ⇒ 宿主为**每一个音频块**多做一份用不上的计算（和弦识别、MIDI 时钟
-//   分辨率都要按块算）。代价是**不可检测的**：没有任何日志、没有错误，只表现为
-//   "这个插件让工程变慢了"。
-//
-// 因此这里只要**真正消费**的字段，并逐位注明消费点。将来新增需求时改这一处即可 ——
-// 代价只是"本次会话里旧实例拿不到"，而不是"永远拿不到"。
+// Which `ProcessContext` fields we ask the host to provide. The mask is asked once at Setup Done
+// and cannot be changed afterwards, so only fields that are really consumed are requested, with the
+// consumption point noted per bit (see the design notes).
 
-/// `kSystemTimeValid`：`TransportClock` 的诊断读数（`render/transport.rs` 的 `observe`）。
+/// `kSystemTimeValid`: diagnostic reading of `TransportClock` (`observe` in `render/transport.rs`).
 const NEED_SYSTEM_TIME: u32 = 1 << 0;
-/// `kContTimeValid`：诊断读数；也是"这一块是不是循环回卷"的旁证。
+/// `kContTimeValid`: diagnostic reading; also side evidence of "is this block a loop wrap".
 const NEED_CONTINUOUS_TIME_SAMPLES: u32 = 1 << 1;
-/// `kProjectTimeMusicValid`：小节/拍显示，以及 Capture 的区间按小节对齐。
+/// `kProjectTimeMusicValid`: bar/beat display and bar alignment of Capture ranges.
 const NEED_PROJECT_TIME_MUSIC: u32 = 1 << 2;
-// 【已删除 `NEED_BAR_POSITION_MUSIC`】注释写着"网格吸附要用小节线"，而全仓**没有
-// 任何读者**：吸附用的是 `projectTimeMusic` 与 `tempo`（见 `snap` 与 `TimeRuler`）。
-// 团队自己的纪律是"不消费就不要"——多要一位的代价是宿主为**每一个音频块**多算一份，
-// 而且不可检测。
-/// `kCycleValid`：Capture 的"只录循环区间"需要循环起止。
+// `NEED_BAR_POSITION_MUSIC` was deleted: nothing reads it (snapping uses `projectTimeMusic` and
+// `tempo`), and unconsumed bits cost the host work on every block.
+/// `kCycleValid`: Capture's "record only the loop range" needs the loop start and end.
 const NEED_CYCLE_MUSIC: u32 = 1 << 4;
-/// `kTempoValid`：`TransportClock::tempo()` 的**唯一**来源。
+/// `kTempoValid`: the only source of `TransportClock::tempo()`.
 const NEED_TEMPO: u32 = 1 << 6;
-/// `kTimeSigValid`：`TransportClock::time_signature()` 的唯一来源。
+/// `kTimeSigValid`: the only source of `TransportClock::time_signature()`.
 const NEED_TIME_SIGNATURE: u32 = 1 << 7;
-/// `kPlaying` / `kCycleActive` / `kRecording`。**没有这一位，`kPlaying` 是未定义的**，
-/// 而 `audio_process_inner` 与 Capture 录制都靠它区分"停播"与"播放"。
+/// `kPlaying` / `kCycleActive` / `kRecording`. Without this bit `kPlaying` is undefined, and both
+/// `audio_process_inner` and Capture recording rely on it to tell "stopped" from "playing".
 const NEED_TRANSPORT_STATE: u32 = 1 << 10;
 
-/// `IProcessContextRequirements::getProcessContextRequirements` 的返回值。
-///
-/// 【为什么是**并集**而不是按当前模式二选一】这个值在 Setup Done 时被问一次，
-/// 而那时我们还**不知道**宿主会不会绑定 ARA（ARA 绑定允许发生在这个调用之前，
-/// 见 `ARAVST3.h:165`；但宿主也可以完全不绑）。两条路径的需求不同：
-/// ARA 路径要 tempo / 拍号，Capture 路径要 transportState / 循环。
-/// 二选一必然有一半场景拿不到数据，所以取并集。
+/// Return value of `IProcessContextRequirements::getProcessContextRequirements`: the union of the
+/// ARA and Capture needs, since the value is asked once at Setup Done before we know which path
+/// the host takes (see the design notes).
 pub(crate) fn process_context_requirements() -> u32 {
     NEED_SYSTEM_TIME
         | NEED_CONTINUOUS_TIME_SAMPLES
@@ -2421,8 +2202,7 @@ unsafe extern "system" fn pcr_query(
     out: *mut *mut c_void,
 ) -> TResult {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `K_NO_INTERFACE` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: host-called entry, a panic crossing the boundary aborts (thread-model.md).
         hifishifter_plugin_core::guard_ffi(K_NO_INTERFACE, || unsafe {
             component_query_interface(base_from_context_requirements(this).cast(), iid, out)
         })
@@ -2431,7 +2211,7 @@ unsafe extern "system" fn pcr_query(
 
 unsafe extern "system" fn pcr_add_ref(this: *mut c_void) -> u32 {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
+        // FFI guard: host-called entry, a panic crossing the boundary aborts (thread-model.md).
         hifishifter_plugin_core::guard_ffi(0, || unsafe {
             processor_add_ref(base_from_context_requirements(this))
         })
@@ -2440,22 +2220,21 @@ unsafe extern "system" fn pcr_add_ref(this: *mut c_void) -> u32 {
 
 unsafe extern "system" fn pcr_release(this: *mut c_void) -> u32 {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
+        // FFI guard: host-called entry, a panic crossing the boundary aborts (thread-model.md).
         hifishifter_plugin_core::guard_ffi(0, || unsafe {
             processor_release(base_from_context_requirements(this))
         })
     }
 }
 
-/// `IProcessContextRequirements::getProcessContextRequirements`。
+/// `IProcessContextRequirements::getProcessContextRequirements`.
 ///
-/// 【为什么忽略 `this`】需求集是**模块级**常量，不随实例变化。`this` 仍参与
-/// `addRef`/`release`（引用计数必须落在拥有者上），但这里不需要反解对象。
+/// `this` is ignored: the requirement set is a module-level constant.
 unsafe extern "system" fn pcr_get_process_context_requirements(_this: *mut c_void) -> u32 {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `0` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
-        // 返回 0 的语义是"什么都不要"，是安全的降级：宿主少发信息，我们按有效位退回默认。
+        // FFI guard: host-called entry, a panic crossing the boundary aborts (thread-model.md).
+        // Returning 0 means "ask for nothing", a safe degradation: fall back to defaults by the
+        // valid bits.
         hifishifter_plugin_core::guard_ffi(0, process_context_requirements)
     }
 }
@@ -2466,8 +2245,7 @@ unsafe extern "system" fn pc_query(
     out: *mut *mut c_void,
 ) -> TResult {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `K_RESULT_FALSE` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: host-called entry, a panic crossing the boundary aborts (thread-model.md).
         hifishifter_plugin_core::guard_ffi(K_RESULT_FALSE, || unsafe {
             component_query_interface(processor_from_connection(this).cast(), iid, out)
         })
@@ -2475,8 +2253,7 @@ unsafe extern "system" fn pc_query(
 }
 unsafe extern "system" fn pc_add(this: *mut c_void) -> u32 {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `0` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: host-called entry, a panic crossing the boundary aborts (thread-model.md).
         hifishifter_plugin_core::guard_ffi(0, || unsafe {
             processor_add_ref(processor_from_connection(this))
         })
@@ -2484,8 +2261,7 @@ unsafe extern "system" fn pc_add(this: *mut c_void) -> u32 {
 }
 unsafe extern "system" fn pc_release(this: *mut c_void) -> u32 {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `0` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: host-called entry, a panic crossing the boundary aborts (thread-model.md).
         hifishifter_plugin_core::guard_ffi(0, || unsafe {
             processor_release(processor_from_connection(this))
         })
@@ -2493,8 +2269,7 @@ unsafe extern "system" fn pc_release(this: *mut c_void) -> u32 {
 }
 unsafe extern "system" fn pc_connect(this: *mut c_void, other: *mut c_void) -> TResult {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `K_RESULT_FALSE` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: host-called entry, a panic crossing the boundary aborts (thread-model.md).
         hifishifter_plugin_core::guard_ffi(K_RESULT_FALSE, || {
             let processor = unsafe { &*processor_from_connection(this) };
             let result = unsafe { processor.connection.connect(other) };
@@ -2510,8 +2285,7 @@ unsafe extern "system" fn pc_connect(this: *mut c_void, other: *mut c_void) -> T
 }
 unsafe extern "system" fn pc_disconnect(this: *mut c_void, other: *mut c_void) -> TResult {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `K_RESULT_FALSE` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: host-called entry, a panic crossing the boundary aborts (thread-model.md).
         hifishifter_plugin_core::guard_ffi(K_RESULT_FALSE, || {
             unsafe { &*processor_from_connection(this) }
                 .connection
@@ -2521,8 +2295,7 @@ unsafe extern "system" fn pc_disconnect(this: *mut c_void, other: *mut c_void) -
 }
 unsafe extern "system" fn pc_notify(this: *mut c_void, message: *mut c_void) -> TResult {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `K_RESULT_FALSE` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: host-called entry, a panic crossing the boundary aborts (thread-model.md).
         hifishifter_plugin_core::guard_ffi(K_RESULT_FALSE, || {
             let processor = unsafe { &*processor_from_connection(this) };
             match unsafe { crate::connection::read(message) } {
@@ -2540,8 +2313,7 @@ unsafe extern "system" fn cc_query(
     out: *mut *mut c_void,
 ) -> TResult {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `K_RESULT_FALSE` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: host-called entry, a panic crossing the boundary aborts (thread-model.md).
         hifishifter_plugin_core::guard_ffi(K_RESULT_FALSE, || unsafe {
             edit_controller_query_interface(controller_from_connection(this).cast(), iid, out)
         })
@@ -2549,8 +2321,7 @@ unsafe extern "system" fn cc_query(
 }
 unsafe extern "system" fn cc_add(this: *mut c_void) -> u32 {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `0` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: host-called entry, a panic crossing the boundary aborts (thread-model.md).
         hifishifter_plugin_core::guard_ffi(0, || unsafe {
             edit_controller_add_ref(controller_from_connection(this).cast())
         })
@@ -2558,8 +2329,7 @@ unsafe extern "system" fn cc_add(this: *mut c_void) -> u32 {
 }
 unsafe extern "system" fn cc_release(this: *mut c_void) -> u32 {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `0` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: host-called entry, a panic crossing the boundary aborts (thread-model.md).
         hifishifter_plugin_core::guard_ffi(0, || unsafe {
             edit_controller_release(controller_from_connection(this).cast())
         })
@@ -2567,8 +2337,7 @@ unsafe extern "system" fn cc_release(this: *mut c_void) -> u32 {
 }
 unsafe extern "system" fn cc_connect(this: *mut c_void, other: *mut c_void) -> TResult {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `K_RESULT_FALSE` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: host-called entry, a panic crossing the boundary aborts (thread-model.md).
         hifishifter_plugin_core::guard_ffi(K_RESULT_FALSE, || {
             let controller = unsafe { &*controller_from_connection(this) };
             let result = unsafe { controller.connection.connect(other) };
@@ -2584,8 +2353,7 @@ unsafe extern "system" fn cc_connect(this: *mut c_void, other: *mut c_void) -> T
 }
 unsafe extern "system" fn cc_disconnect(this: *mut c_void, other: *mut c_void) -> TResult {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `K_RESULT_FALSE` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: host-called entry, a panic crossing the boundary aborts (thread-model.md).
         hifishifter_plugin_core::guard_ffi(K_RESULT_FALSE, || {
             let controller = unsafe { &*controller_from_connection(this) };
             let result = controller.connection.disconnect(other);
@@ -2598,8 +2366,7 @@ unsafe extern "system" fn cc_disconnect(this: *mut c_void, other: *mut c_void) -
 }
 unsafe extern "system" fn cc_notify(this: *mut c_void, message: *mut c_void) -> TResult {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `K_RESULT_FALSE` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: host-called entry, a panic crossing the boundary aborts (thread-model.md).
         hifishifter_plugin_core::guard_ffi(K_RESULT_FALSE, || {
             let controller = unsafe { &*controller_from_connection(this) };
             match unsafe { crate::connection::read(message) } {
@@ -2657,7 +2424,7 @@ static CONTROLLER_CONNECTION_VTBL: crate::connection::ConnectionVtbl =
         notify: cc_notify,
     };
 
-/// 建立 ARA 主工厂适配器（`ARA::IMainFactory`）。
+/// Builds the ARA main factory adapter (`ARA::IMainFactory`).
 pub fn new_main_factory_adapter() -> Option<Vst3MainFactoryAdapter> {
     let runtime = hifishifter_plugin::runtime::runtime()?;
     Vst3MainFactoryAdapter::new(CLASS_NAME, runtime.companion.clone()).ok()

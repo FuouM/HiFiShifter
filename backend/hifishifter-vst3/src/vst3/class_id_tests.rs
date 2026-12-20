@@ -1,16 +1,14 @@
-//! 类 ID 的编码选择与**宿主文本形式**。
+//! Class ID encoding choice and the host text form, pinned separately from interface IIDs.
 //!
-//! 【为什么与接口 IID 分开钉】接口 IID 是"发给宿主去逐字节比较"的，必须与平台 SDK 的
-//! `INLINE_UID` 展开（`platform_iid`）一致；类 ID 是"写进工程、下次还要认回来"的
-//! **身份**，判据是"同一个身份在两边文本化出来的字符串必须相同"。这两件事恰好选了同一
-//! 个布局函数，但**理由不同、可以分开变** —— 所以各有一条用例把选择钉死。谁"顺手把类
-//! ID 改成 `uid_guid`"，工程就跨不了平台；谁"顺手把类 ID 改成另一种布局"，Windows 存量
-//! 工程就全部作废。
+//! Interface IIDs are compared byte by byte by the host and must match the platform SDK
+//! `INLINE_UID` expansion (`platform_iid`); class IDs are identities written into projects and need
+//! "the same identity textualizes to the same string on both platforms". They happen to choose the
+//! same layout function for different reasons, so each has its own case.
 
 use super::*;
 use hifishifter_plugin::vst3_abi::{uid_be, uid_guid};
 
-/// 宿主的文本化规则（与 REAPER 实测一致）：Windows 走 COM/GUID，其它平台走逐字大端。
+/// The host textualization rule (matching REAPER): Windows uses COM/GUID, others word-wise big endian.
 fn host_text(cid: &Tuid) -> String {
     if cfg!(windows) {
         let word = |range: std::ops::Range<usize>| -> u32 {
@@ -37,7 +35,7 @@ fn host_text(cid: &Tuid) -> String {
     }
 }
 
-/// 类 ID 按平台的 `INLINE_UID` 编码**同一组字**。
+/// Class IDs encode the same words with the platform `INLINE_UID`.
 #[test]
 fn class_ids_are_encoded_per_platform_from_one_word_set() {
     assert_eq!(PROCESSOR_CID, platform_iid(PROCESSOR_WORDS));
@@ -50,11 +48,8 @@ fn class_ids_are_encoded_per_platform_from_one_word_set() {
     }
 }
 
-/// **Windows 侧字节一个都不许动**：那是存量工程与现役产物已经在用的身份。
-///
-/// 0.2.0 的 Windows 产物把类 ID 冻结成了 `uid_guid` 字节；`platform_iid` 在 Windows 上
-/// 恰好就是 `uid_guid`，所以这次改动对 Windows **完全无感**（缓存、工程、实例都不用动）。
-/// 这条断言就是"无感"的证据。
+/// No Windows byte may change: it is the identity existing projects already use. The 0.2.0 Windows
+/// product froze the class ID as `uid_guid` bytes, which is exactly `platform_iid` on Windows.
 #[test]
 fn the_windows_bytes_stay_exactly_what_every_saved_project_uses() {
     if cfg!(windows) {
@@ -73,18 +68,16 @@ fn the_windows_bytes_stay_exactly_what_every_saved_project_uses() {
     }
 }
 
-/// **回归本体**：每个平台都必须把处理器身份文本化成同一串。
-///
-/// 这串是 REAPER 写进 `<VST … {…}>` 与 `reaper-vstplugins64.ini` 的东西，也是
-/// "macOS 存的工程能不能在 Windows 上认出插件"的**唯一判据**。它同时是 Windows 存量
-/// 工程里已经在用的那一串 —— 所以这条用例一旦变红，说明有人同时破坏了跨平台与向后兼容。
+/// Every platform must textualize the processor identity to the same string. REAPER writes it into
+/// the project and `reaper-vstplugins64.ini`; it is also the string existing Windows projects use,
+/// so a red case means cross-platform and backward compatibility broke.
 #[test]
 fn every_platform_derives_the_same_textual_identity() {
     assert_eq!(
         host_text(&PROCESSOR_CID),
         "9C3A4F1700001E8B00004D02B7A13C6E"
     );
-    // 控制器 / 主工厂是同族的另两个值：必须互不相同，否则宿主会把三类混为一谈。
+    // The controller / main factory are the other two values: they must differ.
     assert_ne!(host_text(&PROCESSOR_CID), host_text(&CONTROLLER_CID));
     assert_ne!(host_text(&PROCESSOR_CID), host_text(&FACTORY_CID));
     assert_ne!(host_text(&CONTROLLER_CID), host_text(&FACTORY_CID));

@@ -1,127 +1,81 @@
-//! 用素材本身回答「这一块在工程哪里」。
+//! Locates an input block in the project by matching it against the dry material itself.
 //!
-//! ## 这个模块存在的理由
+//! Audio thread: [`locate`] does no allocation, no locking, no logging, and caps total
+//! multiply-adds at [`PROBE_OPS`]; over budget it answers `Undecided(Busy)`.
 //!
-//! 捕获通路有一个别的插件没有的奢侈品：**干声素材就在我们手上**。
-//!
-//!   * 录制期录下的就是宿主喂进来的干声（`CapturePcm`）；
-//!   * 预览与 Render As 喂进来的**还是同一份干声**（同一条轨、同一段内容，只是位置不同）。
-//!
-//! 于是「这一块在工程哪里」是一个**可测的量**：把喂进来的这一块与素材逐点比一次，
-//! 对得上的那个位置就是答案。判据是归一化互相关 —— 与 `scripts/audit/render-repeat-check.py`
-//! 的 `align_to_source` 做的是同一件事，只不过它在离线脚本里比对产物，这里在音频线程上
-//! 比对输入。
-//!
-//! ## 为什么必须在这里而不是在 `project_map` 里
-//!
-//! `project_map` 回答的是「喂入域第 N 帧按**位置规则**落在工程哪里」—— 它只有一个
-//! 读数可用（宿主报的位置），而那个读数在 Render As 里是上一次的播放头。本模块回答的是
-//! 「喂入域第 N 帧按**内容**落在工程哪里」。两者都产出同一个类型（`FeedAnchor`），
-//! 但依据完全不同，所以必须是两个函数、两份日志。
-//!
-//! ## 坐标只说一套
-//!
-//! `offset` **就是工程帧**：喂入流的第 0 帧对应的工程帧。`TapeEnvelope::origin` 已经是
-//! `PlaybackSnapshot::origin_sample`，所以「素材域」这个概念在本模块里不存在。
-//!
-//! ## 音频线程纪律
-//!
-//! [`locate`] 零分配、零锁、零日志：它只读一个 `Arc` 里的包络与样本平面，用定长
-//! 数组攒中间结果，并把总乘加次数卡在 [`PROBE_OPS`] 之内。超预算就诚实地回答
-//! `Undecided(Busy)`，由调用方退回位置规则。
+//! Design notes: docs/backend/hifishifter-capture/anchor_probe.md
 
 use std::ops::Range;
 use std::sync::Arc;
 use std::sync::OnceLock;
 
-/// 包络每多少帧一格。
-///
-/// 【为什么是 64】它必须**严格小于**宿主的最小块长（VEGAS 实测 848/960/1200），否则
-/// 一个块折不出两格来，包络根本不存在 —— 第七轮 §6 就是用一个 1024 的 hop 把探测
-/// 写成了"永远不运行"。64 帧 = 1.33 ms @ 48 kHz，够粗搜，也够给样本级精修留一个
-/// 确定的窗口。
+/// Frames per envelope cell. Must be strictly below the host's smallest block length
+/// (rationale in the design notes).
 pub const HOP_FRAMES: u32 = 64;
 
-/// 少于这么多帧不判。
-///
-/// 【为什么是 512】宿主块长 848/960/1200 都在这之上，而 512 帧仍然给得出 8 格包络
-/// （8 格足以区分"对上了"与"没对上"）。取 4096（第七轮的值）会让条件永不成立。
 pub const PROBE_MIN_FRAMES: usize = 512;
 
-/// 块内最大格 RMS 低于它就不判（−80 dBFS）。
-///
-/// 【为什么静音必须单独一档】静音块在任何锚点下输出都是静音 —— 它不构成"这次机会
-/// 用掉了"的证据。见 `ProbeReason::Silent`。
+/// Blocks whose largest cell RMS is below this are not judged (-80 dBFS). Silence is its
+/// own outcome (`ProbeReason::Silent`) and does not use up the chance.
 pub const PROBE_MIN_RMS: f32 = 1e-4;
 
-/// 主候选的归一化相关下限。
 pub const PROBE_MIN_SCORE: f32 = 0.80;
 
-/// 主候选与次优的最小差。
 pub const PROBE_MIN_MARGIN: f32 = 0.15;
 
-/// 全局搜索的包络格数上限（≈5.5 分钟 @ hop=64）。超过就只测两个假设。
+/// Cap on envelope cells searched globally (about 5.5 minutes at hop 64); above it only the
+/// two hypotheses are tested.
 pub const PROBE_MAX_CELLS: usize = 262_144;
 
-/// 一次定位的乘加预算（≈0.5–1 ms @ 3 GHz）。
+/// Multiply-add budget for one locate call (about 0.5-1 ms at 3 GHz).
 pub const PROBE_OPS: u64 = 4_000_000;
 
-/// 一个块最多折成多少格（64 格 × 64 帧 = 4096 帧）。定长，因为音频线程不许分配。
+/// Max cells per block (64 cells x 64 frames = 4096 frames). Fixed size: no audio-thread
+/// allocation.
 const MAX_BLOCK_CELLS: usize = 64;
 
-/// 一个块参与比较的最大帧数（= `MAX_BLOCK_CELLS × HOP_FRAMES`）。
+/// Max frames of a block used in the comparison (`MAX_BLOCK_CELLS x HOP_FRAMES`).
 const MAX_BLOCK_FRAMES: usize = MAX_BLOCK_CELLS * HOP_FRAMES as usize;
 
-/// 一次定位最多复核多少个候选位置。
 const MAX_CANDIDATES: usize = 64;
 
-/// 粗搜的跳步（格）。每格本身已经是 64 帧的均值，跳 4 格 = 256 帧。
+/// Coarse-search stride in cells (each cell already averages 64 frames; 4 cells = 256 frames).
 const COARSE_STRIDE: usize = 4;
 
-/// 粗搜之后精补几个候选。
 const REFINE_TOP: usize = 4;
 
-/// 样本级精修的窗口上限（帧）。
+/// Max window (frames) of the sample-level refinement.
 const REFINE_WINDOW: usize = 960;
 
-/// 精修需要的**样本视图**：包络与样本必须来自同一代素材。
-///
-/// 【为什么是一个 trait 而不是具体类型】包络住在 `hifishifter-capture`，而样本住在格式
-/// 外壳的 `PlaybackSnapshot`（它还要管读者计数与预算）。两者之间唯一的共同语言是
-/// 「起点 + 两个平面 + 覆盖表」这三件事。
+/// Sample view needed for refinement: envelope and samples must come from the same
+/// generation of material. A trait because the envelope lives here and the samples live in the
+/// format shell's `PlaybackSnapshot`.
 pub trait TapeSamples: Send + Sync {
-    /// 第 0 个样本对应的工程帧。
+    /// Project frame of sample 0.
     fn origin(&self) -> i64;
     fn left(&self) -> &[f32];
-    /// **空 = 与左平面相同**（单声道素材的存储形态）。
+    /// **Empty = same as the left plane** (storage form of mono material).
     fn right(&self) -> &[f32];
-    /// 真的属于我们的工程帧区间（升序、不重叠）。空 = 整份都算。
+    /// Project-frame ranges that really belong to us (ascending, disjoint). Empty = all.
     fn covered(&self) -> &[Range<i64>];
 }
 
-/// 素材的**粗包络索引**：每 `hop` 帧一格，值 = 该格的 RMS（双声道下混）。
-///
-/// 【为什么是 RMS 而不是谱】包络对增益、相位、轻微的重采样差异都不敏感，而对「内容
-/// 不同」极其敏感 —— 这正是「位置」需要的分辨率。谱会多出 20 倍的计算量，换来的只是
-/// 「同一段内容被均衡过」这种根本不存在的场景。
+/// Coarse envelope index of the material: one cell per `hop` frames, value = cell RMS
+/// (stereo downmix). RMS rather than spectrum: see the design notes.
 pub struct TapeEnvelope {
     pub hop: u32,
-    /// 第 0 格的**工程帧**。
+    /// **Project frame** of cell 0.
     pub origin: i64,
-    /// 磁带总帧数。
     pub frames: i64,
-    /// `len = ceil(frames / hop)`。
+    /// `len = ceil(frames / hop)`.
     pub values: Box<[f32]>,
-    /// 每一格是否**整格**都属于我们（与 `values` 同长）。
-    ///
-    /// 【为什么在建立期就折成布尔】洞是"没有素材"的地方，而"没有素材"绝不能被当成
-    /// "内容是静音" —— 那会让探测在洞里给出一个自洽但错误的偏移。把它预计算成一位，
-    /// 音频线程上就只剩一次数组索引。
+    /// Whether each cell lies **entirely** inside our material (same length as `values`).
+    /// Precomputed so a hole is never mistaken for silent content.
     pub live: Box<[bool]>,
 }
 
 impl TapeEnvelope {
-    /// 建立包络（**非音频线程**：一次 O(n) 扫描，33 s 素材 ≈ 1 ms）。
+    /// Builds the envelope (**non-audio thread**: one O(n) scan, about 1 ms for 33 s).
     pub fn build(samples: &dyn TapeSamples) -> Option<TapeEnvelope> {
         let origin = samples.origin();
         let left = samples.left();
@@ -169,17 +123,14 @@ impl TapeEnvelope {
         })
     }
 
-    /// 工程帧 → 格号（向下取整，负数也正确）。
+    /// Project frame to cell index (floors, correct for negatives).
     fn cell_of(&self, frame: i64) -> i64 {
         (frame - self.origin).div_euclid(i64::from(self.hop))
     }
 }
 
-/// 一次喂入流的**内容定位器**：包络 + 与它同代的那份样本。
-///
-/// 【为什么两者必须同代】包络是从样本算出来的。分两次发布（先样本后包络，或反过来）
-/// 就会出现「包络说 A、样本说 B」的窗口，而那窗口里算出的偏移是**自洽但错误**的 ——
-/// 比没有偏移糟得多。所以它们装在同一个 `Arc` 里，一次换指针。
+/// Content locator for a feed stream: the envelope plus the samples of the same generation,
+/// swapped together so they never disagree.
 pub struct TapeProbe {
     pub envelope: Arc<TapeEnvelope>,
     pub samples: Arc<dyn TapeSamples>,
@@ -192,13 +143,11 @@ impl TapeProbe {
     }
 }
 
-/// 一个喂入块 + 它在喂入域的位置。
+/// A feed block plus its position in the feed domain.
 #[derive(Clone, Copy, Debug)]
 pub struct ProbeBlock<'a> {
     pub left: &'a [f32],
-    /// 空 = 与左平面相同。
     pub right: &'a [f32],
-    /// 本块**之前**这条喂入流已经喂进来的帧数。
     pub frames_before: i64,
 }
 
@@ -211,7 +160,7 @@ impl ProbeBlock<'_> {
         }
     }
 
-    /// 双声道下混的第 `index` 个样本。
+    /// Sample `index` of the stereo downmix.
     fn mono(&self, index: usize) -> f32 {
         let left = self.left[index];
         let right = if self.right.is_empty() {
@@ -223,19 +172,17 @@ impl ProbeBlock<'_> {
     }
 }
 
-/// 一次定位的结论。**没有「猜」这一档**：要么 `Content`，要么带原因的 `Undecided`。
+/// Result of one locate call. No "guess" tier: either `Content` or `Undecided` with a reason.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ProbeVerdict {
     pub outcome: ProbeOutcome,
-    /// 喂入流第 0 帧对应的**工程帧**（只在 `Content` 时有意义）。
+    /// **Project frame** of feed frame 0 (meaningful only for `Content`).
     pub offset: i64,
-    /// 主候选的归一化相关 [−1, 1]。
+    /// Normalised correlation of the best candidate, in [-1, 1].
     pub score: f32,
-    /// 次优候选的归一化相关。
     pub second: f32,
-    /// 次优候选给出的 `offset`（同域，便于直接比较两个答案差多远）。
+    /// `offset` implied by the runner-up (same domain, to compare the two answers).
     pub second_offset: i64,
-    /// 参与比较的帧数。
     pub frames: usize,
 }
 
@@ -251,7 +198,7 @@ impl ProbeVerdict {
         }
     }
 
-    /// 这一次为什么没按内容判（`None` = 判了）。
+    /// Why this call did not decide by content (`None` = it did).
     pub fn reason(&self) -> Option<ProbeReason> {
         match self.outcome {
             ProbeOutcome::Undecided(reason) => Some(reason),
@@ -268,15 +215,12 @@ pub enum ProbeOutcome {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProbeReason {
-    /// 这一块没有信号。**不消耗**这次机会 —— 静音块在任何锚点下输出都是静音。
     Silent,
-    /// 块太短，折不出足够的格。
     Short,
-    /// 素材在这一段没有覆盖（洞），或者比一个块还短。
+    /// Material does not cover this span (a hole) or is shorter than one block.
     NoMaterial,
-    /// 对上了，但对上了不止一处（周期性素材）。
+    /// Matched, but in more than one place (periodic material).
     Ambiguous,
-    /// 这一块超了乘加预算。
     Busy,
 }
 
@@ -292,7 +236,7 @@ impl ProbeReason {
     }
 }
 
-/// `HFS_CAPTURE_PROBE=off`：一键退回「只按位置规则锚定」（第七轮行为）。
+/// `HFS_CAPTURE_PROBE=off`: falls back to anchoring by the position rule only.
 pub fn probe_enabled() -> bool {
     static ENABLED: OnceLock<bool> = OnceLock::new();
     *ENABLED.get_or_init(|| {
@@ -306,7 +250,7 @@ pub fn probe_enabled() -> bool {
     })
 }
 
-/// 主候选下限（`HFS_CAPTURE_PROBE_MIN` 可覆盖，用于现场标定）。
+/// Best-candidate minimum score (`HFS_CAPTURE_PROBE_MIN` overrides it for field tuning).
 pub fn probe_min_score() -> f32 {
     static MIN: OnceLock<f32> = OnceLock::new();
     *MIN.get_or_init(|| {
@@ -318,11 +262,11 @@ pub fn probe_min_score() -> f32 {
     })
 }
 
-/// 把这一块与素材逐点比一次，回答「喂入流第 0 帧在工程哪里」。
+/// Compares the block point by point with the material to answer "where in the project is
+/// feed frame 0?".
 ///
-/// `hypotheses` 是**已经知道的两个答案**（片段起点、宿主报的位置）。它们先被算一遍：
-/// 这两种形状覆盖了现场的全部历史用例，而每一个只需要一次 O(block) 的比较。
-/// **先验证已经知道的两个答案，再去找第三个。**
+/// `hypotheses` are the two already-known answers (clip start, host-reported position); they
+/// are tested first, then the bounded coarse search adds its top picks.
 pub fn locate(
     block: &ProbeBlock<'_>,
     envelope: &TapeEnvelope,
@@ -348,8 +292,7 @@ pub fn locate(
         *cell = rms;
         peak = peak.max(rms);
     }
-    // 【NaN 也算「没有信号」】`peak` 是平方和开根，理论上不会是 NaN；但一旦是，
-    // 任何比较都为假，那时把它当成「有信号」会让后续全部判定失去意义。
+    // NaN counts as "no signal": every comparison with NaN is false.
     if peak < PROBE_MIN_RMS || !peak.is_finite() {
         return ProbeVerdict::undecided(ProbeReason::Silent, cells * hop);
     }
@@ -359,11 +302,8 @@ pub fn locate(
 
     let window = cells * hop;
     let mut ops = 0_u64;
-    // ① 候选格：**已经知道的两个答案**先测，再让有界粗搜补上它找到的前几名。
-    //
-    // 【为什么先测假设】这两种形状覆盖了现场的全部历史用例（§1.4 的预览、§1.3 的
-    // 第 1 次渲染），而它们各自只需要一次比较。**先验证已经知道的两个答案，再去找
-    // 第三个。**
+    // 1. Candidate cells: test the two known hypotheses first, then add the top picks of the
+    //    bounded coarse search.
     let mut candidates = Candidates::new();
     for &hypothesis in hypotheses {
         let frame = hypothesis.saturating_add(block.frames_before);
@@ -393,7 +333,8 @@ pub fn locate(
             }
             cell += COARSE_STRIDE;
         }
-        // 粗搜只负责**提名**：在得分最高的几格附近按 1 格补齐，全部交给样本级复核。
+        // The coarse search only nominates: fill in +-1 cell around the top scores and leave
+        // the decision to the sample-level check.
         for (score, centre) in top {
             if centre == usize::MAX || !score.is_finite() {
                 continue;
@@ -406,13 +347,8 @@ pub fn locate(
         }
     }
 
-    // ② **样本级复核**才是判据。
-    //
-    // 【为什么不能拿格级得分当判据】一个 960 帧的块只折得出 15 格 RMS，而 15 个随机
-    // 数的相关系数标准差约 0.26 —— 在几千个候选里，0.80 这种「看起来很高」的分数
-    // 几乎必然出现一次。实测过一次：素材里挖掉 1 s 的洞、块正好取自洞内，格级判据
-    // 给出 0.85 并把它当成了结论。样本级的 960 个点把标准差压到 0.03，同一个位置
-    // 只有 0.05。**格级提名，样本级判决。**
+    // 2. The sample-level check is the criterion (cell-level scores only nominate; see the
+    //    design notes).
     let mut ranking = Ranking::new(cells);
     for index in 0..candidates.len {
         if ops > PROBE_OPS {
@@ -435,14 +371,14 @@ pub fn locate(
         return ProbeVerdict::undecided(ProbeReason::NoMaterial, window);
     };
     let second_score = ranking.second.map_or(0.0, |(score, _)| score.max(0.0));
-    // 【未决也要报出「最像的那一处」】`verdict=undecided` 那一行必须带得动现场标定：
-    // 没有 offset 与分数，阈值就只能靠猜。
+    // Undecided still reports the best match: the `verdict=undecided` log line needs the
+    // offset and scores for field tuning.
     let best_offset = envelope
         .origin
         .saturating_add(best_cell as i64 * hop as i64)
         .saturating_sub(block.frames_before);
-    // ③ 「对不上任何一处」与「对上好几处」是两个不同的结论，必须分开报：
-    //    前者说明素材在这一段没有覆盖（洞 / 换了媒体），后者说明素材是周期性的。
+    // 3. "Matches nowhere" (hole / swapped media) and "matches several places" (periodic
+    //    material) are different conclusions and are reported separately.
     if best_score < probe_min_score() {
         return ProbeVerdict {
             outcome: ProbeOutcome::Undecided(ProbeReason::NoMaterial),
@@ -464,7 +400,7 @@ pub fn locate(
         };
     }
 
-    // ④ 样本级精修：把格级答案（±64 帧）压到样本精度。
+    // 4. Sample-level refinement: tighten the cell-level answer (+-64 frames) to one sample.
     let coarse = envelope
         .origin
         .saturating_add(best_cell as i64 * hop as i64);
@@ -488,7 +424,7 @@ pub fn locate(
     }
 }
 
-/// 候选格（定长，音频线程不分配）。
+/// Candidate cells (fixed size, no audio-thread allocation).
 struct Candidates {
     cells: [usize; MAX_CANDIDATES],
     len: usize,
@@ -506,8 +442,8 @@ impl Candidates {
         if self.len >= MAX_CANDIDATES {
             return;
         }
-        // 【只去重**同一个**格】±1 格是**不同**的候选：样本级评分对 64 帧的位移极其
-        // 敏感（相关性直接掉到 0），所以「相邻格反正一样」这个假设在这里是错的。
+        // Dedupe only the identical cell: +-1 cell is a different candidate (the sample-level
+        // score collapses to 0 on a 64-frame shift).
         if self.cells[..self.len].contains(&cell) {
             return;
         }
@@ -516,7 +452,7 @@ impl Candidates {
     }
 }
 
-/// 一个候选位置的**样本级**归一化相关；越界或落在洞里 ⇒ `None`。
+/// Sample-level normalised correlation at one candidate; out of range or in a hole => `None`.
 fn sample_score(
     block: &ProbeBlock<'_>,
     envelope: &TapeEnvelope,
@@ -549,10 +485,8 @@ fn sample_score(
     }
     Some(normalized(&block_mono[..window], &tape_mono[..window]))
 }
-/// 得分排名：主候选与次优候选**必须至少相隔一个块长**。
-///
-/// 【为什么】相邻格给出的是同一段内容的邻居 —— 它们是同一个答案的不同取整，不是
-/// 「第二处也像」。把它们算成次优会让 margin 恒为 0，于是所有素材都判 Ambiguous。
+/// Score ranking: best and runner-up must be at least one block length apart (neighbouring
+/// cells are roundings of one answer, not a second match).
 struct Ranking {
     best: Option<(f32, usize)>,
     second: Option<(f32, usize)>,
@@ -592,7 +526,7 @@ impl Ranking {
     }
 }
 
-/// 维护粗搜的前 `REFINE_TOP` 名（降序，定长，不分配）。
+/// Keeps the top `REFINE_TOP` coarse-search results (descending, fixed size, no allocation).
 fn insert_top(top: &mut [(f32, usize); REFINE_TOP], score: f32, cell: usize) {
     for index in 0..top.len() {
         if score > top[index].0 {
@@ -605,7 +539,7 @@ fn insert_top(top: &mut [(f32, usize); REFINE_TOP], score: f32, cell: usize) {
     }
 }
 
-/// 一格候选的归一化相关；越界或落在洞里 ⇒ `None`。
+/// Normalised correlation of one candidate cell; out of range or in a hole => `None`.
 fn score_at(envelope: &TapeEnvelope, cells: &[f32], count: usize, cell: usize) -> Option<f32> {
     let end = cell.checked_add(count)?;
     if end > envelope.values.len() {
@@ -617,11 +551,8 @@ fn score_at(envelope: &TapeEnvelope, cells: &[f32], count: usize, cell: usize) -
     Some(normalized(cells, &envelope.values[cell..end]))
 }
 
-/// 归一化互相关。
-///
-/// 【为什么减均值】素材与输入之间可能差一个直流偏置（不同宿主的输入链路），而直流
-/// 偏置在 RMS 包络上是一个常数 —— 不减均值的话它会把所有候选的得分一起抬高，margin
-/// 随之塌掉。
+/// Normalised cross-correlation. The mean is subtracted so a DC offset between material and
+/// input cannot lift every candidate's score and collapse the margin.
 fn normalized(left: &[f32], right: &[f32]) -> f32 {
     let count = left.len().min(right.len());
     if count == 0 {
@@ -641,14 +572,15 @@ fn normalized(left: &[f32], right: &[f32]) -> f32 {
     }
     let denominator = (var_left * var_right).sqrt();
     if denominator <= f32::EPSILON {
-        // 【为什么是 0 而不是 1】恒定的包络不说明任何位置：任何偏移都同样"吻合"。
+        // 0, not 1: a constant envelope says nothing about position.
         0.0
     } else {
         dot / denominator
     }
 }
 
-/// 样本级精修：在格级答案 ±`hop` 帧内取相关最大的那个样本位置。
+/// Sample-level refinement: picks the sample position with the highest correlation within
+/// +-`hop` frames of the cell-level answer.
 #[allow(clippy::too_many_arguments)]
 fn refine(
     block: &ProbeBlock<'_>,
@@ -673,7 +605,7 @@ fn refine(
     let reach = hop as i64;
     for delta in -reach..=reach {
         let start = coarse.saturating_add(delta);
-        // 逐点比较：本块的第 i 帧 ↔ 磁带第 (start - origin + i) 帧。
+        // Point-by-point: block frame i <-> tape frame (start - origin + i).
         let base = start.saturating_sub(envelope.origin);
         if base < 0 || base.saturating_add(window as i64) > tape_frames {
             continue;

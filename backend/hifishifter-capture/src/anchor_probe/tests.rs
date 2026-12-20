@@ -4,7 +4,7 @@ const RATE: i64 = 48_000;
 const ORIGIN: i64 = 720_000;
 const BLOCK: usize = 960;
 
-/// 一份可控的"素材"：包络与样本都由这里给出，不碰任何宿主。
+/// A controllable "material": envelope and samples come from here, no host involved.
 struct TestTape {
     origin: i64,
     left: Vec<f32>,
@@ -27,7 +27,7 @@ impl TapeSamples for TestTape {
     }
 }
 
-/// 确定性的伪随机噪声（xorshift64）：**非周期**，所以"位置"是唯一的。
+/// Deterministic pseudo-random noise (xorshift64): aperiodic, so the position is unique.
 fn noise(frames: usize, seed: u64) -> Vec<f32> {
     let mut state = seed | 1;
     (0..frames)
@@ -40,7 +40,7 @@ fn noise(frames: usize, seed: u64) -> Vec<f32> {
         .collect()
 }
 
-/// 1 kHz 正弦（`48 kHz` 下周期 48 帧）—— 包络每 3 格重复一次。
+/// 1 kHz sine (48-frame period at 48 kHz): the envelope repeats every 3 cells.
 fn sine(frames: usize) -> Vec<f32> {
     (0..frames)
         .map(|index| (std::f32::consts::TAU * index as f32 / 48.0).sin() * 0.5)
@@ -76,12 +76,12 @@ fn run(tape: TestTape, block: &[f32], frames_before: i64, hypotheses: &[i64]) ->
     )
 }
 
-/// **不变量：锚点就是音频实际所在的位置。**
+/// Invariant: the anchor is where the audio really is.
 ///
-/// 【现场原形】VEGAS `Render As`：渲染范围 `[15.000, 46.681]`，光标停在
-/// `39.396 s`（= 1 891 012）。宿主在首块报 `projectTimeSamples = 1 891 012`，
-/// 而喂进来的内容是**片段起点**（工程 720 000）。位置规则给出 `project_zero = 1 891 012`，
-/// 整条渲染右移 24.396 s；内容判定给出 720 000。
+/// Field case, VEGAS Render As: range `[15.000, 46.681]`, cursor left at 39.396 s
+/// (1 891 012). The host reports that as `projectTimeSamples`, but the fed content is the clip
+/// start (project 720 000). The position rule would shift the render right by 24.396 s; the
+/// content check gives 720 000.
 #[test]
 fn the_anchor_is_where_the_audio_actually_is() {
     let tape = tape(noise(4 * RATE as usize, 7), Vec::new());
@@ -106,11 +106,9 @@ fn the_anchor_is_where_the_audio_actually_is() {
     );
 }
 
-/// **不变量：预览从播放头起播时，内容判定与位置规则给出同一个数。**
-///
-/// 【为什么这条必须留】它是"新判据不改变旧行为"的那一半：§1.4 的预览现场
-/// （`raw=720000 tape=23728 project=743728`）无法区分"按播放头锚"与"按片段起点锚"，
-/// 因为三者同值。内容判定必须让这一条**逐帧不变**。
+/// Invariant: a preview starting at the playhead gets the same number from the content check
+/// and the position rule. Keeps old behaviour unchanged (the section 1.4 field case cannot
+/// tell the two anchors apart because all three values are equal).
 #[test]
 fn a_preview_at_the_playhead_is_confirmed_by_the_content() {
     let tape = tape(noise(4 * RATE as usize, 11), Vec::new());
@@ -122,11 +120,11 @@ fn a_preview_at_the_playhead_is_confirmed_by_the_content() {
     assert_eq!(verdict.offset, hint, "播放头在片段内时它就是答案");
 }
 
-/// **不变量：静音头不消耗这次机会，第一个有信号的块才定稿。**
+/// Invariant: a silent head does not use up the chance; the first block with signal decides.
 ///
-/// 【现场原形】渲染范围从片段**之前**开始：前 5 块全零。静音块在任何锚点下输出都是
-/// 静音，所以它不能把"这次机会"用掉 —— 否则整条渲染会退回位置规则（也就是今天
-/// 那个错的答案）。
+/// Field case: the render range starts before the clip, so the first 5 blocks are all zero.
+/// Silence is silent under any anchor; if it used up the chance, the whole render would fall
+/// back to the (wrong) position rule.
 #[test]
 fn a_silent_head_waits_for_the_first_signal_block() {
     let tape = tape(noise(4 * RATE as usize, 13), Vec::new());
@@ -165,7 +163,8 @@ fn a_silent_head_waits_for_the_first_signal_block() {
     );
 }
 
-/// **不变量：周期性素材不许猜，必须带原因退回位置规则。**
+/// Invariant: periodic material is never guessed; it falls back to the position rule with a
+/// reason.
 #[test]
 fn an_ambiguous_material_falls_back_with_a_reason() {
     let tape = tape(sine(4 * RATE as usize), Vec::new());
@@ -188,10 +187,8 @@ fn an_ambiguous_material_falls_back_with_a_reason() {
     );
 }
 
-/// **不变量：洞里的内容永远不算"对上了"。**
-///
-/// 【为什么】洞是"没有素材"的地方，而"没有素材"绝不能被当成"内容是静音" ——
-/// 那会让探测在洞里给出一个自洽但错误的偏移。
+/// Invariant: content inside a hole never counts as "matched" (no material must not be taken
+/// for silent content).
 #[test]
 fn a_tape_with_a_hole_is_never_matched_inside_the_hole() {
     let left = noise(4 * RATE as usize, 17);
@@ -210,7 +207,7 @@ fn a_tape_with_a_hole_is_never_matched_inside_the_hole() {
     );
 }
 
-/// **不变量：太短的块不判。**
+/// Invariant: a block that is too short is not judged.
 #[test]
 fn a_short_block_is_not_judged() {
     let tape = tape(noise(4 * RATE as usize, 19), Vec::new());
@@ -220,11 +217,9 @@ fn a_short_block_is_not_judged() {
     assert_eq!(verdict.reason().map(ProbeReason::as_str), Some("short"));
 }
 
-/// **这条钉住第七轮那个常量错误：hop 必须小于一个宿主块。**
-///
-/// 【为什么它值得一条用例】第七轮把 `hop` 写成 1024、把 `PROBE_MIN_FRAMES` 写成
-/// 4096，而 VEGAS 的块长是 848/960/1200 —— 两个常量各自与现场矛盾，于是"照着方案
-/// 写出来的探测一次都不会运行"。这两个数必须被断言钉住，而不是靠读代码发现。
+/// Pins the round-7 constant mistake: the hop must be smaller than a host block (round 7 used
+/// hop 1024 and `PROBE_MIN_FRAMES` 4096 against VEGAS blocks of 848/960/1200, so the probe
+/// never ran).
 #[test]
 fn the_hop_is_smaller_than_a_host_block() {
     assert!(
