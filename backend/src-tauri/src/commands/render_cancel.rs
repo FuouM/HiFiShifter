@@ -8,6 +8,17 @@ use std::sync::atomic::{AtomicU64, Ordering};
 /// Global cancel-request epoch: incremented on every new cancel request.
 static CANCEL_EPOCH: AtomicU64 = AtomicU64::new(0);
 
+/// Current cancel epoch (read by the scheduler characterization tests).
+#[cfg(test)]
+pub(crate) fn cancel_epoch() -> u64 {
+    CANCEL_EPOCH.load(Ordering::Acquire)
+}
+
+/// Serializes every test that touches the process-global render scheduler state (the cancel
+/// flag and epoch, the active/restart/pitch flags, the generation and the summary slot).
+#[cfg(test)]
+pub(crate) static SCHEDULER_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// Issues a new global cancel request: sets the flag and advances the epoch.
 ///
 /// Every call site that wants to interrupt the running render must use this function, not
@@ -48,7 +59,7 @@ mod tests {
 
     /// Tests touching the global `BG_RENDER_CANCEL` / `CANCEL_EPOCH` must run serially; parallel
     /// tests would interfere through the shared state.
-    static GLOBAL_LOCK: Mutex<()> = Mutex::new(());
+    static GLOBAL_LOCK: &Mutex<()> = &super::SCHEDULER_TEST_LOCK;
 
     /// Resets the global cancel state and returns the current epoch value.
     fn reset_global_cancel() -> u64 {
