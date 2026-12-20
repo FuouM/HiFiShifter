@@ -11,6 +11,11 @@ constant whose definition holds the literal). Window-to-window events emitted by
 the frontend itself go through named constants, not literals, so they are not
 collected as listened names.
 
+The event-name table (`hifishifter_kernel::event_names`, mirrored by the frontend's
+`services/ipc/events.ts`) is checked too: every listened event must be in it, and
+every name in it must still be emitted. The table file itself does not count as an
+emitter.
+
 Exit code 0 when every listened event is accounted for, 1 otherwise.
 """
 
@@ -26,6 +31,8 @@ if hasattr(sys.stdout, "reconfigure"):
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 FRONTEND = ROOT / "frontend" / "src"
 BACKEND = ROOT / "backend"
+EVENT_TABLE = BACKEND / "hifishifter-kernel" / "src" / "event_names.rs"
+TABLE_ENTRY = re.compile(r'^pub const [A-Z0-9_]+: &str = "([A-Za-z0-9_:\-]+)";', re.MULTILINE)
 
 # Listened by the frontend, emitted by nothing. Each entry is a known dead
 # listener; remove it when the listener is removed or the event is emitted again
@@ -67,7 +74,7 @@ def backend_literals() -> set[str]:
     literals: set[str] = set()
     for path in BACKEND.rglob("*.rs"):
         parts = path.relative_to(BACKEND).parts
-        if parts[0] in {"target", "third-party"} or is_test_path(path):
+        if parts[0] in {"target", "third-party"} or is_test_path(path) or path == EVENT_TABLE:
             continue
         literals |= set(LITERAL.findall(path.read_text(encoding="utf-8")))
     return literals
@@ -94,7 +101,23 @@ def main() -> int:
         for name in stale:
             print(f"  - {name}")
         return 1
-    print("every listened event is emitted by the backend")
+    table = set(TABLE_ENTRY.findall(EVENT_TABLE.read_text(encoding="utf-8")))
+    if len(table) < 10:
+        print(f"check-event-wiring: only {len(table)} names in event_names.rs; the scan is broken")
+        return 1
+    not_in_table = sorted(set(listened) - table - KNOWN_DEAD_LISTENERS)
+    not_emitted = sorted(table - literals)
+    if not_in_table:
+        print("\nlistened events missing from the event-name table (event_names.rs + events.ts):")
+        for name in not_in_table:
+            print(f"  - {name} ({listened[name].relative_to(ROOT).as_posix()})")
+        return 1
+    if not_emitted:
+        print("\nevent-name table entries no backend emits any more:")
+        for name in not_emitted:
+            print(f"  - {name}")
+        return 1
+    print(f"every listened event is emitted by the backend; table: {len(table)} name(s)")
     return 0
 
 

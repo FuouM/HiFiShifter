@@ -12,6 +12,7 @@ use std::io::Write;
 use std::path::Path;
 
 use crate::midi_take::{MidiExpressionKind, MidiTakeData};
+pub use crate::tempo_integration::TempoTickConverter;
 
 /// Exports a MIDI Take directly (polyphony / channels / velocity / CC / bend / tempo / time
 /// signature / key signature) without flattening a pitch curve to a single line. The take's
@@ -44,7 +45,14 @@ pub fn build_midi_take_bytes(data: &MidiTakeData, fallback_bpm: f64) -> Result<V
     } else {
         480
     };
-    let converter = TakeTickConverter::new(data, bpm, ticks_per_beat);
+    let converter = TempoTickConverter::from_points(
+        data.tempo_map
+            .iter()
+            .filter(|point| point.time_sec.is_finite() && point.bpm.is_finite() && point.bpm > 0.0)
+            .map(|point| (point.time_sec, point.bpm)),
+        bpm,
+        ticks_per_beat,
+    );
 
     let mut conductor: Vec<(u64, u8, TrackEventKind<'static>)> = Vec::new();
     let has_conductor = !data.tempo_map.is_empty()
@@ -57,7 +65,7 @@ pub fn build_midi_take_bytes(data: &MidiTakeData, fallback_bpm: f64) -> Result<V
                 continue;
             }
             conductor.push((
-                converter.sec_to_tick(point.time_sec),
+                converter.sec_to_ticks(point.time_sec),
                 1,
                 TrackEventKind::Meta(MetaMessage::Tempo(midly::num::u24::new(tempo_us_per_beat(
                     point.bpm,
@@ -77,14 +85,14 @@ pub fn build_midi_take_bytes(data: &MidiTakeData, fallback_bpm: f64) -> Result<V
         let numerator = signature.numerator.clamp(1, 32) as u8;
         let denominator = denominator_to_midi_pow2(signature.denominator);
         conductor.push((
-            converter.sec_to_tick(signature.time_sec),
+            converter.sec_to_ticks(signature.time_sec),
             1,
             TrackEventKind::Meta(MetaMessage::TimeSignature(numerator, denominator, 24, 8)),
         ));
     }
     for signature in &data.key_signatures {
         conductor.push((
-            converter.sec_to_tick(signature.time_sec),
+            converter.sec_to_ticks(signature.time_sec),
             1,
             TrackEventKind::Meta(MetaMessage::KeySignature(
                 signature.sharps_flats.clamp(-7, 7),
@@ -102,7 +110,7 @@ pub fn build_midi_take_bytes(data: &MidiTakeData, fallback_bpm: f64) -> Result<V
         let key = midly::num::u7::new(note.note.round().clamp(0.0, 127.0) as u8);
         let velocity = midly::num::u7::new(note.velocity.min(127));
         music.push((
-            converter.sec_to_tick(note.start_sec),
+            converter.sec_to_ticks(note.start_sec),
             2,
             TrackEventKind::Midi {
                 channel,
@@ -110,7 +118,7 @@ pub fn build_midi_take_bytes(data: &MidiTakeData, fallback_bpm: f64) -> Result<V
             },
         ));
         music.push((
-            converter.sec_to_tick(note.end_sec),
+            converter.sec_to_ticks(note.end_sec),
             0,
             TrackEventKind::Midi {
                 channel,
@@ -122,7 +130,7 @@ pub fn build_midi_take_bytes(data: &MidiTakeData, fallback_bpm: f64) -> Result<V
         ));
     }
     for event in &data.expression {
-        let tick = converter.sec_to_tick(event.time_sec);
+        let tick = converter.sec_to_ticks(event.time_sec);
         match &event.kind {
             MidiExpressionKind::ControlChange {
                 channel,
@@ -246,55 +254,6 @@ pub fn build_midi_take_bytes(data: &MidiTakeData, fallback_bpm: f64) -> Result<V
     Ok(bytes)
 }
 
-/// Take seconds → tick converter (Tempo Map aware). It differs from TempoTickConverter only in
-/// data source: an editor-exported MIDI Take carries its own tempo_map and needs no timeline.
-/// Both integrate per segment so notes in variable-tempo projects do not drift further later on.
-struct TakeTickConverter {
-    points: Vec<(f64, f64)>,
-    cumulative_ticks: Vec<f64>,
-    ticks_per_beat: f64,
-}
-
-impl TakeTickConverter {
-    fn new(data: &MidiTakeData, fallback_bpm: f64, ticks_per_beat: u16) -> Self {
-        let mut points: Vec<(f64, f64)> = data
-            .tempo_map
-            .iter()
-            .filter(|point| point.time_sec.is_finite() && point.bpm.is_finite() && point.bpm > 0.0)
-            .map(|point| (point.time_sec.max(0.0), point.bpm.clamp(10.0, 960.0)))
-            .collect();
-        points.sort_by(|a, b| a.0.total_cmp(&b.0));
-        if points.is_empty() || points[0].0 > 1e-9 {
-            points.insert(0, (0.0, fallback_bpm.clamp(10.0, 960.0)));
-        }
-        let mut cumulative_ticks = Vec::with_capacity(points.len());
-        let mut cumulative = 0.0f64;
-        cumulative_ticks.push(cumulative);
-        for pair in points.windows(2) {
-            cumulative +=
-                (pair[1].0 - pair[0].0).max(0.0) * (pair[0].1 / 60.0) * ticks_per_beat as f64;
-            cumulative_ticks.push(cumulative);
-        }
-        Self {
-            points,
-            cumulative_ticks,
-            ticks_per_beat: ticks_per_beat as f64,
-        }
-    }
-
-    fn sec_to_tick(&self, sec: f64) -> u64 {
-        let sec = sec.max(0.0);
-        let index = self.points.partition_point(|&(time, _)| time < sec);
-        let (base_ticks, last_sec, bpm) = if index == 0 {
-            (0.0, 0.0, self.points[0].1)
-        } else {
-            let (time, bpm) = self.points[index - 1];
-            (self.cumulative_ticks[index - 1], time, bpm)
-        };
-        (base_ticks + (sec - last_sec).max(0.0) * (bpm / 60.0) * self.ticks_per_beat).round() as u64
-    }
-}
-
 fn build_track(
     name: &str,
     mut events: Vec<(u64, u8, TrackEventKind<'static>)>,
@@ -349,7 +308,7 @@ pub struct MidiExportRequest {
     pub project_scale_notes: Vec<u8>,
 }
 
-const TICKS_PER_BEAT: u16 = 480;
+const TICKS_PER_BEAT: u16 = crate::tempo_integration::PROJECT_TICKS_PER_BEAT;
 const DEFAULT_VELOCITY: u8 = 100;
 const PITCH_BEND_RANGE_CENTS: f32 = 200.0; // ±2 semitones = ±200 cents
 const GM_LEAD_1_SQUARE: u8 = 80; // General MIDI Program: Lead 1 (Square)
@@ -694,94 +653,6 @@ fn smooth_curve(values: &[f32], window: usize) -> Vec<f32> {
         };
     }
     out
-}
-
-/// Tempo Map aware seconds → tick converter (integrates per-segment BPM).
-///
-/// Construction integrates the BPM segments once into cumulative ticks per change point (O(n));
-/// each query then binary-searches the segment (O(log n)), so hot paths such as per-frame bend
-/// export do not degrade to O(points × frames).
-///
-/// It is `pub` because the REAPER project export (`interchange::reaper::export`)
-/// uses the same QN conversion: native REAPER `POSITION` / `LENGTH` / `ENVSEG` integrate the
-/// Tempo Map rather than "seconds × constant BPM"; two implementations would misalign envelopes
-/// in variable-tempo projects.
-pub struct TempoTickConverter {
-    /// (sec, bpm), ascending by sec, first point at 0.
-    points: Vec<(f64, f64)>,
-    /// cumulative_ticks[i] = cumulative ticks from 0 to points[i].sec.
-    cumulative_ticks: Vec<f64>,
-}
-
-impl TempoTickConverter {
-    pub fn new(timeline: &crate::state::TimelineState, fallback_bpm: f64) -> Self {
-        let mut points: Vec<(f64, f64)> = Vec::new();
-        if let Some(map) = timeline.tempo_map.as_ref() {
-            for p in map {
-                points.push((p.position_sec.max(0.0), p.bpm.clamp(10.0, 960.0)));
-            }
-        }
-        points.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
-        if points.is_empty() || points[0].0 > 1e-9 {
-            points.insert(0, (0.0, fallback_bpm.clamp(10.0, 960.0)));
-        }
-
-        let mut cumulative_ticks = Vec::with_capacity(points.len());
-        let mut cumulative = 0.0f64;
-        cumulative_ticks.push(cumulative);
-        let mut last_sec = points[0].0;
-        let mut last_bpm = points[0].1;
-        for &(point_sec, point_bpm) in points.iter().skip(1) {
-            cumulative +=
-                (point_sec - last_sec).max(0.0) * (last_bpm / 60.0) * TICKS_PER_BEAT as f64;
-            cumulative_ticks.push(cumulative);
-            last_sec = point_sec;
-            last_bpm = point_bpm;
-        }
-
-        Self {
-            points,
-            cumulative_ticks,
-        }
-    }
-
-    fn sec_to_ticks(&self, sec: f64) -> u64 {
-        let sec = sec.max(0.0);
-        // The last point with position_sec < sec: its bpm applies over (points[idx-1].sec, sec).
-        let idx = self
-            .points
-            .partition_point(|&(point_sec, _)| point_sec < sec);
-        let (base_ticks, last_sec, bpm) = if idx == 0 {
-            (0.0, 0.0, self.points[0].1)
-        } else {
-            let (last_sec, bpm) = self.points[idx - 1];
-            (self.cumulative_ticks[idx - 1], last_sec, bpm)
-        };
-        (base_ticks + (sec - last_sec).max(0.0) * (bpm / 60.0) * TICKS_PER_BEAT as f64).round()
-            as u64
-    }
-
-    /// Tempo Map aware seconds → quarter-note (QN) conversion (unrounded, same integration as
-    /// `sec_to_ticks`). The ENVSEG `SEG_RANGE` QN field of the REAPER clipboard uses it: native
-    /// data integrates the Tempo Map, and a linear seconds × constant-BPM conversion would
-    /// misalign the beat grid.
-    pub fn sec_to_qn(&self, sec: f64) -> f64 {
-        let sec = sec.max(0.0);
-        let idx = self
-            .points
-            .partition_point(|&(point_sec, _)| point_sec < sec);
-        let (base_qn, last_sec, bpm) = if idx == 0 {
-            (0.0, 0.0, self.points[0].1)
-        } else {
-            let (last_sec, bpm) = self.points[idx - 1];
-            (
-                self.cumulative_ticks[idx - 1] / TICKS_PER_BEAT as f64,
-                last_sec,
-                bpm,
-            )
-        };
-        base_qn + (sec - last_sec).max(0.0) * (bpm / 60.0)
-    }
 }
 
 /// Builds the Conductor track from the Tempo Map (tempo / time / key changes as meta events).

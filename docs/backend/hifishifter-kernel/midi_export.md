@@ -17,6 +17,11 @@ An earlier signature required `&AppState` only to `lock()` once inside and clone
 `&TimelineState` lets the caller decide how to obtain the snapshot and decouples this module
 completely from application state (the plugin's snapshot comes from its own session).
 
+## Tempo Map integration
+
+Seconds → ticks goes through [`tempo_integration`](tempo_integration.md) for both the project
+export and the MIDI Take export (re-exported here as `TempoTickConverter`).
+
 ## `export_midi_take_to_file`
 
 It exports the take's content as is: notes are still written from `data.notes`, not flattened

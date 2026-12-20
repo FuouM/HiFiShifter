@@ -1,0 +1,10 @@
+{
+  "failure": {
+    "error": "clip_not_found",
+    "ok": false
+  },
+  "ok": {
+    "clipId": "clip-1",
+    "ok": true
+  }
+}
