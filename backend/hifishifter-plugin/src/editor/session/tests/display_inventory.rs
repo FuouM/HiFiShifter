@@ -73,14 +73,7 @@ fn ui_inventory_keeps_the_materialized_source_for_game_and_pitch() {
         // Stop the actor before calling directly: `refresh_ui_geometry` runs on the actor thread
         // only (the editor timeline is outside the document lock order, see `EditorTimelineLock`);
         // two threads running it would each hold one lock and wait for the other.
-        editor.queue.send(Job::Close).unwrap();
-        editor
-            .worker
-            .lock_or_recover()
-            .take()
-            .unwrap()
-            .join()
-            .unwrap();
+        editor.stop_actor_for_test();
         document.ui_geometry_revision.fetch_add(1, Ordering::AcqRel);
         editor.refresh_ui_geometry(&document, false);
         assert_eq!(
@@ -110,14 +103,7 @@ fn inventory_only_read_refreshes_existing_editor_without_resetting_parameter_his
     let editor = owner.editor_session().unwrap();
     // Pause the idle pump so the test checks the command's own cache early-return, not a
     // background refresh.
-    editor.queue.send(Job::Close).unwrap();
-    editor
-        .worker
-        .lock_or_recover()
-        .take()
-        .unwrap()
-        .join()
-        .unwrap();
+    editor.stop_actor_for_test();
     let loaded =
         super::super::super::commands::dispatch(&editor, "get_timeline_state", json!({})).unwrap();
     let root = loaded["tracks"][0]["id"].as_str().unwrap().to_owned();

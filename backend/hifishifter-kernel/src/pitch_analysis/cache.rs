@@ -2,10 +2,11 @@
 //!
 //! Design notes: docs/backend/hifishifter-kernel/pitch_analysis/cache.md
 
-use super::quantize_u32;
+use super::file_sig;
 use crate::byte_budget_cache::ByteBudgetCache;
 use crate::state::Clip;
 use crate::sync::MutexExt;
+use crate::util::numeric::quantize_u32;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
@@ -142,7 +143,7 @@ pub(super) fn global_file_sig_cache() -> &'static Mutex<HashMap<PathBuf, FileSig
 }
 
 /// File signature (len_bytes, modified_ms), cached for 10 s to avoid frequent filesystem I/O.
-fn file_sig(path: &Path) -> (u64, u64) {
+fn file_sig_cached(path: &Path) -> (u64, u64) {
     const TTL_SECS: u64 = 10;
     let path_buf = path.to_path_buf();
 
@@ -156,30 +157,8 @@ fn file_sig(path: &Path) -> (u64, u64) {
         }
     }
 
-    // Cache miss or expired: do the real I/O.
-    let meta = match std::fs::metadata(path) {
-        Ok(m) => m,
-        Err(_) => {
-            // File missing: cache (0,0) and return.
-            let mut cache = global_file_sig_cache().lock_or_recover();
-            cache.insert(
-                path_buf,
-                FileSigEntry {
-                    sig: (0, 0),
-                    fetched_at: Instant::now(),
-                },
-            );
-            return (0, 0);
-        }
-    };
-    let len = meta.len();
-    let mtime_ms = meta
-        .modified()
-        .ok()
-        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0);
-    let sig = (len, mtime_ms);
+    // Cache miss or expired: do the real I/O (a missing file yields (0, 0), cached too).
+    let sig = file_sig(path);
 
     let mut cache = global_file_sig_cache().lock_or_recover();
     cache.insert(
@@ -194,7 +173,7 @@ fn file_sig(path: &Path) -> (u64, u64) {
 
 /// Whether the file exists, reusing the file_sig cache (len > 0 means it exists).
 pub(super) fn file_exists_cached(path: &Path) -> bool {
-    let (len, _) = file_sig(path);
+    let (len, _) = file_sig_cached(path);
     len > 0
 }
 

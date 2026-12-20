@@ -7,6 +7,7 @@ use super::cache::{
     global_cache, store_clip_pitch_cache, CachedClipPitch,
 };
 use super::clip_jobs::current_pitch_generation;
+use super::hz_to_midi;
 use crate::state::{Clip, TimelineState};
 use crate::sync::MutexExt;
 use std::path::Path;
@@ -15,18 +16,6 @@ use std::path::Path;
 pub struct ClipPitchAnalysis {
     pub midi: Vec<f32>,
     pub level: Vec<f32>,
-}
-
-fn hz_to_midi(hz: f64) -> f32 {
-    if !(hz.is_finite() && hz > 1e-6) {
-        return 0.0;
-    }
-    let midi = 69.0 + 12.0 * (hz / 440.0).log2();
-    if midi.is_finite() {
-        midi as f32
-    } else {
-        0.0
-    }
 }
 
 /// Per-frame original level analysis (source of DYN's `dyn_orig`): window 20 ms, **peak**

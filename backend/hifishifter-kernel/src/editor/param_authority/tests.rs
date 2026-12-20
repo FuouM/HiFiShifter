@@ -1,4 +1,7 @@
+use super::types::MAX_RUN_VALUES;
+use super::view::run_frame_window;
 use super::*;
+use crate::state::TrackParamsState;
 
 fn baseline(count: usize) -> RootBaseline {
     RootBaseline {

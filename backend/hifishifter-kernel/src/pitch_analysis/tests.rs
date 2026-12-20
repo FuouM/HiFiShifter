@@ -140,3 +140,24 @@ fn the_content_key_is_independent_of_the_clip_array_order() {
         build_root_pitch_key(&reversed, "root")
     );
 }
+
+/// `hz_to_midi` is the single Hz -> MIDI mapping: invalid or sub-audible input maps to 0 (the
+/// "unvoiced" value) and valid input follows `12*log2(hz) - 36.3763165622959`.
+#[test]
+fn hz_to_midi_pins_invalid_inputs_and_reference_pitches() {
+    for hz in [
+        f64::NAN,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        0.0,
+        -440.0,
+        -1e-9,
+        1e-6,
+    ] {
+        assert_eq!(hz_to_midi(hz), 0.0, "{hz}");
+    }
+    assert_eq!(hz_to_midi(440.0), 69.0);
+    assert_eq!(hz_to_midi(880.0), 81.0);
+    assert!(hz_to_midi(8.1758).abs() < 1e-4);
+    assert!(hz_to_midi(2e-6) < -250.0);
+}

@@ -2,6 +2,7 @@
 //!
 //! Design notes: docs/backend/hifishifter-kernel/world_vocoder.md
 
+use crate::util::numeric::clamp11_f64;
 use std::sync::OnceLock;
 
 #[repr(C)]
@@ -131,10 +132,6 @@ fn world_f0_method() -> WorldF0Method {
 pub fn is_available() -> bool {
     // With static linking, WORLD functions are always available
     true
-}
-
-fn clamp11(x: f64) -> f64 {
-    x.clamp(-1.0, 1.0)
 }
 
 /// Upper bound of a "short hole" in milliseconds: `HIFISHIFTER_WORLD_F0_GAP_MS`, default 15;
@@ -880,7 +877,7 @@ where
         x_f64.extend(
             mono_pcm[pad_start..pad_end]
                 .iter()
-                .map(|&v| clamp11(((v as f64) - mean) * scale)),
+                .map(|&v| clamp11_f64(((v as f64) - mean) * scale)),
         );
 
         let abs_time_start_sec = start_sec + (pad_start as f64) / (sample_rate as f64);
@@ -919,7 +916,7 @@ where
         seg_f32.extend(
             y[central_start..central_start + core_len]
                 .iter()
-                .map(|&v| clamp11(v) as f32),
+                .map(|&v| clamp11_f64(v) as f32),
         );
         crate::seam::overlap_add(&mut out, &mut wsum, chunk_start, &seg_f32, &win);
 

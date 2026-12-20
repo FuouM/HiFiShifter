@@ -39,7 +39,7 @@ if hasattr(sys.stdout, 'reconfigure'):
 CHECKS_DIR = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.abspath(os.path.join(CHECKS_DIR, '..', '..'))
 AUTHORITY = os.path.join(
-    REPO_ROOT, 'backend', 'hifishifter-kernel', 'src', 'editor', 'param_authority.rs'
+    REPO_ROOT, 'backend', 'hifishifter-kernel', 'src', 'editor', 'param_authority', 'view.rs'
 )
 DOCUMENT = os.path.join(
     REPO_ROOT, 'backend', 'hifishifter-plugin', 'src', 'render', 'document.rs'

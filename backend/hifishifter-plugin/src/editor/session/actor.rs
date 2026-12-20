@@ -326,6 +326,16 @@ impl EditorSession {
         self.flush_with_budget(Duration::from_secs(10))
     }
 
+    /// Test only: stops the actor thread so a test can mutate and read the editor state
+    /// directly without racing the idle pump.
+    #[cfg(test)]
+    pub(crate) fn stop_actor_for_test(&self) {
+        self.queue.send(Job::Close).unwrap();
+        if let Some(worker) = self.worker.lock_or_recover().take() {
+            worker.join().unwrap();
+        }
+    }
+
     /// Budgeted flush. Uses `try_send` on purpose: the host save thread must never block on a
     /// full queue.
     pub(crate) fn flush_with_budget(&self, budget: Duration) -> Result<(), String> {

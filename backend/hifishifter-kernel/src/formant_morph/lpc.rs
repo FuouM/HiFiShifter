@@ -2,6 +2,7 @@
 //!
 //! Design notes: docs/backend/hifishifter-kernel/formant_morph/lpc.md
 
+use crate::util::numeric::hann_window;
 use num_complex::Complex32;
 
 /// Iteration cap of root finding (polynomial order).
@@ -284,16 +285,6 @@ pub fn analyze_frame(frame: &[f32], sr: f32, order: usize) -> Option<FrameLpc> {
         .collect();
     let ac = autocorrelation(&windowed, order)?;
     levinson_durbin(&ac, order)
-}
-
-pub fn hann_window(len: usize) -> Vec<f32> {
-    if len <= 1 {
-        return vec![1.0; len];
-    }
-    let denom = (len - 1) as f32;
-    (0..len)
-        .map(|i| 0.5 - 0.5 * (2.0 * std::f32::consts::PI * i as f32 / denom).cos())
-        .collect()
 }
 
 // -------------------------------------------------------------------------

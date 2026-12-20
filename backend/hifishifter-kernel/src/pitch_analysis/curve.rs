@@ -3,39 +3,8 @@
 //! Design notes: docs/backend/hifishifter-kernel/pitch_analysis/curve.md
 
 use super::cache::get_clip_pitch_midi_global;
+use super::resample_curve_linear;
 use crate::state::Clip;
-
-fn resample_curve_linear(values: &[f32], out_len: usize) -> Vec<f32> {
-    if out_len == 0 {
-        return vec![];
-    }
-    if values.is_empty() {
-        return vec![0.0; out_len];
-    }
-    if values.len() == out_len {
-        return values.to_vec();
-    }
-    if values.len() == 1 {
-        return vec![values[0]; out_len];
-    }
-    if out_len == 1 {
-        return vec![values[0]];
-    }
-
-    let in_len = values.len();
-    let scale = (in_len - 1) as f64 / (out_len - 1) as f64;
-    let mut out = vec![0.0f32; out_len];
-    for (of, out_v) in out.iter_mut().enumerate() {
-        let t_in = (of as f64) * scale;
-        let i0 = t_in.floor() as usize;
-        let i1 = (i0 + 1).min(in_len - 1);
-        let frac = (t_in - (i0 as f64)) as f32;
-        let a = values[i0];
-        let b = values[i1];
-        *out_v = a + (b - a) * frac;
-    }
-    out
-}
 
 /// The **reference pitch curve** of a clip pushed to the frontend. `source_window_sec` says which
 /// part of the source it describes, so the frontend can tell whether it still matches the clip's

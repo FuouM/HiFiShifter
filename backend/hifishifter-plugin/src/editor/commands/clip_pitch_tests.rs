@@ -12,6 +12,8 @@ fn the_pitch_reference_curve_comes_from_the_clip_content_cache() {
     let (_model, owner, _id) = crate::test_support::fixture();
     let editor = owner.editor_session().unwrap();
     editor.ensure_loaded(false).unwrap();
+    // The idle pump may resync the clip from the host between the edit below and the reads.
+    editor.stop_actor_for_test();
     let (clip_id, clip, period) = {
         let mut timeline = editor
             .timeline
@@ -136,6 +138,7 @@ fn a_pull_returns_the_same_emit_seq_as_the_last_push() {
     let (_model, owner, _id) = crate::test_support::fixture();
     let editor = owner.editor_session().unwrap();
     editor.ensure_loaded(false).unwrap();
+    editor.stop_actor_for_test();
     let (clip_id, _period) =
         seed_pitch_reference_clip(&editor, "test://clip-pitch-emit-stable", 0.05, 0.1);
 
@@ -176,6 +179,7 @@ fn a_pull_for_a_stale_geometry_allocates_a_new_seq() {
     let (_model, owner, _id) = crate::test_support::fixture();
     let editor = owner.editor_session().unwrap();
     editor.ensure_loaded(false).unwrap();
+    editor.stop_actor_for_test();
     let (clip_id, _period) =
         seed_pitch_reference_clip(&editor, "test://clip-pitch-emit-stale", 0.05, 0.1);
     let before = clip_pitch_data(&editor, &json!({"clipIds": [clip_id.clone()]})).unwrap();

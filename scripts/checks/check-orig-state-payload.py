@@ -30,7 +30,8 @@ from _rust_source import blank_test_modules, read_source, strip_comments_and_str
 
 REPO_ROOT = os.path.abspath(os.path.join(CHECKS_DIR, '..', '..'))
 MODELS = os.path.join(REPO_ROOT, 'backend', 'hifishifter-kernel', 'src', 'models.rs')
-PARAMS = os.path.join(REPO_ROOT, 'backend', 'hifishifter-kernel', 'src', 'editor', 'params.rs')
+PARAMS = os.path.join(REPO_ROOT, 'backend', 'hifishifter-kernel', 'src', 'editor', 'params',
+                      'read.rs')
 DOCUMENT = os.path.join(REPO_ROOT, 'backend', 'hifishifter-plugin', 'src', 'render',
                         'document.rs')
 FRONTEND = os.path.join(REPO_ROOT, 'frontend', 'src', 'components', 'layout', 'pianoRoll')
@@ -56,7 +57,7 @@ def main() -> int:
 
     params = rust(PARAMS)
     if 'orig_state:' not in params:
-        problems.append('params.rs: get_param_frames must fill orig_state for the pitch '
+        problems.append('params/read.rs: get_param_frames must fill orig_state for the pitch '
                         'parameter (the App wire is otherwise stuck on one boolean)')
 
     document = rust(DOCUMENT)

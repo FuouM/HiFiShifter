@@ -123,24 +123,6 @@ pub fn reflect_pad(y: &[f32], left: usize, right: usize) -> Vec<f32> {
     out
 }
 
-/// Hann window of length `len`.
-pub fn hann_window(len: usize) -> Vec<f32> {
-    if len == 0 {
-        return vec![];
-    }
-    if len == 1 {
-        return vec![1.0];
-    }
-
-    let denom = (len - 1) as f32;
-    let mut w = Vec::with_capacity(len);
-    for n in 0..len {
-        let x = (2.0 * std::f32::consts::PI * (n as f32)) / denom;
-        w.push(0.5 - 0.5 * x.cos());
-    }
-    w
-}
-
 /// Linear resample mono audio from `in_rate` to `out_rate`.
 ///
 /// Uses pre-computed inverse ratio (multiply instead of divide in the hot loop)

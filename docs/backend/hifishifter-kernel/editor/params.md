@@ -1,6 +1,6 @@
 # params.rs
 
-Source: `backend/hifishifter-kernel/src/editor/params.rs`
+Source: `backend/hifishifter-kernel/src/editor/params.rs` (re-exports) and `params/{defaults,read,write,restore,mix_convert,binary_codec}.rs`
 
 Parameter commands shared by the standalone app and the plugin. `checkpoint` controls only undo;
 a successful write must still record project dirty. The file holds the parameter-frame read/write

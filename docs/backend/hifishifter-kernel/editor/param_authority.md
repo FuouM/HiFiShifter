@@ -1,6 +1,6 @@
 # param_authority.rs
 
-Source: `backend/hifishifter-kernel/src/editor/param_authority.rs`
+Source: `backend/hifishifter-kernel/src/editor/param_authority.rs` (re-exports) and `param_authority/{types,store,view}.rs`
 
 Parameter-edit authority in project time. It stores only sparse runs of **explicit user edits**;
 the display array is always a pure function of `(current analysis baseline + this authority)`.

@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::byte_budget_cache::ByteBudgetCache;
 use crate::state::ClipFormantMorph;
+use crate::util::numeric::{quantize_i64_saturating, quantize_u32_saturating};
 
 const DEFAULT_CAPACITY: usize = 64;
 
@@ -128,14 +129,6 @@ pub fn forget_formant_rebuild_generations<'a>(clip_ids: impl IntoIterator<Item =
     }
 }
 
-fn quantize_i64(value: f64, scale: f64) -> i64 {
-    (value * scale).round() as i64
-}
-
-fn quantize_u32(value: f64, scale: f64) -> u32 {
-    (value * scale).round().clamp(0.0, u32::MAX as f64) as u32
-}
-
 pub fn make_formant_cache_key(
     clip_id: &str,
     source_path: &Path,
@@ -152,16 +145,16 @@ pub fn make_formant_cache_key(
         clip_id: clip_id.to_string(),
         source_path: source_path.to_path_buf(),
         out_rate,
-        source_start_q: quantize_i64(source_start_sec, 1000.0),
-        source_end_q: quantize_i64(source_end_sec, 1000.0),
+        source_start_q: quantize_i64_saturating(source_start_sec, 1000.0),
+        source_end_q: quantize_i64_saturating(source_end_sec, 1000.0),
         reversed,
         channel_mode,
         preconditioned,
         tiled_wrap,
         enabled: params.enabled,
-        target_f1_q: quantize_u32(params.target_f1_hz, 10.0),
-        target_f2_q: quantize_u32(params.target_f2_hz, 10.0),
-        strength_q: quantize_u32(params.strength, 1000.0),
+        target_f1_q: quantize_u32_saturating(params.target_f1_hz, 10.0),
+        target_f2_q: quantize_u32_saturating(params.target_f2_hz, 10.0),
+        strength_q: quantize_u32_saturating(params.strength, 1000.0),
     }
 }
 

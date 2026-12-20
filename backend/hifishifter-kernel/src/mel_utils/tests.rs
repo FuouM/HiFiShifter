@@ -76,20 +76,6 @@ fn reflect_pad_mirrors_without_touching_the_body() {
     assert_eq!(reflect_pad(&[], 3, 2).len(), 5);
 }
 
-/// Hann window: zero endpoints, symmetric about the center, peak at most 1.
-#[test]
-fn hann_window_is_symmetric_and_zero_at_the_ends() {
-    assert!(hann_window(0).is_empty());
-    assert_eq!(hann_window(1), [1.0]);
-    let w = hann_window(5);
-    assert_eq!(w.len(), 5);
-    assert!(w[0].abs() < 1e-6 && w[4].abs() < 1e-6);
-    for i in 0..5 {
-        assert!((w[i] - w[4 - i]).abs() < 1e-6, "not symmetric at {i}");
-        assert!((-1e-6..=1.0 + 1e-6).contains(&w[i]));
-    }
-}
-
 /// The Slaney domain and its inverse are mutual inverses over the whole band.
 #[test]
 fn slaney_mel_round_trips() {

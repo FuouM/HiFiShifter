@@ -4,8 +4,6 @@
 # Written by: python scripts/checks/check-rust-file-size.py --tighten
 prod 3134 backend/hifishifter-capture/src/recorder.rs
 prod 2059 backend/hifishifter-capture/src/store.rs
-prod 1297 backend/hifishifter-kernel/src/editor/param_authority.rs
-prod 1423 backend/hifishifter-kernel/src/editor/params.rs
 prod 1304 backend/hifishifter-kernel/src/hfspeaks_v2.rs
 prod 1203 backend/hifishifter-kernel/src/media.rs
 prod 1314 backend/hifishifter-kernel/src/midi_export.rs

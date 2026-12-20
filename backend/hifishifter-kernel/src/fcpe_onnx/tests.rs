@@ -35,7 +35,7 @@ fn reference_mel_two_pass(waveform: &[f32], in_sr: u32, n_mels: usize) -> (Vec<f
 
     let n_frames = 1 + (y.len().saturating_sub(win_size)) / hop;
     let n_freqs = n_fft / 2 + 1;
-    let window = crate::mel_utils::hann_window(win_size);
+    let window = crate::util::numeric::hann_window(win_size);
     let fb = crate::mel_utils::mel_filterbank_slaney(target_sr, n_fft, n_mels, fmin, fmax);
 
     let mut planner = FftPlanner::<f32>::new();

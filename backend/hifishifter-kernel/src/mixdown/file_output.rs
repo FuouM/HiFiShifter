@@ -1,11 +1,11 @@
 //! File entry: mix, optional Mono downmix, then chunked encode with cancel and progress.
 
-use super::gain::clamp11;
 use super::options::{mixdown_cancelled, MixdownOptions, MixdownResult, ProgressCallback};
 use super::progress::{report_shared, ProgressThrottle, MIX_PHASE_END};
 use super::render_mixdown_interleaved;
 use crate::encode::{create_encoder, ChannelMode, EncodeError};
 use crate::state::TimelineState;
+use crate::util::numeric::clamp11;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 

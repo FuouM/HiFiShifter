@@ -279,7 +279,7 @@ fn mel_stft_plan_cached(n_fft: usize, win_size: usize) -> Arc<MelStftPlan> {
     let plan = Arc::new(MelStftPlan {
         n_fft,
         win_size,
-        window: Arc::new(crate::mel_utils::hann_window(win_size)),
+        window: Arc::new(crate::util::numeric::hann_window(win_size)),
         fft: planner.plan_fft_forward(n_fft),
     });
     *guard = Some(Arc::clone(&plan));

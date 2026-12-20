@@ -2,13 +2,13 @@
 //!
 //! Design notes: docs/backend/hifishifter-kernel/pitch_analysis/clip_jobs.md
 
-use super::clip_analysis::analyze_clip_pitch_and_level_cancellable;
 use super::batch_progress::global_batch_state;
 use super::cache::{
     clip_pitch_key, file_exists_cached, global_cache, global_file_sig_cache, global_inflight,
     global_unproducible, is_unproducible, mark_unproducible, release_inflight,
     store_clip_pitch_cache, CachedClipPitch, ClipPitchKey,
 };
+use super::clip_analysis::analyze_clip_pitch_and_level_cancellable;
 use crate::state::{Clip, TimelineState};
 use crate::sync::MutexExt;
 use std::path::Path;

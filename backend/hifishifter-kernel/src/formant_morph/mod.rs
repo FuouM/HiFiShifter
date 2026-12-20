@@ -9,6 +9,7 @@ mod lpc;
 mod track;
 
 use crate::state::ClipFormantMorph;
+use crate::util::numeric::hann_window;
 use correction::VoicingGate;
 use decimator::Decimator;
 use lpc::FramePoles;
@@ -314,17 +315,6 @@ fn monic_to_analysis(monic: &[f32]) -> Vec<f32> {
         return Vec::new();
     }
     monic[..monic.len() - 1].iter().rev().copied().collect()
-}
-
-/// Hann window.
-fn hann_window(len: usize) -> Vec<f32> {
-    if len <= 1 {
-        return vec![1.0; len];
-    }
-    let denom = (len - 1) as f32;
-    (0..len)
-        .map(|i| 0.5 - 0.5 * (2.0 * std::f32::consts::PI * i as f32 / denom).cos())
-        .collect()
 }
 
 /// Multichannel PCM formant morph (public API).

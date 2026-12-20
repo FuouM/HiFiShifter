@@ -597,9 +597,7 @@ pub fn compute_rendered_clip_hash_excluding(
     // analysis key). It drives the vocoder frame step; without it, equal slice boundaries
     // would hide a period change and return stale audio.
     mix_bytes!(b"frame_period_ms");
-    mix_bytes!(
-        &crate::pitch_analysis::quantize_u32(frame_period_ms.max(0.1), 1000.0).to_le_bytes()
-    );
+    mix_bytes!(&crate::util::numeric::quantize_u32(frame_period_ms.max(0.1), 1000.0).to_le_bytes());
 
     let fp = frame_period_ms.max(0.1);
     let start_sec = start_frame as f64 / sr.max(1) as f64;

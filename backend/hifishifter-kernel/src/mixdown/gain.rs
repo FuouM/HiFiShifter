@@ -4,10 +4,6 @@ use crate::gain::GainScope;
 use crate::state::Track;
 use std::collections::HashMap;
 
-pub(super) fn clamp11(x: f32) -> f32 {
-    x.clamp(-1.0, 1.0)
-}
-
 /// Samples an automation curve in mixdown (same logic as sample_automation_curve in mix.rs).
 pub(super) fn sample_automation_curve_at_sec(
     curve: Option<&[f32]>,

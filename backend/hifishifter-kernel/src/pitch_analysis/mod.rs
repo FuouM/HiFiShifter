@@ -4,17 +4,18 @@
 //! Design notes: docs/backend/hifishifter-kernel/pitch_analysis/mod.md
 
 use crate::state::{Clip, PitchAnalysisAlgo, TimelineState};
+use crate::util::numeric::{quantize_i64, quantize_u32};
 use serde::Serialize;
 use std::path::Path;
 
 pub mod analysis;
-pub mod clip_analysis;
 pub mod batch_progress;
 pub mod cache;
+pub mod clip_analysis;
+pub mod clip_jobs;
 pub mod curve;
 pub mod dyn_analysis;
 pub mod schedule;
-pub mod clip_jobs;
 pub mod syllable;
 
 // Public API for other modules in this crate.
@@ -40,27 +41,6 @@ pub fn hz_to_midi(hz: f64) -> f32 {
         midi as f32
     } else {
         0.0
-    }
-}
-
-pub fn quantize_i64(x: f64, scale: f64) -> i64 {
-    if !x.is_finite() {
-        return 0;
-    }
-    (x * scale).round() as i64
-}
-
-pub fn quantize_u32(x: f64, scale: f64) -> u32 {
-    if !x.is_finite() {
-        return 0;
-    }
-    let v = (x * scale).round();
-    if v <= 0.0 {
-        0
-    } else if v > (u32::MAX as f64) {
-        u32::MAX
-    } else {
-        v as u32
     }
 }
 

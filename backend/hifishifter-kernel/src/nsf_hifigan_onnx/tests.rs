@@ -890,7 +890,7 @@ fn mel_via_mel_utils(audio: &[f32], cfg: &super::config::NsfHifiganConfig) -> Ve
     use crate::mel_utils;
     let (hop, win) = (cfg.hop_size, cfg.win_size);
     let padded = mel_utils::reflect_pad(audio, (win - hop) / 2, (win - hop).div_ceil(2));
-    let window = mel_utils::hann_window(win);
+    let window = crate::util::numeric::hann_window(win);
     let basis = mel_utils::mel_filterbank_slaney(
         cfg.sampling_rate,
         cfg.n_fft,
@@ -951,7 +951,7 @@ fn nsf_mel_building_blocks_match_mel_utils() {
     for len in [0usize, 1, 2, 3, 512, 1000, 2048] {
         assert_eq!(
             super::dsp::hann_window(len),
-            mel_utils::hann_window(len),
+            crate::util::numeric::hann_window(len),
             "hann len {len}"
         );
     }

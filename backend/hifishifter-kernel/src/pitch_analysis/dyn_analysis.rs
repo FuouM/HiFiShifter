@@ -367,34 +367,32 @@ pub fn build_root_dyn_key(
         GainScope::AppOwned => b"app" as &[u8],
         GainScope::HostOwned => b"host" as &[u8],
     });
-    hasher.update(&crate::pitch_analysis::quantize_u32(fp, 1000.0).to_le_bytes());
+    hasher.update(&crate::util::numeric::quantize_u32(fp, 1000.0).to_le_bytes());
 
     // Membership must match assembly (iterating all clips made the key flip on placeholders).
     for clip in crate::pitch_analysis::audible_source_projection(tl, root_track_id) {
         hasher.update(clip.id.as_bytes());
-        hasher.update(&crate::pitch_analysis::quantize_i64(clip.start_sec, 1000.0).to_le_bytes());
-        hasher.update(&crate::pitch_analysis::quantize_i64(clip.length_sec, 1000.0).to_le_bytes());
+        hasher.update(&crate::util::numeric::quantize_i64(clip.start_sec, 1000.0).to_le_bytes());
+        hasher.update(&crate::util::numeric::quantize_i64(clip.length_sec, 1000.0).to_le_bytes());
         hasher.update(
-            &crate::pitch_analysis::quantize_i64(clip.source_start_sec, 1000.0).to_le_bytes(),
+            &crate::util::numeric::quantize_i64(clip.source_start_sec, 1000.0).to_le_bytes(),
         );
+        hasher
+            .update(&crate::util::numeric::quantize_i64(clip.source_end_sec, 1000.0).to_le_bytes());
         hasher.update(
-            &crate::pitch_analysis::quantize_i64(clip.source_end_sec, 1000.0).to_le_bytes(),
-        );
-        hasher.update(
-            &crate::pitch_analysis::quantize_u32(clip.playback_rate as f64, 1000.0).to_le_bytes(),
+            &crate::util::numeric::quantize_u32(clip.playback_rate as f64, 1000.0).to_le_bytes(),
         );
         // Both gain layers enter the key as raw values (clamp_gain would fold negatives into 0).
         hasher.update(
-            &crate::pitch_analysis::quantize_u32(clip.clip_gain as f64, 1000.0).to_le_bytes(),
+            &crate::util::numeric::quantize_u32(clip.clip_gain as f64, 1000.0).to_le_bytes(),
         );
-        hasher.update(&crate::pitch_analysis::quantize_u32(clip.gain as f64, 1000.0).to_le_bytes());
+        hasher.update(&crate::util::numeric::quantize_u32(clip.gain as f64, 1000.0).to_le_bytes());
         hasher.update(&[u8::from(clip.reversed), u8::from(clip.loop_enabled)]);
         hasher.update(
-            &crate::pitch_analysis::quantize_u32(clip.effective_fade_in_sec(), 1000.0)
-                .to_le_bytes(),
+            &crate::util::numeric::quantize_u32(clip.effective_fade_in_sec(), 1000.0).to_le_bytes(),
         );
         hasher.update(
-            &crate::pitch_analysis::quantize_u32(clip.effective_fade_out_sec(), 1000.0)
+            &crate::util::numeric::quantize_u32(clip.effective_fade_out_sec(), 1000.0)
                 .to_le_bytes(),
         );
         if let Some(path) = clip.source_path.as_deref() {
