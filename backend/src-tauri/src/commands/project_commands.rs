@@ -4,39 +4,26 @@ use super::*;
 use crate::state::AppState;
 use tauri::{Manager, State, Window};
 
-#[tauri::command(rename_all = "camelCase")]
-pub fn close_window(window: Window) -> serde_json::Value {
-    {
-        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
-        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
-        common::guard_command(
-            "close_window",
-            serde_json::json!({ "ok": false, "error": "panic in command: close_window" }),
-            || project::close_window(window),
-        )
+command! {
+    pub fn close_window(window: Window) -> serde_json::Value {
+        project::close_window(window)
     }
 }
 
-#[tauri::command(rename_all = "camelCase")]
-pub fn get_project_meta(
-    state: State<'_, AppState>,
-) -> hifishifter_kernel::models::ProjectMetaPayload {
-    common::guarded("get_project_meta", || project::get_project_meta(state))
+command! {
+    pub fn get_project_meta(
+        state: State<'_, AppState>,
+    ) -> hifishifter_kernel::models::ProjectMetaPayload {
+        project::get_project_meta(state)
+    }
 }
 
-#[tauri::command(rename_all = "camelCase")]
-pub fn new_project(
-    state: State<'_, AppState>,
-    window: Window,
-) -> hifishifter_kernel::models::TimelineStatePayload {
-    {
-        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
-        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
-        common::guard_command(
-            "new_project",
-            common::timeline_error_payload("panic in command: new_project"),
-            || project::new_project(state, window),
-        )
+command! {
+    pub fn new_project(
+        state: State<'_, AppState>,
+        window: Window,
+    ) -> hifishifter_kernel::models::TimelineStatePayload {
+        project::new_project(state, window)
     }
 }
 
@@ -92,18 +79,11 @@ pub async fn open_project(
     }
 }
 
-/// Writes the notebook content as one undoable step (consecutive writes merge by history
-/// structure in the backend).
-#[tauri::command(rename_all = "camelCase")]
-pub fn set_project_notes(state: State<'_, AppState>, notes_markdown: String) -> serde_json::Value {
-    {
-        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
-        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
-        common::guard_command(
-            "set_project_notes",
-            serde_json::json!({ "ok": false, "error": "panic in command: set_project_notes" }),
-            || project::set_project_notes(state, notes_markdown),
-        )
+command! {
+    /// Writes the notebook content as one undoable step (consecutive writes merge by history
+    /// structure in the backend).
+    pub fn set_project_notes(state: State<'_, AppState>, notes_markdown: String) -> serde_json::Value {
+        project::set_project_notes(state, notes_markdown)
     }
 }
 

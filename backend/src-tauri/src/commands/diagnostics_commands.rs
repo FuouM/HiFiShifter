@@ -7,15 +7,9 @@ use super::*;
 use crate::state::AppState;
 use tauri::{Manager, State};
 
-#[tauri::command(rename_all = "camelCase")]
-pub fn open_log_folder(app: tauri::AppHandle) -> serde_json::Value {
-    {
-        // Panic guard: a panic across the Win32 FFI boundary would abort the app.
-        common::guard_command(
-            "open_log_folder",
-            serde_json::json!({ "ok": false, "error": "panic in command: open_log_folder" }),
-            || diagnostics::open_log_folder(app),
-        )
+command! {
+    pub fn open_log_folder(app: tauri::AppHandle) -> serde_json::Value {
+        diagnostics::open_log_folder(app)
     }
 }
 
@@ -146,19 +140,13 @@ pub async fn export_vibrato_presets_json(
     })
 }
 
-/// Frontend forwards invoke failures / global exceptions to the backend log (fire-and-forget).
-#[tauri::command(rename_all = "camelCase")]
-pub fn log_frontend_error(
-    message: String,
-    detail: Option<String>,
-    level: Option<String>,
-) -> serde_json::Value {
-    {
-        // Panic guard: a panic across the Win32 FFI boundary would abort the app.
-        common::guard_command(
-            "log_frontend_error",
-            serde_json::json!({ "ok": false, "error": "panic in command: log_frontend_error" }),
-            || diagnostics::log_frontend_error(message, detail, level),
-        )
+command! {
+    /// Frontend forwards invoke failures / global exceptions to the backend log (fire-and-forget).
+    pub fn log_frontend_error(
+        message: String,
+        detail: Option<String>,
+        level: Option<String>,
+    ) -> serde_json::Value {
+        diagnostics::log_frontend_error(message, detail, level)
     }
 }

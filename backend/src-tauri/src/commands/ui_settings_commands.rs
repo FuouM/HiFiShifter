@@ -46,23 +46,26 @@ pub async fn save_ui_settings(
     }
 }
 
-#[tauri::command(rename_all = "camelCase")]
-pub fn ui_kv_dump(state: State<'_, AppState>) -> std::collections::BTreeMap<String, String> {
-    common::guarded("ui_kv_dump", || ui_settings::ui_kv_dump(state))
+command! {
+    pub fn ui_kv_dump(state: State<'_, AppState>) -> std::collections::BTreeMap<String, String> {
+        ui_settings::ui_kv_dump(state)
+    }
 }
 
-#[tauri::command(rename_all = "camelCase")]
-pub fn ui_kv_put(
-    state: State<'_, AppState>,
-    patch: std::collections::BTreeMap<String, String>,
-) -> std::collections::BTreeMap<String, String> {
-    common::guarded("ui_kv_put", || ui_settings::ui_kv_put(state, patch))
+command! {
+    pub fn ui_kv_put(
+        state: State<'_, AppState>,
+        patch: std::collections::BTreeMap<String, String>,
+    ) -> std::collections::BTreeMap<String, String> {
+        ui_settings::ui_kv_put(state, patch)
+    }
 }
 
-#[tauri::command(rename_all = "camelCase")]
-pub fn ui_kv_delete(
-    state: State<'_, AppState>,
-    keys: Vec<String>,
-) -> std::collections::BTreeMap<String, String> {
-    common::guarded("ui_kv_delete", || ui_settings::ui_kv_delete(state, keys))
+command! {
+    pub fn ui_kv_delete(
+        state: State<'_, AppState>,
+        keys: Vec<String>,
+    ) -> std::collections::BTreeMap<String, String> {
+        ui_settings::ui_kv_delete(state, keys)
+    }
 }

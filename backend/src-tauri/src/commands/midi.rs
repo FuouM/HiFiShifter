@@ -228,10 +228,8 @@ pub(super) fn split_midi_clip_tracks(
         tl.selected_clip_id = created_clip_ids.first().cloned();
     }
     tl.sync_clip_takes_from_flat();
-    state.audio_engine.update_timeline(tl.clone());
-    let mut payload = state.timeline_payload(&tl);
+    let mut payload = state.publish_edit_with_project(&tl);
     payload.created_clip_ids = Some(created_clip_ids);
-    payload.project = Some(state.project_meta_payload());
     payload
 }
 
@@ -560,10 +558,8 @@ pub(super) fn import_midi_as_clip(
                 .unwrap_or_default(),
         );
         tl.sync_clip_takes_from_flat();
-        state.audio_engine.update_timeline(tl.clone());
-        let mut payload = state.timeline_payload(&tl);
+        let mut payload = state.publish_edit_with_project(&tl);
         payload.created_clip_ids = Some(vec![clip_id]);
-        payload.project = Some(state.project_meta_payload());
         drop(tl);
         if let Some(root) = root_track_id {
             hifishifter_kernel::pitch_analysis::maybe_schedule_pitch_orig(&state.timeline, &root);
@@ -729,11 +725,9 @@ pub(super) fn import_midi_as_clip(
             }
         }
         tl.sync_clip_takes_from_flat();
-        state.audio_engine.update_timeline(tl.clone());
-        let mut payload = state.timeline_payload(&tl);
+        let mut payload = state.publish_edit_with_project(&tl);
         payload.created_clip_ids = Some(created_clip_ids);
         payload.created_track_ids = Some(created_track_ids);
-        payload.project = Some(state.project_meta_payload());
         drop(tl);
         for root in &root_track_ids {
             hifishifter_kernel::pitch_analysis::maybe_schedule_pitch_orig(&state.timeline, root);
@@ -933,11 +927,9 @@ pub(super) fn import_midi_as_take(
         return error_payload("no_notes_in_track");
     }
     tl.sync_clip_takes_from_flat();
-    state.audio_engine.update_timeline(tl.clone());
-    let mut payload = state.timeline_payload(&tl);
+    let mut payload = state.publish_edit_with_project(&tl);
     payload.created_clip_ids = Some(created_clip_ids);
     payload.created_track_ids = Some(created_track_ids);
-    payload.project = Some(state.project_meta_payload());
     drop(tl);
     if let Some(ref guid) = clipboard_guid {
         if !guid.is_empty() {
@@ -1189,10 +1181,7 @@ pub(super) fn replace_midi_take(
         return error_payload("clip_not_found");
     }
     tl.sync_clip_takes_from_flat();
-    state.audio_engine.update_timeline(tl.clone());
-    let mut payload = state.timeline_payload(&tl);
-    payload.project = Some(state.project_meta_payload());
-    payload
+    state.publish_edit_with_project(&tl)
 }
 
 /// Set / unset the **pitch source** of a MIDI take (I20); writes the authoritative data and
@@ -1219,10 +1208,7 @@ pub(super) fn set_midi_pitch_source(
         return error_payload(&error);
     }
     tl.sync_clip_takes_from_flat();
-    state.audio_engine.update_timeline(tl.clone());
-    let mut payload = state.timeline_payload(&tl);
-    payload.project = Some(state.project_meta_payload());
-    payload
+    state.publish_edit_with_project(&tl)
 }
 
 /// "Take from MIDI clip" (section 3.4): attach the source clip's MIDI content to the target
@@ -1264,10 +1250,7 @@ pub(super) fn attach_midi_pitch_source(
         outcome.source_name
     );
     tl.sync_clip_takes_from_flat();
-    state.audio_engine.update_timeline(tl.clone());
-    let mut payload = state.timeline_payload(&tl);
-    payload.project = Some(state.project_meta_payload());
-    payload
+    state.publish_edit_with_project(&tl)
 }
 
 ///
@@ -1291,9 +1274,7 @@ pub(super) fn bake_midi_pitch_source(
         Err(error) => return error_payload(&error),
     };
     tl.sync_clip_takes_from_flat();
-    state.audio_engine.update_timeline(tl.clone());
-    let mut payload = state.timeline_payload(&tl);
-    payload.project = Some(state.project_meta_payload());
+    let mut payload = state.publish_edit_with_project(&tl);
     payload.created_clip_ids = Some(outcome.created_clip_ids);
     payload.created_track_ids = Some(outcome.created_track_ids);
     payload
@@ -1328,10 +1309,7 @@ pub(super) fn set_midi_preview(
         return error_payload(&error);
     }
     tl.sync_clip_takes_from_flat();
-    state.audio_engine.update_timeline(tl.clone());
-    let mut payload = state.timeline_payload(&tl);
-    payload.project = Some(state.project_meta_payload());
-    payload
+    state.publish_edit_with_project(&tl)
 }
 
 /// Export a MIDI take's polyphonic content directly, without flattening the pitch curve.
@@ -1669,9 +1647,7 @@ pub(super) fn replace_midi_clip_data(
             .unwrap_or_default(),
     );
     tl.sync_clip_takes_from_flat();
-    state.audio_engine.update_timeline(tl.clone());
-    let mut payload = state.timeline_payload(&tl);
-    payload.project = Some(state.project_meta_payload());
+    let payload = state.publish_edit_with_project(&tl);
     drop(tl);
     if let Some(root) = root_track_id {
         hifishifter_kernel::pitch_analysis::maybe_schedule_pitch_orig(&state.timeline, &root);

@@ -33,28 +33,16 @@ pub async fn clear_render_cache(
     }
 }
 
-/// Open the render-cache directory in the system file manager.
-#[tauri::command(rename_all = "camelCase")]
-pub fn open_render_cache_dir(app: tauri::AppHandle) -> serde_json::Value {
-    {
-        // Panic guard: a panic across the Win32 FFI boundary would abort the app.
-        common::guard_command(
-            "open_render_cache_dir",
-            serde_json::json!({ "ok": false, "error": "panic in command: open_render_cache_dir" }),
-            || cache::open_render_cache_dir(app),
-        )
+command! {
+    /// Open the render-cache directory in the system file manager.
+    pub fn open_render_cache_dir(app: tauri::AppHandle) -> serde_json::Value {
+        cache::open_render_cache_dir(app)
     }
 }
 
-/// Reveal exported audio in the file manager (selects rendered files, else opens the folder).
-#[tauri::command(rename_all = "camelCase")]
-pub fn reveal_export_paths(app: tauri::AppHandle, paths: Vec<String>) -> serde_json::Value {
-    {
-        // Panic guard: a panic across the Win32 FFI boundary would abort the app.
-        common::guard_command(
-            "reveal_export_paths",
-            serde_json::json!({ "ok": false, "error": "panic in command: reveal_export_paths" }),
-            || cache::reveal_export_paths(app, paths),
-        )
+command! {
+    /// Reveal exported audio in the file manager (selects rendered files, else opens the folder).
+    pub fn reveal_export_paths(app: tauri::AppHandle, paths: Vec<String>) -> serde_json::Value {
+        cache::reveal_export_paths(app, paths)
     }
 }

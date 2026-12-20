@@ -68,16 +68,13 @@ pub fn cancel_clip_syllable_analysis() -> serde_json::Value {
     serde_json::json!({"ok": true})
 }
 
-#[tauri::command(rename_all = "camelCase")]
-pub fn get_clip_syllable_spans(
-    state: State<'_, AppState>,
-    clip_id: String,
-) -> Result<syllable::ClipSyllableAnalysisPayload, String> {
-    common::guard_command(
-        "get_clip_syllable_spans",
-        Err("panic in command: get_clip_syllable_spans".to_string()),
-        || syllable::get_clip_syllable_spans(state, clip_id),
-    )
+command! {
+    pub fn get_clip_syllable_spans(
+        state: State<'_, AppState>,
+        clip_id: String,
+    ) -> Result<syllable::ClipSyllableAnalysisPayload, String> {
+        syllable::get_clip_syllable_spans(state, clip_id)
+    }
 }
 
 #[tauri::command(rename_all = "camelCase")]

@@ -4,28 +4,20 @@ use super::*;
 use crate::state::AppState;
 use tauri::{Manager, State, Window};
 
-#[tauri::command(rename_all = "camelCase")]
-pub fn get_recording_settings(
-    state: State<'_, AppState>,
-) -> hifishifter_kernel::config::RecordingSettings {
-    common::guarded("get_recording_settings", || {
+command! {
+    pub fn get_recording_settings(
+        state: State<'_, AppState>,
+    ) -> hifishifter_kernel::config::RecordingSettings {
         recording::get_recording_settings(state)
-    })
+    }
 }
 
-#[tauri::command(rename_all = "camelCase")]
-pub fn save_recording_settings(
-    state: State<'_, AppState>,
-    settings: hifishifter_kernel::config::RecordingSettings,
-) -> serde_json::Value {
-    {
-        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
-        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
-        common::guard_command(
-            "save_recording_settings",
-            serde_json::json!({ "ok": false, "error": "panic in command: save_recording_settings" }),
-            || recording::save_recording_settings(state, settings),
-        )
+command! {
+    pub fn save_recording_settings(
+        state: State<'_, AppState>,
+        settings: hifishifter_kernel::config::RecordingSettings,
+    ) -> serde_json::Value {
+        recording::save_recording_settings(state, settings)
     }
 }
 
@@ -93,63 +85,39 @@ pub async fn stop_recording(app: tauri::AppHandle) -> serde_json::Value {
     }
 }
 
-#[tauri::command(rename_all = "camelCase")]
-pub fn get_recording_state(state: State<'_, AppState>) -> crate::recording::RecordingStatePayload {
-    common::guarded("get_recording_state", || {
+command! {
+    pub fn get_recording_state(state: State<'_, AppState>) -> crate::recording::RecordingStatePayload {
         recording::get_recording_state(state)
-    })
-}
-
-#[tauri::command(rename_all = "camelCase")]
-pub fn set_project_base_scale(state: State<'_, AppState>, base_scale: String) -> serde_json::Value {
-    {
-        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
-        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
-        common::guard_command(
-            "set_project_base_scale",
-            serde_json::json!({ "ok": false, "error": "panic in command: set_project_base_scale" }),
-            || project::set_project_base_scale(state, base_scale),
-        )
     }
 }
 
-#[tauri::command(rename_all = "camelCase")]
-pub fn set_project_custom_scale(
-    state: State<'_, AppState>,
-    custom_scale: hifishifter_kernel::project::CustomScale,
-) -> serde_json::Value {
-    {
-        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
-        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
-        common::guard_command(
-            "set_project_custom_scale",
-            serde_json::json!({ "ok": false, "error": "panic in command: set_project_custom_scale" }),
-            || project::set_project_custom_scale(state, custom_scale),
-        )
+command! {
+    pub fn set_project_base_scale(state: State<'_, AppState>, base_scale: String) -> serde_json::Value {
+        project::set_project_base_scale(state, base_scale)
     }
 }
 
-#[tauri::command(rename_all = "camelCase")]
-pub fn set_project_timeline_settings(
-    state: State<'_, AppState>,
-    beats_per_bar: u32,
-    time_signature_denominator: u32,
-    grid_size: String,
-) -> serde_json::Value {
-    {
-        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
-        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
-        common::guard_command(
-            "set_project_timeline_settings",
-            serde_json::json!({ "ok": false, "error": "panic in command: set_project_timeline_settings" }),
-            || {
-                project::set_project_timeline_settings(
-                    state,
-                    beats_per_bar,
-                    time_signature_denominator,
-                    grid_size,
-                )
-            },
+command! {
+    pub fn set_project_custom_scale(
+        state: State<'_, AppState>,
+        custom_scale: hifishifter_kernel::project::CustomScale,
+    ) -> serde_json::Value {
+        project::set_project_custom_scale(state, custom_scale)
+    }
+}
+
+command! {
+    pub fn set_project_timeline_settings(
+        state: State<'_, AppState>,
+        beats_per_bar: u32,
+        time_signature_denominator: u32,
+        grid_size: String,
+    ) -> serde_json::Value {
+        project::set_project_timeline_settings(
+            state,
+            beats_per_bar,
+            time_signature_denominator,
+            grid_size,
         )
     }
 }
@@ -197,25 +165,16 @@ pub async fn import_project(
     }
 }
 
-#[tauri::command(rename_all = "camelCase")]
-pub fn set_project_stretch_settings(
-    state: State<'_, AppState>,
-    stretch_algorithm_override: Option<hifishifter_kernel::time_stretch::UserStretchAlgorithm>,
-    hifigan_mel_stretch_override: Option<bool>,
-) -> serde_json::Value {
-    {
-        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
-        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
-        common::guard_command(
-            "set_project_stretch_settings",
-            serde_json::json!({ "ok": false, "error": "panic in command: set_project_stretch_settings" }),
-            || {
-                project::set_project_stretch_settings(
-                    state,
-                    stretch_algorithm_override,
-                    hifigan_mel_stretch_override,
-                )
-            },
+command! {
+    pub fn set_project_stretch_settings(
+        state: State<'_, AppState>,
+        stretch_algorithm_override: Option<hifishifter_kernel::time_stretch::UserStretchAlgorithm>,
+        hifigan_mel_stretch_override: Option<bool>,
+    ) -> serde_json::Value {
+        project::set_project_stretch_settings(
+            state,
+            stretch_algorithm_override,
+            hifigan_mel_stretch_override,
         )
     }
 }

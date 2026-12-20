@@ -35,11 +35,11 @@ prod 1415 backend/hifishifter-plugin/src/render/extension/processing_pass.rs
 prod 2432 backend/hifishifter-vst3/src/vst3.rs
 prod 2634 backend/src-tauri/src/audio_engine/engine.rs
 prod 1343 backend/src-tauri/src/audio_engine/mix.rs
-prod 1687 backend/src-tauri/src/commands/midi.rs
+prod 1667 backend/src-tauri/src/commands/midi.rs
 prod 2083 backend/src-tauri/src/commands/playback.rs
 prod 1872 backend/src-tauri/src/commands/project.rs
 prod 2156 backend/src-tauri/src/commands/synth.rs
-prod 2882 backend/src-tauri/src/commands/timeline.rs
+prod 2824 backend/src-tauri/src/commands/timeline.rs
 prod 1570 backend/src-tauri/src/mcp/draft.rs
 prod 2461 backend/src-tauri/src/mcp/editor.rs
 prod 1411 backend/src-tauri/src/mcp/voicebank.rs

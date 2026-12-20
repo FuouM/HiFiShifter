@@ -3,6 +3,7 @@
 //! Design notes: docs/backend/src-tauri/state/mod.md
 
 mod app;
+mod commit;
 
 pub use app::*;
 pub use hifishifter_kernel::state::*;

@@ -309,9 +309,7 @@ pub(super) fn import_audio_bytes(
     } else {
         None
     };
-    state.audio_engine.update_timeline(tl.clone());
-    let mut payload = state.timeline_payload(&tl);
-    payload.project = Some(state.project_meta_payload());
+    let payload = state.publish_edit_with_project(&tl);
     drop(tl);
     if let Some(clip_id) = schedule_syllables {
         crate::commands::syllable::start_clip_syllables(&state, clip_id);
@@ -423,9 +421,7 @@ pub(super) fn import_audio_item(
                 .any(|track| track.id == *root_id && track.compose_enabled)
         })
         .map(|_| clip_id);
-    state.audio_engine.update_timeline(tl.clone());
-    let mut payload = state.timeline_payload(&tl);
-    payload.project = Some(state.project_meta_payload());
+    let payload = state.publish_edit_with_project(&tl);
     drop(tl);
     if let Some(clip_id) = schedule_syllables {
         crate::commands::syllable::start_clip_syllables(&state, clip_id);
@@ -441,13 +437,11 @@ pub(super) fn add_track(
     parent_track_id: Option<String>,
     index: Option<usize>,
 ) -> models::TimelineStatePayload {
-    let mut tl = state.timeline.lock_or_recover();
-    state.checkpoint_timeline(&tl, crate::state::HistoryOp::AddTrack);
-    tl.add_track(name, parent_track_id, index);
-    state.audio_engine.update_timeline(tl.clone());
-    let mut payload = state.timeline_payload(&tl);
-    payload.project = Some(state.project_meta_payload());
-    payload
+    state
+        .commit_timeline(crate::state::HistoryOp::AddTrack, |tl| {
+            tl.add_track(name, parent_track_id, index);
+        })
+        .0
 }
 
 pub(super) fn remove_track(
@@ -520,10 +514,8 @@ pub(super) fn duplicate_track(
         Some(index) => tl.duplicate_track_to(&track_id, parent_track_id, index),
         None => tl.duplicate_track(&track_id),
     };
-    state.audio_engine.update_timeline(tl.clone());
-    let mut payload = state.timeline_payload(&tl);
+    let mut payload = state.publish_edit_with_project(&tl);
     payload.created_track_ids = Some(new_track_ids);
-    payload.project = Some(state.project_meta_payload());
     payload
 }
 
@@ -533,13 +525,11 @@ pub(super) fn move_track(
     target_index: usize,
     parent_track_id: Option<String>,
 ) -> models::TimelineStatePayload {
-    let mut tl = state.timeline.lock_or_recover();
-    state.checkpoint_timeline(&tl, crate::state::HistoryOp::MoveTrack);
-    tl.move_track(&track_id, target_index, parent_track_id);
-    state.audio_engine.update_timeline(tl.clone());
-    let mut payload = state.timeline_payload(&tl);
-    payload.project = Some(state.project_meta_payload());
-    payload
+    state
+        .commit_timeline(crate::state::HistoryOp::MoveTrack, |tl| {
+            tl.move_track(&track_id, target_index, parent_track_id);
+        })
+        .0
 }
 
 pub(super) fn set_track_state(
@@ -596,23 +586,18 @@ pub(super) fn select_track(
 ) -> models::TimelineStatePayload {
     let mut tl = state.timeline.lock_or_recover();
     tl.select_track(&track_id);
-    state.audio_engine.update_timeline(tl.clone());
-    let mut payload = state.timeline_payload(&tl);
-    payload.project = Some(state.project_meta_payload());
-    payload
+    state.publish_edit_with_project(&tl)
 }
 
 pub(super) fn set_project_length(
     state: State<'_, AppState>,
     project_sec: f64,
 ) -> models::TimelineStatePayload {
-    let mut tl = state.timeline.lock_or_recover();
-    state.checkpoint_timeline(&tl, crate::state::HistoryOp::EditProjectLength);
-    tl.set_project_length(project_sec);
-    state.audio_engine.update_timeline(tl.clone());
-    let mut payload = state.timeline_payload(&tl);
-    payload.project = Some(state.project_meta_payload());
-    payload
+    state
+        .commit_timeline(crate::state::HistoryOp::EditProjectLength, |tl| {
+            tl.set_project_length(project_sec);
+        })
+        .0
 }
 
 pub(super) fn add_clip(
@@ -627,14 +612,13 @@ pub(super) fn add_clip(
     // Without a source_path (blank Clip) the decision returns NoSource (no record written).
     let channel_decision = precompute_decision_for_source(source_path.as_deref());
 
-    let mut tl = state.timeline.lock_or_recover();
-    state.checkpoint_timeline(&tl, crate::state::HistoryOp::AddClip);
-    let clip_id = tl.add_clip_configured(track_id, name, start_sec, length_sec, source_path);
-    tl.apply_channel_decision_to_clip(&clip_id, channel_decision);
-    state.audio_engine.update_timeline(tl.clone());
-    let mut payload = state.timeline_payload(&tl);
-    payload.project = Some(state.project_meta_payload());
-    payload
+    state
+        .commit_timeline(crate::state::HistoryOp::AddClip, |tl| {
+            let clip_id =
+                tl.add_clip_configured(track_id, name, start_sec, length_sec, source_path);
+            tl.apply_channel_decision_to_clip(&clip_id, channel_decision);
+        })
+        .0
 }
 
 /// Outside the lock: computes the channel landing for one source path to import. An empty path is
@@ -699,10 +683,8 @@ pub(super) fn create_clips_bulk(
             tl.apply_channel_decision_to_clip(clip_id, decision);
         }
     }
-    state.audio_engine.update_timeline(tl.clone());
-    let mut timeline_payload = state.timeline_payload(&tl);
+    let mut timeline_payload = state.publish_edit_with_project(&tl);
     timeline_payload.created_clip_ids = Some(created_clip_ids);
-    timeline_payload.project = Some(state.project_meta_payload());
     timeline_payload
 }
 
@@ -771,9 +753,7 @@ pub(super) fn remove_clips(
         }
     }
 
-    state.audio_engine.update_timeline(tl.clone());
-    let mut payload = state.timeline_payload(&tl);
-    payload.project = Some(state.project_meta_payload());
+    let payload = state.publish_edit_with_project(&tl);
     drop(tl);
     for root_id in affected_root_tracks {
         pitch_analysis::maybe_schedule_pitch_orig(&state.timeline, &root_id);
@@ -914,9 +894,7 @@ pub(super) fn move_clips(
             }
         }
 
-        state.audio_engine.update_timeline(tl.clone());
-        let mut payload = state.timeline_payload(&tl);
-        payload.project = Some(state.project_meta_payload());
+        let payload = state.publish_edit_with_project(&tl);
         drop(tl);
 
         for root_id in affected_root_tracks {
@@ -949,13 +927,11 @@ pub(super) fn apply_clip_linked_params(
     clip_id: String,
     linked_params: crate::state::LinkedParamCurvesPayload,
 ) -> models::TimelineStatePayload {
-    let mut tl = state.timeline.lock_or_recover();
-    state.checkpoint_timeline(&tl, crate::state::HistoryOp::ApplyLinkedParams);
-    tl.apply_linked_params_to_clip(&clip_id, &linked_params);
-    state.audio_engine.update_timeline(tl.clone());
-    let mut payload = state.timeline_payload(&tl);
-    payload.project = Some(state.project_meta_payload());
-    payload
+    state
+        .commit_timeline(crate::state::HistoryOp::ApplyLinkedParams, |tl| {
+            tl.apply_linked_params_to_clip(&clip_id, &linked_params);
+        })
+        .0
 }
 
 pub(super) fn set_clip_state(
@@ -1085,9 +1061,7 @@ pub(super) fn set_clip_state(
         .find(|c| c.id == clip_id)
         .map(|c| c.track_id.clone())
         .and_then(|tid| tl.resolve_root_track_id(&tid));
-    state.audio_engine.update_timeline(tl.clone());
-    let mut payload = state.timeline_payload(&tl);
-    payload.project = Some(state.project_meta_payload());
+    let payload = state.publish_edit_with_project(&tl);
     drop(tl);
 
     if let Some(root_id) = root_track_id {
@@ -1346,9 +1320,7 @@ pub(super) fn set_clip_active_take(
 
     invalidate_take_related_caches(&clip_id);
     maybe_schedule_formant_rebuild(&state, &tl, &clip_id);
-    state.audio_engine.update_timeline(tl.clone());
-    let mut payload = state.timeline_payload(&tl);
-    payload.project = Some(state.project_meta_payload());
+    let payload = state.publish_edit_with_project(&tl);
     drop(tl);
 
     if let Some(root_id) = root_track_id {
@@ -1401,9 +1373,7 @@ pub(super) fn cycle_clip_takes(
         invalidate_take_related_caches(clip_id);
         maybe_schedule_formant_rebuild(&state, &tl, clip_id);
     }
-    state.audio_engine.update_timeline(tl.clone());
-    let mut payload = state.timeline_payload(&tl);
-    payload.project = Some(state.project_meta_payload());
+    let payload = state.publish_edit_with_project(&tl);
     drop(tl);
     for root in roots {
         pitch_analysis::maybe_schedule_pitch_orig(&state.timeline, &root);
@@ -1435,10 +1405,8 @@ pub(super) fn pack_clips_into_takes(
         .map(|c| c.track_id.clone())
         .and_then(|t| tl.resolve_root_track_id(&t));
     maybe_schedule_formant_rebuild(&state, &tl, &clip_id);
-    state.audio_engine.update_timeline(tl.clone());
-    let mut payload = state.timeline_payload(&tl);
+    let mut payload = state.publish_edit_with_project(&tl);
     payload.created_clip_ids = Some(vec![clip_id]);
-    payload.project = Some(state.project_meta_payload());
     drop(tl);
     if let Some(root) = root_track_id {
         pitch_analysis::maybe_schedule_pitch_orig(&state.timeline, &root);
@@ -1472,8 +1440,7 @@ pub(super) fn explode_clip_takes(
             }
         }
     }
-    state.audio_engine.update_timeline(tl.clone());
-    let mut payload = state.timeline_payload(&tl);
+    let mut payload = state.publish_edit(&tl);
     if !created.is_empty() {
         payload.created_clip_ids = Some(created);
     }
@@ -1520,10 +1487,7 @@ pub(super) fn duplicate_clip_take(
         };
         clip.add_take(copy);
     }
-    state.audio_engine.update_timeline(tl.clone());
-    let mut payload = state.timeline_payload(&tl);
-    payload.project = Some(state.project_meta_payload());
-    payload
+    state.publish_edit_with_project(&tl)
 }
 
 pub(super) fn remove_clip_take(
@@ -1574,9 +1538,7 @@ pub(super) fn remove_clip_take(
     if removing_active {
         maybe_schedule_formant_rebuild(&state, &tl, &clip_id);
     }
-    state.audio_engine.update_timeline(tl.clone());
-    let mut payload = state.timeline_payload(&tl);
-    payload.project = Some(state.project_meta_payload());
+    let payload = state.publish_edit_with_project(&tl);
     drop(tl);
     if schedule_pitch {
         if let Some(root) = root_track_id {
@@ -1612,10 +1574,7 @@ pub(super) fn rename_clip_take(
             log::debug!("[timeline] rename_take({clip_id}, {take_id}) rejected: {error}");
         }
     }
-    state.audio_engine.update_timeline(tl.clone());
-    let mut payload = state.timeline_payload(&tl);
-    payload.project = Some(state.project_meta_payload());
-    payload
+    state.publish_edit_with_project(&tl)
 }
 
 /// Flips the playback direction of a SINGLE Take (reverse <-> forward).
@@ -1660,9 +1619,7 @@ pub(super) fn set_clip_take_reversed(
     if flipped_active {
         maybe_schedule_formant_rebuild(&state, &tl, &clip_id);
     }
-    state.audio_engine.update_timeline(tl.clone());
-    let mut payload = state.timeline_payload(&tl);
-    payload.project = Some(state.project_meta_payload());
+    let payload = state.publish_edit_with_project(&tl);
     drop(tl);
     if flipped_active {
         if let Some(root) = root_track_id {
@@ -1711,9 +1668,7 @@ pub(super) fn set_clip_take_channel_mode(
     if active_changed {
         maybe_schedule_formant_rebuild(&state, &tl, &clip_id);
     }
-    state.audio_engine.update_timeline(tl.clone());
-    let mut payload = state.timeline_payload(&tl);
-    payload.project = Some(state.project_meta_payload());
+    let payload = state.publish_edit_with_project(&tl);
     drop(tl);
     if active_changed {
         if let Some(root) = root_track_id {
@@ -1973,10 +1928,7 @@ pub(super) fn add_clip_take_from_media(
         clip.add_take(take);
     }
     invalidate_take_related_caches(&clip_id);
-    state.audio_engine.update_timeline(tl.clone());
-    let mut payload = state.timeline_payload(&tl);
-    payload.project = Some(state.project_meta_payload());
-    payload
+    state.publish_edit_with_project(&tl)
 }
 
 pub(super) fn import_media_files_as_takes(
@@ -2164,9 +2116,7 @@ pub(super) fn import_media_files_as_takes(
     tl.ensure_project_end_sec(start + length);
     tl.selected_clip_id = Some(clip_id.clone());
     tl.playhead_sec = start;
-    state.audio_engine.update_timeline(tl.clone());
-    let mut payload = state.timeline_payload(&tl);
-    payload.project = Some(state.project_meta_payload());
+    let mut payload = state.publish_edit_with_project(&tl);
     payload.missing_files = if missing.is_empty() {
         None
     } else {
@@ -2186,10 +2136,8 @@ pub(super) fn duplicate_clips_bulk(
     let mut tl = state.timeline.lock_or_recover();
     state.checkpoint_timeline(&tl, crate::state::HistoryOp::DuplicateClips);
     let created_clip_ids = tl.duplicate_clips_bulk(&payload);
-    state.audio_engine.update_timeline(tl.clone());
-    let mut timeline_payload = state.timeline_payload(&tl);
+    let mut timeline_payload = state.publish_edit_with_project(&tl);
     timeline_payload.created_clip_ids = Some(created_clip_ids);
-    timeline_payload.project = Some(state.project_meta_payload());
     timeline_payload
 }
 
@@ -2479,8 +2427,7 @@ pub(super) fn split_clip(
     if let Some(right_id) = &right_id {
         tl.selected_clip_id = Some(right_id.clone());
     }
-    state.audio_engine.update_timeline(tl.clone());
-    let mut payload = state.timeline_payload(&tl);
+    let mut payload = state.publish_edit(&tl);
     if let Some(right_id) = &right_id {
         payload.created_clip_ids = Some(vec![right_id.clone()]);
     }
@@ -2535,8 +2482,7 @@ pub(super) fn split_clips_at(
         // frontend on fulfilled.
         tl.selected_clip_id = Some(first_right.clone());
     }
-    state.audio_engine.update_timeline(tl.clone());
-    let mut payload = state.timeline_payload(&tl);
+    let mut payload = state.publish_edit(&tl);
     if !right_ids.is_empty() {
         payload.created_clip_ids = Some(right_ids);
     }
@@ -2572,9 +2518,7 @@ pub(super) fn close_track_gaps(
     let (_, link) = ripple_settings(&state);
     tl.move_clips(&moves, link);
     let root_id = tl.resolve_root_track_id(&track_id);
-    state.audio_engine.update_timeline(tl.clone());
-    let mut payload = state.timeline_payload(&tl);
-    payload.project = Some(state.project_meta_payload());
+    let payload = state.publish_edit_with_project(&tl);
     drop(tl);
     if let Some(root_id) = root_id {
         pitch_analysis::maybe_schedule_pitch_orig(&state.timeline, &root_id);
@@ -2672,9 +2616,7 @@ pub(super) fn glue_clips(
     // sub-timeline under the lock, render outside, short lock to write back), a structural
     // refactor not done here.
     hifishifter_kernel::editor::glue::glue_clips(&mut tl, &clip_ids);
-    state.audio_engine.update_timeline(tl.clone());
-    let mut payload = state.timeline_payload(&tl);
-    payload.project = Some(state.project_meta_payload());
+    let payload = state.publish_edit_with_project(&tl);
     drop(tl);
     for root_id in root_ids {
         pitch_analysis::maybe_schedule_pitch_orig(&state.timeline, &root_id);
@@ -2702,9 +2644,7 @@ pub(super) fn convert_clips_to_pitch_reference(
         .into_iter()
         .collect();
     pitch_reference::convert_clips_to_pitch_reference(&mut tl, &clip_ids);
-    state.audio_engine.update_timeline(tl.clone());
-    let mut payload = state.timeline_payload(&tl);
-    payload.project = Some(state.project_meta_payload());
+    let payload = state.publish_edit_with_project(&tl);
     drop(tl);
     for root_id in root_ids {
         pitch_analysis::maybe_schedule_pitch_orig(&state.timeline, &root_id);
@@ -2732,9 +2672,7 @@ pub(super) fn update_pitch_reference(
         .into_iter()
         .collect();
     tl.update_pitch_reference_from_track_params(&clip_ids);
-    state.audio_engine.update_timeline(tl.clone());
-    let mut payload = state.timeline_payload(&tl);
-    payload.project = Some(state.project_meta_payload());
+    let payload = state.publish_edit_with_project(&tl);
     drop(tl);
     for root_id in root_ids {
         pitch_analysis::maybe_schedule_pitch_orig(&state.timeline, &root_id);

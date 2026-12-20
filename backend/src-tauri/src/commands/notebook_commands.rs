@@ -3,80 +3,45 @@ use super::*;
 use crate::state::AppState;
 use tauri::{Manager, State};
 
-/// Store a notebook attachment (bytes of an image or clipboard payload).
-#[tauri::command(rename_all = "camelCase")]
-pub fn notebook_put_asset(
-    state: State<'_, AppState>,
-    asset_id: String,
-    kind: String,
-    ext: String,
-    mime: Option<String>,
-    data_base64: String,
-    meta: Option<serde_json::Value>,
-) -> serde_json::Value {
-    {
-        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
-        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
-        common::guard_command(
-            "notebook_put_asset",
-            serde_json::json!({ "ok": false, "error": "panic in command: notebook_put_asset" }),
-            || notebook::put_asset(state, asset_id, kind, ext, mime, data_base64, meta),
-        )
+command! {
+    /// Store a notebook attachment (bytes of an image or clipboard payload).
+    pub fn notebook_put_asset(
+        state: State<'_, AppState>,
+        asset_id: String,
+        kind: String,
+        ext: String,
+        mime: Option<String>,
+        data_base64: String,
+        meta: Option<serde_json::Value>,
+    ) -> serde_json::Value {
+        notebook::put_asset(state, asset_id, kind, ext, mime, data_base64, meta)
     }
 }
 
-/// Read back an attachment's bytes (used for image rendering).
-#[tauri::command(rename_all = "camelCase")]
-pub fn notebook_read_asset(state: State<'_, AppState>, asset_id: String) -> serde_json::Value {
-    {
-        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
-        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
-        common::guard_command(
-            "notebook_read_asset",
-            serde_json::json!({ "ok": false, "error": "panic in command: notebook_read_asset" }),
-            || notebook::read_asset(state, asset_id),
-        )
+command! {
+    /// Read back an attachment's bytes (used for image rendering).
+    pub fn notebook_read_asset(state: State<'_, AppState>, asset_id: String) -> serde_json::Value {
+        notebook::read_asset(state, asset_id)
     }
 }
 
-/// List all attachments (for the attachment manager).
-#[tauri::command(rename_all = "camelCase")]
-pub fn notebook_list_assets(state: State<'_, AppState>) -> serde_json::Value {
-    {
-        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
-        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
-        common::guard_command(
-            "notebook_list_assets",
-            serde_json::json!({ "ok": false, "error": "panic in command: notebook_list_assets" }),
-            || notebook::list_assets(state),
-        )
+command! {
+    /// List all attachments (for the attachment manager).
+    pub fn notebook_list_assets(state: State<'_, AppState>) -> serde_json::Value {
+        notebook::list_assets(state)
     }
 }
 
-#[tauri::command(rename_all = "camelCase")]
-pub fn notebook_remove_asset(state: State<'_, AppState>, asset_id: String) -> serde_json::Value {
-    {
-        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
-        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
-        common::guard_command(
-            "notebook_remove_asset",
-            serde_json::json!({ "ok": false, "error": "panic in command: notebook_remove_asset" }),
-            || notebook::remove_asset(state, asset_id),
-        )
+command! {
+    pub fn notebook_remove_asset(state: State<'_, AppState>, asset_id: String) -> serde_json::Value {
+        notebook::remove_asset(state, asset_id)
     }
 }
 
-/// Remove orphan attachments by body references (called before saving).
-#[tauri::command(rename_all = "camelCase")]
-pub fn notebook_prune_assets(state: State<'_, AppState>) -> serde_json::Value {
-    {
-        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
-        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
-        common::guard_command(
-            "notebook_prune_assets",
-            serde_json::json!({ "ok": false, "error": "panic in command: notebook_prune_assets" }),
-            || notebook::prune_assets(state),
-        )
+command! {
+    /// Remove orphan attachments by body references (called before saving).
+    pub fn notebook_prune_assets(state: State<'_, AppState>) -> serde_json::Value {
+        notebook::prune_assets(state)
     }
 }
 
@@ -110,20 +75,13 @@ pub fn notebook_read_clipboard_payload() -> serde_json::Value {
     }
 }
 
-/// Write the staged payload bytes back to the system clipboard unchanged.
-#[tauri::command(rename_all = "camelCase")]
-pub fn notebook_write_clipboard_payload(
-    payload_base64: String,
-    text_summary: Option<String>,
-) -> serde_json::Value {
-    {
-        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
-        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
-        common::guard_command(
-            "notebook_write_clipboard_payload",
-            serde_json::json!({ "ok": false, "error": "panic in command: notebook_write_clipboard_payload" }),
-            || notebook::write_clipboard_payload(payload_base64, text_summary),
-        )
+command! {
+    /// Write the staged payload bytes back to the system clipboard unchanged.
+    pub fn notebook_write_clipboard_payload(
+        payload_base64: String,
+        text_summary: Option<String>,
+    ) -> serde_json::Value {
+        notebook::write_clipboard_payload(payload_base64, text_summary)
     }
 }
 
@@ -141,18 +99,11 @@ pub fn notebook_read_clipboard_image() -> serde_json::Value {
     }
 }
 
-/// Close the notebook edit's undo-merge window (on mode switch / blur / panel close / before
-/// saving).
-#[tauri::command(rename_all = "camelCase")]
-pub fn seal_project_notes_history(state: State<'_, AppState>) -> serde_json::Value {
-    {
-        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
-        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
-        common::guard_command(
-            "seal_project_notes_history",
-            serde_json::json!({ "ok": false, "error": "panic in command: seal_project_notes_history" }),
-            || notebook::seal_notes_history(state),
-        )
+command! {
+    /// Close the notebook edit's undo-merge window (on mode switch / blur / panel close / before
+    /// saving).
+    pub fn seal_project_notes_history(state: State<'_, AppState>) -> serde_json::Value {
+        notebook::seal_notes_history(state)
     }
 }
 
@@ -199,28 +150,20 @@ pub async fn notebook_save_asset_as(
     })
 }
 
-#[tauri::command(rename_all = "camelCase")]
-pub fn get_auto_backup_settings(
-    state: State<'_, AppState>,
-) -> hifishifter_kernel::config::AutoBackupSettings {
-    common::guarded("get_auto_backup_settings", || {
+command! {
+    pub fn get_auto_backup_settings(
+        state: State<'_, AppState>,
+    ) -> hifishifter_kernel::config::AutoBackupSettings {
         project::get_auto_backup_settings(state)
-    })
+    }
 }
 
-#[tauri::command(rename_all = "camelCase")]
-pub fn save_auto_backup_settings(
-    state: State<'_, AppState>,
-    settings: hifishifter_kernel::config::AutoBackupSettings,
-) -> serde_json::Value {
-    {
-        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
-        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
-        common::guard_command(
-            "save_auto_backup_settings",
-            serde_json::json!({ "ok": false, "error": "panic in command: save_auto_backup_settings" }),
-            || project::save_auto_backup_settings(state, settings),
-        )
+command! {
+    pub fn save_auto_backup_settings(
+        state: State<'_, AppState>,
+        settings: hifishifter_kernel::config::AutoBackupSettings,
+    ) -> serde_json::Value {
+        project::save_auto_backup_settings(state, settings)
     }
 }
 

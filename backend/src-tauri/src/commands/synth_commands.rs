@@ -4,31 +4,26 @@ use super::*;
 use crate::state::AppState;
 use tauri::{Manager, State};
 
-#[tauri::command(rename_all = "camelCase")]
-pub fn load_default_model(
-    state: State<'_, AppState>,
-) -> hifishifter_kernel::models::ModelConfigPayload {
-    common::guarded("load_default_model", || synth::load_default_model(state))
+command! {
+    pub fn load_default_model(
+        state: State<'_, AppState>,
+    ) -> hifishifter_kernel::models::ModelConfigPayload {
+        synth::load_default_model(state)
+    }
 }
 
-#[tauri::command(rename_all = "camelCase")]
-pub fn load_model(
-    state: State<'_, AppState>,
-    model_dir: String,
-) -> hifishifter_kernel::models::ModelConfigPayload {
-    common::guarded("load_model", || synth::load_model(state, model_dir))
+command! {
+    pub fn load_model(
+        state: State<'_, AppState>,
+        model_dir: String,
+    ) -> hifishifter_kernel::models::ModelConfigPayload {
+        synth::load_model(state, model_dir)
+    }
 }
 
-#[tauri::command(rename_all = "camelCase")]
-pub fn set_pitch_shift(semitones: f64) -> serde_json::Value {
-    {
-        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
-        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
-        common::guard_command(
-            "set_pitch_shift",
-            serde_json::json!({ "ok": false, "error": "panic in command: set_pitch_shift" }),
-            || synth::set_pitch_shift(semitones),
-        )
+command! {
+    pub fn set_pitch_shift(semitones: f64) -> serde_json::Value {
+        synth::set_pitch_shift(semitones)
     }
 }
 
@@ -147,21 +142,19 @@ pub fn cancel_export_audio() -> serde_json::Value {
     }
 }
 
-#[tauri::command(rename_all = "camelCase")]
-pub fn get_export_audio_defaults(state: State<'_, AppState>) -> synth::ExportAudioDefaultsPayload {
-    common::guarded("get_export_audio_defaults", || {
+command! {
+    pub fn get_export_audio_defaults(state: State<'_, AppState>) -> synth::ExportAudioDefaultsPayload {
         synth::get_export_audio_defaults(state)
-    })
+    }
 }
 
-#[tauri::command(rename_all = "camelCase")]
-pub fn preview_export_audio_plan(
-    state: State<'_, AppState>,
-    request: synth::ExportAudioRequest,
-) -> synth::ExportAudioPlanPayload {
-    common::guarded("preview_export_audio_plan", || {
+command! {
+    pub fn preview_export_audio_plan(
+        state: State<'_, AppState>,
+        request: synth::ExportAudioRequest,
+    ) -> synth::ExportAudioPlanPayload {
         synth::preview_export_audio_plan(state, request)
-    })
+    }
 }
 
 #[tauri::command(rename_all = "camelCase")]

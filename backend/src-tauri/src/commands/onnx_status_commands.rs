@@ -6,11 +6,10 @@ pub fn get_onnx_status() -> onnx_status::OnnxStatusPayload {
     common::guarded("get_onnx_status", onnx_status::get_onnx_status)
 }
 
-#[tauri::command(rename_all = "camelCase")]
-pub fn get_onnx_diagnostic() -> hifishifter_kernel::nsf_hifigan_onnx::OnnxDiagnosticInfo {
-    common::guarded("get_onnx_diagnostic", || {
+command! {
+    pub fn get_onnx_diagnostic() -> hifishifter_kernel::nsf_hifigan_onnx::OnnxDiagnosticInfo {
         onnx_status::get_onnx_diagnostic_info()
-    })
+    }
 }
 
 /// Whether vslib is available; the frontend algorithm list hides vslib when it is not.

@@ -3,6 +3,37 @@
 // - `host_link_*` glue forwarding straight to `crate::link_bridge`;
 // - `generate_handler!` registration happens in `lib.rs`; command names are the public contract.
 
+/// Defines a synchronous Tauri command whose body runs under the panic guard, naming the
+/// command once (refactor plan item T5).
+///
+/// ```ignore
+/// command! {
+///     /// Docs.
+///     pub fn get_midi_tracks(state: State<'_, AppState>, midi_path: String) -> serde_json::Value {
+///         midi::get_midi_tracks(state.inner(), midi_path)
+///     }
+/// }
+/// ```
+///
+/// expands to `#[tauri::command(rename_all = "camelCase")] pub fn get_midi_tracks(...)` whose
+/// body is `common::guarded("get_midi_tracks", || { ... })`: the guard name comes from the
+/// identifier and the panic fallback from the return type (`common::PanicFallback`). Argument
+/// names and order are copied through unchanged (IPC wire). Registration stays in
+/// `generate_handler!` in lib.rs; `check-command-args.py` and `check-main-thread-work.py` read
+/// both this form and the plain attribute form.
+macro_rules! command {
+    (
+        $(#[$meta:meta])*
+        $vis:vis fn $name:ident ( $( $arg:ident : $ty:ty ),* $(,)? ) -> $ret:ty $body:block
+    ) => {
+        $(#[$meta])*
+        #[tauri::command(rename_all = "camelCase")]
+        $vis fn $name( $( $arg : $ty ),* ) -> $ret {
+            common::guarded(stringify!($name), || $body)
+        }
+    };
+}
+
 /// Host link: open the **workspace** exported by a host as an editable project.
 ///
 /// Runs on the blocking pool (audio file I/O must stay off the WebView message pump).

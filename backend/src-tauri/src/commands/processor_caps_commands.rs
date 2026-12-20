@@ -2,9 +2,8 @@
 // commands/processor_caps.rs.
 use super::*;
 
-#[tauri::command(rename_all = "camelCase")]
-pub fn get_processor_params(algo: String) -> Vec<processor_caps::ParamDescriptorDto> {
-    common::guarded("get_processor_params", || {
+command! {
+    pub fn get_processor_params(algo: String) -> Vec<processor_caps::ParamDescriptorDto> {
         processor_caps::get_processor_params(algo)
-    })
+    }
 }

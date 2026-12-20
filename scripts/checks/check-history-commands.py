@@ -100,7 +100,9 @@ def main() -> int:
             'commands::core_commands::history_step',
             'commands::core_commands::history_seek',
         ]),
-        (APP_CORE_COMMANDS_RS, ['"history_step"', '"history_seek"']),
+        # The wrappers are `command! { pub fn history_step(...) }` (commands.rs macro): the
+        # command name is the function name, not a string literal.
+        (APP_CORE_COMMANDS_RS, ['fn history_step(', 'fn history_seek(']),
     ):
         text = read_source(path)
         rel = os.path.relpath(path, REPO_ROOT).replace(os.sep, '/')
