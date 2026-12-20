@@ -4,7 +4,7 @@ Source: `backend/hifishifter-kernel/src/state/model/plugin_musical.rs`
 
 ## `UiSettings::plugin_musical_context`
 
-Why it must exist: REAPER **has no project key concept** (`src-tauri/src/import/reaper_import.rs`
+Why it must exist: REAPER **has no project key concept** (`hifishifter-kernel/src/interchange/reaper/import.rs`
 states that all scales follow the project scale), so the scale can only be a HiFiShifter own
 user setting. The plugin's `ProjectState` is per ARA document and **never persisted**; without
 storing it here, the scale the user chose in the plugin would reset on project change or

@@ -40,9 +40,9 @@ prod 2083 backend/src-tauri/src/commands/playback.rs
 prod 1872 backend/src-tauri/src/commands/project.rs
 prod 2156 backend/src-tauri/src/commands/synth.rs
 prod 2882 backend/src-tauri/src/commands/timeline.rs
-prod 2420 backend/src-tauri/src/import/reaper_import.rs
-prod 1694 backend/src-tauri/src/import/reaper_parser.rs
-prod 2665 backend/src-tauri/src/import/vocalshifter_import.rs
+prod 2420 backend/hifishifter-kernel/src/interchange/reaper/import.rs
+prod 1694 backend/hifishifter-kernel/src/interchange/reaper/parser.rs
+prod 2665 backend/hifishifter-kernel/src/interchange/vocalshifter.rs
 prod 1570 backend/src-tauri/src/mcp/draft.rs
 prod 2461 backend/src-tauri/src/mcp/editor.rs
 prod 1411 backend/src-tauri/src/mcp/voicebank.rs

@@ -330,10 +330,10 @@ fn paste_clb_vslib_param(
             "pan" => point.pan as f32,
             // VS DYN is a target level multiplier (1.0 = VS reference level). Known limitation:
             // the VS clipboard carries only dynEdit, not dynOrg (which exists only in VS project
-            // point data, see import/vocalshifter_import.rs), so it cannot be converted by
+            // point data, see hifishifter_kernel::interchange::vocalshifter), so it cannot be converted by
             // `dynEdit/dynOrg` gain semantics; dyn_edit is written directly and the pasted loudness
             // may differ from VS by the reference level. The project import path folds dyn gain
-            // into volume (avg_dyn in import/vocalshifter_import.rs) and has no such issue.
+            // into volume (avg_dyn in hifishifter_kernel::interchange::vocalshifter) and has no such issue.
             "dyn" => point.dyn_edit as f32,
             "breathiness" => point.breathiness as f32,
             _ => continue,
@@ -411,7 +411,7 @@ fn paste_vsp_project(state: &AppState, path: &std::path::Path) -> serde_json::Va
         (tl.playhead_sec, sel_idx, ordered, next_track_order)
     };
 
-    let mut result = match crate::vocalshifter_import::import_vsp_clipboard(
+    let mut result = match hifishifter_kernel::interchange::vocalshifter::import_vsp_clipboard(
         &data,
         vsp_dir,
         playhead_sec,

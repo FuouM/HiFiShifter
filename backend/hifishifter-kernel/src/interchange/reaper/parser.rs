@@ -1,5 +1,5 @@
 // Parses the REAPER RPP text format (project files / clipboard data) into intermediate data
-// structures. Design notes: docs/backend/src-tauri/import/reaper_parser.md
+// structures. Design notes: docs/backend/hifishifter-kernel/interchange/reaper/parser.md
 
 use std::path::Path;
 
@@ -173,7 +173,7 @@ pub struct ReaperSource {
     pub file_path: String,
     /// `MODE` value of a REAPER SECTION SOURCE: a bit field (bit 0 = section bounds invalid, bit 1
     /// = reverse; `MODE 1` is a forward whole-media section). To judge the direction use
-    /// `hifishifter_kernel::take_geometry::section_mode_reversed`.
+    /// `crate::take_geometry::section_mode_reversed`.
     pub section_mode: i32,
     /// Start of the REAPER SECTION SOURCE (seconds).
     pub section_start_sec: Option<f64>,
@@ -182,6 +182,12 @@ pub struct ReaperSource {
     file_path_full: Option<String>,
     /// MIDI source data (filled only when source_type == "MIDI")
     pub midi_source: Option<ReaperMidiSourceData>,
+}
+
+impl Default for ReaperSource {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl ReaperSource {
@@ -1693,5 +1699,4 @@ pub fn serialize_reaper_clipboard(data: &ReaperData, as_track_data: bool) -> Vec
 }
 
 #[cfg(test)]
-#[path = "reaper_parser/tests.rs"]
 mod tests;

@@ -1,6 +1,6 @@
 # reaper_import.rs
 
-Source: `backend/src-tauri/src/import/reaper_import.rs`
+Source: `backend/hifishifter-kernel/src/interchange/reaper/import.rs`
 
 Converts REAPER project (`.rpp`) and clipboard data parsed by `reaper_parser` into a
 HiFiShifter `TimelineState`.

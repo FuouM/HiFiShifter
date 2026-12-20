@@ -149,7 +149,7 @@ fn decodes_reaper7_shape_and_curvature_fields() {
 #[test]
 fn exported_fade_values_are_understood_by_reaper_layout() {
     // Export / parse round trip: shape/dir/manual and auto lengths each land in place.
-    let values = super::super::reaper_export::fade_values(3.0, 0.42, 0.1, 0.25);
+    let values = super::super::export::fade_values(3.0, 0.42, 0.1, 0.25);
     assert_eq!(values.len(), 7);
     assert!(reaper_fade_is_auto(&values));
     assert!((reaper_fade_manual_length_sec(&values) - 0.1).abs() < 1e-12);
@@ -159,7 +159,7 @@ fn exported_fade_values_are_understood_by_reaper_layout() {
     assert!((dir - 0.42).abs() < 1e-12);
 
     // Manual fade selector is 0, the fractional shape is written as is, the mirror slot rounded.
-    let manual = super::super::reaper_export::fade_values(5.1, -0.75, 0.33, 0.0);
+    let manual = super::super::export::fade_values(5.1, -0.75, 0.33, 0.0);
     assert!(!reaper_fade_is_auto(&manual));
     assert_eq!(manual[3], 5.0, "mirror slot stores truncated base shape");
     let (shape, dir) = reaper_fade_shape_dir(&manual);

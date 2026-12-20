@@ -1,19 +1,19 @@
 // Converts REAPER project / clipboard data (parsed by reaper_parser) into a HiFiShifter
-// TimelineState. Design notes: docs/backend/src-tauri/import/reaper_import.md
+// TimelineState. Design notes: docs/backend/hifishifter-kernel/interchange/reaper/import.md
 
-use crate::reaper_parser::{
+use crate::audio_utils::try_read_audio_header_only;
+use crate::interchange::reaper::parser::{
     self, item_time_to_take_env_u, reaper_fade_auto_length_sec, reaper_fade_effective_length_sec,
     reaper_fade_manual_length_sec, stretch_segments_full_cover, ReaperData, ReaperEnvelope,
     ReaperItem, ReaperMidiEvent, ReaperMidiSourceData, ReaperTake, ReaperTrack,
 };
+use crate::midi_import::MidiNoteEvent;
+use crate::models::PitchRange;
 use crate::state::{
     Clip, PitchAnalysisAlgo, TempoPointData, TimelineState, Track, TrackParamsState,
 };
-use hifishifter_kernel::audio_utils::try_read_audio_header_only;
-use hifishifter_kernel::midi_import::MidiNoteEvent;
-use hifishifter_kernel::models::PitchRange;
-use hifishifter_kernel::take_geometry::ForwardWindow;
-use hifishifter_kernel::{channel_mode, config, gain, midi_take};
+use crate::take_geometry::ForwardWindow;
+use crate::{channel_mode, config, gain, midi_take};
 use midi_take::{MidiExpressionEvent, MidiExpressionKind};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
@@ -82,18 +82,18 @@ fn new_clip_id() -> String {
 }
 
 fn is_audio_supported(path: &str) -> bool {
-    hifishifter_kernel::media::is_media_extension(Path::new(path))
+    crate::media::is_media_extension(Path::new(path))
 }
 
 /// Converts REAPER's linear volume multiplier to a HiFiShifter gain. Item trim x take volume
-/// reaches +24 dB (16x), matching the `hifishifter_kernel::gain` range. A negative take volume
+/// reaches +24 dB (16x), matching the `crate::gain` range. A negative take volume
 /// (phase inversion in REAPER) takes the absolute value to keep loudness.
 fn convert_volume(vol: f64) -> f32 {
     gain::clamp_gain(vol.abs() as f32)
 }
 
 // Since v4 the Clip stores REAPER's fade shape/curvature values directly (no named-curve enum).
-use super::reaper_parser::reaper_fade_shape_dir;
+use super::parser::reaper_fade_shape_dir;
 
 /// Computes the item fades, split into "manual fade length" (index 1) and "auto crossfade
 /// length" (index 2).
@@ -136,7 +136,7 @@ fn effective_item_fades(
 }
 
 /// Builds the shared take geometry input from a parsed RPP take. It only adapts: the window
-/// solution lives in [`hifishifter_kernel::take_geometry`] and must match the ARA plugin
+/// solution lives in [`crate::take_geometry`] and must match the ARA plugin
 /// bit for bit.
 fn take_geometry(
     take: &ReaperTake,
@@ -144,13 +144,13 @@ fn take_geometry(
     media_duration_sec: Option<f64>,
     is_reversed: bool,
     is_loop: bool,
-) -> hifishifter_kernel::take_geometry::TakeGeometry {
-    use hifishifter_kernel::take_geometry::TakeGeometry;
+) -> crate::take_geometry::TakeGeometry {
+    use crate::take_geometry::TakeGeometry;
     let section = take.source.as_ref().and_then(|source| {
         source.section_start_sec.and_then(|start_sec| {
             // Judge by MODE bits: `MODE 1/3` is the whole media (STARTPOS/LENGTH ignored); using
             // them as section bounds would shift a reversed take by `2*soffs - D`.
-            hifishifter_kernel::take_geometry::section_from_rpp(
+            crate::take_geometry::section_from_rpp(
                 source.section_mode,
                 start_sec,
                 source.section_length_sec,
@@ -269,9 +269,10 @@ fn build_audio_clip_take(
     // A take with its own active VOLENV has its volume knob replaced (judged per take).
     let take_volume_overridden = take_volume_envelope_active(take);
     let raw_play_rate = take.play_rate.first().copied().unwrap_or(1.0);
-    let source_section_reversed = take.source.as_ref().is_some_and(|src| {
-        hifishifter_kernel::take_geometry::section_mode_reversed(src.section_mode)
-    });
+    let source_section_reversed = take
+        .source
+        .as_ref()
+        .is_some_and(|src| crate::take_geometry::section_mode_reversed(src.section_mode));
     let item_reversed = raw_play_rate < 0.0 || source_section_reversed;
     let play_rate = raw_play_rate.abs().max(0.01);
 
@@ -365,11 +366,9 @@ fn build_audio_clip_take(
         source_channels,
         // REAPER `CHANMODE` is authoritative, not our inference: seal it as a user decision so the
         // automatic channel scan never rewrites it (see `channel_policy`); record the raw mode.
-        channel_decision: Some(
-            hifishifter_kernel::channel_decision::ChannelDecisionRecord::user(
-                channel_mode::TakeChannelMode::from_reaper_chanmode(take.chan_mode).raw(),
-            ),
-        ),
+        channel_decision: Some(crate::channel_decision::ChannelDecisionRecord::user(
+            channel_mode::TakeChannelMode::from_reaper_chanmode(take.chan_mode).raw(),
+        )),
         midi_note_data: None,
         midi_fill_gaps: false,
         syllable_analysis: None,
@@ -393,7 +392,7 @@ pub struct ReaperImportResult {
 /// items become pitch sources (reference lines overriding the pitch curve); applied after the
 /// conversion instead of being threaded through private functions.
 pub fn import_rpp(path: &Path, as_pitch_source: bool) -> Result<ReaperImportResult, String> {
-    let data = reaper_parser::parse_rpp_file(path)?;
+    let data = parser::parse_rpp_file(path)?;
     let rpp_dir = path.parent().unwrap_or_else(|| Path::new("."));
     let mut result = convert_reaper_data(data, Some(rpp_dir), 120.0)?;
     apply_midi_import_pitch_source(&mut result, as_pitch_source);
@@ -437,7 +436,7 @@ pub fn import_reaper_clipboard(
     next_track_order: i32,
     as_pitch_source: bool,
 ) -> Result<ReaperImportResult, String> {
-    let reaper_data = reaper_parser::parse_clipboard_bytes(data)?;
+    let reaper_data = parser::parse_clipboard_bytes(data)?;
     let mut result = convert_reaper_data_clipboard(
         reaper_data,
         playhead_sec,
@@ -540,6 +539,8 @@ fn convert_reaper_items_to_existing_tracks(
         0.0
     };
 
+    // Counted, not logged per segment: the kernel log budget forbids a log line per entity.
+    let mut envseg_volume_kept_absolute = 0usize;
     for (track_idx, reaper_track) in data.tracks.iter().enumerate() {
         // Find the HiFiShifter track for this Reaper track
         let track_offset = data
@@ -631,9 +632,7 @@ fn convert_reaper_items_to_existing_tracks(
                     .copied()
                     .unwrap_or(1.0);
                 if track_volume.abs() < 1e-6 {
-                    log::warn!(
-                        "reaper_import: target track volume ~0, ENVSEG volume kept absolute"
-                    );
+                    envseg_volume_kept_absolute += 1;
                 } else {
                     points = points
                         .into_iter()
@@ -682,6 +681,12 @@ fn convert_reaper_items_to_existing_tracks(
                 }
             }
         }
+    }
+    if envseg_volume_kept_absolute > 0 {
+        log::warn!(
+            "reaper_import: target track volume ~0, ENVSEG volume kept absolute \
+             ({envseg_volume_kept_absolute} segment(s))"
+        );
     }
 
     // Build the pitch offset data to apply
@@ -1128,7 +1133,7 @@ fn convert_reaper_data(
         if track_pan_envs[i].is_some() {
             continue;
         }
-        let pan = crate::reaper_pan::reaper_pan_to_hifi(
+        let pan = crate::interchange::reaper::pan::reaper_pan_to_hifi(
             reaper_track.vol_pan.get(1).copied().unwrap_or(0.0),
         );
         if !(pan.is_finite() && pan.abs() > 1e-9) {
@@ -1281,9 +1286,10 @@ fn process_item(
 
     // Get the take parameters
     let raw_play_rate = take.play_rate.first().copied().unwrap_or(1.0);
-    let source_section_reversed = take.source.as_ref().is_some_and(|src| {
-        hifishifter_kernel::take_geometry::section_mode_reversed(src.section_mode)
-    });
+    let source_section_reversed = take
+        .source
+        .as_ref()
+        .is_some_and(|src| crate::take_geometry::section_mode_reversed(src.section_mode));
     let item_reversed = raw_play_rate < 0.0 || source_section_reversed;
     let play_rate = raw_play_rate.abs().max(0.01);
     let item_pitch_semitones = take.play_rate.get(2).copied().unwrap_or(0.0); // overall pitch offset
@@ -1757,7 +1763,7 @@ pub(crate) fn reaper_env_points(env: &ReaperEnvelope) -> Vec<(f64, f64, i32)> {
 fn reaper_pan_env_points(env: &ReaperEnvelope) -> Vec<(f64, f64, i32)> {
     reaper_env_points(env)
         .into_iter()
-        .map(|(t, v, s)| (t, crate::reaper_pan::reaper_pan_to_hifi(v), s))
+        .map(|(t, v, s)| (t, crate::interchange::reaper::pan::reaper_pan_to_hifi(v), s))
         .collect()
 }
 
@@ -2056,12 +2062,12 @@ fn resolve_path(raw_path: &str, base_dir: Option<&Path>) -> String {
     let p = Path::new(raw_path);
     // Cross-platform absolute paths must pass unchanged: an RPP may come from another platform
     // (see `import_paths`).
-    if crate::import_paths::is_cross_platform_absolute(raw_path) {
+    if crate::interchange::paths::is_cross_platform_absolute(raw_path) {
         return raw_path.to_string();
     }
     if let Some(dir) = base_dir {
         let resolved = dir.join(p);
-        return crate::import_paths::normalize_import_path(&resolved)
+        return crate::interchange::paths::normalize_import_path(&resolved)
             .to_string_lossy()
             .to_string();
     }
@@ -2419,5 +2425,4 @@ fn process_midi_item(
 }
 
 #[cfg(test)]
-#[path = "reaper_import/tests.rs"]
 mod tests;

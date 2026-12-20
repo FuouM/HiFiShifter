@@ -69,8 +69,6 @@ pub mod render_stats;
 // MIDI export lives in the kernel (`hifishifter_kernel::midi_export`) so the ARA plugin
 // side shares one implementation.
 pub(crate) use hifishifter_kernel::midi_export;
-// REAPER project export (`import/reaper_export.rs`) reuses the same tempo-map integration.
-pub(crate) use hifishifter_kernel::midi_export::TempoTickConverter;
 mod formant;
 pub(crate) mod gain_preview;
 mod notebook;

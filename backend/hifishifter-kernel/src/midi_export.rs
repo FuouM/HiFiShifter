@@ -702,7 +702,7 @@ fn smooth_curve(values: &[f32], window: usize) -> Vec<f32> {
 /// each query then binary-searches the segment (O(log n)), so hot paths such as per-frame bend
 /// export do not degrade to O(points × frames).
 ///
-/// It is `pub` because the REAPER project export (`import/reaper_export.rs` on the app side)
+/// It is `pub` because the REAPER project export (`interchange::reaper::export`)
 /// uses the same QN conversion: native REAPER `POSITION` / `LENGTH` / `ENVSEG` integrate the
 /// Tempo Map rather than "seconds × constant BPM"; two implementations would misalign envelopes
 /// in variable-tempo projects.

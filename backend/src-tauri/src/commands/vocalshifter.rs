@@ -3,7 +3,7 @@
 // - import_vocalshifter_project: parse and import a .vshp/.vsp project
 
 use crate::state::AppState;
-use crate::vocalshifter_import;
+use hifishifter_kernel::interchange::vocalshifter as vocalshifter_import;
 use hifishifter_kernel::pitch_analysis;
 use hifishifter_kernel::sync::MutexExt;
 use std::path::Path;

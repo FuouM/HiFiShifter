@@ -1,10 +1,10 @@
 // VocalShifter project file (.vshp / .vsp) parsing and conversion. Binary, little endian,
 // made of data blocks (PRJP, TRKP, ITMP, Itmp, Ctrp, Time).
-// Design notes: docs/backend/src-tauri/import/vocalshifter_import.md
+// Design notes: docs/backend/hifishifter-kernel/interchange/vocalshifter.md
 
+use crate::midi_import::{self, MidiNoteEvent};
+use crate::models::PitchRange;
 use crate::state::{Clip, PitchAnalysisAlgo, TimelineState, Track, TrackParamsState};
-use hifishifter_kernel::midi_import::{self, MidiNoteEvent};
-use hifishifter_kernel::models::PitchRange;
 use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 
@@ -441,7 +441,7 @@ fn new_clip_id() -> String {
 
 /// Whether the audio file extension is supported by HiFiShifter.
 fn is_audio_supported(path: &str) -> bool {
-    hifishifter_kernel::media::is_media_extension(Path::new(path))
+    crate::media::is_media_extension(Path::new(path))
 }
 
 /// Reads audio info on import. Video sources only get a header probe (no full audio track decode
@@ -449,11 +449,11 @@ fn is_audio_supported(path: &str) -> bool {
 fn read_audio_info_for_import(
     path: &str,
     preview_points: usize,
-) -> Option<hifishifter_kernel::audio_utils::WavInfo> {
-    if hifishifter_kernel::media::is_video_extension(Path::new(path)) {
-        hifishifter_kernel::audio_utils::try_read_audio_header_only(Path::new(path))
+) -> Option<crate::audio_utils::WavInfo> {
+    if crate::media::is_video_extension(Path::new(path)) {
+        crate::audio_utils::try_read_audio_header_only(Path::new(path))
     } else {
-        hifishifter_kernel::audio_utils::try_read_wav_info(Path::new(path), preview_points)
+        crate::audio_utils::try_read_wav_info(Path::new(path), preview_points)
     }
 }
 
@@ -966,7 +966,7 @@ pub fn import_vsp(data: &[u8], vsp_file_dir: &Path) -> Result<VspImportResult, S
                     clip.set_reversed(false);
                     clip.set_channel_mode(0);
                     clip.set_source_channels(source_channels_hdr);
-                    clip.set_loop_enabled(hifishifter_kernel::config::loop_new_clips_default());
+                    clip.set_loop_enabled(crate::config::loop_new_clips_default());
                     clip.snap_offset_sec = 0.0;
                     clip.fade_in_sec = 0.0;
                     clip.fade_out_sec = 0.0;
@@ -1094,7 +1094,7 @@ pub fn import_vsp(data: &[u8], vsp_file_dir: &Path) -> Result<VspImportResult, S
                 clip.set_reversed(false);
                 clip.set_channel_mode(0);
                 clip.set_source_channels(source_channels_hdr);
-                clip.set_loop_enabled(hifishifter_kernel::config::loop_new_clips_default());
+                clip.set_loop_enabled(crate::config::loop_new_clips_default());
                 clip.snap_offset_sec = 0.0;
                 clip.fade_in_sec = 0.0;
                 clip.fade_out_sec = 0.0;
@@ -1797,7 +1797,7 @@ pub fn import_vsp_clipboard(
                     clip.set_reversed(false);
                     clip.set_channel_mode(0);
                     clip.set_source_channels(source_channels_hdr);
-                    clip.set_loop_enabled(hifishifter_kernel::config::loop_new_clips_default());
+                    clip.set_loop_enabled(crate::config::loop_new_clips_default());
                     clip.snap_offset_sec = 0.0;
                     clip.fade_in_sec = 0.0;
                     clip.fade_out_sec = 0.0;
@@ -1924,7 +1924,7 @@ pub fn import_vsp_clipboard(
                 clip.set_reversed(false);
                 clip.set_channel_mode(0);
                 clip.set_source_channels(source_channels_hdr);
-                clip.set_loop_enabled(hifishifter_kernel::config::loop_new_clips_default());
+                clip.set_loop_enabled(crate::config::loop_new_clips_default());
                 clip.snap_offset_sec = 0.0;
                 clip.fade_in_sec = 0.0;
                 clip.fade_out_sec = 0.0;
@@ -2397,7 +2397,7 @@ fn import_vsp_clipboard_selected_tracks(
                     clip.set_reversed(false);
                     clip.set_channel_mode(0);
                     clip.set_source_channels(source_channels_hdr);
-                    clip.set_loop_enabled(hifishifter_kernel::config::loop_new_clips_default());
+                    clip.set_loop_enabled(crate::config::loop_new_clips_default());
                     clip.snap_offset_sec = 0.0;
                     clip.fade_in_sec = 0.0;
                     clip.fade_out_sec = 0.0;
@@ -2522,7 +2522,7 @@ fn import_vsp_clipboard_selected_tracks(
                 clip.set_reversed(false);
                 clip.set_channel_mode(0);
                 clip.set_source_channels(source_channels_hdr);
-                clip.set_loop_enabled(hifishifter_kernel::config::loop_new_clips_default());
+                clip.set_loop_enabled(crate::config::loop_new_clips_default());
                 clip.snap_offset_sec = 0.0;
                 clip.fade_in_sec = 0.0;
                 clip.fade_out_sec = 0.0;
@@ -2653,12 +2653,12 @@ fn resolve_audio_path(raw_path: &str, vsp_dir: &Path) -> String {
     let p = Path::new(raw_path);
     // Cross-platform absolute paths must pass unchanged: a VSP may come from another platform
     // (see `import_paths`).
-    if crate::import_paths::is_cross_platform_absolute(raw_path) {
+    if crate::interchange::paths::is_cross_platform_absolute(raw_path) {
         return raw_path.to_string();
     }
     // Relative path: joined onto the directory of the .vshp/.vsp
     let resolved = vsp_dir.join(p);
-    crate::import_paths::normalize_import_path(&resolved)
+    crate::interchange::paths::normalize_import_path(&resolved)
         .to_string_lossy()
         .to_string()
 }

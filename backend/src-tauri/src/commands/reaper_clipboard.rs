@@ -2,8 +2,8 @@
 // clipboard, parse it and import into the current timeline. The platform read lives in the
 // shared clipboard crate (`hifishifter_clipboard::reaper_media`).
 
-use crate::reaper_import;
 use crate::state::AppState;
+use hifishifter_kernel::interchange::reaper::import as reaper_import;
 use hifishifter_kernel::pitch_analysis;
 use hifishifter_kernel::sync::MutexExt;
 

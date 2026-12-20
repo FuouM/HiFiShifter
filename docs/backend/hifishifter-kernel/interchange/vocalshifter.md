@@ -1,6 +1,6 @@
 # vocalshifter_import.rs
 
-Source: `backend/src-tauri/src/import/vocalshifter_import.rs`
+Source: `backend/hifishifter-kernel/src/interchange/vocalshifter.rs`
 
 Parses VocalShifter project files (`.vshp` / `.vsp`) and converts them into a HiFiShifter
 `TimelineState`. The format is binary, little endian, made of several data blocks. Supported

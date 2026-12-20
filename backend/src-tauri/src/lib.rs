@@ -146,20 +146,8 @@ pub(crate) mod alloc_probe {
 #[global_allocator]
 static TEST_ALLOCATOR: alloc_probe::CountingAllocator = alloc_probe::CountingAllocator;
 
-#[path = "import/paths.rs"]
-mod import_paths;
 mod project_fragment;
-#[path = "import/reaper_export.rs"]
-mod reaper_export;
-#[path = "import/reaper_import.rs"]
-mod reaper_import;
-#[path = "import/reaper_pan.rs"]
-mod reaper_pan;
-#[path = "import/reaper_parser.rs"]
-mod reaper_parser;
 mod state;
-#[path = "import/vocalshifter_import.rs"]
-mod vocalshifter_import;
 // Gated by `target_os = "windows"` only: it depends on WebView2 COM, not on vslib or arch.
 #[cfg(target_os = "windows")]
 mod webview2_accelerators;
@@ -174,12 +162,12 @@ pub mod __test_internals {
     pub use hifishifter_kernel::pitch_analysis::curve::trim_and_resample_midi;
     // REAPER export round-trips: rate/multi-take export regressions run via
     // the integration targets (loop_semantics / reaper_export_rates).
-    pub use crate::reaper_export::build_reaper_clipboard;
-    pub use crate::reaper_parser::parse_clipboard_bytes;
     pub use crate::state::{
         Clip, SplitTransitionDurationUnit, SplitTransitionMode, SplitTransitionOptions,
         TimelineState,
     };
+    pub use hifishifter_kernel::interchange::reaper::export::build_reaper_clipboard;
+    pub use hifishifter_kernel::interchange::reaper::parser::parse_clipboard_bytes;
 
     /// Consumed playback window (forward [ss, ss+len·r) / reverse [se−len·r, se)).
     pub fn playback_window_sec(c: &Clip) -> (f64, f64) {

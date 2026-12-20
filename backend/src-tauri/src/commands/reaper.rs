@@ -2,8 +2,8 @@
 // - open_reaper_dialog: file picker for .rpp
 // - import_reaper_project: parse and import a .rpp project
 
-use crate::reaper_import;
 use crate::state::AppState;
+use hifishifter_kernel::interchange::reaper::import as reaper_import;
 use hifishifter_kernel::pitch_analysis;
 use hifishifter_kernel::sync::MutexExt;
 use std::path::Path;

@@ -1,6 +1,6 @@
 use super::*;
-use crate::reaper_parser::ReaperSource;
-use crate::reaper_parser::ReaperStretchMarker;
+use crate::interchange::reaper::parser::ReaperSource;
+use crate::interchange::reaper::parser::ReaperStretchMarker;
 
 // ─── envelope adaptation test helpers (hand-made values, no real project samples) ───
 
@@ -132,7 +132,7 @@ fn chanmode_import_maps_standard_and_degrades_multichannel() {
 
 #[test]
 fn chanmode_export_writes_raw_value() {
-    use hifishifter_kernel::channel_mode::TakeChannelMode;
+    use crate::channel_mode::TakeChannelMode;
     for raw in 0..=4i32 {
         assert_eq!(TakeChannelMode::to_reaper_chanmode(raw), raw);
     }
