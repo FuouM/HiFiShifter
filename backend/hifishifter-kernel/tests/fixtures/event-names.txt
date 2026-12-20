@@ -1,0 +1,29 @@
+# Event names the backends emit to the UI. Read by hifishifter-kernel event_names.rs and
+# frontend services/ipc/events.ts tests. One per line, sorted.
+channel_scan_progress
+clip_formant_status
+clip_pitch_data
+dyn_orig_updated
+editor_route_notice
+export_audio_progress
+history_state
+hs:log-settings-changed
+import_ready
+import_stalled
+mcp_project_changed
+mcp_view_request
+native_drop
+param_block_view_updated
+pitch_orig_analysis_progress
+pitch_orig_analysis_started
+pitch_orig_updated
+playback_rendering_state
+plugin_apply_state
+plugin_bootstrap_changed
+plugin_host_changed
+recording-meter
+render_cache_summary
+stretch_progress
+track_meter
+transport
+waveform_analysis_progress

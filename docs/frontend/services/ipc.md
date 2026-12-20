@@ -1,6 +1,6 @@
 # ipc/
 
-Source: `frontend/src/services/ipc/` (`registry.ts`, `transport.ts`, `transport.plugin.ts`, `transport.tauri.ts`, `transport.mock.ts`, `errors.ts`), entry point `frontend/src/services/invoke.ts`.
+Source: `frontend/src/services/ipc/` (`registry.ts`, `transport.ts`, `transport.plugin.ts`, `transport.tauri.ts`, `transport.mock.ts`, `errors.ts`, `events.ts`), entry point `frontend/src/services/invoke.ts`.
 
 The IPC layer: every command the frontend may send, and the backends that can carry it.
 
@@ -23,3 +23,7 @@ The old pywebview transport is gone; it only served the mock.
 ## Errors
 
 `errors.ts`: `BackendInvokeError` (mode, method, args, `kind` terminal/transient, plugin protocol `code`), `backendDetail`, `invokeErrorKind`, `invokeErrorCode`. `invoke.ts` re-exports them so existing imports are unchanged.
+
+## Event names
+
+`events.ts`: `BACKEND_EVENTS`, the events the backends emit to the UI, mirrored by `hifishifter_kernel::event_names` (see [event_names.md](../../backend/hifishifter-kernel/event_names.md)). Both are pinned to `backend/hifishifter-kernel/tests/fixtures/event-names.txt`; `events.contract.test.ts` also checks that every listener uses a name from the table.
