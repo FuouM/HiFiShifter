@@ -55,7 +55,7 @@ fn the_record_button_unlocks_before_anything_is_recorded() {
 /// 是那道真正的门。
 #[test]
 fn arming_is_refused_while_the_host_provides_audio_through_ara() {
-    let (_model, owner, _id) = crate::editor::session::tests::fixture();
+    let (_model, owner, _id) = crate::test_support::fixture();
     assert!(owner.is_ara_bound(), "这个夹具的宿主是绑定了 ARA 的");
     let error = handle(&owner, "capture_start", &json!({})).unwrap_err();
     assert_eq!(error, "capture_not_applicable_ara");

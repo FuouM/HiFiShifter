@@ -5,7 +5,7 @@ use crate::sync::DOCUMENT_TRANSACTION;
 
 #[test]
 fn an_unassigned_renderer_does_not_start_preparation_work() {
-    let (model, _owners, ids) = crate::editor::session::tests::workspace_fixture();
+    let (model, _owners, ids) = crate::test_support::workspace_fixture();
     let document = model.session();
     let owner = Arc::new(ExtensionOwner::default());
     let raw = owner
@@ -123,7 +123,7 @@ fn component_state_encoding_after_ready_graph_does_not_relock_transaction() {
     let (started_tx, started_rx) = std::sync::mpsc::channel();
     let (result_tx, result_rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let (model, owners, _ids) = crate::editor::session::tests::workspace_fixture();
+        let (model, owners, _ids) = crate::test_support::workspace_fixture();
         let document = model.session();
         document
             .write_authority_range("track", "pitch", 100, &[64.; 4], None, false)
@@ -148,7 +148,7 @@ fn component_state_encoding_after_ready_graph_does_not_relock_transaction() {
 
 #[test]
 fn host_tick_defers_instead_of_waiting_for_a_busy_document_transaction() {
-    let (model, owner, _id) = crate::editor::session::tests::fixture();
+    let (model, owner, _id) = crate::test_support::fixture();
     let document = model.session();
     let stamp = owner.host_query_stamp().unwrap();
     let (held_tx, held_rx) = std::sync::mpsc::channel();
@@ -212,7 +212,7 @@ fn authority_curve(state: &crate::state_channel::EditState, root: &str, key: &st
 #[test]
 fn owned_fade_shape_changes_kernel_pcm_and_state_roundtrip_and_undo_clears_it() {
     use hifishifter_kernel::editor::ParamHost;
-    let (model, owners, ids) = crate::editor::session::tests::workspace_fixture();
+    let (model, owners, ids) = crate::test_support::workspace_fixture();
     let document = model.session();
     let key = (&*ids[0] as *const u8) as u64;
     {
@@ -345,7 +345,7 @@ fn owned_fade_shape_changes_kernel_pcm_and_state_roundtrip_and_undo_clears_it() 
 /// 有宿主fade缓存后，快照/活actor装饰自动变化；不推进音频generation，不再烘焙普通fade。
 #[test]
 fn host_fades_project_into_gui_and_refresh_without_reloading_or_baking_audio() {
-    let (model, owners, ids) = crate::editor::session::tests::workspace_fixture();
+    let (model, owners, ids) = crate::test_support::workspace_fixture();
     let document = model.session();
     let first = (&*ids[0] as *const u8) as u64;
     {
@@ -430,7 +430,7 @@ fn host_fades_project_into_gui_and_refresh_without_reloading_or_baking_audio() {
 /// 只打开editor-only入口时，也必须采集同文档隐藏playback owner的元数据。
 #[test]
 fn task38b_one_editor_refresh_collects_hidden_playback_metadata() {
-    let (model, owners, ids) = crate::editor::session::tests::workspace_fixture();
+    let (model, owners, ids) = crate::test_support::workspace_fixture();
     let document = model.session();
     let first = (&*ids[0] as *const u8) as u64;
     {
@@ -478,7 +478,7 @@ fn task38b_one_editor_refresh_collects_hidden_playback_metadata() {
 /// 关闭后必须为 `None` —— 绝不能把一个已终止的实例交回宿主。
 #[test]
 fn existing_binding_raw_disappears_once_the_owner_is_closed() {
-    let (model, _owners, _ids) = crate::editor::session::tests::workspace_fixture();
+    let (model, _owners, _ids) = crate::test_support::workspace_fixture();
     let document = model.session();
     let editor = Arc::new(ExtensionOwner::default());
     assert!(
@@ -513,7 +513,7 @@ fn existing_binding_raw_disappears_once_the_owner_is_closed() {
 /// 界面停在"等待宿主音频"，而删掉插件再添加就好（那会建一个全新实例）。
 #[test]
 fn an_instance_can_rebind_to_a_new_document_after_its_first_closed() {
-    let (first_model, _owners, _ids) = crate::editor::session::tests::workspace_fixture();
+    let (first_model, _owners, _ids) = crate::test_support::workspace_fixture();
     let first_document = first_model.session();
     let owner = Arc::new(ExtensionOwner::default());
     owner
@@ -530,7 +530,7 @@ fn an_instance_can_rebind_to_a_new_document_after_its_first_closed() {
     first_document.close();
     assert!(owner.is_closed(), "关闭后实例应当处于关闭态");
 
-    let (second_model, _owners2, _ids2) = crate::editor::session::tests::workspace_fixture();
+    let (second_model, _owners2, _ids2) = crate::test_support::workspace_fixture();
     let second_document = second_model.session();
     owner
         .bind_to_document(
@@ -557,7 +557,7 @@ fn an_instance_can_rebind_to_a_new_document_after_its_first_closed() {
 /// 隐藏getter重入关闭唯一GUI入口后，不能借另一活owner继续该入口的采集批次。
 #[test]
 fn task38b_hidden_getter_revokes_closed_editor_batch_before_next_renderer() {
-    let (model, owners, ids) = crate::editor::session::tests::workspace_fixture();
+    let (model, owners, ids) = crate::test_support::workspace_fixture();
     let document = model.session();
     let editor = Arc::new(ExtensionOwner::default());
     let raw = editor
@@ -610,7 +610,7 @@ fn task38b_hidden_getter_revokes_closed_editor_batch_before_next_renderer() {
 /// 稳定工程只检查版本，不在每个UI tick重复读取整组markers；fade改变仍刷新。
 #[test]
 fn task38b_stable_geometry_skips_raw_fields_but_fade_change_and_model_refresh_do_not() {
-    let (model, owners, ids) = crate::editor::session::tests::workspace_fixture();
+    let (model, owners, ids) = crate::test_support::workspace_fixture();
     let document = model.session();
     let owner = &owners[0];
     let first = (&*ids[0] as *const u8) as u64;
@@ -665,7 +665,7 @@ fn task38b_stable_geometry_skips_raw_fields_but_fade_change_and_model_refresh_do
 #[test]
 fn task38a_owner_gate_rechecks_document_close_owner_assignment_and_model_after_transport_state() {
     for change in ["document", "owner", "assignment", "model"] {
-        let (model, owners, _ids) = crate::editor::session::tests::workspace_fixture();
+        let (model, owners, _ids) = crate::test_support::workspace_fixture();
         let document = model.session();
         let owner = owners[0].clone();
         let host = crate::host::MockHost::new();
@@ -707,7 +707,7 @@ fn task38a_owner_gate_rechecks_document_close_owner_assignment_and_model_after_t
 /// 同一owner只有唯一真实region才有typed几何，位置相等不会建立额外身份关系。
 #[test]
 fn task38a_owner_geometry_requires_unique_actual_assignment_and_compatible_playback_window() {
-    let (model, owners, ids) = crate::editor::session::tests::workspace_fixture();
+    let (model, owners, ids) = crate::test_support::workspace_fixture();
     let document = model.session();
     let owner = &owners[0];
     let first = (&*ids[0] as *const u8) as u64;
@@ -789,7 +789,7 @@ fn task38a_owner_geometry_requires_unique_actual_assignment_and_compatible_playb
 #[test]
 fn task38a_owner_geometry_getter_reentry_discards_closed_or_changed_assignment() {
     for change in ["document", "owner", "assignment", "model"] {
-        let (model, owners, _ids) = crate::editor::session::tests::workspace_fixture();
+        let (model, owners, _ids) = crate::test_support::workspace_fixture();
         let document = model.session();
         let owner = owners[0].clone();
         let host = crate::host::MockHost::new();
@@ -829,7 +829,7 @@ fn task38a_owner_geometry_getter_reentry_discards_closed_or_changed_assignment()
 /// 可消费副本只含Rust数据；普通fade变化可在UI重新采集，代次变化/关闭不返回旧值。
 #[test]
 fn task38a_owner_cached_geometry_is_read_only_and_revocable_without_host_calls() {
-    let (model, owners, ids) = crate::editor::session::tests::workspace_fixture();
+    let (model, owners, ids) = crate::test_support::workspace_fixture();
     let document = model.session();
     let owner = &owners[0];
     let first = (&*ids[0] as *const u8) as u64;
@@ -887,7 +887,7 @@ fn task38a_owner_cached_geometry_is_read_only_and_revocable_without_host_calls()
 /// `encode_state()` 现造两份组件载荷，把同一条契约钉在仍然存在的形状上。
 #[test]
 fn task34_component_state_restore_is_scoped_by_the_real_assignment() {
-    let (model, owners, _ids) = crate::editor::session::tests::workspace_fixture();
+    let (model, owners, _ids) = crate::test_support::workspace_fixture();
     let document = model.session();
     // 【为什么两条根用**同一个**身份】这正是"只能靠 assignment 区分"的场景：两份载荷
     // 认不出谁是谁，唯一可靠的判据是本实例被分配了哪些轨。
@@ -910,7 +910,7 @@ fn task34_component_state_restore_is_scoped_by_the_real_assignment() {
         .collect::<Vec<_>>();
 
     // 与宿主冷重建一致：完整图 ready 前暂存全部组件原始 bytes，随后统一合入权威。
-    let (cold_model, cold_owners, cold_ids) = crate::editor::session::tests::workspace_fixture();
+    let (cold_model, cold_owners, cold_ids) = crate::test_support::workspace_fixture();
     let cold = cold_model.session();
     *cold.track_bindings.lock_or_recover() = std::collections::BTreeMap::from([
         ("track".into(), identity.clone()),
@@ -1143,7 +1143,7 @@ fn automatic_apply_releases_the_transaction_and_rechecks_model_and_edit_versions
 /// 即使其它线程暂持模型事务，真实prepare callback也必须返回，并在后台最终发布。
 #[test]
 fn prepare_callback_does_not_wait_for_a_model_transaction() {
-    let (model, owner, _id) = crate::editor::session::tests::fixture();
+    let (model, owner, _id) = crate::test_support::fixture();
     let document = model.session();
     let sources = document.edit_sources.lock_or_recover().clone();
     *document.sources.lock_or_recover() = sources;
@@ -1630,7 +1630,7 @@ fn the_binding_mode_resolves_only_after_the_grace_period() {
 /// 实例 —— 用户看到的是"宿主的内容没了、只剩一条空轨"，而没有任何地方说会话已经结束。
 #[test]
 fn an_instance_whose_ara_session_ended_does_not_fall_back_to_capture() {
-    let (model, owner, _id) = crate::editor::session::tests::fixture();
+    let (model, owner, _id) = crate::test_support::fixture();
     let document = model.session();
     let session = owner.editor_session().unwrap();
     document.close();
@@ -1836,7 +1836,7 @@ fn the_first_snapshot_gate_backs_off_and_resets_on_success() {
 #[test]
 
 fn the_inline_first_snapshot_sees_the_host_pcm_and_publishes() {
-    let (model, owner, _identity) = crate::editor::session::tests::fixture();
+    let (model, owner, _identity) = crate::test_support::fixture();
     let document = model.session();
     assert!(owner.is_bound(), "夹具的实例绑定在 ARA 文档上");
     // 夹具只塞了 `edit_sources`（内核渲染读的那一份）；直通通路读的是 `sources`。
@@ -1877,7 +1877,7 @@ fn the_inline_first_snapshot_sees_the_host_pcm_and_publishes() {
 /// 判据：空源期间反复失败之后，素材到手的那一轮必须照常发布。
 #[test]
 fn a_late_source_still_gets_rendered_after_repeated_missing_source_rounds() {
-    let (model, owner, _identity) = crate::editor::session::tests::fixture();
+    let (model, owner, _identity) = crate::test_support::fixture();
     let document = model.session();
     let cancel = || std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     // 夹具只塞了 `edit_sources`；直通通路读的 `sources` 是空的。
@@ -1995,7 +1995,7 @@ fn the_ara_render_fact_fallback_merges_with_native_facts_instead_of_replacing_th
 /// 是否有素材、是否已经就绪全都无关。
 #[test]
 fn prepare_never_asks_the_worker_to_wait() {
-    let (model, owner, _identity) = crate::editor::session::tests::fixture();
+    let (model, owner, _identity) = crate::test_support::fixture();
     let document = model.session();
     let baseline = owner.preparation().map_or(0, |queue| queue.waits());
     assert_eq!(
@@ -2021,7 +2021,7 @@ fn prepare_never_asks_the_worker_to_wait() {
 /// 而宿主**自己**触发的编辑（用户在 REAPER 里拖 item）根本不经过我们的守卫。
 #[test]
 fn the_document_prepare_never_waits_for_the_worker() {
-    let (model, _owners, _ids) = crate::editor::session::tests::workspace_fixture();
+    let (model, _owners, _ids) = crate::test_support::workspace_fixture();
     let document = model.session();
     let owner = Arc::new(ExtensionOwner::default());
     owner

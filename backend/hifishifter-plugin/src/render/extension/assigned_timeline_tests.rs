@@ -9,7 +9,7 @@ use super::*;
 /// 这与 `add_group_view_tracks` 的既有口径（空父轨也能承载参数组算法）直接矛盾。
 #[test]
 fn a_sequence_without_clips_still_yields_a_parameter_root() {
-    let (model, owners, _ids) = crate::editor::session::tests::workspace_fixture();
+    let (model, owners, _ids) = crate::test_support::workspace_fixture();
     let document = model.session();
     let owner = &owners[0];
     {

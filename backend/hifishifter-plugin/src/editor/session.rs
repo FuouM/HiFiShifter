@@ -1519,15 +1519,8 @@ impl MidiImportHost for EditorSession {
     }
 }
 
-// 【为什么不是 `#[cfg(test)]`】`workspace_fixture` 也被格式外壳的测试
-// （`hifishifter-vst3`）使用；`test-support` 特性让它在产品构建里依然不存在，
-// 同时对外壳的测试构建可见。判据见 format_feature_boundary。
-#[cfg(any(test, feature = "test-support"))]
-// 【为什么条件 allow】`test-support` 特性单独编译（外壳的测试构建）时，本模块的
-// `#[test]` 入口不会运行，辅助夹具于是全部"从未使用"。测试构建（`cfg(test)`）下
-// 不需要这条豁免，保持缺陷类告警的灵敏度。
-#[cfg_attr(not(test), allow(dead_code))]
-pub mod tests;
+#[cfg(test)]
+pub(crate) mod tests;
 
 #[cfg(test)]
 mod host_selection_tests;

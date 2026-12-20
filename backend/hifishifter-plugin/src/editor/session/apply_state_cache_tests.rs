@@ -14,7 +14,7 @@ use super::*;
 /// 开线程 + `recv_timeout` 把"卡住"变成一条**有超时**的断言，CI 不会挂死。
 #[test]
 fn the_apply_state_is_readable_while_the_timeline_is_locked() {
-    let (model, _owners, _ids) = super::tests::workspace_fixture();
+    let (model, _owners, _ids) = crate::test_support::workspace_fixture();
     let document = model.session();
     let editor = document.editor_session().unwrap();
     editor.publish_apply_state();
@@ -70,7 +70,7 @@ fn the_apply_cache_reports_busy_instead_of_an_invoke_error() {
 
     // 【同形】真载荷的每一个字段都必须在这份降级载荷里有对应项 —— 否则前端
     // 在"刚插上"那一拍读到的形状与之后读到的形状不同，就得写特判。
-    let (model, _owners, _ids) = super::tests::workspace_fixture();
+    let (model, _owners, _ids) = crate::test_support::workspace_fixture();
     let document = model.session();
     let editor = document.editor_session().unwrap();
     let real = editor.state();
@@ -86,7 +86,7 @@ fn the_apply_cache_reports_busy_instead_of_an_invoke_error() {
 /// `"error"`。现在长度在产生点统一压到 120 字符，全量文本进 `"errorDetail"`。
 #[test]
 fn the_status_bar_never_shows_a_detail() {
-    let (model, _owners, _ids) = super::tests::workspace_fixture();
+    let (model, _owners, _ids) = crate::test_support::workspace_fixture();
     let document = model.session();
     let editor = document.editor_session().unwrap();
     let detail = "unsupported host region: ".to_owned() + &"x".repeat(400);

@@ -116,11 +116,14 @@ pub mod vst3_abi;
 /// `format_feature_boundary` 钉住（树里不得出现该特性）。
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support {
+    mod fixtures;
+
     pub use crate::host::MockHost;
     pub use crate::test_allocator::{begin, end};
     pub use crate::test_host::{
         assert_address, exclusive_assert_registry, shared_assert_registry, HostFixture,
     };
+    pub use fixtures::{fixture, workspace_fixture};
 
     /// 在进程级 region 注册表里登记一条测试身份（`region_owners().register` 的壳侧包装）。
     ///

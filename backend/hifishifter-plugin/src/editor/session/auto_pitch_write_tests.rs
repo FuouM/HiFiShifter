@@ -106,7 +106,7 @@ fn count(calls: &[String], name: &str) -> usize {
 #[test]
 fn a_settled_pitch_edit_writes_the_take_envelope() {
     let _serial = hifishifter_kernel::config::channel_policy_test_guard();
-    let (model, owner, _identity) = crate::editor::session::tests::fixture();
+    let (model, owner, _identity) = crate::test_support::fixture();
     let host = bind_take_host(&owner);
     let editor = owner.editor_session().unwrap();
     editor.ensure_loaded(false).unwrap();
@@ -145,7 +145,7 @@ fn a_settled_pitch_edit_writes_the_take_envelope() {
 #[test]
 fn a_settle_without_a_real_change_does_not_touch_the_host() {
     let _serial = hifishifter_kernel::config::channel_policy_test_guard();
-    let (model, owner, _identity) = crate::editor::session::tests::fixture();
+    let (model, owner, _identity) = crate::test_support::fixture();
     let host = bind_take_host(&owner);
     let editor = owner.editor_session().unwrap();
     editor.ensure_loaded(false).unwrap();
@@ -188,7 +188,7 @@ fn a_settle_without_a_real_change_does_not_touch_the_host() {
 #[test]
 fn a_drag_inside_one_quiet_window_writes_once() {
     let _serial = hifishifter_kernel::config::channel_policy_test_guard();
-    let (model, owner, _identity) = crate::editor::session::tests::fixture();
+    let (model, owner, _identity) = crate::test_support::fixture();
     let host = bind_take_host(&owner);
     let editor = owner.editor_session().unwrap();
     editor.ensure_loaded(false).unwrap();
@@ -246,7 +246,7 @@ fn the_auto_write_slice_stays_small_enough_to_keep_the_actor_responsive() {
 #[test]
 fn a_non_pitch_edit_does_not_arm_the_auto_write() {
     let _serial = hifishifter_kernel::config::channel_policy_test_guard();
-    let (model, owner, _identity) = crate::editor::session::tests::fixture();
+    let (model, owner, _identity) = crate::test_support::fixture();
     let _host = bind_take_host(&owner);
     let editor = owner.editor_session().unwrap();
     editor.ensure_loaded(false).unwrap();
@@ -279,7 +279,7 @@ fn the_option_being_off_keeps_the_host_untouched() {
         !hifishifter_kernel::config::UiSettings::default().reaper_auto_take_pitch_write,
         "这个开关必须默认关闭：它会在用户没点任何东西的时候改写宿主工程"
     );
-    let (model, owner, _identity) = crate::editor::session::tests::fixture();
+    let (model, owner, _identity) = crate::test_support::fixture();
     let host = bind_take_host(&owner);
     let editor = owner.editor_session().unwrap();
     editor.ensure_loaded(false).unwrap();
@@ -312,7 +312,7 @@ fn the_option_being_off_keeps_the_host_untouched() {
 #[test]
 fn a_settle_never_deletes_an_existing_take_envelope() {
     let _serial = hifishifter_kernel::config::channel_policy_test_guard();
-    let (model, owner, _identity) = crate::editor::session::tests::fixture();
+    let (model, owner, _identity) = crate::test_support::fixture();
     let host = bind_take_host(&owner);
     // 宿主 take 上先有一条包络（用户在 REAPER 里画的）。
     let chunk = "<ITEM\nPOSITION 0\nLENGTH 0.00009070294784580499\nSEL 1\n\
@@ -353,7 +353,7 @@ fn a_settle_never_deletes_an_existing_take_envelope() {
 #[test]
 fn a_take_with_its_own_pitch_offset_is_left_alone() {
     let _serial = hifishifter_kernel::config::channel_policy_test_guard();
-    let (model, owner, _identity) = crate::editor::session::tests::fixture();
+    let (model, owner, _identity) = crate::test_support::fixture();
     let host = bind_take_host(&owner);
     host.set_value("D_PITCH", 3.);
     let editor = owner.editor_session().unwrap();
@@ -396,7 +396,7 @@ fn a_take_with_its_own_pitch_offset_is_left_alone() {
 #[test]
 fn the_automatic_write_matches_the_manual_command_byte_for_byte() {
     let _serial = hifishifter_kernel::config::channel_policy_test_guard();
-    let (model, owner, _identity) = crate::editor::session::tests::fixture();
+    let (model, owner, _identity) = crate::test_support::fixture();
     let host = bind_take_host(&owner);
     let editor = owner.editor_session().unwrap();
     editor.ensure_loaded(false).unwrap();
@@ -438,7 +438,7 @@ fn the_automatic_write_matches_the_manual_command_byte_for_byte() {
 /// ② 投影成功后两个读数都要被记住 —— 否则同一代变化会被每一轮重复投影。
 #[test]
 fn a_presentation_only_change_is_projected_without_a_geometry_change() {
-    let (model, owner, _identity) = crate::editor::session::tests::fixture();
+    let (model, owner, _identity) = crate::test_support::fixture();
     let document = model.session();
     let editor = owner.editor_session().unwrap();
     crate::editor::session::tests::wait_for_source_files(&editor);

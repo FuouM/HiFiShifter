@@ -80,7 +80,7 @@ fn the_clap_shell_enables_only_the_clap_feature() {
 /// `test-support` 特性只允许出现在外壳的 `[dev-dependencies]` 里。
 ///
 /// 【为什么钉死】它把共享层的测试夹具（test_allocator / test_host / MockHost /
-/// `session::tests::workspace_fixture`）暴露给消费者。产品构建的**常规依赖**一旦
+/// `test_support::workspace_fixture`）暴露给消费者。产品构建的**常规依赖**一旦
 /// 带上它，测试专用的进程钩子与死代码豁免就进了产物。
 #[test]
 fn test_support_is_never_a_normal_dependency() {

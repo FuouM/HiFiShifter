@@ -24,7 +24,7 @@ fn fixture_host() -> &'static crate::host::MockHost {
 /// 一组 region 里能对上的那些被绑定，对不上的保持未绑定（不猜、不兜底）。
 #[test]
 fn only_the_regions_matching_a_host_item_are_bound() {
-    let (model, owners, ids) = crate::editor::session::tests::workspace_fixture();
+    let (model, owners, ids) = crate::test_support::workspace_fixture();
     let document = model.session();
     let owner = &owners[0];
     let first = (&*ids[0] as *const u8) as u64;
@@ -67,7 +67,7 @@ fn only_the_regions_matching_a_host_item_are_bound() {
 /// 歧义即弃"），不再靠事后去重。
 #[test]
 fn two_regions_inside_one_item_both_bind() {
-    let (model, owners, ids) = crate::editor::session::tests::workspace_fixture();
+    let (model, owners, ids) = crate::test_support::workspace_fixture();
     let document = model.session();
     let owner = &owners[0];
     let first = (&*ids[0] as *const u8) as u64;
@@ -116,7 +116,7 @@ fn two_regions_inside_one_item_both_bind() {
 fn the_geometry_readout_describes_this_solve_only() {
     use std::sync::atomic::Ordering;
 
-    let (model, owners, ids) = crate::editor::session::tests::workspace_fixture();
+    let (model, owners, ids) = crate::test_support::workspace_fixture();
     let document = model.session();
     let owner = &owners[0];
     let first = (&*ids[0] as *const u8) as u64;
@@ -359,7 +359,7 @@ fn a_successful_solve_resets_the_backoff() {
 /// 唯一证据（计数来自夹具的调用记录，不是估计）。
 #[test]
 fn a_verified_binding_costs_no_host_calls() {
-    let (model, owners, ids) = crate::editor::session::tests::workspace_fixture();
+    let (model, owners, ids) = crate::test_support::workspace_fixture();
     let document = model.session();
     let owner = &owners[0];
     let first = (&*ids[0] as *const u8) as u64;
@@ -417,7 +417,7 @@ fn a_verified_binding_costs_no_host_calls() {
 /// 一拍），第二次起进入退避，第五次之后停手，直到分配或文档事实变化。
 #[test]
 fn a_deleted_item_enters_a_bounded_wait() {
-    let (model, owners, ids) = crate::editor::session::tests::workspace_fixture();
+    let (model, owners, ids) = crate::test_support::workspace_fixture();
     let document = model.session();
     let owner = &owners[0];
     let first = (&*ids[0] as *const u8) as u64;
@@ -493,7 +493,7 @@ fn a_deleted_item_enters_a_bounded_wait() {
 /// 求解路径。
 #[test]
 fn the_solve_matches_against_the_published_inventory() {
-    let (model, owners, ids) = crate::editor::session::tests::workspace_fixture();
+    let (model, owners, ids) = crate::test_support::workspace_fixture();
     let document = model.session();
     let owner = &owners[0];
     let first = (&*ids[0] as *const u8) as u64;

@@ -5,7 +5,7 @@ use std::sync::{atomic::AtomicBool, mpsc, Arc};
 
 #[test]
 fn param_block_edits_are_independent_of_clip_members_and_survive_component_save() {
-    let (model, owner, _identity) = crate::editor::session::tests::fixture();
+    let (model, owner, _identity) = crate::test_support::fixture();
     let editor = owner.editor_session().unwrap();
     editor.ensure_loaded(false).unwrap();
     let root = editor
@@ -46,7 +46,7 @@ fn param_block_edits_are_independent_of_clip_members_and_survive_component_save(
     .unwrap();
     assert_eq!(after["blocks"][0]["id"], "ordinary");
     let encoded = owner.encode_state().unwrap();
-    let (cold_model, cold_owner, _cold_identity) = crate::editor::session::tests::fixture();
+    let (cold_model, cold_owner, _cold_identity) = crate::test_support::fixture();
     cold_owner.restore_state(&encoded).unwrap();
     let cold_editor = cold_owner.editor_session().unwrap();
     cold_editor.ensure_loaded(false).unwrap();
@@ -69,7 +69,7 @@ fn param_block_edits_are_independent_of_clip_members_and_survive_component_save(
 
 #[test]
 fn param_block_edit_and_curve_commit_or_reject_together() {
-    let (model, owner, _identity) = crate::editor::session::tests::fixture();
+    let (model, owner, _identity) = crate::test_support::fixture();
     let editor = owner.editor_session().unwrap();
     editor.ensure_loaded(false).unwrap();
     let root = editor
@@ -129,7 +129,7 @@ fn param_block_edit_and_curve_commit_or_reject_together() {
 
 #[test]
 fn param_block_boundary_undo_keeps_audio_generation_and_empty_layout() {
-    let (model, owner, _) = crate::editor::session::tests::fixture();
+    let (model, owner, _) = crate::test_support::fixture();
     let editor = owner.editor_session().unwrap();
     editor.ensure_loaded(false).unwrap();
     let root = editor
@@ -190,7 +190,7 @@ fn param_block_boundary_undo_keeps_audio_generation_and_empty_layout() {
 
 #[test]
 fn timeline_payload_omits_redundant_waveforms_and_preserves_all_block_sources() {
-    let (model, owner, _id) = crate::editor::session::tests::fixture();
+    let (model, owner, _id) = crate::test_support::fixture();
     let editor = owner.editor_session().unwrap();
     editor.ensure_loaded(false).unwrap();
     // This test exercises serialization of an isolated snapshot, not the ARA inventory pump.
@@ -269,7 +269,7 @@ fn timeline_payload_omits_redundant_waveforms_and_preserves_all_block_sources() 
 #[test]
 fn grouped_edits_preserve_local_undo_checkpoint() {
     for grouped in [false, true] {
-        let (model, owner, _id) = crate::editor::session::tests::fixture();
+        let (model, owner, _id) = crate::test_support::fixture();
         let document = model.session();
         let editor = owner.editor_session().unwrap();
         let (reply, rx) = mpsc::channel();
@@ -321,7 +321,7 @@ fn grouped_edits_preserve_local_undo_checkpoint() {
 /// 隔离宿主录入问题：直接调用组件保存/恢复使用的入口，核对分组编辑立即入state且恢复能回流GUI。
 #[test]
 fn diagnostic_grouped_state_round_trip_without_host_history() {
-    let (model, owner, _identity) = crate::editor::session::tests::fixture();
+    let (model, owner, _identity) = crate::test_support::fixture();
     let document = model.session();
     let editor = owner.editor_session().unwrap();
     // 模拟原生Undo块尚未收尾：延后自动DSP，不延后参数写入与组件getState屏障。
@@ -386,7 +386,7 @@ fn diagnostic_grouped_state_round_trip_without_host_history() {
 #[test]
 fn the_project_scale_can_be_set_and_survives_a_restart() {
     crate::settings_store::test_support::reset();
-    let (model, owner, _id) = crate::editor::session::tests::fixture();
+    let (model, owner, _id) = crate::test_support::fixture();
     let document = model.session();
     let editor = owner.editor_session().unwrap();
     let (reply, rx) = mpsc::channel();
@@ -472,7 +472,7 @@ fn the_project_scale_can_be_set_and_survives_a_restart() {
 #[test]
 fn the_tempo_map_keeps_only_the_scale_axis() {
     crate::settings_store::test_support::reset();
-    let (model, owner, _id) = crate::editor::session::tests::fixture();
+    let (model, owner, _id) = crate::test_support::fixture();
     let document = model.session();
     let editor = owner.editor_session().unwrap();
     let (reply, rx) = mpsc::channel();
@@ -565,7 +565,7 @@ fn the_tempo_map_keeps_only_the_scale_axis() {
 /// 命令就会替前端决定往哪写。
 #[test]
 fn export_pitch_to_midi_validates_the_output_path() {
-    let (_model, owner, _id) = crate::editor::session::tests::fixture();
+    let (_model, owner, _id) = crate::test_support::fixture();
     let editor = owner.editor_session().unwrap();
     let request = |path: &str| {
         json!({"outputPath":path,"tracks":[],"bpm":120,"beatsPerBar":4,
@@ -617,7 +617,7 @@ fn export_pitch_to_midi_validates_the_output_path() {
 /// 那是本地环境的事，不是单元测试该碰的。
 #[test]
 fn notebook_write_clipboard_payload_rejects_foreign_bytes() {
-    let (_model, owner, _id) = crate::editor::session::tests::fixture();
+    let (_model, owner, _id) = crate::test_support::fixture();
     let editor = owner.editor_session().unwrap();
     assert!(dispatch(
         &editor,
@@ -670,7 +670,7 @@ fn minimal_midi() -> Vec<u8> {
 /// 前端闸门（`canImportMidiAsClip`）背后的理由钉在后端行为上。
 #[test]
 fn midi_import_writes_the_curve_but_never_a_local_clip() {
-    let (_model, owner, _id) = crate::editor::session::tests::fixture();
+    let (_model, owner, _id) = crate::test_support::fixture();
     let editor = owner.editor_session().unwrap();
     let timeline = dispatch(&editor, "get_timeline_state", json!({})).unwrap();
     let track = timeline["tracks"][0]["id"].as_str().unwrap().to_string();
@@ -761,7 +761,7 @@ fn midi_import_writes_the_curve_but_never_a_local_clip() {
 /// 用户看到的是"插件功能不全"，而根因只是没有派发。
 #[test]
 fn host_api_free_commands_are_dispatched_in_the_plugin() {
-    let (model, owner, _id) = crate::editor::session::tests::fixture();
+    let (model, owner, _id) = crate::test_support::fixture();
     let document = model.session();
     let editor = owner.editor_session().unwrap();
     let (reply, rx) = mpsc::channel();
@@ -816,7 +816,7 @@ fn host_api_free_commands_are_dispatched_in_the_plugin() {
 
 #[test]
 fn startup_editor_lookup_does_not_wait_for_pcm_or_geometry_transaction() {
-    let (model, owner, _identity) = crate::editor::session::tests::fixture();
+    let (model, owner, _identity) = crate::test_support::fixture();
     let document = model.session();
     let expected = document.editor_session().unwrap();
     let transaction = document
@@ -840,7 +840,7 @@ fn startup_editor_lookup_does_not_wait_for_pcm_or_geometry_transaction() {
 
 #[test]
 fn source_preparation_returns_inventory_before_files_and_preserves_history() {
-    let (model, owner, _) = crate::editor::session::tests::fixture();
+    let (model, owner, _) = crate::test_support::fixture();
     let document = model.session();
     document.publish_source_pcm(
         "ara://source".into(),
@@ -891,7 +891,7 @@ fn source_preparation_returns_inventory_before_files_and_preserves_history() {
 /// 前端把那条错误记成永久失败，波形一直空着 —— 用户的原话是"重新加载以后才恢复"。
 #[test]
 fn a_pending_import_source_is_not_an_authorization_failure() {
-    let (model, owner, _identity) = crate::editor::session::tests::fixture();
+    let (model, owner, _identity) = crate::test_support::fixture();
     let editor = owner.editor_session().unwrap();
     editor.ensure_loaded(false).unwrap();
     let path = "C:/pending/import.wav";
@@ -922,7 +922,7 @@ fn a_pending_import_source_is_not_an_authorization_failure() {
 /// **安全底线：与本会话无关的路径照旧拒绝。**
 #[test]
 fn an_unknown_source_is_still_denied() {
-    let (model, owner, _identity) = crate::editor::session::tests::fixture();
+    let (model, owner, _identity) = crate::test_support::fixture();
     let editor = owner.editor_session().unwrap();
     editor.ensure_loaded(false).unwrap();
     let error = dispatch(
@@ -946,7 +946,7 @@ fn an_unknown_source_is_still_denied() {
 /// 与"被拒绝"（终态）在协议里是两个不同的答案。
 #[test]
 fn a_batch_reports_each_source_separately() {
-    let (model, owner, _identity) = crate::editor::session::tests::fixture();
+    let (model, owner, _identity) = crate::test_support::fixture();
     let editor = owner.editor_session().unwrap();
     editor.ensure_loaded(false).unwrap();
     for (index, path) in ["C:/pending/a.wav", "C:/pending/b.wav"].iter().enumerate() {

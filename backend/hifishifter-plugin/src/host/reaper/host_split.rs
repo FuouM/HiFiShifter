@@ -243,7 +243,7 @@ mod tests {
     /// 边界、重复、外会话与旧源窗口均在写入前失败，规划不能修改私有模型。
     #[test]
     fn host_split_planning_rejects_invalid_batches_without_mutation() {
-        let (_model, owner, _id) = crate::editor::session::tests::fixture();
+        let (_model, owner, _id) = crate::test_support::fixture();
         let editor = owner.editor_session().unwrap();
         editor.ensure_loaded(false).unwrap();
         let clip = editor
@@ -279,7 +279,7 @@ mod tests {
     /// 真正经过raw SplitMediaItem绑定取得新GUID；源起点按倍率推进，不改私有timeline冒充回流。
     #[test]
     fn host_split_native_returns_distinct_item_guids_and_keeps_source_window() {
-        let (model, owner, _id) = crate::editor::session::tests::fixture();
+        let (model, owner, _id) = crate::test_support::fixture();
         let document = model.session();
         let host = crate::host::reaper::MockHost::new();
         host.enable_split();

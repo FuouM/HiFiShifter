@@ -4,7 +4,8 @@
 Each backend .rs file is measured twice:
   production lines - the file minus its top-level #[cfg(test)] module blocks;
   test lines       - those blocks, or the whole file for a test file (a file under
-                     a tests/ directory, named tests.rs, or ending in _tests.rs/_test.rs).
+                     a tests/ or test_support/ directory, named tests.rs, or ending in
+                     _tests.rs/_test.rs).
 A file may hold at most PROD_LIMIT production lines and TEST_LIMIT test lines,
 unless scripts/checks/rust-file-size-limits.txt pins it at a higher count. A
 pinned file may shrink but not grow, and a pinned path must still exist.
@@ -42,6 +43,7 @@ def is_test_file(relative: pathlib.PurePosixPath) -> bool:
     name = relative.name
     return (
         "tests" in relative.parts[:-1]
+        or "test_support" in relative.parts[:-1]
         or name == "tests.rs"
         or name.endswith("_tests.rs")
         or name.endswith("_test.rs")

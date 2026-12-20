@@ -21,7 +21,7 @@ use ara2_bridge::core::ApiGeneration;
 #[test]
 fn every_assigned_role_is_served_and_unassigned_ones_are_suppressed() {
     // 夹具自带的 owner 已经绑定过，这里要一个**未绑定**的实例（重复绑定会被拒）。
-    let (model, _bound_owner, _identity) = crate::editor::session::tests::fixture();
+    let (model, _bound_owner, _identity) = crate::test_support::fixture();
     let document = model.session();
     let owner = Arc::new(ExtensionOwner::default());
     // Cubase 实测的分配：editor renderer + editor view（playback 由另一个实例承担）。
@@ -67,7 +67,7 @@ fn every_assigned_role_is_served_and_unassigned_ones_are_suppressed() {
 /// 那会让宿主以为我们承担了它没有要求的角色。
 #[test]
 fn a_playback_only_assignment_does_not_claim_editor_roles() {
-    let (model, _bound_owner, _identity) = crate::editor::session::tests::fixture();
+    let (model, _bound_owner, _identity) = crate::test_support::fixture();
     let document = model.session();
     let owner = Arc::new(ExtensionOwner::default());
     let raw = owner

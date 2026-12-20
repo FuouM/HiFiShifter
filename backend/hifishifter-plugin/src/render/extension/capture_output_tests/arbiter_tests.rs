@@ -523,7 +523,7 @@ fn clearing_the_takes_retracts_the_raw_tape() {
 /// **宿主原声**而不是处理结果 —— 那是整条 ARA 通路静默失效。
 #[test]
 fn a_bound_instance_stays_on_the_ara_path() {
-    let (model, owner, _identity) = crate::editor::session::tests::fixture();
+    let (model, owner, _identity) = crate::test_support::fixture();
     assert!(owner.is_bound(), "夹具的实例是绑定在 ARA 文档上的");
     assert_eq!(
         owner.capture_output(),

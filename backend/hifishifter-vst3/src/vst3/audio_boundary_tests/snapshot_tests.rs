@@ -219,7 +219,7 @@ fn process_outputs_the_snapshot_without_allocating_or_deallocating() {
 #[test]
 fn offline_setup_waits_for_the_current_snapshot_and_the_post_edit_export_reads_dry_content() {
     use std::sync::mpsc;
-    let (model, owners, _ids) = hifishifter_plugin::editor::session::tests::workspace_fixture();
+    let (model, owners, _ids) = hifishifter_plugin::test_support::workspace_fixture();
     let document = model.session();
     let pcm = document.edit_sources.lock_or_recover()["ara://source"].clone();
     document
@@ -517,7 +517,7 @@ fn idle_transport_is_silent_but_offline_export_still_reads_snapshot() {
 // 审查探针版本标记 v2
 #[test]
 fn effective_item_mute_projects_to_gui_and_gates_real_process_without_inference() {
-    let (model, owners, _ids) = hifishifter_plugin::editor::session::tests::workspace_fixture();
+    let (model, owners, _ids) = hifishifter_plugin::test_support::workspace_fixture();
     let document = model.session();
     let host = hifishifter_plugin::test_support::MockHost::new();
     host.set_value("D_POSITION", 0.);

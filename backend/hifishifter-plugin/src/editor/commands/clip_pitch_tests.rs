@@ -14,7 +14,7 @@ fn the_pitch_reference_curve_comes_from_the_clip_content_cache() {
     use hifishifter_kernel::pitch_clip::{
         clip_pitch_cache_key, store_clip_pitch_cache, CachedClipPitch,
     };
-    let (_model, owner, _id) = crate::editor::session::tests::fixture();
+    let (_model, owner, _id) = crate::test_support::fixture();
     let editor = owner.editor_session().unwrap();
     editor.ensure_loaded(false).unwrap();
     let (clip_id, clip, period) = {
@@ -143,7 +143,7 @@ fn seed_pitch_reference_clip(
 /// 序号时才成立 —— 补取此前不带，于是版本守卫对它完全失效。
 #[test]
 fn a_pull_returns_the_same_emit_seq_as_the_last_push() {
-    let (_model, owner, _id) = crate::editor::session::tests::fixture();
+    let (_model, owner, _id) = crate::test_support::fixture();
     let editor = owner.editor_session().unwrap();
     editor.ensure_loaded(false).unwrap();
     let (clip_id, _period) =
@@ -182,7 +182,7 @@ fn a_pull_returns_the_same_emit_seq_as_the_last_push() {
 /// 几何变了 ⇒ 补取必须领一个**更大**的序号，并且窗口跟着新几何走（I7）。
 #[test]
 fn a_pull_for_a_stale_geometry_allocates_a_new_seq() {
-    let (_model, owner, _id) = crate::editor::session::tests::fixture();
+    let (_model, owner, _id) = crate::test_support::fixture();
     let editor = owner.editor_session().unwrap();
     editor.ensure_loaded(false).unwrap();
     let (clip_id, _period) =

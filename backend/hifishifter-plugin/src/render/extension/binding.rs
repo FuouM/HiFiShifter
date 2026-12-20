@@ -3076,7 +3076,7 @@ mod host_geometry_cache_tests {
     /// 于是界面会重新投影（而不是等下一次偶发几何变化）。
     #[test]
     fn a_host_write_drops_the_geometry_cache_and_advances_the_presentation() {
-        let (model, owner, _id) = crate::editor::session::tests::fixture();
+        let (model, owner, _id) = crate::test_support::fixture();
         let document = model.session();
         let host = crate::host::reaper::MockHost::new();
         host.enable_writer();

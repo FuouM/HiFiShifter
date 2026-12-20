@@ -11,15 +11,17 @@ import os
 
 
 def is_test_source(path):
-    """True for a Rust file that holds only tests: one under a `tests/` directory, or
-    named `tests.rs`, `*_tests.rs` or `*_test.rs` (an out-of-line `#[cfg(test)] mod`).
+    """True for a Rust file that holds only tests: one under a `tests/` or `test_support/`
+    directory, or named `tests.rs`, `*_tests.rs` or `*_test.rs` (an out-of-line
+    `#[cfg(test)] mod`). `test_support` is the plug-in's shared fixture module, compiled
+    only under `cfg(any(test, feature = "test-support"))`.
 
     Gates are about production paths. The same rule decides the test budget in
     check-rust-file-size.py.
     """
     parts = os.path.normpath(path).split(os.sep)
     name = parts[-1]
-    return ('tests' in parts[:-1] or name == 'tests.rs'
+    return ('tests' in parts[:-1] or 'test_support' in parts[:-1] or name == 'tests.rs'
             or name.endswith('_tests.rs') or name.endswith('_test.rs'))
 
 

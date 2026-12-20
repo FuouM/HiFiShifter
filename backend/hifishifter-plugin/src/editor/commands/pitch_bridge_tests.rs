@@ -9,7 +9,7 @@ use super::*;
 /// 一次音高互转都是这一句），而菜单、能力位、命令分发看起来全都正常。
 #[test]
 fn the_pitch_bridge_accepts_a_presented_clip_id() {
-    let (model, owner, _id) = crate::editor::session::tests::fixture();
+    let (model, owner, _id) = crate::test_support::fixture();
     let document = model.session();
     let host = crate::host::reaper::MockHost::new();
     host.enable_item_state(&host.single_take_chunk());
@@ -49,7 +49,7 @@ fn the_pitch_bridge_accepts_a_presented_clip_id() {
 /// 同时钉住「需重置 Item 音高偏移」那一半：`D_PITCH` 必须归零。
 #[test]
 fn exporting_the_take_envelope_keeps_the_hifishifter_line() {
-    let (model, owner, _id) = crate::editor::session::tests::fixture();
+    let (model, owner, _id) = crate::test_support::fixture();
     let document = model.session();
     let host = crate::host::reaper::MockHost::new();
     host.enable_item_state(&host.single_take_chunk());
@@ -122,7 +122,7 @@ fn exporting_the_take_envelope_keeps_the_hifishifter_line() {
 /// 音频，与插件渲染互不叠加 —— 导入是复制，不是把 REAPER 侧的东西搬走。
 #[test]
 fn importing_the_take_pitch_leaves_the_host_envelope_alone() {
-    let (model, owner, _id) = crate::editor::session::tests::fixture();
+    let (model, owner, _id) = crate::test_support::fixture();
     let document = model.session();
     let host = crate::host::reaper::MockHost::new();
     let chunk = "<ITEM\nPOSITION 0\nLENGTH 0.00009070294784580499\nSEL 1\n\
@@ -204,7 +204,7 @@ fn importing_the_take_pitch_leaves_the_host_envelope_alone() {
 /// pending 回退（`schedule.rs` 的 `pending_pitch_offset` 应用）。这条用例钉住前者。
 #[test]
 fn importing_a_filled_envelope_leaves_unvoiced_frames_alone() {
-    let (model, owner, _id) = crate::editor::session::tests::fixture();
+    let (model, owner, _id) = crate::test_support::fixture();
     let document = model.session();
     let host = crate::host::reaper::MockHost::new();
     // 恒为 +4 的包络：正是"填充之后"的样子（辅音处不再掉回 0）。
@@ -296,7 +296,7 @@ fn importing_a_filled_envelope_leaves_unvoiced_frames_alone() {
 /// 是那一条，静默跳过等于"点了没反应"。同一段代码两种行为，只有成对断言才守得住。
 #[test]
 fn a_batch_skips_an_unknown_clip_id_but_a_single_clip_still_fails() {
-    let (model, owner, _id) = crate::editor::session::tests::fixture();
+    let (model, owner, _id) = crate::test_support::fixture();
     let document = model.session();
     let host = crate::host::reaper::MockHost::new();
     host.enable_item_state(&host.single_take_chunk());
@@ -363,7 +363,7 @@ fn a_batch_skips_an_unknown_clip_id_but_a_single_clip_still_fails() {
 /// 自己的失败点，合成一条用例只会让断言落在先命中的那一条上。
 #[test]
 fn a_clip_without_a_host_take_is_reported_but_does_not_fail_the_batch() {
-    let (model, owner, _id) = crate::editor::session::tests::fixture();
+    let (model, owner, _id) = crate::test_support::fixture();
     let document = model.session();
     let host = crate::host::reaper::MockHost::new();
     host.enable_item_state(&host.single_take_chunk());
@@ -411,7 +411,7 @@ fn a_clip_without_a_host_take_is_reported_but_does_not_fail_the_batch() {
 /// 明确点下的意图，对"全部片段"就是把工程里所有没碰过音高的编辑一次抹掉。
 #[test]
 fn a_batch_import_leaves_lines_alone_when_the_take_has_no_pitch() {
-    let (model, owner, _id) = crate::editor::session::tests::fixture();
+    let (model, owner, _id) = crate::test_support::fixture();
     let document = model.session();
     let host = crate::host::reaper::MockHost::new();
     // `single_take_chunk` 既没有 `<PITCHENV>`，`D_PITCH` 也是 0 —— 正是绝大多数
@@ -467,7 +467,7 @@ fn a_batch_import_leaves_lines_alone_when_the_take_has_no_pitch() {
 /// 这段确实没有音高"；那种情况下写出空包络是**正确**的（让 REAPER 侧回到不变调）。
 #[test]
 fn a_batch_export_leaves_the_host_envelope_alone_until_analysis_lands() {
-    let (model, owner, _id) = crate::editor::session::tests::fixture();
+    let (model, owner, _id) = crate::test_support::fixture();
     let document = model.session();
     let host = crate::host::reaper::MockHost::new();
     let chunk = "<ITEM\nPOSITION 0\nLENGTH 0.00009070294784580499\nSEL 1\n\

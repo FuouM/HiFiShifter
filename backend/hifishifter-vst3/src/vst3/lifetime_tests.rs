@@ -421,7 +421,7 @@ fn task34_real_component_state_stream_flushes_and_saves_only_its_scope() {
         seek: 0,
         tell: 0,
     };
-    let (model, old_owners, ids) = hifishifter_plugin::editor::session::tests::workspace_fixture();
+    let (model, old_owners, ids) = hifishifter_plugin::test_support::workspace_fixture();
     let document = model.session();
     for owner in old_owners {
         owner.stop_editor();

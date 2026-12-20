@@ -11,7 +11,7 @@ use super::*;
 /// 这条功能的全部内容。
 #[test]
 fn only_a_changed_host_selection_overrides_the_plugin_selection() {
-    let (model, owner, _id) = crate::editor::session::tests::fixture();
+    let (model, owner, _id) = crate::test_support::fixture();
     let editor = owner.editor_session().unwrap();
     let mut timeline = TimelineState::default();
 

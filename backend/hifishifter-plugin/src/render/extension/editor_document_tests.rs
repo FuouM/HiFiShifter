@@ -43,7 +43,7 @@ fn an_instance_that_was_never_bound_says_so() {
 /// 这里钉的是**不该是哪一个**，而不是恰好是哪一个。
 #[test]
 fn a_bound_then_closed_instance_is_not_reported_as_never_bound() {
-    let (model, owner, _identity) = crate::editor::session::tests::fixture();
+    let (model, owner, _identity) = crate::test_support::fixture();
     let document = model.session();
     assert!(owner.editor_document().is_ok(), "夹具必须已绑定");
     document.close();
@@ -68,7 +68,7 @@ fn a_bound_then_closed_instance_is_not_reported_as_never_bound() {
 /// 标志分流，因此它必须是单调的。
 #[test]
 fn document_closed_keeps_the_never_bound_flag_monotonic() {
-    let (model, owner, _identity) = crate::editor::session::tests::fixture();
+    let (model, owner, _identity) = crate::test_support::fixture();
     let document = model.session();
     owner.document_closed();
     let error = owner.editor_document().err().expect("关闭后必须报错");
@@ -112,7 +112,7 @@ fn request(id: u64) -> crate::editor::session::UiRequest {
 /// `editor_session()`，断言它必须落在这一层。
 #[test]
 fn a_terminal_session_never_reaches_the_queue() {
-    let (model, owner, _identity) = crate::editor::session::tests::fixture();
+    let (model, owner, _identity) = crate::test_support::fixture();
     let document = model.session();
     let editor = owner.editor_session().expect("夹具必须已绑定");
 

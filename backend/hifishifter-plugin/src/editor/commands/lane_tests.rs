@@ -51,7 +51,7 @@ fn the_benchmark_is_never_on_the_actor_lane() {
 /// `Command unavailable`，且查询 / 合并写入不会误改参数曲线。
 #[test]
 fn param_block_commands_are_wired_in_the_plugin() {
-    let (_model, owner, _id) = crate::editor::session::tests::fixture();
+    let (_model, owner, _id) = crate::test_support::fixture();
     let editor = owner.editor_session().unwrap();
     let (reply, rx) = std::sync::mpsc::channel();
     let (events, _event_rx) = std::sync::mpsc::sync_channel(256);

@@ -113,7 +113,7 @@ mod tests {
     /// 渲染、3 分钟素材）会与这个残留会话争资源 —— 表现为无关的 UI 命令 5 秒超时。
     #[test]
     fn the_local_authority_answers_when_the_host_has_no_undo_stack() {
-        let (model, owner, identity) = crate::editor::session::tests::fixture();
+        let (model, owner, identity) = crate::test_support::fixture();
         let document = model.session();
         let editor = owner.editor_session().unwrap();
         let authority = owner.history_authority();

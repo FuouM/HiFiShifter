@@ -15,7 +15,7 @@ use super::*;
 /// 回答：它一旦开始取那把锁，这里就会等到锁释放（远超预算）。
 #[test]
 fn the_health_snapshot_answers_while_the_timeline_is_locked() {
-    let (model, _owners, _ids) = crate::editor::session::tests::workspace_fixture();
+    let (model, _owners, _ids) = crate::test_support::workspace_fixture();
     let document = model.session();
     let owner = Arc::new(ExtensionOwner::default());
     owner
@@ -61,7 +61,7 @@ fn the_health_snapshot_answers_while_the_timeline_is_locked() {
 /// 它必须用 `existing_*` 那一类只读入口。
 #[test]
 fn the_health_snapshot_never_creates_an_editor_session() {
-    let (model, _owners, _ids) = crate::editor::session::tests::workspace_fixture();
+    let (model, _owners, _ids) = crate::test_support::workspace_fixture();
     let document = model.session();
     let owner = Arc::new(ExtensionOwner::default());
     owner

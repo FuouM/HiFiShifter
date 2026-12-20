@@ -3,7 +3,7 @@ use serde_json::json;
 /// clip音量写真实item D_VOL，支持零；不能写take音量/极性或靠本地gain冒充成功。
 #[test]
 fn host_clip_gain_writes_item_volume_and_preserves_take_polarity() {
-    let (model, owner, _id) = crate::editor::session::tests::fixture();
+    let (model, owner, _id) = crate::test_support::fixture();
     let document = model.session();
     let host = crate::host::reaper::MockHost::new();
     host.enable_writer();
@@ -76,7 +76,7 @@ fn host_clip_gain_writes_item_volume_and_preserves_take_polarity() {
 /// 互为镜像的读数。
 #[test]
 fn the_take_gain_key_writes_only_the_take_layer() {
-    let (model, owner, _id) = crate::editor::session::tests::fixture();
+    let (model, owner, _id) = crate::test_support::fixture();
     let document = model.session();
     let host = crate::host::reaper::MockHost::new();
     host.enable_writer();
@@ -139,7 +139,7 @@ fn the_take_gain_key_writes_only_the_take_layer() {
 /// `start_sec`）继续信宿主，不会被我们的快照碾掉。
 #[test]
 fn a_stale_echo_is_repaired_before_the_ui_applies_it() {
-    let (model, owner, _id) = crate::editor::session::tests::fixture();
+    let (model, owner, _id) = crate::test_support::fixture();
     let document = model.session();
     let host = crate::host::reaper::MockHost::new();
     host.enable_writer();
@@ -215,7 +215,7 @@ fn a_stale_echo_is_repaired_before_the_ui_applies_it() {
 /// 之后的载荷"，于是必然差一步。回执只该回答"我写下的那几位，载荷跟上了没有"。
 #[test]
 fn an_untouched_field_never_reports_a_divergence() {
-    let (model, owner, _id) = crate::editor::session::tests::fixture();
+    let (model, owner, _id) = crate::test_support::fixture();
     let document = model.session();
     let host = crate::host::reaper::MockHost::new();
     host.enable_writer();
@@ -265,7 +265,7 @@ fn an_untouched_field_never_reports_a_divergence() {
 /// S1：编辑器时间线被 panic 毒化后，**不得**拿半写状态去改宿主 —— 规划必须拒绝。
 #[test]
 fn a_poisoned_editor_timeline_refuses_host_edits() {
-    let (_model, owner, _id) = crate::editor::session::tests::fixture();
+    let (_model, owner, _id) = crate::test_support::fixture();
     let editor = owner.editor_session().unwrap();
     editor.ensure_loaded(false).unwrap();
     let clip_id = editor
@@ -294,7 +294,7 @@ fn a_poisoned_editor_timeline_refuses_host_edits() {
 /// 规划复用原Clip×Take倍率，且未开始宿主写之前整批拒绝非法/未知字段。
 #[test]
 fn host_edit_planning_preserves_effective_rate_and_rejects_unknown_batch_fields() {
-    let (_model, owner, _id) = crate::editor::session::tests::fixture();
+    let (_model, owner, _id) = crate::test_support::fixture();
     let editor = owner.editor_session().unwrap();
     editor.ensure_loaded(false).unwrap();
     let clip = editor
@@ -380,7 +380,7 @@ fn host_edit_planning_preserves_effective_rate_and_rejects_unknown_batch_fields(
 /// 那个回绕值" —— 后者与片段长度无关，本来就不是一条自洽的窗口。
 #[test]
 fn a_loop_slip_with_a_wrapped_window_keeps_its_length() {
-    let (_model, owner, _id) = crate::editor::session::tests::fixture();
+    let (_model, owner, _id) = crate::test_support::fixture();
     let editor = owner.editor_session().unwrap();
     editor.ensure_loaded(false).unwrap();
     let clip = editor
@@ -426,7 +426,7 @@ fn a_loop_slip_with_a_wrapped_window_keeps_its_length() {
 /// 使用生产clip路由、官方typed getter/setter与Undo块；没有把私有timeline赋值当同步。
 #[test]
 fn host_edit_writes_directly_bound_item_under_one_project_undo_block() {
-    let (model, owner, _id) = crate::editor::session::tests::fixture();
+    let (model, owner, _id) = crate::test_support::fixture();
     let document = model.session();
     let host = crate::host::reaper::MockHost::new();
     host.enable_writer();
@@ -488,7 +488,7 @@ fn host_edit_writes_directly_bound_item_under_one_project_undo_block() {
 /// 旧快照仍ok也不能结束移动；长度/倍率/淡变宽度均须准确回流，且缺失clip不可成功。
 #[test]
 fn host_edit_receipt_rejects_readable_old_geometry_and_waits_for_widths() {
-    let (_model, owner, _id) = crate::editor::session::tests::fixture();
+    let (_model, owner, _id) = crate::test_support::fixture();
     let editor = owner.editor_session().unwrap();
     editor.ensure_loaded(false).unwrap();
     let clip = editor
@@ -523,7 +523,7 @@ fn host_edit_receipt_rejects_readable_old_geometry_and_waits_for_widths() {
 /// 本身就有 ~1e-7 相对误差，长工程上的 `start_sec` 也在绝对阈值边缘。
 #[test]
 fn host_edit_receipt_uses_the_same_tolerance_as_the_writeback_precheck() {
-    let (_model, owner, _id) = crate::editor::session::tests::fixture();
+    let (_model, owner, _id) = crate::test_support::fixture();
     let editor = owner.editor_session().unwrap();
     editor.ensure_loaded(false).unwrap();
     let clip = editor
@@ -561,7 +561,7 @@ fn host_edit_receipt_uses_the_same_tolerance_as_the_writeback_precheck() {
 /// 播种；`formant_morph` 还参与渲染，必须能跨重建存活。
 #[test]
 fn host_edit_accepts_plugin_local_clip_properties_without_writing_the_host() {
-    let (_model, owner, _id) = crate::editor::session::tests::fixture();
+    let (_model, owner, _id) = crate::test_support::fixture();
     let editor = owner.editor_session().unwrap();
     editor.ensure_loaded(false).unwrap();
     let clip = editor
@@ -610,7 +610,7 @@ fn host_edit_accepts_plugin_local_clip_properties_without_writing_the_host() {
 /// ② 完成门按**同一份载荷**立刻匹配（不需要等下一轮几何刷新）。
 #[test]
 fn host_edit_auto_fade_round_trips_and_the_receipt_matches_at_once() {
-    let (model, owner, _id) = crate::editor::session::tests::fixture();
+    let (model, owner, _id) = crate::test_support::fixture();
     let document = model.session();
     let host = crate::host::reaper::MockHost::new();
     host.enable_writer();
@@ -678,7 +678,7 @@ fn host_edit_auto_fade_round_trips_and_the_receipt_matches_at_once() {
 /// 任何人读到，包络也就不会"先闪成交叉淡化再变回去"。
 #[test]
 fn a_move_writes_the_auto_fades_in_the_same_patch() {
-    let (model, owner, _id) = crate::editor::session::tests::fixture();
+    let (model, owner, _id) = crate::test_support::fixture();
     let document = model.session();
     let host = crate::host::reaper::MockHost::new();
     host.enable_writer();
@@ -733,7 +733,7 @@ fn a_move_writes_the_auto_fades_in_the_same_patch() {
 /// 宽度patch冗余带着原shape不要求委托；实际改shape仍保持明确的责任门。
 #[test]
 fn host_edit_fade_width_writes_reaper_without_delegation_or_redundant_shape() {
-    let (model, owner, _id) = crate::editor::session::tests::fixture();
+    let (model, owner, _id) = crate::test_support::fixture();
     let document = model.session();
     let host = crate::host::reaper::MockHost::new();
     host.enable_writer();
@@ -920,7 +920,7 @@ fn host_take_direction_matches_the_read_side_encoding() {
 /// 倒放必须走**结构**写回：换 SOURCE 子树、写 SOFFS，并在写后自校验方向位。
 #[test]
 fn reverse_is_written_back_as_a_source_section() {
-    let (model, owner, _id) = crate::editor::session::tests::fixture();
+    let (model, owner, _id) = crate::test_support::fixture();
     let document = model.session();
     let host = crate::host::reaper::MockHost::new();
     host.enable_item_state(&host.single_take_chunk());
@@ -983,7 +983,7 @@ fn reverse_is_written_back_as_a_source_section() {
 /// 正放、最后被 20 ms 的几何刷新纠正成倒放。用户看到的就是那三次翻转。
 #[test]
 fn a_direction_only_patch_is_not_confirmed_by_the_stale_payload() {
-    let (_model, owner, _id) = crate::editor::session::tests::fixture();
+    let (_model, owner, _id) = crate::test_support::fixture();
     let editor = owner.editor_session().unwrap();
     editor.ensure_loaded(false).unwrap();
     let clip = editor
@@ -1044,7 +1044,7 @@ fn a_direction_only_patch_is_not_confirmed_by_the_stale_payload() {
 /// 我们自己的编码一致（真机对照过），所以借它动作既不改语义、也不需要重建 item。
 #[test]
 fn a_refused_item_chunk_sends_the_reverse_through_the_host_action() {
-    let (model, owner, _id) = crate::editor::session::tests::fixture();
+    let (model, owner, _id) = crate::test_support::fixture();
     let document = model.session();
     let host = crate::host::reaper::MockHost::new();
     host.enable_item_state(&host.single_take_chunk());
@@ -1098,7 +1098,7 @@ fn a_refused_item_chunk_sends_the_reverse_through_the_host_action() {
 /// —— 同步重采发布清单后，一轮重投内完成门就能对上。
 #[test]
 fn a_successful_direction_write_projects_host_facts_into_the_editor_timeline_immediately() {
-    let (model, owner, _id) = crate::editor::session::tests::fixture();
+    let (model, owner, _id) = crate::test_support::fixture();
     let document = model.session();
     let host = crate::host::reaper::MockHost::new();
     host.enable_item_state(&host.single_take_chunk());
@@ -1154,7 +1154,7 @@ fn a_successful_direction_write_projects_host_facts_into_the_editor_timeline_imm
 /// 与上一条（clip 级 `reversed`）共同覆盖完成门的两个消费面。
 #[test]
 fn a_sibling_take_direction_write_also_projects_immediately() {
-    let (model, owner, _id) = crate::editor::session::tests::fixture();
+    let (model, owner, _id) = crate::test_support::fixture();
     let document = model.session();
     let host = crate::host::reaper::MockHost::new();
     let chunk = "<ITEM
@@ -1242,7 +1242,7 @@ FILE \"ara://source\"
 /// 与几何读取侧同一纪律；动作切换之后方向位出现，写→读→比照常成立。
 #[test]
 fn a_take_fx_reverse_succeeds_when_the_host_never_reported_a_direction() {
-    let (model, owner, _id) = crate::editor::session::tests::fixture();
+    let (model, owner, _id) = crate::test_support::fixture();
     let document = model.session();
     let host = crate::host::reaper::MockHost::new();
     host.enable_item_state(&host.single_take_chunk());
@@ -1294,7 +1294,7 @@ fn a_take_fx_reverse_succeeds_when_the_host_never_reported_a_direction() {
 /// 多 take item 上唯一能"只动这一条"的写法 —— 改错 take 是工程损坏。
 #[test]
 fn a_sibling_take_direction_write_touches_only_that_take() {
-    let (model, owner, _id) = crate::editor::session::tests::fixture();
+    let (model, owner, _id) = crate::test_support::fixture();
     let document = model.session();
     let host = crate::host::reaper::MockHost::new();
     let chunk = "<ITEM
@@ -1401,7 +1401,7 @@ FILE \"ara://source\"
 /// 指针上，写后读回核对；回执门按 `takes[].channel_mode` 收口。
 #[test]
 fn a_sibling_take_channel_mode_write_lands_on_that_take() {
-    let (model, owner, _id) = crate::editor::session::tests::fixture();
+    let (model, owner, _id) = crate::test_support::fixture();
     let document = model.session();
     let host = crate::host::reaper::MockHost::new();
     host.enable_item_state(&host.single_take_chunk());
@@ -1452,7 +1452,7 @@ fn a_sibling_take_channel_mode_write_lands_on_that_take() {
 /// 完成门（`patch.reversed`），不进逐 take side 字段。
 #[test]
 fn an_active_take_direction_patch_folds_into_the_clip_level_path() {
-    let (model, owner, _id) = crate::editor::session::tests::fixture();
+    let (model, owner, _id) = crate::test_support::fixture();
     let document = model.session();
     let host = crate::host::reaper::MockHost::new();
     host.enable_item_state(&host.single_take_chunk());
@@ -1497,7 +1497,7 @@ fn an_active_take_direction_patch_folds_into_the_clip_level_path() {
 /// 回声没带上编组 id 之前不算完成 —— 否则前端会拿旧状态覆盖乐观更新。
 #[test]
 fn a_group_patch_writes_host_group_ids_and_waits_for_the_echo() {
-    let (model, owner, _id) = crate::editor::session::tests::fixture();
+    let (model, owner, _id) = crate::test_support::fixture();
     let document = model.session();
     let host = crate::host::reaper::MockHost::new();
     host.enable_writer();
@@ -1573,7 +1573,7 @@ fn a_group_patch_writes_host_group_ids_and_waits_for_the_echo() {
 /// 【为什么这条只在插件里有意义】独立 App 直接改自己的模型，没有"宿主回流"这一步。
 #[test]
 fn fade_axis_edits_are_part_of_the_completion_receipt() {
-    let (model, owner, _id) = crate::editor::session::tests::fixture();
+    let (model, owner, _id) = crate::test_support::fixture();
     let document = model.session();
     let host = crate::host::reaper::MockHost::new();
     host.enable_writer();
@@ -1683,7 +1683,7 @@ fn fade_axis_edits_are_part_of_the_completion_receipt() {
 /// 吸附偏移经真实typed setter和UI元数据回流，不能写完后永远等默认零值。
 #[test]
 fn host_edit_snap_offset_receipt_uses_current_host_metadata() {
-    let (model, owner, _id) = crate::editor::session::tests::fixture();
+    let (model, owner, _id) = crate::test_support::fixture();
     let document = model.session();
     let host = crate::host::reaper::MockHost::new();
     host.enable_writer();
@@ -1734,7 +1734,7 @@ fn host_edit_snap_offset_receipt_uses_current_host_metadata() {
 /// 起点/时长未变但宿主已经改源窗口时，裁切预检必须在Undo/写API之前拒绝。
 #[test]
 fn host_edit_source_trim_rejects_stale_source_offset_before_any_write() {
-    let (model, owner, _id) = crate::editor::session::tests::fixture();
+    let (model, owner, _id) = crate::test_support::fixture();
     let document = model.session();
     let host = crate::host::reaper::MockHost::new();
     host.enable_writer();

@@ -265,7 +265,7 @@ fn classification_names_are_stable_catalog_keys() {
 /// 因此必须让编辑实例触发、断言播放实例被通知。
 #[test]
 fn render_input_invalidation_reaches_the_playback_instance() {
-    let (model, owners, _ids) = crate::editor::session::tests::workspace_fixture();
+    let (model, owners, _ids) = crate::test_support::workspace_fixture();
     let document = model.session();
     let playback = owners[0].clone();
     assert!(
@@ -323,7 +323,7 @@ fn render_input_invalidation_reaches_the_playback_instance() {
 /// 只翻 ARA region 的 `is_timestretch_enabled`，断言事实被采到且渲染被失效。
 #[test]
 fn ara_only_backend_still_advances_the_render_epoch() {
-    let (model, owner, _identity) = crate::editor::session::tests::fixture();
+    let (model, owner, _identity) = crate::test_support::fixture();
     let document = model.session();
     assert!(
         owner.native_host().is_none(),
@@ -365,7 +365,7 @@ fn ara_only_backend_still_advances_the_render_epoch() {
 #[test]
 fn history_routing_follows_the_authority_backend() {
     // 无原生扩展 ⇒ 本地权威栈。
-    let (model, owner, _identity) = crate::editor::session::tests::fixture();
+    let (model, owner, _identity) = crate::test_support::fixture();
     assert_eq!(
         owner.history_authority().backend(),
         "local",
@@ -374,7 +374,7 @@ fn history_routing_follows_the_authority_backend() {
     model.session().close();
 
     // 绑定原生宿主（含 Undo_* 与写接口）⇒ 宿主权威栈。
-    let (model, owner, _identity) = crate::editor::session::tests::fixture();
+    let (model, owner, _identity) = crate::test_support::fixture();
     let host = crate::host::MockHost::new();
     host.enable_writer();
     // SAFETY: 夹具与 owner 在整个用例期间存活。
@@ -399,7 +399,7 @@ fn history_routing_follows_the_authority_backend() {
 /// 事实仍被采到、渲染仍被失效（`FACTS_REFRESH_INTERVAL` 到期即强制重采）。
 #[test]
 fn a_take_level_fact_change_survives_the_change_count_early_return() {
-    let (model, owner, _identity) = crate::editor::session::tests::fixture();
+    let (model, owner, _identity) = crate::test_support::fixture();
     let document = model.session();
     let host = crate::host::MockHost::new();
     host.enable_takes(0);
@@ -467,7 +467,7 @@ fn a_take_level_fact_change_survives_the_change_count_early_return() {
 /// 逐字相同。
 #[test]
 fn idle_inventory_refresh_does_not_advance_render_epoch() {
-    let (model, owner, _identity) = crate::editor::session::tests::fixture();
+    let (model, owner, _identity) = crate::test_support::fixture();
     let document = model.session();
     let host = crate::host::MockHost::new();
     host.enable_takes(0);
@@ -511,7 +511,7 @@ fn idle_inventory_refresh_does_not_advance_render_epoch() {
 /// 通路），快照在下一次 actor 轮里发布。
 #[test]
 fn a_geometry_only_inventory_change_rearms_the_auto_render() {
-    let (model, owner, _identity) = crate::editor::session::tests::fixture();
+    let (model, owner, _identity) = crate::test_support::fixture();
     let document = model.session();
     let host = crate::host::MockHost::new();
     host.enable_takes(0);
@@ -564,7 +564,7 @@ fn a_geometry_only_inventory_change_rearms_the_auto_render() {
 /// 是最新的那一份（`age_ms` 让"停摆"本身也可读）。
 #[test]
 fn the_payload_carries_the_document_reading_and_its_age() {
-    let (model, _owners, _ids) = crate::editor::session::tests::workspace_fixture();
+    let (model, _owners, _ids) = crate::test_support::workspace_fixture();
     let document = model.session();
     let editor = Arc::new(ExtensionOwner::default());
     let _raw = editor
@@ -613,7 +613,7 @@ fn the_payload_carries_the_document_reading_and_its_age() {
 /// 并给出原因码，界面因此能把"没有可用的编辑器实例"变成一句可行动的话。
 #[test]
 fn a_document_without_an_editor_instance_still_reports() {
-    let (model, _owners, _ids) = crate::editor::session::tests::workspace_fixture();
+    let (model, _owners, _ids) = crate::test_support::workspace_fixture();
     let document = model.session();
     let mut payload = serde_json::json!({"ok":true});
     document.decorate_host_audio(&mut payload);
@@ -679,7 +679,7 @@ fn a_sole_editor_instance_without_a_snapshot_waits_for_the_host() {
 /// 编辑实例会抢着渲染，宿主已经处理好的音频被清掉。
 #[test]
 fn an_editor_instance_with_a_playback_sibling_stays_passthrough() {
-    let (model, owners, _ids) = crate::editor::session::tests::workspace_fixture();
+    let (model, owners, _ids) = crate::test_support::workspace_fixture();
     let document = model.session();
     assert!(
         owners.iter().any(|owner| owner.has_playback_role()),
@@ -715,7 +715,7 @@ fn an_editor_instance_with_a_playback_sibling_stays_passthrough() {
 /// （或宿主重新分配 playback 角色）之后 `report_playback_ownership` 会再跑一次。
 #[test]
 fn losing_the_playback_instance_keeps_passthrough_until_a_snapshot_exists() {
-    let (model, owners, _ids) = crate::editor::session::tests::workspace_fixture();
+    let (model, owners, _ids) = crate::test_support::workspace_fixture();
     let document = model.session();
     let editor = Arc::new(ExtensionOwner::default());
     let _raw = editor

@@ -178,7 +178,7 @@ fn host_history_view_close_waits_for_native_writer_but_releases_queued_actor_tai
 /// 宿主getState使用的flush屏障在Undo打开期间仍能执行；只有自动重推理被延后。
 #[test]
 fn host_history_pending_defers_automatic_apply_not_editor_commands_or_flush() {
-    let (model, owner, _id) = crate::editor::session::tests::fixture();
+    let (model, owner, _id) = crate::test_support::fixture();
     let document = model.session();
     let editor = owner.editor_session().unwrap();
     let fixture = crate::host::reaper::MockHost::new();

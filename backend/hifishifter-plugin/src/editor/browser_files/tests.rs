@@ -2,7 +2,7 @@ use super::*;
 /// 选择真实目录后能列出中文文件，未选择目录拒绝；不暴露任意文件读写。
 #[test]
 fn browser_directory_grant_lists_real_files_and_keeps_scope_boundary() {
-    let (_model, owner, _) = super::super::session::tests::fixture();
+    let (_model, owner, _) = crate::test_support::fixture();
     let editor = owner.editor_session().unwrap();
     let dir = std::env::temp_dir().join(format!("hfs-browser-contract-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -48,7 +48,7 @@ fn browser_directory_grant_lists_real_files_and_keeps_scope_boundary() {
 /// `../` 就能把文件写到用户目录之外 —— 而"看起来正常返回"会让用户以为没事。
 #[test]
 fn browser_write_operations_stay_inside_the_granted_root() {
-    let (_model, owner, _) = super::super::session::tests::fixture();
+    let (_model, owner, _) = crate::test_support::fixture();
     let editor = owner.editor_session().unwrap();
     let dir = std::env::temp_dir().join(format!("hfs-browser-write-{}", std::process::id()));
     std::fs::remove_dir_all(&dir).ok();
@@ -145,7 +145,7 @@ fn write_minimal_wav(path: &Path, frames: usize) {
 /// 这一件事 —— 一旦顺手把目录枚举也放开，插件就成了任意磁盘读取的入口。
 #[test]
 fn browser_media_probe_widens_only_media_reads() {
-    let (_model, owner, _) = super::super::session::tests::fixture();
+    let (_model, owner, _) = crate::test_support::fixture();
     let editor = owner.editor_session().unwrap();
     let dir = std::env::temp_dir().join(format!("hfs-media-probe-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -216,7 +216,7 @@ fn browser_media_probe_widens_only_media_reads() {
 /// 静默跳过会让调用方以为扫完了。
 #[test]
 fn browser_folder_scan_stays_inside_granted_roots() {
-    let (_model, owner, _) = super::super::session::tests::fixture();
+    let (_model, owner, _) = crate::test_support::fixture();
     let editor = owner.editor_session().unwrap();
     let dir = std::env::temp_dir().join(format!("hfs-folder-scan-{}", std::process::id()));
     std::fs::remove_dir_all(&dir).ok();

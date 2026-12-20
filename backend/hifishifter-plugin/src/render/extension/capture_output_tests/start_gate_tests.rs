@@ -114,7 +114,7 @@ fn a_really_stopped_host_is_not_treated_as_running() {
 /// 输出行为变化，而不是一次修 bug。
 #[test]
 fn a_bound_ara_instance_keeps_its_output() {
-    let (model, owner, _identity) = crate::editor::session::tests::fixture();
+    let (model, owner, _identity) = crate::test_support::fixture();
     assert!(owner.is_bound());
     assert!(
         !transport_running_after(&owner, (0, 48_000), (48_000, 48_000)),

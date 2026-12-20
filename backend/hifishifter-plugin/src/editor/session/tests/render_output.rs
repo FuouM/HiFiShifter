@@ -249,7 +249,7 @@ fn a_reload_does_not_consume_the_edit_ticket() {
 /// 两个修法各管一半，缺任何一个这条用例都会红。
 #[test]
 fn an_assembly_publish_never_flashes_the_gui_fades_to_zero() {
-    let (model, owners, _ids) = crate::editor::session::tests::workspace_fixture();
+    let (model, owners, _ids) = crate::test_support::workspace_fixture();
     let document = model.session();
     let host = crate::host::MockHost::new();
     host.enable_media();

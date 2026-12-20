@@ -3750,7 +3750,7 @@ mod status_probe_tests {
     /// 走在那道闸**之前**；将来谁把它们挪回闸后，这条用例会当场红。
     #[test]
     fn status_probes_answer_before_the_load_gate() {
-        let (model, owner, _identity) = crate::editor::session::tests::fixture();
+        let (model, owner, _identity) = crate::test_support::fixture();
         let editor = owner.editor_session().unwrap();
         editor.close();
         for command in [
