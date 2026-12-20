@@ -27,7 +27,7 @@ import { type SessionFixture } from "../../../../test/sessionFixture";
 /*
  * 命令入口（handleEditOp → runEditOp）现在会先开一个宿主撤销组再执行命令体，
  * 所以命令体落在**下一个微任务**里。这里把两条命令打成即时返回，否则 jsdom 下
- * 会走 invoke 的 pywebview 兜底等待（1.5 s），断言先于命令体执行。
+ * invoke 会因没有后端而失败，断言先于命令体执行。
  */
 beforeEach(() => {
     // 模块级的开合计数跨用例存活：这里复位，否则前一个用例没收干净的层会让

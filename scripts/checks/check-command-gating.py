@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Verify the frontend invoke surface matches a real backend command.
 
-The frontend reaches the backend through `frontend/src/services/invoke.ts`, whose
-switch maps a method name to its named arguments. A method that no backend
+The frontend reaches the backend through the command registry in
+`frontend/src/services/ipc/registry.ts`, which maps a method name to its named
+arguments. A method that no backend
 dispatches is a *silent* dead control: the UI renders, the click produces a
 promise rejection nobody surfaces. This check makes that class of drift fail in
 CI instead of in a user's session.
@@ -44,6 +45,9 @@ import pathlib
 import re
 import sys
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from _command_registry import REGISTRY, registry_entries  # noqa: E402
+
 # On Windows, stdout follows the ANSI code page (cp1252 on English systems, GBK
 # on Chinese ones); printing characters outside it raises UnicodeEncodeError and
 # kills the process -- not a single real finding reaches the log, and what shows
@@ -52,7 +56,6 @@ if hasattr(sys.stdout, 'reconfigure'):
     sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-INVOKE = ROOT / "frontend" / "src" / "services" / "invoke.ts"
 APP_LIB = ROOT / "backend" / "src-tauri" / "src" / "lib.rs"
 PLUGIN_ACTOR = ROOT / "backend" / "hifishifter-plugin" / "src" / "editor" / "commands.rs"
 PLUGIN_EDITOR_UI = ROOT / "backend" / "hifishifter-plugin" / "src" / "editor" / "gui" / "client.rs"
@@ -124,6 +127,7 @@ APP_ONLY_COMMANDS = frozenset({
     "import_reaper_project",
     "import_vocalshifter_project",
     "list_directory",
+    "list_projects",
     "load_default_model",
     "load_model",
     "mark_frontend_ready",
@@ -227,15 +231,8 @@ def read(path: pathlib.Path) -> str:
 
 
 def frontend_methods(source: str) -> set[str]:
-    """Method names the frontend can ask for: switch arms + the no-arg allow-list."""
-    methods = set(re.findall(r'^\s*case "([A-Za-z0-9_]+)":', source, re.MULTILINE))
-    # `NO_ARG_COMMANDS` is a Set literal of bare string entries.
-    block = re.search(
-        r"NO_ARG_COMMANDS[^=]*=\s*new Set\(\[(.*?)\]\)", source, re.DOTALL
-    )
-    if block:
-        methods |= set(re.findall(r'"([A-Za-z0-9_]+)"', block.group(1)))
-    return methods
+    """Method names the frontend can ask for: every registry entry."""
+    return set(registry_entries(source))
 
 
 def app_commands(source: str) -> set[str]:
@@ -303,7 +300,7 @@ def snapshot_drift(app: set[str], plugin: set[str]) -> tuple[list[str], list[str
 
 
 def main() -> int:
-    methods = frontend_methods(read(INVOKE))
+    methods = frontend_methods(read(REGISTRY))
     app = app_commands(read(APP_LIB))
     plugin = plugin_commands(
         read(PLUGIN_ACTOR), read(PLUGIN_EDITOR_UI), read(PLUGIN_CAPTURE)

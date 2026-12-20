@@ -166,7 +166,7 @@ export function PitchAnalysisProvider({ children }: { children: ReactNode }) {
                     return;
                 }
             } catch {
-                // Safe no-op：浏览器 / pywebview 构建中没有 Tauri API。
+                // Safe no-op：浏览器（mock）构建中没有 Tauri API。
             }
 
             // ② 再补一次初始查询，防止分析在 Provider 挂载前就已开始。

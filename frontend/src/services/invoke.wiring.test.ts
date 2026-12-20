@@ -19,9 +19,8 @@ import pluginProtocolSource from "../../../backend/hifishifter-plugin/src/editor
 // 【为什么必须一起扫】漏掉它就等于给这套穷举检查开了一个后门：新模块里的命令
 // 永远不会被发现，而它们正是"前端调了、后端没有"这类静默分叉的又一来源。
 import captureCommandSource from "../../../backend/hifishifter-plugin/src/capture/commands.rs?raw";
-import invokeSource from "./invoke.ts?raw";
-
 import { buildTauriArgs } from "./invoke";
+import { COMMAND_NAMES, NO_ARG_COMMANDS } from "./ipc/registry";
 
 /** 原生插件没有Tauri handler list；检查真正actor match分发，不列手工例外白名单。 */
 function extractPluginHandlers(source: string): string[] {
@@ -74,33 +73,12 @@ function extractProtocolConst(source: string, name: string): string | null {
  *
  * 本测试做两件事：
  * 1. 扫描前端源码中的全部 `invoke(...)` 调用点，断言每个被调用的命令都已登记
- *   （映射 case 或无参白名单）——新增命令漏登记必红；
- * 2. 断言前端引用的每个命令名（映射 case ∪ 无参白名单 ∪ 调用点）都存在于
+ *   （registry 条目，含无参条目）——新增命令漏登记必红；
+ * 2. 断言前端引用的每个命令名（registry 条目 ∪ 调用点）都存在于
  *    后端 `generate_handler!` 注册表 —— 删除后端命令而前端还留着映射时必红
  *   （get_waveform_manifest / get_waveform_tiles_binary 就这样失效过：调用只
  *    会得到后端"未知命令"错误，前端没有任何静态检查能发现）。
  */
-
-/** 从 invoke.ts 源码提取 buildTauriArgs 的全部 `case "cmd"` 标签。 */
-function extractSwitchCases(source: string): string[] {
-    const commands = new Set<string>();
-    for (const match of source.matchAll(/case\s+"([a-z_0-9]+)"/g)) {
-        commands.add(match[1]);
-    }
-    return [...commands];
-}
-
-/** 从 invoke.ts 源码提取 NO_ARG_COMMANDS 白名单的全部条目。 */
-function extractNoArgCommands(source: string): string[] {
-    const block = source.match(/NO_ARG_COMMANDS[\s\S]*?new Set\(\[([\s\S]*?)\]\)/);
-    const commands = new Set<string>();
-    if (block) {
-        for (const match of block[1].matchAll(/"([a-z_0-9]+)"/g)) {
-            commands.add(match[1]);
-        }
-    }
-    return [...commands];
-}
 
 /** 从后端 lib.rs 的 generate_handler! 块提取全部注册命令。 */
 function extractBackendHandlers(source: string): string[] {
@@ -166,12 +144,12 @@ describe("invoke wiring", () => {
 
     it("extracts a plausible command set from both sides", () => {
         // 防"正则失效导致本测试静默通过"：两侧都必须提取到足够多的命令。
-        expect(extractSwitchCases(invokeSource).length).toBeGreaterThan(100);
-        expect(extractNoArgCommands(invokeSource).length).toBeGreaterThan(40);
+        expect(COMMAND_NAMES.length).toBeGreaterThan(150);
+        expect(NO_ARG_COMMANDS.size).toBeGreaterThan(40);
         expect(extractBackendHandlers(backendLibSource).length).toBeGreaterThan(150);
         // 抽查两侧的锚点命令，正则失配时立即暴露。
-        expect(extractSwitchCases(invokeSource)).toContain("set_clip_take_channel_mode");
-        expect(extractNoArgCommands(invokeSource)).toContain("get_ui_settings");
+        expect(COMMAND_NAMES).toContain("set_clip_take_channel_mode");
+        expect(NO_ARG_COMMANDS.has("get_ui_settings")).toBe(true);
         expect(extractBackendHandlers(backendLibSource)).toContain("save_ui_settings");
         expect(extractPluginHandlers(pluginCommandSource).length).toBeGreaterThan(20);
         expect(extractPluginHandlers(pluginCommandSource)).toContain("plugin_get_apply_state");
@@ -199,11 +177,7 @@ describe("invoke wiring", () => {
             ...extractPluginHandlers(pluginClientSource),
             ...extractPluginHandlers(captureCommandSource),
         ]);
-        const referenced = new Set<string>([
-            ...invoked,
-            ...extractSwitchCases(invokeSource),
-            ...extractNoArgCommands(invokeSource),
-        ]);
+        const referenced = new Set<string>([...invoked, ...COMMAND_NAMES]);
         // 报告全部失效项而不是第一个，便于一次清理。
         const dead = [...referenced].filter((cmd) => !backend.has(cmd)).sort();
         expect(dead).toEqual([]);

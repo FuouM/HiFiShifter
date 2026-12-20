@@ -442,7 +442,7 @@ export function usePianoRollData(args: {
                     unlistenUpdated = null;
                 }
             } catch {
-                // Safe no-op: browser/pywebview builds won't have the Tauri API.
+                // Safe no-op: browser (mock) builds have no Tauri API.
             }
         }
 
@@ -482,7 +482,7 @@ export function usePianoRollData(args: {
                     unlisten = null;
                 }
             } catch {
-                // Safe no-op: browser/pywebview builds won't have the Tauri API.
+                // Safe no-op: browser (mock) builds have no Tauri API.
             }
         }
 

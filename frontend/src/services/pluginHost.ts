@@ -447,7 +447,7 @@ let reportedMissingPort = false;
  * 【为什么消息口缺失要返回 null 而不是抛】`invoke()` 的第一行就是本函数，且
  * 位于其全部 try/catch 之外 —— 抛裸 `Error` 会绕过整个错误处理约定（错误分类、
  * sessionGate、reportFrontendError 全部失效），畸形宿主/注入竞态下每次调用都
- * 同步炸出未分类异常。返回 null 让 invoke 走正常的降级路径（Tauri / pywebview /
+ * 同步炸出未分类异常。返回 null 让 invoke 走正常的降级路径（Tauri / mock /
  * 明确的不可用错误）。首次发现时上报一次，诊断仍有据可查。
  */
 export function getPluginHost(): PluginHostBridge | null {

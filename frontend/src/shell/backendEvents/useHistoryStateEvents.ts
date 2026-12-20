@@ -52,7 +52,7 @@ export function useHistoryStateEvents(): void {
                 applyPayload(result);
             })
             .catch(() => {
-                // 非 Tauri 环境（浏览器 / pywebview）下安全忽略。
+                // 非 Tauri 环境（浏览器 / mock）下安全忽略。
             });
 
         return () => {

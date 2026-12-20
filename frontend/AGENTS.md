@@ -8,8 +8,8 @@ Read root [`../AGENTS.md`](../AGENTS.md) and [`../docs/extension-api.md`](../doc
 - **Render Kernels (Not pure React DOM!)**:
     - Timeline (`src/components/layout/timeline/kernel/`) and Piano Roll (`src/components/layout/pianoRoll/`) use custom high-FPS Canvas/WebGL2 render kernels and `ScrollKernel` (`TimelineViewportAccess`).
     - **Viewport Single Source of Truth**: Never re-attach `ref={scrollRef}` onto JSX elements in `src/components/layout/timeline/` (`tests/timelineViewportGates.test.ts` enforces this). Drive programmatic zoom/scroll through `TimelineViewportAccess` (`viewport.setScrollLeft` / `viewport.setZoomAndScroll` or `hifi:focusTimelineRange`).
-- **Dual-Backend IPC (`src/services/invoke.ts`)**:
-    - Every frontend method in `invoke.ts` must be dispatched by `backend/src-tauri/src/commands.rs` and/or `backend/hifishifter-plugin/src/editor/commands.rs` (`python3 scripts/checks/check-command-gating.py` enforces 100% coverage).
+- **Dual-Backend IPC (`src/services/invoke.ts`, registry in `src/services/ipc/registry.ts`)**:
+    - Every command in the registry must be dispatched by `backend/src-tauri/src/commands.rs` and/or `backend/hifishifter-plugin/src/editor/commands.rs` (`python3 scripts/checks/check-command-gating.py` enforces 100% coverage).
 
 ## Mandatory Conventions
 

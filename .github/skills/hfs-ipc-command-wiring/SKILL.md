@@ -5,7 +5,7 @@ description: Use when adding, renaming, or modifying any frontend-to-backend IPC
 
 # HiFiShifter IPC Command Wiring
 
-HiFiShifter's React frontend (`frontend/src/services/invoke.ts`) runs identically inside two different hosts:
+HiFiShifter's React frontend (`frontend/src/services/invoke.ts`, commands registered in `frontend/src/services/ipc/registry.ts`) runs identically inside two different hosts:
 1. **Standalone App** (`backend/src-tauri/src/commands.rs` + `backend/src-tauri/src/lib.rs` `tauri::generate_handler![...]`).
 2. **VST3 / CLAP Embedded Plugin Editor** (`backend/hifishifter-plugin/src/editor/commands.rs`).
 
@@ -15,7 +15,7 @@ An unwired command compiles cleanly in both Rust and TypeScript and fails silent
 
 1. **Frontend Facade & Router**:
    - Add typed wrapper in `frontend/src/services/api/*.ts` (enforced by `frontend/tests/apiFacadeGates.test.ts` — UI components never call `invoke()` directly).
-   - Route the method name in `frontend/src/services/invoke.ts`.
+   - Register the method name in `frontend/src/services/ipc/registry.ts` (an argument builder, or `noArgs`). `invoke()` only accepts registered names (`CommandName`).
    - If the command is App-only (e.g., `mcp_*`) or requires native DAW extensions (e.g., clip split/move in REAPER), gate the UI control on `isPluginMode()` or `HostCapabilities` (`frontend/src/services/hostCapabilities.ts`).
 2. **Standalone App Dispatch (`backend/src-tauri`)**:
    - Write synchronous handlers with the `command!` macro (commands.rs), which adds the attribute and the `common::guarded` panic guard; otherwise wrap them in `common::guard_command` / `common::guard_json_command` (`docs/thread-model.md`). Move slow media/disk work onto `spawn_blocking`.

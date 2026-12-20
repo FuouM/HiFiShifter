@@ -187,7 +187,7 @@ async function waitFor(page, predicate, timeoutMs = 3000) {
 
 /** 读一份 MIDI Take 快照（走假后端的同一条 IPC）。 */
 async function readMidiSnapshot(page, clipId) {
-    return page.evaluate(async (id) => window.pywebview.api.get_midi_take(id, null), clipId);
+    return page.evaluate(async (id) => window.__mockApi.get_midi_take(id, null), clipId);
 }
 
 /** 当前 take 的音符数（-1 = 快照不可用）。 */
@@ -204,7 +204,7 @@ async function replaceMidiNotes(page, clipId, notes) {
     }
     const result = await page.evaluate(
         async (args) =>
-            window.pywebview.api.edit_midi_take(args.clipId, args.takeId, {
+            window.__mockApi.edit_midi_take(args.clipId, args.takeId, {
                 expectedHash: args.hash,
                 ops: [{ type: "replace_notes", notes: args.notes }],
             }),
@@ -239,7 +239,7 @@ async function reloadMidiEditor(page, clipId) {
  */
 async function ensureContentPreview(page, clipId) {
     await page.evaluate(async (id) => {
-        await window.pywebview.api.set_midi_pitch_source(id, null, { enabled: false });
+        await window.__mockApi.set_midi_pitch_source(id, null, { enabled: false });
     }, clipId);
     await applyMockTimeline(page);
     await settle(page, 400);
@@ -247,7 +247,7 @@ async function ensureContentPreview(page, clipId) {
 
 /** 把假后端的**当前**时间轴载荷落进 store（角色 / 音符改动的可见面）。 */
 async function applyMockTimeline(page) {
-    const timeline = await page.evaluate(async () => window.pywebview.api.get_timeline_state());
+    const timeline = await page.evaluate(async () => window.__mockApi.get_timeline_state());
     await page.evaluate(
         (payload) => window.__hfsStore.dispatch({ type: "session/applyTimelinePayload", payload }),
         timeline,
@@ -782,9 +782,9 @@ async function parkMidiPointer(page) {
 /** 在 mock 时间线里建一条带指定音符的 MIDI 片段，并把快照落进 store。 */
 async function createMidiClipWithNotes(page, args) {
     return page.evaluate(async (payload) => {
-        const api = window.pywebview.api;
+        const api = window.__mockApi;
         /*
-         * 【为什么是一个对象】桥（`services/invoke.ts` 的 pywebview 分支）把
+         * 【为什么是一个对象】假后端（mock 传输，`services/ipc/transport.mock.ts`）把
          * `args[0]` 原样当成请求体透传：位置参数会把 "track-1" 当成整个请求。
          * 键名与 Tauri 命令的 `rename_all = "camelCase"` 一一对应。
          */
@@ -891,7 +891,7 @@ try {
     const paramRecorderInstalled = await page.evaluate(async () => {
         // 假后端由 `main.tsx` 在启动时挂上，可能晚于 store：轮询到它出现为止。
         for (let attempt = 0; attempt < 200; attempt += 1) {
-            const api = window.pywebview && window.pywebview.api;
+            const api = window.__mockApi;
             if (api && typeof api.get_param_frames === "function") {
                 if (api.__hfsParamRecorder) return true;
                 const original = api.get_param_frames.bind(api);
@@ -2453,8 +2453,8 @@ try {
 
     const beforePlaying = await readPlayhead();
     await page.evaluate((position) => {
-        window.__hfsRestorePlayback = window.pywebview.api.get_playback_state;
-        window.pywebview.api.get_playback_state = async () => ({
+        window.__hfsRestorePlayback = window.__mockApi.get_playback_state;
+        window.__mockApi.get_playback_state = async () => ({
             ok: true,
             is_playing: true,
             position_sec: 0,
@@ -2511,7 +2511,7 @@ try {
     );
     await page.evaluate(() => {
         if (window.__hfsRestorePlayback) {
-            window.pywebview.api.get_playback_state = window.__hfsRestorePlayback;
+            window.__mockApi.get_playback_state = window.__hfsRestorePlayback;
             delete window.__hfsRestorePlayback;
         }
         window.__hfsStore.dispatch({
@@ -3270,7 +3270,7 @@ try {
          */
         const takeLengthAfterKeys = await page.evaluate(
             async (id) =>
-                (await window.pywebview.api.get_midi_take(id, null))?.snapshot?.data?.length_sec ??
+                (await window.__mockApi.get_midi_take(id, null))?.snapshot?.data?.length_sec ??
                 null,
             first,
         );
@@ -3733,7 +3733,7 @@ try {
     // G-ZOOM-FLOOR：10 分钟片段缩到底，内容宽度不得超过视口宽度。
     {
         const longClipId = await page.evaluate(async () => {
-            const api = window.pywebview.api;
+            const api = window.__mockApi;
             const created = await api.create_midi_clip({
                 trackId: "track-1",
                 startSec: 0,
@@ -3859,7 +3859,7 @@ try {
             await settle(page, 2600);
         }
         const emptyEdit = await page.evaluate(async () => {
-            const timeline = await window.pywebview.api.get_timeline_state();
+            const timeline = await window.__mockApi.get_timeline_state();
             window.__hfsStore.dispatch({ type: "session/applyTimelinePayload", payload: timeline });
             const clips = timeline.clips ?? [];
             const midi = clips.filter((clip) => clip.midi_note_count != null);
@@ -4594,7 +4594,7 @@ try {
          * 因此这一条量的是"这一步最后被记成了什么"，而不是"脚本看见前端发了什么"。
          */
         const historyBefore = await page.evaluate(async () => {
-            const result = await window.pywebview.api.get_history_state();
+            const result = await window.__mockApi.get_history_state();
             return (result?.records ?? []).length;
         });
         /*
@@ -4636,7 +4636,7 @@ try {
             check(confirmed, "G-UNDO-LABEL-NAMED 对话框有「确定」");
             await settle(page, 900);
             const history = await page.evaluate(async () => {
-                const result = await window.pywebview.api.get_history_state();
+                const result = await window.__mockApi.get_history_state();
                 return (result?.records ?? []).map((record) => record.label);
             });
             check(
@@ -4924,11 +4924,11 @@ try {
             if (!window.__mockMidi) return null;
             const clipId = window.__mockMidi.addClip(payload);
             if (Number.isFinite(payload.takeLengthSec)) {
-                await window.pywebview.api.edit_midi_take(clipId, null, {
+                await window.__mockApi.edit_midi_take(clipId, null, {
                     ops: [{ type: "set_length", lengthSec: payload.takeLengthSec }],
                 });
             }
-            const timeline = await window.pywebview.api.get_timeline_state();
+            const timeline = await window.__mockApi.get_timeline_state();
             window.__hfsStore.dispatch({ type: "session/applyTimelinePayload", payload: timeline });
             return clipId;
         }, args);
@@ -5342,7 +5342,7 @@ try {
              * "内容范围铺满视口、两侧各留 5%"，而不是"源窗口起点落在 5%"。
              */
             const takeInfo = await page.evaluate(async (id) => {
-                const snapshot = await window.pywebview.api.get_midi_take(id, null);
+                const snapshot = await window.__mockApi.get_midi_take(id, null);
                 const notes = snapshot?.snapshot?.data?.notes ?? [];
                 const contentEnd = notes.reduce(
                     (max, note) => Math.max(max, Number(note.end_sec) || 0),
@@ -5447,7 +5447,7 @@ try {
                 await settle(page, 700);
                 const stretched = await page.evaluate(
                     async (id) =>
-                        (await window.pywebview.api.get_midi_take(id, null))?.snapshot?.data
+                        (await window.__mockApi.get_midi_take(id, null))?.snapshot?.data
                             ?.length_sec ?? null,
                     clipId,
                 );
@@ -5460,7 +5460,7 @@ try {
                 await settle(page, 400);
                 const committed = await page.evaluate(
                     async (id) =>
-                        (await window.pywebview.api.get_midi_take(id, null))?.snapshot?.data
+                        (await window.__mockApi.get_midi_take(id, null))?.snapshot?.data
                             ?.length_sec ?? null,
                     clipId,
                 );
@@ -5505,7 +5505,7 @@ try {
             } else {
                 const lengthBefore = await page.evaluate(
                     async (id) =>
-                        (await window.pywebview.api.get_midi_take(id, null))?.snapshot?.data
+                        (await window.__mockApi.get_midi_take(id, null))?.snapshot?.data
                             ?.length_sec ?? null,
                     clipId,
                 );
@@ -5524,7 +5524,7 @@ try {
                 await settle(page, 700);
                 const lengthAfter = await page.evaluate(
                     async (id) =>
-                        (await window.pywebview.api.get_midi_take(id, null))?.snapshot?.data
+                        (await window.__mockApi.get_midi_take(id, null))?.snapshot?.data
                             ?.length_sec ?? null,
                     clipId,
                 );
@@ -6568,7 +6568,7 @@ try {
         if (clipId !== null) {
             // 把这条片段改成 Loop 源（0.1 s 周期）：预览要把音符按周期铺满整条片段。
             const looped = await page.evaluate(async (id) => {
-                const api = window.pywebview.api;
+                const api = window.__mockApi;
                 const timeline = await api.get_timeline_state();
                 const clip = (timeline.clips ?? []).find((item) => item.id === id);
                 if (!clip) return false;
@@ -6745,7 +6745,7 @@ try {
     {
         const beforeErrors = consoleErrors.length;
         const clipId = await page.evaluate(async () => {
-            const api = window.pywebview.api;
+            const api = window.__mockApi;
             const created = await api.create_midi_clip({
                 trackId: "track_1",
                 startSec: 120,
@@ -6855,10 +6855,10 @@ try {
         async function setFixtureTakeLength(clipId, lengthSec) {
             return page.evaluate(
                 async (args) => {
-                    await window.pywebview.api.edit_midi_take(args.clipId, null, {
+                    await window.__mockApi.edit_midi_take(args.clipId, null, {
                         ops: [{ type: "set_length", lengthSec: args.lengthSec }],
                     });
-                    const timeline = await window.pywebview.api.get_timeline_state();
+                    const timeline = await window.__mockApi.get_timeline_state();
                     window.__hfsStore.dispatch({
                         type: "session/applyTimelinePayload",
                         payload: timeline,
@@ -7944,7 +7944,7 @@ try {
             const readChannelState = () =>
                 page.evaluate(async (clipId) => {
                     const state = window.__hfsStore.getState().session;
-                    const snapshot = await window.pywebview.api.get_midi_take(clipId, null);
+                    const snapshot = await window.__mockApi.get_midi_take(clipId, null);
                     return {
                         visible: state.midiEditor.visibleChannels,
                         write: state.midiEditor.defaultChannel,
@@ -8475,7 +8475,7 @@ try {
                         type: "session/setMidiEditorBinding",
                         payload: { clipId: id, takeId: "midi-a" },
                     });
-                    const snapshot = await window.pywebview.api.get_midi_take(id, "midi-a");
+                    const snapshot = await window.__mockApi.get_midi_take(id, "midi-a");
                     return {
                         binding: window.__hfsStore.getState().session.midiEditorBinding,
                         notes: snapshot?.snapshot?.data?.notes?.length ?? -1,
