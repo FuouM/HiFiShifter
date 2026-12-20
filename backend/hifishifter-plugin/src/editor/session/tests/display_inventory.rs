@@ -70,6 +70,17 @@ fn ui_inventory_keeps_the_materialized_source_for_game_and_pitch() {
             "inventory replaced the authorized PCM path: {source}"
         );
         assert_eq!(editor.check_source(&source), SourceCheck::Ready);
+        // 【先停 actor 再直接调用】`refresh_ui_geometry` 只在 actor 线程上运行：编辑器时间线
+        // 不参与文档锁序（见 `EditorTimelineLock`），它与 `document.edits` 的两种嵌套只在
+        // 单线程上成立。actor 的 idle pump 同时跑同一函数时，两条线程各持一把、互等另一把。
+        editor.queue.send(Job::Close).unwrap();
+        editor
+            .worker
+            .lock_or_recover()
+            .take()
+            .unwrap()
+            .join()
+            .unwrap();
         document.ui_geometry_revision.fetch_add(1, Ordering::AcqRel);
         editor.refresh_ui_geometry(&document, false);
         assert_eq!(
