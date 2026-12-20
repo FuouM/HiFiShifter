@@ -63,7 +63,7 @@ fn fragment_summary(fragment: &ProjectFragment) -> String {
 
 fn fragment_summary_with_reaper(
     fragment: &ProjectFragment,
-    reaper: Option<&crate::reaper_export::ReaperExportResult>,
+    reaper: Option<&hifishifter_kernel::interchange::reaper::export::ReaperExportResult>,
 ) -> String {
     let mut summary = fragment_summary(fragment);
     if let Some(reaper) = reaper {
@@ -132,31 +132,40 @@ fn schedule_dyn_orig_for_roots(
 fn build_reaper_clipboard(
     timeline: &crate::state::TimelineState,
     clip_ids: &[String],
-) -> Option<crate::reaper_export::ReaperExportResult> {
+) -> Option<hifishifter_kernel::interchange::reaper::export::ReaperExportResult> {
     // The param-line -> envelope curve view is pre-resolved from the live timeline (pitch_orig,
     // child-track offset curves and root extra_curves are complete only on live state).
-    let curves_by_clip: std::collections::BTreeMap<String, crate::reaper_export::ClipExportCurves> =
-        clip_ids
-            .iter()
-            .filter_map(|clip_id| {
-                timeline
-                    .clips
-                    .iter()
-                    .find(|clip| &clip.id == clip_id)
-                    .map(|clip| {
-                        (
-                            clip.id.clone(),
-                            crate::reaper_export::build_clip_export_curves(timeline, clip),
-                        )
-                    })
-            })
-            .collect();
-    crate::reaper_export::build_reaper_clipboard(timeline, clip_ids, &curves_by_clip).ok()
+    let curves_by_clip: std::collections::BTreeMap<
+        String,
+        hifishifter_kernel::interchange::reaper::export::ClipExportCurves,
+    > = clip_ids
+        .iter()
+        .filter_map(|clip_id| {
+            timeline
+                .clips
+                .iter()
+                .find(|clip| &clip.id == clip_id)
+                .map(|clip| {
+                    (
+                        clip.id.clone(),
+                        hifishifter_kernel::interchange::reaper::export::build_clip_export_curves(
+                            timeline, clip,
+                        ),
+                    )
+                })
+        })
+        .collect();
+    hifishifter_kernel::interchange::reaper::export::build_reaper_clipboard(
+        timeline,
+        clip_ids,
+        &curves_by_clip,
+    )
+    .ok()
 }
 
 fn write_fragment(
     fragment: &ProjectFragment,
-    reaper: Option<&crate::reaper_export::ReaperExportResult>,
+    reaper: Option<&hifishifter_kernel::interchange::reaper::export::ReaperExportResult>,
 ) -> Result<(), String> {
     let summary = fragment_summary_with_reaper(fragment, reaper);
     let bytes = fragment.encode()?;

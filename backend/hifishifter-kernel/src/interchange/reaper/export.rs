@@ -1,6 +1,6 @@
 //! Convert selected HiFiShifter clips into REAPERMedia clipboard data.
 
-use crate::reaper_parser::{
+use crate::interchange::reaper::parser::{
     item_time_to_take_env_u, ReaperData, ReaperEnvelope, ReaperIgnTempo, ReaperItem,
     ReaperMidiEvent, ReaperMidiSourceData, ReaperSource, ReaperTrack,
 };
@@ -64,7 +64,7 @@ fn source_bounds(take: &ClipTake, clip_length_sec: f64) -> (f64, f64) {
 fn reaper_source_type(path: &str) -> &'static str {
     let path = std::path::Path::new(path);
 
-    if hifishifter_kernel::media::is_video_extension(path) {
+    if crate::media::is_video_extension(path) {
         return "VIDEO";
     }
 
@@ -77,7 +77,7 @@ fn reaper_source_type(path: &str) -> &'static str {
 }
 
 /// Builds the `<SOURCE>` block of a take. `section` = `Some((mode, start, length))` writes a
-/// `SECTION` wrapper, `None` a bare source; `MODE` bits: `hifishifter_kernel::take_geometry`.
+/// `SECTION` wrapper, `None` a bare source; `MODE` bits: `crate::take_geometry`.
 fn audio_source(take: &ClipTake, section: Option<(i32, f64, f64)>) -> ReaperSource {
     let path = take.source_path.clone().unwrap_or_default();
     let mut source = ReaperSource::new();
@@ -104,7 +104,7 @@ fn midi_source(take: &ClipTake, bpm: f64) -> ReaperSource {
         .unwrap_or(960)
         .clamp(24, 32767);
     let owned_notes;
-    let notes: &[hifishifter_kernel::midi_import::MidiNoteEvent] = if let Some(data) = data {
+    let notes: &[crate::midi_import::MidiNoteEvent] = if let Some(data) = data {
         owned_notes = if data.has_pitch_source() {
             data.baked_notes()
         } else {
@@ -138,12 +138,12 @@ fn midi_source(take: &ClipTake, bpm: f64) -> ReaperSource {
         for event in &data.expression {
             let tick = tick_at(event.time_sec);
             let (status, data1, data2) = match &event.kind {
-                hifishifter_kernel::midi_take::MidiExpressionKind::ControlChange {
+                crate::midi_take::MidiExpressionKind::ControlChange {
                     channel,
                     controller,
                     value,
                 } => (0xB0 | channel.min(&15), *controller & 0x7F, *value & 0x7F),
-                hifishifter_kernel::midi_take::MidiExpressionKind::PitchBend { channel, value } => {
+                crate::midi_take::MidiExpressionKind::PitchBend { channel, value } => {
                     let raw = (*value as i32 + 8192).clamp(0, 16383) as u16;
                     (
                         0xE0 | channel.min(&15),
@@ -151,15 +151,13 @@ fn midi_source(take: &ClipTake, bpm: f64) -> ReaperSource {
                         ((raw >> 7) & 0x7F) as u8,
                     )
                 }
-                hifishifter_kernel::midi_take::MidiExpressionKind::ProgramChange {
-                    channel,
-                    program,
-                } => (0xC0 | channel.min(&15), *program & 0x7F, 0),
-                hifishifter_kernel::midi_take::MidiExpressionKind::ChannelAftertouch {
-                    channel,
-                    value,
-                } => (0xD0 | channel.min(&15), *value & 0x7F, 0),
-                hifishifter_kernel::midi_take::MidiExpressionKind::PolyAftertouch {
+                crate::midi_take::MidiExpressionKind::ProgramChange { channel, program } => {
+                    (0xC0 | channel.min(&15), *program & 0x7F, 0)
+                }
+                crate::midi_take::MidiExpressionKind::ChannelAftertouch { channel, value } => {
+                    (0xD0 | channel.min(&15), *value & 0x7F, 0)
+                }
+                crate::midi_take::MidiExpressionKind::PolyAftertouch {
                     channel,
                     key,
                     value,
@@ -200,7 +198,7 @@ fn midi_source(take: &ClipTake, bpm: f64) -> ReaperSource {
 }
 
 fn fill_reaper_take(
-    dest: &mut crate::reaper_parser::ReaperTake,
+    dest: &mut crate::interchange::reaper::parser::ReaperTake,
     take: &ClipTake,
     clip_length_sec: f64,
     bpm: f64,
@@ -223,8 +221,7 @@ fn fill_reaper_take(
     dest.play_rate = vec![rate, 1.0, 0.0, -1.0, 0.0, 0.0025];
     // Channel mode write-back (0..=4 map to REAPER CHANMODE). Multi-channel encodings >= 5 were
     // downgraded to the five modes on import and cannot be restored; expected.
-    dest.chan_mode =
-        hifishifter_kernel::channel_mode::TakeChannelMode::to_reaper_chanmode(take.channel_mode);
+    dest.chan_mode = crate::channel_mode::TakeChannelMode::to_reaper_chanmode(take.channel_mode);
 
     let has_midi = take
         .midi_take
@@ -265,8 +262,8 @@ fn fill_reaper_take(
             dest.source = Some(audio_source(
                 take,
                 Some((
-                    hifishifter_kernel::take_geometry::SECTION_MODE_WHOLE_SOURCE
-                        | hifishifter_kernel::take_geometry::SECTION_MODE_REVERSED,
+                    crate::take_geometry::SECTION_MODE_WHOLE_SOURCE
+                        | crate::take_geometry::SECTION_MODE_REVERSED,
                     0.0,
                     anchor,
                 )),
@@ -285,16 +282,12 @@ fn fill_reaper_take(
         // the media length fall back to `MODE 2` (reverse inside the section, `SOFFS 0`).
         let (mode, section_start, s_offs) = match media_dur.filter(|d| end <= *d + 1e-9) {
             Some(axis) => (
-                hifishifter_kernel::take_geometry::SECTION_MODE_WHOLE_SOURCE
-                    | hifishifter_kernel::take_geometry::SECTION_MODE_REVERSED,
+                crate::take_geometry::SECTION_MODE_WHOLE_SOURCE
+                    | crate::take_geometry::SECTION_MODE_REVERSED,
                 0.0,
                 (axis - end).max(0.0),
             ),
-            None => (
-                hifishifter_kernel::take_geometry::SECTION_MODE_REVERSED,
-                start,
-                0.0,
-            ),
+            None => (crate::take_geometry::SECTION_MODE_REVERSED, start, 0.0),
         };
         dest.s_offs = s_offs;
         dest.source = Some(audio_source(take, Some((mode, section_start, source_span))));
@@ -388,7 +381,7 @@ fn build_item(
         if idx == active_idx {
             continue;
         }
-        let mut dest = crate::reaper_parser::ReaperTake::default();
+        let mut dest = crate::interchange::reaper::parser::ReaperTake::default();
         if fill_reaper_take(
             &mut dest,
             take,
@@ -409,8 +402,8 @@ fn build_item(
 // ─── parameter lines to REAPER envelopes ─────────────────────────────────────
 
 // Simplification tolerance and breakpoint algorithm live only in
-// `hifishifter_kernel::pitch_bridge` (shared with the plugin bridge).
-use hifishifter_kernel::pitch_bridge::{
+// `crate::pitch_bridge` (shared with the plugin bridge).
+use crate::pitch_bridge::{
     simplify_breakpoints, SIMPLIFY_TOLERANCE_PAN, SIMPLIFY_TOLERANCE_PITCH,
     SIMPLIFY_TOLERANCE_VOLUME,
 };
@@ -478,11 +471,8 @@ pub fn build_clip_export_curves(timeline: &TimelineState, clip: &Clip) -> ClipEx
         .unwrap_or(5.0);
     // Same conversion as pitch (`frame_grid`): volume/pan slices must land on the frames the
     // assembly side writes, or the envelopes are one frame apart.
-    let (start_frame, end_frame) = hifishifter_kernel::frame_grid::clip_frame_window(
-        clip.start_sec,
-        clip.length_sec,
-        frame_period_ms,
-    );
+    let (start_frame, end_frame) =
+        crate::frame_grid::clip_frame_window(clip.start_sec, clip.length_sec, frame_period_ms);
     let frame_count = end_frame - start_frame;
 
     let merged_curve = |key: &str| -> Option<Vec<f32>> {
@@ -518,10 +508,10 @@ pub fn build_clip_export_curves(timeline: &TimelineState, clip: &Clip) -> ClipEx
         // Unrecognised-frame filling lives only at this seam (clipboard and `.rpp` export both
         // go through here), so `build_take_pitch_envelope` only writes.
         pitch_offset: if root_compose_enabled {
-            hifishifter_kernel::pitch_editing::compute_clip_take_pitch_offsets(
+            crate::pitch_editing::compute_clip_take_pitch_offsets(
                 timeline,
                 clip,
-                &hifishifter_kernel::pitch_editing::take_pitch_fill_policy(frame_period_ms),
+                &crate::pitch_editing::take_pitch_fill_policy(frame_period_ms),
             )
         } else {
             None
@@ -594,7 +584,7 @@ fn build_track_envseg_envelopes(
     timeline: &TimelineState,
 ) -> Vec<ReaperEnvelope> {
     // QN fields come from the tempo map integral (native semantics; not seconds x constant BPM).
-    let converter = crate::commands::TempoTickConverter::new(timeline, timeline.bpm);
+    let converter = crate::midi_export::TempoTickConverter::new(timeline, timeline.bpm);
     let qn_at = move |sec: f64| -> f64 { converter.sec_to_qn(sec) };
     let mut out = Vec::new();
     build_envseg_for_key(
@@ -669,8 +659,10 @@ fn build_envseg_for_key(
                         let value = match key {
                             // VOLENV2 = absolute value (fader x curve multiplier).
                             EnvSegKey::Volume => (volume_factor * *v as f64)
-                                .clamp(0.0, f64::from(hifishifter_kernel::gain::GAIN_MAX)),
-                            EnvSegKey::Pan => crate::reaper_pan::hifi_pan_to_reaper(*v as f64),
+                                .clamp(0.0, f64::from(crate::gain::GAIN_MAX)),
+                            EnvSegKey::Pan => {
+                                crate::interchange::reaper::pan::hifi_pan_to_reaper(*v as f64)
+                            }
                         };
                         (t, value)
                     })
@@ -766,7 +758,7 @@ pub fn build_reaper_clipboard(
     // Shared empty view for clips without curve data (lives for the whole export).
     let empty_curves = ClipExportCurves::default();
     // Dual time base QN conversion (native clipboard POSITION/LENGTH/ENVSEG carry tempo-map QN).
-    let qn_converter = crate::commands::TempoTickConverter::new(timeline, timeline.bpm);
+    let qn_converter = crate::midi_export::TempoTickConverter::new(timeline, timeline.bpm);
     let qn_at = move |sec: f64| -> f64 { qn_converter.sec_to_qn(sec) };
     let qn_at = &qn_at;
 
@@ -832,7 +824,7 @@ pub fn build_reaper_clipboard(
     }
 
     let exported_clip_count = data.tracks.iter().map(|track| track.items.len()).sum();
-    let bytes = crate::reaper_parser::serialize_reaper_clipboard(&data, false);
+    let bytes = crate::interchange::reaper::parser::serialize_reaper_clipboard(&data, false);
     Ok(ReaperExportResult {
         bytes,
         exported_clip_count,
@@ -843,10 +835,10 @@ pub fn build_reaper_clipboard(
 
 /// Round-trip helper used by tests.
 #[cfg(test)]
-pub(crate) fn parse_for_test(bytes: &[u8]) -> crate::reaper_parser::ReaperData {
-    crate::reaper_parser::parse_clipboard_bytes(bytes).expect("parse exported REAPER clipboard")
+pub(crate) fn parse_for_test(bytes: &[u8]) -> crate::interchange::reaper::parser::ReaperData {
+    crate::interchange::reaper::parser::parse_clipboard_bytes(bytes)
+        .expect("parse exported REAPER clipboard")
 }
 
 #[cfg(test)]
-#[path = "reaper_export/tests.rs"]
 mod tests;

@@ -1,6 +1,6 @@
-# reaper_parser.rs
+# interchange::reaper::parser
 
-Source: `backend/src-tauri/src/import/reaper_parser.rs`
+Source: `backend/hifishifter-kernel/src/interchange/reaper/parser.rs` (children: `parser/model.rs`, `parser/write.rs`)
 
 Parses the REAPER RPP text format (project files and clipboard data) into intermediate data
 structures consumed by `reaper_import` and written back by `reaper_export`.

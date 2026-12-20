@@ -1,7 +1,7 @@
 use super::*;
+use crate::midi_import::MidiNoteEvent;
+use crate::pitch_bridge::{UnvoicedFill, UnvoicedFillPolicy};
 use crate::state::TimelineState;
-use hifishifter_kernel::midi_import::MidiNoteEvent;
-use hifishifter_kernel::pitch_bridge::{UnvoicedFill, UnvoicedFillPolicy};
 
 #[test]
 fn multi_take_export_uses_reaper_takevolpan_layout() {
@@ -337,8 +337,8 @@ fn reversed_clip_exports_the_host_own_mirror_encoding() {
     let source = item.default_take.source.as_ref().unwrap();
     assert_eq!(
         source.section_mode,
-        hifishifter_kernel::take_geometry::SECTION_MODE_WHOLE_SOURCE
-            | hifishifter_kernel::take_geometry::SECTION_MODE_REVERSED
+        crate::take_geometry::SECTION_MODE_WHOLE_SOURCE
+            | crate::take_geometry::SECTION_MODE_REVERSED
     );
     assert_eq!(source.section_start_sec, Some(0.0));
     assert!((source.section_length_sec.unwrap_or(-1.0) - 3.0).abs() < 1e-9);
@@ -459,8 +459,8 @@ fn reversed_loop_clip_exports_whole_file_section_with_anchor() {
     // The host's own encoding: `MODE 3` (whole media + reverse) + mirrored SOFFS.
     assert_eq!(
         source.section_mode,
-        hifishifter_kernel::take_geometry::SECTION_MODE_WHOLE_SOURCE
-            | hifishifter_kernel::take_geometry::SECTION_MODE_REVERSED,
+        crate::take_geometry::SECTION_MODE_WHOLE_SOURCE
+            | crate::take_geometry::SECTION_MODE_REVERSED,
         "倒放必须写成 MODE 3（读侧的证据见 take_geometry 的模块文档）"
     );
     assert_eq!(
@@ -635,8 +635,7 @@ fn pitch_env_zero_frames_mean_no_correction() {
     );
     let clip = timeline.clips.iter().find(|c| c.id == clip_id).unwrap();
     let result =
-        hifishifter_kernel::pitch_editing::compute_clip_export_pitch_offsets(&timeline, clip)
-            .expect("offsets");
+        crate::pitch_editing::compute_clip_export_pitch_offsets(&timeline, clip).expect("offsets");
     assert_eq!(result.offsets, vec![2.0, 0.0, 0.0]);
 }
 
@@ -836,8 +835,7 @@ fn export_pitch_offsets_fold_child_scale_and_cents_offsets() {
     );
     let clip = timeline.clips.iter().find(|c| c.id == clip_id).unwrap();
     let result =
-        hifishifter_kernel::pitch_editing::compute_clip_export_pitch_offsets(&timeline, clip)
-            .expect("offsets");
+        crate::pitch_editing::compute_clip_export_pitch_offsets(&timeline, clip).expect("offsets");
     assert_eq!(result.offsets, vec![2.5, 2.5]);
 }
 
@@ -1026,10 +1024,10 @@ fn the_zero_policy_exports_the_same_points_as_before_the_fill() {
     let (timeline, clip_id) = pitch_timeline(orig, edit);
     let clip = timeline.clips.iter().find(|c| c.id == clip_id).unwrap();
 
-    let raw = hifishifter_kernel::pitch_editing::compute_clip_export_pitch_offsets(&timeline, clip)
+    let raw = crate::pitch_editing::compute_clip_export_pitch_offsets(&timeline, clip)
         .expect("offsets")
         .offsets;
-    let zero = hifishifter_kernel::pitch_editing::compute_clip_take_pitch_offsets(
+    let zero = crate::pitch_editing::compute_clip_take_pitch_offsets(
         &timeline,
         clip,
         &policy_for(UnvoicedFill::Zero),
@@ -1073,7 +1071,7 @@ fn filling_never_increases_the_envelope_point_count() {
     let (timeline, clip_id) = pitch_timeline(orig, edit);
     let clip = timeline.clips.iter().find(|c| c.id == clip_id).unwrap();
     let count = |fill: UnvoicedFill| {
-        let values = hifishifter_kernel::pitch_editing::compute_clip_take_pitch_offsets(
+        let values = crate::pitch_editing::compute_clip_take_pitch_offsets(
             &timeline,
             clip,
             &policy_for(fill),
@@ -1305,8 +1303,8 @@ fn pan_export_import_round_trip_preserves_hifi_values() {
 
     let export = build_reaper_clipboard(&timeline, &[clip_id], &curves_by_clip).expect("export");
     let parsed = parse_for_test(&export.bytes);
-    let result =
-        crate::reaper_import::test_import_items_for_round_trip(parsed, 0.0).expect("re-import");
+    let result = crate::interchange::reaper::import::test_import_items_for_round_trip(parsed, 0.0)
+        .expect("re-import");
     let params = result
         .timeline
         .params_by_root_track
@@ -1399,8 +1397,8 @@ fn envelope_round_trip_aligns_first_position_to_paste_cursor() {
     // Export side: absolute position.
     assert!((parsed.tracks[0].items[0].position - 45.0).abs() < 1e-9);
 
-    let result =
-        crate::reaper_import::test_import_items_for_round_trip(parsed, 10.0).expect("re-import");
+    let result = crate::interchange::reaper::import::test_import_items_for_round_trip(parsed, 10.0)
+        .expect("re-import");
     let clip = &result.timeline.clips[0];
     assert!(
         (clip.start_sec - 10.0).abs() < 1e-6,
@@ -1656,8 +1654,8 @@ fn envelope_export_round_trips_to_import_curves() {
     let parsed = parse_for_test(&export.bytes);
 
     // Importer side (target fader 1.0: division unchanged).
-    let result =
-        crate::reaper_import::test_import_items_for_round_trip(parsed, 0.0).expect("re-import");
+    let result = crate::interchange::reaper::import::test_import_items_for_round_trip(parsed, 0.0)
+        .expect("re-import");
     let params = result
         .timeline
         .params_by_root_track

@@ -2,49 +2,13 @@
 // clipboard, parse it and import into the current timeline. The platform read lives in the
 // shared clipboard crate (`hifishifter_clipboard::reaper_media`).
 
-use crate::reaper_import;
 use crate::state::AppState;
+use hifishifter_kernel::interchange::merge;
+use hifishifter_kernel::interchange::reaper::import as reaper_import;
 use hifishifter_kernel::pitch_analysis;
 use hifishifter_kernel::sync::MutexExt;
 
 use super::core::get_timeline_state_from_ref;
-
-/// Merges an imported curve into the existing root entry by overwriting its "non-default span".
-///
-/// - `imported` is a timeline-global frame array (same frame base as the root entry, 5 ms);
-/// - span = first..last frame that deviates from the default; overwrite inside the span and
-///   leave existing data outside it untouched;
-/// - where the curve is too short, fill with the parameter default (volume=1.0, pan=0.0).
-fn merge_extra_curve_entry(
-    existing: &mut crate::state::TrackParamsState,
-    key: &str,
-    imported: &[f32],
-) {
-    let default_value: f32 = match key {
-        "volume" | "hifigan_volume" => 1.0,
-        "pan" => 0.0,
-        _ => 0.0,
-    };
-    let Some(first) = imported
-        .iter()
-        .position(|v| (v - default_value).abs() > 1e-6)
-    else {
-        return;
-    };
-    let last = imported
-        .iter()
-        .rposition(|v| (v - default_value).abs() > 1e-6)
-        .unwrap_or(first);
-    let required_len = last + 1;
-    let curve = existing
-        .extra_curves
-        .entry(key.to_string())
-        .or_insert_with(|| vec![default_value; required_len]);
-    if curve.len() < required_len {
-        curve.resize(required_len, default_value);
-    }
-    curve[first..=last].copy_from_slice(&imported[first..=last]);
-}
 
 // ---------------------------------------------------------------------------
 // MIDI clipboard read ("Standard MIDI File")
@@ -158,21 +122,8 @@ pub(super) fn paste_reaper_clipboard(
     };
 
     // Tracks that need compose_enabled
-    let tracks_needing_compose: Vec<String> = result
-        .timeline
-        .params_by_root_track
-        .keys()
-        .filter(|tid| {
-            result
-                .timeline
-                .params_by_root_track
-                .get(*tid)
-                .and_then(|p| p.pending_pitch_offset.as_ref())
-                .map(|offsets| offsets.iter().any(|&v| v.abs() > 1e-6))
-                .unwrap_or(false)
-        })
-        .cloned()
-        .collect();
+    let tracks_needing_compose =
+        merge::tracks_with_pitch_offset(&result.timeline.params_by_root_track);
 
     // Per-take fingerprint / header probing is disk IO: clone and fill BEFORE taking the
     // timeline lock so no O(takes) IO happens under it.
@@ -194,63 +145,22 @@ pub(super) fn paste_reaper_clipboard(
     {
         let mut tl = state.timeline.lock_or_recover();
 
-        // New tracks: merge into the existing timeline (order = existing root count) and
-        // rewrite sibling order (shared entry: append_imported_tracks).
-        tl.append_imported_tracks(result.timeline.tracks.clone());
-
-        // Merge clips (file metadata was filled outside the lock)
-        for c in prepared_clips {
-            tl.clips.push(c);
-        }
-
-        // Merge pitch params (pending_pitch_offset merges into an existing entry). Curve keys
-        // (volume/pan) merge into the existing root entry by non-default-span overwrite; the
-        // paste target may be a child track, so curves/pending always go to its root track.
-        for (track_id, new_params) in &result.timeline.params_by_root_track {
-            let root_id = tl
-                .resolve_root_track_id(track_id)
-                .unwrap_or_else(|| track_id.clone());
-            if let Some(existing) = tl.params_by_root_track.get_mut(&root_id) {
-                // Track already has pitch data: only set the pending offset
-                if let Some(ref offsets) = new_params.pending_pitch_offset {
-                    existing.pending_pitch_offset = Some(offsets.clone());
-                }
-                // Envelope promotion / ENVSEG segment curves: overwrite the imported non-default
-                // span (existing user automation outside it is untouched).
-                for (key, imported) in &new_params.extra_curves {
-                    merge_extra_curve_entry(existing, key, imported);
-                }
-            } else {
-                tl.params_by_root_track.insert(root_id, new_params.clone());
-            }
-        }
-
-        // Enable compose_enabled for tracks with a pitch offset
-        for track in &mut tl.tracks {
-            if tracks_needing_compose.contains(&track.id) && !track.compose_enabled {
-                track.compose_enabled = true;
-            }
-        }
-
-        // Update the project length (if needed)
-        let max_end = tl
-            .clips
-            .iter()
-            .map(|c| c.start_sec + c.length_sec)
-            .fold(tl.project_sec, f64::max);
-        tl.project_sec = max_end;
+        // New tracks (order = existing root count), clips (file metadata was filled outside
+        // the lock), params (pending offset and curve spans go to the root of the target
+        // track), compose_enabled for tracks with a pitch offset, and the project length.
+        merge::merge_import(
+            &mut tl,
+            result.timeline.tracks.clone(),
+            prepared_clips,
+            result.timeline.params_by_root_track.clone(),
+            merge::ParamsMerge::ReaperPaste,
+            &tracks_needing_compose,
+        );
 
         state.audio_engine.update_timeline(tl.clone());
 
         // Trigger pitch analysis for imported MIDI pitch-reference clips
-        let midi_root_tracks: Vec<String> = tl
-            .clips
-            .iter()
-            .filter(|c| c.has_pitch_source())
-            .filter_map(|c| tl.resolve_root_track_id(&c.track_id))
-            .collect::<std::collections::HashSet<_>>()
-            .into_iter()
-            .collect();
+        let midi_root_tracks = merge::pitch_source_roots(&tl);
         drop(tl);
         for root_id in &midi_root_tracks {
             pitch_analysis::maybe_schedule_pitch_orig(&state.timeline, root_id);

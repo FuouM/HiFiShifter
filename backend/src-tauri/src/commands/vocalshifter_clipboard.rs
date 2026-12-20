@@ -1,5 +1,6 @@
 use crate::state::AppState;
 use hifishifter_clipboard::vocalshifter::VsClipboardKind;
+use hifishifter_kernel::interchange::merge;
 use hifishifter_kernel::pitch_analysis;
 use hifishifter_kernel::sync::MutexExt;
 
@@ -330,10 +331,10 @@ fn paste_clb_vslib_param(
             "pan" => point.pan as f32,
             // VS DYN is a target level multiplier (1.0 = VS reference level). Known limitation:
             // the VS clipboard carries only dynEdit, not dynOrg (which exists only in VS project
-            // point data, see import/vocalshifter_import.rs), so it cannot be converted by
+            // point data, see hifishifter_kernel::interchange::vocalshifter), so it cannot be converted by
             // `dynEdit/dynOrg` gain semantics; dyn_edit is written directly and the pasted loudness
             // may differ from VS by the reference level. The project import path folds dyn gain
-            // into volume (avg_dyn in import/vocalshifter_import.rs) and has no such issue.
+            // into volume (avg_dyn in hifishifter_kernel::interchange::vocalshifter) and has no such issue.
             "dyn" => point.dyn_edit as f32,
             "breathiness" => point.breathiness as f32,
             _ => continue,
@@ -411,7 +412,7 @@ fn paste_vsp_project(state: &AppState, path: &std::path::Path) -> serde_json::Va
         (tl.playhead_sec, sel_idx, ordered, next_track_order)
     };
 
-    let mut result = match crate::vocalshifter_import::import_vsp_clipboard(
+    let mut result = match hifishifter_kernel::interchange::vocalshifter::import_vsp_clipboard(
         &data,
         vsp_dir,
         playhead_sec,
@@ -462,99 +463,22 @@ fn paste_vsp_project(state: &AppState, path: &std::path::Path) -> serde_json::Va
         let mut tl = state.timeline.lock_or_recover();
         state.checkpoint_timeline(&tl, crate::state::HistoryOp::ImportVocalShifter);
 
-        // Merge imported tracks (order = existing root count) + rewrite sibling order
-        // (append_imported_tracks).
-        tl.append_imported_tracks(result.timeline.tracks.clone());
-
-        // Merge clips (file metadata was filled outside the lock)
-        for c in prepared_clips {
-            tl.clips.push(c);
-        }
-
-        for (track_id, new_params) in &result.timeline.params_by_root_track {
-            // This root track's algorithm (decides how parameter defaults resolve).
-            let merge_kind = tl
-                .tracks
-                .iter()
-                .find(|t| &t.id == track_id)
-                .map(|t| crate::state::SynthPipelineKind::from_track_algo(&t.pitch_analysis_algo))
-                .unwrap_or(crate::state::SynthPipelineKind::NsfHifiganOnnx);
-            if let Some(existing) = tl.params_by_root_track.get_mut(track_id) {
-                // Track already has user pitch: keep user frames, accept new data only on frames
-                // with no edit yet; overwriting per frame would replace the user's tuned pitch.
-                if new_params.pitch_edit_user_modified {
-                    let len = existing.pitch_edit.len().max(new_params.pitch_edit.len());
-                    if existing.pitch_edit.len() < len {
-                        existing.pitch_edit.resize(len, 0.0);
-                        existing.pitch_orig.resize(len, 0.0);
-                    }
-                    for (i, &v) in new_params.pitch_edit.iter().enumerate() {
-                        if v <= 0.0 || i >= existing.pitch_edit.len() {
-                            continue;
-                        }
-                        let existing_value = existing.pitch_edit[i];
-                        if !(existing_value.is_finite() && existing_value.abs() > 1e-6) {
-                            existing.pitch_edit[i] = v;
-                        }
-                    }
-                    existing.pitch_edit_user_modified = true;
-                }
-                // Merge extra_curves: overwrite non-default values per frame (like the pitch merge)
-                for (key, new_curve) in &new_params.extra_curves {
-                    // Reference = the "no data on this frame" value: for dyn the keep-original
-                    // sentinel, not the descriptor default 1.0 (that would flatten the level).
-                    let default_val =
-                        hifishifter_kernel::renderer::common_params::automation_curve_pad_value(
-                            merge_kind, key,
-                        );
-                    let existing_curve = existing
-                        .extra_curves
-                        .entry(key.clone())
-                        .or_insert_with(|| vec![default_val; new_curve.len()]);
-                    if existing_curve.len() < new_curve.len() {
-                        existing_curve.resize(new_curve.len(), default_val);
-                    }
-                    for (i, &v) in new_curve.iter().enumerate() {
-                        if (v - default_val).abs() > 1e-6 && i < existing_curve.len() {
-                            existing_curve[i] = v;
-                        }
-                    }
-                }
-                // Merge extra_params (overwrite existing values)
-                for (key, &val) in &new_params.extra_params {
-                    existing.extra_params.insert(key.clone(), val);
-                }
-            } else {
-                tl.params_by_root_track
-                    .insert(track_id.clone(), new_params.clone());
-            }
-        }
-
-        // Enable compose_enabled for tracks with pitch data
-        for track in &mut tl.tracks {
-            if tracks_needing_compose.contains(&track.id) && !track.compose_enabled {
-                track.compose_enabled = true;
-            }
-        }
-
-        let max_end = tl
-            .clips
-            .iter()
-            .map(|c| c.start_sec + c.length_sec)
-            .fold(tl.project_sec, f64::max);
-        tl.project_sec = max_end;
+        // Imported tracks (order = existing root count), clips (file metadata was filled
+        // outside the lock), params (existing user pitch frames are kept), compose_enabled
+        // for tracks with pitch data, and the project length.
+        merge::merge_import(
+            &mut tl,
+            result.timeline.tracks.clone(),
+            prepared_clips,
+            result.timeline.params_by_root_track.clone(),
+            merge::ParamsMerge::VocalShifterPaste,
+            &tracks_needing_compose,
+        );
 
         state.audio_engine.update_timeline(tl.clone());
 
         // Trigger pitch analysis for imported MIDI pitch-reference clips
-        let midi_root_tracks: Vec<String> = tl
-            .clips
-            .iter()
-            .filter(|c| c.has_pitch_source())
-            .filter_map(|c| tl.resolve_root_track_id(&c.track_id))
-            .collect::<std::collections::HashSet<_>>()
-            .into_iter()
-            .collect();
+        let midi_root_tracks = merge::pitch_source_roots(&tl);
         drop(tl);
         for root_id in &midi_root_tracks {
             pitch_analysis::maybe_schedule_pitch_orig(&state.timeline, root_id);
