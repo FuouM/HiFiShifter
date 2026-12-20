@@ -5,7 +5,7 @@
 
 pub mod model;
 
-// `impl TimelineState` blocks split by domain. Types and free functions stay in `model.rs`;
+// `impl TimelineState` blocks split by domain. Types and free functions live under `model/`;
 // each file holds only the methods of its domain.
 mod clip_policy;
 mod clips;

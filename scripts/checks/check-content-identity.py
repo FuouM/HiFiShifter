@@ -30,6 +30,9 @@ import pathlib
 import re
 import sys
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from _rust_source import is_test_source  # noqa: E402
+
 if hasattr(sys.stdout, 'reconfigure'):
     sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 
@@ -43,19 +46,19 @@ KEY_PREFIX = 'clip_pitch_v'
 FORBIDDEN = {'build_clip_pitch_key'}
 
 # C. where the identity may be built / written.
-#    * state/model.rs          -- the type, its constructors and the fallback
+#    * state/model/{clip,take}.rs -- the type, its constructors and the fallback
 #    * editor/assembly.rs      -- ARA publish point (one clip per host item)
 #    * editor/session/import.rs-- Capture publish point (content fingerprints)
 #    * editor/session/analysis.rs -- test fixtures / session assembly
-#    * state/clips.rs, state/midi.rs, state/takes.rs -- clip editing paths that
+#    * state/clips/*.rs, state/midi.rs, state/takes.rs -- clip editing paths that
 #      carry the take's identity through a split / glue / bake
 CONSTRUCT_ALLOWLIST = {
-    'hifishifter-kernel/src/state/model.rs',
+    'hifishifter-kernel/src/state/model/clip.rs',
+    'hifishifter-kernel/src/state/model/take.rs',
     'hifishifter-kernel/src/editor/assembly.rs',
     'hifishifter-plugin/src/editor/session/import.rs',
 }
 WRITE_ALLOWLIST = CONSTRUCT_ALLOWLIST | {
-    'hifishifter-kernel/src/state/clips.rs',
     'hifishifter-kernel/src/state/midi.rs',
     'hifishifter-kernel/src/state/takes.rs',
     'hifishifter-plugin/src/render/extension/capture.rs',
@@ -79,8 +82,10 @@ def relative(path: pathlib.Path) -> str:
     return path.relative_to(ROOT).as_posix()
 
 
-def production_text(text: str) -> str:
-    """Drop the #[cfg(test)] tail -- fixtures may build identities freely."""
+def production_text(path: pathlib.Path, text: str) -> str:
+    """Drop test files and the #[cfg(test)] tail -- fixtures may build identities freely."""
+    if is_test_source(str(path)):
+        return ''
     match = TEST_MOD.search(text)
     return text[: match.start()] if match else text
 
@@ -94,7 +99,7 @@ def main() -> int:
         for match in re.finditer(KEY_PREFIX, text):
             line = text.count('\n', 0, match.start()) + 1
             prefix_hits.append(f'{where}:{line}')
-        live = production_text(text)
+        live = production_text(path, text)
         for name in FORBIDDEN:
             if name in live:
                 line = live.count('\n', 0, live.index(name)) + 1

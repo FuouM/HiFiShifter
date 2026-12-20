@@ -3,14 +3,12 @@
 //! Design notes: docs/backend/hifishifter-kernel/config.md
 
 mod defaults;
-mod plugin_musical;
 mod process_policy;
 mod settings;
 mod store;
 mod ui_settings;
 mod window_state;
 
-pub use plugin_musical::{PluginMusicalContext, PluginScalePoint};
 pub use process_policy::{
     channel_import_policy, channel_policy_test_guard, clip_policy, loop_new_clips_default,
     reaper_auto_take_pitch_write, set_channel_import_policy, set_loop_new_clips_default,

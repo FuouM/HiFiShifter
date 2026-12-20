@@ -1,6 +1,6 @@
-# config/plugin_musical.rs
+# state/model/plugin_musical.rs
 
-Source: `backend/hifishifter-kernel/src/config/plugin_musical.rs`
+Source: `backend/hifishifter-kernel/src/state/model/plugin_musical.rs`
 
 ## `UiSettings::plugin_musical_context`
 

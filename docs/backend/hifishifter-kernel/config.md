@@ -31,7 +31,8 @@ values derived from them. Recurring design rules across these modules:
   [render_cache](config/settings/render_cache.md),
   [channel_import](config/settings/channel_import.md). `silence.rs` and `recording.rs` have no page.
 - `config/process_policy.rs`: the process-wide cells ([page](config/process_policy.md)).
-- `config/plugin_musical.rs`: plugin musical context ([page](config/plugin_musical.md)).
+- `UiSettings::plugin_musical_context`: its type `PluginMusicalContext` lives in
+  `state/model/plugin_musical.rs` ([page](state/model/plugin_musical.md)).
 - `config/store.rs`: `AppConfig`, load / save / update and the file lock ([page](config/store.md)).
 - `config/window_state.rs`: window geometry (no page); `config/defaults.rs`: shared serde
   default helpers (no page).

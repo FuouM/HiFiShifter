@@ -2162,11 +2162,11 @@ pub(super) fn dispatch(
                      /{host_denominator}); the plugin stores the scale axis only"
                 ));
             }
-            let scale_points: Vec<hifishifter_kernel::config::PluginScalePoint> = points
+            let scale_points: Vec<hifishifter_kernel::state::PluginScalePoint> = points
                 .iter()
                 .filter_map(|point| {
                     let scale = point.scale.as_ref()?;
-                    Some(hifishifter_kernel::config::PluginScalePoint {
+                    Some(hifishifter_kernel::state::PluginScalePoint {
                         position_sec: point.position_sec,
                         key: scale.key.clone(),
                         name: scale.name.clone(),

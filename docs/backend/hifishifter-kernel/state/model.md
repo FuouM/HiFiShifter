@@ -15,7 +15,13 @@ became testable for the first time and this layer could move wholesale into `hif
 
 ## File layout
 
-This file holds every type definition (structs, enums, free functions, serde conventions). The
+`model.rs` only declares the submodules under `model/` and re-exports them (`pub use`), so
+`state::model::X` and `state::X` paths are unchanged. The submodules hold the type definitions
+(structs, enums, free functions, serde conventions) by topic: `clip.rs` (`Track`, `Clip`),
+`take.rs` (`ClipTake`), `timeline.rs` (`TimelineState`, `ProjectState`), `history.rs` (undo
+history), `fingerprint.rs`, `track_params.rs`, `clip_geometry.rs` (`clip_*_sec` and loop
+placement), `scale.rs`, `kinds.rs`, `payloads.rs`, `serde_maps.rs` and `defaults.rs` (serde
+default helpers). The
 `impl TimelineState` methods live by domain in sibling files (Rust allows one type to be
 implemented across files; see `mod.rs`): `clips.rs` (clip commands), `takes.rs` (take commands),
 `params.rs` (parameter curves), `tracks.rs` (track commands), `tempo.rs` (tempo / project

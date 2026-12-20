@@ -1,9 +1,9 @@
 //! Characterization of `glue_clips`: the fields of the produced clip with a successful bake and
 //! with a failed one (`None`), plus the bake plan the caller renders from.
 
-use super::*;
 use crate::audio_utils::WavInfo;
-use std::collections::HashMap;
+use crate::state::*;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 const BAKED_PATH: &str = "mock/glue_baked.wav";

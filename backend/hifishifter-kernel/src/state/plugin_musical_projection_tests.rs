@@ -1,7 +1,6 @@
 //! Contract tests for `plugin_musical_projection` (the ARA musical-context projection).
 
 use super::*;
-use crate::config::{PluginMusicalContext, PluginScalePoint};
 
 fn point(position_sec: f64, key: &str) -> PluginScalePoint {
     PluginScalePoint {

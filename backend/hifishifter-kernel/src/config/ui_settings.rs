@@ -3,12 +3,12 @@
 //! Design notes: docs/backend/hifishifter-kernel/config/ui_settings.md
 
 use super::defaults::{default_grid_size, default_true};
-use super::plugin_musical::PluginMusicalContext;
 use super::settings::{
     ChannelImportPolicy, FileBrowserViewSettings, FolderImportSettings, MidiEditorSettings,
     RenderCacheSettings, SearchSettings, SilenceDetectSettings, TimelineSnapSettings,
 };
 use crate::project::CustomScale;
+use crate::state::PluginMusicalContext;
 use crate::time_stretch::UserStretchAlgorithm;
 use crate::vibrato::VibratoPreset;
 

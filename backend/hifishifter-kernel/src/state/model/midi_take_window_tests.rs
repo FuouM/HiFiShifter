@@ -1,5 +1,6 @@
 use super::*;
 use crate::midi_import::MidiNoteEvent;
+use crate::midi_take::MidiTakeData;
 
 fn note(start_sec: f64, end_sec: f64) -> MidiNoteEvent {
     MidiNoteEvent {

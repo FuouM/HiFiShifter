@@ -55,7 +55,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 PAYLOAD_TYPE = "frontend/src/components/layout/timeline/hooks/bulkClipRemotePayloads.ts"
 WORKSPACE = "backend/hifishifter-plugin/src/editor/workspace.rs"
-PATCH = "backend/hifishifter-kernel/src/state/model.rs"
+PATCH = "backend/hifishifter-kernel/src/state/model/payloads.rs"
 HOST_EDIT = "backend/hifishifter-plugin/src/host/reaper/host_edit.rs"
 # The IPC surface: the command wrapper (`#[tauri::command(rename_all = "camelCase")]`,
 # so `take_gain` is the `takeGain` key the frontend sends) and its implementation.
@@ -219,7 +219,7 @@ REQUIRED = (
         "the dyn cache key must hash the item layer",
     ),
     (
-        "backend/hifishifter-kernel/src/state/clips.rs",
+        "backend/hifishifter-kernel/src/state/clips/glue.rs",
         r"glued\.clip_gain\s*=\s*1\.0;",
         "glue must reset the item layer after baking it into the WAV",
     ),
@@ -273,7 +273,12 @@ FORBIDDEN = (
         "the live engine must not read the raw take projection",
     ),
     (
-        "backend/hifishifter-kernel/src/state/model.rs",
+        "backend/hifishifter-kernel/src/state/model/clip.rs",
+        r"take[^\n]*clamp_gain\(",
+        "take gain must use clamp_take_gain (polarity-preserving), never clamp_gain",
+    ),
+    (
+        "backend/hifishifter-kernel/src/state/model/take.rs",
         r"take[^\n]*clamp_gain\(",
         "take gain must use clamp_take_gain (polarity-preserving), never clamp_gain",
     ),

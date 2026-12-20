@@ -1,9 +1,9 @@
-//! Plugin-form musical context (scale) persisted in the UI settings.
+//! Plugin-form musical context (scale) persisted in the UI settings (`config::UiSettings`).
 //!
-//! Design notes: docs/backend/hifishifter-kernel/config/plugin_musical.md
+//! Design notes: docs/backend/hifishifter-kernel/state/model/plugin_musical.md
 
 /// Plugin-form musical context (scale): same shape as the `ProjectState` field of the same
-/// name, but persisted in the user settings (see [`UiSettings::plugin_musical_context`]).
+/// name, but persisted in the user settings (see `config::UiSettings::plugin_musical_context`).
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct PluginMusicalContext {

@@ -6,13 +6,27 @@ The `TimelineState` clip command layer: add, move, delete, state patching, bulk 
 split (with transition options), glue, grouping, silence cut, import/replace and pitch-reference
 conversion.
 
-## Why a separate file
+## Why a separate module
 
 `state/model.rs` once held the type definitions and every `impl TimelineState` method in a single
-13k-line file, so any one-line change was reviewed inside ten thousand lines of context. This file
-only moves the clip-domain methods into their own `impl` block (Rust allows one type to be
-implemented across files). It is a purely mechanical move with zero behavior change; the types
-still live in `super::model`.
+13k-line file, so any one-line change was reviewed inside ten thousand lines of context. The
+clip-domain methods live in their own `impl` blocks (Rust allows one type to be implemented across
+files); the types live in `state::model`.
+
+## Module layout
+
+`clips.rs` only declares the submodules; each holds one `impl TimelineState` block:
+
+- `clips/add.rs`: `add_clip`, `select_clip`, `import_audio_item`, `replace_clip_sources`.
+- `clips/move_ops.rs`: `ripple_shift_clips`, `close_track_gaps_moves`, `remove_clips`, `move_clips`.
+- `clips/silence.rs`: `apply_silence_removal`.
+- `clips/patch.rs`: `set_clip_state`, `patch_clip_state`, `patch_clips_state`,
+  `normalize_clip_source_windows`, channel-decision commands.
+- `clips/bulk.rs`: `create_clips_bulk`, `duplicate_clips_bulk`.
+- `clips/split.rs`: split, split with transition, `split_clips_at*`.
+- `clips/glue.rs`: `glue_clips` and the pitch-clip glue.
+- `clips/group.rs`: group, ungroup, toggle group disabled.
+- `clips/pitch_reference.rs`: pitch-reference conversion and MIDI note remapping.
 
 ## Layering: no upward calls
 

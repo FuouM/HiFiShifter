@@ -9,8 +9,6 @@ prod 1203 backend/hifishifter-kernel/src/media.rs
 prod 1313 backend/hifishifter-kernel/src/midi_export.rs
 prod 1311 backend/hifishifter-kernel/src/midi_import.rs
 prod 2042 backend/hifishifter-kernel/src/pitch_editing.rs
-prod 2924 backend/hifishifter-kernel/src/state/clips.rs
-prod 3428 backend/hifishifter-kernel/src/state/model.rs
 prod 1426 backend/hifishifter-mcp/src/contract.rs
 prod 1516 backend/hifishifter-mcp/src/voicebank/library.rs
 prod 4593 backend/hifishifter-mcp/src/voicebank/plan.rs
