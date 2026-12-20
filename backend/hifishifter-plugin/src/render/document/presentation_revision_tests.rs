@@ -11,16 +11,10 @@ fn pcm(version: u64) -> crate::render::source::SourcePcm {
     }
 }
 
-/// **回归：同代重读也必须推进呈现代次。**
-///
-/// 【为什么这条是用户报障的原形】宿主每次重新授予样本访问（起播、前台恢复、
-/// 重同步）都会让插件把源重读一遍；读回来的是同一代内容，于是
-/// `editor_audio_revision` 刻意**不**推进（否则每次播放开始都会排一轮输出完全
-/// 相同的重渲染）。但界面要的恰恰是这一次：源从 `Revoked` 回到 `Published`，
-/// 已经画成占位的 clip 应当立刻拿到波形。
-///
-/// 旧实现两者都不推进 ⇒ 日志里就是 "re-read the same content generation 0"
-/// 之后仍然 `media ready=3 pending=2`，直到用户重新加载工程。
+/// Regression: a same-generation re-read must still advance the presentation revision.
+/// `editor_audio_revision` deliberately does not advance (it would queue an identical re-render at
+/// every play start), but the UI needs this one: a source back from `Revoked` to `Published`
+/// should turn placeholder clips into waveforms at once.
 #[test]
 fn a_same_generation_reread_still_refreshes_the_presentation() {
     let document = DocumentSession::new(50_001);
@@ -37,10 +31,8 @@ fn a_same_generation_reread_still_refreshes_the_presentation() {
     document.close();
 }
 
-/// **失败同样要上屏。**
-///
-/// 源读不出来时界面必须立刻报 `source_read_failed`，而不是等下一次几何刷新 ——
-/// 那段等待正是"所有 Clip 都在等宿主音频"的一部分。
+/// A failure must reach the UI too: `source_read_failed` is reported at once, not at the next
+/// geometry refresh.
 #[test]
 fn a_failed_read_also_refreshes_the_presentation() {
     let document = DocumentSession::new(50_002);
@@ -57,10 +49,8 @@ fn a_failed_read_also_refreshes_the_presentation() {
     document.close();
 }
 
-/// **装配发布 = 编辑器该看的内容变了。**
-///
-/// 这里钉的是"代次只在 `clip_ids` 变化时才推进"会漏掉的那一类：clip 集合没变、
-/// 媒体身份变了（占位 → 有源）。它正是粘贴后卡在"正在等待宿主完成音频分配"的形状。
+/// An assembly publish means the content the editor should see changed: pins the class missed by
+/// "advance only when `clip_ids` changes" (clip set unchanged, media identity changed).
 fn document_with_one_empty_track(project_sec: f64) -> Arc<DocumentSession> {
     let document = DocumentSession::new(50_003);
     *document
@@ -80,7 +70,7 @@ fn document_with_one_empty_track(project_sec: f64) -> Arc<DocumentSession> {
 #[test]
 fn publishing_an_assembly_always_advances_the_presentation() {
     let document = document_with_one_empty_track(1.0);
-    // 没有 ARA 模型 ⇒ 装配器按既有纪律不动已发布的时间线，本函数直接返回。
+    // No ARA model: the assembler leaves the published timeline alone and this returns at once.
     let before = document.presentation_revision.load(Ordering::Acquire);
     document.flush_pending_assembly();
     assert_eq!(
@@ -88,7 +78,7 @@ fn publishing_an_assembly_always_advances_the_presentation() {
         before,
         "没有脏标记时不得白跑一次呈现"
     );
-    // 模型交付过之后，同样的清单刷新就是一次真正的发布。
+    // Once the model was delivered, the same inventory refresh is a real publish.
     document.ara_model_seen.store(true, Ordering::Release);
     document.note_assembly_input_changed();
     document.flush_pending_assembly();
@@ -98,10 +88,8 @@ fn publishing_an_assembly_always_advances_the_presentation() {
     );
 }
 
-/// 【回归】连续为空**跨过预算**才说一次；说过之后不再重复。
-///
-/// 空轮是常态（拖动 clip 时每几百毫秒一次），所以一个都不该留痕迹；但持续为空
-/// 不是常态，10 s 之后值得让用户看见一条可读的话 —— 而且只看见一次。
+/// Regression: an empty streak is reported once when it **crosses the budget**, never repeated
+/// (empty rounds are normal while dragging a clip; a lasting one deserves one readable message).
 #[test]
 fn a_long_empty_streak_surfaces_once() {
     let document = DocumentSession::new(50_004);
@@ -125,7 +113,7 @@ fn a_long_empty_streak_surfaces_once() {
     document.close();
 }
 
-/// 【不回归】一旦发布了内容，连续为空的账就一笔勾销（下一次重新从零开始）。
+/// Once content is published the empty streak is wiped (the next one starts from zero).
 #[test]
 fn a_published_snapshot_clears_the_empty_streak() {
     let document = DocumentSession::new(50_005);
@@ -135,16 +123,17 @@ fn a_published_snapshot_clears_the_empty_streak() {
     document.clear_empty_rounds();
     assert_eq!(document.empty_rounds.load(Ordering::Acquire), 0);
     assert_eq!(document.empty_since_ms.load(Ordering::Acquire), 0);
-    // 清零之后重新开始计：单轮空不再是"跨过预算"。
+    // Counting restarts after the reset: one empty round no longer "crosses the budget".
     assert!(document.note_empty_round().is_none());
     document.close();
 }
 
-/// 【结构闸】100 次登记只该产生 1 次收口，且失败要退避而不是立刻重试。
+/// Structure gate: 100 registrations produce 1 settle, and a failure backs off instead of retrying
+/// at once.
 #[test]
 fn structure_changes_coalesce_and_failures_back_off() {
     let state = StructureGate::default();
-    // 合并窗口内：一次都不该到期。
+    // Inside the coalescing window: nothing falls due.
     for _ in 0..100 {
         state.note(StructureChange::EditSession);
     }
@@ -152,27 +141,27 @@ fn structure_changes_coalesce_and_failures_back_off() {
         state.due().is_none(),
         "合并窗口内不得收口：批量编辑的 N 次登记只能产生一次"
     );
-    // 窗口过后：到期，且读数说清这一轮合并了什么。
+    // After the window: due, and the reading says what this round merged.
     std::thread::sleep(std::time::Duration::from_millis(
         StructureGate::SETTLE_MS + 10,
     ));
     let request = state.due().expect("合并窗口过后必须到期");
     assert!(!request.starved, "安静下来之后收口不该被判成饿死");
     assert_eq!(state.last_merged(), 0, "还没开始收口，读数不该被消费");
-    // single-flight：第二个调用方必须直接返回。
+    // Single-flight: the second caller must return at once.
     let lease = state.begin().expect("第一个调用方必须拿到枚举权");
     assert!(state.begin().is_none(), "同一文档同一时刻只允许一次枚举");
-    // 【读数在 begin 时取走】100 次登记全在这一轮里。
+    // The reading is taken at `begin`: all 100 registrations are in this round.
     assert_eq!(state.last_merged(), 100);
     assert_eq!(state.last_reasons(), "edit:100");
     drop(lease);
-    // 失败：进入退避，期间 due() 必须为 None（否则就是现场那条自激）。
+    // Failure: back off; `due()` must be None meanwhile (else the field self-excitation).
     let mut lease = state.begin().expect("失败之后仍可重新取得枚举权");
     lease.abort();
     assert!(state.blocked(), "失败必须进入退避窗口");
     assert!(state.due().is_none(), "退避期间不得重试");
     assert_eq!(state.failures(), 1);
-    // 成功：清 dirty、清失败计数。
+    // Success: clear dirty and the failure count.
     std::thread::sleep(std::time::Duration::from_millis(300));
     assert!(!state.blocked(), "退避到期后必须允许重试");
     let mut lease = state.begin().expect("退避到期后必须能重试");
@@ -181,24 +170,21 @@ fn structure_changes_coalesce_and_failures_back_off() {
     assert!(state.due().is_none(), "成功之后不得残留待办");
 }
 
-/// 【饿死保护】宿主**一直**在编辑时，闸仍然必须在 `MAX_DEFER_MS` 内开一次。
-///
-/// 【为什么这条是必需的】只留"合并窗口过了"一个条件的话，每一笔登记都把窗口
-/// 推到"从现在起 SETTLE_MS"，于是持续编辑 = 永远不收口 —— 界面停在上一份清单
-/// 直到用户松手。现场那次 5 秒的删除风暴里，105 笔回调恰好落在 48 ms 间隔上，
-/// 窗口 60 ms 一个都等不到。
+/// Starvation protection: while the host **keeps** editing, the gate must still open once within
+/// `MAX_DEFER_MS` (the field 5 s delete storm had 105 callbacks 48 ms apart, so a 60 ms window
+/// never closed).
 #[test]
 fn the_settle_gate_fires_while_the_host_keeps_editing() {
     let state = StructureGate::default();
     let started = std::time::Instant::now();
-    // 每 10 ms 登记一次，持续 `MAX_DEFER_MS + 120 ms`。
+    // Register every 10 ms for `MAX_DEFER_MS + 120 ms`.
     let budget = StructureGate::MAX_DEFER_MS + 120;
     let mut fired = Vec::new();
     while started.elapsed().as_millis() < budget as u128 {
         state.note(StructureChange::EditSession);
         if let Some(request) = state.due() {
             fired.push(request);
-            // 收口一次（模拟真正做完了一轮），继续让宿主"编辑"。
+            // Settle once (simulating a finished round) and let the host keep "editing".
             let mut lease = state.begin().expect("同一时刻只有一个收口者");
             lease.complete();
         }
@@ -227,7 +213,8 @@ fn the_settle_gate_fires_while_the_host_keeps_editing() {
     );
 }
 
-/// 【登记是 O(1)】登记一千笔不取任何锁、不调用宿主，也不该产生任何副作用读数。
+/// Registration is O(1): a thousand registrations take no lock, call no host and produce no side
+/// reading.
 #[test]
 fn noting_a_structure_change_does_no_document_work() {
     let document = DocumentSession::new(50_006);

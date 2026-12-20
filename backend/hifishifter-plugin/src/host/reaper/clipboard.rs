@@ -1,4 +1,7 @@
-//! 原GUI媒体剪贴板的宿主执行层：保存真实 item 状态和**工程时间**曲线切片，不保存宿主指针。
+//! Host execution layer of the original GUI media clipboard: stores real item state and
+//! **project-time** curve slices, never host pointers.
+//!
+//! Design notes: docs/backend/hifishifter-plugin/host/reaper/clipboard.md
 use super::{HostClipTarget, HostTrackTarget, NativeHost, RewrittenItem};
 use crate::editor::session::EditorSession;
 use crate::host::geometry::{host_value_compatible, HostClipGeometry};
@@ -20,18 +23,15 @@ const MAX_BYTES: usize = 32 * 1024 * 1024;
 struct ClipboardTrack {
     name: String,
 }
-/// 随片段一起复制走的**工程时间**曲线切片。
-///
-/// 【为什么是工程时间】曲线只以 `(root, param, 工程秒)` 存在。复制就是把"这段工程
-/// 时间里的 run"带走，粘贴时做一次线性重映射 —— 与 `GeometryOp::Copy` 同一条公式。
-/// 图集那套"源域曲线 + 锚"在这里多一层坐标换算，而换算恰恰是分割 / 倒放 / 循环下
-/// 唯一会错的那一步。
+/// Curve slices in **project time** copied along with the clips (curves exist only as
+/// `(root, param, project seconds)`; paste is one linear remap, the same formula as
+/// `GeometryOp::Copy`).
 #[derive(Serialize, Deserialize, Default)]
 struct ClipCurveSeed {
-    /// 复制那一刻片段的工程窗口。
+    /// The clip's project window at copy time.
     start_sec: f64,
     length_sec: f64,
-    /// 权威键（`pitch_edit` / `extra:dyn` …）→ 该窗口内的 run 切片。
+    /// Authority key (`pitch_edit` / `extra:dyn` ...) -> the run slice inside that window.
     runs: std::collections::BTreeMap<String, Vec<PlacedRun>>,
 }
 
@@ -39,7 +39,7 @@ impl ClipCurveSeed {
     fn is_empty(&self) -> bool {
         self.runs.is_empty()
     }
-    /// 形状自检：反序列化后的剪贴板来自**别的进程**，任何字段都不可信。
+    /// Shape self-check: a deserialised clipboard comes from another process, no field is trusted.
     fn is_well_formed(&self) -> bool {
         self.start_sec.is_finite()
             && self.length_sec.is_finite()
@@ -92,7 +92,8 @@ pub(crate) struct MediaReceipt {
     deleted: Vec<(String, String)>,
 }
 
-/// 正常GUI已有已加载状态；不在native主线程materialize素材或等待DSP。
+/// The normal GUI already has loaded state; never materialise media or wait for DSP on the native
+/// main thread.
 fn selected_clips(
     editor: &EditorSession,
     input: &Value,
@@ -133,7 +134,8 @@ fn selected_clips(
         .collect()
 }
 
-/// 源窗口与有效倍率也预检，避免复制刚被宿主替换但GUI尚未回流的错误曲线。
+/// The source window and effective rate are prechecked too, so a host-replaced clip whose GUI has
+/// not flowed back does not copy wrong curves.
 fn target_for(
     owner: &Arc<ExtensionOwner>,
     editor: &EditorSession,
@@ -162,7 +164,8 @@ fn target_for(
     Ok(target)
 }
 
-/// 必须在actor写入屏障之后调用；剪切前先完成系统剪贴板写入，失败不删除原item。
+/// Must be called after the actor write barrier; cut writes the system clipboard first and a
+/// failure never deletes the original item.
 fn capture(
     owner: &Arc<ExtensionOwner>,
     editor: &EditorSession,
@@ -232,16 +235,14 @@ fn capture(
     };
     Ok(object)
 }
-/// 取一段工程窗口内的全部曲线切片（复制侧）。
-///
-/// 【为什么按**根轨**取】权威是 root 作用域的：一条子轨的曲线其实存在它的根上。
-/// 按 `clip.track_id` 直接取会在子轨上取到空表，于是"复制带曲线"静默失效。
+/// Takes all curve slices inside a project window (copy side), by **root track** (the authority is
+/// root-scoped; a child track's curves live on its root).
 fn capture_curve_seed(document: &DocumentSession, clip: &Clip) -> Option<ClipCurveSeed> {
     let _transaction = document
         .transaction
         .lock_or_recover_named(DOCUMENT_TRANSACTION, sync::LockRank::Transaction);
-    // 【锁序】文档声明的顺序是 `transaction → edits → timeline`。这里先克隆
-    // `timeline`（guard 立即释放）再取 `edits`，不构成嵌套。
+    // Lock order: `transaction -> edits -> timeline`. Clone `timeline` first (guard released at
+    // once), then take `edits`: no nesting.
     let timeline = document
         .timeline
         .lock_or_recover_ranked(sync::LockRank::Timeline)
@@ -273,10 +274,10 @@ fn capture_curve_seed(document: &DocumentSession, clip: &Clip) -> Option<ClipCur
     })
 }
 
-/// 沿父链走到根轨（权威的作用域）。
+/// Walks the parent chain to the root track (the authority's scope).
 fn root_track_of(timeline: &TimelineState, track: &str) -> String {
     let mut current = track.to_owned();
-    // 有界：父链损坏（环）时不能让复制挂死。
+    // Bounded: a corrupt parent chain (a cycle) must not hang the copy.
     for _ in 0..64 {
         let Some(node) = timeline.tracks.iter().find(|node| node.id == current) else {
             break;
@@ -289,7 +290,8 @@ fn root_track_of(timeline: &TimelineState, track: &str) -> String {
     current
 }
 
-/// 系统复制和Ctrl拖动共享宿主捕获，但Ctrl拖动不能覆盖用户已有参数/片段剪贴板。
+/// System copy and Ctrl-drag share the host capture, but Ctrl-drag must not overwrite the user's
+/// existing parameter/clip clipboard.
 pub(crate) fn copy(
     owner: &Arc<ExtensionOwner>,
     editor: &EditorSession,
@@ -308,7 +310,8 @@ pub(crate) fn copy(
     Ok(json!({"ok":true,"kind":"clips"}))
 }
 
-/// 只接受本原生剪贴板格式；独立App/REAPER的其它格式不伪装成已实现的宿主粘贴。
+/// Accepts only this native clipboard format; other standalone-app/REAPER formats are not passed
+/// off as an implemented host paste.
 fn decode(bytes: &[u8]) -> Result<ClipboardItems, String> {
     if bytes.len() > MAX_BYTES {
         return Err("clip clipboard budget exceeded".into());
@@ -333,7 +336,8 @@ fn decode(bytes: &[u8]) -> Result<ClipboardItems, String> {
         }
     }
     for item in &mut data.items {
-        // Clip媒体投影字段在存储中省略，源窗口/倍率的权威是takes，不能拿默认0/1去核对宿主。
+        // Clip media projection fields are omitted in storage; the authority of source window/rate
+        // is the takes, so never check the host against the default 0/1.
         item.before.normalize_takes();
         if item.track >= data.tracks.len()
             || !item.before.start_sec.is_finite()
@@ -348,9 +352,9 @@ fn decode(bytes: &[u8]) -> Result<ClipboardItems, String> {
         {
             return Err("invalid clipboard clip geometry".into());
         }
-        // 【为什么只做形状自检】剪贴板来自别的进程（甚至是另一台机器的复制）。
-        // 内容不需要"被认领"，它只是一段工程时间上的 run 切片；而形状必须可信，
-        // 否则一次粘贴就能往权威里灌进 NaN 窗口或天文数字的样本。
+        // Only a shape self-check: the clipboard may come from another process or machine; content
+        // needs no "claiming", but the shape must be trustworthy or a paste could pour a NaN window
+        // or an astronomically large sample count into the authority.
         if item
             .seed
             .as_ref()
@@ -372,7 +376,8 @@ fn decode(bytes: &[u8]) -> Result<ClipboardItems, String> {
     Ok(data)
 }
 
-/// 同一个结构化剪贴板协议同时服务参数与clip路由，不能将clip类型过滤成null。
+/// One structured clipboard protocol serves both parameter and clip routing; clip types must not be
+/// filtered to null.
 pub(crate) fn clipboard_kind(payload: &Value) -> Option<&'static str> {
     match payload["kind"].as_str() {
         Some("param") => Some("param"),
@@ -381,7 +386,8 @@ pub(crate) fn clipboard_kind(payload: &Value) -> Option<&'static str> {
     }
 }
 
-/// Ctrl拖动复制直接捕获当前宿主item，目标来自明确GUI映射，不经系统剪贴板或全局粘贴action。
+/// Ctrl-drag copy captures the current host item directly, the target comes from an explicit GUI
+/// mapping, with no system clipboard or global paste action.
 pub(crate) fn plan_duplicate(
     owner: &Arc<ExtensionOwner>,
     editor: &EditorSession,
@@ -475,15 +481,12 @@ pub(crate) fn plan_duplicate(
     })
 }
 
-/// 可用性查询不创建/删除任何item，失败明确为空，不把参数剪贴板当片段剪贴板。
-///
-/// 【为什么"读不到"不是错误】本函数回答的是"粘贴按钮要不要亮"，不是"报告宿主故障"。
-/// 此前它用 `read_bytes()?` —— 独占打开剪贴板 + 12 次退避重试（最坏约 800 ms）+
-/// 进程级锁，并把失败当错误上抛。于是前端的可用性轮询本身成了争用源：实测一个工程
-/// 里制造了 16,738 条 `clipboard_open_failed`，且每次失败都要等满重试预算。
-///
-/// 现在走 [`hifishifter_clipboard::peek_bytes`]（只读、无重试、不持锁），
-/// 且**任何**读取失败都回落成 `available:false` —— 读不到就是没有数据。
+/// Availability query: creates/deletes no item, failure is explicitly empty, never mistakes the
+/// parameter clipboard for a clip clipboard. Unreadable is not an error (it answers "should the
+/// paste button light up"): it uses the read-only, retry-free, lock-free
+/// [`hifishifter_clipboard::peek_bytes`] and any failure falls back to `available:false`. The old
+/// `read_bytes()?` (exclusive open, 12 retries, ~800 ms worst case, process lock) made the
+/// frontend's polling itself the contention source (16,738 `clipboard_open_failed` in one project).
 pub(crate) fn available() -> Result<Value, String> {
     let data = hifishifter_clipboard::peek_bytes().and_then(|bytes| decode(&bytes).ok());
     Ok(
@@ -492,7 +495,8 @@ pub(crate) fn available() -> Result<Value, String> {
     )
 }
 
-/// 所有数据、目标与GUID先预检，再开始原生Undo块；默认粘贴保留轨道相对关系。
+/// All data, targets and GUIDs are prechecked before the native Undo block starts; the default
+/// paste keeps relative track relations.
 pub(crate) fn plan_paste(
     owner: &Arc<ExtensionOwner>,
     editor: &EditorSession,
@@ -571,7 +575,8 @@ pub(crate) fn plan_paste(
     })
 }
 
-/// 真实新GUID在state loader重入前登记seed；回流不重发创建，部分失败保留宿主Undo。
+/// The real new GUIDs are registered as seeds before the state loader re-enters; the write-back
+/// does not resend creation, and a partial failure keeps the host Undo.
 pub(crate) fn execute_paste(
     owner: &Arc<ExtensionOwner>,
     plan: PastePlan,
@@ -602,9 +607,8 @@ pub(crate) fn execute_paste(
                 .map(|track| track.id.clone())
         }
         .ok_or("new paste track has not entered host inventory")?;
-        // 【曲线跟着片段走】源窗口是复制那一刻的工程窗口，目标窗口是粘贴落点 ——
-        // 两者之间只差一次线性重映射（`place_runs_from_window`）。这里不碰任何几何
-        // 解算：粘贴不改源窗口、不改方向，那两件事已经在 `before` 里冻结了。
+        // Curves follow the clip: a linear remap from the copy-time window to the paste position
+        // (`place_runs_from_window`); no geometry solving here.
         if let Some(seed) = item.seed.as_ref().filter(|seed| !seed.is_empty()) {
             let _transaction = document
                 .transaction
@@ -625,12 +629,8 @@ pub(crate) fn execute_paste(
         let actual = match outcome {
             Ok(actual) => actual,
             Err(error) => {
-                // 【为什么这里不再回滚曲线】粘贴的曲线是**先落盘再建 item** 的：宿主
-                // 建 item 失败时那段工程窗口里确实多出了一段用户没听见的曲线，但它
-                // 落在**没有片段**的位置 —— 而那正是第三轮定下的合法状态（无 Clip 也能
-                // 有线）。回滚它需要一份"粘贴前"快照，而宿主 Undo 已经能把片段撤掉，
-                // 用户再擦一次那条线即可。用一次可能失败的减法去救一次已经失败的加法，
-                // 只会让失败路径更难推理。
+                // No curve rollback: a curve without a clip is a legal state; host Undo removes the
+                // clip (see the design notes).
                 return Err(format!(
                     "paste stopped after {} item(s): {error}; use host Undo to cancel",
                     created.len()
@@ -652,8 +652,8 @@ pub(crate) fn execute_paste(
         }
         created.push((target.inventory_guid().to_owned(), actual));
     }
-    // 原生setter在Undo块内不保证立即推进项目change计数；本批写完必须重新采集清单，
-    // 并清掉几何缓存与呈现代次 —— 否则新 Clip 的媒体身份/几何要等下一次偶发刷新。
+    // Native setters may not advance the change count inside an Undo block: re-collect the
+    // inventory and clear the geometry cache and presentation generation.
     ExtensionOwner::note_host_write_completed(&document);
     owner.refresh_host_transport();
     for track in &mut new_tracks {
@@ -666,7 +666,8 @@ pub(crate) fn execute_paste(
     })
 }
 
-/// 整批对象预检后删除；不存在的GUI残留、重复item或跨工程选择均不开始写入。
+/// Deletes after prechecking the whole batch; a stale GUI leftover, duplicate item or cross-project
+/// selection starts no write at all.
 pub(crate) fn plan_delete(
     owner: &Arc<ExtensionOwner>,
     editor: &EditorSession,
@@ -691,7 +692,7 @@ pub(crate) fn plan_delete(
     Ok(DeletePlan { targets })
 }
 
-/// 返回真实已删除GUID集合，后续等模型与GUI均不存在这些对象再回执。
+/// Returns the set of really deleted GUIDs; the receipt waits until neither model nor GUI has them.
 pub(crate) fn execute_delete(
     owner: &Arc<ExtensionOwner>,
     plan: DeletePlan,
@@ -717,7 +718,8 @@ pub(crate) fn execute_delete(
 }
 
 impl MediaReceipt {
-    /// 媒体创建/删除按真实清单GUID、几何和目标轨道回执；音频就绪另行标记，不阻塞显示。
+    /// Media create/delete is receipted by real inventory GUID, geometry and target track; audio
+    /// readiness is marked separately and never blocks display.
     pub(crate) fn matches(
         &self,
         document: &DocumentSession,
@@ -747,7 +749,8 @@ impl MediaReceipt {
             let Some(clip) = clips.iter().find(|clip| clip["id"] == id) else {
                 return false;
             };
-            // 这是成功的宿主媒体写入，不是合成成功；没有授权PCM时仍禁止私读源文件。
+            // A successful host media write, not a successful synthesis; without authorized PCM,
+            // reading the source file privately is still forbidden.
             audio_pending |= clip["muted"] != true
                 && (document.clip_for_host_item(&g.item_id).is_none()
                     || clip["source_path"].as_str().is_none_or(str::is_empty));

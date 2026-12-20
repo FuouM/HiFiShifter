@@ -1,17 +1,7 @@
-//! VST3 外壳对捕获运行时的适配层。
+//! VST3 shell adapter over the capture runtime: converts neutral capture shapes to render-side
+//! types and dispatches commands (`commands.rs`).
 //!
-//! 【为什么捕获运行时不在这个 crate 里】起播滞后、停播钉住、循环回绕、段封口、
-//! sidecar 恢复、时间线投影 —— 这些判定的输入只有"工程位置 + 块 + 是否在播放"，
-//! 与宿主是 VST3 还是 CLAP 无关。运行时因此住在 `hifishifter-capture`，两个格式
-//! 外壳各写一份**只做转换**的适配层：VST3 把 `ProcessContext` 变成
-//! [`hifishifter_capture::recorder::InputBlock`]，CLAP 把 `clap_event_transport_t`
-//! 变成同一个形状。
-//!
-//! 【这份适配层只做两件事】调用点直接引用 `hifishifter_capture::…`，这里不转发任何路径。
-//! 1. 把中性形状换成渲染侧的类型：[`CaptureTape`] → `PlaybackSnapshot`、
-//!    [`CaptureRegion`] → `AraPlaybackRegion`；
-//! 2. 命令分发（`commands.rs`）：它要碰 `ExtensionOwner`（处理代次、合成请求），
-//!    那部分确实是 VST3 专属。
+//! Design notes: docs/backend/hifishifter-plugin/capture/mod.md
 
 pub(crate) mod commands;
 
@@ -19,10 +9,8 @@ use crate::render::snapshot::PlaybackSnapshot;
 use hifishifter_ara::mapping::AraPlaybackRegion;
 use hifishifter_capture::{CaptureRegion, CaptureTape};
 
-/// [`CaptureTape`] → 渲染侧的不可变播放快照。
-///
-/// 【为什么不能直接用同一个类型】快照的发布器（读者计数、退役缓冲、预算退还）属于
-/// 渲染管线；捕获只交出"要发布的样本与覆盖表"。转换是纯字段搬运，预算凭证跟着数据走。
+/// [`CaptureTape`] to the render side's immutable playback snapshot (a pure field move; the
+/// budget reservation travels with the data).
 pub(crate) fn snapshot_from_tape(tape: CaptureTape) -> PlaybackSnapshot {
     PlaybackSnapshot {
         sample_rate: tape.sample_rate,
@@ -34,14 +22,8 @@ pub(crate) fn snapshot_from_tape(tape: CaptureTape) -> PlaybackSnapshot {
     }
 }
 
-/// 让内容探测读到**已发布的那一份**样本（见 `hifishifter_capture::anchor_probe`）。
-///
-/// 【为什么实现放在这里】`PlaybackSnapshot` 是渲染管线的类型，而 `TapeSamples` 是
-/// 捕获运行时的抽象。这份适配层正是两者之间唯一该有的一道桥 —— 与上面
-/// `snapshot_from_tape` 是同一条纪律：捕获只交出数据，格式外壳只做转换。
-///
-/// 【为什么四个字段就够了】包络要的是「起点 + 两个平面 + 覆盖表」；读者计数、预算
-/// 凭证、内容指纹都属于发布器，与「这一块在哪」无关。
+/// Lets content probing read the published samples (see `hifishifter_capture::anchor_probe`).
+/// Four fields suffice: origin, two planes and the coverage table.
 impl hifishifter_capture::anchor_probe::TapeSamples for PlaybackSnapshot {
     fn origin(&self) -> i64 {
         self.origin_sample
@@ -59,10 +41,8 @@ impl hifishifter_capture::anchor_probe::TapeSamples for PlaybackSnapshot {
         &self.covered
     }
 }
-/// 捕获的 1:1 区间 → ARA 形状的播放区间。
-///
-/// 【为什么可以逐字段搬】字段语义完全相同（秒、源内起点、播放起点、无拉伸/无淡化），
-/// 渲染入口的几何校验因此不需要为捕获分叉。
+/// Captured 1:1 regions to ARA-shaped playback regions; fields have identical semantics, so the
+/// render entry's geometry validation need not fork for capture.
 pub(crate) fn ara_regions(regions: Vec<CaptureRegion>) -> Vec<AraPlaybackRegion> {
     regions
         .into_iter()

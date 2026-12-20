@@ -1,6 +1,7 @@
 use super::*;
 
-/// 同名/同源不能被合成一条轨，多个renderer也不能把同一个区域重复显示。
+/// Tracks with the same name/source must not merge, and several renderers must not show one
+/// region twice.
 #[test]
 fn shared_source_tracks_form_one_deduplicated_document_workspace() {
     let (model, owners, ids, _) = fixture();
@@ -42,7 +43,8 @@ fn shared_source_tracks_form_one_deduplicated_document_workspace() {
     assert_eq!(left.tracks.len(), 1);
     assert_eq!(left.tracks[0].id, "b");
 }
-/// 宿主真正移除assignment推进scope版本，空scope不能回退成全文档；关闭doc明确拒绝。
+/// A real assignment removal bumps the scope version, an empty scope never falls back to the whole
+/// document, and a closed document is refused explicitly.
 #[test]
 fn assignments_and_component_close_revoke_workspace_scope_without_global_fallback() {
     let (model, owners, ids, interfaces) = fixture();

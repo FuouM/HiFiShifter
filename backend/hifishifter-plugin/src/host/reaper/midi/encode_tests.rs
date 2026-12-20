@@ -4,10 +4,8 @@ use hifishifter_kernel::midi_import::MidiNoteEvent;
 use std::cell::RefCell;
 use std::ffi::{c_char, c_void};
 
-/// 假宿主是一条 480 PPQ / 120 BPM 的 take：每秒源时间 `PPQ × BPM / 60` 个 tick。
-///
-/// 【为什么用公式】那个值正是此前被误当协议常量的数；写成公式之后，
-/// "这个目录里不得再出现那个字面量"这条门禁才能真的按字符串扫。
+/// The fake host is a 480 PPQ / 120 BPM take: `PPQ * BPM / 60` ticks per source second.
+/// A formula, so the "no such literal in this directory" gate can scan for the string.
 const PPQ: f64 = 480.0;
 const BPM: f64 = 120.0;
 
@@ -16,7 +14,6 @@ fn ticks_per_sec() -> f64 {
 }
 
 thread_local! {
-    /// 假宿主收到的最后一帧事件表。长度 0 = 写入被拒。
     static WRITTEN: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
 }
 
@@ -36,11 +33,9 @@ unsafe extern "C" fn proj_time_from_ppq(_take: *mut c_void, tick: f64) -> f64 {
     tick / ticks_per_sec()
 }
 
-/// 假 `MIDI_SetAllEvts`：**拒绝 0 字节**。
-///
-/// 【为什么必须让假宿主也拒绝】真实宿主对空 buffer 的处置正是这次缺陷的起点
-/// （`test.3`：0 个音符 + 一条 all-notes-off，随后 take 失去 MIDI 身份）。
-/// 假宿主若"接受一切"，"空内容写 all-notes-off"这条契约就没有判据。
+/// Fake `MIDI_SetAllEvts` that rejects 0 bytes, like the real host does for an empty buffer
+/// (the origin of the defect: `test.3`, the take lost its MIDI identity). An accept-everything
+/// fake could not check the "empty content writes all-notes-off" contract.
 unsafe extern "C" fn set_all(_take: *mut c_void, buf: *const c_char, len: i32) -> bool {
     if len <= 0 || buf.is_null() {
         return false;
@@ -107,7 +102,7 @@ fn api() -> MidiApi {
     api_with(take_is_midi)
 }
 
-/// 解出 `(绝对 tick, 消息)` 表；事件表格式见 `encode_events`。
+/// Decodes the `(absolute tick, message)` list; see `encode_events` for the table format.
 fn decode(buf: &[u8]) -> Vec<(i64, Vec<u8>)> {
     let mut out = Vec::new();
     let mut offset = 0usize;
@@ -141,7 +136,7 @@ fn note(start: f64, end: f64) -> MidiNoteEvent {
     }
 }
 
-/// **E1**：空内容先写 0 字节；宿主拒绝时才退回 12 字节兜底。
+/// E1: empty content first writes 0 bytes; the 12-byte fallback only if the host rejects.
 #[test]
 fn an_empty_take_prefers_zero_bytes_and_falls_back() {
     let data = MidiTakeData::new_midi_take(Vec::new(), 4.0, "x".into());
@@ -153,7 +148,7 @@ fn an_empty_take_prefers_zero_bytes_and_falls_back() {
     assert_eq!(WRITTEN.with(|cell| cell.borrow().len()), 12);
 }
 
-/// **E2 的前半**：空内容写回之后，假宿主仍然认这条 take 是 MIDI take。
+/// E2 first half: after an empty write-back the fake host still treats the take as MIDI.
 #[test]
 fn an_empty_take_passes_the_write_and_keeps_its_identity() {
     let data = MidiTakeData::new_midi_take(Vec::new(), 4.0, "x".into());
@@ -164,10 +159,8 @@ fn an_empty_take_passes_the_write_and_keeps_its_identity() {
     assert_eq!(WRITTEN.with(|cell| cell.borrow().len()), 12);
 }
 
-/// **E2 的后半**：写成功但 take 失去 MIDI 身份时，返回**可分类**的错误。
-///
-/// 【为什么不能拍成 unknown】前端按这个字符串选文案（`midi_fail_empty_write`）；
-/// 一句"MIDI 编辑失败"让用户无法判断该重试还是该重开工程。
+/// E2 second half: a write that succeeds but loses MIDI identity returns a classifiable error.
+/// Not "unknown": the frontend picks its text from this string (`midi_fail_empty_write`).
 #[test]
 fn a_lost_midi_take_is_reported_as_such() {
     let events = Vec::new();
@@ -181,7 +174,6 @@ fn a_lost_midi_take_is_reported_as_such() {
     assert_eq!(error, "midi_take_lost_after_empty_write");
 }
 
-/// 空表是合法内容；mute 是 flags，不是删除。
 #[test]
 fn an_empty_table_is_valid_and_mute_keeps_the_note() {
     let map = HostMidiTimeMap::for_new_item(0.0);
@@ -198,7 +190,7 @@ fn an_empty_table_is_valid_and_mute_keeps_the_note() {
     assert_eq!(decoded[1].1[0], 0x80);
 }
 
-/// 假宿主也会拒绝 0 字节：空内容走兜底，而不是把失败推给用户。
+/// The fake host rejects 0 bytes too: empty content takes the fallback instead of failing.
 #[test]
 fn the_fake_host_rejects_an_empty_write() {
     let outcome = apply_event_table(&api(), std::ptr::null_mut(), &[], &|| true).unwrap();
@@ -206,10 +198,8 @@ fn the_fake_host_rejects_an_empty_write() {
     assert_eq!(WRITTEN.with(|cell| cell.borrow().len()), 12);
 }
 
-/// 音符按**源域**时间落到 take 自己的 tick 上。
-///
-/// 【回归】旧实现把 `MIDI_PPQFromProjTime` 的结果再乘一个常量，于是 0.25 秒
-/// 的音符落到 240 秒的位置（`test.2`：240 tick → 230,400 tick）。
+/// Notes land on the take's own ticks by source-domain time. Regression: the old code
+/// multiplied `MIDI_PPQFromProjTime` by a constant (`test.2`: 240 tick -> 230,400 tick).
 #[test]
 fn a_note_lands_on_its_own_tick() {
     let data = MidiTakeData::new_midi_take(vec![note(0.25, 0.5)], 4.0, "x".into());

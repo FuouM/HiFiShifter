@@ -1,36 +1,27 @@
-//! 清扫失败的**归因**与**计数**：一个可被普通单元测试守住的纯函数模块。
+//! Attribution and counting of sweep failures: a pure module that ordinary unit tests can cover.
 //!
-//! 【为什么单独一个文件】`editor/temp_sweep.rs` 用 `#[cfg(not(test))]` 编译 —— 测试进程
-//! 绝不该去删真实的用户目录。代价是那个文件里的任何判据都不会出现在 `cargo test` 里，
-//! 于是"失败原因全被记成同一个"这种缺陷不会有任何测试变红（同一取舍与
-//! `editor::TEMP_SWEEP_TARGETS` 的注释所述一致）。所以"怎么归因、怎么去重计数"这层
-//! **判定**放在这里：它不碰文件系统，只做字符串与数字，可以在测试里直接调用。
-//!
-//! 【它回答什么问题】现场读到的是 `webview profiles swept: reclaimed=0 failed=234`，
-//! 而磁盘上只有 61 个目录。一个既没有归因、又数着"尝试次数"的计数器，下一轮只能靠猜：
-//! 是目录被占用？权限不足？还是路径太长？三者的处置完全不同 —— 只有"占用"会随着
-//! 进程退出自己好起来。
+//! Design notes: docs/backend/hifishifter-plugin/editor/sweep_reason.md
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-/// 一次删除尝试的结局。
+/// Outcome of one removal attempt.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Removal {
-    /// 目录已经不在磁盘上了（删掉了，或本来就没有）。
+    /// The directory is gone (removed, or never there).
     Reclaimed,
-    /// 目录被占用（WebView2 还在里面开着文件）。下一轮重试。
+    /// The directory is in use (WebView2 still has files open). Retried next round.
     Busy,
-    /// 权限不足。重试不会变好。
+    /// Permission denied. Retrying will not help.
     Denied,
-    /// 路径过长。
+    /// Path too long.
     PathTooLong,
-    /// 其它 I/O 错误，带原始错误码。
+    /// Any other I/O error, with the raw OS error code.
     Other(i32),
 }
 
 impl Removal {
-    /// 日志与汇总里的稳定短名。
+    /// Stable short name for logs and summaries.
     pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::Reclaimed => "reclaimed",
@@ -41,7 +32,7 @@ impl Removal {
         }
     }
 
-    /// 括号里的细节：`busy` / `other (os error 1234)`。
+    /// Detail in parentheses: `busy` / `other (os error 1234)`.
     pub(crate) fn detail(self) -> String {
         match self {
             Self::Other(code) => format!("other (os error {code})"),
@@ -50,17 +41,15 @@ impl Removal {
     }
 }
 
-/// "目录被占用"的操作系统错误码。
-///
-/// 【为什么按平台分开】Windows 是 `ERROR_SHARING_VIOLATION`(32) /
-/// `ERROR_LOCK_VIOLATION`(33)，Unix 是 `EBUSY`(16) / `ETXTBSY`(26)。名字判错只会让诊断行
-/// 多一个 `other`，不会改变任何删除行为 —— 判据始终是"删不掉就留着"。
+/// OS error codes meaning "directory in use": Windows `ERROR_SHARING_VIOLATION`(32) /
+/// `ERROR_LOCK_VIOLATION`(33), Unix `EBUSY`(16) / `ETXTBSY`(26). Misclassifying only adds an
+/// `other` to the diagnostics; deletion behaviour is unchanged.
 #[cfg(windows)]
 const OS_BUSY: [i32; 2] = [32, 33];
 #[cfg(not(windows))]
 const OS_BUSY: [i32; 2] = [16, 26];
 
-/// "路径过长"的操作系统错误码。
+/// OS error code meaning "path too long".
 #[cfg(windows)]
 const OS_PATH_TOO_LONG: i32 = 206;
 #[cfg(target_os = "macos")]
@@ -68,10 +57,9 @@ const OS_PATH_TOO_LONG: i32 = 63;
 #[cfg(all(unix, not(target_os = "macos")))]
 const OS_PATH_TOO_LONG: i32 = 36;
 
-/// 把一次 `io::Error` 翻译成一个可归因的结局。
+/// Translates an `io::Error` into an attributable outcome.
 pub(crate) fn classify_io(error: &std::io::Error) -> Removal {
-    // 【"找不到"算成功】目标已经不在磁盘上了 —— 清扫的目的已经达到。把它记成失败
-    // 会让下一轮继续为它排队。
+    // "Not found" counts as success: the target is gone, so the sweep goal is met.
     if error.kind() == std::io::ErrorKind::NotFound {
         return Removal::Reclaimed;
     }
@@ -90,7 +78,7 @@ pub(crate) fn classify_io(error: &std::io::Error) -> Removal {
     Removal::Other(0)
 }
 
-/// 这一轮"删不掉"的目录：**按路径去重**，每条带上原因。
+/// Directories that could not be removed this round: **deduplicated by path**, each with a reason.
 #[derive(Default)]
 pub(crate) struct FailureTally {
     by_path: BTreeMap<PathBuf, Removal>,
@@ -105,7 +93,7 @@ impl FailureTally {
         self.by_path.is_empty()
     }
 
-    /// 有多少个目录没删掉（不是"试了多少次"）。
+    /// How many directories were not removed (not "how many attempts").
     pub(crate) fn len(&self) -> usize {
         self.by_path.len()
     }
@@ -114,14 +102,8 @@ impl FailureTally {
         self.by_path.clear();
     }
 
-    /// 记账一次失败；返回"是否要为它落一行带路径与原因的日志"。
-    ///
-    /// 【为什么按路径去重】同一个目录在一轮里会失败很多次（每次重扫都把它重新排进
-    /// 队列），于是计数会涨到远超磁盘上的目录数 —— 现场 61 个目录读成 `failed=234`。
-    /// 计数应当回答"有多少个目录没删掉"，不是"我们试了多少次"。
-    ///
-    /// 【为什么每种原因只落一行】61 个目录被同一个进程占着时，61 行完全相同的日志
-    /// 只会把诊断文件刷满；"第一个例子"已经足够让人认出是哪一个进程。
+    /// Records one failure; returns whether a log line with path and reason should be written
+    /// for it. Deduplicated by path, one logged line per reason (see the design notes).
     pub(crate) fn record(&mut self, path: &Path, removal: Removal) -> Option<String> {
         debug_assert_ne!(
             removal,
@@ -142,7 +124,7 @@ impl FailureTally {
         })
     }
 
-    /// `busy=60, denied=1` —— 按原因汇总这一轮删不掉的目录。
+    /// `busy=60, denied=1`: this round's unremoved directories summarised by reason.
     pub(crate) fn summary(&self) -> String {
         if self.by_path.is_empty() {
             return "no failures".to_string();
@@ -163,14 +145,14 @@ impl FailureTally {
 mod tests {
     use super::*;
 
-    /// 失败必须带得出原因：占用 / 权限 / 路径过长 / 其它错误码 / 已经不在。
+    /// Failures must carry a reason: busy / denied / path too long / other code / already gone.
     #[cfg(windows)]
     #[test]
     fn a_failed_removal_names_its_reason() {
         use std::io::{Error, ErrorKind};
         assert_eq!(classify_io(&Error::from_raw_os_error(32)), Removal::Busy);
         assert_eq!(classify_io(&Error::from_raw_os_error(33)), Removal::Busy);
-        // Windows 的 ERROR_ACCESS_DENIED 走 `PermissionDenied`，不是"其它"。
+        // Windows `ERROR_ACCESS_DENIED` maps to `PermissionDenied`, not "other".
         assert_eq!(classify_io(&Error::from_raw_os_error(5)), Removal::Denied);
         assert_eq!(
             classify_io(&Error::from_raw_os_error(206)),
@@ -180,14 +162,14 @@ mod tests {
             classify_io(&Error::from_raw_os_error(1_234)),
             Removal::Other(1_234)
         );
-        // 目标已经不在磁盘上：目的达到了，不该记成一次失败。
+        // Target already gone: goal met, not a failure.
         assert_eq!(
             classify_io(&Error::from(ErrorKind::NotFound)),
             Removal::Reclaimed
         );
     }
 
-    /// 非 Windows 上至少要能认出"权限不足"与"已经不在"这两条跨平台判据。
+    /// Off Windows, at least the cross-platform "denied" and "already gone" must be recognised.
     #[cfg(not(windows))]
     #[test]
     fn the_portable_reasons_are_recognized() {
@@ -202,7 +184,7 @@ mod tests {
         );
     }
 
-    /// **不变量：同一个目录反复失败只算一个目录，每种原因只落一行日志。**
+    /// **Invariant: a directory failing repeatedly counts once; one log line per reason.**
     #[test]
     fn a_repeated_failure_counts_the_directory_once() {
         let mut tally = FailureTally::new();
@@ -214,9 +196,9 @@ mod tests {
             Some("[gui] webview sweep: cannot remove view-1: busy"),
             "第一种原因的第一个实例必须落一行带路径的日志"
         );
-        // 同一轮里的第二次重试：既不重复计数，也不再打一行。
+        // Second retry in the same round: neither counted again nor logged again.
         assert_eq!(tally.record(busy, Removal::Busy), None);
-        // 第二种原因仍然要落一行 —— 它的处置与"占用"完全不同。
+        // A second reason still logs a line: its remedy differs from "busy".
         assert_eq!(
             tally.record(denied, Removal::Denied).as_deref(),
             Some("[gui] webview sweep: cannot remove view-2: denied")
@@ -229,14 +211,14 @@ mod tests {
         assert_eq!(tally.summary(), "no failures");
     }
 
-    /// 不同的原始错误码各算一条 —— 归因要能指出"是哪个错误"。
+    /// Different raw error codes count separately: attribution must name the error.
     #[test]
     fn distinct_os_errors_stay_distinct() {
         let mut tally = FailureTally::new();
         assert!(tally.record(Path::new("a"), Removal::Other(1)).is_some());
         assert!(tally.record(Path::new("b"), Removal::Other(2)).is_some());
         assert_eq!(tally.len(), 2);
-        // 汇总把它们并成一类（都是"其它"），但计数分开不了 —— 明细在各自的日志行里。
+        // The summary merges them into one class ("other"); details are in their own log lines.
         assert_eq!(tally.summary(), "other=2");
     }
 }

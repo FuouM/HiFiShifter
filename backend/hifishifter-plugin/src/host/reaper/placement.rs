@@ -1,64 +1,31 @@
-//! 本实例在宿主里**挂在哪里**：某条轨道的 FX 链、某条 take 的 FX 链、还是没有。
+//! Where this instance is attached in the host: a track FX chain, a take FX chain, or nowhere.
 //!
-//! # 为什么必须把它显式建模
-//!
-//! REAPER 的 ARA 支持两种插入位置：轨道 FX（`MediaTrack` 的 FX 链）与媒体项 take FX
-//! （`MediaItem_Take` 的 FX 链）。插件侧的对象模型从第一天起就是"文档 = 工程、
-//! region sequence ≈ 轨道、playback region ≈ clip"，而轨道 FX 下这三层恰好与宿主的
-//! 对象一一对应 —— 于是所有"找宿主对象"的代码都可以只问一句"我的轨道是谁"。
-//!
-//! take FX 打破了这条对应：一个实例只拥有**一条 take** 的音频，而同一轨道上可以有任意
-//! 多条 take 各有自己的实例。此时"我的轨道"是 item 的**宿主轨**，"我的宿主对象"是
-//! **一条 take**，两者不再等价。凡是拿前者代替后者的地方（旁通、清单、导入、建轨、
-//! 写回）都会指错对象，而且**查询失败会被折成 `Unknown` 或静默跳过** —— 功能看起来
-//! 存在，却从不生效，日志里也没有一行能指认位置。这个模块就是那个"位置"的唯一来源。
-//!
-//! # 判定顺序
-//!
-//! 先用强证据，再退回弱证据：
-//!
-//! 1. `parent(2)` 是一条经 `ValidatePtr2` 核实的 take，且它的 `TakeFX_*` 链里有本插件
-//!    ⇒ take 侧候选；
-//! 2. `parent(1)` 是一条经核实的轨道，且它的 `TrackFX_*` 链里有本插件 ⇒ 轨道侧候选；
-//! 3. 两条都不成立 ⇒ [`HostPlacement::Unbound`]（行为与改动前完全一致：不改写、不门控）。
-//!
-//! 两条都成立时按 [`resolve`] 的歧义规则裁决 —— 见那里的说明。
-//!
-//! # 为什么每次绑定后重算
-//!
-//! 宿主可能在工程重开时把同一个处理器实例复用到另一份文档（`rebind_generation` 计数
-//! 的就是这件事），放置位置也可能随之改变；同一个实例甚至可能先作为轨道 FX 插入、
-//! 之后被用户剪到某条 take 上。缓存一个永不失效的 `placement` 会把第一次的结论带到
-//! 下一次，而那次错误的后果是"take 实例去读轨道链"（回到今天的 bug）。
+//! Design notes: docs/backend/hifishifter-plugin/host/reaper/placement.md
 
 use super::{checked, fx_state, HostVtbl, NativeHost};
 use hifishifter_plugin_core::sync::MutexExt;
 use std::ffi::{c_void, CStr};
 
-/// 本实例在宿主里挂在哪里。
+/// Where this instance is attached in the host.
 ///
-/// 指针以 `usize` 保存（与 `HostClipTarget` 同一条纪律）：它要跨线程读，而裸指针不是
-/// `Send`。每次使用前都由调用方经宿主自己的 `ValidatePtr2` 复核归属。
+/// Pointers are stored as `usize` (as `HostClipTarget`) because they are read across threads;
+/// callers re-check ownership with the host's `ValidatePtr2` before each use.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum HostPlacement {
-    /// FX 在某条轨道的 FX 链上；ARA 内容覆盖这条轨（及其 folder 后代）的 item。
+    /// FX on a track's FX chain; ARA content covers this track's items (and folder descendants).
     TrackFx { track: usize },
-    /// FX 在某条 take 的 FX 链上；ARA 内容只覆盖这一条 take。
     TakeFx {
         track: usize,
         item: usize,
         take: usize,
     },
-    /// 没有原生宿主（ARA-only / Capture）或尚未求值。
-    ///
-    /// 【为什么它是一个**一等**取值而不是 `Option::None`】"没有位置"必须与"位置是轨道"
-    /// 区分开：前者要回到改动前的全部行为（不门控、不改写），后者要按轨道规则收窄。
+    /// No native host (ARA-only / Capture) or not yet evaluated. A first-class value, not
+    /// `Option::None`: it restores all pre-change behavior (no gating, no rewriting).
     #[default]
     Unbound,
 }
 
 impl HostPlacement {
-    /// 稳定的语言无关编码（日志与诊断包用）。
     pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::TrackFx { .. } => "track-fx",
@@ -67,12 +34,10 @@ impl HostPlacement {
         }
     }
 
-    /// 本实例是否挂在某条 take 的 FX 链上。
     pub(crate) fn is_take_fx(self) -> bool {
         matches!(self, Self::TakeFx { .. })
     }
 
-    /// 本实例的宿主轨道（没有位置时为 `None`）。
     pub(crate) fn track(self) -> Option<usize> {
         match self {
             Self::TrackFx { track } | Self::TakeFx { track, .. } => Some(track),
@@ -80,7 +45,6 @@ impl HostPlacement {
         }
     }
 
-    /// 本实例绑定的宿主 item（只有 take FX 有）。
     pub(crate) fn item(self) -> Option<usize> {
         match self {
             Self::TakeFx { item, .. } => Some(item),
@@ -88,7 +52,6 @@ impl HostPlacement {
         }
     }
 
-    /// 本实例绑定的宿主 take（只有 take FX 有）。
     pub(crate) fn take(self) -> Option<usize> {
         match self {
             Self::TakeFx { take, .. } => Some(take),
@@ -97,40 +60,31 @@ impl HostPlacement {
     }
 }
 
-/// 放置位置缓存：结论 + "是否求值过"。
-///
-/// 【为什么带 `resolved`】`Unbound` 既是"没问过"也是"问过，确实没有"。
-/// 前者要触发一次惰性求值，后者不能（否则每次旁通采样都往宿主线程跑一趟完整探测）。
+/// Placement cache: the verdict plus whether it was evaluated. `resolved` tells "never asked"
+/// from "asked, truly unbound" (the latter must not re-probe on every bypass sample).
 #[derive(Default)]
 pub(super) struct PlacementCache {
     pub value: HostPlacement,
     pub resolved: bool,
 }
 
-/// take 侧的一轮探测读数。
 pub(super) struct TakeProbe {
     pub track: usize,
     pub item: usize,
     pub take: usize,
-    /// item 在工程里的播放区间（起点, 终点）；读不出来时 `None`。
-    ///
-    /// 【为什么需要它】歧义裁决要回答"这一轮分配到的 region 是不是都落在这条 take 的
-    /// item 里" —— 那是唯一能区分"某个 item 上的 take 实例"与"同一条轨上的轨道实例"
-    /// 的证据。
+    /// Item playback span in the project (start, end); `None` if unreadable. It is the only
+    /// evidence telling a take instance on an item from a track instance on the same track.
     pub span: Option<(f64, f64)>,
     pub facts: fx_state::ChainFacts,
 }
 
-/// 轨道侧的一轮探测读数。
 pub(super) struct TrackProbe {
     pub track: usize,
     pub facts: fx_state::ChainFacts,
 }
 
-/// 两条链的一轮探测结果。
-///
-/// 【为什么"没匹配到"也要留着】诊断行要说清"我看了哪两条链、各自有几个 FX、其中几个
-/// 是我"。把它们丢掉，下一次报障又只能靠猜。
+/// Probe result of both chains. Non-matches are kept too, so the diagnostic line can state
+/// which chains were seen, their FX counts and how many are this plugin.
 #[derive(Default)]
 pub(super) struct PlacementProbe {
     pub take: Option<TakeProbe>,
@@ -138,7 +92,7 @@ pub(super) struct PlacementProbe {
 }
 
 impl PlacementProbe {
-    /// 两条链的读数摘要（诊断行用）：`track=0/0 take=2/2`（总数/匹配数）。
+    /// Readout summary of both chains (diagnostics): `track=0/0 take=2/2` (total/matched).
     pub(super) fn chains_summary(&self) -> String {
         let side = |facts: Option<&fx_state::ChainFacts>| match facts {
             Some(facts) => format!("{}/{}", facts.count, facts.matching),
@@ -151,7 +105,6 @@ impl PlacementProbe {
         )
     }
 
-    /// 这一轮是否"两条链里都有本插件"（诊断用）。
     pub(super) fn ambiguous(&self) -> bool {
         self.take
             .as_ref()
@@ -163,13 +116,11 @@ impl PlacementProbe {
     }
 }
 
-/// 由探测结果与**本轮**分配到的 region 区间裁决放置位置。
+/// Decides the placement from the probe and this round's region spans.
 ///
-/// 【歧义规则】两条链里都有本插件（同一轨同时挂了轨道 FX 实例与 take FX 实例）时，
-/// 只有"本轮分配到的 region **全部**落在 `parent(2)` 那条 take 的 item 内"才判 take FX。
-/// 判据的方向是不对称的：把轨道实例误判成 take FX 会让它的清单只剩一条 take（整轨
-/// 消失，用户立刻看见），把 take 实例误判成轨道 FX 只是退回今天的保守行为。所以
-/// **没有证据就选轨道**。
+/// Ambiguity rule: when both chains hold this plugin, it is take FX only if all assigned regions
+/// lie inside the item of the `parent(2)` take. The error costs are asymmetric, so with no
+/// evidence choose the track.
 pub(super) fn resolve(probe: &PlacementProbe, regions: &[(f64, f64)]) -> HostPlacement {
     let take = probe.take.as_ref().filter(|probe| probe.facts.matching > 0);
     let track = probe
@@ -198,15 +149,12 @@ pub(super) fn resolve(probe: &PlacementProbe, regions: &[(f64, f64)]) -> HostPla
     }
 }
 
-/// 这一轮的 region 区间是否**全部**落在 `span` 内。
-///
-/// 【判据的容差】region 与 item 的边界在宿主里是同一批样本点算出来的，浮点重算会有
-/// 1e-9 量级差；这里给 1 ms 的余量（远小于任何有意义的剪辑精度），既不放过"整组在
-/// 别的 item 上"，也不因为末位误差把 take FX 判成轨道 FX。
+/// Whether all region spans of this round lie inside `span`, with 1 ms tolerance (float
+/// recomputation differs by about 1e-9; 1 ms is far below any real edit precision).
 fn regions_inside(regions: &[(f64, f64)], span: Option<(f64, f64)>) -> bool {
     const TOLERANCE_SEC: f64 = 1e-3;
     let Some((start, end)) = span else {
-        // 读不到 item 区间 ⇒ 没有证据 ⇒ 不走 take 分支。
+        // Item span unreadable => no evidence => not the take branch.
         return false;
     };
     if regions.is_empty() {
@@ -221,21 +169,19 @@ fn regions_inside(regions: &[(f64, f64)], span: Option<(f64, f64)>) -> bool {
 }
 
 impl NativeHost {
-    /// 缓存里的放置位置（**不发**任何宿主调用）。
-    ///
-    /// 【为什么允许一个"旧"读数】读它的地方是能力位与清单作用域，两者都在同一条刷新
-    /// 链上被重新求值（[`Self::resolve_placement`] 就在它们前面）。为一次能力位查询
-    /// 再往宿主线程跑一趟毫无收益。
+    /// Cached placement; makes no host call. A stale reading is fine: its readers (capability
+    /// bits, manifest scope) are re-evaluated on the same refresh chain right after
+    /// [`Self::resolve_placement`].
     pub(crate) fn placement(&self) -> HostPlacement {
         self.placement.lock_or_recover().value
     }
 
-    /// 放置位置是否**求值过**（诊断用：`false` = 还停在"未求值"的默认值上）。
+    /// Whether placement was evaluated (diagnostics; `false` = still at the unevaluated default).
     pub(crate) fn placement_resolved(&self) -> bool {
         self.placement.lock_or_recover().resolved
     }
 
-    /// 探一次两条 FX 链，回答"我可能挂在哪"（只读，不改缓存）。
+    /// Probes both FX chains to answer "where may I be attached" (read-only, cache untouched).
     pub(super) fn probe_placement(&self, authorized: &impl Fn() -> bool) -> PlacementProbe {
         let mut probe = PlacementProbe::default();
         let Some(api) = self.fx_state.as_ref() else {
@@ -243,7 +189,7 @@ impl NativeHost {
         };
         let pointer = self._interface.0 as *mut c_void;
         let table = unsafe { &**pointer.cast::<*const HostVtbl>() };
-        // take 侧：`parent(2)` 必须是一条真实 take，而且它的 FX 链要能被读到。
+        // Take side: `parent(2)` must be a real take whose FX chain is readable.
         if let Some(take_api) = api.take.as_ref() {
             let take = checked(authorized, || unsafe { (table.parent)(pointer, 2) })
                 .unwrap_or(std::ptr::null_mut());
@@ -263,7 +209,7 @@ impl NativeHost {
                 }
             }
         }
-        // 轨道侧：`parent(1)` 必须是一条真实轨道。
+        // Track side: `parent(1)` must be a real track.
         let track = checked(authorized, || unsafe { (table.parent)(pointer, 1) })
             .unwrap_or(std::ptr::null_mut());
         if !track.is_null() && self.validate_object(track, c"MediaTrack*", authorized) {
@@ -278,11 +224,9 @@ impl NativeHost {
         probe
     }
 
-    /// 一条 take 的 (宿主轨, item) 指针。
-    ///
-    /// 【为什么要绕这一下】take FX 的 `parent(1)` 可能**不是** item 的宿主轨（也可能
-    /// 直接是 null，见方案 E0）。轨道的唯一可靠来源是 `GetMediaItemTake_Item` →
-    /// `GetMediaItem_Track` 这条边，而不是"当前选中轨道"。
+    /// The (host track, item) pointers of a take. Take FX `parent(1)` may not be the item's host
+    /// track (or may be null), so go through `GetMediaItemTake_Item` -> `GetMediaItem_Track`,
+    /// never the selected track.
     fn take_chain_owner(
         &self,
         take: *mut c_void,
@@ -301,17 +245,15 @@ impl NativeHost {
         Some((track as usize, item as usize))
     }
 
-    /// 重新求值并缓存放置位置；返回本次结论。
-    ///
-    /// `regions` 是本实例这一轮分配到的 ARA region 的播放时间区间，只在"两条链都有本
-    /// 插件"时用来消除歧义（见 [`resolve`]）。调用方是绑定/清单刷新那条路径 ——
-    /// 它是唯一同时知道"region 落在哪"与"宿主对象是谁"的层。
+    /// Re-evaluates and caches the placement, returning the verdict. `regions` are the playback
+    /// spans of this round's ARA regions, used only to disambiguate when both chains hold this
+    /// plugin (see [`resolve`]); the caller is the bind/manifest refresh path.
     pub(crate) fn resolve_placement(
         &self,
         regions: &[(f64, f64)],
         authorized: &impl Fn() -> bool,
     ) -> HostPlacement {
-        // 宿主调用必须在宿主线程上执行；不在就投递过去并原地等它完成（见 `host::marshal`）。
+        // Host calls must run on the host thread; marshal there and wait (see `host::marshal`).
         if !self.on_host_thread() {
             return self
                 .on_host(|| self.resolve_placement(regions, authorized))
@@ -332,7 +274,7 @@ impl NativeHost {
         placement
     }
 
-    /// 丢弃缓存，让下一轮重新求值（重绑、或宿主把实例换到另一条链上时）。
+    /// Drops the cache so the next round re-evaluates (rebind, or host moved the instance).
     pub(crate) fn forget_placement(&self) {
         let mut cache = self.placement.lock_or_recover();
         cache.value = HostPlacement::Unbound;
@@ -340,10 +282,8 @@ impl NativeHost {
         *self.placement_reported.lock_or_recover() = None;
     }
 
-    /// 只在读数**变化**时输出的 WARN：这一行是下一次报障的自证材料。
-    ///
-    /// 【为什么按指纹去重】`resolve_placement` 会跟着清单刷新跑（10 Hz 量级）；无条件
-    /// 输出会把它变成第二条刷屏源，而刷屏的代价是**真正的读数变化**被埋掉。
+    /// Logs only when the reading changes, deduplicated by fingerprint: `resolve_placement` runs
+    /// with manifest refresh (about 10 Hz) and unconditional output would bury real changes.
     fn report_placement(
         &self,
         placement: HostPlacement,
@@ -375,9 +315,8 @@ impl NativeHost {
             }
             *reported = Some(detail.clone());
         }
-        // 【为什么 unbound 是 DEBUG】没有 track / item / take 目标，对**编辑器/视图**
-        // 实例是正常形态（它本来就不该有宿主对象）。把它报成 WARN 会让每个编辑实例
-        // 在每次求值时贡献一条"故障"。真正拿不到目标却又要写回时，命令层会单独报错。
+        // Unbound is DEBUG: no track / item / take target is the normal shape for editor/view
+        // instances; the command layer reports separately when a write-back truly lacks a target.
         let level = if matches!(placement, HostPlacement::Unbound) {
             log::Level::Debug
         } else {
@@ -401,12 +340,9 @@ impl NativeHost {
                 placement.take().unwrap_or(0),
             ),
         );
-        // 【能力位必须跟着**求值后的**位置一起打】take FX 与 track FX 能做的事不同
-        // （take FX 下不能建轨 / 导入 / 新建 MIDI item），而"这个位置能不能写 MIDI"
-        // 是 REAPER MIDI 探针的判据。用缓存里的 `placement()` 在别处打，会在"还没
-        // 求值"时打出 `unbound` 的那一套 —— 把"不知道"写成"什么都能做"（实测：
-        // 同一份日志里先出现 `placement=unbound midi_create=true`，随后才是
-        // `take-fx`）。这里的位置就是刚刚求值出来的那一个。
+        // Log capability bits together with the freshly evaluated placement: take FX cannot
+        // create tracks / import / create MIDI items, and the cached `placement()` would still be
+        // `unbound` before evaluation, writing "unknown" as "can do everything".
         let caps = self.capabilities_for(placement);
         log::info!(
             "[hfs] host capabilities: placement={} midi_read={} midi_create={} midi_write={} clip_write={} clip_geometry={} undo_stack={} media_import={} track_create={} capture={}",
@@ -423,10 +359,8 @@ impl NativeHost {
         );
     }
 
-    /// 一个链指针还活着吗；活着就返回它，否则 `None`。
-    ///
-    /// 与 [`Self::validate_object`] 同一判据，供"每条链都重取一次直接 parent"的
-    /// 旁通读路径使用（见 `fx_bypass_state`）。
+    /// Returns a chain pointer if it is still alive, else `None`. Same criterion as
+    /// [`Self::validate_object`], for the bypass read path (see `fx_bypass_state`).
     pub(super) fn live_chain_owner(
         &self,
         pointer: *mut c_void,
@@ -439,11 +373,8 @@ impl NativeHost {
         Some(pointer)
     }
 
-    /// `ValidatePtr2` 复核；宿主没提供校验入口时按"未核实但可用"处理。
-    ///
-    /// 【为什么允许缺省】`ValidatePtr2` 是可选增强（与 `GeometryApi` 同一条纪律）：
-    /// 老宿主上它可能缺席，而"因此连旁通都读不到"是把可选增强变成硬依赖。缺省时与
-    /// 改动前的行为一致 —— 改动前从不校验这条指针。
+    /// Re-checks via `ValidatePtr2`; without a validation entry the pointer is treated as
+    /// unverified but usable (optional enhancement, as `GeometryApi`; old hosts may lack it).
     fn validate_object(
         &self,
         object: *mut c_void,
@@ -462,7 +393,7 @@ impl NativeHost {
         .unwrap_or(false)
     }
 
-    /// item 在工程里的播放区间（`D_POSITION` + `D_LENGTH`）；读不出来时 `None`。
+    /// Item playback span in the project (`D_POSITION` + `D_LENGTH`); `None` if unreadable.
     fn item_span(&self, item: usize, authorized: &impl Fn() -> bool) -> Option<(f64, f64)> {
         let api = self.geometry.as_ref()?;
         let item = item as *mut c_void;

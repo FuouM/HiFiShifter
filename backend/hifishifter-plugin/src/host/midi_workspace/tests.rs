@@ -23,7 +23,7 @@ fn midi_snapshot(notes: &[f64]) -> Arc<MidiTakeSnapshot> {
     })
 }
 
-/// 清单里的一条轨道（真实夹具：几何 / GUID 都由假宿主给）。
+/// A track in the inventory (real fixture: geometry/GUID come from the fake host).
 fn track_from_host() -> (Arc<NativeHost>, UiTrack) {
     let fixture = MockHost::new();
     fixture.enable_writer();
@@ -34,7 +34,7 @@ fn track_from_host() -> (Arc<NativeHost>, UiTrack) {
     (host, track)
 }
 
-/// 空 take 也是 MIDI：`midi` 有快照、0 个音符，必须成为 target。
+/// An empty take is MIDI too: `midi` has a snapshot with 0 notes and must become a target.
 #[test]
 fn an_empty_midi_take_is_still_a_target() {
     let (_host, mut track) = track_from_host();
@@ -51,14 +51,14 @@ fn an_empty_midi_take_is_still_a_target() {
     assert!(target.writable);
 }
 
-/// 音频 item 不是 target：宿主没报 MIDI 时它必须**消失**，而不是变成一个空 MIDI 块。
+/// An audio item is not a target: it must **vanish**, not become an empty MIDI block.
 #[test]
 fn an_audio_item_is_not_a_target() {
     let (_host, track) = track_from_host();
     assert!(targets_for_tracks(&[track], true).is_empty());
 }
 
-/// 多条 take 时取 active 那一条：否则编辑会写进用户没在看的 take。
+/// With several takes use the active one, or edits would land in a take the user is not viewing.
 #[test]
 fn the_active_take_is_the_target() {
     let fixture = MockHost::new();
@@ -67,7 +67,7 @@ fn the_active_take_is_the_target() {
     fixture.enable_takes(1);
     let host = Arc::new(fixture.client());
     let mut track = host.ui_track(&|| true).expect("track");
-    // 每条 take 的音符各不相同：选错了 take，读回来的音高就不是 active 那条的。
+    // Each take has different notes: picking the wrong take reads back the wrong pitch.
     for (index, take) in track.items[0].takes.iter_mut().enumerate() {
         take.midi_is_midi = true;
         take.midi = Some(midi_snapshot(&[60.0 + index as f64]));
@@ -86,7 +86,7 @@ fn the_active_take_is_the_target() {
     assert_eq!(data.notes[0].note, active_pitch as f32);
 }
 
-/// 刷新一次真实（假宿主）清单：没有 MIDI API 时工作区为空。
+/// Refreshing a real (fake-host) inventory without a MIDI API gives an empty workspace.
 #[test]
 fn refreshing_without_midi_api_keeps_an_empty_workspace() {
     let (host, _track) = track_from_host();

@@ -1,12 +1,10 @@
 use super::*;
 use hifishifter_plugin_core::sync;
 
-/// **从未绑定过 ARA 的实例必须能拿到编辑器会话 —— 哪怕形态还没落定。**
-///
-/// 【为什么这条是那个 bug 的回归】形态要等 `setActive` 之后 `ARA_BINDING_GRACE`
-/// （5 秒）才落定，而**窗口打开的那一刻必然早于它**。此前 `editor_session()` 要求
-/// `mode() == Capture`，于是探活拿到 `ARA_NOT_BOUND`（终态）⇒ 整页替换成
-/// "插件会话不可用"，且不可恢复 —— 非 ARA 宿主永远打不开界面。
+/// **An instance never bound to ARA must still get an editor session, even before the form
+/// settles.** The form only settles `ARA_BINDING_GRACE` (5 s) after `setActive`, while the
+/// window opens earlier; requiring `mode() == Capture` gave the terminal `ARA_NOT_BOUND` and
+/// replaced the page with "plugin session unavailable", unrecoverable on non-ARA hosts.
 #[test]
 fn an_instance_that_never_bound_ara_is_served_by_the_capture_session() {
     let owner = Arc::new(ExtensionOwner::default());
@@ -26,28 +24,24 @@ fn an_instance_that_never_bound_ara_is_served_by_the_capture_session() {
     first.close();
 }
 
-/// **Capture 形态的宿主时钟来自 owner，不是文档。**
-///
-/// 【为什么这是回归测试】`transport()` / `playback_state()` 此前只读**文档**时钟，
-/// 而 Capture 形态没有文档 —— 于是两者恒定返回 `(0, false)`：插件 UI 的播放光标
-/// 钉在 0，且永远认为宿主没在播放。而宿主位置其实一直在写（`observe_transport` 在
-/// **每个音频块**上写 owner 的时钟），只是没有任何一条命令去读它。
+/// **The Capture host clock comes from the owner, not the document.** `transport()` /
+/// `playback_state()` used to read only the document clock and returned `(0, false)` forever,
+/// although `observe_transport` writes the owner's clock on every audio block.
 #[test]
 fn a_capture_session_reads_the_host_clock_instead_of_a_document() {
     let owner = Arc::new(ExtensionOwner::default());
     owner.set_setup_sample_rate(48_000.0);
     owner.note_binding_window_closed_without_ara();
-    // 时钟的装载点与 `setupProcessing` 里调的是同一个函数。
+    // The clock is loaded by the same function `setupProcessing` calls.
     owner.arm_capture_rendering();
     let session = owner.capture_session().unwrap();
     assert!(session.is_capture());
     let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         assert_eq!(session.transport(), (0.0, false), "还没收到宿主上下文");
-        // 时钟**已经装载**（`setupProcessing` 会做这件事），只是还没收到任何上下文：
-        // 位置是 0、没在播放，而"位置来自宿主"这件事为真 —— 与 ARA 形态同一口径
-        // （那里也恒为真）。前端据此知道那个 0 是"宿主在 0"而不是"读不到"。
+        // Clock loaded but no context yet: position 0, not playing, "position from host" true
+        // (same as ARA), so the frontend knows 0 is "host at 0" and not "unreadable".
         assert_eq!(session.playback_state()["host_authoritative"], true);
-        // 宿主在播放，位置 1.5 s。
+        // Host playing at 1.5 s.
         owner.observe_transport(
             &crate::block_context::BlockContext {
                 playing: true,
@@ -71,7 +65,7 @@ fn a_capture_session_reads_the_host_clock_instead_of_a_document() {
         assert_eq!(state["is_playing"], true);
         assert_eq!(state["host_authoritative"], true);
         assert!((state["position_sec"].as_f64().unwrap() - 1.5).abs() < 1e-9);
-        // 宿主停止 ⇒ 如实回落（面板据此说"宿主没在播放，录不到内容"）。
+        // Host stops: fall back honestly (the panel says "host not playing, nothing to record").
         owner.observe_transport(
             &crate::block_context::BlockContext {
                 sample_rate: 48_000.0,
@@ -91,18 +85,15 @@ fn a_capture_session_reads_the_host_clock_instead_of_a_document() {
     }
 }
 
-/// **Capture 形态没有 ARA 文档，但界面必须能用。**
-///
-/// 【为什么这条必须有】`EditorSession` 此前只能从 `DocumentSession` 创建，于是非 ARA
-/// 宿主里每一条会话级命令都返回 `ARA_NOT_BOUND` —— 界面整页报"会话不可用"，用户既录
-/// 不了也改不了音高。这条钉住四件事：会话存在、时间线来自捕获存储、用户曲线在重投影
-/// 之后仍然在、渲染用的时间线回到源 id 域。
+/// **Capture has no ARA document, but the UI must work.** Pins four things: the session
+/// exists, the timeline comes from the capture store, user curves survive re-projection, and
+/// the render timeline is back in the source-id domain.
 #[test]
 fn a_capture_session_edits_without_any_ara_document() {
     let owner = capture_owner_with_a_take();
     let session = owner.editor_session().expect("Capture 形态必须有会话");
-    // 【为什么要包 catch_unwind】断言失败会 unwind，而会话的 worker 线程只在
-    // `close()` 里 join —— 不兜住就会留下一个活着的线程与进程，整套测试挂住。
+    // catch_unwind: a failed assertion unwinds while the worker is only joined in `close()`;
+    // without it a live thread would hang the whole test run.
     let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         capture_session_body(&session);
     }));
@@ -112,11 +103,9 @@ fn a_capture_session_edits_without_any_ara_document() {
     }
 }
 
-/// Capture 的渲染输入：带**用户曲线**的时间线 + 捕获存储的 PCM，且与导出共用。
-///
-/// 【为什么这条必须存在】播放（`capture_prepare_job`）与导出
-/// （`export_audio_to_file`）都取这一份。若其中一条退回"只有几何的捕获存储时间线"，
-/// 用户就会听到处理后的声音、导出未处理的（或反过来）—— 而那是最难排查的一类不一致。
+/// Capture render input: the timeline carrying **user curves** + the capture store PCM, shared
+/// with export; if playback and export disagreed the user would hear processed audio and
+/// export unprocessed (or vice versa).
 #[test]
 fn capture_render_input_carries_the_user_curves_for_both_playback_and_export() {
     let owner = capture_owner_with_a_take();
@@ -128,8 +117,7 @@ fn capture_render_input_carries_the_user_curves_for_both_playback_and_export() {
         with_curves,
         "会话已加载 ⇒ 这份时间线必须带着用户曲线（否则画完线不会生效）"
     );
-    // 【为什么比的是"发布代次"】它是渲染版本闸的据：任何改了时间线并发布的路径
-    // 都会推进它，包括不标脏的那些（见 `timeline_revision` 的字段说明）。
+    // Compare the publish generation: it is the render version gate (see `timeline_revision`).
     assert_eq!(edit, session.timeline_revision());
     let timeline = input.timeline.as_ref().unwrap();
     assert_eq!(timeline.clips.len(), 1);
@@ -143,8 +131,8 @@ fn capture_render_input_carries_the_user_curves_for_both_playback_and_export() {
     );
     assert!(!input.sources.is_empty(), "素材必须随输入一起给出");
     assert!(!input.regions.is_empty(), "区域必须由同一条时间线派生");
-    // 用户改一次参数 ⇒ 编辑代次前进 ⇒ 渲染版本变化。不变的话"改了音高却不重算"
-    // 就是一个静默的失效：界面变了，声音还是旧的。
+    // A parameter edit advances the edit generation and the render version, or "edited pitch,
+    // no recompute" is a silent failure.
     let before = edit;
     session.mark_dirty();
     assert_ne!(
@@ -180,11 +168,9 @@ fn capture_session_body(session: &Arc<EditorSession>) {
         )
     };
 
-    // 用户改曲线 ⇒ 重新投影不能把它清掉。
-    //
-    // 【为什么必须置 `pitch_edit_user_modified`】内核的既有规则是"未显式编辑过的
-    // 曲线在源变化时清空（它是从旧原线推导出来的），显式编辑过的保留"。真实的参数
-    // 写入会置这一位（`ParamHost` 的写入路径），测试要按同一形状喂。
+    // A user curve edit must survive re-projection. Set `pitch_edit_user_modified`: the kernel
+    // clears curves never explicitly edited when the source changes, and real parameter writes
+    // set this bit (`ParamHost` write path).
     {
         let mut timeline = session
             .timeline
@@ -199,9 +185,8 @@ fn capture_session_body(session: &Arc<EditorSession>) {
             .timeline
             .lock_or_recover_ranked(sync::LockRank::Timeline);
         let params = timeline.params_by_root_track.get(&root).unwrap();
-        // 【为什么不断言长度】`ensure_params_for_root` 会把曲线规整到"当前工程长度的
-        // 目标帧数"（这里比 8 长），那是它的既定职责。要看的是**用户写下的那几个值
-        // 还在不在** —— 丢了就等于"改完音高又白改"，而且界面上看不出来。
+        // Do not assert the length: `ensure_params_for_root` normalizes to the project frame
+        // count; what matters is that the values the user wrote are still there.
         assert!(
             params.pitch_edit[..8].iter().all(|value| *value == 62.0),
             "重投影清掉用户曲线（前 8 个值应仍是 62.0）：{:?}",
@@ -213,7 +198,8 @@ fn capture_session_body(session: &Arc<EditorSession>) {
         );
     }
 
-    // 渲染要的是源 id 域（`RenderInput.sources` 按 id 索引），不是私有副本路径。
+    // Render wants the source-id domain (`RenderInput.sources` is indexed by id), not the
+    // private copy path.
     let render = session.render_timeline().unwrap();
     let id = render.clips[0].source_path.clone().unwrap();
     assert!(
@@ -222,7 +208,7 @@ fn capture_session_body(session: &Arc<EditorSession>) {
     );
     assert_ne!(id, path);
 
-    // 没有文档时播放读数、传输读数、发布都仍然可用（界面每 250ms 问一次）。
+    // Without a document the playback / transport readings and publishing still work.
     assert_eq!(session.playback_state()["ok"], true);
     assert!(!session.transport().1, "Capture 没有宿主播放控制");
     let current = session
@@ -236,7 +222,7 @@ fn capture_session_body(session: &Arc<EditorSession>) {
         session.error.lock_or_recover()
     );
 
-    // 命令分发走的是同一条会话（前端启动扇出全是它）。
+    // Command dispatch uses the same session (the frontend startup fan-out).
     let payload =
         crate::editor::commands::dispatch(session, "get_timeline_state", serde_json::json!({}))
             .expect("Capture 形态下时间线命令必须可用");

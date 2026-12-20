@@ -1,47 +1,20 @@
-//! take 的音高包络（REAPER 的 PITCHENV）在 item state chunk 里的读写。
+//! Reads and writes a take's pitch envelope (REAPER `PITCHENV`) inside the item state chunk.
 //!
-//! ## 为什么走 chunk 而不是 Envelope* API
-//!
-//! 1. **创建**：`GetTakeEnvelopeByName` 在 take 还没有音高包络时返回空指针，而
-//!    "新建一条音高包络"没有独立的创建入口 —— 只能靠写 state chunk。独立 App 的
-//!    `.rpp` 导出早就这么做了（`import::reaper_export::build_take_pitch_envelope`），
-//!    格式因此已经被往返测试钉住；
-//! 2. **一致性**：倒放写回已经建立了"只改目标块、其余逐字节保留"的纪律，
-//!    两条结构写回共用同一套解析；
-//! 3. **少一束风险**：`InsertEnvelopePoint` / `DeleteEnvelopePointRange` /
-//!    `Envelope_SortPoints` 的签名要逐版本核对，而 chunk 是纯文本。
-//!
-//! ## 作用范围：**按 take GUID 定位的那一条**
-//!
-//! 两条结构写回共用 [`super::take_chunk`] 的解析：单 take 与多 take 是同一套（多 take
-//! 只是在每条 take 前多一行 `TAKE` 标记）。此前这里只认"take 字段直接挂在 ITEM 下"的
-//! 单 take 形态，多 take 一律拒绝 —— 而 take FX 最常挂的正是多 take item 的某一条。
-//! 现在的判据是"GUID 相等的那一条"，找不到唯一匹配仍然拒绝（不猜）。
-//!
-//! ## 坐标域：播放时间，不含源起点
-//!
-//! `EnvelopePoint::time` 就是 chunk 里 `PT` 的第一个字段，属于 take 的**播放**时间轴
-//! （u = 0 在入点，按 `PLAYRATE` 缩放）。`SOFFS`、SECTION 的 `STARTPOS`、倒放位都不
-//! 进入它 —— 真机渲染实测确认。因此本
-//! 模块既不读也不写 `SOFFS`：整块替换时其余字段逐字节保留，**不要**顺手补上源起点。
+//! Design notes: docs/backend/hifishifter-plugin/host/reaper/take_pitch.md
 
 use super::item_chunk::MAX_ITEM_CHUNK_BYTES;
 use super::take_chunk;
 use hifishifter_kernel::pitch_bridge::EnvelopePoint;
 
-/// 从 chunk 里读到的音高状态。
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct TakePitch {
-    /// 包络点（u 域，半音）。空 = 没有包络或包络没有点。
+    /// Envelope points (u domain, semitones). Empty = no envelope or no points.
     pub points: Vec<EnvelopePoint>,
-    /// chunk 里确实存在 `<PITCHENV>` 块。
     pub present: bool,
 }
 
-/// 读 take 的音高包络。
-///
-/// 【为什么读不到也算成功】"没有音高包络"是**常态**（绝大多数 take 都没有），
-/// 调用方据此把宿主侧的值当作 0，而不是报错。
+/// Reads a take's pitch envelope. "No envelope" is the normal case and counts as success: the
+/// caller treats the host value as 0.
 pub(super) fn read_take_pitch(chunk: &str, take_guid: &str) -> Result<TakePitch, String> {
     take_chunk::check_budget(chunk)?;
     let lines: Vec<&str> = chunk.lines().collect();
@@ -73,11 +46,8 @@ pub(super) fn read_take_pitch(chunk: &str, take_guid: &str) -> Result<TakePitch,
     })
 }
 
-/// 把 take 的音高包络整块替换成 `points`；空列表 = 删除该块。
-///
-/// 【为什么整块替换而不是逐点插删】包络的读与写必须来自同一份数据（这条路径是
-/// 一次性快照，不是实时绑定）。逐点增删要处理"旧点残留"，而残留点会让换算后的
-/// 曲线比预期多几段 —— 用户听到的是"转换后音高不对"，却看不出多了一个点。
+/// Replaces a take's pitch envelope wholesale with `points`; an empty list deletes the block.
+/// Whole-block replacement, not point-wise insert/delete, so no stale points remain.
 pub(super) fn rewrite_take_pitch(
     chunk: &str,
     take_guid: &str,
@@ -108,8 +78,8 @@ pub(super) fn rewrite_take_pitch(
             }
         }
         output.push(lines[index].to_string());
-        // 没有旧块时，插在**本条 take** 的 SOURCE 之后 —— 那里是这条 take 字段区的末尾，
-        // 而且仍在它自己的字段区之内（多 take item 下不会串到隔壁那条）。
+        // Without an old block, insert after this take's own SOURCE: the end of its field area
+        // (never leaks into the neighbouring take of a multi-take item).
         if existing.is_none() && index == source.end {
             push_envelope_block(&mut output, &indent, points);
         }
@@ -122,11 +92,8 @@ pub(super) fn rewrite_take_pitch(
     Ok(text)
 }
 
-/// 从一份**包络自己的** chunk（`GetEnvelopeStateChunk`）里读点。
-///
-/// 【为什么与 `read_take_pitch` 分开】那份要先在 item chunk 里按 GUID 找到"这一条 take 的
-/// 字段区"；包络对象给的本来就是一块 `<PITCHENV>`，没有 take 上下文可找。两份都只做
-/// "把 `PT` 行读成点"，不变量相同，输入不同。
+/// Reads points from an envelope's own chunk (`GetEnvelopeStateChunk`). Kept apart from
+/// `read_take_pitch`: the input is already a `<PITCHENV>` block with no take context to find.
 pub(super) fn read_block(text: &str) -> Result<TakePitch, String> {
     take_chunk::check_budget(text)?;
     if !text.contains("<PITCHENV") {
@@ -156,16 +123,13 @@ pub(super) fn read_block(text: &str) -> Result<TakePitch, String> {
     })
 }
 
-/// 交给 `SetEnvelopeStateChunk` 的整块文本（无缩进）。
-///
-/// 【为什么空点集也返回一个**只有头**的块】真机实测：把只有 `ACT/VIS/…` 的 `<PITCHENV>`
-/// 交给宿主，宿主会把整条包络删掉 —— 那正是"清空一条曲线"的语义。item chunk 那条路相反
-/// （空块会被宿主丢弃，所以那边靠"整块不写"表达删除）。
+/// Whole block text for `SetEnvelopeStateChunk` (no indentation). An empty point set still
+/// returns a header-only block, which makes the host delete the envelope (see docs page).
 pub(super) fn block_text(points: &[EnvelopePoint]) -> String {
     block_lines("", points).join("\n") + "\n"
 }
 
-/// 写一块 `<PITCHENV>`；`points` 为空时什么都不写（等价于删除，用于 item chunk）。
+/// Writes a `<PITCHENV>` block; writes nothing for empty `points` (a delete, for item chunks).
 fn push_envelope_block(out: &mut Vec<String>, indent: &str, points: &[EnvelopePoint]) {
     if points.is_empty() {
         return;
@@ -173,11 +137,10 @@ fn push_envelope_block(out: &mut Vec<String>, indent: &str, points: &[EnvelopePo
     out.extend(block_lines(indent, points));
 }
 
-/// 一块 `<PITCHENV>` 的全部行。
 fn block_lines(indent: &str, points: &[EnvelopePoint]) -> Vec<String> {
     let mut out = Vec::with_capacity(points.len() + 8);
-    // 显示范围按最大偏移取整（最少 ±3 半音），与独立 App 的导出同一口径 ——
-    // 范围太小会把曲线画在框外，用户以为"没写进去"。
+    // Display range rounds the largest offset (at least +-3 semitones), as the stand-alone
+    // app export does; too small a range draws the curve outside the box ("not written").
     let max_abs = points
         .iter()
         .map(|point| point.value.abs())

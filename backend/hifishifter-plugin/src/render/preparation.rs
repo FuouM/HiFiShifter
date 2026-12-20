@@ -1,26 +1,7 @@
-//! 每个renderer的有界后台准备邮箱：最多一个运行和一个最新任务，宿主回调只排队。
+//! Bounded background preparation mailbox per renderer: at most one running and one latest
+//! pending task; host callbacks only enqueue.
 //!
-//! # 两个层次（这一轮拆开的）
-//!
-//! * **邮箱**（每实例）：`closed` / 一条 `pending` / 一个 `active` 取消位 / 最近一次
-//!   失败原因。这是**正确性**所在 —— 最多一个在跑、只保留最新待办、旧任务立即取消。
-//!   它一行都没有变。
-//! * **执行器**（进程级）：N 条线程从全局就绪队列里取邮箱执行。
-//!
-//! # 为什么执行器要共享
-//!
-//! 旧实现每个实例一条准备线程（当时叫 `hfs-host-prepare` —— 这个**名字本身**就是误解
-//! 的源头：它并不是宿主的线程）。而实例数由宿主决定：REAPER 为每个
-//! playback region 建一个实例，单轨 52 个 item 就是 52 条线程（实测插入后线程数
-//! 4 → 133）。一条线程 ≈ 1 MiB 栈 + 调度器负担，而它们绝大多数时间都在等同一个
-//! 邮箱。共享 4 条线程之后，52 个实例的**并发上界**由 `render::admission` 决定，
-//! 而线程数不再随 item 数增长。
-//!
-//! # 为什么可以共享而不会互相拖死
-//!
-//! 「最多一个在跑」是**邮箱**的属性，不是线程的属性：执行器在取任务时把 `active`
-//! 位占上，同一邮箱绝不会有两条线程同时跑。执行器线程之间没有共享的可变状态
-//! （就绪队列只有 push/pop 的短锁），所以不存在「互相等对方的临界区」。
+//! Design notes: docs/backend/hifishifter-plugin/render/preparation.md
 
 use hifishifter_plugin_core::sync::MutexExt;
 use std::collections::VecDeque;
@@ -39,33 +20,20 @@ struct Mailbox {
 struct State {
     mailbox: Mutex<Mailbox>,
     wake: Condvar,
-    /// 这个邮箱此刻是否已经在执行器的就绪队列里。
-    ///
-    /// 【为什么必须有】`request` 每来一条都往队列里推一次会让同一个邮箱被多条线程
-    /// 同时取走；而「推一次」又不能简单地在出队时清掉 —— 出队与取任务之间可能又来了
-    /// 新的 `request`。用一位「已在队列里」把重复入队折掉，出队时清零，任务跑完若还有
-    /// 待办再入队一次。
+    /// Whether this mailbox is currently in the executor's ready queue (folds duplicate
+    /// enqueues; cleared on dequeue, re-queued after a run if work is pending).
     queued: AtomicBool,
 }
 
-/// 执行器：N 条线程 + 一个就绪队列。
 struct Executor {
     ready: Mutex<VecDeque<Arc<State>>>,
     signal: Condvar,
     threads: Mutex<usize>,
-    /// 这个执行器允许的线程上界（生产默认 8；测试可放大以验证回收）。
+    /// Thread upper bound for this executor (production default 8; tests may raise it).
     max_threads: usize,
-    /// 测试用：让本地执行器的线程退出（进程级执行器从不置位）。
     closed: AtomicBool,
-    /// 空闲多久之后把**超出基础值**的线程收回去。
-    ///
-    /// 【为什么需要回收】插入 52 个实例时 `ensure_started` 会把线程从基础值涨到
-    /// 积压深度（上限 `MAX_POOL_THREADS`）；积压过去之后如果线程不退出，
-    /// 进程会永久留下 8 条准备线程。线程数应当跟随**当前积压**，而不是
-    /// 历史峰值。
-    ///
-    /// 【为什么不是立刻回收】一次编辑会连续来几拍通知；立刻回收会让下一拍重新
-    /// spawn，线程创建/销毁本身成为新的抖动源。2 s 覆盖一次导入的尾波。
+    /// Idle time after which threads **above the base size** are reclaimed (2 s; see the
+    /// design notes).
     retire_after: std::time::Duration,
 }
 
@@ -81,16 +49,15 @@ impl Executor {
         }
     }
 
-    /// 测试用：让这个本地执行器的线程退出。进程级单例从不调用它。
     #[cfg(test)]
     fn stop(&self) {
         self.closed.store(true, Ordering::Release);
         self.signal.notify_all();
     }
 
-    /// 语义：**线程数由宿主无关的常量决定**（`HFS_RENDER_CONCURRENCY` 或核数的一半，
-    /// 夹在 1..=4）。这条常量与 `render::admission` 的上界是两个独立的闸：前者是
-    /// 「有多少条线程」，后者是「同时有几个整段合成」，两者的越界后果不同。
+    /// The thread count is a host-independent constant (`HFS_RENDER_CONCURRENCY` or half the
+    /// cores, clamped to 1..=4). It is a separate gate from the `render::admission` bound:
+    /// this one limits threads, that one limits concurrent whole-range syntheses.
     fn desired_threads() -> usize {
         if let Some(value) = std::env::var("HFS_RENDER_CONCURRENCY")
             .ok()
@@ -102,18 +69,12 @@ impl Executor {
         (cores / 2).clamp(1, 4)
     }
 
-    /// 就绪队列可能深到多少条时仍然「每条都有自己的线程」。
-    ///
-    /// 【为什么需要上限】池太小会被**一条坏作业**饿死：任何一次卡在宿主调用里的
-    /// 准备任务都会占住一条线程，而其余 mailbox 只能在队列里等。实测形状是
-    /// 「52 个实例、4 条线程、其中一个作业在等宿主 5 秒」⇒ 其余 51 个实例的准备全部
-    /// 延后。上界 8 让「积压很深」时自动加线程，又保持「线程数不随实例数线性增长」。
+    /// Maximum pool size: threads grow with queue depth up to this bound, so one stuck job
+    /// cannot starve the pool (see the design notes).
     const MAX_POOL_THREADS: usize = 8;
 
-    /// 惰性起线程：第一次有人 `request` 才真正 spawn（空会话一条都不起）。
-    ///
-    /// 【`backlog` 是这一拍预计的并发深度】线程数取 max(基础值, backlog)，夹在
-    /// `MAX_POOL_THREADS` 以内 —— 空闲时仍然只有基础值那几条。
+    /// Spawns lazily on the first `request` (an empty session spawns none). `backlog` is the
+    /// expected concurrent depth; the thread count is max(base, backlog) up to `MAX_POOL_THREADS`.
     fn ensure_started(self: &Arc<Self>, backlog: usize) {
         let desired = Self::desired_threads().max(backlog).min(self.max_threads);
         let mut started = self.threads.lock_or_recover();
@@ -123,7 +84,7 @@ impl Executor {
                 .name("hfs-render-prepare".into())
                 .spawn(move || executor.run());
             if spawned.is_err() {
-                // 起不来就退回「调用方线程池已满」的现实：至少不要让 `request` 谎称成功。
+                // Spawn failed: report "pool full" so `request` never claims success.
                 break;
             }
             *started += 1;
@@ -157,17 +118,15 @@ impl Executor {
                     if let Some(state) = ready.pop_front() {
                         break state;
                     }
-                    // 【持有 ready 锁等待超时】回收线程与入队必须用同一把锁判定
-                    // "队列空不空"；否则刚决定退出、下一拍任务恰好入队，就会出现
-                    // "有任务、没有线程"的永久停摆。
+                    // Wait with the ready lock held: reclaim and enqueue must test "queue empty"
+                    // under the same lock, or a task queued right after the exit decision stalls.
                     let (next, timeout) =
                         self.signal.wait_timeout(ready, self.retire_after).unwrap();
                     ready = next;
                     if !timeout.timed_out() || !ready.is_empty() {
                         continue;
                     }
-                    // 只回收超出基础值的部分：基础池永远保留，空闲会话不付线程成本，
-                    // 但下一次 request 不必从零开始。
+                    // Reclaim only threads above the base size; the base pool is always kept.
                     let base = Self::desired_threads();
                     let mut threads = self.threads.lock_or_recover();
                     if *threads > base {
@@ -176,8 +135,8 @@ impl Executor {
                     }
                 }
             };
-            // 【先取任务，再清 queued】反过来的话，`state()`/`wait_idle_until`
-            // 会在这个窗口里看到"没有 queued、也没有 active"——恰好是它要防的假空闲。
+            // Take the task first, then clear `queued`: the reverse order lets
+            // `state()`/`wait_idle_until` see a false idle (no queued, no active) in between.
             let taken = {
                 let mut mailbox = state.mailbox.lock_or_recover();
                 if mailbox.closed {
@@ -192,9 +151,9 @@ impl Executor {
             };
             state.queued.store(false, Ordering::Release);
             let Some((job, cancel)) = taken else {
-                // 【队列里这一条已经被取消】`cancel()` 可能把 `pending` 取空，但
-                // 邮箱仍在就绪队列里；清掉 `queued` 之后必须叫醒离线等待者，否则
-                // 它会把"已经空闲"一直等到 deadline。
+                // Already cancelled while queued: `cancel()` may empty `pending` while the mailbox
+                // stays queued; after clearing `queued`, wake offline waiters or they wait
+                // until the deadline.
                 state.wake.notify_all();
                 continue;
             };
@@ -228,22 +187,12 @@ fn executor() -> &'static Arc<Executor> {
 
 pub(crate) struct PreparationQueue {
     state: Arc<State>,
-    /// 专用线程（`new_dedicated()`）；池化形态为 `None`。
     worker: Mutex<Option<std::thread::JoinHandle<()>>>,
-    /// 测试专用：`wait_idle_until` 被调用的次数。
-    ///
-    /// 【为什么需要这个读数】"宿主回调链上不许等"是本轮的核心纪律，而它唯一的
-    /// 可观测后果就是"有人调了 `wait_idle_until`"。没有这个计数器，那条不变量只能
-    /// 靠"跑一遍再量耗时"间接证明 —— 而耗时在 CI 上从来不稳定。
     #[cfg(test)]
     waits: AtomicU64,
 }
 
 impl PreparationQueue {
-    /// 池化形态：不建新线程，任务交给进程级执行器。
-    ///
-    /// 【为什么它仍然返回 `Result`】`close()` 之后的 `request` 恒失败；把构造也放在
-    /// 同一个 `Result` 形状里，调用方不必为一个「只在极端情况下失败」的分支写特例。
     pub fn new() -> Result<Self, String> {
         Ok(Self::with_state(Arc::new(State {
             mailbox: Mutex::new(Default::default()),
@@ -252,8 +201,8 @@ impl PreparationQueue {
         })))
     }
 
-    /// 专用线程形态（每一轮实现都有它：池化本身出问题时的回滚阀，以及需要
-    /// 「这个邮箱绝对不和别人共享线程」的用例）。
+    /// Dedicated-thread mode: rollback valve if pooling misbehaves, and for mailboxes that
+    /// must never share a thread.
     pub fn new_dedicated() -> Result<Self, String> {
         let queue = Self::new()?;
         let run = Arc::clone(&queue.state);
@@ -297,7 +246,8 @@ impl PreparationQueue {
         }
     }
 
-    /// 只保存最新待办，旧任务的取消标记立即置位；不在宿主线程执行任务或等待计算。
+    /// Keeps only the latest pending task and cancels the old one at once; never runs a task
+    /// or waits for computation on the host thread.
     pub fn request(&self, job: Job) -> Result<(), String> {
         let dedicated = {
             let mut mailbox = self.state.mailbox.lock_or_recover();
@@ -307,7 +257,8 @@ impl PreparationQueue {
             if let Some(cancel) = &mailbox.active {
                 cancel.store(true, Ordering::Release);
             }
-            // worker与离线UI等待者共享Condvar但等待条件不同，必须唤醒全部以免只唤醒UI却遗留pending。
+            // Worker and offline UI waiters share the Condvar with different predicates: wake
+            // all, or waking only the UI leaves `pending` stranded.
             mailbox.pending = Some(job);
             self.state.wake.notify_all();
             let dedicated = self
@@ -323,12 +274,9 @@ impl PreparationQueue {
         Ok(())
     }
 
-    /// 状态查询只读小邮箱，不能把失败当作已经准备成功。
-    ///
-    /// 【为什么必须把 `queued` 算进来】池化之后，`request()` 先把任务放进执行器的
-    /// 就绪队列，执行器线程还没把它取进邮箱时，`pending`/`active` 都是空。只读那两个
-    /// 字段会让调用方看到"空闲"——离线等待会提前返回、测试会在快照发布前断言。
-    /// 这个位与 `pending` 一样是"本邮箱还有活"的证据。
+    /// Reads the small mailbox only; a failure is never treated as prepared. `queued` counts
+    /// as pending work: while a task sits in the ready queue, `pending`/`active` are both
+    /// empty and would otherwise read as idle.
     pub fn state(&self) -> (bool, Option<String>) {
         let mailbox = self.state.mailbox.lock_or_recover();
         (
@@ -339,12 +287,12 @@ impl PreparationQueue {
         )
     }
 
-    /// 队列是否已被 `close()` 永久关闭。
     pub fn is_closed(&self) -> bool {
         self.state.mailbox.lock_or_recover().closed
     }
 
-    /// actor已核对代次并成功发布全部PCM时，空闲邮箱不能继续报告之前失败的错误。
+    /// After the actor checked the generation and published all PCM, an idle mailbox must not
+    /// keep reporting an earlier failure.
     pub fn acknowledge_idle_success(&self) {
         let mut mailbox = self.state.mailbox.lock_or_recover();
         if mailbox.pending.is_none()
@@ -355,7 +303,8 @@ impl PreparationQueue {
         }
     }
 
-    /// 仅VST3离线setup的UI线程使用；Condvar等待后台工作，process/setProcessing不得调用。
+    /// For the VST3 offline-setup UI thread only; waits on the Condvar for background work.
+    /// Never call from process/setProcessing.
     pub fn wait_idle_until(&self, deadline: std::time::Instant) -> Result<(), String> {
         #[cfg(test)]
         self.waits.fetch_add(1, Ordering::Relaxed);
@@ -378,13 +327,13 @@ impl PreparationQueue {
         }
     }
 
-    /// 测试专用：`wait_idle_until` 被调用的次数。
     #[cfg(test)]
     pub(crate) fn waits(&self) -> u64 {
         self.waits.load(Ordering::Relaxed)
     }
 
-    /// 源/模型撤销取消当前与待办，但不终止worker，下一次授权可再次排队。
+    /// Source/model revocation cancels the current and pending tasks but keeps the worker;
+    /// the next authorization can queue again.
     pub fn cancel(&self) {
         let mut mailbox = self.state.mailbox.lock_or_recover();
         mailbox.pending = None;
@@ -393,7 +342,8 @@ impl PreparationQueue {
         }
     }
 
-    /// 关闭取消/join；不持邮箱锁join，也不能在worker自身join自身。
+    /// Cancels and joins on close; never join while holding the mailbox lock, and a worker
+    /// must not join itself.
     pub fn close(&self) {
         {
             let mut mailbox = self.state.mailbox.lock_or_recover();
@@ -404,9 +354,8 @@ impl PreparationQueue {
             }
             self.state.wake.notify_all();
         }
-        // 池化形态下这个 mailbox 可能正躺在就绪队列里：叫醒一条线程把它取走（取到
-        // 之后会因为 `closed` 直接跳过），否则整份 `Arc<State>` 要等下一次有人请求
-        // 才会被回收。
+        // In pooled mode the mailbox may still sit in the ready queue: wake a thread to take it
+        // (it is skipped because of `closed`), or the `Arc<State>` lives until the next request.
         executor().signal.notify_all();
         if let Some(worker) = self.worker.lock_or_recover().take() {
             if worker.thread().id() != std::thread::current().id() {
@@ -414,9 +363,8 @@ impl PreparationQueue {
             }
             return;
         }
-        // 【池化形态怎么「等」】不能 join（线程是共享的），只能等 `active` 位归零。
-        // 有界：池线程可能正卡在一次宿主调用里；`close` 的调用者是 `stop_editor` /
-        // 析构，绝不能因为一次坏的作业把整条链拖住。
+        // Pooled mode cannot join (threads are shared); wait for `active` to clear, bounded: a
+        // pool thread may be stuck in a host call, and `stop_editor`/drop must not hang on it.
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         let mut mailbox = self.state.mailbox.lock_or_recover();
         while mailbox.active.is_some() {

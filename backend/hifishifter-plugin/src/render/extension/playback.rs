@@ -1,4 +1,7 @@
-//! 播放记账：流位置、门控、块分割与输出放行，以及它自己的两个切片助手。
+//! Playback bookkeeping: stream position, gating, block splitting and output release, plus two
+//! slice helpers.
+//!
+//! Design notes: docs/backend/hifishifter-plugin/render/extension/playback.md
 use super::host_clock::{ClockDomain, ClockInput};
 use super::timebase::TimebaseKind;
 use super::*;
@@ -6,16 +9,14 @@ use hifishifter_capture::recorder::InputBlock;
 use hifishifter_capture::store::CaptureBlockOutcome;
 use hifishifter_capture::transport::{FeedKind, SessionInput, SessionPhase, TransportSession};
 impl ExtensionOwner {
-    /// 取走"该重新合成一次"的意图（非音频线程调用；见 [`Self::render_wanted`]）。
+    /// Takes the "re-synthesize once" intent (non-audio thread; see [`Self::render_wanted`]).
     pub(crate) fn take_render_wanted(&self) -> bool {
         self.render_wanted.swap(false, Ordering::AcqRel)
     }
 
-    /// 一次性诊断：有素材，但处理结果不是当前代次（非音频线程调用）。
-    ///
-    /// 【为什么需要它】"合成从来没被调度过"此前在界面上与"没有素材"共用同一个
-    /// `passthrough` 读数，用户和我们都看不出区别。这条日志把结论直接写下来：
-    /// 素材代次是多少、处理结果代次停在哪。合成成功后它自然不再出现。
+    /// One-shot diagnostic: material exists but the processed result is not the current
+    /// generation (non-audio thread). Separates "synthesis never scheduled" from "no material",
+    /// which shared one `passthrough` readout.
     pub(crate) fn report_pending_synthesis_once(&self) {
         if !self.capture.has_material() {
             return;
@@ -25,7 +26,7 @@ impl ExtensionOwner {
         if ready == revision {
             return;
         }
-        // 按代次去重：同一份素材只报一次。
+        // Dedup by generation: report each material once.
         if self
             .pending_reported_revision
             .swap(revision, Ordering::AcqRel)
@@ -39,34 +40,22 @@ impl ExtensionOwner {
         );
     }
 
-    /// 记录本块的几何，并回答"位置流是否在推进"（音频线程，无锁无分配）。
-    ///
-    /// 【判据：块首变化，或同头块变长】块长由宿主决定（SDK 只承诺
-    /// `numSamples <= maxSamplesPerBlock`），起播第一个块可以很大，也可以与停播块
-    /// 同头。因此：
-    ///
-    ///   * 块首移动 ⇒ 时间轴在走（seek / 循环回卷也算，代价是至多一块瞬态）；
-    ///
-    ///   * 块首没动但块变长 ⇒ 起播给了更大的块，也是在走；
-    ///
-    ///   * 块首没动且块不变长/变短 ⇒ 钉住/重复（或宿主在停播时缩小了块）。
-    ///
-    /// 【为什么不比较块尾/历史高水位】那会让停播/预渲染留下的旧位置把起播块
-    /// 压住：播放头还没越过旧块尾时，每一块都被判成"没前进"（用户报障：开头约
-    /// 0.7 秒静音/卡顿）。当前块与上一块的关系不会跨停播残留。
-    ///
-    /// 【首块】`flow == true`（本流第一次出现）。门控允许它出音一次；重复抑制由
-    /// [`Self::rt_last_emitted`] 负责，不再靠“首块保守静音”。
+    /// Records this block's geometry and answers "is the position stream advancing" (audio
+    /// thread, no locks, no allocation). Criterion: block start moved => advancing (seek / loop
+    /// wrap included); same start but a longer block => advancing; same start and not longer =>
+    /// pinned/repeated. The block tail / history high-water mark is deliberately not compared (a
+    /// stale position left by stop/pre-render would suppress every start block, "about 0.7 s of
+    /// silence at the start"). First block: `flow == true`; the gate lets it sound once and
+    /// repeat suppression is handled by [`Self::rt_last_emitted`].
     #[cfg(test)]
     pub(crate) fn note_block_position(&self, start: i64, frames: usize) -> bool {
         self.note_stream_position(ProcessStream::Realtime, start, frames)
             .0
     }
 
-    /// 只更新**本流**的几何并回答 `(flow, had_previous)`。
-    ///
-    /// 【为什么必须带 stream】`kPrefetch` 与 `kRealtime` 的位置节奏不同；跨流比较
-    /// 会让 prefetch 的移动给实时块的重复投递作“在前进”的伪证。
+    /// Updates only this stream's geometry and answers `(flow, had_previous)`. Needs the stream:
+    /// `kPrefetch` and `kRealtime` move at different paces, and a cross-stream comparison would
+    /// let prefetch movement vouch falsely for a repeated realtime block.
     #[cfg(test)]
     pub(crate) fn note_stream_position(
         &self,
@@ -82,16 +71,15 @@ impl ExtensionOwner {
             StreamTime::default(),
             false,
             false,
-            // 【这个入口没有 transport 状态】它只回答"这一块的几何形状变了没有"
-            // （`(flow, had_previous)`），调用点全在测试里。没有 `ProcessContext`
-            // 就没有 `kPlaying`，取"transport 在走"是与它原有契约一致的假设 ——
-            // 生产路径走 `note_stream_block`，那里的 `playing` 来自真实上下文。
+            // This entry has no transport state (callers are tests): without a `ProcessContext`
+            // there is no `kPlaying`, so "transport running" is assumed. Production uses
+            // `note_stream_block`, where `playing` comes from the real context.
             true,
         );
         (block.phase != TransportPhase::Resting, block.had_previous)
     }
 
-    /// 生产入口：从完整 `ProcessContext` 计算有效位置与相位。
+    /// Production entry: computes the effective position and phase from a full `ProcessContext`.
     #[cfg(test)]
     pub(super) fn note_stream_block(
         &self,
@@ -101,8 +89,8 @@ impl ExtensionOwner {
         playing_rising: bool,
         recording_rising: bool,
     ) -> StreamBlock {
-        // 旧测试入口模拟的是"宿主在走"，没有播放位；生产路径走 `_at`，不受这里影响。
-        // 给测试上下文补上播放位，保持原有 3 秒计数器语义。
+        // The old test entry simulates "host running" without a playing bit; production uses `_at`.
+        // Add the playing bit to the test context to keep the 3 s counter semantics.
         let mut forced: crate::block_context::BlockContext = context.into();
         forced.playing = true;
         self.note_stream_block_at(
@@ -115,7 +103,7 @@ impl ExtensionOwner {
         )
     }
 
-    /// 与 note_stream_block 相同，但允许调用方给出**本地有效位置**（离线 cursor）。
+    /// Same as note_stream_block, but the caller may supply the local effective position (offline cursor).
     #[cfg(test)]
     pub(super) fn note_stream_block_at(
         &self,
@@ -137,12 +125,9 @@ impl ExtensionOwner {
         )
     }
 
-    /// 与 [`Self::note_stream_block_at`] 相同，但把**这一块的样本**一起交出去。
-    ///
-    /// 【为什么单独一个入口】`probe` 是内容定位的输入，而它只有一条生产路径
-    /// （`capture_observe_block`）能提供 —— 测试与离线 pass 都没有。把它做成必填参数会
-    /// 让五个测试调用点各自写一个 `None`，而那个 `None` 在将来某一次改签名时会被静默
-    /// 抄成生产路径的值。
+    /// Same as [`Self::note_stream_block_at`], but also hands over this block's samples. A
+    /// separate entry because `probe` (content location input) has only one production path
+    /// (`capture_observe_block`); a required parameter would force `None` at five test call sites.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn note_stream_block_at_probed(
         &self,
@@ -168,18 +153,17 @@ impl ExtensionOwner {
             StreamTime::from_context(&context),
             playing_rising,
             recording_rising,
-            // kPlaying 是 SDK 对"transport 是否在走"的权威回答，与位置、采样率、
-            // 样本同属**同一个块**。计数器的推进权必须以它为准（见 may_advance）。
+            // kPlaying is the SDK's authoritative answer on whether transport runs, and belongs to
+            // the same block as position, rate and samples; the counter's right to advance follows it
+            // (see may_advance).
             context.playing,
             probe,
         )
     }
 
-    /// 处理 pass（离线 / 冻结预览）的流块：位置完全来自 pass 的本地 cursor。
-    ///
-    /// 【为什么不能走 HostClock】处理 pass 的“时间”不是宿主传输时间：mode=0 预览的
-    /// projectTimeSamples 是固定的工程光标，mode=2 的更是渲染进度。让 HostClock
-    /// 参与只会把 cursor 与宿主读数搅在一起。
+    /// Stream block of a processing pass (offline / frozen preview): position comes entirely
+    /// from the pass's local cursor. HostClock is bypassed because pass "time" is not host
+    /// transport time (a mode=0 preview has a pinned project cursor, mode=2 is render progress).
     pub(super) fn note_processing_block(
         &self,
         stream: ProcessStream,
@@ -194,10 +178,9 @@ impl ExtensionOwner {
         } else {
             TimebaseKind::PreviewLocal
         };
-        // 【处理 pass 也必须推进本流的几何】旧实现直接构造 StreamBlock，不更新
-        // StreamGeometry 的 pass / session_phase / last_position：读游标跳变判据仍拿
-        // 实时流的 pass 比较，预览确认时的 raw→cursor 跳变只能靠 force_declick 兜，
-        // 而 `latch_rung` 的 pass 不前进，预览 pass 切换时旧档位可能继续。
+        // A processing pass must also advance this stream's geometry (pass / session_phase /
+        // last_position); building a StreamBlock directly left the read-jump test comparing against
+        // the realtime stream's pass and `latch_rung` not advancing across preview passes.
         let geometry = &self.streams[stream.index()];
         if processing.new_pass {
             geometry.pass.fetch_add(1, Ordering::AcqRel);
@@ -240,8 +223,8 @@ impl ExtensionOwner {
         );
         StreamBlock {
             position: processing.local_start,
-            // 【处理 pass 的位置只有一个域】离线 / 冻结预览的 cursor 本来就是这条 pass
-            // 自己的本地时间轴，读快照用的就是它 —— 这里没有"磁带 vs 工程"之分。
+            // A processing pass has one position domain: its cursor is the pass's own local
+            // timeline and is what the snapshot read uses ("tape vs project" does not apply).
             project_position: processing.local_start,
             project_position_valid: true,
             anchor_absence: AnchorAbsence::None,
@@ -272,9 +255,9 @@ impl ExtensionOwner {
             new_epoch: processing.new_pass,
             rebase_frames: processing.rebase_frames,
             prune_before: 0,
-            // 预览 cursor 是本 pass 的本地时间轴，从第一块起就可信。
+            // The preview cursor is the pass's local timeline, trustworthy from the first block.
             position_trusted: true,
-            // 预览/离线 pass 没有"喂入领先播放头"的形状：位置就是发布位置。
+            // Preview/offline passes have no "feed leads playhead" shape: position is the publish position.
             playhead_offset: 0,
             publish_deferred: false,
             transport_generation: self.transport_generation.load(Ordering::Acquire),
@@ -283,11 +266,9 @@ impl ExtensionOwner {
         }
     }
 
-    /// 与 [`Self::note_stream_geometry_probed`] 相同，但不给样本。
-    ///
-    /// 【为什么只在测试构建里存在】生产路径只有 `capture_observe_block` 一条，而它永远
-    /// 带着样本。留一个非测试的 `None` 版本等于给下一个人一个「忘传样本也能编译」的
-    /// 入口 —— 那个入口在产物上的表现是「内容判定永远不跑」，与「跑过但没找到」同形。
+    /// Same as [`Self::note_stream_geometry_probed`] without samples. Test builds only: a
+    /// non-test `None` variant would let callers forget the samples, making content location
+    /// silently never run (same shape as "ran but found nothing").
     #[cfg(test)]
     #[allow(clippy::too_many_arguments)]
     pub(super) fn note_stream_geometry(
@@ -313,59 +294,21 @@ impl ExtensionOwner {
             None,
         )
     }
-    /// 每流几何 + 有效位置 + 相位。音频线程调用：只读写原子，不分配。
+    /// Per-stream geometry + effective position + phase. Audio thread: atomics only, no allocation.
     ///
-    /// # 三条规则（没有第四条，也没有任何预算）
+    /// Three rules (no fourth, no budget):
+    /// * A anchor: `!had` / `playing_rising` / `recording_rising` / `cycle_wrap` => `domain_offset`
+    ///   = 0, anchor = `raw_start`, `counted_run` = 0.
+    /// * B continue counting: the host reported no new position (`raw_start == last_raw`) =>
+    ///   position = anchor + frames delivered (no cap); prefer `continuousTimeSamples` /
+    ///   `projectTimeMusic` when they advance.
+    /// * C reconcile: the host reported a new position => position = `raw_start + domain_offset`
+    ///   (the host always wins, never "corrected"); the difference goes to the capture side
+    ///   (within `counted_run` => bookkeeping fix, beyond => time-base switch or a real seek).
     ///
-    /// ```text
-    /// A  锚定：!had / playing_rising / recording_rising / cycle_wrap
-    ///         ⇒ domain_offset = 0，anchor = raw_start，counted_run = 0
-    /// B  续数：宿主没报新位置（raw_start == last_raw）
-    ///         ⇒ position = anchor + 已送来的帧数（**无上限**）
-    ///            （若 continuousTimeSamples / projectTimeMusic 在前进，优先用它们）
-    /// C  对账：宿主报了新位置（raw_start != last_raw）
-    ///         ⇒ position = raw_start + domain_offset（宿主永远赢，永不"纠正"它）
-    ///            差值交给捕获侧：落在 counted_run 之内 ⇒ 记账纠正；
-    ///            之外 ⇒ 时间基切换（首段平移）或真 seek（另起一段）
-    /// ```
-    ///
-    /// # 位置倒退为什么不再一律是新 pass
-    ///
-    /// 「位置倒退」有两种成因，处置完全相反：
-    ///
-    ///   * 用户 seek / 循环回卷 —— 必须另起一段（新内容）；
-    ///   * 宿主改了**时间基**（VEGAS 的 Event 级 FX：起播窗口报绝对工程位置，窗口
-    ///     结束后改报事件相对位置）—— 音频是连续的，另起一段会把一段连续演奏劈成
-    ///     两段，时间线上于是出现"前 0.6 s 在 31 秒开外、其余在 0"的断层。
-    ///
-    /// 区分它们需要的不是位置，而是"计数器在本 pass 里有没有权威"：`counted_run > 0`
-    /// 说明宿主**有一段时间没报位置**，那么它现在报的这个数与旧读数**不同域**，
-    /// 不可比较。此时保留音频连续性，并记下两域之差（`domain_offset`）。
-    /// `counted_run == 0` 说明宿主一直在报位置，倒退只能是 seek。
-    ///
-    /// # 为什么删掉了 1.5 s 容差与"锁存偏移"
-    ///
-    /// 旧实现把"宿主报的位置比我们的累积时钟落后不超过 `POSITION_DRIFT_TOLERANCE_SEC`"
-    /// 判成"宿主读数滞后"，于是继续用累积时钟，并把差值**锁存**下来供后续每一块复用。
-    ///
-    /// 用户回到起点再播 0.7 s 时，那个差恰好是 −0.7 s —— **在容差之内** ⇒ 位置被强制成
-    /// "上一遍末尾 + 块长"，整遍内容偏移一个循环长度；而且锁存一生效，`offset_valid`
-    /// 就再也不清（只有新起播/循环/一次 >250 ms 的跳变能清它），于是**整场会话**都走
-    /// 这条路。这就是用户说的"反复播放 0.7 s，内容完全与它应该输出的对不上"。
-    ///
-    /// 教训是结构性的：**只要存在两只钟，就必须有一个仲裁，而任何仲裁都会在某一种
-    /// 真实操作上判错**。所以这里不仲裁 —— 宿主报了，就听宿主的（R3）；宿主没报，
-    /// 才按帧数接着数（R2），而那个数**可核对**：宿主下次报位置时 R3 立刻接管，
-    /// 差值记进 `jumps` 并交给捕获侧做记账纠正（桥接/裁剪），不会变成 seek。
-    ///
-    /// # 为什么 R2 仍然必须存在
-    ///
-    /// 实测 VEGAS 在 Capture 播放期间会让 `projectTimeSamples` 停住不动。那时
-    /// "每块前进 frames"是唯一自洽的换算 —— 它是合法记账，不是猜测。把它删掉不会让
-    /// 宿主变好，只会让 take 变成一大片洞。
-    ///
-    /// 【`probe` 只有一条生产路径能给】`capture_observe_block` 手上才有这一块的样本；
-    /// 其余入口（离线 pass、测试）传 `None`，那时行为与第七轮逐字相同。
+    /// Rationale (rewinds are not always a new pass, why the 1.5 s tolerance and latched offset
+    /// were removed, why R2 must stay) is in the design notes. `probe` is supplied only by
+    /// `capture_observe_block`; other entries (offline pass, tests) pass `None`.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn note_stream_geometry_probed(
         &self,
@@ -389,10 +332,10 @@ impl ExtensionOwner {
         };
         let pre_roll_cap = (rate * PRE_ROLL_CAP_SEC).round().max(1.0) as u64;
         if frames == 0 {
-            // 零帧块是参数 flush，不代表时间轴在走。
+            // A zero-frame block is a parameter flush, not evidence that the timeline runs.
             return StreamBlock {
                 position: raw_start,
-                // 零帧块不读快照也不发布播放头：工程位置就是它报的那一个。
+                // A zero-frame block reads no snapshot and publishes no playhead: the project position is as reported.
                 project_position: raw_start,
                 project_position_valid: true,
                 anchor_absence: AnchorAbsence::None,
@@ -413,7 +356,7 @@ impl ExtensionOwner {
                 discard_pre_roll: false,
                 start_window: false,
                 repeated_nonzero: false,
-                // 零帧块不写任何样本，位置来源对它没有意义；沿用上一块的结论即可。
+                // A zero-frame block writes no samples, so position source is moot; keep the previous verdict.
                 position_source: PositionSource::from_code(
                     geometry.last_source.load(Ordering::Acquire),
                 )
@@ -423,7 +366,7 @@ impl ExtensionOwner {
                 new_epoch: false,
                 rebase_frames: 0,
                 prune_before: 0,
-                // 零帧块不写样本：位置也不该发布（否则一次参数 flush 会把光标推到 raw）。
+                // A zero-frame block writes no samples: do not publish the position (a flush would push the cursor to raw).
                 position_trusted: false,
                 playhead_offset: geometry.playhead_offset.load(Ordering::Acquire),
                 publish_deferred: true,
@@ -439,21 +382,19 @@ impl ExtensionOwner {
         let last_raw = geometry.last_raw_start.load(Ordering::Acquire);
         let last_continuous = geometry.last_continuous.load(Ordering::Acquire);
         let last_music = f64::from_bits(geometry.last_music_bits.load(Ordering::Acquire));
-        // 【读后未用】它此前参与 resync 的旁证判定；判据换成 `advance_before` 之后
-        // 只剩诊断读数。保留加载会让"这块的来源是什么"永远可见（trace/ring 还在读），
-        // 但本函数不再引用 —— 前缀下划线以免未用告警。
+        // Read but unused: once part of the resync corroboration, now diagnostics only (the
+        // trace/ring still reads it); underscore prefix avoids the unused warning.
         let _last_source = PositionSource::from_code(geometry.last_source.load(Ordering::Acquire))
             .unwrap_or(PositionSource::Project);
         let anchor_before = geometry.anchor.load(Ordering::Acquire);
         let advance_before = geometry.frames_since_anchor.load(Ordering::Acquire);
-        // 【为什么先读再判】`resync_limit_frames` 的语义是"计数器**可能**错过的范围"，
-        // 必须用本块处理**之前**的累积值；本块一写就被清零了。
-        // 【为什么是 `counted_run` 而不是"自锚点以来送来的帧数"】后者在任何连续播放里
-        // 都等于块长，于是"计数器可能错过多少"退化成"一块" —— 一个与事实无关的常数。
-        // `counted_run` 只数**位置真的由计数器给出**的帧。
+        // Read before judging: `resync_limit_frames` is the range the counter may have missed and
+        // needs the accumulated value from before this block (this block clears it on write). It
+        // uses `counted_run`, which counts only frames whose position really came from the counter
+        // (a frames-since-anchor count would equal one block in any continuous playback).
         let counted_before = geometry.counted_run.load(Ordering::Acquire);
 
-        // 【循环回卷】只有循环播放才有"回卷"这个形状：块首回退，或块首不变而时间前进。
+        // Loop wrap: only loop playback has this shape: block start retreats, or stays while time advances.
         let cycle_wrap = if time.cycle_active {
             let continuous_advanced = time
                 .continuous
@@ -478,10 +419,11 @@ impl ExtensionOwner {
         let is_offline = stream == ProcessStream::Offline;
         let phase_before = SessionPhase::from_code(geometry.session_phase.load(Ordering::Acquire))
             .unwrap_or_default();
-        // 【HostClock 先于 TransportSession】域切换必须赶在“新会话”判定之前，
-        // 否则 VEGAS Event FX 在 kPlaying 上升沿上的切换会被当成新会话而跳过。
-        // 这里用 TransportSession 即将做出的同一判据预测 new_epoch，只用于让
-        // HostClock 区分“同一 Starting 会话里的上升沿”和“从 Paused/Stopped 起播”。
+        // HostClock runs before TransportSession: a domain switch must precede the "new session"
+        // verdict, else the VEGAS Event FX switch at the kPlaying rising edge is taken as a new
+        // session. `new_epoch` is predicted with the same criterion TransportSession will use, only
+        // to let HostClock tell "rising edge in the same Starting session" from "start from
+        // Paused/Stopped".
         let expected_new_epoch = (playing
             && matches!(
                 phase_before,
@@ -490,13 +432,14 @@ impl ExtensionOwner {
             || (!playing
                 && (playing_rising || recording_rising)
                 && phase_before != SessionPhase::Starting);
-        // 【本次 take 的第一个有权块必须在 HostClock 之前、用 raw 记录】
-        // 它是 Event 域切换唯一可靠的绝对起点（choose_origin）；晚一步记录，
-        // HostClock 处理首块时看不到它；用 block.start（有效位置）则会在 R2 记账
-        // 推进过的块上得到错的 origin。
+        // The take's first authoritative block must be recorded by raw BEFORE HostClock: it is the
+        // only reliable absolute start for an Event domain switch (choose_origin); recording later
+        // hides it from HostClock, and block.start (effective position) gives a wrong origin after
+        // R2 bookkeeping.
         let transport_start = playing || playing_rising || recording_rising || !had;
-        // 【只在还没记到时写】预览 pass 会先更新几何（had=true），但捕获侧仍需要
-        // 第一个有权块的 raw 作为 Event 起点；用捕获存储自己的“未知”状态判断。
+        // Write only if not recorded yet: a preview pass updates geometry first (had=true) but the
+        // capture side still needs the first authoritative raw as the Event origin; judged by the
+        // capture store's own "unknown" state.
         if self.capture().is_armed()
             && transport_start
             && self.capture().capture_origin_raw().is_none()
@@ -526,7 +469,7 @@ impl ExtensionOwner {
             transport_start,
         });
         if let Some(origin) = clock.event_origin {
-            // 一次确认过的域切换（switched + Event）比“从持久化状态恢复”更可信。
+            // A confirmed domain switch (switched + Event) is more credible than a restore from persisted state.
             let confidence = if clock.switched && clock.domain.is_event() {
                 2
             } else {
@@ -540,43 +483,39 @@ impl ExtensionOwner {
             session_frames: session_frames_before,
             last_playing: geometry.last_playing.load(Ordering::Acquire),
             max_start_window_frames: pre_roll_cap,
-            // 【这三格必须跨块存活】它们回答的是"这条喂入流从哪一刻开始、走到了哪"，
-            // 而每次调用都会重建一个 `TransportSession`。放在几何里而不是 `self` 上，
-            // 是因为它本来就是**每条流**的属性（realtime 与 prefetch 的节奏不同）。
+            // These three cells must survive across blocks ("where this feed stream began and has
+            // reached"): a `TransportSession` is rebuilt per call, and they are per-stream properties,
+            // so they live in the geometry.
             feed: FeedKind::from_code(geometry.feed.load(Ordering::Acquire)),
             window_spent: geometry.window_spent.load(Ordering::Acquire),
             pinned_signal_frames: geometry.pinned_signal_frames.load(Ordering::Acquire),
-            // 【喂入流自己的走带位置也要跨块】见 `TapeCursor`。它和上面三格同一理由：
-            // 本结构体每块重建，几何才是它真正的家。
+            // The feed stream's own tape position also survives blocks (see `TapeCursor`), for the same reason.
             tape: hifishifter_capture::transport::TapeCursor {
                 frames: geometry.feed_frames_total.load(Ordering::Acquire),
                 first_raw: geometry.feed_first_raw.load(Ordering::Acquire),
             },
         };
-        // 【首块起播容差的唯一正证据】见下面 `playing_rising` 的说明：只有本块真的
-        // 有信号，才允许“kPlaying 滞后”的宿主在第一块上打开有界起点窗口。
+        // The only positive evidence for the first-block start tolerance (see `playing_rising`
+        // below): a hosts whose kPlaying lags may open the bounded start window only if this block
+        // really has signal.
         let audio_evidence = !geometry.last_block_silent.load(Ordering::Acquire);
-        // 【停播重复投递的判据先于窗口合成】同一条事实在下面还有一处读（块级诊断）；
-        // 窗口合成必须先问它，否则 FL Studio 式的"停播反复送同一份非零内容"会逐块
-        // 重开起点窗口。
+        // The stopped-repeat criterion comes before window synthesis (also read below by block
+        // diagnostics); otherwise FL Studio's "repeat the same non-zero content while stopped"
+        // would reopen the start window every block.
         let silent = geometry.last_block_silent.load(Ordering::Acquire);
         let repeated_nonzero = geometry.unchanged_run.load(Ordering::Acquire) > 0 && !silent;
-        // 【kPlaying 滞后不止发生在首块】VEGAS 的 Capture 起播窗口实测延续 ~0.66 s：
-        // 音频按块长流入、raw 钉在播放头、kPlaying 迟迟不置位。`!had` 只覆盖流几何
-        // 重置后的第一块（现场 2026-11-22 take 3：武装块先到 ⇒ `had=true` ⇒ 整个窗口
-        // 一次都没开 ⇒ 32768 帧真实内容全部门控丢弃，take 只剩旗标升起后的正文）。
-        // 所以除了首块，还允许"武装且有内容"的块重开窗口：内容非静音 + 非重复投递
-        // （排除 FL Studio 形状）+ 传输会话已收口（Idle/Paused/Stopped，排除正在播放
-        // 中的波动）。窗口本身有 1 s 上限，误开的代价有界。
-        //
-        // 【为什么要求武装或有素材】停播状态下"有内容的块"还有一种完全不同的成因：
-        // 输入监听（宿主没播，FX 实时返回输入）。监听时位置**不该**前进 —— 冻结才是
-        // 正确的。武装（用户正在录）或有素材（捕获模式回放监听宿主的起播）才有理由
-        // 把这段流动当作播放时间。
-        // 【为什么 ARA 实例不参与】它的输出语义由 ARA 通路决定，捕获仲裁对它是
-        // 无意义的；`log_capture_report` 早已用同一条守卫跳过它。
-        // 【钉住流的身份要在这块判定**之前**读】`host_reset` 是 `observe` 的输入，
-        // 而它必须被钉住流抑制（见下面的 `host_reset:` 实参）。
+        // kPlaying can lag beyond the first block: the VEGAS Capture start window lasts ~0.66 s
+        // (audio flows by block length, raw pinned at the playhead, kPlaying late). `!had` covers only
+        // the first block after a geometry reset (field 2026-11-22 take 3: an armed block arrived first,
+        // so the window never opened and 32768 frames of real content were gated away). So besides the
+        // first block, an armed block with content may reopen the window: non-silent + not a repeat
+        // delivery (excludes the FL Studio shape) + the session already settled (Idle/Paused/Stopped).
+        // The window has a 1 s cap, so a false opening is bounded. Armed or material is required because
+        // with the host stopped "a block with content" can also be input monitoring, where the position
+        // must stay frozen. ARA instances do not take part (their output semantics come from the ARA
+        // path; `log_capture_report` skips them with the same guard). Read the pinned-stream identity
+        // before this decision: `host_reset` is an input of `observe` and must be suppressed by pinned
+        // streams (see the `host_reset:` argument below).
         let pinned_before =
             FeedKind::from_code(geometry.feed.load(Ordering::Acquire)) == FeedKind::Pinned;
         let stream_window_eligible = !playing
@@ -586,20 +525,16 @@ impl ExtensionOwner {
             && !repeated_nonzero
             && (self.capture().is_armed() || self.capture().has_material());
         let decision = session.observe(SessionInput {
-            // 离线 pass 有自己的 cursor；它不需要 kPlaying 也必须在走。
+            // An offline pass has its own cursor; it must advance without kPlaying.
             playing: playing || is_offline,
-            // 【首块不再无条件伪造起播】此前 `!had && !playing` 会在**任何**宿主的第一
-            // 块上合成一个起播上升沿，打开 1 秒的有界起点窗口。REAPER 等宿主停播时仍
-            // 持续 process 固定光标处的**静音块**，而 `capture_start` 会重置流几何
-            //（`had` 归零）⇒ 按下录制、宿主根本没播，那 1 秒静音就被逐块记成 take：
-            // 界面上正是“捕获开始后立刻计时、到 1 s 自动停住”，take 里
-            // `first_signal_at=none` / `pre_roll_frames≈48000`。
-            //
-            // 【唯一的正证据】“kPlaying 还来不及置位但音频已经在流动”只在**这一块真的
-            // 有信号**时成立（VEGAS Event FX 预卷、VST3 起播窗口、prefetch 都是这种形
-            // 状）。全静音块没有任何证据能把它与“宿主停播”区分开，因此不放行。
-            // 真正起播时 kPlaying 会升起，`transport_active` 照常由 `playing` 打开 ——
-            // 这次容差只影响“没播放”的那段，不会吞掉任何一帧真实音频。
+            // The first block no longer fakes a start unconditionally: `!had && !playing` used to
+            // synthesize a rising edge on any host's first block and open a 1 s start window; REAPER
+            // keeps processing silent blocks at a fixed stopped cursor and `capture_start` resets stream
+            // geometry (`had` to 0), so pressing record with the host stopped logged 1 s of silence as a
+            // take (`first_signal_at=none` / `pre_roll_frames~48000`). The only positive evidence is that
+            // this block really has signal (VEGAS Event FX pre-roll, VST3 start window and prefetch all
+            // have that shape); a silent block cannot be told from "host stopped". A real start raises
+            // kPlaying and `transport_active` opens as usual, so no real audio frame is swallowed.
             playing_rising: playing_rising
                 || recording_rising
                 || (!had && !playing && !is_offline && audio_evidence)
@@ -609,28 +544,27 @@ impl ExtensionOwner {
                         SessionPhase::Idle | SessionPhase::Paused | SessionPhase::Stopped
                     )),
             recording_rising,
-            // 域切换不是 seek：不能让它触发 host_reset 的新 epoch。
-            // 【钉住流里也没有 seek】它没有宿主位置可言，raw 的抖动只是宿主自己的记账。
+            // A domain switch is not a seek: it must not trigger a new epoch via host_reset. A
+            // pinned stream has no seek either (no host position; raw jitter is the host's bookkeeping).
             host_reset: host_rewound && !clock.switched && !pinned_before,
             offline: is_offline,
             frames: frames32,
-            // 【钉住 = 宿主这一块报的位置与上一块相同】它不是"宿主在走"的反证，
-            // 而是"宿主没在报"的正证 —— 提级成喂入流的判据之一。
-            // 开关见 `hifishifter_capture::transport::pinned_feed_enabled`（`HFS_PINNED_FEED=0`
-            // 一键退回旧行为）。
+            // Pinned = the host reports the same position as the previous block: positive evidence of
+            // "the host is not reporting", promoted to a feed-stream criterion. Switch:
+            // `hifishifter_capture::transport::pinned_feed_enabled` (`HFS_PINNED_FEED=0` reverts).
             pinned: had
                 && raw_start == last_raw
                 && hifishifter_capture::transport::pinned_feed_enabled(),
-            // 【有信号 = 内容彼此不同且非静音】停播反复投递同一份缓冲（FL Studio 形状）
-            // 在这一位上恒为假，于是它永远不会被误认成时间轴。
+            // Signal = content differs between blocks and is non-silent; a stopped host repeating one
+            // buffer (FL Studio shape) is always false here, so it is never mistaken for a timeline.
             signal: !silent && !repeated_nonzero,
-            // 【录制中绝不发明时间】录制的时间只能来自宿主。
+            // Never invent time while recording: recording time comes only from the host.
             armed: self.capture().is_armed(),
-            // 【喂入域的起点要用它记一次诊断】见 `FeedTimeline::first_raw`。
+            // The feed-domain start is recorded once for diagnostics (see `FeedTimeline::first_raw`).
             raw_start,
             had_previous: had,
         });
-        // 【这三格必须写回】它们跨块存活（见上面 `TransportSession` 的构造）。
+        // These three cells must be written back: they survive blocks (see the `TransportSession` construction above).
         geometry
             .window_spent
             .store(session.window_spent, Ordering::Release);
@@ -646,39 +580,39 @@ impl ExtensionOwner {
         geometry
             .feed_promoted
             .store(session.feed == FeedKind::Pinned, Ordering::Release);
-        // 【预览候选也算有权推进】候选期间宿主 kPlaying=0，但它送来的正是预览
-        // 要录的音频；不把候选算进来，起播窗口一过位置就冻结，预览只剩 1 秒。
+        // A preview candidate may also advance: the host has kPlaying=0 but sends the audio the
+        // preview records; without it the position freezes after the start window ("preview only 1 s").
         let preview_candidate = self.processing_pass.phase() == PreviewPhase::Candidate;
         let transport_active =
             decision.transport_active || playing || is_offline || preview_candidate;
         let new_epoch = decision.new_epoch;
         let start_window_open = decision.start_window_open;
-        // A：新一次播放。域切换不是新 pass；真 seek / 新 epoch / 循环回卷才是。
-        // 【Starting 里的上升沿不是新 pass】那是 pre-roll -> 正文；从 Rolling 里的
-        // 上升沿则是新一次起播（宿主可能没有先送 kPlaying=0 的块）。
-        // 【域切换不是新 pass】VEGAS Event FX 的 kPlaying 上升沿同时是域切换；
-        // 把它当新 pass 会把一条连续演奏切成两段（第一段留在绝对域）。
+        // A: a new playback. A domain switch is not a new pass; a real seek / new epoch / loop wrap
+        // is. A rising edge inside Starting is pre-roll -> body; one from Rolling is a new start. The
+        // VEGAS Event FX kPlaying rising edge is also the domain switch; treating it as a new pass
+        // would split one continuous performance into two (the first left in the absolute domain).
         let playing_edge_new_pass = playing_rising
             && phase_before != SessionPhase::Starting
             && !clock.switched
-            // 【钉住的喂入流里没有"起播"这回事】这一位可能来自宿主，也可能来自我们
-            // 自己合成的容差上升沿。只要宿主在喂一条钉住的时间轴，它就不许把连续音频
-            // 切成两遍 —— 现场正是每 1.024 s 切一次。真正的 kPlaying 升起会让
-            // `playing=true`，那时 feed 已经被规则 1 复位成 Transport，不会被这一条挡住。
+            // A pinned feed stream has no "start": the bit may come from the host or from our own
+            // synthesized tolerance edge, and it must not cut continuous audio into two passes (field:
+            // every 1.024 s). A real kPlaying rise sets `playing=true`, and feed was already reset to
+            // Transport by rule 1, so it is not blocked here.
             && decision.feed == FeedKind::Transport;
-        // 【钉住喂入流有自己的时间轴】它的位置不来自宿主读数，而来自这条流已经喂进来的
-        // 帧数。候选块也算 —— 否则前 0.5 s 会留在 raw 域里，接缝处出现一个洞。
+        // A pinned feed stream has its own timeline: position comes from frames already fed, not
+        // from host readings. Candidate blocks count too, else the first 0.5 s stays in the raw domain
+        // and leaves a hole at the seam.
         let feed_local = decision.feed == FeedKind::Pinned || decision.candidate;
-        // 【一次喂入流只有一个 pass】钉住流里"新一遍"这个概念不成立：宿主只是在按块
-        // 交付一条连续内容。允许 seek / 循环 / 上升沿在这里宣布新 pass，就会把同一条
-        // 时间轴切成几段（现场 31 次"每 1.024 s 重来一遍"正是这样来的）。
+        // One feed stream has one pass: "a new pass" does not exist on a pinned stream (the host
+        // just delivers continuous content by blocks); letting seek / loop / rising edge declare one
+        // would cut the timeline into pieces (field: 31 "restart every 1.024 s").
         let new_pass = if feed_local {
             !had
         } else {
             new_epoch || clock.seek || cycle_wrap || playing_edge_new_pass
         };
-        // 【这一遍是被哪一闸宣布的】四个候选闸各一位。没有这一位，现场只能靠把产物
-        // 切块算互相关来猜是哪一闸 —— 本轮就是这么查出问题的，不该让下一个人再走一遍。
+        // Which gate declared this pass: one bit per candidate gate, so the field need not guess via
+        // cross-correlation of the product.
         let pass_reason = if new_epoch {
             Some(PassReason::Epoch)
         } else if clock.seek {
@@ -695,19 +629,19 @@ impl ExtensionOwner {
         let rebase_frames = clock.rebase_frames;
         let timebase_after = timebase_of(clock.domain);
 
-        // 本块位置的"锚 + 偏移"。R1/R3 时锚就是宿主刚报的值、偏移为 0；
-        // R2 时锚保持不动、偏移是已送来的帧数。两条路径因此共用同一句
-        // `anchor + advance`，不存在"两个域"。
+        // This block's "anchor + offset": R1/R3 anchor on the host's value with offset 0; R2 keeps the
+        // anchor and uses frames delivered as the offset, so both share one `anchor + advance`.
         let (anchor, advance) = if new_pass || host_moved || time_base_switch {
             (clock.local_start, 0_u64)
         } else {
             (anchor_before, advance_before)
         };
 
-        // 【停播重复投递的判据】同一份**非零**内容逐块重复 ⇒ 宿主在停播时反复送同一
-        // 段缓冲，那不是播放时间。它与 VEGAS 起播窗口的区分点是内容：窗口送的是静音，
-        // FL Studio 停播送的是同一份非零内容。（`silent` / `repeated_nonzero` 已在
-        // 会话判定之前读出 —— 见 `stream_window_eligible` —— 此处直接复用。）
+        // Stopped-repeat criterion: the same non-zero content repeated block after block means the
+        // host keeps sending one buffer while stopped, which is not playback time. It differs from the
+        // VEGAS start window by content (the window sends silence, FL Studio's stop sends the same
+        // non-zero content). `silent` / `repeated_nonzero` were read before the session decision
+        // (see `stream_window_eligible`) and are reused here.
 
         let mut position = clock.local_start;
         let mut source = if time.cycle_active {
@@ -718,16 +652,16 @@ impl ExtensionOwner {
         let mut counted = false;
 
         if !transport_active {
-            // 【冻结】kPlaying=0 且不在有界起点窗口里：位置不得前进。宿主在停播时
-            // 仍会送块，甚至送变化的内容/静音；那些都不是播放时间。位置取最后
-            // 一个真实位置，而不是宿主此刻报的读数（VEGAS 停播时会报远处假位置）。
+            // Frozen: kPlaying=0 outside the bounded start window, the position must not advance (a
+            // stopped host still sends blocks, even changing content or silence). Use the last real
+            // position, not the host's current reading (VEGAS reports a far, false position when stopped).
             if had {
                 position = last_position;
             }
             geometry.counted_run.store(0, Ordering::Release);
             geometry.frames_since_anchor.store(0, Ordering::Release);
         } else if new_pass || host_moved || time_base_switch {
-            // A / C：宿主给了位置，它就是权威。
+            // A / C: when the host gives a position, it is the authority.
             if host_moved && !new_pass && !time_base_switch {
                 let expected = anchor_before.saturating_add(advance_before as i64);
                 let jump = raw_start.saturating_sub(expected);
@@ -737,8 +671,8 @@ impl ExtensionOwner {
                 }
             }
             if new_pass {
-                // A：新一次播放 / 真 seek。宿主的域重新成为权威；若 HostClock 已经
-                // 解析出 Event 域（例如从组件 state 恢复的 origin），直接采用它的映射。
+                // A: new playback / real seek. The host's domain is authoritative again; if HostClock
+                // already resolved an Event domain (e.g. origin restored from component state), use its mapping.
                 geometry.domain_offset.store(0, Ordering::Release);
                 geometry.counted_run.store(0, Ordering::Release);
                 geometry
@@ -748,29 +682,24 @@ impl ExtensionOwner {
                     .timebase_offset
                     .store(clock.timebase_offset, Ordering::Release);
                 position = if new_epoch || playing_edge_new_pass || cycle_wrap {
-                    // 新一次演奏 / 循环回卷：宿主的原始读数重新成为权威（R2 的
-                    // “上一块终点”属于上一遍，不能拿来当起点）。
+                    // New performance / loop wrap: the host's raw reading is authoritative again (R2's
+                    // "previous block end" belongs to the previous pass and cannot be the start).
                     raw_start.saturating_add(clock.timebase_offset)
                 } else {
                     clock.local_start
                 };
                 geometry.pass.fetch_add(1, Ordering::Relaxed);
-                // 【两个读数】`pass_reason` 回答"为什么"，`pass_rewinds` 回答"有没有
-                // 把位置拉回去"。后者补的是 `clock_rewinds` 的洞：那一位带
-                // `&& !new_pass`，于是"每一遍都重锚回同一个点"在旧读数里完全不可见。
+                // Two readouts: `pass_reason` answers why, `pass_rewinds` answers whether the position
+                // was pulled back (fills a hole in `clock_rewinds`, whose bit carries `&& !new_pass`).
                 let reason = pass_reason.unwrap_or(PassReason::Reset);
                 geometry.pass_reason.store(reason.code(), Ordering::Release);
                 if had && position < last_position {
                     geometry.pass_rewinds.fetch_add(1, Ordering::Relaxed);
                 }
-                // 【音频线程零日志】这一行此前是**实时线程**上的 `log::debug!`：
-                // 它要取日志的全局互斥锁，`speed` 那一段还要 `format!` 分配 —— 而
-                // VST3 边界测试把"process 期间零分配"钉成了不变量。一次不可预测的
-                // 阻塞就是一次爆音 / 丢帧，而这条行描述的是**正常**的换遍。
-                //
-                // 现在音频线程只做几次 store，由宿主节拍拼成同一行（见
-                // `ExtensionOwner::report_capture_passes`）。读到的仍然是逐遍的
-                // 原始读数，只是晚了一拍。
+                // No logging on the audio thread: this line was a realtime-thread `log::debug!` (global
+                // log mutex, `format!` allocation), while the VST3 boundary tests pin "no allocation
+                // during process". The audio thread only does a few stores and the host tick assembles
+                // the same line (see `ExtensionOwner::report_capture_passes`).
                 geometry.pass_raw.store(raw_start, Ordering::Release);
                 geometry.pass_local.store(position, Ordering::Release);
                 geometry.pass_frames.store(frames as u32, Ordering::Release);
@@ -778,7 +707,7 @@ impl ExtensionOwner {
                     .pass_kind
                     .store(self.processing_pass.pass_kind().code(), Ordering::Release);
             } else if time_base_switch {
-                // 【时间基切换：把整条流挪到新域里】不是 seek，不能新开段。
+                // Time-base switch: move the whole stream into the new domain (not a seek, no new segment).
                 geometry
                     .timebase_kind
                     .store(timebase_after.code(), Ordering::Release);
@@ -792,7 +721,7 @@ impl ExtensionOwner {
                 geometry.position_resyncs.fetch_add(1, Ordering::Relaxed);
                 self.position_resyncs.fetch_add(1, Ordering::Relaxed);
             } else {
-                // C：宿主报了新位置（同域）。
+                // C: the host reported a new position (same domain).
                 position = clock.local_start;
                 geometry.counted_run.store(0, Ordering::Release);
             }
@@ -809,7 +738,7 @@ impl ExtensionOwner {
                 .frames_since_anchor
                 .store(frames as u64, Ordering::Release);
         } else {
-            // B：宿主没报新位置。用最好的宿主时钟，最后才是计数器（**无上限**）。
+            // B: no new host position. Use the best host clock, the counter last (no upper bound).
             let sane = (frames as i64).saturating_mul(4).max(64);
             let mut offset = advance as i64;
             let mut advanced = false;
@@ -850,7 +779,7 @@ impl ExtensionOwner {
             if advanced {
                 geometry.counted_run.store(0, Ordering::Release);
             } else if transport_active && geometry.flowing() {
-                // 计数器：只在 transport_active 时才有权推进。停播块永远走不到这里。
+                // Counter: may advance only when transport_active; stopped blocks never get here.
                 position = anchor.saturating_add(offset);
                 counted = true;
                 advanced = true;
@@ -865,8 +794,8 @@ impl ExtensionOwner {
             if !advanced {
                 position = anchor;
                 offset = 0;
-                // 停播期间送来的帧不是播放时间；下一次真正流动时必须从当前锚点
-                // 重新起算，而不是把停播时长一次性加到位置上。
+                // Frames delivered while stopped are not playback time; restart from the current
+                // anchor on the next real flow instead of adding the stopped duration at once.
                 geometry.frames_since_anchor.store(0, Ordering::Release);
                 geometry.counted_run.store(0, Ordering::Release);
             }
@@ -876,33 +805,22 @@ impl ExtensionOwner {
             );
         }
 
-        // ── 钉住的喂入流：两个域，两个变量，永不互相赋值 ──────────────
-        //
-        // 【为什么必须在既有记账之后覆盖】上面那一段回答的是"宿主给了什么位置"，而
-        // 钉住流的宿主**没有**给出位置：它要么把 raw 钉住不动，要么停在最后一次播放/
-        // 停止的播放头（VEGAS Render As 实测 r3 = 893720 = 18.62 s）。它给出的只有
-        // **内容顺序**。
-        //
-        // 【为什么是两个变量】"磁带走带位置"与"工程时间"是两个域。此前它们共用一个
-        // `i64`，于是"喂入域的 0 是不是工程 0"只能靠一个环境变量回答 —— 而两个答案
-        // 都是错的。现在：
-        //
-        //   * `position`（磁带记账域）= 本块之前喂进来的帧数，**永远从 0 起**；
-        //   * `project_position`（工程域）= 由 `project_map` 从片段位置算出，
-        //     没有映射时是 `NO_POSITION`（输出退回直通，UI 保持上一拍）。
-        //
-        // 【为什么锚点也要跟着写】`last_position` 是下一块判"续接 / 回退"的依据；
-        // 留着 raw 会让每一块都被记成一次跳变（`clock_rewinds` 虚高，`pass_rewinds`
-        // 也就看不出真相）。
+        // -- Pinned feed stream: two domains, two variables, never assigned to each other --
+        // Overrides the bookkeeping above because a pinned stream's host gives no position (raw stays
+        // pinned or stops at the last playhead, VEGAS Render As measured r3 = 893720 = 18.62 s), only
+        // content order. `position` (tape domain) = frames fed before this block, always from 0;
+        // `project_position` (project domain) = mapped from the segment position by `project_map`,
+        // `NO_POSITION` when unmapped (output falls back to passthrough, the UI keeps its last beat).
+        // The anchor is written too: `last_position` decides "continue / rewind" next block and
+        // leaving raw would record every block as a jump (`clock_rewinds` inflated).
         let mut project_position = position;
-        // 【缺席的原因跟着位置一起走】见 [`AnchorAbsence`]：`project_position_valid`
-        // 只说「有没有」，输出仲裁还要知道「为什么没有」才能决定这条日志的级别。
+        // The reason for absence travels with the position (see [`AnchorAbsence`]): output
+        // arbitration needs "why not" to pick the log level.
         let mut anchor_absence = AnchorAbsence::None;
         if feed_local {
             let tape_position = i64::try_from(decision.tape_frames_before).unwrap_or(i64::MAX);
-            // 【`frames_before` 就是这一块的喂入域起点】`capture_observe_block` 交上来
-            // 的 `ProbeBlock` 只知道样本，不知道它在喂入域的哪里；那个数只有这里知道
-            // （它是 `TapeCursor` 在**本块之前**的计数）。
+            // `frames_before` is this block's feed-domain start: the `ProbeBlock` from
+            // `capture_observe_block` knows samples only, and this is the `TapeCursor` count before this block.
             let probe = probe.map(|probe| hifishifter_capture::anchor_probe::ProbeBlock {
                 frames_before: tape_position,
                 ..probe
@@ -926,16 +844,15 @@ impl ExtensionOwner {
                 .store(frames as u64, Ordering::Release);
         }
 
-        // ── 前导静音（诊断 + 门控）────────────────────────────────────
+        // -- Lead silence (diagnostics + gate) --
         let mut preceding_silent_frames = geometry.trailing_silent_frames.load(Ordering::Acquire);
         let mut discard_pre_roll = false;
-        // 【停播静音 vs 起播窗口静音】两者都是"全零块"，但只有后者是播放时间。
-        //
-        // 真正能区分它们的是**上升沿之前那一块在做什么**：
-        //   * 起播窗口：宿主先送**静音**，内容出现时才把播放位置置 1；
-        //   * 停播重复投递：宿主在**停播**状态下把同一段有内容的音频反复送。
-        // 旧判据是"计数器已经累积超过一个窗口"—— 那是一个额度而不是事实（而且它在
-        // 非实时预览 / 离线渲染里恒为真）。现在直接问上一块的 kPlaying。
+        // Stopped silence vs start-window silence: both are all-zero blocks but only the latter is
+        // playback time. What tells them apart is what the block before the rising edge was doing: the
+        // start window sends silence first and sets the playing position when content appears; a stopped
+        // repeat re-sends one content buffer. The old test ("counter accumulated beyond a window") was a
+        // quota, not a fact (always true in non-realtime preview / offline), so the previous block's
+        // kPlaying is asked directly.
         if (playing_rising || recording_rising)
             && !geometry.last_playing.load(Ordering::Acquire)
             && !silent
@@ -944,7 +861,7 @@ impl ExtensionOwner {
             preceding_silent_frames = 0;
             discard_pre_roll = true;
         }
-        // 宿主没报新位置时，静音块才是"播放中的静音"；停播重复投递不累积。
+        // Without a new host position, a silent block is "silence during playback"; stopped repeats do not accumulate.
         let pinned_since_last = !had || raw_start == last_raw;
         if silent && pinned_since_last {
             geometry.trailing_silent_frames.store(
@@ -957,7 +874,7 @@ impl ExtensionOwner {
             geometry.trailing_silent_frames.store(0, Ordering::Release);
         }
 
-        // ── 相位 ──────────────────────────────────────────────────────
+        // -- Phase --
         let activity_moving = geometry.activity_moving();
         let phase = if !transport_active {
             geometry.same_start.fetch_add(1, Ordering::AcqRel);
@@ -967,8 +884,8 @@ impl ExtensionOwner {
             geometry.extension_used.store(false, Ordering::Release);
             TransportPhase::Start
         } else if cycle_wrap || position != last_position || activity_moving {
-            // 【为什么音频在流动也算 Rolling】起播窗口里宿主可以把位置钉住，而音频
-            // 已经在按块长流动。此时"位置没变"不成立 —— 我们刚刚按块长推进了它。
+            // Flowing audio also counts as Rolling: in the start window the host may pin the position
+            // while audio flows by block length, so "position unchanged" does not hold (we just advanced it).
             geometry.same_start.store(0, Ordering::Release);
             geometry.extension_used.store(false, Ordering::Release);
             TransportPhase::Rolling
@@ -1006,16 +923,15 @@ impl ExtensionOwner {
             self.cycle_wraps.fetch_add(1, Ordering::Relaxed);
             geometry.cycle_wraps.fetch_add(1, Ordering::Relaxed);
         } else if time.cycle_active && had && raw_start == last_raw && !playing_rising {
-            // 同一块首、cycle 有效但没有可用的回卷证据：可能是短循环，也可能是停播。
-            // 不能据此写入；只记一个读数，交给捕获侧的判据解释。
+            // Same block start, cycle valid but no usable wrap evidence: a short loop or a stop. Do not
+            // write on it; only record a readout for the capture side's criterion.
             geometry.cycle_wrap_unknown.fetch_add(1, Ordering::Relaxed);
         }
 
-        // ── I-3 的读数：位置是否逐块续接 ─────────────────────────────
-        //
-        // 稳态下 `position - last_position` 恒等于块长。它不等于块长只有三种解释：
-        // ① 宿主真的 seek（用户动作，可接受）；② pass 边界（可接受）；
-        // ③ **我们的记账漏了一项**（不可接受，且它就是咔）。
+        // -- I-3 readout: is the position continuous block to block --
+        // In steady state `position - last_position` equals the block length; otherwise it is a real
+        // seek (acceptable), a pass boundary (acceptable), or a missing term in our bookkeeping
+        // (unacceptable, and it is the click).
         if had && !new_pass && !cycle_wrap {
             let step = position.saturating_sub(last_position);
             if step < 0 {
@@ -1035,11 +951,9 @@ impl ExtensionOwner {
             geometry.clock_deltas.fetch_add(1, Ordering::Relaxed);
         }
 
-        // ── 喂入流的起止（一次渲染应当只有一条 begin + 一条 end）────────
-        //
-        // 【为什么要单独记】`[capture] clock` 每 20 ms 一行、按内容去重，看不清"这条
-        // 时间轴是什么时候开始被当成时间轴的"。而"一次渲染有几条 begin"正是本轮要修的
-        // 那个病：不止一条就说明位置被重锚过。
+        // -- Feed stream begin/end (one render should have exactly one begin + one end) --
+        // Recorded separately because `[capture] clock` (every 20 ms, deduped by content) hides when
+        // this timeline began to count; more than one begin means the position was re-anchored.
         {
             let before = geometry.feed.load(Ordering::Acquire);
             let now = decision.feed.code();
@@ -1052,15 +966,13 @@ impl ExtensionOwner {
                 if decision.feed == FeedKind::Pinned {
                     geometry.feed_blocks.store(1, Ordering::Release);
                     geometry.feed_frames.store(frames as u64, Ordering::Release);
-                    // 【钉住流的 UI 修正量必须归零】见下面 `playhead_offset` 的说明。
+                    // A pinned stream's UI correction must be zeroed (see `playhead_offset` below).
                     geometry.render_lead_valid.store(false, Ordering::Release);
-                    // 【origin / first_raw 是这一轮的关键读数】它们回答"这条时间轴从哪
-                    // 起算"。origin 恒为 0 是本轮的修复点；first_raw 只作诊断，它可以是
-                    // 任意值（VEGAS 会把它留在最后播放头），**不参与**读位置。
-                    // 【两个域各报一位】`tape=` 是喂入域（永远从 0 起），`project=`
-                    // 是工程域（由片段位置算出；`n/a` = 映射还没发布）。
-                    // 【为什么必须分开报】此前只有一位 `local`，而它同时被当成两种东西
-                    // —— 于是"这一块到底被当成工程哪一段"只能靠读者自己算。
+                    // origin / first_raw answer "where this timeline starts counting": origin is always 0;
+                    // first_raw is diagnostics only (may be any value, VEGAS leaves it at the last playhead)
+                    // and does not take part in read positions. Both domains are reported: `tape=` is the feed
+                    // domain (from 0), `project=` the project domain (from the segment position; `n/a` = map
+                    // not published). A single `local` was once read as two different things.
                     log::info!(
                         "[capture] feed begin kind=pinned raw={} tape={} frames={} project={} \
                          mapping={} anchor={} probe={} first_raw={}",
@@ -1085,15 +997,14 @@ impl ExtensionOwner {
                         raw_start,
                         geometry.pass.load(Ordering::Acquire),
                     );
-                    // 【喂入流结束，锚点跟着作废】留着它，下一条流在"首块还没到"的那一块
-                    // 就会读到一个属于上一条流的零点 —— 而那条流的内容早就播完了。
+                    // Feed stream ended: its anchor is voided, else the next stream would read a zero
+                    // point of the previous stream before its first block.
                     geometry.anchor_source.store(0, Ordering::Release);
                     geometry.anchor_feed_end.store(0, Ordering::Release);
                     geometry
                         .anchor_first_raw
                         .store(NO_POSITION, Ordering::Release);
-                    // 【探测读数跟着作废】它们描述的是**上一条**喂入流。留着会让下一条流
-                    // 的 `feed begin` 报出一份属于别人的分数。
+                    // Probe readouts are voided too: they describe the previous feed stream.
                     geometry.anchor_score.store(0, Ordering::Release);
                     geometry.anchor_second.store(0, Ordering::Release);
                     geometry.anchor_probe_offset.store(0, Ordering::Release);
@@ -1107,35 +1018,31 @@ impl ExtensionOwner {
             }
         }
 
-        // ── UI 播放头修正量（`playhead_offset`）───────────────────────
-        //
-        // 【喂入位置 ≠ 宿主 UI 播放头】VEGAS 的渲染缓存让 FX 的喂入位置领先宿主自己的
-        // 播放头：按下播放后先把 ~0.66 s 音频灌进 FX（kPlaying=0、raw 钉在按下点），
-        // 随后 kPlaying 连同**前进了 Δ 的传输位**一起交给插件（现场 Δ=36016~38084 帧）。
-        // 宿主光标在这段时间里从按下点往前走了一段 —— 走多远取决于宿主启动播放的耗时，
-        // 插件读不到。所以修正量**不是** Δ，也不是简单的 Δ−W：
-        //
-        //   * 预热窗内（kPlaying=0、raw 钉住、位置在推进）：offset = position − raw。
-        //     发布位 = raw —— 光标钉在按下点；
-        //   * 停播那一块：宿主把光标停在 raw_start，而喂入位已经走到 last_position。
-        //     两者之差就是**实测的渲染领先量** `render_lead`（只在"上一块还在播"的
-        //     停播跃迁上可信；seek 落点不算），下一次升起直接用它；
-        //   * kPlaying 升起那一块：有实测领先量就用它；没有（本次会话还没停过播）
-        //     就发布**预热窗中点** —— 光标落在 [按下点, 窗口终点] 之间的无偏估计。
-        //     扣整个 Δ 会左偏（现场 -0.6 s），按窗口终点发布会右偏（现场 +0.3 s）；
-        //   * 新 pass / 新流 / 停播假位置：归零（喂入域重新对齐，无窗口证据不修正）。
-        //     播放中保持不变（两边都按 1× 前进，差值恒定）。
-        //
-        // 【为什么只在 UI 发布上生效】磁带记账必须留在**喂入域** —— 捕获素材落点的
-        // 正确性（昨天修的"起拍错位"）就建立在"位置 = 宿主喂这块内容的工程位置"上。
-        // 修正量只跟着 `publish_capture_block` 与 realtime 通道的 UI 读数走。
+        // -- UI playhead correction (`playhead_offset`) --
+        // The feed position is not the host UI playhead: VEGAS render caching makes the FX feed lead
+        // the host cursor by about one warm-up window (~0.66 s of audio flows with kPlaying=0 and raw
+        // pinned at the press point, then kPlaying arrives with a transport position advanced by delta,
+        // 36016-38084 frames in the field); how far the host cursor moved meanwhile only the host knows,
+        // so the correction is neither delta nor delta - W:
+        //   * inside the warm-up window (kPlaying=0, raw pinned, position advancing): offset =
+        //     position - raw, publish = raw (cursor pinned at the press point);
+        //   * the stop block: the host leaves its cursor at raw_start while the feed is at
+        //     last_position; the difference is the measured `render_lead` (trustworthy only on a
+        //     stop transition from "was playing"; a seek landing does not count), used by the next rise;
+        //   * the kPlaying rise: use the measured lead if any, else publish the window midpoint (an
+        //     unbiased estimate; subtracting the whole delta biases left -0.6 s, the window end biases
+        //     right +0.3 s);
+        //   * new pass / new stream / stopped false position: zero it. Constant during playback.
+        // It applies to the UI publish only: tape bookkeeping stays in the feed domain, since capture
+        // placement correctness rests on "position = the project position of the host feeding this
+        // content". The correction follows only `publish_capture_block` and the realtime UI readout.
         let was_playing = geometry.last_playing.load(Ordering::Acquire);
-        // 【先量领先量，再处理"停播归零"】停播那一块本身 `transport_active=false`，
-        // 走不到下面的 `!playing` 分支；但它正是唯一能测出宿主渲染领先量的时刻：
-        // 宿主把光标停在 raw_start，而喂入位已经走到 last_position。只在"上一块还在播"
-        // 的停播跃迁上量（seek 落点不是领先量），且必须落在上一次预热窗之内。
-        // 【为什么允许 new_pass】停播的位置回退本身就可能被时钟判成 seek/new pass；
-        // 那不影响"这是停播"这个事实 —— `was_playing && !playing` 才是判据。
+        // Measure the lead first, then handle "zero on stop": the stop block has
+        // `transport_active=false` and never reaches the `!playing` branch below, yet it is the only
+        // moment the host render lead can be measured (cursor at raw_start, feed at last_position).
+        // Measure only on a stop transition from "still playing" and within the last warm-up window.
+        // new_pass is allowed: the position retreat of a stop may be judged a seek, but
+        // `was_playing && !playing` is the criterion.
         if had && !playing && was_playing && raw_start != last_raw {
             let lead = last_position.saturating_sub(raw_start);
             let window = geometry.pre_roll_window.load(Ordering::Acquire);
@@ -1145,39 +1052,40 @@ impl ExtensionOwner {
             }
         }
         let mut playhead_offset = geometry.playhead_offset.load(Ordering::Acquire);
-        // 【钉住流没有 UI 播放头可言】修正量的全部依据是"喂入位置领先宿主光标多少"，
-        // 而钉住流根本没有宿主光标在走。留一个非零值只会把 UI 读数也一起推歪。
+        // A pinned stream has no UI playhead: the correction is "how far the feed leads the host
+        // cursor", and a pinned stream has no host cursor moving; a non-zero value would skew the UI.
         if !had || new_pass || !transport_active || feed_local {
-            // 新流 / 新 pass / 停播：喂入域与宿主读数对齐，修正量作废。
+            // New stream / new pass / stop: feed domain aligns with the host reading, correction void.
             playhead_offset = 0;
         } else if !playing {
             if raw_start == last_raw && position != last_position {
-                // 预热窗：raw 钉住而位置按块推进（计数器或 continuous/music 回退），
-                // 宿主光标此刻停在 raw 上 —— 修正量就是位置领先它的量。窗口宽度同时
-                // 记下来，作为停播时实测领先量的合理上界。
+                // Warm-up window: raw pinned while position advances by block (counter or
+                // continuous/music fallback); the host cursor sits at raw, so the correction is how far
+                // the position leads it. The window width is stored as the plausible upper bound for the
+                // lead measured at stop.
                 let window = position.saturating_sub(raw_start).max(0);
                 if window > 0 {
                     geometry.pre_roll_window.store(window, Ordering::Release);
                 }
                 playhead_offset = window;
             } else if raw_start != last_raw {
-                // 停播假位置（VEGAS 停播报远处位置，已被冻结拒收）：不是窗口证据。
+                // Stopped false position (VEGAS reports a far position when stopped, already rejected by the freeze): not window evidence.
                 playhead_offset = 0;
             }
         } else if playing_rising && playhead_offset != 0 {
-            // 升起：喂入位一次性跳到 按下点+Δ。宿主光标从按下点走了多远只有宿主知道；
-            // 有实测领先量就用它，没有就取预热窗中点。发布位 = raw_start − offset，
-            // 因此 offset = Δ − 光标走过的距离。
+            // Rise: the feed jumps to press point + delta at once; only the host knows how far its
+            // cursor moved. Use the measured lead, else the window midpoint. publish = raw_start - offset,
+            // so offset = delta - distance travelled by the cursor.
             let delta = raw_start.saturating_sub(last_raw).max(0);
             let window = last_position.saturating_sub(last_raw).max(0);
             let lead = if geometry.render_lead_valid.load(Ordering::Acquire) {
                 geometry.render_lead.load(Ordering::Acquire)
             } else {
-                // 中点：发布位 = 按下点 + W/2。
+                // Midpoint: publish = press point + W/2.
                 delta.saturating_sub(window / 2)
             };
-            // 缓存设置变化会让旧领先量落在本次窗口之外；夹回 [Δ−W, Δ] 保证发布位
-            // 仍在 [按下点, 按下点+W] 内（W=0 时退化为不修正）。
+            // A cache setting change can put the old lead outside this window; clamp to [delta - W,
+            // delta] so publish stays within [press point, press point + W] (W=0 degrades to no correction).
             playhead_offset = lead.clamp(delta.saturating_sub(window), delta);
         }
 
@@ -1215,10 +1123,10 @@ impl ExtensionOwner {
             self.realtime_flow
                 .store(phase != TransportPhase::Resting, Ordering::Release);
         }
-        // 第一次真正有权的块把 Unknown 落成 ProjectAbsolute：Event FX 的首段在
-        // 切换前本来就报绝对位置，落成 project 不会改变映射，只让诊断可读。
-        // 【为什么由 HostClock 决定】没有事件证据时它只能诚实地保持工程绝对域；
-        // 绝不能靠“猜一个 0..5 s 的候选”伪造事件起点。
+        // The first authoritative block settles Unknown into ProjectAbsolute (an Event FX head
+        // reports absolute positions anyway, so the mapping is unchanged and diagnostics stay
+        // readable). HostClock decides: without event evidence it can only stay in the project
+        // absolute domain, never fake an event origin by guessing a 0..5 s candidate.
         if transport_active && is_offline {
             geometry
                 .timebase_kind
@@ -1229,20 +1137,19 @@ impl ExtensionOwner {
                 .timebase_kind
                 .store(timebase_of(clock_state.domain).code(), Ordering::Release);
         }
-        // 把本块最终采用的位置写回 HostClock：R2 的 continuous/music 校正可能
-        // 与它自己的 last_local_end 不同，下一块必须从真实终点继续。
+        // Write the final position back to HostClock: the R2 continuous/music correction may differ
+        // from its own last_local_end, and the next block must continue from the real end.
         clock_state.note_final_local(position, frames as i64);
         geometry.store_clock_state(&clock_state);
 
-        // 【resync：宿主纠正了我们数出来的位置】这不是 seek，是记账纠正 —— 真正的
-        // 差值判定在捕获侧（它才持有 `expected_next`），这里只给上限与意图。
-        //
-        // 【上限为什么取 `counted_before ∨ advance_before`】捕获侧要回答的是"我们的
-        // 时钟最多可能错过多少帧"。那个数是**我们自己推进过的全部帧**——无论是
-        // 计数器（R2）还是 continuous/music 回退推进的；只数计数器会在"窗口由 music
-        // 回退推进"的形状里读出 0（VEGAS 起播窗口正是这个形状：位置回退被 music
-        // 表接管，counted_run 被清零），于是 ~5.3k 帧的记账差被判成 Gap，take 在
-        // 接缝处断开。`advance_before` 正是"锚点以来我们自己加的帧数"，两者取大。
+        // resync: the host corrected the position we counted. This is bookkeeping correction, not a
+        // seek; the real difference test is on the capture side (it holds `expected_next`), and only
+        // the limit and intent are given here. The limit is `counted_before` or `advance_before`
+        // (whichever is larger): the capture side asks "how many frames could our clock have missed",
+        // which covers everything we advanced ourselves, not only the counter; counting only the
+        // counter reads 0 in the VEGAS start window (position retreat taken over by the music table,
+        // `counted_run` cleared) and a ~5.3k-frame bookkeeping gap would be judged a Gap and break
+        // the take at the seam.
         let resync = had
             && !time.cycle_active
             && !new_pass
@@ -1265,8 +1172,9 @@ impl ExtensionOwner {
             preceding_silent_frames,
             counted,
             discard_pre_roll,
-            // 【起播窗口 = 计数器此刻有权威，且它还没数满一个前导窗口】它只服务
-            // 门控的"窗口内静音也要放行"，**不约束位置推进**（见 PRE_ROLL_CAP_SEC）。
+            // Start window = the counter is authoritative now and has not counted a full lead window;
+            // it only serves the gate's "pass silence inside the window" and does not constrain position
+            // advance (see PRE_ROLL_CAP_SEC).
             start_window: start_window_open,
             repeated_nonzero,
             position_source: source,
@@ -1285,21 +1193,15 @@ impl ExtensionOwner {
         }
     }
 
-    /// 会话边界：清空“上一遍”的流几何与输出锁存。
-    ///
-    /// 【为什么必须同时清四样东西】问题 3 的完整触发链是：
-    /// 1. 停止时只暂停 capture，StreamGeometry.seen/last_position/last_playing
-    ///    与 stream_playing/stream_recording 留在“上一遍”；
-    /// 2. 再播第一块 raw 与停止前相同，没有 kPlaying 上升沿 ⇒ phase=Resting；
-    /// 3. 输出仲裁据此回到上一张 take 的 processed 快照；
-    /// 4. latch_rung 按 pass 锁存，pass 号不变 ⇒ 整个新一遍都继续读旧档位。
-    ///
-    /// 四样东西缺一不可：流几何、每流播放/录音位、rung latch、捕获时钟。
-    /// 本函数只写原子量，可从音频线程调用（setProcessing(false) 就是音频线程）。
+    /// Session boundary: clears the previous pass's stream geometry and output latch. All four
+    /// are required (stream geometry, per-stream playing/recording bits, rung latch, capture
+    /// clock), else the first block after a stop (same raw, no kPlaying rising edge => Resting) falls
+    /// back to the old take's processed snapshot and the unchanged pass number keeps the old tier
+    /// latched. Atomics only, callable from the audio thread (setProcessing(false) is one).
     pub(crate) fn reset_transport_session(&self, reason: &str) {
         let _ = reason;
-        // 【输出权威】同一 capture 会话里停止再播时 capture epoch 不变；只有这个
-        // 代次能告诉输出仲裁“这一块属于上一遍”。
+        // Output authority: the capture epoch is unchanged on stop-then-replay in one capture
+        // session; only this generation tells output arbitration "this block belongs to the previous pass".
         self.transport_generation.fetch_add(1, Ordering::AcqRel);
         for stream in [
             ProcessStream::Realtime,
@@ -1323,8 +1225,7 @@ impl ExtensionOwner {
             geometry
                 .session_phase
                 .store(SessionPhase::Idle.code(), Ordering::Release);
-            // 【喂入流在这次复位里结束】不复位它就是一条跨会话的"钉住"：下一次起播
-            // 会被当成上一遍的延续，位置从头一块就开始错。
+            // The feed stream ends in this reset; otherwise it becomes a cross-session "pinned" stream and the next start is taken as a continuation.
             if geometry.feed.load(Ordering::Acquire) == FeedKind::Pinned.code() {
                 log::info!(
                     "[capture] feed end blocks={} frames={} reason=reset first_raw={} last_raw={} passes={}",
@@ -1342,15 +1243,13 @@ impl ExtensionOwner {
             geometry.feed_frames.store(0, Ordering::Release);
             geometry.window_spent.store(false, Ordering::Release);
             geometry.pinned_signal_frames.store(0, Ordering::Release);
-            // 【时间轴必须跟着清】留着 frames 会让下一次起播从上一条喂入流的末尾接着数
-            // —— 一次复位就凭空多出几十秒的偏移。
+            // The timeline must be cleared too: leftover frames would continue counting from the end of the previous feed stream.
             geometry.feed_frames_total.store(0, Ordering::Release);
             geometry
                 .feed_first_raw
                 .store(NO_POSITION, Ordering::Release);
             geometry.feed_promoted.store(false, Ordering::Release);
-            // 【锚点属于这一条喂入流】会话边界之后它没有任何意义：留着它，下一次起播
-            // 的第一块会按上一条流的零点去读快照。
+            // The anchor belongs to this feed stream: after the boundary keep none, else the next first block reads by the old zero point.
             geometry.anchor_source.store(0, Ordering::Release);
             geometry.anchor_feed_end.store(0, Ordering::Release);
             geometry.anchor_revision.store(0, Ordering::Release);
@@ -1363,12 +1262,10 @@ impl ExtensionOwner {
             geometry.timebase_offset.store(0, Ordering::Release);
             geometry.reset_clock_session();
         }
-        // pass 号必须推进：所有按 pass 锁存的状态（rung / read_position_jump）都以它
-        // 为“是不是同一次播放”的判据。
+        // The pass number must advance: all pass-latched state (rung / read_position_jump) uses it as "same playback or not".
         let realtime = &self.streams[ProcessStream::Realtime.index()];
         realtime.pass.fetch_add(1, Ordering::AcqRel);
-        // 【这一次 pass 是"复位"宣布的】见 `PassReason`：`[capture] clock` 会把它读出来，
-        // 于是"这一遍为什么从头开始"在同一行里就有答案。
+        // This pass was declared by "reset" (see `PassReason`), so `[capture] clock` can say why a pass restarted.
         realtime
             .pass_reason
             .store(PassReason::Reset.code(), Ordering::Release);
@@ -1385,16 +1282,13 @@ impl ExtensionOwner {
         }
     }
 
-    /// 磁带帧号 → 工程帧号。**这是唯一的换算入口**。
-    ///
-    /// 【为什么只有一处】三个消费者（参数曲线、处理快照、UI 播放头）都要工程位置，
-    /// 而"磁带走到第几帧"只有一个来源。把换算写成一处，任何一条通路都不再有自己
-    /// 发明位置的机会 —— 上一轮的两个错位正是"两条通路各发明了一个起点"。
-    ///
-    /// 【`first_raw` 与 `hint` 是两件事】`first_raw` 是这条喂入流第一块的宿主读数
-    /// （`HFS_CAPTURE_MAP=raw` 的回退起点）；`hint` 是**本块**的宿主读数（多 take 时
-    /// 用来挑出"这一遍喂的是哪一片"）。两者都不可信，都不参与默认换算。
-    /// 【只给测试】生产路径都带显式的流（见 [`Self::project_position_for_stream`]）。
+    /// Tape frame -> project frame: the single conversion entry (parameter curves, processed
+    /// snapshot and UI playhead all need the project position, and "which tape frame" has one
+    /// source; two paths once each invented a start). `first_raw` is the host reading of the feed
+    /// stream's first block (fallback start of `HFS_CAPTURE_MAP=raw`) and `hint` this block's host
+    /// reading (picks which segment is fed with several takes); neither is trusted and neither takes
+    /// part in the default conversion. Tests only: production uses an explicit stream (see
+    /// [`Self::project_position_for_stream`]).
     #[cfg(test)]
     pub(super) fn project_position_for_tape(
         &self,
@@ -1405,10 +1299,9 @@ impl ExtensionOwner {
         self.project_position_for_stream(ProcessStream::Realtime, tape_frame, first_raw, hint)
     }
 
-    /// 与 [`Self::project_position_for_tape`] 相同，但显式指定**哪一条喂入流**。
-    ///
-    /// 【为什么锚点要按流存】几何是每流一份的（`feed_frames_total` 也是），三条流各有
-    /// 自己的喂入流。锚点若只有一份，prefetch / offline 的喂入会复用实时流那一条的零点。
+    /// Same as [`Self::project_position_for_tape`], but names the feed stream explicitly. The
+    /// anchor is stored per stream; with one anchor, prefetch / offline feeds would reuse the
+    /// realtime stream's zero point.
     #[cfg(test)]
     pub(super) fn project_position_for_stream(
         &self,
@@ -1420,7 +1313,7 @@ impl ExtensionOwner {
         self.project_position_for_stream_probed(stream, tape_frame, first_raw, hint, None)
     }
 
-    /// 与 [`Self::project_position_for_stream`] 相同，但把**这一块的样本**交给内容探测。
+    /// Same as [`Self::project_position_for_stream`], but hands this block's samples to the content probe.
     pub(super) fn project_position_for_stream_probed(
         &self,
         stream: ProcessStream,
@@ -1431,14 +1324,14 @@ impl ExtensionOwner {
     ) -> i64 {
         use hifishifter_capture::transport::{capture_map_mode, CaptureMapMode};
         let geometry = &self.streams[stream.index()];
-        // 【一个数 + 它缺席的原因】两者必须由同一次求解写出：分成两处写，任何一条
-        // 返回路径漏掉其中一半，输出仲裁就会拿上一块的结论解释这一块。
+        // A number plus the reason it is absent: both must be written by the same solve, else a
+        // return path could miss one half and output arbitration would explain this block with the last one.
         let (position, absence) = match capture_map_mode() {
             CaptureMapMode::Clip => {
                 let (anchor, absence) = self.feed_anchor(stream, first_raw, hint, probe);
                 match anchor.and_then(|anchor| anchor.project(tape_frame)) {
                     Some(position) => (position, AnchorAbsence::None),
-                    // 有锚点但喂入帧已越过这一片的末尾：片尾之后的预取块。
+                    // Anchor present but the fed frames passed this segment's end: a prefetch block after the tail.
                     None if absence == AnchorAbsence::None => (NO_POSITION, AnchorAbsence::PastEnd),
                     None => (NO_POSITION, absence),
                 }
@@ -1458,14 +1351,12 @@ impl ExtensionOwner {
         position
     }
 
-    /// 本喂入流的锚点：**首块选一次**，之后每块只读原子量。
-    ///
-    /// 【为什么"选一次"是硬要求】锚点必须对整条喂入流恒定：中途按当前块重算，位置就会
-    /// 跟着宿主读数的抖动而抖动（那正是"每一块都跳一下"的来源）。首块的 `hint` 是这条
-    /// 流上唯一一次可信的读数 —— 之后的块里宿主已经把位置钉住，它不再说明任何事。
-    ///
-    /// 【什么时候重选】① 换了一条喂入流（`first_raw` 变了）；② 映射表重新发布过
-    /// （投影重建，片段可能已经不在了）。两件事都由原子量比对，不取任何锁。
+    /// Anchor of this feed stream: chosen once at the first block, afterwards atomics only. It
+    /// must be constant for the whole stream: recomputing mid-way would make the position jitter
+    /// with host readings ("every block jumps"). The first block's `hint` is the only trustworthy
+    /// reading, since the host pins the position afterwards. Re-chosen when the feed stream changes
+    /// (`first_raw` changed) or the map was republished (projection rebuilt); both are atomic
+    /// comparisons, no locks.
     fn feed_anchor(
         &self,
         stream: ProcessStream,
@@ -1486,7 +1377,7 @@ impl ExtensionOwner {
             if geometry.anchor_revision.load(Ordering::Acquire) == revision
                 && geometry.anchor_first_raw.load(Ordering::Acquire) == first_raw
             {
-                // 【定稿之后永不重锚】中途改锚点等于在产物中间切一刀。
+                // Never re-anchor after finalizing: changing the anchor mid-way cuts the product in two.
                 return (
                     Some(FeedAnchor {
                         project_zero: geometry.anchor_project_zero.load(Ordering::Acquire),
@@ -1505,9 +1396,9 @@ impl ExtensionOwner {
         );
         if let Some(verdict) = outcome.probe {
             self.note_anchor_probe(stream, verdict, hint);
-            // 【静音 / 太短不消耗这次机会】见 `ProbeReason::Silent`：静音块在任何锚点下
-            // 输出都是静音，它不是「这次机会用掉了」的证据。所以既不建锚、也不定稿，
-            // 等下一个有信号的块再跑。输出这一块退回直通（本来就是静音）。
+            // Silent / too short does not spend this chance (see `ProbeReason::Silent`): a silent
+            // block outputs silence under any anchor, so neither anchor nor finalize; wait for the next
+            // block with signal. This block falls back to passthrough (it is silent anyway).
             if let ProbeOutcome::Undecided(reason) = verdict.outcome {
                 if matches!(reason, ProbeReason::Silent | ProbeReason::Short) {
                     return (None, AnchorAbsence::from_reason(reason));
@@ -1515,14 +1406,14 @@ impl ExtensionOwner {
             }
         }
         let Some(anchor) = outcome.anchor else {
-            // 【表为空 / 正在写】这一轮没有答案，下一块再试（**不定稿**）。
-            // 【为什么要把原因带出去】见 [`AnchorAbsence`]：静音块与「表还没到」在
-            // 输出上是同一件事（直通），但在日志上是两件完全不同的事。
+            // Table empty / being written: no answer this round, retry next block (not finalized).
+            // The reason is carried out (see [`AnchorAbsence`]): a silent block and "table not here yet"
+            // are the same on output (passthrough) but different in the log.
             return (
                 None,
                 match outcome.probe.map(|verdict| verdict.outcome) {
                     Some(ProbeOutcome::Undecided(reason)) => AnchorAbsence::from_reason(reason),
-                    // 内容判出了位置、但表里没有那一片 —— 表与素材不同代。
+                    // Content located a position but the table lacks that segment: table and material are from different generations.
                     Some(ProbeOutcome::Content) => AnchorAbsence::Unmapped,
                     None => AnchorAbsence::Mapping,
                 },
@@ -1545,11 +1436,10 @@ impl ExtensionOwner {
         (Some(anchor), AnchorAbsence::None)
     }
 
-    /// 记一次内容探测的读数，并把**每一条喂入流只该出现一次**的那行日志写出去。
-    ///
-    /// 【为什么按结论分桶】一次探测可能连着给出 `silent` 好几次才定稿（渲染范围从片段
-    /// 之前开始时就是这样），而每条喂入流只该留一行 `silent` 与一行最终结论。位图既不会
-    /// 把重复的刷屏，也不会把「为什么这次没按内容判」吞掉。
+    /// Records one content-probe readout and writes the log line that must appear once per feed
+    /// stream. Bucketed by verdict: a probe may report `silent` several times before finalizing
+    /// (a render starting before the segment), while each stream keeps one `silent` line and one
+    /// final verdict; the bitmap neither spams nor hides "why it was not judged by content".
     fn note_anchor_probe(
         &self,
         stream: ProcessStream,
@@ -1585,9 +1475,8 @@ impl ExtensionOwner {
             ProbeOutcome::Content => "content".to_owned(),
             ProbeOutcome::Undecided(reason) => format!("undecided reason={}", reason.as_str()),
         };
-        // 【这一行必须无条件写】它是「为什么这次没按内容判」的唯一答案。没有它，现场
-        // 只有 `anchor=playhead` 一个词，而那既可能是「内容说就是这里」，也可能是
-        // 「探测一次都没跑」—— 两种完全不同的故障。
+        // This line must be written unconditionally: it is the only answer to "why not judged by
+        // content"; without it `anchor=playhead` could mean either "content says here" or "the probe never ran".
         log::info!(
             "[capture] anchor probe: stream={} frames={} verdict={} offset={} score={:.3} \
              second={:.3}@{} hint={} policy={}",
@@ -1603,21 +1492,15 @@ impl ExtensionOwner {
         );
     }
 
-    /// 宿主此刻**确实在推进工程位置**（无锁、无分配，可从音频线程调用）。
-    ///
-    /// 【为什么要这个判据而不是 `kPlaying`】`kPlaying` 与 `projectTimeSamples` 不是原子
-    /// 更新的：宿主从"停止"切到"播放"的那几块里，位置已经在走、播放位可能还没置上。
-    /// 而"位置在前进"是宿主无关的硬事实 —— 真在播就必然前进，钉住不动就是在停。
-    ///
-    /// 它服务的唯一决定是"停播时要不要清输出"：清是对的（固定光标处不清就会把同一小段
-    /// 反复送出去，听起来是个嗡嗡声），但**不能拿播放位当唯一的判据** —— 那会让每次
-    /// 播放都吞掉开头（用户报障：播放后约 1 秒没有输出）。
-    ///
-    /// 【判据的粒度是"当前块 vs 上一块"】见 [`Self::note_block_position`]：
-    /// 块首移动或同头块变长即算在走。门控**不会**被停播/预渲染留下的历史位置卡住。
-    ///
-    /// 【为什么 ARA 实例恒为假】它的输出语义由 ARA 通路决定，这个守卫必须对它完全无效
-    /// （见 `a_bound_instance_keeps_its_output`）。返回假 ⇒ 保持"停播即静音"的既有行为。
+    /// Whether the host really is advancing the project position (lock-free, no allocation,
+    /// audio-thread safe). Used instead of `kPlaying`, which is not updated atomically with
+    /// `projectTimeSamples` (position may run before the playing bit); "position advances" is a
+    /// host-independent fact. It serves one decision, "clear output on stop": clearing is right
+    /// (a fixed cursor would loop one small segment as a hum) but the playing bit alone would
+    /// swallow the start of every playback ("no output for about 1 s"). Granularity is the current
+    /// vs the previous block (see [`Self::note_block_position`]), so stop/pre-render history cannot
+    /// stick the gate. Always false for ARA instances (see `a_bound_instance_keeps_its_output`), which
+    /// keeps "silent on stop".
     #[allow(dead_code)]
     pub(crate) fn capture_transport_running(&self) -> bool {
         if self.is_bound() || self.bound_once.load(Ordering::Acquire) {
@@ -1626,32 +1509,26 @@ impl ExtensionOwner {
         self.realtime_flow.load(Ordering::Acquire)
     }
 
-    /// 门控问“本块是否可以不清空”。
-    ///
-    /// 【真值表】offline / prefetch：恒真（它们的输出稍后才被播放，不能用此刻的传输
-    /// 状态挖洞）。实时流：`kPlaying` **或** 位置判据（[`Self::emit_allowed`]）任一成立就
-    /// 出声 —— 两者都是"这一块会被真的播出来"的证据，缺一个就整块写零。
-    ///
-    /// 【为什么实时流不能只看 `kPlaying`】`kPlaying` 与 `projectTimeSamples` 不是原子
-    /// 更新的（见 [`Self::capture_transport_running`] 的说明），而且宿主会在**预取 / 擦洗 /
-    /// 循环折返**这些"输出稍后照播"的块上合法地报 `kPlaying == 0`。此前 bound 实例的
-    /// 实时流只读 `kPlaying`：那些块被 `apply_gate_fade_out` 写满整块零 —— 用户听到的就是
-    /// "每隔一小会儿一个静音断点，又恢复正常"。位置判据是宿主无关的硬事实（真在播就必然
-    /// 前进），把它加进来之后，只有"既没有播放位、位置也不推进"才会静音，而那正是
-    /// "停播光标反复重写同一小段"的嗡鸣形态。
+    /// Gate question: may this block stay uncleared. Offline / prefetch: always true (their output
+    /// is played later, the current transport state must not dig holes). Realtime: sounds if
+    /// `kPlaying` OR the position criterion ([`Self::emit_allowed`]) holds, since both are evidence
+    /// that "this block will really be played". `kPlaying` alone is not enough: it is not atomic with
+    /// `projectTimeSamples` (see [`Self::capture_transport_running`]) and hosts legitimately report
+    /// `kPlaying == 0` on prefetch / scrub / loop-wrap blocks whose output is played later; reading
+    /// only `kPlaying` made those blocks all zeros through `apply_gate_fade_out` ("a silent break
+    /// every little while"). Only "no playing bit and no advancing position" is silenced, which is
+    /// the hum shape of a stopped cursor rewriting one small segment.
     pub(crate) fn capture_should_emit(
         &self,
         evidence: Option<BlockEvidence>,
         playing: bool,
     ) -> bool {
         if self.is_bound() || self.bound_once.load(Ordering::Acquire) {
-            // 【为什么 ARA 实例也要区分流】REAPER 在预取 / 擦洗 / 循环折返时会
-            // **合法地**以 `kPlaying == 0` 调用 `process`，而这些块会被它缓存并真的播
-            // 出来 —— 按 `kPlaying` 清零等于往缓存里写静音（"有概率完全没声音"）。
-            // offline / prefetch 与 Capture 实例同一判据：输出稍后才被播放，此刻的
-            // 传输状态不适用。实时流保留"停播即静音"：光标处的重复块不该循环出声，
-            // 但判据换成"`kPlaying` 或位置在推进"（见函数文档）—— 只认播放位会让
-            // 上面那三种块在一部分宿主上照样被清成零。
+            // ARA instances also distinguish streams: REAPER may legitimately call `process` with
+            // `kPlaying == 0` on prefetch / scrub / loop-wrap blocks that it caches and really plays, so
+            // clearing by `kPlaying` writes silence into its cache ("sometimes no sound at all").
+            // Offline / prefetch use the Capture criterion (output is played later). The realtime stream
+            // keeps "silent on stop" but with "`kPlaying` or position advancing" (see the function doc).
             return match evidence {
                 Some(evidence) => match evidence.stream {
                     ProcessStream::Offline | ProcessStream::Prefetch => true,
@@ -1662,30 +1539,27 @@ impl ExtensionOwner {
         }
         match evidence {
             Some(_) => Self::emit_allowed(evidence),
-            // 没有上下文证据时退回宿主播放位（旧测试/退化路径）。
+            // Without context evidence fall back to the host playing bit (old tests / degraded path).
             None => playing,
         }
     }
 
-    /// 本块是否允许写出内容。**三道门共用这一个谓词**。
-    ///
-    /// 【为什么必须只有一个】此前三道门各写各的：`capture_should_emit` 的第一道放行
-    /// 起播窗口（`start_window && !repeated_nonzero`），而 `capture_stage` 的第二道只看
-    /// `allow_output`，于是前者放行的每一块都被后者淡成零 —— "窗口内输出应当连续"
-    /// 这条承诺从未生效，用户听到的仍然是起播那一下咔。
-    ///
-    /// 【真值表】离线 / prefetch：永远允许（它们的输出稍后才被播放，此刻的传输状态
-    /// 与内容正确性无关，且重复请求可能是参数变化后的重算）。实时：`allow_output`
-    /// 为真，或本 pass 的计数器窗口还开着且内容不是"逐块相同的非零重复"。
+    /// Whether this block may write content; the three gates share this one predicate. Before,
+    /// `capture_should_emit` let the start window through (`start_window && !repeated_nonzero`)
+    /// while the second gate in `capture_stage` looked only at `allow_output`, so every block the
+    /// first let through was faded to zero and "output is continuous inside the window" never held
+    /// (still a click at start). Offline / prefetch: always allowed (output is played later; repeats
+    /// may be recomputation after a parameter change). Realtime: `allow_output` true, or the pass's
+    /// counter window still open and the content is not a "block-identical non-zero repeat".
     pub(super) fn emit_allowed(evidence: Option<BlockEvidence>) -> bool {
         match evidence {
             Some(evidence) => match evidence.stream {
                 ProcessStream::Offline | ProcessStream::Prefetch => true,
                 ProcessStream::Realtime => {
-                    // 【为什么起播窗口要放行】窗口内的前段可能是静音；按
-                    // `allow_output == false` 清掉它，内容出现时就是一次零→内容的
-                    // 阶跃（"咔"）。窗口本身是"宿主刚开始播放"的证据，输出应当
-                    // 连续。`repeated_nonzero` 仍然阻止 FL 停播继续出声。
+                    // Why the start window passes: its head may be silent, and clearing it by
+                    // `allow_output == false` would make a zero-to-content step (a click) when content
+                    // appears; the window is evidence that the host just started playing. `repeated_nonzero`
+                    // still stops FL's stopped repeat from sounding.
                     evidence.allow_output || (evidence.start_window && !evidence.repeated_nonzero)
                 }
             },
@@ -1693,20 +1567,14 @@ impl ExtensionOwner {
         }
     }
 
-    /// 已发布的**处理结果**是否对应当前活动 take。
-    ///
-    /// 【为什么只比 take、不比编辑代次】编辑代次在会话那一侧，音频线程取不到。而"曲线
-    /// 改了但合成还没跑完"这一档若回落到原始磁带，用户刚调完音高就会听到**未处理的原声**
-    /// —— 那是倒退。只比 take 号：曲线编辑不改 take，于是仍然读处理结果（听到上一版处理，
-    /// 与既有行为一致）；换 take 才回落。
-    /// 此刻音频线程**能不能**服务一份已发布的快照。
-    ///
-    /// 【为什么需要它】「渲染中」此前绑在"有没有一个渲染任务"上，而那回答的是
-    /// "后台在做一件事"，不是"你听到的是不是旧的"。一次**刷新**（旧快照仍可服务）
-    /// 在听感上什么都没发生，把它显示成「渲染中」等于把「后台在忙」说成「你听到的是错的」。
-    ///
-    /// capture：有素材且（处理结果或原始磁带）能对上当前 take；
-    /// ARA：发布过一份 prepared 快照。
+    /// Whether the published processed result matches the active take. Only the take is compared,
+    /// not the edit generation (the audio thread cannot reach it): falling back to the raw tape
+    /// while synthesis catches up would play the unprocessed voice right after the user edits the
+    /// pitch; a curve edit keeps the take and still reads the previous processed result.
+    /// Also: whether the audio thread can serve a published snapshot now. "Rendering" used to be tied
+    /// to "a render task exists", which is not "what you hear is stale"; a refresh (old snapshot still
+    /// servable) is inaudible. Capture: material present and (processed result or raw tape) matches the
+    /// current take; ARA: a prepared snapshot was published.
     pub(crate) fn has_serviceable_snapshot(&self) -> bool {
         if self.is_bound() || self.bound_once.load(Ordering::Acquire) {
             return self.prepared.lock_or_recover().is_some();
@@ -1720,16 +1588,14 @@ impl ExtensionOwner {
         }
         let revision = self.capture.revision();
         self.capture_ready_revision.load(Ordering::Acquire) == revision
-            // 【为什么不能 any()】实际读取的是
-            // `snapshots[snapshot_index_for_rate(...)]`；只就绪另一份发布器时
-            // `any()` 会误判"就绪"，随后在空发布器上逐样本写零 ⇒ 从有声阶跃到零。
+            // Not `any()`: the read goes to `snapshots[snapshot_index_for_rate(...)]`; with only the
+            // other publisher ready `any()` would claim "ready" and then write zeros sample by sample
+            // from an empty publisher (a step from sound to zero).
             && self.processed_snapshot_ready()
     }
 
-    /// 已发布的**原始磁带**是否对应当前活动 take。
-    ///
-    /// 【为什么要比 take 号】否则换 take 之后会继续播上一份原始磁带 —— 用户听到的是
-    /// 上一次录制的内容，而界面上已经是新 take。
+    /// Whether the published raw tape matches the active take (compare the take number, else
+    /// after switching takes the previous recording keeps playing while the UI shows the new take).
     pub(super) fn raw_tape_ready(&self) -> bool {
         if !self.capture.has_material() {
             return false;
@@ -1738,24 +1604,17 @@ impl ExtensionOwner {
             && self.raw_tape.is_ready()
     }
 
-    /// 每个音频块的**观察与捕获**：只依赖输入总线与工程位置，**不依赖输出形状**。
+    /// Per-block observation and capture: depends only on the input bus and project position,
+    /// never on the output shape. Kept apart from [`Self::capture_stage`], which `process` calls
+    /// only after the `num_samples == 0 || num_outputs == 0` early return: "the host did not
+    /// connect our output bus", unrelated to recording, would otherwise capture nothing and never
+    /// set `saw_context` (the record button stays grey).
     ///
-    /// 【为什么必须与输出阶段分开 —— 这是"录制与输出全静音"的一个直接原因】
-    /// 这两件事此前都长在 [`Self::capture_stage`] 里，而后者被 `process` 在
-    /// `num_samples == 0 || num_outputs == 0` 的早退**之后**才调用。于是"宿主没接我们的
-    /// 输出总线"这一个与录制**无关**的事实，会让插件：
-    ///
-    ///   * 永远捕获不到任何东西（录制静音）；
-    ///   * `saw_context` 永不置位 ⇒ 界面上的录制键一直是灰的（连录都录不了）。
-    ///
-    /// 录制只关心两件事：宿主给的**工程位置**、宿主给的**输入**。
-    ///
-    /// 捕获观察的**唯一**实现：吃一个中立块与中立时间事实。
-    ///
-    /// 【为什么块与时间分开】缓冲（`InputBlock`）描述"这一段样本是什么"，时间事实
-    /// （`BlockContext`）描述"它在宿主时间轴上处于哪一刻"。两者来源不同：VST3 把它们
-    /// 分别放在 `ProcessData` 与 `ProcessContext`，CLAP 放在 `clap_process_t` 与
-    /// `clap_event_transport_t`。合成一个结构只会逼每种格式再造一次。
+    /// The single implementation of capture observation: takes a neutral block plus neutral time
+    /// facts. Buffers (`InputBlock`: what these samples are) and time facts (`BlockContext`: where
+    /// on the host timeline) come from different places (VST3 `ProcessData` / `ProcessContext`,
+    /// CLAP `clap_process_t` / `clap_event_transport_t`); one merged struct would force every format
+    /// to rebuild it.
     pub(crate) fn capture_observe_block(
         &self,
         block: InputBlock<'_>,
@@ -1765,14 +1624,14 @@ impl ExtensionOwner {
     ) -> Option<BlockEvidence> {
         let context = context.into();
         let capture = self.capture();
-        // 【为什么离线也要记】它决定前端显示哪一条引导：走过 bounce 的宿主可以
-        // "点一次 Capture 然后导出"，而实时宿主必须真的播一遍。
+        // Offline is recorded too: it decides which guidance the frontend shows (a host that has
+        // bounced can "click Capture once then export", a realtime host must really play it).
         if stream == ProcessStream::Offline {
             capture.note_offline();
         }
-        // 【为什么采样率有兜底】宿主不填采样率的情形真实出现过，而没有率就无法把
-        // 工程帧换算成秒，捕获会把每一块都当成"没有位置"丢掉（用户看到"录了 0.0 秒"）。
-        // 声明过的率是同一件事的权威来源，用它兜底不引入新语义。
+        // The sample rate has a fallback: hosts that leave it empty exist, and without a rate frames
+        // cannot become seconds so every block is dropped as "no position" ("recorded 0.0 s"); the
+        // declared rate is the authoritative source of the same fact.
         let rate = if block.sample_rate.is_finite() && block.sample_rate > 0.0 {
             block.sample_rate
         } else {
@@ -1781,51 +1640,47 @@ impl ExtensionOwner {
         let playing = context.playing;
         let recording = context.recording;
         let requested_position = effective_position;
-        // 块的起点就是调用方已经算好的有效位置（适配层用同一个值构造 `InputBlock`）。
+        // The block start is the effective position the caller already computed (the adapter builds `InputBlock` with the same value).
         let effective_position = effective_position.unwrap_or(block.start);
-        // 诊断环里的 `mode` 与宿主声明的处理模式同值（`ProcessStream` 的 index 就是它）。
+        // `mode` in the diagnostic ring equals the host's declared processing mode (the `ProcessStream` index).
         let mode = stream.index() as i32;
-        // 【为什么未武装也要观察】观察位描述"宿主实际做了什么"，而录制按钮的门
-        // （`canCapture`）读的正是 `saw_context`。此前观察发生在武装**之后**，于是
-        // "必须先录一次才能录"——按钮永远是灰的，Capture 在所有宿主上都用不了。
-        // 代价是几个原子写 + 一次缓冲形状检查（不分配、不读样本）。
+        // Observe even when unarmed: the observation bits say what the host actually did, and the
+        // record button gate (`canCapture`) reads `saw_context`; observing only after arming made
+        // "record once to be able to record" (button always grey). Cost: a few atomic writes and one
+        // buffer-shape check (no allocation, no sample reads).
         let playing_rising = capture.observe_with_stream(&block, stream);
         let was_recording = self.stream_recording[stream.index()].swap(recording, Ordering::AcqRel);
         let recording_rising = recording && !was_recording;
-        // 【为什么要在相位判定之前记】`note_stream_geometry` 的"音频在流动"证据
-        // 来自本块的指纹与上一块的比较；晚一步记录就永远读到上一块的结论。
-        //
-        // 【为什么零帧块不记】它是参数 flush，不代表时间轴在走。把它记成一次"内容
-        // 变化"会让紧随其后的真实块被当成新素材（多出一块本不该有的位移）。
+        // Record before the phase decision: the "audio is flowing" evidence of
+        // `note_stream_geometry` compares this block's fingerprint with the previous one. Zero-frame
+        // blocks are not recorded: a parameter flush recorded as "content change" would make the next
+        // real block look like new material (an unwanted displacement of one block).
         let mut block_fingerprint_value = 0_u64;
         let mut block_silent = true;
         if block.frames > 0 {
-            // 【一次扫描给出两个结论】内容指纹（重复投递判定）与静音（休止判定）
-            // 都要遍历整块；分开写就是两遍。见 `block_fingerprint`。
+            // One scan gives both verdicts: content fingerprint (repeat delivery) and silence (rest); see `block_fingerprint`.
             let (fingerprint, silent) = block_fingerprint(&block);
             block_fingerprint_value = fingerprint;
             block_silent = silent;
             self.streams[stream.index()].note_activity(fingerprint);
-            // 【边界连续性探针】相邻块在时间上并不重叠，尾/头点积没有意义；
-            // 这里量的是边界处的一阶差分（见 `note_boundary`）。
+            // Boundary continuity probe: adjacent blocks do not overlap in time so a tail/head dot
+            // product is meaningless; this measures the first difference at the boundary (see `note_boundary`).
             self.streams[stream.index()].note_boundary(block.planes[0]);
-            // 【T12：不再要求 `has_audio()`】宿主在 pre-roll 期间标 `silence_flags` /
-            // 给空输入平面是**正常**的（`capture.rs` 的 `let silent = !block.has_audio();`
-            // 就在用同一语义判定"这一块是静音"）。把它当成"没有证据"，等于告诉自己
-            // "宿主标了静音 ⇒ 不是静音" —— 整段起播窗口的静音一次都记不下来，
-            // `take_pre_roll` 永远是 0。空平面与全零平面对本判据是同一件事。
-            //
-            // 注意：`has_audio()` 的其它读点（"这条总线接没接"）保持原样，本次只改
-            // 沉默累积这一个调用点。
+            // T12: `has_audio()` is no longer required. Hosts legitimately flag `silence_flags` / give
+            // empty input planes during pre-roll (`capture.rs` uses the same meaning for
+            // `let silent = !block.has_audio();`); treating that as "no evidence" never recorded the start
+            // window's silence and `take_pre_roll` stayed 0. An empty plane and an all-zero plane are the
+            // same for this criterion. Other `has_audio()` readers ("is this bus connected") are unchanged;
+            // only this silence accumulation call site changed.
             self.streams[stream.index()].note_block_silence(silent);
         }
-        // 【为什么位置是否推进要按流记】它决定"停播时要不要清输出"与捕获的
-        // lookbehind。两条流的块会交替到达；跨流比较会把 prefetch 的移动当成
-        // 实时流“在前进”的证据（用户听到的开头小段循环）。
-        // 【处理 pass 必须先于 HostClock】mode=0 的冻结预览 raw 固定、kPlaying=0；
-        // 若先走实时会话，它会在 1 秒起播窗口后被判成 Paused，预览永远只录 1 秒。
-        // 【这一遍是渲染还是实时监听】见 `CapturePassKind`。只喂实时流：prefetch 与
-        // offline 的节奏不是"宿主在按墙钟喂我们"，它们的速度不说明任何事。
+        // Whether the position advances is recorded per stream: it decides "clear output on stop"
+        // and the capture lookbehind, and blocks of two streams alternate; a cross-stream comparison
+        // would take prefetch movement as evidence the realtime stream advances ("a small loop at the start").
+        // The processing pass must come before HostClock: a mode=0 frozen preview has fixed raw and
+        // kPlaying=0 and would be judged Paused after the 1 s start window (preview records only 1 s).
+        // Render vs realtime monitoring: see `CapturePassKind`. Only the realtime stream is fed in:
+        // prefetch and offline are not paced by the host wall clock, so their speed means nothing.
         if stream == ProcessStream::Realtime {
             self.processing_pass.note_feed_progress(
                 u32::try_from(block.frames).unwrap_or(u32::MAX),
@@ -1850,12 +1705,11 @@ impl ExtensionOwner {
                 new_pass: position == 0,
             })
         } else if stream != ProcessStream::Realtime {
-            // prefetch 的 raw 是渲染进度，不是播放头；从它进入预览会把 cursor 建在
-            // 错误的位置上。预览只认实时流。
+            // prefetch's raw is render progress, not a playhead; entering a preview from it would put the cursor in the wrong place. Preview accepts the realtime stream only.
             None
         } else {
-            // 预览确认要知道 HostClock 此刻在哪个域：Event 域里候选块写的是
-            // 本地位置（raw - origin），确认时不能再平移一次。
+            // Preview confirmation needs HostClock's current domain: in the Event domain candidate
+            // blocks were written as local positions (raw - origin) and must not be shifted again.
             let clock_domain = self.streams[stream.index()].clock_domain();
             let clock_is_local = clock_domain.is_event();
             let clock_offset = clock_domain.local_offset();
@@ -1890,11 +1744,10 @@ impl ExtensionOwner {
             self.note_processing_block(stream, context, block.frames, processing)
         } else {
             self.capture().set_preview_active(false);
-            // 【这一块的样本交给内容定位】只有钉住喂入流才值得比（见
-            // `CaptureStore::feed_anchor_probed`），而「值不值得」由 `playback` 侧的
-            // `feed_local` 判 —— 这里只负责把样本原样递过去。
-            // 【空平面就是静音】宿主在 pre-roll 期间给空输入平面是正常形状；`&[]` 会让
-            // 探测回答「太短 / 没信号」，两者都是「这一轮不定稿」。
+            // This block's samples go to content location; only a pinned feed stream is worth
+            // comparing (see `CaptureStore::feed_anchor_probed`), and `feed_local` on the `playback`
+            // side decides that. An empty plane is silence (hosts give empty input planes in pre-roll);
+            // `&[]` makes the probe answer "too short / no signal", both meaning "do not finalize this round".
             let probe = hifishifter_capture::anchor_probe::ProbeBlock {
                 left: block.planes[0].unwrap_or(&[]),
                 right: block.planes[1].unwrap_or(&[]),
@@ -1910,31 +1763,31 @@ impl ExtensionOwner {
                 Some(probe),
             )
         };
-        // 【候选期间位置不可发布】HostClock 可能已经把 PendingAbsolute 探针走完
-        // 并落成 Project；但预览还没确认，把宿主光标（现场 70.375 s）画出去就是
-        // 用户看到的那次跳变。候选确认后由处理 pass 的 cursor 接管发布。
+        // During the candidate the position is not publishable: HostClock may already have run the
+        // PendingAbsolute probe to Project, but drawing the host cursor (70.375 s in the field) before
+        // the preview is confirmed is the jump users saw; after confirmation the pass cursor publishes.
         if self.processing_pass.phase() == PreviewPhase::Candidate {
-            // 候选块由 HostClock 按 raw / R2 记账写入（transport_active 已在
-            // note_stream_geometry 里由“候选”这一事实打开）；位置在确认前不可发布。
+            // Candidate blocks are written by HostClock by raw / R2 bookkeeping (`transport_active` was
+            // opened by the "candidate" fact in note_stream_geometry); the position is not publishable before confirmation.
             stream_block.position_trusted = false;
             stream_block.publish_deferred = true;
         }
         if stream_block.new_pass {
             self.clear_rung_latch();
         }
-        // 新播放会话：允许同一区间再出音一次。
+        // New playback session: allow the same range to sound once more.
         if stream == ProcessStream::Realtime && (playing_rising || stream_block.new_epoch) {
             self.rt_last_emitted_valid.store(false, Ordering::Release);
-            // 【为什么帧数也要清】起播第一块与停播最后一块可能同起点、同长度；
-            // 只清 `valid` 已经足够，但把帧数一并归零让"下一次比较"不依赖旧值。
+            // Frames are cleared too: the first start block and the last stop block may share start and
+            // length; clearing `valid` suffices, zeroing frames keeps the next comparison independent of old values.
             self.rt_last_emitted_frames.store(0, Ordering::Release);
-            // 【T3：新的播放会话从零开始】读位置也必须清：上一轮停在任意位置，
-            // 新会话第一块的位置天然与它不同 —— 那不是读游标跳变，是一次新的起播。
+            // T3: a new playback session starts from zero; the read position is cleared too: the last
+            // round stopped anywhere, so the new first block differs naturally (a new start, not a read-cursor jump).
             self.rt_last_read_position.store(0, Ordering::Release);
         }
-        // 【几何量一律用工程位置】循环切分、循环区间与门控都在**工程时间**上定义。
-        // 钉住喂入流里 `position` 是磁带帧号（从 0 起），拿它算出来的切分与区间会
-        // 整体偏移片段起点的距离 —— 那正是"处理结果出现在错误的时间上"。
+        // Geometry always uses the project position: loop splitting, loop region and gating are
+        // defined in project time. On a pinned feed stream `position` is a tape frame (from 0) and
+        // would shift splits and regions by the segment start ("the result lands at the wrong time").
         let spatial_position = if stream_block.project_position_valid {
             stream_block.project_position
         } else {
@@ -1952,8 +1805,8 @@ impl ExtensionOwner {
             playing_rising,
             recording_rising,
         );
-        // 【为什么捕获不再需要外面的门】`on_block` 自己先读一次 `is_armed` 就早退，
-        // 代价与这里再判一次相同；而少一层门就少一处"两个判据漂移"的机会。
+        // Capture needs no outer gate: `on_block` reads `is_armed` and returns early at the same
+        // cost, and one gate fewer is one fewer place for two criteria to drift.
         let mut outcome = CaptureBlockOutcome::Idle;
         for (index, part) in split.iter().enumerate() {
             let planes = [
@@ -1994,7 +1847,7 @@ impl ExtensionOwner {
                     advancing: stream_block.activity_moving,
                     resync: stream_block.resync,
                     resync_limit_frames: stream_block.resync_limit_frames,
-                    // 循环切分的第二段不是起播起点：前导静音/钉住纠正只属于第一段。
+                    // The second loop-split part is not the start: lead silence / pinned correction belong to the first part.
                     preceding_silent_frames: if index == 0 {
                         stream_block.preceding_silent_frames
                     } else {
@@ -2003,8 +1856,9 @@ impl ExtensionOwner {
                     counted: index == 0 && stream_block.counted,
                     position_source: stream_block.position_source,
                     discard_pre_roll: index == 0 && stream_block.discard_pre_roll,
-                    // 记账域位置：起播窗口里宿主位置被钉住，`part.position` 已经是插件
-                    // 按块长推进后的值，与宿主管道域不同（见 `BlockContext` 的说明）。
+                    // Bookkeeping-domain position: in the start window the host position is pinned and
+                    // `part.position` is already the plug-in's block-advanced value, unlike the host
+                    // pipeline domain (see `BlockContext`).
                     raw_start: stream_block.raw_start,
                     position_trusted: stream_block.position_trusted,
                     publish_deferred: stream_block.publish_deferred,
@@ -2025,28 +1879,28 @@ impl ExtensionOwner {
             };
         }
         let _ = stream_block.timebase;
-        // 【Capture / 离线本地时钟】Event FX 捕获时 kPlaying 可能全程为 0，
-        // 而捕获仍在按块推进；把这条本地位置发布给 TransportClock，前端才能
-        // 用 60 Hz 视觉播放头画带子。停播/未录制时 playing=false，不贡献播放位。
+        // Capture / offline local clock: with Event FX capture kPlaying may stay 0 while capture
+        // advances by block; publishing this local position to TransportClock lets the frontend draw
+        // the tape with the 60 Hz visual playhead. Stopped / not recording => playing=false, no contribution.
         if let Some(clock) = self.clock.get() {
             let recording = matches!(outcome, CaptureBlockOutcome::Capturing);
             if stream == ProcessStream::Prefetch {
-                // prefetch 的位置是渲染进度，不是播放头；不能发布到 UI。
+                // prefetch's position is render progress, not a playhead; it must not be published to the UI.
             } else if !self.capture.is_armed() && stream != ProcessStream::Offline {
-                // 未武装的实时块不贡献 Capture 时钟；否则每个宿主块都会推进
-                // sample_seq，前端会把空采样当成新读数。
+                // Unarmed realtime blocks contribute no Capture clock, else every host block would
+                // advance `sample_seq` and the frontend would take empty samples for new readings.
             } else if !stream_block.position_trusted {
-                // 【证据不足不发布】PendingAbsolute 期间宿主报的是绝对域预卷
-                // （现场 60.000 s）；把它画出去就是用户看到的“光标跳到 60 s 再跳回”。
-                // 保持上一位置，等域解析完成再发布。
+                // Insufficient evidence is not published: during PendingAbsolute the host reports an
+                // absolute-domain pre-roll (60.000 s in the field), and drawing it is the "cursor jumps to
+                // 60 s and back"; keep the last position until the domain resolves.
                 clock.hold_capture();
             } else {
-                // 【发布 UI 播放头，不是喂入位置】`position` 是宿主喂这块内容的工程
-                // 位置（磁带记账域）；VEGAS 的渲染缓存喂入领先它自己的播放头一个预热
-                // 窗（见 `playhead_offset` 的维护说明），UI 必须减掉它才能与宿主光标
-                // 对齐。无窗口的宿主（REAPER 等）修正量恒为 0，行为不变。
-                // 【发布的是工程位置】钉住喂入流的 `position` 是磁带帧号（从 0 起），
-                // 把它画出去会让 UI 播放头从 0 开始 —— 而声音在工程 28 s。
+                // Publish the UI playhead, not the feed position: `position` is the project position
+                // of the host feeding this content (tape domain); VEGAS render caching makes the feed
+                // lead its playhead by a warm-up window (see `playhead_offset`), so subtract it. Hosts
+                // without a window (REAPER...) have 0 and are unchanged. The project position is what is
+                // published: a pinned stream's `position` is a tape frame from 0, and drawing it would
+                // start the UI playhead at 0 while the sound is at project 28 s.
                 if !stream_block.project_position_valid {
                     clock.hold_capture();
                 } else {
@@ -2121,20 +1975,18 @@ impl ExtensionOwner {
         })
     }
 
-    /// VST3 适配层：把宿主 `ProcessData` 变成中立块，再走同一条捕获逻辑。
-    ///
-    /// 【为什么留着它】它是 VST3 音频回调唯一认识的形状；真正的观察在
-    /// [`Self::capture_observe_block`] 里。CLAP 侧从 `clap_audio_buffer_t` 直接造
-    /// `InputBlock`，两边之后走的是同一段代码。
+    /// VST3 adapter: turns the host `ProcessData` into a neutral block and runs the same capture
+    /// logic (the real observation is in [`Self::capture_observe_block`]; CLAP builds
+    /// `InputBlock` directly from `clap_audio_buffer_t`).
     /// # Safety
-    /// `data` 必须指向宿主本次音频回调传入、且本次调用期间可读的
-    /// `ProcessData`（与 [`crate::audio_abi::validate`] 的前提一致）。
+    /// `data` must point to the `ProcessData` the host passed for this audio callback, readable
+    /// during this call (same premise as [`crate::audio_abi::validate`]).
     pub unsafe fn capture_observe(
         &self,
         data: *mut crate::audio_abi::ProcessData,
         context: crate::block_context::BlockContext,
     ) -> Option<BlockEvidence> {
-        // SAFETY: 调用方保证 data 在本回调期间可读。
+        // SAFETY: the caller guarantees `data` is readable during this callback.
         let mode = unsafe { (*data).process_mode };
         let stream = ProcessStream::from_mode(mode)?;
         let rate = if context.sample_rate.is_finite() && context.sample_rate > 0.0 {
@@ -2142,11 +1994,11 @@ impl ExtensionOwner {
         } else {
             self.setup_sample_rate()
         };
-        // 【为什么起点先按工程位置给】离线 pass 的本地起点由 `observe_input_block`
-        // 算出来并覆盖（它必须先记账再观察）。这里传工程位置只是让非离线块有一个
-        // 与 `capture_view` 契约一致的值。
-        // SAFETY: 与 `audio_process_inner` 同一份宿主提供的 ProcessData；切片只在本次
-        // 回调内有效，而消费方同步读完就返回。
+        // The start is first given as the project position: an offline pass's local start is
+        // computed by `observe_input_block` and overwrites it (it must account before observing); this
+        // only gives non-offline blocks a value consistent with the `capture_view` contract.
+        // SAFETY: the same host-provided ProcessData as `audio_process_inner`; slices are valid only
+        // within this callback and the consumer reads them synchronously.
         let block = unsafe {
             crate::audio_abi::capture_view(
                 data,
@@ -2158,10 +2010,8 @@ impl ExtensionOwner {
         self.observe_input_block(block, context, stream)
     }
 
-    /// 把宿主音频喂进共享捕获路径；返回"本块位置是否可信"。
-    ///
-    /// 【为什么返回 bool 而不是证据结构】证据里的相位、切分与门控是 VST3 音频通路的
-    /// 输入；别的格式要的只是"这一块的位置能不能当绝对位置用"。
+    /// Feeds host audio into the shared capture path; returns whether this block's position is
+    /// trustworthy (a bool, not the evidence struct: phase, splitting and gating are VST3 path inputs).
     pub fn capture_block(
         &self,
         block: InputBlock<'_>,
@@ -2173,16 +2023,12 @@ impl ExtensionOwner {
             .is_some_and(|evidence| evidence.position_trusted)
     }
 
-    /// 循环区域在工程采样域中的 `[start, end)`（`None` = 元数据不足）。
-    ///
-    /// 【为什么返回整个区域而不只是起点】循环身份 = `(loop_start, loop_end)`：
-    /// 只按起点分组会把"用户改了循环长度后在同一位置录的两次"误合成一个区域。
-    /// 终点同时是投影合成时的区域长度来源，两处各算一次长度必然漂移。
-    ///
-    /// 【为什么用音乐时间算】`ProcessContext` 不提供"循环终点对应的采样位置"，
-    /// 但给了 `projectTimeMusic` / `cycleStartMusic` / `cycleEndMusic` / `tempo`。
-    /// 三者有效时，`(music − cycleStartMusic) × 60/tempo × rate` 就是本块起点到
-    /// 循环起点的帧数；`(cycleEnd − cycleStart) × 60/tempo × rate` 是区域长度。
+    /// Loop region `[start, end)` in project samples (`None` = insufficient metadata). The whole
+    /// region is returned because loop identity is `(loop_start, loop_end)`: grouping by start alone
+    /// would merge two recordings made after the user changed the loop length, and the end is also
+    /// the region-length source for projection. `ProcessContext` has no sample position for the loop
+    /// end, so it is computed from music time: `(music - cycleStartMusic) x 60/tempo x rate` is the
+    /// frames from block start to loop start, `(cycleEnd - cycleStart) x 60/tempo x rate` the length.
     pub(super) fn cycle_region(
         &self,
         context: impl Into<crate::block_context::BlockContext>,
@@ -2197,8 +2043,7 @@ impl ExtensionOwner {
         let (Some(tempo), Some(music)) = (time.tempo, time.music) else {
             return None;
         };
-        // 【为什么不用 `!(tempo > 0.0)`】Clippy 的 `neg_cmp_op_on_partial_ord`
-        // 会在 `f64` 上拒绝否定比较；这里要同时挡住 0、负值与 NaN。
+        // Not `!(tempo > 0.0)`: Clippy's `neg_cmp_op_on_partial_ord` rejects negated comparisons on `f64`; this must reject 0, negatives and NaN.
         if !tempo.is_finite() || tempo <= 0.0 {
             return None;
         }
@@ -2214,11 +2059,9 @@ impl ExtensionOwner {
         (end > start).then_some((start, end))
     }
 
-    /// 计算循环边界切分。只有在 cycle 元数据完整、且本块确实横跨 loop 终点时才切。
-    ///
-    /// 【为什么用音乐时间算】`ProcessContext` 不提供“循环终点对应的采样位置”，但
-    /// 给了 `projectTimeMusic` / `cycleEndMusic` / `tempo`。三者有效时，
-    /// `(cycle_end − project_time_music) × 60/tempo × rate` 就是本块到终点的帧数。
+    /// Computes the loop-boundary split: only when cycle metadata is complete and the block really
+    /// crosses the loop end. Computed from music time since `ProcessContext` has no sample position
+    /// for the loop end: `(cycle_end - project_time_music) x 60/tempo x rate` is the frames to the end.
     pub(super) fn block_split(
         &self,
         context: impl Into<crate::block_context::BlockContext>,
@@ -2235,20 +2078,18 @@ impl ExtensionOwner {
             return BlockSplit::whole(position, frames);
         }
         let loop_beats = time.cycle_end_music - time.cycle_start_music;
-        // 【为什么写成 `<= 0.0` 而不是 `!(x > 0.0)`】两者在有限数上等价，但否定的
-        // 比较让"这里到底要不要 NaN"变得要读者自己想。这里要的就是"循环长度必须是正的"
-        // 这一个陈述。
+        // `<= 0.0` instead of `!(x > 0.0)`: the same on finite numbers, but a negated comparison
+        // hides whether NaN is wanted; the statement here is "the loop length must be positive".
         if loop_beats <= 0.0 {
             return BlockSplit::whole(position, frames);
         }
         let beats_to_end = time.cycle_end_music - music;
         let to_end = (beats_to_end * 60.0 / tempo * rate).round();
-        // 同上：直接陈述"到循环尾的距离必须是正的、且必须在本块之内"。
+        // Same: the distance to the loop end must be positive and inside this block.
         if to_end <= 0.0 || to_end >= frames as f64 {
             return BlockSplit::whole(position, frames);
         }
-        // 【为什么长度从 `cycle_region` 取】区域起点与终点是同一个计算；
-        // 这里再乘一遍 `loop_beats` 就是第二份真相，迟早与捕获身份漂移。
+        // The length comes from `cycle_region`: start and end are one computation, and multiplying `loop_beats` again would be a second truth that drifts from the capture identity.
         let Some((region_start, region_end)) = self.cycle_region(context, rate, position) else {
             return BlockSplit::whole(position, frames);
         };
@@ -2276,11 +2117,9 @@ impl ExtensionOwner {
         )
     }
 
-    /// 本块是否允许写出内容。
-    ///
-    /// 【真值表】离线/prefetch：永远允许（它们的输出稍后才被播放，此刻的传输状态
-    /// 与内容正确性无关）。实时：`kPlaying`、本流推进、或“这个区间还没出过音”
-    /// 允许；同一区间在停播光标处重复到达则抑制（避免小段循环/嗡嗡声）。
+    /// Whether this block may write content. Offline/prefetch: always allowed (output is played
+    /// later). Realtime: `kPlaying`, stream advancing, or "this range has not sounded yet" allow
+    /// it; the same range repeating at a stopped cursor is suppressed (no small loop / hum).
     pub(super) fn allow_output_for(
         &self,
         stream: ProcessStream,
@@ -2290,32 +2129,29 @@ impl ExtensionOwner {
         playing_rising: bool,
         recording_rising: bool,
     ) -> bool {
-        // 【bound 实例必须一起参与】此前这里对 ARA 实例直接返回真，理由是"它的
-        // 停播即静音由 `capture_should_emit` 读 `kPlaying` 决定"。而 `kPlaying` 在
-        // 预取 / 擦洗 / 循环折返上会被宿主合法地报成 0（见那里的说明），于是那条
-        // 通路既没有位置判据、又依赖一个不可靠的位 —— 每一块被误判的块都被整块
-        // 淡成零。现在两条通路共用同一个谓词（这也是 `emit_allowed` 文档要求的
-        // "三道门只认一个判据"）：位置在推进 ⇒ 这是新内容，绝不能因为播放位缺席
-        // 就丢掉；位置钉住且反复到达同一处 ⇒ 才是该淡出的嗡鸣形态。
-        // 【零帧块不参与门控】它是参数 flush，不代表时间轴在走；把它算进
-        // "连续多少块没推进"会让紧随其后的真实块被吞掉 10–20 ms。
+        // Bound instances must take part: this used to return true for ARA instances on the theory
+        // that "silent on stop" is decided by `kPlaying` in `capture_should_emit`; but `kPlaying` can be
+        // legitimately 0 on prefetch / scrub / loop-wrap, so that path had no position criterion and
+        // relied on an unreliable bit, fading every misjudged block to zero. Both paths now share one
+        // predicate: position advancing => new content, never drop it for a missing playing bit; position
+        // pinned and arriving again at the same place => the hum shape that should fade out. Zero-frame
+        // blocks do not take part in gating (a parameter flush; counting them in "consecutive blocks not
+        // advancing" would swallow 10-20 ms of the next real block).
         if block.frames == 0 {
             return true;
         }
         match stream {
             ProcessStream::Offline => true,
-            // prefetch 的输出稍后才被播放；重复请求可能是参数变化后的重算，
-            // 抑制会留下旧结果。
+            // prefetch output is played later; a repeated request may be a recompute after a parameter change, and suppressing it would leave the old result.
             ProcessStream::Prefetch => true,
             ProcessStream::Realtime => {
                 if playing_rising || recording_rising {
                     self.gate_resting_run.store(0, Ordering::Release);
                     return true;
                 }
-                // 【重复的判据只有"起点相同"】块长**不参与**：宿主的块长会变（实测
-                // VEGAS 在 1200/848 之间交替），而同一段内容被重复投递时起点不变。
-                // 把块长拌进来，重复抑制在块长交替的宿主上就完全失效 —— 停播时每块
-                // 都被当成新内容放行，用户听到的是固定光标处那一小段在循环。
+                // Repeat criterion is "same start" only; block length does not take part: hosts vary
+                // it (VEGAS alternates 1200/848) while repeated delivery keeps the start. Mixing length
+                // in disables suppression on alternating hosts and a stopped cursor would loop one small segment.
                 let same = self.rt_last_emitted_valid.load(Ordering::Acquire)
                     && self.rt_last_emitted_start.load(Ordering::Acquire) == position;
                 let quiet = phase == TransportPhase::Resting || same;
@@ -2323,14 +2159,12 @@ impl ExtensionOwner {
                     self.gate_resting_run.store(0, Ordering::Release);
                     return true;
                 }
-                // 【T20：单块抖动不静音】见 `gate_resting_run` 的字段说明。
-                //
-                // 【为什么不用 `kPlaying` 当分界】试过，会把 FL Studio 的回归打破：
-                // 那边停播时 `kPlaying` 常置 1，而同一位置的重复块**必须**被淡出，
-                // 否则固定光标处同一小段会被反复重写（用户听到嗡嗡声）。因此判据
-                // 只能是"连续多少块不推进"——`a_repeated_realtime_block_is_silenced`
-                // 与 `a_pinned_block_with_playing_one_is_silenced` 两条用例把这个
-                // 契约钉在两侧：单块抖动必须出声，连续不推进必须淡出。
+                // T20: a single-block jitter does not silence (see the `gate_resting_run` field). Not
+                // `kPlaying` as the boundary: that broke FL Studio, where `kPlaying` is often 1 while stopped
+                // and repeated blocks at the same position must fade out, else the fixed cursor rewrites one
+                // small segment (hum). The criterion is "consecutive blocks not advancing"; the tests
+                // `a_repeated_realtime_block_is_silenced` and `a_pinned_block_with_playing_one_is_silenced` pin
+                // both sides: a single jitter sounds, a continuous stall fades.
                 let run = self.gate_resting_run.fetch_add(1, Ordering::AcqRel) + 1;
                 if run < GATE_SETTLE_BLOCKS {
                     return true;
@@ -2341,7 +2175,7 @@ impl ExtensionOwner {
         }
     }
 
-    /// 记录“本块确实写出了内容”（由 [`Self::capture_stage`] 在写入分支调用）。
+    /// Records "this block really wrote content" (called by [`Self::capture_stage`] in the write branch).
     pub(super) fn note_emitted(&self, evidence: Option<BlockEvidence>) {
         let Some(evidence) = evidence else {
             return;
@@ -2352,9 +2186,10 @@ impl ExtensionOwner {
         {
             return;
         }
-        // 【T3：读位置单独记一份】输出侧按 `position` 读快照；跳变就是读游标阶跃。
-        // 【为什么连帧数一起记】下一块的"预期续接"是 `位置 + 帧数`；只记位置会把
-        // 每一次正常推进都算成跳变（见 `read_position_jump`）。
+        // T3: the read position is recorded separately (the output reads the snapshot by `position`;
+        // a jump is a read-cursor step). Frames are recorded too: the next block's expected
+        // continuation is `position + frames`, and position alone would count every normal advance as
+        // a jump (see `read_position_jump`).
         self.rt_last_read_position
             .store(evidence.position, Ordering::Release);
         self.rt_last_read_frames.store(
@@ -2376,48 +2211,45 @@ impl ExtensionOwner {
         self.rt_last_emitted_valid.store(true, Ordering::Release);
     }
 
-    /// 测试专用：直接写"上一块读到哪个位置"（T3 判据的唯一输入）。
+    /// Test only: writes "where the previous block read" (the sole input of the T3 criterion).
     #[cfg(test)]
     pub(crate) fn note_read_position_for_test(&self, position: i64) {
         self.rt_last_read_position
             .store(position, Ordering::Release);
     }
 
-    /// 测试专用：写"上一块读了多少帧"（预期续接的第二个输入）。
+    /// Test only: writes "how many frames the previous block read" (second input of the expected continuation).
     #[cfg(test)]
     pub(crate) fn note_read_frames_for_test(&self, frames: u32) {
         self.rt_last_read_frames.store(frames, Ordering::Release);
     }
-    /// 测试专用：标记"上一块写出过内容"（T3 判据的第二个输入）。
+    /// Test only: marks "the previous block wrote content" (second input of the T3 criterion).
     #[cfg(test)]
     pub(crate) fn mark_emitted_for_test(&self) {
         self.rt_last_emitted_valid.store(true, Ordering::Release);
     }
-    /// 【T3】这一块的读位置与上一块差了多少帧（`None` = 不存在跳变）。
-    ///
-    /// 四条纪律（都是纯函数，可单测）：
-    /// 1. **没有上一块就不存在跳变**：`rt_last_read_position <= 0` 或上一块没写出过
-    ///    内容 ⇒ `None`。否则会话刚开始的两次不同位置会被当成跳变。
-    /// 2. **跨 pass 不是跳变**：那是"重新开始"，由起播接缝处理。
-    /// 3. **位置相同不是跳变**。
-    /// 4. **小于一个淡化带的差被淡化吸收**：那种场合读快照的那一小段与上一块只差几帧，
-    ///    64 帧的交叉淡化足够；再淡一次反而多一次能量塌陷。
+    /// T3: how many frames this block's read position differs from the previous one (`None` = no
+    /// jump). Four rules (pure function, unit-tested): (1) no previous block means no jump
+    /// (`rt_last_read_position <= 0` or nothing written), else the first two positions of a session
+    /// look like a jump; (2) crossing a pass is not a jump (a restart handled by the start seam); (3)
+    /// the same position is not a jump; (4) a difference smaller than a fade band is absorbed by the
+    /// fade (a 64-frame crossfade suffices, fading again only adds an energy dip).
     pub(super) fn read_position_jump(&self, evidence: Option<BlockEvidence>) -> Option<u64> {
         let evidence = evidence?;
-        // 【循环回卷不是跳变】回卷让块首回到循环起点，而本函数的判据是"本块起点与
-        // 上一块终点的差"。不排除它，每一圈都会多装一次接缝淡化（每圈开头一下咔）。
+        // A loop wrap is not a jump: it returns the block start to the loop start while this
+        // function compares with the previous block end; without excluding it every lap would arm a seam fade (a click per lap).
         if evidence.cycle_wrap || evidence.rebase_frames != 0 {
-            // 循环回卷与时间基切换都让块首变化，但音频是连续的；那不是读游标跳变。
+            // Loop wrap and time-base switch both change the block start but audio is continuous: not a read-cursor jump.
             return None;
         }
-        // 【不可信的位置不参与判据】PendingAbsolute 的预卷块位置可能仍在绝对域，
-        // 拿它和上一块比只会制造一次假跳变。预览 cursor 是另一条本地时间轴，
-        // 与实时流的读游标无关。
+        // An untrusted position does not take part: a PendingAbsolute pre-roll block may still be in
+        // the absolute domain and comparing it would fake a jump; the preview cursor is another local
+        // timeline, unrelated to the realtime read cursor.
         if !evidence.position_trusted || evidence.preview {
             return None;
         }
-        // 【起播窗口里的位置纠正不是 seek】宿主可能在 pre-roll 里先报一个陈旧位置，
-        // 再回到真实播放头；那不是读游标跳变，不该装一次起播淡入。
+        // A position correction inside the start window is not a seek: the host may first report a
+        // stale position in pre-roll and then return to the real playhead; that is no read-cursor jump and needs no start fade-in.
         if evidence.start_window {
             return None;
         }
@@ -2426,61 +2258,51 @@ impl ExtensionOwner {
         if previous <= 0 || !self.rt_last_emitted_valid.load(Ordering::Acquire) {
             return None;
         }
-        // 【跨 pass 不是跳变】pass 边界是"重新开始"，不是"读游标跳了"。上一块输出的
-        // 尾巴属于另一个位置的内容，拿它做交叉淡化只会叠出两段不相干信号。
-        // 起播的接缝由 `Seam::FirstBlock` / `Seam::FadeIn` 在种类变化时处理。
+        // Crossing a pass is not a jump: a pass boundary is a restart, and the previous tail belongs
+        // to content at another position, so crossfading it overlays two unrelated signals. The start
+        // seam is handled by `Seam::FirstBlock` / `Seam::FadeIn` on a kind change.
         let pass = self.streams[ProcessStream::Realtime.index()]
             .pass
             .load(Ordering::Acquire);
         if pass != self.rt_last_read_pass.load(Ordering::Acquire) {
             return None;
         }
-        // 【核心判据：预期续接，而不是"上一块起点"】上一块读了 `previous_frames` 帧，
-        // 那么本块的起点**应当**是 `previous + previous_frames`。旧实现直接拿本块起点
-        // 减上一块起点，于是任何连续播放（差值 = 块长 > 64）都被判成跳变 ⇒ 整块直通
-        // 宿主原声 ⇒ 每一块都在干声与合成结果之间硬接一次。那就是"咔"。
+        // Core criterion: the expected continuation, not the previous block start. The previous
+        // block read `previous_frames`, so this block should start at `previous + previous_frames`. The
+        // old code subtracted the previous start, which made any continuous playback (difference = block
+        // length > 64) a jump: the whole block passed host audio through and every block hard-joined dry
+        // and synthesized signal: the click.
         let expected = previous.saturating_add(previous_frames);
         let jump = evidence.position.saturating_sub(expected).unsigned_abs();
         (jump > u64::try_from(OUTPUT_DECLICK_FRAMES).unwrap_or(u64::MAX)).then_some(jump)
     }
-    /// 诊断（基准测试 / 预热）进行中时，**实时**输出必须静音。
-    ///
-    /// 【为什么必须静音】诊断与实时音频线程抢同一批核（ORT 的 CPU EP 默认自旋
-    /// 等待），线程预算只能降低概率，给不出"一定不出声"的保证。与独立 App 的音频
-    /// 回调同一判据（`hifishifter_kernel::diagnostics_busy`，`src-tauri` 的 `mix.rs`
-    /// 有同款注释）—— 此前只有 App 侧消费它，模块文档承诺的插件读数并不存在。
-    ///
-    /// 【为什么只压实时流】导出/bounce 的离线渲染要的是**产物**；诊断静音只对
-    /// "现在正在听"负责，把离线产物也写成静音是最难发现的一类错误。
-    ///
-    /// 【为什么不动采集与时钟】`capture_observe` 是独立阶段照常录制，位置照常推进
-    /// —— 静音的含义是"这段时间的输出是零"，不是"这块没发生过"。
+    /// While diagnostics (benchmark / warm-up) run, realtime output must be silent: they compete
+    /// with the realtime audio thread for the same cores (ORT's CPU EP spins by default), and a
+    /// thread budget only lowers the probability. Same criterion as the stand-alone app's audio
+    /// callback (`hifishifter_kernel::diagnostics_busy`, with a matching comment in `src-tauri`
+    /// `mix.rs`). Only the realtime stream is muted: export/bounce renders want the product, and a
+    /// silent offline product is the hardest error to find. Capture and clock are untouched:
+    /// silence means "output is zero for that time", not "the block never happened".
     pub(super) fn diagnostic_silence_applies(evidence: Option<BlockEvidence>) -> bool {
         matches!(evidence, Some(evidence) if evidence.stream == ProcessStream::Realtime)
             && hifishifter_kernel::diagnostics_busy::active()
     }
 
-    /// 音频线程上的 Capture **输出**阶段。
+    /// Capture output stage on the audio thread. When not recording it only reads a few atomics
+    /// and returns, so it can sit before all existing logic. While recording, snapshot output is not
+    /// used (the snapshot would play old content over the new performance): passthrough by option
+    /// (default) or silence. Capture is not here: it must happen before any output-shape decision
+    /// (see [`Self::capture_observe`]), else "host did not connect output" breaks recording too.
     ///
-    /// 【为什么未录制时要早退而不是统一处理】本函数在**每个音频块**上被调用。
-    /// 未录制时它只读几个原子就返回，代价与"没写这段代码"相同 —— 这是它能被放在
-    /// 所有既有逻辑之前的前提。
+    /// # Diagnostic silence
     ///
-    /// 【为什么录制中不走快照输出】正在录的那一段，插件手上还没有对应的素材；
-    /// 输出上一次的快照会让用户听到**旧内容盖在新演奏上**。所以录制中按选项输出
-    /// 直通（默认，让用户听到宿主原声）或静音。
+    /// During benchmark / warm-up the realtime output is pressed to silence by
+    /// [`Self::diagnostic_silence_applies`], the plug-in-side landing of the module doc's "audio
+    /// path silent during diagnostics", same criterion as the stand-alone app callback.
     ///
-    /// 【为什么捕获不在这里】见 [`Self::capture_observe`]：它必须发生在任何输出形状
-    /// 判定之前，否则"宿主没接输出"会让录制一起失效。
-    ///
-    /// # 诊断静音
-    ///
-    /// 基准测试 / 预热进行中时，实时输出由 [`Self::diagnostic_silence_applies`] 压成
-    /// 静音（见该判据的说明）—— 这是模块文档承诺的"诊断期间音频通路静音"在插件侧
-    /// 的落点，与独立 App 音频回调同判据。
     /// # Safety
-    /// `block` 的平面由宿主提供，非空平面至少含 `frames` 帧；本函数只在本回调内使用
-    /// 它们，不保留任何指针。
+    /// `block` planes are host-provided; non-empty planes hold at least `frames` frames; they are
+    /// used only within this callback and no pointer is kept.
     pub(crate) unsafe fn capture_stage(
         &self,
         block: &mut crate::audio_block::AudioBlock<'_>,
@@ -2488,28 +2310,28 @@ impl ExtensionOwner {
     ) -> CaptureStage {
         let capture = self.capture();
         let offline = block.is_offline() || self.processing_pass.is_offline();
-        // 选项是无锁快照（见 `CaptureStore::options`）。
+        // Options are a lock-free snapshot (see `CaptureStore::options`).
         let options = capture.options();
-        // 去咔状态按进程流隔离；块长取宿主本回调声明的帧数。
+        // Declick state is isolated per process stream; block length is the frames the host declared for this callback.
         let stream = evidence.map_or(ProcessStream::Realtime, |evidence| evidence.stream);
         let frames = block.frames;
-        // 【为什么先仲裁、再做防御性清空】录制中的输出是**宿主正在送进来的原声**
-        // （用户监听自己），它不该被"停播重复抑制"影响 —— 那个判据描述的是"同一段
-        // 内容又来了"，而录制中来的每一块都是要录的新内容。此前防御清空排在仲裁之前，
-        // 于是一次误判就能把监听整块抹掉。
+        // Arbitrate first, defensive clear after: output while recording is the host audio coming in
+        // (the user monitoring), and must not be touched by "stopped repeat suppression", which describes
+        // "the same content again" while every recorded block is new content; the clear used to run first
+        // and a misjudgement could wipe the monitoring.
         let mut output = self.capture_output_with(evidence);
-        // 【没有工程映射就不许读快照】快照是按**工程域**发布的（`origin_sample` 是
-        // 片段的工程起点）。没有映射就等于"不知道这一块该读哪一段" —— 此时唯一
-        // 诚实的输出是直通：它是宿主本来会播的东西，不引入任何新内容。此前这里
-        // 照读不误，于是落在快照窗口之外的位置由 `layered` 回退宿主原声：
-        // 读数说 `output=processed`，听感是"前 N 秒是原声"。
+        // No project mapping, no snapshot read: snapshots are published in the project domain
+        // (`origin_sample` is the segment's project start), so without a mapping "which part to read"
+        // is unknown and the only honest output is passthrough (what the host would play). Reading
+        // anyway fell back to host audio through `layered` outside the snapshot window: readout
+        // `output=processed` while the first N seconds sounded original.
         if matches!(output, CaptureOutput::Processed | CaptureOutput::Raw)
             && evidence.is_some_and(|evidence| !evidence.project_position_valid)
         {
-            // 【级别由原因决定，而不是由"没有位置"这个事实决定】见 [`AnchorAbsence`]：
-            // 渲染开头的 1~4 块是 −102 dBFS 的数字静音与 128 帧的过短块，探测按设计
-            // 不为它们定稿，直通输出的是**同一份静音** —— 一个样本都没变。那既不是
-            // 故障，也不该长得像故障：它在现场与老缺陷同形，只会误导下一次判断。
+            // The log level follows the reason, not the fact "no position" (see [`AnchorAbsence`]): the
+            // first 1-4 blocks of a render are -102 dBFS digital silence and 128-frame short blocks, which
+            // the probe by design does not finalize, and the passthrough outputs the same silence, not a
+            // fault and it must not look like one (it has the same shape as an old defect).
             let absence = evidence.map_or(AnchorAbsence::Mapping, |e| e.anchor_absence);
             let level = if absence.is_expected() {
                 log::Level::Debug
@@ -2528,18 +2350,17 @@ impl ExtensionOwner {
             output = CaptureOutput::PassThrough;
         }
         if output == CaptureOutput::Recording {
-            // 录制中不锁存：录完之后的那一遍必须重新仲裁内容源。
+            // No latching while recording: the pass after recording must re-arbitrate the content source.
             self.rung_locked.store(0, Ordering::Release);
         }
-        // 【T3：读游标跳变 ⇒ 这一块做一次去咔】种类与代次都没变，但这一块读的位置与
-        // 上一块不同（pass 边界、宿主纠正记账、流交接）。那时读快照等于把**另一段**
-        // 内容写进总线 —— 一次单样本阶跃。判据在 `read_position_jump`，纯函数、可单测。
-        //
-        // 【为什么不再"整块直通"】直通本身就是**换了一个信号源**：一个块最长可达 6 s，
-        // 把它整块换成宿主原声，前后各是一次硬切换 —— 用户听到的那一下"咔"其实是这个
-        // 保护动作自己（代码自己的注释早就这么写过）。现在位置只有一个权威
-        // （`note_stream_geometry` 的 R1–R4），跳变只可能发生在 pass 边界，而 pass
-        // 边界本来就要重新开始，一次交叉淡化就够。
+        // T3: a read-cursor jump => declick this block once. Kind and generation are unchanged but
+        // the read position differs from the previous block (pass boundary, host-corrected bookkeeping,
+        // stream handoff), so reading the snapshot would write another segment into the bus: a one-sample
+        // step. Criterion: `read_position_jump` (pure, unit-tested). Not "whole-block passthrough" any
+        // more: passthrough is itself a switch of source (a block up to 6 s, a hard cut each side), and the
+        // audible click was that protective action. Position now has one authority (R1-R4 of
+        // `note_stream_geometry`) and a jump can only happen at a pass boundary, which restarts anyway, so
+        // one crossfade suffices.
         if let Some(jump) = self.read_position_jump(evidence) {
             self.position_corrections.fetch_add(1, Ordering::Relaxed);
             self.max_correction_frames
@@ -2548,8 +2369,8 @@ impl ExtensionOwner {
         }
         self.output_token[stream.index()].store(self.output_token_for(output), Ordering::Release);
         self.note_output_rung(output);
-        // 【防御】门控已经在 `vst3.rs` 里判过一次；这里再判一次实时流，避免未来
-        // 改动绕过门控时把停播重复块写出去。ARA 实例保持原语义（不参与）。
+        // Defence: the gate was already judged in `vst3.rs`; judge the realtime stream again so a
+        // future change bypassing the gate cannot emit stopped repeats. ARA instances keep their semantics.
         if output != CaptureOutput::Recording {
             if let Some(evidence) = evidence {
                 if evidence.stream == ProcessStream::Realtime
@@ -2557,95 +2378,79 @@ impl ExtensionOwner {
                     && !self.is_bound()
                     && !self.bound_once.load(Ordering::Acquire)
                 {
-                    // 从上一块尾巴淡到零。本函数写满整块，**不能**再调 `clear_outputs`
-                    // —— 那会把刚写好的淡出一起抹掉（见其文档）。
+                    // Fade from the previous tail to zero. This function fills the whole block and
+                    // must NOT be followed by `clear_outputs` (it would erase the fade, see its doc).
                     self.apply_gate_fade_out(stream, &mut block.output, frames);
                     return CaptureStage::Handled;
                 }
             }
         }
-        // 【诊断期间必须静音】见 [`Self::diagnostic_silence_applies`]。同一套淡出
-        // 写法：淡到零并写满整块，不用再清（也**不能**再清）。
+        // Diagnostics must be silent (see [`Self::diagnostic_silence_applies`]): the same fade-out
+        // form, fading to zero and filling the whole block; no clear afterwards (and none allowed).
         if Self::diagnostic_silence_applies(evidence) {
             self.apply_gate_fade_out(stream, &mut block.output, frames);
             return CaptureStage::Handled;
         }
         match output {
-            // 不介入：与改动前的 `return false` 完全等价，继续走既有快照通路。
-            //
-            // 【为什么快照没就绪时要 layered】这是 ARA 实例（`is_bound()` / `bound_once`）
-            // 唯一会走到的输出分支。快照被 `clear_renderers()` / `stop_editor()` /
-            // `document_closed()` 清空后，`copy_block_at` 的读闭包逐样本返回 `0.0`，
-            // 而 `layered == false` 时 `audio_process_inner` 既不预清也不兜底 ——
-            // 于是每个音频块都是纯零，用户听到的就是"有概率完全没声音"。
-            // layered 让 `copy_block_layered_at` 在快照缺失处回退取宿主输入
-            // （`snapshot.rs` 的 `input_at`），至少保住宿主原声而不是静音。
+            // Not intervening: equivalent to the old `return false`, continue on the existing snapshot
+            // path. Layered when the snapshot is not ready: this is the only output branch of ARA
+            // instances; after `clear_renderers()` / `stop_editor()` / `document_closed()` the snapshot
+            // read closure returns `0.0` per sample and with `layered == false` nothing pre-clears or
+            // falls back, so every block is pure zero ("sometimes no sound at all"). Layered makes
+            // `copy_block_layered_at` fall back to the host input where the snapshot is missing
+            // (`input_at` in `snapshot.rs`), keeping host audio instead of silence.
             CaptureOutput::Untouched => {
                 let ready = self.processed_snapshot_ready();
                 self.note_bound_snapshot_fallback(!ready);
-                // 【layered 恒为真：bound 实例不得凭空写出静音】
-                //
-                // 这一支是 ARA 实例唯一会走到的输出通路。旧写法是 `layered: !ready`
-                // —— 快照没就绪时回退宿主输入，就绪之后改成"快照之外逐样本写 0"。
-                // 于是只要请求位置落在已发布快照的范围之外（越界预取、包尾对齐、
-                // 快照重建瞬间的旧原点），那一块就变成一串**真正的零**，而宿主会把它
-                // 烘进自己的 ARA 渲染缓存：之后每次播放都原样重放那些零，只有整段重渲
-                // （用户说的"重新加载"）才清掉。
-                //
-                // 【为什么"回退宿主输入"才是 ARA 的正确语义】ARA 的播放渲染器本来就
-                // 会收到这条 item 的**原始音频**作为输入总线，插件只负责"改哪一段"。
-                // 实测（REAPER 7.85，快照尚未发布的那一段）：我们写出去的每一块都与
-                // 源文件逐块峰值相同 —— 那就是这条输入总线。所以"我们没有内容"的地方，
-                // 宿主原声恰好就是宿主本来会播的东西；写 0 等于我们单方面把它吞掉。
-                // 反过来，宿主若在输入总线上给静音（ARA-only 宿主常这样），回退结果与
-                // 旧行为**逐样本相同** —— 这个改动只可能把静音换成原声，不可能把原声
-                // 换成静音。
-                //
-                // 【为什么这也让读数变真】`uncovered` / `input_peak` 只由分层拷贝记录。
-                // `layered == false` 时它们恒为 `0` / `n/a`，于是"这一块有多少帧不是我们"
-                // 在 ARA 通路上**从来不可见**——那正是"断断续续"查了三轮都没有读数的原因。
+                // layered is always true: a bound instance must not write silence out of nothing. This
+                // is the only output path of ARA instances; the old `layered: !ready` wrote zeros outside
+                // the published range once ready (out-of-range prefetch, tail alignment, stale origin while
+                // the snapshot rebuilds), the host baked those zeros into its ARA render cache and replayed
+                // them until a full re-render. Falling back to the host input is the correct ARA semantics:
+                // the playback renderer already receives the item's original audio on the input bus and the
+                // plug-in only decides "which part changes" (REAPER 7.85: our output equals the source file
+                // block by block where there was no snapshot), so host audio is what the host would play;
+                // writing 0 swallows it. If the host gives silence on the input bus (typical of ARA-only
+                // hosts) the result is sample-identical to the old behaviour: this can only turn silence
+                // into original sound. It also makes the readouts true: `uncovered` / `input_peak` are
+                // recorded only by the layered copy, and with `layered == false` they were constant
+                // `0` / `n/a`, which is why "intermittent" took three investigations without a readout.
                 CaptureStage::Snapshot {
                     source: SnapshotSource::Processed,
                     layered: true,
                 }
             }
             CaptureOutput::Recording => {
-                // 【为什么离线那一趟不监听】离线渲染（bounce / 导出）若只有一趟，直通会把
-                // **输入原声**写进产物 —— 而用户会把它当成"处理后的结果"，那是最难发现的一类
-                // 错误。静音是诚实的：这一趟的唯一作用是把素材拿进来；第二趟（解除武装后再
-                // 导出）才是结果。实时播放则照旧监听，因为用户要听到自己正在录的东西。
-                //
-                // 【为什么 `!offline` 一个人不够】VEGAS 的 Render As **不置** `kOffline`
-                // （现场整段 `setupProcessing mode=0`），于是"监视"这一位在渲染那一趟也为真
-                // ⇒ 直通把输入原声写进产物。判据补上两条**宿主行为的正证据**：
-                //
-                //   * `pass_kind == Realtime`：这一遍没被速度 / 长度判成渲染；
-                //   * `host_is_live`：宿主说它在播，或起播窗口还开着 —— "这一块会被真的
-                //     播出来"。渲染那一趟 `kPlaying` 全程为 0，窗口 1 秒后就用掉了。
-                //
-                // 两条都成立才监听。`HFS_PASS_KIND=off` 只关掉前一条（回到第三轮的判据）。
+                // Why the offline pass does not monitor: with a single offline pass, passthrough would
+                // write the input audio into the product, which users take for the processed result (the
+                // hardest error to find); silence is honest, the pass only brings material in, and a second
+                // pass (disarmed export) is the result. Realtime playback still monitors. `!offline` alone
+                // is not enough: VEGAS Render As does not set `kOffline` (the whole render is
+                // `setupProcessing mode=0`), so two positive pieces of host-behaviour evidence are added:
+                // `pass_kind == Realtime` (not judged a render by speed / length) and `host_is_live` (the
+                // host says it plays, or the start window is open). Both must hold to monitor;
+                // `HFS_PASS_KIND=off` disables only the first.
                 if live_monitor_allowed(
                     options.monitor,
                     offline,
                     self.processing_pass.pass_kind(),
                     evidence,
                 ) {
-                    // SAFETY: 与上面同一份数据；`pass_through` 自己会校验形状。
+                    // SAFETY: the same data as above; `pass_through` validates the shape itself.
                     let _ = unsafe { block.pass_through() };
                     self.note_emitted(evidence);
                 } else {
-                    // 【为什么"不监听"必须显式清空】本分支**整块都不写**，而调用方拿到
-                    // `Handled` 就立刻返回（见 `audio_process_inner`）—— 于是输出缓冲里
-                    // 留着上一次的内容：in-place 宿主下那是**输入原声**（关掉监听反而
-                    // 听得见），非 in-place 宿主下是未定义字节。本文件头那条纪律正是
-                    // "只有本通路确实不写整块时才清"，这里就是那种情形。
+                    // "Not monitoring" must clear explicitly: this branch writes no part of the block and the
+                    // caller returns on `Handled`, so the output buffer keeps old content (on in-place hosts
+                    // the input audio, so turning monitoring off would be audible; elsewhere undefined bytes).
+                    // The rule is "clear only when this path really does not write the whole block"; this is that case.
                     block.clear_output();
                 }
                 self.apply_output_declick(stream, &mut block.output, frames);
                 CaptureStage::Handled
             }
-            // 【为什么区间外要直通】只录了 10 秒的素材不该把整条轨变成静音：快照覆盖的
-            // 那段被替换成处理结果，其余保持宿主原声。见 `copy_block_layered`。
+            // Passthrough outside the range: 10 s of recording must not silence the whole track; the
+            // covered part is replaced with the result, the rest stays host audio (see `copy_block_layered`).
             CaptureOutput::Processed => {
                 self.note_emitted(evidence);
                 CaptureStage::Snapshot {
@@ -2660,12 +2465,12 @@ impl ExtensionOwner {
                     layered: options.outside_passthrough,
                 }
             }
-            // 【为什么与 `PassThrough` 输出相同】素材在，但还没有任何可播的版本；
-            // 唯一诚实的输出仍是宿主原声（静音会让整条轨"哑掉"）。区别只在**读数**：
-            // 这一档让界面能说"素材已就绪，等待合成"，从而把"合成没跑"暴露出来。
-            // `capture_output` 已置好 `render_wanted`，actor 会补排一次合成。
+            // Same output as `PassThrough`: material exists but nothing playable yet, and silence would
+            // mute the whole track. The difference is the readout: the UI can say "material ready, waiting
+            // for synthesis", exposing "synthesis did not run". `capture_output` already set
+            // `render_wanted` and the actor re-queues a render.
             CaptureOutput::PendingSynthesis | CaptureOutput::PassThrough => {
-                // SAFETY: 与上面同一份数据；`pass_through` 自己会校验形状。
+                // SAFETY: the same data as above; `pass_through` validates the shape itself.
                 let _ = unsafe { block.pass_through() };
                 self.note_emitted(evidence);
                 self.apply_output_declick(stream, &mut block.output, frames);
@@ -2674,18 +2479,13 @@ impl ExtensionOwner {
         }
     }
 }
-/// 录制中这一块该不该直通（= 让用户听到自己正在录的东西）。
-///
-/// 【为什么是一个纯函数】它是"渲染产物里混进输入原声"的唯一判据，而那条缺陷的
-/// 现场读数与正确行为**完全同形**（都是 `output=recording`）。把它提成纯函数，
-/// 三种形状（实时监听 / 渲染 / 宿主明说离线）就能被逐个断言。
-///
-/// 三条同时成立才监听：
-///
-///   * `monitor`：用户打开了监听；
-///   * `!offline`：宿主明说这是离线渲染；
-///   * `host_is_live`：宿主说它在播，或起播窗口还开着 —— "这一块会被真的播出来"；
-///   * `pass_kind == Realtime`：这一遍没有被速度 / 长度判成渲染。
+/// Whether this block passes through while recording (= the user hears what is being recorded).
+/// A pure function: it is the sole criterion for "input audio mixed into the render product", whose
+/// field readout (`output=recording`) is identical to correct behaviour, so the three shapes
+/// (realtime monitoring / render / host-declared offline) can be asserted one by one. Monitoring
+/// requires all of: `monitor` (user enabled), `!offline` (host does not say offline), `host_is_live`
+/// (the host says it plays or the start window is open: the block will really be played), and
+/// `pass_kind == Realtime` (not judged a render by speed / length).
 pub(super) fn live_monitor_allowed(
     monitor: bool,
     offline: bool,
@@ -2699,17 +2499,16 @@ pub(super) fn live_monitor_allowed(
     host_is_live && (pass_kind == CapturePassKind::Realtime || !pass_kind_enabled())
 }
 
-/// 本块用的锚点来源（`none` = 这一块没有工程位置）。
+/// Anchor source used by this block (`none` = this block has no project position).
 fn format_anchor_source(code: u8) -> &'static str {
     hifishifter_capture::project_map::AnchorSource::from_code(code)
         .map(|source| source.as_str())
         .unwrap_or("none")
 }
 
-/// `feed begin` 的 `probe=` 字段：`主相关/次优相关@实测 offset`。
-///
-/// 【为什么只在 `anchor=content` 时有值】另外两种来源是**位置规则**的结论，它们没有
-/// 分数可言。给它们印一个 0 只会让读者以为「探测跑了但没找到」。
+/// The `probe=` field of `feed begin`: `best/second correlation @ measured offset`. Only has a
+/// value for `anchor=content`; the other two sources are position-rule verdicts without a score,
+/// and printing 0 would read as "the probe ran and found nothing".
 fn format_probe(score_bits: u32, second_bits: u32, offset: i64, source: u8) -> String {
     if hifishifter_capture::project_map::AnchorSource::from_code(source)
         != Some(hifishifter_capture::project_map::AnchorSource::Content)
@@ -2724,7 +2523,7 @@ fn format_probe(score_bits: u32, second_bits: u32, offset: i64, source: u8) -> S
     )
 }
 
-/// 工程位置的诊断写法（`n/a` = 映射还没发布）。
+/// Diagnostic spelling of a project position (`n/a` = map not published yet).
 fn format_project_position(position: i64) -> String {
     if position == NO_POSITION {
         "n/a".to_owned()
@@ -2733,7 +2532,7 @@ fn format_project_position(position: i64) -> String {
     }
 }
 
-/// 这个工程位置是哪一种映射算出来的。
+/// Which mapping computed this project position.
 fn format_project_mapping(project_position: i64) -> &'static str {
     if project_position == NO_POSITION {
         return "n/a";
@@ -2741,7 +2540,7 @@ fn format_project_mapping(project_position: i64) -> &'static str {
     hifishifter_capture::transport::capture_map_mode().as_str()
 }
 
-/// HostClock 域 -> 诊断时基编码。
+/// HostClock domain -> diagnostic time-base code.
 fn timebase_of(domain: ClockDomain) -> TimebaseKind {
     match domain {
         ClockDomain::Unknown => TimebaseKind::Unknown,
@@ -2758,7 +2557,7 @@ fn timebase_of(domain: ClockDomain) -> TimebaseKind {
     }
 }
 
-/// 取宿主缓冲中属于某个循环切分段的那一片。
+/// Takes the slice of the host buffer that belongs to a loop-split part.
 pub(super) fn slice_plane<'a>(plane: Option<&'a [f32]>, part: &SubBlock) -> Option<&'a [f32]> {
     plane.and_then(|samples| {
         let end = part.input_offset.checked_add(part.frames)?;
@@ -2766,7 +2565,7 @@ pub(super) fn slice_plane<'a>(plane: Option<&'a [f32]>, part: &SubBlock) -> Opti
     })
 }
 
-/// 合并循环切分两段的捕获结论：只要有一段真的写了，就报 `Capturing`。
+/// Merges the capture verdicts of the two loop-split parts: `Capturing` if either really wrote.
 pub(super) fn combine_capture_outcomes(
     first: CaptureBlockOutcome,
     second: CaptureBlockOutcome,

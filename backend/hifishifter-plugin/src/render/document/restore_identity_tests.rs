@@ -1,7 +1,8 @@
 use super::*;
 use hifishifter_plugin_core::sync;
 
-/// 两条顶层轨，几何固定：本模块只关心"哪几根被重合成"与"权威被谁替换"。
+/// Two top-level tracks with fixed geometry: this module only cares which roots are recomposed and
+/// who replaces the authority.
 fn host_with_two_roots() -> hifishifter_kernel::state::TimelineState {
     serde_json::from_value(serde_json::json!({
         "tracks": [
@@ -25,11 +26,9 @@ fn document_with(
     document
 }
 
-/// 一条**真实的**用户曲线。
-///
-/// 【为什么不能插一个空根】合入末尾会 `authority.sanitize()`，而它最后一步就是
-/// `roots.retain(!is_empty)`：空根会被剪掉，用它当夹具会把"这根被替换过"伪装成
-/// "这根本来就没有"。
+/// A **real** user curve. An empty root cannot serve as a fixture: the merge ends with
+/// `authority.sanitize()` whose last step is `roots.retain(!is_empty)`, which would disguise "this
+/// root was replaced" as "it never existed".
 fn curve_authority(roots: &[&str]) -> hifishifter_kernel::editor::param_authority::ParamAuthority {
     let mut authority = hifishifter_kernel::editor::param_authority::ParamAuthority::default();
     authority.frame_period_ms = 10.0;
@@ -41,25 +40,26 @@ fn curve_authority(roots: &[&str]) -> hifishifter_kernel::editor::param_authorit
     authority
 }
 
-/// 一份**只负责 root-a** 的组件状态载荷 —— 组件状态本来就是按实例裁剪的。
+/// A component-state payload **responsible for root-a only** (component state is trimmed per
+/// instance).
 fn payload_for_a() -> crate::state_channel::EditState {
     let mut payload = crate::state_channel::EditState::default();
     payload.authority = curve_authority(&["root-a"]);
     payload
 }
 
-/// 组件状态的作用域由**调用方声明**：`bindings` 就是"这份载荷负责哪些轨"。
+/// The scope of component state is **declared by the caller**: `bindings` is "which tracks this
+/// payload is responsible for".
 fn scope_a() -> crate::state_channel::TrackBindings {
     let mut bindings = crate::state_channel::TrackBindings::new();
     bindings.insert("root-a".into(), vec![("mod-a".into(), "src-a".into())]);
     bindings
 }
 
-/// **不变量：水位只在"权威没动过"时才算数。**
-///
-/// 【为什么需要这条】`payload_already_merged` 是"跳过合入"的唯一凭据。它错在
-/// 放宽（不查水位）⇒ 用户画完线、宿主再交回同一份旧载荷时，那笔编辑被吞掉；
-/// 它错在收紧（只查水位不查摘要）⇒ 去重整个失效，52 个实例各合一次。
+/// Invariant: the watermark counts only while the authority has not moved. `payload_already_merged`
+/// is the sole credential for skipping a merge; too loose (no watermark) swallows the user's edit
+/// when the host hands back the same old payload, too tight (watermark without digest) disables
+/// dedup and 52 instances merge once each.
 #[test]
 fn the_document_remembers_the_payload_it_just_merged() {
     let host = host_with_two_roots();
@@ -74,7 +74,8 @@ fn the_document_remembers_the_payload_it_just_merged() {
         document.payload_already_merged(digest),
         "刚合入的载荷就是已经在位"
     );
-    // 权威动一次（用户画了一笔，或另一个实例合入了别的根）之后水位失配。
+    // After the authority moves once (a user stroke, or another instance merged other roots) the
+    // watermark mismatches.
     document
         .edits
         .lock_or_recover_ranked(sync::LockRank::Edits)
@@ -86,12 +87,10 @@ fn the_document_remembers_the_payload_it_just_merged() {
     document.close();
 }
 
-/// **回归：只改布局也算一次新基线，`revision` 必须前进。**
-///
-/// 【为什么这条是症状一的读数层】前端拿 `baseline_revision` / `geometry_signature`
-/// 校验"我画的这条原线是不是当前布局的那一份"。数组逐字节相同、只有布局键变了
-/// 时，`revision` 不前进就等于告诉前端"你手上那份还是对的" —— 而它描述的是旧
-/// 布局：拉伸一个 item 之后，虚线仍是旧长度、旧形状。
+/// Regression: a layout-only change is a new baseline and `revision` must advance. The frontend
+/// validates the original line by `baseline_revision` / `geometry_signature`; with identical arrays
+/// and a new layout key a non-advancing `revision` would tell it the old line is still right (after
+/// stretching an item the dashed line would keep its old length and shape).
 #[test]
 fn the_baseline_revision_advances_on_a_layout_only_change() {
     use hifishifter_kernel::editor::param_authority::RootBaseline;
@@ -114,7 +113,7 @@ fn the_baseline_revision_advances_on_a_layout_only_change() {
         .get("root-a")
         .map(|base| base.revision)
         .expect("基线必须已经在表里");
-    // 只换布局键：曲线数组逐字节相同。
+    // Only the layout key changes: the curve arrays are byte-identical.
     baseline.layout_key = Some("layout-b".into());
     assert!(
         document.publish_baseline("root-a", baseline.clone()),
@@ -130,7 +129,7 @@ fn the_baseline_revision_advances_on_a_layout_only_change() {
         second > first,
         "布局变了 revision 必须前进：{first} → {second}"
     );
-    // 真正什么都没变：不算变化，也不推进。
+    // Nothing really changed: no change, no advance.
     assert!(!document.publish_baseline("root-a", baseline));
     assert_eq!(
         document
@@ -144,12 +143,9 @@ fn the_baseline_revision_advances_on_a_layout_only_change() {
     document.close();
 }
 
-/// **回归：合入只重合成载荷作用域内的根。**
-///
-/// 【为什么这条是必需的】重合成是 `O(工程帧数)` 的一次整长数组分配与填充
-/// （一条 96 秒、10 ms 帧的轨约 9600 个 f32）。旧实现对**全部**顶层根各算一遍，
-/// 而组件状态只覆盖其中几条：现场 52 个实例 × 每实例一次全量合入 = 52 份白算的
-/// 数组，`[param] host replay` 93 行背后全是它。
+/// Regression: a merge recomposes only the roots in the payload's scope (recomposition is an
+/// O(project frames) allocation; the old per-instance full pass produced 52 wasted arrays behind
+/// the 93 `[param] host replay` lines).
 #[test]
 fn a_replay_does_not_recompose_out_of_scope_roots() {
     let host = host_with_two_roots();
@@ -169,12 +165,10 @@ fn a_replay_does_not_recompose_out_of_scope_roots() {
     document.close();
 }
 
-/// **回归：真正的撤销仍然整份替换作用域内的权威。**
-///
-/// 去重的代价只能是"跳过重复劳动"，不能是"吞掉一次撤销"。撤销到"这一根上一笔
-/// 都没有"时，载荷里那条根**不存在** —— 覆盖语义必须把它删掉，而不是留着。
-/// 同时作用域外的根一个都不许动：否则第二个实例的载荷会把第一个实例的曲线抹掉
-/// （现场表现为"粘贴之后只有最后一个实例的曲线还在"）。
+/// Regression: a real undo still replaces the in-scope authority wholesale. Dedup may only skip
+/// repeated work, never swallow an undo: when undoing to "no stroke on this root" the root is
+/// **absent** in the payload and the overwrite must delete it. Roots outside the scope must
+/// not move (else the second instance's payload erases the first one's curves).
 #[test]
 fn a_genuine_undo_still_overwrites_the_authority() {
     let host = host_with_two_roots();
@@ -184,7 +178,7 @@ fn a_genuine_undo_still_overwrites_the_authority() {
         edits.authority = curve_authority(&["root-a", "root-b"]);
         edits.revision = 7;
     }
-    // 撤销目标：root-a 上一笔都没有（作用域仍由 bindings 声明）。
+    // Undo target: no stroke on root-a (the scope is still declared by bindings).
     let mut undo_target = crate::state_channel::EditState::default();
     undo_target.from_archive = true;
     undo_target.arrived_in_host_replay = true;

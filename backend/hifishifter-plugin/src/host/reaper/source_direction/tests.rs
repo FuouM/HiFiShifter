@@ -10,7 +10,7 @@ fn chunk() -> String {
         )
 }
 
-/// 倒放：只换上 SECTION 头与 SOFFS，别的行逐字节不变。
+/// Reverse: only the SECTION header and SOFFS change; other lines stay byte for byte.
 #[test]
 fn reversing_wraps_the_source_and_rewrites_only_soffs() {
     let rewrite = rewrite_take_direction(&chunk(), TAKE, &DirectionEdit::reversed(2.5, 0.0))
@@ -20,14 +20,14 @@ fn reversing_wraps_the_source_and_rewrites_only_soffs() {
     assert!(rewrite.contains("MODE 3\n"));
     assert!(rewrite.contains("STARTPOS 0.00000000000000000\n"));
     assert!(rewrite.contains("SOFFS 0.00000000000000000\n"));
-    // 源本身仍然是那一条，文件路径与 GUID 原样保留。
+    // The source is still the same one; file path and GUID are kept as is.
     assert!(rewrite.contains("<SOURCE WAVE"));
     assert!(rewrite.contains("C:/audio/take.wav"));
     assert!(rewrite.contains("POSITION 2.0"));
     assert!(rewrite.contains("PLAYRATE 1 1 0"));
 }
 
-/// 取消倒放：拆掉 SECTION，SOFFS 回到正向起点；重复调用幂等。
+/// Cancel reverse: removes the SECTION, SOFFS returns to the forward start; repeating is idempotent.
 #[test]
 fn un_reversing_unwraps_the_section_idempotently() {
     let reversed =
@@ -40,7 +40,6 @@ fn un_reversing_unwraps_the_section_idempotently() {
     assert_eq!(again, forward);
 }
 
-/// 兄弟 take（多 take item）：本 take 在前，另一条在后。
 fn multi_take_chunk() -> String {
     format!(
         "<ITEM\nPOSITION 2.0\nLENGTH 4.0\nIGUID {{BBBBBBBB-1111-2222-3333-444444444444}}\n\
@@ -50,11 +49,9 @@ fn multi_take_chunk() -> String {
     )
 }
 
-/// **多 take item：只改 GUID 匹配的那一条的 SOURCE 与 SOFFS。**
-///
-/// 【为什么这条是本轮的核心回归】take FX 可以挂在**非 active** 的 take 上，而那种
-/// item 天生就是多 take。此前整条路径直接拒绝（"reversing is only supported for
-/// single-take items"），用户看到的是"倒放点了没反应"。
+/// Multi-take item: only the SOURCE and SOFFS of the GUID-matching take change.
+/// Core regression: take FX can sit on a non-active take (a multi-take item), and the old path
+/// rejected it ("reversing is only supported for single-take items"): "reverse does nothing".
 #[test]
 fn a_multi_take_item_reverses_only_the_take_with_the_matching_guid() {
     let rewrite = rewrite_take_direction(
@@ -65,18 +62,18 @@ fn a_multi_take_item_reverses_only_the_take_with_the_matching_guid() {
     .expect("reverse write");
     assert!(rewrite.contains("<SOURCE SECTION\n"));
     assert!(rewrite.contains("MODE 3\n"));
-    // 兄弟 take 的源、它的 SOFFS 与它自己的块全部原样保留。
+    // The sibling's source, SOFFS and own blocks are all kept as is.
     assert!(rewrite.contains("SOFFS 0.25\n"), "{rewrite}");
     assert!(rewrite.contains("FILE \"b.wav\""));
-    // 只有一个 SECTION（只包了本 take 的源）。
+    // Exactly one SECTION (wrapping only this take's source).
     assert_eq!(rewrite.matches("<SOURCE SECTION").count(), 1);
-    // 取消倒放回到原文（幂等往返）。
+    // Cancelling reverse returns the original text (idempotent round trip).
     let forward = rewrite_take_direction(&rewrite, TAKE, &DirectionEdit::forward(1.5)).unwrap();
     assert!(!forward.contains("SOURCE SECTION"));
     assert!(forward.contains("SOFFS 1.50000000000000000\n"));
 }
 
-/// 身份不符、非有限值、坏结构都必须拒绝 —— 宁可"没改"。
+/// Identity mismatch, non-finite values and bad structure must be rejected: better "unchanged".
 #[test]
 fn refuses_identity_mismatch_and_malformed_state() {
     for (label, chunk, guid, edit) in [

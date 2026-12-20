@@ -1,4 +1,7 @@
-//! 插件侧编辑状态；客户端只能提交参数，宿主的clip几何始终权威。
+//! Plug-in side edit state: clients may only submit parameters; host clip geometry is always
+//! authoritative.
+//!
+//! Design notes: docs/backend/hifishifter-plugin/state_channel.md
 use hifishifter_kernel::editor::param_authority::{
     compose_root_view, ParamAuthority, RootBaseline,
 };
@@ -6,19 +9,10 @@ use hifishifter_kernel::state::{TimelineState, Track, TrackParamsState};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// 会话轨道键只用于live关联；值完全来自宿主的modification/source persistentID。
+/// Session track keys are for live association only; values are host persistent IDs.
 pub type TrackBindings = BTreeMap<String, Vec<(String, String)>>;
 
-/// 控制器通道"owner 尚不可用"时的**空状态载荷**。
-///
-/// 【为什么是一个共享函数而不是外壳自建】VST3 的编辑控制器在 owner 缺失时回退到
-/// "编码一份空 [`EditState`]"。让壳去构造 [`EditState`] 意味着把整个状态模型
-/// （权威表 / 轨道 / 绑定 / fade…）提升成壳可见的 API —— 那是一大片纯属实现细节的
-/// 面。壳只需要"一份合法的空载荷"，不需要知道它是怎么造出来的。
-/// 当前存档格式版本（`EditState::encode` 写进 `version` 字段的那个值）。
-///
-/// 【为什么是模块级别名】外壳的测试要核对存档字节里的版本号，而 [`EditState`]
-/// 本身保持私有（壳不需要认识整个状态模型）；这一个数字是**线格式契约**，可以公开。
+/// Archive format version written by `EditState::encode`; a public wire contract.
 pub const STATE_VERSION: u64 = EditState::STATE_VERSION;
 
 pub fn empty_state_payload() -> Vec<u8> {
@@ -28,57 +22,33 @@ pub fn empty_state_payload() -> Vec<u8> {
     })
 }
 
-/// 插件自有、宿主表达不到的**逐片段**属性。
-///
-/// 【为什么需要独立存储】clip 颜色与共振峰变形在宿主里没有对应概念（宿主只报告几何与
-/// 媒体），而 `session.timeline` 每次 `ensure_loaded` 都会被整体替换。只有落在"有权威
-/// 来源、且在共同投影入口重新播种"的地方，才不会被下一次重建冲掉 —— 这正是 `fades`
-/// 用同一手法解决的同一个问题（见 [`EditState::fades`] 与 [`EditState::apply`]）。
-///
-/// 【键为什么是 clip id】`apply` 收到的时间线里 clip id 形如 `ara-item-{item GUID}`，
-/// 即宿主的稳定 item 身份；与 `fades` 的键口径一致，冷重建后仍能对上。
+/// Per-clip plug-in properties the host cannot express, keyed by clip id (`ara-item-{GUID}`).
+/// Stored separately because `session.timeline` is replaced on every `ensure_loaded`.
 #[derive(Default, Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ClipLocalState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
-    /// 共振峰变形是**渲染输入**（内核 DSP 读它），所以必须随片段一起播种，
-    /// 否则重新加载后声音会退回未变形的版本。
+    /// Render input (read by the kernel DSP): must be seeded with the clip, or the sound
+    /// reverts to unmorphed after a reload.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub formant_morph: Option<hifishifter_kernel::state::ClipFormantMorph>,
 }
 
-/// MIDI 角色 / 试听设置的键：JSON map 的 key 必须可序列化为字符串，
-/// 用不会出现在 id 里的单元分隔符把 clip/take 身份拼起来。
-///
-/// 【为什么必须剥掉 GUI 命名空间】同一份设置会被**两个 id 空间**读到：
-///
-///   * 写入口是编辑器时间线（`EditorSession::timeline`）：clip id 与 take id 都带
-///     `hfs-ui-{pid}-{n}-` 前缀（见 `sync_host_takes` 与 `EditorSession::rewrite_ids`）；
-///   * 读入口是文档时间线（`DocumentSession::workspace_timeline_locked`）：两者都是
-///     宿主裸身份。
-///
-/// 键一旦按写入侧的形状存下来，读入口就永远查不到 —— 表现是"把 MIDI Take 转成音高
-/// 参考，下一次宿主刷新又变回 MIDI Take"。这不是缓存问题，是**两个键空间**。
-/// 归一化放在唯一的键构造函数里，两个读者就不可能再各说一套。
+/// Key of the MIDI role / preview settings: clip and take identity joined by a unit separator.
+/// The GUI session namespace is stripped so the editor (write) and document (read) timelines
+/// agree on one key space.
 pub(crate) fn midi_take_key(clip_id: &str, take_id: &str) -> String {
     let clip = crate::editor::capture_edits::strip_session_namespace(clip_id);
     let take = crate::editor::capture_edits::strip_session_namespace(take_id);
     format!("{clip}\u{001f}{take}")
 }
 
-/// 片段级音高来源默认值（键里没有 take 段）。
-///
-/// 【为什么需要第二把键】新建宿主 MIDI item 的那一刻**还不知道**它的 take GUID
-/// （`CreateNewMIDIItemInProj` 只返回 item），而"导入为音高来源"这个决定必须在
-/// 那时记下来 —— 否则下一次清单刷新用宿主快照覆盖 `midi_take` 时，
-/// `read_midi_take` 的默认值（不是来源）会把用户的决定抹掉。片段级键表达
-/// "这条 clip 的 active take 默认是不是来源"；take 级键（[`midi_take_key`]）表达
-/// "用户显式改过的那一条"，后者优先。
+/// Clip-level default for the pitch source (the key has no take segment). The take-level key
+/// ([`midi_take_key`]) wins when present.
 pub(crate) fn midi_clip_pitch_source_key(clip_id: &str) -> String {
     crate::editor::capture_edits::strip_session_namespace(clip_id).to_owned()
 }
 
-/// 把任意键归一到宿主裸身份（片段级键与 take 级键共用一条规则）。
 fn normalize_midi_key(key: &str) -> String {
     match key.split_once('\u{001f}') {
         Some((clip, take)) => midi_take_key(clip, take),
@@ -86,7 +56,7 @@ fn normalize_midi_key(key: &str) -> String {
     }
 }
 
-/// 旧选项 → 新来源规则（`Channel(n)` ⇒ 掩码只有第 n 位）。
+/// `Channel(n)` maps to a mask with only bit n.
 pub(crate) fn legacy_pitch_source_options(
     options: Option<hifishifter_kernel::midi_take::LegacyPitchReferenceOptions>,
 ) -> hifishifter_kernel::midi_take::PitchSourceOptions {
@@ -112,26 +82,20 @@ pub(crate) fn legacy_pitch_source_options(
 #[derive(Default, Clone, Serialize, Deserialize)]
 pub struct EditState {
     pub revision: u64,
-    /// **唯一用户编辑权威**：项目时间的稀疏 run，不存显示数组、不存默认值。
+    /// The only user-edit authority: sparse runs in project time; no display arrays, no defaults.
     #[serde(default)]
     pub authority: ParamAuthority,
-    /// 兼容旧存档/旧测试的显示缓存；运行时任何读路径都不得把它当编辑真相。
+    /// Display cache kept for old archives/tests; no runtime read path may treat it as edit truth.
     #[serde(default)]
     pub params: BTreeMap<String, TrackParamsState>,
     pub tracks: Vec<Track>,
     #[serde(default)]
     pub bindings: TrackBindings,
-    /// REAPER稳定item GUID对应的HFS自有形状；不写回宿主shape/c/S字段。
+    /// HFS-owned fade shapes keyed by the stable REAPER item GUID (not written to the host).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub fades: BTreeMap<String, crate::fade::FadeStyle>,
-    /// 插件自有、宿主表达不到的逐片段属性（颜色 / 共振峰变形）。
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub clip_local: BTreeMap<String, ClipLocalState>,
-    /// 插件自有、宿主表达不到的音节分析缓存。
-    ///
-    /// 键必须同时含 Clip 与 Take 身份：ARA 的 clip 会在每次 `ensure_loaded` 中
-    /// 按宿主几何重建，只有跨重建稳定的 id 才能校核。值仍是内核的
-    /// `TakeSyllableAnalysis`，因此算法版本 / 源文件摘要的失效判断只有一份。
     #[serde(
         default,
         with = "take_syllable_map",
@@ -139,101 +103,55 @@ pub struct EditState {
     )]
     pub take_syllables:
         BTreeMap<TakeSyllableKey, hifishifter_kernel::pitch_analysis::TakeSyllableAnalysis>,
-    /// 插件私有的**音高来源**（宿主只提供音符，不提供“这条 take 是不是参考”）。
-    ///
-    /// 【为什么值是 Option】键的**存在**表示“用户决定过”，值表示“决定成什么”：
-    /// `Some(options)` = 作为来源，`None` = 不是来源。缺失 = 从未决定（保留导入时
-    /// 的默认），这样“宿主读回来的 take”不会被一张空表静默改掉。
-    ///
-    /// 【为什么必须持久化】宿主只保存音符，不保存“用哪条通道当参考”。不存这一份，
-    /// 用户选完通道 3 之后下一次刷新就回到全部通道。
+    /// Plug-in private pitch sources. A present key means "the user decided" (`Some` = a source,
+    /// `None` = not); absent = never decided (keep the import default).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub midi_pitch_sources: BTreeMap<String, hifishifter_kernel::midi_take::PitchSourceState>,
-    /// 旧存档：MIDI 角色表。读到就折算进 `midi_pitch_sources`，随后清空。
+    /// Old archives: MIDI role table. Folded into `midi_pitch_sources` on read, then cleared.
     #[serde(default, skip_serializing, rename = "midi_roles")]
     pub legacy_midi_roles: BTreeMap<String, hifishifter_kernel::midi_take::MidiTakeRole>,
-    /// 旧存档：音高参考选项表。只在角色是参考时读。
+    /// Old archives: pitch-reference options, read only when the role is "reference".
     #[serde(default, skip_serializing, rename = "midi_pitch_references")]
     pub legacy_midi_pitch_references:
         BTreeMap<String, hifishifter_kernel::midi_take::LegacyPitchReferenceOptions>,
-    /// 插件私有的 MIDI 试听设置。
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub midi_previews: BTreeMap<String, hifishifter_kernel::midi_take::MidiPreviewSettings>,
-    /// 参数块的唯一用户编辑权威：root → Take 源域编辑集。
-    ///
-    /// 【为什么独立于音频权威】块是离散分段，曲线是连续函数；宿主重建不能把
-    /// 用户的块编辑变成曲线 run 的一部分。视图不存这里，恢复后重新 compose。
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub param_block_edits: BTreeMap<String, hifishifter_kernel::param_blocks::ParamBlockEditSet>,
-    /// 跨组件共享的插件私有参数分组；GUID关系不参与REAPER folder或音频路由。
+    /// Plug-in private parameter groups; no part in REAPER folders or audio routing.
     #[serde(
         default,
         skip_serializing_if = "crate::editor::private_groups::TrackGroups::is_empty"
     )]
     pub groups: crate::editor::private_groups::TrackGroups,
-    /// 组件恢复时延迟到完整ARA图ready后再关联，禁止逐对象创建时误套新序号。
     #[serde(skip)]
     pub needs_rebind: bool,
-    /// **没能拿到可持久化身份**的条目（轨道 id）。
-    ///
-    /// 【为什么必须有这一档】身份缺失此前是一个**全局**判据：只要有一条记录没有绑定，
-    /// 整份载荷就被判无效（`restore` 报错、`encode` 报错）。而"这条轨现在没有 region"
-    /// 是**正常状态**（用户刚插了插件、刚删光了一条轨上的 item、或者宿主还没交付几何），
-    /// 于是最常见的一种工程形状 —— 有一条空轨 —— 就让整份存档失效。
-    /// 失效的下游是 `encode_archive` 退回空载荷：用户所有的参数曲线被**写进磁盘的
-    /// 空块**覆盖掉。这是数据销毁，不是显示问题。
-    ///
-    /// 现在身份缺失只影响它自己那一条：数据留着、不套用、不进 `bindings`，
-    /// 并在诊断里报成 `unbound=N`。见 [`EditState::apply`] 的过滤器。
-    ///
-    /// 【为什么不进存档】它就是"bindings 里没有这一条"的同义词，写出去只是重复。
-    /// 恢复时由 [`EditState::restore`] 按同一判据重新算出来，因此不占格式代际。
+    /// Track ids that **could not obtain a persistable identity**: data kept, not applied, not in
+    /// `bindings`. Not archived; [`EditState::restore`] recomputes it.
     #[serde(skip)]
     pub unbound: BTreeSet<String>,
-    /// 【G5】这份载荷**到达时**我们是否正处在一次 ARA 编辑会话里。
-    ///
-    /// 【为什么它是"要不要覆盖在线状态"的判据】撤销/重做的还原会话在概念上就是一次
-    /// 编辑会话（`ARAInterface.h:2938-2943`），那种场合存档**必须**覆盖（undo 是权威）。
-    /// 而切屏/重载 take 时交回来的旧载荷不是 —— 那时在线状态比它新，覆盖就是回退。
-    ///
-    /// 【为什么不进存档】它是"这一份载荷是怎么来的"这个**事件**的属性，不是用户数据。
+    /// G5: we were inside an ARA edit session when this payload arrived (undo restores must
+    /// overwrite the online state, screen switches must not). Not archived.
     #[serde(skip)]
     pub arrived_in_edit_session: bool,
-    /// 【G5】宿主此刻是在**回放它自己的撤销栈**（而不是把刚才那份又交一遍）。
-    ///
-    /// 【为什么必须与"编辑会话"分开】编辑会话是 ARA 的还原通道；而参数编辑的撤销点
-    /// 是**VST3 组件状态**，宿主按 Ctrl+Z 时走的是 `setState`，那时既没有
-    /// `beginEditing` 也没有插件自己的撤销按钮。少了这一格，"撤销"与"重复交付"
-    /// 就只能靠猜，而猜错的代价是两个方向都错：判成重复交付 ⇒ 撤销纹丝不动（用户
-    /// 报的"根本没接入撤销"）；判成撤销 ⇒ 一次切屏就把刚画的线回退掉。
-    ///
-    /// 【为什么它是"事件"的属性】与 `arrived_in_edit_session` 同理：它描述这份载荷
-    /// **怎么来的**，不是用户数据，因此不进存档。
+    /// G5: the host is replaying its own undo stack (Ctrl+Z goes through VST3 `setState`). Not
+    /// archived.
     #[serde(skip)]
     pub arrived_in_host_replay: bool,
-    /// 【G5】这份载荷来自 **ARA 文档存档**通道（而不是 VST3 组件状态）。
-    ///
-    /// 【为什么必须区分】两条通道的权威语义不同：
-    ///   * 组件状态是**本实例**的存档，宿主用它做 undo / 复制轨 —— 恢复即权威。
-    ///   * 文档存档在切屏、重载 take、重开工程时都会到达，其中**只有**重开工程
-    ///     （在线状态为空）与撤销（编辑会话里）才是权威；其余携带的是**更旧**的值，
-    ///     覆盖就是用户看到的"参数回退"。
+    /// G5: the payload came through the ARA document archive channel. Only project reopen and
+    /// undo are authoritative; other arrivals carry older values.
     #[serde(skip)]
     pub from_archive: bool,
 }
 
-/// Take 音节缓存的稳定键。
-///
-/// ARA 的 Clip id 已由宿主的 item / region 身份派生；Take id 由 take GUID 派生。
-/// 两者都不按数组序号，故冷重建与工程重开后仍能对上。
+/// Stable key of the take syllable cache: clip id plus take id, never array ordinals.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub(crate) struct TakeSyllableKey {
     pub clip_id: String,
     pub take_id: String,
 }
 
-/// JSON 对象的键只能是字符串；音节缓存以稳定结构体为键，因此编码成有序的
-/// `(key, value)` 数组。这样既不把两个身份字段拼成不可逆字符串，也保持确定性排序。
+/// Encodes the struct-keyed syllable cache as an ordered `(key, value)` array.
 pub(crate) mod take_syllable_map {
     use super::BTreeMap;
     use super::TakeSyllableKey;
@@ -268,32 +186,23 @@ pub(crate) mod take_syllable_map {
     }
 }
 
-/// 一次冷恢复身份匹配的三种结论（见 [`pick_binding`]）。
+/// The three outcomes of one cold-restore identity match (see [`pick_binding`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum BindingPick {
-    /// 唯一候选：接受。
     Unique(String),
-    /// 多条候选并列：**拒绝**（挑一个等于把参数挂到别人的轨上）。
+    /// Tied candidates: **reject** (picking one would attach parameters to another track).
     Ambiguous,
-    /// 一条候选都没有交集：这一轮还没观测到，继续等。
     Unobserved,
 }
 
-/// 冷恢复时给一份保存身份找宿主轨道：**唯一最大交集**。
-///
-/// 【为什么不是相等】保存的身份是"那条轨上所有 region 的 (modification, source) 对"。
-/// 宿主每做一次编辑都可能让它多一条、少一条或换掉 modification（分割、删除、REAPER
-/// 重建 item），于是"逐项相等"在真实工程里几乎永远不成立 —— 存档再也合不进来。
-/// 而交集为零时它仍然是零证据，不能猜。
-///
-/// 【为什么平局必须拒绝】两条候选同样像，说明这次的模型图不足以区分它们；挑一个就是
-/// 把用户的参数挂到错误的轨道上。宁可继续等，也不要那种错误。
+/// Finds the host track for a saved identity during cold restore: the **unique largest
+/// overlap** (not equality, since regions come and go). A tie is rejected rather than guessed.
 fn pick_binding(
     current: &TrackBindings,
     saved: &[(String, String)],
     allow_source_only: bool,
 ) -> BindingPick {
-    // 【一、逐项相等优先】它是最强的证据：宿主原样把这份身份还了回来。
+    // 1. Item-by-item equality first: the strongest evidence.
     let exact: Vec<&String> = current
         .iter()
         .filter(|(_, known)| *known == saved)
@@ -304,18 +213,15 @@ fn pick_binding(
         0 => {}
         _ => return BindingPick::Ambiguous,
     }
-    // 【二、交集】"多一条 / 少一条 region"是同一条轨的正常形状。
+    // 2. Overlap: one region more or fewer is the normal shape of the same track.
     let pair_overlap =
         |known: &Vec<(String, String)>| known.iter().filter(|pair| saved.contains(pair)).count();
     if let Some(pick) = unique_best(current, pair_overlap) {
         return pick;
     }
-    // 【三、仅按源降级】宿主重建 item 时可能给新的 modification id 而 source 不变。
-    // 只在"源的交集"唯一最大时接受 —— 同一文件被两个 item 共用时必然平局，仍拒绝。
-    //
-    // 【为什么这一档只给冷恢复用】在线路径上"同一个源、不同 modification"就是**另一条
-    // take**（用户切了 take / 复制了一段新内容），不是"这条轨改了名"。把它当改名会
-    // 把别人的曲线搬过来 —— 那是比"这一轮不显示"严重得多的错误。
+    // 3. Source-only fallback (host rebuilt an item with a new modification id): accepted
+    // only for a unique largest source overlap; shared files tie and are rejected. Cold
+    // restore only: online, "same source, different modification" is another take.
     if !allow_source_only {
         return BindingPick::Unobserved;
     }
@@ -329,7 +235,6 @@ fn pick_binding(
     unique_best(current, source_overlap).unwrap_or(BindingPick::Unobserved)
 }
 
-/// 取"得分唯一最大"的候选；最高分为 0 视为没有候选。
 fn unique_best(
     current: &TrackBindings,
     score: impl Fn(&Vec<(String, String)>) -> usize,
@@ -354,11 +259,8 @@ fn unique_best(
 }
 
 impl EditState {
-    /// 这份状态是否**从未装过任何东西**（重开工程 / 刚插上插件）。
-    ///
-    /// 【为什么它决定"覆盖还是补缺"】冷启动时在线状态是空的，存档就是唯一的数据源 ——
-    /// 必须整份装上。而运行中到达的旧载荷不是：它携带的是**更旧**的参数，覆盖就是
-    /// 用户看到的"参数回退"。
+    /// Whether this state never held anything (project reopen, plug-in just inserted); the
+    /// archive then is the only data source.
     pub fn is_pristine(&self) -> bool {
         self.params.is_empty()
             && self.tracks.is_empty()
@@ -369,7 +271,7 @@ impl EditState {
             && self.param_block_edits.is_empty()
     }
 
-    /// 形状记录有界且只允许固定GUID键，冷重开不能按会话clip序号关联。
+    /// Fade keys must be fixed GUIDs (never session clip ordinals); the table is bounded.
     fn validate_fades(&self) -> Result<(), String> {
         if self.fades.len() > 10000 {
             return Err("fade state budget exceeded".into());
@@ -382,7 +284,7 @@ impl EditState {
         }
         Ok(())
     }
-    /// 逐片段自有属性同样有界：数量与颜色长度都设上限，避免不可信 state 撑爆内存。
+    /// Bounded (count, colour length) so untrusted state cannot exhaust memory.
     fn validate_clip_local(&self) -> Result<(), String> {
         if self.clip_local.len() > 10000 {
             return Err("clip local state budget exceeded".into());
@@ -398,7 +300,7 @@ impl EditState {
         }
         Ok(())
     }
-    /// 音节缓存有界，且每个区间必须是有限、正宽、按时间排序的源域秒。
+    /// Bounded; each span must be finite, positive-width, time-ordered source seconds.
     pub(crate) fn validate_take_syllables(&self) -> Result<(), String> {
         if self.param_block_edits.len() > 10000 {
             return Err("root parameter block budget exceeded".into());
@@ -431,34 +333,18 @@ impl EditState {
         }
         Ok(())
     }
-    /// live图已明确归属时刷新成员；restore只接受唯一完整身份集合，失败保留原state。
-    ///
-    /// 【T-C6：没有身份的条目不再让整份失败】它进 `unbound`：数据留着、不套用、
-    /// 不进 `bindings`。此前"没有身份"与"身份对不上"共用一条 `Err`，而那条 `Err`
-    /// 的上游是"整份存档作废"，代价与收益完全不成比例 —— 一条空轨就能触发它。
-    ///
-    /// 【红线没动】**有**身份却匹配不到唯一轨道时仍然 `Err`：按会话序号猜归属会把
-    /// 参数挂到别人的轨道上，那是比"少恢复一条"严重得多的错误。两者的区别是
-    /// "这条从来没被绑定过"与"这条被绑定过、但现在对不上"。
+    /// Refreshes members against the live graph; on failure the original state is kept. An entry
+    /// without identity goes to `unbound`; one that has an identity but matches no unique track
+    /// is an `Err` (never guess by session ordinal).
     pub fn reconcile(&mut self, current: &TrackBindings) -> Result<(), String> {
-        // 【G2】一张**空**的绑定图不是证据，是"这一轮什么都没看到"。
-        //
-        // 【为什么必须在这里挡住】本函数在**每一次** `end_editing` 都被调用。宿主刚
-        // 启动、正在重建序列、或这一轮还没交付几何时，`track_bindings` 会是空的；
-        // 若让它继续走下去，"每一条记录都查不到宿主身份"会被判成"这些轨都被删了"，
-        // 于是整份编辑状态被清空 —— 用户看到的是"什么都没做，参数全没了"。
-        //
-        // 【为什么只挡 live 分支】冷恢复（`needs_rebind`）的严格契约必须保留：那时
-        // "宿主一个身份都没给"就是"还不能合入"，继续走下去会把存档判成"身份缺失"
-        // 并整份拒绝（那正是 `restored_edits_refuse_…` 钉住的语义）。而 live 分支
-        // 的空图只是"这一轮什么都没看到"。
+        // An empty binding graph is "nothing seen this round", not "all tracks deleted" (this runs
+        // on every `end_editing`). Only the live branch is guarded; cold restore stays strict.
         if current.is_empty() && !self.needs_rebind {
             return Ok(());
         }
         let mut candidate = self.clone();
         let mut mapping = BTreeMap::new();
         let mut unbound: BTreeSet<String> = BTreeSet::new();
-        // 旧根 id → 宿主重建序列后的新根 id（在线路径的"改名"）。
         let mut renamed: BTreeMap<String, String> = BTreeMap::new();
         let ids: BTreeSet<_> = self
             .tracks
@@ -468,28 +354,16 @@ impl EditState {
             .chain(self.param_block_edits.keys().cloned())
             .collect();
         for old in &ids {
-            // 存档里这一条的身份（缺席与空向量同义：没有可匹配的东西）。
+            // Saved identity of this entry (absent and empty are the same: nothing to match).
             let saved = self.bindings.get(old).cloned().unwrap_or_default();
             let (new, identity) = if self.needs_rebind {
                 if saved.is_empty() {
-                    // 没有身份可匹配 —— 不是"对不上"，是"从来没能绑定"。
+                    // No identity to match: "never bound", not "mismatch".
                     unbound.insert(old.clone());
                     continue;
                 }
-                // 【T-D1：身份不是"集合相等"，是"唯一最大交集"】
-                //
-                // 旧判据要求宿主**这一次**给出的身份向量与存档**逐项相等**。而
-                // `bindings` 的值是"这条轨上所有 region 的 (modification, source) 对"，
-                // 宿主每做一次编辑就可能让它多一条、少一条或换一个 modification：
-                // 分割、删除、REAPER 重建 item 全都命中。于是"集合相等"在真实宿主里
-                // 几乎**永远不成立**，存档从此再也合不进来 —— 用户看到的每次编辑都
-                // 报"没能读回上次保存的参数"，就是这条契约的直接后果。
-                //
-                // 改判据而不改红线：
-                //   * 交集为 0 ⇒ 不做任何猜测，仍报错（等待下一轮，载荷保留）；
-                //   * 只有一条有交集 ⇒ 接受（多/少一条 region 是同一批源）；
-                //   * 多条并**并列最大** ⇒ 仍然拒绝（那才是真正的歧义）。
-                // 平局拒绝这一条是"I2 身份单调"的底线：两条候选同样像，就不能挑一个。
+                // Identity is the unique largest overlap, not set equality (regions come and
+                // go on every host edit); ties and zero overlap are never guessed.
                 match pick_binding(current, &saved, true) {
                     BindingPick::Unique(id) => (id, saved),
                     BindingPick::Ambiguous => {
@@ -506,29 +380,16 @@ impl EditState {
                     }
                 }
             } else {
-                // live轨道已由真实sequence边明确关联，不因轨内成员增删而丢掉编辑。
-                //
-                // 【G2】这条轨这一轮没出现在绑定表里。它可能只是**暂时**看不到
-                // （宿主正在重建 region sequence、几何还没交付、编辑中途），也可能
-                // 真的被删了。两种情况下"保留数据、不套用"都比删除安全：
-                // 删除是**不可逆**的数据销毁，而保留只让这条记录这一轮不参与投影。
-                //
-                // 【但"改名"与"被删"必须分开】根轨 id 来自宿主的 realtime key，
-                // 宿主重建 region sequence 时 key 必然改变 —— 旧实现把它当成"轨被
-                // 删了"：数据留着、这一轮不套用。对**持久化**这是安全的，对**显示**
-                // 却是致命的：新 id 上没有旧数组，投影一旦不完整，
-                // `merge_root_projection` 的"新根整份装入"就会把一条默认值数组盖到
-                // 整条轨上（用户看到的就是"分割后整轨参数线掉回默认"）。
-                //
-                // 判据与冷恢复**同一套**：唯一最大交集才算认领，平局/零交集仍不猜。
-                // 证据强度一样，而"没结果"的代价从"整份存档不合入"降到"这一轮不套用"。
+                // A track missing from the binding table may only be invisible for now: keep its
+                // data (deletion is irreversible). Tell a renamed root (rebuilt sequence) from a
+                // deleted one with the same unique-largest-overlap criterion as cold restore.
                 let (new, identity) = match current.get(old) {
                     Some(identity) if !identity.is_empty() => (old.clone(), identity.clone()),
-                    // mute/空轨不是身份丢失；live序列仍明确，保留此前持久成员供解除/保存。
-                    // 冷恢复分支仍拒绝空或歧义身份，不能用旧轨道序号猜归属。
+                    // A mute/empty track is not an identity loss: keep the previously persisted
+                    // members for un-mute and save. Cold restore still rejects empty identities.
                     Some(_) => {
                         if saved.is_empty() {
-                            // 两侧都没有身份：live 也给不出，存档也给不出 ⇒ 无法持久化。
+                            // No identity on either side: cannot be persisted.
                             unbound.insert(old.clone());
                             continue;
                         }
@@ -547,8 +408,7 @@ impl EditState {
                 };
                 (new, identity)
             };
-            // live归属已由宿主区域分配证明；复制轨道合法共享modification/source。
-            // restore仍要求候选集中恰好一个身份匹配，不能仅按旧轨道序号猜测。
+            // Duplicated tracks may share modification/source; restore still needs one match.
             if identity.is_empty()
                 || identity
                     .iter()
@@ -561,10 +421,8 @@ impl EditState {
             }
             mapping.insert(old.clone(), (new, identity));
         }
-        // 【为什么 unbound 的条目要**原样留下**】它们的数据是用户的资产（曲线、
-        // 混音、算法选择）。丢掉它们等于"因为认不出是谁的，所以扔了"。留着之后：
-        // `apply` 按 `unbound` 跳过（不猜归属），`encode` 原样写回（下一版
-        // 插件或下一次宿主几何稳定后仍有机会恢复）。
+        // `unbound` entries are kept untouched: their data is the user's asset. `apply` skips
+        // them, `encode` writes them back unchanged.
         candidate.params = self
             .params
             .iter()
@@ -605,14 +463,11 @@ impl EditState {
                 .collect::<BTreeMap<_, _>>();
             candidate.authority.remap_roots(&root_map);
         }
-        // 【根轨 id 变了，曲线必须跟着换根】权威是 root 作用域的：宿主重建
-        // region sequence 时根轨 id 必然改变，不换根就等于"那一条轨的编辑全部消失"
-        // （用户报的"重开工程后曲线没了"）。`remap_roots` 在权威层做同一件事，
-        // 而且它是**唯一**一份需要换的东西 —— 曲线不再有第二份副本。
+        // The authority is root-scoped and the root id changes when the host rebuilds the
+        // sequence, so curves must change root too (`remap_roots`); there is no second copy.
         candidate.needs_rebind = false;
         if !renamed.is_empty() {
-            // 【为什么推进 revision】下一次 `ensure_loaded` 据此重读一份带新键的视图；
-            // 不推进的话，编辑器会一直拿着旧键的基线，直到下一次宿主编辑。
+            // Advance the revision so the next `ensure_loaded` re-reads a view with new keys.
             candidate.revision = candidate.revision.saturating_add(1);
             hifishifter_kernel::log_limiter::emit_limited_key(
                 log::Level::Warn,
@@ -628,12 +483,6 @@ impl EditState {
         Ok(())
     }
 
-    /// 只复制用户曲线与已有轨道参数，不接受客户端移动/替换clip。
-    ///
-    /// 【为什么现在只是转调】工作区交接的回写载荷**只装它真正会被读的字段**
-    /// （曲线 + 每条轨道的 5 个可写字段），不再传一整份 `TimelineState`。
-    /// 校验规则一条没变，只是入口收窄了 —— 于是这里保留成对
-    /// [`EditState::merge_params`] 的一层壳，供既有测试与调用点沿用。
     pub fn merge(
         &self,
         host: &TimelineState,
@@ -648,11 +497,7 @@ impl EditState {
         )
     }
 
-    /// 校验并合并**用户拥有的**两类东西：参数曲线与轨道混音。
-    ///
-    /// 【为什么不接受 clip 几何】宿主拥有几何。客户端把几何发上来只会被丢弃 ——
-    /// 而"发一个会被丢弃的东西、再在接收侧校验它"正是旧协议里最大的一处误解来源
-    /// （旧 `Commit` 传整份 `TimelineState`，这里只读其中两项）。
+    /// Merges what the **user owns** (parameter curves, track mix); clip geometry is the host's.
     pub fn merge_params(
         &self,
         host: &TimelineState,
@@ -706,15 +551,10 @@ impl EditState {
         }
         let mut merged = self.clone();
         merged.revision = self.revision.checked_add(1).ok_or("revision exhausted")?;
-        // 【旧条目必须先取走】"客户端没提到的键必须保留"（见下面静态参数的三态合并）
-        // 要求拿得到上一次的那一条。旧实现在清表之后用 `entry().or_default()` 取条目，
-        // 拿到的永远是默认值 —— 三态合并会当场退化成整份替换。
-        // `merged` 是 `self` 的克隆，`take` 只是把所有权接过来，不额外复制数组。
         let mut previous = std::mem::take(&mut merged.params);
         for (id, incoming) in params {
-            // 【只有静态参数从旧条目继承】其余字段整份来自这份载荷：曲线由显示合成
-            // 重算，派生数组（`pitch_orig` / `dyn_orig`）永远只由基线层提供。
-            // 把整条旧条目留下来会让派生数组绕过基线层进到在线状态里。
+            // Only static parameters are inherited from the old entry; derived arrays
+            // (`pitch_orig` / `dyn_orig`) come only from the baseline layer.
             let carried = previous
                 .remove(id)
                 .map(|old| old.extra_params)
@@ -730,10 +570,8 @@ impl EditState {
             }
             entry.tension_edit = incoming.tension_edit.clone();
             entry.extra_curves = incoming.extra_curves.clone();
-            // 【静态参数三态合并】送来的键覆盖、显式标记删除的键移除、没提到的键保留。
-            // 整份克隆会让"只提交一部分键"把别的设置一起抹掉 —— 它与"只提交一部分根"
-            // 是同一类缺陷，下一次爆发的形式同样是"某个参数莫名其妙失效"。
-            // 删除意图只在本次合并里有效，不落到在线状态上。
+            // Static parameters merge three-state: sent keys overwrite, keys marked removed
+            // are removed, unmentioned keys stay. The delete intent is not stored online.
             for key in &incoming.extra_params_removed {
                 entry.extra_params.remove(key);
             }
@@ -741,14 +579,12 @@ impl EditState {
                 entry.extra_params.insert(key.clone(), *value);
             }
             entry.extra_params_removed.clear();
-            // 【T2：派生数组永不从客户端进来】pitch_orig / dyn_orig / tension_orig 由
-            // 基线层唯一提供（`DocumentSession::publish_baseline`）。此前这里在
-            // "目标为空"时补入客户端的副本，于是"客户端拿旧一代分析结果回传"会覆盖
-            // 新基线 —— 用户看到的就是参数线回到旧的原始值。
+            // Derived arrays (pitch_orig / dyn_orig / tension_orig) never come from the client;
+            // only the baseline layer provides them (`DocumentSession::publish_baseline`).
             merged.params.insert(id.clone(), entry);
         }
-        // 组件作用域：本组件 host 视图里的根由这一份载荷重新定义，其余根保留。
-        // 不按本次传入的 host 子集删根：调用方可能只提交工作区的一部分。
+        // Component scope: roots in this component's host view are redefined by this payload;
+        // others are kept (the caller may submit only part of the workspace).
         previous.retain(|id, _| !host_ids.contains(id.as_str()));
         merged.params.extend(previous);
         merged
@@ -757,19 +593,14 @@ impl EditState {
         merged.tracks.extend(tracks.iter().cloned());
         Ok(merged)
     }
-    /// 当前宿主几何上叠加持久化参数，旧轨道记录不会创造虚构轨道。
+    /// Overlays the persisted parameters on the host geometry; old records create no tracks.
     pub fn apply(&self, timeline: &mut TimelineState) {
-        // 未完成身份关联的恢复记录绝不能沿旧会话序号静默应用。
+        // Never apply by old session ordinal before identity association finishes.
         if self.needs_rebind {
             return;
         }
-        // 【为什么按条目过滤而不是整份返回】身份缺失是**逐条**的事实：一条空轨没有
-        // region，不代表同一份载荷里另外十条轨的曲线也该被丢掉。判据用
-        // [`Self::unbound`]（"这条从来没被绑定过"），而不是 `needs_rebind`
-        // （"整份还没关联"）—— 后者一旦为真就什么都不套，正是"全部参数丢失"的
-        // 另一种写法。
-        // 逐根合并，而不是整份替换：客户端没有送来的根必须保留当前分析/投影；
-        // 派生数组（pitch_orig / dyn_orig / tension_orig）永远不从可编辑状态覆盖。
+        // Filter per entry by [`Self::unbound`], not `needs_rebind`. Merge per root; derived
+        // arrays are never overwritten from editable state.
         let existing = std::mem::take(&mut timeline.params_by_root_track);
         let mut merged = existing
             .into_iter()
@@ -781,20 +612,18 @@ impl EditState {
             }
             let entry = merged.entry(id.clone()).or_default();
             entry.frame_period_ms = params.frame_period_ms;
-            // 用户曲线取存档；空数组表示用户清空，必须允许。
             if params.pitch_edit_user_modified || !params.pitch_edit.is_empty() {
                 entry.pitch_edit = params.pitch_edit.clone();
                 entry.pitch_edit_user_modified = params.pitch_edit_user_modified;
             }
             entry.tension_edit = params.tension_edit.clone();
             entry.extra_curves = params.extra_curves.clone();
-            // 【存档是完整快照】这里整份替换（而不是三态合并）：存档描述的是"那一刻
-            // 的全部轨道设置"，缺一个键就是那个键没有被设置过。删除意图随快照一起
-            // 传递，供随后的 `merge_params` 把它落到在线状态上。
+            // The archive is a full snapshot: replace wholesale (not three-state merge); the
+            // delete intent travels along for the following `merge_params`.
             entry.extra_params = params.extra_params.clone();
             entry.extra_params_removed = params.extra_params_removed.clone();
-            // 【T2：派生数组不从这里来】它们属于基线层；恢复路径由
-            // `publish_baseline` / `install_baseline_locked` 负责。
+            // Derived arrays belong to the baseline layer (`publish_baseline` /
+            // `install_baseline_locked`).
         }
         for (root, edits) in &self.param_block_edits {
             if !self.unbound.contains(root) && timeline.tracks.iter().any(|track| &track.id == root)
@@ -804,19 +633,8 @@ impl EditState {
                 entry.param_block_view = None;
             }
         }
-        /*
-         * 【存档只带权威，时间线要的是显示数组】v5 的载荷里没有曲线数组，权威是
-         * 唯一的事实。不在这里铺一次，冷恢复之后时间线上的曲线就是空的 —— 用户
-         * 看到"工程打开，画的线全没了"，哪怕权威里 run 一条不少。
-         *
-         * 【为什么用 entry 自己的基线】`merged` 里那一条来自宿主时间线（带着分析
-         * 结果），`compose_root_view` 拿它算出来的才是**绝对音高** —— 与卷帘读到
-         * 的是同一份。用空基线算会得到一串只含哨兵值的数组，下游会把它读成
-         * "用户把这些线擦掉了"。
-         *
-         * 【为什么不覆盖已有的数组】非空数组说明这次合并已经给了**更近**的事实
-         * （客户端刚提交的曲线）；权威只是它上一轮的影子。
-         */
+        // The archive carries only authority; lay out display arrays here (entry's own baseline,
+        // absolute pitch) and never overwrite a non-empty array (it is newer than the authority).
         for (root, authority) in &self.authority.roots {
             if authority.is_empty()
                 || self.unbound.contains(root)
@@ -850,11 +668,11 @@ impl EditState {
                 track.solo = edited.solo;
             }
         }
-        // 插件自有、宿主表达不到的逐片段属性：必须在**共同的投影入口**重新播种，
-        // 否则会被下一次 `ensure_loaded` 的整份重建冲掉（颜色消失、共振峰变形失效）。
+        // Plug-in per-clip properties: re-seed at the common projection entry, or the next
+        // `ensure_loaded` rebuild wipes them.
         for clip in &mut timeline.clips {
             let Some(local) = self.clip_local.get(&clip.id) else {
-                // clip_local 不是音节缓存的准入条件；两类字段独立播种。
+                // `clip_local` does not gate the syllable cache; the two are seeded independently.
                 self.apply_take_syllables(clip);
                 self.apply_midi_take_settings(clip);
                 continue;
@@ -870,11 +688,7 @@ impl EditState {
         }
     }
 
-    /// 把持久化的 MIDI 角色 / 试听播种到整条时间线。
-    ///
-    /// 【为什么必须与音节缓存同一个入口】两者都是"插件私有、宿主表达不到、每次
-    /// 重建都要重新播种"的逐片段状态。分开写就一定会有一条路径漏掉 —— MIDI 角色
-    /// 的漏点正是"转成音高参考块，下一次刷新又变回 MIDI Take"。
+    /// Seeds persisted MIDI role / audition settings into the whole timeline.
     pub(crate) fn apply_midi_settings(&self, timeline: &mut TimelineState) {
         for clip in &mut timeline.clips {
             self.apply_midi_take_settings(clip);
@@ -886,16 +700,15 @@ impl EditState {
         let active = clip.active_take_index();
         for (index, take) in clip.takes.iter_mut().enumerate() {
             let key = midi_take_key(&clip.id, &take.id);
-            // 片段级默认只作用于**当前 take**：它是"这条 clip 的默认来源"，不是
-            // "这条 clip 里每一条 take 的来源"（多 take item 的兄弟 take 各有自己的
-            // 内容，用户对它们的选择走 take 级键）。
+            // The clip-level default applies only to the **active take**; sibling takes use
+            // take-level keys.
             let fallback = (index == active)
                 .then(|| self.midi_pitch_sources.get(&clip_default))
                 .flatten();
             let decided = self.midi_pitch_sources.get(&key).or(fallback);
             if let Some(source) = decided {
                 if let Some(data) = take.midi_take.as_mut() {
-                    // 补丁语义：私有表只决定「是不是来源」与规则，不覆盖 take 的其它字段。
+                    // Patch semantics: only "is a source" and the rule; other take fields stay.
                     data.pitch_source = *source;
                 }
             }
@@ -916,40 +729,27 @@ impl EditState {
                 take_id: take.id.clone(),
             };
             if let Some(analysis) = self.take_syllables.get(&key) {
-                // 【空区间不是缓存】分析提交闸（session 的 syllable 结果落地点）
-                // 把"没检出区间"定义为"保留现有缓存"，空区间从来不是可缓存的
-                // 结果。旧构建的存档里可能残留空副本 —— 让它套用到 take 上会把
-                // 新会话刚分析出的非空结果整片抹掉，直到下一次重新分析。跳过。
+                // An empty span list is not a cache (old archives may hold one); applying it
+                // would wipe a fresh non-empty result.
                 if analysis.source_spans_sec.is_empty() {
                     continue;
                 }
-                // 存档里的缓存是跨重建的权威副本；ARA 重建时从旧 take 继承的
-                // 可能是更旧的一轮。按稳定键存在时以存档为准，避免回退。
+                // The archived cache is the authoritative copy across rebuilds; prefer it over
+                // what an ARA rebuild inherited from the old take.
                 take.syllable_analysis = Some(analysis.clone());
             }
         }
     }
 
-    /// 把当前时间线上已存在的音节分析收进存档表。
-    ///
-    /// 【为什么保存前要收】分析命令写的是 `session.timeline` 的 take 字段，
-    /// 而 `EditState` 是另一份权威副本。只靠恢复时播种不会让新结果进入下一份
-    /// `getState` / ARA 存档；保存前收一次，两个容器才不会分叉。
+    /// Collects the timeline's syllable analyses into the archive table before saving.
     pub fn capture_take_syllables(&mut self, timeline: &hifishifter_kernel::state::TimelineState) {
         for clip in &timeline.clips {
             for take in &clip.takes {
                 let Some(analysis) = take.syllable_analysis.clone() else {
                     continue;
                 };
-                // 【为什么在这里校验】此方法会被保存路径调用；坏区间若进入存档，
-                // 下一次 `getState` 会让整份状态被拒，等于保存失败。逐条过滤比整份
-                // 丢安全得多，而且分析侧写出的本来就是合法区间。
-                //
-                // 【判据与 validate_take_syllables 逐条相同】这里的逐条循环是它的
-                // 镜像，两条规则不得漂移。此前用 `windows(2).all(...)` 时，空表与
-                // 单元素表的窗口都是空的，`all` 空转成真 —— 空区间（分析提交闸
-                // 明确"保留现有缓存"的形态）与非法的单区间都被当成合法收进存档；
-                // 后者更糟：validate 在恢复路径上会整份拒绝，存一次就再也读不回。
+                // Mirrors `validate_take_syllables` entry by entry; the two rules must not
+                // drift. A bad span in the archive would make restore reject the whole state.
                 if analysis.algorithm.is_empty()
                     || analysis.algorithm_version == 0
                     || analysis.source_digest.is_empty()
@@ -985,10 +785,6 @@ impl EditState {
         }
     }
 
-    /// 丢弃已不存在 Clip / Take 的音节缓存。
-    ///
-    /// 保存时宿主已经给出本次允许的 clip 集；在这里二次清理 take，避免删除
-    /// take 后旧缓存随工程一直增长，也避免把旧 take 的分析套到新 take。
     pub fn prune_take_syllables(&mut self, timeline: &hifishifter_kernel::state::TimelineState) {
         let live: std::collections::BTreeSet<(String, String)> = timeline
             .clips
@@ -1003,48 +799,15 @@ impl EditState {
             .retain(|key, _| live.contains(&(key.clip_id.clone(), key.take_id.clone())));
     }
 
-    /// 按"本组件允许的 clip id 集合"裁剪音节缓存。
     pub fn prune_take_syllable_clips(&mut self, clips: &std::collections::BTreeSet<String>) {
         self.take_syllables
             .retain(|key, _| clips.contains(&key.clip_id));
     }
 
-    /// 本构建**唯一**认得的插件状态版本。
-    ///
-    /// 【为什么可以回退到 1】这份载荷只由 VST3 / ARA 插件读写，而 VST 版**从未发布**
-    /// 给终端用户（只在开发者机器上跑过）。此前那套 2/3/4/5/6/10/11 的阶梯，以及
-    /// `migrate_legacy_params_to_authority` / `migrate_legacy_authority_edits` /
-    /// `migrate_legacy_gaps` 这些迁移，全部只为"读回已经流通过的旧存档"存在 ——
-    /// 没有终端用户，就没有需要兼容的存档。留着它们只会让"当前格式到底有几代"
-    /// 变成一个没人答得清的问题。
-    /// 【边界：独立 App 不受影响】App 的工程文件是 `ProjectFile`（v6），与这份载荷
-    /// **不是同一个格式**；kernel 的 `TimelineState` / `TrackParamsState` 仍必须
-    /// 保持向后兼容（App 也读它们）。见第三轮方案的 §2.3.3。
-    ///
-    /// 【为什么从 1 升到 2】第 1 代有两个互相矛盾的约定同时存在：`encode` 写的是
-    /// `STATE_VERSION`（= 1），而 `restore` 把 `version == 1` 当成**旧格式**直接
-    /// 拒绝 —— 于是 `restore(encode(s))` 对任何非空存档都必然失败。而 `encode` 的
-    /// 调用方把失败降级成空载荷，宿主据此把用户的全部参数写成"没有编辑"。
-    ///
-    /// 症状正是用户报过的"存档一次、参数线回退一次"。它长期没被发现，是因为插件的
-    /// `cargo test` 二进制跑不完（见第五轮方案 §5.J 的 J1）—— 这一轮修好之后它
-    /// 立刻暴露成 10 条失败。
-    ///
-    /// 【为什么是"升版本"而不是"把 1 从旧格式名单里去掉"】第 1 代确实**已经**被写过
-    /// （早期构建确实写过），而它的记录**没有持久身份**（按会话轨序号索引）。升到 2 之后，
-    /// 旧档会被明确拒绝并给出可行动的理由，而不是被按序号猜着恢复 —— 猜错的后果是
-    /// 把 A 轨的曲线套到 B 轨上。插件从未发布给终端用户，所以"不迁移"是允许的。
-    ///
-    /// 【音节缓存不升代际】`take_syllables` 缺省为空，是**可选缓存**；升代会让已经
-    /// 写出的第 2 代载荷被整份拒绝，而缺少缓存最多回退成整段 / MIDI 音符。
-    /// 【为什么从 4 升到 5】第 4 代是**裸 JSON**，曲线以显示数组的形式写在 `params` 里：
-    /// 一份 96.5 秒的工程里三个默认数组就占 251 KB，而它们一条用户编辑都没有。
-    /// 第 5 代把载荷封进 `HFS5` 容器（deflate），并且**只写权威**。读的一侧同时
-    /// 接受 v4 裸 JSON（`adopt_legacy_curves` 把唯一的用户数据搬进权威），
-    /// 写的一侧只有 v5 —— 单向迁移，没有"双写"的中间态。
+    /// The **only** plug-in state version this build recognizes; v4 bare JSON is also read
+    /// (one-way migration into v5). The standalone app's `ProjectFile` is a different format.
     pub(crate) const STATE_VERSION: u64 = 5;
 
-    /// 有版本且有界的组件state；旧空state保持默认编辑。
     pub fn encode(&self) -> Result<Vec<u8>, String> {
         let json = self.archive_payload()?;
         let bytes = crate::state_codec::encode(&json)?;
@@ -1054,87 +817,43 @@ impl EditState {
         Ok(bytes)
     }
 
-    /// **用户数据摘要**：与 [`Self::encode`] 走同一套剥离（显示缓存全部清掉），
-    /// 但把 `revision` 归零。
-    ///
-    /// # 它回答什么问题
-    ///
-    /// 「这两份状态装的是**同一份用户数据**吗」。撤销回放、组件状态重复交付、
-    /// 存档合并这三处都要回答它，而此前用的是 `encode()` 的摘要 —— 那份载荷里
-    /// **含 `revision`**，而我们自己每合入一次就把它 +1。
-    ///
-    /// # 为什么是一个真实的缺陷
-    ///
-    /// 宿主按一次 Ctrl+Z 会把同一份组件状态交给**每一个**实例（现场 52 个）。
-    /// 第 k 个实例合入之后在线状态的 `revision` 变成 108、而载荷里是 107 ——
-    /// 于是"这份载荷与在线状态不同吗"**恒为真**、"同一份载荷已经合入过吗"
-    /// **恒为假**。结果是每一次 `setState` 都被当成一次权威回放：52 次全量合入
-    /// （每一次都克隆整份 `EditState`、枚举宿主 item、重合成全部根轨），
-    /// 紧接着 146 条渲染失效请求。用户看到的是"宿主卡住好久"。
-    ///
-    /// # 为什么不从编码里删掉 `revision`
-    ///
-    /// 它是持久化格式的一部分：旧存档要靠它判断新旧，`merge` 也用它做乐观并发
-    /// 校验。归零只影响"两份状态是不是同一份用户数据"这个问题 —— 而那是本函数
-    /// 唯一的用途。
+    /// **User data digest**: same stripping as [`Self::encode`] (display caches removed) but with
+    /// `revision` zeroed, answering "do these two states hold the same user data?". Including
+    /// `revision` would make every repeated `setState` look like a new authoritative replay.
     pub(crate) fn user_data_digest(&self) -> Option<u64> {
         use std::hash::{Hash, Hasher};
         let mut json = self.archive_payload().ok()?;
-        // 【revision 归零，不是删除】字段还在（形状与 `encode()` 逐字一致），
-        // 只是不再参与"同一份用户数据"的判定。
         if let Some(edits) = json
             .get_mut("edits")
             .and_then(|value| value.as_object_mut())
         {
             edits.insert("revision".to_owned(), serde_json::Value::from(0));
         }
-        // 【不走 `state_codec::encode`】那个容器要 deflate 一份可能几十 KB 的 JSON，
-        // 而这里只需要一串确定的字节。`serde_json` 的对象键序是确定的
-        // （`BTreeMap`），所以摘要稳定。
+        // `serde_json` key order is deterministic (`BTreeMap`), so the digest is stable.
         let bytes = serde_json::to_vec(&json).ok()?;
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         bytes.hash(&mut hasher);
         Some(hasher.finish())
     }
 
-    /// 存档的**规范化载荷**：[`Self::encode`] 与 [`Self::user_data_digest`] 共用的
-    /// 唯一剥离逻辑。
-    ///
-    /// 【为什么必须共用】两条路径各写一份剥离规则，就会漂移成"存档里有的、摘要里没有"。
-    /// 而摘要的全部价值就在于它描述的**正是**会被存下去的那份用户数据。
+    /// The **canonical archive payload**: the single stripping logic shared by [`Self::encode`]
+    /// and [`Self::user_data_digest`], so the digest describes exactly what is stored.
     fn archive_payload(&self) -> Result<serde_json::Value, String> {
         self.groups.validate()?;
         self.authority.validate()?;
         self.validate_fades()?;
         self.validate_clip_local()?;
         self.validate_take_syllables()?;
-        // 【为什么不再拒绝"没有身份"的条目】此前这里返回 `Err`，而它唯一的调用方
-        // `encode_archive` 把错误降级成 `Ok(Vec::new())` —— 宿主于是收到一份**空存档**
-        // 并把它写进工程文件。一条空轨（没有 region、因此没有身份）就足以触发它，
-        // 而"有一条空轨"是最常见的工程形状之一。
-        //
-        // 契约应当是**往返对称**：`restore(encode(s))` 对任意 `s` 都能成功。
-        // 做不到这一点时，"拒绝写"不是保守，而是用整份数据去赌一条记录。
-        // 无法绑定的条目现在由 `unbound` 承载：数据留着、不套用、不进 `bindings`。
-        // 【单一版本】内容不再决定版本号：格式只有一种，读的一侧只有一条路径。
+        // Entries without identity are not rejected: the contract is round-trip symmetric
+        // (`restore(encode(s))` succeeds for any `s`); `unbound` carries them.
         let version = Self::STATE_VERSION;
-        // 【存档只带权威】曲线只有一份（`authority`，工程时间的稀疏 run）。
-        // `params` 里的显示数组是**派生缓存**：写进去，读回来就会被当成"用户编辑"，
-        // 那正是"存档一次、参数线回退一次"的来源。
-        //
-        // 【为什么不再区分"权威在不在"】此前只在 `authority` 非空时才清曲线，因为
-        // "权威为空时显示数组是唯一的一份数据"。那条判断把**迁移**塞进了写路径 ——
-        // 结果是未编辑工程的三个默认数组被完整写进存档（一份 96.5 秒的工程里
-        // 251 KB，没有一条用户编辑）。迁移现在发生在读的一侧
-        // （`adopt_legacy_curves`）：读进来就搬进权威，写出去只有权威。
+        // The archive carries only the authority; `params` display arrays are a derived cache
+        // and must not be written (they would be read back as user edits). Legacy migration
+        // happens on the read side (`adopt_legacy_curves`).
         let mut trimmed = self.clone();
-        // 【存之前先把"只在显示数组里"的用户曲线搬进权威】`merge_params` 是客户端提交
-        // 曲线的入口，它写的是 `params`；`authority` 可能还是空的。直接丢掉数组就是
-        // "用户画的线存档一次就消失"。搬进权威之后曲线变成稀疏 run —— 体积由**编辑量**
-        // 决定，不再由工程长度决定。
+        // Move user curves that exist only in display arrays into the authority before
+        // storing, or a line the user drew vanishes after one save.
         trimmed.absorb_display_only_curves()?;
-        // 【搬完再看一眼】`absorb_display_only_curves` 刚把一批显示数组折成了 run，
-        // 那些根此刻**已经**有权威了 —— 它们的分析基线必须留着（见 `persisted_params`）。
         let roots_with_runs: BTreeSet<String> = trimmed
             .authority
             .roots
@@ -1146,12 +865,11 @@ impl EditState {
             .params
             .into_iter()
             .map(|(root, params)| {
-                // 保留根的存在性（空轨也要能被认回），清掉全部曲线。
+                // Keep the root's presence (an empty track must be recognizable); clear all curves.
                 let mut params = crate::editor::capture_edits::persisted_params(
                     &params,
                     roots_with_runs.contains(&root),
                 );
-                // The root map is authoritative; params is only a view cache.
                 if trimmed.param_block_edits.contains_key(&root) {
                     params.param_block_edits = Default::default();
                     params.param_block_view = None;
@@ -1161,12 +879,8 @@ impl EditState {
             .collect();
         Ok(serde_json::json!({"version":version,"edits":trimmed}))
     }
-    /// 把音高来源 / 试听表的键归一到**宿主裸身份**。
-    ///
-    /// 【为什么要做】早期版本的写入口用了编辑器时间线的 id（带 `hfs-ui-{pid}-{n}-`
-    /// 前缀）当键，而读入口用文档时间线的裸 id —— 同一份设置被写进了另一个键空间，
-    /// 于是"转成音高参考块"在下一次刷新后回退。修复落在键构造函数里，但**已经写进
-    /// 存档**的旧键仍是前缀形态：加载时归一化一次，用户的历史选择才不会凭空消失。
+    /// Normalizes the keys of the pitch source / preview tables to the bare host identity;
+    /// old archives may still hold prefixed keys.
     fn normalize_midi_keys(&mut self) {
         self.migrate_legacy_pitch_source_tables();
         let sources = std::mem::take(&mut self.midi_pitch_sources);
@@ -1186,11 +900,8 @@ impl EditState {
             })
             .collect();
     }
-    /// 把旧存档里的 `midi_roles` + `midi_pitch_references` 折算成来源表。
-    ///
-    /// 【为什么值得写】它们是用户手选过的设置：旧版存的是"角色 + 压平方式"，
-    /// 新版存的是"来源 + 掩码"。不迁移的话，所有既有工程打开后来源全部丢失。
-    /// 迁移只发生一次：旧字段 `skip_serializing`，落盘即消失。
+    /// Folds the old `midi_roles` + `midi_pitch_references` into the source table. Happens
+    /// once: the old fields are `skip_serializing`.
     fn migrate_legacy_pitch_source_tables(&mut self) {
         let roles = std::mem::take(&mut self.legacy_midi_roles);
         let references = std::mem::take(&mut self.legacy_midi_pitch_references);
@@ -1216,43 +927,21 @@ impl EditState {
         }
     }
 
-    /// 把旧载荷里"只有显示数组"的用户曲线搬进权威。
-    ///
-    /// # 为什么必须搬
-    ///
-    /// v4 的存档把用户曲线存在 `params.pitch_edit` / `tension_edit` / `extra_curves`。
-    /// v5 只写 `authority`。不搬的话，用户打开的旧工程只要保存一次，那条手画的线
-    /// 就永久消失 —— 它的**唯一副本**就在这个数组里。
-    ///
-    /// # 什么情况下不搬
-    ///
-    /// - `authority` 非空：曲线只是它的视图缓存，搬进去会把同一段编辑写两遍；
-    /// - 帧率对不上：数组下标只有在"一帧 = `frame_period_ms`"成立时才是工程位置，
-    ///   帧率不同说明这份载荷来自别的构建 —— 猜位置比丢掉更糟。此时记一行日志，
-    ///   不阻断整份恢复。
-    ///
-    /// # 为什么要逐个根做
-    ///
-    /// 权威按根（轨）组织，一份"没有身份"的根也会被搬：它的数据留着、不套用
-    /// （见 `restore` 的 `unbound` 处置），但至少不会在保存时被静默抹掉。
+    /// Moves user curves that exist only as display arrays in an old payload into the
+    /// authority. Skipped when the authority is non-empty or when the frame rate does not
+    /// match (positions cannot be guessed).
     fn adopt_legacy_curves(&mut self) {
-        // 读的一侧不能因为一条曲线搬不动就拒收整份工程：记一行日志，其余照常。
+        // The read side must not reject the whole project over one curve: log and continue.
         if let Err(reason) = self.absorb_display_only_curves() {
             crate::log_line(&format!("[state] legacy curves not adopted: {reason}"));
         }
     }
 
-    /// 把 `params` 里"只在显示数组里"的用户曲线搬进权威（幂等）。
-    ///
-    /// 只在权威为空时搬：权威非空说明曲线已经是它的视图缓存，再搬一次会把同一段
-    /// 编辑写成两份。搬完 `params` 保持不变 —— 读的一侧还要靠它物化视图，
-    /// 写的一侧紧接着就会把数组丢掉。
+    /// Moves user curves that exist only in display arrays in `params` into the authority
+    /// (idempotent). Only when the authority is empty; `params` stays unchanged afterwards.
     fn absorb_display_only_curves(&mut self) -> Result<(), String> {
         for (root, params) in self.params.clone() {
-            // 【判据必须按根，不能按整份载荷】"权威为空"是一个**逐根**的事实：
-            // 一条轨已经画过线、另一条轨刚通过 `merge_params` 提交了显示数组时，
-            // 整份判据会跳过第二条 —— 它的曲线随即被写出去的一侧丢掉。真机表现是
-            // "只画一条轨没问题，画第二条轨就丢"。
+            // The criterion is per root, not per payload: "authority is empty" is a per-root fact.
             if self
                 .authority
                 .root(&root)
@@ -1260,16 +949,15 @@ impl EditState {
             {
                 continue;
             }
-            // 【为什么写存档时失败要报错】`encode` 的调用方把错误降级成空载荷 ——
-            // 但"搬不进来"意味着这条曲线**只**存在于显示数组里，而写出去的一侧
-            // 只有权威。静默丢一条曲线比报一句"参数帧超预算"严重得多。
+            // Report failure: the curve exists only in the display array, so dropping it
+            // silently would be worse than an error.
             self.authority.adopt_legacy_display(&root, &params)?;
         }
         self.authority.sanitize();
         Ok(())
     }
 
-    /// 恢复使乐观并发revision前进，防止旧GUI再次覆盖宿主undo/恢复。
+    /// Restore advances the optimistic-concurrency revision (an old GUI cannot overwrite it).
     pub fn restore(&mut self, bytes: &[u8]) -> Result<(), String> {
         if bytes.is_empty() {
             return Ok(());
@@ -1278,16 +966,10 @@ impl EditState {
             return Err("state too large".into());
         }
         let value: serde_json::Value = crate::state_codec::decode(bytes)?;
-        // 【为什么区分"更新版保存"与"损坏"】两者此前都报同一句
-        // `unsupported state version`，用户看到"编辑全没了"却不知道原因。版本高于本
-        // 构建时明确说明"由更新的插件保存"，让人知道该升级而不是以为档坏了。
         let version = value["version"].as_u64().unwrap_or(0);
-        // 【单一版本，不做迁移】读到别的代际一律拒绝，并把"为什么没有迁移"说清楚 ——
-        // 用户（开发者）看到的是一句可行动的话，而不是一条 serde 报错或静默丢数据。
-        //
-        // 【v4 是例外，而且只在读的一侧】v4 是**已经写出来**的工程文件（裸 JSON，
-        // 曲线在 `params` 里）。它不需要"代际迁移"，只需要 `adopt_legacy_curves`
-        // 把唯一的那份用户数据搬进权威 —— 见下面。写出去的一律是 v5。
+        // Single version, no migration: reject other generations with an actionable message.
+        // v4 is the exception (read side only): `adopt_legacy_curves` moves its curves into
+        // the authority; what is written is always v5.
         let legacy_json = version == 4;
         if version != Self::STATE_VERSION && !legacy_json {
             return Err(format!(
@@ -1301,21 +983,12 @@ impl EditState {
         restored.groups.validate()?;
         restored.validate_fades()?;
         restored.authority.sanitize();
-        // 【v4 的曲线只有一份副本】搬进权威之后 `params` 里的数组就只是缓存，
-        // 下一次 `encode` 会把它丢掉 —— 这是"读旧、写新"的唯一时点。
+        // v4 curves have a single copy: after this they only live in the authority.
         restored.adopt_legacy_curves();
-        // 【加载即修复】历史存档可能带着层内重叠（旧版本能写进去）。`sanitize` 在
-        // 上面已经跑过：无效 run 被丢弃、重叠被规范化 —— 读回来就是一份合法权威。
+        // Repair on load: drop invalid runs and normalize overlaps from historic archives.
         restored.authority.sanitize();
-        // 【为什么逐条降级而不是整份拒绝】此前这里只要有一条记录没有身份就 `Err`，
-        // 而两条恢复通道对这个错误的处置都是"整份不恢复"：ARA 存档那条只 `log::error!`
-        // 然后 `return Ok(())`（宿主以为成功），VST3 `setState` 那条把错误传上去
-        // （整块组件状态一起失败）。两种结局都是"用户所有参数变回默认值"。
-        //
-        // 现在：没有身份的条目进 `unbound`，其余照常。它们的**数据不丢**（仍在
-        // `params` / `tracks` 里，也会被原样写回下一份存档），只是**不套用** ——
-        // 按会话序号猜归属是被明确禁止的（见 `reconcile` 的冷恢复分支），
-        // 而"保留但不猜"既守住了那条红线，又不再拿整份载荷陪葬。
+        // Degrade per entry instead of rejecting the whole payload: entries without identity
+        // go to `unbound` (data kept, not applied); never guess ownership by session ordinal.
         restored.unbound = restored
             .tracks
             .iter()
@@ -1344,12 +1017,6 @@ impl EditState {
 #[cfg(test)]
 mod tests;
 
-/// 存档体积与**编辑量**成正比，与工程长度无关。
-///
-/// # 这三个预算为什么必须断言
-///
-/// 旧载荷里三个 19,300 样本的默认数组占了 251 KB（一份 96.5 秒的工程）。
-/// 没有预算就一定会再长回去：任何"顺手把某个缓存也存一下"的改动都不会有人拦住。
-/// 预算写成断言，越界的那一刻就有一条失败的测试指着它。
+/// Archive size budgets (scales with editing, not project length).
 #[cfg(test)]
 mod budget_tests;

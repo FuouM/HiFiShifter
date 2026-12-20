@@ -1,13 +1,14 @@
-//! 用真实 ARA 扩展回调验证 renderer 分配通知与两种释放顺序，不伪造宿主模型数据。
+//! Verifies renderer assignment notifications and both release orders with real ARA extension
+//! callbacks, without faking host model data.
 
 use ara2_bridge::core::ApiGeneration;
 use ara2_bridge::plugin::{ExtensionBinding, ExtensionRoles};
 use std::sync::{Arc, Mutex};
 
-/// 分配观察器事件：`(role bits, 区域键列表)`。
+/// Assignment observer event: `(role bits, region key list)`.
 type AssignmentEvents = Arc<Mutex<Vec<(i32, Vec<usize>)>>>;
 
-/// editor sequence 也是实际分配输入，新增/删除必须通知而非只有 region 通知。
+/// The editor sequence is an actual assignment input too: add/remove must notify, not only regions.
 #[test]
 fn editor_sequences_notify_without_affecting_playback_roles() {
     let events = Arc::new(Mutex::new(Vec::new()));
@@ -27,7 +28,7 @@ fn editor_sequences_notify_without_affecting_playback_roles() {
     .unwrap();
     let mut identity = 0_u8;
     let key = (&raw mut identity) as usize;
-    // SAFETY: 真实扩展接口及 sequence 不透明身份在全部回调期间存活。
+    // SAFETY: the real extension interface and the opaque sequence identity outlive all callbacks.
     unsafe {
         let instance = &*binding.as_raw();
         let api = &*instance.editorRendererInterface;
@@ -40,7 +41,8 @@ fn editor_sequences_notify_without_affecting_playback_roles() {
     );
 }
 
-/// 观察器重入查询不能卡住分配锁；锁若未释放，超时后报告明确失败。
+/// A reentrant observer query must not hold the allocation lock; if it is not released, report
+/// a clear failure after a timeout.
 #[test]
 fn observer_runs_after_assignment_locks_are_released() {
     let target = Arc::new(Mutex::new(None::<std::sync::Weak<ExtensionBinding>>));
@@ -73,7 +75,7 @@ fn observer_runs_after_assignment_locks_are_released() {
         .unwrap();
 }
 
-/// 两个 playback renderer 的宿主分配必须分别通知，remove 后不能留下区域。
+/// Two playback renderers' host assignments notify separately; no region remains after remove.
 #[test]
 fn native_assignments_notify_each_renderer_independently() {
     let events_a = Arc::new(Mutex::new(Vec::new()));
@@ -94,7 +96,8 @@ fn native_assignments_notify_each_renderer_independently() {
     let mut identity_b = 0_u8;
     let key_a = (&raw mut identity_a) as usize;
     let key_b = (&raw mut identity_b) as usize;
-    // SAFETY: 扩展及 lease 存活；区域键是只作为不透明身份传递的独立地址。
+    // SAFETY: the extension and lease are alive; region keys are independent addresses passed only
+    // as opaque identities.
     unsafe {
         let a = &*binding_a.as_raw();
         let b = &*binding_b.as_raw();
@@ -108,7 +111,8 @@ fn native_assignments_notify_each_renderer_independently() {
     assert_eq!(*events_b.lock().unwrap(), [(1, vec![key_b])]);
 }
 
-/// controller 先销毁时接口内存仍被 companion 保留，但不得再改变分配。
+/// When the controller is destroyed first the interface memory is still kept by the companion,
+/// but it must no longer change assignments.
 #[test]
 fn controller_first_teardown_tombstones_native_assignment_calls() {
     let events = Arc::new(Mutex::new(Vec::new()));
@@ -123,7 +127,8 @@ fn controller_first_teardown_tombstones_native_assignment_calls() {
     .unwrap();
     let mut identity = 0_u8;
     lease.destroy();
-    // SAFETY: binding 保留接口 storage，销毁 lease 只撤销控制器访问。
+    // SAFETY: the binding keeps the interface storage; destroying the lease only revokes
+    // controller access.
     unsafe {
         let instance = &*binding.as_raw();
         let api = &*instance.playbackRendererInterface;
@@ -133,7 +138,8 @@ fn controller_first_teardown_tombstones_native_assignment_calls() {
     assert!(events.lock().unwrap().is_empty());
 }
 
-/// companion 先释放时 controller lease 必须继续保留接口内存到最后一次宿主调用。
+/// When the companion is released first, the controller lease must keep the interface memory
+/// until the last host call.
 #[test]
 fn companion_first_teardown_keeps_native_storage_alive() {
     let events = Arc::new(Mutex::new(Vec::new()));
@@ -151,7 +157,7 @@ fn companion_first_teardown_keeps_native_storage_alive() {
     assert!(lease.storage_is_alive());
     let mut identity = 0_u8;
     let key = (&raw mut identity) as usize;
-    // SAFETY: lease 在调用完成前保留完整 allocation。
+    // SAFETY: the lease keeps the whole allocation until the call completes.
     unsafe {
         let instance = &*raw;
         let api = &*instance.playbackRendererInterface;

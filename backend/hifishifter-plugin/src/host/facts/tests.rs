@@ -75,10 +75,9 @@ fn clip() -> Clip {
     .expect("clip parses")
 }
 
-/// **不变量：宿主倍率必须进 clip。**
-///
-/// 【为什么钉死】这是外场那条«拉伸一个 item，虚线纹丝不动、声音也不对»的根因：
-/// 投影只写位置与长度，倍率留在 1.0 ⇒ 布局键不变 ⇒ 原线不重组装 ⇒ 渲染 F0 映射错。
+/// **Invariant: the host rate must reach the clip.** Field root cause of "stretching an item
+/// leaves the line unchanged and the sound wrong": the rate stayed 1.0, so the layout key was
+/// unchanged and the F0 mapping stale.
 #[test]
 fn the_host_playback_rate_reaches_the_clip() {
     let mut clip = clip();
@@ -93,9 +92,8 @@ fn the_host_playback_rate_reaches_the_clip() {
     assert!((clip.length_sec - 0.5).abs() < 1e-9);
 }
 
-/// **不变量：同一份宿主事实重复投影不得再报«变了»。**
-///
-/// 浮点抖动每轮算一次«变化»会让渲染缓存永久失效（空闲工程 4–30 Hz 重渲）。
+/// **Invariant: projecting the same host facts again must not report "changed".** Float jitter
+/// counted as change would invalidate the render cache forever (4-30 Hz re-render when idle).
 #[test]
 fn projecting_the_same_facts_twice_converges() {
     let mut clip = clip();
@@ -109,7 +107,7 @@ fn projecting_the_same_facts_twice_converges() {
     assert!(!second.changed, "second projection must be a no-op");
 }
 
-/// **不变量：item 层倍率与 take 层倍率不能乘两遍。**
+/// **Invariant: the item-layer and take-layer rates must not be multiplied twice.**
 #[test]
 fn the_clip_level_rate_is_not_multiplied_twice() {
     let mut clip = clip();
@@ -123,7 +121,7 @@ fn the_clip_level_rate_is_not_multiplied_twice() {
     );
 }
 
-/// **不变量：没有宿主 item 时一个字段都不写。**
+/// **Invariant: no field is written when there is no host item.**
 #[test]
 fn a_clip_without_a_host_item_is_untouched() {
     let mut clip = clip();

@@ -1,24 +1,18 @@
-//! 内容锚定的集成用例：从「宿主报的位置」到「实测的位置」。
-//!
-//! 这些用例不碰宿主、不碰音频设备。它们把一张真实的映射表 + 一份真实的磁带探针
-//! 塞进 CaptureStore，然后问同一个问题：**这一块被当成工程哪一段**。
-//!
-//! 【为什么值得单独一个文件】这是本轮唯一改变声音位置的决定，而它在产物上的三种错误
-//! 形态（整段平移、按旧光标平移、根本没锚）完全同形 —— 都是「某段音频出现在错误的
-//! 时间上」。把它钉在这里，比在日志里读 anchor=playhead 可靠得多。
+//! Content-anchoring integration cases: from the host-reported position to the measured one.
+//! No host or audio device; the three wrong shapes (shift, old cursor, no anchor) look alike.
 
 use super::*;
 use hifishifter_capture::anchor_probe::{ProbeBlock, TapeSamples};
 use hifishifter_capture::project_map::{AnchorPolicy, AnchorSource, ProjectMapSegment};
 
 const RATE: i64 = 48_000;
-/// 片段起点：15.000 s。
+/// Clip start: 15.000 s.
 const CLIP_START: i64 = 15 * RATE;
-/// 现场那个「上一次的光标」：39.396 s。
+/// The field's "previous cursor": 39.396 s.
 const CURSOR: i64 = 1_891_012;
 const BLOCK: usize = 960;
 
-/// 一份可控的干声素材（确定性的非周期噪声）。
+/// A controllable dry-sound material (deterministic aperiodic noise).
 struct TestTape {
     left: Vec<f32>,
     covered: Vec<std::ops::Range<i64>>,
@@ -51,7 +45,7 @@ fn noise(frames: usize, seed: u64) -> Vec<f32> {
         .collect()
 }
 
-/// 一段 4 秒素材 + 一张「整段对应片段 [15 s, 19 s)」的映射表。
+/// A 4 s material plus a mapping table that maps the whole of it to the clip [15 s, 19 s).
 fn fixture() -> (Arc<ExtensionOwner>, Vec<f32>) {
     let owner = Arc::new(ExtensionOwner::default());
     let tape = TestTape {
@@ -95,16 +89,13 @@ fn anchor_source(owner: &ExtensionOwner) -> Option<AnchorSource> {
     )
 }
 
-/// **本轮的主用例：Render As 的锚点从「光标」挪到「内容」。**
-///
-/// 【现场原形】渲染范围 [15.000, 46.681]，光标停在 39.396 s。宿主首块报
-/// projectTimeSamples = 1 891 012，而喂进来的内容是**片段起点**。位置规则给出
-/// project_zero = 1 891 012（整条渲染右移 24.396 s），内容判定给出 720 000。
+/// Main case: the Render As anchor moves from the cursor to the content (cursor 39.396 s, fed
+/// content is the clip start; the position rule would shift the render by 24.396 s).
 #[test]
 fn a_render_anchored_on_the_cursor_is_moved_to_the_content() {
     let (owner, samples) = fixture();
     let block = samples[0..BLOCK].to_vec();
-    // 喂入域第 0 帧就是片段起点；宿主读数（光标）落在片段窗口里，位置规则会信它。
+    // Feed-domain frame 0 is the clip start; the cursor lies inside the clip window.
     assert_eq!(project(&owner, 0, CURSOR, &block), CLIP_START);
     assert_eq!(
         anchor_source(&owner),
@@ -113,10 +104,7 @@ fn a_render_anchored_on_the_cursor_is_moved_to_the_content() {
     );
 }
 
-/// **不变量：从播放头起播的预览逐帧不变。**
-///
-/// 【为什么这条必须留】§1.4 的预览现场（raw=720000 tape=23728 project=743728）
-/// 无法区分「按播放头锚」与「按片段起点锚」—— 三者同值。新判据必须让这一条保持原样。
+/// Invariant: a preview started from the playhead is unchanged frame by frame.
 #[test]
 fn a_preview_that_starts_mid_item_is_unchanged() {
     let (owner, samples) = fixture();
@@ -131,24 +119,19 @@ fn a_preview_that_starts_mid_item_is_unchanged() {
     assert_eq!(anchor_source(&owner), Some(AnchorSource::Content));
 }
 
-/// **不变量：一条喂入流的锚点只赋值一次。**
-///
-/// 【为什么】中途改锚点等于在产物中间切一刀 —— 前一半按 A 播、后一半按 B 播，而用户
-/// 听到的是「某一段突然重复/跳了一段」。
+/// Invariant: a feed stream's anchor is assigned only once.
 #[test]
 fn the_anchor_is_assigned_exactly_once_per_feed() {
     let (owner, samples) = fixture();
     let first = samples[0..BLOCK].to_vec();
     assert_eq!(project(&owner, 0, CURSOR, &first), CLIP_START);
-    // 150 块之后，锚点与它记下的首块读数都必须原样不动（150 × 960 = 144 000 帧，
-    // 仍在 4 秒素材之内 —— 走出素材之后「没有映射」是**正确**答案，那会把这条
-    // 用例变成一条关于素材长度的用例）。
+    // After 150 blocks (144 000 frames, within the 4 s material) the anchor must be unchanged.
     let mut tape_frame = 0_i64;
     for index in 0..150 {
         tape_frame += BLOCK as i64;
         let offset = (index as usize * BLOCK) % (samples.len() - BLOCK);
         let block = samples[offset..offset + BLOCK].to_vec();
-        // 后续块一律报同一个宿主读数（钉住流的真实形状）。
+        // Later blocks all report the same host reading (the real shape of a pinned stream).
         let position = project(&owner, tape_frame, CURSOR, &block);
         assert_eq!(
             position,
@@ -158,20 +141,14 @@ fn the_anchor_is_assigned_exactly_once_per_feed() {
     }
 }
 
-/// **不变量：定稿之后内容变了也不重锚。**
-///
-/// 【为什么】渲染中宿主喂的内容可能与素材不完全一致（上游 FX、速率变化）。那时正确的
-/// 行为是**继续按已定的锚点播完**，而不是在中途换一个零点 —— 后者会把整段产物切成
-/// 两截，而两截各自「看起来合理」。
+/// Invariant: once finalized, a content change does not re-anchor.
 #[test]
 fn a_decided_anchor_never_changes_mid_feed() {
     let (owner, samples) = fixture();
     let first = samples[0..BLOCK].to_vec();
     assert_eq!(project(&owner, 0, CURSOR, &first), CLIP_START);
-    // 换一份完全不相干的内容（另一段噪声），宿主读数不变 —— 同一条喂入流。
-    // 【为什么 hint 必须不变】缓存键是 `(映射代次, first_raw)`：hint 一变就是
-    // **另一条**喂入流，那时重锚是正确行为。这条用例问的是「同一条流里内容变了
-    // 会怎样」。
+    // Swap in unrelated content with the same host reading: the same feed stream (the cache key is
+    // `(mapping generation, first_raw)`).
     let other = noise(BLOCK, 99);
     let position = project(&owner, BLOCK as i64, CURSOR, &other);
     assert_eq!(
@@ -182,7 +159,7 @@ fn a_decided_anchor_never_changes_mid_feed() {
     assert_eq!(anchor_source(&owner), Some(AnchorSource::Content));
 }
 
-/// **开关仍然可观测**：强制 clip 时内容判定不参与。
+/// The switch stays observable: with a forced clip the content verdict does not take part.
 #[test]
 fn a_forced_policy_skips_the_content_probe() {
     let (owner, samples) = fixture();
@@ -202,7 +179,7 @@ fn a_forced_policy_skips_the_content_probe() {
     );
 }
 
-/// 本流最近一次求解锚点时记下的「为什么没有位置」。
+/// Why the latest anchor solve of this stream found no position.
 fn absence(owner: &ExtensionOwner) -> AnchorAbsence {
     AnchorAbsence::from_code(
         owner.streams[ProcessStream::Realtime.index()]
@@ -211,12 +188,8 @@ fn absence(owner: &ExtensionOwner) -> AnchorAbsence {
     )
 }
 
-/// **静音块没有锚点是设计，不是缺陷 —— 而且它必须能说出自己是哪一种。**
-///
-/// 【现场原形】VEGAS 的渲染从片段之前 1.2 s 开始，开头几块是 −102 dBFS 的数字静音，
-/// 接着是一个 128 帧的过短块。探测按设计不为它们定稿（静音块在任何锚点下输出都是
-/// 静音），于是输出退回直通 —— 而当时那条日志以 WARN 打出来，长得与真正的
-/// 「映射表没到」一模一样。区分它们的唯一办法，是把原因**带出求解函数**。
+/// A silent block having no anchor is by design and must say which kind it is (VEGAS renders start
+/// with digital silence; the cause is carried out of the solve function).
 #[test]
 fn a_silent_head_says_why_it_has_no_anchor() {
     let (owner, _samples) = fixture();
@@ -229,7 +202,8 @@ fn a_silent_head_says_why_it_has_no_anchor() {
     );
 }
 
-/// **过短块同理**：128 帧折不出足够的包络格，探测回答 `short`。
+/// Too-short blocks likewise: 128 frames cannot fold enough envelope cells, the probe answers
+/// `short`.
 #[test]
 fn a_block_shorter_than_the_probe_needs_says_short() {
     let (owner, samples) = fixture();
@@ -239,11 +213,7 @@ fn a_block_shorter_than_the_probe_needs_says_short() {
     assert!(absence(&owner).is_expected());
 }
 
-/// **没有映射表是缺陷**：同样的「没有位置」，但它必须留在 WARN 上。
-///
-/// 【为什么这条是这组用例的重点】静音块与空映射表在输出上完全同形（都退回直通）。
-/// 如果两者的原因被压成同一个值，「按设计」的那一种就会把「真的不知道」一起降级 ——
-/// 下一次现场就再也看不见真正的缺陷了。
+/// A missing mapping table is a defect: the same "no position" but it stays at WARN.
 #[test]
 fn an_empty_map_is_never_an_expected_absence() {
     let owner = Arc::new(ExtensionOwner::default());
@@ -256,7 +226,7 @@ fn an_empty_map_is_never_an_expected_absence() {
     );
 }
 
-/// 每个原因都有独立的编码与名字，且只有「静音 / 过短」算设计。
+/// Every cause has its own code and name, and only "silence / short" count as by design.
 #[test]
 fn every_absence_round_trips_and_only_the_expected_ones_are_quiet() {
     let all = [

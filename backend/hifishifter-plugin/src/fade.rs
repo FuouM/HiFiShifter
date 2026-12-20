@@ -1,4 +1,7 @@
-//! HiFiShifter自有渐变形状；长度仍由REAPER item管理，音频仅在ARA明确委托的边界处理。
+//! HiFiShifter's own fade shapes; length stays with the REAPER item, audio is handled only at
+//! edges ARA explicitly delegates.
+//!
+//! Design notes: docs/backend/hifishifter-plugin/fade.md
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -19,11 +22,8 @@ impl Default for FadeStyle {
     }
 }
 impl FadeStyle {
-    /// 曲率和预设沿原内核定义校验；不把任意NaN/未知大数保存到宿主组件state。
-    ///
-    /// 【为什么形状用 `is_supported_fade_shape` 而不是 `0.0..7.0`】后者把 `6.5` 当合法，
-    /// 而 `resolve_shape` 对 `0.5`/`3.7` 这类值会**静默退化为线性** —— 存得进去、读回来
-    /// 却变了样。这里与内核曲线族的接受域逐字对齐（整数 `0..=6` 或官方小数变体）。
+    /// Curvature and preset are validated as in the kernel; never store NaN or unknown large
+    /// values into the host component state. Shape uses `is_supported_fade_shape`, not `0.0..7.0`.
     pub fn validate(&self) -> Result<(), String> {
         if [self.in_shape, self.out_shape]
             .iter()
@@ -42,16 +42,15 @@ impl FadeStyle {
 mod tests {
     use super::FadeStyle;
 
-    /// 默认值必须自校验通过 —— 它是新片段/缺字段时的落点。
+    /// The default (the landing value for new clips/missing fields) must validate.
     #[test]
     fn the_default_style_validates() {
         assert!(FadeStyle::default().validate().is_ok());
     }
 
-    /// 形状只在**内核曲线族**的接受域内合法：整数 `0..=6`，或底数为 `1` / `5` / `6`
-    /// 的官方小数变体（如 `1.5` / `6.9`）。`0.5` / `2.5` / `3.7` 这类既不是整数预设、
-    /// 底数又不在 `{1,5,6}` 的值会被 `resolve_shape` **静默退化为线性** —— 存得进去、
-    /// 读回来却变了样，因此必须在这里拒掉。
+    /// A shape is valid only inside the kernel curve family: integers `0..=6`, or the official
+    /// fractional variants with base `1` / `5` / `6` (e.g. `1.5` / `6.9`). Other values would
+    /// silently degrade to linear in `resolve_shape` and must be rejected here.
     #[test]
     fn unsupported_shapes_are_rejected_instead_of_silently_degrading() {
         for shape in [0.5, 2.5, 3.7, 7.0, -1.0, f64::NAN, f64::INFINITY] {
@@ -68,11 +67,9 @@ mod tests {
         }
     }
 
-    /// 整数预设与官方小数变体（底数 1 / 5 / 6）都合法。
-    ///
-    /// 【注意与写回路径的差别】`host_edit::validate_fade_axes` 用的是
-    /// `host_fade_preset_axes` —— 它只认**能映射到预设**的形状，因此 `6.5` 在写回时
-    /// 会被拒。这里存的是曲线族成员，两者口径不同是刻意的：能存下来 ≠ 每个宿主都能写。
+    /// Integer presets and official fractional variants (base 1 / 5 / 6) are valid. Differs
+    /// deliberately from the write-back path (`host_edit::validate_fade_axes` accepts only shapes
+    /// that map to a preset, so `6.5` is rejected there): storable does not mean writable.
     #[test]
     fn integer_presets_and_official_variants_are_accepted() {
         for shape in [0.0, 1.0, 3.0, 6.0, 1.5, 5.2, 6.5, 6.9] {
@@ -85,7 +82,7 @@ mod tests {
         }
     }
 
-    /// 曲率必须在 [-1, 1] 且有限。
+    /// Curvature must be finite and within [-1, 1].
     #[test]
     fn curvature_outside_the_unit_range_is_rejected() {
         for dir in [-1.5, 1.5, f64::NAN, f64::INFINITY] {
@@ -100,7 +97,7 @@ mod tests {
             };
             assert!(style.validate().is_err(), "dir {dir} must be rejected");
         }
-        // 端点本身合法。
+        // Endpoints themselves are valid.
         assert!(FadeStyle {
             in_dir: -1.0,
             out_dir: 1.0,

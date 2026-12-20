@@ -1,18 +1,6 @@
-//! 把"必须跑在宿主线程上"的工作投递过去，并**有界**等待结果。
+//! Posts work that must run on the host thread and waits for the result with a **bounded** wait.
 //!
-//! 【为什么需要它】REAPER 的 `IReaperHostApplication` 只允许在它的 model/UI
-//! 线程上调用（见 `host/reaper/mod.rs` 里五处线程守卫）。而编辑器命令跑在插件的
-//! 私有 GTK 线程与会话 actor 线程上 —— 两条都不是宿主线程。实测日志：
-//!
-//! ```text
-//! [cmd] get_history_state failed:  REAPER geometry queried outside its model/UI thread
-//! [cmd] create_host_track failed:  REAPER project  queried outside its model/UI thread
-//! ```
-//!
-//! 【为什么是"有界等待"而不是阻塞到完成】宿主线程的泵只在它自己进入我们的代码
-//! 时才会跑（`IPlugView::getSize` / `canResize` / `onSize`，以及注册到宿主的
-//! `plugin_register("timer")` 节拍）。宿主完全空闲时泵可能不来 —— 无限等待就是
-//! 编辑器卡死。超时后返回错误，行为退回今天的失败形态，只是多了一行可读的原因。
+//! Design notes: docs/backend/hifishifter-plugin/host/marshal.md
 
 use hifishifter_plugin_core::sync::MutexExt;
 use std::collections::VecDeque;
@@ -20,20 +8,18 @@ use std::ffi::c_void;
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-/// 投递失败的结构化原因。
-///
-/// 【为什么是枚举而不是字符串】上层要按它决定"要不要熔断"：只有「没人来取」说明
-/// 宿主线程真的不可达，而「队列满」「任务 panic」都不该让后续调用一起停摆。
-/// 仓库禁止用字符串子串匹配做错误分类（见 `docs/thread-model.md` §1.3）。
+/// Structured reason for a failed post. An enum, not a string: callers decide whether to trip the
+/// breaker (only "nobody picked it up" means the host thread is unreachable); the repository
+/// forbids substring error classification (see `docs/thread-model.md` section 1.3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum HostThreadError {
-    /// 队列满：泵长期没跑。
+    /// Queue full: the pump has not run for a long time.
     Backlog,
-    /// 到点了没人来取：宿主当前不在我们的回调里。
+    /// Deadline passed with no pickup: the host is not inside our callbacks.
     Unpicked,
-    /// 任务自己 panic 了。
+    /// The task itself panicked.
     Panicked,
-    /// 任务还没开始就被投递方放弃。
+    /// The poster abandoned the task before it started.
     Abandoned,
 }
 
@@ -56,16 +42,13 @@ impl HostThreadError {
     }
 }
 
-/// 投递方默认最多等这么久。取值依据：宿主 UI 线程被占用超过 250 ms 时，用户已经在
-/// 感觉"卡"了，此时返回错误比继续等更诚实。
+/// Default maximum wait of the poster: beyond 250 ms of host UI thread occupation the user already
+/// feels a stall, and returning an error is more honest than waiting.
 pub(crate) const HOST_THREAD_TIMEOUT: Duration = Duration::from_millis(250);
 
-/// 一次 `on_host` 等待的实际上限（`HFS_HOST_WAIT_MS` 可覆盖，见 [`parse_host_wait_ms`]）。
-///
-/// 【为什么读环境变量而不是写死常量】250 ms 是"用户开始觉得卡"的经验值，但现场排障时
-/// 有时需要两个相反的方向：把窗口调大（确认"再等一会儿就好了"，说明宿主只是慢）或调小
-/// （让失败更快暴露，好抓到是谁不泵）。留一个开关与 `HFS_PINNED_FEED` /
-/// `HFS_HOST_WATCHDOG` 同一条纪律：新读数先可关可调，再谈默认值。
+/// Actual limit of one `on_host` wait (`HFS_HOST_WAIT_MS` overrides, see [`parse_host_wait_ms`]).
+/// Tunable for field debugging in both directions (same discipline as `HFS_PINNED_FEED` /
+/// `HFS_HOST_WATCHDOG`).
 pub(crate) fn host_thread_timeout() -> Duration {
     static TIMEOUT: OnceLock<Duration> = OnceLock::new();
     *TIMEOUT.get_or_init(|| {
@@ -74,11 +57,9 @@ pub(crate) fn host_thread_timeout() -> Duration {
     })
 }
 
-/// `HFS_HOST_WAIT_MS` 的解析规则：非数字或缺失一律回落默认值，取值夹在 10 ms–5 s。
-///
-/// 【为什么要有上下界】下界挡住"设成 0 让所有宿主调用立刻失败"这种自伤；上界挡住"设成
-/// 一分钟"，那等于把 `on_host` 变回无界等待 —— 而这条等待的全部意义就是**有界**。
-/// 越界不报错、直接夹住：这是排障开关，不是配置项，失败即静默降级更安全。
+/// Parsing rule of `HFS_HOST_WAIT_MS`: non-numeric or missing falls back to the default, values
+/// are clamped to 10 ms - 5 s (0 would fail every host call at once, a minute would make the wait
+/// unbounded). Out of range is clamped silently: this is a debugging switch, not configuration.
 fn parse_host_wait_ms(raw: Option<&str>) -> Duration {
     const MIN_MS: u64 = 10;
     const MAX_MS: u64 = 5_000;
@@ -87,31 +68,28 @@ fn parse_host_wait_ms(raw: Option<&str>) -> Duration {
         .unwrap_or(HOST_THREAD_TIMEOUT)
 }
 
-/// 队列上限。超过就拒绝新的投递 —— 宁可让调用方拿到"繁忙"，也不要把宿主线程
-/// 变成一个无界的任务池。
+/// Queue limit. Beyond it new posts are refused: better "busy" than an unbounded task pool on the
+/// host thread.
 const QUEUE_CAPACITY: usize = 256;
 
 type Job = Box<dyn FnOnce() + Send + 'static>;
 
-/// 队列里的一件待办：**只许**在 `target` 那条线程上执行。
-///
-/// 【为什么任务要带上目标线程】泵有多个调用者（视图回调、宿主节拍，测试里还有
-/// 别的东西）。没有这条约束时，任何一个泵都可能取走别人的任务，在自己的线程上
-/// 跑它 —— 而任务的全部意义正是"必须跑在那一条线程上"。宿主侧的后果是又变回
-/// `queried outside its model/UI thread`，只是更难查。
+/// A queued item: may run **only** on the `target` thread. Pumps have several callers, and without
+/// this constraint any pump could take another's task and run it on the wrong thread (the host
+/// then reports `queried outside its model/UI thread` again, harder to trace).
 struct Queued {
     target: std::thread::ThreadId,
     job: Job,
-    /// 入队时刻（清退阈值的依据）。
+    /// Enqueue time (basis of the eviction threshold).
     queued_at: Instant,
-    /// 投递入口（[`scoped`] / [`post_owned`]），决定清退阈值。
+    /// Entry point ([`scoped`] / [`post_owned`]); decides the eviction threshold.
     kind: EntryKind,
-    /// 投递方线程名（诊断：pending 直方图按它分组）。
+    /// Poster thread name (diagnostics: the pending histogram groups by it).
     caller: &'static str,
 }
 
 thread_local! {
-    /// 本线程名字的 `'static` 化缓存（每线程只分配一次，供 `Queued::caller` 用）。
+    /// `'static` cache of this thread's name (allocated once per thread, for `Queued::caller`).
     static THREAD_LABEL: &'static str = {
         let name = std::thread::current().name().unwrap_or("unnamed").to_owned();
         Box::leak(name.into_boxed_str()) as &'static str
@@ -122,7 +100,7 @@ fn thread_label() -> &'static str {
     THREAD_LABEL.with(|label| *label)
 }
 
-/// pending 队列按投递线程名分组的直方图（`name:count,name:count`）。
+/// Histogram of the pending queue grouped by poster thread name (`name:count,name:count`).
 pub(crate) fn pending_summary() -> String {
     let pending = lock_queue();
     if pending.is_empty() {
@@ -139,15 +117,14 @@ pub(crate) fn pending_summary() -> String {
         .join(",")
 }
 
-/// 投递入口 → 清退阈值。
+/// Entry point -> eviction threshold.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum EntryKind {
-    /// `scoped`：借用投递方栈帧，投递方超时即放弃（`Abandoned`）；
-    /// [`MAX_QUEUE_AGE`] 清退即可。
+    /// `scoped`: borrows the poster's stack frame and is abandoned on timeout (`Abandoned`);
+    /// [`MAX_QUEUE_AGE`] eviction suffices.
     Scoped,
-    /// `post_owned`：拥有自己的数据。目标线程多为 ARA 模型线程 —— 它的泵**只在
-    /// 宿主进入模型回调时运行**，宿主暂停/失焦几分钟是常态；[`MAX_OWNED_QUEUE_AGE`]
-    /// 给它们足够的存活期，见该常量的说明。
+    /// `post_owned`: owns its data; target is mostly the ARA model thread, whose pump runs only when
+    /// the host enters a model callback ([`MAX_OWNED_QUEUE_AGE`]).
     Owned,
 }
 
@@ -160,7 +137,7 @@ fn lock_queue() -> std::sync::MutexGuard<'static, VecDeque<Queued>> {
     queue().lock_or_recover()
 }
 
-/// 取出一件**属于当前线程**的待办；别人的任务原地不动。
+/// Takes one item **belonging to the current thread**; other threads' tasks stay in place.
 fn take_one() -> Option<Job> {
     let current = std::thread::current().id();
     let mut pending = lock_queue();
@@ -168,33 +145,17 @@ fn take_one() -> Option<Job> {
     pending.remove(index).map(|entry| entry.job)
 }
 
-/// 队列条目的最长滞留时间；超过即按「目标线程已死」清退。
-///
-/// 【为什么需要清退】`editor::host_threads::deliver` 超时返回 `Queued` 后任务
-/// **留在队列里**；若该文档此后再无模型回调（文档已关、宿主不再进入
-/// `endEditing`），任务（持有 `PlaybackEndpoint` 的 Arc 等）既不执行也不被逐出。
-/// 这是慢性侵蚀：满 [`QUEUE_CAPACITY`] 后 `scoped`/`post_owned` 对**所有**线程
-/// 失败 —— 全插件表现为 "host thread queue is full"。60 s 远大于任何合法等待
-/// （宿主节拍 30 Hz、UI 泵随每次窗口回调运行），滞留这么久只可能是目标线程
-/// 不会再泵了。
-///
-/// 【为什么丢弃是安全的】`scoped` 条目被投递方放弃时槽位已置 `Abandoned`，
-/// ticket 的执行入口对 `Abandoned` 直接返回、绝不解引用借用指针；而直接 drop
-/// 连执行入口都不会碰到，只递减引用计数。`post_owned` 条目拥有自己的数据。
+/// Maximum age of a queue entry (60 s); beyond it the target thread is judged dead and the entry
+/// is evicted. Eviction is safe: abandoned `scoped` entries are never dereferenced and dropping
+/// only decrements a refcount. See the design notes.
 const MAX_QUEUE_AGE: Duration = Duration::from_secs(60);
 
-/// `post_owned` 条目的清退阈值（10 分钟）。
-///
-/// 【为什么与 [`MAX_QUEUE_AGE`] 分开】60 s 的论证对**窗口线程**成立（泵随视图回调
-/// /节拍持续运行），对**模型线程**不成立：它的泵只在宿主进入模型回调时运行，
-/// 宿主暂停/失焦几分钟里一次都不来。全局队列上，窗口线程的泵会顺手清退**别人的**
-/// 条目 —— 60 s 会把用户按过、拿到「已排队」回执的 Start/Stop 静默丢掉：按了播放，
-/// 60 s 后宿主恢复却什么都不发生。十分钟足够跨过一次暂停，又不至于让死文档的
-/// 任务永久占着队列（侵蚀仍有界）。清退时升格为 Error 日志：这是「用户的一个
-/// 意图被丢了」，不是普通的卫生清理。
+/// Eviction threshold of `post_owned` entries (10 minutes). Separate from [`MAX_QUEUE_AGE`]: the
+/// model thread's pump only runs when the host enters a model callback, so 60 s would silently drop
+/// a Start/Stop the user pressed. Eviction is logged at Error ("a user intent was lost").
 const MAX_OWNED_QUEUE_AGE: Duration = Duration::from_secs(600);
 
-/// 清退滞留超限的条目（[`pump`] 每次顺手做一次；代价是一次线性扫描）。
+/// Evicts entries that stayed too long ([`pump`] does it each call; cost is one linear scan).
 fn evict_expired() {
     let now = Instant::now();
     let mut scoped_evicted = 0_usize;
@@ -246,7 +207,7 @@ fn evict_expired() {
     }
 }
 
-/// 拒投时记一行（限流）：目标线程与当前深度，排障时看得见"为什么满"。
+/// Logs one (rate-limited) line on refusal: target thread and current depth show "why full".
 fn log_queue_rejected(target: std::thread::ThreadId, depth: usize) {
     hifishifter_kernel::log_limiter::emit_limited_key(
         log::Level::Warn,
@@ -299,13 +260,9 @@ pub(crate) fn pump_with_budget(budget: &mut super::work_budget::WorkBudget) {
     }
 }
 
-/// 执行一个 `post_owned` 任务，并拦住它的 panic。
-///
-/// 【为什么必须在这里 catch】这类任务多为 `PlaybackRequest`（vendored bridge 的
-/// FFI 封装），在宿主线程的视图回调/节拍泵里执行；panic 会一路穿过 `pump()`
-/// 越过 `extern "system"` 边界 —— 那是 abort，也就是整个宿主退出。与
-/// [`Ticket::run`]（scoped 路径）的拦截对称：scoped 的 panic 有投递方等着的槽位
-/// 可写，owned 任务没有，所以只留一行 Error 日志。
+/// Runs a `post_owned` task and catches its panic: a panic crossing `pump()` and the
+/// `extern "system"` boundary aborts the whole host. Symmetric to [`Ticket::run`]; a `scoped`
+/// panic has a slot to write to, an owned task has none, so only an Error line is left.
 fn run_owned_job(job: Job) {
     let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job));
     if outcome.is_err() {
@@ -319,29 +276,16 @@ fn run_owned_job(job: Job) {
     }
 }
 
-/// 队列里还有多少待办（诊断用）。
+/// How many items remain in the queue (diagnostics).
 pub(crate) fn pending() -> usize {
     lock_queue().len()
 }
 
-/// 在宿主线程上执行 `job`，并让**投递方原地阻塞**到它完成。
-///
-/// 【为什么不是 `Send + 'static` 的普通任务队列】宿主调用链的实参全是借用
-/// （`&self`、`&stamp`、`&authorized`），把 `'static` 加进去会顺着
-/// `ExtensionOwner` → 命令分派 → 测试一路传播，改造面从"每个入口三行"变成
-/// "整个编辑器换形状"。而这里真正需要的保证只有一条：
-///
-/// > 任务执行期间，投递方**不会**同时访问被借用的数据。
-///
-/// 投递方在返回前一直阻塞（或已把槽位标记为放弃），所以这条保证成立 —— 它与
-/// `std::thread::scope` 对"自己新建的线程"给出的保证是同一件事，只是这里的执行者
-/// 不是我们 spawn 的线程，而是由宿主回调驱动的泵。**唯一**的 unsafe 就是把闭包指针
-/// 的生存期擦成 `*mut c_void`：它不会活得比投递方的栈帧更久。
-///
-/// 【放弃协议为什么必须是两态】超时后直接把任务从队列里删掉是不安全的：宿主线程
-/// 可能**正在**执行它。因此放弃只在 `Pending` 下生效（任务还没开始，永远看不到被
-/// 借用的数据）；一旦状态已经是 `Running`，投递方就必须继续等 —— 那一刻宿主线程
-/// 确实在泵，任务会很快结束。
+/// Runs `job` on the host thread and blocks the **poster in place** until it finishes. Not a
+/// `Send + 'static` queue because host call chains take borrowed arguments; the guarantee needed is
+/// "the poster does not touch the borrowed data while the task runs", which holds because the
+/// poster blocks (or marked the slot abandoned). The only `unsafe` erases the closure pointer's
+/// lifetime. Abandoning is two-state: only `Pending` may be abandoned, `Running` must be awaited.
 pub(crate) fn scoped<R: Send, F: FnOnce() -> R>(
     target: std::thread::ThreadId,
     job: F,
@@ -380,13 +324,8 @@ pub(crate) fn scoped<R: Send, F: FnOnce() -> R>(
     output.ok_or(HostThreadError::Abandoned)
 }
 
-/// 等一次投递完成；超时且尚未开始就放弃。
-///
-/// 【为什么按 deadline 而不是"醒一次就判超时"】`Condvar::wait_timeout` 允许**虚假唤醒**：
-/// 它可能不到点就返回。旧实现醒来看到 `Pending` 就放弃，于是宿主只是"还没轮到泵"的一次
-/// 抖动会被当成"没人取件"，投递方拿到 `Unpicked` —— 测试 `scoped_times_out_when_nobody_pumps`
-/// 在 4 核 runner 上偶发失败正是这个（实测 elapsed 不到 250 ms 就返回了）。
-/// 现在只有真的过了 deadline 才放弃；被提前唤醒就重新判状态继续等。
+/// Waits for a post to finish; abandons on timeout if it has not started. Judged by deadline, not
+/// "one wake-up means timeout": `Condvar::wait_timeout` may wake spuriously.
 fn wait(slot: &Slot) -> Result<(), HostThreadError> {
     let timeout = host_thread_timeout();
     let deadline = Instant::now() + timeout;
@@ -399,7 +338,8 @@ fn wait(slot: &Slot) -> Result<(), HostThreadError> {
             SlotState::Abandoned => return Err(HostThreadError::Abandoned),
             SlotState::Pending | SlotState::Running => {}
         }
-        // 已经开始执行 ⇒ 必须等它跑完（没有 deadline），否则被借用的数据会在执行中途失效。
+        // Already running => must wait for it (no deadline), or the borrowed data would become
+        // invalid mid-execution.
         let remaining = if matches!(&*state, SlotState::Running) {
             timeout
         } else {
@@ -411,35 +351,23 @@ fn wait(slot: &Slot) -> Result<(), HostThreadError> {
             .unwrap_or_else(|error| error.into_inner());
         state = next;
         if !timed_out.timed_out() {
-            // 被通知唤醒：重新判状态，不把"醒来"当成"超时"。
+            // Woken by notification: re-judge the state, never treat waking as timeout.
             continue;
         }
-        // 【为什么以单调钟复核】Condvar 在 Windows 上按毫秒截断等待时长，
-        // WAIT_TIMEOUT 可能比 remaining 提前 ≤1ms 返回；据此直接放弃会让
-        // scoped 比 HOST_THREAD_TIMEOUT 早返回（scoped_times_out_when_nobody_pumps
-        // 断言 elapsed ≥ 超时，CI 上偶发踩中）。没到点就回去继续等。
+        // Recheck with the monotonic clock: on Windows `Condvar` truncates to milliseconds and
+        // `WAIT_TIMEOUT` can return up to 1 ms early; not yet due => keep waiting.
         if Instant::now() < deadline {
             continue;
         }
         match &*state {
             SlotState::Done => return Ok(()),
-            // 到点且任务还没开始 —— 现在放弃是安全的：它被取出时会看到这个状态并直接返回。
+            // Due and not started: abandoning is safe, the pump sees the state and returns at once.
             SlotState::Pending => {
                 *state = SlotState::Abandoned;
                 return Err(HostThreadError::Unpicked);
             }
-            // 【为什么这里**不能**放弃】任务已经开始执行，而它借用的是投递方的栈帧
-            // （`&self`、`&authorized`、按值传进来的参数）。此刻返回会让那些引用在
-            // 任务仍在读它们时失效 —— 那是 UB，不是"一次失败的调用"。真要有界，唯一
-            // 安全的前提是**作业自己的数据是 Arc 的**（方案 WP-5 的那条），而那需要
-            // 逐站点搬所有权。
-            //
-            // 因此这里做两件事，而不是假装能放弃：
-            //   ① 把"等过了 deadline 而任务还在跑"记成一条缺陷读数 —— 它说明宿主线
-            //      程上有一件**不受我们控制**的慢事（而正常情况下，宿主线从不阻塞取锁，
-            //      见 `scripts/checks/check-host-thread-locks.py`；那条闸保证这里的
-            //      Running 一定是短的）；
-            //   ② 继续等，因为放弃才是真正的错误。
+            // Must NOT abandon: the task runs on borrowed stack data (returning would be UB).
+            // Record a defect reading and keep waiting.
             SlotState::Running => {
                 note_running_past_deadline(waited_from);
                 continue;
@@ -450,14 +378,9 @@ fn wait(slot: &Slot) -> Result<(), HostThreadError> {
     }
 }
 
-/// 一次"等过了 deadline，而任务已经在宿主线程上跑"的缺陷读数。
-///
-/// 【它回答什么】`scoped` 的 deadline 只覆盖"还没被取走"那一段。任务一旦 Running，
-/// 投递方就必须等它跑完（否则会解引用已经失效的借用）。所以这里唯一能做的、也唯一
-/// 该做的，是把"宿主线程上有一件跑不完的活"记下来 —— 正常情况它永远不该触发：
-/// 宿主线程只允许做 O(1) 的事（见 `scripts/checks/check-host-thread-locks.py` 与
-/// `check-host-callback-o1.py`），一旦它跑了 250 ms 以上，说明某条被闸漏掉的路径正在
-/// 宿主主线程上做全量工作，或者在等一把被我们自己的 worker 持着的锁。
+/// Defect reading for "waited past the deadline while the task already runs on the host thread".
+/// Normally never triggers: host-thread work must be O(1); a 250 ms+ run means a path the gates
+/// missed does full work there or waits on a lock held by our own worker.
 fn note_running_past_deadline(started: Instant) {
     hifishifter_kernel::log_limiter::emit_limited_key(
         log::Level::Warn,
@@ -472,7 +395,7 @@ fn note_running_past_deadline(started: Instant) {
     );
 }
 
-/// 投递方与宿主线程共享的完成槽。
+/// Completion slot shared by the poster and the host thread.
 struct Slot {
     state: Mutex<SlotState>,
     ready: Condvar,
@@ -482,39 +405,37 @@ enum SlotState {
     Pending,
     Running,
     Done,
-    /// 任务自己 panic 了。必须与 `Done` 分开：`Done` 保证结果已经写回，
-    /// 而这里保证没有 —— 投递方要拿到"任务失败"，而不是"没有结果"。
+    /// The task panicked. Kept apart from `Done` (which guarantees the result was written back).
     Panicked,
     Abandoned,
 }
 
-/// 队列里的一次待办：擦掉生存期的闭包指针 + 完成槽。
+/// A queued item: lifetime-erased closure pointer plus completion slot.
 struct Ticket {
     trampoline: unsafe fn(*mut c_void),
     data: *mut c_void,
     slot: Arc<Slot>,
 }
 
-// SAFETY: `data` 指向投递方栈帧里的闭包，而投递方在 `scoped` 返回前**始终阻塞**，
-// 且放弃只发生在任务尚未开始执行时 —— 因此这个指针只会在宿主线程上被解引用，
-// 且一定发生在投递方离开栈帧之前。
+// SAFETY: `data` points at a closure in the poster's stack frame and the poster **always blocks**
+// until `scoped` returns, abandoning only before the task starts, so the pointer is dereferenced
+// only on the host thread and always before the poster leaves the frame.
 unsafe impl Send for Ticket {}
 
 impl Ticket {
     fn run(&self) {
         let mut state = self.slot.state.lock_or_recover();
         if !matches!(&*state, SlotState::Pending) {
-            // 投递方已经放弃 —— 绝不能再碰被借用的数据。
+            // The poster abandoned it: never touch the borrowed data again.
             return;
         }
         *state = SlotState::Running;
         drop(state);
-        // SAFETY: 见 `unsafe impl Send for Ticket`；`data` 由 `scoped` 在同一个
-        // 栈帧里提供，类型参数与 `trampoline` 一致。
+        // SAFETY: see `unsafe impl Send for Ticket`; `data` is provided by `scoped` in the same
+        // stack frame with a type matching `trampoline`.
         //
-        // 【为什么必须在这里 catch】任务是任意宿主调用，panic 会一路穿过
-        // `pump()` 与宿主的 `extern "system"` 入口 —— 那是 abort，也就是整个
-        // REAPER 退出。而且不拦的话投递方会永远等在一个再也不会被唤醒的槽上。
+        // Must catch here: a panic would cross `pump()` and the host's `extern "system"` entry
+        // (abort = the whole host exits), and the poster would wait forever on an unwoken slot.
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
             (self.trampoline)(self.data)
         }));
@@ -528,14 +449,10 @@ impl Ticket {
     }
 }
 
-/// 把一件**拥有自己数据**的任务排到目标线程；**不等待**。
-///
-/// 【为什么需要这条与 [`scoped`] 并存的入口】`scoped` 借用调用方的栈帧，因此它
-/// 只能在"投递方原地等"的前提下成立（放弃协议就是为此存在的）。而 ARA 的模型线程
-/// 并不保证在我们愿意等的这段时间里回到我们的代码：任务必须能**留在队列里**，
-/// 等那一次回调到来时再执行。留得住的前提是任务拥有自己的数据，也就是 `'static`。
-///
-/// 返回 `false` = 队列已满（没排上）。调用方据此给出"宿主线程队列繁忙"。
+/// Queues a task that **owns its data** onto the target thread; **does not wait**. Alongside
+/// [`scoped`] (which borrows the caller's stack and so must wait in place), because the ARA model
+/// thread may not return to our code within the wait; the task must be able to stay queued, hence
+/// `'static`. Returns `false` when the queue is full (callers report "host thread queue busy").
 pub(crate) fn post_owned(
     target: std::thread::ThreadId,
     job: Box<dyn FnOnce() + Send + 'static>,
@@ -555,40 +472,38 @@ pub(crate) fn post_owned(
     true
 }
 
-/// 一次投递的栈上上下文：闭包本身 + 结果写回处。
+/// Stack context of one post: the closure itself plus where the result is written back.
 struct JobContext<'a, R, F> {
     job: Option<F>,
     output: &'a mut Option<R>,
 }
 
-/// 单态化的蹦床：把 `*mut c_void` 还原成具体闭包，跑一次，结果写回。
+/// Monomorphised trampoline: restores the `*mut c_void` to the concrete closure, runs it once and
+/// writes the result back.
 unsafe fn run_job<R, F: FnOnce() -> R>(data: *mut c_void) {
-    // SAFETY: 调用方保证 `data` 指向一个仍然存活的 `JobContext<R, F>`。
+    // SAFETY: the caller guarantees `data` points at a live `JobContext<R, F>`.
     let context = unsafe { &mut *data.cast::<JobContext<'_, R, F>>() };
     if let Some(job) = context.job.take() {
         *context.output = Some(job());
     }
 }
 
-/// 立即排空并返回处理条数（测试用）。
+/// Drains at once and returns the number processed (tests).
 #[cfg(test)]
 fn drain() -> usize {
     let mut handled = 0;
     while let Some(job) = take_one() {
-        // 必须**执行**而不是丢弃：丢弃会让投递方拿到"任务被扔掉"，
-        // 那是与被测行为正好相反的结果。
+        // Must **run**, not drop: dropping would hand the poster "task thrown away", the opposite
+        // of the behaviour under test.
         job();
         handled += 1;
     }
     handled
 }
 
-/// 【测试专用】进程级队列的全局串行锁。
-///
-/// 【为什么是模块级函数而不是 tests 模块的私有静态】`editor::host_threads` 的测试
-/// 也往**同一条**进程级队列里投递；两边各持一把模块内静态锁时，两族用例照样并行
-/// 互踩（一边把队列填满，另一边的 `scoped`/`deliver` 撞上 Backlog）。共用这一把，
-/// 队列的任何测试写入都互斥。
+/// Test only: global serial lock of the process-wide queue. A module-level function, not a private
+/// static of `tests`, because `editor::host_threads` tests post to the **same** queue; sharing one
+/// lock makes every test write to it mutually exclusive.
 #[cfg(test)]
 pub(crate) fn serialize_queue_for_tests() -> std::sync::MutexGuard<'static, ()> {
     static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());

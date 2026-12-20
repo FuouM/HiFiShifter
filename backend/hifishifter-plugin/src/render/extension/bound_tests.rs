@@ -1,4 +1,5 @@
-//! `render/extension.rs` 的 `bound_tests` 测试（从内联模块纯搬到这里，`use super::*` 解析不变）。
+//! `bound_tests` of `render/extension.rs` (moved verbatim from an inline module; `use super::*`
+//! resolves unchanged).
 
 use super::*;
 use hifishifter_plugin_core::sync::{self, DOCUMENT_TRANSACTION};
@@ -70,7 +71,7 @@ fn offline_empty_renderer_prepares_silence_without_a_periodic_worker() {
         silence_flags: 0,
         channel_buffers: planes.as_mut_ptr(),
     };
-    // SAFETY: 输出平面各有四帧。
+    // SAFETY: each output plane has four frames.
     assert!(unsafe {
         owner.snapshots[0].copy_block(0, 44100, &mut crate::audio_abi::output_bus(&mut bus), 4)
     });
@@ -168,8 +169,8 @@ fn host_tick_defers_instead_of_waiting_for_a_busy_document_transaction() {
     let query_owner = owner.clone();
     let query = std::thread::spawn(move || {
         query_owner.refresh_host_transport_tick();
-        // 节拍路径用**不等待**的取法（见 `try_host_query_stamp`）：事务被占住时
-        // 这一拍跳过，而不是停在这把锁上。
+        // The tick path uses the non-waiting variant (see `try_host_query_stamp`): when the
+        // transaction is held it skips this tick instead of parking on the lock.
         let deferred = query_owner.try_host_query_stamp().is_err();
         let authorized = query_owner.host_query_authorized(&stamp);
         done_tx.send((deferred, authorized)).unwrap();
@@ -178,11 +179,9 @@ fn host_tick_defers_instead_of_waiting_for_a_busy_document_transaction() {
     release_tx.send(()).unwrap();
     holder.join().unwrap();
     query.join().unwrap();
-    // 【为什么第二项现在是 true】"取不到事务"回答的是"这一拍能不能开始一轮新的读数"，
-    // 而"这张票据还作不作数"是另一个问题：票据里的四个版本分量是在**同一个**短事务里
-    // 读出来的，别人此刻正持有事务并不让它们变旧。旧实现把两者合成一次 `try_lock`，
-    // 于是后台事务期间每一个 item 的授权检查都判假 —— 一次 52 item 的粘贴里，
-    // 任何一轮枚举都必然"被撤销授权"、退避、再作废，这就是"宿主卡住好久"的闭环。
+    // The second item is now true: "cannot get the transaction" answers "can a new reading round
+    // start this tick", while "is this stamp still valid" is another question (its four versions
+    // were read in one short transaction and someone else holding it does not make them stale).
     assert_eq!(
         before_release.expect("host UI tick must not wait for a background document transaction"),
         (true, true)
@@ -192,10 +191,8 @@ fn host_tick_defers_instead_of_waiting_for_a_busy_document_transaction() {
     document.close();
 }
 
-/// 读某根轨在权威里的整条曲线（跨 run 平铺）。
-///
-/// 【为什么要这个助手】T2 之后用户曲线**只**住在 `ParamAuthority` 的稀疏 run 里，
-/// 显示数组 `params[...]` 不再承载它们 —— 断言必须问权威。
+/// Reads a track's whole curve from the authority (flattened across runs). Since T2 user
+/// curves live only in the sparse runs of `ParamAuthority`, so assertions must ask it.
 fn authority_curve(state: &crate::state_channel::EditState, root: &str, key: &str) -> Vec<f32> {
     state
         .authority
@@ -208,7 +205,8 @@ fn authority_curve(state: &crate::state_channel::EditState, root: &str, key: &st
         })
         .unwrap_or_default()
 }
-/// 实际原kernel PCM必须随HFS形状变化；只委托head时不能又烘焙宿主tail。
+/// The actual kernel PCM must follow the HFS shape; delegating only the head must not bake the
+/// host tail again.
 #[test]
 fn owned_fade_shape_changes_kernel_pcm_and_state_roundtrip_and_undo_clears_it() {
     use hifishifter_kernel::editor::ParamHost;
@@ -273,9 +271,9 @@ fn owned_fade_shape_changes_kernel_pcm_and_state_roundtrip_and_undo_clears_it() 
             let _transaction = document
                 .transaction
                 .lock_or_recover_named(DOCUMENT_TRANSACTION, sync::LockRank::Transaction);
-            // 与生产路径同一写法：在短事务里冻结一份编辑快照再交出去。把
-            // `lock_or_recover()` 的守卫当参数直接传下去，等于在整个调用期间持有
-            // 这把不可重入的锁 —— 任何一次内部回读都会变成自锁。
+            // Same as production: freeze an edit snapshot in a short transaction and hand it
+            // over; passing the `lock_or_recover()` guard down would hold this non-reentrant lock
+            // for the whole call (any internal read-back would self-deadlock).
             let edits = document
                 .edits
                 .lock_or_recover_ranked(sync::LockRank::Edits)
@@ -311,8 +309,8 @@ fn owned_fade_shape_changes_kernel_pcm_and_state_roundtrip_and_undo_clears_it() 
     assert!((updated[0].left[index] - original[0].left[index]).abs() > 0.1);
     let saved = owners[0].encode_state().unwrap();
     let value: serde_json::Value = crate::state_codec::decode_component_state_json(&saved);
-    // 【为什么断言常量而不是字面量】与 `state_channel` 自己的用例同一口径：
-    // 字面量会在下一次提升代际时悄悄变成"测试要求旧格式"。
+    // Assert the constant, not a literal (same as `state_channel`'s own cases): a literal would
+    // silently become "the test demands the old format" at the next generation bump.
     assert_eq!(
         value["version"].as_u64(),
         Some(crate::state_channel::EditState::STATE_VERSION)
@@ -342,7 +340,8 @@ fn owned_fade_shape_changes_kernel_pcm_and_state_roundtrip_and_undo_clears_it() 
     document.close();
 }
 
-/// 有宿主fade缓存后，快照/活actor装饰自动变化；不推进音频generation，不再烘焙普通fade。
+/// With a host fade cache, the snapshot / live actor decoration changes automatically; the audio
+/// generation does not advance and ordinary fades are no longer baked.
 #[test]
 fn host_fades_project_into_gui_and_refresh_without_reloading_or_baking_audio() {
     let (model, owners, ids) = crate::test_support::workspace_fixture();
@@ -412,7 +411,7 @@ fn host_fades_project_into_gui_and_refresh_without_reloading_or_baking_audio() {
         let _transaction = document
             .transaction
             .lock_or_recover_named(DOCUMENT_TRANSACTION, sync::LockRank::Transaction);
-        // 同上：冻结一份快照，不在调用期间持有不可重入的编辑锁。
+        // Same: freeze a snapshot, do not hold the non-reentrant edit lock for the call.
         let edits = document
             .edits
             .lock_or_recover_ranked(sync::LockRank::Edits)
@@ -427,7 +426,8 @@ fn host_fades_project_into_gui_and_refresh_without_reloading_or_baking_audio() {
     assert_eq!(canonical, 0.);
 }
 
-/// 只打开editor-only入口时，也必须采集同文档隐藏playback owner的元数据。
+/// With only the editor-only entry open, the metadata of the hidden playback owners of the same
+/// document must still be collected.
 #[test]
 fn task38b_one_editor_refresh_collects_hidden_playback_metadata() {
     let (model, owners, ids) = crate::test_support::workspace_fixture();
@@ -449,7 +449,8 @@ fn task38b_one_editor_refresh_collects_hidden_playback_metadata() {
             None,
         )
         .unwrap();
-    // SAFETY: fixture保留真实region、document及extension；editor入口没有自己的take。
+    // SAFETY: the fixture keeps the real region, document and extension; the editor entry has no
+    // take of its own.
     unsafe {
         let ext = &*raw;
         for key in [&*ids[0] as *const u8, &*ids[1] as *const u8] {
@@ -474,8 +475,8 @@ fn task38b_one_editor_refresh_collects_hidden_playback_metadata() {
     assert!(entry_metadata.is_err(), "多区域editor不能冒充唯一take绑定");
 }
 
-/// 重复 `bindDocumentToExtension` 的幂等复用需要"已绑定且未关闭"的只读实例指针；
-/// 关闭后必须为 `None` —— 绝不能把一个已终止的实例交回宿主。
+/// Idempotent reuse on a repeated `bindDocumentToExtension` needs the read-only instance pointer
+/// "bound and not closed"; after closing it must be `None` (never hand a terminated instance back).
 #[test]
 fn existing_binding_raw_disappears_once_the_owner_is_closed() {
     let (model, _owners, _ids) = crate::test_support::workspace_fixture();
@@ -505,12 +506,10 @@ fn existing_binding_raw_disappears_once_the_owner_is_closed() {
     );
 }
 
-/// **文档关闭后同一实例必须能重绑到新文档。**
-///
-/// 【为什么这是问题二的回归】REAPER 重开工程时对同一个 FX 槽**复用同一个实例**。
-/// `document_closed()` 已把上一份文档的记号线撤掉，若 `bind_to_document` 一律拒绝
-/// "already bound"，`ara_entry::bind` 只能把 null 交给宿主 —— 插件加载了却永远不绑，
-/// 界面停在"等待宿主音频"，而删掉插件再添加就好（那会建一个全新实例）。
+/// After the document closes the same instance must be able to rebind to a new document.
+/// Regression of problem two: REAPER reuses the same instance for the same FX slot when a project
+/// is reopened; rejecting "already bound" would hand null to the host and the UI would stay on
+/// "waiting for host audio".
 #[test]
 fn an_instance_can_rebind_to_a_new_document_after_its_first_closed() {
     let (first_model, _owners, _ids) = crate::test_support::workspace_fixture();
@@ -554,7 +553,8 @@ fn an_instance_can_rebind_to_a_new_document_after_its_first_closed() {
     assert!(owner.is_ara_bound(), "重绑后实例应当真的挂在新文档上");
 }
 
-/// 隐藏getter重入关闭唯一GUI入口后，不能借另一活owner继续该入口的采集批次。
+/// After a hidden getter reentrantly closes the only GUI entry, the collection batch of that
+/// entry must not continue through another live owner.
 #[test]
 fn task38b_hidden_getter_revokes_closed_editor_batch_before_next_renderer() {
     let (model, owners, ids) = crate::test_support::workspace_fixture();
@@ -580,7 +580,8 @@ fn task38b_hidden_getter_revokes_closed_editor_batch_before_next_renderer() {
     unsafe {
         owners[0].bind_host_adapter(host.context());
     }
-    // assignment 回调会提前缓存“无宿主接口”的 Err；只观测这次被撤销的读取批次。
+    // The assignment callback caches a "no host interface" Err early; observe only the revoked
+    // read batch.
     for owner in &owners {
         owner.host_geometry.lock_or_recover().take();
     }
@@ -595,10 +596,9 @@ fn task38b_hidden_getter_revokes_closed_editor_batch_before_next_renderer() {
     let sampled_next = owners[1].host_geometry.lock_or_recover().is_some();
     let sampled_first = owners[0].host_geometry.lock_or_recover().is_some();
     document.close();
-    // 【为什么不再断言"最后一次宿主调用是 D_LENGTH"】那条代理判据假设"整批枚举在撤销
-    // 的那一格立刻停下"，而那正是本轮要拆掉的行为：撤销是**实例级**的，被关掉的是
-    // **这个入口**，另一个实例自己的枚举有权跑完（它的授权不受影响）。真正的判据是
-    // 下面两条 —— 本入口的数据不许发布、本入口不许把批次带到下一个实例。
+    // Revocation is per instance and closes this entry, while another instance's enumeration may
+    // run to the end. The real criteria: this entry's data must not be published, and it must not
+    // carry the batch over to the next instance.
     assert!(
         calls.iter().any(|name| name == "D_LENGTH"),
         "前提：本轮必须真的发生过那次重入（否则测不到撤销）"
@@ -607,7 +607,8 @@ fn task38b_hidden_getter_revokes_closed_editor_batch_before_next_renderer() {
     assert!(!sampled_next, "入口关闭后不能继续读取另一活renderer");
 }
 
-/// 稳定工程只检查版本，不在每个UI tick重复读取整组markers；fade改变仍刷新。
+/// A stable project only checks the version and does not re-read all markers every UI tick; a
+/// fade change still refreshes.
 #[test]
 fn task38b_stable_geometry_skips_raw_fields_but_fade_change_and_model_refresh_do_not() {
     let (model, owners, ids) = crate::test_support::workspace_fixture();
@@ -655,13 +656,10 @@ fn task38b_stable_geometry_skips_raw_fields_but_fade_change_and_model_refresh_do
     );
 }
 
-/// 原生getter可同步调用真实doc.close/owner.stop/assignment回调，不能持任何内部锁。
-///
-/// 【为什么第四种情形是 assignment 而不是 scope】授权判据已经收窄到**本实例**的
-/// assignment 版本（见 `host_query_authorized`）：文档级 `scope_revision` 的变化
-/// 不再撤销任何实例的枚举。用例要钉的是"枚举中途被撤销"这个形状 —— 它现在的唯一
-/// 来源就是本实例自己那一版。继续拿 `scope_revision` 当触发器，测的是一条已经
-/// 不存在的通路。
+/// Native getters may synchronously call the real doc.close / owner.stop / assignment callbacks,
+/// so no internal lock may be held. The fourth case is assignment, not scope: the authorization
+/// criterion is now this instance's assignment version (see `host_query_authorized`), so
+/// document-level `scope_revision` changes no longer revoke an enumeration.
 #[test]
 fn task38a_owner_gate_rechecks_document_close_owner_assignment_and_model_after_transport_state() {
     for change in ["document", "owner", "assignment", "model"] {
@@ -704,7 +702,8 @@ fn task38a_owner_gate_rechecks_document_close_owner_assignment_and_model_after_t
     }
 }
 
-/// 同一owner只有唯一真实region才有typed几何，位置相等不会建立额外身份关系。
+/// Only a unique real region of one owner has typed geometry; equal positions create no extra
+/// identity relation.
 #[test]
 fn task38a_owner_geometry_requires_unique_actual_assignment_and_compatible_playback_window() {
     let (model, owners, ids) = crate::test_support::workspace_fixture();
@@ -730,7 +729,8 @@ fn task38a_owner_geometry_requires_unique_actual_assignment_and_compatible_playb
     }
     assert_eq!(owner.host_geometry().unwrap().region_key, first);
     let raw = owner.binding.lock_or_recover().as_ref().unwrap().as_raw();
-    // playback仍只有first，但editor另一region也属于此owner，不能忽略它伪造唯一性。
+    // Playback still only has the first, but the editor's other region belongs to this owner too
+    // and must not be ignored to fake uniqueness.
     unsafe {
         let ext = &*raw;
         ((*ext.editorRendererInterface).addPlaybackRegion.unwrap())(
@@ -784,8 +784,8 @@ fn task38a_owner_geometry_requires_unique_actual_assignment_and_compatible_playb
     document.close();
 }
 
-/// 【为什么第四种情形是 assignment】同 `task38a_owner_gate_rechecks_*`：撤销判据
-/// 已是实例级的 assignment 版本，文档级 scope 变化不再作废几何求解的授权。
+/// The fourth case is assignment, as in `task38a_owner_gate_rechecks_*`: the revocation criterion
+/// is the instance-level assignment version.
 #[test]
 fn task38a_owner_geometry_getter_reentry_discards_closed_or_changed_assignment() {
     for change in ["document", "owner", "assignment", "model"] {
@@ -826,7 +826,8 @@ fn task38a_owner_geometry_getter_reentry_discards_closed_or_changed_assignment()
     }
 }
 
-/// 可消费副本只含Rust数据；普通fade变化可在UI重新采集，代次变化/关闭不返回旧值。
+/// The consumable copy holds only Rust data; ordinary fade changes can be re-collected in the UI,
+/// and a generation change / close never returns an old value.
 #[test]
 fn task38a_owner_cached_geometry_is_read_only_and_revocable_without_host_calls() {
     let (model, owners, ids) = crate::test_support::workspace_fixture();
@@ -877,27 +878,22 @@ fn task38a_owner_cached_geometry_is_read_only_and_revocable_without_host_calls()
     assert!(owner.host_geometry.lock_or_recover().is_none());
 }
 
-/// 两条组件记录共享完全相同的旧 source/modification 身份时，恢复目标只能由**真实
-/// assignment**（本实例被分配的 region）限定。
-///
-/// 【为什么不再喂归档里的旧字节】那份载荷的曲线只存在**显示数组**（`edits.params`）里，
-/// 而 `merge_restore_locked` 收尾一律用**权威**重新合成显示 —— 于是合入的最后一步把它
-/// 抹掉。这不是丢了一个用例，而是 round-4 §4.7.3 的结论：插件从未发布过，旧存档迁移
-/// **不需要**，唯一保留的形状是"当前编码器写出的载荷能被正确限定"。所以这里用
-/// `encode_state()` 现造两份组件载荷，把同一条契约钉在仍然存在的形状上。
+/// When two component records share an identical old source/modification identity, the restore
+/// target may only be qualified by the real assignment (the regions assigned to this instance).
+/// Two component payloads are built with `encode_state()` instead of old archived bytes, so the
+/// contract is pinned on a shape that still exists.
 #[test]
 fn task34_component_state_restore_is_scoped_by_the_real_assignment() {
     let (model, owners, _ids) = crate::test_support::workspace_fixture();
     let document = model.session();
-    // 【为什么两条根用**同一个**身份】这正是"只能靠 assignment 区分"的场景：两份载荷
-    // 认不出谁是谁，唯一可靠的判据是本实例被分配了哪些轨。
+    // Both roots use the same identity: the case where only the assignment can tell them apart.
     let identity: Vec<(String, String)> =
         vec![("shared-mod".to_string(), "ara://source".to_string())];
     *document.track_bindings.lock_or_recover() = std::collections::BTreeMap::from([
         ("track".into(), identity.clone()),
         ("b".into(), identity.clone()),
     ]);
-    // 两份载荷各写一条**不同**的曲线：恢复时若串了轨，值会立刻对不上。
+    // Each payload writes a different curve: a track mix-up on restore shows as a value mismatch.
     document
         .write_authority_range("track", "pitch", 100, &[32.; 4], None, false)
         .unwrap();
@@ -909,7 +905,8 @@ fn task34_component_state_restore_is_scoped_by_the_real_assignment() {
         .map(|owner| owner.encode_state().unwrap())
         .collect::<Vec<_>>();
 
-    // 与宿主冷重建一致：完整图 ready 前暂存全部组件原始 bytes，随后统一合入权威。
+    // As in a host cold rebuild: stash all raw component bytes until the full graph is ready,
+    // then merge into the authority at once.
     let (cold_model, cold_owners, cold_ids) = crate::test_support::workspace_fixture();
     let cold = cold_model.session();
     *cold.track_bindings.lock_or_recover() = std::collections::BTreeMap::from([
@@ -942,8 +939,8 @@ fn task34_component_state_restore_is_scoped_by_the_real_assignment() {
     for (index, id) in ["track", "b"].into_iter().enumerate() {
         let bytes = cold_owners[index].encode_state().unwrap();
         let saved: serde_json::Value = crate::state_codec::decode_component_state_json(&bytes);
-        // 【单一版本】组件状态只有一个代际（`EditState::STATE_VERSION`），内容不再
-        // 决定版本号 —— 此前那个"没有曲线 ⇒ 2 / 有曲线 ⇒ 3"的阶梯与全部迁移一起删掉了。
+        // Single version: the component state has one generation (`EditState::STATE_VERSION`);
+        // content no longer decides the version number.
         assert_eq!(
             saved["version"].as_u64(),
             Some(crate::state_channel::EditState::STATE_VERSION)
@@ -951,12 +948,13 @@ fn task34_component_state_restore_is_scoped_by_the_real_assignment() {
         assert_eq!(saved["edits"]["tracks"].as_array().unwrap().len(), 1);
         assert_eq!(saved["edits"]["tracks"][0]["id"], id);
         assert_eq!(saved["edits"]["bindings"].as_object().unwrap().len(), 1);
-        // 【载荷只带自己那一条根】两个组件共享同一身份，裁剪判据只能是 assignment。
+        // Each payload carries only its own root; the trim criterion can only be the assignment.
         let params = saved["edits"]["params"].as_object().unwrap();
         assert_eq!(params.len(), 1, "{saved}");
         assert!(params.contains_key(id), "{saved}");
     }
-    // 真正扩大同一组件 assignment，使两个完全相同身份同时进入候选集：只能不套用。
+    // Really widening the same component's assignment puts two identical identities into the
+    // candidate set: it can only not apply.
     let key = (&*cold_ids[1] as *const u8) as u64;
     let raw = cold_owners[0]
         .binding
@@ -976,8 +974,8 @@ fn task34_component_state_restore_is_scoped_by_the_real_assignment() {
         .lock_or_recover_ranked(sync::LockRank::Edits)
         .revision;
     cold_owners[0].restore_state(&states[1]).unwrap();
-    // 【为什么不再要求失败】身份歧义只该让这一份恢复不套用，不该让宿主保存失败；
-    // 权威仍保留原曲线（下面两条断言）。
+    // No failure required: identity ambiguity should only make this restore not apply, not make
+    // the host save fail; the authority keeps the original curve (two assertions below).
     assert!(
         cold_owners[0].encode_state().is_ok(),
         "身份歧义不能让保存失败"
@@ -995,7 +993,8 @@ fn task34_component_state_restore_is_scoped_by_the_real_assignment() {
             .pitch_edit[200],
         64.
     );
-    // 缺少真实身份也不能按旧序号恢复；既有曲线留在权威中。
+    // Without a real identity it must not restore by old ordinal either; existing curves stay in
+    // the authority.
     cold.track_bindings.lock_or_recover().insert(
         "track".into(),
         vec![("unknown-mod".into(), "ara://source".into())],
@@ -1020,7 +1019,8 @@ fn task34_component_state_restore_is_scoped_by_the_real_assignment() {
     document.close();
 }
 
-/// 真实自动应用在计算前可接受另一组件/模型修改；旧作业不能覆盖新权威或已撤销输出。
+/// Real auto-apply may accept another component/model change before computing; an old job must
+/// not overwrite the new authority or a revoked output.
 #[test]
 fn automatic_apply_releases_the_transaction_and_rechecks_model_and_edit_versions() {
     for model_changed in [true, false] {
@@ -1044,11 +1044,9 @@ fn automatic_apply_releases_the_transaction_and_rechecks_model_and_edit_versions
                 None,
             )
             .unwrap();
-        // 【为什么先等后台排空】`bind_to_document` 尾部会把 prepare_job 排上后台线程；
-        // 该 job 从空时间线渲染出 0 帧空快照并 `publish` 原子替换 `current`，同时把
-        // 下面手工发布的那份（无读者、已非 current）`reclaim` 掉 —— 若它晚于手工
-        // publish 落地，`copy_block` 读到的就是空快照（available=true、内容全零），
-        // 本用例就间歇性失败。先等它退场再手工发布，用例与后台 worker 不再共享时序。
+        // Wait for the background to drain first: the tail of `bind_to_document` queues a
+        // prepare_job that publishes an empty snapshot and could land after the manual publish,
+        // making this case fail intermittently. Wait for it to exit before publishing manually.
         owner.await_preparation_idle(std::time::Duration::from_secs(3));
         owner.snapshots[0]
             .publish(super::super::snapshot::PlaybackSnapshot {
@@ -1072,8 +1070,9 @@ fn automatic_apply_releases_the_transaction_and_rechecks_model_and_edit_versions
                     );
                     if model_changed {
                         document.clear_renderers();
-                        // 【冲突要求输入也跟着变】见 `exit_verdict`：模型前进但渲染
-                        // 输入指纹不变只是宿主的一次簿记，不报 code 17。
+                        // A conflict requires the input to change too (see `exit_verdict`): a
+                        // model advance with an unchanged input fingerprint is host bookkeeping,
+                        // not code 17.
                         document.render_facts.lock_or_recover().merge_native_fields(
                             [("item-conflict".to_string(), true, false, 0)],
                             None,
@@ -1118,19 +1117,20 @@ fn automatic_apply_releases_the_transaction_and_rechecks_model_and_edit_versions
             silence_flags: 0,
             channel_buffers: planes.as_mut_ptr(),
         };
-        // SAFETY: 两个平面都是四帧；只检查真实publisher，不能由计算出的expected镜像掩盖覆盖。
+        // SAFETY: both planes have four frames; only the real publisher is checked, so a
+        // computed `expected` mirror cannot mask an overwrite.
         //
-        // 【为什么宿主模型变化后快照仍然可读】`clear_renderers()` 的本职是"撤销渲染
-        // 许可并让代次失效"，不再是"撤掉已发布的快照"。撤掉会让 bound 实例的每一个
-        // 音频块写出纯零（`layered == false`，没有兜底）—— 那正是用户报的间歇性
-        // 完全无声。上一份快照继续可听，新快照算完后由 `publish` 原子替换。
+        // The snapshot stays readable after a host model change: `clear_renderers()` revokes the
+        // render permit and invalidates the generation but does not remove the published snapshot
+        // (that would make every audio block of a bound instance pure zeros). The new snapshot
+        // replaces it atomically.
         let available = unsafe {
             owner.snapshots[0].copy_block(0, 44100, &mut crate::audio_abi::output_bus(&mut bus), 4)
         };
         assert!(available);
         assert_eq!(left, [0.25; 4]);
         assert_eq!(right, [0.5; 4]);
-        // 真正"这个实例不再渲染"的路径仍然清空：那里由文档关闭负责。
+        // The path "this instance no longer renders" still clears (document close).
         document.revoke_renderers();
         let available = unsafe {
             owner.snapshots[0].copy_block(0, 44100, &mut crate::audio_abi::output_bus(&mut bus), 4)
@@ -1140,7 +1140,8 @@ fn automatic_apply_releases_the_transaction_and_rechecks_model_and_edit_versions
     }
 }
 
-/// 即使其它线程暂持模型事务，真实prepare callback也必须返回，并在后台最终发布。
+/// Even when another thread briefly holds the model transaction, the real prepare callback must
+/// return and finally publish in the background.
 #[test]
 fn prepare_callback_does_not_wait_for_a_model_transaction() {
     let (model, owner, _id) = crate::test_support::fixture();
@@ -1181,7 +1182,7 @@ fn prepare_callback_does_not_wait_for_a_model_transaction() {
         silence_flags: 0,
         channel_buffers: planes.as_mut_ptr(),
     };
-    // SAFETY: 输出平面各有四帧。
+    // SAFETY: each output plane has four frames.
     assert!(unsafe {
         owner.snapshots[0].copy_block(0, 44100, &mut crate::audio_abi::output_bus(&mut bus), 4)
     });
@@ -1190,7 +1191,8 @@ fn prepare_callback_does_not_wait_for_a_model_transaction() {
     drop(model);
 }
 
-/// 冷恢复在运行任务被阻塞时也要先合入全部组件状态，不能由各worker逐轨推进revision。
+/// Cold restore must merge all component states first even while a running task is blocked; the
+/// workers must not advance the revision track by track.
 #[test]
 fn cold_restores_are_merged_document_wide_before_background_jobs_start() {
     let model = crate::ara::model::ModelHandle::new();
@@ -1254,7 +1256,8 @@ fn cold_restores_are_merged_document_wide_before_background_jobs_start() {
                 None,
             )
             .unwrap();
-        // SAFETY: identities/raw extension保留到doc销毁；这是实际宿主assignment入口。
+        // SAFETY: identities/raw extension are kept until the doc is destroyed; this is the actual
+        // host assignment entry.
         unsafe {
             let ext = &*raw;
             ((*ext.playbackRendererInterface).addPlaybackRegion.unwrap())(
@@ -1299,7 +1302,8 @@ fn cold_restores_are_merged_document_wide_before_background_jobs_start() {
         .edits
         .lock_or_recover_ranked(sync::LockRank::Edits)
         .clone();
-    // 先释放测试屏障再断言，旧实现失败也不能把真实worker留在无限等待里。
+    // Release the test barrier before asserting, so a failing old implementation cannot leave
+    // the real worker waiting forever.
     for gate in gates {
         gate.send(()).unwrap();
     }
@@ -1334,7 +1338,8 @@ fn cold_restores_are_merged_document_wide_before_background_jobs_start() {
             silence_flags: 0,
             channel_buffers: planes.as_mut_ptr(),
         };
-        // SAFETY: 两个四帧平面；保证无GUI冷恢复确实供音，而非只合入了state。
+        // SAFETY: two four-frame planes; guarantees a GUI-less cold restore really supplies audio,
+        // not only merges the state.
         assert!(unsafe {
             owner.snapshots[0].copy_block(0, 44100, &mut crate::audio_abi::output_bus(&mut bus), 4)
         });
@@ -1345,7 +1350,8 @@ fn cold_restores_are_merged_document_wide_before_background_jobs_start() {
     drop(model);
 }
 
-/// 实际assignment observer必须与发布使用同一事务；不能校验后移除、再发布旧区域。
+/// The actual assignment observer must use the same transaction as publishing; no check, then
+/// remove, then publish an old region.
 #[test]
 fn native_assignment_observer_serializes_with_snapshot_publication_transaction() {
     let model = crate::ara::model::ModelHandle::new();
@@ -1380,7 +1386,8 @@ fn native_assignment_observer_serializes_with_snapshot_publication_transaction()
         .recv_timeout(std::time::Duration::from_secs(3))
         .unwrap();
     let began = std::time::Instant::now();
-    // SAFETY: 在绑定时的真实model线程驱动API；其它线程只持Rust事务，不能绕过桥接线程检查。
+    // SAFETY: the API is driven on the real model thread of the binding; other threads only hold
+    // the Rust transaction and cannot bypass the bridge's thread check.
     unsafe {
         let ext = &*raw;
         ((*ext.editorRendererInterface).addPlaybackRegion.unwrap())(
@@ -1399,7 +1406,8 @@ fn native_assignment_observer_serializes_with_snapshot_publication_transaction()
     drop(model);
 }
 
-/// sequence 预览只展开本 sequence；显式区域重复分配不能导致双倍混音。
+/// The sequence preview expands only its own sequence; a repeated explicit region assignment must
+/// not double the mix.
 #[test]
 fn editor_sequence_selection_is_expanded_and_deduplicated() {
     let model = crate::ara::model::ModelHandle::new();
@@ -1432,7 +1440,7 @@ fn editor_sequence_selection_is_expanded_and_deduplicated() {
         .sequence_regions
         .lock_or_recover()
         .insert(seq, [a, b].into_iter().collect());
-    // SAFETY: binding、session 和不透明身份在调用期间均存活。
+    // SAFETY: the binding, session and opaque identity all stay alive for the call.
     unsafe {
         let extension = &*raw;
         let api = &*extension.editorRendererInterface;
@@ -1450,7 +1458,7 @@ fn editor_sequence_selection_is_expanded_and_deduplicated() {
         .remove(&b);
     region_owners().lock_or_recover().remove(b);
     assert_eq!(owner.assigned_regions().unwrap(), [a]);
-    // SAFETY: lease 保留接口，remove sequence 不会移除显式 region。
+    // SAFETY: the lease keeps the interface; removing a sequence does not remove explicit regions.
     unsafe {
         let extension = &*raw;
         ((*extension.editorRendererInterface)
@@ -1462,15 +1470,10 @@ fn editor_sequence_selection_is_expanded_and_deduplicated() {
     assert!(owner.assigned_regions().is_err());
 }
 
-/// **T1：一条陈旧 key 不得把整份 scope 打成空。**
-///
-/// 【为什么这是"重开工程后所有 Clip 都在等宿主音频"的回归】宿主在一次分割里会把
-/// **已销毁父段的 key** 一并重发（`workspace_scope_locked` 的注释早已记录这个形状）。
-/// 旧实现用整批 `resolve`：只要有一条 key 未登记，整个 `assigned_regions` 就返回 Err
-/// ⇒ `workspace_scope_locked` 返回 Err ⇒ `ensure_loaded` 整份 Err ⇒ 界面回落到
-/// "只由宿主清单拼出来的占位"（永远没有源、也不重试）。
-///
-/// 写路径（assignment observer）早已改成逐条 `owner_of`；读路径必须同口径。
+/// T1: one stale key must not turn the whole scope empty. The host re-sends the key of a destroyed
+/// parent segment in a split; a whole-batch `resolve` made `assigned_regions` fail and the UI fell
+/// back to host-inventory placeholders. The write path already uses per-key `owner_of`; the read
+/// path must use the same caliber.
 #[test]
 fn a_stale_region_key_does_not_empty_the_scope() {
     let model = crate::ara::model::ModelHandle::new();
@@ -1493,8 +1496,8 @@ fn a_stale_region_key_does_not_empty_the_scope() {
         .lock_or_recover()
         .register(a, document.id, 0)
         .unwrap();
-    // `dead` **从未登记**（等价于宿主重发了一条已销毁父段的 key）。
-    // SAFETY: binding 与不透明身份在调用期间存活。
+    // `dead` was never registered (equivalent to the host re-sending a destroyed parent's key).
+    // SAFETY: the binding and opaque identity stay alive for the call.
     unsafe {
         let extension = &*raw;
         let api = &*extension.playbackRendererInterface;
@@ -1510,11 +1513,9 @@ fn a_stale_region_key_does_not_empty_the_scope() {
     drop(model);
 }
 
-/// **T1：本实例还没被告知分配时，并集语义的调用方可以回退文档级。**
-///
-/// 【为什么只给并集语义的调用方】工作区要显示整份工程，它的 scope 本来就是"本文档
-/// 全部 owner 的并集"；而渲染输入是逐实例的（REAPER 一个文档上挂着多条轨道的实例），
-/// 派生会让同一段音频被渲染两次。
+/// T1: while this instance has not been told its assignment yet, union-semantics callers may fall
+/// back to the document level; render inputs are per instance and must not derive (the same audio
+/// would render twice).
 #[test]
 fn a_rebound_owner_derives_the_scope_without_the_assignment_observer() {
     let model = crate::ara::model::ModelHandle::new();
@@ -1541,8 +1542,8 @@ fn a_rebound_owner_derives_the_scope_without_the_assignment_observer() {
         .sequence_regions
         .lock_or_recover()
         .insert(seq, [key].into_iter().collect());
-    // 刻意**不**调用 addPlaybackRegion / addRegionSequence：这正是重开工程时
-    // "宿主复用了 ARA 图却不再重发分配"的形状。
+    // Deliberately do not call addPlaybackRegion / addRegionSequence: the shape of "the host reused
+    // the ARA graph but does not re-send assignments" on project reopen.
     let derived = owner
         .assigned_scope(&document, None, true)
         .expect("派生不得失败");
@@ -1552,7 +1553,7 @@ fn a_rebound_owner_derives_the_scope_without_the_assignment_observer() {
         crate::render::extension::ScopeSource::DocumentDerived,
         "必须如实报出「这份 scope 是派生的」，界面才能给出正确的可行动提示"
     );
-    // 渲染路径不允许派生：逐实例语义，派生会让同一段音频被渲染两次。
+    // The render path must not derive: per-instance semantics.
     let audio = owner
         .assigned_scope(&document, Some(1), false)
         .expect("逐实例路径不得失败");
@@ -1563,7 +1564,8 @@ fn a_rebound_owner_derives_the_scope_without_the_assignment_observer() {
     let _ = raw;
 }
 
-/// companion 先销毁时 controller lease 必须独立保留真实 raw storage。
+/// When the companion is destroyed first, the controller lease must keep the real raw storage
+/// independently.
 #[test]
 fn actual_document_retains_bound_storage_after_owner_is_dropped() {
     let model = crate::ara::model::ModelHandle::new();
@@ -1580,7 +1582,8 @@ fn actual_document_retains_bound_storage_after_owner_is_dropped() {
         .unwrap();
     drop(owner);
     let mut identity = 0_u8;
-    // SAFETY: actual model 的 session 独立持有控制器 lease，owner 已 drop 也不释放 storage。
+    // SAFETY: the actual model's session holds the controller lease independently; dropping the
+    // owner does not free the storage.
     unsafe {
         let extension = raw.read_unaligned();
         ((*extension.playbackRendererInterface)
@@ -1591,28 +1594,25 @@ fn actual_document_retains_bound_storage_after_owner_is_dropped() {
             .unwrap())(extension.playbackRendererRef, (&raw mut identity).cast());
     }
     drop(model);
-    // 模型终止后所有 owner 都已释放，此后不得再访问 raw。
+    // After the model terminates all owners are released; raw must not be accessed afterwards.
 }
 
-/// 形态判定：**激活之前不能落定**，激活之后过宽限期才落定成 Capture。
-///
-/// 【为什么这两条一起**】此前判定只发生在 UI 定时器里，而 bootstrap（`hostKind`）与编辑器
-/// 会话都要在那之前读形态 —— 于是窗口打开的那一刻永远读到 `Undetermined`，
-/// `host_backend()` 退成 ARA-only。判定改成可**按需求值**（`resolve_binding_mode`）之后，
-/// 这两条边界必须钉住：不能早（绑定窗口还开着），也不能不落定。
+/// Mode verdict: it cannot settle before activation, and settles to Capture only after the grace
+/// period following it. The verdict is evaluated on demand (`resolve_binding_mode`), so both
+/// boundaries are pinned: not too early (the binding window is still open) and not never.
 #[test]
 fn the_binding_mode_resolves_only_after_the_grace_period() {
     let owner = Arc::new(ExtensionOwner::default());
-    // 宿主还没激活：绑定窗口仍然开着，任何结论都是早的。
+    // The host has not activated: the binding window is open and any verdict is early.
     owner.resolve_binding_mode();
     assert_eq!(owner.mode(), InstanceMode::Undetermined);
 
-    // 激活但还在宽限期内：同样不落定。
+    // Activated but still in the grace period: not settled either.
     owner.note_component_activated();
     owner.resolve_binding_mode();
     assert_eq!(owner.mode(), InstanceMode::Undetermined);
 
-    // 过了宽限期仍未绑定 ⇒ Capture。
+    // Grace period over and still unbound means Capture.
     *owner.set_active_at.lock_or_recover() = std::time::Instant::now()
         .checked_sub(ARA_BINDING_GRACE + std::time::Duration::from_secs(1));
     owner.resolve_binding_mode();
@@ -1623,11 +1623,9 @@ fn the_binding_mode_resolves_only_after_the_grace_period() {
         "形态落定之后后端选择必须跟着翻"
     );
 }
-/// 绑定过又关闭的实例**不能**悄悄变成 Capture：那才是真的"会话已结束"。
-///
-/// 【为什么这条与"从未绑定过就给 Capture 会话"成对】判据是 `bound_once`（单调历史）
-/// 而不是"此刻有没有文档"。只看后者的话，一个 ARA 会话结束之后界面会静默变成 Capture
-/// 实例 —— 用户看到的是"宿主的内容没了、只剩一条空轨"，而没有任何地方说会话已经结束。
+/// An instance that was bound and then closed must not silently become Capture: that is a truly
+/// ended session. The criterion is `bound_once` (monotonic history), not "has a document now",
+/// paired with "never bound gets a Capture session".
 #[test]
 fn an_instance_whose_ara_session_ended_does_not_fall_back_to_capture() {
     let (model, owner, _id) = crate::test_support::fixture();
@@ -1650,10 +1648,9 @@ fn an_instance_whose_ara_session_ended_does_not_fall_back_to_capture() {
     session.close();
 }
 
-/// **关闭后的准备队列必须被替换，重绑的实例才排得出快照。**
-///
-/// 【为什么是问题二 2b】`stop_editor()` 会 `close()` 队列（永久），而旧实现用
-/// `OnceLock::get_or_init` —— 重绑时拿回的是同一个死队列，`request()` 恒失败。
+/// After closing, the preparation queue must be replaced so a rebound instance can queue
+/// snapshots. Problem 2b: `stop_editor()` closes the queue permanently and the old
+/// `OnceLock::get_or_init` returned the same dead queue on rebind, so `request()` always failed.
 #[test]
 fn a_closed_preparation_queue_is_replaced_on_rebind() {
     let owner = ExtensionOwner::default();
@@ -1670,17 +1667,15 @@ fn a_closed_preparation_queue_is_replaced_on_rebind() {
     );
 }
 
-/// **文档关闭不能丢掉原生宿主适配器；只有组件销毁才释放它。**
-///
-/// 【为什么这是问题二/三的主回归】`stop_editor()` 同时服务"文档结束"与"组件结束"。
-/// 合并在一起会在一份文档关闭时把 REAPER 扩展适配器永久丢掉；宿主复用处理器
-/// 重开工程后 `native_host()` 永远是 None，不枚举 item、不填 `region_items`，
-/// 界面停在"等待宿主音频"。
+/// Closing the document must not drop the native host adapter; only component destruction
+/// releases it. Main regression of problems two/three: `stop_editor()` served both "document end"
+/// and "component end", which dropped the REAPER adapter permanently and left the UI on "waiting
+/// for host audio" after the host reused the processor.
 #[test]
 fn a_document_close_keeps_the_native_host_adapter() {
     let owner = ExtensionOwner::default();
     let host = crate::host::reaper::MockHost::new();
-    // SAFETY: MockHost 的 context 在测试期间存活。
+    // SAFETY: the context of MockHost stays alive during the test.
     unsafe { owner.bind_host_adapter(host.context()) };
     assert!(owner.native_host().is_some(), "前提：宿主适配器已绑定");
 
@@ -1694,10 +1689,9 @@ fn a_document_close_keeps_the_native_host_adapter() {
     assert!(owner.native_host().is_none(), "组件销毁必须释放宿主适配器");
 }
 
-/// **旧文档还活着时，实例仍必须能迁移到新文档。**
-///
-/// 【为什么不能只允许 `closed == true` 后重绑】宿主顺序不可控：REAPER 可能在旧
-/// 文档还没关闭时就为新工程发出 bind。此时若拒绝，新文档永远拿不到 renderer。
+/// While the old document is still alive, the instance must still be able to migrate to the new
+/// one (the host may bind a new project before the old document closes; rejecting would leave
+/// the new document without a renderer).
 #[test]
 fn a_live_document_does_not_block_rebinding_to_another_document() {
     use ara2_bridge::core::ApiGeneration;
@@ -1737,17 +1731,10 @@ fn a_live_document_does_not_block_rebinding_to_another_document() {
     second.close();
 }
 
-/// **不变量 I1：一个实例的 assignment 抖动，不得作废另一个实例的授权。**
-///
-/// 【为什么这条是崩溃的直接来源】REAPER 为**每一个 playback region** 建一个插件实例，
-/// 单轨 52 个 item 就是 1 个编辑实例 + 52 个播放实例。而旧实现把**文档级**的
-/// `scope_revision` 当本实例的授权判据：任何一个实例的分配变化（宿主在一次编辑里会
-/// 重发很多遍）都会让其余实例正在进行的宿主枚举当场判成
-/// `host query authorization revoked by reentry` ⇒ `read_take` 全部读不出 ⇒ 清单空表 ⇒
-/// 越界 panic。
-///
-/// 判据两条：**别人**变化时我的票据仍然有效；**自己**变化时必须立刻失效（授权判据不能
-/// 松到把真正过期的票据也放行）。
+/// Invariant I1: one instance's assignment flutter must not revoke another instance's
+/// authorization (the direct source of a crash: REAPER builds one instance per playback region
+/// and the old document-level `scope_revision` criterion revoked the others' enumerations). Others
+/// changing leaves my stamp valid; my own change invalidates it at once.
 #[test]
 fn one_instance_assignment_does_not_invalidate_another_prepared_version() {
     use ara2_bridge::core::ApiGeneration;
@@ -1770,7 +1757,7 @@ fn one_instance_assignment_does_not_invalidate_another_prepared_version() {
     let stamp = second.host_query_stamp().expect("前提：票据可得");
     assert!(second.host_query_authorized(&stamp), "前提：票据有效");
 
-    // 第一份实例的分配变了 —— 这正是宿主每次编辑都会重发的那一步。
+    // The first instance's assignment changed: the step the host re-sends on every edit.
     first.assignment_revision.fetch_add(1, Ordering::AcqRel);
     assert!(
         second.host_query_authorized(&stamp),
@@ -1782,7 +1769,7 @@ fn one_instance_assignment_does_not_invalidate_another_prepared_version() {
         "本实例的版本必须只由本实例的观察器推进"
     );
 
-    // 自己的变化仍然必须立刻作废自己的票据：授权判据不能松到放行过期票据。
+    // A change of its own must still invalidate its own stamp at once.
     second.assignment_revision.fetch_add(1, Ordering::AcqRel);
     assert!(
         !second.host_query_authorized(&stamp),
@@ -1793,13 +1780,10 @@ fn one_instance_assignment_does_not_invalidate_another_prepared_version() {
     second.document_closed();
     document.close();
 }
-/// **首快照闸门：第一次放行、窗口内拒绝、失败翻倍退避、成功归零。**
-///
-/// 【为什么这条取代了「等待预算的三条边界」】旧实现把预算当**等待时长**
-/// （`HFS_FIRST_SNAPSHOT_MS`），于是「这台机器等多久」直接等于「宿主消息泵被按住多久」
-/// —— 现场 REAPER 一次导入就因此被判 `AppHangB1`。等待已经整条删除；同一份配置现在
-/// 只决定**两次抢拍之间的最短间隔**，而闸门本身还负责「失败之后别再每一拍重抢一次」
-/// （现场 7 秒里 4 134 行 `did not finish within 250 ms` 就是缺了它）。
+/// First-snapshot gate: allow the first, refuse within the window, double the backoff on failure,
+/// reset on success. It replaces the old "three boundaries of the wait budget": waiting is gone,
+/// the config only decides the minimum interval between two grabs, and the gate also stops
+/// re-grabbing on every tick after a failure.
 #[test]
 fn the_first_snapshot_gate_backs_off_and_resets_on_success() {
     let mut gate = super::FirstSnapshotGate::default();
@@ -1809,37 +1793,38 @@ fn the_first_snapshot_gate_backs_off_and_resets_on_success() {
         !gate.allow(start + std::time::Duration::from_millis(1)),
         "最短间隔之内不得重抢"
     );
-    // 第一次失败之后退避翻倍：窗口 1 里放行一次，窗口 2 必须更长。
+    // After the first failure the backoff doubles: one pass in window 1, window 2 must be longer.
     let first_window = start + std::time::Duration::from_millis(300);
     assert!(gate.allow(first_window), "首个窗口到期必须重试");
     assert!(
         !gate.allow(first_window + std::time::Duration::from_millis(300)),
         "第二次失败之后退避必须翻倍"
     );
-    // 退避有上限：再怎么失败也不会超过两秒。
+    // The backoff is capped: never beyond two seconds.
     let mut later = first_window;
     for _ in 0..8 {
         later += std::time::Duration::from_secs(2);
         assert!(gate.allow(later), "上限之内必须每两秒重试一次");
     }
-    // 成功发布 ⇒ 归零：下一次从最短间隔重新开始。
+    // A successful publish resets: the next one starts from the shortest interval.
     gate.satisfied();
     assert!(
         gate.allow(later + std::time::Duration::from_millis(300)),
         "成功之后闸门必须归零"
     );
 }
-/// 宿主问第一块之前就发布 —— 这也意味着"什么时候可以同步发布"必须判准：源 PCM 由
-/// 宿主异步授权，素材没到时同步渲染必然 `MissingSource`，白烧掉那次机会。
-///
-/// 本用例钉的就是这个前提：没有 PCM 时不许认为"可以算了"，PCM 到手之后必须是。
+/// Publish before the host asks for the first block: "when may we publish synchronously" must be
+/// judged exactly, because source PCM is authorized asynchronously and a synchronous render
+/// without material fails with `MissingSource`. Without PCM it must not say "can compute"; once
+/// PCM arrives it must.
 #[test]
 
 fn the_inline_first_snapshot_sees_the_host_pcm_and_publishes() {
     let (model, owner, _identity) = crate::test_support::fixture();
     let document = model.session();
     assert!(owner.is_bound(), "夹具的实例绑定在 ARA 文档上");
-    // 夹具只塞了 `edit_sources`（内核渲染读的那一份）；直通通路读的是 `sources`。
+    // The fixture only fills `edit_sources` (the one the kernel render reads); the pass-through
+    // path reads `sources`.
     document.sources.lock_or_recover().insert(
         "ara://source".into(),
         Arc::new(crate::render::source::SourcePcm {
@@ -1854,7 +1839,7 @@ fn the_inline_first_snapshot_sees_the_host_pcm_and_publishes() {
         owner.has_pending_render_sources(),
         "PCM 到手之后必须认为可以渲染，否则第一份快照永远发不出去"
     );
-    // 并证明这条前提确实通向"能发布"：素材在就是能算出来。
+    // And prove the premise leads to "can publish": with material present it can be computed.
     owner
         .prepare_job(std::sync::Arc::new(std::sync::atomic::AtomicBool::new(
             false,
@@ -1866,21 +1851,19 @@ fn the_inline_first_snapshot_sees_the_host_pcm_and_publishes() {
     );
     document.close();
 }
-/// **素材迟到不是"同一版本又渲染了一次"。**
+/// Late material is not "the same version rendered once more": source PCM is authorized
+/// asynchronously, so rounds ending in `MissingSource` must not count in the repeat gate (I8),
+/// since the source arriving changes no component of `PreparedVersion` and the gate would suppress
+/// exactly the recovering round.
 ///
-/// 【现场原形】源 PCM 由宿主异步授权：分配已经到手、`sources` 还是空的，于是每一轮
-/// `prepare_job` 都以 `MissingSource` 收场。旧实现把这些失败轮次也记进重复闸（I8），
-/// 而**源到位不改变 `PreparedVersion` 的任何一个分量**（model / edit / epoch /
-/// assignment / keys 全都不动）—— 闸于是在源刚到的这一刻恰好把恢复的那一次压掉，
-/// 一条已经可渲染的时间线永久停在"尚未应用"。
-///
-/// 判据：空源期间反复失败之后，素材到手的那一轮必须照常发布。
+/// Criterion: after repeated failures with empty sources, the round where the material arrives
+/// must publish as usual.
 #[test]
 fn a_late_source_still_gets_rendered_after_repeated_missing_source_rounds() {
     let (model, owner, _identity) = crate::test_support::fixture();
     let document = model.session();
     let cancel = || std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    // 夹具只塞了 `edit_sources`；直通通路读的 `sources` 是空的。
+    // The fixture only fills `edit_sources`; `sources` read by the pass-through path is empty.
     for round in 0..=crate::render::extension::REPEAT_RENDER_LIMIT {
         let error = owner
             .prepare_job(cancel())
@@ -1894,7 +1877,8 @@ fn a_late_source_still_gets_rendered_after_repeated_missing_source_rounds() {
         !owner.snapshots.iter().all(|snapshot| snapshot.is_ready()),
         "缺源期间不可能有可播快照"
     );
-    // 素材到手 —— 版本五分量一个都没变，这一轮必须照常发布。
+    // The material arrives: none of the five version components changed, and this round must
+    // publish as usual.
     document.sources.lock_or_recover().insert(
         "ara://source".into(),
         Arc::new(crate::render::source::SourcePcm {
@@ -1915,21 +1899,16 @@ fn a_late_source_still_gets_rendered_after_repeated_missing_source_rounds() {
     document.close();
 }
 
-/// **ARA 回退的渲染事实必须与原生写者同身份、同口径（合并，不许整表替换）。**
-///
-/// 现场形状（2026-11-22 02:06:22）：REAPER 按轨道管理 ARA 实例——持有原生适配器的
-/// 编辑实例整表重建 render_facts（item GUID 键、`B_LOOPSRC=true`），而**没有**原生
-/// 适配器的播放实例走 `refresh_ara_render_facts`。此前那里用 `ara-region-*` 键 +
-/// 原生字段硬编码 false 整表替换 —— 两个写者逐轮翻转 `loops=1↔0`，render_epoch 每
-/// 轮推进，`prepare_job` 的版本闸永远失配 ⇒ 一次光标移动连出 4 轮全量 mixdown
-/// （状态栏"渲染中"随清单刷新闪烁）。
+/// The render facts of the ARA fallback must share identity and caliber with the native writer
+/// (merge, never replace the whole table). Field shape (2026-11-22 02:06:22): two writers flipped
+/// `loops=1` and `0` every round, so one cursor move caused four full mixdown rounds.
 #[test]
 fn the_ara_render_fact_fallback_merges_with_native_facts_instead_of_replacing_them() {
     use crate::host::geometry::{RenderFacts, RenderItemFacts};
 
     let owner = ExtensionOwner::default();
     let document = crate::render::document::DocumentSession::new(202);
-    // 原生写者的产物：item GUID 键 + 原生真值（循环源开、声道模式 2）。
+    // Product of the native writer: item GUID keys + native truth (loop source on, channel mode 2).
     document.render_facts.lock_or_recover().items.insert(
         "item-A".to_string(),
         RenderItemFacts {
@@ -1941,7 +1920,7 @@ fn the_ara_render_fact_fallback_merges_with_native_facts_instead_of_replacing_th
             content_fade_tail: false,
         },
     );
-    // ARA 侧：region 1 已认领到 item-A，时间拉伸开启。
+    // ARA side: region 1 is claimed by item-A, time stretch on.
     let identity = Box::new(0_u8);
     let key = (&*identity as *const u8) as u64;
     document.regions.lock_or_recover().insert(
@@ -1985,14 +1964,9 @@ fn the_ara_render_fact_fallback_merges_with_native_facts_instead_of_replacing_th
     assert!(entry.timestretch, "ARA 能给出的字段必须照实更新");
 }
 
-/// **不变量：`prepare()` 在任何线程上都不等待。**
-///
-/// 【为什么钉死】现场 REAPER 7.8.5 的 `AppHangB1` 就是这条：`endEditing` 里等了 2 s
-/// 的 `wait_idle_until`，Windows 判主线程「不再与窗口交互」并关掉它。上界不是零 ——
-/// 只要宿主在必须立刻返回的回调里等，它就已经在挂起的路上了。
-///
-/// 判据直接读 `PreparationQueue::waits()`：等待次数必须**恒为 0**，与是否在宿主调用里、
-/// 是否有素材、是否已经就绪全都无关。
+/// Invariant: `prepare()` never waits on any thread. The `AppHangB1` of REAPER 7.8.5 was exactly
+/// this (a 2 s `wait_idle_until` in `endEditing`). The criterion reads `PreparationQueue::waits()`:
+/// the wait count must be 0 regardless of host call, material or readiness.
 #[test]
 fn prepare_never_asks_the_worker_to_wait() {
     let (model, owner, _identity) = crate::test_support::fixture();
@@ -2013,12 +1987,9 @@ fn prepare_never_asks_the_worker_to_wait() {
     assert_eq!(waits, 0, "准备入口不得在任何线程上等待 worker");
     document.close();
 }
-/// **不变量：`prepare_renderers` 走的是"只排队"那条。**
-///
-/// 【为什么单独一条】`DocumentSession::prepare_renderers` 的主要调用者是 ARA 的
-/// `end_editing`（`remap_and_log` 的尾巴）与存档回调 —— 两者都在宿主线程上。
-/// 它一旦传预算，`first_snapshot_budget` 就只剩 `in_host_call()` 一道保险；
-/// 而宿主**自己**触发的编辑（用户在 REAPER 里拖 item）根本不经过我们的守卫。
+/// Invariant: `prepare_renderers` takes the queue-only path. Its main callers (ARA `end_editing`,
+/// archive callbacks) are on the host thread, and host-triggered edits do not go through our
+/// guard at all.
 #[test]
 fn the_document_prepare_never_waits_for_the_worker() {
     let (model, _owners, _ids) = crate::test_support::workspace_fixture();
@@ -2033,7 +2004,7 @@ fn the_document_prepare_never_waits_for_the_worker() {
             None,
         )
         .unwrap();
-    // 走的是与 `end_editing` 完全相同的入口。
+    // Takes exactly the same entry as `end_editing`.
     document.prepare_renderers();
     let waits = owner.preparation().map_or(0, |queue| queue.waits());
     assert_eq!(waits, 0, "文档收口路径不得等准备 worker");

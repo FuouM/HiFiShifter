@@ -1,4 +1,4 @@
-//! 参数分组编辑与组件状态回归；验证 actor/state，不代替真实宿主 GUI 验收。
+//! Param grouped-edit and component-state regressions; verifies actor/state, not real host GUI.
 use super::*;
 use hifishifter_plugin_core::sync::{self, MutexExt, DOCUMENT_TRANSACTION};
 use std::sync::{atomic::AtomicBool, mpsc, Arc};
@@ -265,7 +265,7 @@ fn timeline_payload_omits_redundant_waveforms_and_preserves_all_block_sources() 
     model.session().close();
 }
 
-/// 同一真实actor分派中，分组编辑与非分组编辑的本地历史深度对比。
+/// Local history depth of grouped vs ungrouped edits through the same real actor dispatch.
 #[test]
 fn grouped_edits_preserve_local_undo_checkpoint() {
     for grouped in [false, true] {
@@ -318,13 +318,15 @@ fn grouped_edits_preserve_local_undo_checkpoint() {
     }
 }
 
-/// 隔离宿主录入问题：直接调用组件保存/恢复使用的入口，核对分组编辑立即入state且恢复能回流GUI。
+/// Isolates the host-recording issue: call the component save/restore entry directly and check
+/// that grouped edits reach state immediately and restore flows back to the GUI.
 #[test]
 fn diagnostic_grouped_state_round_trip_without_host_history() {
     let (model, owner, _identity) = crate::test_support::fixture();
     let document = model.session();
     let editor = owner.editor_session().unwrap();
-    // 模拟原生Undo块尚未收尾：延后自动DSP，不延后参数写入与组件getState屏障。
+    // Simulate an unfinished native Undo block: defer auto DSP, not param writes or the
+    // component getState barrier.
     document.host_undo.pending.store(true, Ordering::Release);
     let (reply, received) = mpsc::channel();
     let (events, _) = mpsc::sync_channel(64);
@@ -378,11 +380,8 @@ fn diagnostic_grouped_state_round_trip_without_host_history() {
     document.close();
 }
 
-/// 音阶是 HiFiShifter 自有的设置，插件里必须能改、且必须落盘。
-///
-/// 【为什么这两件事一起测】REAPER 没有工程调号概念，所以音阶只能由 HiFiShifter
-/// 自己拥有；而插件的 `ProjectState` 是 per-ARA-document 且从不写的 —— 只改它就等于
-/// 用户选的音阶在换工程/重启后归零，而渲染缓存键与级数渲染都锚定它。
+/// The scale is a HiFiShifter-owned setting: it must be editable and persisted (the plugin's
+/// per-document `ProjectState` is never written, so changing only it resets on restart).
 #[test]
 fn the_project_scale_can_be_set_and_survives_a_restart() {
     crate::settings_store::test_support::reset();
@@ -412,7 +411,7 @@ fn the_project_scale_can_be_set_and_survives_a_restart() {
         response["value"].clone()
     };
 
-    // 白名单外的取值回落 C，而不是被静默接受。
+    // Values outside the whitelist fall back to C instead of being accepted silently.
     let payload = call(
         1,
         "set_project_base_scale",
@@ -423,9 +422,8 @@ fn the_project_scale_can_be_set_and_survives_a_restart() {
     assert_eq!(payload["project"]["base_scale"], "Gb");
     assert_eq!(payload["project"]["use_custom_scale"], false);
 
-    // 【为什么这两条是本测试的重点】`project.base_scale` 只是 GUI 显示值；内核的
-    // 渲染锚点是 `timeline.project_scale_notes`（`scale_segments()` →
-    // `render_scale_signature()` → 渲染缓存键）。只改前者等于"显示成 Gb、内核按 C 渲染"。
+    // `project.base_scale` is only the GUI value; the kernel anchors on
+    // `timeline.project_scale_notes` (`scale_segments()` -> `render_scale_signature()`).
     let expected = hifishifter_kernel::state::scale_notes_for_key("Gb").unwrap();
     assert_eq!(
         editor
@@ -435,9 +433,9 @@ fn the_project_scale_can_be_set_and_survives_a_restart() {
         expected,
         "音阶必须真的进内核，而不是只改了 GUI 显示值"
     );
-    // ★ 关键：插件的 `TimelineState` 每次 ARA 重新认领都会被整体重建
-    // （`ara::mapping::ara_document_to_timeline` 只带 tracks/clips/bpm/project_sec），
-    // 所以必须验"重建之后仍是 Gb" —— 只测"改完立刻变"测的是被冲掉之前的状态。
+    // Key: `TimelineState` is rebuilt on every ARA reclaim
+    // (`ara::mapping::ara_document_to_timeline` carries only tracks/clips/bpm/project_sec), so
+    // verify the scale is still Gb after a rebuild.
     document
         .revision
         .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
@@ -452,7 +450,7 @@ fn the_project_scale_can_be_set_and_survives_a_restart() {
         "音阶必须在每次 ARA 重建后重新播种，否则会被冲回 C 大调"
     );
 
-    // 落盘：丢掉内存状态再读回来（等价于宿主重启）。
+    // Persistence: drop in-memory state and read back (equivalent to a host restart).
     crate::settings_store::test_support::simulate_restart();
     assert_eq!(
         crate::settings_store::settings()
@@ -464,11 +462,8 @@ fn the_project_scale_can_be_set_and_survives_a_restart() {
     document.close();
 }
 
-/// 插件里的 Tempo Map **只保存音阶轴**：BPM / 拍号是宿主权威，不落盘。
-///
-/// 【为什么这条值得单测】Tempo Map 就是"随时间变化的音阶"的存储，而插件此前对它整组
-/// 回 `Command unavailable` —— 于是"音阶功能完整保留"这句话有一半是假的。反过来，
-/// 若连 BPM 一起收下，又会造出第二个 BPM 真相（宿主才是那个真相）。
+/// The plugin's tempo map stores the **scale axis only**: BPM / time signature are host
+/// authority and are not persisted (accepting BPM would create a second BPM truth).
 #[test]
 fn the_tempo_map_keeps_only_the_scale_axis() {
     crate::settings_store::test_support::reset();
@@ -508,22 +503,22 @@ fn the_tempo_map_keeps_only_the_scale_axis() {
         })
     };
 
-    // 前端形态：`{ tempoMap: [...] }`。
+    // Frontend shape: `{ tempoMap: [...] }`.
     let payload = call(
         1,
         "set_timeline_tempo_map",
         json!({"tempoMap": [point(0.0, "C"), point(4.0, "Gb")]}),
     );
-    // 落盘的是**音阶轴**（两条），且没有 BPM 字段。
+    // Only the scale axis (two points) is persisted, with no BPM field.
     let stored = crate::settings_store::settings()
         .plugin_musical_context
         .scale_points;
     assert_eq!(stored.len(), 2);
     assert_eq!(stored[1].key.as_deref(), Some("Gb"));
     assert_eq!(stored[1].position_sec, 4.0);
-    // 响应本身就要反映新值：前端把响应当权威回声照单应用，陈旧回声会抹掉用户的编辑。
+    // The response must reflect the new value: the frontend applies it as an authoritative echo.
     assert_eq!(payload["tempo_map"].as_array().map(Vec::len), Some(2));
-    // 生效：内核的时间线真的有两段音阶（而不只是设置里存了两条）。
+    // Effective: the kernel timeline really has two scale segments.
     assert_eq!(
         editor
             .timeline
@@ -533,7 +528,8 @@ fn the_tempo_map_keeps_only_the_scale_axis() {
         2
     );
 
-    // 宿主权威字段以宿主为准：载荷带一个不同的 BPM/拍号时，音阶仍然保存、BPM 不保存。
+    // Host-authority fields follow the host: with a different BPM / signature in the payload the
+    // scale is still saved and the BPM is not.
     let _ = call(
         2,
         "set_timeline_tempo_map",
@@ -549,7 +545,7 @@ fn the_tempo_map_keeps_only_the_scale_axis() {
     assert_eq!(stored.len(), 1);
     assert_eq!(stored[0].key.as_deref(), Some("D"));
 
-    // 清空 = 取消 Tempo Map，回到"无时变音阶"。
+    // Clearing cancels the tempo map (back to "no time-varying scale").
     let payload = call(3, "set_timeline_tempo_map", json!({"tempoMap": null}));
     assert!(crate::settings_store::settings()
         .plugin_musical_context
@@ -559,10 +555,8 @@ fn the_tempo_map_keeps_only_the_scale_axis() {
 
     document.close();
 }
-///
-/// 【为什么值得单测】这是插件里少数几条会**写用户磁盘**的命令之一，路径校验就是它
-/// 唯一的边界 —— 两个调用点（时间线菜单、钢琴卷帘）都不会再校验一次。收口漏了，
-/// 命令就会替前端决定往哪写。
+/// Output path validation of the MIDI export command: it writes the user's disk and path
+/// validation is its only boundary (neither call site validates again).
 #[test]
 fn export_pitch_to_midi_validates_the_output_path() {
     let (_model, owner, _id) = crate::test_support::fixture();
@@ -571,9 +565,9 @@ fn export_pitch_to_midi_validates_the_output_path() {
         json!({"outputPath":path,"tracks":[],"bpm":120,"beatsPerBar":4,
             "baseScale":"C","projectScaleNotes":[]})
     };
-    // 相对路径：宿主进程的工作目录不可预测，不能作为基准。
+    // Relative path: the host process cwd is unpredictable and cannot be a base.
     assert!(dispatch(&editor, "export_pitch_to_midi", request("export.mid")).is_err());
-    // 扩展名不是 MIDI。
+    // Extension is not MIDI.
     let wrong_ext = std::env::temp_dir().join("hfs-midi-export.wav");
     assert!(dispatch(
         &editor,
@@ -581,7 +575,7 @@ fn export_pitch_to_midi_validates_the_output_path() {
         request(&wrong_ext.to_string_lossy())
     )
     .is_err());
-    // 目录不存在：宁可不写，也不要凭空建目录树。
+    // Missing directory: refuse rather than create a directory tree.
     let missing = std::env::temp_dir()
         .join("hfs-midi-export-missing")
         .join("out.mid");
@@ -592,7 +586,7 @@ fn export_pitch_to_midi_validates_the_output_path() {
     )
     .is_err());
 
-    // 合法路径：命令真的走到了内核（夹具时间线里没有音高数据，内核如实回报）。
+    // Valid path: the command reaches the kernel (the fixture has no pitch data; it reports that).
     let dir = std::env::temp_dir().join(format!("hfs-midi-export-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let out = dir.join("out.mid");
@@ -609,12 +603,9 @@ fn export_pitch_to_midi_validates_the_output_path() {
     editor.close();
 }
 
-/// 记事本「把暂存载荷写回剪贴板」：只接受插件自己的原生载荷。
-///
-/// 【为什么必须在写剪贴板**之前**拒绝】写回去的字节随后会被粘贴链路解码。放行
-/// 任意字节等于让一个"看起来像暂存块"的东西变成一次必然失败的粘贴 —— 而剪贴板
-/// 已经被覆盖，用户原来的内容也回不来了。这里只测拒绝路径：正例要真的写系统剪贴板，
-/// 那是本地环境的事，不是单元测试该碰的。
+/// Notebook "write staged payload to clipboard": only the plugin's native payload is accepted,
+/// and rejection must happen before the clipboard is overwritten. Only rejection paths are
+/// tested (the positive case writes the real system clipboard).
 #[test]
 fn notebook_write_clipboard_payload_rejects_foreign_bytes() {
     let (_model, owner, _id) = crate::test_support::fixture();
@@ -625,7 +616,7 @@ fn notebook_write_clipboard_payload_rejects_foreign_bytes() {
         json!({"payloadBase64":"not base64!!"})
     )
     .is_err());
-    // 合法 base64，但不是本插件的剪贴板格式（缺 format/version）。
+    // Valid base64 but not this plugin's clipboard format (no format/version).
     let foreign = base64::engine::general_purpose::STANDARD.encode(br#"{"kind":"clips"}"#);
     assert!(dispatch(
         &editor,
@@ -633,7 +624,7 @@ fn notebook_write_clipboard_payload_rejects_foreign_bytes() {
         json!({"payloadBase64":foreign})
     )
     .is_err());
-    // 完全不是 JSON。
+    // Not JSON at all.
     let junk = base64::engine::general_purpose::STANDARD.encode(b"\x00\x01\x02");
     assert!(dispatch(
         &editor,
@@ -644,7 +635,7 @@ fn notebook_write_clipboard_payload_rejects_foreign_bytes() {
     editor.close();
 }
 
-/// 最小合法 SMF：格式 0、单轨、480 ticks/四分音符，C4 从 0 弹到半秒。
+/// Minimal valid SMF: format 0, one track, 480 ticks per quarter note, C4 from 0 to half a second.
 fn minimal_midi() -> Vec<u8> {
     let mut bytes = Vec::new();
     bytes.extend_from_slice(b"MThd");
@@ -662,12 +653,9 @@ fn minimal_midi() -> Vec<u8> {
     bytes
 }
 
-/// MIDI 导入：路径判据、共享编排真的落地到曲线，而"建成片段"仍然是明确拒绝。
-///
-/// 【为什么"建成片段"必须是拒绝而不是静默】插件的时间线是宿主清单的投影
-/// （`workspace_timeline_locked` 只保留已分配 region 的 clip）。若这里放行，命令会
-/// 成功返回、片段在下一次宿主同步时消失 —— 那是比报错更坏的结果。这条断言把
-/// 前端闸门（`canImportMidiAsClip`）背后的理由钉在后端行为上。
+/// MIDI import: path rule, shared orchestration lands on the curve, and "create clip" stays an
+/// explicit refusal (the timeline is a host projection, so a created clip would vanish on the
+/// next host sync; backs the frontend gate `canImportMidiAsClip`).
 #[test]
 fn midi_import_writes_the_curve_but_never_a_local_clip() {
     let (_model, owner, _id) = crate::test_support::fixture();
@@ -675,7 +663,7 @@ fn midi_import_writes_the_curve_but_never_a_local_clip() {
     let timeline = dispatch(&editor, "get_timeline_state", json!({})).unwrap();
     let track = timeline["tracks"][0]["id"].as_str().unwrap().to_string();
 
-    // 相对路径：宿主进程的工作目录不可预测，不能作为基准。
+    // Relative path: the host process cwd is unpredictable and cannot be a base.
     assert!(dispatch(&editor, "get_midi_tracks", json!({"midiPath":"note.mid"})).is_err());
     assert!(dispatch(
         &editor,
@@ -702,8 +690,8 @@ fn midi_import_writes_the_curve_but_never_a_local_clip() {
     assert_eq!(tracks["ok"], true, "{tracks}");
     assert_eq!(tracks["tracks"][0]["note_count"], 1);
 
-    // 夹具轨默认既没开合成、也没有音高算法，而写曲线要求目标轨真的会去读它 ——
-    // 先按 GUI 的正常路径把它打开，再导入。
+    // The fixture track has no synthesis or pitch algorithm, but writing a curve needs the target
+    // track to read it: enable it via the normal GUI path first.
     dispatch(
         &editor,
         "set_track_state",
@@ -719,11 +707,10 @@ fn midi_import_writes_the_curve_but_never_a_local_clip() {
     assert_eq!(result["ok"], true, "{result}");
     assert!(result["frames_touched"].as_u64().unwrap() > 0);
 
-    // 【为什么不再问 `get_param_frames`】那个读入口要把**工程帧**投影回源域，而投影
-    // 需要分析基线；本夹具没有分析，于是它恒报 `analysis_pending` 并回零 —— 那测的是
-    // 分析闸门，不是"MIDI 导入把曲线写进去了"。写没写进去只有权威说得准。
-    // 【权威按宿主根轨 id 索引，而 `get_timeline_state` 给的是本视图命名空间下的 id】
-    // 直接拿后者查权威永远查不到 —— 这条曾经让"导入确实写进去了"看起来像产品 bug。
+    // Read the authority, not `get_param_frames`: that projects project frames back to the
+    // source domain and needs an analysis baseline (the fixture reports `analysis_pending`).
+    // The authority is indexed by host root-track id, while `get_timeline_state` returns ids in
+    // this view's namespace.
     let root = track
         .strip_prefix(editor.namespace.as_str())
         .unwrap_or(track.as_str())
@@ -751,12 +738,8 @@ fn midi_import_writes_the_curve_but_never_a_local_clip() {
     editor.close();
 }
 
-/// **B 组命令在插件里必须真的可用，而不是落到 `Command unavailable`。**
-///
-/// 【为什么这几条要单独钉】它们**不需要任何宿主 API**（只读 PCM / 只改插件自己的
-/// 参数 / 只写用户选定的文件），因此 ARA-only 宿主上与独立 App 完全同义。此前它们
-/// 一律落到那句兜底错误，于是前端的缓存清理、音高参考、参数剪贴板整块不可用 ——
-/// 用户看到的是"插件功能不全"，而根因只是没有派发。
+/// Group B commands (no host API needed) must really work in the plugin, not fall through to
+/// `Command unavailable`.
 #[test]
 fn host_api_free_commands_are_dispatched_in_the_plugin() {
     let (model, owner, _id) = crate::test_support::fixture();
@@ -782,21 +765,20 @@ fn host_api_free_commands_are_dispatched_in_the_plugin() {
             .unwrap();
         rx.recv_timeout(std::time::Duration::from_secs(3)).unwrap()
     };
-    // 缓存清理：插件没有持久缓存 ⇒ 显式成功的 no-op（不是"命令不存在"）。
+    // Cache clearing: no persistent cache, so an explicit success no-op.
     for (id, command) in [(1, "clear_render_cache"), (2, "clear_waveform_cache")] {
         let response = call(id, command, json!({}));
         assert_eq!(response["ok"], true, "{command}: {response}");
         assert_eq!(response["value"]["cleared"], 0, "{command}: {response}");
     }
-    // 未知片段：明确回 `clip_not_found`，而不是"命令不可用"。
+    // Unknown clip: explicit `clip_not_found`, not "command unavailable".
     let response = call(3, "get_clip_linked_params", json!({"clipId": "nope"}));
     assert_eq!(response["ok"], true, "{response}");
     assert_eq!(response["value"]["ok"], false, "{response}");
     assert_eq!(response["value"]["error"], "clip_not_found", "{response}");
-    // 会话确实接受这条命令（而不是落到那句兜底错误）：它在时间线上查片段，
-    // 找不到就回 `clip_not_found` —— 两种结果都证明派发已通，区别只在数据。
-    // 夹具没有 renderer 分配，时间线是空的，因此这里必然落到 `clip_not_found`。
-    // 没有选中片段时快速导出必须**明确拒绝**，而不是导出一个空文件。
+    // The fixture has no renderer assignment, so the timeline is empty and this must hit
+    // `clip_not_found` (proving dispatch works). Quick export without a selected clip must be
+    // refused explicitly, not export an empty file.
     let response = call(
         5,
         "quick_export_selected_clips",
@@ -882,11 +864,8 @@ fn source_preparation_returns_inventory_before_files_and_preserves_history() {
     document.close();
 }
 
-/// **回归：刚导入、还没被 ARA 授权的源不是"授权失败"。**
-///
-/// 【现场原形】REAPER 的文件 → 导入音频：item 在 +89 ms 建成，波形请求在 +358 ms
-/// 到达，而宿主到 +299 ms 才发布 region。旧实现把"还没轮到"报成"这个源不属于本会话"，
-/// 前端把那条错误记成永久失败，波形一直空着 —— 用户的原话是"重新加载以后才恢复"。
+/// Regression: a freshly imported source not yet authorized by ARA is "not ready", not an
+/// authorization failure (the host publishes the region after the waveform request arrives).
 #[test]
 fn a_pending_import_source_is_not_an_authorization_failure() {
     let (model, owner, _identity) = crate::test_support::fixture();
@@ -917,7 +896,7 @@ fn a_pending_import_source_is_not_an_authorization_failure() {
     model.session().close();
 }
 
-/// **安全底线：与本会话无关的路径照旧拒绝。**
+/// Security floor: paths unrelated to this session are still rejected.
 #[test]
 fn an_unknown_source_is_still_denied() {
     let (model, owner, _identity) = crate::test_support::fixture();
@@ -936,12 +915,9 @@ fn an_unknown_source_is_still_denied() {
     model.session().close();
 }
 
-/// **回归：批量预取逐源报告结果，一条坏源不许打死整批。**
-///
-/// 【为什么要紧】一次导入会触发一次 `batchPreload`，同一批里通常还有别的 clip。
-/// 此前任意一条路径 `?` 上抛就让整批失败，其余路径退回逐个重试 —— 自己给自己制造故障。
-/// 现在每条源各带 `ok` / `pending` / `error`：坏源只影响它自己，而"尚未就绪"（可重试）
-/// 与"被拒绝"（终态）在协议里是两个不同的答案。
+/// Regression: batch prefetch reports per source; one bad source must not kill the batch.
+/// Each source carries `ok` / `pending` / `error`; "not ready" (retryable) and "rejected"
+/// (terminal) are different answers.
 #[test]
 fn a_batch_reports_each_source_separately() {
     let (model, owner, _identity) = crate::test_support::fixture();
@@ -974,7 +950,7 @@ fn a_batch_reports_each_source_separately() {
         assert_eq!(entry["error"], json!(null));
         assert_eq!(entry["data"], json!(null));
     }
-    // 拒绝只落在**它自己**那一条上：同批其余路径照常返回，理由原样带出。
+    // A rejection lands only on its own entry; the other paths return normally.
     let mixed = dispatch(
         &editor,
         "batch_get_waveform_mipmap",
@@ -1002,18 +978,11 @@ fn a_batch_reports_each_source_separately() {
     model.session().close();
 }
 
-/// **回归：波形降级在**后端**完成，正常路径一次错误都不该产生。**
-///
-/// 【现场原形】332 s 的立体声素材在 L0 是 16 MB 二进制：`get_waveform_mipmap_binary`
-/// 回一个 `waveform_mipmap_too_large` 让前端降级，于是日志里同时出现
-/// `[cmd] get_waveform_mipmap_binary failed`（WARN）与 `Invoke failed`（ERROR）——
-/// 而用户看到的结果是"波形以更粗的分辨率出现"。一次成功的降级被记成了两级告警。
-///
-/// 【为什么用假编码器】真正的边界需要 16 MB 素材才能触发。判定逻辑（该降几级、
-/// 什么时候停）是这里唯一会错的部分，把它抽成纯函数之后这些边界都能直接钉住。
+/// Regression: the waveform step-down happens in the backend and the normal path produces no
+/// error. A fake encoder is used because the real boundary needs 16 MB of material.
 #[test]
 fn a_oversized_mipmap_degrades_to_the_coarsest_level_that_fits() {
-    // 每一级的字节数：L0 远超上限，L1 放得下。
+    // Bytes per level: L0 is far over the limit, L1 fits.
     let sizes = [16 * 1024 * 1024_usize, 4 * 1024 * 1024, 1024 * 1024];
     let encode = |level: usize| vec![0_u8; sizes[level]];
     let (level, bytes) = mipmap_level_within_budget(0, encode);
@@ -1025,21 +994,18 @@ fn a_oversized_mipmap_degrades_to_the_coarsest_level_that_fits() {
     );
 }
 
-/// 请求本来就放得下时**不许**降级：多降一级是白白丢掉分辨率。
+/// A request that already fits must not step down (it would lose resolution for nothing).
 #[test]
 fn a_mipmap_that_already_fits_is_served_unchanged() {
     let encode = |level: usize| vec![0_u8; MAX_MIPMAP_PAYLOAD / (level + 1)];
     let (level, bytes) = mipmap_level_within_budget(0, encode);
     assert_eq!(level, 0);
     assert_eq!(bytes.len(), MAX_MIPMAP_PAYLOAD);
-    // 正好等于上限也算放得下（判据是 `>`，不是 `>=`）。
+    // Exactly at the limit fits (the check is `>`, not `>=`).
 }
 
-/// **素材只有一级 mipmap 时不许空转。**
-///
-/// 【为什么这条必须钉住】`to_binary_level` 会把越界请求钳到最粗一级，于是"再粗一级"
-/// 返回的是**同一份**数据。没有这条终止条件，循环会一路加到 `MAX_MIPMAP_LEVEL`，
-/// 每一轮都在编码整份 16 MB —— 而结果一模一样。
+/// With a single mipmap level the loop must not spin: `to_binary_level` clamps to the coarsest
+/// level, so "one coarser" returns the same data.
 #[test]
 fn a_single_level_mipmap_stops_instead_of_spinning() {
     let mut encodes = 0_usize;
@@ -1055,17 +1021,17 @@ fn a_single_level_mipmap_stops_instead_of_spinning() {
     assert!(bytes.len() > MAX_MIPMAP_PAYLOAD, "调用方仍要能看见它放不下");
 }
 
-/// 连最粗一级都放不下：级别停在最粗一级，且数据仍然超限（调用方据此报终态错误）。
+/// Even the coarsest level does not fit: the level stops there and data stays over the limit.
 #[test]
 fn an_unsatisfiable_mipmap_stops_at_the_coarsest_level() {
-    // 每一级都比上一级小（否则循环会按"没有更粗的一级"提前停），而**最粗一级**
-    // 仍然超限 —— 那才是"这条素材在这个预算下根本传不出去"。
+    // Each level is smaller than the last (else the loop stops early) but the coarsest is
+    // still over the limit.
     let (level, bytes) = mipmap_level_within_budget(0, |level| {
         vec![0_u8; MAX_MIPMAP_PAYLOAD + (MAX_MIPMAP_LEVEL - level + 1) * 1024 * 1024]
     });
     assert_eq!(level, MAX_MIPMAP_LEVEL);
     assert!(bytes.len() > MAX_MIPMAP_PAYLOAD);
-    // 请求级别本身越界时也要被钳住。
+    // An out-of-range requested level is clamped too.
     let (clamped, _) = mipmap_level_within_budget(9, |_| vec![0_u8; 8]);
     assert_eq!(clamped, MAX_MIPMAP_LEVEL);
 }

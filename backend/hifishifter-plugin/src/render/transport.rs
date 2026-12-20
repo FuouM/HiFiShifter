@@ -1,66 +1,41 @@
-//! 实时回调发布的宿主播放时钟；GUI读近似最新块，process只执行原子写入。
+//! Host playback clock published by the real-time callback; the GUI reads the approximately
+//! latest block and `process` only performs atomic writes.
 //!
-//! 【本模块回答三个问题】宿主在哪儿（`position`）、在不在播（`playing`）、
-//! **这个读数是谁给的**（`provenance`）。
-//!
-//! 第三个问题是这一轮新增的，也是"光标冻住"这类报障反复复发的真正原因：没有它，
-//! 「读数为 0」「采样停摆」「宿主拒绝采样」在日志里完全同形，每一次都只能从现象反推。
-//! 现在每一个读数都能被指认到具体的来源与年龄。
+//! Design notes: docs/backend/hifishifter-plugin/render/transport.md
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicU32, AtomicU64, Ordering};
 
-/// 宿主读数在**墙钟**上的生存期。
-///
-/// 【为什么需要上界】宿主采样与音频块是两个来源：前者 30 Hz、来自宿主主线程，
-/// 后者每块、来自音频线程。谁新用谁 —— 但"新"必须能被判出来，而 `host_valid`
-/// 是一个**只置真、从不复位**的闩锁：一次成功的采样之后，它会把音频线程的实时
-/// 读数**永久**压住。现场症状正是"光标停在原地、偏移越拉越大"，以及偶尔一帧
-/// 跳回真实位置（"随机闪"）。
-///
-/// 宿主节拍约 30 Hz（33 ms）。150 ms 是 4~5 个周期：足以容忍调度抖动，
-/// 又远短于用户能察觉的漂移。
+/// Lifetime of a host reading on the **wall clock** (150 ms, 4~5 host ticks of ~30 Hz). Needed
+/// because `host_valid` is a set-only latch that would otherwise pin the audio thread's live
+/// reading forever.
 const HOST_READING_STALE_MS: u64 = 150;
 
-/// 播放中单次采样允许的最大前进量（秒）。
-///
-/// 【为什么要设上界】现场症状是"光标大部分时间正常，偶尔跳到正常位置之后约 1.4 秒、
-/// 再跳回来"。1.4 秒远大于一个宿主节拍（33 ms）或一个音频块（10 ms），不可能是
-/// 正常推进 —— 它是一个**不可能值**。此前我们照单全收，于是界面忠实地把它画出来。
-/// 0.5 秒留出 15 倍余量：真实的快速前进（高倍速播放）也不会在一拍里跨过它。
+/// Maximum advance (seconds) allowed for one sample during playback; larger jumps (observed
+/// ~1.4 s) are impossible values. 0.5 s leaves a 15x margin over a host tick.
 const MAX_PLAUSIBLE_ADVANCE_SEC: f64 = 0.5;
 
-/// 宿主读数在**音频块计数**上的生存期（约 8 块 ≈ 85 ms @ 48 kHz / 512 帧）。
-///
-/// 【为什么还要一条块计数的判据】音频线程不能读墙钟（实时纪律），所以它的进度
-/// 只能用自己的块序号表达。宿主采样时记下当时的块号；块号走得太远就说明宿主
-/// 采样已经落后于音频，此时以音频为准。
+/// Lifetime of a host reading in **audio blocks** (about 8 blocks, ~85 ms at 48 kHz / 512
+/// frames). The audio thread cannot read the wall clock, so it expresses progress in block numbers.
 const HOST_STALE_BLOCKS: u64 = 8;
 
-/// 一次定位请求最多等宿主多久。
-///
-/// ARA 明确写着播放请求"typically scheduled and executed with some delay"
-/// （`ARAInterface.h:2157-2161`），而实测 250 ms 内多半回不来。1 s 足够覆盖宿主的一次
-/// 模型回调，又短到"宿主拒绝定位"时用户不会以为插件卡死。
+/// Longest wait for the host to act on a seek request (ARA playback requests are "typically
+/// scheduled and executed with some delay", `ARAInterface.h:2157-2161`; 250 ms is mostly
+/// too short).
 const SEEK_TTL_MS: u64 = 1000;
 
-/// 宿主报回的位置与定位目标相差不到这个值，就认为定位**已经落地**。
-///
-/// 0.25 s 的依据：宿主的定位精度是采样级，真正落地时差值应当接近 0；而"跳转前"的
-/// 旧位置与之的差通常是大段距离。0.25 s 既容忍播放中采样的一拍抖动，又不会把
-/// "宿主还在原地"误判成落地。
+/// A seek counts as **landed** when the host's reported position is within this distance of the
+/// target (0.25 s: host seeks are sample-accurate; this tolerates one tick of jitter without
+/// mistaking "host still at the old place" for landed).
 const SEEK_SETTLE_EPS_SEC: f64 = 0.25;
 
-/// prefetch 块贡献的**播放位**的生存期。
-///
-/// 【为什么需要上界】prefetch 块的 `kPlaying` 与 realtime 块同源（都来自宿主传输态），
-/// 但**块会停**：宿主停播后不再有 prefetch 块，而最后一块的播放位仍是真。没有上界，
-/// 光标会在停播之后继续按 1x 前漂 —— 那正是我们要消灭的另一类"说谎"。
+/// Lifetime of the **playing flag** contributed by prefetch blocks: blocks stop when the host
+/// stops, but the last block's flag stays true; without a bound the cursor would drift on at 1x.
 const PREFETCH_PLAYING_STALE_MS: u64 = 300;
 
-/// 进程启动以来的毫秒数。只用于新鲜度判定，不参与任何音视频时序。
+/// Milliseconds since process start. Freshness judging only; never used for audio timing.
 fn now_ms() -> u64 {
     static EPOCH: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-    // +1：0 是"从未"的哨兵（见 `seek_at_ms`）。进程启动后的第一毫秒里
-    // `as_millis()` 正好是 0，直接返回它会把一次刚发出的定位请求当成"没有请求"。
+    // +1: 0 is the "never" sentinel (see `seek_at_ms`); `as_millis()` is 0 in the first
+    // millisecond and would make a fresh seek look like "no request".
     EPOCH
         .get_or_init(std::time::Instant::now)
         .elapsed()
@@ -68,31 +43,23 @@ fn now_ms() -> u64 {
         + 1
 }
 
-/// 一个读数**是谁给的**。
-///
-/// 【为什么要把它做成类型】"位置是 0" 有四种完全不同的含义：宿主真的在 0 秒、
-/// 宿主从没被采样过、宿主的采样过期了、以及我们自己刚请求了一次定位。四者在界面上
-/// 都画成同一条竖线，只有来源能把它们分开。
+/// **Who provided** a reading. "Position is 0" has four different meanings (host really at 0,
+/// never sampled, sample expired, our own seek just requested); only provenance separates them.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Provenance {
-    /// 宿主主线程采样（REAPER 的 `GetPlayPositionEx` / `GetCursorPositionEx`）。
+    /// Host main-thread sample (REAPER `GetPlayPositionEx` / `GetCursorPositionEx`).
     HostSample,
-    /// 某个实例的 **realtime** 处理块（Capture / 普通 VST3 插入）。
+    /// The **realtime** process block of some instance (Capture / ordinary VST3 insert).
     RealtimeBlock,
-    /// 我们自己请求的定位还没被宿主确认（见 `SeekIntent`）。
+    /// Our own seek request is not yet confirmed by the host (see `SeekIntent`).
     SeekIntent,
-    /// Capture 录制块推进的本地播放头（Event FX 的 kPlaying 可能为 0）。
     CaptureBlock,
-    /// 离线 pass 的本地 cursor。
     OfflineBlock,
-    /// 冻结预览 pass 的本地 cursor（VEGAS 非实时事件 FX）。
     PreviewBlock,
-    /// 以上都没有：位置是上一次的残值。
     Stale,
 }
 
 impl Provenance {
-    /// 载荷/日志用的稳定短名。
     pub(crate) fn as_str(self) -> &'static str {
         match self {
             Provenance::HostSample => "host",
@@ -106,40 +73,21 @@ impl Provenance {
     }
 }
 
-/// 一次完整的传输读数：位置 + 播放位 + 来源 + 年龄。
-///
-/// 【为什么把它们绑在一起返回】分开取会在两次读取之间被别的线程推进，于是
-/// "位置是 31.2、来源是宿主、年龄 400 ms"这种自相矛盾的组合会被画到界面上。
-/// 一个结构体一次读出来，读者拿到的永远是一份自洽的快照。
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) struct TransportView {
     pub position_sec: f64,
     pub playing: bool,
     pub provenance: Provenance,
-    /// 距离产生这个读数过去了多久；`Stale` 与 `SeekIntent` 下无意义。
     pub age_ms: u32,
-    /// 有一次定位在飞（见 `SeekIntent`）。
     pub seek_pending: bool,
-    /// 单调递增的读数序号。
-    ///
-    /// 【为什么需要它】推送与轮询是**两条通道、一份语义**：同一次读数可能先经推送
-    /// 到达、再经轮询到达（或反过来）。此前只有轮询带 `_transportEpoch`，推送什么
-    /// 乱序判据都没有 —— 于是晚到的旧读数会把光标拽回去。序号由产生读数的那一刻
-    /// 分配，两条通道共用同一个单调量，乱序判据就只有一条。
     pub sample_seq: u64,
 }
 
 impl TransportView {
-    /// 推送载荷。**与 `get_playback_state` 同形**：前端只有一个 reducer，两条通道共用。
-    ///
-    /// 【为什么必须带 `ok`】此前这个载荷没有 `ok` 字段，而前端 reducer 的第一行是
-    /// `if (!payload.ok) { return; }` —— 于是所谓"50 Hz 无往返推送"**从未生效**，
-    /// 插件形态只剩 400 ms 轮询（日志里 `[playhead] samples: gap_p95=402ms` 就是它
-    /// 的指纹）。更糟的是测试夹具自己编了 `ok: true`，所以测试全绿 ——
-    /// **测试替身比生产载荷更"正确"，把缺陷整条盖住了**。
-    ///
-    /// 【为什么 `target` 恒为 `None`】插件形态没有"等待渲染的窗口"：渲染不改变宿主
-    /// 位置，因此不存在"引擎原地等待"这一档（见 reducer 的 `waiting_for_render`）。
+    /// Push payload, **same shape as `get_playback_state`** (one frontend reducer, two channels).
+    /// It must carry `ok` (the reducer drops payloads without it) and `target` is always `None`:
+    /// rendering never moves the host position, so there is no "engine waiting" state
+    /// (see `waiting_for_render` in the reducer). See the design notes.
     pub(crate) fn to_json(self, duration_sec: f64, host_authoritative: bool) -> serde_json::Value {
         serde_json::json!({
             "ok": true,
@@ -164,35 +112,29 @@ pub(crate) struct TransportClock {
     position: AtomicU64,
     playing: AtomicBool,
     tempo: AtomicU64,
-    /// 拍号分子/分母。与 tempo 同源（VST3 进程上下文），同为**宿主权威**的只读读数。
+    /// Time signature numerator/denominator: same source as tempo (VST3 process context), a
+    /// read-only **host-authoritative** reading.
     time_sig_numerator: AtomicI32,
     time_sig_denominator: AtomicI32,
     host_pose: AtomicU64,
     host_valid: AtomicBool,
-    /// 最近一次宿主采样的墙钟毫秒（见 `HOST_READING_STALE_MS`）。
     host_at_ms: AtomicU64,
-    /// 音频线程推进的块序号；只用它的**差值**判新鲜度，绝不当作时间。
+    /// Block number advanced by the audio thread; only its **difference** judges freshness,
+    /// never time.
     audio_serial: AtomicU64,
-    /// 宿主采样那一刻的块序号。
     host_audio_serial: AtomicU64,
-    /// **最近一次已知位置**（宿主采样或音频块都会写）。`Stale` 读它，而不是读 0。
-    ///
-    /// 【为什么不能读 `position`】那个量只在 realtime 块里被写；一场只在宿主侧发生的
-    /// 播放（编辑器实例不处理音频）会让它永远停在 0 —— 界面于是把"上一次定位"抹掉。
+    /// **Last known position** (written by host samples and audio blocks). `Stale` reads this, not
+    /// `position`, which only realtime blocks write (an editor instance would leave it at 0).
     last_known: AtomicU64,
-    /// 最近一次**读到**块推进的墙钟毫秒（读者侧打戳，音频线程不碰时钟）。
     block_seen_at_ms: AtomicU64,
     block_seen_serial: AtomicU64,
-    /// prefetch 块贡献的播放位，以及它的新鲜度（用"块序号 + 读者打戳"表达）。
-    ///
-    /// 【为什么位置与播放位要分开】**播放位**在 prefetch 块里是忠实的（与 realtime
-    /// 同源），而**位置**不是（那是渲染进度，按设计领先播放头）。所以 prefetch 只
-    /// 能投这一票。
+    /// Playing flag contributed by prefetch blocks plus its freshness ("block number + reader
+    /// stamp"). Prefetch blocks are faithful for the flag but not for position (render progress,
+    /// ahead of the playhead), so prefetch gets only this vote.
     prefetch_playing: AtomicBool,
     prefetch_serial: AtomicU64,
     prefetch_seen_serial: AtomicU64,
     prefetch_seen_at_ms: AtomicU64,
-    /// Capture 块推进的本地位置 / 播放位 / 是否离线。
     capture_position_bits: AtomicU64,
     capture_playing: AtomicBool,
     capture_offline: AtomicBool,
@@ -201,25 +143,18 @@ pub(crate) struct TransportClock {
     capture_serial: AtomicU64,
     capture_seen_serial: AtomicU64,
     capture_seen_at_ms: AtomicU64,
-    /// 位置暂不可发布（PendingAbsolute 的绝对域预卷）。
-    ///
-    /// 【为什么需要它】宿主采样通道与 Capture 通道是两条独立的来源：只压住 Capture
-    /// 位置，observe_transport 仍会把 60.000 s 画到界面上。hold 是一个显式状态，
-    /// 让 read_view_at 在两条通道都新鲜时仍返回“冻结在上一位置”。
+    /// Position not yet publishable (PendingAbsolute absolute-domain pre-roll). An explicit state
+    /// so `read_view_at` stays "frozen at the last position" even when both channels are fresh.
     capture_hold: AtomicBool,
-    /// 定位意图：目标 / 请求时刻 / 请求时的播放位 / 代数。
+    /// Seek intent: target / request time / playing flag at request / generation.
     seek_target: AtomicU64,
     seek_at_ms: AtomicU64,
     seek_playing: AtomicBool,
-    /// 有多少次定位请求**没能**在 TTL 内被宿主确认（诊断）。
     seek_unsettled: AtomicU64,
-    /// 宿主采样失败次数（诊断）。
-    ///
-    /// 【为什么必须计数】授权被撤销、项目指针失效、宿主线程不泵 —— 三者都会让
-    /// `sample()` 返回 `Err`，而调用点此前把它整个吞掉。没有这个计数，
-    /// "光标不动"与"我们从没读过"在日志里一模一样。
+    /// Host sample failures (diagnostics): revoked authorization, a stale project pointer or an
+    /// unpumped host thread all make `sample()` fail; without the count "cursor not moving" and
+    /// "never read" look identical in logs.
     sample_failures: AtomicU64,
-    /// 当前定位代数（诊断/测试）。u32 足够：它是计数器，不是时间戳。
     seek_epoch: AtomicU32,
     realtime: AtomicU64,
     prefetch: AtomicU64,
@@ -241,37 +176,31 @@ pub(crate) struct TransportClock {
     editor_stops: AtomicU64,
     stop_writer: AtomicU64,
     stop_role: AtomicI32,
-    /// 是否**收到过**任何宿主 process 上下文（不论播没播）。
     received: AtomicBool,
-    /// 最近一块声明的块长（帧）与采样率。
-    ///
-    /// 【为什么需要】"播放位还能活多久"必须由**宿主自己的块长**决定：块长 1024 @48k
-    /// 是 21 ms，块长 8192 @44.1k 是 186 ms。用常数会在长块宿主上过早判停、在短块
-    /// 宿主上让停播后的光标多走一大截。
+    /// Block length (frames) and sample rate declared by the latest block; the lifetime of the
+    /// playing flag must follow the **host's own block length** (1024 @48k = 21 ms, 8192 @44.1k
+    /// = 186 ms), not a constant.
     last_block_frames: AtomicU32,
     last_block_rate: AtomicU64,
-    /// 最近一次 `kPlaying == 0` 的块报的位置，以及它是否有效。
-    ///
-    /// 【为什么需要】VEGAS 停播时会送来几块 `kPlaying=0`、位置在 30 秒开外的块
-    /// （实测 67.0 / 70.83 / 75.25 / 79.125 秒，而真实位置只有 9.75~18.6 秒）。
-    /// 判据是"连续两次读数一致"，所以必须记住上一次停播读数。
+    /// Position reported by the latest `kPlaying == 0` block, and whether it is valid. VEGAS sends
+    /// such blocks with bogus positions when stopping, and the criterion is "two consecutive
+    /// readings agree", so the previous stopped reading must be remembered.
     parked_bits: AtomicU64,
     parked_valid: AtomicBool,
-    /// 读数的单调序号（推送与轮询共用的乱序判据，见 [`TransportView::sample_seq`]）。
     sample_seq: AtomicU64,
-    /// 工程时长（秒）。由会话在时间线变化时镜像过来，供推送载荷使用。
     duration_sec: AtomicU64,
 }
 
 impl TransportClock {
-    /// UI线程发布所属工程实际听到位置；bool占f64最低位，误差小于1ULP且元组原子一致。
+    /// Published by the UI thread: the position the owning project actually hears. The bool takes
+    /// the lowest f64 bit (error under 1 ULP, tuple stays atomic).
     pub fn publish_host(&self, position: f64, playing: bool) {
         if !position.is_finite() {
             return;
         }
-        // 【只诊断，不修改】把不可能的前进量记下来：它是"光标偶尔跳 1.4 秒又跳回"
-        // 的唯一直接证据，而我们目前连它来自宿主还是来自我们自己都还不知道。
-        // 不在这里纠偏：纠偏会掩盖真正的原因，还会把合法的快速定位一起改掉。
+        // Diagnose only, never modify: record the impossible advance (the only direct evidence of
+        // "cursor jumps 1.4 s and back"). Correcting here would hide the cause and alter
+        // legal seeks.
         if self.host_valid.load(Ordering::Acquire) {
             let previous = self.host_pose.load(Ordering::Acquire);
             let previous_playing = previous & 1 != 0;
@@ -292,11 +221,7 @@ impl TransportClock {
                 );
             }
         }
-        // 【为什么先结算定位】宿主报回的位置就是"落地"的判据：它一旦落进目标附近，
-        // 我们持有的乐观值就该退场，此后一切都是宿主读数。
         self.settle_seek(position);
-        // 先读块序号再发布位置：并发的音频块只会让宿主读数显得**更旧**，
-        // 绝不会让它显得更新 —— 判据因此永远偏向音频线程（安全的方向）。
         let audio_serial = self.audio_serial.load(Ordering::Acquire);
         self.host_pose.store(
             (position.to_bits() & !1) | u64::from(playing),
@@ -310,7 +235,6 @@ impl TransportClock {
         self.sample_seq.fetch_add(1, Ordering::Release);
     }
 
-    /// 把工程时长镜像进来（推送载荷要它，而它只存在于会话里）。
     pub fn publish_duration(&self, seconds: f64) {
         if seconds.is_finite() && seconds >= 0. {
             self.duration_sec
@@ -318,16 +242,10 @@ impl TransportClock {
         }
     }
 
-    /// 工程时长（秒）。
     pub fn duration(&self) -> f64 {
         f64::from_bits(self.duration_sec.load(Ordering::Acquire))
     }
 
-    /// 记一次宿主采样失败（原因已由调用方分类）。
-    ///
-    /// 【为什么日志在限流器里】采样是 30–50 Hz 的路径，宿主一旦持续拒绝（授权撤销、
-    /// 项目指针失效），没有限流就是刷屏；有限流则恰好一行说明"从什么时候开始、
-    /// 累计多少次"。
     pub fn note_sample_failure(&self, reason: &str) {
         let count = self.sample_failures.fetch_add(1, Ordering::Relaxed) + 1;
         hifishifter_kernel::log_limiter::emit_limited_key(
@@ -337,13 +255,10 @@ impl TransportClock {
         );
     }
 
-    /// 只采集原子诊断，不修改播放权威/不打印日志；并发快照是近似观测，不作精确同步证明。
-    ///
-    /// 【为什么入参是中立的 `BlockContext`】这条通道记录的是"宿主这一块给了什么"，
-    /// 与宿主是 VST3 还是 CLAP 无关。此前它直接吃 VST3 的 `ProcessContext`，结果是
-    /// 只有 VST3 外壳能调用它 —— CLAP 一侧根本没有这条通道，于是"播放时光标不跟随"
-    /// （捕获时反而正常，因为那条路走 `publish_capture_block`）。状态位现在只在
-    /// `BlockContext::from_vst3` 里解码一次。
+    /// Collects atomic diagnostics only; never modifies playback authority or logs; concurrent
+    /// snapshots are approximate. Takes the neutral `BlockContext` (host-format independent): the
+    /// old VST3-only `ProcessContext` left CLAP without this channel and the cursor did not follow
+    /// during playback. Status bits are decoded once in `BlockContext::from_vst3`.
     pub fn observe(
         &self,
         context: &crate::block_context::BlockContext,
@@ -397,21 +312,17 @@ impl TransportClock {
             .store(context.continuous.unwrap_or(0), Ordering::Relaxed);
     }
 
-    /// 记下 prefetch 块带来的**播放位**。位置**绝不**由它写入。
-    ///
-    /// 【为什么这条不是"放宽纪律"】prefetch 块的位置是渲染进度（领先播放头约 1~1.5 秒），
-    /// 但它的 `kPlaying` 位与 realtime 块同源。把两者拆开之后，"宿主在播"这个布尔事实
-    /// 在 ARA 形态下终于有了来源 —— 而这正是编辑器实例唯一缺的那一票。
+    /// Records the **playing flag** from a prefetch block; the position is **never** written by it
+    /// (prefetch position is render progress, ~1~1.5 s ahead, but its `kPlaying` shares the
+    /// realtime source: the one vote the editor instance lacked).
     pub fn observe_prefetch_playing(&self, playing: bool) {
         self.prefetch_playing.store(playing, Ordering::Release);
         self.prefetch_serial.fetch_add(1, Ordering::Release);
     }
 
-    /// 发布一块 Capture / 离线 pass 的本地有效位置。
-    ///
-    /// 【为什么它必须进入 TransportClock】Event FX 捕获时宿主 kPlaying 常常为 0，
-    /// 而捕获本身仍在按块推进；如果不把这条 clock 发布出去，前端只能读 5 Hz 的
-    /// capture 快照，带子和光标就会一顿一顿。离线 pass 同理。
+    /// Publishes the locally valid position of a Capture / offline pass block. It must enter the
+    /// TransportClock: with Event FX the host `kPlaying` is often 0 while capture still advances,
+    /// and without it the frontend would read only the 5 Hz capture snapshot (stuttering cursor).
     pub fn publish_capture_block(
         &self,
         position_sec: f64,
@@ -424,8 +335,8 @@ impl TransportClock {
             return;
         }
         self.capture_hold.store(false, Ordering::Release);
-        // Capture 位置也是一份“已知位置”：hold / 停止之后回落到 last_known 时，
-        // 光标应当停在本地时间轴，而不是跳回宿主预卷的 60 s。
+        // Capture position is also a "known position": after hold/stop the fallback to last_known
+        // must stay on the local timeline, not jump back to the host pre-roll (60 s).
         self.last_known
             .store(position_sec.to_bits(), Ordering::Release);
         self.capture_position_bits
@@ -438,10 +349,9 @@ impl TransportClock {
         self.sample_seq.fetch_add(1, Ordering::Release);
     }
 
-    /// 位置暂不可发布：冻结 UI 在上一已知位置，等域解析完成。
-    ///
-    /// 【为什么不是“不更新”】宿主采样通道仍会写 host_pose；只要它新鲜，
-    /// read_view_at 就会把它画出去。hold 必须在读取侧短路两条通道。
+    /// Position not publishable yet: freezes the UI at the last known position until the domain
+    /// resolves. Not "skip updating": the host sample channel still writes host_pose, so hold must
+    /// short-circuit both channels on the read side.
     pub fn hold_capture(&self) {
         self.capture_hold.store(true, Ordering::Release);
         self.playing.store(false, Ordering::Release);
@@ -450,7 +360,6 @@ impl TransportClock {
         self.sample_seq.fetch_add(1, Ordering::Release);
     }
 
-    /// 显式结束 Capture/离线播放位（setProcessing(false) / setActive(false)）。
     pub fn clear_capture(&self) {
         self.capture_hold.store(false, Ordering::Release);
         self.capture_playing.store(false, Ordering::Release);
@@ -460,13 +369,12 @@ impl TransportClock {
         self.sample_seq.fetch_add(1, Ordering::Release);
     }
 
-    /// Capture 播放位的新鲜度：与 prefetch 同一套“块序号 + 读者打戳”规则。
     fn capture_playing_at(&self, now: u64) -> bool {
         if !self.capture_playing.load(Ordering::Acquire) {
             return false;
         }
-        // 离线块可能很长（6 秒），不能用实时块的 TTL 判它过期；pass 结束由
-        // `clear_capture` 显式收尾。
+        // Offline blocks can be long (6 s) and must not use the realtime TTL; the pass ends via
+        // `clear_capture`.
         if self.capture_offline.load(Ordering::Acquire) {
             return true;
         }
@@ -507,7 +415,6 @@ impl TransportClock {
         })
     }
 
-    /// 停处理的实例来源也需记录；调用者可能是瞬时clip renderer，并不等于宿主整体停止。
     pub fn observe_stop(&self, writer: u64, role: i32) {
         self.stops.fetch_add(1, Ordering::Relaxed);
         match role {
@@ -523,16 +430,14 @@ impl TransportClock {
         self.stop_role.store(role, Ordering::Relaxed);
     }
 
-    /// 请求宿主把播放头移到 `target_sec`：在宿主确认之前，读数就停在那里。
-    ///
-    /// 【为什么把乐观值放进权威】前端已经有三个"我以为"（在途请求表、传输纪元、
-    /// 本地写入时刻），它们各自都对，合起来却互相矛盾。定位是否落地是**宿主**的事实，
-    /// 只有这一层能观测到；把它放在这里，前端就只需要照抄读数。
+    /// Requests the host to move the playhead to `target_sec`; until the host confirms, the
+    /// reading stays there. The optimistic value lives in the authority because landing is a
+    /// **host** fact only this layer can observe, so the frontend just copies the reading.
     pub fn request_seek(&self, target_sec: f64) {
         if !target_sec.is_finite() {
             return;
         }
-        // 请求时刻的播放位必须快照下来：停止态的定位不该让光标自己走起来。
+        // Snapshot the playing flag at request time: a seek while stopped must not run the cursor.
         self.seek_playing
             .store(self.current_playing(), Ordering::Release);
         self.seek_target
@@ -541,7 +446,6 @@ impl TransportClock {
         self.seek_epoch.fetch_add(1, Ordering::AcqRel);
     }
 
-    /// 宿主报回一个位置：如果它落在定位目标附近，这次定位就算落地了。
     fn settle_seek(&self, observed_sec: f64) {
         let at = self.seek_at_ms.load(Ordering::Acquire);
         if at == 0 || !observed_sec.is_finite() {
@@ -555,7 +459,6 @@ impl TransportClock {
         }
     }
 
-    /// 当前时刻的播放位（不含定位意图）。
     fn current_playing(&self) -> bool {
         let now = now_ms();
         let host_fresh = self.host_is_fresh_at(now);
@@ -566,13 +469,10 @@ impl TransportClock {
             || self.capture_playing_at(now)
     }
 
-    /// 仅非实时actor查询，JSON分配绝不进入process/setProcessing。
     pub fn diagnostics(&self) -> serde_json::Value {
         let view = self.read_view();
         serde_json::json!({"realtime_callbacks":self.realtime.load(Ordering::Relaxed),
             "host_position_authority":self.host_valid.load(Ordering::Acquire),
-            // 【为什么要报"当前用的是谁"】"光标不跟手"的两种成因（宿主采样停摆 /
-            // 音频块停摆）在这两个计数上完全分得开，不必让用户复述现象。
             "host_reading_fresh":self.host_is_fresh_at(now_ms()),
             "audio_serial":self.audio_serial.load(Ordering::Acquire),
             "position_source":view.provenance.as_str(),
@@ -601,11 +501,6 @@ impl TransportClock {
             "last_stop_role":self.stop_role.load(Ordering::Relaxed)})
     }
 
-    /// 记下最近一块的**块长**（帧）与采样率（音频线程调用）。
-    ///
-    /// 【为什么不在 `update` 里】`ProcessContext` 不带帧数（那是 `ProcessData` 的字段），
-    /// 而 `update` 的签名被八处测试用着。单独一个入口让"播放位能活多久"这条判据
-    /// 有一个明确的写入点。
     pub fn note_block_length(&self, frames: usize, rate: f64) {
         if rate.is_finite() && rate > 0. {
             self.last_block_rate
@@ -615,17 +510,9 @@ impl TransportClock {
         }
     }
 
-    /// 播放位的寿命：块长的 4 倍，夹在 `[200 ms, 1000 ms]`。
-    ///
-    /// 【为什么是块长的倍数】播放中 `process()` 按缓冲率到达，"多久没有新块"就是
-    /// "多久没有音频了"。块长 1024 @48k → 21 ms → 200 ms（下限）；块长 8192 @44.1k
-    /// → 186 ms → 744 ms。
-    ///
-    /// 【为什么要有下限】宿主调度抖动、编辑器线程被抢，都可能让相邻两块间隔翻倍；
-    /// 200 ms 足以吸收它们，又短到用户察觉不到"停止后还在走"。
-    ///
-    /// 【为什么要有上限】离线/预取块可能有秒级长度，但它们的播放位不写这里
-    /// （`observe_transport` 只让 realtime 块写）。上限是防御性的。
+    /// Lifetime of the playing flag: 4x the block length, clamped to `[200 ms, 1000 ms]` (1024 @48k
+    /// -> 200 ms floor; 8192 @44.1k -> 744 ms). The floor absorbs scheduling jitter; the ceiling
+    /// is defensive since only realtime blocks write here.
     fn block_playing_ttl_ms(&self) -> u32 {
         let frames = u64::from(self.last_block_frames.load(Ordering::Acquire));
         let rate = f64::from_bits(self.last_block_rate.load(Ordering::Acquire));
@@ -637,17 +524,9 @@ impl TransportClock {
         block_ms.saturating_mul(4).clamp(200, 1000) as u32
     }
 
-    /// 一个 `kPlaying == 0` 的块，它的位置有没有资格移动光标。
-    ///
-    /// 【为什么不能一律采纳】实测 VEGAS 在停播时会送来几块 `kPlaying=0` 的块，位置是
-    /// 67.0 / 70.83 / 75.25 / 79.125 秒，而当时真实播放位置只有 9.75 ~ 18.6 秒；
-    /// 它们的 `projectTimeMusic` 也是冻结的。采纳它们 = 光标跳到 30 秒开外、下一次
-    /// 播放再跳回来 —— 用户报的"播放光标先是闪现到后边的位置，再闪现回来"。
-    ///
-    /// 【为什么判据是"两次一致"而不是幅度阈值】合法的 `kPlaying=0` 位置只有两类：
-    /// 停在原地（与上一次读数一致）与用户 seek（跳很远，但**连续两次读数一致**）。
-    /// 而 VEGAS 的假位置**每次停播都不同**（67.0 → 70.83 → 75.25 → 79.125）。
-    /// "两次一致"把这两类分开了，且不需要任何与宿主相关的常数。
+    /// Whether the position of a `kPlaying == 0` block may move the cursor. VEGAS sends bogus
+    /// positions when stopping (see the design notes), so legal ones must agree on **two
+    /// consecutive readings** (staying put, or a user seek); no host-specific constant needed.
     fn parked_position_is_plausible(&self, seconds: f64) -> bool {
         let last = f64::from_bits(self.last_known.load(Ordering::Acquire));
         let same_as_last = (seconds - last).abs() <= MAX_PLAUSIBLE_ADVANCE_SEC;
@@ -656,27 +535,22 @@ impl TransportClock {
         same_as_last || same_as_parked
     }
 
-    /// 把一块宿主时间事实写进播放权威；`project_time_samples` 不需要音乐时间有效位。
-    ///
-    /// 【为什么入参也是中立的】它与 [`Self::observe`] 回答的是同一个块的两个问题
-    /// （"给过什么"与"该画在哪"）。两种格式都写这一条，光标才会在两种形态下都跟随。
+    /// Writes one block of host time facts into the playback authority; `project_time_samples`
+    /// needs no music-time validity bit. Neutral input, like [`Self::observe`]: both formats
+    /// write this entry so the cursor follows in both.
     pub fn update(&self, context: &crate::block_context::BlockContext) {
         if context.sample_rate.is_finite() && context.sample_rate > 0. {
             let seconds = context.project_time_samples as f64 / context.sample_rate;
-            // 同 publish_host：音频线程报回的位置同样可以结算一次定位。
             self.settle_seek(seconds);
-            // 【先读再写】"这是不是第一条读数"必须在本条写下去之前回答。
             let first_reading = !self.received.swap(true, Ordering::AcqRel);
-            // 块序号只递增；它是"音频走到了第几块"的唯一表达（见 HOST_STALE_BLOCKS）。
             self.audio_serial.fetch_add(1, Ordering::Release);
             self.sample_seq.fetch_add(1, Ordering::Release);
             let playing = context.playing;
-            // 【位置的可信域】`kPlaying == 1` 的块不需要判据：那时位置是真实的传输位置，
-            // 包括合法的 seek。`kPlaying == 0` 的块才需要能解释"它为什么在这里"。
+            // Trust domain: `kPlaying == 1` blocks need no criterion (real transport
+            // position, legal seeks included); `kPlaying == 0` blocks must explain "why here".
             //
-            // 【为什么第一条读数无条件采纳】还没有任何先前读数时，"它为什么在这里"这个
-            // 问题不存在 —— 它就是参考点。否则"宿主停在一个位置、插件刚被装上"这一档
-            // 会把真实位置当成假读数丢掉（光标停在 0，而宿主在 2 秒处）。
+            // The first reading is adopted unconditionally: it is the reference point; otherwise
+            // "host parked somewhere, plugin just loaded" would drop the real position as bogus.
             if playing || first_reading || self.parked_position_is_plausible(seconds) {
                 self.position.store(seconds.to_bits(), Ordering::Release);
                 self.last_known.store(seconds.to_bits(), Ordering::Release);
@@ -688,14 +562,15 @@ impl TransportClock {
                 self.parked_valid.store(true, Ordering::Release);
             }
             self.playing.store(playing, Ordering::Release);
-            // 不可用字段不能覆盖最后有效 BPM：`BlockContext` 只在有效且合法时才给出值。
+            // Unusable fields must not overwrite the last valid BPM: `BlockContext` gives values
+            // only when valid.
             if let Some(tempo) = context
                 .tempo
                 .filter(|tempo| tempo.is_finite() && *tempo > 0.)
             {
                 self.tempo.store(tempo.to_bits(), Ordering::Release);
             }
-            // 与 tempo 同样的规矩：宿主某些块里不发拍号，那不是"拍号变成 0/0"。
+            // Same rule as tempo: a block without a time signature does not mean 0/0.
             if let Some((numerator, denominator)) = context
                 .time_signature
                 .filter(|(numerator, denominator)| *numerator > 0 && *denominator > 0)
@@ -708,12 +583,11 @@ impl TransportClock {
     }
 
     pub fn stopped(&self) {
-        // 单实例停处理：只清本实例音频块投票。宿主采样属于**宿主传输**，其它实例
-        // 仍可能在播，不能在这里篡改。
+        // Single instance stopped: clear only this instance's audio-block vote; the host sample
+        // belongs to the **host transport** and other instances may still play.
         self.playing.store(false, Ordering::Release);
     }
 
-    /// 整个 VST 实例停止处理 / 失活：冻结所有本地来源（含新鲜宿主采样里的播放位）。
     pub fn freeze_transport(&self) {
         self.stopped();
         self.prefetch_playing.store(false, Ordering::Release);
@@ -724,37 +598,29 @@ impl TransportClock {
         self.sample_seq.fetch_add(1, Ordering::Release);
     }
 
-    /// 没有有效宿主tempo时返回None，由映射初始值兜底。
     pub fn tempo(&self) -> Option<f64> {
         let value = f64::from_bits(self.tempo.load(Ordering::Acquire));
         (value > 0. && value.is_finite()).then_some(value)
     }
 
-    /// 没有有效宿主拍号时返回None。
-    ///
-    /// 【为什么返回 Option 而不是默认 4/4】"宿主没告诉我们"与"宿主说是 4/4"是两件
-    /// 事：前者该保持上一次的读数（或落回用户设置），后者该如实显示 4/4。
+    /// Returns `None` without a valid host time signature. `Option` rather than a default 4/4:
+    /// "host did not tell us" keeps the last reading, "host says 4/4" must show 4/4.
     pub fn time_signature(&self) -> Option<(i32, i32)> {
         let numerator = self.time_sig_numerator.load(Ordering::Acquire);
         let denominator = self.time_sig_denominator.load(Ordering::Acquire);
         (numerator > 0 && denominator > 0).then_some((numerator, denominator))
     }
 
-    /// 是否**收到过**任何宿主 process 上下文。
-    ///
-    /// 【为什么不能用 read() 的返回值代替】read() 在"宿主在 0 秒处没播放"与"宿主
-    /// 从未送过上下文"两种情况下都给 (0.0, false)。对展示来说两者一样（都显示 0），
-    /// 但对**让路判定**完全不同：前者可以用来判断"宿主动没动"，后者不能 —— 把"还没
-    /// 收到读数"当成"宿主没动"，会让探针每次都误判，于是每次都白白多等一个探针窗口。
+    /// Whether any host process context has **ever been received**. `read()` returns (0.0, false)
+    /// both for "host at 0 s, stopped" and "never sent a context", but only the former may feed
+    /// the yield decision; confusing them makes the probe misjudge and wait a whole probe window.
     pub fn has_reading(&self) -> bool {
         self.host_valid.load(Ordering::Acquire) || self.received.load(Ordering::Acquire)
     }
 
-    /// 宿主读数是否仍然**新鲜**（两次判据同时成立，见两个常量）。
-    ///
-    /// 【为什么不是"曾经读到过"】host_valid 只置真、从不复位。用它当权威，
-    /// 一次成功的采样就会把音频线程的实时读数永久压住 —— 光标停住、偏移越拉越大，
-    /// 而宿主偶尔来一次回调时又跳回真实位置（"随机闪"）。
+    /// Whether the host reading is still **fresh** (both criteria must hold, see the two
+    /// constants). Not "ever read": `host_valid` is a set-only latch, which as authority would
+    /// pin the audio thread's live reading forever.
     fn host_is_fresh_at(&self, now: u64) -> bool {
         if !self.host_valid.load(Ordering::Acquire) {
             return false;
@@ -770,7 +636,6 @@ impl TransportClock {
         blocks <= HOST_STALE_BLOCKS
     }
 
-    /// prefetch 块带来的播放位此刻还算数吗。
     fn prefetch_playing_at(&self, now: u64) -> bool {
         if !self.prefetch_playing.load(Ordering::Acquire) {
             return false;
@@ -778,7 +643,6 @@ impl TransportClock {
         let serial = self.prefetch_serial.load(Ordering::Acquire);
         let seen = self.prefetch_seen_serial.load(Ordering::Acquire);
         if serial != seen {
-            // 第一眼看到新的 prefetch 块：打戳并立刻采信（不给自己加一拍延迟）。
             self.prefetch_seen_serial.store(serial, Ordering::Release);
             self.prefetch_seen_at_ms.store(now, Ordering::Release);
             return true;
@@ -787,7 +651,6 @@ impl TransportClock {
         at != 0 && now.saturating_sub(at) <= PREFETCH_PLAYING_STALE_MS
     }
 
-    /// 块读数的年龄：读者侧给"块序号推进"打戳（音频线程不读墙钟）。
     fn block_age_ms(&self, now: u64) -> u32 {
         let serial = self.audio_serial.load(Ordering::Acquire);
         let seen = self.block_seen_serial.load(Ordering::Acquire);
@@ -803,7 +666,6 @@ impl TransportClock {
         now.saturating_sub(at).min(u32::MAX as u64) as u32
     }
 
-    /// 定位意图的读数；到期即结算（并记一次"宿主没落地"）。
     fn pending_seek_view(&self, now: u64) -> Option<TransportView> {
         let at = self.seek_at_ms.load(Ordering::Acquire);
         if at == 0 {
@@ -816,7 +678,6 @@ impl TransportClock {
                 provenance: Provenance::SeekIntent,
                 age_ms: now.saturating_sub(at).min(u32::MAX as u64) as u32,
                 seek_pending: true,
-                // 定位意图不是一次"宿主读数"，序号由 `read_view_at` 统一填。
                 sample_seq: 0,
             });
         }
@@ -837,11 +698,9 @@ impl TransportClock {
         None
     }
 
-    /// 一次完整的读数（测试用：显式给定时钟，避免依赖真实时间）。
     pub(crate) fn read_view_at(&self, now: u64) -> TransportView {
         let sample_seq = self.sample_seq.load(Ordering::Acquire);
         if self.capture_hold.load(Ordering::Acquire) {
-            // 【两条通道一起压住】宿主采样可能比 hold 更新；只压 Capture 位置不够。
             return TransportView {
                 position_sec: f64::from_bits(self.last_known.load(Ordering::Acquire)),
                 playing: false,
@@ -859,32 +718,25 @@ impl TransportClock {
             return view;
         }
         let host_fresh = self.host_is_fresh_at(now);
-        // 【播放位必须有寿命】`kPlaying` 是**最后一块**写下的值，而宿主停播时可能
-        // 干脆不再回调（VEGAS 就是如此：日志里 `playback_stops: 0`、`last_playing: true`、
-        // `position_age_ms: 1208`）。没有寿命，这个闩锁永远是真，前端于是按 1x 外推 ——
-        // 用户看到的是"停止后光标还要往前多走一小段"。
-        //
-        // 【为什么"回调停摆"比"位置没变"更强】播放中 `process()` 按缓冲率到达，
-        // **不存在合法的多秒空档**；而"位置没变"有合法反例（宿主预卷、块边界量化）。
-        // 所以：回调停摆 ⇒ 判停止；位置冻结但回调还在 ⇒ 只冻结光标，不判停止。
+        // The playing flag needs a lifetime: `kPlaying` is the **last block's** value and a host
+        // may stop calling back when it stops (VEGAS does), which would keep the latch true and
+        // extrapolate at 1x. A stalled callback is stronger evidence than an unchanged position
+        // (legal counter-examples: pre-roll, block quantization): stalled callback => stopped;
+        // frozen position but live callbacks => freeze the cursor only.
         let block_age = self.block_age_ms(now);
         let block_playing =
             self.playing.load(Ordering::Acquire) && block_age <= self.block_playing_ttl_ms();
         let prefetch_playing = self.prefetch_playing_at(now);
         if host_fresh {
             let pose = self.host_pose.load(Ordering::Acquire);
-            // 【播放位取**并集**，位置取宿主】两者回答的是不同的问题：位置只有宿主
-            // 知道准数，而"在不在播"只要**任一**来源说是真就是真。
-            //
-            // 【为什么不能取"新鲜者"的播放位】编辑器实例不处理音频，它的音频块播放位
-            // 恒为 false（或停在最后一次块值）；而宿主采样在它身上又常常刚过期。
-            // 于是"宿主说在播、光标却冻住"—— 用户看到的是"跳到位之后卡一会儿"。
-            // 反过来错一次（宿主已经停了、我们多前进几毫秒）代价小得多：下一拍采样
-            // 就把位置纠回来，而"该走的时候不走"是看得见的卡顿。
+            // The playing flag is the **union** of sources, the position comes from the host:
+            // "playing" is true if **any** source says so. Not the "freshest" flag: an editor
+            // instance processes no audio and its block flag stays false, freezing the cursor
+            // while the host plays. Being wrong the other way costs a few milliseconds.
             return TransportView {
                 position_sec: f64::from_bits(pose & !1),
-                // 【prefetch 只作 fallback】宿主采样新鲜时说“停”就是停；不能让一个
-                // 300 ms 残值的 prefetch 播放位把它复活。见下方无 host 分支。
+                // Prefetch is only a fallback: a fresh host sample saying "stop" is final; a
+                // 300 ms leftover prefetch flag must not revive it (see the no-host branch).
                 playing: pose & 1 != 0 || block_playing,
                 provenance: Provenance::HostSample,
                 age_ms: now
@@ -896,9 +748,8 @@ impl TransportClock {
         }
         let serial = self.audio_serial.load(Ordering::Acquire);
         if serial > 0 {
-            // 【播放位过期 ⇒ 这一档其实是 `Stale`】位置仍可沿用最后一次已知值（宿主可能
-            // 只是暂停了回调），但"在播"已经不成立；来源如实降级，读者据此知道这不是
-            // 一份新鲜读数。旧实现里 `Provenance::Stale` 与它的两处守卫都是死代码。
+            // Playing flag expired => this tier is really `Stale`: the position may keep the last
+            // known value, but "playing" no longer holds, and the provenance degrades honestly.
             let stale = block_age > self.block_playing_ttl_ms();
             return TransportView {
                 position_sec: f64::from_bits(self.position.load(Ordering::Acquire)),
@@ -913,10 +764,8 @@ impl TransportClock {
                 sample_seq,
             };
         }
-        // 【`Stale` 现在真的可达了】旧实现在 `serial > 0` 之后就再没有"音频块已过期"
-        // 这一档，于是 `Provenance::Stale` 与它的两处守卫都是死代码。播放位有了寿命
-        // 之后，"有块但块已经停了"必须自成一档：位置可以沿用（最后一次已知），
-        // 播放位必须为假。
+        // `Stale` is now reachable: with a lifetime on the playing flag, "blocks exist but have
+        // stopped" is its own tier: the position may stay (last known), the flag must be false.
         TransportView {
             position_sec: f64::from_bits(self.last_known.load(Ordering::Acquire)),
             playing: prefetch_playing,
@@ -927,15 +776,10 @@ impl TransportClock {
         }
     }
 
-    /// 一次完整的读数：位置 + 播放位 + 来源 + 年龄。
-    ///
-    /// 【为什么不保留两个返回值】那正是"位置来自宿主、播放位来自音频线程"这类
-    /// 自相矛盾的组合得以出现的形状。一个结构体，一个时刻，一份快照。
     pub fn read_view(&self) -> TransportView {
         self.read_view_at(now_ms())
     }
 
-    /// 只要位置与播放位的旧接口。新代码请用 read_view。
     pub fn read(&self) -> (f64, bool) {
         let view = self.read_view();
         (view.position_sec, view.playing)

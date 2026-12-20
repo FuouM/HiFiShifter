@@ -1,27 +1,25 @@
-//! 诊断读数：块级环、缓冲审计与点击报告。
+//! Diagnostic readouts: block-level ring, buffer audit and click report.
+//!
+//! Design notes: docs/backend/hifishifter-plugin/render/extension/diagnostics.md
 use super::*;
 impl ExtensionOwner {
-    /// 预分配块级诊断环（非音频线程；幂等）。
+    /// Preallocates the block-level diagnostics ring (non-audio thread; idempotent).
     pub(crate) fn init_block_trace(&self) {
         let _ = self
             .block_trace
             .get_or_init(|| Box::new(BlockTraceRing::new()));
     }
 
-    /// 记录 `setupProcessing` 声明的单块上限（诊断用）。
+    /// Records the per-block maximum declared by `setupProcessing` (diagnostics only).
     pub fn note_max_samples_per_block(&self, value: i32) {
         self.max_samples_per_block
             .store(value.max(0), Ordering::Release);
     }
 
-    /// 记一次**输出写满审计**（「高」档 时由 vst3 层调用）。
+    /// Records one output-fully-written audit (called by the vst3 layer at the high level).
     ///
-    /// 【它回答什么】"这一块有没有哪一帧根本没被写过"。立体声下每条分支都写满整块，
-    /// 所以这个数应当恒为 0；非零只有三种来源：>2 声道的总线（`pass_through` 只写前
-    /// 两个平面）、短块、或者某条新分支漏写。三种都是"用户听到上一次的内容"。
-    ///
-    /// 【为什么按档位去重打印】它由音频线程记原子，格式化留给 actor；一次播放里同一档位
-    /// 只报一次，避免每块一行。
+    /// Answers "did any frame of this block never get written"; see the design notes.
+    /// Atomics only on the audio thread; formatting is left to the actor.
     pub(crate) fn note_buffer_audit(
         &self,
         audit: crate::audio_block::BufferAudit,
@@ -44,19 +42,16 @@ impl ExtensionOwner {
             .store(in_place, Ordering::Relaxed);
     }
 
-    /// 把写满审计的结论打成一行（非实时线程）。
+    /// Formats the write-fully audit result as one line (non-realtime thread).
     pub(crate) fn log_buffer_audit(&self) {
         if !self.buffer_audit_active.swap(true, Ordering::AcqRel) {
-            // 第一次调用只置位：没有读数可报。
+            // First call only arms the flag: nothing to report yet.
             return;
         }
         let unwritten = self.buffer_audit_unwritten.load(Ordering::Acquire);
-        // 【aliased / in_place 为什么必须进日志】它们是"这一块本来就不该预填"的
-        // 现场证据：in-place 宿主上 unwritten=0 + aliased=2 是健康形状，而
-        // unwritten>0 才是真的漏写。没有这两栏，现场只能看到一条无法归因的 0。
-        // scrubbed 是漏写发生时被清成 0 的非有限样本数（见 `render_block`）——
-        // 它曾经由音频线程当场 log::debug!，但那正是漏写引发的掉线现场，
-        // 抢日志锁只会放大故障；改由这里随周期行带出。
+        // aliased / in_place stay in the log: on in-place hosts unwritten=0 + aliased=2 is
+        // healthy, unwritten>0 is a real missed write. `scrubbed` (non-finite samples zeroed
+        // on a missed write, see `render_block`) is emitted here, not logged on the audio thread.
         let line = format!(
             "[buf] audit: channels={} frames={} unwritten={unwritten} scrubbed={} aliased={} in_place={} output={}",
             self.buffer_audit_channels.load(Ordering::Acquire),
@@ -77,11 +72,12 @@ impl ExtensionOwner {
         }
     }
 
-    /// 门控清掉一块（诊断用）。按流分开计数：prefetch/offline 的清零必须是 0。
+    /// Counts a block cleared by the gate (diagnostics). Counted per stream: prefetch/offline
+    /// clears must be 0.
     ///
-    /// `rolling` = 本块所在的传输相位是 `Rolling`（位置确实在推进）。那种块"会被
-    /// 播出来"，门关掉它就是一次真正的静音断点，因此单独计数（见
-    /// `gate_cleared_rolling` 的说明）。
+    /// `rolling` = the block's transport phase is `Rolling` (position really advancing). Such
+    /// a block is audible, so a gate clear is a real silence break and is counted separately
+    /// (see `gate_cleared_rolling`).
     pub(crate) fn note_gate_cleared(&self, stream: ProcessStream, rolling: bool) {
         self.gate_cleared.fetch_add(1, Ordering::Relaxed);
         if rolling {
@@ -90,26 +86,27 @@ impl ExtensionOwner {
         self.stream_gate_cleared[stream.index()].fetch_add(1, Ordering::Relaxed);
     }
 
-    /// ARA 实例因快照未就绪而退回宿主原声（见 `capture_stage` 的 `Untouched` 分支）。
+    /// ARA instance fell back to host audio because the snapshot was not ready (see the
+    /// `Untouched` branch of `capture_stage`).
     pub(crate) fn note_bound_snapshot_fallback(&self, fell_back: bool) {
         if fell_back {
             self.bound_snapshot_fallback.fetch_add(1, Ordering::Relaxed);
         }
     }
 
-    /// 本块最终走了哪一档输出仲裁（由 `capture_stage` 在决定后调用）。
-    ///
-    /// 【I-2 的读数在这里攒】"一次播放只有一个内容源"是可以直接数出来的：只要
-    /// 相邻两块之间的档位不同，那一次切换就可能在听感上表现为一次咔。音频线程只做
-    /// 一次整数比较与两次原子写；报告留给非实时线程（见 `log_capture_report`）。
+    /// Records which output arbitration tier this block took (called by `capture_stage`
+    /// after deciding). I-2 readout: a tier change between adjacent blocks may be an audible
+    /// click. One integer compare and two atomic writes; the report is built off-thread
+    /// (see `log_capture_report`).
     pub(crate) fn note_output_rung(&self, output: CaptureOutput) {
         if let Some(ring) = self.block_trace.get() {
             ring.update_last_rung(output.code());
         }
         let code = u32::from(output.code());
         let previous = self.rung_previous.swap(code, Ordering::AcqRel);
-        // `0` 是 `Untouched` 的编码，也是"从未记录"的初值 —— 用独立的 valid 位区分，
-        // 否则首块会被算成一次切换（与 `apply_output_declick` 里 `primed` 的教训相同）。
+        // `0` encodes `Untouched` and is also the never-recorded initial value; a separate
+        // valid bit tells them apart, else the first block counts as a switch (same lesson
+        // as `primed` in `apply_output_declick`).
         if !self.rung_valid.swap(true, Ordering::AcqRel) {
             return;
         }
@@ -117,13 +114,13 @@ impl ExtensionOwner {
             self.rung_switches.fetch_add(1, Ordering::Relaxed);
             self.rung_last_from.store(previous, Ordering::Release);
             self.rung_last_to.store(code, Ordering::Release);
-            // 起播/换 take 会让"这一次播放"重新开始计数：切换数归零由非实时线程
-            // 依据 `pass_epoch` 完成（音频线程不能分配、也不该做字符串格式化）。
+            // A new playback / take restarts the count; the non-realtime thread zeroes the
+            // switch count from `pass_epoch` (no allocation or formatting on the audio thread).
             self.pass_switches.fetch_add(1, Ordering::Relaxed);
         }
     }
 
-    /// 取走“该落一次块级 trace”的意图（非音频线程）。
+    /// Takes the pending "write a block-level trace" request (non-audio thread).
     pub(crate) fn take_trace_wanted(&self) -> bool {
         let wanted = self.trace_wanted.swap(false, Ordering::AcqRel);
         if wanted {
@@ -132,7 +129,7 @@ impl ExtensionOwner {
         wanted
     }
 
-    /// 音频线程：计数并写入一条块级记录。无锁、无分配。
+    /// Audio thread: counts and writes one block-level record. Lock-free, no allocation.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn note_block_trace(
         &self,
@@ -167,9 +164,9 @@ impl ExtensionOwner {
                 .fetch_add(1, Ordering::Relaxed);
             self.stream_flow_without_playing[stream.index()].fetch_add(1, Ordering::Relaxed);
         }
-        // 只在确实与 Capture 有关的实例上留证，避免给纯 ARA 实例刷日志。
-        // 同一次可疑窗口只报一次：`trace_logged` 由 actor 在 dump 后置位，
-        // 直到宿主回到“钉住/停播”才复位，下一次起播再报。
+        // Leave evidence only on Capture-related instances (no log spam for pure ARA ones).
+        // One report per suspicious window: the actor sets `trace_logged` after the dump and
+        // it resets only when the host returns to pinned/stopped.
         let suspicious = (!playing && flow) || raw_start < 0;
         if (self.capture.is_armed() || self.capture.has_material())
             && suspicious
@@ -212,7 +209,7 @@ impl ExtensionOwner {
         }
     }
 
-    /// 块级诊断的 JSON（非音频线程）。`trace_limit` 控制环形记录条数。
+    /// Block-level diagnostics as JSON (non-audio thread); `trace_limit` caps ring records.
     pub fn block_diagnostics_json(&self, trace_limit: usize) -> serde_json::Value {
         let capture = self.capture.capture_diagnostics().map(|capture| {
             serde_json::json!({
@@ -239,14 +236,15 @@ impl ExtensionOwner {
                 "overhang_trimmed_frames": capture.overhang_trimmed_frames,
                 "cycle_splits": capture.cycle_splits,
                 "resync_bridged_frames": capture.resync_bridged_frames,
-                // 起播窗口整段都没写下、由 resync 兜底补出一个段的次数。
-                // T1 让窗口内记账连续后这个数应当长期为 0；只要它 > 0，说明暂存/
-                // 提交链路上仍有漏，但 T2 保证了时间线不断。
+                // Times the whole start window was never written and resync made up a segment.
+                // After T1 this should stay 0; > 0 means the stage/commit chain still leaks,
+                // though T2 keeps the timeline unbroken.
                 "bridged_window_blocks": capture.bridged_window_blocks,
-                // 起播前导静音：捕获起点晚于播放起点时，这一段被合成进段首。
+                // Start lead silence: when capture starts after playback, it is synthesized
+                // into the segment head.
                 "pre_roll_frames": capture.pre_roll_frames,
-                // T19：旁路队列。竞争时暂存、下一次进锁时补写；`dropped > 0` 说明
-                // 槽全满而竞争又在持续 —— 那时快照里会有洞。
+                // T19: bypass queue. Staged under contention, written on the next lock;
+                // `dropped > 0` means slots were full while contention persisted (holes).
                 "bypass_pending": self.capture.bypass_pending(),
             })
         });
@@ -259,9 +257,9 @@ impl ExtensionOwner {
                 "gate_cleared": self.stream_gate_cleared[index].load(Ordering::Acquire),
                 "resting": self.stream_resting_blocks[index].load(Ordering::Acquire),
                 "rolling": self.stream_rolling_blocks[index].load(Ordering::Acquire),
-                // 【位置记账的四个数】`counted` = 位置由计数器推进的块数；
-                // `jumps` = 宿主报的位置与计数器不同的次数；`rewinds` = 位置倒退的
-                // 块数（稳态恒为 0）；`passes` = 这一流经历过几次"新一次播放"。
+                // Position accounting: `counted` = blocks advanced by the counter; `jumps` =
+                // host position differed from the counter; `rewinds` = backward blocks (0 in
+                // steady state); `passes` = how many new playbacks this stream saw.
                 "counted": self.streams[index]
                     .counted_blocks
                     .load(Ordering::Acquire),
@@ -274,8 +272,7 @@ impl ExtensionOwner {
                 "passes": self.streams[index].pass.load(Ordering::Acquire),
             })
         };
-        // 【位置记账的汇总读数】三条流加起来：位置由计数器推进的块数、宿主纠正的次数、
-        // 以及"这一流经历过几次新一次播放"。
+        // Position accounting totals over the three streams.
         let (counted_blocks, jumps, passes) =
             self.streams
                 .iter()
@@ -305,13 +302,12 @@ impl ExtensionOwner {
                     .promoted_to_renderer
                     .load(Ordering::Acquire),
                 "rebind_count": self.rebind_generation.load(Ordering::Acquire),
-                // companion 的一次性绑定被复位重建了几次。重开工程正常是 1；
-                // 持续增长说明宿主在反复重绑。
+                // Times the companion's one-shot binding was reset and rebuilt. 1 is normal
+                // on project reopen; steady growth means the host keeps rebinding.
                 "companion_resets": self.companion_reset_count(),
             },
-            // 【为什么恢复读数要进诊断包】恢复失败此前只有一行 `log::warn!`，
-            // 用户无法回答"参数到底读回来没有"。这里的三个字段就是那个答案：
-            // 0 = 从未尝试、1 = 已应用、2 = 待文档就绪/重试中、3 = 失败。
+            // Restore readouts: 0 = never tried, 1 = applied, 2 = waiting for document /
+            // retrying, 3 = failed.
             "restore": {
                 "status": self.restore_status.load(Ordering::Acquire),
                 "error": self.restore_error.lock_or_recover().clone(),
@@ -333,7 +329,8 @@ impl ExtensionOwner {
                 "offline": stream(ProcessStream::Offline.index()),
             },
             "repeats_suppressed": self.repeats_suppressed.load(Ordering::Acquire),
-        // T3：读游标纠正。跳变幅度是"起播 0.4~0.7 s 一次咔"最直接的量。
+        // T3: read-cursor correction; the jump size is the most direct measure of the
+        // click 0.4-0.7 s after playback start.
         "position_corrections": self.position_corrections.load(Ordering::Acquire),
         "max_correction_frames": self.max_correction_frames.load(Ordering::Acquire),
             "max_samples_per_block": self.max_samples_per_block.load(Ordering::Acquire),

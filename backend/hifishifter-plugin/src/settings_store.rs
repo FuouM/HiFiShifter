@@ -1,17 +1,7 @@
-//! 插件进程级的用户设置与前端偏好：与独立 App 共用同一份配置文件。
+//! Process-wide user settings and frontend preferences, shared with the standalone app's
+//! configuration file.
 //!
-//! 【为什么不再是 `EditorSession` 的字段】设置原先挂在编辑器会话上，而会话由
-//! `DocumentSession::editor_session()` 惰性创建 —— 也就是说设置是**每个 ARA 文档**
-//! 一份，且初始化为 `UiSettings::default()`。换一个 REAPER 工程就是一套全新默认值，
-//! 退出再进更是全部归零。设置属于用户，不属于某一个工程。
-//!
-//! 【为什么是 `Mutex<Option<..>>` 而不是 `OnceLock`】`OnceLock` 一旦初始化就无法
-//! 重置，而"重启后设置还在吗"正是这里最需要测的行为。`Option` 让测试可以丢掉状态
-//! 再从磁盘重新加载，模拟一次真实的宿主重启。
-//!
-//! 【为什么目录解析在 `cfg(test)` 下换实现】本模块真的会写盘。如果单元测试写真实
-//! 的用户配置，一次 `cargo test` 就会改掉开发者自己的设置，并行测试之间也会互踩。
-//! 测试一律落在进程私有的临时目录。
+//! Design notes: docs/backend/hifishifter-plugin/settings_store.md
 
 use hifishifter_kernel::config::UiSettings;
 use hifishifter_plugin_core::sync::MutexExt;
@@ -19,15 +9,13 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-/// 前端偏好的键名沿用原 `localStorage` 的 `hifishifter.*` 字符串。
-///
-/// 【为什么不做命名映射】迁移时不必维护一张表，排查时也能把浏览器里看到的键名
-/// 与配置文件里的键名直接对上。
+/// Frontend preference keys keep the original `localStorage` `hifishifter.*` strings
+/// (no name mapping).
 pub const LOCALE_KEY: &str = "hifishifter.locale";
 
 struct StoreState {
-    /// 配置目录；`None` 表示系统没有给出这些目录 —— 此时设置只在内存里生效，
-    /// 不影响本次会话使用，只是重启后丢失。
+    /// Configuration directory; `None` means the system provided none, so settings live
+    /// in memory only and are lost on restart.
     dir: Option<PathBuf>,
     settings: UiSettings,
     prefs: BTreeMap<String, String>,
@@ -44,9 +32,6 @@ impl StoreState {
             .as_deref()
             .map(hifishifter_kernel::config::load_frontend_prefs)
             .unwrap_or_default();
-        // 启动即下发一次：进程级消费方（ONNX 会话 / 拉伸默认值 / 导入策略）必须与
-        // 磁盘上的取值一致。此前插件从不调用这些下发函数，于是"默认拉伸算法"
-        // 这类设置在插件里是死的 —— 值存下来了，没有任何人读它。
         apply_to_process(&settings);
         Self {
             dir,
@@ -55,7 +40,7 @@ impl StoreState {
         }
     }
 
-    /// 写盘失败只记日志：设置存不下不该让宿主进程出错，本次会话仍按内存中的值走。
+    /// A failed write is only logged: the session keeps running on the in-memory values.
     fn persist_settings(&self) {
         let Some(dir) = &self.dir else { return };
         hifishifter_kernel::config::save_ui_settings(dir, &self.settings);
@@ -67,13 +52,9 @@ impl StoreState {
     }
 }
 
-/// 把一份设置下发给进程级消费方（ONNX 会话 / 拉伸默认值 / 导入策略 / 渲染缓存）。
-///
-/// 【为什么测试里先关掉异步预热】见 `hifishifter_kernel::vocoder_ort_session::
-/// set_async_session_prewarm`：测试进程结束时没有收尾钩子（Windows 上 libtest 直接
-/// `ExitProcess`），预热线程会在"建会话"中途被拆掉，让整个测试二进制以
-/// `0xC0000005` 退出 —— 即使每条用例都通过。会话仍会在首次真正使用时惰性构建，
-/// 用例覆盖的行为一点没少。
+/// Pushes one settings snapshot to the process-level consumers (ONNX session, stretch
+/// defaults, import policy, render cache). Async session pre-warm is off under test
+/// (see the design notes).
 fn apply_to_process(settings: &UiSettings) {
     #[cfg(test)]
     hifishifter_kernel::vocoder_ort_session::set_async_session_prewarm(false);
@@ -82,7 +63,6 @@ fn apply_to_process(settings: &UiSettings) {
 
 static STORE: Mutex<Option<StoreState>> = Mutex::new(None);
 
-/// 解析配置目录。测试走进程私有临时目录（见模块注释）。
 fn resolve_dir() -> Option<PathBuf> {
     #[cfg(test)]
     {
@@ -102,7 +82,6 @@ fn resolve_dir() -> Option<PathBuf> {
     }
 }
 
-/// 借出进程级状态，首次访问时从磁盘加载。
 fn with_state<T>(f: impl FnOnce(&mut StoreState) -> T) -> T {
     let mut guard = STORE.lock_or_recover();
     if guard.is_none() {
@@ -111,28 +90,21 @@ fn with_state<T>(f: impl FnOnce(&mut StoreState) -> T) -> T {
     f(guard.as_mut().expect("store initialized above"))
 }
 
-/// 当前生效的 UI 设置。
 pub fn settings() -> UiSettings {
     with_state(|state| state.settings.clone())
 }
 
-/// 设置代次：每次写入自增。
-///
-/// 【为什么需要】热路径（每次 `workspace_timeline_locked`）都要读"插件自有的音乐
-/// 上下文"，而 `settings()` 会克隆整份 `UiSettings`（字段很多）。用一个原子代次
-/// 做缓存戳，命中时只付一次原子读的代价。
+// Settings revision, incremented on every write (cache stamp for hot paths).
 static REVISION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-/// 当前设置代次；与 [`save_settings_patch`] 的写入一一对应。
 pub fn revision() -> u64 {
     REVISION.load(std::sync::atomic::Ordering::Acquire)
 }
 
-/// 应用一份**部分**设置补丁并落盘。
+/// Applies a **partial** settings patch and persists it.
 ///
-/// 合并语义沿用独立 App 的一层深合并（`hifishifter_kernel::editor::settings::merge`）：
-/// 前端一次只发变更字段，按顶层键整体替换会让未发送的兄弟字段回落到默认值 ——
-/// 用户改一个开关就会丢掉一批设置。
+/// Merge semantics follow the standalone app's one-level deep merge
+/// (`hifishifter_kernel::editor::settings::merge`), so unsent sibling fields keep their values.
 pub fn save_settings_patch(patch: &serde_json::Value) -> Result<UiSettings, String> {
     let result = with_state(|state| {
         let base = serde_json::to_value(&state.settings).map_err(|e| e.to_string())?;
@@ -141,7 +113,7 @@ pub fn save_settings_patch(patch: &serde_json::Value) -> Result<UiSettings, Stri
             serde_json::from_value(merged).map_err(|e| format!("invalid ui settings: {e}"))?;
         state.settings = next;
         state.persist_settings();
-        // 下发到进程级消费方（ONNX 会话 / 拉伸默认值 / 导入策略）。
+        // Push to the process-level consumers (ONNX session, stretch defaults, import policy).
         apply_to_process(&state.settings);
         Ok(state.settings.clone())
     });
@@ -151,14 +123,10 @@ pub fn save_settings_patch(patch: &serde_json::Value) -> Result<UiSettings, Stri
     result
 }
 
-/// 缓存的「锁定参数线」取值。
+/// Cached "lock parameter lines" value, invalidated by [`revision`].
 ///
-/// 【为什么需要缓存】`settings()` 会克隆整份 `UiSettings`（字段很多），而本值在
-/// 每次参数捕获与投影上都要读。用一个进程级缓存按 [`revision`] 失效，热路径只付
-/// 一次原子读的代价。
-///
-/// 【语义】`true`（默认）= 锁定：参数跟着**素材**走（源域锚定），宿主移动 / 拉伸片段
-/// 时曲线随之移动。`false` = 不锁定：参数留在**工程位置**，移动片段不带走曲线。
+/// `true` (default): parameters follow the material (source-domain anchoring). `false`:
+/// they stay at the project position when a clip moves.
 pub fn lock_param_lines() -> bool {
     static CACHE: Mutex<Option<(u64, bool)>> = Mutex::new(None);
     let revision = revision();
@@ -169,9 +137,8 @@ pub fn lock_param_lines() -> bool {
         }
     }
     let value = settings().lock_param_lines;
-    // 【为什么在变化时打一行 WARN】"我以为锁定是开着的"这类报障此前只能靠猜：
-    // 几何事务日志里有一个 `locked=` 读数，但没有"它是什么时候变的"。这一行只在
-    // 值**真的变化**时出现（含进程内第一次读），所以不会刷屏。
+    // Log only when the value really changes (including the first read), so reports of
+    // "I thought lock was on" can be traced without flooding the log.
     if guard.is_none_or(|(_, previous)| previous != value) {
         log::warn!(
             "[settings] lock_param_lines={value} revision={revision} (parameter lines now {})",
@@ -186,12 +153,10 @@ pub fn lock_param_lines() -> bool {
     value
 }
 
-/// 全部前端偏好（前端启动时一次性取走，用于灌进内存缓存）。
 pub fn frontend_prefs() -> BTreeMap<String, String> {
     with_state(|state| state.prefs.clone())
 }
 
-/// 合并写入若干前端偏好，返回写入后的完整快照。
 pub fn save_frontend_prefs(patch: BTreeMap<String, String>) -> BTreeMap<String, String> {
     with_state(|state| {
         for (key, value) in patch {
@@ -202,7 +167,6 @@ pub fn save_frontend_prefs(patch: BTreeMap<String, String>) -> BTreeMap<String, 
     })
 }
 
-/// 删除若干前端偏好键，返回删除后的完整快照。
 pub fn delete_frontend_prefs(keys: &[String]) -> BTreeMap<String, String> {
     with_state(|state| {
         for key in keys {
@@ -213,12 +177,8 @@ pub fn delete_frontend_prefs(keys: &[String]) -> BTreeMap<String, String> {
     })
 }
 
-/// 记住界面语言。
-///
-/// 【为什么写进前端偏好而不是新开一个字段】前端本来就把语言存在
-/// `hifishifter.locale` 这个键下；写同一个键，两边的取值不会分叉，用户换回
-/// 独立 App 时语言也跟着走。插件没有原生对话框，因此不需要再做一遍 App 那边的
-/// 语言归一化（那一步只为原生对话框服务）。
+/// Remembers the UI language under the frontend preference key [`LOCALE_KEY`], so both
+/// sides stay in sync and the language follows the user to the standalone app.
 pub fn set_locale(locale: &str) -> String {
     let mut patch = BTreeMap::new();
     patch.insert(LOCALE_KEY.to_string(), locale.to_string());
@@ -230,21 +190,19 @@ pub fn set_locale(locale: &str) -> String {
 pub(crate) mod test_support {
     use super::*;
 
-    /// 丢掉内存状态，下次访问时重新从磁盘加载 —— 等价于宿主重启一次。
-    ///
-    /// 这是本模块最关键的测试手段：只有这样才能验证"设置真的落盘了"，
-    /// 而不是"还在那个 Mutex 里"。
+    /// Drops the in-memory state so the next access reloads from disk (a host restart).
+    /// This is what proves settings really hit the disk and are not just in the mutex.
     pub(crate) fn simulate_restart() {
         let mut guard = STORE.lock_or_recover();
         *guard = None;
     }
 
-    /// 测试用临时配置目录（与 `resolve_dir` 在 `cfg(test)` 下返回的同一个）。
+    /// Temporary test configuration directory (the one `resolve_dir` returns under test).
     pub(crate) fn test_dir() -> PathBuf {
         resolve_dir().expect("test config dir")
     }
 
-    /// 清空测试目录，让每个测试从干净状态起手。
+    /// Clears the test directory so each test starts clean.
     pub(crate) fn reset() {
         simulate_restart();
         let dir = test_dir();
@@ -252,12 +210,8 @@ pub(crate) mod test_support {
         let _ = std::fs::create_dir_all(&dir);
     }
 
-    /// 串行化本模块的测试。
-    ///
-    /// 【为什么必须有】`STORE` 是**进程级**的单一状态，`test_dir()` 也是单一目录，
-    /// 而 `reset()` 会把两者一起清空。两个测试并行时，A 的写入会被 B 的 `reset()`
-    /// 抹掉 —— 表现为"未参与本次保存的键丢失"这种看起来像真 bug 的失败。
-    /// 这不是被测代码的问题（进程里本来就只有一个设置存储），是测试之间需要互斥。
+    /// Serializes this module's tests: `STORE` and `test_dir()` are process-wide singletons
+    /// that `reset()` clears, so parallel tests would wipe each other's writes.
     pub(crate) fn exclusive() -> std::sync::MutexGuard<'static, ()> {
         static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
         LOCK.lock_or_recover()

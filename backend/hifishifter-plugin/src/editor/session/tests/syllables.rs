@@ -1,11 +1,10 @@
 use super::*;
 use hifishifter_plugin_core::sync;
 
-/// **音节分析只写回 actor 内的 active Take，且可见窗口被补成连续块。**
-///
-/// 这条测试覆盖第二批最关键的语义：worker 不能在别处改状态；actor 提交前
-/// 必须复核身份，并在可见窗口内补齐未检测到的间隙，避免前端回退成“整段
-/// 一个块”。
+/// **Syllable analysis only writes back the active Take inside the actor, and the visible
+/// window is filled into continuous blocks.** The worker must not change state elsewhere; the
+/// actor re-checks identity before commit and fills undetected gaps so the frontend does not
+/// fall back to "one block for the whole clip".
 #[test]
 fn syllable_analysis_commit_fills_the_visible_window_and_is_not_history() {
     let (model, owner, _identity) = fixture();
@@ -148,7 +147,7 @@ fn syllable_analysis_commit_fills_the_visible_window_and_is_not_history() {
     editor.close();
 }
 
-/// 过期分析不得覆盖换源后的新 Take。
+/// A stale analysis must not overwrite the new Take after a source swap.
 #[test]
 fn a_stale_syllable_result_is_dropped_without_touching_the_timeline() {
     let (_model, owner, _identity) = fixture();
@@ -185,9 +184,9 @@ fn a_stale_syllable_result_is_dropped_without_touching_the_timeline() {
         "analyzed": true,
     });
     let error = editor.commit_syllable_value(&request, value).unwrap_err();
-    // 用 `find` 而不是 `contains`：`check-ffi-guards.py` 的棘轮按**纯文本**扫描
-    // 这对方法的组合写法，而本模块带 `#[cfg(any(test, feature = "test-support"))]`，
-    // 不会被当作测试体剥掉 —— 换个写法，棘轮就不必动（`editor::errors` 同款纪律）。
+    // Use `find`, not `contains`: the `check-ffi-guards.py` ratchet scans this method pair as
+    // plain text and this module carries `#[cfg(any(test, feature = "test-support"))]`, so it is
+    // not stripped as test body; another spelling leaves the ratchet alone (as `editor::errors`).
     assert!(error.find(STALE_SYLLABLE_ANALYSIS).is_some(), "{error}");
     assert!(
         editor
@@ -202,7 +201,8 @@ fn a_stale_syllable_result_is_dropped_without_touching_the_timeline() {
     editor.close();
 }
 
-/// 分析结果的身份只由本会话物化的授权 PCM 决定，且结果不再写全局渲染缓存。
+/// The identity of an analysis result is decided only by the authorized PCM materialized by this
+/// session, and the result no longer writes the global render cache.
 #[test]
 fn syllable_analysis_digest_tracks_take_source_identity() {
     let clip: hifishifter_kernel::state::ClipTake = serde_json::from_value(json!({
@@ -235,10 +235,9 @@ fn syllable_analysis_digest_tracks_take_source_identity() {
     );
 }
 
-/// **音高分析缓存写入时同步 EditState 的音节副本。**
-///
-/// ARA 重建会用宿主几何重写 Take；只写 live timeline 会让下一轮
-/// `edits.apply` 用旧副本覆盖刚分析出的块。这里验证提交当刻两处一致。
+/// **A pitch analysis cache write also syncs the EditState syllable copy**: an ARA rebuild
+/// rewrites Takes from host geometry, and writing only the live timeline would let the next
+/// `edits.apply` overwrite the new blocks with an old copy. Verifies both agree at commit.
 #[test]
 fn a_committed_syllable_result_is_captured_into_the_document_edits() {
     for namespace_takes in [false, true] {
@@ -434,11 +433,9 @@ fn a_committed_syllable_result_is_captured_into_the_document_edits() {
     }
 }
 
-/// **不变量：音节缓存也必须改变工作区指纹。**
-///
-/// 【为什么】`ensure_loaded` 的早退依据是版本 + 投影指纹；分析结果存进
-/// `edits.take_syllables` 后，如果指纹不变，下一次 `apply` 前就先早退，
-/// UI 永远看不到新区间，自动分析又会被再次触发。
+/// **Invariant: the syllable cache also changes the workspace fingerprint.** `ensure_loaded`
+/// returns early on version + projection fingerprint; with an unchanged fingerprint the UI would
+/// never see new spans and auto analysis would trigger again.
 #[test]
 fn take_syllables_do_not_invalidate_the_audio_workspace_projection() {
     let (model, owner, _identity) = fixture();

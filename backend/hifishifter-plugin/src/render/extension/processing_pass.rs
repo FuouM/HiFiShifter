@@ -1,34 +1,17 @@
-//! 处理 pass（ProcessingPass）：离线渲染与“冻结预览”的本地游标。
+//! ProcessingPass: the local cursor for offline rendering and "frozen preview".
 //!
-//! 【为什么需要它】离线渲染（process_mode=2）没有可信的宿主播放头；VEGAS 的
-//! “应用非实时事件 FX -> 预览”更隐蔽：它是 **process_mode=0 + kPlaying=0 +
-//! projectTimeSamples 固定**，但输入音频在连续到达、内容在变化。旧实现把它当成
-//! 实时停播，1 秒起播窗口之后冻结 —— 用户看到的是“只录了 1 秒”。
-//!
-//! # 预览从第一块开始
-//!
-//! 旧实现要求候选连续 0.75 秒才确认，确认之后才用 `rebase` 把已经写下的绝对段
-//! 平移回事件域。现场 `rebases=0` 说明它根本没有确认；即使确认，平移也会
-//! 留下不连续前缀。现在第一块就进入候选、就以本地 cursor 写入（事件起点时 = 0），
-//! 确认只改变状态，不改变已经写下的位置。
-//!
-//! # 候选被证伪时回滚，而不是丢弃
-//!
-//! 预览与“真实传输的第一块”在首块上同形（`kPlaying=0` + 固定 raw）。候选期间
-//! 按 cursor 写入；一旦下一块证明这是真实传输（`kPlaying` 升起或 raw 移动），
-//! 就把整条 take **平移回 raw 域**（`rebase_take(+origin)`）。音频一帧不丢，
-//! 也不需要丢弃已经录下的预卷 —— 这比“证伪就丢整条 take”安全得多。
+//! Design notes: docs/backend/hifishifter-plugin/render/extension/processing_pass.md
 use super::*;
 use hifishifter_capture::transport::SessionPhase;
 
-/// 处理 pass 的种类。
+/// Kind of processing pass.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub(crate) enum ProcessingKind {
     #[default]
     None,
-    /// 显式离线渲染（process_mode=2）。
+    /// Explicit offline render (process_mode=2).
     Offline,
-    /// 冻结预览（mode=0/1 + kPlaying=0 + raw 固定 + 内容连续）。
+    /// Frozen preview (mode=0/1 + kPlaying=0 + fixed raw + continuous content).
     FrozenPreview,
 }
 
@@ -51,22 +34,11 @@ impl ProcessingKind {
     }
 }
 
-/// 这一遍是**渲染**还是**实时监听**。
-///
-/// 【为什么不能只看 `kOffline`】VEGAS 的 Render As **不置** `kOffline`：现场整段渲染
-/// 里 `setupProcessing mode=0`、`stream=realtime`，一次 `mode=2` 都没有。于是
-/// "离线"这一位在渲染那一趟是假的，而它决定的输出是"直通 vs 静音" ——
-/// 直通会把**输入原声**写进产物，用户会把它当成"处理后的结果"。
-///
-/// 【为什么这三个判据是"可观测证据"而不是猜测】三条都是宿主行为的直接读数：
-///
-///   * **喂入速度**：单位墙钟时间内喂进来的帧数 / 采样率。现场一次渲染是
-///     1 520 704 帧 / 365 ms ≈ **4 165 倍实时**；实时播放恒为 1×。
-///   * **喂入长度**：`kPlaying` 全程为 0、而这条喂入流已经超过起点窗口（1 s）。
-///     实时监听不会有这个形状（真播放会升起 `kPlaying`）。
-///   * **宿主置位**：`is_offline` / `setupProcessMode == 2`（愿意说真话的宿主）。
-///
-/// 三条任一成立即判渲染，且**整遍不变**（与 `render_run` 同一生命周期）。
+/// Whether this pass is a render or realtime monitoring. `kOffline` alone is not enough (VEGAS
+/// Render As does not set it). Any one of three observable criteria decides "render" for the
+/// whole pass (same lifetime as `render_run`): feed speed (field: ~4,165x realtime vs 1x live),
+/// feed length (`kPlaying` always 0 and more than 1 s fed), host flag (`is_offline` /
+/// `setupProcessMode == 2`). See the design notes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub(crate) enum CapturePassKind {
     #[default]
@@ -97,24 +69,19 @@ impl CapturePassKind {
     }
 }
 
-/// 判"这一遍是渲染"的喂入速度阈值（倍实时）。
-///
-/// 【为什么是 4】实时播放的抖动不会超过 2×（宿主缓冲 + 一次 seek 的追赶）；4× 已经
-/// 只可能来自"不按墙钟喂"的渲染。现场实测 4 165×，与 4 之间有三个数量级的余量。
+/// Feed-speed threshold (x realtime) that judges a pass a render: live jitter stays under 2x,
+/// so 4x can only come from a render not paced by wall clock (field: 4,165x).
 pub(crate) const RENDER_SPEED_X: f64 = 4.0;
 
-/// 速度判据的采样窗口（毫秒）。太短会被单块抖动放大，太长会让判据迟迟不生效。
+/// Sampling window (ms) of the speed criterion: too short amplifies per-block jitter, too long
+/// delays the verdict.
 const FEED_SPEED_WINDOW_MS: u64 = 250;
 
-/// 判"这一遍是渲染"的喂入长度（秒）。见 `CapturePassKind` 的第二条判据。
+/// Feed length (s) that judges a pass a render; second criterion of `CapturePassKind`.
 const RENDER_LENGTH_SEC: f64 = 1.0;
 
-/// 这一组判据的行为开关（环境变量 `HFS_PASS_KIND=off` 关闭）。
-///
-/// 【为什么要有】`CapturePassKind` 决定"录制中的输出是直通还是静音"。判据有三条、
-/// 全部来自宿主读数，但"某个宿主的块序列恰好长得像渲染"这种误判在离线环境里无法
-/// 穷举。留一个一键退回旧判据（只看 `kOffline`）的开关，与 `HFS_PINNED_FEED` /
-/// `HFS_RENDER_RUN` 同一条纪律。
+/// Behaviour switch for these criteria (`HFS_PASS_KIND=off` disables): a one-key fallback to
+/// the old `kOffline`-only criterion, same discipline as `HFS_PINNED_FEED` / `HFS_RENDER_RUN`.
 pub(crate) fn pass_kind_enabled() -> bool {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ENABLED.get_or_init(|| {
@@ -122,16 +89,17 @@ pub(crate) fn pass_kind_enabled() -> bool {
     })
 }
 
-/// 预览 pass 的相位。
+/// Phase of a preview pass.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub(crate) enum PreviewPhase {
     #[default]
     Idle,
-    /// 第一块就进入；cursor 从 0 或 Event 内偏移开始。
+    /// Entered at the first block; the cursor starts at 0 or the in-Event offset.
     Candidate,
-    /// 0.75 s 确认后；cursor 连续。
+    /// Confirmed after 0.75 s; the cursor is continuous.
     Active,
-    /// `setProcessing(false)` / 回调中断：保留 cursor，等待恢复或 quiet timeout。
+    /// `setProcessing(false)` / callback interruption: keep the cursor, await resume or quiet
+    /// timeout.
     Suspended,
 }
 
@@ -155,108 +123,90 @@ impl PreviewPhase {
     }
 }
 
-/// 本块在 pass 里的结论。
+/// Verdict for this block within the pass.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct ProcessingBlock {
     pub(crate) kind: ProcessingKind,
     pub(crate) pass_id: u64,
     pub(crate) local_start: i64,
-    /// 保留字段：确认不再平移（恒为 0）。候选被证伪时由调用方单独回滚。
+    /// Reserved: confirmation no longer shifts (always 0); the caller rolls back separately
+    /// when a candidate is refuted.
     pub(crate) rebase_frames: i64,
     pub(crate) new_pass: bool,
 }
 
-/// 预览判定。
+/// Preview verdict.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PreviewDecision {
-    /// 本块不是处理 pass（候选期间也走实时路径，由 HostClock 按 raw 写入）。
+    /// Not a processing pass (candidates also use the realtime path, written by raw via
+    /// HostClock).
     None,
-    /// 本块属于处理 pass。
+    /// This block belongs to a processing pass.
     Block(ProcessingBlock),
 }
 
-/// 预览确认所需的连续时长（秒）。
+/// Continuous duration (s) needed to confirm a preview.
 pub(crate) const PREVIEW_CONFIRM_SEC: f64 = 0.75;
 
-/// 预览候选至少需要的连续块数（防止单块抖动）。
+/// Minimum consecutive blocks for a preview candidate (against single-block jitter).
 pub(crate) const PREVIEW_MIN_BLOCKS: u32 = 2;
 
-/// 候选在没有确认、也没有信号时最多保留多久（秒）。
-///
-/// 【为什么需要它】宿主停播后会持续送静音块；没有上界，候选会把整段停播写成
-/// 一段越来越长的“预览”。超过这个时长仍没有内容，就回滚到 raw 域并退出。
+/// Longest an unconfirmed, signal-less candidate is kept (s): after a stop the host keeps
+/// sending silence, and without a cap the candidate would grow into an ever longer "preview";
+/// past it, roll back to the raw domain and exit.
 pub(crate) const PREVIEW_CANDIDATE_CAP_SEC: f64 = 1.5;
 
-/// 连续静音超过这个时长就结束预览（秒）。
+/// Continuous silence beyond this ends the preview (s).
 pub(crate) const PREVIEW_SILENT_END_SEC: f64 = 2.0;
 
-/// 连续“逐块相同且非零”的容忍块数；超过就判成停播重复投递。
+/// Tolerated consecutive "block-identical and non-zero" blocks; more is a stopped-host repeat.
 pub(crate) const PREVIEW_REPEAT_TOLERANCE: u32 = 2;
 
-/// 回调中断超过这个间隔就结束预览（毫秒）。**只由非音频线程使用**。
+/// Callback interruption beyond this ends the preview (ms). Non-audio thread only.
 pub(crate) const PREVIEW_QUIET_MS: u64 = 2_000;
 
-/// 渲染 run 的空闲上界（毫秒）：上一次 pass 之后静默超过这个时长，就认定宿主已经
-/// 不再做同一件事，收尾并**丢弃**可延续的尾巴。
-///
-/// 【为什么不再有"间隔上界"】旧实现用 2 秒的墙钟把 pass 隔开，理由是"VEGAS 的 chunk
-/// 之间只隔几十毫秒"。现场证据推翻了它：chunk 之间是 **4 秒**（磁盘写入 + 宿主自己的
-/// 重排），于是同一次渲染的每个 chunk 都被判成新 run、游标回到 0，输出就成了"前 0~1 s
-/// 反复重放"。墙钟在这里本来就是错的判据 —— 位置信息一直都在（见
-/// `render_run_continues`），只有"完全没有位置可依"时才需要时间兜底。
-///
-/// 30 秒的选取：一次 30 s 工程的 Render As 里，chunk 之间的间隔是秒级；而"用户停手、
-/// 想一想、再按一次渲染"通常远长于 30 秒。真正需要"立刻断开"的场合（播放、编辑、
-/// 用户停止）都有各自的显式信号，不依赖这个上界。
+/// Idle cap of a render run (ms): silence beyond it after the last pass means the host stopped
+/// doing the same thing; finish and drop the continuable tail. There is no wall-clock gap cap
+/// (field chunks are 4 s apart, so a 2 s gap split one render into new runs); 30 s is longer
+/// than a user pausing between renders. Play / edit / stop have their own explicit signals.
 pub(crate) const RENDER_RUN_IDLE_MS: u64 = 30_000;
 
-/// 一次 run 最多容纳多少个 pass。
-///
-/// 【为什么需要上界】续算的判据是"宿主位置连续"，而**同一段**渲染两次时第二次的首块
-/// 位置也可能与上一次连续（尤其是被钉住的位置）。上界让"判据失效"退化成一枚可观测的
-/// 兜底：超过就开新 run 并记一条 Warn，而不是无限接下去。
+/// Maximum passes per run: a fallback so that a failing continuation test (e.g. the same
+/// render twice with a pinned position) opens a new run with a Warn instead of continuing forever.
 pub(crate) const RENDER_RUN_MAX_PASSES: u32 = 4_096;
 
-/// 相邻 pass 的宿主位置差容差（以**块**为单位）。见 R-run-1。
+/// Host-position tolerance between adjacent passes, in blocks. See R-run-1.
 pub(crate) const RENDER_RUN_BLOCK_TOLERANCE: i64 = 2;
 
-/// 上一段渲染 run 的尾巴：判"新 pass 是否延续它"的全部输入。
+/// Tail of the previous render run: all inputs for judging whether a new pass continues it.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct RenderRunTail {
-    /// 上一个 pass 最后一块的宿主位置。
-    ///
-    /// 【为什么它能代表整个 pass】VEGAS 的冻结预览在一个 chunk 内把
-    /// `projectTimeSamples` 钉死（位置全在本地游标里推进），所以"最后一块的位置"
-    /// 与"这个 pass 的起始位置"是同一个数 —— 判定连续性正是靠这一点。
+    /// Host position of the last block of the previous pass. VEGAS pins `projectTimeSamples`
+    /// inside a chunk, so this equals the pass start position; continuity relies on that.
     pub(crate) raw_start: i64,
-    /// 上一个 pass 结束时的本地游标（= 下一次的起点）。
+    /// Local cursor when the previous pass ended (= the next start).
     pub(crate) cursor_end: i64,
-    /// 上一个 pass 消费掉的帧数。
-    ///
-    /// 【为什么单独记】下一个 pass 的宿主位置应当正好是
-    /// `raw_start + pass_frames`（宿主按"我渲染了这么多"推进），这是唯一与采样率、
-    /// 块大小、chunk 长度都无关的连续性判据。
+    /// Frames consumed by the previous pass. The next pass's host position should be exactly
+    /// `raw_start + pass_frames` (the host advances by what it rendered): the only continuity
+    /// criterion independent of rate, block size and chunk length.
     pub(crate) pass_frames: i64,
-    /// 采样率（取整）。
+    /// Sample rate (rounded).
     pub(crate) sample_rate: u32,
-    /// 上一个 pass 最后一块的帧数（容差按它换算）。
+    /// Frames of the previous pass's last block (tolerance scales with it).
     pub(crate) block_frames: i64,
 }
 
-/// **R-run-1 / R-run-2**：新 pass 是否延续上一次渲染 run。
+/// **R-run-1 / R-run-2**: whether a new pass continues the previous render run. A pure
+/// function because a wrong verdict repeats the first seconds of the rendered file. No wall
+/// clock is involved: only position decides (chunk gaps, `setActive` loops and disk stalls are
+/// not boundaries).
 ///
-/// 【为什么单独成纯函数】这条判据决定"渲染出来的音频对不对"：判错一次，整个文件就是
-/// 重复的前几秒。纯函数可单测，也能在 `[capture] pass begin` 的诊断行里直接复现。
-///
-/// 【判据里没有墙钟】run 的边界只能由"宿主是否还在做同一件事"决定。位置信息永远存在，
-/// 所以这里只看位置：chunk 之间的秒级间隔、`setActive` 循环、磁盘写入造成的停顿，
-/// 都不是边界（它们曾经都是 —— 见 `RENDER_RUN_IDLE_MS` 的说明）。
-///
-/// * 没有尾巴 / 采样率变了 ⇒ 新 run；
-/// * 宿主位置**被钉住**（与上一 pass 相同）⇒ 同一次 run，游标必须接着走（R-run-2）；
-/// * 位置**按上一 pass 的消费量前进**（|Δ - pass_frames| ≤ 容差）⇒ 同一次 run
-///   （R-run-1：VEGAS 的 chunk 正是这样推进的）；
-/// * 其余位置跳变（真 seek / 新一次渲染）⇒ 新 run。
+/// * no tail / sample rate changed => new run;
+/// * host position pinned (same as the previous pass) => same run, the cursor keeps going
+///   (R-run-2);
+/// * position advanced by the previous pass's consumption (|delta - pass_frames| within
+///   tolerance) => same run (R-run-1: how VEGAS chunks advance);
+/// * any other jump (real seek / new render) => new run.
 pub(crate) fn render_run_continues(
     tail: Option<RenderRunTail>,
     raw_start: i64,
@@ -267,11 +217,12 @@ pub(crate) fn render_run_continues(
     if rate != tail.sample_rate {
         return false;
     }
-    // R-run-2：位置被钉住 —— 位置全在本地游标里，只能靠游标连续来保证正确。
+    // R-run-2: position pinned: it lives entirely in the local cursor, so cursor continuity
+    // is what keeps it correct.
     if raw_start == tail.raw_start {
         return true;
     }
-    // R-run-1：宿主位置按"上一 pass 消费了多少"前进。
+    // R-run-1: host position advances by what the previous pass consumed.
     let expected = tail.raw_start.saturating_add(tail.pass_frames);
     let tolerance = tail
         .block_frames
@@ -280,14 +231,13 @@ pub(crate) fn render_run_continues(
     raw_start.saturating_sub(expected).abs() <= tolerance
 }
 
-/// 处理 pass 的 epoch 高位。
-///
-/// 【为什么需要】`Capture::begin_transport_pass` 只比较 epoch 数值，而处理 pass 与
-/// `TransportSession` 各有自己的计数器；两者都从 1 开始时会撞号，新 pass 被
-/// 当成同一个 pass 而跳过封口/清 pending。把处理 pass 的高位钉死，命名空间就分开了。
+/// High bits of the processing-pass epoch. `Capture::begin_transport_pass` compares epoch values
+/// only; processing passes and `TransportSession` count separately and would collide from 1,
+/// making a new pass look like the same one (skipping seal / pending clear). Pinning the high
+/// bits separates the namespaces.
 pub(crate) const PROCESSING_PASS_BIT: u64 = 0x8000_0000_0000_0000;
 
-/// “未知位置”的哨兵（与 `stream::NO_POSITION` 同值）。
+/// Sentinel for "unknown position" (same value as `stream::NO_POSITION`).
 const NO_POSITION: i64 = i64::MIN;
 
 fn now_ms() -> u64 {
@@ -307,10 +257,8 @@ fn sane_rate(sample_rate: f64) -> f64 {
     }
 }
 
-/// 预览 pass 的原点。
-///
-/// 只采信通过合理性检查的 `event_origin`；否则以首块为原点（cursor = 0）。
-/// 一次从宿主光标开始的预览绝不能把错误 origin 留给后续实时播放 —— 它只用于本 pass。
+/// Origin of a preview pass: only a sane `event_origin` is trusted, else the first block is
+/// the origin (cursor = 0). A wrong origin must never leak to later realtime playback.
 pub(crate) fn choose_preview_origin(
     event_origin: Option<i64>,
     first_raw: i64,
@@ -330,7 +278,7 @@ pub(crate) fn choose_preview_origin(
     }
 }
 
-/// 预览 origin 的合理性：不是工程级音乐时间、不超过 24 小时。
+/// Sanity of a preview origin: not project-level music time, at most 24 hours.
 fn preview_origin_plausible(
     origin: i64,
     first_raw: i64,
@@ -349,8 +297,8 @@ fn preview_origin_plausible(
     if let (Some(music), Some(tempo)) = (music, tempo) {
         if tempo.is_finite() && tempo > 0.0 {
             let expected = offset * tempo / 60.0;
-            // 工程级音乐时间远大于事件内拍数：拒绝“origin 声称事件在 0、而宿主报的
-            // 是工程级音乐时间”的组合。
+            // Project-level music time far exceeds in-event beats: reject "origin says the event
+            // is at 0 but the host reports project-level music time".
             if music > expected + 1000.0 && music > 1000.0 {
                 return false;
             }
@@ -359,11 +307,9 @@ fn preview_origin_plausible(
     true
 }
 
-/// 静止多久算"这次预览结束了"（毫秒）。
-///
-/// 【为什么是两档】没有 run 在跑时，2 s 静默就是"用户停下了"，收尾越早越好；run 还开着
-/// 时（chunk 之间）2 s 会把一次渲染切成 N 段 —— 现场 VEGAS 的 chunk 间隔是 4 s，最长
-/// 16.6 s。两档共用一条判据，是为了让"哪一种静止"这件事只在一处决定。
+/// How long stillness means "this preview ended" (ms). Two tiers share one criterion: 2 s with
+/// no run active, `RENDER_RUN_IDLE_MS` while a run is open (field chunk gaps are 4 s, up to
+/// 16.6 s).
 pub(crate) fn preview_idle_limit(run_open: bool) -> u64 {
     if run_open {
         RENDER_RUN_IDLE_MS
@@ -372,7 +318,7 @@ pub(crate) fn preview_idle_limit(run_open: bool) -> u64 {
     }
 }
 
-/// 一次处理 pass 的纯状态（音频线程只读写原子量）。
+/// Pure state of one processing pass (the audio thread only reads/writes atomics).
 #[derive(Default)]
 pub(crate) struct ProcessingPass {
     phase: AtomicU8,
@@ -393,63 +339,57 @@ pub(crate) struct ProcessingPass {
     repeat_run: AtomicU32,
     silent_frames: AtomicU64,
     suspended_phase: AtomicU8,
-    /// 候选开始时 HostClock 是否已经在本地域（Event），以及它的 raw→local 偏移。
-    ///
-    /// 【为什么必须存下来】候选期间域可能从 Pending 落成 Project；确认时的域不能
-    /// 代表候选块当时写在哪。存住它，确认才能算出正确的本地起点与是否需要平移。
+    /// Whether HostClock was already in the local (Event) domain when the candidate began, and
+    /// its raw -> local offset. Stored because the domain may go Pending -> Project during the
+    /// candidate; confirmation needs where the candidate blocks were really written.
     candidate_local: AtomicBool,
     candidate_offset: AtomicI64,
-    // ── 渲染 run（见 render_run_continues）────────────────────────────────
-    /// 当前 run 的序号（新 run 才自增）。
+    // -- Render run (see render_run_continues) --
+    /// Current run id (increments only for a new run).
     run_id: AtomicU64,
-    /// 本 pass 是否延续了上一次 run。
+    /// Whether this pass continued the previous run.
     run_continues: AtomicBool,
-    /// 上一段 run 的尾巴；字段语义见 {@link RenderRunTail}。
+    /// Tail of the previous run; see [`RenderRunTail`].
     run_tail_raw: AtomicI64,
     run_tail_cursor: AtomicI64,
     run_tail_rate: AtomicU32,
     run_tail_frames: AtomicI64,
-    /// 上一段 pass 消费的帧数（连续性判据的期望位移）。
+    /// Frames consumed by the previous pass (expected displacement of the continuity test).
     run_tail_pass_frames: AtomicI64,
-    /// 本 run 累计写下的帧数（只用于 `run end` 的诊断行）。
+    /// Frames written by this run so far (only for the `run end` diagnostic line).
     render_run_frames: AtomicI64,
-    /// 本 run 的**第一块**是否存在，以及它的 `(raw, local)`。
-    ///
-    /// 【为什么要"第一块"这个读数】`run end … frames=0` 是个需要判读的形状：它可能是
-    /// "run 开了但一块都没写"（预览 pass 立刻被播放打断），也可能是"写了却记错账"。
-    /// 现场那条 `run end id=1 passes=1 frames=0 reason=play` 就分不清是哪一种。
-    /// 有了第一块的 raw/local，"0 帧"立刻能区分"还没开始"与"开始了但没写"。
+    /// Whether this run's first block exists, and its `(raw, local)`. Lets `run end ... frames=0`
+    /// tell "run opened, nothing written" from "written but miscounted".
     run_first_seen: AtomicBool,
     run_first_raw: AtomicI64,
     run_first_local: AtomicI64,
-    /// 最近一块的帧数（尾巴的容差换算要用）。
+    /// Frames of the latest block (the tail tolerance uses it).
     last_block_frames: AtomicI64,
-    /// 本 pass 开始时的本地游标（`begin` 写入）。
-    ///
-    /// 【为什么需要】"宿主位置前进了 X 帧"只有在与"本 pass 已经消费了 X 帧"相等时才是
-    /// 同一段渲染的下一块；否则就是 seek。两个数都相对于**本 pass 的起点**，所以必须
-    /// 存下起点，不能拿"当前游标"直接比。
+    /// Local cursor at the start of this pass (written by `begin`). "Host advanced X frames"
+    /// is the next block of the same render only if this pass consumed X frames too; both are
+    /// relative to the pass start, so the start must be stored.
     pass_start_cursor: AtomicI64,
-    /// 当前 run 里已经开过多少个 pass（`RENDER_RUN_MAX_PASSES` 兜底）。
+    /// Passes opened in the current run (bounded by `RENDER_RUN_MAX_PASSES`).
     run_passes: AtomicU32,
-    /// 上一次 `begin` 的时刻（`gap_ms` 诊断）。
+    /// Time of the previous `begin` (`gap_ms` diagnostic).
     last_begin_ms: AtomicU64,
-    /// 距上一次 `begin` 的间隔（毫秒；`pass begin` 的诊断字段）。
+    /// Interval since the previous `begin` (ms; `pass begin` diagnostic field).
     pass_gap_ms: AtomicU64,
-    // ── 这一遍是渲染还是实时监听（见 `CapturePassKind`）──────────────────
-    /// 本遍的判定结果（`CapturePassKind::code`）。一旦置成 Render 就不再回落。
+    // -- Render or realtime monitoring (see `CapturePassKind`) --
+    /// Verdict of this pass (`CapturePassKind::code`); once Render it never falls back.
     pass_kind: AtomicU8,
-    /// 速度判据的窗口起点（相对进程纪元的毫秒；0 = 窗口还没开）。
+    /// Window start of the speed criterion (ms since process epoch; 0 = window not open).
     feed_window_started_ms: AtomicU64,
-    /// 本窗口内已经喂进来的帧数。
+    /// Frames fed within this window.
     feed_window_frames: AtomicU64,
-    /// 本遍累计喂进来的帧数（第三条判据与诊断用）。
+    /// Frames fed over the whole pass (length criterion and diagnostics).
     feed_total_frames: AtomicU64,
-    /// 最近一次算出的喂入速度（× 100，即 `416500` = 4165×；0 = 还没算出来）。
+    /// Latest feed speed (x 100, i.e. `416500` = 4165x; 0 = not computed yet).
     feed_speed_x100: AtomicU64,
-    // ── `run end` 诊断行的待发槽位（音频线程只写原子量，非实时线程读它打印）──
-    // 字段与 run end 行一一对应；`pending_end_reason` 是发布哨兵，**最后写**。
-    /// 待发行的原因编码（0 = 没有待发行；见 `end_reason_code`）。
+    // -- Pending slot of the `run end` line (audio thread writes atomics, a non-realtime
+    // thread prints). Fields mirror the line; `pending_end_reason` is the publish sentinel and
+    // is written LAST.
+    /// Pending reason code (0 = none; see `end_reason_code`).
     pending_end_reason: AtomicU8,
     pending_end_run_id: AtomicU64,
     pending_end_passes: AtomicU32,
@@ -460,17 +400,9 @@ pub(crate) struct ProcessingPass {
     pending_end_ended_at: AtomicI64,
 }
 
-/// 渲染 run 的**行为**开关（环境变量 `HFS_RENDER_RUN=0` 关闭）。
-///
-/// 【为什么现在默认打开】上一轮把它默认关着，等的是"每个 pass 的 `local` 都从 0 开始"
-/// 这一条取证 —— 现场日志已经给足（六个 pass 全为 `local=0`、`same_run=false`，`run`
-/// 每次自增）。继续默认关闭等于"明知机制成立、却把缺陷留给用户"。
-///
-/// 保留开关只为一件事：**现场对照**。设 `HFS_RENDER_RUN=0` 即回到"每个 pass 都从 0 读
-/// 快照"的旧行为，不需要重新出包。
-///
-/// 【为什么用 OnceLock 而不是每次读环境变量】本函数在音频线程上被调用；getenv 只在
-/// 第一次（进程内首个处理块）发生一次，之后是一次原子读。
+/// Behaviour switch of the render run (`HFS_RENDER_RUN=0` disables): on by default, and the
+/// switch remains only for field comparison (it restores "every pass reads the snapshot from 0").
+/// Cached in a `OnceLock`: getenv runs once on the audio thread, later calls are an atomic read.
 pub(crate) fn render_run_enabled() -> bool {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ENABLED.get_or_init(|| {
@@ -487,12 +419,12 @@ impl ProcessingPass {
         PreviewPhase::from_code(self.phase.load(Ordering::Acquire))
     }
 
-    /// 候选或活动（`Suspended` 不算：它不在推进）。
+    /// Candidate or active (`Suspended` does not count: it is not advancing).
     pub(crate) fn is_active(&self) -> bool {
         matches!(self.phase(), PreviewPhase::Candidate | PreviewPhase::Active)
     }
 
-    /// 本 pass 是冻结预览（含 `Suspended`）。
+    /// This pass is a frozen preview (including `Suspended`).
     pub(crate) fn is_preview(&self) -> bool {
         self.kind() == ProcessingKind::FrozenPreview
     }
@@ -520,17 +452,18 @@ impl ProcessingPass {
         self.pass_id.load(Ordering::Acquire)
     }
 
-    /// 当前渲染 run 的序号（诊断）。
+    /// Current render run id (diagnostics).
     pub(crate) fn run_id(&self) -> u64 {
         self.run_id.load(Ordering::Acquire)
     }
 
-    /// 本 pass 是否延续了上一次渲染 run（诊断；与行为开关无关，永远如实反映判据）。
+    /// Whether this pass continued the previous render run (diagnostics; independent of the
+    /// behaviour switch, always reflects the criterion).
     pub(crate) fn continues_render_run(&self) -> bool {
         self.run_continues.load(Ordering::Acquire)
     }
 
-    /// 取出并清空上一段 run 的尾巴。
+    /// Takes and clears the previous run's tail.
     fn take_run_tail(&self) -> Option<RenderRunTail> {
         let raw = self.run_tail_raw.swap(NO_POSITION, Ordering::AcqRel);
         if raw == NO_POSITION {
@@ -545,17 +478,16 @@ impl ProcessingPass {
         })
     }
 
-    /// 记下本段 run 的尾巴（**chunk 边界**：end / suspend 时调用）。
-    ///
-    /// 【为什么要记】下一次 `begin` 靠它判定"这是同一个 run 的下一段"还是"新的一次
-    /// 渲染"。判错的后果是整段音频重复（游标每次归零）。
+    /// Records this run's tail (chunk boundary: called on end / suspend). The next `begin`
+    /// uses it to decide "next segment of the same run" vs "a new render"; a wrong verdict
+    /// repeats the audio (cursor reset every time).
     fn record_run_tail(&self) {
         let raw = self.last_raw.load(Ordering::Acquire);
         if raw == NO_POSITION {
-            // 一个块都没见过：没有可延续的位置，不记。
+            // No block seen: no position to continue, record nothing.
             //
-            // 【这条顺带挡掉了"同一段渲染两次"的一半风险】第二次渲染的第一段若一个块都
-            // 没产出就结束，它不会留下尾巴，于是永远不会把上一次的游标接过去。
+            // Also blocks half of the "same render twice" risk: a second render whose first
+            // segment produced no block leaves no tail and never inherits the old cursor.
             return;
         }
         let cursor = self.cursor_frames.load(Ordering::Acquire);
@@ -572,36 +504,27 @@ impl ProcessingPass {
         );
     }
 
-    /// 丢弃"可以延续的尾巴"：下一次 `begin` 一定开新 run。
-    ///
-    /// 【什么时候必须调】凡是"这次渲染**结束**了"的信号：用户停止 / 清空捕获 / 播放升起
-    /// / 时间线编辑 / 空闲超时。区分它与 chunk 边界是本轮的核心 —— 旧实现把
-    /// `setActive(false)`（VEGAS 的 chunk 边界！）当成了结束信号，于是每个 chunk 都成了
-    /// 新 run、游标每次归零，渲染文件就是"前 0~1 s 反复重放"。
+    /// Drops the continuable tail: the next `begin` opens a new run. Call on every "this render
+    /// ended" signal (user stop / capture clear / playback rise / timeline edit / idle timeout),
+    /// never on a chunk boundary (`setActive(false)` is one in VEGAS).
     pub(crate) fn invalidate_render_run(&self) {
         self.run_tail_raw.store(NO_POSITION, Ordering::Release);
         self.run_tail_pass_frames.store(0, Ordering::Release);
     }
 
-    /// 本 run 是否还"开着"（有可延续的尾巴或正在推进）。
+    /// Whether the run is still open (a continuable tail exists or it is advancing).
     fn render_run_is_open(&self) -> bool {
         self.run_tail_raw.load(Ordering::Acquire) != NO_POSITION || self.is_active()
     }
 
-    /// 结束本 pass，并**宣告本次渲染结束**（丢尾巴 + 一条可归因的 `run end`）。
-    ///
-    /// 【为什么单独一个入口】`end()` 是 chunk 边界的语义（"这一段写完了，尾巴留给下一
-    /// 段"）。终止语义必须显式分开，否则"哪种结束"就只剩调用点的注释来区分 —— 那正是
-    /// R-run-3 出错的方式。
-    ///
-    /// 【为什么这里只写原子量、不 format!/log】`note_preview_block` 会在宿主的音频线程
-    /// 上走到这里（起播打断冻结预览）：`run end` 行要 format!（堆分配）再抢日志管线，
-    /// 正是 RT 纪律禁止的事。读数先存进待发槽位，整行留给 `take_pending_end_log` ——
-    /// 与 `[click]` 账本同一条分工（"音频线程只写原子量，非实时线程读它打印"）。
+    /// Ends this pass and declares the render finished (drops the tail + one attributable
+    /// `run end`). `end()` means a chunk boundary, so termination needs its own entry. Audio
+    /// thread: atomics only, no format!/log (`note_preview_block` reaches here when playback
+    /// interrupts a frozen preview); the line is printed by `take_pending_end_log`.
     pub(crate) fn end_run(&self, reason: &'static str) {
         let code = Self::end_reason_code(reason);
         if code != 0 && (self.is_preview() || self.kind() == ProcessingKind::Offline) {
-            // 【先存读数、最后发哨兵】`take` 以哨兵为准；读数先落，取到的才是完整一组。
+            // Store the readout first and the sentinel last: `take` goes by the sentinel.
             self.pending_end_run_id
                 .store(self.run_id.load(Ordering::Acquire), Ordering::Release);
             self.pending_end_passes
@@ -635,7 +558,7 @@ impl ProcessingPass {
         self.run_first_seen.store(false, Ordering::Release);
     }
 
-    /// `run end` 原因的传输编码（0 = 没有待发行）。
+    /// Transport encoding of the `run end` reason (0 = no pending line).
     fn end_reason_code(reason: &str) -> u8 {
         match reason {
             "play" => 1,
@@ -654,21 +577,17 @@ impl ProcessingPass {
         }
     }
 
-    /// 非实时线程：取走待发的 `run end` 行；没有就返回 `None`。
-    ///
-    /// 【谁在调】"idle"/"stop" 的调用点本来就在非实时线程上，取走后当场打，行为与
-    /// 搬走前一致；"play"（音频线程）的行由会话 actor 心跳补打 —— 比实时回调晚一拍
-    /// 无妨，诊断行要的是"有没有、为什么"，不是"准点"。
-    ///
-    /// 【为什么返回行而不是自己 log】测试要能逐字断言；日志档位由调用方决定。
+    /// Non-realtime thread: takes the pending `run end` line, or `None`. "idle"/"stop" callers
+    /// are already off the audio thread; the "play" line is printed by the session actor
+    /// heartbeat (a beat late is fine). Returns the line rather than logging so tests can assert
+    /// it verbatim and the caller picks the level.
     pub(crate) fn take_pending_end_log(&self) -> Option<String> {
         let code = self.pending_end_reason.swap(0, Ordering::AcqRel);
         if code == 0 {
             return None;
         }
-        // 【`first_block` 与 `ended_at` 是给 `frames=0` 用的】前者回答"这个 run 到底写过
-        // 块没有"，后者回答"本 pass 结束时游标停在哪" —— 两个数一起看，"开了 pass 却
-        // 0 帧"就不会再是一句需要猜的话。
+        // `first_block` and `ended_at` serve `frames=0`: whether the run ever wrote a block, and
+        // where the cursor stopped.
         let first_block = if self.pending_end_first_seen.load(Ordering::Acquire) {
             format!(
                 "{}:{}",
@@ -689,10 +608,8 @@ impl ProcessingPass {
         ))
     }
 
-    /// 记下本 run 的**第一块**（只在第一次生效）。
-    ///
-    /// 【为什么用"见过"这一位而不是哨兵值】`raw` 与 `local` 都可能合法地等于 0，
-    /// 拿 0 当"没写过"会让"第一块正好在 0"的 run 报成 `none`。
+    /// Records the run's first block (first call only). A "seen" bit, not a sentinel: `raw` and
+    /// `local` may legally be 0.
     fn note_run_first_block(&self, raw: i64, local: i64) {
         if self.run_first_seen.load(Ordering::Acquire) {
             return;
@@ -702,7 +619,7 @@ impl ProcessingPass {
         self.run_first_seen.store(true, Ordering::Release);
     }
 
-    /// 非音频线程的诊断读数：`(phase, origin, cursor)`。
+    /// Non-audio-thread diagnostic readout: `(phase, origin, cursor)`.
     pub(crate) fn preview_state(&self) -> (u8, Option<i64>, i64) {
         let origin = self.origin_raw.load(Ordering::Acquire);
         (
@@ -712,7 +629,7 @@ impl ProcessingPass {
         )
     }
 
-    /// 显式离线块（process_mode=2）。返回本块的本地 cursor。
+    /// Explicit offline block (process_mode=2). Returns this block's local cursor.
     pub(crate) fn note_offline_block(
         &self,
         mode: i32,
@@ -737,7 +654,7 @@ impl ProcessingPass {
         let position = self.cursor_frames.load(Ordering::Acquire);
         self.last_block_frames
             .store(frames as i64, Ordering::Release);
-        // 尾巴要用它：离线块同样有"最后一块的宿主位置"。
+        // The tail needs it: offline blocks also have a "last block host position".
         self.last_raw.store(raw_start, Ordering::Release);
         if new_pass {
             log::debug!(
@@ -764,10 +681,9 @@ impl ProcessingPass {
         })
     }
 
-    /// 每个实时块调用一次：识别并推进“冻结预览”。
-    ///
-    /// 【调用顺序】必须在 HostClock 之前。否则 mode=0 预览会先被实时起播窗口接走，
-    /// 1 秒后冻结，永远走不到这里。
+    /// Called once per realtime block: detects and advances the frozen preview. Must run BEFORE
+    /// HostClock, else the mode=0 preview is taken by the realtime start window and freezes
+    /// after 1 s without ever reaching here.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn note_preview_block(
         &self,
@@ -797,7 +713,7 @@ impl ProcessingPass {
         let now = now_ms();
         let mut phase = self.phase();
 
-        // ── Suspended：raw/mode 未变就恢复，变了就放弃 ────────────────────
+        // -- Suspended: resume if raw/mode are unchanged, else give up --
         if phase == PreviewPhase::Suspended {
             let last_raw = self.last_raw.load(Ordering::Acquire);
             if (mode == 0 || mode == 1) && (last_raw == NO_POSITION || last_raw == raw_start) {
@@ -816,24 +732,25 @@ impl ProcessingPass {
         // ── Candidate / Active ───────────────────────────────────────────
         if matches!(phase, PreviewPhase::Candidate | PreviewPhase::Active) {
             if playing || (mode != 0 && mode != 1) {
-                // 宿主开始真实播放 / 换了处理模式：这次渲染结束了（不是 chunk 边界）。
+                // Host started real playback / changed processing mode: this render ended (not a
+                // chunk boundary).
                 self.end_run("play");
                 return PreviewDecision::None;
             }
             let last_raw = self.last_raw.load(Ordering::Acquire);
             if last_raw != NO_POSITION && last_raw != raw_start {
-                // 【宿主位置动了：两种可能，只有一种该结束】旧实现一律 end()，而 VEGAS
-                // 的 chunk 恰好是这样推进的（位置按"上一段消费了多少"前移），于是每个
-                // chunk 都成了一个新 pass、游标回到 0 —— 输出就是"前 0~1 s 反复重放"。
-                // 前进量与本 pass 已消费的帧数一致 ⇒ 同一段渲染的下一块，游标接着走。
+                // Host position moved, two possibilities, only one ends the pass: an advance equal
+                // to the frames this pass consumed is the next block of the same render (VEGAS
+                // chunks advance like this), so the cursor keeps going; ending unconditionally
+                // restarted every chunk at 0.
                 if !self.position_progress_is_continuous(raw_start, frames) {
                     self.end();
                     return PreviewDecision::None;
                 }
             }
 
-            // 重复块容忍：0.5 s 唯一内容循环两次时，相邻块并不相同；只有真正
-            // “逐块完全相同”的停播重复投递才会累积。
+            // Repeat tolerance: a 0.5 s unique loop played twice has non-identical adjacent
+            // blocks; only truly block-identical stopped-host repeats accumulate.
             let previous_valid = self.fingerprint_valid.swap(true, Ordering::AcqRel);
             let previous = self.last_fingerprint.swap(fingerprint, Ordering::AcqRel);
             let same = previous_valid && previous == fingerprint;
@@ -869,10 +786,10 @@ impl ProcessingPass {
                     && self.candidate_signal.load(Ordering::Acquire)
                     && !clock_pending
                 {
-                    // 【确认：一次性把已经写下的 raw 段平移回本地域】
-                    // 候选期间块由 HostClock 按 raw 写入（Event 预卷因此仍然走
-                    // PendingAbsolute，不会被预览抢走）；确认时整条 take 平移
-                    // -origin，第一个候选块正好落在 cursor。
+                    // Confirm: shift the raw segment already written back to the local domain
+                    // in one go. Candidate blocks are written by HostClock by raw (Event pre-roll
+                    // still goes through PendingAbsolute); the whole take shifts by -origin so the
+                    // first candidate block lands at the cursor.
                     self.phase
                         .store(PreviewPhase::Active.code(), Ordering::Release);
                     let first_raw = self.first_raw.load(Ordering::Acquire);
@@ -884,10 +801,9 @@ impl ProcessingPass {
                     };
                     let candidate_local = self.candidate_local.load(Ordering::Acquire);
                     let candidate_offset = self.candidate_offset.load(Ordering::Acquire);
-                    // 【续算的 pass 不能被"按 origin 重算"抹回 0】本 pass 若是从上一段
-                    // run 的游标接着走的，候选块的本地起点就是那个游标；按 origin 重算会
-                    // 把它变成 first_raw - origin（chunk 里恒为 0），续算等于没发生 ——
-                    // 输出又回到"每个 chunk 都从 0 开始"。
+                    // A continuing pass must not be reset to 0 by an origin-based recompute: if
+                    // this pass resumed the previous run's cursor, the candidate's local start is
+                    // that cursor; recomputing gives first_raw - origin (always 0 in a chunk).
                     let base = if self.continues_render_run() {
                         self.pass_start_cursor.load(Ordering::Acquire)
                     } else if candidate_local {
@@ -908,8 +824,9 @@ impl ProcessingPass {
                         kind: ProcessingKind::FrozenPreview,
                         pass_id: self.pass_id(),
                         local_start: local,
-                        // 时钟已经在 Event 域里写本地位置（raw - origin）时不能再平移；
-                        // 只有候选块按 raw 写入（Project / Pending）才需要 -origin。
+                        // No shift when the clock already writes local positions (raw - origin)
+                        // in the Event domain; only candidates written by raw (Project / Pending)
+                        // need -origin.
                         rebase_frames: if candidate_local { 0 } else { -origin },
                         new_pass: true,
                     });
@@ -918,11 +835,11 @@ impl ProcessingPass {
                     && candidate > cap_frames
                     && !self.candidate_signal.load(Ordering::Acquire)
                 {
-                    // 候选一直没有内容：宿主在停播时送静音块。
+                    // The candidate never had content: the host sends silent blocks while stopped.
                     self.end();
                     return PreviewDecision::None;
                 }
-                // 候选期间不写 cursor：块由 HostClock 按 raw 写入。
+                // The cursor is not written during the candidate: HostClock writes blocks by raw.
                 self.last_at_ms.store(now, Ordering::Release);
                 self.last_raw.store(raw_start, Ordering::Release);
                 return PreviewDecision::None;
@@ -953,7 +870,7 @@ impl ProcessingPass {
             });
         }
 
-        // ── Idle：候选首块（不写 cursor，块仍走 HostClock）─────────────────
+        // -- Idle: candidate first block (no cursor write, the block still goes via HostClock) --
         if !allow_preview || playing || (mode != 0 && mode != 1) {
             return PreviewDecision::None;
         }
@@ -979,8 +896,7 @@ impl ProcessingPass {
             clock_offset,
             pass_sequence,
         );
-        // 【取证】每个 pass 的第一块一行：run 序号、判据结论、宿主位置与本地起点。
-        // 现场判据是"hash 按 pass 周期性重复且 local 每 pass 从 0 开始"（见计划 §5.3.3）。
+        // Evidence: one line per pass's first block (run id, verdict, host position, local start).
         log::debug!(
             "[capture] pass begin run={} pass={} gap_ms={} kind=frozen raw={} local={} frames={} silent={} same_run={}",
             self.run_id(),
@@ -1000,21 +916,22 @@ impl ProcessingPass {
         if silent {
             self.silent_frames.store(frames as u64, Ordering::Release);
         }
-        // 【首块也要计入候选帧数】确认时 prior 是“本块之前的候选帧数”。
+        // The first block also counts toward candidate frames (`prior` = candidate frames before
+        // this block at confirmation).
         self.candidate_frames
             .store(frames as u64, Ordering::Release);
         self.last_at_ms.store(now, Ordering::Release);
         PreviewDecision::None
     }
 
-    /// 宿主位置的前进量是否等于本 pass 已消费的帧数（= 同一段渲染的下一块）。
-    ///
-    /// 【为什么用"消费量"而不是"块数"】VEGAS 的 chunk 长度不固定（现场 0.5 s、0.79 s、
-    /// 2.25 s 都有），块大小也不固定（1200 / 848 交替）。唯一恒等的关系是：宿主按
-    /// "我刚才渲染了多少"推进它的位置 —— 那正好是我们写进游标的帧数。
+    /// Whether the host position advance equals the frames this pass consumed (= the next block
+    /// of the same render). Consumption, not block count: VEGAS chunk lengths (0.5 / 0.79 / 2.25 s)
+    /// and block sizes (1200 / 848) vary; the only invariant is that the host advances by what it
+    /// just rendered.
     fn position_progress_is_continuous(&self, raw_start: i64, frames: usize) -> bool {
-        // 【只在 Active 上成立】候选期间块由 HostClock 按 raw 写入、本地游标**不推进**，
-        // 于是"推进量 == 消费量"这个等式没有意义：raw 一动就是真实传输开始了，必须结束。
+        // Holds only in Active: during the candidate HostClock writes by raw and the local cursor
+        // does not advance, so "advance == consumption" is meaningless; any raw movement means
+        // real transport started and the pass must end.
         if self.phase() != PreviewPhase::Active {
             return false;
         }
@@ -1077,14 +994,15 @@ impl ProcessingPass {
         cursor: i64,
         pass_sequence: &AtomicU64,
     ) {
-        // ── 渲染 run：这一 pass 是不是上一次渲染的延续 ──────────────────────
+        // -- Render run: is this pass a continuation of the previous render --
         //
-        // 判据永远算（诊断要如实），**行为**由 HFS_RENDER_RUN 决定（见
-        // render_run_enabled；默认打开，`=0` 回到旧行为）。
+        // The criterion is always computed (honest diagnostics); the behaviour follows
+        // HFS_RENDER_RUN (see render_run_enabled; on by default, `=0` restores the old behaviour).
         let tail = self.take_run_tail();
         let mut continues = render_run_continues(tail, origin_raw, sample_rate);
-        // 【pass 数上界】判据失效时（例如"同一段渲染两次"且位置恰好连续）不能让一个 run
-        // 无限接下去：超过 `RENDER_RUN_MAX_PASSES` 就开新 run 并留下一条 Warn。
+        // Pass cap: when the criterion fails (e.g. the same render twice with a coincidentally
+        // continuous position) a run must not continue forever; past `RENDER_RUN_MAX_PASSES`
+        // open a new run and leave a Warn.
         if continues && self.run_passes.load(Ordering::Acquire) >= RENDER_RUN_MAX_PASSES {
             log::warn!(
                 "[capture] render run {run} reached {RENDER_RUN_MAX_PASSES} passes; \
@@ -1101,15 +1019,14 @@ impl ProcessingPass {
             self.render_run_frames.store(0, Ordering::Release);
             self.run_first_seen.store(false, Ordering::Release);
         }
-        // R-run-2：同一次 run 内本地游标接着走，**不是**从 0 重新开始。
+        // R-run-2: within a run the local cursor keeps going, it does not restart from 0.
         let cursor = match (continues && render_run_enabled(), tail) {
             (true, Some(tail)) => tail.cursor_end,
             _ => cursor,
         };
         self.run_passes.fetch_add(1, Ordering::AcqRel);
         self.pass_start_cursor.store(cursor, Ordering::Release);
-        // 【诊断：本 run 内的 pass 序号与距上一次 pass 的间隔】
-        // 现场只要看到这两个数，就能判断"这是同一次渲染的下一段"还是"新的一次渲染"。
+        // Diagnostics: pass index within the run and the gap since the previous pass.
         let begun = now_ms();
         let previous_begin = self.last_begin_ms.swap(begun, Ordering::AcqRel);
         self.pass_gap_ms.store(
@@ -1139,38 +1056,37 @@ impl ProcessingPass {
                 .store(sample_rate.round() as u32, Ordering::Release);
         }
         self.last_at_ms.store(now_ms(), Ordering::Release);
-        // 【这一遍的种类从零开始判】它是"整遍不变"的结论，不能从上一条流继承。
+        // This pass's kind is judged from scratch: it is a whole-pass verdict and must not be
+        // inherited from the previous stream.
         self.pass_kind
             .store(CapturePassKind::Realtime.code(), Ordering::Release);
         self.feed_window_started_ms.store(0, Ordering::Release);
         self.feed_window_frames.store(0, Ordering::Release);
         self.feed_total_frames.store(0, Ordering::Release);
         self.feed_speed_x100.store(0, Ordering::Release);
-        // 离线从 Active 开始；预览由调用方覆盖成 Candidate。
+        // Offline starts at Active; the caller overrides a preview to Candidate.
         self.phase
             .store(PreviewPhase::Active.code(), Ordering::Release);
     }
 
-    /// 本遍是渲染还是实时监听。
+    /// Whether this pass is a render or realtime monitoring.
     pub(crate) fn pass_kind(&self) -> CapturePassKind {
         CapturePassKind::from_code(self.pass_kind.load(Ordering::Acquire))
     }
 
-    /// 最近一次算出的喂入速度（倍实时；`None` = 还没算出来）。
+    /// Latest feed speed (x realtime; `None` = not computed yet).
     pub(crate) fn feed_speed(&self) -> Option<f64> {
         let value = self.feed_speed_x100.load(Ordering::Acquire);
         (value > 0).then(|| value as f64 / 100.0)
     }
 
-    /// 本遍累计喂进来的帧数。
+    /// Frames fed over this pass.
     pub(crate) fn feed_total_frames(&self) -> u64 {
         self.feed_total_frames.load(Ordering::Acquire)
     }
 
-    /// 记一次喂入进度，并（在有证据时）把这一遍判成渲染。
-    ///
-    /// 【为什么在音频线程上只做原子写】这是每个音频块都会走到的路径。窗口到期时才
-    /// 算一次除法（每 250 ms 一次），其余时候只是两次 `fetch_add`。
+    /// Records feed progress and, with evidence, judges this pass a render. Audio-thread path
+    /// for every block: atomics only; one division per 250 ms window, otherwise two `fetch_add`.
     pub(crate) fn note_feed_progress(
         &self,
         frames: u32,
@@ -1178,9 +1094,8 @@ impl ProcessingPass {
         offline: bool,
         playing: bool,
     ) {
-        // 【实时播放永远不是渲染】这一句必须排在最前：宿主真实播放时 `kPlaying` 是 1，
-        // 而渲染那一趟全程是 0。把它当"可能是渲染"去算速度，会让一次正常的缓冲突发
-        // 把实时监听判成渲染 ⇒ 录制中输出被静音。
+        // Realtime playback is never a render; keep this first: with `kPlaying` = 1 a normal
+        // buffering burst would otherwise be judged a render and mute output while recording.
         if playing && !offline {
             self.pass_kind
                 .store(CapturePassKind::Realtime.code(), Ordering::Release);
@@ -1200,13 +1115,13 @@ impl ProcessingPass {
         } else {
             48_000.0
         };
-        // 【第二条判据：喂入长度】`kPlaying` 全程为 0 的喂入流已经超过 1 秒的起点
-        // 窗口 —— 实时监听不会有这个形状（真播放会升起 kPlaying）。
+        // Second criterion, feed length: a `kPlaying`-always-0 stream beyond the 1 s start window
+        // (real playback would raise kPlaying).
         if total as f64 > rate * RENDER_LENGTH_SEC {
             self.pass_kind
                 .store(CapturePassKind::Render.code(), Ordering::Release);
         }
-        // 【第一条判据：喂入速度】窗口到期时算一次。
+        // First criterion, feed speed: computed once when the window expires.
         let now = now_ms();
         let started = self.feed_window_started_ms.load(Ordering::Acquire);
         if started == 0 {
@@ -1233,12 +1148,12 @@ impl ProcessingPass {
         self.feed_window_frames.store(0, Ordering::Release);
     }
 
-    /// `setProcessing(false)` / 组件失活：保留 cursor 与 origin。
+    /// `setProcessing(false)` / component deactivated: keeps cursor and origin.
     pub(crate) fn suspend(&self) {
         let phase = self.phase();
         if matches!(phase, PreviewPhase::Candidate | PreviewPhase::Active) {
-            // 挂起时游标与 origin 都保留，尾巴也照记：chunk 之间的 setProcessing(false)
-            // 不能让下一次 begin 以为"这是全新的一次渲染"。
+            // Cursor and origin are kept on suspend and the tail still recorded: a chunk-gap
+            // setProcessing(false) must not make the next begin think it is a fresh render.
             self.record_run_tail();
             self.suspended_phase.store(phase.code(), Ordering::Release);
             self.phase
@@ -1247,7 +1162,7 @@ impl ProcessingPass {
         }
     }
 
-    /// `setProcessing(true)` / 组件重新激活：回到挂起前的相位。
+    /// `setProcessing(true)` / component reactivated: back to the pre-suspend phase.
     pub(crate) fn resume(&self) {
         if self.phase() != PreviewPhase::Suspended {
             return;
@@ -1260,19 +1175,11 @@ impl ProcessingPass {
         self.last_at_ms.store(now_ms(), Ordering::Release);
     }
 
-    /// 非音频线程：静止足够久就结束预览。
-    ///
-    /// 返回 true 表示本次调用结束了预览，调用方应 promote 当前 take 并清时钟。
-    ///
-    /// 【两种静止必须分开】
-    ///   * **没有 run 在跑**：这是一次普通预览静了下来 —— 2 s（`PREVIEW_QUIET_MS`）收尾，
-    ///     与今天一致；
-    ///   * **run 还开着**（chunk 之间）：宿主只是暂时不送块（现场 VEGAS 的 chunk 间隔是
-    ///     4 s，最长 16.6 s）。这时按 2 s 收尾会把一次渲染切成 N 段、每段游标归零 ——
-    ///     输出就是"前 0~1 s 反复重放"。改用 `RENDER_RUN_IDLE_MS` 兜底。
-    ///
-    /// 【收尾必须连带丢尾巴】走到这里说明宿主已经不再做同一件事了：留着可延续的尾巴，
-    /// 下一次渲染的首块就会把这次的游标接过去（新文件从中间开始）。
+    /// Non-audio thread: ends the preview once still long enough. Returns true when this call
+    /// ended it (the caller should promote the current take and clear the clock). Two kinds of
+    /// stillness: with no run active, 2 s (`PREVIEW_QUIET_MS`); with a run open (between chunks)
+    /// `RENDER_RUN_IDLE_MS`, else one render splits into N segments with the cursor reset. The
+    /// tail is dropped too, or the next render would inherit this cursor mid-file.
     pub(crate) fn end_if_quiet(&self) -> bool {
         if !self.is_preview() {
             return false;
@@ -1290,7 +1197,7 @@ impl ProcessingPass {
             return false;
         }
         self.end_run("idle");
-        // 非实时线程：`run end` 行当场打，不留给心跳（行为与搬走前一致）。
+        // Non-realtime thread: print the `run end` line now, not via the heartbeat.
         if let Some(line) = self.take_pending_end_log() {
             log::info!("{line}");
         }
@@ -1298,7 +1205,7 @@ impl ProcessingPass {
     }
 
     pub(crate) fn end(&self) {
-        // 先记尾巴再清状态：清了就再也算不出"下一个 pass 能不能接上"。
+        // Record the tail before clearing state: afterwards "can the next pass attach" is lost.
         self.record_run_tail();
         self.phase
             .store(PreviewPhase::Idle.code(), Ordering::Release);
@@ -1322,29 +1229,23 @@ impl ProcessingPass {
 }
 
 impl ExtensionOwner {
-    /// 记录 setupProcessing 的 process mode。
+    /// Records the process mode from setupProcessing.
     pub(crate) fn set_setup_process_mode(&self, mode: i32) {
         self.setup_process_mode.store(mode, Ordering::Release);
     }
 
-    /// 宿主声明的进程模式（0 = 实时，1 = 预取，2 = 离线）。
-    ///
-    /// 【为什么公开】它是两种格式都要在诊断里对齐的事实，也是"离线准备到底有没有
-    /// 发生"的唯一直接读数（外壳的集成测试据此断言 `clap.render.set` 真的走到了
-    /// 共享 setup 序列）。
+    /// Process mode declared by the host (0 = realtime, 1 = prefetch, 2 = offline). Public: both
+    /// formats align on it in diagnostics, and it is the only direct readout of whether offline
+    /// preparation happened (shell tests assert `clap.render.set` reached the shared setup).
     pub fn setup_process_mode(&self) -> i32 {
         self.setup_process_mode.load(Ordering::Acquire)
     }
 
-    /// 每个 process 块调用一次：离线时返回本块本地 cursor。
-    ///
-    /// 【为什么只在未绑定实例上生效】ARA 的离线渲染由文档/区域驱动，仍应使用宿主
-    /// 给的 projectTimeSamples；Capture 才需要自己的 0 起点。
-    ///
-    /// 【为什么参数是中立的三个事实】它此前吃 VST3 的 ProcessContext —— 共享层
-    /// 因此认识了一种格式的 ABI，CLAP 想接就只能伪造一个 VST3 结构（于是它干脆
-    /// 没接，见 render_block.rs 的 observe_input_block）。离线 pass 只需要"宿主报的
-    /// 工程位置 / 本块采样率 / 进程模式 / 帧数"，四个数与格式无关。
+    /// Called once per process block: returns this block's local cursor when offline. Only for
+    /// unbound instances (ARA offline rendering is driven by document/region and keeps the host's
+    /// projectTimeSamples; Capture needs its own 0 origin). Takes format-neutral facts (project
+    /// position / rate / process mode / frames) instead of a VST3 `ProcessContext`, so CLAP can use
+    /// it (see `observe_input_block` in render_block.rs).
     pub(crate) fn note_offline_block(
         &self,
         raw_start: i64,
@@ -1360,7 +1261,7 @@ impl ExtensionOwner {
             .map(|block| block.local_start)
     }
 
-    /// 宿主停止处理：捕获暂停、处理 pass 结束、传输时钟冻结。
+    /// Host stops processing: capture pauses, the processing pass ends, the transport clock freezes.
     pub(crate) fn note_processing_stopped(&self) {
         self.processing_pass.end();
         self.capture().set_preview_active(false);
@@ -1372,16 +1273,11 @@ impl ExtensionOwner {
         }
     }
 
-    /// 组件失活：预览只挂起（保留 cursor），其它通路与停止处理同一处置。
-    ///
-    /// 【为什么这里**不**结束渲染 run】R-run-3 曾把 `setActive(false)` 当成"这次渲染结束"
-    /// 的硬信号。现场证据推翻了它：**VEGAS 的 chunk 边界就是一次 setActive 循环**
-    /// （16:19:31.962 `setActive(0)` → 32.671 `setupProcessing` → `setActive(1)` → 下一个
-    /// chunk，随后 `pass begin` 的 `local` 又是 0）。把 chunk 信号当结束信号，续算在
-    /// 结构上就不可能生效。
-    ///
-    /// 真正该结束 run 的信号都由各自的入口显式给出：播放升起、无法解释的位置跳变、
-    /// 采样率变化、时间线编辑、用户停止、空闲超时。
+    /// Component deactivated: a preview is only suspended (cursor kept), other paths handled as
+    /// stop-processing. The render run is NOT ended here: a VEGAS chunk boundary is one
+    /// `setActive` cycle, so treating it as an end signal makes continuation impossible. Real
+    /// end signals come from their own entries (playback rise, unexplained position jump, rate
+    /// change, timeline edit, user stop, idle timeout).
     pub(crate) fn note_component_deactivated(&self) {
         if self.processing_pass.is_preview() {
             self.suspend_processing_preview("component_deactivated");
@@ -1390,11 +1286,10 @@ impl ExtensionOwner {
         }
     }
 
-    /// 预览挂起：保留 cursor/origin/phase，只冻结 take 与 UI。
-    ///
-    /// 【为什么不能走 `note_processing_stopped`】VEGAS 的非实时预览完全可能在
-    /// 每个 1 s chunk 之间调用 `setProcessing(false)`。结束 pass 会让 cursor 清零、
-    /// 流几何清空，下一块只能重新从候选开始 —— 永远接不上，看起来就是“只录了 1 秒”。
+    /// Preview suspend: keeps cursor/origin/phase, freezes only take and UI. Must not go through
+    /// `note_processing_stopped`: VEGAS non-realtime previews may call `setProcessing(false)`
+    /// between 1 s chunks, and ending the pass would clear cursor and stream geometry ("only
+    /// 1 s recorded").
     pub(crate) fn suspend_processing_preview(&self, reason: &str) {
         let _ = reason;
         self.processing_pass.suspend();
@@ -1405,7 +1300,7 @@ impl ExtensionOwner {
         }
     }
 
-    /// 预览恢复；返回 true 表示确实恢复了一个挂起的预览。
+    /// Preview resume; true when a suspended preview was really resumed.
     pub(crate) fn resume_processing_preview(&self) -> bool {
         if !self.processing_pass.is_suspended_preview() {
             return false;
@@ -1415,11 +1310,9 @@ impl ExtensionOwner {
         true
     }
 
-    /// 非音频线程心跳：挂起/静止超过 2 秒就结束预览并 promote。
-    ///
-    /// 【为什么公开】它是共享生命周期序列的一环（`editor::session` 的 actor 心跳里
-    /// 与 `capture().service()` 并列调用）。格式外壳的集成测试要按真实心跳复现宿主
-    /// 停播行为，就必须能调到同一条入口，而不是复制一份"安静判据"。
+    /// Non-audio heartbeat: ends the preview and promotes after 2 s suspended/still. Public as
+    /// part of the shared lifecycle sequence (called next to `capture().service()` in the
+    /// `editor::session` actor heartbeat) so shell tests can reproduce stop behaviour.
     pub fn tick_preview_quiet(&self) {
         if !self.processing_pass.end_if_quiet() {
             return;
@@ -1427,7 +1320,7 @@ impl ExtensionOwner {
         match self.capture().end_preview() {
             Ok(id) => {
                 log::warn!("[capture] preview pass ended quietly; take {id} promoted");
-                // 新 take 需要一次合成；actor 心跳会消费这个意图并排一次渲染。
+                // The new take needs one synthesis; the actor heartbeat consumes this intent.
                 self.render_wanted.store(true, Ordering::Release);
             }
             Err(error) => log::debug!("[capture] preview pass ended quietly: {error}"),
@@ -1438,57 +1331,51 @@ impl ExtensionOwner {
         self.reset_transport_session("preview_quiet");
     }
 
-    /// 离线/预览 pass 是否活跃。
+    /// Whether an offline/preview pass is active.
     pub(crate) fn offline_pass_active(&self) -> bool {
         self.processing_pass.is_active()
     }
 
-    /// 处理 pass（候选/活动/挂起预览）是否占用本实例。
+    /// Whether a processing pass (candidate/active/suspended preview) occupies this instance.
     pub(crate) fn processing_pass_active(&self) -> bool {
         self.processing_pass.is_active() || self.processing_pass.is_suspended_preview()
     }
 
-    /// 非实时线程：取走待发的 `run end` 行（会话 actor 心跳调用）。
-    ///
-    /// 【为什么挂到心跳】"play" 这一种结束发生在宿主音频线程上（起播打断冻结预览），
-    /// 那里只允许写原子量（见 `ProcessingPass::end_run`）；actor 是唯一"与窗口开没开
-    /// 无关、又不在音频线程上"的定期读者，与 `[capture] pass` / `[capture] clock`
-    /// 同一条补给线。
+    /// Non-realtime thread: takes the pending `run end` line (session actor heartbeat). The
+    /// "play" end happens on the audio thread (atomics only, see `ProcessingPass::end_run`); the
+    /// actor is the only periodic reader independent of the window and off the audio thread.
     pub fn take_pending_run_end_log(&self) -> Option<String> {
         self.processing_pass.take_pending_end_log()
     }
 
-    /// 本实例当前是否处于冻结预览（含挂起）。
+    /// Whether this instance is currently in a frozen preview (including suspended).
     pub(crate) fn processing_pass_is_preview(&self) -> bool {
         self.processing_pass.is_preview()
     }
 
-    /// 用户动作（开始/停止/取消/清空捕获）结束当前处理 pass。
-    ///
-    /// 【为什么是 `end_run` 而不是 `end`】用户停手就是"这次渲染结束了"最明确的信号。
-    /// `end()` 会把尾巴留给下一次（那是 chunk 边界的语义），而用户的下一次可能是**另一
-    /// 段**渲染 —— 接着上一次的游标写，新文件会从中间开始。
+    /// User action (start/stop/cancel/clear capture) ends the current processing pass. Uses
+    /// `end_run`, not `end`: a user stop is the clearest "render ended" signal, and `end()` leaves
+    /// the tail for the next one (chunk-boundary semantics), so the next render would start mid-file.
     pub(crate) fn end_processing_pass(&self) {
         self.processing_pass.end_run("stop");
-        // 非实时线程（用户动作）：`run end` 行当场打，不留给心跳。
+        // Non-realtime thread (user action): print the `run end` line now, not via the heartbeat.
         if let Some(line) = self.processing_pass.take_pending_end_log() {
             log::info!("{line}");
         }
         self.capture().set_preview_active(false);
     }
 
-    /// 实例级事件起点（组件 state 恢复 / 首次域切换学到）。
+    /// Instance-level event origin (component state restore / first domain switch).
     pub(crate) fn event_origin_samples(&self) -> Option<i64> {
-        // 0 是“未知”的哨兵；存储值是 origin + 1。origin 本身可以是 0（Event 在工程 0）。
+        // 0 is the "unknown" sentinel; the stored value is origin + 1 (origin may be 0).
         let value = self.event_origin_samples.load(Ordering::Acquire);
         (value != 0).then_some(value - 1)
     }
 
-    /// 记录事件起点。
-    ///
-    /// 【为什么需要置信度】第一次学到的值不一定是真的：复制/粘贴 Event FX 会把上
-    /// 一个事件的 origin 带过来，误判也会写下一个 0。`confidence = 2`（组件 state /
-    /// 确认过的域切换）可以覆盖旧值；`confidence = 1` 只在完全未知时写入。
+    /// Records the event origin. Confidence matters because the first value learned may be
+    /// wrong (copy/paste of Event FX brings the previous origin, a misjudgement can write 0):
+    /// `confidence = 2` (component state / confirmed domain switch) overwrites, `confidence = 1`
+    /// writes only when fully unknown.
     pub(crate) fn note_event_origin(&self, origin: i64, confidence: u8) {
         if origin < 0 {
             return;
@@ -1506,30 +1393,24 @@ impl ExtensionOwner {
         }
     }
 
-    /// 是否允许把“mode=0 + kPlaying=0 + raw 固定 + 内容连续”识别成冻结预览。
-    ///
-    /// 【为什么不再依赖 initialize 的宿主名】包装器宿主（sfvstwrap）会让
-    /// `getName` 返回 unknown；身份现在在 `Processor::create` / `setupProcessing`
-    /// 解析，那两处一定会被调用。
-    ///
-    /// 【为什么不做通用兜底】同样的形状在别的宿主里也可能是停播/预卷；通用兜底
-    /// 会把 Track 的预卷误判成预览，改变选举与输出语义。预览只对 VEGAS 家族与
-    /// setup mode 2 开放。
+    /// Whether "mode=0 + kPlaying=0 + fixed raw + continuous content" may be recognized as a
+    /// frozen preview. Host identity is resolved in `Processor::create` / `setupProcessing`
+    /// (wrapper hosts return unknown from `getName` in initialize). No generic fallback: the same
+    /// shape in other hosts may be a stop/pre-roll, and a fallback would misjudge Track pre-roll as
+    /// preview; it is open only for the VEGAS family and setup mode 2.
     pub(crate) fn capture_preview_allowed(&self) -> bool {
         if self.is_bound() || self.bound_once.load(Ordering::Acquire) {
             return false;
         }
-        // 【预览是捕获功能】未武装时识别预览只会让处理 pass 抢走 HostClock 与
-        // 位置发布，却录不到任何东西。
+        // Preview is a capture feature: unarmed recognition would let the pass take HostClock and
+        // position publishing while recording nothing.
         if !self.capture().is_armed() {
             return false;
         }
         if self.setup_process_mode() == 2 {
             return true;
         }
-        // 【只对 VEGAS 家族开放】“mode 0 + kPlaying=0 + raw 固定”在别的宿主里
-        // 也可能是停播/预卷的形状；通用兜底会把 Track 的预卷误判成预览，进而
-        // 改变选举与输出语义。身份现在在 create/setup 解析，不再依赖 initialize。
+        // Open only to the VEGAS family; see the doc comment above.
         crate::host_identity::is_vegas_family()
     }
 }

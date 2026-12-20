@@ -1,7 +1,8 @@
 use super::*;
 use hifishifter_plugin_core::sync;
 
-/// 三分钟真实授权PCM同进程Arc冻结，原GUI流式分析副本不受旧30秒门禁或整源复制影响。
+/// A three-minute authorized PCM is frozen as a same-process Arc; the streaming analysis copy
+/// is unaffected by the old 30 s gate or whole-source copies.
 #[test]
 fn long_host_source_loads_original_gui_through_shared_pcm_without_ipc_copy() {
     let (model, owner, _identity) = fixture();
@@ -69,7 +70,8 @@ fn long_host_source_loads_original_gui_through_shared_pcm_without_ipc_copy() {
     drop(pcm);
     assert_eq!(budget.used(), baseline);
 }
-/// 双轨各三分钟保留旧就绪快照时，修改另一轨仍能原子更新；双侧输出不能相加/串轨。
+/// With two three-minute tracks keeping the old ready snapshot, editing the other track still
+/// updates atomically; the two outputs must not add up or cross tracks.
 #[test]
 fn two_long_tracks_update_atomically_with_old_ready_audio_inside_pcm_budget() {
     let (model, owners, ids) = workspace_fixture();
@@ -171,7 +173,8 @@ fn two_long_tracks_update_atomically_with_old_ready_audio_inside_pcm_budget() {
             silence_flags: 0,
             channel_buffers: planes.as_mut_ptr(),
         };
-        // SAFETY: 两个513帧平面存活；逐轨读取尾部511帧，剩余2帧必须补零。
+        // SAFETY: both 513-frame planes are alive; the tail 511 frames are read per track and
+        // the remaining 2 frames must be zero-filled.
         let copied = unsafe {
             owners[index].snapshots[usize::from(rate == 48000)].copy_block(
                 (rate * 180 - 511) as i64,
@@ -216,16 +219,15 @@ fn two_long_tracks_update_atomically_with_old_ready_audio_inside_pcm_budget() {
             publisher.collect_retired();
         }
     }
-    // 【只渲一档】两个发布器共享同一份 PCM，预算只按 44100 那一档记账。
+    // Render one rate only: both publishers share one PCM, budgeted at the 44100 tier.
     let ready_bytes = 44100 * 180 * 4 * 2;
-    // 【源的交错视图也在这里记一次账】它是「整份源」量级的副本，由**文档**持有
-    // （见 `render::interleaved`）。旧实现每次渲染都临时复制一份、渲完即还 —— N 个
-    // 并发实例因此同时压着 N 份（这正是 `render PCM budget exceeded` 的成因）；
-    // 现在只有一份，代价是它**长期在场**。这笔差额必须在读数里看得见，否则「预算被
-    // 谁吃掉」又变成一个需要读源码才能回答的问题。
+    // The interleaved view of the source is also budgeted once: a whole-source copy held by the
+    // **document** (see `render::interleaved`); it used to be copied per render (N instances
+    // held N copies, the cause of `render PCM budget exceeded`) and is now one permanent copy,
+    // which must be visible in the readout.
     let interleaved_bytes = frames * 4 * 2;
-    // 【曲线不再占这份预算】图集的源域曲线是它自己的一份内存；现在曲线只以
-    // `ParamAuthority` 的 run 存在，而那份预算由内核自己的上限管着。
+    // Curves no longer take this budget: they exist only as `ParamAuthority` runs, whose
+    // budget is the kernel's own cap.
     let curve_bytes = 0_usize;
     assert_eq!(
         budget.used() - baseline,
@@ -236,9 +238,8 @@ fn two_long_tracks_update_atomically_with_old_ready_audio_inside_pcm_budget() {
     document.close();
     drop(a);
     drop(b);
-    // 【为什么等到基线再断言】渲染线程的退休是异步的：collect_retired 只收
-    // 已经放下的那一批。整包并行跑时上一拍可能还没退完，单次断言会把
-    // “还在路上”判成“泄漏”。等它收敛，仍不收敛才是真的泄漏。
+    // Wait for the baseline before asserting: render-thread retirement is asynchronous
+    // (`collect_retired` only collects what was put down); only non-convergence is a leak.
     let deadline = Instant::now() + PROJECTION_CATCH_UP;
     while budget.used() != baseline && Instant::now() < deadline {
         for owner in &owners {
@@ -250,8 +251,8 @@ fn two_long_tracks_update_atomically_with_old_ready_audio_inside_pcm_budget() {
     }
     assert_eq!(budget.used(), baseline);
 }
-/// 等待分析文件 mtime 稳定：后台分析线程可能仍在写同一文件，抢在写入前采样
-/// 会把"复用分析文件"误判成"重写分析文件"。
+/// Wait for the analysis file mtime to settle: a background thread may still be writing, and
+/// sampling too early would misjudge "reuse" as "rewrite".
 fn wait_for_stable_mtime(
     path: &std::path::Path,
     timeout: std::time::Duration,
@@ -273,7 +274,8 @@ fn wait_for_stable_mtime(
     }
 }
 
-/// 无本地落笔的宿主移动也要重新准备；cache全命中不会发ClipPitchReady，不能静默遗漏。
+/// A host move without a local stroke must also re-prepare; a full cache hit sends no
+/// `ClipPitchReady`, so it must not be silently missed.
 #[test]
 fn host_move_without_local_generation_reapplies_and_reuses_analysis_file() {
     let (model, owner, _identity) = fixture();
@@ -354,7 +356,8 @@ fn host_move_without_local_generation_reapplies_and_reuses_analysis_file() {
     assert_eq!(editor.generation.load(Ordering::Acquire), 0);
     document.close();
 }
-/// PCM 晚到而 edit/model/scope 不变时，当前窗口仍补波形，保留选择和参数历史。
+/// When PCM arrives late while edit/model/scope are unchanged, the current window still gets its
+/// waveform, keeping selection and parameter history.
 #[test]
 fn late_host_pcm_refreshes_existing_editor_without_model_change() {
     let (model, owner, _identity) = fixture();

@@ -1,12 +1,11 @@
-//! 会话生命周期、编辑目标、持久化状态通道与恢复合并。
+//! Session lifecycle, edit targets, persisted-state channel and restore merging.
+//!
+//! Design notes: docs/backend/hifishifter-plugin/render/extension/session.md
 use super::*;
 use hifishifter_plugin_core::sync::{self, DOCUMENT_TRANSACTION};
 
-/// 关块期间一次 `getState` 的耗时读数（见 `encode_state` 的说明）。
-///
-/// 【为什么用 RAII】`encode_state` 有十来个提前返回的分支（图未就绪、flush 超时、
-/// 载荷超限……），在每一条上都写一次打点迟早会漏掉一条 —— 而漏掉的那条往往正是
-/// 事故里走的那条。
+/// Timing reading for one `getState` during a closing undo block (see `encode_state`).
+/// RAII, because `encode_state` has many early returns.
 struct ClosingGetState {
     started: Option<std::time::Instant>,
 }
@@ -28,10 +27,8 @@ impl Drop for ClosingGetState {
         let Some(started) = self.started else {
             return;
         };
-        // 【为什么是 Debug + 限流】关块时宿主可能对**每一个**组件各取一次（参考工程
-        // 105 个），不节流就是每次关块 105 行。而"取了几次"已经由 `[undo] host entry
-        // … get_state=N` 那条 Info 读数无条件回答了（见 `end_project_undo`）；这里是
-        // 同一件事的另一半 —— **每次有多贵** —— 属于需要时才打开的基线读数。
+        // Debug + rate limited: the host may call once per component when the block closes
+        // (the count is answered by the `[undo] host entry` line, see `end_project_undo`).
         hifishifter_kernel::log_limiter::emit_limited_key(
             log::Level::Debug,
             "ara.undo.get-state",
@@ -44,16 +41,10 @@ impl Drop for ClosingGetState {
 }
 
 impl ExtensionOwner {
-    /// 当前生效的编辑后端。
-    ///
-    /// 【为什么不能只返回字段里的那份】字段在 `initialize` 期间写入，而那时 ARA 绑定
-    /// 窗口还开着（见 `HostBackend::from_native` 的说明），所以字段里那份在
-    /// "宿主会绑定 ARA"的场合是 `AraOnly`、在"宿主不会绑定"的场合**也是** `AraOnly` ——
-    /// 它区分不了这两种形态。形态由 [`Self::mode`] 在窗口关闭后给出，这里据此把
-    /// "无原生扩展且无 ARA" 解析成 [`crate::host::adapter::HostBackend::Capture`]。
-    ///
-    /// 【为什么原生扩展优先】REAPER 既有原生扩展**又**会绑定 ARA；只要字段里有
-    /// `Native`，形态问题就不存在（它一定走 ARA），直接返回它。
+    /// The currently effective edit backend. The stored field cannot distinguish the ARA and
+    /// Capture shapes, so "no native extension and no ARA" is resolved to
+    /// [`crate::host::adapter::HostBackend::Capture`] via [`Self::mode`]; a native extension
+    /// always wins.
     pub(crate) fn host_backend(&self) -> crate::host::adapter::HostBackend {
         let stored = self.host.lock_or_recover().clone();
         if let Some(backend) = stored {
@@ -65,50 +56,33 @@ impl ExtensionOwner {
             InstanceMode::Capture => {
                 crate::host::adapter::HostBackend::Capture(crate::host::capture::CaptureHost::new())
             }
-            // 【为什么 `Undetermined` 也要看素材】形态要等 `setActive` 之后 5 秒才落定，
-            // 而"宿主把本插件当普通插入"的会话里用户可能从不打开窗口 —— 那时形态永远
-            // 停在 `Undetermined`，按 ARA-only 准备会让 Capture 的渲染准入失败。
-            // 素材存在本身就是 Capture 的证明（见 `renders`）。
+            // `Undetermined` with material is Capture: the shape may never settle if the user
+            // never opens a window (see `renders`).
             InstanceMode::Undetermined if self.capture.has_material() => {
                 crate::host::adapter::HostBackend::Capture(crate::host::capture::CaptureHost::new())
             }
-            // 剩下的 `Undetermined` 是"还没确定"（此时按 ARA 准备是安全的，ARA 是更丰富的
-            // 形态），`Ara` 本来就是这个后端。
+            // Remaining `Undetermined` means "not decided yet" (preparing as ARA is safe, it is
+            // the richer shape); `Ara` is this backend anyway.
             InstanceMode::Undetermined | InstanceMode::Ara => {
                 crate::host::adapter::HostBackend::from_native(None)
             }
         }
     }
-    /// 原生宿主适配器（未绑定时 `None`）。
-    ///
-    /// 【为什么单独一个访问器】它是通用层唯一允许取具体 `NativeHost` 的地方 —— 所有
-    /// 需要宿主扩展的操作都从这里取、并显式处理 `None`，让"这一步依赖原生扩展"写在
-    /// 调用点上，而不是藏在字段类型里。`NativeHost` 自身不带品牌：它只是一组宿主扩展
-    /// API 的适配器，当前实现是 REAPER，但通用层从不命名具体宿主。
+    /// Native host adapter (`None` when unbound). The only place where the generic layer may
+    /// take a concrete `NativeHost`; callers must handle `None` explicitly.
     pub fn native_host(&self) -> Option<Arc<crate::host::NativeHost>> {
         self.host
             .lock_or_recover()
             .clone()
             .and_then(|backend| backend.native().cloned())
     }
-    /// **生效的**宿主能力位：唯一来源，前端只读这一份。
-    ///
-    /// 【为什么不能直接用 `host_backend().capabilities()`】后者按 `self.host`（本实例自己
-    /// 的原生扩展）计算，而写能力实际由**本文档里任何**一个持有 project history 的实例
-    /// 提供（`project_history_host` 的解析口径）。此前前端另有一组 `BootstrapFlags` 布尔，
-    /// 用 `project_history_host().can_*()` 各算一遍 —— 两份判据必然漂移，而且"到底哪一份
-    /// 算数"没人说得清。这里把同一口径收敛成一个值，布尔与能力位不再各说各话。
-    ///
-    /// 【为什么 `clip_write` 与 `undo_stack` 分开报】`has_project_history()` 等于
-    /// "有撤销栈 **且** 可写片段"，前端 `canEditHostClips()` 用 `clipWrite && undoStack`
-    /// 即可精确复现"没有历史 API 就不给拖拽"这条既有语义，而不是把它折进 `clip_write`。
+    /// The **effective** host capability bits: the single source the frontend reads.
+    /// `clip_write` and `undo_stack` are reported separately (see the docs page).
     pub(crate) fn effective_host_capabilities(
         &self,
     ) -> hifishifter_kernel::editor::host::HostCapabilities {
         let mut caps = self.host_backend().capabilities();
-        // 【Capture 形态必须自报 capture=true】前端据此显示录制引导；旧实现因为
-        // native host 存在而走 Native 能力，capture 一直是 false，于是既看不到
-        // 录制入口，也看不到宿主 MIDI 目标。
+        // Capture shape must report capture=true: the frontend shows the recording guide.
         if matches!(self.mode(), InstanceMode::Capture) {
             caps.capture = true;
         }
@@ -119,20 +93,20 @@ impl ExtensionOwner {
             caps.media_import = host.can_import_audio();
             caps.track_create = host.can_create_audio_track();
             caps.undo_stack = host.has_project_history();
-            // 增益写回与几何写回共用同一束 item/take setter；轨道音量
-            // 尚未接原生适配器，因此不在这里冒充可用。
+            // Gain and geometry write-back share the same item/take setters; track volume has
+            // no native adapter yet, so it is not claimed here.
             caps.clip_item_gain = host.can_edit_clips();
             caps.clip_take_gain = host.can_edit_clips();
-            // 【为什么这两位也走同一个 host】它们是**结构**写回（item state chunk /
-            // take 包络），判据是那束 API 在不在，而不是"能不能拖片段"。
+            // These two are structural write-backs (item state chunk / take envelope): the
+            // criterion is whether that API set exists, not "can clips be dragged".
             caps.clip_reverse = host.can_reverse_clips();
             caps.take_pitch_bridge = host.can_bridge_take_pitch();
         }
-        // 【放置位置是**本实例**的事实，覆盖不得把它抹掉】上面那段读的是"文档里任一持有
-        // 历史 API 的实例"—— take FX 下它可能是一个轨道 FX 实例。而下面这三项对 take FX
-        // **目标对象不成立**：导入的 item 不属于本实例的 ARA 内容、新建的轨道更不属于，
-        // 复制 item 还会把 `<TAKEFX>` 块整块带出去（宿主会在目标 item 上再建一个实例）。
-        // 露出一个注定失败的入口，比藏起来更坏。
+        // Placement is a fact of **this instance** and the override must not erase it: the
+        // block above reads "any instance with the history API", possibly a track-FX one. For
+        // take FX these three do not hold (imported items/new tracks are not this instance's
+        // content, copying an item carries the `<TAKEFX>` block), and exposing an entry that
+        // must fail is worse than hiding it.
         if self.host_placement().is_take_fx() {
             caps.media_import = false;
             caps.track_create = false;
@@ -140,17 +114,10 @@ impl ExtensionOwner {
         }
         caps
     }
-    /// 撤销历史的**权威**：宿主提供撤销栈时用宿主的，否则用插件自管的那份。
-    ///
-    /// 【为什么永远返回 `Some`】把"没有宿主历史"变成一个实现（`LocalHistory`）而不是
-    /// 一条被跳过的分支，是 `history_step` / `history_seek`
-    /// 在非 REAPER 宿主上不再静默失效的关键。只有在文档/会话都还没建起来时才退到
-    /// `NullHistory`（诚实的空栈），仍然不是 `None`。
-    /// 撤销历史的承载者分类（`"host"` / `"local"`），**不创建会话**。
-    ///
-    /// 【为什么与 `history_authority` 分开】bootstrap/健康探活只需要一个字符串；
-    /// `history_authority` 在没有宿主历史时会创建编辑器会话（见其实现），
-    /// 而探活必须能在会话尚未创建时回答。
+    /// The undo-history **authority**: the host's stack when available, otherwise the
+    /// plugin-managed one; never `None` (falls back to an honest empty `NullHistory`).
+    /// History carrier class (`"host"` / `"local"`), **without creating a session**: the
+    /// health probe must answer before any session exists.
     pub(crate) fn history_backend(&self) -> &'static str {
         if self.project_history_host().is_some() {
             "host"
@@ -172,7 +139,8 @@ impl ExtensionOwner {
             Err(_) => Arc::new(crate::host::history::NullHistory),
         }
     }
-    /// 明确指定轨道须已有真实assigned item；空轨未指定时仅允许本FX的直接parent轨道。
+    /// An explicitly named track must already have a real assigned item; when unspecified
+    /// an empty track only allows this FX's direct parent track.
     pub(crate) fn audio_import_target(
         &self,
         track: Option<&str>,
@@ -217,7 +185,8 @@ impl ExtensionOwner {
         let host = self.native_host().ok_or("primary host interface missing")?;
         host.direct_track_target(authorized)
     }
-    /// 同文档实际renderer唯一region边解析写对象，不能按名字/位置/源路径查item。
+    /// Resolves the write target from the single region bound to the real renderer of the
+    /// same document; never look up items by name/position/source path.
     pub(crate) fn host_edit_target(
         &self,
         clip_id: &str,
@@ -225,9 +194,8 @@ impl ExtensionOwner {
         self.refresh_ui_inventory();
         let document = self.editor_document()?;
         if let Some(item) = clip_id.strip_prefix("ara-item-") {
-            // 【take FX：先用强身份】`parent(2)` 就是本实例绑定的那条 take，比清单更直接
-            // （清单是"上一次枚举的结论"，而宿主可能刚把 item 挪走）。解析到**同一个**
-            // item 才接受，否则退回清单 —— 绝不把另一条 item 的 take 冒充成本条 clip。
+            // Take FX: try the strong identity first (`parent(2)` is this instance's take;
+            // the inventory may be stale). Accept only the **same** item, else fall back.
             if self.host_placement().is_take_fx() {
                 if let Some(host) = self.native_host() {
                     let authorized = || !self.is_closed() && document.is_alive();
@@ -287,19 +255,15 @@ impl ExtensionOwner {
         }
         target.ok_or_else(|| "clip has no unique directly bound host take".into())
     }
-    /// 组件终止时停止实例 worker 并释放宿主适配器；不要在音频 process 调用。
-    ///
-    /// 【为什么与文档关闭分开】`stop_editor()` 同时服务两种语义：文档结束
-    /// （组件还活着，下一份文档还会来）与组件结束（宿主适配器确实该释放）。
-    /// 合并在一起会在一份文档关闭时把 REAPER 原生扩展适配器永久丢掉 ——
-    /// 宿主复用处理器实例重开工程时，重绑后 `native_host()` 永远是 `None`，
-    /// 于是不枚举 item、不填 `region_items`、界面停在"等待宿主音频"。
-    /// 文档关闭必须走 [`Self::stop_editor_for_document`]。
+    /// Stops the instance worker and releases the host adapter on component termination; do
+    /// not call from audio `process`. Document close must use
+    /// [`Self::stop_editor_for_document`] (see the docs page).
     pub fn stop_editor(&self) {
         self.stop_editor_inner(false);
     }
 
-    /// 文档结束：停止 worker、清快照与 per-document 缓存，**保留**宿主适配器。
+    /// Document ended: stop the worker, clear snapshots and per-document caches, **keep** the
+    /// host adapter.
     pub(crate) fn stop_editor_for_document(&self) {
         self.stop_editor_inner(true);
     }
@@ -322,7 +286,8 @@ impl ExtensionOwner {
                 self.snapshots.iter().for_each(|snapshot| snapshot.clear());
                 self.forget_published();
             }
-            // 不持文档事务取得views锁，避免enqueue/worker授权反向等待。
+            // Take the views lock without the document transaction, avoiding reverse waits
+            // with enqueue/worker authorization.
             document.revoke_editor_views();
         } else {
             self.closed.store(true, Ordering::Release);
@@ -337,28 +302,21 @@ impl ExtensionOwner {
         self.binding_report.lock_or_recover().take();
         *self.last_enumeration.lock_or_recover() = None;
         self.cancel_preparation();
-        // 【为什么 take 掉而不是留在槽位里】`close()` 是终结性的；留下一个
-        // `closed == true` 的队列表只会让下一次重绑再次踩到同一个死队列。
-        // 重绑时 `ensure_preparation()` 会建一条新的。
+        // Take it out of the slot: `close()` is final and a closed queue would be hit again on
+        // rebind; `ensure_preparation()` builds a new one.
         let worker = self.preparation.lock_or_recover().take();
         if let Some(worker) = worker {
             worker.close();
         }
     }
 
-    /// 把本实例的**每份文档**缓存清到"尚未绑定"状态（宿主切换文档时用）。
-    ///
-    /// 【为什么不能只清 `assignments / sequences / document`】这些字段的名字都带
-    /// "当前文档"的语义，但它们的读者分布在音频线程、UI 定时器与诊断包里；
-    /// 留下旧文档的恢复状态、几何缓存、宿主音频读数或快照，会让新文档的第一帧
-    /// 输出/第一份 UI 载荷读到上一份工程的结论。宿主适配器（`host`）**不在**
-    /// 这里清 —— 它属于组件，不属于文档。
+    /// Resets this instance's **per-document** caches to "not yet bound" (host switched
+    /// documents). The host adapter (`host`) is **not** cleared: it belongs to the component.
     pub(super) fn prepare_rebind_from_previous_document(&self) {
         self.snapshots.iter().for_each(|snapshot| snapshot.clear());
         self.raw_tape.clear();
         *self.prepared.lock_or_recover() = None;
-        // `prepared` 清成 None 之后，"这一版发布过"也必须一起清 —— 两者是同一个
-        // 事实的两半（见 `forget_published`）。
+        // `prepared` and "published once" are two halves of one fact (see `forget_published`).
         self.forget_published();
         self.reset_restore_report();
         self.binding_report.lock_or_recover().take();
@@ -372,30 +330,27 @@ impl ExtensionOwner {
         self.trace_wanted.store(false, Ordering::Release);
         self.trace_logged.store(false, Ordering::Release);
         self.render_wanted.store(false, Ordering::Release);
-        // 【为什么不在这里清 `pending_restore`】组件 `setState` 可能先于 ARA bind
-        // 到达（宿主在 setActive 之前恢复组件状态）。那份载荷属于**即将到来的**
-        // 新文档，清掉等于把用户参数丢掉。旧文档遗留的载荷由下一次成功合并覆盖。
+        // Do not clear `pending_restore`: `setState` may precede the ARA bind and belongs to
+        // the upcoming document; stale payloads are overwritten by the next successful merge.
         if self.pending_restore.lock_or_recover().is_some() {
             self.note_restore_waiting("waiting for the new document graph");
         }
     }
-    /// 快照被**真的**撤掉了：这一版不能再算"已经发布过"。
-    ///
-    /// 【为什么必须与 `prepared` 一起清】`prepared` 回答"算的是哪一版"，本标志回答
-    /// "产物还在不在"。只清其中一个，版本闸就会得出"这一版算过了"或"这一版没算过"
-    /// 的错误结论 —— 前者让输入恢复之后永远不重算（解除静音后没有声音），后者让
-    /// 每一轮都白算一次。
+    /// The snapshot was **really** withdrawn: this version no longer counts as published.
+    /// Must be cleared together with `prepared` (see the docs page).
     pub(crate) fn forget_published(&self) {
         self.published_once.store(false, Ordering::Release);
     }
 
-    /// 模型撤销时立即取消待准备作业；保持worker可供后续重新授权使用。
+    /// Cancels pending preparation jobs at once when the model is withdrawn; the worker stays
+    /// available for later re-authorization.
     pub(crate) fn cancel_preparation(&self) {
         if let Some(worker) = self.preparation() {
             worker.cancel();
         }
     }
-    /// 原GUI合并后台宿主准备状态，不能把冷恢复尚未准备完写成已应用。
+    /// Merges the background host preparation state for the GUI; must not report a cold
+    /// restore that is still preparing as applied.
     pub(crate) fn preparation_state(&self) -> (bool, Option<String>) {
         if self.is_editor_only() {
             if let Some(document) = self
@@ -420,9 +375,8 @@ impl ExtensionOwner {
     }
     pub(crate) fn local_preparation_state(&self) -> (bool, Option<String>) {
         match self.preparation() {
-            // 【把在途声明也算进忙闲】`wake_prepare` 从置位到真正 `request` 之间有
-            // 一个很短的窗口，池化后执行器也可能刚把任务取走；只读邮箱会把这段
-            // 报成"空闲"。UI 与离线等待据此判断"还要不要等"，必须保守。
+            // Count the in-flight claim as busy too: between `wake_prepare` and the real
+            // `request` the mailbox reads idle. UI/offline waits must be conservative.
             Some(worker) => {
                 let (busy, error) = worker.state();
                 (busy || self.prepare_inflight.load(Ordering::Acquire), error)
@@ -430,11 +384,8 @@ impl ExtensionOwner {
             None => (false, None),
         }
     }
-    /// 渲染器的准备状态快照（诊断包用）：模型/编辑代次、作用域与区间数。
-    ///
-    /// 【为什么单独抽出来】`Snapshot` 里那段诊断需要当前分配区间才能算逐输出读数；
-    /// 诊断包在任意时刻被导出，不值得为它触发一次完整快照。这里只给"准备好了没有、
-    /// 准备的是哪一版"，那正是排查"渲染结果陈旧"时要看的东西。
+    /// Preparation-state snapshot of the renderer (diagnostics bundle): model/edit epochs,
+    /// scope and region count; avoids triggering a full snapshot at export time.
     pub(crate) fn prepared_snapshot(&self) -> Option<serde_json::Value> {
         self.prepared.lock_or_recover().as_ref().map(|version| {
             serde_json::json!({
@@ -446,11 +397,9 @@ impl ExtensionOwner {
             })
         })
     }
-    /// 宿主给本 ARA 文档的可撤销播放租约（含它要求的线程）；不寻找全局 REAPER 窗口。
-    ///
-    /// 【为什么连线程一起返回】调用方必须把请求投递到**创建这条租约的那条线程**上
-    /// （见 `render::document::PlaybackEndpoint`）。只交出句柄，调用方就只能去猜
-    /// 线程，而猜错的代价是请求永远排在一个没人排空的队列里。
+    /// The revocable playback lease the host gave this ARA document, with the thread it
+    /// requires (see `render::document::PlaybackEndpoint`); never searches for a global
+    /// REAPER window. The thread is returned too so callers need not guess it.
     pub(crate) fn host_playback(&self) -> Option<crate::render::document::PlaybackEndpoint> {
         self.document
             .lock_or_recover()
@@ -458,9 +407,10 @@ impl ExtensionOwner {
             .and_then(std::sync::Weak::upgrade)
             .and_then(|document| document.playback.lock_or_recover().clone())
     }
-    /// 组件释放/文档关闭前结束后台服务，避免DLL卸载后线程仍执行插件代码。
-    /// 未绑定时暂存组件state；绑定后所有处理器读取同一文档的参数权威。
-    // 组件state访问器保留，供未绑定路径读取（含 test-support 下的外壳测试）。
+    /// Ends background services before component release / document close, so no thread runs
+    /// plugin code after the DLL unloads. Unbound: component state is stashed; bound: all
+    /// processors read the same document's parameter authority.
+    // Component-state accessor kept for the unbound path (including test-support shell tests).
     #[cfg(any(test, feature = "test-support"))]
     pub fn edit_state(&self) -> Arc<Mutex<crate::state_channel::EditState>> {
         self.document
@@ -471,16 +421,10 @@ impl ExtensionOwner {
             .unwrap_or_else(|| self.edits.clone())
     }
 
-    /// 恢复/undo组件状态后刷新整张文档，各renderer保持原分配。
-    ///
-    /// 【为什么拆成两个】这个方法会在 `transaction` 之外被调用（`restore_state`），
-    /// 也会在**已经持有** `transaction` 的地方被调用（`DocumentSession::prepare_renderers`
-    /// 的存档合入路径）。`std::sync::Mutex` 不可重入，两条路径共用一个"自己取锁"的
-    /// 实现就会自锁 —— 用户报的"重开 ARA 工程宿主未响应"正是那一次。
-    ///
-    /// 现在的契约：本方法是**无锁入口**，自己取 `transaction`；
-    /// [`Self::refresh_document_locked`] 要求调用方已经持有它。任何未来调用点必须
-    /// 显式二选一，不存在"隐含取锁"的版本。
+    /// Refreshes the whole document after restore/undo of component state; renderers keep
+    /// their assignments. Lock-free entry: takes `transaction` itself. Callers that already
+    /// hold it must use [`Self::refresh_document_locked`] (`std::sync::Mutex` is not
+    /// reentrant; see the docs page).
     pub fn refresh_document(&self) {
         let document = self
             .document
@@ -495,15 +439,13 @@ impl ExtensionOwner {
         }
     }
 
-    /// [`Self::refresh_document`] 的持锁版本：**调用方必须已持有** `document.transaction`。
-    ///
-    /// 【为什么参数是 `&DocumentSession` 而不是自己 upgrade】持锁调用方本来就有那个
-    /// 引用（`prepare_renderers` 就是 `self`），传进来既省一次 Weak 升级，也让
-    /// "哪份文档的锁被持有"在签名上是唯一的。
+    /// Locked variant of [`Self::refresh_document`]: the **caller must already hold**
+    /// `document.transaction`. The document is passed in so the signature names which
+    /// document's lock is held.
     pub(crate) fn refresh_document_locked(&self, document: &super::document::DocumentSession) {
         let owners = document.renderer_owners();
-        // 【逐 owner 的循环里必须限流】与 `document.rs` / `ara.rs` 的同一条读数共用
-        // 一个桶：它们是同一件事的三个调用点，分开计数只会让"到底报了几次"失真。
+        // Rate limit inside the per-owner loop; shares one bucket with the same reading in
+        // `document.rs` / `ara.rs` (three call sites of one thing).
         for owner in &owners {
             if let Err(error) = owner.merge_pending_restore(document) {
                 hifishifter_kernel::log_limiter::emit_limited_key(
@@ -513,28 +455,29 @@ impl ExtensionOwner {
                 );
             }
         }
-        // 【只通知】同 `DocumentSession::notify_render_input_changed` 的说明：这里是
-        // "宿主交回了一份要合入的状态"，不是"现在就把 53 个实例各算一遍"。
+        // Notify only (see `DocumentSession::notify_render_input_changed`): the host handed
+        // back state to merge; it is not "recompute all 53 instances now".
         document.notify_render_input_changed(RenderDirtyReason::ModelSettled);
     }
 
-    /// setState只暂存本组件恢复；宿主明确分配区域且模型ready后再合入共享权威。
+    /// `setState` only stashes this component's restore; it is merged into the shared
+    /// authority once the host has assigned regions and the model is ready.
     pub fn restore_state(&self, bytes: &[u8]) -> Result<(), String> {
         if bytes.is_empty() {
             return Ok(());
         }
-        // 容器解析对**历史格式**（裸 `EditState`）是透明的：没有魔数就整块按旧格式读。
-        // 读不出来的后果是把用户已有的编辑弄丢，所以这条兼容不是可选项。
+        // Container decoding is transparent to the legacy format (bare `EditState`): without
+        // the magic the whole block is read as legacy. Compatibility is mandatory, or user
+        // edits are lost.
         let state = hifishifter_plugin_core::component_state::ComponentState::decode(bytes)?;
         if let Some(manifest) = state.capture.as_deref() {
             match serde_json::from_slice::<serde_json::Value>(manifest) {
-                // 【为什么清单失败只记日志】PCM 丢了不该让参数曲线也读不出来 ——
-                // 那是两件独立的用户资产，而参数是更贵的那一份。
+                // Manifest failure is only logged: losing PCM must not make the parameter
+                // curves unreadable (two independent user assets).
                 Ok(value) => {
                     if let Some(origin) = value["eventOriginSamples"].as_i64() {
-                        // 【组件 state 是“确认过”的事实】它可以覆盖一个暂定的
-                        // origin（复制/粘贴 Event FX 时旧值必须能被纠正）。
-                        // 它是否属于当前宿主读数由 HostClock 每块校验。
+                        // Component state is a confirmed fact: it may override a tentative
+                        // origin; HostClock validates it against the host reading per block.
                         self.note_event_origin(origin, 2);
                     }
                     if let Err(error) = self.capture.restore_manifest(&value) {
@@ -544,12 +487,9 @@ impl ExtensionOwner {
                 Err(error) => log::warn!("[capture] manifest is not valid JSON: {error}"),
             }
         }
-        // 【Capture 的用户曲线走会话，不走 `pending_restore`】`pending_restore` 的读者
-        // 是 `merge_pending_restore`，它只服务 ARA 文档；没有文档时那条路是 no-op
-        // （见 `refresh_document`）。把曲线投给会话，它会在下一次时间线加载时叠上去。
-        //
-        // 会话可能还不存在（用户从没开过窗口）—— 那时先暂存在 owner 上，
-        // `capture_session()` 创建会话时补投。
+        // Capture user curves go to the session, not `pending_restore` (which only serves ARA
+        // documents, see `refresh_document`). If the session does not exist yet they are
+        // stashed on the owner and redelivered by `capture_session()`.
         if let Some(capture_edits) = state.capture_edits.as_deref() {
             match self.capture_session_if_initialized() {
                 Some(session) => {
@@ -563,9 +503,8 @@ impl ExtensionOwner {
         }
         let mut restored = crate::state_channel::EditState::default();
         restored.restore(&state.edits)?;
-        // 【G5】它到达时我们在不在一次编辑会话里（见 `EditState::arrived_in_edit_session`）。
-        // 【为什么把 `document` 提到外面】下面还要问「宿主是不是在回放」，那需要同一份
-        // 文档；在同一条语句里连续取锁会把 owner 的锁与文档的锁叠在一起。
+        // G5: were we inside an edit session on arrival (see `EditState::arrived_in_edit_session`).
+        // `document` is hoisted so owner and document locks are not stacked in one statement.
         let document = self
             .document
             .lock_or_recover()
@@ -574,28 +513,24 @@ impl ExtensionOwner {
         restored.arrived_in_edit_session = document
             .as_ref()
             .is_some_and(|document| document.in_edit_session());
-        // 组件通道也是“外部载荷”：只有冷启动或编辑会话（undo/redo）才可覆盖。
-        // 重复的焦点切换/组件重交不能把旧数组盖到在线权威上。
+        // The component channel is also an external payload: only a cold start or an edit
+        // session (undo/redo) may overwrite; repeated focus switches must not overwrite the
+        // live authority with old arrays.
         restored.from_archive = true;
-        // 【G5-2：宿主是不是在回放撤销栈】参数编辑的撤销点走的是**组件状态**通道：
-        // 宿主按 Ctrl+Z 时调用 `setState`，既不进 ARA 编辑会话，也不经过插件自己的
-        // 撤销按钮。旧实现只认那两个条件，于是回放的载荷被降级成「只补缺」——
-        // 用户画的那条根轨原样留着，撤销等于没发生。
-        //
-        // 判据按可证明程度排序（见 `DocumentSession::authoritative_restore`）：
-        //   1. 宿主撤销游标**后退**过（REAPER 可读，最硬的证据）；
-        //   2. 否则回落到「这份载荷与在线状态不同」—— 宿主交回来的东西里带着我们
-        //      现在没有的内容，那就不是「把刚才那份又给一遍」。
-        // 两条都拿不到时保持旧行为（只补缺），不猜。
+        // G5-2: is the host replaying its undo stack. Parameter undo points arrive through
+        // `setState`, outside the ARA edit session and the plugin's own undo button. Criteria
+        // by provability (see `DocumentSession::authoritative_restore`): 1. the host undo
+        // cursor moved back (hardest evidence); 2. the payload differs from the live state.
+        // If neither is available, keep the old behavior (fill gaps only); never guess.
         restored.arrived_in_host_replay = document.as_ref().is_some_and(|document| {
             document.authoritative_restore()
                 || self.host_replayed_its_undo_stack(document)
                 || Self::payload_changes_the_authority(document, &restored)
         });
         if restored.arrived_in_host_replay {
-            // 宿主回放（Ctrl+Z 等）是权威：宿主里那份 auto fade 才是真的。
-            // 本会话的 auto_fade_intent 缓存必须失效，否则 `model_auto_fades` 仍会
-            // 用最后一次写下的值（常常是 0）→ 撤销后回退到第 1 步的淡入长度。
+            // Host replay (Ctrl+Z etc.) is authoritative: the host's auto fade is the truth.
+            // Invalidate the auto_fade_intent cache, else `model_auto_fades` keeps the last
+            // written value (often 0) and undo falls back to step 1's fade-in length.
             for owner in document
                 .as_ref()
                 .map(|document| document.renderer_owners())
@@ -609,9 +544,8 @@ impl ExtensionOwner {
                 host.forget_auto_fade_intents();
             }
         }
-        // 【T-D5】同一份载荷已经合入过就别再排队：宿主重复交回同一份存档时（重开编辑器、
-        // 撤销后重做、文档重建），重放只会重复劳动，并在失败时重新点燃"没读回来"。
-        // 两条判据各自的边界见 [`Self::restore_is_redundant`]。
+        // T-D5: do not requeue a payload already merged (host re-delivering the same save);
+        // see [`Self::restore_is_redundant`] for the two criteria.
         let duplicate = Self::restore_is_redundant(
             Self::restore_digest(&restored),
             *self.restore_applied_digest.lock_or_recover(),
@@ -624,9 +558,8 @@ impl ExtensionOwner {
             },
         );
         if duplicate {
-            // 【Debug + 限流，不是 Info】它一次撤销会命中**每一个**实例（现场 51 次）。
-            // Info 是会话叙事（一双手数得过来），这个频率属于高频跟踪：默认级别下
-            // 不该出现，需要它时把日志级别调到 High 复现一次即可。
+            // Debug + rate limited, not Info: one undo hits every instance (51 times in the
+            // field); this is high-frequency tracing.
             hifishifter_kernel::log_limiter::emit_limited_key(
                 log::Level::Debug,
                 "ara.restore.duplicate",
@@ -644,51 +577,25 @@ impl ExtensionOwner {
         Ok(())
     }
 
-    /// 新载荷到达 ⇒ 等待账从头开始（否则上一份载荷用完的 10 s 会立刻压到这一份上）。
+    /// A new payload restarts the wait bookkeeping (else the previous payload's spent 10 s
+    /// would apply to this one).
     pub(super) fn reset_restore_budget(&self) {
         self.restore_attempts.store(0, Ordering::Relaxed);
         *self.restore_progress.lock_or_recover() = RestoreProgress::default();
         *self.restore_next_attempt.lock_or_recover() = None;
     }
-    /// 一份载荷的摘要（T-D5）：同一份存档重复交回时不再重放。
-    ///
-    /// 【为什么是"用户数据"摘要而不是 `encode()` 的字节摘要】见
-    /// [`crate::state_channel::EditState::user_data_digest`]：编码后的字节里含
-    /// `revision`，而我们自己每合入一次就把它 +1。用字节摘要时"这份载荷与在线状态
-    /// 不同吗"**恒为真**，于是每一次 `setState` 都被当成一次权威回放 —— 宿主按一次
-    /// Ctrl+Z，52 个实例各跑一次全量合入。
-    ///
-    /// 【为什么字段级比较不行】摘要要覆盖"用户真的改了参数"与"宿主只是把同一份又给了
-    /// 一遍"这两种形状，而逐字段列一遍会随 schema 演进而漏判。
+    /// Digest of a payload (T-D5): the same save re-delivered is not replayed. A user-data
+    /// digest, not a byte digest of `encode()` (see
+    /// [`crate::state_channel::EditState::user_data_digest`]).
     pub(super) fn restore_digest(state: &crate::state_channel::EditState) -> Option<u64> {
         state.user_data_digest()
     }
-    /// 这份载荷是不是「已经在位、再合一次只会得到同一个结果」（T-D5）。
-    ///
-    /// # 两条判据，作用域不同
-    ///
-    /// * **文档级**：这份载荷是**别的实例**刚合入的那一份，而且此后在线权威一个字节都
-    ///   没动（见 [`DocumentSession::payload_already_merged`]）。
-    /// * **本实例**：这份载荷就是我上次合入的那一份，而且此后**我**没有新载荷挂着、
-    ///   在线权威也没有被谁改动过。
-    ///
-    /// # 为什么文档级那条是现场 E3 的正面处置
-    ///
-    /// 宿主按一次 Ctrl+Z 会把同一份组件状态交给**每一个**实例（现场 52 个）。旧实现
-    /// 在这里没有任何判据 —— 摘要含 `revision`，而每合入一次就把它 +1，于是"和上次
-    /// 合入的一样"恒为假。结果是 52 次全量合入 + 146 条渲染失效请求，用户看到的是
-    /// "宿主卡住好久"。
-    ///
-    /// # 为什么必须再问一次在线状态
-    ///
-    /// 「和上次合入的一样」不等于「和现在的一样」：用户可能在两次 `setState` 之间画过
-    /// 线，那时同一份载荷**必须**重放 —— 撤销回到那个状态就是一次真实的回退。只与
-    /// 「上次合入的摘要」比，会把这次回退整个吞掉。
-    ///
-    /// # 为什么 `changes_authority` 是闭包
-    ///
-    /// 它要算一次在线权威的完整摘要（克隆 + 序列化整份 `EditState`）。只有"本实例这条
-    /// 判据真的需要它"时才该付这笔钱 —— 文档级那条一旦成立就已经有结论了。
+    /// Whether this payload is already in place, so merging again would give the same result
+    /// (T-D5). Two criteria with different scope: document level (another instance just
+    /// merged it and the live authority is unchanged, see
+    /// [`DocumentSession::payload_already_merged`]) and this instance (it was my last merge,
+    /// nothing pending, authority unchanged). `changes_authority` is a closure so the costly
+    /// live digest is paid only when needed.
     fn restore_is_redundant(
         digest: Option<u64>,
         applied: Option<u64>,
@@ -697,8 +604,8 @@ impl ExtensionOwner {
         changes_authority: impl FnOnce() -> bool,
     ) -> bool {
         let Some(digest) = digest else {
-            // 编不出摘要说明在线状态本身有问题（被半写、超预算）。那种时刻"多合一次"
-            // 不会让情况更坏，交给既有的补缺路径。
+            // No digest means the live state itself is broken (half-written, over budget);
+            // merging once more cannot make it worse, so leave it to the gap-filling path.
             return false;
         };
         if document.is_some_and(|document| document.payload_already_merged(digest)) {
@@ -706,26 +613,18 @@ impl ExtensionOwner {
         }
         applied == Some(digest) && !has_pending && !changes_authority()
     }
-    /// 宿主是不是**刚刚把它的撤销栈往回拨**了（这次 `setState` 就是一次回放）。
-    ///
-    /// 【为什么问宿主而不是猜】见 `NativeHost::undo_cursor_moved_back`：游标方向是
-    /// `setState` 里唯一可证的「这是回放」的证据。读不到（非 REAPER 宿主、不在宿主
-    /// 线程、没有撤销 API）时返回 false，由摘要判据接手 —— 两条判据各管一半，谁也不
-    /// 假装能回答另一个的问题。
+    /// Whether the host **just moved its undo stack back** (this `setState` is a replay).
+    /// See `NativeHost::undo_cursor_moved_back`; returns false when unreadable and the
+    /// digest criterion takes over.
     fn host_replayed_its_undo_stack(&self, document: &super::document::DocumentSession) -> bool {
         let Some(host) = self.native_host() else {
             return false;
         };
         host.undo_cursor_moved_back(&|| document.is_alive()) == Some(true)
     }
-    /// 这份载荷会不会改变**参数权威**（曲线 / 参数块 / 轨道设置）。
-    ///
-    /// 【判据是「编码后的用户数据」】`restore_digest` 已经定义了「同一份用户数据」的
-    /// 含义：它按**持久化形态**编码（显示数组被剥掉），因此一次纯几何变化、一次纯显示
-    /// 刷新都不会被误判成「内容变了」。直接比两份状态，比逐字段列一遍更不容易漏。
-    ///
-    /// 【拿不到摘要时返回 false】编不出来说明在线状态本身有问题（被半写、超预算）；
-    /// 那种时刻「多覆盖一次」不会让情况更好，交给既有的补缺路径。
+    /// Whether this payload would change the **parameter authority** (curves / parameter
+    /// block / track settings). Compares `restore_digest` of both states (persisted form,
+    /// display arrays stripped); returns false when no digest can be built.
     fn payload_changes_the_authority(
         document: &super::document::DocumentSession,
         payload: &crate::state_channel::EditState,
@@ -736,11 +635,9 @@ impl ExtensionOwner {
         let live = document.edits.lock_or_recover_ranked(sync::LockRank::Edits);
         Self::restore_digest(&live) != Some(payload_digest)
     }
-    /// 宿主图的形状摘要：**它是等待时间的唯一时钟**（T-D3）。
-    ///
-    /// 【为什么是摘要而不是计数】"宿主有没有动过"要一次比较得出结论。把
-    /// `track_bindings` / `regions` / `region_items` 一起哈希，任何一次真实的交付
-    /// 都会改变它，而我们的轮询不会 —— 于是"十秒"第一次真的是"十秒宿主没动"。
+    /// Shape digest of the host graph: **the only clock of the wait** (T-D3). It hashes
+    /// `track_bindings` / `regions` / `region_items`; real deliveries change it, our polling
+    /// does not.
     pub(super) fn restore_signature(&self, document: &super::document::DocumentSession) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
@@ -759,48 +656,37 @@ impl ExtensionOwner {
             .hash(&mut hasher);
         hasher.finish()
     }
-    /// 是否还有一份**没合入**的持久化载荷（组件状态或 ARA 存档）。
-    ///
-    /// 【为什么需要这个只读问题】存档路径必须能判断"内存里的编辑是不是用户的数据"。
-    /// 载荷还在 ⇒ 不是。见 `DocumentSession::has_unmerged_restore`。
+    /// Whether an **unmerged** persisted payload (component state or ARA archive) remains.
+    /// The save path uses it to tell whether in-memory edits are user data; see
+    /// `DocumentSession::has_unmerged_restore`.
     pub(crate) fn has_pending_restore(&self) -> bool {
         self.pending_restore.lock_or_recover().is_some()
     }
-    /// 未合入载荷的编码形式（存档路径的兜底：宁可交回它，也不交空块）。
+    /// Encoded form of the unmerged payload (save-path fallback: hand it back rather than an
+    /// empty block).
     pub(crate) fn pending_restore_bytes(&self) -> Option<Vec<u8>> {
         self.pending_restore
             .lock_or_recover()
             .as_ref()
             .and_then(|state| state.encode().ok())
     }
-    /// 调用方持文档transaction；恢复候选集由宿主区域分配收窄，不按名称/旧序号猜测。
-    ///
-    /// 【为什么外面再包一层】恢复失败此前只有调用点的 `log::warn!`，用户与诊断包都
-    /// 看不到"参数到底读回来没有"。包装层把结果写进 `restore_status`，四个调用点
-    /// 不必各自重复这件事。
-    ///
-    /// 【T-D3：等待只由宿主图的变化推进】旧实现用"我们 poll 了多少次"当预算，
-    /// 于是界面刷新得越快、预算烧得越快，10 秒的窗口能打印出 38.2 秒。现在只有一个
-    /// 起点：图签名最后一次变化的时刻。签名不变且超过 `RESTORE_WAIT_WINDOW` 才报一次
-    /// "没等到"，之后**不再重报**，直到宿主图再次变化。
+    /// The caller holds the document transaction; the restore candidate set is narrowed by
+    /// the host region assignment, never guessed by name/old index. Wraps the inner merge so
+    /// the result lands in `restore_status`. T-D3: waiting advances only on host-graph
+    /// changes; "not received" is reported once after `RESTORE_WAIT_WINDOW` with an unchanged
+    /// signature (see the docs page).
     pub(in crate::render) fn merge_pending_restore(
         &self,
         document: &super::document::DocumentSession,
     ) -> Result<(), String> {
-        // 【为什么要先看有没有载荷】成功路径会 `take()` 掉 pending；只有"进来时有、
-        // 出去时没有"才说明这一次真的把状态合进去了。没有这个前提，一个从未收到
-        // 载荷的实例也会被记成"恢复成功"。
+        // Check for a payload first: success `take()`s pending, so "had one on entry, none on
+        // exit" is what proves a merge happened.
         if !self.pending_restore.lock_or_recover().is_some() {
             return Ok(());
         }
-        // 【同一份用户数据已经在位 ⇒ 消费掉它，什么都不做】见 `DocumentSession::last_merged`：
-        // 宿主按一次 Ctrl+Z 会把同一份组件状态交给每一个实例，而其中**只有一个**需要
-        // 真的合入。旧实现在这里没有判据（摘要含 `revision`，恒不相等），于是 52 个
-        // 实例各跑一次全量合入 + 各自推进 `render_epoch`，紧接着 146 条渲染失效请求。
-        //
-        // 【必须**消费**掉，不能留着】留着会让下一次 `refresh_document` 再试一遍，
-        // 而它永远不会成功（那份用户数据已经在位了）—— 于是"还有未合入载荷"恒为真，
-        // 存档路径的守卫会让此后所有新编辑都不落盘。
+        // Same user data already in place: consume it and do nothing (see
+        // `DocumentSession::last_merged`). It must be **consumed**, else "unmerged payload
+        // remains" stays true and the save-path guard stops persisting all new edits.
         if let Some(digest) = self
             .pending_restore
             .lock_or_recover()
@@ -811,7 +697,7 @@ impl ExtensionOwner {
                 *self.pending_restore.lock_or_recover() = None;
                 self.reset_restore_budget();
                 self.note_restore_applied();
-                // 【同上：Debug + 限流】见 `restore_state` 里同一条读数的说明。
+                // Debug + rate limited, as in `restore_state`.
                 hifishifter_kernel::log_limiter::emit_limited_key(
                     log::Level::Debug,
                     "ara.restore.duplicate",
@@ -839,7 +725,7 @@ impl ExtensionOwner {
             )
         };
         if changed {
-            // 宿主动了 ⇒ 退避失效，立刻重试一次（否则"改完工程还得再等十秒"）。
+            // Host moved: invalidate the backoff and retry at once.
             *self.restore_next_attempt.lock_or_recover() = None;
             *self.restore_pending_reason.lock_or_recover() = None;
         }
@@ -853,7 +739,7 @@ impl ExtensionOwner {
             }
         }
         self.restore_attempts.fetch_add(1, Ordering::Relaxed);
-        // 摘要要在 inner 之前取：成功路径会把 pending `take()` 掉。
+        // Take the digest before inner: success `take()`s pending.
         let pending_digest = self
             .pending_restore
             .lock_or_recover()
@@ -878,8 +764,8 @@ impl ExtensionOwner {
                         *self.restore_next_attempt.lock_or_recover() =
                             Some(now + RESTORE_RETRY_INTERVAL);
                     } else if !reported {
-                        // 仍有载荷挂着（文档未就绪 / 空轨 / 缺 fade 元数据）：不是失败，
-                        // 只是还不能收口。
+                        // Payload still pending (document not ready / empty track / missing fade
+                        // metadata): not a failure, just not closable yet.
                         self.note_restore_pending();
                         if self.restore_pending_reason.lock_or_recover().is_none() {
                             *self.restore_pending_reason.lock_or_recover() =
@@ -888,12 +774,12 @@ impl ExtensionOwner {
                     }
                 } else {
                     self.note_restore_applied();
-                    // 存档通道的读数：合入发生的时刻（诊断包里回答"到底合进去了没有"）。
+                    // Archive channel reading: when the merge happened (diagnostics).
                     document.note_archive_merged();
                     if let Some(digest) = pending_digest {
                         *self.restore_applied_digest.lock_or_recover() = Some(digest);
-                        // 【文档级水位】同一份用户数据的第二份交付（下一个实例、下一次
-                        // 组件状态重交）据此直接消费，不再合一遍。
+                        // Document-level watermark: a second delivery of the same user data
+                        // is consumed directly.
                         document.note_payload_merged(digest);
                     }
                     self.reset_restore_budget();
@@ -908,21 +794,12 @@ impl ExtensionOwner {
         result
     }
 
-    /// 【T18】`reconcile` 的身份失败属于"等宿主图重建"还是"真失败"。
-    ///
-    /// 【为什么抽成纯函数】它是本轮的**唯一判据**，而它决定用户看到"还在等"还是
-    /// "没读回来" —— 那两句话的可执行动作完全相反。纯函数让六个边界可单测，
-    /// 不必构造一整份 ARA 文档。
-    ///
-    /// 【为什么按措辞判而不是错误类型】`reconcile` 返回 `Result<(), String>`
-    /// （`state_channel` 不依赖本模块的错误类型），三条身份错误都带 `identity`：
-    /// "ARA edit identity missing…" / "…missing or ambiguous in rebuilt host graph" /
-    /// "ARA saved edit identities are ambiguous…"。其余错误（修订号耗尽）是真失败。
+    /// T18: whether an identity failure of `reconcile` means "waiting for the host graph to
+    /// rebuild" or a real failure. A pure function so the boundaries are unit-testable; it
+    /// judges by wording because `reconcile` returns `Result<(), String>`.
     pub(crate) fn classify_restore_identity_error(error: &str) -> RestoreIdentityVerdict {
-        // 【为什么是 `identit` 而不是 `identity`】`state_channel` 的三条措辞分别是
-        // "identity missing"、"identity missing or ambiguous" 与
-        // **"identities are ambiguous"** —— 第三条是复数，用全词会漏掉它，
-        // 而那正是"两条存档记录指向同一条宿主轨"这个最需要继续等的形状。
+        // `identit`, not `identity`: the third wording is plural ("identities are ambiguous")
+        // and is the shape that most needs continued waiting.
         if error.contains("identit") {
             RestoreIdentityVerdict::AwaitingHostGraph
         } else {
@@ -941,9 +818,9 @@ impl ExtensionOwner {
             self.note_restore_waiting("document-not-ready");
             return Ok(());
         }
-        // 【为什么先看 timeline】`assigned_timeline` 在时间线还没发布时会返回
-        // "host timeline unavailable"；把它当失败会让正常重开过程显示
-        // `RestoreUnresolved`。这里把它归为"还在等宿主收口"，并留下可读原因。
+        // Check the timeline first: `assigned_timeline` returns "host timeline unavailable"
+        // before publication; treating that as failure would show `RestoreUnresolved` during
+        // a normal reopen, so classify it as "waiting for the host" with a readable reason.
         if document
             .timeline
             .lock_or_recover_ranked(sync::LockRank::Timeline)
@@ -954,7 +831,8 @@ impl ExtensionOwner {
         }
         let host = self.assigned_timeline(document)?;
         if host.tracks.is_empty() {
-            // 空轨组件仍能恢复私有参数分组；不借零音频scope恢复其它轨的源曲线。
+            // An empty-track component can still restore private parameter groups; do not
+            // borrow a zero-audio scope to restore other tracks' source curves.
             if saved.params.is_empty() && saved.tracks.is_empty() && saved.authority.is_pristine() {
                 let mut edits = document.edits.lock_or_recover_ranked(sync::LockRank::Edits);
                 edits.groups = saved.groups.clone();
@@ -968,9 +846,9 @@ impl ExtensionOwner {
             }
             return Ok(());
         }
-        // 【候选集只收本实例被分配的轨道】组件状态是**逐实例**的存档：它只带本实例
-        // 服务的那些轨。文档级存档走 `DocumentSession::merge_archive_restore`，
-        // 候选集是整份 `track_bindings` —— 两条通道的视野本来就不同。
+        // Candidates are only the tracks assigned to this instance: component state is a
+        // per-instance save. The document-level archive uses
+        // `DocumentSession::merge_archive_restore` with all of `track_bindings`.
         let allowed: BTreeSet<_> = host.tracks.iter().map(|t| t.id.clone()).collect();
         let bindings: crate::state_channel::TrackBindings = document
             .track_bindings
@@ -979,9 +857,8 @@ impl ExtensionOwner {
             .filter(|(id, _)| allowed.contains(*id))
             .map(|(id, identity)| (id.clone(), identity.clone()))
             .collect();
-        // 【合入的核心已经搬到文档上】`DocumentSession::merge_restore_locked` 是
-        // **文档级**存档与**逐实例**组件状态共用的那一份实现 —— 两份实现迟早会漂移，
-        // 而"漂移"在这里的代价正是"重开工程后参数没读回来"。
+        // The merge core lives on the document: `DocumentSession::merge_restore_locked` is
+        // shared by the document archive and per-instance component state, so they cannot drift.
         match document.merge_restore_locked(saved, &host, &bindings)? {
             super::document::RestoreMerge::Merged => {
                 *pending = None;
@@ -994,24 +871,17 @@ impl ExtensionOwner {
         }
     }
 
-    /// 保存前重新核对完整宿主图；歧义或中间编辑态不能伪装成可恢复的state。
+    /// Re-checks the full host graph before saving; ambiguity or intermediate edit states
+    /// must not pose as restorable state.
     ///
-    /// 【契约】只有"调用方给的 state stream 非法"才可能失败；**任何**图未就绪、
-    /// flush 超时、reconcile 失败、fade 元数据在途、payload 超限都降级为"返回当前
-    /// 可用的最佳载荷"。宿主把 `getState` 的失败当成"插件存档失败"，而那比保存一份
-    /// 稍旧的快照糟得多。
+    /// Contract: only an invalid caller-supplied state stream may fail; every other problem
+    /// (graph not ready, flush timeout, reconcile failure, fade metadata in flight, oversized
+    /// payload) degrades to returning the best available payload, since a `getState` failure
+    /// is worse than a slightly older snapshot.
     pub fn encode_state(&self) -> Result<Vec<u8>, String> {
-        // 【WP-1 读数：宿主到底来取过没有】"宿主会不会把我们的曲线写进撤销点"这个问题
-        // 此前只有间接证据（`[undo] snapshot scope=document` 0 条）。那一条只能证明
-        // **我们那条分支**没跑 —— 而它没跑既可能是判据写错，也可能是宿主根本没来取。
-        // 这里数的是后者：`getState` 在关块窗口里被调了几次。
-        //
-        // 【为什么在函数最开头】`Undo_EndBlock2` 的每一次回调都要计入，包括"图还没就绪"
-        // 那条提前返回的分支 —— 那正是加载窗口里最常走的一条。
-        //
-        // 【为什么还要量耗时】"宿主来了，但它来取的那一份有多贵"是同一个问题的另一半：
-        // 关块在宿主主线程上同步发生，`getState` 里多花一毫秒就是工程多冻一毫秒。
-        // 计数器回答"来没来"，`ClosingGetState` 回答"来了多久"。
+        // WP-1 reading: did the host fetch at all. Must be first so every `Undo_EndBlock2`
+        // callback counts, including early returns; the closing-block timing is measured by
+        // `ClosingGetState` (see the docs page).
         let _closing = ClosingGetState::enter();
         let document = self
             .document
@@ -1019,17 +889,10 @@ impl ExtensionOwner {
             .as_ref()
             .and_then(std::sync::Weak::upgrade);
         let (edits, capture_edits) = if let Some(document) = document {
-            // 【为什么 flush 失败不再传播】actor 可能正在跑一次长合成；等 10 秒再失败
-            // 会把宿主保存线程冻住，而且仍然存不下。短预算 + 用当前权威继续编码。
-            // 【关块期间不做 actor flush】`Undo_EndBlock2` 会同步回调本函数来生成
-            // 撤销快照。此时块之所以能关，正是因为**所有在途参数写入都已回执**
-            // （`finish_if_idle` 的 `requests.is_empty()` 判据），`edits` 已经是最新。
-            // 再等一次 200 ms 的 actor flush 只会在宿主主线程上白等 —— 现场那条
-            // `flush before save failed ... saving the committed state` 就是它超时
-            // 之后留下的，而超时意味着宿主拿到的是"可能缺最后一笔"的快照。
-            //
-            // 普通保存（用户按 Ctrl+S、宿主自动存档）仍然走 flush：那时没有
-            // "请求已全部回执"这条保证。
+            // A flush failure is not propagated (a long synthesis may be running; a short
+            // budget, then encode the current authority). No actor flush while closing an undo
+            // block: all in-flight writes are already acknowledged (`finish_if_idle`), and a
+            // 200 ms wait would stall the host main thread. Normal saves still flush.
             let closing_undo_block = document.host_undo.is_closing_block();
             if !closing_undo_block {
                 if let Err(error) =
@@ -1044,13 +907,9 @@ impl ExtensionOwner {
                 .transaction
                 .lock_or_recover_named(DOCUMENT_TRANSACTION, sync::LockRank::Transaction);
             if !document.model_settled.load(Ordering::Acquire) {
-                // 【级别：正常路径，不是告警】FX 创建时宿主先 `getState` 再 `setActive`，
-                // 于是**每一次正常加载**都会命中一次"图还没就绪"。写成 WARN，现场 81 条
-                // 正常路径的噪声会把真正的 WARN 淹掉。
-                //
-                // 【为什么仍然保留一条升级】连续命中说明宿主根本没把图交给我们（或我们
-                // 一直没收敛），那时用户每次保存拿到的都是上一份快照 —— 那是需要人看
-                // 一眼的结论。第一次只记 Debug，跨过阈值才升成 Warn。
+                // Normal path, not an alarm: at FX creation the host calls `getState` before
+                // `setActive`, so every normal load hits "graph not ready" once. Consecutive hits
+                // escalate to Warn after the threshold (see the docs page).
                 const ESCALATE_AFTER: u32 = 8;
                 let seen = self.save_before_ready.fetch_add(1, Ordering::AcqRel) + 1;
                 if seen >= ESCALATE_AFTER {
@@ -1088,8 +947,7 @@ impl ExtensionOwner {
                     .unwrap_or_else(default_edit_state_bytes);
                 return self.wrap_component_state(edits, None);
             }
-            // 【图就绪 ⇒ 连续计数清零】见上面 `save_before_ready` 的说明：
-            // 只有"连续"命中才升级成 WARN，一次正常加载不该留下永久噪声。
+            // Graph ready: reset the consecutive counter (only consecutive hits escalate).
             self.save_before_ready.store(0, Ordering::Release);
             if let Err(error) = self.merge_pending_restore(&document) {
                 log::warn!("[ara] merge pending restore before save failed: {error}");
@@ -1103,8 +961,9 @@ impl ExtensionOwner {
                 }
                 edits.clone()
             };
-            // 分析结果写在 live 时间线的 take 字段；`EditState` 是另一份存档权威。
-            // 保存前收一次，否则本次分析永远进不了下一次 getState / ARA 存档。
+            // Analysis results live in the live timeline's take field while `EditState` is the
+            // other save authority; collect once before saving, or this analysis never reaches
+            // the next getState / ARA save.
             // The enclosing save already owns `document.transaction`. Re-entering
             // workspace_timeline() would wait forever on that non-recursive mutex.
             // Release the edits guard before projecting the timeline as well.
@@ -1113,15 +972,11 @@ impl ExtensionOwner {
                 local.capture_take_syllables(timeline);
                 local.prune_take_syllables(timeline);
             }
-            // 【关块期间的载荷必须是**文档级**完整快照】见 `encode_state` 的调用方：
-            // `Undo_EndBlock2` 会同步回调本函数来生成撤销快照。而权威是**文档级**的
-            // （`DocumentSession.edits` 被 53 个实例共享），载荷却是**实例级**的 ——
-            // 视图/编辑器形态的实例甚至没有 renderer 分配，`assigned_timeline` 的
-            // `tracks` 为空 ⇒ `allowed` 为空 ⇒ 载荷里一条曲线都没有。于是宿主存下一个
-            // 空撤销点，Ctrl+Z 之后参数线纹丝不动（现场 16 次
-            // `block closed: nothing to flush`）。
-            //
-            // 普通保存仍按实例裁剪：那是 ARA 的存档契约（一个组件只拥有它被分配的轨）。
+            // While closing an undo block the payload must be the full document-level snapshot:
+            // the authority is document-level (shared by all instances) while the payload is
+            // per instance, and a view-only instance has no renderer assignment, so pruning
+            // would leave an empty undo point. Normal saves still prune per instance (the ARA
+            // save contract).
             if closing_undo_block {
                 hifishifter_kernel::log_limiter::emit_limited_key(
                     log::Level::Debug,
@@ -1147,18 +1002,16 @@ impl ExtensionOwner {
                             .iter()
                             .map(|clip| clip.id.clone())
                             .collect::<BTreeSet<_>>();
-                        // 【曲线按**根轨**裁剪】权威是 root 作用域的：一个组件只服务它被分配
-                        // 的那些轨，所以只保留这些根上的 run。不裁剪会让一个组件把另一个组件
-                        // 的参数写进自己的存档（两个组件共享同一 source/modification 身份时
-                        // 尤其明显）。
+                        // Curves are pruned by **root track** (authority is root-scoped), so a
+                        // component never saves another component's parameters.
                         local.authority.retain_roots(&allowed);
-                        // 音节缓存按 Clip 身份裁剪：它真实持有的片段就是本组件保存时
-                        // 可见的 clip 集，与 authority 的 root 作用域互相独立。
+                        // The syllable cache is pruned by clip identity, independent of the
+                        // authority's root scope.
                         local.prune_take_syllable_clips(&clips);
                         if !local.fades.is_empty() {
                             let items = document.fade_items_locked(&clips);
-                            // 【为什么这里不再失败】fade 元数据在途时保留整份 fade 表；
-                            // 恢复端会按 clip 身份逐条 reconcile，丢几条好过整份存不下。
+                            // Do not fail: keep the whole fade table while metadata is in
+                            // flight; restore reconciles per clip identity.
                             if items.is_empty() && !clips.is_empty() {
                                 log::warn!(
                                 "[ara] fade ownership metadata pending; saving the unpruned fades"
@@ -1177,8 +1030,9 @@ impl ExtensionOwner {
                     }
                 }
             }
-            // 存档携带分析基线缓存：它不是编辑真相，但冷恢复渲染需要“原始值”
-            // 才能计算用户曲线相对源音高的偏移。authority 仍只存显式编辑。
+            // The save carries the analysis baseline cache: not edit truth, but cold-restore
+            // rendering needs the original values to offset user curves against the source
+            // pitch. The authority still stores explicit edits only.
             for (root, base) in document.baseline_snapshot() {
                 if let Some(params) = local.params.get_mut(&root) {
                     params.pitch_orig = base.pitch_orig;
@@ -1205,9 +1059,9 @@ impl ExtensionOwner {
                 }
             }
         } else if self.bound_once.load(Ordering::Acquire) {
-            // 【为什么不能落到 Capture 分支】这个实例曾经绑定过 ARA，只是文档已经
-            // 关闭。Capture 的 `self.edits` 从未被 ARA 写过；序列化它等于用一份空
-            // 状态覆盖用户全部编辑。保留最后一份成功载荷（或尚未合入的恢复载荷）。
+            // Must not fall into the Capture branch: this instance was bound to ARA and its
+            // document closed; serializing Capture's never-written `self.edits` would overwrite
+            // all user edits with an empty state. Keep the last good payload.
             let edits = self
                 .last_ara_state
                 .lock_or_recover()
@@ -1221,13 +1075,9 @@ impl ExtensionOwner {
                 .unwrap_or_else(default_edit_state_bytes);
             (edits, None)
         } else {
-            // 【Capture 形态：用户曲线在会话上，不在这里】`self.edits` 从未被任何
-            // Capture 生产路径写过 —— 序列化它只会得到一个语法合法、语义为空的
-            // `EditState`（那正是"重开工程参数全丢"的直接原因）。真正的权威是
-            // `EditorSession::timeline`，见 `editor::capture_edits`。
-            //
-            // `edits` 仍然写一份默认 `EditState`：`restore_state` 要能把它读回来，
-            // 而 ARA 字段在 Capture 下本来就该是空的。
+            // Capture: user curves live on the session (`EditorSession::timeline`, see
+            // `editor::capture_edits`), not in `self.edits`, which no Capture path writes.
+            // `edits` still carries a default `EditState` so `restore_state` can read it back.
             let edits = self
                 .pending_restore
                 .lock_or_recover()
@@ -1246,16 +1096,14 @@ impl ExtensionOwner {
         self.wrap_component_state(edits, capture_edits)
     }
 
-    /// 保存 Capture 用户编辑：优先 live 会话，其次恢复载荷，最后 owner 暂存。
-    ///
-    /// 【为什么顺序不能反】live 编辑是用户刚做的事，最权威；恢复载荷是"还没合入
-    /// 时间线"的存档；owner 暂存是"连会话都还没建"。反过来会让一次保存把用户刚
-    /// 画的曲线覆盖成旧存档。
+    /// Saves Capture user edits: live session first, then the restore payload, then the
+    /// owner's stash. The order must not be reversed or a save would overwrite fresh curves
+    /// with an old archive.
     pub(super) fn capture_edits_for_save(&self) -> Option<Vec<u8>> {
         match self.capture_session_if_initialized() {
             Some(session) => {
-                // 【为什么不是只看 `is_loaded`】恢复后、actor 第一次加载前，时间线可能
-                // 已经被写入（恢复路径/测试）；那仍是 live 权威，不能回落到空载荷。
+                // Not just `is_loaded`: after restore and before the actor's first load the
+                // timeline may already be written; that is still the live authority.
                 let live = if session.is_loaded() || session.has_live_capture_edits() {
                     if let Err(error) =
                         session.flush_with_budget(std::time::Duration::from_millis(200))
@@ -1281,36 +1129,26 @@ impl ExtensionOwner {
         }
     }
 
-    /// 把 `EditState` 字节与 Capture 清单包成组件 state。
-    ///
-    /// 【为什么清单只带路径】PCM 在 sidecar 文件里（见 `capture::sidecar`）：
-    /// 组件 state 的预算是 `MAX_COMPONENT_STATE`（64 MiB），而 4 分钟立体声 96 kHz 已是 184 MB，何况组件 state
-    /// 会进宿主的每一次保存与撤销快照。清单是几 KB。
+    /// Wraps `EditState` bytes and the Capture manifest into component state. The manifest
+    /// carries only paths; PCM lives in sidecar files (see `capture::sidecar`).
     pub(super) fn wrap_component_state(
         &self,
         edits: Vec<u8>,
         capture_edits: Option<Vec<u8>>,
     ) -> Result<Vec<u8>, String> {
         let mut capture = self.capture.manifest();
-        // 事件起点是实例级事实，必须随组件 state 持久化：宿主下一次只报绝对域时，
-        // 插件仍能把它映射回事件本地时间轴。
+        // The event origin is an instance-level fact and must persist with component state, so
+        // an absolute-only host report can still be mapped back to the event timeline.
         if let Some(origin) = self.event_origin_samples() {
             capture["eventOriginSamples"] = serde_json::json!(origin);
         }
         let has_takes = capture["takes"]
             .as_array()
             .is_some_and(|takes| !takes.is_empty());
-        // 事件起点即使还没有 take 也要持久化：下一次播放宿主可能只报绝对域。
+        // Persist the event origin even without a take.
         let has_capture_meta = has_takes || self.event_origin_samples().is_some();
-        // 【为什么没有 Capture 数据时返回**裸** `EditState` 字节】两重理由：
-        //
-        // 1. 那些实例没有任何额外信息要存，套一层容器纯是开销；
-        // 2. 更重要的是**兼容性**：此前 `encode_state` 的输出就是 `EditState` 的
-        //    编码（ARA 路径下是一段 JSON）。加容器会让每一个既有消费者与既有工程
-        //    都读到看不懂的东西 —— 而它们本来完全正常。
-        //
-        // 于是格式变成"有 Capture 数据才是容器，否则是历史格式"，而 `decode`
-        // 两种都认。这条不对称是有意的：新信息需要新格式，旧信息不需要。
+        // Without Capture data return the bare `EditState` bytes (legacy format, compatible with
+        // existing consumers and projects); `decode` accepts both. The asymmetry is intended.
         let capture_edits = capture_edits.filter(|bytes| !bytes.is_empty());
         if !has_capture_meta && capture_edits.is_none() {
             return Ok(edits);

@@ -1,26 +1,17 @@
 use super::*;
 
-/// **输出源切换必须去咔：第一块原样，第二块不得阶跃。**
-///
-/// 【为什么这是问题一 1c 的回归】咔声位置不固定的三个来源之一是"上一轮播放收在
-/// `Raw`、这一轮首块是 `Processed`"。那种场合 `primed` 逻辑会整段跳过去咔，
-/// 用户听到一次硬切。这条钉住"种类变化就淡化"。
+/// An output source switch must be de-clicked (first block as-is, second block no step): a kind
+/// change fades even when the previous pass ended on another source.
 #[test]
 fn a_source_kind_change_on_the_first_block_still_fades() {
     let owner = insert_owner();
-    // 【为什么先录一段】首块淡入只作用于 **Capture 播放通路**（未绑定 + 有素材）：
-    // 那才是"我们自己算出来的内容从任意相位开始"的形状。没有素材时本流是"未录制、
-    // 不动输出"，不该被淡化。
+    // Record first: the first-block fade-in only applies to the Capture playback path (material).
     record(&owner, 256);
     owner.sync_raw_tape();
     let stream = ProcessStream::Realtime;
-    // 【T-S1-4：块长必须覆盖整条淡化带】Raw → Processed 是**同一段素材的两种处理**，
-    // 走 20 ms 等功率交叉。用 64 帧的块去验一条 960 帧的淡化，"最后一帧到达新值"
-    // 这条断言必然不成立 —— 那不是回归，是断言写错了对象。这里用与淡化带同宽的块，
-    // 让"从旧值走到新值"在一屏之内可见。
+    // T-S1-4: the block must cover the whole 20 ms Raw -> Processed crossfade band.
     let frames = super::OUTPUT_WIDE_CROSSFADE_FRAMES;
-    // 缓冲必须活到 `apply_output_declick` 返回之后：clang 里的临时 Vec 会在闭包
-    // 返回时被释放，指针立刻变野指针（实测 STATUS_STACK_BUFFER_OVERRUN）。
+    // The buffer must outlive `apply_output_declick` (a temporary Vec would dangle).
     let mut first_left = vec![0.5_f32; frames];
     let mut first_right = vec![0.5_f32; frames];
     let mut first_planes = [first_left.as_mut_ptr(), first_right.as_mut_ptr()];
@@ -30,12 +21,10 @@ fn a_source_kind_change_on_the_first_block_still_fades() {
         channel_buffers: first_planes.as_mut_ptr(),
     };
 
-    // 第一块：真首块（种类 4 = Raw，**我们自己算出来的内容**）。
+    // First block: a real first block (kind 4 = Raw, content we computed ourselves).
     //
-    // 【契约变了】旧实现"真首块一律原样输出"，理由只对**透传**成立（透传的样本就是
-    // 宿主正在播的东西，它自己已经连续）。当第一块是我们算出来的内容时，它从哪一
-    // 相位开始是任意的 —— 从零直接跳到块内波形就是一次标准的起播咔。现在它按
-    // `OUTPUT_FIRST_BLOCK_FADE_FRAMES`（5 ms）淡入，之后保持满幅。
+    // Computed content starts at an arbitrary phase, so a real first block fades in over
+    // `OUTPUT_FIRST_BLOCK_FADE_FRAMES` (5 ms); only pass-through is output as-is.
     owner.output_token[stream.index()].store(4, std::sync::atomic::Ordering::Release);
     unsafe {
         owner.apply_output_declick(
@@ -62,7 +51,7 @@ fn a_source_kind_change_on_the_first_block_still_fades() {
         "淡入之后必须保持满幅"
     );
 
-    // 第二块：换到 Processed（种类 2），内容也完全不同。
+    // Second block: switch to Processed (kind 2) with completely different content.
     let mut second_left = vec![1.0_f32; frames];
     let mut second_right = vec![1.0_f32; frames];
     let mut second_planes = [second_left.as_mut_ptr(), second_right.as_mut_ptr()];
@@ -79,7 +68,7 @@ fn a_source_kind_change_on_the_first_block_still_fades() {
             frames,
         )
     };
-    // 开头必须还在旧值附近（从 0.5 走向 1.0），不能第一帧就是 1.0。
+    // The start must still be near the old value (0.5 heading to 1.0), not 1.0 at the first frame.
     assert!(
         second_left[0] < 0.9,
         "源切换的第一帧必须留在旧值附近（实测 {}）",
@@ -90,8 +79,7 @@ fn a_source_kind_change_on_the_first_block_still_fades() {
         "淡化的最后一帧必须到达新值（实测 {}）",
         second_left[frames - 1]
     );
-    // 等功率：中点两侧各 0.707。旧值 0.5、新值 1.0 ⇒ 中点应为
-    // `0.5·cos + 1.0·sin` ≈ 1.06 —— **高于**线性混合的 0.75，这正是"没有能量凹陷"。
+    // Equal power: about 1.06 at the midpoint, above the linear blend's 0.75 (no energy dip).
     let middle = second_left[frames / 2];
     let expected = 0.5 * std::f32::consts::FRAC_1_SQRT_2 + 1.0 * std::f32::consts::FRAC_1_SQRT_2;
     assert!(
@@ -104,19 +92,16 @@ fn a_source_kind_change_on_the_first_block_still_fades() {
     );
 }
 
-/// **本流从未去过咔、但上一轮停在另一种源上时，首块也要淡化。**
-///
-/// 【为什么单独一条】`primed_kind` 的语义是"本流已知的最后种类"。上一轮播放收在
-/// `Raw`，`primed_kind` 停在 4；这一轮第一块就是 `Processed`（种类 2）——
-/// `first_kind != kind` 分支必须触发淡化，而不是走"真首块原样输出"。
+/// A stream whose previous pass stopped on another source must fade its first block too
+/// (`first_kind != kind`, not the "real first block as-is" branch).
 #[test]
 fn a_carryover_source_kind_still_triggers_a_fade() {
     let owner = insert_owner();
-    // 同上：首块淡入只在 Capture 播放通路上生效。
+    // Same: the first-block fade-in only applies on the Capture playback path.
     record(&owner, 256);
     owner.sync_raw_tape();
     let stream = ProcessStream::Realtime;
-    // 块长必须容得下首块的 5 ms 淡入带（否则"淡入之后满幅"这条断言无从成立）。
+    // The block must fit the 5 ms first-block fade band.
     let frames = super::OUTPUT_FIRST_BLOCK_FADE_FRAMES;
     let mut tail_left = vec![0.5_f32; frames];
     let mut tail_right = vec![0.5_f32; frames];
@@ -127,12 +112,12 @@ fn a_carryover_source_kind_still_triggers_a_fade() {
         channel_buffers: tail_planes.as_mut_ptr(),
     };
 
-    // 上一轮：输出过 Raw（种类 4），给 tail 留下 0.5。
+    // Previous pass: Raw output (kind 4), leaving 0.5 in the tail.
     owner.output_token[stream.index()].store(4, std::sync::atomic::Ordering::Release);
     unsafe {
         owner.apply_output_declick(stream, &mut crate::audio_abi::output_bus(&mut tail), frames)
     };
-    // 上一轮首块是 `Raw`（我们算出来的内容）⇒ 现在按 5 ms 淡入，之后满幅。
+    // The previous first block was `Raw` (computed): it fades in over 5 ms, then full scale.
     let fade = super::OUTPUT_FIRST_BLOCK_FADE_FRAMES;
     assert!(
         tail_left[0] < 0.05,
@@ -145,7 +130,7 @@ fn a_carryover_source_kind_still_triggers_a_fade() {
         "淡入之后必须保持满幅"
     );
 
-    // 这一轮：首块直接是 Processed（种类 2），内容 1.0。
+    // This pass: the first block is Processed (kind 2) directly, content 1.0.
     let mut left = vec![1.0_f32; frames];
     let mut right = vec![1.0_f32; frames];
     let mut planes = [left.as_mut_ptr(), right.as_mut_ptr()];
@@ -169,11 +154,7 @@ fn a_carryover_source_kind_still_triggers_a_fade() {
     );
 }
 
-/// **透传的首块必须原样输出：那是宿主自己的信号，它已经连续。**
-///
-/// 【为什么这条必须与"首块淡入"并存】首块淡入只解决"我们自己算出来的内容从任意
-/// 相位开始"。透传的样本就是宿主正在播的东西 —— 给它加淡入等于削掉宿主音频的前
-/// 5 ms，而那既不是我们该做的事，也会让录制监听（`Recording`）少一截。
+/// A pass-through first block must be output as-is: it is the host's own continuous signal.
 #[test]
 fn a_passthrough_first_block_is_left_verbatim() {
     let owner = insert_owner();
@@ -189,19 +170,15 @@ fn a_passthrough_first_block_is_left_verbatim() {
         silence_flags: 0,
         channel_buffers: planes.as_mut_ptr(),
     };
-    // 种类 6 = `PassThrough`（宿主原声）。
+    // Kind 6 = `PassThrough` (host dry sound).
     owner.output_token[stream.index()].store(6, std::sync::atomic::Ordering::Release);
     unsafe {
         owner.apply_output_declick(stream, &mut crate::audio_abi::output_bus(&mut bus), frames)
     };
     assert_eq!(left, vec![0.5_f32; frames], "透传首块必须逐样本原样输出");
 }
-/// **"透传宿主原声 → 处理结果"必须淡入，而不是把两段内容叠在一起。**
-///
-/// 【为什么与上一条不同】`PendingSynthesis` / `PassThrough` 输出的是宿主原声，
-/// `Processed` 输出的是神经声码器结果。两者内容根本不同源，交叉淡化会把两段不同
-/// 内容叠加（听感是"两声并发"）。那种场合改为对结果做一次线性淡入：旧信号置零后
-/// `old * (1 - t) + current * t` 退化成 `current * t`。
+/// "Pass-through host dry sound -> processed result" must fade in, not crossfade (two different
+/// contents would sound as two voices).
 #[test]
 fn a_passthrough_to_processed_switch_fades_in_instead_of_crossfading() {
     let owner = insert_owner();
@@ -216,14 +193,14 @@ fn a_passthrough_to_processed_switch_fades_in_instead_of_crossfading() {
         channel_buffers: host_planes.as_mut_ptr(),
     };
 
-    // 第一块：透传宿主原声（种类 5 = PendingSynthesis）。
+    // First block: host dry sound passes through (kind 5 = PendingSynthesis).
     owner.output_token[stream.index()].store(5, std::sync::atomic::Ordering::Release);
     unsafe {
         owner.apply_output_declick(stream, &mut crate::audio_abi::output_bus(&mut host), frames)
     };
     assert_eq!(host_left, vec![0.8; frames], "透传首块原样输出");
 
-    // 第二块：处理结果（种类 2），内容 0.3。
+    // Second block: the processed result (kind 2), content 0.3.
     let mut left = vec![0.3_f32; frames];
     let mut right = vec![0.3_f32; frames];
     let mut planes = [left.as_mut_ptr(), right.as_mut_ptr()];
@@ -241,8 +218,7 @@ fn a_passthrough_to_processed_switch_fades_in_instead_of_crossfading() {
         )
     };
 
-    // 淡入：不应出现"宿主原声 × (1-t) + 结果 × t"的叠加值。
-    // 叠加会在 t≈0.5 处给出约 0.55，而纯淡入给出约 0.15。
+    // Pure fade-in gives about 0.15 at t = 0.5; a dry/result overlay would give about 0.55.
     let mid = left[frames / 2];
     assert!(
         mid < 0.25,

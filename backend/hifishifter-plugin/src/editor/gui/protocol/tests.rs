@@ -4,11 +4,9 @@ fn view() -> serde_json::Value {
     serde_json::json!({"version":1,"viewId":"view-1","id":7,"command":"ping"})
 }
 
-/// **不变量：版本/视图/编号三者同时正确才算一条请求。**
-///
-/// 【为什么钉死】三个平台各自实现回调，任何一处少判一个字段，都会让"另一个视图的
-/// 回执"或"上一个实例的迟到请求"落到本视图上 —— 那是串消息，不是崩溃，所以只能
-/// 靠这条测试守住。
+/// Invariant: a request needs the right version, view and id at the same time. Each platform
+/// implements its own callback; a missed field would let another view's receipt or a late request
+/// from a previous instance land here (cross-talk, not a crash).
 #[test]
 fn a_request_needs_version_view_and_a_bounded_id() {
     let text = view().to_string();
@@ -28,15 +26,13 @@ fn a_request_needs_version_view_and_a_bounded_id() {
         );
     }
     assert!(parse_request("not json", "view-1").is_none());
-    // 上限之上的消息在解析前就被拒：不做 JSON 解析就等于不给宿主 UI 线程机会。
+    // Oversized messages are rejected before parsing, so the host UI thread never parses them.
     let oversized = format!("{{\"pad\":\"{}\"}}", "x".repeat(MAX_MESSAGE_BYTES));
     assert!(parse_request(&oversized, "view-1").is_none());
 }
 
-/// **不变量：`.js` 必须是 `text/javascript`，`.wasm` 必须是 `application/wasm`。**
-///
-/// 【为什么钉死】这两条错了，浏览器**不会报错**，只会拒绝执行 —— 用户看到的是白屏，
-/// 日志里什么都没有。这是本方案里最贵的一类缺陷，所以给它一条测试。
+/// Invariant: `.js` is `text/javascript` and `.wasm` is `application/wasm`. A wrong type gives no
+/// browser error, only a refusal to execute: a blank page with nothing in the log.
 #[test]
 fn module_and_wasm_mime_types_are_exact() {
     assert_eq!(mime_for(Path::new("a/b/plugin.html")), "text/html");
@@ -52,18 +48,18 @@ fn module_and_wasm_mime_types_are_exact() {
     );
     assert_eq!(mime_for(Path::new("a/b/font.woff2")), "font/woff2");
     assert_eq!(mime_for(Path::new("a/b/noext")), "application/octet-stream");
-    // 大写扩展名来自用户文件系统，不是我们的产物；仍然要给出正确类型。
+    // Uppercase extensions come from user file systems; still return the right type.
     assert_eq!(mime_for(Path::new("A/B/INDEX.JS")), "text/javascript");
 }
 
-/// **不变量：自定义 scheme 只服务 `Resources/frontend` 之下的真实文件。**
+/// Invariant: the custom scheme serves only real files under `Resources/frontend`.
 #[test]
 fn asset_requests_cannot_escape_the_frontend_folder() {
     let root = std::env::temp_dir().join(format!("hfs-asset-{}", std::process::id()));
     std::fs::create_dir_all(root.join("assets")).unwrap();
     std::fs::write(root.join("plugin.html"), "<html></html>").unwrap();
     std::fs::write(root.join("assets/app.js"), "1").unwrap();
-    // 兄弟目录：前缀匹配会把它当成"在 root 之下"。
+    // Sibling directory: a plain prefix match would treat it as under root.
     let sibling = root.with_extension("evil");
     std::fs::create_dir_all(&sibling).unwrap();
     std::fs::write(sibling.join("secret.js"), "2").unwrap();
@@ -84,17 +80,15 @@ fn asset_requests_cannot_escape_the_frontend_folder() {
     ] {
         assert!(resolve_asset(&root, bad).is_none(), "{bad}");
     }
-    // 绝对路径的另一种写法：直接给一个存在的系统文件。
+    // Another absolute-path form: an existing system file.
     assert!(resolve_asset(&root, "/etc/passwd").is_none());
 
     std::fs::remove_dir_all(&root).ok();
     std::fs::remove_dir_all(&sibling).ok();
 }
 
-/// **不变量：回执里的任意字符都不会改变 JS 表达式的结构。**
-///
-/// 【为什么钉死】这条链路上带着用户数据（片段名、路径、错误文本）。一个没转义的
-/// 引号就能把"投递一条回执"变成"执行一段脚本"。
+/// Invariant: no character in a receipt can change the structure of the JS expression. The path
+/// carries user data, and one unescaped quote would turn "deliver a receipt" into "run a script".
 #[test]
 fn delivery_expressions_survive_hostile_payloads() {
     let payload = serde_json::json!({
@@ -106,7 +100,7 @@ fn delivery_expressions_survive_hostile_payloads() {
     let expression = js_expression(&payload);
     assert!(expression.starts_with("window.__hfsDeliver(JSON.parse('"));
     assert!(expression.ends_with("'))"));
-    // 表达式里不能出现未转义的引号（除了最外层那两个）。
+    // No unescaped quote may appear except the outermost two.
     let inner = &expression["window.__hfsDeliver(JSON.parse('".len()..expression.len() - 3];
     let mut escaped = false;
     for character in inner.chars() {
@@ -121,9 +115,8 @@ fn delivery_expressions_survive_hostile_payloads() {
         }
     }
     assert!(!escaped, "the payload must not end with a lone backslash");
-    // 反解析回原 JSON 文本：这是"表达式语义等于一条回执"的最直接证据。
-    // 【为什么单遍扫描而不是一串 `replace`】顺序敏感：先把 `\'` 折成 `'` 再折
-    // `\\\\` 会把 `\\\'` 折坏。单遍扫描没有顺序问题。
+    // Unescape back to the original JSON text, the most direct proof of the semantics. Single
+    // pass instead of chained `replace`: order matters (folding `\'` first corrupts `\\\'`).
     let mut unescaped = String::new();
     let mut chars = inner.chars();
     while let Some(character) = chars.next() {
@@ -150,7 +143,7 @@ fn delivery_expressions_survive_hostile_payloads() {
     assert_eq!(unescaped, payload);
 }
 
-/// **不变量：只有本 bundle 的 origin 可以导航。**
+/// Invariant: only the bundle's origin may be navigated to.
 #[test]
 fn only_the_bundle_origin_may_navigate() {
     assert!(is_allowed_navigation(PAGE_URL));

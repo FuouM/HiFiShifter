@@ -1,9 +1,12 @@
-//! 块级诊断环：最近若干块的 seqlock 快照。
+//! Per-block diagnostic ring: seqlock snapshots of the most recent blocks.
+//!
+//! Design notes: docs/backend/hifishifter-plugin/render/extension/trace.md
 use super::*;
-/// 块级诊断环的容量。256 块在 48 kHz/512 帧下约 2.7 秒的实时历史。
+/// Capacity of the block diagnostic ring: 256 blocks is about 2.7 s of history at
+/// 48 kHz / 512 frames.
 pub(super) const BLOCK_TRACE_CAPACITY: usize = 256;
 
-/// 一条块级记录。字段全部是原子，读者用 seqlock 校验一致性。
+/// One block record. All fields are atomics; readers validate with the seqlock.
 #[derive(Default)]
 pub(super) struct BlockTraceRecord {
     pub(super) seq: AtomicU64,
@@ -25,25 +28,22 @@ pub(super) struct BlockTraceRecord {
     pub(super) capture: AtomicU8,
     pub(super) capture_started: AtomicBool,
     pub(super) rung: AtomicU8,
-    // ── 宿主时间字段（`[capture] ctx` 用它回答"宿主到底给了什么"）──
+    // -- Host time fields (`[capture] ctx` answers "what did the host actually give") --
     pub(super) continuous: AtomicI64,
     pub(super) continuous_valid: AtomicBool,
     pub(super) music_bits: AtomicU64,
     pub(super) music_valid: AtomicBool,
-    /// 【为什么要 tempo】`[capture] ctx` 只打 `music=` 时，读者无法判断
-    /// "Music 分支为什么没生效"：那一条要求 `music` 与 `tempo` **同时**有效。
-    /// 现场日志里 `music=841.5(valid)` 连着几块不变，而 `counted=1` —— 只有
-    /// 把 tempo 也打出来，才能一眼区分"宿主没给 tempo"与"music 冻结了"。
+    /// Tempo is recorded because the Music branch needs `music` and `tempo` both valid.
     pub(super) tempo_bits: AtomicU64,
     pub(super) tempo_valid: AtomicBool,
-    /// `0` = 非循环；`1` = 循环且元数据完整；`2` = 循环但元数据不完整。
+    /// `0` = no loop; `1` = loop with complete metadata; `2` = loop with incomplete metadata.
     pub(super) cycle: AtomicU8,
     pub(super) rate_bits: AtomicU64,
-    /// 本块位置是否由**计数器**推进（见 `StreamBlock::counted`）。
+    /// Whether this block's position was advanced by the **counter** (see `StreamBlock::counted`).
     pub(super) counted: AtomicBool,
 }
 
-/// 预分配的块级环形记录（SPSC：音频线程写、actor/诊断读）。
+/// Preallocated block ring (SPSC: audio thread writes, actor/diagnostics read).
 pub(super) struct BlockTraceRing {
     pub(super) head: AtomicU64,
     pub(super) records: Vec<BlockTraceRecord>,
@@ -156,22 +156,15 @@ impl BlockTraceRing {
         record.seq.fetch_add(1, Ordering::Release);
     }
 
-    /// 最近一块的宿主上下文，格式化成 `[capture] ctx: …` 一行（测试用）。
-    ///
-    /// 【为什么只剩测试在用】生产路径要的是"这一行的**形状**变了没有"，那需要
-    /// `last_context` 的第二个返回值；只取整行会让每块都算"变了"（行里有位置）。
+    /// Latest host context formatted as one `[capture] ctx: ...` line (tests only;
+    /// production needs the shape key from `last_context`).
     #[cfg(test)]
     pub(super) fn last_context_line(&self) -> Option<String> {
         self.last_context().map(|(line, _)| line)
     }
 
-    /// 最近一块的上下文，同时给出**不含位置的形状键**。
-    ///
-    /// 【为什么要形状键】`[capture] ctx` 此前按整行去重，而行里带 `pos` —— 只要位置
-    /// 在走，每一块的整行都不同，于是它每块打一行：现场日志里 10162/26617 行是它。
-    /// 而这一行想回答的是"宿主此刻给的是什么**形状**"（钉住？有 continuous？music
-    /// 冻结？），位置本身由 `[capture] clock` 的汇总负责。按形状去重之后，一次播放
-    /// 只会在形状真的变化时打几行。
+    /// Latest block context plus a **shape key that excludes the position**, so the log
+    /// line can be deduplicated by shape.
     pub(super) fn last_context(&self) -> Option<(String, String)> {
         let head = self.head.load(Ordering::Acquire);
         if head == 0 {
@@ -179,7 +172,8 @@ impl BlockTraceRing {
         }
         let index = (head - 1) as usize % self.records.len();
         let record = &self.records[index];
-        // seqlock：读两遍一致才算稳定（音频线程可能正在写同一个槽）。
+        // seqlock: a read is stable only if both reads agree (the audio thread may be
+        // writing the same slot).
         let first = record.seq.load(Ordering::Acquire);
         if !first.is_multiple_of(2) {
             return None;
@@ -243,12 +237,10 @@ impl BlockTraceRing {
         let rate = f64::from_bits(rate_bits);
         let music = f64::from_bits(music_bits);
         let tempo = f64::from_bits(tempo_bits);
-        // 【`src=` 回答的是「这个数被用了吗」】现场反复问过同一个问题：`music=16677.1`
-        // （≈2.3 小时 @120 BPM）显然不是一个位置，那它会不会把我们带偏？答案在这一栏
-        // 里 —— `src` 是本块**实际采用**的位置来源。宿主给了一个荒谬的 music，而我们
-        // 用的是 `project`，那这条读数就从「可疑」变成了「已忽略」。
+        // `src=` is the position source actually used by this block, so an absurd `music`
+        // value reads as "ignored" rather than "suspicious".
         let source = PositionSource::from_code(position_source).map_or("?", |value| value.as_str());
-        // 【形状键：除了位置以外的一切】见 `last_context` 的说明。
+        // Shape key: everything except the position (see `last_context`).
         let key = format!(
             "stream={} mode={mode} state=0x{state:x} frames={frames} phase={phase} \
              playing={} rising={} cycle={} had_prev={} cycle_meta={} cont={}{} \
@@ -303,7 +295,7 @@ impl BlockTraceRing {
         Some((line, key))
     }
 
-    /// 最近的 `limit` 条记录（按写入顺序）。撕裂的记录直接跳过。
+    /// The latest `limit` records in write order; torn records are skipped.
     pub(super) fn snapshot(&self, limit: usize) -> Vec<serde_json::Value> {
         let head = self.head.load(Ordering::Acquire);
         let count = usize::try_from(head)

@@ -1,9 +1,7 @@
-//! `EditorSession` 的 **宿主交互域命令**：宿主选择/播放头/时钟的采纳与刷新、
-//! 卡顿看门狗、capture 编辑的序列化中转与宿主写回队列。
+//! Host-interaction commands of `EditorSession`: adopting and refreshing host selection /
+//! playhead / clock, stall watchdog, capture edit serialization and host write-back queue.
 //!
-//! 【为什么单独一个文件】宿主边界纪律（什么能写回、什么诚实禁用）见
-//! `docs/host-extension-boundary.md`。方法自 `session.rs` 的巨型 `impl` 块
-//! 机械搬家而来 —— 会话语义不动。
+//! Design notes: docs/backend/hifishifter-plugin/editor/session/host.md
 
 use super::*;
 use hifishifter_plugin_core::sync::{self, DOCUMENT_TRANSACTION};
@@ -33,8 +31,8 @@ impl EditorSession {
         {
             return Err("private track parent is missing or cyclic".into());
         }
-        // Capture：轨道是本会话自己的，父子边**就是**权威（没有宿主会覆盖它）。
-        // 只记一次历史并通知，不走宿主分组通道 —— 那条通道写的是宿主撤销栈。
+        // Capture: tracks are ours and parent/child edges **are** the authority; record history
+        // once and notify, without the host grouping channel (it writes the host undo stack).
         let Some(document) = self.document() else {
             self.checkpoint_timeline(&before, HistoryOp::MoveTrack);
             *self
@@ -99,7 +97,6 @@ impl EditorSession {
         Ok(())
     }
 
-    /// Capture 形态的 owner；ARA 形态恒为 `None`。
     pub(in crate::editor) fn capture_owner(
         &self,
     ) -> Option<Arc<crate::render::extension::ExtensionOwner>> {
@@ -109,10 +106,8 @@ impl EditorSession {
         }
     }
 
-    /// 刷新非 ARA 的宿主 MIDI 工作区。
-    ///
-    /// 只读 NativeHost 的 UI 清单；不需要 DocumentSession。ARA 形态返回 `Ok(false)`
-    /// （由清单投影负责），Capture 形态返回 `Ok(true)`。
+    /// Refresh the non-ARA host MIDI workspace (reads the NativeHost UI inventory only). ARA
+    /// returns `Ok(false)` (the inventory projection owns it), Capture returns `Ok(true)`.
     pub(crate) fn refresh_host_midi_workspace(
         &self,
         owner: &Arc<crate::render::extension::ExtensionOwner>,
@@ -128,18 +123,13 @@ impl EditorSession {
         Ok(true)
     }
 
-    /// 按 clip id 取非 ARA 的宿主 MIDI target。
     pub(crate) fn host_midi_target(&self, clip_id: &str) -> Option<crate::host::HostMidiTarget> {
         self.host_midi.find(clip_id)
     }
 
-    /// 这条片段最近一次 MIDI 读取走的路径。
-    ///
-    /// 【为什么它属于会话而不是快照】内核的 `MidiTakeSnapshot.expression_round_trip`
-    /// 是**能力位**，而能力位由宿主读路径决定（`EventTable` 才允许写回控制器）。
-    /// 时间线里只存 `MidiTakeData`，读路径只存在于宿主清单的快照上 —— 因此
-    /// `get_midi_take` 必须回到这里问一次。ARA 形态没有这条工作区，恒返回 `None`
-    /// （ARA 的 take 由清单投影，能力位保持内核默认的 Full）。
+    /// The path of this clip's most recent MIDI read. It belongs to the session, not the
+    /// snapshot: the capability bit `expression_round_trip` depends on the host read path, which
+    /// only the inventory snapshot knows. ARA has no workspace and returns `None`.
     pub(crate) fn host_midi_read_path(
         &self,
         clip_id: &str,
@@ -151,10 +141,8 @@ impl EditorSession {
             .map(|snapshot| snapshot.read_path)
     }
 
-    /// 非 ARA 工作区里的**写**目标：宿主没报可写时给出与能力位同一句错误。
-    ///
-    /// 【为什么单独一个入口】"这个宿主有没有 MIDI 写口"（能力位）与"这条 take 可不可写"
-    /// （宿主自己报的）是两件事；命令层只该看到结论，不该自己拼两个判据。
+    /// The **write** target in a non-ARA workspace; an unwritable host gets the same error as the
+    /// capability bit (the command layer sees one verdict, not two criteria).
     pub(crate) fn host_midi_write_target(
         &self,
         clip_id: &str,
@@ -169,10 +157,8 @@ impl EditorSession {
         Ok(target.target)
     }
 
-    /// 剪贴板里那一段 MIDI 载荷（按 GUID）。锁只覆盖一次克隆。
-    ///
-    /// 【为什么收成方法】宿主 UI 线程上的导入命令要读它；把锁留在会话里，命令层就只剩
-    /// "要一段字节"，而这段临界区从不跨宿主回调（见 `check-host-thread-locks`）。
+    /// The MIDI clipboard payload for a GUID; the lock covers one clone only and is never held
+    /// across host callbacks (see `check-host-thread-locks`).
     pub(crate) fn clipboard_midi_payload(&self, guid: &str) -> Option<Vec<u8>> {
         let cache = self.clipboard_midi.lock_or_recover();
         cache
@@ -181,11 +167,9 @@ impl EditorSession {
             .map(|(_, bytes)| bytes.clone())
     }
 
-    /// 把"这条新 item 的音高来源"种进文档编辑表。
-    ///
-    /// 【为什么必须同步种】宿主不保存音高来源；下一轮清单投影会用宿主快照覆盖
-    /// `midi_take`，只有编辑表里先有这一条，投影才知道来源是开的。锁只覆盖一次
-    /// `BTreeMap` 插入，与 `ui_index` 同级的短临界区。
+    /// Seed "the pitch source of this new item" into the document edit table. Must be synchronous:
+    /// the host does not store it and the next inventory projection overwrites `midi_take`; the
+    /// lock covers one `BTreeMap` insert.
     pub(crate) fn seed_midi_pitch_source(
         &self,
         item_guid: &str,
@@ -204,7 +188,6 @@ impl EditorSession {
             );
     }
 
-    /// 非 ARA 工作区里的轨道写目标。
     pub(crate) fn host_midi_track_target(
         &self,
         track_id: &str,
@@ -213,11 +196,8 @@ impl EditorSession {
         self.host_midi.track_target(bare)
     }
 
-    /// 时间线上是否有**可保存的用户内容**（不要求 `is_loaded`）。
-    ///
-    /// 【为什么不能只看 `is_loaded`】`setState` 恢复后、actor 第一次加载前，时间线
-    /// 可能已经被测试/恢复路径直接写入；此时 live 编辑就是权威，不能因为"还没走
-    /// 加载流程"而回落到空载荷。
+    /// Whether the timeline holds **saveable user content** (does not require `is_loaded`: after
+    /// `setState` and before the actor's first load the live edits are the authority).
     pub(crate) fn has_live_capture_edits(&self) -> bool {
         let timeline = self
             .timeline
@@ -248,14 +228,9 @@ impl EditorSession {
         link_edits::apply(self, params, tracks)
     }
 
-    /// 把本会话里**属于用户**的那一部分时间线序列化出来（Capture 存档用）。
-    ///
-    /// 【为什么只带用户内容】几何（片段、轨道集合）由捕获存储重新投影 —— 素材变了，
-    /// 几何就必须跟着变。把旧几何存回去会让片段指向不存在的音频。详见
-    /// `editor::capture_edits`。
-    ///
-    /// 【为什么 ARA 形态也允许调用】调用方已经按形态分支；这里不做形态判断，
-    /// 是为了让"存的是不是用户内容"这一条只有一个定义。
+    /// Serialize the **user-owned** part of the timeline (Capture archive). Geometry is
+    /// re-projected from the capture store (old geometry would point at missing audio; see
+    /// `editor::capture_edits`). No form check here so "is it user content" has one definition.
     pub(crate) fn serialize_capture_edits(&self) -> Result<Vec<u8>, String> {
         crate::editor::capture_edits::capture(
             &self
@@ -266,11 +241,8 @@ impl EditorSession {
         .encode()
     }
 
-    /// 会话尚未加载时间线时，序列化**恢复载荷**。
-    ///
-    /// 【为什么需要】`setState` 恢复出来的曲线先暂存在这里；用户重开工程后如果
-    /// 没打开插件窗口就再次保存，`serialize_capture_edits()` 会读到一份空的
-    /// `self.timeline`，把恢复出来的曲线覆盖成默认值。
+    /// Serialize the **restore payload** while no timeline is loaded yet; otherwise saving again
+    /// without opening the window would overwrite the restored curves with defaults.
     pub(crate) fn serialize_pending_capture_edits(&self) -> Option<Vec<u8>> {
         self.pending_capture_edits
             .lock_or_recover()
@@ -278,11 +250,9 @@ impl EditorSession {
             .and_then(|edits| edits.encode().ok())
     }
 
-    /// 暂存从组件 state 恢复出来的用户内容，等下一次时间线加载时叠上去。
-    ///
-    /// 【为什么只暂存、不立刻应用】`load_capture_timeline` 会用投影重建整份时间线；
-    /// 在它之前写进 `self.timeline` 的内容要么被重建覆盖，要么与 `kept` 机制打架。
-    /// 暂存下来、由加载路径统一叠加，是唯一不会丢失的时序。
+    /// Stash user content restored from the component state until the next timeline load. Only
+    /// stashed: `load_capture_timeline` rebuilds the whole timeline, so content written earlier
+    /// would be overwritten or fight the `kept` mechanism.
     pub(crate) fn stash_serialized_capture_edits(&self, bytes: &[u8]) -> Result<(), String> {
         if bytes.is_empty() {
             return Ok(());
@@ -292,7 +262,6 @@ impl EditorSession {
         Ok(())
     }
 
-    /// 暂存里的根轨道 id（测试用）。
     #[cfg(test)]
     pub(crate) fn staged_capture_edit_roots(&self) -> Vec<String> {
         self.pending_capture_edits
@@ -302,11 +271,8 @@ impl EditorSession {
             .unwrap_or_default()
     }
 
-    /// 宿主撤销栈是否在途（"宿主正在写，别插队"）。
-    ///
-    /// 【为什么 Capture 恒为 false】宿主撤销栈是有原生扩展 / ARA 写口的后端才有的
-    /// 概念，Capture 的每一次写入都是本会话自己的。文档缺席同理不是理由：ARA 下
-    /// "文档消失"意味着会话已结束，而 Capture 根本没有文档。
+    /// Whether the host undo stack is in flight ("the host is writing, do not cut in"). Always
+    /// false for Capture (every write there is ours); a missing document is no reason.
     pub(super) fn host_write_pending(&self) -> bool {
         match self.document() {
             Some(document) => document.host_undo.pending.load(Ordering::Acquire),
@@ -314,19 +280,11 @@ impl EditorSession {
         }
     }
 
-    /// 把宿主的编辑器视图选择搬进时间线（A5：`notifySelection` → 插件选区）。
-    ///
-    /// 【为什么只在"宿主的选择变了"时才覆盖】`notifySelection` 的契约是"通知插件用户
-    /// 在宿主里做了什么交互，插件按最合适的方式采纳"（`ARAInterface.h:3646-3655`），
-    /// **不是**"这是唯一正确的选择" —— SDK 明说插件随时可以用自己的 UI 改内部选择。
-    /// 因此这里与**上一次采纳过的**宿主选择比对：相同就不动，于是宿主重复发同一个
-    /// 选择不会把用户在插件里刚点的那条抢回去。
-    ///
-    /// 【为什么取第一条】SDK：对象列表**按重要性排序，第一条是 focused**
-    /// （`ARAInterface.h:3685-3689`）。单片段选择的插件只需第一条。
-    ///
-    /// 【为什么解析不出来就什么都不做】被选中的片段可能**已经销毁**（SDK 明说选中
-    /// 不影响对象生命周期，`:3693-3694`），此时正确的反应是保持插件自己的选择，而不是清空。
+    /// Move the host editor-view selection into the timeline (A5: `notifySelection` -> plugin
+    /// selection). Overrides only when the host selection **changed** (the contract is a
+    /// notification, `ARAInterface.h:3646-3655`); takes the first object (sorted by importance,
+    /// first is focused, `:3685-3689`); does nothing when it cannot be resolved (the selected
+    /// clip may be destroyed, `:3693-3694`): keep the plugin's own selection, do not clear.
     pub(super) fn apply_host_selection(&self, timeline: &mut TimelineState) {
         let Ok(document) = self.document().ok_or(()) else {
             return;
@@ -341,7 +299,7 @@ impl EditorSession {
         self.adopt_host_selection(timeline, focused);
     }
 
-    /// 采纳判据本身（纯逻辑，便于测试）：只有与上次不同的选择才覆盖。
+    /// The adoption criterion (pure logic): only a selection differing from the last overrides.
     pub(super) fn adopt_host_selection(
         &self,
         timeline: &mut TimelineState,
@@ -360,7 +318,8 @@ impl EditorSession {
         }
     }
 
-    /// 稳定模型变化在后台自动读取；pending曲线遇到真实冲突保留，不静默强制重载。
+    /// Stable model changes are read in the background; pending curves are kept on a real
+    /// conflict, never silently force-reloaded.
     pub(super) fn refresh_host(&self) {
         let Some(document) = self.document() else {
             return;
@@ -376,12 +335,8 @@ impl EditorSession {
             )
         };
         if !initialized {
-            // 【T4：失败一次不得变成永久失败】`initialized` 只在 `ensure_loaded` **成功**
-            // 的末尾置真。此前这里直接返回 ⇒ 冷启动第一次加载失败之后，这条路径再也
-            // 什么都不做，只剩 UI 命令还在重试；窗口一关就彻底没有驱动者。
-            //
-            // 慢速重试（1 s）把"失败一次"降级成"暂时失败"：成功即恢复正常节奏，
-            // 成功路径的行为一个字都没变。
+            // T4: one failure must not become permanent: `initialized` is only set after a
+            // successful `ensure_loaded`, so retry slowly (1 s); the success path is unchanged.
             let due = {
                 let mut next = self.initial_retry_at.lock_or_recover();
                 match *next {
@@ -410,14 +365,14 @@ impl EditorSession {
             return;
         }
         *self.initial_retry_at.lock_or_recover() = None;
-        // 【先收口装配，再投影】`refresh_ui_geometry` 读的是文档时间线（装配产物）；
-        // 而装配是"标记 + 安全点"两段式：这一轮标记可能刚被置位、安全点还没跑。
-        // 顺序反过来的话，投影会拿到**上一代**装配结果并把呈现代次推到最新 ——
-        // 那一代变化从此再也等不到重画。`flush_pending_assembly` 内部用
-        // `try_transaction`：拿不到事务就原样留着，下一个 tick 再来。
+        // Settle assembly first, then project: `refresh_ui_geometry` reads the assembled document
+        // timeline, and a flag may have just been set with its safe point not yet run (the
+        // reverse order would push the presentation revision past an unseen generation).
+        // `flush_pending_assembly` uses `try_transaction` and retries next tick.
         document.flush_pending_assembly();
         self.refresh_ui_geometry(&document, true);
-        // 原生媒体写入的短Undo窗口先回执GUI结构；音频物化留给写入收尾后的后台加载。
+        // During a short native-media Undo window, answer the GUI structure first; audio
+        // materialization waits for the background load after the write ends.
         if !document.host_undo.pending.load(Ordering::Acquire)
             && (document.editor_audio_revision.load(Ordering::Acquire) != audio
                 || document
@@ -438,9 +393,9 @@ impl EditorSession {
                 }
             }
         }
-        // 宿主音乐上下文：BPM 与拍号都来自 VST3 进程上下文，同为**只读**的宿主权威
-        // 读数。两者各自取锁（不嵌套），最后合成一次变更通知 —— 一次回调触发两次
-        // 刷新会让 GUI 做两遍工作。
+        // Host musical context: BPM and time signature are read-only host authority from the
+        // VST3 process context; locks are taken separately (not nested) and merged into one
+        // change notification.
         let tempo_changed = match document.clock.tempo() {
             Some(tempo) => {
                 let mut timeline = self
@@ -452,14 +407,13 @@ impl EditorSession {
             }
             None => false,
         };
-        // 【为什么拍号也写进来】此前只有 BPM 被下发，拍号虽然早在 `audio_abi` 的
-        // 进程上下文里解析好了，却从来没人读 —— 于是插件里的拍号永远是工程默认值，
-        // 而用户改不了它（那是宿主的东西）。读出来至少让界面说的是实话。
+        // The time signature is written too (it was parsed in `audio_abi` but never read, so the
+        // UI showed the project default which the user cannot change).
         let meter_changed = match document.clock.time_signature() {
             Some((numerator, denominator)) => {
                 let mut project = self.project.lock_or_recover();
-                // 与 `normalize_tempo_map` 同口径地夹取，不让宿主读数的越界值
-                // 进入工程状态。
+                // Clamp like `normalize_tempo_map` so out-of-range host readings never enter
+                // project state.
                 let numerator = (numerator as u32).clamp(1, 32);
                 let denominator = (denominator as u32).clamp(1, 32);
                 let changed = project.beats_per_bar != numerator
@@ -477,14 +431,10 @@ impl EditorSession {
                 json!({"version":self.host_version.load(Ordering::Acquire)}),
             );
         }
-        // 文档级宿主音乐读数：Tempo Map 的音阶点需要它当**宿主轴**
-        // （0 位置点必须显式带拍号，每个点都要 BPM；见 `DocumentSession::host_meter`）。
-        // per-view 的 `timeline.bpm` / `project.beats_per_bar` 只服务 GUI 显示，
-        // 投影读的是这一份。
-        //
-        // 【为什么带阈值】读数每次回调都会来；不加阈值时浮点噪声会让投影缓存的键
-        // 每轮都变，进而让 `workspace_projection` 变化、`ensure_loaded` 早退失效 ——
-        // 变成"每次回调都整体重载"。
+        // Document-level host musical reading: the **host axis** for Tempo Map scale points
+        // (see `DocumentSession::host_meter`); per-view `timeline.bpm` is GUI display only.
+        // Thresholded: float noise would change the projection cache key every round and make
+        // every callback a full reload.
         {
             let mut meter = document.host_meter.lock_or_recover();
             if let Some(tempo) = document.clock.tempo() {
@@ -495,8 +445,7 @@ impl EditorSession {
             if let Some((numerator, denominator)) = document.clock.time_signature() {
                 let numerator = (numerator as u32).clamp(1, 32);
                 let denominator = (denominator as u32).clamp(1, 32);
-                // 与 `normalize_tempo_map` 同口径地夹取分母，不让宿主读数的越界值
-                // 进入 Tempo Map。
+                // Clamp the denominator like `normalize_tempo_map`.
                 let denominator = if matches!(denominator, 1 | 2 | 4 | 8 | 16 | 32) {
                     denominator
                 } else {
@@ -508,19 +457,13 @@ impl EditorSession {
                 }
             }
         }
-        // 【T6】心跳末尾自检：卡住时必须留下一份可归因的读数。
+        // T6: end-of-heartbeat self-check: when stuck, leave an attributable readout.
         self.report_stuck_if_needed();
     }
 
-    /// **T6：把"卡住了"写成一份可归因的读数。**
-    ///
-    /// 【为什么必须存在】这四类症状反复复发的真正原因不是某个 bug，而是**失败不可
-    /// 归因**：十几条路径都能静默早退，而它们留下的现场几乎同形。这一行把每一条早退
-    /// 都变成一个具名的数（verdict / region / 源 / 授权 / 发布 / 失败 / 会话 / 脏期），
-    /// 下一轮不必再从位掩码与调用顺序反推。
-    ///
-    /// 【为什么在这里、且限流】`refresh_host` 是 actor 的心跳，与窗口开没开无关；
-    /// 限流由 `emit_limited_key` 负责（同 key 只打一次），因此不会刷屏。
+    /// T6: write "stuck" as an attributable readout: every silent early exit becomes a named
+    /// number (verdict / region / source / authorization / publish / failure / session / dirty
+    /// period). Rate limited by `emit_limited_key`; `refresh_host` is the actor heartbeat.
     fn report_stuck_if_needed(&self) {
         let Some(document) = self.document() else {
             return;
@@ -541,20 +484,19 @@ impl EditorSession {
     pub(super) fn host_clock(&self) -> Option<Arc<crate::render::transport::TransportClock>> {
         match self.document() {
             Some(document) => Some(document.clock.clone()),
-            // Capture 分支只有一处定义：owner 的 `host_clock`。会话与 owner 各写一遍
-            // 同样的判断时，"Capture 读哪个时钟"会有两个答案 —— 而它只在 Capture 里出错。
+            // The Capture branch is defined once, in the owner's `host_clock`.
             None => self.capture_owner()?.host_clock(),
         }
     }
 
-    /// GUI读取真实宿主时钟，不驱动独立设备；未收到process上下文时保留本地查看游标。
+    /// The GUI reads the real host clock and drives no device; without a process context the
+    /// local view cursor is kept.
     pub(in crate::editor) fn transport(&self) -> (f64, bool) {
         match self.host_clock() {
             Some(clock) => {
                 let view = clock.read_view();
-                // 【为什么 Stale 要退回本地游标】残值是"上一次观测"，不是"现在在哪"；
-                // 把它当位置发出去，等于让一次时间线刷新把光标拽回一个已经过期的点。
-                // 本地查看游标至少是用户自己放的位置（与"没有时钟"同一处置）。
+                // Stale falls back to the local cursor: the residue is the last observation, not
+                // "where now" (same handling as "no clock").
                 if view.provenance == crate::render::transport::Provenance::Stale && !view.playing {
                     return (
                         self.timeline
@@ -574,25 +516,23 @@ impl EditorSession {
         }
     }
 
-    /// 新淡化轴只装饰发给原GUI的JSON，不进入算法状态、撤销历史或音频缓存键。
+    /// The fade axis only decorates the JSON sent to the GUI, never algorithm state, undo
+    /// history or audio cache keys.
     pub(in crate::editor) fn decorate_host_fades(&self, payload: &mut Value) {
         if let Some(document) = self.document() {
             document.decorate_host_fades(payload, &self.namespace);
         }
     }
 
-    /// 宿主音频读数：与 `decorate_host_fades` 同一路径，只多一个语言无关的分类字段。
+    /// Host audio readout: same path as `decorate_host_fades` plus a language-neutral class field.
     pub(in crate::editor) fn decorate_host_audio(&self, payload: &mut Value) {
         if let Some(document) = self.document() {
             document.decorate_host_audio(payload);
         }
     }
 
-    /// 播放中位置长时间不动 ⇒ 留一份可归因的读数。
-    ///
-    /// 【为什么需要它】"光标卡住"有三种成因：来源停摆、来源一直在给同一个值、
-    /// 前端没消费。日志里三者同形，而这一行把**来源 + 年龄 + 定位窗口**直接写出来。
-    /// 限流由 `emit_limited_key` 负责，因此稳态下最多每 10 s 一行。
+    /// Position frozen while playing: leave an attributable readout (source + age + seek window;
+    /// rate limited, at most one line per 10 s).
     pub(super) fn note_transport_stall(&self, position: f64, playing: bool) {
         if !playing {
             *self.transport_stall.lock_or_recover() = None;

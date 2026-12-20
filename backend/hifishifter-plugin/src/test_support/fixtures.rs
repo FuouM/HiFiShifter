@@ -15,7 +15,8 @@ use serde_json::json;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
-/// 只替代真实DAW的建图/授权边界；使用真正owner、native扩展、actor与state编码。
+/// Replaces only the real DAW's graph-building/authorization boundary; uses the real owner,
+/// native extension, actor and state encoding.
 pub fn fixture() -> (ModelHandle, Arc<ExtensionOwner>, Box<u8>) {
     let model = ModelHandle::new();
     let document = model.session();
@@ -75,7 +76,7 @@ pub fn fixture() -> (ModelHandle, Arc<ExtensionOwner>, Box<u8>) {
             None,
         )
         .unwrap();
-    // SAFETY: identity和扩展owner在所有测试调用期间存活。
+    // SAFETY: the identity and the extension owner outlive every test call.
     unsafe {
         let ext = &*raw;
         ((*ext.playbackRendererInterface).addPlaybackRegion.unwrap())(
@@ -87,7 +88,8 @@ pub fn fixture() -> (ModelHandle, Arc<ExtensionOwner>, Box<u8>) {
     (model, owner, identity)
 }
 
-/// 两真实组件使用同源的不同区域，测试原actor而不是拼接UI快照。
+/// Two real components use different regions of the same source; tests drive the actual
+/// actor instead of stitching UI snapshots.
 pub fn workspace_fixture() -> (ModelHandle, Vec<Arc<ExtensionOwner>>, Vec<Box<u8>>) {
     let (model, a, first) = fixture();
     let document = model.session();
@@ -135,7 +137,8 @@ pub fn workspace_fixture() -> (ModelHandle, Vec<Arc<ExtensionOwner>>, Vec<Box<u8
             None,
         )
         .unwrap();
-    // SAFETY: 模型、两owner和真实region身份由返回值保留。
+    // SAFETY: the model, both owners and the real region identities are kept alive by the
+    // return value.
     unsafe {
         let ext = &*raw;
         ((*ext.playbackRendererInterface).addPlaybackRegion.unwrap())(

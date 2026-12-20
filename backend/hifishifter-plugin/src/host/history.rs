@@ -1,39 +1,23 @@
-//! 撤销历史的**能力**抽象。
+//! Capability abstraction of the undo history.
 //!
-//! 【为什么需要 trait】此前"宿主历史"在类型上就是 `Arc<NativeHost>`（具体类型），
-//! 于是"宿主不提供撤销栈"只能表达为 `None`，调用点用 `is_some()` 做 match guard 跳过
-//! —— 跳过意味着 `history_step` / `history_seek` 在
-//! Cubase / Logic / Studio One 这类不暴露撤销栈的宿主上**静默 no-op**，用户按 Ctrl+Z
-//! 什么都不发生，也没有任何提示。
-//!
-//! 把"没有宿主历史"变成一个**实现**（[`LocalHistory`]）而不是一条被跳过的分支，
-//! 三个命令就都有了确定行为：宿主给栈就用宿主的（保持与宿主 Ctrl+Z 一致），
-//! 不给就用插件自管的那份（[`crate::editor::session::EditorSession`] 的
-//! `TimelineHistory`，参数/几何检查点一直都在记）。
-//!
-//! 【为什么不把 jump 也做成纯同步 trait 方法】REAPER 的撤销必须**等在途写入落定**
-//! 才能跳（否则跳到一半的编辑状态）。那条路径要持有 document / view / 异步 barrier，
-//! 不是一次函数调用能表达的。所以 trait 负责**判别式与快照**，跳转按 `backend()`
-//! 分流：`"host"` 走既有的异步路径，其余走本地队列（本地命令天然排在已入队写入
-//! 之后，不需要额外的 barrier）。
+//! Design notes: docs/backend/hifishifter-plugin/host/history.md
 
 use super::NativeHost;
 use std::sync::{Arc, Weak};
 
-/// 宿主项目历史的只读快照 + 判别式。
+/// Read-only snapshot of the host project history plus a discriminator.
 pub(crate) trait HostHistory: Send + Sync {
-    /// 判别式：`"host"` = 宿主权威栈；`"local"` = 插件自管栈。
-    ///
-    /// 【为什么要这个字符串而不是 bool】它是**跨进程契约**的一部分：前端按它决定
-    /// `label` 是 op key（要查 `history_op_*`）还是宿主自己的可读字符串（原样显示）。
-    /// 见 `UndoHistoryPanel::labelOf`。
+    /// Discriminator: `"host"` = host authority stack; `"local"` = plugin-managed stack. A string
+    /// (not a bool) because it is part of the cross-process contract: the frontend decides by it
+    /// whether `label` is an op key (`history_op_*`) or a readable host string
+    /// (`UndoHistoryPanel::labelOf`).
     fn backend(&self) -> &'static str;
 
-    /// 读取完整的历史载荷（`position` / 深度 / 记录）。
+    /// Reads the full history payload (`position` / depth / records).
     fn snapshot(&self, authorized: &dyn Fn() -> bool) -> Result<serde_json::Value, String>;
 }
 
-/// REAPER 原生撤销栈。
+/// REAPER's native undo stack.
 pub(crate) struct ProjectHistory {
     pub host: Arc<NativeHost>,
 }
@@ -44,17 +28,15 @@ impl HostHistory for ProjectHistory {
     }
 
     fn snapshot(&self, authorized: &dyn Fn() -> bool) -> Result<serde_json::Value, String> {
-        // `project_history` 要 `&impl Fn`，而 trait 方法是对象安全的（只收 `&dyn Fn`）——
-        // 就地包一层具体闭包把它接过去。
+        // `project_history` wants `&impl Fn` while the trait method is object safe (`&dyn Fn`):
+        // wrap a concrete closure in place.
         let authorized = || authorized();
         self.host.project_history(&authorized)
     }
 }
 
-/// 插件自管的撤销栈（宿主不提供撤销栈时的兜底）。
-///
-/// 【为什么持 `Weak`】会话与文档同寿，而权威对象由 owner 按需构造 —— 强引用会形成
-/// `owner → authority → editor → document → owner` 的环。
+/// Plugin-managed undo stack (fallback when the host has none). Holds a `Weak` to avoid the
+/// cycle `owner -> authority -> editor -> document -> owner`.
 pub(crate) struct LocalHistory {
     pub editor: Weak<crate::editor::session::EditorSession>,
 }
@@ -73,10 +55,8 @@ impl HostHistory for LocalHistory {
     }
 }
 
-/// 连编辑会话都还没有时的空历史（只读、深度 0）。
-///
-/// 【为什么不是 `None`】调用点不应该因为"此刻还没有会话"而跳过命令 —— 跳过就是
-/// 静默失效。给一个诚实的空栈，界面显示"无历史"，用户看到的是事实。
+/// Empty history when there is not even an edit session (read-only, depth 0). Not `None`:
+/// skipping a command at a call site is a silent no-op; an honest empty stack shows "no history".
 pub(crate) struct NullHistory;
 
 impl HostHistory for NullHistory {
@@ -100,17 +80,10 @@ impl HostHistory for NullHistory {
 mod tests {
     use super::*;
 
-    /// 没有宿主撤销栈时，权威必须是**本地**实现而不是 `None`。
-    ///
-    /// 【为什么这是回归测试】此前 `get_history_state` / `history_step` / `history_seek`
-    /// 都用 `project_history_host().is_some()` 做 match guard ——
-    /// 宿主不提供撤销栈时这几条命令落到通用分支被静默丢弃，用户按 Ctrl+Z 毫无反应。
-    /// 现在"没有宿主撤销栈"是 `LocalHistory` 这个实现，快照带 `backend: "local"`，
-    /// 前端据此按 op key 本地化。
-    ///
-    /// 【为什么必须 close 文档】`fixture()` 会把 region 身份登记进**进程级**的
-    /// `region_owners()`，并起一个 actor 线程。不关掉它，后面那些重活（真实 ONNX
-    /// 渲染、3 分钟素材）会与这个残留会话争资源 —— 表现为无关的 UI 命令 5 秒超时。
+    /// Without a host undo stack the authority must be the **local** implementation, not `None`
+    /// (regression: the history commands used to be silently dropped on such hosts). The document
+    /// must be closed: `fixture()` registers region identity in the process-wide `region_owners()`
+    /// and starts an actor thread, whose leftovers would starve later heavy tests.
     #[test]
     fn the_local_authority_answers_when_the_host_has_no_undo_stack() {
         let (model, owner, identity) = crate::test_support::fixture();
@@ -134,7 +107,7 @@ mod tests {
         drop(identity);
     }
 
-    /// 连会话都还没有时给诚实的空栈，而不是 `None`（`None` 会被调用点当成"跳过"）。
+    /// With no session at all give an honest empty stack, not `None` (callers read `None` as skip).
     #[test]
     fn the_null_authority_reports_an_honest_empty_stack() {
         let authority = NullHistory;

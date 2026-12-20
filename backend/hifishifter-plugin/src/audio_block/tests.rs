@@ -1,6 +1,6 @@
 use super::*;
 
-/// 把左右两个平面同时当输入与输出：这是 VEGAS 的 in-place 形状。
+/// Uses the left and right planes as both input and output: the VEGAS in-place shape.
 fn in_place_block<'a>(
     left: &'a mut [f32],
     right: &'a mut [f32],
@@ -13,18 +13,16 @@ fn in_place_block<'a>(
     AudioBlock {
         frames: left.len(),
         mode: 0,
-        // SAFETY: 指针数组在本用例的作用域内有效，且两个平面各有 frames 帧。
+        // SAFETY: the pointer array is valid within this test and each plane has `frames` frames.
         input: unsafe { InputBus::new(input_pointers, 2) },
         output: OutputBus::new(output_pointers, silence),
         in_place: true,
     }
 }
 
-/// **别名平面不得被审计哨兵毒化。**
-///
-/// 【为什么这是 VEGAS +inf dB 的单元级回归】in-place 宿主下输出平面就是输入
-/// 平面；`poison_outputs` 写 NaN 等于把宿主喂进来的样本改坏。直通分支在
-/// `source == target` 时不会重写，NaN 于是原样回到宿主，电平计显示 +inf dB。
+/// Aliased planes must not be poisoned by the audit sentinel (unit regression of the VEGAS
+/// +inf dB case: pass-through never rewrites when `source == target`, so NaN would return to
+/// the host).
 #[test]
 fn poison_outputs_skips_planes_that_alias_input() {
     let mut left = [0.25_f32, -0.5];
@@ -45,10 +43,8 @@ fn poison_outputs_skips_planes_that_alias_input() {
         .all(|sample| sample.is_finite()));
 }
 
-/// **非别名输出仍然必须被审计到。**
-///
-/// 【为什么与上一条互为反例】别名安全不能退化成"审计什么都不做"：输出与输入
-/// 是不同缓冲时，漏写的平面必须继续报出来，否则高详细度档就失去了意义。
+/// Non-aliased output must still be audited (the counter-example of the previous test: alias
+/// safety must not degrade into an audit that does nothing).
 #[test]
 fn poison_outputs_still_marks_unwritten_non_aliased_planes() {
     let input_left = [0.1_f32, 0.2, 0.3];
@@ -64,7 +60,7 @@ fn poison_outputs_still_marks_unwritten_non_aliased_planes() {
     let mut block = AudioBlock {
         frames: 3,
         mode: 0,
-        // SAFETY: 输入平面在 block 存活期间有效，各 3 帧。
+        // SAFETY: the input planes are valid while the block lives, 3 frames each.
         input: unsafe { InputBus::new(input_pointers.as_mut_ptr(), 2) },
         output: OutputBus::new(&mut output_pointers, &mut silence),
         in_place: false,
@@ -80,7 +76,7 @@ fn poison_outputs_still_marks_unwritten_non_aliased_planes() {
     assert_eq!(output_right, [0.0; 3]);
 }
 
-/// 部分别名：只跳过重叠的平面，其余照常预填。
+/// Partial aliasing: only overlapping planes are skipped, the rest are pre-filled as usual.
 #[test]
 fn poison_outputs_only_skips_the_overlapping_plane() {
     let mut shared = [0.1_f32, 0.2];
@@ -92,7 +88,7 @@ fn poison_outputs_only_skips_the_overlapping_plane() {
         let mut block = AudioBlock {
             frames: 2,
             mode: 0,
-            // SAFETY: 第一个输入平面 2 帧有效；第二个为空（inactive）。
+            // SAFETY: the first input plane has 2 valid frames; the second is null (inactive).
             input: unsafe { InputBus::new(input_pointers.as_mut_ptr(), 2) },
             output: OutputBus::new(&mut output_pointers, &mut silence),
             in_place: false,

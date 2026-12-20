@@ -39,7 +39,7 @@ pub(super) fn fixture() -> (
                 None,
             )
             .unwrap();
-        // SAFETY: 区域身份与原生extension保留到fixture销毁。
+        // SAFETY: region identity and the native extension are kept until the fixture is dropped.
         unsafe {
             let ext = &*raw;
             ((*ext.playbackRendererInterface).addPlaybackRegion.unwrap())(

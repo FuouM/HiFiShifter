@@ -1,14 +1,8 @@
 use super::*;
 
-/// **回归：载荷里前端读的那一栏（`clip_gain`）必须由宿主投影写出来。**
-///
-/// 【现场】ARA 里拖 Clip 增益旋钮 / 右键"规格化"：REAPER 的 item 收到了增益，
-/// 插件时间线上的 Clip 却回弹，日志里是 `set_clips_state_bulk` 的
-/// "clip was edited in the host but its ARA geometry has not caught up"。
-/// 根因不是宿主慢，而是**字段选错了**：`display_item_gain` 只写 `gain`
-/// （`skip_serializing`，序列化时根本不出门），载荷里的 `clip_gain` 于是永远是
-/// 旧值 —— 前端按它整份回灌（旋钮 + 波形峰值回弹），完成门也拿它当判据
-/// （写入成功被判失败）。
+/// **Regression: the payload field the frontend reads (`clip_gain`) must be written by the host
+/// projection.** `display_item_gain` once wrote only the `skip_serializing` `gain`, so the payload
+/// kept the old value and the completion gate judged a successful write as failed.
 #[test]
 fn the_item_gain_the_ui_reads_is_projected_into_the_payload() {
     let host = crate::host::MockHost::new();
@@ -42,12 +36,9 @@ fn the_item_gain_the_ui_reads_is_projected_into_the_payload() {
     );
 }
 
-/// **回归：两层增益在载荷里各占各的栏，谁也不许顶替谁。**
-///
-/// 【现场】REAPER ARA 里把 Clip 增益 +12 dB 再归零，日志里恰好两条互为镜像的行：
-/// `gain=4.0 expected 1.0` / `gain=1.0 expected 4.0`。两次写入都没有失败 ——
-/// 是**投影**把 item 增益写进了 take 层（`clip["gain"]` 与每一条 `takes[].gain`），
-/// 于是"载荷里的 take 音量"永远是 item 音量的副本。
+/// **Regression: the two gain layers keep separate fields in the payload; neither may stand in
+/// for the other.** A projection once wrote the item gain into the take layer, so the payload's
+/// take volume was a copy of the item volume.
 #[test]
 fn the_payload_keeps_the_take_layer_separate_from_the_item_layer() {
     let host = crate::host::MockHost::new();
@@ -58,7 +49,8 @@ fn the_payload_keeps_the_take_layer_separate_from_the_item_layer() {
     let mut geometry = api.ui_track(&|| true).unwrap().items[0].geometry.clone();
     geometry.item_gain = 4.0;
     geometry.take_gain = 0.5;
-    // take id 在载荷里带命名空间前缀，投影按后缀认领（见 `decorate_item_gain`）。
+    // Take ids carry a namespace prefix in the payload; the projection matches by suffix (see
+    // `decorate_item_gain`).
     let namespaced = format!("hfs-test-take-{}", geometry.take_id);
     let mut payload = serde_json::json!({
         "clip_gain": 1.0,
@@ -91,7 +83,7 @@ fn the_payload_keeps_the_take_layer_separate_from_the_item_layer() {
     );
 }
 
-/// **回归：认不到 take 时不写 take 层，而不是拿 item 增益顶上。**
+/// **Regression: when the take is not recognised, skip the take layer instead of using item gain.**
 #[test]
 fn a_take_the_geometry_does_not_describe_keeps_its_own_gain() {
     let host = crate::host::MockHost::new();
@@ -111,7 +103,7 @@ fn a_take_the_geometry_does_not_describe_keeps_its_own_gain() {
     assert_eq!(payload["takes"][0]["gain"], serde_json::json!(0.25));
 }
 
-/// **回归：item 增益只写 item 层，绝不写 take 投影。**
+/// **Regression: item gain is written to the item layer only, never to the take projection.**
 #[test]
 fn item_gain_writes_only_the_item_layer() {
     let mut clip: hifishifter_kernel::state::Clip = serde_json::from_value(serde_json::json!({
@@ -135,7 +127,7 @@ fn item_gain_writes_only_the_item_layer() {
     assert!((clip.takes[0].gain - 0.5).abs() < 1e-6);
 }
 
-/// **回归：宿主 take 音量穿过一次 normalize 仍存活。**
+/// **Regression: the host take volume survives one normalize.**
 #[test]
 fn a_host_take_volume_survives_a_normalize_roundtrip() {
     let mut clip: hifishifter_kernel::state::Clip = serde_json::from_value(serde_json::json!({

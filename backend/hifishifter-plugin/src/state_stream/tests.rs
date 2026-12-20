@@ -4,20 +4,20 @@ struct Stream {
     vtbl: *const StreamVtbl,
     bytes: Vec<u8>,
     position: usize,
-    /// 模拟宿主 IBStream 返回 `result < 0, actual == 0` 的真实读失败。
+    /// Simulates a host IBStream returning a real read failure (`result < 0, actual == 0`).
     fail_read: bool,
 }
 unsafe extern "system" fn query(_: *mut c_void, _: *const u8, _: *mut *mut c_void) -> i32 {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `0` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: a panic crossing this host-called entry would abort the host; catch it,
+        // return `0` and log (uniform rule for all entries, thread-model.md).
         crate::guard_ffi(0, || 1)
     }
 }
 unsafe extern "system" fn refs(_: *mut c_void) -> u32 {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `0` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: a panic crossing this host-called entry would abort the host; catch it,
+        // return `0` and log (uniform rule for all entries, thread-model.md).
         crate::guard_ffi(0, || 1)
     }
 }
@@ -28,8 +28,8 @@ unsafe extern "system" fn read(
     actual: *mut i32,
 ) -> i32 {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `0` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: a panic crossing this host-called entry would abort the host; catch it,
+        // return `0` and log (uniform rule for all entries, thread-model.md).
         crate::guard_ffi(0, || {
             let stream = unsafe { &mut *ptr.cast::<Stream>() };
             if stream.fail_read {
@@ -63,8 +63,8 @@ unsafe extern "system" fn write(
     actual: *mut i32,
 ) -> i32 {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `0` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: a panic crossing this host-called entry would abort the host; catch it,
+        // return `0` and log (uniform rule for all entries, thread-model.md).
         crate::guard_ffi(0, || {
             let stream = unsafe { &mut *ptr.cast::<Stream>() };
             let size = (count as usize).min(2);
@@ -80,15 +80,15 @@ unsafe extern "system" fn write(
 }
 unsafe extern "system" fn seek(_: *mut c_void, _: i64, _: i32, _: *mut i64) -> i32 {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `0` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: a panic crossing this host-called entry would abort the host; catch it,
+        // return `0` and log (uniform rule for all entries, thread-model.md).
         crate::guard_ffi(0, || 1)
     }
 }
 unsafe extern "system" fn tell(_: *mut c_void, _: *mut i64) -> i32 {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `0` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: a panic crossing this host-called entry would abort the host; catch it,
+        // return `0` and log (uniform rule for all entries, thread-model.md).
         crate::guard_ffi(0, || 1)
     }
 }
@@ -121,8 +121,8 @@ fn real_stream_callbacks_round_trip_partial_reads_and_writes() {
     assert!(unsafe { read_state(ptr) }.is_err());
 }
 
-/// `result < 0, actual == 0` 是读失败，不是"空 state"：恢复路径必须报错，
-/// 不能静默 no-op 丢掉工程状态（`state_stream.rs` 的历史缺陷）。
+/// `result < 0, actual == 0` is a read failure, not an empty state: restore must report an
+/// error instead of silently dropping the project state.
 #[test]
 fn a_failed_empty_read_is_not_an_empty_state() {
     let mut stream = Stream {
@@ -139,7 +139,7 @@ fn a_failed_empty_read_is_not_an_empty_state() {
         "an empty Ok would silently drop the component state"
     );
 
-    // 对照组：宿主明确回报成功的空流（result >= 0, actual == 0）仍是合法空 state。
+    // Control: an empty stream the host reports as successful (result >= 0) is a legal empty state.
     stream.fail_read = false;
     assert_eq!(unsafe { read_state(ptr).unwrap() }, Vec::<u8>::new());
 }

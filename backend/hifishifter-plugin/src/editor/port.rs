@@ -1,14 +1,7 @@
-//! 页面命令的**唯一**入口：任何格式外壳都经它把命令送进共享编辑会话。
+//! The single entry for page commands: every format shell sends commands into the shared edit
+//! session through it.
 //!
-//! 【为什么需要这一层】编辑命令的语义只有一套（219 条，全在 [`crate::editor::commands`]
-//! 与 [`crate::editor::session::EditorSession`] 里）：排队、票据、历史、渲染失效、
-//! 宿主写回。而**页面到会话**的胶水此前按格式各写一份 —— VST3 的 GUI 线程里一份，
-//! CLAP 外壳里另一份（那份只会回"未接线"）。两份胶水的差别本来只是"回执信封长什么样"，
-//! 却让同一个命令在两种格式下有两种行为。
-//!
-//! 这里把胶水收成一处：[`EditorPort::request`] 只做"排队 + 等回执 + 拆信封"，
-//! 格式外壳负责把自己的页面消息翻译成 [`command`, `args`]，再把结果包回自己的信封。
-//! 命令本身一条都不在这里实现 —— 那是唯一实现该在的地方。
+//! Design notes: docs/backend/hifishifter-plugin/editor/port.md
 
 use crate::editor::session::{EditorSession, UiRequest, UiSink};
 use crate::render::extension::ExtensionOwner;
@@ -18,14 +11,11 @@ use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-/// 等一条命令回执的上限。
-///
-/// 【为什么与 VST3 页面同值】前端自己的超时（`commandTimeoutMs`）比它长，因此插件先
-/// 超时会把一条**确定性的错误**交给页面；反过来则页面先放弃、命令仍在跑，用户重试时
-/// 会叠出第二条。
+/// Upper bound for waiting on a command receipt; shorter than the frontend `commandTimeoutMs`
+/// so the plugin times out first and the page gets a deterministic error.
 const REPLY_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// 一个编辑器视图的命令端口。
+/// Command port of one editor view.
 pub struct EditorPort {
     owner: Arc<ExtensionOwner>,
     sink: UiSink,
@@ -35,9 +25,8 @@ pub struct EditorPort {
 }
 
 impl EditorPort {
-    /// 为一个视图建立端口。
-    ///
-    /// `view_id` 会出现在每条事件与回执里，页面据此丢弃别的视图的消息。
+    /// Creates a port for a view; `view_id` appears in every event and receipt so the page can
+    /// drop messages of other views.
     pub fn new(owner: Arc<ExtensionOwner>, view_id: &str) -> Self {
         let (reply, replies) = mpsc::channel();
         let (events, event_receiver) = mpsc::sync_channel(256);
@@ -55,23 +44,18 @@ impl EditorPort {
         }
     }
 
-    /// 本端口此刻是否挂在一份活文档上。
-    ///
-    /// 【为什么由调用方先问】Capture 形态没有 ARA 文档，编辑会话无从建立；外壳必须
-    /// 能区分"本形态没有编辑后端"与"命令失败"，否则用户看到的是一句误导的错误。
+    /// Whether this port is bound to a live document now. Callers ask first: the Capture form has
+    /// no ARA document, and the shell must tell "no edit backend" from "command failed".
     pub fn is_bound(&self) -> bool {
         self.owner.is_ara_bound()
     }
 
-    /// 把一条命令送进共享编辑会话并等回执。
-    ///
-    /// 返回的是**命令的返回值**（回执信封由外壳按自己的页面协议包），错误是可直接展示
-    /// 的字符串 —— 与 VST3 页面收到的同一条文案，因为它们出自同一个 `dispatch`。
+    /// Sends one command into the shared edit session and waits for the receipt. Returns the
+    /// command's return value (the shell wraps the envelope); errors are directly displayable
+    /// strings from the same `dispatch`.
     pub fn request(&self, command: &str, args: Value) -> Result<Value, String> {
-        // 【为什么 Capture 命令在这里拦下】它的全部状态都在 `ExtensionOwner` 上（捕获
-        // 存储、take、观察位），而会话分发只拿得到 `EditorSession`（它到不了 owner）。
-        // VST3 的视图层走的是同一个 `capture::commands::handle` —— 两种格式因此不会在
-        // “按录制到底做了什么”上分叉。
+        // Capture commands are caught here: all their state is on `ExtensionOwner`, which session
+        // dispatch (`EditorSession`) cannot reach; VST3 uses the same `capture::commands::handle`.
         if crate::capture::commands::is_capture_command(command) {
             return crate::capture::commands::handle(&self.owner, command, &args);
         }
@@ -92,8 +76,8 @@ impl EditorPort {
             let reply = replies
                 .recv_timeout(REPLY_TIMEOUT)
                 .map_err(|_| format!("editor command {command} timed out"))?;
-            // 【为什么按 id 过滤】同一视图上可能有多条命令在途（页面并行发），回执到达
-            // 顺序不保证；把别人的回执当自己的会返回**另一个命令的**结果。
+            // Filter by id: several commands can be in flight on one view and receipts may arrive
+            // in any order; taking another's receipt would return another command's result.
             if reply.get("id").and_then(Value::as_u64) != Some(id) {
                 continue;
             }
@@ -109,11 +93,9 @@ impl EditorPort {
         }
     }
 
-    /// 把一条页面请求包成该页面协议的回执（外壳自己的信封）。
-    ///
-    /// 【为什么信封也在这里】"命令怎么执行"与"回执长什么样"是同一条契约的两端；
-    /// 每个外壳各拼一次，就会出现"VST3 的 ok/value 与 CLAP 的 ok/value 字段名不同"
-    /// 这种只能靠读两个文件才能发现的漂移。内嵌视图走 `gui::client` 的同一条形状。
+    /// Wraps a page request into the receipt of the page protocol. The envelope lives here too:
+    /// how a command runs and what the receipt looks like are two ends of one contract, and
+    /// per-shell envelopes would drift. Embedded views use the same shape in `gui::client`.
     pub fn reply(&self, request: &Value) -> Value {
         let id = request.get("id").and_then(Value::as_u64).unwrap_or(0);
         let command = request.get("command").and_then(Value::as_str).unwrap_or("");
@@ -138,11 +120,10 @@ impl EditorPort {
         }
     }
 
-    /// 取走本视图待发的页面事件（分析进度、渲染状态等）。
-    ///
-    /// 【为什么是轮询而不是回调】事件必须由外壳在**它自己的**线程上投递给页面
-    /// （WebView2 的 `PostWebMessageAsJson` 有线程亲和性），而编辑会话在 actor 线程上
-    /// 产生事件。轮询把线程边界留在外壳里，端口不假设任何 UI 运行时。
+    /// Takes the page events waiting for this view (analysis progress, render state, ...). Polled
+    /// rather than called back: the shell must deliver on its own thread (WebView2
+    /// `PostWebMessageAsJson` has thread affinity) while the session produces events on the actor
+    /// thread.
     pub fn poll_events(&self) -> Vec<Value> {
         let events = match self.events.lock() {
             Ok(events) => events,
@@ -155,7 +136,7 @@ impl EditorPort {
         drained
     }
 
-    /// 关闭端口：之后到达的事件直接丢弃，页面不会再收到已消失视图的消息。
+    /// Closes the port: later events are dropped so the page never sees messages of a gone view.
     pub fn close(&self) {
         self.sink.closed.store(true, Ordering::Release);
     }
@@ -189,13 +170,10 @@ mod tests {
         }))
     }
 
-    /// **不变量：界面设置与前端偏好必须落进共享的 `settings_store`，不是外壳自己的一张表。**
-    ///
-    /// 【为什么钉死】CLAP 外壳曾经在 `protocol.rs` 里用一张进程内 `BTreeMap` 回答
-    /// `ui_kv_*`，并把 `save_ui_settings` 直接回 `{"ok":true}` —— 于是「锁定参数线」
-    /// 这个开关在 CLAP 编辑器里点了没有任何效果（`lock_param_lines()` 永远读默认值），
-    /// 语言/主题也在关窗后全部丢失。这条用例走的是页面那条路（`EditorPort::reply`），
-    /// 断言的是**共享存储**被改到，而不是回执长得像成功。
+    /// Invariant: UI settings and frontend preferences land in the shared `settings_store`, not a
+    /// table of the shell. (The CLAP shell once answered `ui_kv_*` from an in-process map, so
+    /// toggles had no effect and language/theme were lost.) Goes through `EditorPort::reply` and
+    /// asserts the shared storage changed, not that the receipt looks successful.
     #[test]
     fn ui_settings_and_prefs_are_served_by_the_shared_store() {
         let _serial = exclusive();
@@ -236,7 +214,8 @@ mod tests {
         );
     }
 
-    /// 一条走会话的命令必须带回执信封；没有后端的视图要立刻失败而不是挂到超时。
+    /// A session command must answer in the receipt envelope; a view without backend must fail
+    /// at once instead of hanging to the timeout.
     #[test]
     fn a_session_command_answers_in_the_page_envelope() {
         let port = port();

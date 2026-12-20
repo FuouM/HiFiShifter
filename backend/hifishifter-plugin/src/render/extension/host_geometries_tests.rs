@@ -1,11 +1,10 @@
-//! 多 region 几何匹配的纯函数回归。
+//! Pure-function regression tests for multi-region geometry matching.
 
 use hifishifter_plugin_core::sync::{self, MutexExt};
 use std::sync::Arc;
 
-/// 把某条 region 调成与夹具 item 相容的窗口。
-///
-/// 夹具的 item 几何是 `D_POSITION=1 / D_LENGTH=4 / D_STARTOFFS=0 / D_PLAYRATE=0.5`。
+/// Adjusts a region to a window compatible with the fixture item
+/// (`D_POSITION=1 / D_LENGTH=4 / D_STARTOFFS=0 / D_PLAYRATE=0.5`).
 fn align_with_fixture_item(region: &mut hifishifter_ara::mapping::AraPlaybackRegion) {
     region.start_in_playback_time = 1.;
     region.duration_in_playback_time = 4.;
@@ -21,7 +20,7 @@ fn fixture_host() -> &'static crate::host::MockHost {
     host
 }
 
-/// 一组 region 里能对上的那些被绑定，对不上的保持未绑定（不猜、不兜底）。
+/// Regions in a group that match are bound; the rest stay unbound (no guessing, no fallback).
 #[test]
 fn only_the_regions_matching_a_host_item_are_bound() {
     let (model, owners, ids) = crate::test_support::workspace_fixture();
@@ -29,12 +28,12 @@ fn only_the_regions_matching_a_host_item_are_bound() {
     let owner = &owners[0];
     let first = (&*ids[0] as *const u8) as u64;
     let second = (&*ids[1] as *const u8) as u64;
-    // 夹具只有一个 item，先让它与 first 相容；second 留在原位（对不上）。
+    // The fixture has one item: make it compatible with `first`; `second` stays put (no match).
     {
         let mut regions = document.regions.lock_or_recover();
         align_with_fixture_item(regions.get_mut(&first).unwrap());
     }
-    // 把第二条 region 也分配给同一个 owner：这才是"一个实例管一组 region"。
+    // Assign the second region to the same owner too: one instance managing a region group.
     let raw = owner.binding.lock_or_recover().as_ref().unwrap().as_raw();
     unsafe {
         let ext = &*raw;
@@ -54,17 +53,12 @@ fn only_the_regions_matching_a_host_item_are_bound() {
     document.close();
 }
 
-/// 两条 region 都落在同一个 item 之内 ⇒ **两条都绑定**。
-///
-/// 【契约变了，而且这次是对的】旧契约是"一个 item 只能被一个 region 认领"，
-/// 于是写入方自己去重（`bound.retain(seen.insert(item_id))`）。它假设 region 与
-/// item 一一对应 —— 而 REAPER 对一个**循环延伸**的 item 按循环节给出多条 region
-/// （每节一条）。去重只留下第一条，其余 region 既没有身份、也没有 PCM 授权：
-/// 用户看到"多出来的 Clip 拖不动"，重开工程后那条正确的 Clip 还是静音的。
-///
-/// 现在一条 item 合法地拥有 N 条 region，它们全部登记进 `region_items`。
-/// 唯一性由**绑定判据本身**保证（`unique_geometry_for_region` 的"最小跨 +
-/// 歧义即弃"），不再靠事后去重。
+/// Two regions inside the same item => **both bind**. The old contract allowed one region per
+/// item and the writer deduplicated (`bound.retain(seen.insert(item_id))`), but REAPER gives
+/// one region per loop section for a loop-extended item; deduplication kept only the first, so
+/// the extra Clips could not be dragged and stayed silent after reopening. An item now owns N
+/// regions, all registered in `region_items`; uniqueness comes from the binding criterion
+/// itself (`unique_geometry_for_region`: smallest span, ambiguity dropped).
 #[test]
 fn two_regions_inside_one_item_both_bind() {
     let (model, owners, ids) = crate::test_support::workspace_fixture();
@@ -103,15 +97,12 @@ fn two_regions_inside_one_item_both_bind() {
     document.close();
 }
 
-/// **不变量：几何读数只描述"这一次求解"。**
-///
-/// 【为什么这条是回归】宿主里"分割 → 撤销"之后，用户会看到一条永不消失的
-/// 「宿主分配的区域对不上片段」：那份判定读的是 `binding_report` —— 一份为**日志去重**
-/// 服务的指纹。它只在多 region 路径上刷新，而单 region 路径从不刷新；撤销又会让几何
-/// 缓存作废、`claimed_items` 归零，于是"旧失败 + 零认领"永久成立。
-///
-/// 现在读数与条目同源：**没求解过 ⇒ `None`**，调用方因此只能退回"还在等"，
-/// 不可能断言"对不上"。
+/// **Invariant: the geometry readout describes only "this solve".** After split-then-undo the
+/// user saw a never-clearing region mismatch because the verdict read `binding_report`, a
+/// fingerprint for log deduplication refreshed only on the multi-region path; undo then
+/// invalidated the geometry cache and zeroed `claimed_items`, leaving "old failure + zero
+/// claims" permanently true. The readout now shares its source with the entries: never solved
+/// => `None`, so callers can only fall back to "still waiting", never assert "no match".
 #[test]
 fn the_geometry_readout_describes_this_solve_only() {
     use std::sync::atomic::Ordering;
@@ -121,7 +112,7 @@ fn the_geometry_readout_describes_this_solve_only() {
     let owner = &owners[0];
     let first = (&*ids[0] as *const u8) as u64;
     let second = (&*ids[1] as *const u8) as u64;
-    // 从未求解过：一个结论都不能给（尤其不能给"1 条分配、0 条绑上"）。
+    // Never solved: no verdict at all (especially not "1 assigned, 0 bound").
     assert_eq!(
         owner.host_geometry_readout(&document),
         None,
@@ -149,7 +140,8 @@ fn the_geometry_readout_describes_this_solve_only() {
         Some((2, 1)),
         "两条 region 只有一条能按几何唯一匹配：读数必须如实分开这两个数"
     );
-    // 缓存过期（撤销 / 新 region / 宿主工程变更）：回到 `None`，而不是"2 条全对不上"。
+    // Cache expired (undo / new region / host project change): back to `None`, not "all 2
+    // unmatched".
     document.scope_revision.fetch_add(1, Ordering::AcqRel);
     assert_eq!(
         owner.host_geometry_readout(&document),
@@ -159,15 +151,16 @@ fn the_geometry_readout_describes_this_solve_only() {
     document.close();
 }
 
-// ── 绑定读数的去重与退避（2026-10-12 刷屏缺陷的回归）───────────────────────────
+// ── Binding readout dedup and backoff (regression for the 2026-10-12 log spam) ──
 //
-// 【为什么这一组必须存在】用户报障：REAPER 挂后台 35 分钟，`multi-region owner` /
-// `no unique host item` 两条日志输出了 16,769 次，把三个 8MB 轮转件全部写满。根因是
-// 这两条日志**无条件**输出，而 folder 父轨上"2 个 region 对 1 个候选 item"是结构性
-// 不匹配、100ms 内不会自愈。去重与退避各自挡掉这条路径的一半：去重挡日志，退避挡
-// 同一节奏上的**完整宿主工程枚举**（35 分钟约 22,000 次）。
+// Reported: REAPER in the background for 35 minutes logged `multi-region owner` /
+// `no unique host item` 16,769 times, filling three 8 MB rotated files. Both lines were
+// unconditional, and "2 regions vs 1 candidate item" on a folder parent track is a structural
+// mismatch that does not self-heal within 100 ms. Dedup stops the log half of the path,
+// backoff stops the full host-project enumeration on the same cadence (about 22,000 times in
+// 35 minutes).
 
-/// 造一份"分配了但一条都没绑上"的读数。
+/// Builds a "assigned but none bound" readout.
 fn unbound_report(candidates: usize) -> super::BindingReport {
     super::BindingReport {
         assigned: vec![1, 2],
@@ -178,10 +171,9 @@ fn unbound_report(candidates: usize) -> super::BindingReport {
     }
 }
 
-/// **不变量：同一份绑定读数只输出一次。**
-///
-/// 反向断言（候选数变化必须穿透）同样重要：去重最常见的失败模式是把真实变化一起吞掉，
-/// 那样用户改了工程却在日志里看不到任何新读数。
+/// **Invariant: the same binding readout is logged once.** The reverse assertion (a changed
+/// candidate count must pass through) matters equally: dedup most often fails by swallowing
+/// real changes.
 #[test]
 fn a_repeated_binding_reading_is_not_reported_twice() {
     let owner = super::ExtensionOwner::default();
@@ -200,10 +192,8 @@ fn a_repeated_binding_reading_is_not_reported_twice() {
     );
 }
 
-/// **不变量：失败 → 恢复 → 同样的失败，第二条必须输出。**
-///
-/// 【为什么要单独钉】去重状态如果不随"恢复"清空，用户改好工程再改坏就再也看不到读数 ——
-/// 那比刷屏更难查（日志里"什么都没发生"）。
+/// **Invariant: failure -> recovery -> the same failure logs a second line.** Dedup state not
+/// cleared on recovery would hide later regressions, harder to diagnose than spam.
 #[test]
 fn a_recurring_failure_after_recovery_is_reported_again() {
     let owner = super::ExtensionOwner::default();
@@ -226,7 +216,7 @@ fn a_recurring_failure_after_recovery_is_reported_again() {
     );
 }
 
-/// **不变量：重复认领（dropped>0）也算需要报告的读数。**
+/// **Invariant: duplicate claims (dropped>0) are also a readout worth reporting.**
 #[test]
 fn a_dropped_claim_is_reported_even_without_unmatched_regions() {
     let owner = super::ExtensionOwner::default();
@@ -241,10 +231,9 @@ fn a_dropped_claim_is_reported_even_without_unmatched_regions() {
     assert!(!owner.binding_report_is_new(&dropped));
 }
 
-/// **不变量：结构性失败必须退避且封顶。**
-///
-/// 【为什么封顶是硬要求】没有上限就等于把 10Hz 换成"永不枚举"：宿主稍后自己修好了
-/// 这个不匹配（例如用户把 item 拖到匹配位置但没推进代次），插件必须还能自己发现。
+/// **Invariant: structural failures back off and are capped.** The cap is mandatory: without
+/// it 10 Hz becomes "never enumerate", and the plug-in could not notice the host fixing the
+/// mismatch itself (e.g. an item dragged into place without advancing the generation).
 #[test]
 fn structural_binding_failures_back_off_and_cap() {
     let owner = super::ExtensionOwner::default();
@@ -257,7 +246,7 @@ fn structural_binding_failures_back_off_and_cap() {
         Err(super::GeometryFailure::Structural(
             super::BINDING_NO_UNIQUE_ITEM,
         ));
-    // 第一次失败：记录代次，档位保持 0 ⇒ 下一次重试仍是 100ms（不牺牲首次重试速度）。
+    // First failure: record the generation, tier stays 0 => the next retry is still 100 ms.
     owner.note_geometry_outcome(&failure, Some(7));
     assert_eq!(
         owner.enumeration_interval(),
@@ -281,10 +270,8 @@ fn structural_binding_failures_back_off_and_cap() {
     );
 }
 
-/// **不变量：宿主几何代次一变就立刻回到全速。**
-///
-/// 【为什么这是核心】退避不得牺牲响应速度：用户拖完 item 必须立刻看到新几何。这条是
-/// 唯一的保证 —— 去掉它，用户改完工程要等 4 秒。
+/// **Invariant: a host geometry-generation change returns to full speed at once.** Backoff
+/// must not cost responsiveness; without this, users wait 4 s after editing the project.
 #[test]
 fn a_host_change_resets_the_backoff_immediately() {
     let owner = super::ExtensionOwner::default();
@@ -307,9 +294,8 @@ fn a_host_change_resets_the_backoff_immediately() {
     );
 }
 
-/// **不变量：状态变化类失败不退避。**
-///
-/// 授权撤销 / 文档关闭要么很快自愈、要么已经是终态 —— 对它们退避只会拖慢恢复。
+/// **Invariant: state-change failures do not back off.** Authorization revocation / document
+/// close either heal quickly or are already terminal; backing off only slows recovery.
 #[test]
 fn non_structural_failures_do_not_back_off() {
     let owner = super::ExtensionOwner::default();
@@ -331,7 +317,7 @@ fn non_structural_failures_do_not_back_off() {
     }
 }
 
-/// **不变量：一次成功求解清零全部退避。**
+/// **Invariant: one successful solve resets all backoff.**
 #[test]
 fn a_successful_solve_resets_the_backoff() {
     let owner = super::ExtensionOwner::default();
@@ -350,13 +336,11 @@ fn a_successful_solve_resets_the_backoff() {
     );
 }
 
-/// **不变量：绑定成立之后，再刷新一轮**不发任何宿主调用**（WP-9）。
-///
-/// 【为什么这条值得钉死】旧实现每一轮都为每条已分配的 region 重跑"枚举整棵轨道树 +
-/// 求唯一匹配"。它是 O(item × region) 次宿主调用，跑在宿主线程上，而结论在绝大多数
-/// 轮次里一模一样。用户什么都不做时界面按 10 Hz 轮询，于是这条路径成了"空闲也会卡"
-/// 的放大器。验证优先之后，稳态下的代价必须是**零次宿主调用** —— 这条断言就是它的
-/// 唯一证据（计数来自夹具的调用记录，不是估计）。
+/// **Invariant (WP-9): once a binding holds, another refresh round makes no host calls.** The
+/// old code re-ran "enumerate the whole track tree + unique match" per assigned region every
+/// round: O(item x region) host calls on the host thread with mostly identical results, which
+/// amplified "idle also stutters" under 10 Hz polling. Steady state must be zero host calls;
+/// the count comes from the fixture's call record, not an estimate.
 #[test]
 fn a_verified_binding_costs_no_host_calls() {
     let (model, owners, ids) = crate::test_support::workspace_fixture();
@@ -371,11 +355,11 @@ fn a_verified_binding_costs_no_host_calls() {
     unsafe {
         owner.bind_host_adapter(host.context());
     }
-    // 清单落地：验证只读本地事实，所以清单必须先真的存在。
+    // Inventory lands first: verification reads only local facts, so it must really exist.
     owner.refresh_ui_inventory();
     let bound = owner.host_geometries().expect("夹具里的 region 必须绑得上");
     assert_eq!(bound.len(), 1);
-    // 绑定边由清单刷新写入；这里照同一条语义把它记下来。
+    // The binding edge is written by the inventory refresh; record it with the same semantics.
     {
         let mut items = document
             .region_items
@@ -410,11 +394,11 @@ fn a_verified_binding_costs_no_host_calls() {
     document.close();
 }
 
-/// **不变量：真正的删除会进入有界等待，而不是无限重解。**
-///
-/// 【为什么要区分"删除"与"抖动"】两者在验证上同形（清单里没有那条 item）。区别在于
-/// 清单**完整**时说"没有"就是删除：第一次失败立刻可以重试（枚举可能刚好比删除慢
-/// 一拍），第二次起进入退避，第五次之后停手，直到分配或文档事实变化。
+/// **Invariant: a real deletion enters a bounded wait instead of re-solving forever.**
+/// Deletion and jitter look the same in verification (the item is missing from the
+/// inventory); but when the inventory is complete, "missing" means deletion: the first failure
+/// may retry at once (enumeration may be a beat slower than the delete), backoff starts at the
+/// second, and after the fifth it stops until assignments or document facts change.
 #[test]
 fn a_deleted_item_enters_a_bounded_wait() {
     let (model, owners, ids) = crate::test_support::workspace_fixture();
@@ -440,12 +424,13 @@ fn a_deleted_item_enters_a_bounded_wait() {
             items.insert(entry.region_key, entry.geometry.item_id.clone());
         }
     }
-    // 宿主里那条 item 真的没了（用户删除），清单这一轮是**完整**的空表。
+    // The host item is really gone (user deleted it) and this round's inventory is a complete
+    // empty table.
     //
-    // 【为什么不靠 `refresh_ui_inventory` 把清单刷空】清单层有一条空表守卫：一整轮
-    // 一条 item 都读不出来时它保留上一份清单（那正确的处理 —— 空表更可能是授权抖动
-    // 而不是"用户删光了"）。这里要测的是"清单**确实**不再包含那条 item"时绑定怎么走，
-    // 所以直接按一次成功的完整枚举会给出的结果去改清单。
+    // Not via `refresh_ui_inventory`: the inventory layer keeps the previous inventory when a
+    // whole round reads no item (an empty table is more likely authorization jitter). This test
+    // needs "the inventory really lacks the item", so edit it as a successful complete
+    // enumeration would.
     host.inventory_empty.set(true);
     for track in Arc::make_mut(
         &mut *document
@@ -460,21 +445,21 @@ fn a_deleted_item_enters_a_bounded_wait() {
         document.inventory_is_complete(),
         "前提：清单完整，\"缺席\"才是删除证据"
     );
-    // 第一轮：可以立刻重试，错误仍是"对不上唯一 item"。
+    // Round one: may retry at once; the error is still "no unique item".
     let first_error = owner.host_geometries().expect_err("item 没了就不该再绑上");
     assert_eq!(
         first_error.into_message(),
         super::BINDING_NO_UNIQUE_ITEM,
         "第一次失败不该直接报\"在等宿主\""
     );
-    // 第二轮：转入等待。
+    // Round two: enters waiting.
     let second_error = owner.host_geometries().expect_err("仍未绑上");
     assert_eq!(
         second_error.into_message(),
         super::BINDING_AWAITING_HOST_AUDIO,
         "连续两次失败 ⇒ 明确进入有界等待"
     );
-    // 第三轮：退避窗口内根本不该再求解（错误仍是"在等宿主"）。
+    // Round three: no solving inside the backoff window (error still "waiting for the host").
     let third_error = owner.host_geometries().expect_err("退避期间不该重解");
     assert_eq!(
         third_error.into_message(),
@@ -483,14 +468,12 @@ fn a_deleted_item_enters_a_bounded_wait() {
     document.close();
 }
 
-/// **不变量：求解用文档已发布的清单，不再逐 owner 枚举（WP-6 / RC-6）。**
-///
-/// 【这条用例的取证方式】让"现枚举"这一条路**必然失败**（宿主报告零 item），同时让
-/// 文档清单里仍然有那条 item。此时求解还能成功，就只可能来自已发布的清单 ——
-/// 这正是"53 个实例共享一次枚举"的机制：枚举由文档级收口做一次，绑定只做匹配。
-///
-/// 认领边（`region_items`）刻意清空：否则验证优先会先命中，这条用例就证明不了
-/// 求解路径。
+/// **Invariant (WP-6 / RC-6): solving uses the document's published inventory, not per-owner
+/// enumeration.** The live-enumeration path is made to fail (host reports zero items) while
+/// the document inventory still holds the item, so a successful solve can only come from the
+/// published inventory (53 instances share one enumeration done at document level; binding
+/// only matches). The claim edge (`region_items`) is deliberately cleared, or
+/// verification-first would hit before the solve path.
 #[test]
 fn the_solve_matches_against_the_published_inventory() {
     let (model, owners, ids) = crate::test_support::workspace_fixture();
@@ -505,7 +488,7 @@ fn the_solve_matches_against_the_published_inventory() {
     unsafe {
         owner.bind_host_adapter(host.context());
     }
-    // 清单落地，但**不**留下认领边。
+    // The inventory lands but leaves no claim edge.
     owner.refresh_ui_inventory();
     Arc::make_mut(
         &mut *document
@@ -517,7 +500,7 @@ fn the_solve_matches_against_the_published_inventory() {
         !document.ui_tracks_snapshot().is_empty(),
         "前提：文档清单里必须真的有条目"
     );
-    // 现枚举这一条路现在必然什么都找不到。
+    // The live-enumeration path now finds nothing.
     host.inventory_empty.set(true);
     host.reset();
     let bound = owner

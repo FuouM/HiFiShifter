@@ -25,10 +25,8 @@ fn timeline_with_curve() -> TimelineState {
     timeline
 }
 
-/// **往返：曲线必须原样回来。**
-///
-/// 【为什么这是回归测试】非 ARA 宿主里"保存工程后重开，参数全丢"的根因就是
-/// 组件 state 从来没序列化过这份数据。这条钉住两端。
+/// Round trip: curves come back unchanged (regression: in non-ARA hosts the component state
+/// never serialized this data, so "reopen loses all parameters").
 #[test]
 fn a_curve_round_trips_through_the_payload() {
     let timeline = timeline_with_curve();
@@ -44,11 +42,8 @@ fn a_curve_round_trips_through_the_payload() {
     assert!(target.params_by_root_track["capture-track"].pitch_edit_user_modified);
 }
 
-/// **曲线必须跨会话命名空间存活。**
-///
-/// 【为什么这是回归测试】`CaptureEdits` 的键曾经带 `hfs-ui-{pid}-{n}-` 前缀；
-/// 重开工程后新会话的前缀不同，`load_capture_timeline` 的 `kept.get(root)`
-/// 永远 miss，曲线被静默丢弃 —— 用户看到的就是"完全未编辑"。
+/// Curves must survive across session namespaces (the keys once carried an `hfs-ui-{pid}-{n}-`
+/// prefix, so after reopening `kept.get(root)` always missed and curves vanished silently).
 #[test]
 fn curves_survive_a_new_session_namespace() {
     let mut timeline = timeline_with_curve();
@@ -76,7 +71,7 @@ fn curves_survive_a_new_session_namespace() {
     );
 }
 
-/// **旧载荷里的命名空间前缀在解码时被剥掉。**
+/// The namespace prefix in an old payload is stripped at decode.
 #[test]
 fn legacy_namespaced_keys_are_normalized_on_decode() {
     let mut payload = CaptureEdits::default();
@@ -88,7 +83,7 @@ fn legacy_namespaced_keys_are_normalized_on_decode() {
     assert!(decoded.params_by_root_track.contains_key("capture-track"));
 }
 
-/// **派生分析数组不落盘。**
+/// Derived analysis arrays are not persisted.
 #[test]
 fn derived_analysis_arrays_are_not_persisted() {
     let mut timeline = timeline_with_curve();
@@ -98,7 +93,6 @@ fn derived_analysis_arrays_are_not_persisted() {
         .unwrap();
     params.pitch_orig = vec![60.0; 1024];
     params.tension_orig = vec![0.5; 1024];
-    // 只有派生数据、没有用户编辑的轨道：整条记录都不该落盘。
     let mut derived_only = TrackParamsState::default();
     derived_only.pitch_orig = vec![60.0; 1024];
     timeline
@@ -120,7 +114,7 @@ fn derived_analysis_arrays_are_not_persisted() {
     );
 }
 
-/// **非有限样本在写盘前被清洗。**
+/// Non-finite samples are cleaned before writing.
 #[test]
 fn non_finite_curve_samples_are_sanitized() {
     let mut timeline = timeline_with_curve();
@@ -134,12 +128,12 @@ fn non_finite_curve_samples_are_sanitized() {
     let stored = &edits.params_by_root_track["capture-track"].pitch_edit;
     assert!(stored.iter().all(|value| value.is_finite()));
     assert_eq!(stored[2], 62.0);
-    // 清洗后的载荷必须能真正往返（NaN 写成 null 会让恢复端解析失败）。
+    // The cleaned payload must really round-trip (NaN written as null breaks restore parsing).
     let bytes = edits.encode().unwrap();
     CaptureEdits::decode(&bytes).unwrap();
 }
 
-/// **大载荷压缩后仍能原样恢复。**
+/// A large payload restores unchanged after compression.
 #[test]
 fn a_large_payload_is_compressed_and_round_trips() {
     let mut timeline = timeline_with_curve();
@@ -162,10 +156,9 @@ fn a_large_payload_is_compressed_and_round_trips() {
     assert!((curve[399_999] - (60.0 + 399_999.0 * 0.0001)).abs() < 1e-3);
 }
 
-/// **应用是叠加，不是替换。**
-///
-/// 【为什么必须钉住】`load_capture_timeline` 在重新投影之后应用载荷；若它把
-/// `params_by_root_track` 整体替换，投影刚建立的其它轨道曲线会被静默清掉。
+/// Applying overlays and does not replace: `load_capture_timeline` applies the payload after
+/// re-projection, and replacing `params_by_root_track` wholesale would silently clear the curves
+/// of other tracks the projection just built.
 #[test]
 fn applying_a_payload_keeps_keys_it_does_not_mention() {
     let mut timeline = timeline_with_curve();
@@ -196,7 +189,7 @@ fn applying_a_payload_keeps_keys_it_does_not_mention() {
     );
 }
 
-/// 空载荷仍然可以往返：它只是一段没有键的 JSON，不是错误。
+/// An empty payload still round-trips: it is JSON without keys, not an error.
 #[test]
 fn an_empty_payload_round_trips() {
     let edits = CaptureEdits::default();
@@ -205,7 +198,7 @@ fn an_empty_payload_round_trips() {
     assert!(restored.track_settings.is_empty());
 }
 
-/// **Capture 的音节缓存与手动合并记录必须一起保存。**
+/// Capture's syllable cache and manual merge records must be saved together.
 #[test]
 fn syllable_cache_and_manual_block_intents_round_trip() {
     let mut timeline = timeline_with_curve();
@@ -313,7 +306,8 @@ fn syllable_cache_and_manual_block_intents_round_trip() {
     );
 }
 
-/// 旧载荷缺省：音节缓存与合并意图不存在时解码为空白，不破坏曲线。
+/// Old payload default: a missing syllable cache and merge intents decode as blank without
+/// breaking curves.
 #[test]
 fn old_capture_payload_without_block_fields_still_decodes() {
     let legacy = serde_json::json!({
@@ -329,10 +323,10 @@ fn old_capture_payload_without_block_fields_still_decodes() {
     assert_eq!(restored.param_block_edits.len(), 0);
 }
 
-/// **真实命名空间下，Capture 的 Take 身份必须保持稳定。**
+/// Under a real namespace the Capture Take identity must stay stable.
 ///
-/// `rewrite_ids` 只给 clip / track / params 键加前缀，Take id 不动；
-/// 这里钉住同一口径，避免重开后音节缓存全部 miss。
+/// `rewrite_ids` prefixes only clip / track / params keys and leaves Take ids; the same rule is
+/// pinned here so the syllable cache does not all miss after reopening.
 #[test]
 fn take_syllable_keys_bind_only_the_clip_side_to_the_session_namespace() {
     let mut payload = CaptureEdits::default();

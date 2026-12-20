@@ -1,16 +1,11 @@
 use super::*;
 use hifishifter_plugin_core::sync;
 
-/// **诊断**：素材长度 → "画一条线"到"输出是处理结果"要多久。
-///
-/// 【为什么值得留着】它回答的是 `ANALYSIS_PENDING_CEILING` 那个 60 秒到底合不合理：
-/// 上限太低会把**正常**的慢分析判成卡死，太高则让真卡死多冻用户一分钟。实测
-/// （48 kHz，含首次加载 ONNX 会话）：2 秒素材 ≈ 9.9 s、10 秒 ≈ 5.3 s、30 秒 ≈ 5.7 s
-/// —— 时间**几乎全在一次性模型加载**上，不随素材长度增长。所以 60 秒对常规素材有
-/// 两个数量级的余量，而真正需要调的是"卡死"那一侧（现在到顶只放弃**等待**，
-/// 不再放弃渲染）。
-///
-/// 默认忽略：它要跑一次真分析 + 真合成（数十秒），不属于每次都要跑的回归。
+/// **Diagnostic**: material length vs. time from "draw a line" to "output is the processed
+/// result". It answers whether `ANALYSIS_PENDING_CEILING` (60 s) is reasonable: measured at
+/// 48 kHz including the first ONNX session load, 2 s of material takes about 9.9 s, 10 s about
+/// 5.3 s and 30 s about 5.7 s, nearly all one-time model loading. Ignored by default (a real
+/// analysis + synthesis takes tens of seconds).
 #[test]
 #[ignore]
 fn measure_convergence_against_material_length() {
@@ -80,16 +75,10 @@ fn measure_convergence_against_material_length() {
     }
 }
 
-/// **画完参数线之后，播放必须真的听到处理结果 —— 由 actor 自己收敛。**
-///
-/// 【为什么这条必须存在】前面两条只钉到"渲染输入里带着曲线"，而用户的判据是
-/// **听到**。中间还有三步会各自静默失效：分析门禁（`start_capture_render` 早退）、
-/// 版本闸（跳过这次合成）、输出仲裁（发布出来的不是处理结果）。
-///
-/// 【为什么必须让**真 actor** 跑】自动应用的重试与放弃全部发生在 actor 循环里
-/// （`RetryState::classify` 的 2 秒判定、60 秒上限、`settled`）。手工一步步调
-/// `start_capture_render` 会把那一整套绕过去 —— 而用户报障的正是"卡在正在自动
-/// 应用"：那恰恰是 `settled` 之后的状态。所以这里只投一条真实命令，剩下交给 actor。
+/// **After drawing a parameter line, playback must really hear the processed result, converged
+/// by the actor itself.** Three steps can each fail silently (analysis gate, version gate,
+/// output arbitration), and auto-apply retries all happen in the actor loop, so only one real
+/// command is posted and everything else is left to the actor.
 #[test]
 fn a_drawn_curve_reaches_the_processed_output() {
     let owner = capture_owner_with_a_take();
@@ -105,8 +94,7 @@ fn a_drawn_curve_reaches_the_processed_output() {
             .unwrap()
             .clone();
         assert!(owner.capture().has_material(), "夹具必须真的录到了素材");
-        // 与前端完全同一条路：排队 → actor 分发 → `params::set_param_frames`。
-        // 这就是"用户画了一条音高线"，而 actor 会因此自己排一次自动渲染。
+        // The same path as the frontend: queue, actor dispatch, `params::set_param_frames`.
         let (reply, reply_rx) = mpsc::channel();
         let (events, _events_rx) = mpsc::sync_channel(4096);
         session
@@ -133,7 +121,7 @@ fn a_drawn_curve_reaches_the_processed_output() {
             .recv_timeout(Duration::from_secs(10))
             .expect("画线命令必须有回信");
         assert_eq!(reply["ok"], true, "画一条音高线必须成功：{reply}");
-        // 现在**什么都不做**，只等 actor 自己收敛。
+        // Do nothing now; wait for the actor to converge by itself.
         let deadline = Instant::now() + Duration::from_secs(180);
         while Instant::now() < deadline
             && (session.state()["pending"] == true
@@ -159,12 +147,9 @@ fn a_drawn_curve_reaches_the_processed_output() {
     }
 }
 
-/// **只发布、不标脏的曲线改动也必须推进渲染版本。**
-///
-/// 【为什么这条必须存在】`convert_mix_param`（前端"换算"菜单）把音量曲线换算成
-/// dyn 曲线并 `publish_timeline`，但**不调 `mark_dirty`**。版本闸若只认编辑代次，
-/// 那种改动不会推进版本 ⇒ 渲染被跳过 ⇒ 换算完的曲线永远不生效 —— 用户看到的就是
-/// "画完参数线不生效"。这里按同一形状喂（只发布），把这条钉住。
+/// **A curve change that only publishes (without marking dirty) must also advance the render
+/// version**: `convert_mix_param` publishes without `mark_dirty`, and a gate that only knew the
+/// edit generation would skip the render ("drawn parameter line has no effect").
 #[test]
 fn a_published_timeline_change_advances_the_render_version_without_marking_dirty() {
     let owner = capture_owner_with_a_take();
@@ -172,7 +157,7 @@ fn a_published_timeline_change_advances_the_render_version_without_marking_dirty
     session.ensure_loaded(true).unwrap();
     let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let before = owner.capture_render_input(true).unwrap().unwrap().1;
-        // 模拟 `convert_mix_param` 的收尾：发布，但不标脏。
+        // Simulate the end of `convert_mix_param`: publish without marking dirty.
         let snapshot = session
             .timeline
             .lock_or_recover_ranked(sync::LockRank::Timeline)
@@ -190,18 +175,15 @@ fn a_published_timeline_change_advances_the_render_version_without_marking_dirty
     }
 }
 
-/// **重载不得占用"用户编辑"的票据。**
-///
-/// 【为什么这是"永远是直通"的回归测试】`request_reload` 此前自增 `submitted`，
-/// 而 `processed` 只在 `Job::Request` 到达且 `mutates_audio` 为真时兑付
-/// （`capture_*` 不在那个名单里，它也不产生 `Job::Request`）。于是
-/// `processed < submitted` 恒真 ⇒ actor 每 1ms 空转一次、`start_render` 永远
-/// 走不到 ⇒ 一次合成都排不出去 ⇒ 用户听到的永远是直通。
+/// **A reload must not take the "user edit" ticket.** `request_reload` used to bump `submitted`
+/// while `processed` is only paid by `Job::Request` with `mutates_audio`, so `processed <
+/// submitted` held forever, the actor spun every 1 ms and `start_render` was never reached (the
+/// user always heard pass-through).
 #[test]
 fn a_reload_does_not_consume_the_edit_ticket() {
-    // 【为什么用没有素材的会话】本用例只钉票据账本，不该付一次真合成的代价
-    // （debug 构建下模型加载可达分钟级）。空时间线同样会走 `request_reload`
-    // 的完整路径：置标志 → 唤醒 actor → 消费重载。
+    // A session without material: this case only pins the ticket ledger and must not pay for a
+    // real synthesis (model loading can take minutes in debug); an empty timeline walks the same
+    // `request_reload` path.
     let owner = Arc::new(ExtensionOwner::default());
     owner.set_setup_sample_rate(48_000.0);
     owner.note_binding_window_closed_without_ara();
@@ -224,7 +206,7 @@ fn a_reload_does_not_consume_the_edit_ticket() {
         "票据必须保持可兑付；否则 actor 永远停在『还有未处理变更』那一支，\
          渲染调度永远走不到（用户报障：永远只听到直通）"
     );
-    // 专用唤醒必须真的到达 actor，并且重载标志最终被消费。
+    // The dedicated wake must reach the actor and the reload flag must eventually be consumed.
     let deadline = Instant::now() + Duration::from_secs(10);
     while Instant::now() < deadline && session.reload_requested.load(Ordering::Acquire) {
         std::thread::sleep(Duration::from_millis(10));
@@ -236,18 +218,12 @@ fn a_reload_does_not_consume_the_edit_ticket() {
     session.close();
 }
 
-/// **回归：一次装配发布不许让已经发布的淡变闪回 0。**
-///
-/// 【现场原形】REAPER ARA 拖动 item：`[ara] item map` 在 `unbound=0` 与
-/// `unbound=1` 之间来回（≈4.5 次/秒）。每来回一次就是一次完整的装配发布，而
-/// `clip_ids` 跟着变（挂不上的那条 region 从表里消失）⇒ `document.revision` 前进
-/// 一步 ⇒ `cached_geometry` 的判据失效 ⇒ `ui_fade_projection` 这一轮一条都覆盖
-/// 不到。旧实现把那份「覆盖 0 条」的时间线**整份**盖到界面上，于是所有 clip 的
-/// 淡变同时闪回 0 长度，下一拍缓存有效时才恢复。
-///
-/// 【这条用例钉的是组合，不是任何一行】淡变值在装配层就已经丢了（见
-/// `assembly::inherit_presentation`），而闪回发生在「空投影被当成 0 投影」这一步。
-/// 两个修法各管一半，缺任何一个这条用例都会红。
+/// **Regression: an assembly publish must not make the already published fades flash back to 0.**
+/// Field shape: dragging an item in REAPER ARA makes `unbound` toggle (about 4.5 times per
+/// second), each a full assembly publish that moves `document.revision` and invalidates
+/// `cached_geometry`, so `ui_fade_projection` covered no clip and the old code overlaid that
+/// empty timeline whole. Pins the combination of two fixes (assembly drops fades, flash-back
+/// happens when an empty projection is treated as a 0 projection); either missing turns it red.
 #[test]
 fn an_assembly_publish_never_flashes_the_gui_fades_to_zero() {
     let (model, owners, _ids) = crate::test_support::workspace_fixture();
@@ -259,8 +235,8 @@ fn an_assembly_publish_never_flashes_the_gui_fades_to_zero() {
     unsafe {
         owners[0].bind_host_adapter(host.context());
     }
-    // 清单：一条轨、一个 item。`present_host_inventory` 是 GUI 淡变在非 ARA 侧的
-    // 唯一写者，而它读的就是这份 `UiItem.geometry`。
+    // Inventory: one track, one item. `present_host_inventory` is the only writer of GUI fades
+    // on the non-ARA side and reads this `UiItem.geometry`.
     let api = Arc::new(host.client());
     let mut track = api.ui_track(&|| true).unwrap();
     track.items.truncate(1);
@@ -271,13 +247,13 @@ fn an_assembly_publish_never_flashes_the_gui_fades_to_zero() {
     )
     .insert(track.guid.clone(), track);
     document.ui_geometry_revision.fetch_add(1, Ordering::AcqRel);
-    // 让装配真的跑一次：夹具的文档时间线里已经有 clip，而装配器只在
-    // 「ARA 模型交付过」之后才允许覆盖它。
+    // Make assembly really run: the fixture timeline already has a clip and the assembler only
+    // overrides it after the ARA model was delivered.
     document.ara_model_seen.store(true, Ordering::Release);
     document.note_assembly_input_changed();
-    // 【为什么重试】flush_pending_assembly 在拿不到事务时会留标记给下一个 tick；
-    // 整包并行跑时另一个线程可能正持事务，单次调用会直接返回。这里按最终一致
-    // 等它发布，而不是把“这一拍没拿到锁”判成“装配没有产出”。
+    // Retry: `flush_pending_assembly` leaves the mark for the next tick when it cannot get the
+    // transaction; wait for eventual publication instead of judging "no lock this beat" as
+    // "no output".
     let deadline = Instant::now() + PROJECTION_CATCH_UP;
     loop {
         document.flush_pending_assembly();
@@ -296,8 +272,8 @@ fn an_assembly_publish_never_flashes_the_gui_fades_to_zero() {
         }
         std::thread::sleep(Duration::from_millis(10));
     }
-    // 【旧实现盖上去的那个值】装配产出的 clip 淡变恒为 0（输入 `ItemRow` 里没有
-    // 这些字段），而旧实现把整份工作区时间线覆盖到界面上 —— 盖的就是这个 0。
+    // The value the old code overlaid: assembly output fades are always 0 (`ItemRow` has no such
+    // fields) and the old code overlaid the whole workspace timeline.
     {
         let timeline = document
             .timeline
@@ -344,7 +320,7 @@ fn an_assembly_publish_never_flashes_the_gui_fades_to_zero() {
         "夹具必须先有宿主淡变，否则这条用例什么也没证明：{published:?}"
     );
 
-    // 一次装配发布：`cached_geometry` 的判据是 `cached.model == document.revision`。
+    // One assembly publish: the `cached_geometry` criterion is `cached.model == document.revision`.
     document.revision.fetch_add(1, Ordering::AcqRel);
     document.note_presentation_changed();
     assert_eq!(

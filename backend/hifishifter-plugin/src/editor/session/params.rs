@@ -1,16 +1,11 @@
-//! `EditorSession` 的 **参数块编辑域命令**：param block 写入、GAME 区间恢复、
-//! 参数权威代次（authority step）的检查点与恢复。
-//!
-//! 【为什么单独一个文件】参数块的提交事务与权威语义见 `docs/param-blocks.md`；
-//! 撤销面板的操作名（`checkpoint_authority_step_as`）也在这里登记。
-//! 方法自 `session.rs` 的巨型 `impl` 块机械搬家而来 —— 会话语义不动。
+//! Parameter-block editing commands of `EditorSession`: param block writes, GAME range restore,
+//! checkpoints and restore of the parameter authority step (the commit transaction and authority
+//! semantics are in `docs/param-blocks.md`; the undo-panel operation names
+//! (`checkpoint_authority_step_as`) are registered here).
 
 use super::*;
 use hifishifter_plugin_core::sync;
-/// 把 64 位十六进制的 blake3 摘要截成日志里可读的短形式。
-///
-/// 【为什么截】两个完整摘要并排就是 128 个字符，那会把整行挤出日志查看器的可视宽度，
-/// 而这条读数的用途是"两个值相等吗" —— 前 16 个十六进制字符（64 位）足够回答它。
+/// Shorten a 64-hex blake3 digest for logs (16 hex chars = 64 bits answer "are they equal").
 fn short_hash(hash: &str) -> &str {
     &hash[..hash.len().min(16)]
 }
@@ -168,23 +163,15 @@ impl EditorSession {
         )
     }
 
-    /// 参数写入前的 undo 点：记录“写前快照”并开始一次参数手势。
-    ///
-    /// 【历史是唯一的一本】`ParamHistory`（文档上的 `param_history`）同时保存
-    /// 宿主撤销条目的快照与本地历史位置的快照；旧 `authority_history` /
-    /// 旧的两张旁路表已删除。
-    ///
-    /// 操作名固定是 `param_curve`；一次操作有自己名字时用
-    /// `checkpoint_authority_step_as`。
+    /// Undo point before a parameter write: record the pre-write snapshot and start a gesture.
+    /// `ParamHistory` (`param_history` on the document) is the single history book. The operation
+    /// name is fixed `param_curve`; use `checkpoint_authority_step_as` for a named operation.
     pub(in crate::editor) fn checkpoint_authority_step(&self) {
         self.checkpoint_authority_step_as(HistoryOp::ParamCurve.key());
     }
 
-    /// 带操作名的 undo 点。
-    ///
-    /// 【`checkpoint` 不再是语义边界】组内的写入不再在这里开新步：组（`begin_undo_group`）
-    /// 已开始时，写入只更新那一个手势的快照；没有组时这里开一个 autocommit 手势
-    /// （单命令写入）。
+    /// Undo point with an operation name. Inside a group (`begin_undo_group`) a write only
+    /// updates that gesture's snapshot; without a group an autocommit gesture starts here.
     pub(in crate::editor) fn checkpoint_authority_step_as(&self, op: &str) {
         if self.gesture_open() {
             return;
@@ -206,7 +193,8 @@ impl EditorSession {
             .begin_gesture(op, authority, local_position, true);
     }
 
-    /// 本地历史（无宿主撤销栈）里为一次参数手势压检查点并记下前后快照。
+    /// Push a checkpoint in the local history (no host undo stack) for a gesture and record the
+    /// before/after snapshots.
     fn local_authority_checkpoint(
         &self,
         op: &str,
@@ -232,10 +220,9 @@ impl EditorSession {
         Some(next)
     }
 
-    /// 打开一个显式撤销组（`begin_undo_group`）。
-    ///
-    /// 重复 begin 是**乱序**，不是嵌套：前端必须显式传父 lease 折叠嵌套，后端不能
-    /// 静默沿用上一笔的组状态（那会把两笔独立手势并成一个撤销点）。
+    /// Open an explicit undo group (`begin_undo_group`). A repeated begin is out of order, not
+    /// nesting: the frontend must pass the parent lease; the backend must not silently reuse the
+    /// previous group (it would merge two gestures into one undo point).
     pub(in crate::editor) fn begin_undo_group(&self, label: &str) -> Result<(), String> {
         let mut gesture = self.gesture.lock_or_recover();
         if gesture.is_some() {
@@ -243,8 +230,8 @@ impl EditorSession {
         }
         *gesture = Some(label.to_owned());
         drop(gesture);
-        // 任何组都可能包含参数写入（导入、音高互转、块命令…），所以组入口统一开始
-        // 一次手势：没有参数写入的组在 end 时被丢弃（空手势不产生 Step / 宿主条目）。
+        // Any group may contain parameter writes, so every group starts a gesture; a group with
+        // no writes is dropped at end (an empty gesture produces no Step / host entry).
         let Some(document) = self.document() else {
             return Ok(());
         };
@@ -265,7 +252,7 @@ impl EditorSession {
         Ok(())
     }
 
-    /// 关闭显式撤销组（`end_undo_group`）。没有组时是幂等 no-op。
+    /// Close the explicit undo group (`end_undo_group`); an idempotent no-op without a group.
     pub(in crate::editor) fn end_undo_group(&self) {
         if self.gesture.lock_or_recover().take().is_some() {
             if let Some(document) = self.document() {
@@ -274,11 +261,8 @@ impl EditorSession {
         }
     }
 
-    /// 当前本地历史位置是不是一次参数手势的落点。
-    ///
-    /// 【为什么还需要它】无宿主撤销栈的宿主（LocalHistory）走本地 TimelineHistory；
-    /// 那里“只恢复控制数据、不回写宿主几何”的判据就是这一格。它是旧
-    /// 旧位图的唯一用途，已并进 ParamHistory 的本地账。
+    /// Whether the current local history position is the landing of a parameter gesture
+    /// (LocalHistory hosts use it to restore only control data without writing host geometry).
     pub(in crate::editor) fn history_position_is_param(&self, position: usize) -> bool {
         self.document().is_some_and(|document| {
             document

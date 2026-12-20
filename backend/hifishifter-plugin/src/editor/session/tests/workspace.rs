@@ -1,15 +1,15 @@
 use super::*;
 use hifishifter_plugin_core::sync;
 
-/// 某个组件存档里，所有权威的某条曲线是否包含给定取值。
-///
-/// 【为什么需要它】T2 之后用户曲线只住在权威的稀疏 run 里，`params` 不再写显示
-/// 数组。断言"这一笔有没有落盘"必须读权威。
+/// Whether a curve of any authority in a component archive contains the given value (user
+/// curves live only in sparse authority runs since T2, so "was this stroke saved" must read the
+/// authority).
 fn authority_curve_has(bytes: &[u8], key: &str, value: f64) -> bool {
     authority_curve_has_near(bytes, key, value, 1e-6)
 }
 
-/// 两真实组件统一根编辑后仍按物理区域保存参数；GUI分组/拆组不改宿主轨道图。
+/// After two real components edit under a unified root, parameters are still saved by physical
+/// region; GUI grouping / ungrouping does not change the host track graph.
 #[test]
 fn goal_feedback_private_group_actor_edit_and_state_roundtrip() {
     let (model, owners, _ids) = workspace_fixture();
@@ -97,7 +97,7 @@ fn goal_feedback_private_group_actor_edit_and_state_roundtrip() {
         "set_param_frames",
         json!({"trackId":a,"param":"hifigan_tension","startFrame":0,"values":[65.],"checkpoint":true}),
     );
-    // 【T2：曲线只在权威里】显示数组不再承载用户曲线，读权威的稀疏 run。
+    // T2: curves are only in the authority; read the sparse runs.
     for id in ["track", "b"] {
         let curve = {
             let state = document.edits.lock_or_recover_ranked(sync::LockRank::Edits);
@@ -344,7 +344,8 @@ fn workspace_queued_requests_revalidate_original_routes_and_reject_unknown_views
         events,
         closed: Arc::new(AtomicBool::new(false)),
     };
-    // 真实命令在timeline锁上停住，随后命令一定排队；clear/bind不需持document事务。
+    // A real command stalls on the timeline lock so later commands must queue; clear/bind does
+    // not need the document transaction.
     let held = editor
         .timeline
         .lock_or_recover_ranked(sync::LockRank::Timeline);
@@ -561,7 +562,7 @@ fn workspace_scope_and_geometry_checks_reject_partial_or_stale_transactions() {
                 client.clips.pop();
             }
             3 => client.clips[0].takes[0].source_path = Some("C:/private.wav".into()),
-            // 身份字段：把 clip 挂到另一条轨上等于换了一条片段，必须拒绝。
+            // Identity field: moving a clip to another track means a different clip; reject it.
             _ => client.clips[0].track_id = client.tracks[1].id.clone(),
         }
         assert!(document
@@ -593,12 +594,10 @@ fn workspace_scope_and_geometry_checks_reject_partial_or_stale_transactions() {
         0
     );
 }
-/// **并发几何变化必须被吸收，但客户端改不动文档里的几何。**
-///
-/// 【契约为什么变了】几何是宿主拥有的：用户画线期间宿主完全可能移动 / 拉伸 item。
-/// 差分域是"编辑器看到的那份几何"（`capture` 的第一个参数），所以旧位置不会把
-/// 用户的笔画写错帧。真正必须守住的是**文档几何只能由宿主改写** —— 客户端把它
-/// 改成 42 s 之后，文档里仍是宿主那份。
+/// **Concurrent geometry changes must be absorbed, but the client cannot change document
+/// geometry.** Geometry is host-owned; the diff domain is the geometry the editor sees, so old
+/// positions do not write strokes to the wrong frames. After the client sets it to 42 s the
+/// document still holds the host's.
 #[test]
 fn workspace_accept_absorbs_a_stale_client_geometry_without_taking_it() {
     let (model, _owners, _ids) = workspace_fixture();
@@ -674,7 +673,7 @@ fn workspace_global_solo_keeps_each_renderer_output_independent() {
                 silence_flags: 0,
                 channel_buffers: planes.as_mut_ptr(),
             };
-            // SAFETY: 每个publisher仅写本次提供的两个四帧平面。
+            // SAFETY: each publisher only writes the two four-frame planes provided here.
             assert!(unsafe {
                 owner.snapshots[0].copy_block(
                     0,
@@ -723,15 +722,14 @@ fn actor_accepts_original_curve_and_save_flush_keeps_tail_after_ui_closed() {
     );
     sink.closed.store(true, Ordering::Release);
     editor.enqueue(UiRequest {id:3,command:"set_param_frames".into(),args:json!({"trackId":track,"param":"pitch","startFrame":1,"values":[64.0],"checkpoint":false}),sink,link:None}).unwrap();
-    let encoded = owner.encode_state().unwrap(); // 真getState路径会flush，不只测手工barrier。
+    let encoded = owner.encode_state().unwrap(); // the real getState path flushes, not just a manual barrier
     let saved: Value = crate::state_codec::decode_component_state_json(&encoded);
     assert_eq!(
         saved["version"].as_u64(),
         Some(crate::state_channel::EditState::STATE_VERSION),
         "组件状态只有一个代际（见 `EditState::STATE_VERSION`）"
     );
-    // 【T2：用户曲线只在权威里】`params` 不再写显示数组，所以这条断言改成
-    // 直接读权威的稀疏 run —— 它才是"用户的这两笔"真正落盘的地方。
+    // T2: user curves are only in the authority; read the sparse runs directly.
     let mut samples: Vec<f64> = Vec::new();
     for authority in saved["edits"]["authority"]["roots"]
         .as_object()
@@ -746,10 +744,9 @@ fn actor_accepts_original_curve_and_save_flush_keeps_tail_after_ui_closed() {
             }
         }
     }
-    // 【为什么不能断言"含 64"】权威是**源域**的：工程帧上的一格要按 clip 的源
-    // 窗口重采样，两者不整除时落不到整数源帧上，读到的是相邻两格的插值
-    // （这里 60 → 60.07）。能保证的是"尾笔**参与了**这条曲线"，即曲线覆盖
-    // 两格以上、且最大值被它抬高。
+    // Cannot assert "contains 64": the authority is in the source domain and a project frame is
+    // resampled by the clip's source window (here 60 -> 60.07); only "the tail stroke took part"
+    // holds (covers two or more frames and raises the maximum).
     assert!(
         samples.len() >= 2 && samples.iter().cloned().fold(f64::MIN, f64::max) > 60.0,
         "尾笔必须落进权威并抬高曲线：{samples:?}"

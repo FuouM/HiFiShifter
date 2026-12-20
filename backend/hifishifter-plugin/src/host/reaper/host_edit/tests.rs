@@ -1,7 +1,8 @@
 use super::*;
 use hifishifter_plugin_core::sync;
 use serde_json::json;
-/// clip音量写真实item D_VOL，支持零；不能写take音量/极性或靠本地gain冒充成功。
+/// Clip volume writes the real item D_VOL, zero included; take volume/polarity cannot be written
+/// and a local gain must not pose as success.
 #[test]
 fn host_clip_gain_writes_item_volume_and_preserves_take_polarity() {
     let (model, owner, _id) = crate::test_support::fixture();
@@ -37,44 +38,37 @@ fn host_clip_gain_writes_item_volume_and_preserves_take_polarity() {
         assert_eq!(g.take_gain, -0.25);
         assert!(host.calls().contains(&"write-item:D_VOL".into()));
         assert!(!host.calls().iter().any(|call| call == "write-take:D_VOL"));
-        // 载荷按 `TimelineClip` 的真实形状写：它同时带 `clip_gain`（item 层）与
-        // `gain`（active take 的投影）。本次只改 item 层，因此 `gain` 保持夹具原值。
+        // The payload follows the real `TimelineClip` shape: `clip_gain` (item layer) and `gain`
+        // (active take projection). Only the item layer changes, so `gain` keeps the fixture value.
         let payload = json!({"clips":[{"id":clip.id,"start_sec":clip.start_sec,"length_sec":clip.length_sec,
                 "source_start_sec":clip.source_start_sec,"playback_rate":clip.playback_rate,"track_id":clip.track_id,
                 "clip_gain":gain,"gain":clip.gain,
-                // 真实载荷**总是**带这两项（`decorate_host_*` 从几何与 take 读），
-                // 完成门也按这两项判方向/循环源 —— 夹具缺了它们就不再是"回声"。
+                // A real payload always carries these two (`decorate_host_*` reads geometry and
+                // take) and the gate judges direction/loop by them; without them it is no "echo".
                 "reversed":clip.reversed,"loop_enabled":clip.loop_enabled}]});
         assert!(receipt.matches(&payload), "{receipt:?} vs {payload}");
         let mut stale = payload;
         stale["clips"][0]["clip_gain"] = json!(1.);
         assert!(!receipt.matches(&stale), "item 增益的陈旧回显必须被门拦下");
     }
-    // take 负值在模型层合法（极性），但 REAPER 写入路径必须拒绝。
+    // A negative take value is legal in the model (polarity) but the REAPER write path must reject it.
     let plan = editor
         .plan_host_edit("set_clip_state", &json!({"clipId":clip.id,"gain":-1.}))
         .expect("model accepts a signed take gain");
     assert!((plan.edits[0].after.take_gain() + 1.0).abs() < 1e-6);
     assert!(execute(&owner, plan, || document.is_alive()).is_err());
-    // **+24 dB（线性 16）现在必须被接受** —— 这正是值域扩大的目的：REAPER 的
-    // item 增益上限是 +24.08 dB，此前上界是 4.0（+12 dB），于是任何超过 +12 dB
-    // 的 clip 在写回宿主时都会被整条拒绝。
-    //
-    // 【为什么直接调 `patch` 而不是 `plan_host_edit`】这里要钉的是**值域判据**，
-    // 而 `plan_host_edit` 会顺带走一遍宿主几何查询（那是另一件事，且已由上面
-    // 那个循环覆盖）。只验判据能让这条断言在没有任何宿主夹具的情况下成立。
+    // +24 dB (linear 16) must be accepted: REAPER's item gain limit is +24.08 dB, while the old
+    // bound 4.0 (+12 dB) rejected any louder clip. Call `patch` directly: this pins the range
+    // criterion without a host fixture (`plan_host_edit` also queries host geometry).
     assert!(patch(&json!({"clipId":clip.id,"gain":16.})).is_ok());
-    // 超出宿主自己的上限才拒绝。
+    // Rejected only above the host's own limit.
     assert!(patch(&json!({"clipId":clip.id,"gain":17.})).is_err());
     document.close();
 }
 
-/// **不变量：`takeGain` 只写 take 层，item 层一位都不动。**
-///
-/// 【为什么必须有这条】两层在 REAPER 里是两个旋钮（item 的 `D_VOL` 与 take 的
-/// `D_VOL`），而在载荷里只差一个前缀。此前只有一个裸 `gain`，它被读成 take 层，
-/// 于是"时间轴旋钮"这个动作实际改的是 take —— 用户看到旋钮回弹，而日志里是一对
-/// 互为镜像的读数。
+/// Invariant: `takeGain` writes only the take layer and leaves the item layer untouched. The two
+/// layers are two knobs in REAPER (item `D_VOL` / take `D_VOL`) that differ by a prefix in the
+/// payload; a bare `gain` once changed the take when the timeline knob was turned.
 #[test]
 fn the_take_gain_key_writes_only_the_take_layer() {
     let (model, owner, _id) = crate::test_support::fixture();
@@ -97,8 +91,8 @@ fn the_take_gain_key_writes_only_the_take_layer() {
         .lock_or_recover_ranked(sync::LockRank::Timeline)
         .clips[0]
         .clone();
-    // 【先记 item 层】这一条要证明的是"item 层一位都没动"，所以基准必须来自
-    // 写之前的宿主读数，而不是内核里的 clip 值（两者在夹具里本来就可以不同）。
+    // Record the item layer first: the baseline must be the pre-write host reading, not the
+    // kernel clip value (they may differ in the fixture).
     let native = clip.id.strip_prefix(&editor.namespace).unwrap();
     let item_before = owner.host_edit_target(native).unwrap().geometry.item_gain;
     let plan = editor
@@ -126,18 +120,9 @@ fn the_take_gain_key_writes_only_the_take_layer() {
     );
     document.close();
 }
-/// **回归：陈旧回声必须在交给前端之前被 `after` 修正，且不得波及没写过的位。**
-///
-/// 【现场】ARA 里调 item 增益：REAPER 的 item 收到了，HiFiShifter 的 Clip 却回弹。
-/// 这条缺陷有两个成因，缺一都修不干净：
-///   1. 载荷里前端读的 `clip_gain` 从不被宿主投影写出来（见
-///      `workspace::the_item_gain_the_ui_reads_is_projected_into_the_payload`）；
-///   2. 完成门把"载荷回声"当成**写入成功**的判据，于是回声一旧就退避重试、最后
-///      回一个终态错误，前端按 `rejectWithValue` 回滚乐观更新。
-///
-/// 这里钉住的是第 2 条的补救方式：`overlay` 只按 `after` 覆盖**补丁写过的那几位**，
-/// 于是前端整份应用到的载荷与写入一致；没写过的位（例如宿主吸附调整过的
-/// `start_sec`）继续信宿主，不会被我们的快照碾掉。
+/// Regression: a stale echo is corrected by `after` before reaching the frontend (see
+/// `workspace::the_item_gain_the_ui_reads_is_projected_into_the_payload` for the projection half):
+/// `overlay` overlays only the bits the patch wrote; unwritten bits keep trusting the host.
 #[test]
 fn a_stale_echo_is_repaired_before_the_ui_applies_it() {
     let (model, owner, _id) = crate::test_support::fixture();
@@ -163,7 +148,8 @@ fn a_stale_echo_is_repaired_before_the_ui_applies_it() {
         .plan_host_edit("set_clip_state", &json!({"clipId":clip.id,"itemGain":1.7}))
         .unwrap();
     let receipt = plan.receipt(&editor.namespace, owner.host_fade_axes());
-    // 回声：`clip_gain` 还停在旧值；`start_sec` 与模型不同（宿主把它吸附到了网格点）。
+    // Echo: `clip_gain` still at the old value; `start_sec` differs from the model (the host
+    // snapped it to a grid point).
     let host_snapped_start = clip.start_sec + 0.125;
     let mut payload = json!({"clips":[{
         "id":clip.id,
@@ -183,7 +169,7 @@ fn a_stale_echo_is_repaired_before_the_ui_applies_it() {
         "陈旧回显必须被**看见**（诊断），实际：{diverged:?}"
     );
     receipt.overlay(&mut payload);
-    // `clip_gain` 在内核里是 f32，1.7 落到 JSON 是 1.700000047…；用容差比。
+    // `clip_gain` is f32 in the kernel (1.7 becomes 1.700000047... in JSON): compare with tolerance.
     let written = payload["clips"][0]["clip_gain"].as_f64().unwrap();
     assert!(
         (written - 1.7).abs() < 1e-6,
@@ -194,8 +180,8 @@ fn a_stale_echo_is_repaired_before_the_ui_applies_it() {
         json!(host_snapped_start),
         "本次补丁没写过 start_sec，宿主真值不得被快照覆盖"
     );
-    // 覆盖之后，"本次写过的位"不得再有分歧；剩下的分歧只允许是**没写过**的宿主管辖
-    // 字段（这里是被宿主吸附过的 `start_sec`）—— 那正是"回声只用于诊断"的意思。
+    // After the overlay the written bits must not diverge; remaining divergence may only be
+    // host-owned unwritten fields (here the snapped `start_sec`): echo is for diagnostics only.
     let remaining = receipt.divergences(&payload);
     assert!(
         !remaining.iter().any(|line| line.contains("clip_gain")),
@@ -208,12 +194,10 @@ fn a_stale_echo_is_repaired_before_the_ui_applies_it() {
     document.close();
 }
 
-/// **回归：没被补丁写过的字段不许报分歧。**
-///
-/// 【现场】REAPER ARA 里把 Clip 增益 +12 dB 再归零，日志里恰好两条互为镜像的行：
-/// `gain=4.0 expected 1.0` / `gain=1.0 expected 4.0`。两次写入都成功了 —— 旋钮写的是
-/// `item_gain`，`gain`（take 层）一位没动，而回执拿"补丁前的 take 增益"去比"写完
-/// 之后的载荷"，于是必然差一步。回执只该回答"我写下的那几位，载荷跟上了没有"。
+/// Regression: fields the patch did not write must not report divergence. On site +12 dB then reset
+/// logged two mirror-image lines (`gain=4.0 expected 1.0` / `gain=1.0 expected 4.0`): the knob wrote
+/// `item_gain`, `gain` (take layer) did not move, and the receipt compared the pre-patch take gain
+/// with the post-write payload. A receipt only answers whether the bits we wrote caught up.
 #[test]
 fn an_untouched_field_never_reports_a_divergence() {
     let (model, owner, _id) = crate::test_support::fixture();
@@ -240,11 +224,12 @@ fn an_untouched_field_never_reports_a_divergence() {
         .unwrap();
     let receipt = plan.receipt(&editor.namespace, owner.host_fade_axes());
     let mut payload = crate::editor::commands::payload(&editor, false).unwrap();
-    // 载荷是"写完之后"的投影：take 层与补丁前的模型值不同（那是宿主真实的 take 音量）。
+    // The payload is the post-write projection: the take layer differs from the pre-patch model
+    // value (the host's real take volume).
     payload["clips"][0]["gain"] = json!(0.5);
     let diverged = receipt.divergences(&payload);
-    // 【消息里带层名】`take(gain)` 与 `item(clip_gain)` 在载荷里只差一个前缀，
-    // 而现场那两条镜像读数花了一整轮才定位到"哪一层错了"。
+    // The message carries the layer name: `take(gain)` and `item(clip_gain)` differ by one prefix in
+    // the payload and the on-site mirror readings took a whole round to attribute.
     assert!(
         !diverged.iter().any(|line| line.contains("take(gain)")),
         "take 层没被这次补丁写过，不得拿它报分歧：{diverged:?}"
@@ -263,7 +248,8 @@ fn an_untouched_field_never_reports_a_divergence() {
     document.close();
 }
 
-/// S1：编辑器时间线被 panic 毒化后，**不得**拿半写状态去改宿主 —— 规划必须拒绝。
+/// S1: after a panic poisons the editor timeline, a half-written state must not edit the host:
+/// planning must refuse.
 #[test]
 fn a_poisoned_editor_timeline_refuses_host_edits() {
     let (_model, owner, _id) = crate::test_support::fixture();
@@ -275,7 +261,8 @@ fn a_poisoned_editor_timeline_refuses_host_edits() {
         .clips[0]
         .id
         .clone();
-    // 在另一线程持锁 panic ⇒ 毒化时间线锁（模拟"某线程在写时间线时崩了"）。
+    // Panic while holding the lock on another thread => poisons the timeline lock (simulating a
+    // thread crashing mid-write).
     let poisoned = Arc::clone(&editor);
     let _ = std::thread::spawn(move || {
         let _guard = poisoned
@@ -292,7 +279,8 @@ fn a_poisoned_editor_timeline_refuses_host_edits() {
     };
     assert!(error.contains("refresh required"), "{error}");
 }
-/// 规划复用原Clip×Take倍率，且未开始宿主写之前整批拒绝非法/未知字段。
+/// Planning reuses the original Clip x Take rate and rejects illegal/unknown fields for the whole
+/// batch before any host write.
 #[test]
 fn host_edit_planning_preserves_effective_rate_and_rejects_unknown_batch_fields() {
     let (_model, owner, _id) = crate::test_support::fixture();
@@ -311,9 +299,8 @@ fn host_edit_planning_preserves_effective_rate_and_rejects_unknown_batch_fields(
         .unwrap();
     assert_eq!(plan.edits[0].after.playback_rate, 2.);
     assert_eq!(plan.edits[0].after.length_sec, 1.);
-    // 【倒放不再是"规划期拒绝"】它以前在这里被拒，理由是"本模块只写数值字段，
-    // 建不了 `SOURCE SECTION`"。方向现在走**结构**写回（`source_direction`），
-    // 能不能写由执行期的宿主能力（`can_reverse_clips`）判定，因此规划阶段接受它。
+    // Reverse is no longer rejected at planning: direction is a structural write-back
+    // (`source_direction`) and writability is decided at execution by `can_reverse_clips`.
     assert!(editor
         .plan_host_edit("set_clip_state", &json!({"clipId":clip.id,"reversed":true}))
         .is_ok());
@@ -323,7 +310,7 @@ fn host_edit_planning_preserves_effective_rate_and_rejects_unknown_batch_fields(
             &json!({"clipId":clip.id,"reversed":false})
         )
         .is_ok());
-    // 循环源**可以**规划：`B_LOOPSRC` 是纯 item 属性，内核语义与它一致。
+    // A looped source can be planned: `B_LOOPSRC` is a pure item property, matching kernel semantics.
     assert!(editor
         .plan_host_edit(
             "set_clip_state",
@@ -366,19 +353,9 @@ fn host_edit_planning_preserves_effective_rate_and_rejects_unknown_batch_fields(
     );
     editor.close();
 }
-/// **Loop clip 的 slip 提交不得按区间算式反推长度**。
-///
-/// 【为什么这是回归】循环源的 `source_start_sec / source_end_sec` 是**回绕相位
-/// 锚点**（前端 `slipWindow` 对两端取模回绕，回绕后 end < start 完全合法）。
-/// 此前规划器用 `(end − start) / rate` 反推长度，对回绕窗口必然得出负数 ⇒
-/// 一次 slip 提交整批被拒："source trim window must have positive length"。
-/// 修复后 Loop 分支不动长度（长度只能来自补丁或编辑前的值）。
-///
-/// 【回绕窗口的落点】规划器接受它，但内核的 `normalize_source_window` 把
-/// `loop && end < start` 判成**内翻**（跨度变负，回绕数学整体反向），并按
-/// "起点 + 长度 × 速率"重写成一条跨度一致的正向窗口。于是这里钉的是
-/// "起点原样、跨度等于本片段真正消费掉的素材"，而不是"终点逐字等于送进来的
-/// 那个回绕值" —— 后者与片段长度无关，本来就不是一条自洽的窗口。
+/// A loop clip's slip submit must not derive the length from `(end - start) / rate`: loop source
+/// bounds are wrap-phase anchors (end < start is legal). The kernel rewrites the window from
+/// "start + length x rate", so this pins start unchanged and span equal to the consumed material.
 #[test]
 fn a_loop_slip_with_a_wrapped_window_keeps_its_length() {
     let (_model, owner, _id) = crate::test_support::fixture();
@@ -389,8 +366,8 @@ fn a_loop_slip_with_a_wrapped_window_keeps_its_length() {
         .lock_or_recover_ranked(sync::LockRank::Timeline)
         .clips[0]
         .clone();
-    // 回绕窗口：媒体长 2.0，slip 把窗口推过文件头，end(0.4) < start(1.6)。
-    // 前端 `computeSlipWindow` 的取模输出就长这样。
+    // Wrapped window: media length 2.0, slip pushes the window past the file head, end(0.4) <
+    // start(1.6): the shape of the frontend `computeSlipWindow` modulo output.
     let plan = editor
         .plan_host_edit(
             "set_clip_state",
@@ -424,7 +401,8 @@ fn a_loop_slip_with_a_wrapped_window_keeps_its_length() {
     editor.close();
 }
 
-/// 使用生产clip路由、官方typed getter/setter与Undo块；没有把私有timeline赋值当同步。
+/// Uses the production clip routing, official typed getter/setter and Undo block; assigning the
+/// private timeline is not treated as sync.
 #[test]
 fn host_edit_writes_directly_bound_item_under_one_project_undo_block() {
     let (model, owner, _id) = crate::test_support::fixture();
@@ -486,7 +464,8 @@ fn host_edit_writes_directly_bound_item_under_one_project_undo_block() {
     );
     document.close();
 }
-/// 旧快照仍ok也不能结束移动；长度/倍率/淡变宽度均须准确回流，且缺失clip不可成功。
+/// An old snapshot still being ok must not end a move; length / rate / fade width must read back
+/// exactly, and a missing clip cannot succeed.
 #[test]
 fn host_edit_receipt_rejects_readable_old_geometry_and_waits_for_widths() {
     let (_model, owner, _id) = crate::test_support::fixture();
@@ -514,14 +493,11 @@ fn host_edit_receipt_rejects_readable_old_geometry_and_waits_for_widths() {
     assert!(!receipt.matches(&payload));
     editor.close();
 }
-/// **不变量：完成门与写回前置检查共用同一个容差。**
-///
-/// 【为什么这是回归测试】写回前置检查用 `host_value_compatible`（相对容差
-/// `1e-6 + 1e-9·max`），完成门此前用纯绝对 `1e-6`。两侧不对称会造出"写回被接受、
-/// 完成门却判宿主还没跟上"的窗口 ⇒ `geometry_waiting` 常真 ⇒ 前端拿到终态错误
-/// "clip was edited in REAPER but its ARA geometry has not caught up"（用户表现为
-/// "音频块编辑被拒绝"）。`playback_rate` 在 kernel 里是 f32，与 REAPER 的 f64 往返
-/// 本身就有 ~1e-7 相对误差，长工程上的 `start_sec` 也在绝对阈值边缘。
+/// Invariant: the completion gate and the write pre-check share one tolerance. The pre-check uses
+/// `host_value_compatible` (relative `1e-6 + 1e-9 * max`) while the gate once used a pure absolute
+/// `1e-6`, making "write accepted but the gate says the host has not caught up" possible
+/// (`geometry_waiting` stuck true). `playback_rate` is f32 in the kernel, ~1e-7 relative round-trip
+/// error against REAPER's f64.
 #[test]
 fn host_edit_receipt_uses_the_same_tolerance_as_the_writeback_precheck() {
     let (_model, owner, _id) = crate::test_support::fixture();
@@ -540,26 +516,23 @@ fn host_edit_receipt_uses_the_same_tolerance_as_the_writeback_precheck() {
     payload["clips"][0]["start_sec"] = json!(3.);
     assert!(receipt.matches(&payload));
 
-    // f32 往返级的相对误差必须仍判为"宿主已跟上"。
+    // An f32-round-trip relative error must still count as "the host caught up".
     payload["clips"][0]["start_sec"] = json!(3. * (1.0 + 1e-7));
     assert!(
         receipt.matches(&payload),
         "f32 往返误差不得把完成门判成失败，否则每次编辑都会报\"音频块编辑被拒绝\""
     );
 
-    // 真实移动（1e-4 秒 ≈ 44.1k 上约 4 个采样点）仍必须被拒。
+    // A real move (1e-4 s, about 4 samples at 44.1k) must still be rejected.
     payload["clips"][0]["start_sec"] = json!(3.0001);
     assert!(!receipt.matches(&payload), "真实几何变化不得被容差吞掉");
     editor.close();
 }
-/// **不变量：宿主表达不到的逐片段属性不再被整条拒绝，且落到本地权威、不写宿主。**
-///
-/// 【为什么这是回归测试】`color` / `formantMorph` 此前不在 `patch()` 的白名单里，
-/// 任何带它们的 `set_clip_state` 都被整条拒成
-/// "host clip property is not yet writable: color" ⇒ 前端显示"音频块编辑被拒绝"。
-/// 而它们是**插件自有**属性（宿主没有 clip 颜色 / 共振峰变形的概念），正确处置是
-/// 接受并落到 `EditState::clip_local`（与 `fades` 同一手法），由共同投影入口重新
-/// 播种；`formant_morph` 还参与渲染，必须能跨重建存活。
+/// Invariant: per-clip properties the host cannot express are no longer rejected whole; they land
+/// in the local authority and are not written to the host. `color` / `formantMorph` were outside the
+/// `patch()` allow-list ("host clip property is not yet writable: color"). They are plugin-owned,
+/// accepted into `EditState::clip_local` (as `fades`) and re-seeded by the shared projection;
+/// `formant_morph` also feeds rendering and must survive rebuilds.
 #[test]
 fn host_edit_accepts_plugin_local_clip_properties_without_writing_the_host() {
     let (_model, owner, _id) = crate::test_support::fixture();
@@ -586,8 +559,8 @@ fn host_edit_accepts_plugin_local_clip_properties_without_writing_the_host() {
             .is_some_and(|morph| morph.enabled),
         "formantMorph 必须能反序列化进 patch"
     );
-    // 它们不是宿主字段：写回计划里不得出现对应的宿主属性名（`patch()` 只接受
-    // 已实现的可写键，宿主侧由 `execute_managed` 的写回列表决定）。
+    // They are not host fields: the write plan must hold no matching host property name (`patch()`
+    // accepts implemented writable keys only; the host side is decided by the `execute_managed` list).
     assert!(
         !plan.edits[0]
             .patch
@@ -598,17 +571,9 @@ fn host_edit_accepts_plugin_local_clip_properties_without_writing_the_host() {
     );
     editor.close();
 }
-/// **回归：自动淡化的写回必须能在**一轮**内被完成门确认。**
-///
-/// 【为什么这条是用户报障的可执行形式】自动交叉淡化走的是 `D_FADE*LEN_AUTO`
-/// 两个 **item 级** 读数，而它们**不推进** `GetProjectStateChangeCount`。
-/// 写回之后若不清几何缓存，`refresh_host_geometry` 会命中"令牌未变"的早退，
-/// 完成门读回的仍是**写前**那份几何 —— 于是它一直等到重试预算耗尽，报出
-/// "clip was edited in the host but its ARA geometry has not caught up"。
-/// 用户看到的就是"自动交叉淡化没有执行"。
-///
-/// 这里同时钉住两件事：① 两个 AUTO 字段确实被写到宿主且能读回原值；
-/// ② 完成门按**同一份载荷**立刻匹配（不需要等下一轮几何刷新）。
+/// Regression: an auto-fade write-back must be confirmed by the gate within one round (the
+/// `D_FADE*LEN_AUTO` readings do not advance `GetProjectStateChangeCount`). Pins: (1) both AUTO
+/// fields are written and read back; (2) the gate matches the same payload at once.
 #[test]
 fn host_edit_auto_fade_round_trips_and_the_receipt_matches_at_once() {
     let (model, owner, _id) = crate::test_support::fixture();
@@ -643,10 +608,10 @@ fn host_edit_auto_fade_round_trips_and_the_receipt_matches_at_once() {
     let receipt = plan.receipt(&editor.namespace, owner.host_fade_axes());
     host.reset();
     execute(&owner, plan, || document.is_alive()).unwrap();
-    // ① 宿主上真的写下了这两个值。
+    // (1) Both values were really written on the host.
     assert_eq!(host.item_value("D_FADEINLEN_AUTO"), Some(0.2));
     assert_eq!(host.item_value("D_FADEOUTLEN_AUTO"), Some(0.25));
-    // ② 完成门用同一份载荷**立刻**匹配：不需要等下一轮几何刷新。
+    // (2) The gate matches the same payload at once: no need to wait for the next geometry refresh.
     let payload = json!({"clips":[{
         "id": clip.id,
         "start_sec": clip.start_sec,
@@ -665,18 +630,16 @@ fn host_edit_auto_fade_round_trips_and_the_receipt_matches_at_once() {
         receipt.matches(&payload),
         "自动淡化的完成门必须一轮内匹配：{receipt:?} vs {payload}"
     );
-    // 对照：旧值不得通过（否则这条门对 auto fade 形同虚设）。
+    // Control: the old value must not pass (else the gate is meaningless for auto fade).
     let mut stale = payload;
     stale["clips"][0]["auto_fade_in_sec"] = json!(0.0);
     assert!(!receipt.matches(&stale), "自动淡化的陈旧回显必须被门拦下");
     document.close();
 }
 
-/// 【回归】几何写入必须**连带**写死两侧 auto，而且写在 `D_POSITION` 之后。
-///
-/// REAPER 在 `D_POSITION` 落下的那一刻就按工程级 auto-crossfade 给 item 写上
-/// `*_AUTO`。插件必须在**同一次写入**里把它改回模型值 —— 中间态于是从未被
-/// 任何人读到，包络也就不会"先闪成交叉淡化再变回去"。
+/// Regression: a geometry write must also pin both auto fades, after `D_POSITION`. REAPER writes
+/// `*_AUTO` (project auto-crossfade) the moment `D_POSITION` lands; the plugin must restore the
+/// model value in the same write so the intermediate state is never read.
 #[test]
 fn a_move_writes_the_auto_fades_in_the_same_patch() {
     let (model, owner, _id) = crate::test_support::fixture();
@@ -698,13 +661,13 @@ fn a_move_writes_the_auto_fades_in_the_same_patch() {
         .lock_or_recover_ranked(sync::LockRank::Timeline)
         .clips[0]
         .clone();
-    // ① 宿主先自作主张了一次（真实形状：REAPER 按工程级 auto-crossfade 写了 1.0）。
-    // 模型此刻是夹具的冷播种值 0.4 —— 插件**没有**写过它，这正是"移动要与几何
-    // 一起把宿主拉回模型值"要覆盖的那一档。
+    // (1) The host decided on its own first (real shape: REAPER wrote 1.0 by auto-crossfade). The
+    // model holds the fixture's cold-seed 0.4, never written by the plugin: exactly the case where a
+    // move must pull the host back to the model value together with geometry.
     host.set_value("D_FADEINLEN_AUTO", 1.0);
     host.set_value("D_FADEOUTLEN_AUTO", 1.0);
     host.reset();
-    // ② 插件只改几何 —— 补丁里**没有** auto 字段。
+    // (2) The plugin changes geometry only: the patch has no auto fields.
     let plan = editor
         .plan_host_edit(
             "set_clip_state",
@@ -731,7 +694,8 @@ fn a_move_writes_the_auto_fades_in_the_same_patch() {
     );
     document.close();
 }
-/// 宽度patch冗余带着原shape不要求委托；实际改shape仍保持明确的责任门。
+/// A width patch redundantly carrying the original shape needs no delegation; actually changing the
+/// shape keeps its explicit responsibility gate.
 #[test]
 fn host_edit_fade_width_writes_reaper_without_delegation_or_redundant_shape() {
     let (model, owner, _id) = crate::test_support::fixture();
@@ -772,7 +736,7 @@ fn host_edit_fade_width_writes_reaper_without_delegation_or_redundant_shape() {
         .iter()
         .any(|call| call.starts_with("write-item:D_FADEINDIR")
             || call.starts_with("write-item:C_FADE")));
-    // 曲率与 S 落到新轴；形状预设现在也能写，落成 (curvature, S) 一对分量。
+    // Curvature and S land on the new axes; shape presets are writable too, as a (curvature, S) pair.
     let plan = editor
         .plan_host_edit(
             "set_clip_state",
@@ -786,14 +750,14 @@ fn host_edit_fade_width_writes_reaper_without_delegation_or_redundant_shape() {
     assert!(calls.contains(&"write-item:D_FADEINDIR2_NEW".to_string()));
     assert_eq!(host.item_value("D_FADEINDIR_NEW"), Some(0.5));
     assert_eq!(host.item_value("D_FADEINDIR2_NEW"), Some(-0.25));
-    // 旧轴不得被顺手改掉 —— 它不是权威值。
+    // The old axes must not be changed on the side: they are not authoritative.
     assert!(!calls.contains(&"write-item:D_FADEINDIR".to_string()));
     assert!(!calls.contains(&"write-item:C_FADEINSHAPE".to_string()));
 
-    // 形状预设：写 `fadeInShape` 就是同时写两个新轴分量，值取自实测表
-    // （预设 3「陡峭凸」= `(curvature 1, S 0)`）。同一次补丁里带的 `fadeInDir`
-    // 不参与 —— 界面切预设时会顺手送 HFS 自己的默认 dir，那是**另一套参数化**，
-    // 让它覆盖 curvature 会让"陡峭凸"变成"陡峭凹"（预设 4 = `(-1, 0)`）。
+    // Shape preset: writing `fadeInShape` writes both new-axis components, values from the measured
+    // table (preset 3 "steep convex" = `(curvature 1, S 0)`). A `fadeInDir` in the same patch does
+    // not take part: it is HFS's own default dir (another parameterization) and would turn it into
+    // preset 4 `(-1, 0)`.
     host.set_value("D_FADEINDIR_NEW", -0.2);
     host.set_value("D_FADEINDIR2_NEW", -0.3);
     let plan = editor
@@ -813,8 +777,8 @@ fn host_edit_fade_width_writes_reaper_without_delegation_or_redundant_shape() {
     assert!(!calls.contains(&"write-item:D_FADEINDIR".to_string()));
     assert!(!calls.contains(&"write-item:C_FADEINSHAPE".to_string()));
 
-    // 形状 + S 同发：S 不能被形状分支**静默吞掉**（此前那里 `continue` 掉了
-    // 同补丁的 `fadeInS`）。预设 5「轻微 S」自带 S=0.5；补丁显式给 0.9 时按 0.9 写。
+    // Shape + S sent together: S must not be silently swallowed by the shape branch (it used to be
+    // `continue`d). Preset 5 carries S=0.5; an explicit 0.9 in the patch is written as 0.9.
     host.set_value("D_FADEINDIR_NEW", -0.2);
     host.set_value("D_FADEINDIR2_NEW", -0.3);
     let plan = editor
@@ -834,11 +798,10 @@ fn host_edit_fade_width_writes_reaper_without_delegation_or_redundant_shape() {
     document.close();
 }
 
-/// 倒放写回必须翻回宿主**镜像**域：`D_STARTOFFS = D − 正向终点`。
-///
-/// 【为什么这是回归测试】`workspace::reversed_forward_window` 把宿主镜像坐标复原成
-/// 正向窗口交给内核；写回时若不翻回去，宿主会按"起点"重新解释那个正向值 —— 倒放
-/// take 被整体平移 `D − start − span`。
+/// A reverse write-back must flip back into the host mirror domain: `D_STARTOFFS = D - forward end`.
+/// `workspace::reversed_forward_window` restores host mirror coordinates into a forward window;
+/// without flipping back the host would reinterpret the forward value as a start and shift a reversed
+/// take by `D - start - span`.
 #[test]
 fn reversed_write_back_uses_the_mirrored_host_offset() {
     let mut clip: hifishifter_kernel::state::Clip = serde_json::from_value(json!({
@@ -850,31 +813,27 @@ fn reversed_write_back_uses_the_mirrored_host_offset() {
     }))
     .unwrap();
     clip.normalize_takes();
-    // 正向窗 [0.25, 1.25]、媒体总长 2.0 ⇒ 宿主镜像起点 2.0 − 1.25 = 0.75。
+    // Forward window [0.25, 1.25], media length 2.0 => host mirror start 2.0 - 1.25 = 0.75.
     assert_eq!(host_start_offset(&clip), Some(0.75));
-    // 正放：就是正向起点本身。
+    // Forward: the forward start itself.
     clip.reversed = false;
     assert_eq!(host_start_offset(&clip), Some(0.25));
-    // 【倒放 + 循环源也走镜像】**旧行为在这里返回 `source_start_sec`（0.25）**，
-    // 而读取侧给的是 `(min_bound.min(anchor), anchor)` —— 窗口**终点**是锚点。
-    // 两边用不同的量当"镜像起点"，于是循环 + 倒放的 take 每写一次就漂一个 `soffs`
-    // （用户报的"倒放 take 的偏移量算错了"在循环源上更明显）。镜像关系
-    // `soffs = 轴 − 正向终点` 对 loop / 非 loop 是同一条式子，这里不再分叉。
+    // Reverse + looped source also uses the mirror: the old code returned `source_start_sec`
+    // (0.25) while the read side gives `(min_bound.min(anchor), anchor)` with the window end as
+    // anchor, drifting `soffs` on every write. `soffs = axis - forward end` is one formula.
     clip.reversed = true;
     clip.loop_enabled = true;
     assert_eq!(host_start_offset(&clip), Some(0.75));
-    // 媒体总长取不到 ⇒ 返回 None（宁可不写，也不写一个错的起点）。
+    // Media length unavailable => None (better not to write than to write a wrong start).
     clip.loop_enabled = false;
     clip.duration_sec = None;
     assert_eq!(host_start_offset(&clip), None);
 }
 
-/// 方向写回的三种编码必须与读取侧**互逆**。
-///
-/// 【为什么钉死这一条】倒放没有 setter：写下去的是 `SOURCE SECTION` 加一个 SOFFS，
-/// 而读回来的是 `take_geometry` 的解算。两边的编码只要差一个坐标域
-/// （绝对 vs 段内、正向 vs 镜像），用户看到的就是"片段整体平移了半个媒体"——
-/// 而波形、时长、淡变全都正常，极难归因。
+/// The three direction write-back encodings must be exact inverses of the read side. Reverse has no
+/// setter: `SOURCE SECTION` plus SOFFS are written and `take_geometry` solves the read-back; one
+/// coordinate domain off (absolute vs in-section, forward vs mirror) shifts the clip by half the
+/// media, with waveform, length and fades all normal and hard to attribute.
 #[test]
 fn host_take_direction_matches_the_read_side_encoding() {
     let mut clip: hifishifter_kernel::state::Clip = serde_json::from_value(json!({
@@ -885,13 +844,13 @@ fn host_take_direction_matches_the_read_side_encoding() {
     .unwrap();
     clip.normalize_takes();
 
-    // 正放：拆段，SOFFS = 正向窗口起点（绝对坐标）。
+    // Forward: remove the section, SOFFS = forward window start (absolute coordinates).
     let forward = host_take_direction(&clip, Some(4.0)).unwrap();
     assert!(forward.section.is_none(), "正放不该带 SECTION");
     assert_eq!(forward.s_offs, 0.5);
 
-    // 倒放：SECTION = `MODE 3` + `LENGTH = 跨度` + `STARTPOS 0`，SOFFS 是镜像起点
-    // `D − 正向终点` = 4.0 − 1.5 = 2.5（宿主自己的编码，见函数文档）。
+    // Reverse: SECTION = `MODE 3` + `LENGTH = span` + `STARTPOS 0`, SOFFS the mirror start
+    // `D - forward end` = 4.0 - 1.5 = 2.5 (the host's own encoding, see the function docs).
     clip.reversed = true;
     let reversed = host_take_direction(&clip, Some(4.0)).unwrap();
     let section = reversed.section.expect("倒放必须建段");
@@ -906,19 +865,20 @@ fn host_take_direction_matches_the_read_side_encoding() {
     );
     assert_eq!(reversed.s_offs, 2.5, "SOFFS 必须是镜像起点 D − 正向终点");
 
-    // 倒放 + Loop：同一套编码（宿主的 `MODE 3` 不区分 loop），跨度是
-    // `[0, 锚点)` —— 与读取侧的 loop 分支同一条式子。
+    // Reverse + loop: the same encoding (host `MODE 3` ignores loop), span `[0, anchor)`, the same
+    // formula as the read side's loop branch.
     clip.loop_enabled = true;
     let looped = host_take_direction(&clip, Some(4.0)).unwrap();
     let section = looped.section.expect("倒放必须建段");
     assert_eq!((section.start_sec, section.length_sec), (0.0, 1.5));
     assert_eq!(looped.s_offs, 2.5);
 
-    // 媒体总长未知 ⇒ 拒绝（宁可不写，也不写一个读不回来的结构）。
+    // Unknown media length => reject (better not to write than a structure that cannot be read back).
     assert!(host_take_direction(&clip, None).is_err());
 }
 
-/// 倒放必须走**结构**写回：换 SOURCE 子树、写 SOFFS，并在写后自校验方向位。
+/// Reverse must use the structural write-back: replace the SOURCE subtree, write SOFFS and
+/// self-check the direction bit afterwards.
 #[test]
 fn reverse_is_written_back_as_a_source_section() {
     let (model, owner, _id) = crate::test_support::fixture();
@@ -942,8 +902,9 @@ fn reverse_is_written_back_as_a_source_section() {
     let plan = editor
         .plan_host_edit("set_clip_state", &json!({"clipId":clip.id,"reversed":true}))
         .expect("倒放补丁必须被接受");
-    // 镜像起点由**写回后的**几何决定（补丁翻转方向时内核会重算消费窗口），
-    // 轴与生产代码同一条取值顺序（clip 自带的 ARA 源时长优先，其次宿主读数）。
+    // The mirror start follows the post-write geometry (the kernel recomputes the consumed window
+    // when the patch flips direction); the axis uses the production order (the clip's own ARA source
+    // duration first, then the host reading).
     let (_, window_end) = hifishifter_kernel::state::clip_playback_window_sec(&plan.edits[0].after);
     let axis = hifishifter_kernel::state::clip_source_media_duration_sec(&plan.edits[0].after)
         .unwrap_or(2.0);
@@ -963,7 +924,7 @@ fn reverse_is_written_back_as_a_source_section() {
         "倒放必须写成宿主自己的 MODE 3（整份媒体 + 反向）：{chunk}"
     );
     assert!(chunk.contains("STARTPOS 0.00000000000000000"), "{chunk}");
-    // 镜像起点：夹具媒体总长 2.0 s，`SOFFS = D − 正向窗口终点`。
+    // Mirror start: fixture media length 2.0 s, `SOFFS = D - forward window end`.
     assert!(
         chunk.contains(&format!("SOFFS {expected_offs:.17}")),
         "写回的必须是镜像域起点 {expected_offs}：{chunk}"
@@ -976,12 +937,10 @@ fn reverse_is_written_back_as_a_source_section() {
     document.close();
 }
 
-/// **方向必须进完成门**：倒放/循环都是"只改这一位"的补丁。
-///
-/// 【为什么这条是本轮的核心回归】完成门此前只比 start/length/source_start/rate/
-/// gain/淡变轴。整段媒体上的倒放一位几何都不动，于是 `matches()` 对**改动前**的
-/// 载荷恒真 —— 前端把权威回声（`reversed=false`）整份应用，波形先倒放、再回退
-/// 正放、最后被 20 ms 的几何刷新纠正成倒放。用户看到的就是那三次翻转。
+/// Direction must enter the completion gate: reverse/loop are patches that change only that bit.
+/// The gate once compared only start/length/source_start/rate/gain/fade axes, so a reverse over the
+/// whole media made `matches()` true on the pre-edit payload and the user saw three flips
+/// (reverse, forward, reverse corrected by the 20 ms geometry refresh).
 #[test]
 fn a_direction_only_patch_is_not_confirmed_by_the_stale_payload() {
     let (_model, owner, _id) = crate::test_support::fixture();
@@ -1006,7 +965,7 @@ fn a_direction_only_patch_is_not_confirmed_by_the_stale_payload() {
             "loop_enabled": loop_enabled,
         }]})
     };
-    // 倒放：整段媒体上几何一位不动，唯一变化的就是 `reversed`。
+    // Reverse: no geometry bit moves over the whole media; only `reversed` changes.
     let plan = editor
         .plan_host_edit("set_clip_state", &json!({"clipId":clip.id,"reversed":true}))
         .unwrap();
@@ -1020,7 +979,7 @@ fn a_direction_only_patch_is_not_confirmed_by_the_stale_payload() {
         receipt.matches(&payload(&after, true, after.loop_enabled)),
         "方向已经翻过来的回声才算完成"
     );
-    // 循环源同理：它是 `B_LOOPSRC` 那一位，同样只在补丁里出现。
+    // Same for a looped source: it is the `B_LOOPSRC` bit, present only in the patch.
     let plan = editor
         .plan_host_edit(
             "set_clip_state",
@@ -1036,20 +995,18 @@ fn a_direction_only_patch_is_not_confirmed_by_the_stale_payload() {
     assert!(receipt.matches(&payload(&after, after.reversed, true)));
 }
 
-/// take FX 下 item chunk 一律写不进去（真机行为）时，倒放改走宿主自己的动作。
-///
-/// 【为什么这条是本次修复的核心】`SetItemStateChunk` 对"挂着在线 ARA FX 的 item"连
-/// 原样写回都拒绝，而 take FX 放置下要改方向的那个 item 正是挂着本插件的那个 —— 于是
-/// 用户点倒放，收到的是 `host clip edit failed ... REAPER rejected the item state`，
-/// 而工程里什么都没变。宿主的 `Item properties: Toggle take reverse` 写出的结构与
-/// 我们自己的编码一致（真机对照过），所以借它动作既不改语义、也不需要重建 item。
+/// When an item chunk can never be written under take FX (real-host behavior), reverse goes through
+/// the host's own action. `SetItemStateChunk` refuses even an unchanged write-back on an item with an
+/// online ARA FX, and that item is the one hosting this plugin; the user got `host clip edit failed
+/// ... REAPER rejected the item state` with nothing changed. The host's own toggle writes the same
+/// structure as our encoding (compared on a real host).
 #[test]
 fn a_refused_item_chunk_sends_the_reverse_through_the_host_action() {
     let (model, owner, _id) = crate::test_support::fixture();
     let document = model.session();
     let host = crate::host::reaper::MockHost::new();
     host.enable_item_state(&host.single_take_chunk());
-    // 动作路径要把"只有目标 item 被选中"这件事做对，需要能枚举 item。
+    // The action path needs item enumeration to get "only the target item is selected" right.
     host.inventory_enabled.set(true);
     host.take_env_enabled.set(true);
     host.item_state_write_refused.set(true);
@@ -1087,16 +1044,9 @@ fn a_refused_item_chunk_sends_the_reverse_through_the_host_action() {
     document.close();
 }
 
-/// **不变量：几何写回成功后，编辑器时间线必须立刻投影到新的宿主事实。**
-///
-/// 【为什么这是回归】`execute_managed` 的完成门比对的是 `get_timeline_state`
-/// 载荷，而它的 take 级事实（`reversed` / `loop_enabled` / `channel_mode`）
-/// 只能从原生清单 `ui_tracks` 投影进编辑器时间线。那条通路被"令牌未变 + 刚采过
-/// 样"早退按住：方向位**不**推进宿主的 `GetProjectStateChangeCount`（take 级
-/// 属性），令牌不变是常态。真机后果：写回已成功，完成门把 24 次退避预算（≈10.6 s）
-/// 耗尽后报 "ARA geometry has not caught up"，乐观更新被前端回滚 —— 而工程里
-/// 方向其实已经翻了。修复：写回成功后清掉采样时刻并同步 `refresh_host_transport`
-/// —— 同步重采发布清单后，一轮重投内完成门就能对上。
+/// Invariant: after a successful write-back the editor timeline projects the new host facts at
+/// once (the sample time is cleared and `refresh_host_transport` runs synchronously), because the
+/// take-level facts come only from the manifest `ui_tracks`, held back by an early exit.
 #[test]
 fn a_successful_direction_write_projects_host_facts_into_the_editor_timeline_immediately() {
     let (model, owner, _id) = crate::test_support::fixture();
@@ -1126,33 +1076,31 @@ fn a_successful_direction_write_projects_host_facts_into_the_editor_timeline_imm
     execute(&owner, plan, || document.is_alive()).expect("倒放写回必须成功");
     assert!(host.take_reversed.get(), "方向位必须已经翻过来");
 
-    // 回复泵的重投入口就是 `get_timeline_state` → `ensure_loaded`。真实链路里
-    // `refresh_host_transport` 已在写回线程同步重采并发布清单（写回先清掉了采样
-    // 时刻，"令牌未变 + 刚采过样"的早退拦不住这一轮）；这一轮重投再把新事实投影
-    // 进时间线。完成门的方向判据到此必然成立 —— 不必再等 ARA 文档收口。
+    // The reply pump re-enters through `get_timeline_state` -> `ensure_loaded`. In the real chain
+    // `refresh_host_transport` already re-sampled and published the manifest on the write-back thread
+    // (the sample time was cleared first), and this round projects the new facts into the timeline,
+    // so the gate's direction criterion holds without waiting for the ARA document.
     editor.ensure_loaded(false).expect("写回后的重投必须成功");
     let payload = crate::editor::commands::payload(&editor, false).unwrap();
-    // 不做整张回执比对：夹具的本地 clip 与宿主清单在增益等非方向字段上本就
-    // 不同源，那是夹具口径，不是本回归的对象。完成门在此等待的**方向判据**
-    // 单独钉死：方向位必须在一轮重投内到达载荷。
+    // No whole-receipt comparison: the fixture's local clip and the host manifest differ in non-
+    // direction fields such as gain. The direction criterion the gate waits for is pinned alone: the
+    // direction bit must reach the payload within one re-entry.
     let clip = &payload["clips"][0];
     assert_eq!(
         clip["reversed"],
         serde_json::json!(true),
         "一轮重投内方向位必须到达载荷：{clip}"
     );
-    // 方向唯一补丁上 `reversed` 就是完成门的**唯一**阻塞判据：其余字段
-    // （start/length/rate/gain/loop）一位都没动。它到达 ⇒ 门可收口。
-    // 窗口坐标不在此断言：夹具的 clip 没有 ARA 源时长（`duration_sec` 为空），
-    // 镜像复原按设计退回"保留宿主镜像坐标"——那是另一条已独立钉住的通路。
+    // On a direction-only patch `reversed` is the only blocking criterion (other fields do not move);
+    // its arrival lets the gate close. Window coordinates are not asserted: the fixture clip has no ARA
+    // source duration, so mirror restoration falls back to keeping host mirror coordinates (pinned by
+    // another test).
     document.close();
 }
 
-/// 兄弟 take 的逐 take 方向写回同样必须当场投影（回声走 `takes[].reversed`）。
-///
-/// 【为什么单独一条】兄弟 take 的完成门期望在 `takes[]` 里，而清单投影写的是
-/// clip 级字段与 active take；这条测试钉住"逐 take 回声也能在写回线程内成立"，
-/// 与上一条（clip 级 `reversed`）共同覆盖完成门的两个消费面。
+/// A sibling take's per-take direction write-back must also project on the spot (echo via
+/// `takes[].reversed`). The sibling's gate expectation lives in `takes[]` while the manifest
+/// projection writes clip-level fields; together with the clip-level test it covers both consumers.
 #[test]
 fn a_sibling_take_direction_write_also_projects_immediately() {
     let (model, owner, _id) = crate::test_support::fixture();
@@ -1213,10 +1161,10 @@ FILE \"ara://source\"
 
     editor.ensure_loaded(false).expect("写回后的重投必须成功");
     let payload = crate::editor::commands::payload(&editor, false).unwrap();
-    // 同上：不做整张 `receipt.matches` —— 夹具所有 take 共享同一个源指针，
-    // chunk 改写后 `PCM_Source_GetSectionInfo` 对 active take 也报倒放（真机每条
-    // take 有独立源，不存在这个伪影），clip 级字段随之偏移。完成门等待的
-    // **take 级回声**单独钉死：兄弟 take 的方向必须在一轮重投内到达载荷。
+    // As above, no whole `receipt.matches`: all fixture takes share one source pointer, so after the
+    // chunk rewrite `PCM_Source_GetSectionInfo` reports reverse for the active take too (an artifact
+    // real hosts do not have). The take-level echo is pinned alone: the sibling's direction must
+    // reach the payload within one re-entry.
     let echoed = payload["clips"][0]["takes"]
         .as_array()
         .expect("载荷必须带 takes")
@@ -1232,15 +1180,9 @@ FILE \"ara://source\"
     document.close();
 }
 
-/// **方向位缺席（无 SECTION 包装的 take）不是错误**。
-///
-/// 【为什么这是回归】`PCM_Source_GetSectionInfo` 对从未倒放过、也没有显式
-/// SECTION 的 take 返回 false —— 那是"正放"的正常读数。此前
-/// `reversed_now` 把它当"宿主不肯报告"，直接返回错误：take FX 放置下
-/// 动作路径的第一步（读 `before`）就整批失败，真机日志
-/// "the host did not report the take direction" 正是它（而轨道 FX 走 chunk
-/// 路径没有这次预读，所以"轨道正常、take FX 被拒"）。修复后"读不到 = 正放"，
-/// 与几何读取侧同一纪律；动作切换之后方向位出现，写→读→比照常成立。
+/// An absent direction bit (a take without a SECTION wrapper) is not an error: unreadable =
+/// forward, so the take FX action path no longer fails on "the host did not report the take
+/// direction"; after the toggle the bit appears and write/read/compare holds.
 #[test]
 fn a_take_fx_reverse_succeeds_when_the_host_never_reported_a_direction() {
     let (model, owner, _id) = crate::test_support::fixture();
@@ -1250,9 +1192,8 @@ fn a_take_fx_reverse_succeeds_when_the_host_never_reported_a_direction() {
     host.inventory_enabled.set(true);
     host.take_env_enabled.set(true);
     host.item_state_write_refused.set(true);
-    // 【前提】`section_reports` 保持 false：模拟"从未倒放过、无 SECTION 包装"
-    // 的 take —— `PCM_Source_GetSectionInfo` 返回 false。此前这一格让整条
-    // 动作路径第一步就报 "the host did not report the take direction"。
+    // Precondition: `section_reports` stays false, simulating a never-reversed take without a SECTION
+    // wrapper (`PCM_Source_GetSectionInfo` returns false).
     host.section_reports.set(false);
     host.set_value("D_POSITION", 0.);
     host.set_value("D_LENGTH", 4. / 44100.);
@@ -1280,7 +1221,7 @@ fn a_take_fx_reverse_succeeds_when_the_host_never_reported_a_direction() {
         calls.iter().any(|call| call.starts_with("run-command-ex:")),
         "必须借宿主自己的动作切方向：{calls:?}"
     );
-    // 动作之后宿主写出了 SECTION 包装，方向位应可读回为倒放。
+    // After the action the host wrote the SECTION wrapper; the direction bit reads back as reverse.
     assert!(
         host.section_reports.get() || host.take_reversed.get(),
         "toggle 动作之后宿主侧必须处于可读的倒放形态"
@@ -1288,11 +1229,10 @@ fn a_take_fx_reverse_succeeds_when_the_host_never_reported_a_direction() {
     document.close();
 }
 
-/// **兄弟 take 的方向写回**：chunk 按 take GUID 精确改写那一条，其余 take 逐字节保留。
-///
-/// 【为什么要这条测试】插件 take 菜单的逐 take 倒放走的是"非 active take"的
-/// 新路径：目标不是绑定 take，而是同一 item 上的兄弟 take。chunk 改写是
-/// 多 take item 上唯一能"只动这一条"的写法 —— 改错 take 是工程损坏。
+/// A sibling take's direction write-back: the chunk rewrite changes exactly that take by GUID and
+/// keeps the other takes byte for byte. The plugin's per-take reverse targets a non-active sibling,
+/// and a chunk rewrite is the only way to touch just one take of a multi-take item; the wrong take
+/// means project corruption.
 #[test]
 fn a_sibling_take_direction_write_touches_only_that_take() {
     let (model, owner, _id) = crate::test_support::fixture();
@@ -1348,13 +1288,13 @@ FILE \"ara://source\"
             &json!({"clipId":clip.id,"hostTakeReversed":{"takeId":sibling,"reversed":true}}),
         )
         .expect("逐 take 倒放补丁必须被接受");
-    // 兄弟 take 不得折进 clip 级补丁：折进去会把绑定 take 的窗口一并翻转。
+    // A sibling take must not fold into the clip-level patch: that would flip the bound take too.
     assert!(
         plan.edits[0].patch.reversed.is_none(),
         "兄弟 take 的方向必须走逐 take 路径"
     );
     assert!(plan.edits[0].take_direction.is_some());
-    // 回执门必须按这一条 take 的回声收口。
+    // The receipt gate must close on this take's echo.
     let receipt = plan.receipt(&editor.namespace, owner.host_fade_axes());
     let stale = json!({"clips":[{"id":clip.id,"takes":[{"id":sibling,"reversed":false}]}]});
     assert!(!receipt.matches(&stale), "回声还是改动前时完成门必须拦下");
@@ -1362,7 +1302,7 @@ FILE \"ara://source\"
     execute(&owner, plan, || document.is_alive()).expect("兄弟 take 的倒放写回必须成功");
     let written = host.item_state_chunk.borrow().clone();
     let lines: Vec<&str> = written.lines().collect();
-    // 主 take 原样：源还是裸 WAVE（没有 SECTION），SOFFS 保持 0。
+    // The main take is unchanged: the source is still a bare WAVE (no SECTION), SOFFS stays 0.
     let main = super::super::take_chunk::section_with_guid(
         &lines,
         "{22222222-2222-2222-2222-222222222222}",
@@ -1375,7 +1315,7 @@ FILE \"ara://source\"
         "主 take 不得被改写：{}",
         lines[main_source.start]
     );
-    // 兄弟 take：源被 SECTION（MODE 3）包住，SOFFS 折成镜像域。
+    // The sibling take: the source is wrapped in a SECTION (MODE 3) and SOFFS folds into the mirror domain.
     let sibling = super::super::take_chunk::section_with_guid(
         &lines,
         "{55555555-5555-5555-5555-000000000001}",
@@ -1398,8 +1338,8 @@ FILE \"ara://source\"
     document.close();
 }
 
-/// **兄弟 take 的声道模式**：`I_CHANMODE` 是 take 属性，写必须落在目标 take 的
-/// 指针上，写后读回核对；回执门按 `takes[].channel_mode` 收口。
+/// A sibling take's channel mode: `I_CHANMODE` is a take property, written on the target take's
+/// pointer and verified by read-back; the receipt gate closes by `takes[].channel_mode`.
 #[test]
 fn a_sibling_take_channel_mode_write_lands_on_that_take() {
     let (model, owner, _id) = crate::test_support::fixture();
@@ -1410,7 +1350,7 @@ fn a_sibling_take_channel_mode_write_lands_on_that_take() {
     host.set_value("D_POSITION", 0.);
     host.set_value("D_LENGTH", 0.5);
     host.set_value("D_PLAYRATE", 1.);
-    // 写口只更新已存在的键（见夹具 set_take 的注释）：先注册旧值 0。
+    // The write hook updates only existing keys (see the fixture's set_take): register the old value 0.
     host.set_value("I_CHANMODE", 0.);
     unsafe {
         owner.bind_host_adapter(host.context());
@@ -1449,16 +1389,17 @@ fn a_sibling_take_channel_mode_write_lands_on_that_take() {
     document.close();
 }
 
-/// **active take 的逐 take 补丁折进 clip 级路径**：绑定 take 走既有的几何/镜像/
-/// 完成门（`patch.reversed`），不进逐 take side 字段。
+/// The active take's per-take patch folds into the clip-level path: the bound take uses the existing
+/// geometry/mirror/gate (`patch.reversed`), not the per-take side fields.
 #[test]
 fn an_active_take_direction_patch_folds_into_the_clip_level_path() {
     let (model, owner, _id) = crate::test_support::fixture();
     let document = model.session();
     let host = crate::host::reaper::MockHost::new();
     host.enable_item_state(&host.single_take_chunk());
-    // 清单必须启用：take id 的命名空间前缀来自清单投影（ARA-only 形态保留原始
-    // take id，见 session.rs 的 namespace_takes 注释），而本路径只服务原生宿主。
+    // The manifest must be enabled: the take id namespace prefix comes from the manifest projection
+    // (ARA-only keeps raw take ids, see `namespace_takes` in session.rs) and this path serves the
+    // native host only.
     host.enable_takes(0);
     host.set_value("D_POSITION", 0.);
     host.set_value("D_LENGTH", 0.5);
@@ -1489,13 +1430,10 @@ fn an_active_take_direction_patch_folds_into_the_clip_level_path() {
     document.close();
 }
 
-/// **编组 → 宿主 `I_GROUPID`**：补丁解析、setter、完成门三段同测。
-///
-/// 【为什么要端到端】编组是"多片段各写一位"的批次：补丁键（`hostGroupId`）、
-/// 写口白名单（`I_GROUPID`）、完成门（`group_id` 回声）三处各一段代码 —— 任何
-/// 一处拒绝都以"编组点了没反应"收场（真机曾经整批拒绝过越界 id）。完成门
-/// 按**字符串**回声比对（"host-group-N" 来自清单对 `I_GROUPID` 的读回），
-/// 回声没带上编组 id 之前不算完成 —— 否则前端会拿旧状态覆盖乐观更新。
+/// Group -> host `I_GROUPID`: patch parsing, setter and completion gate tested together. Three
+/// separate pieces (patch key `hostGroupId`, write allow-list `I_GROUPID`, gate echo `group_id`):
+/// any one rejecting ends as "group click does nothing". The gate compares the string echo
+/// ("host-group-N" from the manifest read-back) and is not complete before the echo carries the group id.
 #[test]
 fn a_group_patch_writes_host_group_ids_and_waits_for_the_echo() {
     let (model, owner, _id) = crate::test_support::fixture();
@@ -1555,7 +1493,7 @@ fn a_group_patch_writes_host_group_ids_and_waits_for_the_echo() {
         Some(group as f64),
         "编组必须按 I_GROUPID 写到宿主 item 上"
     );
-    // 解组：期望回声是 group_id 缺席（Null），任何残留编组 id 都不算完成。
+    // Ungroup: the expected echo is an absent group_id (Null); a leftover group id is not complete.
     let plan = editor
         .plan_host_edit(
             "set_clips_state_bulk",
@@ -1568,10 +1506,9 @@ fn a_group_patch_writes_host_group_ids_and_waits_for_the_echo() {
     document.close();
 }
 
-/// 形状 / 曲率必须进完成门：否则"只改曲率"的补丁 `matches()` 恒真，响应会带着
-/// **改动前**的 dir 回来，前端按权威回声整份应用 → 用户拖完曲率看到曲线弹回。
-///
-/// 【为什么这条只在插件里有意义】独立 App 直接改自己的模型，没有"宿主回流"这一步。
+/// Shape / curvature must enter the completion gate: otherwise a curvature-only patch always matches
+/// and the response returns the pre-edit dir, so the curve snaps back. Meaningful only in the plugin:
+/// the stand-alone app edits its own model with no host readback step.
 #[test]
 fn fade_axis_edits_are_part_of_the_completion_receipt() {
     let (model, owner, _id) = crate::test_support::fixture();
@@ -1594,8 +1531,8 @@ fn fade_axis_edits_are_part_of_the_completion_receipt() {
         .clips[0]
         .clone();
 
-    // 回执的字段表现在是三元的（键 / 期望值 / 本次补丁是否写过它）；
-    // 这条用例只关心"哪些字段进了门"，把第三位剥掉即可。
+    // The receipt field table is now a triple (key / expected / written by this patch); this case
+    // only cares which fields entered the gate, so the third element is stripped.
     let fields_of = |receipt: &super::HostEditReceipt| -> Vec<(&'static str, Value)> {
         receipt.clips[0]
             .fields
@@ -1610,7 +1547,7 @@ fn fade_axis_edits_are_part_of_the_completion_receipt() {
             .map(|(_, value)| value.clone())
     };
 
-    // ① 纯曲率拖拽：补丁里**没有**任何长度字段。
+    // (1) Pure curvature drag: the patch has no length field.
     let plan = editor
         .plan_host_edit("set_clip_state", &json!({"clipId":clip.id,"fadeInDir":0.5}))
         .unwrap();
@@ -1626,7 +1563,8 @@ fn fade_axis_edits_are_part_of_the_completion_receipt() {
         "长度没改就不该等长度：门只等本次真正请求的字段"
     );
 
-    // ② 形状预设（连续轴）：落盘的是预设自己的 curvature，不是同补丁带的 dir。
+    // (2) Shape preset (continuous axes): the preset's own curvature is written, not the dir carried
+    // by the same patch.
     let plan = editor
         .plan_host_edit(
             "set_clip_state",
@@ -1635,7 +1573,7 @@ fn fade_axis_edits_are_part_of_the_completion_receipt() {
         .unwrap();
     let receipt = plan.receipt(&editor.namespace, Some(true));
     let fields = fields_of(&receipt);
-    // 预设 3「陡峭凸」= (curvature 1, S 0)；若照抄 dir(-1) 会变成预设 4。
+    // Preset 3 "steep convex" = (curvature 1, S 0); copying dir(-1) would turn into preset 4.
     assert_eq!(
         key_value(&fields, "fade_in_dir").and_then(|value| value.as_f64()),
         Some(1.),
@@ -1646,7 +1584,7 @@ fn fade_axis_edits_are_part_of_the_completion_receipt() {
         "连续轴上形状号是派生读数（可能是 -1），不能当判据"
     );
 
-    // ③ 旧轴：形状号本身可写，照常进门。
+    // (3) Old axes: the shape number itself is writable and enters the gate as usual.
     let receipt = plan.receipt(&editor.namespace, Some(false));
     let fields = fields_of(&receipt);
     assert_eq!(
@@ -1654,9 +1592,8 @@ fn fade_axis_edits_are_part_of_the_completion_receipt() {
         Some(3.)
     );
 
-    // ④ 只改 S：S 必须进完成门，且门**能真正闭合**（载荷带顶层 `fade_in_s`）。
-    //    此前不比 S 的后果与当年 dir 的抖动同源：只改 S 的补丁 `matches()` 恒真，
-    //    回显带着改动前的 S 回来，曲线弹回。
+    // (4) S only: S must enter the gate and the gate must really close (the payload carries a
+    //     top-level `fade_in_s`); otherwise an S-only patch always matches and the curve snaps back.
     let plan = editor
         .plan_host_edit("set_clip_state", &json!({"clipId":clip.id,"fadeInS":0.5}))
         .unwrap();
@@ -1681,7 +1618,8 @@ fn fade_axis_edits_are_part_of_the_completion_receipt() {
     document.close();
 }
 
-/// 吸附偏移经真实typed setter和UI元数据回流，不能写完后永远等默认零值。
+/// A snap offset flows back through the real typed setter and UI metadata; after writing it must
+/// not wait forever for the default zero.
 #[test]
 fn host_edit_snap_offset_receipt_uses_current_host_metadata() {
     let (model, owner, _id) = crate::test_support::fixture();
@@ -1721,7 +1659,8 @@ fn host_edit_snap_offset_receipt_uses_current_host_metadata() {
     );
     let payload = crate::editor::commands::payload(&editor, false).unwrap();
     assert!(receipt.matches(&payload));
-    // 官方只说明秒域，不因用户已有负偏移使整个host几何失效；GUI自行按原约定绘制。
+    // The official docs only state the seconds domain; an existing negative offset must not
+    // invalidate the host geometry, the GUI draws by the original convention.
     host.set_value("D_SNAPOFFSET", -1. / 44100.);
     owner.refresh_host_transport();
     assert_eq!(
@@ -1732,7 +1671,8 @@ fn host_edit_snap_offset_receipt_uses_current_host_metadata() {
     );
     document.close();
 }
-/// 起点/时长未变但宿主已经改源窗口时，裁切预检必须在Undo/写API之前拒绝。
+/// When start/length are unchanged but the host changed the source window, the trim pre-check must
+/// reject before Undo / the write API.
 #[test]
 fn host_edit_source_trim_rejects_stale_source_offset_before_any_write() {
     let (model, owner, _id) = crate::test_support::fixture();

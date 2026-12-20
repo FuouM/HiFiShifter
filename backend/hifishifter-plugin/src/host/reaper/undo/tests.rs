@@ -1,5 +1,6 @@
 use super::*;
-/// 一次多块参数提交/显式几何组只有一个原生Undo块，收尾回调期间pending仍有效。
+/// A multi-block parameter commit / explicit geometry group yields one native undo block, and
+/// `pending` stays valid during the closing callback.
 #[test]
 fn host_history_groups_chunks_and_closes_outside_mutex() {
     let fixture = crate::host::reaper::MockHost::new();
@@ -22,9 +23,8 @@ fn host_history_groups_chunks_and_closes_outside_mutex() {
                 checked.state.try_lock().is_ok(),
                 "调用宿主End不能持有自身mutex"
             );
-            // 【T-12】`Undo_EndBlock2` 期间 `is_closing_block()` 必须为真：宿主会
-            // 同步回调 `getState`，而那时的载荷必须是**文档级**完整快照。
-            // 这条判据此前只在 `HostUndo::close()`（会话销毁）里成立。
+            // T-12: `is_closing_block()` must be true during `Undo_EndBlock2`: the host calls
+            // `getState` synchronously and the payload must be the **document-level** snapshot.
             assert!(
                 checked.is_closing_block(),
                 "Undo_EndBlock2 期间必须报告 closing（否则撤销点里只有实例作用域的快照）"
@@ -46,9 +46,9 @@ fn host_history_groups_chunks_and_closes_outside_mutex() {
     host.history_jump_to(1, &|| true).unwrap();
     assert_eq!(host.project_history(&|| true).unwrap()["position"], 1);
 }
-/// 【硬约束】`checkpoint:false` 的契约是「并入还开着的块」。没有块时必须
-/// 拒绝，而不是自己开一个新块 —— 那会让这次写入变成一条独立的宿主撤销步
-/// （自动交叉淡化被写成一步的根因，见 WP-3）。
+/// Hard constraint: `checkpoint:false` means "join the still-open block". With no block it
+/// must reject instead of opening a new one (that would make the write a separate host undo
+/// step; see WP-3).
 #[test]
 fn checkpoint_false_without_an_open_block_is_rejected() {
     let fixture = crate::host::reaper::MockHost::new();
@@ -74,7 +74,7 @@ fn checkpoint_false_without_an_open_block_is_rejected() {
         assert!(state.native_requests.is_empty());
     }
 
-    // 开块之后同一个 checkpoint:false 才合法：并入当前块，不得再开第二个。
+    // With a block open the same checkpoint:false is legal: join it, never open a second one.
     undo.begin_request("view", 1, true, false, false, &host, &|| true)
         .unwrap();
     undo.finish_request("view", 1);
@@ -92,14 +92,15 @@ fn checkpoint_false_without_an_open_block_is_rejected() {
     );
 }
 
-/// 新组必须先关掉上一笔留在空闲窗口里的块，否则两笔手势会合并成一个宿主条目。
+/// A new group must first close the block left in the idle window, or two gestures merge into
+/// one host entry.
 #[test]
 fn a_new_group_closes_a_lingering_idle_block() {
     let fixture = crate::host::reaper::MockHost::new();
     fixture.enable_writer();
     let host = Arc::new(fixture.client());
     let undo = HostUndo::default();
-    // 第一笔单命令编辑：没有显式组，完成后块留在 150 ms 空闲窗口里。
+    // First single-command edit: no explicit group; the block stays in the 150 ms idle window.
     undo.begin_request("view", 1, true, false, false, &host, &|| true)
         .unwrap();
     undo.finish_request("view", 1);
@@ -107,7 +108,7 @@ fn a_new_group_closes_a_lingering_idle_block() {
         undo.state.lock_or_recover().block.is_some(),
         "前提：第一笔的块仍开着"
     );
-    // 新参数手势：begin_group 必须先关掉旧块，再开自己的块。
+    // New parameter gesture: begin_group must close the old block before opening its own.
     undo.begin_group("view", true);
     undo.begin_request("view", 2, true, false, false, &host, &|| true)
         .unwrap();
@@ -127,8 +128,8 @@ fn a_new_group_closes_a_lingering_idle_block() {
     );
 }
 
-/// 插件创建的撤销条目要有真实时间；宿主自己的条目没有时间，读作 `null`（**不是 0**，
-/// 否则前端 `new Date(0)` 会显示 1970 —— 这正是此前的报障）。
+/// Plugin-created undo entries carry a real time; host entries have none and read as `null`
+/// (**not 0**, or the frontend's `new Date(0)` shows 1970).
 #[test]
 fn plugin_created_entries_get_a_timestamp_and_host_entries_stay_null() {
     let fixture = crate::host::reaper::MockHost::new();
@@ -136,7 +137,7 @@ fn plugin_created_entries_get_a_timestamp_and_host_entries_stay_null() {
     let host = Arc::new(fixture.client());
     let undo = Arc::new(HostUndo::default());
 
-    // 宿主自带的第 0 条（"Initial state"）没有时间。
+    // The host's own entry 0 ("Initial state") has no time.
     let before = host.project_history(&|| true).unwrap();
     assert!(before["records"][0]["atMs"].is_null(), "{before}");
     assert_eq!(before["backend"], "host");
@@ -147,7 +148,7 @@ fn plugin_created_entries_get_a_timestamp_and_host_entries_stay_null() {
     undo.finish_if_idle(false);
 
     let after = host.project_history(&|| true).unwrap();
-    // 新条目（索引 1）由本插件创建 ⇒ 有真实时间；索引 0 仍是 null。
+    // New entry (index 1) is created by this plugin, so it has a real time; index 0 stays null.
     let created = after["records"][1]["atMs"]
         .as_u64()
         .expect("plugin entry has a time");
@@ -155,7 +156,8 @@ fn plugin_created_entries_get_a_timestamp_and_host_entries_stay_null() {
     assert!(after["records"][0]["atMs"].is_null(), "{after}");
 }
 
-/// 关闭UI发生在原生setter内部时，不能提前结束Undo让余下setter落到历史之外。
+/// Closing the UI inside a native setter must not end the undo early and leave the remaining
+/// setters outside the history.
 #[test]
 fn host_history_view_close_waits_for_native_writer_but_releases_queued_actor_tail() {
     let fixture = crate::host::reaper::MockHost::new();
@@ -175,7 +177,8 @@ fn host_history_view_close_waits_for_native_writer_but_releases_queued_actor_tai
     assert!(!undo.pending.load(Ordering::Acquire));
     assert_eq!(host.project_history(&|| true).unwrap()["undoDepth"], 2);
 }
-/// 宿主getState使用的flush屏障在Undo打开期间仍能执行；只有自动重推理被延后。
+/// The flush barrier used by the host's getState still runs while an undo is open; only
+/// automatic re-inference is deferred.
 #[test]
 fn host_history_pending_defers_automatic_apply_not_editor_commands_or_flush() {
     let (model, owner, _id) = crate::test_support::fixture();

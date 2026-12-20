@@ -1,8 +1,11 @@
-//! 经真实VST3 connection消息关联实例；只接受本进程登记的活令牌，不猜最后一轨。
+//! Associates instances through real VST3 connection messages; only live tokens registered by
+//! this process are accepted, the last track is never guessed.
+//!
+//! Design notes: docs/backend/hifishifter-plugin/editor/routing.md
 use crate::render::extension::ExtensionOwner;
 use hifishifter_plugin_core::sync::MutexExt;
-// `IComponentHandler2` 是 VST3 宿主独有的接口；词汇来自共享层的 `vst3_abi`
-// （REAPER 原生扩展同理，见该模块文档）。
+// `IComponentHandler2` is a VST3-host-only interface; its vocabulary comes from the shared
+// `vst3_abi` (same for the REAPER native extension).
 use crate::vst3_abi::{platform_iid, TResult, UnknownVtbl, K_RESULT_OK};
 use std::collections::HashMap;
 use std::ffi::c_void;
@@ -12,31 +15,19 @@ fn routes() -> &'static Mutex<HashMap<String, Weak<ExtensionOwner>>> {
     static ROUTES: OnceLock<Mutex<HashMap<String, Weak<ExtensionOwner>>>> = OnceLock::new();
     ROUTES.get_or_init(Default::default)
 }
-/// 进程内**全部仍存活**的编辑器链路（心跳遍历用）。
-///
-/// 【为什么需要一张表】宿主侧周期工作（时钟采样、宿主 Undo 收口、`setDirty` 冲刷）
-/// 必须跑在宿主主线程上，而它要的是一组 `EditorLink` —— 在独立进程形态（情形 B）里，
-/// 调用方手里没有客户端状态（那是 GTK 线程的 `Rc<RefCell<…>>`，不能跨线程）。
-/// 这张表只存 `Weak`：登记与回收都由 `EditorLink` 自己负责，不留悬空引用。
+/// All still-live editor links in the process (heartbeat traversal); `Weak` only.
 fn links() -> &'static Mutex<Vec<Weak<EditorLink>>> {
     static LINKS: OnceLock<Mutex<Vec<Weak<EditorLink>>>> = OnceLock::new();
     LINKS.get_or_init(Default::default)
 }
 
-/// 仍在存活的全部**组件 owner**（心跳用）。
-///
-/// 【为什么还要这一条】链路（`EditorLink`）要等编辑器视图建立、并且前端把
-/// 租约 `bind` 上来之后才拿得到 owner；而宿主侧周期工作只需要 owner。
-/// 只依赖链路，就会出现「心跳在跑、却一个 owner 都没遍历到」——采样频率掉到
-/// 只有命令驱动的那几次，宿主读数因此反复过期。
+/// All still-live component owners (heartbeat); needed besides links (see the design notes).
 pub(crate) fn live_owners() -> Vec<Arc<ExtensionOwner>> {
     let mut all = routes().lock_or_recover();
     all.retain(|_, owner| owner.strong_count() > 0);
     let mut owners: Vec<Arc<ExtensionOwner>> = Vec::new();
     for owner in all.values().filter_map(Weak::upgrade) {
-        // 【为什么剔除已关闭的实例】它们仍可能被某个 Arc 短暂持有（宿主正在销毁），
-        // 但已经不能服务任何命令。把它们算进「唯一活实例」会让兜底绑定瞄准一具尸体，
-        // 也会让心跳去采样一个已关闭的时钟。
+        // Drop closed instances: they can serve no command and must not count as the sole owner.
         if owner.is_closed() {
             continue;
         }
@@ -51,10 +42,7 @@ pub(crate) fn live_owners() -> Vec<Arc<ExtensionOwner>> {
     owners
 }
 
-/// 组内领导者的下标：取最小秩，同秩取**先到者**。
-///
-/// 【为什么单独抽出来】"谁做领导者"是整个心跳收敛的唯一判据，而它必须能被
-/// 逐值断言 —— 否则下一次改动只会在 53 实例的真机上才暴露。
+/// Index of the leader in a group: lowest rank, ties go to the first arrival.
 pub(crate) fn choose_leader(ranks: &[u8]) -> usize {
     let mut best = 0usize;
     for (index, rank) in ranks.iter().enumerate().skip(1) {
@@ -65,26 +53,11 @@ pub(crate) fn choose_leader(ranks: &[u8]) -> usize {
     best
 }
 
-/// 心跳车道：每个文档一个**领导者**，其余实例只做自己的旁通采样。
-///
-/// 【为什么必须有这一层】REAPER 为每个 playback region 各建一个实例（参考工程
-/// 52 个 playback + 1 个编辑器 = 53 个），而"视图定时器刚从长间隔恢复"的判据是
-/// **每实例**的。53 个实例被 round-robin 轮询时，每个实例两次访问之间约 510 ms，
-/// 恰好越过 500 ms 的恢复阈值 ⇒ 每次访问都判"前台恢复"⇒ 每次清掉**文档级**的
-/// 采样时刻并完整枚举一遍宿主工程。这不是"用户切了 100 次前台"，而是把 53 个
-/// 实例的轮询节拍当成了 53 次恢复。
-///
-/// 领导者的选择顺序（前者优先）：
-///   1. `view_attached` —— 宿主真的为它建了 `IPlugView`（REAPER 的编辑器实例、
-///      Cubase 的单实例）；
-///   2. `is_non_playback` —— 没有视图时的退路（后台加载的工程）；
-///   3. 组内第一个。
-///
-/// 返回 `(leaders, followers)`：两者都是"本拍该被访问的实例"，只是车道不同。
+/// Heartbeat lanes: one leader per document (`view_attached`, then `is_non_playback`, then the
+/// first), the others only do side sampling. Returns `(leaders, followers)`.
 pub(crate) fn live_document_leaders() -> (Vec<Arc<ExtensionOwner>>, Vec<Arc<ExtensionOwner>>) {
     let owners = live_owners();
-    // 组键：有文档时按文档指针分组；没有文档（Capture / 未绑定）时每个实例自成一队。
-    // 用 (tag, ptr) 而不是裸指针，避免"文档指针恰好等于某个 owner 指针"这种理论碰撞。
+    // Group key: document pointer, or the instance itself when there is no document.
     let mut groups: Vec<((u8, usize), Vec<usize>)> = Vec::new();
     for (index, owner) in owners.iter().enumerate() {
         let key = match owner.editor_document() {
@@ -124,19 +97,14 @@ pub(crate) fn live_document_leaders() -> (Vec<Arc<ExtensionOwner>>, Vec<Arc<Exte
     (leaders, followers)
 }
 
-/// 仍在存活的全部链路；顺带回收已销毁的 `Weak`（表因此不会无限增长）。
+/// All still-live links; dead `Weak`s are reclaimed on the way.
 pub(crate) fn live_links() -> Vec<Arc<EditorLink>> {
     let mut all = links().lock_or_recover();
     all.retain(|link| link.strong_count() > 0);
     all.iter().filter_map(Weak::upgrade).collect()
 }
 
-/// **属于这一份文档**的全部链路。
-///
-/// 【为什么不能直接全用 `live_links()`】`setDirty` 是**组件级**声明：宿主收到它就把
-/// 整个工程标脏。多工程窗口下给另一份工程的实例标脏，用户会在一个自己没碰过的工程
-/// 上看到"保存修改？"。而冲刷（[`flush_all_dirty`]）没有这个问题 —— 它只冲刷
-/// **已经**被标记的链路，而那些标记本来就来自各自的文档。
+/// All links belonging to this document (`setDirty` is component-level; see the design notes).
 pub(crate) fn links_of_document(id: crate::render::ownership::DocumentId) -> Vec<Arc<EditorLink>> {
     live_links()
         .into_iter()
@@ -150,12 +118,7 @@ pub(crate) fn links_of_document(id: crate::render::ownership::DocumentId) -> Vec
         .collect()
 }
 
-/// 把这份文档的每一条链路都标脏；返回标记了几条。
-///
-/// 【为什么按文档而不是按视图】`setDirty` 落在**哪一条**链路上并不重要（宿主按工程
-/// 记账），重要的是它必须落在**我们冲刷得到的**那一条上。旧实现按 `view.route` 标脏，
-/// 而冲刷走 `live_links()` —— 两份名单只在"视图恰好登记过"时才重合，那条耦合正是
-/// 症状二的成因 A。现在标记与冲刷取自同一张表，重合是结构性的。
+/// Marks every link of this document dirty; returns how many.
 pub(crate) fn mark_document_dirty(id: crate::render::ownership::DocumentId) -> usize {
     let links = links_of_document(id);
     for link in &links {
@@ -164,17 +127,8 @@ pub(crate) fn mark_document_dirty(id: crate::render::ownership::DocumentId) -> u
     links.len()
 }
 
-/// 冲刷**全部**脏链路；返回 `(真的调用了 setDirty 的条数, 遍历到的条数)`。
-///
-/// 【只允许在宿主线程调用】`IComponentHandler2::setDirty` 是宿主 UI 线程上的回调。
-///
-/// 【为什么是"全部"而不是"本文档的"】冲刷幂等（`dirty.swap(false)`），代价是一次
-/// 原子读 + 可能的一次 vtbl 调用，而它只在**关块**时发生（每个手势一次）。按文档
-/// 过滤要多付一次 owner 解析，却只省下几次空转 —— 而且会让"标记了却没冲"重新变成
-/// 可能（标记名单与冲刷名单又分成两份）。
-///
-/// 【现在只有测试在用】生产路径改成"文档声明一条 + 心跳逐条冲刷"（见
-/// [`mark_leader_dirty`]）：关块那一刻不再是冲刷点，所以不需要一个"冲刷全部"的入口。
+/// Flushes all dirty links; returns `(setDirty calls made, links visited)`. Host thread only;
+/// tests only (production uses [`mark_leader_dirty`] plus the heartbeat).
 #[cfg(test)]
 pub(crate) fn flush_all_dirty() -> (usize, usize) {
     let links = live_links();
@@ -182,15 +136,7 @@ pub(crate) fn flush_all_dirty() -> (usize, usize) {
     (flushed, links.len())
 }
 
-/// 把这份文档的**一条**链路标脏 —— 工程脏标记的唯一声明点。
-///
-/// 【为什么只需要一条】`IComponentHandler2::setDirty` 的语义是"这个组件变了"，而宿主
-/// 按**工程**记账：落在哪一条链路上并不重要。旧实现给全部 105 条链路各发一次
-/// （`force_all_dirty`），一次手势就是 105 次 COM 调用 —— 而它们换不回任何东西
-/// （`[undo] snapshot scope=document` 现场 0 条）。
-///
-/// 【为什么挑第一条】它只需要"一条活着的、已登记心跳的链路"。挑最便宜的那条即可；
-/// 挑选本身不该引入一次 owner 解析，所以不按"视图是否挂上"过滤。
+/// Marks one link of this document dirty: the single declaration point of the project dirty flag.
 pub(crate) fn mark_leader_dirty(id: crate::render::ownership::DocumentId) -> usize {
     let links = links_of_document(id);
     let Some(link) = links.first() else {
@@ -204,7 +150,8 @@ pub struct RouteLease {
     token: String,
 }
 impl RouteLease {
-    /// 登记组件自己的owner；租约析构即撤销，额外Arc不能让已销毁组件再次被连接。
+    /// Registers the component's own owner; dropping the lease revokes it, so extra `Arc`s cannot
+    /// make a destroyed component connectable again.
     pub fn new(owner: &Arc<ExtensionOwner>) -> Self {
         static SEQUENCE: AtomicU64 = AtomicU64::new(1);
         let input = format!(
@@ -228,40 +175,32 @@ impl Drop for RouteLease {
         routes().lock_or_recover().remove(&self.token);
     }
 }
-/// 编辑器路由是**怎么**建立的。
-///
-/// 【为什么需要区分】两者对用户都「能用」，但诊断含义完全相反：握手成功说明宿主的
-/// VST3 实现完整；兜底成功说明宿主跳过了 IConnectionPoint（或拒绝了我们发的消息）。
-/// 把它们混成一个「已绑定」布尔，报障时就再也分不清「宿主变了」与「我们退化了」。
+/// How the editor route was established (kept distinct for diagnostics).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum RouteOrigin {
-    /// 宿主完成了 VST3 的 `IConnectionPoint` 握手。
+    /// The host completed the VST3 `IConnectionPoint` handshake.
     HostHandshake,
-    /// 宿主没有完成握手；按「进程内唯一活实例」兜底绑定（见 [`bind_sole_owner`]）。
+    /// No handshake; bound to the sole live instance in the process (see [`bind_sole_owner`]).
     SoleOwnerFallback,
-    /// 格式外壳**直接**知道这条视图属于哪个实例（CLAP：`clap_plugin_t` 就是那个实例）。
-    ///
-    /// 【为什么它不是第三种"猜测"】前两种都在回答"宿主没告诉我们时该连哪一个"；这一种
-    /// 根本没有未知量 —— 外壳持有实例指针，视图与实例的映射在创建时就已确定。把它记成
-    /// fallback 会让诊断读到一个不存在的歧义，也会让多实例宿主里 CLAP 的视图被拒绝服务。
+    /// The format shell knows the instance directly (CLAP); not a guess.
     Direct,
 }
 
-/// 路由状态（诊断包、`plugin_health` 与前端共用的四态）。
+/// Route state shared by the diagnostics package, `plugin_health` and the frontend.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum RouteState {
-    /// 视图刚建立，握手结果还没出来 —— 这不是错误。
+    /// View just built, handshake result not out yet; not an error.
     WaitingHost,
-    /// 由宿主握手绑定。
+    /// Bound by the host handshake.
     Bound,
-    /// 由兜底绑定。
+    /// Bound by the fallback.
     Fallback,
-    /// 明确失败（原因见 [`EditorLink::route_failure`]）。
+    /// Failed explicitly (reason: [`EditorLink::route_failure`]).
     Unbound,
 }
 
 impl RouteState {
-    /// 稳定的线格式（跨语言、跨版本都只读这一份）。
+    /// Stable wire format (one copy for all languages and versions).
     pub(crate) fn as_str(self) -> &'static str {
         match self {
             RouteState::WaitingHost => "waiting-host",
@@ -276,19 +215,11 @@ impl RouteState {
 struct Binding {
     token: Option<String>,
     generation: u64,
-    /// 只在 `token` 存在时有意义。
+    /// Only meaningful when `token` exists.
     origin: Option<RouteOrigin>,
-    /// 兜底失败的原因；只写一次（`ui_tick` 每 20 ms 跑一次）。
+    /// Reason of the fallback failure; written once (`ui_tick` runs every 20 ms).
     failure: Option<String>,
-    /// 这条链路**曾经**绑定成功过（`clear()` 不清它）。
-    ///
-    /// 【为什么必须记住】"还没连上"与"连上之后断开了"在旧实现里是同一句话
-    /// （"FX editor not connected to its processor yet"），而前端对它们的处置**相反**：
-    /// 前者是启动窗口里的正常中间态，必须继续等；后者意味着这一轮会话已经结束
-    /// （处理器被销毁 / 宿主换了组件），再问一万次也一样。现场
-    /// （REAPER 7.8.5，2026-12-01 01:41:12）会话最后一条日志正是这句 —— 关闭之后
-    /// 还在轮询。有了这一位，断开之后的同一个问题答的是
-    /// `FX processor closed`（终态码 2），前端据此停止轮询。
+    /// The link was bound once (`clear()` keeps it): tells "not connected yet" from "disconnected".
     ever_bound: bool,
 }
 const IID_COMPONENT_HANDLER2: [u32; 4] = [0xF040B4B3, 0xA36045EC, 0xABCDC045, 0xB4D5A2CC];
@@ -302,18 +233,9 @@ pub struct EditorLink {
     binding: Mutex<Binding>,
     handler2: Mutex<usize>,
     dirty: std::sync::atomic::AtomicBool,
-    /// 已经为这条链路记过一次"setDirty 成功"的证据。
-    ///
-    /// 【为什么需要】`flush_dirty` 挂在 20 ms 的宿主节拍上：工程一脏，它会连续调用
-    /// 几十次 `setDirty`。每次成功都写一行 Info 等于把日志变成节拍器（现场"每秒
-    /// 50 行 `setDirty result=0`"）。而"这条链路到底能不能标脏工程"仍然是必须能
-    /// 回答的问题 —— 所以每次视图只留**第一行**成功证据，失败则按限流报警。
+    /// Whether the first "setDirty ok" evidence was already logged.
     dirty_logged: std::sync::atomic::AtomicBool,
-    /// 直连链路自己持有的租约；VST3 由组件侧持有（`vst3.rs` 的 `route`）。
-    ///
-    /// 【为什么必须由链路持有】`RouteLease::new` 只把令牌登记进进程表，条目是 `Weak`；
-    /// 租约一析构，`owner()` 立刻查不到令牌。CLAP 没有组件对象来替它保管，所以放在这里，
-    /// 与链路同生共死。
+    /// Lease held by a direct link itself (VST3 holds it on the component side).
     lease: Mutex<Option<RouteLease>>,
 }
 fn release_handler(pointer: usize) {
@@ -325,10 +247,7 @@ fn release_handler(pointer: usize) {
     }
 }
 impl EditorLink {
-    /// 登记到心跳表（`Arc` 建成后调用一次）。重复登记同一链路不会重复计数。
-    ///
-    /// 【为什么 pub】两个外壳各在自己的控制器/链路创建处登记（VST3 的
-    /// `EditController::new`、CLAP 的 `EditorLink::for_owner`）。
+    /// Registers in the heartbeat table (once, after the `Arc` exists; duplicates are ignored).
     pub fn register_heartbeat(self: &Arc<Self>) {
         let mut all = links().lock_or_recover();
         if all
@@ -346,24 +265,18 @@ impl Drop for EditorLink {
     }
 }
 impl EditorLink {
-    /// 保存宿主IComponentHandler2的独立COM引用；不能把裸IComponentHandler指针跨线程调用。
-    /// 保存宿主 `IComponentHandler2` 的独立 COM 引用（VST3 外壳专用入口）。
-    ///
-    /// 【为什么 pub】CLAP 没有对应宿主接口；只有 `hifishifter-vst3` 调它。
-    /// 词汇（IID / `platform_iid`）来自共享层 [`crate::vst3_abi`]。
+    /// Keeps an independent COM reference to the host `IComponentHandler2` (VST3 shell only).
     ///
     /// # Safety
-    /// `handler` 必须指向一个存活的 `IComponentHandler`（宿主在
-    /// `IEditController::setComponentHandler` 契约下传入），且本次调用期间可读；
-    /// 本函数只做 `queryInterface` 与引用计数，不保存裸指针本身。
+    /// `handler` must point to a live `IComponentHandler` (passed by the host under the
+    /// `IEditController::setComponentHandler` contract) and be readable for this call; this only
+    /// does `queryInterface` and reference counting and never stores the raw pointer.
     pub unsafe fn set_component_handler(&self, handler: *mut c_void) -> Result<(), String> {
         let next = if handler.is_null() {
             0
         } else {
             let mut out = std::ptr::null_mut();
-            // 【为什么是 platform_iid】宿主按它自己那套字节比较 IID（Windows：COM/GUID；
-            // Linux / macOS：每字大端）。写死 COM 布局时，Linux 上这一查恒失败 ⇒
-            // `setDirty` 永不调用 ⇒ 用户改完工程、关窗口时宿主不提示保存。
+            // `platform_iid`: hosts compare IIDs bytewise in their own convention.
             let iid = platform_iid(IID_COMPONENT_HANDLER2);
             let result = unsafe {
                 ((**handler.cast::<*const UnknownVtbl>()).query)(handler, iid.as_ptr(), &mut out)
@@ -378,13 +291,7 @@ impl EditorLink {
             let mut current = self.handler2.lock_or_recover();
             std::mem::replace(&mut *current, next)
         };
-        // 【只在变化时记一行】REAPER 有 53 个实例，每个实例在宿主设置 handler 时
-        // 都会走这里；稳态下把同一句 `available=false` 重复 53 遍不回答任何问题，
-        // 而它**变化**的那一刻（宿主换掉 handler / 撤销引用）才是需要被看见的事实。
-        //
-        // 【为什么 available=false 是 WARN】没有 `IComponentHandler2` 就没有 `setDirty`，
-        // 而它缺席的唯一表现是"用户改了工程、关窗口时宿主不提示保存" —— 那是数据丢失
-        // 风险，不是一条普通读数。反过来 available=true 是常态，留 Info。
+        // Log only on change; `available=false` warns (the host would never prompt to save).
         if old != next {
             if next == 0 {
                 hifishifter_kernel::log_limiter::emit_limited_key(
@@ -401,14 +308,10 @@ impl EditorLink {
         release_handler(old);
         Ok(())
     }
-    /// actor/UI写入只置位；真实handler回调由插件UI timer调用。
     pub(crate) fn mark_dirty(&self) {
         self.dirty.store(true, Ordering::Release);
     }
-    /// 冲刷这条链路的脏标记；**返回是否真的调用了宿主的 `setDirty`**。
-    ///
-    /// 【为什么返回值不是 `()`】关块路径要回答"这个撤销点里到底有没有我们的状态"。
-    /// 一个只说"我调过这个函数"的读数没有用 —— 得区分"本来就不脏"与"真的告诉了宿主"。
+    /// Flushes this link's dirty flag; returns whether the host `setDirty` was really called.
     pub(crate) fn flush_dirty(&self) -> bool {
         if !self.dirty.swap(false, Ordering::AcqRel) {
             return false;
@@ -416,13 +319,8 @@ impl EditorLink {
         self.declare_dirty()
     }
 
-    /// **无条件**再声明一次"本组件状态变了"（`setDirty(1)`）。
-    ///
-    /// 【为什么需要"无条件"】`setDirty` 是一次**事件**，不是一个电平：宿主收到它就把
-    /// 工程标脏、并在下一次保存/撤销点重取组件状态。而 20 ms 心跳会在手势进行中把它
-    /// 冲掉几十次 —— 等到块真的要关（`Undo_EndBlock2`）时，`dirty` 早已是 false，
-    /// 于是那个撤销点里**没有我们的状态**。现场 16 次
-    /// `block closed: nothing to flush` 就是这个形状。
+    /// Declares "component state changed" again unconditionally (`setDirty(1)`); an event, not a
+    /// level (see the design notes).
     pub(crate) fn declare_dirty(&self) -> bool {
         let pointer = *self.handler2.lock_or_recover();
         if pointer == 0 {
@@ -431,9 +329,7 @@ impl EditorLink {
         let pointer = pointer as *mut c_void;
         let vtbl = unsafe { &*(*(pointer as *const *const Handler2Vtbl)) };
         let result = unsafe { (vtbl.set_dirty)(pointer, 1) };
-        // 【成功只留第一行】见 `dirty_logged` 的说明：这条路径在工程变脏期间每 20 ms
-        // 走一次，逐次记账等于把日志变成节拍器。失败必须留下证据，而且要限流 ——
-        // 一次失败的 `setDirty` 意味着"用户改完工程、关窗口时宿主不会提示保存"。
+        // Log only the first success (runs every 20 ms while dirty); failures are rate limited.
         if result != K_RESULT_OK {
             hifishifter_kernel::log_limiter::emit_limited_key(
                 log::Level::Warn,
@@ -445,7 +341,7 @@ impl EditorLink {
         }
         true
     }
-    /// PID与令牌都匹配真实本地组件才绑定；宿主代理传递消息但不能替代归属证据。
+    /// Binds only when both PID and token match a real local component.
     pub fn bind(&self, pid: i64, token: &str) -> Result<(), String> {
         if pid != std::process::id() as i64 || token.len() != 64 {
             return Err("editor route is not local".into());
@@ -474,13 +370,13 @@ impl EditorLink {
         binding.origin = None;
         binding.generation = binding.generation.saturating_add(1);
     }
-    /// 每次请求重新验证租约，杜绝组件已销毁但editor旧weak仍可升级的情况。
+    /// Re-validates the lease on every request.
     pub fn owner(&self) -> Result<Arc<ExtensionOwner>, String> {
         let token = {
             let binding = self.binding.lock_or_recover();
             match binding.token.clone() {
                 Some(token) => token,
-                // 绑过又没了 ⇒ 处理器已经断开：这是终态，不是"还没连上"。
+                // Bound before and gone now: the processor disconnected; terminal, not "not yet".
                 None if binding.ever_bound => {
                     return Err(crate::editor::errors::FX_PROCESSOR_CLOSED.error())
                 }
@@ -494,7 +390,7 @@ impl EditorLink {
             .filter(|owner| !owner.is_closed())
             .ok_or_else(|| crate::editor::errors::FX_PROCESSOR_CLOSED.error())
     }
-    /// 排队和执行各核对一次真实文档与绑定代次；clear/rebind不能为旧请求借新的组件入口。
+    /// Checks the real document and binding generation at queueing and at execution.
     pub(super) fn authorize(
         &self,
         document: &Arc<crate::render::document::DocumentSession>,
@@ -517,22 +413,14 @@ impl EditorLink {
         }
         Ok(binding.generation)
     }
-    /// 本绑定的稳定标识（路由 token + 重绑代数）。
-    ///
-    /// 用于把缓存键绑到"这份文档的这条连接"上 —— 而不是某个会被回收复用的
-    /// 指针地址（`Arc::as_ptr` 在文档重开后可能命中陈旧缓存）。
+    /// Stable identity of this binding (route token + rebind generation), for cache keys.
     pub(super) fn route_identity(&self) -> Option<(String, u64)> {
         let binding = self.binding.lock_or_recover();
         Some((binding.token.as_ref()?.clone(), binding.generation))
     }
 }
 impl EditorLink {
-    /// 为一个**非 VST3** 外壳（CLAP）建立直连链路。
-    ///
-    /// 【为什么需要它】VST3 的链路靠宿主 `IConnectionPoint` 握手或「进程内唯一实例」兜底
-    /// 建立；CLAP 的实例在创建时就已知归属（`clap_plugin_t` 就是那个实例），没有可握手
-    /// 的消息通道，也不需要猜。直连把这条唯一映射写成显式事实 —— 让 CLAP 去走兜底会在
-    /// 多实例宿主里拒绝服务，并把 `origin` 记成 fallback（一个不存在的歧义）。
+    /// Builds a direct link for a non-VST3 shell (CLAP): ownership is known, nothing to guess.
     pub fn for_owner(owner: &Arc<ExtensionOwner>) -> Result<Arc<Self>, String> {
         let lease = RouteLease::new(owner);
         let link = Arc::new(Self::default());
@@ -545,42 +433,32 @@ impl EditorLink {
             binding.ever_bound = true;
         }
         *link.lease.lock_or_recover() = Some(lease);
-        // 【为什么直连链路也要登记心跳】`live_links()` 是"宿主主线程上要做的收尾工作"
-        // 的唯一名单（`host_heartbeat` → `host_tick`：私有状态通知、宿主 Undo 收口、
-        // `setDirty` 冲刷）。VST3 的链路在 `EditController::new` 里登记；CLAP 的直连
-        // 链路此前漏了这一步，于是那些工作只在 VST3 上发生 —— 同一个编辑器窗口在两种
-        // 外壳里得到不同的收尾时机。
+        // Direct links must register for the heartbeat too (`live_links()` drives wrap-up work).
         link.register_heartbeat();
         Ok(link)
     }
 
-    /// 已经绑定（任一来源）。
     pub(crate) fn is_bound(&self) -> bool {
         self.binding.lock_or_recover().token.is_some()
     }
 
-    /// 四态路由状态。
     pub(crate) fn route_state(&self) -> RouteState {
         let binding = self.binding.lock_or_recover();
         match (&binding.token, binding.origin) {
             (Some(_), Some(RouteOrigin::SoleOwnerFallback)) => RouteState::Fallback,
             (Some(_), _) => RouteState::Bound,
             (None, _) if binding.failure.is_some() => RouteState::Unbound,
-            // 绑过又没了：处理器已经断开。它不是"还在等握手"，界面不该再转圈。
+            // Bound before and gone: the processor disconnected; the UI must stop spinning.
             (None, _) if binding.ever_bound => RouteState::Unbound,
             (None, _) => RouteState::WaitingHost,
         }
     }
 
-    /// 兜底失败的原因（`unbound` 时才有）。
     pub(crate) fn route_failure(&self) -> Option<String> {
         self.binding.lock_or_recover().failure.clone()
     }
 
-    /// 记录一次兜底失败。
-    ///
-    /// 【为什么只留第一条】调用方是 20 ms 的视图定时器；后到的失败原因几乎总是
-    /// 「还是那一个」，覆盖掉最初的现场只会让诊断变模糊。
+    /// Records a fallback failure; only the first is kept.
     pub(crate) fn note_route_failure(&self, reason: String) {
         let mut binding = self.binding.lock_or_recover();
         if binding.failure.is_none() && binding.token.is_none() {
@@ -588,7 +466,7 @@ impl EditorLink {
         }
     }
 
-    /// 由「进程内唯一活实例」兜底绑定；只由 [`bind_sole_owner`] 调用。
+    /// Fallback binding to the sole live instance; called only by [`bind_sole_owner`].
     fn bind_fallback(&self, token: &str) {
         let mut binding = self.binding.lock_or_recover();
         binding.generation = binding.generation.saturating_add(1);
@@ -599,15 +477,12 @@ impl EditorLink {
     }
 }
 
-/// 兜底绑定失败的结构化原因。
-///
-/// 【为什么是枚举而不是字符串】上层要据此决定「要不要继续等」（`Ambiguous` 是终局，
-/// 再等也不会变），而字符串子串匹配是本仓明令禁止的错误分类方式。
+/// Structured reason of a fallback binding failure (an enum: no substring matching on strings).
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) enum FallbackError {
-    /// 进程里没有任何活着的插件实例（视图比组件活得久）。
+    /// No live plugin instance in the process (the view outlived the component).
     NoOwner,
-    /// 有多个活实例：映射不唯一，宁可拒绝也不猜。
+    /// Several live instances: the mapping is not unique, refuse instead of guessing.
     Ambiguous(usize),
 }
 
@@ -623,15 +498,8 @@ impl std::fmt::Display for FallbackError {
     }
 }
 
-/// 宿主没有完成 `IConnectionPoint` 握手时的**唯一**兜底绑定。
-///
-/// 【为什么不是「猜最后一个实例」】判据是「进程内恰好只有一个活 owner」：此时映射是
-/// **唯一**的，不是猜。多于一个就拒绝并给出可读原因 —— 宁可让用户看到一句明确的话，
-/// 也不要把两个实例的编辑串在一起（那会让 A 轨的曲线写进 B 轨）。
-///
-/// 【为什么可以安全地绑定到「唯一」】`EditorLink::bind` 之后，`owner()` 会再校验
-/// owner 未关闭，`authorize` 会再校验文档身份；多实例时我们根本不绑定，
-/// 行为与没有这条兜底时完全一致。
+/// The only fallback binding when the handshake did not happen: bind iff exactly one live owner
+/// exists, otherwise refuse so two instances' edits are never mixed.
 pub(crate) fn bind_sole_owner(link: &EditorLink) -> Result<(), FallbackError> {
     if link.is_bound() {
         return Ok(());
@@ -642,7 +510,7 @@ pub(crate) fn bind_sole_owner(link: &EditorLink) -> Result<(), FallbackError> {
     Ok(())
 }
 
-/// 测试入口：用**给定**的候选集合执行兜底（生产路径读进程级的活实例表）。
+/// Test entry: runs the fallback over a given candidate set.
 #[cfg(test)]
 fn bind_sole_owner_with(
     link: &EditorLink,
@@ -653,11 +521,7 @@ fn bind_sole_owner_with(
     Ok(())
 }
 
-/// 从候选实例里选出唯一的那个并取它的租约令牌（纯函数：不读全局表之外的任何状态）。
-///
-/// 【为什么单独抽出来】实时判断依赖进程级的 owner 表，而那张表在测试里是共享的、
-/// 无法安全地构造「恰好一个」。把「几个候选才叫唯一」抽成纯函数，就能确定性地钉住
-/// 0 / 1 / N 三种结论。
+/// Picks the sole instance from the candidates and takes its lease token (pure function).
 fn sole_token(candidates: &[Arc<ExtensionOwner>]) -> Result<String, FallbackError> {
     match candidates {
         [] => Err(FallbackError::NoOwner),
@@ -666,7 +530,6 @@ fn sole_token(candidates: &[Arc<ExtensionOwner>]) -> Result<String, FallbackErro
     }
 }
 
-/// 反查某个实例的租约令牌。
 fn token_of(owner: &Arc<ExtensionOwner>) -> Option<String> {
     let all = routes().lock_or_recover();
     all.iter().find_map(|(token, weak)| {
@@ -683,23 +546,25 @@ mod tests;
 mod heartbeat_leader_tests {
     use super::choose_leader;
 
-    /// 有视图的实例永远优先 —— 它是唯一能真正驱动文档级心跳的那一个。
+    /// The instance with a view always wins: it is the only one that can drive the document-level
+    /// heartbeat.
     #[test]
     fn the_view_attached_owner_wins_over_playback_owners() {
-        // 53 个实例：1 个有视图（秩 0），52 个 playback（秩 2）。
+        // 53 instances: 1 with a view (rank 0), 52 playback (rank 2).
         let mut ranks = vec![2u8; 53];
         ranks[37] = 0;
         assert_eq!(choose_leader(&ranks), 37);
     }
 
-    /// 没有视图时退到"非播放"角色（后台加载的工程）。
+    /// Without a view fall back to the "non-playback" role (a background-loaded project).
     #[test]
     fn without_a_view_the_non_playback_role_is_the_fallback() {
         let ranks = [2u8, 1, 2, 2];
         assert_eq!(choose_leader(&ranks), 1);
     }
 
-    /// 同秩取先到者：组内顺序必须稳定，否则每一拍都会换一个领导者。
+    /// Ties go to the first member: the order in a group must be stable or the leader changes on
+    /// every tick.
     #[test]
     fn ties_are_broken_by_the_first_member() {
         let ranks = [2u8, 2, 2];

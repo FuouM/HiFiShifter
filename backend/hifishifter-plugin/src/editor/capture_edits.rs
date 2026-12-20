@@ -1,38 +1,19 @@
-//! Capture 形态的用户编辑：随 VST3 组件 state 一起存取的载荷。
+//! User edits of the Capture shape: the payload stored with the VST3 component state.
 //!
-//! # 为什么需要一份独立载荷
-//!
-//! ARA 形态的编辑权威是 `DocumentSession::edits`（一份 `EditState`），而 Capture
-//! **没有文档** —— 用户的曲线直接活在本会话的 `TimelineState` 上（见
-//! `SessionBacking::Capture` 的注释）。`EditState` 的字段（`atlas` / `authorities` /
-//! `copy_seeds` / `fades`）全部按 **ARA 身份**（region key、persistentID）索引，
-//! Capture 里那些身份根本不存在；硬套会让恢复走一整套"对不上就静默丢失"的路径。
-//!
-//! 所以这里只带**用户真正拥有的那一部分时间线**：曲线、音阶、Tempo Map、私有分组
-//! 开关、以及轨道级的可编辑设置。**不带几何**（`clips` / 轨道集合）—— 几何由捕获
-//! 存储重新投影：素材变了，几何就必须跟着变；把旧几何恢复回来会让片段指向不存在的音频。
-//!
-//! # 为什么是 JSON
-//!
-//! 与 Capture 清单同一口径：它是几十 KB 的元数据，需要能被诊断工具读。
-//! 二进制只换来"多写一个解析器"。
+//! Design notes: docs/backend/hifishifter-plugin/editor/capture_edits.md
 
 use hifishifter_kernel::state::model::{PitchAnalysisAlgo, TempoPointData, TrackParamsState};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 use std::io::{Read, Write};
 
-/// 压缩载荷的魔数；解码时据此区分 JSON 与 deflate。
+/// Magic of a compressed payload; decoding uses it to tell JSON from deflate.
 const COMPRESS_MAGIC: &[u8; 4] = b"HFSZ";
-/// 超过这个大小才压缩：小载荷压缩后的头部/CPU 开销不划算。
+/// Compress only above this size: for small payloads the header/CPU cost does not pay off.
 const COMPRESS_THRESHOLD: usize = 1024 * 1024;
 
-/// 一条轨道里属于用户的设置。
-///
-/// 【为什么只挑这几个字段】其余字段（`id` / `order` / `parent_id`）是**投影**产出的
-/// 几何，恢复它们等于让投影与存档打架。`compose_enabled` 与 `pitch_analysis_algo`
-/// 会改变渲染结果，`muted` / `solo` / `volume` / `name` / `color` 是用户直接编辑的
-/// 呈现与混音状态 —— 两类都必须跟着工程走。
+/// The user-owned settings of one track. The other fields (`id` / `order` / `parent_id`) are
+/// projection output and restoring them would make the projection fight the archive.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct CaptureTrackSettings {
     #[serde(default)]
@@ -55,10 +36,10 @@ fn default_volume() -> f32 {
     1.0
 }
 
-/// Capture 会话里"属于用户"的那一份时间线。
+/// The user-owned part of the timeline in a Capture session.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub(crate) struct CaptureEdits {
-    /// 根轨道 id → 曲线（含 `pitch_edit` 与全部自动化曲线）。
+    /// Root track id to curves (`pitch_edit` and all automation curves).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub params_by_root_track: BTreeMap<String, TrackParamsState>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -67,13 +48,12 @@ pub(crate) struct CaptureEdits {
     pub tempo_map: Option<Vec<TempoPointData>>,
     #[serde(default, skip_serializing_if = "HashSet::is_empty")]
     pub disabled_group_ids: HashSet<String>,
-    /// 轨道 id → 用户设置。
+    /// Track id to user settings.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub track_settings: BTreeMap<String, CaptureTrackSettings>,
-    /// Clip/Take → 音节分析缓存。
-    ///
-    /// 键是**稳定身份**（不含会话命名空间）；值里是源域区间。手动合并记录要
-    /// 靠它校核成员是否仍存在，因此不能只存曲线。
+    /// Clip/Take to syllable analysis cache. The key is a stable identity (no session
+    /// namespace); the value holds source-domain ranges that manual merge records are validated
+    /// against, so curves alone are not enough.
     #[serde(
         default,
         with = "crate::state_channel::take_syllable_map",
@@ -81,10 +61,10 @@ pub(crate) struct CaptureEdits {
     )]
     pub take_syllables:
         BTreeMap<CaptureTakeKey, hifishifter_kernel::pitch_analysis::TakeSyllableAnalysis>,
-    /// 根轨 → Take 源域参数块编辑集。
+    /// Root track to the Take source-domain parameter block edit set.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub param_block_edits: BTreeMap<String, hifishifter_kernel::param_blocks::ParamBlockEditSet>,
-    /// Take → GAME 初始分段基线。
+    /// Take to the GAME initial segmentation baseline.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub game_block_baselines:
         BTreeMap<CaptureTakeKey, hifishifter_kernel::param_blocks::GameBlockBaseline>,
@@ -136,13 +116,13 @@ impl CaptureEdits {
         };
         let mut edits: Self = serde_json::from_slice(&json)
             .map_err(|error| format!("capture edits decode: {error}"))?;
-        // 【为什么解码时就归一化】旧版本把会话命名空间写进了键。解码是唯一能
-        // 同时覆盖"新会话读取旧载荷"与"旧会话读取旧载荷"的位置。
+        // Normalize at decode: old versions wrote the session namespace into keys, and decoding
+        // is the only place covering both new-session and old-session reads of old payloads.
         edits.stabilize();
         Ok(edits)
     }
 
-    /// 去掉所有会话命名空间前缀，得到与进程/会话无关的稳定键。
+    /// Strips every session namespace prefix to get process/session-independent stable keys.
     pub(crate) fn stabilize(&mut self) {
         stabilize_map(&mut self.params_by_root_track);
         stabilize_map(&mut self.track_settings);
@@ -169,10 +149,9 @@ impl CaptureEdits {
         }
     }
 
-    /// 把稳定键绑定到**当前会话**的命名空间。
-    ///
-    /// 【为什么必须做】`load_capture_timeline` 会把投影时间线的 id 改写成当前
-    /// 命名空间；载荷里的键如果不跟着改，`kept.get(root)` 永远 miss，曲线被静默丢弃。
+    /// Binds the stable keys to the current session's namespace: `load_capture_timeline`
+    /// rewrites projected timeline ids into it, and keys that do not follow make `kept.get(root)`
+    /// miss and curves vanish silently.
     pub(crate) fn bind_to_namespace(&mut self, namespace: &str) {
         bind_map(&mut self.params_by_root_track, namespace);
         bind_map(&mut self.track_settings, namespace);
@@ -182,8 +161,8 @@ impl CaptureEdits {
             self.take_syllables.insert(
                 CaptureTakeKey {
                     clip_id: bind_key(&key.clip_id, namespace),
-                    // `rewrite_ids` 只改写 clip / track / params 键；Capture 的 take id
-                    // 由投影生成且跨会话稳定，不能跟 clip 一起加前缀。
+                    // `rewrite_ids` rewrites only clip / track / params keys; Capture take ids are
+                    // projection-generated and stable across sessions, so no prefix.
                     take_id: key.take_id,
                 },
                 analysis,
@@ -199,11 +178,12 @@ impl CaptureEdits {
                 baseline,
             );
         }
-        // `disabled_group_ids` 不是轨道 id，`rewrite_ids` 从不改写它们 —— 保持原样。
+        // `disabled_group_ids` are not track ids and `rewrite_ids` never rewrites them.
     }
 }
 
-/// 从一条时间线抽出用户内容。`namespace` 是当前会话的临时前缀，写盘前剥掉。
+/// Extracts the user content from a timeline; `namespace` is the session's temporary prefix,
+/// stripped before writing.
 pub(crate) fn capture(
     timeline: &hifishifter_kernel::state::TimelineState,
     namespace: &str,
@@ -278,7 +258,7 @@ pub(crate) fn capture(
             })
             .collect(),
     };
-    // 先按当前命名空间精确剥离，再用通用模式兜住历史载荷。
+    // Strip the current namespace exactly first, then the generic pattern for historical payloads.
     strip_namespace_map(&mut edits.params_by_root_track, namespace);
     strip_namespace_map(&mut edits.track_settings, namespace);
     strip_namespace_map(&mut edits.param_block_edits, namespace);
@@ -296,17 +276,10 @@ pub(crate) fn capture(
     edits
 }
 
-/// 只保留**用户数据**：分析产物（`pitch_orig` / `tension_orig` / `dyn_orig`）全部丢弃，
-/// 未编辑的默认曲线也丢弃。
-///
-/// 【为什么派生数组不能存】它们由源 PCM 重新分析得到，长工程里比用户曲线大一个数量级；
-/// 组件 state 有 64 MiB 硬上限，把它们塞进去会让保存直接失败。
-/// 只剥离**分析派生**的数组，保留一切用户可编辑曲线（含"标记缺失的旧载荷"）。
-///
-/// 【为什么与 compact_params 分开】`compact_params` 会按
-/// `pitch_edit_user_modified` 丢弃未编辑的 `pitch_edit` —— 那个标记在第 9 代之前
-/// 的载荷里**不存在**，用它判"这条曲线是不是用户数据"会把旧工程的手绘音高整条删掉。
-/// 存档写出与旧载荷迁移都必须走这一条。
+/// Keeps user data only: analysis products (`pitch_orig` / `tension_orig` / `dyn_orig`) and
+/// unedited default curves are dropped (derived arrays are re-analysed from the source PCM and
+/// would blow the 64 MiB component-state cap). Only analysis-derived arrays are stripped, never
+/// user-editable curves, and this is separate from `compact_params` (see the design notes).
 pub(crate) fn strip_derived_curves(params: &TrackParamsState) -> TrackParamsState {
     let mut stripped = params.clone();
     stripped.pitch_orig.clear();
@@ -332,30 +305,15 @@ pub(crate) fn strip_derived_curves(params: &TrackParamsState) -> TrackParamsStat
     stripped
 }
 
-/// 存档里的参数表：只留**用户设置**，所有曲线都不写。
-///
-/// # 为什么连用户曲线也不写
-///
-/// 用户曲线的唯一权威是 `target.authority`（工程时间的稀疏 run）。显示数组是它的
-/// **视图缓存**：写进存档，读回来就会被当成"用户编辑"—— 那正是"存档一次、参数线
-/// 回退一次"的来源。存档里同时带两份时，两份谁赢取决于读出顺序，而不是用户。
-///
-/// 分析基线（`pitch_orig` / `dyn_orig` / `tension_orig`）同理：它们由源 PCM 重新
-/// 分析得到，长工程里比用户曲线大一个数量级。
-///
-/// 【为什么必须显式清空而不是"让它空着"】旧载荷里这两个数组可能装了 19,300 个
-/// 默认值（96.5 秒 ÷ 5 毫秒）。"没编辑过"在存档里的表示是**没有 run**，不是
-/// "一万九千个 `-1.0`"。
+/// The parameter table in the archive: user settings only, no curves written (the single
+/// authority of user curves is `target.authority`; see the design notes).
 pub(crate) fn persisted_params(
     params: &TrackParamsState,
     keep_analysis_baseline: bool,
 ) -> TrackParamsState {
     let mut persisted = if keep_analysis_baseline {
-        // 【为什么有编辑时要留分析基线】`pitch_orig` / `dyn_orig` 是渲染"原始值"
-        // 的参照：冷恢复时渲染层要把`pitch_edit`（绝对音高）折成"相对原始音高的
-        // 偏移"。丢掉它，恢复出来的曲线没有参照系，渲染会退回源 PCM 的原始音高 ——
-        // 真机表现是"工程重开，画的音高线整条不生效"。它们只有一轨、只在有编辑
-        // 时才写，代价是一份工程几 KB，而不是"什么都没编辑也写 251 KB"。
+        // Keep the analysis baseline when there are edits: cold restore folds `pitch_edit` into an
+        // offset from `pitch_orig` / `dyn_orig` (see the design notes).
         let mut keep = params.clone();
         keep.pitch_edit.clear();
         keep.tension_edit.clear();
@@ -394,19 +352,19 @@ pub(crate) fn compact_params(params: &TrackParamsState) -> Option<TrackParamsSta
             *value = 0.0;
         }
     }
-    // `pitch_edit_user_modified` 为假 ⇒ 曲线是分析派生的默认值，恢复时会重建。
+    // `pitch_edit_user_modified` false: an analysis-derived default, rebuilt on restore.
     if !params.pitch_edit_user_modified {
         compact.pitch_edit.clear();
     }
-    // tension 没有 user_modified 标志：默认值是 0.0（见 `state::model` 的 resize）。
+    // tension has no user_modified flag: its default is 0.0 (see the resize in `state::model`).
     if compact.tension_edit.iter().all(|value| *value == 0.0) {
         compact.tension_edit.clear();
     }
     (!compact.is_empty_project_data()).then_some(compact)
 }
 
-/// 非有限样本会让 `serde_json` 写成 `null`，恢复端按 `Vec<f32>` 解析失败。
-/// 在写盘前清洗，把"一次分析异常"降级成"几个样本归零"。
+/// Non-finite samples would be written as `null` by `serde_json` and fail `Vec<f32>` parsing on
+/// restore; clean before writing so "one analysis anomaly" degrades to "a few samples zeroed".
 fn sanitize_curve(curve: &mut [f32]) {
     for sample in curve.iter_mut() {
         if !sample.is_finite() {
@@ -463,10 +421,8 @@ fn bind_key(key: &str, namespace: &str) -> String {
     format!("{namespace}{}", strip_session_namespace(key))
 }
 
-/// `hfs-ui-{pid}-{n}-{rest}` → `{rest}`；不是这个形状时原样返回。
-///
-/// 【为什么不用 `split('-')`】轨道 id 本身可能含 `-`；`splitn(3)` 只吃掉两个数字段，
-/// 其余（含连字符）完整保留。
+/// `hfs-ui-{pid}-{n}-{rest}` to `{rest}`; returned unchanged in any other shape. `splitn(3)`
+/// eats only the two numeric segments because track ids may contain `-`.
 pub(crate) fn strip_session_namespace(key: &str) -> &str {
     let Some(rest) = key.strip_prefix("hfs-ui-") else {
         return key;
@@ -486,16 +442,10 @@ pub(crate) fn strip_session_namespace(key: &str) -> &str {
     }
 }
 
-/// 把用户内容叠回一条时间线（**只覆盖**载荷里带的键）。
-///
-/// 【为什么是"叠加"而不是"替换"】调用点有两处：恢复（存档里的值覆盖投影的默认值）
-/// 与重新加载（保留用户当前编辑）。两处都要求"载荷里没有的东西保持原样" ——
-/// 替换会让一次恢复把投影刚建立的轨道集合清空。
-///
-/// 【为什么只有测试在用】生产路径必须让曲线经过 `ensure_params_for_root` 的规整，
-/// 所以它调用 [`apply_project_state`] 并把曲线并进 `kept`（见
-/// `EditorSession::load_capture_timeline`）。这里保留完整版本，供往返测试断言
-/// "两部分合起来就是全部用户内容"。
+/// Overlays the user content onto a timeline, overwriting only the keys the payload carries
+/// (overlay, not replace, so a restore does not empty the projected track set). Used by tests
+/// only: production goes through [`apply_project_state`] so curves pass `ensure_params_for_root`
+/// (see `EditorSession::load_capture_timeline`).
 #[cfg(test)]
 pub(crate) fn apply(timeline: &mut hifishifter_kernel::state::TimelineState, edits: &CaptureEdits) {
     for (root, params) in &edits.params_by_root_track {
@@ -506,12 +456,9 @@ pub(crate) fn apply(timeline: &mut hifishifter_kernel::state::TimelineState, edi
     apply_project_state(timeline, edits);
 }
 
-/// 只叠"曲线以外"的用户内容（音阶 / Tempo Map / 私有分组 / 轨道设置）。
-///
-/// 【为什么要与曲线分开】`load_capture_timeline` 必须让曲线经过
-/// `ensure_params_for_root` 的规整（按工程长度取目标帧数、清掉对不上的原线缓存）。
-/// 若在那里直接 `insert` 恢复的曲线，它就绕过了规整 —— 长度对不上时界面会画出一条
-/// 超出工程末尾的曲线。所以那条路径把曲线并进 `kept`，只用本函数叠其余字段。
+/// Overlays only the non-curve user content (scale / Tempo Map / private groups / track
+/// settings); curves go into `kept` and pass the normalization of `ensure_params_for_root`,
+/// otherwise a curve of the wrong length would be drawn past the project end.
 pub(crate) fn apply_project_state(
     timeline: &mut hifishifter_kernel::state::TimelineState,
     edits: &CaptureEdits,
@@ -538,8 +485,8 @@ pub(crate) fn apply_project_state(
         };
         take.syllable_analysis = Some(analysis.clone());
     }
-    // 合并/切开意图按根恢复。即使当前根还没有曲线条目也先落在这里，
-    // 随后的 `ensure_params_for_root` 会保留这些用户意图。
+    // Merge/split intents are restored per root, even before the root has a curve entry;
+    // `ensure_params_for_root` keeps them afterwards.
     for (root, block_edits) in &edits.param_block_edits {
         let entry = timeline
             .params_by_root_track

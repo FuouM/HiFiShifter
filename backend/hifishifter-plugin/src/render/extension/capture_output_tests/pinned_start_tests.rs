@@ -1,6 +1,6 @@
 use super::*;
 
-/// 一个"位置钉住、音频在流动"的宿主上下文（VEGAS 起播窗口的形状）。
+/// A host context with a pinned position and flowing audio (the shape of the VEGAS start window).
 fn pinned_context(position: i64) -> crate::audio_abi::ProcessContext {
     crate::audio_abi::ProcessContext {
         state: crate::audio_abi::PROCESS_CONTEXT_PLAYING,
@@ -10,11 +10,8 @@ fn pinned_context(position: i64) -> crate::audio_abi::ProcessContext {
     }
 }
 
-/// **位置钉住但音频在流动 ⇒ 位置由本插件按块长推进。**
-///
-/// 【为什么这是问题一/二的回归】VEGAS 起播窗口里 `projectTimeSamples` 不动，而输入
-/// 已经在按块长流动。判据若只看位置，这些块会被判成 `Resting`：捕获拒绝写入、输出
-/// 被清空。这条钉住"内容变化 ⇒ 位置前进"。
+/// Pinned position but flowing audio: the plug-in advances the position by block length (content
+/// changes mean the position advances; a position-only criterion would judge `Resting`).
 #[test]
 fn a_pinned_start_with_live_audio_advances_the_position() {
     let owner = insert_owner();
@@ -22,7 +19,7 @@ fn a_pinned_start_with_live_audio_advances_the_position() {
     let context = pinned_context(1_000);
     let mut seen = Vec::new();
     for index in 0..5_u64 {
-        // 每块内容不同 ⇒ 音频在流动。
+        // Different content each block: the audio is flowing.
         owner.streams[stream.index()].note_activity(0x1000 + index);
         let block = owner.note_stream_block(stream, &context, 256, index == 0, false);
         seen.push((block.position, block.phase));
@@ -57,18 +54,14 @@ fn a_pinned_start_with_live_audio_advances_the_position() {
     );
 }
 
-/// **停播时同一份内容反复到达仍然判 `Resting`。**
-///
-/// 【为什么这条必须同时存在】放宽"位置不动 ⇒ 停播"的方向正好是"停播时不得出声"。
-/// 若只按"有信号"判流动，FL Studio 停播时会把同一段非零内容判成播放，用户又会听到
-/// 反复播放的一小段。判据必须是"内容**在变**"。
+/// The same content arriving repeatedly while stopped is still `Resting` (FL Studio repeats it).
 #[test]
 fn a_pinned_silent_repeat_stays_resting() {
     let owner = insert_owner();
     let stream = ProcessStream::Realtime;
     let context = pinned_context(1_000);
     for index in 0..20_u64 {
-        // 同一份内容、**没有**播放上升沿 ⇒ 这是停播重复，不是起播窗口。
+        // The same content with no play rising edge: stopped repetition, not a start window.
         owner.streams[stream.index()].note_activity(0x2000);
         let block = owner.note_stream_block(stream, &context, 256, false, false);
         if index > 0 {
@@ -89,18 +82,14 @@ fn a_pinned_silent_repeat_stays_resting() {
     );
 }
 
-/// **停播时的静音首块不得伪造起播窗口（REAPER CLAP 现场）。**
-///
-/// 【为什么钉这条】`capture_start` 会重置流几何，`had` 归零；REAPER 停播时仍持续
-/// process 固定光标处的静音块。旧实现把「首块 + kPlaying=0」无条件当成 VEGAS 起播
-/// 容差，打开 1 秒有界窗口 ⇒ 静音被逐块记成 take，界面上「没播放却在计时、到 1s
-/// 自动停」。判据现在要求本块真的有信号：纯静音块没有任何证据能证明宿主在起播。
+/// A silent first block while stopped must not fake a start window (REAPER CLAP): the criterion
+/// requires real signal in the block.
 #[test]
 fn a_silent_stopped_first_block_never_opens_the_start_window() {
     let owner = insert_owner();
     let stream = ProcessStream::Realtime;
     let raw = 381_648_i64;
-    // 首块：宿主没播、输入全静音。
+    // First block: the host is not playing and the input is all silent.
     owner.streams[stream.index()].note_block_silence(true);
     let first = owner.note_stream_geometry(
         stream,
@@ -114,7 +103,8 @@ fn a_silent_stopped_first_block_never_opens_the_start_window() {
     );
     assert!(!first.transport_active, "停播静音首块无权推进位置/写捕获");
     assert!(!first.start_window, "停播静音首块不得打开起点窗口");
-    // 宿主持续送同样的停播静音块（远超旧实现那 1 秒窗口）：一个都不许被记账。
+    // The host keeps sending the same silent stopped blocks (far beyond the old 1 s window): none
+    // may be booked.
     for _ in 0..100 {
         owner.streams[stream.index()].note_block_silence(true);
         let block = owner.note_stream_geometry(
@@ -136,7 +126,7 @@ fn a_silent_stopped_first_block_never_opens_the_start_window() {
         0,
         "宿主没播放 ⇒ 一帧都不许计入捕获"
     );
-    // 一旦宿主真的起播（kPlaying 升起 + 有信号），同一个 owner 必须立刻放行。
+    // Once the host really starts (kPlaying rises + signal), the same owner must let it through.
     owner.streams[stream.index()].note_block_silence(false);
     let live = owner.note_stream_geometry(
         stream,
@@ -151,11 +141,8 @@ fn a_silent_stopped_first_block_never_opens_the_start_window() {
     assert!(live.transport_active, "真实起播必须立刻有权推进");
 }
 
-/// **起播窗口里的静音/持续音也必须按块长推进。**
-///
-/// 【为什么这是问题一的回归】VEGAS 在钉住窗口里可能先送 0.4 s 静音，再送内容。
-/// 只按"内容变化"判流动会把这 0.4 s 当成停播；resync 时整段缺失，时间线在 0.66 s
-/// 处被切成两个 clip。上升沿给出的一次性窗口必须覆盖它。
+/// Silence / sustained tones inside the start window also advance by block length (VEGAS may send
+/// 0.4 s of silence first).
 #[test]
 fn a_pinned_silent_start_advances_the_position() {
     let owner = insert_owner();
@@ -163,7 +150,8 @@ fn a_pinned_silent_start_advances_the_position() {
     let context = pinned_context(1_000);
     let mut seen = Vec::new();
     for index in 0..40_u64 {
-        // 同一份内容、且是全零：没有"内容变化"证据，但上升沿锁存必须推进。
+        // The same all-zero content: no "content change" evidence, but the rising-edge latch must
+        // advance.
         owner.streams[stream.index()].note_activity(0x6000);
         owner.streams[stream.index()].note_block_silence(true);
         let block = owner.note_stream_block(stream, &context, 256, index == 0, false);
@@ -193,27 +181,23 @@ fn a_pinned_silent_start_advances_the_position() {
     );
 }
 
-/// **起播窗口里"前段静音 + 后段内容"整段都要按块长推进。**
-///
-/// 【为什么这是问题一 1a 的回归】VEGAS 的窗口约 0.66 s：前 0.4 s 静音、后 0.26 s 内容。
-/// 旧的逐块锁存只保护静音块；内容一变化，`was_stationary` 清零与
-/// `CARRIED_STALL_BLOCKS` 撤销立刻重新生效，把已记账的 0.4 s 抹掉 ——
-/// 用户听到的就是"0.4 s 处咔"与"0.66 s 断成两个 clip"。区间锁存必须让两段连起来。
+/// "Silence first + content later" inside the start window advances by block length throughout (the
+/// range latch must connect both parts; problem 1a).
 #[test]
 fn a_window_spanning_silence_and_live_audio_advances_the_whole_window() {
     let owner = insert_owner();
     let stream = ProcessStream::Realtime;
     let context = pinned_context(1_000);
     let mut seen = Vec::new();
-    // 20 块静音（0.4 s @ 256/48k 约 20 块）+ 20 块内容 = 40 块 / 10240 帧 ≈ 0.21 s。
-    // 小于 1 s 窗口，所以 40 块全在窗口内；这条钉的是"静音段与内容段连起来"。
+    // 20 silent blocks + 20 content blocks = 40 blocks / 10240 frames, about 0.21 s: below the 1 s
+    // window, so all 40 are inside it; this pins "the silent and content parts connect".
     for index in 0..40_u64 {
         if index < 20 {
-            // 前 20 块静音：内容指纹相同、且标记为静音。
+            // First 20 blocks silent: identical content fingerprint, marked silent.
             owner.streams[stream.index()].note_activity(0x7000);
             owner.streams[stream.index()].note_block_silence(true);
         } else {
-            // 后 20 块内容在变。
+            // The last 20 blocks have changing content.
             owner.streams[stream.index()].note_activity(0x7000 + index);
             owner.streams[stream.index()].note_block_silence(false);
         }
@@ -249,12 +233,8 @@ fn a_window_spanning_silence_and_live_audio_advances_the_whole_window() {
     );
 }
 
-/// **T12：第一块是静音时，它的帧数也必须计入前导静音。**
-///
-/// 【为什么这是问题一的回归】VEGAS 的窗口从**第一块**开始就钉住位置。旧判据
-/// `had && raw_start == last_raw` 在第一块上恒假（`had == false`），于是第一块的
-/// 静音一次都没被累积 —— 窗口前段的静音要么全丢、要么要多两块才立起来，
-/// 表现为"0.4 s 附近浮动"的一次源切换。
+/// T12: a silent first block's frames must count toward the leading silence (the old criterion
+/// `had && raw_start == last_raw` is always false on the first block).
 #[test]
 fn the_first_silent_block_accumulates_the_lead_in() {
     let owner = insert_owner();
@@ -265,7 +245,8 @@ fn the_first_silent_block_accumulates_the_lead_in() {
     let first = owner.note_stream_block(stream, &context, 256, true, false);
     assert_eq!(first.preceding_silent_frames, 0, "本块之前没有任何静音");
 
-    // 第二块仍静音：它读到的 `preceding_silent_frames` 必须包含第一块的 256 帧。
+    // The second block is still silent: its `preceding_silent_frames` must include the first
+    // block's 256 frames.
     owner.streams[stream.index()].note_activity(0x9000);
     owner.streams[stream.index()].note_block_silence(true);
     let second = owner.note_stream_block(stream, &context, 256, false, false);
@@ -275,10 +256,7 @@ fn the_first_silent_block_accumulates_the_lead_in() {
     );
 }
 
-/// **T12：没有输入平面（宿主标了 silence_flags）与全零平面在沉默判据上是同一件事。**
-///
-/// 【为什么必须钉住】`note_block_silence` 旧入参要求 `block.has_audio()`，于是
-/// "宿主标了静音"被当成"没有证据" —— 整段起播窗口的静音一次都记不下来。
+/// T12: no input plane (host set silence_flags) and an all-zero plane are the same evidence.
 #[test]
 fn a_block_without_audio_planes_counts_as_silent() {
     let block = hifishifter_capture::recorder::InputBlock {
@@ -300,11 +278,8 @@ fn a_block_without_audio_planes_counts_as_silent() {
     assert!(block_is_silent(&block), "全零平面同样判成静音");
 }
 
-/// **窗口一旦见到"逐块完全相同的非零内容"就立刻作废。**
-///
-/// 【为什么这条与上一条并存】FL Studio 停播时 `kPlaying` 仍为 1、内容逐块相同。
-/// 若窗口不看内容就把同一段重复判成播放，停播光标会继续出声。这也是唯一能与
-/// VEGAS 起播窗口区分的证据：VEGAS 送的是静音，FL 送的是同一份非零内容。
+/// The window is voided once block-identical non-zero content appears (FL Studio stopped; VEGAS
+/// sends silence in its start window instead).
 #[test]
 fn a_repeated_nonzero_block_closes_the_window_immediately() {
     let owner = insert_owner();
@@ -312,7 +287,7 @@ fn a_repeated_nonzero_block_closes_the_window_immediately() {
     let context = pinned_context(1_000);
     let mut positions = Vec::new();
     for index in 0..20_u64 {
-        // 同一份非零内容：`unchanged_run` 会累加，`last_block_silent` 为 false。
+        // The same non-zero content: `unchanged_run` accumulates, `last_block_silent` is false.
         owner.streams[stream.index()].note_activity(0x8000);
         owner.streams[stream.index()].note_block_silence(false);
         let block = owner.note_stream_block(stream, &context, 256, index == 0, false);
@@ -338,17 +313,14 @@ fn a_repeated_nonzero_block_closes_the_window_immediately() {
     );
 }
 
-/// **从停播转入播放时，停播期间累积的帧数必须清零。**
-///
-/// 【为什么必须有这一条】宿主可以一直报 `kPlaying` 却钉住位置（停播）。那些重复块
-/// 会累积"已送来的帧数"。若不清零，用户一按播放，第一块就会落到停播时长的后面 ——
-/// 音频与工程位置整体错位。
+/// When going from stopped to playing, the frames accumulated while stopped must be reset (else the
+/// first block lands after the stopped duration).
 #[test]
 fn a_stationary_stretch_does_not_offset_the_real_start() {
     let owner = insert_owner();
     let stream = ProcessStream::Realtime;
     let context = pinned_context(1_000);
-    // 先停 40 块（同一份内容）—— 这一段**没有**播放上升沿，它只是停播重复。
+    // Stop for 40 blocks first (the same content): no play rising edge, only stopped repetition.
     for _ in 0..40_u64 {
         owner.streams[stream.index()].note_activity(0x3000);
         owner.note_stream_block(stream, &context, 256, false, false);
@@ -356,7 +328,7 @@ fn a_stationary_stretch_does_not_offset_the_real_start() {
     let mut seen = Vec::new();
     for index in 0..3_u64 {
         owner.streams[stream.index()].note_activity(0x4000 + index);
-        // 真正的起播上升沿在第一块流动块上。
+        // The real start rising edge is on the first flowing block.
         let block = owner.note_stream_block(stream, &context, 256, index == 0, false);
         seen.push(block.position);
     }

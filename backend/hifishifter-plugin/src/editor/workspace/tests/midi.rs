@@ -1,12 +1,9 @@
 use super::*;
 use hifishifter_plugin_core::sync;
 
-/// **MIDI 片段的媒体状态是 `midi_ready`，不是 `ready`。**
-///
-/// 【为什么这条是回归】两条都"就绪"，但在"要不要取 PCM"上结论**相反**：
-/// `ready` 的读者会去要一份波形，而 MIDI item 在宿主里没有可授权的音频源。
-/// 现场（REAPER 7.8.5，2026-12-01 01:40:39）`media ready=8` 里 7 条是 MIDI，
-/// 日志读起来像"8 条 clip 都有音频"，而实际上只有 1 条有。
+/// **A MIDI clip's media state is `midi_ready`, not `ready`.** Their readers differ on "fetch
+/// PCM?": a `ready` reader asks for a waveform, but a MIDI item has no authorizable source (a
+/// field log `media ready=8` hid that 7 of 8 were MIDI).
 #[test]
 fn midi_clips_report_midi_ready_not_audio_ready() {
     let document = DocumentSession::new(40_003);
@@ -24,19 +21,15 @@ fn midi_clips_report_midi_ready_not_audio_ready() {
         "MIDI 内容没有音频通路；报 ready 会让调用方去要一份不存在的 PCM"
     );
     assert_eq!(payload["clips"][1]["host_media"], "ready");
-    // 等待计时与原因码都不该出现在 MIDI 片段上。
+    // Wait timers and reason codes must not appear on MIDI clips.
     assert!(payload["clips"][0].get("host_media_reason").is_none());
     assert!(payload["clips"][0].get("wait_seconds").is_none());
     document.close();
 }
 
-/// **MIDI item 没有 ARA region，但它必须照常出现在工作区里。**
-///
-/// 【为什么这条是回归】MIDI item 的 clip 只能带宿主清单给的轨道 id
-/// （`host-track-{guid}`），而工作区时间线的轨道行来自 region 侧
-/// （`ara-sequence-*`）。旧实现在父链求解里用 `ok_or("workspace track identity
-/// missing")?` 直接失败 ⇒ **一个 MIDI item 就能让整份工作区时间线打不开**，
-/// 用户看到的是报错 + 所有 Clip 停在占位。
+/// **A MIDI item has no ARA region but must still appear in the workspace.** Its clip only carries
+/// the host inventory's track id while workspace track rows come from the region side; the old
+/// parent-chain solve failed on that, so one MIDI item could make the whole timeline unopenable.
 #[test]
 fn a_midi_item_without_any_region_does_not_break_the_workspace_timeline() {
     let document = DocumentSession::new(40_004);
@@ -67,11 +60,8 @@ fn a_midi_item_without_any_region_does_not_break_the_workspace_timeline() {
     );
 }
 
-/// **MIDI 内容不是"在等宿主音频"。**
-///
-/// 【为什么这条是回归】MIDI item 在宿主里永远没有可授权的音频源，所以
-/// 「缺 source_path」是它的正常形状；旧实现让它走音频占位的 pending 分支，
-/// 界面上每个 MIDI item 都挂着「正在等待宿主完成音频分配」。
+/// **MIDI content is not "waiting for host audio".** A MIDI item never has an authorizable audio
+/// source, so a missing `source_path` is its normal shape.
 #[test]
 fn a_midi_clip_is_ready_instead_of_waiting_for_host_audio() {
     let document = DocumentSession::new(40_005);
@@ -83,9 +73,7 @@ fn a_midi_clip_is_ready_instead_of_waiting_for_host_audio() {
         }],
     });
     document.decorate_host_media_locked(&mut payload, "");
-    // 【为什么是 midi_ready 而不是 ready】两者都不是占位，但 `ready` 的读者会去
-    // 要一份波形，而 MIDI item 在宿主里没有可授权的音频源（见
-    // `midi_clips_report_midi_ready_not_audio_ready`）。
+    // `midi_ready` rather than `ready`: see `midi_clips_report_midi_ready_not_audio_ready`.
     assert_eq!(
         payload["clips"][0]["host_media"], "midi_ready",
         "MIDI 内容没有音频可等，不得被标成占位，也不得冒充音频就绪"
@@ -93,16 +81,10 @@ fn a_midi_clip_is_ready_instead_of_waiting_for_host_audio() {
     assert!(payload["clips"][0].get("wait_seconds").is_none());
 }
 
-/// **判据是 `midi_role`，不是音符数。**
-///
-/// 【为什么必须单独钉一条】"0 个音符 ⇒ 空 ⇒ 不是 MIDI"是最容易写出来的错误
-/// 推断：用户删光音符之后那条 take **仍然**是 MIDI take（宿主 `TakeIsMidi`
-/// 为真，见 `host/reaper/midi.rs` 的读回校验），只是内容为空。把判据换成
-/// `midi_take_note_count > 0` 会让"删除全部音符"重新落进音频占位分支 ——
-/// 正是 `test.3` 的症状（重开工程显示「正在等待宿主完成音频分配」）。
-///
-/// 两条断言合起来才有判据作用：有 role ⇒ `midi_ready`，没有 role ⇒ 仍是
-/// 音频占位（哪怕同样写着 0 个音符）。
+/// **The criterion is `midi_role`, not the note count.** A take whose notes were all deleted is
+/// still a MIDI take (host `TakeIsMidi`, see the read-back check in `host/reaper/midi.rs`);
+/// keying on `midi_take_note_count > 0` would drop "delete all notes" into the audio placeholder
+/// branch. Role present => `midi_ready`; role absent => still an audio placeholder.
 #[test]
 fn the_midi_role_decides_not_the_note_count() {
     let document = DocumentSession::new(40_006);

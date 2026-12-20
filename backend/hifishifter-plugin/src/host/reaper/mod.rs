@@ -1,6 +1,8 @@
-//! 核对官方REAPER SDK的原生宿主适配：只在原始UI/model线程读所属project的真实位置。
-//! ABI依据 justinfrankel/reaper-sdk c0eafe87863b2bf69c5c822760f1b32a753b211b，
-//! sdk/reaper_vst3_interfaces.h 与 reaper_plugin_functions.h。手写适配，不是SDK原文件。
+//! Native REAPER host adapter, checked against the official SDK headers.
+//!
+//! Design notes: docs/backend/hifishifter-plugin/host/reaper/mod.md
+//! ABI basis: justinfrankel/reaper-sdk c0eafe87863b2bf69c5c822760f1b32a753b211b,
+//! sdk/reaper_vst3_interfaces.h, reaper_plugin_functions.h (hand-written, not SDK files).
 use crate::vst3_abi::UnknownVtbl;
 use crate::vst3_abi::{alternate_iid, platform_iid, K_RESULT_OK};
 use hifishifter_plugin_core::sync::MutexExt;
@@ -9,11 +11,9 @@ pub(super) mod item_chunk;
 pub(crate) use item_chunk::RewrittenItem;
 mod write;
 pub(crate) use write::{anchor_label, HostClipTarget, HostUndoBlock};
-/// "宿主正在 `Undo_EndBlock2` 里"与"它来取过几次状态"（诊断，见 `write.rs`）。
-///
-/// 【为什么要在这里再导出一次】`getState` 落在 `render::extension::session` 上，
-/// 而那个模块不是 `reaper` 的子模块 —— 没有这条再导出，判据只能写在宿主适配层里，
-/// 而它恰好是唯一**看不到**回调的地方。
+/// "The host is inside `Undo_EndBlock2`" and how many times it fetched state (diagnostics, see
+/// `write.rs`). Re-exported here because `getState` lives in `render::extension::session`, which
+/// is not a submodule of `reaper`.
 pub(crate) use write::{note_undo_get_state, undo_block_is_closing};
 mod media;
 mod midi;
@@ -23,29 +23,33 @@ pub(crate) use midi::{MidiReadPath, MidiTakeSnapshot};
 mod ui_inventory;
 pub(crate) use ui_inventory::{inventory_content_matches, UiItem, UiTake, UiTrack};
 mod folder;
-/// FX 旁通 / 离线读数（宿主是否仍在读我们的输出）。
+/// FX bypass / offline readings (whether the host still reads our output).
 mod fx_state;
-/// 宿主**自己的动作**：借它的动作表做那两件"没有 setter"的事（建 take 包络、换方向）。
+/// The host's own actions: borrows its action table for the two "no setter" jobs (create a take
+/// envelope, flip direction).
 mod host_action;
-/// 本实例在宿主里挂在哪里（轨道 FX 链 / take FX 链 / 没有）。
+/// Where this instance is attached (track FX chain / take FX chain / none).
 mod placement;
-/// take 的 Pitch **包络对象**：读写走 Envelope API（item chunk 在 take FX 下写不进去）。
+/// A take's Pitch envelope object, read and written via the Envelope API (an item chunk cannot be
+/// written under take FX).
 mod take_env;
-/// 把多个实例的旁通读数合成"这份工程还会不会出声"（判据见 [fx_state::combine]）。
+/// Combines the bypass readings of several instances into "will this project still sound" (see
+/// [fx_state::combine]).
 pub(crate) use fx_state::combine as combine_fx_bypass;
 pub(crate) use fx_state::FxBypass;
 pub(crate) use placement::HostPlacement;
 mod host_timer;
-// 宿主原生执行层：写回 / 分割 / 剪贴板 / Undo 调度。它们直接调用 REAPER API，
-// 因此整体住在本模块内；通用层只经 `crate::host` 的中立门面访问。
+// Native host execution layer: write-back / split / clipboard / Undo scheduling. They call the
+// REAPER API directly, so they live in this module; generic layers go through `crate::host`.
 pub(crate) mod clipboard;
 pub(crate) mod host_edit;
 pub(crate) mod host_split;
-/// take 方向（倒放）的结构写回：REAPER 没有反向 setter，倒放是 SOURCE SECTION。
+/// Structural write-back of take direction (reverse): REAPER has no setter, reverse is a SOURCE
+/// SECTION.
 mod source_direction;
-/// item state chunk 里"一条 take 的字段区"的解析（单 take / 多 take 同一套）。
+/// Parsing of "one take's field area" in an item state chunk (single and multi-take alike).
 mod take_chunk;
-/// take 音高包络（PITCHENV）在 item state chunk 里的读写。
+/// Reads and writes the take pitch envelope (PITCHENV) in an item state chunk.
 mod take_pitch;
 pub(crate) mod undo;
 
@@ -66,7 +70,8 @@ struct HostVtbl {
 struct Interface(usize);
 impl Drop for Interface {
     fn drop(&mut self) {
-        // SAFETY: 成功QI拥有一次引用；FUnknown release只平衡引用，不调用REAPER项目API。
+        // SAFETY: a successful QI owns one reference; FUnknown release only balances the
+        // reference and calls no REAPER project API.
         unsafe {
             let pointer = self.0 as *mut c_void;
             ((**pointer.cast::<*const UnknownVtbl>()).release)(pointer);
@@ -86,28 +91,23 @@ type TakeCount = unsafe extern "C" fn(*mut c_void) -> i32;
 type TakeAt = unsafe extern "C" fn(*mut c_void, i32) -> *mut c_void;
 type TakeSource = unsafe extern "C" fn(*mut c_void) -> *mut c_void;
 type SectionInfo = unsafe extern "C" fn(*mut c_void, *mut f64, *mut f64, *mut bool) -> bool;
-/// `void GetMediaSourceFileName(PCM_source*, char* bufOut, int sz)`：take 源文件的路径。
+/// `void GetMediaSourceFileName(PCM_source*, char* bufOut, int sz)`: the take source file path.
 type SourceFileName = unsafe extern "C" fn(*mut c_void, *mut std::ffi::c_char, i32);
-/// `int plugin_register(const char* name, void* inf)`：宿主自己的注册入口。
-///
-/// 【为什么只用它的一条能力】这里只挂 `"timer"`：它把回调放到宿主**主线程**上约
-/// 30 Hz 跑一次，正是 `host::marshal` 的泵需要的执行者（见 `host_timer` 模块）。
+/// `int plugin_register(const char* name, void* inf)`: the host's own registration entry. Only
+/// `"timer"` is used: it runs the callback on the host main thread at about 30 Hz, the executor
+/// the `host::marshal` pump needs (see `host_timer`).
 pub(super) type PluginRegister = unsafe extern "C" fn(*const c_char, *mut c_void) -> i32;
 
-/// 宿主线程"刚才没来取任务"之后，暂停投递多久。
-///
-/// 【为什么是 1 秒】短到宿主一恢复就能立刻重试，长到足以让一整个 UI tick 的十来个
-/// 调用全部快速失败 —— 界面不会因为一次宿主繁忙而卡两秒半。
+/// How long to pause marshaling after the host thread "just did not pick up a task": 1 s is short
+/// enough to retry right after recovery and long enough for a whole UI tick's dozen calls to fail
+/// fast (no two-and-a-half-second UI stall).
 const HOST_UNREACHABLE_BACKOFF_MS: u64 = 1000;
 
-/// `kicked_peaks` 记住最近多少条 item。
-///
-/// 【为什么只需要几条】它防的是"同一次导入被请求两次"，而不是"整场会话的去重"：导入是
-/// 用户手势，几十条的量级里留下最近 16 条足够覆盖任何一次重试。取更大会让这份记忆在长
-/// 会话里无限增长，而它唯一的作用是让日志不重复。
+/// How many recent items `kicked_peaks` remembers. It only guards against "one import requested
+/// twice", not session-wide dedup, so the latest 16 suffice.
 const KICKED_PEAKS_MEMORY: usize = 16;
 
-/// 墙钟毫秒；只用于熔断窗口，不参与任何音视频时序。
+/// Wall-clock milliseconds; used only for the breaker window, never for audio/video timing.
 fn unix_millis() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -115,52 +115,32 @@ fn unix_millis() -> u64 {
         .unwrap_or(0)
 }
 
-/// 一个 take 的方向读取器（`GetMediaItemTake_Source` + `PCM_Source_GetSectionInfo`）。
-///
-/// 【为什么单独一束】两者是"能读出倒放位"的充分条件，缺一就整体不可用；把它们与
-/// 枚举分开，可以让"能列 take"和"能读方向"各自独立降级，而不是一起消失。
+/// A take's direction reader (`GetMediaItemTake_Source` + `PCM_Source_GetSectionInfo`). A bundle
+/// of its own so "can list takes" and "can read direction" degrade independently.
 pub(super) struct TakeDirectionApi {
     pub source: TakeSource,
     pub section: SectionInfo,
-    /// `GetMediaSourceFileName`：读 take 源文件的路径。
-    ///
-    /// 【为什么需要它】`sync_host_takes` 的媒体嫁接此前只认 take GUID 相等。用户在
-    /// REAPER 里把 active take 换成**同一个文件**的另一个 take（复制 take、切换 take）
-    /// 时，新 take 的 GUID 与授权记录不符 ⇒ 拿不到媒体 ⇒ 明明有音频却显示占位。
-    /// 文件名相同即可证明"同一份已授权 PCM"，可以安全地把它挂上去。
-    ///
-    /// 缺省时该回退不可用（与方向读取独立降级）：读不到文件名就退回"宁可不挂"。
+    /// `GetMediaSourceFileName`: reads the take source file path. Needed so media grafting in
+    /// `sync_host_takes` can match a take with another GUID but the same file (the same authorized
+    /// PCM). Optional: without it the fallback is unavailable (better not to attach).
     pub filename: Option<SourceFileName>,
-    /// `GetMediaSourceLength`：这份 take 的源**总时长**（秒）。
-    ///
-    /// 【为什么清单层必须自己拿到它】内核的两件事要它，而此前清单层只能向 ARA 借：
-    ///   * 倒放的**镜像轴**（`take_axis_sec`）—— 借不到时保留宿主镜像坐标，倒放片段
-    ///     就渲染不出来；
-    ///   * 循环源的**回绕周期** —— 借不到时周期退化成 clip 自身长度，等于**完全不循环**，
-    ///     后半段静音。真机上实测到过这条（`ara.loop-period-unknown`）。
-    ///
-    /// ARA 那份读数要求 region 已经认领到这个 item；而"宿主把 item 移出 region 的
-    /// 几何范围"是常态（拖动的那一瞬间）。宿主自己的读数没有这个前提。
+    /// `GetMediaSourceLength`: the take's total source length (seconds). The manifest layer needs
+    /// it itself (mirror axis of reversed takes, wrap period of looped sources), see docs page.
     pub length: Option<media::SourceLength>,
 }
 
-/// 一个 take 的**方向与段边界**读数（`PCM_Source_GetSectionInfo` 的三个出参）。
-///
-/// 【为什么合成一条】三个出参来自同一次调用，且都描述"这个 take 消费源的哪一段、
-/// 朝哪个方向"。分开读会重复调用宿主；分开丢弃（此前只取 `reversed`）则让
-/// `offset`/`length` 白白浪费 —— 而它们正是共享解算
-/// （`hifishifter_kernel::take_geometry`）判定镜像轴所需的输入。
+/// A take's direction and section bounds (the three out parameters of
+/// `PCM_Source_GetSectionInfo`), read in one call because they describe the same section; the
+/// shared solve (`hifishifter_kernel::take_geometry`) needs `offset`/`length` for the mirror axis.
 pub(super) struct TakeDirectionFacts {
-    /// 宿主报告的方向位。
     pub reversed: bool,
-    /// 可寻址的 SECTION 边界；读不出或长度非法时为 `None`（按"无段"处理）。
+    /// Addressable SECTION bounds; `None` when unreadable or the length is invalid (no section).
     pub section: Option<hifishifter_kernel::take_geometry::SourceSection>,
 }
 
-/// 多 take 枚举入口（`GetMediaItemNumTakes` / `GetMediaItemTake`）。
-///
-/// 【为什么可选】旧宿主或精简导出可能没有这两个函数。缺省时退回"只有 active
-/// take"，与本次改动之前完全一致 —— 可选增强不得让整份清单读不出来。
+/// Multi-take enumeration entries (`GetMediaItemNumTakes` / `GetMediaItemTake`). Optional: old
+/// hosts may lack them, then only the active take exists (an optional enhancement must not break
+/// the manifest).
 pub(super) struct TakeEnumApi {
     pub count: TakeCount,
     pub at: TakeAt,
@@ -195,55 +175,41 @@ pub(crate) struct NativeHost {
     history: Option<write::HistoryApi>,
     media: Option<media::MediaApi>,
     extended_media: Option<media::ExtendedMedia>,
-    /// REAPER 原生 MIDI 读写束。缺省时 MIDI 入口整体不可用（ARA-only 语义）。
+    /// REAPER native MIDI read/write bundle; without it MIDI entries are unavailable as a whole.
     midi: Option<midi::MidiApi>,
     validate: Option<Validate>,
     fade_axes_v2: Option<bool>,
-    /// 宿主原始版本串（`GetAppVersion`，如 `"7.81/x64"`）；读不出来时为 `None`。
-    ///
-    /// 【为什么保留原文】淡变轴只需要 `fade_axes_v2` 那个布尔，但诊断包需要
-    /// **原始字符串** —— 用户报障时"你到底是哪个版本"是第一个要问的问题。
+    /// Raw host version string (`GetAppVersion`, e.g. `"7.81/x64"`), `None` if unreadable. Kept
+    /// verbatim for diagnostic bundles; the fade axis only needs the `fade_axes_v2` boolean.
     app_version: Option<String>,
-    /// 多 take 枚举（可选）；缺省时清单只呈现 active take。
+    /// Multi-take enumeration (optional); without it the manifest shows only the active take.
     take_enum: Option<TakeEnumApi>,
-    /// 轨道组（folder）只读入口；与建轨能力束解耦，见 `folder` 模块文档。
+    /// Read-only track folder entries; decoupled from the track creation bundle (see `folder`).
     folder: Option<folder::FolderApi>,
-    /// FX 旁通读数入口；缺省时旁通状态恒为 `Unknown`（照改动前照常渲染）。
+    /// FX bypass reading entries; without them bypass is always `Unknown` (render as before).
     fx_state: Option<fx_state::FxStateApi>,
-    /// 本实例的放置位置缓存（见 [`placement`]）。**每次绑定后重算**。
+    /// This instance's placement cache (see [`placement`]). Recomputed after every bind.
     placement: std::sync::Mutex<placement::PlacementCache>,
-    /// 上一次输出的放置位置诊断指纹（只在变化时再打一行）。
+    /// Fingerprint of the last placement diagnostic (logged again only on change).
     placement_reported: std::sync::Mutex<Option<String>>,
-    /// 上一次旁通读数的"凭什么"（`take-fx; take chain: found=1/1 …`）。
-    ///
-    /// 【为什么留在宿主适配器上】它由读取点（[`Self::fx_bypass_state`]）写入、由日志点
-    /// （`roles::refresh_host_bypass_cache`）读出，两处之间只隔一次函数返回；放进共享
-    /// 状态机反而要新增一条跨线程通道。结论变化时读一次即可，稳态下无人访问。
+    /// Evidence behind the last bypass reading (`take-fx; take chain: found=1/1 ...`). Written by
+    /// [`Self::fx_bypass_state`], read by `roles::refresh_host_bypass_cache`; kept here to avoid a
+    /// new cross-thread channel.
     bypass_note: std::sync::Mutex<String>,
-    /// `GetMediaItem_Track`：item → 宿主轨。
-    ///
-    /// 【为什么单独留一份】take FX 下"我的轨道"只能沿 take → item → track 这条边取，
-    /// 而这条边是清单作用域与 track 目标的唯一来源。`write` 那一束是"能写才齐备"的
-    /// 能力束，读路径不该被写能力拖下水。
+    /// `GetMediaItem_Track`: item -> host track. Kept separately because under take FX the track
+    /// comes only from the take -> item -> track edge, the sole source of manifest scope and track
+    /// target; the read path must not depend on the write bundle.
     item_track: Option<write::Track>,
-    /// 本实例创建的 Undo 条目的**时间戳缓存**（条目索引 → Unix 毫秒）。
-    ///
-    /// 【为什么需要】REAPER 的 `Undo_GetEntryDesc` 只给标签，**没有时间**。此前
-    /// `project_history` 把 `atMs` 硬编码成 0，前端 `new Date(0)` 于是显示 1970。
-    /// 这里在 `Undo_EndBlock2` 之后记下当时的 `Undo_GetCurEntry` 索引与墙钟时间，
-    /// 供历史面板读出真实时间。
-    ///
-    /// 【为什么按索引是安全的】REAPER 的撤销栈只在**尾部**追加、在回退点**截断**。
-    /// 记录新条目时先丢掉所有索引大于它的旧记录，于是"用户回退后再编辑"造成的重编号
-    /// 不会留下错位的时间。宿主的自有条目（不是本插件创建的）没有时间，读作 `null`。
+    /// Timestamp cache of Undo entries created by this instance (entry index -> Unix ms),
+    /// because `Undo_GetEntryDesc` gives no time. Index-keyed is safe: the undo stack only appends
+    /// at the tail and truncates at the rollback point, and recording drops all higher indices.
+    /// Host-own entries have no time (`null`).
     undo_entry_times: std::sync::Mutex<std::collections::BTreeMap<i32, u64>>,
-    /// 写 undo 锚点的宿主入口（可选：缺它时退化为“无宿主条目”，并记 Warn）。
+    /// Host entry for writing undo anchors (optional: without it "no host entry", with a warning).
     undo_anchor: Option<write::UndoAnchorApi>,
-    /// 需要在宿主线程结束、但 `Drop` 发生在别的线程上的 Undo 块（项目指针）。
-    ///
-    /// 【为什么是队列】见 `HostUndoBlock::drop`：就地阻塞投递会在"Drop 跑在宿主
-    /// 线程正等的那把锁上"时自锁。队列由 [`NativeHost::drain_undo_ends`] 在宿主
-    /// 线程上排空。
+    /// Undo blocks (project pointers) that must end on the host thread but are dropped on another.
+    /// A queue because in-place blocking marshal would deadlock (see `HostUndoBlock::drop`);
+    /// [`NativeHost::drain_undo_ends`] drains it on the host thread.
     undo_ends: std::sync::Mutex<
         Vec<(
             usize,
@@ -252,68 +218,53 @@ pub(crate) struct NativeHost {
             std::sync::Arc<write::UndoBlockClose>,
         )>,
     >,
-    /// 上一次观察到的宿主撤销读数（`undo_cursor_moved_back` 的"上一次"）。
-    ///
-    /// 【为什么需要记住"上一次"】`setState` 到达时，"宿主在回放撤销栈"与"宿主把刚才
-    /// 那份又交了一遍"是同一个形状：两者都不进编辑会话、都不经过插件自己的撤销按钮。
-    /// 唯一可证的差别是**游标方向** —— 回放让它变小，重复交付让它不动。判据必须拿
-    /// 两次读数相比，所以这一次读数必须留下。
+    /// The previous host undo reading (for `undo_cursor_moved_back`). On `setState`, "host
+    /// replays the undo stack" and "host redelivers the same state" look alike; the only provable
+    /// difference is the cursor direction (replay lowers it), so the previous reading is kept.
     undo_cursor: std::sync::Mutex<Option<write::UndoReading>>,
-    /// 参数历史读数缓存：entry / num_entries 不变时不重复逐轨读 anchor。
+    /// Parameter-history reading cache: no per-track anchor re-read while entry / num_entries are
+    /// unchanged.
     undo_reading_cache: std::sync::Mutex<Option<write::UndoReading>>,
-    /// 本实例**持有**一个节拍引用（只有它为真时才在析构里减计数）。
+    /// This instance holds a tick reference (only then does drop decrement the count).
     host_timer_held: std::sync::atomic::AtomicBool,
-    /// 节拍此刻是否挂着（不论是谁挂的）。`refresh_host_transport_tick` 读它决定要不要自愈。
+    /// Whether the tick is mounted now (by anyone); `refresh_host_transport_tick` reads it to
+    /// decide on self-healing.
     host_timer_ok: std::sync::atomic::AtomicBool,
-    /// 挂节拍用的宿主入口（`plugin_register`）；`None` = 宿主没提供，自愈无从谈起。
+    /// Host entry for mounting the tick (`plugin_register`); `None` = not provided, no self-heal.
     plugin_register: Option<PluginRegister>,
-    /// 下一次允许重试挂节的时刻（退避，避免 50 Hz 地撞宿主）。
+    /// Next time a mount retry is allowed (backoff, to avoid hitting the host at 50 Hz).
     host_timer_retry_at: std::sync::Mutex<Option<std::time::Instant>>,
-    /// 到这个时刻（Unix 毫秒）之前不再尝试投递 —— 见 `on_host` 的熔断说明。
+    /// No marshaling before this time (Unix ms); see the breaker note in `on_host`.
     host_unreachable_until: std::sync::atomic::AtomicU64,
-    /// 已经踢过峰值的 item GUID（最近 [`Self::peaks_kicked`] 记忆的那几条）。
-    ///
-    /// 【为什么记】"每次导入恰好一行 `[import] peaks`"是可读的契约；同一条 item 被
-    /// 重复请求（重试、二次回执）本身无害，但会把这条契约变成噪声。容量很小，见
-    /// `KICKED_PEAKS_MEMORY`。
+    /// Item GUIDs whose peaks were already kicked (the recent ones remembered by
+    /// [`Self::peaks_kicked`]), keeping the "one `[import] peaks` line per import" contract; see
+    /// `KICKED_PEAKS_MEMORY`.
     kicked_peaks: std::sync::Mutex<std::collections::VecDeque<String>>,
-    /// 本会话里**插件为每条 item 写过的自动交叉淡化长度**（item GUID → 两侧秒数）。
-    ///
-    /// 【为什么需要这份记录】REAPER 的 `D_FADEINLEN_AUTO` / `D_FADEOUTLEN_AUTO` 是**同一个
-    /// 位置**：插件写进去的值、和 REAPER 按工程级 auto-crossfade 自己写进去的值，落点
-    /// 完全一样。不记"我上次写的是什么"，回读时就分不出"用户改了"与"REAPER 又自作主张
-    /// 了一次"，只能把后者当真 —— 那正是"关掉自动交叉淡化后包络先闪一下"的成因。
-    ///
-    /// 【为什么不做持久化】冷加载时插件没有任何写入记录，此时宿主值就是工程的真实状态
-    /// （播种而不是覆盖）；一旦本会话里写过，插件就是权威。
+    /// Auto-crossfade lengths this plugin wrote per item this session (item GUID -> seconds per
+    /// side). `D_FADEINLEN_AUTO` / `D_FADEOUTLEN_AUTO` are the same slot the host writes itself,
+    /// so without the last written value a read-back cannot tell a user edit from a host
+    /// re-decision. Not persisted: on cold load the host value seeds it.
     auto_fade_intent: std::sync::Mutex<std::collections::BTreeMap<String, (f64, f64)>>,
-    /// 已解析的宿主动作号（键 = 登记的回退命令号）。
-    ///
-    /// 【为什么必须缓存】解析一次要枚举几千条动作（每条一次宿主调用）；而"建一条 take
-    /// 音高包络"是用户点一次就走的路径，不该每次都把动作表扫一遍。动作表在进程内是静态的。
+    /// Resolved host action ids (key = registered fallback command id). Cached because resolving
+    /// enumerates thousands of actions (a host call each); the action table is static in-process.
     action_ids: std::sync::Mutex<std::collections::BTreeMap<i32, i32>>,
 }
 
 impl NativeHost {
-    /// 适配器绑定的线程（宿主查询必须回到这个线程）。
-    ///
-    /// 【为什么需要公开】`component_set_active` 要在另一个线程上判断"是否该用
-    /// 同一个宿主接口重建适配器"；没有这个读数就只能猜。
+    /// The thread the adapter is bound to (host queries must return to it). Public because
+    /// `component_set_active` decides on another thread whether to rebuild the adapter.
     pub(crate) fn bound_thread(&self) -> std::thread::ThreadId {
         self.thread
     }
 
-    /// 宿主节拍此刻挂着吗。
     pub(crate) fn host_timer_attached(&self) -> bool {
         self.host_timer_ok
             .load(std::sync::atomic::Ordering::Acquire)
     }
 
-    /// 再试一次挂载宿主节拍（幂等；5 秒退避）。
-    ///
-    /// 【为什么需要它】`acquire` 只在 `from_context` 里调用一次，失败就只剩一行 WARN。
-    /// 而"节拍没挂上"的后果是**每次宿主调用白等 250 ms 再熔断** —— 光标不跟手、
-    /// 清单不刷新，全都长这个样子。视图定时器是唯一还会跑的节拍，让它每 5 秒补一次。
+    /// Retries mounting the host tick (idempotent; 5 s backoff). `acquire` is called only once in
+    /// `from_context`; a missing tick makes every host call wait 250 ms before the breaker trips.
+    /// The view timer is the only tick still running, so it retries every 5 s.
     pub(crate) fn ensure_host_timer(&self) {
         if self
             .host_timer_ok
@@ -335,9 +286,8 @@ impl NativeHost {
             }
             *next = Some(now + std::time::Duration::from_secs(5));
         }
-        // 【为什么先看"别人挂没挂"】节拍是进程级的：另一个实例可能已经挂上了。
-        // 那时我们只需要知道"泵在跑"，不需要也不应该再持一个引用（否则析构时会
-        // 把别人的节拍摘掉 —— 见 `host_timer::acquire` 的返回值约定）。
+        // Check first whether someone else mounted it: the tick is process-wide, so we then need
+        // no reference of our own (drop would remove their tick; see `host_timer::acquire`).
         if host_timer::attached() {
             self.host_timer_ok
                 .store(true, std::sync::atomic::Ordering::Release);
@@ -352,32 +302,28 @@ impl NativeHost {
         }
     }
 
-    /// 宿主用哪一套淡化轴（`Some(true)` = 7.81+ 的连续 curvature/S 两轴）。
-    ///
-    /// 【为什么需要公开】"能不能编辑淡变形状"取决于它：旧轴写 `C_FADE*SHAPE`，
-    /// 新轴由两个连续参数决定形状。前端要据此决定摆预设按钮还是连续滑杆。
-    /// `None` = 版本串读不出来 → 只读。
+    /// Which fade axis set the host uses (`Some(true)` = 7.81+ continuous curvature/S axes).
+    /// Public because shape editing depends on it (old axes write `C_FADE*SHAPE`); the frontend
+    /// picks preset buttons or continuous sliders. `None` = version unreadable -> read-only.
     pub(crate) fn fade_axes_v2(&self) -> Option<bool> {
         self.fade_axes_v2
     }
 
-    /// 多 take 枚举入口；`None` = 宿主没提供，调用方退回单 active take。
+    /// Multi-take enumeration entry; `None` = not provided, callers use the single active take.
     pub(super) fn take_enum(&self) -> Option<&TakeEnumApi> {
         self.take_enum.as_ref()
     }
 
-    /// 宿主原始版本串（诊断包用）；读不出来时为 `None`。
     pub(crate) fn app_version(&self) -> Option<&str> {
         self.app_version.as_deref()
     }
 }
 
-/// REAPER 适配器的后端身份与能力。
-///
-/// 【为什么能力位从既有谓词派生，而不是再列一遍 `Option`】这些谓词（`can_edit_clips` /
-/// `can_split_clips` / …）已经是"能不能用"的唯一出处，前端与命令分派都读它们。这里
-/// 只是把同一批判据翻译成宿主无关的 [`HostCapabilities`]，避免出现第二份会漂移的副本。
-/// 析构时把宿主节拍摘掉 —— 回调指针指向本模块的代码，模块卸载后再被调用就是崩溃。
+/// Backend identity and capabilities of the REAPER adapter. Capability bits derive from the
+/// existing predicates (`can_edit_clips` / `can_split_clips` / ...), the single source of "usable",
+/// translated into the host-neutral [`HostCapabilities`] to avoid a drifting second copy.
+/// Drop removes the host tick: the callback points into this module's code, and a call after
+/// module unload is a crash.
 impl Drop for NativeHost {
     fn drop(&mut self) {
         if self
@@ -394,8 +340,9 @@ impl hifishifter_kernel::editor::host::EditorHost for NativeHost {
     }
 
     fn capabilities(&self) -> hifishifter_kernel::editor::host::HostCapabilities {
-        // 读缓存里的位置（不发宿主调用）：能力位由 bootstrap 与每个命令分派点读取，
-        // 频率远高于清单枚举，而位置在同一条刷新链上刚刚求值过（见 `resolve_placement`）。
+        // Read the cached placement (no host call): capability bits are read by bootstrap and
+        // every command dispatch, far more often than manifest enumeration, and the placement was
+        // just evaluated on the same refresh chain (see `resolve_placement`).
         self.capabilities_for(self.placement())
     }
 
@@ -405,17 +352,9 @@ impl hifishifter_kernel::editor::host::EditorHost for NativeHost {
 }
 
 impl NativeHost {
-    /// 按**放置位置**派生的能力位：同一份宿主 API 在两种位置下能做的事不同。
-    ///
-    /// 【为什么必须按位置派生】能力位此前只看"这族 API 在不在"，于是 take FX 下前端
-    /// 仍然露出导入 / 建轨 / 剪贴板入口 —— 而这三条的**目标对象**（本轨、新轨、item
-    /// 副本）对 take FX 实例根本不成立：导入的 item 不属于本实例的 ARA 内容，剪贴板
-    /// 复制还会把 `<TAKEFX>` 块整块复制出去（宿主会在目标 item 上新建第二个实例）。
-    /// 露出一个注定失败的入口，比藏起来更坏：用户会以为是插件坏了。
-    ///
-    /// 【take 音高为什么**不**关】真机实测：take 音高在源级生效、早于 take FX，**不会**再对 take FX 的输出移调，也不会
-    /// 叠加到插件自己的渲染上。于是"转换成 take 包络"在两种位置下是同一条语义 ——
-    /// 只复制、不补偿。关掉它等于凭空砍掉一个本来正确的功能。
+    /// Capability bits derived from the placement: the same host API can do different things at
+    /// the two positions. Under take FX import / track creation / clipboard are disabled; take
+    /// pitch stays enabled (see docs page).
     pub(crate) fn capabilities_for(
         &self,
         placement: HostPlacement,
@@ -427,51 +366,51 @@ impl NativeHost {
             clip_write: self.can_edit_clips(),
             split: self.can_split_clips(),
             undo_stack: self.has_project_history(),
-            // 【take FX 下为什么关掉这三项】见上面说明：目标对象不成立。
+            // Why these three are off under take FX: their target objects do not exist there.
             media_import: self.can_import_audio() && !take_fx,
             track_create: self.can_create_audio_track() && !take_fx,
             item_clipboard: self.can_clipboard_items() && !take_fx,
-            // Item / take 增益写回走与几何相同的宿主写 API；没有写能力时
-            // 前端必须把旋钮置灰，而不是显示一个点了会失败的 0 dB。
+            // Item / take gain write-back uses the same host write API as geometry; without write
+            // capability the frontend must grey the knob out instead of a 0 dB that fails.
             clip_item_gain: self.can_edit_clips(),
             clip_take_gain: self.can_edit_clips(),
-            // REAPER 轨道 D_VOL 的读写尚未接入原生适配器：这一位诚实地
-            // 报 false，避免插件推子看起来能调、实际被宿主再乘一遍。
+            // REAPER track D_VOL is not wired into the native adapter yet: report false honestly,
+            // so the plugin fader does not look adjustable while the host multiplies again.
             track_volume: false,
             clip_reverse: self.can_reverse_clips(),
             take_pitch_bridge: self.can_bridge_take_pitch(),
             fade_axes: self.fade_axes_v2.is_some(),
-            // 导出与宿主无关：两条后端都只读授权 PCM 再写用户选定的文件。
+            // Export is host-independent: both backends only read authorized PCM and write the
+            // user-chosen file.
             export_audio: true,
             export_data: true,
             midi_read: self.can_read_midi(),
-            // midi_create 仍然不能在 take FX 下做：它要凭空建 item。
+            // midi_create still cannot run under take FX: it creates an item from nothing.
             midi_create: self.can_create_midi() && !take_fx,
             /*
-             * 【为什么 midi_write 不再排除 take FX】MIDI 写回的目标是**绑定的 take**，
-             * 而 take FX 的 parent(2) 就是那条 take —— 正常路径。此前把 take FX 关掉，
-             * 等于把 REAPER 里最常见的 ARA 插入位置整个标成只读：用户在 take FX
-             * 上装插件，MIDI 片段一律不可编辑。
+             * midi_write does not exclude take FX: the target is the bound take, which is the
+             * take FX's parent(2). Excluding it would make the most common ARA insertion
+             * position read-only.
              */
             midi_write: self.can_write_midi(),
             midi_bake: self.can_create_midi() && self.can_write_midi() && !take_fx,
-            // split 还要 source_path 非空；那一条是**内容事实**，命令层在运行时判。
+            // split also needs a non-empty source_path; that is a content fact judged at runtime.
             midi_split_tracks: self.can_create_midi() && self.can_write_midi() && !take_fx,
-            // 【为什么恒为 false】REAPER 走的是原生扩展 + ARA，素材由 ARA 逐个 region
-            // 授权。Capture 是"宿主不给片段几何时"的替代通路，两者不会同时成立；
-            // 声明 true 会让前端在 REAPER 上也露出录制入口，而它录进来的东西
-            // 会和 ARA 已经提供的 region 打架。
+            // Always false: REAPER uses the native extension + ARA, with material authorized per
+            // region. Capture is the alternative when the host gives no clip geometry, so the two
+            // never hold together; true would expose a recording entry that fights ARA regions.
             capture: false,
-            // 【为什么只报 params-only】解析器已经下沉到 hifishifter-clipboard，
-            // 参数线粘贴在插件里完整可用；而"粘贴整个 VS 工程"要建轨 + 建 item +
-            // 导入媒体，这条通路在插件侧尚未实现。报 full 会让用户点下去得到一个
-            // 必然失败的工程入口 —— 能力位必须说真话。
+            // Report params-only: parameter-line paste works fully (parser in
+            // hifishifter-clipboard), but pasting a whole VS project needs track + item creation
+            // and media import, which are not implemented plugin-side. Capability bits must
+            // tell the truth.
             vs_clipboard:
                 hifishifter_kernel::editor::host::VsClipboardCapability::plugin_platform_default(),
         }
     }
 }
-/// 每次外部调用前后重检；Arc/FUnknown引用不保活project/item/take。
+/// Re-checked before and after every external call; Arc/FUnknown references do not keep
+/// project/item/take alive.
 fn checked<T>(
     authorized: &(impl Fn() -> bool + ?Sized),
     call: impl FnOnce() -> T,
@@ -486,14 +425,9 @@ fn checked<T>(
     Ok(value)
 }
 impl NativeHost {
-    /// 本实例在宿主里此刻是否被旁通（判据与三态语义见 [fx_state]）。
-    ///
-    /// 【为什么必须回到宿主线程】`TrackFX_*` 与 `GetMediaTrackInfo_Value` 只认宿主自己的
-    /// 线程；在别的线程上调用会投递并原地等它完成 —— 与其余宿主查询同一纪律。
-    ///
-    /// 【为什么找不到就报 Unknown】"这条轨上没有本插件的 FX"可能是宿主改了显示名，
-    /// 也可能这个实例根本不是挂在轨道上的（Capture 形态）。两种情况下替用户断言
-    /// "你旁通了"都会让本该出声的实例静音。
+    /// Whether this instance is currently bypassed in the host (see [fx_state]). Runs on the host
+    /// thread (marshaled, like other host queries). Not found reports `Unknown`: asserting
+    /// "bypassed" on a renamed FX or a Capture instance would silence an instance that sounds.
     pub(crate) fn fx_bypass_state(&self, authorized: &impl Fn() -> bool) -> FxBypass {
         if std::thread::current().id() != self.thread {
             return self
@@ -503,20 +437,19 @@ impl NativeHost {
         let Some(api) = self.fx_state.as_ref() else {
             return FxBypass::Unknown;
         };
-        // 【为什么这里可能要求值】旁通采样是**最高频**的那条路径（100 ms），而放置位置
-        // 平时由绑定/清单刷新求值。二者之间可能隔着一个"用户刚把 FX 从轨道剪到 take 上"
-        // 的窗口 —— 那时缓存还是旧的，读到的会是另一条链。惰性求值把那个窗口关掉：
-        // 没求值过就先探一次（只探一次，之后走缓存）。
+        // Lazily evaluate here: bypass sampling is the highest-frequency path (100 ms) while
+        // placement is normally evaluated by bind/manifest refresh. In between a user may have
+        // moved the FX from track to take, leaving a stale cache and the wrong chain; probe once
+        // if never evaluated.
         let placement = if self.placement_resolved() {
             self.placement()
         } else {
             self.resolve_placement(&[], authorized)
         };
-        // 【为什么每条链都重取一次直接 parent】缓存里存的是求值那一刻的指针，而宿主
-        // 可能已经把 item/take 删掉。两个选择器恰好都是"强身份"：轨道 FX 的直接父是
-        // 轨道、take FX 的直接父是 take —— 重取一次拿到的对象与缓存指向**同一个**，
-        // 但一定还活着（取不到就退回缓存值，并多半在 `ValidatePtr2` 之后读成 Unknown，
-        // 绝不会去读另一条链）。
+        // Re-fetch the direct parent of each chain: the cache holds the pointer from evaluation
+        // time and the host may have deleted the item/take. The re-fetched object is the same one
+        // but surely alive (if it cannot be fetched fall back to the cached value, which mostly
+        // reads `Unknown` after `ValidatePtr2`, never the other chain).
         let pointer = self._interface.0 as *mut c_void;
         let table = unsafe { &**pointer.cast::<*const HostVtbl>() };
         let fresh = |selector: u32, fallback: usize| -> *mut c_void {
@@ -538,7 +471,7 @@ impl NativeHost {
                 self.record_bypass_reading("track", placement, &chain)
             }
             HostPlacement::TakeFx { take, .. } => {
-                // 【为什么查不到就直接 Unknown】不得回退到轨道链 —— 那是"读别人的开关"。
+                // Not found is `Unknown`: never fall back to the track chain (another's switch).
                 let Some(take_api) = api.take.as_ref() else {
                     return FxBypass::Unknown;
                 };
@@ -553,11 +486,9 @@ impl NativeHost {
         }
     }
 
-    /// 读一条链并把"凭什么"记下来，供日志与诊断回答"为什么是这个结论"。
-    ///
-    /// 【为什么要把四位事实存下来】旁通门判错的两种后果（静音 / 白跑 CPU）在日志里都只
-    /// 表现为一行结论差异。结论一致但事实不同（例如 `gate=unknown` 与 `gate=open`）
-    /// 恰恰是排查的分岔点 —— take FX 那次静音的全部证据就是"整链总开关读到 0"。
+    /// Reads one chain and records the evidence for logs and diagnostics. The four facts are kept
+    /// because identical verdicts with different facts (`gate=unknown` vs `gate=open`) are the
+    /// fork in debugging.
     fn record_bypass_reading(
         &self,
         chain_kind: &str,
@@ -580,17 +511,18 @@ impl NativeHost {
         reading.verdict
     }
 
-    /// 上一次旁通读数的"凭什么"，形如
-    /// `take-fx; take chain: found=1/1 enabled=1 offline=0 gate=unknown`。
-    ///
-    /// 只在结论变化时被 `render::extension::roles` 写进日志，于是稳态下仍然只有一行。
+    /// Evidence of the last bypass reading, e.g.
+    /// `take-fx; take chain: found=1/1 enabled=1 offline=0 gate=unknown`. Logged by
+    /// `render::extension::roles` only when the verdict changes.
     pub(crate) fn host_bypass_note(&self) -> String {
         self.bypass_note.lock_or_recover().clone()
     }
 
-    /// 从真实host context QI；parent(3)是所属project，不使用当前活动project或按轨名猜归属。
+    /// QI from the real host context; parent(3) is the owning project (never the active project
+    /// or a guess by track name).
     /// # Safety
-    /// context是初始化期间可读的活FUnknown；host在该 owning reference期间保持接口/API有效。
+    /// `context` is a live FUnknown readable during initialization; the host keeps the
+    /// interface/API valid while the owning reference is held.
     pub unsafe fn from_context(
         context: *mut c_void,
         authorized: impl Fn() -> bool,
@@ -598,10 +530,9 @@ impl NativeHost {
         if context.is_null() || !authorized() {
             return None;
         }
-        // 【为什么用 platform_iid 而不是 uid_guid】queryInterface 逐字节比较 IID，而
-        // VST3 的 INLINE_UID 按 COM_COMPATIBLE 展开成两种布局：Windows 是 COM/GUID，
-        // Linux / macOS 是每字大端（见 vst3.rs 的 platform_iid）。此前这里写死 COM 布局，
-        // 于是 Linux 上这一查**从未命中**，症状是"插件能加载、但 ARA 永远拿不到 item"。
+        // Use `platform_iid`, not `uid_guid`: queryInterface compares IIDs byte for byte and the
+        // VST3 INLINE_UID expands to two layouts (Windows COM/GUID, Linux / macOS per-word big
+        // endian; see `platform_iid` in vst3.rs). A hard-coded COM layout never hit on Linux.
         let mut pointer = std::ptr::null_mut();
         let mut result = unsafe {
             ((**context.cast::<*const UnknownVtbl>()).query)(
@@ -610,9 +541,8 @@ impl NativeHost {
                 &mut pointer,
             )
         };
-        // 【为什么还要试另一种布局】转发层（Wine / CrossOver / wrapper 进程）可能按它
-        // 自己那一套比较 IID。这种宿主是少数，但"悄悄能跑"与"悄悄不能跑"一样难查 ——
-        // 命中时记一行，让它变成可读事实。
+        // Also try the other layout: forwarding layers (Wine / CrossOver / wrapper processes) may
+        // compare IIDs their own way; log a hit so it becomes a readable fact.
         if pointer.is_null() {
             result = unsafe {
                 ((**context.cast::<*const UnknownVtbl>()).query)(
@@ -644,7 +574,8 @@ impl NativeHost {
         let table = unsafe { &**pointer.cast::<*const HostVtbl>() };
         let project = checked(&authorized, || unsafe { (table.parent)(pointer, 3) }).ok()?;
         if project.is_null() {
-            // 实测initialize尚未挂接project；保留拥有引用的接口，稍后只沿同一直接parent绑定。
+            // Measured: initialize has no project attached yet; keep the owning interface and bind
+            // later along the same direct parent only.
             crate::log_line(
                 "[reaper-host] initialization parent(project) pending; retaining host interface",
             );
@@ -654,7 +585,8 @@ impl NativeHost {
                 (table.api)(pointer, name.as_ptr())
             })
         };
-        // SAFETY: 每个名字/类型来自锁定官方头，缺API仅使对应可选能力不可用。
+        // SAFETY: each name/type comes from the pinned official header; a missing API only
+        // disables the matching optional capability.
         macro_rules! lookup {
             ($name:expr,$ty:ty) => {{
                 let p = api($name).ok()?;
@@ -677,7 +609,8 @@ impl NativeHost {
                 state,
             });
         let validate = lookup!(c"ValidatePtr2", Validate);
-        // 官方GetAppVersion返回静态版本字符串，只有已知版本才选择新/旧淡化轴。
+        // The official GetAppVersion returns a static string; only known versions select the
+        // new/old fade axis.
         let version = lookup!(c"GetAppVersion", AppVersion);
         let app_version = version
             .and_then(|getter| checked(&authorized, || unsafe { getter() }).ok())
@@ -694,10 +627,11 @@ impl NativeHost {
         let marker = lookup!(c"GetTakeStretchMarker", Marker);
         let slope = lookup!(c"GetTakeStretchMarkerSlope", Slope);
         let change = lookup!(c"GetProjectStateChangeCount", PlayState);
-        // 多 take 枚举：两个函数必须同时存在才算"能列 take"；方向读取再单独可选。
-        // 官方头文件（`reaper_plugin_functions.h`）逐条核实过签名：
-        // `int GetMediaItemNumTakes(MediaItem*)` / `MediaItem_Take* GetMediaItemTake(MediaItem*, int)`。
-        // 文件名读取器与方向读取器独立可选（各自降级），但都在函数体的 `Option` 上下文里查。
+        // Multi-take enumeration: both functions must exist to "list takes"; direction reading is
+        // separately optional. Signatures verified in `reaper_plugin_functions.h`:
+        // `int GetMediaItemNumTakes(MediaItem*)`,
+        // `MediaItem_Take* GetMediaItemTake(MediaItem*, int)`.
+        // The file-name and direction readers are independently optional (each degrades alone).
         let source_file_name = lookup!(c"GetMediaSourceFileName", SourceFileName);
         let source_length = lookup!(c"GetMediaSourceLength", media::SourceLength);
         let take_direction = lookup!(c"GetMediaItemTake_Source", TakeSource)
@@ -715,8 +649,8 @@ impl NativeHost {
                 at,
                 direction: take_direction,
             });
-        // MIDI 读能力的最小束：缺任一必需函数就整体为 None，前端据此置灰，
-        // 而不是在用户点击后才撞一条半途失败。
+        // Minimal MIDI read bundle: any missing required function makes it `None` so the frontend
+        // greys it out instead of failing midway after a click.
         let midi = match (
             lookup!(c"TakeIsMIDI", midi::TakeIsMidi),
             lookup!(c"MIDI_CountEvts", midi::MidiCountEvts),
@@ -786,14 +720,12 @@ impl NativeHost {
             picker: lookup!(c"GetUserFileName", media::MultiPicker),
             tracks,
         });
-        // `PCM_Source_BuildPeaks` 是**增强项**：缺了导入照常成立，只是波形要等宿主自己
-        // 高兴才出现（见 `media::HostTrackTarget::kick_peaks`）。与下面那三个同理，
-        // 它必须在 `match` 之前单独取，否则 `lookup!` 的 `?` 会把"缺一个可选入口"
-        // 升级成"整个媒体 API 不可用"。
+        // `PCM_Source_BuildPeaks` is an enhancement (see `media::HostTrackTarget::kick_peaks`):
+        // fetch it before the `match`, or the `?` in `lookup!` would turn "one optional entry
+        // missing" into "the whole media API unavailable".
         let build_peaks = lookup!(c"PCM_Source_BuildPeaks", media::BuildPeaks);
-        // 【为什么先取再配对】`lookup!` 内部用 `?` 提前返回，写进 match 臂里会把
-        // "可选符号缺失" 变成"整个媒体 API 不可用"。这三个是**增强项**：缺任何一个，
-        // 导入本身仍然成立，只是少了 take 侧的自检。
+        // Fetch first, pair later (same reason as above). These three are enhancements: without
+        // any of them import still works, only the take-side self-check is lost.
         let take_extras = (
             lookup!(c"SetActiveTake", media::SetActiveTake),
             lookup!(c"CountTakes", media::CountTakes),
@@ -884,8 +816,8 @@ impl NativeHost {
             }
             _ => None,
         };
-        // item → 宿主轨：写能力束要用它，**读**路径（take FX 的清单作用域）也要它，
-        // 因此单独留一份，不跟着写能力一起消失。
+        // item -> host track: the write bundle and the read path (take FX manifest scope) both
+        // need it, so it is kept separately and does not vanish with write capability.
         let item_track = lookup!(c"GetMediaItem_Track", write::Track);
         let write = match (
             lookup!(c"SetMediaItemInfo_Value", write::SetValue),
@@ -950,8 +882,8 @@ impl NativeHost {
             }),
             _ => None,
         };
-        // 轨道组只读入口：刻意**不**复用 `media::NewTrackApi` 的 CountTracks/GetTrack ——
-        // 那一束是"允许新建轨道"才齐备的，把读清单耦合上去会让只读能力随写能力一起消失。
+        // Read-only track folder entries; deliberately not reusing `media::NewTrackApi`'s
+        // CountTracks/GetTrack (complete only when track creation is allowed).
         let folder = match (
             lookup!(c"CountTracks", folder::CountTracks),
             lookup!(c"GetTrack", folder::GetTrack),
@@ -976,11 +908,9 @@ impl NativeHost {
             .zip(lookup!(c"GetTrack", folder::GetTrack))
             .zip(lookup!(c"GetSetMediaTrackInfo_String", folder::TrackText))
             .map(|((count, get), text)| write::UndoAnchorApi { count, get, text });
-        // FX 旁通读数：**每条链**各自四件，缺一不可（缺了就整体降级为 Unknown）。
-        //
-        // 【为什么 take 侧独立可选】`TakeFX_*` 是后来才进宿主的一族。缺它时 take 链上
-        // 的实例一律 `Unknown` ⇒ 照常渲染（与改动前一致）；把它与轨道侧绑在一起，
-        // 会让一个老宿主连轨道 FX 的旁通都读不出来。
+        // FX bypass readings: four per chain, none optional (a miss degrades to Unknown). The take
+        // side is independently optional: `TakeFX_*` entered hosts later, and binding it to the
+        // track side would stop an old host from reading even track FX bypass.
         let track_chain = match (
             lookup!(c"TrackFX_GetCount", fx_state::FxCount),
             lookup!(c"TrackFX_GetEnabled", fx_state::FxEnabled),
@@ -999,9 +929,8 @@ impl NativeHost {
             }
             _ => None,
         };
-        // 【take 侧只要四件】整链总开关**不在**这一族里（take 没有 `I_FXEN` 的对应物，
-        // 见 `fx_state` 的模块文档）。少读一个不存在的参数，就少一次"宿主返回 0 ⇒ 我们
-        // 当真的"的机会 —— take FX 下的整段静音正是这么来的。
+        // The take side needs only four: there is no whole-chain switch for takes (see `fx_state`);
+        // reading a nonexistent parameter and trusting the host's 0 once silenced take FX.
         let take_chain = match (
             lookup!(c"TakeFX_GetCount", fx_state::FxCount),
             lookup!(c"TakeFX_GetEnabled", fx_state::FxEnabled),
@@ -1023,8 +952,8 @@ impl NativeHost {
             take: take_chain,
         });
         let plugin_register = lookup!(c"plugin_register", PluginRegister);
-        // 【为什么要在这里挂节拍】`from_context` 只在宿主的 model/UI 线程上被调用
-        // （`setActive` / 初始化），而 `plugin_register` 的注册动作本身要求宿主线程。
+        // Mount the tick here: `from_context` runs only on the host model/UI thread
+        // (`setActive` / init), and `plugin_register` itself needs the host thread.
         let host_timer_held = match plugin_register {
             Some(register) => host_timer::acquire(register),
             None => false,
@@ -1069,18 +998,17 @@ impl NativeHost {
             action_ids: std::sync::Mutex::new(std::collections::BTreeMap::new()),
         })
     }
-    /// 取一个宿主原生函数入口（用到才取，取不到就报错）。
-    ///
-    /// 【为什么按需查而不是在 `from_context` 里一次查齐】这些入口只服务"结构写回"那几条
-    /// 冷路径（建 take 包络、翻方向、读包络），把它们塞进启动期的大 `match` 会让"缺一个
-    /// 可选入口"决定整个适配器能不能建起来。这里反过来：缺了就只让那一条路失败。
+    /// Fetches a native host entry on demand (error if missing). These entries serve only cold
+    /// structural write-back paths, so a miss fails only that path and never decides whether the
+    /// adapter can be built.
     pub(super) fn native_api<T: Copy>(
         &self,
         name: &std::ffi::CStr,
         authorized: &(impl Fn() -> bool + ?Sized),
     ) -> Result<T, String> {
         let pointer = self._interface.0 as *mut c_void;
-        // SAFETY: 接口在本对象生命周期内有效；函数表按 `HostVtbl` 的布局读取。
+        // SAFETY: the interface stays valid for this object's lifetime; the function table is
+        // read per the `HostVtbl` layout.
         let table = unsafe { &**pointer.cast::<*const HostVtbl>() };
         let function = checked(authorized, || unsafe {
             (table.api)(pointer, name.as_ptr())
@@ -1094,7 +1022,8 @@ impl NativeHost {
         Ok(unsafe { std::mem::transmute_copy::<*mut c_void, T>(&function) })
     }
 
-    /// 这条 item 的自动交叉淡化**模型值**：本会话里插件写过就用插件的，否则用宿主播种。
+    /// Model value of this item's auto-crossfade: the plugin's own if written this session, else
+    /// seeded from the host.
     fn model_auto_fades(&self, item_id: &str, host_in: f64, host_out: f64) -> (f64, f64) {
         let Some((model_in, model_out)) = self
             .auto_fade_intent
@@ -1102,12 +1031,12 @@ impl NativeHost {
             .get(item_id)
             .copied()
         else {
-            // 冷加载：本会话还没写过这条 item，宿主值就是工程的真实状态。
+            // Cold load: nothing written for this item yet, the host value is the project's truth.
             return (host_in, host_out);
         };
         if (model_in - host_in).abs() > 1e-9 || (model_out - host_out).abs() > 1e-9 {
-            // 【为什么是 Debug】它会在"宿主写了、我们还没写"的那一帧命中，是读数不是故障。
-            // 键里带 item，避免一条 item 的漂移把另一条的读数吞掉。
+            // Debug level: it hits on the frame where the host wrote and we did not, a reading and
+            // not a fault. The key includes the item so one item's drift cannot swallow another's.
             let key = format!("ara.host-auto-fade-drift:{item_id}");
             hifishifter_kernel::log_limiter::emit_limited_key(
                 log::Level::Debug,
@@ -1120,24 +1049,19 @@ impl NativeHost {
         (model_in, model_out)
     }
 
-    /// 记下"插件为这条 item 写下的自动交叉淡化"。下一次回读以它为准。
+    /// Records the auto-crossfade the plugin wrote for this item; the next read-back trusts it.
     pub(super) fn remember_auto_fades(&self, item_id: &str, auto_in: f64, auto_out: f64) {
         self.auto_fade_intent
             .lock_or_recover()
             .insert(item_id.to_owned(), (auto_in, auto_out));
     }
 
-    /// 宿主撤销 / 重做 / 回放之后：本会话记住的 auto fade **目标**全部失效。
-    ///
-    /// 【为什么必须清】`model_auto_fades` 只要 map 里有这条 item 就返回缓存值、
-    /// 完全不看宿主读数。宿主 undo 会恢复 `D_FADE*LEN_AUTO`，但没人清缓存 ⇒
-    /// 模型仍用最后一次写下的值（常常是 0）⇒ 有效淡入退回手动值（用户看到
-    /// 「撤销后回退到第 1 步的淡入长度」）。清掉之后回读走「冷加载」分支，
-    /// 用宿主当前值播种 —— 那才是宿主撤销后的权威。
+    /// After host undo / redo / replay: all remembered auto-fade targets are invalid. They must be
+    /// cleared because `model_auto_fades` returns the cached value without reading the host; the
+    /// host undo restores `D_FADE*LEN_AUTO`, and the next read-back then seeds from the host.
     pub(crate) fn forget_auto_fade_intents(&self) {
         self.auto_fade_intent.lock_or_recover().clear();
     }
-    /// 这条 item 的峰值是不是已经被踢过了（见 `kicked_peaks`）。
     pub(super) fn peaks_kicked(&self, item_guid: &str) -> bool {
         self.kicked_peaks
             .lock_or_recover()
@@ -1145,7 +1069,7 @@ impl NativeHost {
             .any(|known| known == item_guid)
     }
 
-    /// 记住"这条 item 的峰值已经踢过"，并丢掉最旧的那条。
+    /// Remembers that this item's peaks were kicked and drops the oldest entry.
     pub(super) fn remember_peaks_kick(&self, item_guid: &str) {
         let mut known = self.kicked_peaks.lock_or_recover();
         if !known.iter().any(|entry| entry == item_guid) {
@@ -1156,29 +1080,21 @@ impl NativeHost {
         }
     }
 
-    /// 当前线程是不是宿主绑定线程（model/UI 线程）。
     pub(crate) fn on_host_thread(&self) -> bool {
         std::thread::current().id() == self.thread
     }
 
-    /// 把一次宿主调用投递到宿主线程并**原地等它完成**。
-    ///
-    /// 【为什么入口写的是 `if !on_host_thread() { return self.on_host(|| self.f(...))? }`
-    /// 而不是把 `on_host` 塞进每个 `unsafe` 调用】宿主 API 只在**最外层**换一次线程
-    /// 就够了：内层调用此时已经在宿主线程上，`on_host` 会直接内联执行，不再排队。
-    /// 于是改造面收敛成"每个入口三行"，而不是"每处 API 调用一次编排"。
-    ///
-    /// 【为什么不需要 `Send` 边界之外的约束】见 `host::marshal::scoped`：投递方在
-    /// 返回前始终阻塞，因此闭包借用的一切（`&self`、`&authorized`、参数）在整个执行
-    /// 期间不可能被投递方同时访问。
+    /// Marshals a host call to the host thread and waits for it in place. Entries switch thread
+    /// once at the outermost level (`if !on_host_thread() { return self.on_host(|| ...)? }`);
+    /// inner calls run inline. The caller blocks until return, so borrowed data is never accessed
+    /// concurrently (see `host::marshal::scoped`).
     pub(crate) fn on_host<R: Send>(&self, job: impl FnOnce() -> R) -> Result<R, String> {
         if self.on_host_thread() {
             return Ok(job());
         }
-        // 【为什么要熔断】宿主线程不来取任务时，每个入口都要白等 250 ms。编辑器的
-        // 刷新一次要十来个宿主调用 —— 不熔断就是每个 tick 卡两秒半，界面直接死住。
-        // 记住"刚才没人来取"，接下来一小段时间直接失败；宿主一旦恢复泵，窗口一过
-        // 就自动重试。
+        // Circuit breaker: when the host thread does not pick up tasks every entry would wait
+        // 250 ms, and one editor refresh makes a dozen host calls (2.5 s per tick). Remember "no
+        // one came" and fail fast for a short window, then retry once the host pumps again.
         let now = unix_millis();
         if now
             < self
@@ -1195,10 +1111,9 @@ impl NativeHost {
                         now.saturating_add(HOST_UNREACHABLE_BACKOFF_MS),
                         std::sync::atomic::Ordering::Release,
                     );
-                    // 【为什么要单独落一行】这条错误会以命令失败的形式回到前端（`[cmd] ...
-                    // failed: host thread did not pick ...`），但它真正描述的是**宿主没在
-                    // 泵**：那条线程正卡在某处（可能正是我们自己）。一行带 `pending` 与
-                    // `kind` 的读数让"谁在等谁"当场可读，而不是等下一次现场复盘。
+                    // Log one dedicated line: the error reaches the frontend as a command failure
+                    // (`[cmd] ... failed: host thread did not pick ...`) but really means the host
+                    // is not pumping; `pending` and `kind` show who waits for whom.
                     static MARSHAL_TIMEOUTS: std::sync::atomic::AtomicU64 =
                         std::sync::atomic::AtomicU64::new(0);
                     let total =
@@ -1227,11 +1142,12 @@ impl NativeHost {
         }
     }
 
-    /// 项目延迟挂接只从同一个接口的直接parent取得；拒绝null，不借API的“当前项目”语义。
-    /// 一旦绑定，不因用户切换活动tab而重新绑定；原线程与外部调用授权检查仍然执行。
+    /// The project attaches lazily from the same interface's direct parent only; null is
+    /// rejected and the API's "current project" is not borrowed. Once bound it is not rebound on
+    /// tab switches; thread and authorization checks still apply.
     fn project(&self, authorized: &impl Fn() -> bool) -> Result<*mut c_void, String> {
         if !self.on_host_thread() {
-            // 裸指针不是 `Send`；换成 `usize` 过边界，回来再还原。
+            // Raw pointers are not `Send`: cross the boundary as `usize` and restore afterwards.
             return self
                 .on_host(|| self.project(authorized).map(|pointer| pointer as usize))?
                 .map(|pointer| pointer as *mut c_void);
@@ -1254,9 +1170,10 @@ impl NativeHost {
         crate::log_line("[reaper-host] direct project attached on model/UI thread");
         Ok(project)
     }
-    /// 原UI线程读取延迟补偿的实际听到位置；暂停保持play位置，完全停止才读edit cursor。
+    /// Reads the latency-compensated audible position on the original UI thread; pause keeps the
+    /// play position, only a full stop reads the edit cursor.
     pub fn sample(&self, authorized: impl Fn() -> bool) -> Result<(f64, bool), String> {
-        // 宿主调用必须在宿主线程上执行；不在就投递过去并原地等它完成（见 `host::marshal`）。
+        // Host calls must run on the host thread; marshal there and wait (see `host::marshal`).
         if std::thread::current().id() != self.thread {
             return self.on_host(|| self.sample(authorized))?;
         }
@@ -1298,9 +1215,10 @@ impl NativeHost {
         Ok((position, state & 1 != 0))
     }
 
-    /// UI缓存只读变更token；负数/回绕合法，不假定单调，也不把counter当作take租约。
+    /// Read-only change token for UI caches; negative / wrapping values are legal, monotonicity is
+    /// not assumed, and the counter is not a take lease.
     pub(crate) fn geometry_revision(&self, authorized: impl Fn() -> bool) -> Result<i32, String> {
-        // 宿主调用必须在宿主线程上执行；不在就投递过去并原地等它完成（见 `host::marshal`）。
+        // Host calls must run on the host thread; marshal there and wait (see `host::marshal`).
         if std::thread::current().id() != self.thread {
             return self.on_host(|| self.geometry_revision(authorized))?;
         }
@@ -1312,7 +1230,8 @@ impl NativeHost {
             .as_ref()
             .ok_or("REAPER geometry API unavailable")?;
         let project = self.project(&authorized)?;
-        // SAFETY: typed API来自核对过的官方头；每次查询前后重新检查调用者许可。
+        // SAFETY: the typed API comes from the audited official header; caller authorization is
+        // re-checked before and after each query.
         if !checked(&authorized, || unsafe {
             (api.validate)(project, project, c"ReaProject*".as_ptr())
         })? {
@@ -1320,12 +1239,13 @@ impl NativeHost {
         }
         checked(&authorized, || unsafe { (api.change)(project) })
     }
-    /// 只接受直接parent(2) take；唯一ARA绑定由调用方冻结并在每个getter前后重检。
+    /// Accepts only the direct parent(2) take; the single ARA binding is frozen by the caller and
+    /// re-checked around every getter.
     pub fn geometry(
         &self,
         authorized: impl Fn() -> bool,
     ) -> Result<super::geometry::HostClipGeometry, String> {
-        // 宿主调用必须在宿主线程上执行；不在就投递过去并原地等它完成（见 `host::marshal`）。
+        // Host calls must run on the host thread; marshal there and wait (see `host::marshal`).
         if std::thread::current().id() != self.thread {
             return self.on_host(|| self.geometry(authorized))?;
         }
@@ -1337,16 +1257,10 @@ impl NativeHost {
         let take = checked(&authorized, || unsafe { (table.parent)(pointer, 2) })?;
         self.geometry_for_take(take, authorized)
     }
-    /// 读取一个 take 的方向与 SECTION 边界；读不出来时返回 `None`（**按正放、无段**）。
-    ///
-    /// 【为什么不报错】方向只是渲染输入的附加信息。为一个 take 读不到方向而让整份
-    /// 清单失败，是把可选增强变成了硬依赖 —— 与 folder 展开同一条原则。
-    ///
-    /// 【读不到时按正放】官方头文件给了 `PCM_Source_GetSectionInfo(..., bool* revOut)`
-    /// 这个**直接**的方向位（"If a section/reverse block, retrieves
-    /// offset/len/reverse. return true if success"）。返回 false 表示"不是
-    /// section/reverse 块"，此时按正放处理 —— 与 `loop_enabled` 同一纪律：读不到不
-    /// 阻断渲染，也不制造一个用户无法处置的提示。
+    /// Reads a take's direction and SECTION bounds; unreadable gives `None` (forward, no section).
+    /// Not an error: direction is extra render input, and failing a whole manifest over it would
+    /// make an optional enhancement a hard dependency. `PCM_Source_GetSectionInfo` returning false
+    /// means "not a section/reverse block", treated as forward (as `loop_enabled`).
     pub(super) fn take_direction_facts(
         &self,
         take: *mut c_void,
@@ -1364,7 +1278,7 @@ impl NativeHost {
         if source.is_null() {
             return None;
         }
-        // 与其余宿主读取同一条纪律：源指针也先经 ValidatePtr2 核对归属。
+        // Same rule as other host reads: validate the source pointer with ValidatePtr2 first.
         if !checked(authorized, || unsafe {
             (geometry.validate)(project, source, c"PCM_source*".as_ptr())
         })
@@ -1382,9 +1296,9 @@ impl NativeHost {
         if !ok {
             return None;
         }
-        // 【为什么把 offset/length 一起收回】它们此前被声明、传给宿主、然后丢弃 ——
-        // 而它们是"这个 take 的可寻址源区间"，正是共享解算判定镜像轴所需的输入。
-        // 长度非法（非有限 / ≤0）时按"无段"处理，不猜、不补默认值。
+        // Keep offset/length too: they are the take's addressable source range, the shared solve's
+        // input for the mirror axis. An invalid length (non-finite / <= 0) means "no section"; do
+        // not guess a default.
         let section = (offset.is_finite() && length.is_finite() && length > 0.0).then_some(
             hifishifter_kernel::take_geometry::SourceSection {
                 start_sec: offset,
@@ -1393,21 +1307,9 @@ impl NativeHost {
         );
         Some(TakeDirectionFacts { reversed, section })
     }
-    /// take 源文件的路径（`GetMediaSourceFileName`）。
-    ///
-    /// 【为什么需要它】`sync_host_takes` 的媒体嫁接此前只认 take GUID 相等；用户换成
-    /// **同一个文件**的另一个 take（复制 take、切换 active take）时，新 GUID 与授权记录
-    /// 不符 ⇒ 明明有音频却显示占位。文件名相同即可证明"同一份已授权 PCM"，可安全回退。
-    ///
-    /// 读不出来（API 缺失、源为空、路径为空）返回 `None` —— 调用方退回"宁可不挂"。
-    /// 这份 take 的源**总时长**（秒）；读不出来返回 `None`。
-    ///
-    /// 与 [`Self::take_source_file_name`] 同一束 API（`GetMediaItemTake_Source`），
-    /// 只是多查一个 `GetMediaSourceLength`。三条拒绝理由：
-    ///   * 源为空指针 / 形状校验失败；
-    ///   * 宿主把长度报成**四分音符**（`lengthIsQN`）—— 那不是秒，混进内核会把
-    ///     120 BPM 下的一个四分音符当成 0.5 s；
-    ///   * 长度非有限或非正。
+    /// Take source total length in seconds (`GetMediaSourceLength`); `None` if unreadable.
+    /// Rejected: null / mis-shaped source, length reported in quarter notes (`lengthIsQN`), and
+    /// non-finite or non-positive length. (The file-name reader below shares this API bundle.)
     pub(super) fn take_source_length(
         &self,
         take: *mut c_void,
@@ -1469,12 +1371,10 @@ impl NativeHost {
         {
             return None;
         }
-        // 【为什么缓冲是 32 KiB 且截断即视为失败】`GetMediaSourceFileName` 不报告所需
-        // 长度，只在缓冲不足时**静默截断**。截断出来的路径会成为一个"看起来合法、其实
-        // 指向别处"的回退身份，比没有更坏 —— 它可能把另一份媒体嫁接上来。因此：
-        // 缓冲按 Windows 扩展路径上限（32767 个宽字符，UTF-8 下最多约 128 KiB）留足；
-        // 仍然找不到 NUL 终止符时**返回 None**，让调用方退回 GUID 身份，而不是用一个
-        // 被截断的路径。
+        // `GetMediaSourceFileName` reports no required length and silently truncates when the
+        // buffer is short; a truncated path would be a plausible but wrong fallback identity.
+        // Size the buffer for the Windows extended path limit (32767 wide chars, up to about
+        // 128 KiB in UTF-8) and return `None` if no NUL terminator is found.
         let mut buffer = [0u8; 32768];
         checked(authorized, || unsafe {
             filename(source, buffer.as_mut_ptr().cast(), buffer.len() as i32)
@@ -1486,25 +1386,16 @@ impl NativeHost {
         }
         std::str::from_utf8(&buffer[..end]).ok().map(str::to_owned)
     }
-    /// MIDI take 的**宽松几何**。
-    ///
-    /// # 为什么需要一条独立路径
-    ///
-    /// 音频 take 的严格判据（\`D_PLAYRATE\` 非零、几何全有限、\`SECTION\`/PPQ 边界一致…）
-    /// 对 MIDI take 并不成立：它没有音频源，空 take 的 \`D_LENGTH\` 可以是 0，部分宿主
-    /// 版本还会把 \`D_PLAYRATE\` 报成 0。旧实现让这些字段走 \`?\`，于是**一个 MIDI
-    /// item 的一个字段**就能让整条轨（甚至整个 owner）从清单里消失 —— 用户看到的是
-    /// "同轨的音频 item 也不见了"。
-    ///
-    /// 这里只读 MIDI item 真正拥有的字段，其余按中性值填充。读不出来就退回中性值，
-    /// **不返回 Err**：可读性差的字段不该把 item 变成不存在。
+    /// Lenient geometry of a MIDI take: the strict audio criteria do not hold for MIDI takes (no
+    /// audio source, empty `D_LENGTH` may be 0, some hosts report `D_PLAYRATE` 0). Only fields a
+    /// MIDI item really owns are read, the rest get neutral values, and no field returns `Err`.
     fn geometry_for_midi_take(
         &self,
         take: *mut c_void,
         authorized: &impl Fn() -> bool,
     ) -> Result<super::geometry::HostClipGeometry, String> {
         use super::geometry::HostClipGeometry;
-        // 调用方（`geometry_for_take`）已经在宿主线程上；这里只做断言式守卫。
+        // The caller (`geometry_for_take`) is on the host thread already; assertion guard only.
         if std::thread::current().id() != self.thread {
             return Err("REAPER geometry queried outside its model/UI thread".into());
         }
@@ -1546,7 +1437,7 @@ impl NativeHost {
         };
         let item_id = guid(item, api.item_guid)?;
         let take_id = guid(take, api.take_guid)?;
-        // 读一个字段；非有限 / 读失败都退回中性值（MIDI 路径的纪律）。
+        // Read one field; non-finite / failed reads fall back to a neutral value (MIDI rule).
         let item_kind = c"MediaItem*";
         let take_kind = c"MediaItem_Take*";
         let soft = |object: *mut c_void,
@@ -1574,7 +1465,7 @@ impl NativeHost {
             soft(take, take_kind, api.take_value, name, fallback)
         };
         let start_sec = iv(c"D_POSITION", 0.0);
-        // 空 MIDI take 的 D_LENGTH 可以是 0：保留最小 1ms 而不是判错。
+        // An empty MIDI take's D_LENGTH may be 0: keep a 1 ms minimum instead of failing.
         let duration_sec = iv(c"D_LENGTH", 0.001).max(0.001);
         let source_start_sec = tv(c"D_STARTOFFS", 0.0);
         let play_rate_signed = tv(c"D_PLAYRATE", 1.0);
@@ -1620,20 +1511,21 @@ impl NativeHost {
             auto_fade_out_sec: 0.0,
             auto_fade_in_sec_host: 0.0,
             auto_fade_out_sec_host: 0.0,
-            // 【MIDI item 没有源文件】这是正常形态，不是"读失败"。
+            // A MIDI item has no source file: the normal shape, not a read failure.
             source_file_name: None,
-            // MIDI 的"源长度"就是 take 自己的长度。
+            // A MIDI "source length" is the take's own length.
             source_length_sec: Some(duration_sec),
         })
     }
 
-    /// UI显示清单中的take必须由真实parent轨道枚举取得，不能由JS传地址。
+    /// Takes in the UI manifest must come from enumerating the real parent track, never from a
+    /// JS-supplied address.
     fn geometry_for_take(
         &self,
         take: *mut c_void,
         authorized: impl Fn() -> bool,
     ) -> Result<super::geometry::HostClipGeometry, String> {
-        // 宿主调用必须在宿主线程上执行；不在就投递过去并原地等它完成（见 `host::marshal`）。
+        // Host calls must run on the host thread; marshal there and wait (see `host::marshal`).
         if std::thread::current().id() != self.thread {
             return self.on_host(|| self.geometry_for_take(take, authorized))?;
         }
@@ -1662,10 +1554,9 @@ impl NativeHost {
         }
         valid(take, c"MediaItem_Take*")?;
         /*
-         * 【MIDI take 走宽松路径】音频 take 的严格判据（D_PLAYRATE 非零、非有限几何、
-         * SECTION/PPQ 边界…）对 MIDI take 不成立：它没有音频源，空 take 的 D_LENGTH
-         * 可以是 0，某些宿主版本还会把 D_PLAYRATE 报成 0。旧实现让这些字段走 `?`，
-         * 于是**一个 MIDI item 的一个字段**能让整条轨、甚至整个 owner 从清单里消失。
+         * MIDI takes use the lenient path: the strict audio criteria (non-zero D_PLAYRATE, finite
+         * geometry, SECTION/PPQ bounds) do not hold for them (no audio source, empty D_LENGTH may
+         * be 0, some hosts report D_PLAYRATE 0), and one failing field would drop a whole track.
          */
         if self.midi.as_ref().is_some_and(|midi| {
             checked(&authorized, || unsafe { (midi.take_is_midi)(take) }).unwrap_or(false)
@@ -1687,7 +1578,8 @@ impl NativeHost {
                     c"MediaItem*"
                 },
             )?;
-            // GUID字符串固定38字符+NUL；仅读取GUID，不开放任意长字符串/API写入。
+            // A GUID string is a fixed 38 characters + NUL; only the GUID is read, no
+            // arbitrary-length string / API write is exposed.
             let mut bytes = [0u8; 64];
             if !checked(&authorized, || unsafe {
                 getter(object, c"GUID".as_ptr(), bytes.as_mut_ptr().cast(), false)
@@ -1738,9 +1630,9 @@ impl NativeHost {
         let source_start_sec = tv(c"D_STARTOFFS")?;
         let mut item_gain = iv(c"D_VOL")?;
         let take_gain = tv(c"D_VOL")?;
-        // 负 item volume 是否能表达极性尚未在真机探针确认；在确认前不能因为
-        // 一个负值把整条 item 从清单里丢掉（那会让片段凭空消失）。按静音
-        // 降级并留下诊断，等探针结论再决定是否保号。
+        // Whether a negative item volume can express polarity is not yet confirmed on a real host;
+        // until then a negative value must not drop the item from the manifest. Degrade to mute
+        // with a diagnostic.
         if item_gain < 0. {
             crate::log_line(&format!(
                 "[host] negative item D_VOL ({item_gain}) treated as silence; item {}",
@@ -1752,13 +1644,11 @@ impl NativeHost {
         if duration_sec <= 0. {
             return Err("invalid REAPER length".into());
         }
-        // 【为什么保留符号】负速率是宿主表达倒放的**两个来源之一**（另一个是
-        // `SECTION` 的 `MODE` 反向位 / `PCM_Source_GetSectionInfo` 的方向位）。独立 App
-        // 的判据是 `play_rate < 0 || section_mode_reversed`；插件此前把符号 `.abs()` 掉、只认方向位，
-        // 于是"只用负速率表达倒放"的 take 被**静默按正放渲染** —— 输出错的音频。
-        // 幅值仍单独保留（`playback_rate`）：窗口宽度、缓存键这些与方向无关的消费者用它。
-        // 拒绝 0 与非有限值：此前直接拒绝 `<= 0` 会让**整个 item 从清单里消失**，
-        // 比"识别成倒放"更糟。
+        // Keep the sign: a negative rate is one of two host sources of reverse (the other is the
+        // SECTION `MODE` reverse bit / the `PCM_Source_GetSectionInfo` direction bit); dropping it
+        // rendered such takes forward silently. The magnitude is kept separately (`playback_rate`)
+        // for direction-independent consumers. Reject 0 and non-finite values (rejecting `<= 0`
+        // would drop the whole item from the manifest).
         if play_rate_signed == 0. || !play_rate_signed.is_finite() {
             return Err("invalid REAPER playback rate".into());
         }
@@ -1784,16 +1674,16 @@ impl NativeHost {
         let item_timebase = integer(iv(c"C_BEATATTACHMODE")?)?;
         let auto_stretch = boolean(iv(c"C_AUTOSTRETCH")?)?;
         let muted = boolean(iv(c"B_MUTE")?)?;
-        // 循环源是 **item** 属性（与 RPP 的 `LOOP` 行同源），不是 take 属性。
-        // 用 `iv`（item 值）而不是 `tv`（take 值）读，读的就是同一个对象上正确的那一项。
+        // A looped source is an item property (same origin as the RPP `LOOP` line), not a take
+        // property: read it with `iv` (item value), not `tv` (take value).
         let loop_source = boolean(iv(c"B_LOOPSRC")?)?;
-        // 源文件路径：读不出来就是 `None`（回退身份不可用），不猜。
+        // Source file path: `None` when unreadable (no fallback identity); do not guess.
         let source_file_name = self.take_source_file_name(take, &authorized);
-        // 源总时长：清单层自己的读数，不依赖 ARA 是否已经认领到这个 item。
+        // Total source length: the manifest layer's own reading, independent of ARA claims.
         let source_length_sec = self.take_source_length(take, &authorized);
-        // 方向与段边界来自**同一次** `PCM_Source_GetSectionInfo`。
-        // 方向取两个来源的并集：宿主方向位 **或** 负速率 —— 与独立 App 的
-        // `play_rate < 0 || section_mode > 0` 逐条对齐（见 `HostClipGeometry::play_rate_signed`）。
+        // Direction and section bounds come from one `PCM_Source_GetSectionInfo` call. Direction is
+        // the union of the host direction bit and a negative rate, aligned with the stand-alone
+        // app's `play_rate < 0 || section_mode > 0` (see `HostClipGeometry::play_rate_signed`).
         let direction = self.take_direction_facts(take, &authorized);
         let reversed = play_rate_signed < 0.0 || direction.as_ref().is_some_and(|f| f.reversed);
         let section = direction.and_then(|facts| facts.section);
@@ -1807,7 +1697,7 @@ impl NativeHost {
         };
         let fade_in_sec = length(c"D_FADEINLEN")?;
         let fade_out_sec = length(c"D_FADEOUTLEN")?;
-        // 【宿主那一对是镜像，不是用户意图】见 ' + BT + 'HostClipGeometry::auto_fade_in_sec' + BT + '。
+        // The host pair is a mirror, not user intent: see `HostClipGeometry::auto_fade_in_sec`.
         let auto_fade_in_sec_host = length(c"D_FADEINLEN_AUTO")?;
         let auto_fade_out_sec_host = length(c"D_FADEOUTLEN_AUTO")?;
         let (auto_fade_in_sec, auto_fade_out_sec) =
@@ -1900,13 +1790,13 @@ impl NativeHost {
         })
     }
 }
-/// 元数据独立有界；不扩大PCM预算，也不根据item窗口删掉合法窗口外marker。
+/// Metadata has its own bound; it does not widen the PCM budget nor drop legal markers outside
+/// the item window.
 const MAX_MARKERS: i32 = 16_384;
 
-/// 淡化轴换代的宿主版本边界。
-///
-/// 【依据】官方头文件 `sdk/reaper_plugin_functions.h`（`GetMediaItemInfo_Value` 的
-/// 值键说明区）把两套轴标成**互补区间**：
+/// Host version boundary of the fade-axis generation change. Per the official header
+/// `sdk/reaper_plugin_functions.h` (value-key notes of `GetMediaItemInfo_Value`) the two axis
+/// sets are complementary ranges:
 /// ```text
 /// D_FADEINDIR      : ... (v7.80 and earlier)
 /// D_FADEINDIR_NEW  : ... (v7.81 and later)
@@ -1914,16 +1804,13 @@ const MAX_MARKERS: i32 = 16_384;
 /// C_FADEINSHAPE    : ... (v7.80 and earlier, FADEINDIR_NEW/FADEINDIR2_NEW
 ///                            determine shape in v7.81 and later)
 /// ```
-/// 所以 `(7, 81)` 是官方文档化的区间边界，不是"我们测过的版本"。
-/// pin 见本目录的 `REAPER-SDK-NOTICE.md`。
+/// `(7, 81)` is the officially documented boundary; the pin is in `REAPER-SDK-NOTICE.md`.
 const NEW_FADE_AXES_SINCE: (u32, u32) = (7, 81);
 
-/// 比较官方版本的整数分量（7.100不能按浮点误判为7.10）。
-///
-/// 【为什么用版本号而不是读值】`GetMediaItemInfo_Value` 对未知键返回 `0.0`，
-/// 而线性淡化（curvature=0, S=0）也合法地是 `0.0` —— 只读前提下无法区分
-/// "键不被支持"与"键被支持但值为零"。因此版本是唯一可用的判别手段；
-/// 读不出来时返回 `None`（上层据此保持只读，不猜）。
+/// Compares the integer components of the official version (7.100 must not be misread as 7.10).
+/// By version rather than by value: `GetMediaItemInfo_Value` returns `0.0` for unknown keys and a
+/// linear fade (curvature=0, S=0) is also `0.0`, so the version is the only discriminator;
+/// unreadable gives `None` (read-only, no guessing).
 fn new_fade_axes(version: &str) -> Option<bool> {
     let numeric = version.split('/').next()?;
     let (major, minor) = numeric.split_once('.')?;

@@ -1,8 +1,7 @@
-//! 对照锁定SDK IBStream的组件state读写，短读写必须循环，不允许损坏state伪成功。
+//! Component state read/write against the locked SDK `IBStream`; short reads/writes must loop
+//! and a corrupt state must never succeed.
 //!
-//! 【为什么 pub】IBStream 的形状（vtable 槽位、短读循环、长度前缀）是 VST3 与 CLAP
-//! 共有的宿主契约（CLAP 的 `clap_istream_t` 同形）：两个外壳都调这里，状态字节层面
-//! 只有这一份实现。
+//! Design notes: docs/backend/hifishifter-plugin/state_stream.md
 use std::ffi::c_void;
 
 #[repr(C)]
@@ -16,12 +15,12 @@ struct StreamVtbl {
     tell: unsafe extern "system" fn(*mut c_void, *mut i64) -> i32,
 }
 
-/// 宿主拥有有效IBStream，生命周期覆盖调用；空旧state合法。
+/// Reads the component state; an empty old state is legal.
 ///
 /// # Safety
-/// `stream` 必须指向宿主本次 `getState`/`setState` 回调给出的有效 `IBStream`
-/// 实例（其 vtable 与锁定 SDK 的 `IBStream` 逐槽一致），且只在本次调用内使用；
-/// 宿主保证回调期间可读/可写。
+/// `stream` must point to the valid `IBStream` the host passed to this `getState`/`setState`
+/// callback (vtable slot-for-slot identical to the locked SDK) and be used only during this
+/// call; the host guarantees it is readable/writable during the callback.
 pub unsafe fn read_state(stream: *mut c_void) -> Result<Vec<u8>, String> {
     if stream.is_null() {
         return Err("null state stream".into());
@@ -40,8 +39,8 @@ pub unsafe fn read_state(stream: *mut c_void) -> Result<Vec<u8>, String> {
             )
         };
         if actual == 0 && done == 0 && result >= 0 {
-            // 只有宿主明确回报成功的空流才是合法的空 state。`result < 0` 且
-            // `actual == 0` 是**读失败**，绝不能伪装成空 state 让恢复静默 no-op。
+            // Only an empty stream the host reports as successful is a legal empty state;
+            // `result < 0` with `actual == 0` is a read failure, never a silent no-op.
             return Ok(Vec::new());
         }
         if result < 0 || actual <= 0 || actual as usize > 4 - done {
@@ -72,11 +71,11 @@ pub unsafe fn read_state(stream: *mut c_void) -> Result<Vec<u8>, String> {
     }
     Ok(bytes)
 }
-/// 宿主拥有有效可写IBStream；全部字节完成前不报告成功。
+/// Writes the component state; success is reported only after all bytes are written.
 ///
 /// # Safety
-/// `stream` 必须指向宿主本次 `setState` 回调给出的可写 `IBStream` 实例，
-/// 且只在本次调用内使用。
+/// `stream` must point to the writable `IBStream` the host passed to this callback and be used
+/// only during this call.
 pub unsafe fn write_state(stream: *mut c_void, bytes: &[u8]) -> Result<(), String> {
     if stream.is_null() || bytes.len() > hifishifter_host_link::MAX_COMPONENT_STATE {
         return Err("invalid state stream/length".into());

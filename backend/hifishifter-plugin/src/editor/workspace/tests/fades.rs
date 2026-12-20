@@ -1,8 +1,8 @@
 use super::*;
 
-// ── 稀疏淡变补丁（第八轮 §2.4.2 / §2.4.3）────────────────────────────
+// -- Sparse fade patch (round 8, sections 2.4.2 / 2.4.3) ---------------------------------
 
-/// 两条 clip 的时间线，淡变都非 0 —— 补丁的对照组。
+/// A timeline of two clips with non-zero fades: the control group for the patch.
 fn fade_timeline(ids: &[&str]) -> TimelineState {
     serde_json::from_value(serde_json::json!({
         "tracks": [{"id": "t", "name": "t", "order": 0}],
@@ -36,11 +36,8 @@ fn host_fields(fade_in: f64) -> ClipFadeFields {
     }
 }
 
-/// **回归：补丁只覆盖它说得出来的那几条。**
-///
-/// 【现场原形】宿主几何缓存这一轮只覆盖了一部分 clip（其余还没求解出来）。旧实现
-/// 交出的是一整份时间线，于是没覆盖到的那几条被写成装配刚产出的 0 —— 用户看到
-/// 「只有一部分 clip 的淡变闪了」。
+/// **Regression: the patch only covers the clips it can answer for.** The old whole-timeline
+/// result wrote 0 into the uncovered clips (their fades flashed).
 #[test]
 fn a_partial_projection_never_overwrites_an_unprojected_clip() {
     let mut timeline = fade_timeline(&["ui-ara-item-a", "ui-ara-item-b"]);
@@ -62,7 +59,7 @@ fn a_partial_projection_never_overwrites_an_unprojected_clip() {
     assert_eq!(timeline.clips[1].snap_offset_sec, 0.125);
 }
 
-/// 全覆盖时宿主值必须落地 —— 防止「为了不写 0 干脆不写」。
+/// With full coverage the host values must land (guards against "never write, to avoid 0").
 #[test]
 fn a_full_projection_still_applies_the_host_values() {
     let mut timeline = fade_timeline(&["ui-ara-item-a", "ui-ara-item-b"]);
@@ -85,11 +82,7 @@ fn a_full_projection_still_applies_the_host_values() {
     );
 }
 
-/// **本轮的契约：空补丁 ≠ 全 0 补丁。**
-///
-/// 【为什么这条是本轮的核心】旧实现把「这一轮没有几何」表达成「一整份淡变为 0 的
-/// 时间线」，于是「没有答案」被读成「答案是 0」。这条用例把两者钉成不同的类型：
-/// `clips` 为空 ⇒ 一个字段都不许变。
+/// **Contract: an empty patch is not an all-zero patch.** `clips` empty => no field may change.
 #[test]
 fn an_empty_projection_is_not_a_zero_projection() {
     let before = fade_timeline(&["ui-ara-item-a", "ui-ara-item-b"]);
@@ -114,7 +107,8 @@ fn an_empty_projection_is_not_a_zero_projection() {
     }
 }
 
-/// 命名空间不匹配的 clip 永远不在补丁的管辖范围内（跨文档 / 跨实例的 id 不许互串）。
+/// Clips with a non-matching namespace are never in the patch's scope (ids must not leak across
+/// documents/instances).
 #[test]
 fn a_clip_outside_the_namespace_is_never_touched() {
     let mut timeline = fade_timeline(&["other-ara-item-a"]);

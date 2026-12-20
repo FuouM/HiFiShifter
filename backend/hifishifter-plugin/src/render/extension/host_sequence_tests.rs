@@ -1,7 +1,8 @@
-//! 宿主序列集成测试：用真实块序列重放现场日志里的 VEGAS 形状。
+//! Host sequence integration tests: replay VEGAS shapes from field logs with real block
+//! sequences.
 //!
-//! 这些用例不碰宿主、不碰音频设备；它们只把 `note_stream_geometry` 与
-//! `CaptureStore::on_block_with_context` 串起来，验证“几何 -> 捕获”这一条链。
+//! No host or audio device is touched; the cases chain `note_stream_geometry` with
+//! `CaptureStore::on_block_with_context` to verify the geometry -> capture path.
 
 use super::*;
 use hifishifter_capture::recorder::BlockContext;
@@ -42,10 +43,9 @@ fn feed_capture(
     let _ = owner.capture().on_block_with_context(input, context);
 }
 
-/// 现场 21:18 的 Event FX 序列：绝对域首块 -> kPlaying 上升沿 + 相对域。
-///
-/// 【验收】一个连续 take：第一段 0..32768、第二段 32768..380928，没有 0.68 s
-/// 的绝对域首段，也没有 5296 帧假洞。
+/// Field 21:18 Event FX sequence: absolute-domain first block -> kPlaying rising edge +
+/// relative domain. Accept: one continuous take, 0..32768 then 32768..380928, with no 0.68 s
+/// absolute-domain head and no 5296-frame false hole.
 #[test]
 fn vegas_event_fx_sequence_maps_event_start_to_local_zero() {
     let owner = ExtensionOwner::default();
@@ -118,10 +118,9 @@ fn vegas_event_fx_sequence_maps_event_start_to_local_zero() {
     );
 }
 
-/// 现场 23:41 的 Event FX 预卷：首块是绝对域、`kPlaying = 0`。
-///
-/// 【验收】它进入 PendingAbsolute：位置照常按 raw 写入（Track 需要保留），但
-/// `position_trusted = false` —— UI 不会看到 60.000 s。
+/// Field 23:41 Event FX pre-roll: first block is absolute-domain, `kPlaying = 0`. Accept: it
+/// enters PendingAbsolute; the position is written by raw as usual (Track must keep it) but
+/// `position_trusted = false`, so the UI never shows 60.000 s.
 #[test]
 fn event_pre_roll_is_pending_and_not_published() {
     let owner = ExtensionOwner::default();
@@ -147,10 +146,9 @@ fn event_pre_roll_is_pending_and_not_published() {
     assert!(block.publish_deferred);
 }
 
-/// 现场 23:41 的 Event FX 切换：预卷 + 第一个相对块。
-///
-/// 【验收】rebase + prune 之后 take 只有一个段，起点是第一个相对块（36,016），
-/// 没有 0.68 s 的绝对域前缀，也没有 3248 帧的洞。
+/// Field 23:41 Event FX switch: pre-roll + first relative block. Accept: after rebase + prune
+/// the take has a single segment starting at the first relative block (36,016), with no 0.68 s
+/// absolute-domain prefix and no 3248-frame hole.
 #[test]
 fn event_switch_prunes_the_disconnected_pre_roll() {
     let owner = ExtensionOwner::default();
@@ -208,7 +206,8 @@ fn event_switch_prunes_the_disconnected_pre_roll() {
     );
 }
 
-/// Track FX 的预卷与正文同域：不 rebase、不 prune，take 从 60.000 s 开始。
+/// Track FX pre-roll shares the domain with the body: no rebase, no prune, take starts at
+/// 60.000 s.
 #[test]
 fn track_pre_roll_resolves_project_and_is_kept() {
     let owner = ExtensionOwner::default();
@@ -254,19 +253,21 @@ fn track_pre_roll_resolves_project_and_is_kept() {
     assert!(block.position_trusted);
 }
 
-/// 现场 2026-11-22 01:56 的 VEGAS Track FX 起播窗口（全管线）：
-/// 音频先流（kPlaying=0、raw 钉在播放头 179512），32 块共 32768 帧真实内容；
-/// ~0.79s 后 kPlaying 置位，raw 跳到 217584（= 179512 + 38072，比已写位置多 5304 帧
-/// —— 宿主传输比送块快，那 5304 帧宿主从未送来）。
+/// Field 2026-11-22 01:56 VEGAS Track FX start window (full pipeline): audio flows first
+/// (kPlaying=0, raw pinned at playhead 179512), 32 blocks / 32768 frames of real content;
+/// ~0.79 s later kPlaying rises and raw jumps to 217584 (= 179512 + 38072, 5304 frames more
+/// than written: the host transport ran ahead of block delivery and never sent those frames).
 ///
-/// 【验收】三个症状同根（现场 take 1 在 tape 32768 处分裂 / take 3 的 0.563 s 假静音
-/// 前缀 / take 2 的 0.119 s 残片）：
-///   1. 起播窗口的内容必须按钉住的 raw 写入 —— take 从 179512 起，窗口 32768 帧
-///      不能被门控丢弃（旧代码只允许 `!had` 的首块开窗，武装块先到时窗口永不打开）；
-///   2. kPlaying 升起不是"换尺子"：PendingAbsolute→Project 必须保持 resync 资格，
-///      +5304 帧记账差按"计数器可能错过的范围"桥接 —— 整条 take 是**一个**片段，
-///      不许在接缝处断成两个 clip（现场 take 1 的 0.11 s 假洞 + 咔声）；
-///   3. 不许有任何片段落在错误位置（旧 Event/重基路径会把窗口前缀拉到工程 0）。
+/// Accept (three symptoms, one root: take 1 split at tape 32768 / take 3 0.563 s false-silence
+/// prefix / take 2 0.119 s fragment):
+///   1. start-window content is written at the pinned raw: the take starts at 179512 and the
+///      32768-frame window is not dropped by the gate (old code only opened the window on a
+///      `!had` first block, so an armed block arriving first never opened it);
+///   2. the kPlaying rise is not a "change of ruler": PendingAbsolute -> Project keeps resync
+///      eligibility, and the +5304-frame bookkeeping gap is bridged as "range the counter may
+///      have missed": the take is ONE segment, not two clips split at the seam;
+///   3. no segment lands at a wrong position (the old Event/rebase path pulled the window
+///      prefix to project 0).
 #[test]
 fn vegas_start_window_is_captured_and_stays_one_take() {
     let owner = ExtensionOwner::default();
@@ -314,10 +315,10 @@ fn vegas_start_window_is_captured_and_stays_one_take() {
         owner.observe_input_block(input, context, ProcessStream::Realtime)
     };
 
-    // 停播武装：宿主送一个 1 帧块（raw=0）。
+    // Stop-arm: the host sends a 1-frame block (raw=0).
     let _ = feed(&owner, 0, 1, false, 0.0, 0.0, &mut music, None);
 
-    // 起播窗口：raw 钉在 179512，kPlaying=0，真实内容流入。
+    // Start window: raw pinned at 179512, kPlaying=0, real content flows in.
     let mut delivered = 0_usize;
     for index in 0..32usize {
         let frames = if index % 2 == 0 { 1200 } else { 848 };
@@ -341,7 +342,7 @@ fn vegas_start_window_is_captured_and_stays_one_take() {
     }
     assert_eq!(delivered, 32_768);
 
-    // kPlaying 置位：raw 跳到 217584。
+    // kPlaying rises: raw jumps to 217584.
     raw = 217_584;
     for index in 0..6usize {
         let frames = 848_usize;
@@ -379,9 +380,10 @@ fn vegas_start_window_is_captured_and_stays_one_take() {
             clip.start_sec
         );
     }
-    // 一个 take：接缝桥接后所有片段同源（同一 tape 的连续 piece 之间没有 >1 帧的
-    // 非洞间隔；宿主没送的那 5304 帧是覆盖表里的诚实洞，投影允许在那里分 piece，
-    // 但 piece 数必须有限且位置单调衔接）。
+    // One take: after seam bridging all segments share a source (no >1-frame non-hole gap
+    // between consecutive pieces of one tape; the 5304 frames the host never sent are honest
+    // holes where projection may split pieces, but the piece count must be finite and
+    // positions must join monotonically).
     assert!(
         timeline.clips.len() <= 2,
         "take 断裂 = 接缝 resync 失败：clips={}",
@@ -389,28 +391,31 @@ fn vegas_start_window_is_captured_and_stays_one_take() {
     );
 }
 
-/// **UI 播放头必须落在宿主播放头域，而不是喂入域。**
+/// **The UI playhead must land in the host playhead domain, not the feed domain.**
+/// Field: VEGAS 2026-11-22 (reported "plug-in cursor ~0.6 s right of the host"). Render
+/// caching makes the FX feed position lead the host playhead by one warm-up window: after
+/// play, 31920 frames flow first (kPlaying=0, raw pinned at press point 786000), then
+/// kPlaying arrives together with a transport position advanced by delta=36016 frames; only
+/// the host knows how far its cursor moved meanwhile:
+///   * publishing the feed position => right bias (first report);
+///   * subtracting the whole delta at the rise => left bias ~0.6 s (second report);
+///   * publishing the window end at the rise => right bias ~0.3 s (third report; the cursor
+///     did not travel the full W).
 ///
-/// 【回归的现场】2026-11-22 的 VEGAS（用户报障"插件光标比宿主右偏 ~0.6 s"）：
-/// 渲染缓存让 FX 的**喂入位置**领先宿主自己的播放头一个预热窗 —— 按下播放后先灌
-/// 31920 帧音频（kPlaying=0、raw 钉在按下点 786000），随后 kPlaying 连同**前进了
-/// Δ=36016 帧的传输位**一起交给插件。宿主光标在这段时间里从按下点往前走了一段，
-/// 但走多远只有宿主知道：
-///   * 发布喂入位置 ⇒ 右偏（2026-11-22 第一次报障）；
-///   * 升起时扣整个 Δ ⇒ 左偏 ~0.6 s（同日第二次报障）；
-///   * 升起时按预热窗终点发布 ⇒ 右偏 ~0.3 s（同日第三次报障 —— 光标并没有走满 W）。
-///
-/// 契约（与上一条测试同一条现场序列，读数换 TransportClock 的发布位）：
-///   * 预热窗内：发布位**钉在按下点**（窗口期 UI 由 hold 冻结）；
-///   * kPlaying 升起那一块（还没停过播、没有实测领先量）：发布位 = **预热窗中点**
-///     —— 光标落在 [按下点, 窗口终点] 之间的无偏估计；
-///   * 播放推进：发布位 = 升起落点 + 播放时长，与宿主光标同速；
-///   * 磁带记账不受影响（素材仍落在喂入域 —— 上一条测试负责它）。
+/// Contract (same field sequence as the previous test, reading the TransportClock publish
+/// position):
+///   * inside the warm-up window: publish position pinned at the press point (UI held);
+///   * the block where kPlaying rises (no stop yet, no measured lead): publish the window
+///     midpoint, an unbiased estimate between press point and window end;
+///   * playback advancing: publish = rise landing + played duration, same speed as the host;
+///   * tape bookkeeping is unaffected (material still lands in the feed domain, covered by
+///     the previous test).
 #[test]
 fn the_ui_playhead_tracks_the_host_cursor_not_the_feed_position() {
     let owner = Arc::new(ExtensionOwner::default());
     owner.capture().note_project_rate(48_000.0);
-    // 时钟装载点与生产一致：`arm_capture_rendering` 给 Capture 实例自备一份时钟。
+    // Clock install point matches production: `arm_capture_rendering` gives Capture instances
+    // their own clock.
     owner.arm_capture_rendering();
     owner.capture().start().unwrap();
 
@@ -455,15 +460,15 @@ fn the_ui_playhead_tracks_the_host_cursor_not_the_feed_position() {
         owner.observe_input_block(input, context, ProcessStream::Realtime)
     };
 
-    // 停播武装：宿主送一个 1 帧块（raw=0）。
+    // Stop-arm: the host sends a 1-frame block (raw=0).
     let _ = feed(&owner, 0, 1, false, 0.0, 0.0, &mut music, None);
     let clock = owner
         .clock
         .get()
         .expect("arm_capture_rendering 之后时钟必须已装载");
 
-    // 预热窗：raw 钉在按下点 179512，kPlaying=0。域还是 PendingAbsolute ⇒ 位置
-    // 暂不发布（hold）—— UI 光标必须停在原地，绝不许跟着喂入位置往前跑。
+    // Warm-up window: raw pinned at press point 179512, kPlaying=0. Domain is still
+    // PendingAbsolute => position held; the UI cursor must stay put, never follow the feed.
     let press = 179_512_i64;
     let press_sec = press as f64 / 48_000.0;
     let mut window_frames = 0_i64;
@@ -490,15 +495,16 @@ fn the_ui_playhead_tracks_the_host_cursor_not_the_feed_position() {
             view.position_sec
         );
     }
-    // 预热窗终点 = 最后一块的**起点**（发布的是块起始时刻的播放头）：
-    // 按下点 + 总帧数 − 末块帧数。
+    // Window end = start of the last block (the published value is the block-start playhead):
+    // press point + total frames - last block frames.
     let pre_roll_end = (press + window_frames - last_window_frames) as f64 / 48_000.0;
-    // 还没有停过播 ⇒ 没有实测领先量；升起时发布预热窗中点（无偏估计）。
+    // No stop yet => no measured lead; publish the window midpoint at the rise (unbiased).
     let pre_roll_window = window_frames - last_window_frames;
     let midpoint = (press + pre_roll_window / 2) as f64 / 48_000.0;
 
-    // kPlaying 置位：raw 一次性跳到 按下点+38072。发布位必须落在预热窗中点，
-    // 不许跟着跳进喂入域；也不许退回到按下点（那是"扣整个 Δ"的左偏）。
+    // kPlaying rises: raw jumps to press point + 38072. The publish position must land at the
+    // window midpoint: not follow the jump into the feed domain, nor fall back to the press
+    // point (the "subtract the whole delta" left bias).
     let delta = 38_072_i64;
     raw = press + delta;
     let first = feed(&owner, raw, 848, true, 0.4, 100.0, &mut music, None);
@@ -513,8 +519,9 @@ fn the_ui_playhead_tracks_the_host_cursor_not_the_feed_position() {
         view.position_sec
     );
 
-    // 播放推进：发布位 = 预热窗中点 + 已播放时长（发布的是**块起始时刻**的播放头；
-    // 升起块本身已播 848 帧，所以第 index 个后续块开头，宿主光标在中点+848·index）。
+    // Playback advances: publish = window midpoint + played duration (block-start playhead;
+    // the rise block already played 848 frames, so at the start of the index-th later block
+    // the host cursor is at midpoint + 848*index).
     for index in 1..6usize {
         raw += 848;
         let _ = feed(
@@ -535,20 +542,21 @@ fn the_ui_playhead_tracks_the_host_cursor_not_the_feed_position() {
             view.position_sec
         );
     }
-    // 预热窗终点只在这里用于诊断断言：中点必须严格落在 [按下点, 终点] 内。
+    // Window end is used only for this diagnostic assertion: the midpoint must lie strictly
+    // inside [press point, end].
     assert!(
         press_sec < midpoint && midpoint < pre_roll_end,
         "中点估计必须落在预热窗内：press={press_sec} mid={midpoint} end={pre_roll_end}"
     );
 }
 
-/// **停播那一块能量出宿主渲染领先量，下一次升起直接用它。**
-///
-/// 首次播放只能取预热窗中点（无偏估计）；但停播时宿主把光标停在 `raw_stop`，
-/// 而喂入位已经走到 `last_position` —— 差值就是"渲染在前、光标在后"的真实距离。
-/// 它比任何基于 Δ/W 的估计都可靠，且跨 pass 保留（宿主音频引擎的属性）。
-/// 本用例把这条链走完：播放 → 停播（lead=20000）→ 再播放，第二次升起必须落在
-/// `按下点 + Δ − lead`，而不是中点。
+/// **The stop block can measure the host's render lead; the next rise uses it directly.**
+/// The first playback can only take the window midpoint (unbiased), but at stop the host
+/// leaves its cursor at `raw_stop` while the feed position is at `last_position`; the
+/// difference is the real "render ahead, cursor behind" distance, more reliable than any
+/// delta/W estimate and kept across passes (a property of the host audio engine). The case
+/// walks the chain: play -> stop (lead=20000) -> play again; the second rise must land at
+/// `press point + delta - lead`, not the midpoint.
 #[test]
 fn a_stop_measures_the_host_render_lead_and_the_next_rise_uses_it() {
     let owner = Arc::new(ExtensionOwner::default());
@@ -596,14 +604,14 @@ fn a_stop_measures_the_host_render_lead_and_the_next_rise_uses_it() {
         owner.observe_input_block(input, context, ProcessStream::Realtime)
     };
 
-    // 停播武装。
+    // Stop-arm.
     let _ = feed(&owner, 0, 1, false, 0.0, 0.0, &mut music, None);
     let clock = owner
         .clock
         .get()
         .expect("arm_capture_rendering 之后时钟必须已装载");
 
-    // ── 第一次播放：预热窗 → 升起 → 若干播放块 ─────────────────────────
+    // -- First playback: warm-up window -> rise -> some playback blocks --
     let press = 179_512_i64;
     let mut raw = 0_i64;
     for index in 0..32usize {
@@ -645,7 +653,7 @@ fn a_stop_measures_the_host_render_lead_and_the_next_rise_uses_it() {
     };
     assert!(window > 0, "第一次播放必须记下预热窗宽度");
 
-    // ── 停播：宿主把光标停在喂入位之后 lead 帧 ───────────────────────────
+    // -- Stop: the host stops its cursor `lead` frames behind the feed position --
     let lead = 20_000_i64;
     assert!(lead <= window, "用例的领先量必须落在预热窗内");
     let stop_raw = last_feed - lead;
@@ -674,7 +682,7 @@ fn a_stop_measures_the_host_render_lead_and_the_next_rise_uses_it() {
         "领先量 = 最后喂入位 − 宿主停播光标"
     );
 
-    // ── 第二次播放：升起必须用实测领先量，而不是中点 ─────────────────────
+    // -- Second playback: the rise must use the measured lead, not the midpoint --
     let press2 = stop_raw;
     let mut raw2 = 0_i64;
     for index in 0..32usize {
@@ -707,8 +715,9 @@ fn a_stop_measures_the_host_render_lead_and_the_next_rise_uses_it() {
         "UI 播放头修正量必须等于实测渲染领先量"
     );
 
-    // 捕获状态里的几何是**展示值**：red 捕获带与参数编辑器标尺都用它，必须和
-    // 播放头同域。磁带记账仍是喂入域 —— 这里只核对发布出来的 JSON，不碰存储。
+    // The geometry in capture status is a display value (the red capture band and the
+    // parameter editor ruler use it) and must share the playhead's domain. Tape bookkeeping
+    // stays in the feed domain; only the published JSON is checked here.
     let status = crate::capture::commands::handle(&owner, "capture_status", &serde_json::json!({}))
         .expect("capture_status");
     let published = &status["capture"];
@@ -740,7 +749,7 @@ fn a_stop_measures_the_host_render_lead_and_the_next_rise_uses_it() {
         );
     }
 
-    // 播放推进保持同速。
+    // Playback advances at the same speed.
     let mut raw2 = rise2;
     for index in 1..4usize {
         raw2 += 848;

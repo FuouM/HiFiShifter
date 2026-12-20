@@ -1,20 +1,13 @@
 use super::*;
 
-/// 测试用的"改一份存档再读回"：走容器编码，而不是手搓 JSON。
-///
-/// 【为什么不能 `serde_json::to_vec`】v5 的载荷是 `HFS5` 容器；直接写 JSON 会
-/// 被当成 v4 旧档（version 4 才按裸 JSON 读），而这些夹具的版本号是 5。
+/// Test helper: re-encode through the container (plain JSON would be read as a v4 file).
 fn repack(value: &serde_json::Value) -> Vec<u8> {
     crate::state_codec::encode(value).unwrap()
 }
 fn host() -> TimelineState {
     serde_json::from_value(serde_json::json!({"tracks":[{"id":"track","name":"host","order":0}],"clips":[],"bpm":120,"project_sec":1})).unwrap()
 }
-/// 一条**真实的**用户曲线。
-///
-/// 【为什么不能插一个空根】`archive_payload` 会先走 `absorb_display_only_curves`
-/// → `ParamAuthority::sanitize`，而它最后一步就是 `roots.retain(!is_empty)`。
-/// 空根根本到不了载荷里，用它当夹具会把"加了一根"伪装成"什么都没变"。
+/// A real user curve (an empty root is dropped by `sanitize`, so it cannot serve as a fixture).
 fn curve_authority(roots: &[&str]) -> ParamAuthority {
     let mut authority = ParamAuthority::default();
     authority.frame_period_ms = 10.0;
@@ -38,17 +31,7 @@ fn edits_preserve_host_geometry_and_reject_stale_writer() {
     assert!(state.merge(&host(), &client, 0).is_err());
 }
 
-/// **不变量：用户数据摘要不随 `revision` 变化。**
-///
-/// 【为什么这是回归测试】摘要此前取的是 `encode()` 的字节，而 `revision` 在字节里，
-/// 并且我们**每合入一次就把它 +1**。于是"这份载荷与在线状态是同一份用户数据吗"
-/// 恒为假：宿主按一次 Ctrl+Z 把同一份组件状态交给现场 52 个实例，每个实例都判定
-/// "这和我现在的不一样"，各跑一次全量合入（克隆整份 `EditState`、枚举宿主 item、
-/// 重合成全部根轨）—— 用户看到的是"宿主卡住好久"。
-///
-/// 【为什么编码字节必须仍然随 revision 变】它是持久化格式的一部分：旧存档靠它判
-/// 新旧，`merge` 靠它做乐观并发校验。归零只发生在"这是不是同一份用户数据"这个
-/// 问题上，不能顺手把格式改掉。
+/// Invariant: the user data digest ignores `revision`; the encoded bytes must still change.
 #[test]
 fn the_digest_ignores_the_revision() {
     let mut state = EditState::default();
@@ -72,7 +55,7 @@ fn the_digest_ignores_the_revision() {
         Some(digest),
         "revision 走多远都不该改变摘要"
     );
-    // 真正的用户数据一动，摘要必须跟着变 —— 否则去重会吞掉一次真实的撤销。
+    // Real user data changes must change the digest, or dedup would swallow a real undo.
     state
         .authority
         .write_range("other", "pitch", 0, &[1.0], &[true], 0.0)
@@ -84,12 +67,8 @@ fn the_digest_ignores_the_revision() {
     );
 }
 
-/// **不变量：插件自有逐片段属性必须在共同投影入口重新播种。**
-///
-/// 【为什么这是回归测试】`session.timeline` 每次 `ensure_loaded` 都被整体替换；
-/// 不落在"有权威来源 + 在共同投影入口重新播种"的地方，颜色会在下一次重建后消失、
-/// 共振峰变形会失效（它还是渲染输入）。键是 `ara-item-{guid}`，与投影里的 clip id
-/// 同口径，冷重建后仍能对上。
+/// Invariant: plug-in per-clip properties are re-seeded at the common projection entry
+/// (`session.timeline` is replaced on every `ensure_loaded`). Keys are `ara-item-{guid}`.
 #[test]
 fn clip_local_properties_are_reseeded_by_apply() {
     let mut edits = EditState::default();
@@ -144,7 +123,7 @@ fn syllable_analysis() -> hifishifter_kernel::pitch_analysis::TakeSyllableAnalys
     }
 }
 
-/// 音节缓存跨 `encode` / `restore` 往返，且在共同投影入口重新播种到 Take。
+/// The syllable cache survives `encode` / `restore` and is re-seeded into the Take.
 #[test]
 fn take_syllable_analysis_survives_plugin_state_round_trip() {
     let mut edits = EditState::default();
@@ -155,8 +134,8 @@ fn take_syllable_analysis_survives_plugin_state_round_trip() {
         },
         syllable_analysis(),
     );
-    // 冷恢复路径只有在 `needs_rebind == false` 且无 unbound 时才应套用；
-    // 这里直接验证纯存档往返 + 播种，不伪造宿主身份。
+    // Cold restore applies only when `needs_rebind == false` and nothing is unbound; this checks
+    // the plain archive round trip plus seeding, without faking host identity.
     let keys = TakeSyllableKey {
         clip_id: "clip-a".into(),
         take_id: "take-a".into(),
@@ -186,7 +165,7 @@ fn take_syllable_analysis_survives_plugin_state_round_trip() {
     );
 }
 
-/// 保存前收索引必须把 live 时间线上的分析带进 EditState 的权威表。
+/// Capturing before save must bring the live timeline's analysis into the EditState table.
 #[test]
 fn capture_collects_live_take_syllables() {
     let mut edits = EditState::default();
@@ -205,10 +184,8 @@ fn capture_collects_live_take_syllables() {
     }));
 }
 
-/// 空区间与非法区间都不得进存档表：分析提交闸把"没检出区间"定义为
-/// "保留现有缓存"，空区间不是可缓存的结果；非法单区间更会卡死恢复路径
-/// （validate 整份拒绝）。此前 `windows(2).all` 对空表与单元素表空转成真，
-/// 两类都被当成合法收进来。
+/// Empty and invalid span lists must not enter the archive table: an empty list is not
+/// cacheable, and an invalid single span would make `validate` reject the whole restore.
 #[test]
 fn capture_refuses_empty_and_invalid_span_analyses() {
     let mut edits = EditState::default();
@@ -244,7 +221,7 @@ fn capture_refuses_empty_and_invalid_span_analyses() {
     );
 }
 
-/// 存档里的空副本不得抹掉 live 上更权威的分析：跳过套用，而不是整体覆盖。
+/// An empty copy in the archive must not wipe the more authoritative live analysis.
 #[test]
 fn an_archived_empty_analysis_never_clobbers_a_live_one() {
     let mut edits = EditState::default();
@@ -290,7 +267,8 @@ fn invalid_curve_and_unknown_track_are_rejected() {
     client.tracks[0].id = "foreign".into();
     assert!(EditState::default().merge(&host(), &client, 0).is_err());
 }
-/// live空轨/mute只暂停区域，不丢曲线或持久成员；冷恢复空身份仍拒绝。
+/// A live empty/muted track only pauses regions, losing no curves or persisted members; cold
+/// restore still rejects empty identities.
 #[test]
 fn ui_inventory_live_empty_members_keep_parameters_and_previous_persistent_identity() {
     let mut client = host();
@@ -412,7 +390,8 @@ fn restored_edits_refuse_ambiguous_empty_and_missing_host_identity_without_rebin
         assert_eq!(timeline.tracks[0].volume, 1.0, "未解决身份不套用临时序号");
         assert!(restored.needs_rebind);
     }
-    // live 空轨可能是 mute，沿已确认的身份保留；上述冷恢复仍拒绝空/歧义身份。
+    // A live empty track may be muted: keep the confirmed identity; cold restore above still
+    // rejects empty/ambiguous identities.
     state
         .reconcile(&BTreeMap::from([("track".into(), vec![])]))
         .unwrap();
@@ -420,17 +399,9 @@ fn restored_edits_refuse_ambiguous_empty_and_missing_host_identity_without_rebin
     assert_eq!(state.tracks[0].volume, 0.25);
 }
 
-/// **T-D1：多一条 region 不该让整条轨的身份失效。**
-///
-/// 【为什么这是症状三的主回归】保存的身份是"这条轨上所有 region 的对"。宿主分割
-/// 一次就多一条，而旧判据要求逐项相等 —— 于是存档从此再也合不进来，用户每次编辑
-/// 都看到"没能读回上次保存的参数"。交集唯一时接受，才符合"身份是同一批源"的事实。
-/// **这一轮看不到的轨必须留着数据，而不是被删掉。**
-///
-/// 【为什么这是"移动一下 item / 切个屏回来，参数全没了"的回归测试】轨道 id 来自
-/// 宿主的 **realtime key**，而宿主重建 region sequence 时它必然改变。旧实现在
-/// live 分支里对"查不到的旧轨"直接 `continue` ⇒ 不建 mapping ⇒ 下面被 filter 掉。
-/// 删除是**不可逆**的数据销毁；保留只让这条记录这一轮不参与投影。
+/// T-D1: one extra region must not invalidate a whole track's identity. A host split adds a
+/// region; the unique overlap must be accepted.
+/// A track not seen this round must keep its data instead of being deleted (irreversible).
 #[test]
 fn a_temporarily_missing_track_keeps_its_parameters() {
     let mut state = EditState {
@@ -439,7 +410,7 @@ fn a_temporarily_missing_track_keeps_its_parameters() {
         bindings: BTreeMap::from([("a".to_owned(), vec![("mod-a".into(), "src".into())])]),
         ..EditState::default()
     };
-    // 宿主这一轮只交出了另一条轨（或者什么都没交出来）。
+    // The host delivered only another track this round (or nothing).
     let current = TrackBindings::from([(
         "other".to_owned(),
         vec![("mod-b".to_owned(), "src".to_owned())],
@@ -448,19 +419,14 @@ fn a_temporarily_missing_track_keeps_its_parameters() {
     assert!(state.params.contains_key("a"), "数据必须留着");
     assert!(state.tracks.iter().any(|track| track.id == "a"));
     assert!(state.unbound.contains("a"), "留着但不套用");
-    // `apply` 必须跳过它：猜归属比"这一轮不显示"严重得多。
+    // `apply` must skip it: guessing ownership is much worse than "not shown this round".
     let mut host = host();
     host.tracks.push(track_fixture("a"));
     state.apply(&mut host);
     assert!(!host.params_by_root_track.contains_key("a"));
 }
 
-/// **宿主重建 region sequence 时，根轨是"改名"而不是"被删"。**
-///
-/// 【为什么这条是"分割后整轨掉回默认"的回归】根轨 id 来自宿主的 realtime key，
-/// 重建序列时必然改变。旧实现把它当成"轨被删了"：数据留着、这一轮不套用 ——
-/// 于是新 id 上没有旧数组，投影一旦不完整，`merge_root_projection` 的"新根整份
-/// 装入"就会把一条默认值数组盖到整条轨上。
+/// When the host rebuilds a region sequence, the root track is "renamed", not "deleted".
 #[test]
 fn a_rebuilt_sequence_renames_the_track_instead_of_unbinding() {
     let mut edited = host();
@@ -475,7 +441,7 @@ fn a_rebuilt_sequence_renames_the_track_instead_of_unbinding() {
         .unwrap();
     let revision = state.revision;
 
-    // 宿主销毁并重建了序列：身份不变，id 变了。
+    // The host destroyed and rebuilt the sequence: same identity, new id.
     let current = BTreeMap::from([(
         "track-rebuilt".into(),
         vec![("mod".into(), "source".into())],
@@ -492,7 +458,7 @@ fn a_rebuilt_sequence_renames_the_track_instead_of_unbinding() {
     );
 }
 
-/// **两条候选同样像时仍然不猜**（红线与冷恢复一致）。
+/// Two equally similar candidates are still not guessed (same red line as cold restore).
 #[test]
 fn a_rebuilt_sequence_with_two_equal_candidates_is_still_refused() {
     let mut edited = host();
@@ -514,7 +480,7 @@ fn a_rebuilt_sequence_with_two_equal_candidates_is_still_refused() {
     assert!(!state.params.contains_key("two"));
 }
 
-/// **一张空的绑定图不是证据**：它只说明"这一轮什么都没看到"。
+/// An empty binding graph is not evidence: it only means nothing was seen this round.
 #[test]
 fn an_empty_binding_graph_never_erases_the_edit_state() {
     let state = EditState {
@@ -543,7 +509,7 @@ fn an_extra_region_does_not_invalidate_the_track_identity() {
     let bytes = state.encode().unwrap();
     let mut restored = EditState::default();
     restored.restore(&bytes).unwrap();
-    // 宿主这次交付了**两条**同源 region（分割后的形状）。
+    // The host delivered two regions of the same source this time (the post-split shape).
     let current = BTreeMap::from([(
         "track".into(),
         vec![
@@ -556,11 +522,8 @@ fn an_extra_region_does_not_invalidate_the_track_identity() {
     assert!(!restored.needs_rebind);
 }
 
-/// **T-D2：modification 被宿主重建、源没变时，按源唯一匹配。**
-///
-/// 【为什么要这一档】REAPER 重建 item 会给新的 modification id，而音频源还是同一个
-/// 文件。只按 (modification, source) 对匹配等于"每次重建都失联"；只按源匹配又要
-/// 防止同一文件被两条轨共用 —— 所以只在唯一最大时接受。
+/// T-D2: when the host rebuilt the modification but the source is unchanged, match uniquely by
+/// source. Accepted only for a unique largest overlap (a file may be shared by two tracks).
 #[test]
 fn a_rebuilt_modification_still_matches_by_source_when_unique() {
     let mut edited = host();
@@ -583,16 +546,14 @@ fn a_rebuilt_modification_still_matches_by_source_when_unique() {
     assert_eq!(restored.tracks[0].volume, 0.25);
 }
 
-/// **T-D1 的反面：两条轨并列最大时仍然拒绝。**
-///
-/// 【为什么必须有这一条】放宽"集合相等"之后，唯一还能保护用户的是"平局不猜"。
-/// 两个候选同样像，说明这一轮的图不足以区分它们。
+/// Counterpart of T-D1: two tracks tied for the largest overlap are still rejected; "ties are
+/// not guessed" is what protects the user once set equality is relaxed.
 #[test]
 fn equal_overlap_between_two_tracks_is_still_refused() {
     let mut edited = host();
     edited.tracks[0].volume = 0.25;
     let mut state = EditState::default().merge(&host(), &edited, 0).unwrap();
-    // 保存的是**两条** region。
+    // Two regions were saved.
     state
         .reconcile(&BTreeMap::from([(
             "track".into(),
@@ -605,8 +566,8 @@ fn equal_overlap_between_two_tracks_is_still_refused() {
     let bytes = state.encode().unwrap();
     let mut restored = EditState::default();
     restored.restore(&bytes).unwrap();
-    // 现场拆成两条轨，各带其中一条 —— 交集都是 1、没有任何一条"逐项相等"，
-    // 所以必须拒绝（"挑一个"等于把参数挂到别人的轨上）。
+    // Split into two tracks, each with one region: both overlap 1 and neither is equal, so it
+    // must be rejected (picking one would attach parameters to another track).
     let current = BTreeMap::from([
         ("a".into(), vec![("mod".into(), "source".into())]),
         ("b".into(), vec![("mod-2".into(), "source-2".into())]),
@@ -631,9 +592,8 @@ fn live_membership_change_updates_saved_identity_and_legacy_nonempty_state_is_re
     state.reconcile(&identity).unwrap();
     assert_eq!(state.tracks[0].volume, 0.25);
     assert_eq!(state.bindings["track"].len(), 2);
-    // 第 1 代（按会话轨序号索引、没有持久身份）必须被明确拒绝 —— 它现在走的是
-    // "版本不等于当前代际"那一条，而不是一条单独的 legacy 分支（那条分支永远
-    // 到不了：版本检查在它之前就返回了）。
+    // Generation 1 (indexed by session track ordinal, no persistent identity) must be rejected
+    // explicitly, via the "version differs from the current generation" path.
     let mut legacy = crate::state_codec::decode(&state.encode().unwrap()).unwrap();
     legacy["version"] = serde_json::json!(1);
     let error = state.restore(&repack(&legacy)).unwrap_err();
@@ -641,15 +601,8 @@ fn live_membership_change_updates_saved_identity_and_legacy_nonempty_state_is_re
     assert_eq!(state.revision, 1, "拒绝旧state保留现有编辑");
 }
 
-/// **【第五轮】存档只有一个版本号，别的代际一律拒绝并给出可行动的话。**
-///
-/// VST 版从未发布 ⇒ 没有需要兼容的旧存档 ⇒ 版本阶梯与全部迁移都已删除。
-/// 这条用例同时钉住"写的是**当前**版本号"与"读别的代际时不静默"。
-///
-/// 【为什么断言改成 `STATE_VERSION` 而不是字面量】上一轮把字面量 1 写死在这里，
-/// 而 `restore` 又把 `version == 1` 当成旧格式拒绝 —— 两边各自"正确"，合起来
-/// 就是 `restore(encode(s))` 永远失败（用户：存档一次、参数线回退一次）。
-/// 断言直接引用常量，这类自相矛盾就不可能再被"两边都通过"掩盖。
+/// Other archive generations are rejected with an actionable message; the assertion references
+/// `STATE_VERSION` rather than a literal.
 #[test]
 fn a_foreign_state_version_is_rejected_with_an_actionable_message() {
     let mut state = EditState::default();
@@ -659,13 +612,13 @@ fn a_foreign_state_version_is_rejected_with_an_actionable_message() {
         Some(EditState::STATE_VERSION),
         "存档必须写当前版本号"
     );
-    // 旧 v11 载荷（开发者机子上可能存在）：明确拒绝，且**不覆盖**在线状态。
+    // Old v11 payload (may exist on developer machines): rejected, without overwriting state.
     let mut legacy = value.clone();
     legacy["version"] = serde_json::json!(11);
     let error = state.restore(&repack(&legacy)).unwrap_err();
     assert!(error.contains("cannot be read"), "{error}");
     assert!(error.contains("no migration"), "{error}");
-    // 缺版本：同样是拒绝（version 0 != STATE_VERSION）。
+    // Missing version: rejected too (version 0 != STATE_VERSION).
     let mut missing = value.clone();
     missing.as_object_mut().unwrap().remove("version");
     assert!(state
@@ -681,13 +634,8 @@ fn track_fixture(id: &str) -> Track {
     serde_json::from_value(serde_json::json!({"id": id, "name": id, "order": 0})).unwrap()
 }
 
-/// **I3-3：往返对称 —— 任意一份编辑都必须能被自己读回来。**
-///
-/// 【为什么这条曾经不成立】`encode` 与 `restore` 对"没有身份"用了两套严格度：
-/// 写的那一侧允许 `reconcile` 留下空绑定，读的那一侧却要求每条都有非空绑定，
-/// 于是 `restore(encode(s))` 对 `s` 报错。而 `encode` 自己也会因为同一条记录
-/// 失败 —— 它的调用方 `encode_archive` 把失败降级成**空载荷**，宿主据此把用户的
-/// 全部参数写成"没有编辑"。一条空轨就足够触发：它没有 region ⇒ 没有身份。
+/// I3-3: round-trip symmetry: any edit must be readable by itself. An empty track (no region,
+/// hence no identity) must not make the whole archive fail.
 #[test]
 fn encode_then_restore_round_trips_every_key() {
     let mut state = EditState::default();
@@ -714,17 +662,14 @@ fn encode_then_restore_round_trips_every_key() {
         BTreeSet::from(["T_empty".to_owned()]),
         "只有真正没有身份的那一条进 unbound"
     );
-    // 再存一次仍然带着全部三条（数据不因"认不出是谁的"而被丢掉）。
+    // Saving again still carries all three (data is not dropped for lacking an identity).
     let again = EditState::default().encode().unwrap();
     assert!(!again.is_empty());
     assert_eq!(restored.params.len(), 3);
 }
 
-/// **音高来源键必须跨两个 id 空间**。
-///
-/// 写入口是编辑器时间线（clip/take id 带 `hfs-ui-{pid}-{n}-` 前缀），读入口是
-/// 文档时间线（宿主裸身份）。键一旦按写入侧的形状存下来，读入口就永远查不到 ——
-/// 用户看到的是"把 MIDI Take 转成音高参考块，下一次刷新又变回 MIDI Take"。
+/// Pitch source keys must work across two id spaces: the editor timeline (ids prefixed
+/// `hfs-ui-{pid}-{n}-`) and the document timeline (bare host identity).
 #[test]
 fn pitch_source_keys_are_identical_across_editor_and_document_id_spaces() {
     let editor_clip = "hfs-ui-4242-7-ara-item-{11111111-2222-3333-4444-555555555555}";
@@ -747,11 +692,8 @@ fn pitch_source_keys_are_identical_across_editor_and_document_id_spaces() {
     );
 }
 
-/// **I3-3 的另一半：没有身份的条目不得被"套用"到一条同名的 live 轨上。**
-///
-/// 【为什么这条是红线】`ara-track-N` 是会话内的槽位号，跨会话并不稳定。
-/// 按它猜归属会把参数挂到别人的轨道上 —— 那比"少恢复一条"严重得多。
-/// 正确的处置是：数据留着、不套用、在诊断里报成 `unbound=N`。
+/// Other half of I3-3: an entry without identity must not be applied to a same-named live track
+/// (`ara-track-N` is a per-session slot number).
 #[test]
 fn a_track_without_regions_is_kept_but_never_applied_by_slot_number() {
     let mut state = EditState::default();
@@ -760,7 +702,8 @@ fn a_track_without_regions_is_kept_but_never_applied_by_slot_number() {
     state
         .params
         .insert("ara-track-2".to_owned(), params_fixture());
-    // live 图：这条轨存在，但没有任何 region ⇒ 身份是空向量，存档里也没有记录。
+    // Live graph: the track exists but has no region, so its identity is empty and the archive
+    // has no record either.
     state
         .reconcile(&BTreeMap::from([("ara-track-2".into(), vec![])]))
         .expect("没有身份不是失败");
@@ -778,7 +721,8 @@ fn a_track_without_regions_is_kept_but_never_applied_by_slot_number() {
     assert!(timeline.params_by_root_track.is_empty());
 }
 
-/// 存档只写项目时间 authority：显示数组/旧 atlas 不得回灌成编辑。
+/// The archive writes only the project-time authority: display arrays / the old atlas must not
+/// flow back as edits.
 #[test]
 fn round_trip_keeps_explicit_runs_and_drops_display_arrays() {
     let mut state = EditState::default();
@@ -852,11 +796,8 @@ fn duplicate_saved_track_identities_cannot_collapse_into_one_rebuilt_track() {
     assert!(restored.needs_rebind);
 }
 
-/// **提交闸不能把客户端没提到的静态参数抹掉**（第五轮 P1 的三态合并）。
-///
-/// 【回归对象】`merge_params` 此前整份克隆 `incoming.extra_params`，而条目本身
-/// 是清表之后 `or_default()` 造出来的 —— 客户端只送来它关心的那几个键时，其余
-/// 设置会被一起抹掉。症状与"显示合成丢参数"完全相同：开关自己弹回去。
+/// The commit gate must not wipe static parameters the client did not mention (three-state
+/// merge): `merge_params` used to clone `incoming.extra_params` wholesale.
 #[test]
 fn a_commit_keeps_static_parameters_it_was_not_told_about() {
     let host = host();
@@ -866,7 +807,7 @@ fn a_commit_keeps_static_parameters_it_was_not_told_about() {
     existing.extra_params.insert("synth_mode".into(), 2.0);
     state.params.insert("track".into(), existing);
 
-    // 客户端只送来 synth_mode 一项。
+    // The client sends only `synth_mode`.
     let mut client = host.clone();
     let mut sent = TrackParamsState {
         frame_period_ms: 5.0,
@@ -886,7 +827,7 @@ fn a_commit_keeps_static_parameters_it_was_not_told_about() {
     );
 }
 
-/// 显式删除是唯一的移除方式，且删除意图不残留到在线状态上。
+/// Explicit deletion is the only way to remove a key, and the intent does not linger online.
 #[test]
 fn an_explicit_removal_is_the_only_way_to_drop_a_static_parameter() {
     let host = host();
@@ -920,12 +861,7 @@ fn an_explicit_removal_is_the_only_way_to_drop_a_static_parameter() {
     );
 }
 
-/// **同一份内容必须编码成同一串字节**（第五轮 P2 的判据基础）。
-///
-/// 【为什么这条是正确性而不是性能】`restore_digest` 是"这份载荷与在线状态是否
-/// 相同"的判据，而那个问题决定一次宿主撤销回放要不要覆盖在线权威。`HashMap`
-/// 的迭代顺序每个实例各不相同，不排序就会让同一份内容排出两串不同的字节 ——
-/// 一次**回退**于是会被判成一次**前进**。
+/// The same content must encode to the same bytes (`restore_digest` decides undo overwrites).
 #[test]
 fn the_state_digest_does_not_depend_on_map_insertion_order() {
     fn state(order: [&str; 3]) -> EditState {

@@ -70,9 +70,9 @@ fn ui_inventory_keeps_the_materialized_source_for_game_and_pitch() {
             "inventory replaced the authorized PCM path: {source}"
         );
         assert_eq!(editor.check_source(&source), SourceCheck::Ready);
-        // 【先停 actor 再直接调用】`refresh_ui_geometry` 只在 actor 线程上运行：编辑器时间线
-        // 不参与文档锁序（见 `EditorTimelineLock`），它与 `document.edits` 的两种嵌套只在
-        // 单线程上成立。actor 的 idle pump 同时跑同一函数时，两条线程各持一把、互等另一把。
+        // Stop the actor before calling directly: `refresh_ui_geometry` runs on the actor thread
+        // only (the editor timeline is outside the document lock order, see `EditorTimelineLock`);
+        // two threads running it would each hold one lock and wait for the other.
         editor.queue.send(Job::Close).unwrap();
         editor
             .worker
@@ -100,14 +100,16 @@ fn ui_inventory_keeps_the_materialized_source_for_game_and_pitch() {
     }
 }
 
-/// 同一已打开会话只改变GUI清单代次，读取仍采纳新增/删除；不依赖重开或定时器抢跑。
+/// An already open session whose only change is the GUI inventory generation still adopts
+/// adds/removes on read, without reopening or racing a timer.
 #[test]
 fn inventory_only_read_refreshes_existing_editor_without_resetting_parameter_history() {
     let (model, owner, _) = fixture();
     let document = model.session();
     document.host_undo.pending.store(true, Ordering::Release);
     let editor = owner.editor_session().unwrap();
-    // 暂停idle pump，使测试准确检查命令自身的缓存早退，而非碰巧被后台刷新。
+    // Pause the idle pump so the test checks the command's own cache early-return, not a
+    // background refresh.
     editor.queue.send(Job::Close).unwrap();
     editor
         .worker
@@ -212,7 +214,8 @@ fn inventory_only_read_refreshes_existing_editor_without_resetting_parameter_his
     assert_eq!(params["edit"], json!([35., 45.]));
     document.close();
 }
-/// 已授权生成的波形在mute显示占位期间保留；take更换后不错误沿用旧图。
+/// An authorized waveform is kept while mute shows a placeholder; a take swap never reuses the
+/// old picture.
 #[test]
 fn muted_display_keeps_authorized_waveform_without_reentering_audio_assignment() {
     let (model, owner, _) = fixture();
@@ -273,11 +276,9 @@ fn muted_display_keeps_authorized_waveform_without_reentering_audio_assignment()
     assert!(visible.clips[0].source_path.is_none());
     document.close();
 }
-/// **不变量：一次清单缺席不得淘汰显示波形，连续三轮完整缺席才淘汰。**
-///
-/// 【为什么钉死】`ui_tracks` 会不完整（授权抖动 / folder 后代读失败 / region 尚未
-/// 重发）。旧实现用 `retain(actual)` 把"这一轮没枚举到"直接当删除，于是"静音一个
-/// item 再解除"之后 clip 还在、缓存没了、`source_path` 只能从缓存恢复 ⇒ 永久无波形。
+/// **Invariant: one inventory absence must not evict a display waveform; only three consecutive
+/// complete absences do.** `ui_tracks` can be incomplete, and treating "not enumerated" as
+/// deletion left a clip without cache or waveform after mute and un-mute.
 #[test]
 fn a_display_waveform_survives_a_short_inventory_gap() {
     let (model, owner, _) = fixture();
@@ -313,7 +314,7 @@ fn a_display_waveform_survives_a_short_inventory_gap() {
     editor.retain_display_waveforms(&mut visible, false);
     assert_eq!(editor.display_waveforms.lock_or_recover().len(), 1);
 
-    // 清单整整缺席一轮（静音 / 授权抖动都会造成）。
+    // The inventory is absent for a whole round (mute / authorization jitter).
     Arc::make_mut(
         &mut *document
             .ui_tracks
@@ -332,10 +333,8 @@ fn a_display_waveform_survives_a_short_inventory_gap() {
         "缺席那一轮仍必须从缓存恢复出波形"
     );
 
-    // 【清单缺席**永远**不是删除证据】再连续跑十轮也一样：这条 clip 还在时间线上，
-    // 它只是这一轮没被枚举到。旧判据"连续 N 轮完整缺席 ⇒ 淘汰"正是"静音一下、
-    // 波形永久消失"的来源 —— 而 `complete` 回答的是"枚举方认为覆盖了全部对象"，
-    // 不是"这份清单非空"。
+    // Inventory absence is never deletion evidence, even over ten more rounds: the clip is still
+    // on the timeline (`complete` means "the enumerator covered everything", not "non-empty").
     for _ in 0..10 {
         editor.retain_display_waveforms(&mut visible, true);
     }
@@ -345,7 +344,7 @@ fn a_display_waveform_survives_a_short_inventory_gap() {
         "只要 clip 还在时间线上，清单缺席就不得淘汰缓存"
     );
 
-    // 真正的删除判据是"这条 clip 不在时间线上了"。
+    // The real deletion criterion: the clip is no longer on the timeline.
     visible.clips.clear();
     for _ in 0..super::publish::WAVEFORM_MISS_ROUNDS {
         editor.retain_display_waveforms(&mut visible, true);
@@ -357,7 +356,8 @@ fn a_display_waveform_survives_a_short_inventory_gap() {
     document.close();
 }
 
-/// **不变量：缓存被淘汰后仍能从 `edit_sources` 的 PCM 身份恢复波形。**
+/// **Invariant: after cache eviction the waveform is recoverable from the PCM identity in
+/// `edit_sources`.**
 #[test]
 fn an_evicted_display_waveform_is_restored_from_the_pcm_identity() {
     let (model, owner, _) = fixture();
@@ -395,7 +395,7 @@ fn an_evicted_display_waveform_is_restored_from_the_pcm_identity() {
         .source_path
         .clone()
         .expect("fixture has audio");
-    // 缓存被清空（模拟会话重建 / 三轮缺席之后的淘汰）。
+    // The cache is cleared (simulating a session rebuild / eviction after three absences).
     editor.display_waveforms.lock_or_recover().clear();
     Arc::make_mut(
         &mut *document
@@ -404,8 +404,8 @@ fn an_evicted_display_waveform_is_restored_from_the_pcm_identity() {
     )
     .clear();
     visible.clips[0].source_path = None;
-    // 第二来源：文档级「这条 item 的采样在哪」的事实（present_host_inventory 写的
-    // 就是这一份）。它不依赖显示缓存，也不依赖这一轮清单是否枚举到它。
+    // Second source: the document-level fact "where are this item's samples" (written by
+    // `present_host_inventory`), independent of the display cache and of this round's enumeration.
     let guid = visible.clips[0]
         .id
         .strip_prefix(&format!("{}ara-item-", editor.namespace))
@@ -429,7 +429,8 @@ fn an_evicted_display_waveform_is_restored_from_the_pcm_identity() {
     document.close();
 }
 
-/// 两根的源分析已缓存后切回另一素材，再改隐藏根；不调用reload或原线getter推动应用。
+/// After both roots' source analyses are cached, switch back to another material and edit the
+/// hidden root; no reload or original-line getter drives the apply.
 #[test]
 fn cached_other_track_pitch_applies_after_selection_without_reload_or_parameter_polling() {
     let (model, owners, _ids) = task34_world_fixture();

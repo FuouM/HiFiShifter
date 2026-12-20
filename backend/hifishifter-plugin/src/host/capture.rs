@@ -1,25 +1,12 @@
-//! Capture 编辑后端：宿主既没给原生扩展，也没把本实例绑定到 ARA。
+//! Capture edit backend: the host gave no native extension and this instance is not bound to ARA.
 //!
-//! 【为什么它必须是一等后端】它是**受支持**的形态，不是失败态。宿主把播放中的音频
-//! 从 VST3 输入总线流经插件，插件按 `ProcessContext::projectTimeSamples` 把音频对齐
-//! 到自己的时间轴上。此后一切照常：调参、渲染、导出。
-//!
-//! 【它与 [`super::ara_only::AraOnlyHost`] 的本质差别只有一条】ARA 宿主交给我们
-//! region 几何（位置 / 长度 / 源窗），我们只是不能改；Capture 宿主**一个片段都不
-//! 告诉我们** —— 时间轴上的片段是录制时按连续性自己切出来的。因此
-//! `clip_geometry` 在这一侧是 `false`（见 `HostCapabilities::capture_backend`）。
-//!
-//! 【与 ARA 的关系】两者都实现 [`EditorHost`]，都报告"能听 / 能渲染 / 能调参 / 能导出"。
-//! 差别集中在"片段几何从哪来"这一件事上，所以能力位是唯一需要分叉的地方。
+//! Design notes: docs/backend/hifishifter-plugin/host/capture.md
 
 use hifishifter_kernel::editor::host::{EditorHost, HostCapabilities, HostKind};
 
-/// Capture 后端。
-///
-/// 【为什么是无状态单元结构】与 ARA-only 后端同一个理由：它需要的一切都在别处 ——
-/// 素材在 `hifishifter_capture::CaptureStore` 里，播放位置在 `ProcessContext` 里，
-/// 工程率在 `setupProcessing` 里。保持无状态意味着它没有生命周期，也就没有
-/// "后端失效"这一类 bug。
+/// The Capture backend: a stateless unit struct (material lives in
+/// `hifishifter_capture::CaptureStore`, position in `ProcessContext`, project rate in
+/// `setupProcessing`).
 #[derive(Debug, Default, Clone, Copy)]
 pub(crate) struct CaptureHost;
 
@@ -43,11 +30,9 @@ impl EditorHost for CaptureHost {
 mod tests {
     use super::*;
 
-    /// 这是"Capture 形态下时间线几何没有宿主来源"的唯一出处。
-    ///
-    /// 【为什么钉死 `!clip_geometry`】照抄 `ara_only()` 就会写成 `true`，
-    /// 而后果不是崩溃：前端会去读一份从来不存在于 Capture 形态的宿主几何，
-    /// 表现为"时间线空着但没有任何解释"。这条断言让那次照抄失败在测试期。
+    /// The single source of "timeline geometry has no host origin in Capture". `!clip_geometry`
+    /// is pinned: copying `ara_only()` would yield `true` and the frontend would read a host
+    /// geometry that never exists (an unexplained empty timeline).
     #[test]
     fn the_capture_backend_owns_no_host_clip_geometry() {
         let host = CaptureHost::new();

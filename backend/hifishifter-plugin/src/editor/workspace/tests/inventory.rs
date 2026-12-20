@@ -30,15 +30,8 @@ fn item_source_snapshot_does_not_hold_items_while_waiting_for_regions() {
     document.close();
 }
 
-/// **B4：等得再久也仍然是"在等"，不会升级成一句断言了原因的话。**
-///
-/// 【为什么这条取代了 T14 的两个用例】T14 修的是"曾经有过源的不该走进超时"，
-/// 而超时本身才是病根：它把"我们这一轮没观察到"说成"宿主不会交付了"。那句断言
-/// 在界面上就是"等待宿主提供音频"，于是只要展示侧的身份链断一次，**每一个** clip
-/// 都会被盖上同一句话 —— 用户报的"无论什么情况全部 Clip 都在等"正是它。
-///
-/// 现在等待没有终态：状态恒为 `pending`，等待时长作为读数（`wait_seconds`）发出。
-/// 走的是**任何宿主都会跑**的那一趟（不需要原生扩展）。
+/// **B4: however long the wait, it stays "pending" and never escalates to a terminal cause.**
+/// The wait time is emitted as `wait_seconds`; uses the pass every host runs.
 #[test]
 fn a_clip_that_waits_forever_still_says_it_is_waiting() {
     let document = DocumentSession::new(40_002);
@@ -46,7 +39,7 @@ fn a_clip_that_waits_forever_still_says_it_is_waiting() {
         "clips": [{"id": "ara-region-12", "track_id": "t",
                    "start_sec": 0.0, "length_sec": 1.0}],
     });
-    // 起点早在 60 s 之前：旧实现会在这一轮判成终态。
+    // Start was 60 s ago: the old code would turn terminal this round.
     document.pending_since.lock_or_recover().insert(
         "ara-region-12".to_owned(),
         std::time::Instant::now() - std::time::Duration::from_secs(60),
@@ -65,15 +58,9 @@ fn a_clip_that_waits_forever_still_says_it_is_waiting() {
     );
 }
 
-/// **不变量：一个宿主 item 只呈现一条 clip —— 身份升级窗口内也一样。**
-///
-/// 【为什么这条是回归】宿主里移动 / 分割 / Slip 之后，时间轴上会同时出现
-/// `ara-region-{key}`（映射层按 region key 派生）与 `ara-item-{guid}`（清单侧
-/// 为"还没被认领的 item"造的占位）两条 clip。它们指向**同一个宿主 item**，
-/// 用户看到的就是"编辑前的旧 Clip 与编辑后的新 Clip 都保留在时间轴上"。
-///
-/// 修法有两条腿：占位**复用同一段时间上那条未升级的 clip**（本用例钉的这条），
-/// 以及折叠按宿主实体而不是 id 字符串（下一条用例钉的那条）。
+/// **Invariant: one host item presents exactly one clip, also during the identity upgrade
+/// window.** After a move/split/slip the timeline could hold both `ara-region-{key}` and
+/// `ara-item-{guid}` for the same item ("old and new clip both kept").
 #[test]
 fn a_host_item_presents_exactly_one_clip_during_the_identity_upgrade() {
     let document = DocumentSession::new(40_003);
@@ -91,7 +78,7 @@ fn a_host_item_presents_exactly_one_clip_during_the_identity_upgrade() {
         "bpm":120,"project_sec":1.0
     }))
     .unwrap();
-    // 宿主清单：一条 item，几何与映射出来的那条完全一致。
+    // Host inventory: one item whose geometry equals the mapped one exactly.
     let host = crate::host::MockHost::new();
     host.enable_media();
     host.clear_markers();
@@ -116,22 +103,15 @@ fn a_host_item_presents_exactly_one_clip_during_the_identity_upgrade() {
         1,
         "同一个宿主 item 不得被画成两条 clip（升级窗口内也不行）"
     );
-    // 幂等：再跑一轮不许多出一条。
+    // Idempotent: another round must not add a clip.
     document.present_host_inventory(&mut timeline, "");
     assert_eq!(timeline.clips.len(), 1, "重复呈现必须是幂等的");
 }
 
-/// **不变量：region 形态的残留 clip 必须被剔除，不能与 item clip 并存。**
-///
-/// 【契约反过来了，而且这次是对的】旧实现在这里做"折叠"：把
-/// `ara-region-{key}` 与 `ara-item-{guid}` 认成同一个实体的两个名字，留下有源的
-/// 那一条。那层逻辑存在的**唯一理由**是 clip 有**两个生产者**（映射层按 region 造、
-/// 清单层按 item 造）。
-///
-/// 现在只有一个生产者（`hifishifter_kernel::editor::assembly`），
-/// `ara-item-{guid}` 是唯一形态。一条 region 形态的 clip 只可能是上一轮的残留 ——
-/// 留着它就是"同一个 item 两条 clip"（用户报的"多出来的片段"，而且其中一条
-/// 拖不动：写回报 `no unique directly bound host take`）。
+/// **Invariant: a leftover region-shaped clip must be removed, not coexist with the item clip.**
+/// Clips now have one producer (`hifishifter_kernel::editor::assembly`), `ara-item-{guid}` is the
+/// only shape, so a region-shaped clip is a leftover (it would be undraggable: write-back reports
+/// `no unique directly bound host take`).
 #[test]
 fn a_region_shaped_relic_is_dropped_when_the_host_exposes_items() {
     let document = DocumentSession::new(40_004);
@@ -185,18 +165,12 @@ fn a_region_shaped_relic_is_dropped_when_the_host_exposes_items() {
     );
 }
 
-/// **不变量：一轮呈现里，一条模型轨最多属于一条宿主轨。**
-///
-/// 【现场】两条宿主轨各挂一个实例：轨道 1 有 3 个 item、轨道 2 为空。用户把第 3 个
-/// item 从轨道 1 拖到轨道 2 之后，REAPER 的 ARA 侧不一定立刻跟随 —— 这条 item 的
-/// region 仍报**旧序列**，于是它的 clip 仍挂在旧轨的模型 id 上。旧实现把「clip 的
-/// 模型轨」当唯一权威：轨道 2 的 item 解析出轨道 1 的 id ⇒ 两条宿主轨写进同一条模型
-/// 轨 ⇒ 用户看到的正是「两条轨折成一条、三条 clip 全在它上面」，而且轨道 1 的名字被
-/// 轨道 2 覆盖（那段 write-back 只是在改同一条轨）。
-///
-/// 【契约】宿主清单是**轨道的**权威：一条宿主轨在这份呈现里必须有自己的一行。它认领
-/// 不到**独占**的模型轨时退回自己的宿主身份，并且它名下的 clip 跟着它走 —— 否则
-/// 用户拖过去的 item 会留在原轨上，比「多一行空轨」更难解释。
+/// **Invariant: within one presentation round a model track belongs to at most one host track.**
+/// After the user drags an item to another track, ARA's region may still report the old
+/// sequence, so two host tracks would write into one model track (names overwritten, "two tracks
+/// folded into one"). Contract: the host inventory is the authority for **tracks**; a host track
+/// that cannot claim an **exclusive** model track falls back to its own host identity and its
+/// clips follow it.
 #[test]
 fn two_host_tracks_must_not_collapse_into_one_model_track() {
     let document = DocumentSession::new(41_001);
@@ -218,7 +192,7 @@ fn two_host_tracks_must_not_collapse_into_one_model_track() {
     track_a.items = vec![base.items[0].clone()];
     let mut track_b = base.clone();
     track_b.guid = "{BBBBBBBB-0000-0000-0000-000000000002}".into();
-    // 从未学到过 ARA 身份 —— 这正是「新建 / 空轨」的常态。
+    // Never learned an ARA identity: the normal state of a new/empty track.
     track_b.id = "host-track-{BBBBBBBB-0000-0000-0000-000000000002}".into();
     track_b.name = "轨道 2".into();
     track_b.items = vec![item_b.clone()];
@@ -230,7 +204,7 @@ fn two_host_tracks_must_not_collapse_into_one_model_track() {
         tracks.insert(track_a.guid.clone(), track_a);
         tracks.insert(track_b.guid.clone(), track_b);
     }
-    // ARA 侧滞后：两条 item 的 region 都仍报**第一条**序列。
+    // ARA side lags: both items' regions still report the **first** sequence.
     document
         .clip_ids
         .lock_or_recover()
@@ -292,7 +266,7 @@ fn two_host_tracks_must_not_collapse_into_one_model_track() {
         timeline.tracks.iter().any(|track| track.id == second),
         "它落到的轨道必须真的被呈现出来"
     );
-    // 第一条轨的属性不能被第二条轨覆盖（旧实现里两轮写的是同一行）。
+    // The first track's properties must not be overwritten by the second.
     let first = timeline
         .tracks
         .iter()
@@ -301,11 +275,9 @@ fn two_host_tracks_must_not_collapse_into_one_model_track() {
     assert_eq!(first.name, "轨道 1", "轨道 1 的名字被轨道 2 覆盖了");
 }
 
-/// 离开宿主清单的轨道只该被剔除**一次**，不能被永久记成"宿主轨道"。
-///
-/// 【回归】`ui_known_tracks` 旧实现只做并集：一条曾进过清单、后来离开 folder 的
-/// 轨道会被永久记住，于是每一轮呈现都把它从时间线上剔掉 —— 哪怕它仍有 ARA clip、
-/// 本该作为普通 ARA 轨道显示。
+/// A track leaving the host inventory is removed only **once**, not remembered as a host track
+/// forever. Regression: `ui_known_tracks` only unioned, so a track that left a folder was pruned
+/// every round even with ARA clips.
 #[test]
 fn a_track_leaving_the_host_inventory_is_dropped_once_not_forever() {
     let model = ModelHandle::new();
@@ -346,7 +318,7 @@ fn a_track_leaving_the_host_inventory_is_dropped_once_not_forever() {
         .iter()
         .any(|track| track.id == "host-leaving"));
 
-    // 一条轨道离开清单（例如被拖出 folder），另一条还在 —— 清单非空，本轮照常呈现。
+    // One track leaves the inventory (e.g. dragged out of a folder), another stays.
     Arc::make_mut(
         &mut *document
             .ui_tracks
@@ -369,7 +341,7 @@ fn a_track_leaving_the_host_inventory_is_dropped_once_not_forever() {
         "剔除之后不得永久残留，否则此后每一轮都会被误剔"
     );
 
-    // 关键回归：此后它以普通 ARA 轨道身份出现时必须留得住。
+    // Key regression: afterwards it must stay when it appears as an ordinary ARA track.
     let mut timeline = TimelineState::default();
     timeline.tracks = vec![serde_json::from_value(
         serde_json::json!({"id":"host-leaving","name":"now an ARA track","order":0}),
@@ -386,17 +358,10 @@ fn a_track_leaving_the_host_inventory_is_dropped_once_not_forever() {
     document.close();
 }
 
-/// **清单滞后不删、清单缺席才删。**
-///
-/// 【契约】\`orphan_within_grace\` 的判据是"**见过**没有"：
-///
-/// * 从没见过 ⇒ 保留（宿主刚分割、枚举被节流，不能当删除证据）；
-/// * 见过、这一轮没了 ⇒ 立即撤下（否则就是"宿主里没有、插件里还在"的幽灵）；
-/// * 清单本轮不完整 ⇒ 一律保留（枚举失败不能当删除证据）。
-///
-/// 【为什么存活判据不再看 region】clip 的存在由宿主 item 决定（装配器的唯一输入）。
-/// region 是"这段播放素材的哪一段"，它销毁不销毁都不能让一条已经没有 item 支撑的
-/// clip 继续留在画布上。
+/// **Inventory lag does not delete; inventory absence does.** `orphan_within_grace` asks "was it
+/// **seen**": never seen => keep (the host just split, enumeration throttled); seen and gone this
+/// round => remove at once (no ghost clips); inventory incomplete this round => keep. A clip's
+/// existence is decided by the host item (the assembler's only input), not by regions.
 #[test]
 fn a_clip_whose_item_leaves_the_inventory_is_dropped() {
     let model = ModelHandle::new();
@@ -417,7 +382,7 @@ fn a_clip_whose_item_leaves_the_inventory_is_dropped() {
     )
     .insert(track.guid.clone(), track);
 
-    // 第一轮：item 在清单里 ⇒ clip 出现，并被记为"见过"。
+    // Round one: the item is in the inventory => the clip appears and is marked "seen".
     let mut timeline = TimelineState::default();
     document.present_host_inventory(&mut timeline, "");
     assert!(
@@ -425,7 +390,7 @@ fn a_clip_whose_item_leaves_the_inventory_is_dropped() {
         "清单里有这个 item 时它必须被呈现"
     );
 
-    // 第二轮：宿主不再报告它 ⇒ 已经"见过"，立即撤下。
+    // Round two: the host no longer reports it => already "seen", remove at once.
     for track in Arc::make_mut(
         &mut *document
             .ui_tracks
@@ -443,11 +408,9 @@ fn a_clip_whose_item_leaves_the_inventory_is_dropped() {
     document.close();
 }
 
-/// "在途"必须排除**终态**，否则应用状态会永久停在"进行中"。
-///
-/// 【为什么这条是回归测试】此前 `EditorSession::state` 的 `inventory_pending` 直接数
-/// "缺 `source_path` 的片段"。folder 父轨 / 样本读取失败 / 超期未认领都是终态，永远
-/// 不会再变成 ready ⇒ 状态片永远转圈。现在只有"已开始等待且未超期"的才计入。
+/// "In flight" must exclude **terminal** states, or the app state stays "in progress" forever.
+/// Folder parent / read failure / timeout without claim never become ready; only clips that
+/// started waiting and have not timed out count.
 #[test]
 fn media_in_flight_items_excludes_terminal_states() {
     use std::time::{Duration, Instant};
@@ -460,7 +423,7 @@ fn media_in_flight_items_excludes_terminal_states() {
                     "takes":[{"id":"tk","source_path":source,"source_start_sec":0.,"source_end_sec":0.5}]
                 }))
                 .unwrap();
-        // 扁平字段来自 active take；不物化就测不到"有源"这一档。
+        // Flat fields come from the active take; materialise so "has a source" is testable.
         clip.normalize_takes();
         clip
     };
@@ -468,17 +431,17 @@ fn media_in_flight_items_excludes_terminal_states() {
         clips: vec![clip("ara-item-{G}", None)],
         ..Default::default()
     };
-    // 无 `pending_since` 记录 ⇒ 视为刚进入在途。
+    // No `pending_since` entry => treated as just entered flight.
     assert_eq!(document.media_in_flight_items(&timeline), 1);
 
-    // 超期 ⇒ 终态（`unavailable`），不再计入。
+    // Timed out => terminal (`unavailable`), no longer counted.
     document.pending_since.lock_or_recover().insert(
         "{G}".into(),
         Instant::now() - PENDING_MEDIA_TIMEOUT - Duration::from_secs(1),
     );
     assert_eq!(document.media_in_flight_items(&timeline), 0);
 
-    // 源读取失败 ⇒ 终态，即便还没超期也不计入。
+    // Source read failed => terminal, not counted even before the timeout.
     document.pending_since.lock_or_recover().clear();
     Arc::make_mut(
         &mut *document
@@ -499,7 +462,7 @@ fn media_in_flight_items_excludes_terminal_states() {
         .insert("ara://source".into(), "boom".into());
     assert_eq!(document.media_in_flight_items(&timeline), 0);
 
-    // 有源 ⇒ 不计入；静音片段也不计入。
+    // Has a source => not counted; muted clips are not counted either.
     document.source_failures.lock_or_recover().clear();
     let ready = TimelineState {
         clips: vec![clip("ara-item-{G}", Some("ara://source"))],

@@ -1,15 +1,14 @@
-//! 插件侧日志详细程度命令的**唯一**实现。
+//! The only plugin-side implementation of the log verbosity commands.
 //!
-//! 独立 App 的 `commands/log_settings.rs` 与这里逐字段同形，但插件跑在宿主进程里、
-//! 没有 Tauri `AppHandle`：读侧用 `diagnostics` 的落点与健康度，写侧通过内核事件
-//! 出口广播 `hs:log-settings-changed`，让当前编辑器实例与前端 `frontendLog` 同步。
-//!
-//! `get_log_settings` 必须能在「无」档下工作（只读，不写日志），否则用户无法改回来。
+//! Same shape as the standalone app's `commands/log_settings.rs`, but without a Tauri
+//! `AppHandle`: reads use `diagnostics`, writes broadcast `hs:log-settings-changed` through the
+//! kernel event outlet. `get_log_settings` must work at the "off" level (read-only, no logging),
+//! or the user could not change it back.
 
 use hifishifter_kernel::log_policy::{self, LogVerbosity, PolicySource};
 use serde_json::{json, Value};
 
-/// 插件侧的 `LogSettingsView`：与 App 侧前端类型同形。
+/// Plugin-side `LogSettingsView`, same shape as the App-side frontend type.
 pub fn view(override_error: Option<&str>) -> Value {
     let policy = log_policy::policy();
     let log_file = crate::diagnostics::log_file();
@@ -84,7 +83,7 @@ pub fn get_log_settings() -> Value {
     view(None)
 }
 
-/// 与 App 侧命令同形：参数是前端 `{verbosity}` 载荷（JSON 值）。
+/// Same shape as the App-side command: the argument is the frontend `{verbosity}` payload.
 pub fn set_log_settings(input: &Value) -> Value {
     let Some(raw) = input["verbosity"].as_str() else {
         return view(Some("verbosity missing"));
@@ -101,8 +100,8 @@ pub fn set_log_settings(input: &Value) -> Value {
         return view(Some("failed to save log settings"));
     }
     let payload = view(None);
-    // 内核事件出口按文档私有 id 分流；策略变更是所有会话共享的进程级事实，
-    // 因此借用 `emit_ui_event` 的既有广播路径（前端 hostEvents.listen 同形）。
+    // A policy change is a process-wide fact shared by all sessions, so reuse the existing
+    // broadcast path of `emit_ui_event` (same as frontend hostEvents.listen).
     hifishifter_kernel::events::events().emit("hs:log-settings-changed", payload.clone());
     payload
 }

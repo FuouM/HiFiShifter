@@ -1,11 +1,13 @@
-//! 登记共享库或 bundle 内的模型；插件启动不复制模型库。
+//! Registers the models of the shared library or bundle; plugin start-up does not copy the model
+//! library.
+//!
+//! Design notes: docs/backend/hifishifter-plugin/editor/resources.md
 use std::path::PathBuf;
-/// 模型只登记一次，不初始化推理设备，不改变用户文件或系统路径。
+/// Registers models once; no inference device is initialized and no user file or system path is
+/// changed.
 pub(crate) fn initialize_models() {
-    // 【为什么是 2 而不是 4】这个上限约束的是**每条 ONNX 会话**的 intra-op 线程；
-    // 插件进程里同时还有宿主线程、准备池、音频线程。单条会话给 2 条已经能跑满
-    // DirectML 的 CPU 回退段，4 条只会和宿主抢核，并把进程线程数推高。可用
-    // `HIFISHIFTER_ORT_THREADS` 在排障时临时调大（见 `host_threads`）。
+    // Intra-op threads per ONNX session default to 2 (not 4); `HIFISHIFTER_ORT_THREADS` raises it
+    // for troubleshooting (see the design notes).
     hifishifter_kernel::vocoder_ort_session::set_host_thread_budget(
         std::env::var("HIFISHIFTER_ORT_THREADS")
             .ok()
@@ -25,7 +27,8 @@ pub(crate) fn initialize_models() {
         return;
     }
     let _startup_span = crate::startup::Span::new("models.register", 0, 0);
-    // FCPE自身还会异步预热；其迟到线程与WebView回调一样不能进入已卸载的DLL。
+    // FCPE also warms up asynchronously; its late threads, like WebView callbacks, must not
+    // enter an unloaded DLL.
     #[cfg(all(windows, not(test)))]
     if let Err(error) = pin_analysis_code() {
         crate::log_line(&format!("Plugin module pin failed: {error}"));
@@ -38,17 +41,19 @@ pub(crate) fn initialize_models() {
         return;
     };
     match hifishifter_kernel::model_store::resolve_and_register_without_publish(&directory) {
-        // 来源描述由内核统一给（来源 + 目录 + 版本 + 是否刚发布）：App 与插件的
-        // 日志行必须长得一样，否则"模型到底从哪儿来的"每次都要分两处读。
+        // The kernel supplies the origin description (source, directory, version, freshly
+        // published): App and plugin log lines must look alike.
         Ok(origin) => {
             REGISTERED.store(true, Ordering::Release);
             crate::log_line(&format!("models: {}", origin.describe()));
         }
-        // 模型不可用不该让插件窗口起不来：编辑与界面照常，推理相关的操作各自报错。
+        // Unavailable models must not stop the plugin window: editing and UI work, inference
+        // operations report their own errors.
         Err(error) => crate::log_line(&format!("models unavailable: {error}")),
     }
 }
-/// 固定本引擎到REAPER退出；不保留UI/实例worker，不支持运行中热更新。
+/// Pins this engine until REAPER exits; no UI/instance worker is kept and no hot update while
+/// running.
 #[cfg(all(windows, not(test)))]
 pub(crate) fn pin_analysis_code() -> Result<(), String> {
     use windows::core::PCWSTR;
@@ -68,14 +73,9 @@ pub(crate) fn pin_analysis_code() -> Result<(), String> {
     })
     .clone()
 }
-/// 本模块自己的装载路径（Windows `GetModuleFileNameW`，Unix `dladdr`）。
-///
-/// 【为什么不用 `std::env::current_exe`】插件跑在宿主进程里，那是**宿主**的路径。
-/// 【为什么不用 `/proc/self/maps`】只有 Linux 有；dladdr 两个平台都有。
-/// 本模块二进制的装载路径（资源根与 WebView profile 反查的输入）。
-///
-/// 【为什么 pub】模块入口住在格式外壳 crate（`hifishifter-vst3` / `hifishifter-clap`），
-/// 资源根登记发生在壳的初始化序列里，壳需要自己"在哪"这一事实。
+/// Load path of this module's binary (Windows `GetModuleFileNameW`, Unix `dladdr`); input of the
+/// resource root and WebView profile lookup. Public because the format shell crates need to know
+/// where they are (see the design notes).
 pub fn module_path() -> Result<PathBuf, String> {
     #[cfg(all(windows, not(test)))]
     {
@@ -103,8 +103,8 @@ pub fn module_path() -> Result<PathBuf, String> {
     {
         use std::ffi::CStr;
         let mut info = std::mem::MaybeUninit::<libc::Dl_info>::uninit();
-        // SAFETY: dladdr 只写它自己的 out 参数；地址取自本 crate 内的函数，
-        // 必然落在本模块的映射区间里。
+        // SAFETY: dladdr writes only its own out parameter; the address is a function in this
+        // crate, so it lies in this module's mapped range.
         let found = unsafe {
             libc::dladdr(
                 initialize_models as *const () as *const libc::c_void,
@@ -114,12 +114,12 @@ pub fn module_path() -> Result<PathBuf, String> {
         if found == 0 {
             return Err("plugin module path unavailable".into());
         }
-        // SAFETY: found != 0 时 dladdr 已把 info 初始化完毕。
+        // SAFETY: with found != 0 dladdr has initialized info.
         let info = unsafe { info.assume_init() };
         if info.dli_fname.is_null() {
             return Err("plugin module path unavailable".into());
         }
-        // SAFETY: dli_fname 指向 dladdr 内部的 NUL 结尾字符串。
+        // SAFETY: dli_fname points to a NUL-terminated string inside dladdr.
         Ok(PathBuf::from(
             unsafe { CStr::from_ptr(info.dli_fname) }
                 .to_string_lossy()
@@ -135,13 +135,8 @@ pub fn module_path() -> Result<PathBuf, String> {
     }
 }
 
-/// 模型清单目录（`<资源根>/models`）。
-///
-/// 【为什么不再自己拼 `Contents/Resources`】资源根只有一个实现：
-/// `hifishifter_plugin_core::resource_root`。它按**模块形态**解析 —— VST3 是
-/// `Contents/Resources`，CLAP 是同级 `<stem>-resources` —— 而这里曾经写死 VST3 的
-/// 布局，于是 CLAP 实例永远找不到 `models.json`（日志里只有一行"模型不可用"，
-/// 音高分析与声码器静默降级）。布局的答案只该有一个。
+/// Model manifest directory (`<resource root>/models`); the resource root is resolved by
+/// `hifishifter_plugin_core::resource_root` only (see the design notes).
 fn model_directory() -> Result<PathBuf, String> {
     #[cfg(test)]
     {
@@ -153,12 +148,9 @@ fn model_directory() -> Result<PathBuf, String> {
     }
 }
 
-/// 前端产物目录（`<资源根>/frontend`）。
-///
-/// 【`HIFISHIFTER_PLUGIN_EDITOR_ASSETS` 覆盖】开发时前端产物在 `frontend/dist`，
-/// 与 bundle 的相对位置无关。这个变量**只接受绝对路径**：相对路径会随宿主的 CWD
-/// 变化，而那正是"开发环境能开、用户机白屏"的经典成因。覆盖逻辑在
-/// `resource_root::editor_override` 里，两种格式同一份。
+/// Frontend build directory (`<resource root>/frontend`). The `HIFISHIFTER_PLUGIN_EDITOR_ASSETS`
+/// override accepts absolute paths only (logic in `resource_root::editor_override`, shared by both
+/// formats).
 pub(crate) fn frontend_directory() -> Result<PathBuf, String> {
     #[cfg(test)]
     {

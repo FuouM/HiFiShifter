@@ -14,13 +14,9 @@ fn bare(name: &str) -> Stroke {
     }
 }
 
-/// **不变量：记下来的"上一个宿主焦点窗口"优先于主窗口。**
-///
-/// 【为什么钉死】VEGAS 的日志证明目标**已经是**主窗口（`class=Vegas.Class.Frame`）
-/// 却仍然 `no-response` —— 说明"投给谁"还有一层没用上：用户按键之前正在用的那个
-/// 宿主窗口。这个句柄本来就记着（`WM_KILLFOCUS` 的 wParam），此前没有投递路径用过。
-///
-/// 句柄 0 与非法句柄必须落回 `RootOwner`，而不是"投进虚空"。
+/// Invariant: the recorded "previous host focus window" takes priority over the main window
+/// (VEGAS logs showed the main window as target and still `no-response`).
+/// Handle 0 and invalid handles must fall back to `RootOwner`, not go nowhere.
 #[test]
 fn a_missing_previous_focus_falls_back_to_the_root_owner() {
     let editor = HWND(std::ptr::null_mut());
@@ -37,10 +33,8 @@ fn a_missing_previous_focus_falls_back_to_the_root_owner() {
     );
 }
 
-/// **不变量：租不到焦点就不注入，而且不留下任何状态。**
-///
-/// 【为什么钉死】`FocusLoan` 是 RAII：失败路径必须自己把 `AttachThreadInput` 解掉。
-/// 这里用非法句柄走一遍失败分支 —— 它同时证明"拿不到焦点时返回 None"这条契约。
+/// Invariant: no injection when focus cannot be borrowed, and no state is left behind
+/// (`FocusLoan` is RAII; the failure path must detach `AttachThreadInput` itself).
 #[test]
 fn a_focus_loan_is_refused_when_the_target_is_not_a_window() {
     let editor = HWND(std::ptr::null_mut());
@@ -48,10 +42,8 @@ fn a_focus_loan_is_refused_when_the_target_is_not_a_window() {
     assert!(FocusLoan::take(editor, target).is_none());
 }
 
-/// **不变量：lParam 的位域逐位正确。**
-///
-/// 【为什么钉死】宿主用 lParam 判断"这是不是抬起""是不是扩展键"。位域错一位，
-/// 宿主会把它当成另一个键 —— 而表现只是"按了没反应"，最难查的一类。
+/// Invariant: the lParam bit fields are right bit by bit (one wrong bit makes the host read
+/// another key, shown only as "nothing happened").
 #[test]
 fn the_lparam_bitfields_match_the_win32_contract() {
     let space = VirtualKey {
@@ -59,9 +51,9 @@ fn the_lparam_bitfields_match_the_win32_contract() {
         scan: 0x39,
         extended: false,
     };
-    // 按下：重复 1、扫描码 0x39、非扩展、前一状态 0、转换状态 0。
+    // Down: repeat 1, scan code 0x39, not extended, previous state 0, transition 0.
     assert_eq!(key_lparam(space, false), 0x0039_0001);
-    // 抬起：前一状态与转换状态都置 1，最高位因此为 1 —— 必须仍是**无符号**拼法。
+    // Up: previous state and transition both 1, so the top bit is 1; still must be unsigned.
     assert_eq!(key_lparam(space, true) as u32 as u64, 0xC039_0001);
 
     let left = VirtualKey {
@@ -73,10 +65,8 @@ fn the_lparam_bitfields_match_the_win32_contract() {
     assert_eq!(key_lparam(left, true) as u32 as u64, 0xC14B_0001);
 }
 
-/// **不变量：键表里每一项都有虚拟键码。**
-///
-/// 【为什么是回归测试】表与换算各写一份时，最容易发生的漂移是"表里加了、换算忘了"，
-/// 表现是那个键按了毫无反应、且没有任何提示。
+/// Invariant: every table entry has a virtual key code (guards "added to the table, forgot the
+/// conversion").
 #[test]
 fn every_relayable_code_has_a_virtual_key() {
     for name in super::super::strokes::relayable_codes() {
@@ -88,7 +78,7 @@ fn every_relayable_code_has_a_virtual_key() {
     }
 }
 
-/// 方向键/翻页键是扩展键，文本类不是 —— 宿主编排逻辑依赖这个分类。
+/// Arrow and paging keys are extended, text keys are not; the host depends on this split.
 #[test]
 fn navigation_keys_are_extended_and_text_keys_are_not() {
     for name in ["Space", "Enter", "Tab", "Escape", "Backspace"] {
@@ -110,23 +100,23 @@ fn navigation_keys_are_extended_and_text_keys_are_not() {
     }
 }
 
-/// 功能键与小键盘落在 VK 的两个连续区间上。
+/// Function keys and numpad fall on two contiguous VK ranges.
 #[test]
 fn function_and_numpad_keys_land_on_the_vk_ranges() {
     assert_eq!(virtual_key(code("F1")).unwrap().code, 0x70);
     assert_eq!(virtual_key(code("F24")).unwrap().code, 0x87);
     assert_eq!(virtual_key(code("Numpad0")).unwrap().code, 0x60);
     assert_eq!(virtual_key(code("Numpad9")).unwrap().code, 0x69);
-    // 小键盘回车与主键盘回车同码，只有扩展位能区分。
+    // Numpad Enter shares the VK with main Enter; only the extended bit tells them apart.
     assert_eq!(virtual_key(code("NumpadEnter")).unwrap().code, VK_RETURN.0);
     assert!(virtual_key(code("NumpadEnter")).unwrap().extended);
     assert!(!virtual_key(code("Enter")).unwrap().extended);
 }
 
-/// 投递前的拒绝必须给出**结构化**原因，而不是 panic 或静默。
+/// A rejection before posting must give a structured reason, not panic or stay silent.
 #[test]
 fn a_dead_window_is_refused_rather_than_posted_to() {
-    // 0 号句柄不是窗口：必须得到明确原因，不能投递、不能 panic。
+    // Handle 0 is not a window: a clear reason, no post, no panic.
     let mut escape = WindowsEscape;
     assert_eq!(
         escape.escape(0, None, &bare("Space"), false),
@@ -134,17 +124,15 @@ fn a_dead_window_is_refused_rather_than_posted_to() {
     );
 }
 
-/// **不变量：拿不到宿主窗口时，交还必须失败而不是假装成功。**
-///
-/// 【为什么钉死】"把键盘交给宿主"唯一的失败形态就是**什么都没发生**。若这里
-/// 返回 `Ok`，调用方会告诉用户"已交还"，而焦点其实还在插件里。
+/// Invariant: without a host window, handing back fails instead of pretending (`Ok` would tell
+/// the user "handed back" while focus stays in the plugin).
 #[test]
 fn an_empty_window_handle_is_refused_instead_of_reported_as_handed_back() {
     let mut escape = WindowsEscape;
     assert_eq!(escape.focus_host(0, None), Err(EscapeError::NoHostWindow));
 }
 
-/// 记下来的"上一个焦点窗口"若已销毁，绝不能被当成目标。
+/// A destroyed "previous focus window" must never be taken as a target.
 #[test]
 fn a_dead_previous_focus_target_is_never_used() {
     let dead = HWND(std::ptr::null_mut());
@@ -153,19 +141,15 @@ fn a_dead_previous_focus_target_is_never_used() {
     assert!(!focus_target_belongs_to(dead, editor, host));
 }
 
-/// **不变量：前台判据看的是"窗口树归属"，不是"等于主窗口"。**
-///
-/// 【为什么这是本轮的关键回归】插件通常活在自己的顶层窗口里（宿主的 FX 链 /
-/// 插件浮窗），那个窗口才是前台；而投递目标是它的 **root owner**（宿主主窗口）。
-/// 两者恒不相等 —— 旧判据因此在浮窗形态下**一次都没投递过**，而那正是"让路按了
-/// 没反应"的直接原因。
+/// Invariant: the foreground criterion is window tree membership, not equality with the main
+/// window (the old equality check never posted in the floating form).
 #[test]
 fn a_foreground_window_is_accepted_by_tree_membership_not_by_equality() {
-    // 句柄 0 一律拒绝（没有前台窗口 / 没有宿主）。
+    // Handle 0 is always rejected (no foreground window / no host).
     let host = HWND(std::ptr::dangling_mut::<core::ffi::c_void>());
     assert!(!belongs_to_host_tree(HWND::default(), host, host));
     assert!(!belongs_to_host_tree(host, host, HWND::default()));
-    // 非窗口句柄：四个查询都会失败或返回 null ⇒ 必须拒绝，而不是"碰巧通过"。
+    // Non-window handle: all four queries fail or return null => must reject, not pass by luck.
     let stranger = HWND(std::ptr::without_provenance_mut(2));
     assert!(
         !belongs_to_host_tree(stranger, host, host),
@@ -173,18 +157,14 @@ fn a_foreground_window_is_accepted_by_tree_membership_not_by_equality() {
     );
 }
 
-/// **不变量：带修饰的组合允许外送（走注入），`Meta` 不允许。**
-///
-/// 【为什么与上一轮不同】合成消息确实不能忠实转交组合键（不更新异步键状态），
-/// 但注入可以 —— 所以"带修饰"不再是**拒绝**的理由，而是"必须走注入"的理由
-/// （见 `escape` 里的两条路）。`Meta`（Win 键）仍然拒绝：它带系统级副作用，
-/// 外送一次就可能把开始菜单弹出来。
+/// Invariant: modified chords may be sent out (via injection), `Meta` may not (it has system
+/// side effects and could open the Start menu).
 #[test]
 fn a_modified_stroke_is_relayed_but_meta_is_refused() {
     let mut escape = WindowsEscape;
     let mut stroke = bare("Space");
     stroke.ctrl = true;
-    // 句柄 0 不是窗口 ⇒ 走到「找不到宿主窗口」，而不是「这个键不支持」。
+    // Handle 0 is not a window => "host window not found", not "key unsupported".
     assert_eq!(
         escape.escape(0, None, &stroke, false),
         Err(EscapeError::NoHostWindow)

@@ -32,16 +32,12 @@ fn an_identity_mismatch_during_restore_is_reported_as_pending() {
         );
     }
 }
-/// **门控清零必须是"淡到零"，而不是阶跃到零。**
-///
-/// 【为什么这是问题一的直接回归】`vst3.rs` 曾在门控分支里"先去咔、再
-/// `clear_outputs`"：去咔把前 64 帧写好，紧接着的清零又把它们抹掉 —— 输出仍然是
-/// 一次纯阶跃。`apply_gate_fade_out` 自己写满整块，调用方因此不再清零。
+/// Gate clearing must fade to zero, not step (`apply_gate_fade_out` fills the whole block itself).
 #[test]
 fn the_emit_gate_fades_to_zero_instead_of_stepping() {
     let owner = insert_owner();
     let stream = ProcessStream::Realtime;
-    // 块长 8（< 64）：门控必须在**本块内**淡到零，不能把非零尾巴留下。
+    // Block length 8 (< 64): the gate must fade to zero within this block.
     let frames = 8;
     let mut left = [1.0_f32; 8];
     let mut right = [1.0_f32; 8];
@@ -51,13 +47,7 @@ fn the_emit_gate_fades_to_zero_instead_of_stepping() {
         silence_flags: 0,
         channel_buffers: planes.as_mut_ptr(),
     };
-    // 直接把"上一块输出的尾巴"置成满幅。
-    //
-    // 【为什么不再先跑一块】首块是**我们算出来的内容**时会按
-    // `OUTPUT_FIRST_BLOCK_FADE_FRAMES`（5 ms = 240 帧）淡入，而本用例的块长是 8 帧
-    // —— 淡化会横跨 30 块，尾巴里存的是那条上升斜坡。用它去验"淡出单调下降"没有
-    // 意义（斜坡上升 × 增益下降，结果不单调）。这里要验的是**门控淡出**本身，
-    // 所以尾巴直接置成稳态满幅。
+    // Set the tail to steady full scale directly (a first block would leave a rising fade-in ramp).
     for channel in 0..2 {
         for index in 0..super::DECLICK_HISTORY_FRAMES {
             owner.declick[stream.index()].tail[channel][index]
@@ -83,13 +73,8 @@ fn the_emit_gate_fades_to_zero_instead_of_stepping() {
     assert_eq!(left[frames - 1], 0.0, "块内必须精确落到零");
 }
 
-/// **连续两次门控淡出，第二次必须从零开始（不得重放冻结的尾巴）。**
-///
-/// 【为什么这是那个"嗡鸣"的判据】`apply_gate_fade_out` 读的是尾巴里**最新**的那
-/// `fade` 帧（`DECLICK_HISTORY_FRAMES - fade ..`），而它此前只清**最旧**的 64 帧
-/// （`0..OUTPUT_DECLICK_FRAMES`）。于是第二块起，同一段冻结的尾巴被反复读出、反复
-/// 淡出：周期 = 块长（848 帧 ≈ 18 ms），听感是约 57 Hz 的嗡鸣，而 `any_signal`
-/// 恒为真还让宿主以为这一块有内容。
+/// Two consecutive gate fade-outs: the second must start from zero (no replay of a frozen tail,
+/// which made a hum at block-length period).
 #[test]
 fn the_gate_fade_clears_the_newest_tail() {
     let owner = insert_owner();
@@ -113,7 +98,7 @@ fn the_gate_fade_clears_the_newest_tail() {
         owner.apply_gate_fade_out(stream, &mut crate::audio_abi::output_bus(&mut bus), frames)
     };
     assert!(left[0] > 0.0, "第一块应当从上一块的尾巴淡出");
-    // 第二块：尾巴已经被清零，所以整块必须是零（而不是同一段尾巴再淡一次）。
+    // Second block: the tail was cleared, so the whole block must be zero.
     left.fill(1.0);
     right.fill(1.0);
     unsafe {
@@ -127,12 +112,8 @@ fn the_gate_fade_clears_the_newest_tail() {
     assert_eq!(bus.silence_flags, 3, "全零时如实报静音位");
 }
 
-/// **块长变化不算内容变化。**
-///
-/// 【为什么这是重复抑制失效的直接原因】`block_activity_hash` 把块长拌进了指纹，
-/// 而 `allow_output_for` 的重复判据又要求块长**完全相等**。VEGAS 的块长在
-/// 1200/848 之间交替（日志实测），于是同一份内容被判成"在变"、`same` 每块为假、
-/// 停播时每块都被当成新内容放行。
+/// A block length change is not a content change (VEGAS alternates 1200/848; identical content must
+/// still count as repeated).
 #[test]
 fn a_block_length_change_is_not_a_content_change() {
     let samples: &'static [f32] = Box::leak(vec![0.25_f32; 1200].into_boxed_slice());
@@ -162,11 +143,8 @@ fn a_block_length_change_is_not_a_content_change() {
         "同一份内容换个块长仍然是同一份内容"
     );
 }
-/// **预取块不因 `kPlaying == 0` 被静音（bound 实例同样适用）。**
-///
-/// 【为什么必须覆盖 bound】REAPER 的 ARA 播放渲染器就在预取流上工作；它会把输出
-/// 缓存下来稍后播放。按 `kPlaying` 清零等于往缓存里写静音 —— 用户听到的是
-/// "有概率完全没声音"。实时流仍保持"停播即静音"。
+/// Prefetch blocks are not muted by `kPlaying == 0` (bound instances too; REAPER caches them);
+/// the realtime stream keeps "silent when stopped".
 #[test]
 fn a_bound_instance_does_not_silence_a_prefetch_block_without_k_playing() {
     let owner = insert_owner();
@@ -214,13 +192,8 @@ fn a_bound_instance_does_not_silence_a_prefetch_block_without_k_playing() {
     );
 }
 
-/// **位置在推进的实时块，不能因为 `kPlaying` 缺席被整块清零。**
-///
-/// 【为什么这是"每隔一小会儿一个静音断点"的回归】bound（ARA）实例的实时流此前只读
-/// `kPlaying`。宿主会在预取 / 擦洗 / 循环折返上合法地报 `kPlaying == 0`，而那些块
-/// **照样会被播出来** —— 于是每一块被误判的块都被 `apply_gate_fade_out` 写满整块零。
-/// 位置判据（`allow_output`）本来就只认"这一块是不是新内容"，两者取或之后，只有
-/// "既没有播放位、位置也不推进"才会静音。
+/// A realtime block whose position advances must not be zeroed for lack of `kPlaying` (the two
+/// criteria are ORed; hosts report `kPlaying == 0` on scrub / loop wrap yet play those blocks).
 #[test]
 fn a_bound_instance_emits_a_rolling_block_without_k_playing() {
     let owner = insert_owner();
@@ -245,7 +218,8 @@ fn a_bound_instance_emits_a_rolling_block_without_k_playing() {
         owner.capture_should_emit(Some(rolling), false),
         "位置在推进就是新内容：播放位缺席不能把它清成零"
     );
-    // 同一块但位置钉住（停播光标反复重写）仍然必须静音 —— 那是嗡鸣形态，不是新内容。
+    // The same block with the position pinned (a stopped cursor rewriting) must still be muted:
+    // the hum shape, not new content.
     let pinned = BlockEvidence {
         position: 48_000,
         phase: TransportPhase::Resting,
@@ -258,16 +232,12 @@ fn a_bound_instance_emits_a_rolling_block_without_k_playing() {
     );
 }
 
-/// **快照就绪探测必须查"实际会被读取的那一份"。**
-///
-/// 【为什么是 48 kHz】`snapshot_index_for_rate` 对 48 kHz 及倍率返回 1。此前
-/// `capture_stage` 固定查 `snapshots[0]`，于是"48 kHz 那份还没就绪"会被判成
-/// 就绪 ⇒ `layered == false` ⇒ 预清后逐样本写零。
+/// The snapshot readiness probe must check the publisher actually read (`snapshot_index_for_rate`).
 #[test]
 fn the_snapshot_readiness_probe_uses_the_publisher_that_is_read() {
     let owner = insert_owner(); // setup_rate = 48 kHz
     assert_eq!(owner.snapshot_index_for_rate(48_000.0), 1);
-    // 只发布 44.1 kHz 那一份：48 kHz 工程实际读的是索引 1，必须报"未就绪"。
+    // Publish only the 44.1 kHz one: a 48 kHz project reads index 1 and must report "not ready".
     owner.snapshots[0]
         .publish(crate::render::snapshot::PlaybackSnapshot {
             sample_rate: 44_100,
@@ -289,7 +259,7 @@ fn the_snapshot_readiness_probe_uses_the_publisher_that_is_read() {
     );
 }
 
-/// **恢复失败必须变成可读状态，而不是一行日志。**
+/// A restore failure must become a readable state, not a log line.
 #[test]
 fn a_failed_restore_is_reported_not_swallowed() {
     let owner = insert_owner();
@@ -304,10 +274,7 @@ fn a_failed_restore_is_reported_not_swallowed() {
     assert_eq!(applied, 0, "失败不能计入已应用");
 }
 
-/// **ARA 实例首次发布快照必须改变输出 token。**
-///
-/// 【为什么是问题一的 ARA 版本】bound 实例的仲裁恒为 `Untouched`；token 只含"种类"
-/// 时，快照从无到有（此前逐样本写零）不会触发去咔，用户听到的是从零到有声的硬切。
+/// The first snapshot publication of an ARA instance must change the output token (de-click).
 #[test]
 fn an_ara_snapshot_publish_changes_the_output_token() {
     let owner = insert_owner();
@@ -321,10 +288,8 @@ fn an_ara_snapshot_publish_changes_the_output_token() {
     );
 }
 
-/// **[capture] ctx 必须把宿主给的时间字段如实报出来。**
-///
-/// 【为什么这条要有】排查"起播窗口/位置钉住"时唯一的硬事实是**宿主到底给了什么**。
-/// 这一行此前根本不存在，于是每一轮都只能靠"用户再听一遍"猜是哪一种形状。
+/// `[capture] ctx` must report the time fields the host gave faithfully: the hard fact when
+/// investigating start windows / pinned positions.
 #[test]
 fn the_context_line_reports_the_host_time_fields() {
     let owner = insert_owner();
@@ -377,24 +342,17 @@ fn the_context_line_reports_the_host_time_fields() {
     assert!(line.contains("counted=0"), "{line}");
 }
 
-/// **计数器没有预算：宿主位置冻结、但音频在流动时，位置必须一直前进。**
-///
-/// 【这是问题 2 的正面验收】非实时事件 FX 的**离线预览**（process mode 2）里，宿主 `kPlaying` 恒为 0、
-/// `projectTimeSamples` 恒为 7.375 s，唯一能推进位置的只有计数器。旧实现给它两笔
-/// 各 1 秒的预算（`advance_limit` / `activity_budget`），于是捕获在**恰好 1.000 秒**
-/// 处被切断：日志里 `counted_blocks=40 counted_frames=48000`（40 × 1200 = 48000），
-/// 随后位置弹回锚点并永久钉住 —— 用户听到的是 25 ms 一段的无限重复。
-///
-/// 【为什么这一条与下一条并不矛盾】下一条钉的是"逐块完全相同的**非零**内容"（FL
-/// Studio 的停播形状）。两者的区别是**事实**：内容在变 ⇒ 时间在走；内容逐块相同
-/// ⇒ 时间没走。预算把这两件事混成了一个与宿主无关的秒数。
+/// The counter has no budget: with a frozen host position and flowing audio the position keeps
+/// advancing (offline preview, process mode 2: `kPlaying` 0 and a fixed `projectTimeSamples`; the
+/// old 1-second budgets cut the capture at exactly 1.000 s). Changing content means time is moving.
 #[test]
 fn the_counter_is_not_budgeted() {
     let owner = insert_owner();
     let stream = ProcessStream::Offline;
     let rate = 48_000.0_f64;
     let frames = 512_usize;
-    // 第一块只建立内容指纹的基线（生产路径同样如此：`note_activity` 在几何之前调用）。
+    // The first block only establishes the content fingerprint baseline (as in production:
+    // `note_activity` runs before geometry).
     owner.streams[stream.index()].note_activity(0xDEAD_BEEF);
     owner.streams[stream.index()].note_block_silence(false);
     let first = owner.note_stream_geometry(
@@ -409,7 +367,7 @@ fn the_counter_is_not_budgeted() {
     );
     assert_eq!(first.position, 1_000, "起播块的位置就是宿主报的那个");
     let mut last = first.position;
-    // 3 秒（约 282 块）：远超旧实现那两笔 1 秒预算。
+    // 3 seconds (about 282 blocks): far beyond the old two 1-second budgets.
     let blocks = (rate * 3.0 / frames as f64) as u64;
     for index in 0..blocks {
         owner.streams[stream.index()].note_activity(index);
@@ -449,11 +407,7 @@ fn the_counter_is_not_budgeted() {
     );
 }
 
-/// **真实播放（`kPlaying` 为真）时，计数器不受起播窗口限制。**
-///
-/// 【为什么必须钉住这一条】收紧"内容在流动"这条证据时，最容易顺手把真实播放
-/// 一起收掉 —— 那会让宿主位置读数滞后时输出停在原地（听感是持续的卡顿）。
-/// `kPlaying` 是这两件事唯一可靠的分界：宿主说 transport 在走，就允许接着数。
+/// With real playback (`kPlaying` true) the counter is not limited by the start window.
 #[test]
 fn a_rolling_transport_may_keep_advancing_the_counter() {
     let owner = insert_owner();
@@ -491,14 +445,8 @@ fn a_rolling_transport_may_keep_advancing_the_counter() {
     );
 }
 
-/// **同一份内容重新发布一次，不得被当成"换源"。**
-///
-/// 【为什么这是那个周期性"咔"的判据】`output_token` 此前编的是 `generation`
-/// （发布次数）。于是同一份素材被重新合成一次（曲线没变、只是版本号动了）就让
-/// token 变，`apply_output_declick` 装填一次 64 帧接缝 —— 现场日志里每 0.68 s
-/// 一次，`max_step` 最高 0.2264（满幅 23%）。
-///
-/// 判据必须问**内容**，不是问发布了几次。
+/// Re-publishing the same content must not count as a source switch (the token encodes content,
+/// not the publish count).
 #[test]
 fn re_publishing_the_same_content_does_not_arm_a_seam() {
     let owner = insert_owner();
@@ -520,7 +468,8 @@ fn re_publishing_the_same_content_does_not_arm_a_seam() {
     );
 }
 
-/// **内容真的变了，token 必须变。** 上一条的防线：别把"不装缝"做成了"永不装缝"。
+/// When content really changed the token must change (guard of the previous case: "no seam" must
+/// not become "never a seam").
 #[test]
 fn publishing_different_content_changes_the_token() {
     let owner = insert_owner();
@@ -542,12 +491,8 @@ fn publishing_different_content_changes_the_token() {
     );
 }
 
-/// **诊断（基准测试 / 预热）进行中，实时输出必须静音，离线渲染不受影响。**
-///
-/// 【为什么必须有】`diagnostics_busy` 的模块文档一直承诺"插件 process 也消费它"，
-/// 但此前全插件 crate 没有任何读点 —— 承诺是假的，用户在插件里跑基准测试时实时
-/// 通路照常出声（并且被诊断抢时间片）。这条测试钉住静音判据的两个半边：实时流
-/// 受 `diagnostics_busy` 门控，离线流（导出/bounce 的产物）**永远不**受它影响。
+/// During diagnostics (benchmark / warm-up) realtime output is silent while offline rendering is
+/// unaffected (offline streams are never gated by `diagnostics_busy`).
 #[test]
 fn realtime_output_silences_while_a_diagnostic_runs_and_offline_does_not() {
     let realtime = BlockEvidence {
@@ -602,7 +547,8 @@ fn realtime_output_silences_while_a_diagnostic_runs_and_offline_does_not() {
     );
 }
 
-/// **Event FX 域切换：首段绝对位置必须整体平移到事件本地域，且不另起 pass。**
+/// Event FX domain switch: the first segment's absolute position shifts wholly to the event-local
+/// domain without starting another pass.
 #[test]
 fn event_relative_switch_maps_the_event_start_to_local_zero() {
     let owner = insert_owner();

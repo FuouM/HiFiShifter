@@ -1,4 +1,7 @@
-//! 原GUI命令的插件准入与类型适配；使用共享原参数/历史/波形实现，不接收宿主几何变更。
+//! Plugin admission and type adaptation for the original GUI commands; uses the shared
+//! param / history / waveform implementations and accepts no host geometry changes.
+//!
+//! Design notes: docs/backend/hifishifter-plugin/editor/commands.md
 use super::session::EditorSession;
 use base64::Engine as _;
 use hifishifter_kernel::editor::{history, params, waveform, ParamHost};
@@ -15,14 +18,13 @@ pub(super) fn mutates_audio(command: &str) -> bool {
             | "restore_param_frames"
             | "set_static_param"
             | "convert_mix_param"
-            // 拉伸映射同样改写参数曲线，必须让在途渲染作废（否则拉伸后听到的是
-            // 旧曲线渲染出来的音频）。
+            // Stretch mapping rewrites param curves too: in-flight renders must be invalidated.
             | "stretch_track_linked_params"
-            // MIDI 导入整段改写音高曲线，与 `set_param_frames` 同一类改动。
+            // MIDI import rewrites whole pitch curves, like `set_param_frames`.
             | "import_midi_to_pitch"
-            // 外部剪贴板粘贴整段改写曲线：在途渲染必须作废。
+            // External clipboard paste rewrites curves: invalidate in-flight renders.
             | "paste_vocalshifter_clipboard"
-            // REAPER 音高互转同样整段改写曲线（两个方向都会写），在途渲染必须作废。
+            // REAPER pitch conversion rewrites curves in both directions: invalidate renders.
             | "import_host_take_pitch"
             | "export_host_take_pitch"
             | "set_track_state"
@@ -32,12 +34,8 @@ pub(super) fn mutates_audio(command: &str) -> bool {
     )
 }
 
-/// 这条命令是否只改插件自己的状态（参数曲线 / 参数块布局），完全不改宿主 project state。
-///
-/// 【为什么要单独一张表】REAPER 的 Undo 条目判据是 project state 真的变了（空块、
-/// MarkProjectDirty、Undo_OnStateChange 都不建档）。这些命令只写 `EditState` 的权威，
-/// 宿主看不见任何变化 ⇒ 不写 P_EXT 锚点就没有撤销条目、一次手势一次撤销的保证不存在。
-/// 几何 / 导入 / MIDI item / 轨道操作都直接改宿主状态，不需要（也不应该再）重复锚点。
+/// Whether the command only changes plugin-owned state (param curves / param block layout)
+/// and never host project state, so it needs a host undo anchor (see the design notes).
 pub(crate) fn anchors_host_undo(command: &str) -> bool {
     matches!(
         command,
@@ -50,51 +48,29 @@ pub(crate) fn anchors_host_undo(command: &str) -> bool {
             | "paste_vocalshifter_clipboard"
             | "import_host_take_pitch"
             | "set_param_block_edits"
-            // 轨道视图 / 私有编组同样只写插件权威（宿主不会为它们建条目）。
+            // Track view / private grouping also write plugin authority only.
             | "set_track_state"
             | "move_track"
     )
 }
 
-/// 一条命令在哪条线上执行。
-///
-/// 三条线的划分依据只有一个：**它需要什么**。
-/// * 需要 HWND / COM / 宿主回调 ⇒ 宿主 UI 线程（`webview.rs` 的内联 arm）；
-/// * 需要 `&EditorSession`（时间线、参数、历史）⇒ actor 队列；
-/// * 什么都不需要、但要跑几十秒 ⇒ 慢车道（[`super::slow_lane`]）。
+/// The lane a command runs on: host UI thread (HWND / COM / host callbacks), actor queue
+/// (`&EditorSession`), or the slow lane for tens-of-seconds work ([`super::slow_lane`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Lane {
     Actor,
     Slow,
 }
 
-/// 慢车道命令表 —— **唯一**的分发依据（`lane` 与 `dispatch_slow` 都从它读）。
-///
-/// 【加一条新命令时】必须在 [`dispatch_slow`] 里加同名 arm；
-/// `every_slow_command_is_dispatchable` 会立刻发现漏加。
+/// Slow-lane command table, the only dispatch source; a new entry needs a same-named arm in
+/// [`dispatch_slow`] (`every_slow_command_is_dispatchable` catches omissions).
 const SLOW_COMMANDS: &[&str] = &["run_vocoder_benchmark", "analyze_clip_syllables"];
 
-/// 一级波形 mipmap 的**原始字节**上限。
-///
-/// 【为什么不是 8 MiB】出站预算（`RESPONSE_BUDGET`）量的是**整条 JSON**，而波形走
-/// base64（膨胀 4/3）再加引号与转义。5 MiB 原始字节 ⇒ 约 6.7 MiB 的字符串，给回执
-/// 的其余字段留出了余量。
-///
-/// 【为什么必须有这条闸】超限的响应在 `gui::client` 里会被**整条**替换成一句笼统的
-/// `native response budget exceeded`，前端只能把它记成「这个级别永久失败」—— 用户
-/// 在那个缩放级别下再也看不到波形。有了这条闸，后端给的是**可据以行动**的答复
-/// （`waveform_mipmap_too_large` + 建议级别），前端据此降级到粗一级。
+/// Limit on the **raw bytes** of one waveform mipmap level (5 MiB; see the design notes).
 pub(crate) const MAX_MIPMAP_PAYLOAD: usize = 5 * 1024 * 1024;
 
-/// 在载荷预算内挑一个 mipmap 级别：从请求的那一级开始，逐级变粗，直到放得下。
-///
-/// 返回 `(实际采用的级别, 该级别的二进制)`。调用方只需再判一次 `len()`：
-/// 返回的数据**仍然可能超限**（素材只有几级、最粗一级也放不下），那是真正的终态。
-///
-/// 【为什么是纯函数 + 闭包编码】这里唯一会错的部分是"该降几级、什么时候停"，而它
-/// 需要一份**真的超预算**的素材才能被触发 —— 332 s 立体声的 L0 是 16 MB，为一条
-/// 判定逻辑在测试里造这么多数据不值得。抽出来之后，一个假的编码器就能覆盖全部边界：
-/// 正好等于上限、越界一级、素材只有一级、连最粗一级都放不下。
+/// Coarsens from the requested mipmap level until it fits the budget; returns `(level, binary)`.
+/// The caller must still check `len()`: it may remain over budget (terminal).
 fn mipmap_level_within_budget(
     requested: usize,
     mut encode: impl FnMut(usize) -> Vec<u8>,
@@ -104,9 +80,8 @@ fn mipmap_level_within_budget(
     while bytes.len() > MAX_MIPMAP_PAYLOAD && level < MAX_MIPMAP_LEVEL {
         let next_level = level + 1;
         let next = encode(next_level);
-        // 【素材只有几级 mipmap】`to_binary_level` 会把越界的请求钳到最粗一级，于是
-        // "再粗一级"可能**一个字节都没少**。那种情况下继续加只会空转到上限，而每一轮
-        // 都在编码整份数据。
+        // `to_binary_level` clamps out-of-range requests to the coarsest level, so "one
+        // coarser" may save nothing; stop instead of re-encoding the data up to the limit.
         if next.len() >= bytes.len() {
             break;
         }
@@ -116,14 +91,11 @@ fn mipmap_level_within_budget(
     (level, bytes)
 }
 
-/// 最粗一级 mipmap 的编号（`to_binary_level` 会把更粗的请求钳到这里）。
-///
-/// 【为什么要有个常量】"降级到粗一级"的终点与"请求级别"的上界是同一个数。
-/// 两处各写一个 `2`，改分级方案时必然只改一处 —— 于是降级链在一个方向上
-/// 永远走不到底，另一个方向上会越界请求。
+/// Index of the coarsest mipmap level (`to_binary_level` clamps coarser requests to it).
+/// One constant serves both the step-down end point and the request upper bound.
 pub(crate) const MAX_MIPMAP_LEVEL: usize = 2;
 
-/// 某条命令该走哪条线。
+/// Lane for a command.
 pub(crate) fn lane(command: &str) -> Lane {
     if SLOW_COMMANDS.contains(&command) {
         Lane::Slow
@@ -132,25 +104,13 @@ pub(crate) fn lane(command: &str) -> Lane {
     }
 }
 
-/// 该命令是否走慢车道（`webview` 的账本也读这一个判据）。
+/// Whether the command runs on the slow lane (the `webview` ledger reads this too).
 pub(crate) fn is_slow(command: &str) -> bool {
     lane(command) == Lane::Slow
 }
 
-/// 慢车道的实现。
-///
-/// 【为什么签名里没有 `&EditorSession`】这是"慢任务不得触碰会话状态"的**编译期**保证：
-/// 时间线、参数、历史全都只能经由会话访问，签名里没有它，就写不出越界的代码。
-/// （`SlowTask.work` 的闭包入口靠纪律，见 `slow_lane` 的模块头；这条按名字分发的路
-/// 则把最常用的那条锁死在类型层面。）
-/// The slow-lane arm for `command`, if the table has one.
-///
-/// Kept separate from [`dispatch_slow`] so a test can prove that every table
-/// entry has a matching arm **without actually running the arm**.  The
-/// benchmark arm builds an ONNX session and runs five real inferences; on a
-/// headless CI runner that takes minutes and can hang in the ORT CPU backend.
-/// Before the Intel-macOS backend was registered it failed instantly and this
-/// test looked cheap, which hid the cost for as long as ORT was broken there.
+/// The slow-lane arm for `command`, separate from [`dispatch_slow`] so a test can prove every
+/// table entry has an arm without running it (the benchmark takes minutes on headless CI).
 pub(crate) fn slow_dispatch_target(
     command: &str,
 ) -> Option<(&'static str, fn() -> Result<Value, String>)> {
@@ -166,7 +126,8 @@ pub(crate) fn dispatch_slow(command: &str, _args: &Value) -> Option<Result<Value
     slow_dispatch_target(command).map(|(_, run)| run())
 }
 
-// 回归诊断测试仅在cfg(test)编译；产品分组历史路径由已加载分支实际执行。
+// Regression diagnostics compile only under cfg(test); the product grouped-history path runs
+// in the loaded branch.
 #[cfg(test)]
 #[path = "commands_tests.rs"]
 mod undo_group_diagnostic;
@@ -205,20 +166,8 @@ fn syllable_payload(
     })
 }
 
-/// 慢车道上的纯计算入口：输入是 actor 冻结的 owned 快照，输出可序列化结果。
-///
-/// 【为什么仍然显式接收整个请求类型】只靠 `TimelineState + clipId` 也能算，但那样
-/// worker 就得自己再查一次 Clip/Take/源，而查询到的版本未必与分析时一致。把身份
-/// 与快照绑在一个不可变值里，计算阶段天然不会“看着新源算旧窗口”。
-/// Analyse a whole batch on the syllable slow lane.
-///
-/// 【为什么按源文件分组】GAME 的代价由推理窗口决定，解码只是前奏。52 条
-/// Clip 共享同一份 332 s 源时，逐条调用会把这份源解码 52 次；按源分组后
-/// 只解码一次，窗口先合并再推理。每条 Clip 仍然各自提交、各自过身份闸。
-///
-/// 【为什么进度按窗口而不是按 Clip】一次推理可能覆盖多条 Clip 的窗口；
-/// 按 Clip 报进度会在合并区间结束时跳变。窗口数是真实的算力单位，前端
-/// 因此看到一条单调推进的进度条。
+/// Analyses a batch on the syllable slow lane grouped by source file; progress counts windows,
+/// not clips; each clip is still committed through its own identity gate.
 pub(crate) fn analyze_syllables_batch(
     requests: Vec<super::session::SyllableAnalysisRequest>,
     total_clips: usize,
@@ -226,7 +175,7 @@ pub(crate) fn analyze_syllables_batch(
     super::session::SyllableAnalysisRequest,
     Result<Value, String>,
 )> {
-    // 新一次分析从"未取消"开始；取消是**边沿事件**，不能粘到下一次上。
+    // A new analysis starts un-cancelled; cancellation is an edge event and must not stick.
     hifishifter_kernel::pitch_analysis::resume_syllable_analysis();
     let request_count = requests.len();
     let total_clips = total_clips.max(request_count);
@@ -250,8 +199,8 @@ pub(crate) fn analyze_syllables_batch(
             results[index] = Some(Err("take_not_found".into()));
             continue;
         };
-        // MIDI 音符本身已有精确边界，不应被音频估计覆盖；但这次仍返回一个
-        // 明确的"无可分析音频"结果，由 actor 决定保留现有缓存还是回退。
+        // MIDI notes have exact bounds and must not be overridden by audio estimates; return an
+        // explicit "no analyzable audio" result so the actor decides.
         if take
             .midi_note_data
             .as_ref()
@@ -273,7 +222,7 @@ pub(crate) fn analyze_syllables_batch(
         total_windows += hifishifter_kernel::game_onnx::merged_window_count(&windows, pad).max(1);
     }
     let mut completed_windows = 0usize;
-    // 已经是最新分析的 Clip 不经过慢车道，但它们已经“完成”了。
+    // Clips with an up-to-date analysis skip the slow lane but already count as completed.
     let mut completed_clips = total_clips.saturating_sub(request_count);
     let model_dir = hifishifter_kernel::game_onnx::resolve_model_dir();
     for indices in groups.values() {
@@ -465,7 +414,7 @@ fn syllable_spans_payload(
         "analyzedWindowSec": [window_start, window_end],
         "algorithm": algorithm,
         "algorithmVersion": algorithm_version,
-        // 空 spans 代表"没检测到发声"，不是分析失败；actor 会保留旧缓存并回退。
+        // Empty spans mean "no voicing detected", not failure; the actor keeps the old cache.
         "analyzed": !spans.is_empty(),
     })
 }
@@ -474,11 +423,8 @@ fn vad_fallback_spans(
     request: &super::session::SyllableAnalysisRequest,
     clip: &hifishifter_kernel::state::Clip,
 ) -> Result<Vec<hifishifter_kernel::pitch_analysis::SyllableSpan>, String> {
-    /*
-     * 【降级必须说出来】GAME 建会话失败 / 这份内容被判定产不出来时，走 VAD 是
-     * **正确的**降级 —— 但界面必须显示"现在用的是 VAD"，而不是停在 GAME 的 2%。
-     * 旧实现只打一条 WARN，用户看到的是进度条不动、算法栏写着 GAME。
-     */
+    // Falling back to VAD is correct, but the UI must show VAD is in use instead of
+    // sitting at GAME's 2%.
     hifishifter_kernel::pitch_analysis::set_syllable_analysis_progress(Some(
         hifishifter_kernel::pitch_analysis::SyllableAnalysisProgress {
             active: true,
@@ -520,11 +466,8 @@ mod lane_tests;
 mod export_request_tests {
     use super::*;
 
-    /// **目标路径解析：显式路径优先，否则目录 + 文件名并补格式扩展名。**
-    ///
-    /// 【为什么这条是契约】导出对话框发的是 `projectOutputDir` + `projectFileName`
-    /// （见前端 `AdvancedExportRequest`），而另一条调用路径发 `projectOutputPath`。
-    /// 两者必须落到同一个文件上，否则"预检说没冲突、导出却写到别处"。
+    /// An explicit path wins, else directory + file name + extension; both request shapes must
+    /// land on the same file.
     #[test]
     fn the_export_target_prefers_an_explicit_path_and_otherwise_builds_one() {
         use hifishifter_kernel::encode::OutputFormat;
@@ -545,11 +488,11 @@ mod export_request_tests {
             export_output_path(&composed, OutputFormat::Wav).unwrap(),
             std::path::PathBuf::from("C:/tmp").join("take.wav")
         );
-        // 缺目录必须明确拒绝，而不是写到一个猜出来的位置。
+        // A missing directory must be rejected, not guessed.
         assert!(export_output_path(&serde_json::json!({}), OutputFormat::Wav).is_err());
     }
 
-    /// **编码参数：`encoder` 解不出时退回旧协议的 `bitDepth` → WAV。**
+    /// Encoding parameters: an unparseable `encoder` falls back to the legacy `bitDepth` -> WAV.
     #[test]
     fn the_export_spec_falls_back_to_the_legacy_bit_depth() {
         let with_encoder = serde_json::json!({
@@ -568,7 +511,8 @@ mod export_request_tests {
         );
     }
 
-    /// **分轨导出必须明确拒绝，而不是悄悄导出一份与宿主不一致的分轨。**
+    /// Separated export must be rejected explicitly, not silently produce stems that differ
+    /// from the host's.
     #[test]
     fn separated_export_is_refused_with_a_reason() {
         let request = serde_json::json!({
@@ -583,7 +527,7 @@ mod export_request_tests {
         );
     }
 
-    /// 预检只报路径与冲突，不渲染。
+    /// Preflight reports only path and conflicts; it does not render.
     #[test]
     fn the_preview_reports_the_target_and_existing_conflicts() {
         let dir = std::env::temp_dir().join(format!("hfs-export-plan-{}", std::process::id()));
@@ -606,19 +550,17 @@ mod export_request_tests {
     }
 }
 
-/// 导出取消标志。
-///
-/// 【为什么是进程级】导出是"整台机器上一次一个"的操作（与独立 App 的
-/// `install_export_cancel_flag` 同一口径）：它占大量内存，且用户按一次取消就该停。
+/// Export cancel flag. Process-wide: only one export runs per machine at a time (as in the
+/// standalone App's `install_export_cancel_flag`); it is memory-heavy and one cancel must stop it.
 static EXPORT_CANCEL: std::sync::Mutex<Option<std::sync::Arc<std::sync::atomic::AtomicBool>>> =
     std::sync::Mutex::new(None);
 
-/// 解析导出请求里的编码参数（与独立 App 共用 `OutputSpec`）。
+/// Parses the encoding parameters of an export request (shares `OutputSpec` with the App).
 fn export_spec(
     request: &serde_json::Value,
 ) -> Result<hifishifter_kernel::encode::OutputSpec, String> {
-    // 前端传回的 `encoder` 就是 `OutputSpec` 的 camelCase 形状；解不出就退回
-    // 旧协议的 `bitDepth` → WAV。
+    // The frontend's `encoder` is the camelCase shape of `OutputSpec`; if it does not parse,
+    // fall back to the legacy `bitDepth` -> WAV.
     if let Some(encoder) = request.get("encoder").filter(|value| !value.is_null()) {
         if let Ok(spec) =
             serde_json::from_value::<hifishifter_kernel::encode::OutputSpec>(encoder.clone())
@@ -632,7 +574,7 @@ fn export_spec(
     ))
 }
 
-/// 解析导出目标路径（`projectOutputPath` 优先，否则目录 + 文件名）。
+/// Resolves the export target path (`projectOutputPath` first, else directory + file name).
 fn export_output_path(
     request: &serde_json::Value,
     format: hifishifter_kernel::encode::OutputFormat,
@@ -658,7 +600,7 @@ fn export_output_path(
     )
 }
 
-/// 导出计划预检：只算路径与冲突，不渲染。
+/// Export plan preflight: computes path and conflicts only, no rendering.
 fn preview_export_audio_plan(request: &serde_json::Value) -> Result<Value, String> {
     if request["mode"].as_str().unwrap_or("project") != "project" {
         return Err("separated export is not available in the plug-in".into());
@@ -674,11 +616,7 @@ fn preview_export_audio_plan(request: &serde_json::Value) -> Result<Value, Strin
     }))
 }
 
-/// 把一段工程范围渲染并编码到文件。
-///
-/// 【为什么不支持 separated】分轨导出要按宿主轨道切文件，而"哪条 clip 属于哪条轨道"
-/// 在插件里是**投影**（`workspace_timeline_locked`），与宿主的分组 / 文件夹不同口径。
-/// 与其导出一份与宿主不一致的分轨，不如明确拒绝。
+/// Renders a project range and encodes it to a file; `separated` is unsupported (see the notes).
 fn export_audio_to_file(
     session: &EditorSession,
     request: &serde_json::Value,
@@ -717,17 +655,16 @@ fn export_audio_to_file(
             _ => (0., timeline.project_sec),
         }
     };
-    // 渲染输入与播放路径**同一份**（PCM + 逐 clip 参数）；
-    // 导出与播放因此共用同一条混合数学（`RenderInput::mix_interleaved`）。
+    // Same render input as playback (PCM + per-clip params), so export and playback share one
+    // mixing math (`RenderInput::mix_interleaved`).
     let input = if session.is_capture() {
-        // Capture：几何与 PCM 在捕获存储上，用户曲线在会话时间线上 —— owner 是唯一
-        // 同时够得着两边的对象（见 `ExtensionOwner::capture_render_input`）。
+        // Capture: geometry and PCM live in capture storage and user curves on the session
+        // timeline; only the owner reaches both (see `ExtensionOwner::capture_render_input`).
         session
             .capture_owner()
             .ok_or("the Capture host is gone")?
-            // 【导出为什么要求带曲线】导出的产物用户会直接拿去用，而"会话还在加载"
-            // 意味着用户画好的曲线读不出来 —— 与其导出一份没有编辑的音频，不如让
-            // 用户稍等再按一次（`capture_session_pending` 的说明）。
+            // Export requires the curves: a still-loading session would export audio without
+            // the user's edits (see `capture_session_pending`).
             .capture_render_input(true)?
             .ok_or("the editor session is still loading; try exporting again in a moment")?
             .3
@@ -780,26 +717,10 @@ fn export_audio_to_file(
     }))
 }
 
-// ── REAPER take 音高 ⇄ HiFiShifter 参数线（一次性转换）─────────────────────
-//
-// 【两侧各管各的，**互不叠加**】REAPER 的 take 音高（`D_PITCH` / `PITCHENV`）是
-// **源级**播放属性：真机实测（REAPER 7.85）把 +12 半音写进 take 包络后，take FX 里
-// 生成的 440 Hz 测试音仍然是 440 Hz —— 音高处理发生在源级、早于 take FX。ARA 插件交给
-// 宿主的渲染结果同样落在那层之后（源级那一层是渲染实测，ARA 那一层是推断 +
-// 现场报障），宿主不会对它再做一遍重采样。于是：
-//
-// - 插件读到、并送去渲染的素材**不含** take 音高 ⇒ `pitch_edit` 必须原样保留；
-// - take 包络只在插件被旁路 / 移除时才作用于这段音频 ⇒ 两侧永远不会同时处理。
-//
-// 所以两个方向都是**复制**（copy）：谁也不清空对方。唯一要动的宿主数值是 item 级
-// `D_PITCH` —— 它与包络叠加，而「转换为 REAPER Take 音高包络」这条需求的语义就是
-// 让包络成为 REAPER 侧唯一的音高来源，因此导出后把它归零（导入方向本来就会把它的
-// 值加进 `pitch_edit`，归零不会丢信息）。
+// -- REAPER take pitch <-> HiFiShifter param line (one-shot conversion) --
+// The two sides do not stack, so both directions copy; export only zeroes item `D_PITCH`.
 
-/// 在导入方向运行期间抑制「自动写入 Take 音高」（见 `import_host_take_pitch` 的说明）。
-///
-/// 【为什么是 Drop 而不是手动复位】那个函数有七处 `?` 早退；漏掉任何一处都会把抑制位
-/// 永久留在"开"的位置 —— 表现是"自动写入从此不再发生"，而且没有任何报错。
+/// Drop guard suppressing "auto write take pitch" while an import runs (many early `?` returns).
 struct AutoPitchWriteSuppression<'a> {
     session: &'a EditorSession,
 }
@@ -817,7 +738,7 @@ impl Drop for AutoPitchWriteSuppression<'_> {
     }
 }
 
-/// 命令入参里的片段列表。
+/// The clip id list from the command arguments.
 fn pitch_bridge_clip_ids(input: &Value) -> Result<Vec<String>, String> {
     let ids: Vec<String> = serde_json::from_value(input["clipIds"].clone())
         .map_err(|_| "invalid clip id list".to_string())?;
@@ -827,25 +748,16 @@ fn pitch_bridge_clip_ids(input: &Value) -> Result<Vec<String>, String> {
     Ok(ids)
 }
 
-/// 这个片段唯一直接绑定的宿主 take（与 host_edit_target 同一口径）。
-///
-/// 【为什么这里必须先剥掉 namespace 前缀】编辑器时间线里的 id 是**呈现 id**
-/// （`hfs-ui-{pid}-{n}-ara-item-{guid}`，见 `EditorSession::rewrite_ids`），而
-/// `host_edit_target` 认的是**裸**宿主身份（`ara-item-{guid}`）。此前这条路径
-/// 直接把呈现 id 递进去，`strip_prefix("ara-item-")` 恒为 `None`，随后的
-/// `clip_ids` 反查也找不到 —— 于是**两个方向都恒失败**，用户看到的是
-/// "clip has no unique directly bound host take"（现场日志里每一次音高互转都是它）。
-/// `plan_host_edit` 一直有这一句，本函数当初漏了。
+/// The single host take this clip is bound to (as `host_edit_target`); strip the namespace
+/// prefix first (presentation id vs bare host identity).
 fn pitch_bridge_target(
     session: &EditorSession,
     clip_id: &str,
 ) -> Result<crate::host::HostClipTarget, String> {
     let native_id = clip_id.strip_prefix(&session.namespace).unwrap_or(clip_id);
     let document = session.document().ok_or("host timeline unavailable")?;
-    // 【顺序：take FX 先认领】一个 take FX 实例只服务它自己那条 take，它的清单里也只有
-    // 那个 item —— 所以"它能不能解析这条 clip"本身就是最精确的判据。反过来（先问轨道
-    // FX 实例）会把 clip 交给**同一个 item 的 active take**，而用户的实例可能挂在另一条
-    // take 上：那是"转换成功、音高没变"与"把别的 take 改了"的直接成因。
+    // Order matters: the take-FX instance claims first (it serves only its own take); the
+    // track-FX instance would hand the clip to the item's *active* take.
     let owners = document.renderer_owners();
     let (take_fx, others): (Vec<_>, Vec<_>) = owners
         .into_iter()
@@ -858,38 +770,26 @@ fn pitch_bridge_target(
     Err("clip has no unique directly bound host take".into())
 }
 
-/// 一个片段在桥接时需要的只读事实（全部在**不持时间线锁**时算好）。
+/// Read-only facts one clip needs for bridging (all computed without holding the timeline lock).
 struct PitchBridgeClip {
-    /// 完整片段状态：导出方向要把它原样交给 `compute_clip_export_pitch_offsets`。
+    /// Full clip state, passed unchanged to `compute_clip_export_pitch_offsets` on export.
     clip: Clip,
-    /// 时间线里的片段 id（含命名空间前缀，与命令入参同一口径）。
+    /// Timeline clip id (with namespace prefix, as in the command arguments).
     clip_id: String,
-    /// 这个片段唯一直接绑定的宿主 take（收集时解析一次，两个方向共用）。
+    /// The single directly bound host take (resolved once at collection, used by both directions).
     target: crate::host::HostClipTarget,
     root_track: String,
-    /// D_PITCH（半音）：REAPER 的 Item 音高偏移。
+    /// `D_PITCH` in semitones: REAPER's item pitch offset.
     static_semitones: f64,
-    /// take 的音高包络点（u 域）。
+    /// The take's pitch envelope points (u domain).
     points: Vec<hifishifter_kernel::pitch_bridge::EnvelopePoint>,
-    /// 这个 take 上**到底有没有**音高（`D_PITCH ≠ 0`，或包络里存在非零值）。
-    ///
-    /// 【为什么它是一位独立的事实】"没有音高"与"音高是 0"在 REAPER 里是同一件事
-    /// （都不变调），但在**导入**方向上是两件完全不同的事：把"没有音高"导进来，
-    /// 等于把整条音高线重置成原线 —— 用户画的每一笔都会消失。批量作用域必须能分辨
-    /// 这两者，否则"一键导入全部片段"就是一次静默的格式化。
-    ///
-    /// 【为什么不看 `<PITCHENV>` 块是否存在】`DEFSHAPE` 的默认值不进 `points`
-    /// （`read_take_pitch` 只读 `PT` 行），而一个只有默认值的包络在语义上仍然可能
-    /// 有音高。这里取**保守**判据：看不到任何非零值就当没有 —— 宁可少导入一条
-    /// （用户还能对单条片段走严格模式），也不要误删别人的音高线。
+    /// Whether the take has any pitch (`D_PITCH != 0` or a non-zero envelope value); batch
+    /// import must tell "no pitch" from "pitch 0".
     has_pitch: bool,
 }
 
-/// 片段的播放速率（非有限 / 非正 ⇒ 1，与渲染端同一口径）。
-///
-/// 【为什么 `pub(super)`】会话侧的包络指纹（`auto_pitch_write_fingerprint`）必须与导出
-/// 用同一个速率：两处各写一份 `if rate > 0 { rate } else { 1.0 }`，一处改了另一处就会
-/// "自动写出来的包络与手动点一次的不一样"。
+/// The clip's playback rate (non-finite or non-positive means 1); shared with the session's
+/// `auto_pitch_write_fingerprint`.
 pub(super) fn pitch_bridge_rate(clip: &Clip) -> f64 {
     if clip.playback_rate.is_finite() && clip.playback_rate > 0.0 {
         clip.playback_rate as f64
@@ -898,12 +798,7 @@ pub(super) fn pitch_bridge_rate(clip: &Clip) -> f64 {
     }
 }
 
-/// 这条片段的音高分析**是否已经落地**（原线按当前布局组装完成）。
-///
-/// 【为什么用 `pitch_orig_key` 而不是"`pitch_orig` 是不是全 0"】全 0 既可能是
-/// "还没分析"，也可能是"分析完了，这段确实没有音高"。前者不能写、后者必须写（写出
-/// 空包络 = 让 REAPER 侧也回到"不变调"）。只有键能区分这两者：它描述的是"这一轮
-/// 原线是按哪个布局算的"，为空即表示这一轮还没算完。
+/// Whether the clip's pitch analysis has landed (decided by `pitch_orig_key`, not "all zero").
 fn pitch_bridge_analysis_ready(timeline: &TimelineState, root_track: &str) -> bool {
     timeline
         .params_by_root_track
@@ -911,19 +806,14 @@ fn pitch_bridge_analysis_ready(timeline: &TimelineState, root_track: &str) -> bo
         .is_some_and(|entry| entry.pitch_orig_key.is_some())
 }
 
-/// 命令是否走宽容模式（批量作用域）。
-///
-/// 【为什么默认是严格】单条片段（时间轴右键）映射不到宿主 take 时必须**报错**：
-/// 用户点的是那一条，静默跳过等于"点了没反应"。批量作用域相反 —— 500 条里有一条
-/// 不是 ARA 片段，不该让另外 499 条一条都转不了。
+/// Whether the command runs in tolerant mode (batch scope). Default is strict: a single
+/// clip that cannot map to a host take must error, while a batch must not fail as a whole.
 fn pitch_bridge_tolerant(input: &Value) -> bool {
     input["tolerant"].as_bool().unwrap_or(false)
 }
 
-/// 收集片段事实。
-///
-/// `tolerant` 为真时（批量作用域），映射不到宿主 take 的片段进 `unresolved` 而不是让
-/// 整批失败。
+/// Collects clip facts. When `tolerant` (batch scope), clips that map to no host take go to
+/// `unresolved` instead of failing the batch.
 fn pitch_bridge_collect(
     session: &EditorSession,
     clip_ids: &[String],
@@ -948,14 +838,13 @@ fn pitch_bridge_collect(
             }
             return Err("unknown editor clip".into());
         };
-        // 一段解析拆成闭包：宽容模式下**任何**一条失败都只影响这一条。
+        // Resolution is a closure: in tolerant mode any failure affects only that clip.
         let resolved = (|| -> Result<PitchBridgeClip, String> {
             let root_track = snapshot
                 .resolve_root_track_id(&clip.track_id)
                 .ok_or("clip track has no root parameter line")?;
             let target = pitch_bridge_target(session, clip_id)?;
-            // 先取出要用的两个数：`target` 随后整份移进结构体，之后再读它的字段
-            // 就是 use-after-move。
+            // Read both values first: `target` is moved into the struct afterwards.
             let static_semitones = target.geometry.take_pitch;
             let pitch = target.take_pitch_points(&|| true)?;
             let has_pitch = pitch.points.iter().any(|point| point.value.abs() > 1e-6)
@@ -982,25 +871,13 @@ fn pitch_bridge_collect(
     Ok((collected, unresolved))
 }
 
-/// 方向 1：REAPER take 音高 → HiFiShifter 参数线。
-///
-/// 【宿主侧一个字节都不改】`D_PITCH` 与 `PITCHENV` 留在原处：它们只在插件被旁路 /
-/// 移除时作用，与插件渲染的音频永远不会同时处理（见本段开头的实测）。此前这条命令
-/// 会把宿主侧的包络删掉、`D_PITCH` 归零，用户丢掉的是他自己在 REAPER 里的数据。
-///
-/// 【批量作用域的两条额外判据】`tolerant` 为真时：
-///
-/// 1. 映射不到宿主 take 的片段跳过（进 `unresolved`），不让整批失败；
-/// 2. **take 上根本没有音高的片段一律不动**。导入一条"没有音高"的片段等于把它的
-///    音高线重置成原线；批量跑一遍就是把工程里没碰过音高的片段全部格式化。
-///    单条片段仍走严格模式 —— 用户明确点了那一条，"重置成原线"是他的意图。
+/// Direction 1: REAPER take pitch -> param line; the host side is untouched. Batch scope
+/// (`tolerant`) skips unmappable clips and takes without pitch; single clips stay strict.
 fn import_host_take_pitch(session: &EditorSession, input: &Value) -> Result<Value, String> {
     let clip_ids = pitch_bridge_clip_ids(input)?;
     let tolerant = pitch_bridge_tolerant(input);
-    // 【导入期间不许自动写回】本命令会经 `write_authority_frames` 改参数线，而那条路径
-    // 正是「自动写入 Take 音高」的触发点。不抑制的话，导入结束 400 ms 后会来一次自动
-    // 导出，而导出的 `D_PITCH = 0` 会把本命令刻意保留在宿主侧的 Item 音高偏移抹掉
-    // （见文件开头"两侧各管各的"）。
+    // No auto write-back during import: its export (`D_PITCH = 0`) would erase the item pitch
+    // offset this command keeps on the host side.
     let _suppression = AutoPitchWriteSuppression::begin(session);
     let (clips, mut unresolved) = pitch_bridge_collect(session, &clip_ids, tolerant)?;
 
@@ -1030,7 +907,7 @@ fn import_host_take_pitch(session: &EditorSession, input: &Value) -> Result<Valu
             let start_sec = clip.clip.start_sec.max(0.0);
             let length_sec = clip.clip.length_sec.max(0.0);
             let rate = pitch_bridge_rate(&clip.clip);
-            // 与导出方向同一个窗口：写回的帧区间必须正好是那个片段自己的那几帧。
+            // Same window as export: the written frames must be exactly the clip's own frames.
             let (start_frame, end_frame) = hifishifter_kernel::frame_grid::clip_frame_window(
                 start_sec,
                 length_sec,
@@ -1075,13 +952,12 @@ fn import_host_take_pitch(session: &EditorSession, input: &Value) -> Result<Valu
             }
         }
     }
-    // 【一次命令 = 一步撤销】旧实现每根根轨道各压一步：多轨选择下一次"导入"在撤销栈
-    // 上要按三次，而用户只点了一次。空窗口不压点 —— 那会留下一步"按了什么也没发生"。
+    // One command = one undo step (not one per root track). Empty windows push no point.
     if !windows.is_empty() {
         session.checkpoint_authority_step_as(HistoryOp::HostPitchImport.key());
     }
-    // 【权威写在锁外】与 MIDI 导入同一条理由：write_authority_frames 会再取一次
-    // 时间线锁，持锁调用即自死锁。撤销点已在上方压过，因此这里传 `false`。
+    // Outside the lock: `write_authority_frames` takes the timeline lock again (self-deadlock).
+    // The undo point was pushed above, hence `false`.
     for (root, start, values, present) in &windows {
         match session.write_authority_frames(root, "pitch", *start, values, Some(present), false) {
             Some(Ok(_)) => {}
@@ -1099,19 +975,8 @@ fn import_host_take_pitch(session: &EditorSession, input: &Value) -> Result<Valu
     }))
 }
 
-/// 为一批根轨道补一次 `dyn_orig` 组装（导出侧填充的能量判据要用它）。
-///
-/// 【必须在取时间线锁**之前**调用】`maybe_schedule_dyn_orig` 内部会
-/// `session.timeline.lock()`（见 `dyn_analysis.rs` 的文档），持锁调用即自死锁 ——
-/// 与 `editor/params.rs` 的同一条纪律。
-///
-/// 【为什么插件尤其需要它】独立 App 的引擎在 `handle_update_timeline` 里会为"画过
-/// dyn / 动态面板打开"的根轨道组装基线，而插件这条路径此前**完全不组装**。于是插件
-/// 里导出时逐帧电平永远是"未知" ⇒ 长间隙一律保守 hold，`dry` 档与 `bridge` 档听
-/// 起来完全一样 —— 那会让 A/B 的结论直接失真。
-///
-/// 【口径是保守的】`dyn_orig` 是整条根轨组**融合后**的电平，不是"本 take 的电平"：
-/// 别的 clip 在响 ⇒ 判为可闻 ⇒ hold。宁可少插值，也不要凭空造中间调。
+/// Schedules one `dyn_orig` assembly for a batch of root tracks. Lock order: call **before**
+/// taking the timeline lock (`maybe_schedule_dyn_orig` locks it, as in `editor/params.rs`).
 fn schedule_dyn_orig_for_roots<'a>(
     session: &EditorSession,
     roots: impl IntoIterator<Item = &'a str>,
@@ -1128,40 +993,21 @@ fn schedule_dyn_orig_for_roots<'a>(
     }
 }
 
-/// 方向 2：HiFiShifter 参数线 → REAPER take 音高包络。
-///
-/// 【为什么**不**清空 HiFiShifter 的音高线】take 音高是源级属性，ARA 渲染结果在它之后
-/// （见本段开头的实测），所以包络根本不会作用到插件渲染出来的音频上 —— 清空只会让
-/// 用户"转换完就听不见音高了"（现场报障）。两侧各留一份，谁也不会被叠加两次。
-///
-/// 【"还没分析"与"音高线是平的"必须分开】`compute_clip_export_pitch_offsets` 返回
-/// `None`、或原线还是全 0 时，这条片段的曲线会被当成"平的" ⇒ 空断点 ⇒
-/// `rewrite_take_pitch` 删掉整个 `<PITCHENV>`。
-///
-/// - **单条片段**保持原语义：用户点的是那一条，看得见，而且只有一步撤销。
-/// - **批量作用域**里这不行：一次点击会顺手删掉几百条包络，而报告只会说"写了 N 条"。
-///   因此批量模式先用 `pitch_orig_key` 判断"这一轮的分析是否落地"，没落地的片段
-///   一律跳过并进 `unresolved`（见 `pitch_bridge_analysis_ready`）。
-///
-/// `auto`（入参）=「自动写入 Take 音高」用的形态：用户没点任何按钮，只是改了一下音高线。
-/// 因此它比手动档更保守：没有唯一 take 的片段照样跳过，另外**绝不删掉已经存在的包络**
-/// （空点集等于删掉整个 `<PITCHENV>`），也**不接管 take 自带 `D_PITCH` 的片段**
-/// （归零会把那个偏移无声抹掉）。两条理由都在函数体内。
+/// Direction 2: param line -> REAPER take pitch envelope (the param line is not cleared).
+/// Batch scope skips clips whose analysis has not landed; `auto` never deletes an existing
+/// envelope and skips takes with their own `D_PITCH`.
 pub(super) fn export_host_take_pitch(
     session: &EditorSession,
     input: &Value,
 ) -> Result<Value, String> {
     let clip_ids = pitch_bridge_clip_ids(input)?;
-    // 【自动档（逐次编辑的写回）一定是宽容档】它是"顺带写一下"：一条片段没有唯一 take
-    // 不该让整批失败，而**分析还没落地的片段更不该被写成空包络** —— 空包络 = 删掉
-    // 用户在 REAPER 里画好的 PITCHENV。
+    // Auto mode is always tolerant: a clip without a unique take must not fail the batch, and
+    // un-analysed clips must not be written as empty envelopes (that deletes the user's PITCHENV).
     let auto = input["auto"].as_bool().unwrap_or(false);
     let tolerant = pitch_bridge_tolerant(input) || auto;
     let (clips, mut unresolved) = pitch_bridge_collect(session, &clip_ids, tolerant)?;
-    // 【自动档不接管"自带静态音高"的 take】本命令的语义是让包络成为 REAPER 侧唯一的
-    // 音高来源，因此它会把 `D_PITCH` 归零。而自动档是用户**没点任何东西**时发生的：
-    // 若那个 take 本来带着 +2 半音的 Item 音高偏移（插件这一侧完全看不出来），归零就是
-    // 一次无声的数据丢失。跳过它，用户手动转一次即可（那一步是他自己点的，看得见）。
+    // Auto mode skips takes with their own static pitch: export zeroes `D_PITCH`, which would
+    // silently lose e.g. a +2 semitone offset the user never asked to touch.
     let clips: Vec<PitchBridgeClip> = if auto {
         clips
             .into_iter()
@@ -1181,8 +1027,8 @@ pub(super) fn export_host_take_pitch(
     } else {
         clips
     };
-    // 能量通道：必须在下面的 `session.timeline.lock_or_recover_ranked(sync::LockRank::Timeline)` **之前**
-    // （`maybe_schedule_dyn_orig` 内部会再取一次时间线锁）。
+    // Energy channel: must run before the timeline lock below (`maybe_schedule_dyn_orig`
+    // takes it again).
     schedule_dyn_orig_for_roots(session, clips.iter().map(|clip| clip.root_track.as_str()));
     let mut converted = 0usize;
     let mut points_written = 0usize;
@@ -1195,28 +1041,18 @@ pub(super) fn export_host_take_pitch(
             .timeline
             .lock_or_recover_ranked(sync::LockRank::Timeline);
         let frame_period_ms = timeline.frame_period_ms().max(0.1);
-        // 【策略只解析一次】放在循环外：循环内每次重算等于每个 clip 读一遍配置、
-        // 四次环境变量 —— 而结果对整批 clip 完全相同。
+        // Resolve the policy once, outside the loop (same result for the whole batch).
         let fill_policy =
             hifishifter_kernel::pitch_editing::take_pitch_fill_policy(frame_period_ms);
         for clip in &clips {
-            // 【批量作用域：分析还没落地的片段一律不写】此时 `pitch_orig` 全是 0，
-            // 会被当成"音高线是平的" ⇒ 空包络 ⇒ **删掉用户在 REAPER 里画好的包络**。
-            // 单条片段保持原语义：用户点的是那一条，看得见、且只有一步撤销。
-            // 【自动档不查"分析是否落地"这个键】那个键是**记账**：布局一变就会被清空，
-            // 与"这段到底有没有可写的音高"不是一回事。自动档真正要防的是"把用户在 REAPER
-            // 里画好的包络删掉"，那件事由下面那条"空包络守卫"直接回答（用包络本身判断）。
+            // Batch scope: skip clips whose analysis has not landed (an empty envelope would
+            // delete the user's). Auto mode relies on the empty-envelope guard below instead.
             if tolerant && !auto && !pitch_bridge_analysis_ready(&timeline, &clip.root_track) {
                 unresolved.push(clip.clip_id.clone());
                 continue;
             }
-            // 【单条片段保持原语义】没有分析结果时按"全 0 曲线"处理 ⇒ 写空包络。那一步
-            // 是**可见**的（用户点的是那一条，且只有一步撤销）；批量方向由上面的判据
-            // 挡住 —— 一次点击不该顺手删掉几百条包络。
-            // 【未识别帧必须在这里填掉】渲染端对"这一帧没有 F0"的语义是**不变换**，
-            // 而宿主包络是连续控制信号 —— 逐帧写 0 会让移调器在每个辅音处把比率从
-            // +12 拉到 0 再拉回 +12。填充只发生在导出边界（见
-            // `compute_clip_take_pitch_offsets` 的文档），渲染端一个字节都不改。
+            // Single clips keep the original semantics. Unvoiced frames are filled here: a host
+            // envelope is a continuous signal (see `compute_clip_take_pitch_offsets`).
             let offsets = hifishifter_kernel::pitch_editing::compute_clip_take_pitch_offsets(
                 &timeline,
                 &clip.clip,
@@ -1229,14 +1065,10 @@ pub(super) fn export_host_take_pitch(
                 clip.clip.length_sec.max(0.0),
                 pitch_bridge_rate(&clip.clip),
             );
-            // 【自动档绝不删掉已经存在的包络】空点集 = 空包络 = 整个 `<PITCHENV>` 被删掉。
-            // 手动档这是语义的一部分（用户点名要转，而且只有一步撤销）；自动档不行 ——
-            // 它发生在用户**没点任何东西**的时候，而"这一轮算出来是平的"既可能是用户把线
-            // 拉平了，也可能是原线还没组装好。分不清就不动。
+            // Auto mode never deletes an existing envelope (empty points delete `<PITCHENV>`): it
+            // cannot tell "user flattened the line" from "original line not assembled yet".
             if auto && points.is_empty() && !clip.points.is_empty() {
-                // 【逐 clip 的循环里只留 trace】"这一条没什么可写"是细节，而 `unresolved`
-                // 已经带着完整的名单上去了 —— 需要它的时候看那份名单，不需要时它不该
-                // 占日志预算。
+                // Per-clip loop logs at trace only; `unresolved` already carries the full list.
                 log::trace!(
                     "[pitch] auto take-pitch write keeps the existing envelope of {} (nothing to write)",
                     clip.clip_id
@@ -1247,26 +1079,19 @@ pub(super) fn export_host_take_pitch(
             plans.push((clip, points));
         }
     }
-    // 【整批只 arrange 一次】`UpdateItem` 会同步回调全部 ARA 实例，`UpdateArrange`
-    // 更贵（整条时间轴重排）。旧实现对每条 clip 各调一次这两个 API：52 条自动写入
-    // = 52 轮全量回调，宿主播放位置因此冻结 4311 ms。现在：
-    //   * 只改了包络（包络对象已存在）⇒ **一次 `UpdateItem` 都不调**；
-    //   * 真的动了 Item 结构 ⇒ 每条一次 `UpdateItem`；
-    //   * 整批结束时 `UpdateArrange` 一次。
+    // Arrange once per batch: envelope-only edits call no `UpdateItem`, structural changes one
+    // per clip, `UpdateArrange` once at the end.
     let mut item_updates = 0usize;
     let mut envelope_only = 0usize;
     let mut arrange_target: Option<&crate::host::reaper::HostClipTarget> = None;
     for (clip, points) in plans {
-        // 目标在收集阶段已经解析过（并校验过 GUID）；这里**复用**同一份，不再重新查
-        // 一次 —— 两次解析之间的时间窗里，片段完全可能被宿主删掉或换掉 take，而
-        // 写错对象的表现是"另一个片段的音高变了"。
+        // Reuse the target resolved (and GUID-checked) at collection; re-resolving could hit a
+        // clip the host deleted or re-takes in between and write the wrong object.
         let target = &clip.target;
         let outcome = target.write_take_pitch_points(&points, &|| true)?;
         let mut changed_item = outcome.changed_item;
-        // 「需重置 Item 音高偏移」：`D_PITCH` 与包络会叠加，而这条命令的语义是让
-        // 包络成为 REAPER 侧唯一的音高来源；它的值在导入方向已经折进 `pitch_edit`。
-        // 【为 0 时不写】自动档会在每次编辑后跑一遍，而"写一次 0"没有任何效果却要过一次
-        // 宿主 API；这一句只是省掉那次空写，语义与无条件写入逐字相同。
+        // Reset the item pitch offset (`D_PITCH` stacks with the envelope; folded into
+        // `pitch_edit` on import). Skipped when 0.
         if clip.static_semitones.abs() > 1e-6 {
             target.set_take(c"D_PITCH", 0., &|| true)?;
             changed_item = true;
@@ -1295,27 +1120,14 @@ pub(super) fn export_host_take_pitch(
     }))
 }
 
-/// 逐片段的**源音高参考曲线**（参数编辑器里那条 "Clip 音高参考线"）。
-///
-/// 【为什么插件也必须回答】独立 App 分析完成后由后端用 `clip_pitch_data` 事件
-/// 推送曲线，卫星窗口晚打开时再用 `get_clip_pitch_data` 补一次。插件的钢琴卷帘
-/// 默认就打开这条参考线（`showClipPitchOverlay` 默认 true），而这条命令此前落到
-/// `Command unavailable` —— 于是每次挂载都刷一条 ERROR，参考线永远空白。
-///
-/// 【数据来源】插件的原线就是 `params_by_root_track[root].pitch_orig`：**工程时间
-/// 轴**上的 MIDI 音高（0 = 无音高）。因此这里只做"按 clip 的时间窗切片"，payload
-/// 形状与 App 的 `build_clip_pitch_data_payload` 逐字段一致（`curve_start_sec`
-/// = clip 起点，`midi_curve` 每帧一个音高，`frame_period_ms` 与时间线同源）。
-///
-/// 【为什么没有原线就不返回这个 clip】分析未完成时 `pitch_orig` 是空表，切出来
-/// 只有 0；把全 0 曲线交给前端等于让它把"还没算"缓存成"就是没有"，而参考线不会
-/// 再取第二次。空表 = 没有 payload，与 App 的 cache-miss 同一处置。
+/// Per-clip source pitch reference curve (same payload as the App's
+/// `build_clip_pitch_data_payload`); clips without analysed data are omitted.
 fn clip_pitch_data(session: &EditorSession, input: &Value) -> Result<Value, String> {
     const MAX_CLIPS: usize = 512;
-    /// 单条曲线最多回多少帧（5 ms 一帧 ⇒ 10 分钟；再长的片段参考线也没法看）。
+    /// Maximum frames per curve (5 ms per frame, i.e. 10 minutes).
     const MAX_FRAMES_PER_CLIP: usize = 120_000;
-    /// 一次请求的**总**帧预算：这条命令走 actor 线程，回一份几十 MB 的 JSON 会把
-    /// 界面顶住。超出的 clip 直接跳过（不报错）—— 前端在分析完成事件里还会再来。
+    /// Total frame budget per request: this runs on the actor thread and tens of MB of JSON
+    /// would stall the UI. Clips over budget are skipped (the frontend asks again later).
     const MAX_FRAMES_TOTAL: usize = 600_000;
     let clip_ids: Vec<String> = serde_json::from_value(input["clipIds"].clone())
         .map_err(|_| "invalid clip id list".to_string())?;
@@ -1327,9 +1139,8 @@ fn clip_pitch_data(session: &EditorSession, input: &Value) -> Result<Value, Stri
         .lock_or_recover_ranked(sync::LockRank::Timeline);
     let period = timeline.frame_period_ms().max(0.1);
     let mut payloads = Vec::new();
-    // 【为什么要把"没给出来"也告诉前端】补取路径此前只看到"没有这条 clip 的
-    // payload"，无法区分"clip 不存在"与"曲线还没算完"。前者该等几何，后者该
-    // 等分析 —— 两种等待的重试节奏不同，混在一起就只能靠固定超时。
+    // Also report clips that were not delivered: a pull otherwise cannot tell "clip missing"
+    // (wait for geometry) from "curve not ready" (wait for analysis); the retry cadences differ.
     let mut missing = Vec::new();
     let mut budget = MAX_FRAMES_TOTAL;
     for clip_id in clip_ids {
@@ -1337,13 +1148,8 @@ fn clip_pitch_data(session: &EditorSession, input: &Value) -> Result<Value, Stri
             missing.push(clip_id);
             continue;
         };
-        /*
-         * 【曲线必须来自 per-clip 内容缓存，不是根轨道的合成线】
-         * 根轨道的 `pitch_orig` 是**单值合成**：两条 clip 重合时同一帧只有一个值赢，
-         * 音高参考块还会整段盖掉原声。参数编辑器要的恰恰是"每条 clip 自己的那条线"
-         * —— 重合与覆盖时它才是唯一信息。这与 App 用的是同一个构造函数
-         * （`pitch_clip::build_clip_pitch_curve`），形状因此逐字段一致。
-         */
+        // The curve comes from the per-clip content cache, not the root-track composite
+        // (same constructor as the App: `pitch_clip::build_clip_pitch_curve`).
         let Some(curve) =
             hifishifter_kernel::pitch_clip::build_clip_pitch_curve(&timeline, clip, period)
         else {
@@ -1355,10 +1161,7 @@ fn clip_pitch_data(session: &EditorSession, input: &Value) -> Result<Value, Stri
             continue;
         }
         budget -= curve.midi_curve.len();
-        // 【补取与推送共用同一个序号空间】前端的版本守卫只认 `emit_seq`：不带它，
-        // 一次晚到的补取就能覆盖刚推送的新曲线，而且会把 `geometry_key` / `emit_seq`
-        // 一起写成 `undefined`，让下一次比较也失效 —— 用户移动 / 拉伸 clip 之后
-        // 参考线不更新，正是这个形状（见 `clip_pitch_emit_identity`）。
+        // Pull and push share one sequence space (`clip_pitch_emit_identity`).
         let (geometry_key, emit_seq) = session.clip_pitch_emit_identity(clip);
         payloads.push(json!({
             "clip_id": curve.clip_id,
@@ -1373,10 +1176,8 @@ fn clip_pitch_data(session: &EditorSession, input: &Value) -> Result<Value, Stri
     Ok(json!({"ok": true, "payloads": payloads, "missing": missing}))
 }
 
-/// 快速导出**选中片段**：范围取选中片段在工程时间上的并集，其余走同一条路径。
-///
-/// 【为什么不另写一套渲染】导出与播放共用 `RenderInput::mix_interleaved`
-/// （见 `export_audio_to_file` 的说明）；这里只换范围与目标路径，渲染与编码一字不改。
+/// Quick export of the **selected clips**: the range is their union on project time and the
+/// rest follows the same path (rendering and encoding unchanged, see `export_audio_to_file`).
 fn quick_export_selected_clips(
     session: &EditorSession,
     request: &serde_json::Value,
@@ -1414,13 +1215,8 @@ fn quick_export_selected_clips(
     )
 }
 
-/// MIDI 输入路径判据：必须是**用户刚在原生对话框里选过**的绝对文件路径。
-///
-/// 【为什么不复用 `browser_media_path`】后者要么落在已授权目录内，要么必须是媒体
-/// 扩展名。MIDI 导入的路径来自插件自己的"打开文件"对话框（`open_midi_dialog`），
-/// 用户刚刚亲自选过 —— 与音频导入读真实磁盘路径是同一条口径，不需要目录授权；
-/// 而 `.mid` 也不在媒体扩展名表里。仍然要求绝对路径，免得相对路径被当成进程工作
-/// 目录下的文件。
+/// MIDI input path rule: an absolute path the user just picked in `open_midi_dialog`, so no
+/// directory authorization is needed.
 fn midi_input_path(input: &str) -> Result<std::path::PathBuf, String> {
     let path = std::path::Path::new(input);
     if !path.is_absolute() {
@@ -1445,7 +1241,7 @@ struct Frames {
     with_sentinel: Option<bool>,
     #[serde(default)]
     values: Vec<f32>,
-    /// 与 values 等长的显式编辑位图；缺省 = 全 true（旧前端兼容）。
+    /// Explicit-edit bitmap, same length as `values`; default all true (old frontends).
     present: Option<Vec<bool>>,
     checkpoint: Option<bool>,
 }
@@ -1497,31 +1293,19 @@ struct PrivateTrackMove {
     parent_track_id: Option<String>,
 }
 
-/// 一份时间线载荷的**软**上限：超过它就自动降级为 lite。
-///
-/// 【为什么要软上限】硬上限（`client::RESPONSE_BUDGET`，8 MiB）在超限时只能如实
-/// 回一个错误 —— 界面于是永久停在上一份快照上：看起来能用，其实再也不更新。
-/// 软上限让同一次请求**降级**而不是失败：界面继续刷新，代价只是这一帧没有波形
-/// 预览与 MIDI 音符。
+/// **Soft** limit of a timeline payload: above it the payload degrades to lite (no waveform
+/// preview or MIDI notes) instead of failing against the hard `client::RESPONSE_BUDGET`.
 const PAYLOAD_SOFT_LIMIT_BYTES: usize = 6 * 1024 * 1024;
 
-/// 估算一份**全量**载荷的序列化体积。
-///
-/// 【为什么估算而不是实测】实测要先把整个 `TimelineStatePayload` 序列化一遍 ——
-/// 而那正是最贵的一步，等于最坏情况下付两次代价。这里要回答的只是"是不是已经大到
-/// 离谱"，取主导项即可：`waveform_preview`（4096 个 f32 的数组）与
-/// `midi_note_data` 是唯一会随 clip **时长**线性增长的字段，其余全是定长标量。
-///
-/// 【为什么系数大于 1】JSON 里一个 f32 序列化成 8-12 个字符，解析成 JS 数字还要
-/// 再占 8 字节；一个 MIDI 音符是一个五字段对象，落在堆上约 100 字节。系数取"解析
-/// 后的堆占用"，因为那才是能把渲染进程打死的东西。
+/// Estimates the serialized size of a full payload from its dominant terms (`waveform_preview`
+/// and `midi_note_data`), using parsed-heap coefficients.
 fn estimated_full_payload_bytes(
     timeline: &hifishifter_kernel::state::model::TimelineState,
 ) -> usize {
-    // 轨道、工程元数据、tempo map、历史深度的粗略基数。
+    // Rough base for tracks, project metadata, tempo map and history depth.
     let mut bytes = 16 * 1024;
     for clip in &timeline.clips {
-        // 每条 clip 的定长字段（id / 路径 / 淡变 / 速率 / 颜色 …）。
+        // Fixed-size fields per clip (id / path / fades / rate / color ...).
         bytes += 1024;
         bytes += clip
             .midi_note_data
@@ -1538,14 +1322,15 @@ fn estimated_full_payload_bytes(
     bytes
 }
 
-/// 构造原payload，包括真实本地dirty和历史深度，不伪造工程文件路径。
+/// Builds the original payload, including the real local dirty flag and history depth, without
+/// faking a project file path.
 pub(crate) fn payload(session: &EditorSession, lite: bool) -> Result<Value, String> {
     let (position, _) = session.transport();
     let timeline = session
         .timeline
         .lock_or_recover_ranked(sync::LockRank::Timeline);
-    // 【为什么在这里判，而不是在投递处判】只有这里还拿得到 `TimelineState` ——
-    // 一旦它变成 `Value`，"降级"就无从做起了。判据是**估算**体积（见上）。
+    // Decide here, not at delivery: only here is `TimelineState` still available (once it is
+    // a `Value`, degrading is impossible). The criterion is the estimated size.
     let estimated = if lite {
         0
     } else {
@@ -1576,24 +1361,15 @@ pub(crate) fn payload(session: &EditorSession, lite: bool) -> Result<Value, Stri
         clip.waveform_preview = None;
     }
     payload.playhead_sec = position.max(0.);
-    // 【参数模型版本 = "参数曲线需要重取吗"】不是编辑代次。
-    //
-    // 它仍然不是"每个回包都变"（纯轮询在版本不变时不推进 `paramsEpoch`，参数编辑器
-    // 因此不会为一个没变的窗口反复取数），但它**必须**包含宿主几何变化：原始音高线
-    // 是按当前 clip 布局组装出来的，拉伸一个 item 之后它就是旧的。旧实现复用
-    // `session.generation`（一个只有参数写入才会前进的**编辑**计数器），于是拉伸
-    // 之后前端不重取，虚线停在旧数组上 —— 症状一。
-    //
-    // 【为什么不直接把几何算进 `generation`】`generation` 同时承担"工程脏不脏"
-    // （见下面 `dirty`），把一次纯移动算进去会让工程凭空变脏。
+    // Param model version ("do curves need refetching"), not the edit generation; do not fold
+    // geometry into `generation`, which also drives `dirty`.
     payload.params_revision = Some(session.params_revision());
     let (undo, redo) = history_depths_of(&session.history.lock_or_recover());
     payload.undo_depth = Some(undo);
     payload.redo_depth = Some(redo);
     let project = session.project.lock_or_recover().clone();
     payload.project = Some(hifishifter_kernel::models::ProjectMetaPayload {
-        // 形态名字要说实话：Capture 实例与 ARA 文档是两种东西（用户报障时这是
-        // 第一个要问的问题）。
+        // The mode name must be truthful: a Capture instance and an ARA document differ.
         name: if session.is_capture() {
             "HiFiShifter Capture"
         } else {
@@ -1618,8 +1394,8 @@ pub(crate) fn payload(session: &EditorSession, lite: bool) -> Result<Value, Stri
     drop(timeline);
     let mut result = value(payload)?;
     session.decorate_host_fades(&mut result);
-    // 宿主音频读数（语言无关分类）：GUI 据此把"看起来能用、其实没内容"的空白 Clip
-    // 说明白（见 `render::extension::HostAudioState`）。
+    // Host audio readout (language-neutral class): lets the GUI explain blank clips (see
+    // `render::extension::HostAudioState`).
     session.decorate_host_audio(&mut result);
     Ok(result)
 }
@@ -1631,9 +1407,7 @@ pub(crate) fn history_state(session: &EditorSession) -> Value {
         .iter()
         .map(|r| json!({"label":r.label,"atMs":r.at_ms}))
         .collect();
-    // `backend` 是**判别式**：本地栈的 `label` 是 op key（前端按 `history_op_<key>` 本地化），
-    // 宿主栈的 `label` 是宿主自己的可读字符串（前端原样显示）。没有它，前端只能无差别加
-    // 前缀，于是宿主字符串被渲染成 `history_op_Move items`（见 `UndoHistoryPanel::labelOf`）。
+    // `backend` discriminates `label`: op key (localized) for a local stack, verbatim for a host.
     json!({"ok":true,"backend":"local","position":history.position,"undoDepth":undo,"redoDepth":redo,
         "records":if records.is_empty() {vec![json!({"label":null,"atMs":history.started_at_ms})]} else {records}})
 }
@@ -1660,12 +1434,7 @@ fn budget(start: u32, count: usize) -> Result<(), String> {
     }
     Ok(())
 }
-/// 加载窗口里 `get_param_frames` 的**可重试中性值**。
-///
-/// 【为什么不是 Err】会话尚未物化（宿主正在准备素材 / 这一轮没有 PCM）时，"读不到
-/// 参数"是**状态**，不是命令错误。返回 Err 会让前端把它记成 `Invoke failed`（ERROR），
-/// 并在面板上弹错；而它下一秒就会自己好。中性值 + `retryable` 让前端保持空帧、按自己的
-/// 节奏重试，日志里也不再出现那一片 `missing host PCM`。
+/// Retryable neutral value for `get_param_frames` during the load window (not an `Err`).
 fn neutral_param_frames(input: &Value) -> Value {
     json!({
         "ok": false,
@@ -1681,7 +1450,8 @@ fn neutral_param_frames(input: &Value) -> Value {
     })
 }
 
-/// 加载窗口里 `get_static_param` 的可重试中性值（与 `neutral_param_frames` 同一契约）。
+/// Retryable neutral value for `get_static_param` during the load window (same contract as
+/// `neutral_param_frames`).
 fn neutral_static_param(input: &Value) -> Value {
     json!({
         "ok": false,
@@ -1693,12 +1463,8 @@ fn neutral_static_param(input: &Value) -> Value {
     })
 }
 
-/// 插件形态的**形态剖面**（与独立 App 的 `get_surface_profile` 同形）。
-///
-/// 【为什么插件必须自己回答】插件没有 Tauri 的 `platform` 模块，这条命令此前落到
-/// `dispatch` 的兜底 arm —— 而它在加载闸**之后**，于是宿主准备素材的那几秒里前端拿到
-/// 的是 `missing host PCM`（现场日志 01:40:00.081）。形态剖面是**进程级常量**，与
-/// 时间线毫无关系，必须在闸前回答。
+/// Plugin surface profile (same shape as the App's `get_surface_profile`). A process-level
+/// constant, so it must be answered before the load gate.
 fn plugin_surface_profile() -> Value {
     json!({
         "form": "desktop",
@@ -1738,10 +1504,8 @@ fn plugin_surface_profile() -> Value {
 }
 
 fn after_write(session: &EditorSession, result: Value) -> Result<Value, String> {
-    // 【为什么在这里留一行】这是**所有**曲线写入命令的统一收尾，而它此前是静默的：
-    // 前端只看到一句 `Invoke failed: set_param_frames`，插件侧没有任何一行说明被什么
-    // 拒绝。写入是交互里最热的路径（拖动时每帧一次），所以按固定键限流：10 s 一行，
-    // 带被压掉的条数。
+    // One log line for every rejected curve write (the hottest path, once per frame while
+    // dragging), rate-limited by a fixed key: one line per 10 s with the suppressed count.
     if result["ok"] == false {
         let message = result["error"]
             .as_str()
@@ -1754,28 +1518,15 @@ fn after_write(session: &EditorSession, result: Value) -> Result<Value, String> 
         );
         return Err(message);
     }
-    // 【为什么不再读 `session.error`】写入命令的成败由 `result["ok"]` 回答。把会话级
-    // 错误当成"这次也失败了"会让一次历史失败永久污染之后每一次成功写入：前端收到
-    // Err 就把本地已经生效的笔画回滚，用户看到"画完就没了"。会话级错误现在只由
-    // `ensure_loaded` 这类**终态**失败设置，并通过 `get_state` 呈现给界面。
+    // Success is answered by `result["ok"]`, not `session.error` (a stale session error would
+    // roll back applied strokes).
     session.emit_history_state();
     session.notify_timeline();
     Ok(result)
 }
 
-/// 插件自有音乐上下文（基准音阶 / 自定义音阶 / 音阶变化点）变化后的统一收尾。
-///
-/// 【为什么两件事必须一起做】
-/// 1. **立刻投影到 GUI 时间线**：`payload()` 读的是 `session.timeline`，而它要到下一次
-///    `ensure_loaded` 才重建。不投影的话，本命令的**响应**会带着旧的 `project_scale_notes`
-///    / `tempo_map`，而前端把响应当权威回声照单应用（`applyTimelineState` 在
-///    `tempo_map !== undefined` 时无条件覆盖），用户刚提交的改动会被自己的回声抹掉。
-/// 2. **让在途渲染作废**：音阶进渲染缓存键（`scale-signature`），与
-///    `refresh_host_geometry` 处理 fade 变化是同一条理由。
-///
-/// 投影本身是**派生**的（真相在 `settings_store`），所以这里写 `session.timeline`
-/// 不违反"派生物会被重建"那条纪律 —— 它会在每次重建后由
-/// `project_plugin_musical_context_locked` 重新算出来。
+/// Epilogue after the plugin-owned musical context changes: project it onto the GUI timeline
+/// at once and invalidate in-flight renders (the scale is part of the render cache key).
 fn after_musical_context_write(session: &EditorSession) {
     let Some(document) = session.document() else {
         return;
@@ -1787,12 +1538,7 @@ fn after_musical_context_write(session: &EditorSession) {
     );
     document.render_epoch.fetch_add(1, Ordering::AcqRel);
 }
-/// 一条源的峰值文件；`Ok(None)` = **还没轮到它**（宿主尚未授权这条刚导入的源）。
-///
-/// 【为什么返回值多了一层 Option】"尚未就绪"与"拒绝"在协议里必须用不同的答案：
-/// 前者由空载荷表达（前端有冷却与有界重试），后者是安全边界，必须报错。把两者都
-/// 折成一个 Err 会让前端把瞬时状态记成永久失败 —— 那正是"新导入的 Clip 要重载才
-/// 显示波形"的成因。
+/// Peak file of one source; `Ok(None)` = not ready yet (empty payload), denied = an error.
 fn peaks(
     session: &EditorSession,
     path: &str,
@@ -1829,8 +1575,8 @@ pub(crate) fn startup_settings(command: &str) -> Option<Value> {
     }
 }
 
-/// 纯文本剪贴板写入：UI 线程内联，无需宿主 PCM / EditorSession。
-/// 返回同形 `{ok,error}`，前端不必按宿主形态分支。
+/// Plain-text clipboard write: inline on the UI thread, no host PCM / EditorSession needed.
+/// Returns the same `{ok,error}` shape, so the frontend need not branch on host mode.
 pub(crate) fn startup_clipboard_text(input: &Value) -> Value {
     let Some(text) = input["text"].as_str() else {
         return json!({"ok":false,"error":"clipboard text required"});
@@ -1844,7 +1590,8 @@ pub(crate) fn startup_clipboard_text(input: &Value) -> Value {
     }
 }
 
-/// 仅actor线程调用。宿主PCM不可用/未知命令/平台能力缺失均明确报错。
+/// Actor thread only. Unavailable host PCM, unknown commands and missing platform capabilities
+/// all fail with an explicit error.
 pub(super) fn dispatch(
     session: &EditorSession,
     command: &str,
@@ -1869,17 +1616,16 @@ pub(super) fn dispatch(
         | "delete_paths"
         | "reveal_paths_in_file_manager"
         | "open_path_with_default_app" => return session.browser_command(command, &input),
-        // 设置由进程级的 `settings_store` 持有：它属于用户，不属于某一个 ARA 文档，
-        // 并且与独立 App 共用同一份配置文件。此前这里是 `session.settings`（每个
-        // 文档一份、初始化为出厂默认），保存只改内存、不落盘。
+        // Settings live in the process-level `settings_store`: they belong to the user, not to
+        // one ARA document, and share the App's config file.
         "get_ui_settings" => return value(crate::settings_store::settings()),
         "save_ui_settings" => {
             return value(crate::settings_store::save_settings_patch(
                 &input["settings"],
             )?)
         }
-        // 前端偏好（原 localStorage 的 `hifishifter.*` 键）。批量接口：前端启动时
-        // 一次取走全部、写入时按去抖批量提交，避免一次设置变更产生多个往返。
+        // Frontend prefs (the former localStorage `hifishifter.*` keys): batch API (read all at
+        // startup, debounced batch writes) to avoid a round trip per change.
         "ui_kv_dump" => return value(crate::settings_store::frontend_prefs()),
         "ui_kv_put" => {
             let patch: std::collections::BTreeMap<String, String> = args(input["patch"].clone())?;
@@ -1896,20 +1642,16 @@ pub(super) fn dispatch(
             return value(crate::settings_store::delete_frontend_prefs(&keys));
         }
         "get_about_info" => {
-            // 与独立 App **逐字段同形**：前端 `AboutDialog` 只认这一组键。
-            // 原先这里返回 `{name, version, host}`，于是插件里版本号显示错、
-            // commit 恒空、仓库链接恒走前端兜底值。
+            // Field-for-field the same as the standalone App: the frontend `AboutDialog` only
+            // accepts this key set.
             return Ok(hifishifter_kernel::build_info::about_payload(
                 crate::plugin_form_label(session.capture_owner().as_deref()),
                 crate::VERSION,
             ));
         }
         "plugin_get_apply_state" => return Ok(session.state()),
-        // 宿主链接：导出工作区供独立 App 编辑，并回报当前状态。
-        //
-        // 【为什么导出是异步的】它要写音频（可能上百 MB）。命令分发与 actor 循环是
-        // 同一个线程，同步写完会让 UI 在整个导出期间无响应 —— 而"点一下导出，
-        // 然后去独立 App 里编辑"正是这个功能唯一的用法。结果由 `host_link_status` 轮询。
+        // Host link: export the workspace for the standalone App; async (large audio writes),
+        // polled via `host_link_status`.
         "host_link_export" => {
             let owner = session
                 .capture_owner()
@@ -1918,11 +1660,8 @@ pub(super) fn dispatch(
         }
         "host_link_status" => return Ok(crate::render::link::status()),
         "host_link_release" => return Ok(crate::render::link::release()),
-        // Help 菜单的「打开日志目录」。
-        //
-        // 【为什么同时回报路径】打开资源管理器是尽力而为（[`reveal_directory`]）；
-        // 无论成败都要把目录与文件路径交出去，前端才能在失败时让用户**复制**它，
-        // 而不是逼他手抄。
+        // Help menu "open log folder". Revealing is best effort ([`reveal_directory`]); always
+        // return the directory and file paths so the frontend can offer to copy them on failure.
         "open_log_folder" => {
             let dir = crate::diagnostics::log_directory();
             let file = crate::diagnostics::log_file();
@@ -1934,41 +1673,31 @@ pub(super) fn dispatch(
                 "opened": opened.is_ok(),
             }));
         }
-        // 诊断导出与基准测试：导出走 UI 线程的精简实现（见 `webview.rs`，命令名与
-        // 独立 App **相同**，前端不必按模式分支）。
-        //
-        // 【为什么基准测试现在也放行】此前它在这里被拒绝，理由是"初始化 ORT 会话可能
-        // 在 GPU/驱动异常的环境下硬崩，而在 DAW 进程里崩会带走用户的整个会话"。那个
-        // 顾虑在**当前内核**里已经被系统性缓解（见 `vocoder_ort_session` 的文件头）：
-        // 全局单飞锁带租约抢占、烟测有超时且超时即禁用该 EP、GPU 候选创建失败只记
-        // 日志并换下一个。而剩下的真正风险是"驱动在 `run()` 里崩"——那是进程级故障，
-        // 无论跑不跑基准测试，用户下一次渲染一样会撞上。
-        //
-        // 反过来，基准测试是用户排查"该选哪个推理设备"的**唯一**手段。用"可能崩"
-        // 封掉一个用户主动触发、且自带收敛保护的入口，代价大于收益。
+        // Diagnostic export is a slim UI-thread implementation (`webview.rs`); the benchmark is
+        // allowed (see `vocoder_ort_session` for the crash mitigations).
         "run_vocoder_benchmark" => {
-            // 不可达：`lane()` 把它路由到慢车道（见 `SLOW_COMMANDS`），由
-            // `slow_lane` 在独立线程上执行 `dispatch_slow`。留这条 arm 是为了万一
-            // 有人绕过 `enqueue` 直接调 `dispatch` 时给出**可诊断**的失败 ——
-            // 而不是让一次 31 秒的推理悄悄占住 actor（那正是本方案要消灭的故障）。
+            // Unreachable: `lane()` routes it to the slow lane (see `SLOW_COMMANDS`). Kept so
+            // bypassing `enqueue` fails diagnosably instead of a 31 s inference on the actor.
             return Err("run_vocoder_benchmark must run on the slow lane".into());
         }
         "plugin_history_barrier" => {
-            // 宿主历史跳转前的屏障：此前发过 begin 但还没 end 的手势在这里收口，
-            // 否则它的 ParamHistory 步骤会在跳转之后才提交、与宿主条目错位。
+            // Barrier before host history jumps: close any begun-but-unended gesture, or its
+            // ParamHistory step would commit after the jump and misalign with host entries.
             session.end_undo_group();
             return Ok(json!({"ok":true}));
         }
         "plugin_editor_barrier" => return Ok(json!({"ok":true})),
         "get_timeline_inventory" => {
-            // 媒体写入回执只取结构，不为显示新GUID先物化整份宿主PCM或跑分析。
+            // The media-write receipt takes structure only; do not materialize host PCM or run
+            // analysis just to display the new GUID.
             if let Some(document) = session.document() {
                 session.refresh_ui_geometry(&document, true);
             }
             return payload(session, false);
         }
         "select_track" | "select_clip" => {
-            // 选择已确认的GUI对象不必等PCM；新粘贴片段先选中，再由后台补音频/波形。
+            // Selecting a confirmed GUI object need not wait for PCM; a pasted clip is selected
+            // first and audio/waveform are filled in the background.
             if let Some(document) = session.document() {
                 session.refresh_ui_geometry(&document, true);
             }
@@ -1991,7 +1720,8 @@ pub(super) fn dispatch(
                 }
                 timeline.select_clip(id);
             }
-            // 只有已授权clip才切换源曲线，未就绪的显示占位绝不读本地原文件。
+            // Only authorized clips switch the source curve; unready placeholders never read the
+            // local original file.
             let authorized = {
                 let timeline = session
                     .timeline
@@ -2010,17 +1740,15 @@ pub(super) fn dispatch(
             return payload(session, false);
         }
         "get_playback_state" => {
-            // 宿主播放态不依赖曲线载入；Unsupported/Conflict也必须还能观察播放并暂停。
+            // Host playback state does not depend on curve loading; Unsupported/Conflict must
+            // still allow observing and pausing playback.
             return Ok(session.playback_state());
         }
-        // 共振峰工具窗口：命令名与载荷和独立 App **逐字段同形**，前端不必按模式分支。
-        // 音频来自宿主授权的 PCM（插件禁止读本地文件），切片/倒放/下混与 App 共用
-        // kernel 的 `formant_cache::analyze_clip_formants_from_interleaved`。
+        // Formant tool window: same payload as the App; audio from host-authorized PCM, shared
+        // `formant_cache::analyze_clip_formants_from_interleaved`.
         "analyze_clip_formants" => return value(session.analyze_clip_formants(&input)?),
-        // ── 参数块：与独立 App 同形的只读 / 缓存命令 ──
-        //
-        // 只读查询与合并持久化在第一批闭环；音频重分析在第二批由 `enqueue`
-        // 分流到慢车道，worker 只计算、actor 复核后提交。
+        // -- Param blocks: read-only / cache commands shaped like the App; re-analysis is routed
+        // to the slow lane by `enqueue` (the worker computes, the actor re-checks and commits) --
         "get_clip_syllable_spans" => {
             let clip_id = input["clipId"].as_str().ok_or("clipId missing")?;
             let timeline = session
@@ -2054,10 +1782,8 @@ pub(super) fn dispatch(
             return Ok(syllable_payload(clip_id, &take.id, analysis, window));
         }
         "analyze_clip_syllables" => {
-            // 不可达：`enqueue` 在慢车道分流处改投 `EnqueueSyllableAnalysis`，
-            // 由 actor 冻结快照后再派发慢任务。保留这条 arm 是为了有人绕过
-            // `enqueue` 直接调 `dispatch` 时得到可诊断的失败，而不是在 actor 上
-            // 同步解码（那会让所有编辑与宿主保存一起排队）。
+            // Unreachable: `enqueue` reroutes to `EnqueueSyllableAnalysis`; kept so bypassing it
+            // fails diagnosably instead of decoding on the actor.
             return Err("analyze_clip_syllables must run on the syllable slow lane".into());
         }
         "get_param_block_view" => {
@@ -2087,10 +1813,8 @@ pub(super) fn dispatch(
         }
         "restore_game_param_blocks" => {
             let root = input["rootTrackId"].as_str().ok_or("rootTrackId missing")?;
-            /*
-             * 前端发送的是 ranges（与独立 App 同一契约）；单 range 字段仅作为
-             * 旧调用方的兼容入口保留，不能再成为插件模式的隐藏崩溃点。
-             */
+            // The frontend sends `ranges` (same contract as the App); the single-range field is
+            // kept only for old callers.
             let ranges: Vec<(u32, u32)> = if let Some(items) = input["ranges"].as_array() {
                 items
                     .iter()
@@ -2125,8 +1849,8 @@ pub(super) fn dispatch(
             session.ensure_loaded(input["force"].as_bool().unwrap_or(false))?;
             return payload(session, false);
         }
-        // 语言原先只是原样回显（"返回 ok 但什么也没做"）。现在记进与独立 App
-        // 共用的前端偏好，用户换回 App 时语言也跟着走。
+        // The locale is stored in the frontend prefs shared with the standalone App (it used to
+        // be echoed back without effect).
         "set_ui_locale" => {
             let locale = input["locale"].as_str().ok_or("locale missing")?;
             if locale.len() > 32 {
@@ -2157,9 +1881,8 @@ pub(super) fn dispatch(
             ));
         }
         "read_system_clipboard_object" => {
-            // 【为什么读不到不是错误】这是"看看剪贴板里有没有我们的对象"的探测。
-            // 剪贴板被别的进程短暂占用是常态，把它报成 invoke 失败只会让前端把
-            // "暂时读不到"显示成故障。读不到就是"没有"。
+            // A probe for "is one of our objects on the clipboard": another process briefly
+            // holding it is normal, so unreadable means "none", not an invoke failure.
             return Ok(match hifishifter_clipboard::peek_bytes() {
                 Some(bytes) => match String::from_utf8(bytes) {
                     Ok(payload) => json!({"ok":true,"available":true,"payload":payload}),
@@ -2168,7 +1891,7 @@ pub(super) fn dispatch(
                 None => json!({"ok":true,"available":false}),
             });
         }
-        // 纯文本剪贴板：与 UI 线程快速路径共用同一个结构化实现。
+        // Plain-text clipboard: shares the structured implementation with the UI-thread fast path.
         "write_clipboard_text" => return Ok(startup_clipboard_text(&input)),
         "write_system_clipboard_object" => {
             let payload = input["payload"]
@@ -2190,17 +1913,14 @@ pub(super) fn dispatch(
             return Ok(json!({"ok":true}));
         }
         "clipboard_kind" => {
-            // 同 `read_system_clipboard_object`：探测读不到即"没有"，不是失败。
+            // As in `read_system_clipboard_object`: an unreadable probe means "none".
             let kind = hifishifter_clipboard::peek_bytes()
                 .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
                 .and_then(|payload| crate::host::clipboard::clipboard_kind(&payload));
             return Ok(json!({"ok":true,"kind":kind}));
         }
-        // ── MIDI 导入的前两步 ──
-        //
-        // 解析文件与解析剪贴板都**不碰时间线**，因此放在 `ensure_loaded` 之前：宿主
-        // 尚未就绪时弹窗仍要能列出 MIDI 轨道（否则用户点了"导入 MIDI"只得到一句
-        // 与 MIDI 无关的宿主错误）。真正的写入在下面 `import_midi_to_pitch`。
+        // -- MIDI import, first two steps: parsing never touches the timeline, so it runs before
+        // `ensure_loaded` (the dialog must list tracks even when the host is not ready) --
         "get_midi_tracks" => {
             let path = input["midiPath"].as_str().unwrap_or_default().to_owned();
             let guid = input["clipboardGuid"].as_str().map(str::to_owned);
@@ -2224,15 +1944,9 @@ pub(super) fn dispatch(
             session.emit(event, input["payload"].clone());
             return Ok(Value::Null);
         }
-        // ── 只读状态 / 能力探测：**不经过 ensure_loaded** ──
-        //
-        // 【为什么必须挪到这里】它们回答的是"现在有什么进度 / 这个能力在不在"，
-        // 与时间线是否就绪**无关**。放在加载闸之后，宿主还在准备素材时每一次轮询都会
-        // 拿到 `source files are preparing` / `missing host PCM` —— 前端于是每 250 ms
-        // 记一条错误，而界面上什么都不会变。用户看到的是"应用一直在报错"。
-        //
-        // 【vslib】闭源库，插件包**刻意不随附**（见 `hifishifter-plugin/Cargo.toml`
-        // 的说明）。如实回答"没编进来 + 为什么"，算法列表才能按能力过滤掉它。
+        // -- Read-only status / capability probes: they bypass ensure_loaded (behind the load
+        // gate every poll during host preparation would log an error). vslib is closed source
+        // and not shipped (see `hifishifter-plugin/Cargo.toml`): report "not built in + why" --
         "get_vslib_status" => {
             return Ok(json!({
                 "compiled": false,
@@ -2241,9 +1955,8 @@ pub(super) fn dispatch(
                 "error": "vslib is not bundled with the plug-in",
             }))
         }
-        // 【推理设备】插件与独立 App 共用同一份设置、同一个内核，所以这几条读数在插件里
-        // 同样成立。三个读数都**不初始化 ORT**（`is_available` 是只读快照，GPU/DXGI
-        // 枚举是纯查询），不会在 DAW 进程里触发重量级会话重建。
+        // Inference devices: the plugin shares settings and kernel with the App. None of the
+        // three readouts initializes ORT (read-only snapshot / pure enumeration queries).
         "get_onnx_status" => {
             let compiled = hifishifter_kernel::nsf_hifigan_onnx::compiled();
             return Ok(json!({
@@ -2253,9 +1966,8 @@ pub(super) fn dispatch(
                 "epChoice": hifishifter_kernel::nsf_hifigan_onnx::ep_choice(),
             }));
         }
-        // 【长分析进度】事件通道（`pitch_orig_analysis_progress`）在正常情况下就够了，
-        // 但事件可能在窗口尚未挂载时发出 —— 那时前端只能靠轮询把"正在分析第 3/8 个
-        // 片段"补回来。`null` = 现在没有可报告的进度（既有契约）。
+        // Long-analysis progress for polling (events may fire before the window mounts);
+        // `null` = nothing to report.
         "get_pitch_analysis_progress" => {
             return Ok(
                 match hifishifter_kernel::pitch_clip::get_clip_pitch_batch_progress() {
@@ -2271,7 +1983,7 @@ pub(super) fn dispatch(
             )
         }
         "cancel_clip_syllable_analysis" => {
-            // 层关闭 / 切根：让在飞的 GAME 推理在下一次检查点停下。
+            // Layer closed / root switched: stop in-flight GAME inference at its next checkpoint.
             hifishifter_kernel::pitch_analysis::cancel_syllable_analysis();
             return Ok(json!({"ok": true}));
         }
@@ -2282,13 +1994,10 @@ pub(super) fn dispatch(
                     .unwrap_or(Value::Null),
             )
         }
-        // 【进程级 / 只读探针：必须在加载闸**之前**】它们回答的是"这是什么形态 /
-        // 这台机器有哪些推理设备"，与时间线是否就绪无关。放在闸后会变成
-        // "宿主准备素材时前端每次轮询都记一条 missing host PCM"（现场日志
-        // 01:40:00.081 的 `get_surface_profile` 正是这一条）。
+        // Process-level / read-only probes: before the load gate (what mode / which inference
+        // devices; independent of timeline readiness).
         "get_surface_profile" => return Ok(plugin_surface_profile()),
-        // 插件没有宿主窗口边距：语义就是 0。此前它落到"命令不可用"，前端把一次
-        // 正常的形态查询记成失败 —— 与 get_surface_profile 同一个坑。
+        // The plugin has no host window insets: semantically 0.
         "get_surface_insets" => return Ok(json!({"top": 0, "right": 0, "bottom": 0, "left": 0})),
         "get_dml_adapters" => {
             return value(hifishifter_kernel::dml_adapters::enumerate_dml_adapters())
@@ -2307,8 +2016,8 @@ pub(super) fn dispatch(
                             .timeline
                             .lock_or_recover_ranked(sync::LockRank::Timeline);
                         document.present_host_inventory(&mut timeline, &session.namespace);
-                        // 与 `ensure_loaded` 同一条不变量：清单之后补一次事实投影，
-                        // 否则倒放窗口在这里会被重新打回镜像。
+                        // Same invariant as `ensure_loaded`: re-project host facts after the
+                        // manifest, or reversed windows would be mirrored again here.
                         document.project_host_take_facts_locked(&mut timeline);
                     }
                     session.publish_host_tracks();
@@ -2329,11 +2038,8 @@ pub(super) fn dispatch(
                 | "history_step"
                 | "history_seek"
         );
-        /*
-         * 【"未就绪"是状态，不是错误】读参数的两条命令在加载窗口返回**可重试的
-         * 中性值**：前端保持空帧、按 `retryAfterMs` 重试，不记 ERROR、不弹错。
-         * 其余命令保持原有语义（写入必须失败 —— 在没准备好的会话上写曲线是错的）。
-         */
+        // "Not ready" is a state, not an error: the two param-read commands return a retryable
+        // neutral value (frontend retries after `retryAfterMs`). Writes must still fail.
         match command {
             "get_param_frames" => return Ok(neutral_param_frames(&input)),
             "get_static_param" => return Ok(neutral_static_param(&input)),
@@ -2355,16 +2061,8 @@ pub(super) fn dispatch(
             after_write(session, json!({"ok":true}))?;
             payload(session, true)
         }
-        // 工程级拉伸覆盖（"拉伸算法 / 声码器 Mel 拉伸"子菜单）。
-        //
-        // 【为什么插件要支持它，而不是像缓存清理那样禁用】它控制的是**插件自己的**
-        // 音频处理（拉伸算法、HiFiGAN 的 mel 拉伸），不是宿主的属性 —— 在插件里
-        // 它同样有意义。此前这条命令落到 `Command unavailable`，于是整个子菜单点了
-        // 没有任何反应。
-        //
-        // 【为什么不能只写 ProjectState】真正的效果来自进程级的拉伸配置
-        // （`update_project_stretch_overrides`）；只改 `ProjectState` 会让界面上的
-        // 勾选要等下一次渲染才可能被读到。
+        // Project-level stretch overrides: the real effect comes from the process-level config
+        // (`update_project_stretch_overrides`), not only `ProjectState`.
         "set_project_stretch_settings" => {
             let algorithm: Option<hifishifter_kernel::time_stretch::UserStretchAlgorithm> =
                 serde_json::from_value(input["stretchAlgorithmOverride"].clone())
@@ -2381,15 +2079,8 @@ pub(super) fn dispatch(
             after_write(session, json!({"ok":true}))?;
             payload(session, true)
         }
-        // 工程基准音阶。
-        //
-        // 【为什么插件必须支持它】REAPER **没有工程调号概念**（音阶只能是
-        // HiFiShifter 自有的设置），而 HiFiShifter 的音高吸附、级数渲染与渲染缓存键
-        // 全都锚定它。此前这条命令落到 `Command unavailable`，于是插件里音阶选择器
-        // 是灰的 —— 用户拿不到一整套依赖音阶的功能。
-        //
-        // 【为什么要落盘】`ProjectState` 是 per-ARA-document 且从不写的；只改它
-        // 会让用户选的音阶在换工程/重启后归零。真正的家是 `UiSettings`。
+        // Project base scale (REAPER has no project key signature); persisted to `UiSettings`
+        // because `ProjectState` is per-ARA-document and never written.
         "set_project_base_scale" => {
             let requested = input["baseScale"].as_str().unwrap_or_default();
             let scale = hifishifter_kernel::state::model::normalize_scale_key(requested);
@@ -2428,23 +2119,11 @@ pub(super) fn dispatch(
             after_write(session, json!({"ok":true}))?;
             payload(session, true)
         }
-        // Tempo Map：插件里**只接受音阶轴**。
-        //
-        // 【为什么不能整组拒绝】Tempo Map 就是"随时间变化的音阶"的存储
-        // （`TempoPointData.scale`），而 ActionBar 的基准音阶选择器在有 Tempo Map 时
-        // 写的就是变化点。整组拒绝 = 插件里没有时变音阶 —— 音阶功能被砍掉一半。
-        //
-        // 【为什么 BPM/拍号要拒】它们是**宿主权威**（`render::transport` 从 VST3
-        // 进程上下文读，插件不写）。接受写入就会造出第二个 BPM 真相。
-        // 拒绝时给**明确原因**，不是 `Rejected` / `Command unavailable`。
-        //
-        // 【为什么只落盘、不写 session.timeline】`session.timeline` 是派生物，会被
-        // `ensure_loaded` 与 ARA 重新认领整体替换。音阶的真相在设置里，由
-        // `workspace_timeline_locked` 每轮重新播种（见
-        // `DocumentSession::project_plugin_musical_context_locked`）。
+        // Tempo map: the scale axis only (BPM / time signature are host authority). Persisted
+        // only, never written to the derived `session.timeline` (see
+        // `DocumentSession::project_plugin_musical_context_locked`).
         "set_timeline_tempo_map" => {
-            // 前端形态是 `{ tempoMap: [...] | null }`；也接受裸数组/null，
-            // 免得换一种调用形态就变成"命令不可用"。
+            // Frontend shape is `{ tempoMap: [...] | null }`; a bare array / null is accepted too.
             let raw = match input {
                 Value::Object(_) => input.get("tempoMap").cloned().unwrap_or(Value::Null),
                 other => other,
@@ -2465,13 +2144,8 @@ pub(super) fn dispatch(
                     project.time_signature_denominator,
                 )
             };
-            // 宿主权威字段**以宿主为准**（载荷里带的 BPM/拍号一律不采信）。
-            //
-            // 【为什么是"覆盖"而不是"拒绝"】界面在插件里把 BPM/拍号显示成只读，
-            // 所以载荷里这两个值本来就只是"上一次后端发的读数"。宿主在用户编辑期间
-            // 改了速度时，两者会短暂不等 —— 此时拒绝会让**用户真正想改的音阶**一起
-            // 丢失（前端会回滚整份 Tempo Map）。覆盖则只丢一个本就不该由插件持有的值。
-            // 差异如实记一行日志，不做静默吞掉。
+            // Host-authority fields follow the host (coerce, do not reject, or the user's scale
+            // edit rolls back too); differences are logged.
             let coerced = points.iter().any(|point| {
                 (point.bpm - host_bpm).abs() > 1e-6
                     || point
@@ -2500,7 +2174,7 @@ pub(super) fn dispatch(
                     })
                 })
                 .collect();
-            // 幂等：内容没变就不写、不触发重载（一次编辑不该产生两次撤销步/两次重渲染）。
+            // Idempotent: unchanged content is not written and triggers no reload.
             let current = crate::settings_store::settings()
                 .plugin_musical_context
                 .scale_points;
@@ -2516,12 +2190,7 @@ pub(super) fn dispatch(
         "get_timeline_state_lite" => payload(session, true),
         "get_project_meta" => Ok(payload(session, true)?["project"].clone()),
         "get_gpu_devices" => value(hifishifter_kernel::gpu_info::enumerate_gpus()),
-        // 记事本正文：独立 App 把它写进工程文件；插件没有工程文件，写进插件自己的
-        // 数据目录（见 `editor/notebook.rs`）。此前这条落到 `Command unavailable`，
-        // 而前端把失败吞掉 —— 症状是"在插件里写的笔记重载即消失"。
-        //
-        // 【为什么不登记为撤销步】插件的撤销栈只记时间轴与参数；把记事本塞进去会
-        // 让"撤销"在两套权威之间跳。用户要撤销的是编辑动作，不是打字。
+        // Notebook body: stored in the plugin data dir (`editor/notebook.rs`), not an undo step.
         "set_project_notes" => {
             let markdown = input["notesMarkdown"].as_str().unwrap_or_default();
             super::notebook::store().set_notes(markdown)?;
@@ -2548,24 +2217,14 @@ pub(super) fn dispatch(
             super::notebook::store().remove_asset(input["assetId"].as_str().unwrap_or_default())
         ),
         "notebook_prune_assets" => Ok(super::notebook::store().prune_assets()),
-        // 纯文件读取：不碰工程状态，也不需要宿主。
+        // Pure file read: no project state, no host needed.
         "notebook_read_file_base64" => Ok(super::notebook::read_file_base64(
             input["path"].as_str().unwrap_or_default(),
             input["maxBytes"].as_u64(),
         )),
         "notebook_read_clipboard_image" => Ok(super::notebook::read_clipboard_image()),
-        // 记事本「暂存剪贴板载荷」：把插件自己写进系统剪贴板的那份 JSON 原样交出去。
-        //
-        // 【为什么不是独立 App 的 `ProjectFragment`】插件写进剪贴板的从来不是 App 的
-        // 工程片段：那是"宿主 item state + 参数种子"，粘贴时要按宿主 item 重建
-        // （见 `host_clipboard`）。把 App 的 `.hsf` 片段格式搬过来，只会产出一份谁也
-        // 粘不回去的字节。因此这里读的就是 `host_clipboard` 写出去的那一份，恢复时
-        // 原样写回，粘贴链路一行都不用改。
-        //
-        // 【为什么 `encoding` 仍是 `fragment`】记事本的围栏格式只有两个编码取值
-        // （`fragment` / `param`，见前端 `hifiClipBlock.ts` 的解析），而这里的字节
-        // 都是**自包含的片段载荷**，与"fragment"的含义一致；为插件新增第三个取值是
-        // 一次跨产品的格式变更，不值得为一句说明付出。
+        // Notebook "staged clipboard payload": the JSON the plugin itself wrote to the clipboard
+        // (not the App's `ProjectFragment`); `encoding` stays `fragment`.
         "notebook_read_clipboard_payload" => {
             let Some(bytes) = hifishifter_clipboard::read_bytes()? else {
                 return Ok(json!({"ok":true,"available":false}));
@@ -2580,7 +2239,7 @@ pub(super) fn dispatch(
                 return Ok(json!({"ok":true,"available":false}));
             };
             let (summary, ext, encoding) = if kind == "param" {
-                // 参数线载荷：v2 是 `segments`，v1 是单段 `values`，两种都要能画。
+                // Param line payload: v2 is `segments`, v1 a single `values`; both must draw.
                 let segments: Vec<&Value> = match value["segments"].as_array() {
                     Some(list) => list.iter().collect(),
                     None if value.get("values").is_some() => vec![&value],
@@ -2594,8 +2253,8 @@ pub(super) fn dispatch(
                         collected.extend(values.iter().map(|v| v.as_f64().unwrap_or(0.)));
                     }
                 }
-                // 与 App 同口径降采样到 ≤200 点：暂存块的迷你曲线不需要原始精度，
-                // 而上万帧整条塞进 IPC 只是白搬几百 KB。
+                // Downsample to <= 200 points as in the App: the mini curve needs no full
+                // precision and tens of thousands of frames would just bloat IPC.
                 let step = (collected.len() / 200).max(1);
                 let sparkline: Vec<f64> = collected.iter().step_by(step).copied().collect();
                 (
@@ -2642,10 +2301,8 @@ pub(super) fn dispatch(
                 "summary":summary}),
             )
         }
-        // 把暂存的载荷原样写回系统剪贴板。
-        //
-        // 【为什么必须校验格式】写回去的字节随后会被粘贴链路解码；随便什么字节都
-        // 接受，等于让记事本把一个"看起来像暂存块"的东西变成一条必然失败的粘贴。
+        // Writes the staged payload back to the system clipboard unchanged. The format must be
+        // validated, since the paste chain decodes these bytes afterwards.
         "notebook_write_clipboard_payload" => {
             let encoded = input["payloadBase64"]
                 .as_str()
@@ -2670,12 +2327,8 @@ pub(super) fn dispatch(
             Ok(json!({"ok":true}))
         }
         "get_runtime_info" => {
-            // 【为什么不再序列化整条时间线】此前这里调 `payload(session, true)` ——
-            // 一次"运行时状态"查询要锁住 timeline/history/project 并序列化全部片段，
-            // 于是状态栏的一次失败与内容加载强耦合（大工程上这个查询还会明显卡顿）。
-            // 时间线本来就有自己的通路（前端启动时的 `fetch_timeline` 与
-            // `plugin_refresh`），独立 App 的同一命令也**从不**带 timeline
-            // （`RuntimeInfoPayload.timeline = None`）。这里与 App 对齐，只回报摘要。
+            // Summary only (as the App: `RuntimeInfoPayload.timeline = None`); the whole timeline
+            // would couple a status-bar failure to content loading.
             let (_, playing) = session.transport();
             let clip_count = session
                 .timeline
@@ -2700,19 +2353,9 @@ pub(super) fn dispatch(
         }
         "get_history_state" => Ok(history_state(session)),
         "begin_undo_group" => {
-            // 组内写入用 `checkpoint:false`，因此"组开始前"的权威必须在这里先挂上；
-            // 否则 undo 找不到可恢复的快照，整组曲线会留在原位（右键重置后"没反应"）。
-            //
-            // 【一次手势只压**一步**】旧实现连着压了两次检查点：`checkpoint_authority_step`
-            // 内部一次（它要把"写入前"的权威挂到当前步），这里又显式一次。于是
-            // `position` 从 p 走到 p+2，而两次快照都是"写入前"的权威 —— 用户按第一下
-            // 撤销回到 p+1（曲线回来了），按第二下回到 p（**什么都不变**）。也就是
-            // 每一次画线都吃两次撤销，而第二下没有任何可见效果。
-            //
-            // 【为什么标签走 `_as` 变体】既然只剩一次检查点，它就必须带上这次手势的
-            // 名字，否则撤销面板里每一笔都显示成 `param_curve`。
-            // 显式手势组：组内写入共用这一个手势，快照在 end_undo_group 才提交为一步。
-            // 重复 begin 是乱序（前端必须传父 lease 折叠嵌套）⇒ 如实报错。
+            // Writes inside the group use `checkpoint:false`, so the pre-group authority must be
+            // attached here. One gesture pushes exactly one step (labelled via the `_as` variant)
+            // and commits at end_undo_group; a repeated begin is out of order and errors.
             session.begin_undo_group(input["label"].as_str().unwrap_or("batch"))?;
             session.emit_history_state();
             payload(session, false)
@@ -2735,35 +2378,23 @@ pub(super) fn dispatch(
             }
             payload(session, true)
         }
-        // 【为什么必须支持它】ActionBar 的网格下拉与"吸附/网格设置"对话框都走这条
-        // 命令；插件此前对它回 `Command unavailable`，于是那些控件**看起来能用、
-        // 点了什么也不会发生**。
-        //
-        // 【为什么拍号在这里被忽略】拍号是宿主权威（`render::transport` 从 VST3
-        // 进程上下文读，见 `time_signature`），插件不写它。但前端在改网格时会把
-        // **当前**拍号一并放进同一个补丁，所以这里不能因为看到拍号就报错 ——
-        // 只接受网格那部分。真正要改拍号时 UI 是灰的（`ActionBar` 里按插件模式禁用）。
+        // Project timeline settings: only the grid part is accepted; the time signature is host
+        // authority and ignored (`render::transport`).
         "set_project_timeline_settings" => {
             let grid = input["gridSize"]
                 .as_str()
                 .map(hifishifter_kernel::config::TimelineSnapSettings::normalize_grid_size);
             if let Some(grid) = grid {
                 session.project.lock_or_recover().grid_size = grid.clone();
-                // 网格是 HiFiShifter 自有的设置（宿主没有对应概念），因此要**落盘**：
-                // 只写进 per-document 的 `ProjectState` 会在换工程/重启后归零。
+                // The grid is HiFiShifter-owned (no host concept), so persist it: per-document
+                // `ProjectState` alone resets on project change or restart.
                 crate::settings_store::save_settings_patch(&json!({ "gridSize": grid }))?;
             }
             after_write(session, json!({"ok":true}))?;
             payload(session, true)
         }
-        // 把编辑后的音高曲线导出成 MIDI。
-        //
-        // 【为什么插件里能做】整条链路是纯变换（读音高数据 → 写文件），不需要任何
-        // 宿主写接口 —— 与"在 REAPER 里建 MIDI item"是两件事。目标路径来自插件自己
-        // 的"另存为"对话框（见 `webview.rs` 的 `pick_midi_output_path`）。
-        //
-        // 【为什么先克隆时间线】导出可能触发 FCPE 音高分析（长素材可达数分钟）。
-        // 持有时间线锁跑完会冻结全部命令与 UI 轮询，因此快照必须在**锁外**用。
+        // Export the edited pitch curve as MIDI (target from `pick_midi_output_path`). Clone the
+        // timeline first: FCPE analysis may take minutes, so use the snapshot outside the lock.
         "export_pitch_to_midi" => {
             let request: hifishifter_kernel::midi_export::MidiExportRequest = args(input)?;
             if request.tracks.len() > 4096 {
@@ -2791,12 +2422,8 @@ pub(super) fn dispatch(
                 &timeline, request,
             ))
         }
-        // 直接导出某个 MIDI Take 的**复调**内容（不压平成音高曲线）。
-        //
-        // 【为什么插件里必须支持】MIDI Take 在插件里就是宿主 item 的 take，而导出是
-        // 纯数据变换：读音符 → 写 .mid，不需要任何宿主写接口。此前这条命令只在独立
-        // App 的命令表里，插件落到通用分派后返回 "command unavailable" —— 用户在插件
-        // 里对 MIDI Take 点「导出 MIDI」永远失败，而那正是这条内容最常见的下一步。
+        // Export a MIDI take's **polyphonic** content directly (not flattened to a pitch curve):
+        // a pure data transform (notes to .mid) that needs no host write API.
         "export_midi_take" => {
             let clip_id = input["clipId"].as_str().ok_or("clipId missing")?.to_owned();
             let output_path = input["outputPath"]
@@ -2832,17 +2459,8 @@ pub(super) fn dispatch(
             hifishifter_kernel::midi_export::export_midi_take_to_file(&data, path, bpm)?;
             Ok(serde_json::json!({"ok": true, "path": output_path}))
         }
-        // ── MIDI 导入 ──
-        //
-        // 【为什么插件里能做】`import_midi_to_pitch` 写的是 `params_by_root_track` 里的
-        // 音高曲线 —— 那是插件自己的权威（与参数编辑器同一份数据），不碰宿主几何，也
-        // 不要求任何宿主写接口。共享编排在内核里，与独立 App 逐字同一条路径。
-        //
-        // 【为什么只做"导入到曲线"】`import_midi_as_clip` / `replace_midi_clip_data`
-        // 建的是**本地片段**，而插件的时间线是宿主清单的投影
-        // （`workspace_timeline_locked` 只保留已分配 region 的 clip）：造出来的片段
-        // 在下一次宿主同步时就会消失。那不是"没实现"，是在这里做不到 —— 前端因此
-        // 只对"导入到音高曲线"开闸。
+        // -- MIDI import: only "import to pitch curve" is enabled; `import_midi_as_clip` /
+        // `replace_midi_clip_data` would create local clips that vanish on the next host sync --
         "import_midi_to_pitch" => {
             let request: hifishifter_kernel::editor::midi_import::ImportMidiToPitchRequest =
                 args(input)?;
@@ -2857,19 +2475,15 @@ pub(super) fn dispatch(
             let result =
                 hifishifter_kernel::editor::midi_import::import_midi_to_pitch(session, request);
             if result["ok"] == false {
-                // 失败原因原样交给前端：`MidiTrackSelectDialog` 按这些键给出具体文案
-                // （`pitch_requires_compose` / `no_pitch_line_selected` / …）。包成
-                // `Err` 会把它压成一句通用的"导入失败"，与独立 App 的表现分叉。
+                // Hand failure reasons to the frontend unchanged (`MidiTrackSelectDialog` maps the
+                // keys to messages); `Err` would collapse them.
                 return Ok(result);
             }
             after_write(session, result)
         }
-        // MIDI 角色/试听是**插件私有**状态：宿主只提供音符，不知道“音高参考”。
-        // 写进 EditState 的持久化 map，同时投影到当前时间线，下一次宿主重建
-        // 由 EditState::apply 重新播种。
-        // 编辑器加载所需的完整 MIDI 快照。插件的时间线已经由宿主清单投影出
-        // midi_take（含 expression），因此这里直接读会话即可；冲突检测用
-        // edit_midi_take 在宿主线程重新读取的 hash。
+        // MIDI role / audition are plugin-private (EditState map, reseeded by `EditState::apply`).
+        // The full snapshot is read from the session; conflict detection uses the hash that
+        // `edit_midi_take` re-reads on the host thread.
         "get_midi_take" => {
             let clip_id = input["clipId"].as_str().ok_or("clipId missing")?;
             let take_id = input["takeId"].as_str();
@@ -2879,24 +2493,16 @@ pub(super) fn dispatch(
             let mut snapshot = timeline
                 .midi_take_snapshot(clip_id, take_id)
                 .map_err(|error| error.to_string())?;
-            /*
-             * 能力位由**插件侧**填：内核的快照默认 Full（独立 App 的写回无损），
-             * 而这里要回答的是"宿主能不能把我们改的控制器事件原样写回去"。
-             *
-             * 【判据是读路径，不是内容】旧实现是一个返回常量的函数
-             * （`expression_round_trip(_data) -> Full`），于是插件一直在用
-             * `MIDI_GetNote` 兜底读取（一个 CC 都没读到），却告诉前端"写回无损"。
-             * 现在由 `MidiReadPath` 回答：只有事件表读出来的内容才允许写回控制器。
-             */
+            // The plugin fills the capability bit: decided by the read path (`MidiReadPath`), not
+            // content; only event-table reads may write controllers back.
             snapshot.expression_round_trip = session.host_midi_read_path(clip_id).map_or(
                 hifishifter_kernel::midi_take::ExpressionRoundTrip::Full,
                 |path| path.expression_round_trip(),
             );
             Ok(serde_json::json!({"ok": true, "snapshot": snapshot}))
         }
-        // "复制 MIDI"：把快照编码成 Standard MIDI File 写进系统剪贴板。
-        // 与独立 App 走同一个编码器（build_midi_take_bytes），因此从插件复制
-        // 出去的字节和从 App 复制出去的逐字节一致，宿主/别的 DAW 都能粘回去。
+        // "Copy MIDI": encode the snapshot as a Standard MIDI File onto the system clipboard,
+        // using the App's encoder (build_midi_take_bytes) so the bytes are identical.
         "copy_midi_take" => {
             let clip_id = input["clipId"].as_str().ok_or("clipId missing")?;
             let take_id = input["takeId"].as_str();
@@ -2924,7 +2530,7 @@ pub(super) fn dispatch(
                 Err(error) => Ok(serde_json::json!({"ok": false, "error": error})),
             }
         }
-        // 选区 ↔ 系统剪贴板的 SMF 往返（与应用内剪贴板并存）。
+        // Selection <-> system clipboard SMF round trip (alongside the in-app clipboard).
         "copy_midi_notes" => {
             let clip_id = input["clipId"].as_str().ok_or("clipId missing")?;
             let take_id = input["takeId"].as_str();
@@ -2981,11 +2587,7 @@ pub(super) fn dispatch(
             }
         }
         "read_midi_file_notes" => {
-            /*
-             * 【为什么插件也要一条】插件里的"从文件导入"与独立 App 是同一个菜单项；
-             * 只实现一侧会让同一个命令在两个形态里一个能用、一个静默失败。
-             * 解析器与剪贴板粘贴共用一份（`parse_smf_to_take`）。
-             */
+            // Same menu item as the App; shares the parser with clipboard paste.
             let path = input["path"].as_str().ok_or("path missing")?.to_owned();
             let fallback_bpm = input["fallbackBpm"].as_f64().unwrap_or_else(|| {
                 session
@@ -3005,11 +2607,7 @@ pub(super) fn dispatch(
             }
         }
         "read_midi_file_summary" => {
-            /*
-             * 【为什么插件也要一条】拖放伪影是界面的事，与宿主无关；只实现一侧会让
-             * 插件里的伪影永远停在 fallback 宽度（用户看到的是"拖进来之后变长了"）。
-             * 解析与缓存在核心里，与独立 App 逐字同一条路径。
-             */
+            // Drag-drop ghost is UI-only; parsing and caching are shared with the App in the core.
             let path = input["path"].as_str().ok_or("path missing")?.to_owned();
             let fallback_bpm = input["fallbackBpm"].as_f64().unwrap_or_else(|| {
                 session
@@ -3032,12 +2630,8 @@ pub(super) fn dispatch(
             let take_id = input["takeId"].as_str().map(str::to_owned);
             let enabled = input["enabled"].as_bool().unwrap_or(false);
             let gain_db = input["gainDb"].as_f64().map(|value| value as f32);
-            /*
-             * 【请求形状只有一种】前端发 { clipId, takeId, update, keepIndices,
-             * expectedContentHash }。旧实现读 input["pitchSource"] / input["enabled"]，
-             * 而前端发的是 input["update"] —— 于是命令返回 ok:true，状态一个字节
-             * 都没改。这里先反序列化整份请求，再走同一份 PitchSourceUpdate。
-             */
+            // One request shape: `{ clipId, takeId, update, keepIndices, expectedContentHash }`;
+            // deserialize it whole, then go through `PitchSourceUpdate`.
             let pitch_request = (command == "set_midi_pitch_source")
                 .then(|| {
                     serde_json::from_value::<hifishifter_kernel::state::MidiPitchSourceRequest>(
@@ -3096,8 +2690,8 @@ pub(super) fn dispatch(
                         .insert(take_key.clone(), next);
                 }
             } else {
-                // 【补丁语义】只改用户真正动过的字段；音色/复音数等未传字段
-                // 保持原值，不被 MidiPreviewSettings::default() 重置。
+                // Patch semantics: only fields the user touched change; omitted fields (timbre,
+                // polyphony, ...) keep their values instead of `MidiPreviewSettings::default()`.
                 let patch = hifishifter_kernel::midi_take::MidiPreviewPatch {
                     enabled: Some(enabled),
                     gain_db: gain_db.filter(|value| value.is_finite()),
@@ -3118,8 +2712,8 @@ pub(super) fn dispatch(
                 };
                 tl.set_midi_preview_patch(&mutable_id, take_id.as_deref(), patch)
                     .map_err(|error| error.to_string())?;
-                // EditState 里保存的是整份设置：读回刚写入的那一份，而不是用
-                // 默认值重新构造。
+                // EditState stores the whole settings: read back what was just written instead of
+                // rebuilding from defaults.
                 let preview = {
                     let clip = tl.clips.iter().find(|clip| clip.id == mutable_id);
                     clip.and_then(|clip| {
@@ -3183,11 +2777,8 @@ pub(super) fn dispatch(
                 ),
             )
         }
-        // VocalShifter 文件型剪贴板：参数线路径。
-        //
-        // 【为什么不在慢车道】解析上限 64 MiB、真实文件几百 KB，映射是纯内存计算；
-        // 而写权威必须在 actor 上（它要读时间线、压撤销点、发布派生视图）。把它
-        // 拆成"慢车道算计划 + actor 写"只会让一次几毫秒的操作多两条线程边界。
+        // VocalShifter file clipboard: not on the slow lane (small in-memory mapping, and the
+        // authority write must be on the actor anyway).
         "paste_vocalshifter_clipboard" => {
             super::vocalshifter_paste::paste_vocalshifter_clipboard(session, &input)
         }
@@ -3235,12 +2826,8 @@ pub(super) fn dispatch(
                 params::convert_mix_param(session, a.track_id, a.from, a.ranges),
             )
         }
-        // 「拉伸时锁定参数线」的时域映射。
-        //
-        // 【为什么必须有】它是**无条件**被调用的：前端在 clip 拉伸手势收尾时总会
-        // 发它（见 `params.ts` 的调用点）。此前这条落到 `Command unavailable`，
-        // 于是拉伸后参数线与片段长度对不上 —— 而失败只留一行日志，用户看到的是
-        // "拉伸坏了"。它只改 HFS 自己的参数曲线、不碰宿主几何，所以插件里完全可用。
+        // "Lock param lines while stretching": called unconditionally by the frontend after every
+        // clip stretch (`params.ts`); only changes HFS's own param curves.
         "stretch_track_linked_params" => {
             let a: StretchLinked = args(input)?;
             track_exists(session, &a.track_id)?;
@@ -3248,9 +2835,8 @@ pub(super) fn dispatch(
             if a.mappings.len() > 4096 {
                 return Err("stretch mapping budget exceeded".into());
             }
-            // ARA 模式下几何变化由内核的几何事务（`GeometryOp::Move/Stretch`）完成；这里再改
-            // 一次本地数组会把已经投影过的曲线二次映射（偏移/截断/默认值）。
-            // 保留命令是为了独立 App 与旧前端兼容，但在插件内必须是显式 no-op。
+            // In ARA mode the kernel's geometry transaction (`GeometryOp::Move/Stretch`) already
+            // mapped the curves: kept for App / old-frontend compatibility, an explicit no-op here.
             log::info!(
                 "[ara] stretch_track_linked_params skipped in ARA mode; the atlas projects \
                  source edits from the host geometry"
@@ -3274,7 +2860,8 @@ pub(super) fn dispatch(
                 }
             }
             let patch: TrackPatch = args(input.clone())?;
-            // 工程反序列化为前向兼容保留Unknown；实时GUI命令不能把它当可执行算法。
+            // Project deserialization keeps `Unknown` for forward compatibility; a live GUI command
+            // must not treat it as an executable algorithm.
             if patch.pitch_analysis_algo.as_ref().is_some_and(|algo| {
                 matches!(
                     algo,
@@ -3318,24 +2905,18 @@ pub(super) fn dispatch(
             after_write(session, json!({"ok":true}))?;
             payload(session, false)
         }
-        // 【只有一条历史命令】此前这里有五个名字，而"只恢复参数、不动时间线"是其中
-        // 两条的全部差别。那个差别现在由**谁拥有这一步**决定（见 `client.rs` 的分流），
-        // 不再由命令名决定 —— 留着按名字分叉的命令，等于把"这一下该撤什么"重新交给
-        // 调用方去猜，而那正是"按钮撤不动参数线"的来源。
+        // One history command only: which stack an undo step touches is decided by who owns the
+        // step (see the dispatch in `client.rs`), not by the command name.
         "history_step" | "history_seek" => {
             let mut timeline = session
                 .timeline
                 .lock_or_recover_ranked(sync::LockRank::Timeline);
             let mut recorded = session.history.lock_or_recover();
-            // 【离开的这一步是不是参数手势】判据取**当前位置**，不是目标位置：参数手势
-            // 把"写入前"的权威挂在 `previous`、把"写入后"的挂在 `next`，而当前位置
-            // 正是 `next`。用目标位置判会把每一笔参数撤销都判成"非参数步"。
+            // Is the step being left a param gesture? Judge by the **current** position (`next`),
+            // not the target.
             let from = recorded.position;
             let (target, intent) = match command {
-                // 【一条命令，两个方向】`delta` 是这条命令唯一的意图来源。此前
-                // `undo_timeline` / `redo_timeline` / `set_history_position` 三条命令
-                // 各自编码一种意图，而"这一下该撤什么"被交给**调用方**去猜 —— 于是
-                // 同一个按钮位置，键盘与鼠标发的是两条不同的命令。
+                // One command, two directions: `delta` is the only source of intent.
                 "history_step" => match input["delta"].as_i64() {
                     Some(delta) if delta < 0 => (
                         recorded
@@ -3362,14 +2943,8 @@ pub(super) fn dispatch(
                 let layout_only = hifishifter_kernel::param_blocks::timeline_equal_except_blocks(
                     &timeline, &next,
                 );
-                // 【参数步只恢复控制数据】判据是"目标位置是不是一次参数手势"（与撤销
-                // 按钮的分流同一个事实），而不是"调用方发的是哪条命令" —— 后者已经不存在。
-                // 参数快照只恢复控制数据，绝不把旧 clip 位置/源窗口写回或覆盖当前宿主几何：
-                // 一次参数手势期间宿主可能同时移动过 item，把旧几何写回等于把用户刚做的
-                // 移动吃掉。
-                // 【"这一下到底撤了什么"必须能被日志回答】此前没有任何一行能回答它：
-                // 按钮走宿主、键盘走本地栈，而两条路都不说自己是哪一条。这里记下
-                // 解析出来的目标与它落在谁手里 —— 插件侧的步骤不需要任何宿主调用。
+                // A param step restores control data only: never write old clip positions / source
+                // windows back over the current host geometry. Log the target and its owner.
                 let plugin_owned = session.history_position_is_param(from);
                 log::info!(
                     "[undo] step delta={} target={} from={from} to={} label={}",
@@ -3396,13 +2971,14 @@ pub(super) fn dispatch(
                 } else {
                     *timeline = next;
                 }
-                // 参数权威是独立历史层：显示数组不再作为快照回放。
+                // Param authority is its own history layer: display arrays are no longer replayed
+                // as snapshots.
                 drop(recorded);
                 let timeline_for_publish = timeline.clone();
                 drop(timeline);
                 let restored_curve = session.restore_authority_step(target);
-                // 撤销 / 重做把整份参数权威换掉了：自动写入要按「我们写过的片段」重扫一遍
-                // （窗口未知 —— 见 `note_pitch_edit_of_every_written_clip`）。
+                // Undo / redo replaced the whole param authority: auto write must rescan the clips
+                // it wrote (window unknown, see `note_pitch_edit_of_every_written_clip`).
                 if restored_curve == Some(true) {
                     session.note_pitch_edit_of_every_written_clip();
                 }
@@ -3431,31 +3007,18 @@ pub(super) fn dispatch(
         "get_waveform_mipmap_binary" => {
             let path = input["sourcePath"].as_str().ok_or("sourcePath missing")?;
             let requested = input["level"].as_u64().unwrap_or(MAX_MIPMAP_LEVEL as u64) as usize;
-            // 空串 = 尚未就绪（见 `peaks`）：前端对它有 3 s 冷却 + 有界重试，
-            // 绝不会把它记成永久失败。
+            // Empty string = not ready yet (see `peaks`): the frontend retries after a 3 s cooldown
+            // and never records it as a permanent failure.
             let Some(data) = peaks(session, path)? else {
                 return Ok(Value::String(String::new()));
             };
-            // 【降级在**后端**完成，不交给前端】出站预算（8 MiB）到不了前端：超限的响应
-            // 会被整条替换成一句笼统的 `native response budget exceeded`，而前端除了
-            // 「这个级别失败了」读不出第二种信息 —— 于是它把这个级别记成永久失败，用户
-            // 在那个缩放级别下**再也看不到波形**。
-            //
-            // 332 s 的立体声素材在 L0（除数 16）是 14.7 MB 二进制、base64 之后 19.6 MB，
-            // 必然超限。此前这里的做法是回一个专用错误码让前端降级 —— 那条路会**穿过**
-            // 前端的失败通道：`[cmd] … failed (actor)` 一条 WARN、`Invoke failed` 一条
-            // ERROR，而用户看到的结果其实是"波形以更粗的分辨率出现"。把降级放在这里，
-            // 正常路径就一次错误都没有。
-            //
-            // 【载荷自描述，所以前端不会误解】每份二进制自带 `level` 与 `division_factor`
-            // 头（见 `to_binary_level`），消费方一律按头里的除数换算时间轴 —— 于是"请求
-            // L0 却拿到 L1"只是更粗，不是错位。
+            // Step-down happens in the backend; each binary carries its own `level` /
+            // `division_factor` header (see `to_binary_level`): L1 for L0 is only coarser.
             let (level, bytes) =
                 mipmap_level_within_budget(requested, |level| data.to_binary_level(level));
             if bytes.len() > MAX_MIPMAP_PAYLOAD {
-                // 【连最粗一级都放不下】这时候没有"建议级别"可给了：降级已经做完，
-                // 再降只会得到同一份数据。前端据此把这一档记成终态失败（波形在这个
-                // 缩放级别下不可用），而不是无休止地重试同一个级别。
+                // Even the coarsest level does not fit: no suggested level is left. The frontend
+                // records this level as a terminal failure instead of retrying forever.
                 return Err(format!(
                     "{} level={level} bytes={} limit={MAX_MIPMAP_PAYLOAD} suggested_level={level}",
                     crate::editor::errors::MIPMAP_TOO_LARGE,
@@ -3463,8 +3026,7 @@ pub(super) fn dispatch(
                 ));
             }
             if level != requested {
-                // 【降级必须留痕，但只留一次】否则"这条素材在 L0 永远拿不到波形"这件事
-                // 会以"怎么模糊了"的形式出现，而没有任何一行说明是我们主动降的。
+                // Leave one rate-limited trace of the step-down ("why is it blurry").
                 hifishifter_kernel::log_limiter::emit_limited_key(
                     log::Level::Debug,
                     "waveform.mipmap-degraded",
@@ -3490,19 +3052,11 @@ pub(super) fn dispatch(
             if paths.len() > 64 {
                 return Err("too many waveform sources".into());
             }
-            // 【为什么是逐源结果数组，而不是一张 path→数据的表】表里没有"这一条怎么了"
-            // 的位置：一条源没就绪只能用空串表达，一条源被拒绝（未授权 / 读不出来）只能
-            // 整批上抛。于是任何一条硬错误都会让同批其余路径全部退回逐个重试 —— 自己给
-            // 自己制造故障，而前端除了"整批失败"读不出第二种信息。
-            //
-            // 现在每条源各带 `ok` / `pending` / `error`：调用方按源更新，一个坏源只影响
-            // 它自己。`pending` 与 `error` 必须分开 —— 前者是瞬时（宿主尚未授权这条刚导入
-            // 的源、峰值还没算完），前端对它有冷却与有界重试；后者是终态，不该重试。
+            // Per-source results: each carries `ok` / `pending` / `error`, so one bad source
+            // cannot fail the batch. `pending` is transient (retry); `error` is terminal.
             let mut results = Vec::with_capacity(paths.len());
-            // 【按**字节**预算切批，而不是按源数】64 条源 × 3 级同样会把出站预算打穿，
-            // 而超限的响应会被整条替换成一句笼统的错误 —— 同批**所有**源一起退化成
-            // 「加载中」。这里给整批一个共享的原始字节额度；超出的条目如实回答
-            // `pending: true`（+ 建议的重试间隔），前端下一拍继续。
+            // Batches are cut by byte budget (shared raw allowance); overflow entries answer
+            // `pending: true` plus a suggested retry interval.
             let mut batch_budget = MAX_MIPMAP_PAYLOAD;
             for path in paths {
                 let entry = match peaks(session, &path) {
@@ -3551,7 +3105,7 @@ pub(super) fn dispatch(
                             "error": null,
                         })
                     }
-                    // 尚未就绪：`ok=false` + `pending=true`，`error` 为空。
+                    // Not ready: `ok=false`, `pending=true`, empty `error`.
                     Ok(None) => json!({
                         "path": path,
                         "ok": false,
@@ -3559,7 +3113,8 @@ pub(super) fn dispatch(
                         "data": null,
                         "error": null,
                     }),
-                    // 硬错误：只记在这一条上，`pending=false` 让前端**不要**重试。
+                    // Hard error: recorded on this entry only; `pending=false` tells the frontend
+                    // not to retry.
                     Err(error) => json!({
                         "path": path,
                         "ok": false,
@@ -3599,17 +3154,11 @@ pub(super) fn dispatch(
                 ))
             }
         }
-        // ── 导出音频到文件 ──
-        //
-        // 【为什么插件里能做】ARA 对音频读取**没有角色限制**
-        // （`ARAInterface.h:1784-1789`），授权 PCM 就在渲染输入里
-        // （`RenderInput::sources`），编码器在内核里。这条路径不碰宿主几何、
-        // 也不要求任何宿主写接口，因此 ARA-only 宿主上同样成立。
-        //
-        // 【为什么这是"功能不全"里最大的一项】独立 App 一直能导出处理结果，
-        // ARA 版此前**完全没有**这条路径 —— 用户在 Cubase 里做完处理却拿不出文件。
+        // -- Export audio to file: ARA has no role restriction on audio reads
+        // (`ARAInterface.h:1784-1789`) and the PCM is in `RenderInput::sources`, so ARA-only
+        // hosts support it --
         "export_audio_advanced" => export_audio_to_file(session, &args(input)?),
-        // 冲突预检：只解析目标路径，不渲染。前端据此弹出"是否覆盖"。
+        // Conflict preflight: resolves the target path only; the frontend asks "overwrite?".
         "preview_export_audio_plan" => preview_export_audio_plan(&args(input)?),
         "cancel_export_audio" => {
             let active = EXPORT_CANCEL
@@ -3622,8 +3171,8 @@ pub(super) fn dispatch(
                 .is_some();
             Ok(serde_json::json!({"ok": true, "active": active}))
         }
-        // 导出对话框的默认值。插件没有"工程文件"，因此输出目录取
-        // 用户已授权目录里的第一个（没有则取用户主目录）。
+        // Export dialog defaults. The plugin has no project file, so the output directory is the
+        // first user-authorized directory (else the home directory).
         "get_export_audio_defaults" => {
             let dir = session
                 .browser_roots
@@ -3650,13 +3199,11 @@ pub(super) fn dispatch(
                 "encoder": hifishifter_kernel::encode::OutputSpec::wav_32f(),
             }))
         }
-        // ── B 组：不需要任何宿主 API 的命令 ──
-        //
-        // 判据（见方案 §10）：**只读 PCM + 只写插件自己的状态或用户选定的文件**。
-        // 这些命令在 ARA-only 宿主上与独立 App 里完全同义 —— 此前它们落到
-        // `Command unavailable`，于是前端对应的整块控件不可用。
+        // -- Group B: commands needing no host API (read PCM only, write only plugin state or
+        // user-chosen files) --
         "get_clip_linked_params" => {
-            // `extract_*` 取 `&mut self`（为借用便利），但它不改时间线：克隆一份调用。
+            // `extract_*` takes `&mut self` for borrowing convenience but does not change the
+            // timeline: call it on a clone.
             let mut timeline = session
                 .timeline
                 .lock_or_recover_ranked(sync::LockRank::Timeline)
@@ -3684,7 +3231,7 @@ pub(super) fn dispatch(
             after_write(session, json!({"ok": true}))?;
             payload(session, false)
         }
-        // 音高参考：两者都**只改参数**，不碰宿主几何 —— 因此插件里同样成立。
+        // Pitch reference: both only change params, never host geometry.
         "convert_clips_to_pitch_reference" | "update_pitch_reference" => {
             let clip_ids: Vec<String> = serde_json::from_value(input["clipIds"].clone())
                 .map_err(|_| "invalid clip id list".to_string())?;
@@ -3705,21 +3252,22 @@ pub(super) fn dispatch(
             after_write(session, json!({"ok": true}))?;
             payload(session, false)
         }
-        // 缓存清理：插件**没有**跨会话的渲染 / 波形缓存（它们随进程结束而消失），
-        // 因此这里是**显式成功**的 no-op，而不是"命令不存在" —— 前端据此保留同一个
-        // 菜单项与同一条成功路径，用户不会看到一条指向不存在的功能的失败。
+        // Cache clearing: the plugin has no cross-session render / waveform cache, so this is an
+        // explicit success no-op rather than "command missing" (the frontend keeps one menu path).
         "clear_render_cache" | "clear_waveform_cache" => {
             Ok(json!({"ok": true, "cleared": 0, "detail": "the plugin keeps no persistent cache"}))
         }
-        // 快速导出选中片段：与 `export_audio_advanced` 共用渲染与编码路径，
-        // 只是把范围取成选中片段的并集、目标路径由 `outputDir` + `fileName` 组成。
+        // Quick export of selected clips: shares the `export_audio_advanced` render and encode
+        // path; the range is the selected clips' union and the target is `outputDir` + `fileName`.
         "quick_export_selected_clips" => quick_export_selected_clips(session, &args(input)?),
-        // 参数编辑器的 "Clip 音高参考线"：独立 App 在卫星窗口懒取时用同一条命令。
+        // The param editor's clip pitch reference line (the App's satellite window lazily fetches
+        // it with the same command).
         "get_clip_pitch_data" => clip_pitch_data(session, &input),
-        // REAPER take 音高 ⇄ 参数线（一次性迁移，两侧都清零对侧）。
+        // REAPER take pitch <-> param line (one-shot conversion; both directions copy).
         "import_host_take_pitch" => import_host_take_pitch(session, &input),
         "export_host_take_pitch" => export_host_take_pitch(session, &input),
-        // 合成结果另存：插件的渲染输出**就是**合成结果，因此与工程导出同一条路径。
+        // Save the synthesized result: the plugin's render output is the result, so it shares the
+        // project export path.
         "save_synthesized" => {
             let path = input["outputPath"].as_str().unwrap_or_default().to_owned();
             export_audio_to_file(
@@ -3735,19 +3283,8 @@ pub(super) fn dispatch(
 mod status_probe_tests {
     use super::*;
 
-    /// **回归：加载窗口里的只读状态命令必须给中性值，不是错误。**
-    ///
-    /// 【为什么这条是用户报障的可执行形式】`get_syllable_analysis_progress` /
-    /// `get_pitch_analysis_progress` / `get_vslib_status` / `get_onnx_status` 都是
-    /// **只读探针**：它们回答"现在有什么进度、这个能力在不在"，与时间线是否就绪无关。
-    /// 放在 `ensure_loaded` 闸之后就变成"宿主还在准备素材时，每一次轮询都返回
-    /// `source files are preparing` / `missing host PCM`" —— 前端每 250 ms 记一条
-    /// 错误，而界面上什么都不变。现场日志里那一片 `missing host PCM` 就是这条缺陷。
-    ///
-    /// 【怎么把"闸门失败"变成一个确定的夹具】夹具里的素材太小，`ensure_loaded` 会当场
-    /// 成功 —— 于是"等待窗口"复现不出来。这里改用**更强**的判据：把会话关掉（此时任何
-    /// 依赖会话的命令都必然失败），四个探针仍然必须答得出来。它们能答，就证明它们真的
-    /// 走在那道闸**之前**；将来谁把它们挪回闸后，这条用例会当场红。
+    /// Regression: read-only status probes answer during the load window; with the session closed
+    /// they must still answer, which proves they sit before the load gate.
     #[test]
     fn status_probes_answer_before_the_load_gate() {
         let (model, owner, _identity) = crate::test_support::fixture();
@@ -3765,8 +3302,8 @@ mod status_probe_tests {
                 "{command} 必须在加载闸之前作答（只读探针与时间线是否就绪无关）：{result:?}"
             );
         }
-        // 【对照：顺序】"答得出来"只说明它们不碰会话；真正要钉的是它们排在
-        // `ensure_loaded` 闸**之前** —— 那才是"加载窗口里不再刷错误"的机制。
+        // Order check: answering only shows they do not touch the session; what must be pinned is
+        // that they come before the load gate.
         let source = include_str!("commands.rs");
         let gate = source
             .find("if let Err(error) = session.ensure_loaded(false)")

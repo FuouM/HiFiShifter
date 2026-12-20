@@ -1,19 +1,12 @@
-//! 健康探活（`plugin_health` / `get_runtime_info`）的**无锁**不变量。
+//! Lock-free invariants of the health probes (`plugin_health` / `get_runtime_info`).
 //!
-//! 【为什么单独一份】这两条测的不是某个功能的输出，而是"GUI 线程上的命令绝不去取
-//! 那些会被 actor 长时间持有的锁"。它们与 `bound_tests`（绑定/重绑行为）判的是两件
-//! 事，混在一起时一旦失败，读的人分不清是绑定语义变了还是锁序变了。
+//! Design notes: docs/backend/hifishifter-plugin/render/extension/health_tests.md
 
 use super::*;
 use hifishifter_plugin_core::sync;
 
-/// **不变量：健康探活不碰时间线锁，也不创建会话。**
-///
-/// 【为什么要紧】`plugin_health` / `get_runtime_info` 是状态栏 4 Hz 的轮询命令，跑在
-/// GUI 线程上。它们一旦去取 `timeline` 锁，就会与 actor 撞上同一个 ABBA：actor 持锁
-/// 的同时往 WebView 投递，而投递需要 GUI 线程泵消息 —— 现场表现就是状态栏红条
-/// `BackendInvokeError`。这条测试在另一条线程里**长时间**持锁，然后要求探活仍然立刻
-/// 回答：它一旦开始取那把锁，这里就会等到锁释放（远超预算）。
+/// **Invariant: health probes never take the timeline lock.** A helper thread holds the lock
+/// for a long time and the probe must still answer at once.
 #[test]
 fn the_health_snapshot_answers_while_the_timeline_is_locked() {
     let (model, _owners, _ids) = crate::test_support::workspace_fixture();
@@ -36,7 +29,7 @@ fn the_health_snapshot_answers_while_the_timeline_is_locked() {
             .timeline
             .lock_or_recover_ranked(sync::LockRank::Timeline);
         locked_tx.send(()).unwrap();
-        // 一直持锁，直到主线程量完这次探活。
+        // Hold the lock until the main thread has timed the probe.
         let _ = release_rx.recv_timeout(std::time::Duration::from_secs(5));
     });
     locked_rx
@@ -55,11 +48,8 @@ fn the_health_snapshot_answers_while_the_timeline_is_locked() {
     document.close();
 }
 
-/// **不变量：探活不创建编辑器会话。**
-///
-/// 【为什么】创建会话会拉起 actor 线程、扫临时目录、初始化模型资源 —— 那正是
-/// `get_runtime_info` 曾经 30 s 超时的来源。探活只需要回答"会话还在不在"，所以
-/// 它必须用 `existing_*` 那一类只读入口。
+/// **Invariant: probes never create an editor session** (use the read-only `existing_*`
+/// entry points).
 #[test]
 fn the_health_snapshot_never_creates_an_editor_session() {
     let (model, _owners, _ids) = crate::test_support::workspace_fixture();

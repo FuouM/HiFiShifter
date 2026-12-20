@@ -1,19 +1,14 @@
 use super::*;
 use hifishifter_plugin_core::sync;
 
-/// **回归：缺宿主几何的委托淡化必须降级，而不是让整份合成失败。**
-///
-/// 【为什么这是回归测试】宿主几何在 ARA-only 宿主上**恒缺**（没有原生扩展就没有
-/// `D_FADE*LEN`）。此前 `project_audio_fades_locked` 直接 `?` 上抛，经
-/// `ara_render_input` 让整条 renderer 永远不发布快照 —— Studio One / Cubase /
-/// Nuendo / Logic 上只要有一个内容淡化，**整轨彻底静音**。而"某一段的淡化长度取不到"
-/// 只是局部信息缺失：保留 ARA 自己声明的淡化，其余照常渲染。
+/// **Regression: a delegated fade without host geometry must degrade, not fail the whole
+/// synthesis.** Host geometry is always absent on ARA-only hosts; keep ARA's own fade info.
 #[test]
 fn a_delegated_fade_without_host_geometry_degrades_instead_of_failing() {
     use hifishifter_ara::mapping::AraPlaybackRegion;
     let model = ModelHandle::new();
     let document = model.session();
-    // 一个已认领的 clip：`clip_ids` 把 region key 映射到它的 id。
+    // A claimed clip: `clip_ids` maps the region key to its id.
     let key = 0x5150_u64;
     document
         .clip_ids
@@ -36,7 +31,7 @@ fn a_delegated_fade_without_host_geometry_degrades_instead_of_failing() {
         clip.normalize_takes();
     }
 
-    // 没有任何 renderer owner ⇒ 宿主几何表为空，正是 ARA-only 的形状。
+    // No renderer owner => empty host geometry table, the ARA-only shape.
     let edits = crate::state_channel::EditState::default();
     let outcome = document.project_audio_fades_locked(&mut timeline, &edits);
     assert!(
@@ -47,15 +42,9 @@ fn a_delegated_fade_without_host_geometry_degrades_instead_of_failing() {
     drop(model);
 }
 
-/// **回归：装配的 spans 必须能独立供给媒体身份。**
-///
-/// 【为什么这是用户报障的可执行形式】新粘贴的 item 先出现在宿主清单里，而
-/// `region_items`（region key → item GUID 的**几何**换算边）要等几何缓存、
-/// change count、region 唯一匹配同时成立才写得上。那段窗口里旧实现的
-/// `pcm_by_item` 是空的 ⇒ 已经画在画布上的占位拿不到媒体身份 ⇒ 用户看到
-/// "正在等待宿主完成音频分配"，直到重新加载。
-///
-/// 装配器**已经算出来**了同一条边（`assembly_spans`），它才是稳定来源。
+/// **Regression: assembly spans alone must supply the media identity.** A freshly pasted item
+/// appears in the inventory before `region_items` is written; `assembly_spans` already holds the
+/// same edge and is the stable source.
 #[test]
 fn assembly_spans_supply_media_identity_without_region_items() {
     use hifishifter_kernel::editor::assembly::RegionRow;
@@ -64,9 +53,9 @@ fn assembly_spans_supply_media_identity_without_region_items() {
         document.item_source_pairs().is_empty(),
         "夹具必须先是一个没有任何映射的文档"
     );
-    // 【用唯一写入口】装配输入只能通过 `replace_region_rows` 家族写入（静态门禁
-    // 钉住"没有第二个写者"）。这条用例要的是"表里有行、但没有登记变化"这个形状，
-    // 所以走测试专用的那一个。
+    // Assembly input is written only via the `replace_region_rows` family (a static gate pins
+    // "no second writer"); this case needs "rows present, no change registered", so it uses the
+    // test-only variant.
     document.install_region_rows_unmarked(
         vec![RegionRow {
             key: 0x77,
@@ -91,7 +80,7 @@ fn assembly_spans_supply_media_identity_without_region_items() {
         .assembly_spans
         .lock_or_recover()
         .insert("ara-item-{SPAN}".into(), vec![0]);
-    // region_items 故意保持为空：这正是粘贴后那几百毫秒的形状。
+    // `region_items` stays empty on purpose: the shape of the few hundred ms after a paste.
     assert!(document.region_items_snapshot().is_empty());
     assert_eq!(
         document.item_source_pairs(),
@@ -101,7 +90,7 @@ fn assembly_spans_supply_media_identity_without_region_items() {
     document.close();
 }
 
-/// **回归：映射侧的边仍然是回退，且与装配冲突时以装配为准。**
+/// **Regression: the mapping-side edge is still a fallback, and assembly wins on conflict.**
 #[test]
 fn region_items_remain_the_fallback_media_edge() {
     use hifishifter_ara::mapping::AraPlaybackRegion;
@@ -124,13 +113,9 @@ fn region_items_remain_the_fallback_media_edge() {
     document.close();
 }
 
-/// **回归：先画占位、后装配出源 —— 占位必须被升级，而不是永远等下去。**
-///
-/// 【为什么这条是用户报障的原形】REAPER 里复制/粘贴一个 item 时，清单先看到新
-/// item（`present_host_inventory` 于是先造了一条无源占位），装配器在下一个安全点
-/// 才产出有源 clip。旧实现只在 `timeline.clips` **找不到**这条 id 时才用装配结果，
-/// 于是占位永久保留 —— 界面一直显示"正在等待宿主完成音频分配"，只有重新加载
-/// （`workspace_timeline_locked` 直接给完整装配结果）才恢复。
+/// **Regression: placeholder first, sourced assembly later: the placeholder must be upgraded.**
+/// The old code used the assembly result only when `timeline.clips` lacked the id, so the
+/// placeholder stayed until a reload.
 #[test]
 fn a_pending_placeholder_adopts_the_assembled_source() {
     let document = DocumentSession::new(40_012);
@@ -154,7 +139,7 @@ fn a_pending_placeholder_adopts_the_assembled_source() {
     )
     .insert(guid, track);
 
-    // ① 第一轮：装配还没有这条 clip ⇒ 只能画无源占位。
+    // 1. Round one: assembly has no such clip yet => only a source-less placeholder.
     let mut editor = TimelineState::default();
     document.present_host_inventory(&mut editor, "");
     let id = format!("ara-item-{}", item.geometry.item_id);
@@ -165,7 +150,7 @@ fn a_pending_placeholder_adopts_the_assembled_source() {
         "夹具前提：第一轮必须是占位（装配还没产出这条 clip）"
     );
 
-    // ② 装配完成：同一条 item 已经有源。
+    // 2. Assembly done: the same item now has a source.
     let row = crate::host::geometry::item_row_from_host(&item, "track");
     let mut assembled =
         hifishifter_kernel::editor::assembly::clip_for_item(&row, "track", None).unwrap();
@@ -180,7 +165,7 @@ fn a_pending_placeholder_adopts_the_assembled_source() {
         .timeline
         .lock_or_recover_ranked(sync::LockRank::Timeline) = Some(host_timeline);
 
-    // ③ 下一轮清单刷新必须把它升级成有源 clip。
+    // 3. The next inventory refresh must upgrade it to a sourced clip.
     document.present_host_inventory(&mut editor, "");
     assert_eq!(editor.clips.len(), 1, "升级不得再造一条副本 clip");
     assert_eq!(
@@ -189,10 +174,10 @@ fn a_pending_placeholder_adopts_the_assembled_source() {
         "占位必须采用装配结果里的媒体身份，否则界面永远显示“正在等待宿主完成音频分配”"
     );
 
-    // ④ 宿主媒体分类也必须跟着变成 ready。
+    // 4. The host media category must become ready too.
     //
-    // 【为什么手工拼载荷】`Clip::source_path` 是 `skip_serializing` 的内存投影
-    // （权威值在 take 上），生产路径的载荷由 take 补出这一层；这里按同一形状拼。
+    // Payload is built by hand: `Clip::source_path` is a `skip_serializing` projection (the
+    // authority is on the take); production fills that layer from the take.
     let mut payload = serde_json::json!({"clips": editor
             .clips
             .iter()
@@ -212,11 +197,8 @@ fn a_pending_placeholder_adopts_the_assembled_source() {
     document.close();
 }
 
-/// **安全底线：active take 对不上时一个字段都不借。**
-///
-/// 把另一条 take 的采样挂上来是**听不见的错**（渲染读的是同一条 source_path）；
-/// 占位则是看得见的。`authorized_takes` 与 `choose_link` 已经按这条纪律写了，
-/// 装配侧的补位必须沿用同一条。
+/// **Safety floor: lend no field when the active take does not match.** A wrong take's samples
+/// are an inaudible error; a placeholder is visible (same rule as `choose_link`).
 #[test]
 fn adoption_never_borrows_across_a_take_switch() {
     let mut placeholder: hifishifter_kernel::state::Clip =

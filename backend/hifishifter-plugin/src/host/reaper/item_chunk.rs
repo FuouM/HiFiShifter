@@ -1,4 +1,5 @@
-//! 原生片段复制基础：有界RPPXML解析，只重建宿主对象身份，不修改源或插件不透明状态。
+//! Native clip copy base: bounded RPPXML parsing that only rebuilds host object identity and
+//! never modifies the source or the plugin's opaque state.
 use std::collections::BTreeSet;
 use std::ffi::{c_char, c_void};
 
@@ -8,7 +9,8 @@ pub(super) type SetChunk = unsafe extern "C" fn(*mut c_void, *const c_char, bool
 pub(super) type GenGuid = unsafe extern "C" fn(*mut NativeGuid);
 pub(super) type GuidString = unsafe extern "C" fn(*const NativeGuid, *mut c_char);
 
-/// 对齐锁定官方SDK的GUID布局；不能用align=1的字节数组充当原生GUID对象。
+/// Alignment matches the official SDK GUID layout; an align=1 byte array cannot stand in
+/// for a native GUID object.
 #[repr(C)]
 #[derive(Default)]
 pub(super) struct NativeGuid {
@@ -32,7 +34,8 @@ pub(crate) struct RewrittenItem {
     pub generated_guids: Vec<String>,
 }
 
-/// GUID严格按宿主文本格式验证，生成回执也必须通过，避免带换行的身份注入。
+/// GUIDs are validated strictly against the host text format, generated receipts included,
+/// to prevent identity injection via newlines.
 pub(super) fn valid_guid(value: &str) -> bool {
     let bytes = value.as_bytes();
     bytes.len() == 38
@@ -47,7 +50,8 @@ pub(super) fn valid_guid(value: &str) -> bool {
         })
 }
 
-/// 粘贴前生成全新item/take/FX实例GUID；源状态内GUID和FX不透明payload保持原样。
+/// Generates fresh item/take/FX instance GUIDs before paste; GUIDs inside source state and
+/// opaque FX payloads stay untouched.
 pub(super) fn rewrite_item(
     chunk: &str,
     position: f64,
@@ -66,7 +70,8 @@ pub(super) fn rewrite_item(
     let mut item_guid = None;
     let mut take_guids = Vec::new();
     let mut generated = BTreeSet::new();
-    // 不允许生成器把任何旧对象GUID再次用作新身份；只读检查不重写opaque payload。
+    // The generator must not reuse any old object GUID as a new identity; this read-only check
+    // does not rewrite the opaque payload.
     let old_guids: BTreeSet<_> = chunk
         .lines()
         .filter_map(|line| {
@@ -194,7 +199,8 @@ mod tests {
         format!("{{{id:08X}-1111-2222-3333-444444444444}}")
     }
 
-    /// 身份变化不侵入SOURCE/FX载荷；倍率、源偏移、渐变与多Take原样保留。
+    /// Identity changes do not touch SOURCE/FX payloads; rate, source offset, fades and
+    /// multiple takes are preserved.
     #[test]
     fn item_copy_rewrites_instances_and_position_but_preserves_source_and_fx_data() {
         let chunk = format!("<ITEM\nPOSITION 2.5\nLENGTH 1.25\nSEL 1\nIGUID {}\nSOFFS 0.2\nPLAYRATE 1.5 1 0\nGUID {}\n<SOURCE WAVE\nFILE \"E:/音mad/ka.wav\"\nGUID {}\n>\n<TAKEFX\n<VST opaque\nAAABBB==\n>\nFXID {}\n>\nTAKE\nGUID {}\n<SOURCE WAVE\nFILE \"E:/音mad/n.wav\"\n>\n>\n", guid(1), guid(2), guid(3), guid(4), guid(5));
@@ -224,7 +230,8 @@ mod tests {
         assert!(rewritten.text.contains("SEL 0\n"));
     }
 
-    /// 未平衡结构、多个item、重复/旧GUID与非有限位置都必须在原生创建前拒绝。
+    /// Unbalanced structure, multiple items, duplicate/old GUIDs and non-finite positions must
+    /// be rejected before native creation.
     #[test]
     fn item_copy_rejects_malformed_structure_and_identity_collisions() {
         let chunk = format!(

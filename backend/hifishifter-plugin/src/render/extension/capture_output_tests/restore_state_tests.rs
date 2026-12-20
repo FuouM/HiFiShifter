@@ -1,7 +1,7 @@
 use super::*;
 use hifishifter_plugin_core::sync;
 
-/// 在会话时间线上写一条用户曲线（Capture 形态下"处理"的全部内容）。
+/// Writes a user curve onto the session timeline (the content of "processing" in Capture mode).
 fn seed_capture_curve(owner: &Arc<ExtensionOwner>) -> Arc<crate::editor::session::EditorSession> {
     let session = owner.capture_session().expect("capture session");
     {
@@ -31,11 +31,7 @@ fn seed_capture_curve(owner: &Arc<ExtensionOwner>) -> Arc<crate::editor::session
     session
 }
 
-/// **非 ARA 的曲线必须进组件 state。**
-///
-/// 【为什么这是本轮最重要的回归之一】用户报"保存工程后重开，参数全丢"。根因是
-/// `encode_state` 在没有 ARA 文档时序列化 `self.edits` —— 一个从未被 Capture
-/// 路径写过的默认字段。这条钉住真正的权威（会话时间线）确实被存了进去。
+/// Non-ARA curves must enter the component state (the session timeline is the real authority).
 #[test]
 fn capture_curves_are_saved_with_the_component_state() {
     let owner = insert_owner();
@@ -59,10 +55,8 @@ fn capture_curves_are_saved_with_the_component_state() {
     session.close();
 }
 
-/// **恢复时没有会话也不能丢**：字节块先暂存在 owner 上，创建会话时补投。
-///
-/// 【为什么必须有这一条】`setState` 到达时用户往往从没开过编辑器窗口 —— 那一刻没有
-/// 会话可投递。若那条路直接返回，恢复就静默丢失（与修复前的症状完全一样）。
+/// A restore without a session must not be lost: the bytes are stashed on the owner and delivered
+/// when the session is created.
 #[test]
 fn a_saved_capture_curve_reaches_the_session_created_after_restore() {
     let source = insert_owner();
@@ -88,10 +82,8 @@ fn a_saved_capture_curve_reaches_the_session_created_after_restore() {
     restored.close();
 }
 
-/// **没开过窗口时保存不能失败。**
-///
-/// 【为什么必须钉住】`encode_state` 会把 `Err` 变成 `K_RESULT_FALSE`，宿主据此提示
-/// "插件存档失败"。用户没开窗口只是"没有曲线"，不是错误。
+/// Saving must not fail when the window was never opened (`Err` becomes `K_RESULT_FALSE`, which
+/// the host reports as a failed save; no window only means no curves).
 #[test]
 fn saving_without_an_open_editor_succeeds_and_has_no_capture_edits() {
     let owner = insert_owner();

@@ -1,7 +1,8 @@
 use super::*;
 use hifishifter_plugin_core::sync;
 
-/// 生产route尾块在view关闭后仍先入权威；render失败也能保存，共享undo保存后无GUI恢复供音。
+/// A production route tail block still enters the authority after the view closes; it is saved
+/// even if render fails, and shared undo restores audio without the GUI after saving.
 #[test]
 fn task34_tail_and_shared_undo_save_restore_both_world_tracks_without_gui() {
     let (model, owners, _ids) = task34_world_fixture();
@@ -107,12 +108,10 @@ fn task34_tail_and_shared_undo_save_restore_both_world_tracks_without_gui() {
         owners[0].encode_state().unwrap(),
         owners[1].encode_state().unwrap(),
     ];
-    // 【为什么用"宿主未就绪"当失败触发】本用例要验的是"合成失败也不能丢权威尾笔"。
-    // 此前用"委托淡化缺宿主几何"，但那条路径已经改成**降级**（保留 ARA 自己声明的
-    // 淡化，不整份失败）—— 它在 ARA-only 宿主上曾让整轨静音，见
-    // `project_audio_fades_locked`。`ready=false` 会让 `apply_workspace_edits` 以
-    // "host model changed during automatic apply" 拒绝，触发条件等价而不再依赖
-    // 那个已被改掉的行为。恢复 `ready` 以免影响后续的撤销/恢复断言。
+    // "Host not ready" triggers the failure: the case verifies that a failed synthesis must not
+    // lose the authority tail stroke (`ready=false` makes `apply_workspace_edits` reject with
+    // "host model changed during automatic apply"). Restore `ready` for the later undo/restore
+    // assertions.
     document.model_settled.store(false, Ordering::Release);
     let applied = editor.apply(editor.submitted.load(Ordering::Acquire), None);
     document.model_settled.store(true, Ordering::Release);
@@ -143,18 +142,16 @@ fn task34_tail_and_shared_undo_save_restore_both_world_tracks_without_gui() {
     for (states, b_midi) in [(saved, 67.), (undone, 64.)] {
         let (cold, cold_owners, _cold_ids) = task34_world_fixture();
         let cold_document = cold.session();
-        // 不创建editor_session，不轮询GUI命令，直接驱动原setState和真实publisher供音。
+        // No editor_session and no GUI command polling: drive the original setState and the real
+        // publisher directly.
         cold_document.model_settled.store(false, Ordering::Release);
         for (owner, bytes) in cold_owners.iter().zip(&states) {
             owner.restore_state(bytes).unwrap();
         }
         cold_document.prepare_renderers();
-        // 【为什么是 60s 而不是 15s】这里等的是**真实的神经 DSP 预热**
-        // （`PreparationQueue` 跑的是 HiFiGAN / HNSEP 推理），不是被断言的那件事。
-        // 断言的本意是"准备**会**结束"，而 15s 只保证"在空载机器上结束" ——
-        // 实测在同时跑宿主（CPU 被占）时同一段要 ~35s，于是这条成了假阴性。
-        // 本文件对同类 DSP 等待本来就用 30s（见下面的 `analysis` 与 render 等待），
-        // 这里取 60s 给最坏情况留余量。
+        // 60 s: this waits for the real neural DSP warm-up (HiFiGAN / HNSEP inference in
+        // `PreparationQueue`), measured at about 35 s under CPU load; the assertion only means
+        // "preparation will finish".
         let deadline = Instant::now() + Duration::from_secs(60);
         for (index, owner) in cold_owners.iter().enumerate() {
             while owner.preparation_state().0 {
@@ -174,7 +171,8 @@ fn task34_tail_and_shared_undo_save_restore_both_world_tracks_without_gui() {
                 silence_flags: 0,
                 channel_buffers: planes.as_mut_ptr(),
             };
-            // SAFETY: 两个8820帧平面；oracle读取实际后台准备发布的PCM。
+            // SAFETY: both 8820-frame planes; the oracle reads the PCM actually published by
+            // background preparation.
             assert!(unsafe {
                 owner.snapshots[0].copy_block(
                     22050,
@@ -215,7 +213,8 @@ fn task34_tail_and_shared_undo_save_restore_both_world_tracks_without_gui() {
                 crate::state_codec::decode_component_state_json(&owner.encode_state().unwrap());
             assert_eq!(local["edits"]["tracks"].as_array().unwrap().len(), 1);
             assert_eq!(local["edits"]["params"].as_object().unwrap().len(), 1);
-            // v11 起显示数组不再入档；权威 runs 才是唯一可恢复的编辑真相。
+            // Since v11 display arrays are no longer archived; authority runs are the only
+            // restorable edit truth.
             let root = if index == 0 { "track" } else { "b" };
             let target = if index == 0 { 60. } else { b_midi };
             let runs = local["edits"]["authority"]["roots"][root]["runs"]["pitch_edit"]
@@ -235,7 +234,8 @@ fn task34_tail_and_shared_undo_save_restore_both_world_tracks_without_gui() {
         }
         cold_document.close();
     }
-    // 模型变化必须拒绝旧actor投影，不能把曲线保存误报成音频已经同步。
+    // A model change must reject the old actor projection and must not report a curve save as
+    // audio already synced.
     document.clear_renderers();
     editor
         .enqueue(UiRequest {
@@ -246,9 +246,9 @@ fn task34_tail_and_shared_undo_save_restore_both_world_tracks_without_gui() {
             link: Some(links[0].clone()),
         })
         .unwrap();
-    // 模型变化后仍发布最后一份时间线：这是 ensure_loaded 的既定语义
-    // （见 an_observed_change_without_end_editing_keeps_publishing）。
-    // 继续发布不代表丢掉本地曲线，下面的本地曲线断言仍然有效。
+    // After a model change the last timeline is still published (the established semantics of
+    // `ensure_loaded`, see an_observed_change_without_end_editing_keeps_publishing); local
+    // curves are not lost.
     let published = receivers[0].recv_timeout(ACTOR_REPLY_TIMEOUT).unwrap();
     assert_eq!(published["ok"], true, "{published}");
     let local = editor
@@ -258,12 +258,13 @@ fn task34_tail_and_shared_undo_save_restore_both_world_tracks_without_gui() {
     assert_eq!(local.params_by_root_track[tb].pitch_edit[100], 64.);
     drop(local);
     assert_eq!(editor.state()["pending"], true);
-    // 【为什么不再要求失败】宿主保存线程不能因为"图还没就绪"而拿不到状态；
-    // 保存一份当前可用的载荷，恢复端再逐条 reconcile。
+    // Saving must not fail: the host save thread cannot go without state because "the graph is
+    // not ready"; save the currently available payload and reconcile on restore.
     assert!(owners[0].encode_state().is_ok(), "图未就绪时保存也必须成功");
     document.close();
 }
-/// 最后一个renderer入口撤销后，actor屏障/空范围应用/文档join都不等待不存在的renderer。
+/// After the last renderer entry is revoked, the actor barrier / empty-range apply / document
+/// join do not wait for a renderer that does not exist.
 #[test]
 fn task34_no_renderer_does_not_retry_or_fall_back_to_the_whole_document() {
     let (model, owners, _ids) = workspace_fixture();
@@ -321,7 +322,8 @@ fn task34_no_renderer_does_not_retry_or_fall_back_to_the_whole_document() {
     assert!(began.elapsed() < Duration::from_secs(3));
     assert!(editor.worker.lock_or_recover().is_none());
 }
-/// 旧view仍持actor Arc时，文档close也必须在join之后释放分析投影/历史和持久权威缓存。
+/// While an old view still holds the actor Arc, document close must still release the analysis
+/// projection / history and the persistent authority cache after the join.
 #[test]
 fn task34_document_close_releases_state_even_when_the_closed_actor_is_retained() {
     let (model, owners, _ids) = workspace_fixture();
@@ -396,10 +398,8 @@ fn task34_component_stop_revokes_its_views_and_output_before_returning() {
             })
             .unwrap();
         assert_eq!(rx.recv_timeout(Duration::from_secs(3)).unwrap()["ok"], true);
-        // 【为什么先等后台排空】`bind_to_document` 尾部会把 prepare_job 排上后台
-        // 线程；它渲染出 0 帧空快照后 `publish` 原子替换 `current`，把我们下面这份
-        // 手工快照 `reclaim` 掉 —— 于是"组件 stop 后自己的输出被撤销"这条断言会随
-        // 后台时序时对时错。先等它退场，用例才只测 stop 语义。
+        // Wait for the background to drain first: `bind_to_document` queues a prepare_job whose
+        // empty snapshot would atomically replace and `reclaim` our manual snapshot below.
         owners[index].await_preparation_idle(std::time::Duration::from_secs(3));
         owners[index].snapshots[0]
             .publish(crate::render::snapshot::PlaybackSnapshot {
@@ -416,7 +416,7 @@ fn task34_component_stop_revokes_its_views_and_output_before_returning() {
         links.push(link);
     }
     owners[0].stop_editor();
-    // 失败也先join文档worker，避免把RED断言变成线程退出问题。
+    // Join the document worker even on failure, so a RED assertion is not a thread-exit problem.
     let revoked = sinks[0].closed.load(Ordering::Acquire);
     let other_live = !sinks[1].closed.load(Ordering::Acquire);
     let output = owners
@@ -430,7 +430,8 @@ fn task34_component_stop_revokes_its_views_and_output_before_returning() {
                 silence_flags: 0,
                 channel_buffers: planes.as_mut_ptr(),
             };
-            // SAFETY: 两个平面各四帧；观察真实发布输出是否已经撤销。
+            // SAFETY: both planes have four frames each; observes whether the real published
+            // output was revoked.
             unsafe {
                 owner.snapshots[0].copy_block(
                     0,

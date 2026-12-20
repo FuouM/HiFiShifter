@@ -1,35 +1,26 @@
 use super::*;
 
-/// 让几何认为"宿主这一块送来了彼此不同的音频"。
-///
-/// 【为什么测试里要手工置位】这一位在生产路径由 `capture_observe` 按内容指纹写；
-/// 本组用例只驱动**位置记账**（不喂样本），所以直接把结论写进去 —— 它等价于
-/// "宿主在送变化的音频"，而这正是渲染现场的事实（素材不是周期信号，产物却周期）。
+/// Makes the geometry believe "the host sent distinct audio this block" (production writes this bit
+/// in `capture_observe`; these cases only drive position accounting).
 fn host_is_feeding_changing_audio(owner: &Arc<ExtensionOwner>) {
     let geometry = &owner.streams[ProcessStream::Realtime.index()];
     geometry.activity_changed.store(1, Ordering::Release);
     geometry.last_block_silent.store(false, Ordering::Release);
 }
 
-/// **回归：一次 VEGAS `Render As` 只喂一条时间轴，位置一路向前。**
-///
-/// 【现场原形】宿主不报 kPlaying、位置钉在 0，却持续把彼此不同的音频按块喂进来。
-/// 旧实现把"起点窗口"当成"条件成立就重开"，于是每 49 152 帧（1.024 s）开一个新 epoch，
-/// 而新 epoch 把位置重锚回 `raw_start` = 0 —— 产物就是前一秒复读 31 遍。
-///
-/// 【这条用例钉的是结果而不是机制】它只关心三件事：整段只有一个 pass、位置严格向前、
-/// 读游标一次都没有被纠正。任何"边界重开窗口"的改动都会让第一个断言变红。
+/// Regression: one VEGAS `Render As` feeds a single timeline: one pass, strictly forward positions,
+/// no read-cursor correction (the old code re-anchored every 49 152 frames).
 #[test]
 fn a_vegas_render_feeds_the_whole_take_once() {
     let owner = insert_owner();
-    // 宿主不报传输（kPlaying = 0）、位置钉在 0：这正是渲染现场的形状。
+    // The host reports no transport (kPlaying = 0) and pins the position at 0: the render shape.
     let context = crate::block_context::BlockContext {
         sample_rate: 48_000.0,
         project_time_samples: 0,
         playing: false,
         ..Default::default()
     };
-    // 与现场产物同长（31.798562 s），块长按渲染的实际节奏混合。
+    // Same length as the field product (31.798562 s), block lengths mixed like a real render.
     const TOTAL: usize = 1_526_331;
     const SIZES: [usize; 6] = [512, 1_024, 2_048, 4_096, 16_384, 960];
     let mut fed = 0usize;
@@ -39,7 +30,7 @@ fn a_vegas_render_feeds_the_whole_take_once() {
         host_is_feeding_changing_audio(&owner);
         let frames = SIZES[index % SIZES.len()].min(TOTAL - fed);
         index += 1;
-        // 只有首块由 `playback` 合成一个起播上升沿（`!had && !playing && audio_evidence`）。
+        // Only the first block gets a synthesized start rising edge from `playback`.
         let rising = fed == 0;
         let block = owner.note_stream_block_at(
             ProcessStream::Realtime,
@@ -77,12 +68,8 @@ fn a_vegas_render_feeds_the_whole_take_once() {
     assert_eq!(next_position, Some(TOTAL as i64));
 }
 
-/// **回归：pass 边界不许重锚一条钉住的喂入流。**
-///
-/// 【为什么单独一条】上一轮修完"渲染 run"之后，问题仍然复现，因为凶手不是 run 而是
-/// 位置记账：每一次"窗口用尽"都会开新 epoch，而新 epoch 把位置拉回 `raw_start`。
-/// 这里在 49 152 帧处**人为注入**一次起播上升沿（旧实现每一块都会合成它），断言：
-/// pass 仍然只有一个，位置继续向下。
+/// Regression: a pass boundary must not re-anchor a pinned feed stream (a rising edge injected at
+/// frame 49 152 must still leave one pass).
 #[test]
 fn a_pass_boundary_never_re_anchors_a_pinned_feed() {
     let owner = insert_owner();
@@ -92,7 +79,7 @@ fn a_pass_boundary_never_re_anchors_a_pinned_feed() {
         playing: false,
         ..Default::default()
     };
-    // 先喂满一个 1.024 s 的现场周期（49 152 帧 = 2 × 24 576）。
+    // First feed a full 1.024 s field period (49 152 frames = 2 x 24 576).
     let mut fed = 0usize;
     let mut rising = true;
     while fed < 49_152 {
@@ -115,7 +102,7 @@ fn a_pass_boundary_never_re_anchors_a_pinned_feed() {
         1,
         "前提：窗口已经提级"
     );
-    // 注入边界：这一块"又升起了一次"。
+    // Inject the boundary: this block "rises once more".
     host_is_feeding_changing_audio(&owner);
     let block =
         owner.note_stream_block_at(ProcessStream::Realtime, context, 24_576, true, false, None);
@@ -131,15 +118,8 @@ fn a_pass_boundary_never_re_anchors_a_pinned_feed() {
     assert_eq!(geometry.pass_rewinds.load(Ordering::Acquire), 0);
 }
 
-/// **回归：渲染位置从喂入域的 0 起算，不是宿主的最后播放头。**
-///
-/// 【现场原形】VEGAS Render As 期间 `kPlaying` 全程为 0，而 `projectTimeSamples`
-/// 停在用户**最后一次播放/停止**的位置（现场三次渲染分别是 0、0、893720 = 18.62 s）。
-/// 旧实现把位置锚在它上面，于是整段产物被平移了同样的长度 —— 三次渲染因此互不相同，
-/// 而用户的描述正是"最后播放/停止的位置会极大地影响渲染输出的偏移"。
-///
-/// 【这条用例钉的是结果】它只关心三件事：位置从 0 起算并逐块续接、整段只有一个 pass、
-/// 首块 raw 只作诊断（可以任意大）。
+/// Regression: the render position counts from feed-domain 0, not the host's last playhead
+/// (first-block raw is diagnostic only).
 #[test]
 fn a_pinned_render_starts_at_zero_even_when_the_host_playhead_is_stale() {
     const STALE_RAW: i64 = 893_720; // 18.62 s
@@ -161,7 +141,7 @@ fn a_pinned_render_starts_at_zero_even_when_the_host_playhead_is_stale() {
             ProcessStream::Realtime,
             context,
             BLOCK,
-            // 只有首块由 `playback` 合成一个起播上升沿。
+            // Only the first block gets a synthesized start rising edge from `playback`.
             index == 1,
             false,
             None,
@@ -190,16 +170,8 @@ fn a_pinned_render_starts_at_zero_even_when_the_host_playhead_is_stale() {
     assert_eq!(next_position, Some(fed as i64));
 }
 
-/// **验收：同一段渲染跑三次，读到的帧序列必须逐块相同。**
-///
-/// 【现场原形】VEGAS Render As 连渲三次，得到三个**互不相同**的文件（偏移
-/// +1.85 s / 0.00 s / +18.60 s）。三次之间唯一的差别是宿主在渲染前停在哪儿 ——
-/// `projectTimeSamples` 分别是 0 / 0 / 893720。
-///
-/// 【为什么判据是"读到的帧序列"】磁带与快照三次都是同一份，位置相同就意味着逐样本
-/// 相同；偏移正是唯一能把三个产物区分开的量。真正逐样本比对由
-/// `scripts/audit/render-repeat-check.py --align` 在现场文件上做（它有源文件可比），
-/// 这里钉的是那条因果：位置序列不依赖宿主播放头。
+/// Acceptance: the same render run three times reads an identical frame sequence (the position
+/// sequence does not depend on the host playhead).
 #[test]
 fn three_renders_of_the_same_range_read_the_same_frames() {
     const BLOCK: usize = 24_576;
@@ -243,8 +215,8 @@ fn three_renders_of_the_same_range_read_the_same_frames() {
             .collect::<Vec<_>>(),
         "首块从 0 起算，此后逐块 +{BLOCK}"
     );
-    // 三次现场用例的宿主播放头：0、0、893720。这里故意换两个不同的非零值，
-    // 因为"再跑一次 0"会让状态泄漏也看起来是对的。
+    // Host playheads of the three field runs: 0, 0, 893720; two different non-zero values are used
+    // on purpose since "run 0 again" would make state leakage look right.
     for stale_raw in [893_720i64, 1_800_000] {
         assert_eq!(
             drive(stale_raw),

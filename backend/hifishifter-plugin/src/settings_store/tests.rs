@@ -1,11 +1,7 @@
 use super::test_support::{exclusive, reset, simulate_restart};
 use super::*;
 
-/// 保存的设置必须在**重新加载之后**还在。
-///
-/// 【为什么这条是核心】插件此前"保存成功"只是写进了内存里的那个 Mutex，
-/// 返回 `{"ok":true}` 却什么也没落盘 —— 于是每次重启都回到出厂默认。
-/// 只有跨过一次重新加载还能读回，才叫持久化。
+/// Saved settings must still be there after a reload (otherwise "saved" only hit memory).
 #[test]
 fn saved_settings_survive_a_restart() {
     let _serial = exclusive();
@@ -22,7 +18,7 @@ fn saved_settings_survive_a_restart() {
     assert!(reloaded.auto_crossfade, "重启后设置丢失");
 }
 
-/// 部分保存不得抹掉未发送的字段。
+/// A partial save must not wipe fields that were not sent.
 #[test]
 fn a_partial_patch_keeps_the_other_fields() {
     let _serial = exclusive();
@@ -40,11 +36,8 @@ fn a_partial_patch_keeps_the_other_fields() {
     assert!(reloaded.auto_crossfade, "未参与本次保存的字段被抹掉了");
 }
 
-/// 设置是**每用户**的，不随 ARA 文档（工程）变化。
-///
-/// 【回归测试】设置原先挂在 `EditorSession` 上，而会话按 ARA 文档惰性创建 ——
-/// 换一个 REAPER 工程就回到出厂默认。现在它挂在进程上，`simulate_restart`
-/// 只重载磁盘，不重建任何会话。
+/// Settings are per user and do not change with the ARA document (project). Regression:
+/// they used to hang off the per-document `EditorSession`.
 #[test]
 fn settings_are_not_scoped_to_a_document() {
     let _serial = exclusive();
@@ -53,11 +46,11 @@ fn settings_are_not_scoped_to_a_document() {
     edited.ruler_label_spacing_px = 88;
     save_settings_patch(&serde_json::to_value(&edited).unwrap()).unwrap();
 
-    // 另一次读取（模拟另一个工程里的编辑器窗口首次拉取设置）。
+    // Another read (an editor window in another project fetching settings for the first time).
     assert_eq!(settings().ruler_label_spacing_px, 88);
 }
 
-/// 前端偏好跨重启保留，且合并写入不丢其它键。
+/// Frontend preferences survive a restart, and merging does not drop other keys.
 #[test]
 fn frontend_prefs_survive_a_restart_and_merge() {
     let _serial = exclusive();
@@ -85,7 +78,7 @@ fn frontend_prefs_survive_a_restart_and_merge() {
     );
 }
 
-/// 删除偏好键只删指定的那些。
+/// Deleting preference keys removes only the named ones.
 #[test]
 fn deleting_prefs_removes_only_the_named_keys() {
     let _serial = exclusive();
@@ -100,10 +93,8 @@ fn deleting_prefs_removes_only_the_named_keys() {
     assert!(after.contains_key("hifishifter.customThemes"));
 }
 
-/// 「锁定参数线」的缓存取值必须跟随设置，并在每次写入后失效。
-///
-/// 【为什么缓存要按代次失效】参数捕获与投影每次都要读它，而 `settings()` 会克隆
-/// 整份 `UiSettings`。代次不推进就会永远停在旧值 —— 用户切换开关却毫无效果。
+/// The cached "lock parameter lines" value must follow the settings and be invalidated by
+/// every write (otherwise toggling the switch would have no effect).
 #[test]
 fn the_lock_param_lines_cache_follows_every_write() {
     let _serial = exclusive();
@@ -116,7 +107,7 @@ fn the_lock_param_lines_cache_follows_every_write() {
     reset();
 }
 
-/// 界面语言写在约定好的键上并跨重启保留。
+/// The UI language is stored under the agreed key and survives a restart.
 #[test]
 fn the_locale_is_remembered() {
     let _serial = exclusive();

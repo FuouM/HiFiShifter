@@ -1,6 +1,6 @@
 use super::*;
 
-/// 「无」档必须同时关掉文件、宿主转发与内存缓冲。
+/// The "none" tier must switch off the file, host forwarding and the memory buffer together.
 #[test]
 fn off_does_not_enable_any_output_channel() {
     let policy = log_policy::LogVerbosity::Off.policy();
@@ -10,7 +10,8 @@ fn off_does_not_enable_any_output_channel() {
     assert!(open_writer_with_policy(&policy).is_err());
 }
 
-/// 宿主抢先装了全局 logger 时必须能被 UI 明确回报，而不是静默丢日志。
+/// A host that installed the global logger first must be reported to the UI, not silently drop
+/// logs.
 #[test]
 fn host_logger_owned_is_reported() {
     log_policy::reset_for_tests();
@@ -24,7 +25,7 @@ fn host_logger_owned_is_reported() {
     log_policy::reset_for_tests();
 }
 
-/// 文件名必须同时带格式与宿主 —— 这是"日志不再混在一起"的契约。
+/// The file name must carry both format and host (the "logs no longer mix" contract).
 #[test]
 fn the_log_file_name_carries_both_dimensions() {
     let clap =
@@ -35,17 +36,15 @@ fn the_log_file_name_carries_both_dimensions() {
     assert_ne!(clap, vst3, "同一宿主里两种格式不能共用一个文件");
 }
 
-/// 会话头由格式标签派生，新增格式不需要改这里。
+/// The session header derives from the format label; a new format needs no change here.
 #[test]
 fn the_product_banner_names_the_format() {
     assert!(product().contains(&crate::log_tag().to_ascii_uppercase()));
 }
 
-/// 插件日志必须落在**与 App 同一个目录**里。
-///
-/// 【为什么这条是核心】目录曾经差一层（插件多了 `HiFiShifter` 子目录），
-/// 于是用户要在两个地方找日志。现在两边都走 `kernel::logfile::log_dir`，
-/// 这条断言把"同一个目录"钉住；文件名不同是另一件事（见下一条）。
+/// Plugin logs must land in the same directory as the App (both go through
+/// `kernel::logfile::log_dir`; the directory once differed by one level). File names differ,
+/// see the next test.
 #[test]
 fn the_plugin_log_shares_the_app_log_directory() {
     if std::env::var_os("HIFISHIFTER_PLUGIN_LOG").is_some()
@@ -69,10 +68,9 @@ fn the_plugin_log_shares_the_app_log_directory() {
     );
 }
 
-/// 文件名与 App 不同 —— 同目录下才不会被覆盖，轮转也互不影响。
-///
-/// 具体形状是 `plugin-<format>-<host>.log`（见 `plugin_log_name`）；
-/// 这里只钉住"插件前缀 + 与 App 的 `hifishifter.log` 不同名"。
+/// The file name differs from the App's so neither overwrites the other nor affects rotation;
+/// the shape is `plugin-<format>-<host>.log` (see `plugin_log_name`), only the plugin prefix and
+/// the difference from `hifishifter.log` are pinned.
 #[test]
 fn the_plugin_log_file_name_differs_from_the_app() {
     let name = log_file()
@@ -85,13 +83,13 @@ fn the_plugin_log_file_name_differs_from_the_app() {
     assert_ne!(name, "hifishifter.log");
 }
 
-/// 覆盖变量优先于平台默认目录。
-///
-/// 【为什么要测】它是探针把日志钉到指定落点的手段，也是"两个形态落进同一目录"
-/// 之外唯一还允许的改道方式。语义（文件 vs 目录）弄反了会让日志写到奇怪的地方。
+/// The override variable takes priority over the platform default directory (the only
+/// sanctioned re-route besides "both shapes land in one directory"; mixing file and directory
+/// semantics would write logs to odd places).
 #[test]
 fn the_env_overrides_take_precedence() {
-    // 不实际设置环境变量（会与并行测试互踩），只断言**未设置**时用的是默认目录。
+    // The environment variable is not really set (it would collide with parallel tests); only
+    // the unset case is asserted to use the default directory.
     if std::env::var_os("HIFISHIFTER_PLUGIN_LOG").is_some()
         || std::env::var_os("HIFISHIFTER_LOG_DIR").is_some()
         || (cfg!(windows)
@@ -106,8 +104,8 @@ fn the_env_overrides_take_precedence() {
         .unwrap_or_default()
         .to_owned();
     assert!(name.starts_with("plugin-"), "{name}");
-    // 目录里必须出现**产品目录名**（v2 布局）；历史上这里断言的是 identifier 那
-    // 一层，它正是"用户拿到一串反向域名"的成因。
+    // The product directory name must appear (v2 layout); asserting the identifier level here
+    // once caused users to get a reverse-domain string.
     assert!(log_directory()
         .to_string_lossy()
         .contains(hifishifter_kernel::app_paths::PRODUCT_DIR));

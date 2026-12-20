@@ -1,8 +1,7 @@
-//! 把 `TimelineState` 交给本体离线内核渲染的薄封装。
+//! Thin wrapper that hands a `TimelineState` to the main offline kernel for rendering.
 //!
-//! 存在的意义：插件侧与探针都不该直接构造一大坨 `MixdownOptions`，
-//! 也不该各自决定用哪个拉伸算法。这里把"用本体内核渲染一段区间"收敛成一个入口，
-//! 供逐样本比对与后续 ARA renderer 复用。
+//! Single entry point for "render a range with the main kernel": callers never build
+//! `MixdownOptions` or pick a stretch algorithm themselves.
 
 use hifishifter_kernel::encode::OutputSpec;
 use hifishifter_kernel::mixdown::{render_mixdown_interleaved, MixdownOptions, QualityPreset};
@@ -14,11 +13,11 @@ pub(crate) mod crossfade;
 pub mod document;
 pub mod extension;
 pub(crate) mod input;
-/// 文档级的源交错视图缓存（见模块文档：N 个 renderer 共享一份源）。
+/// Document-level cache of interleaved source views (N renderers share one source).
 pub(crate) mod interleaved;
 pub(crate) mod link;
 pub(crate) mod ownership;
-/// 参数编辑的撤销日志（见模块文档：宿主不替我们保存曲线，插件自己保管）。
+/// Undo log for parameter edits (the host does not keep our curves; the plugin does).
 pub(crate) mod param_history;
 pub(crate) mod preparation;
 pub mod snapshot;
@@ -26,19 +25,19 @@ pub(crate) mod source;
 pub(crate) mod source_reads;
 pub(crate) mod transport;
 
-/// 一段离线渲染产物。
+/// One offline render result.
 #[derive(Debug, Clone)]
 pub struct RenderedAudio {
-    /// 输出采样率。
+    /// Output sample rate.
     pub sample_rate: u32,
-    /// 输出声道数。
+    /// Output channel count.
     pub channels: u16,
-    /// 交织的 f32 采样。
+    /// Interleaved f32 samples.
     pub samples: Vec<f32>,
 }
 
 impl RenderedAudio {
-    /// 按声道数把交织采样切成每声道一条。
+    /// Splits the interleaved samples into one `Vec` per channel.
     pub fn deinterleave(&self) -> Vec<Vec<f32>> {
         let channels = self.channels.max(1) as usize;
         let mut planes = vec![Vec::with_capacity(self.samples.len() / channels); channels];
@@ -51,13 +50,11 @@ impl RenderedAudio {
     }
 }
 
-/// 用本体内核把 `[start_sec, end_sec)` 渲染成交织 f32。
+/// Renders `[start_sec, end_sec)` to interleaved f32 with the main kernel.
 ///
-/// 约定：不做音高编辑（`apply_pitch_edit = false`）。拉伸算法读内核的
-/// `resolved_external_stretch_algorithm()`，与生产路径（`render/input.rs`）及
-/// 独立 App 完全同源 —— 拉伸算法是用户设置，此前这里写死 `SoundTouchDll`，
-/// 导致本入口（含 `tests/ara_mapping.rs` 的逐样本比对）跑在与生产不同的算法上，
-/// "唯一入口"名不副实。
+/// No pitch edit (`apply_pitch_edit = false`). The stretch algorithm comes from the kernel's
+/// `resolved_external_stretch_algorithm()`, the same source as `render/input.rs` and the
+/// standalone app, because it is a user setting.
 pub fn render_timeline(
     timeline: &TimelineState,
     sample_rate: u32,

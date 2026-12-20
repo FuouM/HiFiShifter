@@ -1,9 +1,6 @@
-//! ARA 映射测试 + 逐样本渲染比对。
+//! ARA mapping tests plus a sample-by-sample render comparison.
 //!
-//! 前半部分是从探针 Task 3 搬过来的字段级无损/降级测试；后半部分是探针里**没能做**的
-//! Step 6：把映射出的 `TimelineState` 真的交给本体内核渲染，与"手工拼出来的同内容
-//! 时间线"逐样本比较。两者现在都能做，是因为 `hifishifter_kernel` 已经把
-//! `render_mixdown_interleaved` 暴露出来了。
+//! Design notes: docs/backend/hifishifter-plugin/tests/ara_mapping.md
 
 use hifishifter_ara::mapping::{
     ara_document_from_json, ara_document_to_timeline, ara_document_to_timeline_reporting,
@@ -17,12 +14,7 @@ use std::path::{Path, PathBuf};
 const CLEAN_FIXTURE: &str = "ara-model.reaper.json";
 const AWKWARD_FIXTURE: &str = "ara-model.awkward.json";
 
-/// 测试夹具目录（随 crate 一起提交）。
-///
-/// 【为什么不放在 `probe/` 下】这些夹具原在 `probe/ara/{captures,fixtures}`，而
-/// `probe/` 被当作可丢弃的开发树整体删掉了（连同 SDK 缓存）—— 于是本测试在 CI 上
-/// **静默全红**：它读的是已经不存在的路径。夹具现在住在 crate 自己的 `tests/fixtures`
-/// 里，测试不再依赖任何仓库外的目录。
+/// Test fixture directory (committed with the crate; see the design notes).
 fn fixtures_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("tests")
@@ -35,8 +27,8 @@ fn fixture_json(name: &str) -> String {
         .unwrap_or_else(|error| panic!("read {}: {error}", path.display()))
 }
 
-/// 样本里的素材路径是采集机器的绝对路径；把每条源重指到本工作树的同名素材，
-/// 这样渲染比对在任何 checkout 上都能跑。
+/// Sample media paths are absolute paths of the capture machine; re-point every source to the
+/// same-named media in this work tree so the render comparison runs on any checkout.
 fn localize(doc: &mut AraDocument) {
     let dir = fixtures_dir();
     let remap = |path: &str| -> String {
@@ -71,9 +63,7 @@ fn assert_close(actual: f64, expected: f64) {
     );
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// 字段级：无损
-// ─────────────────────────────────────────────────────────────────────────────
+// Field level: lossless
 
 #[test]
 fn ara_regions_map_to_clips_without_losing_render_inputs() {
@@ -138,9 +128,8 @@ fn empty_document_maps_to_an_empty_timeline() {
 
 #[test]
 fn zero_length_region_is_skipped_not_fatal() {
-    // 【为什么改判据】零长度 region 是**局部**问题（在边界处分割的产物）。此前它让整份
-    // 映射 `Err`，进而把 `DocumentSession::ready` 打成 `false`、整个实例永久砖化。
-    // 现在逐 region 跳过：坏的那条不产生 clip，其余照常。
+    // A zero-length region is a local problem: skip it region by region (the bad one produces no
+    // clip) instead of failing the whole mapping.
     let doc = ara_document_from_json(
         r#"{
           "musicalContexts": [{"regionSequences": [{"name": "s", "playbackRegionCount": 2}]}],
@@ -198,9 +187,8 @@ fn unknown_source_region_is_skipped_and_keeps_the_rest() {
 
 #[test]
 fn clip_identity_stays_aligned_when_an_earlier_region_is_skipped() {
-    // 【为什么这条必须有】`remap_and_log` 要把 clip 身份挂回 region key。若调用方按
-    // "文档顺序 zip 存活 region"对齐，一旦前面有 region 被跳过就会整体错位 —— 把身份
-    // 挂到错误的 clip 上。`clip_regions` 就是为此带回的对齐信息。
+    // `clip_regions` carries the alignment `remap_and_log` needs to hang clip identity back onto
+    // region keys; zipping document order with surviving regions would misalign after a skip.
     let doc = ara_document_from_json(
         r#"{
           "musicalContexts": [{"regionSequences": [{"name": "s", "playbackRegionCount": 3}]}],
@@ -219,15 +207,15 @@ fn clip_identity_stays_aligned_when_an_earlier_region_is_skipped() {
     .expect("document parses");
     let outcome = ara_document_to_timeline_reporting(&doc).expect("mapping survives");
     assert_eq!(outcome.clip_regions, vec![1, 2]);
-    // 第 2、3 条 region 的 clip id 用的是**原文档下标**（2、3），不因跳过而前移。
+    // Regions 2 and 3 keep their **original document indices** in the clip id (no shifting).
     assert_eq!(outcome.timeline.clips[0].id, "ara-clip-2");
     assert_eq!(outcome.timeline.clips[1].id, "ara-clip-3");
 }
 
 #[test]
 fn explicit_region_sequence_index_wins_over_count_partition() {
-    // 真实 ARA 自带归属边；这里让两条 region 都指向第 2 个序列，
-    // 即使序列声明的数量（1/1）暗示它们分属两条。
+    // Real ARA carries ownership edges; here both regions point at the second sequence even
+    // though the declared counts (1/1) suggest one each.
     let doc = ara_document_from_json(
         r#"{
           "musicalContexts": [
@@ -250,19 +238,15 @@ fn explicit_region_sequence_index_wins_over_count_partition() {
     .expect("document parses");
     let timeline = ara_document_to_timeline(&doc).expect("mapping must succeed");
     assert_eq!(timeline.clips.len(), 2);
-    // 按数量切分会把第 1 条 region 归到 "first"；显式归属边必须让两条都落在
-    // "second" 的轨道上。轨道行按 **id** 断言而不是按位置：第一条序列没有携带任何
-    // region，零 region 的序列不产出轨道行（见 mapping.rs 的 regions_per_sequence
-    // 判据），所以这里只有一条轨 —— 若映射退回数量切分，clip 会落到 "ara-track-0"。
+    // Explicit ownership edges must put both on the "second" track (count splitting would use
+    // "first"). Asserted by id: a sequence with no region yields no track row, so one track.
     assert_eq!(timeline.tracks.len(), 1);
     for clip in &timeline.clips {
         assert_eq!(clip.track_id, "ara-track-1");
     }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// 拉伸：Task 1 的样本没有携带拉伸
-// ─────────────────────────────────────────────────────────────────────────────
+// Stretch: the Task 1 sample carries no stretch
 
 #[test]
 fn task1_awkward_fixture_does_not_actually_carry_a_time_stretch() {
@@ -298,9 +282,7 @@ fn synthetic_duration_ratio_becomes_playback_rate() {
     assert_close(clip.source_end_sec, 2.0);
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// 丢失字段：显式降级
-// ─────────────────────────────────────────────────────────────────────────────
+// Lost fields: explicit degradation
 
 #[test]
 fn lost_fields_are_explicitly_degraded_not_silently_guessed() {
@@ -333,12 +315,10 @@ fn lost_field_checklist_is_pinned() {
     );
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// 逐样本渲染比对（探针 Step 6）
-// ─────────────────────────────────────────────────────────────────────────────
+// Sample-by-sample render comparison (probe Step 6)
 
-/// 参考时间线：用 **扁平投影** 路径手工拼出同样的内容（`takes` 留空，
-/// 由 `normalize_takes()` 从投影生成 take），与 ARA 路径的"显式写 take"互为独立构造。
+/// Reference timeline: the same content hand-built via the flat-projection path (`takes` left
+/// empty, `normalize_takes()` derives the take), independent of the ARA path's explicit takes.
 fn reference_timeline(doc: &AraDocument) -> hifishifter_kernel::state::TimelineState {
     let mut tracks = Vec::new();
     let mut track_ids = Vec::new();
@@ -385,7 +365,7 @@ fn reference_timeline(doc: &AraDocument) -> hifishifter_kernel::state::TimelineS
             "name": name,
             "start_sec": region.start_in_playback_time,
             "length_sec": region.duration_in_playback_time,
-            // 扁平投影路径：不写 takes。
+            // Flat-projection path: no takes written.
             "source_path": source.persistent_id,
             "source_start_sec": region.start_in_modification_time,
             "source_end_sec":
@@ -430,7 +410,7 @@ fn ara_mapped_timeline_renders_identically_to_a_hand_built_reference() {
     let mapped = ara_document_to_timeline(&doc).expect("mapping must succeed");
     let reference = reference_timeline(&doc);
 
-    // 结构先对上：同样的 clip 数、同样的位置。
+    // Structure first: same clip count, same positions.
     assert_eq!(mapped.clips.len(), reference.clips.len());
     let mut mapped_starts: Vec<f64> = mapped.clips.iter().map(|c| c.start_sec).collect();
     let mut reference_starts: Vec<f64> = reference.clips.iter().map(|c| c.start_sec).collect();

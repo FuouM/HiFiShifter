@@ -1,28 +1,23 @@
-//! 宿主时基的**诊断编码**。
+//! Diagnostic encoding of the host timebase.
 //!
-//! 真正的域判定已经搬到 `host_clock.rs`（HostClock）。这里只保留一个稳定编码，
-//! 供日志、块账本与前端读数使用 —— 编码值只增不改，日志里出现过的数字必须保持含义。
-//!
-//! 【为什么不再保留旧分类器】`classify_domain_switch` 把“域切换”写成“2 秒内、
-//! 5 秒量级、kPlaying 上升沿除外”的启发式；而 VEGAS Event FX 的切换恰好发生在
-//! kPlaying 上升沿，于是它被永久跳过。保留一个已被证明会漏判的分类器只会让下一位
-//! 读者以为它仍然可用。
+//! Domain detection lives in `host_clock.rs` (HostClock); codes are append-only.
+//! Design notes: docs/backend/hifishifter-plugin/render/extension/timebase.md
 
-/// 当前生效的宿主时基（诊断编码）。
+/// Currently effective host timebase (diagnostic encoding).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub(crate) enum TimebaseKind {
-    /// 还没有足够证据。
+    /// Not enough evidence yet.
     #[default]
     Unknown,
-    /// Track FX / 普通插入：工程绝对位置。
+    /// Track FX / normal insert: absolute project position.
     ProjectAbsolute,
-    /// Event FX：事件内相对位置。offset 满足 local = raw + offset。
+    /// Event FX: position relative to the event; offset satisfies local = raw + offset.
     EventRelative,
-    /// Event FX：宿主仍在报工程绝对位置（已知事件起点时使用）。
+    /// Event FX: host still reports the absolute project position (event start known).
     EventAbsolute,
-    /// 离线 pass 自己的本地游标；宿主原始位置完全忽略。
+    /// The offline pass's own local cursor; the raw host position is ignored.
     OfflineLocal,
-    /// 冻结预览 pass 的本地游标。
+    /// Local cursor of the frozen preview pass.
     PreviewLocal,
 }
 

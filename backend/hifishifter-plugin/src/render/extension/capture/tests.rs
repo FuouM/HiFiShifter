@@ -11,11 +11,7 @@ fn report(class: ClickClass, blamed: bool, severity: f32, body: &str) -> ClickRe
     }
 }
 
-/// **同一窗口里的同类读数合并成一行，且留下最强的那一条。**
-///
-/// 【为什么这条必须钉住】现场 30 秒的渲染有 182 条 `envelope` 读数。逐条打出来时
-/// 日志只剩噪声；而只计数不保留正文时，「这一下在工程第几秒」就丢了 —— 那正是
-/// 排查时要的东西。合并必须同时保住这两件事。
+/// Readings of one class in a window merge into one line and keep the strongest entry.
 #[test]
 fn a_window_of_readings_collapses_into_one_line_that_keeps_the_worst() {
     let mut readout = ClickReadout::default();
@@ -48,14 +44,15 @@ fn a_window_of_readings_collapses_into_one_line_that_keeps_the_worst() {
     );
 }
 
-/// **可归因的那一半走 WARN，而且收口更早**：证据要回答「在第几秒」。
+/// The attributable half goes to WARN and settles earlier: the evidence must answer "at which
+/// second".
 #[test]
 fn an_attributable_reading_is_warned_and_closed_sooner() {
     assert!(
         CLICK_BLAME_WINDOW < CLICK_READOUT_WINDOW,
         "证据的窗口必须比读数短：证据的价值随位置精度衰减"
     );
-    // 持续的证据：桶在 1 s 窗口处收口（不会攒到 5 s 的读数窗口）。
+    // Continuous evidence: the bucket settles at the 1 s window (not the 5 s reading window).
     let mut readout = ClickReadout::default();
     let start = Instant::now();
     let last = CLICK_BLAME_WINDOW - Duration::from_millis(10);
@@ -89,7 +86,8 @@ fn an_attributable_reading_is_warned_and_closed_sooner() {
     assert!(lines[0].1.contains("uncovered=96"), "{}", lines[0].1);
 }
 
-/// **事件停下就把桶冲出去**：否则一次渲染的最后一条会随会话一起消失。
+/// A bucket is flushed once events stop (else the last entry of a render vanishes with the
+/// session).
 #[test]
 fn a_quiet_bucket_is_flushed_before_its_window_ends() {
     let mut readout = ClickReadout::default();
@@ -103,7 +101,7 @@ fn a_quiet_bucket_is_flushed_before_its_window_ends() {
     assert!(lines[0].1.starts_with("[click] hole "), "{}", lines[0].1);
 }
 
-/// 只有一条时，输出必须与逐条打印**逐字同形**（读者不该看出它是被合并的）。
+/// With a single entry the output must be identical to per-entry printing.
 #[test]
 fn a_single_reading_keeps_the_historical_line_shape() {
     let mut readout = ClickReadout::default();
@@ -121,7 +119,8 @@ fn a_single_reading_keeps_the_historical_line_shape() {
     assert_eq!(lines[0].1, "[click] switch block=2 at=0.000s seam=fade-in");
 }
 
-/// 不同归因结论各自成桶：一条读数不许把另一条「带上去」或「压下来」。
+/// Different attribution verdicts get separate buckets: one reading must not lift or suppress
+/// another.
 #[test]
 fn blame_never_leaks_across_the_same_class() {
     let mut readout = ClickReadout::default();

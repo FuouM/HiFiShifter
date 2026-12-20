@@ -1,4 +1,5 @@
-//! 原GUI分割命令只写所属REAPER item；整批预检、宿主Undo、真实两段回流共同决定成功。
+//! Original GUI split writes only the owning REAPER item; success needs whole-batch preflight,
+//! a host Undo block and a real two-part readback.
 use super::HostClipTarget;
 use crate::editor::session::EditorSession;
 use crate::host::geometry::{host_value_compatible, HostClipGeometry};
@@ -20,7 +21,7 @@ pub(crate) struct SplitReceipt {
 }
 
 impl EditorSession {
-    /// 使用当前GUI身份规划；不在私有timeline中生成与宿主无关的UUID。
+    /// Plans with the current GUI identity; no host-unrelated UUID in the private timeline.
     pub(crate) fn plan_host_split(
         &self,
         command: &str,
@@ -72,7 +73,8 @@ impl EditorSession {
     }
 }
 
-/// 整批当前源窗口/倍率均吻合才开始分割；失败保留真实宿主Undo而不伪造成功。
+/// Splits only if every item's current source window/rate matches; on failure the real host
+/// Undo is kept and success is not faked.
 pub(crate) fn execute(
     owner: &Arc<ExtensionOwner>,
     plan: SplitPlan,
@@ -98,14 +100,15 @@ pub(crate) fn execute(
         if !g.markers.is_empty() {
             return Err("nonlinear host split is not supported".into());
         }
-        // 【源窗口必须换到正向域再比】`g.source_start_sec` 是宿主镜像域（倒放时
-        // D_STARTOFFS = D − 正向终点），而 `before.source_start_sec` 来自编辑器时间线
-        // （正向域）。直接比会让**每一个倒放 clip 的分割**都被判成"宿主变了"。
+        // Convert the source window to the forward domain before comparing:
+        // `g.source_start_sec` is host-mirror domain (reversed: D_STARTOFFS = D - forward end),
+        // `before.source_start_sec` is forward domain. Comparing raw would reject every
+        // reversed clip as "host changed".
         let host_source_start = super::host_edit::host_forward_window_start(
             g,
             hifishifter_kernel::state::clip_source_media_duration_sec(before),
         )
-        // 【拿不到窗口 ⇒ 拒绝分割】见 `host_edit` 的同一条：两个坐标系的值不能互比。
+        // No window => refuse to split (same rule as `host_edit`: the two domains must not mix).
         .ok_or(
             "the host take window is not resolvable (direction or mirror axis missing);              refresh the plugin window before splitting a reversed take",
         )?;
@@ -137,16 +140,10 @@ pub(crate) fn execute(
     let mut pairs = Vec::new();
     let total = targets.len();
     for target in targets {
-        // 【批内失败必须如实说"已经改了几条"】宿主的分割 API 一次只切一个 item，
-        // 没有"预演"这一步 —— 第 N 条失败时，前 N-1 条**已经真的切开了**。
-        // 旧实现把错误原样往上抛，调用方于是把它显示成"分割失败"，而工程其实已经
-        // 变了一半。这里把已完成数带上，并指出恢复手段。
-        //
-        // 【为什么不在失败时自动撤销】整批在同一个宿主 Undo 块里（见
-        // `client.rs` 的 `begin_request`），所以**一次**撤销就能回退整批。但撤销
-        // 必须在块**关闭之后**发，而块由调用方持有；在这里盲发一次
-        // `Undo_DoUndo` 有可能落在块内被宿主拒绝，或退掉用户上一步真正的编辑。
-        // 因此回滚动作留给用户，错误文案把话说明白。
+        // The host splits one item at a time with no dry run, so when item N fails the first N-1
+        // are really split: report the done count and the recovery step. No auto-undo: the batch
+        // sits in one host Undo block (`begin_request` in `client.rs`) that the caller closes; a
+        // blind `Undo_DoUndo` here could be rejected or undo the user's previous edit.
         let done = pairs.len();
         let pair = target
             .split_at(plan.position, authorized)
@@ -156,13 +153,9 @@ pub(crate) fn execute(
                  one undo step in the host reverts the batch"
             )
             })?;
-        // 【曲线不需要任何处理】分割在工程时间上不移动任何东西 —— 两半的 run 一个字节
-        // 都没变，界面上"分割点两侧都有线"是**默认结果**，不是一次继承。此前这里要
-        // `split_seed` + `register_split`，是因为曲线存在源域、按 item 索引；那份表示
-        // 已经随图集一起删除。
-        //
-        // 这里只需要推进一次 revision，让"编辑代次"表达"用户确实做了一次操作"
-        // （撤销点、自动渲染的重算都由它驱动）。
+        // Curves need no handling: a split moves nothing in project time, so both halves keep
+        // their runs and lines on both sides are the default result. Only bump the revision so
+        // the edit generation records a user action (drives undo points and auto-render).
         {
             let _transaction = document
                 .transaction
@@ -173,17 +166,18 @@ pub(crate) fn execute(
                 .checked_add(1)
                 .ok_or("edit revision exhausted")?;
         }
-        // 媒体派生谱系：右半段没有自己的 region，但它的源与父段**同一个文件**，
-        // 而父段已被 ARA 授权。记下这条边，右半段就能立刻显示波形，而不是停在
-        // "等待 REAPER 提供音频"的占位里（见 `DocumentSession::split_media_from`）。
+        // Media lineage: the right half has no region of its own but shares the parent's file,
+        // which ARA already authorized. Recording the edge shows the waveform at once instead of
+        // the "waiting for REAPER audio" placeholder (see `DocumentSession::split_media_from`).
         document
             .split_media_from
             .lock_or_recover()
             .insert(pair.1.item_id.clone(), pair.0.item_id.clone());
         pairs.push(pair);
     }
-    // 分割同样是一次宿主写回：两半的几何必须立刻重新采集，右半段的媒体身份
-    // （`split_media_from`）也只有在呈现代次推进后才会被投影出来。
+    // A split is also a host write-back: recapture both halves' geometry now; the right
+    // half's media identity (`split_media_from`) is projected only after the presentation
+    // generation moves.
     ExtensionOwner::note_host_write_completed(&document);
     owner.refresh_host_transport();
     document.notify_render_input_changed(RenderDirtyReason::UserEdit);
@@ -191,7 +185,8 @@ pub(crate) fn execute(
 }
 
 impl SplitReceipt {
-    /// 左右两段均按真实GUID解析，并确认源窗口/长度回流后，才填原GUI的选中右段回执。
+    /// The selected-right-half receipt is filled only after both halves resolve by real GUID
+    /// and the source window/length read back.
     pub(crate) fn matches(
         &self,
         document: &DocumentSession,
@@ -238,7 +233,8 @@ impl SplitReceipt {
 #[cfg(test)]
 mod tests {
     use super::*;
-    /// 边界、重复、外会话与旧源窗口均在写入前失败，规划不能修改私有模型。
+    /// Boundary, duplicate, foreign-session and stale-source-window cases fail before writing;
+    /// planning must not modify the private model.
     #[test]
     fn host_split_planning_rejects_invalid_batches_without_mutation() {
         let (_model, owner, _id) = crate::test_support::fixture();
@@ -274,7 +270,8 @@ mod tests {
         );
         editor.close();
     }
-    /// 真正经过raw SplitMediaItem绑定取得新GUID；源起点按倍率推进，不改私有timeline冒充回流。
+    /// The new GUID comes through the raw SplitMediaItem binding; source start advances by rate,
+    /// and the private timeline is not edited to fake a readback.
     #[test]
     fn host_split_native_returns_distinct_item_guids_and_keeps_source_window() {
         let (model, owner, _id) = crate::test_support::fixture();

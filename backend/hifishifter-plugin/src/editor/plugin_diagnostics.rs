@@ -1,24 +1,15 @@
-//! 插件侧**精简**诊断导出：日志 + 构建身份 + 运行时 + 宿主版本。
+//! Slim plugin-side diagnostics export: logs, build identity, runtime and host version.
 //!
-//! 【为什么是精简版】App 的完整诊断包会**自动**跑一遍推理设备基准测试（20–60 秒）
-//! 并枚举 GPU/DML 设备。诊断包是"用户报障时随手导出"的东西，在它里面塞一个要等
-//! 一分钟的推理动作并不合适 —— 用户要的是立刻拿到日志。
-//!
-//! 【基准测试本身在插件里是可用的】它有自己的入口（选项 → 推理设备 → 运行基准测试），
-//! 用户主动点击、有明确的"运行中"提示，并且内核侧自带单飞锁租约与烟测超时收敛。
-//! 精简的只是**诊断包不自动跑它**，不是"插件不支持它"。
-//!
-//! 【为什么放这里而不是 `commands.rs`】打包要碰文件系统与 zip，而 `commands.rs`
-//! 的 dispatch 跑在 actor 线程上、只处理纯数据命令。这里由 UI 线程调用（保存对话框
-//! 需要 HWND，宿主版本也需要宿主对象）。
+//! Design notes: docs/backend/hifishifter-plugin/editor/plugin_diagnostics.md
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
-/// 单个日志文件纳入诊断包的大小上限（与 App 侧同一取向：异常膨胀的日志不该拖垮导出）。
+/// Size cap of one log file in the package (same as the App side: a bloated log must not break
+/// the export).
 const LOG_SIZE_CAP: u64 = 32 * 1024 * 1024;
 
-/// 默认文件名（带本地时间戳，便于用户区分多次导出）。
+/// Default file name (with a local timestamp so repeated exports are distinguishable).
 pub(super) fn default_file_name() -> String {
     format!(
         "HiFiShifter-plugin-diagnostics-{}.zip",
@@ -26,16 +17,14 @@ pub(super) fn default_file_name() -> String {
     )
 }
 
-/// 打包 system_info.json + settings.json + logs/<name>。
-///
-/// 【为什么 system_info 由调用方拼】它要宿主版本与渲染器诊断，两者都只有 UI 线程
-/// 拿得到；把拼装留在调用方，这里只负责"把 JSON 和日志放进 zip"这一件事。
+/// Packs system_info.json + settings.json + logs/<name>. `system_info` is assembled by the caller
+/// because host version and renderer diagnostics are only available on the UI thread.
 pub(super) fn write_package(
     out: &Path,
     system_info: &serde_json::Value,
     settings: &serde_json::Value,
 ) -> Result<(), String> {
-    // 打包前强制落盘：缓冲写之后最后几行可能还在用户态内存里。
+    // Flush before packing: the last lines may still sit in user-space buffers.
     crate::diagnostics::flush_writer_for_diagnostics();
     let file = std::fs::File::create(out).map_err(|e| format!("create zip failed: {e}"))?;
     let mut zip = zip::ZipWriter::new(file);
@@ -44,10 +33,9 @@ pub(super) fn write_package(
 
     zip.start_file("system_info.json", options)
         .map_err(|e| format!("zip add system_info failed: {e}"))?;
-    // 【为什么在打包时补 ARA 能力读数】"这个宿主有没有把本插件当 ARA 插件"是报障里
-    // 最常被问、却最难自证的一件事：REAPER 这类宿主走的是旧草案 ID，不查 entry 级
-    // 工厂，光看工厂查询记录会误判成"不支持 ARA"。诊断包直接给出共享层的握手读数，
-    // 而不是让读者去猜插件装没装对。
+    // Add the ARA capability reading at packing time: whether the host treats this as an ARA
+    // plugin is hard to self-prove (REAPER uses the old draft ID and skips entry-level factory
+    // queries), so the package carries the shared layer's handshake reading.
     let mut info_value = system_info.clone();
     if let Some(object) = info_value.as_object_mut() {
         object.insert(
@@ -84,8 +72,9 @@ pub(super) fn write_package(
     zip.write_all(settings_json.as_bytes())
         .map_err(|e| format!("write settings failed: {e}"))?;
 
-    // 日志：插件自己的 plugin-<format>-<host>.log 及轮转分代，以及同目录下 App 的 hifishifter.log 及其轮转分代（如果存在）。
-    // 两份日志共用一个目录（见 `diagnostics.rs`），出问题时往往要一起看。
+    // Logs: the plugin's own plugin-<format>-<host>.log with its rotated generations, plus the
+    // App's hifishifter.log (if present) in the same directory; they share a directory (see
+    // `diagnostics.rs`) and are usually read together.
     for path in log_files() {
         let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
             continue;
@@ -101,7 +90,7 @@ pub(super) fn write_package(
             Ok(mut source) => {
                 zip.start_file(format!("logs/{name}"), options)
                     .map_err(|e| format!("zip add {name} failed: {e}"))?;
-                // 流式写入：日志可能有几 MB，不值得整份读进内存。
+                // Stream it: a log can be several MB and is not worth reading whole into memory.
                 std::io::copy(&mut source, &mut zip)
                     .map_err(|e| format!("write {name} failed: {e}"))?;
             }
@@ -116,10 +105,9 @@ pub(super) fn write_package(
     Ok(())
 }
 
-/// 纳入诊断包的日志文件：本插件当前文件及其轮转分代，外加同目录 App 的
-/// `hifishifter.log` 及其轮转分代。轮转命名由 `kernel::logfile` 统一给出，
-/// 不再手写 `hifishifter.log.1` 这种与实际 `hifishifter.1.log` 不符的名字。
-/// 缺失的文件直接跳过（不是错误）。
+/// Log files for the package: this plugin's current file and rotations, plus the App's
+/// `hifishifter.log` and rotations in the same directory. Rotation names come from
+/// `kernel::logfile`; missing files are skipped.
 fn log_files() -> Vec<PathBuf> {
     let plugin = crate::diagnostics::log_file();
     let mut files = hifishifter_kernel::logfile::rotated_files(&plugin);
@@ -137,10 +125,8 @@ fn log_files() -> Vec<PathBuf> {
 mod tests {
     use super::*;
 
-    /// 包内必须能读回 system_info / settings / 日志三个条目。
-    ///
-    /// 【为什么要真的读回】zip 写入最容易出的错是"条目名对了但内容没落盘"或
-    /// "只 finish 没 flush"。只有重新打开归档读一遍才能证明用户拿到的文件可用。
+    /// The package must read back system_info / settings / log entries; reopening the archive is
+    /// the only proof (zip writing often fails as "name right, content not on disk").
     #[test]
     fn the_package_contains_the_report_and_the_logs() {
         let dir = std::env::temp_dir().join(format!("hfs-diag-{}", std::process::id()));
@@ -156,7 +142,7 @@ mod tests {
         let file = std::fs::File::open(&out).unwrap();
         let mut archive = zip::ZipArchive::new(file).unwrap();
         let mut names = (0..archive.len())
-            // zip 9 起 `name()` 返回 `Result<Cow<str>, ZipError>`。
+            // Since zip 9 `name()` returns `Result<Cow<str>, ZipError>`.
             .map(|index| {
                 archive
                     .by_index(index)
@@ -179,14 +165,14 @@ mod tests {
         std::io::Read::read_to_string(&mut archive.by_name("system_info.json").unwrap(), &mut info)
             .unwrap();
         assert!(info.contains("HiFiShifter VST3 / ARA plugin"), "{info}");
-        // ARA 能力读数是"这个宿主为什么没走 ARA"的自证，必须随包导出。
+        // The ARA capability reading explains why a host did not use ARA; it must be exported.
         assert!(info.contains("araDiscovery"), "{info}");
         assert!(info.contains("factoryQueriedByHost"), "{info}");
 
         std::fs::remove_dir_all(&dir).ok();
     }
 
-    /// 默认文件名必须带时间戳后缀，避免两次导出互相覆盖。
+    /// The default name carries a timestamp so two exports do not overwrite each other.
     #[test]
     fn the_default_name_carries_a_timestamp() {
         let name = default_file_name();

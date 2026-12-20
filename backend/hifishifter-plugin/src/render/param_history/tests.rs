@@ -10,12 +10,12 @@ fn cursor(entry: i32) -> CursorReading {
     CursorReading {
         entry,
         num_entries: 1000,
-        // anchor 取一个与索引无关的值，模拟每次手势写下的新 token。
+        // Index-independent anchor, simulating the fresh token each gesture writes.
         anchor: Some(entry as u64 * 7 + 1),
     }
 }
 
-/// 游标序列必须翻译成正确的应用序列，而且每个目标只应用一次。
+/// The cursor sequence must translate into the right apply sequence, each target applied once.
 #[test]
 fn the_cursor_sequence_applies_each_target_once() {
     let mut journal = ParamHistory::default();
@@ -23,7 +23,7 @@ fn the_cursor_sequence_applies_each_target_once() {
     let _ = journal.record(cursor(2), snapshot(2), "param_curve");
     let _ = journal.record(cursor(3), snapshot(3), "param_curve");
     let _ = journal.record(cursor(4), snapshot(4), "param_curve");
-    // 撤销两笔：4 → 2。
+    // Undo two steps: 4 -> 2.
     journal.observe(cursor(3));
     let (first, unresolved) = journal.take_pending();
     let first = first.expect("游标 3 必须解析到第 3 条");
@@ -31,23 +31,23 @@ fn the_cursor_sequence_applies_each_target_once() {
     assert_eq!(first.target, Some(2), "entry 3 对应第二笔手势（gesture 2）");
     assert_eq!(first.snapshot.revision, 3);
     journal.note_applied(&first);
-    // 同一位置再看一次：不重复应用。
+    // Observe the same position again: no re-apply.
     journal.observe(cursor(3));
     assert!(journal.take_pending().0.is_none());
-    // 再撤一笔，到我们第一笔之前 ⇒ 基线。
+    // Undo one more, before our first step => baseline.
     journal.observe(cursor(1));
     let (second, _) = journal.take_pending();
     let second = second.expect("游标 1 必须解析到基线");
     assert_eq!(second.target, None);
     assert_eq!(second.snapshot.revision, 0, "基线是编辑之前的那一份");
     journal.note_applied(&second);
-    // 重做回到 4：目标又变了，必须应用。
+    // Redo back to 4: the target changed again, so it must apply.
     journal.observe(cursor(4));
     let (third, _) = journal.take_pending();
     assert_eq!(third.expect("重做必须应用").target, Some(3));
 }
 
-/// 超出容量之后仍然能撤销最近 100 步，而且不会错乱。
+/// After overflowing capacity the last 100 steps still undo correctly.
 #[test]
 fn an_overflowing_journal_still_undoes_the_last_hundred_steps() {
     let mut journal = ParamHistory::default();
@@ -56,7 +56,7 @@ fn an_overflowing_journal_still_undoes_the_last_hundred_steps() {
         let _ = journal.record(cursor(entry), snapshot(entry as u64), "param_curve");
     }
     assert_eq!(journal.len(), PARAM_HISTORY_CAPACITY);
-    // 最旧保留的那一条是 9（1..=108 里丢掉前 8 条）。
+    // The oldest kept entry is 9 (the first 8 of 1..=108 are dropped).
     let oldest = 9;
     journal.observe(cursor(oldest));
     let (apply, unresolved) = journal.take_pending();
@@ -64,7 +64,7 @@ fn an_overflowing_journal_still_undoes_the_last_hundred_steps() {
     assert!(!unresolved);
     assert_eq!(apply.target, Some(oldest as u64));
     assert_eq!(apply.snapshot.revision, oldest as u64);
-    // 再往前一步 ⇒ 基线（= 被丢掉那一条的快照），而不是"没有答案"。
+    // One step further => baseline (the dropped entry's snapshot), not "no answer".
     journal.observe(cursor(oldest - 1));
     let (apply, unresolved) = journal.take_pending();
     let apply = apply.expect("溢出之后基线仍然必须给出答案");
@@ -77,7 +77,7 @@ fn an_overflowing_journal_still_undoes_the_last_hundred_steps() {
     );
 }
 
-/// 索引相同、状态标识不同 ⇒ 那一条已经被顶掉了，不得被"复活"。
+/// Same index, different state identity => that entry was replaced and must not be revived.
 #[test]
 fn a_replaced_entry_is_dropped_instead_of_resurrected() {
     let mut journal = ParamHistory::default();
@@ -96,7 +96,7 @@ fn a_replaced_entry_is_dropped_instead_of_resurrected() {
     assert_eq!(apply.snapshot.revision, 0);
 }
 
-/// 同索引被顶掉时，它之后的 redo 分支也必须一起截断。
+/// When a same-index entry is replaced, its redo branch is truncated too.
 #[test]
 fn a_replaced_entry_drops_the_redo_branch_after_it() {
     let mut history = ParamHistory::default();
@@ -121,7 +121,7 @@ fn a_replaced_entry_drops_the_redo_branch_after_it() {
         1,
         "the old redo branch (entries 3 and 4) is gone"
     );
-    // 旧分支的 entry 4 不得复活：游标回到 4 时目标仍是 entry 2。
+    // Old branch entry 4 must not revive: with the cursor back at 4 the target is still entry 2.
     history.observe(cursor(4));
     let (apply, _) = history.take_pending();
     assert!(
@@ -130,7 +130,7 @@ fn a_replaced_entry_drops_the_redo_branch_after_it() {
     );
 }
 
-/// 一份从未记录过的日志不得产生任何应用，也不得报"超出范围"。
+/// A never-recorded journal produces no apply and no "out of range".
 #[test]
 fn a_journal_without_records_never_reports_an_apply() {
     let mut journal = ParamHistory::default();
@@ -143,7 +143,7 @@ fn a_journal_without_records_never_reports_an_apply() {
     assert_eq!(journal.unresolved(), 0);
 }
 
-/// 应用失败时目标必须留着（下一拍重试），不能静默丢弃。
+/// On apply failure the target is kept (retried next tick), never silently dropped.
 #[test]
 fn a_failed_apply_is_retried_on_the_next_tick() {
     let mut journal = ParamHistory::default();
@@ -162,7 +162,7 @@ fn a_failed_apply_is_retried_on_the_next_tick() {
     );
 }
 
-/// 一个显式手势内的多次写入只产生一个 Step。
+/// Several writes inside one explicit gesture produce a single Step.
 #[test]
 fn one_gesture_with_many_writes_commits_one_step() {
     let mut history = ParamHistory::default();
@@ -175,7 +175,7 @@ fn one_gesture_with_many_writes_commits_one_step() {
     assert_eq!(history.len(), 1);
     assert_eq!(history.steps[0].snapshot.revision, 3);
     assert_eq!(history.steps[0].label, "param_curve");
-    // 结束之后宿主块关：record 标注同一笔，不新增。
+    // Host block closes after the end: record annotates the same step, adding none.
     assert_eq!(
         history.record(cursor(2), snapshot(3), "param_curve"),
         RecordOutcome::Annotated { advanced: true }
@@ -184,7 +184,7 @@ fn one_gesture_with_many_writes_commits_one_step() {
     assert_eq!(history.steps[0].host_entry, Some(2));
 }
 
-/// 空手势（begin → end，没有写入）不产生 Step。
+/// An empty gesture (begin -> end, no writes) produces no Step.
 #[test]
 fn an_empty_gesture_commits_nothing() {
     let mut history = ParamHistory::default();
@@ -194,7 +194,7 @@ fn an_empty_gesture_commits_nothing() {
     assert!(!history.end_gesture());
 }
 
-/// autocommit 手势在第一次写入时就提交；之后的写入仍并入同一步。
+/// An autocommit gesture commits on the first write; later writes merge into the same step.
 #[test]
 fn an_autocommit_gesture_commits_on_the_first_write() {
     let mut history = ParamHistory::default();
@@ -212,7 +212,7 @@ fn an_autocommit_gesture_commits_on_the_first_write() {
     assert_eq!(history.steps[0].host_entry, Some(2));
 }
 
-/// 关块先于 end_undo_group 到达：record 先把开着的动作收口再标注。
+/// Block close arrives before end_undo_group: record closes the open gesture, then annotates.
 #[test]
 fn record_closes_an_open_gesture_when_its_host_block_closes_first() {
     let mut history = ParamHistory::default();
@@ -228,7 +228,7 @@ fn record_closes_an_open_gesture_when_its_host_block_closes_first() {
     assert_eq!(history.len(), 1);
 }
 
-/// 两个手势各占一个宿主条目；第二笔的条目必须比第一笔大。
+/// Two gestures take one host entry each; the second entry must be larger than the first.
 #[test]
 fn two_gestures_get_two_distinct_host_entries() {
     let mut history = ParamHistory::default();
@@ -252,7 +252,8 @@ fn two_gestures_get_two_distinct_host_entries() {
     assert_ne!(history.steps[0].gesture, history.steps[1].gesture);
 }
 
-/// 宿主没有为块新建条目（同索引）⇒ 原位更新并报告 advanced=false，不弹历史。
+/// Host created no entry for the block (same index) => update in place, report
+/// advanced=false, do not pop history.
 #[test]
 fn a_host_entry_that_does_not_advance_is_reported_without_popping_history() {
     let mut history = ParamHistory::default();
@@ -270,7 +271,7 @@ fn a_host_entry_that_does_not_advance_is_reported_without_popping_history() {
     assert_eq!(history.steps[0].host_entry, Some(2));
 }
 
-/// 宿主在回退点截断：新条目占用旧索引时，丢掉它之后的旧记录。
+/// Host truncates at the rewind point: a new entry on an old index drops the later records.
 #[test]
 fn a_record_at_an_earlier_entry_drops_the_redo_branch() {
     let mut history = ParamHistory::default();
@@ -278,7 +279,7 @@ fn a_record_at_an_earlier_entry_drops_the_redo_branch() {
     let _ = history.record(cursor(2), snapshot(2), "param_curve");
     let _ = history.record(cursor(3), snapshot(3), "param_curve");
     let _ = history.record(cursor(4), snapshot(4), "param_curve");
-    // 撤销到 2 之后在宿主里做一次新编辑：新条目占用索引 3，并带来一个新 anchor。
+    // After undoing to 2, a new host edit takes index 3 and brings a new anchor.
     let outcome = history.record(
         CursorReading {
             entry: 3,
@@ -294,7 +295,7 @@ fn a_record_at_an_earlier_entry_drops_the_redo_branch() {
     assert_eq!(history.steps[1].snapshot.revision, 30);
 }
 
-/// 本地（无宿主）模式：手势按本地历史位置记快照，并标记参数位置。
+/// Local (hostless) mode: gestures record snapshots by local history position.
 #[test]
 fn a_local_gesture_records_its_position_and_snapshot() {
     let mut history = ParamHistory::default();
@@ -305,14 +306,14 @@ fn a_local_gesture_records_its_position_and_snapshot() {
     assert_eq!(history.local_snapshot(1).unwrap().revision, 5);
     assert!(history.is_local_param_position(1));
     assert!(!history.is_local_param_position(0));
-    // 淘汰一条之后键整体左移。
+    // After evicting one entry all keys shift left.
     history.shift_local_keys(1);
     assert!(history.local_snapshot(0).is_some());
     assert!(!history.is_local_param_position(1));
     assert!(history.is_local_param_position(0));
 }
 
-/// 第一次手势之前必须有基线（撤销掉第一笔要回到的状态）。
+/// A baseline must exist before the first gesture (the state undoing the first step returns to).
 #[test]
 fn the_first_gesture_records_the_baseline_before_it() {
     let mut history = ParamHistory::default();
@@ -328,7 +329,7 @@ fn the_first_gesture_records_the_baseline_before_it() {
     assert_eq!(apply.snapshot.revision, 7);
 }
 
-/// 撤销之后画新的一笔：新条目占用旧索引，redo 分支必须被丢掉。
+/// Drawing a new step after an undo: the new entry takes the old index and the redo branch must go.
 #[test]
 fn a_new_gesture_after_undo_drops_the_redo_branch() {
     let mut history = ParamHistory::default();
@@ -343,7 +344,7 @@ fn a_new_gesture_after_undo_drops_the_redo_branch() {
         );
     }
     assert_eq!(history.len(), 3);
-    // 撤销到 2（宿主游标 2），然后画新的一笔：新条目落在索引 3。
+    // Undo to 2 (host cursor 2), then draw a new step: the new entry lands on index 3.
     history.observe(cursor(2));
     let (apply, _) = history.take_pending();
     let apply = apply.expect("undo to entry 2");
@@ -369,7 +370,7 @@ fn a_new_gesture_after_undo_drops_the_redo_branch() {
     assert_eq!(history.steps[1].host_entry, Some(3));
     assert_eq!(history.steps[1].snapshot.revision, 30);
 }
-/// 同一个 anchor 在撤销之后再次出现（重做）必须照常应用同一步。
+/// The same anchor reappearing after an undo (redo) must apply the same step as usual.
 #[test]
 fn a_redo_with_the_same_anchor_applies_the_same_step_again() {
     let mut history = ParamHistory::default();
@@ -388,7 +389,7 @@ fn a_redo_with_the_same_anchor_applies_the_same_step_again() {
     assert_eq!(redo.snapshot.revision, 3);
 }
 
-/// num_entries 之外的 step 已经不在宿主栈上（回退后被新编辑截断），必须剪掉。
+/// Steps beyond num_entries are off the host stack (truncated after a rewind): pruned.
 #[test]
 fn a_cursor_beyond_num_entries_drops_steps_that_left_the_stack() {
     let mut history = ParamHistory::default();
@@ -413,7 +414,7 @@ fn a_cursor_beyond_num_entries_drops_steps_that_left_the_stack() {
     );
 }
 
-/// anchor 读不到 ⇒ fail closed：落到基线，绝不把同索引的旧 step 当当前状态。
+/// Unreadable anchor => fail closed: fall to the baseline, never a same-index old step.
 #[test]
 fn a_missing_anchor_fails_closed_to_the_baseline() {
     let mut history = ParamHistory::default();
@@ -431,7 +432,7 @@ fn a_missing_anchor_fails_closed_to_the_baseline() {
     assert_eq!(apply.snapshot.revision, 0);
 }
 
-/// 更高的 entry 不等于"更早的 step 就是现在"：旧实现的 host_entry <= entry 已删除。
+/// A higher entry does not mean "an earlier step is now": no `host_entry <= entry` fallback.
 #[test]
 fn an_unknown_anchor_does_not_resolve_by_entry_index() {
     let mut history = ParamHistory::default();
@@ -448,7 +449,7 @@ fn an_unknown_anchor_does_not_resolve_by_entry_index() {
     assert_eq!(apply.snapshot.revision, 0);
 }
 
-/// anchor 缺失的块不得被记成宿主条目（否则数字索引会再被当身份用）。
+/// A block with a missing anchor must not be recorded as a host entry.
 #[test]
 fn a_record_without_an_anchor_never_mints_a_host_entry() {
     let mut history = ParamHistory::default();

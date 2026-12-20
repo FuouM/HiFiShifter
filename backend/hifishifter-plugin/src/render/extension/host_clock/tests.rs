@@ -60,14 +60,14 @@ fn event_switch_drops_disconnected_pre_roll() {
     first.music = Some(24_414.0);
     let pending = state.observe(first);
     assert_eq!(pending.domain, ClockDomain::PendingAbsolute);
-    // 宿主把预卷位置钉住：本地位置按块长前进（与现场 pos=2,911,920 同形）。
+    // Host pins the pre-roll position: the local position advances by block length.
     let mut pinned = input(2_880_000, 848, false, false);
     pinned.capture_origin_raw = Some(2_880_000);
     pinned.music = Some(24_414.0);
     let second = feed(&mut state, pinned);
     assert!(!second.position_trusted);
     assert_eq!(second.local_start, 2_880_848);
-    // 第一个相对域块：raw=36,016、kPlaying=1、music 回退。
+    // First relative-domain block: raw=36,016, kPlaying=1, music fallback.
     let mut switched = input(36_016, 848, true, true);
     switched.capture_origin_raw = Some(2_880_000);
     switched.music = Some(1.5);
@@ -139,7 +139,7 @@ fn track_seek_to_zero_is_not_event() {
 
 #[test]
 fn stale_zero_origin_is_rejected() {
-    // 工程级 music=28635，raw=3,378,000：origin=0 会把整条 take 拉到工程 0。
+    // Project-level music=28635, raw=3,378,000: origin=0 would pull the whole take to project 0.
     assert!(!origin_valid(
         0,
         3_378_000,
@@ -159,7 +159,7 @@ fn stale_zero_origin_is_rejected() {
 
 #[test]
 fn event_mid_playback_keeps_offset() {
-    // 已知事件起点 31 s；宿主先报绝对 41 s，再报相对 10 s。
+    // Known event origin 31 s; host reports absolute 41 s first, then relative 10 s.
     let mut state = ClockState::default();
     state.event_origin = Some(31 * 48_000);
     let first = state.observe(input(41 * 48_000, 1_000, true, false));
@@ -203,20 +203,20 @@ fn event_sidecar_origin_is_not_end_minus_raw() {
     first.capture_origin_raw = Some(906_000);
     first.music = Some(24_414.0);
     state.observe(first);
-    // 第一块相对读数被 lookbehind 暂存，下一块才是 38064。
+    // The first relative reading is held back by the lookbehind; the next block is 38064.
     let mut second = input(38_064, 5_296, true, true);
     second.capture_origin_raw = Some(906_000);
     second.music = Some(1.5);
     let decision = feed(&mut state, second);
     assert_eq!(decision.rebase_frames, -906_000);
-    // 若按 end - raw 会得到 900704，留下 5296 帧假洞。
+    // end - raw would give 900704 and leave a 5296-frame false hole.
     assert_ne!(decision.rebase_frames, -(938_768 - 38_064));
 }
 
 #[test]
 fn event_start_at_half_second() {
     let mut state = ClockState::default();
-    // 事件起点 0.5 s；首块 0.5..1.1 s，下一块相对读数 0.6 s。
+    // Event origin 0.5 s; first block 0.5..1.1 s, next block's relative reading 0.6 s.
     let mut first = input(24_000, 28_800, false, false);
     first.capture_origin_raw = Some(24_000);
     first.music = Some(24_414.0);
@@ -262,7 +262,8 @@ fn a_playing_edge_from_paused_is_not_a_domain_switch() {
     edge.session_phase = SessionPhase::Paused;
     edge.capture_origin_raw = Some(31 * 48_000);
     let decision = state.observe(edge);
-    // 已知 Event origin 时，首块按绝对/相对解析；没有 origin 时它必须是 Project。
+    // With a known Event origin the first block resolves absolute/relative; without one it
+    // must be Project.
     assert!(!decision.switched || decision.rebase_frames == 0);
 }
 
@@ -281,7 +282,7 @@ fn pending_expires_to_project() {
 
 #[test]
 fn origin_valid_accepts_relative_reading() {
-    // Event 起点 2,880,000；相对读数 36,016（music 1.5 拍）。
+    // Event origin 2,880,000; relative reading 36,016 (music 1.5 beats).
     assert!(origin_valid(
         2_880_000,
         36_016,

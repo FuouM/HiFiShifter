@@ -1,4 +1,7 @@
-//! 官方REAPER媒体创建接口：宿主创建item/take/source，PCM与region仍等真实ARA回流授权。
+//! Official REAPER media creation API: the host creates item/take/source; PCM and regions still
+//! wait for the real ARA readback authorization.
+//!
+//! Design notes: docs/backend/hifishifter-plugin/host/reaper/media.md
 use super::{checked, Guid, HostPlacement, HostVtbl, NativeHost};
 use std::ffi::{c_char, c_void, CString};
 use std::sync::Arc;
@@ -15,11 +18,8 @@ pub(super) type CountTakes = unsafe extern "C" fn(*mut c_void) -> i32;
 pub(super) type TakeString =
     unsafe extern "C" fn(*mut c_void, *const c_char, *mut c_char, bool) -> bool;
 pub(super) type DeleteItem = unsafe extern "C" fn(*mut c_void, *mut c_void) -> bool;
-/// `int PCM_Source_BuildPeaks(PCM_source* src, int mode)`：对**源**直接构建峰值。
-///
-/// 【为什么是源而不是 item】峰值文件属于源；item 只是它的一个使用者。按 item 那条路
-/// （`Main_OnCommand(40047)`）要求先选中它，而"改用户的选区再改回来"是在用户脸上动手 ——
-/// 有源级入口时就该走源级入口。
+/// `int PCM_Source_BuildPeaks(PCM_source* src, int mode)`: builds peaks directly on the source
+/// (peak files belong to the source; the item route would need to change the user's selection).
 pub(super) type BuildPeaks = unsafe extern "C" fn(*mut c_void, i32) -> i32;
 pub(super) type FilePicker =
     unsafe extern "C" fn(*mut c_char, *const c_char, *const c_char) -> bool;
@@ -58,21 +58,16 @@ pub(super) struct MediaApi {
     pub delete_item: DeleteItem,
     pub track_guid: Guid,
     pub picker: FilePicker,
-    /// `SetActiveTake`：把某个 take 设为 item 的**活动** take。
-    ///
-    /// 【为什么是 Option】缺了它整条媒体创建链仍要能用（旧宿主 / 未来改名），
-    /// 代价只是导入后的 take 可能不是活动 take —— 那一点由下面的自检日志显式说出来，
-    /// 不静默降级。
+    /// `SetActiveTake`: makes a take the item's active take. Optional: without it media creation
+    /// still works (old host / future rename); the self-check log below states the degradation.
     pub set_active_take: Option<SetActiveTake>,
-    /// `CountTakes`：只服务 `[import]` 诊断行（"这个 item 到底有几个 take"）。
+    /// `CountTakes`: only for the `[import]` diagnostic line (how many takes the item has).
     pub count_takes: Option<CountTakes>,
-    /// `GetSetMediaItemTakeInfo_String`：给 take 起名（`P_NAME`）。
     pub take_string: Option<TakeString>,
-    /// `PCM_Source_BuildPeaks`：让宿主为某个源建峰值（见 [`HostTrackTarget::kick_peaks`]）。
-    ///
-    /// 【为什么是 Option】缺了它导入照常成立，只是波形要等宿主自己高兴才出现 ——
-    /// 那正是本轮要修的现场。缺省时退到 `Item: Build peaks for selected items` 那条
-    /// 宿主动作（见 `host_action`），两条都没有才明确降级。
+    /// `PCM_Source_BuildPeaks`: lets the host build peaks for a source (see
+    /// [`HostTrackTarget::kick_peaks`]). Optional: without it import works but the waveform
+    /// appears late; fall back to the `Item: Build peaks for selected items` host action (see
+    /// `host_action`), and degrade explicitly if neither exists.
     pub build_peaks: Option<BuildPeaks>,
 }
 pub(super) struct ExtendedMedia {
@@ -80,7 +75,8 @@ pub(super) struct ExtendedMedia {
     pub tracks: Option<NewTrackApi>,
 }
 
-/// 目标轨道由直接parent或已绑定item的真实parent证明，不接受JS地址或活动工程编号。
+/// The target track is proven by the direct parent or the real parent of the bound item; JS
+/// addresses and active-project numbers are not accepted.
 #[derive(Clone)]
 pub(crate) struct HostTrackTarget {
     host: Arc<NativeHost>,
@@ -88,7 +84,8 @@ pub(crate) struct HostTrackTarget {
     track: usize,
     guid: String,
 }
-/// Source_Create返回的未附着源由调用者拥有；附着后立即撤销此析构责任。
+/// A detached source from Source_Create is owned by the caller; the duty to destroy it is
+/// cancelled right after attaching.
 struct OwnedSource {
     pointer: *mut c_void,
     destroy: DestroySource,
@@ -100,7 +97,8 @@ impl Drop for OwnedSource {
         }
     }
 }
-/// 只回滚自己新建且GUID仍相同的item；地址重用或项目销毁时不误删用户数据。
+/// Rolls back only an item it created whose GUID is unchanged; address reuse or project
+/// destruction never deletes user data.
 struct CreatedItem {
     target: HostTrackTarget,
     item: usize,
@@ -108,7 +106,8 @@ struct CreatedItem {
     state_guid: Option<String>,
     committed: bool,
 }
-/// 失败时只有仍为空且仅含自己新增FX的轨道才回滚，不能删除重入添加的用户内容。
+/// On failure only a track that is still empty and holds only its own added FX is rolled back;
+/// user content added by re-entry must not be deleted.
 pub(crate) struct CreatedTrack {
     pub target: HostTrackTarget,
     fx: Option<[u8; 16]>,
@@ -241,18 +240,20 @@ fn read_guid(
 }
 
 impl NativeHost {
-    /// 媒体剪贴板要求完整创建/删除/历史和状态API；不借clipEditing宣称全部命令可用。
+    /// The media clipboard needs the full create/delete/history/state API; clipEditing is not
+    /// borrowed to claim every command is available.
     pub(crate) fn can_clipboard_items(&self) -> bool {
         self.can_import_audio() && self.item_state.is_some() && self.split.is_some()
     }
-    /// 只生成宿主GUID和解析状态，不创建对象；整批可在Undo/首个setter之前完成预检。
+    /// Only generates host GUIDs and resolves state, creating no object; a whole batch can be
+    /// preflighted before Undo / the first setter.
     pub(crate) fn prepare_copied_item(
         &self,
         chunk: &str,
         position: f64,
         authorized: &impl Fn() -> bool,
     ) -> Result<super::RewrittenItem, String> {
-        // 宿主调用必须在宿主线程上执行；不在就投递过去并原地等它完成（见 `host::marshal`）。
+        // Host calls must run on the host thread; marshal there and wait (see `host::marshal`).
         if std::thread::current().id() != self.thread {
             return self.on_host(|| self.prepare_copied_item(chunk, position, authorized))?;
         }
@@ -286,20 +287,21 @@ impl NativeHost {
                 .as_ref()
                 .is_some_and(|m| m.tracks.is_some())
     }
-    /// 现代宿主选择器支持多选，返回完整UTF-8路径列表；旧宿主仍回退单文件。
+    /// Modern host pickers support multi-select and return full UTF-8 paths; old hosts fall back
+    /// to a single file.
     pub(crate) fn pick_audio_paths(
         &self,
         multiple: bool,
         authorized: &impl Fn() -> bool,
     ) -> Result<Vec<String>, String> {
-        // 宿主调用必须在宿主线程上执行；不在就投递过去并原地等它完成（见 `host::marshal`）。
+        // Host calls must run on the host thread; marshal there and wait (see `host::marshal`).
         if std::thread::current().id() != self.thread {
             return self.on_host(|| self.pick_audio_paths(multiple, authorized))?;
         }
         self.project(authorized)?;
-        // 【为什么选文件也要包住】宿主的选择器是**模态**的：它跑在自己的消息循环里，
-        // 期间可能把挂起的事件泵进来（包括 ARA 回调）。守卫让那些回调知道自己在一次
-        // 宿主调用里 —— 否则它们会在模态循环内部去等准备 worker，把选择器一起拖死。
+        // Guard the picker too: the host picker is modal and pumps pending events (ARA callbacks
+        // included) in its own message loop; the guard tells them they run inside a host call, or
+        // they would wait for the prepare worker inside the modal loop and hang the picker.
         let _call = crate::host::HostCallGuard::enter("host.pick_audio");
         if let Some(picker) = self.extended_media.as_ref().and_then(|m| m.picker) {
             let mut bytes = vec![0_u8; 65536];
@@ -338,18 +340,17 @@ impl NativeHost {
         }
         Ok(self.pick_audio(authorized)?.into_iter().collect())
     }
-    /// 新轨身份取所属project创建前后的唯一GUID差集；重入额外增删时失败，不按位置猜新轨。
-    ///
-    /// `after_track_order` = 插入锚点的 `IP_TRACKNUMBER`（1-based）：新轨道落在它
-    /// **之后**。锚点缺失/越界一律退回工程末尾 —— 用户点"添加轨道"却失败是最差的
-    /// 体验，而"插在末尾"始终是一个合法且可理解的结果。
+    /// The new track is the unique GUID difference before/after creation in its project; extra
+    /// re-entrant adds/removes fail instead of guessing by position. `after_track_order` is the
+    /// anchor's `IP_TRACKNUMBER` (1-based); the new track lands after it. A missing or
+    /// out-of-range anchor falls back to the project end (a legal, understandable result).
     pub(crate) fn create_audio_track(
         self: &Arc<Self>,
         name: &str,
         after_track_order: Option<i32>,
         authorized: &impl Fn() -> bool,
     ) -> Result<CreatedTrack, String> {
-        // 宿主调用必须在宿主线程上执行；不在就投递过去并原地等它完成（见 `host::marshal`）。
+        // Host calls must run on the host thread; marshal there and wait (see `host::marshal`).
         if std::thread::current().id() != self.thread {
             return self
                 .on_host(|| self.create_audio_track(name, after_track_order, authorized))?;
@@ -384,11 +385,11 @@ impl NativeHost {
             Ok(result)
         };
         let before = enumerate()?;
-        // 【为什么要包住插入】插入轨道会改变工程的轨道集合，宿主的 ARA 文档随之重建
-        // （region 重新分配 / `beginEditing`）。这次重入比一次字段写入重得多。
+        // Guard the insert: it changes the track set and the host rebuilds its ARA document
+        // (region reassignment / `beginEditing`), a much heavier re-entry than a field write.
         let _call = crate::host::HostCallGuard::enter("track.create");
-        // `IP_TRACKNUMBER` 是 1-based；`InsertTrackInProject` 的 idx 是 0-based，且
-        // 插入后新轨道占据 idx。因此"插在 IP_TRACKNUMBER=N 的轨道之后" = `idx = N`。
+        // `IP_TRACKNUMBER` is 1-based while the `InsertTrackInProject` idx is 0-based and the new
+        // track takes idx, so "after IP_TRACKNUMBER=N" = `idx = N`.
         let insert_at = match after_track_order {
             Some(order) if order >= 1 && (order as usize) <= before.len() => order as usize,
             _ => before.len(),
@@ -452,12 +453,13 @@ impl NativeHost {
         created.target.verify(authorized)?;
         Ok(created)
     }
-    /// 原生文件选择器仅打开媒体文件；取消不创建item或Undo块，UTF-8路径不经过ANSI转换。
+    /// The native picker only opens media files; cancelling creates no item or Undo block, and
+    /// UTF-8 paths bypass ANSI conversion.
     pub(crate) fn pick_audio(
         &self,
         authorized: &impl Fn() -> bool,
     ) -> Result<Option<String>, String> {
-        // 宿主调用必须在宿主线程上执行；不在就投递过去并原地等它完成（见 `host::marshal`）。
+        // Host calls must run on the host thread; marshal there and wait (see `host::marshal`).
         if std::thread::current().id() != self.thread {
             return self.on_host(|| self.pick_audio(authorized))?;
         }
@@ -481,18 +483,15 @@ impl NativeHost {
             .map(Some)
             .map_err(|_| "host file path is not UTF-8".into())
     }
-    /// 本实例所属的宿主轨道：take FX 下沿 take → item → track，其余沿直接 parent(1)。
-    ///
-    /// 【为什么 take FX 必须换一条边】take FX 的 `parent(1)` 不保证是 item 的宿主轨
-    /// （也可能直接是 `null`，见方案 E0）。而清单作用域、folder 深度这些读数都要求
-    /// 一个**真实**的轨道。轨道的唯一可靠来源是 `GetMediaItemTake_Item` →
-    /// `GetMediaItem_Track` 这条边。轨道 FX 下保持 `parent(1)` 不变：那是本实例的
-    /// 直接父对象，比任何推导都强。
+    /// The host track of this instance: via take -> item -> track under take FX, else the direct
+    /// `parent(1)`. Under take FX `parent(1)` may not be the item's host track (or may be `null`),
+    /// while manifest scope and folder depth need a real track; the reliable source is the edge
+    /// `GetMediaItemTake_Item` -> `GetMediaItem_Track`.
     pub(crate) fn direct_track_target(
         self: &Arc<Self>,
         authorized: &impl Fn() -> bool,
     ) -> Result<HostTrackTarget, String> {
-        // 宿主调用必须在宿主线程上执行；不在就投递过去并原地等它完成（见 `host::marshal`）。
+        // Host calls must run on the host thread; marshal there and wait (see `host::marshal`).
         if std::thread::current().id() != self.thread {
             return self.on_host(|| self.direct_track_target(authorized))?;
         }
@@ -514,7 +513,7 @@ impl NativeHost {
         track: usize,
         authorized: &impl Fn() -> bool,
     ) -> Result<HostTrackTarget, String> {
-        // 宿主调用必须在宿主线程上执行；不在就投递过去并原地等它完成（见 `host::marshal`）。
+        // Host calls must run on the host thread; marshal there and wait (see `host::marshal`).
         if std::thread::current().id() != self.thread {
             return self.on_host(|| self.track_target(project, track, authorized))?;
         }
@@ -550,8 +549,8 @@ impl NativeHost {
     }
 }
 impl HostTrackTarget {
-    /// 在已验证归属的宿主轨道上新建 MIDI item。目标轨道身份沿用现有
-    /// HostTrackTarget 租约；不接收 JS 地址，也不按轨名猜。
+    /// Creates a MIDI item on a host track with verified ownership. Track identity uses the
+    /// existing HostTrackTarget lease; no JS address, no guessing by track name.
     pub(crate) fn create_midi_item(
         &self,
         start_sec: f64,
@@ -570,22 +569,21 @@ impl HostTrackTarget {
         )
     }
 
-    /// 本轨道的 `I_FOLDERDEPTH`（`>= 1` 即 folder 父轨）。
-    ///
-    /// 读不出来时返回 `Err`，调用方据此保持"不知道" —— **不得**把它当作 `0`：
-    /// 那会给用户一句可能是错的提示（"你没挂错轨道"），比不提示更坏。
+    /// This track's `I_FOLDERDEPTH` (`>= 1` = folder parent). On `Err` the caller must stay
+    /// "unknown" and never treat it as `0` (a possibly wrong hint is worse than none).
     pub(crate) fn folder_depth(&self, authorized: &impl Fn() -> bool) -> Result<i32, String> {
         self.host
             .track_folder_depth(self.track as *mut c_void, authorized)
     }
 
-    /// 从已重建身份的真实item状态创建；SOURCE/take/FX所有权由宿主state loader管理。
+    /// Creates from real item state with rebuilt identity; SOURCE/take/FX ownership is managed
+    /// by the host state loader.
     pub(crate) fn create_copied_item(
         &self,
         state: &super::RewrittenItem,
         authorized: &impl Fn() -> bool,
     ) -> Result<crate::host::geometry::HostClipGeometry, String> {
-        // 宿主调用必须在宿主线程上执行；不在就投递过去并原地等它完成（见 `host::marshal`）。
+        // Host calls must run on the host thread; marshal there and wait (see `host::marshal`).
         if std::thread::current().id() != self.host.thread {
             return self
                 .host
@@ -660,12 +658,12 @@ impl HostTrackTarget {
         created.committed = true;
         Ok(geometry)
     }
-    /// parent轨道的GUID用于GUI去重，不用名称或轨道序号猜对象。
+    /// The parent track GUID is used for GUI dedup; never guess by name or track number.
     pub(crate) fn inventory_guid(&self) -> &str {
         &self.guid
     }
     fn verify(&self, authorized: &impl Fn() -> bool) -> Result<(), String> {
-        // 宿主调用必须在宿主线程上执行；不在就投递过去并原地等它完成（见 `host::marshal`）。
+        // Host calls must run on the host thread; marshal there and wait (see `host::marshal`).
         if std::thread::current().id() != self.host.thread {
             return self.host.on_host(|| self.verify(authorized))?;
         }
@@ -698,24 +696,24 @@ impl HostTrackTarget {
         }
         Ok(())
     }
-    /// 新source尚未被任何项目引用；用GetSetMediaItemTakeInfo转移所有权并按官方约定销毁旧源。
+    /// The new source is not yet referenced by any project; ownership moves via
+    /// GetSetMediaItemTakeInfo and the old source is destroyed per the official convention.
     pub(crate) fn import_audio(
         &self,
         path: &str,
         start_sec: f64,
         authorized: &impl Fn() -> bool,
     ) -> Result<String, String> {
-        // 宿主调用必须在宿主线程上执行；不在就投递过去并原地等它完成（见 `host::marshal`）。
+        // Host calls must run on the host thread; marshal there and wait (see `host::marshal`).
         if std::thread::current().id() != self.host.thread {
             return self
                 .host
                 .on_host(|| self.import_audio(path, start_sec, authorized))?;
         }
         self.verify(authorized)?;
-        // 【为什么整笔导入都要包住】它在宿主里连续做四件会触发重入的事：建 source、
-        // 建 item、建 take、`UpdateItem`+`UpdateArrange`。现场就是在这里挂起的 ——
-        // 最后的 `UpdateArrange` 同步触发 ARA `endEditing`，而那次回调去等了 2 s 的
-        // 准备 worker。守卫的覆盖范围必须包含**整笔**，否则前面几步触发的回调照样会等。
+        // The guard must cover the whole import: four re-entrant steps (source, item, take,
+        // `UpdateItem` + `UpdateArrange`); the last synchronously triggers ARA `endEditing`, whose
+        // callback waited 2 s on the prepare worker. Earlier steps' callbacks would wait too.
         let _call = crate::host::HostCallGuard::enter("import_audio");
         if !std::path::Path::new(path).is_absolute()
             || path.len() > 32767
@@ -724,9 +722,8 @@ impl HostTrackTarget {
         {
             return Err("absolute audio path and nonnegative finite start required".into());
         }
-        // take 的名字（`P_NAME`）。在 path 被移进 CString 之前取出来：现场看到
-        // "take 是空的"，而一个没有名字的 take 在宿主的 take 列表里就是一行空白，
-        // 与"音频没挂上"完全无法区分。
+        // Take name (`P_NAME`), taken before the path moves into a CString: an unnamed take is a
+        // blank row in the host's take list, indistinguishable from "audio not attached".
         let file_stem = std::path::Path::new(path)
             .file_stem()
             .map(|stem| stem.to_string_lossy().into_owned())
@@ -817,8 +814,9 @@ impl HostTrackTarget {
             (media.take_info)(take, c"P_SOURCE".as_ptr(), std::ptr::null_mut())
         })?;
         verify()?;
-        // 此setter无bool失败返回；调用发生即把新源交给宿主，随后租约失效也不能双重释放。
-        // 交接出去的指针值留一份：下面的自检要证明"活动 take 的 source 就是它"。
+        // This setter has no bool failure: once called the new source belongs to the host, so a
+        // later lease loss must not double-free. Keep the handed-over pointer: the self-check
+        // below proves the active take's source is it.
         let handed_over = source.pointer;
         unsafe { (media.take_info)(take, c"P_SOURCE".as_ptr(), source.pointer) };
         source.pointer = std::ptr::null_mut();
@@ -826,16 +824,9 @@ impl HostTrackTarget {
             unsafe { (media.destroy_source)(old) };
         }
         verify()?;
-        // ── take 的写后自检 ────────────────────────────────────────────────
-        //
-        // 【为什么必须做】现场观察到"item 建出来了、take 却是空的"。此前的日志只能证明
-        // **item** 的 GUID —— 而音频真正挂上去的地方是 **take**，它的状态从来没有被读过。
-        // 于是"导入失败"与"take 没填"只能靠猜。这三步把 take 变成**可读的事实**：
-        // 活动 take 是谁、名字是什么、P_SOURCE 是不是我们刚交出去的那个指针。
-        //
-        // 【为什么还要 SetActiveTake】新建 item 只有一个 take，但"存在"不等于"活动"：
-        // 宿主侧读 take 的路径（渲染、状态块、拷贝）取的是 active take，不设的话它可能
-        // 指向别处（或为空），表现为"item 在、音频不在"。
+        // Post-write self-check of the take: read back the active take, its name, and whether
+        // `P_SOURCE` is the pointer just handed over; also `SetActiveTake`, because host read paths
+        // (render, state chunk, copy) use the active take. See the docs page.
         if let Some(set_active_take) = media.set_active_take {
             checked(authorized, || unsafe { set_active_take(take) })?;
         } else {
@@ -852,8 +843,8 @@ impl HostTrackTarget {
             }
         }
         verify()?;
-        // 活动 take 优先按宿主自己的答案取（GetActiveTake 已在 SplitApi 里）；
-        // 没有这个 API 时退回刚创建的那个 take —— 那正是我们唯一建过的 take。
+        // Prefer the host's own active take (`GetActiveTake` is in SplitApi); without it fall
+        // back to the take just created, the only one we made.
         let active = match self.host.split.as_ref() {
             Some(split) => checked(authorized, || unsafe { (split.active_take)(item) })?,
             None => take,
@@ -882,15 +873,15 @@ impl HostTrackTarget {
             "mismatch"
         };
         if source_state != "match" {
-            // 自检不过 = 这一笔导入在宿主侧是坏的。删掉它（CreatedItem 的 Drop 会做），
-            // 不留一个"看起来有 item、实际没有音频"的残骸 —— 那正是用户看到的现场。
+            // Self-check failed = this import is broken host-side. Delete it (CreatedItem's Drop
+            // does), leaving no "item without audio" remnant.
             log::warn!(
                 "[import] item={guid} takes={takes} active={active_guid} source={source_state} len={length:.6} name={file_stem} verdict=rolled-back"
             );
             return Err("imported take did not keep the audio source".into());
         }
-        // 一行日志回答"item / take / source 各是什么状态"。区域是否绑定由插件的回执
-        // 泵另行记录（那一层才知道 ARA 图），这里只报宿主侧的事实。
+        // One log line states the item / take / source status; region binding is logged by the
+        // plugin's receipt pump (it knows the ARA graph), this reports host-side facts only.
         log::info!(
             "[import] item={guid} takes={takes} active={active_guid} source={source_state} len={length:.6} name={file_stem} verdict=ok"
         );
@@ -901,53 +892,43 @@ impl HostTrackTarget {
     }
 }
 
-/// `CountTrackMediaItems(MediaTrack*)` / `GetTrackMediaItem(MediaTrack*, int)`。
+/// `CountTrackMediaItems(MediaTrack*)` / `GetTrackMediaItem(MediaTrack*, int)`.
 type CountItems = unsafe extern "C" fn(*mut c_void) -> i32;
 type GetItemAt = unsafe extern "C" fn(*mut c_void, i32) -> *mut c_void;
 
-/// 一条轨道上一次导入能枚举的 item 数上限（与清单枚举同一道预算）。
+/// Cap on items enumerated on a track for one import (same budget as manifest enumeration).
 const MAX_ITEMS: i32 = 10_000;
 
-/// `PCM_Source_BuildPeaks` 的 `mode`：**缺才建**。官方取值 0；1 是强制重建。
-///
-/// 【为什么是 0 而不是 1】导入的源刚被宿主接手，缓存里通常没有它的峰值；0 于是等价于
-/// "建"，而"已经有了"时它什么都不做 —— 同一次导入被重试两次也不会白重算一份几十 MB 的
-/// `.reapeaks`。
+/// `PCM_Source_BuildPeaks` `mode`: build only if missing (official value 0; 1 forces a
+/// rebuild). A retry of the same import never recomputes a tens-of-MB `.reapeaks`.
 const BUILD_PEAKS_IF_MISSING: i32 = 0;
 
-/// 一次峰值踢的结论。只服务 `[import] peaks` 那一行与用例断言 —— 它不改导入的成败。
+/// Outcome of one peak kick; serves only the `[import] peaks` line and test assertions and
+/// never changes whether the import succeeds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PeakKick {
-    /// 宿主直接回答了构建进度（非零 = 这一轮已完成，0 = 还有活）。
+    /// The host answered the build progress directly (non-zero = done this round, 0 = more work).
     Built(i32),
-    /// 走了宿主动作那条路（动作没有返回值）。
+    /// Went via the host action (an action has no return value).
     Action,
-    /// item 已经不在了：用户撤回了这次导入，正常结束。
+    /// The item is gone: the user undid the import; a normal end.
     Gone,
-    /// 没有踢，原因在这里（`host-call` / `repeat` / `no-source` / `no-api`）。
+    /// Not kicked; the reason is here (`host-call` / `repeat` / `no-source` / `no-api`).
     Skipped(&'static str),
 }
 
 impl HostTrackTarget {
-    /// 让宿主为**刚导入的 item** 建一次峰值。
-    ///
-    /// # 三条必须守住的纪律
-    ///
-    /// 1. **绝不在另一次宿主调用里踢**。REAPER 的峰值作业由它自己的峰值工作者在
-    ///    **空闲期**执行；在一个宿主回调里请求它，等于把这一轮空闲用掉了 —— 那正是
-    ///    "item 建出来了、波形却是空白，要切窗口才出现"的成因。所以这里第一件事就是
-    ///    读 `in_host_call()`，为真直接拒绝：这个不变量的**执行者**是函数本身，不是
-    ///    调用方的记性。
-    /// 2. **一条 item 只踢一次**（`NativeHost::peaks_kicked` 记最近若干条）。重复请求
-    ///    本身无害，但"每次导入一行 `[import] peaks`"这条契约会因为重试而失真。
-    /// 3. **找不到 item 不算错误**。用户撤销 / 删掉那条 item 是正常操作，安静返回即可；
-    ///    只有"API 在、调用失败"才值得报错。
+    /// Asks the host to build peaks once for a just-imported item. Rules:
+    /// 1. never kick from inside another host call (`in_host_call()` is checked first, the
+    ///    function itself enforces it);
+    /// 2. kick each item once (`NativeHost::peaks_kicked`);
+    /// 3. a missing item is not an error (the user may have undone the import).
     pub(crate) fn kick_peaks(
         &self,
         item_guid: &str,
         authorized: &impl Fn() -> bool,
     ) -> Result<PeakKick, String> {
-        // 宿主调用必须在宿主线程上执行；不在就投递过去并原地等它完成（见 `host::marshal`）。
+        // Host calls must run on the host thread; marshal there and wait (see `host::marshal`).
         if std::thread::current().id() != self.host.thread {
             return self
                 .host
@@ -980,8 +961,8 @@ impl HostTrackTarget {
         let kick = match (source, take, media.build_peaks) {
             (None, _, _) => PeakKick::Skipped("no-source"),
             (Some(source), _, Some(build)) => {
-                // 【为什么这一次要包守卫】它是**新的一次**宿主调用（导入那一次早已结束），
-                // 守卫在这里只负责计时与停滞登记 —— 峰值构建是宿主内部排一个作业，很短。
+                // Guard this too: it is a new host call (the import ended long ago); the guard
+                // only does timing and stall registration (peak building queues a short job).
                 let _call = crate::host::HostCallGuard::enter("import.peaks");
                 PeakKick::Built(checked(authorized, || unsafe {
                     build(source, BUILD_PEAKS_IF_MISSING)
@@ -997,7 +978,7 @@ impl HostTrackTarget {
                 )?;
                 PeakKick::Action
             }
-            // 源在、却没有两个入口中的任何一个：明确降级，不静默。
+            // Source present but neither entry exists: degrade explicitly, not silently.
             (Some(_), None, None) => PeakKick::Skipped("no-api"),
         };
         self.report_peaks(item_guid, source_state, kick);
@@ -1007,11 +988,9 @@ impl HostTrackTarget {
         Ok(kick)
     }
 
-    /// 这条 item 上"峰值该建在哪条 take 的源上"。
-    ///
-    /// 【为什么不是直接用 active take】`GetActiveTake` 只随 `SplitApi` 一起装（那一束是
-    /// "能写才齐备"的能力束），而峰值与写回无关：读清单时宿主只要给出 take 就够了。
-    /// 于是这里按"活动 take → 第一条 take"两级取：新建 item 只有一个 take，第一条就是它。
+    /// Which take's source gets the peaks: active take first, else the first take. Not the active
+    /// take alone because `GetActiveTake` ships only with `SplitApi` (the write capability bundle)
+    /// while peaks do not depend on write-back; a new item has one take, the first.
     fn imported_take(
         &self,
         item: *mut c_void,
@@ -1034,11 +1013,9 @@ impl HostTrackTarget {
         Ok((!take.is_null()).then_some(take))
     }
 
-    /// 本轨上 GUID 等于 `item_guid` 的那条 item；没有枚举接口或它已经不在时为 `None`。
-    ///
-    /// 【为什么按 GUID 而不是"刚创建的那个指针"】`import_audio` 返回之后，item 的所有权
-    /// 已经在宿主手里；跨越"返回"再去撞一个裸指针，等于假设宿主没有重建过它。GUID 是
-    /// 宿主自己发的身份，按它找回对象是唯一不依赖时间的做法。
+    /// The item on this track whose GUID equals `item_guid`; `None` without enumeration or when
+    /// gone. By GUID, not the just-created pointer: after `import_audio` returns the host owns
+    /// the item and a raw pointer may be stale, while the GUID is the host's own identity.
     fn imported_item(
         &self,
         item_guid: &str,
@@ -1082,11 +1059,8 @@ impl HostTrackTarget {
         Ok(None)
     }
 
-    /// 一行 `[import] peaks` 把三位读数写出来：哪条 item、源在不在、踢的结果是什么。
-    ///
-    /// 【为什么 result 必须落日志】这条能力是"看不见的"：峰值建没建，界面在下一帧才说
-    /// 话，而下一帧可能永远不来（宿主没排作业）。没有这一行，"导入后没有波形"就只能靠
-    /// 猜是缓存目录、源坏了、还是根本没请求过。
+    /// One `[import] peaks` line: which item, whether the source exists, the kick result. The
+    /// result must be logged: the capability is invisible and the next frame may never come.
     fn report_peaks(&self, item_guid: &str, source_state: &str, kick: PeakKick) {
         match kick {
             PeakKick::Built(result) => {

@@ -1,9 +1,7 @@
 use super::*;
 
-/// 把读数还原成与日志同一形状的一行（`<class> <body>`）。
-///
-/// 【为什么测试不直接比对 `ClickReport`】现场读的是**日志行**：类名与主体拼起来
-/// 才是读者看到的东西。断言那一行，等于断言"读者能不能读懂"。
+/// Rebuilds a reading as the same line shape as the log (`<class> <body>`): asserting the
+/// line asserts what the reader sees, not the `ClickReport` fields.
 fn lines(ledger: &ClickLedger) -> Vec<String> {
     ledger
         .drain_reports()
@@ -33,11 +31,9 @@ fn sample(max_step: f32) -> BlockSample {
     }
 }
 
-/// **"有声 → 整块零 → 有声"必须报成 `hole`，而不是悄无声息。**
-///
-/// 【为什么要单独钉这一条】块内阶跃判据对整块零的 `max_step` 恰好是 0，包络判据
-/// 在 `rms <= 1e-5` 时直接放弃 —— 于是"真正的静音断点"是账本里唯一看不见的一类，
-/// 而它正是用户反复报的那个症状。
+/// "Signal -> whole block of zeros -> signal" must be reported as `hole`, not pass silently.
+/// The step criterion sees `max_step == 0` and the envelope criterion gives up at
+/// `rms <= 1e-5`, so a real silence break would otherwise be the one invisible class.
 #[test]
 fn a_block_that_collapses_to_silence_is_reported_as_a_hole() {
     let ledger = ClickLedger::new();
@@ -61,15 +57,15 @@ fn a_block_that_collapses_to_silence_is_reported_as_a_hole() {
     assert!(lines[0].contains("peak=0.0000"), "{}", lines[0]);
 }
 
-/// 绝对阈值：一次满幅跳变必须被判成可疑，且带得出它的全部读数。
+/// Absolute threshold: a full-scale jump must be judged suspicious and carry all its readings.
 #[test]
 fn a_full_scale_step_is_reported_with_its_readings() {
     let ledger = ClickLedger::new();
     for _ in 0..4 {
         ledger.record(sample(0.001));
     }
-    // 【为什么这里不带 `seam`】带上的话它会被归成 `switch` 类（那一类无条件
-    // 打印），本条要钉的是 `step` 判据本身。
+    // No `seam` here: it would be classed `switch` (always printed), but this test pins the
+    // `step` criterion itself.
     ledger.record(BlockSample {
         uncovered: 96,
         edge: false,
@@ -79,24 +75,22 @@ fn a_full_scale_step_is_reported_with_its_readings() {
     let lines = lines(&ledger);
     assert_eq!(lines.len(), 1, "只应有那一条：{lines:?}");
     let line = &lines[0];
-    // 每一行都以**事件类**开头：`step` / `envelope` / `switch`。没有这个前缀，
-    // 一条日志无法回答"这一下是阶跃、包络还是换源"，而那正是排查的第一步。
+    // Every line starts with its event class (`step` / `envelope` / `switch`); without it a
+    // line cannot say whether it is a step, an envelope event or a source switch.
     assert!(line.starts_with("step "), "{line}");
     assert!(line.contains("max_step=0.8000"), "{line}");
     assert!(line.contains("uncovered=96"), "{line}");
     assert!(line.contains("edge=false"), "{line}");
     assert!(line.contains("input_peak=0.0000"), "{line}");
-    // 位置与接续必须在每一行里：没有它们，`block=` 只是一个序号，无法换算成
-    // 时间，也就无法回答"这一下在工程第几秒"。
+    // Position and continuation must be on every line, or `block=` cannot be converted to
+    // time.
     assert!(line.contains(" at="), "{line}");
     assert!(line.contains(" jump="), "{line}");
 }
 
-/// **位置与接续**：连续块的 `jump` 必须为 0，断开时必须报出差值。
-///
-/// 【为什么这条要钉】`max_step` / `envelope` 都是**跨块**比较：两块不相接时它们
-/// 量的根本不是同一段音频的接缝，报出来的每个数都无意义。"这条账本能不能按顺序
-/// 读"本身必须先是一个可断言的事实。
+/// Position and continuation: `jump` is 0 for adjacent blocks and the difference when broken.
+/// Cross-block criteria are meaningless across a gap, so "can the ledger be read in order"
+/// must itself be assertable.
 #[test]
 fn a_position_gap_is_reported_and_a_contiguous_run_is_not() {
     let ledger = ClickLedger::new();
@@ -111,7 +105,7 @@ fn a_position_gap_is_reported_and_a_contiguous_run_is_not() {
         blocks.iter().all(|block| block.jump == 0),
         "严格相接的块不该报跳变：{blocks:?}"
     );
-    // 跳到别处：差值必须立刻可见（正数 = 向前，负数 = 回卷）。
+    // Jump elsewhere: the difference must show at once (positive = forward, negative = rewind).
     ledger.record(BlockSample {
         pos: 96_000,
         ..sample(0.001)
@@ -128,18 +122,16 @@ fn a_position_gap_is_reported_and_a_contiguous_run_is_not() {
     );
 }
 
-/// **源切换无条件报告**：它是"用户听到那一下"的位置，不能被"可疑"过滤器挡在门外。
-///
-/// 【为什么这条必须单独钉住】旧账本只有"阶跃显著"一类判据。而一次 20 ms 等功率
-/// 过渡逐样本连续（`max_step` 只有 0.01 量级）—— 一条都不报。于是用户的"咔"在
-/// 读数上完全隐形，每一轮修复都只能靠"再听一遍"来判定。
+/// A source switch is reported unconditionally: it is where the user hears the click and must
+/// not be hidden by the "suspicious" filter. A 20 ms equal-power transition is
+/// sample-continuous (`max_step` ~0.01), so a step-only ledger reports nothing for it.
 #[test]
 fn a_source_switch_is_always_reported() {
     let ledger = ClickLedger::new();
     for _ in 0..8 {
         ledger.record(sample(0.001));
     }
-    // 一个平滑、但**换了源**的块：阶跃很小，包络也正常。
+    // A smooth block that **switched source**: tiny step, normal envelope.
     ledger.record(BlockSample {
         seam: SeamCode::WideCrossfade,
         ..sample(0.002)
@@ -150,10 +142,8 @@ fn a_source_switch_is_always_reported() {
     assert!(reports[0].body.contains("seam=wide"), "{}", reports[0].body);
 }
 
-/// **包络类事件**：20 ms 等功率过渡掉 3 dB 就是这一类。
-///
-/// 【为什么阶跃判据看不见它】等功率混合的两侧信号是连续的，`max_step` 只有
-/// 0.01 量级；但能量在中点掉一半，听感就是一次"抿"。只有 RMS 比值能抓住它。
+/// Envelope events: a 20 ms equal-power transition dropping 3 dB. The step criterion cannot
+/// see it (`max_step` ~0.01) while the energy halves at the midpoint; only the RMS ratio does.
 #[test]
 fn an_envelope_dip_is_reported_even_without_a_step() {
     let ledger = ClickLedger::new();
@@ -172,7 +162,7 @@ fn an_envelope_dip_is_reported_even_without_a_step() {
     assert_eq!(reports[0].class, ClickClass::Envelope);
 }
 
-/// 同一块只报告一次（UI 定时器 20 ms 一次，环里会存活 2.7 s）。
+/// A block is reported only once (the UI timer ticks every 20 ms; the ring keeps blocks 2.7 s).
 #[test]
 fn a_block_is_reported_once() {
     let ledger = ClickLedger::new();
@@ -184,7 +174,7 @@ fn a_block_is_reported_once() {
     assert_eq!(ledger.suspicious(), 2);
 }
 
-/// 平滑内容不得触发。
+/// Smooth content must not trigger.
 #[test]
 fn smooth_content_never_trips_the_ledger() {
     let ledger = ClickLedger::new();
@@ -195,40 +185,35 @@ fn smooth_content_never_trips_the_ledger() {
     assert!(lines(&ledger).is_empty());
 }
 
-/// 相对阈值：安静段落里的小阶跃也要报（绝对阈值够不着它）。
+/// Relative threshold: a small step in a quiet passage is reported too.
 #[test]
 fn a_small_step_in_a_quiet_passage_is_still_relative_suspicious() {
     assert!(is_suspicious(0.06, 0.002));
     assert!(!is_suspicious(0.003, 0.002));
 }
 
-/// 整段静音（中位数为 0）时只看绝对阈值 —— 否则任何非零都会被判成"相对过大"。
+/// With all-silence (median 0) only the absolute threshold applies.
 #[test]
 fn silence_uses_the_absolute_threshold_only() {
     assert!(!is_suspicious(0.01, 0.0));
     assert!(is_suspicious(0.3, 0.0));
 }
 
-/// **只有"这一块里有不属于我们的帧"才升级为 WARN。**
-///
-/// 【为什么这条必须钉住】账本量的是输出波形，它分不开"音乐换了口气"与"我们换错
-/// 了源"。唯一分得开的事实是覆盖：`uncovered > 0` 与 `edge`。现场 30 秒的渲染
-/// 有 200 多条 `envelope` / `step` 读数，它们全是正常音乐动态 —— 一旦这些也进
-/// WARN，真正的故障就没人看得见了。
+/// Only blocks containing frames that are not ours escalate to WARN: the ledger measures the
+/// output waveform, so only coverage (`uncovered > 0` and `edge`) is provable.
 #[test]
 fn only_a_block_that_claims_frames_it_did_not_read_is_blamed() {
     let ledger = ClickLedger::new();
     for _ in 0..4 {
         ledger.record(sample(0.001));
     }
-    // 完全覆盖、只是内容在动：读数，不是故障。
+    // Fully covered, content merely moving: a reading, not a fault.
     ledger.record(BlockSample {
         rms: 0.05,
         ..sample(0.001)
     });
-    // 同样的形状，但这一块里有 96 帧不是我们写的：证据。
-    // （`rms` 再抬一档，让它在包络判据上同样成立 —— 本条问的是归因，
-    //   不是判据，两块都必须先被产出。）
+    // Same shape, but 96 frames of this block are not ours: evidence. (`rms` is raised so the
+    // envelope criterion also holds; this test is about attribution, both must be emitted.)
     ledger.record(BlockSample {
         rms: 0.5,
         uncovered: 96,
@@ -248,7 +233,7 @@ fn only_a_block_that_claims_frames_it_did_not_read_is_blamed() {
     );
 }
 
-/// 覆盖边落在块内同样是一份证据（宿主原声与处理结果在块内翻转）。
+/// A coverage edge inside the block is evidence too (host original and processed flip in-block).
 #[test]
 fn a_coverage_edge_inside_the_block_is_blamed() {
     let ledger = ClickLedger::new();
@@ -265,8 +250,7 @@ fn a_coverage_edge_inside_the_block_is_blamed() {
     assert!(reports[0].blamed, "{:?}", reports[0].class);
 }
 
-/// 类名与下标必须一一对应：汇总行按 `ClickClass::index` 分桶，错一位就会把
-/// "洞"记成"阶跃"。
+/// Class names and indices must match one-to-one: summary lines bucket by `ClickClass::index`.
 #[test]
 fn every_class_has_its_own_bucket_and_name() {
     let classes = [
@@ -283,7 +267,7 @@ fn every_class_has_its_own_bucket_and_name() {
     assert_eq!(names, vec!["switch", "hole", "step", "envelope"]);
 }
 
-/// 环满之后仍按序号升序返回，且不会重复。
+/// After the ring fills, readings still come back in ascending sequence without duplicates.
 #[test]
 fn the_ring_wraps_without_reordering() {
     let ledger = ClickLedger::new();

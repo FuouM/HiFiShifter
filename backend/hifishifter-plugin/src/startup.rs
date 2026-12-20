@@ -1,4 +1,6 @@
 //! End-to-end instance timing and slow preparation spans. No PCM or user paths.
+//!
+//! Design notes: docs/backend/hifishifter-plugin/startup.md
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
@@ -36,16 +38,9 @@ impl StartupTrace {
         if self.stages.fetch_or(bit, Ordering::Relaxed) & bit != 0 {
             return;
         }
-        // 【为什么是 debug】启动追踪是**排障读数**，不是事件：一次会话里每条实例
-        // 各打一遍（现场 431 行），而默认档（Low = Warn）下它们把真正的故障盖住。
-        //
-        // 【为什么还要按 (阶段, 文档) 去重】REAPER 按 playback region 建实例，参考工程
-        // 是 52 个 —— 同一阶段于是有 52 行，而它们回答的问题只有一个：**这一次加载到
-        // 这个阶段花了多久**。第一行就是答案；其余 51 行只是把日志撑大。
-        //
-        // 【为什么不用 `log::debug!` + 自己记账】`emit_limited_key` 的 `format_args!`
-        // 是惰性的：被限流吞掉时连字符串都不构造，而宿主线程上每一次分配都要算进
-        // 那 70 ms 的实例创建里。
+        // Debug level and deduplicated per (stage, document): a troubleshooting readout, not an
+        // event. `format_args!` is lazy, so a rate-limited line allocates nothing on the host
+        // thread (see the design notes).
         hifishifter_kernel::log_limiter::emit_limited_key(
             log::Level::Debug,
             &format!("startup.{stage:?}.{document}"),

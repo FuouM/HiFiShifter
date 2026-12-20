@@ -7,7 +7,7 @@ fn evidence(source: EvidenceSource, name: &str) -> Evidence {
     }
 }
 
-/// REAPER 自报其名：直接命中。
+/// REAPER reports its own name: direct hit.
 #[test]
 fn reaper_is_recognised_from_the_vst3_name() {
     let identity = resolve_identity(&[evidence(EvidenceSource::Vst3Name, "reaper")]);
@@ -15,7 +15,7 @@ fn reaper_is_recognised_from_the_vst3_name() {
     assert_eq!(identity.source, Some(EvidenceSource::Vst3Name));
 }
 
-/// VEGAS 的 VST 宿主壳：包装器名不该被当成宿主，祖先才是。
+/// VEGAS's VST host shell: the wrapper name must not be taken as the host, the ancestor is.
 #[test]
 fn vegas_is_recognised_from_the_wrapper_and_its_ancestor_chain() {
     let identity = resolve_identity(&[
@@ -29,7 +29,7 @@ fn vegas_is_recognised_from_the_wrapper_and_its_ancestor_chain() {
     assert_eq!(identity.via, None);
 }
 
-/// 只有包装器、没有祖先时仍然报出宿主，并注明经由谁。
+/// With a wrapper and no ancestor the host is still reported, noting via whom.
 #[test]
 fn a_wrapper_alone_still_names_the_daw_and_says_how() {
     let identity = resolve_identity(&[
@@ -40,7 +40,7 @@ fn a_wrapper_alone_still_names_the_daw_and_says_how() {
     assert_eq!(identity.via.as_deref(), Some("fruity-wrapper"));
 }
 
-/// 扫描服务器是家族共用组件，名字里没有产品信息：只能报到家族。
+/// The scan server is a family-shared component with no product in its name: family only.
 #[test]
 fn the_scan_server_only_proves_the_family() {
     let identity = resolve_identity(&[evidence(
@@ -51,8 +51,8 @@ fn the_scan_server_only_proves_the_family() {
     assert_eq!(identity.via, None);
 }
 
-/// `sfvstwrap` 是 VEGAS Creative Software **全家**共用的壳：单独出现时只能证明家族，
-/// **推不出** VEGAS Pro（ACID Pro / Sound Forge / Movie Studio 用的是同一个壳）。
+/// `sfvstwrap` is shared by the **whole** VEGAS Creative Software family: alone it proves only
+/// the family and **cannot imply** VEGAS Pro (ACID Pro / Sound Forge / Movie Studio use it too).
 #[test]
 fn the_vegas_wrapper_alone_only_proves_the_family() {
     let identity = resolve_identity(&[
@@ -67,7 +67,8 @@ fn the_vegas_wrapper_alone_only_proves_the_family() {
     );
 }
 
-/// 同一个壳后面的兄弟产品：祖先链认出来就报它，而不是 VEGAS Pro。
+/// Sibling products behind the same shell: report what the ancestor chain recognises, not
+/// VEGAS Pro.
 #[test]
 fn a_sibling_product_in_the_family_is_named_instead_of_vegas_pro() {
     for (exe, expected) in [
@@ -86,7 +87,8 @@ fn a_sibling_product_in_the_family_is_named_instead_of_vegas_pro() {
     }
 }
 
-/// 祖先认不出来时如实报家族 —— 这正是此前会错报 VEGAS Pro 的那个形状。
+/// When no ancestor is recognised, report the family as it is (the shape that used to be
+/// misreported as VEGAS Pro).
 #[test]
 fn an_unrecognised_ancestor_behind_the_wrapper_does_not_become_vegas_pro() {
     let identity = resolve_identity(&[
@@ -99,7 +101,7 @@ fn an_unrecognised_ancestor_behind_the_wrapper_does_not_become_vegas_pro() {
         .contains("process-ancestor:some-unknown-daw.exe"));
 }
 
-/// Cubase 加载期只给 unknown：此时**不能**编一个名字出来。
+/// Cubase only gives unknown while loading: a name must **not** be invented.
 #[test]
 fn an_unknown_vst3_name_is_not_evidence() {
     let identity = resolve_identity(&[evidence(EvidenceSource::Vst3Name, "unknown")]);
@@ -107,7 +109,7 @@ fn an_unknown_vst3_name_is_not_evidence() {
     assert_eq!(identity.source, None);
 }
 
-/// 未收录的宿主保留全部证据 —— 下次加别名就靠它。
+/// An unlisted host keeps all its evidence; the next alias is added from it.
 #[test]
 fn an_unlisted_host_keeps_every_piece_of_evidence() {
     let identity = resolve_identity(&[
@@ -120,7 +122,7 @@ fn an_unlisted_host_keeps_every_piece_of_evidence() {
         .contains("process-ancestor:some-unknown-daw.exe"));
 }
 
-/// 环境变量覆盖压过一切（未收录宿主的逃生门）。
+/// The environment override beats everything (escape hatch for unlisted hosts).
 #[test]
 fn the_env_override_wins_over_everything() {
     let identity = resolve_identity(&[
@@ -132,7 +134,7 @@ fn the_env_override_wins_over_everything() {
     assert_eq!(identity.source, Some(EvidenceSource::EnvOverride));
 }
 
-/// ARA 名比进程证据更可信：它不经过包装器。
+/// The ARA name is more trusted than process evidence: it does not pass through a wrapper.
 #[test]
 fn the_ara_name_outranks_process_evidence() {
     let identity = resolve_identity(&[
@@ -143,13 +145,13 @@ fn the_ara_name_outranks_process_evidence() {
     assert_eq!(identity.source, Some(EvidenceSource::AraName));
 }
 
-/// 大小写与扩展名不影响命中。
+/// Case and extension do not affect a hit.
 #[test]
 fn names_are_normalised_before_matching() {
     assert_eq!(lookup("REAPER.exe"), Some("REAPER"));
     assert_eq!(lookup("C:/Program Files/REAPER/reaper.exe"), Some("REAPER"));
     assert_eq!(lookup("Cubase15.exe"), Some("Cubase"));
-    // 家族共用的壳与扫描器**不是**产品名，别名表必须查不到它们。
+    // The family's shared shell and scanner are not product names.
     assert_eq!(lookup("sfvstwrap.exe"), None);
     assert_eq!(lookup("audio_plugin_scan_server_vst3_x64"), None);
     assert_eq!(family_of("sfvstwrap.exe"), Some("VEGAS Creative Software"));
@@ -160,31 +162,34 @@ fn names_are_normalised_before_matching() {
     assert_eq!(family_of("fruity-wrapper"), None);
 }
 
-/// VEGAS 家族宿主隐藏 ARA 入口点（家族桥拒绝 ARA 标记的模块，ACID Pro 11 实测）。
+/// VEGAS family hosts hide the ARA entry points (the family bridge refuses ARA-marked modules,
+/// measured in ACID Pro 11).
 #[test]
 fn the_vegas_family_hides_ara_entry_points() {
     assert!(ara_entry_points_hidden(true, None, None));
 }
 
-/// 其它宿主保持 ARA 暴露（REAPER / Cubase / Studio One 不受影响）。
+/// Other hosts keep ARA exposed (REAPER / Cubase / Studio One are unaffected).
 #[test]
 fn other_hosts_still_expose_ara_entry_points() {
     assert!(!ara_entry_points_hidden(false, None, None));
 }
 
-/// `HIFISHIFTER_NO_ARA=1` 是全局杀开关：压过家族闸门，也压过 FORCE_ARA。
+/// `HIFISHIFTER_NO_ARA=1` is a global kill switch: it beats the family gate and FORCE_ARA.
 #[test]
 fn no_ara_wins_over_everything() {
     assert!(ara_entry_points_hidden(false, Some("1"), None));
     assert!(ara_entry_points_hidden(true, Some("1"), None));
     assert!(ara_entry_points_hidden(true, Some("1"), Some("1")));
-    // 值要 trim 后等于 "1"：首尾空白不影响判定，其它值一律视为未设置。
+    // The value must equal "1" after trimming; surrounding whitespace is ignored, any other
+    // value counts as unset.
     assert!(ara_entry_points_hidden(true, Some(" 1 "), None));
     assert!(ara_entry_points_hidden(false, Some(" 1 "), Some("0")));
     assert!(!ara_entry_points_hidden(true, Some("on"), Some("1")));
 }
 
-/// `HIFISHIFTER_FORCE_ARA=1` 只覆盖家族闸门，给修好的宿主版本与现场排查留门。
+/// `HIFISHIFTER_FORCE_ARA=1` only overrides the family gate (door for fixed host versions and
+/// field debugging).
 #[test]
 fn force_ara_only_overrides_the_family_gate() {
     assert!(!ara_entry_points_hidden(true, None, Some("1")));

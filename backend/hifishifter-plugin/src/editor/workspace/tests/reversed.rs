@@ -1,11 +1,9 @@
 use super::*;
 use hifishifter_plugin_core::sync;
 
-/// 构造"宿主报镜像窗口 `[host_start, +host_span]`、速率 1.0"的**共享几何输入**。
-///
-/// 【为什么在插件侧只造输入】插件不再有自带的镜像公式 —— 它已收口到
-/// `hifishifter_kernel::take_geometry`（公式本身由内核的用例覆盖）。这里测的是
-/// "喂进去的宿主读数对不对"，也就是投影层唯一的职责。
+/// Builds the **shared geometry input** "host reports a mirrored window `[host_start,
+/// +host_span]`, rate 1.0". The plugin only builds inputs; the formula lives in
+/// `hifishifter_kernel::take_geometry`.
 fn mirrored_geometry(media: Option<f64>, host_start: f64, host_span: f64) -> Option<(f64, f64)> {
     hifishifter_kernel::take_geometry::TakeGeometry {
         start_offset_sec: host_start,
@@ -20,33 +18,31 @@ fn mirrored_geometry(media: Option<f64>, host_start: f64, host_span: f64) -> Opt
     .map(|window| (window.start(), window.end()))
 }
 
-/// F-4 实测：源长 2.0、非对称裁切 `[0.25, 1.25]`、倒放后宿主报 `D_STARTOFFS=0.75`
-/// （镜像坐标）。复原必须得到正向窗口 `[0.25, 1.25]`，且**幂等**（同输入同输出），
-/// 否则重建会累积镜像 = 又变正放。
+/// F-4 measured: source length 2.0, asymmetric trim `[0.25, 1.25]`, host reports
+/// `D_STARTOFFS=0.75` (mirrored) after reversal. Restore must yield forward `[0.25, 1.25]` and be
+/// **idempotent**, or rebuilds would accumulate mirroring.
 #[test]
 fn a_reversed_host_window_is_mirrored_back_to_the_forward_window() {
-    // 宿主 [0.75, 0.75+1.0]，源长 2.0 ⇒ 正向 [2.0−1.75, 2.0−0.75] = [0.25, 1.25]。
+    // Host [0.75, 0.75+1.0], source length 2.0 => forward [2.0-1.75, 2.0-0.75] = [0.25, 1.25].
     assert_eq!(mirrored_geometry(Some(2.0), 0.75, 1.0), Some((0.25, 1.25)));
-    // 幂等：只读宿主事实，不读 clip 当前窗口，重复调用结果相同。
+    // Idempotent: reads only host facts, not the clip's current window.
     assert_eq!(mirrored_geometry(Some(2.0), 0.75, 1.0), Some((0.25, 1.25)));
 }
 
-/// **越界必须夹紧**：长 item / 短媒体时镜像端点会落到媒体之外，不夹紧就写出一个
-/// 越界窗口（负起点 / 超出媒体末端）。独立 App 的同类钳制同样不是静默的。
+/// **Out-of-range values must be clamped**: a long item / short media puts mirrored endpoints
+/// outside the media, which would write an out-of-range window (negative start / past the end).
 #[test]
 fn an_out_of_range_reversed_host_window_is_clamped_into_the_media() {
-    // 宿主窗口整体越过媒体末端：正向 [2.0−2.5, 2.0−1.5] = [−0.5, 0.5] ⇒ 夹到 [0, 0.5]。
+    // Window past the media end: forward [-0.5, 0.5] => clamped to [0, 0.5].
     assert_eq!(mirrored_geometry(Some(2.0), 1.5, 1.0), Some((0.0, 0.5)));
-    // 窗口完全在媒体之外 ⇒ 两端夹到同一端点，退化为零长度而不是负长度。
+    // Window fully outside the media => zero length, not negative.
     assert_eq!(mirrored_geometry(Some(2.0), 5.0, 1.0), Some((0.0, 0.0)));
 }
 
-/// **媒体总长未知时不给窗口** —— 旧实现"退回原始读数"，把镜像量当成正向起点用。
-///
-/// 【为什么这条是本轮推翻的旧结论之一】旧用例把"退回 soffs"钉成了正确
-/// （`(0.75, 1.0)` 的输入得到 `(0.0, 0.75)`），而那正是插件与 App 分歧的现场：
-/// 正确窗口是 `[0.25, 1.25]`，退回之后整段内容平移 `2·soffs − D`。两侧现在给
-/// **同一个**答案：不知道就不给（`None`），由调用方保留宿主镜像坐标并留读数。
+/// **No window when the total media length is unknown.** The old code "fell back to the raw
+/// reading", using a mirrored quantity as a forward start (content shifted by `2*soffs - D`).
+/// Plugin and standalone app now give the same answer: unknown => `None`, the caller keeps the
+/// host mirrored coordinates and leaves a reading.
 #[test]
 fn an_unknown_media_duration_yields_no_window() {
     assert_eq!(
@@ -56,18 +52,14 @@ fn an_unknown_media_duration_yields_no_window() {
     );
 }
 
-/// **不变量：倒放镜像复原所需的媒体时长来自 ARA 源时长，不依赖"是否已授权 PCM"。**
-///
-/// 【为什么这是回归测试】`clip.duration_sec` / `duration_frames` /
-/// `source_sample_rate` 只在 `sync_host_takes` 搬媒体身份时才写入 —— 也就是要求该
-/// 片段已被 ARA 授权。分割含倒放 Take 的 Item 时，两半都还没有自己的 region，
-/// 三个字段全空 ⇒ 复原拿不到 D ⇒ 保留宿主**镜像**坐标 ⇒ 内核再取一次镜像 =
-/// 内容偏移/变正放（用户报障："分割含倒放 Take 的 Item 时 Take 的偏移计算有误"，
-/// 独立 App 正常）。ARA 的源时长在映射阶段就存在，与授权无关。
+/// **Invariant: the media duration for the reversed mirror restore comes from the ARA source
+/// duration, not from PCM authorization.** The clip's own duration fields are only written once
+/// authorized, and after splitting an item with a reversed take neither half has a region, so the
+/// restore got no D and the kernel mirrored again (offset; the standalone app was fine).
 #[test]
 fn a_reversed_clip_without_authorized_media_still_restores_its_forward_window() {
     use hifishifter_kernel::state::Clip;
-    // 未授权的倒放片段：没有任何"媒体身份"字段。
+    // Unauthorized reversed clip: no media identity fields at all.
     let mut unclaimed: Clip = serde_json::from_value(serde_json::json!({
         "id":"ara-item-{11111111-1111-1111-1111-111111111111}","track_id":"track",
         "name":"half","start_sec":0,"length_sec":1,
@@ -87,7 +79,7 @@ fn a_reversed_clip_without_authorized_media_still_restores_its_forward_window() 
         "前提：未授权片段自身拿不到媒体时长（这正是缺陷的起点）"
     );
 
-    // ARA 源时长 2.0 可用 ⇒ 复原照常成立。
+    // ARA source duration 2.0 available => the restore holds as usual.
     let media = reversed_media_duration(Some(2.0), &unclaimed);
     assert_eq!(media, Some(2.0));
     assert_eq!(
@@ -96,8 +88,8 @@ fn a_reversed_clip_without_authorized_media_still_restores_its_forward_window() 
         "宿主镜像窗口 [0.75, 1.75] + 源长 2.0 ⇒ 正向 [0.25, 1.25]"
     );
 
-    // 连 ARA 源时长也没有时，`reversed_media_duration` 明确返回 None ——
-    // 调用方据此留痕，共享解算不给窗口（而不是编造一个媒体长）。
+    // Without even the ARA source duration `reversed_media_duration` returns None: the caller
+    // leaves a trace and the shared solve gives no window (no invented media length).
     assert_eq!(reversed_media_duration(None, &unclaimed), None);
     assert_eq!(
         mirrored_geometry(None, 0.75, 1.0),
@@ -106,23 +98,20 @@ fn a_reversed_clip_without_authorized_media_still_restores_its_forward_window() 
     );
 }
 
-/// **回归：未认领的分割半段也要能拿到媒体总长。**
-///
-/// 【为什么这条必须单独存在】上一条测试把时长**直接传进** `reversed_forward_window`，
-/// 绕过了索引 —— 于是"用 ARA 源时长"这个修复看似成立，实际在分割瞬间仍然落空：
-/// 两个新 region 还没有 item GUID，`media_by_item` 里根本没有它们（`a252a119` 的
-/// 缺陷）。这条钉住 `media_duration_indexes` 的**音频源 id 通路**：clip 仍是
-/// `ara-clip-N`（未认领，无 GUID 键），只有 `source_path` 可用。
+/// **Regression: an unclaimed split half must also get the total media length.** The previous test
+/// passes the duration straight into `reversed_forward_window`, bypassing the index; this one pins
+/// the audio-source-id path of `media_duration_indexes` (the clip is still `ara-clip-N`, no GUID
+/// key, only `source_path`).
 #[test]
 fn unclaimed_split_halves_resolve_media_duration_by_audio_source_id() {
     let mut timeline: TimelineState = serde_json::from_value(serde_json::json!({
         "tracks":[{"id":"a","name":"A","order":0}],
         "clips":[
-            // 未认领：id 仍是 `ara-clip-N`，没有 item GUID 键。
+            // Unclaimed: id is still `ara-clip-N`, no item GUID key.
             {"id":"ara-clip-7","track_id":"a","name":"half","start_sec":0,"length_sec":1,
              "takes":[{"id":"take","source_path":"src-A","source_start_sec":0.75,
                        "source_end_sec":1.75,"duration_sec":2.0}]},
-            // 已认领的对照项：GUID 键与源键都该有。
+            // Claimed control: both the GUID key and the source key must exist.
             {"id":"ara-item-{G}","track_id":"a","name":"claimed","start_sec":1,"length_sec":1,
              "takes":[{"id":"take","source_path":"src-B","source_start_sec":0,
                        "source_end_sec":1,"duration_sec":3.0}]}
@@ -142,10 +131,9 @@ fn unclaimed_split_halves_resolve_media_duration_by_audio_source_id() {
     assert_eq!(by_source.get("src-B").copied(), Some(3.0));
 }
 
-/// 分割派生：只有**自己没源**的右半段才借父段媒体；已有源的片段不被覆盖。
-///
-/// 【为什么这是回归测试】此前只有清单路径做了这件事（`sync_host_takes` 的
-/// `inherited_media`），渲染路径没有 ⇒ 界面显示正常、渲染出来的右半段却是无源静音。
+/// Split derivation: only a right half **without its own source** borrows the parent's media;
+/// sourced clips are not overwritten. Regression: only the inventory path did this, so the
+/// rendered right half was source-less silence.
 #[test]
 fn derive_split_media_lends_the_parent_media_only_to_a_sourceless_right_half() {
     let model = ModelHandle::new();
@@ -189,7 +177,7 @@ fn derive_split_media_lends_the_parent_media_only_to_a_sourceless_right_half() {
             .all(|take| take.source_path.as_deref() == Some("shared-source")),
         "active take 也要带上，否则下一次 normalize_takes 会把扁平字段清空"
     );
-    // 自己已经有源的片段不被覆盖。
+    // A clip that already has a source is not overwritten.
     let own = timeline
         .clips
         .iter()
@@ -199,15 +187,11 @@ fn derive_split_media_lends_the_parent_media_only_to_a_sourceless_right_half() {
     document.close();
 }
 
-/// **回归（本次事故的根因）：倒放的镜像复原必须在编辑器（带 GUI namespace
-/// 前缀）时间线上也生效。**
-///
-/// 【为什么这是根因】全仓只有 `project_host_take_facts_locked` 会做镜像复原，
-/// 而它按 `strip_prefix("ara-item-")` 取宿主身份 —— 编辑器时间线的 id 带
-/// `hfs-ui-{pid}-{n}-` 前缀（见 `EditorSession::rewrite_ids`），`strip_prefix`
-/// 恒为 `None` ⇒ **整条投影静默空转**。于是界面上的倒放窗口停留在宿主镜像坐标
-/// （0.75），而渲染路径（无前缀）复原成 0.25 —— 用户看到"倒放 Offset 逻辑不对、
-/// 方向与 REAPER 相反"。
+/// **Regression (root cause of an incident): the reversed mirror restore must also work on the
+/// editor timeline (with the GUI namespace prefix).** Only `project_host_take_facts_locked` does
+/// the restore and it used `strip_prefix("ara-item-")`, always `None` for ids carrying
+/// `hfs-ui-{pid}-{n}-` (see `EditorSession::rewrite_ids`), so the UI kept host mirrored
+/// coordinates (0.75) while the render path restored 0.25.
 #[test]
 fn reversed_facts_project_onto_a_namespaced_editor_timeline() {
     let model = ModelHandle::new();
@@ -215,11 +199,11 @@ fn reversed_facts_project_onto_a_namespaced_editor_timeline() {
     let host = crate::host::MockHost::new();
     host.enable_media();
     host.clear_markers();
-    // `enable_takes` 同时给出方向读取所需的非空 `PCM_source` 哨兵。
+    // `enable_takes` also supplies the non-null `PCM_source` sentinel needed for direction reads.
     host.enable_takes(0);
     host.take_reversed.set(true);
     host.section_reports.set(true);
-    // 宿主读数：item 长 1.0、速率 1.0、倒放镜像起点 0.75（媒体总长 2.0）。
+    // Host readings: item length 1.0, rate 1.0, reversed mirror start 0.75 (media length 2.0).
     host.set_value("D_POSITION", 0.0);
     host.set_value("D_LENGTH", 1.0);
     host.set_value("D_STARTOFFS", 0.75);
@@ -235,7 +219,7 @@ fn reversed_facts_project_onto_a_namespaced_editor_timeline() {
     )
     .insert(track.guid.clone(), track);
 
-    // 文档时间线：一条 ARA clip。媒体总长来自 ARA 源（映射阶段就有，与授权无关）。
+    // Document timeline: one ARA clip; total media length comes from the ARA source.
     let mut mapped: TimelineState = serde_json::from_value(serde_json::json!({
         "tracks":[{"id":"t","name":"T","order":0}],
         "clips":[{"id":format!("ara-item-{guid}"),"track_id":"t","name":"c","start_sec":0,
@@ -251,7 +235,7 @@ fn reversed_facts_project_onto_a_namespaced_editor_timeline() {
         .timeline
         .lock_or_recover_ranked(sync::LockRank::Timeline) = Some(mapped);
 
-    // 编辑器时间线：id 带 GUI namespace 前缀 —— 与 `rewrite_ids(to_ui=true)` 同形。
+    // Editor timeline: ids carry the GUI namespace prefix, same shape as `rewrite_ids(to_ui=true)`.
     let namespace = "hfs-ui-1-1-";
     let mut editor: TimelineState = serde_json::from_value(serde_json::json!({
         "tracks":[{"id":format!("{namespace}t"),"name":"T","order":0}],
@@ -267,11 +251,9 @@ fn reversed_facts_project_onto_a_namespaced_editor_timeline() {
         clip.normalize_takes();
     }
 
-    // 【为什么把断言包进 `catch_unwind`】`UiItem` 里的 `HostClipTarget` 持有
-    // `Arc<NativeHost>`；若它比夹具活得久，析构会经 vtable 回访**已释放**的夹具
-    // （测试进程 STATUS_ACCESS_VIOLATION，断言失败被 AV 盖掉，看不出真实原因）。
-    // 本文件其它用例插入的轨道 `items.clear()`，恰好绕开了这一点。这里先收尾、
-    // 再让断言失败照常冒泡 —— 于是失败时看到的是断言消息，不是访问违例。
+    // Assertions run inside `catch_unwind`: `UiItem`'s `HostClipTarget` holds an `Arc<NativeHost>`
+    // and dropping it after the fixture would call into freed memory (an access violation masks
+    // the real assertion failure). Clean up first, then let the failure propagate.
     let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         document.project_host_take_facts_locked(&mut editor);
         let clip = &editor.clips[0];
@@ -287,7 +269,7 @@ fn reversed_facts_project_onto_a_namespaced_editor_timeline() {
             clip.source_end_sec
         );
 
-        // 幂等：重复投影不得累积镜像（累积 = 又变正放）。
+        // Idempotent: repeated projection must not accumulate mirroring.
         document.project_host_take_facts_locked(&mut editor);
         let clip = &editor.clips[0];
         assert!((clip.source_start_sec - 0.25).abs() < 1e-9);

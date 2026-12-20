@@ -1,10 +1,12 @@
-//! 宿主中文音频对象ID定向回归：保存原字节，不放宽输出ASCII及非法输入防线。
+//! Host non-ASCII (Chinese) audio object ID regression: original bytes are kept; the output
+//! ASCII rule and the invalid-input defences are not relaxed.
 use ara2_bridge::core::{
     ApiGeneration, AraBool, AudioModificationProperties, AudioSourceProperties,
 };
 use std::ffi::CString;
 
-/// 只替换安全夹具的宿主ID字段，模拟REAPER真实非ASCII输入，而非绕过FFI属性复制。
+/// Replaces only the host ID fields of the safe fixture to mimic real non-ASCII REAPER input,
+/// without bypassing the FFI attribute copy.
 #[test]
 fn source_and_modification_host_ids_preserve_utf8_identity() {
     let source =
@@ -15,7 +17,8 @@ fn source_and_modification_host_ids_preserve_utf8_identity() {
     let modification_guard = modification.as_ffi();
     for text in ["E:\\音源\\ha.wav", "中文 ID 😀 组合e\u{301}"] {
         let id = CString::new(text).unwrap();
-        // SAFETY: raw结构/嵌套name与id都有有效存储，声明尺寸来自真实生成的FFI guard。
+        // SAFETY: the raw struct and nested name/id have valid storage; declared sizes come from
+        // the really generated FFI guard.
         let mut raw = unsafe { std::ptr::read(guard.as_ref().as_ptr()) };
         raw.persistentID = id.as_ptr();
         let owned = unsafe { AudioSourceProperties::copy_from_ffi(&raw) }.unwrap();
@@ -31,7 +34,8 @@ fn source_and_modification_host_ids_preserve_utf8_identity() {
         assert!(AudioModificationProperties::new(None, text).is_err());
     }
 }
-/// null/空串/无效UTF-8仍拒绝，不能为了宿主兼容制造虚假source身份。
+/// null / empty string / invalid UTF-8 are still rejected; no fake source identity for the
+/// sake of host compatibility.
 #[test]
 fn invalid_host_persistent_ids_are_still_rejected() {
     let source =

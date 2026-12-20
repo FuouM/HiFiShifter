@@ -1,26 +1,12 @@
-//! 让路用的按键词汇：一个按键的**跨平台身份**。
+//! Key vocabulary for relaying: the cross-platform identity of one key press.
 //!
-//! 【为什么用 DOM `KeyboardEvent.code` 而不是键码或"具名键 token"】`code` 是
-//! **与键盘布局无关的物理键名**（US 布局按 Q 键，AZERTY 上按同一个物理键，`code` 都是
-//! `KeyQ`）。它同时是页面**唯一**能稳定拿到的东西：`e.key` 会随布局与 Shift 变，
-//! `e.code` 不会。原生侧再把它翻成平台键码，因此判据只有一份、换算各写各的。
-//!
-//! 【为什么表里只有"具名键"】可打印字符是**打字**的领地：它们在插件里有自己的绑定
-//! （`s` 分割、`g` 编组），而未绑定的那些如果也让，插件窗口就变成一个透明的键盘
-//! 转发器 —— 用户在一个没有输入框的表面敲字，宿主要么没反应，要么执行一个他完全没
-//! 预期的动作。具名键没有这个歧义：没人会"在时间轴上打字"。
-//!
-//! 【为什么要有这张表】它同时是**白名单**（表外一律拒绝，不猜、不近似）与**跨语言
-//! 契约**（`frontend/src/services/hostKeyRelay.table.test.ts` 逐项比对前端的
-//! `RELAYABLE_CODES`）。两处漂移的表现是"按了没反应且没有任何提示" —— 最难查的一类。
+//! Design notes: docs/backend/hifishifter-plugin/editor/host_key_relay/strokes.md
 
 use serde_json::Value;
 use std::collections::HashSet;
 
-/// 可让路的按键，取值为 DOM `KeyboardEvent.code`。
-///
-/// 【为什么是字符串常量而不是枚举】枚举要求这里再写一遍"名字 → 变体"的映射，
-/// 于是"表里加了、映射忘了"成为一类只能靠测试发现的 bug。字符串表只有一处。
+/// Relayable keys as DOM `KeyboardEvent.code` values; a string table (not an enum) so there is
+/// one place to edit. Whitelist and cross-language contract with the frontend `RELAYABLE_CODES`.
 const CODES: &[&str] = &[
     "Space",
     "Enter",
@@ -79,15 +65,13 @@ const CODES: &[&str] = &[
     "NumpadDecimal",
 ];
 
-/// 一个可让路的按键。
-///
-/// 【为什么是 `&'static str` 而不是 `String`】它来自上面那张表，因此是**已经校验过**
-/// 的：类型本身保证"值一定在表里"，比一个到处可能被构造成表外值的 `String` 强。
+/// One relayable key; the `&'static str` comes from the table, so the type guarantees the value
+/// is in the table.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) struct KeyCode(&'static str);
 
 impl KeyCode {
-    /// DOM `code` → 键。表外一律 `None`（不猜、不近似）。
+    /// DOM `code` to key; anything outside the table is `None` (no guessing).
     pub(crate) fn parse(code: &str) -> Option<Self> {
         CODES
             .iter()
@@ -95,22 +79,19 @@ impl KeyCode {
             .map(|known| KeyCode(known))
     }
 
-    /// 回读原始 `code`（日志与 IPC 用）。
+    /// The original `code` (for logs and IPC).
     pub(crate) fn as_str(self) -> &'static str {
         self.0
     }
 }
 
-/// 表里的全部取值。
-///
-/// 【为什么只在测试构建里存在】生产代码读这张表的唯一方式是 `KeyCode::parse`；
-/// 把名字列出来只对"表是否自洽""与前端那张表是否一致"这两条断言有用。
+/// All values in the table; test builds only (production reads the table via `KeyCode::parse`).
 #[cfg(test)]
 pub(crate) fn relayable_codes() -> impl Iterator<Item = &'static str> {
     CODES.iter().copied()
 }
 
-/// 一次按键：具名键 + 四个修饰位。
+/// One key press: a named key plus four modifier bits.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub(crate) struct Stroke {
     pub(crate) code: KeyCode,
@@ -121,23 +102,14 @@ pub(crate) struct Stroke {
 }
 
 impl Stroke {
-    /// 裸键（无任何修饰）。
-    ///
-    /// 【为什么修饰键一律不让】重投窗口消息**不更新线程的异步键状态**：宿主读
-    /// `GetKeyState(VK_CONTROL)` 时看到的是"没按 Ctrl"，于是 `Ctrl+Home` 会被解释成
-    /// `Home`。异步键状态只由真实输入事件更新，而那条路（`SendInput`）要求先抢焦点 ——
-    /// 那是本功能明确不做的。所以"带修饰的键不能忠实转交"是 Win32 的语义限制，
-    /// 不是实现偷懒：与其送一个错的键，不如不送。
+    /// A bare key (no modifier). Reposted window messages do not update the thread's async key
+    /// state, so `Ctrl+Home` would read as `Home`; a Win32 limit, not laziness.
     pub(crate) fn is_bare(&self) -> bool {
         !self.ctrl && !self.shift && !self.alt && !self.meta
     }
 
-    /// 从 IPC 载荷解析。缺修饰字段按 `false`。
-    ///
-    /// 【为什么同时接受平铺与嵌套两种形状】修饰位现在由前端**摊平**发送
-    /// （`{ code, action, ctrl, shift, alt, meta }`）。此前它们被包在 `mods` 里，而这里
-    /// 只读平铺字段 —— 于是每一个修饰位都被静默读成 `false`。同时读两种形状，是为了让
-    /// 一个还没更新的页面也不会把组合键降级成裸键（那比不让更糟：宿主会执行另一个命令）。
+    /// Parses an IPC payload; missing modifier fields are `false`. Accepts flat and nested
+    /// (`mods`) shapes so an outdated page never downgrades a chord to a bare key.
     pub(crate) fn from_json(value: &Value) -> Option<Self> {
         let code = KeyCode::parse(value.get("code")?.as_str()?)?;
         let nested = value.get("mods");
@@ -158,24 +130,15 @@ impl Stroke {
     }
 }
 
-/// **插件自己占用的**按键集合（`host_key_owned_set` 的产物）。
-///
-/// 【为什么是"占用"而不是"可让"】可让的集合是**未绑定**的那些键 —— 它是一个补集，
-/// 没法枚举（用户随时可能改键，字母数字的取值空间也不是有限表）。而"插件占用了哪些键"
-/// 恰好是有限的、且前端本来就算得出来的那份（合并后的键位表）。
-///
-/// 于是原生的闸门是：**拒绝投递一个在已占用集合里的键**。它防的是"页面凭一次 invoke
-/// 就借宿主的手按一个它自己也在用的键"（最坏的情形是 `Delete`：插件删片段，宿主删
-/// 它自己的对象）。它**只拦入口 B**（未绑定键），理由见
-/// [`OwnedStrokes::blocks_unbound_relay`]。
+/// The set of keys the plugin itself owns (product of `host_key_owned_set`). The native gate
+/// rejects relaying an owned key, but only for entry B; see
+/// [`OwnedStrokes::blocks_unbound_relay`].
 #[derive(Default, Clone, Debug)]
 pub(crate) struct OwnedStrokes(HashSet<Stroke>);
 
 impl OwnedStrokes {
-    /// 解析 `[ { code, ctrl, shift, alt, meta } ]`。
-    ///
-    /// 上限 128 条：默认表是 81 条真实绑定，用户再加也到不了这个量级；
-    /// 没有理由接受一份任意长的清单。
+    /// Parses `[ { code, ctrl, shift, alt, meta } ]`; capped at 128 entries (the default table
+    /// has 81 bindings).
     pub(crate) fn from_json(value: &Value) -> Self {
         let mut set = HashSet::new();
         for item in value.as_array().into_iter().flatten().take(128) {
@@ -190,11 +153,8 @@ impl OwnedStrokes {
         self.0.len()
     }
 
-    /// 集合是否还是空的（= 前端还没发布过）。
-    ///
-    /// 【为什么空集合要"拒绝一切"】空意味着"我们还不知道插件占用了什么"。此时放行
-    /// 等于把闸门整个拆掉（页面出 bug 时会借宿主的手按任何键）；拒绝只会让让路暂时
-    /// 不生效 —— 而前端在挂载时就会发布，这个窗口是毫秒级的。保守的方向只有一种。
+    /// Whether the set is still empty (the frontend has not published yet); an empty set rejects
+    /// everything (the conservative direction).
     pub(crate) fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
@@ -203,13 +163,9 @@ impl OwnedStrokes {
         self.0.contains(stroke)
     }
 
-    /// 【一致性闸】这条投递要不要在原生侧拦下。
-    ///
-    /// 只拦**入口 B**（`action` 为空 = 未绑定键）："没有任何绑定命中"是前端刚判定完
-    /// 的事实，这里复核一次，防的是两侧键表漂移。**入口 A（命中了绑定但能力矩阵拒绝）
-    /// 豁免**：它的键按定义都在本集合里 —— 两者来自同一份键位表，闸它等于把入口 A
-    /// 全部拒死。键虽然挂在插件的动作上，插件却已经声明"这件事归宿主做"
-    /// （transport / 节拍器 / 本地录音三族），此刻它并没有被插件占用。
+    /// Consistency gate: whether native code should block this relay. Blocks only entry B
+    /// (`action` empty = unbound key); entry A is exempt because its keys are by definition in
+    /// this set. See the design notes.
     pub(crate) fn blocks_unbound_relay(&self, action: &str, stroke: &Stroke) -> bool {
         action.is_empty() && (self.is_empty() || self.contains(stroke))
     }

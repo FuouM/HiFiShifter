@@ -1,13 +1,8 @@
-//! 插件里的 VocalShifter 剪贴板粘贴（参数线路径）。
+//! VocalShifter clipboard paste in the plugin (parameter-curve path only).
 //!
-//! 【为什么这条命令必须存在】桌面端有它、插件端没有，于是同一份快捷键在插件里
-//! 只会得到一句 Command unavailable。插件不能"建轨 + 导入媒体"，但它完全能写
-//! 自己的参数曲线 —— 这正是 VocalShifter 剪贴板最常用的那部分（音高线、音量、
-//! 声像、共振峰）。能做到的那一半必须真的做到，剩下的一半要给出**可解释的**拒绝。
-//!
-//! 【写路径】只经 params::set_param_frames_with_present：它落在 ParamAuthority
-//! 的唯一写入口（write_range）上，显示数组由 materialize_views_locked 自然派生。
-//! 这里**不**直接改 params_by_root_track —— 那条路会在下一次投影时被覆盖。
+//! Writes only via `params::set_param_frames_with_present` (the single `ParamAuthority` write
+//! entry); never edit `params_by_root_track` directly, the next projection overwrites it.
+//! Project pastes are rejected with a stable error code.
 
 use hifishifter_kernel::editor::clipboard_paste::{plan_paste, PastePoint};
 use hifishifter_kernel::editor::{params, ParamSelectionWindow, SelectionFrameRange};
@@ -23,7 +18,7 @@ struct PasteArgs {
     active_param: Option<String>,
 }
 
-/// 粘贴一次剪贴板内容。
+/// Pastes the current clipboard content.
 pub(crate) fn paste_vocalshifter_clipboard(
     session: &super::session::EditorSession,
     input: &Value,
@@ -38,8 +33,8 @@ pub(crate) fn paste_vocalshifter_clipboard(
         }
     };
     if kind == hifishifter_clipboard::vocalshifter::VsClipboardKind::Project {
-        // 如实拒绝：工程粘贴要建轨、建 item、导入媒体，这三件事在插件里都没有
-        // 宿主入口。返回稳定错误码，前端据此给"请改为复制参数线"的操作提示。
+        // Reject honestly: a project paste needs track creation, items and media import, none
+        // of which has a host entry in the plugin. The frontend maps the code to a hint.
         return Ok(json!({
             "ok": false,
             "error": "clipboard_scope_unsupported",
@@ -62,7 +57,7 @@ pub(crate) fn paste_vocalshifter_clipboard(
     let window = ParamSelectionWindow::new(selection, None, None);
 
     let param = match args.active_param.as_deref().unwrap_or("pitch") {
-        // 旧版 NSF-HiFiGAN 专有参数名：按共通音量参数处理。
+        // Legacy NSF-HiFiGAN parameter name: treated as the common volume parameter.
         "hifigan_volume" => "volume",
         other => other,
     };
@@ -133,11 +128,12 @@ pub(crate) fn paste_vocalshifter_clipboard(
     Ok(result)
 }
 
-/// 非 pitch 参数的可用性判据（与桌面端同一份）。
+/// Availability rule for non-pitch parameters (same as desktop).
 ///
-/// volume / pan / dyn 是混音阶段施加的通用参数，任何算法都成立；
-/// formant_shift_cents 只在 vslib 与 nsf-hifigan 两条链路上有意义；
-/// 其余曲线只有 vslib 认识 —— 插件不随附 vslib，因此它们恒不可用。
+/// volume / pan / dyn are mix-stage parameters valid for any algorithm;
+/// formant_shift_cents only matters on the vslib and nsf-hifigan chains;
+/// the other curves are known only to vslib, which the plugin does not ship, so they are
+/// always unavailable.
 fn param_is_supported(param: &str, algorithm: Option<&PitchAnalysisAlgo>) -> bool {
     match param {
         "pitch" | "volume" | "pan" | "dyn" => true,
@@ -149,11 +145,10 @@ fn param_is_supported(param: &str, algorithm: Option<&PitchAnalysisAlgo>) -> boo
     }
 }
 
-/// 剪贴板点 → 规划器的锚点。
+/// Clipboard point -> planner anchor.
 ///
-/// 【为什么 disabled 在非 pitch 参数上直接丢弃】禁用点表达的是"这一帧不要编辑"。
-/// pitch 的基线是原始音高线，写入 present=false 正好回到它；其它曲线的基线是
-/// 默认值，present=false 会把用户已有的曲线擦成默认值 —— 那不是"不编辑"。
+/// Disabled points are dropped for non-pitch parameters: "present=false" would erase the
+/// user's existing curve to its default, which is not "do not edit".
 fn to_paste_points(
     points: &[hifishifter_clipboard::vocalshifter::VsClipboardPoint],
     param: &str,

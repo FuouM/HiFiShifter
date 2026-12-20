@@ -1,36 +1,25 @@
-//! `EditorSession` 的 **装载/导入域命令**：文档装配（`ensure_loaded`）、capture
-//! 时间线装载、素材路径物化、ID 重写、宿主事实投影、导入就绪播报。
+//! Load / import-domain commands of `EditorSession`: document assembly (`ensure_loaded`),
+//! capture timeline loading, source path materialization, ID rewriting, host fact projection,
+//! import-ready announcements.
 //!
-//! 【为什么单独一个文件】装载是"宿主模型 → TimelineState"的单向累积路径
-//! （判据见 `docs/host-extension-boundary.md`）。方法自 `session.rs` 的巨型
-//! `impl` 块机械搬家而来 —— 会话语义不动。
+//! Design notes: docs/backend/hifishifter-plugin/editor/session/import.md
 
 use super::*;
 use hifishifter_plugin_core::sync;
 
-/// "等一次组装"的预算（毫秒）。
-///
-/// 【为什么是 3 秒】正常的一轮组装在 20~120 ms 内完成（见 `should_defer_assembly`
-/// 的既有取舍），而现场那种"永远不收敛"的形状是以**十秒**计的。3 秒足够覆盖一次
-/// 正常的延迟组装，又能在用户还盯着那条线的时候就把读数翻出来。
+/// Budget (ms) for "waiting for one assembly" (3 s covers a normal deferred assembly).
 pub(crate) const ASSEMBLY_PENDING_BUDGET_MS: u64 = 3_000;
 
-/// 墙钟毫秒（只用于"等了多久"这类读数）。
-///
-/// 【为什么可以用墙钟】它只回答"这次等待是不是已经超过预算"，而超预算的后果是
-/// "保留旧键、记一条 warn" —— 一次校时跳变最多让某次等待提前或延后结束一次，
-/// 不会改变数据。反过来，进程内单调钟在这里不可用：它从 0 起算，于是"多久"在
-/// 进程刚起来的那三秒里恒为 0，边界条件根本到不了（连测试都无法构造）。
+/// Wall-clock milliseconds, only for "how long did we wait" readings (a clock jump can at worst
+/// end one wait early or late; a process-monotonic clock would read 0 right after start).
 pub(crate) fn session_now_ms() -> u64 {
     hifishifter_host_link::now_ms()
 }
 
 impl EditorSession {
-    /// 把文档（宿主 id 空间）的根参数装进本会话（UI id 空间）的时间线。
-    ///
-    /// 【为什么必须映射而不是整份替换】文档的根键是 `track`，本会话的是
-    /// `{namespace}track`（见 `rewrite_ids`）。直接赋值会让根凭空消失：分析轮次
-    /// 找不到它、`pitch_orig_key` 永远是 None，界面停在"在分析"。
+    /// Install the document's (host id space) root params into this session's (UI id space)
+    /// timeline. Must map, not replace: document keys are `track`, ours `{namespace}track`
+    /// (see `rewrite_ids`).
     pub(super) fn install_document_params(
         &self,
         timeline: &mut TimelineState,
@@ -41,12 +30,11 @@ impl EditorSession {
             .iter()
             .map(|track| track.id.clone())
             .collect::<std::collections::BTreeSet<_>>();
-        // 【锁序：timeline → pitch_assembly_pending】后者只在这里被取，永不回头取
-        // timeline，因此不存在反向路径。它也不跨任何宿主调用。
+        // Lock order: timeline -> pitch_assembly_pending (the latter never takes timeline back,
+        // and is never held across host calls).
         let mut pending = self.pitch_assembly_pending.lock_or_recover();
-        // 【为什么是逐根补丁而不是整表替换】合成视图只包含"这一轮算得出来"的根
-        // （缺基线的根会被跳过）。整表替换会把缺席的根**直接删掉**，界面上的那条
-        // 参数线随之消失 —— 用户看到的就是"切屏回来线少了一条"。
+        // Patch per root, not replace the table: the composed view only has roots computable
+        // this round, and replacing would delete absent roots (their parameter line vanishes).
         for (root, entry) in params.iter() {
             let namespaced = format!("{}{root}", self.namespace);
             let key = if live.contains(&namespaced) {
@@ -55,41 +43,24 @@ impl EditorSession {
                 root.clone()
             };
             if live.contains(&key) {
-                // 【键必须与**本投影**算出来的一致（I6）】
-                //
-                // 键是"这份时间线的投影"的函数，不是曲线的属性。文档侧的键是在**另一份
-                // 投影**上算出来的（曾经少几条 clip：认领不到 region 的 item 不在
-                // `clip_ids` 里）。把两份投影的键放进同一个槽位轮流写，就是现场那条
-                // 每秒 4.5 次的 INVALIDATE + 每秒 300 行 [pitch:trim] 的闭环。
-                //
-                // 现在投影只有一份（`pitch_source_projection`），两份键**在结构上**相等；
-                // 这里再逐次核对一遍：相等才保留，不相等就丢弃并留一行读数。于是"两份
-                // 投影又分叉了"这件事从"每轮静默重组装"变成"一条日志 + 门禁闭着等一次
-                // 组装"，而下一次同类回归会在第一次报障时就被指认出来。
-                //
-                // 【为什么不能无条件置空】`pitch_orig_key` 的语义是"**已经组装好**的
-                // 原线是哪一份"。无条件置空会让渲染门禁在两次参数取数之间一直闭着；
-                // 而无条件按本投影写，又会让"还没组装过"被说成"已组装"（`pitch_orig`
-                // 还是全 0，但键说它是最新的）—— 那会让渲染拿一条空原线开工。
+                // I6: the key must equal the one computed on **this projection**. Keys are a
+                // function of the projection, not of the curve; two projections writing one slot
+                // in turn caused an INVALIDATE / re-assembly loop. Equal: keep; unequal: drop and
+                // log one line. Never blindly clear (the render gate would stay closed) and never
+                // blindly write (an unassembled all-zero line would be called "assembled").
                 let mut entry = entry.clone();
                 let local_content =
                     hifishifter_kernel::pitch_analysis::build_root_pitch_key(timeline, &key);
-                // 【不再算"本地布局键"】它曾经在这里被盖进 `entry.pitch_layout_key`，
-                // 而那份曲线是按**文档侧**的布局组装的 —— 于是组装器认为"已是最新"，
-                // 移动/拉伸之后永远不再重组装。布局键只有一个来源：组装器。
+                // No local layout key: the only source of the layout key is the assembler.
                 match entry.pitch_orig_key.as_deref() {
-                    // 还没组装过：保持"没有"。
+                    // Never assembled: keep "none".
                     None => {
                         pending.remove(&key);
                         entry.pitch_orig_pending_since_ms = None;
                     }
                     Some(document_key) if document_key == local_content => {
-                        // 【内容一致 ≠ 布局一致】内容键刻意不含工程位置（移动/拉伸不改它），
-                        // 所以这条分支在**每一次几何变化之后**都会命中。上一轮在这里把
-                        // `pitch_layout_key` 换成"本投影现算的布局"—— 曲线还是旧的，
-                        // 键却说是新的 ⇒ `build_pitch_job` 判定"已是最新" ⇒ 唯一的重组装
-                        // 路径被永久短路。现在这里**什么都不改**：布局键由组装器写，它在
-                        // 这一轮之后会自己发现布局失配并重装。
+                        // Same content does not mean same layout: change nothing here, the
+                        // assembler writes the layout key and re-assembles on mismatch.
                         pending.remove(&key);
                         entry.pitch_orig_pending_since_ms = None;
                     }
@@ -98,15 +69,11 @@ impl EditorSession {
                             timeline, &key,
                         )
                         .count();
-                        // 【两种失配必须分开】见 `TrackParamsState::pitch_projection_fingerprint`：
-                        //   * 同一份投影、不同内容/几何 ⇒ 真的需要重组装（丢键）；
-                        //   * 两份投影的 clip 集合不同 ⇒ 这一轮的键不可比。丢键会把
-                        //     "还没对齐"记成"要重组装"，而重组装要等的正是那份永远等不到的
-                        //     输入 —— 界面于是把原线画成"未组装"的半透明状态，用户看到的
-                        //     就是"移动 clip 之后原线不更新"。
-                        //
-                        // 【没有指纹 ⇒ 按"同一份投影"处理】旧载荷没有这一格；对它们保持
-                        // 既有行为（丢键、等一次组装），而不是猜"分叉了"。
+                        // Two mismatches must be told apart (see
+                        // `TrackParamsState::pitch_projection_fingerprint`): same projection with
+                        // different content/geometry needs re-assembly (drop the key); different
+                        // clip sets make this round's keys incomparable. No fingerprint (old
+                        // payload) is treated as "same projection".
                         let local_fingerprint =
                             hifishifter_kernel::pitch_analysis::projection_fingerprint(
                                 timeline, &key,
@@ -118,17 +85,9 @@ impl EditorSession {
                                     document_fingerprint == local_fingerprint
                                 });
                         if same_projection {
-                            // 【同一份投影、不同内容键 ⇒ 记"在等一次组装"，但不丢键】
-                            //
-                            // 旧实现在这里把两个键都置空，用"键为空"表达"要重组装"。
-                            // 那让同一个字段背上了两种含义，而两种含义的下游完全相反：
-                            // `get_param_frames` 把它读成"没有原线"（回空 `orig`），
-                            // 渲染门禁把它读成"要等分析"（这条轨不出声）。
-                            //
-                            // 现在"在等"由 `pitch_orig_pending_since_ms` 单独表达；
-                            // 键保留 ⇒ 线是旧的，但看得见、也能渲染 —— 与下面超预算分支
-                            // 的取舍一致，只是等待的起点仍然被记下来（否则"等了多久"
-                            // 无从回答）。
+                            // Same projection, different content key: record "waiting for an
+                            // assembly" in `pitch_orig_pending_since_ms` but keep the key (a stale
+                            // line is visible and renderable).
                             let started =
                                 *pending.entry(key.clone()).or_insert_with(session_now_ms);
                             let waited = session_now_ms().saturating_sub(started);
@@ -158,29 +117,13 @@ impl EditorSession {
                                          local={local_content:.12}…)"
                                     ),
                                 );
-                                // 【**不丢键**】见 `RootBaseline` / I6：`pitch_orig_key`
-                                // 为 `None` 只该表示"这条根真的还没有任何原线数据"。
-                                // 用它表达"需要重新组装"有两个代价：
-                                //   * `get_param_frames` 回一份空 `orig`，前端按"同窗口
-                                //     空响应"保留旧数组 —— 于是界面与后端对"线是哪一份"
-                                //     各执一词（S1 + S2）；
-                                //   * 渲染门禁（`root_pitch_assembly_pending`）以"键为空"
-                                //     为判据，于是这条轨在组装跑完之前完全不出声。
-                                //
-                                // 保留旧键的效果是"线是旧的，但看得见、也能渲染"，与超预算
-                                // 分支的取舍一致。重组装不会因此被跳过：`build_pitch_job`
-                                // 拿**本投影现算的**内容键与 entry 里的旧键比，两者不同就排一次
-                                // 组装，与键是否为空无关。
+                                // Do not drop the key (see `RootBaseline` / I6): `None` only means
+                                // "no original line data at all". Re-assembly is not skipped:
+                                // `build_pitch_job` compares the freshly computed content key.
                             }
                         } else {
-                            // 【投影分叉：一个键都不写】见 `pitch_ledger`：曲线与"它属于
-                            // 哪一份布局"是不可分割的一对。上一轮这里写入了
-                            // `pitch_orig_key = Some(local_content)`，却没有对应的曲线 ——
-                            // 比丢键更糟：丢键至少会触发一次组装，而"键在、曲线不在"
-                            // 让这条根永久停在"已组装"上，界面画的是上一份布局的线。
-                            //
-                            // 现在保留**文档侧的**键与曲线（它们是一起组装出来的），
-                            // 只记一条读数。等两份投影对齐，下一轮自然收敛。
+                            // Projections diverged: write no key (see `pitch_ledger`); keep the
+                            // document-side key and curve and only log one line.
                             pending.remove(&key);
                             entry.pitch_orig_pending_since_ms = None;
                             hifishifter_kernel::log_limiter::emit_limited_key(
@@ -212,7 +155,8 @@ impl EditorSession {
             return self.load_capture_timeline(force);
         }
         let document = self.require_document()?;
-        // GUI清单有独立代次：粘贴/删除可以先于ARA模型回调，不能被模型缓存早退吞掉。
+        // The GUI inventory has its own generation: paste/delete may precede the ARA model
+        // callback and must not be swallowed by the model cache's early return.
         if self.loaded.lock_or_recover().initialized
             && document.renderer_owners().is_empty()
             && !self
@@ -253,41 +197,24 @@ impl EditorSession {
                 return Ok(());
             }
         }
-        // generation 未应用不等于宿主冲突：workspace_snapshot 会把本地曲线
-        // 叠加到最新宿主几何上。只有 ARA 还没有重新交付输入时才暂缓重载。
-        //
-        // 【为什么"会话中未就绪"不是冲突】`ready` 的语义是"ARA 是否已重新交付可用输入"，
-        // 会被会话内的**真实内容变化**（几何、增删 region、源内容）按回 `false`。
-        // 但那时宿主只是还没发 `endEditing` —— 这是必然收敛的**暂缓**，不是需要用户
-        // 处置的冲突。此前二者共用一个 `ready`，于是用户每做一次编辑都撞一串
-        // "尚未应用：Conflict: host changed"（自伤：插件自己的写回触发了它）。
-        // 现在：会话中保留已有时间线，等 `endEditing` 自己收敛；只有**不在会话中**
-        // 却拿不到输入，才是真正的宿主冲突。从未加载过时仍必须继续往下走，
-        // 否则界面永远空白。
+        // An unapplied generation is not a host conflict (`workspace_snapshot` overlays local
+        // curves on the latest geometry); reload is only deferred while ARA has not re-delivered
+        // input. "Not ready within a session" is a convergent deferral (waiting for
+        // `endEditing`), not a conflict; only "not in a session and no input" is a real one.
+        // Never loaded yet: continue, or the UI stays blank.
         if !force && !document.model_settled.load(Ordering::Acquire) {
             if document.editing_session.load(Ordering::Acquire) {
                 if self.loaded.lock_or_recover().initialized {
                     return Ok(());
                 }
             } else if !document.workspace_timeline()?.clips.is_empty() {
-                // 【为什么不再一律返回 Conflict】宿主改完内容后可能既不发
-                // `endEditing` 也不发 `notifyModelUpdates`（后台恢复、工程加载的
-                // 中段）。那不是用户能处置的冲突 —— 报错只会让窗口永久停在旧读数上，
-                // 而每一次后续操作都重复同一个错误。只要**我们确实观察到了**这次
-                // 内容变化（`last_content_change` 有记录），就继续用最后一份已发布的
-                // 时间线刷新界面（本地曲线仍叠加在上面），等宿主收口后由
-                // `remap_and_log` 自然覆盖。
-                //
-                // 没有观察记录却拿到 `ready == false` 才是真冲突：那说明宿主声称
-                // 输入不可用，而我们没有任何可归因的变化 —— 报出来，不要静默。
-                // 【T2：先问"输入到底卡在哪一步"，再决定要不要报冲突】
-                // `ready == false` 有三种完全不同的成因，此前共用一条 Conflict：
-                //   * 宿主暂时收回了样本访问 / 还没读出 PCM（`AwaitingSamples`）——
-                //     **不是冲突**，等一个 tick 就会好，报错只会让窗口停在旧读数上；
-                //   * 宿主还没交付任何音频源（`AwaitingRegions`）—— 同上；
-                //   * 授权在却读不出来（`Degraded`）—— 真故障，但它是**可行动**的，
-                //     该由 `host_audio` 的分类说清楚，而不是一句"host changed"。
-                // 只有"既没有读数、也没有观察记录"才保留原来的 Conflict 语义。
+                // Not always a Conflict: the host may send neither `endEditing` nor
+                // `notifyModelUpdates` (background restore, mid project load). If we observed the
+                // content change (`last_content_change`), refresh from the last published
+                // timeline. T2: ask where the input is stuck first: `AwaitingSamples` /
+                // `AwaitingRegions` are not conflicts (wait a tick), `Degraded` is a real,
+                // actionable fault classified by `host_audio`; only "no reading and no
+                // observation" keeps the Conflict semantics.
                 let verdict = document.input_verdict();
                 let known_cause = matches!(
                     verdict,
@@ -330,19 +257,16 @@ impl EditorSession {
         }
         let (snapshot, scope, view) = document.workspace_snapshot()?;
         let mut timeline = snapshot.timeline;
-        // 快照冻结take权威；先重建扁平投影，再判断真实的倒放/组合倍率。
+        // The snapshot freezes the take authority; rebuild the flat projection first, then
+        // judge the real reverse / combined rate.
         for clip in &mut timeline.clips {
             clip.normalize_takes();
         }
-        // 正向倍率交给原kernel保调处理，不能再把全部拉伸挡在GUI外。
-        //
-        // 【倒放为什么不再是整份失败，也不再隔离】倒放是**宿主**的既有状态（REAPER 的
-        // `SOURCE SECTION MODE` / 负 `PLAYRATE`），用户没做错任何事；而此前这里一句
-        // `any(reversed)` 就 `Err`，于是"一个片段倒放"升级成"整个插件打不开"。
-        // 隔离（`ReversePolicy::Isolate`）只解决了"不打死会话"，代价是倒放片段永远
-        // 渲染不出来。F-4 已判明 ARA 报的是**镜像坐标**，播种层
-        // （`project_host_take_facts_locked`）据此把窗口翻回正向，内核的倒放数学
-        // 自会反向取窗 —— 所以现在**照常物化**（`Materialize`），倒放片段真的会渲染。
+        // Forward rates go to the kernel pitch-keeping path. Reversal is existing **host** state
+        // (REAPER `SOURCE SECTION MODE` / negative `PLAYRATE`), not a user error: it is
+        // materialized as usual (`ReversePolicy::Materialize`). ARA reports **mirrored
+        // coordinates** (F-4); the seeding layer (`project_host_take_facts_locked`) flips the
+        // window back forward and the kernel reverse math takes the window backwards.
         if timeline.target_param_frames(timeline.frame_period_ms()) > 1_000_000 {
             return Err("ARA editor parameter frame budget exceeded for project span".into());
         }
@@ -355,7 +279,8 @@ impl EditorSession {
                 planes: &pcm.planes,
             })
             .collect();
-        // 内容hash决定私有分析路径；model/edit代次和项目位置不应制造新的F0缓存身份。
+        // The content hash decides the private analysis path; generations and project position
+        // must not create a new F0 cache identity.
         let dir = self.pcm_dir.join("sources");
         let bytes: usize = snapshot
             .sources
@@ -436,23 +361,20 @@ impl EditorSession {
                 hifishifter_kernel::editor::host_pcm::ReversePolicy::Materialize,
             )?
         };
-        // 旧状态或同URI换音频的原线不能假报就绪；已有完整clip cache由actor重新组装。
-        //
-        // 【为什么这里要撤销"放弃等待"】这一刻是"该为新素材重新分析"的唯一语义点：
-        // 上一轮素材上卡死的分析结论不该跟着新素材走，否则新录的东西会被当成
-        // "算不出来"，直接降级渲染（见 `analysis_abandoned` 的字段说明）。
+        // Stale state or a same-URI audio swap must not falsely report ready (the actor
+        // re-assembles from a complete clip cache). Revoke "gave up waiting" here: this is the
+        // only semantic point for re-analysis on new material (see `analysis_abandoned`).
         self.analysis_abandoned.lock_or_recover().clear();
-        // 【T1：这里**不再**清 `pitch_orig_key`】旧实现在加载时逐根清显示层的键，
-        // 那是 R1 的起点。失效判据现在归基线层：`RootBaseline::pitch_key` 与
-        // `build_root_pitch_key` 同源，分析流水线每次组装都会重算它。
-        // （同一源换 PCM 的失效尚未接上 —— 见 Plan §9.2 的未完成项。）
+        // T1: `pitch_orig_key` is not cleared here; invalidation belongs to the baseline layer
+        // (`RootBaseline::pitch_key` shares its source with `build_root_pitch_key`). Same-source
+        // PCM swap invalidation is not wired yet (Plan 9.2).
         self.rewrite_ids(&mut timeline, true);
         self.retain_display_waveforms(&mut timeline, false);
         document.present_host_inventory(&mut timeline, &self.namespace);
         self.publish_host_tracks();
         document.present_private_groups(&mut timeline, &self.namespace);
-        // 【必须成对】清单写的是宿主**镜像**坐标，这一步把倒放窗口翻回正向 ——
-        // 少了它，界面上的倒放窗口就与真实声音不一致（见 `project_host_facts`）。
+        // Must be paired: the inventory holds host mirrored coordinates, this flips reversed
+        // windows back (see `project_host_facts`).
         self.project_host_facts(&mut timeline);
         Self::restore_materialized_source_paths(&mut timeline, &reverse_paths);
         self.retain_display_waveforms(&mut timeline, true);
@@ -460,7 +382,7 @@ impl EditorSession {
             &document.edits.lock_or_recover_ranked(sync::LockRank::Edits),
             &mut timeline,
         );
-        // 音频迟到只能补齐资源，不能把用户已选中的新粘贴片段跳回首个clip。
+        // Late audio only completes resources; it must not move the selection to the first clip.
         {
             let previous = self
                 .timeline
@@ -519,45 +441,32 @@ impl EditorSession {
         };
         *self.error.lock_or_recover() = None;
         self.clear_render_error();
-        // 【不要在这里宣告"音频已应用"】`applied` 的语义是"这一代的**音频**已经发布"，
-        // 而本函数只装载了编辑/时间线状态。旧实现在这里直接写 `applied = generation`，
-        // 于是任何一次重载（宿主回写、焦点切换、模型回调）都会把"还没重算的音频"
-        // 记成已应用 —— 自动渲染的等待循环因此提前放行，用户听到的是上一版声音。
-        // 真正的写入者是渲染完成分支（见 `complete_render` 的 Ok 分支）。
+        // Do not declare "audio applied" here: `applied` means this generation's **audio** was
+        // published; the writer is the render completion branch (`complete_render`).
         self.peaks.lock_or_recover().clear();
-        // snapshot返回后UI缓存可能再次更新，强制下一轮按短事务版本同步，不能吞掉该变化。
+        // The UI cache may update again after the snapshot returns: force the next round to sync
+        // by the short-transaction version so the change is not swallowed.
         self.ui_geometry_version.store(0, Ordering::Release);
         self.ui_presentation_version.store(0, Ordering::Release);
         self.complete_cached_analysis();
         self.schedule_analysis();
-        // 【几何/内容一变就把曲线推出去】见 `emit_clip_pitch_data_if_changed`：
-        // 前端的参考线是"推来的"，不是"补来的" —— 补取只补从来没有过的那几条。
+        // Push curves on any geometry/content change (`emit_clip_pitch_data_if_changed`).
         self.emit_clip_pitch_data_if_changed();
-        // 【只有 GUI 真的会看到区别时才请求合成、才通知】见 `notified_fingerprint`。
-        //
-        // 此前这两件事无条件做：一次"版本号动了但内容没动"的重载会既排一次合成
-        // （`render_requested` ⇒ 状态栏的 `rendering=1` 永远为真 ⇒ 一直显示"加载中"）
-        // 又让前端重取一份整图。而重载本身可能就是被那份重取推动的 —— 环闭合。
+        // Only request synthesis / notify when the GUI would see a difference (see
+        // `notified_fingerprint`), or a version-only reload loops with the frontend re-fetch.
         if self.notify_timeline() {
             self.render_requested.store(true, Ordering::Release);
         }
         Ok(())
     }
 
-    /// Capture 形态的加载：几何来自捕获存储，参数保留本会话已编辑的曲线。
-    ///
-    /// 【为什么每次都重建几何】捕获存储只有"活动 take"这一个版本量，没有 ARA 那样的
-    /// 多级代次。重建的代价被 `materialize` 的内容寻址摊平（同一份 PCM 直接复用已有的
-    /// 分析副本，见 `host_pcm::matches_authorized_pcm`），收益是"录制结束 / 切换 take /
-    /// 清空之后界面必然跟着变"—— 不需要再维护一条失效通知通道。
-    ///
-    /// 【为什么参数要**保留**】`params_by_root_track` 是用户在这个会话里做的编辑，而捕获
-    /// 存储产出的时间线只有几何：整份替换会把曲线清掉（那正是"改了音高，一录就又没了"
-    /// 那类不可见错误）。轨道身份（`capture-track`）跨 take 稳定，因此按键保留是安全的。
+    /// Capture-form load: geometry comes from the capture store, edited curves of this session
+    /// are kept (keyed by the take-stable `capture-track` identity). Geometry is rebuilt every
+    /// time because the store has a single version quantity; `materialize` is content-addressed.
     fn load_capture_timeline(&self, force: bool) -> Result<(), String> {
         let owner = self.capture_owner().ok_or("capture host is gone")?;
-        // 【为什么版本是"素材代次"而不是 take 号】投影跨全部 take（后录的胜出），
-        // 删掉一个较早的 take 同样会改变时间线 —— 而那一刻 take 号没变。
+        // Version = material generation, not take number: deleting an earlier take changes the
+        // timeline too.
         let version = owner.capture().revision();
         {
             let loaded = self.loaded.lock_or_recover();
@@ -566,14 +475,11 @@ impl EditorSession {
             }
         }
         let (timeline, sources) = owner.capture().session_timeline();
-        // 【为什么恢复载荷要并进 `kept`】它必须与"本会话已编辑的曲线"走同一条规整
-        // （`ensure_params_for_root`）。直接 insert 会绕过那一步，曲线长度对不上工程时
-        // 界面会画到末尾之外。存档只在工程打开时到达，此时 `kept` 为空，因此让 `kept`
-        // 覆盖存档是安全的：真同时存在时，用户当前的编辑更权威。
+        // The restore payload merges into `kept` so it goes through the same normalization
+        // (`ensure_params_for_root`); current user edits win over the archive.
         let mut restored = self.pending_capture_edits.lock_or_recover().take();
-        // 【为什么在这里绑定命名空间】载荷里的键是稳定的（不带 `hfs-ui-...-`），而
-        // 下面 `rewrite_ids` 会把投影时间线改写成**当前会话**的命名空间。不绑定，
-        // `kept.get(root)` 永远 miss —— 那正是"重开工程参数全丢"的直接原因。
+        // Bind the namespace here: payload keys are stable, `rewrite_ids` below rewrites the
+        // projection into the current namespace; otherwise `kept.get(root)` always misses.
         if let Some(edits) = restored.as_mut() {
             edits.bind_to_namespace(&self.namespace);
         }
@@ -610,11 +516,10 @@ impl EditorSession {
             hifishifter_capture::budget::global_budget().limit(),
             hifishifter_kernel::editor::host_pcm::ReversePolicy::Materialize,
         )?;
-        // 先命名空间化，再按键对曲线 —— 保留的那份键已经是命名空间化的。
+        // Namespace first, then match curves by key (kept keys are already namespaced).
         self.rewrite_ids(&mut timeline, true);
-        // 【非 ARA：宿主 MIDI 是时间线的一部分】普通插入没有 ARA region，音频投影
-        // 里不会有任何 MIDI item。工作区刷新失败只记日志：Capture 音频仍然可用，
-        // 不能因为“宿主没有 MIDI”把整条时间线判失败。
+        // Non-ARA: host MIDI is part of the timeline. A workspace refresh failure only logs
+        // (Capture audio stays usable).
         if let Err(error) = self.refresh_host_midi_workspace(&owner) {
             log::debug!("[midi] host MIDI workspace unavailable: {error}");
         } else {
@@ -626,9 +531,9 @@ impl EditorSession {
                 );
             });
         }
-        // 【内容身份跟着 PCM 走】Capture 的分析缓存键优先读 content_id；这里再写
-        // 内容哈希指纹，保证“同 take 号、不同内容”必定 miss，“同内容、不同 take”
-        // 必定 hit。ARA 的指纹由 refresh_source_fingerprints 负责，这里只服务 Capture。
+        // Content identity follows the PCM: the content-hash fingerprint guarantees "same take
+        // number, different content" misses and "same content, other take" hits. ARA fingerprints
+        // come from `refresh_source_fingerprints`; this serves Capture only.
         let fingerprints = owner.capture().content_fingerprints();
         for clip in &mut timeline.clips {
             let Some(content_id) = clip.content_id.clone() else {
@@ -638,9 +543,7 @@ impl EditorSession {
                 continue;
             };
             clip.source_file_fingerprint = Some(stamp);
-            // 【代次进注册表，不进 clip】见 `pitch_clip::content_generation`：代次是
-            // **内容**的属性，写一次、所有视图读同一份。写进 clip 就必须由每个视图各抄
-            // 一遍，而视图之间本来就会分叉。
+            // The generation goes to the registry, not the clip (`pitch_clip::content_generation`).
             for token in [format!("capture://{content_id}"), content_id.clone()] {
                 hifishifter_kernel::pitch_clip::note_content_generation(&token, stamp);
             }
@@ -654,34 +557,29 @@ impl EditorSession {
             .iter()
             .filter_map(|clip| timeline.resolve_root_track_id(&clip.track_id))
             .collect::<std::collections::BTreeSet<_>>();
-        // 只有"当前时间线上还存在的根"的旧曲线会被带过来；被删掉的那条不留残渣。
+        // Only curves of roots still on the timeline are carried over.
         timeline.params_by_root_track = roots
             .iter()
             .filter_map(|root| kept.get(root).map(|params| (root.clone(), params.clone())))
             .collect();
-        // 无论有没有旧曲线都要走这一步：它把曲线规整到当前工程长度的目标帧数，并按
-        // 新的源清掉对不上的原线缓存（保留用户显式编辑过的那部分）。
+        // Always run: normalizes curves to the project frame count and drops mismatched
+        // original-line caches (user edits are kept).
         for root in roots {
             timeline.ensure_params_for_root(&root);
         }
-        // 曲线已随 `kept` 过完规整；其余用户内容（音阶 / Tempo Map / 私有分组 /
-        // 轨道设置）只在这里叠一次 —— 它们在投影里没有对应来源。
+        // Curves were normalized with `kept`; other user content (scale / tempo map / private
+        // groups / track settings) is overlaid once here (no source in the projection).
         if let Some(edits) = restored.as_ref() {
             crate::editor::capture_edits::apply_project_state(&mut timeline, edits);
         }
-        // 新 take 的源内容不同 ⇒ 缓存的原线/动态谱必须失效。失效的**唯一权威**是
-        // 上面 `ensure_params_for_root` 的期望键比对：键匹配（素材与布局都没变）的根
-        // 键被它保留，键失配（换了 take / 动了源窗口）的根被它清空。这里此前**无条件**
-        // 再清一遍 —— 把它刚刚保下来的键也毁了，而每次强制重载（VEGAS 家族每遍
-        // setActive 都 setState → request_reload 走到这里）因此必然自废渲染版本：
-        // 键一清指纹必变、timeline_revision 必推进，版本闸永远判"过期"，每遍重载
-        // 排一轮输出逐位相同的真渲染（VEGAS 23:43:56~23:44:30 实测：30 秒 15 轮
-        // mixdown，状态栏"渲染中"随每次播放闪）。
-        //
-        // 撤销"放弃等待"保留：素材换了时要再给分析一次机会；素材没换时清一个空集，
-        // 无副作用。
+        // Invalidation authority is the expected-key comparison in `ensure_params_for_root`
+        // (matching roots keep their key); do not clear again here, or every forced reload
+        // (VEGAS calls setState -> request_reload on every setActive) would make a bumped
+        // version and re-render identically. Revoking "gave up waiting" stays: new material gets
+        // another chance.
         self.analysis_abandoned.lock_or_recover().clear();
-        // 宿主音乐读数是**只读**的宿主权威：Capture 没有文档，读 owner 自己的时钟。
+        // Host musical readings are read-only host authority; Capture has no document and reads
+        // the owner's own clock.
         if let Some(clock) = owner.clock.get() {
             if let Some(tempo) = clock.tempo() {
                 if tempo.is_finite() && tempo > 0.0 {
@@ -712,11 +610,9 @@ impl EditorSession {
             {
                 timeline.selected_clip_id = previous.selected_clip_id.clone();
             }
-            // 【为什么要带过轨道自身的设置】投影每次都重建轨道，于是"用户在轨道头上
-            // 关掉了合成 / 换了分析算法"会在下一次录制或删 take 之后被静默重置 ——
-            // 而那两件事都会触发一次重新加载。轨道级设置与选择同性质：它们是**用户的
-            // 选择**，不属于"素材的几何"。只在同名轨道确实存在过时才带过，因此
-            // "第一次创建"仍然拿到投影给的默认值（合成开启，见 `capture/timeline.rs`）。
+            // Carry the track's own settings over: they are user choices (not geometry) and
+            // the projection rebuilds tracks every time. First creation still gets the
+            // projection defaults (`capture/timeline.rs`).
             for track in &mut timeline.tracks {
                 let Some(old) = previous.tracks.iter().find(|t| t.id == track.id) else {
                     continue;
@@ -772,7 +668,7 @@ impl EditorSession {
             scope: version,
             audio: version,
             reverse_paths,
-            // Capture 没有宿主图集，也就没有"编辑基线"这回事（提交不走 accept 闸）。
+            // Capture has no host atlas, hence no edit baseline (commits skip the accept gate).
             view: None,
         };
         *self.error.lock_or_recover() = None;
@@ -780,8 +676,7 @@ impl EditorSession {
         self.peaks.lock_or_recover().clear();
         self.complete_cached_analysis();
         self.schedule_analysis();
-        // 【几何/内容一变就把曲线推出去】见 `emit_clip_pitch_data_if_changed`：
-        // 前端的参考线是"推来的"，不是"补来的" —— 补取只补从来没有过的那几条。
+        // Push curves on any geometry/content change (`emit_clip_pitch_data_if_changed`).
         self.emit_clip_pitch_data_if_changed();
         self.render_requested.store(true, Ordering::Release);
         self.host_version.fetch_add(1, Ordering::AcqRel);
@@ -792,18 +687,10 @@ impl EditorSession {
         Ok(())
     }
 
-    /// 波形入口只接受本会话从宿主PCM生成的路径，不能让JS任意读取本地文件。
-    ///
-    /// 【为什么是三个答案】这个函数此前把两种完全不同的情形压成同一个 `Err`：
-    ///
-    ///   * **尚未授权**：这就是我们刚导入、宿主还没建 region 的那个源。它是**瞬时**
-    ///     状态，下一秒就会自己好；
-    ///   * **拒绝**：这条路径与本会话任何一个宿主 item 都无关 —— 安全边界。
-    ///
-    /// 压成一个之后，前端只能把两种都记成"永久失败"（`failedLevels`），于是"还没轮到"
-    /// 变成"永远没有波形，直到重载" —— 用户报的原话就是"重新加载以后才恢复正常"。
-    /// 协议里其实早就区分开了：空载荷 = 尚未就绪（前端有 3 s 冷却 + 有界重试），
-    /// 缺的只是后端用对它的那一步。
+    /// The waveform entry only accepts paths generated from host PCM by this session (JS must
+    /// not read arbitrary local files). Three answers: not-yet-authorized (transient, empty
+    /// payload = not ready, the frontend has a 3 s cooldown and bounded retry), denied (a
+    /// security boundary) and ready.
     pub(in crate::editor) fn check_source(&self, path: &str) -> SourceCheck {
         if self
             .loaded
@@ -818,16 +705,13 @@ impl EditorSession {
         {
             return SourceCheck::Ready;
         }
-        // 【为什么这一条不是放松安全边界】它只承认"我们自己刚为某个宿主 item 写下的
-        // 路径"，而那条记录是导入命令在**宿主的 item 已经建成之后**才写的 —— 证据来自
-        // 宿主，不是来自调用方。
+        // Not a relaxation of the boundary: only paths we just wrote for a host item, recorded
+        // after the host item exists (evidence from the host, not the caller).
         if self
             .document()
             .is_some_and(|document| document.pending_import_for_source(path))
         {
-            // 【为什么直接 info 不套限流】门禁（`check-log-levels.py`）的规则是"Info 是
-            // 叙事，不许限流"；而这里每次请求只有一行，且只在"待定导入还活着"的那几百
-            // 毫秒里出现 —— 它本来就该被看见，不该被折进一条 `[throttled]` 汇总。
+            // Plain info, no rate limit: `check-log-levels.py` forbids limiting Info narrative.
             log::info!("[waveform] not-yet-authorized path={path} (a pending import owns it)");
             return SourceCheck::NotYetAuthorized;
         }
@@ -885,24 +769,17 @@ impl EditorSession {
             .collect();
     }
 
-    /// 把**宿主事实**（方向 / 循环源 / 声道模式 / 正向源窗口）投影到编辑器时间线。
-    ///
-    /// 【为什么必须单独一步，且必须在 `present_host_inventory` 之后】
-    /// `present_host_inventory` 写的是宿主 `D_STARTOFFS` 的**原值**（倒放时是镜像
-    /// 坐标），而 `project_host_take_facts_locked` 是全仓**唯一**的镜像复原点。
-    /// 此前编辑器路径只做了前者、漏了后者 —— 于是界面里的倒放窗口是镜像的、声音
-    /// 却是对的（渲染路径做了复原）。用户看到的正是"倒放 Offset 逻辑不对"。
-    ///
-    /// 【为什么不做成"顺手在 present_host_inventory 里加一句"】那条函数还会被
-    /// 别的调用点使用（增量刷新等），把两条职责焊死会让"只想刷清单"的调用方
-    /// 意外触发一次事实投影。分开命名、由调用方显式成对调用，边界才清楚。
+    /// Project **host facts** (direction / loop source / channel mode / forward source window)
+    /// onto the editor timeline. Must follow `present_host_inventory`: that writes the raw
+    /// `D_STARTOFFS` (mirrored coordinates when reversed) and `project_host_take_facts_locked`
+    /// is the only mirror-restoration point; callers invoke the two explicitly as a pair.
     fn project_host_facts(&self, timeline: &mut TimelineState) {
         if let Some(document) = self.document() {
             document.project_host_take_facts_locked(timeline);
         }
     }
 
-    /// 只将已授权私有分析路径还原到ARA身份，未知路径明确失败。
+    /// Map authorized private analysis paths back to ARA identity; unknown paths fail.
     pub(super) fn native_timeline(
         &self,
         mut timeline: TimelineState,
@@ -910,7 +787,8 @@ impl EditorSession {
         self.rewrite_ids(&mut timeline, false);
         if let Some(document) = self.document() {
             if !document.ui_tracks_snapshot().is_empty() {
-                // GUI占位、名字/排序及可见总时长不进入音频权威；只取参数/轨道可编辑值。
+                // GUI placeholders, names / ordering and visible duration never enter the audio
+                // authority; only editable parameter / track values.
                 let mut host = document.workspace_timeline()?;
                 if !document
                     .edits
@@ -957,7 +835,8 @@ impl EditorSession {
                 return Ok(host);
             }
         }
-        // 宿主显示占位没有ARA音频授权，只提交真实活动图，不能把占位送入分析/合成。
+        // Host display placeholders have no ARA audio authorization: commit only the real active
+        // graph, never feed placeholders to analysis / synthesis.
         if let Some(document) = self.document() {
             let ids = document.clip_ids.lock_or_recover();
             timeline
@@ -978,7 +857,8 @@ impl EditorSession {
         }
         let loaded = self.loaded.lock_or_recover();
         for clip in &mut timeline.clips {
-            // 原GUI普通宿主fade仅装饰，参数提交还原到ARA内核域，避免二次淡化。
+            // Ordinary host fades are decoration only; restore to the ARA kernel domain to avoid
+            // fading twice.
             clip.fade_in_sec = 0.;
             clip.fade_out_sec = 0.;
             clip.auto_fade_in_sec = 0.;
@@ -987,8 +867,8 @@ impl EditorSession {
             clip.fade_out_shape = 0.;
             clip.fade_in_dir = 0.;
             clip.fade_out_dir = 0.;
-            // 宿主 item / take / track 三层增益都由宿主施加。提交参数前把三层
-            // 全部还原为干声，避免同一旋钮在 ARA 合成里再乘一遍。
+            // The host applies item / take / track gain; restore all three to dry before commit
+            // so ARA synthesis does not multiply the same knob again.
             clip.gain = 1.;
             clip.clip_gain = 1.;
             for take in &mut clip.takes {
@@ -1011,7 +891,8 @@ impl EditorSession {
         Ok(timeline)
     }
 
-    /// 选region后沿当前真实doc取只读投影，防止重叠区仍显示前一素材的曲线。
+    /// After selecting a region, take a read-only projection from the live doc so overlapping
+    /// areas do not show the previous material's curve.
     pub(in crate::editor) fn select_source_projection(&self) -> Result<(), String> {
         if self
             .error
@@ -1021,8 +902,7 @@ impl EditorSession {
         {
             return Ok(());
         }
-        // Capture：没有"宿主的 region 参数"可投影 —— 时间线里的曲线本来就是权威，
-        // 不存在"选中的那条素材另有一份曲线"这件事。
+        // Capture: no host region parameters to project; the timeline curves are the authority.
         let Some(document) = self.document() else {
             return Ok(());
         };
@@ -1043,11 +923,9 @@ impl EditorSession {
         Ok(())
     }
 
-    /// "GUI 这一轮会看到什么"的指纹：时间线内容 + 两个宿主事实代次。
-    ///
-    /// 【为什么把两个原子也拌进来】`get_timeline_state` 的载荷里还有宿主几何代次与
-    /// 音频代次派生出来的装饰（`host_media`、`host_fades`）。它们变化时时间线本身
-    /// 可能一字不改，而界面必须刷新 —— 只比时间线会把这类更新吞掉。
+    /// Fingerprint of "what the GUI would see this round": timeline content + two host fact
+    /// generations (the payload also has decorations derived from them: `host_media`,
+    /// `host_fades`).
     pub(super) fn published_fingerprint(&self) -> u64 {
         let mut fingerprint = hifishifter_kernel::state::timeline_fingerprint(
             &self
@@ -1067,11 +945,9 @@ impl EditorSession {
         fingerprint
     }
 
-    /// 把"待定导入转正"发成一条事件。
-    ///
-    /// 【为什么单独一条事件】`plugin_host_changed` 只说"时间线变了"，前端无法区分
-    /// "这次发布是宿主终于认领了那次导入"与"别处改了一笔"。而导入之后要做的事 ——
-    /// 清 pending 状态、补一次规格化、把斜纹占位换成真 clip —— 全都挂在这一次转正上。
+    /// Emit "pending import became real" as its own event: `plugin_host_changed` cannot tell
+    /// the frontend that the host finally claimed the import (clear pending, normalize, swap the
+    /// hatched placeholder for a real clip).
     pub(crate) fn announce_import_ready(
         &self,
         resolved: &[crate::render::document::ResolvedImport],
@@ -1082,8 +958,8 @@ impl EditorSession {
                 json!({
                     "item": entry.item,
                     "clipId": format!("{}{}", self.namespace, entry.clip_id),
-                    // `trackId` 只是诊断线索：落点来自导入时那一轮清单，宿主可能已经
-                    // 换过它。前端按 clipId 定位，不按这条边。
+                    // `trackId` is only a diagnostic hint (the host may have moved it); the
+                    // frontend locates by clipId.
                     "trackId": entry
                         .landed_track
                         .as_ref()
@@ -1096,10 +972,8 @@ impl EditorSession {
         }
     }
 
-    /// 报告"等了太久还没被认领"的导入（20 ms 视图定时器驱动；每一条只报一次）。
-    ///
-    /// 【为什么由定时器问、而不是由发布路径问】宿主如果一直不发布，发布路径就一次都
-    /// 不会跑 —— 那正是需要通知用户的场合。定时器是唯一与宿主节奏无关的观测点。
+    /// Report imports that waited too long to be claimed (20 ms view timer; once per import).
+    /// The timer asks, not the publish path: if the host never publishes, that path never runs.
     pub(crate) fn report_stalled_imports(&self) {
         let Some(document) = self.document() else {
             return;
@@ -1116,24 +990,18 @@ impl EditorSession {
         }
     }
 
-    /// 一段 pending 持续多久之后才值得记一行。3 秒：短于它的是正常的一次应用往返。
+    /// How long a pending stretch lasts before it is worth a line (3 s: a normal apply round trip).
     pub(super) const PENDING_REPORT_AFTER: std::time::Duration = std::time::Duration::from_secs(3);
 
-    /// 是否该为这一段 pending 留一行（纯函数，便于钉住"每段只报一次"）。
-    ///
-    /// 【为什么需要它】`pending` 是六个分量的或，而前端只看到一句
-    /// "Applying automatically..." —— 用户无法区分"在正常跑"与"卡住了"，
-    /// 我们自己也一样：日志里没有任何一行说明是哪一个分量把状态按住了。
+    /// Whether to log a line for this pending stretch (pure, pins "once per stretch").
+    /// `pending` is the OR of six components, so the log must say which one holds it.
     #[allow(dead_code)]
     pub(super) fn pending_report_due(elapsed: std::time::Duration, already_reported: bool) -> bool {
         elapsed >= Self::PENDING_REPORT_AFTER && !already_reported
     }
 
-    /// pending 持续时长 → 报告档位（0 = 不报，1 = 3 s，2 = 10 s，3 = 60 s）。
-    ///
-    /// 【为什么是三档】3 s 回答"这一轮在做什么"，10 s 回答"哪个分量按住了它"，
-    /// 60 s 回答"它还没结束，而且没有自动收敛的迹象"。三档各自一句话，读日志时
-    /// 不需要再从时间戳反推阶段。
+    /// Pending duration -> report tier (0 = none, 1 = 3 s, 2 = 10 s, 3 = 60 s): what the round is
+    /// doing / which component holds it / still not converging.
     pub(super) fn pending_report_stage(elapsed: std::time::Duration) -> u8 {
         if elapsed >= std::time::Duration::from_secs(60) {
             3
@@ -1146,7 +1014,7 @@ impl EditorSession {
         }
     }
 
-    /// 维护 pending 计时段，并在持续过久时把**六个分量**并排打出来。
+    /// Maintain the pending timer and print the **six components** side by side when it lasts.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn note_pending_components(
         &self,
@@ -1174,7 +1042,7 @@ impl EditorSession {
         }
         self.pending_report_stage.store(stage, Ordering::Release);
         let requested = self.render_requested.load(Ordering::Acquire);
-        // 六位读数的第一位为 1 就是"卡在哪"；把它翻成一个词，日志不必再逐个位读。
+        // The first set bit of the six readings is "where it is stuck"; translate it to a word.
         let blocked = if host {
             "host"
         } else if inventory {
@@ -1191,15 +1059,11 @@ impl EditorSession {
         } else {
             log::Level::Debug
         };
-        // 【"在算"与"卡住"必须能分开】`blocked=analysis` 只说得出"在等分析"，说不出
-        // "分析还在推进"还是"它早就停了"。这两个数就是那条分界：`assembly_pending` 是
-        // 等重组的根数（会收敛到 0），`queued_updates` 是还没被消费的分析回执。
+        // Tell "computing" from "stuck": `assembly_pending` = roots waiting for re-assembly
+        // (converges to 0), `queued_updates` = analysis receipts not yet consumed.
         let assembly_pending = self.pitch_assembly_pending.lock_or_recover().len();
         let queued_updates = self.analysis_updates.lock_or_recover().try_iter().count();
-        // 【第三个分界：批次进度本身】上面两个数说的是"还有多少回执没消费"，而
-        // `blocked=analysis` 现场最常见的那一档是**分析线程正在算**（一条 6.6 万帧的
-        // clip 要几秒）。那一档里两个数都是 0，读起来与"它早就停了"完全同形。
-        // 把批次进度原样带出来：`3/52` 在动就是正常，停在同一个数就是卡住。
+        // Third divider: batch progress itself (`3/52` moving is normal, a stuck number is not).
         let analysis_progress = hifishifter_kernel::pitch_clip::get_clip_pitch_batch_progress()
             .map_or_else(
                 || "none".to_owned(),

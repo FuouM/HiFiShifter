@@ -1,70 +1,40 @@
-//! 输出接缝的**块账本**：把"咔"从一句主观描述变成一行可判定的读数。
+//! Block ledger of output seams: turns "a click" from a subjective description into a
+//! decidable log line.
 //!
-//! # 为什么需要它
+//! The audio thread records each block's shape into a fixed ring (all atomics, no allocation,
+//! no locks); a non-real-time thread scans it and prints suspicious blocks as `[click]` lines.
 //!
-//! round 18~22 的每一次修复都靠"用户再听一遍"来判定对错，因为插件里**没有任何**
-//! 关于"这一块输出里有没有阶跃"的读数。于是同一个症状被反复归因到不同机理，
-//! 而每次改完都无法证伪。
-//!
-//! 这个账本只做一件事：音频线程把每块的**形状**记进一个定长环（全原子、不分配、
-//! 不取锁），非实时线程定期扫一遍，把"阶跃显著大于邻域"的块打印成 `[click]` 行。
-//! 每行自带足够定位的信息 —— 哪个流、哪种输出源、什么接缝、这一块里有多少帧
-//! **不属于我们**（未覆盖）、覆盖边是否落在块内、宿主输入在那一段有没有信号。
-//!
-//! 有了这五个数，R1（假静音）/ R2（回退到空输入）/ R3（线性交叉淡化）/
-//! R4（首块原样输出）/ R5（位置跳变）就能被**互相区分**，而不再靠猜。
-//!
-//! # 为什么阈值判定不在音频线程做
-//!
-//! "显著"是相对**邻域中位数**的，而求中位数要排序、要缓冲 —— 两者在音频线程上
-//! 都是禁止的。音频线程只记录原始读数；判定留给非实时线程（它顺手还能把判定
-//! 所需的上下文补齐）。
+//! Design notes: docs/backend/hifishifter-plugin/render/click.md
 
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
-/// 环的容量。
-///
-/// 【为什么是 256】48 kHz / 512 帧下约 2.7 秒的历史。阶跃的成因（渲染追上、
-/// 接缝、起播窗口收口）都在这个尺度内成对出现，再长的历史只会让报告行变多。
+/// Ring capacity: 256 blocks, about 2.7 s of history at 48 kHz / 512 frames.
 pub(crate) const CLICK_RING: usize = 256;
 
-/// 绝对阶跃阈值（满幅 = 1.0）。
-///
-/// 【为什么是 0.25】−12 dBFS 的单样本跳变在音乐内容里几乎不可能自然出现；
-/// 而人耳对它的感知就是一次"咔"。低于它的阶跃被相对阈值覆盖。
+/// Absolute step threshold (full scale = 1.0). 0.25 is a -12 dBFS single-sample jump, which
+/// music almost never produces and the ear hears as a click; smaller steps fall to the
+/// relative threshold.
 const MAX_STEP_ABS: f32 = 0.25;
 
-/// 相对阈值：本块阶跃超过邻域中位数的这么多倍就算可疑。
-///
-/// 【为什么还要相对判据】安静段落里的阶跃绝对值可能只有 0.05，但相对该段的
-/// 内容仍然是满幅跳变 —— 用户听到的"咔"一样清楚。
+/// Relative threshold: a block step this many times the neighborhood median is suspicious
+/// (a quiet passage can click at an absolute 0.05 and still be audible).
 const MAX_STEP_RATIO: f32 = 8.0;
 
-/// 一次排水最多格式化多少条读数（其余只计数）。
-///
-/// 【为什么从 8 提到 32】排放方现在会把同类读数**合并成一行**（见
-/// `capture::log_click_report`），所以"格式化多少条"不再等于"日志里多几行"。
-/// 反过来，8 太小了：界面定时器一拍能攒下十几块，超出的部分会被直接标成
-/// "已报告"而永远消失 —— 一个会静默吞事件的诊断，比没有诊断更坏。
+/// Maximum readings formatted per drain (the rest are only counted). The emitter merges
+/// same-class readings into one line (`capture::log_click_report`), and a diagnostic that
+/// silently swallows events is worse than none, so the cap is generous.
 const REPORT_LIMIT: usize = 32;
 
-/// 一条接缝的种类（与 `extension::Seam` 一一对应，编码成 u8 以便跨线程）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SeamCode {
-    /// 本块没有发生源切换。
     None,
-    /// 异源：旧信号被掩成 0，新信号淡入。
+    /// Different source: the old signal is muted to 0 and the new one fades in.
     FadeIn,
-    /// 同族切换：短交叉淡化。
     Crossfade,
-    /// Raw ↔ Processed：宽等功率交叉淡化。
     WideCrossfade,
-    /// 本块内发生了**覆盖边**（"宿主原声 ↔ 处理结果"的翻转点），没有源切换。
-    ///
-    /// 【为什么单独一档】它与 `FadeIn` 的听感几乎一样（都是一次信号更换），但机理
-    /// 完全不同：`FadeIn` 是**输出源**换了（Raw/Processed/透传之间），本档是**同一份
-    /// 源内部**的覆盖归属换了。把两者混成一个 `none` 会让"覆盖表宣称了不该宣称的
-    /// 帧"这类问题在读数上完全隐形 —— round 23 的假洞就是这样躲过了一轮验证。
+    /// A **coverage edge** (the flip point "host original <-> processed result") fell inside
+    /// this block, with no source switch. Kept separate from `FadeIn`: that one changes the
+    /// **output source**, this one the coverage ownership **inside one source**.
     CoverageEdge,
 }
 
@@ -90,32 +60,19 @@ impl SeamCode {
     }
 }
 
-/// 一条读数的类别。
-///
-/// 【为什么类名要独立成一个枚举】输出的每一行都要能被"按类过滤"：现场排查时人只会
-/// 看某一类（"有没有换源" / "有没有洞"）。把类名拼进正文里，过滤就只能靠前缀匹配
-/// 字符串 —— 而汇总行（同类合并成一行）又需要它单独存在以便计数。两件事要的是同一个
-/// 事实，它就该有同一个来源。
+/// Class of one reading. A standalone enum because each output line must be filterable by
+/// class and the summary line counts by class; both need the same single source.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ClickClass {
-    /// 换源 / 首块 / 覆盖边。
     Switch,
-    /// "有声 → 整块零 → 有声"。
     Hole,
-    /// 阶跃显著。
     Step,
-    /// 相邻块能量比离开健康带。
     Envelope,
 }
 
 impl ClickClass {
-    /// 全部类别（顺序与 [ClickClass::index] 一致）。
-    ///
-    /// 【为什么要有它】输出方按"类别 × 归因"分桶，冲出去时要用下标反查类名。
-    /// 让下标与类名来自同一张表，就不会出现"第 3 个桶印成 step"这种错位。
     pub(crate) const ALL: [Self; 4] = [Self::Switch, Self::Hole, Self::Step, Self::Envelope];
 
-    /// 类别的总数（数组下标用）。
     pub(crate) const COUNT: usize = Self::ALL.len();
 
     pub(crate) fn as_str(self) -> &'static str {
@@ -127,7 +84,6 @@ impl ClickClass {
         }
     }
 
-    /// 数组下标（顺序与 [ClickClass::ALL] 一致）。
     pub(crate) fn index(self) -> usize {
         match self {
             Self::Switch => 0,
@@ -138,51 +94,39 @@ impl ClickClass {
     }
 }
 
-/// 一块输出的形状读数（音频线程算好，交给 [`ClickLedger::record`]）。
+/// Shape reading of one output block (computed on the audio thread, passed to
+/// [`ClickLedger::record`]).
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct BlockSample {
     pub stream: u8,
-    /// 本块的输出源种类（`CaptureOutput::code()`）。
     pub kind: u8,
     pub seam: SeamCode,
     pub fade_len: u32,
     pub frames: u32,
     pub first: f32,
     pub last: f32,
-    /// 块内相邻样本的最大绝对差（含与上一块尾巴的接缝）。
+    /// Largest absolute difference of adjacent samples in the block (including the seam with
+    /// the previous block's tail).
     pub max_step: f32,
     pub peak: f32,
-    /// 本块**未覆盖**帧上宿主输入的峰值（`NaN` = 本块没有未覆盖帧）。
+    /// Peak of the host input over this block's **uncovered** frames (`NaN` = none uncovered).
     pub input_peak: f32,
-    /// 本块里**不属于我们**的帧数（快照未覆盖 / 无快照）。
     pub uncovered: u32,
-    /// 本块的 RMS（左右声道的均方根）。
-    ///
-    /// 【为什么阶跃之外还要一个能量读数】20 ms 的等功率过渡**不掉阶跃**：它把
-    /// 两段不相关的信号按 cos/sin 叠起来，波形逐样本连续，`max_step` 只有 0.01 量级，
-    /// 而听感是一次明显的"抿"。那种事件只能从**包络**上看出来 —— 相邻块的 RMS
-    /// 比值离开 [0.5, 2] 就说明这一块的能量被换掉了。
+    /// RMS of this block (both channels). Needed besides the step: a 20 ms equal-power
+    /// transition is sample-continuous (`max_step` ~0.01) and only shows in the envelope.
     pub rms: f32,
-    /// 覆盖边（覆盖 ↔ 未覆盖的翻转点）是否落在本块内。
     pub edge: bool,
-    /// 本流的第一块（`primed_kind` 从 0 开始）。
     pub first_of_stream: bool,
-    /// 本块**读快照的起点**（工程帧；[`NO_POSITION`] = 未知）。
-    ///
-    /// 【为什么这张账本必须记位置】此前它只记"第几块"，而块序号只有在**块与块严格
-    /// 相接**时才能换算成时间位置。宿主不必按连续位置回调：预取会跳到播放头、循环
-    /// 折返会回卷、起播会带 pre-roll。于是同一个读数既可能意味着"那段内容本来就是
-    /// 静音"，也可能意味着"我们根本没写出内容" —— 两种结论完全相反，而现场无从
-    /// 区分，只能靠用户再听一遍。位置进了账本，读数第一次能对着工程时间轴念出来。
+    /// Project frame where this block **reads the snapshot** ([`NO_POSITION`] = unknown). The
+    /// ledger records position because block numbers map to time only for strictly adjacent
+    /// blocks (see the design notes).
     pub pos: i64,
-    /// 同一位置换算成秒（`NaN` = 未知）。仅为了让人读日志时不必心算帧号。
     pub pos_sec: f32,
 }
 
-/// 账本里"不知道位置"的哨兵。`i64::MIN` 与任何合法工程帧都不可能相等。
+/// Sentinel for "position unknown" in the ledger; `i64::MIN` equals no valid project frame.
 pub(crate) const NO_POSITION: i64 = i64::MIN;
 
-/// 环里的一格。全部是原子量：音频线程写，非实时线程读。
 #[derive(Default)]
 struct Slot {
     seq: AtomicU64,
@@ -205,33 +149,24 @@ struct Slot {
     jump: AtomicI64,
 }
 
-/// 一份从环里读出来的快照（非实时线程用）。
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct RecordedBlock {
     pub seq: u64,
     pub sample: BlockSample,
-    /// 与"上一块本应接上的位置"之差（帧）；`0` = 严格相接。
-    ///
-    /// 【为什么它比 `pos` 更重要】`max_step` 与 `envelope` 两类判据都是**跨块**
-    /// 比较：两块不相接时，它们量的根本不是同一段音频的接缝，报出来的每个数都无
-    /// 意义。有了它，"这条账本能不能按顺序读"本身就成了一个可断言的事实。
+    /// Difference (frames) from where the previous block should have continued; `0` = strictly
+    /// adjacent. Cross-block criteria are meaningless for non-adjacent blocks, so this makes
+    /// "can the ledger be read in order" an assertable fact.
     pub jump: i64,
 }
 
-/// 输出接缝的块账本。
 pub(crate) struct ClickLedger {
     slots: Vec<Slot>,
-    /// 下一格写到哪（`fetch_add`，环绕）。
     next: AtomicUsize,
-    /// 单调递增的块序号（`0` = 从未记录）。
     seq: AtomicU64,
-    /// 被判为可疑的块总数（诊断读数）。
     suspicious: AtomicU64,
-    /// 已经被报告过的最大序号（避免同一块被反复打印）。
     reported: AtomicU64,
-    /// 每条流"下一块本应开始的位置"（`NO_POSITION` = 还没记过）。
-    ///
-    /// 【为什么按流分开】两条流的位置是两条独立的时间轴；混在一起算，"跳变"恒为真。
+    /// Per stream, where the next block should start (`NO_POSITION` = nothing recorded). Kept per
+    /// stream because two streams are independent timelines (mixed, "jump" is always true).
     expected: [AtomicI64; 3],
 }
 
@@ -242,7 +177,7 @@ impl Default for ClickLedger {
 }
 
 impl ClickLedger {
-    /// 建一份空账本。**只在非实时线程调用**（它分配环）。
+    /// Creates an empty ledger. **Non-real-time thread only** (it allocates the ring).
     pub(crate) fn new() -> Self {
         Self {
             slots: (0..CLICK_RING).map(|_| Slot::default()).collect(),
@@ -254,7 +189,7 @@ impl ClickLedger {
         }
     }
 
-    /// 记一块。**音频线程**：只写原子量，不分配、不取锁。
+    /// Records one block. **Audio thread**: atomics only, no allocation, no locks.
     pub(crate) fn record(&self, sample: BlockSample) {
         let index = self.next.fetch_add(1, Ordering::Relaxed) % CLICK_RING;
         let seq = self.seq.fetch_add(1, Ordering::Relaxed) + 1;
@@ -278,8 +213,6 @@ impl ClickLedger {
         slot.edge.store(sample.edge, Ordering::Relaxed);
         slot.first_of_stream
             .store(sample.first_of_stream, Ordering::Relaxed);
-        // 【位置与接续】见 `BlockSample::pos` 与 `RecordedBlock::jump`。`expected`
-        // 存的是"这一块之后下一块该在哪里"，所以它写入的是 `pos + frames`。
         let stream = usize::from(sample.stream).min(2);
         let expected = if sample.pos == NO_POSITION {
             NO_POSITION
@@ -296,11 +229,10 @@ impl ClickLedger {
         slot.pos_sec
             .store(sample.pos_sec.to_bits(), Ordering::Relaxed);
         slot.jump.store(jump, Ordering::Relaxed);
-        // 序号最后写（Release）：读者看到非零 seq 时，其余字段必然已经写好。
+        // Write the sequence number last (Release): a reader seeing nonzero seq sees all fields.
         slot.seq.store(seq, Ordering::Release);
     }
 
-    /// 读一遍环，按序号升序返回（非实时线程）。
     pub(crate) fn recorded(&self) -> Vec<RecordedBlock> {
         let mut out = Vec::with_capacity(CLICK_RING);
         for slot in &self.slots {
@@ -335,48 +267,28 @@ impl ClickLedger {
         out
     }
 
-    /// 已记录的块总数（测试断言用）。
     #[cfg(test)]
     pub(crate) fn blocks(&self) -> u64 {
         self.seq.load(Ordering::Acquire)
     }
 
-    /// 被判为可疑的块总数（测试断言用）。
     #[cfg(test)]
     pub(crate) fn suspicious(&self) -> u64 {
         self.suspicious.load(Ordering::Acquire)
     }
 
-    /// 取出**尚未报告过**的读数。
+    /// Drains the readings **not yet reported** (driven by a ~100 ms timer, so a cursor keeps
+    /// one block from being printed over and over).
     ///
-    /// 【为什么"报告过"要单独记】本函数由周期定时器驱动（约 100 ms 一次）。没有游标时
-    /// 同一块会在环里存活 2.7 秒、被打印上百遍，日志立刻失去价值。
-    ///
-    /// # 四类事件，各自回答一个不同的问题
-    ///
-    /// 【为什么必须分四类】此前只有"阶跃显著"一类，于是：
-    ///   * **包络类**（20 ms 等功率过渡）逐样本连续，`max_step` 只有 0.01 量级 ⇒
-    ///     一条都不报。用户的"咔"在读数上**完全隐形**，我们只能靠猜；
-    ///   * **源切换**本身就是用户听到那一下的位置，却被"可疑"这个过滤器挡在门外 ——
-    ///     只有当它恰好也产生大阶跃时才露头。
-    ///
-    /// 现在：`switch` 无条件产出（一次播放本该只有极少几次），`envelope` 看相邻块的
-    /// 能量比，`step` 保留原有的阶跃判据，`hole` 抓"上一块有信号、这一块塌到近乎零"
-    /// —— 也就是用户说的"静音断点"本身。
-    ///
-    /// # 产出的是读数，不是结论
-    ///
-    /// 每条读数都带一个 `blamed`（见 [blames_us]）：**只有**"这一块里有不属于我们的
-    /// 帧"才是账本自己能证明的事。级别由它决定 —— 有证据的升级为 WARN，其余留在
-    /// DEBUG。这个分工是这条账本能长期留在日志里的前提：现场 30 秒的渲染就有 200 多条
-    /// 这一类读数，全部以 WARN 打出来时，真正的故障反而没有人看得见。
+    /// Four classes, each answering a different question: `switch` (source switch / first
+    /// block / coverage edge, always emitted), `envelope` (adjacent-block energy ratio), `step`
+    /// (the original step criterion) and `hole` (signal -> near zero). Each reading carries
+    /// `blamed` (see [blames_us]); only evidence of frames that are not ours raises it to WARN.
     pub(crate) fn drain_reports(&self) -> Vec<ClickReport> {
         let blocks = self.recorded();
         if blocks.is_empty() {
             return Vec::new();
         }
-        // 邻域中位数：把全部块的最大阶跃排序取中位。它代表"这个会话的常态"，
-        // 于是"安静段落里的相对跳变"与"响段落里的绝对跳变"用同一把尺子。
         let mut steps: Vec<f32> = blocks.iter().map(|b| b.sample.max_step).collect();
         steps.sort_by(|a, b| a.total_cmp(b));
         let median = steps[steps.len() / 2];
@@ -390,7 +302,7 @@ impl ClickLedger {
             }
             highest = highest.max(block.seq);
             let sample = &block.sample;
-            // `switch`：源切换 / 首块 / 覆盖边 —— 它们本身就是"边界在哪"，无条件产出。
+            // `switch`: source switch / first block / coverage edge; always emitted.
             let switching = sample.seam != SeamCode::None || sample.first_of_stream;
             if switching {
                 counted += 1;
@@ -412,18 +324,12 @@ impl ClickLedger {
                 ));
                 continue;
             }
-            // `hole`：上一块有信号、这一块塌到近乎零 —— "有声 → 静音 → 有声"就是用户
-            // 说的"静音断点"。
-            //
-            // 【为什么这一档必须存在】`envelope_ratio` 在 `rms <= 1e-5` 时直接放弃
-            // （整块是零时没有比值可言），`is_suspicious` 只看块内的阶跃（整块零的
-            // `max_step` 恰好是 0）。于是**真正的洞恰好是唯一看不见的一类**：一块纯零
-            // 既不进 `step` 也不进 `envelope`。此前两轮"读数全绿、耳朵有洞"的僵局，
-            // 缺的就是这一档读数。
+            // `hole`: previous block had signal, this one collapsed to near zero. This class must
+            // exist: `envelope_ratio` gives up at `rms <= 1e-5` and `is_suspicious` sees
+            // `max_step == 0` for an all-zero block, so a real hole is invisible to both.
             if let Some(previous) = previous_peak(&blocks, index) {
                 if previous >= HOLE_PREVIOUS_PEAK && sample.peak < previous * HOLE_RATIO {
                     counted += 1;
-                    // 掉得越深"更强"（汇总行只留同类里最强的一条）。
                     let severity = previous / sample.peak.max(1e-9);
                     out.push(report(
                         ClickClass::Hole,
@@ -434,11 +340,9 @@ impl ClickLedger {
                     continue;
                 }
             }
-            // `envelope`：同一条流、上一块非静音时的能量比。
             if let Some(ratio) = envelope_ratio(&blocks, index) {
                 if !(ENVELOPE_MIN..=ENVELOPE_MAX).contains(&ratio) {
                     counted += 1;
-                    // 离 1 越远越强：0.25 与 4 一样糟。
                     let severity = ratio.max(1.0 / ratio.max(f32::MIN_POSITIVE));
                     out.push(report(
                         ClickClass::Envelope,
@@ -459,19 +363,15 @@ impl ClickLedger {
     }
 }
 
-/// 一条待输出的读数。
+/// One reading waiting to be emitted.
 pub(crate) struct ClickReport {
-    /// 是哪一类事件。
     pub class: ClickClass,
-    /// 这一条能否**归因于我们自己**（见 [blames_us]）—— 级别由它决定。
+    /// Whether this one is **attributable to us** (see [blames_us]); it decides the level.
     pub blamed: bool,
-    /// 同类里"更强"的那一条会被留在汇总行里（越大越强）。
     pub severity: f32,
-    /// 读数主体，**不含**类名（类名由输出方拼，汇总行要用它计数）。
     pub body: String,
 }
 
-/// 把一条读数连同它的归因判断装起来。
 fn report(class: ClickClass, severity: f32, body: String, sample: &BlockSample) -> ClickReport {
     ClickReport {
         class,
@@ -481,42 +381,27 @@ fn report(class: ClickClass, severity: f32, body: String, sample: &BlockSample) 
     }
 }
 
-/// 这一块能否**归因于我们自己**。
-///
-/// 【判据为什么只有这两个位】账本量的是**输出波形**，它手里没有内容的"标准答案"。
-/// 一次起伏既可能是音乐换了口气，也可能是我们换错了源 —— 只看波形永远分不开。唯一
-/// 分得开的事实是**覆盖**：`uncovered > 0`（这一块里有帧不是我们写的）与 `edge`
-/// （覆盖边落在块内，宿主原声与处理结果在块内翻转）。这两件事只可能由我们造成。
-///
-/// 【为什么其余读数一律不升级为 WARN】现场 30 秒的渲染里有 182 条 `envelope` 与 30
-/// 条 `step`，全部来自 0.5~2.0 这条健康带之外的**正常音乐动态**。把"内容在动"当成
-/// "我们出错"，WARN 渠道就失去了检索价值 —— 而它正是现场唯一会被人看的渠道。
+/// Whether this block is **attributable to us**: only coverage facts (`uncovered > 0` or a
+/// coverage `edge` in the block) can be proven from the output waveform; everything else
+/// stays below WARN (see the design notes).
 fn blames_us(sample: &BlockSample) -> bool {
     sample.uncovered > 0 || sample.edge
 }
 
-/// 相邻块能量比的**健康带**。离开它就说明这一块的能量被换掉了。
-///
-/// 【为什么是 0.5 ~ 2.0】正常音乐在 10 ms 尺度上的块间 RMS 比值极少超出 ±6 dB；
-/// 而一次 20 ms 等功率过渡（两侧互不相关）在中点掉 3 dB，叠加相位抵消后实测可以
-/// 掉到 0.5 以下。带宽放到 ±6 dB 是为了让"真正的包络事件"露头，而不把普通音符
-/// 起落算进来。
+/// **Healthy band** of the adjacent-block energy ratio (0.5 ~ 2.0, about +-6 dB); leaving it
+/// means the block's energy was swapped.
 const ENVELOPE_MIN: f32 = 0.5;
 const ENVELOPE_MAX: f32 = 2.0;
 
-/// "上一块确实有信号"的门限（满幅 = 1.0）。低于它就是安静段落，没有"断"可言。
+/// Threshold for "the previous block really had signal" (full scale = 1.0); below it is a quiet
+/// passage with nothing to "break".
 const HOLE_PREVIOUS_PEAK: f32 = 0.01;
 
-/// 本块峰值跌到上一块的这么多倍以下 ⇒ 判为一次洞。
-///
-/// 【为什么是 −34 dB】音乐内容在 10 ms 尺度上不可能自然掉这么多；而人耳听到的
-/// 就是一次"静音断点"。比它更严会漏掉"塌到残余噪声"的洞，更松会把正常换气算进来。
+/// A block peak falling below this multiple of the previous block's is judged a hole (-34 dB).
 const HOLE_RATIO: f32 = 0.02;
 
-/// 本块相对**同一条流上一块**的 RMS 比值（`None` = 没有可比的上文）。
-///
-/// 【为什么必须限定同一条流】实时流与预取流描述的是两段互不相邻的时间；把它们
-/// 互相比较得到的比值毫无意义，却会稳定地落在健康带之外 —— 那会让每一块都被报一次。
+/// RMS ratio against **the previous block of the same stream** (`None` = nothing comparable).
+/// Never compare across streams: the real-time and prefetch streams are not adjacent in time.
 fn envelope_ratio(blocks: &[RecordedBlock], index: usize) -> Option<f32> {
     let current = &blocks.get(index)?.sample;
     if !(current.rms.is_finite() && current.rms > 1e-5) {
@@ -533,10 +418,8 @@ fn envelope_ratio(blocks: &[RecordedBlock], index: usize) -> Option<f32> {
     Some(current.rms / previous.rms)
 }
 
-/// 同一条流上一块的峰值（`None` = 没有可比的上文）。
-///
-/// 【为什么按流取】实时流与预取流描述的是两段互不相邻的时间；跨流比较会把
-/// "另一条流刚播完"读成一次洞。
+/// Peak of the previous block on the same stream (`None` = nothing comparable). Per stream:
+/// comparing across streams would read "the other stream just finished" as a hole.
 fn previous_peak(blocks: &[RecordedBlock], index: usize) -> Option<f32> {
     let current = &blocks.get(index)?.sample;
     let previous = blocks[..index]
@@ -547,7 +430,7 @@ fn previous_peak(blocks: &[RecordedBlock], index: usize) -> Option<f32> {
     previous.peak.is_finite().then_some(previous.peak)
 }
 
-/// 这一块是否可疑。**纯函数**：判定规则本身要被单测钉住。
+/// Whether this block is suspicious. A **pure function**: the rule itself is pinned by tests.
 pub(crate) fn is_suspicious(max_step: f32, median: f32) -> bool {
     if !max_step.is_finite() {
         return false;
@@ -555,11 +438,10 @@ pub(crate) fn is_suspicious(max_step: f32, median: f32) -> bool {
     if max_step > MAX_STEP_ABS {
         return true;
     }
-    // 中位数为 0（整段静音）时只看绝对阈值：否则任何非零都会被判成"相对过大"。
+    // With a zero median (all silence) use only the absolute threshold.
     median.is_finite() && median > 1e-6 && max_step > median * MAX_STEP_RATIO
 }
 
-/// 位置的人读形式。未知时打 `n/a`，与 `input_peak` 同一套写法。
 fn position_text(pos_sec: f32) -> String {
     if pos_sec.is_finite() {
         format!("{pos_sec:.3}s")
@@ -578,14 +460,8 @@ fn seam_from_code(code: u8) -> SeamCode {
     }
 }
 
-/// 把一块格式化成一行的主体。
-///
-/// 【为什么每个字段都要打】排查"这一下咔是什么"时，五个读数各自排除一条机理：
-///   * `seam` 非 `none` ⇒ 是**源切换**（R3/R4），不是覆盖问题；
-///   * `uncovered` > 0 且 `edge=true` ⇒ 覆盖边落在块内 ⇒ 覆盖语义（R1/R2）；
-///   * `input_peak≈0` 且 `uncovered>0` ⇒ 回退目标本身是空的（R2）；
-///   * `first_of_stream` ⇒ 首块（R4）；
-///   * `pos` 与 `corr` 的差 ⇒ 位置跳变（R5）。
+/// Formats one block as the body of a line. Every field is printed because each one rules out
+/// a mechanism (see the design notes).
 fn format_block(block: &RecordedBlock, median: f32) -> String {
     let sample = block.sample;
     let input_peak = if sample.input_peak.is_finite() {
@@ -593,8 +469,6 @@ fn format_block(block: &RecordedBlock, median: f32) -> String {
     } else {
         "n/a".to_owned()
     };
-    // 【位置为什么必须在行首】`block=` 只是一个序号：它只有在块严格相接时才对得上
-    // 工程时间。现场读日志的人和事后读日志的人，第一件事都是问"这一下在哪儿"。
     format!(
         "block={} at={} jump={} stream={} kind={} seam={} fade={} frames={} max_step={:.4} (median {:.4}) \
          peak={:.4} first={:.4} last={:.4} uncovered={} edge={} input_peak={} \

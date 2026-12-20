@@ -1,64 +1,37 @@
-//! 采样型停滞看门狗：给"永不返回的宿主调用"一个名字。
+//! Sampling stall watchdog: names a host call that never returns.
 //!
-//! 【为什么必须存在】`HostCallGuard` / `AraCallbackGuard` 都在 `Drop` 里量耗时。
-//! 一次**永不返回**的调用永远不会 `Drop` —— 于是它留下的证据是"日志里一条告警都没有"。
-//! 现场两个挂起会话（REAPER `8e1c452b0d7daae8`、`3860ac3e2b6544c7`）里
-//! `[host] call ... exceeded` 与 `[ara] callback ... exceeded` 都是 **0 条**：
-//! 那不是"没问题"，是"看不见"。
-//!
-//! 【为什么是采样而不是超时定时器】定时器要挂在**被测量的那条线程**上才有机会触发，
-//! 而那条线程正是卡住的那条。只有**另一条**线程定期读表，才能观察到"这一项已经很久
-//! 没有归还"。
-//!
-//! 【为什么要 `progress_marker`】release 构建下的 backtrace 只有符号名，而且我们
-//! **无法**从另一条线程安全地取到别人的栈。退一步：让被测量的线程在每个阶段入口写一个
-//! 静态字符串（一次 TLS 写，纳秒级），看门狗把它打出来。于是日志能直接说
-//! "卡在 remap_and_log -> prepare_renderers"，而不是只说"卡了 12 秒"。
-//!
-//! 【为什么表是固定槽位而不是 `Mutex<Vec<_>>`】登记发生在**宿主 UI 线程**上（每一次
-//! 宿主调用都会登记）。一次 `Mutex` 争用就会把"测量"变成"新的阻塞源"，而那正是我们
-//! 要消除的东西。固定槽位 + 原子量：登记是一次 CAS，读取是一次顺序扫描。
+//! Design notes: docs/backend/hifishifter-plugin/host/stall_watch.md
 
 use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-/// 同时在飞的宿主调用上限。
-///
-/// 【为什么是 64】宿主调用会嵌套（宿主回调里再调宿主），但实测嵌套深度个位数。
-/// 64 个槽位 ≈ 一次 2 KB 的顺序扫描，1 Hz 采样下代价可以忽略。
+/// Maximum number of host calls in flight at once.
 pub(crate) const STALL_SLOTS: usize = 64;
 
-/// 默认的停滞阈值（毫秒）。环境变量 `HFS_STALL_MS` 覆盖（`0` = 关掉看门狗）。
-///
-/// 【为什么是 2000】Windows 把窗口画成"未响应"的门槛量级就是 2 s；而正常的宿主调用
-/// （一次 `get_timeline_state`、一次 `SetItemStateChunk`）都在几十毫秒内。
+/// Default stall threshold in milliseconds. `HFS_STALL_MS` overrides it (`0` = watchdog off).
 pub(crate) const DEFAULT_STALL_MS: u64 = 2000;
 
-/// 看门狗的采样间隔。
 const SAMPLE_INTERVAL: Duration = Duration::from_millis(500);
 
-/// 一次取锁等这么久就整表打印（§[lock] thread=… waiting … at …§）。
-///
-/// 【为什么比宿主调用的阈值（2 s）短】取锁的正常上界是**毫秒**：本仓最长的临界区就是
-/// 毫秒级。等满 1 s 只可能是"有人持着它去做了一件慢事"或自锁 —— 两者都该在宿主被画成
-/// "未响应"之前就被点名。
+/// A lock wait this long dumps the whole table (`[lock] thread=... waiting ... at ...`).
+/// Shorter than the host-call threshold on purpose (see design notes).
 const LOCK_STALL_THRESHOLD: Duration = Duration::from_secs(1);
 
-/// 一个槽位：一次在飞的调用。
+/// One slot: one call in flight.
 struct Slot {
     active: AtomicBool,
-    /// 名字是 `&'static str`：指针 + 长度两个原子量。
+    /// Name as a `&'static str`: pointer + length in two atomics.
     name_ptr: AtomicUsize,
     name_len: AtomicUsize,
-    /// 登记的单调时刻（相对 `EPOCH` 的微秒）。
+    /// Monotonic registration time (microseconds since `EPOCH`).
     started_us: AtomicU64,
-    /// 登记线程的序号（见 `thread_serial`）。
+    /// Serial of the registering thread (see `thread_serial`).
     thread: AtomicU64,
-    /// 调用方最近一次写的阶段名（同样是 `&'static str`）。
+    /// Stage name most recently written by the caller (also a `&'static str`).
     marker_ptr: AtomicUsize,
     marker_len: AtomicUsize,
-    /// 这一条已经报过没有（同一次调用只报一行）。
+    /// Whether this entry was already reported (one line per call).
     reported: AtomicBool,
 }
 
@@ -82,23 +55,20 @@ const EMPTY_SLOT: Slot = Slot::new();
 
 static SLOTS: [Slot; STALL_SLOTS] = [EMPTY_SLOT; STALL_SLOTS];
 
-/// 进程启动时刻：所有时间读数都是相对它的微秒。
+/// Process start instant: all time readings are microseconds relative to it.
 static EPOCH: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
 
-/// "阈值还没初始化"的哨兵。
-///
-/// 【为什么不能用 0】0 是**合法值**（= 关掉看门狗）。用它当"没读过环境变量"，
-/// 会让"关掉"在下一次查询时被重新读成默认值 —— 开关看上去完全不起作用。
+/// Sentinel for "threshold not initialised". It cannot be 0, which is a legal value (off).
 const THRESHOLD_UNSET: u64 = u64::MAX;
 
-/// 停滞阈值（微秒，0 = 关）。
+/// Stall threshold (microseconds, 0 = off).
 static THRESHOLD_US: AtomicU64 = AtomicU64::new(THRESHOLD_UNSET);
 
 fn epoch() -> Instant {
     *EPOCH.get_or_init(Instant::now)
 }
 
-/// 停滞阈值。第一次调用时从 `HFS_STALL_MS` 读，之后是一次原子读。
+/// Stall threshold. Read from `HFS_STALL_MS` on first call, then a single atomic read.
 pub(crate) fn stall_threshold() -> Option<Duration> {
     let micros = THRESHOLD_US.load(Ordering::Acquire);
     let micros = if micros == THRESHOLD_UNSET {
@@ -115,16 +85,15 @@ pub(crate) fn stall_threshold() -> Option<Duration> {
     (micros > 0).then(|| Duration::from_micros(micros))
 }
 
-/// 测试专用：直接设定阈值（`Duration::ZERO` = 关）。
 #[cfg(test)]
 pub(crate) fn set_stall_threshold_for_test(threshold: Duration) {
     THRESHOLD_US.store(threshold.as_micros() as u64, Ordering::Release);
 }
 
 thread_local! {
-    /// 本线程最内层在飞调用的槽位下标（`usize::MAX` = 没有）。
+    /// Slot index of this thread's innermost call in flight (`usize::MAX` = none).
     static CURRENT: Cell<usize> = const { Cell::new(usize::MAX) };
-    /// 本线程的稳定序号（与 `std::thread::ThreadId` 同寿命，但可写进原子量）。
+    /// Stable serial of this thread (lives as long as `std::thread::ThreadId`, fits an atomic).
     static SERIAL: u64 = next_serial();
 }
 
@@ -134,30 +103,30 @@ fn next_serial() -> u64 {
     NEXT_SERIAL.fetch_add(1, Ordering::AcqRel)
 }
 
-/// 本线程的序号（只用于日志里区分"哪条线程"）。
+/// This thread's serial (only used to tell threads apart in logs).
 pub(crate) fn thread_serial() -> u64 {
     SERIAL.with(|serial| *serial)
 }
 
-/// 把 `&'static str` 拆成两个原子量能装下的形状。
+/// Split a `&'static str` into a shape two atomics can hold.
 fn split(text: &'static str) -> (usize, usize) {
     (text.as_ptr() as usize, text.len())
 }
 
-/// 从两个原子量还原 `&'static str`。
+/// Restore a `&'static str` from two atomics.
 ///
 /// # Safety
-/// 指针与长度只由 `split` 写入，而它只接受 `&'static str` —— 因此还原出的切片
-/// 指向的字节在整个进程生命周期内都有效。
+/// Pointer and length are only written by `split`, which accepts only `&'static str`, so the
+/// restored slice points at bytes valid for the whole process lifetime.
 unsafe fn join(ptr: usize, len: usize) -> &'static str {
     if ptr == 0 {
         return "";
     }
-    // SAFETY: 见函数文档。
+    // SAFETY: see the function docs.
     unsafe { std::str::from_utf8_unchecked(std::slice::from_raw_parts(ptr as *const u8, len)) }
 }
 
-/// 一次在飞调用被看门狗观测到的形状。
+/// A call in flight as observed by the watchdog.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct StalledCall {
     pub name: &'static str,
@@ -166,11 +135,8 @@ pub(crate) struct StalledCall {
     pub elapsed: Duration,
 }
 
-/// 一次在飞的宿主调用。`Drop` 时归还槽位。
-///
-/// 【为什么与 `HostCallGuard` 分开】守卫回答"我在不在宿主调用里"，本类型回答
-/// "这一次调用跑了多久"。两者生命周期相同，但一个要能被另一条线程看见，
-/// 另一个只需要 thread-local。合在一起会让"可见"这件事被 `Drop` 语义绑死。
+/// A host call in flight. Returns its slot on `Drop`. Kept apart from `HostCallGuard`
+/// (see design notes).
 pub(crate) struct StallTicket {
     slot: usize,
     previous: usize,
@@ -178,7 +144,7 @@ pub(crate) struct StallTicket {
 }
 
 impl StallTicket {
-    /// 登记一次在飞调用。看门狗关掉时它只做一次原子读。
+    /// Register a call in flight. With the watchdog off this is one atomic read.
     pub(crate) fn enter(name: &'static str) -> Self {
         let previous = CURRENT.with(|current| current.get());
         if stall_threshold().is_none() {
@@ -219,7 +185,7 @@ impl StallTicket {
         }
     }
 
-    /// 本线程此刻是否有一个可写的槽位（`mark` 的快速判据）。
+    /// Whether this thread has a writable slot right now (fast check for `mark`).
     fn current_slot() -> Option<usize> {
         let index = CURRENT.with(|current| current.get());
         (index != usize::MAX).then_some(index)
@@ -236,10 +202,10 @@ impl Drop for StallTicket {
     }
 }
 
-/// 记录"本线程这次宿主调用现在走到哪个阶段"。
+/// Record which stage this thread's current host call has reached.
 ///
-/// 【代价】一次 TLS 读 + 两次原子写（只在有槽位时）。没有槽位时是一次 TLS 读。
-/// 它被允许出现在任何路径上 —— 包括将来可能出现的音频线程。
+/// Cost: one TLS read, plus two atomic writes only when a slot exists. Allowed on any path,
+/// including a future audio thread.
 pub(crate) fn mark(stage: &'static str) {
     let Some(index) = StallTicket::current_slot() else {
         return;
@@ -250,15 +216,13 @@ pub(crate) fn mark(stage: &'static str) {
     slot.marker_len.store(len, Ordering::Release);
 }
 
-/// 扫一遍表，返回**第一条**已经超过阈值的在飞调用。
-///
-/// 【为什么是纯读而不是"事件"】看门狗线程与测试都要它；把"判定"与"写日志"分开，
-/// 测试就能在没有日志后端的情况下钉住判据。
+/// Scan the table and return the **first** call in flight past the threshold. Pure read, so
+/// tests can pin the criterion without a log backend.
 pub(crate) fn stalled(threshold: Duration) -> Option<StalledCall> {
     scan(threshold).next()
 }
 
-/// 扫一遍表，按槽位顺序产出**所有**超过阈值的在飞调用。
+/// Scan the table and yield **all** calls in flight past the threshold, in slot order.
 fn scan(threshold: Duration) -> impl Iterator<Item = StalledCall> {
     let now = epoch().elapsed().as_micros() as u64;
     SLOTS.iter().filter_map(move |slot| {
@@ -270,7 +234,7 @@ fn scan(threshold: Duration) -> impl Iterator<Item = StalledCall> {
         if elapsed_us < threshold.as_micros() as u64 {
             return None;
         }
-        // SAFETY: 两个指针只由 `split` 写入（`&'static str`）。
+        // SAFETY: both pointers are only written by `split` (`&'static str`).
         let (name, marker) = unsafe {
             (
                 join(
@@ -292,16 +256,13 @@ fn scan(threshold: Duration) -> impl Iterator<Item = StalledCall> {
     })
 }
 
-/// 测试专用：按名字找一条在飞调用。
-///
-/// 【为什么要按名字找】测试跑在同一个进程里、默认并行；只看"第一条停滞"会被
-/// 相邻测试的槽位干扰。按名字过滤让每条测试只断言自己登记的那一条。
+/// Test only: find a call in flight by name, so parallel tests only see their own slots.
 #[cfg(test)]
 pub(crate) fn stalled_named(name: &str, threshold: Duration) -> Option<StalledCall> {
     scan(threshold).find(|call| call.name == name)
 }
 
-/// 把"这一条已经报过"记下来（同一次调用只报一行）。
+/// Mark this call as reported (one line per call).
 fn note_reported(call: StalledCall) -> bool {
     for slot in SLOTS.iter() {
         if !slot.active.load(Ordering::Acquire) {
@@ -318,7 +279,7 @@ fn note_reported(call: StalledCall) -> bool {
     false
 }
 
-/// 起一次看门狗线程（只起一次）。
+/// Start the watchdog thread (once only).
 fn ensure_watchdog() {
     static STARTED: std::sync::Once = std::sync::Once::new();
     STARTED.call_once(|| {
@@ -326,9 +287,8 @@ fn ensure_watchdog() {
             .name("hfs-stall-watch".to_owned())
             .spawn(|| loop {
                 std::thread::sleep(SAMPLE_INTERVAL);
-                // 【锁等待先于宿主调用检查】卡死现场最常见的一条是"谁持着锁不放手"，
-                // 而它不是一次宿主调用 —— 上面那张表里根本没有它。见 §lock_watch§：
-                // 登记发生在**阻塞之前**，所以"永远取不到"在这里是可见的。
+                // Lock waits are checked before host calls: a held lock is not a host call and
+                // is not in the table. `lock_watch` registers before blocking.
                 let lock_stalled =
                     hifishifter_plugin_core::lock_watch::dump_if_stalled(LOCK_STALL_THRESHOLD);
                 if lock_stalled {
@@ -341,7 +301,7 @@ fn ensure_watchdog() {
                     if !note_reported(call) {
                         break;
                     }
-                    // 【为什么是 Error】这是一条"进程正在失去响应"的判据，不是提示。
+                    // Error level: this is a verdict that the process is losing responsiveness.
                     log::error!(
                         "[host] STALL {} for {}ms on thread {} at marker={}",
                         call.name,
@@ -349,10 +309,8 @@ fn ensure_watchdog() {
                         call.thread,
                         call.marker
                     );
-                    // 【为什么必须落盘】挂起现场里最贵的就是"最后那一段"，而 64 KiB 的
-                    // 缓冲正好把它吃掉（两次 AppHangB1 的日志尾都是一行看起来很正常
-                    // 的启动行）。这条判据既然知道"进程正在失去响应"，就必须让已经
-                    // 写下的每一行先落到磁盘上 —— 证据比带宽重要。
+                    // Flush to disk: the last stretch before a hang is the most valuable and the
+                    // 64 KiB buffer would swallow it.
                     crate::diagnostics::flush_writer_soon();
                 }
             });
@@ -366,10 +324,7 @@ fn ensure_watchdog() {
 mod tests {
     use super::*;
 
-    /// **不变量：一次不归还的调用会被看门狗点名，并带上它最后走到的阶段。**
-    ///
-    /// 【为什么这条测试是本轮的核心】两个挂起会话里一条告警都没有，因为 `Drop` 型
-    /// 看门狗看不见"永不返回"。这条测试把"看不见"变成"看得见"。
+    /// Invariant: a call that never returns is named by the watchdog with its last stage.
     #[test]
     fn stall_watchdog_names_the_site() {
         set_stall_threshold_for_test(Duration::from_millis(30));
@@ -382,14 +337,14 @@ mod tests {
         assert_eq!(call.marker, "prepare_renderers");
         assert!(call.elapsed >= Duration::from_millis(30));
         drop(ticket);
-        // 归还之后就不再是"在飞"的调用。
+        // Once returned, the call is no longer in flight.
         assert!(
             stalled_named("test.stall", Duration::from_millis(30)).is_none(),
             "归还的调用不得再被点名"
         );
     }
 
-    /// 关掉看门狗时它不登记、不判定。
+    /// With the watchdog off nothing is registered or judged.
     #[test]
     fn a_disabled_watchdog_registers_nothing() {
         set_stall_threshold_for_test(Duration::ZERO);
@@ -398,7 +353,7 @@ mod tests {
         assert!(stalled_named("test.disabled", Duration::from_millis(1)).is_none());
     }
 
-    /// `mark` 在没有槽位时是安全的空操作（音频线程也会走到它）。
+    /// `mark` is a safe no-op without a slot (the audio thread reaches it too).
     #[test]
     fn mark_without_a_ticket_is_a_no_op() {
         set_stall_threshold_for_test(Duration::from_millis(10));
@@ -406,7 +361,7 @@ mod tests {
         assert!(stalled_named("nowhere", Duration::from_millis(1)).is_none());
     }
 
-    /// 嵌套登记：内层归还后，外层的槽位仍然是"在飞"的。
+    /// Nested registration: after the inner call returns, the outer slot is still in flight.
     #[test]
     fn nested_tickets_keep_the_outer_call_visible() {
         set_stall_threshold_for_test(Duration::from_millis(10));

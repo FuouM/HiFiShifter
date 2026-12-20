@@ -7,10 +7,8 @@ fn scratch(tag: &str) -> NotebookStore {
     NotebookStore::new(dir)
 }
 
-/// 附件写入 → 列出 → 读回 → 删除，全程经过磁盘。
-///
-/// 【为什么要走真文件】这一层的全部价值就是"关窗后还在"。只测内存映射等于
-/// 没测到持久化，而症状恰恰是"面板看起来能用、重开是空的"。
+/// Attachment write, list, read back, delete, all through disk (the layer exists so content
+/// survives a window close; an in-memory test would miss persistence).
 #[test]
 fn assets_survive_a_round_trip_through_disk() {
     let store = scratch("roundtrip");
@@ -29,7 +27,7 @@ fn assets_survive_a_round_trip_through_disk() {
     assert_eq!(read["ok"], true);
     assert_eq!(read["base64"], payload);
 
-    // 真的落盘了：换一个实例读同一个目录，内容还在。
+    // Really persisted: another instance on the same directory still sees the content.
     let reopened = NotebookStore::new(store.dir.clone());
     assert_eq!(reopened.read_asset("asset-1")["base64"], payload);
 
@@ -37,11 +35,9 @@ fn assets_survive_a_round_trip_through_disk() {
     assert_eq!(store.read_asset("asset-1")["missing"], true);
 }
 
-/// **不变量：写进来的 MIME 只能是图片类型或两种载荷类型。**
-///
-/// 导出时它会被拼进 `data:{mime};base64,…`：放行 `text/html` 等于让一条
-/// 图片引用在导出物里变成一段可执行文档。收口在内核，这条测试钉住"插件确实
-/// 走了那道收口"。
+/// Invariant: a stored MIME is only an image type or one of two payload types. Export splices it
+/// into `data:{mime};base64,...`, so allowing `text/html` would turn an image reference into an
+/// executable document. The sanitizing is in the kernel; this pins that the plugin uses it.
 #[test]
 fn a_foreign_mime_is_replaced_by_the_extension_fallback() {
     let store = scratch("mime");
@@ -51,7 +47,7 @@ fn a_foreign_mime_is_replaced_by_the_extension_fallback() {
         .unwrap();
     assert_eq!(store.read_asset("asset-1")["mime"], "image/png");
 
-    // 参数注入（`; charset=…`）同样按扩展名兜底。
+    // Parameter injection (`; charset=...`) also falls back to the extension.
     store
         .put_asset(
             "asset-2",
@@ -64,7 +60,7 @@ fn a_foreign_mime_is_replaced_by_the_extension_fallback() {
         .unwrap();
     assert_eq!(store.read_asset("asset-2")["mime"], "image/webp");
 
-    // 载荷类型原样保留（导出要靠它区分 hsf / hsp）。
+    // Payload types are kept as is (export tells hsf from hsp by it).
     store
         .put_asset(
             "asset-3",
@@ -80,10 +76,8 @@ fn a_foreign_mime_is_replaced_by_the_extension_fallback() {
         "application/x-hifishifter-fragment"
     );
 }
-/// **不变量：超限的载荷在解码之前就被拒。**
-///
-/// 解码会立刻分配 3/4 的输入长度：先解码再判上限，等于让一段畸形载荷先把
-/// 内存吃掉再被拒。
+/// Invariant: an oversized payload is refused before decoding (decoding allocates 3/4 of the
+/// input length at once).
 #[test]
 fn an_oversized_payload_is_refused_before_it_is_decoded() {
     let store = scratch("oversize");
@@ -93,7 +87,7 @@ fn an_oversized_payload_is_refused_before_it_is_decoded() {
         .unwrap_err();
     assert_eq!(error, "notebook_asset_too_large");
 }
-/// 非法 id 必须被挡在存储之外（正文里的 `../` 不能变成路径）。
+/// Invalid ids never reach the store (a `../` in the text must not become a path).
 #[test]
 fn invalid_asset_ids_never_reach_the_store() {
     let store = scratch("badid");
@@ -104,9 +98,8 @@ fn invalid_asset_ids_never_reach_the_store() {
     assert_eq!(store.remove_asset("../escape")["removed"], false);
 }
 
-/// 读盘通道的收口在内核（`notebook_assets::read_image_file`），本包装只做
-/// 错误码 → 响应 JSON 的映射。这条测试钉住映射本身：白名单拒绝与
-/// `notebook_file_too_large` 码必须原样透传给前端。
+/// The disk-read guard is in the kernel (`notebook_assets::read_image_file`); this pins the
+/// mapping: whitelist rejections and the `notebook_file_too_large` code pass through unchanged.
 #[test]
 fn read_file_base64_wraps_the_kernel_guard_with_stable_codes() {
     let dir = std::env::temp_dir().join(format!("hfs-plugin-readimage-{}", std::process::id()));
@@ -138,7 +131,7 @@ fn read_file_base64_wraps_the_kernel_guard_with_stable_codes() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
-/// 正文里不再引用的附件在 prune 时被清掉，仍被引用的保留。
+/// Attachments no longer referenced in the text are pruned; referenced ones stay.
 #[test]
 fn pruning_follows_the_persisted_markdown() {
     let store = scratch("prune");
@@ -156,7 +149,7 @@ fn pruning_follows_the_persisted_markdown() {
     assert_eq!(store.notes(), "![x](hifi-asset://kept.png)");
 }
 
-/// 笔记正文跨实例持久化。
+/// Note text persists across instances.
 #[test]
 fn notes_survive_a_reopen() {
     let store = scratch("notes");
@@ -168,7 +161,8 @@ fn notes_survive_a_reopen() {
     );
 }
 
-/// 导出文件名清洗：路径分隔符与保留字符被删掉，空名回落到通用名。
+/// Export name sanitizing: path separators and reserved characters are removed, an empty name
+/// falls back to a generic one.
 #[test]
 fn export_names_cannot_navigate_the_save_dialog() {
     assert_eq!(sanitize_export_file_name("../evil", "untitled"), "..evil");

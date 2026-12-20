@@ -1,55 +1,33 @@
-//! 宿主时钟（HostClock）：把 ProcessContext 的原始位置映射到**唯一**的插件本地时间轴。
+//! HostClock: maps the raw `ProcessContext` position onto the single plug-in local timeline.
+//! Pure state machine (no host, no locks, no allocation), so it is audio-thread safe.
 //!
-//! 这个模块取代旧的 `classify_domain_switch`。旧分类器把三件事混在一起：
-//! 坐标域、传输会话、位置记账；而 VEGAS Event FX 的域切换恰好发生在 kPlaying
-//! 上升沿，三条规则互相排斥，域切换被永久跳过。现在职责拆开：
-//!
-//! * `TransportSession` 回答“这是不是同一次播放”；
-//! * `HostClock` 回答“这一块在本地时间轴的哪里、属于哪个坐标域”；
-//! * `ProcessingPass` 回答“这是不是一个离线/冻结预览 pass”。
-//!
-//! 本模块是纯状态机：不碰宿主、不取锁、不分配，因此可以在音频线程调用，也可以
-//! 脱离宿主单测。
-//!
-//! # 位置可信度是显式的
-//!
-//! 首块在“已武装 + 未播放 + 绝对域”时**不再直接落成工程域**，而是进入
-//! `PendingAbsolute`：位置照常按 raw 写入捕获（Track 的预卷必须保留），但
-//! **不发布**（`position_trusted = false`、`publish_deferred = true`）。下一块如果
-//! `kPlaying` 升起且 raw 回退，就按 `choose_origin` 定出 Event 原点、整条 take
-//! 平移并裁剪不连续前缀；如果 raw 继续绝对前进，就落成 Project，预卷原样保留。
-//!
-//! 这样“猜一个 0..5 s 的候选”不再参与任何决策：证据不足时位置不可发布，证据
-//! 充分时原点由 `capture_origin_raw` 与 `projectTimeMusic` 的跳变共同给出。
+//! Design notes: docs/backend/hifishifter-plugin/render/extension/host_clock.md
 
 use hifishifter_capture::transport::SessionPhase;
 
-/// 宿主原始读数的坐标域。
+/// Coordinate domain of the raw host reading.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub(crate) enum RawDomain {
-    /// 工程绝对位置。
+    /// Absolute project position.
     #[default]
     Absolute,
-    /// 事件内相对位置。
+    /// Position relative to the event.
     Relative,
 }
 
-/// 当前生效的宿主坐标域。
+/// The host coordinate domain currently in effect.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub(crate) enum ClockDomain {
-    /// 还没有足够证据。
+    /// Not enough evidence yet.
     #[default]
     Unknown,
-    /// 已收到有权块，但还没有足够证据区分 Project 与 Event。
-    ///
-    /// 【为什么需要它】VEGAS 的 Event FX 起播会先送一段 `kPlaying = 0` 的绝对域
-    /// 预卷块，再在 `kPlaying` 上升沿切到事件相对域。首块若直接落成 Project，
-    /// 这段预卷就会被当成正文发布出去（现场：光标从 60.000 s 跳到 0.750 s）。
-    /// 它只表示“捕获可以按 raw 写、但位置不可发布”，不是一种猜测。
+    /// Authoritative block received but Project vs Event cannot be told apart yet. Means
+    /// "capture may write by raw, but the position is not publishable" (VEGAS Event FX sends an
+    /// absolute-domain pre-roll with `kPlaying = 0` first; see the design notes).
     PendingAbsolute,
-    /// Track FX / 普通插入：工程绝对位置。
+    /// Track FX / plain insert: absolute project position.
     Project,
-    /// Event FX：事件坐标域。`origin` 是事件在工程里的绝对起点。
+    /// Event FX: event coordinate domain; `origin` is the event's absolute start in the project.
     Event { origin: i64, raw_domain: RawDomain },
 }
 
@@ -58,12 +36,12 @@ impl ClockDomain {
         matches!(self, Self::Event { .. })
     }
 
-    /// 本域的 raw → local 偏移（Project/Pending 为 0，Event 绝对域为 -origin）。
+    /// This domain's raw -> local offset (0 for Project/Pending, -origin for Event absolute).
     pub(crate) fn local_offset(self) -> i64 {
         offset_for(self)
     }
 
-    /// 稳定编码（只用于诊断与原子存储）。**只增不改**。
+    /// Stable encoding (diagnostics and atomic storage only). Append-only, never renumber.
     pub(crate) fn code(self) -> u8 {
         match self {
             Self::Unknown => 0,
@@ -81,7 +59,7 @@ impl ClockDomain {
     }
 }
 
-/// 音频边界连续性。
+/// Audio boundary continuity.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub(crate) enum Continuity {
     #[default]
@@ -108,51 +86,47 @@ impl Continuity {
     }
 }
 
-/// 域切换的观测窗口：只在一次传输会话的最初 2 秒内猜测。
+/// Domain-switch observation window: only guess within the first 2 s of a transport session.
 pub(crate) const DOMAIN_SWITCH_WINDOW_SEC: f64 = 2.0;
 
-/// 域切换的最小幅度：小于半秒的差值属于块边界/记账误差，不是换了一把尺子。
+/// Minimum domain-switch magnitude: under half a second is block-edge / bookkeeping error.
 pub(crate) const DOMAIN_SWITCH_MIN_SEC: f64 = 0.5;
 
-/// 把“同一段音频在两种坐标域里的读数”视为同一个本地位置的容差。
+/// Tolerance for treating readings of the same audio in two domains as one local position.
 pub(crate) const MAX_MAPPING_ERROR_SEC: f64 = 0.25;
 
-/// `PendingAbsolute` 最多保留多久（秒）。
-///
-/// 【为什么需要上界】一直停在 PendingAbsolute 会让位置永远不可发布。VEGAS 的预卷
-/// 实测在 1 秒内结束；2 秒之后仍没有 `kPlaying`，那它就是一次真实的工程域
-/// 停播（Track 停在光标处），必须如实落成 Project。
+/// Maximum time (s) `PendingAbsolute` is kept. Bounded because staying there blocks position
+/// publishing forever: VEGAS pre-roll ends within 1 s, and without `kPlaying` after 2 s it is a
+/// real project-domain stop and must resolve to Project.
 pub(crate) const DOMAIN_PROBE_SEC: f64 = 2.0;
 
-/// `projectTimeMusic` 回退超过这么多拍，才认为读数换了尺子。
-///
-/// 【为什么是一拍】现场 Event 预卷 `24414.06` → 相对 `1.50`，远超阈值；
-/// 而同一域内的正常推进只会前进，不会回退。一拍足以把“换域”与“块边界量化”分开。
+/// A `projectTimeMusic` retreat beyond this many beats means the reading changed ruler. One beat
+/// separates a domain switch (field: `24414.06` -> relative `1.50`) from block quantization;
+/// normal in-domain progress only moves forward.
 pub(crate) const MUSIC_DROP_BEATS: f64 = 1.0;
 
-/// `origin_valid` 允许的音乐时间误差（拍）。
-///
-/// 【为什么是 4 拍】`projectTimeMusic` 与采样位置之间隔着宿主的块量化与
-/// 速度映射；4 拍（2 秒 @120 BPM）足以容忍它们，又远小于“工程级音乐时间”与
-/// “事件内音乐时间”的差（现场 `28635` vs `1.5`）。
+/// Music-time error (beats) `origin_valid` tolerates. 4 beats (2 s @120 BPM) absorb host block
+/// quantization and tempo mapping yet stay far below the project-level vs event-level music time
+/// gap (field: `28635` vs `1.5`).
 pub(crate) const MUSIC_VALID_TOLERANCE_BEATS: f64 = 4.0;
 
-/// 一个本地时间轴的纯状态。
+/// Pure state of one local timeline.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct ClockState {
     pub(crate) domain: ClockDomain,
-    /// 实例级事实：事件在工程里的绝对起点。跨 epoch 保留。
+    /// Instance-level fact: the event's absolute start in the project. Kept across epochs.
     pub(crate) event_origin: Option<i64>,
-    /// 本次 take 第一个有权块的原始位置。跨块保留，`start()` 时由捕获侧清空。
+    /// Raw position of this take's first authoritative block. Kept across blocks, cleared by
+    /// the capture side at `start()`.
     pub(crate) capture_origin_raw: Option<i64>,
-    /// 本传输会话第一块的原始位置。
+    /// Raw position of the first block of this transport session.
     pub(crate) session_first_raw: Option<i64>,
-    /// `PendingAbsolute` 的首块 raw 与同一块的 `projectTimeMusic`。
+    /// First-block raw of `PendingAbsolute` and the same block's `projectTimeMusic`.
     pub(crate) pending_raw: i64,
     pub(crate) pending_music: Option<f64>,
-    /// 上一块的 `projectTimeMusic`（只用于判断“读数换了尺子”）。
+    /// Previous block's `projectTimeMusic` (only to detect a "changed ruler").
     pub(crate) last_music: Option<f64>,
-    /// 事件内已经见过的最大本地终点（只用于候选评分）。
+    /// Largest local end seen inside the event (candidate scoring only).
     pub(crate) event_max_local: i64,
     pub(crate) last_raw: i64,
     pub(crate) last_local_end: i64,
@@ -187,7 +161,7 @@ impl Default for ClockState {
     }
 }
 
-/// 本块看到的宿主事实。
+/// Host facts seen by this block.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct ClockInput {
     pub(crate) raw_start: i64,
@@ -200,44 +174,43 @@ pub(crate) struct ClockInput {
     pub(crate) cycle_wrap: bool,
     pub(crate) continuity: Continuity,
     pub(crate) had_previous: bool,
-    /// 本块**处理之前**的传输相位。
+    /// Transport phase before this block was processed.
     pub(crate) session_phase: SessionPhase,
-    /// 本块**处理之前**本会话已经收到的帧数。
+    /// Frames this session had received before this block.
     pub(crate) session_frames: u64,
-    /// TransportSession 是否把本块判成新 epoch。
+    /// Whether TransportSession judged this block a new epoch.
     pub(crate) session_new_epoch: bool,
     pub(crate) capture_origin_raw: Option<i64>,
     pub(crate) persisted_event_origin: Option<i64>,
     pub(crate) music: Option<f64>,
     pub(crate) tempo: Option<f64>,
-    /// 本实例已武装（Capture 正在等宿主播放）。
-    ///
-    /// 【为什么由调用方给】`HostClock` 不取捕获锁；武装状态是捕获侧的
-    /// 事实，在音频线程上本来就已经读成局部变量。
+    /// Instance is armed (Capture waits for host playback). Supplied by the caller: `HostClock`
+    /// takes no capture lock.
     pub(crate) capture_armed: bool,
-    /// 本块是“这一次播放的第一块”（首块 / 上升沿）。
+    /// This block is the first of this playback (first block / rising edge).
     pub(crate) transport_start: bool,
 }
 
-/// 本块的时钟结论。
+/// Clock verdict for this block.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct ClockDecision {
-    /// 本块应落到的本地位置（R2 时是“上一块终点”，调用方可再用 continuous/music 校正）。
+    /// Local position this block should land at (R2: the previous block's end; the caller may
+    /// correct with continuous/music).
     pub(crate) local_start: i64,
     pub(crate) domain: ClockDomain,
-    /// 坐标域发生了变化（不一定是 seek）。
+    /// The coordinate domain changed (not necessarily a seek).
     pub(crate) switched: bool,
-    /// 整条 take 需要平移的帧数；0 = 不平移。
+    /// Frames to shift the whole take by; 0 = no shift.
     pub(crate) rebase_frames: i64,
-    /// 域切换后需要丢弃的、位于该本地位置之前的不连续前缀（0 = 不裁剪）。
+    /// Discontinuous prefix before that local position to drop after a domain switch (0 = none).
     pub(crate) prune_before: i64,
-    /// 这是一次真 seek（不是域切换）。
+    /// A real seek (not a domain switch).
     pub(crate) seek: bool,
     pub(crate) timebase_offset: i64,
     pub(crate) event_origin: Option<i64>,
-    /// 本块位置可以发布给 UI / 输出仲裁。
+    /// The block position may be published to the UI / output arbitration.
     pub(crate) position_trusted: bool,
-    /// 本块位置**暂不发布**（`PendingAbsolute` 期间为真）。
+    /// Block position is not published for now (true during `PendingAbsolute`).
     pub(crate) publish_deferred: bool,
     #[allow(dead_code)]
     pub(crate) provisional: bool,
@@ -269,22 +242,18 @@ fn frames_for(rate: f64, seconds: f64) -> i64 {
     (sane_rate(rate) * seconds).round().max(1.0) as i64
 }
 
-/// `projectTimeMusic` 是否发生了一次“换尺子”式的回退。
+/// Whether `projectTimeMusic` made a "changed ruler" retreat.
 pub(crate) fn music_dropped(before: Option<f64>, now: Option<f64>) -> bool {
     before
         .zip(now)
         .is_some_and(|(before, now)| before - now > MUSIC_DROP_BEATS)
 }
 
-/// 事件起点是否与这一块的宿主读数自洽。
-///
-/// 【为什么必须校验】`eventOriginSamples` 会跟着组件 state 复制/粘贴到另一个
-/// Event。一个陈旧的 `origin = 0` 与工程级 `projectTimeMusic` 组合起来会
-/// 把整条 take 拉到工程 0，而现场看起来只是“从宿主光标开始”。
-///
-/// 【两种读数都要接受】Event 的绝对读数满足 `raw >= origin`；相对读数满足
-/// `raw < origin`（`raw` 是事件内偏移）。前者用
-/// `(raw - origin) / rate * tempo / 60` 预测拍数，后者用 `raw` 本身。
+/// Whether the event origin is consistent with this block's host reading. Validation is needed
+/// because `eventOriginSamples` is copied with component state to another Event, and a stale
+/// `origin = 0` with project-level `projectTimeMusic` would pull the whole take to project 0.
+/// Both reading forms are accepted: absolute (`raw >= origin`, predicted beats from
+/// `(raw - origin) / rate * tempo / 60`) and relative (`raw < origin`, beats from `raw`).
 pub(crate) fn origin_valid(
     origin: i64,
     raw: i64,
@@ -311,23 +280,19 @@ pub(crate) fn origin_valid(
     if (expected - music).abs() > MUSIC_VALID_TOLERANCE_BEATS {
         return false;
     }
-    // 工程级音乐时间远大于事件内拍数。用“比预期大一个数量级”拒绝陈旧 origin，
-    // 而不是写死一个秒数上限 —— 很长的 Event 仍然合法。
+    // Project-level music time far exceeds in-event beats: reject a stale origin by "an order
+    // of magnitude above expected", not a fixed seconds cap (very long Events stay legal).
     if music > expected + 1000.0 && music > 1000.0 {
         return false;
     }
     true
 }
 
-/// 为一次“绝对 -> 相对”切换挑选事件起点。
-///
-/// 【为什么不再用 `previous_end - raw`】预卷与正文之间可能本来就不连续（现场
-/// 差 3248 帧），那个差值得到的是 `origin - gap`，会在 take 开头留下一段假洞。
-/// 现在只有两种证据：
-///
-/// 1. `capture_origin_raw`：本次 take 第一个有权块的 raw（预卷块）。VEGAS 的
-///    预卷块报的是 **Event 起点**；音乐时间发生回退时直接采信它。
-/// 2. 没有音乐回退时，预卷块报的是**宿主光标**，事件起点 = 光标 − 事件内偏移。
+/// Picks the event origin for an "absolute -> relative" switch. `previous_end - raw` is not used
+/// (pre-roll and body may be discontinuous, leaving a false hole). Evidence is either
+/// (1) `capture_origin_raw`, the raw of the take's first authoritative (pre-roll) block, which
+/// VEGAS reports as the Event start, trusted on a music-time retreat; or (2) without a retreat,
+/// the pre-roll reports the host cursor, so origin = cursor - in-event offset.
 pub(crate) fn choose_origin(
     pending_raw: i64,
     capture_origin: Option<i64>,
@@ -378,14 +343,14 @@ impl ClockState {
         }
     }
 
-    /// 前进一步。纯函数：只改 `self`，不碰任何外部状态。
+    /// Advances one step. Pure: only mutates `self`, touches no external state.
     pub(crate) fn observe(&mut self, input: ClockInput) -> ClockDecision {
         let rate = sane_rate(input.rate);
         let frames = input.frames as i64;
         let had = input.had_previous;
         let raw = input.raw_start;
 
-        // 新 take：捕获侧给了新的 origin（或明确清空）。
+        // New take: the capture side supplied a new origin (or explicitly cleared it).
         if input.session_new_epoch {
             self.capture_origin_raw = input.capture_origin_raw;
             self.session_first_raw = Some(raw);
@@ -400,8 +365,8 @@ impl ClockState {
         if self.event_origin.is_none() {
             self.event_origin = input.persisted_event_origin;
         }
-        // 【陈旧 origin 必须在这里失效】复制/粘贴 Event FX 会把上一事件的 origin 带过来；
-        // 它一旦永远赢，整条 take 就被拉到工程 0。
+        // A stale origin must be invalidated here: copy/paste of Event FX carries the previous
+        // event's origin, and if it always won the take would be pulled to project 0.
         if let Some(origin) = self.event_origin {
             if !origin_valid(origin, raw, input.music, input.tempo, rate) {
                 self.event_origin = None;
@@ -424,7 +389,7 @@ impl ClockState {
             && input.session_phase == SessionPhase::Starting;
         let music_drop = music_dropped(self.last_music, input.music);
 
-        // ① 本会话第一块。
+        // 1. First block of this session.
         if !had {
             if let Some(origin) = self.event_origin {
                 let (domain, local) = self.resolve_first_block(raw, origin, &input, rate);
@@ -441,9 +406,9 @@ impl ClockState {
                 );
                 return decision;
             }
-            // 【PendingAbsolute】已武装、还没播放、首块是绝对域：这既可能是 Track 的
-            // 预卷（同域连续），也可能是 Event 的预卷（下一块会回退到事件相对域）。
-            // 位置照常按 raw 写入捕获，但**不发布**。
+            // PendingAbsolute: armed, not playing, first block absolute: either a Track pre-roll
+            // (same domain, continuous) or an Event pre-roll (the next block falls back to the
+            // event-relative domain). The position is written by raw as usual but not published.
             if input.capture_armed && !input.playing && input.transport_start {
                 self.domain = ClockDomain::PendingAbsolute;
                 self.pending_raw = raw;
@@ -474,7 +439,8 @@ impl ClockState {
             return decision;
         }
 
-        // ② PendingAbsolute 的解析：回退 ⇒ Event；继续绝对 ⇒ Project；仍停着 ⇒ 继续等。
+        // 2. Resolve PendingAbsolute: retreat => Event; keep going absolute => Project; still
+        //    parked => keep waiting.
         if self.domain == ClockDomain::PendingAbsolute {
             let rewound = delta <= -min_frames;
             let evidence = music_drop || same_session_edge || self.capture_origin_raw.is_some();
@@ -486,8 +452,9 @@ impl ClockState {
                     self.pending_music,
                     input.music,
                 );
-                // 【origin 可以大于相对读数】Event 起点是绝对位置，而 raw 是事件内
-                // 偏移；只要求它不晚于预卷块（否则是另一个事件）。
+                // The origin may exceed the relative reading (the origin is absolute, raw is an
+                // in-event offset); it only must not be later than the pre-roll block (else it
+                // is another event).
                 if origin >= 0 && origin <= self.pending_raw.saturating_add(max_error) {
                     self.domain = ClockDomain::Event {
                         origin,
@@ -511,12 +478,11 @@ impl ClockState {
             if input.playing {
                 self.domain = ClockDomain::Project;
                 self.provisional = false;
-                // 【为什么 switched=false】PendingAbsolute 是"还没确认"的工程域，不是另一把
-                // 尺子；kPlaying 升起把它落成 Project 是**探针收敛**，不是域切换。此前
-                // switched=true 会杀掉流级 resync（`!time_base_switch` 判据），于是 VEGAS
-                // 起播窗口里数出来的位置与宿主恢复后的位置之间那 ~5.3k 帧记账差被判成
-                // Gap —— take 在接缝处封段断开、拼接处硬切出咔（现场 2026-11-22 01:56 的
-                // take 1：segments 在 tape 32768 处分裂）。探针收敛必须保持"同一次演奏"。
+                // switched=false: PendingAbsolute is an unconfirmed project domain, not another
+                // ruler; resolving it to Project on the kPlaying rise is probe convergence, not a
+                // domain switch. switched=true would kill stream-level resync, and the ~5.3k-frame
+                // bookkeeping gap in the VEGAS start window would be judged a Gap (take split at
+                // tape 32768, hard cut and click). Convergence must keep "the same performance".
                 let decision = self.decision(raw, false, 0, false, 0, true, false);
                 self.commit(
                     raw,
@@ -529,7 +495,8 @@ impl ClockState {
                 return decision;
             }
             if input.session_frames < probe_frames {
-                // R2：宿主把位置钉住时，本地位置按上一块终点前进（预卷也是播放时间）。
+                // R2: when the host pins the position, local position advances from the previous
+                // block's end (pre-roll is playback time too).
                 let local = if raw == self.last_raw {
                     previous_local_end
                 } else {
@@ -546,10 +513,9 @@ impl ClockState {
                 );
                 return decision;
             }
-            // 探针到期：它确实是一次工程域停播（Track 停在光标处），如实落成 Project。
-            // 【为什么 switched=false】与上面同一条理由：PendingAbsolute 本来就是暂记的
-            // 工程域，落成 Project 不换尺子。停播期间没有块写下（会话窗口没开），
-            // 后续真正的起播走新 epoch，不存在被这条掩盖的 seek。
+            // Probe expired: a real project-domain stop (Track parked at the cursor), resolve to
+            // Project. switched=false for the same reason as above; no block is written while
+            // stopped, and the next real start takes a new epoch, so no seek is masked.
             self.domain = ClockDomain::Project;
             self.provisional = false;
             let decision = self.decision(raw, false, 0, false, 0, true, false);
@@ -564,8 +530,9 @@ impl ClockState {
             return decision;
         }
 
-        // ③ 同一事件里“绝对读数 -> 相对读数”但本地位置连续：读数换了尺子，
-        //    本地位置不该动。VEGAS 从事件中间起播时会先报绝对、再报相对。
+        // 3. Same event, "absolute -> relative" reading with a continuous local position: the
+        //    ruler changed, the local position must not move (VEGAS starting mid-event reports
+        //    absolute first, then relative).
         if let ClockDomain::Event {
             origin,
             raw_domain: RawDomain::Absolute,
@@ -595,7 +562,7 @@ impl ClockState {
             }
         }
 
-        // ④ 相对 -> 绝对：映射回本地后与上一块终点连续。
+        // 4. Relative -> absolute: continuous with the previous block's end once mapped back.
         if let ClockDomain::Event {
             origin,
             raw_domain: RawDomain::Relative,
@@ -623,13 +590,10 @@ impl ClockState {
             }
         }
 
-        // ⑤ 工程/未知域 -> 事件相对域：一次“换尺子”的巨大回退。
-        //
-        // 只允许有事件证据的场合：
-        //   * 已知 origin；
-        //   * 同一 Starting 会话里的 kPlaying 上升沿；
-        //   * 本次 take 已记到预卷 origin，且音乐时间发生回退（VEGAS 的确定形状）。
-        // Track FX 的普通 seek 没有这些证据。
+        // 5. Project/unknown domain -> event-relative domain: a huge "changed ruler" retreat.
+        //    Allowed only with event evidence: a known origin; a kPlaying rising edge in the
+        //    same Starting session; or a recorded pre-roll origin plus a music-time retreat
+        //    (the VEGAS shape). A plain Track FX seek has none of these.
         let provisional_shape = input.playing
             && self.event_origin.is_none()
             && (self.capture_origin_raw.is_none() || same_session_edge)
@@ -677,7 +641,7 @@ impl ClockState {
             }
         }
 
-        // ⑥ 真 seek：没有域切换证据的位置跳变。
+        // 6. Real seek: a position jump without domain-switch evidence.
         let seek = had
             && raw != self.last_raw
             && !input.cycle_active
@@ -689,7 +653,7 @@ impl ClockState {
         let local = if !had {
             local_for_raw(self.domain, raw)
         } else if raw == self.last_raw {
-            // R2：宿主没报新位置，本地位置按上一块终点前进。
+            // R2: the host reported no new position; advance from the previous block's end.
             previous_local_end
         } else {
             local_for_raw(self.domain, raw)
@@ -706,7 +670,7 @@ impl ClockState {
         decision
     }
 
-    /// 本会话第一块的候选解析。
+    /// Candidate resolution for the first block of the session.
     fn resolve_first_block(
         &self,
         raw: i64,
@@ -727,10 +691,11 @@ impl ClockState {
         } else if raw < origin {
             false
         } else if self.event_max_local == 0 {
-            // 【没有历史长度时的唯一可用判据】raw 已经在事件起点之后，且把它读成
-            // 绝对位置会得到更小的本地位置。真实的长事件（相对读数 > origin）与
-            // 从事件中间起播（绝对读数）在这里同形，只能靠 projectTimeMusic 区分；
-            // 没有 music 时优先相信“宿主先报绝对”这一实测形状。
+            // Only criterion without history length: raw is already past the event start and
+            // reading it as absolute gives a smaller local position. A long event (relative
+            // reading > origin) and a mid-event start (absolute reading) look alike here and can
+            // only be told apart by projectTimeMusic; without music trust "host reports absolute
+            // first".
             absolute < raw
         } else {
             absolute <= self.event_max_local.saturating_add(frames_for(rate, 2.0))
@@ -754,7 +719,7 @@ impl ClockState {
         }
     }
 
-    /// 记账：下一块的“上一块终点”。
+    /// Bookkeeping: the next block's "previous end".
     pub(crate) fn commit(
         &mut self,
         local_start: i64,
@@ -779,7 +744,7 @@ impl ClockState {
         }
     }
 
-    /// 本块最终采用的位置（R2 的 continuous/music 校正可能不同于默认值）。
+    /// Position finally used by this block (R2 continuous/music correction may differ).
     pub(crate) fn note_final_local(&mut self, local_start: i64, frames: i64) {
         self.last_local_end = local_start.saturating_add(frames);
         self.last_frames = u32::try_from(frames).unwrap_or(u32::MAX);
@@ -788,7 +753,7 @@ impl ClockState {
         }
     }
 
-    /// 进入一个已确认的工程域（第一次有权块、且没有任何事件证据）。
+    /// Enters a confirmed project domain (first authoritative block, no event evidence).
     pub(crate) fn confirm_project(&mut self) {
         if matches!(
             self.domain,
@@ -799,7 +764,7 @@ impl ClockState {
         }
     }
 
-    /// 会话边界：保留实例级 `event_origin`，清空会话级读数。
+    /// Session boundary: keeps the instance-level `event_origin`, clears session-level readings.
     pub(crate) fn reset_session(&mut self) {
         self.capture_origin_raw = None;
         self.session_first_raw = None;
@@ -813,13 +778,13 @@ impl ClockState {
         self.last_continuity = Continuity::Unknown;
         self.last_playing = false;
         self.start_window_open = false;
-        // 【PendingAbsolute 不是实例级事实】它描述“这一次播放还没解析出来”；
-        // 会话一断，证据就作废，否则下一次播放会继承一段不可发布的死状态。
+        // PendingAbsolute is not an instance-level fact ("this playback is not resolved yet");
+        // evidence dies with the session, else the next playback inherits dead unpublishable state.
         if self.domain == ClockDomain::PendingAbsolute {
             self.domain = ClockDomain::Unknown;
         }
-        // 域保留：同一个 Event 的下一次播放仍在同一域；Track 仍是 Project。
-        // 但 Event 域必须有 origin 支撑，否则如实回落到 Unknown。
+        // Domain is kept: the same Event's next playback stays in its domain, Track stays
+        // Project; an Event domain needs an origin, else fall back to Unknown.
         if self.domain.is_event() && self.event_origin.is_none() {
             self.domain = ClockDomain::Unknown;
         }

@@ -1,15 +1,9 @@
 use super::*;
 use hifishifter_plugin_core::sync;
 
-/// 参考线命令的曲线来自**这条 clip 自己的内容缓存**，并且没分析到就不返回 payload。
-///
-/// 【为什么不再切根轨道合成线】根轨道的 `pitch_orig` 是单值合成：两条 clip 重合
-/// 时同一帧只有一个值赢，音高参考块还会整段盖掉原声。参数编辑器要的恰恰是"每条
-/// clip 自己的那条线" —— 重合与覆盖时它才是唯一信息。App 一直用的是 per-clip
-/// 内容缓存，插件此前切合成线，于是同一份工程在两端画出的参考线不一样。
-///
-/// 【为什么钉死"没数据就不发"】把全 0 当曲线发回去会让前端把"还没算"缓存成
-/// "就是没有"，而参考线不会取第二次（见 `useClipPitchHydration` 的 requested 集合）。
+/// The reference-curve command slices the clip's **own content cache** (not the root-track
+/// composite) and returns no payload until analysis exists; sending an all-zero curve would
+/// make the frontend cache "not computed yet" as "none" (see `useClipPitchHydration`).
 #[test]
 fn the_pitch_reference_curve_comes_from_the_clip_content_cache() {
     use hifishifter_kernel::pitch_clip::{
@@ -28,16 +22,14 @@ fn the_pitch_reference_curve_comes_from_the_clip_content_cache() {
             .iter_mut()
             .find(|clip| clip.id == clip_id)
             .unwrap();
-        // 夹具的 clip 只有 4 个采样点；给它一个可分辨的时间窗（50 ms 起、100 ms 长）。
+        // The fixture clip has only 4 samples; give it a distinguishable window (50 ms, 100 ms).
         clip.start_sec = 0.05;
         clip.length_sec = 0.1;
         clip.source_start_sec = 0.0;
         clip.source_end_sec = 0.1;
         clip.playback_rate = 1.0;
-        // 【内容身份必须独一无二】音高缓存是**进程级**的，而这个夹具的源 id
-        // （`ara://source`）被几十条测试共用。用默认身份种一条缓存，会把
-        // "这份内容已经分析好了"泄漏给所有同源测试 —— 那种失败会随调度顺序
-        // 出现或消失，是最难查的一类。这里给它一个只属于本用例的令牌。
+        // The pitch cache is process-wide and the fixture source id (`ara://source`) is shared
+        // by many tests, so use a content token unique to this test to avoid leaking state.
         clip.set_content_identity(
             hifishifter_kernel::state::ClipContentIdentity::from_published_token(
                 "test://clip-pitch-command",
@@ -47,7 +39,7 @@ fn the_pitch_reference_curve_comes_from_the_clip_content_cache() {
         (clip_id, snapshot, timeline.frame_period_ms().max(0.1))
     };
 
-    // ① 没有缓存 ⇒ 一条 payload 都不回（绝不发全 0 曲线）。
+    // 1. No cache: no payload at all (never an all-zero curve).
     let empty = clip_pitch_data(&editor, &json!({"clipIds": [clip_id.clone()]})).unwrap();
     assert_eq!(
         empty["payloads"].as_array().unwrap().len(),
@@ -55,7 +47,8 @@ fn the_pitch_reference_curve_comes_from_the_clip_content_cache() {
         "分析未完成时不得回一条全 0 曲线：{empty}"
     );
 
-    // ② 种一份"分析已完成"的缓存（唯一写入点），命令必须按 clip 窗口切出它。
+    // 2. Seed an "analysis done" cache (the single write point); the command must slice it
+    // by the clip window.
     let key = clip_pitch_cache_key(&clip, period).expect("clip has a content identity");
     let mut midi = Vec::with_capacity(200);
     for index in 0..200 {
@@ -77,7 +70,8 @@ fn the_pitch_reference_curve_comes_from_the_clip_content_cache() {
     assert_eq!(payloads[0]["clip_id"], json!(clip_id));
     assert!((payloads[0]["curve_start_sec"].as_f64().unwrap() - 0.05).abs() < 1e-9);
     assert!((payloads[0]["frame_period_ms"].as_f64().unwrap() - period).abs() < 1e-9);
-    // 曲线描述的是 clip 现在消费的那一段源 —— 前端据此判断"移动算不算失效"。
+    // The curve describes the source span the clip consumes now; the frontend uses it to
+    // decide whether a move invalidates it.
     let window = payloads[0]["source_window_sec"].as_array().unwrap();
     assert!((window[0].as_f64().unwrap() - 0.0).abs() < 1e-9);
     assert!((window[1].as_f64().unwrap() - 0.1).abs() < 1e-9);
@@ -87,11 +81,9 @@ fn the_pitch_reference_curve_comes_from_the_clip_content_cache() {
     assert_eq!(curve[0], json!(57.0));
     assert_eq!(curve[1], json!(59.0));
 }
-/// 装一条"分析已完成、几何可分辨"的参考线 clip。
-///
-/// 【为什么每轮都重新种缓存】音高缓存按 `(内容身份, 消费窗口)` 取键：几何一变，
-/// 旧缓存就再也命中不了。要考"几何变了会领新序号"，就得让新几何也有缓存 ——
-/// 否则命令会因为"曲线算不出来"直接不回 payload，测到的就不是序号语义。
+/// Seeds a reference-curve clip with finished analysis and distinguishable geometry. The
+/// cache is keyed by `(content identity, consumed window)`, so each geometry change needs
+/// a fresh seed; otherwise no payload is returned and sequence semantics go untested.
 fn seed_pitch_reference_clip(
     editor: &EditorSession,
     token: &str,
@@ -116,7 +108,7 @@ fn seed_pitch_reference_clip(
         clip.source_start_sec = 0.0;
         clip.source_end_sec = length_sec;
         clip.playback_rate = 1.0;
-        // 见上一条用例：缓存是进程级的，令牌必须只属于本用例。
+        // As above: the cache is process-wide, so the token must be unique per test.
         clip.set_content_identity(
             hifishifter_kernel::state::ClipContentIdentity::from_published_token(token),
         );
@@ -136,12 +128,9 @@ fn seed_pitch_reference_clip(
     (clip_id, period)
 }
 
-/// 补取与推送**共用同一个序号空间**（I6）。
-///
-/// 【为什么这条不能只靠"窗口校验"】窗口只回答"这份描述的是不是当前几何"，
-/// 回答不了"这份比手上的旧"。两条通道各发一份**同一个窗口**、内容却更旧的曲线时，
-/// 窗口比对会同时接受两者。序号是唯一能排序的读数，而它只有在两条通道**都带**
-/// 序号时才成立 —— 补取此前不带，于是版本守卫对它完全失效。
+/// Pull and push share one sequence space (I6). Window validation only says whether a
+/// description matches the current geometry, not whether it is older than what the client
+/// has; the sequence number is the only ordering, so both channels must carry it.
 #[test]
 fn a_pull_returns_the_same_emit_seq_as_the_last_push() {
     let (_model, owner, _id) = crate::test_support::fixture();
@@ -163,7 +152,7 @@ fn a_pull_returns_the_same_emit_seq_as_the_last_push() {
         a["emit_seq"].as_u64().unwrap_or(0) >= 1,
         "序号从 1 起（0 保留给「没有身份」）：{first}"
     );
-    // 补取认领的那一代必须与推送侧看到的身份逐字段相同。
+    // The generation a pull claims must equal the push-side identity field by field.
     let clip = {
         let timeline = editor
             .timeline
@@ -180,7 +169,8 @@ fn a_pull_returns_the_same_emit_seq_as_the_last_push() {
     assert_eq!(a["emit_seq"].as_u64(), Some(seq));
 }
 
-/// 几何变了 ⇒ 补取必须领一个**更大**的序号，并且窗口跟着新几何走（I7）。
+/// Geometry change: a pull must allocate a larger sequence and the window follows the new
+/// geometry (I7).
 #[test]
 fn a_pull_for_a_stale_geometry_allocates_a_new_seq() {
     let (_model, owner, _id) = crate::test_support::fixture();
@@ -191,7 +181,7 @@ fn a_pull_for_a_stale_geometry_allocates_a_new_seq() {
     let before = clip_pitch_data(&editor, &json!({"clipIds": [clip_id.clone()]})).unwrap();
     let before_seq = before["payloads"][0]["emit_seq"].as_u64().unwrap();
 
-    // 拉伸：长度 0.1 → 0.2（源窗口随之变成 [0, 0.2)）。
+    // Stretch: length 0.1 -> 0.2 (source window becomes [0, 0.2)).
     let (_, _period) =
         seed_pitch_reference_clip(&editor, "test://clip-pitch-emit-stale", 0.05, 0.2);
     let after = clip_pitch_data(&editor, &json!({"clipIds": [clip_id.clone()]})).unwrap();

@@ -1,4 +1,5 @@
-//! 插件私有轨道参数分组：以真实轨道GUID保存关系，不读写REAPER folder、路由或轨道排序。
+//! Plugin-private track parameter groups: relations are stored by real track GUID; REAPER
+//! folders, routing and track order are never read or written.
 use super::param_curves::{editable_parameter_curves, pad, set_curve};
 use hifishifter_kernel::state::{TimelineState, TrackParamsState};
 use serde::{Deserialize, Serialize};
@@ -21,7 +22,8 @@ impl TrackGroups {
     pub fn is_empty(&self) -> bool {
         self.nodes.is_empty()
     }
-    /// state必须有界、真实GUID形状且无环；不存在于当前窗口的轨道不被凭空创建。
+    /// State must be bounded, have real GUID shape and no cycle; tracks absent from the current
+    /// window are not created out of thin air.
     pub fn validate(&self) -> Result<(), String> {
         if self.nodes.len() > 10000 {
             return Err("private track group budget exceeded".into());
@@ -59,17 +61,15 @@ impl TrackGroups {
         }
         Ok(())
     }
-    /// 新进来的轨道始终根级；仅应用用户在本插件存下的关系，缺失父级时自动显示为根。
+    /// New tracks are always roots; only relations the user stored in this plugin apply, and a
+    /// missing parent shows as root.
     ///
-    /// # 与宿主 folder 的裁决
-    /// `host_folder_children` 是"父级由 REAPER folder 结构给出"的轨道 id 集合（由
-    /// `present_host_inventory` 记下）。**宿主 folder 是权威**：这些轨道的父子边
-    /// 插件私有分组不得改写，否则同一个工程会出现两套父子关系 —— 用户在 REAPER 里
-    /// 改了分组，插件却显示另一套，且无从诊断。
-    ///
-    /// 私有分组补的是**其余**轨道，也就是"REAPER 里不是父子、但用户希望在插件里按
-    /// 一组处理"的场景。注意判据是"宿主是否给出了那条边"，不是"宿主是否呈现过这条
-    /// 轨"：folder 之外的普通轨没有宿主父级，用户完全可以自己把它们编成一组。
+    /// # Host folder arbitration
+    /// `host_folder_children` is the set of track ids whose parent comes from the REAPER folder
+    /// structure (recorded by `present_host_inventory`). The host folder is authoritative: private
+    /// groups must not rewrite those edges, or one project would show two parent/child
+    /// structures. Private groups fill the other tracks; the criterion is whether the host gave
+    /// the edge, not whether the host presented the track.
     pub fn apply(
         &self,
         timeline: &mut TimelineState,
@@ -93,10 +93,10 @@ impl TrackGroups {
                 .filter(|id| ids.contains(*id))
                 .cloned();
             if host_owns_parent {
-                // 保留 `present_host_inventory` 写下的边。
+                // Keep the edge written by `present_host_inventory`.
                 if private_parent.is_some() && private_parent != track.parent_id {
-                    // 冲突必须显式记账：静默二选一会让"为什么这条轨不在我分的组里"
-                    // 变成无法诊断的问题。
+                    // Log the conflict: a silent choice makes "why is this track not in my
+                    // group" undiagnosable.
                     crate::log_line(&format!(
                         "[track-groups] host folder edge wins for track {}",
                         track.id
@@ -106,8 +106,8 @@ impl TrackGroups {
                 track.parent_id = private_parent;
             }
             if let Some(node) = node {
-                // 宿主已覆盖的轨道，其顺序也由宿主决定（folder 内的实际次序）；
-                // 其余轨道仍允许用户在本插件里排序。
+                // For host-covered tracks the order is also the host's (order inside the folder);
+                // other tracks can still be ordered in this plugin.
                 if !host_owns_parent {
                     track.order = node.order;
                 }
@@ -121,7 +121,8 @@ impl TrackGroups {
         }
         timeline.tracks.sort_by_key(|track| track.order);
     }
-    /// 合成算法/开关遵循组根，但保留物理轨道根和renderer归属，不把folder变成混音路由。
+    /// Compose algorithm/switch follow the group root while the physical track root and renderer
+    /// ownership are kept; the folder does not become mix routing.
     pub fn processing_settings(
         &self,
         timeline: &mut TimelineState,
@@ -140,7 +141,8 @@ impl TrackGroups {
             }
         }
     }
-    /// 从原App拖动结果捕获GUID关系；名称/会话序号绝不用于冷恢复关联。
+    /// Captures GUID relations from the original App drag result; names and session ordinals are
+    /// never used for cold-restore association.
     pub fn capture(
         timeline: &TimelineState,
         aliases: &BTreeMap<String, String>,
@@ -177,7 +179,8 @@ impl TrackGroups {
         groups.validate()?;
         Ok(groups)
     }
-    /// 空父轨的处理设置也落在私有GUID记录中；参数提交不能顺带改变父级或排序。
+    /// Processing settings of an empty parent track also live in the private GUID records; a
+    /// parameter commit must not change parent or order as a side effect.
     pub fn with_processing_from(
         &self,
         timeline: &TimelineState,
@@ -198,7 +201,8 @@ impl TrackGroups {
     }
 }
 
-/// 只把分组面板相对旧投影的参数delta展开给物理轨道；未编辑的子轨曲线不被父轨覆盖。
+/// Expands only the parameter delta of the group panel (against the old projection) to physical
+/// tracks; unedited child curves are not overwritten by the parent.
 pub(crate) fn expand_parameter_changes(
     client: &TimelineState,
     before_grouped: &TimelineState,

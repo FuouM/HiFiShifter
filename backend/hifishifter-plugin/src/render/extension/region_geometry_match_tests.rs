@@ -1,4 +1,4 @@
-//! `render/extension.rs` 的 `region_geometry_match_tests` 测试（从内联模块纯搬到这里，`use super::*` 解析不变）。
+//! Tests for `region_geometry_match`.
 
 use super::*;
 use crate::host::geometry::HostClipGeometry;
@@ -19,7 +19,7 @@ fn candidate(
         duration_sec,
         snap_offset_sec: 0.,
         playback_rate,
-        // 测试夹具按正放、无 SECTION 构造；符号与幅值一致。
+        // Fixtures use forward play and no SECTION; sign and magnitude agree.
         play_rate_signed: playback_rate,
         reversed: false,
         section: None,
@@ -69,7 +69,7 @@ fn region(
     }
 }
 
-/// 四项全相容才绑定：位置、时长、源内起点、速率。
+/// Bind only when all four agree: position, duration, in-source start, rate.
 #[test]
 fn a_region_binds_to_the_item_matching_all_four_quantities() {
     let regions = [
@@ -80,7 +80,8 @@ fn a_region_binds_to_the_item_matching_all_four_quantities() {
     assert_eq!(bound.item_id, "item-b");
 }
 
-/// 同一位置的两条子轨各有一个 item：只比时间窗会歧义，源内起点把两者分开。
+/// Two sub-tracks with one item each at the same position: the time window alone is ambiguous,
+/// the in-source start separates them.
 #[test]
 fn the_source_window_disambiguates_items_at_the_same_playback_position() {
     let regions = [
@@ -91,7 +92,7 @@ fn the_source_window_disambiguates_items_at_the_same_playback_position() {
     assert_eq!(bound.item_id, "trimmed-head");
 }
 
-/// 速率也是判据：同位置同时长的两个 item，拉伸比不同。
+/// Rate is a criterion too: same position and duration, different stretch ratio.
 #[test]
 fn the_playback_rate_disambiguates_stretched_items() {
     let regions = [
@@ -102,7 +103,7 @@ fn the_playback_rate_disambiguates_stretched_items() {
     assert_eq!(bound.item_id, "stretched");
 }
 
-/// 四项完全相同的两个 item ⇒ 歧义 ⇒ **不绑定**（而不是取第一个）。
+/// Two items identical in all four => ambiguous => **do not bind** (not "take the first").
 #[test]
 fn ambiguous_candidates_are_refused_rather_than_guessed() {
     let regions = [
@@ -112,11 +113,10 @@ fn ambiguous_candidates_are_refused_rather_than_guessed() {
     assert!(unique_geometry_for_region(&region(0., 2., 0., 2.), &regions, None).is_none());
 }
 
-/// 歧义时，**上一次绑定的那个**候选可以打破它（稳定性，不是猜测）。
-///
-/// 【为什么这条必须有】复制粘贴出来的安全副本、同一素材的多个 item 会给出几何
-/// 全等的候选。旧实现把它们**全部**判为歧义、两个都丢 —— 用户看到片段凭空消失。
-/// 保持上次的绑定不会把写回引到新对象上：那次绑定本身就来自一次唯一匹配。
+/// On ambiguity the previously bound candidate breaks the tie (stability, not a guess).
+/// Needed because pasted copies and multiple items of one source yield geometrically equal
+/// candidates; dropping both made regions vanish. Keeping the old binding cannot redirect
+/// writes to a new object, since it came from a unique match.
 #[test]
 fn a_previous_binding_disambiguates_otherwise_identical_candidates() {
     let regions = [
@@ -126,11 +126,11 @@ fn a_previous_binding_disambiguates_otherwise_identical_candidates() {
     let bound = unique_geometry_for_region(&region(0., 2., 0., 2.), &regions, Some("take-two"))
         .expect("the previously bound item must win");
     assert_eq!(bound.item_id, "take-two");
-    // 上次绑定的那个已经不在候选里时，仍然不猜。
+    // When the previously bound one is no longer a candidate, still do not guess.
     assert!(unique_geometry_for_region(&region(0., 2., 0., 2.), &regions, Some("gone")).is_none());
 }
 
-/// 没有候选、或候选都对不上时返回 None，绝不退回"第一个 item"。
+/// No candidate, or none matching, returns None; never falls back to "the first item".
 #[test]
 fn a_region_without_a_matching_item_stays_unbound() {
     assert!(unique_geometry_for_region(&region(0., 2., 0., 2.), &[], None).is_none());
@@ -138,7 +138,7 @@ fn a_region_without_a_matching_item_stays_unbound() {
     assert!(unique_geometry_for_region(&region(0., 2., 0., 2.), &regions, None).is_none());
 }
 
-/// 非有限的播放时长不产生"恰好匹配 NaN"的假绑定。
+/// A non-finite playback duration must not produce a false binding that "matches NaN".
 #[test]
 fn a_region_with_a_degenerate_duration_never_binds() {
     let regions = [candidate("item", 0., 2., 0., 1.)];

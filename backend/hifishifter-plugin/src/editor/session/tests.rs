@@ -1,4 +1,4 @@
-//! 会话 actor 的**测试支撑与回归测试**（自 `session.rs` 内联模块机械外移）。
+//! Test support and regression tests of the session actor.
 //!
 //! The shared document fixtures live in `crate::test_support`; the helpers here need
 //! session internals (`UiSink`, `UiRequest`) and stay private to the crate's tests.
@@ -7,29 +7,16 @@ use super::*;
 use crate::test_support::{fixture, workspace_fixture};
 use hifishifter_plugin_core::sync;
 
-/// 等后台投影线程"追上来"的上限。
-///
-/// 【为什么是 30 秒】这些断言判的是**最终一致**：宿主时钟或文档改动最终反映到
-/// `editor.timeline`，而投影是另一个线程在做。4 核 runner 跑整包测试时 CPU 是满的，
-/// 5 秒的窗口实测会输掉（`host_cursor_is_absolute_once_and_tracks_stopped_seeks`
-/// 在 CI 上偶发红、本地连跑全过）。30 秒对"真的挂了"仍然是一道明确判据，而且同
-/// 文件里等后台收敛的用例本来就有用 30 / 60 秒的。
+/// Upper bound for the background projection thread to catch up. 30 s: these assertions are
+/// eventually consistent and a full run on a loaded 4-core runner lost a 5 s window.
 const PROJECTION_CATCH_UP: Duration = Duration::from_secs(30);
 
-/// 等 actor 回执的上限。
-///
-/// 【为什么不是 5 秒】这些用例往 actor 投一条命令、再等它回信。命令本身可能是
-/// "两条长轨原子更新"这类要真算几十秒的活，而 runner 同时在跑另外几百条用例。
-/// `linux-aarch64` 上 `two_long_tracks_update_atomically_with_old_ready_audio_inside_pcm_budget`
-/// 就是在这里 5 秒超时的（本模块的 `call` 助手）。等不到仍然是失败，只是不再把
-/// "机器慢"判成"actor 挂了"。
+/// Upper bound for an actor reply; a command may legitimately compute for tens of seconds on a
+/// slow runner, which must not be misread as "actor hung".
 const ACTOR_REPLY_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// 同上，但允许容差。
-///
-/// 【为什么需要容差】权威是**源域**的：工程帧上的那一笔要按 clip 的源窗口重采样，
-/// 两者不整除时落不到整数源帧上。断言"这一笔有没有落盘"因此要看"有没有接近它的
-/// 取值"，而不是逐位相等。
+/// As above, with a tolerance: the authority is in the **source domain**, so a project-frame
+/// stroke is resampled by the clip's source window and need not land on an integer source frame.
 fn authority_curve_has_near(bytes: &[u8], key: &str, value: f64, tolerance: f64) -> bool {
     let saved: Value = crate::state_codec::decode_component_state_json(bytes);
     if let Some(roots) = saved["edits"]["authority"]["roots"].as_object() {
@@ -71,11 +58,12 @@ use crate::ara::model::ModelHandle;
 use crate::render::extension::ExtensionOwner;
 use crate::render::source::SourcePcm;
 
-/// 建一个**真的录过一段**的 Capture 实例：没有 ARA 文档，素材来自输入总线。
+/// Build a Capture instance that **really recorded** a segment: no ARA document, material from
+/// the input bus.
 fn capture_owner_with_a_take() -> Arc<ExtensionOwner> {
     let owner = Arc::new(ExtensionOwner::default());
     owner.set_setup_sample_rate(48_000.0);
-    // 绑定窗口关闭且没有绑定 ⇒ 形态是 Capture（宿主没给 ARA）。
+    // Binding window closed and nothing bound: the form is Capture (no ARA from the host).
     owner.note_binding_window_closed_without_ara();
     assert_eq!(
         owner.mode(),
@@ -149,7 +137,8 @@ fn call(
     result["value"].clone()
 }
 
-/// 与已有WORLD oracle相同的谐波源，双轨同源但持久modification身份不同。
+/// Same harmonic source as the existing WORLD oracle; two tracks share one source but have
+/// different persistent modification identities.
 fn task34_world_fixture() -> (ModelHandle, Vec<Arc<ExtensionOwner>>, Vec<Box<u8>>) {
     let (model, owners, ids) = workspace_fixture();
     let document = model.session();

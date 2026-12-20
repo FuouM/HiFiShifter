@@ -1,7 +1,8 @@
 use super::*;
 use hifishifter_plugin_core::sync;
 
-/// 确切宿主创建已回流时不等神经PCM；来源未授权仍显式pending且没有路径可读。
+/// A confirmed host creation that flowed back does not wait for neural PCM; an unauthorized
+/// source stays explicitly pending with no readable path.
 #[test]
 fn goal_feedback_media_receipt_returns_before_audio_is_ready() {
     let host = crate::host::reaper::MockHost::new();
@@ -60,7 +61,8 @@ fn clipboard(count: usize) -> ClipboardItems {
     }
 }
 
-/// 先独立保存完整数据，再解码；不引用活item，百个短clip的相对位置不会因剪切丢失。
+/// Saves the full data independently first, then decodes; no live item is referenced, so the
+/// relative positions of a hundred short clips survive a cut.
 #[test]
 fn native_clipboard_decode_keeps_hundred_short_clip_offsets() {
     let bytes = serde_json::to_vec(&clipboard(100)).unwrap();
@@ -70,7 +72,8 @@ fn native_clipboard_decode_keeps_hundred_short_clip_offsets() {
     assert!((decoded.items[99].before.start_sec - 1. - 99. * 0.11).abs() < 1e-12);
     assert_eq!(decoded.items[0].before.length_sec, 0.1);
 }
-/// 真剪辑不是默认源起点/速率：存储省略Clip投影后必须从Take恢复，不能只测0/1样例。
+/// Real edits are not default source start/rate: with the Clip projection omitted in storage it
+/// must be restored from the Take, so do not test only the 0/1 sample.
 #[test]
 fn native_clipboard_decode_restores_slipped_and_stretched_take_geometry() {
     let mut object = clipboard(1);
@@ -85,7 +88,8 @@ fn native_clipboard_decode_restores_slipped_and_stretched_take_geometry() {
     assert_eq!(copied.playback_rate, 2.5);
     assert_eq!(copied.length_sec, 0.1);
 }
-/// Param与clip都参加快捷键路由，拒绝不属于本原生协议的clips数据。
+/// Param and clip both take part in shortcut routing; clips data not belonging to this native
+/// protocol is rejected.
 #[test]
 fn native_clipboard_kind_routes_clips_without_breaking_parameter_paste() {
     assert_eq!(
@@ -102,7 +106,8 @@ fn native_clipboard_kind_routes_clips_without_breaking_parameter_paste() {
     );
 }
 
-/// 外部剪贴板的轨道下标、几何、类型和版本必须先拒绝，不能触发宿主创建。
+/// An external clipboard's track index, geometry, type and version must be rejected first and
+/// never trigger a host creation.
 #[test]
 fn native_clipboard_decode_rejects_invalid_slots_geometry_and_foreign_formats() {
     for variant in 0..5 {

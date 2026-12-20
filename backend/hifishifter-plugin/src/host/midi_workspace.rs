@@ -1,10 +1,5 @@
-//! 非 ARA 形态的宿主 MIDI 工作区。
-//!
-//! ARA 文档会告诉我们哪些 item 属于本实例；普通 VST3 / CLAP 插入没有文档，
-//! 只有 NativeHost 的 UI 清单。旧实现因此把整个 MIDI 面判成不可用。
-//!
-//! 本模块把 UI 清单里真正是 MIDI 的 take 收成一份稳定的 target 表。它不猜
-//! 名字、不按位置匹配；target 的唯一身份是宿主 GUID。
+//! Host MIDI workspace for non-ARA shapes: collects the MIDI takes of the UI inventory into a
+//! stable target table keyed by host GUID (no name or position guessing).
 
 use super::midi_target_registry::clip_id_for_item;
 use super::reaper::MidiTakeSnapshot;
@@ -13,7 +8,7 @@ use hifishifter_kernel::midi_take::MidiTakeData;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-/// 一个可编辑的宿主 MIDI target。
+/// One editable host MIDI target.
 #[derive(Clone)]
 pub(crate) struct HostMidiTarget {
     pub clip_id: String,
@@ -36,7 +31,7 @@ impl HostMidiTarget {
     }
 }
 
-/// 非 ARA 的宿主 MIDI 工作区。
+/// The non-ARA host MIDI workspace.
 #[derive(Default)]
 pub(crate) struct HostMidiWorkspace {
     tracks: Vec<UiTrack>,
@@ -52,12 +47,12 @@ impl HostMidiWorkspace {
         self.targets.values()
     }
 
-    /// target 表本身（`midi_target_registry::resolve` 的输入）。
+    /// The target table itself (input of `midi_target_registry::resolve`).
     pub(crate) fn targets_map(&self) -> &BTreeMap<String, HostMidiTarget> {
         &self.targets
     }
 
-    /// 轨道写目标（新建 MIDI item 用）。`bare_track_id` 是宿主身份，不带命名空间。
+    /// Track write target (for new MIDI items); `bare_track_id` is the host identity, no namespace.
     pub(crate) fn track_target(&self, bare_track_id: &str) -> Option<HostTrackTarget> {
         self.tracks
             .iter()
@@ -71,10 +66,8 @@ impl HostMidiWorkspace {
         authorized: &impl Fn() -> bool,
         adopted: &[String],
     ) -> Result<(), String> {
-        // 每一轮都**整份重建**：清单是宿主对"现在有什么"的回答，缓存差异只会让
-        // "用户在宿主里改了音符"这种变化被漏掉（快照参与比较才看得见，而比较一旦
-        // 写漏一个字段，界面就永远停在上一轮）。重建之后所有读者看到的都是这一轮
-        // 的事实。
+        // Rebuilt **entirely** every round: diffing a cache would miss changes such as "user
+        // edited notes in the host" the moment a compared field is forgotten.
         let tracks = host.ui_scope(authorized, adopted)?;
         let tracks = tracks.tracks;
         self.targets = targets_for_tracks(&tracks, host.can_write_midi());
@@ -83,11 +76,8 @@ impl HostMidiWorkspace {
     }
 }
 
-/// 清单 → target 表。
-///
-/// 【为什么抽成自由函数】它是这一层的**全部判断**（哪些 take 是 MIDI、身份怎么算、
-/// 名字从哪来），而刷新那一步只是"问宿主要清单"。分开之后，判断可以拿一份现成的
-/// `UiTrack` 直接喂进去断言 —— 不需要一个真的 MIDI 宿主。
+/// Inventory -> target table. A free function: it holds all the judgement (which takes are MIDI,
+/// identity, names), so tests can feed a ready `UiTrack` without a real MIDI host.
 fn targets_for_tracks(tracks: &[UiTrack], writable: bool) -> BTreeMap<String, HostMidiTarget> {
     let mut targets = BTreeMap::new();
     for track in tracks {
@@ -95,9 +85,8 @@ fn targets_for_tracks(tracks: &[UiTrack], writable: bool) -> BTreeMap<String, Ho
             let Some(take) = active_or_first_take(&item.takes) else {
                 continue;
             };
-            // 【判据是"宿主说这是 MIDI"】空 take 的 `midi` 也是 `Some`（0 个音符
-            // 仍然是 MIDI take）；而宿主没有 MIDI API 时两者都是 `None` —— 那才是
-            // "这条不是 MIDI"。只用 `midi.is_some()` 会把空 take 判成音频。
+            // "The host says this is MIDI": an empty take's `midi` is `Some` too; `None` for both
+            // means "not MIDI".
             if take.midi.is_none() && !take.midi_is_midi {
                 continue;
             }
@@ -124,10 +113,9 @@ fn targets_for_tracks(tracks: &[UiTrack], writable: bool) -> BTreeMap<String, Ho
     targets
 }
 
-/// 一个 item 上"本实例要编辑的那条 take"。
-///
-/// 优先 active：轨道 FX 下它就是用户在宿主里选中的那条；宿主没报 active（枚举期间
-/// 用户切换过）时退回第一条，宁可多列一条也不让整个 item 消失。
+/// The take this instance edits on an item: prefers the active one; with no active take reported
+/// (the user switched during enumeration) fall back to the first, better one extra than a
+/// vanished item.
 fn active_or_first_take(takes: &[UiTake]) -> Option<&UiTake> {
     takes
         .iter()

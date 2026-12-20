@@ -1,9 +1,9 @@
-//! 插件实现层的构建脚本。
+//! Build script for the plugin implementation layer.
 //!
-//! 两件事：把产品版本的**单一来源**（`src-tauri/tauri.conf.json`）注入为
-//! `HFS_PRODUCT_VERSION`；给本 crate 自己的测试二进制声明 `$ORIGIN` 运行时搜索路径
-//! （它们与外壳 cdylib 一样要找到同目录的 .so）。构建身份（commit / 脏标志）由内核
-//! 注入，本 crate 经 `hifishifter_kernel::build_info` 读取。
+//! Injects the product version (single source: `src-tauri/tauri.conf.json`) as
+//! `HFS_PRODUCT_VERSION` and declares the `$ORIGIN` runtime search path for this crate's own
+//! test binaries (they need the sibling .so, like the shell cdylib). Build identity (commit,
+//! dirty flag) is injected by the kernel and read via `hifishifter_kernel::build_info`.
 
 use hifishifter_build_support::{link_runtime_search_paths, product_version};
 

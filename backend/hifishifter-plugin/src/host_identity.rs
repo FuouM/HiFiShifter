@@ -1,62 +1,19 @@
-//! 宿主识别：从「宿主自称什么」升级为「证据链」。
+//! Host identification: an evidence chain instead of "what the host calls itself".
 //!
-//! # 它解决的是什么
-//!
-//! 此前只问 IHostApplication::getName 一次，然后直接拿它当宿主名。实测的四种形态：
-//!
-//! | 宿主 | getName 返回 | 结果 |
-//! |---|---|---|
-//! | REAPER | reaper | 正确 |
-//! | VEGAS Creative Software 家族 | 扫描期 audio_plugin_scan_server_vst3_x64，运行期 sfvstwrap | 认不出是哪个 DAW |
-//! | FL Studio | fruity-wrapper | 同上 |
-//! | Cubase | 加载期 unknown，使用期 cubase | 只读一次 ⇒ 永远停在 unknown |
-//!
-//! 包装器进程（sfvstwrap / fruity-wrapper）是宿主**故意**的隔离层，所以"问宿主"这条路
-//! 天生问不出答案。要认出它，只能看**进程树**：包装器的父进程就是 DAW 本体。
-//!
-//! # 判据
-//!
-//! 收集全部证据（不短路），按可信度取第一个能识别出宿主的：
-//!
-//! 1. 环境变量覆盖 HIFISHIFTER_HOST_NAME（未收录宿主的逃生门）；
-//! 2. ARA 宿主名（只有绑定 ARA 时才有）；
-//! 3. 当前进程映像名（sfvstwrap.exe / fruity-wrapper.exe）；
-//! 4. 祖先进程链（近 → 远，最多 4 层）；
-//! 5. VST3 getName。
-//!
-//! 包装器命中且祖先也命中时取**祖先**那条 —— 那才是用户认得的名字；包装器本身只留在
-//! `evidence` 里（`via` 只在**没有**产品级证据时才有值，见下）。
-//!
-//! # 包装器只证明"哪个家族"，不证明"哪个产品"
-//!
-//! `sfvstwrap` 是 VEGAS Creative Software **全家**（VEGAS Pro、ACID Pro、Sound Forge、
-//! Movie Studio …）共用的 VST 宿主壳，`audio_plugin_scan_server_vst3_x64` 同样是家族
-//! 共用的组件名 —— 两个名字里都不含产品名。因此它们能证明的只有"属于这个家族"。
-//! 产品名只能由**祖先链里那个真正的 DAW 进程**给出（`vegas180.exe` / `acidpro.exe` /
-//! `soundforge.exe` …）；祖先认不出来时如实报家族，绝不猜成 VEGAS Pro。
-//!
-//! # 为什么证据要留着
-//!
-//! 没收录的宿主必须能靠证据被认出来。只报一个 unknown，用户报障时我们仍然只能猜；
-//! 把 image 与祖先链写进日志，下一次就能直接加一行别名。
+//! Design notes: docs/backend/hifishifter-plugin/host_identity.md
 
-/// 一条证据来自哪里（写进日志，便于下次扩展别名表）。
+/// Where one piece of evidence came from (logged, so the alias table can be extended later).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EvidenceSource {
-    /// 环境变量覆盖。
     EnvOverride,
-    /// ARA 宿主应用名。
     AraName,
-    /// 当前进程映像名。
     ProcessImage,
-    /// 祖先进程链里的某一层。
     Ancestor,
-    /// VST3 IHostApplication::getName。
     Vst3Name,
 }
 
 impl EvidenceSource {
-    /// 稳定的编码（只用于日志与诊断包，**只增不改**）。
+    /// Stable code (logs and diagnostics bundle only; **append-only**).
     pub fn as_str(self) -> &'static str {
         match self {
             EvidenceSource::EnvOverride => "env-override",
@@ -68,30 +25,27 @@ impl EvidenceSource {
     }
 }
 
-/// 一条证据。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Evidence {
     pub source: EvidenceSource,
     pub name: String,
 }
 
-/// 识别结果。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HostIdentity {
-    /// 显示名（日志文件名与界面用它）。识别不出时为 "unknown"。
+    /// Display name (used for log file names and the UI); "unknown" when unrecognised.
     pub display: String,
-    /// 命中别名表的那条证据来源。
+    /// Source of the evidence that hit the alias table.
     pub source: Option<EvidenceSource>,
-    /// 命中的原文（别名表里的键或宿主原话）。
+    /// The matched text (alias table key or the host's own words).
     pub matched: Option<String>,
-    /// 若经由包装器认出宿主，这里是包装器的名字。
+    /// When the host was recognised through a wrapper, the wrapper's name.
     pub via: Option<String>,
-    /// 全部证据（按收集顺序），供日志与诊断包。
+    /// All evidence (in collection order) for logs and the diagnostics bundle.
     pub evidence: Vec<Evidence>,
 }
 
 impl HostIdentity {
-    /// 未识别时的占位。
     pub fn unknown() -> Self {
         Self {
             display: "unknown".to_string(),
@@ -102,7 +56,7 @@ impl HostIdentity {
         }
     }
 
-    /// 日志首行：一行说清"是谁、凭什么认出来的"。
+    /// First log line: who the host is and what it was recognised by.
     pub fn describe(&self) -> String {
         let mut parts = vec![format!("display=\"{}\"", self.display)];
         match self.source {
@@ -125,20 +79,18 @@ impl HostIdentity {
     }
 }
 
-/// 进程级“宿主属于 VEGAS Creative Software 家族”的读数。
-///
-/// 【为什么是全局原子】音频线程要无锁判断是否允许冻结预览；宿主身份是进程级事实，
-/// 与具体实例无关。只在识别成功时写一次。
+/// Process-level reading "the host belongs to the VEGAS Creative Software family".
+/// A global atomic so the audio thread can read it lock-free; written once on success.
 static HOST_IS_VEGAS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// 是否已经成功解析过一次宿主身份（诊断；`false` = 只有 unknown）。
+/// Whether the host identity was resolved successfully once (diagnostics; `false` = unknown only).
 static HOST_IDENTITY_RESOLVED: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
-/// “首次识别结果”是否已经打过日志（避免每次 setupProcessing 都刷一行）。
+/// Whether the first identification result was already logged (not once per setupProcessing).
 static HOST_IDENTITY_REPORTED: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
-/// 记录一次识别结果（只由 `resolve_and_record_host_identity` 调用）。
+/// Record one identification result (called only by `resolve_and_record_host_identity`).
 pub fn note_identity(identity: &HostIdentity) {
     let display = identity.display.to_ascii_lowercase();
     let is_vegas = display.contains("vegas")
@@ -156,8 +108,8 @@ pub fn note_identity(identity: &HostIdentity) {
     if is_vegas {
         HOST_IS_VEGAS.store(true, std::sync::atomic::Ordering::Release);
     }
-    // 【为什么用 INFO】宿主身份是会话边界，按语义归「中」档；而“宿主到底被认成谁”正是预览
-    // 判定唯一的先验。现场日志文件名是 plugin-<format>-unknown.log，这一行能直接回答它。
+    // "Who was the host recognised as" is the only prior of the preview decision; see design
+    // notes.
     if !HOST_IDENTITY_REPORTED.swap(true, std::sync::atomic::Ordering::AcqRel) {
         log::warn!(
             "[host] identity resolved at create/setup: display=\"{}\" vegas_family={} evidence={}",
@@ -168,62 +120,32 @@ pub fn note_identity(identity: &HostIdentity) {
     }
 }
 
-/// 是否已经解析出非 unknown 的宿主身份。
 #[allow(dead_code)]
 pub fn identity_resolved() -> bool {
     HOST_IDENTITY_RESOLVED.load(std::sync::atomic::Ordering::Acquire)
 }
 
-/// 当前进程的宿主是否属于 VEGAS Creative Software 家族。
 pub fn is_vegas_family() -> bool {
     HOST_IS_VEGAS.load(std::sync::atomic::Ordering::Acquire)
 }
 
-/// VST3 组件是否对本宿主**隐藏** ARA 入口点（`IPlugInEntryPoint` / `IPlugInEntryPoint2`）。
+/// Whether the VST3 component **hides** the ARA entry points (`IPlugInEntryPoint` /
+/// `IPlugInEntryPoint2`) from this host.
 ///
-/// 这是本模块第一个按宿主**分支**的决定，与模块头的「绝不按宿主名分支」并不矛盾：
-/// 那条纪律针对的是**编辑器能力**（没见过的宿主必须完整可用）；而这里 gate 的是
-/// **加载兼容性** —— 一旦被扫描器标成 ARA，这个家族的桥会拒绝加载模块本身，
-/// 插件在宿主里从「ARA 缺失」劣化成「完全不可用」。与 CLAP 侧拒绝 REAPER 的
-/// 私有 ARA 草案 ID（`docs/host-extension-boundary.md` §3.1）同类：宿主显然
-/// 处理不了我们按规范给出的东西，规范让位于「能加载」。
-///
-/// # 证据链（ACID Pro 11.0.2.21 x64，2026-11 现场排查，错误 0x8004E204）
-///
-/// 1. 扫描器按 ARA SDK 规范探测组件上的 `IPlugInEntryPoint`（12814E54-…）与
-///    `IPlugInEntryPoint2`（CD9A5913-…），命中后把插件标记为 ARA（家族插件缓存
-///    `acidpro_bridgeaware_plugincache_x64.xml` 记 `isAra="1"`）；
-/// 2. 把插件添加到轨道时，家族共用的 VST3 桥（`sfvstwrap.dll`，宿主进程内；错误码
-///    `0x8004E204` 的立即数只出现在 sfvstwrap/sfvstserver 一对二进制里）走 **ARA
-///    专用路径**：先打开名为 `plugin_finder_shared_memory` 的 boost::interprocess
-///    共享内存做校验 —— 该映射在 ACID Pro 11 里**不存在**（添加尝试前后与尝试期间
-///    共 1.8 秒 ~4878 万次 `OpenFileMappingW` 竞速捕获 0 次命中）；
-/// 3. 打开失败 ⇒ 立即返回 `0x8004E204`（弹窗文案「消息缺失」= 该错误码在消息表里
-///    没有条目的兜底格式），全程**不加载插件模块**：引擎日志零会话、shim 的
-///    OutputDebugString 零输出、也没有 sfvstserver 进程被拉起；
-/// 4. 与插件内容无关：把缓存记录的版本字段 0→1、二进制不动，错误原样复现；
-///    把缓存记录改成 `isAra="0"` 后，同一插件正常加载，捕获工作流完整可用；
-/// 5. ACID Pro 11 自带的 ARA 插件（Melodyne、acidFX MorphPad）由主程序里的**定制
-///    集成类**承载（RTTI 可见 `MelodynePluginView` / `FXPadPluginView`），不经这条
-///    通用路径；官方口径里 ACID 的 ARA2 即 Melodyne 集成。
-///
-/// 结论：宿主侧基础设施缺失，插件侧无可补救。入口点只由**组件**的 queryInterface
-/// 暴露，在这里对家族隐藏即可让扫描器记 `isAra="0"`，插件以普通插入形态加载。
-/// 只圈定 VEGAS 家族（`is_vegas_family`）：REAPER / Cubase / Studio One 等真 ARA2
-/// 宿主不受影响；Samplitude / Sequoia 不落进这个判定（它们不用 sfvstwrap 壳）。
-/// Sound Forge 同壳同桥，按家族一并隐藏 —— 文档表里它的 ARA2「是」从未验收过。
+/// Only the VEGAS family (`is_vegas_family`) is covered: its bridge refuses to load a module
+/// the scanner marked as ARA. This gates **load compatibility**, not editor capability; the
+/// evidence chain is in the design notes.
 pub fn hide_ara_entry_points() -> bool {
     let no_ara = std::env::var("HIFISHIFTER_NO_ARA").ok();
     let force_ara = std::env::var("HIFISHIFTER_FORCE_ARA").ok();
     ara_entry_points_hidden(is_vegas_family(), no_ara.as_deref(), force_ara.as_deref())
 }
 
-/// [`hide_ara_entry_points`] 的纯判定（单元测试用）。
+/// Pure decision of [`hide_ara_entry_points`] (for unit tests).
 ///
-/// `no_ara` / `force_ara` 是 `HIFISHIFTER_NO_ARA` / `HIFISHIFTER_FORCE_ARA` 的读数
-/// （`None` = 未设置）。优先级：`NO_ARA=1` 是全局杀开关，压过一切；`FORCE_ARA=1`
-/// 只覆盖家族闸门（给未来修好了桥的 MAGIX 版本与现场排查留门）；两者都为 1 时
-/// **隐藏**获胜 —— 显式关闭压过显式开启。
+/// `no_ara` / `force_ara` are the readings of `HIFISHIFTER_NO_ARA` / `HIFISHIFTER_FORCE_ARA`
+/// (`None` = unset). Priority: `NO_ARA=1` is a global kill switch and beats everything;
+/// `FORCE_ARA=1` only overrides the family gate; with both set to 1, **hide** wins.
 fn ara_entry_points_hidden(
     vegas_family: bool,
     no_ara: Option<&str>,
@@ -238,27 +160,21 @@ fn ara_entry_points_hidden(
     vegas_family
 }
 
-/// 宿主应用名的**宿主自报读数**（VST3：`IHostApplication::getName` 的最近一次结果）。
-///
-/// 【为什么单独存一份】报障时最需要的一条信息是"你在哪个宿主里"——而这份信息此前只有
-/// 一个**声明过却从未调用**的 vtable 槽位。存下来供证据链与诊断包读取。
-///
-/// 【为什么在共享层而不是 VST3 外壳】ARA 绑定路径（`render/extension/binding.rs`）在
-/// 绑定窗口里也读它；而"谁写入它"只有 VST3 外壳（`IHostApplication` 握手）—— CLAP
-/// 没有对应接口、不写。读数是进程级事实，写入方是格式细节。
-///
-/// 【为什么绝不用于分支】按宿主名分支会让"没见过的宿主"退化成不可用；一切差异都应由
-/// 能力探测（`BootstrapFlags` / `NativeHost::from_context` 的 Option bundle）决定。
+/// The host's **self-reported** application name (VST3: the latest result of
+/// `IHostApplication::getName`). Process-level fact; only the VST3 shell writes it.
+/// Never branch on it: differences must be decided by capability probing.
 static HOST_APPLICATION_NAME: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
-/// 登记宿主自报的应用名（VST3 外壳在 `IHostApplication` 握手成功后调用）。
+/// Register the host's self-reported application name (the VST3 shell calls this after a
+/// successful `IHostApplication` handshake).
 pub fn note_host_application_name(name: &str) {
     *HOST_APPLICATION_NAME
         .lock()
         .unwrap_or_else(|e| e.into_inner()) = Some(name.to_owned());
 }
 
-/// 读回宿主自报的应用名（未识别为 `None`）。只读，供证据链与诊断输出。
+/// Read back the host's self-reported application name (`None` if unknown). Read-only, for the
+/// evidence chain and diagnostics output.
 pub fn host_application_name() -> Option<String> {
     HOST_APPLICATION_NAME
         .lock()
@@ -266,17 +182,10 @@ pub fn host_application_name() -> Option<String> {
         .clone()
 }
 
-/// 收集全部证据、定出宿主、把日志切到 `plugin-<format>-<host>.log`。
+/// Collect all evidence, decide the host and switch the log to `plugin-<format>-<host>.log`.
 ///
-/// 【为什么住在这里而不是某个外壳】进程证据（映像名、祖先链、环境变量）与格式无关，
-/// 而证据的**追加**是格式的事实：VST3 外壳能在 `IHostApplication::getName` 返回后追加
-/// [`EvidenceSource::Vst3Name`]，CLAP 没有对应接口就只给进程证据。两个外壳调用这**同一个**
-/// 解析与登记流程，`plugin-<format>-<host>.log` 的宿主段才有同一个判据。
-///
-/// 【为什么可以重复调用】Cubase 在加载期只给 unknown，真正使用时的名字更晚才到。
-/// 第一次拿不到就留 unknown，后续调用（首次 process）再解析一次；一旦得到非 unknown
-/// 的结果就不再重算 —— 否则日志文件名会来回跳（`note_identity` 只在首次报告，
-/// `note_host_application` 只在拿到名字时切换）。
+/// Shared by the VST3 and CLAP shells. It may be called repeatedly: once a non-unknown result
+/// exists it is not recomputed, so the log file name does not flip.
 pub fn resolve_and_record(evidence: &[Evidence]) -> HostIdentity {
     let identity = resolve_identity(evidence);
     note_identity(&identity);
@@ -294,28 +203,26 @@ pub fn resolve_and_record(evidence: &[Evidence]) -> HostIdentity {
         || format!("[{}] {described}", crate::log_tag()),
     );
     if identity.display != "unknown" {
-        // 日志按宿主分文件：拿到名字的这一刻把日志切过去
-        //（此前攒下的行会一起补写进去，见 `diagnostics::note_host_application`）。
+        // Logs are split per host: switch at the moment the name is known (earlier lines are
+        // written along, see `diagnostics::note_host_application`).
         crate::diagnostics::note_host_application(&identity.display);
     }
     identity
 }
 
-/// 只用进程证据解析宿主身份（CLAP 与未来 AU 的入口：没有格式专属证据可追加）。
-///
-/// 【为什么公开】外壳的 `lib.rs::resolve_host_identity` 退化为对本函数的转发；编排
-/// （收集 → 解析 → 登记 → 切日志）只有这一份。
+/// Resolve the host identity from process evidence only (entry for CLAP and a future AU: no
+/// format-specific evidence to append). The shell's `lib.rs::resolve_host_identity` forwards
+/// here, so the orchestration exists once.
 pub fn resolve_and_record_host_identity() -> HostIdentity {
     resolve_and_record(&process_evidence())
 }
 
-/// 别名表：**子串**匹配（小写、去扩展名），新增宿主 = 加一行。
-///
-/// 用子串而不是全等：vegas180.exe / VEGAS Pro 21 / FL64.exe 这些变体必须命中同一条。
+/// Alias table: **substring** match (lower-case, extension removed); a new host is one line.
+/// Substring, not equality, so variants like `vegas180.exe` / `VEGAS Pro 21` hit one entry.
 const HOST_ALIASES: &[(&str, &str)] = &[
     ("reaper", "REAPER"),
-    // VEGAS Creative Software 家族：产品名只能由各自的可执行文件名给出；家族共用的
-    // 壳与扫描器**不在**这张表里，见 `FAMILY_MARKERS`。
+    // VEGAS Creative Software family: product names come only from each executable's name;
+    // the shared shell and scanner are **not** in this table, see `FAMILY_MARKERS`.
     ("vegas", "VEGAS Pro"),
     ("acidpro", "ACID Pro"),
     ("acid", "ACID Pro"),
@@ -351,27 +258,19 @@ const HOST_ALIASES: &[(&str, &str)] = &[
     ("sadie", "SADiE"),
 ];
 
-/// 包装器进程：宿主**故意**的隔离层，显示名要取祖先。
-///
-/// 只放"确实是隔离层"的：`sfvstwrap` 是 VEGAS Creative Software 家族的 VST 宿主壳，
-/// `fruity-wrapper` 是 FL Studio 的。
+/// Wrapper processes: an isolation layer the host adds on purpose; the display name must come
+/// from an ancestor. Only real isolation layers belong here: `sfvstwrap` (VEGAS family VST
+/// host shell) and `fruity-wrapper` (FL Studio).
 const WRAPPER_MARKERS: &[&str] = &["sfvstwrap", "fruity-wrapper"];
 
-/// 家族级标记：**同一个名字被家族里多个产品共用**，因此只能证明"属于哪个家族"。
-///
-/// 【为什么必须单列，而不是放进别名表】别名表的值是**产品名**。此前 `sfvstwrap` 直接
-/// 映射成 "VEGAS Pro"，于是 ACID Pro / Sound Forge / Movie Studio 的用户在日志里看到的
-/// 是 VEGAS Pro —— 一个凭证据得不出的结论。这些名字里没有产品信息，产品只能由祖先链
-/// 里那个真正的 DAW 进程给出；给不出来就如实报家族。
-///
-/// 【为什么 `fruity-wrapper` 不在这里】那个壳就是 FL Studio 自己的，没有兄弟产品与它
-/// 共用，所以它留在别名表里按产品报。
+/// Family-level markers: **one name shared by several products of a family**, so they prove
+/// only the family, not the product. Kept apart from the alias table, whose values are product
+/// names (see design notes).
 const FAMILY_MARKERS: &[(&str, &str)] = &[
     ("sfvstwrap", "VEGAS Creative Software"),
     ("audio_plugin_scan_server", "VEGAS Creative Software"),
 ];
 
-/// 规范化：小写、去路径、去 .exe。
 fn normalize(name: &str) -> String {
     let base = name.rsplit(['/', '\\']).next().unwrap_or(name);
     let lower = base.to_ascii_lowercase();
@@ -381,7 +280,6 @@ fn normalize(name: &str) -> String {
         .unwrap_or(lower)
 }
 
-/// 别名表命中：返回显示名。
 fn lookup(name: &str) -> Option<&'static str> {
     let key = normalize(name);
     if key.is_empty() || key == "unknown" {
@@ -393,13 +291,12 @@ fn lookup(name: &str) -> Option<&'static str> {
         .map(|(_, display)| *display)
 }
 
-/// 是否包装器进程。
 fn is_wrapper(name: &str) -> bool {
     let key = normalize(name);
     WRAPPER_MARKERS.iter().any(|marker| key.contains(marker))
 }
 
-/// 家族级命中：返回家族显示名（**不含产品**，见 [`FAMILY_MARKERS`]）。
+/// Family-level hit: returns the family display name (**no product**, see [`FAMILY_MARKERS`]).
 fn family_of(name: &str) -> Option<&'static str> {
     let key = normalize(name);
     if key.is_empty() || key == "unknown" {
@@ -411,17 +308,17 @@ fn family_of(name: &str) -> Option<&'static str> {
         .map(|(_, family)| *family)
 }
 
-/// 从证据链里定出宿主。
-///
-/// 顺序见模块头。包装器命中时**继续往后找祖先**，因为包装器只说明"我在谁的壳里"，
-/// 而用户要的是壳里那个 DAW 的名字。
+/// Decide the host from the evidence chain (order: see the design notes). When a wrapper hits,
+/// **keep looking for an ancestor**: the wrapper only says whose shell it is, the user wants
+/// the DAW's name.
 pub fn resolve_identity(evidence: &[Evidence]) -> HostIdentity {
     let identity = HostIdentity {
         evidence: evidence.to_vec(),
         ..HostIdentity::unknown()
     };
 
-    // 1. 环境变量覆盖优先，且不参与别名表（用户写的名字就是答案）。
+    // 1. Environment override first, and not run through the alias table (the user's name is
+    // the answer).
     if let Some(item) = evidence
         .iter()
         .find(|item| item.source == EvidenceSource::EnvOverride)
@@ -438,7 +335,8 @@ pub fn resolve_identity(evidence: &[Evidence]) -> HostIdentity {
         }
     }
 
-    // 2. ARA 名最可信：它来自宿主自己的文档控制器，不经过包装器。
+    // 2. The ARA name is the most trusted: it comes from the host's own document controller,
+    // not through a wrapper.
     if let Some(item) = evidence
         .iter()
         .find(|item| item.source == EvidenceSource::AraName)
@@ -454,7 +352,7 @@ pub fn resolve_identity(evidence: &[Evidence]) -> HostIdentity {
         }
     }
 
-    // 3/4. 进程映像与祖先链。先找第一个**非包装器**的命中。
+    // 3/4. Process image and ancestor chain: first look for the first **non-wrapper** hit.
     for item in evidence.iter().filter(|item| {
         item.source == EvidenceSource::ProcessImage || item.source == EvidenceSource::Ancestor
     }) {
@@ -472,8 +370,8 @@ pub fn resolve_identity(evidence: &[Evidence]) -> HostIdentity {
         }
     }
 
-    // 4a. 只有家族级证据（家族共用的壳 / 扫描器）：报到家族，并说清经由谁。
-    //     产品名这里给不出来，也**不猜** —— 见 `FAMILY_MARKERS`。
+    // 4a. Only family-level evidence (shared shell / scanner): report the family and say via
+    //     whom. The product is not known here and is **not guessed**, see `FAMILY_MARKERS`.
     let family_hit = evidence
         .iter()
         .filter(|item| {
@@ -503,7 +401,8 @@ pub fn resolve_identity(evidence: &[Evidence]) -> HostIdentity {
         };
     }
 
-    // 4b. 只剩**产品名包装器**命中（`fruity-wrapper`）：报它，并注明经由谁。
+    // 4b. Only a **product-named wrapper** hit is left (`fruity-wrapper`): report it, noting
+    //     via whom.
     if let Some(wrapper) = evidence
         .iter()
         .find(|item| {
@@ -522,7 +421,7 @@ pub fn resolve_identity(evidence: &[Evidence]) -> HostIdentity {
         }
     }
 
-    // 5. 最后才用 VST3 的自我声明 —— 它可能就是个包装器名。
+    // 5. VST3's self-declaration comes last: it may just be a wrapper name.
     if let Some(item) = evidence
         .iter()
         .find(|item| item.source == EvidenceSource::Vst3Name)
@@ -541,10 +440,9 @@ pub fn resolve_identity(evidence: &[Evidence]) -> HostIdentity {
     identity
 }
 
-/// 收集本进程的证据（除 ARA / VST3 名以外的部分）。
-///
-/// 【为什么只做一次并缓存】进程树在会话期间不会变（DAW 不会换父进程），而枚举一次要
-/// 走 Toolhelp 快照。缓存之后重解析（Cubase 那种"加载期 unknown"）只剩一次字符串比较。
+/// Collect this process's evidence (everything except the ARA / VST3 names). Done once and
+/// cached: the process tree does not change during a session and enumeration walks a Toolhelp
+/// snapshot.
 pub fn process_evidence() -> Vec<Evidence> {
     let mut evidence = Vec::new();
     if let Ok(name) = std::env::var("HIFISHIFTER_HOST_NAME") {
@@ -571,31 +469,13 @@ pub fn process_evidence() -> Vec<Evidence> {
     evidence
 }
 
-// ── VEGAS 家族包裹层的 DPI 提升（DllMain 阶段） ──────────────────────────────
+// ── DPI promotion of the VEGAS family wrapper layer (DllMain stage) ───────────
 //
-// 【现场事实】ACID Pro 11（125% 缩放）里，承载插件编辑器的包裹窗口是在
-// DPI-unaware 线程上创建的（附着点实测 parent-dpi=96 parent-unaware=true，而
-// 宿主主界面是感知的 —— 截图里 ACID 自己的 UI 清晰、插件面板整体模糊）。
-// unaware 窗口内的所有内容先按 96-DPI 渲染、再被 DWM 整体拉伸 1.25×：这就是
-// "插件面板模糊"；感知宿主按物理像素给包裹窗留位、包裹窗把数字虚拟化，两边
-// 各说一套长度，这就是"溢出 ⇒ 滚动条 + 右/下被裁"。
-//
-// 【为什么在 DllMain 提升线程】包裹窗口与插件模块同进程（`acidpro.exe` 内的
-// sfvstwrap），窗口由**加载我们之前的那个线程**创建则来不及 —— 但若包裹层先
-// LoadLibrary 再开窗（典型顺序：装载插件、问 getSize、再建窗），那么在
-// DLL_PROCESS_ATTACH 把**加载线程**的上下文切成 PMv2，随后创建的包裹窗口与
-// 子窗口就都在感知上下文里：与感知宿主同尺度，无拉伸（清晰）、无虚拟化错位
-// （无溢出）。对已经感知的线程（VEGAS 的 system-aware 包裹层，实测工作正常）
-// 不做任何事 —— 能工作的东西不动。
-//
-// 【为什么只圈 VEGAS 家族】与 `hide_ara_entry_points` 同一条纪律：这是**加载
-// 兼容性**闸门，不是编辑器能力分支。让任意宿主的加载线程永久改上下文是越权
-// 行为；家族包裹层（sfvstwrap）被现场证据钉死了"unaware 包裹 + 感知宿主"这
-// 一种形状，才值得做。
-//
-// 【逃生门】`HIFISHIFTER_NO_DPI_PROMOTE=1` 停用提升，回到包裹层原生行为。
+// The wrapper window hosting the editor is created on a DPI-unaware thread, which makes the
+// plugin panel blurry or overflowing under an aware host. Escape hatch:
+// `HIFISHIFTER_NO_DPI_PROMOTE=1`. Facts and rationale: design notes.
 
-/// 提升结果（`wrapper_thread_dpi_promote_outcome` 的读数；附着点打进日志）。
+/// Promotion outcome (read by `wrapper_thread_dpi_promote_outcome`; logged at the attach point).
 #[cfg(windows)]
 static WRAPPER_PROMOTE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
@@ -612,12 +492,12 @@ const PROMOTE_ESCAPE_HATCH: u8 = 4;
 #[cfg(windows)]
 const PROMOTE_FAILED: u8 = 5;
 
-/// DllMain 阶段调用：把 DPI-unaware 的加载线程提升为 PMv2（仅 VEGAS 家族映像）。
+/// Called at the `DllMain` stage: promote a DPI-unaware loading thread to PMv2 (VEGAS family
+/// images only).
 ///
-/// 只做三类调用：进程映像名查询、本线程上下文查询、上下文设置 —— 都是 kernel32
-/// 的无同步标志位操作，loader lock 下安全（不碰 COM / 线程同步 / 其它 DLL）。
-/// 结果只落原子量，日志推迟到附着点（`log_host_dpi_facts`）再打：DllMain 里做
-/// 文件 I/O 是 loader-lock 事故。
+/// Loader-lock safe: only unsynchronised kernel32 queries / context set (no COM, thread
+/// synchronisation or other DLLs). The result lands in an atomic and logging is deferred to the
+/// attach point (`log_host_dpi_facts`): file I/O inside `DllMain` is a loader-lock accident.
 #[cfg(windows)]
 pub fn promote_wrapper_thread_dpi() {
     use windows::Win32::System::LibraryLoader::GetModuleFileNameW;
@@ -626,7 +506,7 @@ pub fn promote_wrapper_thread_dpi() {
         DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, DPI_AWARENESS_CONTEXT_UNAWARE,
     };
 
-    // 一次进程只试一次：多次 LoadLibrary（扫描 + 实例化）不重复动手。
+    // Try once per process: repeated LoadLibrary (scan + instantiate) does not act again.
     let previous = WRAPPER_PROMOTE.swap(PROMOTE_NOT_ATTEMPTED, std::sync::atomic::Ordering::AcqRel);
     if previous != PROMOTE_NOT_ATTEMPTED {
         WRAPPER_PROMOTE.store(previous, std::sync::atomic::Ordering::Release);
@@ -636,8 +516,8 @@ pub fn promote_wrapper_thread_dpi() {
         WRAPPER_PROMOTE.store(PROMOTE_ESCAPE_HATCH, std::sync::atomic::Ordering::Release);
         return;
     }
-    // 进程映像名（GetModuleFileNameW(NULL)）比 Toolhelp 快照轻得多 —— 这段跑在
-    // loader lock 里。
+    // The image name (GetModuleFileNameW(NULL)) is far lighter than a Toolhelp snapshot; this
+    // runs under the loader lock.
     let mut buffer = [0_u16; 512];
     let length = unsafe { GetModuleFileNameW(None, &mut buffer) } as usize;
     let image = String::from_utf16_lossy(&buffer[..length.min(buffer.len())]).to_ascii_lowercase();
@@ -651,7 +531,7 @@ pub fn promote_wrapper_thread_dpi() {
         );
         return;
     }
-    // SAFETY: 只读查询，伪句柄比较。
+    // SAFETY: read-only query, pseudo-handle comparison.
     let thread_context = unsafe { GetThreadDpiAwarenessContext() };
     let thread_unaware = unsafe {
         windows::Win32::UI::HiDpi::AreDpiAwarenessContextsEqual(
@@ -661,15 +541,16 @@ pub fn promote_wrapper_thread_dpi() {
     }
     .as_bool();
     if !thread_unaware {
-        // 感知线程（VEGAS 的 system-aware 包裹层 / REAPER 等 PMv2 宿主）不动。
+        // Leave aware threads alone (VEGAS's system-aware wrapper layer / PMv2 hosts like REAPER).
         WRAPPER_PROMOTE.store(
             PROMOTE_THREAD_ALREADY_AWARE,
             std::sync::atomic::Ordering::Release,
         );
         return;
     }
-    // SAFETY: 参数是常量伪句柄；失败返回 null 伪句柄。**刻意不还原**：提升的意义
-    // 就是让本线程此后创建的包裹窗口与子窗口都落在感知上下文里。
+    // SAFETY: the argument is a constant pseudo-handle; failure returns a null pseudo-handle.
+    // Deliberately **not restored**: the point is that windows created later on this thread land
+    // in the aware context.
     let switched =
         unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
     let outcome = if switched.0.is_null() {
@@ -680,7 +561,7 @@ pub fn promote_wrapper_thread_dpi() {
     WRAPPER_PROMOTE.store(outcome, std::sync::atomic::Ordering::Release);
 }
 
-/// 提升结果的日志读数（附着点的 `editor DPI facts` 行）。
+/// Log reading of the promotion outcome (the `editor DPI facts` line at the attach point).
 pub fn wrapper_thread_dpi_promote_outcome() -> &'static str {
     #[cfg(windows)]
     {
@@ -707,10 +588,11 @@ mod win {
     };
     use windows::Win32::System::Threading::GetCurrentProcessId;
 
-    /// pid → (父 pid, 映像名)。
+    /// pid -> (parent pid, image name).
     fn process_table() -> Vec<(u32, u32, String)> {
         let mut table = Vec::new();
-        // SAFETY: 快照句柄在函数末尾关闭；PROCESSENTRY32W 先给出 dwSize 再传给 API。
+        // SAFETY: the snapshot handle is closed at the end of the function; PROCESSENTRY32W gets
+        // `dwSize` before it is passed to the API.
         unsafe {
             let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
                 return table;
@@ -737,7 +619,7 @@ mod win {
         table
     }
 
-    /// 本进程的映像名。
+    /// This process's image name.
     pub(super) fn current_image_name() -> Option<String> {
         let table = process_table();
         let pid = unsafe { GetCurrentProcessId() };
@@ -747,7 +629,8 @@ mod win {
             .map(|(_, _, name)| name)
     }
 
-    /// 祖先进程名（近 → 远，最多 max_depth 层，去掉空名与 System Idle）。
+    /// Ancestor process names (near to far, at most `max_depth` levels, empty names and System
+    /// Idle removed).
     pub(super) fn ancestor_names(max_depth: usize) -> Vec<String> {
         let table = process_table();
         let mut names = Vec::new();

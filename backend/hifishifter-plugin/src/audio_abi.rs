@@ -1,8 +1,11 @@
-//! VST3 音频缓冲与时间上下文 ABI。以锁定 SDK 的原生布局测试为契约。
+//! VST3 audio buffer and time-context ABI, contracted by native layout tests against the
+//! pinned SDK.
+//!
+//! Design notes: docs/backend/hifishifter-plugin/audio_abi.md
 
 use std::ffi::c_void;
 
-/// SDK union 的两个成员都是同尺寸指针；只在 kSample32 下解引用。
+/// Both SDK union members are same-size pointers; used only for kSample32.
 #[repr(C)]
 pub struct AudioBusBuffers {
     pub num_channels: i32,
@@ -10,7 +13,7 @@ pub struct AudioBusBuffers {
     pub channel_buffers: *mut *mut f32,
 }
 
-/// SDK ProcessData 的完整结构，不把可选指针字段省略为自定义前缀。
+/// The full SDK ProcessData (optional pointer fields included).
 #[repr(C)]
 #[derive(Default)]
 pub struct ProcessData {
@@ -43,46 +46,35 @@ pub struct FrameRate {
     pub flags: u32,
 }
 
-/// `ProcessContext::state` 的 `kPlaying` 位。
-///
-/// 【为什么需要它】"宿主**正在**播放"与"宿主给了工程位置"是两件事：后者（
-/// `projectTimeSamples`，SDK 标为 always valid）只说明这条通路成立，前者才决定按了录制
-/// 之后**有没有东西进来**。面板据此把"按了录制却没有声音"的原因说清楚。
-///
-/// 取值来自 SDK `ivstprocesscontext.h` 的 `StatesAndFlags::kPlaying = 1 << 1`。
+/// `ProcessContext::state` bit `kPlaying`: "playing" differs from "gave a project position" and
+/// only it decides whether input arrives after recording starts.
 pub const PROCESS_CONTEXT_PLAYING: u32 = 1 << 1;
 
-/// `ProcessContext::state` 的 `kRecording` 位（SDK `ivstprocesscontext.h:104`）。
-///
-/// 捕获选举用它优先实时流：录音轨上的真实输入在实时路径上，prefetch 可能只是
-/// 预计算。它仍只是提示；缺席时由连续块与非静音证据决定。
+/// `ProcessContext::state` bit `kRecording` (SDK `ivstprocesscontext.h:104`); only a hint.
 pub const PROCESS_CONTEXT_RECORDING: u32 = 1 << 3;
 
-/// `ProcessContext::state` 的 `kCycleActive` 位（SDK `ivstprocesscontext.h:105`）。
+/// `kCycleActive` (SDK `ivstprocesscontext.h:105`).
 pub const PROCESS_CONTEXT_CYCLE_ACTIVE: u32 = 1 << 2;
 
-/// `projectTimeMusic` 是否有效（SDK `ivstprocesscontext.h:111`）。
+/// `projectTimeMusic` valid (SDK `ivstprocesscontext.h:111`).
 pub const PROCESS_CONTEXT_PROJECT_TIME_MUSIC_VALID: u32 = 1 << 9;
 
-/// `tempo` 是否有效（SDK `ivstprocesscontext.h:112`）。
+/// `tempo` valid (SDK `ivstprocesscontext.h:112`).
 pub const PROCESS_CONTEXT_TEMPO_VALID: u32 = 1 << 10;
 
-/// `cycleStartMusic` / `cycleEndMusic` 是否有效（SDK `ivstprocesscontext.h:114`）。
+/// `cycleStartMusic` / `cycleEndMusic` valid (SDK `ivstprocesscontext.h:114`).
 pub const PROCESS_CONTEXT_CYCLE_VALID: u32 = 1 << 12;
 
-/// `continuousTimeSamples` 是否有效（SDK `ivstprocesscontext.h:113`）。
+/// `continuousTimeSamples` valid (SDK `ivstprocesscontext.h:113`).
 pub const PROCESS_CONTEXT_CONTINUOUS_VALID: u32 = 1 << 17;
 
-/// `systemTime` 是否有效（SDK `ivstprocesscontext.h`，`kSystemTimeValid = 1 << 8`）。
-///
-/// 【为什么现在才给它起名】它此前是 `transport.rs` 里的一处 `1 << 8`。把它和其余
-/// 状态位放在一起，解码 VST3 的 `state` 才只剩 `BlockContext::from_vst3` 这一处。
+/// `systemTime` valid (`kSystemTimeValid`).
 pub const PROCESS_CONTEXT_SYSTEM_TIME_VALID: u32 = 1 << 8;
 
-/// `timeSigNumerator` / `timeSigDenominator` 是否有效（`kTimeSigValid = 1 << 13`）。
+/// `timeSigNumerator` / `timeSigDenominator` valid (`kTimeSigValid = 1 << 13`).
 pub const PROCESS_CONTEXT_TIME_SIG_VALID: u32 = 1 << 13;
 
-/// 完整 SDK 时间上下文；project_time_samples 始终有效，不依赖音乐时间有效位。
+/// The full SDK time context (`project_time_samples` is always valid).
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub struct ProcessContext {
@@ -104,20 +96,15 @@ pub struct ProcessContext {
     pub samples_to_next_clock: i32,
 }
 
-/// `Vst::ProcessSetup`。
-///
-/// 【为什么和缓冲结构住在一起】它同样是"以锁定 SDK 的原生布局为契约"的镜像结构，
-/// 且布局基准（`expected_layout`）要逐项枚举它 —— 放在 VST3 外壳里会让共享层的
-/// 布局清单反向引用壳（壳提取后那是另一个 crate）。
+/// `Vst::ProcessSetup`.
 #[repr(C)]
 pub struct ProcessSetup {
-    /// `Vst::ProcessModes`。
+    /// `Vst::ProcessModes`.
     pub process_mode: i32,
-    /// `Vst::SymbolicSampleSizes`。
+    /// `Vst::SymbolicSampleSizes`.
     pub symbolic_sample_size: i32,
-    /// 单块最大样本数。
     pub max_samples_per_block: i32,
-    /// 采样率。
+    /// Sample rate in Hz.
     pub sample_rate: f64,
 }
 
@@ -127,21 +114,13 @@ pub enum BufferError {
     UnsupportedFormat,
 }
 
-/// 校验当前支持的总线形状，不读取或写入 plane；inactive plane 的空指针合法。
-///
-/// 【为什么允许单声道】人声轨单声道极其常见，而此前 1 声道直接被判
-/// `UnsupportedFormat` ⇒ `process` 返回失败 ⇒ 宿主**静默旁路**插件。内部渲染仍是
-/// 立体声（`PlaybackSnapshot` 始终持左右两轨），单声道只是**输出面**的降级，见
-/// `render::snapshot` 的 `copy_block`。
+/// Validates the supported bus shape without touching planes (a null inactive plane is legal).
 fn validate_bus(bus: &AudioBusBuffers) -> Result<(), BufferError> {
     if bus.num_channels < 0 {
         return Err(BufferError::InvalidArgument);
     }
-    // 【为什么不再拒绝 > 2 声道】此前 5.1 / 7.1 / 任意环绕总线一律
-    // `UnsupportedFormat`，而 `setBusArrangements` 也跟着返回 `kResultFalse` ——
-    // 多数宿主据此**把插件从插槽里弹出**（用户看到"插件不见了"，且没有提示）。
-    // 正确的降级是：接受布局、只处理前两个声道、其余保持静音并在场。
-    // 上限 64 只为把静音掩码的移位限定在合法范围（`1u64 << 64` 是 UB）。
+    // > 2 channels are accepted (only the first two are processed); the 64 cap keeps the
+    // silence-mask shift legal.
     if bus.num_channels > 64 {
         return Err(BufferError::UnsupportedFormat);
     }
@@ -151,16 +130,16 @@ fn validate_bus(bus: &AudioBusBuffers) -> Result<(), BufferError> {
     Ok(())
 }
 
-/// 先完整校验总线形状，不写输出，也不能破坏in-place的输入。
+/// Validates the bus shape first; writes no output and must not corrupt in-place input.
 ///
 /// # Safety
-/// 宿主须提供合法对齐的 SDK 结构、声明数量的总线/通道数组与至少 num_samples 帧的
-/// 可写非空 plane。inactive plane 可以为 null。指针只在当前回调使用，不保留。
+/// The host provides aligned SDK structs, the declared bus/channel arrays and writable non-null
+/// planes of at least `num_samples` frames (inactive planes may be null), valid for this callback.
 pub unsafe fn validate(data: *mut ProcessData) -> Result<(), BufferError> {
     if data.is_null() {
         return Err(BufferError::InvalidArgument);
     }
-    // SAFETY: 调用者提供当前回调独占的 SDK 结构。
+    // SAFETY: the caller provides an SDK struct owned exclusively by this callback.
     let data = unsafe { &*data };
     if data.num_samples < 0
         || data.num_inputs < 0
@@ -172,7 +151,7 @@ pub unsafe fn validate(data: *mut ProcessData) -> Result<(), BufferError> {
     if data.symbolic_sample_size != 0 || data.num_inputs > 1 || data.num_outputs > 1 {
         return Err(BufferError::UnsupportedFormat);
     }
-    // 参数 flush 不要求音频 plane；SDK 允许无输出的 flush/事件调用。
+    // A parameter flush needs no audio plane; the SDK allows output-less flush/event calls.
     if data.num_samples == 0 {
         return Ok(());
     }
@@ -182,36 +161,25 @@ pub unsafe fn validate(data: *mut ProcessData) -> Result<(), BufferError> {
         return Err(BufferError::InvalidArgument);
     }
     if data.num_inputs > 0 {
-        // SAFETY: 已校验唯一输入总线非空；这里只读形状，不读宿主样本。
+        // SAFETY: the only input bus is validated non-null; only the shape is read.
         validate_bus(unsafe { &*data.inputs })?;
     }
     if data.num_outputs == 0 {
         return Ok(());
     }
-    // SAFETY: 已校验唯一输出总线非空，宿主提供完整结构。
+    // SAFETY: the only output bus is validated non-null and the host provides the full struct.
     let output = unsafe { &*data.outputs };
     validate_bus(output)?;
     Ok(())
 }
 
-/// 把 VST3 的回调数据翻译成与格式无关的块描述（[`crate::audio_block::AudioBlock`]）。
-///
-/// 【为什么翻译放在本文件】读平面指针数组、判断 in-place、复制输入总线头 —— 这三件事
-/// 全是 **VST3 ABI** 的知识（`AudioBusBuffers` 的字段布局、`inputs`/`outputs` 可能指向
-/// 同一份结构）。`render::extension` 刻意不认识它们，这样渲染决策可以在完全不碰宿主
-/// ABI 的情况下被复用与单测。
-///
-/// 【为什么全程只用裸指针读字段】本函数产出的 `AudioBlock` 借用宿主缓冲，而调用方在
-/// 它存活期间还要读同一份 `ProcessData` 的其它字段（进程形态、工程位置）。一旦这里
-/// 建立一个 `&mut ProcessData`，那次读取就变成别名借用 —— 而这些字段本来就是只读的
-/// 宿主数据，用裸指针逐字段读才如实反映“只借了缓冲”。
-///
-/// 【返回 `None` 的两种情形】没有输出总线（`num_outputs == 0`）或空块
-/// （`num_samples == 0`）—— 调用方对这两种情形的既有语义都是“什么都不做、返回成功”。
+/// Translates VST3 callback data into the neutral [`crate::audio_block::AudioBlock`]. Reads
+/// through raw pointers only (never a `&mut ProcessData`); `None` for no output bus or an empty
+/// block.
 ///
 /// # Safety
-/// 与 [`validate`] 相同：`data` 指向本回调独占的合法 SDK 结构，非空 plane 至少含
-/// `num_samples` 帧。
+/// As [`validate`]: `data` points to a valid SDK struct owned by this callback, non-null planes
+/// hold at least `num_samples` frames.
 pub unsafe fn block_from_vst3<'a>(
     data: *mut ProcessData,
 ) -> Option<crate::audio_block::AudioBlock<'a>> {
@@ -226,15 +194,13 @@ pub unsafe fn block_from_vst3<'a>(
     if num_samples <= 0 || num_outputs == 0 || outputs.is_null() {
         return None;
     }
-    // 【为什么 in-place 要看“同一份总线结构”而不是“同一块内存”】`silence_flags` 写在
-    // 总线结构里：宿主把同一个 `AudioBusBuffers` 同时当输入和输出时，我们给自己输出写的
-    // “全静音”会在下一块被我们自己的捕获读成“宿主没给输入”。掩码只是可选提示，
-    // 这种情况下省掉它没有任何代价。
+    // In-place means the same bus struct: our all-silent mask on output would be read back by our
+    // own capture as "no input".
     let in_place = num_inputs > 0 && !inputs.is_null() && inputs == outputs;
     let input = if num_inputs > 0 && !inputs.is_null() {
-        // SAFETY: 上面已确认唯一输入总线非空；按值复制头部，不建立任何引用。
+        // SAFETY: the only input bus is confirmed non-null; the header is copied by value.
         let header = unsafe { std::ptr::read(inputs) };
-        // SAFETY: 头部里的指针数组由宿主提供，本回调期间有效。
+        // SAFETY: the pointer array in the header is host-provided and valid for this callback.
         unsafe {
             crate::audio_block::InputBus::new(
                 header.channel_buffers,
@@ -244,7 +210,7 @@ pub unsafe fn block_from_vst3<'a>(
     } else {
         crate::audio_block::InputBus::empty()
     };
-    // SAFETY: 上面已确认唯一输出总线非空，且它在本回调期间独占。
+    // SAFETY: the only output bus is confirmed non-null and exclusive during this callback.
     let output = output_bus(unsafe { &mut *outputs });
     Some(crate::audio_block::AudioBlock {
         frames: num_samples as usize,
@@ -254,32 +220,26 @@ pub unsafe fn block_from_vst3<'a>(
         in_place,
     })
 }
-/// 从 VST3 输出总线构造中立平面视图。
-///
-/// 【为什么单独暴露】[`block_from_vst3`] 用它拼整块描述；只关心输出平面的调用点
-/// （分层拷贝、接缝去咔的用例）也用它，从而不必各自复述“指针数组在哪、静音掩码写回
-/// 哪里”。
+/// Builds the neutral plane view from a VST3 output bus.
 pub fn output_bus<'a>(bus: &'a mut AudioBusBuffers) -> crate::audio_block::OutputBus<'a> {
     let pointers: &'a mut [*mut f32] = if bus.num_channels > 0 && !bus.channel_buffers.is_null() {
-        // SAFETY: 调用方保证 `num_channels` 个平面指针在本回调期间有效且独占。
+        // SAFETY: the caller guarantees `num_channels` plane pointers are valid and exclusive.
         unsafe { std::slice::from_raw_parts_mut(bus.channel_buffers, bus.num_channels as usize) }
     } else {
         &mut []
     };
     crate::audio_block::OutputBus::new(pointers, &mut bus.silence_flags)
 }
-/// 仅在完整校验后清输出；playback renderer失败/停播仍清零，纯editor不走此入口。
+/// Clears outputs only after full validation (a failed/stopped playback renderer still clears).
 /// # Safety
-/// 与validate相同，非空output plane必须有至少num_samples可写帧。
+/// As `validate`: non-null output planes hold at least `num_samples` writable frames.
 pub unsafe fn clear_outputs(data: *mut ProcessData) -> Result<(), BufferError> {
     unsafe {
         validate(data)?;
     }
-    // SAFETY: validate 已确认 data 指向本回调独占的合法结构。
+    // SAFETY: `validate` confirmed `data` is a valid struct owned by this callback.
     let data = unsafe { &mut *data };
-    // 【为什么直接交给中立块】"清零 + 写静音掩码 + in-place 时不写掩码"这套纪律此前
-    // 只长在 VST3 的字段上，别的格式要复用只能再抄一遍。现在它是
-    // `AudioBlock::clear_output` 一处实现（见 crate::audio_block）。
+    // `AudioBlock::clear_output` is the single implementation.
     let Some(mut block) = (unsafe { block_from_vst3(data) }) else {
         return Ok(());
     };
@@ -287,11 +247,7 @@ pub unsafe fn clear_outputs(data: *mut ProcessData) -> Result<(), BufferError> {
     Ok(())
 }
 
-/// `AudioBusBuffers::silence_flags` 的"全部声道静音"掩码。
-///
-/// 【为什么必须是一个函数】`(1u64 << n) - 1` 在 `n == 64` 时**移位溢出**：debug 构建
-/// 直接 panic，release 构建把 `1u64 << 64` 掩成 0，于是掩码变成全零（= "一个声道都
-/// 不静音"）。总线现在接受任意声道数（见 `validate_bus`），64 声道不是理论值。
+/// The "all channels silent" mask of `silence_flags` (a function: `(1u64 << 64)` overflows).
 pub(crate) fn silence_mask(declared: usize) -> u64 {
     let bits = declared.min(64);
     if bits >= 64 {
@@ -301,25 +257,17 @@ pub(crate) fn silence_mask(declared: usize) -> u64 {
     }
 }
 
-/// 非 32-bit 浮点（`kSample64`）时的**降级静音**：按宿主声明的样本宽度清零输出。
-///
-/// 【为什么是静音 + OK，而不是返回失败】`validate` 对非 32-bit 浮点判
-/// `UnsupportedFormat` ⇒ `process` 返回非 OK ⇒ 多数宿主把插件**整条踢出链路**（用户
-/// 看到"插件不见了"，且日志无从查看）。我们确实读不了 f64 平面（`copy_block` 只按
-/// `f32` 解引用），所以正确的降级是：不读、按实际宽度写零、返回 OK —— 宿主得到静音
-/// 但插件在场，可诊断、可恢复。真正的 64-bit 处理是独立一期。
-///
-/// 【返回 false 的情形】不是"样本宽度"问题（`symbolic_sample_size == 0`）时返回
-/// false，让调用方沿用原有的失败上报 —— 多总线等形状问题不在本降级覆盖范围内。
+/// Degraded silence for `kSample64`: zeroes the output at the host-declared sample width and
+/// returns true; false when the problem is not the sample width (see the design notes).
 ///
 /// # Safety
-/// 调用方保证 `data` 指向当前回调独占的 SDK 结构；非空 plane 至少含 `num_samples` 个
-/// 宿主声明宽度的样本。
+/// `data` is an SDK struct owned by this callback; non-null planes hold `num_samples` samples
+/// of the declared width.
 pub unsafe fn silence_unsupported_sample_size(data: *mut ProcessData) -> bool {
     if data.is_null() {
         return false;
     }
-    // SAFETY: 调用者提供当前回调独占的 SDK 结构。
+    // SAFETY: the caller provides an SDK struct owned exclusively by this callback.
     let data = unsafe { &*data };
     if data.symbolic_sample_size == 0 || data.num_samples < 0 || data.num_outputs < 0 {
         return false;
@@ -327,22 +275,22 @@ pub unsafe fn silence_unsupported_sample_size(data: *mut ProcessData) -> bool {
     if data.num_samples == 0 || data.num_outputs == 0 {
         return true;
     }
-    // 只认 kSample64（1）；其它未知宽度交给调用方按失败处理。
+    // Only kSample64 (1) is handled; other unknown widths are the caller's failure.
     if data.symbolic_sample_size != 1 || data.outputs.is_null() {
         return false;
     }
     for bus in 0..data.num_outputs as usize {
-        // SAFETY: 宿主声明 num_outputs 个总线结构；指针数组可索引。
+        // SAFETY: the host declares `num_outputs` bus structs; the pointer array is indexable.
         let output = unsafe { &mut *data.outputs.add(bus) };
         if output.num_channels < 0 || (output.num_channels > 0 && output.channel_buffers.is_null())
         {
             return false;
         }
         for channel in 0..output.num_channels as usize {
-            // SAFETY: 宿主声明 num_channels 个 plane 指针。
+            // SAFETY: the host declares `num_channels` plane pointers.
             let plane = unsafe { *output.channel_buffers.add(channel) };
             if !plane.is_null() {
-                // SAFETY: 非空 plane 至少含 num_samples 个 f64 样本（8 字节/样本）。
+                // SAFETY: a non-null plane holds at least `num_samples` f64 samples (8 bytes).
                 unsafe {
                     std::ptr::write_bytes(plane as *mut u8, 0, data.num_samples as usize * 8)
                 };
@@ -353,54 +301,39 @@ pub unsafe fn silence_unsupported_sample_size(data: *mut ProcessData) -> bool {
     true
 }
 
-/// 从输入总线构造捕获视图（Capture 通路）。
-///
-/// 【为什么放在本文件而不是 `capture/`】读输入总线是 **VST3 ABI** 的知识：
-/// `AudioBusBuffers` 的字段布局、`silence_flags` 的位序、inactive plane 可以为 null。
-/// `capture::capture` 刻意不认识这些（它只面对 `InputBlock`），这样捕获逻辑可以
-/// 在完全不碰宿主 ABI 的情况下单测。
-///
-/// 【为什么不看 `silence_flags`】SDK 原文：该位"置位表示每个样本都是 0"，
-/// **且置位时缓冲仍必须指向有效内存**；它是给插件省算力的**可选**提示
-/// （"This flag is optional. A host is free to support it or not."）。
-///
-/// 此前这里把置位当作"这个声道没有输入"（`planes[channel] = None`），代价是
-/// **捕获写零 + 直通写零**：一个把该位当作"未初始化/不关心"的宿主会让插件
-/// **录制与输出全静音**，而它其实一直在喂音频。读样本永远是对的（宿主保证可读），
-/// 跳过只省一次拷贝 —— 用"可能全哑"换一次拷贝不值得。
+/// Builds the capture view from the input bus. `silence_flags` is deliberately ignored (see the
+/// design notes). `playing` is the `kPlaying` bit of `ProcessContext::state`, packed here with
+/// position, rate and samples of the same block.
 ///
 /// # Safety
-/// 与 [`validate`] 相同的前提：`data` 指向本回调独占的合法 SDK 结构，且输入总线的
-/// 每个非空 plane 至少有 `num_samples` 帧可读。**返回的切片只在本次回调内有效**，
-/// 调用方不得把它们存起来或带出回调。
-///
-/// `playing` 由调用方从 `ProcessContext::state` 的 `kPlaying` 位给出（见
-/// `crate::audio_abi::PROCESS_CONTEXT_PLAYING`）：它与位置、采样率、样本同属**同一个块**，
-/// 因此在这里一次性装进视图，而不是让每个消费方各自去读一遍上下文。
+/// As [`validate`]: `data` points to a valid SDK struct owned by this callback and every
+/// non-null input plane holds at least `num_samples` readable frames. The returned slices are
+/// valid only during this callback; never store them or take them out.
 pub(crate) unsafe fn capture_view<'a>(
     data: *const ProcessData,
     start: i64,
     sample_rate: f64,
     playing: bool,
 ) -> hifishifter_capture::recorder::InputBlock<'a> {
-    // SAFETY: 调用方保证 data 在本调用期间可读。
+    // SAFETY: the caller guarantees `data` is readable during this call.
     let data = unsafe { &*data };
     let frames = data.num_samples.max(0) as usize;
     let mut planes: [Option<&'a [f32]>; 2] = [None, None];
     if frames > 0 && data.num_inputs > 0 && !data.inputs.is_null() {
-        // SAFETY: validate 已确认唯一输入总线非空。
+        // SAFETY: `validate` confirmed the only input bus is non-null.
         let bus = unsafe { &*data.inputs };
         if !bus.channel_buffers.is_null() {
-            // 只取前两个声道：内部快照恒为立体声（`PlaybackSnapshot` 只有左右），
-            // 多声道需要一条显式的下混策略，那是产品决策而不是补一个边界。
+            // First two channels only: the internal snapshot is always stereo; multichannel
+            // needs an explicit downmix policy, a product decision.
             for channel in 0..(bus.num_channels.max(0) as usize).min(2) {
-                // SAFETY: channel < min(num_channels, 2) ≤ 声明数量，宿主提供对应指针。
+                // SAFETY: channel < min(num_channels, 2) <= the declared count; the host
+                // provides the pointer.
                 let plane = unsafe { *bus.channel_buffers.add(channel) };
-                // 【唯一算"没有输入"的情形是 plane 为空】那是 SDK 允许的 inactive 声道。
+                // The only "no input" case is a null plane (an SDK-allowed inactive channel).
                 if plane.is_null() {
                     continue;
                 }
-                // SAFETY: 宿主声明该 plane 至少有 num_samples 帧（validate 已查形状）。
+                // SAFETY: the host declares the plane holds at least `num_samples` frames.
                 planes[channel] = Some(unsafe { std::slice::from_raw_parts(plane, frames) });
             }
         }
@@ -414,16 +347,10 @@ pub(crate) unsafe fn capture_view<'a>(
     }
 }
 
-/// 手写 ABI 结构体的**完整布局清单**（`类型.字段` / `类型.size` / `类型.align` → 字节）。
-///
-/// 【为什么抽成函数】它是跨平台布局基准的唯一来源：
-/// - Windows x86_64 上由 MSVC oracle（`layout_tests`）拿**真 SDK 结构**交叉验证；
-/// - 其它平台（Linux / macOS / aarch64）与提交的 JSON 基准逐项比对。
-///
-/// 此前布局断言被 `cfg(target_os = "windows", target_arch = "x86_64")` 整块挡住 ——
-/// 手写 `#[repr(C)]` 结构在 Linux/macOS 上的字段漂移**完全没守**。这些结构只含
-/// i32/i64/u32/u64/f64/指针，没有 C `long`，因此 64 位 LP64/LLP64 平台布局一致，
-/// 可以共用一份基准。
+/// The full layout list of the hand-written ABI structs (`type.field` / `type.size` /
+/// `type.align` to bytes): the single source of the cross-platform layout baseline (MSVC
+/// oracle on Windows x86_64, the committed JSON baseline elsewhere). The structs hold no C
+/// `long`, so one baseline serves 64-bit LP64/LLP64.
 #[cfg(test)]
 fn abi_layout_entries() -> Vec<(&'static str, usize)> {
     use crate::audio_abi::ProcessSetup;
@@ -536,11 +463,8 @@ fn abi_layout_entries() -> Vec<(&'static str, usize)> {
     entries
 }
 
-/// 跨平台布局门禁：任何 64 位目标上，手写结构的每个字段偏移都必须与提交的基准一致。
-///
-/// 【为什么要有它，而不是只留 MSVC oracle】oracle 只在 Windows x86_64 跑；Linux/macOS
-/// 的手写 ABI 一旦漂移，CI 上没有任何一条断言会失败 —— 直到用户在这些平台上撞到
-/// 内存错乱。这份 JSON 基准把"已经验过的布局"固化下来，全平台都能守。
+/// Cross-platform layout gate: on any 64-bit target every field offset must match the
+/// committed baseline (the MSVC oracle runs only on Windows x86_64).
 #[cfg(test)]
 mod abi_baseline {
     use super::abi_layout_entries;
@@ -552,7 +476,7 @@ mod abi_baseline {
 
     #[test]
     fn the_hand_written_abi_layout_matches_the_committed_baseline() {
-        // 32 位目标的指针宽度不同，布局另有一套；这里只守 64 位（CI 的目标平台）。
+        // 32-bit targets have another pointer width and layout; only 64-bit is guarded.
         if std::mem::size_of::<usize>() != 8 {
             return;
         }
@@ -570,7 +494,7 @@ mod abi_baseline {
         }
     }
 
-    /// 生成基准文件的一次性助手（`HFS_WRITE_ABI_BASELINE=1 cargo test ...`）。
+    /// One-off helper that writes the baseline file (needs `HFS_WRITE_ABI_BASELINE=1`).
     #[test]
     fn write_abi_baseline_when_requested() {
         if std::env::var_os("HFS_WRITE_ABI_BASELINE").is_none() {
@@ -596,10 +520,8 @@ mod layout_tests {
     use std::path::PathBuf;
     use std::process::Command;
 
-    /// oracle 需要"普通 `cargo test` shell 里没有"的两样东西，以及怎么拿到它们。
-    ///
-    /// 【为什么是硬失败而不是跳过】oracle 是手写 ABI 的唯一真值来源；环境不齐时
-    /// 静默跳过 = "绿在没跑"，与 `check-ffi-guards.py` 曾经"门禁恒过"是同一类错误。
+    /// What the oracle needs that a plain test shell lacks, and how to get it. A hard failure,
+    /// not a skip, when the environment is incomplete (a silent skip is a gate that never ran).
     const ORACLE_ENV_HELP: &str = "\
 the native ABI oracle needs the MSVC toolchain and the pinned VST3 SDK:
   cl.exe on PATH    <-  . ./scripts/env/msvc-env.ps1
@@ -608,7 +530,7 @@ then, from the repo root in PowerShell:
   cargo test --manifest-path backend/Cargo.toml -p hifishifter-plugin --lib
 CI sets both before running the tests.";
 
-    /// 原生 SDK 编译器为布局 oracle；任何字段偏移/对齐漂移都必须阻断测试。
+    /// The native SDK compiler is the layout oracle; any offset/alignment drift must fail.
     #[test]
     fn rust_audio_layout_matches_the_locked_native_sdk() {
         let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));

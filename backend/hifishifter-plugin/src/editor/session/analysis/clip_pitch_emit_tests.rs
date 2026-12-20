@@ -33,11 +33,8 @@ fn curve(clip: &Clip) -> ClipPitchCurve {
     }
 }
 
-/// **cache miss 不算发出**：第一轮构建不出来时，第二轮必须还能再试一次。
-///
-/// 【为什么这是问题一的根因】旧实现无条件把指纹写进"已发出"表，于是分析
-/// 完成、缓存可用之后这一轮被跳过 —— 现场 54 条 clip 全部命中 cache miss，
-/// 参考线从此永久空白。
+/// **A cache miss does not count as sent**: if round one cannot build, round two must retry
+/// (the old code recorded the fingerprint unconditionally and the reference line stayed blank).
 #[test]
 fn a_cache_miss_does_not_mark_the_curve_as_sent() {
     let timeline = timeline(vec![clip("a", 0.0, 1.0)]);
@@ -51,7 +48,7 @@ fn a_cache_miss_does_not_mark_the_curve_as_sent() {
         "未命中不得留下身份：留下就等于宣布已经发过"
     );
 
-    // 第二轮：缓存可用。因为上一轮没记账，这一次必须真的发出去。
+    // Round two: cache available; nothing was recorded last round, so it must really be sent.
     let (payloads, next, misses) =
         plan_clip_pitch_emit(&timeline, &next, 5.0, &mut seq, |clip| Some(curve(clip)));
     assert_eq!(payloads.len(), 1, "缓存可用之后必须补发");
@@ -59,7 +56,7 @@ fn a_cache_miss_does_not_mark_the_curve_as_sent() {
     assert_eq!(next.get("a").map(|entry| entry.seq), Some(1));
 }
 
-/// 几何没变 ⇒ 不重算、不发送，但身份必须原样保留。
+/// Geometry unchanged: no recompute, no send, identity kept as is.
 #[test]
 fn an_unchanged_clip_is_not_rebuilt() {
     let timeline = timeline(vec![clip("a", 0.0, 1.0)]);
@@ -78,7 +75,7 @@ fn an_unchanged_clip_is_not_rebuilt() {
     assert_eq!(seq, 8, "没有新载荷就不该消耗序号（首轮已经用掉 7）");
 }
 
-/// 52 条里只改 1 条 ⇒ 只发 1 条（不是每次全量重发）。
+/// Only 1 of 52 changed: send only 1 (not a full resend).
 #[test]
 fn only_the_changed_clip_is_pushed() {
     let clips: Vec<Clip> = (0..52)
@@ -91,7 +88,7 @@ fn only_the_changed_clip_is_pushed() {
     });
     assert_eq!(emitted.len(), 52);
 
-    // 只有第 7 条被拉伸。
+    // Only clip 7 is stretched.
     let mut after = before.clone();
     after.clips[7].length_sec = 2.0;
     let (payloads, next, _) =
@@ -105,7 +102,7 @@ fn only_the_changed_clip_is_pushed() {
     );
 }
 
-/// 序号必须单调：同一轮里两条 clip 各拿一个不同的号。
+/// Sequence numbers are monotonic: two clips in one round get different numbers.
 #[test]
 fn emit_sequence_is_monotonic_within_a_round() {
     let timeline = timeline(vec![clip("a", 0.0, 1.0), clip("b", 2.0, 1.0)]);

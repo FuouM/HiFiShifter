@@ -1,4 +1,7 @@
-//! 文档共享宿主Undo调度：GUI只负责主线程API，actor在原生历史收尾前暂缓神经合成。
+//! Shared host undo scheduling for a document: the GUI only touches main-thread APIs and the
+//! actor defers neural synthesis until the native history block is closed.
+//!
+//! Design notes: docs/backend/hifishifter-plugin/host/reaper/undo.md
 use super::{HostUndoBlock, NativeHost};
 use hifishifter_plugin_core::sync::MutexExt;
 use std::collections::{HashMap, HashSet};
@@ -19,45 +22,26 @@ struct State {
     idle: Option<Instant>,
     starting: bool,
     closing: bool,
-    /// 手势组在**还有在途请求**时结束了（`end_group` 撞上 `requests` 非空）。
-    ///
-    /// 【为什么需要记】`end_group` 那一刻块关不掉（请求还没回来），于是它把收尾
-    /// 交给了心跳里的 `tick()` —— 而 `tick()` 被 `round_robin` 的预算饿着（53 条
-    /// 链路轮一遍约 500 ms）。用户看到的是"撤销点迟迟不出现"。这一格让最后一笔
-    /// 请求回来时**立刻**收尾，不必等心跳。
-    ///
-    /// 【为什么不能无条件在 `finish_request` 里收尾】非手势写入（滑块拖动）靠 150 ms
-    /// 的空闲窗口把连续写入合并成一个撤销点；无条件收尾会把一次拖动拆成几十个
-    /// 撤销点。
+    /// A gesture group ended while requests were still in flight; the last request then
+    /// finishes the block immediately instead of waiting for the starved heartbeat. It cannot
+    /// finish unconditionally: slider drags rely on the 150 ms idle window.
     gesture_ended_pending: bool,
-    /// 下一次开块时要写进宿主撤销历史的标签（`begin_param_gesture` 设置）。
+    /// Label to write into the host undo history when the next block opens.
     label: Option<String>,
-    /// 下一次开块（或已开着的块）是否要写一个 P_EXT 锚点。
-    ///
-    /// 【为什么需要它】REAPER 不会为纯插件状态改动建撤销条目（实测空块/标记脏/
-    /// Undo_OnStateChange 都不行，只有 project state 真的变了才建档）。参数手势只改
-    /// 插件自己的曲线，所以必须在关块前写一个可逆的最小 state change —— 就是那个
-    /// 单调 token。只对参数手势置真；真正改宿主状态的块（几何、导入）不需要。
+    /// Whether the next (or already open) block must write a P_EXT anchor: REAPER creates no
+    /// undo entry for pure plugin-state changes. Set only for parameter gestures.
     anchor: bool,
-    /// 当前块是什么时候开的（看门狗用；`None` = 没有块）。
+    /// When the current block opened (watchdog; `None` = no block).
     block_opened_at: Option<Instant>,
-    /// 当前手势组是什么时候开始的（看门狗用；`None` = 没有手势）。
+    /// When the current gesture group started (watchdog; `None` = no gesture).
     gesture_started_at: Option<Instant>,
 }
-/// 一个手势最多能"挂着"多久（无写入、无请求）就被看门狗收尾。
-///
-/// 【为什么必须有上界】撤销块的生命周期此前只由"前端有没有发 end"决定，而前端在
-/// `begin` 失败时**故意不发 end**（见 `withParamUndoGroup.ts`）。那块就永久开着：
-/// 之后所有编辑都被并进同一个撤销点，而 `setDirty` 早已被 20 ms 心跳冲干净 ——
-/// 用户按 Ctrl+Z 要么什么都不动，要么一次撤销一大堆。
+/// Longest a gesture may hang (no writes, no requests) before the watchdog finishes it.
 const UNDO_BLOCK_MAX_IDLE: Duration = Duration::from_secs(2);
-/// 一个块最长能开多久（含持续拖动的长手势）。
+/// Longest a block may stay open (including long continuous drags).
 const UNDO_BLOCK_MAX: Duration = Duration::from_secs(8);
 
-/// 这个块是不是该被强制关掉了。
-///
-/// 【为什么抽成纯函数】看门狗的全部判据就是这两个时长；把它埋进 `Instant::now()`
-/// 中间就等于让"超时到底怎么算"不可测。
+/// Whether the block must now be force-closed. A pure function so the timeout is testable.
 fn block_overdue(now: Instant, opened_at: Instant, gesture_started_at: Option<Instant>) -> bool {
     now.duration_since(opened_at) >= UNDO_BLOCK_MAX
         || gesture_started_at
@@ -67,43 +51,27 @@ fn block_overdue(now: Instant, opened_at: Instant, gesture_started_at: Option<In
 #[derive(Default)]
 pub(crate) struct HostUndo {
     state: Mutex<State>,
-    /// 只控制自动合成，不阻塞参数命令/flush屏障，否则宿主getState会与actor循环等待。
+    /// Only gates automatic synthesis; it must not block parameter commands or the flush
+    /// barrier, or the host's getState would wait on the actor loop.
     pub pending: AtomicBool,
-    /// 本文档的弱引用：关块之后要把"这一笔之后的权威"记进撤销日志（WP-4）。
-    ///
-    /// 【为什么是弱引用】`HostUndo` 就住在文档里，强引用会构成自环 —— 那份文档
-    /// 永远不会被释放（时间线、参数曲线、PCM 一起泄漏）。
+    /// Weak reference to this document: after a block closes, the authority "after this step"
+    /// goes into the undo journal (WP-4). Weak to avoid a cycle that leaks the document.
     document: Mutex<Option<std::sync::Weak<crate::render::document::DocumentSession>>>,
-    /// 刚关掉的块留给下一拍落账的队列。
-    ///
-    /// 【为什么是队列而不是一格】连续两笔手势（或一笔参数手势紧接一次宿主编辑）
-    /// 都可能在同一个 20 ms 节拍内关块；一格会静默覆盖前一笔，于是那一笔的参数
-    /// 快照永远拿不到宿主条目。
-    ///
-    /// 【为什么带 `close`】关块后的宿主游标读数由 `Undo_EndBlock2` 之后立刻记下
-    /// （见 `UndoBlockClose`）。落账用**这一块**的条目，不用节拍此刻读到的游标 ——
-    /// 用户可能已经按了 Ctrl+Z，那个读数属于下一格。
+    /// Queue of just-closed blocks for the next tick to book (a queue, so two closes in one
+    /// tick do not overwrite each other). Each entry carries its own `close` cursor reading.
     pending_journal: Mutex<std::collections::VecDeque<PendingJournal>>,
 }
 
-/// 一笔等待落账的宿主撤销块。
+/// One host undo block waiting to be booked.
 struct PendingJournal {
-    /// 关块那一刻的编辑权威；拿不到时为 `None`，由节拍在不持锁处补拍。
+    /// Edit authority at close time; `None` when unobtainable (the tick snapshots it later).
     snapshot: Option<Arc<crate::state_channel::EditState>>,
     label: String,
-    /// 关块后的宿主游标读数（见 [`super::write::UndoBlockClose`]）。
+    /// Host cursor reading after the block closed (see [`super::write::UndoBlockClose`]).
     close: Arc<super::write::UndoBlockClose>,
 }
-/// 一次宿主 undo 请求的 **RAII 收尾**。
-///
-/// 【为什么必须是 RAII】`begin_request` / `finish_request` 之间夹着真正的宿主写入
-/// （建轨、导入、写字段），而那条路径上 `?` 满地都是。漏掉一次 `finish_request`
-/// 的后果不是"少一次收尾"：请求表永远非空 ⇒ `HostUndo::pending` 恒真 ⇒ 自动合成
-/// 被永久挂起，而且宿主那个 undo 块**再也不会关**（用户的 Ctrl+Z 会一次撤销一堆
-/// 互不相干的操作）。
-///
-/// 【为什么它持有 `&HostUndo` 而不是 `Arc<DocumentSession>`】它只需要那一个对象；
-/// 持有文档会把"收尾"与"文档还活着"绑在一起，而 Drop 完全可能发生在文档关闭之后。
+/// RAII finish of one host undo request. A missed `finish_request` would leave `pending`
+/// true forever and the host undo block open; it holds `&HostUndo`, not the document.
 pub(crate) struct UndoRequestGuard<'a> {
     undo: &'a HostUndo,
     view: String,
@@ -138,16 +106,7 @@ impl Drop for UndoRequestGuard<'_> {
 }
 
 impl HostUndo {
-    /// 关闭一个宿主撤销块。**这是唯一的关块出口。**
-    ///
-    /// 【关块前**不再**冲刷 `setDirty`】旧实现在这里给全部 105 条链路各发一次
-    /// `setDirty`，换来 0 次 `getState` —— 宿主不会在 `Undo_EndBlock2` 那一刻为我们取
-    /// 组件状态。工程脏标记改由 `DocumentSession::note_project_dirty()` 在发布之后
-    /// 声明一次（见方案 WP-9），与关块无关。
-    ///
-    /// 【关块这一刻仍然要留一份权威快照】宿主不会替我们保存曲线，所以曲线必须由插件
-    /// 自己保管；关块时的权威就是"这一笔之后"的状态。
-    /// 本文档的强引用（弱引用已失效时返回 `None`）。
+    /// Strong reference to this document (`None` when the weak one is dead).
     fn document(&self) -> Option<Arc<crate::render::document::DocumentSession>> {
         self.document
             .lock_or_recover()
@@ -155,15 +114,13 @@ impl HostUndo {
             .and_then(std::sync::Weak::upgrade)
     }
 
-    /// 绑定本文档 —— 关块之后撤销日志要靠它落账（见 `pending_journal`）。
+    /// Bind this document: the undo journal is booked through it after a block closes.
     pub(crate) fn attach(&self, document: &Arc<crate::render::document::DocumentSession>) {
         *self.document.lock_or_recover() = Some(Arc::downgrade(document));
     }
 
-    /// 取走"刚关掉的那一笔"，交给下一拍落账。
-    ///
-    /// 【为什么这里还要补拍】关块那一刻可能拿不到编辑权威（见 `deferred_journal`）。
-    /// 宿主节拍**不持任何文档锁**，所以同样的 `try_lock` 在这里几乎必然成功。
+    /// Take the just-closed block for the next tick to book, snapshotting the authority now
+    /// if it was unobtainable at close time (the host tick holds no document lock).
     pub(crate) fn take_pending_journal(
         &self,
     ) -> Option<(
@@ -173,10 +130,10 @@ impl HostUndo {
     )> {
         let mut queue = self.pending_journal.lock_or_recover();
         let front = queue.front_mut()?;
-        // 块还没关（排队到宿主线程）⇒ 等。
+        // Block not closed yet (queued to the host thread): wait.
         let cursor = front.close.reading()?;
         if front.snapshot.is_none() {
-            // 关块时拿不到编辑权威（持锁命令尾部）：在节拍上补拍。
+            // Authority was unobtainable at close (tail of a locking command): snapshot now.
             let snapshot = self
                 .document()
                 .and_then(|document| document.snapshot_edit_state());
@@ -186,7 +143,7 @@ impl HostUndo {
         Some((entry.snapshot?, entry.label, cursor))
     }
 
-    /// 这一拍既没有块自己的游标、也读不到当前游标 ⇒ 把账还回去。
+    /// Neither the block's own cursor nor the current one is readable this tick: put it back.
     pub(crate) fn restore_pending_journal(
         &self,
         snapshot: Arc<crate::state_channel::EditState>,
@@ -202,21 +159,15 @@ impl HostUndo {
     }
 
     fn close_block(&self, block: HostUndoBlock) {
-        // 【冲刷已经搬进 `NativeHost::end_project_undo`】那是 `(write.end)` 的**唯一**
-        // 调用点，也是宿主真正决定"要不要把我们的状态写进撤销点"的那一刻。放在这里
-        // 只覆盖"就地关块"这一条路径，而队列路径（`Drop` 在别的线程上）会绕过它 ——
-        // 现场那 16 次 `nothing to flush` 里有一半就是那么来的。
-        //
-        // 【WP-4：在这里给撤销日志留一笔】宿主不会替我们保存参数曲线（实测
-        // `Undo_EndBlock2` 在 53 个实例存活时只要 4–5 ms，它没有碰任何插件），所以
-        // 曲线必须由插件自己保管。关块这一刻的权威就是"这一笔之后"的状态；快照
-        // 必须在这里取 —— 块一关，下一次编辑就会改它。
+        // The only exit that closes a block. The flush lives in
+        // `NativeHost::end_project_undo`, not here. WP-4: snapshot the authority "after this
+        // step" for the undo journal now; the next edit would change it.
         if let Some(document) = self.document() {
             let label = block.label().unwrap_or_default().to_owned();
             let close = block.close_state();
-            // 【必须是 try_lock】这条路径可能在"已经持有编辑权威"的命令尾部跑
-            // （`UndoRequestGuard` 的析构点就在那里），而 `std::sync::Mutex` 不可重入 ——
-            // 就地阻塞取锁就是一次自锁。拿不到时记 None，由节拍补拍。
+            // Must be a try_lock: this may run at the tail of a command that already holds the
+            // edit authority and `std::sync::Mutex` is not reentrant. `None` means the tick
+            // snapshots later.
             let snapshot = document.snapshot_edit_state();
             self.pending_journal
                 .lock_or_recover()
@@ -229,30 +180,25 @@ impl HostUndo {
         drop(block);
     }
 
-    /// 记下"下一次开块时用的标签"。
-    ///
-    /// 【为什么是"下一次"而不是"当前块"】标签只能在 `Undo_EndBlock2` 时给出，
-    /// 而块是在第一次真实写入时开的。手势开始时块可能还没开（空手势不该产生
-    /// 撤销记录），所以标签必须先存着，等块真的开了再跟着块走。
+    /// Remember the label for the **next** block (the block opens at the first real write).
     pub(crate) fn set_label(&self, label: &str) {
         let mut state = self.state.lock_or_recover();
         state.label = Some(label.to_owned());
     }
 
-    /// 此刻是不是"正在关块"（`Undo_EndBlock2` 正在触发 `getState`）。
+    /// Whether a block is closing right now (`Undo_EndBlock2` is triggering `getState`).
     pub(crate) fn is_closing_block(&self) -> bool {
-        // 【两个来源缺一不可】`closing` 覆盖"我们自己正在收尾"的那几条路径；
-        // `undo_block_is_closing()` 覆盖**真正**的 `Undo_EndBlock2` —— 它可能由宿主
-        // 线程上的队列（`drain_undo_ends`）发起，那时 `closing` 早已复位。
+        // Both sources are needed: `closing` is reset when the queue on the host thread
+        // (`drain_undo_ends`) starts the real `Undo_EndBlock2`.
         self.state.lock_or_recover().closing || crate::host::reaper::write::undo_block_is_closing()
     }
 
-    /// 开一层手势组。`anchor` 为真表示这一组只改插件自己的状态（参数曲线），
-    /// 宿主不会为它建撤销条目，关块前必须写一个 P_EXT 锚点让宿主“看见”这一步。
+    /// Open one gesture-group level. `anchor` means the group only changes plugin state
+    /// (parameter curves), so a P_EXT anchor must be written before closing for the host to
+    /// see the step.
     pub(crate) fn begin_group(&self, view: &str, anchor: bool) {
-        // 【新组 = 新手势】上一笔单命令编辑可能还留在 150 ms 空闲窗口里（组与请求都
-        // 已清空，只剩一个块）。若不在这里先关掉它，新组的第一笔写入会并进那个块：
-        // 两笔手势在宿主栈上只剩一个条目，撤销一次会同时退掉两件事。
+        // A new group is a new gesture: close the block lingering in the 150 ms idle window
+        // first, or the two gestures merge into one host entry.
         let idle_block = {
             let mut state = self.state.lock_or_recover();
             if state.block.is_some()
@@ -286,8 +232,8 @@ impl HostUndo {
         }
         if anchor {
             state.anchor = true;
-            // 块已经开着（上一笔的非参数编辑还在 150 ms 空闲窗口里）：
-            // 锚点必须贴到那个块上，否则这一次手势会与上一笔合并且永远没有条目。
+            // Block already open (previous non-parameter edit in the idle window): attach the
+            // anchor to it, or this gesture merges with the last and gets no entry.
             if let Some(block) = state.block.as_mut() {
                 block.mark_anchor();
             }
@@ -302,22 +248,21 @@ impl HostUndo {
                     state.groups.remove(view);
                 }
             }
-            // 手势结束 ⇒ 没被用掉的标签作废（否则会贴到下一次无关的写入上）。
-            // 【只在**最外层**作废】嵌套组（一次手势内部再包一层"这一小段是一个
-            // 操作"）里内层先结束，此时外层还没开块 —— 在这里清标签等于把整次手势
-            // 的名字丢掉，宿主撤销栈里只剩一句 `HiFiShifter`。
+            // Gesture over: void the unused label, only at the **outermost** level (an inner
+            // nested group ends first, before the outer one opened a block).
             if state.groups.is_empty() {
                 state.label = None;
                 state.anchor = false;
                 state.gesture_started_at = None;
             }
-            // 【还有在途请求就交给最后那一笔】此刻关不掉块，但"手势已经结束"这件事
-            // 必须记住：否则收尾要等心跳，而心跳被预算饿着。
+            // Requests in flight: the block cannot close now; remember the gesture ended so
+            // the last request finishes it instead of the starved heartbeat.
             state.gesture_ended_pending = state.groups.is_empty() && !state.requests.is_empty();
         }
         self.finish_if_idle(false);
     }
-    /// 新检查点先收尾上次非分组操作；分块尾笔checkpoint=false留在同一150ms批次中。
+    /// A new checkpoint first finishes the previous non-group operation; a chunked tail with
+    /// checkpoint=false stays in the same 150 ms batch.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn begin_request(
         &self,
@@ -329,9 +274,8 @@ impl HostUndo {
         host: &Arc<NativeHost>,
         authorized: &impl Fn() -> bool,
     ) -> Result<(), String> {
-        // 【先把上一个块在别的线程上排下的"结束请求"兑现】那些块是 `Drop` 在非宿主
-        // 线程上排队的（见 `HostUndoBlock::drop`）。这里正是"马上要开新块"的时刻：
-        // 不先关掉它们，宿主会把新编辑并进那个还开着的块里。
+        // Honour end requests queued by earlier blocks on other threads (`HostUndoBlock::drop`)
+        // first, or the host merges the new edit into a still-open block.
         host.drain_undo_ends();
         if checkpoint {
             self.finish_if_idle(false);
@@ -349,9 +293,8 @@ impl HostUndo {
                 state.native_requests.insert((view.into(), id));
             }
             state.idle = None;
-            // 【硬约束】checkpoint:false 的契约是「并入当前还开着的块」。没有块却照常
-            // 放行，这次写入就落在宿主历史之外（永远撤不回）。这里拒绝，而不是悄悄
-            // 替它开块 —— 那会让调用方以为自己在一组里，撤销边界却不是它要的。
+            // Hard constraint: checkpoint:false means "join the open block". With no block,
+            // reject instead of silently opening one (the undo boundary would be wrong).
             if !checkpoint && state.block.is_none() {
                 state.requests.remove(&(view.into(), id));
                 state.native_requests.remove(&(view.into(), id));
@@ -361,7 +304,7 @@ impl HostUndo {
             if start {
                 state.starting = true;
             }
-            // 参数写入命令（没有显式 begin_undo_group 的单命令手势）也要锚点。
+            // Parameter-write commands (single-command gestures) need the anchor too.
             if anchor {
                 state.anchor = true;
                 if let Some(block) = state.block.as_mut() {
@@ -378,9 +321,8 @@ impl HostUndo {
         };
         let (start, label, anchor) = start;
         if start {
-            // 【WP-4：块开之前抓一份基线】"撤销掉第一笔"要回到的是编辑**之前**的那一份，
-            // 而关块时权威已经是编辑之后的。只有这一刻还拿得到它。
-            // 抓不抓由文档决定（日志已经有基线时不必再抓）。
+            // WP-4: capture a baseline before the block opens; "undo the first step" returns
+            // to the pre-edit state and only this moment can still obtain it.
             if let Some(document) = self.document() {
                 document.note_undo_block_open();
             }
@@ -388,16 +330,14 @@ impl HostUndo {
             let block = host.begin_project_undo(authorized, label, anchor);
             let mut state = self.state.lock_or_recover();
             state.starting = false;
-            // 【与 `close()` 的竞争必须在这里收口】`begin_project_undo` 会投递到宿主
-            // 线程并原地等它 —— 这段时间里 `close()` 完全可能跑完（它会把
-            // `closing` 置真并收尾所有在途请求）。旧实现拿到锁之后直接
-            // `state.block = Some(block)`，于是块被装回一个**已经收尾过**的状态里，
-            // 再也没有任何路径会去关它 ⇒ 宿主 Undo 块永久开着。
+            // Settle the race with `close()` here: `begin_project_undo` waits on the host
+            // thread, and `close()` may finish meanwhile; storing the block then would leave
+            // it open forever.
             match block {
                 Ok(block) => {
                     if state.closing {
                         drop(state);
-                        // 丢掉这个块会跑 `HostUndoBlock::drop`，它负责真的把块结束掉。
+                        // Dropping the block runs `HostUndoBlock::drop`, which really ends it.
                         self.close_block(block);
                         return Err("host undo closed while a block was starting".into());
                     }
@@ -407,7 +347,7 @@ impl HostUndo {
                 Err(error) => {
                     state.requests.remove(&(view.into(), id));
                     state.native_requests.remove(&(view.into(), id));
-                    // 块没开成：锚点标记还回去，下一笔仍属于同一手势。
+                    // Block failed to open: hand the anchor flag back for the same gesture.
                     state.anchor |= anchor;
                     self.pending
                         .store(!state.histories.is_empty(), Ordering::Release);
@@ -431,7 +371,7 @@ impl HostUndo {
         if !state.requests.iter().any(|(owner, _)| owner == view) {
             state.released.remove(view);
         }
-        // 【手势已结束且这是最后一笔】立刻收尾，不等心跳（见 `gesture_ended_pending`）。
+        // Gesture ended and this is the last request: finish now (see `gesture_ended_pending`).
         let close_gesture = state.gesture_ended_pending && state.requests.is_empty();
         if close_gesture {
             state.gesture_ended_pending = false;
@@ -441,17 +381,15 @@ impl HostUndo {
             self.finish_if_idle(false);
         }
     }
-    /// UI timer收尾时不持Mutex调用宿主；pending到Undo_EndBlock2返回后才撤销。
+    /// The UI timer finishes without holding the mutex while calling the host; `pending` is
+    /// only cleared after `Undo_EndBlock2` returns.
     pub(crate) fn tick(&self) {
         self.close_overdue_block();
         self.finish_if_idle(true);
     }
 
-    /// 到点就强制关块，并把还挂着的手势组一并清掉。
-    ///
-    /// 【为什么要清 groups】`finish_if_idle` 的早退条件里就有"还有手势组"——那是
-    /// 对的（正常手势不该被 150 ms 空闲窗口拆开），但一个**再也不会有 end** 的手势
-    /// 组会让它永久拒绝。看门狗的语义正是"这个手势已经不算数了"。
+    /// Force-close the block when due and clear gesture groups still hanging (a group that
+    /// never gets an end would make `finish_if_idle` refuse forever).
     fn close_overdue_block(&self) {
         let block = {
             let mut state = self.state.lock_or_recover();
@@ -489,7 +427,8 @@ impl HostUndo {
                 .store(!state.histories.is_empty(), Ordering::Release);
         }
     }
-    /// Ctrl+Z先等已入队写入的响应，再结束活动手势组；返回false表示尚有在途请求。
+    /// Ctrl+Z first waits for queued writes to respond, then ends the active gesture group;
+    /// returns false while requests are still in flight.
     pub(crate) fn finish_for_history(&self) -> bool {
         {
             let mut state = self.state.lock_or_recover();
@@ -520,7 +459,7 @@ impl HostUndo {
                 state.block_opened_at = None;
                 state.gesture_started_at = None;
             }
-            // 块已经关掉 ⇒ "手势等着收尾"这件事自然作废。
+            // Block already closed: "gesture waiting to finish" is void by itself.
             if block.is_some() {
                 state.gesture_ended_pending = false;
             }
@@ -550,7 +489,8 @@ impl HostUndo {
             Ordering::Release,
         );
     }
-    /// 窗口关闭不能遗留整个工程的Undo组；已排队参数尾笔由getState的actor屏障保存。
+    /// Closing the window must not leave a project-wide undo group behind; a queued parameter
+    /// tail is saved by getState's actor barrier.
     pub(crate) fn release_view(&self, view: &str) {
         {
             let mut state = self.state.lock_or_recover();

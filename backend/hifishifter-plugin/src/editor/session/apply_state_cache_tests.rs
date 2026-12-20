@@ -1,18 +1,12 @@
-//! 应用状态缓存（出站去重）的回归测试（自 `session.rs` 内联模块机械外移）。
+//! Regression tests of the apply-state cache (outbound dedupe).
 
 use super::*;
 use hifishifter_plugin_core::sync;
 
-/// **不变量：状态缓存可以在一把被占住的时间线锁之外被读到。**
-///
-/// 【为什么钉死】`plugin_get_apply_state` 是 GUI 线程上的 4 Hz 轮询，而 `state()`
-/// 要取 `timeline` / `render_task` 与文档侧的多张表。actor 持着 `timeline` 锁、
-/// 同时正在向 WebView 投递时，GUI 线程就卡在那把锁上 —— 而 actor 的投递又需要
-/// GUI 线程泵消息，这是 ABBA。现场表现就是状态栏红条
-/// `BackendInvokeError: Backend invoke failed: plugin:plugin_get_apply_state`。
-///
-/// 【为什么读方开一条线程】同线程重取一把 `std::sync::Mutex` 是死锁而不是 panic；
-/// 开线程 + `recv_timeout` 把"卡住"变成一条**有超时**的断言，CI 不会挂死。
+/// **Invariant: the state cache can be read while the timeline lock is held elsewhere**
+/// (`plugin_get_apply_state` polls at 4 Hz on the GUI thread; reading `state()` there made an
+/// ABBA with the actor). The reader runs on a thread with `recv_timeout`, so a stall becomes a
+/// timed assertion instead of a CI hang.
 #[test]
 fn the_apply_state_is_readable_while_the_timeline_is_locked() {
     let (model, _owners, _ids) = crate::test_support::workspace_fixture();
@@ -56,11 +50,8 @@ fn the_apply_state_is_readable_while_the_timeline_is_locked() {
     document.close();
 }
 
-/// **不变量：没有缓存时答的是 `busy`，不是错误。**
-///
-/// 【为什么钉死】会话刚插上、还没有任何命令跑过时，`state()` 还没算过。把那一刻
-/// 答成 Err，状态栏就会画一条红条（"尚未应用：BackendInvokeError: ..."），而用户
-/// 什么都没做错。同形载荷让前端只多认一个 `busy` 位，不需要任何特判。
+/// **Invariant: without a cache the answer is `busy`, not an error** (a fresh session would
+/// otherwise paint a red status bar although the user did nothing wrong).
 #[test]
 fn the_apply_cache_reports_busy_instead_of_an_invoke_error() {
     let payload = EditorSession::busy_apply_state();
@@ -69,8 +60,8 @@ fn the_apply_cache_reports_busy_instead_of_an_invoke_error() {
     assert_eq!(payload["error"], serde_json::Value::Null);
     assert_eq!(payload["ready"], serde_json::json!(false));
 
-    // 【同形】真载荷的每一个字段都必须在这份降级载荷里有对应项 —— 否则前端
-    // 在"刚插上"那一拍读到的形状与之后读到的形状不同，就得写特判。
+    // Same shape: every field of the real payload needs a counterpart, or the frontend needs
+    // special cases.
     let (model, _owners, _ids) = crate::test_support::workspace_fixture();
     let document = model.session();
     let editor = document.editor_session().unwrap();
@@ -81,10 +72,8 @@ fn the_apply_cache_reports_busy_instead_of_an_invoke_error() {
     document.close();
 }
 
-/// 【回归】状态栏只放**一句可行动的话**；长诊断只进日志与 tooltip。
-///
-/// 现场那条"比较长的报错"一闪而过、日志里又查不到，根因就是长文案原样进了
-/// `"error"`。现在长度在产生点统一压到 120 字符，全量文本进 `"errorDetail"`。
+/// Regression: the status bar holds one actionable sentence; long diagnostics go to the log and
+/// tooltip only (length is capped to 120 chars at the producer, full text in `"errorDetail"`).
 #[test]
 fn the_status_bar_never_shows_a_detail() {
     let (model, _owners, _ids) = crate::test_support::workspace_fixture();
@@ -104,19 +93,19 @@ fn the_status_bar_never_shows_a_detail() {
     assert_eq!(state["errorCode"], crate::editor::errors::RENDER_FAILED);
     assert_eq!(state["errorDetail"], detail);
     editor.clear_render_error();
-    // 清空的是**渲染**那一层：码与长诊断一起归零（另两层错误各有自己的来源）。
+    // Only the render layer is cleared: code and long detail reset together.
     let cleared = editor.state();
     assert!(cleared["errorCode"].is_null());
     assert!(cleared["errorDetail"].is_null());
     document.close();
 }
 
-/// 【回归】同一条短句只算"新的一条"一次（4 Hz 重试不许把日志刷满）。
+/// Regression: the same short sentence counts as "new" only once (4 Hz retries must not flood).
 #[test]
 fn a_render_error_is_written_to_the_log_once() {
     assert!(render_error_is_new(None, "a"));
     assert!(!render_error_is_new(Some("a"), "a"));
     assert!(render_error_is_new(Some("a"), "b"));
-    // 截断之后长度相同的两条不同错误仍然算"不同"（比较的是内容，不是长度）。
+    // Two different errors of equal length after truncation still differ (content, not length).
     assert!(render_error_is_new(Some("a"), "b"));
 }

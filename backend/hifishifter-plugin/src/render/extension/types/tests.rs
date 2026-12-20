@@ -11,23 +11,20 @@ fn version(edit: u64) -> PreparedVersion {
     }
 }
 
-/// **I8：同一版本在窗口内反复渲染 ⇒ 必须停下来。**
-///
-/// 【为什么这是回归】现场那条闭环里每一轮渲染的输入都"确实变了"（曲线长度/内容
-/// 在抖），所以任何基于"输入没变"的闸都不会响。能识别它的只有"同样的版本号反复
-/// 出现"：版本号是五个计数器的元组，只有真的变了才会变。
+/// I8: the same version rendered repeatedly within the window must be stopped. The
+/// looping inputs really do change, so only the repeating version tuple can detect it.
 #[test]
 fn the_repeat_gate_stops_a_self_exciting_render_loop() {
     let mut gate = RepeatRenderGate::default();
     let now = Instant::now();
-    // 前 LIMIT 次放行。
+    // The first LIMIT renders pass.
     for step in 0..REPEAT_RENDER_LIMIT {
         assert!(matches!(
             gate.observe(&version(9), now + Duration::from_millis(step as u64 * 10)),
             RepeatVerdict::Proceed
         ));
     }
-    // 第 LIMIT + 1 次开始压住。
+    // Suppression starts at LIMIT + 1.
     let verdict = gate.observe(
         &version(9),
         now + Duration::from_millis(REPEAT_RENDER_LIMIT as u64 * 10),
@@ -40,7 +37,7 @@ fn the_repeat_gate_stops_a_self_exciting_render_loop() {
     }
 }
 
-/// **真实编辑永远过闸**：版本号每次都不一样（拖滑块的每一帧都是新版本）。
+/// Real edits always pass the gate: every slider-drag frame is a new version.
 #[test]
 fn a_real_edit_always_gets_through_the_repeat_gate() {
     let mut gate = RepeatRenderGate::default();
@@ -56,8 +53,8 @@ fn a_real_edit_always_gets_through_the_repeat_gate() {
     }
 }
 
-/// 窗口过期后同一版本重新计次：那是"隔了很久又渲染了同一版本"（用户重新播放 /
-/// 宿主重新取音频），属于正常重放，不是自激。
+/// After the window expires the same version is counted afresh: a replay (user replays /
+/// host refetches audio), not self-excitation.
 #[test]
 fn a_replay_after_the_window_is_not_treated_as_self_excitation() {
     let mut gate = RepeatRenderGate::default();
@@ -72,11 +69,8 @@ fn a_replay_after_the_window_is_not_treated_as_self_excitation() {
     ));
 }
 
-/// **版本分量：先变的那个就是"为什么又渲染了"的答案。**
-///
-/// 【为什么要钉顺序】五个分量各自对应一种成因（宿主改内容 / 用户改曲线 / 宿主改渲染
-/// 事实 / 分配抖动 / region 集合变化）。日志里那一个词必须稳定，否则"上一次是 epoch、
-/// 这一次是 keys"会被读成两种完全不同的故障。
+/// Version components: the first one that differs is the answer to "why render again".
+/// The order is pinned so the word in the log stays stable (five components, five causes).
 #[test]
 fn the_deciding_component_names_the_first_difference() {
     let base = version(5);

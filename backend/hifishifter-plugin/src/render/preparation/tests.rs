@@ -2,7 +2,8 @@ use super::*;
 use std::sync::mpsc;
 use std::time::Duration;
 
-/// 成功外部发布可清空闲历史错误，但不能覆盖运行任务的失败或提前伪报idle。
+/// A successful external publish clears an idle historical error, but must neither mask a
+/// running task's failure nor report idle early.
 #[test]
 fn published_success_acknowledges_only_idle_mailbox_errors() {
     let queue = PreparationQueue::new_dedicated().unwrap();
@@ -72,7 +73,8 @@ fn offline_wait_reports_timeout_failure_and_close_without_running_work_on_caller
         .contains("closed"));
 }
 
-/// 如果任务在调用者执行、队列不合并或不能取消旧任务，这个真实邮箱测试失败。
+/// Fails if a task runs on the caller, the queue does not coalesce, or an old task cannot be
+/// cancelled (real mailbox).
 #[test]
 fn request_is_background_only_and_keeps_only_the_latest_pending_job() {
     let queue = PreparationQueue::new_dedicated().unwrap();
@@ -113,7 +115,8 @@ fn request_is_background_only_and_keeps_only_the_latest_pending_job() {
     assert!(queue.request(Box::new(|_| Ok(()))).is_err());
 }
 
-/// 失败可见，后续成功才清除错误；shutdown取消当前任务并等待它退出。
+/// A failure stays visible until a later success clears it; shutdown cancels the current
+/// task and waits for it to exit.
 #[test]
 fn failure_is_observable_and_shutdown_cancels_the_active_job() {
     let queue = PreparationQueue::new_dedicated().unwrap();
@@ -143,16 +146,14 @@ fn failure_is_observable_and_shutdown_cancels_the_active_job() {
     assert!(!queue.state().0);
 }
 
-/// **不变量：空闲之后，线程数回落到基础池，而不是停在历史峰值。**
-///
-/// 【为什么必须钉这条】插入 52 个实例会把池从基础值涨到测试上界；如果线程不退，
-/// 一次导入之后进程永久多背这些栈。这个用例直接构造一个本地执行器（不碰
-/// 进程级单例），把回收窗口缩到 20 ms，然后断言线程数确实降回基础值。
+/// Invariant: after idling, the thread count falls back to the base pool instead of staying at
+/// the historical peak. Uses a local executor with a 20 ms reclaim window.
 #[test]
 fn idle_workers_retire_to_the_base_pool() {
     let mut executor = Executor::new();
     executor.retire_after = std::time::Duration::from_millis(20);
-    // 生产上界（8）高于基础池（4）；这里再放大，专门验证"超出基础值的那部分会退出"。
+    // Production bound (8) is above the base pool (4); raise it further to check that threads
+    // above the base exit.
     executor.max_threads = Executor::desired_threads() + 12;
     let executor = Arc::new(executor);
     let base = Executor::desired_threads();
@@ -189,16 +190,13 @@ fn idle_workers_retire_to_the_base_pool() {
         );
         std::thread::sleep(Duration::from_millis(10));
     }
-    // 让 states 活到执行器退出判定之后，避免提前释放队列。
+    // Keep `states` alive past the executor's exit decision so the queues are not freed early.
     drop(states);
     executor.stop();
 }
 
-/// **不变量：同一个邮箱最多一条线程在跑，且池化模板不会为每个队列起一条线程。**
-///
-/// 【为什么钉这条】REAPER 为每个 playback region 建一个实例：单轨 52 个 item
-/// 就是 52 个队列。旧实现每个队列一条准备线程，实测线程数 4 → 133。
-/// 池化之后线程数与实例数**无关**。
+/// Invariant: one mailbox runs on at most one thread, and the pooled form does not spawn a
+/// thread per queue (the thread count is independent of the instance count).
 #[test]
 fn n_renderers_share_a_bounded_worker_pool() {
     const QUEUES: usize = 52;

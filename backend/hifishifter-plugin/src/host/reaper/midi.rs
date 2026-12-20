@@ -1,8 +1,6 @@
-//! REAPER 原生 MIDI item/take 读写。
+//! Native REAPER MIDI item/take read and write.
 //!
-//! ARA 2.0 没有 MIDI 对象；MIDI 只能走宿主原生 API。本模块把官方
-//! reaper_plugin_functions.h 中稳定的 MIDI_* / CreateNewMIDIItemInProj
-//! 一束函数收在一起，并用与现有 take 枚举完全相同的授权/线程纪律调用。
+//! Design notes: docs/backend/hifishifter-plugin/host/reaper/midi.md
 use super::midi_time::HostMidiTimeMap;
 use super::{checked, NativeHost};
 use crate::host::geometry::HostClipGeometry;
@@ -37,63 +35,46 @@ pub(super) type CreateMidiItem =
     unsafe extern "C" fn(*mut c_void, f64, f64, *const bool) -> *mut c_void;
 pub(super) type TrackFxInstrument = unsafe extern "C" fn(*mut c_void) -> i32;
 
-/// 一条宿主 MIDI take 的读取结果。
-///
-/// # 两个哈希，两种用途（本模块最重要的一条约定）
-///
-/// | 字段 | 谁产生 | 用途 | 能跨序列化边界吗 |
-/// |---|---|---|---|
-/// | `host_token` | 宿主 `MIDI_GetHash`（可能没有） | **变更令牌**：宿主那边变了吗 | 能（只用于比较） |
-/// | `data.content_hash` | `MidiTakeData::refresh_hash()`（blake3） | **CAS 令牌**：这是不是我看到的那一份 | 不能（`skip_serializing`） |
-///
-/// 【为什么必须拆成两个名字】它们此前共用 `content_hash` 一个字段，于是
-/// `edit_midi_take` 拿**宿主令牌**去比前端手里的**规范哈希** —— 永远不等，
-/// 每一次编辑都报 `midi_take_conflict`。那不是偶发冲突，是确定性失败。
+/// Result of reading one host MIDI take. Two hashes with different uses (the key contract of
+/// this module): `host_token` is the host's change token, `data.content_hash` is the canonical
+/// blake3 CAS token; never mix them (see docs page).
 pub(crate) struct MidiTakeSnapshot {
-    /// 宿主的变更令牌；`None` = 宿主没有提供（空 take / 宿主版本差异）。
-    ///
-    /// 【为什么允许缺席】它只回答"内容变了吗"。缺席只意味着这条**快速路径**不可用，
-    /// 不意味着"没有内容" —— 后者由 `data` 回答。
+    /// Host change token; `None` = not provided (empty take / host version). Absence only
+    /// disables the fast path; it does not mean "no content" (that is answered by `data`).
     pub host_token: Option<String>,
-    /// 规范化后的内容。其中 `content_hash` **恒为**规范哈希（见 `build_midi_snapshot`）。
+    /// Normalized content; `content_hash` is always the canonical hash (`build_midi_snapshot`).
     pub data: MidiTakeData,
-    /// 这份内容是从哪条路径读出来的。**决定能力位**，不由内容决定。
+    /// Which path produced this content. Decides the capability bits, not the content.
     pub read_path: MidiReadPath,
 }
 
-/// 一张 take 的内容是怎么读出来的。
-///
-/// 【为什么这是一个值，而不是一个日志行】它决定两件用户看得见的事：
-///
-/// 1. **控制器行能不能写。** `NotesOnly` 意味着 CC / PB / SysEx / Meta 全都没读
-///    到 —— 此时任何整表写回都会把用户在这些 lane 上的内容**删掉**。
-/// 2. **能力位是什么。** 旧实现里 `expression_round_trip` 是个返回常量的函数，
-///    于是"能不能无损写回"与"实际怎么读的"毫无关系 —— 那是对前端的谎。
+/// How a take's content was read. A value, not a log line: it decides whether controller lanes
+/// are writable (`NotesOnly` read no CC / PB / SysEx / Meta, so a whole-table write-back would
+/// delete them) and the capability bits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum MidiReadPath {
-    /// 宿主事件表（`MIDI_GetAllEvts`）：字节级完整，写回无损。
+    /// Host event table (`MIDI_GetAllEvts`): byte-complete, lossless write-back.
     EventTable,
-    /// `MIDI_GetNote` 兜底：只有音符，控制器面一律只读（见 I710）。
+    /// `MIDI_GetNote` fallback: notes only, controller surface read-only (see I710).
     NotesOnly,
 }
 
 impl MidiReadPath {
-    /// 这条读路径下，控制器事件能否无损写回宿主。
+    /// Whether controller events can be written back losslessly on this read path.
     pub(crate) fn expression_round_trip(self) -> ExpressionRoundTrip {
         match self {
-            // 事件表写回是**字节级**的：SysEx / Meta / 未知状态都经 `Raw` 原样保留。
+            // Event-table write-back is byte-level: SysEx / Meta / unknown status keep via `Raw`.
             Self::EventTable => ExpressionRoundTrip::Full,
-            // 兜底路径连一个 CC 都没读到，写回只会写音符 —— 对控制器面是有损的。
+            // The fallback read no CC, so write-back writes notes only: lossy for controllers.
             Self::NotesOnly => ExpressionRoundTrip::NotesAndControllersOnly,
         }
     }
 
-    /// 这条读路径下，整表写回是否会丢掉用户看不见的内容。
+    /// Whether a whole-table write-back on this path would drop content the user cannot see.
     pub(crate) fn write_is_lossy(self) -> bool {
         matches!(self, Self::NotesOnly)
     }
 
-    /// 上屏 / 日志用的短名。
     pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::EventTable => "EventTable",
@@ -102,16 +83,10 @@ impl MidiReadPath {
     }
 }
 
-/// 由原始读取结果装配一条快照 —— **纯函数**，宿主调用之外的全部逻辑都在这里。
-///
-/// 三件事，顺序固定：
-///
-/// 1. `normalize()`：排序 / 丢弃坏事件 / 补齐长度；
-/// 2. `refresh_hash()`：**恒算**，不看旧值 —— 这是 CAS 基准的唯一来源；
-/// 3. `host_token` 原样保留（可能 `None`），**绝不**写进 `data.content_hash`。
-///
-/// 【为什么单独成函数】它是"两个哈希空间"这条契约的唯一实现处，因此可以脱离
-/// 宿主 API 单测；`read_midi_take` 只剩"调 API、拼参数"。
+/// Builds a snapshot from raw reads. Pure function; the only place implementing the "two hash
+/// spaces" contract. In fixed order: `normalize()` (sort / drop bad events / fix length),
+/// `refresh_hash()` (always recomputed: the only source of the CAS base), `host_token` kept
+/// as is and never written into `data.content_hash`.
 fn build_midi_snapshot(
     mut data: MidiTakeData,
     host_token: Option<String>,
@@ -126,10 +101,10 @@ fn build_midi_snapshot(
     })
 }
 
-/// 一次写回的附加事实。
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct MidiWriteOutcome {
-    /// 空内容先写 0 字节，宿主丢掉 MIDI 身份后才写 12 字节 all-notes-off。
+    /// Empty content first writes 0 bytes; the 12-byte all-notes-off only after the host loses
+    /// MIDI identity.
     pub used_empty_fallback: bool,
 }
 
@@ -165,7 +140,7 @@ impl MidiApi {
 }
 
 impl NativeHost {
-    /// 新建一个宿主 MIDI item，并把 Take 数据写进去。返回 item GUID。
+    /// Creates a host MIDI item and writes the take data into it. Returns the item GUID.
     pub(super) fn create_midi_item(
         self: &Arc<Self>,
         track: *mut c_void,
@@ -198,7 +173,7 @@ impl NativeHost {
         if take.is_null() {
             return Err("new MIDI item has no active take".into());
         }
-        // 新建 item 的时基是 creation 的初始条件：源域与工程域同起点、速率 1。
+        // A new item's time base is the creation initial condition: shared start, rate 1.
         let map = HostMidiTimeMap::for_new_item(start_sec);
         let events = encode_events(data, &map, api, take, authorized)?;
         let _ = apply_event_table(api, take, &events, authorized)?;
@@ -222,7 +197,7 @@ impl NativeHost {
         item_guid(self, item, authorized)
     }
 
-    /// 覆盖一条已有 take 的 MIDI 数据；调用方负责 undo block 与后续清单刷新。
+    /// Overwrites an existing take's MIDI data; the caller owns undo block and manifest refresh.
     pub(super) fn write_midi_take(
         &self,
         take: *mut c_void,
@@ -240,13 +215,9 @@ impl NativeHost {
     }
 }
 
-/// 写入事件表、排序、并核对"这条 take 仍然是 MIDI take"。
-///
-/// # 顺序为什么是 0 字节优先
-///
-/// 空内容写 0 字节才是真正的空表。旧实现为了"保住 MIDI 身份"无条件追加一条
-/// CC123，结果每个 take 都多出一条用户没有写过的控制器事件。现在只有宿主真的
-/// 丢掉 MIDI 身份时才写 12 字节兜底；兜底本身也会被读回核对。
+/// Writes the event table, sorts, and checks the take is still a MIDI take. Empty content writes
+/// 0 bytes first; the 12-byte fallback only when the host really loses MIDI identity (and it is
+/// read back and checked).
 fn apply_event_table(
     api: &MidiApi,
     take: *mut c_void,
@@ -298,7 +269,7 @@ fn apply_event_table(
     })
 }
 
-/// 12 字节的最小合法事件表：tick 0 的 all-notes-off。
+/// Minimal valid 12-byte event table: an all-notes-off at tick 0.
 fn all_notes_off_table() -> Vec<u8> {
     let mut out = Vec::with_capacity(12);
     out.extend_from_slice(&0i32.to_le_bytes());
@@ -308,10 +279,9 @@ fn all_notes_off_table() -> Vec<u8> {
     out
 }
 
-/// 把一条 take 的内容编码成 `MIDI_SetAllEvts` 的事件表。
-///
-/// 【时间的唯一入口】`map` 是源域秒 → 工程域秒的唯一换算处；本函数只做
-/// "工程秒 → take tick" 的宿主调用，**不乘、不除任何常量**（见 `midi_time`）。
+/// Encodes a take's content as a `MIDI_SetAllEvts` event table. `map` is the single place that
+/// converts time; this function only calls the host for "project seconds -> take tick" and never
+/// multiplies or divides by a constant (see `midi_time`).
 fn encode_events(
     data: &MidiTakeData,
     map: &HostMidiTimeMap,
@@ -334,8 +304,7 @@ fn encode_events(
         }
         let channel = note.channel.min(15);
         let key = note.note.round().clamp(0.0, 127.0) as u8;
-        // mute 是 flags bit 2。静音音符必须留在事件表里，否则用户取消静音时
-        // 就再也找不到它了。
+        // Mute is flags bit 2. Muted notes must stay in the table or unmuting cannot find them.
         let flags = if note.muted { 2 } else { 0 };
         events.push(MidiEvent::new(
             tick_for(note.start_sec),
@@ -379,18 +348,9 @@ fn item_guid(
 }
 
 impl NativeHost {
-    /// 读取一条 take 的 MIDI 内容。
-    ///
-    /// # 三种返回值，**不要**把它们压成两种
-    ///
-    /// - `Ok(None)`：这条 take **不是** MIDI，或宿主根本没有 MIDI API。唯一合法的缺席；
-    /// - `Ok(Some(snapshot))`：读到了。**可能是空的** —— 0 个音符仍然是一条 MIDI take；
-    /// - `Err(reason)`：宿主说它是 MIDI，但这次读不出来。
-    ///
-    /// 【为什么必须是 `Result`】旧实现把三种情况压成 `Option::None`，而 `workspace`
-    /// 把 `None` 解释成"沿用上一轮内容"。于是"读不到"与"读到了空"在产品上变成同一个
-    /// 结果：用户在宿主里把音符全删掉，插件的画布永远停在删除前。
-    /// **空是一个值，不是一次失败。**
+    /// Reads a take's MIDI content: `Ok(None)` = not MIDI / no host MIDI API (the only legal
+    /// absence); `Ok(Some(_))` = read, possibly empty; `Err` = the host says MIDI but the read
+    /// failed. Empty is a value, not a failure (`workspace` treats `None` as "keep last content").
     pub(super) fn read_midi_take(
         &self,
         take: *mut c_void,
@@ -401,7 +361,7 @@ impl NativeHost {
             return self.on_host(|| self.read_midi_take(take, geometry, authorized))?;
         }
         let Some(api) = self.midi.as_ref() else {
-            // 宿主没有 MIDI 扩展：这条 take 对我们不是 MIDI。不是错误。
+            // Host without the MIDI extension: this take is not MIDI for us. Not an error.
             return Ok(None);
         };
         if take.is_null()
@@ -409,7 +369,7 @@ impl NativeHost {
         {
             return Ok(None);
         }
-        // 读路径与写路径共用同一个时基类型：一个 take 只有一套换算。
+        // Read and write share one time-base type: a take has a single conversion.
         let map = HostMidiTimeMap::for_take(geometry);
         let tick_to_sec = |tick: i64| -> Option<f64> {
             let project = checked(authorized, || unsafe {
@@ -428,9 +388,9 @@ impl NativeHost {
         let (data, read_path) = match read_all_events(api, take, authorized)? {
             EventTableRead::Table(bytes) => {
                 if bytes.is_empty() {
-                    // 空是一个值（D10），但它必须与计数自洽：宿主说“表是空的”
-                    // 而计数说有事件，那是真故障，不许当空 —— 否则下一次写回会
-                    // 把用户看不见的内容删掉。
+                    // Empty is a value (D10) but must agree with the count: an empty table with
+                    // events counted is a real fault, not empty, or the next write-back deletes
+                    // content the user cannot see.
                     ensure_the_empty_table_is_trustworthy(read_counts(api, take, authorized))?;
                 }
                 let mut table = MidiEventTable::decode(&bytes)?;
@@ -454,7 +414,7 @@ impl NativeHost {
                 let counts = read_counts(api, take, authorized);
                 match degrade_without_an_event_table(counts) {
                     DegradeWithoutTable::Empty => {
-                        // 计数也读不出来，或明确说没有内容：空是唯一的答案。
+                        // Count unreadable or explicitly empty: empty is the only answer.
                         log::debug!("[midi] event table rejected ({reason}); treating as empty");
                         (
                             midi_take_data(Vec::new(), Vec::new(), geometry),
@@ -487,7 +447,6 @@ impl NativeHost {
         Ok(Some(build_midi_snapshot(data, host_token, read_path)))
     }
 
-    /// 是否有 MIDI 读取能力。
     pub(crate) fn can_read_midi(&self) -> bool {
         self.midi.as_ref().is_some_and(MidiApi::has_read)
     }
@@ -500,7 +459,7 @@ impl NativeHost {
         self.midi.as_ref().is_some_and(MidiApi::has_write)
     }
 
-    /// 轨道是否有 VSTi；用于决定新建 MIDI Take 的默认试听开关。
+    /// Whether the track has a VSTi; decides the default audition switch of a new MIDI take.
     #[allow(dead_code)]
     pub(super) fn track_has_instrument(
         &self,
@@ -531,29 +490,23 @@ fn read_hash(api: &MidiApi, take: *mut c_void, authorized: &impl Fn() -> bool) -
     Some(String::from_utf8_lossy(&buf[..end]).into_owned())
 }
 
-/// 第一次读事件表时申请的字节数。
-///
-/// 一个 64 KiB 的表约等于 5000 条三字节事件；超过它的 take 会走一次增长重试
-/// （上限见 `MAX_EVENT_TABLE_BYTES`）。绝大多数 take 一次读成。
+/// Bytes requested on the first event-table read: 64 KiB is about 5000 three-byte events;
+/// larger takes grow once (cap: `MAX_EVENT_TABLE_BYTES`).
 const INITIAL_EVENT_TABLE_BYTES: usize = 64 * 1024;
 
-/// 事件表的硬上限。超过它说明宿主给的数不可能是真的（一次越界拷贝就会崩）。
+/// Hard cap of the event table; above it the host's number cannot be real (an out-of-bounds copy
+/// would crash).
 const MAX_EVENT_TABLE_BYTES: usize = 16 * 1024 * 1024;
 
-/// 一次事件表读取的结局。
-///
-/// 【为什么要分两支而不是 `Result<Vec<u8>, String>`】“宿主给了字节”与“宿主拒绝
-/// 这次读取”是两件事：前者可能是 0 字节（真的空表），后者必须走兜底。压成一个
-/// `Err` 就会把空 take 当成故障 —— 那正是用户报的「清空全部音符就报错」。
+/// Outcome of one event-table read: "host gave bytes" (possibly 0, a truly empty table) versus
+/// "host rejected the read" (needs the fallback); a single `Err` would make an empty take a fault.
 #[derive(Debug)]
 enum EventTableRead {
-    /// 宿主给了字节。**可能是空的**。
     Table(Vec<u8>),
-    /// 宿主拒绝了这次读取（不是这张 take 的 MIDI source，或缓冲区仍然不够）。
+    /// The host rejected the read (not this take's MIDI source, or the buffer is still too small).
     Rejected(String),
 }
 
-/// `MIDI_CountEvts` 的三个预算。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct MidiEventCounts {
     notes: i32,
@@ -567,7 +520,6 @@ impl MidiEventCounts {
     }
 }
 
-/// 读 `MIDI_CountEvts`。`None` = 宿主这次也没给出答案。
 fn read_counts(
     api: &MidiApi,
     take: *mut c_void,
@@ -587,16 +539,13 @@ fn read_counts(
     })
 }
 
-/// 空表与计数必须自洽（纯函数，不碰宿主 API）。
-///
-/// 【为什么这条检查值得一次宿主调用】没有它，“读到了空”与“读坏了”在上游完全
-/// 无法区分：一次静默的读取失败会被投影成一张空画布，而下一次写回会把用户看不见
-/// 的音符**永久删掉**。有它之后，这种矛盾会被拒绝，清单闸门会保留上一轮内容并
-/// 标记降级 —— 用户看到的是“读不出来”，而不是“东西没了”。
+/// An empty table must agree with the count (pure function). Worth one host call: without it
+/// "read empty" and "read broken" are indistinguishable and a silent failure would show an empty
+/// canvas, then the next write-back would delete the user's hidden notes forever.
 fn ensure_the_empty_table_is_trustworthy(counts: Option<MidiEventCounts>) -> Result<(), String> {
     let Some(counts) = counts else {
-        // 计数也读不出来：空表就是唯一的答案（D10）。空 take 在 REAPER 上正是
-        // 这个形状 —— `MIDI_CountEvts` 对空 take 返回 false，而事件表返回 0 字节。
+        // Count unreadable: empty is the only answer (D10). That is the shape of an empty take:
+        // `MIDI_CountEvts` returns false and the event table returns 0 bytes.
         return Ok(());
     };
     if counts.is_empty() {
@@ -608,19 +557,17 @@ fn ensure_the_empty_table_is_trustworthy(counts: Option<MidiEventCounts>) -> Res
     ))
 }
 
-/// 事件表读不出来时，计数能告诉我们什么。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum DegradeWithoutTable {
-    /// 没有任何证据说这张表有内容 ⇒ 空表是答案，能力位不变。
+    /// No evidence of content => empty is the answer; capability bits unchanged.
     Empty,
-    /// 计数说有音符 ⇒ 只能读音符，控制器面只读（I710）。
+    /// The count says notes exist => read notes only; controller surface read-only (I710).
     NotesOnly,
 }
 
-/// 没有事件表时的裁决（纯函数，不碰宿主 API）。
-///
-/// 【为什么“计数也读不出来”算空】REAPER 对空 take 的 `MIDI_CountEvts` 返回
-/// false。把它当故障，用户就永远清不空一条 take —— 那正是被修的那条报告。
+/// Verdict without an event table (pure function). An unreadable count counts as empty because
+/// REAPER returns false for `MIDI_CountEvts` on an empty take; calling it a fault makes a take
+/// impossible to empty.
 fn degrade_without_an_event_table(counts: Option<MidiEventCounts>) -> DegradeWithoutTable {
     match counts {
         Some(counts) if !counts.is_empty() => DegradeWithoutTable::NotesOnly,
@@ -628,27 +575,9 @@ fn degrade_without_an_event_table(counts: Option<MidiEventCounts>) -> DegradeWit
     }
 }
 
-/// 读一张 take 的事件表。
-///
-/// # 【为什么没有 NULL 查询】—— 本模块最重要的一条真话
-///
-/// `MIDI_GetAllEvts(take, NULL, &size)` **按设计**返回 false：它是“问需要多大”
-/// 的查询模式（`if (!buf) { *bufsz = sz; return false; }`）。旧实现把它当成失败，
-/// 于是插件**从来没有**用事件表读过 MIDI —— 每一次读取都走 `MIDI_GetNote` 兜底。
-/// 真机日志（REAPER 7.85，计划 §0.2）在同一时刻给出两个互斥的答案：
-///
-/// | 谁 | 调用 | 结果 |
-/// |---|---|---|
-/// | ReaScript | 真实缓冲区 | `true`，36 字节 |
-/// | 插件 | `NULL` 查询 | `false` ⇒ 记一条 “event table unavailable” |
-///
-/// 后果有三条：控制器面永远是空的（CC / PB / SysEx / Meta 全部读不到）、
-/// `expression_round_trip` 恒为 Full 是对前端的谎、空 take 连兜底都失败
-/// （`MIDI_CountEvts` 对空 take 也返回 false）⇒ 清空全部音符必然报
-/// 「宿主 MIDI 事件表读取失败」。
-///
-/// 因此这里只有一条路：**给缓冲区**。容量不够时宿主会把需要的字节数写回
-/// `*bufsz`，按它增长重试即可（上限 `MAX_EVENT_TABLE_BYTES`）。
+/// Reads a take's event table. Never issue a NULL size query: `MIDI_GetAllEvts(take, NULL,
+/// &size)` returns false by design (see docs page); pass a buffer and grow it to the size the
+/// host writes back to `*bufsz` (cap `MAX_EVENT_TABLE_BYTES`).
 fn read_all_events(
     api: &MidiApi,
     take: *mut c_void,
@@ -668,13 +597,14 @@ fn read_all_events(
             }
             let written = written as usize;
             if written > capacity {
-                // 宿主说“成功”却声称写了比缓冲区更多的字节：拿它当内容会越界。
+                // The host says "success" but claims more bytes than the buffer: using it as
+                // content would overrun.
                 return Err(format!("host MIDI event table wrote {written} bytes"));
             }
             buf.truncate(written);
             return Ok(EventTableRead::Table(buf));
         }
-        // 宿主拒绝：只有两种可能 —— 缓冲区不够，或者这张 take 没有事件表。
+        // Host rejected: either the buffer is too small or this take has no event table.
         let needed = written.max(0) as usize;
         if needed > capacity {
             if needed > MAX_EVENT_TABLE_BYTES {
@@ -691,7 +621,7 @@ fn read_all_events(
     }
 }
 
-/// 从 `MIDI_GetNote` 读取音符。只在事件表读不出来时作为交叉校验路径。
+/// Reads notes via `MIDI_GetNote`; only the cross-check path when the event table is unreadable.
 fn read_notes_from_count(
     api: &MidiApi,
     take: *mut c_void,
@@ -761,19 +691,7 @@ fn read_notes_from_count(
     Ok(notes)
 }
 
-/// 丢掉 REAPER 在每条 MIDI source 末尾追加的 all-notes-off。
-///
-/// 【为什么读路径必须做这件事】宿主把“没有事件”表示成一张恰好 12 字节的表：
-/// tick 0（或最后一个事件之后）一条 `B0 7B 00`。它是宿主的复位标记，不是用户
-/// 画过的控制器。若原样投影成 `ControlChange { controller: 123 }`：
-///
-/// - 空 take 不再是空的 —— 清空全部音符之后画布上会留下一个没人画过的点；
-/// - 每一次读回都比写进去的多一条事件，内容哈希因此永远对不上；
-/// - 用户把 CC123 当成一条普通控制器去编辑，撤销栈里会多出宿主自己写的那一步。
-///
-/// 【为什么只丢最后一条】用户可能在中间画过 CC123（那是真实内容，必须保留）；
-/// 宿主追加的那一条永远在排序后的末尾。只丢一条也避免把损坏数据里的多条
-/// 复位标记当成用户内容。
+/// Drops the all-notes-off REAPER appends to every MIDI source (only the last one; see docs page).
 fn strip_host_all_notes_off(table: &mut MidiEventTable) {
     let is_host_marker = table.events.last().is_some_and(|event| {
         event.message.len() == 3
@@ -798,9 +716,9 @@ fn midi_take_data(
         legacy_pitch_reference: None,
         notes,
         expression,
-        // 【源总长可能是 0】REAPER 对 MIDI source 常常报 0（它不是采样文件）。
-        // 0 会让"内容长度"退化成 0 ⇒ Loop 周期未知、裁剪窗口无意义。此时用
-        // item 消费的源域长度（时长 × 速率）兜底 —— 那是这段内容真实覆盖的范围。
+        // Source length may be 0 (REAPER often reports 0 for MIDI sources), which makes the
+        // content length 0 (unknown loop period, meaningless crop window). Fall back to the
+        // source-domain length the item consumes (duration x rate).
         length_sec: geometry
             .source_length_sec
             .filter(|length| length.is_finite() && *length > 0.0)
@@ -822,11 +740,9 @@ fn midi_take_data(
 #[cfg(test)]
 mod snapshot_tests;
 
-/// 宿主追加的 all-notes-off 不是用户内容。
-///
-/// 【回归】REAPER 对每条 MIDI source 都在末尾补一条 `B0 7B 00`。旧读路径把它
-/// 投影成 `ControlChange { controller: 123 }`，于是“清空全部音符”之后画布上
-/// 永远留着一个没人画过的控制器点，空 take 也不再是空。
+/// The host-appended all-notes-off is not user content. Regression: the old read path projected
+/// the trailing `B0 7B 00` as `ControlChange { controller: 123 }`, so an emptied take kept a
+/// controller point nobody drew.
 #[test]
 fn the_hosts_trailing_all_notes_off_is_not_user_content() {
     let mut table = MidiEventTable::new(vec![
@@ -841,7 +757,7 @@ fn the_hosts_trailing_all_notes_off_is_not_user_content() {
         .is_empty());
 }
 
-/// 用户自己写在**中间**的 CC123 必须保留（只有末尾那一条是宿主标记）。
+/// A CC123 the user wrote in the middle must be kept (only the trailing one is the host marker).
 #[test]
 fn a_user_cc123_in_the_middle_survives() {
     let mut table = MidiEventTable::new(vec![
@@ -852,7 +768,6 @@ fn a_user_cc123_in_the_middle_survives() {
     assert_eq!(table.events.len(), 2);
 }
 
-/// 空表仍然是空表（没有标记可丢）。
 #[test]
 fn stripping_an_empty_table_is_a_no_op() {
     let mut table = MidiEventTable::new(Vec::new());

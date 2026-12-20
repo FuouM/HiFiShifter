@@ -1,7 +1,7 @@
 use super::*;
 use hifishifter_plugin_core::sync;
 
-/// 一段 pending 只在持续过久时报一次 —— 报完就不再重复，避免诊断变成刷屏。
+/// A pending stretch is reported once when it lasts long enough, then never again.
 #[test]
 fn a_stuck_pending_period_is_reported_once() {
     let below = EditorSession::PENDING_REPORT_AFTER - std::time::Duration::from_millis(1);
@@ -16,13 +16,9 @@ fn a_stuck_pending_period_is_reported_once() {
     );
 }
 
-/// **预算耗尽只是退避，不是永久停止自动渲染。**
-///
-/// 【为什么必须钉住】此前 `streak >= RENDER_RETRY_BUDGET` 即 `settled = true` ——
-/// 自动渲染**再也不会**启动，直到用户下一次操作。而 8 次重试的间隔是 150 ms：
-/// 它衡量的是"这 1.2 秒里宿主一直在变"，不是"这件事永远不会成功"。实测 Cubase 15
-/// 上一次 `unsupported host position` 就是 8 次全失败后把界面**永久**冻结在旧版本
-/// （日志 22:22:35 `gave up after 8 attempts`），而那个错误本身是瞬时的。
+/// **Budget exhaustion is only a backoff, not a permanent stop of auto render.** It used to
+/// set `settled = true`, after which auto render never started again; 8 retries at 150 ms
+/// only mean "the host kept changing for 1.2 s" (Cubase 15 froze on a transient error).
 #[test]
 fn exhausting_the_retry_budget_backs_off_instead_of_stopping() {
     for streak in 1..RENDER_RETRY_BUDGET {
@@ -45,7 +41,8 @@ fn exhausting_the_retry_budget_backs_off_instead_of_stopping() {
     );
 }
 
-/// 参数专用Undo/Redo确实走actor历史，而不是宿主几何；同一分组中的多块曲线只撤一次。
+/// Parameter undo/redo goes through the actor history, not host geometry; several block curves
+/// in one group are undone once.
 #[test]
 fn parameter_history_commands_restore_grouped_curve_and_redo_without_geometry_changes() {
     let (model, owner, _identity) = fixture();
@@ -134,7 +131,8 @@ impl Drop for ReleaseDsp {
         }
     }
 }
-/// 实际actor在DSP线程受控阻塞时仍处理读参、写参和getState屏障；不是神经模型速度测试。
+/// The real actor still serves parameter reads/writes and the getState barrier while the DSP
+/// thread is blocked in a controlled way; not a neural model speed test.
 #[test]
 fn async_dsp_does_not_block_parameter_commands_or_state_barriers() {
     let (model, owner, _identity) = fixture();
@@ -214,11 +212,8 @@ fn async_dsp_does_not_block_parameter_commands_or_state_barriers() {
     );
 }
 
-/// **状态快照必须同时报告"在渲染"与进度。**
-///
-/// 【为什么这是状态栏修复的后端契约】`playback_rendering_state` 事件用
-/// `try_send`，队列满就丢；丢一个 `active:true` 后状态栏就再也不会亮。
-/// 快照是自愈通道，因此它必须自己带 `rendering_active` 与 `render_progress`。
+/// **The state snapshot must report both "rendering" and progress**: events use `try_send` and
+/// may be dropped, so the self-healing snapshot carries `rendering_active` and `render_progress`.
 #[test]
 fn render_state_reports_active_and_progress() {
     let (model, owner, _identity) = fixture();
@@ -244,14 +239,11 @@ fn render_state_reports_active_and_progress() {
     {
         let mut active = editor.render_task.lock_or_recover();
         *active = Some(job);
-        // 【必须记下开始时刻】状态片读的是"这一轮活过门槛了吗"，不是"有没有任务对象"
-        // （见 `RENDER_VISIBLE_AFTER_MS`）。只装任务不记时刻，读侧看到的是"刚建起来"，
-        // 于是这条用例测的就成了另一条判据。
+        // Record the start time: the chip reads "did this round outlive the threshold" (see
+        // `RENDER_VISIBLE_AFTER_MS`), not "is there a task object".
         editor.note_render_started();
-        // 【进度必须带上"它是哪一轮作业的"】`state()` 只报**当前作业**的读数：
-        // 没有票据（Capture 那种没有进度回调的作业）或票据过期（被取代）时一律
-        // `null`。所以这一组原子量必须一起写 —— 只写数值的旧写法描述的是一份
-        // 无法归属的读数，而那正是"一直 100%"的成因。
+        // Progress must say which job it belongs to: `state()` reports the current job only
+        // (no ticket or an expired one gives `null`), so write the whole group of atomics.
         editor.render_ticket.store(ticket, Ordering::Release);
         editor
             .render_progress_ticket
@@ -259,7 +251,7 @@ fn render_state_reports_active_and_progress() {
         editor
             .render_stage
             .store(Stage::Synthesizing.encode(), Ordering::Release);
-        // ARA 的 apply 作业**有**进度来源；Capture 那一支没有（见 `start_capture_render`）。
+        // ARA apply jobs have a progress source; Capture does not (see `start_capture_render`).
         editor
             .render_progress_tracked
             .store(true, Ordering::Release);
@@ -267,15 +259,14 @@ fn render_state_reports_active_and_progress() {
             .render_progress_bits
             .store(0.5_f64.to_bits(), Ordering::Release);
     }
-    // 【等门槛】见 `RENDER_VISIBLE_AFTER_MS`：状态片只认"活过 250 ms"的作业。
-    // 短于它的那一轮是"看不见的工作"（拖动 clip 时的空模型），不该占用状态栏。
+    // Wait for the threshold (`RENDER_VISIBLE_AFTER_MS`): shorter rounds are invisible work.
     std::thread::sleep(Duration::from_millis(RENDER_VISIBLE_AFTER_MS + 50));
     let state = editor.state();
     assert_eq!(state["rendering_active"], true);
     assert_eq!(state["render_progress"], 0.5);
     assert_eq!(state["render_stage"], "synthesizing");
     assert_eq!(state["render_pass"], ticket);
-    // 任务结束后进度必须回到 null（下一次渲染不能继承 100%）。
+    // After the task ends progress returns to null (the next render must not inherit 100%).
     release.send(()).unwrap();
     let deadline = Instant::now() + ACTOR_REPLY_TIMEOUT;
     while editor.complete_render().is_none() {
@@ -285,13 +276,14 @@ fn render_state_reports_active_and_progress() {
     let state = editor.state();
     assert_eq!(state["rendering_active"], false);
     assert!(state["render_progress"].is_null());
-    // 票据与阶段也必须归零：留着它们，下一次作业的 0% 会被"不得回退"挡住。
+    // Ticket and stage reset too, or the next job's 0% is blocked by "no going back".
     assert_eq!(state["render_pass"], 0);
     assert!(state["render_stage"].is_null());
     document.close();
 }
 
-/// 完成结果与计算线程独立，取消位始终保留，不能把被新编辑取代的成功计算标成已应用。
+/// The completion result is independent of the compute thread and the cancel bit is kept; a
+/// successful computation superseded by a new edit must not be marked applied.
 #[test]
 fn async_dsp_completion_retains_ticket_generation_and_cancellation() {
     let (model, owner, _identity) = fixture();
@@ -324,7 +316,8 @@ fn async_dsp_completion_retains_ticket_generation_and_cancellation() {
     document.close();
 }
 
-/// 宿主音量只影响GUI；参数提交不能把item增益再交给内核烘焙。
+/// Host volume only affects the GUI; a parameter commit must not hand item gain to the kernel
+/// to bake again.
 #[test]
 fn host_clip_gain_display_is_removed_before_parameter_commit() {
     let (_model, owner, _id) = fixture();
@@ -342,19 +335,16 @@ fn host_clip_gain_display_is_removed_before_parameter_commit() {
     editor.close();
 }
 
-/// **不变量：派生发布不是"每轮都算一次版本推进"。**
-///
-/// 【为什么这是回归】Capture 的 `capture_prepare_job` 在每一轮渲染开头都会
-/// `complete_cached_analysis`，而后者对 Capture 无条件调用本函数。若这里无条件
-/// 推进 `timeline_revision`，渲染版本就会在每次渲染结束时再前进一格 —— 下一轮
-/// 准备必然判定"输入变了"，于是无限重渲染，状态栏一直显示「渲染中」。
-/// 这条测试直接钉住"内容没变 ⇒ 版本不动；内容变了 ⇒ 版本前进"。
+/// **Invariant: a derived publish does not advance the version every round.** Capture calls
+/// `complete_cached_analysis` at the start of every render; advancing `timeline_revision`
+/// unconditionally would re-render forever. Pins: content unchanged, version unchanged;
+/// content changed, version advances.
 #[test]
 fn a_derived_publish_only_advances_the_render_revision_when_content_changes() {
     let owner = capture_owner_with_a_take();
     let session = owner.editor_session().unwrap();
     session.ensure_loaded(true).unwrap();
-    // 第一次建立指纹基线；它允许推进一次。
+    // The first call establishes the fingerprint baseline and may advance once.
     session.publish_timeline_derived();
     let before = session.timeline_revision();
     session.publish_timeline_derived();
@@ -381,31 +371,24 @@ fn a_derived_publish_only_advances_the_render_revision_when_content_changes() {
     session.close();
 }
 
-/// **宿主旁通这个 FX 之后，编辑落定**不许**再排一次后台作业。**
-///
-/// 【为什么门必须在 `prepare_apply` 而不是只在 `prepare()`】后者挡的是"宿主播放时
-/// 要的那份快照"；而用户编辑落定之后跑的是另一条链：
-///
-///   publish_timeline → start_render → prepare_apply →
-///   apply_workspace_edits_with_progress → render_with_progress → mix_interleaved
-///
-/// 这条链**一次都没有** `prepare()`。把门只放在那里，用户旁通了 FX，编辑完照旧
-/// 渲染一整次神经合成 —— 而宿主根本不会来取输出。
+/// **After the host bypasses this FX, a settled edit must not queue a background job.** The
+/// gate must sit in `prepare_apply`, not only in `prepare()`: the chain publish_timeline ->
+/// start_render -> prepare_apply -> apply_workspace_edits_with_progress -> render_with_progress
+/// -> mix_interleaved never calls `prepare()`.
 #[test]
 fn a_bypassed_fx_never_queues_a_background_job() {
     use crate::host::reaper::FxBypass;
     let (model, owner, _identity) = fixture();
     let editor = owner.editor_session().unwrap();
     wait_for_source_files(&editor);
-    // ① 读数未知（非 REAPER 宿主 / 读不出来）⇒ 行为必须与改动前**逐字相同**：
-    //    照常走原路。跳过渲染会让所有这类宿主静音。
+    // 1. Unknown reading (non-REAPER host / unreadable): behave exactly as before; skipping
+    //    would silence all such hosts.
     owner.set_host_bypass_for_tests(FxBypass::Unknown);
     assert!(
         !matches!(editor.prepare_apply(), Ok(None)),
         "Unknown 绝不能被当成旁通（那会让不支持这一族读数的宿主静音）"
     );
-    // ② 确定旁通 ⇒ 不排作业，但**必须收口**：`applied = generation`，否则
-    //    `pending` 恒真，状态栏永远显示"正在应用"。
+    // 2. Definite bypass: no job, but settle (`applied = generation`), or `pending` stays true.
     owner.set_host_bypass_for_tests(FxBypass::Bypassed);
     let generation = editor.generation.load(Ordering::Acquire);
     editor.applied.store(0, Ordering::Release);
@@ -423,7 +406,7 @@ fn a_bypassed_fx_never_queues_a_background_job() {
         !editor.render_requested.load(Ordering::Acquire),
         "跳过了就不能留着待办（解除旁通由 `rearm_render` 重新排队）"
     );
-    // ③ 解除旁通 ⇒ 读数回到 active，门不再挡。
+    // 3. Un-bypass: the reading returns to active and the gate no longer blocks.
     owner.set_host_bypass_for_tests(FxBypass::Active);
     assert!(
         !matches!(editor.prepare_apply(), Ok(None)),
@@ -433,13 +416,10 @@ fn a_bypassed_fx_never_queues_a_background_job() {
     editor.close();
 }
 
-/// **进度只属于当前作业，而且只有 `synthesizing` 阶段才有百分比。**
-///
-/// 【为什么这三条要一起钉】用户报的是"要么没有百分比，要么一直 100%"，而三个
-/// 判据各自能造出其中一种：
-///   * 没有作业票据 ⇒ Capture 那种"没有进度来源"的作业会报一个永远不动的 0%；
-///   * 票据不是当前作业 ⇒ 被取代的作业的读数冒充当前作业；
-///   * `publishing` 阶段仍报百分比 ⇒ 混音算完到发布之间那段"渲染中 100%"。
+/// **Progress belongs to the current job, and only the `synthesizing` stage has a percentage.**
+/// Each criterion can produce one symptom: no ticket gives a stuck 0% for Capture, a foreign
+/// ticket lets a superseded job pose as the current one, and `publishing` with a percentage is
+/// "rendering 100%".
 #[test]
 fn progress_is_reported_for_the_current_job_only_while_synthesizing() {
     let (model, owner, _identity) = fixture();
@@ -452,12 +432,12 @@ fn progress_is_reported_for_the_current_job_only_while_synthesizing() {
             state["render_pass"].clone(),
         )
     };
-    // ① 没有作业：没有进度，也没有阶段。
+    // 1. No job: no progress, no stage.
     let (progress, stage, pass) = read();
     assert!(progress.is_null(), "没有作业就没有进度：{progress}");
     assert!(stage.is_null(), "没有作业就没有阶段：{stage}");
     assert_eq!(pass.as_u64(), Some(0), "没有作业时票据为 0");
-    // ② 作业刚起步（`Preparing`）：阶段明确，但**不报**百分比。
+    // 2. Job just started (`Preparing`): explicit stage, no percentage.
     editor.render_ticket.store(7, Ordering::Release);
     editor
         .render_stage
@@ -467,28 +447,28 @@ fn progress_is_reported_for_the_current_job_only_while_synthesizing() {
         .store(0.0_f64.to_bits(), Ordering::Release);
     editor.render_progress_ticket.store(7, Ordering::Release);
     *editor.render_task.lock_or_recover() = None;
-    // `state()` 的 `rendering` 读的是 `render_task`，这里没有真任务 —— 所以先断言
-    // 进度**不因票据而泄露**，再用下面几支覆盖有任务的形状（判据本身是纯读原子）。
+    // `state()` reads `render_task` and there is no real task here: assert progress does not
+    // leak through the ticket, then cover the with-task shapes below (the criterion reads atomics).
     assert!(read().0.is_null(), "没有在跑的任务就不该报进度");
-    // ③ 合成中：0 是**真读数**（"刚开始"），必须报出来。
+    // 3. Synthesizing: 0 is a real reading ("just started") and must be reported.
     assert_eq!(
         editor_progress_from(&editor, Stage::Synthesizing, 0.0, 7, 7),
         Some(0.0),
         "0% 是真读数，不是「没有进度」"
     );
-    // ④ 发布阶段：算完了但作业还没结束 ⇒ 报 `null`（不再冒充 100%）。
+    // 4. Publishing: finished but the job is not over: `null` (no pretending to be 100%).
     assert_eq!(
         editor_progress_from(&editor, Stage::Publishing, 1.0, 7, 7),
         None,
         "发布阶段报百分比就是那句「渲染中 100%」"
     );
-    // ⑤ 票据过期（被新作业取代）：旧作业的读数不得冒充当前作业。
+    // 5. Expired ticket (superseded): an old job's reading must not pose as the current job.
     assert_eq!(
         editor_progress_from(&editor, Stage::Synthesizing, 0.4, 6, 7),
         None,
         "被取代的作业不得泄露它的进度"
     );
-    // ⑥ 恢复现场。
+    // 6. Restore state.
     editor.render_ticket.store(0, Ordering::Release);
     editor.render_progress_ticket.store(0, Ordering::Release);
     editor
@@ -498,11 +478,9 @@ fn progress_is_reported_for_the_current_job_only_while_synthesizing() {
     editor.close();
 }
 
-/// 写一组"作业票据 / 阶段 / 进度"，再按 `state()` 的判据读回来。
-///
-/// 【为什么不直接调 `state()`】它的 `rendering` 读的是 `render_task` 里有没有真任务，
-/// 而那个任务要真的拉起一条 DSP 线程才存在。判据本身（`visible_render_progress`）
-/// 是**同一份**代码，所以这里固定 `rendering = true`，只让票据与阶段参与判断。
+/// Write a group of "job ticket / stage / progress" and read it back with `state()`'s criterion.
+/// Not `state()` itself: its `rendering` needs a real task with a DSP thread; the criterion
+/// (`visible_render_progress`) is the same code, so `rendering = true` is fixed here.
 fn editor_progress_from(
     editor: &EditorSession,
     stage: Stage,
@@ -520,19 +498,17 @@ fn editor_progress_from(
         .render_ticket
         .store(current_ticket, Ordering::Release);
     editor.render_stage.store(stage.encode(), Ordering::Release);
-    // ARA 的 apply 作业有进度来源（Capture 没有）；判据本身在 `visible_render_progress`。
+    // ARA apply jobs have a progress source (Capture does not); see `visible_render_progress`.
     editor
         .render_progress_tracked
         .store(true, Ordering::Release);
     editor.visible_render_progress(true)
 }
 
-/// **不变量：慢命令不进 actor 队列，回执照常到达，票据一个数都不动。**
-///
-/// 【为什么这是回归测试】基准测试此前在 actor 上同步执行 31–134 秒，于是同队列上的
-/// 每一次编辑与轮询都排队到期。这里用**透传车道**（回执但不真的跑推理，见
-/// `slow_lane::tests::Passthrough`）证明三件事：回执到达调用方、`submitted` /
-/// `processed` 不动、actor 在慢命令之后照常服务普通命令。
+/// **Invariant: slow commands stay out of the actor queue, the receipt still arrives and no
+/// ticket moves.** Uses the passthrough lane (`slow_lane::tests::Passthrough`) to prove: the
+/// receipt reaches the caller, `submitted` / `processed` stay put, and the actor serves normal
+/// commands afterwards.
 #[test]
 fn a_slow_command_replies_without_touching_the_actor_queue() {
     let _passthrough = crate::editor::slow_lane::tests::Passthrough::enable();
@@ -561,7 +537,7 @@ fn a_slow_command_replies_without_touching_the_actor_queue() {
         "慢命令不是用户编辑，不得推进票据"
     );
     assert_eq!(editor.processed.load(Ordering::Acquire), processed);
-    // actor 仍然活着：紧接着的一条普通命令照常得到回答。
+    // The actor is alive: the next normal command is answered as usual.
     let track = editor
         .timeline
         .lock_or_recover_ranked(sync::LockRank::Timeline)
@@ -581,13 +557,9 @@ fn a_slow_command_replies_without_touching_the_actor_queue() {
     document.close();
 }
 
-/// **不变量：基线没变时，重复的分析完成回调是彻底 no-op。**
-///
-/// 【为什么这是回归】旧实现把"任意根有分析键"当成 `changed = true` 并在收尾
-/// `render_requested.store(true)`；而该收尾被渲染入口 `prepare_apply`、每次
-/// `get_timeline_state` 的 `ensure_loaded` 反复调用，于是"渲染刚结束又被排回来"
-/// 自激循环，REAPER 空闲时状态栏也一直闪「渲染中」。
-/// 稳态（`changed = false`）下，版本计数、显示刷新、渲染请求都必须原地不动。
+/// **Invariant: with an unchanged baseline a repeated analysis-completion callback is a complete
+/// no-op.** Version counter, display refresh and render request must all stay put when
+/// `changed = false` (the old code self-excited the render loop here).
 #[test]
 fn an_unchanged_analysis_baseline_is_a_complete_no_op() {
     let (model, owner, _identity) = fixture();
@@ -595,8 +567,8 @@ fn an_unchanged_analysis_baseline_is_a_complete_no_op() {
     wait_for_source_files(&editor);
     editor.render_requested.store(false, Ordering::Release);
     let bumps = editor.revision_bumps_analysis.load(Ordering::Relaxed);
-    // changed = false（没有新基线）—— 稳态下旧实现会把"有分析键"当成
-    // changed 并在这里无条件 store(true) / 刷新显示。现在必须是彻底 no-op。
+    // changed = false (no new baseline): the old code treated "has analysis keys" as changed and
+    // stored true unconditionally; it must be a complete no-op now.
     editor.note_analysis_baseline_published(false);
     editor.note_analysis_baseline_published(false);
     assert!(
@@ -654,8 +626,8 @@ fn derived_publication_deduplicates_metadata_but_keeps_audio_updates() {
             .lock_or_recover_ranked(sync::LockRank::Timeline);
         let root = timeline.tracks[0].id.clone();
         let params = timeline.params_by_root_track.get_mut(&root).unwrap();
-        // 分析基线"到达"在真实流程里就是曲线从无到有/由旧变新 —— 这里按同一形状喂
-        // （push 一帧；夹具里 dyn_orig 可能还是空的，first_mut 不保证有值）。
+        // A baseline "arrival" is a curve going from nothing/old to new: feed the same shape
+        // (push a frame; `dyn_orig` may be empty in the fixture, so `first_mut` is not guaranteed).
         params.dyn_orig.push(1.0);
     }
     editor.publish_timeline_derived();
@@ -676,11 +648,9 @@ fn derived_publication_deduplicates_metadata_but_keeps_audio_updates() {
     model.session().close();
 }
 
-/// **不变量：52 条 Clip 的批量分析只冻结一次，且每条 Clip 都有自己的在途记录。**
-///
-/// 【为什么这是回归测试】批量协议最容易写错的地方是"合并"：按源文件合并
-/// 推理窗口是对的，按 Clip 合并请求是错的 —— 那样只有一条 Clip 会拿到结果。
-/// 这里用 52 条共享同一份源的 Clip 断言槽位数与在途记录数都等于 52。
+/// **Invariant: a batch analysis of 52 clips freezes once and each clip has its own in-flight
+/// record.** Merging inference windows by source is right, merging requests by clip is wrong
+/// (only one clip would get a result): 52 clips share one source and both counts must be 52.
 #[test]
 fn a_batch_of_52_clips_freezes_one_request_per_clip() {
     let (_model, owner, _identity) = fixture();

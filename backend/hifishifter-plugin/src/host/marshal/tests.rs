@@ -2,17 +2,14 @@ use super::*;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 
-/// 队列是**进程级**的，测试并行跑会互相看见对方的任务。串行化是本模块测试的
-/// 前提，而不是可选项。
+/// The queue is **process-wide**; parallel tests would see each other's tasks, so serialising is a
+/// precondition, not an option.
 fn serialize() -> std::sync::MutexGuard<'static, ()> {
     super::serialize_queue_for_tests()
 }
 
-/// **不变量：等待预算是可调、有界、且解析失败不炸。**
-///
-/// 【为什么钉这一条】`HFS_HOST_WAIT_MS` 是现场排障用的开关：调大用来确认"再等一会儿
-/// 就好了"，调小用来让失败更快暴露。它一旦把预算解析成 0 或一分钟，`on_host` 就
-/// 要么处处立刻失败（编辑器全线报错），要么退回无界等待（本模块存在的理由被抹掉）。
+/// **Invariant: the wait budget is tunable, bounded, and a parse failure does not blow up.**
+/// Parsing it as 0 would fail every host call at once, a minute would make the wait unbounded.
 #[test]
 fn the_host_wait_budget_is_bounded_and_falls_back_to_the_default() {
     assert_eq!(parse_host_wait_ms(None), HOST_THREAD_TIMEOUT);
@@ -20,15 +17,13 @@ fn the_host_wait_budget_is_bounded_and_falls_back_to_the_default() {
     assert_eq!(parse_host_wait_ms(Some("soon")), HOST_THREAD_TIMEOUT);
     assert_eq!(parse_host_wait_ms(Some("-5")), HOST_THREAD_TIMEOUT);
     assert_eq!(parse_host_wait_ms(Some("600")), Duration::from_millis(600));
-    // 越界夹住，而不是照单全收。
+    // Out-of-range values are clamped, not accepted.
     assert_eq!(parse_host_wait_ms(Some("0")), Duration::from_millis(10));
     assert_eq!(parse_host_wait_ms(Some("600000")), Duration::from_secs(5));
 }
 
-/// 起一个扮演"宿主线程"的线程，并把它的 ThreadId 交回来。
-///
-/// 【为什么必须要这个 id】任务只许在目标线程上执行（见 `Queued`）。拿到 id
-/// 之后投递才真的等价于宿主场景。
+/// Starts a thread acting as the "host thread" and returns its ThreadId (tasks may run only on the
+/// target thread, see `Queued`).
 fn host_thread(stop: Arc<AtomicBool>) -> (std::thread::ThreadId, std::thread::JoinHandle<()>) {
     let (sender, receiver) = std::sync::mpsc::channel();
     let handle = std::thread::spawn(move || {
@@ -89,7 +84,8 @@ fn a_posted_job_runs_when_the_host_thread_pumps() {
     assert_eq!(receiver.try_recv().unwrap(), 7);
 }
 
-/// 别人的任务绝不能被本线程的泵取走 —— 那正是"宿主调用跑错线程"的来源。
+/// Another thread's task must never be taken by this thread's pump (the source of "host call on the
+/// wrong thread").
 #[test]
 fn a_pump_leaves_jobs_that_belong_to_another_thread() {
     let _guard = serialize();
@@ -110,11 +106,8 @@ fn a_pump_leaves_jobs_that_belong_to_another_thread() {
     drain();
 }
 
-/// **不变量：滞留超限的条目被清退，新条目不受影响。**
-///
-/// 【为什么钉死】`deliver` 超时后任务留在队列里，目标线程若再也不泵（文档
-/// 已关），它既不执行也不被逐出 —— 满员后**所有**线程的投递都失败。清退
-/// 就是这条泄漏路径的唯一出口。
+/// **Invariant: over-aged entries are evicted, new entries are unaffected.** Eviction is the only
+/// exit of the leak where a task stays queued for a target thread that never pumps again.
 #[test]
 fn a_stale_entry_is_evicted_while_a_fresh_one_survives() {
     let _guard = serialize();
@@ -125,7 +118,7 @@ fn a_stale_entry_is_evicted_while_a_fresh_one_survives() {
         pending.push_back(Queued {
             target: dead_target,
             job: Box::new(|| {}),
-            // 直接构造一个已滞留超限的时刻，测试不等真实的 60 s。
+            // Construct an already over-aged instant directly instead of waiting a real 60 s.
             queued_at: Instant::now() - MAX_QUEUE_AGE - Duration::from_secs(1),
             kind: EntryKind::Scoped,
             caller: thread_label(),
@@ -138,8 +131,8 @@ fn a_stale_entry_is_evicted_while_a_fresh_one_survives() {
             caller: thread_label(),
         });
     }
-    // 队列是进程级的：别的测试可能留下针对死线程的残留条目，因此断言
-    // 「本次 pump 恰好清退一条」而不是绝对深度。
+    // The queue is process-wide and other tests may leave entries for dead threads, so assert
+    // "this pump evicts exactly one", not an absolute depth.
     let before = pending();
     pump();
     assert_eq!(
@@ -162,7 +155,7 @@ fn scoped_returns_the_job_result_when_pumped() {
     pumper.join().unwrap();
 }
 
-/// 借用必须能跨过这次投递 —— 这正是它存在的理由。
+/// A borrow must survive the post: that is the whole point of `scoped`.
 #[test]
 fn scoped_borrows_the_callers_stack_frame() {
     let _guard = serialize();
@@ -182,7 +175,7 @@ fn scoped_times_out_when_nobody_pumps() {
     let _guard = serialize();
     drain();
     let started = std::time::Instant::now();
-    // 目标是一条**不泵**的线程：本测试线程的泵也取不走它。
+    // The target is a thread that does **not** pump; this test thread's pump cannot take it either.
     let target = std::thread::spawn(|| {}).thread().id();
     let error = scoped(target, || ()).unwrap_err();
     assert_eq!(error, HostThreadError::Unpicked);
@@ -190,7 +183,7 @@ fn scoped_times_out_when_nobody_pumps() {
     drain();
 }
 
-/// 放弃之后任务即使被取出也不得执行（否则会碰到已经失效的借用）。
+/// After abandonment a task must not run even if taken (it would touch an invalid borrow).
 #[test]
 fn an_abandoned_job_never_runs() {
     let _guard = serialize();
@@ -202,12 +195,12 @@ fn an_abandoned_job_never_runs() {
         seen.fetch_add(1, Ordering::AcqRel);
     })
     .is_err());
-    // 现在让一条线程用那个 id 去泵：它必须看到"已放弃"并直接返回。
+    // Now pump from a thread using that id: it must see "abandoned" and return at once.
     let _ = target;
     assert_eq!(hits.load(Ordering::Acquire), 0);
 }
 
-/// 任务 panic 不能把投递方永远挂在槽上，也不能让 panic 穿过宿主边界。
+/// A task panic must neither hang the poster on the slot forever nor cross the host boundary.
 #[test]
 fn a_panicking_job_reports_instead_of_hanging() {
     let _guard = serialize();
@@ -220,18 +213,14 @@ fn a_panicking_job_reports_instead_of_hanging() {
     pumper.join().unwrap();
 }
 
-/// **不变量：清退阈值按投递入口分层 —— scoped 60 s，owned 10 分钟。**
-///
-/// 【为什么钉死】窗口线程的泵会顺手清退**别的**线程的条目；60 s 一刀切会把
-/// 宿主暂停期间（模型线程没有泵活动）排队中的播放请求静默丢掉 —— 用户按过
-/// 播放、拿到「已排队」回执，宿主恢复后却什么都不发生。owned 条目必须活得
-/// 比"一次暂停"久，同时侵蚀仍有界（10 分钟后清退 + Error 日志）。
+/// **Invariant: the eviction threshold is tiered by entry point: scoped 60 s, owned 10 minutes.**
+/// A flat 60 s would silently drop playback requests queued during a host pause.
 #[test]
 fn owned_entries_outlive_scoped_entries_in_the_queue() {
     let _guard = serialize();
     let dead_target = std::thread::spawn(|| {}).thread().id();
-    // 队列是进程级的：先前用例可能留下**别的**目标线程的残留条目，
-    // 因此只对死线程 id（全进程唯一）做相对计数，不做绝对深度断言。
+    // Process-wide queue: earlier cases may leave entries for other threads, so count relatively
+    // against the dead thread id (unique in the process), never assert an absolute depth.
     let count_for = |target: std::thread::ThreadId| {
         lock_queue()
             .iter()
@@ -258,7 +247,7 @@ fn owned_entries_outlive_scoped_entries_in_the_queue() {
         "61 s 的 owned 条目必须存活，scoped 被清退"
     );
 
-    // 验证 owned 阈值：目标线程已死，`drain()` 取不到它的任务。
+    // Verify the owned threshold: the target is dead, `drain()` cannot take its task.
     lock_queue().retain(|entry| entry.target != dead_target);
     enqueue(EntryKind::Owned, now - Duration::from_secs(601));
     evict_expired();
@@ -266,14 +255,14 @@ fn owned_entries_outlive_scoped_entries_in_the_queue() {
     lock_queue().retain(|entry| entry.target != dead_target);
 }
 
-/// **不变量：队列满时 `post_owned` 拒投**（`deliver` 据此回
-/// `ModelThreadError::Failed`）。此前这条路径零覆盖。
+/// **Invariant: `post_owned` refuses when the queue is full** (`deliver` then returns
+/// `ModelThreadError::Failed`).
 #[test]
 fn post_owned_refuses_when_the_queue_is_full() {
     let _guard = serialize();
     let dead_target = std::thread::spawn(|| {}).thread().id();
-    // 从**当前深度**补齐到容量：进程级队列可能带着其它用例的残留条目，
-    // 绝对填 256 条既可能撞上满队列、也可能把并行用例挤到 Backlog。
+    // Fill from the **current depth** up to capacity: the process-wide queue may carry leftovers,
+    // and a fixed 256 entries could hit a full queue or push parallel cases into Backlog.
     let fill = QUEUE_CAPACITY - pending();
     {
         let mut pending = lock_queue();
@@ -288,6 +277,6 @@ fn post_owned_refuses_when_the_queue_is_full() {
         }
     }
     assert!(!post_owned(dead_target, Box::new(|| {})), "队列满必须拒投");
-    // 只清理本用例的条目（死线程 id 全进程唯一，不会误伤残留条目）。
+    // Clean up only this case's entries (the dead thread id is unique, leftovers are safe).
     lock_queue().retain(|entry| entry.target != dead_target);
 }

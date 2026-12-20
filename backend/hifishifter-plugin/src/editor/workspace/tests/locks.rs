@@ -1,13 +1,9 @@
 use super::*;
 use hifishifter_plugin_core::sync;
 
-/// **WP-5 回归：旧的 `region_items → ui_tracks` 反向取锁不再阻塞。**
-///
-/// 现场的三锁环里，`publish_host_audio` 先持 `region_items` 再等 `ui_tracks`，
-/// 而 `present_host_inventory` 正持着 `ui_tracks` 等 `region_items`。现在两张表
-/// 都是 Arc 快照：读者只在 clone 的那一刻取锁，不跨表持有。这里让一个线程持着
-/// `ui_tracks` 再取 `region_items`，同时让发布线程跑完 —— 旧实现会在后者等
-/// `ui_tracks` 时把两边一起锁死。
+/// **WP-5 regression: the old reverse `region_items -> ui_tracks` locking no longer blocks.**
+/// Both tables are Arc snapshots now (readers lock only to clone). One thread holds `ui_tracks`
+/// and takes `region_items` while the publisher runs to completion.
 #[test]
 fn publish_host_audio_does_not_block_region_items() {
     use std::sync::mpsc;
@@ -23,8 +19,8 @@ fn publish_host_audio_does_not_block_region_items() {
                 .lock_or_recover_ranked(sync::LockRank::UiTracks);
             let _ = holding.send(());
             let _ = proceed_rx.recv_timeout(std::time::Duration::from_secs(5));
-            // 旧 publish_host_audio 会持 region_items 等 ui_tracks；若它仍那样，
-            // 这一句将永远拿不到 region_items。
+            // The old publish_host_audio held region_items while waiting for ui_tracks; if it still
+            // did, this would never get region_items.
             let _items = document
                 .region_items
                 .lock_or_recover_ranked(sync::LockRank::RegionItems);
@@ -43,7 +39,7 @@ fn publish_host_audio_does_not_block_region_items() {
             let _ = published.send(());
         })
     };
-    // 给发布线程时间走到第二张表；旧实现在这里会卡在 ui_tracks 上。
+    // Give the publisher time to reach the second table (the old code stuck on ui_tracks here).
     std::thread::sleep(std::time::Duration::from_millis(80));
     let _ = proceed.send(());
     assert!(
@@ -58,7 +54,7 @@ fn publish_host_audio_does_not_block_region_items() {
             .is_ok(),
         "持 ui_tracks 的线程拿不到 region_items：快照仍在跨表持锁"
     );
-    // 失败时这里会挂死；成功后线程都已结束。
+    // Hangs here on failure; on success all threads have finished.
     if !holder.is_finished() || !publisher.is_finished() {
         return;
     }
@@ -66,11 +62,12 @@ fn publish_host_audio_does_not_block_region_items() {
     let _ = publisher.join();
 }
 
-/// **WP-5 回归：三线程重现 00:36:38 的三角，旧实现挂死、新实现有界完成。**
+/// **WP-5 regression: three threads reproduce a lock triangle; the old code hung, the new code
+/// completes in bounded time.**
 ///
-/// T1 持 `transaction` 走 `workspace_timeline_locked`（transaction → timeline →
-/// region_items），T2 走 `publish_host_audio`（快照），T3 走
-/// `present_host_inventory`（旧实现持 ui_tracks → 再取 region_items）。
+/// T1 holds `transaction` in `workspace_timeline_locked` (transaction -> timeline ->
+/// region_items), T2 runs `publish_host_audio` (snapshots), T3 runs `present_host_inventory`
+/// (the old code held ui_tracks, then took region_items).
 #[test]
 fn three_thread_lock_order_no_cycle() {
     use std::sync::mpsc;

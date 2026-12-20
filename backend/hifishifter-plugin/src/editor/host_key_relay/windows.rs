@@ -1,18 +1,6 @@
-//! Windows 原语：把按键**重投**到宿主顶层窗口的消息队列。
+//! Windows primitive: reposts a key to the message queue of the host top-level window.
 //!
-//! 【为什么必须这么做】Windows 的键盘消息**不向父窗口冒泡**。焦点落在 WebView2 的孙窗口
-//! 上时，`WM_KEYDOWN` 由 Chromium 收下并变成 DOM 事件；宿主的消息循环拿到的是
-//! `msg.hwnd = WebView2 子窗口`，`DispatchMessage` 之后没有任何机制把按键
-//! "还给"宿主。VST3 的 `IPlugView::onKeyDown` 也帮不上：它只在宿主**主动调用**时
-//! 才有机会，而 HWND 型视图的按键根本不经过宿主。
-//!
-//! 【为什么是 `PostMessage` 而不是 `SendInput`】`SendInput` 要求先把焦点抢到宿主
-//! 窗口 —— 用户按一次 Space，焦点就被搬走，之后想继续编辑必须先点回来。保真度不值得
-//! 用焦点稳定性去换：`PostMessage` 已经足够让宿主执行动作，且不动焦点。
-//!
-//! 【为什么保真度只敢报 `Synthetic`】投递消息不更新线程的异步键状态，
-//! 也不保证宿主一定会处理（有的宿主只看自己的前台焦点窗口）。因此 Policy 仍要先探针、
-//! 之后再观察窗口判定"成没成"，而不是假定它一定灵。
+//! Design notes: docs/backend/hifishifter-plugin/editor/host_key_relay/windows.md
 
 use super::{EscapeError, Fidelity, HostKeyEscape, KeyCode, Stroke, TargetKind};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
@@ -44,7 +32,7 @@ impl HostKeyEscape for WindowsEscape {
         stroke: &Stroke,
         prefer_injected: bool,
     ) -> Result<(TargetKind, Fidelity), EscapeError> {
-        // `Meta`（Win 键）不外送：它带系统级副作用，而宿主快捷键里几乎不用它。
+        // `Meta` (Win key) is never sent out: it has system-level side effects.
         if stroke.meta {
             return Err(EscapeError::UnsupportedKey);
         }
@@ -55,21 +43,17 @@ impl HostKeyEscape for WindowsEscape {
             .filter(|raw| *raw != 0)
             .map(|raw| HWND(raw as *mut core::ffi::c_void));
         let (target, kind) = keyboard_target(editor, host, previous)?;
-        // SAFETY: 两个句柄都来自本进程的窗口树；两个调用都是纯查询，不改宿主状态。
+        // SAFETY: both handles come from this process's window tree; pure queries.
         if !unsafe { IsWindowVisible(target) }.as_bool() {
-            // 投给一个不可见窗口等于投进虚空（桥接进程的隐藏窗口正是这种）。
+            // Posting to an invisible window goes nowhere.
             return Err(EscapeError::NoHostWindow);
         }
-        // 【为什么不再要求"前台窗口 == 宿主主窗口"】插件通常活在一个**自己的顶层窗口**
-        // 里（宿主的 FX 链 / 插件浮窗），那个窗口才是前台。要求相等，等于在浮窗形态下
-        // 恒拒绝 —— 而这正是"让路从来没生效过"的直接原因：目标窗口取的是 owner 链顶端
-        // 的主窗口，前台窗口却是宿主给插件开的那个浮窗，两者必然不同。
+        // Foreground need only belong to the host window tree (see the design notes).
         if !belongs_to_host_tree(unsafe { GetForegroundWindow() }, editor, host) {
-            // 前台是别的应用：此时投递，键可能落到别人身上。
+            // Another application is in the foreground: the key could land on it.
             return Err(EscapeError::NotForeground);
         }
-        // 【一行能定死"容器 vs 主窗口"的读数】真机上一次会话就能回答"投给谁"，
-        // 不必再从"没反应"反推。限流只压重复，不压信号。
+        // One line answers "container or main window" from a single session.
         hifishifter_kernel::log_limiter::emit_limited_key(
             log::Level::Warn,
             "hostKeyRelay.target",
@@ -81,15 +65,12 @@ impl HostKeyEscape for WindowsEscape {
                 unsafe { GetAncestor(target, GA_ROOT) }.0 as usize,
             ),
         );
-        // 【两条路怎么选】注入会租借焦点（用户可能看到一瞬变化），合成不会；但合成
-        // 在两类情形下**注定**无效：
-        //   ① 这个键的合成已经试过一次、宿主毫无反应（`prefer_injected`）；
-        //   ② 带修饰键 —— `PostMessage` 不更新线程键状态，宿主会把 Ctrl+S 读成 S。
-        // 其余情况仍然先走合成：便宜的先用，只有证据说不灵才升级。
+        // Synthetic is doomed when it already failed for this key (`prefer_injected`) or a modifier
+        // is held (`PostMessage` leaves key state); otherwise cheap first.
         if prefer_injected || !stroke.is_bare() {
             match inject_stroke(editor, target, key, stroke) {
                 Ok(()) => return Ok((kind, Fidelity::Injected)),
-                // 组合键没有第二条路：合成送出的会是一个**错**的键。
+                // A chord has no second path: synthetic would send a wrong key.
                 Err(error) if !stroke.is_bare() => return Err(error),
                 Err(_) => {}
             }
@@ -109,21 +90,12 @@ impl HostKeyEscape for WindowsEscape {
     }
 }
 
-/// 宿主窗口：编辑器 HWND 所属的、真正处理用户快捷键的那个窗口。
-///
-/// 【为什么不是 `GA_ROOT`】插件视图的父窗口在多数宿主里**本身就是顶层窗口**
-/// （REAPER 的 FX 链窗口、VEGAS 的插件浮窗都是）。`GA_ROOT` 会停在那里，于是
-/// 「把键盘交给宿主」把焦点交给了一个不翻译快捷键的窗口 —— 用户按 Space 依旧没反应，
-/// 而功能看起来"完全没生效"。
-///
-/// `GA_ROOTOWNER` 会沿 **owner 链**继续向上，拿到真正的主窗口。取不到时才退回
-/// `GA_ROOT`；两者都拿不到、或拿到的就是编辑器自己（视图还没挂进宿主窗口树），
-/// 则如实失败。
+/// The host window that really handles user shortcuts (`GA_ROOTOWNER`, else `GA_ROOT`).
 fn host_window(editor: HWND) -> Result<HWND, EscapeError> {
-    // SAFETY: 纯查询，返回本线程窗口树里的祖先句柄。
+    // SAFETY: pure query returning an ancestor handle in this thread's window tree.
     let owner = unsafe { GetAncestor(editor, GA_ROOTOWNER) };
     let host = if owner.0.is_null() || owner == editor {
-        // SAFETY: 同上。
+        // SAFETY: same.
         unsafe { GetAncestor(editor, GA_ROOT) }
     } else {
         owner
@@ -133,62 +105,34 @@ fn host_window(editor: HWND) -> Result<HWND, EscapeError> {
     }
     Ok(host)
 }
-/// 宿主里**真正会收到这个键**的那个窗口。
-///
-/// 【为什么不再有"Parent"这一级】上一版在这里加过第三级：焦点在我们子树里时，沿父链
-/// 走出我们子树的第一层（宿主给插件开的容器窗口）。它的前提是"宿主把键位表挂在他给
-/// 插件的容器上"，而这条前提**没有任何证据**，并且可以构造性证伪：
-///
-///   * 编辑器是 `WS_CHILD`（见 `gui/windows.rs`），所以 `GetParent(editor)` 与
-///     `editor` 同属一个顶层窗口 ⇒ `belongs_to_host_tree(parent, …)` **恒真**；
-///   * 于是"焦点在我们子树里"这一支**恒返回 Parent**，`RootOwner` 永远不可达；
-///   * 而 `Focus` 级要求焦点不在我们子树里，可 WebView2 只在拿到焦点时才把键变成
-///     DOM 事件（`WM_SETFOCUS → port.focus_page()`）—— 用户在插件里按键时它必然不可达。
-///
-/// 三条合起来的实际效果是：**Space 恒被投给宿主为装插件视图而建的容器子窗口**，而那个
-/// 窗口的 `WndProc` 里没有宿主的键位表 ⇒ 按键进了虚空，日志里还是一行 `relayed`。
-///
-/// 现在只有两级，且每一级都有明确的证据：
-///  1. `Focus` —— 宿主线程的焦点窗口（`GetGUIThreadInfo`），且**不在我们子树里**
-///     （"用户此刻按键会去哪"；此时我们本来就不是接收方，投给它最保真）；
-///  2. `RootOwner` —— owner 链顶端，也就是宿主主窗口。`ARAPlugInExtensionInstance`
-///     与 VST3 视图都挂在它下面，宿主的快捷键表在主窗口的消息过程里。
+/// The host window that will receive the key: `Focus`, `PreviousFocus`, then `RootOwner`.
 fn keyboard_target(
     editor: HWND,
     host: HWND,
     previous: Option<HWND>,
 ) -> Result<(HWND, TargetKind), EscapeError> {
-    // 1) 焦点不在我们子树里 ⇒ 就是"用户此刻按键会去的地方"。
+    // 1) Focus outside our subtree: where the user's key would go now.
     if let Some(focused) = focused_window(host) {
-        // SAFETY: 纯查询。
+        // SAFETY: pure query.
         let ours = focused == editor || unsafe { IsChild(editor, focused) }.as_bool();
         if !ours && belongs_to_host_tree(focused, editor, host) {
             return Ok((focused, TargetKind::Focus));
         }
     }
-    // 2) 焦点在我们子树里（= 用户就在插件里画曲线）⇒ **上一个宿主焦点窗口**。
-    //
-    // 【为什么它比主窗口更可能命中】宿主的快捷键表通常挂在"用户当时正在用的那个
-    // 窗口"的消息过程里（轨道视图 / 编曲区 / 混音台），而不是主框架。这个句柄本来就
-    // 记着（`WM_KILLFOCUS` 的 wParam），此前只是没有投递路径用它。
+    // 2) Focus inside our subtree: the previous host focus window.
     if let Some(previous) = previous {
         if focus_target_belongs_to(previous, editor, host) {
             return Ok((previous, TargetKind::PreviousFocus));
         }
     }
-    // 3) 兜底：owner 链顶端。焦点落在我们完全不认识的窗口上时也走这里 ——
-    //    "投给未知窗口"等于投进虚空，主窗口至少是宿主自己的。
+    // 3) Fallback: top of the owner chain.
     Ok((host, TargetKind::RootOwner))
 }
-/// 宿主线程的焦点窗口；读不到时 `None`。
-/// 窗口类名（诊断用）。读不到时返回询问符，绝不 panic。
-///
-/// 【为什么值一行日志】"投给容器还是投给主窗口"这个问题只能靠真机会话回答，而类名
-/// （`REAPERwnd` / WebView 的容器类 / `#32770` …）是其中最直接的那一个事实。
+/// Window class name for diagnostics (`?` when unreadable).
 fn window_class(window: HWND) -> String {
     use windows::Win32::UI::WindowsAndMessaging::GetClassNameW;
     let mut buffer = [0u16; 256];
-    // SAFETY: 纯查询；缓冲区长度按元素个数传入。
+    // SAFETY: pure query; the buffer length is passed in elements.
     let len = unsafe { GetClassNameW(window, &mut buffer) };
     if len <= 0 {
         return "?".to_owned();
@@ -197,7 +141,7 @@ fn window_class(window: HWND) -> String {
 }
 
 fn focused_window(host: HWND) -> Option<HWND> {
-    // SAFETY: 纯查询。
+    // SAFETY: pure query.
     let thread = unsafe { GetWindowThreadProcessId(host, None) };
     if thread == 0 {
         return None;
@@ -206,22 +150,14 @@ fn focused_window(host: HWND) -> Option<HWND> {
         cbSize: std::mem::size_of::<GUITHREADINFO>() as u32,
         ..Default::default()
     };
-    // SAFETY: 纯查询；`cbSize` 已按结构体大小填好。
+    // SAFETY: pure query; `cbSize` is set to the struct size.
     if unsafe { GetGUIThreadInfo(thread, &mut info) }.is_err() {
         return None;
     }
     (!info.hwndFocus.0.is_null()).then_some(info.hwndFocus)
 }
 
-/// 前台窗口是不是"宿主的"那一棵窗口树里的。
-///
-/// 【为什么不是判等】插件常驻在自己的顶层窗口里（宿主的 FX 链窗口 / 插件浮窗），
-/// 那个窗口才是前台，而它的 **root owner** 才是宿主主窗口 —— 也就是我们真正要投递的
-/// 目标。判等等于在浮窗形态下恒拒绝，而那恰恰是最常见的形态。
-///
-/// 【为什么这四条就够】它们覆盖了"宿主自己的窗口"的三种形态（主窗口本身、主窗口的
-/// 子窗口、与编辑器同一条 owner 链上的兄弟浮窗）加上"主窗口就是顶层"的普通情形。
-/// 前台属于**别的应用**时四条全假 —— 那种情况下投递会把键送到别人身上。
+/// Whether the foreground window is in the host's window tree (not an equality test).
 fn belongs_to_host_tree(foreground: HWND, editor: HWND, host: HWND) -> bool {
     if foreground.0.is_null() || host.0.is_null() {
         return false;
@@ -229,7 +165,7 @@ fn belongs_to_host_tree(foreground: HWND, editor: HWND, host: HWND) -> bool {
     if foreground == host || foreground == editor {
         return true;
     }
-    // SAFETY: 全部是纯查询。
+    // SAFETY: all pure queries.
     unsafe {
         IsChild(host, foreground).as_bool()
             || GetAncestor(foreground, GA_ROOTOWNER) == host
@@ -237,12 +173,10 @@ fn belongs_to_host_tree(foreground: HWND, editor: HWND, host: HWND) -> bool {
     }
 }
 
-/// 记下来的"上一个焦点窗口"还能不能当目标。
-///
-/// 判据只有三条：还活着、不在我们的子树里、与宿主主窗口同属一棵 owner 树。
-/// 少任何一条都可能把焦点交给一个已销毁或与我们无关的窗口 —— 那比不交还更糟。
+/// Whether the recorded "previous focus window" can still be a target (alive, not ours, same
+/// owner tree).
 fn focus_target_belongs_to(candidate: HWND, editor: HWND, host: HWND) -> bool {
-    // SAFETY: 全部是纯查询。
+    // SAFETY: all pure queries.
     unsafe {
         if !IsWindow(Some(candidate)).as_bool() {
             return false;
@@ -255,18 +189,9 @@ fn focus_target_belongs_to(candidate: HWND, editor: HWND, host: HWND) -> bool {
     }
 }
 
-/// 把焦点交给 `target`，并在返回前**验证**它真的落到了宿主侧。
-///
-/// 【为什么需要 `AttachThreadInput`】`SetFocus` 只对调用线程自己的窗口队列生效。
-/// 宿主主窗口与插件视图可能不属于同一条线程（桥接形态尤其如此），直接调用会
-/// 返回失败而焦点纹丝不动。临时挂到目标线程的输入队列上，是这个 API 的标准用法，
-/// 成功后必须立刻解挂 —— 挂着会让两条线程共享输入状态。
-///
-/// 【为什么要 `SetForegroundWindow`】焦点不能落到一个不在前台的窗口上；宿主在
-/// 后台时这一步会被系统拒绝，但那不是错误：目标窗口本身就是前台的宿主主窗口时，
-/// 它只是返回假，随后的 `SetFocus` 仍然成立。
+/// Gives focus to `target` and verifies it landed on the host side (see the design notes).
 fn hand_focus(target: HWND, editor: HWND) -> Result<(), EscapeError> {
-    // SAFETY: 全部是 Win32 的纯查询 / 焦点操作，句柄来自本进程的窗口树。
+    // SAFETY: Win32 queries and focus calls only; handles come from this process's window tree.
     unsafe {
         let current = GetCurrentThreadId();
         let target_thread = GetWindowThreadProcessId(target, None);
@@ -286,13 +211,12 @@ fn hand_focus(target: HWND, editor: HWND) -> Result<(), EscapeError> {
         if landed {
             return Ok(());
         }
-        // 失败时把 Win32 的错误留在结构化的原因里，而不是只回一个布尔。
+        // On failure keep the Win32 error in the structured reason, not just a boolean.
         result.map(|_| ()).map_err(|_| EscapeError::PostFailed)?;
         Err(EscapeError::PostFailed)
     }
 }
 
-/// 一个要投递的键：虚拟键码 + 扫描码 + 是否扩展键。
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 struct VirtualKey {
     code: u16,
@@ -300,13 +224,7 @@ struct VirtualKey {
     extended: bool,
 }
 
-/// DOM `code` 到虚拟键码。
-///
-/// 【为什么可以直接查表】`KeyboardEvent.code` 是**与键盘布局无关的物理键名**，
-/// 与 VK 一一对应；需要 `VkKeyScanW` 那种布局换算的只有可打印字符，而它们不在
-/// 可让路的表里（见 `strokes`）。
-///
-/// 【表外一律 None】不猜、不近似。
+/// DOM `code` to virtual key code by direct table lookup; outside the table is `None`.
 fn virtual_key(code: KeyCode) -> Option<VirtualKey> {
     let (key, extended) = match code.as_str() {
         "Space" => (VK_SPACE, false),
@@ -324,7 +242,7 @@ fn virtual_key(code: KeyCode) -> Option<VirtualKey> {
         "ArrowUp" => (VK_UP, true),
         "ArrowRight" => (VK_RIGHT, true),
         "ArrowDown" => (VK_DOWN, true),
-        // 小键盘：数字区与主键盘同码不同键，靠扩展位区分。
+        // Numpad: some keys share the main keyboard VK; the extended bit tells them apart.
         "NumpadEnter" => (VK_RETURN, true),
         "NumpadAdd" => (VK_ADD, false),
         "NumpadSubtract" => (VK_SUBTRACT, false),
@@ -332,8 +250,7 @@ fn virtual_key(code: KeyCode) -> Option<VirtualKey> {
         "NumpadDivide" => (VK_DIVIDE, true),
         "NumpadDecimal" => (VK_DECIMAL, false),
         other => {
-            // F1–F24 是连续区间（0x70 起），Numpad0–9 也是（0x60 起）——
-            // 把 34 个常量逐个 import 只会让这张表更难读，区间表达更贴近 VK 的定义。
+            // F1-F24 (from 0x70) and Numpad0-9 (from 0x60) are contiguous VK ranges.
             if let Some(number) = other
                 .strip_prefix('F')
                 .and_then(|rest| rest.parse::<u16>().ok())
@@ -360,20 +277,14 @@ fn virtual_key(code: KeyCode) -> Option<VirtualKey> {
     })
 }
 
-/// 虚拟键码到扫描码（set 1）。读不到就填 0：宿主普遍不依赖它，但填对比填错好。
+/// Virtual key code to scan code (set 1); 0 when unreadable.
 fn scan_code(key: VIRTUAL_KEY) -> u32 {
-    // SAFETY: 纯查询，无副作用。
+    // SAFETY: pure query without side effects.
     (unsafe { MapVirtualKeyW(u32::from(key.0), MAPVK_VK_TO_VSC) }) & 0xff
 }
 
-/// 组装 `WM_KEYDOWN` / `WM_KEYUP` 的 `lParam`（MSDN 的位域）。
-///
-/// bit0-15 重复次数、16-23 扫描码、24 扩展键、29 上下文（Alt，恒 0）、
-/// 30 前一状态（按下为 0）、31 转换状态（抬起为 1）。
-///
-/// 【为什么在 `u32` 域里拼完再转 `isize`】bit31 置位时若按 `i32` 计算会得到负数，
-/// `as isize` 会把高位一起符号扩展，宿主收到的是一个带 0xFFFFFFFF 前缀的
-/// `lParam`。先在无符号域里拼好，语义才对。
+/// Builds the `lParam` of `WM_KEYDOWN` / `WM_KEYUP`: bits 0-15 repeat, 16-23 scan code, 24
+/// extended, 30 previous state, 31 transition. Built in `u32` so bit 31 is not sign-extended.
 fn key_lparam(key: VirtualKey, up: bool) -> isize {
     let repeat: u32 = 1;
     let scan = (key.scan & 0xff) << 16;
@@ -383,15 +294,8 @@ fn key_lparam(key: VirtualKey, up: bool) -> isize {
     (repeat | scan | extended | previous | transition) as isize
 }
 
-/// 把一次按键（含修饰位）按**同一条消息流**投出去。
-///
-/// 【为什么要补修饰键的按下/抬起】`PostMessage` 不更新线程的异步键状态，所以
-/// `GetKeyState(VK_CONTROL)` 永远是"没按"。但**按消息流维护自己修饰状态的宿主**会
-/// 正确看到 `Ctrl` —— 顺序固定为「修饰按下 → 键按下 → 键抬起 → 修饰抬起」，宿主
-/// 不可能收到半个组合（除非它丢消息，而那与单键投递是同一个风险）。
-///
-/// 【已知边界】直接读 `GetKeyState` 的宿主仍然看不到修饰位。那条路只有 `SendInput`
-/// 能走通，而它要求先把焦点抢到宿主窗口 —— 本功能明确不做。
+/// Posts one key press (with modifiers) as one message stream (modifier down, key down, key up,
+/// modifier up); hosts that read `GetKeyState` still miss the modifier.
 fn post_stroke(host: HWND, key: VirtualKey, stroke: &Stroke) -> Result<(), EscapeError> {
     let mut modifiers: Vec<VIRTUAL_KEY> = Vec::new();
     if stroke.ctrl {
@@ -414,7 +318,6 @@ fn post_stroke(host: HWND, key: VirtualKey, stroke: &Stroke) -> Result<(), Escap
     Ok(())
 }
 
-/// 修饰键的键描述（扫描码取不到时填 0，宿主普遍不依赖它）。
 fn modifier_key(key: VIRTUAL_KEY) -> VirtualKey {
     VirtualKey {
         code: key.0,
@@ -423,14 +326,7 @@ fn modifier_key(key: VIRTUAL_KEY) -> VirtualKey {
     }
 }
 
-/// 一次"把键盘借给宿主"的作用域（RAII：离开时一定还回去）。
-///
-/// 【为什么必须借】`SendInput` 把键投给**前台焦点窗口所属线程**的输入队列。用户此刻
-/// 的焦点在 WebView 上，直接注入等于把键送回插件自己。借的动作是
-/// `AttachThreadInput` + `SetFocus`：前者让跨线程的 `SetFocus` 真的生效。
-///
-/// 【为什么必须还】这是"租"不是"给"。不还的话用户下一次按键会落进宿主 —— 界面上
-/// 看不出任何异常，只是插件忽然"不理人"了。
+/// A scope that lends the keyboard to the host (RAII: always returned on drop).
 struct FocusLoan {
     editor: HWND,
     attached: Option<u32>,
@@ -438,7 +334,7 @@ struct FocusLoan {
 
 impl FocusLoan {
     fn take(editor: HWND, target: HWND) -> Option<Self> {
-        // SAFETY: 全部是 Win32 的焦点/线程查询与设置，句柄来自本进程窗口树。
+        // SAFETY: Win32 focus/thread queries and calls; handles come from this process's tree.
         unsafe {
             let current = GetCurrentThreadId();
             let target_thread = GetWindowThreadProcessId(target, None);
@@ -465,7 +361,7 @@ impl FocusLoan {
 
 impl Drop for FocusLoan {
     fn drop(&mut self) {
-        // SAFETY: 同 `take`；失败也不做任何补救 —— 用户点一下插件焦点就回来了。
+        // SAFETY: as in `take`; no remedy on failure (a click in the plugin restores focus).
         unsafe {
             let _ = SetFocus(Some(self.editor));
             if let Some(thread) = self.attached.take() {
@@ -475,11 +371,7 @@ impl Drop for FocusLoan {
     }
 }
 
-/// 一条 `SendInput` 键盘事件。
-///
-/// 【为什么用虚拟键码而不是扫描码】宿主判定快捷键读的是 VK；扫描码只在少数
-/// 游戏/低层输入里才有意义，而 `MapVirtualKeyW` 对某些键（多媒体键）会返回 0。
-/// 填 VK 是这里唯一稳的选择。
+/// One `SendInput` keyboard event, filled with the VK.
 fn key_input(key: VirtualKey, up: bool) -> INPUT {
     let mut flags = KEYBD_EVENT_FLAGS(0);
     if key.extended {
@@ -502,15 +394,8 @@ fn key_input(key: VirtualKey, up: bool) -> INPUT {
     }
 }
 
-/// 用**真实输入**投递一次按键。
-///
-/// 【为什么它比 PostMessage 可靠】`SendInput` 走系统输入队列：宿主线程的键状态、
-/// 焦点窗口、`TranslateAccelerator` 全都看得到它 —— 而 `PostMessage` 只把一条消息
-/// 塞进目标窗口的队列，绕过上述全部判据。VEGAS / Cubase 这类在自己消息循环里按焦点
-/// 判快捷键的宿主，只认前者。
-///
-/// 【为什么整组一次提交】修饰按下 → 键按下 → 键抬起 → 修饰抬起 必须是一个原子序列；
-/// 分成多次调用时宿主可能在中途插进来，看到"半个组合键"。
+/// Posts one key press with real input (`SendInput`) in one call so the host never sees half a
+/// chord.
 fn inject_stroke(
     editor: HWND,
     target: HWND,
@@ -539,7 +424,7 @@ fn inject_stroke(
     if stroke.ctrl {
         events.push(key_input(modifier_key(VK_CONTROL), true));
     }
-    // SAFETY: 事件数组是本地 `Vec`，长度与 `cbSize` 都是编译期常量结构体的大小。
+    // SAFETY: the event array is a local `Vec`; the length and `cbSize` are exact.
     let sent = unsafe { SendInput(&events, std::mem::size_of::<INPUT>() as i32) };
     if sent != events.len() as u32 {
         return Err(EscapeError::PostFailed);
@@ -549,7 +434,7 @@ fn inject_stroke(
 
 fn post(host: HWND, key: VirtualKey, up: bool) -> Result<(), EscapeError> {
     let message = if up { WM_KEYUP } else { WM_KEYDOWN };
-    // SAFETY: 同进程投递，不阻塞、不等待；目标句柄在上面的可见性/前台检查里已确认。
+    // SAFETY: in-process post, no blocking; the target was checked for visibility/foreground.
     unsafe {
         PostMessageW(
             Some(host),

@@ -1,14 +1,7 @@
-//! 测试用完整 ARA 宿主边界：稳定接口存储、真实 PCM 读取、reader 生命周期计数，
-//! 以及**全部**可选控制器（内容访问 / 模型更新 / 播放）与内存归档。
+//! Test-only complete ARA host boundary: stable interface storage, real PCM reads, reader
+//! lifetime counting, all optional controllers and an in-memory archive.
 //!
-//! 【为什么要把三个控制器也接上】此前它们全是 `null`：宿主只提供音频访问与归档，
-//! 于是"插件到底有没有请求播放/上报模型更新"在测试里**不可观测**，任何一处接线错误
-//! （回调签名、hostRef、生命周期）都不会被测出来。接上之后测试可以断言"请求确实到达
-//! 宿主"，也能覆盖播放/归档这两条真实路径。
-//!
-//! 【为什么不追求逐点复刻 ARA 参考宿主】本 fixture 是**最小可观测宿主**：音频读取真实、
-//! 计数真实、归档往返真实；内容访问（音符/和声/速度注解）故意回"不可用" —— 那不是
-//! 简化，是本仓插件不消费这些注解的诚实表态（真消费时再补）。
+//! Design notes: docs/backend/hifishifter-plugin/test_host.md
 
 use ara2_bridge::sys::*;
 use hifishifter_kernel::sync::RwLockExt;
@@ -18,7 +11,7 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Mutex, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 static mut ASSERT_FUNCTION: ARAAssertFunction = None;
-/// 相同 ARA generation 的测试工厂必须共享同一 assert-function 地址。
+/// Test factories of the same ARA generation must share one assert-function address.
 pub fn assert_address() -> *mut ARAAssertFunction {
     &raw mut ASSERT_FUNCTION
 }
@@ -43,18 +36,14 @@ pub struct HostFixture {
     pub planes: Vec<Vec<f32>>,
     pub created: AtomicUsize,
     pub destroyed: AtomicUsize,
-    /// 内存归档缓冲：插件写进去的 document 数据从这里原样读回（round-trip）。
+    /// In-memory archive buffer: document data the plug-in writes is read back unchanged.
     archive_bytes: Mutex<Vec<u8>>,
-    /// 播放控制器调用计数与最后一次请求的位置。
     pub playback_start: AtomicUsize,
     pub playback_stop: AtomicUsize,
     pub playback_position: AtomicUsize,
     pub playback_position_bits: AtomicU64,
-    /// 模型更新通知计数（任一 notify* 回调）。
     pub model_updates: AtomicUsize,
-    /// 内容访问查询计数。
     pub content_queries: AtomicUsize,
-    /// 归档读写计数。
     pub archive_writes: AtomicUsize,
     pub archive_reads: AtomicUsize,
     audio: Box<ARAAudioAccessControllerInterface>,
@@ -65,7 +54,6 @@ pub struct HostFixture {
 }
 
 impl HostFixture {
-    /// Box 保证宿主上下文地址稳定，即使外层测试移动所有权也不影响 reader。
     pub fn new(planes: Vec<Vec<f32>>) -> Box<Self> {
         Box::new(Self {
             planes,
@@ -143,28 +131,27 @@ impl HostFixture {
         }
     }
 
-    /// 尚未释放的 ARA 音频 reader 数量（必须为 0，否则是对象泄漏）。
+    /// Readers not yet released (must be 0, otherwise an object leaks).
     pub fn live_readers(&self) -> usize {
         self.created.load(Ordering::Acquire) - self.destroyed.load(Ordering::Acquire)
     }
 
-    /// 归档缓冲的当前内容（round-trip 断言用）。
     pub fn archived(&self) -> Vec<u8> {
         self.archive_bytes.lock_or_recover().clone()
     }
 
-    /// 上下文指针，供测试直接调用回调。
     pub fn context(&mut self) -> *mut c_void {
         (self as *mut Self).cast()
     }
 }
 
-/// 从宿主回调里的 `controllerHostRef` 取回 fixture。
+/// Recovers the fixture from the `controllerHostRef` of a host callback.
 ///
 /// # Safety
-/// 调用方保证该引用是 `HostFixture::instance()` 装进去的稳定指针，且 fixture 存活。
+/// The caller guarantees the reference is the stable pointer `HostFixture::instance()` stored
+/// and that the fixture is alive.
 unsafe fn fixture<'a>(context: *mut c_void) -> &'a HostFixture {
-    // SAFETY: 由调用方保证（见函数文档）。
+    // SAFETY: guaranteed by the caller (see the function docs).
     unsafe { &*context.cast::<HostFixture>() }
 }
 
@@ -176,7 +163,7 @@ unsafe extern "C" fn create_reader(
     if use64 != 0 {
         return std::ptr::null_mut();
     }
-    // SAFETY: 测试 fixture 持有稳定上下文到控制器销毁。
+    // SAFETY: the test fixture holds a stable context until the controller is destroyed.
     unsafe { fixture(context.cast()) }
         .created
         .fetch_add(1, Ordering::Relaxed);
@@ -189,7 +176,8 @@ unsafe extern "C" fn read_samples(
     frames: i64,
     buffers: *const *mut c_void,
 ) -> ARABool {
-    // SAFETY: fixture 及宿主 reader 在调用期间存活；缓冲由 bridge 按通道数创建。
+    // SAFETY: the fixture and host reader live during the call; the bridge creates the buffers
+    // per channel.
     let fixture = unsafe { fixture(context.cast()) };
     if position < 0 || frames < 0 || buffers.is_null() {
         return 0;
@@ -201,7 +189,7 @@ unsafe extern "C" fn read_samples(
         return 0;
     }
     for (channel, plane) in fixture.planes.iter().enumerate() {
-        // SAFETY: bridge 提供足够长度的独立输出平面。
+        // SAFETY: the bridge provides independent output planes of sufficient length.
         unsafe {
             std::ptr::copy_nonoverlapping(
                 plane.as_ptr().add(position as usize),
@@ -216,19 +204,19 @@ unsafe extern "C" fn destroy_reader(
     context: ARAAudioAccessControllerHostRef,
     _: ARAAudioReaderHostRef,
 ) {
-    // SAFETY: fixture 保留到全部 reader 已释放。
+    // SAFETY: the fixture is kept until all readers are released.
     unsafe { fixture(context.cast()) }
         .destroyed
         .fetch_add(1, Ordering::Relaxed);
 }
 
-// ── 归档：内存 round-trip ─────────────────────────────────────────────────────
+// -- Archive: in-memory round trip --
 
 unsafe extern "C" fn archive_size(
     context: ARAArchivingControllerHostRef,
     _: ARAArchiveReaderHostRef,
 ) -> usize {
-    // SAFETY: 由调用方保证的稳定 fixture 指针。
+    // SAFETY: the caller guarantees a stable fixture pointer.
     unsafe { fixture(context.cast()) }
         .archive_bytes
         .lock_or_recover()
@@ -244,7 +232,7 @@ unsafe extern "C" fn archive_read(
     if buffer.is_null() {
         return 0;
     }
-    // SAFETY: 由调用方保证的稳定 fixture 指针。
+    // SAFETY: the caller guarantees a stable fixture pointer.
     let fixture = unsafe { fixture(context.cast()) };
     let archive = fixture.archive_bytes.lock_or_recover();
     let Some(end) = offset.checked_add(size) else {
@@ -253,7 +241,8 @@ unsafe extern "C" fn archive_read(
     if end > archive.len() {
         return 0;
     }
-    // SAFETY: 已确认 [offset, end) 落在归档缓冲内，buffer 由宿主提供 size 字节可写空间。
+    // SAFETY: [offset, end) is inside the archive buffer; the host provides `size` writable
+    // bytes in `buffer`.
     unsafe {
         std::ptr::copy_nonoverlapping(archive.as_ptr().add(offset), buffer, size);
     }
@@ -270,7 +259,7 @@ unsafe extern "C" fn archive_write(
     if data.is_null() {
         return 0;
     }
-    // SAFETY: 由调用方保证的稳定 fixture 指针。
+    // SAFETY: the caller guarantees a stable fixture pointer.
     let fixture = unsafe { fixture(context.cast()) };
     let mut archive = fixture.archive_bytes.lock_or_recover();
     let Some(end) = offset.checked_add(size) else {
@@ -279,7 +268,8 @@ unsafe extern "C" fn archive_write(
     if archive.len() < end {
         archive.resize(end, 0);
     }
-    // SAFETY: 已确认 [offset, end) 在（可能刚扩容的）缓冲内，data 由宿主提供 size 字节可读空间。
+    // SAFETY: [offset, end) is inside the (possibly just grown) buffer; the host provides `size`
+    // readable bytes in `data`.
     unsafe {
         std::ptr::copy_nonoverlapping(data, archive.as_mut_ptr().add(offset), size);
     }
@@ -294,14 +284,14 @@ unsafe extern "C" fn archive_id(
     c"org.hifishifter.test".as_ptr()
 }
 
-// ── 内容访问：诚实的"不可用" ─────────────────────────────────────────────────
+// -- Content access: honestly "unavailable" --
 
-/// 记一次内容查询并回"不可用"（0）。
+/// Counts one content query; callers answer "unavailable" (0).
 ///
 /// # Safety
-/// `context` 必须是稳定的 fixture 指针。
+/// `context` must be the stable fixture pointer.
 unsafe fn count_content_query(context: *mut c_void) {
-    // SAFETY: 由调用方保证。
+    // SAFETY: guaranteed by the caller.
     unsafe { fixture(context) }
         .content_queries
         .fetch_add(1, Ordering::Relaxed);
@@ -312,7 +302,7 @@ unsafe extern "C" fn content_unavailable_musical(
     _: ARAMusicalContextHostRef,
     _: ARAContentType,
 ) -> ARABool {
-    // SAFETY: 由调用方保证的稳定 fixture 指针。
+    // SAFETY: the caller guarantees a stable fixture pointer.
     unsafe { count_content_query(context.cast()) };
     0
 }
@@ -321,7 +311,7 @@ unsafe extern "C" fn content_unavailable_audio(
     _: ARAAudioSourceHostRef,
     _: ARAContentType,
 ) -> ARABool {
-    // SAFETY: 由调用方保证的稳定 fixture 指针。
+    // SAFETY: the caller guarantees a stable fixture pointer.
     unsafe { count_content_query(context.cast()) };
     0
 }
@@ -330,7 +320,7 @@ unsafe extern "C" fn content_grade_musical(
     _: ARAMusicalContextHostRef,
     _: ARAContentType,
 ) -> ARAContentGrade {
-    // SAFETY: 由调用方保证的稳定 fixture 指针。
+    // SAFETY: the caller guarantees a stable fixture pointer.
     unsafe { count_content_query(context.cast()) };
     0
 }
@@ -339,7 +329,7 @@ unsafe extern "C" fn content_grade_audio(
     _: ARAAudioSourceHostRef,
     _: ARAContentType,
 ) -> ARAContentGrade {
-    // SAFETY: 由调用方保证的稳定 fixture 指针。
+    // SAFETY: the caller guarantees a stable fixture pointer.
     unsafe { count_content_query(context.cast()) };
     0
 }
@@ -349,7 +339,7 @@ unsafe extern "C" fn create_null_reader_musical(
     _: ARAContentType,
     _: *const ARAContentTimeRange,
 ) -> ARAContentReaderHostRef {
-    // SAFETY: 由调用方保证的稳定 fixture 指针。
+    // SAFETY: the caller guarantees a stable fixture pointer.
     unsafe { count_content_query(context.cast()) };
     std::ptr::null_mut()
 }
@@ -359,7 +349,7 @@ unsafe extern "C" fn create_null_reader_audio(
     _: ARAContentType,
     _: *const ARAContentTimeRange,
 ) -> ARAContentReaderHostRef {
-    // SAFETY: 由调用方保证的稳定 fixture 指针。
+    // SAFETY: the caller guarantees a stable fixture pointer.
     unsafe { count_content_query(context.cast()) };
     std::ptr::null_mut()
 }
@@ -382,14 +372,12 @@ unsafe extern "C" fn destroy_content_reader(
 ) {
 }
 
-// ── 模型更新：全部计数 ───────────────────────────────────────────────────────
+// -- Model updates: all counted --
 
-/// 记一次模型更新通知。
-///
 /// # Safety
-/// `context` 必须是稳定的 fixture 指针。
+/// `context` must be the stable fixture pointer.
 unsafe fn count_model_update(context: *mut c_void) {
-    // SAFETY: 由调用方保证。
+    // SAFETY: guaranteed by the caller.
     unsafe { fixture(context) }
         .model_updates
         .fetch_add(1, Ordering::Relaxed);
@@ -401,7 +389,7 @@ unsafe extern "C" fn model_update_analysis_progress(
     _: ARAAnalysisProgressState,
     _: f32,
 ) {
-    // SAFETY: 由调用方保证的稳定 fixture 指针。
+    // SAFETY: the caller guarantees a stable fixture pointer.
     unsafe { count_model_update(context.cast()) };
 }
 unsafe extern "C" fn model_update_source(
@@ -410,7 +398,7 @@ unsafe extern "C" fn model_update_source(
     _: *const ARAContentTimeRange,
     _: ARAContentUpdateFlags,
 ) {
-    // SAFETY: 由调用方保证的稳定 fixture 指针。
+    // SAFETY: the caller guarantees a stable fixture pointer.
     unsafe { count_model_update(context.cast()) };
 }
 unsafe extern "C" fn model_update_modification(
@@ -419,7 +407,7 @@ unsafe extern "C" fn model_update_modification(
     _: *const ARAContentTimeRange,
     _: ARAContentUpdateFlags,
 ) {
-    // SAFETY: 由调用方保证的稳定 fixture 指针。
+    // SAFETY: the caller guarantees a stable fixture pointer.
     unsafe { count_model_update(context.cast()) };
 }
 unsafe extern "C" fn model_update_region(
@@ -428,24 +416,24 @@ unsafe extern "C" fn model_update_region(
     _: *const ARAContentTimeRange,
     _: ARAContentUpdateFlags,
 ) {
-    // SAFETY: 由调用方保证的稳定 fixture 指针。
+    // SAFETY: the caller guarantees a stable fixture pointer.
     unsafe { count_model_update(context.cast()) };
 }
 unsafe extern "C" fn model_update_document(context: ARAModelUpdateControllerHostRef) {
-    // SAFETY: 由调用方保证的稳定 fixture 指针。
+    // SAFETY: the caller guarantees a stable fixture pointer.
     unsafe { count_model_update(context.cast()) };
 }
 
-// ── 播放：计数 + 记录最后一次请求 ────────────────────────────────────────────
+// -- Playback: count and record the last request --
 
 unsafe extern "C" fn playback_start(context: ARAPlaybackControllerHostRef) {
-    // SAFETY: 由调用方保证的稳定 fixture 指针。
+    // SAFETY: the caller guarantees a stable fixture pointer.
     unsafe { fixture(context.cast()) }
         .playback_start
         .fetch_add(1, Ordering::Relaxed);
 }
 unsafe extern "C" fn playback_stop(context: ARAPlaybackControllerHostRef) {
-    // SAFETY: 由调用方保证的稳定 fixture 指针。
+    // SAFETY: the caller guarantees a stable fixture pointer.
     unsafe { fixture(context.cast()) }
         .playback_stop
         .fetch_add(1, Ordering::Relaxed);
@@ -454,7 +442,7 @@ unsafe extern "C" fn playback_set_position(
     context: ARAPlaybackControllerHostRef,
     position: ARATimePosition,
 ) {
-    // SAFETY: 由调用方保证的稳定 fixture 指针。
+    // SAFETY: the caller guarantees a stable fixture pointer.
     let fixture = unsafe { fixture(context.cast()) };
     fixture.playback_position.fetch_add(1, Ordering::Relaxed);
     fixture
@@ -466,13 +454,13 @@ unsafe extern "C" fn playback_cycle_range(
     _: ARATimePosition,
     _: ARATimeDuration,
 ) {
-    // SAFETY: 由调用方保证的稳定 fixture 指针。
+    // SAFETY: the caller guarantees a stable fixture pointer.
     unsafe { fixture(context.cast()) }
         .playback_position
         .fetch_add(1, Ordering::Relaxed);
 }
 unsafe extern "C" fn playback_enable_cycle(context: ARAPlaybackControllerHostRef, _: ARABool) {
-    // SAFETY: 由调用方保证的稳定 fixture 指针。
+    // SAFETY: the caller guarantees a stable fixture pointer.
     unsafe { fixture(context.cast()) }
         .playback_position
         .fetch_add(1, Ordering::Relaxed);

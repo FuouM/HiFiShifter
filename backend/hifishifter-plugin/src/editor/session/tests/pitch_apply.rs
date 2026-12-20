@@ -1,7 +1,8 @@
 use super::*;
 use hifishifter_plugin_core::sync;
 
-/// 同一ARA源ID换为不同PCM后，原线从57重建为69，保留目标60；不靠读取原线推动分析。
+/// After the same ARA source ID is swapped for a different PCM, the original line rebuilds from
+/// 57 to 69 and the target 60 is kept; analysis is not driven by reading the original line.
 #[test]
 fn same_host_source_identity_changed_pcm_invalidates_original_pitch_without_reload() {
     let (mut model, owners, _ids) = task34_world_fixture();
@@ -92,11 +93,9 @@ fn same_host_source_identity_changed_pcm_invalidates_original_pitch_without_relo
         document.revision.fetch_add(1, Ordering::AcqRel);
         document.render_epoch.fetch_add(1, Ordering::AcqRel);
     }
-    // 【内容换代必须由发布方声明】见 `ClipContentIdentity`：内容键读的是身份里的
-    // 代次，而代次只有发布方知道（此前靠"物化文件名变了"间接表达 —— 那是把文件
-    // 系统的实现细节当成内容身份，一旦身份改成稳定的源 ID 就失效）。
-    // 【为什么在事务之外】它要拿 region 表的锁；在持有文档事务时去拿，会把
-    // "transaction → region_rows" 这条锁序变成两把锁互相等待。
+    // The publisher must declare the content generation (see `ClipContentIdentity`); do it
+    // outside the transaction: it takes the region table lock, and taking it while holding the
+    // document transaction would make "transaction -> region_rows" a mutual wait.
     assert!(
         model.note_source_content_changed("ara://source"),
         "the fixture publishes this source"
@@ -140,7 +139,8 @@ fn same_host_source_identity_changed_pcm_invalidates_original_pitch_without_relo
     drop(timeline);
     document.close();
 }
-/// 真actor的自动调度消费快速写入/undo/redo，不调用手工render函数冒充自动应用。
+/// The real actor's automatic scheduling consumes fast writes/undo/redo; no manual render
+/// function stands in for automatic apply.
 #[test]
 fn automatic_audio_uses_latest_edit_and_follows_undo_redo_without_ui() {
     let (_model, owner, _identity) = fixture();
@@ -198,7 +198,8 @@ fn automatic_audio_uses_latest_edit_and_follows_undo_redo_without_ui() {
             silence_flags: 0,
             channel_buffers: planes.as_mut_ptr(),
         };
-        // SAFETY: 两个四帧可写平面完整覆盖copy_block，owner与snapshot仍存活。
+        // SAFETY: both four-frame writable planes fully cover copy_block; owner and snapshot
+        // are alive.
         assert!(unsafe {
             owner.snapshots[0].copy_block(0, 44100, &mut crate::audio_abi::output_bus(&mut bus), 4)
         });
@@ -252,12 +253,14 @@ fn automatic_audio_uses_latest_edit_and_follows_undo_redo_without_ui() {
     );
     editor.close();
 }
-/// WORLD自动作业实际改变音高；频率从输出PCM独立自相关估算，不读参数分析结果。
+/// The WORLD automatic job really changes pitch; frequency is estimated independently by
+/// autocorrelation of the output PCM, not from the parameter analysis result.
 #[test]
 fn automatic_world_pitch_changes_real_pcm_without_manual_submit() {
     world_pitch_case(true);
 }
-/// 分析前落笔也需自动收敛，不依赖GUI不停请求get_param_frames才能供修音音频。
+/// A stroke before analysis must also converge automatically, without the GUI repeatedly
+/// requesting get_param_frames to supply tuned audio.
 #[test]
 fn early_pitch_waits_for_analysis_and_applies_without_ui_polling() {
     world_pitch_case(false);
@@ -284,7 +287,8 @@ fn world_pitch_case(wait_for_analysis: bool) {
     let samples: Vec<f32> = (0..88200)
         .map(|n| {
             let phase = 2. * std::f64::consts::PI * 220. * n as f64 / 44100.;
-            // 与既有WORLD oracle相同的有声谐波结构；三谐波被Harvest判为清音。
+            // Same voiced harmonic structure as the existing WORLD oracle; three harmonics are
+            // judged unvoiced by Harvest.
             (1..=16)
                 .map(|harmonic| (phase * harmonic as f64).sin() * 0.2 / harmonic as f64)
                 .sum::<f64>() as f32
@@ -374,9 +378,8 @@ fn world_pitch_case(wait_for_analysis: bool) {
             "接受后的算法必须WORLD"
         );
         assert_eq!(accepted.params["track"].pitch_edit[100], 64.);
-        // 【T2：派生数组不再进编辑通道】`EditState::params` 只承载用户曲线；
-        // 原线住在文档的基线层，判据因此从"编辑态里有没有 pitch_orig"改成
-        // "这一代的基线是否已就绪"。
+        // T2: derived arrays no longer enter the edit channel (`EditState::params` carries user
+        // curves only); the criterion is "is this generation's baseline ready".
         if wait_for_analysis {
             assert!(
                 document.baseline_is_ready("track"),
@@ -401,7 +404,8 @@ fn world_pitch_case(wait_for_analysis: bool) {
         silence_flags: 0,
         channel_buffers: planes.as_mut_ptr(),
     };
-    // SAFETY: 两个8820帧平面存活，读取实际已经由actor发布的0.5秒起输出。
+    // SAFETY: both 8820-frame planes are alive; reads the output the actor actually published,
+    // starting at 0.5 s.
     assert!(unsafe {
         owner.snapshots[0].copy_block(
             22050,
@@ -434,15 +438,11 @@ fn world_pitch_case(wait_for_analysis: bool) {
     );
     editor.close();
 }
-/// 原线还没到齐时：用户的曲线必须照常保存，而"缺原线"不能被当成"不用处理"。
-///
-/// 【为什么断言静态判据，而不是"`apply` 必须失败"】门禁是**动态**读数（"这份内容还
-/// 产不产得出来"），它会随调度时机变化 —— 拿它去钉"不能假报已应用"，测出来的只会
-/// 是时序（同一条理由写在 `effect_only_analysis_gate_does_not_block_none_or_plain_mix`
-/// 的说明里；动态那一半由内核侧的 `a_root_whose_line_can_never_be_produced_stops_blocking_the_render`
-/// 钉住）。这里钉两件**静态**事实：曲线进了权威、并被记成显式编辑；而原线仍然缺席
-/// —— 也就是"缺原线"没有被当成"不用处理"（"这条 clip 仍要求处理器渲染"由
-/// `effect_only_analysis_gate_does_not_block_none_or_plain_mix` 单独钉住）。
+/// While the original line is incomplete the user's curve is still saved, and "missing original
+/// line" is not read as "nothing to process". Asserts static facts (the curve is in the
+/// authority and recorded as an explicit edit; the original line is still absent), because the
+/// gate is dynamic and would only test timing (see
+/// `effect_only_analysis_gate_does_not_block_none_or_plain_mix`).
 #[test]
 fn pending_pitch_analysis_keeps_the_curve_and_still_needs_the_original_line() {
     let (_model, owner, _identity) = fixture();
@@ -456,8 +456,8 @@ fn pending_pitch_analysis_keeps_the_curve_and_still_needs_the_original_line() {
         timeline.tracks[0].compose_enabled = true;
         timeline.tracks[0].id.clone()
     };
-    // 用户画线走**真实写入路径**（与 `write_authority_frames` 同一个函数）：曲线只进
-    // 权威，显示由权威合成。
+    // The user draws through the real write path (same as `write_authority_frames`): the curve
+    // enters the authority only and display is composed from it.
     {
         let document = editor.document().expect("ARA 会话必须有文档");
         let host_root = root
@@ -484,16 +484,10 @@ fn pending_pitch_analysis_keeps_the_curve_and_still_needs_the_original_line() {
     );
     editor.close();
 }
-/// 文档键与本投影键不同、**投影指纹也不同** ⇒ **一个键都不写**。
-///
-/// 【为什么这两种失配必须分开】「两份时间线的 clip 集合不同」是**还没对齐**，丢键只会
-/// 把「等一次对齐」记成「要重组装」，而重组装要等的正是那份永远等不到的输入 —— 界面于是
-/// 把原线画成「未组装」的半透明状态。只有「同一份投影、不同内容/几何」才是真的需要重组装。
-///
-/// 【为什么分叉时也不能写"本投影的键"】曲线与「它属于哪一份布局」是不可分割的一对
-/// （见 `pitch_ledger`）。上一轮这里写入了 `pitch_orig_key = Some(local_content)` 却没有
-/// 对应的曲线 —— 比丢键更糟：丢键至少会触发一次组装，而"键在、曲线不在"让这条根永久
-/// 停在"已组装"上，界面画的是上一份布局的线。
+/// Document key differs from this projection's key **and the projection fingerprint differs**:
+/// write **no key at all**. The two mismatches must be told apart (clip sets differ = not
+/// aligned yet; dropping the key would record that as "needs re-assembly"), and writing "this
+/// projection's key" without a matching curve is worse than dropping it (see `pitch_ledger`).
 #[test]
 fn a_projection_divergence_writes_no_key() {
     let (_model, owner, _id) = fixture();
@@ -511,7 +505,7 @@ fn a_projection_divergence_writes_no_key() {
         root.clone(),
         TrackParamsState {
             pitch_orig_key: Some("document-key".into()),
-            // 与本地指纹不同 ⇒ 两份投影覆盖的 clip 集合不一样。
+            // Fingerprint differs from the local one: the projections cover different clip sets.
             pitch_projection_fingerprint: Some(local_fingerprint ^ 0xffff),
             ..Default::default()
         },
@@ -533,15 +527,9 @@ fn a_projection_divergence_writes_no_key() {
     );
 }
 
-/// **回归：同一份投影、不同内容键 ⇒ 记"在等一次组装"，但键保留。**
-///
-/// 【为什么不再丢键】`pitch_orig_key` 为 `None` 只该表示"这条根真的还没有任何原线
-/// 数据"（I6）。用它表达"需要重组装"会让 `get_param_frames` 回一份空 `orig`
-/// （前端按"同窗口空响应"保留旧数组，于是界面与后端各说一份），也让渲染门禁以
-/// "键为空"为据把这条轨静音到组装跑完为止。
-///
-/// 【重组装不会因此被跳过】`build_pitch_job` 拿本投影**现算**的内容键与 entry 里的
-/// 旧键比，两者不同就排一次组装 —— 与键是否为空无关。
+/// **Regression: same projection, different content key: record "waiting for an assembly" but
+/// keep the key.** `pitch_orig_key == None` only means "no original-line data at all" (I6);
+/// re-assembly is not skipped because `build_pitch_job` compares the freshly computed key.
 #[test]
 fn a_key_mismatch_inside_one_projection_keeps_the_line_and_records_the_wait() {
     let (_model, owner, _id) = fixture();
@@ -574,7 +562,7 @@ fn a_key_mismatch_inside_one_projection_keeps_the_line_and_records_the_wait() {
         .pitch_orig_pending_since_ms
         .expect("等待必须有起点，否则「等了多久」无从回答");
 
-    // 超过预算：宁可显示一份旧原线，也不要把线整条变灰。
+    // Over budget: better to show an old original line than grey the whole line out.
     let stale = super::import::session_now_ms()
         .saturating_sub(super::import::ASSEMBLY_PENDING_BUDGET_MS + 1);
     editor
@@ -594,16 +582,10 @@ fn a_key_mismatch_inside_one_projection_keeps_the_line_and_records_the_wait() {
     );
 }
 
-/// **回归：参数版本必须随"基线真的换了"前进，且稳态下不动。**
-///
-/// 【为什么这条是症状一的根因读数】时间线载荷里的 `params_revision` 此前复用
-/// `generation` —— 一个只有**参数写入**才会前进的编辑计数器。拉伸一个 item 只改
-/// 几何，于是版本不动 ⇒ 前端不重取 ⇒ 原始音高线（虚线）停在旧数组上，直到用户
-/// 再画一笔才"突然"恢复。
-///
-/// 另一半同样重要：稳态必须**彻底 no-op**。`complete_cached_analysis` 被每次
-/// `get_timeline_state` 与每轮渲染入口调用，若它无条件推进版本，参数编辑器会为一个
-/// 没变的窗口反复取数（现场读数 `ui.fetch.repeat` 同一窗口每秒 6 次）。
+/// **Regression: the parameter version must advance when the baseline really changed and stay
+/// put in steady state.** The payload's `params_revision` used to reuse `generation`, which only
+/// parameter writes advance, so a stretch did not make the frontend re-fetch (symptom one);
+/// steady state must be a complete no-op or the editor re-fetches an unchanged window.
 #[test]
 fn a_baseline_publication_advances_the_params_revision() {
     let (_model, owner, _id) = fixture();
@@ -622,10 +604,8 @@ fn a_baseline_publication_advances_the_params_revision() {
     );
 }
 
-/// **回归：时间线载荷带的是参数版本，不是编辑代次。**
-///
-/// 【为什么要钉在载荷上】计数器对了、但载荷仍旧读 `generation` 的话，症状一原样不动 ——
-/// 前端读的是载荷里的那个数。这条同时钉住"纯轮询不推进"（同一个数原样返回）。
+/// **Regression: the timeline payload carries the parameter version, not the edit generation**
+/// (the frontend reads the number in the payload); also pins that pure polling does not advance.
 #[test]
 fn the_timeline_payload_carries_the_params_revision() {
     let (_model, owner, _id) = fixture();
@@ -644,14 +624,14 @@ fn the_timeline_payload_carries_the_params_revision() {
         Some(editor.params_revision()),
         "载荷里的参数版本必须就是会话里那一个"
     );
-    // 纯轮询：版本不动。
+    // Pure polling: the version stays.
     let second = call(&editor, &sink, &rx, 2, "get_timeline_state", json!({}));
     assert_eq!(
         second["params_revision"].as_u64(),
         first["params_revision"].as_u64(),
         "纯轮询不得推进参数版本"
     );
-    // 基线换了：载荷必须跟着前进（前端据此推进 `paramsEpoch` 并重取）。
+    // Baseline changed: the payload must advance (the frontend advances `paramsEpoch`, re-fetches).
     editor.note_analysis_baseline_published(true);
     let third = call(&editor, &sink, &rx, 3, "get_timeline_state", json!({}));
     assert!(

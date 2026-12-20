@@ -1,13 +1,12 @@
-//! `assigned_timeline` 的保留规则回归。
+//! Regression of the retention rules of `assigned_timeline`.
 
 use super::*;
 use hifishifter_plugin_core::sync;
 
-/// 空 folder 轨 / 只有静音 item 的子轨仍须作为参数根存在。
-///
-/// 【回归】旧实现先按 region 筛 clip，再丢掉**所有**没有 clip 的轨道 —— 于是一个
-/// 被宿主分配了 sequence、当前却没有 clip 的轨道会整条消失，用户看到"轨道没了"。
-/// 这与 `add_group_view_tracks` 的既有口径（空父轨也能承载参数组算法）直接矛盾。
+/// An empty folder track / a child track with only muted items must still exist as a parameter
+/// root. Regression: the old code filtered clips by region and then dropped all tracks without
+/// clips, so a track assigned a sequence but currently without clips vanished ("the track is
+/// gone"), contradicting `add_group_view_tracks`.
 #[test]
 fn a_sequence_without_clips_still_yields_a_parameter_root() {
     let (model, owners, _ids) = crate::test_support::workspace_fixture();
@@ -48,8 +47,8 @@ fn a_sequence_without_clips_still_yields_a_parameter_root() {
     );
     assert_eq!(timeline.clips.len(), 1, "空轨道不带来任何 clip");
 
-    // 反向：**没有**被分配 sequence 的空轨道仍然要被剔除，否则等于把整张文档
-    // 交给了空 renderer（旧的"零分配只能看零轨道"约束不能被这次改动放宽）。
+    // Reverse: an empty track with no assigned sequence is still dropped (the old "zero
+    // assignment sees zero tracks" constraint must not be relaxed).
     document
         .sequence_track_index
         .lock_or_recover()

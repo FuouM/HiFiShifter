@@ -1,23 +1,21 @@
 use super::*;
 use std::sync::atomic::{AtomicU32, Ordering};
-/// 新旧版本边界与未知字符串明确区分，未来minor不能误按小数比较。
-///
-/// 【为什么把边界单独钉住】它是官方头文件文档化的区间（`v7.80 and earlier` /
-/// `v7.81 and later`），取错一边就会把"权威的轴"读错，而表现是"拖了滑杆但淡变
-/// 没变"这种很难归因的现象。字符串格式取自头文件里 `GetAppVersion` 的注释。
+/// Old/new version boundary and unknown strings are told apart; a future minor must not be
+/// compared as a decimal. The boundary is documented in the official header (`v7.80 and
+/// earlier` / `v7.81 and later`); the wrong side reads the wrong fade axis.
 #[test]
 fn fade_axis_version_boundary_does_not_guess_unknown_versions() {
-    // 边界两侧：正好 7.80 是旧轴，正好 7.81 是新轴。
+    // Both sides of the boundary: exactly 7.80 is the old axis, 7.81 the new axis.
     assert_eq!(new_fade_axes("7.80/x64"), Some(false));
     assert_eq!(new_fade_axes("7.81/x64"), Some(true));
-    // 头文件列出的平台后缀形态。
+    // Platform suffix forms listed in the header.
     assert_eq!(new_fade_axes("7.80/macOS-arm64"), Some(false));
     assert_eq!(new_fade_axes("7.81/linux-x86_64"), Some(true));
     assert_eq!(new_fade_axes("7.81"), Some(true));
-    // minor 必须按整数比较：7.100 不是 7.10。
+    // The minor must compare as an integer: 7.100 is not 7.10.
     assert_eq!(new_fade_axes("7.100+dev1005/x64"), Some(true));
     assert_eq!(new_fade_axes("8.0"), Some(true));
-    // 读不出来 → None → 上层保持只读，不猜。
+    // Unreadable -> None -> upper layer stays read-only, no guessing.
     assert_eq!(new_fade_axes("unknown"), None);
     assert_eq!(new_fade_axes(""), None);
 }
@@ -34,8 +32,8 @@ struct Host {
 }
 unsafe extern "system" fn query(this: *mut c_void, iid: *const u8, out: *mut *mut c_void) -> i32 {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `0` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: a panic across this host-called entry aborts the host; catch it, return
+        // `0` and log (uniform rule, thread-model.md).
         crate::guard_ffi(0, || {
             let expected = [
                 0x36, 0x5e, 0x65, 0x79, 0xee, 0x77, 0x67, 0x42, 0xa5, 0x73, 0xfe, 0xf7, 0x49, 0x12,
@@ -54,8 +52,8 @@ unsafe extern "system" fn query(this: *mut c_void, iid: *const u8, out: *mut *mu
 }
 unsafe extern "system" fn add(this: *mut c_void) -> u32 {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `0` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: a panic across this host-called entry aborts the host; catch it, return
+        // `0` and log (uniform rule, thread-model.md).
         crate::guard_ffi(0, || unsafe {
             (&*this.cast::<Host>()).refs.fetch_add(1, Ordering::AcqRel) + 1
         })
@@ -63,8 +61,8 @@ unsafe extern "system" fn add(this: *mut c_void) -> u32 {
 }
 unsafe extern "system" fn release(this: *mut c_void) -> u32 {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `0` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: a panic across this host-called entry aborts the host; catch it, return
+        // `0` and log (uniform rule, thread-model.md).
         crate::guard_ffi(0, || unsafe {
             (&*this.cast::<Host>()).refs.fetch_sub(1, Ordering::AcqRel) - 1
         })
@@ -81,8 +79,8 @@ unsafe extern "C" fn state(project: *mut c_void) -> i32 {
 }
 unsafe extern "system" fn api(_: *mut c_void, name: *const c_char) -> *mut c_void {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `std::ptr::null_mut()` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: a panic across this host-called entry aborts the host; catch it, return
+        // `null_mut()` and log (uniform rule, thread-model.md).
         crate::guard_ffi(std::ptr::null_mut(), || {
             match unsafe { std::ffi::CStr::from_ptr(name) }.to_bytes() {
                 b"GetPlayPositionEx" => position as *const () as *mut c_void,
@@ -95,8 +93,8 @@ unsafe extern "system" fn api(_: *mut c_void, name: *const c_char) -> *mut c_voi
 }
 unsafe extern "system" fn parent(this: *mut c_void, selector: u32) -> *mut c_void {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `std::ptr::null_mut()` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: a panic across this host-called entry aborts the host; catch it, return
+        // `null_mut()` and log (uniform rule, thread-model.md).
         crate::guard_ffi(std::ptr::null_mut(), || {
             if selector == 3 {
                 unsafe { (&*this.cast::<Host>()).project.cast() }
@@ -114,8 +112,8 @@ unsafe extern "system" fn extended(
     _: *mut c_void,
 ) -> *mut c_void {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `std::ptr::null_mut()` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: a panic across this host-called entry aborts the host; catch it, return
+        // `null_mut()` and log (uniform rule, thread-model.md).
         crate::guard_ffi(std::ptr::null_mut(), std::ptr::null_mut)
     }
 }
@@ -136,8 +134,8 @@ unsafe extern "C" fn reentrant_state(_: *mut c_void) -> i32 {
 }
 unsafe extern "system" fn reentrant_api(this: *mut c_void, name: *const c_char) -> *mut c_void {
     {
-        // 【FFI 守卫】本入口被宿主调用：panic 越界 = abort（宿主崩溃）。
-        // 拦成 `std::ptr::null_mut()` 并记日志 —— 全部入口的统一纪律（thread-model.md）。
+        // FFI guard: a panic across this host-called entry aborts the host; catch it, return
+        // `null_mut()` and log (uniform rule, thread-model.md).
         crate::guard_ffi(std::ptr::null_mut(), || {
             if unsafe { std::ffi::CStr::from_ptr(name) }.to_bytes() == b"GetPlayStateEx" {
                 reentrant_state as *const () as *mut c_void
@@ -147,7 +145,8 @@ unsafe extern "system" fn reentrant_api(this: *mut c_void, name: *const c_char) 
         })
     }
 }
-/// state读取关闭文档后必须停止，strong host引用不能保活project。
+/// State reads must stop after the document closes; a strong host reference must not keep the
+/// project alive.
 #[test]
 fn task38a_transport_reentry_revokes_the_next_project_getter() {
     REVOKED.set(false);
@@ -178,8 +177,9 @@ fn task38a_transport_reentry_revokes_the_next_project_getter() {
         "重入关闭必须丢弃本次transport结果"
     );
 }
-/// 通过真实QI/函数表适配测试所属project、pause/stop区别、引用平衡和跨线程拒绝。
-// 测试故意改写fixture的state来验证transport读取，旧值不再读取。
+/// Real QI / function-table adaptation: owning project, pause vs stop, reference balance and
+/// cross-thread rejection.
+// The test rewrites fixture state on purpose to verify transport reads.
 #[allow(unused_assignments)]
 #[test]
 fn bound_project_transport_uses_actual_position_and_never_calls_from_a_worker() {
@@ -200,7 +200,8 @@ fn bound_project_transport_uses_actual_position_and_never_calls_from_a_worker() 
     assert_eq!(client.sample(|| true).unwrap(), (4.5, false));
     project.state = 0;
     assert_eq!(client.sample(|| true).unwrap(), (1.0, false));
-    // client中的project是fixture稳定地址；不得换用active project或GetPlayPosition2Ex。
+    // The client's project is the fixture's stable address; do not use the active project or
+    // GetPlayPosition2Ex.
     std::thread::scope(|scope| {
         assert!(scope
             .spawn(|| client.sample(|| true))
@@ -211,11 +212,9 @@ fn bound_project_transport_uses_actual_position_and_never_calls_from_a_worker() 
     drop(client);
     assert_eq!(host.refs.load(Ordering::Acquire), 1);
 }
-/// 从别的线程调用宿主必须**成功**，前提是宿主线程在泵。
-///
-/// 【为什么这条是整套改造的验收用例】上面那条只证明了"不在宿主线程上会被
-/// 拒绝"——那正是 Linux 上所有命令失败的原因。这里补上另一半：投递回宿主线程
-/// 之后，同一个调用要给出与同线程调用**完全一样**的读数。
+/// A host call from another thread must succeed while the host thread pumps: after marshaling
+/// back to the host thread the call must read exactly as a same-thread call (the other half of
+/// the "rejected off the host thread" test above).
 #[test]
 fn a_worker_thread_reaches_the_host_through_the_pump() {
     let mut project = Project {
@@ -238,7 +237,7 @@ fn a_worker_thread_reaches_the_host_through_the_pump() {
             let _ = sender.send(client.sample(|| true));
         })
     };
-    // 本线程扮演宿主 model/UI 线程：一直泵，直到拿到结果。
+    // This thread plays the host model/UI thread: pump until the result arrives.
     let mut reading = None;
     for _ in 0..2_000 {
         crate::host::marshal::pump();
