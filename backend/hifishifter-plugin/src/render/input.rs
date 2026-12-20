@@ -10,7 +10,7 @@
 
 use super::snapshot::{mix_plain_regions, PlaybackSnapshot};
 use super::source::{source_content_stamp, SourcePcm};
-use crate::ara::AraPlaybackRegion;
+use hifishifter_ara::mapping::AraPlaybackRegion;
 use hifishifter_kernel::mixdown::{
     clip_source_read, render_mixdown_with_pcm, MixdownOptions, MixdownPcm, QualityPreset,
     SourceIdentity, SourceRead,
@@ -691,7 +691,7 @@ impl RenderInput {
             .checked_add(outputs)
             .and_then(|bytes| bytes.checked_add(working))
             .ok_or("render memory size overflow")?;
-        let budget = super::budget::global_budget();
+        let budget = hifishifter_capture::budget::global_budget();
         let mut batch = budget.reserve(required).ok_or_else(|| {
             format!(
                 "render PCM budget exceeded: required={required} used={} limit={}",

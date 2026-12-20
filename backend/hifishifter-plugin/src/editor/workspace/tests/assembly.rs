@@ -9,7 +9,7 @@ use super::*;
 /// 只是局部信息缺失：保留 ARA 自己声明的淡化，其余照常渲染。
 #[test]
 fn a_delegated_fade_without_host_geometry_degrades_instead_of_failing() {
-    use crate::ara::AraPlaybackRegion;
+    use hifishifter_ara::mapping::AraPlaybackRegion;
     let model = ModelHandle::new();
     let document = model.session();
     // 一个已认领的 clip：`clip_ids` 把 region key 映射到它的 id。
@@ -103,7 +103,7 @@ fn assembly_spans_supply_media_identity_without_region_items() {
 /// **回归：映射侧的边仍然是回退，且与装配冲突时以装配为准。**
 #[test]
 fn region_items_remain_the_fallback_media_edge() {
-    use crate::ara::AraPlaybackRegion;
+    use hifishifter_ara::mapping::AraPlaybackRegion;
     let document = DocumentSession::new(40_011);
     let key = 0x88_u64;
     let mut region = AraPlaybackRegion::default();

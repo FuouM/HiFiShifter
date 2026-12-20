@@ -17,7 +17,7 @@ use hifishifter_kernel::editor::host::{EditorHost, HostCapabilities, HostKind};
 /// Capture 后端。
 ///
 /// 【为什么是无状态单元结构】与 ARA-only 后端同一个理由：它需要的一切都在别处 ——
-/// 素材在 `crate::capture::CaptureStore` 里，播放位置在 `ProcessContext` 里，
+/// 素材在 `hifishifter_capture::CaptureStore` 里，播放位置在 `ProcessContext` 里，
 /// 工程率在 `setupProcessing` 里。保持无状态意味着它没有生命周期，也就没有
 /// "后端失效"这一类 bug。
 #[derive(Debug, Default, Clone, Copy)]

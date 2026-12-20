@@ -2,8 +2,7 @@
 //
 // 从系统剪贴板读取 Reaper 的 "REAPERMedia" 自定义格式数据，
 // 解析并导入到当前时间线。
-// 优先检测 "Standard MIDI File" 格式并作为 MIDI 导入。
-// 支持 Windows / macOS / Linux (X11 & Wayland)。
+// 平台读取在共享剪贴板 crate（`hifishifter_clipboard::reaper_media`）。
 
 use crate::reaper_import;
 use crate::state::AppState;
@@ -49,111 +48,6 @@ fn merge_extra_curve_entry(
 }
 
 // ---------------------------------------------------------------------------
-// 平台特定的剪贴板读取
-// ---------------------------------------------------------------------------
-
-/// Windows: 通过 clipboard-win 读取自定义格式 "REAPERMedia"。
-#[cfg(target_os = "windows")]
-pub(super) fn read_reaper_clipboard() -> Result<Vec<u8>, String> {
-    use clipboard_win::{raw, register_format};
-
-    let format =
-        register_format("REAPERMedia").ok_or_else(|| "clipboard_format_not_found".to_string())?;
-
-    hifishifter_clipboard::system_clipboard::clipboard_session(|_clip| {
-        let size = raw::size(format.get()).ok_or_else(|| "clipboard_empty".to_string())?;
-
-        let mut buf = vec![0u8; size.get()];
-        let bytes_read = raw::get(format.get(), &mut buf)
-            .map_err(|e| format!("clipboard_read_failed: {}", e))?;
-
-        buf.truncate(bytes_read);
-        Ok(buf)
-    })
-}
-
-/// macOS: 通过 NSPasteboard 读取自定义类型 "REAPERMedia"。
-#[cfg(target_os = "macos")]
-pub(super) fn read_reaper_clipboard() -> Result<Vec<u8>, String> {
-    use objc2_app_kit::NSPasteboard;
-    use objc2_foundation::NSString;
-
-    let pasteboard = NSPasteboard::generalPasteboard();
-    let pb_type = NSString::from_str("REAPERMedia");
-
-    let data = pasteboard
-        .dataForType(&pb_type)
-        .ok_or_else(|| "clipboard_empty".to_string())?;
-
-    let len = data.length();
-    if len == 0 {
-        return Err("clipboard_empty".to_string());
-    }
-    // `objc2` / `objc2-foundation` may expose different helper methods across
-    // versions; prefer converting via a safe slice view if available.
-    // Try calling `bytes` via objc runtime as a fallback for compatibility
-    use objc2::msg_send;
-    use std::ffi::c_void;
-    // `Retained<NSData>` does not implement `MessageReceiver`; take a reference
-    // to the underlying object so `msg_send!` accepts it (e.g. `&T`).
-    let raw_ptr: *const c_void = unsafe { msg_send![&*data, bytes] };
-    let ptr = raw_ptr as *const u8;
-    // Objective-C 消息可能返回 nil（如数据被外部释放），
-    // 对 null 指针调用 from_raw_parts 是未定义行为，必须先判空。
-    if ptr.is_null() {
-        return Err("clipboard_data_unavailable".to_string());
-    }
-    let bytes = unsafe { std::slice::from_raw_parts(ptr, len) };
-    Ok(bytes.to_vec())
-}
-
-/// Linux: 通过 wl-paste (Wayland) 或 xclip (X11) 读取 REAPERMedia。
-/// 优先读取 REAPER Linux 使用的 `application/swell-REAPERMedia`，
-/// 同时保留旧版短目标 `REAPERMedia` 作为回退。
-#[cfg(target_os = "linux")]
-pub(super) fn read_reaper_clipboard() -> Result<Vec<u8>, String> {
-    use std::process::Command;
-
-    let is_wayland = hifishifter_clipboard::linux_clipboard::is_wayland_session();
-    let targets = [
-        hifishifter_clipboard::linux_clipboard::REAPER_MEDIA_LINUX_FORMAT,
-        hifishifter_clipboard::linux_clipboard::REAPER_MEDIA_LEGACY_FORMAT,
-    ];
-
-    for target in targets {
-        let output = if is_wayland {
-            Command::new("wl-paste").args(["--type", target]).output()
-        } else {
-            Command::new("xclip")
-                .args(["-selection", "clipboard", "-target", target, "-o"])
-                .output()
-        };
-
-        match output {
-            Err(error) => {
-                let tool = if is_wayland { "wl-paste" } else { "xclip" };
-                return Err(format!(
-                    "clipboard_read_failed: failed to run {}: {}",
-                    tool, error
-                ));
-            }
-            Ok(output) if output.status.success() && !output.stdout.is_empty() => {
-                return Ok(output.stdout);
-            }
-            Ok(_) => continue,
-        }
-    }
-
-    Err("clipboard_empty".to_string())
-}
-
-/// 不支持的平台回退。
-#[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
-pub(super) fn read_reaper_clipboard() -> Result<Vec<u8>, String> {
-    Err("clipboard_unsupported_platform".to_string())
-}
-
-// ---------------------------------------------------------------------------
 // MIDI 剪贴板读取 ("Standard MIDI File")
 // ---------------------------------------------------------------------------
 
@@ -181,7 +75,7 @@ pub(super) fn has_reaper_clipboard() -> bool {
     {
         return cache.reaper_available;
     }
-    read_reaper_clipboard().is_ok()
+    hifishifter_clipboard::reaper_media::read_reaper_media().is_ok()
 }
 
 /// 粘贴 Reaper 剪贴板数据到当前选中的轨道。
@@ -194,7 +88,7 @@ pub(super) fn paste_reaper_clipboard(
     _selection_max_frames: Option<usize>,
 ) -> serde_json::Value {
     // REAPERMedia 剪贴板
-    let data = match read_reaper_clipboard() {
+    let data = match hifishifter_clipboard::reaper_media::read_reaper_media() {
         Ok(d) => d,
         Err(e) => {
             return serde_json::json!({"ok": false, "error": e});

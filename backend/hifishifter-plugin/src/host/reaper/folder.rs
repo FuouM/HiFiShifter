@@ -1,7 +1,7 @@
 //! REAPER 轨道组（folder）的**只读**重建。
 //!
 //! # 为什么 ARA 侧没有这个东西
-//! ARA 的 `ARARegionSequence` 之间没有任何父子边（见 `crate::ara::mapping`），folder
+//! ARA 的 `ARARegionSequence` 之间没有任何父子边（见 `hifishifter_ara::mapping`），folder
 //! 语义在 ARA 里无从表达。而 REAPER 的 folder 也不是独立对象 —— 它由每条轨道上的
 //! `I_FOLDERDEPTH` 编码。因此桥接只能落在宿主清单层：读真实轨道清单、重建父子，
 //! 再交给时间线当**参数根**（不是音频路由，见 `editor::workspace`）。

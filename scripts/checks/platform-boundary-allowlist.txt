@@ -16,14 +16,6 @@
 # no platform facade of its own.
 backend/src-tauri/src/commands/project.rs :: if cfg!(target_os = "windows") {
 
-# -- backend/src-tauri/src/commands/reaper_clipboard.rs
-# REAPER clipboard exchange is three disjoint implementations (Win32 clipboard /
-# NSPasteboard / X11). A facade would rename them without removing a single line.
-backend/src-tauri/src/commands/reaper_clipboard.rs :: #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
-backend/src-tauri/src/commands/reaper_clipboard.rs :: #[cfg(target_os = "linux")]
-backend/src-tauri/src/commands/reaper_clipboard.rs :: #[cfg(target_os = "macos")]
-backend/src-tauri/src/commands/reaper_clipboard.rs :: #[cfg(target_os = "windows")]
-
 # -- backend/src-tauri/src/commands/synth.rs
 # Windows path normalisation before handing a file to vslib. Same rule as
 # commands/project.rs.

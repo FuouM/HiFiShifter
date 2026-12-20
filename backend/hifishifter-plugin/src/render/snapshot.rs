@@ -1,8 +1,8 @@
 //! 不可变播放快照；实时读者仅进入原子读区，退役缓冲由非实时发布线程安全回收。
 
 use super::source::SourcePcm;
-use crate::ara::AraPlaybackRegion;
 use crate::sync::MutexExt;
+use hifishifter_ara::mapping::AraPlaybackRegion;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicI64, AtomicPtr, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -27,7 +27,7 @@ pub struct PlaybackSnapshot {
     ///
     /// **空 = 整份快照都算覆盖**（旧语义，供 ARA 通路与既有测试保持行为）。
     pub covered: Vec<std::ops::Range<i64>>,
-    pub _reservation: Option<super::budget::Reservation>,
+    pub _reservation: Option<hifishifter_capture::budget::Reservation>,
 }
 
 impl PlaybackSnapshot {
@@ -234,7 +234,7 @@ pub(crate) fn validate_regions_with_fades(
         .ok_or(SnapshotError::BudgetExceeded)?;
     if frames
         .checked_mul(8)
-        .is_none_or(|bytes| bytes > super::budget::global_budget().limit())
+        .is_none_or(|bytes| bytes > hifishifter_capture::budget::global_budget().limit())
     {
         return Err(SnapshotError::BudgetExceeded);
     }
@@ -268,7 +268,7 @@ pub(crate) fn mix_plain_regions(
             _reservation: None,
         });
     }
-    let reservation = super::budget::global_budget()
+    let reservation = hifishifter_capture::budget::global_budget()
         .reserve(frames * 8)
         .ok_or(SnapshotError::BudgetExceeded)?;
     let mut snapshot = PlaybackSnapshot {
@@ -375,11 +375,11 @@ pub struct SnapshotPublisher {
 impl Default for SnapshotPublisher {
     /// 【为什么从全局预算派生而不是写死 512 MiB】每个 owner 有 **2 个** publisher（两个
     /// 输出率），folder 轨多实例下"每个 512 MiB"会让人误以为天花板是 N × 1 GiB。事实上
-    /// 唯一权威是 [`super::budget::global_budget`]：`publish` 每次都要向它 `reserve`，
+    /// 唯一权威是 [`hifishifter_capture::budget::global_budget`]：`publish` 每次都要向它 `reserve`，
     /// 进程级总和恒被它夹住。这里的 per-publisher 限额只是本地理智上限，取全局上限即
     /// "一个 publisher 不可能比全局预算还大"，不再制造第二套可叠加的额度。
     fn default() -> Self {
-        Self::new(super::budget::global_budget().limit())
+        Self::new(hifishifter_capture::budget::global_budget().limit())
     }
 }
 
@@ -493,7 +493,7 @@ impl SnapshotPublisher {
             .ok_or(SnapshotError::BudgetExceeded)?;
         if snapshot._reservation.is_none() {
             snapshot._reservation = Some(
-                super::budget::global_budget()
+                hifishifter_capture::budget::global_budget()
                     .reserve(bytes)
                     .ok_or(SnapshotError::BudgetExceeded)?,
             );

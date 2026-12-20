@@ -102,7 +102,7 @@ impl ExtensionOwner {
     /// 没有这一行时，判断只能靠听感与代码推理；有了它，一次复现就能回答
     /// "跳了几次、最大多少、宿主纠正过几次"。
     pub(crate) fn seam_summary(&self) -> String {
-        let geometry = &self.streams[crate::capture::recorder::ProcessStream::Realtime.index()];
+        let geometry = &self.streams[ProcessStream::Realtime.index()];
         format!(
             "seam(pos={} corr={} max={} jumps={} last_jump={} counted={} cov(holes={} frames={}))",
             self.rt_last_read_position.load(Ordering::Acquire),

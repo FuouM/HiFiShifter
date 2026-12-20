@@ -366,7 +366,7 @@ impl EditorSession {
             match self.source_files.prepare(
                 &snapshot.sources,
                 &dir,
-                crate::render::budget::global_budget().limit(),
+                hifishifter_capture::budget::global_budget().limit(),
                 move || {
                     let _ = wake.try_send(Job::Wake);
                 },
@@ -424,7 +424,7 @@ impl EditorSession {
                 timeline,
                 &views,
                 &dir,
-                crate::render::budget::global_budget().limit(),
+                hifishifter_capture::budget::global_budget().limit(),
                 hifishifter_kernel::editor::host_pcm::ReversePolicy::Materialize,
                 &paths,
             )?
@@ -433,7 +433,7 @@ impl EditorSession {
                 timeline,
                 &views,
                 &dir,
-                crate::render::budget::global_budget().limit(),
+                hifishifter_capture::budget::global_budget().limit(),
                 hifishifter_kernel::editor::host_pcm::ReversePolicy::Materialize,
             )?
         };
@@ -610,7 +610,7 @@ impl EditorSession {
             timeline,
             &views,
             &dir,
-            crate::render::budget::global_budget().limit(),
+            hifishifter_capture::budget::global_budget().limit(),
             hifishifter_kernel::editor::host_pcm::ReversePolicy::Materialize,
         )?;
         // 先命名空间化，再按键对曲线 —— 保留的那份键已经是命名空间化的。

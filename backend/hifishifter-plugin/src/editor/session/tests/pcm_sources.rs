@@ -7,7 +7,7 @@ fn long_host_source_loads_original_gui_through_shared_pcm_without_ipc_copy() {
     let document = model.session();
     let seconds = 180.;
     let frames = 44100 * 180;
-    let budget = crate::render::budget::global_budget();
+    let budget = hifishifter_capture::budget::global_budget();
     let baseline = budget.used();
     let pcm = Arc::new(SourcePcm {
         covered: Vec::new(),
@@ -74,7 +74,7 @@ fn two_long_tracks_update_atomically_with_old_ready_audio_inside_pcm_budget() {
     let (model, owners, ids) = workspace_fixture();
     let document = model.session();
     document.model_settled.store(false, Ordering::Release);
-    let budget = crate::render::budget::global_budget();
+    let budget = hifishifter_capture::budget::global_budget();
     let baseline = budget.used();
     let frames = 44100 * 180;
     let seconds = 180.;

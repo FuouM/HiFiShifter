@@ -178,13 +178,15 @@ fn an_armed_lagging_start_does_not_play_the_previous_result() {
     // 起播：位置前进，但宿主还没置 kPlaying。
     owner.note_block_position(0, 512);
     owner.note_block_position(512, 512);
-    owner.capture().observe(&crate::capture::InputBlock {
-        start: 512,
-        frames: 512,
-        sample_rate: 48_000.0,
-        planes: [None, None],
-        playing: false,
-    });
+    owner
+        .capture()
+        .observe(&hifishifter_capture::recorder::InputBlock {
+            start: 512,
+            frames: 512,
+            sample_rate: 48_000.0,
+            planes: [None, None],
+            playing: false,
+        });
     assert_eq!(
         owner.capture_output(),
         CaptureOutput::Recording,
@@ -256,13 +258,15 @@ fn armed_standby_monitors_the_input() {
     owner.capture().start().unwrap();
     owner.note_block_position(0, 512);
     assert!(!owner.note_block_position(0, 512), "钉住 = 停播");
-    owner.capture().observe(&crate::capture::InputBlock {
-        start: 0,
-        frames: 512,
-        sample_rate: 48_000.0,
-        planes: [None, None],
-        playing: false,
-    });
+    owner
+        .capture()
+        .observe(&hifishifter_capture::recorder::InputBlock {
+            start: 0,
+            frames: 512,
+            sample_rate: 48_000.0,
+            planes: [None, None],
+            playing: false,
+        });
     assert_eq!(
         owner.capture_output(),
         CaptureOutput::Recording,
@@ -308,7 +312,7 @@ fn the_block_trace_records_a_lagging_start() {
             1,
             true,
             true,
-            crate::capture::CaptureBlockOutcome::NotPlaying.code(),
+            hifishifter_capture::store::CaptureBlockOutcome::NotPlaying.code(),
             false,
             super::StreamTime::default(),
             48_000.0,

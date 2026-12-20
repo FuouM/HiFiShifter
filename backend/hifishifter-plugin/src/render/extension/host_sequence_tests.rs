@@ -4,8 +4,8 @@
 //! `CaptureStore::on_block_with_context` 串起来，验证“几何 -> 捕获”这一条链。
 
 use super::*;
-use crate::capture::recorder::BlockContext;
-use crate::capture::InputBlock;
+use hifishifter_capture::recorder::BlockContext;
+use hifishifter_capture::recorder::InputBlock;
 
 fn feed_capture(
     owner: &ExtensionOwner,
@@ -304,7 +304,7 @@ fn vegas_start_window_is_captured_and_stays_one_take() {
             cycle_start_music: 0.0,
             cycle_end_music: 0.0,
         };
-        let input = crate::capture::InputBlock {
+        let input = hifishifter_capture::recorder::InputBlock {
             start: pinned_raw.unwrap_or(raw),
             frames,
             sample_rate: 48_000.0,
@@ -445,7 +445,7 @@ fn the_ui_playhead_tracks_the_host_cursor_not_the_feed_position() {
             cycle_start_music: 0.0,
             cycle_end_music: 0.0,
         };
-        let input = crate::capture::InputBlock {
+        let input = hifishifter_capture::recorder::InputBlock {
             start: pinned_raw.unwrap_or(raw),
             frames,
             sample_rate: 48_000.0,
@@ -586,7 +586,7 @@ fn a_stop_measures_the_host_render_lead_and_the_next_rise_uses_it() {
             cycle_start_music: 0.0,
             cycle_end_music: 0.0,
         };
-        let input = crate::capture::InputBlock {
+        let input = hifishifter_capture::recorder::InputBlock {
             start: pinned_raw.unwrap_or(raw),
             frames,
             sample_rate: 48_000.0,

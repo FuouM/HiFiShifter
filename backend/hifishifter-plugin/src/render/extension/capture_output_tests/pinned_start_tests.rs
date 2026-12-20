@@ -281,7 +281,7 @@ fn the_first_silent_block_accumulates_the_lead_in() {
 /// "宿主标了静音"被当成"没有证据" —— 整段起播窗口的静音一次都记不下来。
 #[test]
 fn a_block_without_audio_planes_counts_as_silent() {
-    let block = crate::capture::recorder::InputBlock {
+    let block = hifishifter_capture::recorder::InputBlock {
         start: 0,
         frames: 8,
         sample_rate: 48_000.0,
@@ -290,7 +290,7 @@ fn a_block_without_audio_planes_counts_as_silent() {
     };
     assert!(block_is_silent(&block), "空平面必须被判成静音");
     let zeros: &'static [f32] = Box::leak(vec![0.0_f32; 8].into_boxed_slice());
-    let block = crate::capture::recorder::InputBlock {
+    let block = hifishifter_capture::recorder::InputBlock {
         start: 0,
         frames: 8,
         sample_rate: 48_000.0,

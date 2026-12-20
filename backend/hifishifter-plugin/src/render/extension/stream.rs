@@ -295,7 +295,7 @@ pub(super) struct StreamGeometry {
     pub(super) pre_roll_window: AtomicI64,
     /// 上一块的 `kPlaying`（"停播很久之后的上升沿"需要它）。
     pub(super) last_playing: AtomicBool,
-    /// 传输会话的相位（见 `transport_session::SessionPhase`）。
+    /// 传输会话的相位（见 `hifishifter_capture::transport::SessionPhase`）。
     pub(super) session_phase: AtomicU8,
     /// 传输会话序号。每次新的播放 / 离线 pass 递增。
     pub(super) session_epoch: AtomicU64,
@@ -758,7 +758,9 @@ pub(super) const ACTIVITY_FINGERPRINT_FRAMES: usize = 512;
 ///
 /// 【为什么合并】两者都要遍历整块；分开写就是两遍。合并之后净成本比旧实现更低
 /// （旧实现也是两遍：一遍抽样算指纹、一遍判静音）。
-pub(super) fn block_fingerprint(block: &crate::capture::recorder::InputBlock<'_>) -> (u64, bool) {
+pub(super) fn block_fingerprint(
+    block: &hifishifter_capture::recorder::InputBlock<'_>,
+) -> (u64, bool) {
     let mut hash = 0xcbf2_9ce4_8422_2325_u64;
     let mut silent = true;
     for plane in block.planes.iter().flatten() {
@@ -780,7 +782,7 @@ pub(super) fn block_fingerprint(block: &crate::capture::recorder::InputBlock<'_>
 /// 【为什么只剩测试在用】生产路径现在一次扫描同时拿到指纹与静音
 /// （见 [`block_fingerprint`]），再单独扫一遍只为判静音就是白跑一趟。
 #[cfg(test)]
-pub(super) fn block_is_silent(block: &crate::capture::recorder::InputBlock<'_>) -> bool {
+pub(super) fn block_is_silent(block: &hifishifter_capture::recorder::InputBlock<'_>) -> bool {
     block_fingerprint(block).1
 }
 

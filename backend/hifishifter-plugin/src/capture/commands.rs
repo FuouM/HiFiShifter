@@ -8,8 +8,8 @@
 //! 【为什么返回 `Option`】视图层先问一次"这是不是 Capture 命令"；不是就照旧交给会话。
 //! 于是这个模块的接入对既有命令**零影响**。
 
-use crate::capture::CaptureOptions;
 use crate::render::extension::ExtensionOwner;
+use hifishifter_capture::CaptureOptions;
 use serde_json::{json, Value};
 use std::sync::Arc;
 

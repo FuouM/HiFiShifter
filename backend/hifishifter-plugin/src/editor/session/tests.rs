@@ -86,7 +86,7 @@ fn capture_owner_with_a_take() -> Arc<ExtensionOwner> {
     capture.start().unwrap();
     let samples: &'static [f32] = Box::leak(vec![0.4_f32; 4096].into_boxed_slice());
     for index in 0..4_i64 {
-        capture.on_block(crate::capture::InputBlock {
+        capture.on_block(hifishifter_capture::recorder::InputBlock {
             start: index * 4096,
             frames: 4096,
             sample_rate: 48_000.0,

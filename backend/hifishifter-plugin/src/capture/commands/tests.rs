@@ -32,13 +32,15 @@ fn the_record_button_unlocks_before_anything_is_recorded() {
     );
     let samples: &'static [f32] = Box::leak(vec![0.1_f32; 64].into_boxed_slice());
     // 注意：**没有** `capture_start` —— 观察必须与武装无关。
-    owner.capture().observe(&crate::capture::InputBlock {
-        start: 0,
-        frames: 64,
-        sample_rate: 48_000.0,
-        planes: [Some(samples), None],
-        playing: false,
-    });
+    owner
+        .capture()
+        .observe(&hifishifter_capture::recorder::InputBlock {
+            start: 0,
+            frames: 64,
+            sample_rate: 48_000.0,
+            planes: [Some(samples), None],
+            playing: false,
+        });
     let status = handle(&owner, "capture_status", &json!({})).unwrap();
     assert_eq!(
         status["canCapture"], true,
@@ -130,9 +132,9 @@ fn starting_without_a_declared_rate_explains_what_to_do() {
 }
 
 /// 一个长度为 `frames` 的播放中的块。
-fn playing_block(frames: usize) -> crate::capture::InputBlock<'static> {
+fn playing_block(frames: usize) -> hifishifter_capture::recorder::InputBlock<'static> {
     let samples: &'static [f32] = Box::leak(vec![0.2_f32; frames].into_boxed_slice());
-    crate::capture::InputBlock {
+    hifishifter_capture::recorder::InputBlock {
         start: 0,
         frames,
         sample_rate: 48_000.0,
@@ -179,7 +181,7 @@ fn the_limit_warning_and_the_stop_reason_are_reported() {
     .unwrap();
     handle(&owner, "capture_start", &json!({})).unwrap();
     // 一秒一块（48000 帧）。上限 20 秒，录到 1 秒时还剩 19 秒 ⇒ 不该预警。
-    let second = |index: i64| crate::capture::InputBlock {
+    let second = |index: i64| hifishifter_capture::recorder::InputBlock {
         start: index * 48_000,
         frames: 48_000,
         sample_rate: 48_000.0,
@@ -216,13 +218,15 @@ fn a_capture_that_stopped_itself_is_promoted_by_the_service_tick() {
     .unwrap();
     handle(&owner, "capture_start", &json!({})).unwrap();
     for index in 0..4_i64 {
-        owner.capture().on_block(crate::capture::InputBlock {
-            start: index * 24_000,
-            frames: 24_000,
-            sample_rate: 48_000.0,
-            planes: [None, None],
-            playing: true,
-        });
+        owner
+            .capture()
+            .on_block(hifishifter_capture::recorder::InputBlock {
+                start: index * 24_000,
+                frames: 24_000,
+                sample_rate: 48_000.0,
+                planes: [None, None],
+                playing: true,
+            });
     }
     assert!(!owner.capture().is_armed(), "到上限后必须已解除武装");
     // 会话 actor 的心跳：这一轮应当把素材收成一个 take。

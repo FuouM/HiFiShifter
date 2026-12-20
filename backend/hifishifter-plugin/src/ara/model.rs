@@ -8,10 +8,6 @@
 //! `persistentID` 这样的稳定 id。所有对应关系都在这里维护，映射层因此可以
 //! 保持纯数据、可离线逐样本测试。
 
-use crate::ara::mapping::{
-    AraAudioModification, AraAudioSource, AraDocument, AraMusicalContext, AraPlaybackRegion,
-    AraRegionSequence,
-};
 use crate::render::document::DocumentSession;
 use crate::render::ownership::{region_owners, DocumentId};
 use crate::sync::MutexExt;
@@ -23,6 +19,10 @@ use ara2_bridge::core::{
 use ara2_bridge::plugin::{
     AudioModifications, AudioSources, CreateContext, DocumentLifecycle, HostContentScope,
     MusicalContexts, PlaybackRegions, RegionSequences,
+};
+use hifishifter_ara::mapping::{
+    self, AraAudioModification, AraAudioSource, AraDocument, AraMusicalContext, AraPlaybackRegion,
+    AraRegionSequence,
 };
 use hifishifter_kernel::state::TimelineState;
 use std::collections::{HashMap, HashSet};
@@ -958,7 +958,7 @@ impl ModelHandle {
             .filter(|(slot, _)| !self.destroyed_regions.contains(slot))
             .map(|(_, key)| *key)
             .collect();
-        let identities = crate::ara::mapping::MappingIdentities {
+        let identities = mapping::MappingIdentities {
             region_keys: live_keys,
             // 【为什么不再过滤已销毁槽位】过滤会让后续身份整体前移一位：新序列
             // 拿到别人的 id、真正的新轨退回位置身份（"分割后多出一条轨"的成因）。
@@ -973,9 +973,9 @@ impl ModelHandle {
         // 也是一轮收口，但它的 `changed` 必须说"没有新东西"，否则读数会把一次失败
         // 写成一次发布。
         let mut published = false;
-        match crate::ara::mapping::ara_document_to_rows(&document, Some(&identities)) {
+        match mapping::ara_document_to_rows(&document, Some(&identities)) {
             Ok(mapped) => {
-                let crate::ara::mapping::MappingRows {
+                let mapping::MappingRows {
                     tracks: region_tracks,
                     rows: region_rows,
                     clip_regions,
@@ -1247,12 +1247,12 @@ impl ModelHandle {
                 {
                     log::error!("[ara] edit identity unresolved: {error}");
                 }
-                log::info!("{}", crate::ara::summary_line(&document, &timeline));
+                log::info!("{}", mapping::summary_line(&document, &timeline));
                 // 【按"结论变没变"去重】这一行是每次收口都跑的全量读数：稳态下它一个
                 // 字节都不变，而一次移动/分割/粘贴会让它立刻变 —— 那正是需要留下的
                 // 那一行。见 `clip_starts_line` 的说明（它只打前 8 项）。
                 {
-                    let starts = crate::ara::clip_starts_line(&timeline);
+                    let starts = mapping::clip_starts_line(&timeline);
                     hifishifter_kernel::log_limiter::emit_on_change(
                         log::Level::Info,
                         "ara.clip-starts",

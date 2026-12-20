@@ -1,8 +1,10 @@
 //! 播放记账：流位置、门控、块分割与输出放行，以及它自己的两个切片助手。
 use super::host_clock::{ClockDomain, ClockInput};
 use super::timebase::TimebaseKind;
-use super::transport_session::{FeedKind, SessionInput, SessionPhase, TransportSession};
 use super::*;
+use hifishifter_capture::recorder::InputBlock;
+use hifishifter_capture::store::CaptureBlockOutcome;
+use hifishifter_capture::transport::{FeedKind, SessionInput, SessionPhase, TransportSession};
 impl ExtensionOwner {
     /// 取走"该重新合成一次"的意图（非音频线程调用；见 [`Self::render_wanted`]）。
     pub(crate) fn take_render_wanted(&self) -> bool {
@@ -1756,7 +1758,7 @@ impl ExtensionOwner {
     /// `clap_event_transport_t`。合成一个结构只会逼每种格式再造一次。
     pub(crate) fn capture_observe_block(
         &self,
-        block: crate::capture::recorder::InputBlock<'_>,
+        block: InputBlock<'_>,
         stream: ProcessStream,
         context: impl Into<crate::block_context::BlockContext>,
         effective_position: Option<i64>,
@@ -1952,13 +1954,13 @@ impl ExtensionOwner {
         );
         // 【为什么捕获不再需要外面的门】`on_block` 自己先读一次 `is_armed` 就早退，
         // 代价与这里再判一次相同；而少一层门就少一处"两个判据漂移"的机会。
-        let mut outcome = crate::capture::CaptureBlockOutcome::Idle;
+        let mut outcome = CaptureBlockOutcome::Idle;
         for (index, part) in split.iter().enumerate() {
             let planes = [
                 slice_plane(block.planes[0], part),
                 slice_plane(block.planes[1], part),
             ];
-            let sub = crate::capture::recorder::InputBlock {
+            let sub = InputBlock {
                 start: part.position,
                 frames: part.frames,
                 sample_rate: block.sample_rate,
@@ -2027,7 +2029,7 @@ impl ExtensionOwner {
         // 而捕获仍在按块推进；把这条本地位置发布给 TransportClock，前端才能
         // 用 60 Hz 视觉播放头画带子。停播/未录制时 playing=false，不贡献播放位。
         if let Some(clock) = self.clock.get() {
-            let recording = matches!(outcome, crate::capture::CaptureBlockOutcome::Capturing);
+            let recording = matches!(outcome, CaptureBlockOutcome::Capturing);
             if stream == ProcessStream::Prefetch {
                 // prefetch 的位置是渲染进度，不是播放头；不能发布到 UI。
             } else if !self.capture.is_armed() && stream != ProcessStream::Offline {
@@ -2162,7 +2164,7 @@ impl ExtensionOwner {
     /// 输入；别的格式要的只是"这一块的位置能不能当绝对位置用"。
     pub fn capture_block(
         &self,
-        block: crate::capture::recorder::InputBlock<'_>,
+        block: InputBlock<'_>,
         stream: ProcessStream,
         context: impl Into<crate::block_context::BlockContext>,
         effective_position: Option<i64>,
@@ -2282,7 +2284,7 @@ impl ExtensionOwner {
     pub(super) fn allow_output_for(
         &self,
         stream: ProcessStream,
-        block: &crate::capture::recorder::InputBlock<'_>,
+        block: &InputBlock<'_>,
         position: i64,
         phase: TransportPhase,
         playing_rising: bool,
@@ -2766,10 +2768,9 @@ pub(super) fn slice_plane<'a>(plane: Option<&'a [f32]>, part: &SubBlock) -> Opti
 
 /// 合并循环切分两段的捕获结论：只要有一段真的写了，就报 `Capturing`。
 pub(super) fn combine_capture_outcomes(
-    first: crate::capture::CaptureBlockOutcome,
-    second: crate::capture::CaptureBlockOutcome,
-) -> crate::capture::CaptureBlockOutcome {
-    use crate::capture::CaptureBlockOutcome;
+    first: CaptureBlockOutcome,
+    second: CaptureBlockOutcome,
+) -> CaptureBlockOutcome {
     if first == CaptureBlockOutcome::Capturing || second == CaptureBlockOutcome::Capturing {
         return CaptureBlockOutcome::Capturing;
     }

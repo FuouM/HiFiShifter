@@ -136,14 +136,14 @@ fn the_gate_fade_clears_the_newest_tail() {
 #[test]
 fn a_block_length_change_is_not_a_content_change() {
     let samples: &'static [f32] = Box::leak(vec![0.25_f32; 1200].into_boxed_slice());
-    let long = crate::capture::recorder::InputBlock {
+    let long = hifishifter_capture::recorder::InputBlock {
         start: 0,
         frames: 1200,
         sample_rate: 48_000.0,
         planes: [Some(&samples[..1200]), Some(&samples[..1200])],
         playing: true,
     };
-    let short = crate::capture::recorder::InputBlock {
+    let short = hifishifter_capture::recorder::InputBlock {
         start: 0,
         frames: 848,
         sample_rate: 48_000.0,
@@ -352,7 +352,7 @@ fn the_context_line_reports_the_host_time_fields() {
         1,
         true,
         true,
-        crate::capture::CaptureBlockOutcome::Capturing.code(),
+        hifishifter_capture::store::CaptureBlockOutcome::Capturing.code(),
         true,
         time,
         48_000.0,

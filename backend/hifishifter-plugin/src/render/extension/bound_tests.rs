@@ -1237,7 +1237,7 @@ fn cold_restores_are_merged_document_wide_before_background_jobs_start() {
         document.clip_ids.lock_or_recover().insert(key, clip.into());
         document.regions.lock_or_recover().insert(
             key,
-            crate::ara::AraPlaybackRegion {
+            hifishifter_ara::mapping::AraPlaybackRegion {
                 audio_source_persistent_id: "source".into(),
                 duration_in_modification_time: 4.0 / 44100.0,
                 duration_in_playback_time: 4.0 / 44100.0,
@@ -1946,7 +1946,7 @@ fn the_ara_render_fact_fallback_merges_with_native_facts_instead_of_replacing_th
     let key = (&*identity as *const u8) as u64;
     document.regions.lock_or_recover().insert(
         key,
-        crate::ara::AraPlaybackRegion {
+        hifishifter_ara::mapping::AraPlaybackRegion {
             audio_source_persistent_id: "source".into(),
             is_timestretch_enabled: true,
             ..Default::default()

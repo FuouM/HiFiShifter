@@ -89,14 +89,14 @@ fn a_closed_window_session_still_reaches_the_processed_output() {
 fn the_read_position_jump_is_a_pure_judgement() {
     let owner = insert_owner();
     let evidence = BlockEvidence {
-        stream: crate::capture::recorder::ProcessStream::Realtime,
+        stream: hifishifter_capture::recorder::ProcessStream::Realtime,
         position: 48_000,
         frames: 256,
         playing: true,
         recording: false,
         playing_rising: false,
         recording_rising: false,
-        phase: crate::capture::recorder::TransportPhase::Rolling,
+        phase: hifishifter_capture::recorder::TransportPhase::Rolling,
         had_previous: true,
         allow_output: true,
         start_window: false,
@@ -140,14 +140,14 @@ fn the_read_position_jump_is_a_pure_judgement() {
 fn a_contiguous_block_advance_is_not_a_jump() {
     let owner = insert_owner();
     let evidence = BlockEvidence {
-        stream: crate::capture::recorder::ProcessStream::Realtime,
+        stream: hifishifter_capture::recorder::ProcessStream::Realtime,
         position: 48_256,
         frames: 256,
         playing: true,
         recording: false,
         playing_rising: false,
         recording_rising: false,
-        phase: crate::capture::recorder::TransportPhase::Rolling,
+        phase: hifishifter_capture::recorder::TransportPhase::Rolling,
         had_previous: true,
         allow_output: true,
         start_window: false,
@@ -379,13 +379,15 @@ fn the_output_arbiter_degrades_instead_of_going_silent() {
     // （in-place 宿主里输入与输出是同一块缓冲）。
     owner.note_block_position(0, 480);
     owner.note_block_position(480, 480);
-    owner.capture().observe(&crate::capture::InputBlock {
-        start: 480,
-        frames: 480,
-        sample_rate: 48_000.0,
-        planes: [None, None],
-        playing: true,
-    });
+    owner
+        .capture()
+        .observe(&hifishifter_capture::recorder::InputBlock {
+            start: 480,
+            frames: 480,
+            sample_rate: 48_000.0,
+            planes: [None, None],
+            playing: true,
+        });
     assert_eq!(
         owner.capture_output(),
         CaptureOutput::Recording,
@@ -538,9 +540,11 @@ fn a_bound_instance_stays_on_the_ara_path() {
 fn the_recording_monitor_option_is_reachable() {
     let owner = insert_owner();
     assert!(owner.capture().options().monitor, "默认监听");
-    owner.capture().set_options(crate::capture::CaptureOptions {
-        monitor: false,
-        ..owner.capture().options()
-    });
+    owner
+        .capture()
+        .set_options(hifishifter_capture::CaptureOptions {
+            monitor: false,
+            ..owner.capture().options()
+        });
     assert!(!owner.capture().options().monitor);
 }

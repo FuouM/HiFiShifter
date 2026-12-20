@@ -4,25 +4,20 @@
 //! sidecar 恢复、时间线投影 —— 这些判定的输入只有"工程位置 + 块 + 是否在播放"，
 //! 与宿主是 VST3 还是 CLAP 无关。运行时因此住在 `hifishifter-capture`，两个格式
 //! 外壳各写一份**只做转换**的适配层：VST3 把 `ProcessContext` 变成
-//! [`recorder::InputBlock`]，CLAP 把 `clap_event_transport_t` 变成同一个形状。
+//! [`hifishifter_capture::recorder::InputBlock`]，CLAP 把 `clap_event_transport_t`
+//! 变成同一个形状。
 //!
-//! 【这份适配层只做三件事】
-//! 1. 转发：让 `crate::capture::recorder::…` / `crate::capture::CaptureStore` 这些
-//!    既有路径继续成立（渲染侧与编辑器侧有上百处引用）；
-//! 2. 把中性形状换成渲染侧的类型：[`CaptureTape`] → `PlaybackSnapshot`、
+//! 【这份适配层只做两件事】调用点直接引用 `hifishifter_capture::…`，这里不转发任何路径。
+//! 1. 把中性形状换成渲染侧的类型：[`CaptureTape`] → `PlaybackSnapshot`、
 //!    [`CaptureRegion`] → `AraPlaybackRegion`；
-//! 3. 命令分发（`commands.rs`）：它要碰 `ExtensionOwner`（处理代次、合成请求），
+//! 2. 命令分发（`commands.rs`）：它要碰 `ExtensionOwner`（处理代次、合成请求），
 //!    那部分确实是 VST3 专属。
 
 pub(crate) mod commands;
 
-pub(crate) use hifishifter_capture::recorder;
-pub(crate) use hifishifter_capture::store::*;
-pub(crate) use hifishifter_capture::timeline;
-pub(crate) use hifishifter_capture::{CaptureRegion, CaptureTape};
-
-use crate::ara::AraPlaybackRegion;
 use crate::render::snapshot::PlaybackSnapshot;
+use hifishifter_ara::mapping::AraPlaybackRegion;
+use hifishifter_capture::{CaptureRegion, CaptureTape};
 
 /// [`CaptureTape`] → 渲染侧的不可变播放快照。
 ///

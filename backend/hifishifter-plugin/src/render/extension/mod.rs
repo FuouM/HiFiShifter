@@ -21,12 +21,12 @@
 //! `render`），由下面那条 `use super::{document, …}` 维持。
 
 use super::ownership::{region_owners, RegionKey};
-use crate::capture::recorder::{
-    BlockContext, BlockSplit, PositionSource, ProcessStream, SubBlock, TransportPhase,
-};
 use crate::sync::MutexExt;
 use ara2_bridge::core::{ApiGeneration, AraError};
 use ara2_bridge::plugin::{ExtensionBinding, ExtensionRoles};
+use hifishifter_capture::recorder::{
+    BlockContext, BlockSplit, PositionSource, ProcessStream, SubBlock, TransportPhase,
+};
 use std::collections::{BTreeSet, HashMap};
 use std::sync::atomic::{
     AtomicBool, AtomicI32, AtomicI64, AtomicU32, AtomicU64, AtomicU8, Ordering,
@@ -55,7 +55,6 @@ mod session;
 mod stream;
 mod timebase;
 mod trace;
-mod transport_session;
 mod types;
 
 // 值类型与诊断环的读数在本模块名下重新导出：子模块与测试模块都按裸名引用它们。
@@ -715,7 +714,7 @@ pub struct ExtensionOwner {
     ///
     /// 【为什么每个实例一份而不是进程一份】同一文档上可能有两个实例，一个在录、
     /// 一个在放；共享存储会让它们互相覆盖对方的 take。
-    capture: crate::capture::CaptureStore,
+    capture: hifishifter_capture::CaptureStore,
     /// 离线/冻结预览 pass 的本地 cursor（每个 pass 从 0 开始）。
     processing_pass: ProcessingPass,
     /// 实例级事实：Event FX 的事件在工程里的绝对起点（`0` = 未知；存储值是 origin + 1）。

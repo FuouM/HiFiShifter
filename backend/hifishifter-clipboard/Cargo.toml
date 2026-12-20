@@ -10,11 +10,11 @@ workspace = true
 base64.workspace = true
 log.workspace = true
 [target.'cfg(windows)'.dependencies]
-clipboard-win.workspace = true
+clipboard-win = "5"
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-foundation = { workspace = true, features = ["NSString", "NSData"] }
 objc2-app-kit = { workspace = true, features = ["NSPasteboard"] }
 objc2.workspace = true
 [target.'cfg(target_os = "linux")'.dependencies]
-xcb.workspace = true
-wl-clipboard-rs.workspace = true
+xcb = "1.7"
+wl-clipboard-rs = "0.9"

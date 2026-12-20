@@ -158,7 +158,7 @@ fn a_region_shaped_relic_is_dropped_when_the_host_exposes_items() {
     document
         .regions
         .lock_or_recover()
-        .insert(key, crate::ara::AraPlaybackRegion::default());
+        .insert(key, hifishifter_ara::mapping::AraPlaybackRegion::default());
     Arc::make_mut(
         &mut *document
             .ui_tracks
@@ -487,7 +487,7 @@ fn media_in_flight_items_excludes_terminal_states() {
     .insert(7, "{G}".into());
     document.regions.lock_or_recover().insert(
         7,
-        crate::ara::AraPlaybackRegion {
+        hifishifter_ara::mapping::AraPlaybackRegion {
             audio_source_persistent_id: "ara://source".into(),
             ..Default::default()
         },

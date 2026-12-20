@@ -89,7 +89,7 @@ impl SourceRead {
                     .checked_mul(channels)
                     .and_then(|n| n.checked_mul(4))
                     .ok_or("PCM size overflow")?;
-                let reservation = super::budget::global_budget()
+                let reservation = hifishifter_capture::budget::global_budget()
                     .reserve(bytes)
                     .ok_or("PCM budget exceeded")?;
                 let mut planes = Vec::with_capacity(channels);

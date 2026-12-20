@@ -59,7 +59,7 @@ fn a_source_window_past_the_end_is_tolerated_and_renders_silence() {
 /// 归并只减少相同平面存储，stereo双侧仍逐bit读取；有符号零和真正不同声道不合并。
 #[test]
 fn mono_compaction_refunds_duplicate_pcm_and_preserves_stereo_samples() {
-    let budget = super::super::budget::global_budget();
+    let budget = hifishifter_capture::budget::global_budget();
     let mut snapshot = PlaybackSnapshot {
         sample_rate: 4,
         origin_sample: 0,
@@ -111,7 +111,7 @@ fn mono_compaction_refunds_duplicate_pcm_and_preserves_stereo_samples() {
     assert_eq!(stereo.right, [0.5, 1.]);
 }
 fn region() -> AraPlaybackRegion {
-    crate::ara::ara_document_from_json(include_str!(
+    hifishifter_ara::mapping::ara_document_from_json(include_str!(
         "../../../tests/fixtures/ara-model.reaper.json"
     ))
     .unwrap()

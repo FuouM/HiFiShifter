@@ -884,7 +884,7 @@ pub struct DocumentSession {
     /// 只有静音/待授权 item 的子轨）—— 它们仍应是参数根。**不是**按名字/位置猜轨道：
     /// 这条边来自宿主 `createRegionSequence` 的真实键。
     pub sequence_track_index: Mutex<HashMap<u64, usize>>,
-    pub regions: Mutex<HashMap<u64, crate::ara::AraPlaybackRegion>>,
+    pub regions: Mutex<HashMap<u64, hifishifter_ara::mapping::AraPlaybackRegion>>,
     /// region key → clip id 的**缓存**投影。
     ///
     /// 【为什么是缓存而不是权威】权威身份是 region key 本身，clip id 由它派生
@@ -2101,7 +2101,7 @@ impl DocumentSession {
                 }
             }
         }
-        let mut timeline = assembly.timeline(&tracks, crate::ara::mapping::default_bpm());
+        let mut timeline = assembly.timeline(&tracks, hifishifter_ara::mapping::default_bpm());
         self.log_item_map(&assembly, &rows, inputs, false);
         // 这一轮真的发布了 ⇒ 推迟窗口结束（下一次竞态重新计时）。
         *self.assembly_consumed.lock_or_recover() = Some(inputs);
@@ -3662,7 +3662,7 @@ impl DocumentSession {
         if hi <= lo {
             return None;
         }
-        let budget = super::budget::global_budget();
+        let budget = hifishifter_capture::budget::global_budget();
         let available = budget.limit().saturating_sub(budget.used());
         if input.estimate_bytes(hi - lo) <= available {
             // 整段装得下：保持今天的行为，逐字节不变。

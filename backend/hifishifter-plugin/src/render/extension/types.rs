@@ -112,7 +112,7 @@ pub(super) fn compatible(a: f64, b: f64) -> bool {
 ///
 /// 【判据从"四项几何全等"换成"包含 → 消歧 → 最小跨"】
 ///
-/// ARA 侧没有 region → item 的显式边（见 \`crate::ara::mapping\` 的 \`LOST_FIELDS\`）：
+/// ARA 侧没有 region → item 的显式边（见 \`hifishifter_ara::mapping\` 的 \`LOST_FIELDS\`）：
 /// \`parent(2)\` 只覆盖 FX 自己的那一个 take，源 persistentID 会被多个 item 共享，
 /// 名字/轨道序号按既有纪律不得用于猜关联。因此只能按**几何**比对；而后续所有宿主
 /// 写回都沿这条边定位 item —— 猜错就是写到别的 item 上。
@@ -145,7 +145,7 @@ pub(super) fn compatible(a: f64, b: f64) -> bool {
 /// \`hifishifter_kernel::editor::assembly::region_belongs_to\` 使用 —— 绑定与装配
 /// 对"落不落在里面"给出不同答案，会让"能画出来但拖不动"重新出现。
 pub(super) fn unique_geometry_for_region(
-    region: &crate::ara::AraPlaybackRegion,
+    region: &hifishifter_ara::mapping::AraPlaybackRegion,
     candidates: &[crate::host::geometry::HostClipGeometry],
     preferred: Option<&str>,
 ) -> Option<crate::host::geometry::HostClipGeometry> {

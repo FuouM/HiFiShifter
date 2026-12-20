@@ -96,7 +96,7 @@ use super::*;
 use ara2_bridge::core::{RegionSequenceKind, Registry};
 
 fn identity_document(order: &[&str]) -> AraDocument {
-    let mut doc = crate::ara::ara_document_from_json(include_str!(
+    let mut doc = hifishifter_ara::mapping::ara_document_from_json(include_str!(
         "../../../tests/fixtures/ara-model.reaper.json"
     ))
     .unwrap();
@@ -228,7 +228,7 @@ fn a_slot_sync_matches_a_full_rebuild() {
         (regions, clip_ids)
     }
     type Tables = (
-        HashMap<u64, crate::ara::AraPlaybackRegion>,
+        HashMap<u64, hifishifter_ara::mapping::AraPlaybackRegion>,
         HashMap<u64, String>,
     );
     fn tables(model: &ModelHandle) -> Tables {
@@ -940,7 +940,7 @@ fn persisted_b_edits_follow_host_identity_after_deleting_a_and_reordering_creati
 #[test]
 fn region_sequence_update_moves_the_editor_membership() {
     let mut model = ModelHandle::new();
-    model.document = crate::ara::ara_document_from_json(include_str!(
+    model.document = hifishifter_ara::mapping::ara_document_from_json(include_str!(
         "../../../tests/fixtures/ara-model.reaper.json"
     ))
     .unwrap();
@@ -989,7 +989,7 @@ fn region_sequence_update_moves_the_editor_membership() {
 fn source_grant_version_change_and_revocation_refresh_only_host_pcm() {
     use ara2_bridge::plugin::{HostAudioSourceRef, HostClients};
     let mut model = ModelHandle::new();
-    model.document = crate::ara::ara_document_from_json(include_str!(
+    model.document = hifishifter_ara::mapping::ara_document_from_json(include_str!(
         "../../../tests/fixtures/ara-model.reaper.json"
     ))
     .unwrap();
@@ -1354,7 +1354,7 @@ fn a_reopened_document_reclaims_the_previous_documents_region_key() {
 #[test]
 fn host_region_update_changes_the_mapped_clip() {
     let mut model = ModelHandle::new();
-    model.document = crate::ara::ara_document_from_json(include_str!(
+    model.document = hifishifter_ara::mapping::ara_document_from_json(include_str!(
         "../../../tests/fixtures/ara-model.reaper.json"
     ))
     .unwrap();
@@ -1386,7 +1386,7 @@ fn host_region_update_changes_the_mapped_clip() {
 #[test]
 fn destroying_a_region_removes_it_from_the_timeline() {
     let mut model = ModelHandle::new();
-    model.document = crate::ara::ara_document_from_json(include_str!(
+    model.document = hifishifter_ara::mapping::ara_document_from_json(include_str!(
         "../../../tests/fixtures/ara-model.reaper.json"
     ))
     .unwrap();
@@ -1443,7 +1443,7 @@ fn host_tempo_and_bar_signatures_resolve_by_position() {
 #[test]
 fn a_destroyed_region_leaves_the_session_tables_before_end_editing() {
     let mut model = ModelHandle::new();
-    model.document = crate::ara::ara_document_from_json(include_str!(
+    model.document = hifishifter_ara::mapping::ara_document_from_json(include_str!(
         "../../../tests/fixtures/ara-model.reaper.json"
     ))
     .unwrap();
@@ -1561,7 +1561,7 @@ fn missing_sequence_attribution_publishes_clips_without_bricking_the_instance() 
     let mut model = ModelHandle::new();
     // 声明 1 条 region，扁平列表却有 2 条，且都缺 `regionSequenceIndex` ⇒
     // 多出来的 region 归到首条序列，映射成功（宿主不填 count 也要能显示片段）。
-    model.document = crate::ara::ara_document_from_json(
+    model.document = hifishifter_ara::mapping::ara_document_from_json(
         r#"{
                 "audioSources": [ { "persistentID": "s", "sampleRate": 44100.0 } ],
                 "audioModifications": [

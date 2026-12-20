@@ -1,8 +1,8 @@
 //! `render/extension.rs` 的 `region_geometry_match_tests` 测试（从内联模块纯搬到这里，`use super::*` 解析不变）。
 
 use super::*;
-use crate::ara::AraPlaybackRegion;
 use crate::host::geometry::HostClipGeometry;
+use hifishifter_ara::mapping::AraPlaybackRegion;
 
 fn candidate(
     item: &str,

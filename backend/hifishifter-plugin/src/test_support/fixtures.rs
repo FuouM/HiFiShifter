@@ -57,7 +57,7 @@ pub fn fixture() -> (ModelHandle, Arc<ExtensionOwner>, Box<u8>) {
         .insert(key, "clip".into());
     document.regions.lock_or_recover().insert(
         key,
-        crate::ara::AraPlaybackRegion {
+        hifishifter_ara::mapping::AraPlaybackRegion {
             audio_source_persistent_id: "ara://source".into(),
             audio_modification_persistent_id: "modification".into(),
             duration_in_modification_time: 4.0 / 44100.0,

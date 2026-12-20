@@ -6,7 +6,7 @@ use std::sync::Arc;
 /// 把某条 region 调成与夹具 item 相容的窗口。
 ///
 /// 夹具的 item 几何是 `D_POSITION=1 / D_LENGTH=4 / D_STARTOFFS=0 / D_PLAYRATE=0.5`。
-fn align_with_fixture_item(region: &mut crate::ara::AraPlaybackRegion) {
+fn align_with_fixture_item(region: &mut hifishifter_ara::mapping::AraPlaybackRegion) {
     region.start_in_playback_time = 1.;
     region.duration_in_playback_time = 4.;
     region.start_in_modification_time = 0.;

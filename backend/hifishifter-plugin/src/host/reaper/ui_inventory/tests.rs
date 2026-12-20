@@ -764,7 +764,7 @@ fn an_authorized_but_unreadable_source_reports_its_real_reason() {
     .insert(7, item_id.clone());
     document.regions.lock_or_recover().insert(
         7,
-        crate::ara::AraPlaybackRegion {
+        hifishifter_ara::mapping::AraPlaybackRegion {
             audio_source_persistent_id: "ara://source".into(),
             audio_modification_persistent_id: "mod".into(),
             ..Default::default()
@@ -1048,7 +1048,7 @@ fn media_is_not_withheld_when_the_authorization_record_is_missing() {
     document
         .regions
         .lock_or_recover()
-        .insert(7, crate::ara::AraPlaybackRegion::default());
+        .insert(7, hifishifter_ara::mapping::AraPlaybackRegion::default());
     Arc::make_mut(
         &mut *document
             .region_items

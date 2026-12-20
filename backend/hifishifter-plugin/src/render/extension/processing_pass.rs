@@ -18,8 +18,8 @@
 //! 按 cursor 写入；一旦下一块证明这是真实传输（`kPlaying` 升起或 raw 移动），
 //! 就把整条 take **平移回 raw 域**（`rebase_take(+origin)`）。音频一帧不丢，
 //! 也不需要丢弃已经录下的预卷 —— 这比“证伪就丢整条 take”安全得多。
-use super::transport_session::SessionPhase;
 use super::*;
+use hifishifter_capture::transport::SessionPhase;
 
 /// 处理 pass 的种类。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]

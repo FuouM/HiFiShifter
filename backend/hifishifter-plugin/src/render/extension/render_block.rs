@@ -334,7 +334,7 @@ impl ExtensionOwner {
             (Some(context), Some(stream)) => {
                 // SAFETY: 调用方保证非空输入平面至少含 frames 帧可读，且切片不越出本回调。
                 let planes = unsafe { block.input.planes(block.frames) };
-                let input = crate::capture::recorder::InputBlock {
+                let input = hifishifter_capture::recorder::InputBlock {
                     start: context.project_time_samples,
                     frames: block.frames,
                     sample_rate: context.sample_rate,
@@ -389,7 +389,7 @@ impl ExtensionOwner {
     /// 离线准备不要求用户曲线 ⇒ 产物里是"没处理"的声音），而且从未记过精度。
     pub fn observe_input_block(
         &self,
-        mut input: crate::capture::recorder::InputBlock<'_>,
+        mut input: hifishifter_capture::recorder::InputBlock<'_>,
         context: crate::block_context::BlockContext,
         stream: ProcessStream,
     ) -> Option<BlockEvidence> {

@@ -382,7 +382,7 @@ pub(crate) unsafe fn capture_view<'a>(
     start: i64,
     sample_rate: f64,
     playing: bool,
-) -> crate::capture::recorder::InputBlock<'a> {
+) -> hifishifter_capture::recorder::InputBlock<'a> {
     // SAFETY: 调用方保证 data 在本调用期间可读。
     let data = unsafe { &*data };
     let frames = data.num_samples.max(0) as usize;
@@ -405,7 +405,7 @@ pub(crate) unsafe fn capture_view<'a>(
             }
         }
     }
-    crate::capture::recorder::InputBlock {
+    hifishifter_capture::recorder::InputBlock {
         start,
         frames,
         sample_rate,

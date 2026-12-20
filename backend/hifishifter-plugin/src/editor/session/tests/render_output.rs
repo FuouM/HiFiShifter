@@ -23,7 +23,7 @@ fn measure_convergence_against_material_length() {
         let frames = 48_000_usize;
         let samples: &'static [f32] = Box::leak(vec![0.4_f32; frames].into_boxed_slice());
         for index in 0..i64::from(seconds) {
-            capture.on_block(crate::capture::InputBlock {
+            capture.on_block(hifishifter_capture::recorder::InputBlock {
                 start: index * frames as i64,
                 frames,
                 sample_rate: 48_000.0,

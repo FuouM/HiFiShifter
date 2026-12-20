@@ -5,7 +5,7 @@
 //! 时间线"逐样本比较。两者现在都能做，是因为 `hifishifter_kernel` 已经把
 //! `render_mixdown_interleaved` 暴露出来了。
 
-use hifishifter_plugin::ara::{
+use hifishifter_ara::mapping::{
     ara_document_from_json, ara_document_to_timeline, ara_document_to_timeline_reporting,
     clip_starts_line, has_observed_time_stretch, source_sample_rates, summary_line, AraDocument,
     LostField, SkipReason, LOST_FIELDS,

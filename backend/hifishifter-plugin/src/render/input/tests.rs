@@ -341,7 +341,7 @@ fn real_three_minute_hifigan_hnsep_prepares_complete_pcm_and_reuses_warm_cache()
     hifishifter_kernel::renderer::hifigan::clear_chunk_cache();
     let seconds = 180.;
     let frames = 44100 * 180;
-    let budget = super::super::budget::global_budget();
+    let budget = hifishifter_capture::budget::global_budget();
     let baseline = budget.used();
     let reservation = budget.reserve(frames * 4).unwrap();
     let samples = (0..frames)
@@ -508,7 +508,7 @@ fn unrelated_hifigan_track_does_not_change_this_renderers_rate_path() {
 fn three_minute_host_clip_prepares_the_shared_rate_and_the_last_block_within_budget() {
     let frames = 44100 * 180;
     let seconds = 180.;
-    let budget = super::super::budget::global_budget();
+    let budget = hifishifter_capture::budget::global_budget();
     let baseline = budget.used();
     let source = Arc::new(SourcePcm {
         covered: Vec::new(),
@@ -630,7 +630,7 @@ fn sparse_huge_span_is_rejected_before_any_large_render_allocation() {
         window: None,
         gain_scope: hifishifter_kernel::gain::GainScope::HostOwned,
     };
-    let budget = super::super::budget::global_budget();
+    let budget = hifishifter_capture::budget::global_budget();
     let baseline = budget.used();
     let error = match input.render(Arc::new(AtomicBool::new(false))) {
         Err(error) => error,

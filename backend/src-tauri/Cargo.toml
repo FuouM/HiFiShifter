@@ -111,7 +111,6 @@ rfd = "0.17"
 trash.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-clipboard-win.workspace = true
 libc.workspace = true
 # 0.62 与 `windows` / `webview2-com` / tauri 链同版：windows-core 归一，此前
 # 0.58/0.61 并存迫使 `webview2_accelerators.rs` 用别名做类型转换层，现在直接
@@ -120,17 +119,10 @@ windows-core = "0.62"
 webview2-com.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
-objc2-foundation = { workspace = true, features = ["NSString", "NSData"] }
-objc2-app-kit = { workspace = true, features = ["NSPasteboard"] }
-objc2.workspace = true
 libc.workspace = true
 
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
 libc.workspace = true
-
-[target.'cfg(target_os = "linux")'.dependencies]
-xcb.workspace = true
-wl-clipboard-rs.workspace = true
 
 [features]
 default = ["onnx", "vslib"]

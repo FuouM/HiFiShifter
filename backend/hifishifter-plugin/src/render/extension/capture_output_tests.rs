@@ -5,8 +5,8 @@
 //! 该出什么声"钉成一张真值表，让"静音"只剩"确实没有素材"一个含义。
 
 use super::*;
-use crate::capture::InputBlock;
 use crate::render::extension::timebase::TimebaseKind;
+use hifishifter_capture::recorder::InputBlock;
 
 /// 一个"宿主把本插件当普通插入"的 owner：从未绑定、形态未定、窗口也没开过。
 ///

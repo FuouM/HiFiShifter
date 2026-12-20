@@ -22,7 +22,7 @@
 //! 这样“猜一个 0..5 s 的候选”不再参与任何决策：证据不足时位置不可发布，证据
 //! 充分时原点由 `capture_origin_raw` 与 `projectTimeMusic` 的跳变共同给出。
 
-use super::transport_session::SessionPhase;
+use hifishifter_capture::transport::SessionPhase;
 
 /// 宿主原始读数的坐标域。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]

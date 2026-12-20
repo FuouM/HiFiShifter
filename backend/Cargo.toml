@@ -65,7 +65,6 @@ base64 = "0.23"
 blake3 = "1"
 cc = "1.0"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
-clipboard-win = "5"
 ctor = "1.0.13"
 encoding_rs = "0.8"
 hound = "3"
@@ -95,8 +94,6 @@ uuid = { version = "1", features = ["v4"] }
 wana_kana = { version = "5.0", default-features = false }
 webview2-com = "0.39"
 windows = "0.62"
-wl-clipboard-rs = "0.9"
-xcb = "1.7"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 
 # 【只收录各 crate 根上原本就重复豁免的风格类 lint】其余豁免留在各 crate 根上，各自写明
