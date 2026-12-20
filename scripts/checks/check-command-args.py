@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Gate: a Tauri command's named arguments must match what buildTauriArgs sends.
+"""Gate: a Tauri command's named arguments must match what the registry sends.
+
+The registry is `frontend/src/services/ipc/registry.ts` (`buildTauriArgs`).
 
 [Why this exists] check-command-gating.py only answers "is there some backend
 that knows this method name?". It cannot see whether the *argument names* line
@@ -35,9 +37,9 @@ if hasattr(sys.stdout, "reconfigure"):
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from _rust_source import strip_comments_and_strings  # noqa: E402
+from _command_registry import registry_entries  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-INVOKE = ROOT / "frontend" / "src" / "services" / "invoke.ts"
 TAURI_COMMANDS = ROOT / "backend" / "src-tauri" / "src" / "commands"
 ENGINE_COMMAND = ROOT / "backend" / "hifishifter-kernel" / "src" / "engine_command.rs"
 
@@ -106,23 +108,9 @@ def tauri_commands() -> dict[str, dict[str, bool]]:
 
 
 def build_args_literal_keys() -> dict[str, set[str]]:
-    """method -> union of literal object keys returned by buildTauriArgs."""
-    text = INVOKE.read_text(encoding="utf-8")
-    start = text.find("export function buildTauriArgs")
-    if start < 0:
-        return {}
-    body_start = text.find("{", start)
-    body_end = balanced(text, body_start, "{", "}")
-    body = text[body_start:body_end]
+    """method -> union of literal object keys its registry builder returns."""
     result: dict[str, set[str]] = {}
-    case_re = re.compile(r'case\s+"([A-Za-z0-9_]+)"\s*:')
-    matches = list(case_re.finditer(body))
-    for index, match in enumerate(matches):
-        name = match.group(1)
-        stop = matches[index + 1].start() if index + 1 < len(matches) else body.find("default:", match.end())
-        if stop < 0:
-            stop = len(body)
-        block = body[match.end() : stop]
+    for name, block in registry_entries().items():
         keys: set[str] = set()
         # Scan every balanced object literal (including nested ternaries such as
         # `...(args[3] !== undefined ? { keepIndices: args[3] } : {})`).

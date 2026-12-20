@@ -12,7 +12,7 @@ type Json = Record<string, unknown>;
 type MockApi = Record<string, (...args: unknown[]) => Json>;
 
 function api(): MockApi {
-    return (window as unknown as { pywebview: { api: MockApi } }).pywebview.api;
+    return (window as unknown as { __mockApi: MockApi }).__mockApi;
 }
 
 function note(startSec: number, pitch: number): Record<string, unknown> {

@@ -148,7 +148,7 @@ async function mountDialog() {
 
     /**
      * 等到 Run 的异步前置（先 `await dispatch(stopAudioPlayback(...))`，而 invoke 在
-     * jsdom 里要走完 1.5s 的 pywebview 探测才失败落定）结束、基准测试命令真正发出。
+     * jsdom 里没有后端、调用失败落定）结束、基准测试命令真正发出。
      */
     const waitForBenchmarkCall = async () => {
         await act(async () => {

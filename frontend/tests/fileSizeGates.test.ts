@@ -25,10 +25,9 @@ const NEW_FILE_LIMIT = 1200;
  * (At the fork baseline 3aeefb13 the largest was timelineKernelHost.ts at 6,512.)
  */
 const LIMITS: Record<string, number> = {
-    "src/dev/mockBackend.ts": 2533,
+    "src/dev/mockBackend.ts": 2530,
     "src/components/layout/pianoRoll/usePianoRollData.ts": 1608,
     "src/components/layout/timeline/runtime/timelineCanvasModel.ts": 1546,
-    "src/services/invoke.ts": 1490,
     "src/components/layout/vibratoDialog/useVibratoDialogModel.tsx": 1480,
     "src/ui/Menu.tsx": 1432,
     "src/components/layout/notebook/NotebookPanel.tsx": 1395,

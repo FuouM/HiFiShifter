@@ -1,6 +1,6 @@
 import { test } from "vitest";
 
-import { invoke } from "./invoke.ts";
+import { invoke, type CommandName } from "./invoke.ts";
 
 test("services/invoke.bulkCommands.test.ts scripted checks", async () => {
     type TauriCall = {
@@ -16,7 +16,11 @@ test("services/invoke.bulkCommands.test.ts scripted checks", async () => {
         }
     }
 
-    async function expectTauriPayload(method: string, payload: unknown, expectedArgs: unknown) {
+    async function expectTauriPayload(
+        method: CommandName,
+        payload: unknown,
+        expectedArgs: unknown,
+    ) {
         const calls: TauriCall[] = [];
         Object.defineProperty(globalThis, "window", {
             configurable: true,

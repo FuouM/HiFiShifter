@@ -16,8 +16,8 @@ interface ClipboardTextResult {
 /**
  * 原生通道：插件走 WebView2 消息口，独立 App 走 Tauri core.invoke。
  *
- * 【为什么不经通用 invoke()】通用层在两者都缺席时会等 pywebview 最多 1.5 秒，
- * 而「复制」是用户手势驱动的即时动作；纯浏览器预览必须立刻走 WebView API。
+ * 【为什么不经通用 invoke()】通用层在两者都缺席时会改走 mock 传输或直接失败，
+ * 而「复制」在纯浏览器预览里必须走 WebView API（mock 不碰系统剪贴板）。
  * 这里只认两个真实宿主（与 frontendLog 的零日志 IPC 同一形态），参数映射仍
  * 复用 `buildTauriArgs`，不手抄第二份协议。
  */

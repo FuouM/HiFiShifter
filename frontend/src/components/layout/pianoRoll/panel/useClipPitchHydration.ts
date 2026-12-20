@@ -138,7 +138,7 @@ export function useClipPitchHydration(args: {
                     unlisten = null;
                 }
             } catch {
-                // 浏览器 / pywebview 构建没有宿主事件口：只在首次挂载时取一次。
+                // 浏览器（mock）构建没有宿主事件口：只在首次挂载时取一次。
             }
         }
 

@@ -3,7 +3,7 @@
 //
 // 新代码规范：
 // - 具体后端命令调用应收口到 `frontend/src/services/api/*` 分组模块
-// - 统一通过 `frontend/src/services/invoke.ts::invoke` 处理 Tauri/pywebview 兼容与错误包装
+// - 统一通过 `frontend/src/services/invoke.ts::invoke` 处理 Tauri / 插件 / mock 传输与错误包装
 
 import { coreApi, paramsApi, projectApi, recordingApi, timelineApi, waveformApi } from "./api";
 

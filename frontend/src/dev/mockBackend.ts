@@ -6,6 +6,7 @@ import type {
     TransitionSegment,
     VoicebankManifest,
 } from "../features/voicebank/model";
+import * as mockIpc from "../services/ipc/transport.mock";
 
 /**
  * mockBackend: browser-only dev stand-in for the backend (dev only, explicit opt-in via `?mock=1`); payload shapes must match the real backend.
@@ -1435,7 +1436,7 @@ function mockAnalyzeClipSyllables(clipId: string): Record<string, unknown> {
     };
 }
 
-function buildHandlers(): Record<string, (...args: unknown[]) => unknown> {
+function buildHandlers(): mockIpc.MockHandlers {
     /**
      * 静态 clips（供 `analyze_clip_silence` 这类只读几何查询使用）。
      *
@@ -2275,7 +2276,7 @@ function buildHandlers(): Record<string, (...args: unknown[]) => unknown> {
             if (trackId !== null) mockSelectedTrackId = trackId;
             return buildMockTimeline();
         },
-        // 与真实后端同语义：部分字段合并进内存"配置文件"。pywebview 通道的
+        // 与真实后端同语义：部分字段合并进内存"配置文件"。mock 传输的
         // 调用形状是 invoke("save_ui_settings", { settings })，第一参即包裹对象。
         save_ui_settings: (...args: unknown[]) => {
             const wrapper = (args[0] ?? {}) as { settings?: Record<string, unknown> };
@@ -2386,9 +2387,9 @@ function buildHandlers(): Record<string, (...args: unknown[]) => unknown> {
 /**
  * 安装 mock 后端。
  *
- * 流程：构造方法表 → 用 Proxy 包一层（未实现的方法返回 `{ ok: true }`）→ 挂到
- * `window.pywebview.api`。`services/invoke.ts` 会优先命中已存在的 `window.pywebview.api`，
- * 因此不会进入 1.5s 的等待分支。
+ * 流程：构造方法表 → 用 Proxy 包一层（未实现的方法返回 `{ ok: true }`）→ 装成
+ * mock 传输（`services/ipc/transport.mock.ts`，调用先经命令登记表校验），
+ * 并挂到 `window.__mockApi` 供验收脚本直接调用。
  *
  * 特殊说明：`{ ok: true }` 而不是 `null`——前端多数调用点会读 `result.ok` 或直接
  * 解构字段，返回对象比返回 null 更不容易触发空指针。
@@ -2433,38 +2434,33 @@ function recordWriteArgs(method: string, args: unknown[]): void {
     holder.__mockArgsAll = all;
 }
 
-export function installMockBackend(): void {
-    const handlers = buildHandlers();
-    /** 调用轨迹（本文件内诊断用；不暴露到 window）。 */
-    const calls: string[] = [];
+export function installMockBackend(): mockIpc.MockApi {
+    const handlers = buildHandlers() as mockIpc.MockApi;
     const api = new Proxy(handlers, {
         get(target, property) {
             if (typeof property !== "string") return undefined;
-            // 关键：绝不能把 then / catch / finally 暴露成函数。invoke 层会
-            // `await` 本对象，Promise 解析协议检测到 thenable 就会调用 `then`
-            // 等待其回调——而假实现不会回调 resolve，导致 await 永久挂起
-            // （表现为所有 invoke 卡死、界面停在"正在刷新运行时…"）。
+            // Never expose then / catch / finally: a thenable api would hang any `await` on it.
             if (property === "then" || property === "catch" || property === "finally") {
                 return undefined;
             }
             const existing = target[property];
             if (existing !== undefined) {
                 return (...args: unknown[]) => {
-                    calls.push(property);
                     recordWriteArgs(property, args);
                     return existing(...args);
                 };
             }
             // 未实现的方法：返回一个恒为 `{ ok: true }` 的假实现。
             return (...args: unknown[]) => {
-                calls.push(`${property}(fallback)`);
                 recordWriteArgs(property, args);
                 return { ok: true };
             };
         },
     });
 
-    (window as unknown as { pywebview?: { api: unknown } }).pywebview = { api };
+    // invoke() reaches the table via the mock transport; acceptance scripts use `__mockApi`.
+    mockIpc.installMockTransport(api);
+    (window as unknown as { __mockApi?: mockIpc.MockApi }).__mockApi = api;
 
     /*
      * 验收脚本的**夹具入口**（dev-only，仅 `?mock=1`）。
@@ -2530,4 +2526,5 @@ export function installMockBackend(): void {
             mockHistoryRecords.length = 1;
         },
     };
+    return api;
 }

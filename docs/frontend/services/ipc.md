@@ -1,0 +1,25 @@
+# ipc/
+
+Source: `frontend/src/services/ipc/` (`registry.ts`, `transport.ts`, `transport.plugin.ts`, `transport.tauri.ts`, `transport.mock.ts`, `errors.ts`), entry point `frontend/src/services/invoke.ts`.
+
+The IPC layer: every command the frontend may send, and the backends that can carry it.
+
+## Registry
+
+`registry.ts` holds one table, `COMMANDS`: command name → argument builder. A builder turns the call site's positional arguments into the named arguments Tauri and the plugin bridge expect; `noArgs` marks a command sent with an empty object. `CommandName` is derived from the table, so `invoke()` only accepts registered names and a misspelled name fails typecheck.
+
+`buildTauriArgs(method, args)` reads the table and returns `{ __unwired: true }` for an unknown name; transports refuse such calls when they carry arguments, which is what keeps "optimistic update applied, backend call never arrived" from coming back.
+
+Gates that read the table as text: `scripts/checks/check-command-gating.py`, `check-command-args.py`, `check-history-commands.py` (via `scripts/checks/_command_registry.py`). The source format they rely on is described at the top of `registry.ts`. `invoke.wiring.test.ts` imports the table directly.
+
+## Transports
+
+`invoke()` picks the first transport present: the plugin bridge (`transport.plugin.ts`, with the session terminal gate), Tauri (`transport.tauri.ts`), then the dev mock (`transport.mock.ts`, installed by `dev/mockBackend.ts` under `?mock=1`). With none, it rejects at once with `BackendInvokeError` mode `none`.
+
+The mock transport checks every call against the registry before calling the fake handler, and fake handlers are typed by `CommandName`, so registry drift fails typecheck and `transport.mock.test.ts`. A TypeScript backend would be one more transport behind the same registry.
+
+The old pywebview transport is gone; it only served the mock.
+
+## Errors
+
+`errors.ts`: `BackendInvokeError` (mode, method, args, `kind` terminal/transient, plugin protocol `code`), `backendDetail`, `invokeErrorKind`, `invokeErrorCode`. `invoke.ts` re-exports them so existing imports are unchanged.

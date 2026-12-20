@@ -45,7 +45,7 @@ PLUGIN_SRC = os.path.join(REPO_ROOT, 'backend', 'hifishifter-plugin', 'src')
 WRITE_RS = os.path.join(PLUGIN_SRC, 'host', 'reaper', 'write.rs')
 COMMANDS_RS = os.path.join(PLUGIN_SRC, 'editor', 'commands.rs')
 CLIENT_RS = os.path.join(PLUGIN_SRC, 'editor', 'gui', 'client.rs')
-INVOKE_TS = os.path.join(REPO_ROOT, 'frontend', 'src', 'services', 'invoke.ts')
+REGISTRY_TS = os.path.join(REPO_ROOT, 'frontend', 'src', 'services', 'ipc', 'registry.ts')
 TIMELINE_TS = os.path.join(REPO_ROOT, 'frontend', 'src', 'services', 'api', 'timeline.ts')
 TAURI_SRC = os.path.join(REPO_ROOT, 'backend', 'src-tauri', 'src')
 APP_LIB_RS = os.path.join(TAURI_SRC, 'lib.rs')
@@ -94,7 +94,8 @@ def main() -> int:
     for path, needles in (
         (COMMANDS_RS, ['"history_step"', '"history_seek"']),
         (CLIENT_RS, ['"history_step"', '"history_seek"']),
-        (INVOKE_TS, ['"history_step"', '"history_seek"']),
+        # Registry entries are object keys (`history_step: (args) => ...`), not literals.
+        (REGISTRY_TS, ['    history_step:', '    history_seek:']),
         (TIMELINE_TS, ['"history_step"', '"history_seek"']),
         (APP_LIB_RS, [
             'commands::core_commands::history_step',

@@ -24,7 +24,7 @@ installGlobalErrorReporting();
 installMainThreadWatchdog();
 
 // dev-only 后端替身：URL 带 `?mock=1` 时在灌数据之前安装假后端，使前端可在纯浏览器
-// 里独立运行（本工程默认依赖 pywebview / Tauri 后端）。生产构建不打包该模块。
+// 里独立运行（本工程默认依赖 Tauri / 插件后端）。生产构建不打包该模块。
 if (import.meta.env.DEV && new URLSearchParams(window.location.search).has("mock")) {
     const { installMockBackend } = await import("./dev/mockBackend");
     installMockBackend();
