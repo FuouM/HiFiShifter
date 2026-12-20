@@ -30,16 +30,13 @@ fn model_digest_is_cached_and_matches_the_files() {
 /// the TLS load path's job.
 #[test]
 fn availability_query_does_not_start_model_prewarm() {
-    let started = super::PREWARM_STARTED.load(std::sync::atomic::Ordering::Acquire);
-    let session_exists = super::SHARED_SESSION.get().is_some();
+    let started = super::PREWARM.started();
+    let session_exists = super::SESSION.is_initialized();
     for _ in 0..1000 {
         let _ = super::is_available();
     }
-    assert_eq!(
-        super::PREWARM_STARTED.load(std::sync::atomic::Ordering::Acquire),
-        started
-    );
-    assert_eq!(super::SHARED_SESSION.get().is_some(), session_exists);
+    assert_eq!(super::PREWARM.started(), started);
+    assert_eq!(super::SESSION.is_initialized(), session_exists);
 }
 
 #[test]
@@ -779,7 +776,7 @@ fn default_chunk_frames_stay_in_the_measured_sweet_spot() {
 #[test]
 fn vocoder_smoke_probe_matches_the_render_chunk() {
     assert_eq!(
-        crate::vocoder_ort_session::VOCODER_SMOKE_FRAMES,
+        crate::vocoder_ort_session::smoke_test::VOCODER_SMOKE_FRAMES,
         super::CHUNK_MAX_FRAMES_DEFAULT,
         "the vocoder smoke probe must be exactly one production chunk",
     );

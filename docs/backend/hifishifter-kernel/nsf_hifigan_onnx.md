@@ -30,29 +30,12 @@ existed: only extra misses, never false hits).
 
 ## `get_or_init_shared_session`
 
-Key constraint of the build flow: the container lock is never held across a build. Session
-builds take seconds (DirectML shader precompilation, CoreML graph compilation) and can hang on
-driver problems. The old implementation built under the container lock, so during a build the
-device switch (`update_ort_ep`), other render threads and even shutdown cleanup all got stuck
-(measured: after a device switch render progress stayed at 0% forever, and exit logged
-`could not acquire SHARED_SESSION lock at shutdown`).
-
-Correct flow: quick check under the container lock, release it, build under the global build
-lock (serialized with FCPE / HNSEP builds, so concurrent D3D12 initialization cannot deadlock at
-the driver level), write back under the container lock. The EP settings generation is compared
-before and after the build: when the user switches device again meanwhile, the stale result is
-discarded and rebuilt with the current settings (up to 3 times). D3D12/DML creation is
-serialized inside the builder by `session_build_lock`; the smoke test runs outside the creation
-lock.
-
-The global single-flight lock allows one session build at a time (creation + smoke test as a
-whole), because DirectML device creation and the first inference must not run concurrently with
-other DML operations (both hang at the driver level, see `ort_session::session_build_lock`). A
-second arrival of the same module waits and reuses the result through the double check, so one
-module is never built concurrently. A hang is bounded by the smoke-test timeout: the holder
-holds the lock for at most one `SMOKE_TEST_TIMEOUT` (DirectML 10 s), after which DirectML is
-disabled and waiters continue on CPU. The wait itself is bounded (20 s): on timeout it returns
-`Err`, this session load fails, the clip fails but the pass keeps advancing.
+The build flow (container lock never held across a build, global single-flight build lease,
+double check, up to 3 rebuilds when the EP generation changes) is implemented once in
+`SharedSession`; see [ort/shared_session.md](ort/shared_session.md). NSF-HiFiGAN passes the
+per-model work as the build closure: model/config digests before and after the build (a change
+during the build is rejected), the session identity, and `set_active_ep`, which runs before the
+generation check as it always did.
 
 ## Session identity
 

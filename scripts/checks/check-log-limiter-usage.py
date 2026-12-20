@@ -34,7 +34,11 @@ REPO_ROOT = os.path.abspath(os.path.join(CHECKS_DIR, '..', '..'))
 # 被 per-clip / per-item / per-block 代码反复走到的文件。
 HOT_FILES = (
     'backend/hifishifter-kernel/src/pitch_clip.rs',
-    'backend/hifishifter-kernel/src/mixdown.rs',
+    'backend/hifishifter-kernel/src/mixdown/decode.rs',
+    'backend/hifishifter-kernel/src/mixdown/host_pcm.rs',
+    'backend/hifishifter-kernel/src/mixdown/mix_clip.rs',
+    'backend/hifishifter-kernel/src/mixdown/pitch_stage.rs',
+    'backend/hifishifter-kernel/src/mixdown/segment.rs',
     'backend/hifishifter-plugin/src/render/extension/ara.rs',
     'backend/hifishifter-plugin/src/render/extension/binding.rs',
     # Per-gesture / per-instance paths: the undo close exit runs on every gesture and the

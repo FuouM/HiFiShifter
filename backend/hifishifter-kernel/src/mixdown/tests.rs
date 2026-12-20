@@ -1,5 +1,16 @@
-use super::build_loop_tiled_segment;
+use super::host_pcm::{host_processor_flight, lock_host_processor_flight};
+use super::pitch_stage::export_clip_render_cache_key;
 use super::*;
+use crate::encode::OutputSpec;
+use crate::gain::GainScope;
+use crate::state::TimelineState;
+use crate::sync::MutexExt;
+use crate::time_stretch::StretchAlgorithm;
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
+use std::time::Instant;
 
 /// Fixed content identity for the cases (same content => same identity).
 pub(super) fn test_identity() -> SourceIdentity {

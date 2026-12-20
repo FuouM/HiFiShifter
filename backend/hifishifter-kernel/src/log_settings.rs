@@ -104,7 +104,7 @@ pub fn load_or_default() -> LogSettingsFile {
 /// Takes the in-process write lock plus the cross-process exclusive file lock.
 ///
 /// The standalone app and the plugin inside REAPER may change the level at the same time, so
-/// both layers are needed (same discipline as `config.rs::update_config`). The lock file itself
+/// both layers are needed (same discipline as `config/store.rs::update_config`). The lock file itself
 /// is never read or written.
 fn with_write_lock<F, T>(dir: &Path, f: F) -> T
 where

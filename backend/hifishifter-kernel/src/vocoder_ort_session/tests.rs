@@ -1,4 +1,19 @@
-use super::*;
+use super::build_lease::{lease, now_ms, ticket_ms, LEASE_STEAL_AFTER, TEST_CLOCK_MS};
+use super::ep_registry::ep_choice_for_role;
+#[cfg(target_os = "windows")]
+use super::ep_registry::DmlDisableState;
+use super::session_build::{
+    apply_diagnostic_cap, build_cpu_session_with_memory_reuse, cpu_memory_reuse,
+    DIAGNOSTIC_BUDGET_DEPTH, DIAGNOSTIC_THREAD_CAP,
+};
+use super::smoke_test::{smoke_probe_frames, PITCH_SMOKE_FRAMES, VOCODER_SMOKE_FRAMES};
+use super::{
+    acquire_session_build_lock, cpu_only_mode, prewarm_verdict, set_runtime_ep_override,
+    DiagnosticBudget, OrtSessionRole, SessionBuildError,
+};
+use crate::sync::MutexExt;
+use std::sync::atomic::Ordering;
+use std::sync::Mutex;
 
 /// `HIFISHIFTER_ORT_EP=cpu` must override the runtime override: the UI default is `auto`, written
 /// at startup via `set_runtime_ep_override`; without this priority a GPU-less CI runner would
@@ -276,25 +291,21 @@ fn a_deferred_prewarm_is_not_verdict_about_the_model() {
 /// A diagnostic budget may only tighten the thread count, never raise it above the render budget.
 #[test]
 fn the_diagnostic_cap_only_ever_shrinks_the_thread_budget() {
-    assert_eq!(super::apply_diagnostic_cap(16, 0), 16, "0 = 不限制");
-    assert_eq!(super::apply_diagnostic_cap(16, 2), 2);
-    assert_eq!(
-        super::apply_diagnostic_cap(2, 8),
-        2,
-        "上限比基础值大时不得放大"
-    );
-    assert_eq!(super::apply_diagnostic_cap(1, 2), 1);
-    assert_eq!(super::apply_diagnostic_cap(0, 2), 1, "下限恒为 1");
+    assert_eq!(apply_diagnostic_cap(16, 0), 16, "0 = 不限制");
+    assert_eq!(apply_diagnostic_cap(16, 2), 2);
+    assert_eq!(apply_diagnostic_cap(2, 8), 2, "上限比基础值大时不得放大");
+    assert_eq!(apply_diagnostic_cap(1, 2), 1);
+    assert_eq!(apply_diagnostic_cap(0, 2), 1, "下限恒为 1");
 }
-use super::{smoke_probe_frames, OrtSessionRole, PITCH_SMOKE_FRAMES, VOCODER_SMOKE_FRAMES};
+
 /// Dynamic whole-clip separation does not reuse the huge workspace; other roles and Intel macOS
 /// keep the original policy.
 #[test]
 fn cpu_allocator_reuse_is_role_specific() {
-    assert!(super::cpu_memory_reuse(OrtSessionRole::Vocoder));
-    assert!(super::cpu_memory_reuse(OrtSessionRole::PitchDetector));
+    assert!(cpu_memory_reuse(OrtSessionRole::Vocoder));
+    assert!(cpu_memory_reuse(OrtSessionRole::PitchDetector));
     assert_eq!(
-        super::cpu_memory_reuse(OrtSessionRole::Separator),
+        cpu_memory_reuse(OrtSessionRole::Separator),
         cfg!(all(target_os = "macos", target_arch = "x86_64"))
     );
 }
@@ -309,7 +320,7 @@ fn separator_cpu_allocator_policy_preserves_real_mask_bits() {
         .map(|index| (index % 257) as f32 / 256. - 0.5)
         .collect::<Vec<_>>();
     let run = |reuse| {
-        let (mut session, _) = super::build_cpu_session_with_memory_reuse(
+        let (mut session, _) = build_cpu_session_with_memory_reuse(
             &model,
             OrtSessionRole::Separator,
             "cpu-oracle",
@@ -346,7 +357,7 @@ fn profile_full_separator_cpu_operators() {
     assert!(std::env::var_os("HIFISHIFTER_HNSEP_ORT_PROFILE_PREFIX").is_some());
     let model = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../src-tauri/resources/models/hnsep/hnsep.onnx");
-    let (mut session, _) = super::build_cpu_session_with_memory_reuse(
+    let (mut session, _) = build_cpu_session_with_memory_reuse(
         &model,
         OrtSessionRole::Separator,
         "cpu-profile",
@@ -435,7 +446,7 @@ fn hnsep_probe_tensor_stays_small() {
 #[cfg(target_os = "windows")]
 #[test]
 fn the_directml_disable_latch_is_per_device() {
-    let mut state = super::DmlDisableState::default();
+    let mut state = DmlDisableState::default();
     assert!(!state.is_disabled(Some(0)));
     assert!(!state.is_disabled(Some(1)));
 

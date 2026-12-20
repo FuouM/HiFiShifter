@@ -10,7 +10,7 @@ The layout schema adds and removes fields repeatedly as features evolve. If the 
 
 ## Why normalization does not "fall back to default wholesale"
 
-A user may have spent ten minutes arranging a layout they like; no single broken field should lose all of it. Here it is repaired item by item: drop unregistered panels, fix `active`, prune empty groups, clamp out-of-range sizes; only when the **tree is entirely unusable** does it fall back to the default. Keeping a `.bak` as a safety net when a config file is corrupted is the same idea (see `save_config` in `config.rs`).
+A user may have spent ten minutes arranging a layout they like; no single broken field should lose all of it. Here it is repaired item by item: drop unregistered panels, fix `active`, prune empty groups, clamp out-of-range sizes; only when the **tree is entirely unusable** does it fall back to the default. Keeping a `.bak` as a safety net when a config file is corrupted is the same idea (see `save_config` in `config/store.rs`).
 
 ## Why the default layout contains only the two main forms
 

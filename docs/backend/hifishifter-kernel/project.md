@@ -4,6 +4,34 @@ Source: `backend/hifishifter-kernel/src/project.rs`
 
 Project file model, serialization and the load migrations.
 
+## Module layout
+
+`project.rs` only declares the submodules and re-exports their public items, so every item
+stays at `crate::project::X`.
+
+- `format.rs`: `ProjectFile`, `MediaEntry`, `SynthConfig`, the version constant, version probe,
+  `load_project_file` and save serialization (extension decides JSON vs MessagePack).
+- `migrate.rs`: the ordered migration step lists and `finalize_timeline_for_session`.
+- `paths.rs`: relative source paths on save, path resolution on open, project name.
+- `save.rs`: timeline slimming before save (`prepare_timeline_for_project_save`).
+- `scale.rs`: `CustomScale` and the default base scale.
+
+## Migration order
+
+Every step is a `fn(&mut TimelineState, version)` listed in `migrate.rs`.
+
+- `LOAD_STEPS` (run by `load_project_file`): normalize takes, v<8 gain split, common param
+  curves, dense pitch_edit clear, breath separation (version-gated), restore derived clip
+  fields, repair degenerate source windows, sync takes from flat.
+- `SESSION_STEPS` (run by `finalize_timeline_for_session` after path resolution): v<4 open-ended
+  source end, v<4 loop default, non-loop window normalize, sync, v<8 gain split, normalize takes,
+  common param curves, breath separation, track order and tempo map, file metadata, sync, clear
+  untrusted channel seals.
+
+Five steps appear in both lists. `finalize_timeline_for_session` is also the only migration
+entry for `-UNDO` snapshots, which never pass through `load_project_file`, so the lists stay
+separate; the golden test `tests/project_file_golden.rs` pins the combined open result.
+
 ## `CURRENT_PROJECT_FILE_VERSION`
 
 The latest project file version read and written by this program. When a file has a higher

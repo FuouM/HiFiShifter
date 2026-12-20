@@ -52,7 +52,7 @@
 ### 跨进程
 
 - **配置文件**：App 与插件是两个进程、共用一份 `app_config.json`。
-  读-改-写必须走 `config.rs::update_config`（进程内 `CONFIG_WRITE` +
+  读-改-写必须走 `config/store.rs::update_config`（进程内 `CONFIG_WRITE` +
   `app_config.json.lock` 跨进程文件锁，`File::lock`）。
 - **IPC**：`hifishifter-host-link` 的 **workspace 文件交接**（前身是命名管道；
   为什么改成文件见该 crate `lib.rs` 的文档）；错误带结构化 `code`。

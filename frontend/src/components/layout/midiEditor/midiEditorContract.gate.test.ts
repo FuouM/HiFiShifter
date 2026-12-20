@@ -841,7 +841,15 @@ describe("门禁：撤销步有名字", () => {
 
 describe("门禁：设置字段名 = 消费者 = 能存下来", () => {
     /** 内核的 `MidiEditorSettings` 在哪个文件里（门禁的第二个语言侧）。 */
-    const KERNEL_CONFIG = join("..", "backend", "hifishifter-kernel", "src", "config.rs");
+    const KERNEL_CONFIG = join(
+        "..",
+        "backend",
+        "hifishifter-kernel",
+        "src",
+        "config",
+        "settings",
+        "midi_editor.rs",
+    );
 
     /**
      * 前端字段表：从 `settings.ts` 的 `interface` 里解析。
@@ -858,7 +866,7 @@ describe("门禁：设置字段名 = 消费者 = 能存下来", () => {
         return [...body.matchAll(/^\s{4}([a-zA-Z][\w]*)\??:/gm)].map((hit) => hit[1]!);
     }
 
-    /** 后端字段表：从 `config.rs` 的 `pub struct MidiEditorSettings` 里解析（snake_case）。 */
+    /** 后端字段表：从 `config/settings/midi_editor.rs` 的 `pub struct MidiEditorSettings` 里解析（snake_case）。 */
     function backendMidiFields(): string[] {
         const text = strip(read(KERNEL_CONFIG));
         const start = text.indexOf("pub struct MidiEditorSettings {");

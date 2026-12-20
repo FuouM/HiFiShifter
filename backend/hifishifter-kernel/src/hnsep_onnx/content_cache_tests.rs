@@ -4,13 +4,13 @@ use super::*;
 /// short snapshot call ends.
 #[test]
 fn availability_query_does_not_start_model_prewarm() {
-    let started = PREWARM_STARTED.load(Ordering::Acquire);
-    let session_exists = SHARED_SESSION.get().is_some();
+    let started = PREWARM.started();
+    let session_exists = SESSION.is_initialized();
     for _ in 0..1000 {
         let _ = is_available();
     }
-    assert_eq!(PREWARM_STARTED.load(Ordering::Acquire), started);
-    assert_eq!(SHARED_SESSION.get().is_some(), session_exists);
+    assert_eq!(PREWARM.started(), started);
+    assert_eq!(SESSION.is_initialized(), session_exists);
 }
 fn entry(samples: usize, value: f32) -> HnsepCacheEntry {
     HnsepCacheEntry {

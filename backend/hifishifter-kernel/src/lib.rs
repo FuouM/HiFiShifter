@@ -167,6 +167,9 @@ pub mod fcpe_onnx;
 #[cfg(feature = "onnx")]
 pub mod vocoder_ort_session;
 
+#[cfg(feature = "onnx")]
+pub(crate) mod ort;
+
 // GPU info / DirectML adapters: real implementation on Windows, stub elsewhere.
 #[cfg(target_os = "windows")]
 pub mod gpu_info;

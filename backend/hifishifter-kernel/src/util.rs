@@ -1,6 +1,6 @@
 //! Domain-independent helpers.
 //!
-//! The atomic replace lives here because both `config.rs` (`app_config.json`) and
+//! The atomic replace lives here because both `config/store.rs` (`app_config.json`) and
 //! `log_settings.rs` (`log_settings.json`) need it on Windows; the log policy is read before
 //! the UI and cannot depend on `config`.
 

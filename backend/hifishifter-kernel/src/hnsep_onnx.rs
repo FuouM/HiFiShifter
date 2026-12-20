@@ -3,24 +3,28 @@
 //! Design notes: docs/backend/hifishifter-kernel/hnsep_onnx.md
 
 use crate::hnsep_chunk::{plan_chunks, HNSEP_FULL_MAX_SAMPLES};
+use crate::ort::init::ensure_ort_init;
+use crate::ort::model_resolve;
+use crate::ort::prewarm::PrewarmState;
+use crate::ort::shared_session::{PoisonPolicy, SharedSession};
 use crate::sync::MutexExt;
 use lru::LruCache;
 use ort::session::Session;
 use ort::value::Tensor;
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
-static ORT_INIT: OnceLock<Result<(), String>> = OnceLock::new();
 struct SeparatorSession {
     runtime: Mutex<Session>,
     identity: blake3::Hash,
 }
-static SHARED_SESSION: OnceLock<Mutex<Option<Arc<SeparatorSession>>>> = OnceLock::new();
+static SESSION: SharedSession<SeparatorSession> =
+    SharedSession::new("hnsep", PoisonPolicy::Recover);
+static PREWARM: PrewarmState = PrewarmState::new();
 /// Cached EP name selected at session build time (for diagnostic reporting).
 static SELECTED_EP: OnceLock<String> = OnceLock::new();
-static LOGGED_UNAVAILABLE: AtomicBool = AtomicBool::new(false);
 
 const HNSEP_MODEL_SR: u32 = 44_100;
 /// STFT length: matches `n_fft` in `hnsep.yaml` (the model has a fixed 1025 bins).
@@ -41,59 +45,8 @@ fn hnsep_cache_initial_capacity() -> usize {
     crate::env_config::hnsep_cache_capacity().unwrap_or(HNSEP_CACHE_CAPACITY_DEFAULT)
 }
 
-fn ensure_ort_init() -> Result<(), String> {
-    crate::vocoder_ort_session::ensure_ort_backend();
-    match ORT_INIT.get_or_init(|| {
-        // commit() returns false if the global ORT environment was already
-        // committed by another module — that's fine, the active environment
-        // remains valid. We still need to ensure the OrtEnv is created.
-        ort::init().with_name("hifishifter").commit();
-
-        if let Err(e) = ort::environment::Environment::current() {
-            return Err(format!("failed to create ORT environment: {e}"));
-        }
-        Ok(())
-    }) {
-        Ok(()) => Ok(()),
-        Err(e) => Err(e.clone()),
-    }
-}
-
 fn debug_enabled() -> bool {
     crate::log_policy::probes_enabled()
-}
-
-fn default_model_dir_guess() -> Option<PathBuf> {
-    let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let p = manifest.join("resources").join("models").join("hnsep");
-    if p.join("hnsep.onnx").is_file() {
-        return Some(p);
-    }
-
-    // Dev-tree fallback: the model still lives under the app crate's `resources/` (what packaging
-    // ships); see the same note in `nsf_hifigan_onnx.rs`.
-    if let Some(app_p) = manifest.parent().map(|p| {
-        p.join("src-tauri")
-            .join("resources")
-            .join("models")
-            .join("hnsep")
-    }) {
-        if app_p.join("hnsep.onnx").is_file() {
-            return Some(app_p);
-        }
-    }
-
-    // Release / portable setup: the model sits in a models/ directory next to the executable
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(exe_dir) = exe.parent() {
-            let p = exe_dir.join("models").join("hnsep");
-            if p.join("hnsep.onnx").is_file() {
-                return Some(p);
-            }
-        }
-    }
-
-    None
 }
 
 fn resolve_model_path() -> Result<PathBuf, String> {
@@ -101,11 +54,12 @@ fn resolve_model_path() -> Result<PathBuf, String> {
         return Ok(onnx);
     }
 
-    if let Some(dir) = crate::hnsep_model_dir()
-        .map(|p| p.to_path_buf())
-        .or_else(crate::env_config::hnsep_model_dir)
-        .or_else(default_model_dir_guess)
-    {
+    if let Some(dir) = model_resolve::resolve_model_dir(
+        crate::hnsep_model_dir(),
+        crate::env_config::hnsep_model_dir,
+        "hnsep",
+        |dir| dir.join("hnsep.onnx").is_file(),
+    ) {
         let onnx = dir.join("hnsep.onnx");
         if onnx.is_file() {
             return Ok(onnx);
@@ -174,66 +128,16 @@ pub fn cache_identity() -> Result<String, String> {
 
 fn get_or_init_shared_session(
 ) -> Result<Arc<SeparatorSession>, crate::vocoder_ort_session::SessionBuildError> {
-    let mutex = SHARED_SESSION.get_or_init(|| Mutex::new(None));
-    // Fast path: clone and return the existing session.
-    if let Some(session) = mutex.lock_or_recover().clone() {
-        return Ok(session);
-    }
-    // Slow path: build under the global build lock (serialized with Vocoder / FCPE so concurrent
-    // D3D12 initialization cannot deadlock in the driver) and without holding the container lock:
-    // a build takes seconds, and holding the container lock would stall device switching and
-    // shutdown cleanup. Only one session build (create + smoke test) is allowed globally at a
-    // time; DirectML device creation and first inference must not run concurrently with other DML
-    // work (see `ort_session::session_build_lock`). A second arrival for the same module waits
-    // here and reuses the result via the double check below. A hang is bounded by the smoke-test
-    // timeout (the holder holds the lock at most one SMOKE_TEST_TIMEOUT, DirectML 10 s, then
-    // DirectML is disabled and waiters continue on CPU). The wait is bounded (20 s): on timeout
-    // it returns Err, this session load fails, that clip fails but the pass keeps going.
-    let _build_flight =
-        crate::vocoder_ort_session::acquire_session_build_lock(std::time::Duration::from_secs(20))?;
-    // Double check: another thread (async prewarm after a device switch) may have built meanwhile.
-    if let Some(session) = mutex.lock_or_recover().clone() {
-        return Ok(session);
-    }
-    // The EP setting changed during the build (repeated device switching): drop the stale
-    // result and rebuild.
-    for _ in 0..3 {
-        let generation_before = crate::vocoder_ort_session::ep_settings_generation();
+    SESSION.get_or_build(|| {
         ensure_ort_init()?;
         let onnx_path = resolve_model_path()?;
-        let session = build_session_with_ep(&onnx_path)?;
-        if crate::vocoder_ort_session::ep_settings_generation() != generation_before {
-            log::warn!("[hnsep] inference device changed during session build — rebuilding with the new EP");
-            continue;
-        }
-        let mut guard = mutex.lock_or_recover();
-        // Another thread (async prewarm / concurrent render thread) may have finished building:
-        // reuse the existing session to avoid a needless replacement and repeated smoke test.
-        if let Some(existing) = guard.as_ref() {
-            return Ok(existing.clone());
-        }
-        let arc = Arc::new(session);
-        *guard = Some(arc.clone());
-        return Ok(arc);
-    }
-    Err("inference device kept changing during session build".into())
+        build_session_with_ep(&onnx_path)
+    })
 }
 
 /// Drop the shared session to release GPU/CPU memory. Called on app exit.
 pub fn drop_shared_session() {
-    if let Some(mutex) = SHARED_SESSION.get() {
-        for _ in 0..10 {
-            if let Ok(mut guard) = mutex.try_lock() {
-                *guard = None;
-                log::error!("[hnsep] shared session dropped");
-                return;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(50));
-        }
-        log::error!(
-            "[hnsep] WARNING: could not acquire SHARED_SESSION lock at shutdown — giving up"
-        );
-    }
+    SESSION.drop_at_shutdown(log::Level::Error);
 }
 
 /// Reset the shared session so the next inference rebuilds it with the
@@ -241,11 +145,7 @@ pub fn drop_shared_session() {
 pub fn update_ort_ep(_choice: &str, _device_id: Option<i32>) {
     crate::vocoder_ort_session::set_runtime_ep_override(Some(_choice.to_string()));
     crate::vocoder_ort_session::set_runtime_dml_device_id(_device_id);
-    if let Some(mutex) = SHARED_SESSION.get() {
-        if let Ok(mut guard) = mutex.lock() {
-            *guard = None;
-        }
-    }
+    SESSION.reset();
     // Async prewarm: rebuild the session in the background with the new EP at once, moving the
     // seconds-long build off the render hot path. Test processes must not leave stray build
     // threads; see `async_session_prewarm_enabled`.
@@ -262,18 +162,13 @@ pub fn update_ort_ep(_choice: &str, _device_id: Option<i32>) {
         .ok();
 }
 
-/// Background prewarm result: None = not tried / in progress; Some(Ok) = ready; Some(Err) =
-/// failed. The non-blocking basis of `is_available()`.
-static PREWARM: OnceLock<Mutex<Option<Result<(), String>>>> = OnceLock::new();
-static PREWARM_STARTED: AtomicBool = AtomicBool::new(false);
-
 /// Starts a background session prewarm idempotently (never blocks the calling thread). Called
 /// explicitly by app startup; `is_available()` only reads the result. A session build can take
 /// seconds (the first GPU-EP inference especially) and must never happen on the UI thread /
 /// frontend init commands / the engine worker / snapshot building, as that would block frontend
 /// initialization and all IPC.
 pub fn ensure_background_prewarm() {
-    if PREWARM_STARTED.swap(true, Ordering::AcqRel) {
+    if !PREWARM.try_start() {
         return;
     }
     let _ = std::thread::Builder::new()
@@ -289,22 +184,8 @@ pub fn ensure_background_prewarm() {
             // holds the build lease throughout and prewarm may time out waiting. That neither
             // means the model is broken nor should be cached as "unavailable" (the render chain
             // would skip entirely until restart).
-            match crate::vocoder_ort_session::prewarm_verdict(res) {
-                Some(verdict) => {
-                    *PREWARM.get_or_init(|| Mutex::new(None)).lock_or_recover() = Some(verdict);
-                }
-                None => PREWARM_STARTED.store(false, Ordering::Release),
-            }
+            PREWARM.finish(crate::vocoder_ort_session::prewarm_verdict(res));
         });
-}
-
-/// Error message once the model is definitely unavailable ("not tried yet" does not count).
-fn confirmed_unavailable() -> Option<String> {
-    let guard = PREWARM.get_or_init(|| Mutex::new(None)).lock_or_recover();
-    match guard.as_ref() {
-        Some(Err(e)) => Some(e.clone()),
-        _ => None,
-    }
 }
 
 /// Non-blocking availability query: never builds a session (building is left to background
@@ -314,9 +195,9 @@ fn confirmed_unavailable() -> Option<String> {
 pub fn is_available() -> bool {
     // An availability query does not change background task lifecycles; explicit app prewarm and
     // on-demand loading for real separation are both kept.
-    match confirmed_unavailable() {
+    match PREWARM.confirmed_unavailable() {
         Some(e) => {
-            if debug_enabled() && !LOGGED_UNAVAILABLE.swap(true, Ordering::Relaxed) {
+            if debug_enabled() && PREWARM.first_unavailable_report() {
                 log::warn!("hnsep_onnx: unavailable: {e}");
             }
             false

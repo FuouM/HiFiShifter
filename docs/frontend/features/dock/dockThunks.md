@@ -6,7 +6,7 @@ Reading and writing of dock settings.
 
 ## Why writes are debounced
 
-Dragging a splitter or moving a floating window triggers a layout change at the instant of release; but the "release" itself may happen repeatedly in a row (a few drags, several width adjustments). The backend `save_ui_settings` is "read-modify-write the whole config file + atomic replace + backup copy", about 8 file operations, a clearly expensive call (see the comment of `config.rs::save_config`). So layout changes are merged into one debounce window for writing.
+Dragging a splitter or moving a floating window triggers a layout change at the instant of release; but the "release" itself may happen repeatedly in a row (a few drags, several width adjustments). The backend `save_ui_settings` is "read-modify-write the whole config file + atomic replace + backup copy", about 8 file operations, a clearly expensive call (see the comment of `config/store.rs::save_config`). So layout changes are merged into one debounce window for writing.
 
 ## Why hydrate must come before writes are allowed
 

@@ -2,6 +2,10 @@
 //! Availability queries are read-only; the app lifecycle prewarms explicitly and real analysis
 //! loads the model on demand.
 
+use crate::ort::init::ensure_ort_init;
+use crate::ort::model_resolve;
+use crate::ort::prewarm::PrewarmState;
+use crate::ort::shared_session::{PoisonPolicy, SharedSession};
 use crate::sync::MutexExt;
 use num_complex::Complex32;
 use ort::session::Session;
@@ -9,7 +13,6 @@ use ort::value::Tensor;
 use ort::value::TensorElementType;
 use rustfft::FftPlanner;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 /// FCPE model frequency range — must match the model's training parameters.
@@ -39,75 +42,25 @@ fn cent_to_hz(cent: f64) -> f64 {
     10.0 * (2.0f64).powf(cent / 1200.0)
 }
 
-static ORT_INIT: OnceLock<Result<(), String>> = OnceLock::new();
-static SHARED_SESSION: OnceLock<Mutex<Option<Arc<Mutex<Session>>>>> = OnceLock::new();
-static LOGGED_UNAVAILABLE: AtomicBool = AtomicBool::new(false);
-
-fn ensure_ort_init() -> Result<(), String> {
-    crate::vocoder_ort_session::ensure_ort_backend();
-    match ORT_INIT.get_or_init(|| {
-        // commit() returns false if the global ORT environment was already
-        // committed by another module — that's fine, the active environment
-        // remains valid. We still need to ensure the OrtEnv is created.
-        ort::init().with_name("hifishifter").commit();
-
-        if let Err(e) = ort::environment::Environment::current() {
-            return Err(format!("failed to create ORT environment: {e}"));
-        }
-        Ok(())
-    }) {
-        Ok(()) => Ok(()),
-        Err(e) => Err(e.clone()),
-    }
-}
+static SESSION: SharedSession<Mutex<Session>> = SharedSession::new("fcpe", PoisonPolicy::Error);
+static PREWARM: PrewarmState = PrewarmState::new();
 
 fn debug_enabled() -> bool {
     crate::log_policy::probes_enabled()
 }
 
 fn default_model_guess() -> Option<PathBuf> {
-    let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-
-    let bundled = manifest
-        .join("resources")
-        .join("models")
-        .join("fcpe")
-        .join("fcpe.onnx");
-    if bundled.is_file() {
-        return Some(bundled);
-    }
-
-    // Dev-tree guard: the model still sits under the app crate's `resources/` (that is what
-    // packaging ships). See the same note in `nsf_hifigan_onnx.rs`.
-    let app_bundled = manifest.parent().map(|p| {
-        p.join("src-tauri")
-            .join("resources")
-            .join("models")
-            .join("fcpe")
-            .join("fcpe.onnx")
-    });
-    if let Some(app_bundled) = app_bundled {
-        if app_bundled.is_file() {
-            return Some(app_bundled);
-        }
-    }
-
-    let root_model = manifest.join("..").join("..").join("fcpe.onnx");
-    if root_model.is_file() {
-        return Some(root_model);
-    }
-
-    // Release/portable environment: the models live in a models/ directory next to the executable
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(exe_dir) = exe.parent() {
-            let p = exe_dir.join("models").join("fcpe").join("fcpe.onnx");
-            if p.is_file() {
-                return Some(p);
-            }
-        }
-    }
-
-    None
+    let model_in = |dir: PathBuf| Some(dir.join("fcpe.onnx")).filter(|p| p.is_file());
+    model_resolve::dev_tree_model_dirs("fcpe")
+        .find_map(model_in)
+        .or_else(|| {
+            let root_model = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("..")
+                .join("..")
+                .join("fcpe.onnx");
+            root_model.is_file().then_some(root_model)
+        })
+        .or_else(|| model_resolve::exe_model_dir("fcpe").and_then(model_in))
 }
 
 fn resolve_model_path() -> Result<PathBuf, String> {
@@ -145,83 +98,16 @@ fn build_session_with_ep(onnx_path: &Path) -> Result<Session, String> {
 
 fn get_or_init_shared_session(
 ) -> Result<Arc<Mutex<Session>>, crate::vocoder_ort_session::SessionBuildError> {
-    let mutex = SHARED_SESSION.get_or_init(|| Mutex::new(None));
-    // Fast path: an existing session is cloned and returned.
-    if let Some(session) = mutex
-        .lock()
-        .map_err(|e| format!("SHARED_SESSION lock poisoned: {e}"))?
-        .clone()
-    {
-        return Ok(session);
-    }
-    // Slow path: build inside the global build lock (serialized with Vocoder / HNSEP, so
-    // concurrent D3D12 initialization cannot deadlock at the driver) and WITHOUT holding the
-    // container lock: building takes seconds, and holding the container lock would freeze device
-    // switching and shutdown cleanup. The global single-flight lock allows one session build
-    // (create + smoke test together) at a time: DirectML device creation and first inference must
-    // not run concurrently with other DML operations, or the driver hangs (see
-    // ort_session::session_build_lock). A second arrival for the same module waits here and reuses
-    // the result through the double check below, so one module is never built concurrently. A hang
-    // is bounded by the smoke-test timeout: the holder keeps the lock for at most one
-    // SMOKE_TEST_TIMEOUT (DirectML 10 s), then DirectML is disabled and waiters continue on CPU at
-    // once. The wait is also bounded (20 s): a hung build no longer blocks the render thread
-    // forever; on timeout it returns Err, the session load fails, that clip fails and the pass
-    // continues.
-    let _build_flight =
-        crate::vocoder_ort_session::acquire_session_build_lock(std::time::Duration::from_secs(20))?;
-    // Double check: another thread (async prewarm after a device switch) may have finished
-    // building while waiting.
-    if let Some(session) = mutex
-        .lock()
-        .map_err(|e| format!("SHARED_SESSION lock poisoned: {e}"))?
-        .clone()
-    {
-        return Ok(session);
-    }
-    // The EP setting changed again during the build (user switching devices repeatedly): discard
-    // the stale result and rebuild.
-    for _ in 0..3 {
-        let generation_before = crate::vocoder_ort_session::ep_settings_generation();
+    SESSION.get_or_build(|| {
         ensure_ort_init()?;
         let onnx_path = resolve_model_path()?;
-        let session = build_session_with_ep(&onnx_path)?;
-        if crate::vocoder_ort_session::ep_settings_generation() != generation_before {
-            log::warn!(
-                "[fcpe] inference device changed during session build — rebuilding with the new EP"
-            );
-            continue;
-        }
-        let mut guard = mutex
-            .lock()
-            .map_err(|e| format!("SHARED_SESSION lock poisoned: {e}"))?;
-        // Another thread (async prewarm after a device switch / a concurrent render thread) may
-        // have finished building: reuse the existing session to avoid a needless swap and a
-        // repeated smoke test.
-        if let Some(existing) = guard.as_ref() {
-            return Ok(existing.clone());
-        }
-        let arc = Arc::new(Mutex::new(session));
-        *guard = Some(arc.clone());
-        return Ok(arc);
-    }
-    Err("inference device kept changing during session build".into())
+        Ok(Mutex::new(build_session_with_ep(&onnx_path)?))
+    })
 }
 
 /// Drop the shared session to release GPU/CPU memory. Called on app exit.
 pub fn drop_shared_session() {
-    if let Some(mutex) = SHARED_SESSION.get() {
-        for _ in 0..10 {
-            if let Ok(mut guard) = mutex.try_lock() {
-                *guard = None;
-                log::error!("[fcpe] shared session dropped");
-                return;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(50));
-        }
-        log::error!(
-            "[fcpe] WARNING: could not acquire SHARED_SESSION lock at shutdown — giving up"
-        );
-    }
+    SESSION.drop_at_shutdown(log::Level::Error);
 }
 
 /// Reset the shared session so the next inference rebuilds it with the
@@ -229,11 +115,7 @@ pub fn drop_shared_session() {
 pub fn update_ort_ep(_choice: &str, _device_id: Option<i32>) {
     crate::vocoder_ort_session::set_runtime_ep_override(Some(_choice.to_string()));
     crate::vocoder_ort_session::set_runtime_dml_device_id(_device_id);
-    if let Some(mutex) = SHARED_SESSION.get() {
-        if let Ok(mut guard) = mutex.lock() {
-            *guard = None;
-        }
-    }
+    SESSION.reset();
     // Async prewarm: rebuild the session in the background with the new EP right away, moving the
     // seconds-long build off the pitch-analysis hot path. A test process must not leave stray
     // build threads (see `async_session_prewarm_enabled`).
@@ -250,18 +132,13 @@ pub fn update_ort_ep(_choice: &str, _device_id: Option<i32>) {
         .ok();
 }
 
-/// Background prewarm result: None = not tried / in progress; Some(Ok) = ready; Some(Err) = failed.
-/// The non-blocking basis of `is_available()`.
-static PREWARM: OnceLock<Mutex<Option<Result<(), String>>>> = OnceLock::new();
-static PREWARM_STARTED: AtomicBool = AtomicBool::new(false);
-
 /// Idempotently starts one background session prewarm (never blocks the calling thread). Called
 /// explicitly by the app startup flow; `is_available()` only reads the result and starts no
 /// prewarm. Session construction can take seconds (the first GPU-EP inference is especially
 /// slow) and must never happen on the UI thread / frontend init commands / the engine worker /
 /// snapshot building, where it would block frontend init and all IPC.
 pub fn ensure_background_prewarm() {
-    if PREWARM_STARTED.swap(true, Ordering::AcqRel) {
+    if !PREWARM.try_start() {
         return;
     }
     let _ = std::thread::Builder::new()
@@ -277,22 +154,8 @@ pub fn ensure_background_prewarm() {
             // the build lease throughout and prewarm may time out waiting on it. That neither means
             // the model is broken nor should be cached as "unavailable" (the render chain would
             // skip everything until restart).
-            match crate::vocoder_ort_session::prewarm_verdict(res) {
-                Some(verdict) => {
-                    *PREWARM.get_or_init(|| Mutex::new(None)).lock_or_recover() = Some(verdict);
-                }
-                None => PREWARM_STARTED.store(false, Ordering::Release),
-            }
+            PREWARM.finish(crate::vocoder_ort_session::prewarm_verdict(res));
         });
-}
-
-/// Error message once definitively judged unavailable ("not attempted yet" is not unavailable).
-fn confirmed_unavailable() -> Option<String> {
-    let guard = PREWARM.get_or_init(|| Mutex::new(None)).lock_or_recover();
-    match guard.as_ref() {
-        Some(Err(e)) => Some(e.clone()),
-        _ => None,
-    }
 }
 
 /// Non-blocking availability query: never builds a session (building is left to background
@@ -302,9 +165,9 @@ fn confirmed_unavailable() -> Option<String> {
 pub fn is_available() -> bool {
     // Stay read-only: the host lifecycle starts prewarm explicitly and real analysis still loads
     // on demand, so a query must not create a background thread.
-    match confirmed_unavailable() {
+    match PREWARM.confirmed_unavailable() {
         Some(e) => {
-            if debug_enabled() && !LOGGED_UNAVAILABLE.swap(true, Ordering::Relaxed) {
+            if debug_enabled() && PREWARM.first_unavailable_report() {
                 log::warn!("fcpe_onnx: unavailable: {e}");
             }
             false
