@@ -12,7 +12,6 @@
 // Design notes: docs/backend/src-tauri/commands/playback.md
 
 use crate::state::AppState;
-use hifishifter_kernel::models::PlaybackStatePayload;
 use hifishifter_kernel::render_key::{
     build_rendered_hash_input, rendered_hash_input_for_clip, resolve_render_material,
 };
@@ -21,6 +20,7 @@ use hifishifter_kernel::{
     channel_mode, clip_rendering_state, config, formant_cache, hnsep_onnx, mixdown, pitch_analysis,
     pitch_editing, render_cache, renderer, seam, synth_clip_cache,
 };
+use hifishifter_kernel::{error_code::ErrorCode, models::PlaybackStatePayload};
 use tauri::Emitter;
 use tauri::Manager;
 use tauri::State;
@@ -1141,7 +1141,7 @@ pub(crate) fn start_background_render(app: tauri::AppHandle) -> serde_json::Valu
             BG_RENDER_ACTIVE.store(false, Ordering::Release);
             BG_RENDER_CANCEL.store(false, Ordering::Release);
             BG_RENDER_PITCH_PENDING.store(false, Ordering::Release);
-            serde_json::json!({"ok": false, "error": "bg_render_setup_panicked"})
+            serde_json::json!({"ok": false, "error": ErrorCode::BgRenderSetupPanicked.code()})
         }
     }
 }

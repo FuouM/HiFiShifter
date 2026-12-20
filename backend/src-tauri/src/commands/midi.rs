@@ -4,8 +4,8 @@
 // assigned region).
 
 use crate::state::AppState;
-use hifishifter_kernel::sync::MutexExt;
 use hifishifter_kernel::{editor::ConfiguredClipCommands, midi_import};
+use hifishifter_kernel::{error_code::ErrorCode, sync::MutexExt};
 
 use super::param_selection_window::SelectionFrameRange;
 
@@ -1347,10 +1347,10 @@ pub(super) fn export_midi_take(
 ) -> serde_json::Value {
     let tl = state.timeline.lock_or_recover();
     let Some(clip) = tl.clips.iter().find(|clip| clip.id == clip_id) else {
-        return serde_json::json!({"ok":false,"error":"clip_not_found"});
+        return ErrorCode::ClipNotFound.failure();
     };
     let Some(data) = clip.midi_take().as_ref() else {
-        return serde_json::json!({"ok":false,"error":"not_a_midi_take"});
+        return ErrorCode::NotAMidiTake.failure();
     };
     let path = std::path::Path::new(&output_path);
     if !path.is_absolute() {
@@ -1366,7 +1366,7 @@ pub(super) fn export_midi_take(
             picked.sort_unstable();
             picked.dedup();
             if picked.is_empty() {
-                return serde_json::json!({"ok":false,"error":"midi_export_empty"});
+                return ErrorCode::MidiExportEmpty.failure();
             }
             let mut filtered = data.clone();
             filtered.notes = picked

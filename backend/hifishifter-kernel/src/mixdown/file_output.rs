@@ -4,6 +4,7 @@ use super::options::{mixdown_cancelled, MixdownOptions, MixdownResult, ProgressC
 use super::progress::{report_shared, ProgressThrottle, MIX_PHASE_END};
 use super::render_mixdown_interleaved;
 use crate::encode::{create_encoder, ChannelMode, EncodeError};
+use crate::error_code::ErrorCode;
 use crate::state::TimelineState;
 use crate::util::numeric::clamp11;
 use std::path::Path;
@@ -20,7 +21,7 @@ pub fn render_mixdown_to_file(
     opts: MixdownOptions,
 ) -> Result<MixdownResult, String> {
     if mixdown_cancelled(&opts) {
-        return Err("export_cancelled".to_string());
+        return Err(ErrorCode::ExportCancelled.code().to_string());
     }
 
     // Phases: mix 0..0.92, encode 0.92..1.0. The throttle is shared between both phases and so
@@ -45,7 +46,7 @@ pub fn render_mixdown_to_file(
         render_mixdown_interleaved(timeline, mix_opts)?;
 
     if mixdown_cancelled(&opts) {
-        return Err("export_cancelled".to_string());
+        return Err(ErrorCode::ExportCancelled.code().to_string());
     }
 
     // End of the mix phase: force-report the boundary so the throttle cannot swallow it.

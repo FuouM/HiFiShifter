@@ -16,6 +16,7 @@ mod resample;
 mod segment;
 mod source;
 
+use crate::error_code::ErrorCode;
 pub use file_output::render_mixdown_to_file;
 pub use options::{MixdownCacheStats, MixdownOptions, MixdownResult, ProgressCallback};
 pub use resample::{
@@ -91,7 +92,7 @@ fn render_mixdown_internal(
     sources: Option<&HashMap<String, MixdownPcm>>,
 ) -> Result<(u32, u16, f64, Vec<f32>), String> {
     if mixdown_cancelled(&opts) {
-        return Err("export_cancelled".to_string());
+        return Err(ErrorCode::ExportCancelled.code().to_string());
     }
 
     let debug = crate::log_policy::probes_enabled();
@@ -162,7 +163,7 @@ fn render_mixdown_internal(
         mix_progress.begin_clip(clip_index);
 
         if mixdown_cancelled(&opts) {
-            return Err("export_cancelled".to_string());
+            return Err(ErrorCode::ExportCancelled.code().to_string());
         }
 
         let active = match plan {

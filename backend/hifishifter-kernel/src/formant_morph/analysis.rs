@@ -4,6 +4,7 @@
 
 use super::decimator::Decimator;
 use super::{lpc, track, ANALYSIS_FRAME_SEC, ANALYSIS_HOP_SEC, ANALYSIS_TARGET_RATE, LPC_ORDER};
+use crate::error_code::ErrorCode;
 
 /// Maximum points of the sparse track sampling (bounds the IPC payload size).
 const TRACK_MAX_POINTS: usize = 64;
@@ -37,14 +38,14 @@ pub fn analyze_clip_formants(mono: &[f32], sr: u32) -> FormantAnalysisSummary {
     };
 
     let Some(mut decimator) = Decimator::new(sr, ANALYSIS_TARGET_RATE as u32) else {
-        return empty("source_too_short");
+        return empty(ErrorCode::SourceTooShort.code());
     };
     let analysis_rate = decimator.analysis_rate();
     let analysis = decimator.process(mono);
     let frame_len = (analysis_rate * ANALYSIS_FRAME_SEC).round() as usize;
     let hop = (analysis_rate * ANALYSIS_HOP_SEC).round() as usize;
     if analysis.len() < frame_len * 2 {
-        return empty("source_too_short");
+        return empty(ErrorCode::SourceTooShort.code());
     }
 
     // Per-frame analysis (identical in source to the DSP main flow)
@@ -75,7 +76,7 @@ pub fn analyze_clip_formants(mono: &[f32], sr: u32) -> FormantAnalysisSummary {
     }
 
     if detected.is_empty() || total_frames == 0 {
-        return empty("no_voiced_frames");
+        return empty(ErrorCode::NoVoicedFrames.code());
     }
 
     // Median statistics (F1/F2 medians taken independently)

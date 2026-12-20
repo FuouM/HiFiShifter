@@ -1,5 +1,6 @@
 use crate::state::AppState;
 use hifishifter_clipboard::vocalshifter::VsClipboardKind;
+use hifishifter_kernel::error_code::ErrorCode;
 use hifishifter_kernel::interchange::merge;
 use hifishifter_kernel::pitch_analysis;
 use hifishifter_kernel::sync::MutexExt;
@@ -86,11 +87,11 @@ fn paste_clb_pitch_data(
     let mut tl = state.timeline.lock_or_recover();
 
     let Some(selected_track_id) = tl.selected_track_id.clone() else {
-        return serde_json::json!({"ok": false, "error": "no_pitch_line_selected"});
+        return serde_json::json!({"ok": false, "error": ErrorCode::NoPitchLineSelected.code()});
     };
 
     let Some(root_track_id) = tl.resolve_root_track_id(&selected_track_id) else {
-        return serde_json::json!({"ok": false, "error": "no_pitch_line_selected"});
+        return serde_json::json!({"ok": false, "error": ErrorCode::NoPitchLineSelected.code()});
     };
 
     tl.ensure_params_for_root(&root_track_id);
@@ -118,7 +119,7 @@ fn paste_clb_pitch_data(
     }
 
     let Some(entry) = tl.params_by_root_track.get_mut(&root_track_id) else {
-        return serde_json::json!({"ok": false, "error": "params_missing"});
+        return serde_json::json!({"ok": false, "error": ErrorCode::ParamsMissing.code()});
     };
 
     // Map clipboard points to timeline frame indices first and dedupe per frame (last point wins).
@@ -256,12 +257,12 @@ fn paste_clb_vslib_param(
     };
 
     if !is_supported {
-        return serde_json::json!({"ok": false, "error": "param_not_applicable"});
+        return serde_json::json!({"ok": false, "error": ErrorCode::ParamNotApplicable.code()});
     }
 
     let entry = match tl.params_by_root_track.get_mut(root_track_id) {
         Some(e) => e,
-        None => return serde_json::json!({"ok": false, "error": "params_missing"}),
+        None => return serde_json::json!({"ok": false, "error": ErrorCode::ParamsMissing.code()}),
     };
 
     let total_frames = entry.pitch_edit.len();
@@ -384,7 +385,7 @@ fn paste_vsp_project(state: &AppState, path: &std::path::Path) -> serde_json::Va
     let data = match std::fs::read(path) {
         Ok(d) => d,
         Err(_) => {
-            return serde_json::json!({"ok": false, "error": "clipboard_io_error"});
+            return serde_json::json!({"ok": false, "error": ErrorCode::ClipboardIoError.code()});
         }
     };
 

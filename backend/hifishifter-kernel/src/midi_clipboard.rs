@@ -2,6 +2,7 @@
 //!
 //! Design notes: docs/backend/hifishifter-kernel/midi_clipboard.md
 
+use crate::error_code::ErrorCode;
 use std::collections::BTreeSet;
 
 use crate::midi_export::build_midi_take_bytes;
@@ -24,7 +25,7 @@ pub fn selection_to_smf(
         }
     }
     if notes.is_empty() {
-        return Err("midi_selection_empty".into());
+        return Err(ErrorCode::MidiSelectionEmpty.code().into());
     }
     let min_start = notes
         .iter()
@@ -88,7 +89,7 @@ pub fn parse_smf_to_take(bytes: &[u8], fallback_bpm: f64) -> Result<MidiTakeData
         expression.extend(track.expression);
     }
     if notes.is_empty() && expression.is_empty() {
-        return Err("midi_smf_empty".into());
+        return Err(ErrorCode::MidiSmfEmpty.code().into());
     }
     notes.sort_by(|a, b| {
         a.start_sec

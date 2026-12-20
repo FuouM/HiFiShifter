@@ -1,9 +1,9 @@
 //! Exports edited pitch curves (and MIDI takes) as MIDI files (SMF).
 //!
 //! Design notes: docs/backend/hifishifter-kernel/midi_export.md
-use crate::pitch_editing::transpose_midi_by_scale_steps;
 use crate::state::TimelineState;
 use crate::sync::MutexExt;
+use crate::{error_code::ErrorCode, pitch_editing::transpose_midi_by_scale_steps};
 
 use midly::{Format, Header, MetaMessage, MidiMessage, Smf, Timing, TrackEvent, TrackEventKind};
 use serde::Deserialize;
@@ -946,7 +946,7 @@ fn read_pitch_for_track(
     let frame_count = end_frame.saturating_sub(start_frame);
 
     if frame_count == 0 {
-        return Err("empty_range".into());
+        return Err(ErrorCode::EmptyRange.code().into());
     }
 
     // Read the main pitch (same as get_param_frames: edit==0 && orig!=0 → orig)
@@ -1281,7 +1281,7 @@ pub fn export_pitch_to_midi(
                 .unwrap_or(true)
         });
         if all_no_pitch {
-            return serde_json::json!({"ok": false, "error": "no_pitch_data"});
+            return serde_json::json!({"ok": false, "error": ErrorCode::NoPitchData.code()});
         }
     }
 

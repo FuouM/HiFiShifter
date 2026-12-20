@@ -2,6 +2,7 @@
 //!
 //! Design notes: docs/backend/hifishifter-kernel/midi_edit.md
 
+use crate::error_code::ErrorCode;
 use crate::midi_import::MidiNoteEvent;
 use crate::midi_take::{MidiExpressionEvent, MidiTakeData};
 use serde::{Deserialize, Serialize};
@@ -215,7 +216,7 @@ pub fn apply_patch(data: &MidiTakeData, patch: &MidiEditPatch) -> Result<MidiTak
         base.refresh_hash();
     }
     if !patch.expected_hash.is_empty() && base.content_hash != patch.expected_hash {
-        return Err("midi_take_conflict".into());
+        return Err(ErrorCode::MidiTakeConflict.code().into());
     }
 
     let original = base.notes.clone();
@@ -300,10 +301,10 @@ pub fn quantize_notes(
     selection: Option<&[usize]>,
 ) -> Result<Vec<MidiNoteEvent>, String> {
     if !grid_sec.is_finite() || grid_sec <= 1e-9 {
-        return Err("invalid_quantize_grid".into());
+        return Err(ErrorCode::InvalidQuantizeGrid.code().into());
     }
     if !strength.is_finite() || !(0.0..=1.0).contains(&strength) {
-        return Err("invalid_quantize_strength".into());
+        return Err(ErrorCode::InvalidQuantizeStrength.code().into());
     }
     let mut notes = data.notes.clone();
     let selected = selection_set(selection, notes.len())?;
@@ -345,7 +346,7 @@ pub fn transpose_notes(
         let note = &mut notes[index];
         let value = note.note + semitones as f32;
         if !(0.0..=127.0).contains(&value) {
-            return Err("transpose_out_of_range".into());
+            return Err(ErrorCode::TransposeOutOfRange.code().into());
         }
         note.note = value;
     }
@@ -370,7 +371,7 @@ pub fn transpose_notes_by_scale(
             scale_notes,
         );
         if !(value.is_finite() && (0.0..=127.0).contains(&value)) {
-            return Err("transpose_out_of_range".into());
+            return Err(ErrorCode::TransposeOutOfRange.code().into());
         }
         note.note = value as f32;
     }
@@ -402,7 +403,7 @@ pub fn legato_notes(
                 let overlap = match mode {
                     LegatoMode::NextNoteOverlap { overlap_sec } => {
                         if !overlap_sec.is_finite() || overlap_sec < 0.0 {
-                            return Err("invalid_legato_overlap".into());
+                            return Err(ErrorCode::InvalidLegatoOverlap.code().into());
                         }
                         overlap_sec
                     }
@@ -412,7 +413,7 @@ pub fn legato_notes(
             }
             LegatoMode::FixedLength { length_sec } => {
                 if !length_sec.is_finite() || length_sec <= 0.0 {
-                    return Err("invalid_legato_length".into());
+                    return Err(ErrorCode::InvalidLegatoLength.code().into());
                 }
                 notes[index].end_sec = start + length_sec;
             }

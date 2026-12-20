@@ -9,6 +9,7 @@
 use crate::state::{
     new_id, Clip, LinkedParamCurvesPayload, SynthPipelineKind, TimelineState, Track,
 };
+use hifishifter_kernel::error_code::ErrorCode;
 
 /// Shifts the bulk parameters (global curves carried by a Tracks/Project fragment) with the
 /// paste anchor: merge shifts clips by `time_offset_sec`, so curves must shift too, or pasted
@@ -205,7 +206,7 @@ pub fn build_clip_fragment(
 ) -> Result<ProjectFragment, String> {
     let clips = selected_clips(timeline, clip_ids);
     if clips.is_empty() {
-        return Err("no_clips_selected".to_string());
+        return Err(ErrorCode::NoClipsSelected.code().to_string());
     }
 
     // Smart hierarchy preservation: when the selection covers every clip in
@@ -282,13 +283,13 @@ pub fn build_track_fragment(
     source_project_name: String,
 ) -> Result<ProjectFragment, String> {
     if track_ids.is_empty() {
-        return Err("no_tracks_selected".to_string());
+        return Err(ErrorCode::NoTracksSelected.code().to_string());
     }
 
     let selected_track_ids = expand_track_ids_with_ancestors_and_descendants(timeline, track_ids);
     let tracks = ordered_selected_tracks(timeline, &selected_track_ids);
     if tracks.is_empty() {
-        return Err("track_not_found".to_string());
+        return Err(ErrorCode::TrackNotFound.code().to_string());
     }
 
     let mut fragment_timeline = minimal_timeline_shell(timeline);

@@ -20,6 +20,7 @@
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{Sample, SampleFormat, SizedSample};
 use hifishifter_kernel::config::RecordingSettings;
+use hifishifter_kernel::error_code::ErrorCode;
 use hifishifter_kernel::sync::MutexExt;
 use serde::Serialize;
 use std::collections::VecDeque;
@@ -301,8 +302,12 @@ fn run_application_capture(
     _ctx: Arc<CaptureContext>,
     ready_tx: mpsc::Sender<Result<(), String>>,
 ) -> Result<(), String> {
-    let _ = ready_tx.send(Err("recording_error_app_capture_unsupported".to_string()));
-    Err("recording_error_app_capture_unsupported".to_string())
+    let _ = ready_tx.send(Err(ErrorCode::RecordingErrorAppCaptureUnsupported
+        .code()
+        .to_string()));
+    Err(ErrorCode::RecordingErrorAppCaptureUnsupported
+        .code()
+        .to_string())
 }
 
 #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
@@ -311,8 +316,12 @@ fn run_application_capture(
     _ctx: Arc<CaptureContext>,
     ready_tx: mpsc::Sender<Result<(), String>>,
 ) -> Result<(), String> {
-    let _ = ready_tx.send(Err("recording_error_app_capture_unsupported".to_string()));
-    Err("recording_error_app_capture_unsupported".to_string())
+    let _ = ready_tx.send(Err(ErrorCode::RecordingErrorAppCaptureUnsupported
+        .code()
+        .to_string()));
+    Err(ErrorCode::RecordingErrorAppCaptureUnsupported
+        .code()
+        .to_string())
 }
 
 /// cpal-based capture used for microphones everywhere and for loopback on
@@ -423,7 +432,7 @@ fn resolve_input_device(source: &str) -> Result<cpal::Device, String> {
             }
         }
     }
-    Err("recording_error_device_not_found".to_string())
+    Err(ErrorCode::RecordingErrorDeviceNotFound.code().to_string())
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -447,7 +456,7 @@ fn resolve_loopback_device(device_id: &str) -> Result<cpal::Device, String> {
             }
         }
     }
-    Err("recording_error_loopback_not_found".to_string())
+    Err(ErrorCode::RecordingErrorLoopbackNotFound.code().to_string())
 }
 
 fn pick_input_config(
@@ -812,7 +821,7 @@ fn pick_monitor_config(
         let sample_format = default_config.sample_format();
         return Ok((default_config.into(), sample_format));
     }
-    Err("recording_error_no_monitor_config".to_string())
+    Err(ErrorCode::RecordingErrorNoMonitorConfig.code().to_string())
 }
 
 /// Enumerates every selectable recording source: the system-default input,

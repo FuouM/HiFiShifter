@@ -3,6 +3,7 @@
 //!
 //! Design notes: docs/backend/hifishifter-kernel/editor/midi_import.md
 
+use crate::error_code::ErrorCode;
 use crate::sync::MutexExt;
 use std::collections::VecDeque;
 use std::sync::Mutex;
@@ -74,7 +75,7 @@ pub fn resolve_midi_source(
 ) -> Result<(midi_import::MidiParseResult, Option<String>), String> {
     if let Some(guid) = clipboard_guid {
         if guid.is_empty() {
-            return Err("invalid_guid".to_string());
+            return Err(ErrorCode::InvalidGuid.code().to_string());
         }
         let bytes = peek_clipboard_midi(host, guid)
             .ok_or_else(|| "midi_clipboard_guid_not_found".to_string())?;
@@ -82,11 +83,11 @@ pub fn resolve_midi_source(
         Ok((result, None))
     } else if let Some(path) = midi_path {
         if path.is_empty() {
-            return Err("file_not_found".to_string());
+            return Err(ErrorCode::FileNotFound.code().to_string());
         }
         let p = std::path::Path::new(path.as_str());
         if !p.exists() {
-            return Err("file_not_found".to_string());
+            return Err(ErrorCode::FileNotFound.code().to_string());
         }
         let file_stem = p
             .file_stem()
@@ -95,7 +96,7 @@ pub fn resolve_midi_source(
         let result = midi_import::parse_midi_file(p, fallback_bpm)?;
         Ok((result, file_stem))
     } else {
-        Err("no_source_specified".to_string())
+        Err(ErrorCode::NoSourceSpecified.code().to_string())
     }
 }
 
@@ -115,11 +116,11 @@ pub fn set_project_bpm_syncing_tempo_map(tl: &mut TimelineState, bpm: f64) {
 /// written curve has no consumer.
 pub fn validate_midi_import_target(track: &Track) -> Result<(), &'static str> {
     if !track.compose_enabled {
-        return Err("pitch_requires_compose");
+        return Err(ErrorCode::PitchRequiresCompose.code());
     }
 
     if matches!(track.pitch_analysis_algo, PitchAnalysisAlgo::None) {
-        return Err("pitch_requires_algo");
+        return Err(ErrorCode::PitchRequiresAlgo.code());
     }
 
     Ok(())
@@ -191,13 +192,13 @@ pub fn read_midi_clipboard_to_memory(
             midi_log(format!(
                 "read_midi_clipboard_to_memory: clipboard_error={e}"
             ));
-            return serde_json::json!({"ok": false, "error": "midi_clipboard_empty"});
+            return serde_json::json!({"ok": false, "error": ErrorCode::MidiClipboardEmpty.code()});
         }
     };
 
     if midi_data.is_empty() {
         midi_log("read_midi_clipboard_to_memory: clipboard_empty");
-        return serde_json::json!({"ok": false, "error": "midi_clipboard_empty"});
+        return serde_json::json!({"ok": false, "error": ErrorCode::MidiClipboardEmpty.code()});
     }
 
     // GUID = blake3 hash (first 8 bytes -> 16 hex digits)
@@ -361,7 +362,7 @@ pub fn import_midi_to_pitch(
         };
         if all.is_empty() {
             midi_log("import_midi_to_pitch: no_notes_in_track");
-            return serde_json::json!({"ok": false, "error": "no_notes_in_track"});
+            return serde_json::json!({"ok": false, "error": ErrorCode::NoNotesInTrack.code()});
         }
         all.sort_by(|a, b| {
             a.start_sec
@@ -393,7 +394,7 @@ pub fn import_midi_to_pitch(
     // Resolve the target track.
     let Some(selected_track_id) = tl.selected_track_id.clone() else {
         midi_log("import_midi_to_pitch: no_pitch_line_selected (selected_track_id missing)");
-        return serde_json::json!({"ok": false, "error": "no_pitch_line_selected"});
+        return serde_json::json!({"ok": false, "error": ErrorCode::NoPitchLineSelected.code()});
     };
 
     let Some(root_track_id) = tl.resolve_root_track_id(&selected_track_id) else {
@@ -401,7 +402,7 @@ pub fn import_midi_to_pitch(
             "import_midi_to_pitch: no_pitch_line_selected (resolve_root_track_id failed for selected_track_id={})",
             selected_track_id
         ));
-        return serde_json::json!({"ok": false, "error": "no_pitch_line_selected"});
+        return serde_json::json!({"ok": false, "error": ErrorCode::NoPitchLineSelected.code()});
     };
 
     let Some(root_track) = tl.tracks.iter().find(|track| track.id == root_track_id) else {
@@ -409,7 +410,7 @@ pub fn import_midi_to_pitch(
             "import_midi_to_pitch: no_pitch_line_selected (root_track missing root_track_id={})",
             root_track_id
         ));
-        return serde_json::json!({"ok": false, "error": "no_pitch_line_selected"});
+        return serde_json::json!({"ok": false, "error": ErrorCode::NoPitchLineSelected.code()});
     };
 
     if let Err(error) = validate_midi_import_target(root_track) {
@@ -433,7 +434,7 @@ pub fn import_midi_to_pitch(
             "import_midi_to_pitch: params_missing root_track_id={}",
             root_track_id
         ));
-        return serde_json::json!({"ok": false, "error": "params_missing"});
+        return serde_json::json!({"ok": false, "error": ErrorCode::ParamsMissing.code()});
     };
 
     // Keep the pre-import curve: the authority path diffs against it (see `pitch_write_window`).
@@ -567,7 +568,7 @@ pub fn import_midi_to_pitch(
             "import_midi_to_pitch: no_frames_touched notes={} pitch_edit_len={} frame_period_ms={:.3}",
             notes.len(), entry.pitch_edit.len(), frame_period_ms
         ));
-        return serde_json::json!({"ok": false, "error": "no_frames_touched"});
+        return serde_json::json!({"ok": false, "error": ErrorCode::NoFramesTouched.code()});
     }
 
     // Keep the post-import curve too: the authority path writes the diffed window.

@@ -4,6 +4,7 @@
 //! Design notes: docs/backend/hifishifter-kernel/state/takes.md
 
 use super::model::*;
+use crate::error_code::ErrorCode;
 use crate::midi_take::{
     MidiPreviewPatch, MidiPreviewSettings, PitchSourceOptions, PitchSourceState, PitchSourceTarget,
 };
@@ -206,12 +207,12 @@ impl TimelineState {
             .filter(|hash| !hash.is_empty())
         {
             if data.content_hash != expected {
-                return Err("midi_pitch_source_stale".into());
+                return Err(ErrorCode::MidiPitchSourceStale.code().into());
             }
         }
         if let Some(keep) = update.keep_indices.as_deref() {
             if keep.iter().any(|index| *index >= data.notes.len()) {
-                return Err("midi_pitch_source_invalid_index".into());
+                return Err(ErrorCode::MidiPitchSourceInvalidIndex.code().into());
             }
             let wanted: std::collections::HashSet<usize> = keep.iter().copied().collect();
             for (index, note) in data.notes.iter_mut().enumerate() {

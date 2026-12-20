@@ -1,6 +1,7 @@
 // Command wrappers split out of the `commands.rs` facade; logic stays in commands/file_browser.rs.
 use super::*;
 use crate::state::AppState;
+use hifishifter_kernel::error_code::ErrorCode;
 use tauri::State;
 
 /// List directory contents. async + `spawn_blocking`: stat cost scales with entry count (about
@@ -199,7 +200,7 @@ pub fn open_path_with_default_app(
                     std::path::Path::new(&path),
                     state.config_dir.get().map(|p| p.as_path()),
                 ) {
-                    return serde_json::json!({ "ok": false, "error": "protected_path" });
+                    return serde_json::json!({ "ok": false, "error": ErrorCode::ProtectedPath.code() });
                 }
                 common::open_path_with_default_app(&app, &path)
             },

@@ -1,6 +1,7 @@
 use crate::state::AppState;
 use chrono::Local;
 use hifishifter_kernel::config::RecordingSettings;
+use hifishifter_kernel::error_code::ErrorCode;
 use hifishifter_kernel::sync::MutexExt;
 use serde::Serialize;
 use std::collections::VecDeque;
@@ -217,7 +218,7 @@ fn resolve_output_path(state: &AppState, settings: &RecordingSettings) -> Result
         crate::commands::naming::apply_time_format(&replaced, Local::now());
     let trimmed = formatted.trim();
     if trimmed.is_empty() {
-        return Err("recording_error_empty_path".to_string());
+        return Err(ErrorCode::RecordingErrorEmptyPath.code().to_string());
     }
 
     let mut path = PathBuf::from(trimmed);
@@ -268,7 +269,7 @@ pub fn start(state: &AppState, start_sec: f64) -> Result<RecordingStartedInfo, S
         )
         .is_err()
     {
-        return Err("recording_error_already_active".to_string());
+        return Err(ErrorCode::RecordingErrorAlreadyActive.code().to_string());
     }
     struct StartingGuard<'a>(&'a std::sync::atomic::AtomicBool);
     impl Drop for StartingGuard<'_> {
@@ -281,7 +282,7 @@ pub fn start(state: &AppState, start_sec: f64) -> Result<RecordingStartedInfo, S
     {
         let recording_guard = state.recording.lock_or_recover();
         if recording_guard.is_some() {
-            return Err("recording_error_already_active".to_string());
+            return Err(ErrorCode::RecordingErrorAlreadyActive.code().to_string());
         }
     } // lock released here; the slow device-ready wait does not hold it
 
@@ -435,7 +436,7 @@ pub fn stop(state: &AppState) -> Result<RecordingFinishedInfo, String> {
     let writer_result: Result<(), String> = match active.writer_join.take() {
         Some(join) => match join.join() {
             Ok(result) => result,
-            Err(_) => Err("recording_error_writer_panic".to_string()),
+            Err(_) => Err(ErrorCode::RecordingErrorWriterPanic.code().to_string()),
         },
         None => Ok(()),
     };

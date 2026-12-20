@@ -6,6 +6,7 @@
 
 use super::clip_policy::ClipPolicy;
 use super::model::*;
+use crate::error_code::ErrorCode;
 use crate::midi_edit::{apply_patch, MidiEditPatch};
 use crate::midi_import::MidiNoteEvent;
 use crate::midi_take::{
@@ -165,12 +166,12 @@ impl TimelineState {
             .filter(|hash| !hash.is_empty())
         {
             if data.content_hash != expected {
-                return Err("midi_pitch_source_stale".into());
+                return Err(ErrorCode::MidiPitchSourceStale.code().into());
             }
         }
         if let Some(keep) = update.keep_indices.as_deref() {
             if keep.iter().any(|index| *index >= data.notes.len()) {
-                return Err("midi_pitch_source_invalid_index".into());
+                return Err(ErrorCode::MidiPitchSourceInvalidIndex.code().into());
             }
         }
         Ok(())
@@ -185,16 +186,16 @@ impl TimelineState {
     ) -> Result<(), String> {
         let data = self.midi_take_content(&request.source_clip_id, request.take_id.as_deref())?;
         if !data.pitch_source.enabled {
-            return Err("midi_pitch_source_missing".to_string());
+            return Err(ErrorCode::MidiPitchSourceMissing.code().to_string());
         }
         let options = data.pitch_source.options;
         if !request.expected_content_hash.is_empty()
             && data.content_hash != request.expected_content_hash
         {
-            return Err("midi_pitch_source_stale".into());
+            return Err(ErrorCode::MidiPitchSourceStale.code().into());
         }
         if data.flatten_with(options).is_empty() {
-            return Err("midi_pitch_source_empty".into());
+            return Err(ErrorCode::MidiPitchSourceEmpty.code().into());
         }
         Ok(())
     }
@@ -208,7 +209,7 @@ impl TimelineState {
         request: &AttachPitchSourceRequest,
     ) -> Result<(), String> {
         if request.clip_id == request.source_clip_id {
-            return Err("midi_pitch_reference_self".into());
+            return Err(ErrorCode::MidiPitchReferenceSelf.code().into());
         }
         self.midi_take_content(&request.source_clip_id, request.take_id.as_deref())?;
         let target = self
@@ -217,7 +218,7 @@ impl TimelineState {
             .find(|clip| clip.id == request.clip_id)
             .ok_or_else(|| format!("clip_not_found: {}", request.clip_id))?;
         if target.takes.get(target.active_take_index()).is_none() {
-            return Err("take_not_found".into());
+            return Err(ErrorCode::TakeNotFound.code().into());
         }
         Ok(())
     }
@@ -328,10 +329,10 @@ impl TimelineState {
         policy: ClipPolicy,
     ) -> Result<String, String> {
         if !start_sec.is_finite() || start_sec < 0.0 {
-            return Err("invalid_start_sec".into());
+            return Err(ErrorCode::InvalidStartSec.code().into());
         }
         if !length_sec.is_finite() || length_sec <= 0.0 {
-            return Err("invalid_length_sec".into());
+            return Err(ErrorCode::InvalidLengthSec.code().into());
         }
         let length = length_sec.clamp(0.01, 86_400.0);
         let init = init.unwrap_or_default();
@@ -422,17 +423,17 @@ impl TimelineState {
             .ok_or_else(|| "not_a_midi_take".to_string())?
             .clone();
         if !data.pitch_source.enabled {
-            return Err("midi_pitch_source_missing".to_string());
+            return Err(ErrorCode::MidiPitchSourceMissing.code().to_string());
         }
         let options = data.pitch_source.options;
         if !request.expected_content_hash.is_empty()
             && data.content_hash != request.expected_content_hash
         {
-            return Err("midi_pitch_source_stale".into());
+            return Err(ErrorCode::MidiPitchSourceStale.code().into());
         }
         let notes = data.flatten_with(options);
         if notes.is_empty() {
-            return Err("midi_pitch_source_empty".into());
+            return Err(ErrorCode::MidiPitchSourceEmpty.code().into());
         }
         let name = request
             .name

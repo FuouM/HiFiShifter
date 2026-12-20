@@ -5,12 +5,12 @@ use hifishifter_kernel::project::{
     project_name_from_path, read_project_file_version, serialize_project_file_for_path,
     CustomScale, ProjectFile, CURRENT_PROJECT_FILE_VERSION,
 };
-use hifishifter_kernel::sync::MutexExt;
 use hifishifter_kernel::time_stretch::{
     update_project_stretch_overrides, update_runtime_stretch_settings, UserStretchAlgorithm,
 };
 use hifishifter_kernel::unicode_path::normalize_relative_path;
 use hifishifter_kernel::{config, models, render_cache, synth_clip_cache};
+use hifishifter_kernel::{error_code::ErrorCode, sync::MutexExt};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -99,9 +99,9 @@ fn resolve_project_save_path(path: PathBuf, format: ProjectSaveFormat) -> Result
         return Ok(path);
     }
     if supported_project_extension(ext) {
-        return Err("format_extension_mismatch".to_string());
+        return Err(ErrorCode::FormatExtensionMismatch.code().to_string());
     }
-    Err("unsupported_project_extension".to_string())
+    Err(ErrorCode::UnsupportedProjectExtension.code().to_string())
 }
 
 fn serialize_project_file_for_format(
@@ -304,7 +304,7 @@ fn resolve_timed_backup_output_path(
     let (formatted, fallback_used) = apply_time_format(&replaced, now);
     let trimmed = formatted.trim();
     if trimmed.is_empty() {
-        return Err("timed_backup_path_resolves_to_empty".to_string());
+        return Err(ErrorCode::TimedBackupPathResolvesToEmpty.code().to_string());
     }
 
     let mut output_path = PathBuf::from(trimmed);
@@ -1466,7 +1466,7 @@ pub(super) fn pick_project_save_path(
 ) -> serde_json::Value {
     let format = match resolve_save_dialog_format(format.as_deref()) {
         Ok(format) => format,
-        Err(()) => return serde_json::json!({"ok": false, "error": "unsupported_project_format"}),
+        Err(()) => return ErrorCode::UnsupportedProjectFormat.failure(),
     };
     let default_name = default_name
         .filter(|value| !value.trim().is_empty())
@@ -1495,7 +1495,7 @@ pub(super) fn save_project_as(
     let default_name = default_project_save_name(state.inner());
     let format = match resolve_save_dialog_format(format.as_deref()) {
         Ok(format) => format,
-        Err(()) => return serde_json::json!({"ok": false, "error": "unsupported_project_format"}),
+        Err(()) => return ErrorCode::UnsupportedProjectFormat.failure(),
     };
     let picked = project_save_dialog(format, &default_name).save_file(app);
     match picked {
@@ -1561,7 +1561,7 @@ pub(super) fn save_project_to_path(
     let requested_format = match format.as_deref() {
         Some(raw) => match ProjectSaveFormat::parse(raw) {
             Some(format) => format,
-            None => return serde_json::json!({"ok": false, "error": "unsupported_project_format"}),
+            None => return ErrorCode::UnsupportedProjectFormat.failure(),
         },
         None => ProjectSaveFormat::from_path(Path::new(&project_path)),
     };

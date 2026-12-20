@@ -1,7 +1,7 @@
 use crate::state::AppState;
 use chrono::Local;
-use hifishifter_kernel::audio_utils::try_read_wav_info;
 use hifishifter_kernel::sync::MutexExt;
+use hifishifter_kernel::{audio_utils::try_read_wav_info, error_code::ErrorCode};
 use hifishifter_kernel::{config, encode, gain, mixdown, models, time_stretch};
 use models::{ProcessAudioPayload, SynthesizePayload};
 use serde::{Deserialize, Serialize};
@@ -970,7 +970,7 @@ pub(super) fn export_audio_advanced(
                         "ok": false,
                         "mode": "project",
                         "path": out_path.display().to_string(),
-                        "error": "export_target_exists",
+                        "error": ErrorCode::ExportTargetExists.code(),
                     });
                 }
             }
@@ -1082,7 +1082,7 @@ pub(super) fn export_audio_advanced(
                             "mode": "project",
                             "path": out_path.display().to_string(),
                             "cancelled": true,
-                            "error": "export_cancelled",
+                            "error": ErrorCode::ExportCancelled.code(),
                         });
                     }
 
@@ -1215,7 +1215,7 @@ pub(super) fn export_audio_advanced(
                         "name": target.track_name,
                         "ok": false,
                         "cancelled": true,
-                        "error": "export_cancelled",
+                        "error": ErrorCode::ExportCancelled.code(),
                     }));
                     break;
                 }
@@ -1322,7 +1322,7 @@ pub(super) fn export_audio_advanced(
                             "name": target.track_name,
                             "path": out_path.display().to_string(),
                             "ok": false,
-                            "error": "export_target_exists",
+                            "error": ErrorCode::ExportTargetExists.code(),
                         }));
 
                         let current = target_index + 1;
@@ -1534,7 +1534,7 @@ pub(super) fn quick_export_selected_clips(
     if output_dir_template.is_empty() {
         return serde_json::json!({
             "ok": false,
-            "error": "quick_export_output_dir_required",
+            "error": ErrorCode::QuickExportOutputDirRequired.code(),
         });
     }
 
@@ -1542,7 +1542,7 @@ pub(super) fn quick_export_selected_clips(
     if file_name_template.is_empty() {
         return serde_json::json!({
             "ok": false,
-            "error": "quick_export_file_name_required",
+            "error": ErrorCode::QuickExportFileNameRequired.code(),
         });
     }
 
@@ -1589,7 +1589,7 @@ pub(super) fn quick_export_selected_clips(
         Ok(_) => {
             return serde_json::json!({
                 "ok": false,
-                "error": "quick_export_output_dir_required",
+                "error": ErrorCode::QuickExportOutputDirRequired.code(),
             });
         }
         Err(error) => {
