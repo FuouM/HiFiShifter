@@ -3,6 +3,7 @@
 // - import_reaper_project: parse and import a .rpp project
 
 use crate::state::AppState;
+use hifishifter_kernel::interchange::merge;
 use hifishifter_kernel::interchange::reaper::import as reaper_import;
 use hifishifter_kernel::pitch_analysis;
 use hifishifter_kernel::sync::MutexExt;
@@ -116,39 +117,21 @@ pub(super) fn import_reaper_project(
             }
         }
 
-        // Merge tracks (after the existing ones) + rewrite sibling order (shared entry:
-        // append_imported_tracks).
-        tl.append_imported_tracks(result.timeline.tracks);
-
-        // Merge clips (file metadata was filled outside the lock)
-        for clip in result.timeline.clips {
-            tl.clips.push(clip);
-        }
-
-        // Merge pitch params
-        for (track_id, params) in result.timeline.params_by_root_track {
-            tl.params_by_root_track.insert(track_id, params);
-        }
-
-        // Update the project length
-        let max_end = tl
-            .clips
-            .iter()
-            .map(|c| c.start_sec + c.length_sec)
-            .fold(tl.project_sec, f64::max);
-        tl.project_sec = max_end;
+        // Merge tracks, clips (file metadata was filled outside the lock) and params, then
+        // extend the project length (the shared import tail).
+        merge::merge_import(
+            &mut tl,
+            result.timeline.tracks,
+            result.timeline.clips,
+            result.timeline.params_by_root_track,
+            merge::ParamsMerge::Replace,
+            &[],
+        );
 
         state.audio_engine.update_timeline(tl.clone());
 
         // Trigger pitch analysis for imported MIDI pitch-reference clips
-        let midi_root_tracks: Vec<String> = tl
-            .clips
-            .iter()
-            .filter(|c| c.has_pitch_source())
-            .filter_map(|c| tl.resolve_root_track_id(&c.track_id))
-            .collect::<std::collections::HashSet<_>>()
-            .into_iter()
-            .collect();
+        let midi_root_tracks = merge::pitch_source_roots(&tl);
         drop(tl);
         for root_id in &midi_root_tracks {
             pitch_analysis::maybe_schedule_pitch_orig(&state.timeline, root_id);

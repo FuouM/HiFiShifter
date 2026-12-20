@@ -6,6 +6,8 @@
 //!
 //! Design notes: docs/backend/hifishifter-kernel/interchange/mod.md
 
+pub mod common;
+pub mod merge;
 pub mod paths;
 pub mod reaper;
 pub mod vocalshifter;

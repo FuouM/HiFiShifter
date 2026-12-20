@@ -30,15 +30,9 @@ const VSP_PITCH_TO_MIDI: f64 = 1.0 / 100.0;
 /// Fixed interval of each Ctrp tuning point (seconds)
 const CTRP_FRAME_PERIOD: f64 = 0.005;
 
-/// Smoothing overlap limit between Time marker segments (seconds)
-const SEGMENT_OVERLAP_MAX_SEC: f64 = 0.1;
-
-/// Transition length between adjacent segments: 50% of the shorter segment, capped.
-fn segment_overlap_sec(left_timeline_sec: f64, right_timeline_sec: f64) -> f64 {
-    (left_timeline_sec.max(0.0) * 0.5)
-        .min(right_timeline_sec.max(0.0) * 0.5)
-        .min(SEGMENT_OVERLAP_MAX_SEC * 0.5)
-}
+use crate::interchange::common::{
+    clip_color, is_audio_supported, new_clip_id, new_track_id, segment_overlap_sec, track_color,
+};
 
 /// Standard MIDI file extensions
 const SUPPORTED_MIDI_EXTS: &[&str] = &["mid", "midi", "smf"];
@@ -431,19 +425,6 @@ fn algo_synth_mode(algo_type: i16) -> i32 {
 
 // ─── conversion into a HiFiShifter project ───
 
-fn new_track_id() -> String {
-    uuid::Uuid::new_v4().to_string()
-}
-
-fn new_clip_id() -> String {
-    format!("clip_{}", uuid::Uuid::new_v4())
-}
-
-/// Whether the audio file extension is supported by HiFiShifter.
-fn is_audio_supported(path: &str) -> bool {
-    crate::media::is_media_extension(Path::new(path))
-}
-
 /// Reads audio info on import. Video sources only get a header probe (no full audio track decode
 /// at import); waveform peaks are generated asynchronously by the frontend later.
 fn read_audio_info_for_import(
@@ -583,16 +564,6 @@ fn convert_volume(vs_volume: f64) -> f32 {
     (vs_volume as f32).clamp(0.0, 1.0)
 }
 
-/// Track colour palette (same as state.rs, starting with grey)
-const TRACK_COLORS: &[&str] = &[
-    "#74787e", "#4a8fd1", "#7b6bc4", "#43a875", "#cf6f2e", "#f087b5", "#b845a5", "#f0d25e",
-    "#d94f4a",
-];
-
-fn clip_color() -> String {
-    "#4fc3f7".to_string()
-}
-
 /// Converts parsed VocalShifter data into a HiFiShifter TimelineState.
 pub fn import_vsp(data: &[u8], vsp_file_dir: &Path) -> Result<VspImportResult, String> {
     let (project, vsp_tracks, item_bases, item_exts) = parse_vsp_file(data)?;
@@ -686,7 +657,7 @@ pub fn import_vsp(data: &[u8], vsp_file_dir: &Path) -> Result<VspImportResult, S
                     volume: convert_volume(vsp_track.volume),
                     compose_enabled: false,
                     pitch_analysis_algo: algo,
-                    color: TRACK_COLORS[hs_tracks.len() % TRACK_COLORS.len()].to_string(),
+                    color: track_color(hs_tracks.len()),
                 });
                 track_algo_map.insert((idx, is_world, synth_mode), id);
                 track_order += 1;
@@ -712,7 +683,7 @@ pub fn import_vsp(data: &[u8], vsp_file_dir: &Path) -> Result<VspImportResult, S
                 volume: convert_volume(vsp_track.volume),
                 compose_enabled: false,
                 pitch_analysis_algo: algo,
-                color: TRACK_COLORS[hs_tracks.len() % TRACK_COLORS.len()].to_string(),
+                color: track_color(hs_tracks.len()),
             });
             // Single algorithm: map the exact (is_world, synth_mode) pair
             track_algo_map.insert((idx, is_world, synth_mode), id);
@@ -736,7 +707,7 @@ pub fn import_vsp(data: &[u8], vsp_file_dir: &Path) -> Result<VspImportResult, S
                     volume: 1.0,
                     compose_enabled: false,
                     pitch_analysis_algo: PitchAnalysisAlgo::default(),
-                    color: TRACK_COLORS[hs_tracks.len() % TRACK_COLORS.len()].to_string(),
+                    color: track_color(hs_tracks.len()),
                 });
                 track_algo_map.insert((idx, false, 1), id);
                 track_order += 1;
@@ -761,7 +732,7 @@ pub fn import_vsp(data: &[u8], vsp_file_dir: &Path) -> Result<VspImportResult, S
         let ext = item_exts.get(i);
 
         // Resolve the audio path
-        let audio_path = resolve_audio_path(&base.audio_path, vsp_file_dir);
+        let audio_path = resolve_vsp_path(&base.audio_path, vsp_file_dir);
 
         // ─── MIDI file to pitch reference block ───
         if is_midi_file(&audio_path) {
@@ -1603,7 +1574,7 @@ pub fn import_vsp_clipboard(
             let track_name = vsp_track
                 .map(|t| t.name.clone())
                 .unwrap_or_else(|| format!("Track {}", next_order + 1));
-            let color_idx = (ordered_track_ids.len() + new_tracks.len()) % TRACK_COLORS.len();
+            let color_idx = ordered_track_ids.len() + new_tracks.len();
             new_tracks.push(Track {
                 id: tid.clone(),
                 name: track_name,
@@ -1614,7 +1585,7 @@ pub fn import_vsp_clipboard(
                 volume: 1.0,
                 compose_enabled: false,
                 pitch_analysis_algo: algo,
-                color: TRACK_COLORS[color_idx].to_string(),
+                color: track_color(color_idx),
             });
             created_track_ids.insert(target_track_idx, tid.clone());
             next_order += 1;
@@ -1629,7 +1600,7 @@ pub fn import_vsp_clipboard(
         }
 
         // Resolve the audio path
-        let audio_path = resolve_audio_path(&base.audio_path, vsp_file_dir);
+        let audio_path = resolve_vsp_path(&base.audio_path, vsp_file_dir);
 
         // ─── MIDI file to pitch reference block ───
         if is_midi_file(&audio_path) {
@@ -2163,7 +2134,7 @@ fn import_vsp_clipboard_selected_tracks(
                     PitchAnalysisAlgo::VocalShifterVslib
                 };
                 let id = new_track_id();
-                let color_idx = (ordered_track_ids.len() + hs_tracks.len()) % TRACK_COLORS.len();
+                let color_idx = ordered_track_ids.len() + hs_tracks.len();
                 hs_tracks.push(Track {
                     id: id.clone(),
                     name: vsp_track.name.clone(),
@@ -2174,7 +2145,7 @@ fn import_vsp_clipboard_selected_tracks(
                     volume: convert_volume(vsp_track.volume),
                     compose_enabled: false,
                     pitch_analysis_algo: algo,
-                    color: TRACK_COLORS[color_idx].to_string(),
+                    color: track_color(color_idx),
                 });
                 vsp_to_hs_track.insert((vsp_idx as i32, is_world, synth_mode), id);
                 track_order += 1;
@@ -2187,7 +2158,7 @@ fn import_vsp_clipboard_selected_tracks(
                 PitchAnalysisAlgo::VocalShifterVslib
             };
             let id = new_track_id();
-            let color_idx = (ordered_track_ids.len() + hs_tracks.len()) % TRACK_COLORS.len();
+            let color_idx = ordered_track_ids.len() + hs_tracks.len();
             hs_tracks.push(Track {
                 id: id.clone(),
                 name: vsp_track.name.clone(),
@@ -2198,7 +2169,7 @@ fn import_vsp_clipboard_selected_tracks(
                 volume: convert_volume(vsp_track.volume),
                 compose_enabled: false,
                 pitch_analysis_algo: algo,
-                color: TRACK_COLORS[color_idx].to_string(),
+                color: track_color(color_idx),
             });
             vsp_to_hs_track.insert((vsp_idx as i32, is_world, _synth_mode), id);
             track_order += 1;
@@ -2236,7 +2207,7 @@ fn import_vsp_clipboard_selected_tracks(
             synth_mode_by_track.entry(track_id.clone()).or_insert(sm);
         }
 
-        let audio_path = resolve_audio_path(&base.audio_path, vsp_file_dir);
+        let audio_path = resolve_vsp_path(&base.audio_path, vsp_file_dir);
 
         // ─── MIDI file to pitch reference block ───
         if is_midi_file(&audio_path) {
@@ -2648,19 +2619,9 @@ fn import_vsp_clipboard_selected_tracks(
     })
 }
 
-/// Resolves a relative path to an absolute path.
-fn resolve_audio_path(raw_path: &str, vsp_dir: &Path) -> String {
-    let p = Path::new(raw_path);
-    // Cross-platform absolute paths must pass unchanged: a VSP may come from another platform
-    // (see `import_paths`).
-    if crate::interchange::paths::is_cross_platform_absolute(raw_path) {
-        return raw_path.to_string();
-    }
-    // Relative path: joined onto the directory of the .vshp/.vsp
-    let resolved = vsp_dir.join(p);
-    crate::interchange::paths::normalize_import_path(&resolved)
-        .to_string_lossy()
-        .to_string()
+/// Resolves a path stored in a .vshp/.vsp against the project file's directory.
+fn resolve_vsp_path(raw_path: &str, vsp_dir: &Path) -> String {
+    crate::interchange::paths::resolve_import_path(raw_path, Some(vsp_dir))
 }
 
 #[cfg(test)]

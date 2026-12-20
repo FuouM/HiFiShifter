@@ -51,39 +51,9 @@ fn clamp_import_frame(sec: f64) -> usize {
     ((sec / FRAME_PERIOD).floor().max(0.0) as usize).min(MAX_IMPORT_FRAME_IDX)
 }
 
-/// Segment overlap limit (seconds)
-const SEGMENT_OVERLAP_MAX_SEC: f64 = 0.1;
-
-/// Transition length between adjacent segments: 50% of the shorter segment, capped.
-fn segment_overlap_sec(left_timeline_sec: f64, right_timeline_sec: f64) -> f64 {
-    left_timeline_sec
-        .max(0.0)
-        .min(right_timeline_sec.max(0.0))
-        .mul_add(0.5, 0.0)
-        .min(SEGMENT_OVERLAP_MAX_SEC * 0.5)
-}
-
-/// Track colour palette (same as state.rs / vocalshifter_import.rs, starting with grey)
-const TRACK_COLORS: &[&str] = &[
-    "#74787e", "#4a8fd1", "#7b6bc4", "#43a875", "#cf6f2e", "#f087b5", "#b845a5", "#f0d25e",
-    "#d94f4a",
-];
-
-fn clip_color() -> String {
-    "#4fc3f7".to_string()
-}
-
-fn new_track_id() -> String {
-    uuid::Uuid::new_v4().to_string()
-}
-
-fn new_clip_id() -> String {
-    format!("clip_{}", uuid::Uuid::new_v4())
-}
-
-fn is_audio_supported(path: &str) -> bool {
-    crate::media::is_media_extension(Path::new(path))
-}
+use crate::interchange::common::{
+    clip_color, is_audio_supported, new_clip_id, new_track_id, segment_overlap_sec, track_color,
+};
 
 /// Converts REAPER's linear volume multiplier to a HiFiShifter gain. Item trim x take volume
 /// reaches +24 dB (16x), matching the `crate::gain` range. A negative take volume
@@ -281,7 +251,7 @@ fn build_audio_clip_take(
         .as_ref()
         .map(|src| src.resolved_path().to_string())
         .unwrap_or_default();
-    let audio_path = resolve_path(&raw_path, base_dir);
+    let audio_path = crate::interchange::paths::resolve_import_path(&raw_path, base_dir);
 
     let mut duration_sec = None;
     let mut duration_frames = None;
@@ -557,7 +527,7 @@ fn convert_reaper_items_to_existing_tracks(
         } else {
             // Beyond the existing tracks: create a new one
             let tid = new_track_id();
-            let color_idx = (ordered_track_ids.len() + new_tracks.len()) % TRACK_COLORS.len();
+            let color_idx = ordered_track_ids.len() + new_tracks.len();
             new_tracks.push(Track {
                 id: tid.clone(),
                 name: format!("Track {}", next_order + 1),
@@ -568,7 +538,7 @@ fn convert_reaper_items_to_existing_tracks(
                 volume: 1.0,
                 compose_enabled: false,
                 pitch_analysis_algo: PitchAnalysisAlgo::default(),
-                color: TRACK_COLORS[color_idx].to_string(),
+                color: track_color(color_idx),
             });
             created_track_ids.insert(target_track_idx, tid.clone());
             next_order += 1;
@@ -974,7 +944,7 @@ fn convert_reaper_data(
             volume,
             compose_enabled: false,
             pitch_analysis_algo: PitchAnalysisAlgo::default(),
-            color: TRACK_COLORS[hs_tracks.len() % TRACK_COLORS.len()].to_string(),
+            color: track_color(hs_tracks.len()),
         });
 
         let mut track_pitch_accum: Vec<PitchFrameAccumulator> = Vec::new();
@@ -1256,7 +1226,7 @@ fn process_item(
     }
 
     // A relative path with a base_dir is joined to an absolute path
-    let audio_path = resolve_path(&raw_path, base_dir);
+    let audio_path = crate::interchange::paths::resolve_import_path(&raw_path, base_dir);
 
     // Check format support; unsupported takes stay in the Clip (silent after switching), like
     // REAPER mute/empty takes.
@@ -2056,22 +2026,6 @@ fn clip_name_from_path(path: &str) -> String {
         .and_then(|s| s.to_str())
         .unwrap_or("Audio")
         .to_string()
-}
-
-fn resolve_path(raw_path: &str, base_dir: Option<&Path>) -> String {
-    let p = Path::new(raw_path);
-    // Cross-platform absolute paths must pass unchanged: an RPP may come from another platform
-    // (see `import_paths`).
-    if crate::interchange::paths::is_cross_platform_absolute(raw_path) {
-        return raw_path.to_string();
-    }
-    if let Some(dir) = base_dir {
-        let resolved = dir.join(p);
-        return crate::interchange::paths::normalize_import_path(&resolved)
-            .to_string_lossy()
-            .to_string();
-    }
-    raw_path.to_string()
 }
 
 // ─── MIDI conversion helpers ───

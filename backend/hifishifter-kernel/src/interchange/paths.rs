@@ -48,6 +48,24 @@ pub(crate) fn normalize_import_path(path: &Path) -> PathBuf {
     out
 }
 
+/// Resolves a path read from a project or clipboard file: cross-platform absolute paths pass
+/// unchanged (the file may come from another platform); relative paths are joined onto
+/// `base_dir` and normalised lexically; without a base they pass unchanged.
+///
+/// One implementation for both importers (REAPER passed `Option`, VocalShifter always had the
+/// project directory).
+pub fn resolve_import_path(raw_path: &str, base_dir: Option<&Path>) -> String {
+    if is_cross_platform_absolute(raw_path) {
+        return raw_path.to_string();
+    }
+    match base_dir {
+        Some(dir) => normalize_import_path(&dir.join(Path::new(raw_path)))
+            .to_string_lossy()
+            .to_string(),
+        None => raw_path.to_string(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{is_cross_platform_absolute, normalize_import_path};

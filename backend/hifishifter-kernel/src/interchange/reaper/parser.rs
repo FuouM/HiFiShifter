@@ -167,7 +167,7 @@ impl Default for ReaperTake {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct ReaperSource {
     pub source_type: String,
     pub file_path: String,
@@ -184,23 +184,10 @@ pub struct ReaperSource {
     pub midi_source: Option<ReaperMidiSourceData>,
 }
 
-impl Default for ReaperSource {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl ReaperSource {
+    /// Empty source; equal to `Default` (every field empty, zero or `None`).
     pub fn new() -> Self {
-        Self {
-            source_type: String::new(),
-            file_path: String::new(),
-            section_mode: 0,
-            section_start_sec: None,
-            section_length_sec: None,
-            file_path_full: None,
-            midi_source: None,
-        }
+        Self::default()
     }
 
     pub fn resolved_path(&self) -> &str {
