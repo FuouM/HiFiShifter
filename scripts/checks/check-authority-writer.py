@@ -11,7 +11,7 @@ if hasattr(sys.stdout, 'reconfigure'):
 
 CHECKS_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, CHECKS_DIR)
-from _rust_source import blank_test_modules, enclosing_function, line_of, read_source, strip_comments_and_strings  # noqa: E402
+from _rust_source import blank_test_modules, enclosing_function, is_test_source, line_of, read_source, strip_comments_and_strings  # noqa: E402
 
 REPO_ROOT = os.path.abspath(os.path.join(CHECKS_DIR, '..', '..'))
 PLUGIN_SRC = os.path.join(REPO_ROOT, 'backend', 'hifishifter-plugin', 'src')
@@ -44,9 +44,9 @@ def main() -> int:
     for root, dirs, files in os.walk(PLUGIN_SRC):
         dirs[:] = [d for d in dirs if d not in ('target', 'third_party')]
         for name in files:
-            if not name.endswith('.rs'):
-                continue
             path = os.path.join(root, name)
+            if not name.endswith('.rs') or is_test_source(path):
+                continue
             raw = read_source(path)
             stripped = blank_test_modules(strip_comments_and_strings(raw))
             rel = os.path.relpath(path, PLUGIN_SRC).replace(os.sep, '/')

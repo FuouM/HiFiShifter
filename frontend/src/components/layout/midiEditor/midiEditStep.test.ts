@@ -32,6 +32,11 @@ const RUST = readFileSync(
     new URL("../../../../../backend/hifishifter-kernel/src/midi_edit.rs", import.meta.url),
     "utf8",
 );
+// The legacy fallback history key belongs to `HistoryOp::EditMidi`, not to MidiEditStep.
+const HISTORY_OPS = readFileSync(
+    new URL("../../../../../backend/hifishifter-kernel/src/state/model.rs", import.meta.url),
+    "utf8",
+);
 
 describe("deriveStep", () => {
     it("控制器编辑按 op 形状推导为 expression", () => {
@@ -106,7 +111,7 @@ describe("种类名与内核枚举逐字一致", () => {
         const unique = new Set(keys);
         expect(unique.size, "种类之间共用了历史 key").toBe(keys.length);
         // 旧的兜底 key 仍然保留（历史文件里已有这类步骤）。
-        expect(unique.has('"edit_midi"')).toBe(true);
+        expect(HISTORY_OPS).toContain('HistoryOp::EditMidi => "edit_midi"');
         for (const suffix of [
             "notes",
             "velocity",

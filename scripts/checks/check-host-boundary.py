@@ -31,7 +31,6 @@ PLUGIN = ROOT / "backend" / "hifishifter-plugin" / "src"
 # General files that name host::reaper (paths relative to PLUGIN).
 DOWNWARD_ALLOWED = frozenset({
     "editor/commands.rs",
-    "editor/routing.rs",  # inline tests only (MockHost)
     "editor/session/host.rs",
     "editor/session/render.rs",
     "render/document.rs",
@@ -48,7 +47,6 @@ UPWARD_ALLOWED = frozenset({
     "host/reaper/host_edit.rs",
     "host/reaper/host_split.rs",
     "host/reaper/host_timer.rs",
-    "host/reaper/ui_inventory.rs",
     "host/reaper/undo.rs",
 })
 

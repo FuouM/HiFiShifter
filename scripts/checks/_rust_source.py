@@ -10,6 +10,19 @@ and the newlines, so a match position still maps to the right line.
 import os
 
 
+def is_test_source(path):
+    """True for a Rust file that holds only tests: one under a `tests/` directory, or
+    named `tests.rs`, `*_tests.rs` or `*_test.rs` (an out-of-line `#[cfg(test)] mod`).
+
+    Gates are about production paths. The same rule decides the test budget in
+    check-rust-file-size.py.
+    """
+    parts = os.path.normpath(path).split(os.sep)
+    name = parts[-1]
+    return ('tests' in parts[:-1] or name == 'tests.rs'
+            or name.endswith('_tests.rs') or name.endswith('_test.rs'))
+
+
 def read_source(path):
     with open(path, 'r', encoding='utf-8', errors='replace') as handle:
         return handle.read()
@@ -93,7 +106,10 @@ def blank_test_modules(src):
         if not src.startswith('mod ', k):
             continue
         brace = src.find('{', k)
-        if brace == -1:
+        semicolon = src.find(';', k)
+        # `mod tests;` has no body here (its file is skipped by is_test_source). Searching
+        # on for a `{` would blank the production item that follows the declaration.
+        if brace == -1 or (semicolon != -1 and semicolon < brace):
             continue
         depth = 0
         for index in range(brace, len(src)):

@@ -11,6 +11,8 @@ pinned file may shrink but not grow, and a pinned path must still exist.
 
 Inline test blocks are found by layout: an attribute line "#[cfg(test)]" at
 column 0, then "mod <name> {" at column 0, ending at the next "}" at column 0.
+An out-of-line declaration ("#[cfg(test)]", attributes, "mod <name>;") counts
+as test lines too; its file is a test file.
 The repository's rustfmt gate keeps top-level items in that shape.
 
   python scripts/checks/check-rust-file-size.py            # the gate
@@ -33,6 +35,7 @@ PROD_LIMIT = 1200
 TEST_LIMIT = 2000
 SKIP_PARTS = {"target", "third-party"}
 MOD_OPEN = re.compile(r"^(pub(\([^)]*\))? )?mod [A-Za-z0-9_]+ \{$")
+MOD_DECL = re.compile(r"^(pub(\([^)]*\))? )?mod [A-Za-z0-9_]+;$")
 
 
 def is_test_file(relative: pathlib.PurePosixPath) -> bool:
@@ -63,6 +66,10 @@ def measure(path: pathlib.Path, relative: pathlib.PurePosixPath) -> tuple[int, i
                     end += 1
                 test += end - start + 1
                 index = end + 1
+                continue
+            if cursor < len(lines) and MOD_DECL.match(lines[cursor]):
+                test += cursor - start + 1
+                index = cursor + 1
                 continue
         index += 1
     return len(lines) - test, test

@@ -31,6 +31,7 @@ sys.path.insert(0, CHECKS_DIR)
 from _rust_source import (  # noqa: E402
     blank_test_modules,
     enclosing_function,
+    is_test_source,
     line_of,
     read_source,
     strip_comments_and_strings,
@@ -82,7 +83,7 @@ def rust_files():
     for base, dirs, files in os.walk(PLUGIN):
         dirs[:] = [d for d in dirs if d not in ('target', 'third_party', 'node_modules')]
         for name in files:
-            if name.endswith('.rs'):
+            if name.endswith('.rs') and not is_test_source(os.path.join(base, name)):
                 found.append(os.path.join(base, name))
     return found
 
