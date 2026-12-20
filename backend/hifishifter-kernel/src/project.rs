@@ -765,6 +765,9 @@ pub fn finalize_timeline_for_session(
 mod tests;
 
 #[cfg(test)]
+mod serialization_tests;
+
+#[cfg(test)]
 mod gain_migration_tests {
     use super::*;
     use crate::state::TimelineState;

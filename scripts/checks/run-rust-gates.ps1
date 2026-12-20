@@ -175,13 +175,13 @@ function Get-PluginShardFilters {
     # but its cases then fall through to the fallback shard, which skips only the listed
     # filters -- so a renamed test keeps running, just slower. Nothing can disappear.
     return @(
-        'editor::session::tests::task34_tail_and_shared_undo_save_restore_both_world_tracks_without_gui',
-        'editor::session::tests::two_long_tracks_update_atomically_with_old_ready_audio_inside_pcm_budget',
-        'editor::session::tests::automatic_world_pitch_changes_real_pcm_without_manual_submit',
-        'editor::session::tests::cached_other_track_pitch_applies_after_selection_without_reload_or_parameter_polling',
-        'editor::session::tests::early_pitch_waits_for_analysis_and_applies_without_ui_polling',
-        'editor::session::tests::same_host_source_identity_changed_pcm_invalidates_original_pitch_without_reload',
-        'editor::session::tests::long_host_source_loads_original_gui_through_shared_pcm_without_ipc_copy',
+        'editor::session::tests::task34_world::task34_tail_and_shared_undo_save_restore_both_world_tracks_without_gui',
+        'editor::session::tests::pcm_sources::two_long_tracks_update_atomically_with_old_ready_audio_inside_pcm_budget',
+        'editor::session::tests::pitch_apply::automatic_world_pitch_changes_real_pcm_without_manual_submit',
+        'editor::session::tests::display_inventory::cached_other_track_pitch_applies_after_selection_without_reload_or_parameter_polling',
+        'editor::session::tests::pitch_apply::early_pitch_waits_for_analysis_and_applies_without_ui_polling',
+        'editor::session::tests::pitch_apply::same_host_source_identity_changed_pcm_invalidates_original_pitch_without_reload',
+        'editor::session::tests::pcm_sources::long_host_source_loads_original_gui_through_shared_pcm_without_ipc_copy',
         # The remaining editor::session cases and the module shards that used to be the whole split.
         'editor::session',
         'render::',

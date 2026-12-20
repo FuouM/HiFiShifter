@@ -44,6 +44,8 @@ REPO_ROOT = os.path.abspath(os.path.join(CHECKS_DIR, '..', '..'))
 BACKEND_ROOT = os.path.join(REPO_ROOT, 'backend')
 PLUGIN_SRC = os.path.join(BACKEND_ROOT, 'hifishifter-plugin', 'src')
 BASELINE_DIR = CHECKS_DIR
+sys.path.insert(0, CHECKS_DIR)
+from _rust_source import is_test_source  # noqa: E402
 
 
 def scan_roots():
@@ -169,8 +171,7 @@ def cfg_test_module_ranges(src):
 
 
 def is_test_path(rel_path):
-    base = os.path.basename(rel_path)
-    return base == 'tests.rs' or base.endswith('_tests.rs')
+    return is_test_source(rel_path)
 
 
 def test_only_modules(root):
