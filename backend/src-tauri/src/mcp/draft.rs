@@ -89,7 +89,7 @@ pub(super) fn rate_receipt(
     clip_id: &str,
     track_id: &str,
 ) -> Value {
-    let actual = clip.map(|clip| clip.playback_rate);
+    let actual = clip.map(|clip| clip.playback_rate());
     let matches = actual.is_some_and(|actual| {
         actual.is_finite()
             && requested.is_finite()
@@ -103,7 +103,7 @@ pub(super) fn rate_receipt(
         "actual": actual,
         "matches_request": matches,
         "effective_source": "readback from timeline clip after applying the edit batch",
-        "source_window_sec": clip.map(|clip| [clip.source_start_sec, clip.source_end_sec]),
+        "source_window_sec": clip.map(|clip| [clip.source_start_sec(), clip.source_end_sec()]),
         "reason": if matches { "readback_match" } else { "kernel_clamped_or_missing" },
     })
 }
@@ -1355,7 +1355,7 @@ fn transform_curve(
             .resolve_root_track_id(id)
             .ok_or_else(|| invalid("unknown pitch track"))?;
         if detached.clips.iter().any(|c| {
-            c.source_path.is_some()
+            c.source_path().is_some()
                 && c.start_sec < end
                 && c.start_sec + c.length_sec > start
                 && detached.resolve_root_track_id(&c.track_id).as_deref() == Some(root.as_str())

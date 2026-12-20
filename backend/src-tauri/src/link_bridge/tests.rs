@@ -98,7 +98,7 @@ fn importing_adopts_the_workspace_audio_instead_of_copying_it() {
     assert_eq!(prepared.timeline.clips.len(), 1);
 
     let adopted = prepared.timeline.clips[0]
-        .source_path
+        .source_path()
         .as_deref()
         .expect("clip must keep a source");
     // Compare by file: on Windows one path can be written with two separator styles.

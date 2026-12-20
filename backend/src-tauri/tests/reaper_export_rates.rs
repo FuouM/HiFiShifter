@@ -44,7 +44,7 @@ fn multi_take_export_preserves_combined_rates_and_nonzero_active_index() {
         second.source_path = Some("C:/audio/b.wav".to_string());
         clip.add_take(second);
         clip.clip_playback_rate = 2.0;
-        clip.playback_rate = 2.0;
+        clip.set_playback_rate(2.0);
         clip.sync_take_from_flat();
         let second_id = clip.takes[1].id.clone();
         clip.switch_active_take(&second_id)

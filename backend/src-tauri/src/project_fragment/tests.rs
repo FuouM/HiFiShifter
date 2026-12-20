@@ -1,59 +1,59 @@
 use super::*;
 
 fn clip(name: &str, track_id: &str, start_sec: f64, length_sec: f64) -> Clip {
-    Clip {
-        content_id: None,
-        content_identity: None,
-        loop_period_sec: None,
-        id: format!("clip_{name}"),
-        takes: vec![],
-        active_take_id: None,
-        clip_playback_rate: 1.0,
-        group_id: None,
-        track_id: track_id.to_string(),
-        name: name.to_string(),
-        start_sec,
-        length_sec,
-        color: "blue".to_string(),
-        source_path: Some(format!("C:/audio/{name}.wav")),
-        source_path_relative: None,
-        duration_sec: Some(length_sec),
-        duration_frames: None,
-        source_sample_rate: Some(48_000),
-        source_file_mtime: None,
-        source_file_size: None,
-        source_file_fingerprint: None,
-        waveform_preview: None,
-        pitch_range: None,
-        gain: 1.0,
-        clip_gain: 1.0,
-        muted: false,
-        source_start_sec: 0.0,
-        source_end_sec: length_sec,
-        playback_rate: 1.0,
-        reversed: false,
-        channel_mode: 0,
-        source_channels: None,
-        loop_enabled: false,
-        snap_offset_sec: 0.0,
-        fade_in_sec: 0.0,
-        fade_out_sec: 0.0,
-        fade_in_curve: "sine".to_string(),
-        fade_out_curve: "sine".to_string(),
-        fade_in_shape: 0.0,
-        fade_out_shape: 0.0,
-        fade_in_dir: 0.0,
-        fade_out_dir: 0.0,
-        fade_in_s: 0.0,
-        fade_out_s: 0.0,
-        auto_fade_in_sec: 0.0,
-        auto_fade_out_sec: 0.0,
-        extra_curves: None,
-        extra_params: None,
-        formant_morph: None,
-        midi_note_data: None,
-        midi_fill_gaps: false,
-        midi_take: None,
+    {
+        let mut clip = Clip::default();
+        clip.set_content_id(None);
+        clip.loop_period_sec = None;
+        clip.id = format!("clip_{name}");
+        clip.takes = vec![];
+        clip.active_take_id = None;
+        clip.clip_playback_rate = 1.0;
+        clip.group_id = None;
+        clip.track_id = track_id.to_string();
+        clip.name = name.to_string();
+        clip.start_sec = start_sec;
+        clip.length_sec = length_sec;
+        clip.color = "blue".to_string();
+        clip.set_source_path(Some(format!("C:/audio/{name}.wav")));
+        clip.set_source_path_relative(None);
+        clip.set_duration_sec(Some(length_sec));
+        clip.set_duration_frames(None);
+        clip.set_source_sample_rate(Some(48_000));
+        clip.set_source_file_mtime(None);
+        clip.set_source_file_size(None);
+        clip.set_source_file_fingerprint(None);
+        clip.set_waveform_preview(None);
+        clip.set_pitch_range(None);
+        clip.set_gain(1.0);
+        clip.clip_gain = 1.0;
+        clip.muted = false;
+        clip.set_source_start_sec(0.0);
+        clip.set_source_end_sec(length_sec);
+        clip.set_playback_rate(1.0);
+        clip.set_reversed(false);
+        clip.set_channel_mode(0);
+        clip.set_source_channels(None);
+        clip.set_loop_enabled(false);
+        clip.snap_offset_sec = 0.0;
+        clip.fade_in_sec = 0.0;
+        clip.fade_out_sec = 0.0;
+        clip.fade_in_curve = "sine".to_string();
+        clip.fade_out_curve = "sine".to_string();
+        clip.fade_in_shape = 0.0;
+        clip.fade_out_shape = 0.0;
+        clip.fade_in_dir = 0.0;
+        clip.fade_out_dir = 0.0;
+        clip.fade_in_s = 0.0;
+        clip.fade_out_s = 0.0;
+        clip.auto_fade_in_sec = 0.0;
+        clip.auto_fade_out_sec = 0.0;
+        clip.extra_curves = None;
+        clip.extra_params = None;
+        clip.formant_morph = None;
+        clip.set_midi_note_data(None);
+        clip.set_midi_fill_gaps(false);
+        clip
     }
 }
 

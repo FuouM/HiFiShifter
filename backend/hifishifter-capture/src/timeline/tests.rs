@@ -286,12 +286,12 @@ fn a_later_segment_overwrites_an_earlier_overlap() {
     // First piece: [0,10) of segment 1.
     assert!((timeline.clips[0].start_sec - 0.0).abs() < 1e-9);
     assert!((timeline.clips[0].length_sec - 0.01).abs() < 1e-9);
-    assert!((timeline.clips[0].source_start_sec - 0.0).abs() < 1e-9);
+    assert!((timeline.clips[0].source_start_sec() - 0.0).abs() < 1e-9);
     // Second piece: [10,30) of segment 2. Its in-tape start is 20 (segment 1 has 20 frames), so
     // the source window starts at tape 20, not 0 (one source per take).
     assert!((timeline.clips[1].start_sec - 0.01).abs() < 1e-9);
     assert!((timeline.clips[1].length_sec - 0.02).abs() < 1e-9);
-    assert!((timeline.clips[1].source_start_sec - 0.02).abs() < 1e-9);
+    assert!((timeline.clips[1].source_start_sec() - 0.02).abs() < 1e-9);
     assert!(timeline.clips[1]
         .takes
         .first()
@@ -607,7 +607,7 @@ fn a_negative_origin_segment_is_clamped_and_keeps_its_source_alignment() {
     assert_eq!(clip.start_sec, 0.0, "素材域从工程 0 开始");
     assert_eq!(clip.length_sec, 5.0 / 1000.0, "只保留工程 0 之后的 5 帧");
     assert_eq!(
-        clip.source_start_sec,
+        clip.source_start_sec(),
         5.0 / 1000.0,
         "源窗口必须跳过与 pre-roll 等长的帧数"
     );
@@ -663,8 +663,8 @@ fn clamp_timeline_to_project_moves_the_window_and_the_source() {
     let clip = &timeline.clips[0];
     assert_eq!(clip.start_sec, 0.0);
     assert_eq!(clip.length_sec, 1.5);
-    assert_eq!(clip.source_start_sec, 1.5);
-    assert_eq!(clip.source_end_sec, 3.0);
+    assert_eq!(clip.source_start_sec(), 1.5);
+    assert_eq!(clip.source_end_sec(), 3.0);
     assert_eq!(clip.fade_in_sec, 0.25);
     assert_eq!(clip.snap_offset_sec, 0.0);
 
@@ -685,7 +685,7 @@ fn clamp_timeline_to_project_moves_the_window_and_the_source() {
     let mut timeline = TimelineState::default();
     timeline.clips.push(reversed);
     assert_eq!(clamp_timeline_to_project(&mut timeline), 1);
-    assert_eq!(timeline.clips[0].source_end_sec, 2.5);
+    assert_eq!(timeline.clips[0].source_end_sec(), 2.5);
 }
 
 /// A full lap plus a partial second lap compose into one clip.
@@ -706,8 +706,8 @@ fn a_full_loop_pass_and_a_partial_second_pass_become_one_clip() {
     let clip = &timeline.clips[0];
     assert_eq!(clip.id, "capture-loop-clip-0");
     assert!((clip.length_sec - 0.1).abs() < 1e-9);
-    assert!((clip.source_start_sec - 0.0).abs() < 1e-9);
-    assert!((clip.source_end_sec - 0.1).abs() < 1e-9);
+    assert!((clip.source_start_sec() - 0.0).abs() < 1e-9);
+    assert!((clip.source_end_sec() - 0.1).abs() < 1e-9);
     assert_eq!(
         clip.active_take().source_path.as_deref(),
         Some("capture://loop/0/100")

@@ -107,7 +107,7 @@ fn chanmode_import_maps_standard_and_degrades_multichannel() {
     item.default_take.source = Some(wave_source("C:/missing/vocal.wav"));
     item.default_take.chan_mode = 3; // Mono (left)
     let (clips, _, _, _) = run_process_item(&item);
-    assert_eq!(clips[0].channel_mode, 3);
+    assert_eq!(clips[0].channel_mode(), 3);
 
     // The explicit take carries its own CHANMODE 1 (swap).
     let mut item2 = ReaperItem::default();
@@ -118,7 +118,7 @@ fn chanmode_import_maps_standard_and_degrades_multichannel() {
     item2.takes.push(explicit);
     let (clips2, _, _, _) = run_process_item(&item2);
     // Active take selection: default has a source, so idx 0.
-    assert_eq!(clips2[0].channel_mode, 0);
+    assert_eq!(clips2[0].channel_mode(), 0);
     // The inactive take keeps its own mode.
     assert_eq!(clips2[0].takes[1].channel_mode, 1);
 
@@ -127,7 +127,7 @@ fn chanmode_import_maps_standard_and_degrades_multichannel() {
     item3.default_take.source = Some(wave_source("C:/missing/vocal.wav"));
     item3.default_take.chan_mode = 5;
     let (clips3, _, _, _) = run_process_item(&item3);
-    assert_eq!(clips3[0].channel_mode, 2);
+    assert_eq!(clips3[0].channel_mode(), 2);
 }
 
 #[test]
@@ -358,29 +358,30 @@ fn stretch_marker_item_splits_with_leading_segment_at_base_rate() {
     // source position + 0.05 s overlap.
     let lead = &clips[0];
     assert!((lead.start_sec - 10.0).abs() < 1e-9);
-    assert!((lead.playback_rate - 1.0).abs() < 1e-6);
-    assert!((lead.source_start_sec - 0.0).abs() < 1e-9);
-    assert!((lead.source_end_sec - 2.10).abs() < 1e-6);
+    assert!((lead.playback_rate() - 1.0).abs() < 1e-6);
+    assert!((lead.source_start_sec() - 0.0).abs() < 1e-9);
+    assert!((lead.source_end_sec() - 2.10).abs() < 1e-6);
 
     // First marker segment: rate = delta source / delta take media ~ 2.01, covering the anchors.
     let second = &clips[1];
     let expected_rate = (3.902_976_3 - 2.05) / (2.971_878_8 - 2.05);
-    assert!((second.playback_rate - expected_rate).abs() < 1e-6);
+    assert!((second.playback_rate() - expected_rate).abs() < 1e-6);
     assert!(
-        second.source_start_sec < 2.05 && second.source_end_sec > 3.902976163,
+        second.source_start_sec() < 2.05 && second.source_end_sec() > 3.902976163,
         "源窗口必须锚定标记的绝对源位置（允许段间重叠外扩）"
     );
 
     // Middle segment spot check: a compressed segment has rate < 1.
     let compressed = &clips[2];
     assert!(
-        (compressed.playback_rate - (6.240_799_4 - 3.902_976_3) / (8.142_757 - 2.971_878_8)).abs()
+        (compressed.playback_rate() - (6.240_799_4 - 3.902_976_3) / (8.142_757 - 2.971_878_8))
+            .abs()
             < 1e-6
     );
 
     // Tail segment: base rate extrapolated, and the clip chain reaches the item end.
     let tail = clips.last().unwrap();
-    assert!((tail.playback_rate - 1.0).abs() < 1e-6);
+    assert!((tail.playback_rate() - 1.0).abs() < 1e-6);
     let tail_end = tail.start_sec + tail.length_sec;
     assert!((tail_end - (10.0 + 53.18616059322192)).abs() < 1e-9);
 
@@ -457,7 +458,7 @@ fn take_volume_envelope_neutralizes_knob_and_promotes_curve() {
 
     let (clips, _, curves, _) = run_process_item(&item);
     assert!(
-        (clips[0].gain - 1.0).abs() < 1e-6,
+        (clips[0].gain() - 1.0).abs() < 1e-6,
         "gain = trim × 1.0（钮被包络取代），而非 × 2.0"
     );
     assert!((curve_value_at(&curves, "volume", 0) - 0.5).abs() < 1e-6);
@@ -484,7 +485,7 @@ fn inactive_envelopes_are_ignored() {
     });
 
     let (clips, pitch, curves, _) = run_process_item(&item);
-    assert!((clips[0].gain - 2.0).abs() < 1e-6, "ACT 0 → 钮生效");
+    assert!((clips[0].gain() - 2.0).abs() < 1e-6, "ACT 0 → 钮生效");
     assert!(pitch.is_empty(), "ACT 0 → 无音高偏移");
     assert!(!curves.contains_key("volume"), "ACT 0 → 无音量曲线");
 }

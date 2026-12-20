@@ -414,7 +414,7 @@ fn render_single_clip(
     cancel: &crate::commands::render_cancel::RenderCancelToken,
 ) -> Result<RenderedClipOutput, String> {
     let source_path = clip
-        .source_path
+        .source_path()
         .as_deref()
         .ok_or_else(|| "clip has no source_path".to_string())?;
 
@@ -425,7 +425,7 @@ fn render_single_clip(
     log::info!(
         "[render] stage=begin clip_id={} rate={:.6} len_sec={:.3}",
         clip.id,
-        clip.playback_rate,
+        clip.playback_rate(),
         clip.length_sec
     );
 
@@ -443,14 +443,14 @@ fn render_single_clip(
     }
 
     let playback_rate = {
-        let r = clip.playback_rate as f64;
+        let r = clip.playback_rate() as f64;
         if r.is_finite() && r > 0.0 {
             r
         } else {
             1.0
         }
     };
-    let source_end_sec = clip.source_end_sec;
+    let source_end_sec = clip.source_end_sec();
 
     let total_sec = mixdown::clip_duration_sec_from_wav(in_rate, in_channels, &pcm)
         .ok_or_else(|| "cannot determine clip duration".to_string())?;
@@ -461,7 +461,7 @@ fn render_single_clip(
     // ── Segment construction ──
     // Non-loop: consumption window model (clip_playback_window_sec); outside [0, D) renders
     // silent. Loop: whole-file modulo wrap; a negative source_start is a wrap anchor.
-    let loop_mode = clip.loop_enabled;
+    let loop_mode = clip.loop_enabled();
     let (win_start_sec, win_end_sec) = crate::state::clip_playback_window_sec(clip);
     // clip_leading_silence_sec already divides by playback_rate: do not divide again.
     let pre_silence_sec = crate::state::clip_leading_silence_sec(clip, Some(total_sec));
@@ -471,12 +471,12 @@ fn render_single_clip(
         return Err("trimmed clip too short".to_string());
     }
 
-    let anchor_frame: i64 = if clip.reversed {
+    let anchor_frame: i64 = if clip.reversed() {
         // Clamp the reverse end to the media duration only (not src_end_limit_sec).
         (source_end_sec.min(total_sec) * in_rate as f64).round() as i64
     } else {
         // A negative anchor is legal: use the **raw** source_start_sec (realtime rem_euclid wrap).
-        (clip.source_start_sec * in_rate as f64).round() as i64
+        (clip.source_start_sec() * in_rate as f64).round() as i64
     };
     let segment: Vec<f32> = if loop_mode {
         let out_source_frames = ((clip.length_sec.max(0.0) * playback_rate * in_rate as f64)
@@ -486,7 +486,7 @@ fn render_single_clip(
             &pcm,
             in_channels_usize,
             anchor_frame,
-            clip.reversed,
+            clip.reversed(),
             out_source_frames,
         )
     } else {
@@ -505,7 +505,7 @@ fn render_single_clip(
         mixdown::linear_resample_interleaved(&segment, in_channels_usize, in_rate, out_rate);
 
     // Reverse direction in Loop mode is already in the wrap index; no extra reversal.
-    if !loop_mode && clip.reversed {
+    if !loop_mode && clip.reversed() {
         mixdown::reverse_interleaved_frames(&mut segment, in_channels_usize);
     }
 
@@ -541,8 +541,8 @@ fn render_single_clip(
             out_rate,
             key_start_sec,
             key_end_sec,
-            clip.reversed && !loop_mode,
-            clip.channel_mode,
+            clip.reversed() && !loop_mode,
+            clip.channel_mode(),
             // Already channel-conditioned: isolate from the realtime domain (preconditioned).
             true,
             // Offline Loop uses a wrapped tiled segment: isolate with the tiled_wrap discriminant.
@@ -798,7 +798,7 @@ fn render_single_clip(
 
     // Step 1+2: separate per effective channel and prefill the HNSEP cache.
     let fanout_channels = channel_mode::effective_channels(
-        clip.source_channels.unwrap_or(1).max(1),
+        clip.source_channels().unwrap_or(1).max(1),
         clip.take_channel_mode(),
     ) as usize;
     let noise_planes: Vec<std::sync::Arc<Vec<f32>>> = {
@@ -856,7 +856,7 @@ fn render_single_clip(
                 ch_mono,
                 out_rate,
                 ch_idx as u16,
-                clip.source_file_fingerprint,
+                clip.source_file_fingerprint(),
             ) {
                 Ok(noise) => planes.push(noise),
                 Err(e) => {

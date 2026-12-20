@@ -162,9 +162,9 @@ impl ExtensionOwner {
         // Content identity follows the PCM: the content hash goes into the clip fingerprint.
         let fingerprints = self.capture.content_fingerprints();
         for clip in &mut timeline.clips {
-            if let Some(content_id) = clip.content_id.as_deref() {
+            if let Some(content_id) = clip.content_id().as_deref() {
                 if let Some(stamp) = fingerprints.get(content_id) {
-                    clip.source_file_fingerprint = Some(*stamp);
+                    clip.set_source_file_fingerprint(Some(*stamp));
                 }
             }
         }
@@ -333,7 +333,9 @@ impl ExtensionOwner {
                 .map(|clip| {
                     format!(
                         "{{start={:.3}, source_start={:.3}, length={:.3}}}",
-                        clip.start_sec, clip.source_start_sec, clip.length_sec
+                        clip.start_sec,
+                        clip.source_start_sec(),
+                        clip.length_sec
                     )
                 })
                 .collect::<Vec<_>>()

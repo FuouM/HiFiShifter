@@ -46,7 +46,7 @@ fn without_unpublished_sources(
     let missing_source = timeline
         .clips
         .iter()
-        .filter_map(|clip| clip.source_path.as_ref())
+        .filter_map(|clip| clip.source_path().as_ref())
         .find(|id| !sources.contains_key(*id))
         .cloned();
     if missing_source.is_none() {
@@ -54,7 +54,7 @@ fn without_unpublished_sources(
     }
     let mut view = timeline.clone();
     let before = view.clips.len();
-    view.clips.retain(|clip| match clip.source_path.as_ref() {
+    view.clips.retain(|clip| match clip.source_path().as_ref() {
         Some(id) => sources.contains_key(id),
         None => true,
     });
@@ -116,7 +116,7 @@ fn snapshot_covered(
     let limit = (end_sec * rate).round() as i64;
     let mut covered: Vec<std::ops::Range<i64>> = Vec::new();
     for clip in &timeline.clips {
-        let Some(id) = clip.source_path.as_ref() else {
+        let Some(id) = clip.source_path().as_ref() else {
             continue;
         };
         let Some(pcm) = sources.get(id) else {
@@ -133,8 +133,8 @@ fn snapshot_covered(
             .or_else(|| clip.takes.first());
         let rate_ratio = take
             .map(|take| f64::from(take.playback_rate))
-            .unwrap_or(f64::from(clip.playback_rate));
-        if clip.reversed || take.is_some_and(|take| take.loop_enabled) {
+            .unwrap_or(f64::from(clip.playback_rate()));
+        if clip.reversed() || take.is_some_and(|take| take.loop_enabled) {
             push_covered(&mut covered, origin..limit);
             continue;
         }
@@ -147,7 +147,7 @@ fn snapshot_covered(
             continue;
         }
         let source_rate = f64::from(pcm.sample_rate.max(1));
-        let source_start = clip.source_start_sec;
+        let source_start = clip.source_start_sec();
         let map = |frame: usize| -> i64 {
             let source_sec = frame as f64 / source_rate;
             let play_sec = clip_start + (source_sec - source_start) / rate_ratio;
@@ -213,7 +213,7 @@ fn source_frame_window(
     }
     let mut need: Option<std::ops::Range<usize>> = None;
     for clip in &timeline.clips {
-        if clip.source_path.as_deref() != Some(id) {
+        if clip.source_path().as_deref() != Some(id) {
             continue;
         }
         match clip_source_read(clip, pcm.sample_rate, total_frames, window) {
@@ -302,7 +302,7 @@ impl RenderInput {
         timeline
             .clips
             .iter()
-            .any(|clip| clip.source_path.is_some() && clip.midi_content_kind().is_none())
+            .any(|clip| clip.source_path().is_some() && clip.midi_content_kind().is_none())
     }
 
     fn project_rate(&self) -> u32 {
@@ -455,7 +455,7 @@ impl RenderInput {
         for id in timeline
             .clips
             .iter()
-            .filter_map(|clip| clip.source_path.as_ref())
+            .filter_map(|clip| clip.source_path().as_ref())
             .collect::<BTreeSet<_>>()
         {
             let pcm = self
@@ -598,7 +598,7 @@ impl RenderInput {
         for id in timeline
             .clips
             .iter()
-            .filter_map(|clip| clip.source_path.as_ref())
+            .filter_map(|clip| clip.source_path().as_ref())
             .filter(|id| self.sources.contains_key(*id))
             .collect::<BTreeSet<_>>()
         {

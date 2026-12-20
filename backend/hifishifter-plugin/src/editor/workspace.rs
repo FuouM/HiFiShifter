@@ -64,7 +64,7 @@ pub(crate) fn derive_split_media(
             .clips
             .iter()
             .find(|clip| clip.id == left_id)
-            .filter(|parent| parent.source_path.is_some())
+            .filter(|parent| parent.source_path().is_some())
             .map(|parent| parent.active_take().clone())
         else {
             continue;
@@ -73,7 +73,7 @@ pub(crate) fn derive_split_media(
             continue;
         };
         // ARA already claimed this one => it has its own authorized media; do not overwrite.
-        if clip.source_path.is_some() {
+        if clip.source_path().is_some() {
             continue;
         }
         if clip.takes.is_empty() {
@@ -256,7 +256,7 @@ fn sync_host_takes(
             .find(|take| take.source_path.is_some())
             .cloned()
             .or_else(|| {
-                clip.source_path
+                clip.source_path()
                     .as_ref()
                     .map(|_| hifishifter_kernel::state::ClipTake::from_clip(clip))
             })?;
@@ -352,7 +352,7 @@ fn adopt_assembled_media(
         return false;
     };
     // Already sourced => do not overwrite (assembly is another source, not more authoritative).
-    if clip.source_path.is_some() || assembled.takes.is_empty() {
+    if clip.source_path().is_some() || assembled.takes.is_empty() {
         return false;
     }
     let media = assembled.active_take();
@@ -800,7 +800,7 @@ impl DocumentSession {
                     let parent_id = prefix(&format!("ara-item-{left}"));
                     let parent = timeline.clips.iter().find(|clip| clip.id == parent_id)?;
                     // Parent without audio itself: lend nothing, the right half stays "pending".
-                    parent.source_path.as_ref()?;
+                    parent.source_path().as_ref()?;
                     Some((right.clone(), parent.active_take().clone()))
                 })
                 .collect()
@@ -1044,7 +1044,7 @@ impl DocumentSession {
                     log::trace!(
                         "[ara] adopted assembled media for item {} source={}",
                         g.item_id,
-                        clip.source_path.as_deref().unwrap_or("-")
+                        clip.source_path().as_deref().unwrap_or("-")
                     );
                 }
                 sync_host_takes(
@@ -1060,7 +1060,7 @@ impl DocumentSession {
                     host.has_instrument,
                 );
                 // Grow-only: record the identity learned this round (`has_pcm=false` without PCM).
-                if let Some(id) = clip.source_path.clone() {
+                if let Some(id) = clip.source_path().clone() {
                     learned.push((
                         g.item_id.clone(),
                         crate::editor::media_identity::PcmFacts {
@@ -1697,7 +1697,7 @@ unavailable={unavailable} unknown={unknown} clips={total} facts={} dupes={} notr
             .iter()
             // MIDI content is never in flight (no audio source to wait for).
             .filter(|clip| {
-                !clip.muted && clip.source_path.is_none() && clip.midi_content_kind().is_none()
+                !clip.muted && clip.source_path().is_none() && clip.midi_content_kind().is_none()
             })
             .map(|clip| clip.id.as_str())
             .collect();
@@ -2262,15 +2262,15 @@ unavailable={unavailable} unknown={unknown} clips={total} facts={} dupes={} notr
             }
             let window = host_window;
             if let Some(window) = window {
-                clip.source_start_sec = window.start();
-                clip.source_end_sec = window.end();
+                clip.set_source_start_sec(window.start());
+                clip.set_source_end_sec(window.end());
                 // Write the window to the **active take** only (all takes if the active identity is
                 // unresolvable); other takes may have different source windows.
                 for take in active_takes_of(clip) {
                     take.source_start_sec = window.start();
                     take.source_end_sec = window.end();
                 }
-            } else if clip.reversed {
+            } else if clip.reversed() {
                 hifishifter_kernel::log_limiter::emit_limited_key(
                     log::Level::Warn,
                     "ara.reversed-window",
@@ -2533,8 +2533,8 @@ unavailable={unavailable} unknown={unknown} clips={total} facts={} dupes={} notr
                     None => true,
                     // The existing one has no source but this one has => replace.
                     Some(previous) => {
-                        timeline.clips[*previous].source_path.is_none()
-                            && clip.source_path.is_some()
+                        timeline.clips[*previous].source_path().is_none()
+                            && clip.source_path().is_some()
                     }
                 };
                 if better {
@@ -2884,11 +2884,11 @@ pub(crate) fn present_host_midi(
             clip.track_id = track_id.clone();
             clip.start_sec = target.start_sec;
             clip.length_sec = target.length_sec;
-            clip.playback_rate = target.playback_rate as f32;
-            clip.reversed = target.reversed;
-            clip.loop_enabled = target.item.geometry.loop_source;
+            clip.set_playback_rate(target.playback_rate as f32);
+            clip.set_reversed(target.reversed);
+            clip.set_loop_enabled(target.item.geometry.loop_source);
             clip.muted = target.item.geometry.muted;
-            clip.source_path = None;
+            clip.set_source_path(None);
             if !target.item_name.trim().is_empty() {
                 clip.name = target.item_name.clone();
             } else if !target.take_name.trim().is_empty() {

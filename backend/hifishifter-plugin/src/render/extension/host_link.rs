@@ -127,7 +127,7 @@ impl ExtensionOwner {
         // Reversed clips must go through the kernel: plain clips use the `mix_plain_regions`
         // passthrough (`RenderInput.timeline = None`), but ARA gives forward PCM and reversal
         // only happens in the kernel's `render_mixdown_internal`.
-        let reversed_clip = timeline.clips.iter().any(|clip| clip.reversed);
+        let reversed_clip = timeline.clips.iter().any(|clip| clip.reversed());
         // The same applies while host facts have not arrived (direction / loop source / channel
         // mode are not expressible in ARA, `ara::mapping::LOST_FIELDS`). The condition is
         // "native extension present and inventory not yet arrived", not "inventory empty":

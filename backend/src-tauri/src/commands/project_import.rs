@@ -54,8 +54,8 @@ pub(super) fn import_project(
     // Legacy migration (v3 and earlier only, as in open_project): expand the se==0 sentinel.
     if pf.version < 4 {
         for clip in &mut timeline.clips {
-            if clip.source_end_sec == 0.0 {
-                clip.source_end_sec = clip.duration_sec.unwrap_or(clip.length_sec);
+            if clip.source_end_sec() == 0.0 {
+                clip.set_source_end_sec(clip.duration_sec().unwrap_or(clip.length_sec));
             }
         }
     }
@@ -65,8 +65,8 @@ pub(super) fn import_project(
     if pf.version < 4 {
         let default_loop = hifishifter_kernel::config::loop_new_clips_default();
         for clip in &mut timeline.clips {
-            if clip.source_path.is_some() {
-                clip.loop_enabled = default_loop;
+            if clip.source_path().is_some() {
+                clip.set_loop_enabled(default_loop);
             }
         }
     }

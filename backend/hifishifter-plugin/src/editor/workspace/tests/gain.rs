@@ -121,7 +121,7 @@ fn item_gain_writes_only_the_item_layer() {
     crate::host::facts::write_item_gain(&mut clip, 1.7);
     assert!((clip.clip_gain - 1.7).abs() < 1e-6);
     assert!(
-        (clip.gain - 0.5).abs() < 1e-6,
+        (clip.gain() - 0.5).abs() < 1e-6,
         "clip.gain 是 take 投影，不能被 item 增益覆盖"
     );
     assert!((clip.takes[0].gain - 0.5).abs() < 1e-6);

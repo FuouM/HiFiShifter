@@ -290,7 +290,7 @@ impl ExtensionOwner {
         let keys: BTreeSet<String> = timeline
             .clips
             .iter()
-            .filter_map(|clip| clip.source_path.clone())
+            .filter_map(|clip| clip.source_path().clone())
             .collect();
         let mut sources = Vec::new();
         for key in keys {

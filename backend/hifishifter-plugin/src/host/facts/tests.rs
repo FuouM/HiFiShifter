@@ -84,9 +84,9 @@ fn the_host_playback_rate_reaches_the_clip() {
     let report = host_facts(2.0, 0.0, 0.5).project(&mut clip, "item-1", ProjectScope::Render);
     assert!(report.applied && report.changed);
     assert!(
-        (clip.playback_rate - 2.0).abs() < 1e-6,
+        (clip.playback_rate() - 2.0).abs() < 1e-6,
         "got {}",
-        clip.playback_rate
+        clip.playback_rate()
     );
     assert!((clip.takes[0].playback_rate - 2.0).abs() < 1e-6);
     assert!((clip.length_sec - 0.5).abs() < 1e-9);
@@ -115,9 +115,9 @@ fn the_clip_level_rate_is_not_multiplied_twice() {
     clip.normalize_takes();
     host_facts(2.0, 0.0, 1.0).project(&mut clip, "item-1", ProjectScope::Render);
     assert!(
-        (clip.playback_rate - 2.0).abs() < 1e-6,
+        (clip.playback_rate() - 2.0).abs() < 1e-6,
         "got {}",
-        clip.playback_rate
+        clip.playback_rate()
     );
 }
 

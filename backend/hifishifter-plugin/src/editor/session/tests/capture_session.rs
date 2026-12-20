@@ -123,7 +123,7 @@ fn capture_render_input_carries_the_user_curves_for_both_playback_and_export() {
     assert_eq!(timeline.clips.len(), 1);
     assert!(
         timeline.clips[0]
-            .source_path
+            .source_path()
             .as_deref()
             .unwrap()
             .starts_with("capture://"),
@@ -157,7 +157,7 @@ fn capture_session_body(session: &Arc<EditorSession>) {
             1,
             "根轨道必须有参数状态，否则音高编辑器没有可改的东西"
         );
-        let path = timeline.clips[0].source_path.clone().unwrap();
+        let path = timeline.clips[0].source_path().clone().unwrap();
         assert!(
             std::path::Path::new(&path).exists(),
             "界面上的源必须是本会话物化出来的私有副本：{path}"
@@ -201,7 +201,7 @@ fn capture_session_body(session: &Arc<EditorSession>) {
     // Render wants the source-id domain (`RenderInput.sources` is indexed by id), not the
     // private copy path.
     let render = session.render_timeline().unwrap();
-    let id = render.clips[0].source_path.clone().unwrap();
+    let id = render.clips[0].source_path().clone().unwrap();
     assert!(
         id.starts_with("capture://"),
         "渲染时间线的源引用必须是源 id：{id}"

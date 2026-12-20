@@ -78,15 +78,15 @@ fn ara_regions_map_to_clips_without_losing_render_inputs() {
         assert_close(clip.start_sec, region.start_in_playback_time);
         assert_close(clip.length_sec, region.duration_in_playback_time);
         assert_eq!(
-            clip.source_path.as_deref(),
+            clip.source_path().as_deref(),
             Some(region.audio_source_persistent_id.as_str())
         );
-        assert_close(clip.source_start_sec, region.start_in_modification_time);
+        assert_close(clip.source_start_sec(), region.start_in_modification_time);
         assert_close(
-            clip.playback_rate as f64,
+            clip.playback_rate() as f64,
             region.duration_in_modification_time / region.duration_in_playback_time,
         );
-        assert_eq!(clip.source_sample_rate, Some(44_100));
+        assert_eq!(clip.source_sample_rate(), Some(44_100));
     }
 }
 
@@ -100,7 +100,7 @@ fn duplicate_placements_share_one_source_but_stay_separate_clips() {
         .clips
         .iter()
         .filter(|clip| {
-            clip.source_path
+            clip.source_path()
                 .as_deref()
                 .is_some_and(|path| path.ends_with("tone44100.wav"))
         })
@@ -277,9 +277,9 @@ fn synthetic_duration_ratio_becomes_playback_rate() {
     .expect("document parses");
     let timeline = ara_document_to_timeline(&doc).expect("mapping must succeed");
     let clip = &timeline.clips[0];
-    assert_close(clip.playback_rate as f64, 2.0);
+    assert_close(clip.playback_rate() as f64, 2.0);
     assert_close(clip.length_sec, 1.0);
-    assert_close(clip.source_end_sec, 2.0);
+    assert_close(clip.source_end_sec(), 2.0);
 }
 
 // Lost fields: explicit degradation
@@ -289,14 +289,14 @@ fn lost_fields_are_explicitly_degraded_not_silently_guessed() {
     let doc = load(AWKWARD_FIXTURE);
     let timeline = ara_document_to_timeline(&doc).expect("mapping must succeed");
     let clip = &timeline.clips[0];
-    assert!(!clip.reversed);
+    assert!(!clip.reversed());
     assert_close(clip.fade_in_sec, 0.0);
     assert_close(clip.fade_out_sec, 0.0);
     assert_close(clip.fade_in_shape, 0.0);
-    assert!(!clip.loop_enabled);
+    assert!(!clip.loop_enabled());
     assert!(timeline.tempo_map.is_none());
     assert_close(timeline.bpm, 120.0);
-    assert!(clip.source_file_fingerprint.is_none());
+    assert!(clip.source_file_fingerprint().is_none());
 }
 
 #[test]

@@ -88,7 +88,7 @@ fn take_audio_source(clip: &crate::state::Clip, take: &crate::state::ClipTake) -
     if !is_active {
         return None;
     }
-    clip.source_path
+    clip.source_path()
         .as_deref()
         .map(str::trim)
         .filter(|path| !path.is_empty())

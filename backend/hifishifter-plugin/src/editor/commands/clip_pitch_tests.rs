@@ -27,9 +27,9 @@ fn the_pitch_reference_curve_comes_from_the_clip_content_cache() {
         // The fixture clip has only 4 samples; give it a distinguishable window (50 ms, 100 ms).
         clip.start_sec = 0.05;
         clip.length_sec = 0.1;
-        clip.source_start_sec = 0.0;
-        clip.source_end_sec = 0.1;
-        clip.playback_rate = 1.0;
+        clip.set_source_start_sec(0.0);
+        clip.set_source_end_sec(0.1);
+        clip.set_playback_rate(1.0);
         // The pitch cache is process-wide and the fixture source id (`ara://source`) is shared
         // by many tests, so use a content token unique to this test to avoid leaking state.
         clip.set_content_identity(
@@ -107,9 +107,9 @@ fn seed_pitch_reference_clip(
             .unwrap();
         clip.start_sec = start_sec;
         clip.length_sec = length_sec;
-        clip.source_start_sec = 0.0;
-        clip.source_end_sec = length_sec;
-        clip.playback_rate = 1.0;
+        clip.set_source_start_sec(0.0);
+        clip.set_source_end_sec(length_sec);
+        clip.set_playback_rate(1.0);
         // As above: the cache is process-wide, so the token must be unique per test.
         clip.set_content_identity(
             hifishifter_kernel::state::ClipContentIdentity::from_published_token(token),

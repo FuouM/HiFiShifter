@@ -205,7 +205,7 @@ pub(crate) fn analyze_syllables_batch(
             .midi_note_data
             .as_ref()
             .is_some_and(|notes| !notes.is_empty())
-            || (take.source_path.is_none() && clip.source_path.is_none())
+            || (take.source_path.is_none() && clip.source_path().is_none())
         {
             results[index] = Some(Ok(syllable_skipped_payload(request)));
             continue;
@@ -792,8 +792,8 @@ struct PitchBridgeClip {
 /// The clip's playback rate (non-finite or non-positive means 1); shared with the session's
 /// `auto_pitch_write_fingerprint`.
 pub(super) fn pitch_bridge_rate(clip: &Clip) -> f64 {
-    if clip.playback_rate.is_finite() && clip.playback_rate > 0.0 {
-        clip.playback_rate as f64
+    if clip.playback_rate().is_finite() && clip.playback_rate() > 0.0 {
+        clip.playback_rate() as f64
     } else {
         1.0
     }
@@ -1309,7 +1309,7 @@ fn estimated_full_payload_bytes(
         // Fixed-size fields per clip (id / path / fades / rate / color ...).
         bytes += 1024;
         bytes += clip
-            .midi_note_data
+            .midi_note_data()
             .as_ref()
             .map_or(0, |notes| notes.len() * 96);
         for take in &clip.takes {
@@ -1731,7 +1731,7 @@ pub(super) fn dispatch(
                     timeline
                         .clips
                         .iter()
-                        .any(|clip| &clip.id == id && clip.source_path.is_some())
+                        .any(|clip| &clip.id == id && clip.source_path().is_some())
                 })
             };
             if authorized {
@@ -1764,7 +1764,7 @@ pub(super) fn dispatch(
             let source_path = take
                 .source_path
                 .as_deref()
-                .or(clip.source_path.as_deref())
+                .or(clip.source_path().as_deref())
                 .unwrap_or_default();
             let digest = crate::editor::session::syllable_source_digest(
                 source_path,
@@ -2453,7 +2453,7 @@ pub(super) fn dispatch(
                     .iter()
                     .find(|clip| clip.id == clip_id)
                     .ok_or_else(|| format!("clip_not_found: {clip_id}"))?;
-                let data = clip.midi_take.as_ref().ok_or("not_a_midi_take")?.clone();
+                let data = clip.midi_take().as_ref().ok_or("not_a_midi_take")?.clone();
                 (data, timeline.bpm)
             };
             hifishifter_kernel::midi_export::export_midi_take_to_file(&data, path, bpm)?;

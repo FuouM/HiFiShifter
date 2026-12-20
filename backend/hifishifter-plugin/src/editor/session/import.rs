@@ -306,7 +306,7 @@ impl EditorSession {
                         self.publish_host_tracks();
                         self.project_host_facts(&mut metadata);
                         for clip in &mut metadata.clips {
-                            clip.source_path = None;
+                            clip.set_source_path(None);
                             for take in &mut clip.takes {
                                 take.source_path = None;
                             }
@@ -536,18 +536,18 @@ impl EditorSession {
         // come from `refresh_source_fingerprints`; this serves Capture only.
         let fingerprints = owner.capture().content_fingerprints();
         for clip in &mut timeline.clips {
-            let Some(content_id) = clip.content_id.clone() else {
+            let Some(content_id) = clip.content_id().clone() else {
                 continue;
             };
             let Some(stamp) = fingerprints.get(&content_id).copied() else {
                 continue;
             };
-            clip.source_file_fingerprint = Some(stamp);
+            clip.set_source_file_fingerprint(Some(stamp));
             // The generation goes to the registry, not the clip (`pitch_analysis::cache::content_generation`).
             for token in [format!("capture://{content_id}"), content_id.clone()] {
                 hifishifter_kernel::pitch_analysis::cache::note_content_generation(&token, stamp);
             }
-            let identity = clip.content_identity.clone().unwrap_or_else(|| {
+            let identity = clip.content_identity().clone().unwrap_or_else(|| {
                 hifishifter_kernel::state::ClipContentIdentity::from_published_token(&content_id)
             });
             clip.set_content_identity(identity);
@@ -627,11 +627,12 @@ impl EditorSession {
             let frame_period_ms = timeline.frame_period_ms();
             for clip in &mut timeline.clips {
                 let window = clip_audible_window(clip);
+                let clip_source = clip.source_path().clone();
                 for take in &mut clip.takes {
                     let source = take
                         .source_path
                         .as_deref()
-                        .or(clip.source_path.as_deref())
+                        .or(clip_source.as_deref())
                         .unwrap_or_default();
                     let digest = syllable_source_digest(source, take, frame_period_ms);
                     let cached = take.syllable_analysis.as_ref().or_else(|| {
@@ -701,7 +702,7 @@ impl EditorSession {
                 .display_waveforms
                 .lock_or_recover()
                 .values()
-                .any(|(_, clip, _)| clip.source_path.as_deref() == Some(path))
+                .any(|(_, clip, _)| clip.source_path().as_deref() == Some(path))
         {
             return SourceCheck::Ready;
         }
@@ -735,7 +736,9 @@ impl EditorSession {
             }
         };
         for clip in &mut timeline.clips {
-            restore(&mut clip.source_path);
+            let mut clip_path = clip.source_path().clone();
+            restore(&mut clip_path);
+            clip.set_source_path(clip_path);
             for take in &mut clip.takes {
                 restore(&mut take.source_path);
             }
@@ -869,12 +872,13 @@ impl EditorSession {
             clip.fade_out_dir = 0.;
             // The host applies item / take / track gain; restore all three to dry before commit
             // so ARA synthesis does not multiply the same knob again.
-            clip.gain = 1.;
+            clip.set_gain(1.);
             clip.clip_gain = 1.;
             for take in &mut clip.takes {
                 take.gain = 1.;
             }
-            for path in std::iter::once(&mut clip.source_path)
+            let mut clip_path = clip.source_path().clone();
+            for path in std::iter::once(&mut clip_path)
                 .chain(clip.takes.iter_mut().map(|t| &mut t.source_path))
             {
                 let local = path.as_ref().ok_or("clip analysis source missing")?;
@@ -886,6 +890,7 @@ impl EditorSession {
                         .clone(),
                 );
             }
+            clip.set_source_path(clip_path);
             clip.normalize_takes();
         }
         Ok(timeline)

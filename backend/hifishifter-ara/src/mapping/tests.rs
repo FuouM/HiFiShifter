@@ -543,21 +543,21 @@ fn mapping_projects_track_and_clip_geometry_and_take_media() {
 
     // The take materialises into the flat projection: the source window is forward
     // (startMod .. startMod+durMod).
-    assert_eq!(clip.source_path.as_deref(), Some("C:/audio/one.wav"));
-    assert_close(clip.source_start_sec, 0.5);
-    assert_close(clip.source_end_sec, 1.5);
-    assert_eq!(clip.source_sample_rate, Some(48000));
-    assert_eq!(clip.source_channels, Some(2));
-    assert_eq!(clip.duration_sec, Some(3.0));
+    assert_eq!(clip.source_path().as_deref(), Some("C:/audio/one.wav"));
+    assert_close(clip.source_start_sec(), 0.5);
+    assert_close(clip.source_end_sec(), 1.5);
+    assert_eq!(clip.source_sample_rate(), Some(48000));
+    assert_eq!(clip.source_channels(), Some(2));
+    assert_eq!(clip.duration_sec(), Some(3.0));
     // The stretch is expressed by the duration ratio, not by the isTimestretchEnabled flag.
-    assert!((clip.playback_rate - 0.5).abs() < 1e-6);
+    assert!((clip.playback_rate() - 0.5).abs() < 1e-6);
 
     // With no name the second region falls back to the source name and does not stretch.
     let second = &outcome.timeline.clips[1];
     assert_eq!(second.id, "ara-clip-2");
     assert_eq!(second.name, "one");
     assert_close(second.start_sec, 6.0);
-    assert!((second.playback_rate - 1.0).abs() < 1e-6);
+    assert!((second.playback_rate() - 1.0).abs() < 1e-6);
 }
 
 #[test]
@@ -566,7 +566,7 @@ fn playback_rate_comes_from_the_duration_ratio_not_the_stretch_flag() {
     let doc = probe_shaped_document();
     assert!(!doc.playback_regions[0].is_timestretch_enabled);
     let clip = &ara_document_to_timeline(&doc).unwrap().clips[0];
-    assert!((clip.playback_rate - 0.5).abs() < 1e-6);
+    assert!((clip.playback_rate() - 0.5).abs() < 1e-6);
 }
 
 /// A host modification duration may exceed the source itself: when source and project sample
@@ -620,10 +620,10 @@ fn a_modification_window_beyond_the_source_is_not_fatal() {
     assert_close(clip.length_sec, 3.2635);
     // No project rate => no guess, the rate stays the host ratio.
     assert_rate(clip.takes[0].playback_rate, 1.0);
-    assert_close(clip.source_start_sec, 0.0);
+    assert_close(clip.source_start_sec(), 0.0);
     // The source window clamps to the real length: the overshoot renders as silence instead of
     // reading nonexistent samples.
-    assert_close(clip.source_end_sec, 3.0);
+    assert_close(clip.source_end_sec(), 3.0);
 }
 
 /// **Identity must come from the region key, not from the region's position in the document.**

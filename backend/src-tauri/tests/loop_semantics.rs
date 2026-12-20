@@ -36,11 +36,11 @@ fn make_clip(
     );
     {
         let c = tl.clips.iter_mut().find(|c| c.id == id).unwrap();
-        c.source_start_sec = start_src;
-        c.source_end_sec = end_src;
-        c.playback_rate = rate;
-        c.reversed = reversed;
-        c.loop_enabled = loop_enabled;
+        c.set_source_start_sec(start_src);
+        c.set_source_end_sec(end_src);
+        c.set_playback_rate(rate);
+        c.set_reversed(reversed);
+        c.set_loop_enabled(loop_enabled);
     }
     tl.clips.into_iter().find(|c| c.id == id).unwrap()
 }
@@ -64,11 +64,11 @@ fn make_state_clip(
     );
     {
         let c = tl.clips.iter_mut().find(|c| c.id == id).unwrap();
-        c.source_start_sec = start_src;
-        c.source_end_sec = end_src;
-        c.playback_rate = 1.0;
-        c.reversed = reversed;
-        c.loop_enabled = false;
+        c.set_source_start_sec(start_src);
+        c.set_source_end_sec(end_src);
+        c.set_playback_rate(1.0);
+        c.set_reversed(reversed);
+        c.set_loop_enabled(false);
     }
     id
 }
@@ -107,8 +107,8 @@ fn split_reversed_nonloop_is_contiguous_and_anchor_correct() {
     // Left: length S; window [se-S, se], anchor unchanged.
     assert!((left.length_sec - s).abs() < 1e-9);
     assert!((left.start_sec - 0.0).abs() < 1e-9);
-    assert!((left.source_end_sec - orig_se).abs() < 1e-9);
-    assert!((left.source_start_sec - (orig_se - s)).abs() < 1e-9);
+    assert!((left.source_end_sec() - orig_se).abs() < 1e-9);
+    assert!((left.source_start_sec() - (orig_se - s)).abs() < 1e-9);
 
     // Right: length R; anchor moves down by S; window start = original true start (se-len).
     assert!((right.start_sec - s).abs() < 1e-9);
@@ -116,15 +116,15 @@ fn split_reversed_nonloop_is_contiguous_and_anchor_correct() {
     assert!((right.length_sec - right_len).abs() < 1e-9);
     let expect_right_se = orig_se - s;
     assert!(
-        (right.source_end_sec - expect_right_se).abs() < 1e-9,
+        (right.source_end_sec() - expect_right_se).abs() < 1e-9,
         "right anchor must advance by S, got {}",
-        right.source_end_sec
+        right.source_end_sec()
     );
     assert!(
-        (right.source_start_sec - (expect_right_se - right_len)).abs() < 1e-9,
+        (right.source_start_sec() - (expect_right_se - right_len)).abs() < 1e-9,
         "right window start must equal original true window start"
     );
-    assert!((right.source_start_sec - (orig_se - orig_len)).abs() < 1e-9);
+    assert!((right.source_start_sec() - (orig_se - orig_len)).abs() < 1e-9);
 
     // Continuity: last audible source position of left == first of right == se-S.
     let (_, left_win_end) = playback_window_sec(left);
@@ -147,14 +147,14 @@ fn split_forward_nonloop_derives_windows_without_stale_clamp() {
     let right = tl.clips.iter().find(|c| c.id == right_id).unwrap();
 
     assert!((left.length_sec - 4.0).abs() < 1e-9);
-    assert!((left.source_start_sec - 0.0).abs() < 1e-9);
+    assert!((left.source_start_sec() - 0.0).abs() < 1e-9);
     assert!(
-        (left.source_end_sec - 4.0).abs() < 1e-9,
+        (left.source_end_sec() - 4.0).abs() < 1e-9,
         "left end must derive from start+len, not clamp to stale se"
     );
     assert!((right.start_sec - 4.0).abs() < 1e-9);
-    assert!((right.source_start_sec - 4.0).abs() < 1e-9);
-    assert!((right.source_end_sec - 6.0).abs() < 1e-9);
+    assert!((right.source_start_sec() - 4.0).abs() < 1e-9);
+    assert!((right.source_end_sec() - 6.0).abs() < 1e-9);
 }
 
 /// Split transition (ExtendOverlap) on reversed non-loop: both sides extend outward by g, anchor
@@ -183,16 +183,16 @@ fn split_transition_extend_overlap_keeps_reversed_phase() {
 
     // Left: len 3+0.5; window [5-3.5, 5]=[1.5,5] (tail extends below the source as silence).
     assert!((left.length_sec - 3.5).abs() < 1e-9);
-    assert!((left.source_end_sec - 5.0).abs() < 1e-9);
-    assert!((left.source_start_sec - 1.5).abs() < 1e-9);
+    assert!((left.source_end_sec() - 5.0).abs() < 1e-9);
+    assert!((left.source_start_sec() - 1.5).abs() < 1e-9);
     assert!((left.start_sec - 0.0).abs() < 1e-9);
 
     // Right: start 3->2.5, len 1->1.5; anchor (2 after split) +0.5 -> 2.5;
     // derived window start = 2.5-1.5 = 1.0.
     assert!((right.start_sec - 2.5).abs() < 1e-9);
     assert!((right.length_sec - 1.5).abs() < 1e-9);
-    assert!((right.source_end_sec - 2.5).abs() < 1e-9);
-    assert!((right.source_start_sec - 1.0).abs() < 1e-9);
+    assert!((right.source_end_sec() - 2.5).abs() < 1e-9);
+    assert!((right.source_start_sec() - 1.0).abs() < 1e-9);
 
     // Phase match: in the overlap [2.5, 3.5] left (source 5-t) equals right (source 2.5-(t-2.5))
     // point by point, so both sides play the same content.
@@ -350,20 +350,20 @@ fn split_reversed_tail_silence_right_piece_stays_below_media() {
 
     // Left: window [se-S, se]: media plus tail silence, offset kept.
     assert!((left.length_sec - s).abs() < 1e-9);
-    assert!((left.source_end_sec - d).abs() < 1e-9);
-    assert!((left.source_start_sec - (d - s)).abs() < 1e-9);
+    assert!((left.source_end_sec() - d).abs() < 1e-9);
+    assert!((left.source_start_sec() - (d - s)).abs() < 1e-9);
 
     // Right: window [se-len0, se-S] is entirely < 0: pure silence, offset kept.
     assert!((right.start_sec - s).abs() < 1e-9);
     assert!((right.length_sec - (orig_len - s)).abs() < 1e-9);
     let expect_se = d - s;
     assert!(
-        (right.source_end_sec - expect_se).abs() < 1e-9,
+        (right.source_end_sec() - expect_se).abs() < 1e-9,
         "right anchor = {} must stay below media",
-        right.source_end_sec
+        right.source_end_sec()
     );
     assert!(
-        right.source_end_sec < 0.0,
+        right.source_end_sec() < 0.0,
         "right anchor must remain in silent domain"
     );
     let (rws, rwe) = playback_window_sec(right);

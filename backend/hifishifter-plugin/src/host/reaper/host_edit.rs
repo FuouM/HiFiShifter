@@ -96,12 +96,12 @@ impl HostEditPlan {
                         ),
                         (
                             "source_start_sec",
-                            serde_json::json!(after.source_start_sec),
+                            serde_json::json!(after.source_start_sec()),
                             edit.patch.source_start_sec.is_some(),
                         ),
                         (
                             "playback_rate",
-                            serde_json::json!(after.playback_rate),
+                            serde_json::json!(after.playback_rate()),
                             edit.patch.playback_rate.is_some(),
                         ),
                         (
@@ -118,7 +118,7 @@ impl HostEditPlan {
                         ),
                         (
                             "gain",
-                            serde_json::json!(after.gain),
+                            serde_json::json!(after.gain()),
                             edit.patch.take_gain.is_some(),
                         ),
                         // Direction and looping enter the gate too: a patch changing only that
@@ -126,12 +126,12 @@ impl HostEditPlan {
                         // changes and the payload carries must enter the completion gate.
                         (
                             "reversed",
-                            serde_json::json!(after.reversed),
+                            serde_json::json!(after.reversed()),
                             edit.patch.reversed.is_some(),
                         ),
                         (
                             "loop_enabled",
-                            serde_json::json!(after.loop_enabled),
+                            serde_json::json!(after.loop_enabled()),
                             edit.patch.loop_enabled.is_some(),
                         ),
                     ];
@@ -235,7 +235,7 @@ impl HostEditPlan {
                         takes,
                         gain_layers: (
                             after.clip_gain,
-                            after.gain,
+                            after.gain(),
                             after.takes.iter().map(|take| take.gain).collect(),
                         ),
                     }
@@ -806,9 +806,9 @@ impl EditorSession {
                     // wrap-phase anchors on looped sources (end < start is legal after wrapping),
                     // so `(end - start) / rate` would be negative. The length comes from the patch
                     // (trim carries `lengthSec`) or the pre-edit value, both already in `after`.
-                    if !after.loop_enabled {
+                    if !after.loop_enabled() {
                         after.length_sec =
-                            (end - after.source_start_sec) / (after.playback_rate as f64);
+                            (end - after.source_start_sec()) / (after.playback_rate() as f64);
                         if after.length_sec <= 0. {
                             return Err("source trim window must have positive length".into());
                         }
@@ -847,8 +847,8 @@ impl EditorSession {
 /// forward takes the forward start itself. The inverse of `project_host_take_facts_locked`; `None`
 /// when the media length is unavailable (better not to write a wrong start).
 fn host_start_offset(clip: &hifishifter_kernel::state::Clip) -> Option<f64> {
-    if !clip.reversed {
-        return Some(clip.source_start_sec);
+    if !clip.reversed() {
+        return Some(clip.source_start_sec());
     }
     // Reverse does not distinguish loop from non-loop: the read side gives a forward window for
     // both and the mirror `soffs = axis - forward end` is the same formula (a separate loop
@@ -894,18 +894,18 @@ fn host_take_direction(
     clip: &hifishifter_kernel::state::Clip,
     media_duration_sec: Option<f64>,
 ) -> Result<super::source_direction::DirectionEdit, String> {
-    if !clip.reversed {
+    if !clip.reversed() {
         return Ok(super::source_direction::DirectionEdit::forward(
-            clip.source_start_sec,
+            clip.source_start_sec(),
         ));
     }
     let duration = media_duration_sec
         .filter(|value| value.is_finite() && *value > 0.0)
         .ok_or("cannot write a reversed take without its media duration")?;
-    if clip.loop_enabled {
+    if clip.loop_enabled() {
         // Loop: the wrap domain is the whole media, anchor `min(source_end, D) mod D`, the same
         // formula as the read side `(min_bound.min(anchor), anchor)` (window start 0 there).
-        let anchor = clip.source_end_sec.min(duration).rem_euclid(duration);
+        let anchor = clip.source_end_sec().min(duration).rem_euclid(duration);
         return Ok(super::source_direction::DirectionEdit::reversed(
             anchor.max(1e-9),
             (duration - anchor).rem_euclid(duration),
@@ -1143,10 +1143,10 @@ pub(crate) fn execute_managed(
                 .ok_or(
                     "the host take window is not resolvable (direction or mirror axis missing); refresh the plugin window before editing a reversed take",
                 )?,
-                edit.before.source_start_sec,
+                edit.before.source_start_sec(),
             ) || !host_value_compatible(
                 target.geometry.playback_rate,
-                edit.before.playback_rate as f64,
+                edit.before.playback_rate() as f64,
             ))
         {
             return Err(format!(
@@ -1157,8 +1157,8 @@ pub(crate) fn execute_managed(
                 )
                 .unwrap_or(target.geometry.source_start_sec),
                 target.geometry.playback_rate,
-                edit.before.source_start_sec,
-                edit.before.playback_rate as f64,
+                edit.before.source_start_sec(),
+                edit.before.playback_rate() as f64,
             ));
         }
         let destination = if edit.source_track == edit.destination_track {
@@ -1266,7 +1266,7 @@ pub(crate) fn execute_managed(
         // Direction (reverse) structure write-back, pre-check: pure computation only. The chunk
         // read/write sits at the end of the write loop because it must read the text after
         // position / length / rate were written, or it would overwrite them.
-        let reverse_plan = if edit.before.reversed != edit.after.reversed {
+        let reverse_plan = if edit.before.reversed() != edit.after.reversed() {
             if !target.can_reverse_clips() {
                 return Err("the host cannot write the take direction".into());
             }
@@ -1319,7 +1319,7 @@ pub(crate) fn execute_managed(
             let before = &edit.before;
             let after = &edit.after;
             // Preserve pitch explicitly when writing rate; plain move/trim never changes B_PPITCH.
-            if (before.playback_rate - after.playback_rate).abs() > 1e-6 {
+            if (before.playback_rate() - after.playback_rate()).abs() > 1e-6 {
                 target.set_take(c"B_PPITCH", 1., &authorized)?;
                 // Keep the sign: a negative rate is one of the host's ways to express reverse
                 // (the other is the SECTION `MODE` reverse bit); always writing a positive value
@@ -1331,7 +1331,7 @@ pub(crate) fn execute_managed(
                 };
                 target.set_take(
                     c"D_PLAYRATE",
-                    sign * after.playback_rate as f64,
+                    sign * after.playback_rate() as f64,
                     &authorized,
                 )?;
             }

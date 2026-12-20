@@ -321,7 +321,7 @@ fn probe_v4_flat_project_targets() {
     println!(
         "V4FLAT: takes={} clip.src={:?} take0.src={:?} take0.region={:?}",
         clip.takes.len(),
-        clip.source_path,
+        clip.source_path(),
         clip.takes.first().and_then(|t| t.source_path.clone()),
         clip.takes
             .first()

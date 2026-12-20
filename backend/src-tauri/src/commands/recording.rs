@@ -143,7 +143,7 @@ fn import_finished_recording(
         .iter()
         .rfind(|clip| {
             clip.track_id == target_track_id
-                && clip.source_path.as_deref() == Some(finished.output_path.as_str())
+                && clip.source_path().as_deref() == Some(finished.output_path.as_str())
         })
         .map(|clip| clip.id.clone());
 

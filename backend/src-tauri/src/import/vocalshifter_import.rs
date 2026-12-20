@@ -517,64 +517,63 @@ fn create_midi_clip_from_file(
         .unwrap_or("MIDI")
         .to_string();
 
-    Ok(Clip {
-        content_id: None,
-        content_identity: None,
-        loop_period_sec: None,
-        takes: vec![],
-        active_take_id: None,
-        id: new_clip_id(),
-        group_id: None,
-        track_id: track_id.to_string(),
-        name: clip_name,
-        start_sec,
-        length_sec: (last_end / rate).max(0.1),
-        color: "cyan".to_string(),
-        source_path: None,
-        source_path_relative: None,
-        duration_sec: None,
-        duration_frames: None,
-        source_sample_rate: None,
-        source_file_mtime: None,
-        source_file_size: None,
-        source_file_fingerprint: None,
-        waveform_preview: None,
-        pitch_range: Some(PitchRange {
+    Ok({
+        let mut clip = Clip::default();
+        clip.set_content_id(None);
+        clip.loop_period_sec = None;
+        clip.takes = vec![];
+        clip.active_take_id = None;
+        clip.id = new_clip_id();
+        clip.group_id = None;
+        clip.track_id = track_id.to_string();
+        clip.name = clip_name;
+        clip.start_sec = start_sec;
+        clip.length_sec = (last_end / rate).max(0.1);
+        clip.color = "cyan".to_string();
+        clip.set_source_path(None);
+        clip.set_source_path_relative(None);
+        clip.set_duration_sec(None);
+        clip.set_duration_frames(None);
+        clip.set_source_sample_rate(None);
+        clip.set_source_file_mtime(None);
+        clip.set_source_file_size(None);
+        clip.set_source_file_fingerprint(None);
+        clip.set_waveform_preview(None);
+        clip.set_pitch_range(Some(PitchRange {
             min: min_note,
             max: max_note,
-        }),
-        gain: 1.0,
-        clip_gain: 1.0,
-        muted: false,
-        source_start_sec: 0.0,
-        source_end_sec: last_end,
-        playback_rate: rate as f32,
-        clip_playback_rate: 1.0,
-        reversed: false,
-        channel_mode: 0,
-        source_channels: None,
+        }));
+        clip.set_gain(1.0);
+        clip.clip_gain = 1.0;
+        clip.muted = false;
+        clip.set_source_start_sec(0.0);
+        clip.set_source_end_sec(last_end);
+        clip.set_playback_rate(rate as f32);
+        clip.clip_playback_rate = 1.0;
+        clip.set_reversed(false);
+        clip.set_channel_mode(0);
+        clip.set_source_channels(None);
         // A MIDI clip (pitch reference block) has no source media to loop; Loop stays off.
-        loop_enabled: false,
-        snap_offset_sec: 0.0,
-        fade_in_sec: 0.0,
-        fade_out_sec: 0.0,
-        fade_in_curve: String::new(),
-        fade_out_curve: String::new(),
-        fade_in_shape: 0.0,
-        fade_out_shape: 0.0,
-        fade_in_dir: 0.0,
-        fade_out_dir: 0.0,
-        fade_in_s: 0.0,
-        fade_out_s: 0.0,
-        auto_fade_in_sec: 0.0,
-        auto_fade_out_sec: 0.0,
-        extra_curves: None,
-        extra_params: None,
-        formant_morph: None,
-        midi_note_data: Some(notes),
-        midi_fill_gaps: false,
-
-        midi_take: None,
+        clip.set_loop_enabled(false);
+        clip.snap_offset_sec = 0.0;
+        clip.fade_in_sec = 0.0;
+        clip.fade_out_sec = 0.0;
+        clip.fade_in_curve = String::new();
+        clip.fade_out_curve = String::new();
+        clip.fade_in_shape = 0.0;
+        clip.fade_out_shape = 0.0;
+        clip.fade_in_dir = 0.0;
+        clip.fade_out_dir = 0.0;
+        clip.fade_in_s = 0.0;
+        clip.fade_out_s = 0.0;
+        clip.auto_fade_in_sec = 0.0;
+        clip.auto_fade_out_sec = 0.0;
+        clip.extra_curves = None;
+        clip.extra_params = None;
+        clip.formant_morph = None;
+        clip.set_midi_note_data(Some(notes));
+        clip.set_midi_fill_gaps(false);
+        clip
     })
 }
 
@@ -931,63 +930,62 @@ pub fn import_vsp(data: &[u8], vsp_file_dir: &Path) -> Result<VspImportResult, S
                     .to_string();
                 let clip_index = hs_clips.len();
 
-                hs_clips.push(Clip {
-                    content_id: None,
-                    content_identity: None,
-                    loop_period_sec: None,
-                    takes: vec![],
-                    active_take_id: None,
-                    id: clip_id.clone(),
-                    group_id: None,
-                    track_id: track_id.clone(),
-                    name: format!("{} ({})", clip_name, seg_idx + 1),
-                    start_sec: clip_start,
-                    length_sec: clip_length,
-                    color: clip_color(),
-                    source_path: Some(audio_path.clone()),
-                    source_path_relative: None,
-                    duration_sec,
-                    duration_frames,
-                    source_sample_rate: source_sr,
-                    source_file_mtime: None,
-                    source_file_size: None,
-                    source_file_fingerprint: None,
-                    waveform_preview: waveform_preview.clone(),
-                    pitch_range: Some(PitchRange {
+                hs_clips.push({
+                    let mut clip = Clip::default();
+                    clip.set_content_id(None);
+                    clip.loop_period_sec = None;
+                    clip.takes = vec![];
+                    clip.active_take_id = None;
+                    clip.id = clip_id.clone();
+                    clip.group_id = None;
+                    clip.track_id = track_id.clone();
+                    clip.name = format!("{} ({})", clip_name, seg_idx + 1);
+                    clip.start_sec = clip_start;
+                    clip.length_sec = clip_length;
+                    clip.color = clip_color();
+                    clip.set_source_path(Some(audio_path.clone()));
+                    clip.set_source_path_relative(None);
+                    clip.set_duration_sec(duration_sec);
+                    clip.set_duration_frames(duration_frames);
+                    clip.set_source_sample_rate(source_sr);
+                    clip.set_source_file_mtime(None);
+                    clip.set_source_file_size(None);
+                    clip.set_source_file_fingerprint(None);
+                    clip.set_waveform_preview(waveform_preview.clone());
+                    clip.set_pitch_range(Some(PitchRange {
                         min: -24.0,
                         max: 24.0,
-                    }),
-                    gain: 1.0,
-                    clip_gain: 1.0,
-                    muted: false,
-                    source_start_sec: seg_src_start,
-                    source_end_sec: seg_src_end,
-                    playback_rate: rate.clamp(0.1, 10.0),
-                    clip_playback_rate: 1.0,
-                    reversed: false,
-                    channel_mode: 0,
-                    source_channels: source_channels_hdr,
-                    loop_enabled: hifishifter_kernel::config::loop_new_clips_default(),
-                    snap_offset_sec: 0.0,
-                    fade_in_sec: 0.0,
-                    fade_out_sec: 0.0,
-                    fade_in_curve: String::new(),
-                    fade_out_curve: String::new(),
-                    fade_in_shape: 0.0,
-                    fade_out_shape: 0.0,
-                    fade_in_dir: 0.0,
-                    fade_out_dir: 0.0,
-                    fade_in_s: 0.0,
-                    fade_out_s: 0.0,
-                    auto_fade_in_sec: 0.0,
-                    auto_fade_out_sec: 0.0,
-                    extra_curves: None,
-                    extra_params: None,
-                    formant_morph: None,
-                    midi_note_data: None,
-                    midi_fill_gaps: false,
-
-                    midi_take: None,
+                    }));
+                    clip.set_gain(1.0);
+                    clip.clip_gain = 1.0;
+                    clip.muted = false;
+                    clip.set_source_start_sec(seg_src_start);
+                    clip.set_source_end_sec(seg_src_end);
+                    clip.set_playback_rate(rate.clamp(0.1, 10.0));
+                    clip.clip_playback_rate = 1.0;
+                    clip.set_reversed(false);
+                    clip.set_channel_mode(0);
+                    clip.set_source_channels(source_channels_hdr);
+                    clip.set_loop_enabled(hifishifter_kernel::config::loop_new_clips_default());
+                    clip.snap_offset_sec = 0.0;
+                    clip.fade_in_sec = 0.0;
+                    clip.fade_out_sec = 0.0;
+                    clip.fade_in_curve = String::new();
+                    clip.fade_out_curve = String::new();
+                    clip.fade_in_shape = 0.0;
+                    clip.fade_out_shape = 0.0;
+                    clip.fade_in_dir = 0.0;
+                    clip.fade_out_dir = 0.0;
+                    clip.fade_in_s = 0.0;
+                    clip.fade_out_s = 0.0;
+                    clip.auto_fade_in_sec = 0.0;
+                    clip.auto_fade_out_sec = 0.0;
+                    clip.extra_curves = None;
+                    clip.extra_params = None;
+                    clip.formant_morph = None;
+                    clip.set_midi_note_data(None);
+                    clip.set_midi_fill_gaps(false);
+                    clip
                 });
                 segment_clip_indices.push(clip_index);
                 segment_actual_pre_tl.push(actual_pre_tl);
@@ -1060,63 +1058,62 @@ pub fn import_vsp(data: &[u8], vsp_file_dir: &Path) -> Result<VspImportResult, S
                 .unwrap_or("Audio")
                 .to_string();
 
-            hs_clips.push(Clip {
-                content_id: None,
-                content_identity: None,
-                loop_period_sec: None,
-                takes: vec![],
-                active_take_id: None,
-                id: clip_id.clone(),
-                group_id: None,
-                track_id: track_id.clone(),
-                name: clip_name,
-                start_sec: item_start_sec,
-                length_sec: clip_length,
-                color: clip_color(),
-                source_path: Some(audio_path.clone()),
-                source_path_relative: None,
-                duration_sec,
-                duration_frames,
-                source_sample_rate: source_sr,
-                source_file_mtime: None,
-                source_file_size: None,
-                source_file_fingerprint: None,
-                waveform_preview,
-                pitch_range: Some(PitchRange {
+            hs_clips.push({
+                let mut clip = Clip::default();
+                clip.set_content_id(None);
+                clip.loop_period_sec = None;
+                clip.takes = vec![];
+                clip.active_take_id = None;
+                clip.id = clip_id.clone();
+                clip.group_id = None;
+                clip.track_id = track_id.clone();
+                clip.name = clip_name;
+                clip.start_sec = item_start_sec;
+                clip.length_sec = clip_length;
+                clip.color = clip_color();
+                clip.set_source_path(Some(audio_path.clone()));
+                clip.set_source_path_relative(None);
+                clip.set_duration_sec(duration_sec);
+                clip.set_duration_frames(duration_frames);
+                clip.set_source_sample_rate(source_sr);
+                clip.set_source_file_mtime(None);
+                clip.set_source_file_size(None);
+                clip.set_source_file_fingerprint(None);
+                clip.set_waveform_preview(waveform_preview);
+                clip.set_pitch_range(Some(PitchRange {
                     min: -24.0,
                     max: 24.0,
-                }),
-                gain: 1.0,
-                clip_gain: 1.0,
-                muted: false,
-                source_start_sec: 0.0,
-                source_end_sec: source_duration_sec,
-                playback_rate: rate.clamp(0.1, 10.0),
-                clip_playback_rate: 1.0,
-                reversed: false,
-                channel_mode: 0,
-                source_channels: source_channels_hdr,
-                loop_enabled: hifishifter_kernel::config::loop_new_clips_default(),
-                snap_offset_sec: 0.0,
-                fade_in_sec: 0.0,
-                fade_out_sec: 0.0,
-                fade_in_curve: String::new(),
-                fade_out_curve: String::new(),
-                fade_in_shape: 0.0,
-                fade_out_shape: 0.0,
-                fade_in_dir: 0.0,
-                fade_out_dir: 0.0,
-                fade_in_s: 0.0,
-                fade_out_s: 0.0,
-                auto_fade_in_sec: 0.0,
-                auto_fade_out_sec: 0.0,
-                extra_curves: None,
-                extra_params: None,
-                formant_morph: None,
-                midi_note_data: None,
-                midi_fill_gaps: false,
-
-                midi_take: None,
+                }));
+                clip.set_gain(1.0);
+                clip.clip_gain = 1.0;
+                clip.muted = false;
+                clip.set_source_start_sec(0.0);
+                clip.set_source_end_sec(source_duration_sec);
+                clip.set_playback_rate(rate.clamp(0.1, 10.0));
+                clip.clip_playback_rate = 1.0;
+                clip.set_reversed(false);
+                clip.set_channel_mode(0);
+                clip.set_source_channels(source_channels_hdr);
+                clip.set_loop_enabled(hifishifter_kernel::config::loop_new_clips_default());
+                clip.snap_offset_sec = 0.0;
+                clip.fade_in_sec = 0.0;
+                clip.fade_out_sec = 0.0;
+                clip.fade_in_curve = String::new();
+                clip.fade_out_curve = String::new();
+                clip.fade_in_shape = 0.0;
+                clip.fade_out_shape = 0.0;
+                clip.fade_in_dir = 0.0;
+                clip.fade_out_dir = 0.0;
+                clip.fade_in_s = 0.0;
+                clip.fade_out_s = 0.0;
+                clip.auto_fade_in_sec = 0.0;
+                clip.auto_fade_out_sec = 0.0;
+                clip.extra_curves = None;
+                clip.extra_params = None;
+                clip.formant_morph = None;
+                clip.set_midi_note_data(None);
+                clip.set_midi_fill_gaps(false);
+                clip
             });
 
             // Write pitch data
@@ -1764,63 +1761,62 @@ pub fn import_vsp_clipboard(
                     .to_string();
                 let clip_index = hs_clips.len();
 
-                hs_clips.push(Clip {
-                    content_id: None,
-                    content_identity: None,
-                    loop_period_sec: None,
-                    takes: vec![],
-                    active_take_id: None,
-                    id: clip_id.clone(),
-                    group_id: None,
-                    track_id: target_track_id.clone(),
-                    name: format!("{} ({})", clip_name, seg_idx + 1),
-                    start_sec: clip_start,
-                    length_sec: clip_length,
-                    color: clip_color(),
-                    source_path: Some(audio_path.clone()),
-                    source_path_relative: None,
-                    duration_sec,
-                    duration_frames,
-                    source_sample_rate: source_sr,
-                    source_file_mtime: None,
-                    source_file_size: None,
-                    source_file_fingerprint: None,
-                    waveform_preview: waveform_preview.clone(),
-                    pitch_range: Some(PitchRange {
+                hs_clips.push({
+                    let mut clip = Clip::default();
+                    clip.set_content_id(None);
+                    clip.loop_period_sec = None;
+                    clip.takes = vec![];
+                    clip.active_take_id = None;
+                    clip.id = clip_id.clone();
+                    clip.group_id = None;
+                    clip.track_id = target_track_id.clone();
+                    clip.name = format!("{} ({})", clip_name, seg_idx + 1);
+                    clip.start_sec = clip_start;
+                    clip.length_sec = clip_length;
+                    clip.color = clip_color();
+                    clip.set_source_path(Some(audio_path.clone()));
+                    clip.set_source_path_relative(None);
+                    clip.set_duration_sec(duration_sec);
+                    clip.set_duration_frames(duration_frames);
+                    clip.set_source_sample_rate(source_sr);
+                    clip.set_source_file_mtime(None);
+                    clip.set_source_file_size(None);
+                    clip.set_source_file_fingerprint(None);
+                    clip.set_waveform_preview(waveform_preview.clone());
+                    clip.set_pitch_range(Some(PitchRange {
                         min: -24.0,
                         max: 24.0,
-                    }),
-                    gain: 1.0,
-                    clip_gain: 1.0,
-                    muted: false,
-                    source_start_sec: seg_src_start,
-                    source_end_sec: seg_src_end,
-                    playback_rate: rate.clamp(0.1, 10.0),
-                    clip_playback_rate: 1.0,
-                    reversed: false,
-                    channel_mode: 0,
-                    source_channels: source_channels_hdr,
-                    loop_enabled: hifishifter_kernel::config::loop_new_clips_default(),
-                    snap_offset_sec: 0.0,
-                    fade_in_sec: 0.0,
-                    fade_out_sec: 0.0,
-                    fade_in_curve: String::new(),
-                    fade_out_curve: String::new(),
-                    fade_in_shape: 0.0,
-                    fade_out_shape: 0.0,
-                    fade_in_dir: 0.0,
-                    fade_out_dir: 0.0,
-                    fade_in_s: 0.0,
-                    fade_out_s: 0.0,
-                    auto_fade_in_sec: 0.0,
-                    auto_fade_out_sec: 0.0,
-                    extra_curves: None,
-                    extra_params: None,
-                    formant_morph: None,
-                    midi_note_data: None,
-                    midi_fill_gaps: false,
-
-                    midi_take: None,
+                    }));
+                    clip.set_gain(1.0);
+                    clip.clip_gain = 1.0;
+                    clip.muted = false;
+                    clip.set_source_start_sec(seg_src_start);
+                    clip.set_source_end_sec(seg_src_end);
+                    clip.set_playback_rate(rate.clamp(0.1, 10.0));
+                    clip.clip_playback_rate = 1.0;
+                    clip.set_reversed(false);
+                    clip.set_channel_mode(0);
+                    clip.set_source_channels(source_channels_hdr);
+                    clip.set_loop_enabled(hifishifter_kernel::config::loop_new_clips_default());
+                    clip.snap_offset_sec = 0.0;
+                    clip.fade_in_sec = 0.0;
+                    clip.fade_out_sec = 0.0;
+                    clip.fade_in_curve = String::new();
+                    clip.fade_out_curve = String::new();
+                    clip.fade_in_shape = 0.0;
+                    clip.fade_out_shape = 0.0;
+                    clip.fade_in_dir = 0.0;
+                    clip.fade_out_dir = 0.0;
+                    clip.fade_in_s = 0.0;
+                    clip.fade_out_s = 0.0;
+                    clip.auto_fade_in_sec = 0.0;
+                    clip.auto_fade_out_sec = 0.0;
+                    clip.extra_curves = None;
+                    clip.extra_params = None;
+                    clip.formant_morph = None;
+                    clip.set_midi_note_data(None);
+                    clip.set_midi_fill_gaps(false);
+                    clip
                 });
                 segment_clip_indices.push(clip_index);
                 segment_actual_pre_tl.push(actual_pre_tl);
@@ -1892,63 +1888,62 @@ pub fn import_vsp_clipboard(
                 .unwrap_or("Audio")
                 .to_string();
 
-            hs_clips.push(Clip {
-                content_id: None,
-                content_identity: None,
-                loop_period_sec: None,
-                takes: vec![],
-                active_take_id: None,
-                id: clip_id.clone(),
-                group_id: None,
-                track_id: target_track_id.clone(),
-                name: clip_name,
-                start_sec: item_start_sec,
-                length_sec: clip_length,
-                color: clip_color(),
-                source_path: Some(audio_path.clone()),
-                source_path_relative: None,
-                duration_sec,
-                duration_frames,
-                source_sample_rate: source_sr,
-                source_file_mtime: None,
-                source_file_size: None,
-                source_file_fingerprint: None,
-                waveform_preview,
-                pitch_range: Some(PitchRange {
+            hs_clips.push({
+                let mut clip = Clip::default();
+                clip.set_content_id(None);
+                clip.loop_period_sec = None;
+                clip.takes = vec![];
+                clip.active_take_id = None;
+                clip.id = clip_id.clone();
+                clip.group_id = None;
+                clip.track_id = target_track_id.clone();
+                clip.name = clip_name;
+                clip.start_sec = item_start_sec;
+                clip.length_sec = clip_length;
+                clip.color = clip_color();
+                clip.set_source_path(Some(audio_path.clone()));
+                clip.set_source_path_relative(None);
+                clip.set_duration_sec(duration_sec);
+                clip.set_duration_frames(duration_frames);
+                clip.set_source_sample_rate(source_sr);
+                clip.set_source_file_mtime(None);
+                clip.set_source_file_size(None);
+                clip.set_source_file_fingerprint(None);
+                clip.set_waveform_preview(waveform_preview);
+                clip.set_pitch_range(Some(PitchRange {
                     min: -24.0,
                     max: 24.0,
-                }),
-                gain: 1.0,
-                clip_gain: 1.0,
-                muted: false,
-                source_start_sec: 0.0,
-                source_end_sec: source_duration_sec,
-                playback_rate: rate.clamp(0.1, 10.0),
-                clip_playback_rate: 1.0,
-                reversed: false,
-                channel_mode: 0,
-                source_channels: source_channels_hdr,
-                loop_enabled: hifishifter_kernel::config::loop_new_clips_default(),
-                snap_offset_sec: 0.0,
-                fade_in_sec: 0.0,
-                fade_out_sec: 0.0,
-                fade_in_curve: String::new(),
-                fade_out_curve: String::new(),
-                fade_in_shape: 0.0,
-                fade_out_shape: 0.0,
-                fade_in_dir: 0.0,
-                fade_out_dir: 0.0,
-                fade_in_s: 0.0,
-                fade_out_s: 0.0,
-                auto_fade_in_sec: 0.0,
-                auto_fade_out_sec: 0.0,
-                extra_curves: None,
-                extra_params: None,
-                formant_morph: None,
-                midi_note_data: None,
-                midi_fill_gaps: false,
-
-                midi_take: None,
+                }));
+                clip.set_gain(1.0);
+                clip.clip_gain = 1.0;
+                clip.muted = false;
+                clip.set_source_start_sec(0.0);
+                clip.set_source_end_sec(source_duration_sec);
+                clip.set_playback_rate(rate.clamp(0.1, 10.0));
+                clip.clip_playback_rate = 1.0;
+                clip.set_reversed(false);
+                clip.set_channel_mode(0);
+                clip.set_source_channels(source_channels_hdr);
+                clip.set_loop_enabled(hifishifter_kernel::config::loop_new_clips_default());
+                clip.snap_offset_sec = 0.0;
+                clip.fade_in_sec = 0.0;
+                clip.fade_out_sec = 0.0;
+                clip.fade_in_curve = String::new();
+                clip.fade_out_curve = String::new();
+                clip.fade_in_shape = 0.0;
+                clip.fade_out_shape = 0.0;
+                clip.fade_in_dir = 0.0;
+                clip.fade_out_dir = 0.0;
+                clip.fade_in_s = 0.0;
+                clip.fade_out_s = 0.0;
+                clip.auto_fade_in_sec = 0.0;
+                clip.auto_fade_out_sec = 0.0;
+                clip.extra_curves = None;
+                clip.extra_params = None;
+                clip.formant_morph = None;
+                clip.set_midi_note_data(None);
+                clip.set_midi_fill_gaps(false);
+                clip
             });
 
             write_pitch_data_for_segment(
@@ -2366,63 +2361,62 @@ fn import_vsp_clipboard_selected_tracks(
                     .to_string();
                 let clip_index = hs_clips.len();
 
-                hs_clips.push(Clip {
-                    content_id: None,
-                    content_identity: None,
-                    loop_period_sec: None,
-                    takes: vec![],
-                    active_take_id: None,
-                    id: clip_id.clone(),
-                    group_id: None,
-                    track_id: track_id.clone(),
-                    name: format!("{} ({})", clip_name, seg_idx + 1),
-                    start_sec: clip_start,
-                    length_sec: clip_length,
-                    color: clip_color(),
-                    source_path: Some(audio_path.clone()),
-                    source_path_relative: None,
-                    duration_sec,
-                    duration_frames,
-                    source_sample_rate: source_sr,
-                    source_file_mtime: None,
-                    source_file_size: None,
-                    source_file_fingerprint: None,
-                    waveform_preview: waveform_preview.clone(),
-                    pitch_range: Some(PitchRange {
+                hs_clips.push({
+                    let mut clip = Clip::default();
+                    clip.set_content_id(None);
+                    clip.loop_period_sec = None;
+                    clip.takes = vec![];
+                    clip.active_take_id = None;
+                    clip.id = clip_id.clone();
+                    clip.group_id = None;
+                    clip.track_id = track_id.clone();
+                    clip.name = format!("{} ({})", clip_name, seg_idx + 1);
+                    clip.start_sec = clip_start;
+                    clip.length_sec = clip_length;
+                    clip.color = clip_color();
+                    clip.set_source_path(Some(audio_path.clone()));
+                    clip.set_source_path_relative(None);
+                    clip.set_duration_sec(duration_sec);
+                    clip.set_duration_frames(duration_frames);
+                    clip.set_source_sample_rate(source_sr);
+                    clip.set_source_file_mtime(None);
+                    clip.set_source_file_size(None);
+                    clip.set_source_file_fingerprint(None);
+                    clip.set_waveform_preview(waveform_preview.clone());
+                    clip.set_pitch_range(Some(PitchRange {
                         min: -24.0,
                         max: 24.0,
-                    }),
-                    gain: 1.0,
-                    clip_gain: 1.0,
-                    muted: false,
-                    source_start_sec: seg_src_start,
-                    source_end_sec: seg_src_end,
-                    playback_rate: rate.clamp(0.1, 10.0),
-                    clip_playback_rate: 1.0,
-                    reversed: false,
-                    channel_mode: 0,
-                    source_channels: source_channels_hdr,
-                    loop_enabled: hifishifter_kernel::config::loop_new_clips_default(),
-                    snap_offset_sec: 0.0,
-                    fade_in_sec: 0.0,
-                    fade_out_sec: 0.0,
-                    fade_in_curve: String::new(),
-                    fade_out_curve: String::new(),
-                    fade_in_shape: 0.0,
-                    fade_out_shape: 0.0,
-                    fade_in_dir: 0.0,
-                    fade_out_dir: 0.0,
-                    fade_in_s: 0.0,
-                    fade_out_s: 0.0,
-                    auto_fade_in_sec: 0.0,
-                    auto_fade_out_sec: 0.0,
-                    extra_curves: None,
-                    extra_params: None,
-                    formant_morph: None,
-                    midi_note_data: None,
-                    midi_fill_gaps: false,
-
-                    midi_take: None,
+                    }));
+                    clip.set_gain(1.0);
+                    clip.clip_gain = 1.0;
+                    clip.muted = false;
+                    clip.set_source_start_sec(seg_src_start);
+                    clip.set_source_end_sec(seg_src_end);
+                    clip.set_playback_rate(rate.clamp(0.1, 10.0));
+                    clip.clip_playback_rate = 1.0;
+                    clip.set_reversed(false);
+                    clip.set_channel_mode(0);
+                    clip.set_source_channels(source_channels_hdr);
+                    clip.set_loop_enabled(hifishifter_kernel::config::loop_new_clips_default());
+                    clip.snap_offset_sec = 0.0;
+                    clip.fade_in_sec = 0.0;
+                    clip.fade_out_sec = 0.0;
+                    clip.fade_in_curve = String::new();
+                    clip.fade_out_curve = String::new();
+                    clip.fade_in_shape = 0.0;
+                    clip.fade_out_shape = 0.0;
+                    clip.fade_in_dir = 0.0;
+                    clip.fade_out_dir = 0.0;
+                    clip.fade_in_s = 0.0;
+                    clip.fade_out_s = 0.0;
+                    clip.auto_fade_in_sec = 0.0;
+                    clip.auto_fade_out_sec = 0.0;
+                    clip.extra_curves = None;
+                    clip.extra_params = None;
+                    clip.formant_morph = None;
+                    clip.set_midi_note_data(None);
+                    clip.set_midi_fill_gaps(false);
+                    clip
                 });
                 segment_clip_indices.push(clip_index);
                 segment_actual_pre_tl.push(actual_pre_tl);
@@ -2492,63 +2486,62 @@ fn import_vsp_clipboard_selected_tracks(
                 .unwrap_or("Audio")
                 .to_string();
 
-            hs_clips.push(Clip {
-                content_id: None,
-                content_identity: None,
-                loop_period_sec: None,
-                takes: vec![],
-                active_take_id: None,
-                id: clip_id.clone(),
-                group_id: None,
-                track_id: track_id.clone(),
-                name: clip_name,
-                start_sec: item_start_sec,
-                length_sec: clip_length,
-                color: clip_color(),
-                source_path: Some(audio_path.clone()),
-                source_path_relative: None,
-                duration_sec,
-                duration_frames,
-                source_sample_rate: source_sr,
-                source_file_mtime: None,
-                source_file_size: None,
-                source_file_fingerprint: None,
-                waveform_preview,
-                pitch_range: Some(PitchRange {
+            hs_clips.push({
+                let mut clip = Clip::default();
+                clip.set_content_id(None);
+                clip.loop_period_sec = None;
+                clip.takes = vec![];
+                clip.active_take_id = None;
+                clip.id = clip_id.clone();
+                clip.group_id = None;
+                clip.track_id = track_id.clone();
+                clip.name = clip_name;
+                clip.start_sec = item_start_sec;
+                clip.length_sec = clip_length;
+                clip.color = clip_color();
+                clip.set_source_path(Some(audio_path.clone()));
+                clip.set_source_path_relative(None);
+                clip.set_duration_sec(duration_sec);
+                clip.set_duration_frames(duration_frames);
+                clip.set_source_sample_rate(source_sr);
+                clip.set_source_file_mtime(None);
+                clip.set_source_file_size(None);
+                clip.set_source_file_fingerprint(None);
+                clip.set_waveform_preview(waveform_preview);
+                clip.set_pitch_range(Some(PitchRange {
                     min: -24.0,
                     max: 24.0,
-                }),
-                gain: 1.0,
-                clip_gain: 1.0,
-                muted: false,
-                source_start_sec: 0.0,
-                source_end_sec: source_duration_sec,
-                playback_rate: rate.clamp(0.1, 10.0),
-                clip_playback_rate: 1.0,
-                reversed: false,
-                channel_mode: 0,
-                source_channels: source_channels_hdr,
-                loop_enabled: hifishifter_kernel::config::loop_new_clips_default(),
-                snap_offset_sec: 0.0,
-                fade_in_sec: 0.0,
-                fade_out_sec: 0.0,
-                fade_in_curve: String::new(),
-                fade_out_curve: String::new(),
-                fade_in_shape: 0.0,
-                fade_out_shape: 0.0,
-                fade_in_dir: 0.0,
-                fade_out_dir: 0.0,
-                fade_in_s: 0.0,
-                fade_out_s: 0.0,
-                auto_fade_in_sec: 0.0,
-                auto_fade_out_sec: 0.0,
-                extra_curves: None,
-                extra_params: None,
-                formant_morph: None,
-                midi_note_data: None,
-                midi_fill_gaps: false,
-
-                midi_take: None,
+                }));
+                clip.set_gain(1.0);
+                clip.clip_gain = 1.0;
+                clip.muted = false;
+                clip.set_source_start_sec(0.0);
+                clip.set_source_end_sec(source_duration_sec);
+                clip.set_playback_rate(rate.clamp(0.1, 10.0));
+                clip.clip_playback_rate = 1.0;
+                clip.set_reversed(false);
+                clip.set_channel_mode(0);
+                clip.set_source_channels(source_channels_hdr);
+                clip.set_loop_enabled(hifishifter_kernel::config::loop_new_clips_default());
+                clip.snap_offset_sec = 0.0;
+                clip.fade_in_sec = 0.0;
+                clip.fade_out_sec = 0.0;
+                clip.fade_in_curve = String::new();
+                clip.fade_out_curve = String::new();
+                clip.fade_in_shape = 0.0;
+                clip.fade_out_shape = 0.0;
+                clip.fade_in_dir = 0.0;
+                clip.fade_out_dir = 0.0;
+                clip.fade_in_s = 0.0;
+                clip.fade_out_s = 0.0;
+                clip.auto_fade_in_sec = 0.0;
+                clip.auto_fade_out_sec = 0.0;
+                clip.extra_curves = None;
+                clip.extra_params = None;
+                clip.formant_morph = None;
+                clip.set_midi_note_data(None);
+                clip.set_midi_fill_gaps(false);
+                clip
             });
 
             write_pitch_data_for_segment(

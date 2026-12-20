@@ -327,10 +327,10 @@ fn host_clip_gain_display_is_removed_before_parameter_commit() {
         .timeline
         .lock_or_recover_ranked(sync::LockRank::Timeline)
         .clone();
-    display.clips[0].gain = 0.5;
+    display.clips[0].set_gain(0.5);
     display.clips[0].takes[0].gain = 0.5;
     let native = editor.native_timeline(display).unwrap();
-    assert_eq!(native.clips[0].gain, 1.);
+    assert_eq!(native.clips[0].gain(), 1.);
     assert_eq!(native.clips[0].takes[0].gain, 1.);
     editor.close();
 }

@@ -138,7 +138,7 @@ pub(super) fn split_midi_clip_tracks(
         let Some(clip) = tl.clips.iter().find(|clip| clip.id == clip_id) else {
             return error_payload("clip_not_found");
         };
-        let Some(take) = clip.midi_take.as_ref() else {
+        let Some(take) = clip.midi_take().as_ref() else {
             return error_payload("not_midi_item");
         };
         if take.source_path.trim().is_empty() {
@@ -202,17 +202,17 @@ pub(super) fn split_midi_clip_tracks(
             None,
         );
         if let Some(clip) = tl.clips.iter_mut().find(|clip| clip.id == new_clip_id) {
-            clip.pitch_range = Some(hifishifter_kernel::models::PitchRange {
+            clip.set_pitch_range(Some(hifishifter_kernel::models::PitchRange {
                 min: data.notes.iter().fold(127.0f32, |m, note| m.min(note.note)),
                 max: data.notes.iter().fold(0.0f32, |m, note| m.max(note.note)),
-            });
+            }));
             clip.color = if pitch_source.enabled {
                 "cyan".to_string()
             } else {
                 "blue".to_string()
             };
-            clip.source_path = None;
-            clip.source_path_relative = None;
+            clip.set_source_path(None);
+            clip.set_source_path_relative(None);
             clip.set_midi_take(data);
         }
         created_clip_ids.push(new_clip_id);
@@ -534,10 +534,10 @@ pub(super) fn import_midi_as_clip(
 
         if let Some(clip) = tl.clips.iter_mut().find(|c| c.id == clip_id) {
             clip.set_pitch_reference_notes(normalized_notes, fill);
-            clip.pitch_range = pitch_range;
+            clip.set_pitch_range(pitch_range);
             clip.color = "cyan".to_string();
-            clip.source_path = None;
-            clip.source_path_relative = None;
+            clip.set_source_path(None);
+            clip.set_source_path_relative(None);
         }
 
         midi_log(format!(
@@ -547,7 +547,7 @@ pub(super) fn import_midi_as_clip(
             tl.clips
                 .iter()
                 .find(|c| c.id == clip_id)
-                .and_then(|c| c.midi_note_data.as_ref())
+                .and_then(|c| c.midi_note_data().as_ref())
                 .map(|n| n.len())
                 .unwrap_or(0)
         ));
@@ -673,10 +673,10 @@ pub(super) fn import_midi_as_clip(
 
                 if let Some(clip) = tl.clips.iter_mut().find(|c| c.id == clip_id) {
                     clip.set_pitch_reference_notes(normalized, fill);
-                    clip.pitch_range = pitch_range;
+                    clip.set_pitch_range(pitch_range);
                     clip.color = "cyan".to_string();
-                    clip.source_path = None;
-                    clip.source_path_relative = None;
+                    clip.set_source_path(None);
+                    clip.set_source_path_relative(None);
                 }
 
                 created_clip_ids.push(clip_id);
@@ -866,17 +866,17 @@ pub(super) fn import_midi_as_take(
         );
         if let Some(clip) = tl.clips.iter_mut().find(|clip| clip.id == clip_id) {
             clip.set_midi_take(merged.clone());
-            clip.pitch_range = Some(hifishifter_kernel::models::PitchRange {
+            clip.set_pitch_range(Some(hifishifter_kernel::models::PitchRange {
                 min: merged.notes.iter().fold(127.0f32, |m, n| m.min(n.note)),
                 max: merged.notes.iter().fold(0.0f32, |m, n| m.max(n.note)),
-            });
+            }));
             clip.color = if pitch_source.is_some() {
                 "cyan".to_string()
             } else {
                 "blue".to_string()
             };
-            clip.source_path = None;
-            clip.source_path_relative = None;
+            clip.set_source_path(None);
+            clip.set_source_path_relative(None);
         }
         created_clip_ids.push(clip_id);
     } else {
@@ -914,17 +914,17 @@ pub(super) fn import_midi_as_take(
             );
             if let Some(clip) = tl.clips.iter_mut().find(|clip| clip.id == clip_id) {
                 clip.set_midi_take(data.clone());
-                clip.pitch_range = Some(hifishifter_kernel::models::PitchRange {
+                clip.set_pitch_range(Some(hifishifter_kernel::models::PitchRange {
                     min: data.notes.iter().fold(127.0f32, |m, n| m.min(n.note)),
                     max: data.notes.iter().fold(0.0f32, |m, n| m.max(n.note)),
-                });
+                }));
                 clip.color = if pitch_source.is_some() {
                     "cyan".to_string()
                 } else {
                     "blue".to_string()
                 };
-                clip.source_path = None;
-                clip.source_path_relative = None;
+                clip.set_source_path(None);
+                clip.set_source_path_relative(None);
             }
             created_clip_ids.push(clip_id);
         }
@@ -1173,18 +1173,18 @@ pub(super) fn replace_midi_take(
     if let Some(clip) = tl.clips.iter_mut().find(|clip| clip.id == clip_id) {
         clip.set_midi_take(merged.clone());
         clip.length_sec = length;
-        clip.source_start_sec = 0.0;
-        clip.source_end_sec = length;
-        clip.playback_rate = 1.0;
+        clip.set_source_start_sec(0.0);
+        clip.set_source_end_sec(length);
+        clip.set_playback_rate(1.0);
         clip.clip_playback_rate = 1.0;
-        clip.reversed = false;
-        clip.pitch_range = Some(hifishifter_kernel::models::PitchRange {
+        clip.set_reversed(false);
+        clip.set_pitch_range(Some(hifishifter_kernel::models::PitchRange {
             min: merged
                 .notes
                 .iter()
                 .fold(127.0f32, |m, note| m.min(note.note)),
             max: merged.notes.iter().fold(0.0f32, |m, note| m.max(note.note)),
-        });
+        }));
     } else {
         return error_payload("clip_not_found");
     }
@@ -1349,7 +1349,7 @@ pub(super) fn export_midi_take(
     let Some(clip) = tl.clips.iter().find(|clip| clip.id == clip_id) else {
         return serde_json::json!({"ok":false,"error":"clip_not_found"});
     };
-    let Some(data) = clip.midi_take.as_ref() else {
+    let Some(data) = clip.midi_take().as_ref() else {
         return serde_json::json!({"ok":false,"error":"not_a_midi_take"});
     };
     let path = std::path::Path::new(&output_path);
@@ -1636,18 +1636,18 @@ pub(super) fn replace_midi_clip_data(
         clip.name = file_stem;
         clip.length_sec = length_sec;
         clip.set_pitch_reference_notes(normalized_notes, fill);
-        clip.pitch_range = pitch_range;
-        clip.source_path = None;
-        clip.source_path_relative = None;
+        clip.set_pitch_range(pitch_range);
+        clip.set_source_path(None);
+        clip.set_source_path_relative(None);
         // The content is now the new file's notes in order over [0, length_sec] (source-domain
         // coordinates of invariant PN), so the consumption parameters describing the **old
         // content** must be zeroed too, or the old window (e.g. `source_start_sec = 3.0`) would
         // misalign with the new notes and the pitch line shifts or vanishes. Values match the
         // creation path of `import_midi_as_clip` and `glue_pitch_clips`.
-        clip.source_start_sec = 0.0;
-        clip.source_end_sec = length_sec;
-        clip.playback_rate = 1.0;
-        clip.reversed = false;
+        clip.set_source_start_sec(0.0);
+        clip.set_source_end_sec(length_sec);
+        clip.set_playback_rate(1.0);
+        clip.set_reversed(false);
     } else {
         midi_log(format!(
             "replace_midi_clip_data: clip_not_found clip_id={}",

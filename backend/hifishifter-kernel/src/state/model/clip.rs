@@ -66,41 +66,41 @@ pub struct Clip {
     // `sync_take_from_flat()` after changing them and `normalize_takes()` after loading.
     // ────────────────────────────────────────────────────────────────────────
     #[serde(default, skip_serializing)]
-    pub source_path: Option<String>,
+    pub(crate) source_path: Option<String>,
     #[serde(default, skip_serializing)]
-    pub source_path_relative: Option<String>,
+    pub(crate) source_path_relative: Option<String>,
     #[serde(default, skip_serializing)]
-    pub duration_sec: Option<f64>,
+    pub(crate) duration_sec: Option<f64>,
     #[serde(default, skip_serializing)]
-    pub duration_frames: Option<u64>,
+    pub(crate) duration_frames: Option<u64>,
     #[serde(default, skip_serializing)]
-    pub source_sample_rate: Option<u32>,
+    pub(crate) source_sample_rate: Option<u32>,
     /// mtime at import (Unix seconds) to detect external replacement/deletion; runtime only.
     #[serde(skip)]
-    pub source_file_mtime: Option<u64>,
+    pub(crate) source_file_mtime: Option<u64>,
     /// Source-file size in bytes, compared with mtime as the first metadata layer; runtime only.
     #[serde(skip)]
-    pub source_file_size: Option<u64>,
+    pub(crate) source_file_size: Option<u64>,
     /// Source-file content fingerprint (active-take projection; authority in `ClipTake`).
     #[serde(default, skip_serializing)]
-    pub source_file_fingerprint: Option<u64>,
+    pub(crate) source_file_fingerprint: Option<u64>,
     /// Content id (active-take projection; authority in `ClipTake`). It **must serialize**
     /// (the session-side timeline is rebuilt through JSON); see docs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub content_id: Option<String>,
+    pub(crate) content_id: Option<String>,
     /// Content identity (active-take projection; authority in `ClipTake`); must serialize.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub content_identity: Option<ClipContentIdentity>,
+    pub(crate) content_identity: Option<ClipContentIdentity>,
     /// Waveform preview (active-take projection, cleared before save).
     #[serde(default, skip_serializing)]
-    pub waveform_preview: Option<Vec<f32>>,
+    pub(crate) waveform_preview: Option<Vec<f32>>,
     #[serde(default, skip_serializing)]
-    pub pitch_range: Option<PitchRange>,
+    pub(crate) pitch_range: Option<PitchRange>,
 
     /// Take-level gain (active-take projection; authority in `ClipTake::gain`). Multiplied with
     /// `clip_gain` to get the audible gain, see [`Clip::audible_gain`].
     #[serde(default = "default_gain", skip_serializing)]
-    pub gain: f32,
+    pub(crate) gain: f32,
     /// **Item-level gain** (REAPER `D_VOL` / `VOLPAN[0]`), a layer separate from the take gain.
     #[serde(default = "default_gain")]
     pub clip_gain: f32,
@@ -109,26 +109,26 @@ pub struct Clip {
     #[serde(default)]
     pub muted: bool,
     #[serde(alias = "trim_start_sec", default, skip_serializing)]
-    pub source_start_sec: f64,
+    pub(crate) source_start_sec: f64,
     #[serde(alias = "trim_end_sec", default, skip_serializing)]
-    pub source_end_sec: f64,
+    pub(crate) source_end_sec: f64,
     #[serde(default = "default_playback_rate", skip_serializing)]
-    pub playback_rate: f32,
+    pub(crate) playback_rate: f32,
     #[serde(default, skip_serializing)]
-    pub reversed: bool,
+    pub(crate) reversed: bool,
     /// Channel mode (active-take projection; 0..=4 as REAPER CHANMODE, [`crate::channel_mode`]).
     #[serde(default, skip_serializing)]
-    pub channel_mode: i32,
+    pub(crate) channel_mode: i32,
     /// Source channel count (active-take projection; `None` = not recorded at import).
     #[serde(default, skip_serializing)]
-    pub source_channels: Option<u16>,
+    pub(crate) source_channels: Option<u16>,
     /// Loop (REAPER / VEGAS item LOOP): the **whole original media file** wraps by modulo:
     ///   forward  src(t) = floor_mod(source_start + t*rate, D)
     ///   reversed src(t) = floor_mod(source_end   - t*rate, D)
     /// with D = full media duration. Extend/trim is not limited by the media length. Persisted;
     /// projects without the field migrate from the "loop new audio blocks" setting (v4).
     #[serde(default, skip_serializing)]
-    pub loop_enabled: bool,
+    pub(crate) loop_enabled: bool,
     /// Snap offset (seconds) from the clip start, default 0; independent of reversal (still
     /// "X from the clip start"). Like the REAPER / VEGAS item snap offset; 0 when missing.
     #[serde(default)]
@@ -186,15 +186,15 @@ pub struct Clip {
     /// **source-domain** (invariant PN in [`ClipTake::midi_note_data`]), not clip-relative:
     /// the two coincide only when `source_start_sec == 0` and the rate is 1.
     #[serde(default, skip_serializing)]
-    pub midi_note_data: Option<Vec<MidiNoteEvent>>,
+    pub(crate) midi_note_data: Option<Vec<MidiNoteEvent>>,
 
     /// Whether pitch_orig assembly fills gaps between MIDI notes (legacy mirror).
     #[serde(default, skip_serializing)]
-    pub midi_fill_gaps: bool,
+    pub(crate) midi_fill_gaps: bool,
 
     /// Active-take projection of the MIDI take (not persisted; authority in `ClipTake.midi_take`).
     #[serde(default, skip_serializing)]
-    pub midi_take: Option<MidiTakeData>,
+    pub(crate) midi_take: Option<MidiTakeData>,
 
     /// Loop **wrap period** (source-domain seconds); `None` = total media duration. The
     /// assembler fills it when it knows the SOURCE SECTION length (see [`clip_loop_period_sec`]).

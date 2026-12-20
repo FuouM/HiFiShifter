@@ -58,10 +58,10 @@ fn clip_formant_rebuild_needs_refresh(
     let params_changed = before_params != after_params;
     let source_changed = before
         .map(|clip| {
-            clip.source_path != after.source_path
-                || (clip.source_start_sec - after.source_start_sec).abs() > 1e-9
-                || (clip.source_end_sec - after.source_end_sec).abs() > 1e-9
-                || clip.reversed != after.reversed
+            clip.source_path() != after.source_path()
+                || (clip.source_start_sec() - after.source_start_sec()).abs() > 1e-9
+                || (clip.source_end_sec() - after.source_end_sec()).abs() > 1e-9
+                || clip.reversed() != after.reversed()
         })
         .unwrap_or(after_enabled);
 
@@ -91,10 +91,10 @@ fn schedule_clip_formant_rebuild(state: &AppState, clip: crate::state::Clip) {
             formant.target_f1_hz,
             formant.target_f2_hz,
             formant.strength,
-            clip.source_path.as_deref().unwrap_or(""),
-            clip.source_start_sec,
-            clip.source_end_sec,
-            clip.reversed,
+            clip.source_path().as_deref().unwrap_or(""),
+            clip.source_start_sec(),
+            clip.source_end_sec(),
+            clip.reversed(),
         ));
     }
     emit_clip_formant_status(&app, &clip_id, "rebuilding");
@@ -1301,7 +1301,7 @@ pub(crate) fn maybe_schedule_formant_rebuild(
     clip_id: &str,
 ) {
     if let Some(clip) = tl.clips.iter().find(|c| c.id == clip_id) {
-        if clip.formant_morph.as_ref().is_some_and(|f| f.enabled) && clip.source_path.is_some() {
+        if clip.formant_morph.as_ref().is_some_and(|f| f.enabled) && clip.source_path().is_some() {
             schedule_clip_formant_rebuild(state, clip.clone());
         }
     }
@@ -2104,60 +2104,59 @@ pub(super) fn import_media_files_as_takes(
     let active_take_id = Some(takes[0].id.clone());
     let clip_name = takes[0].name.clone();
     let clip_id = crate::state::new_id("clip");
-    let mut clip = crate::state::Clip {
-        content_id: None,
-        content_identity: None,
-        loop_period_sec: None,
-        id: clip_id.clone(),
-        takes,
-        active_take_id,
-        group_id: None,
-        track_id: target_track_id,
-        name: clip_name,
-        start_sec: start,
-        length_sec: length,
-        color: "#4fc3f7".to_string(),
-        source_path: None,
-        source_path_relative: None,
-        duration_sec: None,
-        duration_frames: None,
-        source_sample_rate: None,
-        source_file_mtime: None,
-        source_file_size: None,
-        source_file_fingerprint: None,
-        waveform_preview: None,
-        pitch_range: None,
-        gain: 1.0,
-        clip_gain: 1.0,
-        muted: false,
-        source_start_sec: 0.0,
-        source_end_sec: length,
-        playback_rate: 1.0,
-        clip_playback_rate: 1.0,
-        reversed: false,
-        channel_mode: 0,
-        source_channels: None,
-        loop_enabled: config::loop_new_clips_default(),
-        snap_offset_sec: 0.0,
-        fade_in_sec: 0.0,
-        fade_out_sec: 0.0,
-        fade_in_shape: 1.0,
-        fade_out_shape: 1.0,
-        fade_in_dir: 0.0,
-        fade_out_dir: 0.0,
-        fade_in_s: 0.0,
-        fade_out_s: 0.0,
-        fade_in_curve: String::new(),
-        fade_out_curve: String::new(),
-        auto_fade_in_sec: 0.0,
-        auto_fade_out_sec: 0.0,
-        extra_curves: None,
-        extra_params: None,
-        formant_morph: None,
-        midi_note_data: None,
-        midi_fill_gaps: false,
-
-        midi_take: None,
+    let mut clip = {
+        let mut clip = crate::state::Clip::default();
+        clip.set_content_id(None);
+        clip.loop_period_sec = None;
+        clip.id = clip_id.clone();
+        clip.takes = takes;
+        clip.active_take_id = active_take_id;
+        clip.group_id = None;
+        clip.track_id = target_track_id;
+        clip.name = clip_name;
+        clip.start_sec = start;
+        clip.length_sec = length;
+        clip.color = "#4fc3f7".to_string();
+        clip.set_source_path(None);
+        clip.set_source_path_relative(None);
+        clip.set_duration_sec(None);
+        clip.set_duration_frames(None);
+        clip.set_source_sample_rate(None);
+        clip.set_source_file_mtime(None);
+        clip.set_source_file_size(None);
+        clip.set_source_file_fingerprint(None);
+        clip.set_waveform_preview(None);
+        clip.set_pitch_range(None);
+        clip.set_gain(1.0);
+        clip.clip_gain = 1.0;
+        clip.muted = false;
+        clip.set_source_start_sec(0.0);
+        clip.set_source_end_sec(length);
+        clip.set_playback_rate(1.0);
+        clip.clip_playback_rate = 1.0;
+        clip.set_reversed(false);
+        clip.set_channel_mode(0);
+        clip.set_source_channels(None);
+        clip.set_loop_enabled(config::loop_new_clips_default());
+        clip.snap_offset_sec = 0.0;
+        clip.fade_in_sec = 0.0;
+        clip.fade_out_sec = 0.0;
+        clip.fade_in_shape = 1.0;
+        clip.fade_out_shape = 1.0;
+        clip.fade_in_dir = 0.0;
+        clip.fade_out_dir = 0.0;
+        clip.fade_in_s = 0.0;
+        clip.fade_out_s = 0.0;
+        clip.fade_in_curve = String::new();
+        clip.fade_out_curve = String::new();
+        clip.auto_fade_in_sec = 0.0;
+        clip.auto_fade_out_sec = 0.0;
+        clip.extra_curves = None;
+        clip.extra_params = None;
+        clip.formant_morph = None;
+        clip.set_midi_note_data(None);
+        clip.set_midi_fill_gaps(false);
+        clip
     };
     clip.normalize_takes();
     crate::state::TimelineState::populate_clip_file_metadata(&mut clip);
@@ -2207,8 +2206,8 @@ pub(super) fn replace_clip_source(
     let old_paths: Vec<String> = tl
         .clips
         .iter()
-        .filter(|c| clip_ids.contains(&c.id) && c.source_path.is_some())
-        .map(|c| c.source_path.clone().unwrap())
+        .filter(|c| clip_ids.contains(&c.id) && c.source_path().is_some())
+        .map(|c| c.source_path().clone().unwrap())
         .collect();
 
     // Key: send the cache-invalidation commands to the engine BEFORE update_timeline. The engine
@@ -2394,7 +2393,7 @@ pub(super) async fn search_source_file_replacements(
                 continue;
             };
             let Some(source_path) = clip
-                .source_path
+                .source_path()
                 .as_deref()
                 .map(str::trim)
                 .filter(|path| !path.is_empty())
@@ -2406,13 +2405,13 @@ pub(super) async fn search_source_file_replacements(
                 targets_by_name
                     .entry(file_name.to_os_string())
                     .or_default()
-                    .push((clip_id.clone(), clip.source_file_fingerprint));
+                    .push((clip_id.clone(), clip.source_file_fingerprint()));
             }
             if let Some(ext) = path_extension_key(source_path) {
                 targets_by_extension
                     .entry(ext)
                     .or_default()
-                    .push((clip_id.clone(), clip.source_file_fingerprint));
+                    .push((clip_id.clone(), clip.source_file_fingerprint()));
             }
         }
     }

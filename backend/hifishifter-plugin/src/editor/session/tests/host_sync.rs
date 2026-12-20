@@ -117,7 +117,7 @@ fn a_reversed_clip_is_materialized_instead_of_failing_the_session() {
         .timeline
         .lock_or_recover_ranked(sync::LockRank::Timeline);
     let clip = &mut timeline.as_mut().unwrap().clips[0];
-    clip.reversed = true;
+    clip.set_reversed(true);
     clip.takes[0].reversed = true;
     drop(timeline);
     let editor = owner.editor_session().unwrap();
@@ -128,9 +128,9 @@ fn a_reversed_clip_is_materialized_instead_of_failing_the_session() {
         .lock_or_recover_ranked(sync::LockRank::Timeline)
         .clone();
     let clip = &loaded.clips[0];
-    assert!(clip.reversed, "宿主事实要保留下来，界面才能显示倒放标记");
+    assert!(clip.reversed(), "宿主事实要保留下来，界面才能显示倒放标记");
     assert!(
-        clip.source_path.is_some(),
+        clip.source_path().is_some(),
         "倒放 clip 现在照常物化：内核按反向窗口消费这份正向 PCM"
     );
     assert!(
@@ -139,7 +139,11 @@ fn a_reversed_clip_is_materialized_instead_of_failing_the_session() {
     );
     // Reversed clips take part in analysis: it reads the forward full source and assembly flips.
     assert!(
-        editor.analysis_timeline().clips.iter().any(|c| c.reversed),
+        editor
+            .analysis_timeline()
+            .clips
+            .iter()
+            .any(|c| c.reversed()),
         "倒放 clip 必须出现在分析时间线上"
     );
     // Playback observation keeps working (it used to be broken by the whole failure).
@@ -274,7 +278,7 @@ fn an_ara_only_host_loads_a_timeline_with_media_and_reports_read_only() {
         .clone();
     assert_eq!(timeline.clips.len(), 1, "ARA-only 也必须出时间线");
     let source = timeline.clips[0]
-        .source_path
+        .source_path()
         .clone()
         .expect("ARA 授权 PCM 必须给出媒体路径，而不是占位");
     // The plugin materializes the ARA-authorized PCM into a session-local wav (`source_path`).
@@ -317,7 +321,7 @@ fn forward_time_stretch_loads_the_real_host_geometry_in_original_gui_state() {
     let timeline = editor
         .timeline
         .lock_or_recover_ranked(sync::LockRank::Timeline);
-    assert_eq!(timeline.clips[0].playback_rate, 0.5);
+    assert_eq!(timeline.clips[0].playback_rate(), 0.5);
     assert_eq!(timeline.clips[0].length_sec, 8.0 / 44100.0);
     drop(timeline);
     editor.close();

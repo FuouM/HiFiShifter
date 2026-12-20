@@ -84,8 +84,8 @@ fn native_clipboard_decode_restores_slipped_and_stretched_take_geometry() {
     before.normalize_takes();
     let decoded = decode(&serde_json::to_vec(&object).unwrap()).unwrap();
     let copied = &decoded.items[0].before;
-    assert_eq!(copied.source_start_sec, 2.75);
-    assert_eq!(copied.playback_rate, 2.5);
+    assert_eq!(copied.source_start_sec(), 2.75);
+    assert_eq!(copied.playback_rate(), 2.5);
     assert_eq!(copied.length_sec, 0.1);
 }
 /// Param and clip both take part in shortcut routing; clips data not belonging to this native

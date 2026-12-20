@@ -1030,8 +1030,8 @@ impl ExtensionOwner {
                 .clips
                 .iter()
                 .filter(|clip| {
-                    clip.source_path.is_some()
-                        && (clip.source_end_sec - clip.source_start_sec).abs() <= 1e-9
+                    clip.source_path().is_some()
+                        && (clip.source_end_sec() - clip.source_start_sec()).abs() <= 1e-9
                 })
                 .count();
             if degenerate > 0 {
@@ -1291,7 +1291,7 @@ fn source_is_silent_across(
         return false;
     };
     // Reverse/loop mappings are more complex than expressed here (see `snapshot_covered`).
-    if clip.reversed {
+    if clip.reversed() {
         return false;
     }
     let take = clip
@@ -1303,18 +1303,18 @@ fn source_is_silent_across(
     }
     let ratio = take
         .map(|take| f64::from(take.playback_rate))
-        .unwrap_or(f64::from(clip.playback_rate));
+        .unwrap_or(f64::from(clip.playback_rate()));
     if !ratio.is_finite() || ratio <= 0.0 {
         return false;
     }
-    let Some(source_id) = clip.source_path.as_ref() else {
+    let Some(source_id) = clip.source_path().as_ref() else {
         return false;
     };
     let Some(pcm) = sources.get(source_id) else {
         return false;
     };
     let rate = f64::from(pcm.sample_rate.max(1));
-    let source_start = clip.source_start_sec + (at_sec - clip.start_sec) * ratio;
+    let source_start = clip.source_start_sec() + (at_sec - clip.start_sec) * ratio;
     let lo = (source_start * rate).floor().max(0.0) as usize;
     let hi = ((source_start + dur_sec * ratio) * rate).ceil().max(0.0) as usize;
     let Some(plane) = pcm.planes.first() else {

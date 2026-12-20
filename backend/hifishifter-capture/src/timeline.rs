@@ -1078,16 +1078,16 @@ pub fn clamp_timeline_to_project(timeline: &mut TimelineState) -> usize {
         }
         clip.start_sec = 0.0;
         clip.length_sec -= pre;
-        let rate = if clip.playback_rate.is_finite() && clip.playback_rate > 0.0 {
-            clip.playback_rate as f64
+        let rate = if clip.playback_rate().is_finite() && clip.playback_rate() > 0.0 {
+            clip.playback_rate() as f64
         } else {
             1.0
         };
         let source_shift = pre * rate;
-        if clip.reversed {
-            clip.source_end_sec -= source_shift;
+        if clip.reversed() {
+            clip.set_source_end_sec(clip.source_end_sec() - source_shift);
         } else {
-            clip.source_start_sec += source_shift;
+            clip.set_source_start_sec(clip.source_start_sec() + source_shift);
         }
         // Fade-in and snap offsets are relative to the clip start; they move by the same `pre`.
         clip.fade_in_sec = (clip.fade_in_sec - pre).max(0.0);

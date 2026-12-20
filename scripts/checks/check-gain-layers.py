@@ -269,7 +269,7 @@ FORBIDDEN = (
     ),
     (
         "backend/src-tauri/src/audio_engine/snapshot.rs",
-        r"clip\.gain\.max",
+        r"clip\.gain\(\)\.max",
         "the live engine must not read the raw take projection",
     ),
     (

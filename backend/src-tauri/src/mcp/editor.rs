@@ -800,7 +800,7 @@ fn run(host: &dyn McpRuntimeHost, request: EditorRequest) -> Result<Value, Failu
                                 .clips
                                 .iter()
                                 .find(|clip| clip.id == clip_id)
-                                .and_then(|clip| clip.waveform_preview.as_ref());
+                                .and_then(|clip| clip.waveform_preview().as_ref());
                             if let (Some(dir), Some(preview)) = (waveform_dir.as_deref(), preview) {
                                 let artifact =
                                     waveform::write_waveform_artifact(dir, &clip_id, preview)
@@ -1095,7 +1095,7 @@ fn run(host: &dyn McpRuntimeHost, request: EditorRequest) -> Result<Value, Failu
                             .clips
                             .iter()
                             .filter(|clip| {
-                                clip.source_path.as_deref().is_some_and(|path| {
+                                clip.source_path().as_deref().is_some_and(|path| {
                                     std::path::Path::new(path).canonicalize().ok().is_some_and(
                                         |resolved| {
                                             resolved
@@ -1118,7 +1118,7 @@ fn run(host: &dyn McpRuntimeHost, request: EditorRequest) -> Result<Value, Failu
                                 let root_track = snapshot
                                     .resolve_root_track_id(&clip.track_id)
                                     .unwrap_or_else(|| clip.track_id.clone());
-                                let rate = clip.playback_rate as f64;
+                                let rate = clip.playback_rate() as f64;
                                 let syllables: Vec<Value> = loaded
                                     .marks
                                     .syllables
@@ -1128,12 +1128,12 @@ fn run(host: &dyn McpRuntimeHost, request: EditorRequest) -> Result<Value, Failu
                                             .vowel_onset_sec
                                             .unwrap_or(syllable.start_sec);
                                         let project_vowel_onset =
-                                            if !clip.reversed && !clip.loop_enabled && rate.abs() > 1e-9
+                                            if !clip.reversed() && !clip.loop_enabled() && rate.abs() > 1e-9
                                             {
                                                 Some(
                                                     clip.start_sec
                                                         + (source_vowel_onset
-                                                            - clip.source_start_sec)
+                                                            - clip.source_start_sec())
                                                             / rate,
                                                 )
                                             } else {
@@ -1157,14 +1157,14 @@ fn run(host: &dyn McpRuntimeHost, request: EditorRequest) -> Result<Value, Failu
                                     "track_id": clip.track_id,
                                     "root_track_id": root_track,
                                     "project_window_sec": [clip.start_sec, clip.start_sec + clip.length_sec],
-                                    "source_window_sec": [clip.source_start_sec, clip.source_end_sec],
+                                    "source_window_sec": [clip.source_start_sec(), clip.source_end_sec()],
                                     "project_start_sec": clip.start_sec,
                                     "project_end_sec": clip.start_sec + clip.length_sec,
-                                    "source_start_sec": clip.source_start_sec,
-                                    "source_end_sec": clip.source_end_sec,
+                                    "source_start_sec": clip.source_start_sec(),
+                                    "source_end_sec": clip.source_end_sec(),
                                     "beat_start": clip.start_sec * snapshot.bpm / 60.0,
                                     "beat_end": (clip.start_sec + clip.length_sec) * snapshot.bpm / 60.0,
-                                    "playback_rate": clip.playback_rate,
+                                    "playback_rate": clip.playback_rate(),
                                     "syllables": syllables,
                                 })
                             })
@@ -2134,7 +2134,7 @@ fn execute_wait(host: &dyn McpRuntimeHost, request: WaitRequest) -> Result<Value
                     .clips
                     .iter()
                     .filter(|clip| {
-                        clip.source_path.as_deref().is_some_and(|path| {
+                        clip.source_path().as_deref().is_some_and(|path| {
                             std::path::Path::new(path)
                                 .canonicalize()
                                 .ok()

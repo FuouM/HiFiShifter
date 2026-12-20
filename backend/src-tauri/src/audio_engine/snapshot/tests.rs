@@ -43,60 +43,59 @@ fn timeline_with_volume_curve(source: &Path) -> crate::state::TimelineState {
     let mut tl = crate::state::TimelineState::default();
     let root = tl.tracks[0].id.clone();
     tl.tracks[0].pitch_analysis_algo = crate::state::PitchAnalysisAlgo::NsfHifiganOnnx;
-    tl.clips.push(Clip {
-        content_id: None,
-        content_identity: None,
-        loop_period_sec: None,
-        takes: vec![],
-        active_take_id: None,
-        clip_playback_rate: 1.0,
-        id: "clip-volume".to_string(),
-        track_id: root.clone(),
-        name: "volume clip".to_string(),
-        start_sec: 0.0,
-        length_sec: 0.5,
-        color: "#ffffff".to_string(),
-        source_path: Some(source.to_string_lossy().into_owned()),
-        source_path_relative: None,
-        duration_sec: Some(0.5),
-        duration_frames: Some(22_050),
-        source_sample_rate: Some(44_100),
-        source_file_mtime: None,
-        source_file_size: None,
-        source_file_fingerprint: None,
-        waveform_preview: None,
-        pitch_range: None,
-        gain: 1.0,
-        clip_gain: 1.0,
-        muted: false,
-        source_start_sec: 0.0,
-        source_end_sec: 0.5,
-        playback_rate: 1.0,
-        reversed: false,
-        channel_mode: 0,
-        source_channels: None,
-        loop_enabled: false,
-        snap_offset_sec: 0.0,
-        fade_in_sec: 0.0,
-        fade_out_sec: 0.0,
-        fade_in_curve: "sine".to_string(),
-        fade_out_curve: "sine".to_string(),
-        fade_in_shape: 0.0,
-        fade_out_shape: 0.0,
-        fade_in_dir: 0.0,
-        fade_out_dir: 0.0,
-        fade_in_s: 0.0,
-        fade_out_s: 0.0,
-        auto_fade_in_sec: 0.0,
-        auto_fade_out_sec: 0.0,
-        extra_curves: None,
-        extra_params: None,
-        formant_morph: None,
-        group_id: None,
-        midi_fill_gaps: false,
-        midi_note_data: None,
-
-        midi_take: None,
+    tl.clips.push({
+        let mut clip = Clip::default();
+        clip.set_content_id(None);
+        clip.loop_period_sec = None;
+        clip.takes = vec![];
+        clip.active_take_id = None;
+        clip.clip_playback_rate = 1.0;
+        clip.id = "clip-volume".to_string();
+        clip.track_id = root.clone();
+        clip.name = "volume clip".to_string();
+        clip.start_sec = 0.0;
+        clip.length_sec = 0.5;
+        clip.color = "#ffffff".to_string();
+        clip.set_source_path(Some(source.to_string_lossy().into_owned()));
+        clip.set_source_path_relative(None);
+        clip.set_duration_sec(Some(0.5));
+        clip.set_duration_frames(Some(22_050));
+        clip.set_source_sample_rate(Some(44_100));
+        clip.set_source_file_mtime(None);
+        clip.set_source_file_size(None);
+        clip.set_source_file_fingerprint(None);
+        clip.set_waveform_preview(None);
+        clip.set_pitch_range(None);
+        clip.set_gain(1.0);
+        clip.clip_gain = 1.0;
+        clip.muted = false;
+        clip.set_source_start_sec(0.0);
+        clip.set_source_end_sec(0.5);
+        clip.set_playback_rate(1.0);
+        clip.set_reversed(false);
+        clip.set_channel_mode(0);
+        clip.set_source_channels(None);
+        clip.set_loop_enabled(false);
+        clip.snap_offset_sec = 0.0;
+        clip.fade_in_sec = 0.0;
+        clip.fade_out_sec = 0.0;
+        clip.fade_in_curve = "sine".to_string();
+        clip.fade_out_curve = "sine".to_string();
+        clip.fade_in_shape = 0.0;
+        clip.fade_out_shape = 0.0;
+        clip.fade_in_dir = 0.0;
+        clip.fade_out_dir = 0.0;
+        clip.fade_in_s = 0.0;
+        clip.fade_out_s = 0.0;
+        clip.auto_fade_in_sec = 0.0;
+        clip.auto_fade_out_sec = 0.0;
+        clip.extra_curves = None;
+        clip.extra_params = None;
+        clip.formant_morph = None;
+        clip.group_id = None;
+        clip.set_midi_fill_gaps(false);
+        clip.set_midi_note_data(None);
+        clip
     });
     let params = tl.params_by_root_track.entry(root).or_default();
     params
@@ -356,7 +355,7 @@ fn schedule_stretch_jobs_enqueues_each_key_only_once() {
     // NsfHifiganOnnx hands stretching to the processor at rate != 1 and is never scheduled
     // (see `processor_should_handle_stretch`), so dedup would go untested.
     tl.tracks[0].pitch_analysis_algo = crate::state::PitchAnalysisAlgo::None;
-    tl.clips[0].playback_rate = 0.75;
+    tl.clips[0].set_playback_rate(0.75);
 
     let (tx, rx) = std::sync::mpsc::channel();
     let inflight = Mutex::new(std::collections::HashSet::new());
@@ -385,7 +384,7 @@ fn snapshot_gain_applies_all_layers_only_for_app_owned_scope() {
         let mut tl = timeline_with_volume_curve(&path);
         tl.tracks[0].volume = track;
         tl.clips[0].clip_gain = item;
-        tl.clips[0].gain = take;
+        tl.clips[0].set_gain(take);
         tl.clips[0].sync_take_from_flat();
         let pcm = vec![0.5f32; 44_100 * 2];
         let decoded = ResampledStereo {

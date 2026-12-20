@@ -41,7 +41,7 @@ fn same_host_source_identity_changed_pcm_invalidates_original_pitch_without_relo
         .timeline
         .lock_or_recover_ranked(sync::LockRank::Timeline)
         .clips[0]
-        .source_path
+        .source_path()
         .clone()
         .unwrap();
     assert!(
@@ -132,7 +132,7 @@ fn same_host_source_identity_changed_pcm_invalidates_original_pitch_without_relo
         .timeline
         .lock_or_recover_ranked(sync::LockRank::Timeline);
     assert_ne!(
-        timeline.clips[0].source_path.as_deref(),
+        timeline.clips[0].source_path().as_deref(),
         Some(old_path.as_str())
     );
     assert_eq!(timeline.params_by_root_track[root].pitch_edit[100], 60.);
@@ -330,7 +330,7 @@ fn world_pitch_case(wait_for_analysis: bool) {
         assert!(live.tracks[0].compose_enabled);
         assert!(!live.clips[0].muted);
         assert_eq!(live.clips[0].track_id, live.tracks[0].id);
-        assert!(std::path::Path::new(live.clips[0].source_path.as_ref().unwrap()).is_file());
+        assert!(std::path::Path::new(live.clips[0].source_path().as_ref().unwrap()).is_file());
     }
     let track = timeline["tracks"][0]["id"].as_str().unwrap();
     let analysis_deadline = Instant::now() + Duration::from_secs(15);

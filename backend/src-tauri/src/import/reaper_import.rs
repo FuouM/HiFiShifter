@@ -406,7 +406,7 @@ pub fn import_rpp(path: &Path, as_pitch_source: bool) -> Result<ReaperImportResu
 fn apply_midi_import_pitch_source(result: &mut ReaperImportResult, as_pitch_source: bool) {
     let source = as_pitch_source.then(midi_take::PitchSourceOptions::default);
     for clip in &mut result.timeline.clips {
-        let Some(data) = clip.midi_take.as_mut() else {
+        let Some(data) = clip.midi_take_mut() else {
             continue;
         };
         data.pitch_source =
@@ -416,7 +416,7 @@ fn apply_midi_import_pitch_source(result: &mut ReaperImportResult, as_pitch_sour
         }
     }
     for clip in &mut result.timeline.clips {
-        if clip.midi_take.is_some() {
+        if clip.midi_take().is_some() {
             clip.sync_legacy_midi_mirror();
         }
     }
@@ -1418,76 +1418,77 @@ fn process_item(
             let clip_id = new_clip_id();
             let clip_index = clips.len();
 
-            clips.push(Clip {
-                content_id: None,
-                content_identity: None,
-                loop_period_sec: None,
-                takes: vec![],
-                active_take_id: None,
-                id: clip_id.clone(),
-                group_id: None,
-                track_id: track_id.to_string(),
-                name: if seg_count > 1 {
+            clips.push({
+                let mut clip = Clip::default();
+                clip.set_content_id(None);
+                clip.loop_period_sec = None;
+                clip.takes = vec![];
+                clip.active_take_id = None;
+                clip.id = clip_id.clone();
+                clip.group_id = None;
+                clip.track_id = track_id.to_string();
+                clip.name = if seg_count > 1 {
                     format!("{} ({})", clip_name, seg_idx + 1)
                 } else {
                     clip_name
-                },
-                start_sec: clip_start,
-                length_sec: clip_length,
-                color: clip_color(),
-                source_path: Some(audio_path.clone()),
-                source_path_relative: None,
-                duration_sec,
-                duration_frames,
-                source_sample_rate: source_sr,
-                source_file_mtime: None,
-                source_file_size: None,
-                source_file_fingerprint: None,
-                waveform_preview: None,
-                pitch_range: Some(PitchRange {
+                };
+                clip.start_sec = clip_start;
+                clip.length_sec = clip_length;
+                clip.color = clip_color();
+                clip.set_source_path(Some(audio_path.clone()));
+                clip.set_source_path_relative(None);
+                clip.set_duration_sec(duration_sec);
+                clip.set_duration_frames(duration_frames);
+                clip.set_source_sample_rate(source_sr);
+                clip.set_source_file_mtime(None);
+                clip.set_source_file_size(None);
+                clip.set_source_file_fingerprint(None);
+                clip.set_waveform_preview(None);
+                clip.set_pitch_range(Some(PitchRange {
                     min: -24.0,
                     max: 24.0,
-                }),
-                gain: convert_volume(take_gain),
-                clip_gain: convert_volume(item_trim_gain(item)),
-                muted: item_muted,
+                }));
+                clip.set_gain(convert_volume(take_gain));
+                clip.clip_gain = convert_volume(item_trim_gain(item));
+                clip.muted = item_muted;
                 // Left-extended REAPER items: a negative SOFFS stays as leading silence (engine,
                 // offline render and pitch analysis support negative source_start_sec).
-                source_start_sec: clip_src_start,
-                source_end_sec: clip_src_end,
-                playback_rate: (effective_rate as f32).clamp(0.1, 10.0),
-                clip_playback_rate: 1.0,
-                reversed: item_reversed,
+                clip.set_source_start_sec(clip_src_start);
+                clip.set_source_end_sec(clip_src_end);
+                clip.set_playback_rate((effective_rate as f32).clamp(0.1, 10.0));
+                clip.clip_playback_rate = 1.0;
+                clip.set_reversed(item_reversed);
                 // Channel mode of the active take (REAPER CHANMODE to our 0..=4).
-                channel_mode: channel_mode::TakeChannelMode::from_reaper_chanmode(take.chan_mode)
-                    .raw(),
-                source_channels: source_channels_hdr,
-                loop_enabled: item_loop,
+                clip.set_channel_mode(
+                    channel_mode::TakeChannelMode::from_reaper_chanmode(take.chan_mode).raw(),
+                );
+                clip.set_source_channels(source_channels_hdr);
+                clip.set_loop_enabled(item_loop);
                 // REAPER SNAPOFFS = offset from the item start (project seconds); stretch splits
                 // only put it on the first segment; out-of-range is clamped to the segment length.
-                snap_offset_sec: if seg_idx == 0 {
+                clip.snap_offset_sec = if seg_idx == 0 {
                     item.snap_offs.max(0.0).min(clip_length.max(0.0))
                 } else {
                     0.0
-                },
-                fade_in_sec: 0.0,
-                fade_out_sec: 0.0,
-                fade_in_shape: 0.0,
-                fade_out_shape: 0.0,
-                fade_in_dir: 0.0,
-                fade_out_dir: 0.0,
-                fade_in_s: 0.0,
-                fade_out_s: 0.0,
-                fade_in_curve: String::new(),
-                fade_out_curve: String::new(),
-                auto_fade_in_sec: 0.0,
-                auto_fade_out_sec: 0.0,
-                extra_curves: None,
-                extra_params: None,
-                formant_morph: None,
-                midi_note_data: None,
-                midi_fill_gaps: false,
-                midi_take: None,
+                };
+                clip.fade_in_sec = 0.0;
+                clip.fade_out_sec = 0.0;
+                clip.fade_in_shape = 0.0;
+                clip.fade_out_shape = 0.0;
+                clip.fade_in_dir = 0.0;
+                clip.fade_out_dir = 0.0;
+                clip.fade_in_s = 0.0;
+                clip.fade_out_s = 0.0;
+                clip.fade_in_curve = String::new();
+                clip.fade_out_curve = String::new();
+                clip.auto_fade_in_sec = 0.0;
+                clip.auto_fade_out_sec = 0.0;
+                clip.extra_curves = None;
+                clip.extra_params = None;
+                clip.formant_morph = None;
+                clip.set_midi_note_data(None);
+                clip.set_midi_fill_gaps(false);
+                clip
             });
             if let Some(gid) = item.group_id {
                 reaper_group_map.entry(gid).or_default().push(clip_id);
@@ -1615,74 +1616,72 @@ fn process_item(
         let clip_id = new_clip_id();
         let clip_start = item_pos + time_offset;
 
-        let mut clip = Clip {
-            content_id: None,
-            content_identity: None,
-            loop_period_sec: None,
-            takes: hs_takes,
-            active_take_id,
-            id: clip_id.clone(),
-            group_id: None,
-            track_id: track_id.to_string(),
-            name: clip_name,
-            start_sec: clip_start,
-            length_sec: item_length,
-            color: clip_color(),
-            source_path: Some(audio_path.clone()),
-            source_path_relative: None,
-            duration_sec,
-            duration_frames,
-            source_sample_rate: source_sr,
-            source_file_mtime: None,
-            source_file_size: None,
-            source_file_fingerprint: None,
-            waveform_preview: None,
-            pitch_range: Some(PitchRange {
+        let mut clip = {
+            let mut clip = Clip::default();
+            clip.set_content_id(None);
+            clip.loop_period_sec = None;
+            clip.takes = hs_takes;
+            clip.active_take_id = active_take_id;
+            clip.id = clip_id.clone();
+            clip.group_id = None;
+            clip.track_id = track_id.to_string();
+            clip.name = clip_name;
+            clip.start_sec = clip_start;
+            clip.length_sec = item_length;
+            clip.color = clip_color();
+            clip.set_source_path(Some(audio_path.clone()));
+            clip.set_source_path_relative(None);
+            clip.set_duration_sec(duration_sec);
+            clip.set_duration_frames(duration_frames);
+            clip.set_source_sample_rate(source_sr);
+            clip.set_source_file_mtime(None);
+            clip.set_source_file_size(None);
+            clip.set_source_file_fingerprint(None);
+            clip.set_waveform_preview(None);
+            clip.set_pitch_range(Some(PitchRange {
                 min: -24.0,
                 max: 24.0,
-            }),
-            gain: convert_volume(take_gain),
-            clip_gain: convert_volume(item_trim_gain(item)),
-            muted: item_muted,
+            }));
+            clip.set_gain(convert_volume(take_gain));
+            clip.clip_gain = convert_volume(item_trim_gain(item));
+            clip.muted = item_muted;
             // Left-extended REAPER items: a negative SOFFS stays as leading silence.
-            source_start_sec: source_start,
-            source_end_sec: source_end,
-            playback_rate: (effective_rate as f32).clamp(0.1, 10.0),
-            clip_playback_rate: 1.0,
-            reversed: item_reversed,
+            clip.set_source_start_sec(source_start);
+            clip.set_source_end_sec(source_end);
+            clip.set_playback_rate((effective_rate as f32).clamp(0.1, 10.0));
+            clip.clip_playback_rate = 1.0;
+            clip.set_reversed(item_reversed);
             // Placeholder channel mode: sync_take_from_flat writes this projection back to the
             // active take, so use the active take's real value, not 0.
-            channel_mode: channel_mode::TakeChannelMode::from_reaper_chanmode(
-                active_take_chan_mode,
-            )
-            .raw(),
-            source_channels: source_channels_hdr,
-            loop_enabled: item_loop,
+            clip.set_channel_mode(
+                channel_mode::TakeChannelMode::from_reaper_chanmode(active_take_chan_mode).raw(),
+            );
+            clip.set_source_channels(source_channels_hdr);
+            clip.set_loop_enabled(item_loop);
             // REAPER SNAPOFFS: offset from the item start, clamped to the Clip length.
-            snap_offset_sec: item.snap_offs.max(0.0).min(item_length.max(0.0)),
+            clip.snap_offset_sec = item.snap_offs.max(0.0).min(item_length.max(0.0));
             // Manual fade length into fade_* (REAPER index 1), auto crossfade length into
             // auto_fade_* (index 2); after a split the manual value is restored correctly.
-            fade_in_sec: manual_fade_in_sec,
-            fade_out_sec: manual_fade_out_sec,
-            fade_in_shape,
-            fade_out_shape,
-            fade_in_dir,
-            fade_out_dir,
+            clip.fade_in_sec = manual_fade_in_sec;
+            clip.fade_out_sec = manual_fade_out_sec;
+            clip.fade_in_shape = fade_in_shape;
+            clip.fade_out_shape = fade_out_shape;
+            clip.fade_in_dir = fade_in_dir;
+            clip.fade_out_dir = fade_out_dir;
             // RPP carries only the old axis (`D_FADE*DIR`); S parameters of the new axis are
             // filled with 0 (same as the standalone app's "no such axis").
-            fade_in_s: 0.0,
-            fade_out_s: 0.0,
-            fade_in_curve: String::new(),
-            fade_out_curve: String::new(),
-            auto_fade_in_sec,
-            auto_fade_out_sec,
-            extra_curves: None,
-            extra_params: None,
-            formant_morph: None,
-            midi_note_data: None,
-            midi_fill_gaps: false,
-
-            midi_take: None,
+            clip.fade_in_s = 0.0;
+            clip.fade_out_s = 0.0;
+            clip.fade_in_curve = String::new();
+            clip.fade_out_curve = String::new();
+            clip.auto_fade_in_sec = auto_fade_in_sec;
+            clip.auto_fade_out_sec = auto_fade_out_sec;
+            clip.extra_curves = None;
+            clip.extra_params = None;
+            clip.formant_morph = None;
+            clip.set_midi_note_data(None);
+            clip.set_midi_fill_gaps(false);
+            clip
         };
         // The active take's projection is written back from the existing computation.
         clip.sync_take_from_flat();
@@ -2341,62 +2340,62 @@ fn process_midi_item(
         take.name.clone()
     };
 
-    clips.push(Clip {
-        content_id: None,
-        content_identity: None,
-        loop_period_sec: None,
-        takes: vec![],
-        active_take_id: None,
-        id: clip_id.clone(),
-        group_id: None,
-        track_id: track_id.to_string(),
-        name: clip_name,
-        start_sec: clip_start,
-        length_sec: item_length.max(0.1),
-        color: "cyan".to_string(),
-        source_path: None,
-        source_path_relative: None,
-        duration_sec: None,
-        duration_frames: None,
-        source_sample_rate: None,
-        source_file_mtime: None,
-        source_file_size: None,
-        source_file_fingerprint: None,
-        waveform_preview: None,
-        pitch_range: Some(PitchRange {
+    clips.push({
+        let mut clip = Clip::default();
+        clip.set_content_id(None);
+        clip.loop_period_sec = None;
+        clip.takes = vec![];
+        clip.active_take_id = None;
+        clip.id = clip_id.clone();
+        clip.group_id = None;
+        clip.track_id = track_id.to_string();
+        clip.name = clip_name;
+        clip.start_sec = clip_start;
+        clip.length_sec = item_length.max(0.1);
+        clip.color = "cyan".to_string();
+        clip.set_source_path(None);
+        clip.set_source_path_relative(None);
+        clip.set_duration_sec(None);
+        clip.set_duration_frames(None);
+        clip.set_source_sample_rate(None);
+        clip.set_source_file_mtime(None);
+        clip.set_source_file_size(None);
+        clip.set_source_file_fingerprint(None);
+        clip.set_waveform_preview(None);
+        clip.set_pitch_range(Some(PitchRange {
             min: min_note,
             max: max_note,
-        }),
-        gain: convert_volume(take_gain),
-        clip_gain: convert_volume(item_trim_gain(item)),
-        muted: item_muted,
-        source_start_sec: 0.0,
-        source_end_sec: item_length * play_rate,
-        playback_rate: play_rate as f32,
-        clip_playback_rate: 1.0,
-        reversed: false,
-        channel_mode: 0,
-        source_channels: None,
+        }));
+        clip.set_gain(convert_volume(take_gain));
+        clip.clip_gain = convert_volume(item_trim_gain(item));
+        clip.muted = item_muted;
+        clip.set_source_start_sec(0.0);
+        clip.set_source_end_sec(item_length * play_rate);
+        clip.set_playback_rate(play_rate as f32);
+        clip.clip_playback_rate = 1.0;
+        clip.set_reversed(false);
+        clip.set_channel_mode(0);
+        clip.set_source_channels(None);
         // A MIDI item has no source media to loop; Loop stays off.
-        loop_enabled: false,
+        clip.set_loop_enabled(false);
         // REAPER SNAPOFFS: offset from the item start, clamped to the Clip length.
-        snap_offset_sec: item.snap_offs.max(0.0).min(item_length.max(0.0)),
-        fade_in_sec: 0.0,
-        fade_out_sec: 0.0,
-        fade_in_shape: 0.0,
-        fade_out_shape: 0.0,
-        fade_in_dir: 0.0,
-        fade_out_dir: 0.0,
-        fade_in_s: 0.0,
-        fade_out_s: 0.0,
-        fade_in_curve: String::new(),
-        fade_out_curve: String::new(),
-        auto_fade_in_sec: 0.0,
-        auto_fade_out_sec: 0.0,
-        extra_curves: None,
-        extra_params: None,
-        formant_morph: None,
-        midi_take: Some({
+        clip.snap_offset_sec = item.snap_offs.max(0.0).min(item_length.max(0.0));
+        clip.fade_in_sec = 0.0;
+        clip.fade_out_sec = 0.0;
+        clip.fade_in_shape = 0.0;
+        clip.fade_out_shape = 0.0;
+        clip.fade_in_dir = 0.0;
+        clip.fade_out_dir = 0.0;
+        clip.fade_in_s = 0.0;
+        clip.fade_out_s = 0.0;
+        clip.fade_in_curve = String::new();
+        clip.fade_out_curve = String::new();
+        clip.auto_fade_in_sec = 0.0;
+        clip.auto_fade_out_sec = 0.0;
+        clip.extra_curves = None;
+        clip.extra_params = None;
+        clip.formant_morph = None;
+        clip.set_projected_midi_take(Some({
             let mut data = midi_take::MidiTakeData::from_legacy_notes(
                 notes.clone(),
                 false,
@@ -2408,9 +2407,10 @@ fn process_midi_item(
             data.length_sec = item_length * play_rate;
             data.refresh_hash();
             data
-        }),
-        midi_note_data: Some(notes),
-        midi_fill_gaps: false,
+        }));
+        clip.set_midi_note_data(Some(notes));
+        clip.set_midi_fill_gaps(false);
+        clip
     });
 
     if let Some(gid) = item.group_id {

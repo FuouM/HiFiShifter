@@ -183,18 +183,18 @@ impl HostFacts {
                 takes_changed = true;
             }
         }
-        if clip.reversed != facts.reversed {
-            clip.reversed = facts.reversed;
+        if clip.reversed() != facts.reversed {
+            clip.set_reversed(facts.reversed);
             changed = true;
         }
-        if clip.loop_enabled != facts.loop_source {
-            clip.loop_enabled = facts.loop_source;
+        if clip.loop_enabled() != facts.loop_source {
+            clip.set_loop_enabled(facts.loop_source);
             changed = true;
         }
         let channel =
             hifishifter_kernel::channel_mode::TakeChannelMode::normalize_raw(facts.channel_mode);
-        if clip.channel_mode != channel {
-            clip.channel_mode = channel;
+        if clip.channel_mode() != channel {
+            clip.set_channel_mode(channel);
             changed = true;
         }
         if takes_changed {

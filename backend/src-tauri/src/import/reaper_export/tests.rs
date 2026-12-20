@@ -23,7 +23,7 @@ fn multi_take_export_uses_reaper_takevolpan_layout() {
         second.name = "Second".to_string();
         second.source_path = Some("C:/audio/b.wav".to_string());
         clip.add_take(second);
-        clip.gain = 0.75;
+        clip.set_gain(0.75);
         clip.sync_take_from_flat();
     }
 
@@ -62,7 +62,7 @@ fn multi_take_export_preserves_rates_and_nonzero_active_index() {
         second.source_path = Some("C:/audio/b.wav".to_string());
         clip.add_take(second);
         clip.clip_playback_rate = 2.0;
-        clip.playback_rate = 2.0;
+        clip.set_playback_rate(2.0);
         clip.sync_take_from_flat();
         let second_id = clip.takes[1].id.clone();
         clip.switch_active_take(&second_id)
@@ -97,15 +97,15 @@ fn audio_clip_roundtrips_through_reaper_clipboard() {
         Default::default(),
     );
     if let Some(clip) = timeline.clips.iter_mut().find(|clip| clip.id == clip_id) {
-        clip.source_start_sec = 0.25;
-        clip.source_end_sec = 3.0;
-        clip.playback_rate = 1.0;
-        clip.gain = 0.8;
+        clip.set_source_start_sec(0.25);
+        clip.set_source_end_sec(3.0);
+        clip.set_playback_rate(1.0);
+        clip.set_gain(0.8);
         clip.fade_in_sec = 0.01;
         clip.fade_out_sec = 0.02;
         // This test covers a plain trimmed Clip: turn off add_clip's process-level default Loop,
         // then sync the projection back to the Take authority.
-        clip.loop_enabled = false;
+        clip.set_loop_enabled(false);
         clip.sync_take_from_flat();
     }
 
@@ -172,7 +172,7 @@ fn midi_clip_roundtrips_through_reaper_clipboard() {
         Default::default(),
     );
     if let Some(clip) = timeline.clips.iter_mut().find(|clip| clip.id == clip_id) {
-        clip.midi_note_data = Some(vec![MidiNoteEvent {
+        clip.set_midi_note_data(Some(vec![MidiNoteEvent {
             start_sec: 0.5,
             end_sec: 1.0,
             note: 60.0,
@@ -180,8 +180,8 @@ fn midi_clip_roundtrips_through_reaper_clipboard() {
             channel: 0,
             muted: false,
             release_velocity: 0,
-        }]);
-        clip.source_path = None;
+        }]));
+        clip.set_source_path(None);
         // MIDI content is on the projection; sync it back for export.
         clip.sync_take_from_flat();
     }
@@ -208,8 +208,8 @@ fn unsupported_clip_is_skipped() {
         Default::default(),
     );
     if let Some(clip) = timeline.clips.iter_mut().find(|clip| clip.id == clip_id) {
-        clip.source_path = None;
-        clip.midi_note_data = None;
+        clip.set_source_path(None);
+        clip.set_midi_note_data(None);
     }
     let result = build_reaper_clipboard(&timeline, &[clip_id], &BTreeMap::new());
     assert!(result.is_err());
@@ -228,13 +228,13 @@ fn looping_clip_roundtrips_loop_flag_and_section_window() {
         Default::default(),
     );
     if let Some(clip) = timeline.clips.iter_mut().find(|clip| clip.id == clip_id) {
-        clip.duration_sec = Some(4.0);
+        clip.set_duration_sec(Some(4.0));
         // The loop window is a sub-range of the media: export must use SECTION, or REAPER wraps
         // at the media end instead of the window end.
-        clip.source_start_sec = 1.0;
-        clip.source_end_sec = 3.0;
-        clip.playback_rate = 1.0;
-        clip.loop_enabled = true;
+        clip.set_source_start_sec(1.0);
+        clip.set_source_end_sec(3.0);
+        clip.set_playback_rate(1.0);
+        clip.set_loop_enabled(true);
         clip.sync_take_from_flat();
     }
 
@@ -256,7 +256,7 @@ fn looping_clip_roundtrips_loop_flag_and_section_window() {
             .iter_mut()
             .find(|clip| clip.id == clip_id)
             .expect("clip exists");
-        clip.loop_enabled = false;
+        clip.set_loop_enabled(false);
         clip.length_sec = 2.0;
         // Sync discipline: write the projection back to the Take authority after changing it.
         clip.sync_take_from_flat();
@@ -288,11 +288,11 @@ fn negative_soffs_silence_tail_roundtrips() {
         Default::default(),
     );
     if let Some(clip) = timeline.clips.iter_mut().find(|clip| clip.id == clip_id) {
-        clip.duration_sec = Some(15.25232042998004);
-        clip.source_start_sec = -1.56110224994398;
-        clip.source_end_sec = 15.25232042998004;
-        clip.playback_rate = 1.0;
-        clip.loop_enabled = false;
+        clip.set_duration_sec(Some(15.25232042998004));
+        clip.set_source_start_sec(-1.56110224994398);
+        clip.set_source_end_sec(15.25232042998004);
+        clip.set_playback_rate(1.0);
+        clip.set_loop_enabled(false);
         clip.sync_take_from_flat();
     }
 
@@ -323,11 +323,11 @@ fn reversed_clip_exports_the_host_own_mirror_encoding() {
         Default::default(),
     );
     if let Some(clip) = timeline.clips.iter_mut().find(|clip| clip.id == clip_id) {
-        clip.duration_sec = Some(10.0);
-        clip.reversed = true;
-        clip.loop_enabled = false;
-        clip.source_start_sec = 2.0;
-        clip.source_end_sec = 5.0;
+        clip.set_duration_sec(Some(10.0));
+        clip.set_reversed(true);
+        clip.set_loop_enabled(false);
+        clip.set_source_start_sec(2.0);
+        clip.set_source_end_sec(5.0);
         clip.sync_take_from_flat();
     }
 
@@ -371,10 +371,10 @@ fn pitch_envelope_stays_in_playback_time_when_the_source_starts_late() {
             .iter_mut()
             .find(|clip| clip.id == clip_id)
             .expect("clip exists");
-        clip.duration_sec = Some(60.0);
-        clip.source_start_sec = 30.0;
-        clip.source_end_sec = 32.0;
-        clip.playback_rate = 1.0;
+        clip.set_duration_sec(Some(60.0));
+        clip.set_source_start_sec(30.0);
+        clip.set_source_end_sec(32.0);
+        clip.set_playback_rate(1.0);
         clip.sync_take_from_flat();
     }
     timeline.params_by_root_track.insert(
@@ -441,13 +441,13 @@ fn reversed_loop_clip_exports_whole_file_section_with_anchor() {
         Default::default(),
     );
     if let Some(clip) = timeline.clips.iter_mut().find(|clip| clip.id == clip_id) {
-        clip.duration_sec = Some(4.0);
-        clip.reversed = true;
-        clip.loop_enabled = true;
+        clip.set_duration_sec(Some(4.0));
+        clip.set_reversed(true);
+        clip.set_loop_enabled(true);
         // Wrapped window from split (start > end): the engine only uses
         // floor_mod(min(source_end, D), D) as the reverse anchor.
-        clip.source_start_sec = 3.0;
-        clip.source_end_sec = 1.0;
+        clip.set_source_start_sec(3.0);
+        clip.set_source_end_sec(1.0);
         clip.sync_take_from_flat();
     }
 

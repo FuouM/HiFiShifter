@@ -220,7 +220,7 @@ fn muted_display_keeps_authorized_waveform_without_reentering_audio_assignment()
         .lock_or_recover_ranked(sync::LockRank::Timeline)
         .clips[0]
         .clone();
-    let path = audio.source_path.clone().unwrap();
+    let path = audio.source_path().clone().unwrap();
     audio.id = format!(
         "{}ara-item-{}",
         editor.namespace, track.items[0].geometry.item_id
@@ -247,7 +247,7 @@ fn muted_display_keeps_authorized_waveform_without_reentering_audio_assignment()
     document.present_host_inventory(&mut visible, &editor.namespace);
     editor.retain_display_waveforms(&mut visible, true);
     assert!(visible.clips[0].muted);
-    assert_eq!(visible.clips[0].source_path.as_ref(), Some(&path));
+    assert_eq!(visible.clips[0].source_path().as_ref(), Some(&path));
     assert_eq!(editor.check_source(&path), SourceCheck::Ready);
     track.items[0].geometry.take_id = "different-take".into();
     Arc::make_mut(
@@ -259,7 +259,7 @@ fn muted_display_keeps_authorized_waveform_without_reentering_audio_assignment()
     visible.clips.clear();
     document.present_host_inventory(&mut visible, &editor.namespace);
     editor.retain_display_waveforms(&mut visible, true);
-    assert!(visible.clips[0].source_path.is_none());
+    assert!(visible.clips[0].source_path().is_none());
     document.close();
 }
 /// **Invariant: one inventory absence must not evict a display waveform; only three consecutive
@@ -307,7 +307,7 @@ fn a_display_waveform_survives_a_short_inventory_gap() {
             .lock_or_recover_ranked(sync::LockRank::UiTracks),
     )
     .clear();
-    visible.clips[0].source_path = None;
+    visible.clips[0].set_source_path(None);
     editor.retain_display_waveforms(&mut visible, true);
     assert_eq!(
         editor.display_waveforms.lock_or_recover().len(),
@@ -315,7 +315,7 @@ fn a_display_waveform_survives_a_short_inventory_gap() {
         "一次缺席不是删除证据"
     );
     assert!(
-        visible.clips[0].source_path.is_some(),
+        visible.clips[0].source_path().is_some(),
         "缺席那一轮仍必须从缓存恢复出波形"
     );
 
@@ -378,7 +378,7 @@ fn an_evicted_display_waveform_is_restored_from_the_pcm_identity() {
     visible.clips = vec![audio];
     editor.retain_display_waveforms(&mut visible, false);
     let path = visible.clips[0]
-        .source_path
+        .source_path()
         .clone()
         .expect("fixture has audio");
     // The cache is cleared (simulating a session rebuild / eviction after three absences).
@@ -389,7 +389,7 @@ fn an_evicted_display_waveform_is_restored_from_the_pcm_identity() {
             .lock_or_recover_ranked(sync::LockRank::UiTracks),
     )
     .clear();
-    visible.clips[0].source_path = None;
+    visible.clips[0].set_source_path(None);
     // Second source: the document-level fact "where are this item's samples" (written by
     // `present_host_inventory`), independent of the display cache and of this round's enumeration.
     let guid = visible.clips[0]
@@ -409,7 +409,7 @@ fn an_evicted_display_waveform_is_restored_from_the_pcm_identity() {
     );
     editor.retain_display_waveforms(&mut visible, true);
     assert!(
-        visible.clips[0].source_path.is_some(),
+        visible.clips[0].source_path().is_some(),
         "缓存没了，但本实例手里有这条源的 PCM ⇒ 必须恢复"
     );
     document.close();

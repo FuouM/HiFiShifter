@@ -141,7 +141,7 @@ fn missing_media(timeline: &TimelineState) -> Vec<String> {
         if clip.muted {
             continue;
         }
-        let Some(source) = clip.source_path.as_deref() else {
+        let Some(source) = clip.source_path().as_deref() else {
             out.insert("<missing source_path>".to_owned());
             continue;
         };
@@ -189,7 +189,7 @@ fn selected_media_sources(timeline: &TimelineState) -> Vec<String> {
         if clip.muted {
             continue;
         }
-        if let Some(source) = &clip.source_path {
+        if let Some(source) = &clip.source_path() {
             sources.insert(source.clone());
         }
     }
@@ -199,7 +199,7 @@ fn selected_media_sources(timeline: &TimelineState) -> Vec<String> {
 fn project_media_sources(timeline: &TimelineState) -> Vec<String> {
     let mut sources = BTreeSet::new();
     for clip in &timeline.clips {
-        if let Some(source) = &clip.source_path {
+        if let Some(source) = &clip.source_path() {
             if !source.trim().is_empty() {
                 sources.insert(source.clone());
             }
@@ -294,10 +294,12 @@ fn write_project_copy(
     let mut pf = crate::commands::project::build_project_file_snapshot(state, copy_path, name);
     pf.save_undo_history = false;
     for clip in &mut pf.timeline.clips {
-        if let Some(source) = clip.source_path.as_mut() {
-            if let Some(copied) = media_map.get(source.as_str()) {
-                *source = copied.clone();
-            }
+        let copied = clip
+            .source_path()
+            .as_deref()
+            .and_then(|source| media_map.get(source));
+        if let Some(copied) = copied.cloned() {
+            clip.set_source_path(Some(copied));
         }
         for take in &mut clip.takes {
             if let Some(source) = take.source_path.as_mut() {

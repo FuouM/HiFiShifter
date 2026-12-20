@@ -510,16 +510,16 @@ pub(super) fn import(
             if let Some(c) = tl.clips.iter_mut().find(|c| {
                 Some(&c.id) == previous_clip_id.as_ref()
                     && track.as_ref().is_none_or(|t| &c.track_id == t)
-                    && c.source_path.as_deref() == Some(part.path.as_str())
-                    && !c.reversed
-                    && (c.playback_rate - 1.0).abs() < 1e-6
+                    && c.source_path().as_deref() == Some(part.path.as_str())
+                    && !c.reversed()
+                    && (c.playback_rate() - 1.0).abs() < 1e-6
                     && (target - c.start_sec - c.length_sec).abs() < 0.025
-                    && part.start >= c.source_start_sec
-                    && part.start <= c.source_end_sec + 0.002
-                    && part.end > c.source_end_sec
+                    && part.start >= c.source_start_sec()
+                    && part.start <= c.source_end_sec() + 0.002
+                    && part.end > c.source_end_sec()
             }) {
-                c.source_end_sec = part.end;
-                c.length_sec = part.end - c.source_start_sec;
+                c.set_source_end_sec(part.end);
+                c.length_sec = part.end - c.source_start_sec();
                 c.fade_out_sec = part.fade_out.min(c.length_sec / 2.0);
                 c.sync_take_from_flat();
                 end = c.start_sec + c.length_sec;
@@ -536,13 +536,13 @@ pub(super) fn import(
             None,
         );
         if let Some(c) = tl.clips.iter_mut().find(|c| c.id == id) {
-            c.source_start_sec = part.start;
-            c.source_end_sec = part.end;
+            c.set_source_start_sec(part.start);
+            c.set_source_end_sec(part.end);
             c.length_sec = part.end - part.start;
             c.fade_in_sec = part.fade_in.min(c.length_sec / 2.0);
             c.fade_out_sec = part.fade_out.min(c.length_sec / 2.0);
             c.snap_offset_sec = (-part.offset).max(0.0).min(c.length_sec);
-            c.loop_enabled = false;
+            c.set_loop_enabled(false);
             c.sync_take_from_flat();
             track = Some(c.track_id.clone());
             end = end.max(c.start_sec + c.length_sec);

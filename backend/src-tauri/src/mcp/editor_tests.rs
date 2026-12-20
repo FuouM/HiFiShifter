@@ -44,7 +44,7 @@ fn wait_pitch_analysis_stays_pending_until_live_curve_is_published() {
             }))
             .unwrap(),
         );
-        tl.clips[0].source_end_sec = 0.2;
+        tl.clips[0].set_source_end_sec(0.2);
         root
     };
 
@@ -639,7 +639,7 @@ fn voicebank_p0_plan_apply_compare_and_review_round_trip() {
     assert!(resolved
         .clips
         .iter()
-        .filter_map(|clip| clip.source_path.as_deref())
+        .filter_map(|clip| clip.source_path().as_deref())
         .all(|path| std::path::Path::new(path).is_file()));
 
     let bad_review: VoicebankReviewRequest = serde_json::from_value(json!({

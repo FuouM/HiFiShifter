@@ -41,11 +41,11 @@ fn host_clip_gain_writes_item_volume_and_preserves_take_polarity() {
         // The payload follows the real `TimelineClip` shape: `clip_gain` (item layer) and `gain`
         // (active take projection). Only the item layer changes, so `gain` keeps the fixture value.
         let payload = json!({"clips":[{"id":clip.id,"start_sec":clip.start_sec,"length_sec":clip.length_sec,
-                "source_start_sec":clip.source_start_sec,"playback_rate":clip.playback_rate,"track_id":clip.track_id,
-                "clip_gain":gain,"gain":clip.gain,
+                "source_start_sec":clip.source_start_sec(),"playback_rate":clip.playback_rate(),"track_id":clip.track_id,
+                "clip_gain":gain,"gain":clip.gain(),
                 // A real payload always carries these two (`decorate_host_*` reads geometry and
                 // take) and the gate judges direction/loop by them; without them it is no "echo".
-                "reversed":clip.reversed,"loop_enabled":clip.loop_enabled}]});
+                "reversed":clip.reversed(),"loop_enabled":clip.loop_enabled()}]});
         assert!(receipt.matches(&payload), "{receipt:?} vs {payload}");
         let mut stale = payload;
         stale["clips"][0]["clip_gain"] = json!(1.);
@@ -155,13 +155,13 @@ fn a_stale_echo_is_repaired_before_the_ui_applies_it() {
         "id":clip.id,
         "start_sec":host_snapped_start,
         "length_sec":clip.length_sec,
-        "source_start_sec":clip.source_start_sec,
-        "playback_rate":clip.playback_rate,
+        "source_start_sec":clip.source_start_sec(),
+        "playback_rate":clip.playback_rate(),
         "track_id":clip.track_id,
         "clip_gain":1.0,
-        "gain":clip.gain,
-        "reversed":clip.reversed,
-        "loop_enabled":clip.loop_enabled,
+        "gain":clip.gain(),
+        "reversed":clip.reversed(),
+        "loop_enabled":clip.loop_enabled(),
     }]});
     let diverged = receipt.divergences(&payload);
     assert!(
@@ -297,7 +297,7 @@ fn host_edit_planning_preserves_effective_rate_and_rejects_unknown_batch_fields(
             &json!({"clipId":clip.id,"lengthSec":1.,"clipPlaybackRate":2.}),
         )
         .unwrap();
-    assert_eq!(plan.edits[0].after.playback_rate, 2.);
+    assert_eq!(plan.edits[0].after.playback_rate(), 2.);
     assert_eq!(plan.edits[0].after.length_sec, 1.);
     // Reverse is no longer rejected at planning: direction is a structural write-back
     // (`source_direction`) and writability is decided at execution by `can_reverse_clips`.
@@ -380,7 +380,7 @@ fn a_loop_slip_with_a_wrapped_window_keeps_its_length() {
         )
         .expect("loop 的回绕窗口必须被接受");
     let edit = &plan.edits[0];
-    assert!(edit.after.loop_enabled, "补丁打开循环源");
+    assert!(edit.after.loop_enabled(), "补丁打开循环源");
     assert!(
         (edit.after.length_sec - clip.length_sec).abs() < 1e-9,
         "slip 不改长度：before={:?} after={:?}",
@@ -388,15 +388,15 @@ fn a_loop_slip_with_a_wrapped_window_keeps_its_length() {
         edit.after.length_sec
     );
     assert!(
-        (edit.after.source_start_sec - 1.6).abs() < 1e-9,
+        (edit.after.source_start_sec() - 1.6).abs() < 1e-9,
         "回绕锚点必须原样入库：{:?}",
-        edit.after.source_start_sec
+        edit.after.source_start_sec()
     );
-    let consumed = clip.length_sec * f64::from(clip.playback_rate);
+    let consumed = clip.length_sec * f64::from(clip.playback_rate());
     assert!(
-        (edit.after.source_end_sec - (1.6 + consumed)).abs() < 1e-9,
+        (edit.after.source_end_sec() - (1.6 + consumed)).abs() < 1e-9,
         "回绕窗口必须被修成一条跨度一致的正向窗口：{:?}",
-        (edit.after.source_start_sec, edit.after.source_end_sec)
+        (edit.after.source_start_sec(), edit.after.source_end_sec())
     );
     editor.close();
 }
@@ -616,13 +616,13 @@ fn host_edit_auto_fade_round_trips_and_the_receipt_matches_at_once() {
         "id": clip.id,
         "start_sec": clip.start_sec,
         "length_sec": clip.length_sec,
-        "source_start_sec": clip.source_start_sec,
-        "playback_rate": clip.playback_rate,
+        "source_start_sec": clip.source_start_sec(),
+        "playback_rate": clip.playback_rate(),
         "track_id": clip.track_id,
         "clip_gain": clip.clip_gain,
-        "gain": clip.gain,
-        "reversed": clip.reversed,
-        "loop_enabled": clip.loop_enabled,
+        "gain": clip.gain(),
+        "reversed": clip.reversed(),
+        "loop_enabled": clip.loop_enabled(),
         "auto_fade_in_sec": 0.2,
         "auto_fade_out_sec": 0.25,
     }]});
@@ -816,17 +816,17 @@ fn reversed_write_back_uses_the_mirrored_host_offset() {
     // Forward window [0.25, 1.25], media length 2.0 => host mirror start 2.0 - 1.25 = 0.75.
     assert_eq!(host_start_offset(&clip), Some(0.75));
     // Forward: the forward start itself.
-    clip.reversed = false;
+    clip.set_reversed(false);
     assert_eq!(host_start_offset(&clip), Some(0.25));
     // Reverse + looped source also uses the mirror: the old code returned `source_start_sec`
     // (0.25) while the read side gives `(min_bound.min(anchor), anchor)` with the window end as
     // anchor, drifting `soffs` on every write. `soffs = axis - forward end` is one formula.
-    clip.reversed = true;
-    clip.loop_enabled = true;
+    clip.set_reversed(true);
+    clip.set_loop_enabled(true);
     assert_eq!(host_start_offset(&clip), Some(0.75));
     // Media length unavailable => None (better not to write than to write a wrong start).
-    clip.loop_enabled = false;
-    clip.duration_sec = None;
+    clip.set_loop_enabled(false);
+    clip.set_duration_sec(None);
     assert_eq!(host_start_offset(&clip), None);
 }
 
@@ -851,7 +851,7 @@ fn host_take_direction_matches_the_read_side_encoding() {
 
     // Reverse: SECTION = `MODE 3` + `LENGTH = span` + `STARTPOS 0`, SOFFS the mirror start
     // `D - forward end` = 4.0 - 1.5 = 2.5 (the host's own encoding, see the function docs).
-    clip.reversed = true;
+    clip.set_reversed(true);
     let reversed = host_take_direction(&clip, Some(4.0)).unwrap();
     let section = reversed.section.expect("倒放必须建段");
     assert_eq!(
@@ -867,7 +867,7 @@ fn host_take_direction_matches_the_read_side_encoding() {
 
     // Reverse + loop: the same encoding (host `MODE 3` ignores loop), span `[0, anchor)`, the same
     // formula as the read side's loop branch.
-    clip.loop_enabled = true;
+    clip.set_loop_enabled(true);
     let looped = host_take_direction(&clip, Some(4.0)).unwrap();
     let section = looped.section.expect("倒放必须建段");
     assert_eq!((section.start_sec, section.length_sec), (0.0, 1.5));
@@ -956,11 +956,11 @@ fn a_direction_only_patch_is_not_confirmed_by_the_stale_payload() {
             "id": after.id,
             "start_sec": after.start_sec,
             "length_sec": after.length_sec,
-            "source_start_sec": after.source_start_sec,
-            "playback_rate": after.playback_rate,
+            "source_start_sec": after.source_start_sec(),
+            "playback_rate": after.playback_rate(),
             "track_id": after.track_id,
             "clip_gain": after.clip_gain,
-            "gain": after.gain,
+            "gain": after.gain(),
             "reversed": reversed,
             "loop_enabled": loop_enabled,
         }]})
@@ -972,11 +972,11 @@ fn a_direction_only_patch_is_not_confirmed_by_the_stale_payload() {
     let receipt = plan.receipt(&editor.namespace, owner.host_fade_axes());
     let after = plan.edits[0].after.clone();
     assert!(
-        !receipt.matches(&payload(&after, false, after.loop_enabled)),
+        !receipt.matches(&payload(&after, false, after.loop_enabled())),
         "方向还是改动前的回声，完成门必须拦下（否则前端会弹回正放）"
     );
     assert!(
-        receipt.matches(&payload(&after, true, after.loop_enabled)),
+        receipt.matches(&payload(&after, true, after.loop_enabled())),
         "方向已经翻过来的回声才算完成"
     );
     // Same for a looped source: it is the `B_LOOPSRC` bit, present only in the patch.
@@ -989,10 +989,10 @@ fn a_direction_only_patch_is_not_confirmed_by_the_stale_payload() {
     let receipt = plan.receipt(&editor.namespace, owner.host_fade_axes());
     let after = plan.edits[0].after.clone();
     assert!(
-        !receipt.matches(&payload(&after, after.reversed, false)),
+        !receipt.matches(&payload(&after, after.reversed(), false)),
         "循环源还是旧值时不算完成"
     );
-    assert!(receipt.matches(&payload(&after, after.reversed, true)));
+    assert!(receipt.matches(&payload(&after, after.reversed(), true)));
 }
 
 /// When an item chunk can never be written under take FX (real-host behavior), reverse goes through
@@ -1468,13 +1468,13 @@ fn a_group_patch_writes_host_group_ids_and_waits_for_the_echo() {
             "id": before.id,
             "start_sec": before.start_sec,
             "length_sec": before.length_sec,
-            "source_start_sec": before.source_start_sec,
-            "playback_rate": before.playback_rate,
+            "source_start_sec": before.source_start_sec(),
+            "playback_rate": before.playback_rate(),
             "track_id": before.track_id,
             "clip_gain": before.clip_gain,
-            "gain": before.gain,
-            "reversed": before.reversed,
-            "loop_enabled": before.loop_enabled,
+            "gain": before.gain(),
+            "reversed": before.reversed(),
+            "loop_enabled": before.loop_enabled(),
             "group_id": group_id,
         }]})
     };

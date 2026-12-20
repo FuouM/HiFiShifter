@@ -4,6 +4,7 @@
 //! Design notes: docs/backend/hifishifter-plugin/editor/session/analysis.md
 
 use super::*;
+use crate::state_channel::{EditState, TakeSyllableKey};
 use hifishifter_kernel::pitch_analysis::{clip_jobs, curve};
 use hifishifter_plugin_core::sync;
 
@@ -562,7 +563,7 @@ impl EditorSession {
         let source_path = take
             .source_path
             .clone()
-            .or_else(|| clip.source_path.clone())
+            .or_else(|| clip.source_path().clone())
             .ok_or("source_not_authorized")?;
         // The worker decodes the file, so "not yet authorized" cannot mean "wait": only Ready.
         match self.check_source(&source_path) {
@@ -986,7 +987,7 @@ impl EditorSession {
                 .active_take()
                 .source_path
                 .as_deref()
-                .or(clip.source_path.as_deref())
+                .or(clip.source_path().as_deref())
                 .ok_or_else(|| format!("{STALE_SYLLABLE_ANALYSIS}: source removed"))?
                 .to_owned();
             let digest = syllable_source_digest(
@@ -1070,7 +1071,7 @@ impl EditorSession {
         if let Some(document) = self.document() {
             let mut edits = document.edits.lock_or_recover_ranked(sync::LockRank::Edits);
             edits.take_syllables.insert(
-                crate::state_channel::TakeSyllableKey {
+                TakeSyllableKey {
                     clip_id: request
                         .clip_id
                         .strip_prefix(&self.namespace)
@@ -1321,24 +1322,21 @@ impl EditorSession {
     /// load, late audio, inventory geometry refresh); separate calls would miss a path.
     pub(super) fn restore_plugin_clip_state(
         &self,
-        edits: &crate::state_channel::EditState,
+        edits: &EditState,
         timeline: &mut TimelineState,
     ) {
         self.restore_take_syllables(edits, timeline);
         edits.apply_midi_settings(timeline);
     }
 
-    pub(super) fn restore_take_syllables(
-        &self,
-        edits: &crate::state_channel::EditState,
-        timeline: &mut TimelineState,
-    ) {
+    pub(super) fn restore_take_syllables(&self, edits: &EditState, timeline: &mut TimelineState) {
         let frame_period_ms = timeline.frame_period_ms();
         for clip in &mut timeline.clips {
             let canonical_id = clip.id.strip_prefix(&self.namespace).unwrap_or(&clip.id);
             let window = clip_audible_window(clip);
+            let clip_source = clip.source_path().clone();
             for take in &mut clip.takes {
-                let key = crate::state_channel::TakeSyllableKey {
+                let key = TakeSyllableKey {
                     clip_id: canonical_id.to_owned(),
                     take_id: take
                         .id
@@ -1346,14 +1344,14 @@ impl EditorSession {
                         .unwrap_or(&take.id)
                         .to_owned(),
                 };
-                let legacy = crate::state_channel::TakeSyllableKey {
+                let legacy = TakeSyllableKey {
                     clip_id: clip.id.clone(),
                     take_id: take.id.clone(),
                 };
                 let source = take
                     .source_path
                     .as_deref()
-                    .or(clip.source_path.as_deref())
+                    .or(clip_source.as_deref())
                     .unwrap_or_default();
                 let digest = syllable_source_digest(source, take, frame_period_ms);
                 // Persisted authority first; validate source identity and window.

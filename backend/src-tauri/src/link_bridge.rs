@@ -250,7 +250,7 @@ fn prepare_import(
     //    an empty audio slot is a deliberate non-goal; see the design notes.
     let mut kept = Vec::with_capacity(timeline.clips.len());
     for clip in std::mem::take(&mut timeline.clips) {
-        let references: Vec<&str> = std::iter::once(clip.source_path.as_deref())
+        let references: Vec<&str> = std::iter::once(clip.source_path().as_deref())
             .chain(clip.takes.iter().map(|take| take.source_path.as_deref()))
             .flatten()
             .collect();

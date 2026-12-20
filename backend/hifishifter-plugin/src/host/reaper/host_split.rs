@@ -115,8 +115,8 @@ pub(crate) fn execute(
         if [
             (g.start_sec, before.start_sec),
             (g.duration_sec, before.length_sec),
-            (host_source_start, before.source_start_sec),
-            (g.playback_rate, before.playback_rate as f64),
+            (host_source_start, before.source_start_sec()),
+            (g.playback_rate, before.playback_rate() as f64),
         ]
         .iter()
         .any(|(a, b)| !host_value_compatible(*a, *b))

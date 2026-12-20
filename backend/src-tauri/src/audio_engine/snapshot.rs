@@ -119,7 +119,7 @@ pub(crate) fn schedule_stretch_jobs(
             continue;
         }
 
-        let Some(source_path) = clip.source_path.as_ref() else {
+        let Some(source_path) = clip.source_path().as_ref() else {
             continue;
         };
         // Same predicate as build_snapshot's swap-in decision (processor_should_handle_stretch):
@@ -127,7 +127,7 @@ pub(crate) fn schedule_stretch_jobs(
         // producer and consumer drift apart.
         let processor_handles_stretch =
             hifishifter_kernel::pitch_editing::processor_should_handle_stretch(timeline, clip);
-        let playback_rate = clip.playback_rate as f64;
+        let playback_rate = clip.playback_rate() as f64;
         let playback_rate = if playback_rate.is_finite() && playback_rate > 0.0 {
             playback_rate
         } else {
@@ -144,12 +144,12 @@ pub(crate) fn schedule_stretch_jobs(
         // Loop: the stretch target is the **whole file** (wrapping happens on the stretched full
         // media). Must use the same `clip_loop_wrap_total_sec` as build_snapshot's swap-in key, or
         // the keys never match. Non-Loop: stretch window.
-        let (job_start_sec, job_end_sec) = if clip.loop_enabled {
+        let (job_start_sec, job_end_sec) = if clip.loop_enabled() {
             (0.0f64, crate::state::clip_loop_wrap_total_sec(clip))
         } else {
             // Derived window: must pair with build_snapshot's swap-in key (same endpoints).
             (
-                clip.source_start_sec.max(0.0),
+                clip.source_start_sec().max(0.0),
                 crate::state::clip_effective_source_end_sec(clip),
             )
         };
@@ -186,7 +186,7 @@ pub(crate) fn schedule_stretch_jobs(
 
         // Allocate strings only when the job really needs enqueueing
         let clip_name = clip
-            .source_path
+            .source_path()
             .as_deref()
             .and_then(|p| Path::new(p).file_name())
             .map(|n| n.to_string_lossy().into_owned())
@@ -253,7 +253,7 @@ pub(crate) fn build_snapshot(
             continue;
         }
 
-        let Some(source_path) = clip.source_path.as_ref() else {
+        let Some(source_path) = clip.source_path().as_ref() else {
             continue;
         };
         let path = Path::new(source_path);
@@ -275,7 +275,7 @@ pub(crate) fn build_snapshot(
         let start_sec = clip.start_sec.max(0.0);
         let start_frame = (start_sec * out_rate as f64).round().max(0.0) as u64;
 
-        let playback_rate = clip.playback_rate as f64;
+        let playback_rate = clip.playback_rate() as f64;
         let playback_rate = if playback_rate.is_finite() && playback_rate > 0.0 {
             playback_rate
         } else {
@@ -288,7 +288,7 @@ pub(crate) fn build_snapshot(
             Some(v) => {
                 // Runtime cache validity: compare the clip's recorded file mtime with the disk
                 // mtime; a mismatch means the file was replaced and the cached decode is stale.
-                let cache_valid = clip.source_file_mtime.is_none_or(|expected_mtime| {
+                let cache_valid = clip.source_file_mtime().is_none_or(|expected_mtime| {
                     std::fs::metadata(path)
                         .ok()
                         .and_then(|m| m.modified().ok())
@@ -342,7 +342,7 @@ pub(crate) fn build_snapshot(
         // Loop depends only on the anchor + full media buffer (window fields carry the anchor
         // phase, possibly a wrapped split window) and must not be skipped for a degenerate
         // window, or realtime is silent while offline export is not.
-        if !clip.loop_enabled && src_end.saturating_sub(src_start) == 0 {
+        if !clip.loop_enabled() && src_end.saturating_sub(src_start) == 0 {
             continue;
         }
 
@@ -359,25 +359,25 @@ pub(crate) fn build_snapshot(
 
         // Non-Loop: a window fully outside the media is pure silence; skip explicitly, since the
         // bounds function forces an empty window into a 1-frame "audible" slice (phantom samples).
-        if !clip.loop_enabled {
+        if !clip.loop_enabled() {
             let (win_start, win_end) = crate::state::clip_playback_window_sec(clip);
             if win_end <= 1e-9 || win_start >= decoded_dur_sec - 1e-9 {
                 continue;
             }
         }
 
-        let rev_anchor_sec = clip.source_end_sec.min(decoded_dur_sec);
-        let mut loop_anchor_frame: Option<i64> = if clip.loop_enabled {
-            let raw = if clip.reversed {
+        let rev_anchor_sec = clip.source_end_sec().min(decoded_dur_sec);
+        let mut loop_anchor_frame: Option<i64> = if clip.loop_enabled() {
+            let raw = if clip.reversed() {
                 (rev_anchor_sec * out_rate as f64).round() as i64 - 1
             } else {
-                (clip.source_start_sec * out_rate as f64).round() as i64
+                (clip.source_start_sec() * out_rate as f64).round() as i64
             };
             Some(raw.rem_euclid(decoded_total_frames))
         } else {
             None
         };
-        let repeat = clip.loop_enabled;
+        let repeat = clip.loop_enabled();
 
         // Loop mode: rescales the anchor to a buffer length (stretch domain scales by 1/rate).
         let rescale_anchor = |buf_frames: usize, rate_scale: f64| -> Option<i64> {
@@ -386,10 +386,10 @@ pub(crate) fn build_snapshot(
             } else {
                 1.0
             };
-            let raw = if clip.reversed {
+            let raw = if clip.reversed() {
                 (rev_anchor_sec * out_rate as f64 / rate_scale).round() as i64 - 1
             } else {
-                (clip.source_start_sec * out_rate as f64 / rate_scale).round() as i64
+                (clip.source_start_sec() * out_rate as f64 / rate_scale).round() as i64
             };
             Some(raw.rem_euclid(buf_frames.max(1) as i64))
         };
@@ -397,21 +397,21 @@ pub(crate) fn build_snapshot(
         // Leading silence by **consumption direction** (as offline render): forward ss<0, reversed
         // se>D; Loop has none (negative source_start is a wrap anchor). Negative local offset =
         // silence first, then content.
-        let local_src_offset_frames: i64 = if clip.loop_enabled {
+        let local_src_offset_frames: i64 = if clip.loop_enabled() {
             0
-        } else if clip.reversed {
+        } else if clip.reversed() {
             let pr = playback_rate.max(1e-6);
             let decoded_dur_sec = decoded_total_frames as f64 / out_rate.max(1) as f64;
             // Compare the **raw** (unclamped) source_end with the media end: excess = silence.
-            let pre_silence_sec = (clip.source_end_sec - decoded_dur_sec).max(0.0) / pr;
+            let pre_silence_sec = (clip.source_end_sec() - decoded_dur_sec).max(0.0) / pr;
             if pre_silence_sec > 0.0 {
                 -((pre_silence_sec * out_rate as f64).round().max(0.0) as i64)
             } else {
                 0
             }
-        } else if clip.source_start_sec.is_finite() && clip.source_start_sec < 0.0 {
+        } else if clip.source_start_sec().is_finite() && clip.source_start_sec() < 0.0 {
             let pr = playback_rate.max(1e-6);
-            let pre_silence_sec = (-clip.source_start_sec) / pr;
+            let pre_silence_sec = (-clip.source_start_sec()) / pr;
             let frames = (pre_silence_sec * out_rate as f64).round().max(0.0) as i64;
             -frames
         } else {
@@ -426,12 +426,12 @@ pub(crate) fn build_snapshot(
         if let Some(params) = formant_params {
             // Loop: Formant over the whole file (natural order; direction is handled by mix's
             // anchor wrap, no pre-reversal); non-Loop keeps window slice + pre-reversal.
-            let slice_start = if clip.loop_enabled {
+            let slice_start = if clip.loop_enabled() {
                 0usize
             } else {
                 (src_start as usize).saturating_mul(2)
             };
-            let slice_end = if clip.loop_enabled {
+            let slice_end = if clip.loop_enabled() {
                 src_render.pcm.len()
             } else {
                 (src_end as usize)
@@ -442,14 +442,14 @@ pub(crate) fn build_snapshot(
                 &clip.id,
                 path,
                 out_rate,
-                if clip.loop_enabled {
+                if clip.loop_enabled() {
                     0.0
                 } else {
                     // Non-Loop: window start (forward=ss, reversed=se-len*r, clamp >=0), paired
                     // with the offline render key (mixdown / render_single_clip).
                     crate::state::clip_playback_window_sec(clip).0.max(0.0)
                 },
-                if clip.loop_enabled {
+                if clip.loop_enabled() {
                     // Same source as the precompute (compute_formant_cache_entry_for_clip), clip
                     // metadata first, so wav-header and decoded durations cannot straddle a 1 ms
                     // quantization boundary and the precompute never hits.
@@ -459,8 +459,8 @@ pub(crate) fn build_snapshot(
                     // Window end: forward derived (start+length*rate), reversed is the stored se.
                     crate::state::clip_playback_window_sec(clip).1
                 },
-                clip.reversed && !clip.loop_enabled,
-                clip.channel_mode,
+                clip.reversed() && !clip.loop_enabled(),
+                clip.channel_mode(),
                 // This domain feeds **raw** stereo (the mode is applied per frame at mix time);
                 // the offline domain is conditioned input, which differs under MonoLeft/MonoRight
                 // while mode is equal on both sides, so isolate with the preconditioned flag.
@@ -482,7 +482,7 @@ pub(crate) fn build_snapshot(
             let computed =
                 || -> Result<hifishifter_kernel::formant_cache::FormantCacheEntry, String> {
                     let mut clip_pcm = src_render.pcm[slice_start..slice_end].to_vec();
-                    if clip.reversed && !clip.loop_enabled {
+                    if clip.reversed() && !clip.loop_enabled() {
                         hifishifter_kernel::mixdown::reverse_interleaved_frames(&mut clip_pcm, 2);
                     }
                     hifishifter_kernel::formant_cache::get_or_compute_formant_audio(
@@ -507,7 +507,7 @@ pub(crate) fn build_snapshot(
                     };
                     src_start = 0;
                     src_end = src_render.frames as u64;
-                    if clip.loop_enabled {
+                    if clip.loop_enabled() {
                         // Formant keeps the duration: the anchor maps to a same-length buffer.
                         loop_anchor_frame = rescale_anchor(src_render.frames, 1.0);
                     }
@@ -529,7 +529,7 @@ pub(crate) fn build_snapshot(
                         };
                         src_end = src_render.frames as u64;
                         playback_rate_render = 1.0;
-                        if clip.loop_enabled {
+                        if clip.loop_enabled() {
                             // The stretched buffer covers D/rate s: scale the anchor by 1/rate.
                             loop_anchor_frame = rescale_anchor(src_render.frames, playback_rate);
                         }
@@ -548,12 +548,12 @@ pub(crate) fn build_snapshot(
             // Loop: the stretch target is the **whole file**, so the cache key is [0, file length],
             // sharing `clip_loop_wrap_total_sec` with schedule_stretch_jobs' job key (same
             // fallback chain, or no hit); non-Loop keeps window stretch.
-            let (key_start, key_end) = if clip.loop_enabled {
+            let (key_start, key_end) = if clip.loop_enabled() {
                 (0.0f64, crate::state::clip_loop_wrap_total_sec(clip))
             } else {
                 // Derived window: paired with the producer key in schedule_stretch_jobs above.
                 (
-                    clip.source_start_sec.max(0.0),
+                    clip.source_start_sec().max(0.0),
                     crate::state::clip_effective_source_end_sec(clip),
                 )
             };
@@ -571,7 +571,7 @@ pub(crate) fn build_snapshot(
                     src_start = 0;
                     src_end = src_render.frames as u64;
                     playback_rate_render = 1.0;
-                    if clip.loop_enabled {
+                    if clip.loop_enabled() {
                         // The stretched buffer covers D/rate s; scale the anchor by 1/rate.
                         loop_anchor_frame = rescale_anchor(src_render.frames, playback_rate);
                     }
@@ -759,20 +759,20 @@ pub(crate) fn build_snapshot(
                                 &hifishifter_kernel::synth_clip_cache::RenderedClipHashInput {
                                     clip_id: &clip.id,
                                     source_path,
-                                    source_file_mtime: clip.source_file_mtime,
-                                    source_file_fingerprint: clip.source_file_fingerprint,
+                                    source_file_mtime: clip.source_file_mtime(),
+                                    source_file_fingerprint: clip.source_file_fingerprint(),
                                     active_take_id: clip.active_take_id.as_deref(),
                                     renderer_id,
                                     start_frame,
                                     end_frame,
                                     sample_rate: out_rate,
                                     playback_rate,
-                                    reversed: clip.reversed,
-                                    loop_enabled: clip.loop_enabled,
-                                    channel_mode: clip.channel_mode,
+                                    reversed: clip.reversed(),
+                                    loop_enabled: clip.loop_enabled(),
+                                    channel_mode: clip.channel_mode(),
                                     source_range_q: (
-                                        (clip.source_start_sec * 1000.0).round() as i64,
-                                        (clip.source_end_sec * 1000.0).round() as i64,
+                                        (clip.source_start_sec() * 1000.0).round() as i64,
+                                        (clip.source_end_sec() * 1000.0).round() as i64,
                                     ),
                                     pitch_edit,
                                     pitch_orig: Some(pitch_orig),
@@ -794,7 +794,7 @@ pub(crate) fn build_snapshot(
                                         .map(|t| t.compose_enabled)
                                         .unwrap_or(false),
                                     scale_signature: scale_signature.as_str(),
-                                    source_file_size: clip.source_file_size,
+                                    source_file_size: clip.source_file_size(),
                                 },
                             );
                         if debug {
@@ -975,13 +975,13 @@ pub(crate) fn build_snapshot(
             // Non-Loop: the Formant buffer is pre-reversed, so direction is zeroed for forward
             // traversal. Loop: natural order, reversal comes from mix's anchor wrap (anchor - f);
             // zeroing it here would misplay reverse loops as forward loops from the file end.
-            reversed: if clip.loop_enabled {
-                clip.reversed
+            reversed: if clip.loop_enabled() {
+                clip.reversed()
             } else {
                 if formant_params.is_some() {
                     false
                 } else {
-                    clip.reversed
+                    clip.reversed()
                 }
             },
             playback_rate: playback_rate_render,

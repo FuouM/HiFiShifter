@@ -76,7 +76,7 @@ fn an_active_take_without_its_own_path_uses_the_clip_projection() {
     // The take-side path is missing but the clip projection (what render reads) remains.
     tl.clips[0].takes[0].source_path = None;
     assert_eq!(
-        tl.clips[0].source_path.as_deref(),
+        tl.clips[0].source_path().as_deref(),
         Some("C:/audio/x.wav"),
         "前提：投影里仍有源（渲染路径看得到）"
     );
@@ -129,7 +129,7 @@ fn a_clip_with_no_take_records_is_still_scannable_and_folds() {
         crate::state::TimelineState::populate_clip_file_metadata(&mut tl.clips[0]);
         tl.clips[0].takes.clear();
         tl.clips[0].active_take_id = None;
-        assert!(tl.clips[0].source_path.is_some(), "投影里仍有音频源");
+        assert!(tl.clips[0].source_path().is_some(), "投影里仍有音频源");
     }
 
     let selection = {
@@ -145,7 +145,7 @@ fn a_clip_with_no_take_records_is_still_scannable_and_folds() {
         let tl = state.timeline.lock_or_recover();
         assert_eq!(tl.clips[0].takes.len(), 1);
         assert_eq!(tl.clips[0].takes[0].channel_mode, 2);
-        assert_eq!(tl.clips[0].channel_mode, 2, "投影也要同步");
+        assert_eq!(tl.clips[0].channel_mode(), 2, "投影也要同步");
     }
     let _ = std::fs::remove_file(&path);
 }
@@ -157,7 +157,7 @@ fn a_blank_source_path_counts_as_having_no_source() {
     let policy = ChannelImportPolicy::default();
     let mut tl = timeline_with_take(Some(std::path::Path::new("C:/audio/z.wav")));
     tl.clips[0].takes[0].source_path = Some("   ".into());
-    tl.clips[0].source_path = None;
+    tl.clips[0].set_source_path(None);
     let selection = collect_targets(&tl, None, &policy, true, true);
     assert!(selection.targets.is_empty());
     assert_eq!(selection.eligibility.skipped_no_source, 1);
@@ -452,8 +452,8 @@ fn trimming_the_consumption_region_invalidates_the_verdict() {
     }
     {
         let mut tl = state.timeline.lock_or_recover();
-        tl.clips[0].source_start_sec = 0.25;
-        tl.clips[0].source_end_sec = 0.75;
+        tl.clips[0].set_source_start_sec(0.25);
+        tl.clips[0].set_source_end_sec(0.75);
         tl.clips[0].sync_take_from_flat();
     }
     let tl = state.timeline.lock_or_recover();
@@ -512,7 +512,7 @@ fn a_noop_pass_leaves_no_empty_undo_step() {
         crate::state::TimelineState::populate_clip_file_metadata(&mut tl.clips[0]);
         // Already in the target mode, record settled.
         tl.clips[0].takes[0].channel_mode = 2;
-        tl.clips[0].channel_mode = 2;
+        tl.clips[0].set_channel_mode(2);
     }
     let depth_before = state.history_depths().0;
 

@@ -21,7 +21,7 @@ became testable for the first time and this layer could move wholesale into `hif
 `take.rs` (`ClipTake`), `timeline.rs` (`TimelineState`, `ProjectState`), `history.rs` (undo
 history), `fingerprint.rs`, `track_params.rs`, `clip_geometry.rs` (`clip_*_sec` and loop
 placement), `scale.rs`, `kinds.rs`, `payloads.rs`, `serde_maps.rs` and `defaults.rs` (serde
-default helpers). The
+default helpers), `clip_projection.rs` (accessors for the active-take projection fields). The
 `impl TimelineState` methods live by domain in sibling files (Rust allows one type to be
 implemented across files; see `mod.rs`): `clips.rs` (clip commands), `takes.rs` (take commands),
 `params.rs` (parameter curves), `tracks.rs` (track commands), `tempo.rs` (tempo / project
@@ -221,6 +221,19 @@ once at the load boundary (`normalize_takes`) and writes the result into the cli
 afterwards reads one value. "Read live in the key" means each view reads **its own** copy of the
 fields (the render view's `source_path` is the ARA persistentID, the editor view's is the
 materialized analysis copy), which is exactly the source of "two keys for one content".
+
+## `clip_projection.rs`: active-take projection fields
+
+The `Clip` fields that mirror the active take (`source_path`, `source_start_sec`,
+`source_end_sec`, `gain`, `playback_rate`, `reversed`, `channel_mode`, `loop_enabled`,
+`content_id`, `midi_take`, `waveform_preview`, and the rest of the flat
+projection) are `pub(crate)`. Other crates read them through getters (`Copy` fields by value,
+the rest as `&Option<_>`) and write them through `set_<field>` setters. A setter writes only the
+flat projection, exactly like the old field assignment: the take stays the authority, so a
+writer that does not call `sync_take_from_flat()` loses the value on the next
+`normalize_takes()` (pinned by `clip_projection/tests.rs`). `set_content_identity` and
+`set_midi_take` remain the writers that update both copies. `Clip::default()` uses the serde
+defaults, so code outside the kernel builds a clip as `Clip::default()` plus setters.
 
 ## `Clip::set_content_identity`
 

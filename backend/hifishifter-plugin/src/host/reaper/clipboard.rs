@@ -148,14 +148,14 @@ fn target_for(
         .ok_or("foreign editor clip")?;
     let target = owner.host_edit_target(native)?.current(allowed)?;
     let g = &target.geometry;
-    if clip.reversed || !g.markers.is_empty() {
+    if clip.reversed() || !g.markers.is_empty() {
         return Err("reverse/nonlinear clip clipboard editing is unsupported".into());
     }
     for (actual, expected) in [
         (g.start_sec, clip.start_sec),
         (g.duration_sec, clip.length_sec),
-        (g.source_start_sec, clip.source_start_sec),
-        (g.playback_rate, clip.playback_rate as f64),
+        (g.source_start_sec, clip.source_start_sec()),
+        (g.playback_rate, clip.playback_rate() as f64),
     ] {
         if !host_value_compatible(actual, expected) {
             return Err("host clip changed before media operation; refresh required".into());
@@ -344,11 +344,11 @@ fn decode(bytes: &[u8]) -> Result<ClipboardItems, String> {
             || item.before.start_sec < data.origin_sec
             || !item.before.length_sec.is_finite()
             || item.before.length_sec <= 0.0
-            || !item.before.source_start_sec.is_finite()
-            || item.before.source_start_sec < 0.0
-            || !item.before.playback_rate.is_finite()
-            || item.before.playback_rate <= 0.0
-            || item.before.reversed
+            || !item.before.source_start_sec().is_finite()
+            || item.before.source_start_sec() < 0.0
+            || !item.before.playback_rate().is_finite()
+            || item.before.playback_rate() <= 0.0
+            || item.before.reversed()
         {
             return Err("invalid clipboard clip geometry".into());
         }
@@ -640,8 +640,8 @@ pub(crate) fn execute_paste(
         if [
             (actual.start_sec, item.start_sec),
             (actual.duration_sec, item.before.length_sec),
-            (actual.source_start_sec, item.before.source_start_sec),
-            (actual.playback_rate, item.before.playback_rate as f64),
+            (actual.source_start_sec, item.before.source_start_sec()),
+            (actual.playback_rate, item.before.playback_rate() as f64),
         ]
         .iter()
         .any(|(actual, expected)| !host_value_compatible(*actual, *expected))

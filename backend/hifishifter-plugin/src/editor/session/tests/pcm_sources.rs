@@ -56,8 +56,8 @@ fn long_host_source_loads_original_gui_through_shared_pcm_without_ipc_copy() {
         .timeline
         .lock_or_recover_ranked(sync::LockRank::Timeline);
     assert_eq!(timeline.clips[0].length_sec, seconds);
-    assert_eq!(timeline.clips[0].duration_frames, Some(frames as u64));
-    let path = timeline.clips[0].source_path.clone().unwrap();
+    assert_eq!(timeline.clips[0].duration_frames(), Some(frames as u64));
+    let path = timeline.clips[0].source_path().clone().unwrap();
     drop(timeline);
     use std::io::{Read, Seek};
     let mut wav = std::fs::File::open(path).unwrap();
@@ -286,7 +286,7 @@ fn host_move_without_local_generation_reapplies_and_reuses_analysis_file() {
         .timeline
         .lock_or_recover_ranked(sync::LockRank::Timeline)
         .clips[0]
-        .source_path
+        .source_path()
         .clone()
         .unwrap();
     let modified = wait_for_stable_mtime(
@@ -345,7 +345,7 @@ fn host_move_without_local_generation_reapplies_and_reuses_analysis_file() {
         .timeline
         .lock_or_recover_ranked(sync::LockRank::Timeline)
         .clips[0]
-        .source_path
+        .source_path()
         .clone()
         .unwrap();
     assert_eq!(after_path, before_path);
@@ -388,7 +388,7 @@ fn late_host_pcm_refreshes_existing_editor_without_model_change() {
         let mut timeline = editor
             .timeline
             .lock_or_recover_ranked(sync::LockRank::Timeline);
-        timeline.clips[0].source_path = None;
+        timeline.clips[0].set_source_path(None);
         for take in &mut timeline.clips[0].takes {
             take.source_path = None;
         }
@@ -410,7 +410,7 @@ fn late_host_pcm_refreshes_existing_editor_without_model_change() {
         .lock_or_recover_ranked(sync::LockRank::Timeline);
     let clip = &timeline.clips[0];
     let path = clip
-        .source_path
+        .source_path()
         .as_ref()
         .expect("late PCM must fill the visible clip");
     assert!(std::path::Path::new(path).is_file());

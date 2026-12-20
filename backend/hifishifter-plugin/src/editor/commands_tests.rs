@@ -207,7 +207,7 @@ fn timeline_payload_omits_redundant_waveforms_and_preserves_all_block_sources() 
             .timeline
             .lock_or_recover_ranked(sync::LockRank::Timeline);
         let mut clip = timeline.clips[0].clone();
-        clip.waveform_preview = Some(vec![0.1234567; 4096]);
+        clip.set_waveform_preview(Some(vec![0.1234567; 4096]));
         let notes = vec![hifishifter_kernel::midi_import::MidiNoteEvent {
             start_sec: 0.0,
             end_sec: 0.1,
@@ -217,7 +217,7 @@ fn timeline_payload_omits_redundant_waveforms_and_preserves_all_block_sources() 
             muted: false,
             release_velocity: 0,
         }];
-        clip.midi_note_data = Some(notes.clone());
+        clip.set_midi_note_data(Some(notes.clone()));
         clip.takes[0].midi_note_data = Some(notes);
         clip.takes[0].syllable_analysis =
             Some(hifishifter_kernel::pitch_analysis::TakeSyllableAnalysis {
@@ -853,7 +853,7 @@ fn source_preparation_returns_inventory_before_files_and_preserves_history() {
         .timeline
         .lock_or_recover_ranked(sync::LockRank::Timeline)
         .clips[0]
-        .source_path
+        .source_path()
         .as_ref()
         .is_some_and(|p| std::path::Path::new(p).is_file()));
     assert_eq!(

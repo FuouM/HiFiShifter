@@ -8,6 +8,7 @@
 
 mod clip;
 mod clip_geometry;
+mod clip_projection;
 mod defaults;
 mod fingerprint;
 mod history;

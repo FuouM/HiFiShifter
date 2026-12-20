@@ -472,7 +472,7 @@ fn host_edits_leave_the_authority_alone_when_the_lock_is_off() {
         let clip = &mut slot.as_mut().unwrap().clips[0];
         clip.start_sec = 3.0; // move
         clip.length_sec = 5.0; // split / trim
-        clip.playback_rate = 0.5; // stretch
+        clip.set_playback_rate(0.5); // stretch
     }
     let report = reconcile_geometry_once(&document);
     assert!(

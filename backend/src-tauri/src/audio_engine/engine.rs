@@ -1540,7 +1540,7 @@ struct ClipPreview<'a> {
 
 fn preview_clip_gain(clip: &crate::state::Clip, item: Option<f32>, take: Option<f32>) -> f32 {
     let item = gain::clamp_gain(item.unwrap_or(clip.clip_gain));
-    let take = gain::clamp_take_gain(take.unwrap_or(clip.gain));
+    let take = gain::clamp_take_gain(take.unwrap_or(clip.gain()));
     let product = item * take;
     if product.is_finite() {
         product.clamp(-gain::GAIN_PRODUCT_MAX, gain::GAIN_PRODUCT_MAX)
@@ -1992,28 +1992,28 @@ fn handle_update_timeline(s: &mut EngineWorkerState, tl: TimelineState) {
 
             let render_shape_changed = old_clip
                 .map(|old| {
-                    old.source_path != clip.source_path
+                    old.source_path() != clip.source_path()
                         || old.track_id != clip.track_id
-                        || (old.source_start_sec - clip.source_start_sec).abs() > 1e-6
-                        || (old.source_end_sec - clip.source_end_sec).abs() > 1e-6
-                        || (old.playback_rate - clip.playback_rate).abs() > 1e-6
-                        || old.reversed != clip.reversed
-                        || old.loop_enabled != clip.loop_enabled
+                        || (old.source_start_sec() - clip.source_start_sec()).abs() > 1e-6
+                        || (old.source_end_sec() - clip.source_end_sec()).abs() > 1e-6
+                        || (old.playback_rate() - clip.playback_rate()).abs() > 1e-6
+                        || old.reversed() != clip.reversed()
+                        || old.loop_enabled() != clip.loop_enabled()
                         // A channel-mode change alters the conditioning semantics (render input /
                         // fan-out / engine read mapping), like `reversed`: without it the engine
                         // sees no change and does not re-render.
-                        || old.channel_mode != clip.channel_mode
+                        || old.channel_mode() != clip.channel_mode()
                         || (old.length_sec - clip.length_sec).abs() > 1e-6
                         // Same-path file replacement: duration_frames / source_sample_rate and
                         // source_file_mtime (most reliable, set by replace_clip_sources). A moved
                         // position also changes the render window (`start_frame` is in the key);
                         // missing it pads with the PCM of the pre-move window.
                         || (old.start_sec - clip.start_sec).abs() > 1e-9
-                        || old.duration_frames != clip.duration_frames
-                        || old.source_sample_rate != clip.source_sample_rate
-                        || old.source_file_mtime != clip.source_file_mtime
+                        || old.duration_frames() != clip.duration_frames()
+                        || old.source_sample_rate() != clip.source_sample_rate()
+                        || old.source_file_mtime() != clip.source_file_mtime()
                         || old.active_take_id != clip.active_take_id
-                        || old.source_file_fingerprint != clip.source_file_fingerprint
+                        || old.source_file_fingerprint() != clip.source_file_fingerprint()
                         // Clip-level overrides (extra_curves / extra_params) replace the whole
                         // track-level params (`unwrap_or(&track)`), so compare them or stale
                         // effective params keep hitting the cache.
@@ -2026,19 +2026,19 @@ fn handle_update_timeline(s: &mut EngineWorkerState, tl: TimelineState) {
             // Collect paths whose old source-file caches need cleaning (when the source changed)
             let mut stale_source_paths: Vec<String> = Vec::new();
             if let Some(old) = old_clip {
-                let source_changed = old.source_path != clip.source_path
-                    || old.duration_frames != clip.duration_frames
-                    || old.source_sample_rate != clip.source_sample_rate
-                    || old.source_file_mtime != clip.source_file_mtime;
+                let source_changed = old.source_path() != clip.source_path()
+                    || old.duration_frames() != clip.duration_frames()
+                    || old.source_sample_rate() != clip.source_sample_rate()
+                    || old.source_file_mtime() != clip.source_file_mtime();
                 if source_changed {
                     // Old source path (also cleaned when it differs from the new one)
-                    if let Some(ref old_path) = old.source_path {
-                        if old.source_path != clip.source_path {
+                    if let Some(ref old_path) = old.source_path() {
+                        if old.source_path() != clip.source_path() {
                             stale_source_paths.push(old_path.clone());
                         }
                     }
                     // Current source path (even the same path may hold changed content)
-                    if let Some(ref cur_path) = clip.source_path {
+                    if let Some(ref cur_path) = clip.source_path() {
                         stale_source_paths.push(cur_path.clone());
                     }
                 }
@@ -2276,7 +2276,7 @@ fn handle_update_timeline(s: &mut EngineWorkerState, tl: TimelineState) {
             if !audible_tracks.contains(clip.track_id.as_str()) {
                 continue;
             }
-            let Some(source_path) = clip.source_path.as_ref() else {
+            let Some(source_path) = clip.source_path().as_ref() else {
                 continue;
             };
             let path = Path::new(source_path);
@@ -2368,7 +2368,7 @@ fn handle_stretch_ready(s: &mut EngineWorkerState, key: StretchKey) {
                 std::collections::HashSet::new();
             let root_by_track = tl.root_track_map();
             for clip in &tl.clips {
-                if let Some(src) = clip.source_path.as_deref() {
+                if let Some(src) = clip.source_path().as_deref() {
                     if std::path::Path::new(src) == key.path.as_path() {
                         // Push this clip's pitch data again (cut + resample from the full cache)
                         emit_clip_pitch_data_for_clip(app, tl, clip);
@@ -2617,9 +2617,9 @@ fn emit_clip_pitch_data_for_clip(
 /// source change needs re-analysis; trim/rate changes do not (the full cache does not miss) and
 /// `clip_pitch_data_needs_emit` resends the trimmed + resampled pitch data instead.
 fn clip_pitch_params_changed(old: &crate::state::Clip, new: &crate::state::Clip) -> bool {
-    old.source_path != new.source_path
+    old.source_path() != new.source_path()
         // Same-path replacement: a changed mtime means changed content, so re-analyse pitch
-        || old.source_file_mtime != new.source_file_mtime
+        || old.source_file_mtime() != new.source_file_mtime()
 }
 
 /// Whether this clip's `clip_pitch_data` must be resent. The criterion is the **visible window**

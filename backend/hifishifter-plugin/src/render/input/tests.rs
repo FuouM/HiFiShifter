@@ -165,16 +165,16 @@ fn a_loop_clip_asks_for_the_whole_media_only_when_it_wraps() {
     let mut input = windowed_fixture(SOURCE_FRAMES, 0.0, 0.0);
     let timeline = input.timeline.as_mut().unwrap();
     let clip = &mut timeline.clips[0];
-    clip.loop_enabled = true;
+    clip.set_loop_enabled(true);
     clip.length_sec = 0.1;
-    clip.source_start_sec = 0.2; // 0.2 s + 0.1 s = 0.3 s, no wrap past the end
+    clip.set_source_start_sec(0.2); // 0.2 s + 0.1 s = 0.3 s, no wrap past the end
     let pcm = input.sources.get("source").unwrap();
     let want = source_frame_window(timeline, "source", pcm, (0.0, 1.0)).unwrap();
     assert_eq!(want.start, 8_820, "0.2 s 处的回绕锚点");
     assert_eq!(want.len(), 4_410, "0.1 s 的消费量，没有跨媒体末端");
     // Push the anchor to the end: after wrapping the frames are [a, D) U [0, b), not one range.
     let clip = &mut timeline.clips[0];
-    clip.source_start_sec = 0.95;
+    clip.set_source_start_sec(0.95);
     let pcm = input.sources.get("source").unwrap();
     let want = source_frame_window(timeline, "source", pcm, (0.0, 1.0)).unwrap();
     assert_eq!(want, 0..SOURCE_FRAMES, "跨末端时必须退化成整份媒体");
@@ -1154,8 +1154,8 @@ fn a_midi_only_timeline_is_expected_silence() {
     for clip in &mut timeline.clips {
         // A MIDI take can carry a source_path but produces no audio: the criterion must be
         // midi_content_kind, not source_path.
-        clip.source_path = Some("imported.mid".into());
-        clip.midi_note_data = Some(Vec::new());
+        clip.set_source_path(Some("imported.mid".into()));
+        clip.set_midi_note_data(Some(Vec::new()));
     }
     let input = RenderInput {
         timeline: Some(timeline),
@@ -1184,7 +1184,7 @@ fn an_audio_timeline_is_not_silence() {
         timeline
             .clips
             .iter()
-            .any(|clip| clip.source_path.is_some() && clip.midi_content_kind().is_none()),
+            .any(|clip| clip.source_path().is_some() && clip.midi_content_kind().is_none()),
         "夹具必须是一条真正的音频 clip，否则这条测试什么也没证明"
     );
     let input = RenderInput {

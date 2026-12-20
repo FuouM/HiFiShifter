@@ -146,7 +146,7 @@ fn a_pending_placeholder_adopts_the_assembled_source() {
     assert_eq!(editor.clips.len(), 1);
     assert_eq!(editor.clips[0].id, id);
     assert!(
-        editor.clips[0].source_path.is_none(),
+        editor.clips[0].source_path().is_none(),
         "夹具前提：第一轮必须是占位（装配还没产出这条 clip）"
     );
 
@@ -169,7 +169,7 @@ fn a_pending_placeholder_adopts_the_assembled_source() {
     document.present_host_inventory(&mut editor, "");
     assert_eq!(editor.clips.len(), 1, "升级不得再造一条副本 clip");
     assert_eq!(
-        editor.clips[0].source_path.as_deref(),
+        editor.clips[0].source_path().as_deref(),
         Some("ara://pasted"),
         "占位必须采用装配结果里的媒体身份，否则界面永远显示“正在等待宿主完成音频分配”"
     );
@@ -223,7 +223,7 @@ fn adoption_never_borrows_across_a_take_switch() {
     });
     assert!(!adopted, "active take 不同就不许借");
     assert!(
-        placeholder.source_path.is_none(),
+        placeholder.source_path().is_none(),
         "宁可显示占位，也不能把另一条 take 的采样挂上来"
     );
 }

@@ -159,9 +159,9 @@ fn imports_and_splits_real_audio_with_source_coordinates_and_persisted_takes() {
     let mut clips = tl.clips.clone();
     clips.sort_by(|a, b| a.start_sec.total_cmp(&b.start_sec));
     assert!((clips[0].length_sec - 0.1).abs() < 1e-6);
-    assert!((clips[1].source_start_sec - 0.22).abs() < 1e-6);
-    assert!((clips[1].active_take().source_start_sec - clips[1].source_start_sec).abs() < 1e-6);
-    assert!((clips[1].playback_rate - 2.0).abs() < 1e-6);
+    assert!((clips[1].source_start_sec() - 0.22).abs() < 1e-6);
+    assert!((clips[1].active_take().source_start_sec - clips[1].source_start_sec()).abs() < 1e-6);
+    assert!((clips[1].playback_rate() - 2.0).abs() < 1e-6);
 }
 
 #[test]
@@ -240,9 +240,9 @@ fn playback_rate_contract_matches_kernel_and_rejects_silent_clamping() {
         let clip_id = ids["rate_test"].as_str().unwrap();
         let clip = out.clips.iter().find(|clip| clip.id == clip_id).unwrap();
         assert!(
-            (clip.playback_rate - rate).abs() <= f32::EPSILON,
+            (clip.playback_rate() - rate).abs() <= f32::EPSILON,
             "requested {rate}, got {}",
-            clip.playback_rate
+            clip.playback_rate()
         );
     }
 }

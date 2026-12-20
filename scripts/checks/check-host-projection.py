@@ -43,9 +43,9 @@ PROTECTED = {
     'length_sec': r'&mut clip\.length_sec',
     'snap_offset_sec': r'&mut clip\.snap_offset_sec',
     'playback_rate': r'clip\.normalize_takes\(\)',
-    'reversed': r'clip\.reversed\s*=',
-    'loop_enabled': r'clip\.loop_enabled\s*=',
-    'channel_mode': r'clip\.channel_mode\s*=',
+    'reversed': r'clip\.set_reversed\(',
+    'loop_enabled': r'clip\.set_loop_enabled\(',
+    'channel_mode': r'clip\.set_channel_mode\(',
     'muted': r'clip\.muted\s*=',
     'group_id': r'clip\.group_id\s*=',
     'clip_gain': r'write_item_gain\(clip',
@@ -57,7 +57,9 @@ PROJECTIONS = (
     'project_host_take_facts_locked',
 )
 
-ASSIGN = re.compile(r'\b(?:clip|take)\.(%s)\s*=' % '|'.join(PROTECTED))
+ASSIGN = re.compile(
+    r'\b(?:clip|take)\.(?:(%s)\s*=(?!=)|set_(%s)\()' % ('|'.join(PROTECTED), '|'.join(PROTECTED))
+)
 
 
 def function_body(src, name):
@@ -110,7 +112,7 @@ def main() -> int:
         for match in ASSIGN.finditer(body):
             problems.append(
                 f'{name}:{line_of(workspace, start + match.start())}: writes '
-                f'clip.{match.group(1)} directly; route it through HostFacts::project'
+                f'clip.{match.group(1) or match.group(2)} directly; route it through HostFacts::project'
             )
 
     if problems:

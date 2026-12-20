@@ -444,7 +444,7 @@ impl EditorSession {
         for clip in &mut timeline.clips {
             if !restore {
                 // Collect: only clips in this round's inventory that have a source are candidates.
-                if let (Some(take), true) = (actual.get(&clip.id), clip.source_path.is_some()) {
+                if let (Some(take), true) = (actual.get(&clip.id), clip.source_path().is_some()) {
                     cache.insert(clip.id.clone(), (take.clone(), clip.clone(), 0));
                 }
                 continue;
@@ -454,28 +454,32 @@ impl EditorSession {
             // reuses an old waveform. Recovery criterion: "this clip has no waveform now", not
             // "it has no source" (after un-mute `source_path` is restored while the cache was
             // evicted, leaving a clip with source but no waveform).
-            if !clip.waveform_preview.as_ref().is_none_or(|p| p.is_empty()) {
+            if !clip
+                .waveform_preview()
+                .as_ref()
+                .is_none_or(|p| p.is_empty())
+            {
                 continue;
             }
             if let Some((_, old, _)) = cache.get(&clip.id) {
                 // Do not overwrite an existing source (the cache path may be older); fill gaps.
-                if clip.source_path.is_none() {
-                    clip.source_path = old.source_path.clone();
+                if clip.source_path().is_none() {
+                    clip.set_source_path(old.source_path().clone());
                 }
-                clip.duration_sec = old.duration_sec;
-                clip.duration_frames = old.duration_frames;
-                clip.source_sample_rate = old.source_sample_rate;
-                clip.source_channels = old.source_channels;
-                clip.waveform_preview = old.waveform_preview.clone();
+                clip.set_duration_sec(old.duration_sec());
+                clip.set_duration_frames(old.duration_frames());
+                clip.set_source_sample_rate(old.source_sample_rate());
+                clip.set_source_channels(old.source_channels());
+                clip.set_waveform_preview(old.waveform_preview().clone());
                 for current in &mut clip.takes {
                     if current.source_path.is_none() {
-                        current.source_path = old.source_path.clone();
+                        current.source_path = old.source_path().clone();
                     }
-                    current.duration_sec = old.duration_sec;
-                    current.duration_frames = old.duration_frames;
-                    current.source_sample_rate = old.source_sample_rate;
-                    current.source_channels = old.source_channels;
-                    current.waveform_preview = old.waveform_preview.clone();
+                    current.duration_sec = old.duration_sec();
+                    current.duration_frames = old.duration_frames();
+                    current.source_sample_rate = old.source_sample_rate();
+                    current.source_channels = old.source_channels();
+                    current.waveform_preview = old.waveform_preview().clone();
                 }
                 continue;
             }
@@ -492,17 +496,17 @@ impl EditorSession {
             };
             // Do not overwrite an existing source: `facts.source_id` is an ARA persistent id, not
             // a file path; only usable when the clip has no source at all.
-            if clip.source_path.is_none() {
-                clip.source_path = Some(facts.source_id.clone());
+            if clip.source_path().is_none() {
+                clip.set_source_path(Some(facts.source_id.clone()));
             }
-            clip.source_sample_rate = Some(facts.sample_rate);
-            clip.source_channels = Some(facts.channels);
-            clip.duration_frames = Some(facts.frames as u64);
-            clip.duration_sec = Some(if facts.sample_rate == 0 {
+            clip.set_source_sample_rate(Some(facts.sample_rate));
+            clip.set_source_channels(Some(facts.channels));
+            clip.set_duration_frames(Some(facts.frames as u64));
+            clip.set_duration_sec(Some(if facts.sample_rate == 0 {
                 0.0
             } else {
                 facts.frames as f64 / f64::from(facts.sample_rate)
-            });
+            }));
             for current in &mut clip.takes {
                 facts.apply(current);
             }
@@ -513,7 +517,11 @@ impl EditorSession {
         let missing = timeline
             .clips
             .iter()
-            .filter(|clip| clip.waveform_preview.as_ref().is_none_or(|p| p.is_empty()))
+            .filter(|clip| {
+                clip.waveform_preview()
+                    .as_ref()
+                    .is_none_or(|p| p.is_empty())
+            })
             .map(|clip| {
                 clip.id
                     .strip_prefix(&self.namespace)
@@ -525,7 +533,11 @@ impl EditorSession {
         let missing_total = timeline
             .clips
             .iter()
-            .filter(|clip| clip.waveform_preview.as_ref().is_none_or(|p| p.is_empty()))
+            .filter(|clip| {
+                clip.waveform_preview()
+                    .as_ref()
+                    .is_none_or(|p| p.is_empty())
+            })
             .count();
         // Edge triggered: called twice per publish (payload, render); dedupe by verdict.
         hifishifter_kernel::log_limiter::emit_on_change(

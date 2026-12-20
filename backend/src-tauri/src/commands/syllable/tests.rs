@@ -92,12 +92,12 @@ fn game_completion_rejects_changed_source_or_take() {
     let mut live = timeline();
     live.clips[0].normalize_takes();
     let digest = source_digest(&live.clips[0], 5.0);
-    live.clips[0].source_path = Some("changed.wav".into());
+    live.clips[0].set_source_path(Some("changed.wav".into()));
     assert!(
         commit_analysis_metadata(&mut live, "clip", "take", &digest, 5.0, (0.0, 1.0), None)
             .is_err()
     );
-    live.clips[0].source_path = Some("a.wav".into());
+    live.clips[0].set_source_path(Some("a.wav".into()));
     assert!(commit_analysis_metadata(
         &mut live,
         "clip",

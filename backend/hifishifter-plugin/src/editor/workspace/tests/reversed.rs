@@ -66,9 +66,9 @@ fn a_reversed_clip_without_authorized_media_still_restores_its_forward_window() 
         "takes":[{"id":"take","source_start_sec":0.75,"source_end_sec":1.75}]
     }))
     .unwrap();
-    unclaimed.duration_sec = None;
-    unclaimed.duration_frames = None;
-    unclaimed.source_sample_rate = None;
+    unclaimed.set_duration_sec(None);
+    unclaimed.set_duration_frames(None);
+    unclaimed.set_source_sample_rate(None);
     for take in &mut unclaimed.takes {
         take.duration_sec = None;
         take.duration_frames = None;
@@ -166,7 +166,7 @@ fn derive_split_media_lends_the_parent_media_only_to_a_sourceless_right_half() {
         .find(|clip| clip.id == "ara-item-{R}")
         .unwrap();
     assert_eq!(
-        right.source_path.as_deref(),
+        right.source_path().as_deref(),
         Some("shared-source"),
         "无源右半段必须借到父段媒体（渲染路径过去没有这一步）"
     );
@@ -183,7 +183,7 @@ fn derive_split_media_lends_the_parent_media_only_to_a_sourceless_right_half() {
         .iter()
         .find(|clip| clip.id == "ara-item-{O}")
         .unwrap();
-    assert_eq!(own.source_path.as_deref(), Some("own-source"));
+    assert_eq!(own.source_path().as_deref(), Some("own-source"));
     document.close();
 }
 
@@ -257,23 +257,23 @@ fn reversed_facts_project_onto_a_namespaced_editor_timeline() {
     let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         document.project_host_take_facts_locked(&mut editor);
         let clip = &editor.clips[0];
-        assert!(clip.reversed, "方向必须投影到带前缀的时间线上");
+        assert!(clip.reversed(), "方向必须投影到带前缀的时间线上");
         assert!(
-            (clip.source_start_sec - 0.25).abs() < 1e-9,
+            (clip.source_start_sec() - 0.25).abs() < 1e-9,
             "镜像必须复原成正向起点，got {}",
-            clip.source_start_sec
+            clip.source_start_sec()
         );
         assert!(
-            (clip.source_end_sec - 1.25).abs() < 1e-9,
+            (clip.source_end_sec() - 1.25).abs() < 1e-9,
             "镜像必须复原成正向终点，got {}",
-            clip.source_end_sec
+            clip.source_end_sec()
         );
 
         // Idempotent: repeated projection must not accumulate mirroring.
         document.project_host_take_facts_locked(&mut editor);
         let clip = &editor.clips[0];
-        assert!((clip.source_start_sec - 0.25).abs() < 1e-9);
-        assert!((clip.source_end_sec - 1.25).abs() < 1e-9);
+        assert!((clip.source_start_sec() - 0.25).abs() < 1e-9);
+        assert!((clip.source_end_sec() - 1.25).abs() < 1e-9);
     }));
     document.close();
     drop(model);

@@ -1506,7 +1506,7 @@ impl DocumentSession {
         let loops = assembly
             .clips
             .iter()
-            .filter(|clip| clip.loop_enabled)
+            .filter(|clip| clip.loop_enabled())
             .count();
         // Consecutive unclaimed rounds (see `unbound_streaks`); a deferred round does not count.
         let unbound = self.track_unbound_streaks(assembly, rows, deferred);
@@ -1547,7 +1547,7 @@ impl DocumentSession {
         }
         // Loop clips get their own line (an unknown period makes the kernel stop looping, which
         // looks like "no host audio"); deduplicated on the id + period key.
-        for clip in assembly.clips.iter().filter(|clip| clip.loop_enabled) {
+        for clip in assembly.clips.iter().filter(|clip| clip.loop_enabled()) {
             hifishifter_kernel::log_limiter::emit_on_change(
                 log::Level::Debug,
                 "ara.loop-clip",
@@ -2321,7 +2321,7 @@ impl DocumentSession {
         let analysis_capable = timeline
             .clips
             .iter()
-            .filter_map(|clip| clip.source_path.as_deref())
+            .filter_map(|clip| clip.source_path().as_deref())
             .any(hifishifter_kernel::pitch_analysis::cache::source_path_is_readable);
         // All zeros is not ready (it would defeat the `is_empty` guard of `mixdown` and give
         // silence / pure breath); at least one non-zero sample is required.
@@ -2472,7 +2472,7 @@ impl DocumentSession {
             .clips
             .iter()
             .flat_map(|clip| {
-                std::iter::once(&clip.source_path)
+                std::iter::once(clip.source_path())
                     .chain(clip.takes.iter().map(|take| &take.source_path))
             })
             .filter_map(Option::as_ref)
@@ -4386,7 +4386,7 @@ impl DocumentSession {
                 let mut geometry = ClipGeometry::from_clip(clip, &root, key);
                 if geometry.source_id.is_empty() {
                     geometry.source_id = clip
-                        .source_path
+                        .source_path()
                         .clone()
                         .unwrap_or_else(|| format!("identity:{}", clip.id));
                 }
@@ -5809,7 +5809,7 @@ impl DocumentSession {
                 timeline
                     .clips
                     .iter()
-                    .filter(|clip| clip.source_path.is_some())
+                    .filter(|clip| clip.source_path().is_some())
                     .count()
             });
             (clips, with_source)

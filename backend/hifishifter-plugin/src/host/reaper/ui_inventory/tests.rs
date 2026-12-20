@@ -58,7 +58,7 @@ fn ui_inventory_keeps_muted_item_and_empty_track_without_audio_assignments() {
     assert_eq!(timeline.clips.len(), 1);
     assert!(timeline.clips[0].muted);
     assert!(
-        timeline.clips[0].source_path.is_none(),
+        timeline.clips[0].source_path().is_none(),
         "显示占位不得未经ARA授权读取文件PCM"
     );
     fixture.inventory_empty.set(true);
@@ -347,7 +347,7 @@ fn loop_source_is_read_from_the_item_and_projected() {
     document.present_host_inventory(&mut timeline, "ui-");
     let clip = &timeline.clips[0];
     assert!(
-        clip.loop_enabled,
+        clip.loop_enabled(),
         "loop must reach the flat clip projection"
     );
     assert!(
@@ -437,7 +437,7 @@ fn a_claimed_item_presents_exactly_one_clip() {
     let ids: Vec<&str> = timeline.clips.iter().map(|clip| clip.id.as_str()).collect();
     assert_eq!(ids, vec![format!("ui-ara-item-{item_id}").as_str()]);
     assert_eq!(
-        timeline.clips[0].source_path.as_deref(),
+        timeline.clips[0].source_path().as_deref(),
         Some("ara://source"),
         "真 clip 的媒体身份不得被清单刷新剥掉"
     );
@@ -884,7 +884,7 @@ fn an_authorized_take_keeps_its_media_through_inventory_rebuild() {
     let clip = &timeline.clips[0];
     assert_eq!(clip.takes.len(), 3, "宿主清单的三个 take 都要出现");
     assert_eq!(
-        clip.source_path.as_deref(),
+        clip.source_path().as_deref(),
         Some("authorized-source"),
         "授权媒体必须活过清单重建"
     );
@@ -924,7 +924,7 @@ fn an_authorized_take_keeps_its_media_through_inventory_rebuild() {
     document.present_host_inventory(&mut again, "ui-");
     assert_eq!(again.clips[0].takes.len(), 4, "重建必须跟上宿主");
     assert!(
-        again.clips[0].source_path.is_none(),
+        again.clips[0].source_path().is_none(),
         "active take 换过之后不得沿用旧授权媒体"
     );
     assert!(again.clips[0]
@@ -978,7 +978,7 @@ fn media_is_not_withheld_when_the_authorization_record_is_missing() {
         .unwrap();
     document.present_host_inventory(&mut timeline, "ui-");
     assert_eq!(
-        timeline.clips[0].source_path.as_deref(),
+        timeline.clips[0].source_path().as_deref(),
         Some("authorized-source"),
         "记录缺席只说明这一刻观察不到，不说明宿主撤销了授权：\
              把它当成撤销会一次性剥掉全部 clip 的源（重开工程后全屏'等待宿主音频'）"
@@ -995,7 +995,7 @@ fn media_is_not_withheld_when_the_authorization_record_is_missing() {
     };
     document.present_host_inventory(&mut again, "ui-");
     assert!(
-        again.clips[0].source_path.is_none(),
+        again.clips[0].source_path().is_none(),
         "记录存在却对不上 = 宿主真的换了 take，必须继续拦"
     );
     document.close();
@@ -1048,7 +1048,7 @@ fn a_take_switch_to_the_same_file_keeps_the_authorized_media() {
         .unwrap();
     document.present_host_inventory(&mut timeline, "ui-");
     assert_eq!(
-        timeline.clips[0].source_path.as_deref(),
+        timeline.clips[0].source_path().as_deref(),
         Some("authorized-source"),
         "同文件的 take 切换必须保住授权媒体（文件路径回退）"
     );
@@ -1093,7 +1093,7 @@ fn a_channel_mode_change_survives_the_inventory_rebuild() {
     let mut timeline = hifishifter_kernel::state::TimelineState::default();
     timeline.tracks.clear();
     document.present_host_inventory(&mut timeline, "ui-");
-    assert_eq!(timeline.clips[0].channel_mode, 2);
+    assert_eq!(timeline.clips[0].channel_mode(), 2);
 
     fixture.set_value("I_CHANMODE", 3.);
     let refreshed = host.ui_track(&|| true).unwrap();
@@ -1105,7 +1105,8 @@ fn a_channel_mode_change_survives_the_inventory_rebuild() {
     .insert(refreshed.guid.clone(), refreshed);
     document.present_host_inventory(&mut timeline, "ui-");
     assert_eq!(
-        timeline.clips[0].channel_mode, 3,
+        timeline.clips[0].channel_mode(),
+        3,
         "声道模式必须跟着宿主走，不能停在旧值"
     );
     assert!(

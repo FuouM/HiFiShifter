@@ -1205,8 +1205,8 @@ fn host_region_update_changes_the_mapped_clip() {
     let clip = &timeline.clips[0];
     assert_eq!(clip.start_sec, 5.0);
     assert_eq!(clip.length_sec, 3.0);
-    assert_eq!(clip.source_start_sec, 0.25);
-    assert_eq!(clip.playback_rate, 0.5);
+    assert_eq!(clip.source_start_sec(), 0.25);
+    assert_eq!(clip.playback_rate(), 0.5);
     assert_eq!(clip.name, "moved");
     assert!(
         timeline.tracks.iter().all(|track| track.pitch_analysis_algo

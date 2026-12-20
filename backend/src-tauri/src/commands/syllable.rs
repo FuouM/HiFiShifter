@@ -109,7 +109,7 @@ fn emit_syllable_result(state: &AppState, reply: &ClipSyllableAnalysisPayload, p
             .clips
             .iter()
             .find(|clip| clip.id == reply.clip_id)
-            .and_then(|clip| clip.source_path.clone())
+            .and_then(|clip| clip.source_path().clone())
     });
     if let Some(app) = state.app_handle.get() {
         if let Ok(mut event) = serde_json::to_value(reply) {
@@ -224,7 +224,7 @@ fn analyze_clip_syllables_inner(
     let digest = source_digest(&clip, fp);
 
     // MIDI content already has exact note boundaries; do not overwrite them with audio estimates.
-    if take.midi_note_data.as_ref().is_some_and(|n| !n.is_empty()) || clip.source_path.is_none() {
+    if take.midi_note_data.as_ref().is_some_and(|n| !n.is_empty()) || clip.source_path().is_none() {
         set_syllable_analysis_progress(None);
         let window =
             hifishifter_kernel::param_blocks::projection::clip_audible_source_window(&clip);
@@ -274,7 +274,7 @@ fn analyze_clip_syllables_inner(
     let windows = [(window.0.min(window.1), window.0.max(window.1))];
     let game = hifishifter_kernel::game_onnx::resolve_model_dir().map(|dir| {
         hifishifter_kernel::game_onnx::analyze_source_windows(
-            std::path::Path::new(clip.source_path.as_deref().unwrap_or("")),
+            std::path::Path::new(clip.source_path().as_deref().unwrap_or("")),
             &dir,
             &windows,
             hifishifter_kernel::game_onnx::GAME_WINDOW_PAD_SEC,
