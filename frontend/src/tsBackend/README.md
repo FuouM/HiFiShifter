@@ -12,10 +12,20 @@ is checked against the Rust kernel on shared fixtures.
 | `serde/`          | serde + the kernel's types       | Generated schema of every kernel type the backend reads or writes (`kernelSchema.gen.ts`, interfaces in `kernelTypes.gen.ts`), readers for JSON and MessagePack (`wire.ts`), the schema-driven reader/writer (`codec.ts`), writers with serde_json / rmp-serde output (`ser.ts`), the hand-written serde impls (`manualCodecs.ts`). |
 | `kernel/`         | `backend/hifishifter-kernel/src` | Model operations, one file per Rust module (`clip.ts` = `state/model/clip.rs` ...). Function names follow the Rust methods in camelCase.                                                                                                                                                                                            |
 | `kernel/project/` | `src/project/`                   | Project file load, version migrations, save preparation, media paths.                                                                                                                                                                                                                                                               |
+| `session/`        | `src-tauri/src/state`, commands  | The application state (`Session` = `AppState`: timeline, project record, undo history, revisions, events), the project commands, and the command table the transport calls (`commands.ts`, keyed by registry name).                                                                                                                 |
 
 The kernel reaches the machine through `HostFs` (`kernel/host.ts`): file metadata and bytes,
 and the platform's path rules (`PathOps`, Rust `std::path` semantics for POSIX and Windows).
 `memoryFs.ts` is the in-memory implementation used by tests.
+
+## Transport
+
+`services/ipc/transport.tsBackend.ts` is the frontend side: `installTsBackend(createTsBackend(host))`
+(from `session/backend.ts`) makes `invoke()` and `hostEvents.listen()` go to the TS backend
+instead of Tauri. Arguments go through the registry as for Tauri, so a handler reads the named
+arguments of the Rust command of the same name; replies are built as the WebView receives them
+from Tauri (`serde/ipcValue.ts`: f32 at f32 precision, skipped fields absent). Commands without
+a handler fail with "not ported yet".
 
 ## Values
 
@@ -40,6 +50,8 @@ f32 fields hold `Math.fround` values and f32 arithmetic is rounded once per oper
 | `ts_port_serde.rs`                                             | `fixtures/ts-port/serde-samples.json`                              | `serde/serdeSamples.parity.test.ts`, `kernel/midiTake.test.ts` |
 | `project_file_golden.rs`                                       | `fixtures/projects/*.{opened,resaved}.json`                        | `kernel/project/projectFile.golden.test.ts`                    |
 | `project_file_golden.rs` (`projects_saved_by_the_ts_port_...`) | `fixtures/ts-port/ts-saved-projects.json` (written by the TS test) | same                                                           |
+| `ipc_payload_golden.rs`                                        | `fixtures/ipc/timeline_state.json`                                 | `kernel/payload.golden.test.ts`                                |
+| `ts_port_history.rs`                                           | `fixtures/ts-port/history-trace.json`                              | `kernel/history.parity.test.ts`                                |
 
 Regenerate fixtures after an intended change: `HFS_UPDATE_TS_PORT_FIXTURES=1` for the Rust
 test and for `projectFile.golden.test.ts`, `HFS_UPDATE_PROJECT_GOLDENS=1` for the project

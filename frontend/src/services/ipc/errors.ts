@@ -3,7 +3,7 @@
 import { PluginInvokeError } from "../pluginHost";
 
 /** Which transport carried a failed call. */
-export type InvokeMode = "plugin" | "tauri" | "mock" | "none";
+export type InvokeMode = "plugin" | "tauri" | "ts" | "mock" | "none";
 
 export class BackendInvokeError extends Error {
     public readonly mode: InvokeMode;
