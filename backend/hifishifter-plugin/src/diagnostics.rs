@@ -17,7 +17,12 @@
 //! 覆盖顺序：`HIFISHIFTER_PLUGIN_LOG`（精确落点，一个**文件**路径）>
 //! `HIFISHIFTER_LOG_DIR`（与 App 同名同义的**目录**）> 平台默认。
 
-use crate::sync::MutexExt;
+// Every lock in this module is logger state, reached from `FileLogger::log`. It must
+// not report slow waits: plugin-core's `lock_or_recover` logs a waited-too-long line
+// while still holding the guard, and that line re-enters `FileLogger::log` and locks
+// the same mutex on the same thread -- a self-deadlock under contention. The kernel
+// helper recovers poison without reporting.
+use hifishifter_kernel::sync::MutexExt;
 use hifishifter_kernel::log_policy::{self, LogPolicy};
 use hifishifter_kernel::logfile::{self, RotatingLog};
 use std::path::{Path, PathBuf};
