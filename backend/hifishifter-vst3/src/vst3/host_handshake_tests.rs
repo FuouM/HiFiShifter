@@ -1,34 +1,22 @@
-//! 宿主握手回归：**代数协商 → 文档控制器**。
+//! Host handshake regression: generation negotiation -> document controller.
 //!
-//! 【为什么单独一组】这条链上有三个"静默失败"叠在一起，任一处出问题都表现为
-//! "宿主崩在自己的代码里"：
-//!
-//! 1. `initializeARAWithConfiguration` 的 C ABI 返回 **void** —— 我们拒了宿主，
-//!    宿主无从得知；
-//! 2. 库把拒绝的结果折叠成 `createDocumentControllerWithDocument` 返回 **null**
-//!    （`factory.rs` 的 `.ok()` + `unwrap_or(null)`）；
-//! 3. 宿主**不检查**这个 null —— 它会拿着它写字段。
-//!
-//! Cubase 15 实测就是这样：插入为 ARA 插件后，`araservice.dll` 内以空指针 + 0xB0
-//! 写入崩溃（异常 `0xc0000005`，参数 `[1, 0xb0]`，两次 dump 同一偏移），而我们的
-//! 模块既不在调用栈上、也不在崩溃进程的模块表里。
-//!
-//! 本组用例按**宿主的方式**驱动真实工厂（不是调库的内部函数），把"宿主请求的每一代
-//! 都必须拿到真实控制器"钉死。
+//! Three silent failures stack on this chain: `initializeARAWithConfiguration` returns void, the
+//! library folds a rejection into a null `createDocumentControllerWithDocument` result, and the host
+//! does not check that null and writes through it (Cubase 15 crashed with a null pointer write in
+//! `araservice.dll` this way). These cases drive the real factory the way a host does and pin "every
+//! generation the host requests must get a real controller".
 
 use ara2_bridge::core::ApiGeneration;
 use ara2_bridge::plugin::{Factory, FactoryBuilder, PluginBuilder};
 use ara2_bridge::sys::{ARADocumentControllerInstance, ARADocumentProperties};
 
-/// 生产配置里声明的代数区间（从**运行时工厂记录**读回，与 `runtime.rs` 同源）。
-///
-/// 【为什么不写字面量】这组用例的全部意义是"声明区间要覆盖宿主会请求的代数"。把区间
-/// 抄成字面量，`runtime.rs` 一改窄用例就会假通过 —— 那正是这次要防的回归。
+/// The generation range declared in the production configuration, read back from the runtime
+/// factory record (same source as `runtime.rs`, never copied as a literal).
 fn advertised_range() -> (ApiGeneration, ApiGeneration) {
     let runtime = hifishifter_plugin::runtime::runtime().expect("进程级 ARA 运行时必须可建");
-    // SAFETY: 工厂泄漏到进程结束；`ARAFactory` 是紧凑结构，整份拷出来再读字段。
+    // SAFETY: the factory is leaked until process end; `ARAFactory` is packed, so copy it out whole.
     let raw = unsafe { std::ptr::read_unaligned(runtime.factory.factory_raw()) };
-    // 按值读出（对 packed 字段取引用是 UB，见 `factory_declaration_tests` 的同款说明）。
+    // Read by value (referencing packed fields is UB, see `factory_declaration_tests`).
     let lowest = raw.lowestSupportedApiGeneration;
     let highest = raw.highestSupportedApiGeneration;
     (
@@ -37,10 +25,9 @@ fn advertised_range() -> (ApiGeneration, ApiGeneration) {
     )
 }
 
-/// 造一个与生产同配置（同代数区间）的工厂，供本组用例逐个代数驱动。
-///
-/// 【为什么不用 `runtime()` 的单例工厂】`initialize` 对一个工厂只能成功一次
-/// （`factory is already initialized`），而本组要逐个代数各驱动一次。
+/// Builds a factory with the production configuration (same generation range) for these cases. The
+/// singleton factory of `runtime()` cannot be reused because `initialize` succeeds only once per
+/// factory.
 fn probe_factory() -> &'static Factory {
     let (lowest, highest) = advertised_range();
     Box::leak(Box::new(
@@ -64,7 +51,8 @@ fn probe_factory() -> &'static Factory {
     ))
 }
 
-/// 按宿主的方式请求一个文档控制器，返回原始指针（null 表示我们把它交给了宿主）。
+/// Requests a document controller the way a host does and returns the raw pointer (null means we
+/// handed null to the host).
 fn request_document_controller(factory: &Factory) -> *const ARADocumentControllerInstance {
     let mut fixture = hifishifter_plugin::test_support::HostFixture::new(vec![]);
     let host = fixture.instance();
@@ -72,7 +60,8 @@ fn request_document_controller(factory: &Factory) -> *const ARADocumentControlle
         structSize: std::mem::size_of::<ARADocumentProperties>(),
         name: c"handshake".as_ptr(),
     };
-    // SAFETY: fixture / properties 在本次调用期间存活；工厂 backing 与进程同寿。
+    // SAFETY: fixture / properties live for this call; the factory backing lives as long as the
+    // process.
     unsafe {
         (factory
             .raw_copy()
@@ -81,11 +70,13 @@ fn request_document_controller(factory: &Factory) -> *const ARADocumentControlle
     }
 }
 
-/// 归还一个由本组用例创建的控制器（不归还会把文档留在进程级登记表里）。
+/// Gives back a controller created by these cases (otherwise the document stays in the process-wide
+/// registry).
 fn release_controller(raw: *const ARADocumentControllerInstance) {
-    // SAFETY: 调用方保证 raw 是本次创建、尚未销毁的控制器；原工厂返回完整 packed 实例。
+    // SAFETY: the caller guarantees raw is a controller created here and not yet destroyed; the
+    // factory returns a complete packed instance.
     let controller = unsafe { raw.read_unaligned() };
-    // SAFETY: 控制器由本次调用创建，销毁入口存在。
+    // SAFETY: the controller was created by this call and the destroy entry exists.
     unsafe {
         ((*controller.documentControllerInterface)
             .destroyDocumentController
@@ -93,16 +84,13 @@ fn release_controller(raw: *const ARADocumentControllerInstance) {
     };
 }
 
-/// **不变量：真实宿主会请求的每一代 ARA 2，都必须拿到一个真实控制器。**
-///
-/// 【为什么是这两代】ARA SDK 的 `ARAAPIGeneration` 注释把每一代的使用者写明了：
-/// 2.0 **Draft**（3）列出 Studio One / Logic Pro / **Cubase·Nuendo** / Cakewalk /
-/// REAPER / Melodyne；2.0 **Final**（4）列出 Pro Tools。Cubase 15 实测崩在这条路上。
+/// Invariant: every ARA 2 generation real hosts request must get a real controller. The SDK
+/// `ARAAPIGeneration` comments list Studio One / Logic Pro / Cubase·Nuendo / Cakewalk / REAPER /
+/// Melodyne for 2.0 Draft (3) and Pro Tools for 2.0 Final (4).
 #[test]
 fn every_host_generation_in_our_range_yields_a_real_controller() {
-    // 【为什么不写死这两代】区间本身是平台相关的（aarch64 的 ARA 头文件不暴露 2.0 Final
-    // 之前的枚举值，见 `runtime::lowest_supported_generation`）。从**运行时工厂记录**
-    // 读回区间再逐代驱动，用例才真的在钉"我们声明了什么就必须做到什么"。
+    // Not hardcoded: the range is platform dependent (see `runtime::lowest_supported_generation`);
+    // reading it back from the runtime factory record pins "what we declare we must deliver".
     let (lowest, highest) = advertised_range();
     let generations: Vec<_> = ApiGeneration::ALL
         .into_iter()
@@ -134,12 +122,10 @@ fn every_host_generation_in_our_range_yields_a_real_controller() {
     }
 }
 
-/// **不变量：宿主没提供 assert 指针时，也必须拿到真实控制器。**
-///
-/// 【为什么必须容忍】规范要求宿主总是提供该指针，但拒绝的代价极不对称：拒绝是静默的
-/// （C ABI 返回 void），随后交给宿主的是 **null** 控制器，宿主拿着它写字段就崩在自己的
-/// 代码里。而该地址在本库**只被记录与比较、从不被调用**，取 0 的唯一后果是"没装调试
-/// 断言钩子"。把宿主的轻微不规范变成崩溃是不可接受的。
+/// Invariant: a real controller is also returned when the host supplies no assert pointer. The
+/// spec says hosts always provide it, but refusal is silent (void ABI) and hands a null controller
+/// to the host, which then crashes in its own code; the address is only recorded and compared and
+/// never called, so 0 merely means no debug assert hook.
 #[test]
 fn a_host_without_an_assert_address_still_gets_a_real_controller() {
     let _registry = hifishifter_plugin::test_support::exclusive_assert_registry();
@@ -157,17 +143,14 @@ fn a_host_without_an_assert_address_still_gets_a_real_controller() {
     factory.entry().uninitialize().expect("工厂必须可注销");
 }
 
-/// **不变量：代数落在声明区间之外时，宿主拿到的是 null —— 这就是崩溃的来源。**
-///
-/// 【为什么必须把这个失败模式钉住】它不是"优雅降级"，而是把 `null` 交给宿主。这条
-/// 用例的价值在于把"区间必须够宽"从一句注释变成一个可执行的断言：一旦有人再把下界
-/// 收窄，`every_host_generation_in_our_range_yields_a_real_controller` 会先红，
-/// 这条则解释红在哪。
+/// Invariant: a generation outside the declared range yields null for the host, the source of the
+/// crash. It is not graceful degradation; this makes "the range must be wide enough" executable, and
+/// explains where `every_host_generation_in_our_range_yields_a_real_controller` turns red.
 #[test]
 fn a_generation_outside_our_range_hands_the_host_a_null_controller() {
     let factory = probe_factory();
     let (lowest, _highest) = advertised_range();
-    // ARA 1.0 Final：结构上不属于我们声明的 ARA 2 区间。
+    // ARA 1.0 Final: structurally outside our declared ARA 2 range.
     let outside = ApiGeneration::V1Final;
     assert!(
         outside < lowest,

@@ -1,16 +1,15 @@
-//! `vst3.rs` 的生命周期测试（组件/控制器引用计数、初始化/终止竞态）。从
-//! 内联模块纯搬到这里 —— `use super::*` 解析不变，被测代码整文件可读。
+//! Lifetime tests of `vst3.rs` (component/controller refcounts, initialize/terminate races).
 
 use super::*;
 use ara2_bridge::companion::vst3::ffi::ara2_vst3_release;
 use hifishifter_plugin::vst3_abi::uid_guid;
 use std::sync::atomic::AtomicU32;
 
-/// 从真实工厂创建组件，返回其宿主 owning COM 引用。
+/// Creates a component from the real factory and returns its host owning COM reference.
 fn create_component() -> *mut c_void {
     let iid = uid_guid(IID_ICOMPONENT);
     let mut component = std::ptr::null_mut();
-    // SAFETY: CID/IID 和输出槽均在同步工厂调用期间存活。
+    // SAFETY: the CID/IID and the output slot live during the synchronous factory call.
     let result = unsafe {
         factory_create_instance(
             std::ptr::null_mut(),
@@ -23,14 +22,14 @@ fn create_component() -> *mut c_void {
     component
 }
 
-/// 工厂交付控制器时必须消耗自己的初始引用：create + QI 之后，宿主引用应是
-/// 唯一引用，宿主一次 release 就归零并销毁。此前成功分支漏掉工厂侧 release，
-/// 每个控制器实例都确定性泄漏一份 ConnectionState（含 Arc 与两个 Mutex）。
+/// When delivering a controller the factory must consume its own initial reference: after create +
+/// QI the host reference is the only one and one host release destroys it. The success branch used
+/// to miss the factory-side release, leaking one ConnectionState per controller instance.
 #[test]
 fn controller_instance_arrives_with_exactly_one_host_reference() {
     let iid = uid_guid(IID_IEDIT_CONTROLLER);
     let mut controller = std::ptr::null_mut();
-    // SAFETY: CID/IID 和输出槽均在同步工厂调用期间存活。
+    // SAFETY: the CID/IID and the output slot live during the synchronous factory call.
     let result = unsafe {
         factory_create_instance(
             std::ptr::null_mut(),
@@ -47,11 +46,13 @@ fn controller_instance_arrives_with_exactly_one_host_reference() {
             .load(Ordering::Acquire)
     };
     assert_eq!(refcount, 1, "工厂交付后应只剩宿主那一份引用");
-    // 宿主放手后对象必须真正销毁（release 返回 0 = 计数归零并 drop）。
+    // After the host lets go the object must really be destroyed (release returning 0 = count zero
+    // and dropped).
     assert_eq!(unsafe { edit_controller_release(controller) }, 0);
 }
 
-/// 安全RED：只观察原生refcount，不在尚未保活的实现中重入最终release触发悬空。
+/// Safety RED: only observes the native refcount and does not re-enter the final release in an
+/// implementation that is not yet kept alive, which would dangle.
 #[test]
 fn task38a_initialize_owns_a_short_component_reference_before_querying_host() {
     let component = create_component();
@@ -79,7 +80,8 @@ fn task38a_initialize_owns_a_short_component_reference_before_querying_host() {
     assert_eq!(count, 2, "宿主owning引用之外，本次初始化应独立保活插件存储");
 }
 
-/// terminate撤销授权与最终release不同；初始化不得把closed组件伪报成成功或重装host引用。
+/// terminate revoking authorization differs from the final release; initialize must not report a
+/// closed component as success or reinstall the host reference.
 #[test]
 fn task38a_initialize_reentrant_terminate_is_rejected_and_does_not_reinstall_host() {
     for terminate in [true, false] {
@@ -111,7 +113,8 @@ fn task38a_initialize_reentrant_terminate_is_rejected_and_does_not_reinstall_hos
     }
 }
 
-/// 完成保活后才执行真正的重入最终release；调用结束不能泄漏该短引用。
+/// The real re-entrant final release runs only after the keep-alive completes; the short reference
+/// must not leak when the call ends.
 #[test]
 fn task38a_initialize_survives_reentrant_final_release_and_drops_its_short_reference() {
     let component = create_component();
@@ -157,7 +160,8 @@ fn task38a_initialize_of_a_closed_component_does_not_call_host() {
     assert_eq!(host.references(), 1);
 }
 
-/// IHostApplication QI itself可重入terminate；失败初始化不能留下后来才存入的host owning引用。
+/// The IHostApplication QI itself may re-enter terminate; a failed initialize must not leave a host
+/// owning reference stored later.
 #[test]
 fn task38a_initialize_reentry_during_host_application_qi_releases_the_returned_host_reference() {
     let component = create_component();
@@ -179,22 +183,24 @@ fn task38a_initialize_reentry_during_host_application_qi_releases_the_returned_h
     assert_eq!(calls, ["QI"]);
 }
 
-/// 工厂不能遗留自己的初始引用，否则组件和扩展永远不会释放。
+/// The factory must not leave its own initial reference behind, or the component and extension are
+/// never released.
 #[test]
 fn host_component_release_drops_the_extension_owner() {
     let component = create_component();
-    // SAFETY: component 是工厂返回的有效 Processor 基址。
+    // SAFETY: component is a valid Processor base returned by the factory.
     let owner = unsafe { Arc::downgrade(&(*component.cast::<Processor>()).extension_owner) };
-    // SAFETY: 消耗唯一宿主组件引用，此后不再使用 component。
+    // SAFETY: consumes the only host component reference; component is not used afterwards.
     assert_eq!(unsafe { component_release(component) }, 0);
     assert!(owner.upgrade().is_none());
 }
 
-/// native ARA entry 被宿主持有时，组件先释放也不能让 extension storage 悬空。
+/// While the host holds the native ARA entry, releasing the component first must not leave the
+/// extension storage dangling.
 #[test]
 fn host_entry_reference_keeps_the_extension_owner_alive() {
     let component = create_component();
-    // SAFETY: 组件仍存活，query_interface 返回新 owning COM 引用。
+    // SAFETY: the component is alive and query_interface returns a new owning COM reference.
     let (owner, entry) = unsafe {
         let processor = &*component.cast::<Processor>();
         (
@@ -207,11 +213,11 @@ fn host_entry_reference_keeps_the_extension_owner_alive() {
                 .unwrap(),
         )
     };
-    // SAFETY: 消耗宿主组件引用，entry 仍被单独持有。
+    // SAFETY: consumes the host component reference; the entry is still held separately.
     assert_eq!(unsafe { component_release(component) }, 0);
     assert!(owner.upgrade().is_some());
     let mut remaining = 0;
-    // SAFETY: 最后消耗 entry owning COM 引用，不再访问其指针。
+    // SAFETY: finally consumes the entry owning COM reference; its pointer is not accessed again.
     assert_eq!(
         unsafe { ara2_vst3_release(entry, &raw mut remaining) },
         ARA2_VST3_OK
@@ -220,7 +226,8 @@ fn host_entry_reference_keeps_the_extension_owner_alive() {
     assert!(owner.upgrade().is_none());
 }
 
-/// 真COM组件、真实route租约与native entry同时持有；释放入口不能牵连同文档/另一文档actor。
+/// A real COM component, a real route lease and a native entry held together; releasing one entry
+/// must not affect the same-document / other-document actor.
 #[test]
 fn task34_real_processor_release_revokes_routes_without_retaining_document() {
     use ara2_bridge::{core::ApiGeneration, plugin::ExtensionRoles};
@@ -238,7 +245,7 @@ fn task34_real_processor_release_revokes_routes_without_retaining_document() {
     let mut sinks = Vec::new();
     let mut receivers = Vec::new();
     for (index, component) in components.iter().enumerate() {
-        // SAFETY: 三个工厂返回的COM owning引用在循环期间均存活。
+        // SAFETY: the three COM owning references returned by the factory live during the loop.
         let processor = unsafe { &*component.cast::<Processor>() };
         processor
             .extension_owner
@@ -286,7 +293,8 @@ fn task34_real_processor_release_revokes_routes_without_retaining_document() {
     }
     assert!(Arc::ptr_eq(&editors[0], &editors[1]));
     assert!(!Arc::ptr_eq(&editors[0], &editors[2]));
-    // ARA native entry保留owner，弱引用仍能升级也必须撤销processor入口。
+    // The ARA native entry keeps the owner; even if a weak reference can still upgrade, the
+    // processor entry must be revoked.
     let (weak_owner, entry) = unsafe {
         let processor = &*components[0].cast::<Processor>();
         (
@@ -352,7 +360,8 @@ fn task34_real_processor_release_revokes_routes_without_retaining_document() {
     drop(other_model);
 }
 
-/// 实际IComponent getState/setState经过IBStream ABI；短读写也必须保存共享actor最新值的组件范围。
+/// The real IComponent getState/setState go through the IBStream ABI; even short reads/writes must
+/// save the component range of the shared actor's latest value.
 #[test]
 fn task34_real_component_state_stream_flushes_and_saves_only_its_scope() {
     use ara2_bridge::{core::ApiGeneration, plugin::ExtensionRoles};
@@ -429,7 +438,8 @@ fn task34_real_component_state_stream_flushes_and_saves_only_its_scope() {
     let components = [create_component(), create_component()];
     let mut links = Vec::new();
     for (index, component) in components.iter().enumerate() {
-        // SAFETY: 工厂返回的processor COM owning引用仍由本测试持有。
+        // SAFETY: the processor COM owning reference returned by the factory is still held by this
+        // test.
         let processor = unsafe { &*component.cast::<Processor>() };
         let raw = processor
             .extension_owner
@@ -497,12 +507,12 @@ fn task34_real_component_state_stream_flushes_and_saves_only_its_scope() {
         );
         let length = u32::from_le_bytes(stream.bytes[..4].try_into().unwrap()) as usize;
         assert_eq!(stream.bytes.len(), length + 4);
-        // 【必须经同一份解封实现】宿主存下来的是**封装过**的字节（容器 + 可选
-        // 压缩），不是裸 JSON。这里此前直接 `from_slice` 解析，于是容器一上线这条
-        // 断言就只会在"没人跑得到"的情况下保持绿色（外壳 crate 的测试构建曾经编不过）。
+        // Must go through the same unwrap implementation: the host stores wrapped bytes (container
+        // plus optional compression), not bare JSON.
         let saved: serde_json::Value =
             hifishifter_plugin::decode_component_state_json(&stream.bytes[4..]);
-        // 权威参数按稳定宿主身份存档（v7）；仍须证明IBStream仅保存当前组件范围。
+        // Authority parameters are archived by stable host identity (v7); still prove the IBStream
+        // saves only the current component range.
         assert_eq!(
             saved["version"].as_u64(),
             Some(hifishifter_plugin::state_channel::STATE_VERSION)
@@ -514,13 +524,10 @@ fn task34_real_component_state_stream_flushes_and_saves_only_its_scope() {
             if index == 0 { 0.5 } else { 0.25 }
         );
         assert_eq!(saved["edits"]["bindings"].as_object().unwrap().len(), 1);
-        // `regions` 是每帧派生的投影缓存，**不进存档**；参数权威落在 `authorities`
-        // 上，它同样必须只包含本组件的范围（两个组件的 modification 身份不同，
-        // 因此各自的权威键也不同）。
-        // 【图集已删】参数权威只住在 `edits.authority`，键是**根轨 id**（不再是
-        // modification 身份）：每个组件只能存它自己那一组根。
-        // 【没有曲线时权威整体缺席】`roots` 空表不序列化，pristine 权威在载荷里根本
-        // 不出现 —— 所以这里只能断言"出现的根都属于本组件"，不能要求恰好一条。
+        // `regions` is a per-frame derived projection cache and is not archived. Parameter authority
+        // lives only in `edits.authority`, keyed by root track id: each component may store only its
+        // own roots. Without curves the authority is absent (an empty `roots` is not serialized), so
+        // assert only that every root present belongs to this component.
         let roots = saved["edits"]["authority"]["roots"]
             .as_object()
             .cloned()
@@ -541,11 +548,10 @@ fn task34_real_component_state_stream_flushes_and_saves_only_its_scope() {
     }
 }
 
-/// **控制器通道的恢复失败必须进共享读数。**
-///
-/// 【为什么钉死】`IComponent::setState` 与 `IEditController::setState` 读的是同一份载荷、
-/// 失败的是同一件事。只有组件通道记 `note_restore_failed` 时，只走控制器通道的宿主会
-/// 看到"参数没了、日志里一行错都没有" —— 界面上的 `restore_unresolved` 横幅永远不会出现。
+/// A restore failure on the controller channel must enter the shared reading: both channels read
+/// the same payload and fail on the same thing; if only the component channel recorded
+/// `note_restore_failed`, hosts using only the controller channel would never see the
+/// `restore_unresolved` banner.
 #[test]
 fn a_controller_channel_restore_failure_is_recorded_in_the_shared_status() {
     let owner = Arc::new(hifishifter_plugin::render::extension::ExtensionOwner::default());

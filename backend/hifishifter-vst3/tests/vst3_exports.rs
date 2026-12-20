@@ -1,10 +1,9 @@
-//! VST3 模块入口的守卫：导出的入口符号必须存在且拼写正确。
+//! Guard of the VST3 module entries: the exported entry symbols must exist and be spelled right.
+//! A host that cannot find an entry symbol reports no error, only "0 classes", the same symptom as
+//! a misspelled symbol or a wrong IID layout, so every platform entry list is pinned here.
 //!
-//! 【为什么值得一条测试】宿主查不到入口符号时**不会报错**，表现就是"这个文件 0 个类"，
-//! 与符号拼错、IID 布局写错完全同一个症状（探针期实测过）。那是这类问题里最难定位的
-//! 一种，所以用测试把每个平台的入口清单钉住。
-//!
-//! 前置：先 `cargo build -p hifishifter-vst3`（cdylib 由本壳产出，`cargo test` 不产出）。
+//! Precondition: run `cargo build -p hifishifter-vst3` first (`cargo test` does not produce the
+//! cdylib).
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -20,7 +19,7 @@ fn profile_dir() -> PathBuf {
         .to_path_buf()
 }
 
-/// 各平台的模块产物文件名。
+/// Module artifact file name per platform.
 fn module_file_name() -> &'static str {
     if cfg!(target_os = "windows") {
         "hifishifter_vst3.dll"
@@ -31,13 +30,13 @@ fn module_file_name() -> &'static str {
     }
 }
 
-/// 各平台的入口清单。
+/// Entry list per platform.
 ///
-/// - Windows：`InitDll` / `ExitDll`（`LoadLibrary` 之后显式调用）。
-/// - Linux：`ModuleEntry` / `ModuleExit`（SDK 的 `module_linux.cpp` 会查）。
-/// - macOS：`bundleEntry` / `bundleExit`（CFBundle 那一套）。
+/// - Windows: `InitDll` / `ExitDll` (called explicitly after `LoadLibrary`).
+/// - Linux: `ModuleEntry` / `ModuleExit` (looked up by the SDK `module_linux.cpp`).
+/// - macOS: `bundleEntry` / `bundleExit` (the CFBundle way).
 ///
-/// `GetPluginFactory` 三平台都要 —— 它是唯一真正必须的符号。
+/// `GetPluginFactory` is needed on all three platforms: the only strictly required symbol.
 fn expected_entry_points() -> &'static [&'static str] {
     if cfg!(target_os = "windows") {
         &["GetPluginFactory", "InitDll", "ExitDll"]
@@ -48,7 +47,7 @@ fn expected_entry_points() -> &'static [&'static str] {
     }
 }
 
-/// 列出动态导出表。
+/// Lists the dynamic export table.
 #[cfg(target_os = "windows")]
 fn exported_symbols(artifact: &Path) -> String {
     let output = Command::new("dumpbin")
@@ -79,7 +78,7 @@ fn exported_symbols(artifact: &Path) -> String {
     String::from_utf8_lossy(&output.stdout).into_owned()
 }
 
-/// `dumpbin /dependents` 的解析：取出导入的 DLL 名（小写）。
+/// Parses `dumpbin /dependents`: extracts the imported DLL names (lowercase).
 #[cfg(target_os = "windows")]
 fn imported_dlls(artifact: &Path) -> Vec<String> {
     let output = Command::new("dumpbin")
@@ -103,7 +102,7 @@ fn imported_dlls(artifact: &Path) -> Vec<String> {
         .collect()
 }
 
-/// Windows 系统模块（含 CRT 与 api-ms-win-* 转发层）。
+/// Windows system modules (including the CRT and the api-ms-win-* forwarders).
 #[cfg(target_os = "windows")]
 fn is_system_module(name: &str) -> bool {
     name.starts_with("api-ms-win-")
@@ -129,12 +128,11 @@ fn is_system_module(name: &str) -> bool {
                 | "vcruntime140_1.dll"
         )
 }
-/// 引擎的**运行时依赖**必须全部在打包白名单里。
-///
-/// 【为什么这条必须存在】`InitDll` 返回 false 是"宿主里插件不见了"的唯一现场表现，
-/// 而真因（引擎导入了一个没随包分发的 DLL）在宿主日志里一个字都没有 —— 那一刻
-/// `guard_ffi` 的 logger 还没装。这条用例把"能编译"与"能加载"之间的缝钉住：
-/// 任何新增的链接期依赖都必须同时进 `build.ps1` 的拷贝白名单，或者根本不该加。
+/// All runtime dependencies of the engine must be in the packaging whitelist. `InitDll` returning
+/// false is the only on-site symptom of "the plugin vanished in the host" while the real cause (an
+/// imported DLL that is not shipped) leaves no trace in host logs, since the `guard_ffi` logger is
+/// not installed yet. Any new link-time dependency must also enter the copy whitelist of
+/// `build.ps1`, or not be added.
 #[cfg(target_os = "windows")]
 #[test]
 fn the_engine_only_imports_dlls_the_bundle_ships() {
@@ -144,7 +142,7 @@ fn the_engine_only_imports_dlls_the_bundle_ships() {
         "找不到 {} —— 先跑 cargo build -p hifishifter-vst3",
         artifact.display()
     );
-    // 与 `scripts/build/build.ps1` 的 `foreach ($dll in ...)` 白名单逐字对应。
+    // Matches the `foreach ($dll in ...)` whitelist of `scripts/build/build.ps1` verbatim.
     const SHIPPED: &[&str] = &["soundtouchdll.dll", "directml.dll", "onnxruntime.dll"];
     let unexpected: Vec<String> = imported_dlls(&artifact)
         .into_iter()
