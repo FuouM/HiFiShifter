@@ -20,6 +20,7 @@ members = [
     "hifishifter-host-link",
     "hifishifter-clipboard",
     "hifishifter-mcp",
+    "build-support",
 ]
 # 打补丁的第三方 crate 不进 workspace（它有自己的构建语义，也不该被
 # `cargo test --workspace` 拉进来）。testkit 同理：它是独立工作区根，
@@ -30,6 +31,86 @@ exclude = [
     "third-party/ara2-bridge-plugin",
     "third-party/ara2-bridge-testkit",
 ]
+
+# ── 成员共用的包元数据、依赖与 lint ─────────────────────────────────────────────
+#
+# 【版本】产品版本在 Cargo 侧只有这一份：成员写 `version.workspace = true`，
+# `scripts/release/version.py` 只改这里（见 version-sources.json）。hifishifter-mcp
+# 有自己的协议版本，不继承。
+[workspace.package]
+version = "0.2.0-beta"
+edition = "2021"
+publish = false
+
+# 【收录规则】workspace 成员，以及两个及以上成员共用的第三方依赖：版本只写一处。
+# 特性仍由各成员按需追加（`{ workspace = true, features = [...] }` 与这里取并集）。
+# 写了 `default-features = false` 的条目，所有引用方本来就都关着默认特性 —— 成员
+# 在继承时无法再关掉默认特性。只有一个成员使用的依赖留在该成员的清单里。
+#
+# `ara2-bridge` 不在此列：共享层关默认特性、两个外壳取默认值，统一声明会改变外壳的
+# 特性集。特性解析结果由 scripts/checks/check-feature-tree.py 的快照钉住。
+[workspace.dependencies]
+hifishifter-ara = { path = "hifishifter-ara" }
+hifishifter-build-support = { path = "build-support" }
+hifishifter-capture = { path = "hifishifter-capture" }
+hifishifter-clipboard = { path = "hifishifter-clipboard" }
+hifishifter-host-link = { path = "hifishifter-host-link" }
+hifishifter-kernel = { path = "hifishifter-kernel", default-features = false }
+hifishifter-mcp = { path = "hifishifter-mcp" }
+hifishifter-plugin = { path = "hifishifter-plugin" }
+hifishifter-plugin-core = { path = "hifishifter-plugin-core" }
+
+arc-swap = "1.7"
+base64 = "0.23"
+blake3 = "1"
+cc = "1.0"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+clipboard-win = "5"
+ctor = "1.0.13"
+encoding_rs = "0.8"
+hound = "3"
+id3 = "1"
+libc = "0.2"
+libloading = "0.9"
+log = "0.4"
+ndarray = "0.17"
+objc2 = "0.6"
+objc2-app-kit = "0.3"
+objc2-foundation = "0.3"
+ort = { version = "2.0.0-rc.13", default-features = false, features = ["std", "ndarray"] }
+ort-tract = "0.4.0"
+pinyin = { version = "0.11", default-features = false, features = ["plain", "heteronym"] }
+rmp-serde = "1"
+rusty_flac = "=0.1.3"
+rusty_mp3 = "=1.0.0"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+symphonia = { version = "0.6.1", features = ["all"] }
+symphonia-adapter-fdk-aac = "0.2.0"
+symphonia-adapter-libopus = "0.3.0"
+tokio-util = "0.7"
+trash = "5.2.9"
+unicode-normalization = "0.1"
+uuid = { version = "1", features = ["v4"] }
+wana_kana = { version = "5.0", default-features = false }
+webview2-com = "0.39"
+windows = "0.62"
+wl-clipboard-rs = "0.9"
+xcb = "1.7"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+
+# 【只收录各 crate 根上原本就重复豁免的风格类 lint】其余豁免留在各 crate 根上，各自写明
+# 原因。成员以 `[lints] workspace = true` 继承。
+[workspace.lints.clippy]
+# 逐元素数值循环里索引是**语义的一部分**（相邻样本、跨通道步长、原地读写），
+# 改成迭代器往往要引入 `windows()` / `zip()` 反而更难核对边界。
+needless_range_loop = "allow"
+# 闭包/迭代器签名的类型确实复杂，但抽 `type` 别名会让"它到底是什么"更难读
+# （尤其是 `impl Fn` 嵌套）。逐处抽别名的收益不抵可读性损失。
+type_complexity = "allow"
+# `let mut x = X::default(); x.a = 1;` 与结构体更新语法等价；后者在字段多、
+# 默认值集中定义时更难读（要来回对照 Default 实现）。
+field_reassign_with_default = "allow"
 
 # ── 第三方补丁 ──────────────────────────────────────────────────────────────
 #

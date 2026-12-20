@@ -36,19 +36,10 @@
     // 音频/DSP 的许多函数天然需要一组同源的参数（缓冲、长度、采样率、增益…）。
     // 硬抽成结构体只会把调用点变成构造字面量，不增加任何表达力。
     clippy::too_many_arguments,
-    // 同上：闭包/迭代器签名的类型确实复杂，但抽 `type` 别名会让"它到底是什么"
-    // 更难读（尤其是 `impl Fn` 嵌套）。逐处抽别名的收益不抵可读性损失。
-    clippy::type_complexity,
     // `!(x > 0.0)` 这类写法**是刻意的 NaN 语义**：NaN 参与比较一律为 false，
     // 取反后为 true，正是"非法值按不活跃处理"想要的结果。改成 `partial_cmp`
     // 会把一行直白的表达式变成三段匹配，更容易写错。
     clippy::neg_cmp_op_on_partial_ord,
-    // 逐元素数值循环里索引是**语义的一部分**（相邻样本、跨通道步长、原地读写），
-    // 改成迭代器往往要引入 `windows()` / `zip()` 反而更难核对边界。
-    clippy::needless_range_loop,
-    // `let mut x = X::default(); x.a = 1;` 与结构体更新语法等价；后者在字段多、
-    // 默认值集中定义时更难读（要来回对照 Default 实现）。
-    clippy::field_reassign_with_default,
     // 文档续行缩进是纯排版；本仓注释以中文长句为主，rustfmt/clippy 的续行规则
     // 与中文标点的组合并不总是更易读。
     clippy::doc_lazy_continuation,

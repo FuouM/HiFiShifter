@@ -10,6 +10,7 @@
 #
 #   .\scripts\checks\run-rust-gates.ps1                     # pr: fmt + clippy + test
 #   .\scripts\checks\run-rust-gates.ps1 -Only fmt           # formatting only
+#   .\scripts\checks\run-rust-gates.ps1 -Only features      # resolved-feature snapshot of the shipped artifacts
 #   .\scripts\checks\run-rust-gates.ps1 -Profile full        # adds no-default-features / concurrent tests
 #   .\scripts\checks\run-rust-gates.ps1 -PrintCommand        # print command lines only (local vs CI diff)
 #
@@ -33,7 +34,7 @@
 [CmdletBinding()]
 param(
     [ValidateSet('pr', 'full')][string]$Profile = 'pr',
-    [ValidateSet('all', 'fmt', 'clippy', 'test')][string]$Only = 'all',
+    [ValidateSet('all', 'fmt', 'clippy', 'features', 'test')][string]$Only = 'all',
     # Empty = the whole workspace; a package name runs only that crate (for offline verification).
     [string]$Package = '',
     [ValidateSet('serial', 'parallel')][string]$TestMode = 'serial',
@@ -135,6 +136,12 @@ function Get-CargoCommand([string]$kind, [int]$Threads = 0) {
                 # users'. Minutes of cost, pinned separately.
                 Write-Output "cargo clippy --locked --manifest-path $manifest -p hifishifter-kernel --no-default-features --all-targets -- -D warnings"
             }
+        }
+        'features' {
+            # [Why a snapshot and not a review rule] Cargo unions features across the build
+            # graph; a manifest edit can silently change what an artifact compiles (CLAP once
+            # lost onnx this way). The snapshot makes that a reviewed diff. Whole-workspace only.
+            if (!$Package) { Write-Output "python scripts/checks/check-feature-tree.py" }
         }
     }
 }
@@ -361,7 +368,7 @@ function Invoke-Shards([object[]]$shards) {
 
 # -- Entry point ---------------------------------------------------------------------
 $kinds = switch ($Only) {
-    'all' { @('fmt', 'clippy', 'test') }
+    'all' { @('fmt', 'clippy', 'features', 'test') }
     default { @($Only) }
 }
 

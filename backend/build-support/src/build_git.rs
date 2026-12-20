@@ -1,5 +1,4 @@
-//! git 构建信息的纯函数。由 build.rs（`#[path]` 引入）与单元测试共享，
-//! 只依赖 std，保证在两个编译单元中行为一致。
+//! git 构建信息的纯函数（判定脏标志、归一化远程 URL），由 [`crate::git_info`] 使用。
 
 /// 判定工作区是否脏（`git status --porcelain` 有任何输出即视为脏）。
 pub fn is_dirty(status_porcelain: &str) -> bool {

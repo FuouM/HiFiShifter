@@ -23,46 +23,22 @@
             "occurrences": 1
         },
         {
-            "path": "backend/src-tauri/Cargo.toml",
-            "pattern": "(?ms)(\\[package\\].*?^\\s*version\\s*=\\s*\")([^\"]+)(\")",
+            "path": "backend/Cargo.toml",
+            "pattern": "(?ms)(\\[workspace\\.package\\].*?^\\s*version\\s*=\\s*\")([^\"]+)(\")",
             "occurrences": 1,
-            "why": "only the version inside the [package] section counts; [dependencies] has same-named fields"
+            "why": "every product crate inherits version.workspace = true; hifishifter-mcp keeps its own protocol version"
         },
         {
-            "path": "backend/hifishifter-kernel/Cargo.toml",
-            "pattern": "(?ms)(\\[package\\].*?^\\s*version\\s*=\\s*\")([^\"]+)(\")",
+            "path": "backend/Cargo.lock",
+            "pattern": "(?ms)(\\[\\[package\\]\\]\\s*name\\s*=\\s*\"hifishifter-kernel\"\\s*version\\s*=\\s*\")([^\"]+)(\")",
             "occurrences": 1,
-            "why": "the kernel previously stayed at 0.1.0 and was absent from this manifest, so diagnostic packages showed a kernel version out of sync with the plugin chain"
+            "id": "backend/Cargo.lock (hifishifter-kernel)"
         },
         {
-            "path": "backend/hifishifter-plugin/Cargo.toml",
-            "pattern": "(?ms)(\\[package\\].*?^\\s*version\\s*=\\s*\")([^\"]+)(\")",
-            "occurrences": 1
-        },
-        {
-            "path": "backend/hifishifter-plugin-core/Cargo.toml",
-            "pattern": "(?ms)(\\[package\\].*?^\\s*version\\s*=\\s*\")([^\"]+)(\")",
-            "occurrences": 1
-        },
-        {
-            "path": "backend/hifishifter-ara/Cargo.toml",
-            "pattern": "(?ms)(\\[package\\].*?^\\s*version\\s*=\\s*\")([^\"]+)(\")",
-            "occurrences": 1
-        },
-        {
-            "path": "backend/hifishifter-capture/Cargo.toml",
-            "pattern": "(?ms)(\\[package\\].*?^\\s*version\\s*=\\s*\")([^\"]+)(\")",
-            "occurrences": 1
-        },
-        {
-            "path": "backend/hifishifter-vst3/Cargo.toml",
-            "pattern": "(?ms)(\\[package\\].*?^\\s*version\\s*=\\s*\")([^\"]+)(\")",
-            "occurrences": 1
-        },
-        {
-            "path": "backend/hifishifter-clap/Cargo.toml",
-            "pattern": "(?ms)(\\[package\\].*?^\\s*version\\s*=\\s*\")([^\"]+)(\")",
-            "occurrences": 1
+            "path": "backend/Cargo.lock",
+            "pattern": "(?ms)(\\[\\[package\\]\\]\\s*name\\s*=\\s*\"hifishifter-build-support\"\\s*version\\s*=\\s*\")([^\"]+)(\")",
+            "occurrences": 1,
+            "id": "backend/Cargo.lock (hifishifter-build-support)"
         },
         {
             "path": "backend/Cargo.lock",
@@ -106,18 +82,6 @@
             "pattern": "(?ms)(\\[\\[package\\]\\]\\s*name\\s*=\\s*\"hifishifter-vst3\"\\s*version\\s*=\\s*\")([^\"]+)(\")",
             "occurrences": 1,
             "id": "backend/Cargo.lock (hifishifter-vst3)"
-        },
-        {
-            "path": "backend/hifishifter-clipboard/Cargo.toml",
-            "pattern": "(?ms)(\\[package\\].*?^\\s*version\\s*=\\s*\")([^\"]+)(\")",
-            "occurrences": 1,
-            "id": "clipboard"
-        },
-        {
-            "path": "backend/hifishifter-host-link/Cargo.toml",
-            "pattern": "(?ms)(\\[package\\].*?^\\s*version\\s*=\\s*\")([^\"]+)(\")",
-            "occurrences": 1,
-            "id": "host-link"
         },
         {
             "path": "backend/hfs-gui/Cargo.toml",

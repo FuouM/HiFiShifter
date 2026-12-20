@@ -1,5 +1,4 @@
-#[path = "../build-support/product_version.rs"]
-mod product_version;
+use hifishifter_build_support::product_version;
 
 /// **目标**操作系统的编译期事实。
 ///
@@ -272,10 +271,6 @@ fn main() {
     // cannot compile.  The generated file is gitignored and produced on
     // demand during the build.
     generate_coreml_model_variant();
-
-    // Bake git build info (commit / dirty flag / GitHub repo URL) into the
-    // binary for the About dialog, log banners and diagnostics export.
-    emit_git_info();
 
     // Clean git checkouts and parallel subagent worktrees only track
     // `resources/models/models.json` (~200 MB weights are fetched on demand via
@@ -1109,6 +1104,9 @@ fn generate_coreml_model_variant() {}
 
 fn allow_missing_models_in_dev_build() {
     println!("cargo:rerun-if-env-changed=HIFISHIFTER_ALLOW_MISSING_MODELS");
+    // 判定取决于 resources/ 下有哪些权重文件：fetch-models 之后必须重跑本脚本，
+    // 否则 dev 构建会一直沿用"缺权重"那次写下的 bundle.resources=[]。
+    println!("cargo:rerun-if-changed=resources");
     let profile = std::env::var("PROFILE").unwrap_or_default();
     let allow = profile == "debug"
         || std::env::var("HIFISHIFTER_ALLOW_MISSING_MODELS").as_deref() == Ok("1");
@@ -1132,33 +1130,4 @@ fn allow_missing_models_in_dev_build() {
         );
         std::env::set_var("TAURI_CONFIG", r#"{"bundle":{"resources":[]}}"#);
     }
-}
-
-// ── git 构建信息 ────────────────────────────────────────────────────
-//
-// 实现搬到 `backend/build-support/git_info.rs`：插件也需要同一份构建身份
-// （它的「关于」对话框此前只能报 crate 版本号，没有 commit、没有仓库链接），
-// 而 build script 不能依赖 workspace crate，因此共享方式是源码级 include。
-// 监视集由调用方给出（见下方 emit 的参数）。
-#[path = "../build-support/git_info.rs"]
-mod git_info;
-
-fn emit_git_info() {
-    // 脏标志监视集：所有会进入本二进制、且内容影响产物的输入树 ——
-    // 后端 Rust（src）、打包资源（resources）、前端源码（产出被嵌入的 dist）。
-    // 原生库输入由上方各 native builder 自行声明。
-    // README / docs 等不影响产物的修改不触发重跑：它们既不会造成构建与
-    // commit 的差异，也就不需要（不应该）标脏。
-    // 无法直接声明仓库根：rerun-if-changed 指向目录时会递归遍历，仓库根
-    // 下的 node_modules 与 target 会让遍历代价爆炸，故用这份精选清单。
-    git_info::emit(&[
-        "src",
-        "resources",
-        "../../frontend/src",
-        "../../frontend/public",
-        "../../frontend/index.html",
-        "../../frontend/package.json",
-        "../../frontend/vite.config.ts",
-        "../../frontend/tsconfig.json",
-    ]);
 }

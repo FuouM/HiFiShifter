@@ -9,25 +9,28 @@
 # 与 ARA 通路同形。核心只用到 `state` 里的 serde 类型，因此默认特性关掉（不拉 ONNX）。
 [package]
 name = "hifishifter-capture"
-version = "0.2.0-beta"
-edition = "2021"
-publish = false
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
 description = "Format-neutral capture runtime shared by the HiFiShifter plug-in shells"
 
 [lib]
 name = "hifishifter_capture"
 crate-type = ["rlib"]
 
+[lints]
+workspace = true
+
 [dependencies]
-hifishifter-plugin-core = { path = "../hifishifter-plugin-core" }
-hifishifter-kernel = { path = "../hifishifter-kernel", default-features = false }
-log = { version = "0.4", features = ["std"] }
-serde_json = "1"
+hifishifter-plugin-core.workspace = true
+hifishifter-kernel.workspace = true
+log = { workspace = true, features = ["std"] }
+serde_json.workspace = true
 # take 内容指纹：捕获存储的对外行为（重启后按内容认回音频）。
-blake3 = "1"
+blake3.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.62", features = ["Win32_System_SystemInformation"] }
+windows = { workspace = true, features = ["Win32_System_SystemInformation"] }
 
 [target.'cfg(unix)'.dependencies]
-libc = "0.2"
+libc.workspace = true

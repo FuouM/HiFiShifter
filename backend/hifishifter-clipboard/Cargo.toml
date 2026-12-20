@@ -1,18 +1,20 @@
 # 独立app与插件共用的原生剪贴板传输；不依赖Tauri、设备或音频内核。
 [package]
 name = "hifishifter-clipboard"
-version = "0.2.0-beta"
-edition = "2021"
-publish = false
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+[lints]
+workspace = true
 [dependencies]
-base64 = "0.23"
-log = "0.4"
+base64.workspace = true
+log.workspace = true
 [target.'cfg(windows)'.dependencies]
-clipboard-win = "5"
+clipboard-win.workspace = true
 [target.'cfg(target_os = "macos")'.dependencies]
-objc2-foundation = { version = "0.3", features = ["NSString", "NSData"] }
-objc2-app-kit = { version = "0.3", features = ["NSPasteboard"] }
-objc2 = "0.6"
+objc2-foundation = { workspace = true, features = ["NSString", "NSData"] }
+objc2-app-kit = { workspace = true, features = ["NSPasteboard"] }
+objc2.workspace = true
 [target.'cfg(target_os = "linux")'.dependencies]
-xcb = "1.7"
-wl-clipboard-rs = "0.9"
+xcb.workspace = true
+wl-clipboard-rs.workspace = true

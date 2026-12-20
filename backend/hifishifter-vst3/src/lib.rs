@@ -23,18 +23,11 @@
 #![allow(
     // 播放快照按份 `Box` 分配的测试夹具（`Vec<Box<u8>>` 是"不透明宿主句柄"的占位）。
     clippy::vec_box,
-    // 逐元素数值循环里索引是语义的一部分（相邻样本、跨通道步长、原地读写）。
-    clippy::needless_range_loop,
-    // 闭包/迭代器签名的类型确实复杂，抽 `type` 别名会让"它到底是什么"更难读。
-    clippy::type_complexity,
     // 测试模块紧邻被测代码、生产代码随后。重排只是纯移动 diff，没有语义收益。
     clippy::items_after_test_module,
     // 测试等待循环用 `while <不变量>` 表达"轮询到满足为止"，超时由循环体内的
     // deadline 断言负责；改写成 `loop` 会把停止条件藏得更深。
     clippy::while_immutable_condition,
-    // `let mut x = X::default(); x.a = 1;` 与结构体更新语法等价；后者在字段多、
-    // 默认值集中定义时更难读（要来回对照 Default 实现）。
-    clippy::field_reassign_with_default,
 )]
 
 pub mod ara_entry;

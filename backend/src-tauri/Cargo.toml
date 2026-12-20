@@ -1,9 +1,9 @@
 [package]
 name = "HiFiShifter"
-version = "0.2.0-beta"
+version.workspace = true
 description = "A high-quality audio shifter"
 authors = ["ARounder"]
-edition = "2021"
+edition.workspace = true
 default-run = "HiFiShifter"
 autobins = false
 
@@ -26,9 +26,13 @@ name = "backend_lib"
 # this is the same triple the Tauri template ships.
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+[lints]
+workspace = true
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
-cc = "1.0"
+cc.workspace = true
+hifishifter-build-support.workspace = true
 
 [dependencies]
 # 离线内核（不依赖 Tauri / cpal）。内核模块正逐步从本 crate 搬过去，
@@ -53,45 +57,45 @@ cc = "1.0"
 # 派发分支、却因为 `VslibProcessor` 在非 Windows 上不存在而回退到 HiFiGAN 链路 ——
 # 半套状态。工程文件里的 `PitchAnalysisAlgo::VocalShifterVslib` 不受影响（那个变体
 # 从来不是 feature 门控的），跨平台打开工程仍然原样往返。
-hifishifter-kernel = { path = "../hifishifter-kernel", default-features = false, features = ["soundtouch"] }
-hifishifter-host-link = { path = "../hifishifter-host-link" }
-hifishifter-clipboard = { path = "../hifishifter-clipboard" }
-hifishifter-mcp = { path = "../hifishifter-mcp" }
-tokio-util = "0.7"
+hifishifter-kernel = { workspace = true, features = ["soundtouch"] }
+hifishifter-host-link.workspace = true
+hifishifter-clipboard.workspace = true
+hifishifter-mcp.workspace = true
+tokio-util.workspace = true
 tempfile = "3"
 tauri = { version = "2", features = [] }
 tauri-plugin-opener = "2"
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-rmp-serde = "1"
-uuid = { version = "1", features = ["v4"] }
-base64 = "0.23"
-chrono = { version = "0.4", default-features = false, features = ["clock"] }
-hound = "3"
+serde.workspace = true
+serde_json.workspace = true
+rmp-serde.workspace = true
+uuid.workspace = true
+base64.workspace = true
+chrono.workspace = true
+hound.workspace = true
 cpal = "0.18"
 rubato = "5"
-arc-swap = "1.7"
-symphonia = { version = "0.6.1", features = ["all"] }
-symphonia-adapter-fdk-aac = "0.2.0"
-symphonia-adapter-libopus = "0.3.0"
-blake3 = "1"
-encoding_rs = "0.8"
+arc-swap.workspace = true
+symphonia.workspace = true
+symphonia-adapter-fdk-aac.workspace = true
+symphonia-adapter-libopus.workspace = true
+blake3.workspace = true
+encoding_rs.workspace = true
 # 搜索的 CJK 转写（见 src/search/）。三个都是纯数据/纯算法库，无 C 依赖、不参与启动路径：
 #   pinyin               汉字→拼音（含多音字）；关掉 with_tone 系列只保留无声调形态
 #   wana_kana            假名↔罗马字；关掉 default（=tokenize，会拉 itertools）
 #   unicode-normalization 全角/连字/变音符号归一（idna 已传递引入，此处改为直接引用）
-pinyin = { version = "0.11", default-features = false, features = ["plain", "heteronym"] }
-wana_kana = { version = "5.0", default-features = false }
-unicode-normalization = "0.1"
-zip = { version = "9", default-features = false, features = ["deflate", "chrono"] }
-libloading = "0.9"
-log = { version = "0.4", features = ["std"] }
+pinyin.workspace = true
+wana_kana.workspace = true
+unicode-normalization.workspace = true
+zip = { workspace = true, features = ["chrono"] }
+libloading.workspace = true
+log = { workspace = true, features = ["std"] }
 
-rusty_mp3 = "=1.0.0"
-rusty_flac = "=0.1.3"
-id3 = "1"
+rusty_mp3.workspace = true
+rusty_flac.workspace = true
+id3.workspace = true
 
-ndarray = { version = "0.17", optional = true }
+ndarray = { workspace = true, optional = true }
 
 # ── 只在桌面形态存在的依赖 ───────────────────────────────────────────────────
 #
@@ -104,29 +108,29 @@ ndarray = { version = "0.17", optional = true }
 # XDG trash），移动端没有对应 API。移动分支走 `platform::trash` 的永久删除。
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 rfd = "0.17"
-trash = "5.2.9"
+trash.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-clipboard-win = "5"
-libc = "0.2"
+clipboard-win.workspace = true
+libc.workspace = true
 # 0.62 与 `windows` / `webview2-com` / tauri 链同版：windows-core 归一，此前
 # 0.58/0.61 并存迫使 `webview2_accelerators.rs` 用别名做类型转换层，现在直接
 # `use windows_core::…` 即可。
 windows-core = "0.62"
-webview2-com = "0.39"
+webview2-com.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
-objc2-foundation = { version = "0.3", features = ["NSString", "NSData"] }
-objc2-app-kit = { version = "0.3", features = ["NSPasteboard"] }
-objc2 = "0.6"
-libc = "0.2"
+objc2-foundation = { workspace = true, features = ["NSString", "NSData"] }
+objc2-app-kit = { workspace = true, features = ["NSPasteboard"] }
+objc2.workspace = true
+libc.workspace = true
 
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
-libc = "0.2"
+libc.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
-xcb = "1.7"
-wl-clipboard-rs = "0.9"
+xcb.workspace = true
+wl-clipboard-rs.workspace = true
 
 [features]
 default = ["onnx", "vslib"]
@@ -161,11 +165,11 @@ vslib = ["hifishifter-kernel/vslib"]
 #
 # Windows — DirectML (DX12, stable)
 [target.'cfg(target_os = "windows")'.dependencies]
-ort = { version = "2.0.0-rc.13", optional = true, default-features = false, features = ["std", "ndarray", "tls-native", "download-binaries", "directml", "copy-dylibs"] }
+ort = { workspace = true, optional = true, features = ["tls-native", "download-binaries", "directml", "copy-dylibs"] }
 # DXGI adapter enumeration for DirectML device discovery (all GPU vendors).
 # 0.62 与 hifishifter-kernel / hifishifter-plugin / tauri 链同版：App 构建里的
 # `windows` 只有这一份。（`implement` 不是 0.61+ 的 feature —— 该宏已无条件可用。）
-windows = { version = "0.62", features = [
+windows = { workspace = true, features = [
     "Win32_Graphics_Dxgi",
     "Win32_Foundation",
     "Win32_Devices_Properties",
@@ -184,20 +188,20 @@ windows = { version = "0.62", features = [
 
 # Linux x86_64 — WebGPU (Dawn/Vulkan backend, prebuilt binaries available)
 [target.'cfg(all(target_os = "linux", target_arch = "x86_64"))'.dependencies]
-ort = { version = "2.0.0-rc.13", optional = true, default-features = false, features = ["std", "ndarray", "tls-native", "download-binaries", "webgpu", "copy-dylibs"] }
+ort = { workspace = true, optional = true, features = ["tls-native", "download-binaries", "webgpu", "copy-dylibs"] }
 
 # Linux ARM64 — CPU only (no WebGPU prebuilt binary for aarch64)
 [target.'cfg(all(target_os = "linux", target_arch = "aarch64"))'.dependencies]
-ort = { version = "2.0.0-rc.13", optional = true, default-features = false, features = ["std", "ndarray", "tls-native", "download-binaries", "copy-dylibs"] }
+ort = { workspace = true, optional = true, features = ["tls-native", "download-binaries", "copy-dylibs"] }
 
 # macOS Apple Silicon — CoreML (Apple Neural Engine) + WebGPU (Dawn/Metal)
 [target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
-ort = { version = "2.0.0-rc.13", optional = true, default-features = false, features = ["std", "ndarray", "tls-native", "download-binaries", "coreml", "webgpu", "copy-dylibs"] }
+ort = { workspace = true, optional = true, features = ["tls-native", "download-binaries", "coreml", "webgpu", "copy-dylibs"] }
 
 # macOS Intel — CPU only via ort-tract (no GPU acceleration available)
 [target.'cfg(all(target_os = "macos", target_arch = "x86_64"))'.dependencies]
-ort = { version = "2.0.0-rc.13", optional = true, default-features = false, features = ["std", "ndarray", "alternative-backend"] }
-ort-tract = { version = "0.4.0", optional = true }
+ort = { workspace = true, optional = true, features = ["alternative-backend"] }
+ort-tract = { workspace = true, optional = true }
 
 # ── 移动目标 ─────────────────────────────────────────────────────────────────
 #
@@ -219,12 +223,12 @@ ort-tract = { version = "0.4.0", optional = true }
 # 结果是一个真能跑、只是没有 NNAPI 加速的模拟器包，而不是"没有模拟器可用"。
 # 真机（arm64-v8a）仍然走下面的 NNAPI 分发，一个字节都没变。
 [target.'cfg(all(target_os = "android", not(target_arch = "x86_64")))'.dependencies]
-ort = { version = "2.0.0-rc.13", optional = true, default-features = false, features = ["std", "ndarray", "tls-native", "download-binaries", "nnapi", "copy-dylibs"] }
+ort = { workspace = true, optional = true, features = ["tls-native", "download-binaries", "nnapi", "copy-dylibs"] }
 
 # Android x86_64 —— 模拟器专用，CPU only via ort-tract（与 macOS Intel 同一套机制）。
 [target.'cfg(all(target_os = "android", target_arch = "x86_64"))'.dependencies]
-ort = { version = "2.0.0-rc.13", optional = true, default-features = false, features = ["std", "ndarray", "tls-native", "alternative-backend"] }
-ort-tract = { version = "0.4.0", optional = true }
+ort = { workspace = true, optional = true, features = ["tls-native", "alternative-backend"] }
+ort-tract = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "ios")'.dependencies]
-ort = { version = "2.0.0-rc.13", optional = true, default-features = false, features = ["std", "ndarray", "tls-native", "download-binaries", "coreml", "copy-dylibs"] }
+ort = { workspace = true, optional = true, features = ["tls-native", "download-binaries", "coreml", "copy-dylibs"] }

@@ -25,11 +25,7 @@
 //! 诊断包里的 commit 一律为空（而键名测试照样全绿）。注入必须发生在**读取者所在的
 //! crate**，这是 `option_env!` 的语义，不是可以绕过的约定。
 
-#[path = "../build-support/git_info.rs"]
-mod git_info;
-#[path = "../build-support/product_version.rs"]
-mod product_version;
-
+use hifishifter_build_support::{git_info, product_version};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::SystemTime;
@@ -118,8 +114,11 @@ fn main() {
     // 构建就会得到一份"没有 commit"的 `build_info`，而那个差异只会在 CI 上出现 ——
     // 正是本仓库反复吃过的一类"本地正常、CI 才炸"的陷阱。
     //
-    // 监视集只有 `src`：内核进二进制的输入只有自己的源码（模型与前端产物归 app 与
-    // 插件各自监视）。脏标志回答"这份二进制对应哪次提交"，多监视无关目录只会让它
+    // 这里是唯一的注入点：App 与插件外壳不调 `git_info::emit`，它们经本 crate 的
+    // `build_info` 读到同一份构建身份。
+    //
+    // 监视集只有 `src`：内核进二进制的输入只有自己的源码。脏标志回答"这份二进制
+    // 对应哪次提交"，多监视无关目录只会让它
     // 变成"总是脏的"，等于没有信号。
     git_info::emit(&["src"]);
     product_version::emit(

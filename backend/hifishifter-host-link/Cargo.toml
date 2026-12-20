@@ -2,13 +2,16 @@
 # 与 GUI/插件共享契约，不依赖 Tauri、音频设备、内核，也不依赖任何平台 API。
 [package]
 name = "hifishifter-host-link"
-version = "0.2.0-beta"
-edition = "2021"
-publish = false
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
 
 [dependencies]
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-blake3 = "1"
-hound = "3"
-log = "0.4"
+serde.workspace = true
+serde_json.workspace = true
+blake3.workspace = true
+hound.workspace = true
+log.workspace = true

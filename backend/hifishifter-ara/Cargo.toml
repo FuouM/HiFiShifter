@@ -10,17 +10,20 @@
 # 属于领域模型而不是契约，混进去会把推理内核拖进每一个格式的依赖图。
 [package]
 name = "hifishifter-ara"
-version = "0.2.0-beta"
-edition = "2021"
-publish = false
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
 description = "Format-neutral ARA document model for HiFiShifter plug-ins"
 
 [lib]
 name = "hifishifter_ara"
 crate-type = ["rlib"]
 
+[lints]
+workspace = true
+
 [dependencies]
-hifishifter-kernel = { path = "../hifishifter-kernel", default-features = false }
-log = { version = "0.4", features = ["std"] }
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+hifishifter-kernel.workspace = true
+log = { workspace = true, features = ["std"] }
+serde.workspace = true
+serde_json.workspace = true

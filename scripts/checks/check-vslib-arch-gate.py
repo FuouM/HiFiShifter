@@ -27,7 +27,9 @@ Five assertions, in the order a reviewer would ask them:
 4. exactly one file declares the link attribute;
 5. the app crate forwards its onnx/vslib features to the kernel instead of inheriting the
    kernel's defaults -- otherwise "--no-default-features --features onnx" silently keeps vslib
-   compiled in, which is what made the arm64 leg link an x64 import library at all.
+   compiled in, which is what made the arm64 leg link an x64 import library at all. With
+   `workspace = true` the default-features half of the rule is read from the
+   [workspace.dependencies] entry in backend/Cargo.toml, where cargo takes it from.
 
 Exit code 0 when every rule holds.
 """
@@ -52,6 +54,8 @@ KERNEL_BUILD = KERNEL / "build.rs"
 VSLIB_FFI = KERNEL / "src" / "vslib.rs"
 APP_VSLIB_STATUS = APP / "src" / "commands" / "vslib_status.rs"
 APP_MANIFEST = APP / "Cargo.toml"
+WORKSPACE_MANIFEST = BACKEND / "Cargo.toml"
+KERNEL_SPEC = r"^hifishifter-kernel\s*=\s*\{(?P<spec>[^}]*)\}"
 
 # The one predicate set the native backend is allowed to exist under.
 REQUIRED = ('feature = "vslib"', 'target_os = "windows"', 'target_arch = "x86_64"')
@@ -246,16 +250,20 @@ def main() -> int:
             )
 
     # -- 5. the app forwards its features instead of inheriting defaults ---
-    dependency = re.search(
-        r"^hifishifter-kernel\s*=\s*\{(?P<spec>[^}]*)\}", app_manifest, re.MULTILINE
-    )
+    dependency = re.search(KERNEL_SPEC, app_manifest, re.MULTILINE)
     if dependency is None:
         findings.append("backend/src-tauri/Cargo.toml: the hifishifter-kernel dependency is gone")
     else:
         spec = dependency.group("spec")
-        if "default-features = false" not in spec:
+        # Cargo applies default-features from the workspace entry when the member inherits it.
+        defaults_spec, defaults_file = spec, "backend/src-tauri/Cargo.toml"
+        if re.search(r"\bworkspace\s*=\s*true\b", spec):
+            inherited = re.search(KERNEL_SPEC, read(WORKSPACE_MANIFEST), re.MULTILINE)
+            defaults_spec = inherited.group("spec") if inherited else ""
+            defaults_file = "backend/Cargo.toml [workspace.dependencies]"
+        if "default-features = false" not in defaults_spec:
             findings.append(
-                "backend/src-tauri/Cargo.toml: hifishifter-kernel still inherits the kernel's "
+                defaults_file + ": hifishifter-kernel still inherits the kernel's "
                 'default features (["onnx", "vslib", "soundtouch"]). Then '
                 '"tauri build -- --no-default-features --features onnx" only disables the app\'s '
                 "vslib while the kernel keeps compiling it, which is how the Windows ARM64 leg "

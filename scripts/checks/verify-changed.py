@@ -124,6 +124,7 @@ def build_plan(files: list[str]) -> list[list[str]]:
         "backend/hifishifter-capture/": "hifishifter-capture",
         "backend/hifishifter-host-link/": "hifishifter-host-link",
         "backend/hifishifter-clipboard/": "hifishifter-clipboard",
+        "backend/build-support/": "hifishifter-build-support",
     }
 
     for path in files:

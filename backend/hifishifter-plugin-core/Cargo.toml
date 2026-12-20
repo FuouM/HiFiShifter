@@ -12,17 +12,20 @@
 # "链接器会从传递依赖里拿到 libc" 那类不再成立的注释 —— 契约层不需要任何平台 ABI。
 [package]
 name = "hifishifter-plugin-core"
-version = "0.2.0-beta"
-edition = "2021"
-publish = false
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
 description = "Format-neutral contracts and resource rules for HiFiShifter plug-ins"
 
 [lib]
 name = "hifishifter_plugin_core"
 crate-type = ["rlib"]
 
+[lints]
+workspace = true
+
 [dependencies]
-log = { version = "0.4", features = ["std"] }
+log = { workspace = true, features = ["std"] }
 
 [dev-dependencies]
-serde_json = "1"
+serde_json.workspace = true

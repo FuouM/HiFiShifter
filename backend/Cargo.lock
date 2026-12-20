@@ -14,6 +14,7 @@ dependencies = [
  "clipboard-win",
  "cpal",
  "encoding_rs",
+ "hifishifter-build-support",
  "hifishifter-clipboard",
  "hifishifter-host-link",
  "hifishifter-kernel",
@@ -2122,6 +2123,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "hifishifter-build-support"
+version = "0.2.0-beta"
+
+[[package]]
 name = "hifishifter-capture"
 version = "0.2.0-beta"
 dependencies = [
@@ -2142,6 +2147,7 @@ dependencies = [
  "ara2-bridge-companion",
  "ara2-bridge-sys",
  "ctor",
+ "hifishifter-build-support",
  "hifishifter-capture",
  "hifishifter-kernel",
  "hifishifter-plugin",
@@ -2186,6 +2192,7 @@ dependencies = [
  "cc",
  "chrono",
  "encoding_rs",
+ "hifishifter-build-support",
  "hound",
  "id3",
  "libc",
@@ -2246,6 +2253,7 @@ dependencies = [
  "gdk",
  "gtk",
  "hifishifter-ara",
+ "hifishifter-build-support",
  "hifishifter-capture",
  "hifishifter-clipboard",
  "hifishifter-host-link",
@@ -2281,6 +2289,7 @@ version = "0.2.0-beta"
 dependencies = [
  "ara2-bridge",
  "ctor",
+ "hifishifter-build-support",
  "hifishifter-capture",
  "hifishifter-kernel",
  "hifishifter-plugin",

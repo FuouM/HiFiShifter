@@ -42,7 +42,7 @@ pub fn repo_url() -> Option<&'static str> {
 
 /// 构建期 git 探测的结果。
 ///
-/// 取值（由 `build-support/git_info.rs` 的 `emit` 写入）：
+/// 取值（由内核 build.rs 调 `hifishifter_build_support::git_info::emit` 写入）：
 /// - `Some("git")`        —— 注入路径通着，且这次构建拿到了 commit；
 /// - `Some("no-git")`     —— `git` 可执行文件不在 PATH 上（**构建环境**问题）；
 /// - `Some("not-a-repo")` —— git 在，但当前目录不是仓库（源码 zip，**预期**行为）；

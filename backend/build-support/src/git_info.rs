@@ -1,17 +1,13 @@
 //! 共享的 git 构建信息注入。
 //!
-//! 【为什么是源码级 include 而不是 `use`】build script 在它所属的 crate **之前**
-//! 编译，因此不能依赖 workspace 里的任何 crate（那会要求内核已经构建完成，
-//! 而内核的构建脚本又可能要等 app 的产物）。两个 build.rs 各自用
-//! `#[path = "…"] mod git_info;` 引入本文件，共享的是源码而不是依赖。
+//! 【只在读取者所在的 crate 调用】`rustc-env` 按 crate 注入，而读取这些变量的
+//! `option_env!` 住在 `hifishifter_kernel::build_info`：只有内核的 build.rs 调
+//! [`emit`]。App 与插件经内核读到同一份构建身份。
 //!
 //! 使用方式：
 //! ```ignore
-//! #[path = "../build-support/git_info.rs"]
-//! mod git_info;
-//!
 //! fn main() {
-//!     git_info::emit(&["src", "resources"]);
+//!     hifishifter_build_support::git_info::emit(&["src"]);
 //! }
 //! ```
 //!
@@ -19,15 +15,8 @@
 //! README / docs 之类不影响产物的改动不该标脏 —— 那会让「这份二进制对应哪次提交」
 //! 的答案变成"总是脏的"，等于没有信号。
 
+use crate::build_git;
 use std::path::Path;
-
-/// git 构建信息的纯函数（判定脏标志、归一化远程 URL）。
-///
-/// 这份模块同时被 app 的单元测试引用，因此它的实现住在 `src-tauri/src/` 下，
-/// 这里按相对路径引入 —— 两份实现分叉会让「构建脚本判定的脏」与「测试断言的脏」
-/// 悄悄不一致。
-#[path = "../src-tauri/src/build_git.rs"]
-mod build_git;
 
 /// 运行 git 命令并返回 trim 后的 stdout；git 不可用或命令失败时返回 None。
 fn git_output(args: &[&str]) -> Option<String> {

@@ -1,8 +1,8 @@
 [package]
 name = "hifishifter-kernel"
-version = "0.2.0-beta"
-edition = "2021"
-publish = false
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
 description = "HiFiShifter 的离线音频内核：不依赖 Tauri，也不依赖音频设备"
 # 【为什么声明 links】Step 5 把构建出的 SoundTouch 动态库回写到
 # src-tauri/third_party/…（tauri.conf.json 的 macOS frameworks 按该相对路径打包）。
@@ -11,37 +11,40 @@ description = "HiFiShifter 的离线音频内核：不依赖 Tauri，也不依�
 # 先于所有依赖方的 build script 完整跑完，回写因此必然发生在校验之前。
 links = "soundtouch"
 
+[lints]
+workspace = true
+
 [dependencies]
 lru = "0.18"
-log = { version = "0.4", features = ["std"] }
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-rmp-serde = "1"
-uuid = { version = "1", features = ["v4"] }
-base64 = "0.23"
-chrono = { version = "0.4", default-features = false, features = ["clock"] }
-hound = "3"
-arc-swap = "1.7"
-symphonia = { version = "0.6.1", features = ["all"] }
-symphonia-adapter-fdk-aac = "0.2.0"
-symphonia-adapter-libopus = "0.3.0"
-blake3 = "1"
+log = { workspace = true, features = ["std"] }
+serde.workspace = true
+serde_json.workspace = true
+rmp-serde.workspace = true
+uuid.workspace = true
+base64.workspace = true
+chrono.workspace = true
+hound.workspace = true
+arc-swap.workspace = true
+symphonia.workspace = true
+symphonia-adapter-fdk-aac.workspace = true
+symphonia-adapter-libopus.workspace = true
+blake3.workspace = true
 rayon = "1.7"
-encoding_rs = "0.8"
+encoding_rs.workspace = true
 midly = "0.5"
-zip = { version = "9", default-features = false, features = ["deflate", "chrono"] }
-libloading = "0.9"
-rusty_mp3 = "=1.0.0"
-rusty_flac = "=0.1.3"
-id3 = "1"
+zip = { workspace = true, features = ["chrono"] }
+libloading.workspace = true
+rusty_mp3.workspace = true
+rusty_flac.workspace = true
+id3.workspace = true
 rustfft = "6"
 num-complex = "0.4"
 aberth = "0.4"
-ndarray = { version = "0.17", optional = true }
+ndarray = { workspace = true, optional = true }
 # 原GUI文字索引的纯转写/匹配，共享命令不引入Tauri或文件浏览器。
-pinyin = { version = "0.11", default-features = false, features = ["plain", "heteronym"] }
-wana_kana = { version = "5.0", default-features = false }
-unicode-normalization = "0.1"
+pinyin.workspace = true
+wana_kana.workspace = true
+unicode-normalization.workspace = true
 
 # 【为什么依赖表与 app 基本一致】这 40 个模块原本就是 app 的离线内核 —— 它们引用的
 # 全是纯算法/格式库（解码、重采样、FFT、ONNX 会话……），没有一个是宿主相关的。
@@ -52,7 +55,9 @@ unicode-normalization = "0.1"
 # 内核自带的原生依赖构建（Signalsmith Stretch 的 C 包装 + SoundTouchDLL）。
 # 见 `build.rs` 的文件头说明：这两段原先住在 app 的 build.rs 里，插件单独链接内核时
 # 会因为没有它们而链接失败。
-cc = "1.0"
+cc.workspace = true
+# 构建身份（git_info：本 crate 是唯一的注入点）与产品版本。
+hifishifter-build-support.workspace = true
 
 [features]
 # 与 app 同名同义，默认值也一致：默认带 ONNX 声码器与 vslib。
@@ -76,16 +81,16 @@ soundtouch = []
 # 之后，**Linux/macOS 构建一直是编译不过的**（Windows 走另一分支，所以只在
 # 非 Windows 上暴露）。
 [target.'cfg(unix)'.dependencies]
-libc = "0.2"
+libc.workspace = true
 
 # Windows — DirectML (DX12, stable)
 [target.'cfg(target_os = "windows")'.dependencies]
-ort = { version = "2.0.0-rc.13", optional = true, default-features = false, features = ["std", "ndarray", "tls-native", "download-binaries", "directml", "copy-dylibs"] }
+ort = { workspace = true, optional = true, features = ["tls-native", "download-binaries", "directml", "copy-dylibs"] }
 # DXGI adapter enumeration for DirectML device discovery (all GPU vendors).
 # 0.62 与 src-tauri / hifishifter-plugin / tauri 链同版：App 构建里的 `windows`
 # 只有这一份。历史上 0.58/0.61 并存、类型互不兼容，曾迫使
 # webview2_accelerators.rs 用别名做转换层。
-windows = { version = "0.62", features = [
+windows = { workspace = true, features = [
     "Win32_Graphics_Dxgi",
     "Win32_Foundation",
     "Win32_Devices_Properties",
@@ -107,20 +112,20 @@ windows = { version = "0.62", features = [
 
 # Linux x86_64 — WebGPU (Dawn/Vulkan backend, prebuilt binaries available)
 [target.'cfg(all(target_os = "linux", target_arch = "x86_64"))'.dependencies]
-ort = { version = "2.0.0-rc.13", optional = true, default-features = false, features = ["std", "ndarray", "tls-native", "download-binaries", "webgpu", "copy-dylibs"] }
+ort = { workspace = true, optional = true, features = ["tls-native", "download-binaries", "webgpu", "copy-dylibs"] }
 
 # Linux ARM64 — CPU only (no WebGPU prebuilt binary for aarch64)
 [target.'cfg(all(target_os = "linux", target_arch = "aarch64"))'.dependencies]
-ort = { version = "2.0.0-rc.13", optional = true, default-features = false, features = ["std", "ndarray", "tls-native", "download-binaries", "copy-dylibs"] }
+ort = { workspace = true, optional = true, features = ["tls-native", "download-binaries", "copy-dylibs"] }
 
 # macOS Apple Silicon — CoreML (Apple Neural Engine) + WebGPU (Dawn/Metal)
 [target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
-ort = { version = "2.0.0-rc.13", optional = true, default-features = false, features = ["std", "ndarray", "tls-native", "download-binaries", "coreml", "webgpu", "copy-dylibs"] }
+ort = { workspace = true, optional = true, features = ["tls-native", "download-binaries", "coreml", "webgpu", "copy-dylibs"] }
 
 # macOS Intel — CPU only via ort-tract (no GPU acceleration available)
 [target.'cfg(all(target_os = "macos", target_arch = "x86_64"))'.dependencies]
-ort = { version = "2.0.0-rc.13", optional = true, default-features = false, features = ["std", "ndarray", "alternative-backend"] }
-ort-tract = { version = "0.4.0", optional = true }
+ort = { workspace = true, optional = true, features = ["alternative-backend"] }
+ort-tract = { workspace = true, optional = true }
 
 # ── 移动目标（与 app 的 Cargo.toml 逐字一致）─────────────────────────────────
 #
@@ -135,11 +140,11 @@ ort-tract = { version = "0.4.0", optional = true }
 # alternative-backend + ort-tract（纯 Rust CPU 实现），机制与 macOS Intel 完全相同，
 # 见 `vocoder_ort_session::register_alternative_backend`。
 [target.'cfg(all(target_os = "android", not(target_arch = "x86_64")))'.dependencies]
-ort = { version = "2.0.0-rc.13", optional = true, default-features = false, features = ["std", "ndarray", "tls-native", "download-binaries", "nnapi", "copy-dylibs"] }
+ort = { workspace = true, optional = true, features = ["tls-native", "download-binaries", "nnapi", "copy-dylibs"] }
 
 [target.'cfg(all(target_os = "android", target_arch = "x86_64"))'.dependencies]
-ort = { version = "2.0.0-rc.13", optional = true, default-features = false, features = ["std", "ndarray", "tls-native", "alternative-backend"] }
-ort-tract = { version = "0.4.0", optional = true }
+ort = { workspace = true, optional = true, features = ["tls-native", "alternative-backend"] }
+ort-tract = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "ios")'.dependencies]
-ort = { version = "2.0.0-rc.13", optional = true, default-features = false, features = ["std", "ndarray", "tls-native", "download-binaries", "coreml", "copy-dylibs"] }
+ort = { workspace = true, optional = true, features = ["tls-native", "download-binaries", "coreml", "copy-dylibs"] }

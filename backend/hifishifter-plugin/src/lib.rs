@@ -45,11 +45,6 @@
     // 换成 `Vec<PlaybackSnapshot>` 会在扩容时搬移元素，让已发布的裸指针失效。
     // 测试夹具里的 `Vec<Box<u8>>` 同理 —— 那是"不透明宿主句柄"的占位，不是容器。
     clippy::vec_box,
-    // 逐元素数值循环里索引是语义的一部分（相邻样本、跨通道步长、原地读写），
-    // 改成迭代器往往要引入 windows()/zip()，反而更难核对边界。
-    clippy::needless_range_loop,
-    // 闭包/迭代器签名的类型确实复杂，抽 `type` 别名会让"它到底是什么"更难读。
-    clippy::type_complexity,
     // 测试模块紧邻被测代码、生产代码随后。重排只是纯移动 diff
     // （`render/extension.rs` 一处就是 1700 行），没有语义收益。
     clippy::items_after_test_module,
@@ -63,9 +58,6 @@
     // 提升成 `pub` —— 那会把实现细节变成别人可以依赖的 API。真正的边界由
     // 外壳只调用少数几个方法这一事实约束。
     private_interfaces,
-    // `let mut x = X::default(); x.a = 1;` 与结构体更新语法等价；后者在字段多、
-    // 默认值集中定义时更难读（要来回对照 Default 实现）。
-    clippy::field_reassign_with_default,
 )]
 
 pub mod ara;

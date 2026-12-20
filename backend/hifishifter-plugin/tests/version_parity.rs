@@ -11,8 +11,8 @@
 //! 判据（两层）：
 //! 1. `build.rs` 注入的 `HFS_PRODUCT_VERSION`（两个形态「关于」对话框的实际取值）
 //!    必须等于**单一来源** `src-tauri/tauri.conf.json`；
-//! 2. 其余副本（`tauri.conf.dist-dev.json` / 两个 `Cargo.toml` / `package.json` /
-//!    `package-lock.json`）必须都等于插件的 `CARGO_PKG_VERSION`。
+//! 2. 其余副本（`tauri.conf.dist-dev.json` / workspace 根的 `[workspace.package]` /
+//!    `package.json` / `package-lock.json`）必须都等于插件的 `CARGO_PKG_VERSION`。
 //!
 //! 任何一处不一致都说明 `scripts/release/version.py` 漏了一个文件。
 
@@ -33,7 +33,7 @@ fn read(path: &Path) -> String {
 
 /// 取文件里第一个版本赋值，兼容 JSON（`"version": "x"`）与 TOML（`version = "x"`）。
 ///
-/// 两个 `[package]` 段与 `tauri.conf.json` / `package.json` 都把版本放在文件靠前处，
+/// `[workspace.package]` 段与 `tauri.conf.json` / `package.json` 都把版本放在文件靠前处，
 /// 且都是"第一个出现的 version 键"，因此不需要真正的解析器。
 fn first_version_assignment(text: &str) -> Option<String> {
     for line in text.lines() {
@@ -76,12 +76,7 @@ fn every_version_source_agrees_with_the_plugin_crate() {
     let sources = [
         "backend/src-tauri/tauri.conf.json",
         "backend/src-tauri/tauri.conf.dist-dev.json",
-        "backend/src-tauri/Cargo.toml",
-        "backend/hifishifter-plugin-core/Cargo.toml",
-        "backend/hifishifter-ara/Cargo.toml",
-        "backend/hifishifter-capture/Cargo.toml",
-        "backend/hifishifter-vst3/Cargo.toml",
-        "backend/hifishifter-clap/Cargo.toml",
+        "backend/Cargo.toml",
         "frontend/package.json",
         "frontend/package-lock.json",
     ];
@@ -110,18 +105,43 @@ fn every_version_source_agrees_with_the_plugin_crate() {
 /// 【为什么需要这条】version-sources.json 是写入与校验共用的唯一清单；
 /// 新增一个 crate 却忘了把它加进清单时，--check 仍然全绿，直到用户
 /// 在“关于”里看到旧版本。这条测试把“清单是否收录”变成结构事实。
+///
+/// 继承 `version.workspace = true` 的成员版本只写在 workspace 根上（由第一条测试
+/// 钉住），但每个成员在 `Cargo.lock` 里各有一条版本 —— 清单漏掉一条，改版本后
+/// `--locked` 构建就会失败。
 #[test]
-fn version_sources_cover_the_ara_and_capture_crates() {
+fn version_sources_cover_every_workspace_versioned_crate() {
     let root = repo_root();
-    let manifest = read(&root.join("scripts/release/version-sources.json"));
-    for relative in [
-        "backend/hifishifter-ara/Cargo.toml",
-        "backend/hifishifter-capture/Cargo.toml",
-        "backend/hifishifter-vst3/Cargo.toml",
-    ] {
+    let sources = read(&root.join("scripts/release/version-sources.json"));
+    let workspace = read(&root.join("backend/Cargo.toml"));
+    let members = workspace
+        .split_once("members = [")
+        .and_then(|(_, rest)| rest.split_once(']'))
+        .expect("backend/Cargo.toml must list workspace members")
+        .0;
+    let mut inheriting = 0;
+    for member in members.split(',').map(|m| m.trim().trim_matches('"')) {
+        if member.is_empty() {
+            continue;
+        }
+        let manifest = read(&root.join("backend").join(member).join("Cargo.toml"));
+        if !manifest.contains("version.workspace = true") {
+            continue;
+        }
+        inheriting += 1;
+        let name = manifest
+            .lines()
+            .find_map(|line| line.trim().strip_prefix("name = \""))
+            .and_then(|rest| rest.strip_suffix('"'))
+            .unwrap_or_else(|| panic!("backend/{member}/Cargo.toml must name its package"));
+        let id = format!("\"id\": \"backend/Cargo.lock ({name})\"");
         assert!(
-            manifest.contains(&format!("\"path\": \"{relative}\"")),
-            "version-sources.json 缺少 {relative}；运行 python scripts/release/version.py --write <版本> 无法同步它"
+            sources.contains(&id),
+            "version-sources.json 缺少 {name} 的 Cargo.lock 条目；改版本后 --locked 构建会失败"
         );
     }
+    assert!(
+        inheriting > 0,
+        "no workspace member inherits version.workspace"
+    );
 }

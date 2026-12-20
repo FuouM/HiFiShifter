@@ -6,17 +6,13 @@
 //! 报出不同版本（已经真实发生过一次）。这里把"报告用的版本"收敛成**一个文件**：
 //! 两个 build script 都从这里读，其余副本由 `tests/version_parity.rs` 钉住。
 //!
-//! 【为什么是源码级 include 而不是 `use`】与 `git_info.rs` 同理：build script 在
-//! 所属 crate 之前编译，不能依赖 workspace 里的任何 crate。两个 `build.rs` 各自用
-//! `#[path = "…"] mod product_version;` 引入本文件，共享的是源码而不是依赖。
-//!
 //! 使用方式：
 //! ```ignore
-//! #[path = "../build-support/product_version.rs"]
-//! mod product_version;
-//!
 //! fn main() {
-//!     product_version::emit(&std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")), env!("CARGO_PKG_VERSION"));
+//!     hifishifter_build_support::product_version::emit(
+//!         &std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")),
+//!         env!("CARGO_PKG_VERSION"),
+//!     );
 //! }
 //! ```
 

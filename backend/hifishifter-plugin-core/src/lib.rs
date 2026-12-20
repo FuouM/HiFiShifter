@@ -10,13 +10,8 @@
 
 #![deny(missing_docs)]
 #![allow(
-    // 历史模块的字段逐个赋值读起来更直接；禁止重排既有语义。
-    clippy::field_reassign_with_default,
     // 测试模块紧邻被测代码，重排只是纯移动 diff。
     clippy::items_after_test_module,
-    // 数值循环里的索引是采样位置/通道步长的一部分。
-    clippy::needless_range_loop,
-    clippy::type_complexity,
     clippy::vec_box,
     clippy::while_immutable_condition,
 )]

@@ -15,15 +15,9 @@
 //! `editor::gui`）：同一份 Policy、同一份平台原语、同一份前端产物。
 //! 不链接 VST3 SDK、不带 Tauri/wry/app runtime。
 
-#![deny(missing_docs)]
 // ABI 结构体是 C 头文件的逐字段镜像；字段语义在对应 CLAP 头文件里，不在 Rust 侧重复。
 #![allow(missing_docs)]
-#![allow(
-    clippy::items_after_test_module,
-    clippy::new_without_default,
-    // 按声道下标逐帧读取/写入是实时缓冲的语义本身；迭代器会掩盖通道索引。
-    clippy::needless_range_loop,
-)]
+#![allow(clippy::items_after_test_module, clippy::new_without_default)]
 pub mod abi;
 pub mod ara;
 pub mod audio;
