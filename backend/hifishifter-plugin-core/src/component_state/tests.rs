@@ -11,7 +11,7 @@ fn a_round_trip_preserves_both_halves() {
     assert_eq!(decoded, state);
 }
 
-/// 没有 Capture 数据的实例往返后仍然是 `None`（而不是空 `Some`）。
+/// An instance without Capture data round-trips to `None` (not an empty `Some`).
 #[test]
 fn an_instance_without_capture_data_round_trips_to_none() {
     let state = ComponentState {
@@ -22,18 +22,15 @@ fn an_instance_without_capture_data_round_trips_to_none() {
     assert_eq!(ComponentState::decode(&state.encode()).unwrap(), state);
 }
 
-/// **重置前构建写下的载荷必须被明确拒绝，而不是被"读成没有编辑"。**
-///
-/// 【为什么这条取代了原来的 v1 兼容测试】格式已重置（见文件头）：v1（少了
-/// `capture_edits` 段）不再存在。留一条"按剩余长度判断"的分支，只会把**截断**
-/// 误读成"这个实例没有 Capture 编辑"—— 那是静默的数据丢失。
+/// A payload from a pre-reset build must be rejected, not read as "no edits".
+/// Rationale: docs/backend/hifishifter-plugin-core/component_state/tests.md
 #[test]
 fn a_pre_reset_container_is_rejected_instead_of_losing_the_edits() {
     let edits = b"edit-bytes";
     let capture = br#"{"version":1,"takes":[]}"#;
     let mut bytes = Vec::new();
     bytes.extend_from_slice(MAGIC);
-    // 旧版本号（重置前是 2）。
+    // Old version number (2 before the reset).
     bytes.extend_from_slice(&2u32.to_le_bytes());
     bytes.extend_from_slice(&(edits.len() as u32).to_le_bytes());
     bytes.extend_from_slice(edits);
@@ -47,10 +44,8 @@ fn a_pre_reset_container_is_rejected_instead_of_losing_the_edits() {
     );
 }
 
-/// **历史格式必须仍然可读**：用户已经存过的工程里就是裸的 `EditState` 字节。
-///
-/// 【为什么这是本文件最重要的一条】读不出来的后果是把用户已有的编辑弄丢 ——
-/// 而那个字节块在磁盘上、在宿主工程里，改不回来。
+/// The legacy format must stay readable: saved projects hold bare `EditState` bytes.
+/// Rationale: docs/backend/hifishifter-plugin-core/component_state/tests.md
 #[test]
 fn a_legacy_blob_is_read_as_a_bare_edit_state() {
     let legacy = b"some older edit state bytes";
@@ -59,7 +54,7 @@ fn a_legacy_blob_is_read_as_a_bare_edit_state() {
     assert_eq!(decoded.capture, None);
 }
 
-/// 更短的块（空 state）也不能被误判成容器。
+/// Shorter blocks (empty state) must not be mistaken for a container.
 #[test]
 fn a_short_blob_is_not_mistaken_for_a_container() {
     assert_eq!(ComponentState::decode(b"").unwrap().edits, Vec::<u8>::new());
@@ -69,7 +64,7 @@ fn a_short_blob_is_not_mistaken_for_a_container() {
     );
 }
 
-/// 未来版本必须被明确拒绝，而不是按当前版本硬解析。
+/// A future version must be rejected explicitly, not parsed as the current one.
 #[test]
 fn a_newer_version_is_rejected_with_an_explanation() {
     let mut bytes = ComponentState {
@@ -86,7 +81,7 @@ fn a_newer_version_is_rejected_with_an_explanation() {
     );
 }
 
-/// 截断的容器被明确拒绝，不返回半个 `EditState`。
+/// A truncated container is rejected, never returning half an `EditState`.
 #[test]
 fn a_truncated_container_is_rejected() {
     let bytes = ComponentState {

@@ -1,16 +1,12 @@
-//! HiFiShifter 插件的格式无关契约。
+//! Format-agnostic contract of the HiFiShifter plugin.
 //!
-//! 【边界】本 crate 不认识任何插件格式的 ABI 类型：不出现 VST3 的 `ProcessContext` /
-//! `AudioBusBuffers`、CLAP 的 `clap_process_t`、AU 的 `AudioBufferList`，也不链接
-//! 任何 companion SDK。格式外壳负责把宿主给的时间与缓冲**在边界转换一次**（变成
-//! `hifishifter-plugin` 的 `BlockContext` / `AudioBlock`），再调用这里。
+//! Design notes: docs/backend/hifishifter-plugin-core/lib.md
 //!
-//! 【为什么 trait 都是窄接口】宿主能力是可选给的：缺席必须是一等状态，不能拿 0/false
-//! 冒充。每个 trait 只回答一个格式差异问题，避免 core 反过来依赖某个具体宿主协议。
+//! Boundary: no plugin-format ABI types and no companion SDK; shells convert once.
 
 #![deny(missing_docs)]
 #![allow(
-    // 测试模块紧邻被测代码，重排只是纯移动 diff。
+    // The test module sits next to the code under test.
     clippy::items_after_test_module,
     clippy::vec_box,
     clippy::while_immutable_condition,
@@ -29,46 +25,35 @@ pub mod sync;
 use std::path::Path;
 use std::sync::OnceLock;
 
-/// 产品显示名。**必须**与各格式 descriptor 及 ARA 工厂的 plugInName 一致。
+/// Product display name; MUST match every format descriptor and the ARA plugInName.
 pub const CLASS_NAME: &str = "HiFiShifter";
 
-/// 主音频总线的名字（一进一出，两种格式共用）。
-///
-/// 【为什么是一个常量】宿主的路由界面把总线名直接显示给用户。VST3 的 `BusInfo::name`
-/// 与 CLAP 的 `clap_audio_port_info_t::name` 是同一件事的两种 ABI —— 各写一份的结果是
-/// 同一个插件在两种外壳里显示成两个名字（VST3 曾写死单字符 "M"，CLAP 干脆是空串）。
+/// Name of the main audio bus (shared by both formats).
 pub const MAIN_BUS_NAME: &str = "Main";
-/// ARA 工厂的持久 ID（发布后不可改）。
+/// ARA factory ID (immutable after release).
 pub const FACTORY_ID: &str = "com.hifishifter.ara";
-/// ARA 文档归档 ID（发布后不可改）。
+/// ARA archive ID (immutable after release).
 pub const ARCHIVE_ID: &str = "com.hifishifter.ara.archive";
 
-/// 进程级产品版本，由各 cdylib 在模块入口登记一次。
+/// Process-wide product version, registered once by each cdylib at module entry.
 static PRODUCT_VERSION: OnceLock<&'static str> = OnceLock::new();
 
-/// 登记产品版本。**必须由每个 cdylib 的模块入口调用**，取注入的 `HFS_PRODUCT_VERSION`。
+/// Registers the product version (MUST be called at every cdylib's module entry).
 pub fn set_product_version(version: &'static str) {
     let _ = PRODUCT_VERSION.set(version);
 }
 
-/// 产品版本；未登记时明确返回空串，绝不猜一个 crate 版本。
+/// Product version; empty when unregistered.
 pub fn product_version() -> &'static str {
     PRODUCT_VERSION.get().copied().unwrap_or("")
 }
 
-/// 登记「本线程是不是宿主线程」的探针（见 [`sync::set_lock_thread_role`]）。
-///
-/// 【为什么在 lib 再转一手】`sync` 的锁探针是全 crate 唯一的 `[lock]` 出口，而
-/// "宿主线程"这个概念属于**外壳**（VST3 / CLAP 各自的 ARA 模型回调、视图定时器）。
-/// 转一手让外壳只需要认一个入口，不必知道探针具体装在哪张表里。
+/// Registers the host-thread probe (see [`sync::set_lock_thread_role`]).
 pub fn set_lock_thread_role(probe: fn() -> Option<&'static str>) {
     sync::set_lock_thread_role(probe);
 }
 
-/// FFI 入口的 panic 遏制原语。
-///
-/// 【为什么放在 core】Rust 1.71+ 起 panic 越过 `extern` 边界即 abort；每个格式外壳的
-/// 每个宿主回调都要拦成明确的失败值。共用一个实现能让静态门禁逐 crate 核对同一规则。
+/// Panic containment for FFI entry points: a panic becomes `fallback`.
 pub fn guard_ffi<R>(fallback: R, f: impl FnOnce() -> R) -> R {
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
         Ok(value) => value,
@@ -84,19 +69,15 @@ pub fn guard_ffi<R>(fallback: R, f: impl FnOnce() -> R) -> R {
     }
 }
 
-/// 存储布局迁移钩子。
-///
-/// 【为什么是钩子而不是 core 直接依赖内核】布局迁移属于应用核心，而 core 只是契约层，
-/// 不该为了一个一次性调用把整个推理内核拉进依赖图。各格式 cdylib 注入同一个函数，
-/// 宿主进程里仍只跑一次。
+/// Storage layout migration hook (injected so core does not depend on the kernel).
 static LAYOUT_MIGRATION: OnceLock<fn()> = OnceLock::new();
 
-/// 登记用户级目录的一次性布局迁移；重复登记同一函数无副作用。
+/// Registers the one-off user-directory layout migration.
 pub fn set_layout_migration_hook(hook: fn()) {
     let _ = LAYOUT_MIGRATION.set(hook);
 }
 
-/// 用户级目录的一次性布局迁移（**每个宿主进程只跑一次**）。
+/// Runs the layout migration (once per host process).
 pub fn ensure_layout_v2_once() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
@@ -108,7 +89,7 @@ pub fn ensure_layout_v2_once() {
     });
 }
 
-/// 判断资源目录里是否带齐前端入口。用于打包自检，与平台无关。
+/// Whether the resource directory has the frontend entry (packaging self-check).
 pub fn has_frontend_entry(dir: &Path) -> bool {
     dir.join("plugin.html").is_file()
 }

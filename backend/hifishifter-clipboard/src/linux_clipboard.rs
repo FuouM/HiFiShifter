@@ -1,14 +1,6 @@
-//! 共享Linux多格式剪贴板，保留原X11/Wayland实现。
-//! Linux multi-format system clipboard transport.
+//! Linux multi-format system clipboard transport (X11 and Wayland).
 //!
-//! `xclip` / `wl-copy` can only offer a single payload per selection, which
-//! is not enough for the native HiFiShifter copy operation: it must publish
-//! both `application/x-hifishifter-object` and REAPERMedia (plus a readable
-//! text summary) in the same clipboard ownership session.
-//!
-//! X11: one long-lived XCB clipboard owner window advertises every target and
-//! serves selection requests itself (including INCR for large payloads).
-//! Wayland: `wl-clipboard-rs` offers multiple independent MIME sources.
+//! Design notes: docs/backend/hifishifter-clipboard/linux_clipboard.md
 
 use std::collections::HashMap;
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -18,8 +10,7 @@ use std::thread;
 use xcb;
 use xcb::x;
 
-/// REAPER's Linux builds (SWELL) expose clipboard formats under this MIME
-/// prefix. Keep the short name as a fallback for older HiFiShifter versions.
+/// REAPER's Linux builds (SWELL) use this MIME prefix; the short name is the legacy fallback.
 pub const REAPER_MEDIA_LINUX_FORMAT: &str = "application/swell-REAPERMedia";
 pub const REAPER_MEDIA_LEGACY_FORMAT: &str = "REAPERMedia";
 pub const STANDARD_MIDI_FILE_LINUX_FORMAT: &str = "application/swell-Standard MIDI File";
@@ -43,9 +34,7 @@ pub fn write_multi(formats: &[(&str, &[u8])]) -> Result<(), String> {
     }
 }
 
-// ---------------------------------------------------------------------------
 // X11 multi-target owner
-// ---------------------------------------------------------------------------
 
 #[derive(Clone)]
 struct ClipboardEntry {
@@ -58,9 +47,8 @@ struct IncrTransfer {
     property: x::Atom,
     target: x::Atom,
     pos: usize,
-    /// 启动传输时的数据快照。INCR 在握手时声明了总字节数；此后每次写入新
-    /// 剪贴板内容都替换 `entries`，若逐块回查当前 entries，传输会中途改数据、
-    /// 与声明尺寸失配（协议损坏）。快照让在途传输稳定送完，新内容由新请求承接。
+    /// Data snapshot taken when the transfer starts; INCR declared its total size up front,
+    /// so later clipboard writes must not change it mid-transfer.
     data: Arc<Vec<u8>>,
 }
 
@@ -76,10 +64,7 @@ struct X11Context {
     atoms: X11Atoms,
 }
 
-/// intern 一个 atom。
-///
-/// xcb 1.x 起不再有 `intern_atom()` 这类自由函数：改成发 `x::InternAtom`
-/// 请求拿 cookie，再 `wait_for_reply`。
+/// Interns an atom.
 fn intern_atom(connection: &xcb::Connection, name: &str) -> Result<x::Atom, String> {
     let cookie = connection.send_request(&x::InternAtom {
         only_if_exists: false,
@@ -143,19 +128,14 @@ struct X11Owner {
     refresh: Sender<()>,
 }
 
-/// 服务线程退出（X 连接断开）时把槽位清空，下一次 `x11_owner()` 重建上下文
-/// 与线程 —— 否则 OnceLock 里留着一条死线程的残骸，此后的每次剪贴板写入都
-/// 静默无人服务。
-// 【为什么槽位里是 Arc】服务线程自己也持有这个槽位的引用（见 `x11_serve`），
-// 调用方拿到的必须是与槽位共享同一份上下文的句柄 —— 存裸值就只能 clone 出一份
-// 各自独立的 owner，写入方与服务线程看到的不是同一个对象。
+/// The service thread clears this slot when it exits (X connection dropped), so the next
+/// `x11_owner()` rebuilds the context. The slot holds an `Arc` shared with that thread.
 static X11_OWNER: OnceLock<Mutex<Option<Arc<X11Owner>>>> = OnceLock::new();
 
 fn x11_owner() -> Result<Arc<X11Owner>, String> {
     let slot = X11_OWNER.get_or_init(|| Mutex::new(None));
-    // 【为什么在整个初始化期间持锁】并发的第二个调用者会等待而不是各建一套
-    // （旧实现两个线程同时初始化时，输家多出一条永不退出的服务线程与一个
-    // 无人收割的 X 连接 —— 一次性泄漏）。
+    // Hold the lock for the whole initialization so a concurrent caller waits instead of
+    // building a second context.
     let mut guard = slot
         .lock()
         .map_err(|_| "clipboard_x11_lock_failed".to_string())?;
@@ -232,23 +212,15 @@ fn x11_serve(
     refresh: Receiver<()>,
     owner_slot: &'static Mutex<Option<Arc<X11Owner>>>,
 ) {
-    // 【为什么按 (requestor, property) 键控】只按 property atom 键控时，两个
-    // 粘贴方用同名 property（如都叫 XCLIP_OUT）会互相覆盖 —— 后到的把先到的
-    // 传输顶掉，块被写给错误的窗口。
+    // Keyed by (requestor, property): two pasters may use the same property name.
     let mut incr_transfers: HashMap<(x::Window, x::Atom), IncrTransfer> = HashMap::new();
 
     loop {
-        // 新内容写入不再清空在途传输：每条传输持有启动时的数据快照（见
-        // IncrTransfer.data），送完它声明过的内容才是协议正确的行为；旧实现
-        // 在 refresh 一到就 clear()，正被读取的传输被腰斩，请求方只能挂到超时。
+        // New content must not clear in-flight transfers; each holds its own snapshot.
         while let Ok(()) = refresh.try_recv() {}
 
-        // xcb 1.x：事件是 `xcb::Event::X(x::Event::…)` 枚举，不再靠
-        // `response_type()` + `cast_event` 手工还原。
-        //
-        // 【为什么错误要 break 而不是 continue】连接断开后 wait_for_event 每次
-        // 立即返回 Err —— `continue` 是无 sleep 的 100% CPU 自旋。退出服务线程
-        // 并清空 owner 槽位，下一次剪贴板操作重建整套上下文。
+        // Break (not continue) on error: after a disconnect `wait_for_event` returns Err
+        // immediately, so `continue` would spin at 100% CPU. Exit and clear the owner slot.
         let event = match context.connection.wait_for_event() {
             Ok(event) => event,
             Err(error) => {
@@ -294,14 +266,9 @@ fn x11_serve(
                         });
                         success = true;
                     } else {
-                        // INCR: the requestor deletes the property after each
-                        // chunk and we answer with the next chunk on
-                        // PropertyNotify(PROPERTY_DELETE).
-                        //
-                        // STRUCTURE_NOTIFY 让我们同时收到该窗口的 DestroyNotify：
-                        // 请求方半途崩溃 / 窗口销毁时不再有 PropertyNotify 到来，
-                        // 在途条目（持有整份数据快照的 Arc）若无此 eviction 会
-                        // 在长寿命的宿主进程里永久泄漏。
+                        // INCR: answer each PropertyNotify(PROPERTY_DELETE) with the next
+                        // chunk. STRUCTURE_NOTIFY also delivers DestroyNotify, which evicts
+                        // transfers of crashed requestors (else the snapshot leaks).
                         context.connection.send_request(&x::ChangeWindowAttributes {
                             window: event.requestor(),
                             value_list: &[x::Cw::EventMask(
@@ -380,9 +347,7 @@ fn x11_serve(
                     incr_transfers.clear();
                 }
             }
-            // 请求方窗口销毁（含崩溃）：它的 INCR 传输永远等不到下一步
-            // PropertyNotify，这里按 requestor 全部逐出，避免整份数据快照
-            // 滞留在长寿命进程里。
+            // Requestor window destroyed (or crashed): evict all its INCR transfers.
             xcb::Event::X(x::Event::DestroyNotify(event)) => {
                 let before = incr_transfers.len();
                 incr_transfers.retain(|(requestor, _), _| *requestor != event.window());
@@ -398,9 +363,7 @@ fn x11_serve(
     }
 }
 
-// ---------------------------------------------------------------------------
 // Wayland multi-source writer
-// ---------------------------------------------------------------------------
 
 fn write_wayland_multi(formats: &[(&str, &[u8])]) -> Result<(), String> {
     use wl_clipboard_rs::copy::{self, MimeSource, MimeType, Options, Source};
@@ -440,8 +403,8 @@ mod tests {
         output.status.success().then_some(output.stdout)
     }
 
-    /// Manual integration test (needs a running X server and modifies the
-    /// X11 clipboard): `HIFISHIFTER_CLIPBOARD_TEST=1 cargo test \
+    /// Manual integration test (needs a running X server and modifies its clipboard):
+    /// `HIFISHIFTER_CLIPBOARD_TEST=1 cargo test \
     /// linux_clipboard::tests::x11_multi_target_clipboard_roundtrip`.
     #[test]
     fn x11_multi_target_clipboard_roundtrip() {
@@ -457,8 +420,7 @@ mod tests {
         let object = b"hifishifter-object-payload";
         let reaper = b"reapermedia-payload";
         let summary = b"hifishifter-clipboard-test";
-        // Deliberately larger than the X11 maximum request length so the
-        // INCR transfer path is exercised as well.
+        // Larger than the X11 maximum request length, to exercise INCR.
         let large = vec![0x5a_u8; 400_000];
 
         write_multi(&[

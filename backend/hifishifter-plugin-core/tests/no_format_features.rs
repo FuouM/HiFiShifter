@@ -1,7 +1,6 @@
-//! 格式专属 feature 只能出现在最终 cdylib（D4）。
-//!
-//! `ara2-bridge` 的 `vst3` / `clap` / `audio-unit-v2` 会拉 companion 与对应 SDK；
-//! core 一旦带上任何一项，每个格式都会被拖进别人的 SDK。
+//! Format-specific features may only appear in the final cdylib (D4): `ara2-bridge`'s
+//! `vst3` / `clap` / `audio-unit-v2` pull in companion SDKs, which would drag every format
+//! into the others' SDKs.
 
 use std::process::Command;
 

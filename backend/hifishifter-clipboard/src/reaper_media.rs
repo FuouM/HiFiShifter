@@ -1,14 +1,8 @@
-//! 系统剪贴板里的 "REAPERMedia"（REAPER 复制 media item 时写入的私有格式）。
+//! "REAPERMedia" on the system clipboard (the private format REAPER writes for media items).
 //!
-//! 【为什么在共享剪贴板 crate 里】与 `midi_clipboard` 同理：平台格式名与平台分支只能有
-//! 一份。独立 App 的「粘贴 REAPER 片段」经由这里读取，App 侧不再直接调用任何平台剪贴板 API。
-//!
-//! 平台格式名：
-//! - Windows：注册格式 `REAPERMedia`；
-//! - macOS：NSPasteboard 类型 `REAPERMedia`；
-//! - Linux：REAPER 用 `application/swell-REAPERMedia`，旧版短名作回退。
+//! Design notes: docs/backend/hifishifter-clipboard/reaper_media.md
 
-/// Windows：通过 clipboard-win 读取自定义格式 "REAPERMedia"。
+/// Windows: reads the custom format "REAPERMedia" through clipboard-win.
 #[cfg(target_os = "windows")]
 pub fn read_reaper_media() -> Result<Vec<u8>, String> {
     use clipboard_win::{raw, register_format};
@@ -28,7 +22,7 @@ pub fn read_reaper_media() -> Result<Vec<u8>, String> {
     })
 }
 
-/// macOS：通过 NSPasteboard 读取自定义类型 "REAPERMedia"。
+/// macOS: reads the custom type "REAPERMedia" through NSPasteboard.
 #[cfg(target_os = "macos")]
 pub fn read_reaper_media() -> Result<Vec<u8>, String> {
     use objc2_app_kit::NSPasteboard;
@@ -51,8 +45,8 @@ pub fn read_reaper_media() -> Result<Vec<u8>, String> {
     // to the underlying object so `msg_send!` accepts it (e.g. `&T`).
     let raw_ptr: *const c_void = unsafe { msg_send![&*data, bytes] };
     let ptr = raw_ptr as *const u8;
-    // Objective-C 消息可能返回 nil（如数据被外部释放），
-    // 对 null 指针调用 from_raw_parts 是未定义行为，必须先判空。
+    // The Objective-C message may return nil (e.g. data released externally);
+    // from_raw_parts on a null pointer is UB, so check first.
     if ptr.is_null() {
         return Err("clipboard_data_unavailable".to_string());
     }
@@ -60,9 +54,9 @@ pub fn read_reaper_media() -> Result<Vec<u8>, String> {
     Ok(bytes.to_vec())
 }
 
-/// Linux：通过 wl-paste (Wayland) 或 xclip (X11) 读取 REAPERMedia。
-/// 优先读取 REAPER Linux 使用的 `application/swell-REAPERMedia`，
-/// 同时保留旧版短目标 `REAPERMedia`。
+/// Linux: reads REAPERMedia through wl-paste (Wayland) or xclip (X11).
+/// Prefers REAPER's `application/swell-REAPERMedia`, with the legacy short target
+/// `REAPERMedia` as fallback.
 #[cfg(target_os = "linux")]
 pub fn read_reaper_media() -> Result<Vec<u8>, String> {
     use std::process::Command;
@@ -100,7 +94,7 @@ pub fn read_reaper_media() -> Result<Vec<u8>, String> {
     Err("clipboard_empty".to_string())
 }
 
-/// 其余平台没有系统剪贴板实现。
+/// No system clipboard implementation on other platforms.
 #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
 pub fn read_reaper_media() -> Result<Vec<u8>, String> {
     Err("clipboard_unsupported_platform".to_string())

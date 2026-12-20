@@ -1,4 +1,5 @@
-//! 共享原生剪贴板；沿用本应用自定义格式、文本兼容和争用重试，不初始化GUI运行时。
+//! Shared native clipboard: app custom formats, text compatibility and contention retry,
+//! without initializing a GUI runtime.
 #[cfg(target_os = "linux")]
 pub mod linux_clipboard;
 pub mod midi_clipboard;

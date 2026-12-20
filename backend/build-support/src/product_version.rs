@@ -1,29 +1,13 @@
-//! 产品版本的**单一来源**：`src-tauri/tauri.conf.json`。
+//! The single source of the product version: `src-tauri/tauri.conf.json`.
 //!
-//! 【为什么需要它】产品版本此前散在 `tauri.conf.json` / `tauri.conf.dist-dev.json` /
-//! 两个 `Cargo.toml` / `package.json` / `package-lock.json` 里，而两个形态的「关于」
-//! 对话框各自读**本 crate** 的 `CARGO_PKG_VERSION` —— 只改一处就会让插件与独立 App
-//! 报出不同版本（已经真实发生过一次）。这里把"报告用的版本"收敛成**一个文件**：
-//! 两个 build script 都从这里读，其余副本由 `tests/version_parity.rs` 钉住。
-//!
-//! 使用方式：
-//! ```ignore
-//! fn main() {
-//!     hifishifter_build_support::product_version::emit(
-//!         &std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")),
-//!         env!("CARGO_PKG_VERSION"),
-//!     );
-//! }
-//! ```
+//! Design notes: docs/backend/build-support/product_version.md
 
 use std::path::Path;
 
-/// 读取产品版本并以 `rustc-env` 注入，供 `env!("HFS_PRODUCT_VERSION")` 取用。
+/// Reads the product version and injects it via `rustc-env` for `env!("HFS_PRODUCT_VERSION")`.
 ///
-/// `manifest_dir` 是本 crate 的 `CARGO_MANIFEST_DIR`；`tauri.conf.json` 位于
-/// 与之同级的 `src-tauri/`（两个 build script 的相对路径都是 `../src-tauri/…`）。
-/// 文件缺失或读不出时**回退**到 `fallback`（本 crate 的 `CARGO_PKG_VERSION`），
-/// 绝不因为版本读取失败而中断构建 —— 版本号不是构建正确性的前提。
+/// Falls back to `fallback` when the config file is missing or unreadable; never fails the
+/// build.
 pub fn emit(manifest_dir: &Path, fallback: &str) {
     let config = manifest_dir.join("../src-tauri/tauri.conf.json");
     println!("cargo:rerun-if-changed={}", config.display());
@@ -34,9 +18,7 @@ pub fn emit(manifest_dir: &Path, fallback: &str) {
     println!("cargo:rustc-env=HFS_PRODUCT_VERSION={version}");
 }
 
-/// 取 JSON 文本里第一个 `"version": "…"` 的值。
-///
-/// 只需要够用：`tauri.conf.json` 是受控文件，版本键在文件靠前处且是第一个 `version`。
+/// Returns the value of the first `"version": "..."` in the JSON text.
 fn first_json_version(text: &str) -> Option<String> {
     for line in text.lines() {
         let Some(rest) = line.trim().strip_prefix("\"version\"") else {

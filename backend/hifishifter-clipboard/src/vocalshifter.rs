@@ -1,39 +1,24 @@
-//! VocalShifter 剪贴板解析（App 与插件共用）。
+//! VocalShifter clipboard parsing, shared by the app and the plugin.
 //!
-//! VocalShifter 没有把数据放进系统剪贴板，而是把最近的交换内容写成
-//! %TEMP%/vocalshifter_tmp 下的文件。解析器必须**逐字节保持**既有行为：
-//! 这个格式没有版本号，也没有文档，唯一的规范就是 VocalShifter 自己写出来的字节。
-//!
-//! 【为什么放在这个 crate】App 的命令层与 ARA 插件的命令层需要**同一份**解析：
-//! 插件此前根本看不到这份代码，于是"粘贴 VocalShifter 剪贴板"在插件里只会落到
-//! Command unavailable。把解析下沉到格式中立的剪贴板 crate，两端调用同一个函数，
-//! 才没有第二份会漂移的实现。
-//!
-//! 【为什么失败要分类型】"还没在 VocalShifter 里复制过"和"复制的内容坏了"对用户
-//! 是两件完全不同的事：前者要做一次复制动作，后者要重新复制。一个统一的
-//! clipboard_not_found 会把这两种情况说成同一句话。
+//! Design notes: docs/backend/hifishifter-clipboard/vocalshifter.md
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-/// 每条记录 0x80 字节（16 个 little-endian f64）。
+/// Each record is 0x80 bytes (16 little-endian f64).
 const RECORD_SIZE: usize = 0x80;
 const CENTS_TO_MIDI: f64 = 1.0 / 100.0;
 
-/// 剪贴板文件的最大字节数。
-///
-/// 【为什么要有上限】`.clb` 是用户可写目录里的文件；没有上限时一个被替换成
-/// 几 GB 的文件会在命令线程上整份读进内存。真实工程里一分钟的数据也只有几百 KB，
-/// 64 MiB 已经比任何正常交换文件大两个数量级。
+/// Maximum clipboard file size in bytes (64 MiB).
 pub const MAX_CLIPBOARD_BYTES: u64 = 64 * 1024 * 1024;
 
-/// 剪贴板文件类型。
+/// Clipboard file kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VsClipboardKind {
-    /// `.clb` —— 纯参数线数据。
+    /// `.clb`: plain parameter-line data.
     PitchData,
-    /// `.clb.vshp` / `.clb.vsp` —— VocalShifter 工程文件。
+    /// `.clb.vshp` / `.clb.vsp`: a VocalShifter project file.
     Project,
 }
 
@@ -46,43 +31,39 @@ impl VsClipboardKind {
     }
 }
 
-/// 一个剪贴板采样点。
-///
-/// 字段顺序与 `.clb` 记录的偏移一一对应（见模块头）。保留全部字段而不是只留
-/// 音高：`volume` / `pan` / `formant_cents` 等是参数线粘贴的输入，删掉它们
-/// 等于把"非 pitch 参数粘贴"变成不可能。
+/// One clipboard sample point; field order matches the `.clb` record offsets.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct VsClipboardPoint {
     pub time_sec: f64,
     pub disabled: bool,
     pub midi_pitch: f32,
-    /// FRM（相对原始共振峰的音分偏移，0 = 不偏移）。
+    /// FRM (cents offset from the original formant, 0 = none).
     pub formant_cents: f64,
-    /// VOL（倍率，1.0 = 0 dB）。
+    /// VOL (gain factor, 1.0 = 0 dB).
     pub volume: f64,
-    /// PAN（-1.0 = 左，0.0 = 中，1.0 = 右）。
+    /// PAN (-1.0 = left, 0.0 = center, 1.0 = right).
     pub pan: f64,
-    /// DYN（动态编辑倍率）。
+    /// DYN (dynamics edit factor).
     pub dyn_edit: f64,
-    /// BRE（气息，原始值 -10000..10000）。
+    /// BRE (breathiness, raw value -10000..10000).
     pub breathiness: f64,
 }
 
-/// 解析失败的**可区分**原因。
+/// Distinguishable parse failure causes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum VsClipboardError {
-    /// `%TEMP%/vocalshifter_tmp` 不存在：用户从未在 VocalShifter 里复制过。
+    /// `vocalshifter_tmp` is missing: the user never copied in VocalShifter.
     TempDirMissing,
-    /// 目录存在，但没有候选文件：复制动作没有产生文件，或文件已被清理。
+    /// The directory exists but has no candidate file.
     NoCandidateFile,
-    /// 读文件失败（权限、被占用、路径失效）。
+    /// Reading the file failed (permissions, in use, stale path).
     Unreadable { path: String, message: String },
-    /// 内容不是合法的 `.clb` 记录流。
+    /// Not a valid `.clb` record stream.
     InvalidFormat { detail: String },
 }
 
 impl VsClipboardError {
-    /// 稳定错误码：前端按它选择文案，不解析 message。
+    /// Stable error code; the frontend picks its text by it, never by the message.
     pub fn code(&self) -> &'static str {
         match self {
             VsClipboardError::TempDirMissing | VsClipboardError::NoCandidateFile => {
@@ -93,7 +74,7 @@ impl VsClipboardError {
         }
     }
 
-    /// 诊断用的一行说明（不进用户文案）。
+    /// One-line diagnostic description (not user-facing text).
     pub fn detail(&self) -> String {
         match self {
             VsClipboardError::TempDirMissing => {
@@ -110,7 +91,7 @@ impl VsClipboardError {
     }
 }
 
-/// 候选文件名（按修改时间取最新的一份）。
+/// Candidate file names (the most recently modified one wins).
 const CANDIDATES: [(&str, VsClipboardKind); 6] = [
     ("vocalshifter_tr.clb.vshp", VsClipboardKind::Project),
     ("vocalshifter_le_tr.clb.vshp", VsClipboardKind::Project),
@@ -120,12 +101,12 @@ const CANDIDATES: [(&str, VsClipboardKind); 6] = [
     ("vocalshifter_le_id.clb", VsClipboardKind::PitchData),
 ];
 
-/// 在默认临时目录里查找最新的一份剪贴板文件。
+/// Finds the newest clipboard file in the default temp directory.
 pub fn find_latest() -> Result<(PathBuf, VsClipboardKind), VsClipboardError> {
     find_latest_in(&std::env::temp_dir().join("vocalshifter_tmp"))
 }
 
-/// 在指定目录里查找最新的一份剪贴板文件（测试与诊断用）。
+/// Finds the newest clipboard file in a directory (tests and diagnostics).
 pub fn find_latest_in(dir: &Path) -> Result<(PathBuf, VsClipboardKind), VsClipboardError> {
     if !dir.is_dir() {
         return Err(VsClipboardError::TempDirMissing);
@@ -152,7 +133,7 @@ pub fn find_latest_in(dir: &Path) -> Result<(PathBuf, VsClipboardKind), VsClipbo
         .ok_or(VsClipboardError::NoCandidateFile)
 }
 
-/// 解析 `.clb` 记录流。
+/// Parses a `.clb` record stream.
 pub fn parse(path: &Path) -> Result<Vec<VsClipboardPoint>, VsClipboardError> {
     let meta = fs::metadata(path).map_err(|error| VsClipboardError::Unreadable {
         path: path.display().to_string(),
@@ -174,7 +155,7 @@ pub fn parse(path: &Path) -> Result<Vec<VsClipboardPoint>, VsClipboardError> {
     parse_bytes(&data)
 }
 
-/// 解析一段 `.clb` 字节（便于在测试里直接构造记录）。
+/// Parses `.clb` bytes (lets tests build records directly).
 pub fn parse_bytes(data: &[u8]) -> Result<Vec<VsClipboardPoint>, VsClipboardError> {
     if !data.len().is_multiple_of(RECORD_SIZE) {
         return Err(VsClipboardError::InvalidFormat {

@@ -1,15 +1,16 @@
-//! git 构建信息的纯函数（判定脏标志、归一化远程 URL），由 [`crate::git_info`] 使用。
+//! Pure helpers for git build info (dirty flag, remote URL normalization) used by
+//! [`crate::git_info`].
 
-/// 判定工作区是否脏（`git status --porcelain` 有任何输出即视为脏）。
+/// Whether the working tree is dirty (any `git status --porcelain` output counts).
 pub fn is_dirty(status_porcelain: &str) -> bool {
     !status_porcelain.trim().is_empty()
 }
 
-/// 把 git 远程 URL 归一化为 GitHub 仓库主页链接；上游不是 GitHub 时返回 None。
+/// Normalizes a git remote URL to a GitHub repository page link; `None` if not GitHub.
 ///
-/// 支持：
-/// - `https://github.com/owner/repo`（含 `http://` 与结尾 `.git`）
-/// - `git@github.com:owner/repo`（SCP 语法）
+/// Supports:
+/// - `https://github.com/owner/repo` (also `http://` and a trailing `.git`)
+/// - `git@github.com:owner/repo` (SCP syntax)
 /// - `ssh://git@github.com/owner/repo`
 pub fn normalize_github_remote_url(raw: &str) -> Option<String> {
     let raw = raw.trim();

@@ -1,44 +1,25 @@
-//! 阻塞**之前**登记的锁等待表：给"卡死时日志一个字都没有"一个名字。
+//! Lock waits registered BEFORE blocking, so a hang leaves something in the log.
 //!
-//! 【为什么慢锁探针不够】`sync::note_slow_lock` 只在**取到锁之后**才写一行。正常竞争
-//! 下那是对的（"等了 62 ms"是一条有用的读数）；而真正需要解释的现场是**永远取不到**
-//! —— 那一行永远不会出现，日志于是停在卡死前最后一条无关的 INFO 上。现场会话
-//! `4d31ef6199f00c75` 的日志尾就是这样：`STALL end_editing for 2212ms` 之后一个字都没有。
-//!
-//! 【为什么是"阻塞前登记"而不是"超时定时器"】定时器要挂在**被卡住的那条线程**上才有
-//! 机会触发，而那条线程正是卡住的。只有另一条线程（停滞看门狗）定期扫表，才能观察到
-//! "这一项已经等了很久还没归还"。
-//!
-//! 【为什么是固定槽位 + 原子量】登记发生在每一次**真的竞争**的取锁上，其中包含宿主
-//! 线程与音频线程。一次 `Mutex` 争用就会把"测量"变成新的阻塞源，而那正是要消除的东西。
-//! 固定槽位让登记是一次 CAS、读取是一次顺序扫描，全程无锁。
+//! Design notes: docs/backend/hifishifter-plugin-core/lock_watch.md
 
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-/// 同时在飞的锁等待上限。
-///
-/// 【为什么是 32】真的会同时卡住的取锁点是个位数（现场三条）；32 个槽位 ≈ 一次 1 KB
-/// 的顺序扫描，1 Hz 采样下代价可以忽略。溢出时**不登记**而不是覆盖：覆盖会把一条
-/// 已经等了三秒的记录换成一条刚等 1 ms 的，恰好丢掉要解释的那一条。
+/// Limit of in-flight lock waits; on overflow nothing is registered.
 pub const LOCK_WAIT_SLOTS: usize = 32;
 
-/// 一个槽位：一次在飞的取锁等待。
+/// One in-flight lock wait; each `&'static str` is stored as two atomics (pointer, length).
 struct Slot {
     active: AtomicBool,
-    /// 锁的名字（`&'static str`：指针 + 长度两个原子量）。
     name_ptr: AtomicUsize,
     name_len: AtomicUsize,
-    /// 取锁位置的文件名（`&'static str`）。
     file_ptr: AtomicUsize,
     file_len: AtomicUsize,
-    /// 取锁位置的行号。
     line: AtomicU64,
-    /// 登记线程的序号。
     thread: AtomicU64,
-    /// 开始等待的单调时刻（相对 `EPOCH` 的微秒）。
+    /// Start of the wait, in microseconds since `EPOCH`.
     started_us: AtomicU64,
-    /// 这一条已经报过没有（同一次等待只报一行）。
+    /// Whether this wait was already reported (one line per wait).
     reported: AtomicBool,
 }
 
@@ -63,7 +44,7 @@ const EMPTY_SLOT: Slot = Slot::new();
 
 static SLOTS: [Slot; LOCK_WAIT_SLOTS] = [EMPTY_SLOT; LOCK_WAIT_SLOTS];
 
-/// 进程启动时刻：所有时间读数都是相对它的微秒。
+/// Process start; time readings are microseconds relative to it.
 static EPOCH: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
 
 fn epoch() -> Instant {
@@ -73,7 +54,7 @@ fn epoch() -> Instant {
 static NEXT_SERIAL: AtomicU64 = AtomicU64::new(1);
 
 thread_local! {
-    /// 本线程的稳定序号（只用于日志里区分"哪条线程"）。
+    /// Stable serial of this thread (to tell threads apart in logs).
     static SERIAL: u64 = NEXT_SERIAL.fetch_add(1, Ordering::AcqRel);
 }
 
@@ -81,54 +62,47 @@ fn thread_serial() -> u64 {
     SERIAL.with(|serial| *serial)
 }
 
-/// 把 `&'static str` 拆成两个原子量能装下的形状。
+/// Splits a `&'static str` into pointer and length.
 fn split(text: &'static str) -> (usize, usize) {
     (text.as_ptr() as usize, text.len())
 }
 
-/// 从两个原子量还原 `&'static str`。
+/// Rebuilds a `&'static str` from pointer and length.
 ///
 /// # Safety
 ///
-/// 指针与长度只由 `split` 写入，而它只接受 `&'static str` —— 因此还原出的切片指向
-/// 的字节在整个进程生命周期内都有效。
+/// Both must come from `split` (a `&'static str`), so the bytes live for the whole process.
 unsafe fn join(ptr: usize, len: usize) -> &'static str {
     if ptr == 0 {
         return "";
     }
-    // SAFETY: 见函数文档。
+    // SAFETY: see the function docs.
     unsafe { std::str::from_utf8_unchecked(std::slice::from_raw_parts(ptr as *const u8, len)) }
 }
 
-/// 一次在飞的取锁等待被观察到的形状。
+/// The observed shape of one in-flight lock wait.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LockWaitReport {
-    /// 锁的名字（调用方给的稳定标识，例如 `document.transaction`）。
+    /// Stable caller-supplied lock name, e.g. `document.transaction`.
     pub name: &'static str,
-    /// 取锁位置的文件名。
+    /// Acquisition site: file.
     pub file: &'static str,
-    /// 取锁位置的行号。
+    /// Acquisition site: line.
     pub line: u32,
-    /// 登记线程的序号。
+    /// Serial of the registering thread.
     pub thread: u64,
-    /// 已经等了多久。
+    /// How long it has waited.
     pub waited: Duration,
 }
 
-/// 一次在飞的取锁等待。`Drop` 时归还槽位。
-///
-/// 【为什么是 RAII 而不是"取到之后手动注销"】阻塞取锁有两条返回路径（正常拿到、毒化
-/// 后拿到），未来还可能加超时。手动注销漏一条，表里就永久留一条"等了 40 分钟"的假
-/// 记录 —— 那种噪声会让人再也不信这张表。
+/// One in-flight lock wait; `Drop` returns the slot (RAII so no path can leak a record).
 pub struct LockWait {
     slot: usize,
 }
 
 impl LockWait {
-    /// 登记一次取锁等待（看门狗关掉时它只做一次原子读）。
-    ///
-    /// 【什么时候调】**只有 `try_lock` 已经失败之后**。无竞争的取锁不能经过这里：
-    /// 那是热路径，而这里有一次 CAS 与一次时钟读数。
+    /// Registers one lock wait. Call ONLY after `try_lock` has failed: the uncontended hot
+    /// path must not pass here (one CAS and one clock read).
     pub fn enter(name: &'static str, file: &'static str, line: u32) -> Self {
         for (index, slot) in SLOTS.iter().enumerate() {
             if slot
@@ -164,10 +138,7 @@ impl Drop for LockWait {
     }
 }
 
-/// 扫一遍表，返回**第一条**已经超过阈值的在飞等待。
-///
-/// 【为什么是纯读】看门狗线程与测试都要它；把"判定"与"写日志"分开，测试就能在没有
-/// 日志后端的情况下钉住判据。
+/// Scans the table and returns the first in-flight wait over the threshold (pure read).
 pub fn stalled(threshold: Duration) -> Option<LockWaitReport> {
     scan(threshold).next()
 }
@@ -184,7 +155,7 @@ fn scan(threshold: Duration) -> impl Iterator<Item = LockWaitReport> {
         if waited_us < threshold_us {
             return None;
         }
-        // SAFETY: 指针只由 `split` 写入（`&'static str`）。
+        // SAFETY: the pointer is only written by `split` (a `&'static str`).
         let (name, file) = unsafe {
             (
                 join(
@@ -207,7 +178,7 @@ fn scan(threshold: Duration) -> impl Iterator<Item = LockWaitReport> {
     })
 }
 
-/// 把"这一条已经报过"记下来（同一次等待只报一行）。
+/// Marks a wait as reported.
 fn note_reported(report: LockWaitReport) -> bool {
     for slot in SLOTS.iter() {
         if !slot.active.load(Ordering::Acquire) {
@@ -225,10 +196,7 @@ fn note_reported(report: LockWaitReport) -> bool {
     false
 }
 
-/// 打印所有超过阈值的在飞等待；返回是否打印了任何一行。
-///
-/// 【为什么整表打印而不是只打第一条】卡死现场通常不止一条：A 持着 X 等 Y、B 持着 Y
-/// 等 X。只报第一条会让人以为"只有一个受害者"，而真正的结论是那条**环**。
+/// Prints every in-flight wait over the threshold (the whole table, so a cycle is visible).
 pub fn dump_if_stalled(threshold: Duration) -> bool {
     let mut dumped = false;
     for report in scan(threshold) {
@@ -252,10 +220,7 @@ pub fn dump_if_stalled(threshold: Duration) -> bool {
 mod tests {
     use super::*;
 
-    /// **不变量：一次不归还的等待会被点名，并带上位置与锁名。**
-    ///
-    /// 【为什么这条测试是本轮的核心】现场挂起的形状是"进程安静地冻住、日志里一个字都
-    /// 没有"。这条把"看不见"变成"看得见"。
+    /// Invariant: a wait that never returns is named, with location and lock name.
     #[test]
     fn a_wait_that_never_returns_is_named() {
         let wait = LockWait::enter("test.mutex", "somewhere.rs", 42);
@@ -266,12 +231,12 @@ mod tests {
         assert_eq!(report.line, 42);
         assert!(report.waited >= Duration::from_millis(10));
         drop(wait);
-        // 归还之后就不再是"在飞"的等待。其它测试的槽位可能仍在，所以按名字找。
+        // Other tests' slots may remain, so look it up by name.
         let still = scan(Duration::from_millis(0)).any(|report| report.name == "test.mutex");
         assert!(!still, "归还的等待不得再被点名");
     }
 
-    /// 阈值之下的等待不报。
+    /// A wait below the threshold is not reported.
     #[test]
     fn a_short_wait_stays_quiet() {
         let _wait = LockWait::enter("test.short", "somewhere.rs", 7);
@@ -279,13 +244,13 @@ mod tests {
         assert!(!seen, "没到阈值的等待不得被点名");
     }
 
-    /// 同一次等待只打印一行。
+    /// One wait prints one line.
     #[test]
     fn a_wait_is_reported_once() {
         let _wait = LockWait::enter("test.once", "somewhere.rs", 9);
         std::thread::sleep(Duration::from_millis(20));
         assert!(dump_if_stalled(Duration::from_millis(5)), "第一次必须打印");
-        // 第二条可能来自别的测试，只断言本槽位不再重复。
+        // A second line may come from other tests; only assert this slot is not repeated.
         let mut repeated = false;
         for slot in SLOTS.iter() {
             let (ptr, len) = split("test.once");

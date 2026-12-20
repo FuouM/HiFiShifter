@@ -1,26 +1,21 @@
-//! 按插件格式解析资源根（D9）。
+//! Resolves the resource root by plugin format (D9).
 //!
-//! VST3 / macOS CLAP / AU 是 bundle（`Contents/Resources`），Linux CLAP 是单文件
-//! （同级 `HiFiShifter-resources`）。Windows 安装器版是**例外**：CLAP 公共插件目录
-//! 只放 `.clap` 一个文件，资源改放全机共享目录（`%PROGRAMDATA%\HiFiShifter\plugin-resources`），
-//! 见 `shared_plugin_resources`。模型目录统一再交给 `model_store`，本模块只回答路径。
+//! Design notes: docs/backend/hifishifter-plugin-core/resource_root.md
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-/// 资源布局。每个 cdylib 在模块入口登记一次。
+/// Resource layout. Each cdylib registers it once at module entry.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ResourceLayout {
-    /// `<bundle>/Contents/Resources`。
+    /// `<bundle>/Contents/Resources`.
     BundleContents,
-    /// `<module-dir>/<stem>-resources`。
+    /// `<module-dir>/<stem>-resources`.
     Sibling,
 }
 
 impl ResourceLayout {
-    /// CLAP 的布局随 OS 变：macOS 是 bundle（`Contents/Resources`），Linux 与 Windows
-    /// 是单文件模块（同级 `<stem>-resources`）。把这条规则放在这里而不是散在入口里，
-    /// 是因为它同时被两处消费：模块入口登记布局、测试断言布局。
+    /// CLAP layout by OS: macOS is a bundle, Linux and Windows are single-file modules.
     pub const fn for_clap() -> Self {
         #[cfg(target_os = "macos")]
         {
@@ -36,7 +31,8 @@ impl ResourceLayout {
 static LAYOUT: OnceLock<ResourceLayout> = OnceLock::new();
 static MODULE_PATH: OnceLock<PathBuf> = OnceLock::new();
 
-/// 登记本模块的资源布局；重复登记不同值返回错误，避免两个格式在同一进程里互相覆盖。
+/// Registers this module's resource layout; a different repeated value is an error so two
+/// formats in one process cannot overwrite each other.
 pub fn set_layout(layout: ResourceLayout) -> Result<(), String> {
     match LAYOUT.set(layout) {
         Ok(()) => Ok(()),
@@ -47,7 +43,7 @@ pub fn set_layout(layout: ResourceLayout) -> Result<(), String> {
     }
 }
 
-/// 登记本 cdylib 的装载路径。解析规则本身保持纯函数，便于独立验证。
+/// Registers this cdylib's load path; the resolution rules stay pure functions.
 pub fn set_module_path(module_path: impl Into<PathBuf>) -> Result<(), String> {
     let module_path = module_path.into();
     if !module_path.is_absolute() {
@@ -60,7 +56,7 @@ pub fn set_module_path(module_path: impl Into<PathBuf>) -> Result<(), String> {
     }
 }
 
-/// 已登记的布局；未登记时用 bundle 形态（VST3 的历史默认）。
+/// The registered layout; bundle shape (the VST3 default) when unregistered.
 pub fn layout() -> ResourceLayout {
     LAYOUT
         .get()
@@ -68,7 +64,7 @@ pub fn layout() -> ResourceLayout {
         .unwrap_or(ResourceLayout::BundleContents)
 }
 
-/// 校验前端产物覆盖路径：只接受绝对路径，且必须含 `plugin.html`。
+/// Validates a frontend-assets override: absolute path only, and it must contain `plugin.html`.
 pub fn editor_override(path: &Path) -> Result<PathBuf, String> {
     if !path.is_absolute() {
         return Err("editor asset override must be absolute".into());
@@ -80,7 +76,7 @@ pub fn editor_override(path: &Path) -> Result<PathBuf, String> {
     Ok(path)
 }
 
-/// `HIFISHIFTER_PLUGIN_EDITOR_ASSETS` 覆盖优先于模块布局。
+/// The `HIFISHIFTER_PLUGIN_EDITOR_ASSETS` override takes priority over the module layout.
 pub fn frontend_dir() -> Result<PathBuf, String> {
     if let Some(path) = std::env::var_os("HIFISHIFTER_PLUGIN_EDITOR_ASSETS") {
         return editor_override(Path::new(&path));
@@ -95,12 +91,13 @@ pub fn frontend_dir() -> Result<PathBuf, String> {
     Ok(folder)
 }
 
-/// 模型清单目录（包内只带 `models.json`，权重由共享模型库提供）。
+/// Model manifest directory (the package only ships `models.json`; weights come from the
+/// shared model store).
 pub fn models_dir() -> Result<PathBuf, String> {
     Ok(resources_dir()?.join("models"))
 }
 
-/// 由模块路径与布局解析资源根；不触碰进程级状态。
+/// Resolves the resource root from module path and layout; touches no process state.
 pub fn resources_dir_for(module_path: &Path, layout: ResourceLayout) -> Result<PathBuf, String> {
     match layout {
         ResourceLayout::BundleContents => module_path
@@ -119,16 +116,9 @@ pub fn resources_dir_for(module_path: &Path, layout: ResourceLayout) -> Result<P
     }
 }
 
-/// Windows 安装器把插件资源写到哪儿。
-///
-/// 【为什么不在 CLAP 目录里】`C:\Program Files\Common Files\CLAP` 是**全机共享**的插件
-/// 目录，规范里只应该出现 `.clap` 文件本身；别人的插件也装在这里。把我们自己的
-/// `frontend/` 与 `models.json` 摆在旁边，用户看到的是一堆看不出归属的文件，删除时
-/// 也无从判断该不该动。放这里之后，CLAP 目录里只有 `HiFiShifter.clap` 一个条目。
-///
-/// 【为什么仍然先看同级目录】手动拷贝与便携包是自包含的（`HiFiShifter.clap` +
-/// 同级 `HiFiShifter-resources`），那份必须优先，否则用户把整套拷到别处就跑不起来。
-/// 共享目录只是安装器版的兜底。
+/// Where the Windows installer writes the plugin resources (the shared ProgramData
+/// directory), so the common CLAP directory holds only the `.clap`. A sibling resources
+/// directory is still checked first.
 #[cfg(windows)]
 fn shared_plugin_resources_at(programdata: &Path) -> PathBuf {
     programdata.join(crate::CLASS_NAME).join("plugin-resources")
@@ -136,10 +126,7 @@ fn shared_plugin_resources_at(programdata: &Path) -> PathBuf {
 
 #[cfg(windows)]
 fn shared_programdata_root() -> PathBuf {
-    // PROGRAMDATA 在正常 Windows 上一定存在，但极简环境（测试宿主 /  stripped env）
-    // 可能没有环境块。内核的 shared_data_dirs() 对同一场景有 SystemDrive 兜底；插件
-    // 必须与之逐字一致，否则安装到共享目录的 CLAP 会在这种环境下找不到 frontend/
-    // 而给宿主一片空白窗口。
+    // Must match the kernel's `shared_data_dirs()` SystemDrive fallback verbatim.
     std::env::var_os("PROGRAMDATA")
         .map(PathBuf::from)
         .or_else(|| {
@@ -153,9 +140,8 @@ fn shared_plugin_resources() -> Option<PathBuf> {
     Some(shared_plugin_resources_at(&shared_programdata_root()))
 }
 
-/// 当前进程登记后的资源根。
-///
-/// 顺序：同级 `<stem>-resources`（bundle / 便携 / 手动拷贝）> Windows 全机共享目录。
+/// The resource root for the registered layout: sibling `<stem>-resources` first, then the
+/// Windows machine-wide shared directory.
 pub fn resources_dir() -> Result<PathBuf, String> {
     let module = MODULE_PATH
         .get()
@@ -193,8 +179,8 @@ mod tests {
 
     #[test]
     fn clap_layout_follows_the_platform_bundle_rule() {
-        // macOS 的 .clap 是 bundle，资源在 Contents/Resources；Linux/Windows 是单文件，
-        // 资源在同级 <stem>-resources。写错这一条的后果不是报错，而是"窗口一片空白"。
+        // macOS .clap is a bundle (Contents/Resources); Linux/Windows are single files
+        // (sibling <stem>-resources). A wrong value gives a blank window, not an error.
         #[cfg(target_os = "macos")]
         assert_eq!(ResourceLayout::for_clap(), ResourceLayout::BundleContents);
         #[cfg(not(target_os = "macos"))]
@@ -215,8 +201,8 @@ mod tests {
         assert!(error.contains("absolute"), "{error}");
     }
 
-    /// 安装器版：CLAP 目录里只有 `.clap`，资源落在全机共享目录。
-    /// 这条路径必须与安装器的 `HFS_CLAP_RES_DIR` 逐字一致，否则插件窗口一片空白。
+    /// Installer build: resources land in the shared directory. Must match the installer's
+    /// `HFS_CLAP_RES_DIR` verbatim, or the plugin window is blank.
     #[cfg(windows)]
     #[test]
     fn the_shared_plugin_resources_dir_matches_the_installer_layout() {
@@ -230,8 +216,8 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn shared_programdata_root_falls_back_when_env_is_missing() {
-        // 不依赖真实环境：只锁定与 app_paths::shared_data_dirs() 相同的兜底顺序。
-        // 真机有 PROGRAMDATA 时走它；否则至少落在系统盘的 ProgramData，而不是空路径。
+        // Independent of the real environment: only pins the fallback order shared with
+        // app_paths::shared_data_dirs(); never an empty path.
         let root = shared_programdata_root();
         assert!(root.is_absolute(), "{root:?}");
         assert!(
@@ -242,7 +228,7 @@ mod tests {
         );
     }
 
-    /// 同级目录优先：便携包 / 手动拷贝是自包含的，不能被共享目录抢走。
+    /// The sibling directory wins: portable packages / manual copies are self-contained.
     #[test]
     fn a_sibling_resources_dir_wins_over_the_shared_one() {
         let module = Path::new("/plug/HiFiShifter.clap");
