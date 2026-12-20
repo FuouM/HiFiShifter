@@ -557,10 +557,8 @@ pub(super) fn import(
             .unwrap_or(end);
     }
     tl.project_sec = tl.project_sec.max(end);
-    state.audio_engine.update_timeline(tl.clone());
-    let mut payload = state.timeline_payload(&tl);
+    let mut payload = state.publish_edit_with_project(&tl);
     payload.created_clip_ids = Some(ids);
-    payload.project = Some(state.project_meta_payload());
     Ok(payload)
 }
 

@@ -102,9 +102,7 @@ pub async fn add_track_tree(
         let mut tl = state.timeline.lock_or_recover();
         state.checkpoint_timeline(&tl, crate::state::HistoryOp::AddTrack);
         let created_track_ids = tl.add_track_tree(&nodes, insert_index);
-        state.audio_engine.update_timeline(tl.clone());
-        let mut payload = state.timeline_payload(&tl);
-        payload.project = Some(state.project_meta_payload());
+        let payload = state.publish_edit_with_project(&tl);
         serde_json::json!({
             "timeline": payload,
             "createdTrackIds": created_track_ids,

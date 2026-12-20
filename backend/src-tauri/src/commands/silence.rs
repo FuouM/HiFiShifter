@@ -280,9 +280,7 @@ pub(super) fn remove_clip_silence(
         options.cut_fade_ms.max(0.0) / 1000.0,
         link,
     );
-    state.audio_engine.update_timeline(tl.clone());
-    let mut timeline_payload: TimelineStatePayload = state.timeline_payload(&tl);
-    timeline_payload.project = Some(state.project_meta_payload());
+    let timeline_payload: TimelineStatePayload = state.publish_edit_with_project(&tl);
     drop(tl);
 
     // 4) Schedule pitch re-analysis for the affected root tracks.
