@@ -2778,15 +2778,11 @@ pub(super) fn get_track_summary(
 
 /// Sets the project Tempo Map (None = clear).
 ///
-/// The frontend is the only editing entry for the Tempo Map; this command:
-/// - validates and normalizes the change points (sort, clamp, ensure a 0 point);
-/// - is idempotent: when the normalized payload equals the current Tempo Map it makes no undo
-///   snapshot, no engine update, no cache invalidation and no background pre-render;
-/// - syncs the project base BPM / beats per bar (equal to the 0 point);
-/// - when the effective scale changes, invalidates render caches and triggers a background
-///   pre-render (scale-dependent renders such as sub-track degree offsets must be rebuilt);
-///   Tempo / time-signature changes, or creating/clearing a Tempo Map holding only the project
-///   base point, do not re-render.
+/// The only editing entry for the Tempo Map. Normalizes the change points (sort, clamp, ensure a
+/// 0 point); a no-op when the result equals the current map (no undo step, engine update or
+/// cache invalidation); syncs the project base BPM / beats per bar from the 0 point. Only an
+/// effective scale change invalidates render caches and starts a background pre-render;
+/// tempo / time-signature changes do not re-render.
 pub(super) fn set_timeline_tempo_map(
     state: State<'_, AppState>,
     tempo_map: Option<Vec<models::TempoPointPayload>>,

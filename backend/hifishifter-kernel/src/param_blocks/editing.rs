@@ -324,8 +324,7 @@ fn materialize_projected_fragment(
     Ok((next, child))
 }
 
-/// Ensures a projected block can be edited as a plain user block; base and multi-run fragments
-/// are materialized here.
+/// Makes a projected block editable as a user block (materializes base / multi-run fragments).
 pub fn ensure_editable_user_block(
     timeline: &TimelineState,
     edits: &ParamBlockEditSet,
@@ -432,9 +431,8 @@ pub fn group_blocks(
     }
     /*
      * A multi-run logical block shows up as several ProjectedParamBlocks in one selection.
-     * Collapse them to one block by logical id first, then materialize; otherwise each run
-     * materializes on its own, the parent's remaining members split into sibling blocks, and
-     * unselected fragments leak into the group.
+     * Collapse them by logical id before materializing, or each run materializes separately
+     * and the parent's leftover members leak into the group as sibling blocks.
      */
     let mut by_logical: std::collections::BTreeMap<String, ProjectedParamBlock> =
         std::collections::BTreeMap::new();
@@ -668,8 +666,7 @@ fn find_projected_block(
     Err("Invalid: block not found".into())
 }
 
-/// Splits baseCover into left and right parts at the split frame; a span crossing the cut drops
-/// to full:false on both sides.
+/// Splits baseCover at the split frame; a span crossing the cut becomes full:false on both sides.
 fn split_base_cover(
     timeline: &TimelineState,
     cover: &Option<BaseCover>,
@@ -1332,8 +1329,7 @@ pub fn resize_block(
             return place_user_block(&working, next);
         }
         BlockGeometry::Take { .. } => {}
-        // Groups were routed to resize_group_block above; a Group here means a new enum variant or
-        // a changed earlier branch. Return a clear error instead of panicking (render thread).
+        // Groups go to resize_group_block above; one here is a new variant: error, no panic.
         BlockGeometry::Group { .. } => {
             return Err("Invalid: group block must use the group resize path".into());
         }
@@ -1551,9 +1547,8 @@ fn augment_base_cover_for_delete(
             continue;
         };
         /*
-         * The target block hides the base blocks it covers; to find them, temporarily remove it
-         * from the edit set and compose once more, or only the base remainders outside the target
-         * would be visible.
+         * The target hides the base blocks it covers: compose once more without it, or only
+         * the base remainders outside the target would be visible.
          */
         let mut without_target = edits.clone();
         without_target.blocks.retain(|block| block.id != user.id);
@@ -1629,13 +1624,11 @@ fn make_tombstone(user: &UserParamBlock, member: &TakeSpan, seq: u64) -> UserPar
 #[derive(Clone, Debug)]
 pub struct DeletedParamBlockSnapshot {
     pub block: UserParamBlock,
-    /// Tombstones generated for base-derived children on group deletion; restoring removes
-    /// exactly these ids.
+    /// Tombstones made for base-derived children on group delete; restore removes exactly these.
     pub child_tombstones: Vec<UserParamBlock>,
 }
 
-/// Deletes a block and returns a reversible snapshot exact to the source interval; base and
-/// multi-run fragments are materialized first.
+/// Deletes blocks; returns a source-exact reversible snapshot (materializes base/multi-run first).
 pub fn delete_blocks(
     timeline: &TimelineState,
     edits: &ParamBlockEditSet,
@@ -1693,8 +1686,7 @@ pub fn delete_blocks(
     }
     let mut tombstones = Vec::new();
     for snapshot in &snapshots {
-        // Deleting a pure manual block must bring the base block back: it has no base_cover and
-        // needs no tombstone.
+        // A deleted pure manual block brings the base back: no base_cover, no tombstone needed.
         if snapshot.block.manual && snapshot.block.base_cover.is_none() {
             continue;
         }
@@ -1736,8 +1728,7 @@ pub fn delete_blocks(
     Ok((working, snapshots))
 }
 
-/// Restores deleted blocks from a snapshot, removing only tombstones that exactly match the
-/// snapshot members.
+/// Restores deleted blocks; removes only tombstones exactly matching the snapshot members.
 pub fn restore_deleted_blocks(
     edits: &ParamBlockEditSet,
     snapshots: &[DeletedParamBlockSnapshot],

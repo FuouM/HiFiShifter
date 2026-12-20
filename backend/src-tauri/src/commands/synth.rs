@@ -347,10 +347,8 @@ pub(super) fn save_synthesized(
     }
 }
 
-/// Exports audio per root track into the given directory.
-///
-/// Each root track (`parent_id == None`) and all its child tracks are mixed down into one WAV
-/// file named `{TrackIndex}_{TrackName}.wav`.
+/// Exports one WAV per root track (`parent_id == None`, child tracks mixed in) into
+/// `output_dir`, named `{TrackIndex}_{TrackName}.wav`.
 pub(super) fn save_separated(state: State<'_, AppState>, output_dir: String) -> serde_json::Value {
     let out_dir = Path::new(&output_dir);
     if !out_dir.exists() {
@@ -588,9 +586,8 @@ pub(super) fn persisted_output_spec(settings: &config::ExportSettings) -> encode
 }
 
 /// Resolves the requested output encoder description:
-/// - full `encoder` present: used as is (if `format` is redundant, the request `format` wins),
-///   with the same lenient normalization as the persisted path (guards against out-of-range
-///   values from corrupted or hand-edited config);
+/// - full `encoder` present: used as is (a redundant request `format` wins), with the persisted
+///   path's lenient normalization (guards against corrupted or hand-edited config);
 /// - only `format` present: the other parameters come from persisted settings;
 /// - neither (old frontend / old caller): bit_depth-driven WAV, same as before.
 pub(super) fn resolve_output_spec(
@@ -1000,9 +997,8 @@ pub(super) fn export_audio_advanced(
                 output: output_spec.clone(),
                 quality_preset: mixdown::QualityPreset::Export,
                 cancel_flag: Some(cancel_flag.clone()),
-                // Fine-grained progress: mixdown reports "finished clips + fraction within a clip";
-                // convert it to export_audio_progress events (project mode has one output, so
-                // current/total is always 1/1).
+                // Fine-grained progress: mixdown's "finished clips + in-clip fraction" becomes
+                // export_audio_progress events (project mode has one output: always 1/1).
                 progress: app_handle_for_progress.map(|handle| {
                     mixdown::ProgressCallback::new(move |progress: f64| {
                         let _ = handle.emit(
@@ -1067,9 +1063,8 @@ pub(super) fn export_audio_advanced(
                 }
                 Err(e) => {
                     if e == "export_cancelled" {
-                        // Cancel: report NO progress value (`progress: None`). Reporting `1.0`
-                        // would claim "export done": the frontend jumps the bar to 100% as soon
-                        // as the event arrives, and any post-cancel UI would read that false value.
+                        // Cancel: report NO progress value (`progress: None`). `1.0` would claim
+                        // "export done" and jump the frontend bar to 100%.
                         emit_export_audio_progress(
                             &state,
                             ExportAudioProgressEvent {
@@ -1187,9 +1182,8 @@ pub(super) fn export_audio_advanced(
             // Reuse/backfill stats: shared by all targets (returned with the result, see the
             // JSON below).
             let cache_stats = Arc::new(mixdown::MixdownCacheStats::default());
-            // `current` (same everywhere) = index of the target being processed (1-based). 0 only
-            // means "not started"; per-target intra events and the loop-tail boundary events use
-            // `target_index + 1`, so the label starts at 0/N and only increments per target.
+            // `current` = 1-based index of the target being processed (0 = not started); intra
+            // and loop-tail events use `target_index + 1`, so the label only increments per target.
             emit_export_audio_progress(
                 &state,
                 ExportAudioProgressEvent {
@@ -1373,11 +1367,9 @@ pub(super) fn export_audio_advanced(
                     output: output_spec.clone(),
                     quality_preset: mixdown::QualityPreset::Export,
                     cancel_flag: Some(cancel_flag.clone()),
-                    // Fine-grained progress: map the in-target mix fraction into the overall
-                    // progress, same formula as "rendering": (finished targets + in-target
-                    // fraction) / total targets. `current` is the target being processed (see the
-                    // note at the initial value); the authoritative emit at the loop tail still
-                    // closes each file boundary with the same value, so nothing jumps.
+                    // Overall progress = (finished targets + in-target fraction) / total targets,
+                    // same as "rendering"; the loop-tail emit closes each file boundary with the
+                    // same value, so nothing jumps.
                     progress: app_handle_for_progress.map(|handle| {
                         mixdown::ProgressCallback::new(move |intra: f64| {
                             let overall = if total_targets == 0 {
@@ -1577,9 +1569,8 @@ pub(super) fn quick_export_selected_clips(
     if let Some(format) = request.format {
         output_spec.format = format;
     }
-    // Quick export exposes no sample-rate choice either: for MP3 snap the persisted rate to a
-    // legal MPEG rate (same rule as the frontend nearestAllowedSampleRate), or "WAV @96k
-    // persisted + MP3 quick export" is rejected with mp3_unsupported_sample_rate.
+    // Quick export has no sample-rate choice: snap the persisted rate to a legal MPEG rate for
+    // MP3, or "WAV @96k + MP3 quick export" fails with mp3_unsupported_sample_rate.
     let requested_sample_rate = snap_sample_rate_for_format(
         output_spec.format,
         normalize_export_sample_rate(export_settings.sample_rate),
@@ -1951,10 +1942,9 @@ fn normalize_export_sample_rate(sample_rate: u32) -> u32 {
     }
 }
 
-/// Snaps the sample rate to a legal MP3 (MPEG-1/2/2.5 Layer III) rate; other formats are
-/// returned unchanged. Same correction as the frontend `nearestAllowedSampleRate`: above the
-/// table, halve step by step (88.2k->44.1k, 96k->48k, 192k->48k); if still not in the table,
-/// take the log-nearest neighbor.
+/// Snaps the sample rate to a legal MP3 (MPEG-1/2/2.5 Layer III) rate; other formats pass
+/// unchanged. Matches the frontend `nearestAllowedSampleRate`: above the table halve step by
+/// step (88.2k->44.1k, 96k->48k, 192k->48k), else take the log-nearest neighbor.
 fn snap_sample_rate_for_format(format: encode::OutputFormat, rate: u32) -> u32 {
     if format != encode::OutputFormat::Mp3 || encode::MP3_SAMPLE_RATES.contains(&rate) {
         return rate;

@@ -32,6 +32,9 @@ import sys
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from _rust_source import strip_comments_and_strings  # noqa: E402
+
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 INVOKE = ROOT / "frontend" / "src" / "services" / "invoke.ts"
 TAURI_COMMANDS = ROOT / "backend" / "src-tauri" / "src" / "commands"
@@ -64,7 +67,8 @@ def tauri_commands() -> dict[str, dict[str, bool]]:
     """command name -> {camelCase JS argument name: required?}."""
     commands: dict[str, dict[str, bool]] = {}
     for path in sorted(TAURI_COMMANDS.glob("*.rs")):
-        text = path.read_text(encoding="utf-8")
+        # Comments inside a parameter list must not read as `name: Type` pieces.
+        text = strip_comments_and_strings(path.read_text(encoding="utf-8"))
         for match in re.finditer(r"#\[tauri::command[^\]]*\]\s*(?:pub\s+)?(?:async\s+)?fn\s+([A-Za-z0-9_]+)\s*\(", text):
             name = match.group(1)
             open_index = match.end() - 1

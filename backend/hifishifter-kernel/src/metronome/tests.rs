@@ -171,7 +171,7 @@ fn swing_offsets_weak_lines_only() {
 fn bar_only_mode_clicks_on_bar_starts() {
     let segs = build_tempo_segments(120.0, None, 4, 4, 6.0);
     let clicks = build_click_schedule(&segs, 0.0, 44100, 3.0, 0.0);
-    assert_eq!(clicks.len(), 2); // 0s、2s
+    assert_eq!(clicks.len(), 2); // 0 s and 2 s
     assert!(clicks.iter().all(|c| c.accent));
 }
 
