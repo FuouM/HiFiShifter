@@ -72,7 +72,7 @@ fn clip_source_bounds_frames(clip: &Clip, src_total_frames: usize, sr: u32) -> (
 pub(crate) fn make_stretch_key(
     path: &Path,
     out_rate: u32,
-    algorithm: crate::time_stretch::UserStretchAlgorithm,
+    algorithm: hifishifter_kernel::time_stretch::UserStretchAlgorithm,
     source_start: f64,
     source_end: f64,
     playback_rate: f64,
@@ -98,7 +98,8 @@ pub(crate) fn schedule_stretch_jobs(
 ) {
     // 计算 track_gain，删除了无用的 bpm 和冗余的 audible_tracks
     let track_gain = compute_track_gains(&timeline.tracks);
-    let stretch_algorithm = crate::time_stretch::resolved_user_external_stretch_algorithm();
+    let stretch_algorithm =
+        hifishifter_kernel::time_stretch::resolved_user_external_stretch_algorithm();
     let runtime_stretch_algorithm = stretch_algorithm.to_runtime();
 
     for clip in &timeline.clips {
@@ -125,7 +126,7 @@ pub(crate) fn schedule_stretch_jobs(
         // 否则白跑 CPU 且与消费端判定漂移 —— 气声等效果在 Compose 关闭时
         // 曾因此出现"调度了拉伸但快照不使用，引擎按源速率 varispeed 播放"。
         let processor_handles_stretch =
-            crate::pitch_editing::processor_should_handle_stretch(timeline, clip);
+            hifishifter_kernel::pitch_editing::processor_should_handle_stretch(timeline, clip);
         let playback_rate = clip.playback_rate as f64;
         let playback_rate = if playback_rate.is_finite() && playback_rate > 0.0 {
             playback_rate
@@ -219,10 +220,11 @@ pub(crate) fn build_snapshot(
     out_rate: u32,
     cache: &Arc<Mutex<ByteBudgetCache<(PathBuf, u32), ResampledStereo>>>,
     stretch_cache: &Arc<Mutex<ByteBudgetCache<StretchKey, ResampledStereo>>>,
-    gain_scope: crate::gain::GainScope,
+    gain_scope: hifishifter_kernel::gain::GainScope,
 ) -> EngineSnapshot {
     let debug = hifishifter_kernel::log_policy::probes_enabled();
-    let stretch_algorithm = crate::time_stretch::resolved_user_external_stretch_algorithm();
+    let stretch_algorithm =
+        hifishifter_kernel::time_stretch::resolved_user_external_stretch_algorithm();
 
     let duration_frames = (timeline.project_sec.max(0.0) * out_rate as f64)
         .round()
@@ -232,7 +234,7 @@ pub(crate) fn build_snapshot(
     );
 
     let mut track_gain = compute_track_gains(&timeline.tracks);
-    if gain_scope == crate::gain::GainScope::HostOwned {
+    if gain_scope == hifishifter_kernel::gain::GainScope::HostOwned {
         for value in track_gain.values_mut() {
             value.0 = 1.0;
         }
@@ -295,7 +297,7 @@ pub(crate) fn build_snapshot(
             1.0
         };
         let processor_handles_stretch =
-            crate::pitch_editing::processor_should_handle_stretch(timeline, clip);
+            hifishifter_kernel::pitch_editing::processor_should_handle_stretch(timeline, clip);
 
         let src = match get_resampled_stereo_cached(path, out_rate, cache) {
             Some(v) => {
@@ -457,7 +459,7 @@ pub(crate) fn build_snapshot(
                     .saturating_mul(2)
                     .min(src_render.pcm.len())
             };
-            let key = crate::formant_cache::make_formant_cache_key(
+            let key = hifishifter_kernel::formant_cache::make_formant_cache_key(
                 &clip.id,
                 path,
                 out_rate,
@@ -495,19 +497,25 @@ pub(crate) fn build_snapshot(
             // 物化 `clip_pcm`（第 5 轮审查 P2-2）。帧数一致性沿用了
             // `get_or_compute_formant_audio` 的防御：形状不符按未命中重算。
             let expected_frames = (slice_end - slice_start) / 2;
-            let cached =
-                crate::formant_cache::get_cached_formant_audio(&key, expected_frames, out_rate);
-            let computed = || -> Result<crate::formant_cache::FormantCacheEntry, String> {
-                let mut clip_pcm = src_render.pcm[slice_start..slice_end].to_vec();
-                if clip.reversed && !clip.loop_enabled {
-                    crate::mixdown::reverse_interleaved_frames(&mut clip_pcm, 2);
-                }
-                crate::formant_cache::get_or_compute_formant_audio(key, &clip_pcm, out_rate, params)
-            };
+            let cached = hifishifter_kernel::formant_cache::get_cached_formant_audio(
+                &key,
+                expected_frames,
+                out_rate,
+            );
+            let computed =
+                || -> Result<hifishifter_kernel::formant_cache::FormantCacheEntry, String> {
+                    let mut clip_pcm = src_render.pcm[slice_start..slice_end].to_vec();
+                    if clip.reversed && !clip.loop_enabled {
+                        hifishifter_kernel::mixdown::reverse_interleaved_frames(&mut clip_pcm, 2);
+                    }
+                    hifishifter_kernel::formant_cache::get_or_compute_formant_audio(
+                        key, &clip_pcm, out_rate, params,
+                    )
+                };
             match cached.map(Ok).unwrap_or_else(computed) {
                 Ok(entry) => {
-                    if crate::formant_cache::formant_debug_enabled() {
-                        crate::formant_cache::formant_debug_log(format!(
+                    if hifishifter_kernel::formant_cache::formant_debug_enabled() {
+                        hifishifter_kernel::formant_cache::formant_debug_log(format!(
                             "snapshot using formant clip_id={} frames={} processor_handles_stretch={} playback_rate={:.4}",
                             clip.id,
                             entry.frames,
@@ -530,7 +538,7 @@ pub(crate) fn build_snapshot(
                         let target_frames = ((src_render.frames as f64) / playback_rate)
                             .round()
                             .max(2.0) as usize;
-                        let stretched = crate::time_stretch::time_stretch_interleaved(
+                        let stretched = hifishifter_kernel::time_stretch::time_stretch_interleaved(
                             src_render.pcm.as_slice(),
                             2,
                             out_rate,
@@ -551,8 +559,8 @@ pub(crate) fn build_snapshot(
                     }
                 }
                 Err(error) => {
-                    if crate::formant_cache::formant_debug_enabled() {
-                        crate::formant_cache::formant_debug_log(format!(
+                    if hifishifter_kernel::formant_cache::formant_debug_enabled() {
+                        hifishifter_kernel::formant_cache::formant_debug_log(format!(
                             "snapshot formant error clip_id={} error={}",
                             clip.id, error
                         ));
@@ -603,7 +611,7 @@ pub(crate) fn build_snapshot(
             .max(0.0) as u64;
         // 形状化淡化查表：仅在对应长度有效时构建，混音端按 (shape,dir) 缓存命中。
         let fade_in_lut = if fade_in_frames > 0 {
-            Some(crate::fade_curves::global_fade_lut(
+            Some(hifishifter_kernel::fade_curves::global_fade_lut(
                 clip.fade_in_shape,
                 clip.fade_in_dir,
                 false,
@@ -612,7 +620,7 @@ pub(crate) fn build_snapshot(
             None
         };
         let fade_out_lut = if fade_out_frames > 0 {
-            Some(crate::fade_curves::global_fade_lut(
+            Some(hifishifter_kernel::fade_curves::global_fade_lut(
                 clip.fade_out_shape,
                 clip.fade_out_dir,
                 true,
@@ -644,7 +652,7 @@ pub(crate) fn build_snapshot(
             let entry = timeline.params_by_root_track.get(root)?;
             let track = tracks_by_id.get(root.as_str())?;
             let kind = crate::state::SynthPipelineKind::from_track_algo(&track.pitch_analysis_algo);
-            let renderer_id = crate::renderer::get_renderer(kind).id();
+            let renderer_id = hifishifter_kernel::renderer::get_renderer(kind).id();
             Some((
                 entry.pitch_orig.as_slice(),
                 entry.pitch_edit.as_slice(),
@@ -659,7 +667,10 @@ pub(crate) fn build_snapshot(
             .and_then(
                 |(_, _, frame_period_ms, renderer_id, _, extra_curves, extra_params)| {
                     if renderer_id == "nsf_hifigan_onnx"
-                        && crate::pitch_editing::extra_param_enabled(extra_params, "breath_enabled")
+                        && hifishifter_kernel::pitch_editing::extra_param_enabled(
+                            extra_params,
+                            "breath_enabled",
+                        )
                     {
                         Some((
                             extra_curves
@@ -687,20 +698,20 @@ pub(crate) fn build_snapshot(
             .map(|(_, _, frame_period_ms, _, entry, _, _)| {
                 // 所有算法一律在 mix 阶段应用共通音量/声像/动态：合成输出里不含它们，
                 // 因此这里不存在任何「按算法跳过」的分支。
-                let volume_curve = crate::pitch_editing::common_volume_curve_for_clip(entry, clip)
+                let volume_curve = hifishifter_kernel::pitch_editing::common_volume_curve_for_clip(entry, clip)
                     .map(|curve| std::sync::Arc::new(curve.to_vec()));
-                let pan_curve = crate::pitch_editing::common_pan_curve_for_clip(entry, clip)
+                let pan_curve = hifishifter_kernel::pitch_editing::common_pan_curve_for_clip(entry, clip)
                     .map(|curve| std::sync::Arc::new(curve.to_vec()));
-                let dyn_orig_source = crate::pitch_editing::dyn_orig_curve_for_clip(entry, clip);
+                let dyn_orig_source = hifishifter_kernel::pitch_editing::dyn_orig_curve_for_clip(entry, clip);
                 // 动态曲线/基线必须转成**音频路径形态**再交给引擎：解析「沿用原声」
                 // 哨兵、并与分母同款下钳，否则逐样本插值会在"已画 ↔ 未画"的交界
                 // 制造掉音跌落、增益冲高塌陷与末尾硬跳（三种都表现为咔哒）。
                 // 详见 `resolve_dyn_curves_for_audio`。
                 let (dyn_curve, dyn_orig_curve) =
-                    match crate::pitch_editing::common_dyn_curve_for_clip(entry, clip) {
+                    match hifishifter_kernel::pitch_editing::common_dyn_curve_for_clip(entry, clip) {
                         Some(curve) => {
                             let resolved =
-                                crate::renderer::common_params::resolve_dyn_curves_for_audio(
+                                hifishifter_kernel::renderer::common_params::resolve_dyn_curves_for_audio(
                                     curve,
                                     dyn_orig_source,
                                 );
@@ -733,7 +744,9 @@ pub(crate) fn build_snapshot(
         // 若 pending_rendered_keys 中无记录，回退到自行计算 hash（兼容非预渲染路径）。
         let (rendered_pcm, breath_noise_pcm, needs_synthesis) = {
             let needs_pitch_edit =
-                crate::pitch_editing::does_clip_need_processor_render(timeline, clip, start_sec);
+                hifishifter_kernel::pitch_editing::does_clip_need_processor_render(
+                    timeline, clip, start_sec,
+                );
 
             debug_eprintln!(
                 "[snapshot] clip_id={} needs_pitch_edit={}",
@@ -743,7 +756,8 @@ pub(crate) fn build_snapshot(
 
             if needs_pitch_edit {
                 // 优先从 pending_rendered_keys 查找渲染线程传递的 cache_key
-                let pending_key = crate::synth_clip_cache::lookup_pending_rendered_key(&clip.id);
+                let pending_key =
+                    hifishifter_kernel::synth_clip_cache::lookup_pending_rendered_key(&clip.id);
 
                 let cache_key = if let Some(pk) = pending_key {
                     if debug {
@@ -770,53 +784,56 @@ pub(crate) fn build_snapshot(
                         // 与渲染线程 / 收集待渲染共用同一份输入口径（见
                         // `commands::playback::build_rendered_hash_input`）：
                         // 任何字段缺失都会让快照无法经 pending key 命中缓存。
-                        let param_hash = crate::synth_clip_cache::compute_rendered_clip_hash(
-                            &crate::synth_clip_cache::RenderedClipHashInput {
-                                clip_id: &clip.id,
-                                source_path,
-                                source_file_mtime: clip.source_file_mtime,
-                                source_file_fingerprint: clip.source_file_fingerprint,
-                                active_take_id: clip.active_take_id.as_deref(),
-                                renderer_id,
-                                start_frame,
-                                end_frame,
-                                sample_rate: out_rate,
-                                playback_rate,
-                                reversed: clip.reversed,
-                                loop_enabled: clip.loop_enabled,
-                                channel_mode: clip.channel_mode,
-                                source_range_q: (
-                                    (clip.source_start_sec * 1000.0).round() as i64,
-                                    (clip.source_end_sec * 1000.0).round() as i64,
-                                ),
-                                pitch_edit,
-                                pitch_orig: Some(pitch_orig),
-                                frame_period_ms,
-                                extra_curves,
-                                extra_params,
-                                formant_morph: clip
-                                    .formant_morph
-                                    .as_ref()
-                                    .filter(|params| params.enabled),
-                                input_pitch_curve: None,
-                                // 与 `commands::playback::build_rendered_hash_input`
-                                // 同一口径：Compose 开关与生效音阶都会改变渲染输出。
-                                compose_enabled: root_track_id
-                                    .as_ref()
-                                    .and_then(|root| timeline.tracks.iter().find(|t| &t.id == root))
-                                    .map(|t| t.compose_enabled)
-                                    .unwrap_or(false),
-                                scale_signature: scale_signature.as_str(),
-                                source_file_size: clip.source_file_size,
-                            },
-                        );
+                        let param_hash =
+                            hifishifter_kernel::synth_clip_cache::compute_rendered_clip_hash(
+                                &hifishifter_kernel::synth_clip_cache::RenderedClipHashInput {
+                                    clip_id: &clip.id,
+                                    source_path,
+                                    source_file_mtime: clip.source_file_mtime,
+                                    source_file_fingerprint: clip.source_file_fingerprint,
+                                    active_take_id: clip.active_take_id.as_deref(),
+                                    renderer_id,
+                                    start_frame,
+                                    end_frame,
+                                    sample_rate: out_rate,
+                                    playback_rate,
+                                    reversed: clip.reversed,
+                                    loop_enabled: clip.loop_enabled,
+                                    channel_mode: clip.channel_mode,
+                                    source_range_q: (
+                                        (clip.source_start_sec * 1000.0).round() as i64,
+                                        (clip.source_end_sec * 1000.0).round() as i64,
+                                    ),
+                                    pitch_edit,
+                                    pitch_orig: Some(pitch_orig),
+                                    frame_period_ms,
+                                    extra_curves,
+                                    extra_params,
+                                    formant_morph: clip
+                                        .formant_morph
+                                        .as_ref()
+                                        .filter(|params| params.enabled),
+                                    input_pitch_curve: None,
+                                    // 与 `commands::playback::build_rendered_hash_input`
+                                    // 同一口径：Compose 开关与生效音阶都会改变渲染输出。
+                                    compose_enabled: root_track_id
+                                        .as_ref()
+                                        .and_then(|root| {
+                                            timeline.tracks.iter().find(|t| &t.id == root)
+                                        })
+                                        .map(|t| t.compose_enabled)
+                                        .unwrap_or(false),
+                                    scale_signature: scale_signature.as_str(),
+                                    source_file_size: clip.source_file_size,
+                                },
+                            );
                         if debug {
                             log::warn!(
                                 "[snapshot] clip_id={} fallback self-computed hash={:#018x} (no pending key)",
                                 clip.id, param_hash
                             );
                         }
-                        Some(crate::synth_clip_cache::RenderedClipCacheKey {
+                        Some(hifishifter_kernel::synth_clip_cache::RenderedClipCacheKey {
                             clip_id: clip.id.clone(),
                             param_hash,
                         })
@@ -830,7 +847,8 @@ pub(crate) fn build_snapshot(
                     // 覆盖 pcm"的二次查询了。
                     let (pcm, breath_noise) = {
                         let mut rendered_cache =
-                            crate::synth_clip_cache::global_rendered_clip_cache().lock_or_recover();
+                            hifishifter_kernel::synth_clip_cache::global_rendered_clip_cache()
+                                .lock_or_recover();
                         let cache_entry = rendered_cache.get(&key).cloned();
                         (
                             cache_entry.as_ref().map(|e| e.pcm_stereo.clone()),
@@ -862,14 +880,15 @@ pub(crate) fn build_snapshot(
                         // （原地等待 + 自动恢复），绝不让用户先听到上一版参数的
                         // 结果再中途切换。抑制条目在本 clip 当前渲染命中时移除
                         //（见下方 else 分支），因此只覆盖"武装时未就绪"的窗口。
-                        let pad_suppressed = crate::synth_clip_cache::is_pad_suppressed(&clip.id);
+                        let pad_suppressed =
+                            hifishifter_kernel::synth_clip_cache::is_pad_suppressed(&clip.id);
                         let mut fallback_pcm = None;
                         let mut fallback_breath = None;
                         if !pad_suppressed {
                             let needs_breath = processor_params.is_some_and(
                                 |(_, _, _, renderer_id, entry, _, _)| {
                                     renderer_id == "nsf_hifigan_onnx"
-                                        && crate::pitch_editing::extra_param_enabled(
+                                        && hifishifter_kernel::pitch_editing::extra_param_enabled(
                                             &entry.extra_params,
                                             "breath_enabled",
                                         )
@@ -881,7 +900,7 @@ pub(crate) fn build_snapshot(
                             // 结果（或上一版，供过渡使用）。
                             if fallback_pcm.is_none() {
                                 if let Some((p, b)) =
-                                    crate::synth_clip_cache::get_latest_rendered_pcm(
+                                    hifishifter_kernel::synth_clip_cache::get_latest_rendered_pcm(
                                         &clip.id,
                                         clip.active_take_id.as_deref(),
                                         Some(length_frames),
@@ -915,17 +934,20 @@ pub(crate) fn build_snapshot(
                             // 连旧版本都没有（可能是这个 clip 第一次编辑）：
                             // 不再回退原声，避免出现“原始音频与处理后音频混播”残留问题。
                             // 统一进入静音等待，直到当前参数对应的渲染结果可用。
-                            let state = crate::synth_clip_cache::get_clip_rendering_state(&clip.id);
+                            let state =
+                                hifishifter_kernel::synth_clip_cache::get_clip_rendering_state(
+                                    &clip.id,
+                                );
                             let is_rendering = matches!(
                                 state,
-                                Some(crate::clip_rendering_state::ClipRenderingState::Rendering)
+                                Some(hifishifter_kernel::clip_rendering_state::ClipRenderingState::Rendering)
                             );
 
                             let pitch_analysis_ready = root_track_id
                                 .as_ref()
                                 .and_then(|root| {
                                     timeline.params_by_root_track.get(root).map(|entry| {
-                                        crate::pitch_clip::get_clip_pitch_midi_global(
+                                        hifishifter_kernel::pitch_clip::get_clip_pitch_midi_global(
                                             clip,
                                             entry.frame_period_ms.max(0.1),
                                         )
@@ -951,7 +973,7 @@ pub(crate) fn build_snapshot(
                         // 当前参数的渲染已就绪：解除起播等待期的垫音抑制（若有）。
                         // 此后的播放中段参数编辑恢复垫音（旧渲染 == 正在播放的
                         // 内容，垫音 = 零中断切换）。
-                        crate::synth_clip_cache::remove_pad_suppressed_clip(&clip.id);
+                        hifishifter_kernel::synth_clip_cache::remove_pad_suppressed_clip(&clip.id);
                         (pcm, breath_noise, true)
                     }
                 } else {
@@ -1103,7 +1125,7 @@ pub(crate) fn build_snapshot_for_file(
             src_start_frame: offset_frames,
             src_end_frame,
             reversed: false,
-            channel_mode: crate::channel_mode::TakeChannelMode::Normal,
+            channel_mode: hifishifter_kernel::channel_mode::TakeChannelMode::Normal,
             playback_rate: 1.0,
             local_src_offset_frames: 0,
             repeat: false,

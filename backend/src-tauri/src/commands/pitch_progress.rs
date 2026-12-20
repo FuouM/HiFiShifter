@@ -1,5 +1,5 @@
-use crate::pitch_analysis::PitchProgressPayload;
 use crate::state::AppState;
+use hifishifter_kernel::pitch_analysis::PitchProgressPayload;
 use hifishifter_kernel::sync::{MutexExt, RwLockExt};
 
 /// Get current pitch analysis progress (Task 3.6)
@@ -7,7 +7,7 @@ pub(super) fn get_pitch_analysis_progress(
     state: tauri::State<AppState>,
 ) -> Result<Option<PitchProgressPayload>, String> {
     // 优先返回 pitch_clip 批次进度（包含 clip 名称信息）
-    if let Some(batch) = crate::pitch_clip::get_clip_pitch_batch_progress() {
+    if let Some(batch) = hifishifter_kernel::pitch_clip::get_clip_pitch_batch_progress() {
         return Ok(Some(PitchProgressPayload {
             root_track_id: String::new(),
             progress: batch.progress,
@@ -27,8 +27,8 @@ pub(super) fn get_pitch_analysis_progress(
 
 /// 音符分块（GAME / VAD）的独立进度。前端只在参数块工具/显示开启时轮询。
 pub(super) fn get_syllable_analysis_progress(
-) -> Option<crate::pitch_analysis::SyllableAnalysisProgress> {
-    crate::pitch_analysis::syllable_analysis_progress()
+) -> Option<hifishifter_kernel::pitch_analysis::SyllableAnalysisProgress> {
+    hifishifter_kernel::pitch_analysis::syllable_analysis_progress()
 }
 
 /// 按需读取 per-clip 源音高曲线（独立窗口的 Clip 音高参考线懒加载）。

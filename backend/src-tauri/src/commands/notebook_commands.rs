@@ -199,7 +199,9 @@ pub async fn notebook_save_asset_as(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-pub fn get_auto_backup_settings(state: State<'_, AppState>) -> crate::config::AutoBackupSettings {
+pub fn get_auto_backup_settings(
+    state: State<'_, AppState>,
+) -> hifishifter_kernel::config::AutoBackupSettings {
     common::guarded("get_auto_backup_settings", || {
         project::get_auto_backup_settings(state)
     })
@@ -208,7 +210,7 @@ pub fn get_auto_backup_settings(state: State<'_, AppState>) -> crate::config::Au
 #[tauri::command(rename_all = "camelCase")]
 pub fn save_auto_backup_settings(
     state: State<'_, AppState>,
-    settings: crate::config::AutoBackupSettings,
+    settings: hifishifter_kernel::config::AutoBackupSettings,
 ) -> serde_json::Value {
     {
         // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过

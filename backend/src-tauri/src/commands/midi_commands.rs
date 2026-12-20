@@ -91,7 +91,7 @@ pub fn import_midi_as_clip(
     import_midi_tempo: Option<bool>,
     import_midi_time_signature: Option<bool>,
     import_midi_key_signature: Option<bool>,
-) -> crate::models::TimelineStatePayload {
+) -> hifishifter_kernel::models::TimelineStatePayload {
     {
         // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
         // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
@@ -134,7 +134,7 @@ pub fn replace_midi_clip_data(
     import_midi_bpm_as_project: Option<bool>,
     clipboard_guid: Option<String>,
     close_leading_gap: Option<bool>,
-) -> crate::models::TimelineStatePayload {
+) -> hifishifter_kernel::models::TimelineStatePayload {
     {
         // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
         // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
@@ -173,7 +173,7 @@ pub fn import_midi_as_take(
     clipboard_guid: Option<String>,
     close_leading_gap: Option<bool>,
     midi_pitch_source: Option<bool>,
-) -> crate::models::TimelineStatePayload {
+) -> hifishifter_kernel::models::TimelineStatePayload {
     {
         // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
         // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
@@ -266,7 +266,7 @@ pub fn replace_midi_take(
     clipboard_guid: Option<String>,
     close_leading_gap: Option<bool>,
     multi_track_merge: Option<bool>,
-) -> crate::models::TimelineStatePayload {
+) -> hifishifter_kernel::models::TimelineStatePayload {
     common::guard_command(
         "replace_midi_take",
         common::timeline_error_payload("panic in command: replace_midi_take"),
@@ -292,7 +292,7 @@ pub fn split_midi_clip_tracks(
     state: State<'_, AppState>,
     clip_id: String,
     track_indices: Vec<usize>,
-) -> crate::models::TimelineStatePayload {
+) -> hifishifter_kernel::models::TimelineStatePayload {
     common::guard_command(
         "split_midi_clip_tracks",
         common::timeline_error_payload("panic in command: split_midi_clip_tracks"),
@@ -387,7 +387,7 @@ pub fn set_midi_pitch_source(
     update: crate::state::PitchSourceUpdate,
     keep_indices: Option<Vec<usize>>,
     expected_content_hash: Option<String>,
-) -> crate::models::TimelineStatePayload {
+) -> hifishifter_kernel::models::TimelineStatePayload {
     common::guard_command(
         "set_midi_pitch_source",
         common::timeline_error_payload("panic in command: set_midi_pitch_source"),
@@ -411,7 +411,7 @@ pub fn attach_midi_pitch_source(
     source_clip_id: String,
     take_id: Option<String>,
     options: Option<hifishifter_kernel::midi_take::PitchSourceOptions>,
-) -> crate::models::TimelineStatePayload {
+) -> hifishifter_kernel::models::TimelineStatePayload {
     common::guard_command(
         "attach_midi_pitch_source",
         common::timeline_error_payload("panic in command: attach_midi_pitch_source"),
@@ -423,7 +423,7 @@ pub fn attach_midi_pitch_source(
 pub fn bake_midi_pitch_source(
     state: State<'_, AppState>,
     request: hifishifter_kernel::state::BakePitchSourceRequest,
-) -> crate::models::TimelineStatePayload {
+) -> hifishifter_kernel::models::TimelineStatePayload {
     common::guard_command(
         "bake_midi_pitch_source",
         common::timeline_error_payload("panic in command: bake_midi_pitch_source"),
@@ -441,7 +441,7 @@ pub fn set_midi_preview(
     timbre: Option<String>,
     polyphony: Option<u16>,
     channels: Option<u16>,
-) -> crate::models::TimelineStatePayload {
+) -> hifishifter_kernel::models::TimelineStatePayload {
     common::guard_command(
         "set_midi_preview",
         common::timeline_error_payload("panic in command: set_midi_preview"),

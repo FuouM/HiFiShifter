@@ -165,9 +165,9 @@ pub(crate) fn open(
         }
         state.audio_engine.stop();
         for clip in &current.clips {
-            crate::synth_clip_cache::invalidate_clip_all_caches(&clip.id);
+            hifishifter_kernel::synth_clip_cache::invalidate_clip_all_caches(&clip.id);
         }
-        crate::pitch_clip::clear_pitch_analysis_state();
+        hifishifter_kernel::pitch_clip::clear_pitch_analysis_state();
         *current = timeline;
         let recent = std::mem::take(&mut project.recent);
         *project = crate::state::ProjectState::default();
@@ -183,7 +183,7 @@ pub(crate) fn open(
     }
     state.clear_history();
     state.reset_notebook_assets();
-    crate::render_cache::set_current_project_id(0);
+    hifishifter_kernel::render_cache::set_current_project_id(0);
 
     let identity = manifest.link_id.clone();
     let revisions = manifest.revisions;
@@ -207,7 +207,7 @@ pub(crate) fn open(
         .map(|track| track.id.clone())
         .collect();
     for root in roots {
-        crate::pitch_analysis::maybe_schedule_pitch_orig(&state.timeline, &root);
+        hifishifter_kernel::pitch_analysis::maybe_schedule_pitch_orig(&state.timeline, &root);
     }
     let mut payload = {
         // 版本号必须在**持锁期间**取：见 `AppState::timeline_payload` 的调用约定。

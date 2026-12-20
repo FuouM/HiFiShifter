@@ -13,7 +13,7 @@ fn make_stretch_key_distinguishes_algorithm() {
     let linear = super::make_stretch_key(
         path,
         48_000,
-        crate::time_stretch::UserStretchAlgorithm::Linear,
+        hifishifter_kernel::time_stretch::UserStretchAlgorithm::Linear,
         0.0,
         1.0,
         0.75,
@@ -21,7 +21,7 @@ fn make_stretch_key_distinguishes_algorithm() {
     let soundtouch = super::make_stretch_key(
         path,
         48_000,
-        crate::time_stretch::UserStretchAlgorithm::Soundtouch,
+        hifishifter_kernel::time_stretch::UserStretchAlgorithm::Soundtouch,
         0.0,
         1.0,
         0.75,
@@ -132,7 +132,7 @@ fn build_snapshot_attaches_volume_curve_to_rendered_and_raw_clips() {
         out_rate,
         &cache,
         &stretch_cache,
-        crate::gain::GainScope::AppOwned,
+        hifishifter_kernel::gain::GainScope::AppOwned,
     );
     std::fs::remove_file(&source_path).ok();
     assert_eq!(snap.clips.len(), 1);
@@ -213,18 +213,18 @@ fn pad_test_caches(
 /// 向全局渲染缓存插入一条指定 hash 的整 clip 渲染（0.5s @44.1k 立体声，
 /// 样本值 = `level`，用于区分"旧渲染垫音"与"当前参数渲染"）。
 fn insert_rendered_entry(clip_id: &str, param_hash: u64, level: f32) {
-    let entry = crate::synth_clip_cache::RenderedClipCacheEntry {
+    let entry = hifishifter_kernel::synth_clip_cache::RenderedClipCacheEntry {
         pcm_stereo: Arc::new(vec![level; 22_050 * 2]),
         breath_noise_stereo: None,
         frames: 22_050,
         sample_rate: 44_100,
         rendered_take_id: None,
     };
-    crate::synth_clip_cache::global_rendered_clip_cache()
+    hifishifter_kernel::synth_clip_cache::global_rendered_clip_cache()
         .lock()
         .unwrap()
         .insert(
-            crate::synth_clip_cache::RenderedClipCacheKey {
+            hifishifter_kernel::synth_clip_cache::RenderedClipCacheKey {
                 clip_id: clip_id.to_string(),
                 param_hash,
             },
@@ -235,7 +235,7 @@ fn insert_rendered_entry(clip_id: &str, param_hash: u64, level: f32) {
 #[test]
 fn build_snapshot_pads_from_previous_render_for_mid_playback_miss() {
     let _guard = PAD_TEST_LOCK.lock_or_recover();
-    crate::synth_clip_cache::clear_pad_suppressed_clips();
+    hifishifter_kernel::synth_clip_cache::clear_pad_suppressed_clips();
     let path = snapshot_test_source();
     let tl = timeline_with_pending_render_clip(&path);
     std::fs::write(&path, b"stub").expect("create source stub");
@@ -250,11 +250,11 @@ fn build_snapshot_pads_from_previous_render_for_mid_playback_miss() {
         44_100,
         &cache,
         &stretch_cache,
-        crate::gain::GainScope::AppOwned,
+        hifishifter_kernel::gain::GainScope::AppOwned,
     );
     std::fs::remove_file(&path).ok();
-    crate::synth_clip_cache::invalidate_clip_all_caches("clip-pad");
-    crate::synth_clip_cache::clear_pad_suppressed_clips();
+    hifishifter_kernel::synth_clip_cache::invalidate_clip_all_caches("clip-pad");
+    hifishifter_kernel::synth_clip_cache::clear_pad_suppressed_clips();
 
     assert_eq!(snap.clips.len(), 1);
     let engine_clip = &snap.clips[0];
@@ -272,7 +272,7 @@ fn build_snapshot_suppresses_pad_at_transport_arm() {
     // 起播等待期：clip 由 play_original 登记进抑制集合 —— 当前参数渲染
     // 未就绪时不得回退旧渲染垫音，必须诚实冻结（原地等待 + 自动恢复），
     // 绝不让用户先听到上一版参数的结果再中途切换。
-    crate::synth_clip_cache::set_pad_suppressed_clips(["clip-pad".to_string()]);
+    hifishifter_kernel::synth_clip_cache::set_pad_suppressed_clips(["clip-pad".to_string()]);
     let path = snapshot_test_source();
     let tl = timeline_with_pending_render_clip(&path);
     std::fs::write(&path, b"stub").expect("create source stub");
@@ -286,11 +286,11 @@ fn build_snapshot_suppresses_pad_at_transport_arm() {
         44_100,
         &cache,
         &stretch_cache,
-        crate::gain::GainScope::AppOwned,
+        hifishifter_kernel::gain::GainScope::AppOwned,
     );
     std::fs::remove_file(&path).ok();
-    crate::synth_clip_cache::invalidate_clip_all_caches("clip-pad");
-    crate::synth_clip_cache::clear_pad_suppressed_clips();
+    hifishifter_kernel::synth_clip_cache::invalidate_clip_all_caches("clip-pad");
+    hifishifter_kernel::synth_clip_cache::clear_pad_suppressed_clips();
 
     assert_eq!(snap.clips.len(), 1);
     let engine_clip = &snap.clips[0];
@@ -304,18 +304,18 @@ fn build_snapshot_suppresses_pad_at_transport_arm() {
 #[test]
 fn build_snapshot_releases_pad_suppression_when_current_render_hits() {
     let _guard = PAD_TEST_LOCK.lock_or_recover();
-    crate::synth_clip_cache::set_pad_suppressed_clips(["clip-pad".to_string()]);
+    hifishifter_kernel::synth_clip_cache::set_pad_suppressed_clips(["clip-pad".to_string()]);
     let path = snapshot_test_source();
     let tl = timeline_with_pending_render_clip(&path);
     std::fs::write(&path, b"stub").expect("create source stub");
     let (cache, stretch_cache) = pad_test_caches(&path);
 
     // 渲染线程完成当前参数渲染：经 pending key 传递（改法 C+D 路径）。
-    let current_key = crate::synth_clip_cache::RenderedClipCacheKey {
+    let current_key = hifishifter_kernel::synth_clip_cache::RenderedClipCacheKey {
         clip_id: "clip-pad".to_string(),
         param_hash: 0x0F0F_0F0F_0F0F_0F0F,
     };
-    crate::synth_clip_cache::register_pending_rendered_key("clip-pad", current_key);
+    hifishifter_kernel::synth_clip_cache::register_pending_rendered_key("clip-pad", current_key);
     insert_rendered_entry("clip-pad", 0x0F0F_0F0F_0F0F_0F0F, 0.75);
 
     let snap = build_snapshot(
@@ -323,11 +323,11 @@ fn build_snapshot_releases_pad_suppression_when_current_render_hits() {
         44_100,
         &cache,
         &stretch_cache,
-        crate::gain::GainScope::AppOwned,
+        hifishifter_kernel::gain::GainScope::AppOwned,
     );
     std::fs::remove_file(&path).ok();
-    crate::synth_clip_cache::invalidate_clip_all_caches("clip-pad");
-    crate::synth_clip_cache::clear_pad_suppressed_clips();
+    hifishifter_kernel::synth_clip_cache::invalidate_clip_all_caches("clip-pad");
+    hifishifter_kernel::synth_clip_cache::clear_pad_suppressed_clips();
 
     assert_eq!(snap.clips.len(), 1);
     let engine_clip = &snap.clips[0];
@@ -337,7 +337,7 @@ fn build_snapshot_releases_pad_suppression_when_current_render_hits() {
         .expect("current render must be used once it lands");
     assert_eq!(rendered[0], 0.75, "content is the CURRENT render");
     assert!(
-        !crate::synth_clip_cache::is_pad_suppressed("clip-pad"),
+        !hifishifter_kernel::synth_clip_cache::is_pad_suppressed("clip-pad"),
         "current render landed: pad suppression must be released so later \
              mid-playback edits pad normally"
     );
@@ -375,7 +375,12 @@ fn schedule_stretch_jobs_enqueues_each_key_only_once() {
 /// AppOwned 快照必须把 item × take × track 预乘；HostOwned 保持 1.0。
 #[test]
 fn snapshot_gain_applies_all_layers_only_for_app_owned_scope() {
-    fn snapshot_gain(item: f32, take: f32, track: f32, scope: crate::gain::GainScope) -> f32 {
+    fn snapshot_gain(
+        item: f32,
+        take: f32,
+        track: f32,
+        scope: hifishifter_kernel::gain::GainScope,
+    ) -> f32 {
         let path = snapshot_test_source();
         std::fs::write(&path, b"stub").expect("create source stub");
         let mut tl = timeline_with_volume_curve(&path);
@@ -401,15 +406,32 @@ fn snapshot_gain_applies_all_layers_only_for_app_owned_scope() {
         std::fs::remove_file(&path).ok();
         snap.clips[0].gain
     }
-    assert!((snapshot_gain(2.0, 0.5, 2.0, crate::gain::GainScope::AppOwned) - 2.0).abs() < 1e-6);
-    assert!((snapshot_gain(2.0, -0.5, 1.0, crate::gain::GainScope::AppOwned) + 1.0).abs() < 1e-6);
+    assert!(
+        (snapshot_gain(2.0, 0.5, 2.0, hifishifter_kernel::gain::GainScope::AppOwned) - 2.0).abs()
+            < 1e-6
+    );
+    assert!(
+        (snapshot_gain(
+            2.0,
+            -0.5,
+            1.0,
+            hifishifter_kernel::gain::GainScope::AppOwned
+        ) + 1.0)
+            .abs()
+            < 1e-6
+    );
     assert_eq!(
-        snapshot_gain(2.0, 0.5, 2.0, crate::gain::GainScope::HostOwned),
+        snapshot_gain(
+            2.0,
+            0.5,
+            2.0,
+            hifishifter_kernel::gain::GainScope::HostOwned
+        ),
         1.0
     );
     // 0 增益是合法静音：必须仍在快照里，否则试听无法从 0 拉起来。
     assert_eq!(
-        snapshot_gain(0.0, 1.0, 1.0, crate::gain::GainScope::AppOwned),
+        snapshot_gain(0.0, 1.0, 1.0, hifishifter_kernel::gain::GainScope::AppOwned),
         0.0
     );
 }

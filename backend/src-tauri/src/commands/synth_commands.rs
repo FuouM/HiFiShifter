@@ -5,7 +5,9 @@ use crate::state::AppState;
 use tauri::{Manager, State};
 
 #[tauri::command(rename_all = "camelCase")]
-pub fn load_default_model(state: State<'_, AppState>) -> crate::models::ModelConfigPayload {
+pub fn load_default_model(
+    state: State<'_, AppState>,
+) -> hifishifter_kernel::models::ModelConfigPayload {
     common::guarded("load_default_model", || synth::load_default_model(state))
 }
 
@@ -13,7 +15,7 @@ pub fn load_default_model(state: State<'_, AppState>) -> crate::models::ModelCon
 pub fn load_model(
     state: State<'_, AppState>,
     model_dir: String,
-) -> crate::models::ModelConfigPayload {
+) -> hifishifter_kernel::models::ModelConfigPayload {
     common::guarded("load_model", || synth::load_model(state, model_dir))
 }
 
@@ -37,7 +39,7 @@ pub fn set_pitch_shift(semitones: f64) -> serde_json::Value {
 pub async fn process_audio(
     app: tauri::AppHandle,
     audio_path: String,
-) -> crate::models::ProcessAudioPayload {
+) -> hifishifter_kernel::models::ProcessAudioPayload {
     match tauri::async_runtime::spawn_blocking(move || {
         let state: State<'_, AppState> = app.state();
         synth::process_audio(state, audio_path)
@@ -47,7 +49,7 @@ pub async fn process_audio(
         Ok(result) => result,
         Err(error) => {
             log::error!("process_audio: join task failed: {error}");
-            crate::models::ProcessAudioPayload {
+            hifishifter_kernel::models::ProcessAudioPayload {
                 ok: false,
                 audio: None,
                 feature: None,
@@ -60,7 +62,7 @@ pub async fn process_audio(
 // 整段 mixdown 渲染耗时可达分钟级，必须放到阻塞线程池执行；
 // 同步命令会在主线程上运行并冻结整个 UI（与 export_audio_advanced 同理）。
 #[tauri::command(rename_all = "camelCase")]
-pub async fn synthesize(app: tauri::AppHandle) -> crate::models::SynthesizePayload {
+pub async fn synthesize(app: tauri::AppHandle) -> hifishifter_kernel::models::SynthesizePayload {
     match tauri::async_runtime::spawn_blocking(move || {
         let state: State<'_, AppState> = app.state();
         synth::synthesize(state)
@@ -70,7 +72,7 @@ pub async fn synthesize(app: tauri::AppHandle) -> crate::models::SynthesizePaylo
         Ok(result) => result,
         Err(error) => {
             log::error!("synthesize: join task failed: {error}");
-            crate::models::SynthesizePayload {
+            hifishifter_kernel::models::SynthesizePayload {
                 ok: false,
                 sample_rate: 44100,
                 num_samples: 0,

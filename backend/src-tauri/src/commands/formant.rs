@@ -53,7 +53,7 @@ pub(super) fn analyze_clip_formants(
     let Some(clip) = tl.clips.iter().find(|c| c.id == clip_id).cloned() else {
         return Err("clip_not_found".to_string());
     };
-    let summary = crate::formant_cache::get_or_compute_formant_analysis(&clip)?;
+    let summary = hifishifter_kernel::formant_cache::get_or_compute_formant_analysis(&clip)?;
     Ok(ClipFormantAnalysisPayload {
         ok: true,
         source_f1_hz: summary.source_f1_hz,

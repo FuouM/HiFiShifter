@@ -419,16 +419,18 @@ pub(super) fn save(
 
 pub(super) fn audio(path: String) -> Result<Value, String> {
     let path = Path::new(&path);
-    let header = crate::audio_utils::try_read_audio_header_only(path).ok_or("无法读取音频")?;
+    let header =
+        hifishifter_kernel::audio_utils::try_read_audio_header_only(path).ok_or("无法读取音频")?;
     // Phrase buffers are bounded; an accidental full song never allocates unbounded PCM.
     if header.duration_sec > 180.0 {
         return Err("句段超过 180 秒，请先用制备工具断句".into());
     }
-    let (sample_rate, channels, samples) = crate::media::decode_media_audio_prefix_f32(
-        path,
-        None,
-        (header.duration_sec * header.sample_rate as f64).ceil() as usize + 1,
-    )?;
+    let (sample_rate, channels, samples) =
+        hifishifter_kernel::media::decode_media_audio_prefix_f32(
+            path,
+            None,
+            (header.duration_sec * header.sample_rate as f64).ceil() as usize + 1,
+        )?;
     use base64::Engine;
     let bytes: Vec<u8> = samples.iter().flat_map(|f| f.to_le_bytes()).collect();
     Ok(
@@ -455,14 +457,15 @@ pub(super) fn import(
     advance: bool,
     previous_clip_id: Option<String>,
     advance_to: Option<f64>,
-) -> Result<crate::models::TimelineStatePayload, String> {
+) -> Result<hifishifter_kernel::models::TimelineStatePayload, String> {
     if parts.is_empty() || parts.len() > 16 || !target.is_finite() || target < 0.0 {
         return Err("无效的放置请求".into());
     }
     let mut decisions = vec![];
     for part in &parts {
         let p = Path::new(&part.path);
-        let h = crate::audio_utils::try_read_audio_header_only(p).ok_or("源音频不可用")?;
+        let h =
+            hifishifter_kernel::audio_utils::try_read_audio_header_only(p).ok_or("源音频不可用")?;
         if ![
             part.start,
             part.end,
@@ -481,11 +484,11 @@ pub(super) fn import(
         {
             return Err("截取范围越界；请将光标移到起音之后，或校准标记".into());
         }
-        decisions.push(crate::channel_policy::precompute_decision(
+        decisions.push(hifishifter_kernel::channel_policy::precompute_decision(
             Some(p),
             Some(h.channels),
             None,
-            &crate::config::channel_import_policy(),
+            &hifishifter_kernel::config::channel_import_policy(),
         ));
     }
     let mut tl = state.timeline.lock_or_recover();

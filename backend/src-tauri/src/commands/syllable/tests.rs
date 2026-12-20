@@ -24,7 +24,9 @@ fn strict_analysis_payload_always_has_a_window_and_parallel_notes() {
             start_sec: 1.0,
             end_sec: 1.4,
             midi_note: Some(64.0),
-            event_id: Some(crate::pitch_analysis::source_event_id(1.0, 1.4)),
+            event_id: Some(hifishifter_kernel::pitch_analysis::source_event_id(
+                1.0, 1.4,
+            )),
         }],
         analyzed_window_sec: [1.0, 3.0],
     };
@@ -56,7 +58,9 @@ fn game_completion_preserves_edits_and_clips_added_while_inference_was_running()
             start_sec: 0.0,
             end_sec: 1.0,
             midi_note: None,
-            event_id: Some(crate::pitch_analysis::source_event_id(0.0, 1.0)),
+            event_id: Some(hifishifter_kernel::pitch_analysis::source_event_id(
+                0.0, 1.0,
+            )),
         }],
         analyzed_window_sec: [0.0, 0.0],
     };

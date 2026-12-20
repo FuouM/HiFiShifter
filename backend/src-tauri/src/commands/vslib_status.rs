@@ -30,7 +30,7 @@ pub(super) fn get_vslib_status() -> VslibStatusPayload {
     // 「不可用」。
     #[cfg(all(feature = "vslib", target_os = "windows", target_arch = "x86_64"))]
     {
-        let version = crate::vslib::probe();
+        let version = hifishifter_kernel::vslib::probe();
         VslibStatusPayload {
             compiled: true,
             available: version.is_some(),

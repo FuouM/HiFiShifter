@@ -14,7 +14,7 @@ pub async fn get_param_frames(
     stride: Option<u32>,
     binary: Option<bool>,
     with_sentinel: Option<bool>,
-) -> crate::models::ParamFramesPayload {
+) -> hifishifter_kernel::models::ParamFramesPayload {
     /*
      * 【为什么必须 async】同步命令在 WebView 的 IPC 回调里**内联**执行，而那条回调
      * 就跑在窗口消息泵线程上。本命令在 Slip 拖拽期间被前端以 19~30 Hz 请求（现场
@@ -43,7 +43,7 @@ pub async fn get_param_frames(
     .await
     .unwrap_or_else(|error| {
         log::error!("get_param_frames task failed: {error}");
-        <crate::models::ParamFramesPayload as common::PanicFallback>::panic_fallback()
+        <hifishifter_kernel::models::ParamFramesPayload as common::PanicFallback>::panic_fallback()
     })
 }
 
@@ -134,7 +134,7 @@ pub fn get_static_param(
     state: State<'_, AppState>,
     track_id: String,
     param: String,
-) -> crate::models::StaticParamValuePayload {
+) -> hifishifter_kernel::models::StaticParamValuePayload {
     common::guarded("get_static_param", || {
         params::get_static_param(state, track_id, param)
     })

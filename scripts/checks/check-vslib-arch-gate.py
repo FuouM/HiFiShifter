@@ -21,7 +21,7 @@ Five assertions, in the order a reviewer would ask them:
 1. no cfg attribute anywhere pairs feature = "vslib" with target_os = "windows" without also
    naming target_arch = "x86_64" -- the bug was exactly one such attribute;
 2. the three items that bring the backend into the build (the FFI module, the processor, the
-   app-side re-export) each carry that full predicate set;
+   app-side probe call) each carry that full predicate set;
 3. the kernel build script links the import library only under the same condition, and only
    after the guard;
 4. exactly one file declares the link attribute;
@@ -50,7 +50,7 @@ KERNEL_LIB = KERNEL / "src" / "lib.rs"
 KERNEL_RENDERER = KERNEL / "src" / "renderer" / "mod.rs"
 KERNEL_BUILD = KERNEL / "build.rs"
 VSLIB_FFI = KERNEL / "src" / "vslib.rs"
-APP_LIB = APP / "src" / "lib.rs"
+APP_VSLIB_STATUS = APP / "src" / "commands" / "vslib_status.rs"
 APP_MANIFEST = APP / "Cargo.toml"
 
 # The one predicate set the native backend is allowed to exist under.
@@ -102,7 +102,8 @@ def gate_for(text: str, needle: str, path: pathlib.Path) -> str:
     """The #[cfg(...)] attribute that guards the line containing needle.
 
     Walks upward from the item, skipping blank lines and // comments, so a documented gate is
-    read exactly like a bare one. Returns "" when the item is ungated -- which is itself a
+    read exactly like a bare one. A bare "{" is skipped too: a cfg on a block expression gates
+    the statements inside it. Returns "" when the item is ungated -- which is itself a
     finding, because an ungated mod vslib compiles everywhere.
     """
     lines = text.splitlines()
@@ -116,7 +117,7 @@ def gate_for(text: str, needle: str, path: pathlib.Path) -> str:
     cursor = index - 1
     while cursor >= 0:
         stripped = lines[cursor].strip()
-        if stripped.startswith("//") or not stripped:
+        if stripped.startswith("//") or not stripped or stripped == "{":
             cursor -= 1
             continue
         collected.insert(0, stripped)
@@ -177,7 +178,7 @@ def main() -> int:
     kernel_lib = read(KERNEL_LIB)
     kernel_renderer = read(KERNEL_RENDERER)
     kernel_build = read(KERNEL_BUILD)
-    app_lib = read(APP_LIB)
+    app_vslib_status = read(APP_VSLIB_STATUS)
     app_manifest = read(APP_MANIFEST)
     ffi = read(VSLIB_FFI)
 
@@ -187,10 +188,10 @@ def main() -> int:
         kernel_renderer, "pub mod vslib_processor;", KERNEL_RENDERER, "the processor", findings
     )
     check_gate(
-        app_lib,
-        "pub(crate) use hifishifter_kernel::vslib;",
-        APP_LIB,
-        "the app-side re-export",
+        app_vslib_status,
+        "hifishifter_kernel::vslib::probe()",
+        APP_VSLIB_STATUS,
+        "the app-side probe call",
         findings,
     )
 

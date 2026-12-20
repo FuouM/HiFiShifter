@@ -1,6 +1,6 @@
-use crate::pitch_analysis;
 use crate::state::AppState;
-use crate::vocalshifter_clipboard::ClipboardFileKind;
+use hifishifter_clipboard::vocalshifter::VsClipboardKind;
+use hifishifter_kernel::pitch_analysis;
 use hifishifter_kernel::sync::MutexExt;
 
 use super::core::get_timeline_state_from_ref;
@@ -14,7 +14,7 @@ use super::param_selection_window::{ParamSelectionWindow, SelectionFrameRange};
 /// 丢弃、命令却返回 `{"ok": true, "updated": 0}`。这里对换算结果再做一次有限性
 /// 与范围检查，非法时按 0 帧处理（等价于"不对齐选区"，而非整批丢弃）。
 fn clipboard_offset_frames(
-    points: &[crate::vocalshifter_clipboard::ClipboardPitchPoint],
+    points: &[hifishifter_clipboard::vocalshifter::VsClipboardPoint],
     frame_period_ms: f64,
     sel_start: usize,
 ) -> isize {
@@ -43,7 +43,7 @@ pub(super) fn paste_vocalshifter_clipboard(
     selection_max_frames: Option<usize>,
     active_param: Option<String>,
 ) -> serde_json::Value {
-    let (path, kind) = match crate::vocalshifter_clipboard::find_latest() {
+    let (path, kind) = match hifishifter_clipboard::vocalshifter::find_latest() {
         Ok(found) => found,
         Err(error) => {
             log::debug!("[vocalshifter_clipboard] {}", error.detail());
@@ -58,10 +58,10 @@ pub(super) fn paste_vocalshifter_clipboard(
     );
 
     match kind {
-        ClipboardFileKind::PitchData => {
+        VsClipboardKind::PitchData => {
             paste_clb_pitch_data(state, &path, &window, active_param.as_deref())
         }
-        ClipboardFileKind::Project => paste_vsp_project(state, &path),
+        VsClipboardKind::Project => paste_vsp_project(state, &path),
     }
 }
 
@@ -74,7 +74,7 @@ fn paste_clb_pitch_data(
     window: &ParamSelectionWindow,
     active_param: Option<&str>,
 ) -> serde_json::Value {
-    let points = match crate::vocalshifter_clipboard::parse(path) {
+    let points = match hifishifter_clipboard::vocalshifter::parse(path) {
         Ok(points) => points,
         Err(error) => {
             log::debug!("[vocalshifter_clipboard] {}", error.detail());
@@ -228,7 +228,7 @@ fn paste_clb_vslib_param(
     state: &AppState,
     tl: &mut crate::state::TimelineState,
     root_track_id: &str,
-    points: &[crate::vocalshifter_clipboard::ClipboardPitchPoint],
+    points: &[hifishifter_clipboard::vocalshifter::VsClipboardPoint],
     param_name: &str,
     window: &ParamSelectionWindow,
     frame_period_ms: f64,
@@ -426,7 +426,8 @@ fn paste_vsp_project(state: &AppState, path: &std::path::Path) -> serde_json::Va
     // VocalShifter 剪贴板同样不携带声道信息 → 套用导入声道策略。
     // 判定可能解码音频，必须在取 timeline 锁之前完成。REAPER 剪贴板自带
     // CHANMODE 权威字段，不走这里。
-    let converted_takes = crate::channel_policy::apply_policy_to_clips(&mut result.timeline.clips);
+    let converted_takes =
+        hifishifter_kernel::channel_policy::apply_policy_to_clips(&mut result.timeline.clips);
     if converted_takes > 0 {
         log::info!(
             "[vocalshifter_clipboard] channel policy folded {converted_takes} take(s) to mono"
@@ -501,7 +502,9 @@ fn paste_vsp_project(state: &AppState, path: &std::path::Path) -> serde_json::Va
                     // 参考值 = 「该帧无数据」的语义值：对 dyn 是沿用原声哨兵，
                     // 而不是描述符默认值 1.0（那会压平电平）。
                     let default_val =
-                        crate::renderer::common_params::automation_curve_pad_value(merge_kind, key);
+                        hifishifter_kernel::renderer::common_params::automation_curve_pad_value(
+                            merge_kind, key,
+                        );
                     let existing_curve = existing
                         .extra_curves
                         .entry(key.clone())

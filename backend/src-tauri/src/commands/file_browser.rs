@@ -1,4 +1,4 @@
-use crate::search::{
+use hifishifter_kernel::search::{
     match_translit, translit, MatchInfo, MatchOptions, Query, SearchMode, SearchOptions,
     TranslitOptions, MAX_DIR_RESULTS,
 };
@@ -186,7 +186,7 @@ fn app_owned_dirs(config_dir: Option<&Path>) -> Vec<std::path::PathBuf> {
     if let Some(dir) = crate::logging::log_dir() {
         dirs.push(dir.to_path_buf());
     }
-    dirs.push(crate::render_cache::current_dir());
+    dirs.push(hifishifter_kernel::render_cache::current_dir());
     dirs.push(std::env::temp_dir().join("hifishifter"));
     dirs
 }
@@ -439,7 +439,7 @@ impl NameMatcher {
             Self::Legacy { query_lower } => stem
                 .to_lowercase()
                 .contains(query_lower.as_str())
-                .then_some((crate::search::SCORE_LITERAL, None)),
+                .then_some((hifishifter_kernel::search::SCORE_LITERAL, None)),
             Self::Translit { query, mode, opts } => {
                 let forms = translit(stem, opts);
                 match_translit(&forms, query, *mode).map(|info| (info.score, Some(info)))
@@ -694,7 +694,7 @@ pub(crate) fn get_audio_file_info(file_path: String) -> Result<AudioFileInfo, St
     // 使用 decode_audio_f32_interleaved 获取精确的元信息
     // 这里只需要采样率和声道数，但为了简单起见复用现有函数
     // 先尝试 try_read_wav_info 获取快速元信息
-    if let Some(info) = crate::audio_utils::try_read_wav_info(path, 0) {
+    if let Some(info) = hifishifter_kernel::audio_utils::try_read_wav_info(path, 0) {
         // try_read_wav_info 不返回声道数，需要通过 decode 获取
         // 对于快速路径，使用 hound 直接读取 header
         let channels = read_channel_count(path).unwrap_or(2);
@@ -725,7 +725,7 @@ fn read_channel_count(path: &Path) -> Option<u16> {
     }
 
     // 非 WAV（音频与视频容器）统一通过 Symphonia 读取音轨参数。
-    crate::media::probe_media(path, 0, None)
+    hifishifter_kernel::media::probe_media(path, 0, None)
         .map(|info| info.channels)
         .or(Some(2))
 }
@@ -747,7 +747,7 @@ pub(crate) fn read_audio_preview(
     // 此前是整文件解码（`decode_audio_f32_interleaved`）——一条 1 小时音轨会因此
     // 把 1.27GB PCM 读进内存，只为取前 10 秒。
     let (sample_rate, channels, samples) =
-        crate::media::decode_media_audio_prefix_f32(path, None, max)?;
+        hifishifter_kernel::media::decode_media_audio_prefix_f32(path, None, max)?;
 
     let total_frames = samples.len() / channels.max(1) as usize;
     let frames_to_use = total_frames.min(max);
@@ -772,12 +772,12 @@ pub(crate) fn read_audio_preview(
 /// 列出媒体文件（尤其是视频）中的全部音轨。
 pub(crate) fn list_media_audio_streams(
     file_path: String,
-) -> Result<Vec<crate::media::MediaAudioStream>, String> {
+) -> Result<Vec<hifishifter_kernel::media::MediaAudioStream>, String> {
     let path = Path::new(&file_path);
     if !path.is_file() {
         return Err(format!("Not a file: {}", file_path));
     }
-    crate::media::list_audio_streams(path)
+    hifishifter_kernel::media::list_audio_streams(path)
 }
 
 #[cfg(test)]

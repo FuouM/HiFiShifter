@@ -80,8 +80,8 @@ pub fn clipboard_kind() -> serde_json::Value {
 #[tauri::command(rename_all = "camelCase")]
 pub fn set_timeline_tempo_map(
     state: State<'_, AppState>,
-    tempo_map: Option<Vec<crate::models::TempoPointPayload>>,
-) -> crate::models::TimelineStatePayload {
+    tempo_map: Option<Vec<hifishifter_kernel::models::TempoPointPayload>>,
+) -> hifishifter_kernel::models::TimelineStatePayload {
     {
         // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
         // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。

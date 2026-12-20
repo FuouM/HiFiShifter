@@ -44,7 +44,7 @@ pub(crate) fn linear_resample_interleaved(
 }
 
 pub(crate) fn is_audio_path(path: &Path) -> bool {
-    crate::media::is_media_extension(path)
+    hifishifter_kernel::media::is_media_extension(path)
 }
 
 /// 解码任意媒体文件为交错 f32 PCM（声道数以 `usize` 返回，音频引擎内部的习惯）。
@@ -53,7 +53,7 @@ pub(crate) fn is_audio_path(path: &Path) -> bool {
 /// 的代价是"只修其中一份"——音高分析与波形镜像走的不是这条路，于是它们对着同一个
 /// 文件整条失败。容错现在统一在 `media` 里（见那里关于 RIFF 长度的说明）。
 pub(crate) fn decode_audio_f32_interleaved(path: &Path) -> Result<(u32, usize, Vec<f32>), String> {
-    crate::media::decode_media_audio_f32_interleaved(path, None)
+    hifishifter_kernel::media::decode_media_audio_f32_interleaved(path, None)
         .map(|(sample_rate, channels, pcm)| (sample_rate, channels as usize, pcm))
 }
 

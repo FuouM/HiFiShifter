@@ -4,11 +4,13 @@
 //! tracks are appended (or aligned to the playhead), all IDs are remapped and
 //! source paths are resolved relative to the imported project file first.
 
-use crate::project::{load_project_file, project_name_from_path, resolve_source_paths_on_open};
 use crate::project_fragment::{
     build_project_fragment, merge_project_fragment, FragmentMergeOptions, FragmentTrackPlacement,
 };
 use crate::state::AppState;
+use hifishifter_kernel::project::{
+    load_project_file, project_name_from_path, resolve_source_paths_on_open,
+};
 use hifishifter_kernel::sync::MutexExt;
 use std::fs;
 use std::path::PathBuf;
@@ -66,7 +68,7 @@ pub(super) fn import_project(
     // 补齐 —— 仅限有源媒体的音频 Clip（纯 MIDI 块保持关闭，与导入器约定一致，
     // 见 open_project 的同名迁移注释）。
     if pf.version < 4 {
-        let default_loop = crate::config::loop_new_clips_default();
+        let default_loop = hifishifter_kernel::config::loop_new_clips_default();
         for clip in &mut timeline.clips {
             if clip.source_path.is_some() {
                 clip.loop_enabled = default_loop;
@@ -178,8 +180,8 @@ pub(super) fn import_project(
                 .map(|root| affected_roots.contains(root))
                 .unwrap_or(false)
             {
-                crate::synth_clip_cache::invalidate_clip_all_caches(&clip.id);
-                crate::formant_cache::invalidate_formant_cache_for_clip(&clip.id);
+                hifishifter_kernel::synth_clip_cache::invalidate_clip_all_caches(&clip.id);
+                hifishifter_kernel::formant_cache::invalidate_formant_cache_for_clip(&clip.id);
             }
         }
 
@@ -233,7 +235,7 @@ pub(super) fn import_project(
         drop(tl);
 
         for root_id in &midi_root_tracks {
-            crate::pitch_analysis::maybe_schedule_pitch_orig(&state.timeline, root_id);
+            hifishifter_kernel::pitch_analysis::maybe_schedule_pitch_orig(&state.timeline, root_id);
         }
         if let Some(handle) = state.app_handle.get() {
             // 被导入工程里 v4 及更早的 Take 没有任何判定档案（v5+ 的已在上面
@@ -251,7 +253,7 @@ pub(super) fn import_project(
 
         if scale_signature_before != scale_signature_after {
             for clip in &payload.clips {
-                crate::synth_clip_cache::invalidate_clip_all_caches(&clip.id);
+                hifishifter_kernel::synth_clip_cache::invalidate_clip_all_caches(&clip.id);
             }
             if let Some(handle) = state.app_handle.get() {
                 crate::commands::playback::request_background_render(handle);

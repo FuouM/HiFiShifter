@@ -148,7 +148,6 @@ fn quantize_u32(value: f64, scale: f64) -> u32 {
     (value * scale).round().clamp(0.0, u32::MAX as f64) as u32
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn make_formant_cache_key(
     clip_id: &str,
     source_path: &Path,

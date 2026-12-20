@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use hifishifter_kernel::renderer::common_params::AudioDynCurves;
 
-use crate::time_stretch::StretchAlgorithm;
+use hifishifter_kernel::time_stretch::StretchAlgorithm;
 
 /// 试听帧能覆盖的 clip 上限。超过时 RT 侧退化为“直接使用快照增益”，
 /// 绝不在音频线程扩容（见 LiveGainRampState）。
@@ -89,7 +89,7 @@ pub(crate) struct EngineClip {
     /// Take 级声道模式（0..=4，对齐 REAPER CHANMODE）。
     /// 仅作用于**源 PCM 采样路径**（`sample_clip_pcm` 的 `src` 分支）：
     /// 合成 clip 的 `rendered_pcm` 已在渲染期条件化，不得二次施加。
-    pub(crate) channel_mode: crate::channel_mode::TakeChannelMode,
+    pub(crate) channel_mode: hifishifter_kernel::channel_mode::TakeChannelMode,
 
     // Local (timeline) frame offset applied before sampling the source.
     // Negative values mean leading silence (i.e. slip-edit past the source start).

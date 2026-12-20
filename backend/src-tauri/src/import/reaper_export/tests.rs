@@ -1,6 +1,6 @@
 use super::*;
-use crate::midi_import::MidiNoteEvent;
 use crate::state::TimelineState;
+use hifishifter_kernel::midi_import::MidiNoteEvent;
 use hifishifter_kernel::pitch_bridge::{UnvoicedFill, UnvoicedFillPolicy};
 
 #[test]
@@ -624,7 +624,8 @@ fn pitch_env_zero_frames_mean_no_correction() {
     );
     let clip = timeline.clips.iter().find(|c| c.id == clip_id).unwrap();
     let result =
-        crate::pitch_editing::compute_clip_export_pitch_offsets(&timeline, clip).expect("offsets");
+        hifishifter_kernel::pitch_editing::compute_clip_export_pitch_offsets(&timeline, clip)
+            .expect("offsets");
     assert_eq!(result.offsets, vec![2.0, 0.0, 0.0]);
 }
 
@@ -823,7 +824,8 @@ fn export_pitch_offsets_fold_child_scale_and_cents_offsets() {
     );
     let clip = timeline.clips.iter().find(|c| c.id == clip_id).unwrap();
     let result =
-        crate::pitch_editing::compute_clip_export_pitch_offsets(&timeline, clip).expect("offsets");
+        hifishifter_kernel::pitch_editing::compute_clip_export_pitch_offsets(&timeline, clip)
+            .expect("offsets");
     assert_eq!(result.offsets, vec![2.5, 2.5]);
 }
 
@@ -1016,10 +1018,10 @@ fn the_zero_policy_exports_the_same_points_as_before_the_fill() {
     let (timeline, clip_id) = pitch_timeline(orig, edit);
     let clip = timeline.clips.iter().find(|c| c.id == clip_id).unwrap();
 
-    let raw = crate::pitch_editing::compute_clip_export_pitch_offsets(&timeline, clip)
+    let raw = hifishifter_kernel::pitch_editing::compute_clip_export_pitch_offsets(&timeline, clip)
         .expect("offsets")
         .offsets;
-    let zero = crate::pitch_editing::compute_clip_take_pitch_offsets(
+    let zero = hifishifter_kernel::pitch_editing::compute_clip_take_pitch_offsets(
         &timeline,
         clip,
         &policy_for(UnvoicedFill::Zero),
@@ -1063,7 +1065,7 @@ fn filling_never_increases_the_envelope_point_count() {
     let (timeline, clip_id) = pitch_timeline(orig, edit);
     let clip = timeline.clips.iter().find(|c| c.id == clip_id).unwrap();
     let count = |fill: UnvoicedFill| {
-        let values = crate::pitch_editing::compute_clip_take_pitch_offsets(
+        let values = hifishifter_kernel::pitch_editing::compute_clip_take_pitch_offsets(
             &timeline,
             clip,
             &policy_for(fill),

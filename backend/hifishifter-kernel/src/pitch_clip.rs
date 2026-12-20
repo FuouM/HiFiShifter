@@ -1995,7 +1995,6 @@ pub fn trim_and_resample_curve(
 ///   调用方须传入重定向窗口 `[se−len·r, se]`（见
 ///   `clip_pitch_trim_window_sec`）并在输出后整体翻转 —— 翻转使前导/
 ///   尾部静音自动落到正确一侧。
-#[allow(clippy::too_many_arguments)]
 pub fn trim_and_resample_midi(
     full_midi: &[f32],
     frame_period_ms: f64,

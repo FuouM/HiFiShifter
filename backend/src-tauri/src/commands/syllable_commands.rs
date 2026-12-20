@@ -17,7 +17,6 @@ pub fn get_param_block_view(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[allow(clippy::too_many_arguments)]
 pub fn set_param_block_edits(
     state: State<'_, AppState>,
     root_track_id: String,

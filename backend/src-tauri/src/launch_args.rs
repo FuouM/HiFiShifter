@@ -46,7 +46,7 @@ pub fn is_vocalshifter_project_file_path(path: &Path) -> bool {
 }
 
 pub fn is_audio_file_path(path: &Path) -> bool {
-    crate::media::is_media_extension(path)
+    hifishifter_kernel::media::is_media_extension(path)
 }
 
 pub fn is_supported_launch_file_path(path: &Path) -> bool {

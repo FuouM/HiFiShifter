@@ -141,7 +141,7 @@ pub async fn get_audio_file_info(file_path: String) -> Result<file_browser::Audi
 #[tauri::command(rename_all = "camelCase")]
 pub async fn get_media_audio_streams(
     file_path: String,
-) -> Result<Vec<crate::media::MediaAudioStream>, String> {
+) -> Result<Vec<hifishifter_kernel::media::MediaAudioStream>, String> {
     // 缺少时长元数据的大视频需要遍历整个 packet 流来测量时长，
     // 卸载到阻塞线程池，避免主线程卡顿。
     tauri::async_runtime::spawn_blocking(move || file_browser::list_media_audio_streams(file_path))
@@ -167,7 +167,7 @@ pub async fn read_audio_preview(
 pub async fn search_files_recursive(
     dir_path: String,
     query: String,
-    options: Option<crate::search::SearchOptions>,
+    options: Option<hifishifter_kernel::search::SearchOptions>,
 ) -> Result<Vec<file_browser::FileEntry>, String> {
     // 深层目录树的递归遍历可能耗时较长，放到阻塞线程池避免冻结主线程。
     tauri::async_runtime::spawn_blocking(move || {
@@ -234,9 +234,9 @@ pub fn open_path_with_default_app(
 #[tauri::command(rename_all = "camelCase")]
 pub fn transliterate(
     texts: Vec<String>,
-    options: Option<crate::search::SearchOptions>,
-) -> Vec<crate::search::TranslitResult> {
+    options: Option<hifishifter_kernel::search::SearchOptions>,
+) -> Vec<hifishifter_kernel::search::TranslitResult> {
     common::guarded("transliterate", || {
-        crate::search::transliterate_batch(&texts, &options.unwrap_or_default())
+        hifishifter_kernel::search::transliterate_batch(&texts, &options.unwrap_or_default())
     })
 }

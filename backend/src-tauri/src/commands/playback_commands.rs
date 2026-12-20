@@ -62,7 +62,9 @@ pub fn stop_audio(state: State<'_, AppState>) -> serde_json::Value {
 }
 
 #[tauri::command(rename_all = "camelCase")]
-pub fn get_playback_state(state: State<'_, AppState>) -> crate::models::PlaybackStatePayload {
+pub fn get_playback_state(
+    state: State<'_, AppState>,
+) -> hifishifter_kernel::models::PlaybackStatePayload {
     common::guarded("get_playback_state", || {
         // 与播放/停止同一把锁：保证轮询读到的 (is_playing, base, position) 是
         // 某个传输命令完成后的完整状态，而不是 stop+play 交错的中间态。

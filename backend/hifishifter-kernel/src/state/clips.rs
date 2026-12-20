@@ -271,7 +271,6 @@ impl TimelineState {
     ///   （与普通拖拽移动的 `move_linked_params` / “锁定参数线” 语义一致）。
     ///
     /// 返回实际被平移的剪辑 id 列表（供调用方调度音高重分析）。
-    #[allow(clippy::too_many_arguments)]
     pub fn ripple_shift_clips(
         &mut self,
         edited_ids: &[&str],
@@ -678,7 +677,6 @@ impl TimelineState {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn set_clip_state(
         &mut self,
         clip_id: &str,

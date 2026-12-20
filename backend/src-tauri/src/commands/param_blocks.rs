@@ -57,7 +57,6 @@ pub(super) fn get(state: &AppState, root: &str) -> Result<serde_json::Value, Str
     ))
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) fn set(
     state: &AppState,
     root: String,

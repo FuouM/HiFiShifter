@@ -134,15 +134,15 @@ pub(super) fn execute_render_preview(
     }
 
     let boundary_times = collect_window_boundaries(&preview_tl, request.start_sec, request.end_sec);
-    let cache_stats = Arc::new(crate::mixdown::MixdownCacheStats::default());
-    let opts = crate::mixdown::MixdownOptions {
+    let cache_stats = Arc::new(hifishifter_kernel::mixdown::MixdownCacheStats::default());
+    let opts = hifishifter_kernel::mixdown::MixdownOptions {
         sample_rate,
         start_sec: request.start_sec,
         end_sec: Some(request.end_sec),
-        stretch: crate::time_stretch::resolved_external_stretch_algorithm(),
+        stretch: hifishifter_kernel::time_stretch::resolved_external_stretch_algorithm(),
         apply_pitch_edit,
-        output: crate::encode::OutputSpec::wav_32f(),
-        quality_preset: crate::mixdown::QualityPreset::Realtime,
+        output: hifishifter_kernel::encode::OutputSpec::wav_32f(),
+        quality_preset: hifishifter_kernel::mixdown::QualityPreset::Realtime,
         cancel_flag: None,
         progress: None,
         gain_scope: hifishifter_kernel::gain::GainScope::AppOwned,
@@ -150,7 +150,7 @@ pub(super) fn execute_render_preview(
     };
 
     let (out_rate, out_channels, duration_sec, interleaved) =
-        crate::mixdown::render_mixdown_interleaved(&preview_tl, opts)
+        hifishifter_kernel::mixdown::render_mixdown_interleaved(&preview_tl, opts)
             .map_err(|e| Failure::new("PREVIEW_RENDER_FAILED", e))?;
 
     let metrics = compute_acoustic_metrics(
@@ -623,22 +623,22 @@ pub(super) fn render_preview_window(
     apply_pitch_edit: bool,
 ) -> Result<RenderedPreviewWindow, Failure> {
     let boundary_times = collect_window_boundaries(timeline, start_sec, end_sec);
-    let cache_stats = Arc::new(crate::mixdown::MixdownCacheStats::default());
-    let opts = crate::mixdown::MixdownOptions {
+    let cache_stats = Arc::new(hifishifter_kernel::mixdown::MixdownCacheStats::default());
+    let opts = hifishifter_kernel::mixdown::MixdownOptions {
         sample_rate,
         start_sec,
         end_sec: Some(end_sec),
-        stretch: crate::time_stretch::resolved_external_stretch_algorithm(),
+        stretch: hifishifter_kernel::time_stretch::resolved_external_stretch_algorithm(),
         apply_pitch_edit,
-        output: crate::encode::OutputSpec::wav_32f(),
-        quality_preset: crate::mixdown::QualityPreset::Realtime,
+        output: hifishifter_kernel::encode::OutputSpec::wav_32f(),
+        quality_preset: hifishifter_kernel::mixdown::QualityPreset::Realtime,
         cancel_flag: None,
         progress: None,
         gain_scope: hifishifter_kernel::gain::GainScope::AppOwned,
         cache_stats: Some(cache_stats),
     };
     let (out_rate, out_channels, duration_sec, interleaved) =
-        crate::mixdown::render_mixdown_interleaved(timeline, opts)
+        hifishifter_kernel::mixdown::render_mixdown_interleaved(timeline, opts)
             .map_err(|e| Failure::new("PREVIEW_RENDER_FAILED", e))?;
     let metrics = compute_acoustic_metrics(
         &interleaved,

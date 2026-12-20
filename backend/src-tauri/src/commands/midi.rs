@@ -10,8 +10,8 @@
 // App 侧的只有它独有的那件事：本地 MIDI 片段 —— 插件的时间线是宿主清单的投影
 // （`workspace_timeline_locked` 只保留已分配 region 的 clip），造不出本地片段。
 
-use crate::midi_import;
 use crate::state::AppState;
+use hifishifter_kernel::midi_import;
 use hifishifter_kernel::sync::MutexExt;
 
 use super::param_selection_window::SelectionFrameRange;
@@ -50,8 +50,8 @@ fn history_op_for(
     }
 }
 
-fn error_payload(error: &str) -> crate::models::TimelineStatePayload {
-    crate::models::TimelineStatePayload {
+fn error_payload(error: &str) -> hifishifter_kernel::models::TimelineStatePayload {
+    hifishifter_kernel::models::TimelineStatePayload {
         ok: false,
         tracks: vec![],
         clips: vec![],
@@ -145,7 +145,7 @@ pub(super) fn split_midi_clip_tracks(
     state: &AppState,
     clip_id: String,
     track_indices: Vec<usize>,
-) -> crate::models::TimelineStatePayload {
+) -> hifishifter_kernel::models::TimelineStatePayload {
     let (source_path, start_sec, track_id, clip_name, pitch_source, project_bpm) = {
         let tl = state.timeline.lock_or_recover();
         let Some(clip) = tl.clips.iter().find(|clip| clip.id == clip_id) else {
@@ -215,7 +215,7 @@ pub(super) fn split_midi_clip_tracks(
             None,
         );
         if let Some(clip) = tl.clips.iter_mut().find(|clip| clip.id == new_clip_id) {
-            clip.pitch_range = Some(crate::models::PitchRange {
+            clip.pitch_range = Some(hifishifter_kernel::models::PitchRange {
                 min: data.notes.iter().fold(127.0f32, |m, note| m.min(note.note)),
                 max: data.notes.iter().fold(0.0f32, |m, note| m.max(note.note)),
             });
@@ -270,7 +270,7 @@ pub(super) fn import_midi_as_clip(
     import_midi_tempo: Option<bool>,
     import_midi_time_signature: Option<bool>,
     import_midi_key_signature: Option<bool>,
-) -> crate::models::TimelineStatePayload {
+) -> hifishifter_kernel::models::TimelineStatePayload {
     midi_log(format!(
         "import_midi_as_clip: path={} clipboard_guid={:?} track_indices={:?} track_id={:?} start_sec={:.3} fill_gaps={:?} multi_track_merge={:?} note_bpm_mode={:?} specified_bpm={:?} import_midi_bpm_as_project={:?} close_leading_gap={:?} import_as_tempo_map={:?} import_tempo={:?} import_ts={:?} import_key={:?}",
         midi_path, clipboard_guid, track_indices, track_id, start_sec, fill_gaps, multi_track_merge, note_bpm_mode, specified_bpm, import_midi_bpm_as_project, close_leading_gap, import_midi_as_tempo_map, import_midi_tempo, import_midi_time_signature, import_midi_key_signature
@@ -452,7 +452,7 @@ pub(super) fn import_midi_as_clip(
         let render_scale_signature_after = tl.render_scale_signature();
         if render_scale_signature_before != render_scale_signature_after {
             for clip in &tl.clips {
-                crate::synth_clip_cache::invalidate_clip_all_caches(&clip.id);
+                hifishifter_kernel::synth_clip_cache::invalidate_clip_all_caches(&clip.id);
             }
             if let Some(handle) = state.app_handle.get() {
                 crate::commands::playback::request_background_render(handle);
@@ -525,7 +525,7 @@ pub(super) fn import_midi_as_clip(
         let pitch_range = {
             let min_note = normalized_notes.iter().fold(127.0f32, |m, n| m.min(n.note));
             let max_note = normalized_notes.iter().fold(0.0f32, |m, n| m.max(n.note));
-            Some(crate::models::PitchRange {
+            Some(hifishifter_kernel::models::PitchRange {
                 min: min_note,
                 max: max_note,
             })
@@ -575,7 +575,7 @@ pub(super) fn import_midi_as_clip(
         payload.project = Some(state.project_meta_payload());
         drop(tl);
         if let Some(root) = root_track_id {
-            crate::pitch_analysis::maybe_schedule_pitch_orig(&state.timeline, &root);
+            hifishifter_kernel::pitch_analysis::maybe_schedule_pitch_orig(&state.timeline, &root);
         }
         payload
     } else {
@@ -656,7 +656,7 @@ pub(super) fn import_midi_as_clip(
                 let pitch_range = {
                     let min_note = normalized.iter().fold(127.0f32, |m, n| m.min(n.note));
                     let max_note = normalized.iter().fold(0.0f32, |m, n| m.max(n.note));
-                    Some(crate::models::PitchRange {
+                    Some(hifishifter_kernel::models::PitchRange {
                         min: min_note,
                         max: max_note,
                     })
@@ -745,7 +745,7 @@ pub(super) fn import_midi_as_clip(
         payload.project = Some(state.project_meta_payload());
         drop(tl);
         for root in &root_track_ids {
-            crate::pitch_analysis::maybe_schedule_pitch_orig(&state.timeline, root);
+            hifishifter_kernel::pitch_analysis::maybe_schedule_pitch_orig(&state.timeline, root);
         }
 
         if let Some(ref guid) = clipboard_guid {
@@ -777,7 +777,7 @@ pub(super) fn import_midi_as_take(
     clipboard_guid: Option<String>,
     close_leading_gap: Option<bool>,
     midi_pitch_source: Option<bool>,
-) -> crate::models::TimelineStatePayload {
+) -> hifishifter_kernel::models::TimelineStatePayload {
     let project_bpm = {
         let tl = state.timeline.lock_or_recover();
         tl.bpm
@@ -829,7 +829,7 @@ pub(super) fn import_midi_as_take(
      */
     let pitch_source = midi_pitch_source
         .unwrap_or(true)
-        .then(crate::midi_take::PitchSourceOptions::default);
+        .then(hifishifter_kernel::midi_take::PitchSourceOptions::default);
     let close_gap = close_leading_gap.unwrap_or(pitch_source.is_some());
     let merge = multi_track_merge.unwrap_or(true);
     let indices: Vec<usize> = if track_indices.is_empty() {
@@ -851,7 +851,7 @@ pub(super) fn import_midi_as_take(
     let mut created_track_ids = Vec::new();
     let mut current_track_id = track_id;
     if merge {
-        let mut merged = crate::midi_take::MidiTakeData::default();
+        let mut merged = hifishifter_kernel::midi_take::MidiTakeData::default();
         for &index in &indices {
             let data = parse_result.track_data[index].clone();
             if data.notes.is_empty() {
@@ -867,7 +867,7 @@ pub(super) fn import_midi_as_take(
         }
         merged.pitch_source = pitch_source.map_or_else(
             Default::default,
-            crate::midi_take::PitchSourceState::enabled_with,
+            hifishifter_kernel::midi_take::PitchSourceState::enabled_with,
         );
         merged.source_path = source_path.clone();
         merged.preview.enabled = pitch_source.is_none();
@@ -881,7 +881,7 @@ pub(super) fn import_midi_as_take(
         );
         if let Some(clip) = tl.clips.iter_mut().find(|clip| clip.id == clip_id) {
             clip.set_midi_take(merged.clone());
-            clip.pitch_range = Some(crate::models::PitchRange {
+            clip.pitch_range = Some(hifishifter_kernel::models::PitchRange {
                 min: merged.notes.iter().fold(127.0f32, |m, n| m.min(n.note)),
                 max: merged.notes.iter().fold(0.0f32, |m, n| m.max(n.note)),
             });
@@ -899,7 +899,7 @@ pub(super) fn import_midi_as_take(
             let mut data = parse_result.track_data[index].clone();
             data.pitch_source = pitch_source.map_or_else(
                 Default::default,
-                crate::midi_take::PitchSourceState::enabled_with,
+                hifishifter_kernel::midi_take::PitchSourceState::enabled_with,
             );
             data.preview.enabled = pitch_source.is_none();
             if data.notes.is_empty() {
@@ -929,7 +929,7 @@ pub(super) fn import_midi_as_take(
             );
             if let Some(clip) = tl.clips.iter_mut().find(|clip| clip.id == clip_id) {
                 clip.set_midi_take(data.clone());
-                clip.pitch_range = Some(crate::models::PitchRange {
+                clip.pitch_range = Some(hifishifter_kernel::models::PitchRange {
                     min: data.notes.iter().fold(127.0f32, |m, n| m.min(n.note)),
                     max: data.notes.iter().fold(0.0f32, |m, n| m.max(n.note)),
                 });
@@ -991,7 +991,7 @@ pub(super) fn edit_midi_take(
      * 曾经每条失败路径都不带快照，于是前端那个"没有快照"的分支把**所有**失败
      * 都静默丢掉了 —— 用户点确定之后既不成功、也没有任何提示。
      */
-    let patch: crate::midi_edit::MidiEditPatch = match serde_json::from_value(patch) {
+    let patch: hifishifter_kernel::midi_edit::MidiEditPatch = match serde_json::from_value(patch) {
         Ok(patch) => patch,
         Err(error) => {
             let snapshot = {
@@ -1011,7 +1011,7 @@ pub(super) fn edit_midi_take(
         // 连快照都读不到：没有可回的内容，前端只能按错误码报错。
         Err(error) => return serde_json::json!({"ok": false, "error": error}),
     };
-    if let Err(error) = crate::midi_edit::apply_patch(&snapshot.data, &patch) {
+    if let Err(error) = hifishifter_kernel::midi_edit::apply_patch(&snapshot.data, &patch) {
         return serde_json::json!({"ok": false, "error": error, "snapshot": snapshot});
     }
     state.checkpoint_timeline(&tl, history_op_for(patch.step));
@@ -1079,7 +1079,7 @@ pub(super) fn create_midi_clip(
 ) -> serde_json::Value {
     let pitch_source = pitch_source
         .unwrap_or(false)
-        .then(crate::midi_take::PitchSourceOptions::default);
+        .then(hifishifter_kernel::midi_take::PitchSourceOptions::default);
     let mut tl = state.timeline.lock_or_recover();
     state.checkpoint_timeline(&tl, crate::state::HistoryOp::AddClip);
     let clip_id =
@@ -1127,7 +1127,7 @@ pub(super) fn replace_midi_take(
     clipboard_guid: Option<String>,
     close_leading_gap: Option<bool>,
     multi_track_merge: Option<bool>,
-) -> crate::models::TimelineStatePayload {
+) -> hifishifter_kernel::models::TimelineStatePayload {
     let project_bpm = {
         let tl = state.timeline.lock_or_recover();
         tl.bpm
@@ -1173,7 +1173,7 @@ pub(super) fn replace_midi_take(
         return error_payload("no_notes_in_track");
     }
     let merge = multi_track_merge.unwrap_or(true);
-    let mut merged = crate::midi_take::MidiTakeData::default();
+    let mut merged = hifishifter_kernel::midi_take::MidiTakeData::default();
     for &index in &indices {
         if merge {
             merged.merge_from(&parse_result.track_data[index], 0.0);
@@ -1211,7 +1211,7 @@ pub(super) fn replace_midi_take(
         clip.playback_rate = 1.0;
         clip.clip_playback_rate = 1.0;
         clip.reversed = false;
-        clip.pitch_range = Some(crate::models::PitchRange {
+        clip.pitch_range = Some(hifishifter_kernel::models::PitchRange {
             min: merged
                 .notes
                 .iter()
@@ -1235,7 +1235,7 @@ pub(super) fn replace_midi_take(
 pub(super) fn set_midi_pitch_source(
     state: &AppState,
     request: crate::state::MidiPitchSourceRequest,
-) -> crate::models::TimelineStatePayload {
+) -> hifishifter_kernel::models::TimelineStatePayload {
     let clip_id = request.clip_id.clone();
     let take_id = request.take_id.clone();
     let update = request.into_update();
@@ -1268,7 +1268,7 @@ pub(super) fn attach_midi_pitch_source(
     source_clip_id: String,
     take_id: Option<String>,
     options: Option<hifishifter_kernel::midi_take::PitchSourceOptions>,
-) -> crate::models::TimelineStatePayload {
+) -> hifishifter_kernel::models::TimelineStatePayload {
     let request = hifishifter_kernel::state::AttachPitchSourceRequest {
         clip_id,
         source_clip_id,
@@ -1310,7 +1310,7 @@ pub(super) fn attach_midi_pitch_source(
 pub(super) fn bake_midi_pitch_source(
     state: &AppState,
     request: hifishifter_kernel::state::BakePitchSourceRequest,
-) -> crate::models::TimelineStatePayload {
+) -> hifishifter_kernel::models::TimelineStatePayload {
     let mut tl = state.timeline.lock_or_recover();
     // 【先校验、后 checkpoint】同 `set_midi_pitch_source`：失败的烘焙不留空撤销步。
     if let Err(error) = tl.validate_bake_midi_pitch_source(&request) {
@@ -1341,16 +1341,16 @@ pub(super) fn set_midi_preview(
     timbre: Option<String>,
     polyphony: Option<u16>,
     channels: Option<u16>,
-) -> crate::models::TimelineStatePayload {
+) -> hifishifter_kernel::models::TimelineStatePayload {
     let mut tl = state.timeline.lock_or_recover();
     // 补丁语义：只改传入字段，保留音色/复音数等未传字段。
-    let patch = crate::midi_take::MidiPreviewPatch {
+    let patch = hifishifter_kernel::midi_take::MidiPreviewPatch {
         enabled: Some(enabled),
         gain_db: gain_db.filter(|gain| gain.is_finite()),
         timbre: timbre.as_deref().and_then(|value| match value {
-            "triangle" => Some(crate::midi_take::MidiPreviewTimbre::Triangle),
-            "saw" => Some(crate::midi_take::MidiPreviewTimbre::Saw),
-            "soft_sine" => Some(crate::midi_take::MidiPreviewTimbre::SoftSine),
+            "triangle" => Some(hifishifter_kernel::midi_take::MidiPreviewTimbre::Triangle),
+            "saw" => Some(hifishifter_kernel::midi_take::MidiPreviewTimbre::Saw),
+            "soft_sine" => Some(hifishifter_kernel::midi_take::MidiPreviewTimbre::SoftSine),
             _ => None,
         }),
         polyphony: polyphony.map(|value| value.clamp(1, 64)),
@@ -1410,7 +1410,7 @@ pub(super) fn export_midi_take(
             filtered
         }
     };
-    match crate::midi_export::export_midi_take_to_file(&export, path, tl.bpm) {
+    match hifishifter_kernel::midi_export::export_midi_take_to_file(&export, path, tl.bpm) {
         Ok(()) => serde_json::json!({"ok":true,"path":output_path}),
         Err(error) => serde_json::json!({"ok":false,"error":error}),
     }
@@ -1436,7 +1436,7 @@ pub(super) fn copy_midi_take(
             Err(error) => return serde_json::json!({"ok": false, "error": error}),
         };
         let notes = snapshot.data.notes.len();
-        match crate::midi_export::build_midi_take_bytes(&snapshot.data, tl.bpm) {
+        match hifishifter_kernel::midi_export::build_midi_take_bytes(&snapshot.data, tl.bpm) {
             Ok(bytes) => (bytes, notes),
             Err(error) => return serde_json::json!({"ok": false, "error": error}),
         }
@@ -1544,7 +1544,7 @@ pub(super) fn replace_midi_clip_data(
     import_midi_bpm_as_project: Option<bool>,
     clipboard_guid: Option<String>,
     close_leading_gap: Option<bool>,
-) -> crate::models::TimelineStatePayload {
+) -> hifishifter_kernel::models::TimelineStatePayload {
     midi_log(format!(
         "replace_midi_clip_data: clip_id={} path={} track_indices={:?} fill_gaps={:?} close_leading_gap={:?}",
         clip_id, midi_path, track_indices, fill_gaps, close_leading_gap
@@ -1667,7 +1667,7 @@ pub(super) fn replace_midi_clip_data(
     let pitch_range = {
         let min_note = normalized_notes.iter().fold(127.0f32, |m, n| m.min(n.note));
         let max_note = normalized_notes.iter().fold(0.0f32, |m, n| m.max(n.note));
-        Some(crate::models::PitchRange {
+        Some(hifishifter_kernel::models::PitchRange {
             min: min_note,
             max: max_note,
         })
@@ -1719,7 +1719,7 @@ pub(super) fn replace_midi_clip_data(
     payload.project = Some(state.project_meta_payload());
     drop(tl);
     if let Some(root) = root_track_id {
-        crate::pitch_analysis::maybe_schedule_pitch_orig(&state.timeline, &root);
+        hifishifter_kernel::pitch_analysis::maybe_schedule_pitch_orig(&state.timeline, &root);
     }
 
     if let Some(ref guid) = clipboard_guid {

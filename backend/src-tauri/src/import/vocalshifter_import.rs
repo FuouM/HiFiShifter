@@ -5,9 +5,9 @@
 //
 // 参考规范：用户需求文档§2
 
-use crate::midi_import::{self, MidiNoteEvent};
-use crate::models::PitchRange;
 use crate::state::{Clip, PitchAnalysisAlgo, TimelineState, Track, TrackParamsState};
+use hifishifter_kernel::midi_import::{self, MidiNoteEvent};
+use hifishifter_kernel::models::PitchRange;
 use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 
@@ -446,7 +446,7 @@ fn new_clip_id() -> String {
 
 /// 判断音频文件扩展名是否被 HiFiShifter 支持。
 fn is_audio_supported(path: &str) -> bool {
-    crate::media::is_media_extension(Path::new(path))
+    hifishifter_kernel::media::is_media_extension(Path::new(path))
 }
 
 /// 导入时读取音频信息。视频源只做 header 探测，避免在导入阶段全量
@@ -454,11 +454,11 @@ fn is_audio_supported(path: &str) -> bool {
 fn read_audio_info_for_import(
     path: &str,
     preview_points: usize,
-) -> Option<crate::audio_utils::WavInfo> {
-    if crate::media::is_video_extension(Path::new(path)) {
-        crate::audio_utils::try_read_audio_header_only(Path::new(path))
+) -> Option<hifishifter_kernel::audio_utils::WavInfo> {
+    if hifishifter_kernel::media::is_video_extension(Path::new(path)) {
+        hifishifter_kernel::audio_utils::try_read_audio_header_only(Path::new(path))
     } else {
-        crate::audio_utils::try_read_wav_info(Path::new(path), preview_points)
+        hifishifter_kernel::audio_utils::try_read_wav_info(Path::new(path), preview_points)
     }
 }
 
@@ -973,7 +973,7 @@ pub fn import_vsp(data: &[u8], vsp_file_dir: &Path) -> Result<VspImportResult, S
                     reversed: false,
                     channel_mode: 0,
                     source_channels: source_channels_hdr,
-                    loop_enabled: crate::config::loop_new_clips_default(),
+                    loop_enabled: hifishifter_kernel::config::loop_new_clips_default(),
                     snap_offset_sec: 0.0,
                     fade_in_sec: 0.0,
                     fade_out_sec: 0.0,
@@ -1102,7 +1102,7 @@ pub fn import_vsp(data: &[u8], vsp_file_dir: &Path) -> Result<VspImportResult, S
                 reversed: false,
                 channel_mode: 0,
                 source_channels: source_channels_hdr,
-                loop_enabled: crate::config::loop_new_clips_default(),
+                loop_enabled: hifishifter_kernel::config::loop_new_clips_default(),
                 snap_offset_sec: 0.0,
                 fade_in_sec: 0.0,
                 fade_out_sec: 0.0,
@@ -1816,7 +1816,7 @@ pub fn import_vsp_clipboard(
                     reversed: false,
                     channel_mode: 0,
                     source_channels: source_channels_hdr,
-                    loop_enabled: crate::config::loop_new_clips_default(),
+                    loop_enabled: hifishifter_kernel::config::loop_new_clips_default(),
                     snap_offset_sec: 0.0,
                     fade_in_sec: 0.0,
                     fade_out_sec: 0.0,
@@ -1944,7 +1944,7 @@ pub fn import_vsp_clipboard(
                 reversed: false,
                 channel_mode: 0,
                 source_channels: source_channels_hdr,
-                loop_enabled: crate::config::loop_new_clips_default(),
+                loop_enabled: hifishifter_kernel::config::loop_new_clips_default(),
                 snap_offset_sec: 0.0,
                 fade_in_sec: 0.0,
                 fade_out_sec: 0.0,
@@ -2418,7 +2418,7 @@ fn import_vsp_clipboard_selected_tracks(
                     reversed: false,
                     channel_mode: 0,
                     source_channels: source_channels_hdr,
-                    loop_enabled: crate::config::loop_new_clips_default(),
+                    loop_enabled: hifishifter_kernel::config::loop_new_clips_default(),
                     snap_offset_sec: 0.0,
                     fade_in_sec: 0.0,
                     fade_out_sec: 0.0,
@@ -2544,7 +2544,7 @@ fn import_vsp_clipboard_selected_tracks(
                 reversed: false,
                 channel_mode: 0,
                 source_channels: source_channels_hdr,
-                loop_enabled: crate::config::loop_new_clips_default(),
+                loop_enabled: hifishifter_kernel::config::loop_new_clips_default(),
                 snap_offset_sec: 0.0,
                 fade_in_sec: 0.0,
                 fade_out_sec: 0.0,

@@ -6,7 +6,9 @@ pub(super) fn ping() -> serde_json::Value {
     serde_json::json!({ "ok": true, "message": "pong" })
 }
 
-pub(super) fn get_runtime_info(state: State<'_, AppState>) -> crate::models::RuntimeInfoPayload {
+pub(super) fn get_runtime_info(
+    state: State<'_, AppState>,
+) -> hifishifter_kernel::models::RuntimeInfoPayload {
     state.runtime_info()
 }
 
@@ -64,11 +66,13 @@ pub(super) fn set_ui_locale(state: State<'_, AppState>, locale: String) -> serde
 
 pub(super) fn get_timeline_state(
     state: State<'_, AppState>,
-) -> crate::models::TimelineStatePayload {
+) -> hifishifter_kernel::models::TimelineStatePayload {
     get_timeline_state_from_ref(&state)
 }
 
-pub(crate) fn get_timeline_state_from_ref(state: &AppState) -> crate::models::TimelineStatePayload {
+pub(crate) fn get_timeline_state_from_ref(
+    state: &AppState,
+) -> hifishifter_kernel::models::TimelineStatePayload {
     // 【为什么在锁内构建载荷】版本号的单调性依赖「自增 + 读状态」是原子的：
     // 先 clone 再放锁再构建，会让另一线程的编辑夹在中间，拿到「旧内容 + 新版本号」
     // —— 那份载荷会在前端赢过真正的更新，把状态回退。见 `AppState::timeline_payload`。
@@ -86,7 +90,7 @@ pub(crate) fn get_timeline_state_from_ref(state: &AppState) -> crate::models::Ti
 /// 当前前端未使用（仍轮询全量 `get_timeline_state`）；保留作为轮询瘦身入口。
 pub(super) fn get_timeline_state_lite(
     state: State<'_, AppState>,
-) -> crate::models::TimelineStatePayload {
+) -> hifishifter_kernel::models::TimelineStatePayload {
     // to_payload_lite 接受引用：直接在锁内构建 payload，
     // 省掉整棵 TimelineState（含全部参数曲线）的深克隆。
     let mut payload = {
@@ -181,11 +185,15 @@ pub(super) fn set_transport(
 
 // ===================== undo / redo =====================
 
-pub(super) fn undo_timeline(state: State<'_, AppState>) -> crate::models::TimelineStatePayload {
+pub(super) fn undo_timeline(
+    state: State<'_, AppState>,
+) -> hifishifter_kernel::models::TimelineStatePayload {
     state.undo_timeline()
 }
 
-pub(super) fn redo_timeline(state: State<'_, AppState>) -> crate::models::TimelineStatePayload {
+pub(super) fn redo_timeline(
+    state: State<'_, AppState>,
+) -> hifishifter_kernel::models::TimelineStatePayload {
     state.redo_timeline()
 }
 

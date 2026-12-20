@@ -73,8 +73,6 @@ pub mod linux_desktop;
 
 mod audio_engine;
 pub(crate) mod commands;
-#[path = "audio/hfspeaks_v2.rs"]
-mod hfspeaks_v2;
 mod launch_args;
 mod link_bridge;
 #[cfg(target_os = "macos")]
@@ -101,37 +99,8 @@ pub fn run_mcp_stdio_cli(args: &[String]) -> Result<(), String> {
 /// （见模块文档与 `scripts/checks/check-platform-boundary.py`）。
 pub mod platform;
 mod recording;
-mod search;
 #[path = "audio/silence_detect.rs"]
 mod silence_detect;
-
-// ── 内核模块：接回路径 ──────────────────────────────────────────────────────
-//
-// 它们已经搬进 `hifishifter-kernel`。这里用 `pub(crate) use` 再接回 crate 根，
-// 于是 app 里 `crate::mixdown::…` / `crate::state::Clip` 这类**既有路径完全不变** ——
-// 搬迁因此不需要改动任何调用点。可见性也照旧（原本是私有或 `pub(crate)` 的，
-// 不会因为搬走而变成对外公开）。
-//
-// 判据与理由见 `docs/superpowers/specs/2026-10-04-ara-plugin-v1-design.md` §4.2。
-pub use hifishifter_kernel::fade_curves;
-pub(crate) use hifishifter_kernel::{
-    audio_utils, channel_decision, channel_mode, channel_policy, clip_rendering_state, config,
-    dml_adapters, encode, formant_cache, gain, gpu_info, hnsep_chunk, hnsep_resources, media,
-    midi_edit, midi_export, midi_import, midi_take, mixdown, models, note_blocks, notebook_assets,
-    pitch_analysis, pitch_clip, pitch_editing, project, render_cache, render_key, renderer, seam,
-    stereo_detect, synth_clip_cache, temp_manager,
-};
-
-// 这几个的可见性跟着自己的 feature / target 走，不能放进上面那个统一的 `use`。
-// 【为什么带 target_arch】`hifishifter_kernel::vslib` 只在 x86_64-Windows 上存在
-// （见内核 `lib.rs` 的 `mod vslib`）。条件少一个 `target_arch` 就是
-// "re-export 了不存在的模块" —— 编译期报错，而不是链接期，但同样是红的。
-#[cfg(all(feature = "vslib", target_os = "windows", target_arch = "x86_64"))]
-pub(crate) use hifishifter_kernel::vslib;
-#[cfg(feature = "onnx")]
-pub(crate) use hifishifter_kernel::{fcpe_onnx, hnsep_onnx, nsf_hifigan_onnx};
-#[cfg(not(feature = "onnx"))]
-pub(crate) use hifishifter_kernel::{fcpe_onnx, hnsep_onnx, nsf_hifigan_onnx};
 
 // ── 测试专用的分配计量 ───────────────────────────────────────────────────────
 //
@@ -217,8 +186,6 @@ static TEST_ALLOCATOR: alloc_probe::CountingAllocator = alloc_probe::CountingAll
 
 #[path = "import/paths.rs"]
 mod import_paths;
-#[cfg(target_os = "linux")]
-mod linux_clipboard;
 mod project_fragment;
 #[path = "import/reaper_export.rs"]
 mod reaper_export;
@@ -228,16 +195,7 @@ mod reaper_import;
 mod reaper_pan;
 #[path = "import/reaper_parser.rs"]
 mod reaper_parser;
-// `soundtouch` / `sstretch` / `time_stretch` 已迁到 `hifishifter-kernel`。
-// 再导出，app 侧 `crate::time_stretch::…` 的路径保持不变。
-//
-// 【为什么这三个一起走】前两个是后者的原生后端（FFI），而它们的原生构建
-// 也已随之内核化 —— 否则插件单独链接内核时会链接失败。设计 §4.9。
-pub use hifishifter_kernel::{soundtouch, sstretch, time_stretch};
 mod state;
-mod system_clipboard;
-#[path = "import/vocalshifter_clipboard.rs"]
-mod vocalshifter_clipboard;
 #[path = "import/vocalshifter_import.rs"]
 mod vocalshifter_import;
 // 【为什么只有 `target_os = "windows"`】此前这里还叠了一条
@@ -254,7 +212,7 @@ mod webview2_accelerators;
 /// these helpers are only needed by the tests/ integration targets.
 #[doc(hidden)]
 pub mod __test_internals {
-    pub use crate::pitch_clip::trim_and_resample_midi;
+    pub use hifishifter_kernel::pitch_clip::trim_and_resample_midi;
     // REAPER export round-trips: rate/multi-take export regressions run via
     // the integration targets (loop_semantics / reaper_export_rates).
     pub use crate::reaper_export::build_reaper_clipboard;
@@ -282,25 +240,6 @@ pub mod __test_internals {
     }
 }
 
-/// HiFiShifter 离线内核的对外窗口。
-///
-/// 为什么需要它：ARA 插件（`hifishifter-plugin`）必须**复用**本 crate 已有的
-/// 混音 / 拉伸 / 编码内核，而不是另写一套；但 `lib.rs` 里的模块大多是私有的
-/// （形如 `#[path = "audio/mixdown.rs"] mod mixdown;`），外部 crate 看不到它们。
-///
-/// 这个模块**只做再导出**：不改变任何模块的可见性，也不改变任何行为。
-/// 列在这里的都是不依赖 Tauri、不依赖 cpal 音频设备的离线入口 —— 与设计文档
-/// §5.1「复用 backend_lib 内核（不依赖 Tauri / cpal）」是同一件事。
-///
-/// 边界：这里**不含**设备边界（`audio_engine` 的 cpal 流）与 IPC 包装
-/// （`commands`）；插件侧用宿主回调替代它们。
-pub mod kernel {
-    pub use crate::encode::OutputSpec;
-    pub use crate::mixdown::{render_mixdown_interleaved, MixdownOptions, QualityPreset};
-    pub use crate::state::{Clip, TimelineState, Track, TrackParamsState};
-    pub use crate::time_stretch::{time_stretch_interleaved, StretchAlgorithm};
-}
-
 use hifishifter_kernel::sync::MutexExt;
 #[cfg(target_os = "macos")]
 use tauri::Emitter;
@@ -323,7 +262,7 @@ pub fn nsf_hifigan_onnx_probe() -> Result<String, String> {
     // Probe ONNX model availability.
     #[cfg(feature = "onnx")]
     {
-        nsf_hifigan_onnx::probe_load().map(|_| "ok".to_string())
+        hifishifter_kernel::nsf_hifigan_onnx::probe_load().map(|_| "ok".to_string())
     }
     #[cfg(not(feature = "onnx"))]
     {
@@ -336,7 +275,7 @@ pub fn nsf_hifigan_onnx_probe() -> Result<String, String> {
 pub fn run_vocoder_benchmark_cli() -> Result<String, String> {
     #[cfg(feature = "onnx")]
     {
-        let results = nsf_hifigan_onnx::run_benchmark()?;
+        let results = hifishifter_kernel::nsf_hifigan_onnx::run_benchmark()?;
         serde_json::to_string_pretty(&results)
             .map_err(|e| format!("failed to serialize benchmark results: {e}"))
     }
@@ -499,9 +438,9 @@ pub fn run() {
             // 一起驻留会让"打开应用"这一步就被系统杀掉。移动端改为**用到哪个建哪个**
             // （`is_available` 是非阻塞乐观语义，不会因此卡住 UI）。
             if !platform::is_mobile() {
-                crate::nsf_hifigan_onnx::ensure_background_prewarm();
-                crate::fcpe_onnx::ensure_background_prewarm();
-                crate::hnsep_onnx::ensure_background_prewarm();
+                hifishifter_kernel::nsf_hifigan_onnx::ensure_background_prewarm();
+                hifishifter_kernel::fcpe_onnx::ensure_background_prewarm();
+                hifishifter_kernel::hnsep_onnx::ensure_background_prewarm();
             }
 
             // Prefer the OS-level app cache dir so peaks persist across runs.
@@ -513,20 +452,20 @@ pub fn run() {
             let base = app
                 .path()
                 .app_cache_dir()
-                .unwrap_or_else(|_| hfspeaks_v2::default_cache_dir());
+                .unwrap_or_else(|_| hifishifter_kernel::hfspeaks_v2::default_cache_dir());
             let dir = base.join("waveform_peaks_cache");
             {
                 let mut d = state
                     .waveform_cache_dir.lock_or_recover();
                 *d = dir.clone();
             }
-            let _ = hfspeaks_v2::ensure_cache_dir(&dir);
+            let _ = hifishifter_kernel::hfspeaks_v2::ensure_cache_dir(&dir);
 
             // 渲染缓存与波形缓存同源（同一用户缓存根），使"重新打开工程不再
             // 重新合成"具备持久化落点；具体设置（开关/容量/自定义目录）在
             // 应用 UI 设置时下发（见下方 load_ui_settings）。
             let render_cache_base = base.join("render_cache");
-            crate::render_cache::init(render_cache_base);
+            hifishifter_kernel::render_cache::init(render_cache_base);
 
             // 加载持久化的最近工程列表。
             //
@@ -537,7 +476,7 @@ pub fn run() {
             // 算出来的路径与 Tauri 的历史布局逐一对应（见 config_location 的模块注释）。
             match hifishifter_kernel::config_location::resolve_and_create(None) {
                 Ok(cfg_dir) => {
-                    let recent = crate::config::load_recent(&cfg_dir);
+                    let recent = hifishifter_kernel::config::load_recent(&cfg_dir);
                     {
                         let mut p = state.project.lock_or_recover();
                         p.recent = recent;
@@ -560,12 +499,12 @@ pub fn run() {
             // 打开 v<4 工程的迁移等都可能在 get_ui_settings 之前发生，
             // 不能假设前端已先拉取过设置。
             if let Some(cfg_dir) = state.config_dir.get() {
-                let ui = crate::config::load_ui_settings(cfg_dir);
-                crate::config::set_loop_new_clips_default(ui.loop_new_clips);
-                crate::config::set_sync_edits_across_takes(ui.sync_edits_across_takes);
+                let ui = hifishifter_kernel::config::load_ui_settings(cfg_dir);
+                hifishifter_kernel::config::set_loop_new_clips_default(ui.loop_new_clips);
+                hifishifter_kernel::config::set_sync_edits_across_takes(ui.sync_edits_across_takes);
                 // 启动即同步渲染缓存配置：打开工程发生在 get_ui_settings 之前时
                 // （外部文件关联、命令行传工程路径），也必须按用户的开关/容量生效。
-                crate::render_cache::apply_settings(&ui.render_cache);
+                hifishifter_kernel::render_cache::apply_settings(&ui.render_cache);
             }
 
             // 尝试恢复上次运行时保存的窗口状态（非强制性）
@@ -577,7 +516,7 @@ pub fn run() {
             if platform::window::supports_window_state() {
             if let Some(cfg_dir) = state.config_dir.get() {
                 if let Some(win) = app.get_webview_window("main") {
-                    let ws = crate::config::load_window_state(cfg_dir);
+                    let ws = hifishifter_kernel::config::load_window_state(cfg_dir);
                     let scale = win.scale_factor().unwrap_or(1.0);
 
                     // 尺寸：合法才应用（清洗后 None 时保持 tauri.conf.json 默认值）
@@ -601,13 +540,13 @@ pub fn run() {
                         let probe_h = ws.height.map(|h| h * scale).unwrap_or_else(|| {
                             win.inner_size().map(|s| s.height as f64).unwrap_or(800.0)
                         });
-                        let probe = crate::config::PhysicalRect {
+                        let probe = hifishifter_kernel::config::PhysicalRect {
                             x: x as f64 * scale,
                             y: y as f64 * scale,
                             width: probe_w,
                             height: probe_h,
                         };
-                        let monitor_bounds = |m: &tauri::Monitor| crate::config::PhysicalRect {
+                        let monitor_bounds = |m: &tauri::Monitor| hifishifter_kernel::config::PhysicalRect {
                             x: m.position().x as f64,
                             y: m.position().y as f64,
                             width: m.size().width as f64,
@@ -616,12 +555,12 @@ pub fn run() {
                         let monitors = win.available_monitors().unwrap_or_default();
 
                         // 与恢复矩形可见重叠量最大的显示器（若有）
-                        let mut anchor: Option<(crate::config::PhysicalRect, f64)> = None;
+                        let mut anchor: Option<(hifishifter_kernel::config::PhysicalRect, f64)> = None;
                         for m in &monitors {
                             let bounds = monitor_bounds(m);
-                            let (ow, oh) = crate::config::overlap_size(&probe, &bounds);
-                            if ow < crate::config::MIN_VISIBLE_OVERLAP_W
-                                || oh < crate::config::MIN_VISIBLE_OVERLAP_H
+                            let (ow, oh) = hifishifter_kernel::config::overlap_size(&probe, &bounds);
+                            if ow < hifishifter_kernel::config::MIN_VISIBLE_OVERLAP_W
+                                || oh < hifishifter_kernel::config::MIN_VISIBLE_OVERLAP_H
                             {
                                 continue;
                             }
@@ -639,7 +578,7 @@ pub fn run() {
                             Some((bounds, _)) => {
                                 // 位置有效；尺寸超出该显示器时钳制
                                 if let (Some(w), Some(h)) = (ws.width, ws.height) {
-                                    let (cw, ch) = crate::config::clamp_size_to_bounds(
+                                    let (cw, ch) = hifishifter_kernel::config::clamp_size_to_bounds(
                                         w * scale,
                                         h * scale,
                                         &bounds,
@@ -671,7 +610,7 @@ pub fn run() {
                                     .or_else(|| monitors.first().cloned());
                                 if let Some(m) = fallback {
                                     let bounds = monitor_bounds(&m);
-                                    let (cw, ch) = crate::config::clamp_size_to_bounds(
+                                    let (cw, ch) = hifishifter_kernel::config::clamp_size_to_bounds(
                                         probe_w, probe_h, &bounds,
                                     );
                                     let _ =
@@ -680,7 +619,7 @@ pub fn run() {
                                             height: ch.round() as u32,
                                         }));
                                     let (px, py) =
-                                        crate::config::centered_position((cw, ch), &bounds);
+                                        hifishifter_kernel::config::centered_position((cw, ch), &bounds);
                                     let _ = win.set_position(tauri::Position::Physical(
                                         tauri::PhysicalPosition { x: px, y: py },
                                     ));
@@ -713,7 +652,7 @@ pub fn run() {
             }
 
             // 启动时清理上次遗留的临时文件（后台线程，不阻塞启动）
-            temp_manager::cleanup_stale_temp_files();
+            hifishifter_kernel::temp_manager::cleanup_stale_temp_files();
 
             // 未保存会话的导入素材：只保留最近 7 天用过的会话目录。
             // 【为什么按会话而不是按文件】一个会话目录就是"一次没保存的编辑"，
@@ -790,7 +729,7 @@ pub fn run() {
 
                 if let Some(cfg_dir) = win.app_handle().state::<state::AppState>().config_dir.get()
                 {
-                    let ws = crate::config::WindowState {
+                    let ws = hifishifter_kernel::config::WindowState {
                         x: x_opt,
                         y: y_opt,
                         width: w_opt,
@@ -798,7 +737,7 @@ pub fn run() {
                         maximized: Some(maximized),
                         fullscreen: Some(fullscreen),
                     };
-                    crate::config::save_window_state(cfg_dir, &ws);
+                    hifishifter_kernel::config::save_window_state(cfg_dir, &ws);
                 }
             }
         })
@@ -1065,7 +1004,7 @@ pub fn run() {
                 crate::logging::write_session_footer("shutdown");
                 // 退出前把渲染缓存的待写队列（`onExit` / `manual` 模式以及在途
                 // 写入）排空；带超时，磁盘异常时也不能卡住退出流程。
-                if !crate::render_cache::flush_blocking(std::time::Duration::from_secs(3)) {
+                if !hifishifter_kernel::render_cache::flush_blocking(std::time::Duration::from_secs(3)) {
                     log::warn!("[render_cache] pending writes did not drain before exit timeout");
                 }
 
@@ -1077,9 +1016,9 @@ pub fn run() {
                 state.audio_engine.shutdown();
 
                 // Force-drop all ONNX sessions to release GPU memory before exit.
-                crate::nsf_hifigan_onnx::drop_shared_session();
-                crate::fcpe_onnx::drop_shared_session();
-                crate::hnsep_onnx::drop_shared_session();
+                hifishifter_kernel::nsf_hifigan_onnx::drop_shared_session();
+                hifishifter_kernel::fcpe_onnx::drop_shared_session();
+                hifishifter_kernel::hnsep_onnx::drop_shared_session();
             }
             // macOS：Finder 双击 / 右键用 HiFiShifter 打开走 LaunchServices
             // Apple Event，而不是进程 argv。必须在这里接住，否则应用已运行时

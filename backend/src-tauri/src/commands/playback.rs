@@ -14,12 +14,16 @@
 // - 渲染取消信号的抽象位于 `commands/render_cancel.rs`，
 //   前台与后台渲染各用一套彼此隔离的令牌（详见该模块头注释）。
 
-use crate::models::PlaybackStatePayload;
-use crate::render_key::{
+use crate::state::AppState;
+use hifishifter_kernel::models::PlaybackStatePayload;
+use hifishifter_kernel::render_key::{
     build_rendered_hash_input, rendered_hash_input_for_clip, resolve_render_material,
 };
-use crate::state::AppState;
 use hifishifter_kernel::sync::MutexExt;
+use hifishifter_kernel::{
+    channel_mode, clip_rendering_state, config, formant_cache, hnsep_onnx, mixdown, pitch_clip,
+    pitch_editing, render_cache, renderer, seam, synth_clip_cache,
+};
 use tauri::Emitter;
 use tauri::Manager;
 use tauri::State;
@@ -226,8 +230,7 @@ fn is_clip_pitch_analysis_ready(
         return false;
     };
     // 检查 clip_pitch（原始 MIDI 曲线）是否已分析
-    let clip_pitch =
-        crate::pitch_clip::get_clip_pitch_midi_global(clip, entry.frame_period_ms.max(0.1));
+    let clip_pitch = pitch_clip::get_clip_pitch_midi_global(clip, entry.frame_period_ms.max(0.1));
     clip_pitch.is_some()
 }
 
@@ -367,7 +370,7 @@ pub(super) fn play_original(state: State<'_, AppState>) -> serde_json::Value {
         // 解除，因此播放中段的参数编辑不受影响：那时的 miss 对应"上一版渲染
         // == 正在播放的内容"，垫音即零中断切换。必须在 UpdateTimeline 入队前
         // 登记，首个起播快照才会生效。
-        crate::synth_clip_cache::set_pad_suppressed_clips(
+        synth_clip_cache::set_pad_suppressed_clips(
             clips_needing_render.iter().map(|info| info.clip.id.clone()),
         );
         // 播放头不是撤销内容；no-op 路径不得写回。
@@ -392,7 +395,7 @@ pub(super) fn play_original(state: State<'_, AppState>) -> serde_json::Value {
 /// 需要预渲染的单个 clip 的信息。
 struct ClipRenderInfo {
     clip: crate::state::Clip,
-    cache_key: crate::synth_clip_cache::RenderedClipCacheKey,
+    cache_key: synth_clip_cache::RenderedClipCacheKey,
     sr: u32,
 }
 
@@ -415,7 +418,7 @@ fn log_render_key_drift(
     clip: &crate::state::Clip,
     sr: u32,
 ) {
-    use crate::synth_clip_cache::{compute_rendered_clip_hash_excluding, HashExclusions};
+    use synth_clip_cache::{compute_rendered_clip_hash_excluding, HashExclusions};
 
     let scale_signature = timeline.render_scale_signature();
     let Some(input) = rendered_hash_input_for_clip(timeline, clip, sr, &scale_signature) else {
@@ -423,7 +426,7 @@ fn log_render_key_drift(
     };
     for (label, exclusions) in HashExclusions::DIAGNOSTIC_CANDIDATES {
         let variant = compute_rendered_clip_hash_excluding(&input, exclusions);
-        if crate::render_cache::contains_rendered(variant) {
+        if render_cache::contains_rendered(variant) {
             log::warn!(
                 "[bg_render][cache] MISS attribution clip_id={} would_hit_if_excluded={} variant_hash={:#018x}",
                 clip.id,
@@ -467,7 +470,7 @@ fn collect_clips_needing_render(
         };
         let kind =
             crate::state::SynthPipelineKind::from_track_algo(&material.track.pitch_analysis_algo);
-        let renderer_id = crate::renderer::get_renderer(kind).id();
+        let renderer_id = renderer::get_renderer(kind).id();
 
         // 渲染参数哈希：与渲染线程、快照回退共用同一份输入口径。
         let hash_input = build_rendered_hash_input(
@@ -479,8 +482,8 @@ fn collect_clips_needing_render(
             material.track.compose_enabled,
             scale_signature.as_str(),
         );
-        let param_hash = crate::synth_clip_cache::compute_rendered_clip_hash(&hash_input);
-        let cache_key = crate::synth_clip_cache::RenderedClipCacheKey {
+        let param_hash = synth_clip_cache::compute_rendered_clip_hash(&hash_input);
+        let cache_key = synth_clip_cache::RenderedClipCacheKey {
             clip_id: clip.id.clone(),
             param_hash,
         };
@@ -524,9 +527,9 @@ fn clip_work_is_complete(registered_hash: Option<u64>, current_hash: u64, cached
 ///
 /// 两者同时成立才算完成 —— 任一缺失都必须重渲，理由见 [`clip_work_is_complete`]。
 fn completed_clip_ids<'a>(
-    clips: impl Iterator<Item = (&'a str, &'a crate::synth_clip_cache::RenderedClipCacheKey)>,
+    clips: impl Iterator<Item = (&'a str, &'a synth_clip_cache::RenderedClipCacheKey)>,
     registered: &std::collections::HashSet<String>,
-    is_cached: impl Fn(&crate::synth_clip_cache::RenderedClipCacheKey) -> bool,
+    is_cached: impl Fn(&synth_clip_cache::RenderedClipCacheKey) -> bool,
 ) -> std::collections::HashSet<String> {
     clips
         .filter(|(clip_id, key)| {
@@ -557,7 +560,7 @@ fn retain_clips_needing_work(clips: &mut Vec<ClipRenderInfo>) -> usize {
     // 渲染循环里的顺序是"渲染缓存锁 → 登记表锁"（见 pass 内 `cache.insert(..)`
     // 后紧跟 `register_pending_rendered_key`），这里若反过来嵌套就是交叉死锁。
     let registered: std::collections::HashSet<String> = {
-        let pending = crate::synth_clip_cache::global_pending_rendered_keys().lock_or_recover();
+        let pending = synth_clip_cache::global_pending_rendered_keys().lock_or_recover();
         clips
             .iter()
             .filter(|info| {
@@ -570,7 +573,7 @@ fn retain_clips_needing_work(clips: &mut Vec<ClipRenderInfo>) -> usize {
             .collect()
     };
 
-    let cache = crate::synth_clip_cache::global_rendered_clip_cache().lock_or_recover();
+    let cache = synth_clip_cache::global_rendered_clip_cache().lock_or_recover();
     let completed = completed_clip_ids(
         clips
             .iter()
@@ -584,7 +587,7 @@ fn retain_clips_needing_work(clips: &mut Vec<ClipRenderInfo>) -> usize {
     // rendered key is still registered and resident. No worker will revisit
     // these skipped clips, so settle their pending status here.
     if !completed.is_empty() {
-        use crate::clip_rendering_state::{global_clip_rendering_state, ClipRenderingState};
+        use clip_rendering_state::{global_clip_rendering_state, ClipRenderingState};
         let mut states = global_clip_rendering_state().lock_or_recover();
         for id in &completed {
             if states.is_pending(id) {
@@ -643,7 +646,9 @@ fn render_single_clip(
 
     // 1. 解码源文件
     let (in_rate, in_channels, pcm) =
-        crate::audio_utils::decode_audio_f32_interleaved(std::path::Path::new(source_path))?;
+        hifishifter_kernel::audio_utils::decode_audio_f32_interleaved(std::path::Path::new(
+            source_path,
+        ))?;
     let in_channels_usize = in_channels as usize;
     let in_frames = pcm.len() / in_channels_usize;
     if in_frames < 2 {
@@ -664,7 +669,7 @@ fn render_single_clip(
     };
     let source_end_sec = clip.source_end_sec;
 
-    let total_sec = crate::mixdown::clip_duration_sec_from_wav(in_rate, in_channels, &pcm)
+    let total_sec = mixdown::clip_duration_sec_from_wav(in_rate, in_channels, &pcm)
         .ok_or_else(|| "cannot determine clip duration".to_string())?;
     if !(total_sec.is_finite() && total_sec > 0.0) {
         return Err("invalid clip duration".to_string());
@@ -706,7 +711,7 @@ fn render_single_clip(
         let out_source_frames = ((clip.length_sec.max(0.0) * playback_rate * in_rate as f64)
             .ceil()
             .max(2.0)) as usize;
-        crate::mixdown::build_loop_tiled_segment(
+        mixdown::build_loop_tiled_segment(
             &pcm,
             in_channels_usize,
             anchor_frame,
@@ -727,20 +732,17 @@ fn render_single_clip(
     };
 
     let mut segment =
-        crate::mixdown::linear_resample_interleaved(&segment, in_channels_usize, in_rate, out_rate);
+        mixdown::linear_resample_interleaved(&segment, in_channels_usize, in_rate, out_rate);
 
     // Loop 模式的倒放方向已由回绕索引体现，不再整体反转。
     if !loop_mode && clip.reversed {
-        crate::mixdown::reverse_interleaved_frames(&mut segment, in_channels_usize);
+        mixdown::reverse_interleaved_frames(&mut segment, in_channels_usize);
     }
 
     // 4. 声道条件化（take 级 channel_mode 的唯一语义实现，与 mixdown 一致）：
     //    mono 源复制为双声道、stereo 源按模式取平面/交换/下混。
-    let segment = crate::channel_mode::condition_take_channels(
-        &segment,
-        in_channels,
-        clip.take_channel_mode(),
-    );
+    let segment =
+        channel_mode::condition_take_channels(&segment, in_channels, clip.take_channel_mode());
     let mut segment = segment;
 
     if cancel.is_cancelled() {
@@ -766,7 +768,7 @@ fn render_single_clip(
             // 非 Loop：键编码实际消费窗口（与 mixdown / snapshot 成对）。
             (slice_start_sec, win_end_sec)
         };
-        let key = crate::formant_cache::make_formant_cache_key(
+        let key = formant_cache::make_formant_cache_key(
             &clip.id,
             std::path::Path::new(source_path),
             out_rate,
@@ -782,18 +784,18 @@ fn render_single_clip(
             loop_mode,
             params,
         );
-        match crate::formant_cache::get_or_compute_formant_audio(key, &segment, out_rate, params) {
+        match formant_cache::get_or_compute_formant_audio(key, &segment, out_rate, params) {
             Ok(entry) => {
-                crate::formant_cache::formant_debug_log(format!(
+                formant_cache::formant_debug_log(format!(
                     "render_single_clip using formant clip_id={} frames={} diff={:.8}",
                     clip.id,
                     entry.frames,
-                    crate::formant_cache::average_abs_diff(&segment, entry.pcm_stereo.as_ref())
+                    formant_cache::average_abs_diff(&segment, entry.pcm_stereo.as_ref())
                 ));
                 segment = entry.pcm_stereo.as_ref().clone();
             }
             Err(error) => {
-                crate::formant_cache::formant_debug_log(format!(
+                formant_cache::formant_debug_log(format!(
                     "render_single_clip formant error clip_id={} error={}",
                     clip.id, error
                 ));
@@ -804,17 +806,16 @@ fn render_single_clip(
     // 5. 时间拉伸（playback_rate != 1）
     // 若合成处理器声明自己处理时间拉伸（handles_time_stretch = true），
     // 则跳过此处的时间拉伸，由处理器在 pitch edit 阶段通过 ClipProcessContext.playback_rate 内部完成。
-    let processor_handles_stretch =
-        crate::pitch_editing::processor_should_handle_stretch(timeline, clip);
+    let processor_handles_stretch = pitch_editing::processor_should_handle_stretch(timeline, clip);
     if (playback_rate - 1.0).abs() > 1e-6 && !processor_handles_stretch {
         let seg_frames_in = segment.len() / 2;
         let target_frames = ((seg_frames_in as f64) / playback_rate).round().max(2.0) as usize;
-        segment = crate::time_stretch::time_stretch_interleaved(
+        segment = hifishifter_kernel::time_stretch::time_stretch_interleaved(
             &segment,
             2,
             out_rate,
             target_frames,
-            crate::time_stretch::resolved_external_stretch_algorithm(),
+            hifishifter_kernel::time_stretch::resolved_external_stretch_algorithm(),
         );
     }
 
@@ -846,7 +847,7 @@ fn render_single_clip(
     //
     // 判据的唯一实现见 `clip_breath_active`：导出侧的渲染缓存复用门禁共用它，
     // 两处必须同口径（漏判会让导出把"谐波 + 独立噪声 stem"的缓存产物当成品复用）。
-    let breath_enabled = crate::pitch_editing::clip_breath_active(timeline, clip);
+    let breath_enabled = pitch_editing::clip_breath_active(timeline, clip);
     let frame_period_ms = root_params
         .map(|entry| entry.frame_period_ms.max(0.1))
         .unwrap_or(5.0);
@@ -864,7 +865,7 @@ fn render_single_clip(
                 stage_started.elapsed().as_millis()
             );
         }
-        match crate::pitch_editing::maybe_apply_pitch_edit_to_clip_segment(
+        match pitch_editing::maybe_apply_pitch_edit_to_clip_segment(
             timeline,
             clip_variant,
             clip_start_sec,
@@ -910,7 +911,7 @@ fn render_single_clip(
         // 且每个 clip 边界都会发生。复用内核唯一的收尾实现：先在边界前做
         // ~5ms 线性收尾，让切点落在 ≈0 上。
         let ramp = ((0.005 * out_rate as f64).round() as usize).max(2) * 2;
-        crate::seam::smooth_tail_then_align(&mut rendered, clip_stereo_len, ramp);
+        seam::smooth_tail_then_align(&mut rendered, clip_stereo_len, ramp);
 
         Ok(rendered)
     };
@@ -953,7 +954,7 @@ fn render_single_clip(
             (Some(entry), Some(track)) => {
                 let kind =
                     crate::state::SynthPipelineKind::from_track_algo(&track.pitch_analysis_algo);
-                let renderer_id = crate::renderer::get_renderer(kind).id();
+                let renderer_id = renderer::get_renderer(kind).id();
                 let scale_signature = timeline.render_scale_signature();
                 let hash_input = build_rendered_hash_input(
                     clip,
@@ -964,8 +965,8 @@ fn render_single_clip(
                     track.compose_enabled,
                     scale_signature.as_str(),
                 );
-                let param_hash = crate::synth_clip_cache::compute_breath_noise_hash(&hash_input);
-                Some(crate::synth_clip_cache::BreathNoiseCacheKey {
+                let param_hash = synth_clip_cache::compute_breath_noise_hash(&hash_input);
+                Some(synth_clip_cache::BreathNoiseCacheKey {
                     clip_id: clip.id.clone(),
                     param_hash,
                 })
@@ -987,20 +988,20 @@ fn render_single_clip(
     // miss 路径重新生成 noise。
     let cached_noise = breath_noise_cache_key.as_ref().and_then(|key| {
         {
-            let mut cache = crate::synth_clip_cache::global_breath_noise_cache().lock_or_recover();
+            let mut cache = synth_clip_cache::global_breath_noise_cache().lock_or_recover();
             if let Some(entry) = cache.get(key) {
                 return Some(entry.noise_stereo.clone());
             }
         }
         // 【持久化缓存读回】独立噪声 stem：内存未命中时回退磁盘（渲染线程内）。
         // 命中即回填内存缓存，省掉一次 HNSEP 分离推理。
-        if !crate::render_cache::enabled() {
+        if !render_cache::enabled() {
             return None;
         }
-        let loaded = crate::render_cache::load_noise(key, out_rate)?;
+        let loaded = render_cache::load_noise(key, out_rate)?;
         let noise = loaded.noise_stereo.clone();
         {
-            let mut cache = crate::synth_clip_cache::global_breath_noise_cache().lock_or_recover();
+            let mut cache = synth_clip_cache::global_breath_noise_cache().lock_or_recover();
             cache.insert(key.clone(), loaded);
         }
         Some(noise)
@@ -1046,7 +1047,7 @@ fn render_single_clip(
             );
         }
         if breath_noise_cache_key.is_some() {
-            let mut cache = crate::synth_clip_cache::global_breath_noise_cache().lock_or_recover();
+            let mut cache = synth_clip_cache::global_breath_noise_cache().lock_or_recover();
             cache.invalidate(&clip.id);
         }
         // fall through to miss path 下方
@@ -1074,7 +1075,7 @@ fn render_single_clip(
     //   1-pass 优化完全一致（后续 render_variant 的链内分离命中缓存）。
     // - 真立体声：L/R 平面各自分离并预填各自声道位的缓存键（链内逐声道
     //   命中），噪声 stem 取两声道 noise 交错 —— 保证气声层也是真立体声。
-    let fanout_channels = crate::channel_mode::effective_channels(
+    let fanout_channels = channel_mode::effective_channels(
         clip.source_channels.unwrap_or(1).max(1),
         clip.take_channel_mode(),
     ) as usize;
@@ -1110,11 +1111,11 @@ fn render_single_clip(
         for (ch_idx, ch_mono) in channels_mono.iter().enumerate() {
             let model_samples =
                 ((ch_mono.len() as f64) * 44_100.0 / out_rate.max(1) as f64).ceil() as usize;
-            let chunks = crate::hnsep_chunk::plan_chunks(model_samples);
+            let chunks = hifishifter_kernel::hnsep_chunk::plan_chunks(model_samples);
             let estimated_peak_bytes = chunks
                 .iter()
                 .map(|chunk| {
-                    crate::hnsep_resources::estimated_working_bytes(
+                    hifishifter_kernel::hnsep_resources::estimated_working_bytes(
                         chunk.input_end - chunk.input_start,
                         44_100,
                     )
@@ -1129,7 +1130,7 @@ fn render_single_clip(
                 estimated_peak_bytes,
                 clip.id
             );
-            match crate::hnsep_onnx::infer_noise_mono(
+            match hnsep_onnx::infer_noise_mono(
                 &clip.id,
                 ch_mono,
                 out_rate,
@@ -1172,11 +1173,11 @@ fn render_single_clip(
         // 而 HNSEP 的噪声 stem 仍是**源速率**长度。必须对齐后再转立体声；
         // 对齐必须用与谐波一致的拉伸算法 —— 线性重采样会把气声的谱包络
         // 按 1/rate 缩放（慢放变闷、快放混叠），听感即"气声没有被正确拉伸"。
-        let stretch_algo = crate::time_stretch::resolved_external_stretch_algorithm();
+        let stretch_algo = hifishifter_kernel::time_stretch::resolved_external_stretch_algorithm();
         let aligned: Vec<Vec<f32>> = noise_planes
             .iter()
             .map(|plane| {
-                crate::renderer::chain::align_noise_stem_to_len(
+                renderer::chain::align_noise_stem_to_len(
                     plane.as_slice(),
                     out_rate,
                     out_frames,
@@ -1202,21 +1203,21 @@ fn render_single_clip(
         // 长度兜底（重采样在极小输入下可能少一帧）。与谐波支同样做收尾对齐 ——
         // 裸截断/补零会让气声层在一个采样点处消失或接上静音，同样是不连续。
         let ramp = ((0.005 * out_rate as f64).round() as usize).max(2) * 2;
-        crate::seam::smooth_tail_then_align(&mut stereo, out_len, ramp);
+        seam::smooth_tail_then_align(&mut stereo, out_len, ramp);
         stereo
     };
     let breath_noise_stereo = noise_stereo;
 
     // 将 noise stem 存入 BreathNoiseCache，后续 formant 编辑时可直接复用
     if let Some(key) = breath_noise_cache_key {
-        let entry = crate::synth_clip_cache::BreathNoiseCacheEntry {
+        let entry = synth_clip_cache::BreathNoiseCacheEntry {
             noise_stereo: std::sync::Arc::new(breath_noise_stereo.clone()),
             frames: (breath_noise_stereo.len() / 2) as u64,
             sample_rate: out_rate,
         };
         // 【持久化】噪声 stem 异步落盘：formant 变化时可跨会话复用，省一次 HNSEP。
-        crate::render_cache::store_noise(&key, &entry);
-        let mut cache = crate::synth_clip_cache::global_breath_noise_cache().lock_or_recover();
+        render_cache::store_noise(&key, &entry);
+        let mut cache = synth_clip_cache::global_breath_noise_cache().lock_or_recover();
         cache.insert(key, entry);
     }
 
@@ -1295,7 +1296,7 @@ use crate::audio_engine::metronome::{
 };
 
 /// 由 UI 设置解析细分模式（参与响点表展开；引擎 RT 侧不感知模式）。
-fn metronome_mode_from_settings(settings: &crate::config::UiSettings) -> MetronomeMode {
+fn metronome_mode_from_settings(settings: &config::UiSettings) -> MetronomeMode {
     match settings.metronome_mode.as_str() {
         "beat" => MetronomeMode::Beat,
         "bar" => MetronomeMode::Bar,
@@ -1304,7 +1305,7 @@ fn metronome_mode_from_settings(settings: &crate::config::UiSettings) -> Metrono
 }
 
 /// 由 UI 设置解析节拍器配置（设置持久化的唯一来源是 `UiSettings`）。
-fn metronome_config_from_settings(settings: &crate::config::UiSettings) -> MetronomeConfig {
+fn metronome_config_from_settings(settings: &config::UiSettings) -> MetronomeConfig {
     MetronomeConfig {
         enabled: settings.metronome_enabled,
         gain: settings.metronome_gain.clamp(0.0, 1.0) as f32,
@@ -1645,30 +1646,29 @@ fn start_background_render_inner(
     // 动态扩容缓存
     {
         let _stage = StageTimer::begin("bg_render.grow_caches");
-        let mut rendered_cache =
-            crate::synth_clip_cache::global_rendered_clip_cache().lock_or_recover();
+        let mut rendered_cache = synth_clip_cache::global_rendered_clip_cache().lock_or_recover();
         let required = rendered_cache.len().saturating_add(total);
         rendered_cache.ensure_capacity(required);
     }
     {
         let breath_clips = total;
         let required = (breath_clips + breath_clips / 4).max(128);
-        crate::hnsep_onnx::ensure_cache_capacity(required);
+        hnsep_onnx::ensure_cache_capacity(required);
     }
     {
         let mut breath_noise_cache =
-            crate::synth_clip_cache::global_breath_noise_cache().lock_or_recover();
+            synth_clip_cache::global_breath_noise_cache().lock_or_recover();
         breath_noise_cache.ensure_capacity(total.max(1));
     }
 
     // 进度追踪：clip 级进度由渲染循环推进（对所有处理器一视同仁）；HiFiGAN
     // 推理 chunk / WORLD 合成块经 `report_unit_progress_current` 提供 clip 内
     // 细化（真立体声的声道扇出会被折叠成 clip 级进度，见 `renderer::progress`）。
-    crate::renderer::progress::reset(total);
+    renderer::progress::reset(total);
 
     let app_for_progress = app.clone();
     let progress_generation = render_generation;
-    crate::renderer::progress::set_callback(Some(Box::new(move |progress: f64| {
+    renderer::progress::set_callback(Some(Box::new(move |progress: f64| {
         // 旧代渲染线程的进度事件不得再刷新前端状态，否则新工程渲染结束后
         // 会被迟到的旧事件重新点亮“渲染中 XX%”。
         if BG_RENDER_GENERATION.load(Ordering::Acquire) != progress_generation {
@@ -1886,7 +1886,7 @@ fn schedule_settled_render_cache_summary(app: tauri::AppHandle) {
                 continue;
             }
             // 音高分析仍在进行 → 加载尚未收敛，继续等，不要报中途值。
-            if crate::pitch_clip::get_clip_pitch_batch_progress().is_some() {
+            if pitch_clip::get_clip_pitch_batch_progress().is_some() {
                 continue;
             }
             break;
@@ -1963,7 +1963,6 @@ const SNAPSHOT_REFRESH_MIN_MS: u128 = 200;
 /// 本轮渲染**不按固定顺序遍历**：每个 clip 边界都按实时播放位置动态择优
 /// （见 [`select_next_render_index`]），使光标位置及其之后的 clip 优先渲染。
 /// 已在渲染中的 clip 不会被打断 —— 重排序只作用于尚未开始的条目。
-#[allow(clippy::too_many_arguments)]
 fn render_background_pass(
     app: tauri::AppHandle,
     clips_to_render: &[ClipRenderInfo],
@@ -1984,7 +1983,7 @@ fn render_background_pass(
         // 落盘准入计数基线：本轮结束时取差值，得到"这一轮里有多少产物通过
         // 准入、多少被拒以及为什么"。后台渲染会反复重启，用全局累计值当
         // 每轮结果会互相污染。
-        let admission_before = crate::render_cache::admission_counters();
+        let admission_before = render_cache::admission_counters();
 
         let mut rendered_count = 0u32;
         let mut cache_hit_count = 0u32;
@@ -2071,8 +2070,7 @@ fn render_background_pass(
 
             let cache_probe_started_at = std::time::Instant::now();
             let mut base_entry = {
-                let mut cache =
-                    crate::synth_clip_cache::global_rendered_clip_cache().lock_or_recover();
+                let mut cache = synth_clip_cache::global_rendered_clip_cache().lock_or_recover();
                 cache.get(&clip_render_info.cache_key).cloned()
             };
             cache_probe_elapsed += cache_probe_started_at.elapsed();
@@ -2086,7 +2084,7 @@ fn render_background_pass(
                         clip_render_info.cache_key.param_hash
                     );
                 }
-                crate::synth_clip_cache::register_pending_rendered_key(
+                synth_clip_cache::register_pending_rendered_key(
                     &clip_render_info.clip.id,
                     clip_render_info.cache_key.clone(),
                 );
@@ -2097,12 +2095,11 @@ fn render_background_pass(
             // 内存未命中时回退磁盘：命中即回填内存缓存并注册 pending key，
             // 本次直接跳过合成。磁盘 I/O 只允许发生在这里（渲染线程）——
             // 音频回调与 `build_snapshot` 绝不读盘。
-            if base_entry.is_none() && crate::render_cache::enabled() {
+            if base_entry.is_none() && render_cache::enabled() {
                 let disk_started_at = std::time::Instant::now();
-                if let Some(entry) = crate::render_cache::load_rendered(
-                    &clip_render_info.cache_key,
-                    clip_render_info.sr,
-                ) {
+                if let Some(entry) =
+                    render_cache::load_rendered(&clip_render_info.cache_key, clip_render_info.sr)
+                {
                     disk_load_elapsed += disk_started_at.elapsed();
                     disk_hit_count += 1;
                     // 工程级汇总：按 clip 去重累计（跨 pass 重启保持）。
@@ -2121,20 +2118,20 @@ fn render_background_pass(
                     }
                     {
                         let mut cache =
-                            crate::synth_clip_cache::global_rendered_clip_cache().lock_or_recover();
+                            synth_clip_cache::global_rendered_clip_cache().lock_or_recover();
                         cache.insert(clip_render_info.cache_key.clone(), entry.clone());
                     }
-                    crate::synth_clip_cache::register_pending_rendered_key(
+                    synth_clip_cache::register_pending_rendered_key(
                         &clip_render_info.clip.id,
                         clip_render_info.cache_key.clone(),
                     );
                     pending_clip_ids_written.insert(clip_render_info.clip.id.clone());
                     if let Ok(mut state_mgr) =
-                        crate::clip_rendering_state::global_clip_rendering_state().lock()
+                        clip_rendering_state::global_clip_rendering_state().lock()
                     {
                         state_mgr.set_state(
                             &clip_render_info.clip.id,
-                            crate::clip_rendering_state::ClipRenderingState::Ready,
+                            clip_rendering_state::ClipRenderingState::Ready,
                             1.0,
                             None,
                         );
@@ -2164,8 +2161,8 @@ fn render_background_pass(
                     //
                     // 进度值经单调闸门；闸门返回 None（本轮尚无新信息）时退回原始
                     // 值 —— 这一条是"点亮徽标"事件，必须发出，不能被闸门吃掉。
-                    let progress = crate::renderer::progress::gated_fraction()
-                        .unwrap_or_else(crate::renderer::progress::current_fraction);
+                    let progress = renderer::progress::gated_fraction()
+                        .unwrap_or_else(renderer::progress::current_fraction);
                     let _ = app.emit(
                         "playback_rendering_state",
                         PlaybackRenderingStateEvent {
@@ -2177,11 +2174,11 @@ fn render_background_pass(
                     );
                 }
                 if let Ok(mut state_mgr) =
-                    crate::clip_rendering_state::global_clip_rendering_state().lock()
+                    clip_rendering_state::global_clip_rendering_state().lock()
                 {
                     state_mgr.set_state(
                         &clip_render_info.clip.id,
-                        crate::clip_rendering_state::ClipRenderingState::Rendering,
+                        clip_rendering_state::ClipRenderingState::Rendering,
                         0.0,
                         None,
                     );
@@ -2198,7 +2195,7 @@ fn render_background_pass(
                         render_elapsed += render_started_at.elapsed();
                         let stereo_pcm = rendered.rendered_stereo;
                         let frames = (stereo_pcm.len() / 2) as u64;
-                        let entry = crate::synth_clip_cache::RenderedClipCacheEntry {
+                        let entry = synth_clip_cache::RenderedClipCacheEntry {
                             pcm_stereo: std::sync::Arc::new(stereo_pcm),
                             breath_noise_stereo: rendered
                                 .breath_noise_stereo
@@ -2209,9 +2206,9 @@ fn render_background_pass(
                         };
 
                         let mut cache =
-                            crate::synth_clip_cache::global_rendered_clip_cache().lock_or_recover();
+                            synth_clip_cache::global_rendered_clip_cache().lock_or_recover();
                         cache.insert(clip_render_info.cache_key.clone(), entry.clone());
-                        crate::synth_clip_cache::register_pending_rendered_key(
+                        synth_clip_cache::register_pending_rendered_key(
                             &clip_render_info.clip.id,
                             clip_render_info.cache_key.clone(),
                         );
@@ -2219,7 +2216,7 @@ fn render_background_pass(
 
                         // 【持久化】渲染产物异步落盘（不阻塞渲染线程）。总开关、
                         // 片段时长下限、单条上限、磁盘保留空间等过滤在 store_* 内。
-                        crate::render_cache::store_rendered(&clip_render_info.cache_key, &entry);
+                        render_cache::store_rendered(&clip_render_info.cache_key, &entry);
 
                         base_entry = Some(entry);
                         render_success_count += 1;
@@ -2251,11 +2248,11 @@ fn render_background_pass(
                             std::time::Duration::ZERO,
                         );
                         if let Ok(mut state_mgr) =
-                            crate::clip_rendering_state::global_clip_rendering_state().lock()
+                            clip_rendering_state::global_clip_rendering_state().lock()
                         {
                             state_mgr.set_state(
                                 &clip_render_info.clip.id,
-                                crate::clip_rendering_state::ClipRenderingState::Failed,
+                                clip_rendering_state::ClipRenderingState::Failed,
                                 0.0,
                                 Some(e.clone()),
                             );
@@ -2269,11 +2266,11 @@ fn render_background_pass(
             // 因此这里无需额外的渲染 pass。
             if base_entry.is_some() {
                 if let Ok(mut state_mgr) =
-                    crate::clip_rendering_state::global_clip_rendering_state().lock()
+                    clip_rendering_state::global_clip_rendering_state().lock()
                 {
                     state_mgr.set_state(
                         &clip_render_info.clip.id,
-                        crate::clip_rendering_state::ClipRenderingState::Ready,
+                        clip_rendering_state::ClipRenderingState::Ready,
                         1.0,
                         None,
                     );
@@ -2288,9 +2285,9 @@ fn render_background_pass(
             // 过单调闸门：最后一个 clip 的单元内上报往往已经走到本 clip 的
             // 100%，`advance_clip` 后数值与上一条事件**相同** —— 此时闸门返回
             // None，跳过发送（进度没有前进，再发一条只是无谓的 IPC）。
-            crate::renderer::progress::advance_clip();
+            renderer::progress::advance_clip();
             if rendering_started {
-                if let Some(progress) = crate::renderer::progress::gated_fraction() {
+                if let Some(progress) = renderer::progress::gated_fraction() {
                     let _ = app.emit(
                         "playback_rendering_state",
                         PlaybackRenderingStateEvent {
@@ -2362,7 +2359,7 @@ fn render_background_pass(
         //
         // 落盘准入增量（本轮）：`accepted` 是"通过准入并已投递写盘"的条数。
         // 被取消的轮次同样会产生准入结果（immediate 模式下已投递），漏掉会低估。
-        let admission = crate::render_cache::admission_counters().since(&admission_before);
+        let admission = render_cache::admission_counters().since(&admission_before);
         crate::commands::render_summary::add_admission(admission.accepted);
 
         // 推进 pass 纪元。兜底上报线程据此判断"等待期间是否又有新一轮结束"——
@@ -2376,9 +2373,9 @@ fn render_background_pass(
             if BG_RENDER_GENERATION.load(Ordering::Acquire) != render_generation {
                 return;
             }
-            crate::renderer::progress::set_callback(None);
+            renderer::progress::set_callback(None);
             for clip_id in pending_clip_ids_written {
-                crate::synth_clip_cache::remove_pending_rendered_key(&clip_id);
+                synth_clip_cache::remove_pending_rendered_key(&clip_id);
             }
             BG_RENDER_ACTIVE.store(false, Ordering::Release);
             BG_RENDER_CANCEL.store(false, Ordering::Release);
@@ -2436,8 +2433,8 @@ fn render_background_pass(
         }
         // 落盘准入结果（本轮增量）。`accepted` 是"通过准入并已投递写盘"的条数；
         // `stored` 是写盘线程真正落盘的条数（异步，可能略滞后于本轮）。
-        let admission = crate::render_cache::admission_counters().since(&admission_before);
-        let stored_this_pass = crate::render_cache::session_stored();
+        let admission = render_cache::admission_counters().since(&admission_before);
+        let stored_this_pass = render_cache::session_stored();
         log::warn!(
             "[bg_render] complete: {} clips, {} hit ({} from disk), {} miss, {} ok, {} fail in {:.2}s",
             total,
@@ -2470,7 +2467,7 @@ fn render_background_pass(
             return;
         }
 
-        crate::renderer::progress::set_callback(None);
+        renderer::progress::set_callback(None);
         BG_RENDER_ACTIVE.store(false, Ordering::Release);
         BG_RENDER_CANCEL.store(false, Ordering::Release);
 

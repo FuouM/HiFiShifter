@@ -12,10 +12,11 @@
 
 use super::model::*;
 use crate::audio_engine::AudioEngine;
-use crate::models::{
+use hifishifter_kernel::models::{
     ModelConfig, ModelConfigPayload, ProjectMetaPayload, RuntimeInfoPayload, TimelineStatePayload,
 };
 use hifishifter_kernel::sync::{MutexExt, RwLockExt};
+use hifishifter_kernel::{config, hfspeaks_v2, notebook_assets, pitch_analysis};
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock, RwLock};
 
@@ -92,7 +93,7 @@ pub struct AppState {
     pub waveform_cache_dir: std::sync::Mutex<PathBuf>,
 
     /// V2 多级 mipmap 波形缓存 (key = source_path)
-    pub waveform_cache_v2: std::sync::Mutex<crate::hfspeaks_v2::WaveformPeakCache>,
+    pub waveform_cache_v2: std::sync::Mutex<hfspeaks_v2::WaveformPeakCache>,
 
     /// Inflight deduplication for waveform peak computation.
     /// When a file is being computed, its source_path is in this set.
@@ -108,7 +109,7 @@ pub struct AppState {
     /// 在持有 timeline 锁的每个拖拽 tick 里读取；若每次都走磁盘读 +
     /// JSON 解析，会在全局锁内做慢 IO）。由 get/save_ui_settings 维护，
     /// 首次访问时兜底从磁盘加载。
-    pub cached_ui_settings: std::sync::RwLock<Option<std::sync::Arc<crate::config::UiSettings>>>,
+    pub cached_ui_settings: std::sync::RwLock<Option<std::sync::Arc<config::UiSettings>>>,
 
     // Set in Tauri setup. Used for async notifications.
     pub app_handle: OnceLock<tauri::AppHandle>,
@@ -119,7 +120,7 @@ pub struct AppState {
 
     // Current pitch analysis progress (for polling from frontend)
     pub pitch_analysis_progress:
-        std::sync::RwLock<Option<crate::pitch_analysis::PitchOrigAnalysisProgressEvent>>,
+        std::sync::RwLock<Option<pitch_analysis::PitchOrigAnalysisProgressEvent>>,
 
     // Clip-level pitch analysis cache for performance optimization
 
@@ -203,10 +204,8 @@ impl AppState {
 
             suppress_checkpoints: std::sync::atomic::AtomicBool::new(false),
 
-            waveform_cache_dir: std::sync::Mutex::new(crate::hfspeaks_v2::default_cache_dir()),
-            waveform_cache_v2: std::sync::Mutex::new(
-                crate::hfspeaks_v2::WaveformPeakCache::default(),
-            ),
+            waveform_cache_dir: std::sync::Mutex::new(hfspeaks_v2::default_cache_dir()),
+            waveform_cache_v2: std::sync::Mutex::new(hfspeaks_v2::WaveformPeakCache::default()),
 
             waveform_inflight: std::sync::Mutex::new(std::collections::HashSet::new()),
             waveform_inflight_cv: std::sync::Condvar::new(),
@@ -384,7 +383,7 @@ impl AppState {
         self.remove_waveform_inflight(source_path);
     }
 
-    pub fn clear_waveform_cache(&self) -> crate::hfspeaks_v2::ClearStats {
+    pub fn clear_waveform_cache(&self) -> hfspeaks_v2::ClearStats {
         // 清理 v2 内存缓存
         {
             let mut cache_v2 = self
@@ -400,7 +399,7 @@ impl AppState {
                 .unwrap_or_else(|e: std::sync::PoisonError<_>| e.into_inner())
                 .clone()
         };
-        crate::hfspeaks_v2::clear_cache_dir(&cache_dir)
+        hfspeaks_v2::clear_cache_dir(&cache_dir)
     }
 
     /// 获取或计算 v2 多级 mipmap 峰值数据
@@ -412,7 +411,7 @@ impl AppState {
     pub fn get_or_compute_waveform_peaks_v2(
         &self,
         source_path: &str,
-    ) -> Result<std::sync::Arc<crate::hfspeaks_v2::HfsPeakFile>, String> {
+    ) -> Result<std::sync::Arc<hfspeaks_v2::HfsPeakFile>, String> {
         if source_path.trim().is_empty() {
             return Err("empty source_path".to_string());
         }
@@ -436,7 +435,7 @@ impl AppState {
                         }),
                     );
                 }
-                return Ok(found.clone() as std::sync::Arc<crate::hfspeaks_v2::HfsPeakFile>);
+                return Ok(found.clone() as std::sync::Arc<hfspeaks_v2::HfsPeakFile>);
             }
         }
 
@@ -503,13 +502,12 @@ impl AppState {
         // ── 3. 磁盘缓存 ──
         let cache_dir = { self.waveform_cache_dir.lock_or_recover().clone() };
 
-        let hfs_cache = crate::hfspeaks_v2::HfsPeaksCache::new(cache_dir);
+        let hfs_cache = hfspeaks_v2::HfsPeaksCache::new(cache_dir);
         let path = std::path::Path::new(source_path);
 
         // 尝试从磁盘加载
         if let Some(cached) = hfs_cache.try_load(path) {
-            let cached: std::sync::Arc<crate::hfspeaks_v2::HfsPeakFile> =
-                std::sync::Arc::new(cached);
+            let cached: std::sync::Arc<hfspeaks_v2::HfsPeakFile> = std::sync::Arc::new(cached);
             {
                 let mut cache = self
                     .waveform_cache_v2
@@ -566,8 +564,7 @@ impl AppState {
         };
 
         // 计算新的峰值数据（带进度回调）
-        let result =
-            crate::hfspeaks_v2::compute_mipmap_peaks_with_progress(path, Some(progress_cb));
+        let result = hfspeaks_v2::compute_mipmap_peaks_with_progress(path, Some(progress_cb));
 
         // 如果计算失败，移除 inflight 标记并返回错误
         let peaks = match result {
@@ -630,14 +627,14 @@ impl AppState {
     }
 
     /// 读取 UI 设置（带进程内缓存；磁盘读 + JSON 解析只在缓存未建立时发生）。
-    pub fn ui_settings_snapshot(&self) -> std::sync::Arc<crate::config::UiSettings> {
+    pub fn ui_settings_snapshot(&self) -> std::sync::Arc<config::UiSettings> {
         if let Some(cached) = self.cached_ui_settings.read_or_recover().as_ref() {
             return cached.clone();
         }
         let mut settings = if let Some(dir) = self.config_dir.get() {
-            crate::config::load_ui_settings(dir)
+            config::load_ui_settings(dir)
         } else {
-            crate::config::UiSettings::default()
+            config::UiSettings::default()
         };
         settings.normalize_ripple_mode();
         settings.normalize_split_transition();
@@ -648,7 +645,7 @@ impl AppState {
     }
 
     /// 用最新设置刷新进程内缓存（get_ui_settings / save_ui_settings 调用）。
-    pub fn store_ui_settings_cache(&self, settings: &crate::config::UiSettings) {
+    pub fn store_ui_settings_cache(&self, settings: &config::UiSettings) {
         *self.cached_ui_settings.write_or_recover() = Some(std::sync::Arc::new(settings.clone()));
     }
 
@@ -721,7 +718,7 @@ impl AppState {
     // ── 记事本附件 ──────────────────────────────────────────────────────────
 
     /// 附件登记表快照。
-    pub fn notebook_assets_snapshot(&self) -> crate::notebook_assets::NotebookAssetMap {
+    pub fn notebook_assets_snapshot(&self) -> notebook_assets::NotebookAssetMap {
         self.project.lock_or_recover().notebook_assets.clone()
     }
 
@@ -731,12 +728,12 @@ impl AppState {
     /// 撤销回去的图片就会变成空白（而撤销本应无损）。历史记录里已经存了每一步
     /// 的记事本内容（见 `HistoryRecord.notes_markdown`），直接复用。
     pub fn notebook_referenced_ids(&self) -> std::collections::HashSet<String> {
-        let mut ids = crate::notebook_assets::referenced_asset_ids(&self.current_notes_value());
+        let mut ids = notebook_assets::referenced_asset_ids(&self.current_notes_value());
         {
             let h = self.timeline_history.lock_or_recover();
             for record in &h.records {
                 if let Some(markdown) = &record.notes_markdown {
-                    ids.extend(crate::notebook_assets::referenced_asset_ids(markdown));
+                    ids.extend(notebook_assets::referenced_asset_ids(markdown));
                 }
             }
         }
@@ -749,7 +746,7 @@ impl AppState {
     pub fn prune_notebook_assets(&self) -> usize {
         let keep = self.notebook_referenced_ids();
         let mut p = self.project.lock_or_recover();
-        crate::notebook_assets::prune_unreferenced(&mut p.notebook_assets, &keep)
+        notebook_assets::prune_unreferenced(&mut p.notebook_assets, &keep)
     }
 
     /// 清空记事本附件（新建工程时调用）。
@@ -1236,7 +1233,7 @@ impl AppState {
         // stem（气声路径串音）。撤销/重做属低频操作，整体清空与
         // set_clip_active_take 命令路径的失效策略一致。
         if !layout_only {
-            crate::hnsep_onnx::clear_separation_cache();
+            hifishifter_kernel::hnsep_onnx::clear_separation_cache();
         }
         // 恢复的时间线快照可能带有 Tempo Map 初始点（工程基准记录）：
         // 同步工程 BPM/拍号/音阶，避免回退后工程记录与 Tempo Map 分叉。
@@ -1267,7 +1264,7 @@ impl AppState {
             return;
         }
         for clip in &tl.clips {
-            crate::synth_clip_cache::invalidate_clip_all_caches(&clip.id);
+            hifishifter_kernel::synth_clip_cache::invalidate_clip_all_caches(&clip.id);
         }
         if let Some(handle) = self.app_handle.get() {
             let _ = crate::commands::playback::request_background_render(handle);
@@ -1335,7 +1332,7 @@ impl AppState {
                         && p.custom_scale.as_ref().map(|c| (&c.name, &c.notes))
                             == Some((&name, &normalized));
                     if !same {
-                        p.custom_scale = Some(crate::project::CustomScale {
+                        p.custom_scale = Some(hifishifter_kernel::project::CustomScale {
                             id: p
                                 .custom_scale
                                 .as_ref()
@@ -1365,7 +1362,7 @@ impl AppState {
         // Report the execution provider the live vocoder session actually runs
         // on.  This used to be a compile-time constant, so the menu claimed
         // "GPU (CoreML)" even when every session had fallen back to CPU.
-        let gpu_backend = crate::nsf_hifigan_onnx::active_backend_name();
+        let gpu_backend = hifishifter_kernel::nsf_hifigan_onnx::active_backend_name();
 
         RuntimeInfoPayload {
             ok: true,

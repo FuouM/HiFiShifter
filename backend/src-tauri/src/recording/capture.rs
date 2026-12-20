@@ -17,9 +17,9 @@
 //!   reports a localized error and system loopback relies on cpal (e.g. a
 //!   BlackHole/Soundflower virtual device).
 
-use crate::config::RecordingSettings;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{Sample, SampleFormat, SizedSample};
+use hifishifter_kernel::config::RecordingSettings;
 use hifishifter_kernel::sync::MutexExt;
 use serde::Serialize;
 use std::collections::VecDeque;

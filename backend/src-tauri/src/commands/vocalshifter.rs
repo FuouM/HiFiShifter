@@ -4,9 +4,9 @@
 // - open_vocalshifter_dialog: 打开文件选择对话框
 // - import_vocalshifter_project: 解析并导入 .vshp/.vsp 工程
 
-use crate::pitch_analysis;
 use crate::state::AppState;
 use crate::vocalshifter_import;
+use hifishifter_kernel::pitch_analysis;
 use hifishifter_kernel::sync::MutexExt;
 use std::path::Path;
 use tauri::Window;
@@ -83,7 +83,8 @@ pub(super) fn import_vocalshifter_project(
     //
     // 判定可能解码音频，必须在取 timeline 锁之前完成 —— 该锁是所有命令与
     // UI 轮询的串行点。REAPER 导入自带 CHANMODE 权威字段，**不走这里**。
-    let converted_takes = crate::channel_policy::apply_policy_to_clips(&mut result.timeline.clips);
+    let converted_takes =
+        hifishifter_kernel::channel_policy::apply_policy_to_clips(&mut result.timeline.clips);
     if converted_takes > 0 {
         log::info!("[import_vocalshifter] channel policy folded {converted_takes} take(s) to mono");
     }

@@ -19,27 +19,27 @@ fn sample_clip_pcm_applies_take_channel_mode() {
     };
 
     // Normal：原样。
-    clip.channel_mode = crate::channel_mode::TakeChannelMode::Normal;
+    clip.channel_mode = hifishifter_kernel::channel_mode::TakeChannelMode::Normal;
     let (l, r) = super::sample_clip_pcm(&clip, 2, 2.0).unwrap();
     assert!((l - 0.5).abs() < 1e-6 && (r - (-0.5)).abs() < 1e-6);
 
     // Swap：平面互换。
-    clip.channel_mode = crate::channel_mode::TakeChannelMode::Swap;
+    clip.channel_mode = hifishifter_kernel::channel_mode::TakeChannelMode::Swap;
     let (l, r) = super::sample_clip_pcm(&clip, 2, 2.0).unwrap();
     assert!((l - (-0.5)).abs() < 1e-6 && (r - 0.5).abs() < 1e-6);
 
     // MonoLeft：左平面复制。
-    clip.channel_mode = crate::channel_mode::TakeChannelMode::MonoLeft;
+    clip.channel_mode = hifishifter_kernel::channel_mode::TakeChannelMode::MonoLeft;
     let (l, r) = super::sample_clip_pcm(&clip, 2, 2.0).unwrap();
     assert!((l - 0.5).abs() < 1e-6 && (r - 0.5).abs() < 1e-6);
 
     // MonoRight：右平面复制。
-    clip.channel_mode = crate::channel_mode::TakeChannelMode::MonoRight;
+    clip.channel_mode = hifishifter_kernel::channel_mode::TakeChannelMode::MonoRight;
     let (l, r) = super::sample_clip_pcm(&clip, 2, 2.0).unwrap();
     assert!((l - (-0.5)).abs() < 1e-6 && (r - (-0.5)).abs() < 1e-6);
 
     // MonoMix：两平面均值。
-    clip.channel_mode = crate::channel_mode::TakeChannelMode::MonoMix;
+    clip.channel_mode = hifishifter_kernel::channel_mode::TakeChannelMode::MonoMix;
     let (l, r) = super::sample_clip_pcm(&clip, 2, 2.0).unwrap();
     assert!(l.abs() < 1e-6 && r.abs() < 1e-6);
 }
@@ -66,7 +66,7 @@ fn clip_with_dyn(dyn_curve: Option<Vec<f32>>, dyn_orig: Option<Vec<f32>>) -> Eng
         src_start_frame: 0,
         src_end_frame: 4,
         reversed: false,
-        channel_mode: crate::channel_mode::TakeChannelMode::Normal,
+        channel_mode: hifishifter_kernel::channel_mode::TakeChannelMode::Normal,
         playback_rate: 1.0,
         local_src_offset_frames: 0,
         repeat: false,
@@ -158,8 +158,8 @@ fn dyn_gain_boosts_very_quiet_content() {
 
     // 上限的确切位置：从下限兑现到值域顶端。
     assert_eq!(
-        crate::renderer::common_params::DYN_MAX_GAIN,
-        1.0 / crate::renderer::common_params::DYN_SILENCE_FLOOR
+        hifishifter_kernel::renderer::common_params::DYN_MAX_GAIN,
+        1.0 / hifishifter_kernel::renderer::common_params::DYN_SILENCE_FLOOR
     );
 }
 
@@ -167,7 +167,9 @@ fn dyn_gain_boosts_very_quiet_content() {
 fn dyn_follow_orig_sentinel_is_unity() {
     // 哨兵（负值）= 沿用原声 → 增益 1.0，即便原声很小。
     let clip = clip_with_dyn(
-        Some(vec![crate::renderer::common_params::DYN_FOLLOW_ORIG]),
+        Some(vec![
+            hifishifter_kernel::renderer::common_params::DYN_FOLLOW_ORIG,
+        ]),
         Some(vec![0.0001f32]),
     );
     let (l, _r) = apply_mix_automation(&clip, 0, 1.0, 1.0);
@@ -190,7 +192,9 @@ fn dyn_follow_orig_sentinel_is_unity() {
 /// 过交界**单调**（不得冲高再塌陷）、且正常基线下相邻样本变化极小。
 #[test]
 fn dyn_sentinel_boundary_must_stay_continuous() {
-    use crate::renderer::common_params::{resolve_dyn_curves_for_audio, DYN_FOLLOW_ORIG};
+    use hifishifter_kernel::renderer::common_params::{
+        resolve_dyn_curves_for_audio, DYN_FOLLOW_ORIG,
+    };
 
     // 44.1 kHz + 5 ms 帧周期 ⇒ 一帧 ≈ 220.5 个样本。
     let last_sample = 662u64;
@@ -336,7 +340,9 @@ fn dyn_missing_orig_curve_is_unity() {
 /// 用原始基线算所以看起来是对的。那种分叉只有经过装配期的测试才能拦住。
 #[test]
 fn dyn_gain_stays_inaudible_at_dither_level_through_assembly() {
-    use crate::renderer::common_params::{resolve_dyn_curves_for_audio, DYN_FOLLOW_ORIG};
+    use hifishifter_kernel::renderer::common_params::{
+        resolve_dyn_curves_for_audio, DYN_FOLLOW_ORIG,
+    };
 
     let dither = 10f32.powf(-90.0 / 20.0);
     for target in [0.25f32, 0.5, 1.0] {
@@ -568,8 +574,12 @@ fn mixing_a_faded_clip_on_the_audio_thread_does_not_allocate() {
     clip.src_end_frame = 64;
     clip.fade_in_frames = 16;
     clip.fade_out_frames = 16;
-    clip.fade_in_lut = Some(crate::fade_curves::global_fade_lut(0.0, 0.0, false));
-    clip.fade_out_lut = Some(crate::fade_curves::global_fade_lut(0.0, 0.0, true));
+    clip.fade_in_lut = Some(hifishifter_kernel::fade_curves::global_fade_lut(
+        0.0, 0.0, false,
+    ));
+    clip.fade_out_lut = Some(hifishifter_kernel::fade_curves::global_fade_lut(
+        0.0, 0.0, true,
+    ));
     let snap = EngineSnapshot {
         sample_rate: 44_100,
         duration_frames: 64,

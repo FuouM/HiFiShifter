@@ -93,8 +93,8 @@ engine / factory / initialize / engine_exit / load_failed。
 - 任何新增的导出入口都必须遵守同一契约；不要为了“保护一个指针”在已经持锁的调用链
   上再取一次 SRWLOCK——它不是递归锁。
 
-回归守卫：scripts/vst3/windows/load_probe.cpp + verify.ps1，由
-.github/workflows/vst3.yml 的 Windows VST3 load gate 执行。vst3_exports.rs 只覆盖
+回归守卫：scripts/vst3/windows/load_probe.cpp + verify.ps1（Windows VST3 load gate，
+本地运行；CI 只构建产物、不跑测试）。vst3_exports.rs 只覆盖
 Rust engine DLL，不能替代这个黑盒门禁。
 
 ## 6. 几何与时钟：两条不被授权门控的读通道

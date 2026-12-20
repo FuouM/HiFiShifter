@@ -857,26 +857,11 @@ impl ModelHandle {
         // 在收口前就读到旧的 region 集合（见 `sync_session_derived_tables`）。
         self.sync_session_derived_tables();
         stage.lap("derived-tables");
-        // 【为什么孤儿回收排在这里】它在**文档级**、且每次 `end_editing` 都跑一次 ——
-        // 这两点缺一不可：逐 renderer 的范围会把别的轨道的权威误删（见
-        // `reclaim_orphans` 的说明），而放在下面那道去重闸门之后会让"同一份模型连着
-        // 送 4 遍"时宽限期根本不前进。回收是**有宽限**的（`ORPHAN_GRACE_ROUNDS`），
-        // 因此它不会碰到"刚销毁、马上撤销回来"的那条 modification。
-        {
-            let live = self
-                .document
-                .audio_modifications
-                .iter()
-                .filter(|modification| !modification.persistent_id.is_empty())
-                .map(|modification| modification.persistent_id.clone())
-                .collect::<std::collections::BTreeSet<_>>();
-            // 【这里不再回收"孤儿权威"】图集按 modification 索引，所以"这个
-            // modification 不在图里了"是一条可判定的孤儿判据。权威按**根轨**索引，
-            // 而"这条轨这一轮没有 region"是正常状态（刚插插件、刚删光 item、宿主
-            // 还在交付几何）—— 按它删 run 就是把用户的曲线当垃圾。权威的回收由
-            // `EditState::apply` 的 unbound 规则处理：认不出是谁的条目数据留着、不套用。
-            let _ = &live;
-        }
+        // Orphaned authority is deliberately not reclaimed here. Authority is keyed by
+        // root track, and a track without regions this round is normal (plug-in just
+        // inserted, items all deleted, host still delivering geometry); deleting runs on
+        // that signal would discard the user's curves. `EditState::apply` keeps entries it
+        // cannot bind and does not apply them.
         // 【幂等：模型没变就不重算】宿主的编辑事务不是原子的，一次分割会送来多对
         // `beginEditing` / `endEditing`，每次 `end_editing` 都跑一遍全量重算 —— 实测
         // Cubase 15 是同**一份模型**连着算 4 遍（见 `ModelHandle::remap_stamp`）。

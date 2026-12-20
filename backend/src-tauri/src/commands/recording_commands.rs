@@ -5,7 +5,9 @@ use crate::state::AppState;
 use tauri::{Manager, State, Window};
 
 #[tauri::command(rename_all = "camelCase")]
-pub fn get_recording_settings(state: State<'_, AppState>) -> crate::config::RecordingSettings {
+pub fn get_recording_settings(
+    state: State<'_, AppState>,
+) -> hifishifter_kernel::config::RecordingSettings {
     common::guarded("get_recording_settings", || {
         recording::get_recording_settings(state)
     })
@@ -14,7 +16,7 @@ pub fn get_recording_settings(state: State<'_, AppState>) -> crate::config::Reco
 #[tauri::command(rename_all = "camelCase")]
 pub fn save_recording_settings(
     state: State<'_, AppState>,
-    settings: crate::config::RecordingSettings,
+    settings: hifishifter_kernel::config::RecordingSettings,
 ) -> serde_json::Value {
     {
         // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
@@ -113,7 +115,7 @@ pub fn set_project_base_scale(state: State<'_, AppState>, base_scale: String) ->
 #[tauri::command(rename_all = "camelCase")]
 pub fn set_project_custom_scale(
     state: State<'_, AppState>,
-    custom_scale: crate::project::CustomScale,
+    custom_scale: hifishifter_kernel::project::CustomScale,
 ) -> serde_json::Value {
     {
         // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
@@ -199,7 +201,7 @@ pub async fn import_project(
 #[tauri::command(rename_all = "camelCase")]
 pub fn set_project_stretch_settings(
     state: State<'_, AppState>,
-    stretch_algorithm_override: Option<crate::time_stretch::UserStretchAlgorithm>,
+    stretch_algorithm_override: Option<hifishifter_kernel::time_stretch::UserStretchAlgorithm>,
     hifigan_mel_stretch_override: Option<bool>,
 ) -> serde_json::Value {
     {

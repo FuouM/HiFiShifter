@@ -683,7 +683,6 @@ fn vocode_one(
 ///    就是什么音。这一条让输出的绝对音准只由工程数据决定，与估计器的偏差无关 ——
 ///    与 HiFiGAN（`midi_to_hz(midi_fn(t))`）和导出侧（PIT 包络写绝对值）同一口径。
 /// 3. **干 / 湿**用**音高线有没有值**：见 `hand_back_unpitched_frames`。
-#[allow(clippy::too_many_arguments)]
 fn vocode_with_f0(
     x_f64: &[f64],
     fs: i32,

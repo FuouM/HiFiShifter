@@ -174,23 +174,27 @@ fn note_blocks_produce_silence_without_decoding_audio() {
         .find(|clip| clip.id == clip_id)
         .unwrap();
     let take = clip.takes.first_mut().unwrap();
-    take.syllable_analysis = Some(crate::pitch_analysis::TakeSyllableAnalysis {
+    take.syllable_analysis = Some(hifishifter_kernel::pitch_analysis::TakeSyllableAnalysis {
         algorithm: "test".into(),
         algorithm_version: 1,
         source_digest: "d".into(),
         analyzed_window_sec: [0.0, 0.0],
         source_spans_sec: vec![
-            crate::pitch_analysis::SyllableSpan {
+            hifishifter_kernel::pitch_analysis::SyllableSpan {
                 start_sec: 0.0,
                 end_sec: 1.0,
                 midi_note: None,
-                event_id: Some(crate::pitch_analysis::source_event_id(0.0, 1.0)),
+                event_id: Some(hifishifter_kernel::pitch_analysis::source_event_id(
+                    0.0, 1.0,
+                )),
             },
-            crate::pitch_analysis::SyllableSpan {
+            hifishifter_kernel::pitch_analysis::SyllableSpan {
                 start_sec: 2.0,
                 end_sec: 3.0,
                 midi_note: None,
-                event_id: Some(crate::pitch_analysis::source_event_id(2.0, 3.0)),
+                event_id: Some(hifishifter_kernel::pitch_analysis::source_event_id(
+                    2.0, 3.0,
+                )),
             },
         ],
     });

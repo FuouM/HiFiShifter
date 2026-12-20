@@ -2,8 +2,8 @@ use super::*;
 use crate::audio_engine::resource_manager::ResourceManager;
 use crate::audio_engine::types::{EngineCommand, EngineSnapshot};
 use crate::state::{Clip, TimelineState, TrackParamsState};
-use crate::time_stretch::{update_runtime_stretch_settings, UserStretchAlgorithm};
 use arc_swap::ArcSwap;
+use hifishifter_kernel::time_stretch::{update_runtime_stretch_settings, UserStretchAlgorithm};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64};
@@ -255,7 +255,7 @@ fn audio_ready_requeues_stretch_jobs_for_plain_audio_clips() {
         .expect("audio_ready should requeue stretch work once source audio becomes available");
     assert!(matches!(
         job.algorithm,
-        crate::time_stretch::StretchAlgorithm::SignalsmithStretch
+        hifishifter_kernel::time_stretch::StretchAlgorithm::SignalsmithStretch
     ));
 }
 

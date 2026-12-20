@@ -24,7 +24,7 @@ fn the_play_start_point_comes_from_the_engine_and_is_sanitised() {
 /// 快照解析到空 PCM，等待中的传输层永久冻结。
 #[test]
 fn completed_clip_ids_only_drops_fully_ready_clips() {
-    use crate::synth_clip_cache::RenderedClipCacheKey;
+    use hifishifter_kernel::synth_clip_cache::RenderedClipCacheKey;
     use std::collections::HashSet;
 
     let key = |id: &str, hash: u64| RenderedClipCacheKey {

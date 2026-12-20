@@ -38,7 +38,7 @@ pub async fn voicebank_import(
     advance: bool,
     previous_clip_id: Option<String>,
     advance_to: Option<f64>,
-) -> Result<crate::models::TimelineStatePayload, String> {
+) -> Result<hifishifter_kernel::models::TimelineStatePayload, String> {
     use tauri::Manager;
     tauri::async_runtime::spawn_blocking(move || {
         voicebank::import(

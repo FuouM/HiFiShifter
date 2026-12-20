@@ -841,7 +841,6 @@ fn key_signature_to_scale_key(sf: i8) -> Option<String> {
 /// - 事件时间用 MIDI 自身的 Tempo 事件积分换算为秒；
 /// - 返回的列表已按位置升序，第一个点位于 0（始终存在）；
 /// - 仅当存在“0 之后的实际变化”时返回 Some（否则 None，交由调用方按工程基准处理）。
-#[allow(clippy::too_many_arguments)]
 pub fn build_tempo_map_points_from_midi(
     result: &MidiParseResult,
     import_tempo: bool,

@@ -4,9 +4,9 @@
 // - open_reaper_dialog: 打开文件选择对话框（.rpp）
 // - import_reaper_project: 解析并导入 .rpp 工程
 
-use crate::pitch_analysis;
 use crate::reaper_import;
 use crate::state::AppState;
+use hifishifter_kernel::pitch_analysis;
 use hifishifter_kernel::sync::MutexExt;
 use std::path::Path;
 use tauri::Window;
@@ -115,7 +115,7 @@ pub(super) fn import_reaper_project(
             }
             // 失效渲染缓存（音阶部分可能变化，且时间轴结构变化）。
             for clip in &tl.clips {
-                crate::synth_clip_cache::invalidate_clip_all_caches(&clip.id);
+                hifishifter_kernel::synth_clip_cache::invalidate_clip_all_caches(&clip.id);
             }
             if let Some(handle) = state.app_handle.get() {
                 crate::commands::playback::request_background_render(handle);

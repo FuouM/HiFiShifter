@@ -316,11 +316,12 @@ pub fn load_undo_history(state: &AppState, project_path: &Path, project_file_ver
         .into_iter()
         .map(|record| {
             let state = record.state.map(|state| {
-                let (finalized, _missing_files) = crate::project::finalize_timeline_for_session(
-                    state,
-                    project_path,
-                    project_file_version,
-                );
+                let (finalized, _missing_files) =
+                    hifishifter_kernel::project::finalize_timeline_for_session(
+                        state,
+                        project_path,
+                        project_file_version,
+                    );
                 finalized
             });
             HistoryRecord {

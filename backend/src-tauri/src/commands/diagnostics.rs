@@ -287,14 +287,14 @@ fn collect_model_files(root: &Path, dir: &Path, depth: usize, out: &mut Vec<serd
 /// 关注点：`clipPitchCache.totalBytes` 是否远大于 `largestEntryBytes`（条目泄漏），
 /// 以及 `inflight` 在工程切换后是否归零（分析线程未退出）。
 fn build_memory_info() -> serde_json::Value {
-    let pitch = crate::pitch_clip::pitch_cache_memory_stats();
+    let pitch = hifishifter_kernel::pitch_clip::pitch_cache_memory_stats();
     serde_json::json!({
         "clipPitchCache": {
             "entries": pitch.entries,
             "totalBytes": pitch.total_bytes,
             "largestEntryBytes": pitch.largest_entry_bytes,
             "inflight": pitch.inflight,
-            "entryLimit": crate::pitch_clip::clip_pitch_cache_entry_limit(),
+            "entryLimit": hifishifter_kernel::pitch_clip::clip_pitch_cache_entry_limit(),
         },
     })
 }
@@ -309,11 +309,11 @@ fn build_settings_info(
 ) -> serde_json::Value {
     let backend = match state.config_dir.get() {
         Some(dir) => serde_json::json!({
-            "ui": crate::config::load_ui_settings(dir),
-            "export": crate::config::load_export_settings(dir),
-            "autoBackup": crate::config::load_auto_backup_settings(dir),
-            "recording": crate::config::load_recording_settings(dir),
-            "window": crate::config::load_window_state(dir),
+            "ui": hifishifter_kernel::config::load_ui_settings(dir),
+            "export": hifishifter_kernel::config::load_export_settings(dir),
+            "autoBackup": hifishifter_kernel::config::load_auto_backup_settings(dir),
+            "recording": hifishifter_kernel::config::load_recording_settings(dir),
+            "window": hifishifter_kernel::config::load_window_state(dir),
         }),
         None => serde_json::Value::Null,
     };
@@ -401,12 +401,12 @@ fn build_mobile_benchmark_json() -> String {
     // 环境快照复用既有的 ONNX 诊断出口（不新开一条读取通路）：它已经处理了
     // 「onnx feature 未编译」「模型未加载」等情形，并且与 `onnx_status` 命令
     // 返回的是同一份事实。
-    let info = crate::nsf_hifigan_onnx::diagnose_onnx_availability();
+    let info = hifishifter_kernel::nsf_hifigan_onnx::diagnose_onnx_availability();
     let providers = info.providers.unwrap_or_default();
     let ort_build_info = info.onnx_version.unwrap_or_else(|| "unknown".to_string());
     // 128 帧 ≈ 1.5 秒音频：足以建会话、跑通一次真实推理，又能在 1 秒内出结果。
     const SMOKE_FRAMES: usize = 128;
-    let smoke = match crate::nsf_hifigan_onnx::run_benchmark_smoke(SMOKE_FRAMES, 1) {
+    let smoke = match hifishifter_kernel::nsf_hifigan_onnx::run_benchmark_smoke(SMOKE_FRAMES, 1) {
         Ok(elapsed_ms) => serde_json::json!({
             "ok": true,
             "frames": SMOKE_FRAMES,

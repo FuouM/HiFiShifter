@@ -43,7 +43,7 @@ fn project_switch_controls_undo_persistence_not_the_global_default() {
     );
 
     // 全局默认只决定新工程的初值，不影响当前工程。
-    let mut settings = crate::config::UiSettings::default();
+    let mut settings = hifishifter_kernel::config::UiSettings::default();
     settings.save_undo_history_by_default = true;
     state.store_ui_settings_cache(&settings);
     assert!(
@@ -181,7 +181,7 @@ fn param_selection_survives_the_undo_file_round_trip() {
         super::load_undo_history(
             &restored,
             &project,
-            crate::project::CURRENT_PROJECT_FILE_VERSION
+            hifishifter_kernel::project::CURRENT_PROJECT_FILE_VERSION
         ),
         "应能从伴生文件恢复历史"
     );
@@ -234,7 +234,7 @@ fn v1_files_keep_the_history_but_drop_the_beat_selection_annotation() {
         super::load_undo_history(
             &restored,
             &project,
-            crate::project::CURRENT_PROJECT_FILE_VERSION
+            hifishifter_kernel::project::CURRENT_PROJECT_FILE_VERSION
         ),
         "v1 文件仍应被接受（否则用户整份撤销历史作废）"
     );
@@ -278,7 +278,7 @@ fn future_versions_are_rejected() {
         !super::load_undo_history(
             &restored,
             &project,
-            crate::project::CURRENT_PROJECT_FILE_VERSION
+            hifishifter_kernel::project::CURRENT_PROJECT_FILE_VERSION
         ),
         "更高版本的文件不得被当成当前格式读入"
     );

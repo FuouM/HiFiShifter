@@ -110,7 +110,7 @@ mod fallbacks {
     use super::PanicFallback;
     use std::collections::BTreeMap;
 
-    impl PanicFallback for crate::models::RuntimeInfoPayload {
+    impl PanicFallback for hifishifter_kernel::models::RuntimeInfoPayload {
         fn panic_fallback() -> Self {
             Self {
                 ok: false,
@@ -127,7 +127,7 @@ mod fallbacks {
         }
     }
 
-    impl PanicFallback for crate::models::ProjectMetaPayload {
+    impl PanicFallback for hifishifter_kernel::models::ProjectMetaPayload {
         fn panic_fallback() -> Self {
             Self {
                 name: String::new(),
@@ -148,7 +148,7 @@ mod fallbacks {
         }
     }
 
-    impl PanicFallback for crate::config::AutoBackupSettings {
+    impl PanicFallback for hifishifter_kernel::config::AutoBackupSettings {
         fn panic_fallback() -> Self {
             Self {
                 save_on_save_enabled: false,
@@ -159,7 +159,7 @@ mod fallbacks {
         }
     }
 
-    impl PanicFallback for crate::config::RecordingSettings {
+    impl PanicFallback for hifishifter_kernel::config::RecordingSettings {
         fn panic_fallback() -> Self {
             Self {
                 source_device: String::new(),
@@ -196,13 +196,13 @@ mod fallbacks {
         }
     }
 
-    impl PanicFallback for crate::models::CheckSourceFilesChangedPayload {
+    impl PanicFallback for hifishifter_kernel::models::CheckSourceFilesChangedPayload {
         fn panic_fallback() -> Self {
             Self { changed: vec![] }
         }
     }
 
-    impl PanicFallback for crate::models::ParamFramesPayload {
+    impl PanicFallback for hifishifter_kernel::models::ParamFramesPayload {
         fn panic_fallback() -> Self {
             Self {
                 geometry_signature: None,
@@ -218,7 +218,7 @@ mod fallbacks {
                 baseline_revision: 0,
                 geometry_revision: 0,
                 binary: None,
-                reference_kind: crate::models::ParamReferenceKind::DefaultValue,
+                reference_kind: hifishifter_kernel::models::ParamReferenceKind::DefaultValue,
                 analysis_pending: None,
                 orig_state: None,
                 analysis_progress: None,
@@ -231,7 +231,7 @@ mod fallbacks {
         }
     }
 
-    impl PanicFallback for crate::models::StaticParamValuePayload {
+    impl PanicFallback for hifishifter_kernel::models::StaticParamValuePayload {
         fn panic_fallback() -> Self {
             Self {
                 ok: false,
@@ -242,11 +242,11 @@ mod fallbacks {
         }
     }
 
-    impl PanicFallback for crate::models::ModelConfigPayload {
+    impl PanicFallback for hifishifter_kernel::models::ModelConfigPayload {
         fn panic_fallback() -> Self {
             Self {
                 ok: false,
-                config: crate::models::ModelConfig {
+                config: hifishifter_kernel::models::ModelConfig {
                     audio_sample_rate: 0,
                     audio_num_mel_bins: 0,
                     hop_size: 0,
@@ -257,7 +257,7 @@ mod fallbacks {
         }
     }
 
-    impl PanicFallback for crate::models::PlaybackStatePayload {
+    impl PanicFallback for hifishifter_kernel::models::PlaybackStatePayload {
         fn panic_fallback() -> Self {
             Self {
                 ok: false,
@@ -282,7 +282,7 @@ mod fallbacks {
         }
     }
 
-    impl PanicFallback for crate::nsf_hifigan_onnx::OnnxDiagnosticInfo {
+    impl PanicFallback for hifishifter_kernel::nsf_hifigan_onnx::OnnxDiagnosticInfo {
         fn panic_fallback() -> Self {
             Self {
                 compiled: false,
@@ -320,8 +320,8 @@ mod fallbacks {
                 separated_file_name: String::new(),
                 sample_rate: 0,
                 bit_depth: 0,
-                format: crate::encode::OutputFormat::default(),
-                encoder: crate::encode::OutputSpec::default(),
+                format: hifishifter_kernel::encode::OutputFormat::default(),
+                encoder: hifishifter_kernel::encode::OutputSpec::default(),
             }
         }
     }
@@ -337,7 +337,7 @@ mod fallbacks {
         }
     }
 
-    impl PanicFallback for Vec<crate::search::TranslitResult> {
+    impl PanicFallback for Vec<hifishifter_kernel::search::TranslitResult> {
         fn panic_fallback() -> Self {
             vec![]
         }
@@ -378,8 +378,10 @@ pub(crate) fn guard_json_command(
 /// 【为什么错误挂在 `missing_files`】本 payload 没有独立 error 字段，前端既有
 /// 惯例是把失败信息放进 `missing_files`（见 midi 导入的 error_payload）——
 /// panic 守卫沿用同一惯例，前端不需要新增分支。
-pub(crate) fn timeline_error_payload(error: &str) -> crate::models::TimelineStatePayload {
-    crate::models::TimelineStatePayload {
+pub(crate) fn timeline_error_payload(
+    error: &str,
+) -> hifishifter_kernel::models::TimelineStatePayload {
+    hifishifter_kernel::models::TimelineStatePayload {
         ok: false,
         tracks: vec![],
         clips: vec![],
@@ -491,24 +493,24 @@ pub(crate) fn render_timeline_to_wav(
     output_path: &Path,
     start_sec: f64,
     end_sec: Option<f64>,
-) -> Result<crate::mixdown::MixdownResult, String> {
+) -> Result<hifishifter_kernel::mixdown::MixdownResult, String> {
     let timeline = state.timeline.lock_or_recover().clone();
-    crate::mixdown::render_mixdown_to_file(
+    hifishifter_kernel::mixdown::render_mixdown_to_file(
         &timeline,
         output_path,
-        crate::mixdown::MixdownOptions {
+        hifishifter_kernel::mixdown::MixdownOptions {
             sample_rate: 44100,
             start_sec,
             end_sec,
-            stretch: crate::time_stretch::resolved_external_stretch_algorithm(),
+            stretch: hifishifter_kernel::time_stretch::resolved_external_stretch_algorithm(),
             apply_pitch_edit: true,
             // 临时渲染固定 32-bit float WAV（内部用途，不受导出设置影响）。
-            output: crate::encode::OutputSpec::wav_32f(),
-            quality_preset: crate::mixdown::QualityPreset::Export,
+            output: hifishifter_kernel::encode::OutputSpec::wav_32f(),
+            quality_preset: hifishifter_kernel::mixdown::QualityPreset::Export,
             cancel_flag: None,
             progress: None,
             cache_stats: None,
-            gain_scope: crate::gain::GainScope::AppOwned,
+            gain_scope: hifishifter_kernel::gain::GainScope::AppOwned,
         },
     )
 }

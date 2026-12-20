@@ -18,7 +18,7 @@ pub fn get_clip_pitch_data(state: State<'_, AppState>, clip_ids: Vec<String>) ->
 #[tauri::command(rename_all = "camelCase")]
 pub fn get_pitch_analysis_progress(
     state: State<'_, AppState>,
-) -> Result<Option<crate::pitch_analysis::PitchProgressPayload>, String> {
+) -> Result<Option<hifishifter_kernel::pitch_analysis::PitchProgressPayload>, String> {
     {
         // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
         // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
@@ -31,7 +31,8 @@ pub fn get_pitch_analysis_progress(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-pub fn get_syllable_analysis_progress() -> Option<crate::pitch_analysis::SyllableAnalysisProgress> {
+pub fn get_syllable_analysis_progress(
+) -> Option<hifishifter_kernel::pitch_analysis::SyllableAnalysisProgress> {
     common::guard_command("get_syllable_analysis_progress", None, || {
         pitch_progress::get_syllable_analysis_progress()
     })

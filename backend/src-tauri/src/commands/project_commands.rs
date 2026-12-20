@@ -18,7 +18,9 @@ pub fn close_window(window: Window) -> serde_json::Value {
 }
 
 #[tauri::command(rename_all = "camelCase")]
-pub fn get_project_meta(state: State<'_, AppState>) -> crate::models::ProjectMetaPayload {
+pub fn get_project_meta(
+    state: State<'_, AppState>,
+) -> hifishifter_kernel::models::ProjectMetaPayload {
     common::guarded("get_project_meta", || project::get_project_meta(state))
 }
 
@@ -26,7 +28,7 @@ pub fn get_project_meta(state: State<'_, AppState>) -> crate::models::ProjectMet
 pub fn new_project(
     state: State<'_, AppState>,
     window: Window,
-) -> crate::models::TimelineStatePayload {
+) -> hifishifter_kernel::models::TimelineStatePayload {
     {
         // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
         // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
@@ -62,7 +64,7 @@ pub async fn open_project(
     window: Window,
     project_path: String,
     force: Option<bool>,
-) -> crate::models::OpenProjectPayload {
+) -> hifishifter_kernel::models::OpenProjectPayload {
     // 打开工程要读整个工程文件 + 完整解析 + 逐 take 指纹/头探测 + 历史记录
     // 回填（可能数十 MB / 长撤销栈）：同步命令在主线程执行会冻结 UI，
     // 卸载到阻塞线程池（与 save_project_to_path 对称）。
@@ -80,7 +82,7 @@ pub async fn open_project(
             let state: State<'_, AppState> = fallback_app.state();
             let mut timeline = core::get_timeline_state(state);
             timeline.ok = false;
-            crate::models::OpenProjectPayload {
+            hifishifter_kernel::models::OpenProjectPayload {
                 timeline,
                 error: Some(format!("open project task failed: {error}")),
                 project_version_too_new: None,

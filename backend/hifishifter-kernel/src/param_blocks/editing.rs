@@ -1923,7 +1923,6 @@ pub fn create_block(
 }
 
 /// 带调用方 id 的创建入口：UI 的预览 / 选择 / 交接必须命中同一个实际块 id。
-#[allow(clippy::too_many_arguments)]
 pub fn create_block_with_id(
     timeline: &TimelineState,
     root_track_id: &str,

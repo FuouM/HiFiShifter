@@ -8,7 +8,7 @@ pub fn get_onnx_status() -> onnx_status::OnnxStatusPayload {
 }
 
 #[tauri::command(rename_all = "camelCase")]
-pub fn get_onnx_diagnostic() -> crate::nsf_hifigan_onnx::OnnxDiagnosticInfo {
+pub fn get_onnx_diagnostic() -> hifishifter_kernel::nsf_hifigan_onnx::OnnxDiagnosticInfo {
     common::guarded("get_onnx_diagnostic", || {
         onnx_status::get_onnx_diagnostic_info()
     })
@@ -21,7 +21,8 @@ pub fn get_vslib_status() -> vslib_status::VslibStatusPayload {
 }
 
 #[tauri::command(rename_all = "camelCase")]
-pub async fn run_vocoder_benchmark() -> Result<crate::nsf_hifigan_onnx::BenchmarkResults, String> {
+pub async fn run_vocoder_benchmark(
+) -> Result<hifishifter_kernel::nsf_hifigan_onnx::BenchmarkResults, String> {
     // Offload the CPU/GPU-intensive benchmark to a blocking thread so the
     // async runtime stays responsive and the UI doesn't freeze.
     tauri::async_runtime::spawn_blocking(onnx_status::run_vocoder_benchmark)
@@ -34,10 +35,10 @@ pub async fn run_vocoder_benchmark() -> Result<crate::nsf_hifigan_onnx::Benchmar
 /// 【panic 守卫】NVML 走 `libloading` 裸 FFI（加载 nvml.dll 并 unsafe 调用）；
 /// 同步命令在 IPC 线程内联执行，驱动层异常 = abort 整个 App。拦成空枚举。
 #[tauri::command(rename_all = "camelCase")]
-pub fn get_gpu_devices() -> crate::gpu_info::GpuEnumerationResult {
+pub fn get_gpu_devices() -> hifishifter_kernel::gpu_info::GpuEnumerationResult {
     common::guard_command(
         "get_gpu_devices",
-        crate::gpu_info::GpuEnumerationResult {
+        hifishifter_kernel::gpu_info::GpuEnumerationResult {
             devices: vec![],
             note: Some("GPU enumeration panicked".to_string()),
         },
@@ -49,10 +50,10 @@ pub fn get_gpu_devices() -> crate::gpu_info::GpuEnumerationResult {
 ///
 /// 【panic 守卫】同 `get_gpu_devices`：DXGI 枚举同样是无 catch_unwind 的裸 FFI。
 #[tauri::command(rename_all = "camelCase")]
-pub fn get_dml_adapters() -> crate::dml_adapters::DmlAdapterList {
+pub fn get_dml_adapters() -> hifishifter_kernel::dml_adapters::DmlAdapterList {
     common::guard_command(
         "get_dml_adapters",
-        crate::dml_adapters::DmlAdapterList {
+        hifishifter_kernel::dml_adapters::DmlAdapterList {
             adapters: vec![],
             note: Some("DML adapter enumeration panicked".to_string()),
         },

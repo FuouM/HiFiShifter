@@ -12,7 +12,7 @@ pub async fn import_audio_item(
     track_id: Option<Option<String>>,
     start_sec: Option<f64>,
     media_audio_stream_index: Option<usize>,
-) -> crate::models::TimelineStatePayload {
+) -> hifishifter_kernel::models::TimelineStatePayload {
     // 导入大文件（大视频抽轨 / 大音频全量解码预览）耗时明显，
     // 卸载到阻塞线程池执行，避免同步命令在主线程上冻结前端。
     let scan_handle = app.clone();
@@ -46,7 +46,7 @@ pub async fn import_audio_bytes(
     base64_data: String,
     track_id: Option<Option<String>>,
     start_sec: Option<f64>,
-) -> crate::models::TimelineStatePayload {
+) -> hifishifter_kernel::models::TimelineStatePayload {
     // base64 解码 + 落盘 + 导入解析都可能较慢，同样放到阻塞线程池。
     let scan_handle = app.clone();
     let payload = tauri::async_runtime::spawn_blocking(move || {
@@ -70,7 +70,7 @@ pub fn add_track(
     name: Option<String>,
     parent_track_id: Option<String>,
     index: Option<usize>,
-) -> crate::models::TimelineStatePayload {
+) -> hifishifter_kernel::models::TimelineStatePayload {
     {
         // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
         // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
@@ -123,7 +123,7 @@ pub async fn add_track_tree(
 pub fn remove_track(
     state: State<'_, AppState>,
     track_id: String,
-) -> crate::models::TimelineStatePayload {
+) -> hifishifter_kernel::models::TimelineStatePayload {
     {
         // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
         // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
@@ -141,7 +141,7 @@ pub fn duplicate_track(
     track_id: String,
     parent_track_id: Option<String>,
     target_index: Option<usize>,
-) -> crate::models::TimelineStatePayload {
+) -> hifishifter_kernel::models::TimelineStatePayload {
     {
         // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
         // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
@@ -159,7 +159,7 @@ pub fn move_track(
     track_id: String,
     target_index: usize,
     parent_track_id: Option<String>,
-) -> crate::models::TimelineStatePayload {
+) -> hifishifter_kernel::models::TimelineStatePayload {
     {
         // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
         // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
@@ -183,7 +183,7 @@ pub fn set_track_state(
     color: Option<String>,
     name: Option<String>,
     preview_gesture_id: Option<String>,
-) -> crate::models::TimelineStatePayload {
+) -> hifishifter_kernel::models::TimelineStatePayload {
     {
         // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
         // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
@@ -212,7 +212,7 @@ pub fn set_track_state(
 pub fn select_track(
     state: State<'_, AppState>,
     track_id: String,
-) -> crate::models::TimelineStatePayload {
+) -> hifishifter_kernel::models::TimelineStatePayload {
     {
         // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
         // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
@@ -228,7 +228,7 @@ pub fn select_track(
 pub fn set_project_length(
     state: State<'_, AppState>,
     project_sec: f64,
-) -> crate::models::TimelineStatePayload {
+) -> hifishifter_kernel::models::TimelineStatePayload {
     {
         // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
         // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
@@ -264,7 +264,7 @@ pub async fn add_clip(
     start_sec: Option<f64>,
     length_sec: Option<f64>,
     source_path: Option<String>,
-) -> crate::models::TimelineStatePayload {
+) -> hifishifter_kernel::models::TimelineStatePayload {
     // 智能模式下会在**读取 timeline 锁之前**解码音频判定声道；即便是短预算，
     // 在慢盘/网络盘上也可能耗掉数百毫秒。同步命令跑在主线程会把整个前端冻住
     // （连加载动画都转不动），因此卸载到阻塞线程池 —— 与 import_audio_item
@@ -289,7 +289,7 @@ pub async fn add_clip(
 pub async fn create_clips_bulk(
     app: tauri::AppHandle,
     payload: crate::state::CreateClipsBulkPayload,
-) -> crate::models::TimelineStatePayload {
+) -> hifishifter_kernel::models::TimelineStatePayload {
     // 同上：模板的声道判定要解码音频（按来源路径分组后解码量只与文件数成正比），
     // 但这仍是锁外的磁盘 IO，不能占着主线程。
     let scan_handle = app.clone();
@@ -313,7 +313,7 @@ pub async fn create_clips_bulk(
 pub fn remove_clip(
     state: State<'_, AppState>,
     clip_id: String,
-) -> crate::models::TimelineStatePayload {
+) -> hifishifter_kernel::models::TimelineStatePayload {
     {
         // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
         // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
@@ -329,7 +329,7 @@ pub fn remove_clip(
 pub fn remove_clips(
     state: State<'_, AppState>,
     clip_ids: Vec<String>,
-) -> crate::models::TimelineStatePayload {
+) -> hifishifter_kernel::models::TimelineStatePayload {
     {
         // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
         // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
@@ -348,7 +348,7 @@ pub fn move_clip(
     start_sec: f64,
     track_id: Option<String>,
     move_linked_params: Option<bool>,
-) -> crate::models::TimelineStatePayload {
+) -> hifishifter_kernel::models::TimelineStatePayload {
     {
         // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
         // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
@@ -365,7 +365,7 @@ pub fn move_clips(
     state: State<'_, AppState>,
     moves: Vec<crate::state::MoveClipPayload>,
     move_linked_params: Option<bool>,
-) -> crate::models::TimelineStatePayload {
+) -> hifishifter_kernel::models::TimelineStatePayload {
     {
         // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
         // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
@@ -395,7 +395,7 @@ pub fn apply_clip_linked_params(
     state: State<'_, AppState>,
     clip_id: String,
     linked_params: crate::state::LinkedParamCurvesPayload,
-) -> crate::models::TimelineStatePayload {
+) -> hifishifter_kernel::models::TimelineStatePayload {
     {
         // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
         // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
@@ -408,7 +408,6 @@ pub fn apply_clip_linked_params(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[allow(clippy::too_many_arguments)]
 pub fn set_clip_state(
     state: State<'_, AppState>,
     clip_id: String,
@@ -443,7 +442,7 @@ pub fn set_clip_state(
     // 【为什么追加在最后】Tauri 命令按位次映射前端的位置参数。插在中间会让其后
     // 每一个参数整体错位一格（历史已发生过同类事故）。
     item_gain: Option<f32>,
-) -> crate::models::TimelineStatePayload {
+) -> hifishifter_kernel::models::TimelineStatePayload {
     // 【panic 守卫】每次剪辑编辑的热路径（patch + 波纹推移 + 缓存失效，逻辑
     // 相当复杂）—— 同步命令在 WebView IPC 线程内联执行，panic = abort 整个
     // App。拦成 timeline 的失败 payload（错误走 missing_files，前端惯例见
@@ -492,7 +491,7 @@ pub async fn set_clips_state_bulk(
     updates: Vec<crate::state::BulkClipStatePatch>,
     checkpoint: Option<bool>,
     preview_gesture_id: Option<String>,
-) -> crate::models::TimelineStatePayload {
+) -> hifishifter_kernel::models::TimelineStatePayload {
     /*
      * 【为什么是 async + spawn_blocking】这是 **Slip 的提交路径**：锁时间线、应用
      * N 条 patch、整份克隆给音频引擎、再构建作用域载荷。115 秒 MIDI Take 的那次
@@ -521,7 +520,7 @@ pub fn set_clip_active_take(
     clip_id: String,
     take_id: String,
     checkpoint: Option<bool>,
-) -> crate::models::TimelineStatePayload {
+) -> hifishifter_kernel::models::TimelineStatePayload {
     {
         // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
         // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
@@ -539,7 +538,7 @@ pub fn cycle_clip_takes(
     clip_ids: Vec<String>,
     direction: Option<i32>,
     checkpoint: Option<bool>,
-) -> crate::models::TimelineStatePayload {
+) -> hifishifter_kernel::models::TimelineStatePayload {
     {
         // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
         // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
@@ -556,7 +555,7 @@ pub fn pack_clips_into_takes(
     state: State<'_, AppState>,
     clip_ids: Vec<String>,
     checkpoint: Option<bool>,
-) -> crate::models::TimelineStatePayload {
+) -> hifishifter_kernel::models::TimelineStatePayload {
     {
         // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
         // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
@@ -573,7 +572,7 @@ pub fn explode_clip_takes(
     state: State<'_, AppState>,
     clip_id: String,
     checkpoint: Option<bool>,
-) -> crate::models::TimelineStatePayload {
+) -> hifishifter_kernel::models::TimelineStatePayload {
     {
         // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
         // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
@@ -591,7 +590,7 @@ pub fn duplicate_clip_take(
     clip_id: String,
     take_id: String,
     checkpoint: Option<bool>,
-) -> crate::models::TimelineStatePayload {
+) -> hifishifter_kernel::models::TimelineStatePayload {
     {
         // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
         // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
@@ -609,7 +608,7 @@ pub fn remove_clip_take(
     clip_id: String,
     take_id: String,
     checkpoint: Option<bool>,
-) -> crate::models::TimelineStatePayload {
+) -> hifishifter_kernel::models::TimelineStatePayload {
     {
         // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
         // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
@@ -628,7 +627,7 @@ pub fn rename_clip_take(
     take_id: String,
     name: String,
     checkpoint: Option<bool>,
-) -> crate::models::TimelineStatePayload {
+) -> hifishifter_kernel::models::TimelineStatePayload {
     {
         // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
         // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
@@ -647,7 +646,7 @@ pub fn set_clip_take_reversed(
     take_id: String,
     reversed: bool,
     checkpoint: Option<bool>,
-) -> crate::models::TimelineStatePayload {
+) -> hifishifter_kernel::models::TimelineStatePayload {
     {
         // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
         // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
@@ -666,7 +665,7 @@ pub fn set_clip_take_channel_mode(
     take_id: String,
     channel_mode: i32,
     checkpoint: Option<bool>,
-) -> crate::models::TimelineStatePayload {
+) -> hifishifter_kernel::models::TimelineStatePayload {
     {
         // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
         // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
@@ -691,7 +690,7 @@ pub async fn scan_and_convert_fake_stereo(
     app: tauri::AppHandle,
     clip_ids: Option<Vec<String>>,
     dry_run: Option<bool>,
-) -> crate::models::FakeStereoScanPayload {
+) -> hifishifter_kernel::models::FakeStereoScanPayload {
     // 整工程扫描会逐 take 解码音频（数十个 take × 数 MB 的解码 + 比对），
     // 同步命令跑在主线程上会把前端整个冻住（连加载动画都转不动）。
     // 卸载到阻塞线程池执行，与 import_audio_item 同一模式。
@@ -700,14 +699,14 @@ pub async fn scan_and_convert_fake_stereo(
         timeline::scan_and_convert_fake_stereo(state, clip_ids, dry_run)
     })
     .await
-    .unwrap_or_else(|error| crate::models::FakeStereoScanPayload {
+    .unwrap_or_else(|error| hifishifter_kernel::models::FakeStereoScanPayload {
         ok: false,
         scanned: 0,
         converted: 0,
         pending: 0,
         entries: Vec::new(),
         pending_files: Some(vec![format!("scan task failed: {error}")]),
-        eligibility: crate::models::FakeStereoScanEligibility::default(),
+        eligibility: hifishifter_kernel::models::FakeStereoScanEligibility::default(),
     })
 }
 
@@ -718,7 +717,7 @@ pub async fn add_clip_take_from_media(
     source_path: String,
     name: Option<String>,
     checkpoint: Option<bool>,
-) -> crate::models::TimelineStatePayload {
+) -> hifishifter_kernel::models::TimelineStatePayload {
     // 同上：换源 / 加 take 会在锁外做声道判定（可能解码音频），卸载到阻塞线程池。
     let scan_handle = app.clone();
     let payload = tauri::async_runtime::spawn_blocking(move || {
@@ -741,7 +740,7 @@ pub async fn import_media_files_as_takes(
     paths: Vec<String>,
     track_id: Option<String>,
     start_sec: Option<f64>,
-) -> crate::models::TimelineStatePayload {
+) -> hifishifter_kernel::models::TimelineStatePayload {
     // 多文件导入会逐个头探测 + 声道策略判定（smart 模式下可能解码音频）：
     // 同步命令在主线程执行会冻结 UI，卸载到阻塞线程池（同 import_audio_item 系列）。
     let scan_handle = app.clone();
@@ -767,7 +766,7 @@ pub async fn import_media_files_as_takes(
 pub fn duplicate_clips_bulk(
     state: State<'_, AppState>,
     payload: crate::state::DuplicateClipsBulkPayload,
-) -> crate::models::TimelineStatePayload {
+) -> hifishifter_kernel::models::TimelineStatePayload {
     {
         // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
         // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
@@ -785,7 +784,7 @@ pub fn replace_clip_source(
     clip_ids: Vec<String>,
     new_source_path: String,
     replace_same_source: Option<bool>,
-) -> crate::models::TimelineStatePayload {
+) -> hifishifter_kernel::models::TimelineStatePayload {
     {
         // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
         // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
@@ -800,7 +799,7 @@ pub fn replace_clip_source(
 #[tauri::command(rename_all = "camelCase")]
 pub async fn check_source_files_changed(
     app: tauri::AppHandle,
-) -> crate::models::CheckSourceFilesChangedPayload {
+) -> hifishifter_kernel::models::CheckSourceFilesChangedPayload {
     // 【为什么必须异步 + 阻塞池】前端在窗口每次重新聚焦时调用；实现虽然已经
     // 两段式（锁内只克隆清单、IO 在锁外），但同步命令会把 exists/metadata/
     // 指纹读取跑在 WebView IPC 线程上 —— 断连/冷缓存的网络盘上一次 exists()
@@ -816,7 +815,7 @@ pub async fn check_source_files_changed(
     {
         Ok(result) => result,
         Err(_) => {
-            <crate::models::CheckSourceFilesChangedPayload as common::PanicFallback>::panic_fallback(
+            <hifishifter_kernel::models::CheckSourceFilesChangedPayload as common::PanicFallback>::panic_fallback(
             )
         }
     }
@@ -827,8 +826,8 @@ pub async fn search_source_file_replacements(
     state: State<'_, AppState>,
     folder_path: String,
     clip_ids: Vec<String>,
-    search_mode: crate::models::SearchSourceFileMode,
-) -> Result<crate::models::SearchSourceFileMatchesPayload, String> {
+    search_mode: hifishifter_kernel::models::SearchSourceFileMode,
+) -> Result<hifishifter_kernel::models::SearchSourceFileMatchesPayload, String> {
     timeline::search_source_file_replacements(state, folder_path, clip_ids, search_mode).await
 }
 
@@ -837,7 +836,7 @@ pub fn split_clip(
     state: State<'_, AppState>,
     clip_id: String,
     split_sec: f64,
-) -> crate::models::TimelineStatePayload {
+) -> hifishifter_kernel::models::TimelineStatePayload {
     {
         // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
         // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
@@ -854,7 +853,7 @@ pub fn split_clips_at(
     state: State<'_, AppState>,
     clip_ids: Vec<String>,
     split_sec: f64,
-) -> crate::models::TimelineStatePayload {
+) -> hifishifter_kernel::models::TimelineStatePayload {
     {
         // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
         // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
@@ -870,8 +869,8 @@ pub fn split_clips_at(
 pub async fn analyze_clip_silence(
     app: tauri::AppHandle,
     clip_ids: Vec<String>,
-    options: crate::models::SilenceDetectOptionsPayload,
-) -> crate::models::SilenceAnalyzeResultPayload {
+    options: hifishifter_kernel::models::SilenceDetectOptionsPayload,
+) -> hifishifter_kernel::models::SilenceAnalyzeResultPayload {
     // 逐 Take 全文件解码 + 逐 hop 分析是重活，且设置对话框的实时预览会在
     // 每次选项变化时重新调用：走 spawn_blocking，避免阻塞 UI 命令线程
     // （与 analyze_clip_formants 同款）。JoinError（任务 panic）按
@@ -881,7 +880,7 @@ pub async fn analyze_clip_silence(
         silence::analyze_clip_silence(state, clip_ids, options)
     })
     .await
-    .unwrap_or(crate::models::SilenceAnalyzeResultPayload {
+    .unwrap_or(hifishifter_kernel::models::SilenceAnalyzeResultPayload {
         ok: false,
         reports: Vec::new(),
     })
@@ -891,8 +890,8 @@ pub async fn analyze_clip_silence(
 pub async fn remove_clip_silence(
     app: tauri::AppHandle,
     clip_ids: Vec<String>,
-    options: crate::models::SilenceDetectOptionsPayload,
-) -> Result<crate::models::RemoveSilenceResultPayload, String> {
+    options: hifishifter_kernel::models::SilenceDetectOptionsPayload,
+) -> Result<hifishifter_kernel::models::RemoveSilenceResultPayload, String> {
     // 同上：切除前的分析与几何变换都是重活，卸载到阻塞线程池。
     // 返回 Err（含任务 panic）时前端保持对话框打开并呈现失败。
     tauri::async_runtime::spawn_blocking(move || {
@@ -908,7 +907,7 @@ pub fn close_track_gaps(
     state: State<'_, AppState>,
     track_id: String,
     from_sec: f64,
-) -> crate::models::TimelineStatePayload {
+) -> hifishifter_kernel::models::TimelineStatePayload {
     {
         // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
         // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
@@ -924,7 +923,7 @@ pub fn close_track_gaps(
 pub fn glue_clips(
     state: State<'_, AppState>,
     clip_ids: Vec<String>,
-) -> crate::models::TimelineStatePayload {
+) -> hifishifter_kernel::models::TimelineStatePayload {
     {
         // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
         // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
@@ -940,7 +939,7 @@ pub fn glue_clips(
 pub fn group_clips(
     state: State<'_, AppState>,
     clip_ids: Vec<String>,
-) -> crate::models::TimelineStatePayload {
+) -> hifishifter_kernel::models::TimelineStatePayload {
     {
         // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
         // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
@@ -981,7 +980,7 @@ pub fn group_clips(
 pub fn ungroup_clips(
     state: State<'_, AppState>,
     clip_ids: Vec<String>,
-) -> crate::models::TimelineStatePayload {
+) -> hifishifter_kernel::models::TimelineStatePayload {
     {
         // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
         // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
@@ -1016,7 +1015,7 @@ pub fn ungroup_clips(
 pub fn toggle_group_disabled(
     state: State<'_, AppState>,
     group_id: String,
-) -> crate::models::TimelineStatePayload {
+) -> hifishifter_kernel::models::TimelineStatePayload {
     {
         // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
         // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
@@ -1039,7 +1038,7 @@ pub fn toggle_group_disabled(
 pub fn convert_clips_to_pitch_reference(
     state: State<'_, AppState>,
     clip_ids: Vec<String>,
-) -> crate::models::TimelineStatePayload {
+) -> hifishifter_kernel::models::TimelineStatePayload {
     {
         // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
         // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
@@ -1055,7 +1054,7 @@ pub fn convert_clips_to_pitch_reference(
 pub fn update_pitch_reference(
     state: State<'_, AppState>,
     clip_ids: Vec<String>,
-) -> crate::models::TimelineStatePayload {
+) -> hifishifter_kernel::models::TimelineStatePayload {
     {
         // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
         // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
@@ -1071,7 +1070,7 @@ pub fn update_pitch_reference(
 pub fn select_clip(
     state: State<'_, AppState>,
     clip_id: Option<String>,
-) -> crate::models::TimelineStatePayload {
+) -> hifishifter_kernel::models::TimelineStatePayload {
     {
         // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
         // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。

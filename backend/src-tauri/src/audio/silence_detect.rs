@@ -58,7 +58,6 @@ const MAX_ANALYSIS_HOPS: usize = 4_000_000;
 /// 返回**时间线绝对秒**锚定的静音区间（升序、已合并、已内缩 padding）。
 /// `source_start_sec / source_end_sec` 为该 Take 的原始窗口字段（可为负 /
 /// 超出媒体时长，语义与引擎一致）；`playback_rate` = clip_rate × take_rate。
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn analyze_take_silence(
     source_path: &str,
     source_start_sec: f64,
@@ -80,7 +79,7 @@ pub(crate) fn analyze_take_silence(
     };
 
     let (sample_rate, channels, pcm) =
-        crate::audio_utils::decode_audio_f32_interleaved(Path::new(source_path))?;
+        hifishifter_kernel::audio_utils::decode_audio_f32_interleaved(Path::new(source_path))?;
     let channels = channels.max(1) as usize;
     let frames = pcm.len() / channels;
     if frames == 0 || sample_rate == 0 {
@@ -353,7 +352,7 @@ pub(crate) fn analyze_note_block_silence(
     take: &crate::state::ClipTake,
     options: &SilenceDetectOptions,
 ) -> Result<Vec<(f64, f64)>, String> {
-    if crate::note_blocks::source_note_spans(take).is_none() {
+    if hifishifter_kernel::note_blocks::source_note_spans(take).is_none() {
         return Err("note_blocks_not_ready".to_string());
     }
     let clip_start = clip.start_sec.max(0.0);
@@ -362,7 +361,7 @@ pub(crate) fn analyze_note_block_silence(
         return Ok(Vec::new());
     }
     let mut sound: Vec<(f64, f64)> =
-        crate::note_blocks::projected_note_spans(clip, take, HOP_SEC * 1000.0)
+        hifishifter_kernel::note_blocks::projected_note_spans(clip, take, HOP_SEC * 1000.0)
             .into_iter()
             .map(|(start, end)| (start.max(clip_start), end.min(clip_end)))
             .filter(|(start, end)| end > start)

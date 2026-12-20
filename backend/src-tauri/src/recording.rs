@@ -1,6 +1,6 @@
-use crate::config::RecordingSettings;
 use crate::state::AppState;
 use chrono::Local;
+use hifishifter_kernel::config::RecordingSettings;
 use hifishifter_kernel::sync::MutexExt;
 use serde::Serialize;
 use std::collections::VecDeque;
@@ -92,7 +92,7 @@ impl Drop for ActiveRecording {
 
 pub fn load_settings(state: &AppState) -> RecordingSettings {
     if let Some(dir) = state.config_dir.get() {
-        crate::config::load_recording_settings(dir)
+        hifishifter_kernel::config::load_recording_settings(dir)
     } else {
         RecordingSettings::default()
     }
@@ -101,7 +101,7 @@ pub fn load_settings(state: &AppState) -> RecordingSettings {
 pub fn save_settings(state: &AppState, settings: &RecordingSettings) -> RecordingSettings {
     let normalized = settings.normalized();
     if let Some(dir) = state.config_dir.get() {
-        crate::config::save_recording_settings(dir, &normalized);
+        hifishifter_kernel::config::save_recording_settings(dir, &normalized);
     }
     normalized
 }
@@ -453,7 +453,7 @@ pub fn stop(state: &AppState) -> Result<RecordingFinishedInfo, String> {
         let _ = join.join();
     }
 
-    let info = crate::audio_utils::try_read_wav_info(&active.output_path, 256)
+    let info = hifishifter_kernel::audio_utils::try_read_wav_info(&active.output_path, 256)
         .ok_or_else(|| "recording_error_output_missing".to_string());
     let info = match info {
         Ok(info) => info,

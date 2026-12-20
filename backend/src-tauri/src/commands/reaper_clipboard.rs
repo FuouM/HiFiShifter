@@ -5,9 +5,9 @@
 // 优先检测 "Standard MIDI File" 格式并作为 MIDI 导入。
 // 支持 Windows / macOS / Linux (X11 & Wayland)。
 
-use crate::pitch_analysis;
 use crate::reaper_import;
 use crate::state::AppState;
+use hifishifter_kernel::pitch_analysis;
 use hifishifter_kernel::sync::MutexExt;
 
 use super::core::get_timeline_state_from_ref;
@@ -60,7 +60,7 @@ pub(super) fn read_reaper_clipboard() -> Result<Vec<u8>, String> {
     let format =
         register_format("REAPERMedia").ok_or_else(|| "clipboard_format_not_found".to_string())?;
 
-    crate::system_clipboard::clipboard_session(|_clip| {
+    hifishifter_clipboard::system_clipboard::clipboard_session(|_clip| {
         let size = raw::size(format.get()).ok_or_else(|| "clipboard_empty".to_string())?;
 
         let mut buf = vec![0u8; size.get()];
@@ -114,10 +114,10 @@ pub(super) fn read_reaper_clipboard() -> Result<Vec<u8>, String> {
 pub(super) fn read_reaper_clipboard() -> Result<Vec<u8>, String> {
     use std::process::Command;
 
-    let is_wayland = crate::linux_clipboard::is_wayland_session();
+    let is_wayland = hifishifter_clipboard::linux_clipboard::is_wayland_session();
     let targets = [
-        crate::linux_clipboard::REAPER_MEDIA_LINUX_FORMAT,
-        crate::linux_clipboard::REAPER_MEDIA_LEGACY_FORMAT,
+        hifishifter_clipboard::linux_clipboard::REAPER_MEDIA_LINUX_FORMAT,
+        hifishifter_clipboard::linux_clipboard::REAPER_MEDIA_LEGACY_FORMAT,
     ];
 
     for target in targets {
@@ -177,7 +177,8 @@ pub(crate) fn write_midi_clipboard(bytes: &[u8]) -> Result<(), String> {
 /// 系统剪贴板中是否存在可解析的 "REAPERMedia" 数据。
 pub(super) fn has_reaper_clipboard() -> bool {
     // 序列号未变化时用缓存应答，避免重复打开系统剪贴板。
-    if let Some(cache) = crate::system_clipboard::read_clipboard_cache_if_current() {
+    if let Some(cache) = hifishifter_clipboard::system_clipboard::read_clipboard_cache_if_current()
+    {
         return cache.reaper_available;
     }
     read_reaper_clipboard().is_ok()

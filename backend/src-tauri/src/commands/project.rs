@@ -1,16 +1,16 @@
-use crate::project::{
+use crate::state::AppState;
+use chrono::Local;
+use hifishifter_kernel::project::{
     finalize_timeline_for_session, load_project_file, prepare_timeline_for_project_save,
     project_name_from_path, read_project_file_version, serialize_project_file_for_path,
     CustomScale, ProjectFile, CURRENT_PROJECT_FILE_VERSION,
 };
-use crate::state::AppState;
-use crate::synth_clip_cache;
-use crate::time_stretch::{
+use hifishifter_kernel::sync::MutexExt;
+use hifishifter_kernel::time_stretch::{
     update_project_stretch_overrides, update_runtime_stretch_settings, UserStretchAlgorithm,
 };
-use chrono::Local;
-use hifishifter_kernel::sync::MutexExt;
 use hifishifter_kernel::unicode_path::normalize_relative_path;
+use hifishifter_kernel::{config, models, render_cache, synth_clip_cache};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -166,7 +166,7 @@ fn normalize_beats_per_bar(raw: u32) -> u32 {
 /// 归一化网格取值。清单只有一份，在 `TimelineSnapSettings` 里 ——
 /// 此前 App 与插件各抄了一份，改一处就会让两边接受的取值分叉。
 fn normalize_grid_size(raw: &str) -> String {
-    hifishifter_kernel::config::TimelineSnapSettings::normalize_grid_size(raw)
+    config::TimelineSnapSettings::normalize_grid_size(raw)
 }
 
 use super::common::ok_bool;
@@ -196,20 +196,20 @@ fn is_zip_path(path: &Path) -> bool {
 fn save_recent_projects(state: &AppState) {
     let p = state.project.lock_or_recover();
     if let Some(dir) = state.config_dir.get() {
-        crate::config::save_recent(dir, &p.recent);
+        config::save_recent(dir, &p.recent);
     }
 }
 
-fn load_auto_backup_settings(state: &AppState) -> crate::config::AutoBackupSettings {
+fn load_auto_backup_settings(state: &AppState) -> config::AutoBackupSettings {
     if let Some(config_dir) = state.config_dir.get() {
-        return crate::config::load_auto_backup_settings(config_dir);
+        return config::load_auto_backup_settings(config_dir);
     }
-    crate::config::AutoBackupSettings::default()
+    config::AutoBackupSettings::default()
 }
 
 fn load_ui_stretch_defaults(state: &AppState) -> (UserStretchAlgorithm, bool) {
     if let Some(config_dir) = state.config_dir.get() {
-        let settings = crate::config::load_ui_settings(config_dir);
+        let settings = config::load_ui_settings(config_dir);
         return (
             settings.default_stretch_algorithm,
             settings.default_hifigan_mel_stretch,
@@ -371,7 +371,7 @@ fn resolve_timed_backup_output_path(
     now: chrono::DateTime<Local>,
 ) -> Result<(PathBuf, bool), String> {
     let normalized_template = if template.trim().is_empty() {
-        crate::config::AutoBackupSettings::default().timed_backup_path_template
+        config::AutoBackupSettings::default().timed_backup_path_template
     } else {
         template.trim().to_string()
     };
@@ -506,10 +506,10 @@ fn atomic_write_project_snapshot_to_path(
 /// 仍是 None，读时回退全局是既有行为；改它需要一次工程文件版本迁移。这里先保证
 /// **任何一次保存**都会写出具体值 —— 保存过的工程从此自洽，历史文件保持原样。
 fn pinned_stretch_settings(
-    algorithm_override: Option<crate::time_stretch::UserStretchAlgorithm>,
+    algorithm_override: Option<hifishifter_kernel::time_stretch::UserStretchAlgorithm>,
     mel_override: Option<bool>,
-    settings: &hifishifter_kernel::config::UiSettings,
-) -> (crate::time_stretch::UserStretchAlgorithm, bool) {
+    settings: &config::UiSettings,
+) -> (hifishifter_kernel::time_stretch::UserStretchAlgorithm, bool) {
     (
         algorithm_override.unwrap_or(settings.default_stretch_algorithm),
         mel_override.unwrap_or(settings.default_hifigan_mel_stretch),
@@ -636,7 +636,7 @@ fn unique_entry_path(desired: &str, used_paths: &mut std::collections::HashSet<S
 fn save_project_archive_to_zip_inner(
     state: &AppState,
     zip_path: &Path,
-) -> Result<crate::models::TimelineStatePayload, String> {
+) -> Result<models::TimelineStatePayload, String> {
     let project_name = project_name_from_path(zip_path);
     let project_entry_name = normalize_relative_path(&format!("{}.hshp", project_name));
     let archive_project_virtual_path = PathBuf::from(&project_entry_name);
@@ -966,7 +966,7 @@ pub(crate) fn save_project_to_path_inner(
     window: &Window,
     project_path: String,
     format: ProjectSaveFormat,
-) -> Result<crate::models::TimelineStatePayload, String> {
+) -> Result<models::TimelineStatePayload, String> {
     let path = resolve_project_save_path(PathBuf::from(&project_path), format)?;
     let project_path = path.display().to_string();
     let name = project_name_from_path(&path);
@@ -1040,31 +1040,27 @@ pub(crate) fn save_project_to_path_inner(
     save_recent_projects(state);
 
     // 工程身份（缓存归属）+ "仅保存工程时落盘"模式的批量提交。
-    crate::render_cache::set_current_project_id(crate::render_cache::project_id_for_path(Some(
-        &project_path,
-    )));
-    crate::render_cache::flush_pending();
+    render_cache::set_current_project_id(render_cache::project_id_for_path(Some(&project_path)));
+    render_cache::flush_pending();
 
     Ok(get_timeline_state_from_ref(state))
 }
 
-pub(super) fn get_project_meta(state: State<'_, AppState>) -> crate::models::ProjectMetaPayload {
+pub(super) fn get_project_meta(state: State<'_, AppState>) -> models::ProjectMetaPayload {
     state.project_meta_payload()
 }
 
-pub(super) fn get_auto_backup_settings(
-    state: State<'_, AppState>,
-) -> crate::config::AutoBackupSettings {
+pub(super) fn get_auto_backup_settings(state: State<'_, AppState>) -> config::AutoBackupSettings {
     load_auto_backup_settings(state.inner())
 }
 
 pub(super) fn save_auto_backup_settings(
     state: State<'_, AppState>,
-    settings: crate::config::AutoBackupSettings,
+    settings: config::AutoBackupSettings,
 ) -> serde_json::Value {
     let normalized = settings.normalized();
     if let Some(config_dir) = state.config_dir.get() {
-        crate::config::save_auto_backup_settings(config_dir, &normalized);
+        config::save_auto_backup_settings(config_dir, &normalized);
     }
     serde_json::json!({ "ok": true, "settings": normalized })
 }
@@ -1109,13 +1105,13 @@ pub(super) fn run_timed_auto_backup(
 /// 即可同时满足"清得干净"与"不误伤垫音语义"。
 fn switch_safety_invalidate_clip_caches(clip_id: &str) {
     synth_clip_cache::invalidate_clip_all_caches(clip_id);
-    crate::formant_cache::invalidate_formant_cache_for_clip(clip_id);
+    hifishifter_kernel::formant_cache::invalidate_formant_cache_for_clip(clip_id);
 }
 
 pub(super) fn new_project(
     state: State<'_, AppState>,
     window: Window,
-) -> crate::models::TimelineStatePayload {
+) -> models::TimelineStatePayload {
     // 切换/新建工程前必须中断旧工程的后台预渲染，避免旧渲染继续写入缓存。
     let _ = crate::commands::playback::cancel_background_render(state.app_handle.get());
     // 同时作废在途的声道扫描：工程文件里 clip/take id 复用是常态，旧工程的
@@ -1167,7 +1163,7 @@ pub(super) fn new_project(
     }
     update_window_title(&window, "Untitled", false);
     // 新工程无路径 → 缓存归属为"未知"（0）：不会被"清理当前工程"误删其它工程。
-    crate::render_cache::set_current_project_id(0);
+    render_cache::set_current_project_id(0);
     get_timeline_state(state)
 }
 
@@ -1192,7 +1188,7 @@ pub(super) fn open_project(
     window: Window,
     project_path: String,
     force: Option<bool>,
-) -> crate::models::OpenProjectPayload {
+) -> models::OpenProjectPayload {
     // 打开新工程前先取消旧工程的后台预渲染，防止旧渲染在替换 timeline/清缓存
     // 期间继续执行并污染新工程的缓存。
     let _ = crate::commands::playback::cancel_background_render(state.app_handle.get());
@@ -1206,7 +1202,7 @@ pub(super) fn open_project(
         Err(e) => {
             let mut payload = get_timeline_state(state);
             payload.ok = false;
-            return crate::models::OpenProjectPayload {
+            return models::OpenProjectPayload {
                 timeline: payload,
                 error: Some(format!("failed to read project file: {e}")),
                 project_version_too_new: None,
@@ -1221,7 +1217,7 @@ pub(super) fn open_project(
     if project_file_version > CURRENT_PROJECT_FILE_VERSION && !force.unwrap_or(false) {
         let mut payload = get_timeline_state(state);
         payload.ok = true;
-        return crate::models::OpenProjectPayload {
+        return models::OpenProjectPayload {
             timeline: payload,
             error: None,
             project_version_too_new: Some(true),
@@ -1238,7 +1234,7 @@ pub(super) fn open_project(
             .unwrap_or_else(|| "failed to parse project file".to_string());
         let mut payload = get_timeline_state(state);
         payload.ok = false;
-        return crate::models::OpenProjectPayload {
+        return models::OpenProjectPayload {
             timeline: payload,
             error: Some(parse_error),
             project_version_too_new: None,
@@ -1263,7 +1259,7 @@ pub(super) fn open_project(
     crate::commands::pitch_cache::clear_pitch_analysis_caches();
     // hnsep 分离缓存键只含 clip_id+采样率+样本数：换工程后同 id/等长 clip
     // 会命中上一个工程的 stems，必须一并清空（低频操作，整体清空可接受）。
-    crate::hnsep_onnx::clear_separation_cache();
+    hifishifter_kernel::hnsep_onnx::clear_separation_cache();
     // 【方向】必须失效**旧**工程（`state.timeline`）的 clip，而不是即将载入的
     // `pf.timeline` 的 clip。这些缓存按 clip_id 索引且只在收到失效请求时移除；
     // 失效新工程的 id 是空操作（新 clip 尚未渲染），旧 id 则永远收不到请求。
@@ -1360,9 +1356,7 @@ pub(super) fn open_project(
     // 记事本附件：装载登记表（字节随工程文件一起读入，锁已释放）。
     crate::commands::notebook::bind_assets_on_open(state.inner(), pf.notebook_assets.clone());
     // 渲染缓存的工程归属：用于"仅清理当前工程的缓存"。
-    crate::render_cache::set_current_project_id(crate::render_cache::project_id_for_path(Some(
-        &project_path,
-    )));
+    render_cache::set_current_project_id(render_cache::project_id_for_path(Some(&project_path)));
     // 防御性修复旧版本工程文件可能存在的“工程音阶与 Tempo Map 初始点分叉”
     // （早期撤销路径不回写工程记录，保存的文件可能带有不一致的 base_scale）：
     // 初始点即工程基准记录，加载后以它为准同步工程记录（含 BPM/拍号/音阶）。
@@ -1388,7 +1382,7 @@ pub(super) fn open_project(
     if !missing_files.is_empty() {
         payload.missing_files = Some(missing_files);
     }
-    crate::models::OpenProjectPayload {
+    models::OpenProjectPayload {
         timeline: payload,
         error: None,
         project_version_too_new: None,
@@ -1840,7 +1834,7 @@ pub(super) fn set_project_base_scale(
         // 工程音阶变化影响子轨道“度数差”等依赖音阶的渲染（未被子轨道 Tempo Map 音阶覆盖的区域），
         // 失效所有渲染缓存并触发后台预渲染。
         for clip in &tl.clips {
-            crate::synth_clip_cache::invalidate_clip_all_caches(&clip.id);
+            synth_clip_cache::invalidate_clip_all_caches(&clip.id);
         }
     }
     if let Some(handle) = state.app_handle.get() {
@@ -1902,7 +1896,7 @@ pub(super) fn set_project_custom_scale(
         // 工程音阶变化影响子轨道“度数差”等依赖音阶的渲染（未被子轨道 Tempo Map 音阶覆盖的区域），
         // 失效所有渲染缓存并触发后台预渲染。
         for clip in &tl.clips {
-            crate::synth_clip_cache::invalidate_clip_all_caches(&clip.id);
+            synth_clip_cache::invalidate_clip_all_caches(&clip.id);
         }
     }
     if let Some(handle) = state.app_handle.get() {
@@ -2007,7 +2001,7 @@ pub(super) fn set_project_stretch_settings(
     {
         let timeline = state.timeline.lock_or_recover().clone();
         for clip in &timeline.clips {
-            crate::synth_clip_cache::invalidate_clip_all_caches(&clip.id);
+            synth_clip_cache::invalidate_clip_all_caches(&clip.id);
         }
         state.audio_engine.update_timeline(timeline);
     }

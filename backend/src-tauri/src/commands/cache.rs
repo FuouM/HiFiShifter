@@ -8,8 +8,8 @@
 //! `<exe_dir>/cache/synth/`），但该目录从未有代码写入，前端也从未调用过。
 //! 该命令已随本功能一并移除，避免留下"看起来能清缓存、实际清不掉"的死入口。
 
-use crate::render_cache::{self, ClearScope};
 use crate::state::AppState;
+use hifishifter_kernel::render_cache::{self, ClearScope};
 use tauri::State;
 
 /// 渲染缓存统计（占用 / 条目 / 分类 / 会话命中率）。

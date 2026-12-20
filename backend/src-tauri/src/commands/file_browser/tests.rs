@@ -1,5 +1,5 @@
 use super::*;
-use crate::search::{SearchMode, SearchOptions};
+use hifishifter_kernel::search::{SearchMode, SearchOptions};
 
 /// 建一个带固定文件的临时目录。文件名刻意混合中 / 日 / 韩 / 拉丁，
 /// 因为本模块的职责正是「遍历 + 匹配」，只测纯拉丁会漏掉整条转写路径。
@@ -93,7 +93,10 @@ fn match_info_is_reported_for_explainability() {
         .find(|entry| entry.name == "主歌_vocal01.wav")
         .expect("命中");
     let info = entry.match_info.as_ref().expect("转写命中应带说明");
-    assert_eq!(info.kind, crate::search::matcher::MatchKind::Pinyin);
+    assert_eq!(
+        info.kind,
+        hifishifter_kernel::search::matcher::MatchKind::Pinyin
+    );
     assert_eq!(info.form, "zhuge");
 }
 

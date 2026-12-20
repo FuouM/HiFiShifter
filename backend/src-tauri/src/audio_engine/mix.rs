@@ -305,7 +305,7 @@ fn dyn_gain_at(
     // 用 DYN 专用采样器：越界回落到"沿用原声"哨兵，而不是持有末值 ——
     // 否则用户画的最后一个目标电平会被 hold 到曲线尽头，对后续所有音频
     // 逐帧强加同一个目标电平（末点污染）。
-    let target = crate::renderer::common_params::sample_dyn_curve_at_frame(
+    let target = hifishifter_kernel::renderer::common_params::sample_dyn_curve_at_frame(
         target_curve,
         abs_frame,
         clip.src.sample_rate,
@@ -331,7 +331,7 @@ fn dyn_gain_at(
         // 会静默失效。
         0.0,
     );
-    crate::renderer::common_params::compute_dyn_gain(target, orig)
+    hifishifter_kernel::renderer::common_params::compute_dyn_gain(target, orig)
 }
 
 /// 对一帧 PCM 应用共通音量/声像/动态自动化。
@@ -385,17 +385,17 @@ fn apply_mix_automation_with_live(
 fn apply_take_channel_mode(
     left: f32,
     right: f32,
-    mode: crate::channel_mode::TakeChannelMode,
+    mode: hifishifter_kernel::channel_mode::TakeChannelMode,
 ) -> (f32, f32) {
     match mode {
-        crate::channel_mode::TakeChannelMode::Normal => (left, right),
-        crate::channel_mode::TakeChannelMode::Swap => (right, left),
-        crate::channel_mode::TakeChannelMode::MonoMix => {
+        hifishifter_kernel::channel_mode::TakeChannelMode::Normal => (left, right),
+        hifishifter_kernel::channel_mode::TakeChannelMode::Swap => (right, left),
+        hifishifter_kernel::channel_mode::TakeChannelMode::MonoMix => {
             let v = (left + right) * 0.5;
             (v, v)
         }
-        crate::channel_mode::TakeChannelMode::MonoLeft => (left, left),
-        crate::channel_mode::TakeChannelMode::MonoRight => (right, right),
+        hifishifter_kernel::channel_mode::TakeChannelMode::MonoLeft => (left, left),
+        hifishifter_kernel::channel_mode::TakeChannelMode::MonoRight => (right, right),
     }
 }
 
@@ -696,7 +696,7 @@ fn mix_snapshot_clips_into_scratch_with_live(
             .and_then(|fade| fade.fade_out_lut.as_deref())
             .map(|lut| lut.as_slice())
             .or(clip.fade_out_lut.as_deref().map(|lut| lut.as_slice()));
-        let fade = crate::fade_curves::ClipFade {
+        let fade = hifishifter_kernel::fade_curves::ClipFade {
             fade_in_frames,
             fade_in_lut,
             fade_zone_start,
@@ -1158,7 +1158,7 @@ fn mix_into_scratch_stereo(
     // （不 panic、也不净化）。实时输出路径上只要有一个 NaN 泄漏到设备缓冲，
     // 就是一次满量程爆音；声码器的 STFT/ISTFT 与 ONNX 推理都存在产生 NaN 的
     // 路径。放在混音之后、节拍器之后，覆盖全部三种输出格式（f32/i16/u16）。
-    crate::seam::sanitize_finite_in_place(scratch.as_mut_slice());
+    hifishifter_kernel::seam::sanitize_finite_in_place(scratch.as_mut_slice());
 
     advance_playback_position(frames, is_playing, position_frames, duration_frames);
     Some(BlockRender { snapshot: snap })

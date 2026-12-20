@@ -19,7 +19,7 @@
 三个格式特性进入。于是共享实现层被迫钉死一个格式特性（历史上是 `vst3`），后果：
 
 1. 每个格式外壳（CLAP / 未来的 AU）构建时都携带 ARA↔VST3 的 C++ companion shim，
-   并被迫检出 VST3 SDK（见 `.github/workflows/clap.yml` 旧注释的自述）；
+   并被迫检出 VST3 SDK（已并入 `build.yml` 的旧 `clap.yml` 工作流注释曾如此自述）；
 2. 与 `hifishifter-plugin-core` Cargo.toml 声明的原则"feature 由最终 cdylib 决定"
    直接矛盾。
 

@@ -1,4 +1,8 @@
 use hifishifter_kernel::sync::MutexExt;
+use hifishifter_kernel::{
+    fade_curves, gain, pitch_analysis, pitch_clip, pitch_editing, renderer, synth_clip_cache,
+    time_stretch,
+};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{
@@ -13,8 +17,8 @@ use arc_swap::ArcSwap;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 
 use crate::state::TimelineState;
-use crate::time_stretch::time_stretch_interleaved;
 use hifishifter_kernel::rt_retirement::RetirementKeeper;
+use time_stretch::time_stretch_interleaved;
 
 /// Maximum stretch cache entries to prevent unbounded RAM growth.
 const MAX_STRETCH_CACHE_ENTRIES: usize = 128;
@@ -79,8 +83,8 @@ use super::types::{
     AudioEngineStateSnapshot, EngineCommand, EngineSnapshot, LiveCurve, LiveFade, LiveGainFrame,
     ResampledStereo, StretchJob, StretchKey, TrackMeterValue,
 };
-use crate::pitch_clip::schedule_clip_pitch_jobs;
 use hifishifter_kernel::engine_command::{GainPreviewTarget, VolumeCurveWindow};
+use pitch_clip::schedule_clip_pitch_jobs;
 
 use tauri::{Emitter, Manager};
 
@@ -560,14 +564,12 @@ impl AudioEngine {
                         let job_result =
                             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                                 let runtime_available = match job.algorithm {
-                                    crate::time_stretch::StretchAlgorithm::SoundTouchDll => {
-                                        crate::soundtouch::is_available()
+                                    time_stretch::StretchAlgorithm::SoundTouchDll => {
+                                        hifishifter_kernel::soundtouch::is_available()
                                     }
-                                    crate::time_stretch::StretchAlgorithm::SignalsmithStretch
-                                    | crate::time_stretch::StretchAlgorithm::LinearResample => true,
-                                    crate::time_stretch::StretchAlgorithm::ElastiqueSoloist => {
-                                        false
-                                    }
+                                    time_stretch::StretchAlgorithm::SignalsmithStretch
+                                    | time_stretch::StretchAlgorithm::LinearResample => true,
+                                    time_stretch::StretchAlgorithm::ElastiqueSoloist => false,
                                 };
                                 if !runtime_available {
                                     inflight.lock_or_recover().remove(&job.key);
@@ -1303,7 +1305,7 @@ fn handle_stop(s: &mut EngineWorkerState) {
     // 起播时哪些 clip 未就绪"（见 synth_clip_cache 的垫音抑制说明），跨会话
     // 残留会让下一次播放中段的参数编辑被错误地禁止垫音。下一次 play_original
     // 会按当时的渲染状态整体重新登记。
-    crate::synth_clip_cache::clear_pad_suppressed_clips();
+    synth_clip_cache::clear_pad_suppressed_clips();
     // ★ 不再在停止时清空 pending_rendered_keys：key 在渲染失效处按需移除
     //（见 invalidate_clip_all_caches），始终与缓存条目一致；清空只会让下一次
     // 播放的首个快照把已渲染 clip 判为未渲染 —— 无谓的"起播即静音等待"。
@@ -1354,10 +1356,10 @@ fn invalidate_sample_rate_bound_caches(s: &EngineWorkerState, old_sr: u32, new_s
     s.cache.lock_or_recover().clear();
     s.stretch_cache.lock_or_recover().clear();
     s.stretch_inflight.lock_or_recover().clear();
-    hifishifter_kernel::synth_clip_cache::global_rendered_clip_cache()
+    synth_clip_cache::global_rendered_clip_cache()
         .lock_or_recover()
         .clear();
-    hifishifter_kernel::synth_clip_cache::clear_pending_rendered_keys();
+    synth_clip_cache::clear_pending_rendered_keys();
 }
 
 /// 切换默认输出设备：**事务式** —— 新 stream 建好且播放成功之前，旧 stream 一直活着。
@@ -1372,7 +1374,6 @@ fn invalidate_sample_rate_bound_caches(s: &EngineWorkerState, old_sr: u32, new_s
 /// 2. 预构建新 stream（旧 stream 仍在出声）；
 /// 3. 暂停旧流 → 播放新流；失败则恢复旧流并返回错误；
 /// 4. 全部成功后才提交原子量 / 快照 / 身份，并丢弃旧流。
-#[allow(clippy::too_many_arguments)]
 fn handle_default_output_device_changed(
     s: &mut EngineWorkerState,
     stream: &mut Option<cpal::Stream>,
@@ -1416,7 +1417,7 @@ fn handle_default_output_device_changed(
             new_sr,
             s.cache,
             s.stretch_cache,
-            crate::gain::GainScope::AppOwned,
+            gain::GainScope::AppOwned,
         )
     } else if let Some((path, _offset, _target)) = s.last_play_file.as_ref() {
         // 【偏移不能重复累加】`handle_play_file` 把 `base_frames` 设成
@@ -1497,7 +1498,7 @@ fn handle_default_output_device_changed(
     invalidate_sample_rate_bound_caches(s, old_sr, new_sr);
     // 整 clip 渲染结果被清空后必须重新渲染，否则本次播放会停在"等待渲染"。
     if old_sr != new_sr {
-        crate::synth_clip_cache::clear_pad_suppressed_clips();
+        synth_clip_cache::clear_pad_suppressed_clips();
     }
     Ok(())
 }
@@ -1542,7 +1543,7 @@ fn handle_rendered_clips_changed(s: &mut EngineWorkerState) {
         s.sr,
         s.cache,
         s.stretch_cache,
-        crate::gain::GainScope::AppOwned,
+        gain::GainScope::AppOwned,
     );
     s.duration_frames
         .store(snap.duration_frames, Ordering::Relaxed);
@@ -1592,7 +1593,7 @@ fn extra_curves_affect_render(
     keys.extend(old.keys().map(|k| k.as_str()));
     keys.extend(new.keys().map(|k| k.as_str()));
     keys.into_iter().any(|key| {
-        if crate::renderer::common_params::is_common_mix_param(key) {
+        if renderer::common_params::is_common_mix_param(key) {
             return false;
         }
         old.get(key) != new.get(key)
@@ -1619,7 +1620,7 @@ fn invalidate_root_group_clips(tl: &TimelineState, root_id: Option<&str>) -> boo
     let mut invalidated = false;
     for clip in &tl.clips {
         if tl.resolve_root_track_id(&clip.track_id).as_deref() == root_id {
-            crate::synth_clip_cache::invalidate_clip_all_caches(&clip.id);
+            synth_clip_cache::invalidate_clip_all_caches(&clip.id);
             invalidated = true;
         }
     }
@@ -1647,14 +1648,11 @@ struct ClipPreview<'a> {
 }
 
 fn preview_clip_gain(clip: &crate::state::Clip, item: Option<f32>, take: Option<f32>) -> f32 {
-    let item = crate::gain::clamp_gain(item.unwrap_or(clip.clip_gain));
-    let take = crate::gain::clamp_take_gain(take.unwrap_or(clip.gain));
+    let item = gain::clamp_gain(item.unwrap_or(clip.clip_gain));
+    let take = gain::clamp_take_gain(take.unwrap_or(clip.gain));
     let product = item * take;
     if product.is_finite() {
-        product.clamp(
-            -crate::gain::GAIN_PRODUCT_MAX,
-            crate::gain::GAIN_PRODUCT_MAX,
-        )
+        product.clamp(-gain::GAIN_PRODUCT_MAX, gain::GAIN_PRODUCT_MAX)
     } else {
         1.0
     }
@@ -1672,7 +1670,7 @@ fn track_gain_with_overrides(
         let Some(track) = tracks_by_id.get(id) else {
             break;
         };
-        gain *= crate::gain::clamp_gain(overrides.get(id).copied().unwrap_or(track.volume));
+        gain *= gain::clamp_gain(overrides.get(id).copied().unwrap_or(track.volume));
         current = track.parent_id.as_deref();
         safety += 1;
         if safety > 2048 {
@@ -1704,10 +1702,10 @@ fn build_live_fade(
     LiveFade {
         fade_in_frames,
         fade_in_lut: (fade_in_frames > 0)
-            .then(|| crate::fade_curves::global_fade_lut(fade_in_shape, fade_in_dir, false)),
+            .then(|| fade_curves::global_fade_lut(fade_in_shape, fade_in_dir, false)),
         fade_out_frames,
         fade_out_lut: (fade_out_frames > 0)
-            .then(|| crate::fade_curves::global_fade_lut(fade_out_shape, fade_out_dir, true)),
+            .then(|| fade_curves::global_fade_lut(fade_out_shape, fade_out_dir, true)),
     }
 }
 
@@ -1862,20 +1860,18 @@ fn build_live_gain_frame(s: &EngineWorkerState, snap: &Arc<EngineSnapshot>) -> L
                 ),
             );
         }
-        let (baseline, _) =
-            hifishifter_kernel::pitch_analysis::dyn_analysis::assemble_dyn_orig_from_cache_with_gains(
-                tl,
-                root,
-                crate::gain::GainScope::AppOwned,
-                Some(&overrides),
-            );
+        let (baseline, _) = pitch_analysis::dyn_analysis::assemble_dyn_orig_from_cache_with_gains(
+            tl,
+            root,
+            gain::GainScope::AppOwned,
+            Some(&overrides),
+        );
         baseline_by_root.insert(root.clone(), baseline);
     }
 
     let mut gains = vec![f32::NAN; snap.clips.len()];
-    let mut dyn_curves: Vec<
-        Option<Arc<hifishifter_kernel::renderer::common_params::AudioDynCurves>>,
-    > = vec![None; snap.clips.len()];
+    let mut dyn_curves: Vec<Option<Arc<renderer::common_params::AudioDynCurves>>> =
+        vec![None; snap.clips.len()];
     let mut fades: Vec<Option<LiveFade>> = (0..snap.clips.len()).map(|_| None).collect();
     let mut volume_curves: Vec<Option<Arc<LiveCurve>>> =
         (0..snap.clips.len()).map(|_| None).collect();
@@ -1904,10 +1900,8 @@ fn build_live_gain_frame(s: &EngineWorkerState, snap: &Arc<EngineSnapshot>) -> L
         if let Some(root) = root.as_deref() {
             if let Some(baseline) = baseline_by_root.get(root) {
                 if let Some(entry) = tl.params_by_root_track.get(root) {
-                    if let Some(curve) =
-                        crate::pitch_editing::common_dyn_curve_for_clip(entry, clip)
-                    {
-                        let resolved = crate::renderer::common_params::resolve_dyn_curves_for_audio(
+                    if let Some(curve) = pitch_editing::common_dyn_curve_for_clip(entry, clip) {
+                        let resolved = renderer::common_params::resolve_dyn_curves_for_audio(
                             curve,
                             Some(baseline),
                         );
@@ -1946,9 +1940,7 @@ fn build_live_gain_frame(s: &EngineWorkerState, snap: &Arc<EngineSnapshot>) -> L
                 .and_then(|_| {
                     tl.params_by_root_track
                         .get(root.as_deref().unwrap_or(""))
-                        .and_then(|entry| {
-                            crate::pitch_editing::common_volume_curve_for_clip(entry, clip)
-                        })
+                        .and_then(|entry| pitch_editing::common_volume_curve_for_clip(entry, clip))
                 })
                 .or_else(|| {
                     root.as_deref().and_then(|root| {
@@ -2086,7 +2078,7 @@ fn handle_update_timeline(s: &mut EngineWorkerState, tl: TimelineState) {
         // 删除的 clip 立即全量失效缓存，避免残留 pending key / 旧渲染结果。
         for old_clip in &old_tl.clips {
             if !new_clip_ids.contains(old_clip.id.as_str()) {
-                crate::synth_clip_cache::invalidate_clip_all_caches(&old_clip.id);
+                synth_clip_cache::invalidate_clip_all_caches(&old_clip.id);
                 any_cache_invalidated = true;
             }
         }
@@ -2172,13 +2164,13 @@ fn handle_update_timeline(s: &mut EngineWorkerState, tl: TimelineState) {
 
             if render_shape_changed {
                 // 片段源范围/轨道归属/速率/长度等变化后，旧渲染结果不可安全复用。
-                crate::synth_clip_cache::invalidate_clip_all_caches(&clip.id);
+                synth_clip_cache::invalidate_clip_all_caches(&clip.id);
                 // 同时使 formant 缓存失效（formant 缓存按 clip_id + source_path 双重 key）
-                crate::formant_cache::invalidate_formant_cache_for_clip(&clip.id);
+                hifishifter_kernel::formant_cache::invalidate_formant_cache_for_clip(&clip.id);
                 any_cache_invalidated = true;
             } else if pitch_changed {
                 // 仅 pitch 曲线变化时保留最近一次完整渲染，允许短时无缝垫音。
-                crate::synth_clip_cache::invalidate_clip_for_pitch_edit(&clip.id);
+                synth_clip_cache::invalidate_clip_for_pitch_edit(&clip.id);
                 any_cache_invalidated = true;
             }
 
@@ -2311,24 +2303,24 @@ fn handle_update_timeline(s: &mut EngineWorkerState, tl: TimelineState) {
         // 收集需要基线的根轨道：**已画过 dyn**，或**动态面板正打开**（前端登记，
         // 见 `pitch_clip::dyn_needs_level_analysis`）。两者都不看 compose_enabled
         // —— 动态是混音级参数，未开启合成的轨道同样要算。
-        let panel_open = match crate::pitch_clip::dyn_panel_open_roots().lock() {
+        let panel_open = match pitch_clip::dyn_panel_open_roots().lock() {
             Ok(roots) => roots.clone(),
             Err(e) => e.into_inner().clone(),
         };
         let roots_using_dyn: Vec<String> = tl
             .params_by_root_track
             .keys()
-            .filter(|root| crate::pitch_clip::dyn_needs_level_analysis(&tl, root))
+            .filter(|root| pitch_clip::dyn_needs_level_analysis(&tl, root))
             .cloned()
             .chain(panel_open)
             .collect::<std::collections::HashSet<String>>()
             .into_iter()
             .collect();
         for root in roots_using_dyn {
-            if !crate::pitch_analysis::assemble_dyn_orig_for_engine(
+            if !pitch_analysis::assemble_dyn_orig_for_engine(
                 &mut tl,
                 &root,
-                crate::gain::GainScope::AppOwned,
+                gain::GainScope::AppOwned,
             ) {
                 dyn_needs_analysis = true;
             }
@@ -2432,7 +2424,7 @@ fn handle_update_timeline(s: &mut EngineWorkerState, tl: TimelineState) {
     }
 
     // Schedule stretch work in background (do not block snapshot build).
-    if crate::sstretch::is_available() {
+    if hifishifter_kernel::sstretch::is_available() {
         schedule_stretch_jobs(
             &tl,
             s.sr,
@@ -2488,7 +2480,7 @@ fn handle_update_timeline(s: &mut EngineWorkerState, tl: TimelineState) {
         for clip in &tl.clips {
             if let Some(root) = root_of(&new_root_by_track, &clip.track_id) {
                 if guarded_roots.insert(root.clone()) {
-                    crate::pitch_analysis::maybe_schedule_pitch_orig(&state.timeline, &root);
+                    pitch_analysis::maybe_schedule_pitch_orig(&state.timeline, &root);
                 }
             }
         }
@@ -2499,7 +2491,7 @@ fn handle_update_timeline(s: &mut EngineWorkerState, tl: TimelineState) {
         s.sr,
         s.cache,
         s.stretch_cache,
-        crate::gain::GainScope::AppOwned,
+        gain::GainScope::AppOwned,
     );
     s.duration_frames
         .store(snap.duration_frames, Ordering::Relaxed);
@@ -2533,7 +2525,7 @@ fn handle_stretch_ready(s: &mut EngineWorkerState, key: StretchKey) {
             }
             // 重新触发 pitch_orig 组装推送
             for rt in &root_track_ids {
-                crate::pitch_analysis::maybe_schedule_pitch_orig(&state.timeline, rt);
+                pitch_analysis::maybe_schedule_pitch_orig(&state.timeline, rt);
             }
         }
     }
@@ -2544,7 +2536,7 @@ fn handle_stretch_ready(s: &mut EngineWorkerState, key: StretchKey) {
             s.sr,
             s.cache,
             s.stretch_cache,
-            crate::gain::GainScope::AppOwned,
+            gain::GainScope::AppOwned,
         );
         s.duration_frames
             .store(snap.duration_frames, Ordering::Relaxed);
@@ -2578,10 +2570,7 @@ fn handle_clip_pitch_ready(s: &mut EngineWorkerState, clip_id: String) {
                 let root_track_id = tl.resolve_root_track_id(&clip.track_id).unwrap_or_default();
                 if !root_track_id.is_empty() {
                     let state = app.state::<crate::state::AppState>();
-                    crate::pitch_analysis::maybe_schedule_pitch_orig(
-                        &state.timeline,
-                        &root_track_id,
-                    );
+                    pitch_analysis::maybe_schedule_pitch_orig(&state.timeline, &root_track_id);
                     debug_eprintln!("[engine] maybe_schedule_pitch_orig called");
                 }
             }
@@ -2595,7 +2584,7 @@ fn handle_clip_pitch_ready(s: &mut EngineWorkerState, clip_id: String) {
             s.sr,
             s.cache,
             s.stretch_cache,
-            crate::gain::GainScope::AppOwned,
+            gain::GainScope::AppOwned,
         );
         debug_eprintln!(
             "[engine] Snapshot built successfully, duration_frames={}",
@@ -2705,7 +2694,7 @@ fn handle_audio_ready(s: &mut EngineWorkerState, _key: super::types::AudioKey) {
             s.sr,
             s.cache,
             s.stretch_cache,
-            crate::gain::GainScope::AppOwned,
+            gain::GainScope::AppOwned,
         );
         s.duration_frames
             .store(snap.duration_frames, Ordering::Relaxed);
@@ -2754,7 +2743,7 @@ pub(crate) fn build_clip_pitch_data_payload(
     tl: &crate::state::TimelineState,
     clip: &crate::state::Clip,
 ) -> Option<ClipPitchDataPayload> {
-    let curve = crate::pitch_clip::build_clip_pitch_curve(tl, clip, 5.0)?;
+    let curve = pitch_clip::build_clip_pitch_curve(tl, clip, 5.0)?;
     Some(ClipPitchDataPayload {
         clip_id: curve.clip_id,
         curve_start_sec: curve.curve_start_sec,
@@ -2806,7 +2795,7 @@ fn clip_pitch_params_changed(old: &crate::state::Clip, new: &crate::state::Clip)
 fn clip_pitch_data_needs_emit(old: Option<&crate::state::Clip>, new: &crate::state::Clip) -> bool {
     // 【判据只有一份】见 `pitch_clip::clip_pitch_data_needs_emit`：插件要发同一份曲线，
     // 两边各写一份比较清单，漏项的那一边就是"移动后参考线不更新"的那一边。
-    crate::pitch_clip::clip_pitch_data_needs_emit(old, new)
+    pitch_clip::clip_pitch_data_needs_emit(old, new)
 }
 
 #[cfg(test)]

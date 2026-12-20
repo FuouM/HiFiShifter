@@ -53,7 +53,7 @@ fn shift_track_params_for_merge(
         .iter()
         .map(|(key, curve)| {
             let default_value =
-                crate::renderer::common_params::automation_curve_pad_value(kind, key);
+                hifishifter_kernel::renderer::common_params::automation_curve_pad_value(kind, key);
             (key.clone(), shift_curve(curve, delta_frames, default_value))
         })
         .collect();
@@ -433,7 +433,8 @@ fn apply_shifted_params_range(
         0.0,
     );
     for (key, curve) in entry.extra_curves.iter_mut() {
-        let default_value = crate::renderer::common_params::automation_curve_pad_value(kind, key);
+        let default_value =
+            hifishifter_kernel::renderer::common_params::automation_curve_pad_value(kind, key);
         let src = shifted
             .extra_curves
             .get(key)
@@ -446,7 +447,8 @@ fn apply_shifted_params_range(
         if entry.extra_curves.contains_key(key) {
             continue;
         }
-        let default_value = crate::renderer::common_params::automation_curve_pad_value(kind, key);
+        let default_value =
+            hifishifter_kernel::renderer::common_params::automation_curve_pad_value(kind, key);
         let mut curve = Vec::new();
         write_shifted_range(
             &mut curve,

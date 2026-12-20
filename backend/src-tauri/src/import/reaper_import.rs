@@ -2,9 +2,6 @@
 //
 // 将 reaper_parser 解析出的 ReaperData 转换为 HiFiShifter 的 TimelineState。
 
-use crate::audio_utils::try_read_audio_header_only;
-use crate::midi_import::MidiNoteEvent;
-use crate::models::PitchRange;
 use crate::reaper_parser::{
     self, item_time_to_take_env_u, reaper_fade_auto_length_sec, reaper_fade_effective_length_sec,
     reaper_fade_manual_length_sec, stretch_segments_full_cover, ReaperData, ReaperEnvelope,
@@ -13,8 +10,12 @@ use crate::reaper_parser::{
 use crate::state::{
     Clip, PitchAnalysisAlgo, TempoPointData, TimelineState, Track, TrackParamsState,
 };
-use hifishifter_kernel::midi_take::{MidiExpressionEvent, MidiExpressionKind};
+use hifishifter_kernel::audio_utils::try_read_audio_header_only;
+use hifishifter_kernel::midi_import::MidiNoteEvent;
+use hifishifter_kernel::models::PitchRange;
 use hifishifter_kernel::take_geometry::ForwardWindow;
+use hifishifter_kernel::{channel_mode, config, gain, midi_take};
+use midi_take::{MidiExpressionEvent, MidiExpressionKind};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
@@ -82,7 +83,7 @@ fn new_clip_id() -> String {
 }
 
 fn is_audio_supported(path: &str) -> bool {
-    crate::media::is_media_extension(Path::new(path))
+    hifishifter_kernel::media::is_media_extension(Path::new(path))
 }
 
 /// 将 Reaper 的线性音量倍率转换为 HiFiShifter 的增益。
@@ -96,7 +97,7 @@ fn is_audio_supported(path: &str) -> bool {
 /// REAPER 用负的 take volume 表达**相位反转**，而 HiFiShifter 没有反相概念：
 /// 负值取绝对值保留响度（既有语义，不变）。
 fn convert_volume(vol: f64) -> f32 {
-    crate::gain::clamp_gain(vol.abs() as f32)
+    gain::clamp_gain(vol.abs() as f32)
 }
 
 /// 将 REAPER fade 数组换算为（浮点形状 id, 曲率）。
@@ -297,7 +298,7 @@ fn build_audio_clip_take(
     let item_loop = if item.has_loop_token {
         item.is_loop
     } else {
-        crate::config::loop_new_clips_default()
+        config::loop_new_clips_default()
     };
     // 该 take 自身存在激活 VOLENV 时其音量钮被取代（各 take 独立判定）。
     let take_volume_overridden = take_volume_envelope_active(take);
@@ -402,15 +403,16 @@ fn build_audio_clip_take(
         playback_rate: (play_rate as f32).clamp(0.1, 10.0),
         reversed: item_reversed,
         loop_enabled: item_loop,
-        channel_mode: crate::channel_mode::TakeChannelMode::from_reaper_chanmode(take.chan_mode)
-            .raw(),
+        channel_mode: channel_mode::TakeChannelMode::from_reaper_chanmode(take.chan_mode).raw(),
         source_channels,
         // REAPER 的 `CHANMODE` 是素材自带的权威字段，不是我们的推断：封印为
         // "用户决定"，自动声道扫描永不改写（见 `channel_policy` 的生效边界表）。
         // 记下导入的原始模式，使封印可信。
-        channel_decision: Some(crate::channel_decision::ChannelDecisionRecord::user(
-            crate::channel_mode::TakeChannelMode::from_reaper_chanmode(take.chan_mode).raw(),
-        )),
+        channel_decision: Some(
+            hifishifter_kernel::channel_decision::ChannelDecisionRecord::user(
+                channel_mode::TakeChannelMode::from_reaper_chanmode(take.chan_mode).raw(),
+            ),
+        ),
         midi_note_data: None,
         midi_fill_gaps: false,
         syllable_analysis: None,
@@ -450,15 +452,13 @@ pub fn import_rpp(path: &Path, as_pitch_source: bool) -> Result<ReaperImportResu
 /// 取消来源后必须清掉（与 `ClipTake::sync_legacy_midi_mirror` 同一套语义），
 /// 否则前端的兼容读取会看到一份"不是来源、却还带着音高参考音符"的片段。
 fn apply_midi_import_pitch_source(result: &mut ReaperImportResult, as_pitch_source: bool) {
-    let source = as_pitch_source.then(hifishifter_kernel::midi_take::PitchSourceOptions::default);
+    let source = as_pitch_source.then(midi_take::PitchSourceOptions::default);
     for clip in &mut result.timeline.clips {
         let Some(data) = clip.midi_take.as_mut() else {
             continue;
         };
-        data.pitch_source = source.map_or_else(
-            Default::default,
-            hifishifter_kernel::midi_take::PitchSourceState::enabled_with,
-        );
+        data.pitch_source =
+            source.map_or_else(Default::default, midi_take::PitchSourceState::enabled_with);
         if source.is_some() {
             data.preview.enabled = false;
         }
@@ -1364,7 +1364,7 @@ fn process_item(
     let item_loop = if item.has_loop_token {
         item.is_loop
     } else {
-        crate::config::loop_new_clips_default()
+        config::loop_new_clips_default()
     };
     let s_offs = take.s_offs; // source offset (seconds)
 
@@ -1527,10 +1527,8 @@ fn process_item(
                 clip_playback_rate: 1.0,
                 reversed: item_reversed,
                 // 活跃 take 的声道模式（REAPER CHANMODE → 本工程 0..=4）。
-                channel_mode: crate::channel_mode::TakeChannelMode::from_reaper_chanmode(
-                    take.chan_mode,
-                )
-                .raw(),
+                channel_mode: channel_mode::TakeChannelMode::from_reaper_chanmode(take.chan_mode)
+                    .raw(),
                 source_channels: source_channels_hdr,
                 loop_enabled: item_loop,
                 // REAPER SNAPOFFS = 相对 item 起点的偏移（项目时间轴秒）。
@@ -1727,7 +1725,7 @@ fn process_item(
             reversed: item_reversed,
             // 活跃 take 的声道模式占位：sync_take_from_flat 会把该投影写回
             // 活跃 take，故必须取活跃 take 的真实值而非 0。
-            channel_mode: crate::channel_mode::TakeChannelMode::from_reaper_chanmode(
+            channel_mode: channel_mode::TakeChannelMode::from_reaper_chanmode(
                 active_take_chan_mode,
             )
             .raw(),
@@ -1924,7 +1922,6 @@ fn overwrite_accum_span(
 /// 时间映射：u = (t − item_start) × take_rate（全局仿射，与拉伸分段无关；
 /// 帧范围 = item 时间线跨度）。音高 = 静态偏移 + PITCHENV 采样（半音，
 /// 叠加语义）；volume/pan 采样值进入轨道曲线；MUTEENV 进入内部门控 key。
-#[allow(clippy::too_many_arguments)]
 fn write_take_envelope_frames(
     pitch_accum: &mut Vec<PitchFrameAccumulator>,
     curves_accum: &mut CurveAccum,
@@ -2086,7 +2083,7 @@ pub(crate) fn build_extra_curves_from_accum(
                     }
                 }
             }
-            let value = crate::gain::clamp_gain(value as f32);
+            let value = gain::clamp_gain(value as f32);
             if (value - 1.0).abs() > 1e-6 {
                 non_default = true;
             }
@@ -2486,7 +2483,7 @@ fn process_midi_item(
         extra_params: None,
         formant_morph: None,
         midi_take: Some({
-            let mut data = hifishifter_kernel::midi_take::MidiTakeData::from_legacy_notes(
+            let mut data = midi_take::MidiTakeData::from_legacy_notes(
                 notes.clone(),
                 false,
                 "MIDI".to_string(),

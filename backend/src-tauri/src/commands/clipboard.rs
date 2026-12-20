@@ -21,10 +21,12 @@ pub fn write_clipboard_text(text: String) -> Value {
         "write_clipboard_text",
         json!({ "ok": false, "error": "panic in command: write_clipboard_text" }),
         || {
-            if let Err(reason) = crate::system_clipboard::validate_clipboard_text(&text) {
+            if let Err(reason) =
+                hifishifter_clipboard::system_clipboard::validate_clipboard_text(&text)
+            {
                 return json!({ "ok": false, "error": reason });
             }
-            match crate::system_clipboard::write_text(&text) {
+            match hifishifter_clipboard::system_clipboard::write_text(&text) {
                 Ok(()) => json!({ "ok": true }),
                 Err(error) => json!({ "ok": false, "error": error }),
             }
@@ -43,13 +45,15 @@ pub fn write_system_clipboard_object(payload: String, text_summary: Option<Strin
                 .unwrap_or_else(|| "HiFiShifter data copied. Paste in HiFiShifter.".to_string());
             // 单剪贴板纪律：本次写入替换整个逻辑剪贴板（时间轴 Clip 载荷随
             // empty() 一并清除），最后复制的获胜。
-            match crate::system_clipboard::write_bytes(payload.as_bytes(), &summary) {
+            match hifishifter_clipboard::system_clipboard::write_bytes(payload.as_bytes(), &summary)
+            {
                 Ok(()) => {
                     // 记录缓存（clipboard_kind 探测与可用性轮询的快速路径）：
                     // 参数线载荷占据槽位，时间轴可用性判定为不可用（counts 0）。
-                    if let Some(seq) = crate::system_clipboard::clipboard_seq_num() {
-                        crate::system_clipboard::write_clipboard_cache(
-                            crate::system_clipboard::ClipboardCacheEntry {
+                    if let Some(seq) = hifishifter_clipboard::system_clipboard::clipboard_seq_num()
+                    {
+                        hifishifter_clipboard::system_clipboard::write_clipboard_cache(
+                            hifishifter_clipboard::system_clipboard::ClipboardCacheEntry {
                                 seq,
                                 hifi_kind: Some("param".to_string()),
                                 hifi_clip_count: 0,
@@ -73,7 +77,7 @@ pub fn read_system_clipboard_object() -> Value {
     common::guard_command(
         "read_system_clipboard_object",
         json!({ "ok": false, "error": "panic in command: read_system_clipboard_object" }),
-        || match crate::system_clipboard::read_bytes() {
+        || match hifishifter_clipboard::system_clipboard::read_bytes() {
             Ok(Some(bytes)) => match String::from_utf8(bytes) {
                 Ok(text) => json!({ "ok": true, "available": true, "payload": text }),
                 // 二进制载荷（如时间轴 MessagePack）对本读取方等价于

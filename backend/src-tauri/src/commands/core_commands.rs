@@ -19,7 +19,9 @@ pub fn ping() -> serde_json::Value {
 }
 
 #[tauri::command(rename_all = "camelCase")]
-pub fn get_runtime_info(state: State<'_, AppState>) -> crate::models::RuntimeInfoPayload {
+pub fn get_runtime_info(
+    state: State<'_, AppState>,
+) -> hifishifter_kernel::models::RuntimeInfoPayload {
     common::guarded("get_runtime_info", || core::get_runtime_info(state))
 }
 
@@ -75,7 +77,9 @@ pub fn set_ui_locale(state: State<'_, AppState>, locale: String) -> serde_json::
 }
 
 #[tauri::command(rename_all = "camelCase")]
-pub fn get_timeline_state(state: State<'_, AppState>) -> crate::models::TimelineStatePayload {
+pub fn get_timeline_state(
+    state: State<'_, AppState>,
+) -> hifishifter_kernel::models::TimelineStatePayload {
     {
         // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
         // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
@@ -94,7 +98,9 @@ pub fn get_timeline_state(state: State<'_, AppState>) -> crate::models::Timeline
 /// 轮询瘦身的现成入口（直接套用 lite payload 会清掉上述字段，需前端按字段
 /// 合并后才能启用）。
 #[tauri::command(rename_all = "camelCase")]
-pub fn get_timeline_state_lite(state: State<'_, AppState>) -> crate::models::TimelineStatePayload {
+pub fn get_timeline_state_lite(
+    state: State<'_, AppState>,
+) -> hifishifter_kernel::models::TimelineStatePayload {
     {
         // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
         // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
@@ -132,7 +138,9 @@ pub fn set_transport(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-pub fn undo_timeline(state: State<'_, AppState>) -> crate::models::TimelineStatePayload {
+pub fn undo_timeline(
+    state: State<'_, AppState>,
+) -> hifishifter_kernel::models::TimelineStatePayload {
     {
         // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
         // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
@@ -145,7 +153,9 @@ pub fn undo_timeline(state: State<'_, AppState>) -> crate::models::TimelineState
 }
 
 #[tauri::command(rename_all = "camelCase")]
-pub fn redo_timeline(state: State<'_, AppState>) -> crate::models::TimelineStatePayload {
+pub fn redo_timeline(
+    state: State<'_, AppState>,
+) -> hifishifter_kernel::models::TimelineStatePayload {
     {
         // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
         // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
@@ -163,7 +173,10 @@ pub fn redo_timeline(state: State<'_, AppState>) -> crate::models::TimelineState
 /// Tauri handler 表仍只有 `undo_timeline` / `redo_timeline`：每一次 Ctrl+Z 都是
 /// `Command history_step not found`。两个宿主（Tauri / plugin）必须回答同一张表。
 #[tauri::command(rename_all = "camelCase")]
-pub fn history_step(state: State<'_, AppState>, delta: i64) -> crate::models::TimelineStatePayload {
+pub fn history_step(
+    state: State<'_, AppState>,
+    delta: i64,
+) -> hifishifter_kernel::models::TimelineStatePayload {
     {
         common::guard_command(
             "history_step",
@@ -182,7 +195,7 @@ pub fn history_step(state: State<'_, AppState>, delta: i64) -> crate::models::Ti
 pub fn history_seek(
     state: State<'_, AppState>,
     position: usize,
-) -> crate::models::TimelineStatePayload {
+) -> hifishifter_kernel::models::TimelineStatePayload {
     {
         common::guard_command(
             "history_seek",
@@ -196,7 +209,7 @@ pub fn history_seek(
 pub fn begin_undo_group(
     state: State<'_, AppState>,
     label: Option<String>,
-) -> crate::models::TimelineStatePayload {
+) -> hifishifter_kernel::models::TimelineStatePayload {
     {
         // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
         // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
@@ -241,7 +254,7 @@ pub fn set_project_save_undo_history(
 pub fn set_history_position(
     state: State<'_, AppState>,
     position: usize,
-) -> crate::models::TimelineStatePayload {
+) -> hifishifter_kernel::models::TimelineStatePayload {
     {
         // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
         // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。

@@ -59,7 +59,10 @@ impl McpRuntimeHost for TauriRuntimeHost<'_> {
         crate::commands::playback::ensure_render_pass_running(self.0);
     }
     fn schedule_pitch_analysis(&self, root_track_id: &str) {
-        crate::pitch_analysis::maybe_schedule_pitch_orig(&self.state().timeline, root_track_id);
+        hifishifter_kernel::pitch_analysis::maybe_schedule_pitch_orig(
+            &self.state().timeline,
+            root_track_id,
+        );
     }
 
     fn request_clip_pitch_analysis(&self) {

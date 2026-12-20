@@ -34,7 +34,7 @@ pub(super) fn get_param_frames(
     stride: Option<u32>,
     binary: Option<bool>,
     with_sentinel: Option<bool>,
-) -> crate::models::ParamFramesPayload {
+) -> hifishifter_kernel::models::ParamFramesPayload {
     params::get_param_frames(
         &*state,
         track_id,
@@ -91,7 +91,7 @@ pub(super) fn get_static_param(
     state: State<'_, AppState>,
     track_id: String,
     param: String,
-) -> crate::models::StaticParamValuePayload {
+) -> hifishifter_kernel::models::StaticParamValuePayload {
     params::get_static_param(&*state, track_id, param)
 }
 /// 写静态参数，独立设备更新保持既有路径。

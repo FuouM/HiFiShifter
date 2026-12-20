@@ -133,7 +133,7 @@ fn chanmode_import_maps_standard_and_degrades_multichannel() {
 
 #[test]
 fn chanmode_export_writes_raw_value() {
-    use crate::channel_mode::TakeChannelMode;
+    use hifishifter_kernel::channel_mode::TakeChannelMode;
     for raw in 0..=4i32 {
         assert_eq!(TakeChannelMode::to_reaper_chanmode(raw), raw);
     }

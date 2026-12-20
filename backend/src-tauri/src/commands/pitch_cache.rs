@@ -16,18 +16,18 @@
 /// 各模块只负责清自己的状态，这里做编排 —— 新增缓存时**必须**在此登记，
 /// 否则又会变成"切换工程不释放"的一处遗漏。
 pub(super) fn clear_pitch_analysis_caches() {
-    let before = crate::pitch_clip::pitch_cache_memory_stats();
+    let before = hifishifter_kernel::pitch_clip::pitch_cache_memory_stats();
 
-    let generation = crate::pitch_clip::clear_pitch_analysis_state();
+    let generation = hifishifter_kernel::pitch_clip::clear_pitch_analysis_state();
     // 渲染阶段的 chunk 推理缓存：key 只含 (clip_id, mel_start)，无界，随音高/合成
     // 参数变化失效。工程切换后旧 clip_id 不会再来失效请求，必须整体清空。
-    crate::renderer::hifigan::clear_chunk_cache();
+    hifishifter_kernel::renderer::hifigan::clear_chunk_cache();
     // 渲染状态表按 clip_id 索引，同样是"只增不减"。
-    crate::clip_rendering_state::clear_all_clip_rendering_state();
+    hifishifter_kernel::clip_rendering_state::clear_all_clip_rendering_state();
     // 共振峰重建代次表按 clip_id 索引，只增不减。
-    crate::formant_cache::clear_formant_rebuild_generations();
+    hifishifter_kernel::formant_cache::clear_formant_rebuild_generations();
 
-    let after = crate::pitch_clip::pitch_cache_memory_stats();
+    let after = hifishifter_kernel::pitch_clip::pitch_cache_memory_stats();
     // 只报真实存在过的驻留：切换工程时若缓存本就为空，不该刷无意义的日志。
     if before.entries > 0 || before.inflight > 0 {
         log::warn!(

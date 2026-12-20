@@ -1,7 +1,7 @@
-use crate::config::RecordingSettings;
-use crate::models::TimelineStatePayload;
 use crate::recording::{self, RecordingFinishedInfo};
 use crate::state::AppState;
+use hifishifter_kernel::config::RecordingSettings;
+use hifishifter_kernel::models::TimelineStatePayload;
 use hifishifter_kernel::sync::MutexExt;
 use tauri::State;
 
@@ -78,11 +78,11 @@ fn import_finished_recording(
 ) -> Result<TimelineStatePayload, String> {
     // 导入声道策略判定：必须在取 timeline 锁之前完成（智能模式会解码音频）。
     // 单声道录音（channels < 2）直接返回 Keep，不产生任何解码开销。
-    let channel_decision = crate::channel_policy::precompute_decision(
+    let channel_decision = hifishifter_kernel::channel_policy::precompute_decision(
         Some(std::path::Path::new(&finished.output_path)),
         Some(finished.channels),
         None,
-        &crate::config::channel_import_policy(),
+        &hifishifter_kernel::config::channel_import_policy(),
     );
 
     let mut timeline = state.timeline.lock_or_recover();

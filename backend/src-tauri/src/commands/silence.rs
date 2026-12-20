@@ -13,11 +13,11 @@ use std::collections::HashSet;
 
 use tauri::State;
 
-use crate::models::{
+use crate::state::{AppState, SilenceRemovalAction, TimelineState};
+use hifishifter_kernel::models::{
     ClipSilenceReportPayload, RemoveSilenceResultPayload, SilenceAnalyzeResultPayload,
     SilenceDetectOptionsPayload, SilenceRegionPayload, TimelineStatePayload,
 };
-use crate::state::{AppState, SilenceRemovalAction, TimelineState};
 
 /// 检测选项载荷 → 分析选项。
 fn detect_options(p: &SilenceDetectOptionsPayload) -> crate::silence_detect::SilenceDetectOptions {
@@ -285,7 +285,7 @@ pub(super) fn remove_clip_silence(
 
     // 4) 受影响根轨道调度音高重分析。
     for root_id in &outcome.touched_root_track_ids {
-        crate::pitch_analysis::maybe_schedule_pitch_orig(&state.timeline, root_id);
+        hifishifter_kernel::pitch_analysis::maybe_schedule_pitch_orig(&state.timeline, root_id);
     }
 
     RemoveSilenceResultPayload {

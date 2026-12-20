@@ -1115,7 +1115,6 @@ fn lock_host_processor_flight<'a>(
 /// 因此本函数不需要、也不应该另立零点（round8 方案 §1 的 R1–R4 曾被怀疑是
 /// "分割后曲线偏移"的根因，逐条查证后结论是它们本来就自洽；真正的偏移在
 /// 投影侧，见 `parameter_atlas.rs` 的 `CurveDomain`）。
-#[allow(clippy::too_many_arguments)]
 fn apply_host_pitch_edit(
     timeline: &TimelineState,
     clip: &crate::state::Clip,

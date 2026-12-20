@@ -8,7 +8,7 @@ use tauri::{Manager, State};
 /// `apply` 会重建 ORT 会话（CoreML 单模型 0.4~1.2s）—— 前端挂载即调本命令，
 /// 同步执行会把首帧卡在主线程上。放阻塞线程池；磁盘 JSON 很小，代价可忽略。
 #[tauri::command(rename_all = "camelCase")]
-pub async fn get_ui_settings(app: tauri::AppHandle) -> crate::config::UiSettings {
+pub async fn get_ui_settings(app: tauri::AppHandle) -> hifishifter_kernel::config::UiSettings {
     match tauri::async_runtime::spawn_blocking(move || {
         let state: State<'_, AppState> = app.state();
         ui_settings::get_ui_settings(state)
@@ -18,7 +18,7 @@ pub async fn get_ui_settings(app: tauri::AppHandle) -> crate::config::UiSettings
         Ok(result) => result,
         Err(join_error) => {
             log::error!("get_ui_settings join failed: {join_error}");
-            crate::config::UiSettings::default()
+            hifishifter_kernel::config::UiSettings::default()
         }
     }
 }

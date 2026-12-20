@@ -1,7 +1,7 @@
 //! Native cross-process timeline clipboard commands.
 //!
 //! The data is a msgpack-encoded `ProjectFragment` transported through
-//! `crate::system_clipboard`.  Copying happens in the backend so no WebView
+//! `hifishifter_clipboard::system_clipboard`.  Copying happens in the backend so no WebView
 //! clipboard permission is required, and pasting works across two running
 //! HiFiShifter processes.
 //!
@@ -15,7 +15,7 @@ use crate::project_fragment::{
     FragmentTrackPlacement, ProjectFragment, ProjectFragmentKind,
 };
 use crate::state::AppState;
-use crate::system_clipboard::{self, ClipboardCacheEntry};
+use hifishifter_clipboard::system_clipboard::{self, ClipboardCacheEntry};
 use hifishifter_kernel::sync::MutexExt;
 use serde_json::json;
 
@@ -133,10 +133,10 @@ fn schedule_dyn_orig_for_roots(
     roots.sort_unstable();
     roots.dedup();
     for root in &roots {
-        let _ = crate::pitch_analysis::maybe_schedule_dyn_orig(
+        let _ = hifishifter_kernel::pitch_analysis::maybe_schedule_dyn_orig(
             &state.timeline,
             root,
-            crate::gain::GainScope::AppOwned,
+            hifishifter_kernel::gain::GainScope::AppOwned,
         );
     }
 }
@@ -343,8 +343,8 @@ fn paste_fragment(
                 .map(|root| affected_roots.contains(root))
                 .unwrap_or(false)
             {
-                crate::synth_clip_cache::invalidate_clip_all_caches(&clip.id);
-                crate::formant_cache::invalidate_formant_cache_for_clip(&clip.id);
+                hifishifter_kernel::synth_clip_cache::invalidate_clip_all_caches(&clip.id);
+                hifishifter_kernel::formant_cache::invalidate_formant_cache_for_clip(&clip.id);
             }
         }
         state.audio_engine.update_timeline(tl.clone());
@@ -371,11 +371,14 @@ fn paste_fragment(
         // pasted pitch edits render correctly even before the next reopen.
         if fragment.kind == ProjectFragmentKind::Clips {
             for root_id in &affected_roots {
-                crate::pitch_analysis::maybe_schedule_pitch_orig(&state.timeline, root_id);
+                hifishifter_kernel::pitch_analysis::maybe_schedule_pitch_orig(
+                    &state.timeline,
+                    root_id,
+                );
             }
         }
         for root_id in &midi_root_tracks {
-            crate::pitch_analysis::maybe_schedule_pitch_orig(&state.timeline, root_id);
+            hifishifter_kernel::pitch_analysis::maybe_schedule_pitch_orig(&state.timeline, root_id);
         }
         if let Some(handle) = state.app_handle.get() {
             crate::commands::playback::request_background_render(handle);

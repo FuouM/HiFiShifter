@@ -6,8 +6,8 @@
 // 全部 ORT 会话，成本很高（CoreML 单个模型重编译就要 0.4~1.2s），因此这里
 // 用 `apply_ort_ep_settings()` 做去重，只在取值真正变化时重建。
 
-use crate::config::UiSettings;
 use crate::state::AppState;
+use hifishifter_kernel::config::UiSettings;
 use hifishifter_kernel::sync::MutexExt;
 use tauri::State;
 
@@ -26,7 +26,7 @@ pub(crate) fn merge_ui_settings_patch(
 
 pub(super) fn get_ui_settings(state: State<'_, AppState>) -> UiSettings {
     let mut settings = if let Some(dir) = state.config_dir.get() {
-        crate::config::load_ui_settings(dir)
+        hifishifter_kernel::config::load_ui_settings(dir)
     } else {
         UiSettings::default()
     };
@@ -134,7 +134,7 @@ pub(super) fn save_ui_settings(
     if ep_changed || effective_stretch_changed {
         let timeline = state.timeline.lock_or_recover().clone();
         for clip in &timeline.clips {
-            crate::synth_clip_cache::invalidate_clip_all_caches(&clip.id);
+            hifishifter_kernel::synth_clip_cache::invalidate_clip_all_caches(&clip.id);
         }
         state.audio_engine.update_timeline(timeline);
         if let Some(handle) = state.app_handle.get() {
@@ -166,7 +166,7 @@ fn prefs_dir(state: &State<'_, AppState>) -> Option<std::path::PathBuf> {
 
 pub(super) fn ui_kv_dump(state: State<'_, AppState>) -> std::collections::BTreeMap<String, String> {
     match prefs_dir(&state) {
-        Some(dir) => crate::config::load_frontend_prefs(&dir),
+        Some(dir) => hifishifter_kernel::config::load_frontend_prefs(&dir),
         None => Default::default(),
     }
 }
@@ -176,7 +176,7 @@ pub(super) fn ui_kv_put(
     patch: std::collections::BTreeMap<String, String>,
 ) -> std::collections::BTreeMap<String, String> {
     match prefs_dir(&state) {
-        Some(dir) => crate::config::save_frontend_prefs(&dir, &patch),
+        Some(dir) => hifishifter_kernel::config::save_frontend_prefs(&dir, &patch),
         // 【为什么与 dump/delete 同口径】配置目录缺失时返回**空表**：调用方
         // （前端）把返回值当作"当前生效的偏好表"—— 回传入参 patch 会让它
         // 误以为写入成功且已有值。存不下就是存不下，如实返回空并留痕。
@@ -192,7 +192,7 @@ pub(super) fn ui_kv_delete(
     keys: Vec<String>,
 ) -> std::collections::BTreeMap<String, String> {
     match prefs_dir(&state) {
-        Some(dir) => crate::config::delete_frontend_prefs(&dir, &keys),
+        Some(dir) => hifishifter_kernel::config::delete_frontend_prefs(&dir, &keys),
         None => Default::default(),
     }
 }

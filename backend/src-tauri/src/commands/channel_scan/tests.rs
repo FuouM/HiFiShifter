@@ -1,7 +1,7 @@
 use super::*;
-use crate::channel_decision::ChannelDecisionRecord;
-use crate::config::ChannelImportPolicy;
 use crate::state::ClipTake;
+use hifishifter_kernel::channel_decision::ChannelDecisionRecord;
+use hifishifter_kernel::config::ChannelImportPolicy;
 
 /// 写一个临时 WAV；`identical` 为 true 时 L == R（假立体声）。
 fn write_wav(name: &str, identical: bool, seconds: u32) -> std::path::PathBuf {

@@ -1,8 +1,9 @@
-use crate::audio_utils::try_read_wav_info;
-use crate::models::{ProcessAudioPayload, SynthesizePayload};
 use crate::state::AppState;
 use chrono::Local;
+use hifishifter_kernel::audio_utils::try_read_wav_info;
 use hifishifter_kernel::sync::MutexExt;
+use hifishifter_kernel::{config, encode, gain, mixdown, models, time_stretch};
+use models::{ProcessAudioPayload, SynthesizePayload};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -73,10 +74,10 @@ pub(crate) struct ExportAudioRequest {
     pub bit_depth: Option<u32>,
     /// 输出格式（"wav" | "mp3" | "flac"）。缺省时按旧协议走 bit_depth → WAV。
     #[serde(default)]
-    pub format: Option<crate::encode::OutputFormat>,
+    pub format: Option<encode::OutputFormat>,
     /// 完整编码参数包（含三格式各自的参数）。缺省时其余参数取持久化设置。
     #[serde(default)]
-    pub encoder: Option<crate::encode::OutputSpec>,
+    pub encoder: Option<encode::OutputSpec>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -88,7 +89,7 @@ pub(crate) struct QuickExportSelectedClipsRequest {
     pub file_name: String,
     /// 可选输出格式；缺省时使用持久化设置中的格式。
     #[serde(default)]
-    pub format: Option<crate::encode::OutputFormat>,
+    pub format: Option<encode::OutputFormat>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -114,9 +115,9 @@ pub(crate) struct ExportAudioDefaultsPayload {
     pub sample_rate: u32,
     pub bit_depth: u32,
     /// 持久化的输出格式（"wav" | "mp3" | "flac"）。
-    pub format: crate::encode::OutputFormat,
+    pub format: encode::OutputFormat,
     /// 持久化的完整编码参数包。
-    pub encoder: crate::encode::OutputSpec,
+    pub encoder: encode::OutputSpec,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -182,7 +183,7 @@ pub(super) fn cancel_export_audio() -> serde_json::Value {
 
 // ===================== model / processing / synthesis =====================
 
-pub(super) fn load_default_model(state: State<'_, AppState>) -> crate::models::ModelConfigPayload {
+pub(super) fn load_default_model(state: State<'_, AppState>) -> models::ModelConfigPayload {
     {
         let mut rt = state.runtime.lock_or_recover();
         rt.model_loaded = true;
@@ -193,7 +194,7 @@ pub(super) fn load_default_model(state: State<'_, AppState>) -> crate::models::M
 pub(super) fn load_model(
     state: State<'_, AppState>,
     model_dir: String,
-) -> crate::models::ModelConfigPayload {
+) -> models::ModelConfigPayload {
     let _ = model_dir;
     {
         let mut rt = state.runtime.lock_or_recover();
@@ -225,18 +226,18 @@ pub(super) fn process_audio(state: State<'_, AppState>, audio_path: String) -> P
 
     ProcessAudioPayload {
         ok: true,
-        audio: Some(crate::models::ProcessedAudio {
+        audio: Some(models::ProcessedAudio {
             path: audio_path,
             sample_rate,
             duration_sec,
         }),
-        feature: Some(crate::models::AudioFeature {
+        feature: Some(models::AudioFeature {
             mel_shape: None,
             f0_frames: None,
             segment_count: None,
             segments_preview: None,
             waveform_preview,
-            pitch_range: Some(crate::models::PitchRange {
+            pitch_range: Some(models::PitchRange {
                 min: -24.0,
                 max: 24.0,
             }),
@@ -249,7 +250,7 @@ pub(super) fn synthesize(state: State<'_, AppState>) -> SynthesizePayload {
     // 删除上一次的 synth 临时文件，避免磁盘泄漏
     {
         let rt = state.runtime.lock_or_recover();
-        crate::temp_manager::remove_old_synth_temp(rt.synthesized_wav_path.as_deref());
+        hifishifter_kernel::temp_manager::remove_old_synth_temp(rt.synthesized_wav_path.as_deref());
     }
 
     let out_path = match new_temp_wav_path("synth") {
@@ -306,23 +307,23 @@ pub(super) fn save_synthesized(
     let timeline = state.timeline.lock_or_recover().clone();
 
     // 2. 构造与分轨导出完全一致的高质量渲染选项
-    let opts = crate::mixdown::MixdownOptions {
+    let opts = mixdown::MixdownOptions {
         sample_rate: 44100,
         start_sec: 0.0,
         end_sec: None,
-        stretch: crate::time_stretch::resolved_external_stretch_algorithm(),
+        stretch: time_stretch::resolved_external_stretch_algorithm(),
         apply_pitch_edit: true,
         // 旧"保存合成结果"接口：固定 32-bit float WAV，行为与重构前一致。
-        output: crate::encode::OutputSpec::wav_32f(),
-        quality_preset: crate::mixdown::QualityPreset::Export,
+        output: encode::OutputSpec::wav_32f(),
+        quality_preset: mixdown::QualityPreset::Export,
         cancel_flag: None,
         progress: None,
         cache_stats: None,
-        gain_scope: crate::gain::GainScope::AppOwned,
+        gain_scope: gain::GainScope::AppOwned,
     };
 
     // 3. 直接调用 mixdown 模块进行高质量重新渲染并写入目标路径
-    match crate::mixdown::render_mixdown_to_file(&timeline, out_path, opts) {
+    match mixdown::render_mixdown_to_file(&timeline, out_path, opts) {
         Ok(result) => {
             let num_samples = (result.duration_sec * result.sample_rate as f64)
                 .round()
@@ -444,22 +445,22 @@ pub(super) fn save_separated(state: State<'_, AppState>, output_dir: String) -> 
         );
         let out_path = out_dir.join(&file_name);
 
-        let opts = crate::mixdown::MixdownOptions {
+        let opts = mixdown::MixdownOptions {
             sample_rate: 44100,
             start_sec: 0.0,
             end_sec: None,
-            stretch: crate::time_stretch::resolved_external_stretch_algorithm(),
+            stretch: time_stretch::resolved_external_stretch_algorithm(),
             apply_pitch_edit: true,
             // 旧分轨导出接口：固定 32-bit float WAV，行为与重构前一致。
-            output: crate::encode::OutputSpec::wav_32f(),
-            quality_preset: crate::mixdown::QualityPreset::Export,
+            output: encode::OutputSpec::wav_32f(),
+            quality_preset: mixdown::QualityPreset::Export,
             cancel_flag: None,
             progress: None,
             cache_stats: None,
-            gain_scope: crate::gain::GainScope::AppOwned,
+            gain_scope: gain::GainScope::AppOwned,
         };
 
-        match crate::mixdown::render_mixdown_to_file(&sub_tl, &out_path, opts) {
+        match mixdown::render_mixdown_to_file(&sub_tl, &out_path, opts) {
             Ok(result) => {
                 let num_samples = (result.duration_sec * result.sample_rate as f64)
                     .round()
@@ -510,37 +511,35 @@ fn normalize_mp3_bitrate(value: u32) -> u32 {
 }
 
 /// 从持久化设置组装导出编码描述；未知 / 缺失字段宽松回退默认值。
-pub(super) fn persisted_output_spec(
-    settings: &crate::config::ExportSettings,
-) -> crate::encode::OutputSpec {
-    use crate::encode::{FlacBitDepth, Mp3BitrateMode};
-    let mut spec = crate::encode::OutputSpec::default();
+pub(super) fn persisted_output_spec(settings: &config::ExportSettings) -> encode::OutputSpec {
+    use encode::{FlacBitDepth, Mp3BitrateMode};
+    let mut spec = encode::OutputSpec::default();
 
     if let Some(value) = settings
         .format
         .as_deref()
-        .and_then(crate::encode::OutputFormat::from_name)
+        .and_then(encode::OutputFormat::from_name)
     {
         spec.format = value;
     }
     if let Some(value) = settings
         .channel_mode
         .as_deref()
-        .and_then(crate::encode::ChannelMode::from_name)
+        .and_then(encode::ChannelMode::from_name)
     {
         spec.channel_mode = value;
     }
     if let Some(value) = settings
         .dither
         .as_deref()
-        .and_then(crate::encode::DitherMode::from_name)
+        .and_then(encode::DitherMode::from_name)
     {
         spec.dither = value;
     }
     spec.wav.bit_depth = match settings.bit_depth {
-        16 => crate::encode::WavBitDepth::I16,
-        24 => crate::encode::WavBitDepth::I24,
-        _ => crate::encode::WavBitDepth::F32,
+        16 => encode::WavBitDepth::I16,
+        24 => encode::WavBitDepth::I24,
+        _ => encode::WavBitDepth::F32,
     };
 
     match settings
@@ -595,18 +594,18 @@ pub(super) fn persisted_output_spec(
 /// - 两者都缺（旧前端 / 旧调用方）→ bit_depth 驱动的 WAV，行为与重构前一致。
 pub(super) fn resolve_output_spec(
     request: &ExportAudioRequest,
-    settings: &crate::config::ExportSettings,
-) -> crate::encode::OutputSpec {
+    settings: &config::ExportSettings,
+) -> encode::OutputSpec {
     if let Some(encoder) = &request.encoder {
         let mut spec = encoder.clone();
         if let Some(format) = request.format {
             spec.format = format;
         }
         match &mut spec.mp3.mode {
-            crate::encode::Mp3BitrateMode::Cbr { bitrate_kbps } => {
+            encode::Mp3BitrateMode::Cbr { bitrate_kbps } => {
                 *bitrate_kbps = normalize_mp3_bitrate(*bitrate_kbps);
             }
-            crate::encode::Mp3BitrateMode::Vbr { quality_index } => {
+            encode::Mp3BitrateMode::Vbr { quality_index } => {
                 *quality_index = (*quality_index).min(MP3_VBR_QUALITY_MAX);
             }
         }
@@ -618,28 +617,25 @@ pub(super) fn resolve_output_spec(
         spec.format = format;
         return spec;
     }
-    crate::encode::OutputSpec::wav_legacy(request.bit_depth.unwrap_or(32))
+    encode::OutputSpec::wav_legacy(request.bit_depth.unwrap_or(32))
 }
 
 /// 把编码描述写回持久化设置（导出成功时调用）。
-fn apply_output_spec_to_settings(
-    settings: &mut crate::config::ExportSettings,
-    spec: &crate::encode::OutputSpec,
-) {
+fn apply_output_spec_to_settings(settings: &mut config::ExportSettings, spec: &encode::OutputSpec) {
     settings.format = Some(spec.format.as_name().to_string());
     settings.channel_mode = Some(spec.channel_mode.as_name().to_string());
     settings.dither = Some(spec.dither.as_name().to_string());
     settings.bit_depth = match spec.wav.bit_depth {
-        crate::encode::WavBitDepth::I16 => 16,
-        crate::encode::WavBitDepth::I24 => 24,
-        crate::encode::WavBitDepth::F32 => 32,
+        encode::WavBitDepth::I16 => 16,
+        encode::WavBitDepth::I24 => 24,
+        encode::WavBitDepth::F32 => 32,
     };
     match spec.mp3.mode {
-        crate::encode::Mp3BitrateMode::Cbr { bitrate_kbps } => {
+        encode::Mp3BitrateMode::Cbr { bitrate_kbps } => {
             settings.mp3_mode = Some("cbr".to_string());
             settings.mp3_bitrate_kbps = Some(bitrate_kbps);
         }
-        crate::encode::Mp3BitrateMode::Vbr { quality_index } => {
+        encode::Mp3BitrateMode::Vbr { quality_index } => {
             settings.mp3_mode = Some("vbr".to_string());
             settings.mp3_vbr_quality_index = Some(quality_index);
         }
@@ -647,8 +643,8 @@ fn apply_output_spec_to_settings(
     settings.mp3_tags = Some(spec.mp3.tags.clone());
     settings.flac_bit_depth = Some(
         match spec.flac.bit_depth {
-            crate::encode::FlacBitDepth::I16 => "i16",
-            crate::encode::FlacBitDepth::I24 => "i24",
+            encode::FlacBitDepth::I16 => "i16",
+            encode::FlacBitDepth::I24 => "i24",
         }
         .to_string(),
     );
@@ -667,7 +663,7 @@ pub(super) fn get_export_audio_defaults(state: State<'_, AppState>) -> ExportAud
     let export_settings = state
         .config_dir
         .get()
-        .map(|config_dir| crate::config::load_export_settings(config_dir))
+        .map(|config_dir| config::load_export_settings(config_dir))
         .unwrap_or_default();
 
     let project_output_dir = export_settings
@@ -732,7 +728,7 @@ pub(super) fn preview_export_audio_plan(
     let export_settings = state
         .config_dir
         .get()
-        .map(|config_dir| crate::config::load_export_settings(config_dir))
+        .map(|config_dir| config::load_export_settings(config_dir))
         .unwrap_or_default();
     let output_format = resolve_output_spec(&request, &export_settings).format;
 
@@ -885,7 +881,7 @@ pub(super) fn export_audio_advanced(
     let export_settings = state
         .config_dir
         .get()
-        .map(|config_dir| crate::config::load_export_settings(config_dir))
+        .map(|config_dir| config::load_export_settings(config_dir))
         .unwrap_or_default();
     let output_spec = resolve_output_spec(&request, &export_settings);
     let requested_sample_rate = normalize_export_sample_rate(request.sample_rate.unwrap_or(44_100));
@@ -992,21 +988,21 @@ pub(super) fn export_audio_advanced(
 
             let app_handle_for_progress = state.app_handle.get().cloned();
             // 复用/回填统计：随结果返回，供界面与日志报告"复用了 N 个片段"。
-            let cache_stats = Arc::new(crate::mixdown::MixdownCacheStats::default());
-            let opts = crate::mixdown::MixdownOptions {
+            let cache_stats = Arc::new(mixdown::MixdownCacheStats::default());
+            let opts = mixdown::MixdownOptions {
                 sample_rate: requested_sample_rate,
                 start_sec,
                 end_sec,
-                stretch: crate::time_stretch::resolved_external_stretch_algorithm(),
+                stretch: time_stretch::resolved_external_stretch_algorithm(),
                 apply_pitch_edit: true,
                 output: output_spec.clone(),
-                quality_preset: crate::mixdown::QualityPreset::Export,
+                quality_preset: mixdown::QualityPreset::Export,
                 cancel_flag: Some(cancel_flag.clone()),
                 // 细粒度进度：mixdown 内部按"已完成 clip + clip 内帧比例"上报，
                 // 这里转成 export_audio_progress 事件（project 模式只有一个输出，
                 // 故 current/total 恒为 1/1）。
                 progress: app_handle_for_progress.map(|handle| {
-                    crate::mixdown::ProgressCallback::new(move |progress: f64| {
+                    mixdown::ProgressCallback::new(move |progress: f64| {
                         let _ = handle.emit(
                             "export_audio_progress",
                             ExportAudioProgressEvent {
@@ -1020,10 +1016,10 @@ pub(super) fn export_audio_advanced(
                     })
                 }),
                 cache_stats: Some(Arc::clone(&cache_stats)),
-                gain_scope: crate::gain::GainScope::AppOwned,
+                gain_scope: gain::GainScope::AppOwned,
             };
 
-            match crate::mixdown::render_mixdown_to_file(&timeline, &out_path, opts) {
+            match mixdown::render_mixdown_to_file(&timeline, &out_path, opts) {
                 Ok(result) => {
                     let num_samples = (result.duration_sec * result.sample_rate as f64)
                         .round()
@@ -1187,7 +1183,7 @@ pub(super) fn export_audio_advanced(
 
             let total_targets = resolved_targets.len();
             // 复用/回填统计：多个目标共用一份（随结果返回，见下方 JSON）。
-            let cache_stats = Arc::new(crate::mixdown::MixdownCacheStats::default());
+            let cache_stats = Arc::new(mixdown::MixdownCacheStats::default());
             // `current` 的语义（全流程统一）：**正在处理的目标序号（1-based）**。
             // 这里的 0 只表示"尚未开始"；目标内的 intra 事件与循环尾的边界事件都用
             // `target_index + 1`，因此标签从 0/N 起步后只会逐目标递增，不会跳变。
@@ -1365,14 +1361,14 @@ pub(super) fn export_audio_advanced(
                     .retain(|clip| active_track_ids.contains(clip.track_id.as_str()));
 
                 let app_handle_for_progress = state.app_handle.get().cloned();
-                let opts = crate::mixdown::MixdownOptions {
+                let opts = mixdown::MixdownOptions {
                     sample_rate: requested_sample_rate,
                     start_sec,
                     end_sec,
-                    stretch: crate::time_stretch::resolved_external_stretch_algorithm(),
+                    stretch: time_stretch::resolved_external_stretch_algorithm(),
                     apply_pitch_edit: true,
                     output: output_spec.clone(),
-                    quality_preset: crate::mixdown::QualityPreset::Export,
+                    quality_preset: mixdown::QualityPreset::Export,
                     cancel_flag: Some(cancel_flag.clone()),
                     // 细粒度进度：本目标内的混音比例映射进整体进度，公式与
                     // "渲染中"同构 —— (已完成目标数 + 目标内比例) / 目标总数。
@@ -1380,7 +1376,7 @@ pub(super) fn export_audio_advanced(
                     // 文件边界处仍由下方循环尾的权威 emit 收口（两者在边界处数值
                     // 一致，不会跳变）。
                     progress: app_handle_for_progress.map(|handle| {
-                        crate::mixdown::ProgressCallback::new(move |intra: f64| {
+                        mixdown::ProgressCallback::new(move |intra: f64| {
                             let overall = if total_targets == 0 {
                                 1.0
                             } else {
@@ -1399,10 +1395,10 @@ pub(super) fn export_audio_advanced(
                         })
                     }),
                     cache_stats: Some(Arc::clone(&cache_stats)),
-                    gain_scope: crate::gain::GainScope::AppOwned,
+                    gain_scope: gain::GainScope::AppOwned,
                 };
 
-                match crate::mixdown::render_mixdown_to_file(&sub_timeline, &out_path, opts) {
+                match mixdown::render_mixdown_to_file(&sub_timeline, &out_path, opts) {
                     Ok(result) => {
                         let num_samples = (result.duration_sec * result.sample_rate as f64)
                             .round()
@@ -1570,7 +1566,7 @@ pub(super) fn quick_export_selected_clips(
     let export_settings = state
         .config_dir
         .get()
-        .map(|config_dir| crate::config::load_export_settings(config_dir))
+        .map(|config_dir| config::load_export_settings(config_dir))
         .unwrap_or_default();
     // 快捷导出不暴露编码参数：除可选格式覆盖外，全部沿用持久化设置。
     let mut output_spec = persisted_output_spec(&export_settings);
@@ -1629,8 +1625,7 @@ pub(super) fn quick_export_selected_clips(
         rendered_file_name = format!("{project_name}_quick_export");
     }
     // 按格式替换 / 补全扩展名（wav/mp3/flac 原地替换，其余追加）。
-    rendered_file_name =
-        crate::encode::with_format_extension(&rendered_file_name, output_spec.format);
+    rendered_file_name = encode::with_format_extension(&rendered_file_name, output_spec.format);
 
     let out_path = Path::new(&output_dir).join(&rendered_file_name);
     if let Some(parent) = out_path.parent() {
@@ -1643,21 +1638,21 @@ pub(super) fn quick_export_selected_clips(
         }
     }
 
-    match crate::mixdown::render_mixdown_to_file(
+    match mixdown::render_mixdown_to_file(
         &export_timeline,
         &out_path,
-        crate::mixdown::MixdownOptions {
+        mixdown::MixdownOptions {
             sample_rate: requested_sample_rate,
             start_sec,
             end_sec: Some(end_sec),
-            stretch: crate::time_stretch::resolved_external_stretch_algorithm(),
+            stretch: time_stretch::resolved_external_stretch_algorithm(),
             apply_pitch_edit: true,
             output: output_spec.clone(),
-            quality_preset: crate::mixdown::QualityPreset::Export,
+            quality_preset: mixdown::QualityPreset::Export,
             cancel_flag: None,
             progress: None,
             cache_stats: None,
-            gain_scope: crate::gain::GainScope::AppOwned,
+            gain_scope: gain::GainScope::AppOwned,
         },
     ) {
         Ok(result) => {
@@ -1955,20 +1950,19 @@ fn normalize_export_sample_rate(sample_rate: u32) -> u32 {
 /// 把采样率吸附到 MP3（MPEG-1/2/2.5 Layer III）的合法档位；其它格式原样返回。
 /// 纠正策略与前端 `nearestAllowedSampleRate` 一致：高于表内档位逐级减半
 /// （88.2k→44.1k、96k→48k、192k→48k），仍不在表内取对数最近邻。
-fn snap_sample_rate_for_format(format: crate::encode::OutputFormat, rate: u32) -> u32 {
-    if format != crate::encode::OutputFormat::Mp3 || crate::encode::MP3_SAMPLE_RATES.contains(&rate)
-    {
+fn snap_sample_rate_for_format(format: encode::OutputFormat, rate: u32) -> u32 {
+    if format != encode::OutputFormat::Mp3 || encode::MP3_SAMPLE_RATES.contains(&rate) {
         return rate;
     }
     let mut candidate = rate;
     for _ in 0..8 {
-        if crate::encode::MP3_SAMPLE_RATES.contains(&candidate) {
+        if encode::MP3_SAMPLE_RATES.contains(&candidate) {
             return candidate;
         }
         candidate = (candidate / 2).max(1);
     }
     let rate_f = f64::from(rate);
-    crate::encode::MP3_SAMPLE_RATES
+    encode::MP3_SAMPLE_RATES
         .iter()
         .copied()
         .min_by(|a, b| {
@@ -2067,7 +2061,7 @@ fn resolve_project_output_path(
     request: &ExportAudioRequest,
     project_name: &str,
     export_start_time: chrono::DateTime<Local>,
-    format: crate::encode::OutputFormat,
+    format: encode::OutputFormat,
 ) -> Result<(PathBuf, String, String), String> {
     let project_folder = resolve_project_folder(state).display().to_string();
     let project_output_dir = request
@@ -2106,7 +2100,7 @@ fn resolve_project_output_path(
             file_name = project_name.to_string();
         }
         // 按所选格式替换 / 补全扩展名（wav/mp3/flac 原地替换，其余追加）。
-        file_name = crate::encode::with_format_extension(&file_name, format);
+        file_name = encode::with_format_extension(&file_name, format);
 
         return Ok((
             Path::new(&output_dir).join(&file_name),
@@ -2179,13 +2173,13 @@ fn persist_successful_export_settings(
     separated_output_dir: Option<String>,
     separated_file_name_pattern: Option<String>,
     sample_rate: Option<u32>,
-    output_spec: Option<&crate::encode::OutputSpec>,
+    output_spec: Option<&encode::OutputSpec>,
 ) {
     let Some(config_dir) = state.config_dir.get() else {
         return;
     };
 
-    let mut settings = crate::config::load_export_settings(config_dir);
+    let mut settings = config::load_export_settings(config_dir);
 
     if let Some(value) = project_output_dir {
         settings.project_output_dir = Some(value);
@@ -2206,7 +2200,7 @@ fn persist_successful_export_settings(
         apply_output_spec_to_settings(&mut settings, spec);
     }
 
-    crate::config::save_export_settings(config_dir, &settings);
+    config::save_export_settings(config_dir, &settings);
 }
 
 fn build_unique_export_file_name(
@@ -2219,7 +2213,7 @@ fn build_unique_export_file_name(
     track_id: &str,
     project_name: &str,
     export_time: chrono::DateTime<Local>,
-    format: crate::encode::OutputFormat,
+    format: encode::OutputFormat,
     used_names: &mut HashSet<String>,
 ) -> Result<PathBuf, String> {
     let extension = format.extension();
@@ -2249,7 +2243,7 @@ fn build_unique_export_file_name(
             .and_then(|name| name.to_str())
             .unwrap_or("track")
             .to_string();
-        let new_file_name = crate::encode::with_format_extension(&file_name, format);
+        let new_file_name = encode::with_format_extension(&file_name, format);
         relative.set_file_name(new_file_name);
     }
 

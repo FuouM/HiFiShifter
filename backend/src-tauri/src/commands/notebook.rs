@@ -3,7 +3,7 @@
 //! 前端只做"呈现与交互"，所有落盘或系统剪贴板的动作都收敛在这里：
 //!
 //! - **附件**（图片 / 剪贴板载荷）：字节以 base64 **内嵌在工程文件里**，
-//!   没有任何旁挂目录（见 `crate::notebook_assets` 的模块注释）。
+//!   没有任何旁挂目录（见 `hifishifter_kernel::notebook_assets` 的模块注释）。
 //! - **剪贴板载荷暂存**：把 `application/x-hifishifter-object` 槽位里的原始
 //!   字节原样取出来交给前端保存；恢复时再把同一份字节原样写回。
 //!   **不做任何重新序列化** —— 载荷是 MessagePack，重新编码会随版本漂移，
@@ -29,12 +29,12 @@
 //! `notebook_export_extension_mismatch`（原样返回，无 detail）与
 //! `notebook_asset_id_*`（见 `notebook_assets::sanitize_asset_id`）。
 
-use crate::notebook_assets::{
-    self, scan_asset_refs, NotebookAsset, NotebookAssetKind, NotebookAssetMap,
-};
 use crate::project_fragment::{ProjectFragment, ProjectFragmentKind};
 use crate::state::AppState;
 use base64::Engine as _;
+use hifishifter_kernel::notebook_assets::{
+    self, scan_asset_refs, NotebookAsset, NotebookAssetKind, NotebookAssetMap,
+};
 use hifishifter_kernel::sync::MutexExt;
 use serde_json::json;
 use std::path::Path;
@@ -319,7 +319,7 @@ fn param_preview(value: &serde_json::Value) -> serde_json::Value {
 /// 这是现状缺口的关键补齐：`read_system_clipboard_object` 只能读 UTF-8，
 /// 而时间轴片段是 MessagePack，因此记事本此前完全感知不到剪贴板里有数据。
 pub(super) fn read_clipboard_payload() -> serde_json::Value {
-    let bytes = match crate::system_clipboard::read_bytes() {
+    let bytes = match hifishifter_clipboard::system_clipboard::read_bytes() {
         Ok(Some(bytes)) if !bytes.is_empty() => bytes,
         Ok(_) => return json!({ "ok": true, "available": false }),
         Err(error) => return json!({ "ok": false, "error": error }),
@@ -396,9 +396,9 @@ pub(super) fn write_clipboard_payload(
     let summary = text_summary
         .filter(|value| !value.trim().is_empty())
         .unwrap_or_else(|| "HiFiShifter data restored. Paste in HiFiShifter.".to_string());
-    match crate::system_clipboard::write_bytes(&bytes, &summary) {
+    match hifishifter_clipboard::system_clipboard::write_bytes(&bytes, &summary) {
         Ok(()) => {
-            if let Some(seq) = crate::system_clipboard::clipboard_seq_num() {
+            if let Some(seq) = hifishifter_clipboard::system_clipboard::clipboard_seq_num() {
                 let (kind, clip_count, track_count, source_project) =
                     if let Ok(fragment) = ProjectFragment::decode(&bytes) {
                         (
@@ -416,14 +416,15 @@ pub(super) fn write_clipboard_payload(
                     } else {
                         (None, 0, 0, None)
                     };
-                crate::system_clipboard::write_clipboard_cache(
-                    crate::system_clipboard::ClipboardCacheEntry {
+                hifishifter_clipboard::system_clipboard::write_clipboard_cache(
+                    hifishifter_clipboard::system_clipboard::ClipboardCacheEntry {
                         seq,
                         hifi_kind: kind,
                         hifi_clip_count: clip_count,
                         hifi_track_count: track_count,
                         hifi_source_project: source_project,
-                        reaper_available: crate::system_clipboard::has_reaper_format(),
+                        reaper_available:
+                            hifishifter_clipboard::system_clipboard::has_reaper_format(),
                     },
                 );
             }
@@ -435,7 +436,7 @@ pub(super) fn write_clipboard_payload(
 
 /// 读系统剪贴板里的位图（CF_DIB）。前端把它包成 BMP 再走统一图片流水线。
 pub(super) fn read_clipboard_image() -> serde_json::Value {
-    match crate::system_clipboard::read_bitmap_dib() {
+    match hifishifter_clipboard::system_clipboard::read_bitmap_dib() {
         Ok(Some(bitmap)) => json!({
             "ok": true,
             "available": true,

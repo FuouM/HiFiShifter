@@ -11,7 +11,7 @@
 //!   UI 冻结 —— 越慢越容易撞上文件暂时不可读，漏判率随之上升。
 //!
 //! 现在判定是幂等的：结论连同上下文（内容指纹 / 策略签名 / 消费区间）落进
-//! [`crate::channel_decision::ChannelDecisionRecord`]，只有"档案不存在或不权威"
+//! [`hifishifter_kernel::channel_decision::ChannelDecisionRecord`]，只有"档案不存在或不权威"
 //! 的 Take 才进入候选。读不到的记 `Pending`，**下次打开自动重试**。
 //!
 //! # 三阶段（与锁纪律对齐）
@@ -29,10 +29,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use tauri::{Emitter, Manager};
 
-use crate::channel_decision;
-use crate::channel_policy::{self, AppliedResolution, ChannelResolution, ChannelScanOutcome};
-use crate::config::ChannelImportPolicy;
 use crate::state::AppState;
+use hifishifter_kernel::channel_decision;
+use hifishifter_kernel::channel_policy::{
+    self, AppliedResolution, ChannelResolution, ChannelScanOutcome,
+};
+use hifishifter_kernel::config::ChannelImportPolicy;
 
 /// 扫描世代号：工程切换时递增，在途的后台扫描据此丢弃结果。
 ///
@@ -204,7 +206,7 @@ pub fn collect_targets(
                 eligibility.overrode_user_seal += 1;
             }
             let region = channel_policy::take_consumption_region(take);
-            let region_q = crate::stereo_detect::quantize_region(region);
+            let region_q = hifishifter_kernel::stereo_detect::quantize_region(region);
             if !include_settled
                 && !channel_decision::needs_auto_scan(
                     take.channel_decision,
@@ -239,7 +241,7 @@ pub struct PlannedTarget {
     pub outcome: ChannelScanOutcome,
     pub resolution: ChannelResolution,
     /// 判定证据；仅当 `want_details` 且结论为真立体声时有值。
-    pub detail: Option<crate::stereo_detect::VerdictDetail>,
+    pub detail: Option<hifishifter_kernel::stereo_detect::VerdictDetail>,
 }
 
 /// 锁外阶段：判定全部候选（**会解码**）。
@@ -277,11 +279,11 @@ pub fn plan(
             let ctx = channel_policy::DecisionContext {
                 fingerprint: target.fingerprint,
                 policy_sig: target.policy_sig,
-                region_q: crate::stereo_detect::quantize_region(target.region),
+                region_q: hifishifter_kernel::stereo_detect::quantize_region(target.region),
             };
             let detail = if want_details && outcome == ChannelScanOutcome::TrueStereo {
                 target.source_path.as_deref().map(|path| {
-                    crate::stereo_detect::verdict_for_file_detailed(
+                    hifishifter_kernel::stereo_detect::verdict_for_file_detailed(
                         Path::new(path),
                         target.region,
                         &opts,
@@ -516,7 +518,7 @@ fn run_scan_pass(app: &tauri::AppHandle, generation: u64) {
         Some(state) => state,
         None => return,
     };
-    let policy = crate::config::channel_import_policy();
+    let policy = hifishifter_kernel::config::channel_import_policy();
 
     let targets = {
         let timeline = state.timeline.lock_or_recover();

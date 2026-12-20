@@ -160,25 +160,27 @@ fn render_wav(
     sample_rate: u32,
     apply_pitch_edit: bool,
 ) -> Result<(), Failure> {
-    let opts = crate::mixdown::MixdownOptions {
+    let opts = hifishifter_kernel::mixdown::MixdownOptions {
         sample_rate,
         start_sec,
         end_sec: Some(end_sec),
-        stretch: crate::time_stretch::resolved_external_stretch_algorithm(),
+        stretch: hifishifter_kernel::time_stretch::resolved_external_stretch_algorithm(),
         apply_pitch_edit,
-        output: crate::encode::OutputSpec::wav_32f(),
-        quality_preset: crate::mixdown::QualityPreset::Export,
+        output: hifishifter_kernel::encode::OutputSpec::wav_32f(),
+        quality_preset: hifishifter_kernel::mixdown::QualityPreset::Export,
         cancel_flag: None,
         progress: None,
         gain_scope: hifishifter_kernel::gain::GainScope::AppOwned,
         cache_stats: None,
     };
-    crate::mixdown::render_mixdown_to_file(timeline, output, opts).map_err(|error| {
-        Failure::new(
-            McpErrorCode::SaveFailed.as_str(),
-            format!("long audio export failed: {error}"),
-        )
-    })?;
+    hifishifter_kernel::mixdown::render_mixdown_to_file(timeline, output, opts).map_err(
+        |error| {
+            Failure::new(
+                McpErrorCode::SaveFailed.as_str(),
+                format!("long audio export failed: {error}"),
+            )
+        },
+    )?;
     Ok(())
 }
 

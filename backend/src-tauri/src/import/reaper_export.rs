@@ -68,7 +68,7 @@ fn source_bounds(take: &ClipTake, clip_length_sec: f64) -> (f64, f64) {
 fn reaper_source_type(path: &str) -> &'static str {
     let path = std::path::Path::new(path);
 
-    if crate::media::is_video_extension(path) {
+    if hifishifter_kernel::media::is_video_extension(path) {
         return "VIDEO";
     }
 
@@ -234,7 +234,8 @@ fn fill_reaper_take(
     // 声道模式回写（0..=4 与 REAPER CHANMODE 一一对应）：
     // 导入时 ≥5 的多声道编码已降级为本工程五模式，导出无法还原原始编码，
     // 属预期行为。
-    dest.chan_mode = crate::channel_mode::TakeChannelMode::to_reaper_chanmode(take.channel_mode);
+    dest.chan_mode =
+        hifishifter_kernel::channel_mode::TakeChannelMode::to_reaper_chanmode(take.channel_mode);
 
     let has_midi = take
         .midi_take
@@ -545,10 +546,10 @@ pub fn build_clip_export_curves(timeline: &TimelineState, clip: &Clip) -> ClipEx
         // 与 `build_item`）。因此 `build_take_pitch_envelope` 保持"只负责写"，
         // 它收到的已经是填好的曲线 —— 写点逻辑与填充逻辑各自可测。
         pitch_offset: if root_compose_enabled {
-            crate::pitch_editing::compute_clip_take_pitch_offsets(
+            hifishifter_kernel::pitch_editing::compute_clip_take_pitch_offsets(
                 timeline,
                 clip,
-                &crate::pitch_editing::take_pitch_fill_policy(frame_period_ms),
+                &hifishifter_kernel::pitch_editing::take_pitch_fill_policy(frame_period_ms),
             )
         } else {
             None
@@ -663,7 +664,6 @@ enum EnvSegKey {
     Pan,
 }
 
-#[allow(clippy::too_many_arguments)]
 fn build_envseg_for_key(
     clip_pairs: &[(&Clip, &ClipExportCurves)],
     key: EnvSegKey,
