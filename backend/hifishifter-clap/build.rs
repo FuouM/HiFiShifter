@@ -1,5 +1,6 @@
-//! CLAP 外壳的构建脚本：产品版本单一来源（与 App / VST3 共用）与 cdylib 的运行时搜索路径。
-//! 构建身份（commit / 脏标志）由内核注入，外壳经 `hifishifter_kernel::build_info` 读取。
+//! Build script of the CLAP shell: single-source product version (shared with App / VST3) and
+//! the runtime search path of the cdylib. The build identity (commit / dirty flag) is injected
+//! by the kernel and read through `hifishifter_kernel::build_info`.
 
 use hifishifter_build_support::{link_runtime_search_paths, product_version};
 

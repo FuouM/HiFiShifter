@@ -1,19 +1,7 @@
-//! **参考生产者**：一个不需要 DAW 的假宿主，用来跑通整条交接。
+//! **Reference producer**: a fake host that needs no DAW, used to run the whole handoff end to end.
+//! It writes a workspace (two clips, embedded sine PCM) and answers edits through `status.hfslink`.
 //!
-//! 它写一份工作区（两条 clip、内嵌正弦 PCM），然后守着 `edits.hfsedit`：
-//! 文件一出现就"接受"它并把结果写进 `status.hfslink`。
-//!
-//! # 它为什么存在
-//!
-//! 1. **第三方宿主扩展的参考实现。** 契约是文件，所以一个能跑的样板比一段文字更清楚 ——
-//!    原来那份管道契约要求实现者写一个 Windows 命名管道服务端（`windows-sys` FFI、
-//!    SDDL、心跳、令牌），这里只需要写文件。
-//! 2. **本仓没有非 ARA 宿主。** 这条缺口一直存在（"真机验收未做：本仓没有非 ARA 宿主可跑"）。有了它，消费侧
-//!    （打开 / 编辑 / 提交 / 看状态）可以完全不依赖 DAW 地被端到端验证。
-//!
-//! ```text
-//! cargo run -p hifishifter-host-link --example bridge_mock -- <工作区目录>
-//! ```
+//! Design notes: docs/backend/hifishifter-host-link/examples/bridge_mock.md
 
 use hifishifter_host_link::{
     link_id, now_ms, AudioState, Capability, EditManifest, LinkManifest, LinkStatus, Producer,
@@ -53,9 +41,8 @@ fn main() -> Result<(), String> {
             "tracks": [{"id": "mock-track-1", "name": "Mock Track", "order": 0, "volume": 1.0}],
             "clips": clips,
         }),
-        // 基线由生产者算 —— 桥接实现里这就是"我会拿什么去比"。
-        // 【为什么用时间轴自己算一份】桥接没有内核的投影函数，所以直接送一份
-        // 结构相同的投影；真正的第三方实现按自己的字段学问填即可。
+        // The baseline is computed by the producer ("what I will compare with"). The bridge has no
+        // kernel projection function, so it sends a projection of the same structure.
         host_geometry: serde_json::json!({
             "clips": clips.iter().map(|clip| serde_json::json!({
                 "id": clip["id"],
@@ -69,7 +56,8 @@ fn main() -> Result<(), String> {
             "tracks": [{"id": "mock-track-1", "name": "Mock Track", "order": 0}],
         }),
         sources,
-        // 桥接声明它会接受提交与几何写回 —— 这正是它与 ARA 的分野（见 SourceKind::admission）。
+        // The bridge declares it accepts commits and geometry write-back, which is what separates
+        // it from ARA (see SourceKind::admission).
         granted: vec![
             Capability::Commit,
             Capability::GeometryWrite,
@@ -92,7 +80,7 @@ fn main() -> Result<(), String> {
             continue;
         }
         seen = stamp;
-        // 半个文件（正好写在当口）不是错误：下一轮会读到完整的。
+        // Half a file (caught mid-write) is not an error: the next round reads the complete one.
         let Ok(edit) = workspace.read_edit() else {
             continue;
         };
@@ -107,13 +95,8 @@ fn main() -> Result<(), String> {
     }
 }
 
-/// 回答一次编辑，并把回答写进 `status.hfslink`。
-///
-/// 【为什么身份对不上要单独报】`link_id` 是「这是哪一次交接」。把一份属于别的工作区的
-/// 编辑合并进来，等于把用户在一个工程里的曲线贴到另一个工程上 —— 必须是一次明确的拒绝。
-///
-/// 【为什么"成功"也要写状态】管道时代"提交成功"只存在于那个连接的回包里，
-/// 用户关掉 App 就再也查不到自己到底提交成功了没有。
+/// Answers one edit and writes the answer into `status.hfslink`. An identity mismatch is an
+/// explicit refusal, and success is written too so it can be checked later.
 fn respond(workspace: &Workspace, identity: &str, edit: &EditManifest) -> Result<(), String> {
     let mismatch = edit.link_id != identity;
     let message = mismatch.then(|| format!("edit belongs to {}, not {identity}", edit.link_id));
@@ -140,7 +123,7 @@ fn respond(workspace: &Workspace, identity: &str, edit: &EditManifest) -> Result
     }
 }
 
-/// 两条 clip、两份素材，PCM 是两条不同频率的正弦。
+/// Two clips and two sources; the PCM is two sines of different frequencies.
 fn build_content(
     workspace: &Workspace,
 ) -> Result<(Vec<SourceEntry>, Vec<serde_json::Value>), String> {

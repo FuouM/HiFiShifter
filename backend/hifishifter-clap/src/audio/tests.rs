@@ -1,4 +1,4 @@
-// CLAP 音频与 transport 适配的行为夹具。
+// Behaviour fixtures for the CLAP audio and transport adaptation.
 use super::*;
 use crate::abi::{
     clap_audio_buffer_t, clap_event_header_t, clap_event_transport_t, transport_flags,
@@ -60,9 +60,9 @@ fn a_stopped_host_does_not_infer_playing_from_steady_time() {
 
 #[test]
 fn a_host_without_transport_gives_no_context_instead_of_position_zero() {
-    // 【为什么这条是硬判据】空 transport 曾经被翻译成 "project_time_samples = 0"，
-    // 于是“宿主什么都没说”被渲染层读成“这一块在工程第 0 帧”—— 离线块会从快照
-    // 开头取音频。现在它必须与 VST3 的 process_context == nullptr 同一条路径。
+    // Hard criterion: a null transport was once translated to `project_time_samples = 0`, which
+    // made offline blocks read from the snapshot start. It must follow the same path as VST3's
+    // process_context == nullptr.
     let state = AudioState::default();
     state.set_sample_rate(48_000.0);
     let process = clap_process_t {
@@ -84,10 +84,9 @@ fn a_host_without_transport_gives_no_context_instead_of_position_zero() {
 
 #[test]
 fn a_transport_without_either_timeline_gives_no_context_instead_of_position_zero() {
-    // 【为什么 transport 在场也要这条判据】CLAP 允许宿主只报速度/拍号而不给任何位置轴
-    // （两条轴都缺席）：此时“位置”不可知，把它编造成 0 与空 transport 编造成 0 是
-    // 同一个数据正确性失败 —— 离线块照样会从快照开头取音频。只给速度的 transport
-    // 必须与空 transport 一样映射成 `None`。
+    // A transport may give only tempo / meter (both position axes absent): the position is
+    // unknowable, and inventing 0 is the same data-correctness failure as for a null transport.
+    // It must map to `None` as well.
     let state = AudioState::default();
     state.set_sample_rate(48_000.0);
     state.set_render_mode(0);
@@ -194,9 +193,9 @@ fn f64_is_silenced_but_still_succeeds() {
 
 #[test]
 fn two_instances_keep_independent_sample_rates_and_render_modes() {
-    // 【为什么这条是硬判据】此前采样率/render/transport 都是进程级 static：
-    // 同一宿主进程里第二个实例 activate 会覆盖第一个，工程位置换算与离线
-    // 标记全部串台。多实例是 DAW 的常态，不是边界情况。
+    // Hard criterion: rate/render/transport used to be process-level statics, so a second
+    // instance activating in the same host process overwrote the first. Multiple instances are
+    // the norm in a DAW.
     let realtime = AudioState::default();
     realtime.set_sample_rate(48_000.0);
     assert!(realtime.set_render_mode(crate::abi::CLAP_RENDER_REALTIME));
@@ -209,14 +208,15 @@ fn two_instances_keep_independent_sample_rates_and_render_modes() {
     assert!(!realtime.is_offline());
     assert_eq!(offline.sample_rate(), 96_000.0);
     assert!(offline.is_offline());
-    // 【为什么看 is_offline】观察位现在只有一份（捕获存储）；本结构只回答"此刻是不是
-    // 离线渲染模式" —— 那正是共享捕获路径按流分账时读的那个事实。
+    // `is_offline`: the observation bit lives only in the capture store; this struct only
+    // answers "is it offline render mode right now".
 }
 
 #[test]
 fn in_place_buffers_are_passed_through_without_cross_channel_corruption() {
-    // 输入与输出共用同一块内存：若实现"读一路就写一路"，右声道会读到被
-    // 左声道覆盖的数据。这里让两个声道各用不同的波形，逐样本比对。
+    // Input and output share one memory block: a "read one, write one" implementation would read
+    // data overwritten by the left channel. The channels use different waveforms, compared per
+    // sample.
     let mut left = vec![1.0_f32, 2.0, 3.0, 4.0];
     let mut right = vec![10.0_f32, 20.0, 30.0, 40.0];
     let mut planes = [left.as_mut_ptr(), right.as_mut_ptr()];
@@ -245,9 +245,9 @@ fn in_place_buffers_are_passed_through_without_cross_channel_corruption() {
 
 #[test]
 fn a_beats_only_transport_still_yields_music_tempo_and_loop() {
-    // 【为什么用拍轴】REAPER 的 CLAP transport 实测只给 HAS_BEATS_TIMELINE + HAS_TEMPO。
-    // 只认秒轴的实现会让这类宿主上 project_time_samples 恒为 0（"捕获按钮永远灰着"），
-    // 因此拍轴 + 速度必须换算成同一个工程位置。
+    // Beat axis: REAPER's CLAP transport measurably gives only HAS_BEATS_TIMELINE + HAS_TEMPO;
+    // an implementation that only accepts seconds keeps project_time_samples at 0 there, so beats
+    // + tempo must convert to the same project position.
     let state = AudioState::default();
     state.set_sample_rate(48_000.0);
     let mut event = transport(
@@ -278,7 +278,7 @@ fn a_beats_only_transport_still_yields_music_tempo_and_loop() {
     assert!(context.playing);
     assert_eq!(context.music, Some(8.0));
     assert_eq!(context.tempo, Some(120.0));
-    // 8 拍 @ 120 BPM = 4 s ⇒ 4 × 48 kHz
+    // 8 beats @ 120 BPM = 4 s => 4 × 48 kHz
     assert_eq!(context.project_time_samples, 192_000);
     assert_eq!(context.time_signature, Some((4, 4)));
     assert!(context.cycle_valid && context.cycle_active);
@@ -288,8 +288,9 @@ fn a_beats_only_transport_still_yields_music_tempo_and_loop() {
 
 #[test]
 fn an_unsupported_output_layout_is_reported_before_any_rendering() {
-    // 端口表只声明一条输出；多出来的总线不会被 AudioBlock 覆盖，因此必须整体拒绝
-    // 并把每一条总线清零（与 VST3 的 UnsupportedFormat 同一结局）。
+    // The port table declares one output; extra buses are not overwritten by AudioBlock, so the
+    // layout is rejected as a whole and every bus is zeroed (same outcome as VST3's
+    // UnsupportedFormat).
     let mut left = [9.0_f32; 4];
     let mut right = [9.0_f32; 4];
     let mut extra = [9.0_f32; 4];

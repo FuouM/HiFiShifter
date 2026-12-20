@@ -50,7 +50,7 @@ fn a_well_formed_manifest_validates() {
     assert!(!m.grants(Capability::GeometryWrite));
 }
 
-/// 结构版本不一致必须被拒 —— 静默接受一份读不懂的清单比拒绝更糟。
+/// A structure version mismatch must be refused; silently accepting is worse.
 #[test]
 fn a_future_format_version_is_rejected() {
     let mut m = manifest();
@@ -65,7 +65,8 @@ fn a_foreign_document_is_not_a_link_manifest() {
     assert!(m.validate().unwrap_err().contains("not a link manifest"));
 }
 
-/// `partial` 没有音频文件是**合法**的；`complete` 没有则是清单自相矛盾。
+/// `partial` without an audio file is **legal**; `complete` without one is a self-contradictory
+/// manifest.
 #[test]
 fn only_states_that_carry_audio_require_a_file() {
     let mut m = manifest();
@@ -81,7 +82,7 @@ fn only_states_that_carry_audio_require_a_file() {
     assert!(m.validate().unwrap_err().contains("carries audio"));
 }
 
-/// 三个状态必须能各自往返，且 `extern` 与 `complete` 都带文件。
+/// All three states must round-trip, and `extern` and `complete` both carry a file.
 #[test]
 fn audio_states_round_trip_and_drive_the_summary() {
     let mut m = manifest();
@@ -115,8 +116,8 @@ fn audio_states_round_trip_and_drive_the_summary() {
     assert_eq!(back.sources[2].state, AudioState::Partial);
 }
 
-/// 缺省字段必须能被旧读者容忍：`sources` / `granted` / `losses` / `diagnostics`
-/// 都是可选的，否则一份只有几何的清单读不出来。
+/// Missing fields must be tolerated by old readers: `sources` / `granted` / `losses` /
+/// `diagnostics` are optional, or a geometry-only manifest could not be read.
 #[test]
 fn optional_sections_may_be_absent() {
     let minimal = serde_json::json!({
@@ -139,7 +140,8 @@ fn optional_sections_may_be_absent() {
     assert!(!m.grants(Capability::Audio));
 }
 
-/// ARA 是严格准入，其余逐条降级 —— 处置方向相反，所以由来源决定。
+/// ARA admits strictly and the others degrade entry by entry: opposite treatments, so the source
+/// decides.
 #[test]
 fn admission_follows_the_source_kind() {
     assert_eq!(SourceKind::Ara.admission(), Admission::Strict);
@@ -147,7 +149,8 @@ fn admission_follows_the_source_kind() {
     assert_eq!(SourceKind::Bridge.admission(), Admission::Degrade);
 }
 
-/// `link_id` 必须稳定、可读，且不能因为宿主名里有路径分隔符就长得不像一个身份。
+/// `link_id` must be stable and readable, and must not stop looking like an identity just because
+/// the host name contains a path separator.
 #[test]
 fn link_ids_are_stable_and_sanitised() {
     let a = link_id(SourceKind::Ara, "REAPER", "C:/Projects/My Song");
@@ -166,7 +169,8 @@ fn link_ids_are_stable_and_sanitised() {
     );
 }
 
-/// 编辑载荷只校验自己的结构；`params` / `tracks` 的语义归内核。
+/// The edit payload validates only its own structure; `params` / `tracks` semantics belong to the
+/// kernel.
 #[test]
 fn an_edit_manifest_validates_its_own_envelope() {
     let edit = EditManifest {
@@ -190,7 +194,7 @@ fn an_edit_manifest_validates_its_own_envelope() {
     assert!(unowned.validate().is_err());
 }
 
-/// 状态文件必须认得出「这不是给这份清单的」。
+/// The status file must recognise "this is not for this manifest".
 #[test]
 fn a_status_only_belongs_to_its_own_link() {
     let status = LinkStatus::initial("ara:REAPER:a3f1", Revisions { edits: 0, model: 3 });
@@ -198,7 +202,7 @@ fn a_status_only_belongs_to_its_own_link() {
     assert!(!status.is_current("ara:REAPER:other"));
 }
 
-/// 两个计数器互不隶属：宿主模型动了不该影响编辑代次。
+/// The two counters are unrelated: a host model change must not affect the edit generation.
 #[test]
 fn revisions_are_independent() {
     let a = Revisions { edits: 3, model: 1 };

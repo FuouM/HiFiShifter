@@ -34,7 +34,7 @@ fn manifest_for(sources: Vec<SourceEntry>) -> LinkManifest {
     }
 }
 
-/// 一份音频写进去、读回来必须逐位相同。
+/// Audio written and read back must be bit-identical.
 #[test]
 fn audio_round_trips_bit_exactly() {
     let workspace = temp_workspace("audio");
@@ -63,11 +63,10 @@ fn audio_round_trips_bit_exactly() {
     let _ = std::fs::remove_dir_all(workspace.root());
 }
 
-/// **不变量：清单里的相对路径不能把读取带到工作区之外。**
-///
-/// 工作区目录可能来自下载的 zip，清单里的 `file` 由生产者写。`..` 段必须被拒 ——
-/// 否则一个工作区就能让本进程去读任意路径（`extern` 的绝对路径是设计允许的，
-/// 与这条不冲突：这里只判相对路径）。
+/// **Invariant: a relative path in the manifest must not take a read outside the workspace.** A
+/// `..` segment must be refused, or one workspace could make this process read any path (the
+/// absolute paths of `extern` are allowed by design and do not conflict: only relative paths are
+/// judged here).
 #[test]
 fn a_relative_source_may_not_escape_the_workspace() {
     let workspace = temp_workspace("escape");
@@ -87,7 +86,8 @@ fn a_relative_source_may_not_escape_the_workspace() {
     assert!(error.contains("outside the workspace"), "{error}");
     let _ = std::fs::remove_dir_all(workspace.root());
 }
-/// 内容寻址：同一份音频写两次是**同一个文件**，且第二次不重写。
+/// Content addressing: writing the same audio twice yields **one file**, and the second write does
+/// not rewrite it.
 #[test]
 fn identical_audio_is_addressed_by_content_and_not_rewritten() {
     let workspace = temp_workspace("dedup");
@@ -103,13 +103,14 @@ fn identical_audio_is_addressed_by_content_and_not_rewritten() {
         stamp,
         "第二次写入必须直接命中已有文件"
     );
-    // 采样率不同 ⇒ 内容不同 ⇒ 另一个文件。
+    // Different sample rate => different content => another file.
     let other = workspace.write_audio("k", 96_000, &planes).unwrap();
     assert_ne!(other.blake3, first.blake3);
     let _ = std::fs::remove_dir_all(workspace.root());
 }
 
-/// **篡改过的音频必须被拒**：这是「读到别的音频被当成用户的编辑」的唯一防线。
+/// **Tampered audio must be refused**: the only defence against "some other audio read in as the
+/// user's edit".
 #[test]
 fn tampered_audio_is_rejected_by_its_digest() {
     let workspace = temp_workspace("tamper");
@@ -137,8 +138,8 @@ fn tampered_audio_is_rejected_by_its_digest() {
     let _ = std::fs::remove_dir_all(workspace.root());
 }
 
-/// 缺 `blake3` 的条目仍可读（`extern` 场景由宿主决定校验策略），
-/// 但没有文件必须明确失败。
+/// An entry without `blake3` is still readable (in the `extern` case the host decides the
+/// verification policy), but having no file must fail explicitly.
 #[test]
 fn an_entry_without_a_file_fails_loudly() {
     let workspace = temp_workspace("nofile");
@@ -160,7 +161,7 @@ fn an_entry_without_a_file_fails_loudly() {
     let _ = std::fs::remove_dir_all(workspace.root());
 }
 
-/// `extern` 素材走绝对路径，能读工作区之外的文件。
+/// `extern` sources use absolute paths and can read files outside the workspace.
 #[test]
 fn extern_audio_is_read_from_its_absolute_path() {
     let workspace = temp_workspace("extern");
@@ -183,7 +184,8 @@ fn extern_audio_is_read_from_its_absolute_path() {
     let _ = std::fs::remove_dir_all(workspace.root());
 }
 
-/// 清单与编辑载荷各自往返，且写完之后**原子可见**（读者看不到半个文件）。
+/// The manifest and the edit payload each round-trip, and are **atomically visible** once written
+/// (a reader never sees half a file).
 #[test]
 fn manifests_round_trip_through_the_workspace() {
     let workspace = temp_workspace("manifest");
@@ -204,7 +206,7 @@ fn manifests_round_trip_through_the_workspace() {
     assert!(workspace.edit_stamp_ms().is_some());
     assert_eq!(workspace.read_edit().unwrap().link_id, edit.link_id);
 
-    // 临时目录不该留下任何东西。
+    // The temp directory must keep nothing.
     let leftovers: Vec<_> = std::fs::read_dir(workspace.root().join(TMP_DIR))
         .unwrap()
         .flatten()
@@ -217,7 +219,7 @@ fn manifests_round_trip_through_the_workspace() {
     let _ = std::fs::remove_dir_all(workspace.root());
 }
 
-/// 覆盖写必须留下**完整的新版本**，而不是新旧混合。
+/// An overwrite must leave the **complete new version**, not an old/new mixture.
 #[test]
 fn rewriting_replaces_the_whole_document() {
     let workspace = temp_workspace("rewrite");
@@ -232,7 +234,7 @@ fn rewriting_replaces_the_whole_document() {
     let _ = std::fs::remove_dir_all(workspace.root());
 }
 
-/// 发现只认**有清单**的一级子目录，且按新旧排序。
+/// Discovery accepts only first-level subdirectories **with a manifest**, sorted by age.
 #[test]
 fn discovery_lists_only_real_workspaces() {
     let root = std::env::temp_dir().join(format!("hfs-links-{}", crate::now_ms()));
@@ -250,7 +252,7 @@ fn discovery_lists_only_real_workspaces() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// 打开标记是独占的；过期标记可被接管；`Drop` 后释放。
+/// The open mark is exclusive; an expired mark can be taken over; it is released after `Drop`.
 #[test]
 fn the_open_mark_is_exclusive_and_expires() {
     let workspace = temp_workspace("lock");
@@ -261,7 +263,7 @@ fn the_open_mark_is_exclusive_and_expires() {
         .acquire_open_mark(Some("test"), 60_000)
         .unwrap_err();
     assert!(error.contains("already open"), "{error}");
-    // 寿命给 0 ⇒ 已有标记立刻算过期，可以接管。
+    // Life 0 => an existing mark counts as expired at once and can be taken over.
     let taken = workspace.acquire_open_mark(Some("test"), 0).unwrap();
     drop(held);
     assert!(
@@ -273,7 +275,8 @@ fn the_open_mark_is_exclusive_and_expires() {
     let _ = std::fs::remove_dir_all(workspace.root());
 }
 
-/// 崩溃残留的孤儿临时文件在打开工作区时被清扫，新鲜文件不得误删。
+/// Orphan temp files left by a crash are swept when a workspace is opened; fresh files must not be
+/// deleted by mistake.
 #[test]
 fn stale_temp_files_are_swept_on_open() {
     let workspace = temp_workspace("sweep");
@@ -283,7 +286,7 @@ fn stale_temp_files_are_swept_on_open() {
     let stale = temp_dir.join("stale.tmp");
     std::fs::write(&fresh, b"fresh").unwrap();
     std::fs::write(&stale, b"stale").unwrap();
-    // 把 stale 的 mtime 拨回两小时前（阈值是一小时）。
+    // Set the stale file's mtime back two hours (the threshold is one hour).
     let file = std::fs::OpenOptions::new()
         .write(true)
         .open(&stale)
@@ -292,7 +295,7 @@ fn stale_temp_files_are_swept_on_open() {
     file.set_times(std::fs::FileTimes::new().set_modified(two_hours_ago))
         .unwrap();
     drop(file);
-    // 任何写路径都会走 prepare → 清扫。
+    // Any write path goes through prepare -> sweep.
     workspace.write_manifest(&manifest_for(Vec::new())).unwrap();
     assert!(!stale.exists(), "超过阈值的孤儿临时文件必须被清扫");
     assert!(
@@ -302,7 +305,7 @@ fn stale_temp_files_are_swept_on_open() {
     let _ = std::fs::remove_dir_all(workspace.root());
 }
 
-/// 非工作区目录不会被误认。
+/// A directory that is not a workspace is never mistaken for one.
 #[test]
 fn a_plain_directory_is_not_a_workspace() {
     let workspace = temp_workspace("plain");

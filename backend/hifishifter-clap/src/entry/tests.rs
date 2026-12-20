@@ -1,8 +1,9 @@
 use super::*;
 use std::sync::atomic::AtomicBool;
 
-/// 造一个与宿主给的形状完全一致的实例记录，用于直接跑生命周期回调。
-/// 返回的 `clap_plugin_t` 保持在栈上；测试结束前手动释放 `Instance`。
+/// Builds an instance record shaped exactly like the host's, to run lifecycle callbacks directly.
+/// The returned `clap_plugin_t` stays on the stack; release the `Instance` manually before the
+/// test ends.
 fn fixture() -> (clap_plugin_t, *mut Instance) {
     let owner =
         std::sync::Arc::new(hifishifter_plugin::render::extension::ExtensionOwner::default());
@@ -41,9 +42,9 @@ fn release(plugin: &mut clap_plugin_t, instance: *mut Instance) {
     unsafe { drop(Box::from_raw(instance)) };
 }
 
-// 与 VST3 `realtime_tests.rs` 同一手法：装一个只计数不落盘的 logger，
-// 在"音频线程回调"标志为真的窗口里断言 `plugin_process` 全程零日志。
-// `plugin_process_body` 里的两处拒绝与外层的 panic 路径都必须只写原子量。
+// Same technique as VST3's `realtime_tests.rs`: a counting logger that never writes to disk;
+// inside the "audio thread callback" window `plugin_process` must log nothing. The two refusals
+// in `plugin_process_body` and the outer panic path may only write atomics.
 std::thread_local! {
     static IN_REALTIME_CALLBACK: std::cell::Cell<bool> =
         const { std::cell::Cell::new(false) };
@@ -65,15 +66,15 @@ impl log::Log for ObservingLogger {
     fn flush(&self) {}
 }
 
-/// 安装一次观察 logger；并发用例各自以 thread-local 标志隔离，互不干扰。
+/// Installs the observing logger once; concurrent cases are isolated by thread-local flags.
 fn install_observing_logger() {
     static LOGGER: ObservingLogger = ObservingLogger;
     let _ = log::set_logger(&LOGGER);
     log::set_max_level(log::LevelFilter::Info);
 }
 
-/// panic 被外层 catch_unwind 拦下：共享 panic 计数 +1、返回错误码、零日志。
-/// 这条用例专门钉住 B2 的回归——内层再包 guard_ffi 会让计数恒为 0。
+/// A panic is caught by the outer catch_unwind: shared panic count +1, error code returned, no
+/// log. Pins the B2 regression: wrapping guard_ffi inside would keep the count at 0.
 #[test]
 fn audio_callback_panic_is_counted_without_logging() {
     install_observing_logger();
@@ -121,9 +122,8 @@ fn audio_callback_panic_is_counted_without_logging() {
         "the outer catch_unwind must see the panic and count it"
     );
     assert_eq!(REALTIME_LOGS.with(std::cell::Cell::get), 0);
-    // panic 越过了 body 的正常返回路径：in_process 重入标志必须已被 RAII
-    // 守卫清掉。旧实现把它留在 true —— 之后的每一块都被当成"并发调用"
-    // 拒绝，实例静音到销毁重建。
+    // The panic bypassed the body's normal return: the RAII guard must have cleared the
+    // in_process flag (the old code left it true and refused every later block).
     assert!(
         !unsafe { (*instance).in_process.load(Ordering::Acquire) },
         "the re-entrancy flag must be cleared even when the body panics"
@@ -139,9 +139,9 @@ fn audio_callback_panic_is_counted_without_logging() {
 fn activate_requires_init_and_rejects_duplicates() {
     let (mut plugin, instance) = fixture();
     let ptr: *const clap_plugin_t = &raw const plugin;
-    // 未 init 就 activate：必须拒绝。
+    // activate without init must be refused.
     assert!(!unsafe { plugin_activate(ptr, 48_000.0, 1, 512) });
-    // 用一个假的 host 让 init 通过（log_host::install 会安全跳过空扩展）。
+    // A fake host lets init pass (log_host::install safely skips a null extension).
     let host = crate::abi::clap_host_t {
         clap_version: CLAP_VERSION,
         host_data: std::ptr::null_mut(),
@@ -210,7 +210,7 @@ fn process_is_rejected_before_start_processing() {
         CLAP_PROCESS_ERROR,
         "process before start_processing must fail"
     );
-    // 逐块拒绝只写原子计数，不碰文件日志锁（VST3 同等路径零日志）。
+    // Per-block refusals only write atomic counters, no file-log lock (VST3 logs nothing here).
     assert_eq!(
         hifishifter_plugin::audio_stats::rejection_stats().0,
         invalid_before + 1,
@@ -228,13 +228,10 @@ fn process_is_rejected_before_start_processing() {
     release(&mut plugin, instance);
 }
 
-/// **未绑定文档的 ARA 实例必须把宿主原声原样送出去**。
-///
-/// 【为什么这条必须存在】CLAP 的 ARA 实例现在整块走**共享渲染通路**
-/// （`ExtensionOwner::process_audio`）。那条路在“没有文档”时的正确结论是**直通**，
-/// 而不是静音 —— 宿主只是把一个普通插入插在轨上，用户必须听见原声。这条用例把
-/// “共享通路确实接上了”与“退化结论正确”两件事一起钉住：它同时断言实例有绑定器
-/// （否则测的只是回退通路）与输出逐样本等于输入。
+/// **An ARA instance without a bound document must pass the host audio through unchanged.**
+/// The shared render path (`ExtensionOwner::process_audio`) concludes "pass through" without a
+/// document, not silence. Asserts both that the instance has a binder (else only the fallback
+/// path is tested) and that the output equals the input sample by sample.
 #[test]
 fn an_ara_instance_without_a_document_passes_host_audio_through() {
     let (mut plugin, instance) = fixture();
@@ -333,12 +330,10 @@ fn an_ara_instance_without_a_document_passes_host_audio_through() {
     }
     release(&mut plugin, instance);
 }
-/// **端到端验收**：宿主播放 → 页面按捕获 → 录制 → 停止 → 时间线上出现片段。
-///
-/// 【为什么这条必须存在】前面的用例各自只验证一段（存储、协议、音频适配）。
-/// 用户报障的形态恰恰是"每一段都绿、合起来什么都不动"——接线处的错误（`process`
-/// 没喂捕获、页面命令走错实例、回执形状不对）只有把整条链跑一遍才看得见。
-/// 这里走的是与真实编辑器同一条路：C ABI 的 process 回调 + `protocol::reply`。
+/// **End-to-end acceptance**: host plays -> page captures -> records -> stops -> a clip appears
+/// on the timeline. Wiring errors (`process` not feeding capture, page commands on the wrong
+/// instance, wrong reply shape) only show when the whole chain runs: C ABI process callback +
+/// `protocol::reply`, the same path as the real editor.
 #[test]
 fn a_host_playback_produces_a_clip_through_the_plugin_entry() {
     let (mut plugin, instance) = fixture();
@@ -360,8 +355,8 @@ fn a_host_playback_produces_a_clip_through_the_plugin_entry() {
     assert!(unsafe { plugin_activate(ptr, 48_000.0, 1, 512) });
     assert!(unsafe { start_processing(ptr) });
 
-    // 【为什么走视图端口】编辑命令只有一套实现（`EditorPort` → 会话 / 捕获命令）；
-    // 直接调协议层的命令表测的会是另一条早已删除的路。
+    // Go through the view port: editing commands have one implementation (`EditorPort` ->
+    // session / capture commands).
     let port = hifishifter_plugin::editor::port::EditorPort::new(
         std::sync::Arc::clone(&unsafe { crate::instance(ptr) }.expect("instance").owner),
         "v",
@@ -371,14 +366,14 @@ fn a_host_playback_produces_a_clip_through_the_plugin_entry() {
         port.reply(&request)
     };
 
-    // 页面在用户按键之前就能读到"能录"。
+    // The page can read "can record" before the user presses a key.
     assert_eq!(
         reply("capture_status", serde_json::Value::Null)["value"]["canCapture"],
         true
     );
     assert_eq!(reply("capture_start", serde_json::Value::Null)["ok"], true);
 
-    // 宿主播放：每块 480 帧、位置按块长推进。
+    // Host plays: 480 frames per block, position advancing by block length.
     let left: Vec<f32> = (0..480).map(|i| (i as f32 * 0.05).sin()).collect();
     let right = left.clone();
     let mut out_left = vec![0.0_f32; 480];
@@ -443,7 +438,7 @@ fn a_host_playback_produces_a_clip_through_the_plugin_entry() {
 
     let status = reply("capture_status", serde_json::Value::Null);
     assert_eq!(status["value"]["state"], "recording", "{status}");
-    // 光标跟着宿主走：40 块 × 480 帧 = 0.4 s。
+    // The cursor follows the host: 40 blocks × 480 frames = 0.4 s.
     let transport = reply("get_playback_state", serde_json::Value::Null);
     let position = transport["value"]["position_sec"].as_f64().unwrap_or(-1.0);
     assert!((position - 0.392).abs() < 0.02, "position was {position}");
@@ -462,12 +457,11 @@ fn a_host_playback_produces_a_clip_through_the_plugin_entry() {
             .is_some_and(|data| !data.is_empty()),
         "the clip must serve waveform peaks: {mipmap}"
     );
-    // 时间线版本必须前进，否则编辑器永远不会重取 —— 用户看到的就是"没有片段"。
+    // The timeline version must advance, or the editor never refetches ("no clips").
     let apply = reply("plugin_get_apply_state", serde_json::Value::Null);
     assert_eq!(apply["value"]["mode"], "capture", "{apply}");
-    // 【为什么看 host_version 而不是 generation】前端判“要不要重取时间线”读的是
-    // host_version（`pluginApplyStore.poll`），generation 只是渲染阶段的计数。
-    // 两个字段各有各的含义，这里钉的是**界面真的会刷新**那一条。
+    // host_version, not generation: the frontend decides refetching from host_version
+    // (`pluginApplyStore.poll`); generation only counts render phases.
     assert!(
         apply["value"]["host_version"].as_u64().unwrap_or(0) >= 1,
         "the host version must advance after a capture, or the timeline never refreshes: {apply}"
@@ -480,15 +474,11 @@ fn a_host_playback_produces_a_clip_through_the_plugin_entry() {
     release(&mut plugin, instance);
 }
 
-/// **非 ARA（Capture）形态下，普通播放也必须驱动播放光标。**
-///
-/// 【为什么这条必须存在】宿主采样通道（`ExtensionOwner::observe_transport`）此前
-/// 只由 VST3 外壳调用：CLAP 的 `process` 通路里根本没有这个调用点。于是现场出现
-/// 一个很奇怪的分裂 —— **捕获时光标跟随，普通播放时不动**：前者走
-/// `publish_capture_block`，后者本该走宿主采样通道，而那条通道在 CLAP 上从未接通。
-/// 两种表现并存让它看起来像前端问题，实际是整条通道缺失。
-///
-/// 这条用例刻意**不调用 capture_start**：它要证明的就是"没有捕获时也有位置"。
+/// **In the non-ARA (Capture) form, plain playback must drive the playback cursor too.** The host
+/// sampling channel (`ExtensionOwner::observe_transport`) was once never called from the CLAP
+/// `process` path, so the cursor followed during capture but not during normal playback. This
+/// case deliberately does **not** call capture_start: it proves "a position exists without
+/// capture".
 #[test]
 fn a_plain_host_playback_moves_the_playhead_without_capturing() {
     let (mut plugin, instance) = fixture();
@@ -517,7 +507,7 @@ fn a_plain_host_playback_moves_the_playhead_without_capturing() {
         port.reply(&request)
     };
 
-    // 一开始没有任何宿主块：位置是 0，且没在播放。
+    // Initially no host block: position 0, not playing.
     assert_eq!(reply("get_playback_state")["value"]["is_playing"], false);
 
     const FRAMES: usize = 480;
@@ -586,7 +576,7 @@ fn a_plain_host_playback_moves_the_playhead_without_capturing() {
         );
     };
 
-    // 宿主播放 40 块 ≈ 0.4 s（没有捕获，也没有 ARA 文档）。
+    // The host plays 40 blocks ≈ 0.4 s (no capture, no ARA document).
     for block in 0..40_i64 {
         feed(true, block);
     }
@@ -606,7 +596,7 @@ fn a_plain_host_playback_moves_the_playhead_without_capturing() {
         "位置应来自音频块通道：{playing}"
     );
 
-    // 宿主停播：播放位必须如实回落，而不是被闩死。
+    // The host stops: the play position must fall back truthfully, not stay latched.
     feed(false, 40);
     assert_eq!(
         reply("get_playback_state")["value"]["is_playing"],
@@ -621,13 +611,10 @@ fn a_plain_host_playback_moves_the_playhead_without_capturing() {
     release(&mut plugin, instance);
 }
 
-/// **实例级 ARA 扩展必须真的发得出来**。
-///
-/// 【为什么这条必须存在】entry 级工厂表与实例级扩展是两条独立通路：宿主先按工厂
-/// 建文档，再对实例要 `ARACLAP.h` 的插件扩展去 bind。少了后者，宿主拿到的永远是
-/// null —— 表现是"工程里有这个插件，但 ARA 一条 region 都不给"，而日志里只有
-/// 工厂发现成功的痕迹。这里走与真实宿主同一条 C ABI 路径，钉住"实例确实交出了
-/// 扩展表"这一事实。
+/// **The instance-level ARA extension must really be handed out.** The entry-level factory table
+/// and the instance-level extension are independent paths; without the latter the host gets null
+/// ("the plugin is in the project but ARA gives no region"). Runs the same C ABI path as a real
+/// host.
 #[test]
 fn an_initialised_instance_exposes_the_ara_plugin_extension() {
     let (mut plugin, instance) = fixture();
@@ -652,7 +639,7 @@ fn an_initialised_instance_exposes_the_ara_plugin_extension() {
         !extension.is_null(),
         "an initialised instance must expose the ARA plug-in extension"
     );
-    // 同一个指针必须稳定：宿主可能反复查询，每次返回新表会让它拿到的回调对不上。
+    // The pointer must be stable: the host may query repeatedly.
     assert_eq!(
         extension,
         unsafe { plugin_get_extension(ptr, id) },
@@ -664,14 +651,9 @@ fn an_initialised_instance_exposes_the_ara_plugin_extension() {
     release(&mut plugin, instance);
 }
 
-/// **descriptor 必须声明 `ara:supported`**。
-///
-/// 【为什么这条必须存在】按 ARACLAP.h 定稿协议发现的宿主只在看到该 feature 时
-/// 才去查两级 ARA 扩展。REAPER 的旧草案路径虽然不依赖它，但 descriptor 仍须如实
-/// 声明能力，否则定稿宿主会完全跳过 ARA 发现。
-///
-/// 【为什么不声明 `ara:required`】见模块文档：没有 ARA 的宿主里本插件仍是可用的
-/// 普通效果器。`required` 会让那些宿主直接拒绝加载。
+/// **The descriptor must declare `ara:supported`**: finalised-protocol hosts query the two ARA
+/// extension levels only after seeing the feature. `ara:required` is not declared (see the
+/// module docs).
 #[test]
 fn the_descriptor_advertises_ara_support_without_requiring_it() {
     let features = unsafe { std::slice::from_raw_parts(DESCRIPTOR.features, 4) };
@@ -693,20 +675,13 @@ fn the_entry_declares_clap_1_1_9() {
     assert_eq!(clap_entry.clap_version, CLAP_VERSION)
 }
 
-/// **CLAP 状态机不变量**：宿主停播后仍持续送块时，捕获不得自行收成 take。
-///
-/// 【为什么钉这条】现场日志里 REAPER 7.85 的 CLAP 通路每次只播约 1 s，随后
-/// kPlaying 落 0、transport 位置回到这一遍的起点并持续送静音块；用户看到的就是
-/// "捕获时长走到 1 s 又自动终止"。这条用例按现场形状（beats 轴 + 停播后位置回绕 +
-/// 静音输入 + 非音频心跳）走一遍，把"停播不结束录制"这个设计意图钉住：
-/// 无论现场那次自动收口最终来自上限、预览心跳还是别的路径，状态机本身都不允许
-/// 宿主的一次停播把这一遍 promote 掉。
-///
-/// 【为什么用 beats 轴】REAPER 的 CLAP transport 实测只给 HAS_BEATS_TIMELINE +
-/// HAS_TEMPO；只认 seconds 的夹具测的是另一条路。
-///
-/// 【判据】一次 capture_start 之后，宿主中间的停播/重播都属于同一遍录制：
-/// 在用户按 capture_stop 之前，takeCount 必须是 0，且状态保持 armed。
+/// **CLAP state-machine invariant**: when the host stops playing but keeps sending blocks,
+/// capture must not promote itself into a take. Field shape (REAPER 7.85): playback of about 1 s,
+/// then kPlaying drops to 0 and the transport position wraps to the start of the pass while
+/// silent blocks continue, which the user saw as "capture stops at 1 s". The case replays it on
+/// the beats axis (REAPER's CLAP transport gives only HAS_BEATS_TIMELINE + HAS_TEMPO) with
+/// silent input and a non-audio heartbeat. Criterion: until the user presses capture_stop,
+/// takeCount must be 0 and the state stays armed.
 #[test]
 fn a_host_pause_does_not_promote_a_one_second_take() {
     let (mut plugin, instance) = fixture();
@@ -744,7 +719,7 @@ fn a_host_pause_does_not_promote_a_one_second_take() {
     let mut out_right = vec![0.0_f32; frames as usize];
     let mut block_index = 0_i64;
     let mut feed = |playing: bool, position_frames: i64| {
-        // REAPER 给拍轴：music 秒 -> beats = 秒 * tempo/60。
+        // REAPER gives the beat axis: music seconds -> beats = seconds * tempo/60.
         let seconds = position_frames as f64 / rate;
         let beats = seconds * 120.0 / 60.0;
         let mut transport = crate::abi::clap_event_transport_t {
@@ -809,17 +784,18 @@ fn a_host_pause_does_not_promote_a_one_second_take() {
         );
     };
 
-    // 播 1 s（约 94 块 @512/48k）。
+    // Play 1 s (about 94 blocks @512/48k).
     for i in 0..94_i64 {
         feed(true, i * frames as i64);
     }
-    // 停播后 REAPER 把 transport 位置重置回这一遍的起点，并持续送静音块
-    // （现场日志：playing=0 时 raw 从 429264 回到 381648，music 同步回 15.902）。
+    // After stopping, REAPER resets the transport position to the pass start and keeps sending
+    // silent blocks (field log: with playing=0, raw returns from 429264 to 381648, music to
+    // 15.902).
     let pass_start = 0_i64;
     for _ in 0..470_i64 {
         feed(false, pass_start);
     }
-    // 非音频线程心跳：补给线 + 自动 promote 都挂在这里。
+    // Non-audio-thread heartbeat: the supply line and automatic promote hang here.
     for _ in 0..10 {
         owner.capture().service();
         owner.tick_preview_quiet();
@@ -834,7 +810,7 @@ fn a_host_pause_does_not_promote_a_one_second_take() {
         "停播后仍应保持武装，实际 state={state}：{status}"
     );
 
-    // 用户真正按停止才产生唯一一个 take。
+    // Only the user's real stop produces the single take.
     let stopped = reply("capture_stop", serde_json::Value::Null);
     assert_eq!(stopped["value"]["status"]["takeCount"], 1, "{stopped}");
     unsafe {
@@ -844,15 +820,12 @@ fn a_host_pause_does_not_promote_a_one_second_take() {
     release(&mut plugin, instance);
 }
 
-/// **宿主根本没播放时按下捕获，不得开始计时、不得自己收口。**
-///
-/// 【为什么与上一节并存】上一节钉的是"播过一遍、停播后不 promote"；这一节钉的是
-/// 现场报障的正身：capture_start 之后宿主一直是 kPlaying=0（REAPER 停播时仍持续
-/// process 固定光标处的静音块）。此前 note_stream_geometry 在 capture_start 重置
-/// 流几何后的**第一块**上无条件伪造一个起播上升沿，打开 1 秒有界起点窗口 ⇒ 静音
-/// 块被逐块记账，界面上"计时走到 1 s 就自动停"，take 里 first_signal_at=none。
-/// 修复后即时给出 kPlaying 的宿主（REAPER）一律以它为准：停播块 transport_active
-/// 恒为假，capturedFrames 必须一直是 0，用户按停止之前 takeCount 必须是 0。
+/// **Pressing capture while the host never plays must not start timing or close itself.** In the
+/// field the host stayed at kPlaying=0 (REAPER keeps processing silent blocks at a fixed cursor);
+/// `note_stream_geometry` used to fake a play-start rising edge on the first block after
+/// capture_start, opening a 1 s bounded-start window. Now, for hosts that report kPlaying
+/// immediately (REAPER), it is authoritative: transport_active stays false, capturedFrames stays
+/// 0 and takeCount is 0 until the user stops.
 #[test]
 fn a_stopped_host_never_starts_capture_counting() {
     let (mut plugin, instance) = fixture();
@@ -953,7 +926,7 @@ fn a_stopped_host_never_starts_capture_counting() {
         );
     };
 
-    // 宿主一直停播：持续送固定光标处的静音块（远超旧实现那 1 秒窗口）。
+    // The host stays stopped: silent blocks at a fixed cursor (far beyond the old 1 s window).
     for _ in 0..400_i64 {
         feed(false, 381_648, &silent);
     }
@@ -978,14 +951,14 @@ fn a_stopped_host_never_starts_capture_counting() {
         "停播时状态必须是待命而不是 recording：{status}"
     );
 
-    // 用户真正按播放：这一遍才开始积累素材。
+    // The user really presses play: only now does the pass accumulate material.
     let live: Vec<f32> = (0..frames as usize)
         .map(|i| (i as f32 / 64.0).sin() * 0.25)
         .collect();
     for i in 0..94_i64 {
         feed(true, 381_648 + i * frames as i64, &live);
     }
-    // 用户按停止 ⇒ 唯一一个 take，且带真实内容。
+    // The user stops => exactly one take, with real content.
     let stopped = reply("capture_stop", serde_json::Value::Null);
     assert_eq!(stopped["value"]["status"]["takeCount"], 1, "{stopped}");
     unsafe {
@@ -995,12 +968,10 @@ fn a_stopped_host_never_starts_capture_counting() {
     release(&mut plugin, instance);
 }
 
-/// **`clap.render.set(OFFLINE)` 必须真的走到共享 setup 序列。**
-///
-/// 【为什么这条必须存在】`clap.render.set` 是 CLAP 里"宿主声明这一段要离线渲染"
-/// 的唯一时刻，等价于 VST3 的 `setupProcessing(mode=2)`。它此前只记了一个布尔量：
-/// 进程模式恒为 0 ⇒ `offline_pass_active` 恒假 ⇒ 离线准备不要求用户曲线 ⇒
-/// bounce 产物里是没处理的声音（正是 `capture_render_input` 文档里那条失败）。
+/// **`clap.render.set(OFFLINE)` must really reach the shared setup sequence.** It is the only
+/// moment a CLAP host declares offline rendering (equivalent to VST3's `setupProcessing(mode=2)`);
+/// it used to record only a boolean, so `offline_pass_active` stayed false, offline preparation
+/// did not require the user curve, and the bounce contained unprocessed sound.
 #[test]
 fn an_offline_render_mode_runs_the_shared_setup_sequence() {
     let (mut plugin, instance) = fixture();
@@ -1022,7 +993,7 @@ fn an_offline_render_mode_runs_the_shared_setup_sequence() {
     assert!(unsafe { plugin_activate(ptr, 48_000.0, 1, 512) });
     let owner = unsafe { &(*instance).owner };
     assert_eq!(owner.setup_process_mode(), 0, "实时激活必须是实时模式");
-    // SAFETY: 本实例已 init + activate；`clap.render.set` 允许在任何时候调用。
+    // SAFETY: this instance is init + activated; `clap.render.set` may be called at any time.
     let set = RENDER_EXT.set.expect("clap.render.set must be exported");
     assert!(unsafe { set(ptr, crate::abi::CLAP_RENDER_OFFLINE) });
     assert_eq!(
@@ -1041,11 +1012,9 @@ fn an_offline_render_mode_runs_the_shared_setup_sequence() {
     release(&mut plugin, instance);
 }
 
-/// **64-bit 块必须被记成"不支持的精度"。**
-///
-/// 【为什么这条必须存在】"静音"在界面上必须能说清原因（`CaptureStore::unsupported_precision`）。
-/// VST3 在 process 入口记这个读数，CLAP 此前从不记 —— 于是 CLAP 会话里
-/// 那个位永远是"32-bit"，用户只看到"没有声音"而没有任何原因。
+/// **A 64-bit block must be recorded as "unsupported precision"**, so the UI can explain the
+/// silence (`CaptureStore::unsupported_precision`); VST3 records it at the process entry, CLAP
+/// used to never record it.
 #[test]
 fn a_sixty_four_bit_block_is_recorded_as_unsupported_precision() {
     let (mut plugin, instance) = fixture();
@@ -1103,11 +1072,9 @@ fn a_sixty_four_bit_block_is_recorded_as_unsupported_precision() {
     release(&mut plugin, instance);
 }
 
-/// **读不出来的存档必须把恢复状态标成失败。**
-///
-/// 【为什么这条必须存在】`restore_state` 失败时只写一行日志，界面与诊断包都不知道
-/// 参数没读回来 —— 用户看到的是"参数没了，日志里一行错都没有"。VST3 在
-/// `IComponent::setState` 里调 `note_restore_failed`，CLAP 此前不调。
+/// **An unreadable save must mark the restore state as failed.** `restore_state` used to log one
+/// line only, so the UI and diagnostics did not know the parameters were not read back; VST3
+/// calls `note_restore_failed` in `IComponent::setState`, CLAP used not to.
 #[test]
 fn an_unreadable_payload_marks_the_restore_as_failed() {
     struct Cursor {
@@ -1119,14 +1086,14 @@ fn an_unreadable_payload_marks_the_restore_as_failed() {
         buffer: *mut std::ffi::c_void,
         size: u64,
     ) -> i64 {
-        // SAFETY: ctx 由调用方指向本帧内的 Cursor。
+        // SAFETY: ctx points at a Cursor in the caller's frame.
         let cursor = unsafe { &mut *(*stream).ctx.cast::<Cursor>() };
         let remaining = cursor.data.len().saturating_sub(cursor.at);
         if remaining == 0 {
             return 0;
         }
         let count = (size as usize).min(remaining);
-        // SAFETY: buffer 至少可写 count 字节（宿主契约）。
+        // SAFETY: buffer is writable for at least count bytes (host contract).
         unsafe {
             std::ptr::copy_nonoverlapping(
                 cursor.data.as_ptr().add(cursor.at),
@@ -1159,12 +1126,9 @@ fn an_unreadable_payload_marks_the_restore_as_failed() {
     release(&mut plugin, instance);
 }
 
-/// **没有 `clap.timer-support` 的宿主必须被 `request_callback` 驱动起来。**
-///
-/// 【为什么这条必须存在】`clap_plugin.on_main_thread` 只有被请求之后才会被宿主
-/// 调用。没有 timer-support 时若一次都不请求，`host_main_thread_tick` 在那类宿主
-/// 上一个环节都不跑 —— 而它们恰好是"播放头不跟随、工程不标脏"最容易出现的地方。
-/// 这条用例钉住"先要一次、每次回调再要下一次"的自挂节拍。
+/// **A host without `clap.timer-support` must be driven through `request_callback`.**
+/// `on_main_thread` is only called after a request, so without any request `host_main_thread_tick`
+/// never runs on such hosts. Pins the self-hanging tick: ask once, then ask again per callback.
 #[test]
 fn a_host_without_timer_support_is_driven_by_request_callback() {
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -1174,7 +1138,7 @@ fn a_host_without_timer_support_is_driven_by_request_callback() {
     }
     let (mut plugin, instance) = fixture();
     let ptr: *const clap_plugin_t = &raw const plugin;
-    // `get_extension: None` ⇒ 宿主没有 clap.timer-support（也没有 clap.log）。
+    // `get_extension: None` => the host has neither clap.timer-support nor clap.log.
     let host = crate::abi::clap_host_t {
         clap_version: CLAP_VERSION,
         host_data: std::ptr::null_mut(),

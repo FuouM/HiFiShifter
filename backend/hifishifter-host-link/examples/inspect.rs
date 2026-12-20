@@ -1,11 +1,6 @@
-//! 诊断工具：读一份工作区并打印它的全部读数。
+//! Diagnostic tool: reads a workspace and prints all its readings.
 //!
-//! 交接是文件，所以"用户出问题时要看什么"这个问题的答案从"复现一次连接"
-//! 变成"把这个目录发给维护者"。这个工具就是把那个目录变成一段可读的报告。
-//!
-//! ```text
-//! cargo run -p hifishifter-host-link --example inspect -- <工作区目录> [--audio]
-//! ```
+//! Design notes: docs/backend/hifishifter-host-link/examples/inspect.md
 
 use hifishifter_host_link::{AudioState, Workspace};
 

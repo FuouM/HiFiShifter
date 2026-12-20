@@ -1,17 +1,7 @@
-//! ARA-over-CLAP 的发现表判据：ID、布局、配对键与真实入口行为。
+//! Criteria of the ARA-over-CLAP discovery table: IDs, layout, pairing key and real entry
+//! behaviour. REAPER's private draft ID is a reverse criterion: it must be refused.
 //!
-//! 【为什么用真实 companion 类型】这些 ID 与结构体是 ARA 官方头文件的逐字镜像；
-//! 用自己的常量去断言自己的常量是空转。这里从 `ara2-bridge-companion` 读回同一组
-//! 值，再与 `hifishifter_clap::ara` 暴露的那一份逐字比对。
-//!
-//! 【现在断言什么】entry 级工厂表已接上共享 ARA runtime（与 VST3 同一个
-//! `ARAFactory`，只是关联名换成 CLAP 的 descriptor ID），所以"工厂 ID 必须给出表、
-//! 别的 ID 必须给 null"是产品行为；实例级扩展在没有绑定器的实例上仍必须返回 null。
-//!
-//! 【REAPER 的私有草案 ID 是**反向**判据】它不是 ARACLAP.h 的任何常量，其宿主实现
-//! 在需要真正渲染时会崩在自身代码里（见 `hifishifter_clap::ara` 模块文档）。因此
-//! 它在这里的角色是"必须被拒绝的 ID"，而不是"另一个可接受的别名" —— 把它从应答
-//! 分支删掉这件事，必须有可执行的用例守着。
+//! Design notes: docs/backend/hifishifter-clap/tests/ara_discovery.md
 
 use ara2_bridge_companion::clap::sys::{
     CLAP_EXT_ARA_FACTORY, CLAP_EXT_ARA_FACTORY_COMPAT, CLAP_EXT_ARA_PLUGIN_EXTENSION,
@@ -23,8 +13,8 @@ use ara2_bridge_sys::ARAFactory;
 use hifishifter_clap::ara as ours;
 use std::mem::size_of;
 
-/// 与上游 `tests/binding.rs` 同形的最小工厂：本测试只查 ID 与表的布局，
-/// 不消费任何 ARA 回调，因此把回调留空是安全的。
+/// Minimal factory shaped like upstream `tests/binding.rs`: this test only checks IDs and the table
+/// layout and consumes no ARA callback, so leaving the callbacks empty is safe.
 fn factory_fixture() -> Box<ARAFactory> {
     Box::new(ARAFactory {
         structSize: size_of::<ARAFactory>(),
@@ -50,7 +40,7 @@ fn the_four_ara_extension_ids_match_the_pinned_companion() {
     assert_eq!(CLAP_PLUGIN_FEATURE_ARA_SUPPORTED, "ara:supported");
 }
 
-/// REAPER 的旧草案 ID 不是 ARACLAP.h 的任何一个常量，且**不得**被应答。
+/// REAPER's old draft ID is not any constant of ARACLAP.h and **must not** be answered.
 #[test]
 fn the_reaper_legacy_id_is_a_distinct_and_rejected_constant() {
     assert_eq!(
@@ -65,7 +55,7 @@ fn the_reaper_legacy_id_is_a_distinct_and_rejected_constant() {
         ours::CLAP_EXT_ARA_PLUGIN_EXTENSION_REAPER_LEGACY,
         CLAP_EXT_ARA_PLUGIN_EXTENSION_COMPAT
     );
-    // 应答它 = 把 REAPER 的空指针缺陷引到用户面前；这条断言就是那道闸门。
+    // Answering it would bring REAPER's null-pointer defect to the user; this is the gate.
     assert!(
         ours::get_extension(
             std::ptr::null(),
@@ -91,8 +81,8 @@ fn a_real_clap_ara_entry_exposes_one_stable_factory_association() {
     assert!(!entry.extension(CLAP_EXT_ARA_FACTORY).is_null());
     assert!(entry.extension("clap.state").is_null());
 
-    // 宿主侧视图：从真实表读回工厂数量与 descriptor ID，验证 get_plugin_id
-    // 与 descriptor 逐字相同 —— 这正是 ARA-over-CLAP 的配对键。
+    // Host-side view: read the factory count and descriptor ID back from the real table and verify
+    // get_plugin_id equals the descriptor byte for byte (the ARA-over-CLAP pairing key).
     let raw = entry.as_raw();
     let host = unsafe { ClapAraHostFactory::discover(raw) }.expect("discover");
     assert_eq!(host.factory_count(), 1);
@@ -117,15 +107,12 @@ fn an_instance_without_a_binder_returns_null_for_every_ara_query() {
             "an instance without an ARA binder must not expose {id}"
         );
     }
-    // 角色集合只是确认 companion 的 CLAP 通道可用，不作为能力声明。
+    // The role set only confirms the companion's CLAP channel works; it is not a capability claim.
     assert!(CompanionRoles::all().contains(CompanionRoles::PLAYBACK_RENDERER));
 }
 
-/// **entry 级配对键**：工厂扩展 ID 必须给出表，其余 ID 必须给 null。
-///
-/// 【为什么这条是产品行为而不是前置判据】entry 现在接的是**共享** ARA runtime 的
-/// 同一个 `ARAFactory`；宿主拿到的表里，`get_plugin_id` 必须与 descriptor 逐字相同，
-/// 否则宿主无法把工厂与实例配成一对，表现为"插件能加载但从不进入 ARA"。
+/// **Entry-level pairing key**: a factory extension ID must give a table, every other ID null;
+/// `get_plugin_id` of the table must equal the descriptor byte for byte.
 #[test]
 fn the_entry_publishes_the_ara_factory_under_the_clap_descriptor_id() {
     let table = ours::entry_extension(CLAP_EXT_ARA_FACTORY);

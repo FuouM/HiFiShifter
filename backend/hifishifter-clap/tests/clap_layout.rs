@@ -1,19 +1,8 @@
-//! CLAP 1.1.9 手写 `#[repr(C)]` 的原生 ABI oracle。
+//! Native ABI oracle for the hand-written `#[repr(C)]` declarations of CLAP 1.1.9: the pinned SDK
+//! header computes size / align / offset and each is compared with Rust. A missing SDK is a hard
+//! failure.
 //!
-//! 【为什么必须有这一条】Rust 侧的声明与 `scripts/clap/probe.c` 是同一份假设的两份
-//! 拷贝：两者若以同一种方式写错（多一个字段、少一层包装、把 `bool` 当成 `i32`），
-//! 黑盒探针照样 `dlopen` 成功、`process` 照样直通，而**真实宿主**按官方头文件布局
-//! 传进来的结构会被整体错位解读。唯一能打破这个闭环的是让钉住的 SDK 头文件自己算
-//! 出 size / align / offset，再逐项与 Rust 的 `size_of` / `align_of` / `offset_of!`
-//! 比对。
-//!
-//! 【为什么是集成测试而不是构建脚本】布局判据属于"产物能不能被宿主加载"的验收，
-//! 与 `clap_exports.rs` 同层；构建脚本无法读回 Rust 类型的 `offset_of!`。
-//!
-//! 【环境】`HIFISHIFTER_CLAP_SDK_DIR` 由 `scripts/env/sdk-env.ps1` 的
-//! `Set-SdkEnvironment` 提供；原生编译器在 Windows 用 `cl.exe`，Unix 用 `cc`
-//! （CLAP 工作流已经装好两者）。SDK 缺失时**硬失败**，绝不静默跳过 ——
-//! "绿在没跑"比不跑更危险。
+//! Design notes: docs/backend/hifishifter-clap/tests/clap_layout.md
 
 use hifishifter_clap::abi::*;
 use std::ffi::c_void;
@@ -21,7 +10,7 @@ use std::mem::{align_of, offset_of, size_of};
 use std::path::PathBuf;
 use std::process::Command;
 
-/// SDK 与编译器不齐时给出可照做的说明，而不是一句 "not found"。
+/// When the SDK or compiler is missing, gives instructions to follow, not a bare "not found".
 const ORACLE_ENV_HELP: &str = "\
 the CLAP ABI oracle needs the pinned CLAP SDK and a native C compiler:
   HIFISHIFTER_CLAP_SDK_DIR  <-  . ./scripts/env/sdk-env.ps1; Set-SdkEnvironment
@@ -33,7 +22,7 @@ fn manifest() -> PathBuf {
 }
 
 fn repo_root() -> PathBuf {
-    // tests/ -> crate 根 -> backend/ -> 仓库根
+    // tests/ -> crate root -> backend/ -> repository root
     manifest()
         .ancestors()
         .nth(3)
@@ -45,7 +34,7 @@ fn sdk_include() -> PathBuf {
     if let Some(dir) = std::env::var_os("HIFISHIFTER_CLAP_SDK_DIR") {
         return PathBuf::from(dir).join("include");
     }
-    // 便于本地直接 `cargo test`：SDK 按约定就在仓库的 third_party/sdk/clap。
+    // For a local `cargo test`: by convention the SDK is in the repository's third_party/sdk/clap.
     repo_root().join("third_party/sdk/clap/include")
 }
 
@@ -60,7 +49,7 @@ fn compiler() -> (&'static str, Vec<String>) {
     }
 }
 
-/// 编译 `clap_layout.c` 并取回官方头文件算出的 JSON。
+/// Compiles `clap_layout.c` and fetches the JSON computed by the official header.
 fn native_layout() -> serde_json::Value {
     let manifest = manifest();
     let scratch = repo_root().join(".build-tmp/clap-layout");
@@ -111,12 +100,9 @@ fn native_layout() -> serde_json::Value {
     serde_json::from_slice(&native.stdout).expect("CLAP ABI oracle must emit valid JSON")
 }
 
-/// 把 `Option<fn>` 的字段偏移与原生函数指针字段一一核对。
-///
-/// 【为什么函数指针可以只比偏移】CLAP 的函数指针都是普通数据指针宽度，
-/// `Option<unsafe extern "C" fn>` 在 Rust 里保证与 `*const c_void` 同尺寸同对齐
-/// （空指针 niche）；oracle 的 `FIELD_LAYOUT` 用 `offsetof` 取原生字段地址，
-/// 因此只需验证"槽位在哪里、总尺寸/对齐是多少"，不需要逐个类型名映射。
+/// Checks the field offsets of `Option<fn>` against the native function-pointer fields. Only
+/// offsets are compared: `Option<unsafe extern "C" fn>` has the same size and alignment as
+/// `*const c_void` (null niche).
 macro_rules! check {
     ($layout:expr, $name:expr, $value:expr) => {
         assert_eq!(
@@ -158,7 +144,8 @@ fn rust_clap_layout_matches_the_pinned_native_sdk() {
     field!(layout, clap_event_header_t, time);
     field!(layout, clap_event_header_t, space_id);
     field!(layout, clap_event_header_t, flags);
-    // C 侧的 `size` 字段与 TYPE_LAYOUT 的 `.size` 键重名，oracle 用 `size_field` 输出。
+    // The C-side `size` field collides with the `.size` key of TYPE_LAYOUT; the oracle emits it as
+    // `size_field`.
     check!(
         layout,
         "clap_event_header_t.size_field",
@@ -247,8 +234,8 @@ fn rust_clap_layout_matches_the_pinned_native_sdk() {
     field!(layout, clap_plugin_entry_t, deinit);
     field!(layout, clap_plugin_entry_t, get_factory);
 
-    // 流、端口、state/render/timer 扩展表：这些结构体分别定义在 `clap/stream.h`
-    // 与各 `clap/ext/*.h`，Rust 侧每个扩展模块各有一份手写镜像。
+    // Stream, port, state/render/timer extension tables: defined in `clap/stream.h` and the
+    // `clap/ext/*.h` headers; each Rust extension module has a hand-written mirror.
     type Istream = hifishifter_clap::state::clap_istream_t;
     type Ostream = hifishifter_clap::state::clap_ostream_t;
     type StateExt = hifishifter_clap::state::clap_plugin_state_t;
@@ -328,9 +315,8 @@ fn rust_clap_layout_matches_the_pinned_native_sdk() {
         offset_of!(TimerExt, on_timer)
     );
 
-    // GUI 表当前不返回给宿主，但一旦有人打开
-    // `get_extension("clap.gui")`，错位的函数指针会让宿主跳进无关代码。
-    // 提前把布局钉住，避免"未接线"变成"未验证"。
+    // The GUI table is not returned to the host yet, but once `get_extension("clap.gui")` is
+    // enabled a misplaced function pointer would jump into unrelated code; pin the layout ahead.
     type Window = hifishifter_clap::gui::clap_window_t;
     type GuiExt = hifishifter_clap::gui::clap_plugin_gui_t;
     type HostGui = hifishifter_clap::gui::clap_host_gui_t;
@@ -432,7 +418,7 @@ fn rust_clap_layout_matches_the_pinned_native_sdk() {
         offset_of!(HostGui, closed)
     );
 
-    // `clap_event_header_t.type_` 的 C 字段名是 `type`，oracle 用同一个键输出。
+    // The C field name of `clap_event_header_t.type_` is `type`; the oracle emits the same key.
     check!(
         layout,
         "clap_event_header_t.type",
@@ -452,7 +438,8 @@ fn rust_clap_layout_matches_the_pinned_native_sdk() {
     check!(layout, "clap_plugin_tail_t.size", size_of::<Tail>());
     check!(layout, "clap_plugin_tail_t.get", offset_of!(Tail, get));
 
-    // `Option<fn>` 与原生函数指针同宽：整张表能被逐槽比对的前提。
+    // `Option<fn>` is as wide as a native function pointer: the premise for comparing the table
+    // slot by slot.
     assert_eq!(
         size_of::<Option<unsafe extern "C" fn()>>(),
         size_of::<*const c_void>()

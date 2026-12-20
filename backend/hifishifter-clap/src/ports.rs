@@ -1,7 +1,6 @@
-//! `clap.audio-ports`：声明一条主立体声输入与输出，允许 in-place。
+//! `clap.audio-ports`: declares one main stereo input and output, in-place allowed.
 use crate::abi::clap_plugin_t;
 use std::ffi::c_char;
-/// `clap_audio_port_info_t` 的必填布局。
 #[repr(C)]
 pub struct AudioPortInfo {
     pub id: u32,
@@ -46,8 +45,8 @@ unsafe extern "C" fn get(
         let info = unsafe { &mut *info };
         info.id = 0;
         info.name.fill(0);
-        // 【为什么不是空串】宿主的路由界面把端口名直接显示给用户；空串在那里就是一条
-        // 没有名字的端口，而 VST3 报的是同一个名字（共享常量 `MAIN_BUS_NAME`）。
+        // Not an empty string: host routing UIs show the port name to the user; VST3 reports the
+        // same name (shared constant `MAIN_BUS_NAME`).
         for (slot, byte) in info
             .name
             .iter_mut()
@@ -63,10 +62,10 @@ unsafe extern "C" fn get(
     })
 }
 
-// SAFETY: 宿主只读的静态扩展表。
+// SAFETY: static extension table that the host only reads.
 unsafe impl Sync for PortsExt {}
 unsafe impl Send for PortsExt {}
-// SAFETY: 宿主只读的静态扩展表。
+// SAFETY: static extension table that the host only reads.
 unsafe impl Sync for AudioPortInfo {}
 unsafe impl Send for AudioPortInfo {}
 

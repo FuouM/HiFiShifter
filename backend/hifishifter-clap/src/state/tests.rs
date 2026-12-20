@@ -2,7 +2,7 @@ use super::*;
 use crate::Instance;
 use hifishifter_plugin_core::component_state::ComponentState;
 
-/// 测试宿主：把每次读/写限制在 `max_chunk` 字节内，并可在指定调用次数上报错。
+/// Test host: limits every read/write to `max_chunk` bytes and can fail on a given call count.
 struct TestStream {
     data: Vec<u8>,
     max_chunk: usize,
@@ -64,7 +64,7 @@ fn istream(state: &mut TestStream) -> clap_istream_t {
     }
 }
 
-/// 一个与宿主给的形状一致的实例记录；调用方负责 `release_instance`。
+/// An instance record shaped like the host's; the caller is responsible for `release_instance`.
 fn instance() -> *const clap_plugin_t {
     let owner =
         std::sync::Arc::new(hifishifter_plugin::render::extension::ExtensionOwner::default());
@@ -142,7 +142,8 @@ fn partial_reads_do_not_truncate_the_container() {
 fn a_write_error_fails_the_save_instead_of_accepting_a_prefix() {
     let mut state = TestStream {
         data: Vec::new(),
-        // 块长必须小于载荷，否则第一次调用就把整块写完，注入的错误永远轮不到。
+        // The chunk must be smaller than the payload, or the first call writes everything and the
+        // injected error is never reached.
         max_chunk: 8,
         read_offset: 0,
         fail_on_call: Some(2),
@@ -192,12 +193,10 @@ fn an_empty_stream_is_a_valid_end_of_state() {
     assert_eq!(unsafe { read_all(&stream) }.unwrap(), Vec::<u8>::new());
 }
 
-/// 端到端：真实的 `clap_plugin_t` → `state_save` → 短写流 → `state_load`。
-///
-/// 【为什么这条用例存在】它钉的是"存档走共享编解码器"这件事本身：旧实现把宿主
-/// 编来的字节原样缓存，于是**从没加载过**的实例保存出来的是一份空容器；现在保存
-/// 必须现场编码，输出必须能被 `ComponentState::decode` 读回，并且再过一遍加载 →
-/// 保存后逐字稳定（宿主会反复保存同一份工程）。
+/// End to end: real `clap_plugin_t` -> `state_save` -> short-write stream -> `state_load`. Pins
+/// that the archive goes through the shared codec: saving must encode on the spot (an instance that
+/// never loaded used to save an empty container), the output must decode with
+/// `ComponentState::decode`, and it must be byte-stable after another load -> save round.
 #[test]
 fn state_round_trips_through_the_c_abi_with_short_streams() {
     let plugin = instance();
@@ -213,8 +212,8 @@ fn state_round_trips_through_the_c_abi_with_short_streams() {
     let saved = ComponentState::decode(&sink.data).expect("保存的载荷必须是可读的组件存档");
     assert!(!saved.edits.is_empty(), "存档必须带一份编辑载荷");
 
-    // ① 连续两次保存必须逐字相同：宿主会反复保存同一份工程，而"两次不同"
-    // 意味着存档里混进了与内容无关的噪声（旧实现正是每次写一份空容器）。
+    // 1) Two consecutive saves must be byte-identical: a difference means content-unrelated noise
+    // in the archive.
     let mut second = TestStream {
         data: Vec::new(),
         max_chunk: 7,
@@ -226,7 +225,8 @@ fn state_round_trips_through_the_c_abi_with_short_streams() {
     assert!(unsafe { state_save(plugin, &output) });
     assert_eq!(second.data, sink.data, "同一次会话的重复保存必须逐字稳定");
 
-    // ② 读回来之后仍能保存出一份可读载荷（恢复 → 再保存不产生坏容器）。
+    // 2) After reading back, a readable payload can still be saved (restore -> save yields no bad
+    // container).
     let mut source = TestStream {
         data: sink.data.clone(),
         max_chunk: 5,
@@ -253,7 +253,8 @@ fn state_round_trips_through_the_c_abi_with_short_streams() {
     unsafe { release_instance(plugin) };
 }
 
-/// 加载必须把捕获清单交回捕获存储 —— 这是"重开工程 take 还在"的唯一通路。
+/// Loading must hand the capture inventory back to the capture store: the only path for "takes
+/// are still there after reopening the project".
 #[test]
 fn a_load_restores_the_capture_manifest_through_the_shared_path() {
     let source = instance();
@@ -293,7 +294,7 @@ fn a_load_restores_the_capture_manifest_through_the_shared_path() {
     unsafe { release_instance(target) };
 }
 
-/// 一份读不出来的旧载荷只该丢掉那份编辑，不该让宿主的工程加载失败。
+/// An unreadable old payload should only lose that edit and not fail the host's project load.
 #[test]
 fn an_unreadable_payload_does_not_fail_the_host_load() {
     let plugin = instance();

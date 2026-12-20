@@ -1,4 +1,4 @@
-//! `clap.render`：只把宿主明确给出的 OFFLINE 模式当作离线证据。
+//! `clap.render`: only an OFFLINE mode explicitly given by the host counts as offline evidence.
 use crate::abi::{clap_plugin_t, CLAP_RENDER_OFFLINE, CLAP_RENDER_REALTIME};
 #[repr(C)]
 pub struct RenderExt {
@@ -26,19 +26,16 @@ unsafe extern "C" fn set(plugin: *const clap_plugin_t, mode: i32) -> bool {
         if mode != CLAP_RENDER_REALTIME && mode != CLAP_RENDER_OFFLINE {
             return false;
         }
-        // 【为什么按实例】一个进程里可能有实时与离线两个实例同时存在；
-        // 全局标记会让其中一个读到另一个的模式。
+        // Per instance: realtime and offline instances may coexist in one process.
         let Some(instance) = (unsafe { crate::instance(plugin) }) else {
             return false;
         };
         if !instance.audio.set_render_mode(mode) {
             return false;
         }
-        // 【为什么这里要重跑 setup 序列】`clap.render.set` 是 CLAP 里"宿主声明这一段
-        // 要离线渲染"的唯一时刻，等价于 VST3 的 `setupProcessing(mode=2)`。离线导出
-        // 只有**一次**机会：不在第一块之前把带用户曲线的结果准备好，产物里就是静音
-        // （VST3 的 setupProcessing 为此同步等待准备完成）。此前这里只记了一个布尔量，
-        // 于是 CLAP 的 bounce 从头到尾没有准备过。
+        // Rerun the setup sequence: `clap.render.set` is the only moment the host declares offline
+        // rendering (VST3's `setupProcessing(mode=2)`), and an offline export has one chance:
+        // without the result prepared before the first block the output is silence.
         let rate = instance.audio.sample_rate();
         if rate > 0.0 {
             if let Err(error) = instance
@@ -52,7 +49,7 @@ unsafe extern "C" fn set(plugin: *const clap_plugin_t, mode: i32) -> bool {
     })
 }
 
-// SAFETY: 宿主只读的静态扩展表。
+// SAFETY: static extension table that the host only reads.
 unsafe impl Sync for RenderExt {}
 unsafe impl Send for RenderExt {}
 
