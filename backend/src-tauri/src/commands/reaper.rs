@@ -3,6 +3,7 @@
 // - import_reaper_project: parse and import a .rpp project
 
 use crate::state::AppState;
+use hifishifter_kernel::error_code::ErrorCode;
 use hifishifter_kernel::interchange::merge;
 use hifishifter_kernel::interchange::reaper::import as reaper_import;
 use hifishifter_kernel::pitch_analysis;
@@ -55,7 +56,7 @@ pub(super) fn import_reaper_project(
             payload.ok = false;
             let mut json = serde_json::to_value(&payload).unwrap_or_default();
             json["ok"] = serde_json::json!(false);
-            json["error"] = serde_json::json!("import_parse_failed");
+            json["error"] = serde_json::json!(ErrorCode::ImportParseFailed.code());
             return json;
         }
     };

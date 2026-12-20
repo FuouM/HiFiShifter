@@ -2,6 +2,7 @@
 //! playhead, mapped onto existing tracks like the REAPER clipboard.
 
 use super::*;
+use crate::error_code::ErrorCode;
 
 /// Imports the selected Items from a VocalShifter clipboard project file (.clb.vshp / .clb.vsp):
 /// only Items marked `selected`; the earliest start of all Items aligns to `playhead_sec`; the
@@ -581,7 +582,7 @@ pub(super) fn import_vsp_clipboard_selected_tracks(
         .collect();
 
     if selected_track_indices.is_empty() {
-        return Err("no_selected_items".into());
+        return Err(ErrorCode::NoSelectedItems.code().into());
     }
 
     let selected_set: std::collections::HashSet<usize> =

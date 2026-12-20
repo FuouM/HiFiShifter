@@ -90,6 +90,7 @@ macro_rules! log_warn_limited_key {
 }
 
 pub mod editor;
+pub mod error_code;
 pub mod hfspeaks_v2;
 pub mod interchange;
 pub mod search;

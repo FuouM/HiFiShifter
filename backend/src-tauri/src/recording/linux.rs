@@ -10,6 +10,7 @@
 //! installed; otherwise a localized error is returned.
 
 use super::capture::{AppAudioInfo, CaptureContext, CapturePlan};
+use hifishifter_kernel::error_code::ErrorCode;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::io::Read;
@@ -69,8 +70,10 @@ pub fn run_app_capture(
     };
 
     if Command::new("pw-dump").arg("--version").output().is_err() {
-        let _ = ready_tx.send(Err("recording_error_pipewire_missing".to_string()));
-        return Err("recording_error_pipewire_missing".to_string());
+        let _ = ready_tx.send(Err(ErrorCode::RecordingErrorPipewireMissing
+            .code()
+            .to_string()));
+        return Err(ErrorCode::RecordingErrorPipewireMissing.code().to_string());
     }
 
     let nodes = dump_audio_nodes().ok_or_else(|| "recording_error_pipewire_dump".to_string())?;
@@ -119,7 +122,7 @@ pub fn run_app_capture(
                 Ok(0) => break 'outer,
                 Ok(read) => filled += read,
                 Err(_) => {
-                    result = Err("recording_error_pipewire_read".to_string());
+                    result = Err(ErrorCode::RecordingErrorPipewireRead.code().to_string());
                     break 'outer;
                 }
             }

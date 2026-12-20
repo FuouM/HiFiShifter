@@ -19,6 +19,7 @@
 use super::capture::{
     convert_channels, AppAudioInfo, AudioDeviceInfo, CaptureContext, CapturePlan, RateConverter,
 };
+use hifishifter_kernel::error_code::ErrorCode;
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::os::windows::ffi::OsStringExt;
@@ -600,7 +601,7 @@ unsafe fn run_app_capture_fallback(
         }
     }
     if !target_found {
-        return Err("recording_error_app_not_found".to_string());
+        return Err(ErrorCode::RecordingErrorAppNotFound.code().to_string());
     }
 
     let client: IAudioClient = device
@@ -686,7 +687,7 @@ unsafe fn get_endpoint_device(device_id: &str) -> Result<IMMDevice, String> {
             }
         }
     }
-    Err("recording_error_loopback_not_found".to_string())
+    Err(ErrorCode::RecordingErrorLoopbackNotFound.code().to_string())
 }
 
 /// Lists output endpoints as selectable loopback sources.

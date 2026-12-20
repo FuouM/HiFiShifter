@@ -5,6 +5,7 @@ use super::options::mixdown_cancelled;
 use super::plan::ActivePlan;
 use super::segment::{SegmentBuf, SegmentTiming};
 use super::{MixContext, MixCounters};
+use crate::error_code::ErrorCode;
 
 /// Mixes one clip segment into `mix`; a clip whose window is empty contributes nothing.
 pub(super) fn mix_clip(
@@ -195,7 +196,7 @@ pub(super) fn mix_clip(
     for f in 0..max_frames_to_mix {
         if f % 4096 == 0 {
             if mixdown_cancelled(opts) {
-                return Err("export_cancelled".to_string());
+                return Err(ErrorCode::ExportCancelled.code().to_string());
             }
             // Reuse the existing 4k-frame checkpoint to report intra-clip progress.
             mix_progress.report_intra(clip_index, f, max_frames_to_mix);

@@ -2,6 +2,7 @@
 //!
 //! Design notes: docs/backend/src-tauri/audio/silence_detect.md
 
+use hifishifter_kernel::error_code::ErrorCode;
 use std::path::Path;
 
 /// Silence detection options (one-to-one with `models::SilenceDetectOptionsPayload`).
@@ -348,7 +349,7 @@ pub(crate) fn analyze_note_block_silence(
     options: &SilenceDetectOptions,
 ) -> Result<Vec<(f64, f64)>, String> {
     if hifishifter_kernel::note_blocks::source_note_spans(take).is_none() {
-        return Err("note_blocks_not_ready".to_string());
+        return Err(ErrorCode::NoteBlocksNotReady.code().to_string());
     }
     let clip_start = clip.start_sec.max(0.0);
     let clip_end = clip_start + clip.length_sec.max(0.0);

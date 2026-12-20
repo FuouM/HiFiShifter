@@ -2,6 +2,7 @@
 //!
 //! Design notes: docs/backend/hifishifter-kernel/notebook_assets.md
 
+use crate::error_code::ErrorCode;
 use std::collections::{BTreeMap, HashSet};
 
 use serde::{Deserialize, Serialize};
@@ -57,10 +58,10 @@ pub struct NotebookAsset {
 pub fn sanitize_asset_id(raw: &str) -> Result<String, String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
-        return Err("notebook_asset_id_empty".to_string());
+        return Err(ErrorCode::NotebookAssetIdEmpty.code().to_string());
     }
     if trimmed.len() > 128 {
-        return Err("notebook_asset_id_too_long".to_string());
+        return Err(ErrorCode::NotebookAssetIdTooLong.code().to_string());
     }
     if !trimmed
         .chars()

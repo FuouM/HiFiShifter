@@ -8,6 +8,7 @@ use crate::project_fragment::{
     build_project_fragment, merge_project_fragment, FragmentMergeOptions, FragmentTrackPlacement,
 };
 use crate::state::AppState;
+use hifishifter_kernel::error_code::ErrorCode;
 use hifishifter_kernel::project::{
     load_project_file, project_name_from_path, resolve_source_paths_on_open,
 };
@@ -46,7 +47,7 @@ pub(super) fn import_project(
     let bytes = fs::read(&path).unwrap_or_default();
     let parsed = load_project_file(&bytes);
     let Ok(mut pf) = parsed else {
-        return serde_json::json!({"ok": false, "error": "import_project_parse_failed"});
+        return serde_json::json!({"ok": false, "error": ErrorCode::ImportProjectParseFailed.code()});
     };
 
     let (resolved_timeline, missing_files) = resolve_source_paths_on_open(pf.timeline, &path);

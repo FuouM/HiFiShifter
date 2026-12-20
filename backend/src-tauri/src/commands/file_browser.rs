@@ -1,3 +1,4 @@
+use hifishifter_kernel::error_code::ErrorCode;
 use hifishifter_kernel::search::{
     match_translit, translit, MatchInfo, MatchOptions, Query, SearchMode, SearchOptions,
     TranslitOptions, MAX_DIR_RESULTS,
@@ -136,15 +137,15 @@ pub(crate) fn list_directory(
 fn validate_entry_name(name: &str) -> Result<&str, String> {
     let trimmed = name.trim();
     if trimmed.is_empty() {
-        return Err("empty_name".to_string());
+        return Err(ErrorCode::EmptyName.code().to_string());
     }
     if trimmed == "." || trimmed == ".." {
-        return Err("invalid_name".to_string());
+        return Err(ErrorCode::InvalidName.code().to_string());
     }
     // Path separators and Windows-illegal characters; `/` and `\` must be blocked or a rename
     // becomes a move.
     if trimmed.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|']) || trimmed.contains('\0') {
-        return Err("invalid_name".to_string());
+        return Err(ErrorCode::InvalidName.code().to_string());
     }
     let stem = trimmed.split('.').next().unwrap_or(trimmed);
     let upper = stem.to_ascii_uppercase();
@@ -153,11 +154,11 @@ fn validate_entry_name(name: &str) -> Result<&str, String> {
         "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
     ];
     if RESERVED.contains(&upper.as_str()) {
-        return Err("invalid_name".to_string());
+        return Err(ErrorCode::InvalidName.code().to_string());
     }
     // Trailing dots/spaces are silently dropped on Windows, giving a wrong final name.
     if trimmed.ends_with('.') || trimmed.ends_with(' ') {
-        return Err("invalid_name".to_string());
+        return Err(ErrorCode::InvalidName.code().to_string());
     }
     Ok(trimmed)
 }
@@ -195,7 +196,7 @@ pub(crate) fn create_directory(
     config_dir: Option<&Path>,
 ) -> Result<String, String> {
     if parent_dir == COMPUTER_VIRTUAL_PATH {
-        return Err("virtual_path".to_string());
+        return Err(ErrorCode::VirtualPath.code().to_string());
     }
     let name = validate_entry_name(&name)?;
     let parent = Path::new(&parent_dir);
@@ -203,11 +204,11 @@ pub(crate) fn create_directory(
         return Err(format!("Not a directory: {}", parent_dir));
     }
     if is_inside_app_dirs(parent, config_dir) {
-        return Err("protected_path".to_string());
+        return Err(ErrorCode::ProtectedPath.code().to_string());
     }
     let target = parent.join(name);
     if target.exists() {
-        return Err("name_exists".to_string());
+        return Err(ErrorCode::NameExists.code().to_string());
     }
     std::fs::create_dir(&target).map_err(|e| e.to_string())?;
     Ok(target.to_string_lossy().into_owned())
@@ -220,10 +221,10 @@ pub(crate) fn rename_path(
 ) -> Result<String, String> {
     let source = Path::new(&path);
     if !source.exists() {
-        return Err("not_found".to_string());
+        return Err(ErrorCode::NotFound.code().to_string());
     }
     if is_inside_app_dirs(source, config_dir) {
-        return Err("protected_path".to_string());
+        return Err(ErrorCode::ProtectedPath.code().to_string());
     }
     let new_name = validate_entry_name(&new_name)?;
     let parent = source
@@ -235,7 +236,7 @@ pub(crate) fn rename_path(
         return Ok(path);
     }
     if target.exists() {
-        return Err("name_exists".to_string());
+        return Err(ErrorCode::NameExists.code().to_string());
     }
     std::fs::rename(source, &target).map_err(|e| e.to_string())?;
     Ok(target.to_string_lossy().into_owned())

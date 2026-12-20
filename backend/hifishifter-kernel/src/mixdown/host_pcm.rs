@@ -4,6 +4,7 @@
 
 use super::gain::sample_automation_curve_at_sec;
 use super::source::SourceIdentity;
+use crate::error_code::ErrorCode;
 use crate::state::TimelineState;
 use crate::sync::MutexExt;
 use std::collections::HashMap;
@@ -67,7 +68,7 @@ pub(super) fn lock_host_processor_flight<'a>(
 ) -> Result<std::sync::MutexGuard<'a, ()>, String> {
     loop {
         if cancel.is_some_and(|cancel| cancel.load(Ordering::Acquire)) {
-            return Err("export_cancelled".into());
+            return Err(ErrorCode::ExportCancelled.code().into());
         }
         match flight.try_lock() {
             Ok(guard) => return Ok(guard),

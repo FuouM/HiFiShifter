@@ -15,6 +15,7 @@ use crate::project_fragment::{
 };
 use crate::state::AppState;
 use hifishifter_clipboard::system_clipboard::{self, ClipboardCacheEntry};
+use hifishifter_kernel::error_code::ErrorCode;
 use hifishifter_kernel::sync::MutexExt;
 use serde_json::json;
 
@@ -182,7 +183,7 @@ fn read_fragment() -> Result<ProjectFragment, String> {
     // `format: "hifishifter-host-items-2"`). Feeding it to msgpack only yields a misleading
     // `invalid type: integer 123, expected struct ProjectFragment` (123 is `{`).
     if is_param_payload(&bytes) || is_plugin_host_clip_payload(&bytes) {
-        return Err("timeline_clipboard_empty".to_string());
+        return Err(ErrorCode::TimelineClipboardEmpty.code().to_string());
     }
     // Anything else unparsable (corrupt / unknown version) also means "nothing to paste" and the
     // caller continues with the REAPER fallback; details go to the log only.

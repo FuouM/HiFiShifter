@@ -3,6 +3,7 @@
 // - import_vocalshifter_project: parse and import a .vshp/.vsp project
 
 use crate::state::AppState;
+use hifishifter_kernel::error_code::ErrorCode;
 use hifishifter_kernel::interchange::merge;
 use hifishifter_kernel::interchange::vocalshifter as vocalshifter_import;
 use hifishifter_kernel::pitch_analysis;
@@ -52,7 +53,7 @@ pub(super) fn import_vocalshifter_project(
             payload.ok = false;
             let mut json = serde_json::to_value(&payload).unwrap_or_default();
             json["ok"] = serde_json::json!(false);
-            json["error"] = serde_json::json!("import_read_failed");
+            json["error"] = serde_json::json!(ErrorCode::ImportReadFailed.code());
             return json;
         }
     };
@@ -68,7 +69,7 @@ pub(super) fn import_vocalshifter_project(
             payload.ok = false;
             let mut json = serde_json::to_value(&payload).unwrap_or_default();
             json["ok"] = serde_json::json!(false);
-            json["error"] = serde_json::json!("import_parse_failed");
+            json["error"] = serde_json::json!(ErrorCode::ImportParseFailed.code());
             return json;
         }
     };

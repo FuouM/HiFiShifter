@@ -2,12 +2,12 @@ use crate::state::{
     AppState, SplitTransitionDurationUnit, SplitTransitionMode, SplitTransitionOptions,
 };
 use base64::Engine;
-use hifishifter_kernel::sync::MutexExt;
 use hifishifter_kernel::{
     audio_utils, channel_policy, clip_rendering_state, config,
     editor::{pitch_reference, ConfiguredClipCommands},
     formant_cache, media, models, pitch_analysis, stereo_detect, synth_clip_cache,
 };
+use hifishifter_kernel::{error_code::ErrorCode, sync::MutexExt};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
@@ -939,7 +939,7 @@ pub(super) fn get_clip_linked_params(
         }),
         None => serde_json::json!({
             "ok": false,
-            "error": "clip_not_found",
+            "error": ErrorCode::ClipNotFound.code(),
         }),
     }
 }

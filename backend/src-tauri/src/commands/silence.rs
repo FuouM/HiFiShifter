@@ -9,6 +9,7 @@
 // Analysis runs WITHOUT the timeline lock (decoding is slow IO): the entry point snapshots the
 // needed Clip/Take metadata under a short lock, then decodes each Take.
 
+use hifishifter_kernel::error_code::ErrorCode;
 use hifishifter_kernel::sync::MutexExt;
 use std::collections::HashSet;
 
@@ -132,7 +133,7 @@ fn analyze_clips(
             reports.push(ClipSilenceReportPayload {
                 clip_id: meta.clip_id.clone(),
                 ok: false,
-                message: Some("no_audio_source".to_string()),
+                message: Some(ErrorCode::NoAudioSource.code().to_string()),
                 fully_silent: false,
                 total_silent_sec: 0.0,
                 regions: Vec::new(),
@@ -219,7 +220,7 @@ fn analyze_clips(
             reports.push(ClipSilenceReportPayload {
                 clip_id: clip_id.clone(),
                 ok: false,
-                message: Some("source_missing".to_string()),
+                message: Some(ErrorCode::SourceMissing.code().to_string()),
                 fully_silent: false,
                 total_silent_sec: 0.0,
                 regions: Vec::new(),

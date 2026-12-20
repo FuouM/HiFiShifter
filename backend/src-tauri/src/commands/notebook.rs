@@ -5,6 +5,7 @@
 use crate::project_fragment::{ProjectFragment, ProjectFragmentKind};
 use crate::state::AppState;
 use base64::Engine as _;
+use hifishifter_kernel::error_code::ErrorCode;
 use hifishifter_kernel::notebook_assets::{
     self, scan_asset_refs, NotebookAsset, NotebookAssetKind, NotebookAssetMap,
 };
@@ -78,7 +79,7 @@ pub(super) fn put_asset(
     if data_base64.len() > MAX_ASSET_BASE64_LEN {
         return json!({
             "ok": false,
-            "error": "notebook_asset_too_large",
+            "error": ErrorCode::NotebookAssetTooLarge.code(),
             "byteLen": data_base64.len() / 4 * 3,
         });
     }
@@ -91,7 +92,7 @@ pub(super) fn put_asset(
     // The size cap is enforced server-side: the frontend pre-check is only a UX nicety, not a
     // security boundary.
     if byte_len > MAX_ASSET_BYTES {
-        return json!({ "ok": false, "error": "notebook_asset_too_large", "byteLen": byte_len });
+        return json!({ "ok": false, "error": ErrorCode::NotebookAssetTooLarge.code(), "byteLen": byte_len });
     }
     let ext = notebook_assets::sanitize_ext(&ext);
     // MIME is sanitized in the kernel (`sanitize_asset_mime`): it is the type segment of
@@ -124,11 +125,11 @@ pub(super) fn read_asset(state: State<'_, AppState>, asset_id: String) -> serde_
         p.notebook_assets.get(&asset_id).cloned()
     };
     let Some(asset) = asset else {
-        return json!({ "ok": false, "error": "notebook_asset_not_found", "missing": true });
+        return json!({ "ok": false, "error": ErrorCode::NotebookAssetNotFound.code(), "missing": true });
     };
     if asset.data.is_empty() {
         // Registered but empty (e.g. project hand-edited): treat as a missing attachment.
-        return json!({ "ok": false, "error": "notebook_asset_empty", "missing": true });
+        return json!({ "ok": false, "error": ErrorCode::NotebookAssetEmpty.code(), "missing": true });
     }
     json!({
         "ok": true,
@@ -198,7 +199,7 @@ pub(super) fn read_file_base64(path: String, max_bytes: Option<u64>) -> serde_js
             "base64": b64_encode(&read.bytes),
         }),
         Err(notebook_assets::ReadImageFileError::TooLarge { byte_len }) => {
-            json!({ "ok": false, "error": "notebook_file_too_large", "byteLen": byte_len })
+            json!({ "ok": false, "error": ErrorCode::NotebookFileTooLarge.code(), "byteLen": byte_len })
         }
         Err(error) => json!({ "ok": false, "error": error.to_string() }),
     }
@@ -446,7 +447,7 @@ pub(super) fn export_document(
         return json!({ "ok": true, "canceled": true });
     };
     if extension_of(&output_path) != ext {
-        return json!({ "ok": false, "error": "notebook_export_extension_mismatch" });
+        return json!({ "ok": false, "error": ErrorCode::NotebookExportExtensionMismatch.code() });
     }
 
     let assets = state.notebook_assets_snapshot();
@@ -506,7 +507,7 @@ pub(super) fn save_asset_as(
         p.notebook_assets.get(&asset_id).cloned()
     };
     let Some(asset) = asset else {
-        return json!({ "ok": false, "error": "notebook_asset_not_found" });
+        return json!({ "ok": false, "error": ErrorCode::NotebookAssetNotFound.code() });
     };
     let bytes = match b64_decode(&asset.data) {
         Ok(bytes) => bytes,

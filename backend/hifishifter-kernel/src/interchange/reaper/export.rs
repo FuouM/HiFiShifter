@@ -1,5 +1,6 @@
 //! Convert selected HiFiShifter clips into REAPERMedia clipboard data.
 
+use crate::error_code::ErrorCode;
 use crate::interchange::reaper::parser::{
     item_time_to_take_env_u, ReaperData, ReaperEnvelope, ReaperIgnTempo, ReaperItem,
     ReaperMidiEvent, ReaperMidiSourceData, ReaperSource, ReaperTrack,
@@ -788,7 +789,7 @@ pub fn build_reaper_clipboard(
     }
 
     if items_by_track.is_empty() {
-        return Err("reaper_export_no_supported_clips".to_string());
+        return Err(ErrorCode::ReaperExportNoSupportedClips.code().to_string());
     }
 
     let track_indices: Vec<usize> = items_by_track.keys().copied().collect();

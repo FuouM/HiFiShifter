@@ -2,7 +2,7 @@
 //
 // Design notes: docs/backend/hifishifter-kernel/midi_import.md
 
-use crate::sync::MutexExt;
+use crate::{error_code::ErrorCode, sync::MutexExt};
 use std::fs;
 use std::path::Path;
 
@@ -141,15 +141,15 @@ fn parse_midi_data(data: &[u8], fallback_bpm: Option<f64>) -> Result<MidiParseRe
     const MAX_EVENTS: usize = 1_000_000;
     const MAX_NOTES_PER_TRACK: usize = 200_000;
     if data.len() > MAX_MIDI_BYTES {
-        return Err("midi_too_large".to_string());
+        return Err(ErrorCode::MidiTooLarge.code().to_string());
     }
     let smf = Smf::parse(data).map_err(|e| format!("midi_parse_error: {}", e))?;
     if smf.tracks.len() > MAX_TRACKS {
-        return Err("midi_track_budget_exceeded".to_string());
+        return Err(ErrorCode::MidiTrackBudgetExceeded.code().to_string());
     }
     let event_count: usize = smf.tracks.iter().map(|track| track.len()).sum();
     if event_count > MAX_EVENTS {
-        return Err("midi_event_budget_exceeded".to_string());
+        return Err(ErrorCode::MidiEventBudgetExceeded.code().to_string());
     }
 
     // Parse the tempo map (used to convert ticks to seconds).
@@ -423,7 +423,7 @@ fn parse_midi_data(data: &[u8], fallback_bpm: Option<f64>) -> Result<MidiParseRe
 
         let note_count = notes.len();
         if note_count > MAX_NOTES_PER_TRACK {
-            return Err("midi_note_budget_exceeded".to_string());
+            return Err(ErrorCode::MidiNoteBudgetExceeded.code().to_string());
         }
         let (min_note, max_note) = if notes.is_empty() {
             (0.0f32, 0.0f32)
@@ -1305,7 +1305,7 @@ pub fn midi_file_summary_payload(summary: MidiFileSummary) -> serde_json::Value 
             fields.insert("ok".to_string(), serde_json::Value::Bool(true));
             serde_json::Value::Object(fields)
         }
-        _ => serde_json::json!({"ok": false, "error": "summary_serialize_failed"}),
+        _ => serde_json::json!({"ok": false, "error": ErrorCode::SummarySerializeFailed.code()}),
     }
 }
 

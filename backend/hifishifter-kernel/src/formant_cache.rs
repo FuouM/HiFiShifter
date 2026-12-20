@@ -1,3 +1,4 @@
+use crate::error_code::ErrorCode;
 use crate::sync::MutexExt;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -289,7 +290,7 @@ pub fn analyze_clip_formants_from_interleaved(
     let ch = channels.max(1);
     let frames = pcm.len() / ch;
     if sample_rate == 0 || frames < 2 {
-        return Err("source_audio_too_short".to_string());
+        return Err(ErrorCode::SourceAudioTooShort.code().to_string());
     }
     let total_sec = frames as f64 / sample_rate as f64;
     let s0 = window_start.max(0.0).min(total_sec);
@@ -297,7 +298,7 @@ pub fn analyze_clip_formants_from_interleaved(
     let i0 = (s0 * sample_rate as f64).floor() as usize;
     let i1 = ((s1 * sample_rate as f64).ceil() as usize).min(frames);
     if i1 <= i0 + 1 {
-        return Err("source_slice_too_short".to_string());
+        return Err(ErrorCode::SourceSliceTooShort.code().to_string());
     }
 
     let mut slice = pcm[i0 * ch..i1 * ch].to_vec();
@@ -364,7 +365,7 @@ pub fn compute_formant_cache_entry_for_clip(
     let in_channels_usize = in_channels as usize;
     let in_frames = pcm.len() / in_channels_usize;
     if in_frames < 2 {
-        return Err("source_audio_too_short".to_string());
+        return Err(ErrorCode::SourceAudioTooShort.code().to_string());
     }
 
     let total_sec = crate::mixdown::clip_duration_sec_from_wav(in_rate, in_channels, &pcm)
@@ -387,7 +388,7 @@ pub fn compute_formant_cache_entry_for_clip(
         (0.0f64, total_sec)
     } else {
         if source_end_sec - source_start_sec <= 1e-9 {
-            return Err("trimmed_clip_too_short".to_string());
+            return Err(ErrorCode::TrimmedClipTooShort.code().to_string());
         }
         (source_start_sec, source_end_sec)
     };
@@ -396,7 +397,7 @@ pub fn compute_formant_cache_entry_for_clip(
     let src_i1 =
         ((slice_end_sec * in_rate as f64).ceil().max(src_i0 as f64) as usize).min(in_frames);
     if src_i1 <= src_i0 + 1 {
-        return Err("source_slice_too_short".to_string());
+        return Err(ErrorCode::SourceSliceTooShort.code().to_string());
     }
 
     let segment = &pcm[(src_i0 * in_channels_usize)..(src_i1 * in_channels_usize)];
@@ -421,7 +422,7 @@ pub fn compute_formant_cache_entry_for_clip(
             .flat_map(|chunk| [chunk[0], chunk[1]])
             .collect()
     } else {
-        return Err("unsupported_channel_count".to_string());
+        return Err(ErrorCode::UnsupportedChannelCount.code().to_string());
     };
 
     let key = make_formant_cache_key(
