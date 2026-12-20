@@ -15,6 +15,7 @@ use arc_swap::ArcSwap;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use hifishifter_kernel::byte_budget_cache::ByteBudgetCache;
 
+use crate::render_scheduler::{self, RENDER_SCHEDULER};
 use crate::state::TimelineState;
 use hifishifter_kernel::rt_retirement::RetirementKeeper;
 use time_stretch::time_stretch_interleaved;
@@ -2142,15 +2143,15 @@ fn handle_update_timeline(s: &mut EngineWorkerState, tl: TimelineState) {
     //   (waiting playback needs render results to be released, see the wait-in-place contract).
     if any_cache_invalidated {
         use std::sync::atomic::Ordering;
-        let enabled = crate::commands::playback::AUTO_BG_RENDER_ENABLED.load(Ordering::Relaxed);
-        let running = crate::commands::playback::BG_RENDER_ACTIVE.load(Ordering::Relaxed);
+        let enabled = RENDER_SCHEDULER.auto_enabled.load(Ordering::Relaxed);
+        let running = RENDER_SCHEDULER.active.load(Ordering::Relaxed);
         let transport_playing = s.is_playing.load(Ordering::Relaxed);
         if running {
             // A render is already running: request a coalesced restart (no immediate cancel, so
             // invalidation storms do not keep interrupting it); the render loop decides at a clip
             // boundary whether to upgrade to a cancel.
             debug_eprintln!("[engine] bg render already running, requesting coalesced restart ({} clips invalidated)", tl.clips.len());
-            crate::commands::playback::request_bg_render_restart();
+            render_scheduler::request_restart();
         } else if (enabled || transport_playing) && !tl.clips.is_empty() {
             debug_eprintln!(
                 "[engine] auto-triggering background render ({} clips invalidated, transport_playing={})",
@@ -2158,7 +2159,7 @@ fn handle_update_timeline(s: &mut EngineWorkerState, tl: TimelineState) {
                 transport_playing
             );
             if let Some(app) = s.app_handle.as_ref() {
-                crate::commands::playback::request_background_render(app);
+                render_scheduler::request_render(app);
             }
         }
     }
@@ -2457,16 +2458,13 @@ fn handle_clip_pitch_ready(s: &mut EngineWorkerState, clip_id: String) {
         // on these clips too, or a waiting transport freezes until the user presses play again. The
         // flag is consumed before branching, and not restored when there is nothing to do (a stale
         // flag would trigger an extra render once AUTO is enabled later).
-        if crate::commands::playback::BG_RENDER_PITCH_PENDING
-            .swap(false, std::sync::atomic::Ordering::AcqRel)
-        {
+        if RENDER_SCHEDULER.pitch_pending.swap(false, Ordering::AcqRel) {
             if let Some(app) = s.app_handle.as_ref() {
-                let auto_enabled = crate::commands::playback::AUTO_BG_RENDER_ENABLED
-                    .load(std::sync::atomic::Ordering::Relaxed);
+                let auto_enabled = RENDER_SCHEDULER.auto_enabled.load(Ordering::Relaxed);
                 if auto_enabled {
-                    let _ = crate::commands::playback::request_background_render(app);
+                    let _ = render_scheduler::request_render(app);
                 } else if s.is_playing.load(std::sync::atomic::Ordering::Relaxed) {
-                    crate::commands::playback::ensure_render_pass_running(app);
+                    render_scheduler::ensure_pass_running(app);
                 }
             }
         }

@@ -65,6 +65,9 @@ fn completed_clip_ids_only_drops_fully_ready_clips() {
 #[test]
 fn load_summary_slot_is_claimed_once_and_not_by_empty_projects() {
     use super::{claim_load_summary_slot, reset_load_summary_slot};
+    let _serial = crate::commands::render_cancel::SCHEDULER_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
 
     reset_load_summary_slot();
     // Empty project: takes no slot and consecutive calls are never admitted.
@@ -238,3 +241,6 @@ fn restart_request_clock_regression_never_stale() {
     // Clock going backwards (now < last): saturating subtraction gives 0, not cooled.
     assert!(!bg_render_restart_request_is_stale(5_000, 4_999));
 }
+
+// T3 characterization: the scheduler state machine (flags, generation, epochs).
+mod scheduler;

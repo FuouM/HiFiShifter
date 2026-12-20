@@ -56,18 +56,21 @@ impl HostCallbacks for AppHostCallbacks {
     }
 
     fn auto_background_render_enabled(&self) -> bool {
-        crate::commands::playback::AUTO_BG_RENDER_ENABLED.load(std::sync::atomic::Ordering::Relaxed)
+        crate::render_scheduler::RENDER_SCHEDULER
+            .auto_enabled
+            .load(std::sync::atomic::Ordering::Relaxed)
     }
 
     fn take_pitch_pending_flag(&self) -> bool {
         // Read-and-clear must be one atomic op, or it is consumed twice (two re-renders).
-        crate::commands::playback::BG_RENDER_PITCH_PENDING
+        crate::render_scheduler::RENDER_SCHEDULER
+            .pitch_pending
             .swap(false, std::sync::atomic::Ordering::AcqRel)
     }
 
     fn request_background_render(&self) {
         if let Some(handle) = app_handle() {
-            let _ = crate::commands::playback::request_background_render(handle);
+            let _ = crate::render_scheduler::request_render(handle);
         }
     }
 }

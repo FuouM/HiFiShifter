@@ -114,7 +114,7 @@ pub(super) fn import_reaper_project(
                 hifishifter_kernel::synth_clip_cache::invalidate_clip_all_caches(&clip.id);
             }
             if let Some(handle) = state.app_handle.get() {
-                crate::commands::playback::request_background_render(handle);
+                crate::render_scheduler::request_render(handle);
             }
         }
 

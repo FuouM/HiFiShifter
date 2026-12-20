@@ -3,22 +3,34 @@
 //
 // Design notes: docs/backend/src-tauri/commands/render_cancel.md
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::Ordering;
 
-/// Global cancel-request epoch: incremented on every new cancel request.
-static CANCEL_EPOCH: AtomicU64 = AtomicU64::new(0);
+use crate::render_scheduler::RENDER_SCHEDULER;
+
+/// Current cancel epoch (read by the scheduler characterization tests).
+#[cfg(test)]
+pub(crate) fn cancel_epoch() -> u64 {
+    RENDER_SCHEDULER.cancel_epoch.load(Ordering::Acquire)
+}
+
+/// Serializes every test that touches the process-global render scheduler state (the cancel
+/// flag and epoch, the active/restart/pitch flags, the generation and the summary slot).
+#[cfg(test)]
+pub(crate) static SCHEDULER_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// Issues a new global cancel request: sets the flag and advances the epoch.
 ///
 /// Every call site that wants to interrupt the running render must use this function, not
-/// `BG_RENDER_CANCEL.store(true, ..)`: a request that does not advance the epoch is ignored by
+/// `RENDER_SCHEDULER.cancel.store(true, ..)`: a request that does not advance the epoch is ignored by
 /// a later round as stale leftover.
 pub(crate) fn request_global_cancel() {
-    CANCEL_EPOCH.fetch_add(1, Ordering::AcqRel);
-    crate::commands::playback::BG_RENDER_CANCEL.store(true, Ordering::Release);
+    RENDER_SCHEDULER.cancel_epoch.fetch_add(1, Ordering::AcqRel);
+    crate::render_scheduler::RENDER_SCHEDULER
+        .cancel
+        .store(true, Ordering::Release);
 }
 
-/// Cancel token for one render round: tracks the raw value of the global `BG_RENDER_CANCEL`.
+/// Cancel token for one render round: tracks the raw value of `RENDER_SCHEDULER.cancel`.
 /// `playback.rs` builds it and passes `&RenderCancelToken` to `render_single_clip` for
 /// checkpoints between its slow stages.
 pub(crate) enum RenderCancelToken {
@@ -35,7 +47,9 @@ impl RenderCancelToken {
     /// soft "exit soon" signal and synchronizes no data.
     pub(crate) fn is_cancelled(&self) -> bool {
         match self {
-            Self::Background => crate::commands::playback::BG_RENDER_CANCEL.load(Ordering::Relaxed),
+            Self::Background => crate::render_scheduler::RENDER_SCHEDULER
+                .cancel
+                .load(Ordering::Relaxed),
         }
     }
 }
@@ -46,14 +60,16 @@ mod tests {
     use hifishifter_kernel::sync::MutexExt;
     use std::sync::Mutex;
 
-    /// Tests touching the global `BG_RENDER_CANCEL` / `CANCEL_EPOCH` must run serially; parallel
+    /// Tests touching the scheduler cancel flag / epoch must run serially; parallel
     /// tests would interfere through the shared state.
-    static GLOBAL_LOCK: Mutex<()> = Mutex::new(());
+    static GLOBAL_LOCK: &Mutex<()> = &super::SCHEDULER_TEST_LOCK;
 
     /// Resets the global cancel state and returns the current epoch value.
     fn reset_global_cancel() -> u64 {
-        crate::commands::playback::BG_RENDER_CANCEL.store(false, Ordering::Release);
-        CANCEL_EPOCH.load(Ordering::Acquire)
+        crate::render_scheduler::RENDER_SCHEDULER
+            .cancel
+            .store(false, Ordering::Release);
+        RENDER_SCHEDULER.cancel_epoch.load(Ordering::Acquire)
     }
 
     /// The token tracks the raw global flag; epoch advance keeps new rounds immune to leftovers.

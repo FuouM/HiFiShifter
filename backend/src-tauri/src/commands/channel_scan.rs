@@ -443,7 +443,7 @@ pub(crate) fn request_channel_scan(app: &tauri::AppHandle) {
         }
         CHANNEL_SCAN_ACTIVE.store(false, Ordering::Release);
         // Always release pre-render, or one failure would stall rendering forever.
-        crate::commands::playback::request_background_render(&app);
+        crate::render_scheduler::request_render(&app);
     });
 }
 

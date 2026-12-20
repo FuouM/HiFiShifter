@@ -36,10 +36,12 @@ pub(super) fn get_ui_settings(state: State<'_, AppState>) -> UiSettings {
     // render cache). A no-op when values are unchanged, so repeated reads rebuild no session.
     hifishifter_kernel::ui_settings_apply::apply(&settings);
     // App-only: the plugin has no background render queue and no in-process settings cache.
-    crate::commands::playback::AUTO_BG_RENDER_ENABLED.store(
-        settings.auto_background_render,
-        std::sync::atomic::Ordering::Relaxed,
-    );
+    crate::render_scheduler::RENDER_SCHEDULER
+        .auto_enabled
+        .store(
+            settings.auto_background_render,
+            std::sync::atomic::Ordering::Relaxed,
+        );
     // Refresh the in-process cache so drag hot paths (ripple/split options) read without disk IO
     state.store_ui_settings_cache(&settings);
     settings
@@ -97,10 +99,12 @@ pub(super) fn save_ui_settings(
     let applied = hifishifter_kernel::ui_settings_apply::apply(&settings);
     // Refresh the in-process cache for drag hot paths (ripple/split options).
     state.store_ui_settings_cache(&settings);
-    crate::commands::playback::AUTO_BG_RENDER_ENABLED.store(
-        settings.auto_background_render,
-        std::sync::atomic::Ordering::Relaxed,
-    );
+    crate::render_scheduler::RENDER_SCHEDULER
+        .auto_enabled
+        .store(
+            settings.auto_background_render,
+            std::sync::atomic::Ordering::Relaxed,
+        );
 
     // The kernel reports device changes deduped by (ep, device_id): comparing only the EP string
     // would silently miss "switch GPU" (device_id only).
@@ -133,7 +137,7 @@ pub(super) fn save_ui_settings(
         }
         state.audio_engine.update_timeline(timeline);
         if let Some(handle) = state.app_handle.get() {
-            crate::commands::playback::request_background_render(handle);
+            crate::render_scheduler::request_render(handle);
         }
     }
 
