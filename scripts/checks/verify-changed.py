@@ -11,6 +11,12 @@ feature-isolated verification commands:
   3. Applies platform-appropriate `--skip` entries from `scripts/checks/test-skips.txt`.
   4. Maps touched `frontend/` paths to `typecheck` and targeted `vitest` suites.
 
+With `--run`, each command is guarded against hangs. A test binary that printed its
+`test result:` line and then stays alive for EXIT_HANG_SECONDS without new output is
+stuck while exiting (seen on Windows as a process with one thread left in a kernel wait).
+The runner names that binary, kills the command's process tree and fails with exit code
+124 instead of waiting forever. `--command-timeout` bounds every command as a backstop.
+
 Usage:
     python3 scripts/checks/verify-changed.py --print-only
     python3 scripts/checks/verify-changed.py --base HEAD~1 --run
@@ -18,9 +24,13 @@ Usage:
 
 import argparse
 import os
+import queue
+import re
 import shlex
 import subprocess
 import sys
+import threading
+import time
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -28,6 +38,12 @@ if hasattr(sys.stdout, "reconfigure"):
 CHECKS_DIR = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.abspath(os.path.join(CHECKS_DIR, "..", ".."))
 SKIPS_FILE = os.path.join(CHECKS_DIR, "test-skips.txt")
+
+# After a test binary prints `test result:`, cargo prints the next `Running`/`Doc-tests`
+# line or exits within seconds. This much silence after a result means an exit hang.
+EXIT_HANG_SECONDS = 120
+HANG_EXIT_CODE = 124
+RUNNING_EXE = re.compile(r"^\s*(?:Running|Executable)\s.*\((?P<exe>[^)]+)\)\s*$")
 
 
 def current_platform() -> str:
@@ -223,11 +239,83 @@ def build_plan(files: list[str]) -> list[list[str]]:
     return cmds
 
 
+def kill_tree(proc: subprocess.Popen) -> None:
+    if os.name == "nt":
+        # `cargo` on PATH is usually the rustup proxy; killing only it leaves the real cargo.
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True)
+    else:
+        proc.kill()
+
+
+def run_guarded(cmd: list[str], env: dict[str, str], command_timeout: float) -> int:
+    proc = subprocess.Popen(
+        cmd,
+        cwd=REPO_ROOT,
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    lines: queue.Queue = queue.Queue()
+
+    def pump() -> None:
+        for line in proc.stdout:
+            lines.put(line)
+        lines.put(None)
+
+    # Daemon: a hung grandchild can hold the pipe open after we give up on it.
+    threading.Thread(target=pump, daemon=True).start()
+
+    started = time.monotonic()
+    last_output = started
+    current_exe = None
+    result_seen = False
+    while True:
+        try:
+            line = lines.get(timeout=1.0)
+        except queue.Empty:
+            now = time.monotonic()
+            if result_seen and now - last_output >= EXIT_HANG_SECONDS:
+                print(
+                    f"\nExit hang: {current_exe or 'a test binary'} printed its test result but has not "
+                    f"exited for {EXIT_HANG_SECONDS} s. Killing the command; the binary may survive "
+                    "until the OS finishes tearing it down.",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                kill_tree(proc)
+                return HANG_EXIT_CODE
+            if now - started >= command_timeout:
+                print(f"\nCommand exceeded --command-timeout {command_timeout:.0f} s; killing it.", file=sys.stderr, flush=True)
+                kill_tree(proc)
+                return HANG_EXIT_CODE
+            continue
+        if line is None:
+            return proc.wait()
+        sys.stdout.write(line)
+        sys.stdout.flush()
+        last_output = time.monotonic()
+        match = RUNNING_EXE.match(line)
+        if match:
+            current_exe = match.group("exe")
+        if line.strip():
+            # libtest prints a blank line after the result; only real output clears it.
+            result_seen = line.startswith("test result:")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Compute or run change-scoped HiFiShifter verification.")
     parser.add_argument("--base", help="Optional git revision to diff against (default: working tree + index).")
     parser.add_argument("--run", action="store_true", help="Execute the planned commands sequentially.")
     parser.add_argument("--print-only", action="store_true", help="Print planned commands without running.")
+    parser.add_argument(
+        "--command-timeout",
+        type=float,
+        default=3600.0,
+        help="Seconds any single planned command may run before it is killed (default: 3600).",
+    )
     args = parser.parse_args()
 
     files = changed_files(args.base)
@@ -252,10 +340,10 @@ def main() -> int:
 
     for cmd in plan:
         print(f"\n==> Running: {' '.join(shlex.quote(p) for p in cmd)}", flush=True)
-        res = subprocess.run(cmd, cwd=REPO_ROOT, env=env)
-        if res.returncode != 0:
-            print(f"Command failed with exit code {res.returncode}", file=sys.stderr)
-            return res.returncode
+        returncode = run_guarded(cmd, env, args.command_timeout)
+        if returncode != 0:
+            print(f"Command failed with exit code {returncode}", file=sys.stderr)
+            return returncode
 
     print("\nAll change-scoped verification checks passed.")
     return 0
