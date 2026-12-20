@@ -30,6 +30,7 @@ pub mod byte_budget_cache;
 pub mod config_location;
 pub mod engine_command;
 pub mod env_config;
+pub mod envelope;
 pub mod event_names;
 pub mod events;
 // File-type filter vocabulary of the save-as / open dialogs: shared by the plugin
