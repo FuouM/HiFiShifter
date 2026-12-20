@@ -22,6 +22,42 @@ export interface ProjectFile {
     save_undo_history: boolean;
 }
 
+/** `models.rs` */
+export interface TimelineStatePayload {
+    ok: boolean;
+    tracks: Array<TimelineTrack>;
+    clips: Array<TimelineClip>;
+    created_clip_ids: Array<string> | null;
+    created_track_ids: Array<string> | null;
+    selected_track_id: string | null;
+    selected_clip_id: string | null;
+    bpm: number;
+    playhead_sec: number;
+    project_sec: number | null;
+    project: ProjectMetaPayload | null;
+    missing_files: Array<string> | null;
+    disabled_group_ids: Array<string>;
+    tempo_map: Array<TempoPointPayload> | null;
+    undo_depth: number | null;
+    redo_depth: number | null;
+    notes_markdown: string | null;
+    param_selection_restore: Array<Array<number>> | null;
+    revision: number | null;
+    params_revision: number | null;
+    scope_clip_ids: Array<string> | null;
+}
+
+/** `models.rs` */
+export interface PlaybackStatePayload {
+    ok: boolean;
+    is_playing: boolean;
+    waiting_for_render: boolean;
+    target: string | null;
+    base_sec: number;
+    position_sec: number;
+    duration_sec: number;
+}
+
 /** `notebook_assets.rs` */
 export interface NotebookAsset {
     kind: NotebookAssetKind;
@@ -70,6 +106,103 @@ export interface SynthConfig {
     default_pipeline: SynthPipelineKind | null;
     stretch_algorithm_override: UserStretchAlgorithm | null;
     hifigan_mel_stretch_override: boolean | null;
+}
+
+/** `models.rs` */
+export interface TimelineTrack {
+    id: string;
+    name: string;
+    parent_id: string | null;
+    depth: number | null;
+    child_track_ids: Array<string> | null;
+    muted: boolean;
+    solo: boolean;
+    volume: number;
+    compose_enabled: boolean;
+    pitch_analysis_algo: string;
+    color: string;
+}
+
+/** `models.rs` */
+export interface TimelineClip {
+    id: string;
+    group_id: string | null;
+    track_id: string;
+    name: string;
+    start_sec: number;
+    length_sec: number;
+    color: string;
+    takes: Array<TimelineClipTake>;
+    active_take_id: string | null;
+    source_path: string | null;
+    source_path_relative: string | null;
+    duration_sec: number | null;
+    duration_frames: number | null;
+    source_sample_rate: number | null;
+    waveform_preview: Array<number> | null;
+    pitch_range: PitchRange | null;
+    gain: number | null;
+    clip_gain: number | null;
+    muted: boolean | null;
+    source_start_sec: number | null;
+    source_end_sec: number | null;
+    playback_rate: number | null;
+    clip_playback_rate: number | null;
+    reversed: boolean | null;
+    channel_mode: number | null;
+    source_channels: number | null;
+    loop_enabled: boolean;
+    snap_offset_sec: number | null;
+    fade_in_sec: number | null;
+    fade_out_sec: number | null;
+    fade_in_shape: number | null;
+    fade_out_shape: number | null;
+    fade_in_dir: number | null;
+    fade_out_dir: number | null;
+    auto_fade_in_sec: number | null;
+    auto_fade_out_sec: number | null;
+    formant_morph: ClipFormantMorphPayload | null;
+    midi_note_count: number | null;
+    midi_note_data: Array<MidiNoteEvent> | null;
+    midi_fill_gaps: boolean | null;
+    midi_content_kind: string | null;
+    midi_pitch_source: PitchSourceState | null;
+    midi_pitch_reference: MidiPitchReferencePayload | null;
+    midi_take_note_count: number | null;
+    midi_take_length_sec: number | null;
+    midi_take_note_data: Array<MidiNoteEvent> | null;
+    midi_preview_enabled: boolean | null;
+    midi_preview_gain_db: number | null;
+    midi_take_content_hash: string | null;
+    midi_source_path: string | null;
+}
+
+/** `models.rs` */
+export interface ProjectMetaPayload {
+    name: string;
+    path: string | null;
+    dirty: boolean;
+    recent: Array<string>;
+    notes_markdown: string;
+    base_scale: string;
+    use_custom_scale: boolean;
+    custom_scale: CustomScale | null;
+    beats_per_bar: number;
+    time_signature_denominator: number;
+    grid_size: string;
+    stretch_algorithm_override: UserStretchAlgorithm | null;
+    save_undo_history: boolean;
+    hifigan_mel_stretch_override: boolean | null;
+}
+
+/** `models.rs` */
+export interface TempoPointPayload {
+    id: string;
+    position_sec: number;
+    bpm: number;
+    numerator: number | null;
+    denominator: number | null;
+    scale: TempoScalePayload | null;
 }
 
 /** `notebook_assets.rs` */
@@ -194,6 +327,86 @@ export type UserStretchAlgorithm =
     | "Signalsmith"
     | "Soundtouch";
 
+/** `models.rs` */
+export interface TimelineClipTake {
+    id: string;
+    name: string;
+    gain: number;
+    source_path: string | null;
+    source_path_relative: string | null;
+    duration_sec: number | null;
+    duration_frames: number | null;
+    source_sample_rate: number | null;
+    source_start_sec: number;
+    source_end_sec: number;
+    playback_rate: number;
+    reversed: boolean;
+    loop_enabled: boolean;
+    channel_mode: number;
+    source_channels: number | null;
+    midi_note_data: Array<MidiNoteEvent> | null;
+    midi_fill_gaps: boolean | null;
+    midi_content_kind: string | null;
+    midi_pitch_source: PitchSourceState | null;
+    midi_pitch_reference: MidiPitchReferencePayload | null;
+    midi_take_note_count: number | null;
+    midi_take_length_sec: number | null;
+    midi_take_note_data: Array<MidiNoteEvent> | null;
+    midi_preview_enabled: boolean | null;
+    midi_preview_gain_db: number | null;
+    midi_take_content_hash: string | null;
+    syllable_spans_sec: Array<Array<number>> | null;
+    syllable_notes: Array<number | null> | null;
+    syllable_analysis_window_sec: Array<number> | null;
+    syllable_event_ids: Array<string> | null;
+    game_block_baseline: GameBlockBaseline | null;
+}
+
+/** `models.rs` */
+export interface PitchRange {
+    min: number;
+    max: number;
+}
+
+/** `models.rs` */
+export interface ClipFormantMorphPayload {
+    enabled: boolean;
+    target_f1_hz: number;
+    target_f2_hz: number;
+    strength: number;
+}
+
+/** `midi_import.rs` */
+export interface MidiNoteEvent {
+    start_sec: number;
+    end_sec: number;
+    note: number;
+    velocity: number;
+    channel: number;
+    muted: boolean;
+    release_velocity: number;
+}
+
+/** `midi_take.rs` */
+export interface PitchSourceState {
+    enabled: boolean;
+    options: PitchSourceOptions;
+}
+
+/** `models.rs` */
+export interface MidiPitchReferencePayload {
+    clip_id: string;
+    take_id: string | null;
+    source_name: string | null;
+}
+
+/** `models.rs` */
+export interface TempoScalePayload {
+    key: string | null;
+    name: string | null;
+    notes: Array<number> | null;
+}
+
 /** `state/model/kinds.rs` */
 export type PitchAnalysisAlgo =
     | "WorldDll"
@@ -241,29 +454,12 @@ export interface ClipContentIdentity {
     token: string;
 }
 
-/** `models.rs` */
-export interface PitchRange {
-    min: number;
-    max: number;
-}
-
 /** `state/model/track_params.rs` */
 export interface ClipFormantMorph {
     enabled: boolean;
     target_f1_hz: number;
     target_f2_hz: number;
     strength: number;
-}
-
-/** `midi_import.rs` */
-export interface MidiNoteEvent {
-    start_sec: number;
-    end_sec: number;
-    note: number;
-    velocity: number;
-    channel: number;
-    muted: boolean;
-    release_velocity: number;
 }
 
 /** `midi_take.rs` */
@@ -313,6 +509,22 @@ export interface TempoScaleData {
     notes: Array<number> | null;
 }
 
+/** `param_blocks/types.rs` */
+export interface GameBlockBaseline {
+    revision: number;
+    algorithm: string;
+    algorithm_version: number;
+    source_spans_sec: Array<SyllableSpan>;
+    analyzed_window_sec: Array<number>;
+}
+
+/** `midi_take.rs` */
+export interface PitchSourceOptions {
+    channels: number;
+    flatten: MidiFlattenMode;
+    fill_gaps: boolean;
+}
+
 /** `channel_decision.rs` */
 export interface ChannelDecisionRecord {
     origin: number;
@@ -332,15 +544,6 @@ export interface TakeSyllableAnalysis {
     analyzed_window_sec: Array<number>;
 }
 
-/** `param_blocks/types.rs` */
-export interface GameBlockBaseline {
-    revision: number;
-    algorithm: string;
-    algorithm_version: number;
-    source_spans_sec: Array<SyllableSpan>;
-    analyzed_window_sec: Array<number>;
-}
-
 /** `state/model/take.rs` */
 export interface ClipStretchMarker {
     offset_sec: number;
@@ -352,12 +555,6 @@ export interface ClipStretchMarker {
 export interface ClipTakeEnvelopeSet {
     frame_period_ms: number;
     curves: Record<string, Array<number>>;
-}
-
-/** `midi_take.rs` */
-export interface PitchSourceState {
-    enabled: boolean;
-    options: PitchSourceOptions;
 }
 
 /** `midi_take.rs` */
@@ -457,11 +654,9 @@ export interface SyllableSpan {
 }
 
 /** `midi_take.rs` */
-export interface PitchSourceOptions {
-    channels: number;
-    flatten: MidiFlattenMode;
-    fill_gaps: boolean;
-}
+export type MidiFlattenMode =
+    | "Highest"
+    | "Lowest";
 
 /** `midi_take.rs` */
 export type MidiFlattenModeLegacy =
@@ -536,11 +731,6 @@ export interface ProjectedMember {
     cut_start: boolean;
     cut_end: boolean;
 }
-
-/** `midi_take.rs` */
-export type MidiFlattenMode =
-    | "Highest"
-    | "Lowest";
 
 /** `param_blocks/types.rs` */
 export type BlockGeometryWire =

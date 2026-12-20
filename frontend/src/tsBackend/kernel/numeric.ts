@@ -65,3 +65,44 @@ export function dedupBy<T>(items: T[], same: (current: T, kept: T) => boolean): 
 }
 
 export { compareCodePoints } from "../serde/order.ts";
+
+/**
+ * Rust `format!("{:.prec$}", v)` for an f64: the exact binary value rounded half to even, sign
+ * kept for negative values (also `-0.0`). `Number.prototype.toFixed` rounds ties up and gives
+ * up above 1e21, so it can't stand in.
+ */
+export function formatFixed(v: number, prec: number): string {
+    if (Number.isNaN(v)) return "NaN";
+    if (!Number.isFinite(v)) return v > 0 ? "inf" : "-inf";
+    const view = new DataView(new ArrayBuffer(8));
+    view.setFloat64(0, v);
+    const hi = view.getUint32(0);
+    const lo = view.getUint32(4);
+    const negative = hi >>> 31 === 1;
+    const biased = (hi >>> 20) & 0x7ff;
+    let mant = (BigInt(hi & 0xfffff) << 32n) | BigInt(lo);
+    let exp: number;
+    if (biased === 0) {
+        exp = -1074;
+    } else {
+        mant |= 1n << 52n;
+        exp = biased - 1075;
+    }
+    const scale = 10n ** BigInt(prec);
+    let q: bigint;
+    if (exp >= 0) {
+        q = (mant << BigInt(exp)) * scale;
+    } else {
+        const num = mant * scale;
+        const den = 1n << BigInt(-exp);
+        q = num / den;
+        const twice = (num % den) * 2n;
+        if (twice > den || (twice === den && q % 2n === 1n)) q += 1n;
+    }
+    let digits = q.toString();
+    if (prec > 0) {
+        digits = digits.padStart(prec + 1, "0");
+        digits = `${digits.slice(0, -prec)}.${digits.slice(-prec)}`;
+    }
+    return negative ? `-${digits}` : digits;
+}

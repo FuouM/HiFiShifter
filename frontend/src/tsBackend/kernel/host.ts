@@ -27,6 +27,22 @@ export interface HostFs {
     remapLegacyAppPath?(path: string): Promise<string | null>;
 }
 
+/** What saving needs on top of reading: whole files in and out. */
+export interface HostFsWrite {
+    /**
+     * Writes `bytes` to `path` so that a crash leaves either the old file or the new one (the
+     * kernel writes a `.tmp_save` file, syncs it and renames it over the target).
+     */
+    writeFileAtomic(path: string, bytes: Uint8Array): Promise<void>;
+}
+
+/** The whole file, or `null` when it can't be read. */
+export async function readWholeFile(fs: HostFs, path: string): Promise<Uint8Array | null> {
+    const stat = await fs.stat(path);
+    if (stat === null) return null;
+    return fs.readRange(path, 0, stat.size);
+}
+
 // ── std::path, per flavor ────────────────────────────────────────────────────────────────
 
 /** Path operations with Rust `std::path` semantics for one platform. */
@@ -130,6 +146,19 @@ export class PathOps {
         if (name === undefined || name === ".." || name === this.sep) return null;
         const dot = name.lastIndexOf(".");
         return dot <= 0 ? null : name.slice(dot + 1);
+    }
+
+    /** `Path::with_extension`: the file name's extension replaced (removed when `ext` is ""). */
+    withExtension(p: string, ext: string): string {
+        let end = p.length;
+        while (end > 0 && this.isSep(p[end - 1])) end--;
+        const base = p.slice(0, end);
+        const stem = this.fileStem(base);
+        const comps = this.components(base);
+        const name = comps[comps.length - 1];
+        if (stem === null || name === undefined) return p;
+        const head = base.slice(0, base.length - name.length);
+        return ext.length > 0 ? `${head}${stem}.${ext}` : `${head}${stem}`;
     }
 
     /** `Path::strip_prefix` (component-wise), as a `/`-free relative path or `null`. */
