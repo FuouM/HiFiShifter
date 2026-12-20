@@ -71,9 +71,11 @@ pub(crate) fn guard_command<T>(name: &str, fallback: T, f: impl FnOnce() -> T) -
 /// The "panic failure shape" of a sync command's return type, so wrappers need only one
 /// `common::guarded(...)` line (see docs/backend/src-tauri/commands/common.md).
 pub(crate) trait PanicFallback: Sized {
-    /// Failure shape returned to the frontend after a caught panic: `ok=false` / empty
-    /// collection / error reason.
-    fn panic_fallback() -> Self;
+    /// Failure shape returned to the frontend after a caught panic in `command`: `ok=false` /
+    /// empty collection / error reason. Most shapes ignore the name; the JSON, timeline-payload
+    /// and `Result` shapes put "panic in command: <name>" in their error, as the hand-written
+    /// fallbacks did.
+    fn panic_fallback(command: &str) -> Self;
 }
 
 /// Unified panic guard for sync commands: `common::guarded("command name", || body)`.
@@ -82,7 +84,7 @@ pub(crate) trait PanicFallback: Sized {
 /// implement `PanicFallback`. (`process_audio` runs via `spawn_blocking`, contained by the
 /// task boundary.)
 pub(crate) fn guarded<T: PanicFallback>(name: &str, f: impl FnOnce() -> T) -> T {
-    guard_command(name, T::panic_fallback(), f)
+    guard_command(name, T::panic_fallback(name), f)
 }
 
 mod fallbacks {
@@ -90,7 +92,7 @@ mod fallbacks {
     use std::collections::BTreeMap;
 
     impl PanicFallback for hifishifter_kernel::models::RuntimeInfoPayload {
-        fn panic_fallback() -> Self {
+        fn panic_fallback(_command: &str) -> Self {
             Self {
                 ok: false,
                 device: String::new(),
@@ -107,7 +109,7 @@ mod fallbacks {
     }
 
     impl PanicFallback for hifishifter_kernel::models::ProjectMetaPayload {
-        fn panic_fallback() -> Self {
+        fn panic_fallback(_command: &str) -> Self {
             Self {
                 name: String::new(),
                 path: None,
@@ -128,7 +130,7 @@ mod fallbacks {
     }
 
     impl PanicFallback for hifishifter_kernel::config::AutoBackupSettings {
-        fn panic_fallback() -> Self {
+        fn panic_fallback(_command: &str) -> Self {
             Self {
                 save_on_save_enabled: false,
                 timed_backup_enabled: false,
@@ -139,7 +141,7 @@ mod fallbacks {
     }
 
     impl PanicFallback for hifishifter_kernel::config::RecordingSettings {
-        fn panic_fallback() -> Self {
+        fn panic_fallback(_command: &str) -> Self {
             Self {
                 source_device: String::new(),
                 capture_mode: String::new(),
@@ -162,7 +164,7 @@ mod fallbacks {
     }
 
     impl PanicFallback for crate::recording::RecordingStatePayload {
-        fn panic_fallback() -> Self {
+        fn panic_fallback(_command: &str) -> Self {
             Self {
                 active: false,
                 elapsed_sec: 0.0,
@@ -176,13 +178,13 @@ mod fallbacks {
     }
 
     impl PanicFallback for hifishifter_kernel::models::CheckSourceFilesChangedPayload {
-        fn panic_fallback() -> Self {
+        fn panic_fallback(_command: &str) -> Self {
             Self { changed: vec![] }
         }
     }
 
     impl PanicFallback for hifishifter_kernel::models::ParamFramesPayload {
-        fn panic_fallback() -> Self {
+        fn panic_fallback(_command: &str) -> Self {
             Self {
                 geometry_signature: None,
                 ok: false,
@@ -211,7 +213,7 @@ mod fallbacks {
     }
 
     impl PanicFallback for hifishifter_kernel::models::StaticParamValuePayload {
-        fn panic_fallback() -> Self {
+        fn panic_fallback(_command: &str) -> Self {
             Self {
                 ok: false,
                 root_track_id: String::new(),
@@ -222,7 +224,7 @@ mod fallbacks {
     }
 
     impl PanicFallback for hifishifter_kernel::models::ModelConfigPayload {
-        fn panic_fallback() -> Self {
+        fn panic_fallback(_command: &str) -> Self {
             Self {
                 ok: false,
                 config: hifishifter_kernel::models::ModelConfig {
@@ -237,7 +239,7 @@ mod fallbacks {
     }
 
     impl PanicFallback for hifishifter_kernel::models::PlaybackStatePayload {
-        fn panic_fallback() -> Self {
+        fn panic_fallback(_command: &str) -> Self {
             Self {
                 ok: false,
                 is_playing: false,
@@ -251,7 +253,7 @@ mod fallbacks {
     }
 
     impl PanicFallback for super::super::onnx_status::OnnxStatusPayload {
-        fn panic_fallback() -> Self {
+        fn panic_fallback(_command: &str) -> Self {
             Self {
                 compiled: false,
                 available: false,
@@ -262,7 +264,7 @@ mod fallbacks {
     }
 
     impl PanicFallback for hifishifter_kernel::nsf_hifigan_onnx::OnnxDiagnosticInfo {
-        fn panic_fallback() -> Self {
+        fn panic_fallback(_command: &str) -> Self {
             Self {
                 compiled: false,
                 available: false,
@@ -277,7 +279,7 @@ mod fallbacks {
     }
 
     impl PanicFallback for super::super::vslib_status::VslibStatusPayload {
-        fn panic_fallback() -> Self {
+        fn panic_fallback(_command: &str) -> Self {
             Self {
                 compiled: false,
                 available: false,
@@ -288,7 +290,7 @@ mod fallbacks {
     }
 
     impl PanicFallback for super::super::synth::ExportAudioDefaultsPayload {
-        fn panic_fallback() -> Self {
+        fn panic_fallback(_command: &str) -> Self {
             Self {
                 ok: false,
                 project_name: String::new(),
@@ -306,7 +308,7 @@ mod fallbacks {
     }
 
     impl PanicFallback for super::super::synth::ExportAudioPlanPayload {
-        fn panic_fallback() -> Self {
+        fn panic_fallback(_command: &str) -> Self {
             Self {
                 ok: false,
                 mode: super::super::synth::ExportAudioMode::Project,
@@ -317,20 +319,39 @@ mod fallbacks {
     }
 
     impl PanicFallback for Vec<hifishifter_kernel::search::TranslitResult> {
-        fn panic_fallback() -> Self {
+        fn panic_fallback(_command: &str) -> Self {
             vec![]
         }
     }
 
     impl PanicFallback for Vec<super::super::processor_caps::ParamDescriptorDto> {
-        fn panic_fallback() -> Self {
+        fn panic_fallback(_command: &str) -> Self {
             vec![]
         }
     }
 
     impl PanicFallback for BTreeMap<String, String> {
-        fn panic_fallback() -> Self {
+        fn panic_fallback(_command: &str) -> Self {
             BTreeMap::new()
+        }
+    }
+
+    // Name-carrying shapes (the ones the command wrappers used to spell out by hand).
+    impl PanicFallback for serde_json::Value {
+        fn panic_fallback(command: &str) -> Self {
+            serde_json::json!({ "ok": false, "error": format!("panic in command: {command}") })
+        }
+    }
+
+    impl PanicFallback for hifishifter_kernel::models::TimelineStatePayload {
+        fn panic_fallback(command: &str) -> Self {
+            super::timeline_error_payload(&format!("panic in command: {command}"))
+        }
+    }
+
+    impl<T> PanicFallback for Result<T, String> {
+        fn panic_fallback(command: &str) -> Self {
+            Err(format!("panic in command: {command}"))
         }
     }
 }

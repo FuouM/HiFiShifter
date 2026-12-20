@@ -10,11 +10,8 @@ pub fn get_log_settings() -> serde_json::Value {
     )
 }
 
-#[tauri::command(rename_all = "camelCase")]
-pub fn set_log_settings(verbosity: String) -> serde_json::Value {
-    common::guard_command(
-        "set_log_settings",
-        serde_json::json!({ "ok": false, "error": "panic in command: set_log_settings" }),
-        || log_settings::set_log_settings(verbosity),
-    )
+command! {
+    pub fn set_log_settings(verbosity: String) -> serde_json::Value {
+        log_settings::set_log_settings(verbosity)
+    }
 }

@@ -43,48 +43,32 @@ pub async fn collect_folder_media(
         })
 }
 
-/// Create a directory under `parentDir` and return its absolute path.
-#[tauri::command(rename_all = "camelCase")]
-pub fn create_directory(
-    state: State<'_, AppState>,
-    parent_dir: String,
-    name: String,
-) -> Result<String, String> {
-    {
-        // Panic guard: a panic across the Win32 FFI boundary would abort the app.
-        common::guard_command(
-            "create_directory",
-            Err("panic in command: create_directory".to_string()),
-            || {
-                file_browser::create_directory(
-                    parent_dir,
-                    name,
-                    state.config_dir.get().map(|p| p.as_path()),
-                )
-            },
+command! {
+    /// Create a directory under `parentDir` and return its absolute path.
+    pub fn create_directory(
+        state: State<'_, AppState>,
+        parent_dir: String,
+        name: String,
+    ) -> Result<String, String> {
+        file_browser::create_directory(
+            parent_dir,
+            name,
+            state.config_dir.get().map(|p| p.as_path()),
         )
     }
 }
 
-/// Rename `path` to `newName` in the same directory and return the new path.
-#[tauri::command(rename_all = "camelCase")]
-pub fn rename_path(
-    state: State<'_, AppState>,
-    path: String,
-    new_name: String,
-) -> Result<String, String> {
-    {
-        // Panic guard: a panic across the Win32 FFI boundary would abort the app.
-        common::guard_command(
-            "rename_path",
-            Err("panic in command: rename_path".to_string()),
-            || {
-                file_browser::rename_path(
-                    path,
-                    new_name,
-                    state.config_dir.get().map(|p| p.as_path()),
-                )
-            },
+command! {
+    /// Rename `path` to `newName` in the same directory and return the new path.
+    pub fn rename_path(
+        state: State<'_, AppState>,
+        path: String,
+        new_name: String,
+    ) -> Result<String, String> {
+        file_browser::rename_path(
+            path,
+            new_name,
+            state.config_dir.get().map(|p| p.as_path()),
         )
     }
 }
@@ -163,60 +147,45 @@ pub async fn search_files_recursive(
     .unwrap_or_else(|error| Err(format!("search task failed: {error}")))
 }
 
-/// Reveal paths in the system file manager (multi-select highlight; opens the first directory
-/// when all are directories). Same implementation as `reveal_export_paths`; the names differ
-/// only so call sites read right.
-#[tauri::command(rename_all = "camelCase")]
-pub fn reveal_paths_in_file_manager(
-    app: tauri::AppHandle,
-    paths: Vec<String>,
-) -> serde_json::Value {
-    {
-        // Panic guard: a panic across the Win32 FFI boundary would abort the app.
-        common::guard_command(
-            "reveal_paths_in_file_manager",
-            serde_json::json!({ "ok": false, "error": "panic in command: reveal_paths_in_file_manager" }),
-            || common::reveal_paths_in_file_manager(&app, paths, "no paths given"),
-        )
+command! {
+    /// Reveal paths in the system file manager (multi-select highlight; opens the first directory
+    /// when all are directories). Same implementation as `reveal_export_paths`; the names differ
+    /// only so call sites read right.
+    pub fn reveal_paths_in_file_manager(
+        app: tauri::AppHandle,
+        paths: Vec<String>,
+    ) -> serde_json::Value {
+        common::reveal_paths_in_file_manager(&app, paths, "no paths given")
     }
 }
 
-/// Open a path with the system default program. The app's own directories are refused
-/// (`imported_media`, render cache, logs, config): otherwise "write a file" and "execute it"
-/// would chain together.
-#[tauri::command(rename_all = "camelCase")]
-pub fn open_path_with_default_app(
-    app: tauri::AppHandle,
-    state: State<'_, AppState>,
-    path: String,
-) -> serde_json::Value {
-    {
-        // Panic guard: a panic across the Win32 FFI boundary would abort the app.
-        common::guard_command(
-            "open_path_with_default_app",
-            serde_json::json!({ "ok": false, "error": "panic in command: open_path_with_default_app" }),
-            || {
-                if file_browser::is_inside_app_dirs(
-                    std::path::Path::new(&path),
-                    state.config_dir.get().map(|p| p.as_path()),
-                ) {
-                    return serde_json::json!({ "ok": false, "error": ErrorCode::ProtectedPath.code() });
-                }
-                common::open_path_with_default_app(&app, &path)
-            },
-        )
+command! {
+    /// Open a path with the system default program. The app's own directories are refused
+    /// (`imported_media`, render cache, logs, config): otherwise "write a file" and "execute it"
+    /// would chain together.
+    pub fn open_path_with_default_app(
+        app: tauri::AppHandle,
+        state: State<'_, AppState>,
+        path: String,
+    ) -> serde_json::Value {
+        if file_browser::is_inside_app_dirs(
+            std::path::Path::new(&path),
+            state.config_dir.get().map(|p| p.as_path()),
+        ) {
+            return serde_json::json!({ "ok": false, "error": ErrorCode::ProtectedPath.code() });
+        }
+        common::open_path_with_default_app(&app, &path)
     }
 }
 
-/// Batch-transliterate text into searchable Latin forms (pinyin / romaji / hangul
-/// decomposition). The frontend calls it once **when building the index** (shortcut panel
-/// action names, font names), not per keystroke.
-#[tauri::command(rename_all = "camelCase")]
-pub fn transliterate(
-    texts: Vec<String>,
-    options: Option<hifishifter_kernel::search::SearchOptions>,
-) -> Vec<hifishifter_kernel::search::TranslitResult> {
-    common::guarded("transliterate", || {
+command! {
+    /// Batch-transliterate text into searchable Latin forms (pinyin / romaji / hangul
+    /// decomposition). The frontend calls it once **when building the index** (shortcut panel
+    /// action names, font names), not per keystroke.
+    pub fn transliterate(
+        texts: Vec<String>,
+        options: Option<hifishifter_kernel::search::SearchOptions>,
+    ) -> Vec<hifishifter_kernel::search::TranslitResult> {
         hifishifter_kernel::search::transliterate_batch(&texts, &options.unwrap_or_default())
-    })
+    }
 }

@@ -18,7 +18,7 @@ An unwired command compiles cleanly in both Rust and TypeScript and fails silent
    - Route the method name in `frontend/src/services/invoke.ts`.
    - If the command is App-only (e.g., `mcp_*`) or requires native DAW extensions (e.g., clip split/move in REAPER), gate the UI control on `isPluginMode()` or `HostCapabilities` (`frontend/src/services/hostCapabilities.ts`).
 2. **Standalone App Dispatch (`backend/src-tauri`)**:
-   - Wrap synchronous `#[tauri::command]` handlers in `common::guard_command` / `common::guard_json_command` (`docs/thread-model.md`). Move slow media/disk work onto `spawn_blocking`.
+   - Write synchronous handlers with the `command!` macro (commands.rs), which adds the attribute and the `common::guarded` panic guard; otherwise wrap them in `common::guard_command` / `common::guard_json_command` (`docs/thread-model.md`). Move slow media/disk work onto `spawn_blocking`.
    - Register the command in `tauri::generate_handler![...]` in `backend/src-tauri/src/lib.rs`.
 3. **Plugin Editor Dispatch (`backend/hifishifter-plugin`)**:
    - If supported in plugin mode, add dispatch arm in `backend/hifishifter-plugin/src/editor/commands.rs`, checking `HostCapabilities` (never host name strings).

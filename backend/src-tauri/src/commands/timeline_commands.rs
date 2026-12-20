@@ -64,21 +64,14 @@ pub async fn import_audio_bytes(
     payload
 }
 
-#[tauri::command(rename_all = "camelCase")]
-pub fn add_track(
-    state: State<'_, AppState>,
-    name: Option<String>,
-    parent_track_id: Option<String>,
-    index: Option<usize>,
-) -> hifishifter_kernel::models::TimelineStatePayload {
-    {
-        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
-        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
-        common::guard_command(
-            "add_track",
-            common::timeline_error_payload("panic in command: add_track"),
-            || timeline::add_track(state, name, parent_track_id, index),
-        )
+command! {
+    pub fn add_track(
+        state: State<'_, AppState>,
+        name: Option<String>,
+        parent_track_id: Option<String>,
+        index: Option<usize>,
+    ) -> hifishifter_kernel::models::TimelineStatePayload {
+        timeline::add_track(state, name, parent_track_id, index)
     }
 }
 
@@ -114,140 +107,89 @@ pub async fn add_track_tree(
     })
 }
 
-#[tauri::command(rename_all = "camelCase")]
-pub fn remove_track(
-    state: State<'_, AppState>,
-    track_id: String,
-) -> hifishifter_kernel::models::TimelineStatePayload {
-    {
-        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
-        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
-        common::guard_command(
-            "remove_track",
-            common::timeline_error_payload("panic in command: remove_track"),
-            || timeline::remove_track(state, track_id),
+command! {
+    pub fn remove_track(
+        state: State<'_, AppState>,
+        track_id: String,
+    ) -> hifishifter_kernel::models::TimelineStatePayload {
+        timeline::remove_track(state, track_id)
+    }
+}
+
+command! {
+    pub fn duplicate_track(
+        state: State<'_, AppState>,
+        track_id: String,
+        parent_track_id: Option<String>,
+        target_index: Option<usize>,
+    ) -> hifishifter_kernel::models::TimelineStatePayload {
+        timeline::duplicate_track(state, track_id, parent_track_id, target_index)
+    }
+}
+
+command! {
+    pub fn move_track(
+        state: State<'_, AppState>,
+        track_id: String,
+        target_index: usize,
+        parent_track_id: Option<String>,
+    ) -> hifishifter_kernel::models::TimelineStatePayload {
+        timeline::move_track(state, track_id, target_index, parent_track_id)
+    }
+}
+
+command! {
+    pub fn set_track_state(
+        state: State<'_, AppState>,
+        track_id: String,
+        muted: Option<bool>,
+        solo: Option<bool>,
+        volume: Option<f32>,
+        compose_enabled: Option<bool>,
+        pitch_analysis_algo: Option<String>,
+        color: Option<String>,
+        name: Option<String>,
+        preview_gesture_id: Option<String>,
+    ) -> hifishifter_kernel::models::TimelineStatePayload {
+        timeline::set_track_state(
+            state,
+            track_id,
+            muted,
+            solo,
+            volume,
+            compose_enabled,
+            pitch_analysis_algo,
+            color,
+            name,
+            preview_gesture_id,
         )
     }
 }
 
-#[tauri::command(rename_all = "camelCase")]
-pub fn duplicate_track(
-    state: State<'_, AppState>,
-    track_id: String,
-    parent_track_id: Option<String>,
-    target_index: Option<usize>,
-) -> hifishifter_kernel::models::TimelineStatePayload {
-    {
-        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
-        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
-        common::guard_command(
-            "duplicate_track",
-            common::timeline_error_payload("panic in command: duplicate_track"),
-            || timeline::duplicate_track(state, track_id, parent_track_id, target_index),
-        )
+command! {
+    pub fn select_track(
+        state: State<'_, AppState>,
+        track_id: String,
+    ) -> hifishifter_kernel::models::TimelineStatePayload {
+        timeline::select_track(state, track_id)
     }
 }
 
-#[tauri::command(rename_all = "camelCase")]
-pub fn move_track(
-    state: State<'_, AppState>,
-    track_id: String,
-    target_index: usize,
-    parent_track_id: Option<String>,
-) -> hifishifter_kernel::models::TimelineStatePayload {
-    {
-        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
-        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
-        common::guard_command(
-            "move_track",
-            common::timeline_error_payload("panic in command: move_track"),
-            || timeline::move_track(state, track_id, target_index, parent_track_id),
-        )
+command! {
+    pub fn set_project_length(
+        state: State<'_, AppState>,
+        project_sec: f64,
+    ) -> hifishifter_kernel::models::TimelineStatePayload {
+        timeline::set_project_length(state, project_sec)
     }
 }
 
-#[tauri::command(rename_all = "camelCase")]
-pub fn set_track_state(
-    state: State<'_, AppState>,
-    track_id: String,
-    muted: Option<bool>,
-    solo: Option<bool>,
-    volume: Option<f32>,
-    compose_enabled: Option<bool>,
-    pitch_analysis_algo: Option<String>,
-    color: Option<String>,
-    name: Option<String>,
-    preview_gesture_id: Option<String>,
-) -> hifishifter_kernel::models::TimelineStatePayload {
-    {
-        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
-        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
-        common::guard_command(
-            "set_track_state",
-            common::timeline_error_payload("panic in command: set_track_state"),
-            || {
-                timeline::set_track_state(
-                    state,
-                    track_id,
-                    muted,
-                    solo,
-                    volume,
-                    compose_enabled,
-                    pitch_analysis_algo,
-                    color,
-                    name,
-                    preview_gesture_id,
-                )
-            },
-        )
-    }
-}
-
-#[tauri::command(rename_all = "camelCase")]
-pub fn select_track(
-    state: State<'_, AppState>,
-    track_id: String,
-) -> hifishifter_kernel::models::TimelineStatePayload {
-    {
-        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
-        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
-        common::guard_command(
-            "select_track",
-            common::timeline_error_payload("panic in command: select_track"),
-            || timeline::select_track(state, track_id),
-        )
-    }
-}
-
-#[tauri::command(rename_all = "camelCase")]
-pub fn set_project_length(
-    state: State<'_, AppState>,
-    project_sec: f64,
-) -> hifishifter_kernel::models::TimelineStatePayload {
-    {
-        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
-        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
-        common::guard_command(
-            "set_project_length",
-            common::timeline_error_payload("panic in command: set_project_length"),
-            || timeline::set_project_length(state, project_sec),
-        )
-    }
-}
-
-#[tauri::command(rename_all = "camelCase")]
-pub fn get_track_summary(
-    state: State<'_, AppState>,
-    track_id: Option<String>,
-) -> serde_json::Value {
-    {
-        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
-        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
-        common::guard_command(
-            "get_track_summary",
-            serde_json::json!({ "ok": false, "error": "panic in command: get_track_summary" }),
-            || timeline::get_track_summary(state, track_id),
-        )
+command! {
+    pub fn get_track_summary(
+        state: State<'_, AppState>,
+        track_id: Option<String>,
+    ) -> serde_json::Value {
+        timeline::get_track_summary(state, track_id)
     }
 }
 
@@ -306,101 +248,59 @@ pub async fn create_clips_bulk(
     payload
 }
 
-#[tauri::command(rename_all = "camelCase")]
-pub fn remove_clip(
-    state: State<'_, AppState>,
-    clip_id: String,
-) -> hifishifter_kernel::models::TimelineStatePayload {
-    {
-        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
-        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
-        common::guard_command(
-            "remove_clip",
-            common::timeline_error_payload("panic in command: remove_clip"),
-            || timeline::remove_clip(state, clip_id),
-        )
+command! {
+    pub fn remove_clip(
+        state: State<'_, AppState>,
+        clip_id: String,
+    ) -> hifishifter_kernel::models::TimelineStatePayload {
+        timeline::remove_clip(state, clip_id)
     }
 }
 
-#[tauri::command(rename_all = "camelCase")]
-pub fn remove_clips(
-    state: State<'_, AppState>,
-    clip_ids: Vec<String>,
-) -> hifishifter_kernel::models::TimelineStatePayload {
-    {
-        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
-        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
-        common::guard_command(
-            "remove_clips",
-            common::timeline_error_payload("panic in command: remove_clips"),
-            || timeline::remove_clips(state, clip_ids),
-        )
+command! {
+    pub fn remove_clips(
+        state: State<'_, AppState>,
+        clip_ids: Vec<String>,
+    ) -> hifishifter_kernel::models::TimelineStatePayload {
+        timeline::remove_clips(state, clip_ids)
     }
 }
 
-#[tauri::command(rename_all = "camelCase")]
-pub fn move_clip(
-    state: State<'_, AppState>,
-    clip_id: String,
-    start_sec: f64,
-    track_id: Option<String>,
-    move_linked_params: Option<bool>,
-) -> hifishifter_kernel::models::TimelineStatePayload {
-    {
-        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
-        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
-        common::guard_command(
-            "move_clip",
-            common::timeline_error_payload("panic in command: move_clip"),
-            || timeline::move_clip(state, clip_id, start_sec, track_id, move_linked_params),
-        )
+command! {
+    pub fn move_clip(
+        state: State<'_, AppState>,
+        clip_id: String,
+        start_sec: f64,
+        track_id: Option<String>,
+        move_linked_params: Option<bool>,
+    ) -> hifishifter_kernel::models::TimelineStatePayload {
+        timeline::move_clip(state, clip_id, start_sec, track_id, move_linked_params)
     }
 }
 
-#[tauri::command(rename_all = "camelCase")]
-pub fn move_clips(
-    state: State<'_, AppState>,
-    moves: Vec<crate::state::MoveClipPayload>,
-    move_linked_params: Option<bool>,
-) -> hifishifter_kernel::models::TimelineStatePayload {
-    {
-        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
-        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
-        common::guard_command(
-            "move_clips",
-            common::timeline_error_payload("panic in command: move_clips"),
-            || timeline::move_clips(state, moves, move_linked_params),
-        )
+command! {
+    pub fn move_clips(
+        state: State<'_, AppState>,
+        moves: Vec<crate::state::MoveClipPayload>,
+        move_linked_params: Option<bool>,
+    ) -> hifishifter_kernel::models::TimelineStatePayload {
+        timeline::move_clips(state, moves, move_linked_params)
     }
 }
 
-#[tauri::command(rename_all = "camelCase")]
-pub fn get_clip_linked_params(state: State<'_, AppState>, clip_id: String) -> serde_json::Value {
-    {
-        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
-        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
-        common::guard_command(
-            "get_clip_linked_params",
-            serde_json::json!({ "ok": false, "error": "panic in command: get_clip_linked_params" }),
-            || timeline::get_clip_linked_params(state, clip_id),
-        )
+command! {
+    pub fn get_clip_linked_params(state: State<'_, AppState>, clip_id: String) -> serde_json::Value {
+        timeline::get_clip_linked_params(state, clip_id)
     }
 }
 
-#[tauri::command(rename_all = "camelCase")]
-pub fn apply_clip_linked_params(
-    state: State<'_, AppState>,
-    clip_id: String,
-    linked_params: crate::state::LinkedParamCurvesPayload,
-) -> hifishifter_kernel::models::TimelineStatePayload {
-    {
-        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
-        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
-        common::guard_command(
-            "apply_clip_linked_params",
-            common::timeline_error_payload("panic in command: apply_clip_linked_params"),
-            || timeline::apply_clip_linked_params(state, clip_id, linked_params),
-        )
+command! {
+    pub fn apply_clip_linked_params(
+        state: State<'_, AppState>,
+        clip_id: String,
+        linked_params: crate::state::LinkedParamCurvesPayload,
+    ) -> hifishifter_kernel::models::TimelineStatePayload {
+        timeline::apply_clip_linked_params(state, clip_id, linked_params)
     }
 }
 
@@ -507,173 +407,108 @@ pub async fn set_clips_state_bulk(
     })
 }
 
-#[tauri::command(rename_all = "camelCase")]
-pub fn set_clip_active_take(
-    state: State<'_, AppState>,
-    clip_id: String,
-    take_id: String,
-    checkpoint: Option<bool>,
-) -> hifishifter_kernel::models::TimelineStatePayload {
-    {
-        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
-        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
-        common::guard_command(
-            "set_clip_active_take",
-            common::timeline_error_payload("panic in command: set_clip_active_take"),
-            || timeline::set_clip_active_take(state, clip_id, take_id, checkpoint),
-        )
+command! {
+    pub fn set_clip_active_take(
+        state: State<'_, AppState>,
+        clip_id: String,
+        take_id: String,
+        checkpoint: Option<bool>,
+    ) -> hifishifter_kernel::models::TimelineStatePayload {
+        timeline::set_clip_active_take(state, clip_id, take_id, checkpoint)
     }
 }
 
-#[tauri::command(rename_all = "camelCase")]
-pub fn cycle_clip_takes(
-    state: State<'_, AppState>,
-    clip_ids: Vec<String>,
-    direction: Option<i32>,
-    checkpoint: Option<bool>,
-) -> hifishifter_kernel::models::TimelineStatePayload {
-    {
-        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
-        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
-        common::guard_command(
-            "cycle_clip_takes",
-            common::timeline_error_payload("panic in command: cycle_clip_takes"),
-            || timeline::cycle_clip_takes(state, clip_ids, direction.unwrap_or(1), checkpoint),
-        )
+command! {
+    pub fn cycle_clip_takes(
+        state: State<'_, AppState>,
+        clip_ids: Vec<String>,
+        direction: Option<i32>,
+        checkpoint: Option<bool>,
+    ) -> hifishifter_kernel::models::TimelineStatePayload {
+        timeline::cycle_clip_takes(state, clip_ids, direction.unwrap_or(1), checkpoint)
     }
 }
 
-#[tauri::command(rename_all = "camelCase")]
-pub fn pack_clips_into_takes(
-    state: State<'_, AppState>,
-    clip_ids: Vec<String>,
-    checkpoint: Option<bool>,
-) -> hifishifter_kernel::models::TimelineStatePayload {
-    {
-        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
-        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
-        common::guard_command(
-            "pack_clips_into_takes",
-            common::timeline_error_payload("panic in command: pack_clips_into_takes"),
-            || timeline::pack_clips_into_takes(state, clip_ids, checkpoint),
-        )
+command! {
+    pub fn pack_clips_into_takes(
+        state: State<'_, AppState>,
+        clip_ids: Vec<String>,
+        checkpoint: Option<bool>,
+    ) -> hifishifter_kernel::models::TimelineStatePayload {
+        timeline::pack_clips_into_takes(state, clip_ids, checkpoint)
     }
 }
 
-#[tauri::command(rename_all = "camelCase")]
-pub fn explode_clip_takes(
-    state: State<'_, AppState>,
-    clip_id: String,
-    checkpoint: Option<bool>,
-) -> hifishifter_kernel::models::TimelineStatePayload {
-    {
-        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
-        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
-        common::guard_command(
-            "explode_clip_takes",
-            common::timeline_error_payload("panic in command: explode_clip_takes"),
-            || timeline::explode_clip_takes(state, clip_id, checkpoint),
-        )
+command! {
+    pub fn explode_clip_takes(
+        state: State<'_, AppState>,
+        clip_id: String,
+        checkpoint: Option<bool>,
+    ) -> hifishifter_kernel::models::TimelineStatePayload {
+        timeline::explode_clip_takes(state, clip_id, checkpoint)
     }
 }
 
-#[tauri::command(rename_all = "camelCase")]
-pub fn duplicate_clip_take(
-    state: State<'_, AppState>,
-    clip_id: String,
-    take_id: String,
-    checkpoint: Option<bool>,
-) -> hifishifter_kernel::models::TimelineStatePayload {
-    {
-        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
-        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
-        common::guard_command(
-            "duplicate_clip_take",
-            common::timeline_error_payload("panic in command: duplicate_clip_take"),
-            || timeline::duplicate_clip_take(state, clip_id, take_id, checkpoint),
-        )
+command! {
+    pub fn duplicate_clip_take(
+        state: State<'_, AppState>,
+        clip_id: String,
+        take_id: String,
+        checkpoint: Option<bool>,
+    ) -> hifishifter_kernel::models::TimelineStatePayload {
+        timeline::duplicate_clip_take(state, clip_id, take_id, checkpoint)
     }
 }
 
-#[tauri::command(rename_all = "camelCase")]
-pub fn remove_clip_take(
-    state: State<'_, AppState>,
-    clip_id: String,
-    take_id: String,
-    checkpoint: Option<bool>,
-) -> hifishifter_kernel::models::TimelineStatePayload {
-    {
-        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
-        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
-        common::guard_command(
-            "remove_clip_take",
-            common::timeline_error_payload("panic in command: remove_clip_take"),
-            || timeline::remove_clip_take(state, clip_id, take_id, checkpoint),
-        )
+command! {
+    pub fn remove_clip_take(
+        state: State<'_, AppState>,
+        clip_id: String,
+        take_id: String,
+        checkpoint: Option<bool>,
+    ) -> hifishifter_kernel::models::TimelineStatePayload {
+        timeline::remove_clip_take(state, clip_id, take_id, checkpoint)
     }
 }
 
-#[tauri::command(rename_all = "camelCase")]
-pub fn rename_clip_take(
-    state: State<'_, AppState>,
-    clip_id: String,
-    take_id: String,
-    name: String,
-    checkpoint: Option<bool>,
-) -> hifishifter_kernel::models::TimelineStatePayload {
-    {
-        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
-        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
-        common::guard_command(
-            "rename_clip_take",
-            common::timeline_error_payload("panic in command: rename_clip_take"),
-            || timeline::rename_clip_take(state, clip_id, take_id, name, checkpoint),
-        )
+command! {
+    pub fn rename_clip_take(
+        state: State<'_, AppState>,
+        clip_id: String,
+        take_id: String,
+        name: String,
+        checkpoint: Option<bool>,
+    ) -> hifishifter_kernel::models::TimelineStatePayload {
+        timeline::rename_clip_take(state, clip_id, take_id, name, checkpoint)
     }
 }
 
-#[tauri::command(rename_all = "camelCase")]
-pub fn set_clip_take_reversed(
-    state: State<'_, AppState>,
-    clip_id: String,
-    take_id: String,
-    reversed: bool,
-    checkpoint: Option<bool>,
-) -> hifishifter_kernel::models::TimelineStatePayload {
-    {
-        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
-        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
-        common::guard_command(
-            "set_clip_take_reversed",
-            common::timeline_error_payload("panic in command: set_clip_take_reversed"),
-            || timeline::set_clip_take_reversed(state, clip_id, take_id, reversed, checkpoint),
-        )
+command! {
+    pub fn set_clip_take_reversed(
+        state: State<'_, AppState>,
+        clip_id: String,
+        take_id: String,
+        reversed: bool,
+        checkpoint: Option<bool>,
+    ) -> hifishifter_kernel::models::TimelineStatePayload {
+        timeline::set_clip_take_reversed(state, clip_id, take_id, reversed, checkpoint)
     }
 }
 
-#[tauri::command(rename_all = "camelCase")]
-pub fn set_clip_take_channel_mode(
-    state: State<'_, AppState>,
-    clip_id: String,
-    take_id: String,
-    channel_mode: i32,
-    checkpoint: Option<bool>,
-) -> hifishifter_kernel::models::TimelineStatePayload {
-    {
-        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
-        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
-        common::guard_command(
-            "set_clip_take_channel_mode",
-            common::timeline_error_payload("panic in command: set_clip_take_channel_mode"),
-            || {
-                timeline::set_clip_take_channel_mode(
-                    state,
-                    clip_id,
-                    take_id,
-                    channel_mode,
-                    checkpoint,
-                )
-            },
+command! {
+    pub fn set_clip_take_channel_mode(
+        state: State<'_, AppState>,
+        clip_id: String,
+        take_id: String,
+        channel_mode: i32,
+        checkpoint: Option<bool>,
+    ) -> hifishifter_kernel::models::TimelineStatePayload {
+        timeline::set_clip_take_channel_mode(
+            state,
+            clip_id,
+            take_id,
+            channel_mode,
+            checkpoint,
         )
     }
 }
@@ -755,37 +590,23 @@ pub async fn import_media_files_as_takes(
     payload
 }
 
-#[tauri::command(rename_all = "camelCase")]
-pub fn duplicate_clips_bulk(
-    state: State<'_, AppState>,
-    payload: crate::state::DuplicateClipsBulkPayload,
-) -> hifishifter_kernel::models::TimelineStatePayload {
-    {
-        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
-        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
-        common::guard_command(
-            "duplicate_clips_bulk",
-            common::timeline_error_payload("panic in command: duplicate_clips_bulk"),
-            || timeline::duplicate_clips_bulk(state, payload),
-        )
+command! {
+    pub fn duplicate_clips_bulk(
+        state: State<'_, AppState>,
+        payload: crate::state::DuplicateClipsBulkPayload,
+    ) -> hifishifter_kernel::models::TimelineStatePayload {
+        timeline::duplicate_clips_bulk(state, payload)
     }
 }
 
-#[tauri::command(rename_all = "camelCase")]
-pub fn replace_clip_source(
-    state: State<'_, AppState>,
-    clip_ids: Vec<String>,
-    new_source_path: String,
-    replace_same_source: Option<bool>,
-) -> hifishifter_kernel::models::TimelineStatePayload {
-    {
-        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
-        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
-        common::guard_command(
-            "replace_clip_source",
-            common::timeline_error_payload("panic in command: replace_clip_source"),
-            || timeline::replace_clip_source(state, clip_ids, new_source_path, replace_same_source),
-        )
+command! {
+    pub fn replace_clip_source(
+        state: State<'_, AppState>,
+        clip_ids: Vec<String>,
+        new_source_path: String,
+        replace_same_source: Option<bool>,
+    ) -> hifishifter_kernel::models::TimelineStatePayload {
+        timeline::replace_clip_source(state, clip_ids, new_source_path, replace_same_source)
     }
 }
 
@@ -807,8 +628,7 @@ pub async fn check_source_files_changed(
     {
         Ok(result) => result,
         Err(_) => {
-            <hifishifter_kernel::models::CheckSourceFilesChangedPayload as common::PanicFallback>::panic_fallback(
-            )
+            <hifishifter_kernel::models::CheckSourceFilesChangedPayload as common::PanicFallback>::panic_fallback("check_source_files_changed")
         }
     }
 }
@@ -823,37 +643,23 @@ pub async fn search_source_file_replacements(
     timeline::search_source_file_replacements(state, folder_path, clip_ids, search_mode).await
 }
 
-#[tauri::command(rename_all = "camelCase")]
-pub fn split_clip(
-    state: State<'_, AppState>,
-    clip_id: String,
-    split_sec: f64,
-) -> hifishifter_kernel::models::TimelineStatePayload {
-    {
-        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
-        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
-        common::guard_command(
-            "split_clip",
-            common::timeline_error_payload("panic in command: split_clip"),
-            || timeline::split_clip(state, clip_id, split_sec),
-        )
+command! {
+    pub fn split_clip(
+        state: State<'_, AppState>,
+        clip_id: String,
+        split_sec: f64,
+    ) -> hifishifter_kernel::models::TimelineStatePayload {
+        timeline::split_clip(state, clip_id, split_sec)
     }
 }
 
-#[tauri::command(rename_all = "camelCase")]
-pub fn split_clips_at(
-    state: State<'_, AppState>,
-    clip_ids: Vec<String>,
-    split_sec: f64,
-) -> hifishifter_kernel::models::TimelineStatePayload {
-    {
-        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
-        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
-        common::guard_command(
-            "split_clips_at",
-            common::timeline_error_payload("panic in command: split_clips_at"),
-            || timeline::split_clips_at(state, clip_ids, split_sec),
-        )
+command! {
+    pub fn split_clips_at(
+        state: State<'_, AppState>,
+        clip_ids: Vec<String>,
+        split_sec: f64,
+    ) -> hifishifter_kernel::models::TimelineStatePayload {
+        timeline::split_clips_at(state, clip_ids, split_sec)
     }
 }
 
@@ -893,183 +699,121 @@ pub async fn remove_clip_silence(
     .map_err(|e| e.to_string())
 }
 
-#[tauri::command(rename_all = "camelCase")]
-pub fn close_track_gaps(
-    state: State<'_, AppState>,
-    track_id: String,
-    from_sec: f64,
-) -> hifishifter_kernel::models::TimelineStatePayload {
-    {
-        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
-        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
-        common::guard_command(
-            "close_track_gaps",
-            common::timeline_error_payload("panic in command: close_track_gaps"),
-            || timeline::close_track_gaps(state, track_id, from_sec),
-        )
+command! {
+    pub fn close_track_gaps(
+        state: State<'_, AppState>,
+        track_id: String,
+        from_sec: f64,
+    ) -> hifishifter_kernel::models::TimelineStatePayload {
+        timeline::close_track_gaps(state, track_id, from_sec)
     }
 }
 
-#[tauri::command(rename_all = "camelCase")]
-pub fn glue_clips(
-    state: State<'_, AppState>,
-    clip_ids: Vec<String>,
-) -> hifishifter_kernel::models::TimelineStatePayload {
-    {
-        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
-        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
-        common::guard_command(
-            "glue_clips",
-            common::timeline_error_payload("panic in command: glue_clips"),
-            || timeline::glue_clips(state, clip_ids),
-        )
+command! {
+    pub fn glue_clips(
+        state: State<'_, AppState>,
+        clip_ids: Vec<String>,
+    ) -> hifishifter_kernel::models::TimelineStatePayload {
+        timeline::glue_clips(state, clip_ids)
     }
 }
 
-#[tauri::command(rename_all = "camelCase")]
-pub fn group_clips(
-    state: State<'_, AppState>,
-    clip_ids: Vec<String>,
-) -> hifishifter_kernel::models::TimelineStatePayload {
-    {
-        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
-        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
-        common::guard_command(
-            "group_clips",
-            common::timeline_error_payload("panic in command: group_clips"),
-            || {
-                let mut tl = state.timeline.lock_or_recover();
-                // Decide BEFORE checkpointing: with fewer than two clips (or all already in one
-                // group) `group_clips` changes nothing, yet the checkpoint would already have
-                // pushed an undo step. The test mirrors the kernel's write condition: at least two
-                // live clips not yet in the same group.
-                let groupable = {
-                    let live: Vec<&crate::state::Clip> = clip_ids
-                        .iter()
-                        .filter_map(|id| tl.clips.iter().find(|c| c.id == *id))
-                        .collect();
-                    let distinct_groups: std::collections::HashSet<Option<String>> =
-                        live.iter().map(|c| c.group_id.clone()).collect();
-                    live.len() >= 2 && distinct_groups.len() > 1
-                };
-                if !groupable {
-                    let payload = state.timeline_payload(&tl);
-                    drop(tl);
-                    return payload;
-                }
-                state.checkpoint_timeline(&tl, crate::state::HistoryOp::GroupClips);
-                tl.group_clips(&clip_ids);
-                let payload = state.timeline_payload(&tl);
-                drop(tl);
-                payload
-            },
-        )
+command! {
+    pub fn group_clips(
+        state: State<'_, AppState>,
+        clip_ids: Vec<String>,
+    ) -> hifishifter_kernel::models::TimelineStatePayload {
+        let mut tl = state.timeline.lock_or_recover();
+        // Decide BEFORE checkpointing: with fewer than two clips (or all already in one
+        // group) `group_clips` changes nothing, yet the checkpoint would already have
+        // pushed an undo step. The test mirrors the kernel's write condition: at least two
+        // live clips not yet in the same group.
+        let groupable = {
+            let live: Vec<&crate::state::Clip> = clip_ids
+                .iter()
+                .filter_map(|id| tl.clips.iter().find(|c| c.id == *id))
+                .collect();
+            let distinct_groups: std::collections::HashSet<Option<String>> =
+                live.iter().map(|c| c.group_id.clone()).collect();
+            live.len() >= 2 && distinct_groups.len() > 1
+        };
+        if !groupable {
+            let payload = state.timeline_payload(&tl);
+            drop(tl);
+            return payload;
+        }
+        state.checkpoint_timeline(&tl, crate::state::HistoryOp::GroupClips);
+        tl.group_clips(&clip_ids);
+        let payload = state.timeline_payload(&tl);
+        drop(tl);
+        payload
     }
 }
 
-#[tauri::command(rename_all = "camelCase")]
-pub fn ungroup_clips(
-    state: State<'_, AppState>,
-    clip_ids: Vec<String>,
-) -> hifishifter_kernel::models::TimelineStatePayload {
-    {
-        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
-        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
-        common::guard_command(
-            "ungroup_clips",
-            common::timeline_error_payload("panic in command: ungroup_clips"),
-            || {
-                let mut tl = state.timeline.lock_or_recover();
-                // Decide BEFORE checkpointing: `ungroup_clips` is a no-op when no selected clip is
-                // in a group.
-                let any_grouped = clip_ids.iter().any(|id| {
-                    tl.clips
-                        .iter()
-                        .find(|c| c.id == *id)
-                        .is_some_and(|c| c.group_id.is_some())
-                });
-                if !any_grouped {
-                    let payload = state.timeline_payload(&tl);
-                    drop(tl);
-                    return payload;
-                }
-                state.checkpoint_timeline(&tl, crate::state::HistoryOp::UngroupClips);
-                tl.ungroup_clips(&clip_ids);
-                let payload = state.timeline_payload(&tl);
-                drop(tl);
-                payload
-            },
-        )
+command! {
+    pub fn ungroup_clips(
+        state: State<'_, AppState>,
+        clip_ids: Vec<String>,
+    ) -> hifishifter_kernel::models::TimelineStatePayload {
+        let mut tl = state.timeline.lock_or_recover();
+        // Decide BEFORE checkpointing: `ungroup_clips` is a no-op when no selected clip is
+        // in a group.
+        let any_grouped = clip_ids.iter().any(|id| {
+            tl.clips
+                .iter()
+                .find(|c| c.id == *id)
+                .is_some_and(|c| c.group_id.is_some())
+        });
+        if !any_grouped {
+            let payload = state.timeline_payload(&tl);
+            drop(tl);
+            return payload;
+        }
+        state.checkpoint_timeline(&tl, crate::state::HistoryOp::UngroupClips);
+        tl.ungroup_clips(&clip_ids);
+        let payload = state.timeline_payload(&tl);
+        drop(tl);
+        payload
     }
 }
 
-#[tauri::command(rename_all = "camelCase")]
-pub fn toggle_group_disabled(
-    state: State<'_, AppState>,
-    group_id: String,
-) -> hifishifter_kernel::models::TimelineStatePayload {
-    {
-        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
-        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
-        common::guard_command(
-            "toggle_group_disabled",
-            common::timeline_error_payload("panic in command: toggle_group_disabled"),
-            || {
-                let mut tl = state.timeline.lock_or_recover();
-                state.checkpoint_timeline(&tl, crate::state::HistoryOp::ToggleGroupDisabled);
-                tl.toggle_group_disabled(&group_id);
-                let payload = state.timeline_payload(&tl);
-                drop(tl);
-                payload
-            },
-        )
+command! {
+    pub fn toggle_group_disabled(
+        state: State<'_, AppState>,
+        group_id: String,
+    ) -> hifishifter_kernel::models::TimelineStatePayload {
+        let mut tl = state.timeline.lock_or_recover();
+        state.checkpoint_timeline(&tl, crate::state::HistoryOp::ToggleGroupDisabled);
+        tl.toggle_group_disabled(&group_id);
+        let payload = state.timeline_payload(&tl);
+        drop(tl);
+        payload
     }
 }
 
-#[tauri::command(rename_all = "camelCase")]
-pub fn convert_clips_to_pitch_reference(
-    state: State<'_, AppState>,
-    clip_ids: Vec<String>,
-) -> hifishifter_kernel::models::TimelineStatePayload {
-    {
-        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
-        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
-        common::guard_command(
-            "convert_clips_to_pitch_reference",
-            common::timeline_error_payload("panic in command: convert_clips_to_pitch_reference"),
-            || timeline::convert_clips_to_pitch_reference(state, clip_ids),
-        )
+command! {
+    pub fn convert_clips_to_pitch_reference(
+        state: State<'_, AppState>,
+        clip_ids: Vec<String>,
+    ) -> hifishifter_kernel::models::TimelineStatePayload {
+        timeline::convert_clips_to_pitch_reference(state, clip_ids)
     }
 }
 
-#[tauri::command(rename_all = "camelCase")]
-pub fn update_pitch_reference(
-    state: State<'_, AppState>,
-    clip_ids: Vec<String>,
-) -> hifishifter_kernel::models::TimelineStatePayload {
-    {
-        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
-        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
-        common::guard_command(
-            "update_pitch_reference",
-            common::timeline_error_payload("panic in command: update_pitch_reference"),
-            || timeline::update_pitch_reference(state, clip_ids),
-        )
+command! {
+    pub fn update_pitch_reference(
+        state: State<'_, AppState>,
+        clip_ids: Vec<String>,
+    ) -> hifishifter_kernel::models::TimelineStatePayload {
+        timeline::update_pitch_reference(state, clip_ids)
     }
 }
 
-#[tauri::command(rename_all = "camelCase")]
-pub fn select_clip(
-    state: State<'_, AppState>,
-    clip_id: Option<String>,
-) -> hifishifter_kernel::models::TimelineStatePayload {
-    {
-        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
-        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
-        common::guard_command(
-            "select_clip",
-            common::timeline_error_payload("panic in command: select_clip"),
-            || timeline::select_clip(state, clip_id),
-        )
+command! {
+    pub fn select_clip(
+        state: State<'_, AppState>,
+        clip_id: Option<String>,
+    ) -> hifishifter_kernel::models::TimelineStatePayload {
+        timeline::select_clip(state, clip_id)
     }
 }

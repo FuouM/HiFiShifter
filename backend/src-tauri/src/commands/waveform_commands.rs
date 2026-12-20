@@ -73,16 +73,9 @@ pub async fn get_track_mix_waveform_peaks_segment(
     }
 }
 
-#[tauri::command(rename_all = "camelCase")]
-pub fn clear_waveform_cache(state: State<'_, AppState>) -> serde_json::Value {
-    {
-        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
-        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
-        common::guard_command(
-            "clear_waveform_cache",
-            serde_json::json!({ "ok": false, "error": "panic in command: clear_waveform_cache" }),
-            || waveform::clear_waveform_cache(state),
-        )
+command! {
+    pub fn clear_waveform_cache(state: State<'_, AppState>) -> serde_json::Value {
+        waveform::clear_waveform_cache(state)
     }
 }
 

@@ -1181,8 +1181,7 @@ pub(super) fn replace_midi_take(
         return error_payload("clip_not_found");
     }
     tl.sync_clip_takes_from_flat();
-    let payload = state.publish_edit_with_project(&tl);
-    payload
+    state.publish_edit_with_project(&tl)
 }
 
 /// Set / unset the **pitch source** of a MIDI take (I20); writes the authoritative data and
@@ -1209,8 +1208,7 @@ pub(super) fn set_midi_pitch_source(
         return error_payload(&error);
     }
     tl.sync_clip_takes_from_flat();
-    let payload = state.publish_edit_with_project(&tl);
-    payload
+    state.publish_edit_with_project(&tl)
 }
 
 /// "Take from MIDI clip" (section 3.4): attach the source clip's MIDI content to the target
@@ -1252,8 +1250,7 @@ pub(super) fn attach_midi_pitch_source(
         outcome.source_name
     );
     tl.sync_clip_takes_from_flat();
-    let payload = state.publish_edit_with_project(&tl);
-    payload
+    state.publish_edit_with_project(&tl)
 }
 
 ///
@@ -1312,8 +1309,7 @@ pub(super) fn set_midi_preview(
         return error_payload(&error);
     }
     tl.sync_clip_takes_from_flat();
-    let payload = state.publish_edit_with_project(&tl);
-    payload
+    state.publish_edit_with_project(&tl)
 }
 
 /// Export a MIDI take's polyphonic content directly, without flattening the pitch curve.

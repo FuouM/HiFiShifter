@@ -54,7 +54,7 @@ pwsh scripts/checks/run-rust-gates.ps1
 
 1. **Panic Containment (`docs/thread-model.md`)**:
    - Every `extern "system"` / `extern "C"` / `extern "C-unwind"` host callback in `hifishifter-vst3`, `hifishifter-clap`, and `hifishifter-plugin` **must** wrap its body in `guard_ffi`, `boundary`, or audio-specific `catch_unwind`.
-   - Every synchronous Tauri `#[tauri::command]` in `src-tauri/src/commands.rs` **must** wrap its body in `common::guard_command` / `guard_json_command`.
+   - Every synchronous Tauri `#[tauri::command]` in `src-tauri/src/commands.rs` **must** wrap its body in `common::guard_command` / `guard_json_command` / `guarded`; the `command!` macro (commands.rs) does this for you.
    - `[profile.release]` uses unwind (never set `panic = "abort"`).
 2. **Poison-Recovering Locks & Structured Error Codes**:
    - Production Rust code **must never** call `.lock().unwrap()` (baseline is `0` in `baseline-lock-unwrap.txt`). Use `MutexExt::lock_or_recover()` or `.unwrap_or_else(|e| e.into_inner())`.

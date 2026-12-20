@@ -586,8 +586,7 @@ pub(super) fn select_track(
 ) -> models::TimelineStatePayload {
     let mut tl = state.timeline.lock_or_recover();
     tl.select_track(&track_id);
-    let payload = state.publish_edit_with_project(&tl);
-    payload
+    state.publish_edit_with_project(&tl)
 }
 
 pub(super) fn set_project_length(
@@ -1488,8 +1487,7 @@ pub(super) fn duplicate_clip_take(
         };
         clip.add_take(copy);
     }
-    let payload = state.publish_edit_with_project(&tl);
-    payload
+    state.publish_edit_with_project(&tl)
 }
 
 pub(super) fn remove_clip_take(
@@ -1576,8 +1574,7 @@ pub(super) fn rename_clip_take(
             log::debug!("[timeline] rename_take({clip_id}, {take_id}) rejected: {error}");
         }
     }
-    let payload = state.publish_edit_with_project(&tl);
-    payload
+    state.publish_edit_with_project(&tl)
 }
 
 /// Flips the playback direction of a SINGLE Take (reverse <-> forward).
@@ -1931,8 +1928,7 @@ pub(super) fn add_clip_take_from_media(
         clip.add_take(take);
     }
     invalidate_take_related_caches(&clip_id);
-    let payload = state.publish_edit_with_project(&tl);
-    payload
+    state.publish_edit_with_project(&tl)
 }
 
 pub(super) fn import_media_files_as_takes(

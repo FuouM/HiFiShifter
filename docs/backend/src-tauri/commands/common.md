@@ -14,6 +14,30 @@ semantics). Centralising each payload's failure shape in a trait implementation 
 wrapper layer use a single `common::guarded(...)` line instead of every wrapper inventing its own
 error data.
 
+`panic_fallback(command)` receives the command name. Most shapes ignore it; `serde_json::Value`,
+`TimelineStatePayload` and `Result<T, String>` put "panic in command: <name>" in their error,
+which is exactly what the hand-written fallbacks used to spell out per wrapper.
+
+## `command!` (commands.rs)
+
+Most sync wrappers in `commands/*_commands.rs` are written as
+
+```rust
+command! {
+    pub fn get_midi_tracks(state: State<'_, AppState>, midi_path: String) -> serde_json::Value {
+        midi::get_midi_tracks(state.inner(), midi_path)
+    }
+}
+```
+
+The macro adds `#[tauri::command(rename_all = "camelCase")]` and runs the body under
+`common::guarded(stringify!(name), ...)`, so the command name is written once and the fallback
+comes from the return type. Arguments pass through unchanged (names, order, types: the IPC wire).
+Commands that need something else (async, a custom fallback, no guard, `mut` arguments) keep the
+explicit attribute form. Registration stays in `generate_handler!` in lib.rs, which the frontend
+wiring test and `check-command-gating.py` read; `check-command-args.py`,
+`check-main-thread-work.py` and `check-history-commands.py` read both forms.
+
 ## `guard_command`
 
 Coverage: all sync commands in `commands.rs` are wired (previously 23 read-path / config commands
