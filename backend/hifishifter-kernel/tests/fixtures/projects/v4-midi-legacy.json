@@ -1,0 +1,400 @@
+{
+  "version": 4,
+  "name": "v4-midi-legacy",
+  "timeline": {
+    "tracks": [
+      {
+        "id": "track_vox",
+        "name": "Vox",
+        "parent_id": "track_bus",
+        "order": 5,
+        "volume": 0.5,
+        "pitch_analysis_algo": "world"
+      },
+      {
+        "id": "track_ref",
+        "name": "Ref",
+        "parent_id": null,
+        "order": 2,
+        "pitch_analysis_algo": "vslib"
+      },
+      {
+        "id": "track_bus",
+        "name": "Bus",
+        "parent_id": null,
+        "order": 1,
+        "color": "#cf6f2e"
+      },
+      {
+        "id": "track_orphan",
+        "name": "Orphan",
+        "parent_id": "track_gone",
+        "order": 0
+      },
+      {
+        "id": "track_vox2",
+        "name": "Vox 2",
+        "parent_id": "track_bus",
+        "order": 5
+      }
+    ],
+    "clips": [
+      {
+        "id": "clip_ref",
+        "track_id": "track_ref",
+        "name": "melody.mid",
+        "start_sec": 0.0,
+        "length_sec": 4.0,
+        "midi_note_data": [
+          {
+            "start_sec": 0.0,
+            "end_sec": 1.0,
+            "note": 60.0,
+            "velocity": 100,
+            "channel": 0
+          },
+          {
+            "start_sec": 1.0,
+            "end_sec": 2.5,
+            "note": 62.5,
+            "velocity": 90,
+            "channel": 1
+          },
+          {
+            "start_sec": 3.0,
+            "end_sec": 2.0,
+            "note": 64.0,
+            "velocity": 80,
+            "channel": 0
+          }
+        ],
+        "midi_fill_gaps": true,
+        "fade_in_curve": "exponential",
+        "fade_out_curve": "sine",
+        "fade_in_sec": 0.2,
+        "fade_out_sec": 0.4,
+        "fade_in_dir": -3.0
+      },
+      {
+        "id": "clip_bend",
+        "track_id": "track_ref",
+        "name": "bend",
+        "start_sec": 4.0,
+        "length_sec": 2.0,
+        "takes": [
+          {
+            "id": "take_bend",
+            "name": "bend take",
+            "midi_take": {
+              "role": "pitch_reference",
+              "pitch_reference": {
+                "fill_gaps": false,
+                "flatten": {
+                  "channel": 3
+                }
+              },
+              "notes": [
+                {
+                  "start_sec": 0.5,
+                  "end_sec": 1.5,
+                  "note": 67.0,
+                  "velocity": 70,
+                  "channel": 3
+                },
+                {
+                  "start_sec": 0.0,
+                  "end_sec": 1.0,
+                  "note": 65.0,
+                  "velocity": 70,
+                  "channel": 3
+                }
+              ],
+              "expression": [
+                {
+                  "time_sec": 0.75,
+                  "kind": {
+                    "type": "pitch_bend",
+                    "channel": 3,
+                    "value": 4096
+                  }
+                },
+                {
+                  "time_sec": 0.25,
+                  "kind": {
+                    "type": "pitch_bend",
+                    "channel": 3,
+                    "value": -8192
+                  }
+                },
+                {
+                  "time_sec": 0.1,
+                  "kind": {
+                    "type": "control_change",
+                    "channel": 3,
+                    "controller": 200,
+                    "value": 1
+                  }
+                }
+              ],
+              "pitch_bend_ranges": [
+                2,
+                2,
+                2,
+                12,
+                2,
+                2,
+                2,
+                2,
+                2,
+                2,
+                2,
+                2,
+                2,
+                2,
+                2,
+                0
+              ],
+              "length_sec": 1.0,
+              "source_bpm": -5.0,
+              "name": ""
+            }
+          },
+          {
+            "id": "take_pure",
+            "name": "pure",
+            "midi_take": {
+              "notes": [
+                {
+                  "start_sec": 0.0,
+                  "end_sec": 0.5,
+                  "note": 72.0,
+                  "velocity": 64,
+                  "channel": 0
+                }
+              ],
+              "pitch_target": {
+                "kind": "clip",
+                "clip_id": "clip_ref"
+              }
+            }
+          }
+        ],
+        "active_take_id": "take_bend"
+      },
+      {
+        "id": "clip_follow",
+        "track_id": "track_vox",
+        "name": "follow",
+        "start_sec": 6.0,
+        "length_sec": 1.0,
+        "takes": [
+          {
+            "id": "take_follow",
+            "name": "",
+            "midi_take": {
+              "pitch_source": {
+                "enabled": true,
+                "options": {
+                  "channels": 1
+                }
+              },
+              "pitch_target": {
+                "kind": "clip",
+                "clip_id": "clip_deleted"
+              },
+              "notes": [
+                {
+                  "start_sec": 0.0,
+                  "end_sec": 1.0,
+                  "note": 60.0,
+                  "velocity": 64,
+                  "channel": 0
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "clip_audio",
+        "track_id": "track_vox",
+        "name": "vox.wav",
+        "start_sec": 1.0,
+        "length_sec": 3.0,
+        "clip_playback_rate": 1.5,
+        "clip_gain": 1.0,
+        "reversed": true,
+        "extra_curves": {
+          "hifigan_volume": [
+            0.5
+          ],
+          "dyn_edit": [
+            1.0
+          ],
+          "breath_gain": [
+            1.0,
+            1.2
+          ]
+        },
+        "takes": [
+          {
+            "id": "take_a",
+            "name": "a.wav",
+            "gain": 0.5,
+            "source_path": "hfs-fixture-media/a.wav",
+            "duration_frames": 144000,
+            "source_sample_rate": 48000,
+            "source_start_sec": 2.0,
+            "source_end_sec": 6.5,
+            "playback_rate": 1.1,
+            "reversed": true,
+            "channel_mode": 9,
+            "content_id": "published-a"
+          },
+          {
+            "id": "take_b",
+            "name": "b.wav",
+            "gain": 0.5,
+            "source_path": "hfs-fixture-media/b.wav",
+            "duration_sec": 10.0,
+            "source_start_sec": 1.0,
+            "source_end_sec": 1.0,
+            "playback_rate": 0.9,
+            "loop_enabled": false
+          }
+        ],
+        "active_take_id": "take_a"
+      },
+      {
+        "id": "clip_loop",
+        "track_id": "track_vox2",
+        "name": "loop.wav",
+        "start_sec": 0.0,
+        "length_sec": 8.0,
+        "loop_period_sec": 1e-09,
+        "takes": [
+          {
+            "id": "take_loop",
+            "name": "loop.wav",
+            "source_path": "hfs-fixture-media/loop.wav",
+            "duration_frames": 88200,
+            "source_sample_rate": 44100,
+            "source_start_sec": 3.0,
+            "source_end_sec": 1.0,
+            "loop_enabled": true,
+            "playback_rate": 1.0
+          }
+        ]
+      },
+      {
+        "id": "clip_collapsed",
+        "track_id": "track_orphan",
+        "name": "c.wav",
+        "start_sec": 9.0,
+        "length_sec": 2.0,
+        "takes": [
+          {
+            "id": "take_c",
+            "name": "c.wav",
+            "source_path": "hfs-fixture-media/c.wav",
+            "source_path_relative": "media/c.wav",
+            "duration_sec": 5.0,
+            "source_start_sec": 99.211,
+            "source_end_sec": 99.211,
+            "playback_rate": 2.0
+          }
+        ]
+      }
+    ],
+    "bpm": 128.0,
+    "playhead_sec": 3.5,
+    "project_sec": 64.0,
+    "selected_track_id": "track_vox",
+    "selected_clip_id": "clip_audio",
+    "params_by_root_track": {
+      "track_bus": {
+        "pitch_orig": [
+          0.0,
+          60.0,
+          61.0,
+          0.0
+        ],
+        "pitch_edit": [
+          0.0,
+          60.0005,
+          61.0,
+          0.0
+        ],
+        "pitch_edit_user_modified": true,
+        "tension_orig": [
+          0.5
+        ],
+        "extra_curves": {
+          "hifigan_volume": [
+            0.8,
+            0.9
+          ],
+          "volume": [
+            1.0
+          ],
+          "dyn_orig": [
+            0.1
+          ]
+        }
+      },
+      "track_ref": {
+        "pitch_orig": [
+          60.0,
+          62.0
+        ],
+        "pitch_edit": [
+          65.0,
+          62.0
+        ],
+        "extra_curves": {
+          "hifigan_tension": [
+            0.0,
+            0.0005
+          ]
+        },
+        "extra_params": {
+          "formant": 0.25
+        }
+      }
+    },
+    "tempo_map": [
+      {
+        "id": "tp_b",
+        "positionSec": 8.0,
+        "bpm": 2000.0,
+        "numerator": 40,
+        "denominator": 3
+      },
+      {
+        "id": "tp_a",
+        "positionSec": 0.0,
+        "bpm": 128.0,
+        "denominator": 8
+      },
+      {
+        "id": "tp_dup",
+        "positionSec": 8.0000001,
+        "bpm": 90.0
+      },
+      {
+        "id": " ",
+        "positionSec": 2.0,
+        "bpm": 100.0
+      },
+      {
+        "id": "tp_neg",
+        "positionSec": -1.0,
+        "bpm": 5.0
+      }
+    ],
+    "next_track_order": 9
+  },
+  "base_scale": "D",
+  "beats_per_bar": 3,
+  "grid_size": "1/16"
+}
