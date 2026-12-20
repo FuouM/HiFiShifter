@@ -1,6 +1,6 @@
-# vocalshifter_import.rs
+# interchange::vocalshifter
 
-Source: `backend/hifishifter-kernel/src/interchange/vocalshifter.rs`
+Source: `backend/hifishifter-kernel/src/interchange/vocalshifter.rs` (children: `vocalshifter/format.rs`, `vocalshifter/clipboard.rs`)
 
 Parses VocalShifter project files (`.vshp` / `.vsp`) and converts them into a HiFiShifter
 `TimelineState`. The format is binary, little endian, made of several data blocks. Supported
