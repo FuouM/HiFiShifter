@@ -1,4 +1,4 @@
-// 命令层共用工具函数
+// Shared helpers for the command layer.
 use crate::state::AppState;
 use hifishifter_kernel::sync::MutexExt;
 use serde::Serialize;
@@ -13,19 +13,13 @@ pub(crate) struct PlaybackRenderingStateEvent {
     pub(crate) active: bool,
     pub(crate) progress: Option<f64>,
     pub(crate) target: Option<String>,
-    /// 本轮渲染 pass 的标识。
-    ///
-    /// 【为什么需要它】进度在**同一轮内**单调不减（见 `renderer::progress` 的
-    /// 单调闸门），但**跨轮允许重新起始** —— 打开大工程时音高分析逐批解锁，
-    /// 每批各跑一轮，每轮都从 0% 涨到 100% 才是正确反馈。前端只看到
-    /// `active`/`progress` 时无法区分"新一轮开始"与"同一轮回退"，
-    /// 于是要么误杀真实的重新起始，要么把回退显示给用户。带上 pass 序号后，
-    /// 前端按"pass 变了 ⇒ 允许重新起始"判定，不需要任何超时启发式。
+    /// Identifier of this render pass. Progress is monotonic within a pass but may restart
+    /// across passes; the frontend treats a changed `pass` as a legitimate restart.
     pub(crate) pass: Option<u64>,
 }
 
-/// 用户操作「面包屑」白名单：只记操作类型，绝不记工程内容或完整路径原文。
-/// 归「中」档（Info），一会话最多几十条。
+/// Whitelisted user-action breadcrumbs: log only the action type, never project content or
+/// full paths. Info level, at most a few dozen per session.
 pub(crate) fn breadcrumb(command: &str) {
     const BREADCRUMBS: &[&str] = &[
         "open_project_dialog",
@@ -50,30 +44,20 @@ pub(crate) fn breadcrumb(command: &str) {
 
 pub(crate) fn guard_command<T>(name: &str, fallback: T, f: impl FnOnce() -> T) -> T {
     breadcrumb(name);
-    /*
-     * 记录「主线程当前在跑哪条命令」。
-     *
-     * 【为什么写在这里】同步 Tauri 命令在 WebView IPC 线程内联执行（见下方
-     * `PanicFallback` 的说明），而那条线程同时是窗口消息泵。`guard_command` 是
-     * 全部同步命令的唯一入口，因此这里写入之后，「主线程卡住时在跑什么」就只有
-     * 一处写入者、一处读者（`diagnostics::main_thread_beat`）。
-     *
-     * 【为什么必须在 panic 路径上也离开】leave 漏掉会让「当前命令」永久停在一条
-     * 早已结束的命令上 —— 下一次挂起会被归因到完全无关的地方。
-     */
+    // Record which command the main thread is running (`guard_command` is the single entry
+    // of all sync commands). `leave_command` must also run on the panic path, or the
+    // "current command" sticks on a finished one and later hangs are misattributed.
     crate::diagnostics::main_thread_beat::enter_command(name);
     let excluded_before = crate::diagnostics::main_thread_beat::external_wait_nanos();
     let started = std::time::Instant::now();
     let result = catch_unwind(AssertUnwindSafe(f));
     let measured = started.elapsed();
     crate::diagnostics::main_thread_beat::leave_command();
-    // 【为什么要扣掉模态对话框的等待】等用户选文件不是“主线程被占”。`ExternalWaitScope`
-    // 把这段记进线程局部账本，这里只按调用前后的差值扣除，正常命令的计时不变。
+    // Exclude modal-dialog waits: waiting for the user to pick a file is not "main thread
+    // busy". `ExternalWaitScope` books it in a thread-local ledger; only the delta is subtracted.
     let excluded =
         crate::diagnostics::main_thread_beat::external_wait_nanos().saturating_sub(excluded_before);
     let elapsed = measured.saturating_sub(std::time::Duration::from_nanos(excluded));
-    // 【为什么在这里计时】同步命令内联跑在窗口消息泵线程上，"它花了多久"此前
-    // 完全没有观测 —— 现场只看到日志断掉，看不到是哪一条把泵按住了。
     crate::diagnostics::main_thread_beat::note_slow_command(name, elapsed);
     match result {
         Ok(v) => v,
@@ -84,24 +68,19 @@ pub(crate) fn guard_command<T>(name: &str, fallback: T, f: impl FnOnce() -> T) -
     }
 }
 
-/// 同步命令返回类型的"panic 失败形态"。
-///
-/// 【为什么要有这个 trait】同步 Tauri 命令在 WebView IPC 线程内联执行，panic 越过
-/// FFI 边界会 abort 整个 App；`guard_command` 需要一个与返回类型同型的 fallback，
-/// 而 payload 大多没有 `Default`（且默认零值未必是"失败"语义）。把每种 payload
-/// 的失败形态集中在 trait 实现里，命令包装层就只需一行 `common::guarded(...)`，
-/// 不必各自发明一份错误数据。
+/// The "panic failure shape" of a sync command's return type, so wrappers need only one
+/// `common::guarded(...)` line (see docs/backend/src-tauri/commands/common.md).
 pub(crate) trait PanicFallback: Sized {
-    /// panic 被拦下后返回给前端的失败形态：`ok=false` / 空集合 / 带 error 原因。
+    /// Failure shape returned to the frontend after a caught panic: `ok=false` / empty
+    /// collection / error reason.
     fn panic_fallback() -> Self;
 }
 
-/// 同步命令的统一 panic 守卫。用法：`common::guarded("命令名", || 原命令体)`。
+/// Unified panic guard for sync commands: `common::guarded("command name", || body)`.
 ///
-/// 【覆盖面】`commands.rs` 的全部同步命令接线完毕（此前 23 条读路径 / 配置命令
-/// 只有裸委托，panic 会越过 FFI 边界 abort 整个 App）；`process_audio` 另走
-/// `spawn_blocking`，由任务边界结构性遏制。新增同步命令必须在这里接守卫，
-/// 新增返回类型必须实现 `PanicFallback`。
+/// Every new sync command must be wired through this guard, and every new return type must
+/// implement `PanicFallback`. (`process_audio` runs via `spawn_blocking`, contained by the
+/// task boundary.)
 pub(crate) fn guarded<T: PanicFallback>(name: &str, f: impl FnOnce() -> T) -> T {
     guard_command(name, T::panic_fallback(), f)
 }
@@ -356,12 +335,11 @@ mod fallbacks {
     }
 }
 
-/// 同步 Tauri 命令的 panic 守卫（`serde_json::Value` 版）。
+/// Panic guard for sync Tauri commands (`serde_json::Value` version).
 ///
-/// 【为什么必须接在每条同步命令上】Tauri 的同步命令在 WebView 的 IPC 线程上
-/// **内联**执行 —— panic 会一路 unwind 穿过 Win32 消息循环的 `extern "system"`
-/// 边界，Rust 1.71+ 语义下等于 abort 整个 App。async 命令已被 tokio 的
-/// 任务边界结构性遏制，同步命令只能靠这层显式守卫。
+/// Required on every sync command: they run **inline** on the WebView IPC thread, and a
+/// panic unwinding through the Win32 message loop's `extern "system"` boundary aborts the
+/// app (Rust 1.71+). Async commands are contained by tokio's task boundary.
 pub(crate) fn guard_json_command(
     name: &str,
     f: impl FnOnce() -> serde_json::Value,
@@ -373,11 +351,9 @@ pub(crate) fn guard_json_command(
     )
 }
 
-/// `TimelineStatePayload` 的"命令失败"形态（panic 守卫与各处错误路径共用）。
-///
-/// 【为什么错误挂在 `missing_files`】本 payload 没有独立 error 字段，前端既有
-/// 惯例是把失败信息放进 `missing_files`（见 midi 导入的 error_payload）——
-/// panic 守卫沿用同一惯例，前端不需要新增分支。
+/// "Command failed" shape of `TimelineStatePayload` (shared by the panic guard and error
+/// paths). The error goes into `missing_files` because the payload has no error field and
+/// the frontend already follows that convention (see the midi import `error_payload`).
 pub(crate) fn timeline_error_payload(
     error: &str,
 ) -> hifishifter_kernel::models::TimelineStatePayload {
@@ -400,19 +376,16 @@ pub(crate) fn timeline_error_payload(
         redo_depth: None,
         notes_markdown: None,
         param_selection_restore: None,
-        // 合成载荷（错误/占位）：不带版本号，前端不会拿它去覆盖真实状态。
+        // Synthesized payload (error/placeholder): no version, so the frontend never
+        // overwrites real state with it.
         revision: None,
         params_revision: None,
         scope_clip_ids: None,
     }
 }
 
-/// 波形命令的 panic 守卫。
-///
-/// 【为什么保留而未删除】它是 `guard_command` 的同款守卫，只是返回值类型不同
-/// （`WaveformPeaksSegmentPayload` 而不是 `serde_json::Value`）。目前**没有调用点**
-/// —— 也就是说波形命令实际上没有这层遏制。这是"写了安全网但没接线"，删除它等于
-/// 把这个事实埋掉；保留 + 本注解把它留在明面上，等一次专门的判断（接线或明确删除）。
+/// Panic guard for waveform commands. Currently **has no call site**, so waveform commands
+/// lack this containment; kept to expose that gap until it is wired or deleted.
 #[allow(
     dead_code,
     reason = "已实现但尚未接线的 panic 守卫；保留以暴露该缺口，见上方说明"
@@ -438,18 +411,9 @@ pub(crate) fn ok_bool() -> serde_json::Value {
     serde_json::json!({ "ok": true })
 }
 
-/// 在系统文件管理器中定位一批路径：存在的文件被**多选高亮**，全是目录时打开
-/// 第一个目录。
-///
-/// 【实现已下沉到 `platform::share`】移动端没有"高亮某几个文件"这个动作 ——
-/// 系统文件管理器不接受该请求，`revealItemInDir` 在移动端是空实现。收敛层在那里
-/// 分成两条：桌面 reveal、移动端"告知落点"。留在本文件里就得在业务代码中写
-/// `if is_mobile`，而那正是本仓明令禁止的形状。
-///
-/// 【为什么走 Rust 而不是前端 `@tauri-apps/plugin-opener`】`opener:default` 实际
-/// 只授予 `open-url` / `reveal-item-in-dir` / `default-urls`，**不含 `open_path`**；
-/// 而 Rust 侧的 `OpenerExt` 调用不过 ACL。本仓既有 4 处同款做法
-/// （`diagnostics.rs` 的日志目录与 zip、`cache.rs` 的缓存目录与导出产物）。
+/// Reveal paths in the system file manager: existing files are **multi-selected**; when
+/// all are directories, the first directory is opened. Implemented in `platform::share`;
+/// goes through Rust `OpenerExt` (no ACL), see docs/backend/src-tauri/commands/common.md.
 pub(crate) fn reveal_paths_in_file_manager(
     app: &tauri::AppHandle,
     paths: Vec<String>,
@@ -458,9 +422,8 @@ pub(crate) fn reveal_paths_in_file_manager(
     crate::platform::share::reveal_or_announce(app, paths, empty_error)
 }
 
-/// 用系统默认程序打开一个路径（文件或目录）。
-///
-/// 与 [`reveal_paths_in_file_manager`] 同一 ACL 理由：必须走 Rust 侧 `OpenerExt`。
+/// Open a path (file or directory) with the system default program. Same ACL reason as
+/// [`reveal_paths_in_file_manager`]: must use the Rust-side `OpenerExt`.
 pub(crate) fn open_path_with_default_app(app: &tauri::AppHandle, path: &str) -> serde_json::Value {
     use tauri_plugin_opener::OpenerExt;
 
@@ -504,7 +467,7 @@ pub(crate) fn render_timeline_to_wav(
             end_sec,
             stretch: hifishifter_kernel::time_stretch::resolved_external_stretch_algorithm(),
             apply_pitch_edit: true,
-            // 临时渲染固定 32-bit float WAV（内部用途，不受导出设置影响）。
+            // Temporary renders are always 32-bit float WAV (internal, ignores export settings).
             output: hifishifter_kernel::encode::OutputSpec::wav_32f(),
             quality_preset: hifishifter_kernel::mixdown::QualityPreset::Export,
             cancel_flag: None,

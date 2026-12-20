@@ -1,8 +1,8 @@
-// 本文件由 commands.rs 门面按域迁出：命令包装保持逐字不变，
-// 具体实现仍在 commands/diagnostics.rs。
+// Command wrappers split out of the `commands.rs` facade; logic stays in
+// commands/diagnostics.rs.
 //
-// 诊断包导出涉及日志读取、zip 压缩与推理基准测试（可能数十秒），
-// 放到阻塞线程池执行；输出路径选择对话框单独走同步命令（主线程）。
+// The diagnostics bundle export (log reading, zip, inference benchmark; possibly tens of
+// seconds) runs on the blocking pool; the output-path dialog is a separate sync command.
 use super::*;
 use crate::state::AppState;
 use tauri::{Manager, State};
@@ -10,8 +10,7 @@ use tauri::{Manager, State};
 #[tauri::command(rename_all = "camelCase")]
 pub fn open_log_folder(app: tauri::AppHandle) -> serde_json::Value {
     {
-        // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
-        // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
+        // Panic guard: a panic across the Win32 FFI boundary would abort the app.
         common::guard_command(
             "open_log_folder",
             serde_json::json!({ "ok": false, "error": "panic in command: open_log_folder" }),
@@ -58,8 +57,8 @@ pub async fn export_diagnostics(
     }
 }
 
-/// 视图 → 布局 → 「导出布局...」：原生保存对话框 + 后端写文件（WebView 内
-/// 的 `<a download>` 被拦截，见 `commands/json_export.rs` 的模块说明）。
+/// View > Layout > "Export layout...": native save dialog plus backend file write (the
+/// WebView intercepts `<a download>`, see `commands/json_export.rs`).
 #[tauri::command(rename_all = "camelCase")]
 pub async fn export_layout_json(app: tauri::AppHandle, json: String) -> serde_json::Value {
     tauri::async_runtime::spawn_blocking(move || {
@@ -83,10 +82,8 @@ pub async fn export_layout_json(app: tauri::AppHandle, json: String) -> serde_js
     })
 }
 
-/// 视图 → 外观设置 → 「导出」：把当前外观主题存成 JSON。
-///
-/// 与布局导出共用一个实现 —— 外观这条路径此前用的是浏览器下载，因此**完全不起作用**
-/// （wry 拦截 `<a download>`）。默认文件名由前端给（主题名是用户起的，含非 ASCII）。
+/// View > Appearance > "Export": save the current theme as JSON. Shares the layout export
+/// implementation; the default file name comes from the frontend (user-named, may be non-ASCII).
 #[tauri::command(rename_all = "camelCase")]
 pub async fn export_theme_json(
     app: tauri::AppHandle,
@@ -113,11 +110,10 @@ pub async fn export_theme_json(
     })
 }
 
-/// 前端把 invoke 失败 / 全局异常回传到后端统一日志（fire-and-forget）。
-/// 颤音预设管理器 → 「导出...」：把当前预设存成 JSON。
+/// Vibrato preset manager > "Export...": save the current preset as JSON.
 ///
-/// 与布局 / 主题导出共用 `json_export::export_json_file` —— 命令名是 invoke 的
-/// 稳定契约，因此**每处一个命令**（标题与日志前缀随业务变化），实现只有一份。
+/// Shares `json_export::export_json_file` with the layout / theme export. Command names are
+/// the stable invoke contract, hence one command per call site and a single implementation.
 #[tauri::command(rename_all = "camelCase")]
 pub async fn export_vibrato_presets_json(
     app: tauri::AppHandle,
@@ -150,6 +146,7 @@ pub async fn export_vibrato_presets_json(
     })
 }
 
+/// Frontend forwards invoke failures / global exceptions to the backend log (fire-and-forget).
 #[tauri::command(rename_all = "camelCase")]
 pub fn log_frontend_error(
     message: String,
@@ -157,8 +154,7 @@ pub fn log_frontend_error(
     level: Option<String>,
 ) -> serde_json::Value {
     {
-        // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
-        // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
+        // Panic guard: a panic across the Win32 FFI boundary would abort the app.
         common::guard_command(
             "log_frontend_error",
             serde_json::json!({ "ok": false, "error": "panic in command: log_frontend_error" }),

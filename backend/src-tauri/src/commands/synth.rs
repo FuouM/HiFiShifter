@@ -72,10 +72,10 @@ pub(crate) struct ExportAudioRequest {
     pub skip_existing_paths: Vec<String>,
     pub sample_rate: Option<u32>,
     pub bit_depth: Option<u32>,
-    /// 输出格式（"wav" | "mp3" | "flac"）。缺省时按旧协议走 bit_depth → WAV。
+    /// Output format ("wav" | "mp3" | "flac"). When absent: old protocol, bit_depth -> WAV.
     #[serde(default)]
     pub format: Option<encode::OutputFormat>,
-    /// 完整编码参数包（含三格式各自的参数）。缺省时其余参数取持久化设置。
+    /// Full encoder parameter set (per-format parameters). When absent, persisted settings apply.
     #[serde(default)]
     pub encoder: Option<encode::OutputSpec>,
 }
@@ -87,7 +87,7 @@ pub(crate) struct QuickExportSelectedClipsRequest {
     pub clip_ids: Vec<String>,
     pub output_dir: String,
     pub file_name: String,
-    /// 可选输出格式；缺省时使用持久化设置中的格式。
+    /// Optional output format; defaults to the format in the persisted settings.
     #[serde(default)]
     pub format: Option<encode::OutputFormat>,
 }
@@ -114,9 +114,9 @@ pub(crate) struct ExportAudioDefaultsPayload {
     pub separated_file_name: String,
     pub sample_rate: u32,
     pub bit_depth: u32,
-    /// 持久化的输出格式（"wav" | "mp3" | "flac"）。
+    /// Persisted output format ("wav" | "mp3" | "flac").
     pub format: encode::OutputFormat,
-    /// 持久化的完整编码参数包。
+    /// Persisted full encoder parameter set.
     pub encoder: encode::OutputSpec,
 }
 
@@ -247,7 +247,7 @@ pub(super) fn process_audio(state: State<'_, AppState>, audio_path: String) -> P
 }
 
 pub(super) fn synthesize(state: State<'_, AppState>) -> SynthesizePayload {
-    // 删除上一次的 synth 临时文件，避免磁盘泄漏
+    // Delete the previous synth temp file to avoid leaking disk space
     {
         let rt = state.runtime.lock_or_recover();
         hifishifter_kernel::temp_manager::remove_old_synth_temp(rt.synthesized_wav_path.as_deref());
@@ -303,17 +303,17 @@ pub(super) fn save_synthesized(
 ) -> serde_json::Value {
     let out_path = Path::new(&output_path);
 
-    // 1. 获取当前最新的时间轴状态
+    // 1. Get the latest timeline state
     let timeline = state.timeline.lock_or_recover().clone();
 
-    // 2. 构造与分轨导出完全一致的高质量渲染选项
+    // 2. Build high-quality render options identical to the separated export
     let opts = mixdown::MixdownOptions {
         sample_rate: 44100,
         start_sec: 0.0,
         end_sec: None,
         stretch: time_stretch::resolved_external_stretch_algorithm(),
         apply_pitch_edit: true,
-        // 旧"保存合成结果"接口：固定 32-bit float WAV，行为与重构前一致。
+        // Legacy "save synthesis result" API: fixed 32-bit float WAV, same as before.
         output: encode::OutputSpec::wav_32f(),
         quality_preset: mixdown::QualityPreset::Export,
         cancel_flag: None,
@@ -322,7 +322,7 @@ pub(super) fn save_synthesized(
         gain_scope: gain::GainScope::AppOwned,
     };
 
-    // 3. 直接调用 mixdown 模块进行高质量重新渲染并写入目标路径
+    // 3. Call the mixdown module directly to re-render at high quality and write the target path
     match mixdown::render_mixdown_to_file(&timeline, out_path, opts) {
         Ok(result) => {
             let num_samples = (result.duration_sec * result.sample_rate as f64)
@@ -347,10 +347,10 @@ pub(super) fn save_synthesized(
     }
 }
 
-/// 按 root track 分轨导出音频到指定目录。
+/// Exports audio per root track into the given directory.
 ///
-/// 每个 root track（`parent_id == None` 的轨道）以及它的所有子轨道的音频
-/// 会被混缩成一个独立的 WAV 文件，文件名为 `{TrackIndex}_{TrackName}.wav`。
+/// Each root track (`parent_id == None`) and all its child tracks are mixed down into one WAV
+/// file named `{TrackIndex}_{TrackName}.wav`.
 pub(super) fn save_separated(state: State<'_, AppState>, output_dir: String) -> serde_json::Value {
     let out_dir = Path::new(&output_dir);
     if !out_dir.exists() {
@@ -362,7 +362,7 @@ pub(super) fn save_separated(state: State<'_, AppState>, output_dir: String) -> 
 
     let timeline = state.timeline.lock_or_recover().clone();
 
-    // 找到所有 root track（parent_id 为 None）
+    // Find all root tracks (parent_id is None)
     let root_tracks: Vec<&crate::state::Track> = timeline
         .tracks
         .iter()
@@ -373,7 +373,7 @@ pub(super) fn save_separated(state: State<'_, AppState>, output_dir: String) -> 
         return serde_json::json!({"ok": false, "error": "No root tracks found"});
     }
 
-    // 收集某个 root 下所有后代 track id（包括自身）
+    // Collect all descendant track ids under a root (including itself)
     fn collect_descendants(
         tracks: &[crate::state::Track],
         root_id: &str,
@@ -392,7 +392,7 @@ pub(super) fn save_separated(state: State<'_, AppState>, output_dir: String) -> 
         set
     }
 
-    // 文件名安全化：去掉路径分隔符和不合法字符
+    // Sanitize the file name: drop path separators and invalid characters
     fn sanitize_filename(name: &str) -> String {
         name.chars()
             .map(|c| match c {
@@ -420,7 +420,7 @@ pub(super) fn save_separated(state: State<'_, AppState>, output_dir: String) -> 
     for (track_idx, root) in export_roots.iter().enumerate() {
         let included = collect_descendants(&timeline.tracks, &root.id);
 
-        // 构建子 timeline：仅保留该 root 分支下的、未 mute 的 tracks 和对应 clips
+        // Build a sub-timeline: only the un-muted tracks of this root branch and their clips
         let mut sub_tl = timeline.clone();
         sub_tl
             .tracks
@@ -451,7 +451,7 @@ pub(super) fn save_separated(state: State<'_, AppState>, output_dir: String) -> 
             end_sec: None,
             stretch: time_stretch::resolved_external_stretch_algorithm(),
             apply_pitch_edit: true,
-            // 旧分轨导出接口：固定 32-bit float WAV，行为与重构前一致。
+            // Legacy separated-export API: fixed 32-bit float WAV, same as before.
             output: encode::OutputSpec::wav_32f(),
             quality_preset: mixdown::QualityPreset::Export,
             cancel_flag: None,
@@ -498,19 +498,20 @@ pub(super) fn save_separated(state: State<'_, AppState>, output_dir: String) -> 
     })
 }
 
-// ─── 导出编码参数解析 ─────────────────────────────────────────────────────────
+// ─── Export encoder parameter resolution ─────────────────────────────────────
 
-/// CBR 合法码率兜底区间；精确吸附由 rusty_mp3 的 `snap_bitrate` 完成。
+/// Fallback range of valid CBR bitrates; exact snapping is done by rusty_mp3's `snap_bitrate`.
 const MP3_BITRATE_RANGE: std::ops::RangeInclusive<u32> = 8..=320;
 const MP3_VBR_QUALITY_MAX: u8 = 9;
 const FLAC_COMPRESSION_MAX: u8 = 8;
 
-/// MP3 CBR 比特率的宽松归一化。
+/// Lenient normalization of the MP3 CBR bitrate.
 fn normalize_mp3_bitrate(value: u32) -> u32 {
     value.clamp(*MP3_BITRATE_RANGE.start(), *MP3_BITRATE_RANGE.end())
 }
 
-/// 从持久化设置组装导出编码描述；未知 / 缺失字段宽松回退默认值。
+/// Builds the export encoder description from persisted settings; unknown / missing fields
+/// fall back to defaults leniently.
 pub(super) fn persisted_output_spec(settings: &config::ExportSettings) -> encode::OutputSpec {
     use encode::{FlacBitDepth, Mp3BitrateMode};
     let mut spec = encode::OutputSpec::default();
@@ -586,12 +587,12 @@ pub(super) fn persisted_output_spec(settings: &config::ExportSettings) -> encode
     spec
 }
 
-/// 解析请求的输出编码描述：
-/// - 携带完整 `encoder` → 直接采用（`format` 字段冗余时以请求 `format` 为准），
-///   并做与持久化路径同一套的宽松归一化（请求来自前端，但防御损坏/手改
-///   配置造成的越界值）；
-/// - 仅携带 `format` → 其余参数取持久化设置；
-/// - 两者都缺（旧前端 / 旧调用方）→ bit_depth 驱动的 WAV，行为与重构前一致。
+/// Resolves the requested output encoder description:
+/// - full `encoder` present: used as is (if `format` is redundant, the request `format` wins),
+///   with the same lenient normalization as the persisted path (guards against out-of-range
+///   values from corrupted or hand-edited config);
+/// - only `format` present: the other parameters come from persisted settings;
+/// - neither (old frontend / old caller): bit_depth-driven WAV, same as before.
 pub(super) fn resolve_output_spec(
     request: &ExportAudioRequest,
     settings: &config::ExportSettings,
@@ -620,7 +621,7 @@ pub(super) fn resolve_output_spec(
     encode::OutputSpec::wav_legacy(request.bit_depth.unwrap_or(32))
 }
 
-/// 把编码描述写回持久化设置（导出成功时调用）。
+/// Writes the encoder description back to persisted settings (called on export success).
 fn apply_output_spec_to_settings(settings: &mut config::ExportSettings, spec: &encode::OutputSpec) {
     settings.format = Some(spec.format.as_name().to_string());
     settings.channel_mode = Some(spec.channel_mode.as_name().to_string());
@@ -987,7 +988,8 @@ pub(super) fn export_audio_advanced(
             );
 
             let app_handle_for_progress = state.app_handle.get().cloned();
-            // 复用/回填统计：随结果返回，供界面与日志报告"复用了 N 个片段"。
+            // Reuse/backfill stats: returned with the result so the UI and logs can report
+            // "reused N segments".
             let cache_stats = Arc::new(mixdown::MixdownCacheStats::default());
             let opts = mixdown::MixdownOptions {
                 sample_rate: requested_sample_rate,
@@ -998,9 +1000,9 @@ pub(super) fn export_audio_advanced(
                 output: output_spec.clone(),
                 quality_preset: mixdown::QualityPreset::Export,
                 cancel_flag: Some(cancel_flag.clone()),
-                // 细粒度进度：mixdown 内部按"已完成 clip + clip 内帧比例"上报，
-                // 这里转成 export_audio_progress 事件（project 模式只有一个输出，
-                // 故 current/total 恒为 1/1）。
+                // Fine-grained progress: mixdown reports "finished clips + fraction within a clip";
+                // convert it to export_audio_progress events (project mode has one output, so
+                // current/total is always 1/1).
                 progress: app_handle_for_progress.map(|handle| {
                     mixdown::ProgressCallback::new(move |progress: f64| {
                         let _ = handle.emit(
@@ -1065,9 +1067,9 @@ pub(super) fn export_audio_advanced(
                 }
                 Err(e) => {
                     if e == "export_cancelled" {
-                        // 取消：**不报进度值**（`progress: None`）。此前这里报 `1.0`，
-                        // 等于宣称"导出完成"——前端会在事件到达瞬间把进度条推到 100%
-                        // （事件到达即单调推进），任何"取消后"的界面都会读到这个假值。
+                        // Cancel: report NO progress value (`progress: None`). Reporting `1.0`
+                        // would claim "export done": the frontend jumps the bar to 100% as soon
+                        // as the event arrives, and any post-cancel UI would read that false value.
                         emit_export_audio_progress(
                             &state,
                             ExportAudioProgressEvent {
@@ -1182,11 +1184,12 @@ pub(super) fn export_audio_advanced(
             }
 
             let total_targets = resolved_targets.len();
-            // 复用/回填统计：多个目标共用一份（随结果返回，见下方 JSON）。
+            // Reuse/backfill stats: shared by all targets (returned with the result, see the
+            // JSON below).
             let cache_stats = Arc::new(mixdown::MixdownCacheStats::default());
-            // `current` 的语义（全流程统一）：**正在处理的目标序号（1-based）**。
-            // 这里的 0 只表示"尚未开始"；目标内的 intra 事件与循环尾的边界事件都用
-            // `target_index + 1`，因此标签从 0/N 起步后只会逐目标递增，不会跳变。
+            // `current` (same everywhere) = index of the target being processed (1-based). 0 only
+            // means "not started"; per-target intra events and the loop-tail boundary events use
+            // `target_index + 1`, so the label starts at 0/N and only increments per target.
             emit_export_audio_progress(
                 &state,
                 ExportAudioProgressEvent {
@@ -1370,11 +1373,11 @@ pub(super) fn export_audio_advanced(
                     output: output_spec.clone(),
                     quality_preset: mixdown::QualityPreset::Export,
                     cancel_flag: Some(cancel_flag.clone()),
-                    // 细粒度进度：本目标内的混音比例映射进整体进度，公式与
-                    // "渲染中"同构 —— (已完成目标数 + 目标内比例) / 目标总数。
-                    // `current` 取"正在处理的目标序号"（语义见上方初值处的说明）；
-                    // 文件边界处仍由下方循环尾的权威 emit 收口（两者在边界处数值
-                    // 一致，不会跳变）。
+                    // Fine-grained progress: map the in-target mix fraction into the overall
+                    // progress, same formula as "rendering": (finished targets + in-target
+                    // fraction) / total targets. `current` is the target being processed (see the
+                    // note at the initial value); the authoritative emit at the loop tail still
+                    // closes each file boundary with the same value, so nothing jumps.
                     progress: app_handle_for_progress.map(|handle| {
                         mixdown::ProgressCallback::new(move |intra: f64| {
                             let overall = if total_targets == 0 {
@@ -1475,7 +1478,7 @@ pub(super) fn export_audio_advanced(
                 ExportAudioProgressEvent {
                     active: false,
                     mode: Some(ExportAudioMode::Separated),
-                    // 取消时**不报进度值**：见 project 分支的说明 —— 取消不是"完成"。
+                    // On cancel report no progress value (see the project branch): not "done".
                     progress: if cancelled { None } else { Some(1.0) },
                     current: Some(total_targets),
                     total: Some(total_targets),
@@ -1568,15 +1571,15 @@ pub(super) fn quick_export_selected_clips(
         .get()
         .map(|config_dir| config::load_export_settings(config_dir))
         .unwrap_or_default();
-    // 快捷导出不暴露编码参数：除可选格式覆盖外，全部沿用持久化设置。
+    // Quick export exposes no encoder parameters: everything but the optional format override
+    // comes from persisted settings.
     let mut output_spec = persisted_output_spec(&export_settings);
     if let Some(format) = request.format {
         output_spec.format = format;
     }
-    // 快捷导出也不暴露采样率选择：目标格式是 MP3 时把持久化采样率吸附到
-    // MPEG 合法档位（与前端 nearestAllowedSampleRate 同规则），否则
-    // "WAV @96k 的持久化设置 + MP3 快捷导出"会被编码器以
-    // mp3_unsupported_sample_rate 拒绝。
+    // Quick export exposes no sample-rate choice either: for MP3 snap the persisted rate to a
+    // legal MPEG rate (same rule as the frontend nearestAllowedSampleRate), or "WAV @96k
+    // persisted + MP3 quick export" is rejected with mp3_unsupported_sample_rate.
     let requested_sample_rate = snap_sample_rate_for_format(
         output_spec.format,
         normalize_export_sample_rate(export_settings.sample_rate),
@@ -1624,7 +1627,7 @@ pub(super) fn quick_export_selected_clips(
     if rendered_file_name.is_empty() {
         rendered_file_name = format!("{project_name}_quick_export");
     }
-    // 按格式替换 / 补全扩展名（wav/mp3/flac 原地替换，其余追加）。
+    // Replace / complete the extension by format (wav/mp3/flac replaced in place, others appended).
     rendered_file_name = encode::with_format_extension(&rendered_file_name, output_spec.format);
 
     let out_path = Path::new(&output_dir).join(&rendered_file_name);
@@ -1733,7 +1736,8 @@ fn build_display_track_order(tracks: &[crate::state::Track]) -> Vec<crate::state
         out: &mut Vec<crate::state::Track>,
         visited: &mut HashSet<String>,
     ) {
-        // 环防护：历史工程/导入数据里若出现 parent 链环，递归会栈溢出崩溃。
+        // Cycle guard: a parent-chain cycle in old projects / imported data would overflow the
+        // stack in the recursion.
         if !visited.insert(track.id.clone()) {
             return;
         }
@@ -1947,9 +1951,10 @@ fn normalize_export_sample_rate(sample_rate: u32) -> u32 {
     }
 }
 
-/// 把采样率吸附到 MP3（MPEG-1/2/2.5 Layer III）的合法档位；其它格式原样返回。
-/// 纠正策略与前端 `nearestAllowedSampleRate` 一致：高于表内档位逐级减半
-/// （88.2k→44.1k、96k→48k、192k→48k），仍不在表内取对数最近邻。
+/// Snaps the sample rate to a legal MP3 (MPEG-1/2/2.5 Layer III) rate; other formats are
+/// returned unchanged. Same correction as the frontend `nearestAllowedSampleRate`: above the
+/// table, halve step by step (88.2k->44.1k, 96k->48k, 192k->48k); if still not in the table,
+/// take the log-nearest neighbor.
 fn snap_sample_rate_for_format(format: encode::OutputFormat, rate: u32) -> u32 {
     if format != encode::OutputFormat::Mp3 || encode::MP3_SAMPLE_RATES.contains(&rate) {
         return rate;
@@ -1980,10 +1985,12 @@ fn normalize_export_bit_depth(bit_depth: u32) -> u32 {
     }
 }
 
-/// 这里先把模板里「不构成完整两字符指示符的 `%`」转义成 `%%`，保证后续 `format`
-/// 永远不会 panic：合法日期通配符（如 `%Y%m%d`）保持原样，半截的 `%` 当作字面量。
+/// Escapes every `%` that is not part of a complete two-character specifier to `%%`, so the
+/// later `format` never panics: valid date specifiers (e.g. `%Y%m%d`) stay, a dangling `%` is
+/// a literal.
 fn sanitize_time_format(template: &str) -> String {
-    // 保留的日期指示符：与 `chrono::format::strftime` 兼容的常用两字符集。
+    // Allowed date specifiers: the common two-character set compatible with
+    // `chrono::format::strftime`.
     const SPECIFIERS: &[char] = &[
         'a', 'A', 'b', 'B', 'c', 'C', 'd', 'D', 'e', 'f', 'F', 'g', 'G', 'h', 'H', 'I', 'j', 'k',
         'l', 'm', 'M', 'n', 'p', 'P', 'r', 'R', 's', 'S', 't', 'T', 'u', 'U', 'V', 'w', 'W', 'x',
@@ -1995,7 +2002,7 @@ fn sanitize_time_format(template: &str) -> String {
     while i < chars.len() {
         let c = chars[i];
         if c == '%' {
-            // 末尾单独的 `%`，或 `%` 后不是已知指示符 → 转义，避免 panic。
+            // A trailing lone `%`, or `%` before an unknown specifier: escape it (no panic).
             let next = chars.get(i + 1).copied();
             if next == Some('%') {
                 out.push('%');
@@ -2009,7 +2016,7 @@ fn sanitize_time_format(template: &str) -> String {
                 i += 2;
                 continue;
             }
-            // 半截通配符：当作字面量 `%` 转义。
+            // Dangling specifier: escape it as a literal `%`.
             out.push_str("%%");
             i += 1;
             continue;
@@ -2022,7 +2029,7 @@ fn sanitize_time_format(template: &str) -> String {
 
 fn try_apply_time_format(template: &str, time: chrono::DateTime<Local>) -> Result<String, String> {
     let safe = sanitize_time_format(template);
-    // 经过 sanitize 后不再 panic，直接格式化即可。
+    // After sanitizing it no longer panics; format directly.
     let value = time.format(&safe).to_string();
     Ok(value)
 }
@@ -2039,8 +2046,8 @@ fn resolve_project_folder(state: &AppState) -> PathBuf {
 }
 
 fn resolve_documents_dir(state: &AppState) -> Option<PathBuf> {
-    // 移动端要的是"用户能找到的目录"（Android/media），不是被系统隐藏的
-    // Android/data/<pkg>/files/Documents —— 见 `platform::paths::documents_dir`。
+    // Mobile needs a directory the user can find (Android/media), not the system-hidden
+    // Android/data/<pkg>/files/Documents; see `platform::paths::documents_dir`.
     if let Some(handle) = state.app_handle.get() {
         if let Some(dir) = crate::platform::paths::documents_dir(handle) {
             return Some(dir);
@@ -2099,7 +2106,8 @@ fn resolve_project_output_path(
         if file_name.is_empty() {
             file_name = project_name.to_string();
         }
-        // 按所选格式替换 / 补全扩展名（wav/mp3/flac 原地替换，其余追加）。
+        // Replace / complete the extension by the chosen format (wav/mp3/flac replaced in place,
+        // others appended).
         file_name = encode::with_format_extension(&file_name, format);
 
         return Ok((
@@ -2236,7 +2244,8 @@ fn build_unique_export_file_name(
             sanitize_file_name_segment(track_name)
         ));
     }
-    // 末段扩展名按格式替换 / 补全（wav/mp3/flac 原地替换，其余追加）。
+    // Replace / complete the final extension by format (wav/mp3/flac replaced in place, others
+    // appended).
     {
         let file_name = relative
             .file_name()

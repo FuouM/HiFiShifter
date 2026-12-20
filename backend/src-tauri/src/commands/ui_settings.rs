@@ -1,22 +1,18 @@
-// 管理 UI 设置（主题、推理设备、默认拉伸算法等）的读写命令。
+// Read/write commands for UI settings (theme, inference device, default stretch algorithm...).
 //
-// 推理设备（ORT Execution Provider）相关的两个函数是本文件的重点：
-// `get_ui_settings`（读路径）和 `save_ui_settings`（写路径）都会把
-// `ort_ep` / `ort_device_key` 下发给三个 ONNX 模型模块。下发会销毁并重建
-// 全部 ORT 会话，成本很高（CoreML 单个模型重编译就要 0.4~1.2s），因此这里
-// 用 `apply_ort_ep_settings()` 做去重，只在取值真正变化时重建。
+// `get_ui_settings` (read) and `save_ui_settings` (write) push `ort_ep` / `ort_device_key` to
+// the three ONNX model modules. Pushing destroys and rebuilds all ORT sessions (expensive:
+// CoreML recompiles one model in 0.4-1.2 s), so `apply_ort_ep_settings()` dedupes and rebuilds
+// only when a value really changed.
 
 use crate::state::AppState;
 use hifishifter_kernel::config::UiSettings;
 use hifishifter_kernel::sync::MutexExt;
 use tauri::State;
 
-/// 以现有设置为基底合并前端发来的部分补丁（纯函数，便于测试）。
-///
-/// 【为什么只有这一份清单】深度合并的白名单与实现都在内核
-/// （`hifishifter_kernel::editor::settings`），App 与插件共用同一份。此前 App 里抄了
-/// **第二份**同内容的清单 + 一份同样的合并逻辑，两者没有编译保护，只能靠一条"两份清单
-/// 相等"的测试兜着 —— 而那条测试本身也是重复。现在这里只是转发。
+/// Merges a partial patch from the frontend onto the existing settings (pure, testable).
+/// The deep-merge allowlist and implementation live only in
+/// `hifishifter_kernel::editor::settings`, shared by the app and the plugin; this forwards.
 pub(crate) fn merge_ui_settings_patch(
     base: serde_json::Value,
     patch: &serde_json::Value,
@@ -32,19 +28,19 @@ pub(super) fn get_ui_settings(state: State<'_, AppState>) -> UiSettings {
     };
     settings.normalize_split_transition();
     settings.normalize_time_display();
-    // 渲染缓存设置同样做规范化回读：手改坏的配置值（越界容量 / 非法枚举）
-    // 不应被前端原样展示或写回。
+    // Normalize render-cache settings on read-back too: hand-broken values (out-of-range
+    // capacity / invalid enum) must not be shown to or written back by the frontend.
     settings.render_cache = settings.render_cache.normalized();
     settings.channel_import_policy = settings.channel_import_policy.normalized();
-    // 下发到进程级消费方（ONNX 会话 / 拉伸默认值 / 导入策略 / 渲染缓存）。
-    // 取值未变时是空操作，因此重复读设置不会重建任何会话。
+    // Push to process-level consumers (ONNX sessions / stretch defaults / import policy /
+    // render cache). A no-op when values are unchanged, so repeated reads rebuild no session.
     hifishifter_kernel::ui_settings_apply::apply(&settings);
-    // 以下两项是 App 独有的：插件没有后台渲染队列，也没有这份进程内设置缓存。
+    // App-only: the plugin has no background render queue and no in-process settings cache.
     crate::commands::playback::AUTO_BG_RENDER_ENABLED.store(
         settings.auto_background_render,
         std::sync::atomic::Ordering::Relaxed,
     );
-    // 刷新进程内缓存，供拖拽热路径（ripple/split 选项）无盘读取
+    // Refresh the in-process cache so drag hot paths (ripple/split options) read without disk IO
     state.store_ui_settings_cache(&settings);
     settings
 }
@@ -53,15 +49,14 @@ pub(super) fn save_ui_settings(
     state: State<'_, AppState>,
     settings_value: serde_json::Value,
 ) -> serde_json::Value {
-    // 前端可能只发送变更字段（部分保存，如单个 MIDI 导入选项）。
-    // UiSettings 的所有字段都带 serde default，直接用部分对象反序列化
-    // 会把未发送字段重置为默认值，覆盖磁盘上的其他设置 —— 因此以
-    // 现有设置为基础做 JSON 级合并，再反序列化应用。
+    // The frontend may send only changed fields. Deserializing a partial object directly would
+    // reset unsent fields to serde defaults and overwrite other disk settings, so merge at JSON
+    // level onto the existing settings first.
     //
-    // 【合并必须在锁内做】合并基准若在保存前单独 load（旧实现），插件进程在
-    // 两步之间保存的 UI 字段会被这份旧快照盖掉 —— 跨进程设置丢失。内核的
-    // update_ui_settings_with 把"读基准 → 合并 → 写回"整体放进跨进程文件锁，
-    // prev/最终值都在锁内捕获。
+    // The merge must happen inside the lock: a base loaded separately before saving could
+    // overwrite UI fields the plugin process saved in between (cross-process loss). The kernel's
+    // update_ui_settings_with does read-base -> merge -> write under one cross-process file lock;
+    // prev/final values are captured inside it.
     let mut prev_settings = UiSettings::default();
     let settings = match state.config_dir.get() {
         Some(dir) => {
@@ -82,7 +77,7 @@ pub(super) fn save_ui_settings(
             })
         }
         None => {
-            // 无配置目录（测试 / 降级环境）：按默认值合并，只下发消费方、不落盘。
+            // No config dir (tests / degraded env): merge onto defaults, push to consumers only.
             let base =
                 serde_json::to_value(UiSettings::default()).unwrap_or(serde_json::Value::Null);
             let merged_value = match base {
@@ -98,17 +93,17 @@ pub(super) fn save_ui_settings(
             merged
         }
     };
-    // 下发到进程级消费方；返回值说明这次真的变了什么。
+    // Push to process-level consumers; the return value says what really changed.
     let applied = hifishifter_kernel::ui_settings_apply::apply(&settings);
-    // 刷新进程内缓存，供拖拽热路径（ripple/split 选项）无盘读取
+    // Refresh the in-process cache for drag hot paths (ripple/split options).
     state.store_ui_settings_cache(&settings);
     crate::commands::playback::AUTO_BG_RENDER_ENABLED.store(
         settings.auto_background_render,
         std::sync::atomic::Ordering::Relaxed,
     );
 
-    // 推理设备是否变化由内核按 (ep, device_id) 去重后告知：只比较 EP 字符串会让
-    // "换一张显卡"（仅 device_id 变）静默失效。
+    // The kernel reports device changes deduped by (ep, device_id): comparing only the EP string
+    // would silently miss "switch GPU" (device_id only).
     let ep_changed = applied.inference_device_changed;
 
     // Changing the global stretch defaults only affects the current project when
@@ -142,8 +137,8 @@ pub(super) fn save_ui_settings(
         }
     }
 
-    // Swing 参与节拍器响点展开（弱网格线奇数格偏移）：变化时重建响点表，
-    // 使节拍器与时间标尺的 Swing 语义保持一致（播放中也实时生效）。
+    // Swing shapes the metronome click expansion (odd weak-grid offset): rebuild the click table
+    // on change so metronome and ruler agree, live during playback.
     if prev_settings.timeline_snap.swing_enabled != settings.timeline_snap.swing_enabled
         || prev_settings.timeline_snap.swing_percent != settings.timeline_snap.swing_percent
     {
@@ -153,13 +148,14 @@ pub(super) fn save_ui_settings(
     serde_json::json!({ "ok": true })
 }
 
-// ── 前端偏好（原 localStorage 的 `hifishifter.*` 键）───────────────────────
+// ── Frontend prefs (formerly localStorage `hifishifter.*` keys) ─────────────
 //
-// 与 `ui` 字段分开存放：`save_ui_settings` 对白名单键做子键合并，偏好若混在里面，
-// 一次"只改一个开关"的部分保存就会把其余偏好整块抹掉（见 `AppConfig` 的说明）。
-// 这里只读写 `frontendPrefs`，两条写入路径互不干扰。
+// Stored apart from the `ui` field: `save_ui_settings` sub-key-merges allowlisted keys, so
+// prefs mixed in would be wiped wholesale by a one-switch partial save (see `AppConfig`).
+// Only `frontendPrefs` is read/written here, so the two write paths do not interfere.
 
-/// 配置目录不可用时退化为空集合：偏好存不下不该让界面起不来。
+/// Degrades to an empty set when the config dir is unavailable: failing to store prefs must not
+/// stop the UI from starting.
 fn prefs_dir(state: &State<'_, AppState>) -> Option<std::path::PathBuf> {
     state.config_dir.get().cloned()
 }
@@ -177,9 +173,8 @@ pub(super) fn ui_kv_put(
 ) -> std::collections::BTreeMap<String, String> {
     match prefs_dir(&state) {
         Some(dir) => hifishifter_kernel::config::save_frontend_prefs(&dir, &patch),
-        // 【为什么与 dump/delete 同口径】配置目录缺失时返回**空表**：调用方
-        // （前端）把返回值当作"当前生效的偏好表"—— 回传入参 patch 会让它
-        // 误以为写入成功且已有值。存不下就是存不下，如实返回空并留痕。
+        // Same as dump/delete: with no config dir return an EMPTY map. The frontend treats the
+        // result as the effective prefs; echoing `patch` would fake a successful write.
         None => {
             log::warn!("ui_kv_put: config dir unavailable; prefs not persisted");
             Default::default()

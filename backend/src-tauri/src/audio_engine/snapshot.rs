@@ -1,4 +1,6 @@
-//! 独立App的内存播放快照构建；测试夹具使用系统私有临时目录，保持跨平台。
+//! Builds the standalone app's in-memory playback snapshot.
+//!
+//! Design notes: docs/backend/src-tauri/audio_engine/snapshot.md
 use hifishifter_kernel::sync::MutexExt;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -13,8 +15,8 @@ use super::types::{EngineClip, EngineSnapshot, ResampledStereo, StretchJob, Stre
 use super::util::{quantize_i64, quantize_u32};
 
 pub(crate) fn compute_track_gains(tracks: &[Track]) -> HashMap<&str, (f32, bool, bool)> {
-    // 唯一语义在 kernel：这里只把拥有所有权的 map 投影成借用键，避免快照
-    // 与离线混音 / MIDI 试听各维护一份父子链与 solo 规则。
+    // The one semantics lives in the kernel: only project the owned map into borrowed keys, so
+    // snapshot, offline mixdown and MIDI preview share one parent-chain and solo rule.
     let outputs = hifishifter_kernel::state::compute_track_output_gains(tracks);
     tracks
         .iter()
@@ -60,11 +62,10 @@ pub(crate) fn source_bounds_frames(
 }
 
 fn clip_source_bounds_frames(clip: &Clip, src_total_frames: usize, sr: u32) -> (u64, u64) {
-    // 消费窗口模型（与离线渲染一致）：
-    // - 非 Loop：正放 [ss, ss+len·r)、倒放 [se−len·r, se)，clamp 到媒体内；
-    //   域外部分由 local_src_offset_frames 的方向性前导静音表达。
-    // - Loop：窗口字段只承载锚点相位，边界值不参与回绕数学（此处取值
-    //   仅供"窗口退化跳过"守卫之外的通用路径，Loop 分支不会被其截断）。
+    // Consumption window model (same as offline render):
+    // - non-Loop: forward [ss, ss+len*r), reversed [se-len*r, se), clamped into the media; the
+    //   out-of-domain part is expressed by directional leading silence in local_src_offset_frames.
+    // - Loop: window fields only carry the anchor phase and take no part in the wrap math.
     let (win_start, win_end) = crate::state::clip_playback_window_sec(clip);
     source_bounds_frames(win_start.max(0.0), win_end, src_total_frames, sr)
 }
@@ -81,7 +82,7 @@ pub(crate) fn make_stretch_key(
         path: path.to_path_buf(),
         out_rate,
         algorithm,
-        bpm_q: 0, // 不再依赖 BPM
+        bpm_q: 0, // no longer depends on BPM
         trim_start_q: quantize_i64(source_start, 1000.0),
         trim_end_q: quantize_i64(source_end, 1000.0),
         playback_rate_q: quantize_u32(playback_rate, 10000.0),
@@ -96,7 +97,7 @@ pub(crate) fn schedule_stretch_jobs(
     stretch_cache: &Arc<Mutex<ByteBudgetCache<StretchKey, ResampledStereo>>>,
     app_handle: Option<&tauri::AppHandle>,
 ) {
-    // 计算 track_gain，删除了无用的 bpm 和冗余的 audible_tracks
+    // Compute track_gain
     let track_gain = compute_track_gains(&timeline.tracks);
     let stretch_algorithm =
         hifishifter_kernel::time_stretch::resolved_user_external_stretch_algorithm();
@@ -107,13 +108,13 @@ pub(crate) fn schedule_stretch_jobs(
             continue;
         }
 
-        // 直接查字典，取代之前额外的 HashSet 分配
+        // Direct map lookup, no extra HashSet allocation
         let (_, track_muted, track_solo_ok) = track_gain
             .get(clip.track_id.as_str())
             .cloned()
             .unwrap_or((1.0, false, true));
 
-        // 轨道静音或没被 solo 时直接跳过
+        // Skip when the track is muted or not soloed
         if track_muted || !track_solo_ok {
             continue;
         }
@@ -121,10 +122,9 @@ pub(crate) fn schedule_stretch_jobs(
         let Some(source_path) = clip.source_path.as_ref() else {
             continue;
         };
-        // 与 build_snapshot 的换入判定保持同一个谓词（processor_should_handle_stretch）：
-        // 处理器内部拉伸（Mel Stretch / HiFiGAN 效果）时不调度外部拉伸任务，
-        // 否则白跑 CPU 且与消费端判定漂移 —— 气声等效果在 Compose 关闭时
-        // 曾因此出现"调度了拉伸但快照不使用，引擎按源速率 varispeed 播放"。
+        // Same predicate as build_snapshot's swap-in decision (processor_should_handle_stretch):
+        // no external stretch job when the processor stretches internally, or CPU is wasted and
+        // producer and consumer drift apart.
         let processor_handles_stretch =
             hifishifter_kernel::pitch_editing::processor_should_handle_stretch(timeline, clip);
         let playback_rate = clip.playback_rate as f64;
@@ -141,15 +141,13 @@ pub(crate) fn schedule_stretch_jobs(
             continue;
         }
 
-        // Loop（循环源）：拉伸对象是**整个文件**（回绕发生在完整媒体的拉伸
-        // 版本上，与 build_snapshot 的换入键保持一致 —— 两处必须使用同一
-        // `clip_loop_wrap_total_sec` 取值，否则键不匹配、拉伸结果永远无法命中）。
-        // 非 Loop 拉伸窗口。
+        // Loop: the stretch target is the **whole file** (wrapping happens on the stretched full
+        // media). Must use the same `clip_loop_wrap_total_sec` as build_snapshot's swap-in key, or
+        // the keys never match. Non-Loop: stretch window.
         let (job_start_sec, job_end_sec) = if clip.loop_enabled {
             (0.0f64, crate::state::clip_loop_wrap_total_sec(clip))
         } else {
-            // 派生窗口：与 build_snapshot 换入键（下方 clip_source_bounds_frames
-            // / 同一 effective 端点）保持成对，否则键不匹配永远无法命中。
+            // Derived window: must pair with build_snapshot's swap-in key (same endpoints).
             (
                 clip.source_start_sec.max(0.0),
                 crate::state::clip_effective_source_end_sec(clip),
@@ -170,18 +168,9 @@ pub(crate) fn schedule_stretch_jobs(
             }
         }
 
-        // 利用 HashSet 本身的机制，取代之前的 9 行锁判断。
-        //
-        // 【为什么必须早退】这个结果以前被绑给 `_should_enqueue` 却**从未被读**，
-        // 于是去重形同虚设：每个 clip 每次 `UpdateTimeline` 都重新投递同一个拉伸
-        // 作业，单个拉伸 worker 反复对同一缓冲跑 SoundTouch/Signalsmith。变量名
-        // 以 `_` 开头，`unused_variables` 也看不见它 —— 守住它的是
-        // `schedule_stretch_jobs_enqueues_each_key_only_once`。
-        // 同一模式在 `resource_manager.rs` 的 `should_enqueue` 处写法正确，可对照。
-        //
-        // 锁中毒时按本仓既有约定容忍（`into_inner`）而不是退化成"不投递"：
-        // 去重集合里没有任何用户代码，中毒在这里不可能发生；真发生了也不该
-        // 让整个 clip 悄悄退化成 varispeed 播放。
+        // The dedup result must be honoured (early return): guarded by
+        // `schedule_stretch_jobs_enqueues_each_key_only_once`. Lock poison is tolerated
+        // (`into_inner`) rather than skipping the job. See the design notes.
         let should_enqueue = {
             let mut in_flight = inflight.lock_or_recover();
             if in_flight.contains(&key) {
@@ -195,7 +184,7 @@ pub(crate) fn schedule_stretch_jobs(
             continue;
         }
 
-        // 只有确实需要 enqueue 的时候，才去消耗 CPU 分配字符串
+        // Allocate strings only when the job really needs enqueueing
         let clip_name = clip
             .source_path
             .as_deref()
@@ -241,14 +230,13 @@ pub(crate) fn build_snapshot(
     }
     let tracks_by_id: HashMap<&str, &Track> =
         timeline.tracks.iter().map(|t| (t.id.as_str(), t)).collect();
-    // `track_id -> root_track_id`：按 clip 的热循环里一次建表、全程 O(1) 查询
-    // （见下方 clip 循环与 `TimelineState::root_track_map` 的说明）。
+    // `track_id -> root_track_id`: built once, O(1) lookups in the per-clip hot loop.
     let root_by_track = timeline.root_track_map();
-    // 生效音阶签名：必须与渲染线程的按键口径一致（它遍历 Tempo Map，故在
-    // 循环外算一次），否则快照自行算出的哈希永远对不上渲染线程写入的键。
+    // Effective scale signature: must match the render thread's key convention (it walks the
+    // Tempo Map, so compute it once outside the loop), or hashes never match its keys.
     let scale_signature = timeline.render_scale_signature();
 
-    // 预分配内存
+    // Preallocate
     let mut clips_out: Vec<EngineClip> = Vec::with_capacity(timeline.clips.len());
 
     for clip in &timeline.clips {
@@ -273,12 +261,9 @@ pub(crate) fn build_snapshot(
             continue;
         }
 
-        // 快照里存“已按 scope 预乘”的增益：AppOwned = item × take × track，
-        // HostOwned = 1.0（宿主已经施加三层）。负值是反相。
-        //
-        // 【为什么 0 也保留】拖动试听必须能把一个 0 增益 clip 拉起来；混音
-        // 热路径对 g == 0 直接 continue，不会多算样本。若在这里丢掉，试听帧
-        // 根本没有对应的 EngineClip 可以覆盖。
+        // The snapshot stores the gain pre-multiplied per scope: AppOwned = item x take x track,
+        // HostOwned = 1.0. Negative is inverted. Keep 0 too: drag preview must be able to raise a
+        // 0-gain clip (the mix hot path skips g == 0 anyway).
         let gain = clip.render_gain(gain_scope) * track_gain_value;
 
         let timeline_len_sec = clip.length_sec.max(0.0);
@@ -301,8 +286,8 @@ pub(crate) fn build_snapshot(
 
         let src = match get_resampled_stereo_cached(path, out_rate, cache) {
             Some(v) => {
-                // ★ 运行时缓存有效性校验：对比 clip 记录的文件 mtime 与磁盘当前 mtime。
-                // 若不一致说明文件已被外部替换，缓存的解码数据已过时，需同步重新解码。
+                // Runtime cache validity: compare the clip's recorded file mtime with the disk
+                // mtime; a mismatch means the file was replaced and the cached decode is stale.
                 let cache_valid = clip.source_file_mtime.is_none_or(|expected_mtime| {
                     std::fs::metadata(path)
                         .ok()
@@ -314,7 +299,7 @@ pub(crate) fn build_snapshot(
                 if cache_valid {
                     v
                 } else {
-                    // 文件已变更 → 同步重新解码并更新缓存
+                    // File changed: re-decode synchronously and update the cache
                     if debug {
                         log::warn!(
                             "[snapshot] clip_id={} source_file_mtime mismatch — forcing re-decode path={}",
@@ -354,30 +339,26 @@ pub(crate) fn build_snapshot(
 
         let (mut src_start, mut src_end) = clip_source_bounds_frames(clip, src.frames, out_rate);
         // Keep 1-frame slices audible; only drop truly empty source ranges.
-        // Loop（循环源）只依赖锚点 + 完整媒体缓冲（窗口字段仅承载锚点相位，
-        // 甚至可能是 split 产生的环绕窗口），不能因窗口退化被跳过 ——
-        // 否则实时渲染静音而离线导出有声。
+        // Loop depends only on the anchor + full media buffer (window fields carry the anchor
+        // phase, possibly a wrapped split window) and must not be skipped for a degenerate
+        // window, or realtime is silent while offline export is not.
         if !clip.loop_enabled && src_end.saturating_sub(src_start) == 0 {
             continue;
         }
 
-        // ── Loop（循环源）────────────────────────────────────────────────────
-        // 语义：对**完整媒体文件**做模运算回绕（对齐 REAPER Loop source）：
-        //   正放 src(t) = floor_mod(source_start + t·rate, D)
-        //   倒放 src(t) = floor_mod(source_end   − t·rate, D)
-        // 锚点取进入媒体的一侧，使"启用 Loop 的瞬间可见内容保持连续"；
-        // 负/超界锚点（向左延伸过的 Clip）经 floor_mod 正确环绕。
-        // 拉伸 / Formant 分支换入的缓冲覆盖整个文件（或其拉伸版本），
-        // 锚点按缓冲域等比换算后回绕语义不变。
+        // -- Loop --
+        // Modulo wrap over the **whole media file** (like REAPER Loop source):
+        //   forward  src(t) = floor_mod(source_start + t*rate, D)
+        //   backward src(t) = floor_mod(source_end   - t*rate, D)
+        // The anchor is on the entering side; negative / out-of-range anchors wrap via floor_mod.
+        // Stretch / Formant buffers cover the whole file, anchors rescale to the buffer domain.
         let decoded_total_frames = src.frames.max(1) as i64;
-        // 媒体总时长（秒）：倒放锚点的 exclusive 末端需 clamp 到该值，
-        // 与离线渲染（mixdown/render_single_clip 的 min(end, D)）保持一致，
-        // 防止异常超界的 source_end 把锚点映射到错误的环绕相位。
+        // Total media length (s): the exclusive reversed-anchor end is clamped to it, as in offline
+        // render (min(end, D)), so an out-of-range source_end cannot pick a wrong wrap phase.
         let decoded_dur_sec = decoded_total_frames as f64 / out_rate.max(1) as f64;
 
-        // 非 Loop：消费窗口与媒体域完全无交集（整窗在媒体下方 / 上方）
-        // → 纯静音，直接跳过。边界函数会把空窗口强造成 1 帧"可听"切片，
-        // 不显式跳过会让全静音 Clip 产生幻影采样。
+        // Non-Loop: a window fully outside the media is pure silence; skip explicitly, since the
+        // bounds function forces an empty window into a 1-frame "audible" slice (phantom samples).
         if !clip.loop_enabled {
             let (win_start, win_end) = crate::state::clip_playback_window_sec(clip);
             if win_end <= 1e-9 || win_start >= decoded_dur_sec - 1e-9 {
@@ -398,7 +379,7 @@ pub(crate) fn build_snapshot(
         };
         let repeat = clip.loop_enabled;
 
-        // Loop 模式下换算锚点到指定缓冲长度的辅助闭包（拉伸域按 1/rate 缩放）。
+        // Loop mode: rescales the anchor to a buffer length (stretch domain scales by 1/rate).
         let rescale_anchor = |buf_frames: usize, rate_scale: f64| -> Option<i64> {
             let rate_scale = if rate_scale.is_finite() && rate_scale > 1e-6 {
                 rate_scale
@@ -413,17 +394,15 @@ pub(crate) fn build_snapshot(
             Some(raw.rem_euclid(buf_frames.max(1) as i64))
         };
 
-        // Leading silence（前导静音）按**消费方向**取值（与离线渲染一致）：
-        // - 正放：窗口起点越过媒体起点（ss<0）→ 前导静音；
-        // - 倒放：窗口终点越过媒体末端（se>D）→ 前导静音；
-        // - Loop：负 source_start 是环绕锚点，无前导静音。
-        // 既有约定：负的 local offset = 先静音后内容。
+        // Leading silence by **consumption direction** (as offline render): forward ss<0, reversed
+        // se>D; Loop has none (negative source_start is a wrap anchor). Negative local offset =
+        // silence first, then content.
         let local_src_offset_frames: i64 = if clip.loop_enabled {
             0
         } else if clip.reversed {
             let pr = playback_rate.max(1e-6);
             let decoded_dur_sec = decoded_total_frames as f64 / out_rate.max(1) as f64;
-            // 用**原始** source_end（未 clamp）与媒体末端比较 —— 超出部分即前导静音。
+            // Compare the **raw** (unclamped) source_end with the media end: excess = silence.
             let pre_silence_sec = (clip.source_end_sec - decoded_dur_sec).max(0.0) / pr;
             if pre_silence_sec > 0.0 {
                 -((pre_silence_sec * out_rate as f64).round().max(0.0) as i64)
@@ -445,8 +424,8 @@ pub(crate) fn build_snapshot(
         let mut src_render = src;
         let mut playback_rate_render = playback_rate;
         if let Some(params) = formant_params {
-            // Loop：对整个文件做 Formant（自然顺序，方向由 mix 的锚点回绕处理，
-            // 不再预反转）；非 Loop 保持原窗口切片 + 预反转行为。
+            // Loop: Formant over the whole file (natural order; direction is handled by mix's
+            // anchor wrap, no pre-reversal); non-Loop keeps window slice + pre-reversal.
             let slice_start = if clip.loop_enabled {
                 0usize
             } else {
@@ -466,36 +445,34 @@ pub(crate) fn build_snapshot(
                 if clip.loop_enabled {
                     0.0
                 } else {
-                    // 非 Loop：消费窗口起点（正放=ss、倒放=se−len·r，clamp ≥0）
-                    // —— 与离线渲染（mixdown / render_single_clip）的键成对。
+                    // Non-Loop: window start (forward=ss, reversed=se-len*r, clamp >=0), paired
+                    // with the offline render key (mixdown / render_single_clip).
                     crate::state::clip_playback_window_sec(clip).0.max(0.0)
                 },
                 if clip.loop_enabled {
-                    // 与预计算（compute_formant_cache_entry_for_clip）使用同一
-                    // 来源（优先 clip 元数据）—— 避免 wav 头时长与解码帧时长在
-                    // 1ms 量化边界处错开键值，导致预计算永不命中、状态闪烁。
+                    // Same source as the precompute (compute_formant_cache_entry_for_clip), clip
+                    // metadata first, so wav-header and decoded durations cannot straddle a 1 ms
+                    // quantization boundary and the precompute never hits.
                     crate::state::clip_source_media_duration_sec(clip)
                         .unwrap_or_else(|| src_render.frames as f64 / out_rate as f64)
                 } else {
-                    // 消费窗口终点：正放派生（起点+长度×速率）、倒放为存储 se。
+                    // Window end: forward derived (start+length*rate), reversed is the stored se.
                     crate::state::clip_playback_window_sec(clip).1
                 },
                 clip.reversed && !clip.loop_enabled,
                 clip.channel_mode,
-                // 本域喂的是**原始** stereo（模式在混音逐帧采样时才施加），
-                // 离线域则是条件化后的输入 —— MonoLeft/MonoRight 下输出不同，
-                // 而 mode 在两侧同值，必须靠 preconditioned 判别隔离。
+                // This domain feeds **raw** stereo (the mode is applied per frame at mix time);
+                // the offline domain is conditioned input, which differs under MonoLeft/MonoRight
+                // while mode is equal on both sides, so isolate with the preconditioned flag.
                 false,
-                // 实时域：完整文件自然顺序 / 窗口切片，绝非离线回绕平铺域。
+                // Realtime domain: full file in natural order / window slice (not wrap-tiled).
                 false,
                 params,
             );
-            // 【为什么先查缓存再物化输入】本函数随每个完成的 clip 全量重建
-            // （200ms 节流），Loop 模式下 slice 是**整份文件**（3 分钟歌 ≈ 63MB，
-            // 1 小时 ≈ 1.27GB）—— 而这个拷贝只在缓存 miss 时才被消费。先以已知
-            // 形状（帧数 = 窗口帧数，采样率 = out_rate）窥缓存，命中则完全不
-            // 物化 `clip_pcm`（第 5 轮审查 P2-2）。帧数一致性沿用了
-            // `get_or_compute_formant_audio` 的防御：形状不符按未命中重算。
+            // Peek the cache before materializing the input: this function rebuilds on every
+            // finished clip (200 ms throttle) and in Loop mode the slice is the **whole file**
+            // (3 min song about 63 MB, 1 h about 1.27 GB), copied only on a miss. Shape mismatch
+            // counts as a miss, as in `get_or_compute_formant_audio`.
             let expected_frames = (slice_end - slice_start) / 2;
             let cached = hifishifter_kernel::formant_cache::get_cached_formant_audio(
                 &key,
@@ -531,7 +508,7 @@ pub(crate) fn build_snapshot(
                     src_start = 0;
                     src_end = src_render.frames as u64;
                     if clip.loop_enabled {
-                        // Formant 不改变时长：锚点换算到同长缓冲。
+                        // Formant keeps the duration: the anchor maps to a same-length buffer.
                         loop_anchor_frame = rescale_anchor(src_render.frames, 1.0);
                     }
                     if !processor_handles_stretch && (playback_rate - 1.0).abs() > 1e-6 {
@@ -553,7 +530,7 @@ pub(crate) fn build_snapshot(
                         src_end = src_render.frames as u64;
                         playback_rate_render = 1.0;
                         if clip.loop_enabled {
-                            // 拉伸后的缓冲覆盖 D/rate 秒：锚点按 1/rate 缩放。
+                            // The stretched buffer covers D/rate s: scale the anchor by 1/rate.
                             loop_anchor_frame = rescale_anchor(src_render.frames, playback_rate);
                         }
                     }
@@ -568,14 +545,13 @@ pub(crate) fn build_snapshot(
                 }
             }
         } else if !processor_handles_stretch && (playback_rate - 1.0).abs() > 1e-6 {
-            // Loop（循环源）：拉伸对象是**整个文件**（回绕发生在完整媒体的
-            // 拉伸版本上），缓存键相应取 [0, 文件时长]，与 schedule_stretch_jobs
-            // 的任务键共用 `clip_loop_wrap_total_sec`（回退链一致才能命中）；
-            // 非 Loop 维持窗口拉伸。
+            // Loop: the stretch target is the **whole file**, so the cache key is [0, file length],
+            // sharing `clip_loop_wrap_total_sec` with schedule_stretch_jobs' job key (same
+            // fallback chain, or no hit); non-Loop keeps window stretch.
             let (key_start, key_end) = if clip.loop_enabled {
                 (0.0f64, crate::state::clip_loop_wrap_total_sec(clip))
             } else {
-                // 派生窗口：与上方 schedule_stretch_jobs 的生产者键成对。
+                // Derived window: paired with the producer key in schedule_stretch_jobs above.
                 (
                     clip.source_start_sec.max(0.0),
                     crate::state::clip_effective_source_end_sec(clip),
@@ -596,7 +572,7 @@ pub(crate) fn build_snapshot(
                     src_end = src_render.frames as u64;
                     playback_rate_render = 1.0;
                     if clip.loop_enabled {
-                        // 拉伸后的缓冲覆盖 D/rate 秒；锚点按 1/rate 缩放到缓冲域。
+                        // The stretched buffer covers D/rate s; scale the anchor by 1/rate.
                         loop_anchor_frame = rescale_anchor(src_render.frames, playback_rate);
                     }
                 }
@@ -609,7 +585,7 @@ pub(crate) fn build_snapshot(
         let fade_out_frames = (clip.effective_fade_out_sec().max(0.0) * out_rate as f64)
             .round()
             .max(0.0) as u64;
-        // 形状化淡化查表：仅在对应长度有效时构建，混音端按 (shape,dir) 缓存命中。
+        // Shaped-fade lookup: built only when the length is valid; the mixer caches by (shape,dir).
         let fade_in_lut = if fade_in_frames > 0 {
             Some(hifishifter_kernel::fade_curves::global_fade_lut(
                 clip.fade_in_shape,
@@ -629,14 +605,10 @@ pub(crate) fn build_snapshot(
             None
         };
 
-        // 提前计算 root_track_id，避免后续冗余溯源。
-        //
-        // 查预建表而不是 `timeline.resolve_root_track_id(...)`：后者每次都要沿
-        // parent 链走一遍、每跳一次分配一个 `String` 并线性扫一遍 `tracks`，
-        // 而本函数按 clip 调用、又被"每渲染完一个 clip"的
-        // `handle_rendered_clips_changed` 整体调用一次 —— 成本会相乘。
-        // 表与逐次调用逐字等价（含"未知 id 返回自己"），由
-        // `hifishifter-kernel/tests/root_track_map.rs` 对拍守住。
+        // Compute root_track_id early. Use the prebuilt table, not
+        // `timeline.resolve_root_track_id(...)`, which walks the parent chain with a `String`
+        // allocation per hop (cost multiplies per clip). The table is equivalent (unknown id
+        // returns itself), pinned by `hifishifter-kernel/tests/root_track_map.rs`.
         let root_track_id = if clip.track_id.trim().is_empty() {
             None
         } else {
@@ -696,17 +668,16 @@ pub(crate) fn build_snapshot(
             dyn_curve_frame_period_ms,
         ) = processor_params
             .map(|(_, _, frame_period_ms, _, entry, _, _)| {
-                // 所有算法一律在 mix 阶段应用共通音量/声像/动态：合成输出里不含它们，
-                // 因此这里不存在任何「按算法跳过」的分支。
+                // All algorithms apply common volume / pan / dynamics at mix time (synth output
+                // excludes them), so there is no per-algorithm skip branch here.
                 let volume_curve = hifishifter_kernel::pitch_editing::common_volume_curve_for_clip(entry, clip)
                     .map(|curve| std::sync::Arc::new(curve.to_vec()));
                 let pan_curve = hifishifter_kernel::pitch_editing::common_pan_curve_for_clip(entry, clip)
                     .map(|curve| std::sync::Arc::new(curve.to_vec()));
                 let dyn_orig_source = hifishifter_kernel::pitch_editing::dyn_orig_curve_for_clip(entry, clip);
-                // 动态曲线/基线必须转成**音频路径形态**再交给引擎：解析「沿用原声」
-                // 哨兵、并与分母同款下钳，否则逐样本插值会在"已画 ↔ 未画"的交界
-                // 制造掉音跌落、增益冲高塌陷与末尾硬跳（三种都表现为咔哒）。
-                // 详见 `resolve_dyn_curves_for_audio`。
+                // The dynamics curve/baseline must become **audio-path form** before the engine:
+                // resolve the follow-original sentinel and clamp like the denominator, or
+                // interpolation clicks at drawn/undrawn edges (`resolve_dyn_curves_for_audio`).
                 let (dyn_curve, dyn_orig_curve) =
                     match hifishifter_kernel::pitch_editing::common_dyn_curve_for_clip(entry, clip) {
                         Some(curve) => {
@@ -717,8 +688,8 @@ pub(crate) fn build_snapshot(
                                 );
                             (
                                 Some(std::sync::Arc::new(resolved.target)),
-                                // 基线不为空时用装配期的下钳版本；为空表示分析未就绪，
-                                // 此时引擎自己会退回增益 1（保持既有语义）。
+                                // Non-empty baseline: use the assembly-time clamped version; empty
+                                // means analysis not ready and the engine falls back to gain 1.
                                 (dyn_orig_source.is_some_and(|c| !c.is_empty())
                                     && !resolved.baseline.is_empty())
                                 .then(|| std::sync::Arc::new(resolved.baseline)),
@@ -738,10 +709,9 @@ pub(crate) fn build_snapshot(
             })
             .unwrap_or((None, 5.0, None, 5.0, None, None, 5.0));
 
-        // ── 查询整 Clip 渲染缓存 ───────────────────────────────────────────
-        // 改法 C+D：优先从 pending_rendered_keys 查找渲染线程传递的 cache_key，
-        // 消除双重 hash 计算导致的不一致问题（采样率竞态、浮点精度差异等）。
-        // 若 pending_rendered_keys 中无记录，回退到自行计算 hash（兼容非预渲染路径）。
+        // -- whole-Clip render cache lookup --
+        // Prefer the cache_key the render thread left in pending_rendered_keys (avoids double
+        // hashing inconsistencies); if absent, compute the hash.
         let (rendered_pcm, breath_noise_pcm, needs_synthesis) = {
             let needs_pitch_edit =
                 hifishifter_kernel::pitch_editing::does_clip_need_processor_render(
@@ -755,7 +725,7 @@ pub(crate) fn build_snapshot(
             );
 
             if needs_pitch_edit {
-                // 优先从 pending_rendered_keys 查找渲染线程传递的 cache_key
+                // Prefer the cache_key from pending_rendered_keys
                 let pending_key =
                     hifishifter_kernel::synth_clip_cache::lookup_pending_rendered_key(&clip.id);
 
@@ -769,7 +739,7 @@ pub(crate) fn build_snapshot(
                     }
                     Some(pk)
                 } else {
-                    // 回退：自行计算 hash（兼容非预渲染路径，如 AudioReady rebuild）
+                    // Fallback: compute the hash ourselves (non-prerender paths, e.g. AudioReady)
                     if let Some((
                         pitch_orig,
                         pitch_edit,
@@ -781,9 +751,9 @@ pub(crate) fn build_snapshot(
                     )) = processor_params
                     {
                         let end_frame = start_frame.saturating_add(length_frames);
-                        // 与渲染线程 / 收集待渲染共用同一份输入口径（见
-                        // `commands::playback::build_rendered_hash_input`）：
-                        // 任何字段缺失都会让快照无法经 pending key 命中缓存。
+                        // Same input convention as the render thread (see
+                        // `commands::playback::build_rendered_hash_input`): a missing field makes
+                        // the snapshot miss the cache via the pending key.
                         let param_hash =
                             hifishifter_kernel::synth_clip_cache::compute_rendered_clip_hash(
                                 &hifishifter_kernel::synth_clip_cache::RenderedClipHashInput {
@@ -814,8 +784,8 @@ pub(crate) fn build_snapshot(
                                         .as_ref()
                                         .filter(|params| params.enabled),
                                     input_pitch_curve: None,
-                                    // 与 `commands::playback::build_rendered_hash_input`
-                                    // 同一口径：Compose 开关与生效音阶都会改变渲染输出。
+                                    // As in `commands::playback::build_rendered_hash_input`:
+                                    // Compose and the effective scale change the render output.
                                     compose_enabled: root_track_id
                                         .as_ref()
                                         .and_then(|root| {
@@ -842,9 +812,8 @@ pub(crate) fn build_snapshot(
                     }
                 };
                 if let Some(key) = cache_key {
-                    // 【缩小锁范围，防止死锁】
-                    // 不再需要 `mut`：张力迁移进声码器后，这里没有"用张力变体
-                    // 覆盖 pcm"的二次查询了。
+                    // Keep the lock scope small to avoid deadlock. No `mut` needed: tension moved
+                    // into the vocoder, so there is no second lookup overriding pcm.
                     let (pcm, breath_noise) = {
                         let mut rendered_cache =
                             hifishifter_kernel::synth_clip_cache::global_rendered_clip_cache()
@@ -856,11 +825,9 @@ pub(crate) fn build_snapshot(
                         )
                     };
 
-                    // 张力不再有独立的缓存变体：它已迁移为声码器内部的 mel 域
-                    // 操作（见 `audio/rd_tension.rs`），因此直接由
-                    // `RenderedClipCache` 连同 `hifigan_tension` 曲线一起体现
-                    //（该曲线已参与渲染键哈希，不再被 `include_rendered_extra_curve`
-                    // 排除）。
+                    // Tension has no separate cache variant: it is a mel-domain vocoder operation
+                    // (see `audio/rd_tension.rs`) reflected in `RenderedClipCache` with the
+                    // `hifigan_tension` curve (part of the render key hash).
                     if debug {
                         log::warn!(
                             "[snapshot] clip_id={} hash={:#018x} rendered_cache_hit={} needs_synthesis=true",
@@ -869,17 +836,14 @@ pub(crate) fn build_snapshot(
                     }
 
                     if pcm.is_none() {
-                        // ── 过渡垫音（seamless pad）────────────────────────────
-                        // 当前参数未命中时，回退到该 clip 最近一次成功的渲染结果
-                        // 垫音，新渲染落地后无缝切换。适用场景是**播放中段的参数
-                        // 编辑**：上一版渲染正是正在播放的内容，垫音 = 零中断。
-                        //
-                        // 起播等待期（play_original 武装传输层时登记的垫音抑制，
-                        // 见 synth_clip_cache）整个回退被跳过：起播行为与首渲染、
-                        // 与后台预渲染开关完全一致 —— 就绪即播，未就绪诚实冻结
-                        // （原地等待 + 自动恢复），绝不让用户先听到上一版参数的
-                        // 结果再中途切换。抑制条目在本 clip 当前渲染命中时移除
-                        //（见下方 else 分支），因此只覆盖"武装时未就绪"的窗口。
+                        // -- seamless pad --
+                        // On a miss for the current params, pad with the clip's latest successful
+                        // render and switch seamlessly when the new one lands (parameter edits
+                        // mid-playback: the old render is what is playing, so zero interruption).
+                        // During the start wait the whole fallback is skipped (pad suppression
+                        // registered by play_original, see synth_clip_cache): play when ready,
+                        // freeze honestly otherwise. The entry is removed when the current render
+                        // hits (else branch below).
                         let pad_suppressed =
                             hifishifter_kernel::synth_clip_cache::is_pad_suppressed(&clip.id);
                         let mut fallback_pcm = None;
@@ -895,9 +859,8 @@ pub(crate) fn build_snapshot(
                                 },
                             );
 
-                            // 张力不再需要单独的垫音来源：它已成为渲染键的一部分，
-                            // `get_latest_rendered_pcm` 返回的就是按当前张力渲染的
-                            // 结果（或上一版，供过渡使用）。
+                            // Tension needs no separate pad source: it is part of the render key,
+                            // so `get_latest_rendered_pcm` returns the current-tension render.
                             if fallback_pcm.is_none() {
                                 if let Some((p, b)) =
                                     hifishifter_kernel::synth_clip_cache::get_latest_rendered_pcm(
@@ -911,8 +874,8 @@ pub(crate) fn build_snapshot(
                                 }
                             }
 
-                            // 气声开启时，绝不能回退到不含独立 breath stem 的旧渲染：
-                            // 否则首次播放会听到“没有气声”的旧音频，第二次播放缓存就绪后才恢复。
+                            // With breath enabled, never fall back to an old render without the
+                            // separate breath stem (the first play would lack breath).
                             if needs_breath && fallback_breath.is_none() {
                                 fallback_pcm = None;
                             }
@@ -927,13 +890,13 @@ pub(crate) fn build_snapshot(
                             if debug {
                                 log::warn!("[snapshot] clip_id={} exact hash missed, seamless fallback to PREVIOUS rendered PCM", clip.id);
                             }
-                            // 即使是旧版缓存，我们也要将 needs_synthesis 设为 true，
-                            // 这样下一次重新触发播放时，引擎才会识别到最新 Hash 未渲染而去重新渲染
+                            // Even for an old cache set needs_synthesis to true, so the next play
+                            // notices the latest hash is unrendered and re-renders.
                             (Some(old_pcm), fallback_breath, true)
                         } else {
-                            // 连旧版本都没有（可能是这个 clip 第一次编辑）：
-                            // 不再回退原声，避免出现“原始音频与处理后音频混播”残留问题。
-                            // 统一进入静音等待，直到当前参数对应的渲染结果可用。
+                            // No old version either (probably the first edit): do not fall back to
+                            // the original (avoids mixing original and processed audio); wait
+                            // silently until the render for the current params is available.
                             let state =
                                 hifishifter_kernel::synth_clip_cache::get_clip_rendering_state(
                                     &clip.id,
@@ -970,9 +933,8 @@ pub(crate) fn build_snapshot(
                             (None, None, true)
                         }
                     } else {
-                        // 当前参数的渲染已就绪：解除起播等待期的垫音抑制（若有）。
-                        // 此后的播放中段参数编辑恢复垫音（旧渲染 == 正在播放的
-                        // 内容，垫音 = 零中断切换）。
+                        // The current-param render is ready: release the start-wait pad suppression
+                        // (if any); later mid-playback edits pad again.
                         hifishifter_kernel::synth_clip_cache::remove_pad_suppressed_clip(&clip.id);
                         (pcm, breath_noise, true)
                     }
@@ -984,15 +946,10 @@ pub(crate) fn build_snapshot(
             }
         };
 
-        // 气声支必须与谐波支**等长**。
-        //
-        // `mix.rs` 用同一个采样下标读两支（`rendered[idx]` 与 `breath_noise[idx]`），
-        // 长度不等时气声层会在越界点**突然消失**（那里只有一个 `if`，没有 else）——
-        // 叠加信号因此出现不连续，听感是咔哒。导出路径早已校验
-        // （`mixdown.rs` 的 `stem.len() == entry.pcm_stereo.len()`），实时路径此前没有。
-        //
-        // 处理方式是**整条丢弃**而不是截断：截断会让气声在另一个位置消失，同样不连续；
-        // 丢弃只是回到"没有气声层"，是明确的降级。
+        // The breath branch must be the **same length** as the harmonic branch: `mix.rs` reads
+        // both with one index, so a shorter breath stem vanishes abruptly (a click). Export
+        // already checks this (`mixdown.rs`). Mismatch drops the whole stem (not truncate:
+        // truncation would just vanish elsewhere), a clear downgrade to "no breath layer".
         let breath_noise_pcm = match (rendered_pcm.as_ref(), breath_noise_pcm) {
             (Some(harm), Some(stem)) if harm.len() != stem.len() => {
                 log::warn!(
@@ -1015,9 +972,9 @@ pub(crate) fn build_snapshot(
             src_start_frame: src_start,
             src_end_frame: src_end,
             channel_mode: clip.take_channel_mode(),
-            // 非 Loop：Formant 缓冲已预反转，方向归零交给正向遍历；
-            // Loop：缓冲保持自然顺序，倒放方向由 mix 的锚点回绕（anchor − f）
-            // 体现 —— 此处若清零会把"倒放循环"错放成"从文件末端正向循环"。
+            // Non-Loop: the Formant buffer is pre-reversed, so direction is zeroed for forward
+            // traversal. Loop: natural order, reversal comes from mix's anchor wrap (anchor - f);
+            // zeroing it here would misplay reverse loops as forward loops from the file end.
             reversed: if clip.loop_enabled {
                 clip.reversed
             } else {

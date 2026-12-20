@@ -1,5 +1,5 @@
-// 本文件由 commands.rs 门面按域迁出：命令包装保持逐字不变，
-// 具体实现仍在 commands/synth.rs。
+// Moved out of the commands.rs facade by domain: the command wrappers are unchanged;
+// the implementation stays in commands/synth.rs.
 use super::*;
 use crate::state::AppState;
 use tauri::{Manager, State};
@@ -22,8 +22,8 @@ pub fn load_model(
 #[tauri::command(rename_all = "camelCase")]
 pub fn set_pitch_shift(semitones: f64) -> serde_json::Value {
     {
-        // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
-        // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
+        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
+        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
         common::guard_command(
             "set_pitch_shift",
             serde_json::json!({ "ok": false, "error": "panic in command: set_pitch_shift" }),
@@ -32,9 +32,9 @@ pub fn set_pitch_shift(semitones: f64) -> serde_json::Value {
     }
 }
 
-// 神经合成本身耗时可达分钟级：与 synthesize 同理放到阻塞线程池，避免同步命令
-// 冻结整个 UI；spawn_blocking 的任务边界同时把 panic 收成 JoinError（不会越过
-// WebView IPC 线程的 FFI 边界 abort App）。
+// Neural synthesis can take minutes: like synthesize, run it on the blocking pool so a sync
+// command does not freeze the UI; the spawn_blocking boundary also turns a panic into a
+// JoinError (it cannot cross the WebView IPC FFI boundary and abort the app).
 #[tauri::command(rename_all = "camelCase")]
 pub async fn process_audio(
     app: tauri::AppHandle,
@@ -59,8 +59,8 @@ pub async fn process_audio(
     }
 }
 
-// 整段 mixdown 渲染耗时可达分钟级，必须放到阻塞线程池执行；
-// 同步命令会在主线程上运行并冻结整个 UI（与 export_audio_advanced 同理）。
+// A full mixdown render can take minutes and must run on the blocking pool; a sync command
+// would run on the main thread and freeze the UI (same as export_audio_advanced).
 #[tauri::command(rename_all = "camelCase")]
 pub async fn synthesize(app: tauri::AppHandle) -> hifishifter_kernel::models::SynthesizePayload {
     match tauri::async_runtime::spawn_blocking(move || {
@@ -137,8 +137,8 @@ pub async fn export_audio_advanced(
 #[tauri::command(rename_all = "camelCase")]
 pub fn cancel_export_audio() -> serde_json::Value {
     {
-        // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
-        // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
+        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
+        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
         common::guard_command(
             "cancel_export_audio",
             serde_json::json!({ "ok": false, "error": "panic in command: cancel_export_audio" }),

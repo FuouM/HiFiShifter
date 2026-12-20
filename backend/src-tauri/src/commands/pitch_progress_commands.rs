@@ -1,5 +1,5 @@
-// 本文件由 commands.rs 门面按域迁出：命令包装保持逐字不变，
-// 具体实现仍在 commands/pitch_progress.rs。
+// Command wrappers split out of the `commands.rs` facade; logic stays in
+// commands/pitch_progress.rs.
 use super::*;
 use crate::state::AppState;
 use tauri::State;
@@ -20,8 +20,7 @@ pub fn get_pitch_analysis_progress(
     state: State<'_, AppState>,
 ) -> Result<Option<hifishifter_kernel::pitch_analysis::PitchProgressPayload>, String> {
     {
-        // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
-        // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
+        // Panic guard: a panic across the Win32 FFI boundary would abort the app.
         common::guard_command(
             "get_pitch_analysis_progress",
             Err("panic in command: get_pitch_analysis_progress".to_string()),

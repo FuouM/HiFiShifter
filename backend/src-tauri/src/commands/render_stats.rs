@@ -1,26 +1,15 @@
-//! 渲染耗时统计：**零成本**地回答「这台机器到底慢不慢」。
+//! Render-time statistics: a zero-cost answer to "is this machine slow?".
 //!
-//! 【为什么需要它】诊断包里的 `benchmark.json` 跑的是**合成**推理（1024 帧、5 轮、
-//! 空 mel），它回答「ORT 在这台机器上能跑多快」。而用户抱怨的是「拖动卡」——
-//! 那是**真实渲染**（真实 mel、真实缓存命中率、真实音频时长）的耗时。
-//! 两者可以相差一个数量级，而且合成基准在移动端根本跑不起（见
-//! `run_benchmark_smoke` 的文件头）。
-//!
-//! 后台渲染本来就在逐 clip 记录 `elapsed_ms`（只记"慢"的那几条）。这里把同一个
-//! 数字顺手放进一个有界环形缓冲：**不做任何额外测量**，只是把已经算出来的值留下
-//! 来。诊断包读它得到 p50 / p95，比合成基准更贴近用户体感。
-//!
-//! 【为什么是有界环形缓冲】渲染是长跑：一次工程可能渲染上千个 clip。留下全部会
-//! 让诊断包随工程规模膨胀；留下最近 256 次足以给出稳定的分位数，且内存恒定。
+//! Design notes: docs/backend/src-tauri/commands/render_stats.md
 
 use std::sync::Mutex;
 
-/// 环形缓冲容量。256 次 ≈ 一个中等工程的完整渲染量。
+/// Ring buffer capacity. 256 renders ~ one full render of a mid-sized project.
 const CAPACITY: usize = 256;
 
 static SAMPLES_MS: Mutex<Vec<f64>> = Mutex::new(Vec::new());
 
-/// 记录一次真实渲染耗时（毫秒）。超过容量的最旧样本被丢弃。
+/// Records one real render time (ms). The oldest samples beyond capacity are dropped.
 pub fn record_render_ms(elapsed_ms: f64) {
     if !elapsed_ms.is_finite() || elapsed_ms < 0.0 {
         return;
@@ -34,10 +23,10 @@ pub fn record_render_ms(elapsed_ms: f64) {
     samples.push(elapsed_ms);
 }
 
-/// 取一份分位数快照（诊断包用）。
+/// Takes a percentile snapshot (for the diagnostics bundle).
 ///
-/// @returns `samples` 为样本数；样本不足时 `p50` / `p95` 为 `null` —— 用 0 冒充
-///   「很快」会误导排查。
+/// @returns `samples` is the sample count; with too few samples `p50` / `p95` are `null`
+///   (passing off 0 as "fast" would mislead troubleshooting).
 pub fn snapshot() -> serde_json::Value {
     let samples: Vec<f64> = SAMPLES_MS
         .lock()
@@ -61,7 +50,7 @@ pub fn snapshot() -> serde_json::Value {
     })
 }
 
-/// 仅测试用：清空样本。
+/// Test only: clears the samples.
 #[cfg(test)]
 pub fn reset_for_tests() {
     if let Ok(mut samples) = SAMPLES_MS.lock() {
@@ -84,10 +73,10 @@ mod tests {
             record_render_ms(value as f64);
         }
         let filled = snapshot();
-        // 容量是 256：只留最近 256 个（45..=300）。
+        // Capacity is 256: only the latest 256 remain (45..=300).
         assert_eq!(filled["samples"], CAPACITY);
         assert_eq!(filled["max"], 300.0);
-        // 分位数单调。
+        // Percentiles are monotonic.
         let p50 = filled["p50"].as_f64().unwrap();
         let p95 = filled["p95"].as_f64().unwrap();
         assert!(p50 <= p95);

@@ -1,14 +1,13 @@
-// MIDI 导入命令
+// MIDI import commands (thin adapters over the kernel's `editor::midi_import`; the plugin
+// runs the same implementation).
 //
-// - get_midi_tracks: 解析 MIDI 文件并返回轨道列表（供前端轨道选择面板使用）
-// - read_midi_clipboard_to_memory: 读系统剪贴板的 "Standard MIDI File" 并缓存
-// - import_midi_to_pitch: 将选中的 MIDI 轨道音符写入 pitch_edit
-// - import_midi_as_clip / replace_midi_clip_data: 建/改"只有音符、没有音频源"的片段
+// - get_midi_tracks: parse a MIDI file and return the track list for the track picker
+// - read_midi_clipboard_to_memory: read "Standard MIDI File" from the clipboard and cache it
+// - import_midi_to_pitch: write the selected MIDI tracks' notes into pitch_edit
+// - import_midi_as_clip / replace_midi_clip_data: create/edit notes-only clips (no audio)
 //
-// 【为什么这里只剩薄适配】解析、选区窗口、写曲线三步已搬进内核
-// （`hifishifter_kernel::editor::midi_import`），ARA 插件跑的是同一份实现。留在
-// App 侧的只有它独有的那件事：本地 MIDI 片段 —— 插件的时间线是宿主清单的投影
-// （`workspace_timeline_locked` 只保留已分配 region 的 clip），造不出本地片段。
+// Only local MIDI clips stay app-side: the plugin timeline is a projection of the host
+// manifest (`workspace_timeline_locked` keeps only clips with an assigned region).
 
 use crate::state::AppState;
 use hifishifter_kernel::midi_import;
@@ -16,7 +15,8 @@ use hifishifter_kernel::sync::MutexExt;
 
 use super::param_selection_window::SelectionFrameRange;
 
-// 内核 MIDI 导入命令的 App 侧适配；唯一差异是剪贴板载荷缓存归谁持有。
+// App-side adapter of the kernel MIDI import; the only difference is who owns the clipboard
+// payload cache.
 pub(crate) use hifishifter_kernel::editor::midi_import as shared;
 
 impl shared::MidiImportHost for AppState {
@@ -29,13 +29,9 @@ fn midi_log(message: impl AsRef<str>) {
     log::error!("[midi_import] {}", message.as_ref());
 }
 
-/// 把前端标注的"这一步是什么"翻译成撤销历史的条目类型。
-///
-/// 【为什么要翻译而不是直接存 key】`HistoryOp` 是内核的封闭枚举（前端不能凭空
-/// 造一个 key 写进历史文件）；这一层只做"受控映射"，未知/缺省一律落到音符编辑。
-///
-/// 【为什么默认是 Notes】不带 `step` 的调用方只有两类：老前端，以及内核自己的
-/// 测试。它们改的都是音符，因此默认值就是最准确的那个。
+/// Translate the frontend's "what is this step" label into an undo-history entry type.
+/// `HistoryOp` is a closed kernel enum, so this is a controlled mapping; unknown or missing
+/// steps map to note editing (callers without `step` only edit notes).
 fn history_op_for(
     step: Option<hifishifter_kernel::midi_edit::MidiEditStep>,
 ) -> crate::state::HistoryOp {
@@ -70,14 +66,14 @@ fn error_payload(error: &str) -> hifishifter_kernel::models::TimelineStatePayloa
         redo_depth: None,
         notes_markdown: None,
         param_selection_restore: None,
-        // 合成载荷（错误/占位）：不带版本号，前端不会拿它去覆盖真实状态。
+        // Synthesized payload (error/placeholder): no version, so the frontend never
+        // overwrites real state with it.
         revision: None,
         params_revision: None,
         scope_clip_ids: None,
     }
 }
 
-/// 读取 MIDI 文件（或剪贴板缓存）并返回轨道摘要列表。
 pub(super) fn get_midi_tracks(
     state: &AppState,
     midi_path: String,
@@ -86,10 +82,10 @@ pub(super) fn get_midi_tracks(
     shared::get_midi_tracks(state, midi_path, clipboard_guid)
 }
 
-/// 从系统剪贴板读取 "Standard MIDI File" 格式数据，存入内存缓存并解析。
+/// Read "Standard MIDI File" data from the system clipboard, cache it in memory and parse it.
 ///
-/// 平台读取留在 `reaper_clipboard`（App 与插件共用 `hifishifter-clipboard`），
-/// 解析、GUID 与缓存全在共享内核里。
+/// Platform reading stays in `reaper_clipboard` (shared with the plugin through
+/// `hifishifter-clipboard`); parsing, GUID and cache live in the shared kernel.
 pub(super) fn read_midi_clipboard_to_memory(state: &AppState) -> serde_json::Value {
     shared::read_midi_clipboard_to_memory(
         state,
@@ -97,14 +93,13 @@ pub(super) fn read_midi_clipboard_to_memory(state: &AppState) -> serde_json::Val
     )
 }
 
-/// 剪贴板 MIDI 载荷的消费与来源解析都在共享内核里；这里只留调用别名，
-/// 免得 `import_midi_as_clip` / `replace_midi_clip_data` 到处写长路径。
+/// Clipboard MIDI payload consumption and source resolution live in the shared kernel; this is
+/// only a call alias for `import_midi_as_clip` / `replace_midi_clip_data`.
 use shared::{resolve_midi_source, set_project_bpm_syncing_tempo_map, take_clipboard_midi};
 
-/// 将 MIDI 文件中指定轨道的音符写入当前选中根轨的 pitch_edit。
-///
-/// 语义（BPM 回退、选区对齐、多选区掩码回滚）全部在内核共享实现里；这里只把
-/// Tauri 的位置参数装成请求体。
+/// Write the notes of the given MIDI tracks into the selected root track's pitch_edit.
+/// Semantics (BPM fallback, selection alignment, multi-range mask rollback) are in the shared
+/// kernel; this only packs Tauri's positional arguments into a request body.
 pub(super) fn import_midi_to_pitch(
     state: &AppState,
     midi_path: String,
@@ -133,14 +128,12 @@ pub(super) fn import_midi_to_pitch(
     )
 }
 
-/// 把一条 MIDI 片段按**原始文件里的轨道**拆成多条。
+/// Split a MIDI clip into several clips by the **tracks of the original file**.
 ///
-/// 【为什么重读文件而不是按音符分组】多轨合并之后，音符没有"来自第几条轨道"
-/// 的标记；而拆分要重建的不仅是音符，还有每条轨道的名字、tempo/拍号、角色。
-/// 片段在 Take 上保留了 `source_path`（见 `MidiTakeData::source_path`），
-/// 这里用**同一个解析器**重读 —— 结果与"当初不合并、逐轨导入"逐字相同。
-///
-/// 第一段留在原轨道，其余各建一条新轨道（与导入时多轨不合并的行为同构）。
+/// The file is re-read with the same parser (via `MidiTakeData::source_path` kept on the take)
+/// because merged notes carry no track origin, and the split must rebuild track names,
+/// tempo/time signature and role too. The first part stays on the original track, the rest each
+/// get a new track (same as importing multi-track files unmerged).
 pub(super) fn split_midi_clip_tracks(
     state: &AppState,
     clip_id: String,
@@ -195,7 +188,7 @@ pub(super) fn split_midi_clip_tracks(
         if data.notes.is_empty() {
             continue;
         }
-        // 这里是"按轨道拆分"：新片段原样继承源 take 的来源状态（开关 + 规则）。
+        // Split by track: new clips inherit the source take's source state (switch + rules).
         data.pitch_source = pitch_source;
         data.preview.enabled = !pitch_source.enabled;
         let track_label = if data.name.trim().is_empty() {
@@ -234,7 +227,8 @@ pub(super) fn split_midi_clip_tracks(
     if created_clip_ids.is_empty() {
         return error_payload("no_notes_in_track");
     }
-    // 拆分 = 用 N 条替换 1 条。按 id 移除，避免按位置误删刚建出的片段。
+    // Split = replace 1 clip with N. Remove by id so a freshly created clip is never removed
+    // by position.
     tl.clips.retain(|clip| clip.id != clip_id);
     if tl.selected_clip_id.as_deref() == Some(clip_id.as_str()) {
         tl.selected_clip_id = created_clip_ids.first().cloned();
@@ -247,12 +241,11 @@ pub(super) fn split_midi_clip_tracks(
     payload
 }
 
-/// 导入 MIDI 文件为时间线上的 MIDI clip（无音频源）。
+/// Import a MIDI file as a MIDI clip on the timeline (no audio source).
 ///
-/// 创建一个特殊的 clip，其中 `source_path` 为 None，`midi_note_data` 包含
-/// 从 MIDI 文件提取的音符事件。clip 的长度由 MIDI 中最后一个音符的结束时间决定。
-///
-/// 返回完整的 timeline state payload，以便前端更新 Redux store。
+/// The clip has `source_path = None` and `midi_note_data` holding the extracted note events;
+/// its length is the end time of the last note. Returns the full timeline state payload so the
+/// frontend can update its Redux store.
 pub(super) fn import_midi_as_clip(
     state: &AppState,
     midi_path: String,
@@ -276,8 +269,8 @@ pub(super) fn import_midi_as_clip(
         midi_path, clipboard_guid, track_indices, track_id, start_sec, fill_gaps, multi_track_merge, note_bpm_mode, specified_bpm, import_midi_bpm_as_project, close_leading_gap, import_midi_as_tempo_map, import_midi_tempo, import_midi_time_signature, import_midi_key_signature
     ));
 
-    // 先短暂锁定读取 bpm / 拍号；MIDI 磁盘解析放在锁外 —— 本命令是同步命令
-    // （主线程），持锁解析会在阻塞主线程的同时冻结所有其他命令与 UI 轮询。
+    // Lock briefly to read bpm / time signature; parse the MIDI file outside the lock (sync
+    // command on the main thread: parsing under the lock would freeze all other commands).
     let (project_bpm, project_beats_per_bar, project_time_signature_denominator) = {
         let tl = state.timeline.lock_or_recover();
         let bpm = tl.bpm;
@@ -304,7 +297,7 @@ pub(super) fn import_midi_as_clip(
 
     let initial_bpm = parse_result.initial_bpm;
 
-    // ── BPM 导入与重映射 ──
+    // ── BPM import and remapping ──
     let import_as_project = import_midi_bpm_as_project.unwrap_or(false);
     if import_as_project {
         set_project_bpm_syncing_tempo_map(&mut tl, initial_bpm);
@@ -317,16 +310,15 @@ pub(super) fn import_midi_as_clip(
     let target_bpm: Option<f64> = match mode {
         "project" => {
             if import_as_project {
-                None // 工程 BPM 已设为 MIDI BPM，视为"MIDI 自身 BPM"
+                None // project BPM already set to the MIDI BPM: treated as the MIDI's own BPM
             } else {
                 Some(project_bpm)
             }
         }
         "specified" => specified_bpm.filter(|&b| b > 0.0 && b.is_finite()),
-        _ => None, // "midi" 模式：不重映射
+        _ => None, // "midi" mode: no remapping
     };
 
-    // 应用 BPM 重映射到所有轨道的音符
     if let Some(tbpm) = target_bpm {
         let scale = initial_bpm / tbpm;
         midi_log(format!(
@@ -340,7 +332,7 @@ pub(super) fn import_midi_as_clip(
         }
     }
 
-    // ── 导入为 Tempo Map（替换工程现有 Tempo Map） ──
+    // ── Import as tempo map (replaces the project's current tempo map) ──
     if import_midi_as_tempo_map.unwrap_or(false) {
         let points = midi_import::build_tempo_map_points_from_midi(
             &parse_result,
@@ -349,21 +341,22 @@ pub(super) fn import_midi_as_clip(
             import_midi_key_signature.unwrap_or(false),
             tl.bpm,
             project_beats_per_bar,
-            // 工程拍号分母透传：MIDI 无拍号事件时回退到工程基准
-            // （否则 6/8 等工程会被静默重置为 6/4）。
+            // Pass the project time-signature denominator through: with no MIDI time-signature
+            // event fall back to the project base (else 6/8 would be silently reset to 6/4).
             project_time_signature_denominator,
         );
         let render_scale_signature_before = tl.render_scale_signature();
 
-        // 先判断是否真的会产生变化，再决定是否打撤销快照（与
-        // set_timeline_tempo_map 的幂等约定一致：无变化不产生撤销步）。
+        // Check whether anything changes before taking an undo snapshot (idempotent like
+        // set_timeline_tempo_map: no change, no undo step).
         let will_change = match &points {
             Some(pts) => {
                 let has_change = pts.iter().any(|p| p.position_sec > 1e-9) || pts.len() > 1;
                 if has_change {
                     true
                 } else {
-                    // 无 0 之后的变化：工程基准值（BPM/拍号）是否与现状不同。
+                    // No changes after position 0: do the project base values (BPM/time
+                    // signature) differ from the current state?
                     pts.first()
                         .map(|first| {
                             (tl.bpm - first.bpm.clamp(10.0, 960.0)).abs() > 1e-9
@@ -381,15 +374,16 @@ pub(super) fn import_midi_as_clip(
             state.checkpoint_timeline(&tl, crate::state::HistoryOp::ImportMidi);
         }
 
-        // 无变化分支把 0 位置点的音阶（调号）应用到工程时可能改变工程音阶；
-        // render_scale_signature 会覆盖该情况，无需单独跟踪 project_scale_changed。
+        // The no-change branch may change the project scale by applying the position-0 key
+        // signature; render_scale_signature covers it, so project_scale_changed is not tracked.
         match points {
             Some(points) => {
                 let has_change = points.iter().any(|p| p.position_sec > 1e-9) || points.len() > 1;
                 if has_change {
                     tl.tempo_map = Some(points);
                     tl.normalize_tempo_map();
-                    // 初始点即工程基准记录：音阶为空时物化为工程音阶。
+                    // The initial point is the project base record: an empty scale is
+                    // materialized as the project scale.
                     {
                         let p = state.project.lock_or_recover();
                         if let Some(first_points) = tl.tempo_map.as_mut() {
@@ -401,8 +395,8 @@ pub(super) fn import_midi_as_clip(
                             }
                         }
                     }
-                    // 同步工程基准 BPM / 拍号 / 音阶（含导入的调号，与
-                    // set_timeline_tempo_map 的双向同步约定一致）。
+                    // Sync project base BPM / time signature / scale (including the imported
+                    // key signature; same two-way sync contract as set_timeline_tempo_map).
                     {
                         let mut p = state.project.lock_or_recover();
                         state.sync_project_record_from_tempo_map(&mut tl, &mut p);
@@ -412,7 +406,8 @@ pub(super) fn import_midi_as_clip(
                         tl.tempo_map.as_ref().map(|p| p.len()).unwrap_or(0)
                     ));
                 } else {
-                    // 无 0 之后的变化：仅把 0 位置点的参数应用到工程基准（速度/拍号/音阶）。
+                    // No changes after 0: only apply the position-0 point to the project base
+                    // (tempo/time signature/scale).
                     if let Some(first) = points.first() {
                         tl.bpm = first.bpm.clamp(10.0, 960.0);
                         if let Ok(mut p) = state.project.lock() {
@@ -422,7 +417,8 @@ pub(super) fn import_midi_as_clip(
                                 if let Some(key) = scale.key.as_deref() {
                                     let key = key.to_string();
                                     if p.base_scale != key || p.use_custom_scale {
-                                        // 工程基准音阶变化已由 render_scale_signature 捕获。
+                                        // The base-scale change is already captured by
+                                        // render_scale_signature.
                                     }
                                     tl.project_scale_notes =
                                         crate::state::scale_notes_for_key(&key)
@@ -435,9 +431,10 @@ pub(super) fn import_midi_as_clip(
                             }
                             p.dirty = true;
                         }
-                        // 本分支不走 checkpoint_timeline（无撤销步），但 BPM/拍号/音阶
-                        // 已写进时间线与工程：保存流程靠 timeline_version 判断"快照
-                        // 之后内容有没有变"，这里不递增会让该窗口内的保存误清 dirty。
+                        // This branch skips checkpoint_timeline (no undo step) but BPM/time
+                        // signature/scale are written: saving uses timeline_version to detect
+                        // changes since the snapshot, so not bumping it here would let a save in
+                        // that window clear dirty wrongly.
                         state.bump_timeline_version();
                     }
                     tl.tempo_map = None;
@@ -465,7 +462,7 @@ pub(super) fn import_midi_as_clip(
     let close_gap = close_leading_gap.unwrap_or(true);
 
     if multi {
-        // ── 合并模式：将所有选中轨道的音符合并为单个 clip ──
+        // ── Merge mode: merge the notes of all selected tracks into one clip ──
         let notes: Vec<midi_import::MidiNoteEvent> = {
             let mut all: Vec<_> = if track_indices.is_empty() {
                 parse_result.track_notes.into_iter().flatten().collect()
@@ -579,7 +576,7 @@ pub(super) fn import_midi_as_clip(
         }
         payload
     } else {
-        // ── 非合并模式：每条轨道独立处理，重叠音符拆分为不同 clip ──
+        // ── Non-merge mode: each track separately, overlapping notes to different clips ──
         let resolved_indices: Vec<usize> = if track_indices.is_empty() {
             (0..parse_result.track_notes.len()).collect()
         } else {
@@ -758,12 +755,10 @@ pub(super) fn import_midi_as_clip(
     }
 }
 
-/// 替换指定 MIDI clip 的音符数据。
+/// Import MIDI as real take-level MIDI content (MIDI take or pitch-reference role).
 ///
-/// 导入 MIDI 为真正的 Take 级 MIDI 内容（MIDI Take 或音高参考角色）。
-///
-/// 与旧的 import_midi_as_clip 分开：旧路径把音符压成 pitch reference 的单线，
-/// 本路径保留复调/通道/力度/弯音/CC，写进 ClipTake.midi_take。
+/// Separate from the old import_midi_as_clip, which flattened notes into a single pitch
+/// reference line; this path keeps polyphony/channels/velocity/bends/CC in ClipTake.midi_take.
 pub(super) fn import_midi_as_take(
     state: &AppState,
     midi_path: String,
@@ -810,10 +805,8 @@ pub(super) fn import_midi_as_take(
             }
         }
     }
-    /*
-     * 记录来源文件：多轨合并之后，"按轨道拆分"只能重读原始文件 —— 音符本身
-     * 没有轨道标记。剪贴板来源没有路径，保持空串（拆分入口据此不出现）。
-     */
+    // Record the source file: after a multi-track merge, "split by track" can only re-read the
+    // original file. Clipboard sources have no path and stay empty (no split entry then).
     let source_path = if !midi_path.is_empty() && clipboard_guid.is_none() {
         midi_path.clone()
     } else {
@@ -823,10 +816,8 @@ pub(super) fn import_midi_as_take(
         data.source_path = source_path.clone();
     }
 
-    /*
-     * 【为什么默认是"作为音高来源"】REAPER / 外部 .mid 最常见的用途是给人声当参考线。
-     * 想只要内容，用户在片段右键里取消来源即可 —— 而且取消不会丢音符。
-     */
+    // Default to "as pitch source": the most common use of REAPER / external .mid files is a
+    // vocal reference line. Unsetting the source in the clip menu keeps the notes.
     let pitch_source = midi_pitch_source
         .unwrap_or(true)
         .then(hifishifter_kernel::midi_take::PitchSourceOptions::default);
@@ -962,7 +953,6 @@ pub(super) fn import_midi_as_take(
     payload
 }
 
-/// 读取编辑器所需的完整 MIDI 快照（含 expression / tempo map）。
 pub(super) fn get_midi_take(
     state: &AppState,
     clip_id: String,
@@ -975,22 +965,19 @@ pub(super) fn get_midi_take(
     }
 }
 
-/// 提交一次 MIDI 编辑（一次手势 = 一次历史）。
+/// Commit one MIDI edit (one gesture = one history entry).
 ///
-/// 先在不改状态的前提下跑一遍纯函数 patch：失败（哈希冲突 / 下标越界）不会
-/// 留下一个空的撤销步。成功后才 checkpoint，再写回。
+/// Runs the pure-function patch first without touching state: a failure (hash conflict /
+/// index out of range) leaves no empty undo step. Checkpoint and write-back happen only after.
 pub(super) fn edit_midi_take(
     state: &AppState,
     clip_id: String,
     take_id: Option<String>,
     patch: serde_json::Value,
 ) -> serde_json::Value {
-    /*
-     * 【失败也要回快照】前端按"回包里有没有 snapshot"决定下一步：有快照 =
-     * 内容在别处变了，可以把这笔编辑重基上去；没有快照 = 完全不知道发生了什么。
-     * 曾经每条失败路径都不带快照，于是前端那个"没有快照"的分支把**所有**失败
-     * 都静默丢掉了 —— 用户点确定之后既不成功、也没有任何提示。
-     */
+    // Failures return a snapshot too: the frontend decides by "does the reply carry a
+    // snapshot" (with one, content changed elsewhere and the edit can be rebased; without one
+    // nothing is known), so every failure path must include it or failures get dropped silently.
     let patch: hifishifter_kernel::midi_edit::MidiEditPatch = match serde_json::from_value(patch) {
         Ok(patch) => patch,
         Err(error) => {
@@ -1008,7 +995,7 @@ pub(super) fn edit_midi_take(
     let mut tl = state.timeline.lock_or_recover();
     let snapshot = match tl.midi_take_snapshot(&clip_id, take_id.as_deref()) {
         Ok(snapshot) => snapshot,
-        // 连快照都读不到：没有可回的内容，前端只能按错误码报错。
+        // Even the snapshot is unreadable: the frontend reports the error code.
         Err(error) => return serde_json::json!({"ok": false, "error": error}),
     };
     if let Err(error) = hifishifter_kernel::midi_edit::apply_patch(&snapshot.data, &patch) {
@@ -1021,24 +1008,17 @@ pub(super) fn edit_midi_take(
     };
     tl.sync_clip_takes_from_flat();
     state.audio_engine.update_timeline(tl.clone());
-    /*
-     * 【一次提交的终态 = 读回】`edit_midi_take` 返回的 `data` 是写入后的规范化
-     * 内容；再读一次快照，把 `contentHash` 与 `expressionRoundTrip` 一并交给前端。
-     * 前端只认这一份，因此不会出现"写进去的"与"下一笔 CAS 基准"不一致。
-     */
+    // Final state of a commit = read back: `edit_midi_take`'s `data` is the normalized content
+    // after writing; re-read the snapshot and hand `contentHash` and `expressionRoundTrip` to
+    // the frontend, so what was written and the next CAS base cannot disagree.
     let snapshot = match tl.midi_take_snapshot(&clip_id, take_id.as_deref()) {
         Ok(snapshot) => snapshot,
         Err(error) => return serde_json::json!({"ok": false, "error": error}),
     };
-    /*
-     * 【载荷只描述被写的那一条】这份回包此前带的是**全量**时间线：一条 5 万音符的
-     * take 序列化出来是 4–6 MB，而前端只改了其中一条片段。载荷在 WebView 主线程上
-     * 反序列化，所以每一次「改一枚音符」都要搬一遍整个工程 —— 用户只是拖了一下。
-     *
-     * 作用域载荷（`to_payload_scoped`）本来就是为这件事准备的：它只带 `clip_id`
-     * 那一条，其余片段由前端按 id 合并保持引用（见 `helpersTimeline` 的
-     * `scope_clip_ids` 分支）。
-     */
+    // The payload describes only the written clip: a full timeline (a 50k-note take is 4-6 MB)
+    // would be deserialized on the WebView main thread for every note edit. The scoped payload
+    // (`to_payload_scoped`) carries only `clip_id`; the frontend merges by id (see the
+    // `scope_clip_ids` branch of `helpersTimeline`).
     let mut payload = state.timeline_payload_scoped(&tl, std::slice::from_ref(&clip_id));
     payload.project = Some(state.project_meta_payload());
     drop(tl);
@@ -1052,22 +1032,11 @@ pub(super) fn edit_midi_take(
     })
 }
 
-/// 新建 MIDI Clip（空内容仍是 MIDI Take，长度不因无音符变成 0）。
+/// Create a MIDI clip (empty content is still a MIDI take; the length does not become 0).
 ///
-/// # 为什么回包里带 `snapshot` 与 `takeId`
-///
-/// 这条命令也是**空编辑器的物化**入口：用户画下第一枚音符时，前端把那一笔内容
-/// 放进 `init`，于是"建片段"与"写第一笔内容"是同一次状态变更、只经过一个
-/// `checkpoint_timeline` —— 操作记录里因此只有**一条**「新建片段」。
-///
-/// 而前端接着要做的三件事（绑定到哪条 take、内容是什么、时间线怎么变）必须一次
-/// 问清：`takeId` 回答第一件（新片段一定有 active take，猜 null 会让绑定键与
-/// 会话缓存键错开），`snapshot` 回答第二件（省掉一次 `get_midi_take`，也省掉
-/// 轮询），作用域 `payload` 回答第三件（省掉一次全量 `fetchTimeline`）。
-///
-/// 【为什么载荷是**作用域**的】新建片段只改了工程里的一条片段。全量载荷要序列化
-/// 每一条 take 的音符（一条 5 万音符的 take 是 4–6 MB），而前端只需要按 id 合并
-/// 这一条（见 `helpersTimeline` 的 `scope_clip_ids` 分支）。
+/// The reply carries `snapshot`, `takeId` and a **scoped** payload so the frontend gets the
+/// binding, content and timeline change in one call. Details:
+/// docs/backend/src-tauri/commands/midi.md
 pub(super) fn create_midi_clip(
     state: &AppState,
     track_id: Option<String>,
@@ -1089,11 +1058,9 @@ pub(super) fn create_midi_clip(
         };
     tl.sync_clip_takes_from_flat();
     state.audio_engine.update_timeline(tl.clone());
-    /*
-     * 快照必须在 `drop(tl)` 之前读：它是"这条 take 现在是什么"的唯一权威，
-     * 而前端拿它当下一笔写入的 CAS 基准。读不到就不算成功 —— 建出来的片段没有
-     * 可编辑的内容，比一次明确的失败更难查。
-     */
+    // Read the snapshot before `drop(tl)`: it is the sole authority on what the take is now and
+    // the frontend's CAS base for the next write. Unreadable means failure (a clip without
+    // editable content is harder to debug than a clear error).
     let snapshot = match tl.midi_take_snapshot(&clip_id, None) {
         Ok(snapshot) => snapshot,
         Err(error) => return serde_json::json!({"ok": false, "error": error}),
@@ -1112,10 +1079,10 @@ pub(super) fn create_midi_clip(
     })
 }
 
-/// 用新 MIDI 文件替换已有 MIDI Take，保留角色/试听/名称。
+/// Replace an existing MIDI take with a new MIDI file, keeping role/audition/name.
 ///
-/// 与 replace_midi_clip_data 的区别：那条路径写的是旧音高参考镜像，角色会被
-/// 强制成 PitchReference；本路径写 midi_take，并沿用目标 Take 的角色与试听设置。
+/// Unlike replace_midi_clip_data (legacy pitch-reference mirror, forces PitchReference), this
+/// writes midi_take and keeps the target take's role and audition settings.
 pub(super) fn replace_midi_take(
     state: &AppState,
     clip_id: String,
@@ -1201,7 +1168,7 @@ pub(super) fn replace_midi_take(
         merged.name = existing.name.clone();
     }
     let length = merged.effective_length_sec().max(0.1);
-    // 语义是"从文件导入音符"，不是"编辑"—— 撤销列表里应该写「导入 MIDI」。
+    // The semantics is "import notes from a file", not "edit": the undo list shows "Import MIDI".
     state.checkpoint_timeline(&tl, crate::state::HistoryOp::ImportMidi);
     if let Some(clip) = tl.clips.iter_mut().find(|clip| clip.id == clip_id) {
         clip.set_midi_take(merged.clone());
@@ -1228,10 +1195,12 @@ pub(super) fn replace_midi_take(
     payload
 }
 
-/// 设置 / 取消一条 MIDI Take 的**音高来源**（I20）。写权威数据并同步旧镜像。
+/// Set / unset the **pitch source** of a MIDI take (I20); writes the authoritative data and
+/// syncs the legacy mirror.
 ///
-/// `update.pitch_source = None` ⇒ 关掉来源；内容一个音符都不动。
-/// `update.keep_indices` ⇒ 只让这些音符参与派生（其余静音），与来源同一个撤销步。
+/// `update.pitch_source = None` turns the source off without touching notes.
+/// `update.keep_indices` lets only those notes take part in derivation (others muted), in the
+/// same undo step as the source.
 pub(super) fn set_midi_pitch_source(
     state: &AppState,
     request: crate::state::MidiPitchSourceRequest,
@@ -1240,7 +1209,8 @@ pub(super) fn set_midi_pitch_source(
     let take_id = request.take_id.clone();
     let update = request.into_update();
     let mut tl = state.timeline.lock_or_recover();
-    // 【先校验、后 checkpoint】失败（CAS 冲突 / 下标越界）不得留下一个空的撤销步。
+    // Validate first, checkpoint after: a failure (CAS conflict / index out of range) must not
+    // leave an empty undo step.
     if let Err(error) = tl.validate_midi_pitch_source(&clip_id, take_id.as_deref(), &update) {
         return error_payload(&error);
     }
@@ -1255,13 +1225,10 @@ pub(super) fn set_midi_pitch_source(
     payload
 }
 
-/// 「取自 MIDI 片段」：把源片段的 MIDI 内容挂到目标片段的 active take 上（§3.4）。
-///
-/// 【为什么是一条命令】写 take 内容、打开音高参考、刷新派生镜像必须落在**一个**
-/// checkpoint 里。拆成多次 IPC 就是多个撤销步，而用户只做了一次点击。
-///
-/// 【为什么规则是可选的】换一条来源不该把用户调过的通道掩码与压平方式重置成出厂
-/// 默认 —— 那是「我只想换个人唱」，不是「重新配置规则」。
+/// "Take from MIDI clip" (section 3.4): attach the source clip's MIDI content to the target
+/// clip's active take. One command so that writing content, enabling the pitch reference and
+/// refreshing the mirror share one checkpoint. The rules are optional so swapping the source
+/// keeps the user's channel mask and flatten mode.
 pub(super) fn attach_midi_pitch_source(
     state: &AppState,
     clip_id: String,
@@ -1276,7 +1243,8 @@ pub(super) fn attach_midi_pitch_source(
         options,
     };
     let mut tl = state.timeline.lock_or_recover();
-    // 【先校验、后 checkpoint】失败（片段不存在 / 源不是 MIDI）不得留下空的撤销步。
+    // Validate first, checkpoint after: a failure (clip missing / source not MIDI) must not
+    // leave an empty undo step.
     if let Err(error) = tl.validate_attach_midi_pitch_source(&request) {
         return error_payload(&error);
     }
@@ -1303,20 +1271,20 @@ pub(super) fn attach_midi_pitch_source(
 }
 
 ///
-/// 把音高来源**烘焙**成一条独立片段。
-///
-/// 【为什么与"原地当来源"并存】原地是默认（一份数据）；烘焙是"我现在要一份快照，
-/// 之后改源不影响它"。两者都只在用户显式要求时才发生。
+/// **Bake** the pitch source into an independent clip. In-place is the default (one copy of
+/// the data); baking takes a snapshot unaffected by later source edits. Both only happen on
+/// explicit user request.
 pub(super) fn bake_midi_pitch_source(
     state: &AppState,
     request: hifishifter_kernel::state::BakePitchSourceRequest,
 ) -> hifishifter_kernel::models::TimelineStatePayload {
     let mut tl = state.timeline.lock_or_recover();
-    // 【先校验、后 checkpoint】同 `set_midi_pitch_source`：失败的烘焙不留空撤销步。
+    // Validate first, checkpoint after (as `set_midi_pitch_source`): a failed bake leaves no
+    // empty undo step.
     if let Err(error) = tl.validate_bake_midi_pitch_source(&request) {
         return error_payload(&error);
     }
-    // 烘焙也是"来源"这一步：用户看到的是「人声音高线来源」，而不是「编辑 MIDI」。
+    // Baking is a "source" step too: the user sees "vocal pitch line source", not "edit MIDI".
     state.checkpoint_timeline(&tl, crate::state::HistoryOp::EditMidiPitchSource);
     let outcome = match tl.bake_midi_pitch_source(&request, "Pitch Source") {
         Ok(outcome) => outcome,
@@ -1331,7 +1299,7 @@ pub(super) fn bake_midi_pitch_source(
     payload
 }
 
-/// 切换 MIDI Take 的试听开关（只影响监听，不进入导出/渲染）。
+/// Toggle a MIDI take's audition switch (monitoring only; not exported or rendered).
 pub(super) fn set_midi_preview(
     state: &AppState,
     clip_id: String,
@@ -1343,7 +1311,7 @@ pub(super) fn set_midi_preview(
     channels: Option<u16>,
 ) -> hifishifter_kernel::models::TimelineStatePayload {
     let mut tl = state.timeline.lock_or_recover();
-    // 补丁语义：只改传入字段，保留音色/复音数等未传字段。
+    // Patch semantics: only the passed fields change; timbre/polyphony etc. are kept.
     let patch = hifishifter_kernel::midi_take::MidiPreviewPatch {
         enabled: Some(enabled),
         gain_db: gain_db.filter(|gain| gain.is_finite()),
@@ -1367,11 +1335,11 @@ pub(super) fn set_midi_preview(
 }
 
 ///
-/// 直接导出某个 MIDI Take 的复调内容，不做音高曲线压平。
+/// Export a MIDI take's polyphonic content directly, without flattening the pitch curve.
 ///
-/// `note_indices = Some(..)` 时只导出这些下标（"导出选中"）：
-/// tempo map / 拍号 / 调号 / 通道全部原样保留，只在轨道事件里过滤音符 ——
-/// 一个只含选中音符的 .mid 仍然要能在别的 DAW 里按原来的速度播放。
+/// With `note_indices = Some(..)` only those notes are exported ("export selection"); tempo map,
+/// time signature, key signature and channels are kept as-is and only track notes are filtered,
+/// so the .mid still plays at the original speed in other DAWs.
 pub(super) fn export_midi_take(
     state: &AppState,
     clip_id: String,
@@ -1416,14 +1384,11 @@ pub(super) fn export_midi_take(
     }
 }
 
-/// 把某个 MIDI Take 以 Standard MIDI File 写进系统剪贴板。
+/// Write a MIDI take to the system clipboard as a Standard MIDI File.
 ///
-/// 【为什么要和导出共用编码器】"导出 .mid" 与 "复制到 DAW" 必须是同一份字节：
-/// 两条路各写一遍 SMF 编码器，迟早会出现"导出的能往返、复制的不能"。这里走
-/// build_midi_take_bytes —— 与 export_midi_take 逐字节同源。
-///
-/// 【为什么先 drop 锁再写剪贴板】写系统剪贴板可能因为外部程序独占而退避重试
-/// 到 800ms 量级；攥着时间线锁等它，会让播放轮询与所有编辑一起卡住。
+/// Uses `build_midi_take_bytes` (same bytes as `export_midi_take`) so "export .mid" and "copy
+/// to DAW" never diverge. Drop the timeline lock before writing the clipboard: external
+/// processes can hold it exclusively and force back-off retries up to about 800 ms.
 pub(super) fn copy_midi_take(
     state: &AppState,
     clip_id: String,
@@ -1447,7 +1412,7 @@ pub(super) fn copy_midi_take(
     }
 }
 
-/// 把**选区**编码成 SMF 写进系统剪贴板。
+/// Encode the **selection** as SMF and write it to the system clipboard.
 pub(super) fn copy_midi_notes(
     state: &AppState,
     clip_id: String,
@@ -1473,7 +1438,8 @@ pub(super) fn copy_midi_notes(
     }
 }
 
-/// 读系统剪贴板里的 SMF，解析成可粘贴的 take 数据（**不写时间线**）。
+/// Read the SMF on the system clipboard and parse it into pasteable take data (**does not
+/// write the timeline**).
 pub(super) fn paste_midi_notes(state: &AppState, fallback_bpm: Option<f64>) -> serde_json::Value {
     let bytes = match hifishifter_clipboard::read_standard_midi_file() {
         Ok(bytes) => bytes,
@@ -1486,12 +1452,9 @@ pub(super) fn paste_midi_notes(state: &AppState, fallback_bpm: Option<f64>) -> s
     }
 }
 
-/// 读一个 MIDI **文件**，解析成可并入当前 take 的音符（**不写时间线**）。
-///
-/// 【为什么与 `paste_midi_notes` 分开】后者读的是**系统剪贴板**里的 SMF blob ——
-/// 它要求用户先在别处"复制为 MIDI 文件"。而"把这个 .mid 的第二段并进来"没有入口。
-/// 两者共用同一个解析器（`parse_smf_to_take`），因此"多轨合并 / 时间归零 / 通道保留"
-/// 三条行为只有一份实现。
+/// Read a MIDI **file** and parse it into notes mergeable into the current take (**does not
+/// write the timeline**). Separate from `paste_midi_notes` (which reads the clipboard SMF blob);
+/// both share `parse_smf_to_take`, so merge/zeroing/channel behaviours have one implementation.
 pub(super) fn read_midi_file_notes(
     state: &AppState,
     path: String,
@@ -1510,12 +1473,10 @@ pub(super) fn read_midi_file_notes(
     }
 }
 
-/// 一个 MIDI 文件的**摘要**（拖放伪影只需要跨度，不要整份音符）。
-///
-/// 【为什么单独一条命令】伪影的宽度 = 导入之后片段的长度 = 内容跨度（导入默认
-/// `close_leading_gap = true`）。为了两个数把整份音符送到前端，等于每次拖拽都
-/// 传一遍几百 KB 的 JSON —— 而伪影在指针移动时每秒重画几十次。缓存在核心里
-/// （按 `(path, mtime, size)`，8 项），因此同一个文件的几十次询问只解析一次。
+/// **Summary** of a MIDI file (the drag ghost only needs the span, not all notes). The ghost
+/// width equals the imported clip length (content span, default `close_leading_gap = true`),
+/// and it redraws tens of times per second, so the core caches by `(path, mtime, size)` (8
+/// entries) and parses a file once.
 pub(super) fn read_midi_file_summary(
     state: &AppState,
     path: String,
@@ -1529,10 +1490,9 @@ pub(super) fn read_midi_file_summary(
     }
 }
 
-/// 从新的 MIDI 文件中解析音符，替换已有 MIDI clip 的 `midi_note_data`、
-/// `midi_pitch_bends`、`pitch_range` 和时长。
-///
-/// 返回完整的 timeline state payload，以便前端更新 Redux store。
+/// Parse notes from a new MIDI file and replace the existing MIDI clip's `midi_note_data`,
+/// `midi_pitch_bends`, `pitch_range` and duration. Returns the full timeline state payload so
+/// the frontend can update its Redux store.
 pub(super) fn replace_midi_clip_data(
     state: &AppState,
     clip_id: String,
@@ -1550,8 +1510,7 @@ pub(super) fn replace_midi_clip_data(
         clip_id, midi_path, track_indices, fill_gaps, close_leading_gap
     ));
 
-    // 先短暂锁定读取 bpm；MIDI 磁盘解析放在锁外（同 import_midi_to_pitch：
-    // 同步命令持锁解析会冻结主线程与其他所有命令）。
+    // Lock briefly to read bpm; parse the MIDI file outside the lock (as import_midi_to_pitch).
     let project_bpm = {
         let tl = state.timeline.lock_or_recover();
         tl.bpm
@@ -1574,7 +1533,6 @@ pub(super) fn replace_midi_clip_data(
 
     let initial_bpm = parse_result.initial_bpm;
 
-    // ── BPM 重映射 ──
     let import_as_project = import_midi_bpm_as_project.unwrap_or(false);
     if import_as_project {
         set_project_bpm_syncing_tempo_map(&mut tl, initial_bpm);
@@ -1607,7 +1565,6 @@ pub(super) fn replace_midi_clip_data(
 
     let fill = fill_gaps.unwrap_or(false);
 
-    // 合并选中轨道的音符
     let notes: Vec<midi_import::MidiNoteEvent> = {
         let mut all: Vec<_> = if track_indices.is_empty() {
             parse_result.track_notes.into_iter().flatten().collect()
@@ -1673,10 +1630,9 @@ pub(super) fn replace_midi_clip_data(
         })
     };
 
-    // 用文件内容整份替换 = 一次导入（不是"编辑"）。
+    // Replacing with the whole file content is one import (not an "edit").
     state.checkpoint_timeline(&tl, crate::state::HistoryOp::ImportMidi);
 
-    // 找到目标 clip 并替换其 MIDI 数据
     if let Some(clip) = tl.clips.iter_mut().find(|c| c.id == clip_id) {
         clip.name = file_stem;
         clip.length_sec = length_sec;
@@ -1684,11 +1640,11 @@ pub(super) fn replace_midi_clip_data(
         clip.pitch_range = pitch_range;
         clip.source_path = None;
         clip.source_path_relative = None;
-        // 内容整体换成了"新文件的正序音符 [0, length_sec]"（不变式 PN 的源域
-        // 坐标），因此描述**旧内容**的消费参数必须一并归零：否则旧窗口
-        // （例如 `source_start_sec = 3.0`）会与新音符错位，渲染端按窗口求交
-        // 时音高线整体偏移或消失。取值与 `import_midi_as_clip` 的新建路径、
-        // 以及 `glue_pitch_clips` 重新谱写音符时的做法完全一致。
+        // The content is now the new file's notes in order over [0, length_sec] (source-domain
+        // coordinates of invariant PN), so the consumption parameters describing the **old
+        // content** must be zeroed too, or the old window (e.g. `source_start_sec = 3.0`) would
+        // misalign with the new notes and the pitch line shifts or vanishes. Values match the
+        // creation path of `import_midi_as_clip` and `glue_pitch_clips`.
         clip.source_start_sec = 0.0;
         clip.source_end_sec = length_sec;
         clip.playback_rate = 1.0;

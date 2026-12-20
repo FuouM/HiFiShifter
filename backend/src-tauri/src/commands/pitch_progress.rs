@@ -6,7 +6,7 @@ use hifishifter_kernel::sync::{MutexExt, RwLockExt};
 pub(super) fn get_pitch_analysis_progress(
     state: tauri::State<AppState>,
 ) -> Result<Option<PitchProgressPayload>, String> {
-    // 优先返回 pitch_clip 批次进度（包含 clip 名称信息）
+    // Prefer the pitch_clip batch progress (includes the clip name).
     if let Some(batch) = hifishifter_kernel::pitch_clip::get_clip_pitch_batch_progress() {
         return Ok(Some(PitchProgressPayload {
             root_track_id: String::new(),
@@ -18,28 +18,29 @@ pub(super) fn get_pitch_analysis_progress(
         }));
     }
 
-    // 回退到旧的 pitch_analysis_progress（单 clip 路径）。
-    // 毒化恢复与本仓其余锁访问同一策略（一次 panic 不应让这条轮询命令永久失败）。
+    // Fall back to the legacy pitch_analysis_progress (single-clip path). Poison recovery
+    // follows the repo-wide policy (a panic must not make this polling command fail forever).
     let progress = state.pitch_analysis_progress.read_or_recover();
 
     Ok(progress.as_ref().map(PitchProgressPayload::from))
 }
 
-/// 音符分块（GAME / VAD）的独立进度。前端只在参数块工具/显示开启时轮询。
+/// Independent progress of note segmentation (GAME / VAD); polled only while the parameter
+/// block tool/display is on.
 pub(super) fn get_syllable_analysis_progress(
 ) -> Option<hifishifter_kernel::pitch_analysis::SyllableAnalysisProgress> {
     hifishifter_kernel::pitch_analysis::syllable_analysis_progress()
 }
 
-/// 按需读取 per-clip 源音高曲线（独立窗口的 Clip 音高参考线懒加载）。
+/// Read per-clip source pitch curves on demand (lazy loading for satellite windows).
 ///
-/// 主窗口在分析完成后通过 clip_pitch_data 事件把曲线写进 session；卫星窗口
-/// 晚打开时事件已经发生、快照又刻意剔除大数组，因此只能显式向这里要一次。
+/// The main window gets curves via the clip_pitch_data event; a satellite window opened later
+/// missed it and snapshots omit large arrays, so it asks here once.
 pub(super) fn get_clip_pitch_data(
     state: tauri::State<'_, AppState>,
     clip_ids: Vec<String>,
 ) -> serde_json::Value {
-    // 毒化恢复与本仓其余锁访问同一策略（见 commands.rs 的 export_pitch_to_midi）。
+    // Poison recovery follows the repo-wide policy (see export_pitch_to_midi in commands.rs).
     let timeline = state.timeline.lock_or_recover();
     let mut payloads = Vec::new();
     for clip_id in clip_ids {

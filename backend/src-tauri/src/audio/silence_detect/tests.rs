@@ -1,6 +1,6 @@
 use super::*;
 
-/// 写一段 16-bit 单声道 WAV：`amplitude_at(f) >= 0` 给出逐帧幅度（负值即终止）。
+/// Writes a 16-bit mono WAV: `amplitude_at(f) >= 0` is the per-frame amplitude (negative ends it).
 fn write_test_wav(
     dir: &Path,
     name: &str,
@@ -25,7 +25,7 @@ fn write_test_wav(
     path.to_string_lossy().to_string()
 }
 
-/// 音型素材：tone(0..1s) + 静音(1..2s) + tone(2..3s)，44.1kHz 单声道。
+/// Test material: tone(0..1s) + silence(1..2s) + tone(2..3s), 44.1 kHz mono.
 fn write_tone_gap_wav(dir: &Path, name: &str) -> String {
     let sr = 44100.0f64;
     write_test_wav(dir, name, 44100, (3.0 * sr) as usize, move |i| {
@@ -67,7 +67,7 @@ fn detects_silence_between_tones() {
 fn min_silence_filters_short_gaps() {
     let dir = std::env::temp_dir();
     let sr = 44100.0f64;
-    // 30ms 的短气口（低于 100ms 最短静音）不应被切除。
+    // A 30 ms short gap (below the 100 ms minimum silence) must not be cut.
     let path = write_test_wav(&dir, "hsd_short_gap.wav", 44100, (3.0 * sr) as usize, |i| {
         let t = i as f64 / sr;
         if (0.0..1.0).contains(&t) || t >= 1.03 {
@@ -91,7 +91,7 @@ fn padding_shrinks_regions() {
     let regions = analyze_take_silence(&path, 0.0, 3.0, 1.0, false, false, 0.0, 3.0, &o).unwrap();
     assert_eq!(regions.len(), 1);
     let (s, e) = regions[0];
-    // padding 保留在静音内侧：起点后移、终点前移约 50ms。
+    // Padding stays on the silence side: start moves later, end earlier, by about 50 ms.
     assert!(s > 1.0 && (s - 1.0) <= 0.1, "start {s}");
     assert!(e < 2.0 && (2.0 - e) <= 0.1, "end {e}");
     let _ = std::fs::remove_file(&path);
@@ -101,8 +101,8 @@ fn padding_shrinks_regions() {
 fn clip_offset_maps_regions_to_timeline_time() {
     let dir = std::env::temp_dir();
     let path = write_tone_gap_wav(&dir, "hsd_offset.wav");
-    // 源窗口 [0.5, 2.5]（rate=1）：clip 从时间线 10s 开始、长 2s；
-    // 源 [1.0, 2.0] 的静音映射到时间线 [10.5, 11.5]。
+    // Source window [0.5, 2.5] (rate=1): the clip starts at timeline 10 s and is 2 s long;
+    // the source silence [1.0, 2.0] maps to timeline [10.5, 11.5].
     let regions =
         analyze_take_silence(&path, 0.5, 2.5, 1.0, false, false, 10.0, 2.0, &opts()).unwrap();
     assert_eq!(regions.len(), 1, "regions: {regions:?}");
@@ -116,7 +116,7 @@ fn clip_offset_maps_regions_to_timeline_time() {
 fn playback_rate_stretches_silence() {
     let dir = std::env::temp_dir();
     let path = write_tone_gap_wav(&dir, "hsd_rate.wav");
-    // rate = 0.5：源 1s 静音在时间线上占 2s（clip 长度 = 3/0.5 = 6s）。
+    // rate = 0.5: 1 s of source silence takes 2 s on the timeline (clip length = 3/0.5 = 6 s).
     let regions =
         analyze_take_silence(&path, 0.0, 3.0, 0.5, false, false, 0.0, 6.0, &opts()).unwrap();
     assert_eq!(regions.len(), 1, "regions: {regions:?}");
@@ -130,7 +130,7 @@ fn playback_rate_stretches_silence() {
 fn reversed_take_maps_via_anchor_window() {
     let dir = std::env::temp_dir();
     let path = write_tone_gap_wav(&dir, "hsd_reversed.wav");
-    // 倒放窗口 [0,3]：时间线 t 播放源 3−t；源静音 [1,2] → 时间线 [1,2]。
+    // Reversed window [0,3]: timeline t plays source 3-t; source silence [1,2] -> timeline [1,2].
     let regions =
         analyze_take_silence(&path, 0.0, 3.0, 1.0, true, false, 0.0, 3.0, &opts()).unwrap();
     assert_eq!(regions.len(), 1, "regions: {regions:?}");

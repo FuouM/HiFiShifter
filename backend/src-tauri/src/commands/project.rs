@@ -17,9 +17,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use tauri::{State, Window};
 
-/// 归一化音阶键名。清单只有一份，在 `hifishifter_kernel::state::model` 里 ——
-/// 此前 App 与插件各抄了一份，改一处就会让两边接受的取值分叉。
-/// 工程保存格式。格式由用户在应用内显式选择；路径扩展名只做校验/补全。
+/// Project save format. The user picks it explicitly in the app; the path extension is only
+/// validated/completed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ProjectSaveFormat {
     Hshp,
@@ -28,7 +27,7 @@ pub(crate) enum ProjectSaveFormat {
 }
 
 impl ProjectSaveFormat {
-    /// 对话框里可以一次性列出的全部保存格式（顺序即菜单顺序）。
+    /// Every format the dialog can list at once (order is the menu order).
     const ALL: [Self; 3] = [Self::Hshp, Self::Json, Self::Zip];
 
     pub(crate) fn parse(raw: &str) -> Option<Self> {
@@ -117,6 +116,7 @@ fn serialize_project_file_for_format(
     }
 }
 
+/// Normalize a scale key. The accepted list lives only in `hifishifter_kernel::state::model`.
 fn normalize_scale_key(raw: &str) -> String {
     hifishifter_kernel::state::model::normalize_scale_key(raw)
 }
@@ -163,8 +163,7 @@ fn normalize_beats_per_bar(raw: u32) -> u32 {
     raw.clamp(1, 32)
 }
 
-/// 归一化网格取值。清单只有一份，在 `TimelineSnapSettings` 里 ——
-/// 此前 App 与插件各抄了一份，改一处就会让两边接受的取值分叉。
+/// Normalize a grid size. The accepted list lives only in `TimelineSnapSettings`.
 fn normalize_grid_size(raw: &str) -> String {
     config::TimelineSnapSettings::normalize_grid_size(raw)
 }
@@ -237,7 +236,7 @@ fn is_hifishifter_project_path(path: &Path) -> bool {
 }
 
 fn save_on_save_backup_path(path: &Path) -> PathBuf {
-    // 保留原文件名与扩展名，在其后追加 "-bak"，例如：
+    // Keep the file name and extension and append "-bak", e.g.:
     // "project.hshp" -> "project.hshp-bak"
     // "project.hsp"  -> "project.hsp-bak"
     if let Some(file_name) = path.file_name().and_then(|s| s.to_str()) {
@@ -248,7 +247,7 @@ fn save_on_save_backup_path(path: &Path) -> PathBuf {
             return PathBuf::from(backup_name);
         }
     }
-    // fallback: 保持兼容旧实现
+    // fallback: matches the old behavior
     path.with_extension("hshp-bak")
 }
 
@@ -299,7 +298,7 @@ pub(crate) fn sanitize_file_name_segment(raw: &str) -> String {
 }
 
 fn resolve_documents_dir(state: &AppState) -> Option<PathBuf> {
-    // 同 `commands/synth.rs`：移动端指向用户可见的目录（`platform::paths::documents_dir`）。
+    // Same as `commands/synth.rs`: mobile uses the user-visible `platform::paths::documents_dir`.
     if let Some(handle) = state.app_handle.get() {
         if let Some(dir) = crate::platform::paths::documents_dir(handle) {
             return Some(dir);
@@ -399,12 +398,8 @@ fn resolve_timed_backup_output_path(
     Ok((output_path, fallback_used))
 }
 
-/// 写临时文件并**刷到盘**；改名交给调用方（有的要先轮转 `.old` 再改名）。
-///
-/// 【为什么必须 sync_all】改名只是元数据操作：数据没刷到盘就改名，断电后可能留下
-/// 一个空（或截断）的新文件 —— 而工程文件是用户的唯一资产，`.old` 回滚只在
-/// "目标不存在"时才触发（见 `restore_rotated_project_backup`），空文件不在它的
-/// 恢复范围内。与 host-link 工作区的 `write_bytes_atomic`（`workspace.rs`）同一纪律。
+/// Writes a temp file and fsyncs it; the caller does the rename (some rotate `.old` first).
+/// Why `sync_all` is required: docs/backend/src-tauri/commands/project.md.
 fn write_tmp_file_fsynced(tmp_path: &Path, bytes: &[u8]) -> Result<(), String> {
     let mut file =
         fs::File::create(tmp_path).map_err(|e| format!("Failed to write {:?}: {}", tmp_path, e))?;
@@ -496,15 +491,8 @@ fn atomic_write_project_snapshot_to_path(
     Ok(())
 }
 
-/// 保存时把"当前生效的拉伸设置"固化成具体值。
-///
-/// 【为什么保存要固化】这两个字段在工程文件里曾是"覆盖值；None = 继承全局"。
-/// 于是工程**根本不携带**渲染口径：换一台机器、换一个人的全局默认，同一份工程
-/// 听到与渲染出来的都不一样。工程必须自带它的决定。
-///
-/// 【为什么"None 读全局"的运行时语义不一起改】旧文件与"从未保存过的新工程"里
-/// 仍是 None，读时回退全局是既有行为；改它需要一次工程文件版本迁移。这里先保证
-/// **任何一次保存**都会写出具体值 —— 保存过的工程从此自洽，历史文件保持原样。
+/// On save, pins the currently effective stretch settings to concrete values.
+/// Rationale: docs/backend/src-tauri/commands/project.md.
 fn pinned_stretch_settings(
     algorithm_override: Option<hifishifter_kernel::time_stretch::UserStretchAlgorithm>,
     mel_override: Option<bool>,
@@ -570,14 +558,8 @@ pub(crate) fn build_project_file_snapshot(
     pf.custom_scale = custom_scale;
     pf.notes_markdown = notes_markdown;
     pf.notebook_assets = notebook_assets;
-    // ── 拉伸设置：保存时**固化成具体值** ────────────────────────────────
-    //
-    // 【为什么必须固化】这两个字段此前是"工程覆盖；None = 继承全局"。于是工程文件
-    // 根本不携带这个决定：用户 A 做好工程发给 B，B 的全局默认不同 ⇒ 同一份工程
-    // 听到的、渲染出来的都不一样。工程必须自带它的渲染口径。
-    //
-    // 运行时语义不变（None 仍读全局），但**任何一次保存都会把当时生效的值写进去**，
-    // 于是"保存过的工程"从此自洽；未保存过的旧文件仍旧按全局回退（历史无法追溯）。
+    // Stretch settings are pinned to concrete values on every save (see
+    // `pinned_stretch_settings`); runtime semantics (None reads the global) are unchanged.
     let (pinned_algorithm, pinned_mel) = pinned_stretch_settings(
         stretch_algorithm_override,
         hifigan_mel_stretch_override,
@@ -585,7 +567,7 @@ pub(crate) fn build_project_file_snapshot(
     );
     pf.synth_config.stretch_algorithm_override = Some(pinned_algorithm);
     pf.synth_config.hifigan_mel_stretch_override = Some(pinned_mel);
-    // 工程级开关：是否随工程保存 UNDO 数据（与全局「新建工程默认值」相互独立）。
+    // Per-project switch: save UNDO data with the project (independent of the global default).
     pf.save_undo_history = save_undo_history;
     pf
 }
@@ -641,8 +623,8 @@ fn save_project_archive_to_zip_inner(
     let project_entry_name = normalize_relative_path(&format!("{}.hshp", project_name));
     let archive_project_virtual_path = PathBuf::from(&project_entry_name);
 
-    // 归档前按正文引用清理未引用条目：附件字节内嵌在工程文件里，随内嵌的
-    // .hshp 一起进压缩包，不需要额外打包附件目录。
+    // Prune unreferenced notebook entries before archiving; attachment bytes are embedded in
+    // the .hshp, so no extra attachment directory is packed.
     let pruned = state.prune_notebook_assets();
     if pruned > 0 {
         log::info!("[notebook] 归档前清理了 {pruned} 条未引用附件");
@@ -689,12 +671,11 @@ fn save_project_archive_to_zip_inner(
 
             let abs_path = PathBuf::from(&source_path);
             if !abs_path.is_absolute() || !abs_path.exists() {
-                // 文件缺失/非绝对路径 ⇒ 无法内嵌进压缩包，跳过即可。
+                // Missing file / non-absolute path: cannot embed in the archive, skip.
                 //
-                // **但绝不能把 `source_path` 置空**：这个 timeline 就是写进归档的
-                // 那份工程，置空等于把媒体引用彻底抹掉 —— 之后打开该归档时这些
-                // Take 变成"没有音频源"，用户听不见声音、扫描也永远找不到候选。
-                // 保留原路径，文件一旦回到原位即可自动恢复。
+                // Never clear `source_path`: this timeline is what gets written to the archive,
+                // so clearing erases the media reference and the Takes open with no audio
+                // source. Keep the original path; it recovers once the file is back.
                 archive_logs.push(format!(
                     "Skip missing or non-absolute source (kept as-is): {} (clip={}, take={})",
                     source_path, clip.id, take.id
@@ -745,8 +726,8 @@ fn save_project_archive_to_zip_inner(
     }
 
     let bytes = serialize_project_file_for_path(&pf, Path::new(&project_entry_name))?;
-    // 操作记录：与内嵌工程文件同级（`<工程名>.hshp-UNDO`），一并打进压缩包
-    // （设置关闭 / 无历史时为 None，静默跳过）。
+    // Undo history: stored next to the embedded project file (`<name>.hshp-UNDO`) in the
+    // archive (None when the setting is off or there is no history; skipped silently).
     let undo_entry_name = normalize_relative_path(&format!(
         "{project_entry_name}{}",
         crate::commands::undo_history_file::UNDO_FILE_SUFFIX
@@ -754,14 +735,14 @@ fn save_project_archive_to_zip_inner(
     used_zip_paths.insert(undo_entry_name.clone());
     let undo_bytes = crate::commands::undo_history_file::serialize_undo_history(state);
 
-    // 为了保证保存的原子性，先写入临时文件，成功后再重命名为最终路径。
+    // Atomic save: write a temp file, then rename it to the final path.
     let tmp_path = {
         let ext = zip_path.extension().and_then(|s| s.to_str()).unwrap_or("");
         if ext.is_empty() {
-            // 没有扩展名的情况，直接追加后缀
+            // No extension: append the suffix directly.
             zip_path.with_extension("tmp_save")
         } else {
-            // 保留原有扩展名，并追加 .tmp_save 后缀，例如 .zip.tmp_save
+            // Keep the extension and append .tmp_save, e.g. .zip.tmp_save.
             let new_ext = format!("{}.tmp_save", ext);
             zip_path.with_extension(new_ext)
         }
@@ -775,7 +756,7 @@ fn save_project_archive_to_zip_inner(
             .map_err(|e| e.to_string())?;
         zip.write_all(&bytes).map_err(|e| e.to_string())?;
 
-        // 操作记录条目：与上面的工程文件同级，属于同一个归档。
+        // Undo-history entry: sibling of the project file above, same archive.
         if let Some(undo_bytes) = undo_bytes.as_ref() {
             zip.start_file(undo_entry_name.clone(), crate::zip_util::options_now())
                 .map_err(|e| e.to_string())?;
@@ -786,9 +767,9 @@ fn save_project_archive_to_zip_inner(
         for (source_path, zip_entry) in &source_to_entry {
             if !written_entries.insert(zip_entry.clone()) {
                 continue;
-            } // 使用流式写入，避免将整个文件读入内存。
+            } // Stream the write instead of reading the whole file into memory.
             let mut src_file = fs::File::open(source_path).map_err(|e| e.to_string())?;
-            // 保留媒体文件的修改时间等元数据（并允许 >4GiB 的大录音走 ZIP64）。
+            // Keep media mtime etc. (and allow >4 GiB recordings via ZIP64).
             zip.start_file(
                 zip_entry,
                 crate::zip_util::options_for_large_source(Path::new(source_path)),
@@ -816,15 +797,15 @@ fn save_project_archive_to_zip_inner(
         zip.write_all(log_text.as_bytes())
             .map_err(|e| e.to_string())?;
 
-        // 确保 ZipWriter 正常完成写入并刷新到底层文件。
+        // Make sure the ZipWriter finishes and flushes to the underlying file.
         zip.finish().map_err(|e| e.to_string())?;
         Ok(())
     })();
 
     match write_result {
         Ok(()) => {
-            // 写入成功后，用可回滚的方式替换最终 zip 文件，兼容 Windows 上目标已存在时
-            // `fs::rename` 不能直接覆盖的问题。
+            // Replace the final zip with a rollback-able swap (Windows `fs::rename` cannot
+            // overwrite an existing target).
             let backup_path = {
                 let file_name = zip_path
                     .file_name()
@@ -879,7 +860,7 @@ fn save_project_archive_to_zip_inner(
             }
         }
         Err(e) => {
-            // 写入失败，尝试清理临时文件，然后返回原始错误。
+            // Write failed: try to remove the temp file, then return the original error.
             let _ = fs::remove_file(&tmp_path);
             return Err(e);
         }
@@ -888,19 +869,10 @@ fn save_project_archive_to_zip_inner(
     Ok(get_timeline_state_from_ref(state))
 }
 
-/// 把「未保存会话」里的导入素材搬进**工程素材目录**，并改写时间线里的绝对路径。
-///
-/// 【为什么必须在构造快照之前】`prepare_source_paths_for_save` 会按
-/// `take.source_path` 计算 `source_path_relative`。路径不先改对，写进工程的就是指向
-/// 临时会话目录（或一台机器上的绝对路径）的相对路径 —— 下次打开必然缺文件，而
-/// 那时用户已经删掉了原来的会话。
-///
-/// 【为什么改写 take 之后还要 apply_to_clip】`Clip` 上的媒体字段是 active take 的
-/// **内存投影**，而保存路径的第一步是 `sync_clip_takes_from_flat()`（投影 → take）。
-/// 只改 take 不改投影，那次同步会把旧路径写回来。
-///
-/// 失败只记日志：素材没搬走时工程仍然保存得下来（路径留在会话目录里，文件还在），
-/// 而"因为搬不动一个音频文件就拒绝保存工程"是不可接受的。
+/// Moves imported media of an "unsaved session" into the project media directory and
+/// rewrites the absolute paths in the timeline. Must run before the snapshot is built.
+/// Failures are only logged; saving the project must not be refused over one audio file.
+/// Rationale: docs/backend/src-tauri/commands/project.md.
 fn adopt_unsaved_media(state: &AppState, project_path: &Path) {
     let Some(session_dir) = state.import_session_dir() else {
         return;
@@ -970,18 +942,15 @@ pub(crate) fn save_project_to_path_inner(
     let path = resolve_project_save_path(PathBuf::from(&project_path), format)?;
     let project_path = path.display().to_string();
     let name = project_name_from_path(&path);
-    // 先把未保存会话的素材收进工程素材目录：这一步会改写 take.source_path，
-    // 必须在任何"按路径生成相对路径"的步骤之前。
+    // Adopt unsaved-session media first: it rewrites take.source_path, so it must precede
+    // every step that derives relative paths.
     adopt_unsaved_media(state, &path);
-    // 记事本附件：按正文引用清理未引用条目，再构建快照 —— 顺序不能反，
-    // 否则登记表里还留着已被删掉的条目（字节内嵌在工程文件里，随之一起变大）。
+    // Notebook attachments: prune unreferenced entries before building the snapshot (do not
+    // reorder), or deleted entries stay in the registry and bloat the project file.
     crate::commands::notebook::prepare_assets_for_save(state);
-    // 【快照基线要在快照之前取】序列化 + fsync + rename 可能耗时数秒；期间用户的
-    // 编辑（时间线打点、记事本、工程元数据）会再次置脏 —— 它们**不在已写出的
-    // 文件里**。与 link_bridge::submit 同一条纪律：只有"写出去的就是现在的"才
-    // 允许清 dirty，否则关闭窗口时"未保存修改"的提示被静默吞掉，编辑随进程
-    // 退出丢失。基线取在快照前：基线与快照之间挤进来的编辑宁可让 dirty 多留
-    // 一轮（再存一次即清），也不能误清。
+    // Take the snapshot baseline BEFORE the snapshot: edits made while serializing/writing
+    // are not in the written file, so dirty may only be cleared if nothing advanced since
+    // the baseline (same rule as link_bridge::submit). See the docs page.
     let saved_timeline_version = state.timeline_version.load(Ordering::Acquire);
     let saved_content_fingerprint = {
         let p = state.project.lock_or_recover();
@@ -998,7 +967,7 @@ pub(crate) fn save_project_to_path_inner(
             None
         };
 
-    // 使用原子保存，防止程序崩溃或断电导致工程文件损坏
+    // Atomic save: a crash or power loss must not corrupt the project file.
     let tmp_path = path.with_extension("tmp_save");
     let write_result: Result<(), String> = (|| {
         write_tmp_file_fsynced(&tmp_path, &bytes)?;
@@ -1018,9 +987,9 @@ pub(crate) fn save_project_to_path_inner(
         let mut p = state.project.lock_or_recover();
         p.name = name;
         p.path = Some(project_path.clone());
-        // 【清脏的前提是快照仍然是最新内容】见上方的基线说明：代次或内容指纹
-        // 在快照后前进过，就说明有编辑不在已写出的文件里 —— 保留 dirty。
-        // name/path 本身不计入（保存就是要改它们，见 project_content_fingerprint）。
+        // Clear dirty only if the snapshot is still current (see the baseline note above):
+        // if the generation or fingerprint advanced, keep dirty. name/path do not count
+        // (see project_content_fingerprint).
         let timeline_stable =
             state.timeline_version.load(Ordering::Acquire) == saved_timeline_version;
         let content_stable =
@@ -1036,10 +1005,10 @@ pub(crate) fn save_project_to_path_inner(
         update_window_title(window, &p.name, p.dirty);
     }
 
-    // 持久化最近工程列表
+    // Persist the recent-projects list
     save_recent_projects(state);
 
-    // 工程身份（缓存归属）+ "仅保存工程时落盘"模式的批量提交。
+    // Project identity (cache ownership) + batch commit for the "persist on project save" mode.
     render_cache::set_current_project_id(render_cache::project_id_for_path(Some(&project_path)));
     render_cache::flush_pending();
 
@@ -1092,17 +1061,8 @@ pub(super) fn run_timed_auto_backup(
     }
 }
 
-/// 工程切换时按 clip 失效所有派生缓存。
-///
-/// 【为什么必须对**旧**工程的 clip 调用】这些缓存的 key 只含 clip_id（渲染参数进
-/// 哈希，但 map 键本身不含工程身份），条目只在收到该 clip_id 的失效请求时才移除。
-/// 切换工程后旧 clip_id 再不会出现，其渲染 PCM / 共振峰结果只能等 LRU 或字节预算
-/// 压力才被动逐出 —— 长素材下整 clip 渲染 PCM 可达数百 MB。
-///
-/// 【为什么不用"整体清空"代替】`pending_rendered_keys` 的语义要求按需移除：一刀切
-/// 清空会让传输层把已渲染的 clip 视为未渲染而重新冻结（见
-/// `synth_clip_cache::invalidate_clip_all_caches` 的文档注释）。沿用既有按 clip 路径
-/// 即可同时满足"清得干净"与"不误伤垫音语义"。
+/// Invalidates all derived caches for one clip on a project switch. Call it for clips of the
+/// OLD project; why, and why not clear everything: docs/backend/src-tauri/commands/project.md.
 fn switch_safety_invalidate_clip_caches(clip_id: &str) {
     synth_clip_cache::invalidate_clip_all_caches(clip_id);
     hifishifter_kernel::formant_cache::invalidate_formant_cache_for_clip(clip_id);
@@ -1112,27 +1072,26 @@ pub(super) fn new_project(
     state: State<'_, AppState>,
     window: Window,
 ) -> models::TimelineStatePayload {
-    // 切换/新建工程前必须中断旧工程的后台预渲染，避免旧渲染继续写入缓存。
+    // Cancel the old project's background pre-render first so it cannot keep writing caches.
     let _ = crate::commands::playback::cancel_background_render(state.app_handle.get());
-    // 同时作废在途的声道扫描：工程文件里 clip/take id 复用是常态，旧工程的
-    // 扫描线程若不拦下，会把结论写进新工程的同 id Take。
+    // Also invalidate in-flight channel scans: clip/take ids are routinely reused across
+    // project files, so an old scan would write its result into a same-id Take.
     crate::commands::channel_scan::bump_generation();
-    // 音高分析缓存（音高曲线 + 逐帧电平）按源文件内容签名索引，跨工程没有语义。
-    // 不清则旧工程的曲线常驻：长素材单条可达数 MB，且条目数上限 4096 —— 这是
-    // "切换工程内存不释放"的主因。此调用同时递增分析代次，让在途线程放弃。
+    // Pitch-analysis cache (curve + per-frame level) is keyed by source content signature and
+    // meaningless across projects; entries reach several MB (cap 4096), so clear it. This also
+    // bumps the analysis generation so in-flight threads give up.
     crate::commands::pitch_cache::clear_pitch_analysis_caches();
     {
         let mut tl = state.timeline.lock_or_recover();
-        // 旧工程的整 clip 渲染缓存也必须失效：`new_project` 此前完全不清理，
-        // 而 `open_project` 只对本工程（新）的 clip id 做失效，方向是反的 ——
-        // 旧 clip_id 再不会收到失效请求，其渲染 PCM 只能等 LRU 压力才逐出。
+        // The old project's whole-clip render caches must be invalidated too: old clip_ids
+        // never receive another invalidation request.
         for clip in &tl.clips {
             switch_safety_invalidate_clip_caches(&clip.id);
         }
         *tl = crate::state::TimelineState::default();
         state.audio_engine.update_timeline(tl.clone());
-        // 新工程从 0 起播：引擎位置不随 update_timeline 自动归零（那是"停止"
-        // 语义的一部分，已不再清零），必须显式定位。
+        // The new project starts at 0: update_timeline no longer zeroes the engine position,
+        // so seek explicitly.
         state.audio_engine.seek_sec(0.0);
     }
     state.clear_history();
@@ -1149,11 +1108,11 @@ pub(super) fn new_project(
         p.grid_size = "1/4".to_string();
         p.stretch_algorithm_override = None;
         p.hifigan_mel_stretch_override = None;
-        // 新工程取全局默认（默认开启）；打开工程时总是尝试读取 UNDO 数据。
+        // New projects take the global default (on); opening always tries to read UNDO data.
         p.save_undo_history = state.ui_settings_snapshot().save_undo_history_by_default;
     }
-    // 记事本附件随工程一起清空：登记表归零、落点退回暂存目录、暂存目录清空。
-    // 必须在上面的锁释放之后调用（reset 内部自己加锁）。
+    // Clear notebook attachments too (registry, drop target, staging dir). Call after the
+    // locks above are released: reset takes its own lock.
     state.reset_notebook_assets();
     sync_runtime_stretch_settings(state.inner());
     {
@@ -1162,7 +1121,7 @@ pub(super) fn new_project(
         state.audio_engine.update_timeline(tl.clone());
     }
     update_window_title(&window, "Untitled", false);
-    // 新工程无路径 → 缓存归属为"未知"（0）：不会被"清理当前工程"误删其它工程。
+    // No path: cache owner is "unknown" (0), so "clear current project" cannot delete others.
     render_cache::set_current_project_id(0);
     get_timeline_state(state)
 }
@@ -1172,7 +1131,8 @@ pub(super) fn open_project_dialog(app: &tauri::AppHandle) -> serde_json::Value {
         .add_filter("HiFiShifter Project", &["hshp", "hsp"])
         .add_filter("HiFiShifter Backup Project", &["hshp-bak", "hsp-bak"])
         .add_filter("JSON Project", &["json"])
-        // 工程是文档，不是素材：移动端收编进 imports/，不污染媒体面板。
+        // A project is a document, not media: mobile files it under imports/ so the media
+        // panel stays clean.
         .set_import_target(crate::platform::paths::ImportTarget::Document)
         .pick_file(app);
     match picked {
@@ -1189,14 +1149,14 @@ pub(super) fn open_project(
     project_path: String,
     force: Option<bool>,
 ) -> models::OpenProjectPayload {
-    // 打开新工程前先取消旧工程的后台预渲染，防止旧渲染在替换 timeline/清缓存
-    // 期间继续执行并污染新工程的缓存。
+    // Cancel the old project's background pre-render before opening, so it cannot pollute the
+    // new project's caches while the timeline is replaced and caches are cleared.
     let _ = crate::commands::playback::cancel_background_render(state.app_handle.get());
-    // 同时作废在途的声道扫描（同 new_project 的理由：clip/take id 会复用）。
+    // Invalidate in-flight channel scans too (same reason as new_project: ids are reused).
     crate::commands::channel_scan::bump_generation();
     let path = PathBuf::from(&project_path);
-    // 读取字节流，自动检测 MessagePack（v3）或 JSON（v1/v2 兼容）格式。
-    // 读取失败不再静默当作空文件：把 io 错误带回给前端展示。
+    // Read the bytes; auto-detect MessagePack (v3) or JSON (v1/v2). Read errors are returned
+    // to the frontend instead of being treated as an empty file.
     let bytes = match fs::read(&path) {
         Ok(b) => b,
         Err(e) => {
@@ -1211,8 +1171,8 @@ pub(super) fn open_project(
             };
         }
     };
-    // 先只读取版本号：即使未来版本工程因结构变化而无法完整解析，
-    // 也能在尝试加载前给出明确的“可能不兼容”警告。
+    // Read only the version first: even if a future-version project cannot be fully parsed,
+    // we can warn "may be incompatible" before loading.
     let project_file_version = read_project_file_version(&bytes).unwrap_or(0);
     if project_file_version > CURRENT_PROJECT_FILE_VERSION && !force.unwrap_or(false) {
         let mut payload = get_timeline_state(state);
@@ -1243,26 +1203,23 @@ pub(super) fn open_project(
         };
     };
 
-    // 反序列化 → 会话可用：解析源路径、物化 active take 投影（音频元数据）、
-    // 补齐运行时文件元数据、完成版本迁移。工程打开与 `-UNDO` 读取共用同一
-    // 套规则（见 finalize_timeline_for_session），避免两条恢复路径漂移。
+    // Deserialize, then make session-ready: resolve source paths, materialize the active take
+    // projection, fill runtime file metadata, migrate versions. Project open and `-UNDO`
+    // reads share these rules (finalize_timeline_for_session) so the paths cannot drift.
     let (finalized_timeline, missing_files) =
         finalize_timeline_for_session(pf.timeline, &path, pf.version);
     pf.timeline = finalized_timeline;
 
-    // 打开工程时清除所有渲染缓存，确保旧的预渲染结果不会影响新的播放。
-    // 这是修复"音高分析未完成时播放导致音高编辑不生效"问题的关键步骤。
+    // Clear all render caches on open so stale pre-renders cannot affect new playback.
     log::info!("[open_project] Clearing all render caches before loading project...");
-    // 音高分析缓存：按源文件内容签名索引，跨工程没有语义，且单条可达数 MB。
-    // 同时递增分析代次，让仍在为旧工程跑的分析线程放弃结果（否则它们会在
-    // 切换之后往全局缓存里写入一条新工程永远不可达、也无人清理的条目）。
+    // Pitch-analysis cache: meaningless across projects. Also bump the analysis generation so
+    // threads still running for the old project drop their results.
     crate::commands::pitch_cache::clear_pitch_analysis_caches();
-    // hnsep 分离缓存键只含 clip_id+采样率+样本数：换工程后同 id/等长 clip
-    // 会命中上一个工程的 stems，必须一并清空（低频操作，整体清空可接受）。
+    // The hnsep cache key is only clip_id+rate+samples: a same-id, same-length clip would hit
+    // the previous project's stems, so clear it (rare, full clear is fine).
     hifishifter_kernel::hnsep_onnx::clear_separation_cache();
-    // 【方向】必须失效**旧**工程（`state.timeline`）的 clip，而不是即将载入的
-    // `pf.timeline` 的 clip。这些缓存按 clip_id 索引且只在收到失效请求时移除；
-    // 失效新工程的 id 是空操作（新 clip 尚未渲染），旧 id 则永远收不到请求。
+    // Invalidate the OLD project's clips (`state.timeline`), not those of the incoming
+    // `pf.timeline`: caches are keyed by clip_id and only removed on request.
     {
         let old_timeline = state.timeline.lock_or_recover();
         for clip in &old_timeline.clips {
@@ -1273,18 +1230,18 @@ pub(super) fn open_project(
     {
         let mut tl = state.timeline.lock_or_recover();
         *tl = pf.timeline.clone();
-        // 归一化轨道顺序（历史工程文件的 order 字段可能陈旧/冲突：
-        // Vec 顺序 == 显示顺序的单一事实来源，加载即自愈）。
+        // Normalize track order (old files may have stale/conflicting `order`; Vec order is
+        // the single source of truth for display order, so loading self-heals).
         tl.normalize_track_vec();
-        // 规范化 Tempo Map（排序/钳制/补 0 位置点），并同步工程基准 BPM。
+        // Normalize the Tempo Map (sort/clamp/add a 0 point) and sync the project base BPM.
         tl.normalize_tempo_map();
         if let Some(points) = tl.tempo_map.as_ref() {
             if let Some(first) = points.first() {
                 tl.bpm = first.bpm.clamp(10.0, 960.0);
             }
         }
-        // 打开工程时为所有含 source_path 的 clip 初始化文件元数据 + 内容指纹，
-        // 用于本会话中的外部文件变更检测。此数据仅在程序运行期间有效，不持久化。
+        // Initialize file metadata + content fingerprint for every clip with a source_path, for
+        // external-change detection this session. Runtime only, not persisted.
         for clip in &mut tl.clips {
             crate::state::TimelineState::populate_clip_file_metadata(clip);
         }
@@ -1297,15 +1254,14 @@ pub(super) fn open_project(
             normalized_use_custom_scale,
             normalized_custom_scale.as_ref(),
         );
-        // 工程文件里的播放头是"打开后应该站的位置"：投影给引擎，使
-        // 「打开工程 → 直接播放」从可见光标起播（引擎是起播的唯一权威，
-        // 它不认识 timeline.playhead_sec）。顺序必须 update → seek：
-        // 两条命令在引擎 worker 的同一个队列里按序执行。
+        // The saved playhead is where the project should open: project it to the engine so
+        // "open, then play" starts from the visible cursor (the engine alone decides the start
+        // position). Order must be update -> seek; both run in order on the engine worker queue.
         let start_sec = tl.playhead_sec.max(0.0);
         state.audio_engine.update_timeline(tl.clone());
         state.audio_engine.seek_sec(start_sec);
     }
-    // Tempo Map 存在时，工程基准拍号同步为 0 位置点的拍号（分子/分母）。
+    // With a Tempo Map, the project time signature follows the 0-point (numerator/denominator).
     let tempo_map_initial_signature = state
         .timeline
         .lock_or_recover()
@@ -1314,11 +1270,10 @@ pub(super) fn open_project(
         .and_then(|points| points.first())
         .map(|first| (first.numerator, first.denominator));
     state.clear_history();
-    // 无论「保存操作记录」设置是否开启都尝试读取：存在伴生文件就恢复历史
-    // （后缀大小写不敏感），读不到则静默保持「无历史」。
-    // 【必须传工程自身的版本号】历史快照的版本迁移（v4→v5 的假立体声折叠）按
-    // 工程版本执行，不能一律按当前版本 —— 否则恢复出的记录跳过迁移，第一次
-    // 撤销会把未折叠的 take 写回时间线。
+    // Always try to read the history regardless of the "save undo history" setting: restore it
+    // if a sibling file exists (suffix case-insensitive), else stay "no history" silently.
+    // Pass the project's own version: snapshot migration (v4->v5 fake-stereo fold) runs by
+    // project version, or the first undo would write unfolded takes back.
     let _ = crate::commands::undo_history_file::load_undo_history(state.inner(), &path, pf.version);
     {
         let mut p = state.project.lock_or_recover();
@@ -1326,7 +1281,7 @@ pub(super) fn open_project(
         p.path = Some(project_path.clone());
         p.dirty = false;
         p.notes_markdown = pf.notes_markdown;
-        // 工程级开关随文件恢复（旧文件缺字段时按默认「保存」）。
+        // The per-project switch is restored from the file (missing field defaults to "save").
         p.save_undo_history = pf.save_undo_history;
         p.base_scale = normalize_scale_key(&pf.base_scale);
         p.custom_scale = normalize_custom_scale(pf.custom_scale);
@@ -1353,29 +1308,27 @@ pub(super) fn open_project(
         }
         update_window_title(&window, &p.name, p.dirty);
     }
-    // 记事本附件：装载登记表（字节随工程文件一起读入，锁已释放）。
+    // Notebook attachments: load the registry (bytes were read with the project; lock released).
     crate::commands::notebook::bind_assets_on_open(state.inner(), pf.notebook_assets.clone());
-    // 渲染缓存的工程归属：用于"仅清理当前工程的缓存"。
+    // Render-cache project owner, for "clear only the current project's cache".
     render_cache::set_current_project_id(render_cache::project_id_for_path(Some(&project_path)));
-    // 防御性修复旧版本工程文件可能存在的“工程音阶与 Tempo Map 初始点分叉”
-    // （早期撤销路径不回写工程记录，保存的文件可能带有不一致的 base_scale）：
-    // 初始点即工程基准记录，加载后以它为准同步工程记录（含 BPM/拍号/音阶）。
+    // Defensive repair of old files whose project scale diverges from the Tempo Map initial
+    // point (early undo paths did not write back the project record): the initial point wins
+    // and the project record (BPM/time signature/scale) is synced to it.
     {
         let mut tl = state.timeline.lock_or_recover();
         let mut p = state.project.lock_or_recover();
         state.sync_project_record_from_tempo_map(&mut tl, &mut p);
     }
     sync_runtime_stretch_settings(state.inner());
-    // 后台声道扫描：把"还没有权威判定档案"的 Take 折叠为单声道。放在这里而不是
-    // `finalize_timeline_for_session` 里同步做，是因为同步全量解码会让大工程在
-    // 打开时冻结分钟级，而任何一次读不到（文件缺失 / 网络盘未挂载）都会因为工程
-    // 随即被保存成 v5 而永久漏判。扫描完成后再请求后台预渲染（折叠会失效渲染
-    // 缓存，反过来做会让先渲染出来的结果全部白做）。
+    // Background channel scan: folds Takes without an authoritative verdict to mono. It is not
+    // done synchronously in `finalize_timeline_for_session`; see the docs page. Request the
+    // background pre-render only after the scan (folding invalidates render caches).
     if let Some(handle) = state.app_handle.get() {
         crate::commands::channel_scan::request_channel_scan(handle);
     }
 
-    // 持久化最近工程列表
+    // Persist the recent-projects list
     save_recent_projects(state.inner());
 
     let mut payload = get_timeline_state(state);
@@ -1416,12 +1369,8 @@ pub(super) fn save_project(
             Some(format.extension().to_string()),
         );
     }
-    // 【移动端：无路径时落进工程库，不弹 SAF】
-    //
-    // 移动端的「保存 / 打开」此前是**不对称**的：保存写死到一个固定目录，
-    // 打开却要用户自己走 SAF 找一个 `.hshp`。用户看不到那个固定目录，于是
-    // 「我保存的工程去哪了」与「我该打开哪个文件」两个问题都回答不了。
-    // 现在保存进库、打开看库；SAF 只留给「从设备导入…」与「导出 / 分享」。
+    // Mobile: with no path, save into the project library instead of showing SAF; SAF is only
+    // for "import from device" and export/share. Why: docs page.
     if crate::platform::is_mobile() {
         let dir = match crate::platform::paths::projects_dir(app) {
             Ok(dir) => dir,
@@ -1444,11 +1393,8 @@ pub(super) fn save_project(
     save_project_as(app, state, window, None, None)
 }
 
-/// 工程库里的一个条目（`list_projects` 的返回元素）。
-///
-/// 【为什么不解析工程内容】20 个几 MB 的 MessagePack 工程逐个解包要 1–2 秒，
-/// 而列表只需要「名字 / 时间 / 大小」。名字取文件名、时间取 mtime —— 三个字段
-/// 全部来自目录元数据，20 个工程在 200ms 内出结果。
+/// Builds the project-library entries (`list_projects` elements) from directory metadata only
+/// (name = file name, time = mtime, size); project contents are not parsed (see docs page).
 fn project_library_entries(dir: &std::path::Path, current: Option<&str>) -> Vec<serde_json::Value> {
     let Ok(read_dir) = std::fs::read_dir(dir) else {
         return Vec::new();
@@ -1490,12 +1436,12 @@ fn project_library_entries(dir: &std::path::Path, current: Option<&str>) -> Vec<
             }),
         ));
     }
-    // 最近修改的排前面：库列表的第一条应当就是用户刚保存的那个。
+    // Newest first: the first entry should be the project the user just saved.
     entries.sort_by_key(|entry| std::cmp::Reverse(entry.0));
     entries.into_iter().map(|(_, value)| value).collect()
 }
 
-/// 在库目录里取一个不冲突的工程路径（`名字.hshp` → `名字 (2).hshp` → …）。
+/// Picks a non-colliding project path in the library dir (`name.hshp` -> `name (2).hshp` ...).
 fn unique_project_path(dir: &std::path::Path, name: &str) -> std::path::PathBuf {
     let sanitized: String = name
         .chars()
@@ -1521,10 +1467,8 @@ fn unique_project_path(dir: &std::path::Path, name: &str) -> std::path::PathBuf 
     candidate
 }
 
-/// 列出工程库（移动端的「打开工程」入口）。
-///
-/// 桌面也注册这条命令（无副作用）：它只是列一个目录，桌面用户看不到这个入口，
-/// 但让两个形态共享同一条命令，比在 invoke 表里按形态注册要少一处分叉。
+/// Lists the project library (mobile "open project" entry). Also registered on desktop
+/// (no side effects) so both builds share one command instead of forking the invoke table.
 pub(super) fn list_projects(
     app: &tauri::AppHandle,
     state: State<'_, AppState>,
@@ -1556,10 +1500,8 @@ fn default_project_save_name(state: &AppState) -> String {
     }
 }
 
-/// 保存对话框的过滤器表。
-///
-/// `None` = 用户还没决定格式（「保存 / 另存为」）：列出全部可保存格式，最终格式由
-/// 所选路径的扩展名决定。`Some(_)` = 「另存为其他格式」：只带该格式的单一过滤器。
+/// Filter table of the save dialog. `None` = format not chosen yet: list all savable formats
+/// (the path extension decides). `Some(_)` = "save as other format": that format only.
 fn project_save_filters(
     format: Option<ProjectSaveFormat>,
 ) -> Vec<(&'static str, &'static [&'static str])> {
@@ -1588,12 +1530,10 @@ fn project_save_dialog(
     dialog.set_file_name(format!("{}.{}", stem, extension))
 }
 
-/// 解析保存对话框的格式偏好。
-///
-/// 缺省（`None`）**不再**锁定成 `.hshp`：普通保存 / 另存为必须能在同一个对话框里
-/// 存成任意受支持格式。macOS 的 `NSSavePanel` 没有"文件类型"下拉框，但 rfd 会把
-/// 所有过滤器的扩展名合并进 `allowedFileTypes`，因此三项扩展名都可达；Windows
-/// 则显示可切换的过滤器下拉。
+/// Parses the save-dialog format preference. `None` must not lock to `.hshp`: plain save /
+/// save-as must allow any supported format. macOS `NSSavePanel` has no file-type dropdown, but
+/// rfd merges all filter extensions into `allowedFileTypes`, so all three are reachable;
+/// Windows shows a switchable filter dropdown.
 fn resolve_save_dialog_format(raw: Option<&str>) -> Result<Option<ProjectSaveFormat>, ()> {
     match raw {
         None => Ok(None),
@@ -1644,8 +1584,8 @@ pub(super) fn save_project_as(
     match picked {
         None => serde_json::json!({"ok": true, "canceled": true}),
         Some(path) => {
-            // 未预设格式时（普通保存 / 另存为）由路径扩展名决定；预设格式时保持
-            // 「另存为其他格式」选定的那一项，扩展名不符会在 save_project_to_path 报错。
+            // No preset format: the path extension decides. Preset format: keep the one chosen
+            // for "save as other format"; a mismatching extension errors in save_project_to_path.
             let format = format.unwrap_or_else(|| ProjectSaveFormat::from_path(&path));
             save_project_to_path(
                 state,
@@ -1659,10 +1599,12 @@ pub(super) fn save_project_as(
     }
 }
 
-/// 读取目标路径已有 HiFiShifter 工程文件的版本号（仅当目标确实是工程文件时）。
+/// Reads the version of an existing HiFiShifter project file at the target path (only if the
+/// target really is one).
 ///
-/// - 目标不存在、不是工程文件或读取失败时返回 `None`（无需覆盖警告）。
-/// - ZIP 归档是打包容器而非直接的工程文件，跳过检查。
+/// - Returns `None` if the target is missing, not a project file, or unreadable (no overwrite
+///   warning needed).
+/// - ZIP archives are containers, not project files; the check is skipped.
 fn detect_save_target_version_conflict(path: &Path) -> Option<u32> {
     if !path.exists() {
         return None;
@@ -1684,8 +1626,9 @@ fn detect_save_target_version_conflict(path: &Path) -> Option<u32> {
     read_project_file_version(&bytes)
 }
 
-/// 保存到指定路径；若目标已存在版本不同的 HiFiShifter 工程文件，先返回
-/// 版本冲突信号而不直接覆盖，由前端弹出确认窗口（force=true 表示已确认）。
+/// Saves to the given path. If the target is an existing HiFiShifter project of a different
+/// version, returns a version-conflict signal instead of overwriting so the frontend can ask
+/// for confirmation (force=true means confirmed).
 pub(super) fn save_project_to_path(
     state: State<'_, AppState>,
     window: Window,
@@ -1731,8 +1674,8 @@ pub(super) fn save_project_to_path(
     if requested_format == ProjectSaveFormat::Zip {
         match save_project_archive_to_zip_inner(state.inner(), &path) {
             Ok(timeline) => {
-                // 操作记录随归档一起打包：写在压缩包内、与内嵌工程文件同级
-                // （`<工程名>.hshp-UNDO`），不再另存到压缩包外面。
+                // The undo history is packed into the archive next to the embedded project file
+                // (`<name>.hshp-UNDO`), not saved outside it.
                 return serde_json::json!({
                     "ok": true,
                     "canceled": false,
@@ -1754,7 +1697,7 @@ pub(super) fn save_project_to_path(
         requested_format,
     ) {
         Ok(timeline) => {
-            // 工程写成功后带出操作记录（设置未开启 / 写入失败都静默）。
+            // After a successful write, also write the undo history (silent if off or failed).
             let _ = crate::commands::undo_history_file::save_undo_history(state.inner(), &path);
             serde_json::json!({"ok": true, "canceled": false, "path": project_path, "timeline": timeline })
         }
@@ -1767,12 +1710,10 @@ pub(super) fn close_window(window: Window) -> serde_json::Value {
     ok_bool()
 }
 
-/// 写入记事本内容并登记为一步可撤销操作。
-///
-/// 连续写入在后端按**历史结构**合并（前沿已是「编辑记事本」步则并入，见
-/// `AppState::set_notes_markdown`），不依赖任何前端时序。记事本不在时间线
-/// 上，因此这里既不触碰音频引擎，也不返回时间线载荷 —— 只回工程元信息供
-/// 前端同步。
+/// Writes the notebook content as one undoable step. Consecutive writes are merged by history
+/// structure in the backend (see `AppState::set_notes_markdown`), independent of frontend
+/// timing. The notebook is not on the timeline, so this neither touches the audio engine nor
+/// returns a timeline payload; it returns only project meta.
 pub(super) fn set_project_notes(
     state: State<'_, AppState>,
     notes_markdown: String,
@@ -1813,14 +1754,13 @@ pub(super) fn set_project_base_scale(
 
     {
         let mut tl = state.timeline.lock_or_recover();
-        // 工程音阶变化会同步到 Tempo Map 初始点：先打撤销快照，
-        // 否则该 Tempo Map 变化无法撤销（与 set_timeline_tempo_map 的
-        // “工程影响性变化先 checkpoint”约定一致）。
+        // A scale change syncs to the Tempo Map initial point: checkpoint first or that change
+        // cannot be undone (same convention as set_timeline_tempo_map).
         if tl.tempo_map.is_some() {
             state.checkpoint_timeline(&tl, crate::state::HistoryOp::EditProjectSettings);
         }
         tl.project_scale_notes = base_scale_notes(&normalized);
-        // 初始点即工程基准记录：工程音阶变化同步到 Tempo Map 初始点。
+        // The initial point is the project base record: sync the scale change into it.
         if let Some(points) = tl.tempo_map.as_mut() {
             if let Some(first) = points.first_mut() {
                 first.scale = Some(crate::state::TempoScaleData {
@@ -1831,8 +1771,8 @@ pub(super) fn set_project_base_scale(
             }
         }
         state.audio_engine.update_timeline(tl.clone());
-        // 工程音阶变化影响子轨道“度数差”等依赖音阶的渲染（未被子轨道 Tempo Map 音阶覆盖的区域），
-        // 失效所有渲染缓存并触发后台预渲染。
+        // The scale affects scale-dependent rendering (e.g. sub-track degree offsets) wherever a
+        // sub-track Tempo Map scale does not override it: invalidate caches, re-run pre-render.
         for clip in &tl.clips {
             synth_clip_cache::invalidate_clip_all_caches(&clip.id);
         }
@@ -1877,12 +1817,12 @@ pub(super) fn set_project_custom_scale(
 
     {
         let mut tl = state.timeline.lock_or_recover();
-        // 与 set_project_base_scale 一致：Tempo Map 初始点会被改写，先打撤销快照。
+        // As in set_project_base_scale: the Tempo Map initial point is rewritten, so checkpoint.
         if tl.tempo_map.is_some() {
             state.checkpoint_timeline(&tl, crate::state::HistoryOp::EditProjectSettings);
         }
         tl.project_scale_notes = normalized.notes.clone();
-        // 初始点即工程基准记录：工程音阶变化同步到 Tempo Map 初始点。
+        // The initial point is the project base record: sync the scale change into it.
         if let Some(points) = tl.tempo_map.as_mut() {
             if let Some(first) = points.first_mut() {
                 first.scale = Some(crate::state::TempoScaleData {
@@ -1893,8 +1833,8 @@ pub(super) fn set_project_custom_scale(
             }
         }
         state.audio_engine.update_timeline(tl.clone());
-        // 工程音阶变化影响子轨道“度数差”等依赖音阶的渲染（未被子轨道 Tempo Map 音阶覆盖的区域），
-        // 失效所有渲染缓存并触发后台预渲染。
+        // The scale affects scale-dependent rendering (e.g. sub-track degree offsets) wherever a
+        // sub-track Tempo Map scale does not override it: invalidate caches, re-run pre-render.
         for clip in &tl.clips {
             synth_clip_cache::invalidate_clip_all_caches(&clip.id);
         }
@@ -1936,10 +1876,11 @@ pub(super) fn set_project_timeline_settings(
         (p.name.clone(), true, was_clean)
     };
 
-    // Tempo Map 存在时，工程基准拍号变化同步到 0 位置点（保持“删除 Tempo Map 后回退一致”）。
+    // With a Tempo Map, a time-signature change syncs to the 0-point (consistent fallback
+    // after the Tempo Map is deleted).
     {
         let mut tl = state.timeline.lock_or_recover();
-        // 初始点会被改写：先打撤销快照（工程影响性变化，与上面两个命令一致）。
+        // The initial point is rewritten: checkpoint first (same as the two commands above).
         if tl.tempo_map.is_some() {
             state.checkpoint_timeline(&tl, crate::state::HistoryOp::EditProjectSettings);
         }
@@ -1952,7 +1893,7 @@ pub(super) fn set_project_timeline_settings(
         }
     }
 
-    // 网格 / 拍号变化影响节拍器响点表（细分步长 / 小节首位置），重建之。
+    // Grid / time-signature changes affect the metronome click table; rebuild it.
     crate::commands::playback::refresh_metronome_schedule(&state);
 
     if changed && was_clean {
@@ -2020,7 +1961,7 @@ mod stretch_pinning_tests {
     use hifishifter_kernel::config::UiSettings;
     use hifishifter_kernel::time_stretch::UserStretchAlgorithm;
 
-    /// 显式选择必须原样写进工程文件。
+    /// An explicit choice must be written to the project file unchanged.
     #[test]
     fn an_explicit_choice_is_written_as_is() {
         let settings = UiSettings::default();
@@ -2033,10 +1974,8 @@ mod stretch_pinning_tests {
         assert!(!mel);
     }
 
-    /// 没有显式选择（新工程 / 旧文件）时，保存那一刻的全局值被固化下来。
-    ///
-    /// 【为什么这条是核心】工程此前是"None = 继承全局"，于是文件里没有这个决定，
-    /// 换台机器就换个声音。现在保存会把当时生效的值写死，工程从此自洽。
+    /// With no explicit choice (new project / old file), the global value at save time is
+    /// pinned. This is the core guarantee; see the docs page.
     #[test]
     fn an_inherited_value_is_pinned_at_save_time() {
         let mut settings = UiSettings::default();
@@ -2047,7 +1986,7 @@ mod stretch_pinning_tests {
         assert_eq!(algorithm, UserStretchAlgorithm::Linear);
         assert!(!mel);
 
-        // 固化之后即便全局再变，工程里那个值也不该跟着变。
+        // After pinning, a later global change must not change the project's value.
         settings.default_stretch_algorithm = UserStretchAlgorithm::Signalsmith;
         let (again, _) = pinned_stretch_settings(Some(algorithm), Some(mel), &settings);
         assert_eq!(again, UserStretchAlgorithm::Linear);

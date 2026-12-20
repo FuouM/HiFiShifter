@@ -1,9 +1,7 @@
 use super::*;
 
-/// 与 `model.rs` 的测试同形的辅助：取某个 clip 的 `start_sec`。
-///
-/// 【为什么两边各持一份】测试辅助函数不跨模块共享 —— 让 `model.rs` 保持自包含，
-/// 它才能整体搬进内核 crate 而不拖着 app 层的测试工具。
+/// Helper shaped like the one in `model.rs` tests: a clip's `start_sec`. Each side keeps its
+/// own copy so `model.rs` stays self-contained and can move into the kernel crate whole.
 fn find_clip_start(timeline: &TimelineState, clip_id: &str) -> f64 {
     timeline
         .clips
@@ -12,24 +10,20 @@ fn find_clip_start(timeline: &TimelineState, clip_id: &str) -> f64 {
         .map(|clip| clip.start_sec)
         .unwrap_or(f64::NAN)
 }
-/// 记事本必须能被撤销/重做恢复，且**与记事本无关的撤销不得清空它**。
+/// Notes must be restored by undo/redo, and **undo of unrelated operations must not clear them**.
 ///
-/// 回归对象 1：早期实现里记事本只存在前端、后端只在保存时看到它，于是
-/// 「记事本有内容时，为任意操作执行撤销都会清空记事本」。
-///
-/// 回归对象 2：合并曾靠前端 700ms 停手超时，长编辑会话（停顿 > 阈值）
-/// 会产生大量「编辑记事本」记录，既撤不回编辑前状态、还会把其它操作的
-/// 历史挤出撤销栈上限。现在合并在后端按**历史结构**进行：前沿一步就是
-/// 「编辑记事本」时，后续写入无限并入 —— 只有其它操作介入或跳转离开
-/// 才落定。时间完全不参与。
+/// Regression 1: notes once lived only in the frontend, so any undo with non-empty notes
+/// cleared them. Regression 2: merging relied on a 700 ms frontend idle timeout, so long
+/// sessions made many "edit notes" records and pushed other history out of the undo limit.
+/// Merging is now structural in the backend: while the frontier step is "edit notes", writes
+/// merge indefinitely; only another operation or a jump settles it. Time plays no part.
 #[test]
 fn notes_edit_is_recorded_in_history_and_kept_across_other_undos() {
     let state = AppState::default();
     assert_eq!(state.current_notes_value(), "");
 
-    // 一段连续输入：任意多次调用（间隔长短无关——合并不看时间）只产生
-    // **一个**撤销步。停顿用例刻意不引入 sleep：结构化合并在逻辑上就
-    // 不可能因停顿分裂，sleep 只会拖慢测试。
+    // A continuous input run: any number of calls (gaps irrelevant, merging ignores time)
+    // yields **one** undo step. No sleep on purpose: structural merging cannot split on a pause.
     for (index, next) in ["H", "He", "Hel", "Hello, wor", "Hello, world!"]
         .iter()
         .enumerate()
@@ -40,8 +34,8 @@ fn notes_edit_is_recorded_in_history_and_kept_across_other_undos() {
     }
     assert_eq!(state.current_notes_value(), "Hello, world!");
 
-    // 再来一个**非记事本**操作：移动 clip。它必须正常落定记事本步、
-    // 另起新步 —— 这是"合并被其它操作打断"的断言。
+    // A **non-notes** operation: move a clip. It must settle the notes step and start a new
+    // one (merging interrupted by another operation).
     {
         let mut tl = state.timeline.lock().unwrap();
         let track_id = tl.tracks[0].id.clone();
@@ -59,18 +53,18 @@ fn notes_edit_is_recorded_in_history_and_kept_across_other_undos() {
     let (undo_depth, _) = state.history_depths();
     assert_eq!(undo_depth, 2, "其它操作必须另起一步");
 
-    // 其它操作介入后，记事本输入再开**新的一步**（前一步已落定）。
+    // After another operation, notes input opens a **new step** (the previous one is settled).
     state.set_notes_markdown("Hello, world! -- second session".to_string());
     let (undo_depth, _) = state.history_depths();
     assert_eq!(undo_depth, 3);
 
-    // 撤销第二次记事本会话：回到第一会话结束时的内容。
+    // Undo the second notes session: back to the content at the end of the first.
     let payload = state.undo_timeline();
     assert!(payload.ok);
     assert_eq!(payload.notes_markdown, Some("Hello, world!".to_string()));
     assert_eq!(state.current_notes_value(), "Hello, world!");
 
-    // 撤销 clip 移动：记事本原样保留（回归对象 1 的核心断言）。
+    // Undo the clip move: notes stay as they are (the core assertion of regression 1).
     let payload = state.undo_timeline();
     assert!(payload.ok);
     assert_eq!(
@@ -79,21 +73,21 @@ fn notes_edit_is_recorded_in_history_and_kept_across_other_undos() {
         "无关操作的撤销清空了记事本 —— 回归"
     );
 
-    // 再撤销一步 = 跨过第一段记事本编辑：恢复到编辑**开始之前**的内容。
-    // 整段长会话（5 次写入）只占这一步 —— 撤销一次即回到编辑前状态。
+    // One more undo crosses the first notes edit: content from **before** the edit began.
+    // The whole long session (5 writes) is a single step.
     let payload = state.undo_timeline();
     assert!(payload.ok);
     assert_eq!(payload.notes_markdown, Some(String::new()));
     assert_eq!(state.current_notes_value(), "");
 
-    // 重做：记事本回到编辑后的内容。
+    // Redo: notes return to the post-edit content.
     let payload = state.redo_timeline();
     assert!(payload.ok);
     assert_eq!(payload.notes_markdown, Some("Hello, world!".to_string()));
     assert_eq!(state.current_notes_value(), "Hello, world!");
 }
 
-/// 撤销回到“空编辑集”时也必须抬高 revision，否则前端单调闸会把回包丢掉。
+/// Undo back to an "empty edit set" must also raise revision, or the frontend gate drops the reply.
 #[test]
 fn undo_and_redo_bump_revision_across_empty_edit_sets() {
     let state = AppState::default();
@@ -102,12 +96,12 @@ fn undo_and_redo_bump_revision_across_empty_edit_sets() {
         timeline.add_track(None, None, None);
         timeline.tracks[0].id.clone()
     };
-    // 第 1 步：空编辑集。
+    // Step 1: empty edit set.
     {
         let timeline = state.timeline.lock().unwrap();
         state.checkpoint_timeline(&timeline, HistoryOp::ParamCurve);
     }
-    // 第 2 步：非空编辑集，revision = 7。
+    // Step 2: non-empty edit set, revision = 7.
     {
         let mut timeline = state.timeline.lock().unwrap();
         let params = timeline
@@ -162,18 +156,19 @@ fn undo_and_redo_bump_revision_across_empty_edit_sets() {
     );
 }
 
-/// 「边缘拉伸」的选区快照：随**产生它的那一步**记录，撤销/重做/跳转由载荷带回；
-/// 位置被复用（新检查点丢弃重做分支）时必须清空，不得继承旧分支的快照。
-///
-/// 这是"撤销后曲线回来了、选区却没回到拉伸前"的根治点：前端不再按撤销深度
-/// 推断"我这一步是第几步"，因此不存在镜像滞后 / 分支裁剪导致的位置错位。
+/// The "edge stretch" selection snapshot is recorded with **the step that produced it**; undo /
+/// redo / jump return it in the payload. When a position is reused (a new checkpoint drops the
+/// redo branch) it must be cleared, never inherited from the old branch. This is the root fix
+/// for "the curve came back after undo but the selection did not": the frontend no longer infers
+/// its step from undo depth, so mirror lag / branch pruning cannot misplace it.
 #[test]
 fn param_selection_step_rides_on_its_history_step() {
     let state = AppState::default();
     let before: Vec<[f32; 2]> = vec![[1.0, 2.0]];
     let after: Vec<[f32; 2]> = vec![[1.0, 3.0]];
 
-    // 第 1 步：参数曲线（拉伸回写的首块打点），随后登记该步的选区变化。
+    // Step 1: parameter curve (first checkpoint of the stretch write-back), then register the
+    // selection change.
     {
         let tl = state.timeline.lock().unwrap();
         state.checkpoint_timeline(&tl, HistoryOp::ParamCurve);
@@ -184,23 +179,23 @@ fn param_selection_step_rides_on_its_history_step() {
         "当前步是参数曲线步时应登记成功",
     );
 
-    // 撤销这一步：载荷带回拉伸**前**的选区。
+    // Undo this step: the payload returns the selection from **before** the stretch.
     let payload = state.undo_timeline();
     assert!(payload.ok);
     assert_eq!(payload.param_selection_restore, Some(before.clone()));
 
-    // 跳回该步所在状态（「操作记录」双击）：带回拉伸**后**的选区。
+    // Jump back to that step's state (history double-click): returns the selection **after**.
     let payload = state.set_history_position(1, HistoryJumpIntent::Jump);
     assert!(payload.ok);
     assert_eq!(payload.param_selection_restore, Some(after.clone()));
 
-    // 再撤销一次（重做栈因此非空）—— 下一步要验证"位置被复用"。
+    // Undo once more (the redo stack becomes non-empty) to verify "position reused" next.
     let payload = state.undo_timeline();
     assert!(payload.ok);
     assert_eq!(payload.param_selection_restore, Some(before.clone()));
 
-    // 位置被复用：此时做一次**别的**检查点（丢弃重做分支、复用第 1 个位置），
-    // 新步不得继承旧分支的选区快照。
+    // Position reused: take a **different** checkpoint (drops the redo branch, reuses position
+    // 1); the new step must not inherit the old branch's selection snapshot.
     {
         let tl = state.timeline.lock().unwrap();
         state.checkpoint_timeline(&tl, HistoryOp::MoveClip);
@@ -212,7 +207,7 @@ fn param_selection_step_rides_on_its_history_step() {
         "被复用的位置必须清空旧分支的选区快照",
     );
 
-    // 与选区无关的步骤不得触碰选区（载荷不带该字段）。
+    // A step unrelated to the selection must not touch it (the payload omits the field).
     let payload = state.redo_timeline();
     assert!(payload.ok);
     assert_eq!(
@@ -220,18 +215,17 @@ fn param_selection_step_rides_on_its_history_step() {
         "非拉伸步重做时不得改动选区",
     );
 
-    // 登记接口只接受参数曲线步：当前位置是 MoveClip 时应拒绝。
+    // The register API accepts parameter-curve steps only: reject at a MoveClip step.
     assert_eq!(
         state.record_param_selection_step(before, after)["ok"],
         serde_json::json!(false),
     );
 }
 
-/// 登记接口把选区归一为**整数帧**：非有限项丢弃、帧号取整、帧数下钳 0。
-///
-/// 前端本来就发整数（选区内部单位即帧），这里再归一一次是为了把"整数帧"
-/// 这条不变式钉在**写入侧** —— 不依赖调用方自律，也让磁盘上的历史文件
-/// 永远是规整的整数。
+/// The register API normalizes the selection to **integer frames**: non-finite entries are
+/// dropped, frame numbers rounded, frame counts clamped to 0. The frontend already sends
+/// integers; normalizing again pins the invariant on the **write side** and keeps on-disk
+/// history files tidy.
 #[test]
 fn record_param_selection_step_normalizes_to_integer_frames() {
     let state = AppState::default();
@@ -241,9 +235,9 @@ fn record_param_selection_step_normalizes_to_integer_frames() {
     }
     assert_eq!(
         state.record_param_selection_step(
-            // 非有限项被丢弃；10.4 → 10、20.6 → 21。
+            // Non-finite entries are dropped; 10.4 -> 10, 20.6 -> 21.
             vec![[10.4, 20.6], [f32::NAN, 3.0], [f32::INFINITY, 3.0]],
-            // 起点可以为负（选区被拖到 0 左侧时随数据越界），帧数不夹到负。
+            // The start may be negative (selection dragged left of 0); the count is clamped at 0.
             vec![[-5.0, -7.2]],
         )["ok"],
         serde_json::json!(true),
@@ -259,15 +253,11 @@ fn record_param_selection_step_normalizes_to_integer_frames() {
     assert_eq!(step.after, vec![[-5.0, 0.0]], "帧数下钳 0，起点不夹");
 }
 
-/// 【自动交叉淡化并入几何步】WP-3 的核心回归。
-///
-/// 修前：auto 写回是几何提交之后的第二条 `checkpoint:false` 命令，它「属于
-/// 第 2 步」的唯一凭据是下一次打点拍下的 snapshot —— 只要那一步先拍到了
-/// 旧 auto 值，撤销就会退回「第 1 步的淡入长度」。
-/// 修后：auto 与几何在同一次提交（同一个 checkpoint）里落盘。
-///
-/// 复演：初始态（auto=0.1）→ checkpoint → 改几何 + auto（0.2）→
-/// checkpoint → 改手动 fade → undo ⇒ auto == 0.2（第 2 步），不是 0.1。
+/// Auto crossfade merges into the geometry step (WP-3 core regression). Before the fix the auto
+/// write-back was a second `checkpoint:false` command after the geometry commit, so undo could
+/// fall back to step 1's fade-in length; now auto and geometry land in the same checkpoint.
+/// Replay: initial (auto=0.1) -> checkpoint -> geometry + auto (0.2) -> checkpoint -> manual
+/// fade -> undo => auto == 0.2 (step 2), not 0.1.
 #[test]
 fn auto_fade_rides_on_the_same_history_step_as_geometry() {
     let state = AppState::default();
@@ -287,7 +277,7 @@ fn auto_fade_rides_on_the_same_history_step_as_geometry() {
     };
     assert_eq!(read(&state), (0.0, 0.1, 0.05));
 
-    // 第 2 步：checkpoint 后改几何，并把 auto 目标值并进同一次提交。
+    // Step 2: change geometry after the checkpoint and fold the auto target into the same commit.
     {
         let mut tl = state.timeline.lock().unwrap();
         state.checkpoint_timeline(&tl, HistoryOp::MoveClip);
@@ -296,7 +286,7 @@ fn auto_fade_rides_on_the_same_history_step_as_geometry() {
         clip.auto_fade_in_sec = 0.2;
     }
 
-    // 第 3 步：checkpoint 后改手动 fade。
+    // Step 3: change the manual fade after the checkpoint.
     {
         let mut tl = state.timeline.lock().unwrap();
         state.checkpoint_timeline(&tl, HistoryOp::EditClip);
@@ -325,8 +315,9 @@ fn auto_fade_rides_on_the_same_history_step_as_geometry() {
     assert_eq!(read(&state), (2.0, 0.2, 0.4));
 }
 
-/// 【硬约束的判据】`checkpoint:false` 只有存在「尚未封口的步」时才能并入；
-/// 没有的话它就会静默改掉时间线而没人能撤（`set_clips_state_bulk` 据此拒绝）。
+/// Hard-constraint criterion: `checkpoint:false` may merge only when an unclosed step exists;
+/// otherwise it would silently change the timeline with nothing to undo (`set_clips_state_bulk`
+/// rejects on this).
 #[test]
 fn history_step_is_open_tracks_the_unclosed_step() {
     let state = AppState::default();

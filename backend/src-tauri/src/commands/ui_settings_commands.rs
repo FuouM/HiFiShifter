@@ -1,12 +1,13 @@
-// 本文件由 commands.rs 门面按域迁出：命令包装保持逐字不变，
-// 具体实现仍在 commands/ui_settings.rs。
+// Moved out of the commands.rs facade by domain: the command wrappers are unchanged;
+// the implementation stays in commands/ui_settings.rs.
 use super::*;
 use crate::state::AppState;
 use tauri::{Manager, State};
 
-/// 读设置并下发到进程级消费方。取值与进程内值不一致时（换设备后首启等），
-/// `apply` 会重建 ORT 会话（CoreML 单模型 0.4~1.2s）—— 前端挂载即调本命令，
-/// 同步执行会把首帧卡在主线程上。放阻塞线程池；磁盘 JSON 很小，代价可忽略。
+/// Reads settings and pushes them to process-level consumers. When values differ from the
+/// in-process ones (e.g. first start on a new device) `apply` rebuilds ORT sessions (CoreML
+/// 0.4-1.2 s per model); the frontend calls this at mount, so a sync run would stall the first
+/// frame. Runs on the blocking pool; the JSON is tiny.
 #[tauri::command(rename_all = "camelCase")]
 pub async fn get_ui_settings(app: tauri::AppHandle) -> hifishifter_kernel::config::UiSettings {
     match tauri::async_runtime::spawn_blocking(move || {
@@ -23,8 +24,9 @@ pub async fn get_ui_settings(app: tauri::AppHandle) -> hifishifter_kernel::confi
     }
 }
 
-/// 合并、落盘并下发设置；EP/拉伸算法变化时还会失效全部 clip 缓存、重建时间线
-/// 快照与节拍器响点表 —— 同 `get_ui_settings` 的理由放阻塞线程池执行。
+/// Merges, persists and pushes settings; an EP / stretch-algorithm change also invalidates all
+/// clip caches and rebuilds the timeline snapshot and metronome click table. Blocking pool,
+/// same reason as `get_ui_settings`.
 #[tauri::command(rename_all = "camelCase")]
 pub async fn save_ui_settings(
     app: tauri::AppHandle,

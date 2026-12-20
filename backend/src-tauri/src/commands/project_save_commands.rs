@@ -1,4 +1,4 @@
-//! 工程保存命令入口（从 commands.rs 拆出，控制门面文件行数）。
+//! Project save command entry points (split out of commands.rs to keep the facade small).
 
 use tauri::{Manager, State, Window};
 
@@ -6,7 +6,8 @@ use crate::state::AppState;
 
 use super::{common, project};
 
-/// 「另存为」：format 缺省 = 全格式对话框（保存 / 另存为）；给出时只带该格式的单一过滤器。
+/// "Save as": a missing `format` = all-format dialog (save / save as); when given, only that
+/// format's filter.
 #[tauri::command(rename_all = "camelCase")]
 pub async fn save_project_as(
     app: tauri::AppHandle,
@@ -28,14 +29,11 @@ pub async fn save_project_as(
     }
 }
 
-/// 只打开原生保存对话框。
+/// Only opens the native save dialog.
 ///
-/// `format` 缺省 = 列表包含全部可保存格式（普通保存 / 另存为）；给出时只带该格式的
-/// 单一过滤器（另存为其他格式）。
-///
-/// 【为什么是 async】与 `commands.rs` 的 dialogs 段同一理由：系统保存对话框是阻塞
-/// 调用，同步命令会让 WebView 的 IPC 线程在模态期间完全停摆（桌面症状是"弹着对话框、
-/// 状态栏不再刷新"，移动端是死锁）。
+/// A missing `format` lists every savable format (plain save / save as); when given, only that
+/// format's filter. Async because the dialog blocks; see
+/// docs/backend/src-tauri/commands/project_commands.md.
 #[tauri::command(rename_all = "camelCase")]
 pub async fn pick_project_save_path(
     app: tauri::AppHandle,
@@ -56,7 +54,8 @@ pub async fn pick_project_save_path(
     })
 }
 
-/// 保存到指定路径（带版本冲突检测）；force=true 表示用户已确认覆盖。
+/// Saves to the given path (with version-conflict detection); force=true means the user
+/// confirmed the overwrite.
 #[tauri::command(rename_all = "camelCase")]
 pub async fn save_project_to_path(
     app: tauri::AppHandle,

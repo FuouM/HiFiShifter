@@ -10,10 +10,10 @@ use crate::state::{
     new_id, Clip, LinkedParamCurvesPayload, SynthPipelineKind, TimelineState, Track,
 };
 
-/// 批量参数（Tracks/Project fragment 整体携带的全局曲线）随粘贴锚点平移：
-/// merge 会把 clips 平移 `time_offset_sec`，曲线必须同步平移——否则粘贴后
-/// 的 clip 丢失/错位参数线（曲线留在源位置）。头部不足处补参数默认值；
-/// 负向平移截掉越界头部。
+/// Shifts the bulk parameters (global curves carried by a Tracks/Project fragment) with the
+/// paste anchor: merge shifts clips by `time_offset_sec`, so curves must shift too, or pasted
+/// clips lose / misplace their parameter lines. Missing head is filled with parameter defaults;
+/// a negative shift trims the out-of-range head.
 fn shift_track_params_for_merge(
     params: &crate::state::TrackParamsState,
     delta_frames: isize,
@@ -38,7 +38,7 @@ fn shift_track_params_for_merge(
     }
 
     let mut out = params.clone();
-    // 合并记录只引用 Clip/Take 身份，不随参数帧平移。
+    // Merge records only reference Clip/Take identity; they do not shift with parameter frames.
     out.param_block_edits = Default::default();
     out.param_block_view = None;
     out.pitch_orig = shift_curve(&params.pitch_orig, delta_frames, 0.0);
@@ -170,9 +170,9 @@ fn expand_track_ids_with_ancestors_and_descendants(
 }
 
 fn ordered_selected_tracks(timeline: &TimelineState, selected: &BTreeSet<String>) -> Vec<Track> {
-    // 源 timeline 的 Vec 顺序 == 显示顺序（normalize_track_vec 不变式）：
-    // 过滤保持相对顺序即可，按 order 重排反而会把不同层级的轨道交错
-    //（子轨道与根轨道的同级序号空间相互独立）。
+    // The source timeline's Vec order == display order (normalize_track_vec invariant): filtering
+    // keeps relative order; re-sorting by `order` would interleave tracks of different levels
+    // (child and root tracks have independent sibling order spaces).
     timeline
         .tracks
         .iter()
@@ -368,10 +368,10 @@ pub struct FragmentMergeResult {
     pub imported_clip_count: usize,
 }
 
-/// 把平移后的批量参数按范围覆写进目标根轨道（复制语义）：只覆盖
-/// `[start, start+len)` 区间，目标轨道其他区间的既有参数线保持不动；
-/// 范围不足处补参数默认值。`pitch_orig` 一并携带（复制轨道的分析基线
-/// 随曲线走，避免粘贴后必须重分析才有导出基线）。
+/// Writes the shifted bulk parameters into the target root track by range (copy semantics):
+/// only `[start, start+len)` is overwritten, other ranges keep their parameter lines; missing
+/// range is filled with defaults. `pitch_orig` is carried too (the analysis baseline travels
+/// with the curve, so no re-analysis is needed after paste).
 fn apply_shifted_params_range(
     timeline: &mut TimelineState,
     root_track_id: &str,
@@ -382,9 +382,8 @@ fn apply_shifted_params_range(
 ) {
     timeline.ensure_params_for_root(root_track_id);
     let fp = timeline.frame_period_ms().max(0.1);
-    // 与片段在栅格上的**定位**窗口同一算式（`frame_grid`）：粘贴进来的片段自己占哪
-    // 几帧，就写哪几帧。此前 `floor`+`ceil` 比片段自己的窗口整体早一帧 —— 开头多写
-    // 一帧邻居的数据、末尾漏掉片段自己的最后一帧。
+    // Same arithmetic as the fragment's own **placement** window on the grid (`frame_grid`): write
+    // exactly the frames the pasted fragment occupies (`floor`+`ceil` was one frame early).
     let (start_frame, end_frame) =
         hifishifter_kernel::frame_grid::clip_frame_window(start_sec, length_sec, fp);
     let frame_count = end_frame - start_frame;
@@ -442,7 +441,7 @@ fn apply_shifted_params_range(
             .unwrap_or_else(|| vec![default_value; frame_count]);
         write_shifted_range(curve, &src, start_frame, frame_count, default_value);
     }
-    // 源 entry 有而目标没有的 extra key：补齐写入。
+    // Extra keys present in the source entry but not in the target: fill them in.
     for (key, src_curve) in shifted.extra_curves.iter() {
         if entry.extra_curves.contains_key(key) {
             continue;
@@ -478,8 +477,8 @@ fn push_cloned_track(
     id
 }
 
-/// 当前时间线的轨道显示顺序：根轨道按 order，子轨道 DFS 跟随父轨道，
-/// 与 `build_track_payload` / UI 的顺序一致。
+/// Track display order of the current timeline: roots by order, children DFS after their
+/// parent, matching `build_track_payload` and the UI.
 fn display_track_order(timeline: &TimelineState) -> Vec<String> {
     let mut by_parent: HashMap<Option<&str>, Vec<&Track>> = HashMap::new();
     for track in &timeline.tracks {
@@ -498,7 +497,7 @@ fn display_track_order(timeline: &TimelineState) -> Vec<String> {
         out: &mut Vec<String>,
         depth: u32,
     ) {
-        // 深度护栏：防御异常数据构成的环。
+        // Depth guard against cycles in malformed data.
         if depth > 64 {
             return;
         }
@@ -519,7 +518,7 @@ fn display_track_order(timeline: &TimelineState) -> Vec<String> {
     out
 }
 
-/// 源片段中实际承载 clip 的轨道，按其显示顺序排列。
+/// Tracks in the source fragment that actually carry clips, in display order.
 fn clip_tracks_in_display_order(source_timeline: &TimelineState) -> Vec<&Track> {
     let clip_track_ids: BTreeSet<&str> = source_timeline
         .clips
@@ -536,9 +535,9 @@ fn clip_tracks_in_display_order(source_timeline: &TimelineState) -> Vec<&Track> 
         .collect()
 }
 
-/// 在轨道列表末尾（显示顺序）新建根轨道，克隆源轨道的元数据。
-/// order 取 `max(next_track_order, 现有根 order + 1)`：order 允许稀疏，
-/// 单调计数器未必大于既有最大根 order，直接使用可能插进显示序列中部。
+/// Appends a new root track (display order) cloning the source track's metadata. `order` is
+/// `max(next_track_order, existing root order + 1)`: orders may be sparse, so the monotonic
+/// counter is not necessarily above the max root order and could land mid-sequence.
 fn push_track_at_display_end(timeline: &mut TimelineState, source: &Track) -> String {
     let max_root_order = timeline
         .tracks
@@ -594,9 +593,8 @@ pub fn merge_project_fragment(
 
     let mut track_id_map: HashMap<String, String> = HashMap::new();
     let source_tracks = source_timeline.tracks.clone();
-    // 合并前已存在的目标轨道 id：粘贴进"既有轨道"时参数走范围受限合并
-    //（复制语义，不覆盖目标轨道其他区间的参数线）；粘贴进"本次新建轨道"
-    // 时批量参数整体写入。
+    // Target track ids that existed before merging: pasting into an existing track merges
+    // parameters by range (copy semantics); a newly created track gets them wholesale.
     let pre_existing_track_ids: std::collections::HashSet<String> = timeline
         .tracks
         .iter()
@@ -631,11 +629,9 @@ pub fn merge_project_fragment(
             }
         }
         FragmentTrackPlacement::SelectedTracksRelative => {
-            // 粘贴需求语义：起始目标轨道 = 当前选中轨道；源数据包含多轨时
-            // 按显示顺序向下扩展；目标轨道不足时自动新建根轨道。
-            // 映射基于当前时间线的显示顺序（树形 DFS、同级按 order，与
-            // build_track_payload / UI 一致）。直接用 Vec 下标会在
-            // Vec 顺序 ≠ 显示顺序（拖动重排后）时错位。
+            // Paste semantics: start target = the selected track; multi-track sources extend
+            // downward in display order; missing targets become new root tracks. The mapping uses
+            // display order (tree DFS, siblings by order); Vec indices misalign after reordering.
             let clip_tracks = clip_tracks_in_display_order(source_timeline);
             let mut display_order = display_track_order(timeline);
             let selected_index = timeline
@@ -656,9 +652,8 @@ pub fn merge_project_fragment(
                 track_id_map.insert(source_track.id.clone(), mapped_id);
             }
 
-            // 参数以源根轨道为键。未被映射的参数根（例如 clip 落在子轨道、
-            // 根轨道仅作为祖先出现）落到其第一个含 clip 后代的目标根上，
-            // 与旧行为（参数归并进目标根）保持等价。
+            // Parameters are keyed by source root track. An unmapped root (clips on a child track)
+            // goes to the target root of its first clip-bearing descendant.
             for source_root_id in source_timeline.params_by_root_track.keys() {
                 if track_id_map.contains_key(source_root_id) {
                     continue;
@@ -695,8 +690,8 @@ pub fn merge_project_fragment(
             .as_ref()
             .map(|group| remap_group_id(&mut group_id_map, group));
         clip.start_sec = (clip.start_sec + time_offset_sec).max(0.0);
-        // 先物化 Take → 投影，再统一清波形缓存；顺序颠倒会让 normalize_takes
-        // 把 Take 里残留的旧预览写回投影，清空失效并随片段携带大数据。
+        // Materialize Take projections first, then clear waveform caches; reversed, normalize_takes
+        // writes stale Take previews back into the projection and the fragment carries big data.
         clip.normalize_takes();
         clip.clear_waveform_preview_caches();
         clip.remap_take_ids();
@@ -710,9 +705,8 @@ pub fn merge_project_fragment(
 
     for (source_root_id, params) in &source_timeline.params_by_root_track {
         if let Some(mapped_root_id) = track_id_map.get(source_root_id) {
-            // 批量参数与 clips 同步平移：粘贴锚点把 clips 平移了
-            // time_offset_sec，全局曲线必须按同一帧数平移（否则曲线留在
-            // 源位置 → 粘贴后的 clip 参数线偏移/丢失）。
+            // Shift bulk parameters with the clips: the paste anchor shifted clips by
+            // time_offset_sec, so global curves shift by the same frames.
             let kind = source_tracks
                 .iter()
                 .find(|track| &track.id == source_root_id)
@@ -722,10 +716,8 @@ pub fn merge_project_fragment(
                 (time_offset_sec * 1000.0 / params.frame_period_ms.max(0.1)).round() as isize;
             let shifted = shift_track_params_for_merge(params, delta_frames, kind);
             if pre_existing_track_ids.contains(mapped_root_id) {
-                // 粘贴进既有轨道：范围受限合并（复制语义）——只覆盖本次粘贴
-                // clip 的区间，目标轨道其他区间的既有参数线保持不动
-                //（wholesale 覆盖会把源曲线平移后整体替换，破坏目标轨道上
-                // 其他 clip 的参数线）。
+                // Pasting into an existing track: range-limited merge (copy semantics); only the
+                // pasted clip's range is overwritten.
                 let pasted_spans: Vec<(f64, f64)> = clip_id_map
                     .values()
                     .filter_map(|new_id| timeline.clips.iter().find(|clip| clip.id == *new_id))
@@ -815,7 +807,7 @@ pub fn merge_project_fragment(
 
     let imported_track_count = track_id_map.values().collect::<BTreeSet<_>>().len();
     let imported_clip_count = created_clip_ids.len();
-    // 合并产生的轨道/层级变更统一归一化（Vec 顺序 == 显示顺序）。
+    // Normalize the track / level changes from merging (Vec order == display order).
     timeline.normalize_track_vec();
     Ok(FragmentMergeResult {
         created_track_ids,

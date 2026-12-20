@@ -1,21 +1,8 @@
-//! 全局日志基础设施。
+//! Global logging infrastructure: the `log` facade, a non-blocking queue and the stderr tee.
 //!
-//! 设计：
-//! - `log` crate 作为唯一门面，应用代码统一使用 `log::info!` / `log::warn!` /
-//!   `log::error!` / `log::debug!`（热路径仍用 `debug_eprintln!`，编译期裁剪）。
-//! - [`StderrLogger`] 把带级别的日志行写到 stderr；随后 tee 线程从 stderr 读取，
-//!   补充时间戳后写入日志文件并回显到真正的控制台。这样第三方库（ORT、
-//!   vslib、cpal 等）直接写 stderr 的输出也会被一并捕获。
-//! - 默认把日志写到平台标准日志目录，可用 `--log-file=<path>` 指定路径、
-//!   `--log-file=-` 显式关闭。
-//! - panic hook 会把 panic 详情写入日志（含 backtrace），保证 `panic = "abort"`
-//!   下用户仍能提交带现场信息的日志。
+//! Directory, line format, session header and rotation live in [`hifishifter_kernel::logfile`].
 //!
-//! 【目录、行格式、会话头、轮转都不在这里实现】它们住在
-//! [`hifishifter_kernel::logfile`] —— ARA 插件要产出**同一形状**的日志，两边各写
-//! 一套必然分叉（插件那份此前就没有日期、没有版本号、也不轮转）。本模块只保留
-//! App 独有的那部分：**stderr 管道 + tee 线程**（为的是顺带捕获第三方库直接写
-//! stderr 的输出，插件跑在宿主进程里没有这个需求）。
+//! Design notes: docs/backend/src-tauri/logging.md
 
 use hifishifter_kernel::sync::MutexExt;
 use std::collections::VecDeque;
@@ -27,41 +14,35 @@ use std::sync::{Arc, Condvar, Mutex, Once, OnceLock};
 use hifishifter_kernel::log_policy::{self, LogPolicy};
 use hifishifter_kernel::logfile::{self, RotatingLog};
 
-/// App 的日志文件名。**与插件的 `plugin.log` 不同**，这是有意的：两个形态的日志
-/// 现在落在同一个目录里，文件名不同才不会互相覆盖，轮转也各按自己的文件名进行。
+/// App log file name; deliberately different from the plugin's `plugin.log` (same directory).
 const LOG_FILE_NAME: &str = "hifishifter.log";
 
-/// stderr 管道缓冲（字节），避免 ORT 初始化等密集输出在 tee 线程启动前阻塞主线程。
-/// Unix 的 `pipe(2)` 由内核管理缓冲，不需要这个参数。
+/// stderr pipe buffer (bytes), so dense output (ORT init) cannot block the main thread before
+/// the tee thread starts. Unix `pipe(2)` buffering is kernel managed and needs no parameter.
 #[cfg(windows)]
 const PIPE_BUFFER_BYTES: usize = 1024 * 1024;
 
 static LOG_FILE_PATH: OnceLock<PathBuf> = OnceLock::new();
-/// tee 线程的写入器。诊断包导出 / 会话尾 / panic 都要能强制 flush 它。
+/// Writer of the tee thread; diagnostic export, session tail and panic must be able to flush it.
 static TEE_WRITER: OnceLock<Arc<Mutex<Option<RotatingLog>>>> = OnceLock::new();
-/// 日志初始化只允许发生一次（见 [`init_logging`]）。
+/// Logging may be initialised only once (see [`init_logging`]).
 static INIT: Once = Once::new();
 
 fn tee_writer() -> &'static Arc<Mutex<Option<RotatingLog>>> {
     TEE_WRITER.get_or_init(|| Arc::new(Mutex::new(None)))
 }
 
-// ── 非阻塞日志队列 ──────────────────────────────────────────────────
+// ── Non-blocking log queue ──────────────────────────────────────────
 //
-// 【要解决的问题】旧实现里 `StderrLogger::log` 直接 `writeln!(stderr)`，而 stderr 是
-// 一根**容量固定**的管道（[`PIPE_BUFFER_BYTES`]）。管道写满之后 `write` 会阻塞调用方 ——
-// 于是「日志系统卡住」等价于「每一个打过日志的线程卡住」，主线程也在其中，窗口随即
-// 停止泵消息，Windows 判定 Application Hang。诊断设施反过来把产品弄死，是这一层最坏
-// 的失败模式。
-//
-// 【做法】本进程自己的日志行只进内存队列（**永不阻塞**），由 `log-writer` 线程搬运到
-// 文件。队列满时丢**最旧**的一行：卡住之前那几行才是现场，丢新行等于丢答案。
+// This process's own log lines only enter an in-memory queue (never blocking); the
+// `log-writer` thread moves them to the file. When full, the oldest line is dropped.
+// Writing stderr directly would block every logging thread once the pipe fills.
 const LOG_QUEUE_LINES: usize = 20_000;
 
 struct LogQueue {
     lines: Mutex<VecDeque<String>>,
     ready: Condvar,
-    /// 因队列满而被丢弃的行数（下一次搬运时以一行汇总补记）。
+    /// Lines dropped because the queue was full (summarised in one line at the next drain).
     dropped: AtomicU64,
 }
 
@@ -76,7 +57,7 @@ fn log_queue() -> &'static Arc<LogQueue> {
     })
 }
 
-/// 把一行放进队列。**任何情况下都不阻塞、不失败、不 panic。**
+/// Pushes one line into the queue. Never blocks, fails or panics.
 fn push_line(line: String) {
     let queue = log_queue();
     let mut lines = queue.lines.lock_or_recover();
@@ -89,7 +70,7 @@ fn push_line(line: String) {
     queue.ready.notify_one();
 }
 
-/// 取走队列里当前所有的行（不持任何文件锁）。
+/// Takes all lines currently in the queue (holding no file lock).
 fn take_pending() -> Vec<String> {
     let queue = log_queue();
     let mut lines = queue.lines.lock_or_recover();
@@ -104,27 +85,23 @@ fn take_pending() -> Vec<String> {
     out
 }
 
-/// 把队列里待写的行交给写入器。返回 `false` 表示写入器尚未就绪（文件还没打开）。
+/// Hands the queued lines to the writer. Returns `false` when the writer is not ready yet.
 ///
-/// 【顺序不可交换：先确认写入器，再取队列】反过来的话，写入器未就绪时那一批行
-/// 已经从队列里拿走了，只能原地丢掉 —— 启动期（tee 还没打开文件）的前几行就是
-/// 这么丢的，而"启动期的前几行"恰恰是最常被要的那几行。
-///
-/// 【锁序：写入器 → 队列】`push_line` 只取队列锁、从不取写入器锁，因此没有环。
+/// Do not reorder: confirm the writer first, then take the queue, or startup lines are lost.
+/// Lock order: writer, then queue (`push_line` only takes the queue lock).
 fn write_pending() -> bool {
     let mut guard = tee_writer().lock_or_recover();
     let Some(writer) = guard.as_mut() else {
         return false;
     };
     for line in take_pending() {
-        // 单行写失败不该让搬运线程退出：文件可能只是短暂不可写，而退出之后
-        // 队列会一直涨到上限、然后开始丢行 —— 那比丢一行糟得多。
+        // A failed line must not end the drain thread; the queue would grow and drop lines.
         let _ = writer.write_line(&line);
     }
     true
 }
 
-/// 搬运线程：把队列里的行写进日志文件。
+/// Drain thread: writes queued lines into the log file.
 fn writer_loop() {
     loop {
         {
@@ -137,16 +114,14 @@ fn writer_loop() {
             }
         }
         if !write_pending() {
-            // 文件还没打开（tee 正在启动）：让出一小会儿再试，绝不丢弃队列。
+            // File not open yet (tee starting): yield briefly and retry, never drop the queue.
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
     }
 }
 
-/// 尽力而为的 flush：写入器被别人占着就**立刻放弃**，绝不等待。
-///
-/// 【为什么需要它】挂起转储必须在"日志系统本身可能是凶手"的时候也能落盘。
-/// `flush_logs` 会阻塞在写入器互斥量上，正是那种情况下最不该做的事。
+/// Best-effort flush: gives up at once when the writer is held, never waits. Used by the
+/// hang dump, where blocking on the writer mutex is the last thing to do.
 pub fn try_flush_logs() {
     if let Ok(mut guard) = tee_writer().try_lock() {
         if let Some(writer) = guard.as_mut() {
@@ -155,11 +130,8 @@ pub fn try_flush_logs() {
     }
 }
 
-/// 日志队列的健康读数：`(排队行数, 因队列满被丢弃的行数)`。
-///
-/// 【为什么挂起转储要抄它】如果挂起时队列顶在上限、丢弃计数还在涨，那么"日志
-/// 系统跟不上"就是现场的一部分 —— 而这条读数正是区分它与"业务代码死锁"的唯一
-/// 证据。
+/// Queue health reading: `(queued lines, lines dropped because the queue was full)`.
+/// The hang dump copies it to tell a log backlog from a business-code deadlock.
 pub fn queue_stats() -> (usize, u64) {
     let queue = log_queue();
     let depth = queue
@@ -170,14 +142,14 @@ pub fn queue_stats() -> (usize, u64) {
     (depth, queue.dropped.load(Ordering::Relaxed))
 }
 
-/// 强制把待写的行与 tee 的缓冲落盘（诊断包导出、进程退出、panic 之前）。
+/// Forces pending lines and the tee buffer to disk (diagnostic export, exit, before panic).
 pub fn flush_logs() -> std::io::Result<()> {
-    // 这是日志路径上**唯一**还会阻塞的地方（诊断包导出、panic、退出各调一次）。
-    // 打上信标，挂起转储才能区分"卡在业务代码"与"卡在日志落盘"。
+    // The only place on the log path that can still block; set a beacon so a hang dump can
+    // tell business code from log flushing.
     crate::diagnostics::main_thread_beat::mark_stage(
         crate::diagnostics::main_thread_beat::STAGE_LOG_FLUSH,
     );
-    // 先把内存队列搬进写入器，再 flush —— 否则 panic / 退出前最后几行会留在队列里。
+    // Move the queue into the writer first, then flush, or the last lines stay queued.
     let _ = write_pending();
     let mut guard = tee_writer().lock_or_recover();
     match guard.as_mut() {
@@ -186,7 +158,7 @@ pub fn flush_logs() -> std::io::Result<()> {
     }
 }
 
-/// 写会话尾（`RunEvent::Exit` 与 panic hook 共用）。
+/// Writes the session tail (shared by `RunEvent::Exit` and the panic hook).
 pub fn write_session_footer(reason: &str) {
     if !log_policy::file_enabled() {
         return;
@@ -198,18 +170,17 @@ pub fn write_session_footer(reason: &str) {
     }
 }
 
-/// 当前日志文件路径（未启用文件日志时为 `None`）。
+/// Current log file path (`None` when file logging is off).
 pub fn log_file() -> Option<&'static Path> {
     LOG_FILE_PATH.get().map(|p| p.as_path())
 }
 
-/// 当前日志所在目录（未启用文件日志时为 `None`）。
+/// Current log directory (`None` when file logging is off).
 pub fn log_dir() -> Option<&'static Path> {
     LOG_FILE_PATH.get().and_then(|p| p.parent()).map(Path::new)
 }
 
-/// 当前日志文件及历史轮转（当前在前；仅返回存在的文件）。
-/// 供诊断包导出使用。
+/// Current log file and its rotations (current first; existing files only), for diagnostic export.
 pub fn log_files() -> Vec<PathBuf> {
     LOG_FILE_PATH
         .get()
@@ -220,7 +191,7 @@ pub fn log_files() -> Vec<PathBuf> {
         .unwrap_or_default()
 }
 
-/// 日志文件清单与占用（帮助菜单的只读状态行、诊断包共用）。
+/// Log file listing and disk usage (shared by the help menu status line and diagnostics).
 pub fn log_file_stats() -> (Vec<(String, u64, String)>, u64) {
     let mut files = Vec::new();
     let mut total = 0_u64;
@@ -245,17 +216,17 @@ pub fn log_file_stats() -> (Vec<(String, u64, String)>, u64) {
     (files, total)
 }
 
-/// `--log-file` 参数的解析结果。
+/// Parse result of the `--log-file` argument.
 pub enum LogFileChoice {
-    /// `--log-file=-`：显式关闭文件日志。
+    /// `--log-file=-`: file logging explicitly disabled.
     Disabled,
-    /// 未传 `--log-file`：写入平台默认日志目录。
+    /// No `--log-file`: write to the platform default log directory.
     Default,
-    /// `--log-file=<path>`：写入指定路径。
+    /// `--log-file=<path>`: write to that path.
     Explicit(PathBuf),
 }
 
-/// 从进程启动参数解析 `--log-file <path>` / `--log-file=<path>`。
+/// Parses `--log-file <path>` / `--log-file=<path>` from the process arguments.
 pub fn choice_from_args(args: &[String]) -> LogFileChoice {
     let mut iter = args.iter();
     while let Some(arg) = iter.next() {
@@ -277,20 +248,13 @@ pub fn choice_from_args(args: &[String]) -> LogFileChoice {
     LogFileChoice::Default
 }
 
-/// 初始化日志系统：先装载用户选择的档位，再安装 stderr logger / panic hook，
-/// 并按 `choice` 启动 stderr → 日志文件的 tee 线程。
+/// Initialises logging: load the user's tier first, then install the stderr logger and panic
+/// hook, and start the stderr-to-file tee thread according to `choice`.
 ///
-/// 【为什么必须先 load_initial】级别在 `main.rs:40` 就定死，Tauri setup 与前端
-/// `get_ui_settings` 都还没发生；策略文件一定要在装 logger 之前读。
-/// 【为什么「无」档不 dup2】`dup2` 是进程级且不可逆；一旦重定向，第三方 stderr
-/// 就被管道接管。Off 档要求**严格零产出**，所以从一开始就不接管、不建目录、不建线程。
+/// `load_initial` must come first, and the Off tier must not `dup2`; see the design notes.
 pub fn init_logging(choice: LogFileChoice, args: &[String]) {
-    // 【为什么幂等必须落在本函数】桌面有**两个**调用点：`main.rs` 直接调这里，而
-    // `run()` 调 `platform::logging::init()` —— 后者的 `Once` 在桌面路径上**永远不会
-    // 被消费**（`main.rs` 绕过了它）。于是日志被初始化两次：两条 tee 线程、两根
-    // 1 MiB 管道首尾相接（tee2 把"控制台回显"写进 tee1 的管道）、每行落盘两遍，
-    // 其中一半还带着两个时间戳。现场日志里 5 416 行如此，而它同时把日志路径的
-    // 阻塞风险翻了一倍。幂等必须落在唯一真正的入口上。
+    // Idempotence must live here: `main.rs` and `run()` (via `platform::logging::init`) both
+    // initialise logging, and a double init duplicates the tee and every line.
     INIT.call_once(move || init_logging_once(choice, args));
 }
 
@@ -300,13 +264,13 @@ fn init_logging_once(choice: LogFileChoice, args: &[String]) {
     install_panic_hook();
 
     if !policy.file_enabled {
-        // 「无」：不创建日志目录、不打开/追加任何文件、不启动 tee。
-        // 既有历史文件保留，但一个字节都不新增。
+        // Off: no log directory, no file opened/appended, no tee. Existing files are kept
+        // but not one byte is added.
         return;
     }
 
     let log_path = match choice {
-        // `--log-file=-`：用户显式关闭文件日志，属正常路径，静默返回。
+        // `--log-file=-`: the user disabled file logging explicitly; return silently.
         LogFileChoice::Disabled => return,
         LogFileChoice::Explicit(path) => Some(path),
         LogFileChoice::Default => default_log_file_path(),
@@ -323,9 +287,8 @@ fn init_logging_once(choice: LogFileChoice, args: &[String]) {
     }
     let _ = LOG_FILE_PATH.set(log_path.clone());
 
-    // 搬运线程必须在 tee 打开文件**之前**就在跑：tee 就绪之前的所有日志（包括下面
-    // 那行 "starting"）都会先落进队列，`write_pending` 在写入器就绪前返回 false 并
-    // 重试 —— 一行都不丢。
+    // The drain thread must run before the tee opens the file: earlier lines queue up and
+    // `write_pending` retries until the writer is ready, so no line is lost.
     if let Err(error) = std::thread::Builder::new()
         .name("log-writer".to_string())
         .spawn(writer_loop)
@@ -351,12 +314,10 @@ fn init_logging_once(choice: LogFileChoice, args: &[String]) {
     }
 }
 
-/// 平台默认日志目录（与 Tauri `app_log_dir` 的目录约定一致）。
+/// Platform default log directory (same convention as Tauri `app_log_dir`).
 ///
-/// 【为什么转发到内核】目录解析是"日志"这件事的一部分，不是 App 的能力。插件要落进
-/// **同一个目录**，就必须用同一份实现 —— 否则两个形态的日志会各写各的（这正是此前
-/// 的状况：插件多了 `HiFiShifter` 一层子目录）。可用环境变量 `HIFISHIFTER_LOG_DIR`
-/// 覆盖，两个宿主同名同义。
+/// Forwarded to the kernel so the plugin logs into the same directory; the environment
+/// variable `HIFISHIFTER_LOG_DIR` overrides it in both hosts.
 fn default_log_dir() -> Option<PathBuf> {
     hifishifter_kernel::logfile::log_dir()
 }
@@ -365,13 +326,13 @@ fn default_log_file_path() -> Option<PathBuf> {
     Some(default_log_dir()?.join(LOG_FILE_NAME))
 }
 
-// ── log 门面的 stderr logger ────────────────────────────────────────
+// ── stderr logger of the log facade ─────────────────────────────────
 
 struct StderrLogger;
 
-/// 第三方库经 `log` 门面输出的 info 级日志过于啰嗦（例如 symphonia 的 MP3
-/// demuxer 每次解析都会输出 "using xing header for duration"，一次会话可产生
-/// 数百条），按 target 前缀把这些库的 Warn 以下日志丢弃；Warn 及以上保留。
+/// Info-level logs of some third-party crates are too noisy (symphonia's MP3 demuxer prints
+/// "using xing header for duration" on every parse, hundreds per session): drop their
+/// records below Warn by target prefix and keep Warn and above.
 const DEMOTED_TARGETS: &[(&str, log::LevelFilter)] = &[("symphonia", log::LevelFilter::Warn)];
 
 fn is_demoted(target: &str, level: log::Level) -> bool {
@@ -380,10 +341,8 @@ fn is_demoted(target: &str, level: log::Level) -> bool {
     })
 }
 
-/// 日志体量自检（见 [`hifishifter_kernel::logfile::LogVolumeTally`]）。
-///
-/// 【为什么要有一份在 App 侧】与插件侧同一个理由：体积只有真正写出去的那一刻才
-/// 知道。两个宿主各持一份计数是正确的 —— 它们是两个进程、两个文件。
+/// Log volume self-check (see [`hifishifter_kernel::logfile::LogVolumeTally`]). Each host
+/// keeps its own counter: two processes, two files.
 fn volume_tally() -> &'static Mutex<hifishifter_kernel::logfile::LogVolumeTally> {
     static TALLY: OnceLock<Mutex<hifishifter_kernel::logfile::LogVolumeTally>> = OnceLock::new();
     TALLY.get_or_init(|| Mutex::new(hifishifter_kernel::logfile::LogVolumeTally::default()))
@@ -401,16 +360,15 @@ impl log::Log for StderrLogger {
         if is_demoted(record.metadata().target(), record.level()) {
             return;
         }
-        // 【为什么不再写 stderr】stderr 是一根容量固定的管道（[`PIPE_BUFFER_BYTES`]），
-        // 写满就会**阻塞调用方** —— 包括主线程。诊断设施不该有能力把产品弄死，因此
-        // 本进程自己的日志行走内存队列（[`push_line`]，永不阻塞），由 `log-writer`
-        // 线程搬运。落盘形状仍由内核的 `format_record` 定义，与插件同形。
+        // Not written to stderr: a full pipe would block the caller (the main thread
+        // included). Lines go through the queue ([`push_line`], never blocking); the on-disk
+        // shape is still the kernel's `format_record`.
         let line = hifishifter_kernel::logfile::format_record(
             record.level(),
             record.target(),
             &record.args().to_string(),
         );
-        // 【体量自检】每行记一次；跨过窗口时补一行 `[log] volume` 汇总。
+        // Volume self-check: tally every line; a `[log] volume` summary is added per window.
         let volume = volume_tally().lock_or_recover().note(
             record.target(),
             line.len(),
@@ -427,16 +385,16 @@ impl log::Log for StderrLogger {
     }
 
     fn flush(&self) {
-        // `log::logger().flush()` 的语义是"把我刚才写的落下去"，而"我刚才写的"
-        // 现在在队列里 —— 因此这里搬队列，而不是 flush stderr。
+        // `flush()` means "land what I just wrote", which now sits in the queue: drain it
+        // instead of flushing stderr.
         let _ = flush_logs();
     }
 }
 
-/// 安装 stderr logger；级别来自内核策略的**唯一**事实来源。
+/// Installs the stderr logger; the level comes from the kernel policy, its only source of truth.
 fn install_stderr_logger() {
-    // 级别由 `log_policy::load_initial` / `apply` 统一设置（本模块不碰
-    // `set_max_level`）；这里只装门面实现。
+    // Levels are set by `log_policy::load_initial` / `apply` (this module never touches
+    // `set_max_level`); only the facade implementation is installed here.
     let _ = log::set_boxed_logger(Box::new(StderrLogger));
 }
 
@@ -450,8 +408,8 @@ fn install_panic_hook() {
         let payload = panic_payload_as_str(info.payload());
         let backtrace = std::backtrace::Backtrace::force_capture();
         log::error!("PANIC: thread '{thread_name}' panicked at {location}: {payload}\n{backtrace}");
-        // `panic = "abort"` 下 hook 返回后进程立即中止；短暂等待让 tee 线程
-        // 把上面的错误行从管道落盘。缓冲写之后必须先 flush 再等待。
+        // Under `panic = "abort"` the process aborts once the hook returns; wait briefly so the
+        // tee thread lands the error line above. Flush before waiting after a buffered write.
         std::thread::sleep(std::time::Duration::from_millis(150));
         let _ = flush_logs();
         write_session_footer("panic");
@@ -468,25 +426,14 @@ fn panic_payload_as_str(payload: &(dyn std::any::Any + Send)) -> String {
     }
 }
 
-// ── 限流日志 ────────────────────────────────────────────────────────
+// ── Throttled logging (implementation lives in the kernel) ───────────────────
 //
-// 由 lib.rs 的 `log_warn_limited!` / `log_error_limited!` 使用：
-// 同一调用点在限流窗口内最多输出一条，防止循环 / 回调 / 逐轮询路径上的
-// 错误或警告把日志文件刷满、挤占轮转额度。窗口内被抑制的条数会在该调用点
-// 的下一条输出之前以 `[throttled]` 汇总行补记。
-
-// ── 限流（实现已搬到内核）────────────────────────────────────────────────────
-//
-// 内核模块（渲染器 / 音高分析 / 缓存）也要用限流日志，而 `macro_rules!` 是文本作用域的、
-// 搬不过去；实现本身又与宿主无关（只用 `log` crate 与一张进程级哈希表）。
-// 所以实现落在 `hifishifter-kernel::log_limiter`，这里只转发 ——
-// **两边共用同一份限流状态**，同一调用点不会被 app 与内核各算一次窗口。
+// Used by the `log_warn_limited!` / `log_error_limited!` macros in lib.rs: one call site
+// emits at most one line per window. Both sides share one throttle state in
+// `hifishifter-kernel::log_limiter`; this file only forwards.
 pub use hifishifter_kernel::log_limiter::emit_limited;
 
-/// 把 `log::Level` 映射成对应的 `LevelFilter`。
-///
-/// 【为什么留在这里】它服务于 `max_level_from_env` / 日志级别判定，
-/// 与限流实现无关（后者已在内核）。
+/// Maps a `log::Level` to the matching `LevelFilter`.
 fn level_filter_of(level: log::Level) -> log::LevelFilter {
     match level {
         log::Level::Error => log::LevelFilter::Error,
@@ -497,15 +444,10 @@ fn level_filter_of(level: log::Level) -> log::LevelFilter {
     }
 }
 
-// ── stderr → 日志文件 tee ───────────────────────────────────────────
+// ── stderr to log file tee ──────────────────────────────────────────
 
-/// 把"原始 stderr"包成回显出口；**不是真正的控制台就返回 `None`**。
-///
-/// 【为什么必须判 tty】回显是对**外部消费者**的一次阻塞写。从资源管理器启动时
-/// stderr 通常无效（写进去立刻失败）；从终端启动时它是控制台（写进去很快）；
-/// 而从 npm / CI / 任何带管道的启动器启动时，它是一个**可能没人读**的管道 ——
-/// 那一写就卡住 tee 线程，tee 一卡，第三方 stderr 的管道随后填满，最后所有写
-/// stderr 的线程一起挂死。回显只是锦上添花，不值得为它承担这个风险。
+/// Wraps the original stderr as the echo sink; returns `None` unless it is a real console
+/// (a pipe nobody reads would stall the tee thread; see the design notes).
 #[cfg(windows)]
 fn console_sink(saved_fd: i32) -> Option<std::fs::File> {
     use std::os::windows::io::FromRawHandle;
@@ -521,7 +463,7 @@ fn console_sink(saved_fd: i32) -> Option<std::fs::File> {
     Some(unsafe { std::fs::File::from_raw_handle(handle as *mut _) })
 }
 
-/// 见 Windows 版本的说明。
+/// See the Windows version.
 #[cfg(unix)]
 fn console_sink(saved_fd: i32) -> Option<std::fs::File> {
     use std::os::fd::FromRawFd;
@@ -532,7 +474,7 @@ fn console_sink(saved_fd: i32) -> Option<std::fs::File> {
     Some(unsafe { std::fs::File::from_raw_fd(saved_fd) })
 }
 
-/// 把 stderr 重定向进管道并启动 tee 线程；返回 tee 是否成功启动。
+/// Redirects stderr into a pipe and starts the tee thread; returns whether it started.
 #[cfg(windows)]
 fn spawn_stderr_tee(log_path: PathBuf, policy: LogPolicy) -> bool {
     use std::os::windows::io::FromRawHandle;
@@ -556,9 +498,7 @@ fn spawn_stderr_tee(log_path: PathBuf, policy: LogPolicy) -> bool {
     }
 
     let read_handle = unsafe { libc::get_osfhandle(fds[0]) };
-    // 【只有读端不可用才是致命的】旧实现把"控制台句柄无效"也当成失败并直接返回，
-    // 而那时 `dup2` 已经把 fd 2 接到这根管道上了 —— 没有读者的 1 MiB 管道，写满之后
-    // 每一个打过日志的线程都会永久阻塞。控制台不可用只该意味着"不回显"。
+    // Only an unusable read end is fatal; an unavailable console just means "no echo".
     if read_handle == -1 {
         return false;
     }
@@ -571,7 +511,7 @@ fn spawn_stderr_tee(log_path: PathBuf, policy: LogPolicy) -> bool {
         .is_ok()
 }
 
-/// 把 stderr 重定向进管道并启动 tee 线程；返回 tee 是否成功启动。
+/// Redirects stderr into a pipe and starts the tee thread; returns whether it started.
 #[cfg(unix)]
 fn spawn_stderr_tee(log_path: PathBuf, policy: LogPolicy) -> bool {
     use std::os::fd::FromRawFd;
@@ -601,11 +541,9 @@ fn spawn_stderr_tee(log_path: PathBuf, policy: LogPolicy) -> bool {
         .is_ok()
 }
 
-/// 逐行读取 stderr 管道，补时间戳后写入日志文件并回显控制台。
-///
-/// 【为什么时间戳在**这里**补，而不是在 logger 里】tee 捕获的不只是 `log` 门面的
-/// 输出，还有第三方库（ORT / vslib / cpal）直接写 stderr 的行 —— 那些行没有级别、
-/// 没有 target，唯一的共同处理就是补时间戳。格式与轮转都来自内核共享实现。
+/// Reads the stderr pipe line by line, timestamps each line, writes it to the log file and
+/// echoes it to the console. The timestamp is added here because third-party lines have no
+/// level or target.
 fn tee_loop(
     mut reader: BufReader<std::fs::File>,
     mut console: Option<std::fs::File>,
@@ -626,15 +564,11 @@ fn tee_loop(
             return;
         }
     };
-    // 写入器归进程级出口持有：诊断包导出 / 会话尾 / panic 才能强制 flush 缓冲。
+    // The process-level sink owns the writer so export / session tail / panic can flush it.
     *tee_writer().lock_or_recover() = Some(writer);
 
-    // 【为什么按字节读再宽松解码】`read_line` 要求整行是合法 UTF-8，否则返回
-    // `Err(InvalidData)` —— 而管道里不只有我们的输出，还有 ORT / vslib / cpal /
-    // Windows 自己写的行。**一个非法字节就足以让 tee 退出**，而 tee 一退出，这根
-    // 1 MiB 管道就没有读者了：写满之后每一个打过日志的线程都会永久阻塞。
-    // 旧实现正是 `Err(_) => break`，且退出时不写任何痕迹 —— 现场表现就是
-    // "日志整整齐齐地断掉，然后整机未响应"。
+    // Read bytes and decode leniently: one invalid UTF-8 byte must not end the tee, or the
+    // pipe loses its reader and every logging thread eventually blocks forever.
     let mut raw = Vec::with_capacity(4096);
     let mut since_flush = std::time::Instant::now();
     loop {
@@ -642,8 +576,8 @@ fn tee_loop(
         match reader.read_until(b'\n', &mut raw) {
             Ok(0) => break,
             Ok(_) => {
-                // 运行时热切换到「无」：不再写文件、也不再回显控制台，但管道
-                // 必须继续被读走，否则第三方 stderr 会把宿主阻塞住（R2）。
+                // Switched to Off at runtime: no file, no echo, but keep draining the pipe or
+                // third-party stderr blocks the host (R2).
                 if !log_policy::file_enabled() {
                     continue;
                 }
@@ -658,18 +592,17 @@ fn tee_loop(
                     }
                 };
                 if failed {
-                    // 【绝不 break】退出等于让管道失去读者，也就是让整个进程在
-                    // 1 MiB 之后永久挂死。写不进去就丢掉这一行、记一次不健康，
-                    // 继续把管道读空。
+                    // Never break: leaving would orphan the pipe. Drop the line, note one
+                    // unhealthy event and keep draining.
                     log_policy::mark_unhealthy("writing to the log file failed");
                     continue;
                 }
-                // 低/中档只回显 Warn/Error 行，高档全量；第三方 stderr 原文也按档收敛。
+                // Low/medium tiers echo only Warn/Error lines, high echoes all (also raw stderr).
                 let echo = policy.verbosity != log_policy::LogVerbosity::Low
                     || body.starts_with("[WARN ]")
                     || body.starts_with("[ERROR]");
-                // 【只有真控制台才回显】见 [`console_sink`]：回显是一次可能阻塞的
-                // 外部写，绝不能让 tee 线程为它停下。
+                // Echo only to a real console (see [`console_sink`]): a blocking external write
+                // must never stall the tee thread.
                 if echo {
                     if let Some(console) = console.as_mut() {
                         let _ = console.write_all(stamped.as_bytes());
@@ -677,7 +610,7 @@ fn tee_loop(
                         let _ = console.flush();
                     }
                 }
-                // 200 ms 兜底：低流量会话也不能把最后几行一直留在用户态缓冲里。
+                // 200 ms fallback: low-traffic sessions must not keep the last lines buffered.
                 if since_flush.elapsed() >= std::time::Duration::from_millis(200) {
                     if flush_logs().is_err() {
                         log_policy::mark_unhealthy("flushing the log file failed");
@@ -685,14 +618,14 @@ fn tee_loop(
                     since_flush = std::time::Instant::now();
                 }
             }
-            // 被信号打断不是错误，继续读。其余读错误意味着管道本身已经坏了 ——
-            // 那时没有东西可读，退出是正确的（也是唯一可能的）。
+            // An interrupted read is not an error; keep reading. Other errors mean the pipe
+            // itself is broken, and exiting is then correct (and the only option).
             Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
             Err(_) => break,
         }
     }
     write_session_footer("stderr-tee-exit");
-    // 释放写入器（Drop 会 flush），后续诊断包只读磁盘上的文件。
+    // Release the writer (Drop flushes); later diagnostic export only reads files on disk.
     *tee_writer().lock_or_recover() = None;
 }
 
@@ -709,13 +642,10 @@ mod tests {
         assert_eq!(policy.level_filter, log::LevelFilter::Off);
     }
 
-    /// 队列必须有上限，而且丢的是**最旧**的那些。
-    ///
-    /// 【为什么丢最旧】写入器卡住时，队列里堆的是"卡住之前"的行 —— 那几行才是现场。
-    /// 丢最新的等于丢答案。
+    /// The queue must be bounded and drop the oldest lines (pre-stall lines are the evidence).
     #[test]
     fn the_queue_is_bounded_and_drops_the_oldest_lines() {
-        // 队列是进程级的：先清空，断言才稳定。
+        // The queue is process-wide: clear it first so the assertions are stable.
         let _ = take_pending();
         for index in 0..(LOG_QUEUE_LINES + 5) {
             push_line(format!("line {index}"));
@@ -736,22 +666,21 @@ mod tests {
             pending[0].contains("5 log line(s) were dropped"),
             "丢弃必须在下一行里留下汇总，否则现场会以为一行都没丢"
         );
-        // 搬走之后队列必须是空的、丢弃计数必须归零 —— 否则会重复写同一行。
+        // After draining the queue must be empty and the drop counter zero, or lines repeat.
         assert!(take_pending().is_empty());
         assert_eq!(queue_stats(), (0, 0));
-        // 【为什么两条断言挤在一个测试里】队列是**进程级单例**，而测试默认并行跑。
-        // 拆成两个测试会让它们互相清空对方的行 —— 那种失败是偶发的，比不测更坏。
+        // One test for both assertions: the queue is a process-wide singleton (parallel tests).
     }
 
     #[test]
     fn third_party_info_is_demoted() {
-        // symphonia 的 info/debug 被丢弃
+        // symphonia info/debug is dropped
         assert!(is_demoted(
             "symphonia_bundle_mp3::demuxer",
             log::Level::Info
         ));
         assert!(is_demoted("symphonia_core::io", log::Level::Debug));
-        // symphonia 的 warn/error 保留
+        // symphonia warn/error is kept
         assert!(!is_demoted(
             "symphonia_bundle_mp3::demuxer",
             log::Level::Warn
@@ -760,8 +689,8 @@ mod tests {
             "symphonia_bundle_mp3::demuxer",
             log::Level::Error
         ));
-        // 其他 target 不受影响
+        // other targets are unaffected
         assert!(!is_demoted("audio_engine", log::Level::Info));
-        assert!(!is_demoted("symphonicax::noisy", log::Level::Info)); // 前缀不匹配
+        assert!(!is_demoted("symphonicax::noisy", log::Level::Info)); // prefix does not match
     }
 }

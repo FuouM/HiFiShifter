@@ -1,19 +1,18 @@
-//! 日志详细程度命令（独立 App 侧）。
+//! Log verbosity commands (standalone app side).
 //!
-//! 【为什么不放在 `commands/diagnostics.rs`】帮助菜单的四档单选项是用户设置，
-//! 不是诊断导出；实现只转发内核策略层，命令层不含任何"判档"逻辑。
-//! 插件侧 `editor/commands.rs` 走同形命令，前端无需知道宿主形态。
-//!
-//! `get_log_settings` 在「无」档下**仍然可用**（只读命令，不写日志），
-//! 否则用户无法把档位改回来。
+//! Kept apart from `commands/diagnostics.rs`: the four-level menu is a user setting, not a
+//! diagnostics export. This layer only forwards to the kernel policy; the plugin side
+//! (`editor/commands.rs`) exposes identical commands. `get_log_settings` stays usable at
+//! the "off" level (read-only, writes no log) so the user can switch back.
 
 use hifishifter_kernel::log_policy::{self, LogVerbosity, PolicySource};
 use serde_json::{json, Value};
 
-/// 把当前策略、落点、健康度与只读文件清单汇总成前端唯一的 `LogSettingsView`。
+/// Aggregate the current policy, destination, health and read-only file list into the
+/// frontend's single `LogSettingsView`.
 ///
-/// 数据结构在 `frontend/src/services/api/logSettings.ts` 有逐字段同形的类型；
-/// 两个宿主都调同一个 `view()`，避免 App 与插件各拼一份 JSON。
+/// Mirrored field by field in `frontend/src/services/api/logSettings.ts`; both hosts call the
+/// same `view()` so the app and plugin never assemble separate JSON.
 pub fn view(override_error: Option<&str>) -> Value {
     let policy = log_policy::policy();
     let (files, total_bytes) = crate::logging::log_file_stats();
@@ -63,14 +62,14 @@ pub fn view(override_error: Option<&str>) -> Value {
     out
 }
 
-/// 只读：帮助菜单挂载时取一次，之后靠 `hs:log-settings-changed` 同步。
+/// Read-only: fetched once when the help menu mounts, then synced via `hs:log-settings-changed`.
 pub(super) fn get_log_settings() -> Value {
-    // 诊断包导出前必须把 tee 的缓冲落盘，否则"刚发生的错误"不在文件里。
+    // Flush the tee buffer before a diagnostics export, or the latest errors are missing.
     let _ = crate::logging::flush_logs();
     view(None)
 }
 
-/// 写入：解析档位 → 拒绝启动覆盖 → 持久化 + 热切换 → 自证行 → 广播事件。
+/// Write: parse level, reject startup override, persist + hot-switch, self-check line, broadcast.
 pub(super) fn set_log_settings(verbosity: String) -> Value {
     let Some(level) = LogVerbosity::parse(&verbosity) else {
         return view(Some(&format!("invalid log verbosity: {verbosity}")));
@@ -88,7 +87,7 @@ pub(super) fn set_log_settings(verbosity: String) -> Value {
     payload
 }
 
-/// 主窗口与卫星窗口共用同一份策略：广播事件让两边的 `frontendLog` 同步。
+/// Main and satellite windows share one policy: the broadcast keeps both `frontendLog`s in sync.
 fn emit_changed(payload: &Value) {
     if let Some(handle) = crate::app_events::app_handle() {
         use tauri::Emitter;

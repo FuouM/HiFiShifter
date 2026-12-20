@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 #[test]
 fn sample_clip_pcm_applies_take_channel_mode() {
-    // 源 PCM：帧 i = [L=i/4, R=-i/4]（左右可分辨）。
+    // Source PCM: frame i = [L=i/4, R=-i/4] (channels distinguishable).
     let mut pcm = Vec::new();
     for i in 0..4 {
         let f = i as f32;
@@ -18,27 +18,27 @@ fn sample_clip_pcm_applies_take_channel_mode() {
         pcm: Arc::new(pcm),
     };
 
-    // Normal：原样。
+    // Normal: unchanged.
     clip.channel_mode = hifishifter_kernel::channel_mode::TakeChannelMode::Normal;
     let (l, r) = super::sample_clip_pcm(&clip, 2, 2.0).unwrap();
     assert!((l - 0.5).abs() < 1e-6 && (r - (-0.5)).abs() < 1e-6);
 
-    // Swap：平面互换。
+    // Swap: planes exchanged.
     clip.channel_mode = hifishifter_kernel::channel_mode::TakeChannelMode::Swap;
     let (l, r) = super::sample_clip_pcm(&clip, 2, 2.0).unwrap();
     assert!((l - (-0.5)).abs() < 1e-6 && (r - 0.5).abs() < 1e-6);
 
-    // MonoLeft：左平面复制。
+    // MonoLeft: left plane copied.
     clip.channel_mode = hifishifter_kernel::channel_mode::TakeChannelMode::MonoLeft;
     let (l, r) = super::sample_clip_pcm(&clip, 2, 2.0).unwrap();
     assert!((l - 0.5).abs() < 1e-6 && (r - 0.5).abs() < 1e-6);
 
-    // MonoRight：右平面复制。
+    // MonoRight: right plane copied.
     clip.channel_mode = hifishifter_kernel::channel_mode::TakeChannelMode::MonoRight;
     let (l, r) = super::sample_clip_pcm(&clip, 2, 2.0).unwrap();
     assert!((l - (-0.5)).abs() < 1e-6 && (r - (-0.5)).abs() < 1e-6);
 
-    // MonoMix：两平面均值。
+    // MonoMix: mean of both planes.
     clip.channel_mode = hifishifter_kernel::channel_mode::TakeChannelMode::MonoMix;
     let (l, r) = super::sample_clip_pcm(&clip, 2, 2.0).unwrap();
     assert!(l.abs() < 1e-6 && r.abs() < 1e-6);
@@ -50,7 +50,7 @@ fn clip_with_curves(volume_curve: Option<Vec<f32>>) -> EngineClip {
     clip
 }
 
-/// 构造一个只关心动态曲线的 clip（其余曲线全为 None）。
+/// Builds a clip that only cares about the dynamics curve (all other curves None).
 fn clip_with_dyn(dyn_curve: Option<Vec<f32>>, dyn_orig: Option<Vec<f32>>) -> EngineClip {
     let pcm = Arc::new(vec![1.0f32; 8]);
     EngineClip {
@@ -93,7 +93,7 @@ fn clip_with_dyn(dyn_curve: Option<Vec<f32>>, dyn_orig: Option<Vec<f32>>) -> Eng
 
 #[test]
 fn volume_curve_scales_mixed_output() {
-    // 曲线第 0 帧为 0.5：0 号样本必须被压到一半。
+    // Curve frame 0 is 0.5: sample 0 must be halved.
     let clip = clip_with_curves(Some(vec![0.5f32]));
     let (l, r) = apply_mix_automation(&clip, 0, 1.0, 1.0);
     assert!((l - 0.5).abs() < 1e-6, "left got {l}");
@@ -109,22 +109,22 @@ fn missing_volume_curve_is_unity() {
 
 #[test]
 fn volume_curve_samples_at_timeline_absolute_frame() {
-    // 曲线按**绝对时间**索引：fp=5ms → 每秒 200 帧。
-    // 断言采样索引随绝对时间线性推进（而非 clip 局部时间）。
+    // The curve is indexed by **absolute time**: fp=5 ms -> 200 frames per second. The sample
+    // index must advance linearly with absolute time (not clip-local time).
     let curve = vec![0.0f32, 1.0, 2.0, 3.0, 4.0];
     let at = |abs_frame: u64| sample_automation_curve(Some(&curve), abs_frame, 44_100, 5.0, 1.0);
     assert!(at(0) < 1e-6, "abs 0s reads curve frame 0");
-    // 1ms = 44.1 样本 → 曲线帧 0.2
+    // 1 ms = 44.1 samples -> curve frame 0.2
     assert!((at(44) - 0.2).abs() < 0.05, "got {}", at(44));
-    // 5ms = 220.5 样本 → 曲线帧 1
+    // 5 ms = 220.5 samples -> curve frame 1
     assert!((at(220) - 1.0).abs() < 0.05, "got {}", at(220));
-    // 曲线末尾之后保持末值（不回落到 default）
+    // After the curve end the last value holds (no fall back to default)
     assert!((at(44_100) - 4.0).abs() < 1e-6, "got {}", at(44_100));
 }
 
 #[test]
 fn dyn_gain_is_target_over_original() {
-    // 目标 0.5 / 原声 1.0 → 增益 0.5。
+    // Target 0.5 / original 1.0 -> gain 0.5.
     let clip = clip_with_dyn(Some(vec![0.5f32]), Some(vec![1.0f32]));
     let (l, r) = apply_mix_automation(&clip, 0, 1.0, 1.0);
     assert!((l - 0.5).abs() < 1e-6, "left got {l}");
@@ -133,17 +133,17 @@ fn dyn_gain_is_target_over_original() {
 
 #[test]
 fn dyn_gain_boosts_quiet_frames() {
-    // 原声只有 0.25、目标 1.0 → +12 dB（×4），这是"抬安静段"的核心场景。
+    // Original 0.25, target 1.0 -> +12 dB (x4): the core "lift quiet parts" scenario.
     let clip = clip_with_dyn(Some(vec![1.0f32]), Some(vec![0.25f32]));
     let (l, _r) = apply_mix_automation(&clip, 0, 1.0, 1.0);
     assert!((l - 4.0).abs() < 1e-6, "left got {l}");
 }
 
-/// ★ 回归：真实素材的安静段必须被提升到**用户画的目标**（门限曾是 −26 dBFS、
-/// 上限曾仅 ×4，两者叠加使安静段"怎么编辑都提不上去"）。
+/// Regression: quiet parts of real material must be lifted to the **user-drawn target** (the
+/// threshold was -26 dBFS and the cap only x4, so quiet parts could never be raised).
 #[test]
 fn dyn_gain_boosts_very_quiet_content() {
-    // −40 dBFS（0.01）画目标 −4.7 dBFS（0.582）→ 需 ×58.2，必须精确兑现。
+    // -40 dBFS (0.01) with target -4.7 dBFS (0.582) needs x58.2, honored exactly.
     let clip = clip_with_dyn(Some(vec![0.582f32]), Some(vec![0.01f32]));
     let (l, _r) = apply_mix_automation(&clip, 0, 1.0, 1.0);
     assert!(
@@ -151,12 +151,12 @@ fn dyn_gain_boosts_very_quiet_content() {
         "安静段必须被精确提升到目标（×58.2），实测 {l}"
     );
 
-    // −55 dBFS（0.00178）→ 需 ×327，同样必须兑现（上限只是数值兜底）。
+    // -55 dBFS (0.00178) needs x327, also honored (the cap is only a numeric backstop).
     let clip = clip_with_dyn(Some(vec![0.582f32]), Some(vec![0.00178f32]));
     let (l, _r) = apply_mix_automation(&clip, 0, 1.0, 1.0);
     assert!((l - 327.0).abs() < 1.0, "实测 {l}");
 
-    // 上限的确切位置：从下限兑现到值域顶端。
+    // Exact cap position: honored from the floor up to the top of the range.
     assert_eq!(
         hifishifter_kernel::renderer::common_params::DYN_MAX_GAIN,
         1.0 / hifishifter_kernel::renderer::common_params::DYN_SILENCE_FLOOR
@@ -165,7 +165,7 @@ fn dyn_gain_boosts_very_quiet_content() {
 
 #[test]
 fn dyn_follow_orig_sentinel_is_unity() {
-    // 哨兵（负值）= 沿用原声 → 增益 1.0，即便原声很小。
+    // Sentinel (negative) = follow the original -> gain 1.0, even if the original is tiny.
     let clip = clip_with_dyn(
         Some(vec![
             hifishifter_kernel::renderer::common_params::DYN_FOLLOW_ORIG,
@@ -176,27 +176,25 @@ fn dyn_follow_orig_sentinel_is_unity() {
     assert!((l - 1.0).abs() < 1e-6, "left got {l}");
 }
 
-/// ★ 相邻点交界咔哒声回归（三类不连续一起钉住）。
+/// Click regression at adjacent-point boundaries (three kinds of discontinuity pinned together).
 ///
-/// 这是最常见的编辑形态（在一条连续曲线的**中途**画一段），因此交界在整条
-/// 轨道上成对出现。引擎逐 PCM 样本在相邻帧之间线性插值，而存储形态的动态
-/// 曲线对未画帧存的是 `DYN_FOLLOW_ORIG`（−1）哨兵 —— 一个**非数值**。把它
-/// 交给插值会制造三类不连续（详见 `resolve_dyn_curves_for_audio`）：
+/// Drawing a stroke in the **middle** of a continuous curve is the most common edit, so
+/// boundaries come in pairs. The engine interpolates linearly per PCM sample between adjacent
+/// frames, while the stored dynamics curve holds the `DYN_FOLLOW_ORIG` (-1) sentinel (a
+/// **non-number**) for undrawn frames; interpolating it creates three discontinuities (see
+/// `resolve_dyn_curves_for_audio`): (1) crossing 0 drops to silence; (2) unequal numerator /
+/// denominator clamp rates overshoot then collapse; (3) the sentinel beyond the curve end gives a
+/// hard gain jump (the array length is last written frame + 1).
 ///
-/// ① 穿过 0 → 掉到静音（0 = 画静音）；② 分子/分母下钳速率不一致 → 先冲高
-/// 再塌陷；③ 曲线末尾之外回落哨兵 → 增益硬跳（用户报告的"前帧已编辑、后帧
-/// 未编辑"就是它：动态数组的长度 = 最后写入帧 + 1，笔画结尾的下一帧即数组
-/// 之外）。
-///
-/// 未解析的曲线必须出现①的跌落（解析存在的理由）；解析后必须：不跌落、
-/// 过交界**单调**（不得冲高再塌陷）、且正常基线下相邻样本变化极小。
+/// An unresolved curve must show drop (1); a resolved one must not drop, must be **monotonic**
+/// across the boundary, and normal baselines must change very little between samples.
 #[test]
 fn dyn_sentinel_boundary_must_stay_continuous() {
     use hifishifter_kernel::renderer::common_params::{
         resolve_dyn_curves_for_audio, DYN_FOLLOW_ORIG,
     };
 
-    // 44.1 kHz + 5 ms 帧周期 ⇒ 一帧 ≈ 220.5 个样本。
+    // 44.1 kHz + 5 ms frame period => one frame is about 220.5 samples.
     let last_sample = 662u64;
     let gain_at = |clip: &EngineClip, frame: u64| apply_mix_automation(clip, frame, 1.0, 1.0).0;
     let gains_of = |stored: &[f32], baseline: &[f32]| -> Vec<f32> {
@@ -205,7 +203,7 @@ fn dyn_sentinel_boundary_must_stay_continuous() {
         (0..=last_sample).map(|f| gain_at(&clip, f)).collect()
     };
 
-    // ① 未解析（存储形态直接交给引擎）：出现"掉到静音"的跌落。
+    // (1) Unresolved (stored form handed straight to the engine): a drop to silence appears.
     let raw = clip_with_dyn(Some(vec![0.5, DYN_FOLLOW_ORIG]), Some(vec![0.1, 0.1]));
     let raw_min = (0..=last_sample)
         .map(|f| gain_at(&raw, f))
@@ -215,9 +213,9 @@ fn dyn_sentinel_boundary_must_stay_continuous() {
         "未解析的哨兵曲线在交界处本应出现掉音跌落（这正是咔哒声的根因），实测最小增益 {raw_min}"
     );
 
-    // ② 解析后，交界两侧都必须满足"不跌落 + 单调"。
-    // 覆盖：编辑→未编辑（正常基线）、编辑→未编辑（后帧静音）、
-    //       编辑延续到曲线末尾之外（③的场景）。
+    // (2) Resolved: both sides of the boundary must not drop and must be monotonic. Covers
+    // edited->unedited (normal baseline), edited->unedited (silent next frame), and an edit
+    // extending past the curve end (case 3).
     let cases: Vec<(&str, Vec<f32>, Vec<f32>, bool)> = vec![
         (
             "编辑→未编辑（正常基线）",
@@ -246,26 +244,25 @@ fn dyn_sentinel_boundary_must_stay_continuous() {
             gains[0]
         );
         if expect_smooth {
-            // 基线有内容：交界处不得跌落。
+            // Baseline has content: no drop at the boundary.
             let min_gain = gains.iter().cloned().fold(f32::INFINITY, f32::min);
             assert!(min_gain > 0.5, "{label}：不得跌落，实测最小增益 {min_gain}");
         } else {
-            // 基线是静音（无内容）：**收尾那一格**应当是单调淡出到静音 ——
-            // 而不是旧的"先掉到 0 再弹回"。逐样本单调即可区分两者。
-            // （只取收尾格：起始格是编辑的起笔，本来就应当上升。）
+            // Silent baseline (no content): the **closing frame** must fade out monotonically to
+            // silence, not the old "drop to 0 then bounce back". Per-sample monotonicity tells
+            // them apart. (Only the closing frame: the starting frame rises by design.)
             let tail: Vec<f32> = gains[220..=441].to_vec();
-            // ① 不得"冲高再塌陷"：峰值只允许比起点高一个可忽略的量
-            //    （旧实现会先多涨 ≈20% 再崩，那是下钳折点的特征）。
+            // (1) No overshoot-then-collapse: the peak may exceed the start only negligibly
+            //     (the old code rose ~20% first, a signature of the clamp knee).
             let tail_max = tail.iter().cloned().fold(f32::NEG_INFINITY, f32::max);
             assert!(
                 tail_max <= tail[0] + 0.05,
                 "{label}：无内容收尾不得冲高，起点 {} 峰值 {tail_max}",
                 tail[0]
             );
-            // ② 粗粒度上必须单调不增（真正的淡出）。取每 22 个样本一点：
-            //    分母穿过下限时增益会有一个很窄的"拐点"（母数与分母同向趋零，
-            //    见 DYN_SILENCE_FLOOR 的说明，修复前就存在），但**整体形状**
-            //    必须是单调下降 —— 旧实现的"先冲高 20% 再崩"会在这里露馅。
+            // (2) Coarsely non-increasing (a real fade-out), sampling every 22 samples: the gain
+            //     has a narrow knee where the denominator crosses the floor (see
+            //     DYN_SILENCE_FLOOR), but the **overall shape** must fall monotonically.
             let coarse: Vec<f32> = tail.iter().step_by(22).cloned().collect();
             for pair in coarse.windows(2) {
                 assert!(
@@ -275,10 +272,10 @@ fn dyn_sentinel_boundary_must_stay_continuous() {
                     pair[1]
                 );
             }
-            // ③ 末态是静音（无内容 ⇒ 不再放大噪声底）—— 见下方统一断言。
+            // (3) The end state is silent (no content => noise floor not amplified); see below.
         }
         if expect_smooth {
-            // 基线有内容：收尾必须回到未画帧的增益 1，且相邻样本变化极小。
+            // Baseline has content: the end returns to gain 1 of undrawn frames, with tiny jumps.
             let tail: Vec<f32> = gains[220..=441].to_vec();
             let tail_max = tail.iter().cloned().fold(f32::NEG_INFINITY, f32::max);
             assert!(
@@ -300,8 +297,8 @@ fn dyn_sentinel_boundary_must_stay_continuous() {
                 "{label}：解析后相邻样本增益变化应极小，实测 {max_jump}"
             );
         } else {
-            // 基线是静音（无内容）：收尾淡出到静音 —— 末态是 0（不再放大噪声底），
-            // 整体形状单调下降（见上面的粗粒度断言）。
+            // Silent baseline: the end fades to silence, end state 0 (noise floor not amplified),
+            // overall shape monotonic (see the coarse assertion above).
             let tail: Vec<f32> = gains[220..=441].to_vec();
             assert!(
                 *tail.last().unwrap() < 1e-3,
@@ -311,7 +308,7 @@ fn dyn_sentinel_boundary_must_stay_continuous() {
         }
     }
 
-    // ③ 末尾之外：留的那一格让"编辑收尾"有一格过渡，增益因此不再硬跳。
+    // (3) Beyond the end: the spare frame gives the edit end a transition, so gain no longer jumps.
     let with_tail = gains_of(&[DYN_FOLLOW_ORIG, 0.5], &[0.1, 0.1]);
     let jumps_after_end: f32 = with_tail[441..]
         .windows(2)
@@ -325,19 +322,18 @@ fn dyn_sentinel_boundary_must_stay_continuous() {
 
 #[test]
 fn dyn_missing_orig_curve_is_unity() {
-    // 分析未就绪（无基线）时不得放大：增益必须是 1.0，而不是 目标/兜底。
+    // With analysis not ready (no baseline) there must be no amplification: gain 1.0.
     let clip = clip_with_dyn(Some(vec![1.0f32]), None);
     let (l, _r) = apply_mix_automation(&clip, 0, 1.0, 1.0);
     assert!((l - 1.0).abs() < 1e-6, "left got {l}");
 }
 
-/// ★★ 端到端守卫（此前缺失）：**经过装配期**（`resolve_dyn_curves_for_audio`）之后，
-/// −90 dB 原声处拉高动态仍必须不可闻。
-///
-/// 为什么必须有这一条：单测若自己构造 clip（直接给原始基线），就绕过了装配期 ——
-/// 而"装配期把基线预先下钳到下限"正好会让 `compute_dyn_gain` 的**无内容淡出**
-/// 失效（淡出(max(原声,下限)) 恒为 1）⇒ 音频端继续 ×1000 放大噪声底，而预览端
-/// 用原始基线算所以看起来是对的。那种分叉只有经过装配期的测试才能拦住。
+/// End-to-end guard: **after assembly** (`resolve_dyn_curves_for_audio`), raising dynamics at a
+/// -90 dB original must stay inaudible. Unit tests that build the clip themselves bypass
+/// assembly, and pre-clamping the baseline to the floor would disable `compute_dyn_gain`'s
+/// **no-content fade-out** (fade(max(orig, floor)) is always 1), amplifying the noise floor x1000
+/// on the audio side while the preview (raw baseline) looks right. Only a test through assembly
+/// catches that divergence.
 #[test]
 fn dyn_gain_stays_inaudible_at_dither_level_through_assembly() {
     use hifishifter_kernel::renderer::common_params::{
@@ -346,12 +342,12 @@ fn dyn_gain_stays_inaudible_at_dither_level_through_assembly() {
 
     let dither = 10f32.powf(-90.0 / 20.0);
     for target in [0.25f32, 0.5, 1.0] {
-        // 用户把 −90 dB 处的动态拉高：存储曲线里该帧是已画值，其余未画。
+        // The user raises dynamics at -90 dB: that frame is drawn in the curve, the rest not.
         let stored = vec![DYN_FOLLOW_ORIG, target, DYN_FOLLOW_ORIG];
         let baseline = vec![dither, dither, dither];
         let r = resolve_dyn_curves_for_audio(&stored, Some(&baseline));
         let clip = clip_with_dyn(Some(r.target), Some(r.baseline));
-        // 第 1 帧（已画）与相邻帧（未画）都要检查。
+        // Check frame 1 (drawn) and the adjacent frame (undrawn).
         for frame in [0u64, 220, 441] {
             let gain = apply_mix_automation(&clip, frame, 1.0, 1.0).0;
             let out_db = 20.0 * (dither * gain).max(1e-12).log10();
@@ -363,26 +359,24 @@ fn dyn_gain_stays_inaudible_at_dither_level_through_assembly() {
     }
 }
 
-/// ★ 无内容帧不得把噪声底放大成可闻嘶声（用户报告：原声 ≈ −90 dB 处拉高动态）。
-///
-/// 旧实现把下限之下的增益固定为 `目标/下限`（可达 ×1000）—— 分母"界定无内容"
-/// 的初衷是**有界**，但 −90 dB 抖动 ×500 仍会把噪声底抬到 −36 dBFS（清楚可闻）。
-/// 现行实现按 smoothstep 淡出，输出电平随原声一并下降。
+/// Content-free frames must not amplify the noise floor into audible hiss (user report: dynamics
+/// raised at an original of about -90 dB). The old code fixed the gain below the floor at
+/// `target/floor` (up to x1000); the bounded denominator still lifted -90 dB dither x500 to
+/// -36 dBFS. The current code fades out with a smoothstep, so output falls with the original.
 #[test]
 fn dyn_gain_fades_out_contentless_noise_floor() {
-    // −90 dB（16bit 抖动量级）原声，用户把目标拉高：
+    // -90 dB (16-bit dither level) original, the user raises the target:
     for target in [0.25f32, 0.5, 1.0] {
         let clip = clip_with_dyn(Some(vec![target]), Some(vec![3.162_277_7e-5]));
         let (l, _r) = apply_mix_automation(&clip, 0, 1.0, 1.0);
-        // `l` 就是该帧的"输出电平/原声"之比乘上输入 1.0，即增益；
-        // 我们真正关心的是**输出电平** = 原声 × 增益。
+        // `l` is the gain (input 1.0); what matters is the **output level** = original x gain.
         let out_db = 20.0 * (3.162_277_7e-5 * l).max(1e-12).log10();
         assert!(
             out_db < -60.0,
             "目标 {target} 时 −90 dB 处的输出电平 {out_db:.1} dBFS 应低于 −60 dBFS"
         );
     }
-    // 有内容处不受影响：−40 dBFS 的轻声照常兑现目标（×50 → 0.5）。
+    // Content is unaffected: a -40 dBFS quiet voice still honors the target (x50 -> 0.5).
     let quiet = 10f32.powf(-40.0 / 20.0);
     let clip = clip_with_dyn(Some(vec![0.5]), Some(vec![quiet]));
     let (l, _r) = apply_mix_automation(&clip, 0, 1.0, 1.0);
@@ -394,7 +388,7 @@ fn dyn_gain_fades_out_contentless_noise_floor() {
 
 #[test]
 fn dyn_and_volume_multiply() {
-    // 两个参数是独立乘性增益：0.5（音量）× 2.0（动态）= 1.0。
+    // Two independent multiplicative gains: 0.5 (volume) x 2.0 (dynamics) = 1.0.
     let mut clip = clip_with_dyn(Some(vec![1.0f32]), Some(vec![0.5f32]));
     clip.volume_curve = Some(Arc::new(vec![0.5f32]));
     clip.volume_curve_frame_period_ms = 5.0;
@@ -402,53 +396,50 @@ fn dyn_and_volume_multiply() {
     assert!((l - 1.0).abs() < 1e-6, "left got {l}");
 }
 
-/// 末点污染回归：曲线越界后必须回落到"沿用原声"，而不是持有末值。
-///
-/// 用户只在开头画了一个目标电平 2.0，后续所有音频都不该被它影响。
-/// 若采样器持有末值，越界帧会持续算 `2.0 / dyn_orig(帧)`，
-/// 把整段后续音频强行拉到同一个目标电平 —— 这是历史上共振峰参数
-/// 出现过的同类 bug（见 `renderer/chain.rs::sample_curve_at_abs_sec`）。
+/// Last-point pollution regression: beyond the curve end it must fall back to "follow the
+/// original", not hold the last value. The user drew one target 2.0 at the start and later audio
+/// must be unaffected; a holding sampler would compute `2.0 / dyn_orig(frame)` and drag the rest
+/// to one target (same bug once seen in formant params, see `renderer/chain.rs`).
 #[test]
 fn dyn_curve_beyond_last_point_does_not_pollute() {
-    // 曲线只有 1 帧：第 0 帧目标 2.0。
+    // The curve has 1 frame: frame 0 targets 2.0.
     let clip = clip_with_dyn(Some(vec![2.0f32]), Some(vec![1.0f32]));
-    // 第 0 帧（曲线内）：2.0 / 1.0 = ×2。
+    // Frame 0 (inside the curve): 2.0 / 1.0 = x2.
     let (l, _r) = apply_mix_automation(&clip, 0, 1.0, 1.0);
     assert!((l - 2.0).abs() < 1e-6, "曲线内应生效，got {l}");
-    // 越界帧：曲线只有 1 帧 = 5ms = 220.5 采样 @44.1k，
-    // 因此 >221 帧才算真正越界。
+    // Out-of-range frames: the curve is 1 frame = 5 ms = 220.5 samples @44.1k, so only > 221
+    // counts as truly out of range.
     for frame in [221u64, 300, 1_000, 44_100] {
         let (l, _r) = apply_mix_automation(&clip, frame, 1.0, 1.0);
         assert!((l - 1.0).abs() < 1e-6, "帧 {frame} 被末点污染，got {l}");
     }
 }
 
-/// 末元素自身的保持区间仍应生效：`[len-1, len)` 内取末值。
-///
-/// 与共振峰修复的边界约定一致（chain.rs 的测试同样断言了这一点）：
-/// 越界判定是 `idx >= len`，不是 `idx > len-1`。
+/// The last element's own hold interval still applies: the last value within `[len-1, len)`.
+/// Same boundary convention as the formant fix (chain.rs tests assert it too): out of range is
+/// `idx >= len`, not `idx > len-1`.
 #[test]
 fn dyn_curve_last_element_holds_within_its_own_frame() {
-    // 曲线 4 帧，末值 2.0；帧周期 5ms → 末点覆盖 [15ms, 20ms)。
+    // Curve of 4 frames, last value 2.0; frame period 5 ms -> last point covers [15 ms, 20 ms).
     let clip = clip_with_dyn(Some(vec![1.0f32, 1.0, 1.0, 2.0]), Some(vec![1.0f32; 4]));
     let sr = clip.src.sample_rate;
-    // 末点处（含插值邻域）应接近 2.0：曲线是 [1,1,1,2]，故 idx 3.0 处
-    // 恰为 2.0，而 idx 2.5~3.0 之间是 1→2 的插值过渡。
+    // Near the last point (incl. interpolation) it is about 2.0: the curve is [1,1,1,2], so idx
+    // 3.0 is exactly 2.0 and idx 2.5..3.0 interpolates 1->2.
     let (l, _r) = apply_mix_automation(&clip, (0.015 * sr as f64) as u64, 1.0, 1.0);
     assert!((l - 2.0).abs() < 0.05, "末点处应生效，got {l}");
-    // idx 3.5 → 17.5ms（保持区间内，无下一元素可插值 → 恒为末值 2.0）
+    // idx 3.5 -> 17.5 ms (inside the hold interval, no next element to interpolate: always 2.0)
     let (l, _r) = apply_mix_automation(&clip, (0.0175 * sr as f64) as u64, 1.0, 1.0);
     assert!((l - 2.0).abs() < 1e-6, "末点保持区间内应生效，got {l}");
-    // idx 4.5 → 22.5ms（越界）→ no-op
+    // idx 4.5 -> 22.5 ms (out of range) -> no-op
     let (l, _r) = apply_mix_automation(&clip, (0.0225 * sr as f64) as u64, 1.0, 1.0);
     assert!((l - 1.0).abs() < 1e-6, "越界后不得污染，got {l}");
 }
 
-/// 冻结时的淡出必须从"上一块尾部"起步并收到 0 —— 硬切到静音就是爆音。
+/// The freeze fade-out must start from the previous block's tail and reach 0; a hard cut pops.
 #[test]
 fn hold_tail_fade_out_ramps_to_silence_without_a_step() {
     let frames = 16usize;
-    // 上一块：恒定 1.0
+    // Previous block: constant 1.0
     let prev = vec![1.0f32; frames * 2];
     let mut hold = Vec::new();
     super::record_hold_tail(&prev, &mut hold, 8);
@@ -457,22 +448,22 @@ fn hold_tail_fade_out_ramps_to_silence_without_a_step() {
     let mut scratch = vec![0.0f32; frames * 2];
     super::apply_hold_tail_fade_out(&mut scratch, &hold, true);
 
-    // 首样本接近 1（不是 0），末样本接近 0：整段是斜坡而非台阶。
+    // First sample near 1 (not 0), last near 0: a ramp, not a step.
     assert!(
         scratch[0] > 0.9,
         "淡出必须从已播出的电平起步: {}",
         scratch[0]
     );
     assert!(scratch[7 * 2].abs() < 0.2, "斜坡末端应接近 0");
-    // 斜坡之后保持静音
+    // Silence after the ramp
     assert!(scratch[8 * 2..].iter().all(|v| *v == 0.0));
-    // 单调淡出
+    // Monotonic fade-out
     for f in 0..7 {
         assert!(scratch[f * 2] >= scratch[(f + 1) * 2]);
     }
 }
 
-/// 无历史（首次冻结）时不得写入任何东西 —— scratch 已是静音。
+/// With no history (first freeze) nothing is written: scratch is already silent.
 #[test]
 fn hold_tail_is_ignored_when_invalid() {
     let mut scratch = vec![0.0f32; 8];
@@ -480,8 +471,8 @@ fn hold_tail_is_ignored_when_invalid() {
     assert!(scratch.iter().all(|v| *v == 0.0));
 }
 
-/// 恢复淡入从 0 爬到 1，并在斜坡走完后返回 0（调用方据此清除状态，
-/// 否则下一个块会再从 0 淡入一次）。
+/// Resume fade-in climbs from 0 to 1 and returns 0 once the ramp ends (the caller clears state
+/// on it, or the next block would fade in from 0 again).
 #[test]
 fn resume_fade_in_ramps_up_then_reports_completion() {
     let total = 8usize;
@@ -497,16 +488,17 @@ fn resume_fade_in_ramps_up_then_reports_completion() {
     assert!((scratch2[3 * 2] - 1.0).abs() < 1e-6);
 }
 
-/// 交叉淡化总长按采样率换算，不再是与采样率无关的固定 256 帧。
+/// Crossfade length scales with the sample rate (no longer a fixed 256 frames).
 #[test]
 fn crossfade_length_scales_with_sample_rate() {
     assert_eq!(super::ms_to_frames(super::SNAPSHOT_XFADE_MS, 44_100), 882);
     assert_eq!(super::ms_to_frames(super::SNAPSHOT_XFADE_MS, 48_000), 960);
-    // 极端输入不得产生 0 长度斜坡（那会退化成硬切）
+    // Extreme input must not yield a zero-length ramp (it would degrade to a hard cut)
     assert!(super::ms_to_frames(0.0, 44_100) >= 1);
 }
 
-/// 设备块比淡化区更长时，淡化必须**在块内**单调走完，而不是一次跳变。
+/// When the device block is longer than the fade zone, the fade must finish monotonically
+/// **inside the block**, not jump.
 #[test]
 fn snapshot_crossfade_is_monotonic_within_one_block() {
     let total = 8usize;
@@ -526,7 +518,7 @@ fn snapshot_crossfade_is_monotonic_within_one_block() {
     );
 }
 
-/// 5ms 试听斜坡：跨块总时长精确、逐帧单调、无阶跃。
+/// 5 ms preview ramp: exact total length across blocks, per-frame monotonic, no steps.
 #[test]
 fn live_gain_ramp_reaches_target_in_five_ms_without_steps() {
     let mut clip = clip_with_dyn(None, None);
@@ -552,16 +544,13 @@ fn live_gain_ramp_reaches_target_in_five_ms_without_steps() {
     assert_eq!(ramp.gain_at(0, 0.5, 48_000), 0.5, "稳态零额外斜坡");
 }
 
-/// App 实时路径的分配门禁。
+/// Allocation gate for the app real-time path. `render_callback_f32` reaches
+/// `mix_snapshot_clips_into_scratch`, which now also makes a cross-crate `ClipFade::gain_at`
+/// call; the plugin RT path has a `test_allocator` backstop but the app side had no assertion.
+/// This runs real fade LUTs to pin "real-time mixing allocates nothing".
 ///
-/// `render_callback_f32`（实时音频回调）每帧走到
-/// `mix_snapshot_clips_into_scratch`，而淡化收口后这里多了一次跨 crate 的
-/// `ClipFade::gain_at` 调用。插件侧的 RT 路径有 `test_allocator` 兜底，App 侧
-/// 此前一条断言都没有（`measure_peak_alloc` 长期是死代码）。这里用真实的
-/// 淡入/淡出 LUT 走一遍，把"实时混音零分配"钉住。
-///
-/// 【必须串行】`measure_peak_alloc` 的计数器是进程级的；CI 与本地的工作区
-/// 测试都以 `--test-threads=1` 运行（见 `.github/workflows/build.yml`）。
+/// Must run serially: the `measure_peak_alloc` counter is process-wide (CI and local workspace
+/// tests use `--test-threads=1`, see `.github/workflows/build.yml`).
 #[test]
 fn mixing_a_faded_clip_on_the_audio_thread_does_not_allocate() {
     let mut clip = clip_with_dyn(None, None);
@@ -589,7 +578,7 @@ fn mixing_a_faded_clip_on_the_audio_thread_does_not_allocate() {
     };
 
     let mut scratch = vec![0.0f32; 64 * 2];
-    // 预热一次：排除首次触碰（惰性初始化等）的一次性分配。
+    // Warm up once to exclude first-touch one-off allocations (lazy init etc.).
     super::mix_snapshot_clips_into_scratch(64, &snap, 0, 64, &mut scratch, None);
 
     let (_, peak) = crate::alloc_probe::measure_peak_alloc(|| {
@@ -597,6 +586,6 @@ fn mixing_a_faded_clip_on_the_audio_thread_does_not_allocate() {
     });
     assert_eq!(peak, 0, "App 实时混音路径分配了 {peak} 字节");
 
-    // 顺带确认这条路径真的产出了非静音（否则"零分配"可能只是空跑）。
+    // Also confirm the path really produced non-silence (else "zero allocation" may be empty).
     assert!(scratch.iter().any(|v| v.abs() > 1e-6), "混音结果不应全静音");
 }

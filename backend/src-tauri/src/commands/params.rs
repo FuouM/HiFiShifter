@@ -1,4 +1,5 @@
-//! 原参数命令的Tauri薄适配；实际曲线/默认值/互转逻辑与插件共享，不维护两套。
+//! Thin Tauri adapter for the original parameter commands; curve / default / conversion logic
+//! is shared with the plugin (no second copy).
 use crate::state::{AppState, HistoryOp, TimelineState};
 use hifishifter_kernel::editor::{params, ParamHost};
 use tauri::State;
@@ -24,7 +25,7 @@ impl ParamHost for AppState {
     }
 }
 
-/// 读原/编辑帧，保持既有二进制、stride与sentinel返回格式。
+/// Read original/edited frames, keeping the existing binary, stride and sentinel formats.
 pub(super) fn get_param_frames(
     state: State<'_, AppState>,
     track_id: String,
@@ -46,7 +47,8 @@ pub(super) fn get_param_frames(
         with_sentinel,
     )
 }
-/// 写参数；checkpoint只控制undo，dirty副作用由共享逻辑分别记录。
+/// Write parameters; checkpoint only controls undo, dirty side effects are recorded by the
+/// shared logic.
 pub(crate) fn set_param_frames(
     state: &AppState,
     track_id: String,
@@ -66,7 +68,7 @@ pub(crate) fn set_param_frames(
         checkpoint,
     )
 }
-/// 恢复原参数，不改变原分块checkpoint契约。
+/// Restore original parameters without changing the original chunk checkpoint contract.
 pub(crate) fn restore_param_frames(
     state: &AppState,
     track_id: String,
@@ -77,7 +79,7 @@ pub(crate) fn restore_param_frames(
 ) -> serde_json::Value {
     params::restore_param_frames(state, track_id, param, start_frame, frame_count, checkpoint)
 }
-/// 音量与动态转换继续使用原权威基线补偿实现。
+/// Volume/dynamics conversion keeps using the original authoritative baseline compensation.
 pub(super) fn convert_mix_param(
     state: State<'_, AppState>,
     track_id: String,
@@ -86,7 +88,7 @@ pub(super) fn convert_mix_param(
 ) -> serde_json::Value {
     params::convert_mix_param(&*state, track_id, from, ranges)
 }
-/// 读静态参数及默认值。
+/// Read static parameters and defaults.
 pub(super) fn get_static_param(
     state: State<'_, AppState>,
     track_id: String,
@@ -94,7 +96,7 @@ pub(super) fn get_static_param(
 ) -> hifishifter_kernel::models::StaticParamValuePayload {
     params::get_static_param(&*state, track_id, param)
 }
-/// 写静态参数，独立设备更新保持既有路径。
+/// Write static parameters; standalone device updates keep the existing path.
 pub(crate) fn set_static_param(
     state: &AppState,
     track_id: String,
@@ -104,7 +106,8 @@ pub(crate) fn set_static_param(
 ) -> serde_json::Value {
     params::set_static_param(state, track_id, param, value, checkpoint)
 }
-/// 共享原参数时间域映射；插件是否允许几何操作由插件命令准入控制。
+/// Shared time-domain mapping of the original parameters; whether the plugin allows geometry
+/// operations is gated by the plugin command admission.
 pub(crate) fn stretch_track_linked_params(
     state: &AppState,
     track_id: String,

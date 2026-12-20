@@ -1,7 +1,6 @@
-// 本文件由 commands.rs 门面按域迁出：命令包装保持逐字不变，
-// 具体实现仍在 commands/formant.rs。
+// Command wrappers split out of the `commands.rs` facade; logic stays in commands/formant.rs.
 //
-// 源共振峰分析涉及音频解码 + LPC 逐帧计算，走 spawn_blocking 避免阻塞 UI。
+// Source formant analysis (audio decode + per-frame LPC) runs via spawn_blocking.
 use super::*;
 use crate::state::AppState;
 use tauri::{Manager, State};

@@ -13,7 +13,7 @@
 
 use backend_lib::__test_internals::TimelineState;
 
-/// 显示顺序 = to_payload() 的轨道顺序（后端按树形 DFS 生成，每层按 order 排序）。
+/// Display order = the track order of to_payload() (tree DFS, each level sorted by order).
 fn display_order(tl: &TimelineState) -> Vec<String> {
     tl.to_payload().tracks.into_iter().map(|t| t.id).collect()
 }
@@ -29,7 +29,7 @@ fn find_child_ids(tl: &TimelineState, parent: &str) -> Vec<String> {
 #[test]
 fn duplicate_root_is_inserted_right_after_source_root() {
     let mut tl = TimelineState::default();
-    // 默认状态已有根轨道 track_main；再补两个根 R1 / R2。
+    // The default state has root track_main; add two roots R1 / R2.
     let r1 = tl.add_track(Some("R1".into()), None, None);
     let r2 = tl.add_track(Some("R2".into()), None, None);
 
@@ -72,9 +72,9 @@ fn duplicate_root_subtree_keeps_structure_after_source() {
         "克隆子树必须整体插在源根之后、尾部根之前"
     );
 
-    // 克隆子树结构正确：copy_root 的子级是 copy_child。
+    // Cloned subtree is correct: copy_root's child is copy_child.
     assert_eq!(find_child_ids(&tl, &copy_root), vec![copy_child_id]);
-    // 原子树未被移动。
+    // The original subtree did not move.
     assert_eq!(find_child_ids(&tl, &root), vec![child]);
 }
 
@@ -96,7 +96,7 @@ fn duplicate_child_becomes_next_sibling_of_source() {
         "克隆的子轨道必须是源轨道的同级下一个兄弟"
     );
 
-    // 显示顺序中克隆紧跟源子轨道（父轨道之后）。
+    // In display order the clone follows the source child track (after the parent).
     let order = display_order(&tl);
     let c1_pos = order.iter().position(|id| id == &c1).unwrap();
     assert_eq!(
@@ -107,7 +107,7 @@ fn duplicate_child_becomes_next_sibling_of_source() {
 
 #[test]
 fn duplicate_track_to_places_clone_at_requested_root_position() {
-    // “复制拖动”：拖拽根轨道到根列表最前面放置克隆。
+    // Copy-drag: drop the clone at the very front of the root list.
     let mut tl = TimelineState::default();
     let r1 = tl.add_track(Some("R1".into()), None, None);
     let r2 = tl.add_track(Some("R2".into()), None, None);
@@ -121,13 +121,13 @@ fn duplicate_track_to_places_clone_at_requested_root_position() {
         vec![copy, "track_main".to_string(), r1.clone(), r2],
         "克隆必须落在用户拖放的位置（根列表 index 0），源轨道保持原位"
     );
-    // 源轨道仍在原位且未被改动。
+    // The source track is still in place and unchanged.
     assert_eq!(find_child_ids(&tl, &r1), Vec::<String>::new());
 }
 
 #[test]
 fn duplicate_track_to_supports_nesting_copy_under_another_root() {
-    // “复制拖动”嵌套：把 R1 的克隆放入 R2 之下。
+    // Nested copy-drag: put the clone of R1 under R2.
     let mut tl = TimelineState::default();
     let r1 = tl.add_track(Some("R1".into()), None, None);
     let r2 = tl.add_track(Some("R2".into()), None, None);
@@ -141,7 +141,7 @@ fn duplicate_track_to_supports_nesting_copy_under_another_root() {
         vec![copy.clone()],
         "克隆必须成为目标父级的子轨道"
     );
-    // 源轨道保持原位（仍是无子的根轨道）。
+    // The source track stays in place (still a childless root).
     assert_eq!(find_child_ids(&tl, &r1), Vec::<String>::new());
     let order = display_order(&tl);
     assert_eq!(

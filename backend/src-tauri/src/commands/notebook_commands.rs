@@ -1,10 +1,9 @@
-// 本文件由 commands.rs 门面按域迁出：命令包装保持逐字不变，
-// 具体实现仍在 commands/notebook.rs。
+// Command wrappers split out of the `commands.rs` facade; logic stays in commands/notebook.rs.
 use super::*;
 use crate::state::AppState;
 use tauri::{Manager, State};
 
-/// 写入一条记事本附件（图片或剪贴板载荷的字节）。
+/// Store a notebook attachment (bytes of an image or clipboard payload).
 #[tauri::command(rename_all = "camelCase")]
 pub fn notebook_put_asset(
     state: State<'_, AppState>,
@@ -16,8 +15,8 @@ pub fn notebook_put_asset(
     meta: Option<serde_json::Value>,
 ) -> serde_json::Value {
     {
-        // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
-        // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
+        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
+        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
         common::guard_command(
             "notebook_put_asset",
             serde_json::json!({ "ok": false, "error": "panic in command: notebook_put_asset" }),
@@ -26,12 +25,12 @@ pub fn notebook_put_asset(
     }
 }
 
-/// 读回一条附件的字节（图片渲染走这条）。
+/// Read back an attachment's bytes (used for image rendering).
 #[tauri::command(rename_all = "camelCase")]
 pub fn notebook_read_asset(state: State<'_, AppState>, asset_id: String) -> serde_json::Value {
     {
-        // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
-        // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
+        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
+        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
         common::guard_command(
             "notebook_read_asset",
             serde_json::json!({ "ok": false, "error": "panic in command: notebook_read_asset" }),
@@ -40,12 +39,12 @@ pub fn notebook_read_asset(state: State<'_, AppState>, asset_id: String) -> serd
     }
 }
 
-/// 列出全部附件（附件管理器用）。
+/// List all attachments (for the attachment manager).
 #[tauri::command(rename_all = "camelCase")]
 pub fn notebook_list_assets(state: State<'_, AppState>) -> serde_json::Value {
     {
-        // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
-        // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
+        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
+        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
         common::guard_command(
             "notebook_list_assets",
             serde_json::json!({ "ok": false, "error": "panic in command: notebook_list_assets" }),
@@ -57,8 +56,8 @@ pub fn notebook_list_assets(state: State<'_, AppState>) -> serde_json::Value {
 #[tauri::command(rename_all = "camelCase")]
 pub fn notebook_remove_asset(state: State<'_, AppState>, asset_id: String) -> serde_json::Value {
     {
-        // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
-        // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
+        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
+        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
         common::guard_command(
             "notebook_remove_asset",
             serde_json::json!({ "ok": false, "error": "panic in command: notebook_remove_asset" }),
@@ -67,12 +66,12 @@ pub fn notebook_remove_asset(state: State<'_, AppState>, asset_id: String) -> se
     }
 }
 
-/// 按正文引用清理孤儿附件（保存前调用）。
+/// Remove orphan attachments by body references (called before saving).
 #[tauri::command(rename_all = "camelCase")]
 pub fn notebook_prune_assets(state: State<'_, AppState>) -> serde_json::Value {
     {
-        // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
-        // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
+        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
+        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
         common::guard_command(
             "notebook_prune_assets",
             serde_json::json!({ "ok": false, "error": "panic in command: notebook_prune_assets" }),
@@ -81,11 +80,11 @@ pub fn notebook_prune_assets(state: State<'_, AppState>) -> serde_json::Value {
     }
 }
 
-/// 把图片文件读成 base64（拖入的图片走这条）。
+/// Read an image file as base64 (dropped images).
 #[tauri::command(rename_all = "camelCase")]
 pub async fn notebook_read_file_base64(path: String, max_bytes: Option<u64>) -> serde_json::Value {
-    // 文件读取 + base64 编码可达数十 MB：放阻塞线程池执行，避免同步命令
-    // 在主线程上冻结前端（与 import_audio_item 同模式）。
+    // File read plus base64 encoding can reach tens of MB: run on the blocking pool so a sync
+    // command does not freeze the frontend (same pattern as import_audio_item).
     tauri::async_runtime::spawn_blocking(move || notebook::read_file_base64(path, max_bytes))
         .await
         .unwrap_or_else(|error| {
@@ -96,12 +95,13 @@ pub async fn notebook_read_file_base64(path: String, max_bytes: Option<u64>) -> 
         })
 }
 
-/// 读出系统剪贴板里的 HiFiShifter 载荷（时间轴片段 / 参数线），供暂存。
+/// Read the HiFiShifter payload (timeline clips / parameter lines) from the system clipboard
+/// for staging.
 #[tauri::command(rename_all = "camelCase")]
 pub fn notebook_read_clipboard_payload() -> serde_json::Value {
     {
-        // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
-        // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
+        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
+        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
         common::guard_command(
             "notebook_read_clipboard_payload",
             serde_json::json!({ "ok": false, "error": "panic in command: notebook_read_clipboard_payload" }),
@@ -110,15 +110,15 @@ pub fn notebook_read_clipboard_payload() -> serde_json::Value {
     }
 }
 
-/// 把暂存的载荷字节原样写回系统剪贴板。
+/// Write the staged payload bytes back to the system clipboard unchanged.
 #[tauri::command(rename_all = "camelCase")]
 pub fn notebook_write_clipboard_payload(
     payload_base64: String,
     text_summary: Option<String>,
 ) -> serde_json::Value {
     {
-        // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
-        // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
+        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
+        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
         common::guard_command(
             "notebook_write_clipboard_payload",
             serde_json::json!({ "ok": false, "error": "panic in command: notebook_write_clipboard_payload" }),
@@ -127,12 +127,12 @@ pub fn notebook_write_clipboard_payload(
     }
 }
 
-/// 读系统剪贴板里的位图（截图粘贴的兜底路径）。
+/// Read the bitmap from the system clipboard (fallback path for pasted screenshots).
 #[tauri::command(rename_all = "camelCase")]
 pub fn notebook_read_clipboard_image() -> serde_json::Value {
     {
-        // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
-        // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
+        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
+        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
         common::guard_command(
             "notebook_read_clipboard_image",
             serde_json::json!({ "ok": false, "error": "panic in command: notebook_read_clipboard_image" }),
@@ -141,12 +141,13 @@ pub fn notebook_read_clipboard_image() -> serde_json::Value {
     }
 }
 
-/// 关闭记事本编辑的撤销合并窗口（切模式 / 失焦 / 关面板 / 保存前调用）。
+/// Close the notebook edit's undo-merge window (on mode switch / blur / panel close / before
+/// saving).
 #[tauri::command(rename_all = "camelCase")]
 pub fn seal_project_notes_history(state: State<'_, AppState>) -> serde_json::Value {
     {
-        // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
-        // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
+        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
+        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
         common::guard_command(
             "seal_project_notes_history",
             serde_json::json!({ "ok": false, "error": "panic in command: seal_project_notes_history" }),
@@ -155,7 +156,7 @@ pub fn seal_project_notes_history(state: State<'_, AppState>) -> serde_json::Val
     }
 }
 
-/// 导出记事本正文（.md / .html）：图片以 data URI 内嵌，产物自包含。
+/// Export the notebook body (.md / .html): images are embedded as data URIs (self-contained).
 #[tauri::command(rename_all = "camelCase")]
 pub async fn notebook_export_document(
     app: tauri::AppHandle,
@@ -177,7 +178,7 @@ pub async fn notebook_export_document(
     })
 }
 
-/// 把一条附件另存为独立文件。
+/// Save an attachment as a standalone file.
 #[tauri::command(rename_all = "camelCase")]
 pub async fn notebook_save_asset_as(
     app: tauri::AppHandle,
@@ -213,8 +214,8 @@ pub fn save_auto_backup_settings(
     settings: hifishifter_kernel::config::AutoBackupSettings,
 ) -> serde_json::Value {
     {
-        // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
-        // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
+        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
+        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
         common::guard_command(
             "save_auto_backup_settings",
             serde_json::json!({ "ok": false, "error": "panic in command: save_auto_backup_settings" }),
@@ -228,11 +229,10 @@ pub async fn run_timed_auto_backup(
     app: tauri::AppHandle,
     path_template: String,
 ) -> serde_json::Value {
-    // 【为什么必须异步 + 阻塞池】定时自动备份 = 整个 TimelineState 的深拷贝 +
-    // 全量 msgpack/JSON 序列化 + fsync 落盘（大工程含 base64 笔记附件）。
-    // 同步命令在 WebView IPC 线程内联执行，这是**周期性**触发的：大工程每次
-    // 定时备份都会把窗口与全部 IPC 卡住一小段。与 save_project 同一设计约定；
-    // 任务 panic 由 spawn_blocking 汇聚为 JoinError，等价旧 guard_command 语义。
+    // Must be async + blocking pool: the periodic auto-backup deep-copies the whole
+    // TimelineState, serializes it fully (msgpack/JSON) and fsyncs; inline on the IPC thread it
+    // would stall the window and all IPC on every tick. Same convention as save_project; a task
+    // panic becomes JoinError via spawn_blocking.
     match tauri::async_runtime::spawn_blocking(move || {
         let state: State<'_, AppState> = app.state();
         project::run_timed_auto_backup(state, path_template)

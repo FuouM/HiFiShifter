@@ -56,7 +56,7 @@ pub(super) fn import_project(
 
     let (resolved_timeline, missing_files) = resolve_source_paths_on_open(pf.timeline, &path);
     let mut timeline = resolved_timeline;
-    // 旧项目兼容迁移（仅 v3 及更早，同 open_project）：se==0 哨兵展开。
+    // Legacy migration (v3 and earlier only, as in open_project): expand the se==0 sentinel.
     if pf.version < 4 {
         for clip in &mut timeline.clips {
             if clip.source_end_sec == 0.0 {
@@ -64,9 +64,9 @@ pub(super) fn import_project(
             }
         }
     }
-    // v4 迁移：旧工程 Clip 不携带 loop_enabled，按"为新的音频块启用循环"设置
-    // 补齐 —— 仅限有源媒体的音频 Clip（纯 MIDI 块保持关闭，与导入器约定一致，
-    // 见 open_project 的同名迁移注释）。
+    // v4 migration: old Clips carry no loop_enabled; fill it from the "loop new audio clips"
+    // setting, only for audio Clips with source media (MIDI-only clips stay off, as in the
+    // importer and open_project).
     if pf.version < 4 {
         let default_loop = hifishifter_kernel::config::loop_new_clips_default();
         for clip in &mut timeline.clips {
@@ -75,17 +75,17 @@ pub(super) fn import_project(
             }
         }
     }
-    // 非 Loop 存储窗口规范化（同 open_project，见其注释）：Clip 投影与**每个
-    // Take** 的窗口都要自愈，只做投影会让 inactive take 的旧窗口在切换时回流。
+    // Normalize non-loop storage windows (as in open_project): heal the Clip projection AND
+    // every Take's window, or an inactive take's old window flows back on switch.
     for clip in &mut timeline.clips {
         crate::state::normalize_nonloop_source_window(clip);
         crate::state::normalize_nonloop_all_take_windows(clip);
     }
     timeline.sync_clip_takes_from_flat();
 
-    // 清理历史上被批量伪造的"用户封印"（同 open_project）：被导入工程里那些
-    // 标着用户决定、却没记录选了什么 的档案会让 Take 永久免疫于折叠。清回
-    // "未判定"，由合并后的后台扫描按当前策略重新裁决。
+    // Clear historically mass-forged "user seals" (as in open_project): records marked as a
+    // user decision without saying what was chosen make a Take permanently immune to folding.
+    // Reset to "undecided" so the post-merge background scan re-decides by current policy.
     let cleared = timeline.clear_untrusted_channel_seals();
     if cleared > 0 {
         log::info!("[import_project] cleared {cleared} fabricated channel seal(s)");
@@ -130,12 +130,10 @@ pub(super) fn import_project(
         return json;
     }
 
-    // 【锁外补元数据】populate_clip_file_metadata 对每个 clip 的每个 take 做
-    // exists()/fs::metadata/指纹（2×64KB 读）/声道头探测 —— 网络盘或冷缓存上
-    // 可能极慢。旧实现在全局 timeline 锁内逐 created id 查找回填，会把所有
-    // 命令与 30Hz 的 UI 轮询卡在磁盘 IO 上。merge_project_fragment 对 fragment
-    // 的每个 clip 都是 `source_clip.clone()` 原样成新 clip（见其 created_clip_ids
-    // 的构建），所以在合并前对 fragment 一次性回填，结果与旧实现一致。
+    // Fill file metadata OUTSIDE the timeline lock: populate_clip_file_metadata does disk IO
+    // per take (exists/metadata/fingerprint/header probe), slow on network drives. Every
+    // fragment clip becomes a new clip via `source_clip.clone()` in merge_project_fragment,
+    // so filling the fragment before the merge gives the same result.
     for clip in &mut fragment.timeline.clips {
         crate::state::TimelineState::populate_clip_file_metadata(clip);
     }
@@ -163,9 +161,8 @@ pub(super) fn import_project(
             Err(error) => return serde_json::json!({"ok": false, "error": error}),
         };
 
-        // 新 clip 的文件元数据已在锁外（上方）回填进 fragment，合并时随
-        // `source_clip.clone()` 带入；这里不再逐 id 查找回填 —— 那会把
-        // 慢速磁盘 IO 塞进全局锁。
+        // File metadata was already filled outside the lock (above); do not look it up per id
+        // here, that would put slow disk IO under the global lock.
 
         let affected_roots: std::collections::HashSet<String> = merge
             .created_clip_ids
@@ -188,7 +185,8 @@ pub(super) fn import_project(
         let mut map_imported = false;
         let mut skipped = false;
         if let Some(mut points) = imported_tempo_map {
-            // 三类跳过原因：放到播放头粘贴时、工程已有速度线、或用户关闭导入开关。
+            // Skip reasons: pasting at the playhead, the project already has a tempo map, or the
+            // user turned the import switch off.
             if place_at_playhead.unwrap_or(false) || tl.tempo_map.is_some() {
                 skipped = true;
             } else if import_tempo_map.unwrap_or(true) {
@@ -238,9 +236,9 @@ pub(super) fn import_project(
             hifishifter_kernel::pitch_analysis::maybe_schedule_pitch_orig(&state.timeline, root_id);
         }
         if let Some(handle) = state.app_handle.get() {
-            // 被导入工程里 v4 及更早的 Take 没有任何判定档案（v5+ 的已在上面
-            // 封印为"用户决定"），交给可恢复扫描按当前策略补判 —— 它会带着
-            // 完整容器预算重判，并在此之后才放行后台预渲染。
+            // Takes of v4-and-earlier imports have no verdict record (v5+ were sealed as "user
+            // decision" above): leave them to the resumable scan, which re-decides with the full
+            // container budget and only then releases the background pre-render.
             crate::commands::channel_scan::request_channel_scan(handle);
         }
 

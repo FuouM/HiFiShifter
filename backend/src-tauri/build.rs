@@ -1,62 +1,30 @@
+//! Build script for the app crate: link args, resource staging, frontend build.
+//!
+//! Design notes: docs/backend/src-tauri/build.md
+
 use hifishifter_build_support::product_version;
 
-/// **目标**操作系统的编译期事实。
-///
-/// 【为什么不能写 `cfg!(target_os = ...)`】build script 是给**宿主**编译的，所以
-/// 脚本里的 `cfg!(target_os)` 回答的是"我在哪台机器上构建"，不是"我在为谁构建"。
-/// 交叉编译时这两者不同：在 Windows 上构建 Android 包时 `cfg!(target_os="windows")`
-/// 为真，于是 `stage_ort_linux_so` 会跳过、`copy_directml_dll` 会执行、MSVC 的
-/// `/DELAYLOAD` 会被塞进 Android 的链接行 —— 每一条都以"与本项目无关的链接错误"
-/// 的形式暴露出来。唯一正确的来源是 cargo 注入的 `CARGO_CFG_TARGET_OS`。
+/// The **target** operating system (from `CARGO_CFG_TARGET_OS`, never `cfg!(target_os)`: the
+/// build script is compiled for the host).
 fn target_os() -> String {
     std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default()
 }
 
-/// **目标**环境的编译期事实（`msvc` / `gnu` / `musl` / 空）。
+/// The **target** environment (`msvc` / `gnu` / `musl` / empty).
 fn target_env() -> String {
     std::env::var("CARGO_CFG_TARGET_ENV").unwrap_or_default()
 }
 
-/// 让可执行文件在运行时能找到随包分发的共享库。
+/// Lets the executable find the shared libraries shipped with the package at run time.
 ///
-/// 【为什么必须写在这里】`hifishifter-kernel` 的 build script 确实打印了
-/// `-Wl,-rpath,$ORIGIN`，但 kernel 只是 rlib：cargo 对非 cdylib/bin 目标的
-/// `cargo:rustc-link-arg` 是**丢弃**的（`hifishifter-plugin/build.rs` 里对同一
-/// 现象的注释写得更细）。真正产出 `HiFiShifter` 二进制的是本 crate，所以只能写在
-/// 这里。缺了这一段，`readelf -d` 里一个 RPATH 都没有，`ldd` 报
-/// `libSoundTouchDLL.so`、`libwebgpu_dawn.so` "not found"，linuxdeploy 也会在
-/// 「Deploying dependencies for existing files」那一步失败。
-///
-/// 两条路径对应两种布局：
-///   * 开发态 `target/release/` —— 二进制与两个 `.so` 同级，`$ORIGIN` 即可；
-///   * AppImage —— 二进制在 `usr/bin/`，Tauri 把资源放在 `usr/lib/HiFiShifter/`。
-///
-/// macOS 同理：`build_soundtouch()` 搬进内核时，它携带的那段 apple rpath 只剩
-/// 内核自己的测试二进制能收到（同上，link-arg 不跨 crate 传播）。app 于是只剩
-/// tauri bundler 补的 `../Frameworks` 一条，dyld 找不到 `Resources/macos` 下的
-/// ORT dylib（`libwebgpu_dawn.dylib`），打包自检因此抓住。四条路径：
-///   * `../Frameworks` —— SoundTouch（bundle.macOS.frameworks）；
-///   * `../Resources` —— SoundTouch 回退（bundle.macOS.files）；
-///   * `../Resources/macos` —— ORT dylib（stage_ort_macos_dylibs 的暂存区）；
-///   * `@executable_path` —— 纯 cargo 运行（target/<triple>/release）。
+/// Must be emitted here: the kernel's link args do not propagate across crates.
+/// Layouts: dev `target/release/` (`$ORIGIN`) and AppImage (`usr/bin/` plus
+/// `usr/lib/HiFiShifter/`); macOS has four rpaths (Frameworks, Resources, Resources/macos,
+/// `@executable_path`). See the design notes.
 fn link_runtime_search_paths() {
     let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     if target_os == "android" {
-        /*
-         * 16 KB 页对齐。
-         *
-         * 【为什么必须有】Android 15 起，设备可以配置成 16 KB 页大小；Play 对
-         * targetSdk >= 35 的应用**要求**原生库支持 16 KB 页（2025-11 起硬性）。
-         * NDK r27 的 aarch64 链接器默认仍是 4 KB（`llvm-readelf -l` 里 LOAD 段
-         * `Align 0x1000`），于是库在 16 KB 页的设备上根本加载不起来
-         * （`dlopen failed`），而构建期毫无提示。NDK r28 才把默认值改成 16 KB。
-         *
-         * 【为什么写在这里而不是 .cargo/config.toml 的 rustflags】本仓的
-         * `.cargo/config.toml` 已经记过这条教训：per-target rustflags 会被烤进
-         * **每一个依赖 crate** 的指纹，改一次就全量重编。`cargo:rustc-link-arg`
-         * 只作用于本 crate 自己产出的目标（`libbackend_lib.so` 正是它），
-         * 且只在 android 目标上打印 —— 桌面链接行一个字节都不变。
-         */
+        // 16 KB page alignment (Android 15+ / Play requirement); see the design notes.
         println!("cargo:rustc-link-arg=-Wl,-z,max-page-size=16384");
     }
     if matches!(target_os.as_str(), "linux" | "freebsd" | "android") {
@@ -71,14 +39,8 @@ fn link_runtime_search_paths() {
     }
 }
 
-/// 把 ONNX Runtime 的 `.so` 暂存到 `resources/linux/`，由 `tauri.linux.conf.json`
-/// 打进 AppImage 的 `usr/lib/HiFiShifter/`。
-///
-/// ort-sys（`copy-dylibs`）把下载包里的 `.so` 以符号链接放到 `target/<profile>/`。
-/// 可执行文件把它当作 `DT_NEEDED`（Linux 的 GPU 走 WebGPU/Dawn），而 AppImage 的
-/// `usr/bin/` 里没有它，linuxdeploy 于是报
-/// `Could not find dependency: libwebgpu_dawn.so`。macOS 的
-/// `stage_ort_macos_dylibs()` 解决的是同一个问题，这里是对应的 Linux 版本。
+/// Stages the ONNX Runtime `.so` into `resources/linux/` so `tauri.linux.conf.json` bundles it
+/// into the AppImage's `usr/lib/HiFiShifter/` (Linux counterpart of `stage_ort_macos_dylibs()`).
 fn stage_ort_linux_so() {
     use std::path::Path;
 
@@ -134,7 +96,7 @@ fn stage_ort_linux_so() {
             Some(name) => name.to_string(),
             None => continue,
         };
-        // SoundTouch 与插件 cdylib 各有自己的打包路径，不能混进来。
+        // SoundTouch and the plugin cdylib have their own packaging paths; keep them out.
         if !name.ends_with(".so")
             || name.starts_with("libSoundTouchDLL")
             || name.starts_with("libhifishifter")
@@ -142,7 +104,7 @@ fn stage_ort_linux_so() {
             continue;
         }
 
-        // ort-sys 放的是符号链接，`read` 会跟进去，正好拿到真实内容。
+        // ort-sys places symlinks; `read` follows them and gets the real content.
         let src_bytes = match std::fs::read(&path) {
             Ok(bytes) => bytes,
             Err(e) => {
@@ -200,8 +162,8 @@ fn stage_ort_linux_so() {
 }
 
 fn main() {
-    // 产品版本的单一来源（`src-tauri/tauri.conf.json`）注入为 `HFS_PRODUCT_VERSION`，
-    // 供 `build_info::version()` 与插件的「关于」对话框共用同一个值。
+    // Inject the product version (single source: `src-tauri/tauri.conf.json`) as
+    // `HFS_PRODUCT_VERSION`, shared by `build_info::version()` and the plugin's About dialog.
     product_version::emit(
         &std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")),
         env!("CARGO_PKG_VERSION"),
@@ -212,26 +174,14 @@ fn main() {
 
     // Allow skipping expensive native builds in CI checks via env var
     // Set HIFISHIFTER_SKIP_NATIVE_BUILD=1 to skip WORLD/Signalsmith/VSLIB builds
-    //
-    // 【为什么必须有 rerun-if-env-changed】cargo 默认只在源码变化时重跑 build script。
-    // 少了这一行，"先在 `HIFISHIFTER_SKIP_NATIVE_BUILD=1` 下跑过一次类型检查、再正常
-    // 构建"这条最常见的本地流程会复用那份只写了空占位文件的产物，随后在资源校验
-    // 或运行期才发现 DLL 是 0 字节 —— 而根因只是 build script 没重跑。
+    // rerun-if-env-changed is required: otherwise a normal build after a skip-native check
+    // reuses the empty placeholder output (0-byte DLLs).
     println!("cargo:rerun-if-env-changed=HIFISHIFTER_SKIP_NATIVE_BUILD");
     println!("cargo:rerun-if-env-changed=HIFISHIFTER_SKIP_FRONTEND_BUILD");
     let skip_native = std::env::var("HIFISHIFTER_SKIP_NATIVE_BUILD").unwrap_or_default();
     if skip_native != "1" {
-        // `build_world_static()` 已搬到 `backend/hifishifter-kernel/build.rs`：
-        // WORLD 的 Rust 封装在内核里，它需要那些 C++ 符号。留在 app 的 build.rs 里，
-        // 内核的测试二进制与插件都会报 LNK2019。
-        // `build_vslib()` 已搬到 `backend/hifishifter-kernel/build.rs`：
-        // `vslib.rs` 现在在内核里，`#[link(name = "vslib_x64")]` 是链接期依赖，
-        // 留在 app 的 build.rs 里会让插件单独链接内核时报 LNK1181。
-        // `build_signalsmith_stretch()` 与 `build_soundtouch()` 已搬到
-        // `backend/hifishifter-kernel/build.rs`：它们产出的原生库是**内核**的依赖
-        // （`sstretch` / `soundtouch` 两个模块），而插件是另一个构建目标 ——
-        // 留在这里会让插件单独链接内核时报链接错误。
-        // 内核是 app 的依赖，所以 app 的最终链接仍会带上这些库。
+        // The native library builds (WORLD, vslib, Signalsmith, SoundTouch) live in
+        // `backend/hifishifter-kernel/build.rs`; the app links them through the kernel.
     } else {
         println!("cargo:warning=[build.rs] Skipping native library builds (HIFISHIFTER_SKIP_NATIVE_BUILD=1)");
         // Create placeholder files so tauri_build resource validation passes
@@ -306,10 +256,7 @@ fn main() {
     // the load never triggers); the main binary keeps its v6 manifest and
     // binds v6 on first real dialog use. `cargo test` and `cargo build`
     // work directly on Windows with no manifest injection of any kind.
-    // 【为什么是运行期判断而不是 `#[cfg]`】`/DELAYLOAD` 是**链接参数**，作用于目标
-    // 平台。在 Windows 上交叉编译 Android 时，`cfg!(target_os = "windows")`（宿主）
-    // 为真，这串 MSVC 旗标就会被塞进 Android 的链接行 —— 表现为一串与 comctl32
-    // 毫无关系的链接错误。目标平台必须读 `CARGO_CFG_TARGET_OS`。
+    // Runtime check, not `#[cfg]`: `/DELAYLOAD` is a link arg for the target platform.
     if target_os() == "windows" && target_env() == "msvc" {
         // Delay-load comctl32 for all targets of this package (bin, lib
         // unit-test harness, integration tests). Static TaskDialogIndirect
@@ -355,16 +302,14 @@ fn main() {
     }
 }
 
-/// 在编译时自动构建前端静态资源。
-///
-/// 当 `frontend/dist` 目录不存在时，自动执行 `npm run build` 生成前端产物，
-/// 确保 Tauri 能找到 `frontendDist`。
-/// 若 dist 已存在则跳过（开发者可手动删除 dist 目录强制重建）。
+/// Builds the frontend static assets at compile time: runs `npm run build` when
+/// `frontend/dist` is missing so Tauri finds `frontendDist`; skipped if dist exists
+/// (delete it to force a rebuild).
 fn build_frontend() {
     use std::path::Path;
     use std::process::Command;
 
-    // build.rs 的工作目录是 src-tauri/，前端目录在上两级
+    // build.rs runs in src-tauri/; the frontend directory is two levels up
     let frontend_dir = Path::new("../../frontend");
     let dist_dir = frontend_dir.join("dist");
 
@@ -390,7 +335,7 @@ fn build_frontend() {
         return;
     }
 
-    // dist 已存在则跳过，避免每次编译都重新构建前端
+    // Skip when dist exists, to avoid rebuilding the frontend on every compile
     if dist_dir.exists() {
         println!("cargo:warning=[Frontend] dist 已存在，跳过构建（删除 frontend/dist 可强制重建）");
         return;
@@ -398,9 +343,8 @@ fn build_frontend() {
 
     println!("cargo:warning=[Frontend] 正在构建前端，请稍候...");
 
-    // 【这一处刻意用宿主判据】npm 是**在构建机上跑**的，与目标平台无关：
-    // 在 Windows 上交叉编译 Android 包，仍然要调用 Windows 的 `npm.cmd`。
-    // 与上面几个函数（问目标）方向相反，不要"统一"掉。
+    // Deliberately the host check: npm runs on the build machine regardless of the target
+    // (Android cross-builds on Windows still call `npm.cmd`). Do not "unify" with target_os().
     let npm_cmd = if cfg!(target_os = "windows") {
         "npm.cmd"
     } else {
@@ -1104,8 +1048,8 @@ fn generate_coreml_model_variant() {}
 
 fn allow_missing_models_in_dev_build() {
     println!("cargo:rerun-if-env-changed=HIFISHIFTER_ALLOW_MISSING_MODELS");
-    // 判定取决于 resources/ 下有哪些权重文件：fetch-models 之后必须重跑本脚本，
-    // 否则 dev 构建会一直沿用"缺权重"那次写下的 bundle.resources=[]。
+    // The result depends on which weight files exist under resources/: rerun after
+    // fetch-models, or dev builds keep the `bundle.resources=[]` written when weights were missing.
     println!("cargo:rerun-if-changed=resources");
     let profile = std::env::var("PROFILE").unwrap_or_default();
     let allow = profile == "debug"

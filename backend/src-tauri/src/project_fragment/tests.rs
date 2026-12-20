@@ -69,8 +69,8 @@ fn timeline_with_child() -> TimelineState {
     tl
 }
 
-/// 三个根轨道的目标时间线，其中后两个的 order 交换过：
-/// 显示顺序 = [Main, T3, T2]，Vec 顺序 = [Main, T2, T3]。
+/// Target timeline with three root tracks, the last two with swapped order:
+/// display order = [Main, T3, T2], Vec order = [Main, T2, T3].
 fn target_with_swapped_display_order() -> TimelineState {
     let mut tl = TimelineState::default();
     let t2 = tl.add_track(Some("T2".to_string()), None, None);
@@ -144,8 +144,8 @@ fn merge_remaps_ids_and_shifts_clips_to_anchor() {
 
 #[test]
 fn internal_copy_paste_shifts_wholesale_params_with_anchor() {
-    // 诊断：非零位置 clip（45..47）带根轨道 volume 曲线 → 复制 →
-    // 粘贴到 100s：曲线必须随 clip 平移到 100..102。
+    // A clip at a non-zero position (45..47) with a root-track volume curve, copied and pasted at
+    // 100 s: the curve must shift with the clip to 100..102.
     let mut tl = TimelineState::default();
     let track_id = tl.tracks[0].id.clone();
     let clip_id = tl.add_clip(
@@ -173,7 +173,7 @@ fn internal_copy_paste_shifts_wholesale_params_with_anchor() {
     );
 
     let fragment = build_clip_fragment(&tl, std::slice::from_ref(&clip_id), "src".into()).unwrap();
-    // 单 clip（全子树选择）→ TRACK fragment：参数整体携带（无 linked）。
+    // Single clip (whole-subtree selection): a TRACK fragment, parameters carried wholesale.
     let wholesale = fragment
         .timeline
         .params_by_root_track
@@ -233,8 +233,8 @@ fn internal_copy_paste_shifts_wholesale_params_with_anchor() {
         at(entry, 99.0)
     );
 
-    // 同一时间线内复制粘贴（复制语义）：源区间 [45..47] 必须保持不动，
-    // 粘贴区间 [100..102] 写入平移后的曲线。
+    // Copy-paste within one timeline (copy semantics): the source range [45..47] must stay put,
+    // and the paste range [100..102] receives the shifted curve.
     let mut same_tl = tl.clone();
     let merge2 = merge_project_fragment(
         &mut same_tl,
@@ -323,8 +323,8 @@ fn pasting_pitch_edit_enables_compose_on_target_root() {
         .clone();
     source.ensure_params_for_root(&root_id);
     if let Some(entry) = source.params_by_root_track.get_mut(&root_id) {
-        // 0 是"无用户目标"的哨兵：ensure_params_for_root 只把数组撑到工程长度，
-        // 不会填入基线。resize 缩短时也不会写值，必须显式给出这条编辑曲线。
+        // 0 is the "no user target" sentinel: ensure_params_for_root only grows the array without a
+        // baseline, and shrinking writes nothing, so give this edit curve explicitly.
         entry.pitch_edit = vec![61.0; 1600];
         entry.pitch_edit_user_modified = true;
     }
@@ -438,7 +438,7 @@ fn multi_track_clip_paste_maps_clip_tracks_relative_to_selection() {
     assert_eq!(target.tracks.len(), 2);
     assert_eq!(merge.imported_clip_count, 2);
     assert!(target.tracks.iter().all(|track| track.parent_id.is_none()));
-    // 第二个源轨道超出目标范围 → 自动新建，且克隆源轨道名。
+    // The second source track is beyond the target range: created automatically, cloning the name.
     let pasted_second = target
         .clips
         .iter()
@@ -454,8 +454,8 @@ fn multi_track_clip_paste_maps_clip_tracks_relative_to_selection() {
 
 #[test]
 fn relative_paste_follows_display_order_not_vec_order() {
-    // 拖动重排后 Vec 顺序 ≠ 显示顺序：映射必须按显示顺序（DFS），
-    // 否则多轨数据会贴错轨道。
+    // After drag-reordering, Vec order != display order: the mapping must use display order (DFS),
+    // or multi-track data lands on the wrong track.
     let mut target = target_with_swapped_display_order();
     let display = display_track_order(&target);
     assert_ne!(
@@ -467,7 +467,7 @@ fn relative_paste_follows_display_order_not_vec_order() {
             .collect::<Vec<_>>(),
         "前置条件：显示顺序与 Vec 顺序不同"
     );
-    // 选中显示序列末尾的轨道（Vec 下标 1、显示下标 2）。
+    // Select the last track in display order (Vec index 1, display index 2).
     let selected = display[2].clone();
     target.selected_track_id = Some(selected.clone());
 
@@ -503,7 +503,7 @@ fn relative_paste_follows_display_order_not_vec_order() {
         .iter()
         .find(|clip| clip.id == merge.created_clip_ids[1])
         .unwrap();
-    // 显示顺序中选中轨道之后没有轨道 → 新建，而不是 Vec 顺序里的下一轨。
+    // No track after the selected one in display order: create one, not the next in Vec order.
     assert!(
         !existing_ids.contains(&second.track_id),
         "目标不足时新建轨道，而非映射到 Vec 顺序错位的既有轨道"
@@ -539,11 +539,11 @@ fn auto_created_tracks_extend_below_display_order() {
         "新建轨道按显示顺序铺在下方"
     );
     assert!(ordered.iter().all(|track| track.parent_id.is_none()));
-    // 每个新建轨道的 order 都严格大于前一轨道（不与既有 order 冲突）。
+    // Each new track's order is strictly greater than the previous one (no clash).
     for pair in ordered.windows(2) {
         assert!(pair[1].order > pair[0].order);
     }
-    // 每个源 clip 落在与源轨道同名的目标轨道上。
+    // Each source clip lands on the target track with the same name as its source track.
     for clip in &target.clips {
         let track_name = target
             .tracks

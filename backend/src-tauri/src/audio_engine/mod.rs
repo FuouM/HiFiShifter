@@ -2,11 +2,9 @@ mod device_watch;
 mod engine;
 mod io;
 mod output_stream;
-// `pub(crate)`：`renderer::chain` 的一致性测试需要跨模块调用
-// `sample_automation_curve`，以钉住"预览与导出的曲线越界语义一致"。
+// `pub(crate)`: the cross-check test calls `sample_automation_curve` to pin preview/export parity.
 pub(crate) mod mix;
-// 节拍器已迁到 `hifishifter-kernel`（`EngineCommand::SetMetronome` 的载荷类型在那里）。
-// 再导出，`crate::audio_engine::metronome::…` 与 `super::metronome::…` 的路径都保持不变。
+// The metronome lives in `hifishifter-kernel`; re-exported so existing paths stay valid.
 pub(crate) use hifishifter_kernel::metronome;
 mod resource_manager;
 pub(crate) mod snapshot;

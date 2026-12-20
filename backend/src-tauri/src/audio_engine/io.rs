@@ -47,11 +47,8 @@ pub(crate) fn is_audio_path(path: &Path) -> bool {
     hifishifter_kernel::media::is_media_extension(path)
 }
 
-/// 解码任意媒体文件为交错 f32 PCM（声道数以 `usize` 返回，音频引擎内部的习惯）。
-///
-/// 【为什么这里只剩一次转发】WAV 的 hound 快路径曾经在这里也有一份。多份转换函数
-/// 的代价是"只修其中一份"——音高分析与波形镜像走的不是这条路，于是它们对着同一个
-/// 文件整条失败。容错现在统一在 `media` 里（见那里关于 RIFF 长度的说明）。
+/// Decodes any media file to interleaved f32 PCM (channel count returned as `usize`).
+/// A single forward to `media`, where decode tolerance (e.g. RIFF lengths) is unified.
 pub(crate) fn decode_audio_f32_interleaved(path: &Path) -> Result<(u32, usize, Vec<f32>), String> {
     hifishifter_kernel::media::decode_media_audio_f32_interleaved(path, None)
         .map(|(sample_rate, channels, pcm)| (sample_rate, channels as usize, pcm))
@@ -77,9 +74,9 @@ pub(crate) fn decode_resampled_stereo(path: &Path, out_rate: u32) -> Option<Resa
     };
     let in_channels = in_channels.max(1);
 
-    // 同采样率时**移动**刚解码的缓冲，避免 `linear_resample_interleaved` 的
-    // `input.to_vec()` 整文件再拷一份 —— 长音频（1 小时立体声 ≈ 1.27GB）在解码
-    // 阶段的瞬时内存会因此翻倍。跨采样率仍需输入 + 输出两份，属重采样的固有代价。
+    // At the same rate, **move** the decoded buffer instead of letting
+    // `linear_resample_interleaved` copy it via `input.to_vec()` (1 h stereo is about 1.27 GB,
+    // which would double the peak). Across rates, input plus output is inherent to resampling.
     let resampled = if in_rate == out_rate {
         pcm
     } else {

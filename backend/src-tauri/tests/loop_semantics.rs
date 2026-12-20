@@ -15,7 +15,7 @@ use backend_lib::__test_internals::{
     SplitTransitionDurationUnit, SplitTransitionMode, SplitTransitionOptions, TimelineState,
 };
 
-/// 构造一个最小 Clip（仅几何字段参与窗口模型）。
+/// Builds a minimal Clip (only geometry fields take part in the window model).
 fn make_clip(
     start_src: f64,
     end_src: f64,
@@ -44,7 +44,7 @@ fn make_clip(
     tl.clips.into_iter().find(|c| c.id == id).unwrap()
 }
 
-/// 构造挂载在 TimelineState 上的 clip（供 split 等状态操作测试）。
+/// Builds a clip attached to a TimelineState (for state-operation tests such as split).
 fn make_state_clip(
     tl: &mut TimelineState,
     length: f64,
@@ -71,16 +71,17 @@ fn make_state_clip(
     id
 }
 
-/// ── 倒放非循环 Clip 的**分割连续性**回归（用户工程实测形态）──────────
+/// Split continuity of reversed non-loop clips (shape from a real user project).
 ///
-/// 倒放消费窗口锚定 se：整条 clip 消费 [se−len·r, se] 降序。分割后：
-///   左段 = [se−S·r, se]、右段 = [se−len·r, se−S·r]
-/// 两段在切割点共享同一源位置（内容连续），且右段锚点**绝不能被陈旧
-/// ss 上钳**（此前 `.max(ss)` 把 1.15 抬回 5.53，窗口几乎全落媒体外）。
+/// The reversed consumption window is anchored at se: the clip consumes [se-len*r, se] in
+/// descending order. After a split: left = [se-S*r, se], right = [se-len*r, se-S*r]. Both share
+/// the same source position at the cut (content continuous), and the right anchor must **never
+/// be clamped up by a stale ss** (`.max(ss)` once lifted 1.15 back to 5.53).
 #[test]
 fn split_reversed_nonloop_is_contiguous_and_anchor_correct() {
     let mut tl = TimelineState::default();
-    // 用户工程同构：延伸窗倒放块（ss=5.53、se=9.25、len=10.41，媒体 10s）。
+    // Same shape as the user project: extended-window reversed block (ss=5.53, se=9.25,
+    // len=10.41, media 10 s).
     let id = make_state_clip(
         &mut tl,
         10.40917863594724,
@@ -88,7 +89,7 @@ fn split_reversed_nonloop_is_contiguous_and_anchor_correct() {
         9.253863715024345,
         true,
     );
-    // orig_ss 仅记录用户工程原始值；倒放窗口不消费 ss，故不参与断言。
+    // orig_ss only records the original value; a reversed window does not consume ss.
     let (_orig_ss, orig_se, orig_len) = (
         5.526592881691009f64,
         9.253863715024345f64,
@@ -101,13 +102,13 @@ fn split_reversed_nonloop_is_contiguous_and_anchor_correct() {
     let left = tl.clips.iter().find(|c| c.id == id).unwrap();
     let right = tl.clips.iter().find(|c| c.id == right_id).unwrap();
 
-    // 左段：长度 S；窗口 [se−S, se]，锚点保持不变。
+    // Left: length S; window [se-S, se], anchor unchanged.
     assert!((left.length_sec - s).abs() < 1e-9);
     assert!((left.start_sec - 0.0).abs() < 1e-9);
     assert!((left.source_end_sec - orig_se).abs() < 1e-9);
     assert!((left.source_start_sec - (orig_se - s)).abs() < 1e-9);
 
-    // 右段：长度 R；锚点下移 S；窗口起点 = 原真实窗口起点（se−len）。
+    // Right: length R; anchor moves down by S; window start = original true start (se-len).
     assert!((right.start_sec - s).abs() < 1e-9);
     let right_len = orig_len - s;
     assert!((right.length_sec - right_len).abs() < 1e-9);
@@ -123,7 +124,7 @@ fn split_reversed_nonloop_is_contiguous_and_anchor_correct() {
     );
     assert!((right.source_start_sec - (orig_se - orig_len)).abs() < 1e-9);
 
-    // 内容连续性：左段最后可听源位置 == 右段第一可听源位置 == se−S。
+    // Continuity: last audible source position of left == first of right == se-S.
     let (_, left_win_end) = playback_window_sec(left);
     let (right_win_start, right_win_end) = playback_window_sec(right);
     assert!((left_win_end - orig_se).abs() < 1e-9);
@@ -131,12 +132,12 @@ fn split_reversed_nonloop_is_contiguous_and_anchor_correct() {
     assert!((right_win_start - (orig_se - orig_len)).abs() < 1e-9);
 }
 
-/// 正放非循环分割：左段终点派生（不被陈旧存储 se 钳制）、右段窗口随之
-/// 派生 —— 与倒放互为镜像，两方向逻辑完全对称。
+/// Forward non-loop split: the left end is derived (not clamped by a stale stored se) and the
+/// right window follows; the mirror of reversed, so both directions are symmetric.
 #[test]
 fn split_forward_nonloop_derives_windows_without_stale_clamp() {
     let mut tl = TimelineState::default();
-    // 陈旧 se=3 与 len=6 脱钩（真实窗口 [0,6)，媒体 10s）。
+    // Stale se=3 is decoupled from len=6 (true window [0,6), media 10 s).
     let id = make_state_clip(&mut tl, 6.0, 0.0, 3.0, false);
 
     let right_id = tl.split_clip(&id, 4.0).expect("split should succeed");
@@ -154,12 +155,13 @@ fn split_forward_nonloop_derives_windows_without_stale_clamp() {
     assert!((right.source_end_sec - 6.0).abs() < 1e-9);
 }
 
-/// 分割过渡（ExtendOverlap）作用于倒放非循环：左右各向外延伸 g，
-/// 锚点/窗口同步派生，重叠区内容相位保持（左尾与右头衔接同一源位置）。
+/// Split transition (ExtendOverlap) on reversed non-loop: both sides extend outward by g, anchor
+/// and window derive together, and overlap phase holds (left tail meets right head at one source
+/// position).
 #[test]
 fn split_transition_extend_overlap_keeps_reversed_phase() {
     let mut tl = TimelineState::default();
-    let id = make_state_clip(&mut tl, 4.0, 1.0, 5.0, true); // 窗口 [1,5]，len 4
+    let id = make_state_clip(&mut tl, 4.0, 1.0, 5.0, true); // window [1,5], len 4
 
     let opts = SplitTransitionOptions {
         enabled: true,
@@ -177,47 +179,47 @@ fn split_transition_extend_overlap_keeps_reversed_phase() {
     let left = tl.clips.iter().find(|c| c.id == id).unwrap();
     let right = tl.clips.iter().find(|c| c.id == right_id).unwrap();
 
-    // 左段：len 3+0.5；窗口 [5−3.5, 5]=[1.5,5]（尾部向源下方延伸为静音区）。
+    // Left: len 3+0.5; window [5-3.5, 5]=[1.5,5] (tail extends below the source as silence).
     assert!((left.length_sec - 3.5).abs() < 1e-9);
     assert!((left.source_end_sec - 5.0).abs() < 1e-9);
     assert!((left.source_start_sec - 1.5).abs() < 1e-9);
     assert!((left.start_sec - 0.0).abs() < 1e-9);
 
-    // 右段：start 3→2.5、len 1→1.5；锚点（分割后为 2）+0.5 → 2.5；
-    // 窗口起点随派生 = 2.5−1.5 = 1.0。
+    // Right: start 3->2.5, len 1->1.5; anchor (2 after split) +0.5 -> 2.5;
+    // derived window start = 2.5-1.5 = 1.0.
     assert!((right.start_sec - 2.5).abs() < 1e-9);
     assert!((right.length_sec - 1.5).abs() < 1e-9);
     assert!((right.source_end_sec - 2.5).abs() < 1e-9);
     assert!((right.source_start_sec - 1.0).abs() < 1e-9);
 
-    // 相位衔接：重叠区 [2.5, 3.5] 内左段（源位 5−τ）与右段
-    // （源位 2.5−(τ−2.5)）逐点相等 —— 两侧听到相同内容。
+    // Phase match: in the overlap [2.5, 3.5] left (source 5-t) equals right (source 2.5-(t-2.5))
+    // point by point, so both sides play the same content.
     let (_, lwe) = playback_window_sec(left);
     let (rws, rwe) = playback_window_sec(right);
     assert!((lwe - 5.0).abs() < 1e-9);
     assert!((rwe - 2.5).abs() < 1e-9 && (rws - 1.0).abs() < 1e-9);
 }
 
-/// Loop + 媒体时长未知 + 环绕窗口（start > end，split 产生）：
-/// 不得落入"空窗口"提前返回 —— 退化为整条缓存曲线回绕，输出非空且相位与
-/// 逐帧 floor_mod 参考一致。
+/// Loop + unknown media length + wrapping window (start > end, produced by split): must not
+/// take the "empty window" early return; it degrades to wrapping the whole cached curve, with
+/// non-empty output and phase matching the per-frame floor_mod reference.
 #[test]
 fn loop_wrapped_window_without_media_duration_does_not_collapse_to_empty() {
-    // 环绕窗口 [3.5, 3.0)（start > end），缓存曲线 100 帧（1s @10ms）。
+    // Wrapping window [3.5, 3.0) (start > end); cached curve 100 frames (1 s @10 ms).
     let full: Vec<f32> = (0..100).map(|i| i as f32).collect();
     let out = trim_and_resample_midi(
-        &full, 10.0, 3.5,  // source_start_sec（> end）
+        &full, 10.0, 3.5,  // source_start_sec (> end)
         3.0,  // source_end_sec
         1.0,  // playback_rate
-        2.0,  // clip_timeline_len_sec → target = 200 帧
+        2.0,  // clip_timeline_len_sec -> target = 200 frames
         true, // loop_enabled
-        None, // 媒体时长未知
+        None, // media length unknown
         false,
     );
     assert_eq!(out.len(), 200, "curve must cover the clip length");
     assert!(out.iter().any(|&v| v > 0.0), "curve must not be empty");
 
-    // 与逐帧 floor_mod 参考对拍：idx = floor_mod(anchor + i, N)。
+    // Compare with the per-frame floor_mod reference: idx = floor_mod(anchor + i, N).
     let anchor = ((3.5f64 * 1000.0) / 10.0).round() as i64; // 350
     for (i, v) in out.iter().enumerate() {
         let expect = full[(anchor + i as i64).rem_euclid(100) as usize];
@@ -225,11 +227,11 @@ fn loop_wrapped_window_without_media_duration_does_not_collapse_to_empty() {
     }
 }
 
-/// Loop + 已知媒体时长：逐帧 floor_mod(anchor ± round(i·rate), N) 映射正确
-/// （正放，负锚点环绕），且长度等于 clip 时间线帧数。
+/// Loop + known media length: per-frame floor_mod(anchor ± round(i*rate), N) mapping is correct
+/// (forward, negative anchor wraps) and the length equals the clip's timeline frames.
 #[test]
 fn loop_with_media_duration_maps_per_frame_floor_mod() {
-    // 媒体 1s（100 帧 @10ms），锚点 -0.25s（负值环绕到尾部一侧）。
+    // Media 1 s (100 frames @10 ms), anchor -0.25 s (negative wraps to the tail side).
     let full: Vec<f32> = (0..100).map(|i| (i * 7) as f32 % 13.0).collect();
     let out = trim_and_resample_midi(&full, 10.0, -0.25, 1.0, 1.0, 1.5, true, Some(1.0), false);
     assert_eq!(out.len(), 150);
@@ -240,17 +242,17 @@ fn loop_with_media_duration_maps_per_frame_floor_mod() {
     }
 }
 
-/// 非 Loop 行为回归：source_end 按 起点+长度×速率 **派生**。
+/// Non-loop regression: source_end is **derived** as start + length x rate.
 ///
-/// - 陈旧 source_end（历史工程/循环开关切换残留）必须被自愈：
-///   窗口不得被截短到旧值，否则静音区冻结、音频被错误丢弃；
-/// - 一致输入下输出恰好铺满 clip 长度，内容按窗口顺序保留。
+/// - A stale source_end (old projects / loop-toggle leftovers) must self-heal: the window must
+///   not be cut to the old value, or the silent region freezes and audio is dropped wrongly;
+/// - With consistent input the output exactly fills the clip length, content in window order.
 #[test]
 fn non_loop_derives_source_end_from_start_and_length() {
     let full: Vec<f32> = (0..300).map(|i| i as f32).collect();
 
-    // 存储窗口 [0.5, 1.5) 与长度 2s 脱钩（陈旧值）：
-    // 派生终点 = 0.5 + 2·1 = 2.5 → 输出 200 帧，内容为源 [0.5, 2.5)。
+    // Stored window [0.5, 1.5) is decoupled from length 2 s (stale): derived end = 0.5 + 2*1
+    // = 2.5, so 200 frames of source [0.5, 2.5).
     let out = trim_and_resample_midi(&full, 10.0, 0.5, 1.5, 1.0, 2.0, false, None, false);
     assert_eq!(out.len(), 200, "derived end must heal the stale window");
     for (i, v) in out.iter().enumerate() {
@@ -260,56 +262,55 @@ fn non_loop_derives_source_end_from_start_and_length() {
         );
     }
 
-    // 一致输入（se == start + len·rate）行为不变。
+    // Consistent input (se == start + len*rate) behaves as before.
     let out2 = trim_and_resample_midi(&full, 10.0, 0.5, 2.5, 1.0, 2.0, false, None, false);
     assert_eq!(out2, out);
 }
 
-/// ── 倒放非循环 Clip 的**消费窗口模型**回归（本次修复的核心）────────────
-///
-/// 倒放 Clip 的消费窗口 = [se−len·r, se]（锚定 se，ss 不参与）；
-/// se>D → 前导静音；窗口下探 <0 → 尾部静音。
+/// Consumption-window model of reversed non-loop clips (core of this fix).
+/// The window = [se-len*r, se] (anchored at se, ss not involved); se>D gives leading silence;
+/// a window below 0 gives tail silence.
 #[test]
 fn reversed_nonloop_window_model_anchors_at_source_end() {
-    // 正放：win=[ss, ss+len·r)。
+    // Forward: win=[ss, ss+len*r).
     let fwd = make_clip(2.0, 6.0, 4.0, 1.0, false, false);
     assert_eq!(playback_window_sec(&fwd), (2.0, 6.0));
-    // 正放 ss<0 → 前导静音 1s。
+    // Forward ss<0: 1 s leading silence.
     let fwd_neg = make_clip(-1.0, 3.0, 4.0, 1.0, false, false);
     assert_eq!(playback_window_sec(&fwd_neg), (-1.0, 3.0));
     assert!((leading_silence_sec(&fwd_neg, Some(10.0)) - 1.0).abs() < 1e-9);
 
-    // 倒放：win=[se−len·r, se)；陈旧/域外的 ss 不得影响窗口。
+    // Reversed: win=[se-len*r, se); a stale / out-of-domain ss must not affect it.
     let rev = make_clip(-99.0, 6.0, 4.0, 1.0, true, false);
     assert_eq!(playback_window_sec(&rev), (2.0, 6.0));
-    // 倒放 ss<0 是尾部静音：不产生前导静音。
+    // Reversed ss<0 is tail silence: no leading silence.
     assert!(leading_silence_sec(&rev, Some(10.0)).abs() < 1e-12);
 
-    // 倒放 se 越过媒体末端（trim_left 延伸 / split 过渡可达）→ 前导静音。
+    // Reversed se past the media end (via trim_left extension / split transition): leading silence.
     let rev_over = make_clip(0.0, 12.0, 4.0, 1.0, true, false);
     assert_eq!(playback_window_sec(&rev_over), (8.0, 12.0));
     assert!((leading_silence_sec(&rev_over, Some(10.0)) - 2.0).abs() < 1e-9);
-    // 媒体时长未知：按无前导静音兜底。
+    // Unknown media length: fall back to no leading silence.
     assert!(leading_silence_sec(&rev_over, None).abs() < 1e-12);
 
-    // Loop：负 ss 是环绕锚点 —— 恒无前导静音。
+    // Loop: a negative ss is a wrap anchor, so never leading silence.
     let looped = make_clip(-5.0, 5.0, 4.0, 1.0, false, true);
     assert!(leading_silence_sec(&looped, Some(10.0)).abs() < 1e-12);
 
-    // trim 窗口重定向：非 Loop 倒放 → [se−len·r, se]；正放/Loop 透传。
+    // Trim-window redirect: non-loop reversed -> [se-len*r, se]; forward / Loop pass through.
     let (ts, te) = pitch_trim_window_sec(&rev_over);
     assert_eq!((ts, te), (8.0, 12.0));
     let (fs, fe) = pitch_trim_window_sec(&fwd);
     assert_eq!((fs, fe), (2.0, 6.0));
 }
 
-/// 非 Loop 正放 Clip 的窗口下探媒体起点之前（slip 左移 / 左延伸可达）：
-/// 音高曲线必须以**前导静音**开头，内容对齐到真实消费位置 —— 而不是把
-/// 窗口内少量素材拉伸铺满整条 clip。
+/// Non-loop forward clip whose window dips below the media start (reachable via slip-left /
+/// left extension): the pitch curve must start with **leading silence**, content aligned to the
+/// real consumption position, not stretch the little in-window material over the whole clip.
 #[test]
 fn nonloop_pitch_curve_places_leading_silence_before_media_start() {
     let full: Vec<f32> = (0..300).map(|i| i as f32).collect();
-    // 窗口 [-0.5, 0.5)：前 0.5s 为前导静音，后 0.5s 对应源帧 [0, 50)。
+    // Window [-0.5, 0.5): first 0.5 s leading silence, last 0.5 s is source frames [0, 50).
     let clip = make_clip(-0.5, 0.5, 1.0, 1.0, false, false);
     assert_eq!(playback_window_sec(&clip), (-0.5, 0.5));
     assert!((leading_silence_sec(&clip, Some(3.0)) - 0.5).abs() < 1e-9);
@@ -328,28 +329,29 @@ fn nonloop_pitch_curve_places_leading_silence_before_media_start() {
     }
 }
 
-/// 用户工程实测场景：倒放块（窗口 [se−len, se]，尾部为媒体下方静音）在
-/// 静音区内分割 —— 右段窗口必须**整体保持在媒体域下方**（纯静音、保持
-/// 偏移），左段正常衔接。任何一段被钳回媒体域都会凭空出现波形/声音。
+/// Real-project scenario: a reversed block (window [se-len, se], tail silent below the media)
+/// split inside the silent area. The right window must stay **entirely below the media domain**
+/// (pure silence, offset kept) and the left joins normally; clamping either back into the media
+/// would conjure sound out of nothing.
 #[test]
 fn split_reversed_tail_silence_right_piece_stays_below_media() {
     let mut tl = TimelineState::default();
-    // 1_ori 同构：len=10.40918、ss=0、se=D=3.72727 → 消费窗口 [−6.68191, D]。
+    // Same shape as 1_ori: len=10.40918, ss=0, se=D=3.72727 -> window [-6.68191, D].
     let id = make_state_clip(&mut tl, 10.40917863594724, 0.0, 3.7272708333333338, true);
     let d = 3.7272708333333338f64;
     let orig_len = 10.40917863594724f64;
 
-    let s = 6.5f64; // 分割点位于静音尾部（> D）
+    let s = 6.5f64; // split point inside the silent tail (> D)
     let right_id = tl.split_clip(&id, s).expect("split should succeed");
     let left = tl.clips.iter().find(|c| c.id == id).unwrap();
     let right = tl.clips.iter().find(|c| c.id == right_id).unwrap();
 
-    // 左段：窗口 [se−S, se] —— 媒体 + 尾部静音，偏移保持。
+    // Left: window [se-S, se]: media plus tail silence, offset kept.
     assert!((left.length_sec - s).abs() < 1e-9);
     assert!((left.source_end_sec - d).abs() < 1e-9);
     assert!((left.source_start_sec - (d - s)).abs() < 1e-9);
 
-    // 右段：窗口 [se−len₀, se−S] 整体 < 0 —— 纯静音，偏移保持。
+    // Right: window [se-len0, se-S] is entirely < 0: pure silence, offset kept.
     assert!((right.start_sec - s).abs() < 1e-9);
     assert!((right.length_sec - (orig_len - s)).abs() < 1e-9);
     let expect_se = d - s;
@@ -368,23 +370,23 @@ fn split_reversed_tail_silence_right_piece_stays_below_media() {
         "entire window must stay below media, got [{rws}, {rwe}]"
     );
 
-    // 无前导静音（锚点未越过媒体末端）；静音完全由"窗口在媒体外"表达。
+    // No leading silence (anchor did not pass the media end); silence = "window outside the media".
     assert!(leading_silence_sec(right, Some(d)).abs() < 1e-12);
 }
 
-/// 倒放非循环 Clip 的音高曲线必须取自真实消费窗口 [se−len·r, se]
-/// （此前取存储 [ss, se]，延伸过的窗口把曲线拉伸到错误区域）。
+/// The pitch curve of a reversed non-loop clip must come from the real consumption window
+/// [se-len*r, se] (the stored [ss, se] stretched extended windows onto the wrong region).
 #[test]
 fn reversed_nonloop_pitch_curve_consumes_top_of_window() {
-    // 缓存曲线 300 帧（3s @10ms），值 = 帧号。
+    // Cached curve 300 frames (3 s @10 ms), value = frame number.
     let full: Vec<f32> = (0..300).map(|i| i as f32).collect();
-    // 倒放 Clip：存储窗口 [0.5, 2.5]、长度 1s、rate=1
-    // → 真实消费窗口 [se−len·r, se] = [1.5, 2.5)（源帧 150..250）。
+    // Reversed clip: stored window [0.5, 2.5], length 1 s, rate=1 -> real window
+    // [se-len*r, se] = [1.5, 2.5) (source frames 150..250).
     let clip = make_clip(0.5, 2.5, 1.0, 1.0, true, false);
     let (ws, we) = playback_window_sec(&clip);
     assert!((ws - 1.5).abs() < 1e-9 && (we - 2.5).abs() < 1e-9);
 
-    // 模拟调用方：helper 重定向后的 trim 实参（内部按升序处理，输出再翻转）。
+    // Simulates the caller: trim args after the helper redirect (processed ascending, flipped).
     let (ts, te) = pitch_trim_window_sec(&clip);
     let out = trim_and_resample_midi(&full, 10.0, ts, te, 1.0, 1.0, false, None, false);
     assert_eq!(out.len(), 100);

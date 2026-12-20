@@ -1,20 +1,14 @@
 /*
- * commands/formant.rs - Clip 源共振峰分析命令。
+ * commands/formant.rs - clip source formant analysis command.
  *
- * 主要内容：
- * - analyze_clip_formants：按 clip_id 返回源共振峰统计（统计 F1/F2 +
- *   稀疏轨迹 + 浊音占比），供前端共振峰工具窗口做"源点 → 目标点"可视化。
- * - 分析计算与 DSP 主流程共用同一套代码（formant_morph::analysis），
- *   解码与缓存复用 formant_cache.rs，保证显示位置与算法认定一致。
- *
- * 与其他模块的关系：
- * - 由 commands.rs 以 `#[path]` 登记并转发（异步 spawn_blocking，
- *   与 waveform 命令同模式，避免阻塞 UI 主线程）。
- * - 需在 lib.rs 的 invoke_handler 中注册。
- *
- * 维护说明：
- * - 载荷字段命名 camelCase（与前端 TS 类型一一对应）；新增字段需同步
- *   frontend/src/services/api/timeline.ts 与 sessionTypes.ts。
+ * - analyze_clip_formants: per clip_id, returns source formant stats (F1/F2, a sparse
+ *   trajectory and voiced ratio) for the frontend formant tool window. It shares code with
+ *   the DSP path (formant_morph::analysis) and reuses formant_cache.rs for decode/cache,
+ *   so the displayed position matches what the algorithm sees.
+ * - Dispatched from commands.rs via spawn_blocking (same pattern as waveform commands);
+ *   register in lib.rs invoke_handler.
+ * - Payload fields are camelCase (mirroring the frontend TS types); new fields must be
+ *   synced in frontend/src/services/api/timeline.ts and sessionTypes.ts.
  */
 
 use crate::state::AppState;
@@ -22,29 +16,27 @@ use hifishifter_kernel::sync::MutexExt;
 use serde::Serialize;
 use tauri::State;
 
-/// Clip 源共振峰分析载荷。
+/// Clip source formant analysis payload.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ClipFormantAnalysisPayload {
     pub ok: bool,
-    /// 统计源 F1（检出帧中位数，Hz；无检出为 0）。
+    /// Source F1 (median of detected frames, Hz; 0 when none detected).
     pub source_f1_hz: f32,
-    /// 统计源 F2（Hz；无检出为 0）。
+    /// Source F2 (Hz; 0 when none detected).
     pub source_f2_hz: f32,
-    /// 稀疏轨迹 [t_norm, f1_hz, f2_hz]，按时间升序，≤64 点。
+    /// Sparse trajectory [t_norm, f1_hz, f2_hz], ascending in time, at most 64 points.
     pub track: Vec<[f32; 3]>,
-    /// 检出候选的分析帧占比 [0,1]，过低时前端提示素材不适合调整。
+    /// Fraction of analysis frames with a candidate [0,1]; the UI warns when too low.
     pub voiced_ratio: f32,
-    /// 诊断消息："source_too_short" / "no_voiced_frames"。
+    /// Diagnostic message: "source_too_short" / "no_voiced_frames".
     pub message: Option<String>,
 }
 
-/// 计算并返回 clip 的源共振峰分析（同步实现，供异步命令包装调用）。
+/// Compute the clip's source formant analysis (sync; called by the async wrapper).
 ///
-/// 流程：
-/// 1. 从 timeline 状态取 clip（不存在 → "clip_not_found"）。
-/// 2. 走 formant_cache::get_or_compute_formant_analysis（带缓存）。
-/// 3. 转换为 camelCase 载荷。
+/// Steps: fetch the clip from timeline state ("clip_not_found" if missing), run
+/// formant_cache::get_or_compute_formant_analysis (cached), convert to the camelCase payload.
 pub(super) fn analyze_clip_formants(
     state: State<'_, AppState>,
     clip_id: String,

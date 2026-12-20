@@ -1,6 +1,4 @@
-//! 进程级诊断设施。
-//!
-//! 这里住的是「出问题时才有用、平时必须几乎不花钱」的观测代码。它必须能在
-//! **主线程卡死**时继续工作，因此一律自带线程或自带落盘路径，绝不依赖被观测者。
+//! Process-level diagnostics: cheap observation code that must keep working when the
+//! main thread is stuck, so it owns its threads and dump path.
 
 pub mod main_thread_beat;

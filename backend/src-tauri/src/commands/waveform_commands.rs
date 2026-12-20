@@ -1,10 +1,8 @@
-// 本文件由 commands.rs 门面按域迁出：命令包装保持逐字不变，
-// 具体实现仍在 commands/waveform.rs。
+// Moved out of the commands.rs facade by domain: the command wrappers are unchanged;
+// the implementation stays in commands/waveform.rs.
 //
-// 波形命令涉及重计算（mixdown 渲染 / 音频解码 + 峰值统计）。
-// 同步命令会在主线程上执行并阻塞整个 UI（窗口事件 + 其余 IPC），
-// 因此这里一律改为 async + spawn_blocking，把重活卸载到阻塞线程池，
-// 前端在分析期间保持可交互。
+// Waveform commands do heavy work (mixdown render / audio decode + peak stats). A sync command
+// would block the main thread and the whole UI, so all of them are async + spawn_blocking.
 use super::*;
 use crate::state::AppState;
 use tauri::{Manager, State};
@@ -31,8 +29,8 @@ pub async fn get_root_mix_waveform_peaks_segment(
     {
         Ok(result) => result,
         Err(join_error) => {
-            // 任务 panic 被吞成空 payload 时必须留痕，否则诊断"为什么整段波形
-            // 是空的"没有任何线索（同批其它命令都是这个口径）。
+            // A task panic swallowed into an empty payload must leave a trace, or "why is the
+            // whole waveform empty" has no clue (same rule as the sibling commands).
             log::error!("get_root_mix_waveform_peaks_segment join failed: {join_error}");
             waveform::WaveformPeaksSegmentPayload {
                 ok: false,
@@ -78,8 +76,8 @@ pub async fn get_track_mix_waveform_peaks_segment(
 #[tauri::command(rename_all = "camelCase")]
 pub fn clear_waveform_cache(state: State<'_, AppState>) -> serde_json::Value {
     {
-        // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
-        // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
+        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
+        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
         common::guard_command(
             "clear_waveform_cache",
             serde_json::json!({ "ok": false, "error": "panic in command: clear_waveform_cache" }),
@@ -88,7 +86,7 @@ pub fn clear_waveform_cache(state: State<'_, AppState>) -> serde_json::Value {
     }
 }
 
-// ── 波形 v2：二进制 mipmap ─────────────────────────────────────────────
+// ── Waveform v2: binary mipmap ──────────────────────────────────────────
 
 #[tauri::command(rename_all = "camelCase")]
 pub async fn get_waveform_mipmap_binary(

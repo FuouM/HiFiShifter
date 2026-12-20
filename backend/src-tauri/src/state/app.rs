@@ -1,14 +1,6 @@
-//! `AppState`：时间线状态的**运行时容器**。
+//! `AppState`: the **runtime container** of the timeline state.
 //!
-//! 【为什么单独成文件】它持有 Tauri 句柄（`app_handle` / `events`）、设备层句柄
-//! （`audio_engine`）、波形缓存与渲染缓存的进程级状态、以及录制会话。这些**都不是**
-//! 时间线数据模型的一部分 —— 模型（`model.rs`）要搬进 `hifishifter-kernel`，
-//! 而内核不认识 Tauri，也不认识音频设备。
-//!
-//! 【为什么搬走的是它】实测：从 `mixdown` 出发的依赖闭包会因为 `state` 而卷进
-//! `project` / `notebook_assets` / `hfspeaks_v2` / `temp_manager` / `media` /
-//! `recording`（43 模块 / 2.57 MB），根源就是本文件引用了它们。切出去之后，
-//! 内核闭包才第一次可测。
+//! Design notes: docs/backend/src-tauri/state/app.md
 
 use super::model::*;
 use crate::audio_engine::AudioEngine;
@@ -20,7 +12,7 @@ use hifishifter_kernel::{config, hfspeaks_v2, notebook_assets, pitch_analysis};
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock, RwLock};
 
-/// `AppState` 的状态字段集合（`Default` 里构造、`AppState::new` 之外无处构造）。
+/// The state field set of `AppState` (built in `Default`, nowhere else besides `AppState::new`).
 #[derive(Debug, Clone, Default)]
 pub struct RuntimeState {
     pub device: String,
@@ -31,19 +23,16 @@ pub struct RuntimeState {
     pub synthesized_wav_path: Option<String>,
 }
 
-/// 波形 mipmap 计算的 RAII inflight 标记。
-///
-/// 构造时把 `key` 插入 `waveform_inflight`，Drop（包括 panic 展开与提前
-/// 返回路径）时移除并唤醒全部 condvar 等待者。此前手工 insert/remove 的
-/// 写法一旦在计算或写盘过程中 panic，标记会永久残留，该文件的后续所有
-/// 请求都会在无超时的 condvar 等待中永久挂起。
+/// RAII inflight marker of a waveform mipmap computation: inserts `key` into `waveform_inflight`
+/// on construction; Drop (also on panic unwind and early return) removes it and wakes all
+/// condvar waiters, so a panic mid-computation cannot leave the marker behind forever.
 struct WaveformInflightGuard<'a> {
     state: &'a AppState,
     key: String,
 }
 
 impl<'a> WaveformInflightGuard<'a> {
-    /// 立即插入标记（无论此前是否已有——HashSet insert 幂等）。
+    /// Inserts the marker immediately (idempotent: HashSet insert).
     fn acquire(state: &'a AppState, key: &str) -> Self {
         let mut inflight = state.waveform_inflight.lock_or_recover();
         inflight.insert(key.to_string());
@@ -64,17 +53,11 @@ pub struct AppState {
     pub timeline: std::sync::Mutex<TimelineState>,
     pub timeline_version: std::sync::atomic::AtomicU64,
 
-    /// 载荷版本号：**每构建一份 `TimelineStatePayload` 自增一次**。
-    ///
-    /// 与 `timeline_version` 严格区分（两者动机不同，混用会互相破坏）：
-    /// - `timeline_version` 回答「时间线**内容**变过没有」，用于保存竞态检测
-    ///   （`commands/project.rs`）与后台渲染的失效判断
-    ///   （`commands/playback.rs`）—— 它**必须**只在内容变化时自增，否则
-    ///   每次轮询都会让正在进行的后台渲染自我中止。
-    /// - `payload_revision` 回答「这份载荷**比手上那份新还是旧**」，只服务于
-    ///   前端的乱序回包仲裁（见 `TimelineStatePayload::revision`）。它按读取
-    ///   次数自增，因此在锁内「自增 + 读状态」是一个原子对：先构建的载荷
-    ///   版本号必然更小，与内容是否变化无关。
+    /// Payload version: **incremented once per `TimelineStatePayload` built**. Distinct from
+    /// `timeline_version` (content changed: save-race detection and background-render invalidation;
+    /// it must only increase on content changes). `payload_revision` only serves the frontend's
+    /// out-of-order reply arbitration (see `TimelineStatePayload::revision`); increment + read
+    /// inside the lock is an atomic pair.
     pub payload_revision: std::sync::atomic::AtomicU64,
     pub param_curve_revision: std::sync::atomic::AtomicU64,
     pub timeline_history: std::sync::Mutex<TimelineHistory>,
@@ -92,7 +75,7 @@ pub struct AppState {
 
     pub waveform_cache_dir: std::sync::Mutex<PathBuf>,
 
-    /// V2 多级 mipmap 波形缓存 (key = source_path)
+    /// V2 multi-level mipmap waveform cache (key = source_path)
     pub waveform_cache_v2: std::sync::Mutex<hfspeaks_v2::WaveformPeakCache>,
 
     /// Inflight deduplication for waveform peak computation.
@@ -102,20 +85,20 @@ pub struct AppState {
     pub waveform_inflight: std::sync::Mutex<std::collections::HashSet<String>>,
     pub waveform_inflight_cv: std::sync::Condvar,
 
-    /// In-memory cache of clipboard MIDI bytes, keyed by GUID (first 8 bytes of blake3 hash as hex).
+    /// In-memory cache of clipboard MIDI bytes, keyed by GUID (first 8 bytes of blake3 hash, hex).
     pub clipboard_midi_cache: std::sync::Mutex<std::collections::VecDeque<(String, Vec<u8>)>>,
 
-    /// 进程内 UI 设置缓存（`ripple_settings` / `split_transition_options`
-    /// 在持有 timeline 锁的每个拖拽 tick 里读取；若每次都走磁盘读 +
-    /// JSON 解析，会在全局锁内做慢 IO）。由 get/save_ui_settings 维护，
-    /// 首次访问时兜底从磁盘加载。
+    /// In-process UI settings cache: `ripple_settings` / `split_transition_options` are read on
+    /// every drag tick while holding the timeline lock, so disk read + JSON parsing each time
+    /// would do slow I/O inside the global lock. Kept by get/save_ui_settings, loaded from disk on
+    /// first access.
     pub cached_ui_settings: std::sync::RwLock<Option<std::sync::Arc<config::UiSettings>>>,
 
     // Set in Tauri setup. Used for async notifications.
     pub app_handle: OnceLock<tauri::AppHandle>,
 
-    /// 内核事件出口。内核模块（含本文件里的后台任务）用它发进度事件，
-    /// 从而不必认识 Tauri；由 `app_events::install` 在 setup 时注入。
+    /// Kernel event sink: kernel modules (incl. background tasks here) emit progress events
+    /// through it without knowing Tauri; injected by `app_events::install` at setup.
     pub events: OnceLock<hifishifter_kernel::events::SharedEventSink>,
 
     // Current pitch analysis progress (for polling from frontend)
@@ -127,53 +110,43 @@ pub struct AppState {
     // Timeline snapshot for incremental pitch refresh (keyed by root_track_id)
     pub audio_engine: AudioEngine,
 
-    /// 传输命令串行化锁（叶子锁：先取它再取 timeline，绝无反向持有）。
-    ///
-    /// Tauri 同步命令在阻塞线程池上并发执行，`set_transport` / `play_original`
-    /// / `stop_audio` / `get_playback_state` 之间没有先后保证。快速连续
-    /// 播放/暂停/停止时，乱序执行会让 stop 杀掉刚启动的播放、或与 play 的
-    /// `timeline.playhead_sec` 读改交错，前端随即陷入"引擎实际已停但仍在
-    /// 轮询推进光标"的分裂状态（播放光标跳变的根源之一）。把四个传输命令
-    /// 放到同一把锁内全序执行：用户点击顺序（前端逐个 await）即后端执行
-    /// 顺序，状态机不再有交错态。锁内最重的工作是 play_original 的节拍器
-    /// 响点表重建（毫秒级），30Hz 的 get_playback_state 等锁开销可忽略；
-    /// play_original 派生的渲染线程不持有也不需要这把锁。
+    /// Transport command serialization lock (leaf lock: take it before timeline, never the
+    /// reverse). Tauri sync commands run concurrently on a blocking pool, so `set_transport` /
+    /// `play_original` / `stop_audio` / `get_playback_state` have no ordering; out-of-order runs
+    /// let stop kill a just-started play or interleave with play's `timeline.playhead_sec`
+    /// read-modify, splitting the frontend state. All four run totally ordered under this lock.
+    /// The heaviest work inside is the metronome click-table rebuild (ms), so 30 Hz polling
+    /// contention is negligible; the render thread spawned by play_original does not hold it.
     pub transport_lock: std::sync::Mutex<()>,
 
-    /// 正在进行的录音会话（非录制时为 None）。
+    /// The active recording session (None when not recording).
     pub recording: std::sync::Mutex<Option<crate::recording::ActiveRecording>>,
-    /// 录音启动互斥（CAS）：设备就绪等待最长 8s，不能放在 `recording`
-    /// 锁内，否则 meter 轮询（current_state）会同步阻塞整个等待期。
+    /// Recording-start mutex (CAS): the device-ready wait takes up to 8 s and must not run inside
+    /// the `recording` lock, or meter polling (current_state) would block for the whole wait.
     pub recording_starting: std::sync::atomic::AtomicBool,
 
     /// App config directory for persisting recent projects etc.
     pub config_dir: OnceLock<std::path::PathBuf>,
 
-    /// 启动参数传入的待打开工程路径（一次性消费）。
+    /// Project path to open passed via startup arguments (consumed once).
     pub pending_startup_project_path: Mutex<Option<String>>,
 
-    /// 前端是否已经注册好外部打开事件监听。
-    ///
-    /// macOS 的 LaunchServices 通过 RunEvent::Opened 送达路径；冷启动时它可能
-    /// 早于前端 mount。前端先 listen、再调用 mark_frontend_ready，之后 Rust 才
-    /// 直接 emit；此前的路径一律留在 pending。
+    /// Whether the frontend has registered its external-open listener. macOS LaunchServices
+    /// delivers paths via RunEvent::Opened, possibly before the frontend mounts: the frontend
+    /// listens, then calls mark_frontend_ready; only then does Rust emit directly, earlier paths
+    /// stay pending.
     pub frontend_ready: std::sync::atomic::AtomicBool,
 
-    /// 本次运行的「未保存导入会话」id（惰性生成一次）。
-    ///
-    /// 【为什么以"进程"为边界】未保存工程的导入素材需要一个家，而"这次运行"就是
-    /// 最自然的边界：同一进程内的多批导入进同一个会话目录；重启后旧会话按
-    /// 7 天期限回收（见 `media_paths::prune_unsaved_sessions`）。
+    /// The "unsaved import session" id of this run (generated lazily once). The process is the
+    /// boundary: several import batches in one process share one session directory; old sessions
+    /// are reclaimed after 7 days (see `media_paths::prune_unsaved_sessions`).
     pub import_session: OnceLock<String>,
 }
 
-/// 构造一份**不带版本号**的合成载荷（错误 / 占位响应）。
-///
-/// 【为什么不复用 `AppState::timeline_payload`】合成载荷描述的**不是**当前
-/// 时间线状态（典型例子：`import_audio_bytes_error` 返回一份空时间线 +
-/// `ok = false`）。给它盖一个「最新版本号」会让它在任何按版本号比较的前端
-/// 逻辑里**赢过真实状态** —— 一份空时间线会把用户工程擦成白板。不带版本号，
-/// 前端就只能靠 `ok` 判断，而那正是这类载荷的语义。
+/// Builds a synthetic payload **without a version** (error / placeholder responses). It does not
+/// describe the current timeline (e.g. `import_audio_bytes_error` returns an empty timeline +
+/// `ok = false`); stamping it with the latest version would let it **beat the real state** in
+/// frontend version comparisons and blank the user's project; hence not `timeline_payload`.
 pub fn unversioned_timeline_payload(tl: &TimelineState) -> TimelineStatePayload {
     tl.to_payload()
 }
@@ -185,7 +158,8 @@ impl Default for AppState {
 }
 
 impl AppState {
-    /// 共享字段装配：产品Default仍建立真实引擎，测试fixture显式注入无设备引擎。
+    /// Shared field assembly: product Default builds the real engine; test fixtures inject a
+    /// device-less engine explicitly.
     fn with_audio_engine(audio_engine: AudioEngine) -> Self {
         Self {
             timeline: std::sync::Mutex::new(TimelineState::default()),
@@ -237,18 +211,11 @@ impl AppState {
             .saturating_add(1)
     }
 
-    /// 构建一份带版本号的时间线载荷 —— **全仓唯一**允许构造
-    /// `TimelineStatePayload` 业务内容的入口（`to_payload()` 的调用点已全部
-    /// 收敛到这里，由 `scripts/check-timeline-payload-gate.py` 看守）。
-    ///
-    /// 【为什么必须收敛到一处】版本号是前端乱序仲裁的**唯一**依据。任何一处
-    /// 漏填 `revision` 的载荷都会被前端当成「旧后端」而走兼容分支，那条分支
-    /// 又退回单槽 requestId 的老毛病（不同动作互相作废）。与其在每个命令里
-    /// 记得填一次，不如让「构造载荷」这件事只有一条路。
-    ///
-    /// 【调用约定】调用方**必须**已经持有 `self.timeline` 的锁，并把那个
-    /// guard 的 `&*guard` 传进来。这样「自增版本号」与「读时间线状态」在同
-    /// 一把锁内完成，任何两个载荷的版本号顺序都等于它们所描述状态的顺序。
+    /// Builds a versioned timeline payload: the **only** entry in the repo allowed to build
+    /// `TimelineStatePayload` content (guarded by `scripts/check-timeline-payload-gate.py`); the
+    /// version is the frontend's sole basis for out-of-order arbitration. Calling convention: the
+    /// caller **must** already hold the `self.timeline` lock and pass `&*guard`, so version
+    /// increment and state read happen in one lock and version order equals state order.
     pub fn timeline_payload(&self, tl: &TimelineState) -> TimelineStatePayload {
         let revision = self.next_payload_revision();
         let mut payload = tl.to_payload();
@@ -260,10 +227,9 @@ impl AppState {
         payload
     }
 
-    /// **作用域载荷**：只描述 `clip_ids` 里那些片段（其余保持原值）。
-    ///
-    /// 与 `timeline_payload` 同一约定：版本号在持锁期间领取，因此两种载荷共用
-    /// 同一个单调序列 —— 前端不需要知道「这份是全量还是作用域」就能正确仲裁。
+    /// **Scoped payload**: describes only the clips in `clip_ids` (the rest keep their values).
+    /// Same convention as `timeline_payload`: the version is taken under the lock, so both kinds
+    /// share one monotonic sequence.
     pub fn timeline_payload_scoped(
         &self,
         tl: &TimelineState,
@@ -278,21 +244,15 @@ impl AppState {
         );
         payload
     }
-    /// 领取下一个载荷版本号（全仓唯一自增点）。
-    ///
-    /// 【为什么单独暴露】`get_timeline_state_lite` 走的是 `to_payload_lite()`，
-    /// 它同样是一份「可以覆盖前端状态」的载荷，也必须带版本号；把自增逻辑
-    /// 抽出来让两条载荷通路共用同一个计数器，前端看到的序号才是单调的。
+    /// Takes the next payload version (the only increment point in the repo). Exposed separately
+    /// because the lite payload path also needs a version, from the same counter.
     pub fn next_payload_revision(&self) -> u64 {
         self.payload_revision
             .fetch_add(1, std::sync::atomic::Ordering::AcqRel)
             .saturating_add(1)
     }
-    /// 瘦身版时间线载荷（跳过 waveform_preview / pitch_range / midi_note_data）。
-    ///
-    /// 与 `timeline_payload` 同一约定：版本号在持锁期间领取，因此两条载荷通路
-    /// 共用同一个单调序列。当前前端仍轮询全量载荷，这里保留给瘦身入口使用；
-    /// 若将来切过去，前端不需要任何改动就能继续按版本号仲裁。
+    /// Slim timeline payload (skips waveform_preview / pitch_range / midi_note_data). Same
+    /// convention as `timeline_payload`: version taken under the lock, one monotonic sequence.
     pub fn timeline_payload_lite(&self, tl: &TimelineState) -> TimelineStatePayload {
         let revision = self.next_payload_revision();
         let mut payload = tl.to_payload_lite();
@@ -304,17 +264,15 @@ impl AppState {
         payload
     }
 
-    /// 当前工程的绝对路径（工程未保存时为 `None`）。
-    ///
-    /// 【为什么要有这个读法】导入素材的落点取决于"工程是否已保存"（见
-    /// `hifishifter_kernel::media_paths`）。让调用点各自去锁 `project` 会分散
-    /// 这个判断，也会把锁的持有时间拉长到命令体里。
+    /// Absolute path of the current project (`None` when unsaved). Import destinations depend on
+    /// whether the project is saved (see `hifishifter_kernel::media_paths`); a single reader keeps
+    /// that decision in one place and the lock short.
     pub fn current_project_path(&self) -> Option<std::path::PathBuf> {
         let project = self.project.lock_or_recover();
         project.path.as_ref().map(std::path::PathBuf::from)
     }
 
-    /// 未保存导入会话的 id（进程内稳定）。
+    /// Id of the unsaved import session (stable within the process).
     pub fn import_session_id(&self) -> &str {
         self.import_session.get_or_init(|| {
             format!(
@@ -325,7 +283,7 @@ impl AppState {
         })
     }
 
-    /// 未保存导入会话目录（本地数据根不可用时为 `None`）。
+    /// Unsaved import session directory (`None` when the local data root is unavailable).
     pub fn import_session_dir(&self) -> Option<std::path::PathBuf> {
         let root = hifishifter_kernel::app_paths::local_data_dir()?;
         Some(hifishifter_kernel::media_paths::unsaved_session_dir(
@@ -344,33 +302,31 @@ impl AppState {
         guard.take()
     }
 
-    /// pending 是否恰好是这条路径。用于避免 macOS 同时经 argv 与 Apple Event
-    /// 送来同一文件时打开两次；这里**只读不取走**——消费权仍归前端 consume，
-    /// 否则「mark ready 之后、consume 之前」的 Opened 会把路径吃掉。
+    /// Whether pending is exactly this path (avoids opening twice when macOS delivers one file via
+    /// both argv and an Apple Event). **Read only, not taken**: consuming stays with the frontend,
+    /// or an Opened between mark-ready and consume would eat the path.
     #[cfg(target_os = "macos")]
     pub fn pending_startup_project_path_matches(&self, path: &str) -> bool {
         let guard = self.pending_startup_project_path.lock_or_recover();
         guard.as_deref() == Some(path)
     }
 
-    /// 标记前端监听已就绪（由 mark_frontend_ready 命令调用）。
+    /// Marks the frontend listener ready (called by the mark_frontend_ready command).
     pub fn mark_frontend_ready(&self) {
         self.frontend_ready
             .store(true, std::sync::atomic::Ordering::Release);
     }
 
-    /// 前端是否已就绪。使用 Acquire/Release，保证 emit 之前写入的 pending
-    /// 与就绪判定有明确先后关系。
+    /// Whether the frontend is ready. Acquire/Release orders the pending write before the check.
     #[cfg(target_os = "macos")]
     pub fn is_frontend_ready(&self) -> bool {
         self.frontend_ready
             .load(std::sync::atomic::Ordering::Acquire)
     }
 
-    /// 使指定源路径的波形峰值缓存失效（内存缓存 + inflight 标记）。
-    ///
-    /// 当源文件被替换（即使路径相同但内容变化）时调用，确保下次请求波形
-    /// 数据时重新从磁盘/文件计算，而非返回旧文件的缓存峰值。
+    /// Invalidates the waveform peak cache of a source path (memory cache + inflight marker).
+    /// Called when a source file is replaced (even at the same path) so the next request
+    /// recomputes instead of returning the old file's peaks.
     pub fn invalidate_waveform_cache_for_path(&self, source_path: &str) {
         {
             let mut cache_v2 = self
@@ -379,12 +335,12 @@ impl AppState {
                 .unwrap_or_else(|e: std::sync::PoisonError<_>| e.into_inner());
             cache_v2.remove(source_path);
         }
-        // 同时移除 inflight 标记（如果正在计算中，也让它失效重新计算）
+        // Also remove the inflight marker (a running computation is invalidated and recomputed)
         self.remove_waveform_inflight(source_path);
     }
 
     pub fn clear_waveform_cache(&self) -> hfspeaks_v2::ClearStats {
-        // 清理 v2 内存缓存
+        // Clear the v2 memory cache
         {
             let mut cache_v2 = self
                 .waveform_cache_v2
@@ -402,12 +358,10 @@ impl AppState {
         hfspeaks_v2::clear_cache_dir(&cache_dir)
     }
 
-    /// 获取或计算 v2 多级 mipmap 峰值数据
-    ///
-    /// 优先从内存缓存读取，其次从磁盘缓存读取，最后计算。
-    /// 使用 inflight 去重：如果另一线程正在计算同一文件，当前线程会等待
-    /// 其完成后直接从缓存读取，避免重复计算和重复进度事件。
-    /// 首次计算时会通过 Tauri 事件推送进度（waveform_analysis_progress）
+    /// Gets or computes v2 multi-level mipmap peak data: memory cache first, then disk cache, then
+    /// compute. Inflight dedup: if another thread computes the same file this one waits and reads
+    /// the cache afterwards (no duplicate work or progress events). The first computation pushes
+    /// progress through the Tauri event `waveform_analysis_progress`.
     pub fn get_or_compute_waveform_peaks_v2(
         &self,
         source_path: &str,
@@ -416,14 +370,14 @@ impl AppState {
             return Err("empty source_path".to_string());
         }
 
-        // ── 1. 检查内存缓存 ──
+        // -- 1. memory cache --
         {
             let mut cache = self
                 .waveform_cache_v2
                 .lock()
                 .unwrap_or_else(|e: std::sync::PoisonError<_>| e.into_inner());
             if let Some(found) = cache.get(source_path) {
-                // 缓存命中：发送 cached 状态事件
+                // Cache hit: emit the cached status event
                 if let Some(handle) = self.app_handle.get() {
                     use tauri::Emitter;
                     let _ = handle.emit(
@@ -439,22 +393,17 @@ impl AppState {
             }
         }
 
-        // ── 2. Inflight 去重 ──
-        //
-        // 【为什么用 insert 的返回值判定"我是计算者"】旧写法是先 contains 检查、
-        // 释放锁、再由 RAII guard 重新加锁插入 —— check-then-acquire 之间两个
-        // 线程可以同时通过检查并各自完整计算同一文件（重复解码、重复进度事件、
-        // 重复写盘）。HashSet::insert 在同一临界区内原子地决出唯一胜者。
+        // -- 2. inflight dedup --
+        // The return value of insert decides "I am the computer": contains-then-insert let two
+        // threads pass the check and both compute; HashSet::insert picks one winner atomically.
         {
             let mut inflight = self.waveform_inflight.lock_or_recover();
 
             if !inflight.insert(source_path.to_string()) {
-                // 另一线程正在计算此文件：等待 Condvar 通知。
-                //
-                // 【为什么带超时】RAII 守卫只覆盖 panic；计算线程若在解码库 /
-                // 网络盘上**挂起**（不 panic、不返回），无超时的 wait_while 会让
-                // 该文件的后续所有请求永久挂起。超时后本线程接手重算 —— 宁可
-                // 重复一次计算，不可永久卡死。
+                // Another thread is computing this file: wait for the Condvar. Use a timeout: the
+                // RAII guard only covers panic, and a computing thread **hung** in a decoder /
+                // network drive would block all later requests forever; after the timeout this
+                // thread recomputes (a duplicate computation beats a permanent hang).
                 let key = source_path.to_string();
                 let (_inflight_again, wait_result) = self
                     .waveform_inflight_cv
@@ -468,7 +417,7 @@ impl AppState {
                         "waveform inflight wait timed out for {source_path}; recomputing locally"
                     );
                 } else {
-                    // 计算已完成，从缓存读取
+                    // Computation finished: read from the cache
                     let mut cache = self
                         .waveform_cache_v2
                         .lock()
@@ -487,25 +436,23 @@ impl AppState {
                         }
                         return Ok(found.clone());
                     }
-                    // 极端情况：前一线程计算失败未放入缓存，由下方的 guard
-                    // 登记本线程为新的计算者后继续重算。
+                    // Edge case: the previous thread failed without caching; the guard below
+                    // registers this thread as the new computer and it recomputes.
                 }
             }
         }
 
-        // RAII 计算者标记：构造即插入 inflight，Drop（含 panic 展开）时移除
-        // 并唤醒全部等待者。此前手工 insert/remove 的写法一旦在计算或写盘
-        // 过程中 panic，标记会永久残留，该文件的后续所有请求都会在无超时
-        // 的 condvar 等待中永久挂起。
+        // RAII computer marker: inserted into inflight on construction, removed on Drop (incl.
+        // panic unwind), waking all waiters.
         let _inflight_guard = WaveformInflightGuard::acquire(self, source_path);
 
-        // ── 3. 磁盘缓存 ──
+        // -- 3. disk cache --
         let cache_dir = { self.waveform_cache_dir.lock_or_recover().clone() };
 
         let hfs_cache = hfspeaks_v2::HfsPeaksCache::new(cache_dir);
         let path = std::path::Path::new(source_path);
 
-        // 尝试从磁盘加载
+        // Try loading from disk
         if let Some(cached) = hfs_cache.try_load(path) {
             let cached: std::sync::Arc<hfspeaks_v2::HfsPeakFile> = std::sync::Arc::new(cached);
             {
@@ -515,7 +462,7 @@ impl AppState {
                     .unwrap_or_else(|e: std::sync::PoisonError<_>| e.into_inner());
                 cache.insert(source_path, cached.clone());
             }
-            // 磁盘缓存命中：发送 cached 状态事件
+            // Disk cache hit: emit the cached status event
             if let Some(handle) = self.app_handle.get() {
                 use tauri::Emitter;
                 let _ = handle.emit(
@@ -527,12 +474,12 @@ impl AppState {
                     }),
                 );
             }
-            // inflight 标记由 _inflight_guard 的 Drop 移除并通知等待线程
+            // The inflight marker is removed by _inflight_guard's Drop, which notifies waiters
             return Ok(cached);
         }
 
-        // ── 4. 计算新的峰值数据 ──
-        // 发送 computing 状态事件（进度 0）
+        // -- 4. compute new peak data --
+        // Emit the computing status event (progress 0)
         let source_path_owned = source_path.to_string();
         if let Some(handle) = self.app_handle.get() {
             use tauri::Emitter;
@@ -546,7 +493,7 @@ impl AppState {
             );
         }
 
-        // 构建进度回调：通过 app_handle emit 事件
+        // Build the progress callback: emit events through app_handle
         let app_handle_for_cb = self.app_handle.get().cloned();
         let source_path_for_cb = source_path_owned.clone();
         let progress_cb = move |progress: f32| {
@@ -563,15 +510,15 @@ impl AppState {
             }
         };
 
-        // 计算新的峰值数据（带进度回调）
+        // Compute the peak data (with progress callback)
         let result = hfspeaks_v2::compute_mipmap_peaks_with_progress(path, Some(progress_cb));
 
-        // 如果计算失败，移除 inflight 标记并返回错误
+        // On failure remove the inflight marker and return the error
         let peaks = match result {
             Ok(p) => p,
             Err(e) => {
-                // 必须发送终态事件：前端依赖 done/failed 隐藏“正在分析波形”状态，
-                // 缺失/无法读取的文件如果没有终态事件会导致进度提示永久停留。
+                // A terminal event must be emitted: the frontend hides the "analysing waveform"
+                // state on done/failed, so a missing/unreadable file would leave the hint stuck.
                 if let Some(handle) = self.app_handle.get() {
                     use tauri::Emitter;
                     let _ = handle.emit(
@@ -584,17 +531,17 @@ impl AppState {
                         }),
                     );
                 }
-                // inflight 标记由 _inflight_guard 的 Drop 移除并通知等待线程
+                // The inflight marker is removed by _inflight_guard's Drop, which notifies waiters
                 return Err(e);
             }
         };
 
-        // 保存到磁盘缓存
+        // Save to the disk cache
         if let Err(e) = hfs_cache.save(path, &peaks) {
             log::error!("Warning: failed to save v2 peaks cache: {}", e);
         }
 
-        // 发送 done 状态事件
+        // Emit the done status event
         if let Some(handle) = self.app_handle.get() {
             use tauri::Emitter;
             let _ = handle.emit(
@@ -615,18 +562,18 @@ impl AppState {
                 .unwrap_or_else(|e: std::sync::PoisonError<_>| e.into_inner());
             cache.insert(source_path, peaks.clone());
         }
-        // 移除 inflight 标记并通知等待线程（由 _inflight_guard 的 Drop 完成）
+        // Remove the inflight marker and notify waiters (done by _inflight_guard's Drop)
         Ok(peaks)
     }
 
-    /// 辅助方法：从 inflight 集合中移除 source_path 并通知所有等待线程
+    /// Helper: removes source_path from the inflight set and notifies all waiters
     fn remove_waveform_inflight(&self, source_path: &str) {
         let mut inflight = self.waveform_inflight.lock_or_recover();
         inflight.remove(source_path);
         self.waveform_inflight_cv.notify_all();
     }
 
-    /// 读取 UI 设置（带进程内缓存；磁盘读 + JSON 解析只在缓存未建立时发生）。
+    /// Reads the UI settings (in-process cache; disk read + JSON parse only while uncached).
     pub fn ui_settings_snapshot(&self) -> std::sync::Arc<config::UiSettings> {
         if let Some(cached) = self.cached_ui_settings.read_or_recover().as_ref() {
             return cached.clone();
@@ -644,7 +591,7 @@ impl AppState {
         arc
     }
 
-    /// 用最新设置刷新进程内缓存（get_ui_settings / save_ui_settings 调用）。
+    /// Refreshes the in-process cache (called by get_ui_settings / save_ui_settings).
     pub fn store_ui_settings_cache(&self, settings: &config::UiSettings) {
         *self.cached_ui_settings.write_or_recover() = Some(std::sync::Arc::new(settings.clone()));
     }
@@ -669,10 +616,9 @@ impl AppState {
         }
     }
 
-    /// 设置当前工程的「保存时是否写出 UNDO 数据」开关（工程级设置）。
-    ///
-    /// 属于工程数据：改动会置脏并在首次变脏时刷新窗口标题，但不打撤销点
-    /// （它不是时间线内容）。返回更新后的工程元数据供前端同步。
+    /// Sets the project-level "write UNDO data on save" switch. Project data: marks dirty (and
+    /// refreshes the window title on first dirty) but takes no undo checkpoint (not timeline
+    /// content). Returns the updated project metadata for the frontend.
     pub fn set_project_save_undo_history(&self, enabled: bool) -> ProjectMetaPayload {
         let changed = {
             let mut p = self.project.lock_or_recover();
@@ -689,44 +635,42 @@ impl AppState {
         self.project_meta_payload()
     }
 
-    /// 打一个撤销点：把当前时间线状态登记为新的「第 N 步之后的状态」。
-    ///
-    /// 必须在**修改时间线之前**调用：`snapshot` 即该操作执行前的实时时间线。
-    /// 同一次用户操作只打一次点（`begin_undo_group` 包裹的批量操作只在组首
-    /// 打点，见 `suppress_checkpoints`）。
+    /// Takes an undo checkpoint (registers the current timeline state as the new state after step
+    /// N). Call it **before modifying the timeline**: `snapshot` is the live timeline before the
+    /// operation. One checkpoint per user operation (batches wrapped by `begin_undo_group`
+    /// checkpoint only at the group start, see `suppress_checkpoints`).
     pub fn checkpoint_timeline(&self, snapshot: &TimelineState, op: HistoryOp) {
         self.push_checkpoint(snapshot, op.key().to_string());
     }
 
-    /// 当前记事本内容（`ProjectState.notes_markdown` 的读取封装）。
+    /// Current notes content (reader of `ProjectState.notes_markdown`).
     fn current_notes_markdown(&self) -> Option<String> {
         Some(self.current_notes_value())
     }
 
-    /// 读取当前记事本内容（空填空串）。
+    /// Reads the current notes content (empty becomes an empty string).
     pub(crate) fn current_notes_value(&self) -> String {
         let p = self.project.lock_or_recover();
         p.notes_markdown.clone()
     }
 
-    /// 写入记事本内容（不触碰历史，供跳转路径恢复用）。
+    /// Writes the notes content (history untouched; used by the jump path to restore).
     fn apply_notes_markdown(&self, markdown: String) {
         let mut p = self.project.lock_or_recover();
         p.notes_markdown = markdown;
     }
 
-    // ── 记事本附件 ──────────────────────────────────────────────────────────
+    // -- notes attachments --
 
-    /// 附件登记表快照。
+    /// Snapshot of the attachment registry.
     pub fn notebook_assets_snapshot(&self) -> notebook_assets::NotebookAssetMap {
         self.project.lock_or_recover().notebook_assets.clone()
     }
 
-    /// 仍被引用的附件 id 集合：**当前正文 ∪ 全部历史记录的正文**。
-    ///
-    /// 必须并入历史：撤销/重做会把正文换成更早的版本，若只按当前正文清理，
-    /// 撤销回去的图片就会变成空白（而撤销本应无损）。历史记录里已经存了每一步
-    /// 的记事本内容（见 `HistoryRecord.notes_markdown`），直接复用。
+    /// Attachment ids still referenced: **current body union the bodies of all history records**.
+    /// History must be included: undo/redo swaps in earlier bodies, and cleaning by the current
+    /// body alone would blank images after an undo. History records already store each step's notes
+    /// (see `HistoryRecord.notes_markdown`).
     pub fn notebook_referenced_ids(&self) -> std::collections::HashSet<String> {
         let mut ids = notebook_assets::referenced_asset_ids(&self.current_notes_value());
         {
@@ -740,31 +684,29 @@ impl AppState {
         ids
     }
 
-    /// 保存时的附件整理：把不再被引用的条目从登记表移除，返回移除条数。
-    ///
-    /// 字节内嵌之后这里不再碰磁盘 —— 只是把没人引用的条目丢掉，工程文件随之变小。
+    /// Attachment tidy-up on save: removes unreferenced entries from the registry and returns the
+    /// count. Bytes are embedded, so this no longer touches disk.
     pub fn prune_notebook_assets(&self) -> usize {
         let keep = self.notebook_referenced_ids();
         let mut p = self.project.lock_or_recover();
         notebook_assets::prune_unreferenced(&mut p.notebook_assets, &keep)
     }
 
-    /// 清空记事本附件（新建工程时调用）。
+    /// Clears the notes attachments (called when creating a new project).
     pub fn reset_notebook_assets(&self) {
         let mut p = self.project.lock_or_recover();
         p.notebook_assets.clear();
     }
 
-    /// 打点的公共实现：与记事本无关的改动（绝大多数操作）。
+    /// Shared checkpoint implementation: changes unrelated to notes (most operations).
     fn push_checkpoint(&self, snapshot: &TimelineState, label: String) {
         self.push_checkpoint_with_notes(snapshot, label, None);
     }
 
-    /// 打点的公共实现（`op` 为语言无关的操作 key，见 HistoryOp）。
-    ///
-    /// `notes_markdown`：`Some(..)` 表示**本次操作之前的记事本内容** —— 它
-    /// 就是即将被打点的那个状态（state N）的记事本，因此记在**旧记录**上。
-    /// 传 `None` 表示"用现场值补齐"，绝大多数非记事本操作走这一条。
+    /// Shared checkpoint implementation (`op` is a language-neutral operation key, see HistoryOp).
+    /// `notes_markdown`: `Some(..)` is the notes content **before this operation**, i.e. the notes
+    /// of the state (state N) being checkpointed, so it is stored on the **old record**; `None`
+    /// means "fill with the live value" (most non-notes operations).
     fn push_checkpoint_with_notes(
         &self,
         snapshot: &TimelineState,
@@ -792,12 +734,12 @@ impl AppState {
         }
 
         self.bump_timeline_version();
-        // 历史变化广播：前端「操作记录」窗口与撤销/重做可用性据此实时刷新。
+        // History change broadcast: refreshes the frontend history window and undo/redo state.
         self.emit_history_state();
         self.mark_project_dirty_and_retitle();
     }
 
-    /// 标记工程已修改，并在首次变脏时更新窗口标题（添加 * 号）。
+    /// Marks the project modified and updates the window title (adds `*`) on first dirty.
     pub(crate) fn mark_project_dirty_and_retitle(&self) {
         let (name, was_clean) = {
             let mut p = self.project.lock_or_recover();
@@ -839,20 +781,20 @@ impl AppState {
             h.position = 0;
             h.started_at_ms = now_unix_ms();
         }
-        // 新工程 / 打开工程：历史已清空，广播新的「操作记录」。
+        // New / opened project: history cleared, broadcast the new history.
         self.emit_history_state();
     }
 
-    /// 当前撤销/重做步数（「撤销 / 重做」可用性判定的权威来源）。
+    /// Current undo/redo step counts (authority for undo/redo availability).
     pub fn history_depths(&self) -> (usize, usize) {
         let h = self.timeline_history.lock_or_recover();
         history_depths_of(&h)
     }
 
-    /// 当前位置是不是一个**尚未封口**的步骤（`state: None` = 快照待下一次打点补齐）。
-    ///
-    /// `checkpoint:false` 的契约是「并入上一步」；若根本没有这么一步，它就会静默
-    /// 改掉时间线而没人能撤销。调用方据此拒绝（见 `set_clips_state_bulk`）。
+    /// Whether the current position is an **unclosed** step (`state: None` = snapshot to be filled
+    /// at the next checkpoint). `checkpoint:false` means "merge into the previous step"; with no
+    /// such step it would silently change the timeline with nothing to undo, so callers reject
+    /// (see `set_clips_state_bulk`).
     pub fn history_step_is_open(&self) -> bool {
         let h = self.timeline_history.lock_or_recover();
         h.records
@@ -860,21 +802,20 @@ impl AppState {
             .is_some_and(|record| record.state.is_none())
     }
 
-    /// 当前所处历史位置（= 已应用的步数）。
+    /// Current history position (= number of applied steps).
     pub fn history_position(&self) -> usize {
         let h = self.timeline_history.lock_or_recover();
         h.position
     }
 
-    /// 「操作记录」载荷：当前位置 + 状态链（每条只带语言无关的 key 与时刻）。
-    ///
-    /// 历史为空（新建 / 打开工程后尚无编辑）时补一条「初始化状态」行，
-    /// 保证窗口始终有内容可看。
+    /// History payload: current position + state chain (each entry carries only a
+    /// language-neutral key and a time). When history is empty (no edits yet) an "initial state"
+    /// row is added so the window always has content.
     pub fn history_state_json(&self) -> serde_json::Value {
         let h = self.timeline_history.lock_or_recover();
         let (undo_depth, redo_depth) = history_depths_of(&h);
-        // started_at_ms == 0（进程启动后既未清空历史也未打点）时用当前时刻，
-        // 避免「初始化状态」行显示 1970 年。
+        // With started_at_ms == 0 (history never cleared nor checkpointed since start) use the
+        // current time, so the initial row does not show 1970.
         let started_at_ms = if h.started_at_ms == 0 {
             now_unix_ms()
         } else {
@@ -902,10 +843,8 @@ impl AppState {
         })
     }
 
-    /// 向前端广播「操作记录」与撤销/重做可用性。
-    ///
-    /// 打点、清空历史、撤销/重做、跳转之后调用：窗口与按钮由此实时刷新，
-    /// 不需要额外轮询。
+    /// Broadcasts the history and undo/redo availability to the frontend. Called after
+    /// checkpoint, history clear, undo/redo and jump, so no extra polling is needed.
     pub fn emit_history_state(&self) {
         let Some(handle) = self.app_handle.get() else {
             return;
@@ -916,12 +855,12 @@ impl AppState {
 
     /// Begin an undo group: push the current state once and suppress further checkpoints.
     ///
-    /// `label` 由调用方给出（语言无关的 key，前端本地化）：批量导入等场景
-    /// 能给出比「批量操作」更准确的名字；缺省用 HistoryOp::Batch。
+    /// `label` is a language-neutral key given by the caller (localized by the frontend), so batch
+    /// imports etc. can name the group more precisely; default HistoryOp::Batch.
     pub fn begin_undo_group(&self, label: Option<String>) -> TimelineStatePayload {
-        // 【诊断未闭合的上一组】`begin`/`end` 是两个独立 IPC，前端在两者之间抛错
-        // 就会漏掉 `end`，suppress 一直为真、期间的编辑全部没有撤销点。下面的
-        // 防御性重开会自愈，但自愈若无声，这类缺陷永远不可见 —— 记一条警告。
+        // Diagnose an unclosed previous group: `begin`/`end` are two IPCs and a frontend error in
+        // between misses `end`, leaving suppress true and edits without checkpoints. The
+        // defensive reopen below self-heals, but silent healing would hide the defect: warn.
         if self
             .suppress_checkpoints
             .load(std::sync::atomic::Ordering::Acquire)
@@ -948,7 +887,7 @@ impl AppState {
 
     /// End the undo group: re-enable checkpoints.
     pub fn end_undo_group(&self) -> serde_json::Value {
-        // 没有开组就收组（前端重复收尾 / 丢包重放）：无害，但说明配对逻辑有问题。
+        // End without begin (duplicate end / replayed packet): harmless, but the pairing is off.
         if !self
             .suppress_checkpoints
             .swap(false, std::sync::atomic::Ordering::AcqRel)
@@ -958,30 +897,16 @@ impl AppState {
         serde_json::json!({ "ok": true })
     }
 
-    /// 写入记事本内容，并保证撤销栈里始终只有**一步**「编辑记事本」。
+    /// Writes the notes content, keeping exactly **one** "edit notes" step on the undo stack.
     ///
-    /// ## 合并规则（结构化，与时间无关）
-    ///
-    /// 历史最前沿一步的 key 就是「编辑记事本」时，本次写入**并入该步**：
-    /// 不打新点、只更新 `ProjectState.notes_markdown`。这条步的快照（时间线 +
-    /// 记事本）由既有的惰性补齐机制在下一次打点/跳转时用实时状态填上，撤销
-    /// 回它之前的那一步就是整段编辑开始前的样子。
-    ///
-    /// 只有**其它操作介入**（剪辑、参数、导入…任何会 `push_checkpoint` 的路径）
-    /// 或**历史跳转**离开前沿时，这一步才落定；之后的记事本输入再开新步。
-    ///
-    /// 【为什么不用时间窗口】早期实现靠前端 700ms 停手超时 + 失焦来"收尾"，
-    /// 用户只要停顿超过阈值（思考、看内容、切窗口查资料）就被切成新的一步，
-    /// 一场长编辑会话能产生几十上百条「编辑记事本」记录——既撤不回编辑前的
-    /// 状态，还会把真正的剪辑/参数历史挤出 `MAX_UNDO_HISTORY` 上限。结构化
-    /// 合并完全不看时间：连续写记事本=一步，被别的操作打断=另起一步，语义
-    /// 与「拖拽参数线」等手势类操作一致，且不需要前后端协商任何开窗/收尾
-    /// 时序（前端只管发文本）。
-    ///
-    /// 记事本不在时间线上，所以这一步**不**触发音频/合成层的任何失效。
+    /// Merge rule (structural, independent of time): when the history frontier step's key is
+    /// "edit notes", the write **merges into that step** (no new checkpoint, only
+    /// `ProjectState.notes_markdown` is updated); the step settles only when another operation
+    /// intervenes or a history jump leaves the frontier. Notes are not on the timeline, so this
+    /// does **not** invalidate the audio / synthesis layer. See the design notes (no time window).
     pub fn set_notes_markdown(&self, markdown: String) {
-        // 判定"前沿是否已是记事本步"必须在打点之前：`push_checkpoint_*` 会
-        // 追加新记录，读时就分不清了。
+        // Decide "is the frontier already a notes step" before checkpointing: `push_checkpoint_*`
+        // appends a new record and the answer would be lost.
         let merged_into_existing = self.history_top_is_notes_edit();
         if !merged_into_existing {
             let before = self.current_notes_markdown();
@@ -993,17 +918,16 @@ impl AppState {
             p.notes_markdown = markdown;
             p.dirty = true;
         }
-        // 分节闸门是一次性的：无论本次是否真的另起了一步，都消费掉。
+        // The section gate is one-shot: consumed whether or not a new step was started.
         p.notes_history_sealed = false;
         drop(p);
         self.emit_history_state();
     }
 
-    /// 关闭记事本编辑的"结构性合并"窗口：下一次写入必然另起一个撤销步。
-    ///
-    /// 后端默认把连续写入并入前沿那一步（无论用户打字多久），这对纯文本
-    /// 记事本足够；富文本编辑器有自己的细粒度撤销栈，但仍需要一个"这一节
-    /// 到此为止"的显式信号 —— 切换视图模式、失焦、关闭面板、保存前调用。
+    /// Closes the notes "structural merge" window: the next write must start a new undo step. The
+    /// backend merges continuous writes into the frontier step by default; a rich-text editor has
+    /// its own undo stack but still needs an explicit "this section ends here" signal (view-mode
+    /// switch, blur, panel close, before save).
     pub fn seal_notes_history(&self) {
         {
             let mut p = self.project.lock_or_recover();
@@ -1012,12 +936,9 @@ impl AppState {
         self.emit_history_state();
     }
 
-    /// 历史最前沿的一步是否是「编辑记事本」。
-    ///
-    /// 仅当该步**就是当前所处位置**（打点后位置恒指向它）且 label 匹配时为
-    /// 真。历史为空 / 前沿是初始状态行 / 已跳转离开（此时前沿 label 是其它
-    /// 操作或 None）均为假。分节闸门置位时同样为假 —— 这正是"另起一步"的
-    /// 实现方式。
+    /// Whether the history frontier step is "edit notes": true only when that step **is the
+    /// current position** and its label matches. False for empty history, an initial-state
+    /// frontier, a jump away, or a set section gate (which is how "start a new step" works).
     fn history_top_is_notes_edit(&self) -> bool {
         if self.project.lock_or_recover().notes_history_sealed {
             return false;
@@ -1029,30 +950,28 @@ impl AppState {
             == Some(HistoryOp::EditNotes.key())
     }
 
-    /// 撤销一步（跳到当前位置之前）。
+    /// Undoes one step (jumps to before the current position).
     pub fn undo_timeline(&self) -> TimelineStatePayload {
         let target = self.history_position().saturating_sub(1);
         self.set_history_position(target, HistoryJumpIntent::Undo)
     }
 
-    /// 重做一步（跳到当前位置之后）。
+    /// Redoes one step (jumps to after the current position).
     pub fn redo_timeline(&self) -> TimelineStatePayload {
         let target = self.history_position().saturating_add(1);
         self.set_history_position(target, HistoryJumpIntent::Redo)
     }
 
-    /// 登记「边缘拉伸」步骤带来的选区变化（作用于**当前所处的那一步**）。
+    /// Registers the selection change of an "edge stretch" step (applies to **the current step**).
+    /// The frontend calls it after the curve write-back succeeded, when the new step is already
+    /// appended and `position` points at it. Only `ParamCurve` steps are accepted; when the
+    /// write-back was suppressed (`suppress_checkpoints`, e.g. inside an undo group) the current
+    /// position may be an unrelated step, so registration is **refused** rather than hanging the
+    /// snapshot on it (undoing that step would change the user's selection oddly).
     ///
-    /// 前端在曲线回写成功之后调用：那一刻新步已追加、`position` 指向它，因此
-    /// 后端无需任何位置推断。只接受 `ParamCurve` 步 —— 写回被抑制（`suppress_
-    /// checkpoints`，例如处于撤销组内）时当前位置可能是别的操作甚至是初始状态
-    /// 行，此时**拒绝登记**而不是把选区快照挂到无关步骤上（那会让撤销那一步时
-    /// 莫名改掉用户的选区）。
-    ///
-    /// 两个入参都是**帧制**的选区：每项 `[startFrame, frameCount]`（半开区间）。
-    ///
-    /// @returns `ok = false` + `reason` 表示没有登记（步骤不匹配）；前端无需重试，
-    ///   这种情况本就意味着这次手势没有产生可撤销的步骤。
+    /// Both arguments are **frame-based** selections: each item `[startFrame, frameCount]`
+    /// (half-open). Returns `ok = false` + `reason` when not registered (step mismatch); the
+    /// frontend need not retry, as no undoable step was produced.
     pub fn record_param_selection_step(
         &self,
         before: Vec<[f32; 2]>,
@@ -1066,9 +985,8 @@ impl AppState {
         if record.label.as_deref() != Some(HistoryOp::ParamCurve.key()) {
             return serde_json::json!({ "ok": false, "reason": "step-is-not-param-curve" });
         }
-        // 归一：丢掉非有限值，并把帧号 / 帧数取整（选区的单位是整数帧，见
-        // `ParamSelectionStep` 的说明）。前端已经发整数，这里再取一次是为了让
-        // "整数帧"这条不变式钉在写入侧，不依赖调用方自律。
+        // Normalize: drop non-finite values and round frame numbers / counts (selection unit is
+        // integer frames, see `ParamSelectionStep`); pins the invariant on the write side.
         let filtered = |ranges: Vec<[f32; 2]>| -> Vec<[f32; 2]> {
             ranges
                 .into_iter()
@@ -1083,14 +1001,11 @@ impl AppState {
         serde_json::json!({ "ok": true })
     }
 
-    /// 跳到历史中的第 `target` 个状态（「操作记录」窗口双击 / 撤销 / 重做
-    /// 共用此入口）。
-    ///
-    /// 越界或原地不动时返回 `ok = false`：前端不套用任何快照，界面零刷新
-    /// 零变更（与空栈撤销/重做的语义一致）；载荷仍带回权威的历史状态，
-    /// 前端可借机纠正可能落后的镜像。
-    ///
-    /// `intent` 决定带回哪一侧的选区快照（见 `param_selection_restore_for`）。
+    /// Jumps to the `target`-th history state (shared entry of history-window double click, undo
+    /// and redo). Out of range or no movement returns `ok = false`: the frontend applies no
+    /// snapshot (zero UI change, like undo/redo on an empty stack) while the payload still carries
+    /// the authoritative history so a stale mirror can be corrected. `intent` decides which side's
+    /// selection snapshot is returned (see `param_selection_restore_for`).
     pub fn set_history_position(
         &self,
         target: usize,
@@ -1125,19 +1040,19 @@ impl AppState {
             payload.redo_depth = Some(redo_depth);
             return payload;
         }
-        // 离开当前位置：先用实时时间线补齐该位置的快照，之后跳回才有依据。
+        // Leaving the current position: fill its snapshot from the live timeline (for jump-back).
         let current_position = h.position;
         if let Some(current) = h.records.get_mut(current_position) {
             current.state = Some(tl.clone());
-            // 当前位置若还不知道自己的记事本内容，此刻的现场值就是它的值 ——
-            // 之后从这里再往前跳时，记事本才能正确回到这一步的样子。
+            // If the current position does not know its notes yet, the live value is its value, so
+            // later jumps back to this step restore the notes correctly.
             if current.notes_markdown.is_none() {
                 current.notes_markdown = Some(self.current_notes_value());
             }
         }
         let Some(mut next_state) = h.records.get(target).and_then(|r| r.state.clone()) else {
-            // 目标记录尚未补齐（理论上不可达：非当前位置的记录在离开时即已
-            // 补齐）。宁可原地不动，也不套用一个不完整的状态。
+            // The target record is not filled (in theory unreachable: non-current records are
+            // filled on leaving). Stay put rather than apply an incomplete state.
             let (undo_depth, redo_depth) = history_depths_of(&h);
             drop(h);
             let mut payload = self.timeline_payload(&tl);
@@ -1210,17 +1125,15 @@ impl AppState {
         let scale_before = tl.render_scale_signature();
         *tl = next_state;
         h.position = target;
-        // 记事本：跳转恢复目标记录的快照时连带恢复它记录的记事本内容
-        // （HistoryRecord.notes_markdown 在离开每一步时惰性补齐，见下）。
-        // 早期实现在每次撤销都用后端"当前值"覆盖前端，于是"记事本有内容时，
-        // 为任意操作执行撤销都会清空记事本"；改为每步各自记录后，撤销/重做
-        // 跨过记事本编辑就能正确回到该步的内容。
+        // Notes: restoring the target record's snapshot also restores the notes it recorded
+        // (HistoryRecord.notes_markdown is filled lazily on leaving each step). Per-step records
+        // let undo/redo across a notes edit return to that step's content.
         let target_notes = h.records.get(target).and_then(|r| r.notes_markdown.clone());
         if let Some(notes) = target_notes.clone() {
             self.apply_notes_markdown(notes);
         }
-        // 选区（「边缘拉伸」步才有）：与记事本同一套路 —— 谁记得谁负责带回，
-        // 前端只管无脑套用。`None` = 这一步与选区无关，前端不得改动选区。
+        // Selection (only "edge stretch" steps): same pattern as notes, the record carries it back
+        // and the frontend just applies it. `None` = unrelated to selection, do not touch it.
         let param_selection_restore = param_selection_restore_for(&h, target, intent);
         let (undo_depth, redo_depth) = history_depths_of(&h);
         drop(h);
@@ -1228,15 +1141,15 @@ impl AppState {
             self.bump_timeline_version();
         }
         self.emit_history_state();
-        // 恢复的快照可能改变 clip 的 active take：hnsep 分离缓存键只含
-        // clip_id+采样率+样本数，等长 Take 会命中彼此的 harmonic/noise
-        // stem（气声路径串音）。撤销/重做属低频操作，整体清空与
-        // set_clip_active_take 命令路径的失效策略一致。
+        // A restored snapshot may change a clip's active take: the hnsep cache key holds only
+        // clip_id + sample rate + sample count, so equal-length Takes would hit each other's
+        // harmonic/noise stems (breath crosstalk). Undo/redo is rare, so clear it wholesale, as
+        // the set_clip_active_take command path does.
         if !layout_only {
             hifishifter_kernel::hnsep_onnx::clear_separation_cache();
         }
-        // 恢复的时间线快照可能带有 Tempo Map 初始点（工程基准记录）：
-        // 同步工程 BPM/拍号/音阶，避免回退后工程记录与 Tempo Map 分叉。
+        // A restored snapshot may carry a Tempo Map initial point (project baseline record): sync
+        // project BPM / time signature / scale so they do not diverge from the Tempo Map.
         {
             let mut p = self.project.lock_or_recover();
             self.sync_project_record_from_tempo_map(&mut tl, &mut p);
@@ -1249,15 +1162,15 @@ impl AppState {
         payload.project = Some(self.project_meta_payload());
         payload.undo_depth = Some(undo_depth);
         payload.redo_depth = Some(redo_depth);
-        // 回给前端：跨过记事本编辑则带上该步的记事本，否则留 None 让前端保留现场。
+        // Back to the frontend: that step's notes if a notes edit was crossed, else None.
         payload.notes_markdown = target_notes;
         payload.param_selection_restore = param_selection_restore;
         payload
     }
 
-    /// 实际生效音阶发生变化时失效所有渲染缓存，并在「后台预渲染」启用时
-    /// 触发后台渲染（与直接编辑 Tempo Map 的路径一致；撤销/重做恢复的快照
-    /// 同样走这里 —— 引擎的 clip 差分检测不会覆盖 Tempo Map）。
+    /// When the effective scale changes, invalidates all render caches and triggers a background
+    /// render if background pre-render is on (same as editing the Tempo Map directly; snapshots
+    /// restored by undo/redo come through here too; the engine's clip diff misses the Tempo Map).
     fn invalidate_render_caches_if_scale_changed(&self, tl: &TimelineState, scale_before: &str) {
         let scale_after = tl.render_scale_signature();
         if scale_before == scale_after {
@@ -1271,12 +1184,10 @@ impl AppState {
         }
     }
 
-    /// 从 Tempo Map 0 位置初始点同步“工程基准记录”（BPM / 拍号 / 音阶）。
-    ///
-    /// 初始点即工程基准记录（与 `set_timeline_tempo_map` 的双向同步约定一致），
-    /// 撤销/重做恢复时间线快照后也必须重新同步，否则工程记录与 Tempo Map
-    /// 会永久分叉（例如撤销音阶修改后工程仍显示旧音阶，保存/重开也无法自愈）。
-    /// 仅在实际值变化时写回并标记工程 dirty。
+    /// Syncs the project baseline record (BPM / time signature / scale) from the Tempo Map's
+    /// initial point (same bidirectional convention as `set_timeline_tempo_map`). Must also run
+    /// after undo/redo restores a snapshot, or the project record and Tempo Map diverge for good
+    /// (e.g. the old scale after undoing a scale edit). Writes and marks dirty only on a change.
     pub fn sync_project_record_from_tempo_map(&self, tl: &mut TimelineState, p: &mut ProjectState) {
         let Some(first) = tl
             .tempo_map
@@ -1392,17 +1303,15 @@ impl AppState {
     }
 }
 
-/// 撤销 / 重做不得删除分析结果：它是素材的派生物，不是用户意图。
-///
-/// 历史快照存的是整份 `TimelineState`，其中包含 `clip.takes[].syllable_analysis`
-/// —— 块的全部源域来源。而音节分析**不进撤销栈**（见
-/// `commands::syllable::commit_analysis_metadata`），于是"记录里还没有分析、
-/// 实时时间线已经有了"这个中间态会让一次撤销把分析一起回退。
-///
-/// 这里在覆盖前把仍然**属于同一素材**的分析搬进恢复快照。判据是
-/// `source_digest`（路径 / 指纹 / 大小 / 时长 / 采样率 / 帧周期）：它不含源
-/// 窗口，所以 Slip / Trim 不会让分析失效，只有替换素材才会 —— 撤销一次
-/// "替换素材"绝不能把新素材的分段贴到旧素材上。
+/// Undo / redo must not delete analysis results: they are derived from the material, not user
+/// intent. History snapshots hold the whole `TimelineState`, including
+/// `clip.takes[].syllable_analysis` (the source of all blocks), while syllable analysis is **not
+/// on the undo stack** (see `commands::syllable::commit_analysis_metadata`), so "record has no
+/// analysis yet, live timeline does" would roll the analysis back with an undo. Before
+/// overwriting, analysis still **belonging to the same material** is carried into the restored
+/// snapshot, judged by `source_digest` (path / fingerprint / size / duration / sample rate /
+/// frame period; no source window, so Slip / Trim keep it, only replacing the material
+/// invalidates it, and undoing a replace never pastes new segments onto the old material).
 fn carry_analysis_forward(
     live: &TimelineState,
     restored: &mut TimelineState,
@@ -1424,8 +1333,8 @@ fn carry_analysis_forward(
                 continue;
             }
             take.syllable_analysis = Some(analysis);
-            // 「还原 GAME 分段」的来源。它没有摘要可校验，只能跟着**已验证**的
-            // 分析一起搬：丢了就再也还原不回去。
+            // Source of "restore GAME segments". It has no digest to verify, so it travels with
+            // the **verified** analysis: lose it and it can never be restored.
             if take.game_block_baseline.is_none() {
                 take.game_block_baseline = live_take.game_block_baseline.clone();
             }

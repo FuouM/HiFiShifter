@@ -1,14 +1,6 @@
-//! 操作记录（撤销历史）的 `-UNDO` 伴生文件读写。
+//! Read/write of the `-UNDO` companion file holding the undo history.
 //!
-//! - **保存**：`<带扩展名的工程文件名称>-UNDO`（后缀固定大写，如
-//!   `1.hshp-UNDO`）；仅在「与工程一起保存操作历史」设置开启时写入。
-//! - **读取**：无论设置是否开启都尝试读取；后缀**大小写不敏感**
-//!   （`-UNDO` / `-undo` / `-Undo` … 都能识别）。
-//! - **失败一律静默**：读不到 / 解析失败就当作没有历史（回到打开工程后的
-//!   默认状态），不影响工程本身的打开与保存。
-//!
-//! 时间戳统一为 **Unix 毫秒（UTC）**：文件里与后端内存里都是 UTC，
-//! 只有前端展示时按用户本地时区格式化。
+//! Design notes: docs/backend/src-tauri/commands/undo_history_file.md
 
 use hifishifter_kernel::sync::MutexExt;
 use std::fs;
@@ -19,37 +11,36 @@ use serde::{Deserialize, Serialize};
 
 use crate::state::{AppState, HistoryRecord, TimelineState};
 
-/// 伴生文件后缀（写入时固定大写；读取时大小写不敏感）。
+/// Companion file suffix (always upper case when written; case-insensitive when read).
 pub const UNDO_FILE_SUFFIX: &str = "-UNDO";
-/// 文件格式版本。
-///
-/// 【v1 → v2】v1 里 `param_selection` 存的是**拍**（`[[startBeat, endBeat], …]`），
-/// v2 改为**帧**（`[[startFrame, frameCount], …]`，见 `ParamSelectionStep`）。
-/// 读 v1 时**只丢弃选区注记**、保留其余记录（见 `load_undo_history`）：整份历史
-/// 是"撤销能走多远"的用户资产，不该因为一个附属注记换了单位而全部作废。
+/// File format version. v1 stored `param_selection` in beats, v2 in frames
+/// (`ParamSelectionStep`); reading v1 drops only the selection annotation (see
+/// `load_undo_history`).
 const UNDO_FILE_VERSION: u32 = 2;
-/// 可读的最旧版本（只读，写盘一律写 {@link UNDO_FILE_VERSION}）。
+/// Oldest readable version (read only; writes always use `UNDO_FILE_VERSION`).
 const UNDO_FILE_MIN_VERSION: u32 = 1;
-/// 单文件体积上限：每条记录都含完整时间线快照，超出后从**最旧**的记录开始丢弃。
+/// File size cap: every record holds a full timeline snapshot; beyond it the OLDEST records
+/// are dropped.
 const MAX_UNDO_FILE_BYTES: usize = 128 * 1024 * 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct UndoFileRecord {
-    /// 语言无关的操作 key；`None` = 初始状态行。
+    /// Language-independent operation key; `None` = the initial-state row.
     label: Option<String>,
-    /// Unix 毫秒（UTC）—— 展示时由前端按本地时区格式化。
+    /// Unix milliseconds (UTC); the frontend formats it in the local time zone.
     at_ms: u64,
-    /// 该状态快照；`None` 只会出现在「当前位置」的记录上（保存时已用实时
-    /// 时间线补齐，故落盘的记录通常都带快照）。
+    /// Snapshot of this state; `None` only on the "current position" record (filled from the
+    /// live timeline on save, so written records normally carry one).
     #[serde(default)]
     state: Option<TimelineState>,
-    /// 该状态下的记事本内容；`None` = 与记事本无关的一步（见 `HistoryRecord`）。
+    /// Notebook content at this state; `None` = a step unrelated to the notebook (see
+    /// `HistoryRecord`).
     #[serde(default)]
     notes_markdown: Option<String>,
-    /// 该步（若是「边缘拉伸」）带来的参数编辑器选区变化；`None` = 与选区无关
-    /// 的一步。随工程一起落盘，重新打开后撤销该步仍能恢复选区。
+    /// Parameter-editor selection change of this step (for an "edge stretch"); `None` = no
+    /// selection change. Persisted so undoing the step after reopening restores the selection.
     ///
-    /// 单位随文件版本而变：v1 = 拍，v2 起 = 帧（见 `UNDO_FILE_VERSION`）。
+    /// Unit depends on the file version: v1 = beats, v2+ = frames (see `UNDO_FILE_VERSION`).
     #[serde(default)]
     param_selection: Option<crate::state::ParamSelectionStep>,
 }
@@ -58,10 +49,10 @@ struct UndoFileRecord {
 struct UndoFile {
     #[serde(default)]
     version: u32,
-    /// 写入时刻（Unix 毫秒，UTC）。
+    /// Write time (Unix ms, UTC).
     #[serde(default)]
     saved_at_ms: u64,
-    /// 历史起点时刻（初始状态行的时间）。
+    /// History start time (time of the initial-state row).
     #[serde(default)]
     started_at_ms: u64,
     #[serde(default)]
@@ -70,7 +61,7 @@ struct UndoFile {
     records: Vec<UndoFileRecord>,
 }
 
-/// `<带扩展名的工程文件名称>-UNDO`
+/// `<project file name with extension>-UNDO`
 pub fn undo_file_path_for(project_path: &Path) -> Option<PathBuf> {
     let file_name = project_path.file_name()?.to_string_lossy().to_string();
     if file_name.is_empty() {
@@ -79,7 +70,8 @@ pub fn undo_file_path_for(project_path: &Path) -> Option<PathBuf> {
     Some(project_path.with_file_name(format!("{file_name}{UNDO_FILE_SUFFIX}")))
 }
 
-/// 大小写不敏感地查找伴生文件：先按标准大写名，再扫描同目录的其它大小写变体。
+/// Case-insensitive lookup of the companion file: the standard upper-case name first, then the
+/// other case variants in the same directory.
 pub fn find_undo_file(project_path: &Path) -> Option<PathBuf> {
     let exact = undo_file_path_for(project_path)?;
     if exact.is_file() {
@@ -102,12 +94,14 @@ pub fn find_undo_file(project_path: &Path) -> Option<PathBuf> {
                 && path.is_file()
         })
         .collect();
-    // 变体可能不止一个：排序后取最后一个，避免依赖平台枚举顺序。
+    // There may be several variants: sort and take the last, so platform enumeration order
+    // does not matter.
     candidates.sort();
     candidates.pop()
 }
 
-/// 保存操作记录到伴生文件（设置未开启 / 无历史 / 写入失败都静默返回 false）。
+/// Saves the undo history to the companion file (returns false silently when the setting is off,
+/// there is no history, or the write fails).
 pub fn save_undo_history(state: &AppState, project_path: &Path) -> bool {
     let Some(bytes) = serialize_undo_history(state) else {
         return false;
@@ -115,15 +109,10 @@ pub fn save_undo_history(state: &AppState, project_path: &Path) -> bool {
     let Some(target) = undo_file_path_for(project_path) else {
         return false;
     };
-    // 原子写：先写临时文件再整体替换，与本仓其余持久化路径（app_config.json、
-    // capture 伴生文件、host-link 工作区）同一模式。直接 `fs::write` 目标的话，
-    // 进程被杀会留下半截文件 —— 而它名字上已是完整的，读取侧会把它当
-    // "无历史"静默吞掉，用户的撤销资产就此丢失且没有任何日志。
-    // 临时名必须逐工程唯一：两个同 stem 的工程同时保存不能共用一个 .tmp，
-    // 也不能用 with_extension 改掉工程名里的点（foo.bar.hshp-UNDO → foo.bar.tmp）。
-    // 同一进程也可能并发保存两个工程（自动保存与手动保存、两个编辑器窗口）。
-    // 进程 id + 目标路径仍可能撞上同一条命令的重入，因此再加一个进程内递增序号；
-    // 临时名同时保留完整工程名，绝不用 with_extension 截断含点的文件名。
+    // Atomic write: temp file, then replace (same pattern as the other persistence paths). The
+    // temp name must be unique per write and keep the full project name (never use
+    // with_extension: it would truncate a dotted name); hence an in-process sequence number.
+    // Why: docs/backend/src-tauri/commands/undo_history_file.md.
     static NEXT_TMP_ID: AtomicU64 = AtomicU64::new(0);
     let sequence = NEXT_TMP_ID.fetch_add(1, Ordering::Relaxed);
     let mut tmp_name = target.as_os_str().to_os_string();
@@ -148,24 +137,20 @@ pub fn save_undo_history(state: &AppState, project_path: &Path) -> bool {
     }
 }
 
-/// 序列化操作记录（不落盘）：工程保存写伴生文件、ZIP 归档写入压缩包内条目
-/// 共用这一段。设置未开启 / 无历史 / 序列化失败都返回 `None`。
+/// Serializes the undo history (no disk write), shared by the project save (companion file) and
+/// the ZIP archive entry. Returns `None` when the setting is off, there is no history, or
+/// serialization fails.
 pub fn serialize_undo_history(state: &AppState) -> Option<Vec<u8>> {
-    // 是否随工程保存 UNDO 数据由**工程级开关**决定（全局设置只决定新工程的
-    // 初始值）；打开工程时总是尝试读取，与本开关无关。
+    // The per-project switch decides whether UNDO data is saved (the global setting only sets
+    // the initial value for new projects); opening always tries to read, regardless.
     if !state.project.lock_or_recover().save_undo_history {
         return None;
     }
 
-    // 取快照：历史记录 + 实时时间线（补齐「当前位置」记录的快照）。
-    //
-    // 【锁的持有范围】旧实现把全局 timeline 锁横跨**整段记录深拷贝**（每条
-    // 记录都是一份 TimelineState 快照，总量可达 128MB 级 memcpy）—— timeline
-    // 锁是所有命令与 30Hz UI 轮询的串行点，保存期间全部卡死。这里两段式：
-    // 先在 timeline+history 双锁内取「当前位置」的实时快照（保证快照与
-    // position 配对原子），随后**只持 history 锁**拷贝其余记录；若期间
-    // position 变了（并发撤销/重做，罕见）就整趟重来。锁序不变
-    // （timeline → history），不引入 history → timeline 的死锁风险。
+    // Snapshot: history records + live timeline (fills the "current position" snapshot).
+    // Lock scope: take the live snapshot under timeline+history locks, then copy the other
+    // records holding ONLY the history lock; retry if position changed meanwhile. Lock order
+    // stays timeline -> history (never history -> timeline). See the docs page.
     let (position, started_at_ms, records) = loop {
         let (position, started_at_ms, current_snapshot) = {
             let tl = state.timeline.lock_or_recover();
@@ -187,8 +172,8 @@ pub fn serialize_undo_history(state: &AppState) -> Option<Vec<u8>> {
                 label: record.label.clone(),
                 at_ms: record.at_ms,
                 state: snapshot,
-                // 当前位置的记录尚未补齐记事本时，用现场值落盘 —— 否则
-                // 重新打开工程后第一次撤销会把记事本清空。
+                // If the current-position record has no notebook yet, save the live value, or the
+                // first undo after reopening would clear the notebook.
                 notes_markdown: record
                     .notes_markdown
                     .clone()
@@ -202,13 +187,10 @@ pub fn serialize_undo_history(state: &AppState) -> Option<Vec<u8>> {
         return None;
     }
 
-    // 从最新往回累加：超出体积上限即停止，更旧的记录被丢弃。
-    //
-    // 【为什么每条只序列化一次】旧实现 per record 三趟：to_value（建树）+
-    // to_string（量体积）+ 最终整文件 to_vec（再全量走一遍）。这里把每条记录
-    // 的序列化字节直接保留，最终文件用头部 + 字节拼接组装 —— 省掉最后一次
-    // 全文件重序列化（128MB 上限下是纯白付的 CPU 与双份内存）。
-    // 记录内容仍走 to_value（浮点经 Number 归一的口径与旧文件逐字节一致）。
+    // Accumulate from the newest back; stop when the size cap is exceeded (older records are
+    // dropped). Each record is serialized once and its bytes kept; the file is assembled from
+    // header + bytes. Record content still goes through to_value so floats normalize
+    // byte-identically to old files.
     let total_records = records.len();
     let mut kept: Vec<Vec<u8>> = Vec::with_capacity(records.len());
     let mut total = 0usize;
@@ -243,15 +225,15 @@ pub fn serialize_undo_history(state: &AppState) -> Option<Vec<u8>> {
     }
     let dropped = total_records.saturating_sub(kept.len());
     let position = position.saturating_sub(dropped).min(kept.len() - 1);
-    // 初始状态行被丢弃时，用最旧保留记录的时刻作为历史起点。
+    // If the initial-state row was dropped, the oldest kept record's time is the history start.
     let started_at_ms = if dropped > 0 {
         oldest_kept_at_ms
     } else {
         started_at_ms
     };
 
-    // 头部对象（serde_json 默认 BTreeMap：键按字母序输出），records 数组以
-    // 已序列化的字节拼接，避免整文件二次序列化。
+    // Header object (serde_json defaults to BTreeMap: keys in alphabetical order); the records
+    // array is spliced from already serialized bytes.
     let header = serde_json::json!({
         "version": UNDO_FILE_VERSION,
         "savedAtMs": crate::state::now_unix_ms(),
@@ -265,8 +247,8 @@ pub fn serialize_undo_history(state: &AppState) -> Option<Vec<u8>> {
             return None;
         }
     };
-    // 头部以 '}' 结尾：弹掉后接 records 数组。字节全部来自 serde_json 自身
-    // 的输出，拼接结果必为合法 JSON。
+    // The header ends with '}': pop it and append the records array. All bytes come from
+    // serde_json output, so the result is valid JSON.
     file.pop();
     file.push_str(",\"records\":[");
     for (index, bytes) in kept.iter().enumerate() {
@@ -279,14 +261,14 @@ pub fn serialize_undo_history(state: &AppState) -> Option<Vec<u8>> {
     Some(file.into_bytes())
 }
 
-/// 读取伴生文件恢复操作记录（`open_project` 无条件尝试）。
+/// Reads the companion file to restore the undo history (`open_project` always tries).
 ///
-/// 返回是否成功恢复；失败时历史保持调用方的状态（打开工程时已清空）。
+/// Returns whether it was restored; on failure the history stays as the caller left it
+/// (already cleared on open).
 ///
-/// `project_file_version`：工程文件的真实版本号。历史记录里嵌的是**保存那一刻**的
-/// 时间线快照，其版本迁移（如 v4→v5 的假立体声折叠）必须按工程自身的版本执行 ——
-/// 若一律按当前版本 finalize，从 v4 工程恢复的记录会跳过迁移，第一次撤销就把
-/// 未折叠的 take 写回时间线，并作为"用户显式决定"被后续保存永久固化。
+/// `project_file_version`: the project file's real version. The embedded snapshots are from
+/// save time, so their migration (e.g. the v4->v5 fake-stereo fold) must run by the project's
+/// own version, not the current one, or the first undo writes unfolded takes back.
 pub fn load_undo_history(state: &AppState, project_path: &Path, project_file_version: u32) -> bool {
     let Some(path) = find_undo_file(project_path) else {
         return false;
@@ -294,7 +276,7 @@ pub fn load_undo_history(state: &AppState, project_path: &Path, project_file_ver
     let Ok(bytes) = fs::read(&path) else {
         return false;
     };
-    // 先按 JSON（本程序写出）解析，再兼容 MessagePack。
+    // Parse as JSON first (what this program writes), then accept MessagePack.
     let parsed = serde_json::from_slice::<UndoFile>(&bytes)
         .or_else(|_| rmp_serde::from_slice::<UndoFile>(&bytes));
     let Ok(file) = parsed else {
@@ -304,13 +286,12 @@ pub fn load_undo_history(state: &AppState, project_path: &Path, project_file_ver
     if !(UNDO_FILE_MIN_VERSION..=UNDO_FILE_VERSION).contains(&file.version) {
         return false;
     }
-    // v1 的选区注记是拍制，单位已变（见 UNDO_FILE_VERSION 的说明）：丢弃注记、
-    // 保留其余记录。v2 起直接沿用。
+    // v1 selection annotations are in beats (unit changed, see UNDO_FILE_VERSION): drop them,
+    // keep the other records. v2+ is used as is.
     let selection_annotation_is_frames = file.version >= 2;
-    // 每条快照都要走与「打开工程」相同的反序列化整理：磁盘形态里 `Clip` 的
-    // 媒体字段只是 active take 的内存投影（`skip_serializing` 不落盘），
-    // 少了 finalize 这一步，恢复出来的 Clip 就只有时间位置、没有音频 ——
-    // 这正是「读取 -UNDO 后撤销 → Clip 音频内容被清空」的根因。
+    // Every snapshot must go through the same finalize as "open project": the media fields of a
+    // `Clip` are only an in-memory projection of the active take (`skip_serializing`), so
+    // without it restored Clips keep timing but lose audio (undo after reading -UNDO).
     let records: Vec<HistoryRecord> = file
         .records
         .into_iter()

@@ -1,5 +1,5 @@
-// 本文件由 commands.rs 门面按域迁出：命令包装保持逐字不变，
-// 具体实现仍在 commands/syllable.rs。
+// Moved out of the commands.rs facade by domain: the command wrappers are unchanged;
+// the implementation stays in commands/syllable.rs.
 use super::*;
 use crate::state::AppState;
 use tauri::{Manager, State};
@@ -59,10 +59,9 @@ pub fn restore_game_param_blocks(
     )
 }
 
-/// 取消在飞的音节分析（层关闭 / 切换根轨时由前端调用）。
-///
-/// 【为什么 Tauri 也要有】前端 `timeline.ts` 在每个宿主都发 `cancel_clip_syllable_analysis`；
-/// 插件侧一直有，独立 APP 没有 ⇒ `Command cancel_clip_syllable_analysis not found`。
+/// Cancels an in-flight syllable analysis (called by the frontend when the layer closes or the
+/// root track switches). Tauri needs it too: the frontend `timeline.ts` sends
+/// `cancel_clip_syllable_analysis` on every host, and the standalone app lacked it.
 #[tauri::command(rename_all = "camelCase")]
 pub fn cancel_clip_syllable_analysis() -> serde_json::Value {
     hifishifter_kernel::pitch_analysis::cancel_syllable_analysis();

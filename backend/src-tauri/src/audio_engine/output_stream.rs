@@ -1,8 +1,8 @@
-//! 输出 stream 工厂。
+//! Output stream factory.
 //!
-//! 每次设备切换都重新创建一套 RT scratch（混音缓冲 / 快照过渡 / 电平 / 节拍器
-//! 发声槽）；旧 stream drop 时一起释放。这样设备重建不需要把旧闭包里的 &mut
-//! 状态移出，稳态也没有额外分配。
+//! Every device switch recreates the RT scratch (mix buffers, snapshot transition, meters,
+//! metronome voices); the old stream drops them. No `&mut` state moves out of the old closure
+//! and steady state allocates nothing extra.
 
 use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::Arc;
@@ -30,11 +30,9 @@ pub(crate) struct OutputStreamArgs {
     pub duration_frames: Arc<AtomicU64>,
     pub meter_bus: Arc<TrackMeterBus>,
     pub metro: Arc<MetronomeRt>,
-    /// 回传给 worker 的命令通道：RT 侧的 `err_fn` 用它请求**强制重建**流。
-    ///
-    /// 【为什么必须在流工厂里拿通道】流死掉这件事只有 cpal 的 err_fn 知道，
-    /// 而那里不持有任何引擎句柄。把它一路传进来比自己维护一张"已死流"表要
-    /// 可靠：错误发生的那一刻就发出重建请求，不依赖轮询或身份比对。
+    /// Command channel back to the worker: the RT-side `err_fn` uses it to request a
+    /// **forced rebuild** of the stream. Only cpal's `err_fn` knows the stream died and it holds
+    /// no engine handle, so the request is sent at the moment of the error, without polling.
     pub tx: std::sync::mpsc::Sender<EngineCommand>,
 }
 
@@ -61,10 +59,9 @@ pub(crate) fn build_output_stream(args: OutputStreamArgs) -> Result<cpal::Stream
     let err_fn = |bus: Arc<TrackMeterBus>, tx: std::sync::mpsc::Sender<EngineCommand>| {
         move |_err: cpal::Error| {
             bus.record_rt_fault(RtFault::StreamError);
-            // 【为什么在这里就发重建请求】流已死，但"设备身份"可能一点没变
-            // （例如被独占后回退到同一台设备的同一格式）。只靠 watcher 的
-            // 身份比对永远等不到重建，用户听到的是"一直在播、一直没有声"。
-            // `force: true` 跳过那次判等。
+            // The stream is dead but the device identity may be unchanged (e.g. fell back to the
+            // same device and format after exclusive access), so the watcher would never
+            // rebuild; `force: true` skips the identity comparison.
             let _ = tx.send(EngineCommand::DefaultOutputDeviceChanged { force: true });
         }
     };

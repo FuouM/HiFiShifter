@@ -1,62 +1,46 @@
-// ── clippy 策略 ─────────────────────────────────────────────────────────────
-//
-// 【为什么要有这一块】CI 曾用 `RUSTFLAGS: "-Awarnings"` 把**整个 workspace 的
-// 告警一起静音**，于是 190 条 clippy 告警长期不可见（其中若干是死代码与恒真断言）。
-// 那个做法已移除；取而代之的是把"有意识接受的风格类 lint"逐条写在这里，让
-// **缺陷类** lint 保持默认告警级别、不再被噪声淹没。
-//
-// 每一条都是判断，不是省事：
+// Clippy policy: consciously accepted style lints; rationale in docs/backend/src-tauri/lib.md.
 #![allow(
-    // 音频/DSP 的许多函数天然需要一组同源的参数（缓冲、长度、采样率、增益…）。
-    // 硬抽成结构体只会把调用点变成构造字面量，不增加任何表达力。
+    // DSP functions naturally take related parameter groups.
     clippy::too_many_arguments,
-    // `!(x > 0.0)` 这类写法**是刻意的 NaN 语义**：NaN 参与比较一律为 false，
-    // 取反后为 true，正是"非法值按不活跃处理"想要的结果。改成 `partial_cmp`
-    // 会把一行直白的表达式变成三段匹配，更容易写错。
+    // `!(x > 0.0)` is deliberate NaN semantics (NaN compares false, so invalid is inactive).
     clippy::neg_cmp_op_on_partial_ord,
-    // 文档续行缩进是纯排版；本仓注释以中文长句为主，rustfmt/clippy 的续行规则
-    // 与中文标点的组合并不总是更易读。
+    // Doc continuation indentation is pure layout.
     clippy::doc_lazy_continuation,
-    // `if d != 0 { a / d }` 与 `a.checked_div(d)` 等价；前者在数值代码里与
-    // 周围的显式边界判断同一风格。
+    // `if d != 0 { a / d }` matches the surrounding explicit boundary checks.
     clippy::manual_checked_ops,
-    // `len()` 无 `is_empty()`：这些缓存结构不实现 `Default`/`is_empty` 语义，
-    // 补一个 `is_empty` 只是为了满足 lint。
+    // These cache structures have no `is_empty` semantics.
     clippy::len_without_is_empty,
 )]
 
-/// 热路径调试日志：经 `log::debug!` 走统一日志管线，release 默认 Info 级别下
-/// 不产生格式化开销；需要诊断时用 `HIFISHIFTER_LOG=debug` 临时打开。
-/// 定义在 crate 根，供所有子模块（引擎 worker、snapshot、pitch 等）使用。
+/// Hot-path debug log via `log::debug!` (no formatting cost when disabled); switch on with
+/// `HIFISHIFTER_LOG=debug`. Defined at the crate root for all submodules.
 macro_rules! debug_eprintln {
     ($($arg:tt)*) => {
         log::debug!($($arg)*);
     }
 }
 
-/// 限流错误：语义同 [`log_warn_limited!`]，级别为 error。
+/// Throttled error: same semantics as [`log_warn_limited!`], at error level.
 macro_rules! log_error_limited {
     ($($arg:tt)*) => {
         $crate::logging::emit_limited(log::Level::Error, file!(), line!(), format_args!($($arg)*))
     };
 }
 
-// 跨 app / 内核边界的测试：它们要同时看见两侧，所以住在 app。
-// 详见各自的文件头注释。
+// Tests that cross the app / kernel boundary live in the app (they need both sides).
 mod build_info;
 #[cfg(test)]
 mod project_tests;
 #[cfg(test)]
 mod renderer_cross_checks;
-// app 层的事件出口：把 Tauri 的 `AppHandle` 包成内核认识的 `EventSink`，
-// 并给 app 层自己留一个 `AppHandle` 出口。内核模块不再直接引用 `tauri::`。
+// App-layer event sink: wraps Tauri's `AppHandle` as the kernel's `EventSink`; kernel
+// modules no longer reference `tauri::` directly.
 mod app_events;
-// 进程级诊断：主线程心跳 / 当前命令 / 挂起落盘。见 diagnostics/main_thread_beat.rs。
+// Process-level diagnostics: main-thread heartbeat / current command / hang dump.
 mod diagnostics;
 pub mod logging;
 mod zip_util;
-// Linux 桌面会话的启动前准备（逃生开关 / 会话诊断 / EGL 预检），
-// 由 `main` 在日志初始化之后、GTK 初始化之前调用一次。
+// Linux desktop pre-launch preparation; called once by `main` after logging init, before GTK.
 #[cfg(target_os = "linux")]
 pub mod linux_desktop;
 
@@ -84,20 +68,15 @@ pub fn run_mcp_stdio_cli(args: &[String]) -> Result<(), String> {
         hifishifter_mcp::discovery::resolve_endpoint(dir.as_deref(), explicit_url, project_filter);
     hifishifter_mcp::stdio::run_blocking_stdio_bridge(&endpoint)
 }
-/// 平台收敛层：形态 / 能力 / 平台门面。**全仓唯一允许出现 `cfg(target_os)` 的地方**
-/// （见模块文档与 `scripts/checks/check-platform-boundary.py`）。
+/// Platform layer: form / capability / facade. The only place allowed to use
+/// `cfg(target_os)` (see `scripts/checks/check-platform-boundary.py`).
 pub mod platform;
 mod recording;
 #[path = "audio/silence_detect.rs"]
 mod silence_detect;
 
-// ── 测试专用的分配计量 ───────────────────────────────────────────────────────
-//
-// "导入超长音频内存爆炸"的验收标准是「峰值工作集与素材长度解耦」，这只能靠真的
-// 量分配量来验证 —— 比较输出曲线或帧数完全覆盖不到这一点。
-//
-// 只在测试构建下替换分配器（`#[cfg(test)]`），发布二进制走系统分配器，无任何
-// 运行时开销。
+// ── Test-only allocation metering ───────────────────────────────────────────
+// The global allocator is replaced only in test builds; release pays nothing.
 #[cfg(test)]
 pub(crate) mod alloc_probe {
     use std::alloc::{GlobalAlloc, Layout, System};
@@ -150,16 +129,10 @@ pub(crate) mod alloc_probe {
         }
     }
 
-    /// 测量 `f` 执行期间**新增的峰值常驻分配**（字节）。
+    /// Measures the newly added peak resident allocation (bytes) while `f` runs.
     ///
-    /// 基线取进入 `f` 时刻的存活字节数，因此结果只反映 `f` 自身的开销。
-    /// 【前置条件】计数器是进程级的，调用期间不能有别的线程在分配 —— 使用者必须
-    /// 串行运行。CI 与本地都以 `--test-threads=1` 跑工作区测试
-    /// （见 `.github/workflows/build.yml`），正是为了这个前置条件。
-    ///
-    /// 调用点：`audio_engine::mix::tests` 的实时混音分配门禁 —— 音频回调
-    /// （`render_callback_f32`）逐帧走到 `mix_snapshot_clips_into_scratch`，
-    /// 该路径必须零分配。
+    /// Precondition: the counters are process-wide, so no other thread may allocate during
+    /// the call; run tests serially (`--test-threads=1`, see `.github/workflows/build.yml`).
     pub fn measure_peak_alloc<T>(f: impl FnOnce() -> T) -> (T, usize) {
         let base = LIVE.load(Ordering::Relaxed);
         PEAK.store(base, Ordering::Relaxed);
@@ -187,10 +160,7 @@ mod reaper_parser;
 mod state;
 #[path = "import/vocalshifter_import.rs"]
 mod vocalshifter_import;
-// 【为什么只有 `target_os = "windows"`】此前这里还叠了一条
-// `all(feature = "vslib", target_arch = "x86_64")` —— 于是"关掉 vslib 的 Windows 构建"
-// 与 "Windows ARM64 构建" 都编译不过（调用点在 `platform/window.rs` 里按 windows
-// 判断，模块却不存在）。这个模块只依赖 WebView2 的 COM 接口，与 vslib、与架构无关。
+// Gated by `target_os = "windows"` only: it depends on WebView2 COM, not on vslib or arch.
 #[cfg(target_os = "windows")]
 mod webview2_accelerators;
 
@@ -234,17 +204,15 @@ use hifishifter_kernel::sync::MutexExt;
 use tauri::Emitter;
 use tauri::Manager;
 
-// 模型路径的登记处已迁到 `hifishifter-kernel`：声码器与 FCPE 在内核侧，
-// 它们用时来读；而"模型装在哪"是宿主才知道的事（app 从 `resource_dir` 找），
-// 所以内核只提供只写一次的登记处，不认识 Tauri 的 `path()`。
+// The model path registry lives in `hifishifter-kernel` (write-once); the host knows where
+// the models are installed, the kernel does not know Tauri's `path()`.
 pub use hifishifter_kernel::model_paths::{
     fcpe_onnx_path, hnsep_model_dir, nsf_hifigan_model_dir, set_fcpe_onnx_path,
     set_hnsep_model_dir, set_nsf_hifigan_model_dir,
 };
 
-// 用户级目录的**唯一**计算点（App 与插件共用）以及一次性布局迁移。
-// 在这里再导出，是给 `main.rs` 用的：迁移必须早于日志初始化，而日志初始化发生在
-// `run()` 之前 —— 那条调用链只看得到 `backend_lib::`。
+// Single computation point of the user-level directories (shared with the plugin) and the
+// one-time layout migration; re-exported for `main.rs`, which runs it before logging init.
 pub use hifishifter_kernel::{app_paths, app_paths_migrate};
 
 pub fn nsf_hifigan_onnx_probe() -> Result<String, String> {
@@ -274,16 +242,9 @@ pub fn run_vocoder_benchmark_cli() -> Result<String, String> {
     }
 }
 
-/// 把内核算出来的用户级目录装进 Tauri 的 `appDirectoriesOverride`。
+/// Installs the kernel-computed user-level directories into Tauri's `appDirectoriesOverride`.
 ///
-/// 【为什么用这个开关，而不是逐个 API 改】Tauri 的 `app_config_dir` /
-/// `app_data_dir` / `app_local_data_dir` / `app_cache_dir` / `app_log_dir` **以及
-/// Windows/Linux 上 WebView 的默认数据目录**都从这一处取值。逐个改调用点的话，
-/// 漏掉的那一处只会表现为"某个缓存又写回旧目录了"，而没人会去查一个不报错的东西。
-///
-/// 【为什么同时设 data 与 config】Tauri 的 `app_data_dir` 是"漫游数据"，与设置是
-/// 同一个家（`%APPDATA%\HiFiShifter`）；不设它就会退回
-/// `%APPDATA%\com.arounder.hifishifter` —— 那正是我们要消失的那一层。
+/// Data and config are both set; see the design notes.
 fn app_directories_override() -> Option<tauri::utils::config::AppDirectoriesOverride> {
     use tauri::utils::config::{AppDirectoriesOverride, AppDirectoryOverrides};
 
@@ -306,34 +267,27 @@ fn app_directories_override() -> Option<tauri::utils::config::AppDirectoriesOver
 fn apply_app_directories_override(app: &mut tauri::utils::config::AppConfig) {
     match app_directories_override() {
         Some(value) => app.app_directories_override = Some(value),
-        // 极简环境（没有 APPDATA/HOME）：保持 Tauri 的默认位置，至少还能跑起来。
+        // Minimal environment (no APPDATA/HOME): keep Tauri's default locations.
         None => log::warn!("app directories unavailable; keeping Tauri's default locations"),
     }
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    // ── 日志（移动端的唯一初始化点）──────────────────────────────────────────
-    // 桌面的日志在 `main.rs` 就初始化了；但移动端**没有 main.rs** —— Tauri 的移动
-    // 入口就是这里。缺了这一步，移动端一行日志都没有：不建目录、不装 logger、
-    // 不装 panic hook，用户报障时没有任何现场。函数本身幂等（`Once`）。
+    // Logging: the only init point on mobile (desktop inits in `main.rs`); idempotent (`Once`).
     platform::logging::init();
 
-    // ── 一次性布局迁移（兜底调用）──────────────────────────────────────────
-    // 权威调用点在 main() 的最前面（早于日志初始化）；这里再兜一次是为了让
-    // **任何**启动路径（测试、将来的 CLI）也不会漏掉它。标记存在时它是一次
-    // 纯 stat，代价可以忽略。
+    // One-time layout migration (fallback call; the authoritative one is at the top of `main()`).
     hifishifter_kernel::app_paths_migrate::ensure_layout_v2().log_summary("app");
 
-    // ── 目录覆盖：在 Builder 之前注入 ──────────────────────────────────────
-    // 见 `app_directories_override` 的说明。窗口配置里**不要**设 `dataDirectory`：
-    // Tauri 文档明确它不受 override 影响，设了就会把 WebView 数据留在旧位置。
+    // Directory override, injected before the Builder. Never set `dataDirectory` in the
+    // window config: it is not affected by the override.
     let mut context = tauri::generate_context!();
     apply_app_directories_override(&mut context.config_mut().app);
 
     let builder = tauri::Builder::default();
-    // macOS 要关掉 Tauri 的默认菜单（我们自建一份带本地化的），其它平台无所谓。
-    // 判断留在收敛层里 —— 见 `platform::window::uses_custom_app_menu`。
+    // macOS disables Tauri's default menu (we build a localised one); see
+    // `platform::window::uses_custom_app_menu`.
     let builder = if platform::window::uses_custom_app_menu() {
         builder.enable_macos_default_menu(false)
     } else {
@@ -344,36 +298,21 @@ pub fn run() {
         .manage(link_bridge::LinkBridge::default())
         .manage(mcp::McpControl::default())
         .plugin(tauri_plugin_opener::init())
-        /*
-         * 原生桥（Android：系统文件选择器 / 安全区 / 系统栏）。
-         *
-         * 【为什么无条件注册】它在桌面上是一个**空插件** —— 只有
-         * `#[cfg(target_os = "android")]` 分支里才会实例化 Kotlin 类，桌面构建
-         * 既不链接任何原生依赖，也不暴露任何 JS 命令。注册与不注册的差别只有
-         * "句柄是否存在"，而那正是移动端拿不到时应当降级的情形（见
-         * `platform::native` 的说明）。
-         */
+        // Native bridge (Android file picker / safe area / system bars); registered
+        // unconditionally, an empty plugin on desktop (see `platform::native`).
         .plugin(platform::native::init())
         .setup(|app| {
-            // macOS 的应用菜单（含"关于/退出"的本地化与位置）。收敛层内部判断平台，
-            // 业务代码不出现 `cfg`。
+            // macOS app menu; the platform layer checks the platform internally.
             platform::window::install_app_menu(app)?;
-            // 模型位置由内核统一解析：优先共享模型库（与 ARA 插件共用同一份权重），
-            // 库里没有就从本 bundle 的副本建立（同卷硬链接，零额外字节），最后才退回
-            // bundle 内的副本。此前这里直接登记 `resource_dir()/models`，于是"同时装
-            // App 与插件"必然有两份完全相同的模型。
-            // 【为什么改走 `platform::resources`】`resource_dir()` 在 Android 上返回的是
-            // `"asset://localhost/"` —— 一个 WebView 协议 URL，不是文件系统路径
-            // （tauri 的 `PathPlugin.kt` 里 `getResourcesDir` 直接返回该常量）。
-            // 拿它 `join("models")` 得到的路径 `exists()` 恒为 false，模型会静默不可用。
-            // 收敛层负责在 Android 上先把随包资源物化成真实文件。
+            // Models are resolved by the kernel (shared library first, then the bundle copy).
+            // Go through `platform::resources`: on Android `resource_dir()` is a WebView URL,
+            // not a file system path.
             match platform::resources::models_root(app.handle()) {
                 Ok(models_dir) => {
                     match hifishifter_kernel::model_store::resolve_and_register(&models_dir) {
-                        // 来源描述由内核统一给（来源 + 目录 + 版本 + 是否刚发布）。
+                        // The kernel describes the origin (source, directory, version, freshness)
                         Ok(origin) => log::info!("models: {}", origin.describe()),
-                        // 模型不可用不该阻止应用启动：界面要能打开，用户才有机会看到
-                        // 诊断信息；推理相关的操作会各自报错。
+                        // Unavailable models must not block startup; inference reports its errors.
                         Err(error) => log::warn!("models unavailable: {error}"),
                     }
                 }
@@ -382,11 +321,11 @@ pub fn run() {
 
             let state = app.state::<state::AppState>();
 
-            // 从进程启动参数中解析工程路径（双击文件关联场景）。
+            // Parse the project path from the process arguments (file association double-click).
             let startup_project_path =
                 launch_args::extract_project_path_from_args(std::env::args_os());
-            // 只在 argv 真的给出路径时覆盖：macOS 的 RunEvent::Opened 可能早于
-            // setup 到达，此时 pending 已经由 run 回调写入，不能被 None 擦掉。
+            // Override only when argv gives a path: macOS `RunEvent::Opened` may arrive before
+            // setup and has already written pending; None must not erase it.
             if startup_project_path.is_some() {
                 state.set_pending_startup_project_path(startup_project_path);
             }
@@ -394,38 +333,24 @@ pub fn run() {
             // Expose app handle for background workers.
             let _ = state.app_handle.set(app.handle().clone());
 
-            // app 层自己的 AppHandle 出口（窗口/路径/state）+ 内核事件出口。
+            // App-layer AppHandle outlet (window/path/state) plus the kernel event sink.
             app_events::install(app.handle());
             if let Some(sink) = app_events::event_sink() {
                 let _ = state.events.set(sink);
             }
-            // 内核找宿主的出口（后台渲染开关 / 请求）。必须在任何内核 worker 启动前装配。
+            // Kernel-to-host callbacks (background render switch / request); before kernel workers.
             let _ = app_events::install_host_callbacks();
 
-            // 主线程心跳：后台线程每 250 ms 往事件循环投递一次「我还在」，投递了却
-            // 不执行 = 主线程被占住。这是"崩溃现场没有任何栈"时唯一能回答
-            // 「主线程当时在跑哪条命令」的机制（见 diagnostics/main_thread_beat.rs）。
+            // Main-thread heartbeat (see diagnostics/main_thread_beat.rs).
             diagnostics::main_thread_beat::install(app.handle());
 
-            // 平台收敛层的一次性准备：音频会话、窗口形态、进程级内存预算。
+            // One-time platform layer setup: audio session, window form, process memory budget.
             platform::init(app.handle());
 
-            // 不再把 app_handle 经命令通道送给 audio engine worker ——
-            // `EngineCommand` 已是内核的纯数据类型。worker 会在自己的循环里
-            // 惰性从 `app_events::app_handle()` 取（见 engine.rs 的说明）。
+            // The engine worker fetches the handle lazily from `app_events::app_handle()`.
 
-            // ── 模型会话后台预热（绝不阻塞 UI 线程）────────────────────────
-            // 会话构建 + 首次推理烟测在 GPU（DirectML）下需数秒（实测开启
-            // DirectML 时启动到可交互 ~4s，CPU 仅 ~1s）。若这些工作发生在 UI
-            // 线程 / 前端初始化命令 / 引擎 worker / 快照构建上，前端初始化与
-            // 全部 IPC 都会被阻塞。这里只**派发**后台预热线程：UI 立即可交互，
-            // 三个模型的会话在后台并行/串行构建，首个渲染或播放到来时通常已
-            // 就绪（可用性查询 is_available 为非阻塞乐观语义，不触发构建）。
-            //
-            // 【为什么移动端不预热】预热的代价是**同时**持有三个会话的权重与工作区
-            // （实测桌面峰值 +600 MB 量级）。移动端的内存上限在 1~1.5 GB，三个会话
-            // 一起驻留会让"打开应用"这一步就被系统杀掉。移动端改为**用到哪个建哪个**
-            // （`is_available` 是非阻塞乐观语义，不会因此卡住 UI）。
+            // Model session warm-up on background threads, never on the UI thread. Skipped on
+            // mobile (memory: three resident sessions); sessions are built on first use there.
             if !platform::is_mobile() {
                 hifishifter_kernel::nsf_hifigan_onnx::ensure_background_prewarm();
                 hifishifter_kernel::fcpe_onnx::ensure_background_prewarm();
@@ -433,11 +358,8 @@ pub fn run() {
             }
 
             // Prefer the OS-level app cache dir so peaks persist across runs.
-            //
-            // 【为什么不再拼一层 `hifishifter`】`app_cache_dir()` 现在已经是
-            // `%LOCALAPPDATA%\HiFiShifter\cache`（由 `app_paths` 注入的目录覆盖），
-            // 再拼一层会得到 `cache\hifishifter\waveform_peaks_cache` —— 叠床架屋，
-            // 而且与 schema 里写的落点不一致。
+            // `app_cache_dir()` is already the app cache root (via the `app_paths` override);
+            // do not append another `hifishifter` level.
             let base = app
                 .path()
                 .app_cache_dir()
@@ -450,19 +372,13 @@ pub fn run() {
             }
             let _ = hifishifter_kernel::hfspeaks_v2::ensure_cache_dir(&dir);
 
-            // 渲染缓存与波形缓存同源（同一用户缓存根），使"重新打开工程不再
-            // 重新合成"具备持久化落点；具体设置（开关/容量/自定义目录）在
-            // 应用 UI 设置时下发（见下方 load_ui_settings）。
+            // The render cache shares the user cache root; its settings are pushed when the UI
+            // settings are applied (see load_ui_settings below).
             let render_cache_base = base.join("render_cache");
             hifishifter_kernel::render_cache::init(render_cache_base);
 
-            // 加载持久化的最近工程列表。
-            //
-            // 【为什么不再用 `app.path().app_config_dir()`】路径改由内核统一计算：
-            // ARA 插件没有 Tauri（依赖树守卫禁止），它必须自己算出**同一个**目录，
-            // 否则两个形态各写一份设置 —— 用户在 App 里调好的外观、快捷键、语言
-            // 在插件里全部失效。让内核算一次、两边都调用，就没有第二处可以算错。
-            // 算出来的路径与 Tauri 的历史布局逐一对应（见 config_location 的模块注释）。
+            // Load the persisted recent-project list. The config directory is computed by the
+            // kernel (shared with the ARA plugin), not `app_config_dir()`; see `config_location`.
             match hifishifter_kernel::config_location::resolve_and_create(None) {
                 Ok(cfg_dir) => {
                     let recent = hifishifter_kernel::config::load_recent(&cfg_dir);
@@ -472,43 +388,31 @@ pub fn run() {
                     }
                     let _ = state.config_dir.set(cfg_dir);
                 }
-                /*
-                 * 【为什么必须喊出来】配置目录解析失败时，所有"保存设置"的路径都是
-                 * `if let Some(dir) = state.config_dir.get()` —— 静默跳过。用户看到的是
-                 * "改了什么，重启就还原"，而日志里一个字都没有。移动端真实发生过：
-                 * Android 沙箱根算不出来（见 `app_paths::android_sandbox`），
-                 * 于是首选项全部存不住，连日志详细程度都改不了。
-                 */
+                // Must be loud: every "save settings" path silently skips without a config dir.
                 Err(error) => log::error!(
                     "user config directory unavailable: {error} — settings will NOT persist in this session"
                 ),
             }
 
-            // 启动即同步"为新的音频块启用循环"的进程级默认值：拖放导入、
-            // 打开 v<4 工程的迁移等都可能在 get_ui_settings 之前发生，
-            // 不能假设前端已先拉取过设置。
+            // Sync process-level defaults at startup: imports and v<4 migrations can run
+            // before `get_ui_settings`, so the frontend cannot be assumed to have pulled settings.
             if let Some(cfg_dir) = state.config_dir.get() {
                 let ui = hifishifter_kernel::config::load_ui_settings(cfg_dir);
                 hifishifter_kernel::config::set_loop_new_clips_default(ui.loop_new_clips);
                 hifishifter_kernel::config::set_sync_edits_across_takes(ui.sync_edits_across_takes);
-                // 启动即同步渲染缓存配置：打开工程发生在 get_ui_settings 之前时
-                // （外部文件关联、命令行传工程路径），也必须按用户的开关/容量生效。
+                // Render cache config too: a project opened early must honour it.
                 hifishifter_kernel::render_cache::apply_settings(&ui.render_cache);
             }
 
-            // 尝试恢复上次运行时保存的窗口状态（非强制性）
-            //
-            // 【为什么移动端整段跳过】移动端的窗口几何由系统给、随旋转变化，
-            // `set_size` / `set_position` 要么被忽略、要么在分屏下造成异常行为；
-            // 而下面那段"与显示器求交集"的算法在没有可枚举显示器的平台上会退化成
-            // "居中"，也就是每次冷启动都做一次无意义的窗口操作。
+            // Try to restore the saved window state (best effort). Skipped on mobile, where the
+            // system owns the window geometry.
             if platform::window::supports_window_state() {
             if let Some(cfg_dir) = state.config_dir.get() {
                 if let Some(win) = app.get_webview_window("main") {
                     let ws = hifishifter_kernel::config::load_window_state(cfg_dir);
                     let scale = win.scale_factor().unwrap_or(1.0);
 
-                    // 尺寸：合法才应用（清洗后 None 时保持 tauri.conf.json 默认值）
+                    // Size: apply only when valid (None keeps the tauri.conf.json default).
                     if let (Some(w), Some(h)) = (ws.width, ws.height) {
                         let _ = win.set_size(tauri::Size::Logical(tauri::LogicalSize {
                             width: w,
@@ -516,12 +420,10 @@ pub fn run() {
                         }));
                     }
 
-                    // 位置：恢复出的矩形必须与某台已连接显示器有足够的可见
-                    // 重叠，否则一律回退主显示器内居中。保存的是逻辑像素，
-                    // 按 set_position(Logical) 的同一换算（当前 scale）转回
-                    // 物理像素做交集判断 —— 校验的就是实际落点。处理两类
-                    // 事故：保存后显示器被拔出/改变布局；历史版本在窗口
-                    // 最小化时落盘的停泊坐标（如 -25600）。
+                    // Position: the restored rectangle must visibly overlap a connected monitor,
+                    // otherwise centre on the primary one. Saved values are logical pixels,
+                    // converted to physical with the current scale before the test (it checks
+                    // the real landing spot). Handles unplugged monitors and parked coordinates.
                     if let (Some(x), Some(y)) = (ws.x, ws.y) {
                         let probe_w = ws.width.map(|w| w * scale).unwrap_or_else(|| {
                             win.inner_size().map(|s| s.width as f64).unwrap_or(1200.0)
@@ -543,7 +445,7 @@ pub fn run() {
                         };
                         let monitors = win.available_monitors().unwrap_or_default();
 
-                        // 与恢复矩形可见重叠量最大的显示器（若有）
+                        // Monitor with the largest visible overlap with the restored rectangle
                         let mut anchor: Option<(hifishifter_kernel::config::PhysicalRect, f64)> = None;
                         for m in &monitors {
                             let bounds = monitor_bounds(m);
@@ -565,7 +467,7 @@ pub fn run() {
 
                         match anchor {
                             Some((bounds, _)) => {
-                                // 位置有效；尺寸超出该显示器时钳制
+                                // Position valid; clamp the size when it exceeds that monitor
                                 if let (Some(w), Some(h)) = (ws.width, ws.height) {
                                     let (cw, ch) = hifishifter_kernel::config::clamp_size_to_bounds(
                                         w * scale,
@@ -589,9 +491,8 @@ pub fn run() {
                                 ));
                             }
                             None => {
-                                // 回退：主显示器（缺失时取第一台已连接显示器）
-                                // 内居中，尺寸钳制到该显示器。绝不让窗口落在
-                                // 屏幕外导致"启动即不可见"。
+                                // Fallback: centre on the primary monitor (first connected one if
+                                // missing), size clamped to it; never leave the window off-screen.
                                 let fallback = win
                                     .primary_monitor()
                                     .ok()
@@ -617,8 +518,7 @@ pub fn run() {
                         }
                     }
 
-                    // 模式位交给收敛层：`set_fullscreen` / `maximize` 在移动目标上
-                    // 不参与编译（见 `platform::window::apply_window_mode`）。
+                    // Mode bits go to the platform layer (`platform::window::apply_window_mode`).
                     platform::window::apply_window_mode(
                         &win,
                         ws.fullscreen.unwrap_or(false),
@@ -628,24 +528,17 @@ pub fn run() {
             }
             } // `platform::window::supports_window_state()`
 
-            // 禁用 WebView2 的浏览器级快捷键（Ctrl+Plus/Minus 缩放、Ctrl+F
-            // 查找、F5 刷新等）—— 它们不可被页面取消，会抢占应用快捷键
-            // （参数线微调 Ctrl+= / Ctrl+- 等）。与窗口状态恢复相互独立，
-            // 因此放在 cfg_dir 块之外。
-            //
-            // 【为什么搬进收敛层】它带着 `cfg(target_os = "windows")`，而业务代码里
-            // 不允许出现平台判断（见 `platform` 模块文档）。收敛层内部做同一件事，
-            // 调用点因此对平台无感知。
+            // Disable WebView2 browser-level shortcuts (zoom, find, refresh) that steal app
+            // shortcuts; independent of window state restore, hence outside the `cfg_dir` block.
             if let Some(win) = app.get_webview_window("main") {
                 platform::window::configure_main_webview(&win);
             }
 
-            // 启动时清理上次遗留的临时文件（后台线程，不阻塞启动）
+            // Clean up temp files left by the last run (background thread, does not block startup).
             hifishifter_kernel::temp_manager::cleanup_stale_temp_files();
 
-            // 未保存会话的导入素材：只保留最近 7 天用过的会话目录。
-            // 【为什么按会话而不是按文件】一个会话目录就是"一次没保存的编辑"，
-            // 里面的文件互相引用；按文件龄删会留下半个工程。后台线程，不阻塞启动。
+            // Unsaved-session import material: keep only session directories used within 7 days
+            // (by session, not by file: files inside a session reference each other).
             std::thread::spawn(|| {
                 let Some(root) = hifishifter_kernel::app_paths::local_data_dir() else {
                     return;
@@ -666,13 +559,11 @@ pub fn run() {
 
             Ok(())
         })
-        // 在窗口事件中监听 CloseRequested，保存窗口状态到配置目录
+        // Save the window state to the config directory on CloseRequested.
         .on_window_event(|win, event| {
-            // 主窗口真正销毁（其 CloseRequested 可能被前端的"未保存更改"确认
-            // 拦截，因此必须挂 Destroyed 而非 CloseRequested）→ 退出应用。
-            // 否则"外观设置"等子窗口会让进程继续存活，出现主窗口已关、
-            // 子窗口残留且无法关闭的情况；exit 会先同步关闭全部剩余窗口，
-            // 再走 RunEvent::Exit 的引擎/会话清理。
+            // The main window really being destroyed exits the app (CloseRequested may be
+            // intercepted by the frontend's unsaved-changes prompt). `exit` closes all remaining
+            // windows first, then runs the `RunEvent::Exit` cleanup.
             if let tauri::WindowEvent::Destroyed = event {
                 if win.label() == "main" {
                     win.app_handle().exit(0);
@@ -681,7 +572,7 @@ pub fn run() {
             }
 
             if let tauri::WindowEvent::CloseRequested { .. } = event {
-                // 仅针对主窗口保存状态
+                // Save state for the main window only
                 if win.label() != "main" {
                     return;
                 }
@@ -694,15 +585,12 @@ pub fn run() {
                 let mut y_opt = None;
                 let mut w_opt = None;
                 let mut h_opt = None;
-                // 最小化（Windows 会把窗口停泊到 -32000 物理坐标，按 125% 缩放
-                // 换算成逻辑像素正是 -25600 的污染来源）、最大化/全屏（此时
-                // 几何是显示器边界而非窗口几何）、隐藏：捕获不到有意义的窗口
-                // 几何。几何字段留 None → save_window_state 保留上一次的好值，
-                // 只更新标志位；下次正常关闭时几何会被刷新。
+                // Minimised (parked at -32000), maximised/fullscreen and hidden windows have no
+                // meaningful geometry: leave the fields None so `save_window_state` keeps the
+                // last good values and only updates the flags.
                 if !minimized && !maximized && !fullscreen && visible {
-                    // 统一保存为逻辑像素：outer_position()/inner_size() 返回物理
-                    // 像素，而恢复端按 Logical 解释；在 125%/150% 缩放屏上若不换算，
-                    // 每次重启窗口都会放大 scale 倍并持续漂移。
+                    // Save logical pixels: `outer_position()`/`inner_size()` are physical while
+                    // restore reads Logical, so the window would drift by the scale every restart.
                     let scale = win.scale_factor().unwrap_or(1.0);
                     if let Ok(pos) = win.outer_position() {
                         let logical: tauri::LogicalPosition<f64> = pos.to_logical(scale);
@@ -989,10 +877,9 @@ pub fn run() {
         .run(|app_handle, event| match event {
             tauri::RunEvent::Exit => {
                 app_handle.state::<mcp::McpControl>().stop();
-                // 会话尾：正常退出也要留一行，才能与"日志被截断"区分开。
+                // Session footer: a normal exit leaves a line, to tell it from a truncated log.
                 crate::logging::write_session_footer("shutdown");
-                // 退出前把渲染缓存的待写队列（`onExit` / `manual` 模式以及在途
-                // 写入）排空；带超时，磁盘异常时也不能卡住退出流程。
+                // Drain the render cache write queue before exit, with a timeout.
                 if !hifishifter_kernel::render_cache::flush_blocking(std::time::Duration::from_secs(3)) {
                     log::warn!("[render_cache] pending writes did not drain before exit timeout");
                 }
@@ -1009,9 +896,8 @@ pub fn run() {
                 hifishifter_kernel::fcpe_onnx::drop_shared_session();
                 hifishifter_kernel::hnsep_onnx::drop_shared_session();
             }
-            // macOS：Finder 双击 / 右键用 HiFiShifter 打开走 LaunchServices
-            // Apple Event，而不是进程 argv。必须在这里接住，否则应用已运行时
-            // 打开第二个工程完全没有反应；冷启动时则要排队等前端监听就绪。
+            // macOS: Finder "open with" arrives as a LaunchServices Apple Event, not argv; it
+            // must be caught here (queue until the frontend listens on cold start).
             #[cfg(target_os = "macos")]
             tauri::RunEvent::Opened { urls } => {
                 let state = app_handle.state::<state::AppState>();
@@ -1058,11 +944,7 @@ pub fn run() {
 mod path_layout_tests {
     use super::*;
 
-    /// 目录覆盖必须**逐项**等于内核算出来的路径。
-    ///
-    /// 【为什么在 app 侧再断言一遍】内核保证"它算得对"，这一条保证"它真的被装进
-    /// Tauri 了"。两者之间只有 `app_directories_override` 一次赋值，而漏掉它的
-    /// 症状（缓存又写回 `%LOCALAPPDATA%\com.arounder.hifishifter`）不会报错。
+    /// The directory override must equal the kernel-computed paths item by item.
     #[test]
     fn the_directory_override_matches_the_kernel_layout() {
         let mut app = tauri::utils::config::AppConfig::default();
@@ -1079,16 +961,11 @@ mod path_layout_tests {
         );
         assert_eq!(dirs.cache, hifishifter_kernel::app_paths::cache_dir());
         assert_eq!(dirs.log, hifishifter_kernel::app_paths::log_dir());
-        // 漫游数据与设置同一个家：否则 `app_data_dir` 会把 identifier 那一层带回来。
+        // Roaming data shares the settings home, or `app_data_dir` regains the identifier layer.
         assert_eq!(dirs.data, dirs.config);
     }
 
-    /// 窗口配置里**不许**出现 `dataDirectory`。
-    ///
-    /// 【为什么这条是硬约束】Tauri 文档明确：`dataDirectory` 是
-    /// `appDirectoriesOverride` **唯一管不到的**一项。谁哪天为了让某个窗口单独
-    /// 隔离数据而加上它，那个窗口的 WebView 数据就会永远留在旧位置 —— 而且没有
-    /// 任何报错。
+    /// No window config may set `dataDirectory`: `appDirectoriesOverride` cannot control it.
     #[test]
     fn no_window_pins_its_own_data_directory() {
         for (label, raw) in [

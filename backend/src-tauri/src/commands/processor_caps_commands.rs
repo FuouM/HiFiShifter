@@ -1,5 +1,5 @@
-// 本文件由 commands.rs 门面按域迁出：命令包装保持逐字不变，
-// 具体实现仍在 commands/processor_caps.rs。
+// Command wrappers split out of the `commands.rs` facade; logic stays in
+// commands/processor_caps.rs.
 use super::*;
 
 #[tauri::command(rename_all = "camelCase")]

@@ -1,12 +1,7 @@
-//! 设备层（cpal 流 / 快照）内部使用的数据类型。
+//! Data types used inside the device layer (cpal stream / snapshot).
 //!
-//! 【与内核的边界】命令词汇表（`EngineCommand` / `StretchKey` / `AudioKey`）已搬到
-//! `hifishifter-kernel`：内核 worker 要往这边投递命令，而内核不认识 Tauri，所以
-//! 那些类型必须是**纯数据**。这里只再导出，`crate::audio_engine::types::EngineCommand`
-//! 与模块内 `super::types::EngineCommand` 的路径都保持不变。
-//!
-//! 留在本文件的都是**设备层专有**的：`StretchJob`（带着 emit 用的 AppHandle）、
-//! `EngineClip` / `EngineSnapshot` / `ResampledStereo` / `TrackMeterValue`。
+//! The command vocabulary lives in `hifishifter-kernel` and is only re-exported here.
+//! Design notes: docs/backend/src-tauri/audio_engine/types.md
 
 pub(crate) use hifishifter_kernel::engine_command::{AudioKey, EngineCommand, StretchKey};
 
@@ -16,8 +11,8 @@ use hifishifter_kernel::renderer::common_params::AudioDynCurves;
 
 use hifishifter_kernel::time_stretch::StretchAlgorithm;
 
-/// 试听帧能覆盖的 clip 上限。超过时 RT 侧退化为“直接使用快照增益”，
-/// 绝不在音频线程扩容（见 LiveGainRampState）。
+/// Max clips a live-gain frame covers. Beyond it the RT side falls back to the snapshot gain;
+/// the audio thread never grows the buffers (see LiveGainRampState).
 pub(crate) const MAX_LIVE_GAIN_CLIPS: usize = 8192;
 
 #[derive(Debug, Clone)]
@@ -27,17 +22,18 @@ pub(crate) struct StretchJob {
     pub(crate) source_start_sec: f64,
     pub(crate) source_end_sec: f64,
     pub(crate) playback_rate: f64,
-    /// clip 名称，用于向前端推送拉伸进度信息
+    /// Clip name, used for pushing stretch progress to the frontend.
     pub(crate) clip_name: String,
-    /// Tauri app handle，用于 emit 事件
+    /// Tauri app handle, used to emit events.
     pub(crate) app_handle: Option<Arc<tauri::AppHandle>>,
 }
 
 #[derive(Debug, Clone)]
 pub struct AudioEngineStateSnapshot {
     pub is_playing: bool,
-    /// "传输层原地等待渲染"：is_playing=true 但位置冻结（等待后台渲染完成
-    /// 后自动开始/继续播放）。前端轮询据此跳过时延外推、冻结播放光标。
+    /// Transport waits in place for a render: `is_playing` is true but the position is frozen
+    /// (playback starts/continues once the background render finishes). The frontend poll uses
+    /// it to skip latency extrapolation and freeze the cursor.
     pub waiting_for_render: bool,
     pub target: Option<String>,
     pub base_sec: f64,
@@ -86,9 +82,9 @@ pub(crate) struct EngineClip {
     pub(crate) reversed: bool,
     pub(crate) playback_rate: f64,
 
-    /// Take 级声道模式（0..=4，对齐 REAPER CHANMODE）。
-    /// 仅作用于**源 PCM 采样路径**（`sample_clip_pcm` 的 `src` 分支）：
-    /// 合成 clip 的 `rendered_pcm` 已在渲染期条件化，不得二次施加。
+    /// Take-level channel mode (0..=4, aligned with REAPER CHANMODE). Applies only to the
+    /// **source PCM path** (`src` branch of `sample_clip_pcm`); `rendered_pcm` is already
+    /// conditioned at render time and must not be processed twice.
     pub(crate) channel_mode: hifishifter_kernel::channel_mode::TakeChannelMode,
 
     // Local (timeline) frame offset applied before sampling the source.
@@ -97,61 +93,50 @@ pub(crate) struct EngineClip {
 
     pub(crate) repeat: bool,
 
-    /// Loop（循环源）模式：对**整个 src 缓冲**（完整媒体文件）做模运算回绕。
-    ///
-    /// `Some(anchor)` 时，消费帧数 `src_frame` 的采样位置为
-    /// `floor_mod(anchor ± src_frame, src.frames)`（正放 +、倒放 −）。
-    /// 锚点是 Clip 进入媒体的起点：正放 = `source_start_sec`，
-    /// 倒放 = `source_end_sec`（与既有非 Loop 倒放"从末端向下播放"的约定一致，
-    /// 使启用 Loop 的瞬间可见内容保持连续）。此时
-    /// `src_start_frame / src_end_frame` 不参与回绕数学。
-    ///
-    /// `None` 保持旧语义：越界静音（`repeat` 仅作为兼容开关保留）。
+    /// Loop mode: wraps modulo the **whole src buffer** (the full media file).
+    /// `Some(anchor)`: the sample position for consumed frame `src_frame` is
+    /// `floor_mod(anchor ± src_frame, src.frames)`; `None` keeps the old out-of-range silence.
+    /// See the design notes.
     pub(crate) loop_anchor_frame: Option<i64>,
 
     pub(crate) fade_in_frames: u64,
     pub(crate) fade_out_frames: u64,
-    /// 形状化淡化的增益查表（含两端点，FADE_LUT_SIZE+1 项）。
-    /// None 时退化为旧线性渐变（长度为 0 的淡化不会进入混音分支）。
+    /// Shaped-fade gain lookup table (both endpoints included, FADE_LUT_SIZE+1 entries).
+    /// None falls back to the old linear ramp (zero-length fades never reach the mix branch).
     pub(crate) fade_in_lut: Option<Arc<Vec<f32>>>,
     pub(crate) fade_out_lut: Option<Arc<Vec<f32>>>,
-    /// 已按 GainScope 预乘的增益：AppOwned = item × take × 轨道链；
-    /// HostOwned = 1.0。热路径只乘淡化，不再解析增益层。
+    /// Gain pre-multiplied per GainScope: AppOwned = item x take x track chain; HostOwned = 1.0.
+    /// The hot path only multiplies fades.
     pub(crate) gain: f32,
 
-    /// 预渲染后的 stereo interleaved PCM（优先级最高）。
-    /// 当有 pitch edit 时，由后台线程预渲染并填充。
-    /// 长度 = clip_length_frames * 2（stereo），采样从 local frame 0 开始。
+    /// Pre-rendered stereo interleaved PCM (highest priority), filled by a background thread when
+    /// there is a pitch edit. Length = clip_length_frames * 2, starting at local frame 0.
     pub(crate) rendered_pcm: Option<Arc<Vec<f32>>>,
 
-    /// 可选的独立气声 stem；存在时在 audio callback 中按当前曲线实时混音。
+    /// Optional separate breath stem; mixed in the audio callback by the current curve.
     pub(crate) breath_noise_pcm: Option<Arc<Vec<f32>>>,
     pub(crate) breath_curve: Option<Arc<Vec<f32>>>,
     pub(crate) breath_curve_frame_period_ms: f64,
 
-    /// 可选的 volume 曲线；存在时在 audio callback / mixdown 中逐帧乘到最终输出上。
+    /// Optional volume curve, multiplied per frame onto the output (audio callback / mixdown).
     pub(crate) volume_curve: Option<Arc<Vec<f32>>>,
     pub(crate) volume_curve_frame_period_ms: f64,
 
-    /// 可选的 pan 曲线；存在时在 audio callback / mixdown 中逐帧应用到左右声道。
+    /// Optional pan curve, applied per frame to left/right (audio callback / mixdown).
     pub(crate) pan_curve: Option<Arc<Vec<f32>>>,
     pub(crate) pan_curve_frame_period_ms: f64,
 
-    /// 可选的动态（DYN）目标电平曲线；与 `dyn_orig_curve` 一起在 audio callback /
-    /// mixdown 中求出逐帧增益 `目标/原声`（见 `common_params::compute_dyn_gain`）。
-    ///
-    /// **进入引擎前哨兵已被解析成真实目标电平**
-    /// （`common_params::resolve_dyn_sentinels_for_audio`）：引擎逐 PCM 样本在
-    /// 相邻帧之间插值，含负哨兵的曲线会在"哨兵 ↔ 已画"交界扫过 0（0 = 画静音），
-    /// 产生一帧宽的掉音跌落。解析后本曲线不再含负值，未画帧的增益仍恒为 1。
+    /// Optional dynamics (DYN) target level curve; with `dyn_orig_curve` it yields the per-frame
+    /// gain target/original (see `common_params::compute_dyn_gain`). Sentinels are resolved
+    /// before entering the engine (`resolve_dyn_sentinels_for_audio`); see the design notes.
     pub(crate) dyn_curve: Option<Arc<Vec<f32>>>,
-    /// 原声电平基线（轨道级派生数据）。缺失（None 或空）时动态增益恒为 1.0。
+    /// Original-level baseline (track-level derived data). Missing (None / empty): DYN gain is 1.0.
     pub(crate) dyn_orig_curve: Option<Arc<Vec<f32>>>,
     pub(crate) dyn_curve_frame_period_ms: f64,
 
-    /// 该 clip 是否需要 pitch 合成。
-    /// - true：需要合成；若 rendered_pcm 为 None，则静音等待渲染完成。
-    /// - false：无需合成；直接回退到源 PCM 播放。
+    /// Whether the clip needs pitch synthesis.
+    /// - true: synthesis needed; if `rendered_pcm` is None it stays silent until rendered.
+    /// - false: no synthesis; plays the source PCM directly.
     pub(crate) needs_synthesis: bool,
 }
 
@@ -161,7 +146,7 @@ pub(crate) struct EngineSnapshot {
     pub(crate) duration_frames: u64,
     pub(crate) track_ids: Arc<Vec<String>>,
     pub(crate) clips: Arc<Vec<EngineClip>>,
-    /// 仅用于编辑参考的 MIDI 试听；独立 App 的播放混音会叠加它，导出/混音不会。
+    /// MIDI preview for editing reference only: added to the app's playback mix, not to export.
     pub(crate) midi_preview: Arc<hifishifter_kernel::midi_preview::MidiPreviewSchedule>,
 }
 
@@ -179,20 +164,18 @@ impl EngineSnapshot {
     }
 }
 
-/// 一次拖动期间的瞬时增益帧。
-///
-/// 【为什么按 clip 索引存绝对增益】音频回调只做一次数组索引；不需要在 RT 线程
-/// 解析层、查字符串或算 ratio。snapshot 用来做 Arc::ptr_eq：快照换代后旧帧
-/// 自动失效，不会把旧手势的增益套到新快照上。
+/// Transient gain frame during one drag. Absolute gains are stored per clip index so the audio
+/// callback does one array index (no layer parsing, string lookup or ratio math on the RT
+/// thread); `snapshot` is compared with `Arc::ptr_eq`, so a new snapshot invalidates old frames.
 pub(crate) struct LiveGainFrame {
     pub(crate) snapshot: Arc<EngineSnapshot>,
-    /// 长度 = snapshot.clips.len()；NaN = 不覆盖，使用 clip.gain。
+    /// Length = snapshot.clips.len(); NaN = no override, use clip.gain.
     pub(crate) gains: Arc<Vec<f32>>,
-    /// 已解析的 DYN 目标/基线（item/take 改变会改变 dyn_orig）。
+    /// Resolved DYN target/baseline (an item/take change changes dyn_orig).
     pub(crate) dyn_curves: Arc<Vec<Option<Arc<AudioDynCurves>>>>,
-    /// 淡化覆盖；None = 使用 clip 自带 fade。
+    /// Fade override; None = use the clip's own fade.
     pub(crate) fades: Arc<Vec<Option<LiveFade>>>,
-    /// 音量自动化覆盖；None = 使用 clip.volume_curve。
+    /// Volume automation override; None = use clip.volume_curve.
     pub(crate) volume_curves: Arc<Vec<Option<Arc<LiveCurve>>>>,
 }
 
@@ -222,11 +205,9 @@ pub(crate) struct LiveCurve {
     pub(crate) frame_period_ms: f64,
 }
 
-/// RT 侧 5ms 线性斜坡状态。
-///
-/// 【为什么预分配】音频线程不得分配。current/step/remaining 在流创建时一次性
-/// 建到 MAX_LIVE_GAIN_CLIPS；工程 clip 数超过容量时 enabled=false，直接使用
-/// 目标值（宁可没有斜坡，也不在 RT 线程扩容）。
+/// RT-side 5 ms linear ramp state. Preallocated: the audio thread must not allocate, so
+/// current/step/remaining are built once at stream creation up to MAX_LIVE_GAIN_CLIPS; beyond
+/// that `enabled=false` and the target is used directly (no ramp rather than RT growth).
 pub(crate) struct LiveGainRampState {
     pub(crate) current: Vec<f32>,
     pub(crate) step: Vec<f32>,

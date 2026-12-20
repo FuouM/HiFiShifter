@@ -1,5 +1,5 @@
-// 本文件由 commands.rs 门面按域迁出：命令包装保持逐字不变，
-// 具体实现仍在 commands/reaper.rs。
+// Moved out of the commands.rs facade by domain: the command wrappers are unchanged;
+// the implementation stays in commands/reaper.rs.
 use super::*;
 use crate::state::AppState;
 use tauri::{State, Window};
@@ -26,8 +26,8 @@ pub fn import_reaper_project(
     rpp_path: String,
 ) -> serde_json::Value {
     {
-        // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
-        // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
+        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
+        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
         common::guard_command(
             "import_reaper_project",
             serde_json::json!({ "ok": false, "error": "panic in command: import_reaper_project" }),
@@ -43,8 +43,8 @@ pub fn paste_reaper_clipboard(
     selection_max_frames: Option<usize>,
 ) -> serde_json::Value {
     {
-        // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
-        // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
+        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
+        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
         common::guard_command(
             "paste_reaper_clipboard",
             serde_json::json!({ "ok": false, "error": "panic in command: paste_reaper_clipboard" }),
@@ -62,8 +62,8 @@ pub fn paste_reaper_clipboard(
 #[tauri::command(rename_all = "camelCase")]
 pub fn has_reaper_clipboard() -> serde_json::Value {
     {
-        // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
-        // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
+        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
+        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
         common::guard_command(
             "has_reaper_clipboard",
             serde_json::json!({ "ok": false, "error": "panic in command: has_reaper_clipboard" }),

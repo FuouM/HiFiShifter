@@ -1,15 +1,9 @@
-//! 默认输出设备 watcher。
+//! Default output device watcher.
 //!
-//! 【已知限制（Linux）】cpal 0.18 的 Linux 后端只有 ALSA（没有 pulse / pipewire
-//! feature），`default_output_device()` 指向 ALSA 的 `default` 设备。多数
-//! PipeWire / PulseAudio 桌面会把它桥接到用户选择的默认 sink，但在手工配置 ALSA
-//! 或桥接缺失的机器上，"在系统里换默认输出"不一定跟随 —— 需要在系统层面把 ALSA
-//! 的 default 指向目标 sink。这是**平台能力限制**，不是本模块的判据问题：判据
-//! （身份比对 + 去抖）在两个平台上完全一致。
+//! Polls the system default output every 500 ms and notifies the worker only after a new
+//! identity is seen twice in a row (debounces USB / HDMI enumeration transients).
 //!
-//! 每 500ms 查询一次系统默认输出；新身份连续两次一致才通知 worker，
-//! 避免 USB / HDMI 枚举瞬态。worker 收到命令后自己重新查询 cpal，命令
-//! 通道里不传平台句柄。
+//! Design notes: docs/backend/src-tauri/audio_engine/device_watch.md
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
@@ -70,14 +64,9 @@ pub(crate) fn output_device_changed(
     }
 }
 
-/// 按新旧采样率折算"当前位置"，返回新采样率域下的 `(base, position)`。
-///
-/// 【为什么要一个函数】设备切换要按新 sr 重算帧数；这段算术如果就地写在
-/// 切换逻辑里，就只能靠"拔设备"来验证。抽出来之后，44.1k↔48k、0 位置、
-/// 溢出三种情形都有逐值断言。
-///
-/// 时间线播放的 `base` 恒为 0，因此返回值里的 `base` 也是 0；保留两个分量
-/// 是为了与引擎的 `(base + position)` 口径完全一致，避免出现第三套算法。
+/// Rescales the current position between sample rates; returns `(base, position)` in the new
+/// rate. Timeline playback's `base` is always 0; both parts are kept to match the engine's
+/// `(base + position)` convention. Separate function so it can be unit-tested.
 pub(crate) fn rescale_position_frames(
     base: u64,
     position: u64,
@@ -91,11 +80,9 @@ pub(crate) fn rescale_position_frames(
     (0, scaled.min(u128::from(u64::MAX)) as u64)
 }
 
-/// 去抖状态机：**纯逻辑**，不碰线程与设备，因此可以逐状态单测。
-///
-/// 规则与旧实现一致（连续两次观测一致才通知），但基线改为**外部注入**：
-/// 旧实现让 watcher 自己把首轮观测当作基线，而 worker 可能恰好用了另一个
-/// 设备建流 —— 两者基线一旦不同，真正的切换会被判成"没变"而永远漏掉。
+/// Debounce state machine: pure logic (no threads or devices), so it is unit-testable.
+/// Notifies after two consecutive equal observations; the baseline is **injected** (the
+/// worker's actual device), since a watcher-chosen baseline could differ and miss a real switch.
 pub(crate) struct DeviceDebounce {
     last: Option<OutputDeviceIdentity>,
     pending: Option<OutputDeviceIdentity>,
@@ -104,7 +91,7 @@ pub(crate) struct DeviceDebounce {
 }
 
 impl DeviceDebounce {
-    /// `initial` 必须是 worker **真正建流用的那个设备**身份。
+    /// `initial` must be the identity of the device the worker **actually built its stream on**.
     pub(crate) fn new(initial: Option<OutputDeviceIdentity>) -> Self {
         let baseline_initialized = initial.is_some();
         Self {
@@ -115,7 +102,7 @@ impl DeviceDebounce {
         }
     }
 
-    /// 喂一次观测；返回 `Some(identity)` 表示应当通知 worker 重建。
+    /// Feeds one observation; `Some(identity)` means the worker should rebuild.
     pub(crate) fn observe(
         &mut self,
         current: Option<OutputDeviceIdentity>,
@@ -128,7 +115,7 @@ impl DeviceDebounce {
             self.pending_hits = 1;
         }
         if !self.baseline_initialized {
-            // 还没有基线：这一轮只记录，不通知（worker 的流已经建好了）。
+            // No baseline yet: record only, no notification (the worker's stream already exists).
             self.last = current;
             self.baseline_initialized = true;
             return None;
@@ -138,8 +125,8 @@ impl DeviceDebounce {
             return current;
         }
         if current.is_none() {
-            // 设备消失：立刻把基线清空，使"同一台设备重新插回"也算变化。
-            // 但**不通知** —— 没有设备可建流，通知只会让 worker 白跑一趟。
+            // Device gone: clear the baseline so re-plugging the same device counts as a change,
+            // but do **not** notify (nothing to build a stream on).
             self.last = None;
         }
         None

@@ -1,30 +1,29 @@
-// Reaper 工程文件 / 剪贴板数据解析模块
-//
-// 将 Reaper RPP 文本格式解析为中间数据结构。
+// Parses the REAPER RPP text format (project files / clipboard data) into intermediate data
+// structures. Design notes: docs/backend/src-tauri/import/reaper_parser.md
 
 use std::path::Path;
 
-// ─── 数据结构 ───
+// ─── data structures ───
 
 #[derive(Debug, Clone, Default)]
 pub struct ReaperData {
     pub tracks: Vec<ReaperTrack>,
     pub is_track_data: bool,
     pub tempo_envelope: Option<ReaperTempoEnvelope>,
-    /// 工程 BPM 与拍号信息（从 TEMPO 行解析）。
+    /// Project BPM and time signature (parsed from the TEMPO line).
     pub tempo: Option<ReaperTempo>,
-    /// 每个 track 相对于首个 track 的轨道偏移量（由 TRACKSKIP 累计得出）。
-    /// 与 tracks 等长，tracks[0] 的 offset 始终为 0。
+    /// Track offset of each track relative to the first track (accumulated from TRACKSKIP).
+    /// Same length as tracks; tracks[0] is always 0.
     pub track_offsets: Vec<usize>,
 }
 
 #[derive(Debug, Clone)]
 pub struct ReaperTempo {
-    /// 工程 BPM 值
+    /// Project BPM value
     pub bpm: f64,
-    /// 每小节拍数（拍号分子）
+    /// Beats per bar (time signature numerator)
     pub beats_per_bar: u32,
-    /// 基准音符（4 = 四分音符，8 = 八分音符等）
+    /// Base note (4 = quarter note, 8 = eighth note, ...)
     pub beat_note: u32,
 }
 
@@ -36,8 +35,8 @@ pub struct ReaperTrack {
     pub mute_solo: Vec<i32>, // [mute, solo, ...]
     pub iphase: bool,
     pub envelopes: Vec<ReaperEnvelope>,
-    /// ISBUS 参数：[type, delta]，delta 决定下一条轨道的层级变化量。
-    /// 例如 ISBUS 1 1 表示下一条轨道深度 +1（成为子轨道），ISBUS 2 -1 表示 -1。
+    /// ISBUS parameters: [type, delta]; delta is the depth change of the next track (for example
+    /// ISBUS 1 1: next track depth +1, a child track; ISBUS 2 -1: -1).
     pub isbus: Vec<i32>,
 }
 
@@ -61,10 +60,9 @@ pub struct ReaperItem {
     pub snap_offs: f64,
     pub length: f64,
     pub is_loop: bool,
-    /// ITEM 块是否显式写出 `LOOP n` 行。
-    ///
-    /// REAPER 保存的 ITEM 几乎总是携带 LOOP 行；缺失时（极老版本/第三方生成器）
-    /// 导入方应以"为新的音频块启用循环"设置作为默认值，而不是硬编码 false。
+    /// Whether the ITEM block explicitly writes a `LOOP n` line. When missing (very old versions /
+    /// third-party generators) the importer falls back to the "enable loop for new audio blocks"
+    /// setting instead of hard-coding false.
     pub has_loop_token: bool,
     pub all_takes: bool,
     pub fade_in: Vec<f64>,
@@ -72,15 +70,14 @@ pub struct ReaperItem {
     pub mute: Vec<i32>,
     pub selected: bool,
     pub takes: Vec<ReaperTake>,
-    // 首个 take 的属性（item 自身也是一个隐式 take）。
-    // 注意：ITEM 直属包络块（PITCHENV/VOLENV/…）在 REAPER 语义中属于默认
-    // take，解析时直接归入 `default_take.envelopes`，item 级不再单独持有。
+    // Properties of the first take (the item is an implicit take). ITEM-level envelope blocks
+    // (PITCHENV/VOLENV/...) belong to the default take and go to `default_take.envelopes`.
     pub default_take: ReaperTake,
     pub stretch_markers: Vec<ReaperStretchMarker>,
     pub group_id: Option<i32>,
-    /// 双时基 QN 值（原生 REAPER 剪贴板写 `POSITION <sec> <qn>` /
-    /// `LENGTH <sec> <qn>`，QN 按 Tempo Map 积分）。None = 单值形式
-    ///（QN 未知时的回退，REAPER 仍按秒解析）。
+    /// Dual time base QN values (the native clipboard writes `POSITION <sec> <qn>` /
+    /// `LENGTH <sec> <qn>`, QN by tempo map integral). None = single-value form (fallback when QN
+    /// is unknown; REAPER still parses seconds).
     pub position_qn: Option<f64>,
     pub length_qn: Option<f64>,
 }
@@ -109,10 +106,8 @@ impl Default for ReaperItem {
 }
 
 impl ReaperItem {
-    /// 返回当前活跃的 take。
-    /// 如果没有显式 take，返回 item 的默认 take（隐式首 take）。
-    /// 如果有显式 take，先检查被标记 selected 的；否则优先返回
-    /// 有 source 的默认 take，再回退到第一个显式 take。
+    /// Returns the active take: the default take when there is no explicit take; otherwise the
+    /// selected one first, else the default take if it has a source, else the first explicit take.
     pub fn active_take(&self) -> &ReaperTake {
         for take in &self.takes {
             if take.selected {
@@ -122,8 +117,8 @@ impl ReaperItem {
         if self.default_take.source.is_some() {
             return &self.default_take;
         }
-        // 兜底与 reaper_active_take_index 保持一致：默认 take 无 source 时
-        // 优先取第一个带 source 的显式 take，再回退第一个显式 take。
+        // Fallback matches reaper_active_take_index: without a source on the default take prefer
+        // the first explicit take with a source, then the first explicit take.
         if let Some(first_sourced) = self.takes.iter().find(|t| t.source.is_some()) {
             return first_sourced;
         }
@@ -133,11 +128,7 @@ impl ReaperItem {
         &self.default_take
     }
 
-    /// 返回活跃 take 的包络列表。
-    ///
-    /// 与 `active_take()` 使用同一选择规则：导入端"只取活跃 take 包络"
-    /// （含 ITEM 直属包络 = 默认 take 包络）统一经由本访问器，消除旧实现
-    /// 中 parser 晋升规则与导入端活跃 take 判定不一致的问题。
+    /// Returns the active take's envelope list, with the same selection rule as `active_take()`.
     pub fn active_take_envelopes(&self) -> &[ReaperEnvelope] {
         self.active_take().envelopes.as_slice()
     }
@@ -154,13 +145,8 @@ pub struct ReaperTake {
     pub play_rate: Vec<f64>, // [rate, preserve, pitch, method, ...]
     pub chan_mode: i32,
     pub source: Option<ReaperSource>,
-    /// 本 take 的包络（PITCHENV / VOLENV / PANENV / MUTEENV）。
-    ///
-    /// REAPER 语义：ITEM 直属包络块属于默认 take；TAKE 块内的包络属于该
-    /// take。旧实现把"活跃 take 的包络"晋升进 item.envelopes，导致默认
-    /// take 与显式 take 的包络混流（且无 SEL 时晋升规则与导入端活跃 take
-    /// 判定冲突）；现在包络一律按归属存放在 take 上，由导入端按活跃 take
-    /// 取用。
+    /// Envelopes of this take (PITCHENV / VOLENV / PANENV / MUTEENV), always stored on the take
+    /// they belong to (ITEM-level blocks belong to the default take).
     pub envelopes: Vec<ReaperEnvelope>,
 }
 
@@ -185,19 +171,16 @@ impl Default for ReaperTake {
 pub struct ReaperSource {
     pub source_type: String,
     pub file_path: String,
-    /// Reaper SECTION SOURCE 的 `MODE` 值 —— 是**位**，不是"越大越反向"。
-    ///
-    /// 【真机读数（REAPER 7.85）】位 0 = 段边界无效（按整份媒体算）、位 1 = 反向：
-    /// `MODE 1` 是**正放**的整媒体段（`PCM_Source_GetSectionInfo` 报 reverse=false），
-    /// `MODE 3` 才是宿主 `Toggle take reverse` 写出的形态。判方向请用
-    /// `hifishifter_kernel::take_geometry::section_mode_reversed`。
+    /// `MODE` value of a REAPER SECTION SOURCE: a bit field (bit 0 = section bounds invalid, bit 1
+    /// = reverse; `MODE 1` is a forward whole-media section). To judge the direction use
+    /// `hifishifter_kernel::take_geometry::section_mode_reversed`.
     pub section_mode: i32,
-    /// Reaper SECTION SOURCE 的起点（秒）。
+    /// Start of the REAPER SECTION SOURCE (seconds).
     pub section_start_sec: Option<f64>,
-    /// Reaper SECTION SOURCE 的长度（秒）。
+    /// Length of the REAPER SECTION SOURCE (seconds).
     pub section_length_sec: Option<f64>,
     file_path_full: Option<String>,
-    /// MIDI 源数据（仅当 source_type == "MIDI" 时填充）
+    /// MIDI source data (filled only when source_type == "MIDI")
     pub midi_source: Option<ReaperMidiSourceData>,
 }
 
@@ -244,7 +227,7 @@ pub struct ReaperMidiEvent {
 
 #[derive(Debug, Clone)]
 pub struct ReaperIgnTempo {
-    /// true = 使用自身 BPM 而非工程 BPM
+    /// true = use its own BPM instead of the project BPM
     pub ignore_project: bool,
     pub tempo: f64,
     pub beats: u32,
@@ -267,14 +250,14 @@ pub struct ReaperStretchMarker {
 
 #[derive(Debug, Clone)]
 pub struct ReaperStretchSegment {
-    /// 段起点，take 媒体时间（item 时间 × take 播放速率，item 起点为 0）。
+    /// Segment start, take media time (item time x take play rate, item start is 0).
     pub offset_start: f64,
-    /// 段终点，take 媒体时间。
+    /// Segment end, take media time.
     pub offset_end: f64,
-    /// 段起点对应的源媒体位置（原始媒体坐标，start ≤ end；倒放 take 已做
-    /// 镜像换算，时间线推进时源位置自 end 向 start 递减）。
+    /// Source media position at the segment start (original media coordinates, start <= end; a
+    /// reversed take is already mirrored, so the source position decreases from end to start).
     pub src_start: f64,
-    /// 段终点对应的源媒体位置（原始媒体坐标）。
+    /// Source media position at the segment end (original media coordinates).
     pub src_end: f64,
     pub velocity_start: f64,
     pub velocity_end: f64,
@@ -290,29 +273,12 @@ impl ReaperStretchSegment {
     }
 }
 
-/// 将 REAPER 拉伸标记展开为覆盖整个 item 窗口的分段源映射。
+/// Expands REAPER stretch markers into segment source mappings covering the whole item window.
 ///
-/// 拉伸标记是 REAPER Take 的属性：它直接锚定"take 媒体时间 → 源媒体位置"
-/// 的分段线性映射，且**先于 Item 的裁断存在**。因此：
-/// - 所有标记（无论是否落在 item 窗口内）都是映射锚点，不得因窗口裁断
-///   被丢弃或钳位——末标记超出 item 末尾时，其所在段的速率仍治理 item
-///   尾部区域；窗口起点在首标记之前时，同理由既有锚点段穿越决定。
-/// - 标记的 `offset` 是 take 媒体时间（item 时间 × playrate，item 起点为
-///   原点）；`position` 是该 take 源坐标系下的绝对位置（随 u 单调递增）。
-///   倒放 take 的该坐标系被 REAPER 预先翻转为"媒体全长 − 原始位置"
-///   （实测 SM_Test_2：镜像轴 = 媒体文件全长，而非 SECTION 长度），本函数
-///   在 `reversed` 时用 `media_length_sec` 把各段源窗口镜像回原始媒体坐标。
-/// - item 起点的隐式锚点为 (0, SOFFS)，仅当首标记 offset > 0 时插入；
-///   存在 offset ≤ 0 的标记时，窗口起点由其所在段穿越决定（REAPER 的
-///   裁断/倒放会同步平移标记，两种表达保持一致）。
-/// - 最后一个锚点之后、窗口终点之前按基准速率（斜率 1）外推。
-///
-/// `velocity_*` 为该段源消耗斜率（Δ源 / Δtake媒体，恒为正），段起点锚点
-/// 上的速率变化系数展开为段内线性速率坡（倒放 take 的该系数已被 REAPER 反号，
-/// 直接套用即为原始坐标下的坡向）。
-/// 窗口外的锚点只参与几何计算，不产生额外段。无标记、item 长度非正、
-/// 或倒放 take 缺少媒体时长（无法镜像坐标系）时返回空表，调用方回退到
-/// 单 clip 路径。
+/// All markers (inside the window or not) are mapping anchors; reversed takes mirror each
+/// segment's source window with `media_length_sec`. Returns an empty table when there are no
+/// markers, the item length is not positive, or a reversed take lacks the media duration; the
+/// caller then falls back to the single clip path. See the design notes.
 pub fn stretch_segments_full_cover(
     markers: &[ReaperStretchMarker],
     s_offs: f64,
@@ -329,7 +295,7 @@ pub fn stretch_segments_full_cover(
         return Vec::new();
     }
 
-    // 倒放 take 的源窗口镜像（s → 媒体全长 − s）必须知道媒体全长。
+    // Mirroring the source window of a reversed take (s to length - s) needs the media length.
     let media_length_sec = if reversed {
         match media_length_sec {
             Some(len) if len.is_finite() && len > 0.0 => Some(len),
@@ -339,9 +305,9 @@ pub fn stretch_segments_full_cover(
         None
     };
 
-    // 锚点 (take媒体时间, take源坐标位置, 速率变化系数)，按时间排序；
-    // 窗口外的标记保留（take 属性，先于裁断存在）。take 源坐标系随 u
-    // 单调递增，几何全部在该坐标系内计算，仅在输出时镜像。
+    // Anchors (take media time, take source position, rate change coefficient) sorted by time;
+    // markers outside the window are kept. All geometry is computed in the take source coordinate
+    // system (monotonic in u) and mirrored only on output.
     let mut ordered: Vec<&ReaperStretchMarker> = markers.iter().collect();
     ordered.sort_by(|a, b| {
         a.offset
@@ -365,14 +331,13 @@ pub fn stretch_segments_full_cover(
         return Vec::new();
     }
 
-    // item 起点隐式锚点：仅当首标记在窗口起点之后。
+    // Implicit anchor at the item start: only when the first marker is after the window start.
     if anchors[0].0 > 1e-9 {
         anchors.insert(0, (0.0, s_offs, 0.0));
     }
 
-    // 输出：正放直接取存储坐标；倒放把段源窗口镜像回原始媒体坐标
-    // （时间线推进时源位置自 end 向 start 递减）。速率坡为坐标无关量，
-    // 两种情况同形。
+    // Output: forward takes use stored coordinates; reversed takes mirror the segment source window
+    // back to original media coordinates. The rate ramp is coordinate independent.
     let emit = |offset_start: f64,
                 offset_end: f64,
                 s_lo: f64,
@@ -430,7 +395,7 @@ pub fn stretch_segments_full_cover(
         ));
     }
 
-    // 末锚点之后、窗口终点之前：基准速率（斜率 1）外推。
+    // After the last anchor and before the window end: base rate (slope 1) extrapolation.
     let last = anchors[anchors.len() - 1];
     if u_end - last.0 > 1e-9 {
         let lo = last.0.max(0.0);
@@ -448,11 +413,9 @@ pub struct ReaperEnvelope {
     pub act: Vec<i32>,
     pub seg_range: Option<Vec<f64>>,
     pub points: Vec<Vec<f64>>,
-    /// `DEFSHAPE <shape> <pitchEnvRange> <snap>` 原值（解析保留、导出回写）。
-    ///
-    /// 对 take 音高包络（PITCHENV）而言 field 2 是显示范围（默认 -1 = 跟随
-    /// 全局偏好，典型 ±3 半音）；导出时按包络实际最大偏移写入更大的范围，
-    /// 避免 REAPER 显示/绘制裁切。
+    /// `DEFSHAPE <shape> <pitchEnvRange> <snap>` original values (kept on parse, written back on
+    /// export). For PITCHENV field 2 is the display range (default -1 = follow the global
+    /// preference); export writes a larger range from the real maximum offset.
     pub def_shape: Option<Vec<f64>>,
 }
 
@@ -470,15 +433,15 @@ impl Default for ReaperEnvelope {
 
 #[derive(Debug, Clone)]
 pub struct ReaperTempoEnvelopePoint {
-    /// 位置（秒，时间锚定）。
+    /// Position (seconds, time anchored).
     pub position_sec: f64,
-    /// BPM。
+    /// BPM.
     pub bpm: f64,
-    /// 变化形状：1 = 阶梯（square），0 = 线性渐变到下一个点。
+    /// Change shape: 1 = step (square), 0 = linear ramp to the next point.
     pub shape: i32,
-    /// 拍号分子（有拍号信息时为 Some）。
+    /// Time signature numerator (Some when time signature info exists).
     pub numerator: Option<u32>,
-    /// 拍号分母（有拍号信息时为 Some）。
+    /// Time signature denominator (Some when time signature info exists).
     pub denominator: Option<u32>,
 }
 
@@ -487,14 +450,9 @@ pub struct ReaperTempoEnvelope {
     pub points: Vec<ReaperTempoEnvelopePoint>,
 }
 
-/// 解析 TEMPOENVEX `PT` 行第 4 个值（slowcurv）中打包的拍号。
-///
-/// REAPER 将拍号编码为 `denom_base * 1000 + (num_base + num - 1)`：
-/// - 分母基值：65 = 全音符(1)，131 = 2 分音符(2)，262 = 4 分音符(4)，
-///   524 = 8 分音符(8)，1048 = 16 分音符(16)，2097 = 32 分音符(32)，
-///   4194 = 64 分音符(64)，8388 = 128 分音符(128)；
-/// - 分子基值按分母依次为 537 / 73 / 145 / 289 / 577 / 153 / 305 / 609。
-/// 参见 https://wiki.cockos.com/wiki/index.php/RPR_GetSetEnvelopeState
+/// Parses the time signature packed in the 4th value (slowcurv) of a TEMPOENVEX `PT` line:
+/// `denom_base * 1000 + (num_base + num - 1)`; the base tables are in the design notes.
+/// See https://wiki.cockos.com/wiki/index.php/RPR_GetSetEnvelopeState
 fn parse_tempo_env_time_signature(slow_curv: f64) -> Option<(u32, u32)> {
     let value = slow_curv.round() as i64;
     if value <= 0 {
@@ -529,7 +487,7 @@ fn parse_tempo_env_time_signature(slow_curv: f64) -> Option<(u32, u32)> {
                 .map(|(_, nb)| *nb)
                 .unwrap_or(0);
             let numerator = (num_part - num_base + 1).clamp(1, 32) as u32;
-            // 仅接受 HiFiShifter 支持的分母集合。
+            // Accept only the denominators HiFiShifter supports.
             if matches!(denominator, 1 | 2 | 4 | 8 | 16 | 32) {
                 return Some((numerator, denominator));
             }
@@ -538,41 +496,28 @@ fn parse_tempo_env_time_signature(slow_curv: f64) -> Option<(u32, u32)> {
     None
 }
 
-// ─── Take 包络 u 域换算（唯一转换点） ──────────────────────────────────────
+// ─── Take envelope u domain conversion (the single conversion point) ─────────
 //
-// u = **播放时间 × |PLAYRATE|**，u = 0 落在 take 的**入点**（不是媒体文件起点）。
-//
-// 【真机实测（REAPER 7.85，2026-11-17）】判据是渲染后按窗反推的音高：
-//
-// - `SOFFS 2` 的 take 上写 `u = 2.0 / 2.5` ⇒ 渲染恒定 440 Hz（点落在片段之外）；
-//   同一份几何改写成 `u = 0 / 0.5` ⇒ 立刻出现 +12 半音斜坡。**SOFFS 不进坐标**。
-// - `SECTION STARTPOS 3 LENGTH 3` + `SOFFS 1` 上写 `u = 0.5 / 1.0` ⇒ 斜坡落在播放
-//   0.5–1.0 s。**STARTPOS 不进坐标**。
-// - 倒放（`MODE 3`/`MODE 2`）上写镜像的媒体时间不生效，写 `u = 0.25 / 0.75` 才在
-//   播放 0.25–0.75 s 出现斜坡。**方向不进坐标**（u 是播放顺序）。
-// - 改 `SOFFS` 或执行宿主的倒放切换后，chunk 里的 `PT` 时间**一字不动**。
-//
-// ⇒ 导出端不得加 `SOFFS`、不得做倒放镜像；导入端照 `PT` 原值采样。唯一未实测的是
-// 非线性拉伸标记下的分段映射，而写回路径对带拉伸标记的 take 一律拒绝。
-// 若将来实测推翻该结论，只需修正这两个函数。
+// u = playback time x |PLAYRATE|, with u = 0 at the take's entry point (not the media file
+// start). SOFFS, STARTPOS and the reverse direction do not enter the coordinate; measured on
+// REAPER 7.85 (see the design notes). If a later measurement overturns this, only the two
+// functions below need to change.
 
-/// take 播放时间 u（× 速率）→ item 相对时间线秒。
-///
-/// 保留为设计文档指定的"唯一转换点"反向函数（导入端按帧 t→u 采样，故当前
-/// 无直接调用者；u 域结论被 REAPER 实测推翻时，u↔t 的整体翻转只改这里）。
-#[allow(dead_code)] // 有意保留：与 `item_time_to_take_env_u` 配对，翻转 u↔t 时只改这一处。
+/// Take playback time u (x rate) to item-relative timeline seconds: the inverse of the single
+/// conversion point (no direct caller; the importer samples per frame t to u).
+#[allow(dead_code)] // kept on purpose: paired with `item_time_to_take_env_u`, flip u/t only here.
 #[inline]
 pub fn take_env_u_to_item_time(u: f64, take_rate: f64) -> f64 {
     u / take_rate.max(1e-6)
 }
 
-/// item 相对时间线秒 → take 播放时间 u（导出反向换算同用此点）。
+/// Item-relative timeline seconds to take playback time u (export uses this point as well).
 #[inline]
 pub fn item_time_to_take_env_u(item_time: f64, take_rate: f64) -> f64 {
     item_time * take_rate.max(0.0)
 }
 
-// ─── 块解析器 ───
+// ─── block parser ───
 
 const ENVELOPE_TYPES: &[&str] = &[
     "ENVSEG",
@@ -605,7 +550,7 @@ impl Block {
     }
 }
 
-/// 从原始文本行构建嵌套块结构（对应 C# ReaperBlock 构造函数）。
+/// Builds the nested block structure from raw text lines (matches the C# ReaperBlock constructor).
 fn parse_blocks(lines: &[String]) -> Block {
     let root = Block {
         lines: Vec::new(),
@@ -642,7 +587,7 @@ fn parse_blocks(lines: &[String]) -> Block {
         let first_char = line.chars().next().unwrap_or(' ');
 
         if first_char == '<' {
-            // 开始新块
+            // Start a new block
             let new_block = Block {
                 lines: vec![line],
                 children: Vec::new(),
@@ -650,19 +595,19 @@ fn parse_blocks(lines: &[String]) -> Block {
             // push onto stack
             stack.push(new_block);
         } else if first_char == '>' {
-            // 关闭当前块
+            // Close the current block
             if stack.len() > 1 {
                 let mut finished = stack.pop().unwrap();
                 finished.lines.push(line);
                 stack.last_mut().unwrap().children.push(finished);
             }
         } else {
-            // 普通行，添加到当前块
+            // Ordinary line, add to the current block
             stack.last_mut().unwrap().lines.push(line);
         }
     }
 
-    // 收集所有剩余未关闭的块
+    // Collect all remaining unclosed blocks
     while stack.len() > 1 {
         let finished = stack.pop().unwrap();
         stack.last_mut().unwrap().children.push(finished);
@@ -671,11 +616,10 @@ fn parse_blocks(lines: &[String]) -> Block {
     stack.pop().unwrap_or(root)
 }
 
-// ─── 文本分割 ───
+// ─── text splitting ───
 
-/// 宽松解码一行并跳过空白行。RPP 结构行是 ASCII，媒体路径 / NAME 等字段
-/// 可能来自第三方生成器的非 UTF-8 编码（latin1 等）：整行丢弃会让 item
-/// 无声源可导入；替换式解码只影响展示文本，不会破坏块结构。
+/// Decodes a line leniently and skips blank lines (structural lines are ASCII; paths / NAME may
+/// be non-UTF-8: replacing decode never breaks the block structure).
 fn push_lossy_line(raw: &[u8], lines: &mut Vec<String>) {
     if raw.is_empty() {
         return;
@@ -687,7 +631,7 @@ fn push_lossy_line(raw: &[u8], lines: &mut Vec<String>) {
     }
 }
 
-/// Reaper 使用两种分隔符：\r\n（.rpp 文件）和 \0（剪贴板数据）。
+/// Reaper uses two separators: \r\n (.rpp files) and \0 (clipboard data).
 fn split_lines(data: &[u8]) -> Vec<String> {
     let mut lines = Vec::with_capacity(data.len() / 40);
     let mut start = 0;
@@ -703,9 +647,9 @@ fn split_lines(data: &[u8]) -> Vec<String> {
                 push_lossy_line(&data[start..i], &mut lines);
             }
             start = i + 2;
-            i += 1; // 跳过 \n
+            i += 1; // skip \n
         } else if data[i] == 0x0A {
-            // 单独的 \n
+            // A lone \n
             if i > start {
                 push_lossy_line(&data[start..i], &mut lines);
             }
@@ -719,7 +663,7 @@ fn split_lines(data: &[u8]) -> Vec<String> {
     lines
 }
 
-// ─── Token 解析辅助 ───
+// ─── token parsing helpers ───
 
 fn split_tokens(line: &str) -> Vec<&str> {
     line.split([' ', '\t']).filter(|s| !s.is_empty()).collect()
@@ -728,9 +672,8 @@ fn split_tokens(line: &str) -> Vec<&str> {
 fn parse_double(s: &str) -> f64 {
     s.parse::<f64>()
         .ok()
-        // 拒绝非有限值（"inf"/"NaN"/"-inf"）：畸形 RPP 里的 POSITION/LENGTH/
-        // SOFFS 若携带 inf/NaN 会静默污染下游几何运算（缓存 key、环绕数学、
-        // 序列化往返），统一回退 0.0。
+        // Reject non-finite values ("inf"/"NaN"/"-inf"): they would silently pollute downstream
+        // geometry (cache keys, wrap-around math, serialization), so fall back to 0.0.
         .filter(|v| v.is_finite())
         .unwrap_or(0.0)
 }
@@ -755,29 +698,17 @@ fn parse_hex_byte(s: &str) -> u8 {
     u8::from_str_radix(s, 16).unwrap_or(0)
 }
 
-/// 解析 FADEIN/FADEOUT 参数（不做任何长度归一化）。
-///
-/// REAPER 的 fade 数组中同时携带「手动淡化长度」与「自动交叉淡化长度」：
-/// - 索引 1：手动淡化的长度（始终存在，是用户手动设置/持久保存的值）；
-/// - 索引 2：自动交叉淡化的长度（仅在自动标记开启时有意义，通常等于与相邻
-///   item 的重叠量）；
-/// - 倒数第 3 个参数（0 基索引 len-3）为 1 时表示「自动交叉淡化」生效
-///   （见 reaper_fade_is_auto）。
-///
-/// ⚠️ 本函数不再把“有效长度”覆写到索引 1（旧实现会据此丢失手动长度）。
-/// 要取手动 / 自动 / 有效长度，请分别使用：
-/// reaper_fade_manual_length_sec / reaper_fade_auto_length_sec /
-/// reaper_fade_effective_length_sec。
+/// Parses FADEIN/FADEOUT parameters without any length normalisation. The array carries both the
+/// manual fade length (index 1) and the auto crossfade length (index 2); use
+/// `reaper_fade_manual_length_sec`, `reaper_fade_auto_length_sec` and
+/// `reaper_fade_effective_length_sec` to read them (see the design notes).
 fn parse_fade_array(tokens: &[&str]) -> Vec<f64> {
     parse_double_array(tokens)
 }
 
-/// 判断某条 FADEIN/FADEOUT 是否被 REAPER 标记为「自动（交叉淡化）淡化」。
-///
-/// REAPER 在 fade 数组“倒数第 3 个参数”（0 基索引 len-3，与 parse_fade_array
-/// 使用同一 selector）写入标记：为 1 时该淡化由 REAPER 自动生成并跟踪与相邻
-/// item 的重叠量（如拖动重叠形成的自动交叉淡化），其真实长度位于第 3 个参数
-/// （索引 2）；为 0 时是普通手动淡化（长度位于第 2 个参数，索引 1）。
+/// Whether a FADEIN/FADEOUT is marked by REAPER as an auto (crossfade) fade: the mark is the
+/// third-from-last parameter (same selector as parse_fade_array); 1 = auto (real length at index
+/// 2), 0 = ordinary manual fade (length at index 1).
 pub fn reaper_fade_is_auto(values: &[f64]) -> bool {
     if values.len() < 4 {
         return false;
@@ -786,10 +717,8 @@ pub fn reaper_fade_is_auto(values: &[f64]) -> bool {
     values.get(selector_idx).copied().unwrap_or(0.0).round() as i32 == 1
 }
 
-/// 读取 fade 数组中的“手动淡化长度”（索引 1）。
-///
-/// REAPER 的 fade 数组中索引 1 始终保存用户手动设置/持久保存的淡化长度；
-/// 即使当前有自动交叉淡化生效，这个手动值也会被保留，供自动淡化移除后恢复。
+/// Reads the manual fade length (index 1), kept even while an auto crossfade is active so it can
+/// be restored after the auto fade is removed.
 pub fn reaper_fade_manual_length_sec(values: &[f64]) -> f64 {
     if values.len() >= 2 {
         values[1]
@@ -799,9 +728,8 @@ pub fn reaper_fade_manual_length_sec(values: &[f64]) -> f64 {
     .max(0.0)
 }
 
-/// 读取 fade 数组中的“自动交叉淡化长度”（索引 2；仅自动标记开启时有意义）。
-///
-/// 非自动淡化返回 0；自动淡化时索引 2 通常是该 item 与相邻 item 的重叠量。
+/// Reads the auto crossfade length (index 2; meaningful only with the auto mark); 0 for a
+/// non-auto fade, otherwise usually the overlap with the neighbouring item.
 pub fn reaper_fade_auto_length_sec(values: &[f64]) -> f64 {
     if reaper_fade_is_auto(values) {
         values.get(2).copied().unwrap_or(0.0).max(0.0)
@@ -810,10 +738,8 @@ pub fn reaper_fade_auto_length_sec(values: &[f64]) -> f64 {
     }
 }
 
-/// 计算 fade 数组的“有效淡化长度”。
-///
-/// 与应用模型一致：自动交叉淡化生效（>0）时取自动长度，否则取手动长度。
-/// 用于淡化的存在性判断（take vs item 优先级、音量包络兜底等）。
+/// Computes the effective fade length: the auto length when the auto crossfade is active (> 0),
+/// else the manual length; used for existence checks (take vs item priority, ...).
 pub fn reaper_fade_effective_length_sec(values: &[f64]) -> f64 {
     let auto = reaper_fade_auto_length_sec(values);
     if auto > 1e-9 {
@@ -823,22 +749,14 @@ pub fn reaper_fade_effective_length_sec(values: &[f64]) -> f64 {
     }
 }
 
-/// 读取 fade 数组的 REAPER 浮点形状 id 与曲率（D_FADEINDIR，[-1,1]）。
-///
-/// - 索引 0：形状（浮点；整数 0..6 为标准七预设，小数变体如 1.1/5.1
-///   是官方开发者帖确认的扩展编码 —— 1.1→内部形状 7（等功率）、
-///   5.1→内部形状 6（锐利 S 曲线）），原样透传；
-/// - 索引 1：手动淡化长度；索引 2：自动交叉淡化长度（见上方辅助函数）；
-/// - 索引 3：形状镜像值（与索引 0 同步写出，如 `FADEIN 5.1 … 0 5.1 …`），
-///   解析时仅作索引 0 缺失时的回退；
-/// - 倒数第 3 位：自动交叉淡化 selector（见 reaper_fade_is_auto）；
-/// - 索引 5：曲率 D_FADEINDIR ∈ [-1, 1]（用户示例工程里淡入 0.25 /
-///   淡出 0.35 落在此槽）；
-/// - 索引 6：第二曲率参数 D_FADEINDIR2（语义未公开，暂不消费）。
+/// Reads the REAPER float shape id and curvature (D_FADEINDIR, [-1, 1]) of a fade array: index 0
+/// shape (passed through, fractional variants are extended encodings), index 3 shape mirror
+/// (fallback only), index 5 curvature, index 6 second curvature (undocumented, not consumed);
+/// layout details in the design notes.
 pub fn reaper_fade_shape_dir(values: &[f64]) -> (f64, f64) {
     let mut shape = values.first().copied().unwrap_or(0.0);
     if values.len() >= 4 && (shape == 0.0 || !shape.is_finite()) {
-        // 索引 0 缺失或异常时回退到镜像槽。
+        // Fall back to the mirror slot when index 0 is missing or invalid.
         shape = values[3];
     }
     if !shape.is_finite() {
@@ -848,7 +766,7 @@ pub fn reaper_fade_shape_dir(values: &[f64]) -> (f64, f64) {
     (shape, dir.clamp(-1.0, 1.0))
 }
 
-/// 解析可能带引号的路径字符串
+/// Parses a path string that may be quoted
 fn parse_path_string(tokens: &[&str]) -> String {
     if tokens.len() < 2 {
         return String::new();
@@ -866,7 +784,7 @@ fn parse_path_string(tokens: &[&str]) -> String {
     result.trim().trim_matches('"').to_string()
 }
 
-/// 解析 SM 行中以 "+" 分隔的 stretch marker 数组
+/// Parses the "+"-separated stretch marker array of an SM line
 fn parse_stretch_markers(tokens: &[&str]) -> Vec<ReaperStretchMarker> {
     let mut markers = Vec::new();
     let mut buffer: Vec<f64> = Vec::new();
@@ -896,14 +814,14 @@ fn parse_stretch_markers(tokens: &[&str]) -> Vec<ReaperStretchMarker> {
     markers
 }
 
-// ─── 公开解析 API ───
+// ─── public parsing API ───
 
-/// 解析 Reaper 工程文件（.rpp）
+/// Parses a REAPER project file (.rpp)
 pub fn parse_rpp_file(path: &Path) -> Result<ReaperData, String> {
     let data = std::fs::read(path).map_err(|e| format!("Failed to read file: {}", e))?;
     let mut result = parse_bytes(&data)?;
 
-    // 更新文件路径（将相对路径拼接为绝对路径）
+    // Update file paths (join relative paths to absolute)
     if let Some(folder) = path.parent() {
         update_source_paths(&mut result, folder);
     }
@@ -911,12 +829,12 @@ pub fn parse_rpp_file(path: &Path) -> Result<ReaperData, String> {
     Ok(result)
 }
 
-/// 解析 Reaper 剪贴板数据（字节数组，使用 \0 分隔）
+/// Parses REAPER clipboard data (byte array, \0 separated)
 pub fn parse_clipboard_bytes(data: &[u8]) -> Result<ReaperData, String> {
     parse_bytes(data)
 }
 
-/// 通用解析函数
+/// Generic parse function
 fn parse_bytes(data: &[u8]) -> Result<ReaperData, String> {
     let lines = split_lines(data);
     if lines.is_empty() {
@@ -941,7 +859,7 @@ fn update_source_paths(data: &mut ReaperData, folder: &Path) {
     }
 }
 
-// ─── 块到数据结构的转换 ───
+// ─── block to data structure conversion ───
 
 fn parse_data_block(block: &Block) -> ReaperData {
     let mut data = ReaperData::default();
@@ -950,7 +868,7 @@ fn parse_data_block(block: &Block) -> ReaperData {
     let mut cumulative_track_offset: usize = 0;
     let mut pending_offset: usize = 0;
 
-    // 扫描当前块的直接行，提取 TEMPO
+    // Scan the direct lines of the current block for TEMPO
     for line in &block.lines {
         let tokens = split_tokens(line);
         if tokens.is_empty() {
@@ -1027,7 +945,7 @@ fn parse_data_block(block: &Block) -> ReaperData {
                     data.tracks.push(t);
                 }
             }
-            // 解析跳过的轨道数（TRACKSKIP N ...）
+            // Parse the number of skipped tracks (TRACKSKIP N ...)
             let skip_n = child
                 .lines
                 .first()
@@ -1048,7 +966,7 @@ fn parse_data_block(block: &Block) -> ReaperData {
         }
     }
 
-    // 如果顶层没有 track/item，尝试递归查找
+    // If there is no track/item at the top level, search recursively
     if data.tracks.is_empty() {
         for child in &block.children {
             let nested = parse_data_block(child);
@@ -1111,7 +1029,7 @@ fn parse_item_block(block: &Block) -> ReaperItem {
         match key.as_str() {
             "POSITION" if tokens.len() >= 2 => {
                 item.position = parse_double(tokens[1]);
-                // 双时基（原生 `POSITION <sec> <qn>`）：第二值为 QN。
+                // Dual time base (native `POSITION <sec> <qn>`): the second value is QN.
                 if tokens.len() >= 3 {
                     item.position_qn = Some(parse_double(tokens[2]));
                 }
@@ -1185,15 +1103,12 @@ fn parse_item_block(block: &Block) -> ReaperItem {
         }
     }
 
-    // 将 stretch markers 转换为 stretch segments（存储在 item 上）
+    // Convert stretch markers into stretch segments (stored on the item)
     item.stretch_markers = raw_markers;
 
-    // 处理 SOURCE 子块：按顺序分配给 default_take 和各 take。
-    //
-    // 行式 take 布局（无 <TAKE> 子块）中，每个 take 的包络块与其 SOURCE 块
-    // 一样都是 ITEM 的直属子块，归属由文档序决定：SOURCE 开启该 take 的
-    // 包络上下文（REAPER 写出顺序恒为 take 标量行 → SOURCE → 包络块；
-    // 空 take 也有 <SOURCE EMPTY>）。首 SOURCE 之前出现的包络归默认 take。
+    // SOURCE sub-blocks are assigned in order to default_take and each take. In the line take
+    // layout (no <TAKE> sub-block) envelope blocks are direct ITEM children like SOURCE: a SOURCE
+    // opens that take's envelope context; envelopes before the first SOURCE go to the default take.
     let mut source_idx: isize = -1;
     let mut env_targets_default = true;
     let mut env_explicit_idx = 0usize;
@@ -1219,9 +1134,8 @@ fn parse_item_block(block: &Block) -> ReaperItem {
             if is_envelope_type(bt) {
                 let envelope = parse_envelope_block(child);
                 if env_targets_default || env_explicit_idx >= item.takes.len() {
-                    // ITEM 直属包络块 = 默认 take 的包络（REAPER 语义，
-                    // pitch_test.rpp 的 item 级 PITCHENV 即此形态）。
-                    // 不再晋升到 item 级混流——活跃 take 判定由导入端统一执行。
+                    // An ITEM-level envelope block = the default take's (REAPER semantics);
+                    // the active take decision is made by the importer.
                     item.default_take.envelopes.push(envelope);
                 } else {
                     item.takes[env_explicit_idx].envelopes.push(envelope);
@@ -1290,7 +1204,7 @@ fn parse_take_block(block: &Block) -> ReaperTake {
             take.source = Some(parse_source_block(child));
         } else if let Some(ref bt) = block_type {
             if is_envelope_type(bt) {
-                // TAKE 块内的包络块属于该 take（PITCHENV/VOLENV/PANENV/MUTEENV）。
+                // Envelope blocks inside a TAKE block belong to that take.
                 take.envelopes.push(parse_envelope_block(child));
             }
         }
@@ -1326,7 +1240,7 @@ fn parse_source_block(block: &Block) -> ReaperSource {
             "LENGTH" if tokens.len() >= 2 => {
                 source.section_length_sec = Some(parse_double(tokens[1]));
             }
-            // ─── MIDI 源 ───
+            // ─── MIDI source ───
             "HASDATA" if tokens.len() >= 3 => {
                 midi_ticks_per_qn = tokens[2].parse::<u32>().unwrap_or(960);
             }
@@ -1366,7 +1280,7 @@ fn parse_source_block(block: &Block) -> ReaperSource {
         }
     }
 
-    // 组装 MIDI 源数据
+    // Assemble the MIDI source data
     if source.source_type.eq_ignore_ascii_case("MIDI") && !midi_events.is_empty() {
         source.midi_source = Some(ReaperMidiSourceData {
             ticks_per_qn: midi_ticks_per_qn,
@@ -1375,13 +1289,13 @@ fn parse_source_block(block: &Block) -> ReaperSource {
         });
     }
 
-    // 处理 SECTION 类型的嵌套 SOURCE
+    // Handle nested SOURCE of the SECTION type
     if source.source_type.eq_ignore_ascii_case("SECTION") {
         for child in &block.children {
             if child.block_type().as_deref() == Some("SOURCE") {
                 let inner = parse_source_block(child);
                 source.file_path = inner.file_path;
-                // MODE 信息来自外层 SECTION；仅补齐内部 SOURCE 的其它字段。
+                // MODE comes from the outer SECTION; only the other inner SOURCE fields are filled.
                 if source.section_start_sec.is_none() {
                     source.section_start_sec = inner.section_start_sec;
                 }
@@ -1432,7 +1346,7 @@ fn parse_tempo_envelope_block(block: &Block) -> ReaperTempoEnvelope {
         let position_sec = parse_double(tokens[1]).max(0.0);
         let bpm = parse_double(tokens[2]);
         let shape = parse_int(tokens[3]);
-        // 拍号打包在第 4 个值（slowcurv）中；无第 4 个值时继承前一点的拍号。
+        // Time signature packed in the 4th value (slowcurv); without it the previous one applies.
         let (numerator, denominator) = if tokens.len() >= 5 {
             match parse_tempo_env_time_signature(parse_double(tokens[4])) {
                 Some(ts) => (Some(ts.0), Some(ts.1)),
@@ -1599,8 +1513,8 @@ fn push_reaper_source(out: &mut Vec<u8>, source: &ReaperSource) {
     push_reaper_token(out, ">".to_string());
 }
 
-/// 单时基包络块（.rpp / TRACK 块 / ITEM·TAKE 直属包络）：
-/// `<TYPE>` + ACT/VIS/LANEHEIGHT/ARM/DEFSHAPE 头 + PT。
+/// Single time base envelope block (.rpp / TRACK block / ITEM/TAKE envelope): `<TYPE>` +
+/// ACT/VIS/LANEHEIGHT/ARM/DEFSHAPE header + PT.
 pub fn push_reaper_envelope_plain(out: &mut Vec<u8>, env: &ReaperEnvelope) {
     push_reaper_token(out, format!("<{}", env.env_type));
     if !env.act.is_empty() {
@@ -1619,9 +1533,9 @@ pub fn push_reaper_envelope_plain(out: &mut Vec<u8>, env: &ReaperEnvelope) {
     push_reaper_token(out, ">".to_string());
 }
 
-/// 剪贴板 ENVSEG 轨道包络段（对齐 REAPERMedia 样例形态）：
-/// `<ENVSEG <TYPE>` + SEG_RANGE（4 值双时基）+ PT（8 值双时基），无其它头。
-/// 坐标/QN 值由导出方预算后存入 points / seg_range，此处原样写出。
+/// Clipboard ENVSEG track envelope segment (REAPERMedia sample form): `<ENVSEG <TYPE>` +
+/// SEG_RANGE (4-value dual time base) + PT (8-value dual time base), no other header. Coordinates
+/// and QN values are precomputed by the exporter and written as is.
 pub fn push_reaper_envelope_clipboard_segment(out: &mut Vec<u8>, env: &ReaperEnvelope) {
     push_reaper_token(out, format!("<ENVSEG {}", env.env_type));
     if let Some(range) = env.seg_range.as_ref() {
@@ -1664,7 +1578,7 @@ fn push_reaper_take(out: &mut Vec<u8>, take: &ReaperTake, is_item_default: bool)
     if let Some(source) = take.source.as_ref() {
         push_reaper_source(out, source);
     }
-    // take 包络位于 SOURCE 之后（REAPER 正典块序，pitch_test.rpp 同构）。
+    // Take envelopes follow SOURCE (REAPER canonical block order).
     for envelope in &take.envelopes {
         push_reaper_envelope_plain(out, envelope);
     }
@@ -1672,8 +1586,8 @@ fn push_reaper_take(out: &mut Vec<u8>, take: &ReaperTake, is_item_default: bool)
 
 fn push_reaper_item(out: &mut Vec<u8>, item: &ReaperItem) {
     push_reaper_token(out, "<ITEM".to_string());
-    // 原生 REAPER 剪贴板为双时基：`POSITION <sec> <qn>` / `LENGTH <sec> <qn>`
-    //（QN 按 Tempo Map 积分；样例 ClipboardData/20260908-025849）。
+    // The native clipboard is dual time base: `POSITION <sec> <qn>` / `LENGTH <sec> <qn>` (QN by
+    // tempo map integral).
     match item.position_qn {
         Some(qn) => push_reaper_token(
             out,
@@ -1712,8 +1626,8 @@ fn push_reaper_item(out: &mut Vec<u8>, item: &ReaperItem) {
     push_reaper_array(out, "FADEOUT", &item.fade_out);
     push_reaper_int_array(out, "MUTE", &item.mute);
     push_reaper_token(out, format!("SEL {}", if item.selected { 1 } else { 0 }));
-    // default take（= ITEM 直属包络的归属者）先行，随后各显式 TAKE 块；
-    // 各 take 的包络由 push_reaper_take 写在其 SOURCE 之后。
+    // The default take (owner of the ITEM-level envelopes) goes first, then each explicit TAKE
+    // block; take envelopes are written after their SOURCE by push_reaper_take.
     push_reaper_take(out, &item.default_take, true);
     for take in &item.takes {
         push_reaper_take(out, take, false);
@@ -1753,11 +1667,11 @@ pub fn serialize_reaper_clipboard(data: &ReaperData, as_track_data: bool) -> Vec
         }
         for envelope in &track.envelopes {
             if as_track_data {
-                // TRACK 块内：常规包络块（完整头 + 单时基 PT）。
+                // Inside a TRACK block: regular envelope block (full header + single time base PT).
                 push_reaper_envelope_plain(&mut out, envelope);
             } else {
-                // 剪贴板条目数据：ENVSEG 轨道包络段（REAPER 复制 item 时
-                // 携带其上轨道包络的原生形态，见 REAPERMedia 样例）。
+                // Clipboard entry data: ENVSEG track envelope segments (native form carried when
+                // REAPER copies an item).
                 push_reaper_envelope_clipboard_segment(&mut out, envelope);
             }
         }

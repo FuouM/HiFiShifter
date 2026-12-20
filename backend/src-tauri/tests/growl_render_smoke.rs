@@ -1,7 +1,6 @@
-//! 真实模型冒烟：怒音曲线必须真的改变送往声码器的谐波支。
-//!
-//! 这不是全量导出回归，而是防止"参数已经接进 UI/渲染键，却在 DSP 分支里
-//! 被吞掉"的假接线。测试只在模型可用时运行；CI/开发机没有模型时跳过。
+//! Real-model smoke test: the growl curve must actually change the harmonic branch sent to the
+//! vocoder (guards against a parameter wired to UI/render keys but swallowed in the DSP branch).
+//! Runs only when the model is available; skipped otherwise.
 
 use hifishifter_kernel::renderer::chain::hifigan_chain;
 use hifishifter_kernel::renderer::{ClipProcessContext, ClipProcessor};

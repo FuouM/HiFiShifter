@@ -12,36 +12,29 @@ use super::types::LiveGainFrame;
 use super::types::LiveGainRampState;
 use super::util::clamp11;
 
-/// 快照切换时新旧渲染的交叉淡化时长（毫秒）。
-///
-/// 【为什么按时间而不是固定帧数】固定 256 帧在 44.1k 只有 5.8ms，在 48k 更短。
-/// 新旧渲染之间可能存在直流 / 相位 / 增益差（编辑后重渲染必然如此），太短的
-/// 淡化遮不住，残留台阶就是咔哒。20ms 足以把这类差异摊平，又短到听不出
-/// "两段叠在一起"。
+/// Crossfade length (ms) between old and new renders at a snapshot switch. Time-based, not a
+/// fixed frame count (see the design notes): 20 ms hides DC / phase / gain differences.
 const SNAPSHOT_XFADE_MS: f32 = 20.0;
 
-/// 冻结（等待渲染）时的淡出、以及恢复出声时的淡入时长（毫秒）。
-///
-/// 未就绪时若硬切到数字静音，就是一次教科书式的爆音 —— 而这恰恰是"每 6s
-/// 一次杂音"里最响的那一类。用一小段淡出把**已经播出的内容**收尾，恢复时
-/// 再用同样长度淡入。
+/// Fade-out length (ms) on freeze (waiting for render) and fade-in length on resume. A hard cut
+/// to digital silence is a textbook pop, so the already-played content is faded out briefly
+/// and faded in again with the same length on resume.
 const WAIT_RAMP_MS: f32 = 5.0;
 
-/// 拖动静态增益时的线性斜坡时长（毫秒）。
-///
-/// 与 WAIT_RAMP_MS 同量级：足够消除阶跃，又短到听不出“滞后”。跨音频块精确
-/// 保持总时长（见 LiveGainRampState::gain_at）。
+/// Linear ramp length (ms) for static gain drags: same order as WAIT_RAMP_MS, long enough to
+/// remove steps, short enough to avoid audible lag. The total length is kept exactly across
+/// audio blocks (see LiveGainRampState::gain_at).
 const LIVE_GAIN_RAMP_MS: f32 = 5.0;
 
-/// 毫秒 → 帧数（至少 1 帧，避免斜坡长度为 0 时退化成硬切）。
+/// Milliseconds to frames (at least 1, so a zero-length ramp does not degrade to a hard cut).
 #[inline]
 fn ms_to_frames(ms: f32, sample_rate: u32) -> usize {
     ((ms / 1000.0) * sample_rate.max(1) as f32).round().max(1.0) as usize
 }
 
 /// Unsigned 16-bit silence level (0x8000), keeping the waveform centered.
-// u16 输出格式的静音样本（f32 0.0 → i16/u16 中点）。pub 供 engine.rs 的
-// panic 恢复路径复用，保证与正常静音同值（32767 会产生 1 LSB 阶跃）。
+// Silence sample of the u16 output format (f32 0.0 maps to the i16/u16 midpoint). `pub` so
+// engine.rs's panic recovery reuses it (32767 would give a 1 LSB step).
 pub(crate) const U16_SILENCE: u16 = 32768;
 
 /// Map a [-1, 1] sample to unsigned 16-bit with 0x8000 as the zero point.
@@ -55,19 +48,17 @@ pub(crate) struct SnapshotTransitionState {
     current_snapshot: Option<Arc<EngineSnapshot>>,
     fade_from_snapshot: Option<Arc<EngineSnapshot>>,
     fade_remaining_frames: usize,
-    /// 本次交叉淡化的**总**帧数（按采样率换算），`fade_remaining_frames` 的初值。
+    /// **Total** frames of this crossfade (by sample rate); initial `fade_remaining_frames`.
     fade_total_frames: usize,
-    /// 冻结前最后一个"就绪"块的尾部样本（立体声交错）。
-    ///
-    /// 【为什么要留这一小段】冻结时不能硬切到静音。把刚播出的尾部按斜坡收到 0
-    /// 一次，是标准的"停止去咔哒"手法；它**不是**播放陈旧内容 —— 位置不推进、
-    /// 也绝不使用编辑前的旧快照。见 `mix_into_scratch_stereo` 的冻结分支。
+    /// Tail samples (interleaved stereo) of the last ready block before the freeze. Ramped to 0
+    /// once on freeze instead of a hard cut; this is not stale playback (position does not advance,
+    /// the pre-edit snapshot is never used). See the freeze branch of `mix_into_scratch_stereo`.
     hold_tail: Vec<f32>,
-    /// `hold_tail` 是否有效（false 时冻结直接输出静音）。
+    /// Whether `hold_tail` is valid (false: freeze outputs silence directly).
     hold_valid: bool,
-    /// 恢复淡入已完成的帧数。
+    /// Frames of the resume fade-in already done.
     resume_done_frames: usize,
-    /// 恢复淡入的总帧数（0 表示当前不在恢复中）。
+    /// Total frames of the resume fade-in (0 = not resuming).
     resume_total_frames: usize,
 }
 
@@ -91,23 +82,17 @@ impl TrackMeterScratch {
     }
 }
 
-/// RT 侧登记、meter 线程输出的故障码。
-///
-/// 【为什么要有它】cpal 的流错误回调与 `catch_unwind` 的 panic 分支都在**音频
-/// 线程**上执行。若在那里直接 `log::error!`，就会取全局日志限流锁、再取 stderr
-/// 锁并写管道 —— 而这条路恰好在音频已经出问题时才会走，tee 线程一旦阻塞、
-/// 管道写满，音频线程就被拖住，把一次故障放大成一次卡死。因此回调里**只写一个
-/// 原子量**，字符串与 I/O 全部留给 meter 线程（它本就是为此存在的，见本模块
-/// 顶部对 `TrackMeterBus` 的说明）。
+/// Fault code registered on the RT side and logged by the meter thread. Audio thread: write
+/// one atomic only, never log or do I/O there (see the design notes).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum RtFault {
-    /// f32 流的音频回调 panic。
+    /// Audio callback panic on an f32 stream.
     PanicF32,
-    /// i16 流的音频回调 panic。
+    /// Audio callback panic on an i16 stream.
     PanicI16,
-    /// u16 流的音频回调 panic。
+    /// Audio callback panic on a u16 stream.
     PanicU16,
-    /// cpal 上报的流错误。
+    /// Stream error reported by cpal.
     StreamError,
 }
 
@@ -131,7 +116,7 @@ impl RtFault {
         }
     }
 
-    /// meter 线程上的日志文本。
+    /// Log text produced on the meter thread.
     pub(crate) fn log_message(self) -> &'static str {
         match self {
             Self::PanicF32 => "AudioEngine: panic in audio callback (f32); silencing output",
@@ -152,13 +137,13 @@ pub(crate) struct TrackMeterBus {
     slots: Vec<AtomicU32>,
     generation: AtomicU64,
     /// Position of the block that entered "transport waiting for render"
-    /// （原地等待后台渲染：位置冻结、静音输出，0 = none）。
+    /// (waiting in place for the background render: position frozen, silent output, 0 = none).
     /// Drained + logged by the meter thread.
     transport_wait_pos: AtomicU64,
     /// Position of the last block that rendered silence while a clip was
     /// still pending synthesis. Debug aid, drained by the meter thread.
     pending_pos: AtomicU64,
-    /// RT 侧登记的故障码（0 = 无）；见 [`RtFault`]。Drained + logged by the
+    /// Fault code registered on the RT side (0 = none); see [`RtFault`]. Drained + logged by the
     /// meter thread.
     rt_fault: AtomicU64,
 }
@@ -174,12 +159,12 @@ impl TrackMeterBus {
         }
     }
 
-    /// RT 侧：登记一次故障。**不分配、不加锁、不写 I/O** —— 只有一次原子写。
+    /// RT side: registers a fault. **No allocation, no lock, no I/O**: a single atomic write.
     pub(crate) fn record_rt_fault(&self, fault: RtFault) {
         self.rt_fault.store(fault.code(), Ordering::Relaxed);
     }
 
-    /// meter 线程：取走故障码（取走即清零，同一次故障只记一条日志）。
+    /// Meter thread: takes the fault code (cleared on take, so one fault logs once).
     pub(crate) fn take_rt_fault(&self) -> Option<RtFault> {
         RtFault::from_code(self.rt_fault.swap(0, Ordering::Relaxed))
     }
@@ -223,13 +208,10 @@ impl TrackMeterBus {
     }
 }
 
-/// 在绝对帧处采样一条自动化曲线。
-///
-/// **越界语义 = hold-last**（保持末值）。这是渲染侧
-/// `renderer::chain::sample_curve_at_abs_sec` 的对照实现：两者处理同一条
-/// `breath_gain` 曲线（预览走本函数、导出走 chain 的那个），越界语义必须一致，
-/// 否则会出现"预览保持末值、导出弹回默认增益"的分裂听感。
-/// 由 `renderer::chain` 的一致性测试跨模块调用，故为 `pub(crate)`。
+/// Samples an automation curve at an absolute frame. **Out of range = hold-last.** Counterpart
+/// of the render side's `renderer::chain::sample_curve_at_abs_sec`: both handle the same
+/// `breath_gain` curve, so out-of-range semantics must agree or preview and export diverge.
+/// `pub(crate)` because the `renderer::chain` consistency test calls it.
 pub(crate) fn sample_automation_curve(
     curve: Option<&[f32]>,
     abs_frame: u64,
@@ -258,7 +240,7 @@ pub(crate) fn sample_automation_curve(
     a + (b - a) * frac
 }
 
-/// 线性平衡式声像：center 保持两声道均为 1.0，硬左/硬右时关闭对侧声道。
+/// Linear-balance pan: center keeps both channels at 1.0; hard left/right mutes the other side.
 #[inline]
 fn pan_gains(pan: f32) -> (f32, f32) {
     let pan = pan.clamp(-1.0, 1.0);
@@ -269,19 +251,16 @@ fn pan_gains(pan: f32) -> (f32, f32) {
     }
 }
 
-/// 采样动态（DYN）曲线在绝对帧处的增益。
+/// Gain of the dynamics (DYN) curve at an absolute frame: `gain = target / max(original, floor)`
+/// (both in the ratio domain), with guards:
+/// - **no curve** -> 1.0 (the track group does not use dynamics);
+/// - **no original baseline** (analysis not ready) -> 1.0, never invent a gain;
+/// - original below the silence floor -> denominator clamped, gain **bounded** (content-free
+///   frames not amplified); attenuation / silence still apply (see `compute_dyn_gain`);
+/// - target is the `DYN_FOLLOW_ORIG` sentinel -> 1.0 (defensive: curves are resolved at assembly,
+///   see `resolve_dyn_sentinels_for_audio`).
 ///
-/// 语义：`增益 = 目标电平 / max(原声电平, 静音下限)`（两者同处倍率域），
-/// 并带三类保护 ——
-/// - **曲线不存在** → 1.0（该轨道组根本没在用动态）；
-/// - **原声基线不存在**（分析未就绪）→ 1.0，绝不凭空造增益；
-/// - 原声低于静音下限 → 分母钳到下限，增益**有界**（不放大无内容帧）；衰减/
-///   静音照常生效（见 `compute_dyn_gain`）；
-/// - 目标为 `DYN_FOLLOW_ORIG` 哨兵 → 1.0（**防御性兜底**：正常路径下曲线已在
-///   装配期解析（见 `resolve_dyn_sentinels_for_audio`），引擎不该再看到哨兵）。
-///
-/// 采样规则与 volume/pan 完全一致（`sample_automation_curve`，越界钳制到末值），
-/// 保证三者在同一时间轴上对齐。
+/// Sampling matches volume/pan (`sample_automation_curve`), so all three align on one timeline.
 #[inline]
 fn dyn_gain_at(
     clip: &EngineClip,
@@ -302,21 +281,20 @@ fn dyn_gain_at(
     if target_curve.is_none_or(|c| c.is_empty()) {
         return 1.0;
     }
-    // 用 DYN 专用采样器：越界回落到"沿用原声"哨兵，而不是持有末值 ——
-    // 否则用户画的最后一个目标电平会被 hold 到曲线尽头，对后续所有音频
-    // 逐帧强加同一个目标电平（末点污染）。
+    // DYN-specific sampler: out of range falls back to the follow-original sentinel, not the last
+    // value, or the last drawn target would be held to the end of the curve (last-point pollution).
     let target = hifishifter_kernel::renderer::common_params::sample_dyn_curve_at_frame(
         target_curve,
         abs_frame,
         clip.src.sample_rate,
         clip.dyn_curve_frame_period_ms,
     );
-    // 哨兵：沿用原声，不做任何改变（无需再采样原声曲线）。
+    // Sentinel: follow the original, no change (no need to sample the original curve).
     if target < 0.0 {
         return 1.0;
     }
-    // 基线缺失（或空曲线）时不得推导增益：采样器的兜底默认值只是占位，
-    // 拿它去算 目标 / 兜底 会产生一个凭空的增益（曾表现为 max gain）。
+    // With a missing (or empty) baseline derive no gain: the sampler's fallback is a placeholder,
+    // and target / fallback would invent a gain (once seen as max gain).
     let Some(orig_curve) = orig_curve.filter(|c| !c.is_empty()) else {
         return 1.0;
     };
@@ -325,16 +303,15 @@ fn dyn_gain_at(
         abs_frame,
         clip.src.sample_rate,
         clip.dyn_curve_frame_period_ms,
-        // 0.0 = "该帧无基线数据"（与 DYN_FOLLOW_ORIG 同名不同域：这是分母侧）。
-        // 不能用 DYN_SILENCE_FLOOR：那会让"无数据帧"被当成无内容帧，于是任何
-        // 超过 −60 dBFS 的目标都被读成放大请求而被拒绝 —— 曲线在基线缺口处
-        // 会静默失效。
+        // 0.0 = "no baseline data for this frame" (denominator side). Not DYN_SILENCE_FLOOR, which
+        // would treat data-less frames as content-free and reject any target above -60 dBFS as an
+        // amplification request, silently disabling the curve at baseline gaps.
         0.0,
     );
     hifishifter_kernel::renderer::common_params::compute_dyn_gain(target, orig)
 }
 
-/// 对一帧 PCM 应用共通音量/声像/动态自动化。
+/// Applies the common volume / pan / dynamics automation to one PCM frame.
 #[cfg(test)]
 #[inline]
 fn apply_mix_automation(clip: &EngineClip, abs_frame: u64, l: f32, r: f32) -> (f32, f32) {
@@ -379,9 +356,9 @@ fn apply_mix_automation_with_live(
     (l * gain * left_gain, r * gain * right_gain)
 }
 
-/// Take 声道模式的实时采样映射（与离线 `condition_take_channels` 语义一致）。
-/// 仅用于**源 PCM** 读取路径；Swap/MonoLeft/MonoRight 是纯平面选择，
-/// MonoMix 为每样本一次加法 —— 均为零分配。
+/// Realtime sample mapping of the Take channel mode (same semantics as offline
+/// `condition_take_channels`). Only for the **source PCM** path; zero allocation (plane selects,
+/// MonoMix is one add per sample).
 fn apply_take_channel_mode(
     left: f32,
     right: f32,
@@ -399,8 +376,8 @@ fn apply_take_channel_mode(
     }
 }
 
-/// 采样 clip 在 local 帧处的原始 PCM（不含 gain/fade，但含 volume/pan 自动化）。
-/// 返回 None 表示该帧应静音（越界、leading silence 等）。
+/// Samples the clip's raw PCM at a local frame (no gain/fade, but with volume/pan automation).
+/// None means the frame is silent (out of range, leading silence, ...).
 #[cfg(test)]
 #[inline]
 fn sample_clip_pcm(clip: &EngineClip, local: u64, local_adj: f64) -> Option<(f32, f32)> {
@@ -419,7 +396,7 @@ fn sample_clip_pcm_with_live(
     let raw = if let Some(ref rendered) = clip.rendered_pcm {
         let idx = (local as usize) * 2;
         if idx + 1 >= rendered.len() {
-            // rendered_pcm 存在但越界时返回静音
+            // rendered_pcm exists but out of range: silence
             None
         } else {
             let mut left = rendered[idx];
@@ -440,15 +417,14 @@ fn sample_clip_pcm_with_live(
             Some((left, right))
         }
     } else {
-        // 若该 clip 需要合成（pitch edit）但尚未渲染完成，按调用约定渲染分支
-        // 已经返回；此处仅处理“无需合成，直接采样源 PCM”的路径。
+        // A clip needing synthesis but not yet rendered has already returned in the render branch
+        // (calling convention); only "no synthesis, sample source PCM" is handled here.
         let src_frame_f = local_adj * clip.playback_rate;
         let src_frame = src_frame_f.round();
 
-        // ── Loop（循环源）：对整个媒体缓冲做模运算回绕 ─────────────────────
-        // 语义：src(t) = floor_mod(anchor ± t·rate, D)。正放从 source_start
-        // 向上、倒放从 source_end 向下；越过文件边界后环绕到另一侧继续 ——
-        // 即"循环原始音频文件"（对齐 REAPER 的 Loop source 行为）。
+        // -- Loop: modulo wrap over the whole media buffer --
+        // src(t) = floor_mod(anchor ± t*rate, D): forward from source_start upward, reversed from
+        // source_end downward, wrapping at the file boundary (REAPER Loop source behaviour).
         if let Some(anchor) = clip.loop_anchor_frame {
             let total = clip.src.frames.max(1) as i64;
             let idx_i = if clip.reversed {
@@ -529,15 +505,15 @@ fn sample_clip_pcm_with_live(
     })
 }
 
-/// RT 侧一次试听帧播放所需的借用。
+/// Borrows needed by the RT side to play one preview frame.
 pub(crate) struct LiveGainPlayback<'a> {
     pub(crate) frame: &'a LiveGainFrame,
     pub(crate) ramp: &'a mut LiveGainRampState,
 }
 
 impl LiveGainRampState {
-    /// 快照换代：把 current 重置成新快照的权威增益。只在 worker 发布新快照后
-    /// 的第一块发生，且不做任何分配。
+    /// Snapshot generation change: resets current to the new snapshot's authoritative gain. Only
+    /// on the first block after the worker publishes a snapshot; no allocation.
     fn prepare(&mut self, snap: &EngineSnapshot) {
         let ptr = snap as *const EngineSnapshot as usize;
         if ptr == self.snapshot_ptr {
@@ -559,12 +535,10 @@ impl LiveGainRampState {
         }
     }
 
-    /// 推进一帧并返回本帧实际使用的增益。
-    ///
-    /// 【中途换目标的语义】斜坡进行中（remaining > 0）来的新目标**不打断**当前段：
-    /// 先走完手头这段 5ms（落到旧目标），下一帧再从那里对新目标起一段。于是目标
-    /// 变化的生效延迟最多一段 5ms —— 拖动试听下不可闻；remaining 跨块保留，总时长
-    /// 不会因为分块而被拉长。
+    /// Advances one frame and returns the gain used. A new target arriving mid-ramp
+    /// (remaining > 0) does **not** interrupt the current segment: it finishes its 5 ms (landing on
+    /// the old target) and the next segment starts from there, so the delay is at most 5 ms
+    /// (inaudible when dragging); `remaining` is kept across blocks.
     #[inline]
     fn gain_at(&mut self, index: usize, target: f32, sample_rate: u32) -> f32 {
         if !self.enabled || index >= self.current.len() {
@@ -664,15 +638,13 @@ fn mix_snapshot_clips_into_scratch_with_live(
             .and_then(|frame| frame.fades.get(clip_index))
             .and_then(|fade| fade.as_ref());
 
-        // 淡出（端点锁定 + 内容耗尽收缩）：
-        // - 端点锁定：N 帧区间的最后一帧（clip 末帧）进度恰为 1 → 增益精确
-        //   0。旧公式 `1-remain/N` 让末帧进度停在 1-1/N，对“先慢后快”
-        //   曲线（e<1）留下 (1/N)^e 级增益阶跃 → Click。
-        // - 内容耗尽：深拉伸（播放速率 0.3~0.5）的 clip 被拉长到超出源窗口
-        //   时，源内容会在淡出区之前/内部耗尽（sample_clip_pcm 返回 None）。
-        //   若直接静音，会在增益还很大时硬切（与曲线形状无关）。处理：
-        //   淡出区间收缩为 [E-N, L]（E=内容末端），内容末端之后按淡出增益
-        //   保持末帧衰减 —— 全程无阶跃。
+        // Fade-out (endpoint lock + content-exhausted shrink):
+        // - Endpoint lock: the last frame of the N-frame range has progress exactly 1, so gain is
+        //   exactly 0 (the old `1-remain/N` left a (1/N)^e step for e<1 curves: a click).
+        // - Content exhausted: a deeply stretched clip (rate 0.3..0.5) can run out of source
+        //   before/inside the fade zone (sample_clip_pcm returns None); silencing then hard-cuts at
+        //   high gain. The fade range shrinks to [E-N, L] (E = content end) and the last frame
+        //   decays by the fade gain after E: no steps.
         let fade_in_frames = live_fade
             .map(|fade| fade.fade_in_frames)
             .unwrap_or(clip.fade_in_frames);
@@ -685,9 +657,9 @@ fn mix_snapshot_clips_into_scratch_with_live(
             Some(end) if end < default_zone_start => end.saturating_sub(fade_out_frames),
             _ => default_zone_start,
         };
-        // 淡化应用收口在内核 fade_curves::ClipFade（帧中心淡入、端点锁定淡出、
-        // 内容耗尽收缩），与导出（mixdown.rs）逐位同源 —— "预览 ≠ 导出"那类漂移
-        // 在这里结构上不可能再发生。逐帧不变的参数在循环外构造一次。
+        // Fades are applied through the kernel's fade_curves::ClipFade (frame-center fade-in,
+        // endpoint-locked fade-out, content-exhausted shrink), bit-identical with export
+        // (mixdown.rs), so preview/export drift cannot recur. Per-frame constants are built once.
         let fade_in_lut = live_fade
             .and_then(|fade| fade.fade_in_lut.as_deref())
             .map(|lut| lut.as_slice())
@@ -735,14 +707,11 @@ fn mix_snapshot_clips_into_scratch_with_live(
             let Some((l, r)) =
                 sample_clip_pcm_with_live(clip, local, local_adj, live_dyn, live_volume)
             else {
-                // 内容耗尽：淡出激活时保持末帧内容按淡出增益继续衰减（E
-                // 处及其后增益从 ~1 平滑走到 0），杜绝“增益还很大时内容
-                // 硬切”的 Click。淡出未激活时维持越界静音语义。
-                // 【判据必须与 fade_zone_start 同源】两者都读**生效**淡出
-                // （`fade_out_frames`，含实时拖拽覆盖）。此前这里读持久
-                // `clip.fade_out_frames`，实时把淡出拖到 0 时会以满增益保持
-                // 末帧（恒定偏移），实时拖出淡出而持久为 0 时会在增益高位
-                // 硬切（Click）。
+                // Content exhausted: with the fade active, hold the last frame decaying by the fade
+                // gain (~1 to 0 from E), avoiding a hard cut at high gain; inactive keeps the
+                // out-of-range silence. The criterion must share its source with fade_zone_start:
+                // both read the **effective** fade-out (`fade_out_frames`, incl. live drag),
+                // not the persistent `clip.fade_out_frames`.
                 if fade_out_frames > 0
                     && local >= fade_zone_start
                     && local < clip.length_frames
@@ -788,9 +757,9 @@ fn mix_snapshot_clips_into_scratch_with_live(
     }
 }
 
-/// 估算 clip 内容末端（输出帧域，第一个"无内容"帧；deep-stretch 等造成
-/// 内容不足时 < clip.length_frames）。`None` = 内容不会在此 clip 内耗尽
-/// （repeat / Loop 回绕 / 内容覆盖整条 clip）。
+/// Estimates the clip's content end (output frame domain, the first "no content" frame; below
+/// clip.length_frames when e.g. deep stretch leaves too little content). `None` = content does
+/// not run out inside this clip (repeat / Loop wrap / content covers the clip).
 fn clip_content_end_frame(clip: &EngineClip) -> Option<u64> {
     if clip.repeat {
         return None;
@@ -799,7 +768,7 @@ fn clip_content_end_frame(clip: &EngineClip) -> Option<u64> {
         return None;
     }
     if let Some(pcm) = clip.rendered_pcm.as_ref() {
-        // 合成（pitch edit）clip：渲染缓冲即内容源。
+        // Synthesized (pitch edit) clip: the render buffer is the content source.
         return Some((pcm.len() / 2) as u64);
     }
     let window = clip.src_end_frame.saturating_sub(clip.src_start_frame);
@@ -811,9 +780,9 @@ fn clip_content_end_frame(clip: &EngineClip) -> Option<u64> {
     } else {
         1.0
     };
-    // 映射：src_frame = round((local + offset) * rate)，内容为 src 域 [0, window)。
-    // 首个越界帧 ≈ window/rate - offset（±1 帧误差由主循环 hold 兜底）。
-    // offset 为负（前导静音，snapshot 的既有约定）时内容末端应后移 |offset|。
+    // Mapping: src_frame = round((local + offset) * rate), content in src domain [0, window).
+    // First out-of-range frame ~ window/rate - offset (+-1 frame is covered by the main loop's
+    // hold). A negative offset (leading silence, snapshot convention) shifts the end by |offset|.
     let end = ((window as f64) / rate).floor() as u64;
     let offset = clip.local_src_offset_frames;
     Some(if offset >= 0 {
@@ -825,8 +794,8 @@ fn clip_content_end_frame(clip: &EngineClip) -> Option<u64> {
 
 fn snapshot_has_pending_clip(snap: &EngineSnapshot, pos0: u64, pos1: u64) -> bool {
     snap.clips.iter().any(|clip| {
-        // 0 增益是合法静音（试听可以从 0 拉起来），不得因为“未渲染”把
-        // 传输层卡进 play_start_wait。真正需要等的是会出声的 clip。
+        // 0 gain is legal silence (preview can be raised from 0): it must not park the transport in
+        // play_start_wait for "not rendered"; only clips that sound need waiting.
         if clip.gain == 0.0 || !clip.needs_synthesis || clip.rendered_pcm.is_some() {
             return false;
         }
@@ -875,7 +844,7 @@ fn render_snapshot_window_with_live(
         meter,
         live,
     );
-    // 试听只叠加在实时播放混音上；导出/离线路径不经过本函数（二者直接读 PCM）。
+    // Preview only overlays the realtime mix; export / offline paths skip this function.
     hifishifter_kernel::midi_preview::mix_into_interleaved(
         scratch.as_mut_slice(),
         &snap.midi_preview,
@@ -900,14 +869,14 @@ fn blend_snapshot_windows_in_place(
         let from_gain = 1.0 - t;
         let to_gain = t;
         let base = frame * 2;
-        // 在 current_and_out 内部完成读取与复写
+        // Read and rewrite happen inside current_and_out
         current_and_out[base] = from[base] * from_gain + current_and_out[base] * to_gain;
         current_and_out[base + 1] =
             from[base + 1] * from_gain + current_and_out[base + 1] * to_gain;
     }
 }
 
-/// 记住一个就绪块的尾部 `ramp_frames` 帧，供冻结时淡出收尾。
+/// Remembers the last `ramp_frames` frames of a ready block, for the fade-out on freeze.
 fn record_hold_tail(scratch: &[f32], hold: &mut Vec<f32>, ramp_frames: usize) {
     let frames = scratch.len() / 2;
     let n = frames.min(ramp_frames);
@@ -915,10 +884,8 @@ fn record_hold_tail(scratch: &[f32], hold: &mut Vec<f32>, ramp_frames: usize) {
     hold.extend_from_slice(&scratch[(frames - n) * 2..]);
 }
 
-/// 冻结时把上一块的尾部按线性斜坡收到 0，写进本块（本块原本已清零）。
-///
-/// `hold` 比块短时，斜坡只覆盖开头部分，其余保持静音 —— 那正是想要的：
-/// 淡出结束后就是静音。
+/// On freeze, ramps the previous block's tail linearly to 0 into this block (already zeroed).
+/// If `hold` is shorter than the block, the ramp covers only the start and the rest stays silent.
 fn apply_hold_tail_fade_out(scratch: &mut [f32], hold: &[f32], valid: bool) {
     if !valid {
         return;
@@ -929,7 +896,7 @@ fn apply_hold_tail_fade_out(scratch: &mut [f32], hold: &[f32], valid: bool) {
     if n == 0 {
         return;
     }
-    // 取 `hold` 的**末尾** n 帧（最接近冻结时刻的内容）。
+    // Take the **last** n frames of `hold` (closest to the freeze instant).
     let src_base = (hold_frames - n) * 2;
     for f in 0..n {
         let t = (f as f32 + 0.5) / n as f32;
@@ -940,9 +907,8 @@ fn apply_hold_tail_fade_out(scratch: &mut [f32], hold: &[f32], valid: bool) {
     }
 }
 
-/// 冻结恢复后，按斜坡把本块从 0 拉到 1。
-///
-/// `done` 是此前已完成的帧数，`total` 是斜坡总长。返回更新后的 `done`。
+/// After a freeze, ramps this block from 0 to 1. `done` = frames done earlier, `total` = ramp
+/// length; returns the updated `done`.
 fn apply_resume_fade_in(scratch: &mut [f32], done: usize, total: usize) -> usize {
     if total == 0 {
         return 0;
@@ -1009,11 +975,9 @@ fn mix_into_scratch_stereo(
         scratch.resize(frames * 2, 0.0);
     }
 
-    // 【诊断期间必须静音】见 hifishifter_kernel::diagnostics_busy 的模块说明。
-    //
-    // 零已经在上面的 fill/resize 里写过，这里只补上位置推进 —— **不停钟**：播放头
-    // 照常走，用户看到的是"没有声音"而不是"卡住了"。推进必须走同一条
-    // advance_playback_position，否则诊断结束后位置会跳。
+    // Must be silent during diagnostics (see hifishifter_kernel::diagnostics_busy).
+    // Zeros were already written by the fill/resize above; only advance the position (the clock
+    // keeps running), through the same advance_playback_position or the position jumps afterwards.
     if hifishifter_kernel::diagnostics_busy::active() {
         if is_playing.load(Ordering::Relaxed) {
             advance_playback_position(frames, is_playing, position_frames, duration_frames);
@@ -1037,16 +1001,15 @@ fn mix_into_scratch_stereo(
         .unwrap_or(0);
     if current_ptr != 0 && current_ptr != snap_ptr {
         transition.fade_from_snapshot = transition.current_snapshot.take();
-        // 淡化长度按**时间**换算（见 `SNAPSHOT_XFADE_MS`），而不是固定帧数：
-        // 固定 256 帧在不同设备采样率下时长不同，且在 48k 下更短。
+        // Fade length comes from **time** (see `SNAPSHOT_XFADE_MS`), not a fixed frame count.
         transition.fade_total_frames = ms_to_frames(SNAPSHOT_XFADE_MS, snap.sample_rate);
         transition.fade_remaining_frames = transition.fade_total_frames;
     }
     transition.current_snapshot = Some(snap.clone());
 
     meter.reset(snap.track_ids.len());
-    // 试听帧只在它引用的快照仍是当前快照时生效。Arc::ptr_eq 比“按 id 查表”
-    // 便宜，而且天然阻止旧手势的帧套到换代后的新快照上。
+    // A preview frame applies only while its snapshot is still current. Arc::ptr_eq is cheaper
+    // than an id lookup and keeps old-gesture frames off a newer snapshot.
     let live_frame = live_gain.load_full();
     let live = if Arc::ptr_eq(&live_frame.snapshot, &snap) {
         Some(LiveGainPlayback {
@@ -1066,27 +1029,22 @@ fn mix_into_scratch_stereo(
         live,
     );
 
-    // ── 原地等待渲染（Case A + Case B 统一）──────────────────────────────
-    // 引擎快照是唯一真相，本回调是其**纯函数**：
-    //   - 窗口未就绪（覆盖该位置的 Clip 尚在渲染）→ 冻结：保持 is_playing、
-    //     不推进位置、静音输出，并丢弃 xfade 来源，等待期间绝不播放编辑前的
-    //     陈旧内容；
-    //   - 窗口就绪 → 正常推进并出声。
-    // 因此等待的解除无需任何主动信号：渲染线程把结果发布给引擎
-    // （`RenderedClipsChanged`）→ worker 换入新快照 → 本判定在下一个音频块
-    // 自动通过，播放随之开始/继续 —— 既等价于"关闭后台预渲染时先渲染完再
-    // 起播"，又无需阻塞、无需用户手动重按播放。
+    // -- wait in place for render (Case A + B unified) --
+    // The engine snapshot is the single truth and this callback is a **pure function** of it:
+    //   - window not ready (a covering Clip still renders) -> freeze: keep is_playing, do not
+    //     advance, output silence, drop the xfade source, never play pre-edit stale content;
+    //   - window ready -> advance and sound normally.
+    // Releasing the wait needs no signal: the render thread publishes `RenderedClipsChanged`, the
+    // worker swaps in a new snapshot, and the next audio block passes the check and plays.
     if !current_ready {
         play_start_wait.store(true, Ordering::Relaxed);
         transition.fade_from_snapshot = None;
         transition.fade_remaining_frames = 0;
-        // 【绝不硬切到数字静音】`scratch` 此刻已是全零（未就绪窗口不会混音），
-        // 直接返回就是一次满幅跳变 → 爆音。这里把**上一块已播出的尾部**按
-        // 5ms 斜坡收到 0 再返回；恢复出声时由 `apply_resume_fade_in` 对称淡入。
-        //
-        // 【这不是"播放陈旧内容"】只重放刚播过的那几毫秒并把它收到 0，是标准的
-        // "停止去咔哒"手法：位置不推进，也绝不使用编辑前的旧快照 —— 那才是本
-        // 分支注释所禁止的事。
+        // Never hard-cut to digital silence: `scratch` is all zeros here, so returning directly is
+        // a full-scale jump (a pop). Ramp the **tail of the previous block** to 0 over 5 ms first;
+        // `apply_resume_fade_in` fades in symmetrically on resume. This is not stale playback:
+        // only the last few ms are replayed, position does not advance, and the pre-edit
+        // snapshot is never used.
         let ramp = ms_to_frames(WAIT_RAMP_MS, snap.sample_rate);
         apply_hold_tail_fade_out(scratch, &transition.hold_tail, transition.hold_valid);
         transition.hold_valid = false;
@@ -1100,15 +1058,13 @@ fn mix_into_scratch_stereo(
     }
     play_start_wait.store(false, Ordering::Relaxed);
 
-    // 到达此处 current_ready 必为 true（未就绪窗口已在上方冻结早退）。
-    // 旧实现"fade-from 快照就绪而当前快照未就绪时播陈旧内容推进"的分支随
-    // 无条件冻结的引入而不可达，已删除：等待期间绝不播放编辑前的陈旧内容。
+    // current_ready is always true here (an unready window froze above).
 
     if let Some(from_snapshot) = transition.fade_from_snapshot.as_ref() {
         let from_ready =
             render_snapshot_window(frames, from_snapshot, pos0, pos1, scratch_fade_from, None);
         if from_ready && transition.fade_remaining_frames > 0 {
-            // 直接就地混合，删掉极其耗时的 scratch.clone()
+            // Mix in place, no costly scratch.clone()
             blend_snapshot_windows_in_place(
                 scratch.as_mut_slice(),
                 scratch_fade_from.as_slice(),
@@ -1119,14 +1075,14 @@ fn mix_into_scratch_stereo(
                 transition.fade_remaining_frames.saturating_sub(frames);
         }
         if !from_ready || transition.fade_remaining_frames == 0 {
-            // fade-from 未就绪（陈旧内容绝不参与出声）或交叉淡化已完成：
-            // 结束过渡，后续块按当前快照推进。
+            // fade-from not ready (stale content never sounds) or the crossfade is done: end the
+            // transition, later blocks advance on the current snapshot.
             transition.fade_from_snapshot = None;
             transition.fade_remaining_frames = 0;
         }
     }
 
-    // 冻结恢复后的淡入：必须**在**交叉淡化之后，否则会被淡化重新拉回非零电平。
+    // Resume fade-in after a freeze: must come **after** the crossfade, or it is pulled non-zero.
     if transition.resume_total_frames > 0 {
         let done = apply_resume_fade_in(
             scratch.as_mut_slice(),
@@ -1135,16 +1091,16 @@ fn mix_into_scratch_stereo(
         );
         transition.resume_done_frames = done;
         if done == 0 {
-            // 斜坡走完：清掉总长，否则下一个块会从 0 再淡入一次。
+            // Ramp finished: clear the total, or the next block fades in from 0 again.
             transition.resume_total_frames = 0;
         }
     }
 
-    // 节拍器与实际出声的块同步叠加：未播放 / 冻结等待的静音块已在上方早退，
-    // 到达此处必然出声。
+    // The metronome overlays with the sounding block: silent (not playing / frozen) blocks
+    // returned early above.
     metro_voices.mix(scratch, metro, pos0, pos1, snap.sample_rate);
 
-    // 记住本块尾部，供下一次冻结时淡出收尾。
+    // Remember this block's tail for the next freeze fade-out.
     record_hold_tail(
         scratch.as_slice(),
         &mut transition.hold_tail,
@@ -1152,12 +1108,10 @@ fn mix_into_scratch_stereo(
     );
     transition.hold_valid = true;
 
-    // 写出前的最后一道防线：净化 NaN / ±Inf 并夹到 [-1,1]。
-    //
-    // 【为什么必须在这里】`clamp11` 用的是 `f32::clamp`，遇 NaN 返回 NaN
-    // （不 panic、也不净化）。实时输出路径上只要有一个 NaN 泄漏到设备缓冲，
-    // 就是一次满量程爆音；声码器的 STFT/ISTFT 与 ONNX 推理都存在产生 NaN 的
-    // 路径。放在混音之后、节拍器之后，覆盖全部三种输出格式（f32/i16/u16）。
+    // Last line of defence before output: sanitize NaN / +-Inf and clamp to [-1,1]. `clamp11`
+    // uses `f32::clamp`, which returns NaN for NaN; one NaN leaking into the device buffer is a
+    // full-scale pop (vocoder STFT/ISTFT and ONNX inference can produce NaN). Placed after mix and
+    // metronome, covering all three output formats (f32/i16/u16).
     hifishifter_kernel::seam::sanitize_finite_in_place(scratch.as_mut_slice());
 
     advance_playback_position(frames, is_playing, position_frames, duration_frames);
@@ -1340,8 +1294,7 @@ pub(crate) fn render_callback_u16(
     }
 
     if !is_playing.load(Ordering::Relaxed) {
-        // 与正常静音路径同一常量（32768）：panic 恢复路径若用 u16::MAX/2
-        // （=32767）会在切换瞬间产生 1 LSB 的可闻阶跃。
+        // Same constant as the normal silence path (32768); u16::MAX/2 would give a 1 LSB step.
         data.fill(U16_SILENCE);
         return;
     }

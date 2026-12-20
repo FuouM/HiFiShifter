@@ -15,8 +15,8 @@ fn multi_take_export_uses_reaper_takevolpan_layout() {
         Some("C:/audio/a.wav".to_string()),
     );
     if let Some(clip) = timeline.clips.iter_mut().find(|clip| clip.id == clip_id) {
-        // 直接写投影字段后必须 sync：takes 是磁盘/导出权威，
-        // 否则 normalize_takes 会用陈旧 Take 覆盖这些值。
+        // Sync after writing projection fields: takes are the export authority, or
+        // normalize_takes overwrites them with stale Takes.
         let mut second = clip.active_take().clone();
         second.id = crate::state::new_id("take");
         second.name = "Second".to_string();
@@ -29,10 +29,10 @@ fn multi_take_export_uses_reaper_takevolpan_layout() {
     let export = build_reaper_clipboard(&timeline, &[clip_id], &BTreeMap::new()).unwrap();
     let parsed = parse_for_test(&export.bytes);
     let item = &parsed.tracks[0].items[0];
-    // Item 默认 take：VOLPAN <trim> <pan> <take volume> <pan law>。
+    // Item default take: VOLPAN <trim> <pan> <take volume> <pan law>.
     assert_eq!(item.default_take.vol_pan.len(), 4);
     assert!((item.default_take.vol_pan[2] - 0.75).abs() < 1e-9);
-    // 显式 take：TAKEVOLPAN <pan> <take volume> <pan law>，默认音量 1。
+    // Explicit take: TAKEVOLPAN <pan> <take volume> <pan law>, default volume 1.
     assert_eq!(item.takes.len(), 1);
     assert_eq!(item.takes[0].vol_pan.len(), 3);
     assert_eq!(item.takes[0].vol_pan[0], 0.0);
@@ -52,9 +52,8 @@ fn multi_take_export_preserves_rates_and_nonzero_active_index() {
         Some("C:/audio/a.wav".to_string()),
     );
     if let Some(clip) = timeline.clips.iter_mut().find(|clip| clip.id == clip_id) {
-        // takes = [Rates(1.0), Second(1.0)]；随后把 Clip 级倍率设为 2.0，
-        // 并给第二个 take 自身速率 1.5（组合有效速率 3.0），再把 active
-        // 切到第二个 take —— 覆盖“active 非首位 + 非 1 速率”的导出路径。
+        // takes = [Rates(1.0), Second(1.0)]; then clip rate 2.0, second take rate 1.5 (combined
+        // 3.0), and active switched to the second take (active not first + non-1 rate path).
         let mut second = clip.active_take().clone();
         second.id = crate::state::new_id("take");
         second.name = "Second".to_string();
@@ -72,11 +71,11 @@ fn multi_take_export_preserves_rates_and_nonzero_active_index() {
     let export = build_reaper_clipboard(&timeline, &[clip_id], &BTreeMap::new()).unwrap();
     let parsed = parse_for_test(&export.bytes);
     let item = &parsed.tracks[0].items[0];
-    // active take（Second）作为 default take：PLAYRATE = clip 级 × take 自身。
+    // The active take (Second) is the default take: PLAYRATE = clip rate x take rate.
     assert_eq!(item.default_take.name, "Second");
     assert!((item.default_take.play_rate[0] - 3.0).abs() < 1e-9);
-    // 显式 TAKE 块只含非 active 的第一个 take，且不打 SEL 标记：
-    // 导入端在无 SEL 时回退 default_take，恰好还原 active 选择。
+    // Explicit TAKE blocks hold only the first non-active take, with no SEL mark (the importer
+    // falls back to default_take and restores the active choice).
     assert_eq!(item.takes.len(), 1);
     assert_eq!(item.takes[0].name, "Rates");
     assert!((item.takes[0].play_rate[0] - 2.0).abs() < 1e-9);
@@ -101,8 +100,8 @@ fn audio_clip_roundtrips_through_reaper_clipboard() {
         clip.gain = 0.8;
         clip.fade_in_sec = 0.01;
         clip.fade_out_sec = 0.02;
-        // 本测试考察普通裁剪 Clip 的往返，须显式关闭 add_clip 的
-        // 进程级默认 Loop；写完投影统一 sync 回 Take 权威数据。
+        // This test covers a plain trimmed Clip: turn off add_clip's process-level default Loop,
+        // then sync the projection back to the Take authority.
         clip.loop_enabled = false;
         clip.sync_take_from_flat();
     }
@@ -178,7 +177,7 @@ fn midi_clip_roundtrips_through_reaper_clipboard() {
             release_velocity: 0,
         }]);
         clip.source_path = None;
-        // MIDI 内容写在投影上，须 sync 回 Take 权威数据供导出读取。
+        // MIDI content is on the projection; sync it back for export.
         clip.sync_take_from_flat();
     }
 
@@ -223,8 +222,8 @@ fn looping_clip_roundtrips_loop_flag_and_section_window() {
     );
     if let Some(clip) = timeline.clips.iter_mut().find(|clip| clip.id == clip_id) {
         clip.duration_sec = Some(4.0);
-        // 循环窗口是媒体的一个子区间：导出必须用 SECTION 表达，
-        // 否则 REAPER 会在媒体末尾而不是窗口末尾回绕。
+        // The loop window is a sub-range of the media: export must use SECTION, or REAPER wraps
+        // at the media end instead of the window end.
         clip.source_start_sec = 1.0;
         clip.source_end_sec = 3.0;
         clip.playback_rate = 1.0;
@@ -239,12 +238,11 @@ fn looping_clip_roundtrips_loop_flag_and_section_window() {
     let item = &parsed.tracks[0].items[0];
     assert!(item.is_loop, "loop flag must be exported");
     let source = item.default_take.source.as_ref().unwrap();
-    // 正向 Loop = plain SOURCE + SOFFS（进入锚点）：
-    // REAPER 原生 Loop source 在整个媒体上回绕，无需 SECTION。
+    // Forward Loop = plain SOURCE + SOFFS (entry anchor): native Loop wraps over the whole media.
     assert_eq!(source.source_type, "WAVE");
     assert!((item.default_take.s_offs - 1.0).abs() < 1e-9);
 
-    // 非 Loop 的同窗口 clip 不应推断出 LOOP。
+    // A non-Loop clip with the same window must not infer LOOP.
     {
         let clip = timeline
             .clips
@@ -253,7 +251,7 @@ fn looping_clip_roundtrips_loop_flag_and_section_window() {
             .expect("clip exists");
         clip.loop_enabled = false;
         clip.length_sec = 2.0;
-        // 同步纪律：改写投影后必须写回 Take 权威数据。
+        // Sync discipline: write the projection back to the Take authority after changing it.
         clip.sync_take_from_flat();
     }
     let export2 =
@@ -270,8 +268,8 @@ fn looping_clip_roundtrips_loop_flag_and_section_window() {
 
 #[test]
 fn negative_soffs_silence_tail_roundtrips() {
-    // LENGTH 覆盖整个可见区间。导出必须逐字保留负 SOFFS 与 LOOP 0 ——
-    // 不得把静音尾巴推断成 LOOP，也不得把 SOFFS 钳到 0。
+    // LENGTH covers the whole visible range. Export must keep negative SOFFS and LOOP 0 verbatim
+    // (no inferring LOOP from a silent tail, no clamping SOFFS to 0).
     let mut timeline = TimelineState::default();
     let track_id = timeline.tracks[0].id.clone();
     let clip_id = timeline.add_clip(
@@ -304,8 +302,8 @@ fn negative_soffs_silence_tail_roundtrips() {
 
 #[test]
 fn reversed_clip_exports_the_host_own_mirror_encoding() {
-    // 倒放（非 Loop）：`MODE 3` + 镜像 `SOFFS = D − 正向终点` + `LENGTH = 跨度`。
-    // 夹具：媒体 10 s，正向窗口 [2, 5) ⇒ SOFFS = 10 − 5 = 5。
+    // Reverse (non-Loop): `MODE 3` + mirrored `SOFFS = D - forward end` + `LENGTH = span`.
+    // Fixture: media 10 s, forward window [2, 5) => SOFFS = 10 - 5 = 5.
     let mut timeline = TimelineState::default();
     let track_id = timeline.tracks[0].id.clone();
     let clip_id = timeline.add_clip(
@@ -342,13 +340,12 @@ fn reversed_clip_exports_the_host_own_mirror_encoding() {
     );
 }
 
-/// 【u 域是播放时间，不是媒体时间】源起点 30 s 的 clip：`SOFFS` 必须落在媒体
-/// 时间 30 s，而 PITCHENV 的点仍然从 `u = 0` 起、止于 `长度 × 速率`。补一个
-/// `SOFFS` 就整条平移（真机渲染实测确认）。
+/// The u domain is playback time, not media time: for a clip with source start 30 s, `SOFFS`
+/// sits at media time 30 s while PITCHENV points still run from `u = 0` to `length x rate`.
 #[test]
 fn pitch_envelope_stays_in_playback_time_when_the_source_starts_late() {
     let mut timeline = TimelineState::default();
-    // 音高曲线受根轨道 Compose 门控（`TimelineState::default()` 是关的）。
+    // Pitch curves are gated by the root track Compose (`TimelineState::default()` is off).
     timeline.tracks[0].compose_enabled = true;
     let root_id = timeline.tracks[0].id.clone();
     let clip_id = timeline.add_clip(
@@ -381,8 +378,8 @@ fn pitch_envelope_stays_in_playback_time_when_the_source_starts_late() {
         },
     );
 
-    // 【曲线要显式喂进来】`build_reaper_clipboard` 不会自己算参数线；缺省是
-    // `ClipExportCurves::default()`（没有音高 ⇒ 不写 PITCHENV）。
+    // Curves must be fed explicitly: `build_reaper_clipboard` does not compute parameter lines
+    // (default `ClipExportCurves::default()` = no pitch = no PITCHENV).
     let clip = timeline
         .clips
         .iter()
@@ -421,8 +418,8 @@ fn pitch_envelope_stays_in_playback_time_when_the_source_starts_late() {
 
 #[test]
 fn reversed_loop_clip_exports_whole_file_section_with_anchor() {
-    // 倒放 + Loop：SECTION 必须覆盖整个媒体文件（回绕域），
-    // SOFFS 承载倒放相位锚点：SOFFS = D − floor_mod(min(source_end, D), D)。
+    // Reverse + Loop: SECTION covers the whole media file (wrap domain); SOFFS carries the
+    // reverse phase anchor: SOFFS = D - floor_mod(min(source_end, D), D).
     let mut timeline = TimelineState::default();
     let track_id = timeline.tracks[0].id.clone();
     let clip_id = timeline.add_clip(
@@ -436,8 +433,8 @@ fn reversed_loop_clip_exports_whole_file_section_with_anchor() {
         clip.duration_sec = Some(4.0);
         clip.reversed = true;
         clip.loop_enabled = true;
-        // split 可能产生的环绕窗口（start > end）：引擎只按
-        // floor_mod(min(source_end, D), D) 取倒放锚点。
+        // Wrapped window from split (start > end): the engine only uses
+        // floor_mod(min(source_end, D), D) as the reverse anchor.
         clip.source_start_sec = 3.0;
         clip.source_end_sec = 1.0;
         clip.sync_take_from_flat();
@@ -448,7 +445,7 @@ fn reversed_loop_clip_exports_whole_file_section_with_anchor() {
     let item = &parsed.tracks[0].items[0];
     assert!(item.is_loop, "loop flag must be exported");
     let source = item.default_take.source.as_ref().unwrap();
-    // 宿主自己的编码：`MODE 3`（整份媒体 + 反向）+ 镜像 SOFFS。
+    // The host's own encoding: `MODE 3` (whole media + reverse) + mirrored SOFFS.
     assert_eq!(
         source.section_mode,
         hifishifter_kernel::take_geometry::SECTION_MODE_WHOLE_SOURCE
@@ -460,7 +457,7 @@ fn reversed_loop_clip_exports_whole_file_section_with_anchor() {
         Some(0.0),
         "MODE 3 下 STARTPOS 不参与解算，宿主自己写 0"
     );
-    // φ = mod(min(1, 4), 4) = 1 ⇒ SOFFS = 4 − 1 = 3，LENGTH = 回绕跨度 φ。
+    // phi = mod(min(1, 4), 4) = 1 => SOFFS = 4 - 1 = 3, LENGTH = wrap span phi.
     assert!(
         (item.default_take.s_offs - 3.0).abs() < 1e-9,
         "reverse anchor phase must round-trip, got {}",
@@ -472,17 +469,17 @@ fn reversed_loop_clip_exports_whole_file_section_with_anchor() {
         source.section_length_sec
     );
 
-    // 导入端按同一约定还原锚点：MODE 3 的轴是媒体总长 ⇒ anchor = D − SOFFS = 1 = φ。
+    // The importer restores the anchor by the same convention: anchor = D - SOFFS = 1 = phi.
     let anchor = 4.0 - item.default_take.s_offs;
     assert!((anchor - 1.0).abs() < 1e-9);
 }
 
-// ─── 参数线 → 包络导出 ───
+// ─── parameter lines to envelope export ───
 
 #[test]
 fn reaper_export_track_order_follows_display_order_after_drag() {
-    // 拖拽换序后导出：REAPER 剪贴板的 TRACK 顺序必须跟随显示顺序
-    //（tracks Vec 顺序，normalize_track_vec 不变式），而非轨道创建顺序。
+    // Export after drag reordering: the clipboard TRACK order follows display order (tracks Vec
+    // order, normalize_track_vec invariant), not creation order.
     let mut timeline = TimelineState::default();
     let track_a = timeline.tracks[0].id.clone();
     let track_b = timeline.add_track(Some("B".into()), None, None);
@@ -501,7 +498,7 @@ fn reaper_export_track_order_follows_display_order_after_drag() {
         Some("C:/audio/b.wav".into()),
     );
 
-    // 拖拽：B 移到最上。
+    // Drag: B moves to the top.
     timeline.move_track(&track_b, 0, None);
     assert_eq!(timeline.tracks[0].id, track_b, "Vec 顺序反映拖拽");
 
@@ -509,7 +506,7 @@ fn reaper_export_track_order_follows_display_order_after_drag() {
         build_reaper_clipboard(&timeline, &[clip_a, clip_b], &BTreeMap::new()).expect("export");
     let parsed = parse_for_test(&export.bytes);
     assert_eq!(parsed.tracks.len(), 2);
-    // 第一条 TRACK = 显示顺序第一的 B 轨道。
+    // The first TRACK = track B, first in display order.
     assert_eq!(
         parsed.tracks[0].items[0]
             .default_take
@@ -537,16 +534,16 @@ fn pitch_values(values: &[f32]) -> Vec<f32> {
 #[test]
 fn simplify_breakpoints_rules() {
     let fp = 0.005f64;
-    // 全默认（样本 == 默认值 1.0）→ 空表。
+    // All default (samples == default 1.0): empty table.
     let default_samples: Vec<(f64, f64)> = (0..400).map(|i| (i as f64 * fp, 1.0)).collect();
     assert!(simplify_breakpoints(&default_samples, 0.0, 2.0, 1.0, 0.005).is_empty());
-    // 平坦非默认 → 恰 2 端点。
+    // Flat non-default: exactly 2 endpoints.
     let flat: Vec<(f64, f64)> = (0..400).map(|i| (i as f64 * fp, 0.8)).collect();
     let out = simplify_breakpoints(&flat, 0.0, 2.0, 1.0, 0.005);
     assert_eq!(out.len(), 2);
     assert!(out[0].0.abs() < 1e-9 && (out[0].1 - 0.8).abs() < 1e-9);
     assert!((out[1].0 - 2.0).abs() < 1e-9);
-    // 线性斜线 → 恰 2 端点（中间点全在容差内的直线上）。
+    // Linear ramp: exactly 2 endpoints (middle points all lie on the line within tolerance).
     let line: Vec<(f64, f64)> = (0..400)
         .map(|i| {
             let t = i as f64 * fp;
@@ -555,7 +552,7 @@ fn simplify_breakpoints_rules() {
         .collect();
     let out = simplify_breakpoints(&line, 0.0, 2.0, 1.0, 0.005);
     assert_eq!(out.len(), 2);
-    // 折线 → 仅折点（slope 变化处）+ 端点。
+    // Polyline: only breakpoints (slope changes) + endpoints.
     let bent: Vec<(f64, f64)> = (0..400)
         .map(|i| {
             let t = i as f64 * fp;
@@ -563,7 +560,7 @@ fn simplify_breakpoints_rules() {
         })
         .collect();
     let out = simplify_breakpoints(&bent, 0.0, 2.0, 1.0, 0.005);
-    // 斜率在 t=1 处翻转：应产生 (0,0) (≈1,≈1) (2,≈0)（端点强制）。
+    // Slope flips at t=1: expect (0,0) (~1,~1) (2,~0) (endpoints forced).
     assert!(out.len() <= 4, "折点数量应精简，实际 {:?}", out);
     assert!(out
         .iter()
@@ -572,13 +569,13 @@ fn simplify_breakpoints_rules() {
 
 #[test]
 fn simplify_breakpoints_single_sample_and_prefix_regression() {
-    // 单样本非默认：不得 panic（此前 samples[1] 越界），输出两端点。
+    // Single non-default sample: must not panic (samples[1] was out of bounds); two endpoints.
     let out = simplify_breakpoints(&[(0.005, 0.8)], 0.0, 0.02, 1.0, 0.005);
     assert_eq!(out.len(), 2);
     assert!((out[0].1 - 0.8).abs() < 1e-9 && (out[1].1 - 0.8).abs() < 1e-9);
     assert!((out[1].0 - 0.02).abs() < 1e-9);
-    // 长线性前缀 + 末端折点：O(n) 快速通道不命中（非全程线性），
-    // 但线性段必须被一条弦覆盖且结果有效（不得退化成逐点输出）。
+    // Long linear prefix + end breakpoint: the O(n) fast path misses (not fully linear), but the
+    // linear part must be covered by one chord and stay valid (no per-point output).
     let fp = 0.005f64;
     let n = 20_000usize;
     let samples: Vec<(f64, f64)> = (0..n)
@@ -600,8 +597,8 @@ fn simplify_breakpoints_single_sample_and_prefix_regression() {
 
 #[test]
 fn pitch_env_zero_frames_mean_no_correction() {
-    // 原始音高 / 当前音高为 0 的帧 → 偏移 = 0（"不做音高修正"），
-    // 不得用邻近有声帧的修正值桥接（旧实现把无声区污染成 +2）。
+    // Frames with original/current pitch 0 give offset 0 ("no correction"), never bridged from
+    // neighbouring voiced frames.
     let mut timeline = TimelineState::default();
     let track_id = timeline.tracks[0].id.clone();
     let clip_id = timeline.add_clip(
@@ -611,7 +608,7 @@ fn pitch_env_zero_frames_mean_no_correction() {
         Some(0.015),
         Some("C:/audio/a.wav".to_string()),
     );
-    // 3 帧（5ms）：orig [60, 0, 60]、edit [62, 62, 0] → 偏移 [2, 0, 0]。
+    // 3 frames (5 ms): orig [60, 0, 60], edit [62, 62, 0] => offsets [2, 0, 0].
     timeline.params_by_root_track.insert(
         track_id,
         crate::state::TrackParamsState {
@@ -631,12 +628,11 @@ fn pitch_env_zero_frames_mean_no_correction() {
 
 #[test]
 fn clip_in_track_group_resolves_root_track_curves() {
-    // 轨道组内的 clip：参数线存于根轨道 entry，曲线视图必须经
-    // resolve_root_track_id 命中（修复：导出曾用 fragment timeline 导致
-    // 组内 clip 包络完全缺失）。
+    // A clip inside a track group: parameter lines live in the root track entry, so the curve
+    // view must hit via resolve_root_track_id (a fragment timeline lost group envelopes).
     let mut timeline = TimelineState::default();
     let root_id = timeline.tracks[0].id.clone();
-    // 音高导出门控在根轨道 Compose：命中根轨道解析的前提是根轨已开启。
+    // Pitch export is gated by root track Compose: resolving the root requires it to be on.
     timeline.tracks[0].compose_enabled = true;
     timeline.tracks.push(crate::state::Track {
         id: "child_track_t".to_string(),
@@ -685,13 +681,12 @@ fn clip_in_track_group_resolves_root_track_curves() {
 
 #[test]
 fn reaper_pitch_export_gated_by_root_track_compose() {
-    // Compose（合成）门控：根轨道未开启 Compose 时不做音高参数的转换
-    // 与输出（pitch_offset = None → take 无 PITCHENV）；音量/声像曲线
-    // 不受门控影响。子轨道的 clip 沿 parent 链按**根轨道**判定：
-    // 子轨关/根轨开 → 仍导出；子轨开/根轨关 → 不导出。
+    // Compose gate: without root Compose no pitch is converted or output (pitch_offset = None,
+    // no PITCHENV); volume/pan curves are unaffected. Child clips follow the root track: child
+    // off / root on still exports, child on / root off does not.
     let mut timeline = TimelineState::default();
     let root_id = timeline.tracks[0].id.clone();
-    // 子轨 compose=false：判定必须回溯根轨道，而不是子轨自身。
+    // Child compose=false: the verdict must trace the root track, not the child.
     timeline.tracks.push(crate::state::Track {
         id: "child_track_t".to_string(),
         name: "Child".to_string(),
@@ -734,7 +729,7 @@ fn reaper_pitch_export_gated_by_root_track_compose() {
         },
     );
 
-    // 根轨 compose=off：根轨与子轨上的 clip 都不导出音高，音量照常。
+    // Root compose=off: clips on root and child export no pitch, volume as usual.
     for clip_id in [child_clip_id.as_str(), root_clip_id.as_str()] {
         let clip = timeline.clips.iter().find(|c| c.id == clip_id).unwrap();
         let curves = build_clip_export_curves(&timeline, clip);
@@ -748,8 +743,7 @@ fn reaper_pitch_export_gated_by_root_track_compose() {
         );
     }
 
-    // 根轨 compose=on：子轨（自身 compose=false）的 clip 照常导出音高
-    // —— 判定只看根轨道。
+    // Root compose=on: child clips (own compose=false) still export pitch (root only).
     timeline.tracks[0].compose_enabled = true;
     let clip = timeline
         .clips
@@ -762,7 +756,7 @@ fn reaper_pitch_export_gated_by_root_track_compose() {
         "根轨 compose=on 时子轨 clip 正常导出音高偏移"
     );
 
-    // 根轨 compose=off、子轨 compose=on：仍不导出（同样只看根轨道）。
+    // Root compose=off, child compose=on: still not exported (root only).
     timeline.tracks[0].compose_enabled = false;
     if let Some(child) = timeline.tracks.iter_mut().find(|t| t.id == "child_track_t") {
         child.compose_enabled = true;
@@ -781,8 +775,8 @@ fn reaper_pitch_export_gated_by_root_track_compose() {
 
 #[test]
 fn export_pitch_offsets_fold_child_scale_and_cents_offsets() {
-    // 子轨音分差 +50（= +0.5 半音）作用在编辑后音高上：
-    // orig 60、edit 62 → 有效 62.5 → 偏移 = 2.5。
+    // Child cents offset +50 (= +0.5 semitone) applies to the edited pitch: orig 60, edit 62 =>
+    // effective 62.5 => offset 2.5.
     let mut timeline = TimelineState::default();
     let root_id = timeline.tracks[0].id.clone();
     timeline.tracks.push(crate::state::Track {
@@ -831,13 +825,13 @@ fn export_pitch_offsets_fold_child_scale_and_cents_offsets() {
 
 #[test]
 fn pitch_env_u_coordinates_scale_with_combined_rate_and_forces_endpoints() {
-    // clip 2s、组合速率 0.5 → u 域 0..1；线性偏移 +1 → −1。
-    // 端点强制：u=0 与 u_end 恒存在；线性段仅 2 点。
+    // Clip 2 s, combined rate 0.5 => u domain 0..1; linear offset +1 -> -1. Endpoints forced
+    // (u=0 and u_end always exist); a linear part has only 2 points.
     let n = 400usize;
     let offsets: Vec<f32> = (0..n)
         .map(|i| {
             let t = i as f64 * 0.005;
-            (1.0 - t) as f32 // (0,+1) → (2,−1) 线性
+            (1.0 - t) as f32 // (0,+1) to (2,-1), linear
         })
         .collect();
     let curves = ClipExportCurves {
@@ -849,19 +843,19 @@ fn pitch_env_u_coordinates_scale_with_combined_rate_and_forces_endpoints() {
     let env = build_take_pitch_envelope(&curves, 2.0, 0.5).expect("envelope");
     assert_eq!(env.env_type, "PITCHENV");
     assert_eq!(env.points.len(), 2, "线性段只留端点");
-    // u = t × rate：t=0 → u=0；t=2 → u=1。
+    // u = t x rate: t=0 gives u=0; t=2 gives u=1.
     assert!((env.points[0][0]).abs() < 1e-9);
     assert!((env.points[1][0] - 1.0).abs() < 1e-9);
-    // 值：+1 / ≈−1（末帧 1.995s hold，误差 ≤ 容差量级）。
+    // Values: +1 / ~-1 (last frame 1.995 s hold, error within the tolerance).
     assert!((env.points[0][1] - 1.0).abs() < 1e-6);
     assert!((env.points[1][1] + 1.0).abs() < 0.02);
-    // DEFSHAPE 显示范围 = max(3, ceil(max|offset|))。
+    // DEFSHAPE display range = max(3, ceil(max|offset|)).
     assert_eq!(env.def_shape.as_ref().map(|s| s[1]), Some(3.0));
 }
 
 #[test]
 fn pitch_env_values_are_not_clamped() {
-    // REAPER PIT 包络值无上下限：平坦 +30 原样写出。
+    // REAPER PIT envelope values have no limits: a flat +30 is written as is.
     let curves = ClipExportCurves {
         frame_period_ms: 5.0,
         pitch_offset: Some(pitch_values(&[30.0; 400])),
@@ -872,13 +866,13 @@ fn pitch_env_values_are_not_clamped() {
     assert_eq!(env.points.len(), 2);
     assert!((env.points[0][1] - 30.0).abs() < 1e-6, "值不钳制");
     assert!((env.points[1][1] - 30.0).abs() < 1e-6);
-    // DEFSHAPE 范围随值放大（30 > 3）。
+    // The DEFSHAPE range grows with the value (30 > 3).
     assert_eq!(env.def_shape.as_ref().map(|s| s[1]), Some(30.0));
 }
 
 #[test]
 fn pitch_env_skipped_when_all_default() {
-    // 全 0 偏移（= 全部"不做修正"）→ 不写包络。
+    // All-zero offsets (= no correction anywhere): no envelope written.
     let curves = ClipExportCurves {
         frame_period_ms: 5.0,
         pitch_offset: Some(pitch_values(&[0.0; 400])),
@@ -890,8 +884,7 @@ fn pitch_env_skipped_when_all_default() {
 
 #[test]
 fn pitch_env_keeps_zero_frames_unbridged() {
-    // 首帧原始音高为 0（无声）→ 偏移 0 显式落点，不得桥接为邻近值 +2
-    //（旧实现把无声区污染成 +2）。
+    // First frame original pitch 0 (silent): offset 0 as an explicit point, never bridged to +2.
     let mut values = vec![0.0f32; 400];
     for slot in values.iter_mut().skip(1) {
         *slot = 2.0;
@@ -908,18 +901,16 @@ fn pitch_env_keeps_zero_frames_unbridged() {
         "端点 u=0 处偏移必须为 0，实际 {}",
         env.points[0][1]
     );
-    // 随后显式升到 +2 并保持到段末。
+    // Then explicitly rises to +2 and holds to the end.
     assert!((env.points[1][1] - 2.0).abs() < 1e-6);
-    // 【本函数只负责写】上游 `build_clip_export_curves` 会先把"未识别帧"填成
-    // 邻域值，因此真实导出里通常见不到这种曲线。这条用例钉的是**写出层**的契约：
-    // 给它 0 就必须写 0 —— 不要在这里补桥接，那会让"填充"与"写点"又搅在一起。
+    // The writer only writes: upstream `build_clip_export_curves` fills unrecognised frames, so
+    // real exports rarely see such curves. This pins the writer contract: a 0 is written as 0.
 }
 
-/// 辅音间隙不再掉到 0：填充后的包络跟随邻域，写出的点里没有"由 unvoiced 造成的 0"。
+/// Consonant gaps no longer drop to 0: the filled envelope follows the neighbourhood.
 ///
-/// 【回归对象】导出侧曾把 `pitch_orig == 0` 的帧显式写成 0 点，于是 REAPER 拿到一条
-/// `+2 → 0 → +2` 的折线，在每个辅音处把比率拉回 1 再拉上去。填充只作用于导出
-/// 边界，渲染端不受影响。
+/// Regression: export used to write frames with `pitch_orig == 0` as explicit 0 points,
+/// giving REAPER a `+2 -> 0 -> +2` polyline. Filling acts only at the export boundary.
 #[test]
 fn a_consonant_gap_no_longer_dips_to_zero() {
     let mut timeline = TimelineState::default();
@@ -932,7 +923,7 @@ fn a_consonant_gap_no_longer_dips_to_zero() {
         Some(0.2),
         Some("C:/audio/voice.wav".to_string()),
     );
-    // 40 帧 = 0.2 s：10..16 是 6 帧（30 ms）无 F0 的辅音，正好在阈值上。
+    // 40 frames = 0.2 s: frames 10..16 are a 6-frame (30 ms) consonant without F0 (threshold).
     let mut pitch_orig = vec![60.0f32; 40];
     let mut pitch_edit = vec![62.0f32; 40];
     for frame in 10..16 {
@@ -960,7 +951,7 @@ fn a_consonant_gap_no_longer_dips_to_zero() {
         "辅音间隙必须被填成邻域值，实际 {:?}",
         &values[10..16]
     );
-    // 整条曲线现在是平的 +2 ⇒ 恰好 2 个端点，且没有任何 0 点。
+    // The whole curve is now a flat +2 => exactly 2 endpoints and no 0 point.
     let env = build_take_pitch_envelope(&curves, 0.2, 1.0).expect("envelope");
     assert_eq!(env.points.len(), 2, "{:?}", env.points);
     assert!(
@@ -970,11 +961,10 @@ fn a_consonant_gap_no_longer_dips_to_zero() {
     );
 }
 
-// ─── 未识别帧填充的回归保险 ─────────────────────────────────────────────
+// ─── regression insurance for unrecognised-frame filling ────────────────
 
-/// 一根根轨（已开 Compose）+ 一个 clip + 指定原线/编辑线的导出夹具。
-///
-/// `length_sec` 由原线长度反算，保证导出窗口正好是 `orig.len()` 帧。
+/// Export fixture: one root track (Compose on) + one clip + given orig/edit lines.
+/// `length_sec` is derived from the orig length: the window is exactly `orig.len()` frames.
 fn pitch_timeline(orig: Vec<f32>, edit: Vec<f32>) -> (TimelineState, String) {
     let mut timeline = TimelineState::default();
     timeline.tracks[0].compose_enabled = true;
@@ -1003,10 +993,8 @@ fn policy_for(fill: UnvoicedFill) -> UnvoicedFillPolicy {
     UnvoicedFillPolicy::for_frame_period(fill, 5.0)
 }
 
-/// `zero` 档必须与"完全不填充"逐点相同 —— 它是回归开关，不是第五种行为。
-///
-/// 【为什么比 `points` 而不是格式化字符串】浮点格式化会把差异藏起来（1e-17 与 0
-/// 打印成同一个 `0`）。这里比的是写出层最终的 `Vec<Vec<f64>>`。
+/// The `zero` tier must equal "no filling at all" point by point (a regression switch). It
+/// compares `points` (the final `Vec<Vec<f64>>`), not formatted strings, which hide 1e-17.
 #[test]
 fn the_zero_policy_exports_the_same_points_as_before_the_fill() {
     let mut orig = vec![60.0f32; 40];
@@ -1049,10 +1037,10 @@ fn the_zero_policy_exports_the_same_points_as_before_the_fill() {
     );
 }
 
-/// 填充不得增加断点预算（§5.5）：同一份素材，`bridge` 的点数 ≤ `zero`。
+/// Filling must not raise the breakpoint budget (5.5): `bridge` has at most `zero` points.
 #[test]
 fn filling_never_increases_the_envelope_point_count() {
-    // "整句人声"形态：缓慢上行的音高线 + 长短不一的 unvoiced 间隙。
+    // "Whole sentence vocal" shape: slowly rising pitch + unvoiced gaps of varied length.
     let frames = 400usize;
     let mut orig = vec![60.0f32; frames];
     let mut edit: Vec<f32> = (0..frames).map(|i| 60.0 + i as f32 * 0.01).collect();
@@ -1091,11 +1079,11 @@ fn filling_never_increases_the_envelope_point_count() {
     );
 }
 
-/// 端点强制必须穿过填充：段首/段尾的 unvoiced run 被 hold 之后，包络仍然从
-/// `u = 0` 起、止于 `u = 长度 × 速率`（不得依赖宿主的 hold 语义跨界）。
+/// Forced endpoints must survive filling: after leading/trailing unvoiced runs are held, the
+/// envelope still runs from `u = 0` to `u = length x rate`.
 #[test]
 fn the_forced_endpoints_survive_the_fill() {
-    // 段首 6 帧与段尾 6 帧都是 unvoiced（辅音 + 收尾气声）。
+    // The first and last 6 frames are unvoiced (consonant + trailing breath).
     let frames = 100usize;
     let mut orig = vec![60.0f32; frames];
     let mut edit = vec![62.0f32; frames];
@@ -1110,7 +1098,7 @@ fn the_forced_endpoints_survive_the_fill() {
     let (timeline, clip_id) = pitch_timeline(orig, edit);
     let clip = timeline.clips.iter().find(|c| c.id == clip_id).unwrap();
     let curves = build_clip_export_curves(&timeline, clip);
-    // 0.5 s × 0.5 速率 ⇒ u 域 0..0.25。
+    // 0.5 s x 0.5 rate => u domain 0..0.25.
     let env = build_take_pitch_envelope(&curves, 0.5, 0.5).expect("envelope");
     let first = env.points.first().expect("first point");
     let last = env.points.last().expect("last point");
@@ -1120,14 +1108,12 @@ fn the_forced_endpoints_survive_the_fill() {
         "末点必须在 u = 长度 × 速率 = 0.25，实际 {}",
         last[0]
     );
-    // 段首的 unvoiced run 被 hold 成 +2（而不是回到 0）。
+    // The leading unvoiced run is held at +2 (not back to 0).
     assert!((first[1] - 2.0).abs() < 1e-6, "段首必须 hold 邻域值");
 }
 
-/// 整条曲线都是 unvoiced（全 0）⇒ 填充没有来源 ⇒ 仍然不写包络。
-///
-/// 【为什么这条重要】"填充"很容易顺手把"没有包络"变成"有一条平包络" —— 那会在
-/// REAPER 里给一个从没编辑过音高的片段加上一条自动化，用户看到的是凭空的点。
+/// An all-unvoiced curve (all 0) has no fill source, so no envelope is written (filling must
+/// not turn "no envelope" into a flat one on a never-edited clip).
 #[test]
 fn a_clip_whose_curve_is_all_zero_still_writes_no_envelope() {
     let (timeline, clip_id) = pitch_timeline(vec![0.0; 40], vec![0.0; 40]);
@@ -1146,10 +1132,9 @@ fn a_clip_whose_curve_is_all_zero_still_writes_no_envelope() {
 
 #[test]
 fn pitch_env_u_domain_independent_of_clip_position() {
-    // Take 包络的 u 是**播放时间 × 速率**（不是媒体文件时间，真机实测确认），
-    // 与 clip 的工程位置无关：
-    // clip 在 45s 的导出必须与 clip 在 0s 完全一致（PT 0..len×rate），
-    // 端点强制落在 item 起止（不得被工程位置污染，也不得依赖 hold）。
+    // The Take envelope u is playback time x rate (not media file time), independent of the
+    // project position: a clip at 45 s exports identically to one at 0 s (PT 0..len x rate),
+    // endpoints forced at item start/end.
     let make_curves = |values: Vec<f32>| ClipExportCurves {
         frame_period_ms: 5.0,
         pitch_offset: Some(values),
@@ -1173,11 +1158,9 @@ fn pitch_env_u_domain_independent_of_clip_position() {
 
 #[test]
 fn envseg_seg_range_uses_project_absolute_positions() {
-    // 原生 REAPER 剪贴板语义（样例 ClipboardData/20260908-025849，双时基
-    // 多轨形态）：SEG_RANGE = [起秒, 终秒, 起QN, 终QN]（与 item POSITION
-    // 同基），PT 位置与第 8 字段 QN 均为**工程绝对值**。混用相对 PT 会让
-    // REAPER 按绝对解释时把包络点落在工程起点附近（非零位置 clip 的
-    // 包络整体错位）。
+    // Native clipboard semantics: SEG_RANGE = [start s, end s, start QN, end QN] (same base as
+    // item POSITION); PT position and the 8th field QN are project-absolute. Relative PT would
+    // land envelope points near the project start for clips at non-zero positions.
     let mut timeline = TimelineState::default();
     let track_id = timeline.tracks[0].id.clone();
     let clip_id = timeline.add_clip(
@@ -1220,10 +1203,10 @@ fn envseg_seg_range_uses_project_absolute_positions() {
         "SEG_RANGE[1] 为**终点**（45+2=47），实际 {}",
         range[1]
     );
-    // QN 字段同基（bpm 120 → 2 QN/s）：起 90，终 94。
+    // QN fields share the base (bpm 120 = 2 QN/s): start 90, end 94.
     assert!((range[2] - 90.0).abs() < 1e-9);
     assert!((range[3] - 94.0).abs() < 1e-9);
-    // PT 绝对：45 → 47（含第 8 字段绝对 QN 90 → 94）。
+    // PT absolute: 45 to 47 (8th field absolute QN 90 to 94).
     assert!((seg.points[0][0] - 45.0).abs() < 1e-9);
     assert!((seg.points[1][0] - 47.0).abs() < 1e-9);
     assert!((seg.points[0][7] - 90.0).abs() < 1e-9);
@@ -1320,8 +1303,8 @@ fn pan_export_import_round_trip_preserves_hifi_values() {
 
 #[test]
 fn envseg_export_writes_seg_range_and_dual_timebase_points() {
-    // volume 曲线平坦 0.8（推子 1.0）→ VOLENV2 段 2 点；
-    // bpm 120 → QN = 秒 × 2。段范围 = clip 跨度 [0, 2]。
+    // Volume curve flat 0.8 (fader 1.0): VOLENV2 segment of 2 points; bpm 120 => QN = s x 2;
+    // segment range = clip span [0, 2].
     let mut timeline = TimelineState::default();
     let track_id = timeline.tracks[0].id.clone();
     let clip_id = timeline.add_clip(
@@ -1348,12 +1331,12 @@ fn envseg_export_writes_seg_range_and_dual_timebase_points() {
     assert_eq!(track.envelopes.len(), 1, "一条 VOLENV2 段");
     let seg = &track.envelopes[0];
     assert_eq!(seg.env_type, "VOLENV2");
-    // SEG_RANGE = [start, len, start_qn, len_qn]，bpm 120 → qn = ×2。
+    // SEG_RANGE = [start, end, start_qn, end_qn], bpm 120 => qn = x2.
     let range = seg.seg_range.as_ref().unwrap();
     assert!(range[0].abs() < 1e-9);
     assert!((range[1] - 2.0).abs() < 1e-9);
     assert!((range[3] - 4.0).abs() < 1e-9);
-    // 平坦非默认 → 恰 2 端点；8 值双时基 PT；值 = 推子 × 曲线 = 0.8。
+    // Flat non-default: exactly 2 endpoints; 8-value PT; value = fader x curve = 0.8.
     assert_eq!(seg.points.len(), 2);
     assert_eq!(seg.points[0].len(), 8);
     assert!((seg.points[0][1] - 0.8).abs() < 1e-6);
@@ -1364,9 +1347,9 @@ fn envseg_export_writes_seg_range_and_dual_timebase_points() {
 
 #[test]
 fn envelope_round_trip_aligns_first_position_to_paste_cursor() {
-    // 导出 clip @45s → 以光标 10s 粘贴：导入端把"数据首个时间位置"
-    // （min item POSITION = 45）对齐到光标（time_offset = 10 − 45 = −35），
-    // item 与 ENVSEG 段整体平移 → 包络落在 [10, 12]，与 item 同步。
+    // Export clip @45 s, paste at cursor 10 s: the importer aligns the first data time
+    // (min item POSITION = 45) to the cursor (time_offset = -35); item and ENVSEG shift together
+    // so the envelope lands in [10, 12].
     let mut timeline = TimelineState::default();
     let track_id = timeline.tracks[0].id.clone();
     let clip_id = timeline.add_clip(
@@ -1388,7 +1371,7 @@ fn envelope_round_trip_aligns_first_position_to_paste_cursor() {
     );
     let export = build_reaper_clipboard(&timeline, &[clip_id], &curves_by_clip).expect("export");
     let parsed = parse_for_test(&export.bytes);
-    // 导出侧：绝对位置。
+    // Export side: absolute position.
     assert!((parsed.tracks[0].items[0].position - 45.0).abs() < 1e-9);
 
     let result =
@@ -1425,9 +1408,8 @@ fn envelope_round_trip_aligns_first_position_to_paste_cursor() {
 
 #[test]
 fn envseg_qn_fields_follow_tempo_map() {
-    // 变速工程：0-10s @ 120 BPM（2 QN/s），10s 起 60 BPM（1 QN/s）。
-    // 段 [10, 12]：start_qn = 20；span_qn = QN(12) − QN(10) = 2
-    //（按常量 BPM 线性换算会得 4 —— 变速下节拍网格错位的来源）。
+    // Tempo change: 0-10 s @ 120 BPM (2 QN/s), 60 BPM from 10 s (1 QN/s). Segment [10, 12]:
+    // start_qn = 20; span_qn = QN(12) - QN(10) = 2 (constant-BPM conversion would give 4).
     let mut timeline = TimelineState::default();
     timeline.bpm = 120.0;
     timeline.tempo_map = Some(vec![
@@ -1482,7 +1464,7 @@ fn envseg_qn_fields_follow_tempo_map() {
         "end_qn = QN(12) = 20 + 2，实际 {}",
         range[3]
     );
-    // PT 第 8 字段（绝对 QN）：20 → 22。
+    // PT 8th field (absolute QN): 20 to 22.
     let points = &parsed.tracks[0].envelopes[0].points;
     assert!((points[0][7] - 20.0).abs() < 1e-6);
     assert!((points[1][7] - 22.0).abs() < 1e-6);
@@ -1490,9 +1472,8 @@ fn envseg_qn_fields_follow_tempo_map() {
 
 #[test]
 fn envseg_multi_clip_segments_match_native_sample_layout() {
-    // 对照原生样例 ClipboardData/20260908-015013（单轨 5 个 item、每 item
-    // 一条 ENVSEG 段、SEG_RANGE == item POSITION、PT 段内相对、末尾单个
-    // TRACKSKIP）：同轨两个非相邻 clip → 两条独立段，位置为工程绝对值。
+    // Native sample layout (one ENVSEG per item, SEG_RANGE == item POSITION, one trailing
+    // TRACKSKIP): two non-adjacent clips on one track give two independent segments, absolute.
     let mut timeline = TimelineState::default();
     let track_id = timeline.tracks[0].id.clone();
     let clip_a = timeline.add_clip(
@@ -1537,20 +1518,20 @@ fn envseg_multi_clip_segments_match_native_sample_layout() {
     assert_eq!(parsed.tracks.len(), 1, "同轨两个 clip → 同一 TRACK 块");
     let segs = &parsed.tracks[0].envelopes;
     assert_eq!(segs.len(), 2);
-    // SEG_RANGE = [起秒, 终秒, …]：起点 = item 的工程绝对位置（45 / 49），
-    // 终点 = 起点 + clip 长度；PT 为工程绝对秒。
+    // SEG_RANGE = [start s, end s, ...]: start = item project position (45 / 49), end = start +
+    // clip length; PT is in project-absolute seconds.
     assert!((segs[0].seg_range.as_ref().unwrap()[0] - 45.0).abs() < 1e-9);
     assert!((segs[1].seg_range.as_ref().unwrap()[0] - 49.0).abs() < 1e-9);
     assert!((segs[0].points[0][0] - 45.0).abs() < 1e-9, "PT 工程绝对");
     assert!((segs[1].points[0][0] - 49.0).abs() < 1e-9, "PT 工程绝对");
-    // 末尾恰好一个 TRACKSKIP。
+    // Exactly one trailing TRACKSKIP.
     assert_eq!(text.matches("TRACKSKIP").count(), 1);
 }
 
 #[test]
 fn envseg_volume_uses_effective_track_chain_gain() {
-    // 组内 clip：根轨推子 0.5 × 子轨推子 1.0 = 链式有效增益 0.5；
-    // VOLENV2 绝对值 = 0.5 × 曲线 1.2 = 0.6（旧实现只取子轨 1.0 → 1.2）。
+    // Group clip: root fader 0.5 x child fader 1.0 = chained gain 0.5; VOLENV2 absolute =
+    // 0.5 x curve 1.2 = 0.6.
     let mut timeline = TimelineState::default();
     let root_id = timeline.tracks[0].id.clone();
     timeline.tracks[0].volume = 0.5;
@@ -1591,7 +1572,7 @@ fn envseg_volume_uses_effective_track_chain_gain() {
 
 #[test]
 fn envseg_volume_values_scale_with_track_fader() {
-    // 推子 0.5 × 曲线 1.2 = 0.6（绝对量写入段）。
+    // Fader 0.5 x curve 1.2 = 0.6 (absolute value written into the segment).
     let mut timeline = TimelineState::default();
     timeline.tracks[0].volume = 0.5;
     let track_id = timeline.tracks[0].id.clone();
@@ -1620,7 +1601,7 @@ fn envseg_volume_values_scale_with_track_fader() {
 
 #[test]
 fn envelope_export_round_trips_to_import_curves() {
-    // 导出（PIT + ENVSEG）→ 重解析 → 导入 → 帧域偏移/曲线还原。
+    // Export (PIT + ENVSEG), re-parse, import, frame-domain offset/curve restored.
     let mut timeline = TimelineState::default();
     let track_id = timeline.tracks[0].id.clone();
     let clip_id = timeline.add_clip(
@@ -1643,7 +1624,7 @@ fn envelope_export_round_trips_to_import_curves() {
     let export = build_reaper_clipboard(&timeline, &[clip_id], &curves_by_clip).expect("export");
     let parsed = parse_for_test(&export.bytes);
 
-    // 导入端（目标轨推子 1.0 → 除法不变）。
+    // Importer side (target fader 1.0: division unchanged).
     let result =
         crate::reaper_import::test_import_items_for_round_trip(parsed, 0.0).expect("re-import");
     let params = result
@@ -1652,10 +1633,10 @@ fn envelope_export_round_trips_to_import_curves() {
         .values()
         .next()
         .expect("params");
-    // PIT +1 → pending 偏移帧 ≈ +1。
+    // PIT +1 => pending offset frames ~ +1.
     let pending = params.pending_pitch_offset.as_ref().expect("pending");
     assert!((pending[0] - 1.0).abs() < 1e-3);
-    // ENVSEG +0.8 → volume 曲线帧 ≈ 0.8（推子 1.0 → 不除）。
+    // ENVSEG +0.8 => volume curve frames ~ 0.8 (fader 1.0, no division).
     let volume = params.extra_curves.get("volume").expect("volume curve");
     assert!((volume[0] - 0.8).abs() < 1e-3);
     assert!((volume[(1.0 / 0.005) as usize] - 0.8).abs() < 1e-3);

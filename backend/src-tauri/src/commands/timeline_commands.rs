@@ -1,5 +1,5 @@
-// 本文件由 commands.rs 门面按域迁出：命令包装保持逐字不变，
-// 具体实现仍在 commands/timeline.rs。
+// Moved out of the commands.rs facade by domain: the command wrappers are unchanged;
+// the implementation stays in commands/timeline.rs.
 use super::*;
 use crate::state::AppState;
 use hifishifter_kernel::sync::MutexExt;
@@ -13,8 +13,8 @@ pub async fn import_audio_item(
     start_sec: Option<f64>,
     media_audio_stream_index: Option<usize>,
 ) -> hifishifter_kernel::models::TimelineStatePayload {
-    // 导入大文件（大视频抽轨 / 大音频全量解码预览）耗时明显，
-    // 卸载到阻塞线程池执行，避免同步命令在主线程上冻结前端。
+    // Importing large files (video track extraction / full audio decode preview) is slow:
+    // offload to the blocking pool so a sync command does not freeze the frontend.
     let scan_handle = app.clone();
     let payload = tauri::async_runtime::spawn_blocking(move || {
         let state: State<'_, AppState> = app.state();
@@ -28,13 +28,13 @@ pub async fn import_audio_item(
     })
     .await
     .unwrap_or_else(|error| {
-        // join 失败负载统一走 timeline_error_payload（created_clip_ids 等字段
-        // 的取值此前与它不一致：None vs Some(vec![]) 两套并存）。
+        // A join failure payload goes through timeline_error_payload so fields such as
+        // created_clip_ids have one consistent value.
         crate::commands::common::timeline_error_payload(&format!("import task failed: {error}"))
     });
-    // 同步判定对**容器**素材用的是一个很短的解码预算（导入不能卡住命令线程），
-    // 长文件因此只拿到"未定论"。这里补一轮完整预算的后台扫描把它收敛掉 ——
-    // 否则那个折叠要等到下次打开工程才发生。
+    // The synchronous decision uses a very short decode budget for CONTAINER media (an import
+    // must not stall the command thread), so long files stay "undecided". Run a full-budget
+    // background scan to settle it, or the fold waits until the project is opened again.
     crate::commands::channel_scan::request_channel_scan(&scan_handle);
     payload
 }
@@ -47,7 +47,7 @@ pub async fn import_audio_bytes(
     track_id: Option<Option<String>>,
     start_sec: Option<f64>,
 ) -> hifishifter_kernel::models::TimelineStatePayload {
-    // base64 解码 + 落盘 + 导入解析都可能较慢，同样放到阻塞线程池。
+    // base64 decode + write to disk + import parsing may be slow: also on the blocking pool.
     let scan_handle = app.clone();
     let payload = tauri::async_runtime::spawn_blocking(move || {
         let state: State<'_, AppState> = app.state();
@@ -55,11 +55,11 @@ pub async fn import_audio_bytes(
     })
     .await
     .unwrap_or_else(|error| {
-        // join 失败负载统一走 timeline_error_payload（created_clip_ids 等字段
-        // 的取值此前与它不一致：None vs Some(vec![]) 两套并存）。
+        // A join failure payload goes through timeline_error_payload so fields such as
+        // created_clip_ids have one consistent value.
         crate::commands::common::timeline_error_payload(&format!("import task failed: {error}"))
     });
-    // 同 `import_audio_item`：把同步判定的短预算结论交给完整预算的后台扫描收敛。
+    // As in `import_audio_item`: hand the short-budget verdict to the full-budget background scan.
     crate::commands::channel_scan::request_channel_scan(&scan_handle);
     payload
 }
@@ -72,8 +72,8 @@ pub fn add_track(
     index: Option<usize>,
 ) -> hifishifter_kernel::models::TimelineStatePayload {
     {
-        // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
-        // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
+        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
+        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
         common::guard_command(
             "add_track",
             common::timeline_error_payload("panic in command: add_track"),
@@ -82,11 +82,9 @@ pub fn add_track(
     }
 }
 
-/// 批量建出一整棵轨道子树（目录导入的"为每个文件夹创建轨道组"）。
-///
-/// 【为什么返回 `Value` 而不是 `TimelineStatePayload`】除了时间轴快照，还要回传
-/// 新建轨道的 id —— 前端要把每个媒体文件导到对应的子轨道上，而 `add_track` 系列
-/// 向来不回传 id（前端只能靠"前后 id 集合求差"反推，那在批量场景里是 O(N²)）。
+/// Creates a whole track subtree in one call (directory import: "one track group per folder").
+/// Returns a `Value` rather than `TimelineStatePayload` because the new track ids must be
+/// returned too, and the `add_track` family never returns ids (diffing id sets is O(N^2)).
 #[tauri::command(rename_all = "camelCase")]
 pub async fn add_track_tree(
     app: tauri::AppHandle,
@@ -94,11 +92,10 @@ pub async fn add_track_tree(
     insert_index: Option<usize>,
 ) -> serde_json::Value {
     /*
-     * 【为什么是 async + spawn_blocking】这条命令要锁时间线、整份克隆给音频引擎、
-     * 再构建一份**全量**载荷（每条 clip 的完整 MIDI 音符数组都在里面）。目录导入
-     * 一次建几十条轨道时，这些工作全部落在那条同时跑窗口消息泵的 IPC 线程上。
-     *
-     * 任务边界同时把 panic 收成 JoinError（等价于原来的 guard_command 语义）。
+     * async + spawn_blocking: this locks the timeline, clones it whole for the audio engine and
+     * builds a FULL payload (every clip's complete MIDI note array); with dozens of tracks per
+     * directory import that would all run on the IPC thread that also pumps window messages. The
+     * task boundary also turns a panic into a JoinError.
      */
     tauri::async_runtime::spawn_blocking(move || {
         let state: State<'_, AppState> = app.state();
@@ -125,8 +122,8 @@ pub fn remove_track(
     track_id: String,
 ) -> hifishifter_kernel::models::TimelineStatePayload {
     {
-        // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
-        // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
+        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
+        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
         common::guard_command(
             "remove_track",
             common::timeline_error_payload("panic in command: remove_track"),
@@ -143,8 +140,8 @@ pub fn duplicate_track(
     target_index: Option<usize>,
 ) -> hifishifter_kernel::models::TimelineStatePayload {
     {
-        // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
-        // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
+        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
+        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
         common::guard_command(
             "duplicate_track",
             common::timeline_error_payload("panic in command: duplicate_track"),
@@ -161,8 +158,8 @@ pub fn move_track(
     parent_track_id: Option<String>,
 ) -> hifishifter_kernel::models::TimelineStatePayload {
     {
-        // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
-        // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
+        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
+        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
         common::guard_command(
             "move_track",
             common::timeline_error_payload("panic in command: move_track"),
@@ -185,8 +182,8 @@ pub fn set_track_state(
     preview_gesture_id: Option<String>,
 ) -> hifishifter_kernel::models::TimelineStatePayload {
     {
-        // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
-        // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
+        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
+        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
         common::guard_command(
             "set_track_state",
             common::timeline_error_payload("panic in command: set_track_state"),
@@ -214,8 +211,8 @@ pub fn select_track(
     track_id: String,
 ) -> hifishifter_kernel::models::TimelineStatePayload {
     {
-        // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
-        // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
+        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
+        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
         common::guard_command(
             "select_track",
             common::timeline_error_payload("panic in command: select_track"),
@@ -230,8 +227,8 @@ pub fn set_project_length(
     project_sec: f64,
 ) -> hifishifter_kernel::models::TimelineStatePayload {
     {
-        // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
-        // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
+        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
+        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
         common::guard_command(
             "set_project_length",
             common::timeline_error_payload("panic in command: set_project_length"),
@@ -246,8 +243,8 @@ pub fn get_track_summary(
     track_id: Option<String>,
 ) -> serde_json::Value {
     {
-        // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
-        // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
+        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
+        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
         common::guard_command(
             "get_track_summary",
             serde_json::json!({ "ok": false, "error": "panic in command: get_track_summary" }),
@@ -265,10 +262,10 @@ pub async fn add_clip(
     length_sec: Option<f64>,
     source_path: Option<String>,
 ) -> hifishifter_kernel::models::TimelineStatePayload {
-    // 智能模式下会在**读取 timeline 锁之前**解码音频判定声道；即便是短预算，
-    // 在慢盘/网络盘上也可能耗掉数百毫秒。同步命令跑在主线程会把整个前端冻住
-    // （连加载动画都转不动），因此卸载到阻塞线程池 —— 与 import_audio_item
-    // 同一模式。
+    // In smart mode audio is decoded BEFORE the timeline lock to decide channels; even with the
+    // short budget that can cost hundreds of ms on slow or network drives, and a sync command on
+    // the main thread would freeze the whole frontend, so offload to the blocking pool (same
+    // pattern as import_audio_item).
     let scan_handle = app.clone();
     let payload = tauri::async_runtime::spawn_blocking(move || {
         let state: State<'_, AppState> = app.state();
@@ -276,11 +273,12 @@ pub async fn add_clip(
     })
     .await
     .unwrap_or_else(|error| {
-        // join 失败负载统一走 timeline_error_payload（created_clip_ids 等字段
-        // 的取值此前与它不一致：None vs Some(vec![]) 两套并存）。
+        // A join failure payload goes through timeline_error_payload so fields such as
+        // created_clip_ids have one consistent value.
         crate::commands::common::timeline_error_payload(&format!("add clip task failed: {error}"))
     });
-    // 判定用的是短容器预算，长素材只拿到"待定"：补一轮完整预算的后台扫描收敛。
+    // The short container budget leaves long media "pending": settle it with a full-budget
+    // background scan.
     crate::commands::channel_scan::request_channel_scan(&scan_handle);
     payload
 }
@@ -290,8 +288,9 @@ pub async fn create_clips_bulk(
     app: tauri::AppHandle,
     payload: crate::state::CreateClipsBulkPayload,
 ) -> hifishifter_kernel::models::TimelineStatePayload {
-    // 同上：模板的声道判定要解码音频（按来源路径分组后解码量只与文件数成正比），
-    // 但这仍是锁外的磁盘 IO，不能占着主线程。
+    // Same: the template's channel decision decodes audio (grouped by source path, so the decode
+    // volume scales with the file count); it is still disk IO outside the lock and must not occupy
+    // the main thread.
     let scan_handle = app.clone();
     let payload = tauri::async_runtime::spawn_blocking(move || {
         let state: State<'_, AppState> = app.state();
@@ -299,8 +298,8 @@ pub async fn create_clips_bulk(
     })
     .await
     .unwrap_or_else(|error| {
-        // join 失败负载统一走 timeline_error_payload（created_clip_ids 等字段
-        // 的取值此前与它不一致：None vs Some(vec![]) 两套并存）。
+        // A join failure payload goes through timeline_error_payload so fields such as
+        // created_clip_ids have one consistent value.
         crate::commands::common::timeline_error_payload(&format!(
             "create clips task failed: {error}"
         ))
@@ -315,8 +314,8 @@ pub fn remove_clip(
     clip_id: String,
 ) -> hifishifter_kernel::models::TimelineStatePayload {
     {
-        // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
-        // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
+        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
+        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
         common::guard_command(
             "remove_clip",
             common::timeline_error_payload("panic in command: remove_clip"),
@@ -331,8 +330,8 @@ pub fn remove_clips(
     clip_ids: Vec<String>,
 ) -> hifishifter_kernel::models::TimelineStatePayload {
     {
-        // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
-        // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
+        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
+        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
         common::guard_command(
             "remove_clips",
             common::timeline_error_payload("panic in command: remove_clips"),
@@ -350,8 +349,8 @@ pub fn move_clip(
     move_linked_params: Option<bool>,
 ) -> hifishifter_kernel::models::TimelineStatePayload {
     {
-        // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
-        // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
+        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
+        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
         common::guard_command(
             "move_clip",
             common::timeline_error_payload("panic in command: move_clip"),
@@ -367,8 +366,8 @@ pub fn move_clips(
     move_linked_params: Option<bool>,
 ) -> hifishifter_kernel::models::TimelineStatePayload {
     {
-        // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
-        // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
+        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
+        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
         common::guard_command(
             "move_clips",
             common::timeline_error_payload("panic in command: move_clips"),
@@ -380,8 +379,8 @@ pub fn move_clips(
 #[tauri::command(rename_all = "camelCase")]
 pub fn get_clip_linked_params(state: State<'_, AppState>, clip_id: String) -> serde_json::Value {
     {
-        // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
-        // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
+        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
+        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
         common::guard_command(
             "get_clip_linked_params",
             serde_json::json!({ "ok": false, "error": "panic in command: get_clip_linked_params" }),
@@ -397,8 +396,8 @@ pub fn apply_clip_linked_params(
     linked_params: crate::state::LinkedParamCurvesPayload,
 ) -> hifishifter_kernel::models::TimelineStatePayload {
     {
-        // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
-        // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
+        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
+        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
         common::guard_command(
             "apply_clip_linked_params",
             common::timeline_error_payload("panic in command: apply_clip_linked_params"),
@@ -414,9 +413,8 @@ pub fn set_clip_state(
     name: Option<String>,
     start_sec: Option<f64>,
     length_sec: Option<f64>,
-    // 【名字必须带层】Take 级增益（take 属性面板；REAPER 的 take `D_VOL`）。
-    // 此前叫裸 `gain`，而 item 级增益也走同一个字段名 —— 写入层与显示层错位，
-    // 现场留下 `gain=4.0 expected 1.0` 与 `gain=1.0 expected 4.0` 这对镜像读数。
+    // The name must carry the layer: Take-level gain (take property panel; REAPER take `D_VOL`).
+    // A bare `gain` also named the item-level gain, mismatching the write and display layers.
     take_gain: Option<f32>,
     muted: Option<bool>,
     source_start_sec: Option<f64>,
@@ -439,14 +437,13 @@ pub fn set_clip_state(
     checkpoint: Option<bool>,
     fade_in_s: Option<f64>,
     fade_out_s: Option<f64>,
-    // 【为什么追加在最后】Tauri 命令按位次映射前端的位置参数。插在中间会让其后
-    // 每一个参数整体错位一格（历史已发生过同类事故）。
+    // Keep appended LAST: Tauri maps frontend positional arguments by position, so inserting in
+    // the middle shifts every later parameter by one.
     item_gain: Option<f32>,
 ) -> hifishifter_kernel::models::TimelineStatePayload {
-    // 【panic 守卫】每次剪辑编辑的热路径（patch + 波纹推移 + 缓存失效，逻辑
-    // 相当复杂）—— 同步命令在 WebView IPC 线程内联执行，panic = abort 整个
-    // App。拦成 timeline 的失败 payload（错误走 missing_files，前端惯例见
-    // common::timeline_error_payload 的说明）。
+    // Panic guard: this is the hot path of every clip edit and the logic is complex; a sync
+    // command runs inline on the WebView IPC thread where a panic aborts the app. Turn it into a
+    // timeline failure payload (errors go via missing_files, see common::timeline_error_payload).
     common::guard_command(
         "set_clip_state",
         common::timeline_error_payload("panic in command: set_clip_state"),
@@ -493,16 +490,14 @@ pub async fn set_clips_state_bulk(
     preview_gesture_id: Option<String>,
 ) -> hifishifter_kernel::models::TimelineStatePayload {
     /*
-     * 【为什么是 async + spawn_blocking】这是 **Slip 的提交路径**：锁时间线、应用
-     * N 条 patch、整份克隆给音频引擎、再构建作用域载荷。115 秒 MIDI Take 的那次
-     * 崩溃里，第二次提交之后日志一行都没有了 —— 因为执行它的正是那条要写日志的
-     * 线程（同步命令在 WebView IPC 线程内联执行，而那条线程就是窗口消息泵）。
+     * async + spawn_blocking: this is the Slip commit path (lock the timeline, apply N patches,
+     * clone it whole for the engine, build the scoped payload). Running it inline on the IPC
+     * thread, which is also the window message pump, silenced the log in a crash. On the blocking
+     * pool the main thread only marshals; the task boundary also turns a panic into a JoinError.
      *
-     * 挪到阻塞线程池之后，主线程只做 marshal。任务边界同时把 panic 收成
-     * JoinError（等价于原来的 guard_command 语义）。
-     *
-     * 【顺序语义不变】前端逐个 await；写入仍由时间线互斥锁串行化，乱序回包由
-     * 载荷的 `revision` 仲裁（见 `applyTimelineState`）。
+     * Ordering is unchanged: the frontend awaits one by one, writes are still serialized by the
+     * timeline mutex, and out-of-order replies are arbitrated by the payload `revision` (see
+     * `applyTimelineState`).
      */
     tauri::async_runtime::spawn_blocking(move || {
         let state: State<'_, AppState> = app.state();
@@ -522,8 +517,8 @@ pub fn set_clip_active_take(
     checkpoint: Option<bool>,
 ) -> hifishifter_kernel::models::TimelineStatePayload {
     {
-        // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
-        // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
+        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
+        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
         common::guard_command(
             "set_clip_active_take",
             common::timeline_error_payload("panic in command: set_clip_active_take"),
@@ -540,8 +535,8 @@ pub fn cycle_clip_takes(
     checkpoint: Option<bool>,
 ) -> hifishifter_kernel::models::TimelineStatePayload {
     {
-        // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
-        // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
+        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
+        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
         common::guard_command(
             "cycle_clip_takes",
             common::timeline_error_payload("panic in command: cycle_clip_takes"),
@@ -557,8 +552,8 @@ pub fn pack_clips_into_takes(
     checkpoint: Option<bool>,
 ) -> hifishifter_kernel::models::TimelineStatePayload {
     {
-        // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
-        // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
+        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
+        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
         common::guard_command(
             "pack_clips_into_takes",
             common::timeline_error_payload("panic in command: pack_clips_into_takes"),
@@ -574,8 +569,8 @@ pub fn explode_clip_takes(
     checkpoint: Option<bool>,
 ) -> hifishifter_kernel::models::TimelineStatePayload {
     {
-        // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
-        // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
+        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
+        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
         common::guard_command(
             "explode_clip_takes",
             common::timeline_error_payload("panic in command: explode_clip_takes"),
@@ -592,8 +587,8 @@ pub fn duplicate_clip_take(
     checkpoint: Option<bool>,
 ) -> hifishifter_kernel::models::TimelineStatePayload {
     {
-        // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
-        // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
+        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
+        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
         common::guard_command(
             "duplicate_clip_take",
             common::timeline_error_payload("panic in command: duplicate_clip_take"),
@@ -610,8 +605,8 @@ pub fn remove_clip_take(
     checkpoint: Option<bool>,
 ) -> hifishifter_kernel::models::TimelineStatePayload {
     {
-        // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
-        // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
+        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
+        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
         common::guard_command(
             "remove_clip_take",
             common::timeline_error_payload("panic in command: remove_clip_take"),
@@ -629,8 +624,8 @@ pub fn rename_clip_take(
     checkpoint: Option<bool>,
 ) -> hifishifter_kernel::models::TimelineStatePayload {
     {
-        // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
-        // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
+        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
+        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
         common::guard_command(
             "rename_clip_take",
             common::timeline_error_payload("panic in command: rename_clip_take"),
@@ -648,8 +643,8 @@ pub fn set_clip_take_reversed(
     checkpoint: Option<bool>,
 ) -> hifishifter_kernel::models::TimelineStatePayload {
     {
-        // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
-        // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
+        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
+        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
         common::guard_command(
             "set_clip_take_reversed",
             common::timeline_error_payload("panic in command: set_clip_take_reversed"),
@@ -667,8 +662,8 @@ pub fn set_clip_take_channel_mode(
     checkpoint: Option<bool>,
 ) -> hifishifter_kernel::models::TimelineStatePayload {
     {
-        // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
-        // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
+        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
+        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
         common::guard_command(
             "set_clip_take_channel_mode",
             common::timeline_error_payload("panic in command: set_clip_take_channel_mode"),
@@ -691,9 +686,8 @@ pub async fn scan_and_convert_fake_stereo(
     clip_ids: Option<Vec<String>>,
     dry_run: Option<bool>,
 ) -> hifishifter_kernel::models::FakeStereoScanPayload {
-    // 整工程扫描会逐 take 解码音频（数十个 take × 数 MB 的解码 + 比对），
-    // 同步命令跑在主线程上会把前端整个冻住（连加载动画都转不动）。
-    // 卸载到阻塞线程池执行，与 import_audio_item 同一模式。
+    // A whole-project scan decodes audio per take (dozens of takes x several MB); on the main
+    // thread it would freeze the frontend. Offload to the blocking pool like import_audio_item.
     tauri::async_runtime::spawn_blocking(move || {
         let state: State<'_, AppState> = app.state();
         timeline::scan_and_convert_fake_stereo(state, clip_ids, dry_run)
@@ -718,7 +712,8 @@ pub async fn add_clip_take_from_media(
     name: Option<String>,
     checkpoint: Option<bool>,
 ) -> hifishifter_kernel::models::TimelineStatePayload {
-    // 同上：换源 / 加 take 会在锁外做声道判定（可能解码音频），卸载到阻塞线程池。
+    // Same: swapping the source / adding a take decides channels outside the lock (may decode
+    // audio): offload to the blocking pool.
     let scan_handle = app.clone();
     let payload = tauri::async_runtime::spawn_blocking(move || {
         let state: State<'_, AppState> = app.state();
@@ -726,8 +721,8 @@ pub async fn add_clip_take_from_media(
     })
     .await
     .unwrap_or_else(|error| {
-        // join 失败负载统一走 timeline_error_payload（created_clip_ids 等字段
-        // 的取值此前与它不一致：None vs Some(vec![]) 两套并存）。
+        // A join failure payload goes through timeline_error_payload so fields such as
+        // created_clip_ids have one consistent value.
         crate::commands::common::timeline_error_payload(&format!("add take task failed: {error}"))
     });
     crate::commands::channel_scan::request_channel_scan(&scan_handle);
@@ -741,8 +736,8 @@ pub async fn import_media_files_as_takes(
     track_id: Option<String>,
     start_sec: Option<f64>,
 ) -> hifishifter_kernel::models::TimelineStatePayload {
-    // 多文件导入会逐个头探测 + 声道策略判定（smart 模式下可能解码音频）：
-    // 同步命令在主线程执行会冻结 UI，卸载到阻塞线程池（同 import_audio_item 系列）。
+    // Multi-file import probes each header and decides the channel policy (smart mode may decode
+    // audio): offload to the blocking pool like the import_audio_item family.
     let scan_handle = app.clone();
     let payload = tauri::async_runtime::spawn_blocking(move || {
         let state: State<'_, AppState> = app.state();
@@ -750,14 +745,14 @@ pub async fn import_media_files_as_takes(
     })
     .await
     .unwrap_or_else(|error| {
-        // join 失败负载统一走 timeline_error_payload（created_clip_ids 等字段
-        // 的取值此前与它不一致：None vs Some(vec![]) 两套并存）。
+        // A join failure payload goes through timeline_error_payload so fields such as
+        // created_clip_ids have one consistent value.
         crate::commands::common::timeline_error_payload(&format!(
             "import media files task failed: {error}"
         ))
     });
-    // 同 `import_audio_item`：容器素材的同步判定用的是短解码预算，长文件只拿到
-    // "未定论"，这里补一轮完整预算的后台扫描把它收敛掉。
+    // As in `import_audio_item`: the sync decision for container media uses a short decode
+    // budget, so long files stay "undecided"; settle them with a full-budget background scan.
     crate::commands::channel_scan::request_channel_scan(&scan_handle);
     payload
 }
@@ -768,8 +763,8 @@ pub fn duplicate_clips_bulk(
     payload: crate::state::DuplicateClipsBulkPayload,
 ) -> hifishifter_kernel::models::TimelineStatePayload {
     {
-        // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
-        // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
+        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
+        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
         common::guard_command(
             "duplicate_clips_bulk",
             common::timeline_error_payload("panic in command: duplicate_clips_bulk"),
@@ -786,8 +781,8 @@ pub fn replace_clip_source(
     replace_same_source: Option<bool>,
 ) -> hifishifter_kernel::models::TimelineStatePayload {
     {
-        // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
-        // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
+        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
+        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
         common::guard_command(
             "replace_clip_source",
             common::timeline_error_payload("panic in command: replace_clip_source"),
@@ -800,11 +795,10 @@ pub fn replace_clip_source(
 pub async fn check_source_files_changed(
     app: tauri::AppHandle,
 ) -> hifishifter_kernel::models::CheckSourceFilesChangedPayload {
-    // 【为什么必须异步 + 阻塞池】前端在窗口每次重新聚焦时调用；实现虽然已经
-    // 两段式（锁内只克隆清单、IO 在锁外），但同步命令会把 exists/metadata/
-    // 指纹读取跑在 WebView IPC 线程上 —— 断连/冷缓存的网络盘上一次 exists()
-    // 就能卡住数秒。卸载到阻塞线程池；panic 由 JoinError 收敛为空结果，
-    // 等价旧 guard_command 的遏制语义。
+    // Async + blocking pool: the frontend calls this on every window refocus. It is two-phase
+    // (clone the list under the lock, IO outside), but a sync command would run exists/metadata/
+    // fingerprint reads on the IPC thread, and one exists() on a disconnected or cold network
+    // drive can stall for seconds. A panic becomes an empty result via JoinError.
     match tauri::async_runtime::spawn_blocking(move || {
         let state: State<'_, AppState> = app.state();
         common::guarded("check_source_files_changed", || {
@@ -838,8 +832,8 @@ pub fn split_clip(
     split_sec: f64,
 ) -> hifishifter_kernel::models::TimelineStatePayload {
     {
-        // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
-        // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
+        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
+        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
         common::guard_command(
             "split_clip",
             common::timeline_error_payload("panic in command: split_clip"),
@@ -855,8 +849,8 @@ pub fn split_clips_at(
     split_sec: f64,
 ) -> hifishifter_kernel::models::TimelineStatePayload {
     {
-        // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
-        // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
+        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
+        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
         common::guard_command(
             "split_clips_at",
             common::timeline_error_payload("panic in command: split_clips_at"),
@@ -871,10 +865,9 @@ pub async fn analyze_clip_silence(
     clip_ids: Vec<String>,
     options: hifishifter_kernel::models::SilenceDetectOptionsPayload,
 ) -> hifishifter_kernel::models::SilenceAnalyzeResultPayload {
-    // 逐 Take 全文件解码 + 逐 hop 分析是重活，且设置对话框的实时预览会在
-    // 每次选项变化时重新调用：走 spawn_blocking，避免阻塞 UI 命令线程
-    // （与 analyze_clip_formants 同款）。JoinError（任务 panic）按
-    // "无报告"干跑处理。
+    // Full-file decode per Take + per-hop analysis is heavy, and the settings dialog's live
+    // preview calls it on every option change: use spawn_blocking (like analyze_clip_formants).
+    // A JoinError (task panic) is treated as a dry run with no report.
     tauri::async_runtime::spawn_blocking(move || {
         let state: State<'_, AppState> = app.state();
         silence::analyze_clip_silence(state, clip_ids, options)
@@ -892,8 +885,8 @@ pub async fn remove_clip_silence(
     clip_ids: Vec<String>,
     options: hifishifter_kernel::models::SilenceDetectOptionsPayload,
 ) -> Result<hifishifter_kernel::models::RemoveSilenceResultPayload, String> {
-    // 同上：切除前的分析与几何变换都是重活，卸载到阻塞线程池。
-    // 返回 Err（含任务 panic）时前端保持对话框打开并呈现失败。
+    // Same: analysis and geometry transforms before the cut are heavy: blocking pool. On Err
+    // (including a task panic) the frontend keeps the dialog open and shows the failure.
     tauri::async_runtime::spawn_blocking(move || {
         let state: State<'_, AppState> = app.state();
         silence::remove_clip_silence(state, clip_ids, options)
@@ -909,8 +902,8 @@ pub fn close_track_gaps(
     from_sec: f64,
 ) -> hifishifter_kernel::models::TimelineStatePayload {
     {
-        // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
-        // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
+        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
+        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
         common::guard_command(
             "close_track_gaps",
             common::timeline_error_payload("panic in command: close_track_gaps"),
@@ -925,8 +918,8 @@ pub fn glue_clips(
     clip_ids: Vec<String>,
 ) -> hifishifter_kernel::models::TimelineStatePayload {
     {
-        // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
-        // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
+        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
+        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
         common::guard_command(
             "glue_clips",
             common::timeline_error_payload("panic in command: glue_clips"),
@@ -941,17 +934,17 @@ pub fn group_clips(
     clip_ids: Vec<String>,
 ) -> hifishifter_kernel::models::TimelineStatePayload {
     {
-        // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
-        // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
+        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
+        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
         common::guard_command(
             "group_clips",
             common::timeline_error_payload("panic in command: group_clips"),
             || {
                 let mut tl = state.timeline.lock_or_recover();
-                // 【先判后打点】不足两片（或全都已在同一组）时 `group_clips` 什么
-                // 都不改，而 `checkpoint_timeline` 已经往撤销栈里塞了一步 —— 用户
-                // 多按几次「编组」就要多按几次撤销才能回到上一步。判据与内核的
-                // 实际写入条件一致：至少两片**存活且尚未同组**。
+                // Decide BEFORE checkpointing: with fewer than two clips (or all already in one
+                // group) `group_clips` changes nothing, yet the checkpoint would already have
+                // pushed an undo step. The test mirrors the kernel's write condition: at least two
+                // live clips not yet in the same group.
                 let groupable = {
                     let live: Vec<&crate::state::Clip> = clip_ids
                         .iter()
@@ -982,14 +975,15 @@ pub fn ungroup_clips(
     clip_ids: Vec<String>,
 ) -> hifishifter_kernel::models::TimelineStatePayload {
     {
-        // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
-        // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
+        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
+        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
         common::guard_command(
             "ungroup_clips",
             common::timeline_error_payload("panic in command: ungroup_clips"),
             || {
                 let mut tl = state.timeline.lock_or_recover();
-                // 【先判后打点】所选片段一个都不在组里时，`ungroup_clips` 是空操作。
+                // Decide BEFORE checkpointing: `ungroup_clips` is a no-op when no selected clip is
+                // in a group.
                 let any_grouped = clip_ids.iter().any(|id| {
                     tl.clips
                         .iter()
@@ -1017,8 +1011,8 @@ pub fn toggle_group_disabled(
     group_id: String,
 ) -> hifishifter_kernel::models::TimelineStatePayload {
     {
-        // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
-        // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
+        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
+        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
         common::guard_command(
             "toggle_group_disabled",
             common::timeline_error_payload("panic in command: toggle_group_disabled"),
@@ -1040,8 +1034,8 @@ pub fn convert_clips_to_pitch_reference(
     clip_ids: Vec<String>,
 ) -> hifishifter_kernel::models::TimelineStatePayload {
     {
-        // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
-        // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
+        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
+        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
         common::guard_command(
             "convert_clips_to_pitch_reference",
             common::timeline_error_payload("panic in command: convert_clips_to_pitch_reference"),
@@ -1056,8 +1050,8 @@ pub fn update_pitch_reference(
     clip_ids: Vec<String>,
 ) -> hifishifter_kernel::models::TimelineStatePayload {
     {
-        // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
-        // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
+        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
+        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
         common::guard_command(
             "update_pitch_reference",
             common::timeline_error_payload("panic in command: update_pitch_reference"),
@@ -1072,8 +1066,8 @@ pub fn select_clip(
     clip_id: Option<String>,
 ) -> hifishifter_kernel::models::TimelineStatePayload {
     {
-        // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
-        // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
+        // Panic guard: sync commands run inline on the WebView IPC thread; a panic crossing
+        // the Win32 message-loop FFI boundary aborts the app. Turn it into a failure value.
         common::guard_command(
             "select_clip",
             common::timeline_error_payload("panic in command: select_clip"),

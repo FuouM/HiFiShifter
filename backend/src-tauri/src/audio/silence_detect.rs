@@ -1,32 +1,26 @@
-//! 静音检测（Silence Detection）：识别 Clip 活跃 Take 消费窗口内的静音段。
+//! Silence detection: finds silent sections in a Clip's active Take consumption window.
 //!
-//! 设计要点：
-//! - 在**时间线域**按引擎播放语义展开虚拟信号后分析（正向 / 倒放锚定窗 /
-//!   Loop 整文件回卷 / slip 前导静音，均与 `audio_engine::mix::sample_clip_pcm`
-//!   同款取数规则），保证"检测到的静音 = 实际听到的静音"；
-//! - 分析基于**源音频本身**，忽略 Clip 增益 / 淡化 / 轨道音量（静音是内容
-//!   属性，不应受混音设置影响）；
-//! - 粗分层级 5 ms hop（与参数线 `frame_period_ms` 对齐），边界在 ±25 ms 内
-//!   以 0.25 ms 步进精修，随后内缩保留余量（padding）。
+//! Design notes: docs/backend/src-tauri/audio/silence_detect.md
 
 use std::path::Path;
 
-/// 静音检测选项（与 models::SilenceDetectOptionsPayload 一一对应）。
+/// Silence detection options (one-to-one with `models::SilenceDetectOptionsPayload`).
 #[derive(Debug, Clone)]
 pub(crate) struct SilenceDetectOptions {
-    /// true = 按帧内最大绝对值（Peak）判定；false = 按 RMS（推荐）。
+    /// true = judge by the per-frame peak absolute value; false = by RMS (recommended).
     pub(crate) use_peak: bool,
-    /// true = 使用 GAME/参数块同一份音符块来源，不解码音频。
+    /// true = use the same note-block source as GAME / parameter blocks; no audio decode.
     pub(crate) use_note_blocks: bool,
-    /// 阈值 dBFS（−96…−6）。
+    /// Threshold in dBFS (-96..-6).
     pub(crate) threshold_db: f64,
-    /// 自适应阈值：忽略 `threshold_db`，按全片电平分布估计噪底 + 6 dB。
+    /// Adaptive threshold: ignores `threshold_db`; noise floor + 6 dB from the level distribution.
     pub(crate) adaptive: bool,
-    /// 最短静音时长（ms）：短于此的安静段不切。
+    /// Minimum silence length (ms): shorter quiet sections are not cut.
     pub(crate) min_silence_ms: f64,
-    /// 最短发声时长（ms）：被静音包夹、短于此的发声段视为杂音并入静音（0 = 关）。
+    /// Minimum sound length (ms): sound shorter than this between silences is noise and merges
+    /// into the silence (0 = off).
     pub(crate) min_sound_ms: f64,
-    /// 保留余量（ms）：切口向静音内侧各保留的时长。
+    /// Padding (ms): kept on the silence side of each cut.
     pub(crate) padding_ms: f64,
 }
 
@@ -49,15 +43,16 @@ const WINDOW_SEC: f64 = 0.02;
 const REFINE_WINDOW_SEC: f64 = 0.025;
 const REFINE_STEP_SEC: f64 = 0.00025;
 
-/// 单次分析的最大 hop 数（5ms hop ≈ 5.5 小时）。防御性上限：损坏工程数据
-/// 里的异常巨大 `clip_length_sec` 会先触发分配失败把进程 abort。
+/// Maximum hops per analysis (5 ms hop is about 5.5 h). Defensive cap: an absurd
+/// `clip_length_sec` from corrupt project data would otherwise abort on allocation failure.
 const MAX_ANALYSIS_HOPS: usize = 4_000_000;
 
-/// 对单个 Take 的消费窗口做静音分析。
+/// Analyses silence in one Take's consumption window.
 ///
-/// 返回**时间线绝对秒**锚定的静音区间（升序、已合并、已内缩 padding）。
-/// `source_start_sec / source_end_sec` 为该 Take 的原始窗口字段（可为负 /
-/// 超出媒体时长，语义与引擎一致）；`playback_rate` = clip_rate × take_rate。
+/// Returns silent intervals anchored in **absolute timeline seconds** (ascending, merged,
+/// padding applied). `source_start_sec` / `source_end_sec` are the Take's raw window fields
+/// (may be negative or past the media length, as in the engine); `playback_rate` = clip_rate x
+/// take_rate.
 pub(crate) fn analyze_take_silence(
     source_path: &str,
     source_start_sec: f64,
@@ -99,9 +94,9 @@ pub(crate) fn analyze_take_silence(
         media_dur_sec
     };
 
-    // ── 时间线 local 秒 → 源帧索引（None = 该位置为静音）──────────────────
-    // 与 sample_clip_pcm 的取数语义一致（Loop 整文件回绕 / 非循环越界静音 /
-    // 方向性前导静音）。
+    // -- timeline-local seconds to source frame index (None = silent at that position) --
+    // Same fetch semantics as sample_clip_pcm (Loop wraps the whole file / non-loop out of
+    // range is silent / directional leading silence).
     let (win_start, win_end, leading) = if loop_enabled {
         (ss, se, 0.0f64)
     } else if reversed {
@@ -126,10 +121,10 @@ pub(crate) fn analyze_take_silence(
             return None;
         }
         let consumed = (local_sec - leading) * rate;
-        // Loop 语义与引擎 / mixdown 一致（帧域）：
-        //   正放 idx(f) = floor_mod(round(ss·sr) + f, D_frames)
-        //   倒放 idx(f) = floor_mod(round(se·sr) − 1 − f, D_frames)
-        // 倒放锚点同样 clamp 到媒体时长（source_end 越界时与引擎对齐）。
+        // Loop semantics match the engine / mixdown (frame domain):
+        //   forward  idx(f) = floor_mod(round(ss*sr) + f, D_frames)
+        //   backward idx(f) = floor_mod(round(se*sr) - 1 - f, D_frames)
+        // The backward anchor is also clamped to the media length (as in the engine).
         let frame_f = if loop_enabled {
             let consumed_frames = consumed * sr;
             if reversed {
@@ -157,8 +152,8 @@ pub(crate) fn analyze_take_silence(
         }
         let frame = frame_f.floor().clamp(0.0, (frames - 1) as f64) as usize;
         let base = frame * channels;
-        // 峰值选择下混：取各声道中绝对值最大的样本。若取声道平均，
-        // 反相立体声（L=−R）会整体抵消成"静音"，与导出 / 监听表现不符。
+        // Peak-select downmix: take the largest absolute sample across channels. A channel
+        // average would cancel out-of-phase stereo (L=-R) to "silence", unlike export / monitoring.
         let mut best = pcm[base];
         let mut best_abs = best.abs();
         for ch in 1..channels {
@@ -172,7 +167,7 @@ pub(crate) fn analyze_take_silence(
         Some(best)
     };
 
-    // ── 逐 hop 电平（RMS / Peak）──────────────────────────────────────────
+    // -- per-hop level (RMS / Peak) --
     let total_hops = ((clip_length_sec / HOP_SEC).ceil() as usize).max(1);
     if total_hops > MAX_ANALYSIS_HOPS {
         return Err(format!(
@@ -199,7 +194,7 @@ pub(crate) fn analyze_take_silence(
             t += refine_step;
         }
         if n == 0 {
-            // hop 完全落在消费域之外（越界 / 前导静音）：电平记 -inf。
+            // Hop entirely outside the consumption domain (out of range / leading silence): -inf.
             levels_db.push(f64::NEG_INFINITY);
             continue;
         }
@@ -211,7 +206,7 @@ pub(crate) fn analyze_take_silence(
         levels_db.push(20.0 * level.max(1e-10).log10());
     }
 
-    // ── 阈值（固定 / 自适应噪底）──────────────────────────────────────────
+    // -- threshold (fixed / adaptive noise floor) --
     let threshold_db = if options.adaptive {
         let mut finite: Vec<f64> = levels_db
             .iter()
@@ -219,7 +214,7 @@ pub(crate) fn analyze_take_silence(
             .filter(|v| v.is_finite())
             .collect();
         if finite.is_empty() {
-            // 整段无内容 → 全静音，交给下方分段逻辑输出整段区间。
+            // No content at all: all silent; the segmentation below emits the whole interval.
             f64::NEG_INFINITY
         } else {
             finite.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
@@ -231,7 +226,7 @@ pub(crate) fn analyze_take_silence(
         options.threshold_db.clamp(-96.0, -6.0)
     };
 
-    // ── 分段：hop 级静音标记 → 连续段（应用最短发声合并）→ 最短静音过滤 ──
+    // -- segmentation: hop silence marks to runs (min-sound merge), then min-silence filter --
     let silent_flags: Vec<bool> = levels_db
         .iter()
         .map(|v| !v.is_finite() || *v < threshold_db)
@@ -256,7 +251,7 @@ pub(crate) fn analyze_take_silence(
     };
 
     let mut silent_runs = runs(&silent_flags);
-    // 最短发声时长：被静音包夹、短于阈值的发声段并入静音（0 = 关）。
+    // Minimum sound length: sound shorter than the threshold between silences merges (0 = off).
     if options.min_sound_ms > 0.0 && silent_runs.len() >= 2 {
         let min_sound_hops = (options.min_sound_ms / 1000.0 / HOP_SEC).ceil() as usize;
         let mut merged_flags = silent_flags.clone();
@@ -271,7 +266,7 @@ pub(crate) fn analyze_take_silence(
         }
         silent_runs = runs(&merged_flags);
     }
-    // 最短静音时长：短于此的安静段不切。
+    // Minimum silence length: shorter quiet sections are not cut.
     let min_silence_hops = (options.min_silence_ms / 1000.0 / HOP_SEC).ceil() as usize;
     silent_runs.retain(|(s, e)| e - s >= min_silence_hops.max(1));
 
@@ -279,14 +274,14 @@ pub(crate) fn analyze_take_silence(
         return Ok(Vec::new());
     }
 
-    // ── hop 段 → 秒区间 + 边界精修 + padding 内缩 ──────────────────────────
+    // -- hop runs to second intervals, boundary refinement, padding inset --
     let thr_lin = 10f64.powf(threshold_db / 20.0);
     let mut regions: Vec<(f64, f64)> = Vec::with_capacity(silent_runs.len());
     for (hs, he) in silent_runs {
         let mut start_t = hs as f64 * HOP_SEC;
         let mut end_t = (he as f64 * HOP_SEC).min(clip_length_sec);
 
-        // 精修起点：在 ±窗口内找"最后一次超过阈值"的位置 → 区间从其后开始。
+        // Refine the start: last threshold crossing within +-window; the interval starts after it.
         let scan_start = (start_t - REFINE_WINDOW_SEC).max(0.0);
         let scan_end = (start_t + REFINE_WINDOW_SEC).min(clip_length_sec);
         let mut last_sound: Option<f64> = None;
@@ -303,7 +298,7 @@ pub(crate) fn analyze_take_silence(
             start_t = (p + refine_step).min(clip_length_sec);
         }
 
-        // 精修终点：在 ±窗口内找"下一次超过阈值"的位置 → 区间到其前为止。
+        // Refine the end: next threshold crossing within +-window; the interval ends before it.
         let scan_start = (end_t - REFINE_WINDOW_SEC).max(0.0);
         let scan_end = (end_t + REFINE_WINDOW_SEC).min(clip_length_sec);
         let mut next_sound: Option<f64> = None;
@@ -320,7 +315,7 @@ pub(crate) fn analyze_take_silence(
             end_t = p.max(0.0);
         }
 
-        // padding 内缩（保留余量在静音内侧）。
+        // Padding inset (the margin stays on the silence side).
         let pad = (options.padding_ms / 1000.0).max(0.0);
         start_t += pad;
         end_t -= pad;
@@ -330,7 +325,7 @@ pub(crate) fn analyze_take_silence(
         regions.push(((clip_start_sec + start_t).max(0.0), clip_start_sec + end_t));
     }
 
-    // 合并相邻（精修 / padding 后可能产生的重叠或贴近段）。
+    // Merge neighbours (overlap or near-touching runs after refinement / padding).
     regions.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
     let mut merged: Vec<(f64, f64)> = Vec::with_capacity(regions.len());
     for (s, e) in regions {
@@ -342,11 +337,11 @@ pub(crate) fn analyze_take_silence(
     Ok(merged)
 }
 
-/// 音符块方式：静音 = Clip 可见区间 − 投影后的发声块。
+/// Note-block mode: silence = Clip visible range minus the projected sound blocks.
 ///
-/// 只消费 Take 上已有的 syllable_analysis / game_block_baseline /
-/// midi_note_data；缺失时返回可操作错误，绝不把整段当静音，也绝不在这里
-/// 触发 GAME 推理。
+/// Only consumes the Take's existing syllable_analysis / game_block_baseline / midi_note_data;
+/// when missing it returns an actionable error, never treating the whole range as silent and
+/// never triggering GAME inference here.
 pub(crate) fn analyze_note_block_silence(
     clip: &crate::state::Clip,
     take: &crate::state::ClipTake,

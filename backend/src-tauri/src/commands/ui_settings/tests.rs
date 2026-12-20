@@ -3,7 +3,8 @@ use serde_json::json;
 
 #[test]
 fn deep_merge_keeps_sibling_subkeys_of_channel_import_policy() {
-    // 前端只改容差：其余子键必须原样保留（白名单漏了就会整块丢失）。
+    // Frontend changes only the tolerance: the other sub-keys must be kept (a missing allowlist
+    // entry would lose the whole block).
     let base = json!({
         "channelImportPolicy": {
             "mode": "smart",
@@ -24,7 +25,7 @@ fn deep_merge_keeps_sibling_subkeys_of_channel_import_policy() {
 
 #[test]
 fn deep_merge_covers_every_nested_settings_object() {
-    // 逐个白名单键验证：只发一个子字段时，另一个子字段必须留存。
+    // Per allowlisted key: sending one sub-field must keep the other.
     for key in hifishifter_kernel::editor::settings::DEEP_MERGE_KEYS {
         let key: &str = key;
         let base = json!({ key: { "kept": 1, "changed": 1 } });
@@ -37,9 +38,9 @@ fn deep_merge_covers_every_nested_settings_object() {
 
 #[test]
 fn deep_merge_keeps_sibling_pen_input_keys() {
-    // 具体场景：用户只改压感上界，其余指针偏好（捏合、读数、设备声明）必须留存。
-    // 这一处没有编译保护 —— 内核白名单漏登记时本测试会失败，
-    // 而线上表现只是"改一个滑块，别的偏好全丢"，很难被注意到。
+    // Scenario: the user changes only the pressure upper bound; the other pointer prefs (pinch,
+    // readout, device claim) must stay. No compile-time protection: this fails when the kernel
+    // allowlist misses a key, which online is just "change one slider, lose other prefs".
     let base = json!({
         "penInput": {
             "device": "trackpad",
@@ -61,7 +62,7 @@ fn deep_merge_keeps_sibling_pen_input_keys() {
 
 #[test]
 fn shallow_keys_replace_wholesale() {
-    // 非白名单键按整体替换：对象不做子键合并。
+    // Non-allowlisted keys are replaced wholesale: no sub-key merge.
     let base = json!({ "paramAxisUnits": { "volume": "db" } });
     let patch = json!({ "paramAxisUnits": { "dyn": "ratio" } });
     let merged = merge_ui_settings_patch(base, &patch);
@@ -79,17 +80,17 @@ fn merge_preserves_untouched_top_level_keys() {
 
 #[test]
 fn merge_tolerates_non_object_base_or_patch() {
-    // 基底不是对象时原样返回基底（调用方随后会走反序列化兜底）。
+    // A non-object base is returned unchanged (the caller then falls back to deserialization).
     let merged = merge_ui_settings_patch(json!(null), &json!({ "a": 1 }));
     assert_eq!(merged, json!(null));
-    // 补丁不是对象时同样不改动基底。
+    // A non-object patch also leaves the base unchanged.
     let merged = merge_ui_settings_patch(json!({ "a": 1 }), &json!(42));
     assert_eq!(merged, json!({ "a": 1 }));
 }
 
 #[test]
 fn merge_fills_missing_nested_object_from_patch() {
-    // 基底缺该键时退化为整体插入。
+    // A missing key in the base degrades to a whole insert.
     let merged = merge_ui_settings_patch(
         json!({ "autoCrossfade": true }),
         &json!({ "channelImportPolicy": { "mode": "off" } }),

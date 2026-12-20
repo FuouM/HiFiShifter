@@ -355,8 +355,8 @@ enum CaptureOutput {
         decoder: NativeDecoder,
         channels_in: u16,
         channels_out: u16,
-        // Boxed：`RateConverter` 内嵌 rubato 5 的 `Async`（约 200 B），直接内联会
-        // 让两个变体尺寸悬殊（clippy::large_enum_variant）。每包解一次引用，代价可忽略。
+        // Boxed: `RateConverter` embeds rubato 5's `Async` (about 200 B); inlining it would make
+        // the variants wildly unequal in size (clippy::large_enum_variant). One deref per packet.
         resampler: Option<Box<RateConverter>>,
     },
 }
@@ -389,10 +389,9 @@ impl CaptureOutput {
                 if let Some(resampler) = resampler {
                     match resampler.push_interleaved(&converted, *channels_out as usize) {
                         Ok(out) => ctx.push(&out),
-                        // 【不能静默丢包】重采样器中途失败时，此前每个包都被无声丢弃：
-                        // WAV 写出的是带洞的录音，stop() 却报成功。录音仍保留（带洞的
-                        // take 比删掉整段录音有用），但故障必须在日志里可诊断 —— 限流
-                        // 记录，避免每包一行把日志刷爆。
+                        // Never drop packets silently: a mid-stream resampler failure leaves a
+                        // WAV with holes while `stop()` reports success. The recording is kept,
+                        // but the failure is logged, rate-limited.
                         Err(err) => log_error_limited!(
                             "[recording] input resampler dropped a packet: {err}"
                         ),

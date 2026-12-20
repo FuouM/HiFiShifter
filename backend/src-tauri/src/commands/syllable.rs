@@ -1,4 +1,4 @@
-//! Clip 音节块的查询与按需重分析。
+//! Syllable-block queries and on-demand re-analysis for Clips.
 
 use crate::state::AppState;
 use hifishifter_kernel::param_blocks::{merge_game_baseline, source_digest};
@@ -29,7 +29,7 @@ pub struct ClipSyllableAnalysisPayload {
     pub ok: bool,
     pub clip_id: String,
     pub take_id: String,
-    /// 分析所得源域区间；为空表示回退整段一个块。
+    /// Source-domain intervals from the analysis; empty means fall back to one whole-span block.
     pub source_spans_sec: Vec<SyllableSpanPayload>,
     /// Parallel array of source notes (legacy readers only use `source_spans_sec`).
     pub source_notes: Vec<Option<f32>>,
@@ -82,7 +82,8 @@ fn payload(
     }
 }
 
-/// 真正启动后台音节分析（由“块可见 + Compose 开启”的显式请求调用）。
+/// Actually starts the background syllable analysis (called by the explicit "blocks visible +
+/// Compose on" request).
 pub(super) fn start_clip_syllables(state: &AppState, clip_id: String) {
     let Some(app) = state.app_handle.get().cloned() else {
         return;
@@ -99,8 +100,9 @@ pub(super) fn start_clip_syllables(state: &AppState, clip_id: String) {
     });
 }
 
-/// 音节分析会进入工程文件，必须提示保存；但不属于用户编辑，不进撤销栈。
-/// 提交阶段只发一次视图更新：批量分析由调用方在整批结束后统一发。
+/// Syllable analysis lands in the project file, so it must prompt for saving, but it is not a
+/// user edit and stays off the undo stack. Commit emits a single view update; batch analysis
+/// emits once after the whole batch, done by the caller.
 fn emit_syllable_result(state: &AppState, reply: &ClipSyllableAnalysisPayload, publish_view: bool) {
     let source_path = state.timeline.lock().ok().and_then(|timeline| {
         timeline
@@ -125,7 +127,7 @@ fn emit_syllable_result(state: &AppState, reply: &ClipSyllableAnalysisPayload, p
     }
 }
 
-/// 只读查询：没有已存分析时不会触发重新计算。
+/// Read-only query: does not recompute when no stored analysis exists.
 pub(super) fn get_clip_syllable_spans(
     state: State<'_, AppState>,
     clip_id: String,
@@ -147,7 +149,8 @@ pub(super) fn get_clip_syllable_spans(
     Ok(payload(clip, &take.id, analysis, [window.0, window.1]))
 }
 
-/// 显式重分析：使用现有电平 / 音高缓存；F0 缺失时仍只靠电平估计。
+/// Explicit re-analysis: uses the existing level / pitch caches; without F0 it relies on the
+/// level estimate alone.
 pub(super) fn analyze_clip_syllables(
     state: State<'_, AppState>,
     clip_id: String,
@@ -220,7 +223,7 @@ fn analyze_clip_syllables_inner(
     let fp = tl.frame_period_ms().max(0.1);
     let digest = source_digest(&clip, fp);
 
-    // MIDI 内容已有精确音符边界；不要用音频估计覆盖它。
+    // MIDI content already has exact note boundaries; do not overwrite them with audio estimates.
     if take.midi_note_data.as_ref().is_some_and(|n| !n.is_empty()) || clip.source_path.is_none() {
         set_syllable_analysis_progress(None);
         let window =
@@ -233,8 +236,8 @@ fn analyze_clip_syllables_inner(
         ));
     }
     /*
-     * 幂等：时间线刷新可能在同一 Clip 上重复发起分析。已有当前缓存时
-     * 直接返回，不重复加载 GAME，也不把 `active` 进度重新打回 2%。
+     * Idempotent: timeline refreshes may start analysis on the same Clip repeatedly. With a
+     * current cache, return directly: no GAME reload, and `active` progress is not reset to 2%.
      */
     if let Some(analysis) = take
         .syllable_analysis
@@ -264,9 +267,9 @@ fn analyze_clip_syllables_inner(
         total_clips: None,
     }));
     /*
-     * 【只分析这条 Clip 的窗口】GAME 是 100 fps 的注意力图，代价 ~ O(T²)。
-     * 旧实现为整份源跑一次推理，再把结果过滤到 Clip 窗口：一条 0.23 s 的
-     * Clip 因此要等 332 s 的推理。窗口化之后代价与请求的窗口成正比。
+     * Analyze only this Clip's window: GAME is a 100 fps attention map, cost ~ O(T^2). Running
+     * the whole source and filtering to the window made a 0.23 s Clip wait 332 s; windowing makes
+     * the cost proportional to the requested window.
      */
     let windows = [(window.0.min(window.1), window.0.max(window.1))];
     let game = hifishifter_kernel::game_onnx::resolve_model_dir().map(|dir| {
@@ -356,7 +359,8 @@ fn analyze_clip_syllables_inner(
     };
     set_syllable_analysis_progress(None);
     let reply = result?;
-    // 音节分析会进入工程文件，必须提示保存；但不属于用户编辑，不进撤销栈。
+    // Syllable analysis lands in the project file (prompt to save) but is not a user edit: no
+    // undo entry.
     // Inference only owns one Take's metadata. Do not replace its frozen
     // timeline snapshot or invalidate the entire project's audio generation.
     Ok(reply)

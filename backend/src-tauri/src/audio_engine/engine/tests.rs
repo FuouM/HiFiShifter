@@ -70,7 +70,7 @@ fn make_plain_stretch_timeline() -> TimelineState {
     timeline
 }
 
-/// 试听增益必须保留 0 与负 take：0 能被拉起来，负值仍是反相而不是静音。
+/// Preview gain must keep 0 and negative takes: 0 can be raised, negative stays inverted.
 #[test]
 fn preview_gain_preserves_zero_and_take_polarity() {
     let timeline = make_plain_stretch_timeline();
@@ -80,36 +80,35 @@ fn preview_gain_preserves_zero_and_take_polarity() {
     assert_eq!(preview_clip_gain(clip, Some(16.0), Some(16.0)), 256.0);
 }
 
-/// 曲线推送的判据回归。
-///
-/// 这两类曾经漏发，正是"参数编辑器里留下旧音高线残影"的来源：新建 clip
-/// （分割出的右半）与"只改 `length_sec` 的编辑"（Loop 分割不动 source 窗口）。
+/// Curve-push criterion regression. These two cases were once missed, leaving stale pitch-line
+/// ghosts in the parameter editor: a new clip (right half of a split) and a `length_sec`-only
+/// edit (Loop split leaves the source window alone).
 #[test]
 fn clip_pitch_data_needs_emit_covers_new_and_resized_clips() {
     let clip = make_plain_stretch_timeline().clips.remove(0);
 
-    // 新建：必须发（分割出的右半靠这一条拿到曲线）。
+    // New: must emit (the right half of a split gets its curve this way).
     assert!(clip_pitch_data_needs_emit(None, &clip));
-    // 什么都没改：不发（否则每次时间线更新都会重发整条曲线）。
+    // Unchanged: no emit (or every timeline update would resend the whole curve).
     assert!(!clip_pitch_data_needs_emit(Some(&clip), &clip));
 
-    // 移动。
+    // Moved.
     let mut moved = clip.clone();
     moved.start_sec += 1.0;
     assert!(clip_pitch_data_needs_emit(Some(&clip), &moved));
 
-    // 只改长度（Loop 分割：source 窗口原样不动）。
+    // Length only (Loop split: the source window is untouched).
     let mut shorter = clip.clone();
     shorter.length_sec -= 0.25;
     assert!(clip_pitch_data_needs_emit(Some(&clip), &shorter));
 
-    // 只改源窗口（Slip）。
+    // Source window only (Slip).
     let mut slipped = clip.clone();
     slipped.source_start_sec += 0.25;
     slipped.source_end_sec += 0.25;
     assert!(clip_pitch_data_needs_emit(Some(&clip), &slipped));
 
-    // 静音：曲线不该再画出来，必须重发（payload 里的曲线会变空）。
+    // Muted: the curve is no longer drawn, so it must resend (the payload curve becomes empty).
     let mut muted = clip.clone();
     muted.muted = true;
     assert!(clip_pitch_data_needs_emit(Some(&clip), &muted));
@@ -135,10 +134,9 @@ fn track_params_affect_render_detects_curve_and_static_param_changes() {
     assert!(track_params_affect_render(&old, &new));
 }
 
-/// 切换合成算法 / Compose 必须被判成"渲染设置变化"。
-///
-/// 这两项决定渲染键（`renderer_id` / `compose_enabled`），却不在 clip 级比较
-/// 口径里 —— 漏判的后果是缓存不失效、后台预渲染不启动，用户切了算法音频没变。
+/// Switching the synth algorithm / Compose must count as a render-settings change. They decide
+/// the render key (`renderer_id` / `compose_enabled`) but are not in the clip-level comparison;
+/// missing it leaves caches valid and background pre-render idle, so the audio does not change.
 #[test]
 fn track_render_settings_differ_covers_algo_and_compose() {
     let base = TimelineState::default().tracks[0].clone();
@@ -159,7 +157,7 @@ fn track_render_settings_differ_covers_algo_and_compose() {
     );
 }
 
-/// 缓存失效按**根轨道组**生效：挂在子轨道上的 clip 也必须被根轨道的变化波及。
+/// Cache invalidation works per **root track group**: child-track clips are hit by root changes.
 #[test]
 fn invalidate_root_group_clips_resolves_child_tracks_to_their_root() {
     let mut timeline = make_plain_stretch_timeline();
@@ -170,16 +168,16 @@ fn invalidate_root_group_clips_resolves_child_tracks_to_their_root() {
     timeline.tracks.push(child);
     timeline.clips[0].track_id = "child-track".to_string();
 
-    // clip 挂在子轨道上，但根轨道变化必须命中它。
+    // The clip sits on a child track, but a root-track change must hit it.
     assert!(invalidate_root_group_clips(
         &timeline,
         Some(root_id.as_str())
     ));
 
-    // 子轨道 id 不是根 id —— 传入子轨道 id 不应命中（解析出的根不等于它）。
+    // A child track id is not a root id: passing it must not hit (the resolved root differs).
     assert!(!invalidate_root_group_clips(&timeline, Some("child-track")));
 
-    // 空轨道组没有可渲染工作，返回 false，调用方据此不空转一轮渲染 pass。
+    // An empty track group has nothing to render: false, so callers skip an idle render pass.
     assert!(!invalidate_root_group_clips(
         &timeline,
         Some("no-such-track")
@@ -259,16 +257,11 @@ fn audio_ready_requeues_stretch_jobs_for_plain_audio_clips() {
     ));
 }
 
-/// 停止必须保留真实停止点：引擎是"从哪里继续播放"的唯一权威。
-///
-/// 【为什么这条是回归锚点】此前 `handle_stop` 把 `position_frames` 清零，而
-/// 自然结束/自动暂停只把 `is_playing` 翻成 false、位置冻结 —— 同一个"停止"
-/// 有两种互斥的引擎状态。于是"按 Stop 后再播放"只能靠前端另带锚点，
-/// 锚点一错就整体错位（光标跳回旧起播点）。这里钉住两件事：
-/// 1. Stop 之后 `position_frames` 仍等于停止点（`position_sec()` 可读）；
-/// 2. `base_frames` 归零（时间线播放一律绝对帧）。
-///
-/// 文件预览必须归零：它的位置是"文件内偏移 + 已播放"，没有"下次继续"语义。
+/// Stop must keep the real stop point: the engine is the single authority on where playback
+/// resumes. Regression anchor: `handle_stop` used to zero `position_frames` while natural end /
+/// auto pause only froze it, giving two exclusive states for "stop" and a frontend-anchor
+/// dependency. Pins: (1) `position_frames` still equals the stop point after Stop; (2)
+/// `base_frames` is zero (timeline playback uses absolute frames). File preview must reset to 0.
 #[test]
 fn stop_preserves_the_real_stop_point_for_timeline_playback() {
     let sample_rate = 48_000u32;
@@ -328,7 +321,7 @@ fn stop_preserves_the_real_stop_point_for_timeline_playback() {
     assert_eq!(start_frame, 600_000, "12.5s @ 48kHz");
     assert!(worker.is_playing.load(Ordering::Relaxed));
 
-    // 播放推进到停止点。
+    // Playback advances to the stop point.
     worker.position_frames.store(700_000, Ordering::Relaxed);
     handle_stop(&mut worker);
 
@@ -347,12 +340,12 @@ fn stop_preserves_the_real_stop_point_for_timeline_playback() {
         "the stop point must survive so the next play resumes exactly there"
     );
 
-    // 再播放：起播点必须就是刚才的停止点（无需任何前端锚点）。
+    // Play again: the start point must be that stop point (no frontend anchor needed).
     handle_play_from(&mut worker, Some(700_000.0 / f64::from(sample_rate)));
     assert_eq!(worker.position_frames.load(Ordering::Relaxed), 700_000);
 }
 
-/// 文件预览的停止仍然归零：它的位置不是工程时间轴上的坐标。
+/// File-preview stop still resets to 0: its position is not a project-timeline coordinate.
 #[test]
 fn stop_resets_a_file_preview_position() {
     let (engine_tx, _engine_rx) = mpsc::channel::<EngineCommand>();
@@ -415,9 +408,9 @@ fn stop_resets_a_file_preview_position() {
     assert!(worker.last_play_file.is_none());
 }
 
-/// 渲染结果推送（`RenderedClipsChanged`）必须换入新快照 —— 这是"原地
-/// 等待渲染"解除的唯一机制：产出者发布 → worker 换入包含最新 rendered_pcm
-/// 的快照 → 音频回调下一块自动重新判定就绪性并继续播放。
+/// A render-result push (`RenderedClipsChanged`) must swap in a new snapshot: the only mechanism
+/// that releases "wait in place for render" (producer publishes, worker swaps in a snapshot with
+/// the latest rendered_pcm, the next audio block re-judges readiness and continues).
 #[test]
 fn rendered_clips_changed_swaps_in_a_fresh_snapshot() {
     update_runtime_stretch_settings(UserStretchAlgorithm::Signalsmith, false, None, None);
@@ -474,14 +467,13 @@ fn rendered_clips_changed_swaps_in_a_fresh_snapshot() {
         meter_generation: &meter_generation,
     };
 
-    // 建立基线快照（模拟播放命令的 update_timeline）。
+    // Baseline snapshot (simulating the play command's update_timeline).
     handle_update_timeline(&mut worker, timeline.clone());
     let before = snapshot.load_full();
     let before_ptr = Arc::as_ptr(&before) as usize;
 
-    // 渲染线程推送 → 快照必须被替换（等待中的传输层据此恢复播放）。
-    //
-    // 记下推送前的时间轴分配，用来钉住"不得深拷贝"（见下方断言）。
+    // Render-thread push: the snapshot must be replaced (a waiting transport resumes on it).
+    // Remember the timeline allocation to pin "no deep copy" (see the assertion below).
     let stored_timeline = worker
         .last_timeline
         .as_ref()
@@ -489,13 +481,9 @@ fn rendered_clips_changed_swaps_in_a_fresh_snapshot() {
         .clone();
     handle_rendered_clips_changed(&mut worker);
 
-    // 时间轴必须是**共享**的同一份分配，而不是被深拷贝一份。
-    //
-    // 【为什么值得一条测试】`handle_rendered_clips_changed` 由渲染线程**每完成
-    // 一个 clip** 推送一次；原实现里 `s.last_timeline.clone()` 是整份
-    // `TimelineState` 的深拷贝（含全部 clips 与 params_by_clip 曲线，MB 级），
-    // 465 个 clip 的一轮渲染就是 465 次深拷贝。存 `Arc` 后退化为引用计数 +1 ——
-    // `Arc::ptr_eq` 正是"没有发生深拷贝"的直接证据。
+    // The timeline must be the **shared** allocation, not a deep copy. The handler runs once per
+    // finished clip; a deep `TimelineState` clone (MB-sized) per clip was costly, and
+    // `Arc::ptr_eq` is the direct evidence that none happens.
     assert!(
             Arc::ptr_eq(
                 &stored_timeline,
@@ -514,20 +502,16 @@ fn rendered_clips_changed_swaps_in_a_fresh_snapshot() {
         "a render result push must swap in a freshly built snapshot"
     );
 
-    // 被换下的快照必须仍被暂存区持有。
-    //
-    // 【为什么是回归锚点】`ArcSwap::store` 等价于 `drop(swap(v))`：它会在
-    // **本线程**立刻丢掉旧快照。而旧快照此刻仍被音频回调持有（回调要等到
-    // 下一个块才发现换代），于是回调成了最后一个持有者 —— `EngineSnapshot`
-    // （含 `Arc<Vec<f32>>` PCM）的析构就落到实时线程上。引用计数 ≥ 2 正是
-    // "暂存区还留着它"的证据；若退回 `store`，这里会掉到 1。
-    // 见 `crate::rt_retirement`。
+    // The swapped-out snapshot must still be held by the retirement stage. `ArcSwap::store`
+    // would drop the old snapshot on this thread while the audio callback still holds it, so
+    // the callback becomes the last owner and `EngineSnapshot` drops on the RT thread. A count
+    // of >= 2 is the evidence; plain `store` would drop it to 1. See `crate::rt_retirement`.
     assert!(
         Arc::strong_count(&before) >= 2,
         "retired snapshot must stay retained by the worker instead of being dropped on swap"
     );
 
-    // 无时间线时是安全的空操作（不崩溃、不替换快照）。
+    // With no timeline it is a safe no-op (no crash, no snapshot replacement).
     *worker.last_timeline = None;
     handle_rendered_clips_changed(&mut worker);
     assert_eq!(

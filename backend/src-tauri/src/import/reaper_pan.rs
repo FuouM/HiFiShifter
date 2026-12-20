@@ -1,13 +1,10 @@
-//! REAPER 与 HiFiShifter 的声像符号转换。
+//! Pan sign conversion between REAPER and HiFiShifter.
 //!
-//! REAPER 的 PANENV/PANENV2/VOLPAN[1] 与 HiFiShifter 的 pan 曲线符号相反：
-//! REAPER -1 = 右、+1 = 左；HiFiShifter -1 = 左、+1 = 右。转换只能发生在
-//! 导入/导出边界；内部曲线、混音与工程文件始终保持 HiFiShifter 语义。
-//!
-//! 事实来源：REAPER 7.85 无头渲染实测，PANENV2 的 -1 只出右声道，
-//! +1 只出左声道。
+//! REAPER PANENV/PANENV2/VOLPAN[1] has the opposite sign of HiFiShifter pan curves:
+//! REAPER -1 = right, +1 = left; HiFiShifter -1 = left, +1 = right. Convert only at the
+//! import/export boundary. Source: REAPER 7.85 headless render (PANENV2 -1 is right only).
 
-/// REAPER 声像值 → HiFiShifter 声像值。
+/// REAPER pan value to HiFiShifter pan value.
 pub(crate) fn reaper_pan_to_hifi(value: f64) -> f64 {
     if !value.is_finite() {
         return 0.0;
@@ -15,7 +12,7 @@ pub(crate) fn reaper_pan_to_hifi(value: f64) -> f64 {
     (-value).clamp(-1.0, 1.0)
 }
 
-/// HiFiShifter 声像值 → REAPER 声像值。
+/// HiFiShifter pan value to REAPER pan value.
 pub(crate) fn hifi_pan_to_reaper(value: f64) -> f64 {
     if !value.is_finite() {
         return 0.0;

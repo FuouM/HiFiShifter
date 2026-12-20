@@ -1,47 +1,20 @@
-//! 文件对话框门面。
+//! File dialog facade: `rfd` on desktop, system picker + copy-on-import on mobile.
 //!
-//! 【这个模块解决的具体问题】`rfd` 0.17 **在移动目标上编译不过** —— 它的后端只有
-//! gtk3 / linux / macos / wasm / win32，没有任何 android/ios 实现，于是
-//! `cargo build --target aarch64-linux-android` 在链接期才会炸，而错误信息指向的是
-//! 一个与本项目无关的 crate。这不是"运行期功能缺失"，是**整包编不出来**。
-//!
-//! 因此 `rfd` 从全局依赖移到了 `[target.'cfg(not(any(android, ios)))'.dependencies]`，
-//! 而全部调用点改为经过本门面。桌面分支是**逐字节的转发**（同一个 `rfd::FileDialog`、
-//! 同一串方法调用），所以桌面上这次重构的行为差异为零。
-//!
-//! ## 移动端：系统选择器 + 导入即拷贝
-//!
-//! 移动端没有 `rfd`，但有系统选择器（SAF / UIDocumentPicker），由 [`super::native`]
-//! 的原生桥发起。两者语义的差别只有一条：**系统选择器给出的是 `content://` URI，
-//! 不是路径**。应用其余部分全部按路径工作（导入、工程、波形缓存、编码器），
-//! 因此在边界处一次性物化：
-//!
-//! - **打开**（导入媒体、打开工程、导入 MIDI…）：原生桥把 URI 拷到 `cacheDir`，
-//!   本模块再把结果收编进工作区（[`super::paths::adopt_import`]，同一文件系统上
-//!   是一次 `rename`）。下游拿到的是一条**稳定、可长期引用**的路径。
-//! - **保存**（导出音频、另存为…）：给出 `export_dir` 下的确定路径。移动端没有
-//!   "任意可写目录树"，让用户在一个沙箱路径上做文件系统导航是没有意义的；
-//!   需要交给别的应用时走"保存到其它位置 / 分享"（[`save_output_to_location`]）。
-//! - **选目录**：返回 `export_dir`（导出目标）或工作区根（文件浏览器起点）。
-//!
-//! 也就是说：移动端**永远不会**走到"弹一个不存在的对话框"这条路上。
+//! Design notes: docs/backend/src-tauri/platform/dialog.md
 
 use std::path::{Path, PathBuf};
 
 use super::paths::ImportTarget;
 
-/// 一个文件对话框请求。
-///
-/// 【为什么自己存字段而不是直接持有 `rfd::FileDialog`】`rfd::FileDialog` 在移动端
-/// 不存在；把字段摊平之后，本类型在所有目标上都可构造，桌面分支只是在 `pick_*`
-/// 里把它"重放"成一个 `rfd::FileDialog`。
+/// A file dialog request. Fields are stored flat (no `rfd::FileDialog`, which does not
+/// exist on mobile); desktop replays them into an `rfd::FileDialog` in `pick_*`.
 #[derive(Default)]
 pub struct FileDialog {
     title: Option<String>,
     directory: Option<PathBuf>,
     file_name: Option<String>,
     filters: Vec<(String, Vec<String>)>,
-    /// 移动端导入的归类目标（桌面忽略）。
+    /// Mobile import classification target (ignored on desktop).
     target: ImportTarget,
 }
 
@@ -73,7 +46,7 @@ impl FileDialog {
         self
     }
 
-    /// 移动端：导入结果归到哪一类目录。桌面上是空操作（桌面不拷贝）。
+    /// Mobile: which directory class the import goes to. No-op on desktop (no copy).
     pub fn set_import_target(mut self, target: ImportTarget) -> Self {
         self.target = target;
         self
@@ -131,9 +104,7 @@ impl FileDialog {
         };
         #[cfg(not(desktop))]
         let picked = {
-            // 移动端没有"任意可写目录"，但**必须**有一个用户找得到、且我们能写的
-            // 落点。`export_dir` 就是那个落点（Android 上是
-            // `Android/media/<pkg>/HiFiShifter`，文件管理器可见）。
+            // Mobile has no arbitrary writable directory; `export_dir` is the visible landing spot.
             let name = self
                 .file_name
                 .clone()
@@ -155,7 +126,7 @@ impl FileDialog {
         picked
     }
 
-    /// 移动端的打开流程：系统选择器 → 收编进工作区。
+    /// Mobile open flow: system picker, then adopt into the workspace.
     #[cfg(not(desktop))]
     fn pick_mobile(self, app: &tauri::AppHandle, multiple: bool) -> Option<Vec<PathBuf>> {
         let extensions: Vec<String> = self
@@ -174,8 +145,7 @@ impl FileDialog {
             return None;
         }
         let Some(root) = super::paths::import_root(app, self.target) else {
-            // 没有工作区（不该发生：移动端一定有）→ 退回缓存里的临时路径，
-            // 至少本次会话能用；比"什么都不返回"好。
+            // No workspace (should not happen on mobile): fall back to the cache copy.
             log::warn!("[dialog] workspace unavailable; using the cache copy as-is");
             return Some(picked);
         };
@@ -184,8 +154,7 @@ impl FileDialog {
             match super::paths::adopt_import(&source, &root) {
                 Ok(path) => adopted.push(path),
                 Err(error) => {
-                    // 单个文件失败不能连累同批次其余文件（多选导入时用户会一次选
-                    // 十几首）。
+                    // One failed file must not take down the rest of the batch.
                     log::error!("[dialog] could not adopt {}: {error}", source.display());
                 }
             }
@@ -213,24 +182,17 @@ impl FileDialog {
     }
 }
 
-/// 移动端导出的默认落点。
-///
-/// 【为什么是"默认落点"而不是"让用户选"】移动端没有可以任意写的目录树，让用户在
-/// 一个沙箱路径上做文件系统导航是没有意义的。产物统一进 [`super::paths::export_dir`]，
-/// 界面告诉用户去哪找（以及"保存到其它位置"）。
+/// Default landing spot of mobile exports: [`super::paths::export_dir`] (see the design notes).
 pub fn default_export_path(app: &tauri::AppHandle, file_name: &str) -> Result<PathBuf, String> {
     let dir = super::paths::export_dir(app)?;
     super::paths::ensure_dir(&dir)?;
     Ok(dir.join(file_name))
 }
 
-/// 把已经写好的产物交给用户选定的位置（移动端：SAF 创建文档）。
+/// Hands a finished output to the location the user picked (mobile: SAF create document).
 ///
-/// 【为什么是"先写后拷"】本应用的导出/保存全部按路径写（`std::fs`、编码器、zip），
-/// 无法直接写 `content://`。倒过来做只需一次文件到文件的拷贝，而且拷贝发生在
-/// 导出**成功之后** —— 不会出现"用户选好了位置、导出却失败，目标处留下一个空文件"。
-///
-/// 桌面上返回 `Ok(None)`：桌面本来就有保存对话框，不需要二次交付。
+/// Write first, copy after: exports write by path and the copy happens only after success.
+/// Returns `Ok(None)` on desktop, which already has a save dialog.
 pub fn save_output_to_location(
     app: &tauri::AppHandle,
     source: &Path,
@@ -258,18 +220,13 @@ pub fn save_output_to_location(
     }
 }
 
-/// 按扩展名猜 MIME 类型。SAF 用它决定目标文档的后缀提示。
-///
-/// 【为什么只覆盖这几种】它是**提示**，不是校验：猜错只会让系统选择器少一个默认
-/// 后缀，而导出本身的正确性不依赖它。覆盖音频/MIDI/工程/JSON 就够本应用的全部
-/// 产出了。
+/// Guesses the MIME type from the extension (a hint for the SAF target document suffix).
 #[cfg(not(desktop))]
 fn mime_type_for(file_name: &str) -> &'static str {
     let extension = Path::new(file_name)
         .extension()
         .and_then(|value| value.to_str())
         .unwrap_or_default();
-    // 同一张表也决定"系统选择器里哪些文件可选"（见 `platform::mime`）：
-    // 导出与导入各写一份，迟早会有一边漏掉某种格式。
+    // The same table decides which files are selectable in the picker (see `platform::mime`).
     super::mime::for_extension(extension).unwrap_or("application/octet-stream")
 }

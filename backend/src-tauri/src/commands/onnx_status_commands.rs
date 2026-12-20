@@ -1,5 +1,4 @@
-// 本文件由 commands.rs 门面按域迁出：命令包装保持逐字不变，
-// 具体实现仍在 commands/onnx_status.rs。
+// Command wrappers split out of the `commands.rs` facade; logic stays in commands/onnx_status.rs.
 use super::*;
 
 #[tauri::command(rename_all = "camelCase")]
@@ -14,7 +13,7 @@ pub fn get_onnx_diagnostic() -> hifishifter_kernel::nsf_hifigan_onnx::OnnxDiagno
     })
 }
 
-/// vslib 是否可用 —— 供前端算法列表按能力过滤（不可用时隐藏 vslib）。
+/// Whether vslib is available; the frontend algorithm list hides vslib when it is not.
 #[tauri::command(rename_all = "camelCase")]
 pub fn get_vslib_status() -> vslib_status::VslibStatusPayload {
     common::guarded("get_vslib_status", vslib_status::get_vslib_status)
@@ -32,8 +31,9 @@ pub async fn run_vocoder_benchmark(
 
 /// Enumerate all GPUs via NVML (Windows) or return empty list (other platforms).
 ///
-/// 【panic 守卫】NVML 走 `libloading` 裸 FFI（加载 nvml.dll 并 unsafe 调用）；
-/// 同步命令在 IPC 线程内联执行，驱动层异常 = abort 整个 App。拦成空枚举。
+/// Panic guard: NVML goes through raw `libloading` FFI (nvml.dll, unsafe calls) and sync
+/// commands run inline on the IPC thread, so a driver fault would abort the app; it is
+/// caught and returns an empty list.
 #[tauri::command(rename_all = "camelCase")]
 pub fn get_gpu_devices() -> hifishifter_kernel::gpu_info::GpuEnumerationResult {
     common::guard_command(
@@ -48,7 +48,7 @@ pub fn get_gpu_devices() -> hifishifter_kernel::gpu_info::GpuEnumerationResult {
 
 /// Enumerate DirectML-compatible GPU adapters via DXGI (Windows only).
 ///
-/// 【panic 守卫】同 `get_gpu_devices`：DXGI 枚举同样是无 catch_unwind 的裸 FFI。
+/// Panic guard, as in `get_gpu_devices`: DXGI enumeration is also raw FFI without catch_unwind.
 #[tauri::command(rename_all = "camelCase")]
 pub fn get_dml_adapters() -> hifishifter_kernel::dml_adapters::DmlAdapterList {
     common::guard_command(

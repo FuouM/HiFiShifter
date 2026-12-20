@@ -29,14 +29,16 @@ fn make_stretch_key_distinguishes_algorithm() {
     assert_ne!(linear, soundtouch);
 }
 
-/// 临时source只作缓存存在性夹具；每次唯一，不假定Unix /tmp或修改系统公共目录。
+/// Temporary source used only as a cache-existence fixture; unique per call, assumes no Unix
+/// /tmp and touches no shared system directory.
 fn snapshot_test_source() -> PathBuf {
     std::env::temp_dir().join(format!(
         "hifishifter-snapshot-{}.aiff",
         uuid::Uuid::new_v4()
     ))
 }
-/// 使用真实临时source路径构造音量曲线夹具，与解码cache保持同一身份。
+/// Builds the volume-curve fixture with a real temp source path (same identity as the decode
+/// cache).
 fn timeline_with_volume_curve(source: &Path) -> crate::state::TimelineState {
     let mut tl = crate::state::TimelineState::default();
     let root = tl.tracks[0].id.clone();
@@ -111,8 +113,8 @@ fn build_snapshot_attaches_volume_curve_to_rendered_and_raw_clips() {
     let source_path = path.clone();
     std::fs::write(&source_path, b"stub").expect("create source stub");
 
-    // 预填充解码缓存，绕过磁盘 I/O；build_snapshot 只读缓存。
-    // 缓冲至少覆盖 1s；测试 clip 只消费 0.5s。
+    // Prefill the decode cache to bypass disk I/O; build_snapshot only reads the cache.
+    // The buffer covers at least 1 s; the test clip consumes only 0.5 s.
     let pcm = vec![0.5f32; 44_100 * 2];
     let decoded = ResampledStereo {
         sample_rate: out_rate,
@@ -145,7 +147,7 @@ fn build_snapshot_attaches_volume_curve_to_rendered_and_raw_clips() {
     assert_eq!(volume.as_slice(), &[0.25f32; 10]);
     let fp = engine_clip.volume_curve_frame_period_ms;
     assert!(fp > 0.0 && fp.is_finite(), "invalid frame period {fp}");
-    // volume 是混音级参数：即使 clip 不需要合成，也必须实时生效。
+    // volume is a mix-level parameter: it applies live even if the clip needs no synthesis.
     assert!(
         !engine_clip.needs_synthesis,
         "plain clip should use source PCM"
@@ -156,15 +158,15 @@ fn build_snapshot_attaches_volume_curve_to_rendered_and_raw_clips() {
     );
 }
 
-// ── 起播等待期垫音抑制（pad suppression）回归测试 ─────────────────────────
+// -- pad suppression regression tests (while the transport waits to start) --
 
-/// 涉及全局渲染缓存 / pending keys / 垫音抑制集合的用例必须串行执行，
-/// 并在结尾清理全局状态，避免并行用例互相污染。
+/// Cases touching the global render cache / pending keys / pad-suppression set must run
+/// serially and clean the global state at the end, so parallel cases do not pollute each other.
 static PAD_TEST_LOCK: Mutex<()> = Mutex::new(());
 
-/// 与 timeline_with_volume_curve 相同的骨架，但轨道开启 Compose 且
-/// pitch_edit 曲线非零 + user_modified：clip 因此需要处理器渲染，
-/// 快照会查询整 Clip 渲染缓存（垫音 / 冻结判定的作用域）。
+/// Same skeleton as timeline_with_volume_curve, but the track enables Compose with a non-zero
+/// pitch_edit curve + user_modified: the clip needs processor rendering, so the snapshot queries
+/// the whole-Clip render cache (the scope of pad / freeze decisions).
 fn timeline_with_pending_render_clip(source: &Path) -> crate::state::TimelineState {
     let mut tl = timeline_with_volume_curve(source);
     {
@@ -186,7 +188,7 @@ fn timeline_with_pending_render_clip(source: &Path) -> crate::state::TimelineSta
     tl
 }
 
-/// 预填充解码缓存（绕过磁盘 I/O），与 volume 测试同型。
+/// Prefills the decode cache (bypassing disk I/O), like the volume test.
 fn pad_test_caches(
     path: &Path,
 ) -> (
@@ -210,8 +212,8 @@ fn pad_test_caches(
     (cache, stretch_cache)
 }
 
-/// 向全局渲染缓存插入一条指定 hash 的整 clip 渲染（0.5s @44.1k 立体声，
-/// 样本值 = `level`，用于区分"旧渲染垫音"与"当前参数渲染"）。
+/// Inserts a whole-clip render with the given hash into the global render cache (0.5 s @44.1k
+/// stereo, sample value = `level`, to tell the old pad render from the current-parameter render).
 fn insert_rendered_entry(clip_id: &str, param_hash: u64, level: f32) {
     let entry = hifishifter_kernel::synth_clip_cache::RenderedClipCacheEntry {
         pcm_stereo: Arc::new(vec![level; 22_050 * 2]),
@@ -241,8 +243,8 @@ fn build_snapshot_pads_from_previous_render_for_mid_playback_miss() {
     std::fs::write(&path, b"stub").expect("create source stub");
     let (cache, stretch_cache) = pad_test_caches(&path);
 
-    // 旧渲染条目（与当前参数不同的 hash）：播放中段的参数 miss 应垫音，
-    // 保证"边播边编"零中断（当前 miss 时旧渲染正是正在播放的内容）。
+    // Old render entry (hash differs from current params): a mid-playback parameter miss should
+    // pad, so edit-while-playing has zero interruption (the old render is what is playing).
     insert_rendered_entry("clip-pad", 0x1234_5678_9ABC_DEF0, 0.25);
 
     let snap = build_snapshot(
@@ -269,16 +271,16 @@ fn build_snapshot_pads_from_previous_render_for_mid_playback_miss() {
 #[test]
 fn build_snapshot_suppresses_pad_at_transport_arm() {
     let _guard = PAD_TEST_LOCK.lock_or_recover();
-    // 起播等待期：clip 由 play_original 登记进抑制集合 —— 当前参数渲染
-    // 未就绪时不得回退旧渲染垫音，必须诚实冻结（原地等待 + 自动恢复），
-    // 绝不让用户先听到上一版参数的结果再中途切换。
+    // Start wait: the clip is registered into the suppression set by play_original. Until the
+    // current-parameter render is ready it must not fall back to the old pad but freeze honestly
+    // (wait in place, auto resume), never letting the user hear the previous version first.
     hifishifter_kernel::synth_clip_cache::set_pad_suppressed_clips(["clip-pad".to_string()]);
     let path = snapshot_test_source();
     let tl = timeline_with_pending_render_clip(&path);
     std::fs::write(&path, b"stub").expect("create source stub");
     let (cache, stretch_cache) = pad_test_caches(&path);
 
-    // 旧渲染条目存在 —— 若无抑制，快照会拿它垫音（见上一个用例）。
+    // The old render entry exists: without suppression the snapshot would pad with it.
     insert_rendered_entry("clip-pad", 0x1234_5678_9ABC_DEF0, 0.25);
 
     let snap = build_snapshot(
@@ -310,7 +312,7 @@ fn build_snapshot_releases_pad_suppression_when_current_render_hits() {
     std::fs::write(&path, b"stub").expect("create source stub");
     let (cache, stretch_cache) = pad_test_caches(&path);
 
-    // 渲染线程完成当前参数渲染：经 pending key 传递（改法 C+D 路径）。
+    // The render thread finished the current-parameter render: delivered via the pending key.
     let current_key = hifishifter_kernel::synth_clip_cache::RenderedClipCacheKey {
         clip_id: "clip-pad".to_string(),
         param_hash: 0x0F0F_0F0F_0F0F_0F0F,
@@ -343,19 +345,16 @@ fn build_snapshot_releases_pad_suppression_when_current_render_hits() {
     );
 }
 
-/// 同一个拉伸键在 in-flight 期间只能投递一次。
-///
-/// 【为什么值得一条测试】原实现把去重结果绑给 `_should_enqueue` 之后**从未使用**，
-/// 于是每个 clip 每次 `UpdateTimeline` 都会重新投递同一个拉伸作业，单个拉伸
-/// worker 便反复对同一缓冲跑 SoundTouch/Signalsmith，挤掉真正需要的工作。
-/// 变量名以 `_` 开头，`unused_variables` 也看不见它 —— 只有行为断言能守住。
+/// The same stretch key may be enqueued only once while in flight. The dedup result was once
+/// bound to an unused `_should_enqueue`, so every `UpdateTimeline` re-enqueued the same job;
+/// the `_` prefix hides it from `unused_variables`, so only a behaviour assertion guards it.
 #[test]
 fn schedule_stretch_jobs_enqueues_each_key_only_once() {
     let path = snapshot_test_source();
     let mut tl = timeline_with_volume_curve(&path);
-    // `None` 算法 → `PitchEditAlgorithm::Bypass`，才会走**外部**拉伸路径；
-    // NsfHifiganOnnx 在 playback_rate != 1 时把拉伸交给处理器内部，该 clip
-    // 根本不会被调度（见 `processor_should_handle_stretch`），测不到去重。
+    // The `None` algo -> `PitchEditAlgorithm::Bypass` takes the **external** stretch path;
+    // NsfHifiganOnnx hands stretching to the processor at rate != 1 and is never scheduled
+    // (see `processor_should_handle_stretch`), so dedup would go untested.
     tl.tracks[0].pitch_analysis_algo = crate::state::PitchAnalysisAlgo::None;
     tl.clips[0].playback_rate = 0.75;
 
@@ -372,7 +371,7 @@ fn schedule_stretch_jobs_enqueues_each_key_only_once() {
         "同一个拉伸键在 in-flight 期间被重复投递：去重守卫（`_should_enqueue`）没有生效"
     );
 }
-/// AppOwned 快照必须把 item × take × track 预乘；HostOwned 保持 1.0。
+/// An AppOwned snapshot must pre-multiply item x take x track; HostOwned stays 1.0.
 #[test]
 fn snapshot_gain_applies_all_layers_only_for_app_owned_scope() {
     fn snapshot_gain(
@@ -429,7 +428,7 @@ fn snapshot_gain_applies_all_layers_only_for_app_owned_scope() {
         ),
         1.0
     );
-    // 0 增益是合法静音：必须仍在快照里，否则试听无法从 0 拉起来。
+    // 0 gain is legal silence: it must stay in the snapshot, or preview cannot be raised from 0.
     assert_eq!(
         snapshot_gain(0.0, 1.0, 1.0, hifishifter_kernel::gain::GainScope::AppOwned),
         0.0

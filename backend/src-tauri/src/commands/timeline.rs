@@ -139,7 +139,8 @@ fn schedule_clip_formant_rebuild(state: &AppState, clip: crate::state::Clip) {
 
 // ===================== dialogs / io =====================
 
-/// 构造 import 失败响应：ok=false + missing_files 携带错误原因（沿用既有约定）。
+/// Builds an import failure response: ok=false with the reason in missing_files (existing
+/// convention).
 fn import_audio_bytes_error(message: &str) -> models::TimelineStatePayload {
     let mut payload =
         crate::state::unversioned_timeline_payload(&crate::state::TimelineState::default());
@@ -148,20 +149,15 @@ fn import_audio_bytes_error(message: &str) -> models::TimelineStatePayload {
     payload
 }
 
-/// `import_audio_bytes` 解码后的字节上限（1 GiB）。
-/// `MAX_IMPORT_AUDIO_BASE64_LEN` 是对应的 base64 文本长度上限（见 import_audio_bytes）。
+/// Byte cap (1 GiB) of `import_audio_bytes` after decoding.
+/// `MAX_IMPORT_AUDIO_BASE64_LEN` is the matching base64 text length cap (see import_audio_bytes).
 const MAX_IMPORT_AUDIO_BYTES: usize = 1024 * 1024 * 1024;
 const MAX_IMPORT_AUDIO_BASE64_LEN: usize = MAX_IMPORT_AUDIO_BYTES / 3 * 4 + 4;
 
-/// 导入素材的落点：工程素材目录 / 未保存会话目录（见 `hifishifter_kernel::media_paths`）。
-///
-/// 【为什么不用临时目录】拖放导入走 `import_audio_bytes`：浏览器只给字节流，
-/// 落盘后的文件就是该 clip 的**唯一**副本。`%TEMP%/hifishifter/` 在每次启动时被清理，
-/// 会让「导入 → 保存工程 → 重启」直接丢掉素材（源文件无从恢复）。
-///
-/// 【为什么不再放设置目录】历史实现把文件写进 `<设置目录>/imported_media/` ——
-/// 设置目录里躺着几百 MB 音频，工程搬走后素材还钉在原机器上。现在的规则是：
-/// 工程已保存 → `<工程目录>/<工程名>_media/`；工程未保存 → `<本地根>/unsaved/<会话>/`。
+/// Where imported media lands: the project media directory when the project is saved
+/// (`<project dir>/<name>_media/`), else the unsaved session directory
+/// (`<local root>/unsaved/<session>/`); see `hifishifter_kernel::media_paths`. Never a temp dir
+/// or the settings dir; rationale: docs/backend/src-tauri/commands/timeline.md.
 fn import_target_dir(state: &AppState) -> Option<std::path::PathBuf> {
     let project_path = state.current_project_path();
     let local_root = hifishifter_kernel::app_paths::local_data_dir();
@@ -175,23 +171,17 @@ fn import_target_dir(state: &AppState) -> Option<std::path::PathBuf> {
     Some(dir)
 }
 
-/// 拖放导入落盘时**不允许**出现的扩展名。
-///
-/// 这一串的共同点：在三个平台上"双击即执行"（或能改注册表 / 加载 DLL）。
+/// Extensions that must NOT be written by a drag-drop import: on the three platforms they run
+/// on double-click (or can edit the registry / load a DLL).
 const FORBIDDEN_IMPORT_EXTS: &[&str] = &[
     "exe", "com", "scr", "pif", "bat", "cmd", "ps1", "psm1", "vbs", "vbe", "js", "jse", "wsf",
     "wsh", "msi", "msp", "lnk", "url", "reg", "hta", "cpl", "dll", "ocx", "sys", "jar", "sh",
     "command", "desktop", "app",
 ];
 
-/// 拖放导入落盘用的扩展名（只保留字母数字，最多 8 位）。
-///
-/// 【为什么必须收口】`file_name` 来自渲染进程，而这条命令把字节写到
-/// `<config>/imported_media/import_<uuid>.<ext>` —— 一个**路径可预测**的位置。
-/// 扩展名原样沿用就等于给出一条"把任意内容写成任意可执行文件"的通道
-/// （`.bat` / `.exe` / `.lnk`…），而本应用还有"用默认程序打开路径"的命令，
-/// 两者一串就是代码执行。危险扩展名一律降级为 `bin`：解码按**内容**探测
-/// （`try_read_audio_header_only` 走 symphonia probe），不依赖扩展名。
+/// Extension used for drag-drop import files (alphanumeric only, at most 8 chars). Dangerous
+/// extensions are downgraded to `bin` (decoding probes the content, not the extension); why this
+/// must be locked down: docs/backend/src-tauri/commands/timeline.md.
 fn import_file_extension(file_name: &str) -> String {
     let raw = Path::new(file_name)
         .extension()
@@ -224,16 +214,16 @@ pub(super) fn import_audio_bytes(
             start_sec
         );
     }
-    // 长度先看，门禁在分配之前：与 notebook 模块的 `MAX_ASSET_BASE64_LEN` 同一理由，
-    // base64 解码会立刻分配 3/4 的输入长度。合法的拖放音频可达数百 MB，上限给到
-    // 解码后 1 GiB —— 超过它必然不是拖放误传，而是异常载荷（跑飞的渲染进程 /
-    // 被篡改的 IPC 调用），不能让它决定本进程的内存分配。
+    // Check the length first, before allocating (same reason as `MAX_ASSET_BASE64_LEN` in the
+    // notebook module: base64 decoding allocates 3/4 of the input at once). Legit drops reach
+    // hundreds of MB; beyond 1 GiB decoded it is an abnormal payload and must not drive this
+    // process's allocation.
     if base64_data.len() > MAX_IMPORT_AUDIO_BASE64_LEN {
         return import_audio_bytes_error("import_audio_too_large");
     }
     let engine = base64::engine::general_purpose::STANDARD;
-    // 解码/写盘失败必须显式报错返回：静默降级会让用户拿到一个时长为 0、
-    // 指向不存在临时文件的坏 clip，且无任何提示可排查。
+    // Decode/write failures must return an explicit error: silent degradation would give the user
+    // a zero-length clip pointing at a missing temp file with nothing to diagnose.
     let bytes = match engine.decode(base64_data.as_bytes()) {
         Ok(b) if !b.is_empty() => b,
         Ok(_) => {
@@ -245,9 +235,9 @@ pub(super) fn import_audio_bytes(
     };
 
     let ext = import_file_extension(&file_name);
-    // 落点见 `import_target_dir`：工程素材目录 / 未保存会话目录。这里的文件是 clip
-    // 的唯一副本，绝不能放进启动即清理的临时目录。
-    // 仅当两者都不可用（极端降级：没有工程路径、也解析不出本地数据根）时才退回临时目录。
+    // Target: see `import_target_dir`. This file is the clip's only copy, so never put it in a
+    // temp dir cleared at startup; fall back to the temp dir only when neither the project path
+    // nor the local data root can be resolved.
     let path = match import_target_dir(&state) {
         Some(dir) => dir.join(format!("import_{}.{}", Uuid::new_v4().simple(), ext)),
         None => ensure_temp_dir()
@@ -257,17 +247,16 @@ pub(super) fn import_audio_bytes(
     };
 
     if let Err(e) = fs::write(&path, &bytes) {
-        // 文案必须说出**实际落点**：用户看到"写不进去"时，第一件想知道的就是写到哪、
-        // 以及去哪儿找。顺带指出工程素材目录，是因为多半是那个位置没有写权限
-        // （工程放在只读共享盘上）。
+        // The message must name the ACTUAL target, and mention the project media dir because that
+        // location usually lacks write permission (project on a read-only share).
         return import_audio_bytes_error(&format!(
             "failed to write imported file to {}: {e} (imported media is stored next to the project, in the <project name>_media folder)",
             path.display()
         ));
     }
 
-    // 与 import_audio_item 一致的可解码性校验：否则不可解码的负载会留下
-    // 一个时长回退 4s、无波形的坏 clip，且其临时文件永远无人清理。
+    // Same decodability check as import_audio_item: an undecodable payload would leave a bad
+    // clip (duration falls back to 4 s, no waveform) whose temp file is never cleaned up.
     let Some(header) = audio_utils::try_read_audio_header_only(&path) else {
         let _ = fs::remove_file(&path);
         return import_audio_bytes_error(&format!(
@@ -275,7 +264,7 @@ pub(super) fn import_audio_bytes(
             path.display()
         ));
     };
-    // 导入声道策略判定：必须在取 timeline 锁之前完成（可能解码音频）。
+    // Import channel-policy decision: before taking the timeline lock (may decode audio).
     let channel_decision = channel_policy::precompute_decision(
         Some(&path),
         Some(header.channels),
@@ -291,7 +280,8 @@ pub(super) fn import_audio_bytes(
         Some(None) => Some(tl.add_track(Some("Track".to_string()), None, None)),
     };
 
-    // 磁盘名是 import_<uuid>.<ext>（避免同名覆盖），显示名用用户看到的原始文件名。
+    // The disk name is import_<uuid>.<ext> (no name clashes); the display name is the original
+    // file name the user sees.
     let clip_id = tl.import_audio_item(
         &path.display().to_string(),
         resolved_track_id,
@@ -299,8 +289,8 @@ pub(super) fn import_audio_bytes(
         channel_decision,
         Some(file_name.as_str()),
     );
-    // 只有开了 Compose 的根轨道才需要 GAME。导入完成时先入队；模型推理
-    // 放到后台线程，避免把 200MB 音频的导入命令卡在推理上。
+    // Only root tracks with Compose on need GAME. Queue it at import; model inference runs on a
+    // background thread so a 200 MB audio import is not held up by inference.
     let root_id = tl
         .clips
         .iter()
@@ -346,9 +336,9 @@ pub(super) fn import_audio_item(
         );
     }
 
-    // 多音轨视频：用户显式选择某条音轨时，先把该音轨抽取为源文件旁边的
-    // WAV 缓存，再走普通导入流程。未指定时保留原始媒体路径，由 Symphonia
-    // 在需要时直接解码默认音轨。
+    // Multi-track video: when the user picks a track, extract it to a WAV cache next to the
+    // source and import normally. Otherwise keep the original media path and let Symphonia decode
+    // the default track on demand.
     let source_path = if let Some(stream_index) = media_audio_stream_index {
         if media::is_video_extension(std::path::Path::new(&audio_path)) {
             match media::extract_audio_stream_to_wav(
@@ -392,8 +382,8 @@ pub(super) fn import_audio_item(
         return payload;
     }
 
-    // 导入声道策略判定：必须在取 timeline 锁之前完成（可能解码音频，
-    // 而该锁是所有命令与 UI 轮询的串行点）。
+    // Import channel-policy decision: before taking the timeline lock (may decode audio; that
+    // lock is the serialization point of all commands and UI polling).
     let channel_decision = channel_policy::precompute_decision(
         Some(source_meta),
         header.as_ref().map(|h| h.channels),
@@ -414,7 +404,7 @@ pub(super) fn import_audio_item(
         Some(None) => Some(tl.add_track(Some("Track".to_string()), None, None)),
     };
 
-    // 按路径导入：显示名就是磁盘文件名，不需要额外指定。
+    // Import by path: the display name is the disk file name, nothing extra to specify.
     let clip_id = tl.import_audio_item(
         &source_path,
         resolved_track_id,
@@ -467,7 +457,8 @@ pub(super) fn remove_track(
     let mut tl = state.timeline.lock_or_recover();
     state.checkpoint_timeline(&tl, crate::state::HistoryOp::RemoveTrack);
 
-    // 删除前：BFS 收集将被删除的轨道 ID 及其关联的 clip ID，用于后续清理全局缓存。
+    // Before deleting: BFS-collect the track ids to be removed and their clip ids, to clean the
+    // global caches afterwards.
     let clip_ids_to_clean = {
         let mut to_remove = vec![track_id.clone()];
         let mut idx = 0;
@@ -495,12 +486,12 @@ pub(super) fn remove_track(
     tl.remove_track(&track_id);
     state.audio_engine.update_timeline(tl.clone());
 
-    // 清理被删除 clip 的全局合成缓存和渲染状态，防止内存泄漏和旧数据残留。
+    // Clean the global synthesis caches and render state of removed clips (no leaks / stale data).
     for clip_id in &clip_ids_to_clean {
         synth_clip_cache::invalidate_clip_all_caches(clip_id);
     }
 
-    // 将锁的获取移到循环外部，避免 O(N) 的锁争用开销
+    // Take the lock outside the loop to avoid O(N) lock contention
     if let Ok(mut mgr) = clip_rendering_state::global_clip_rendering_state().lock() {
         for clip_id in &clip_ids_to_clean {
             mgr.remove_state(clip_id);
@@ -520,12 +511,11 @@ pub(super) fn duplicate_track(
 ) -> models::TimelineStatePayload {
     let mut tl = state.timeline.lock_or_recover();
     state.checkpoint_timeline(&tl, crate::state::HistoryOp::DuplicateTrack);
-    // 以 targetIndex 是否存在作为“复制拖动”放置语义的开关：
-    // - Some(index)：克隆子树移动到指定位置。注意 parentTrackId 为 null
-    //   （serde 反序列化为 None）代表根层级，是完全合法的放置目标，
-    //   绝不能作为回退到默认行为的条件——否则所有根级拖放都会退化成
-    //   “紧贴源轨道克隆”。
-    // - None：未提供位置（右键菜单“克隆轨道”），保持紧贴源轨道。
+    // Whether targetIndex exists switches the "copy-drag" placement:
+    // - Some(index): move the cloned subtree to that position. parentTrackId null (None after
+    //   serde) means the root level, a perfectly valid target; it must never trigger the default
+    //   fallback, or every root-level drop would degrade to "clone right next to the source".
+    // - None: no position (context menu "clone track"): stay next to the source track.
     let new_track_ids = match target_index {
         Some(index) => tl.duplicate_track_to(&track_id, parent_track_id, index),
         None => tl.duplicate_track(&track_id),
@@ -579,14 +569,16 @@ pub(super) fn set_track_state(
         color,
         name,
     );
-    // 算法 / Compose 变更会改写根曲线组装键（build_root_pitch_key 的输入），
-    // 但引擎内的调度判定只覆盖"clip 参数变化"——per-clip 缓存全命中时不会有
-    // 任何分析完成回调来重组根曲线。这里在锁释放后补一次调度：未收敛则当场
-    // 重组，让本次编辑能立刻进入渲染；已收敛则是纯键比较，无副作用。
+    // An algorithm / Compose change rewrites the root curve assembly key (input of
+    // build_root_pitch_key), but the engine's scheduling only covers "clip parameter changes":
+    // with every per-clip cache hit no analysis-complete callback reassembles the root curve.
+    // Schedule once after the lock is released: reassemble on the spot if not converged, else it
+    // is a pure key comparison with no side effects.
     let root_id = tl.resolve_root_track_id(&track_id);
     state.audio_engine.update_timeline(tl.clone());
     if let Some(gesture_id) = preview_gesture_id {
-        // 与 UpdateTimeline 同一条 mpsc 队列：顺序保证“先换权威快照，再清试听帧”。
+        // Same mpsc queue as UpdateTimeline: ordering guarantees "swap the authoritative snapshot
+        // first, then clear the preview frames".
         state.audio_engine.clear_gain_preview(gesture_id);
     }
     let mut payload = state.timeline_payload(&tl);
@@ -631,8 +623,8 @@ pub(super) fn add_clip(
     length_sec: Option<f64>,
     source_path: Option<String>,
 ) -> models::TimelineStatePayload {
-    // 导入声道策略判定：必须在取 timeline 锁之前完成（智能模式会解码音频）。
-    // 无 source_path（空白 Clip）时判定直接返回 NoSource（不写档案）。
+    // Import channel-policy decision: before taking the timeline lock (smart mode decodes audio).
+    // Without a source_path (blank Clip) the decision returns NoSource (no record written).
     let channel_decision = precompute_decision_for_source(source_path.as_deref());
 
     let mut tl = state.timeline.lock_or_recover();
@@ -645,13 +637,11 @@ pub(super) fn add_clip(
     payload
 }
 
-/// 锁外：为一个待导入的源路径算好声道落点。
-///
-/// 空路径一律 `NOOP`（无源 Take 不在折叠范围内）。
-///
-/// 交互式口径（`precompute_decision`）：容器解码预算收到
-/// [`stereo_detect::IMPORT_CONTAINER_BUDGET_SEC`]，长素材返回"待定"，
-/// 由随后的后台扫描带完整预算补判。
+/// Outside the lock: computes the channel landing for one source path to import. An empty path is
+/// always `NOOP` (source-less Takes are outside the fold). Interactive basis
+/// (`precompute_decision`): the container decode budget is
+/// [`stereo_detect::IMPORT_CONTAINER_BUDGET_SEC`]; long media return "pending" and the following
+/// background scan decides with the full budget.
 fn precompute_decision_for_source(source_path: Option<&str>) -> channel_policy::ChannelResolution {
     let Some(path) = source_path.map(str::trim).filter(|p| !p.is_empty()) else {
         return channel_policy::ChannelResolution::NOOP;
@@ -664,21 +654,18 @@ pub(super) fn create_clips_bulk(
     state: State<'_, AppState>,
     payload: crate::state::CreateClipsBulkPayload,
 ) -> models::TimelineStatePayload {
-    // 锁外：为"从零按 source_path 新建"的模板预判定声道策略（**按路径分组**）。
-    //
-    // 带 `source_clip_id` 的模板是**复制**语义：目标会克隆源 Clip 的 Take
-    // （含用户显式设定的 channel_mode），必须原样保留，不能被策略改写。
-    //
-    // 【为什么必须是分组的】同一素材被多个模板引用时（批量新建的常见形态），
-    // 逐条判定会把解码量按引用数放大；而这条路径用户正在等待进度，是最不该
-    // 浪费解码的地方。
+    // Outside the lock: pre-decide the channel policy of templates created from scratch by
+    // source_path, GROUPED by path (templates sharing a source would otherwise multiply the decode
+    // volume while the user waits). Templates with `source_clip_id` are copies: they clone the
+    // source Clip's Take (incl. a user-set channel_mode), which must be kept, not rewritten.
     let policy = config::channel_import_policy();
     let requests: Vec<channel_policy::ScanRequest<'_>> = payload
         .templates
         .iter()
         .map(|template| {
             let path = if template.source_clip_id.is_some() {
-                // 复制语义：不参与判定（占位请求，下面用 `None` 落点跳过）。
+                // Copy semantics: excluded from the decision (placeholder request, skipped below
+                // with a `None` landing).
                 None
             } else {
                 template.source_path.as_deref()
@@ -736,7 +723,7 @@ pub(super) fn remove_clips(
     let mut tl = state.timeline.lock_or_recover();
     state.checkpoint_timeline(&tl, crate::state::HistoryOp::RemoveClip);
 
-    // 波纹编辑：删除前的被删除剪辑信息（用于计算平移量与轨道归属）。
+    // Ripple edit: info of the clips being deleted, before deletion (shift amount and track owner).
     let (ripple_mode, ripple_link) = ripple_settings(&state);
     let mut affected_root_tracks: HashSet<String> = HashSet::new();
     let mut origin = f64::INFINITY;
@@ -759,7 +746,8 @@ pub(super) fn remove_clips(
     let edited: Vec<&str> = clip_ids.iter().map(|s| s.as_str()).collect();
     tl.remove_clips(&clip_ids);
 
-    // 波纹编辑：删除后“收拢”时间轴——后续剪辑左移（origin - old_right_edge）。
+    // Ripple edit: after deletion close up the timeline; later clips shift left
+    // (origin - old_right_edge).
     if ripple_mode != crate::state::RippleMode::Off && found_any {
         let delta = origin - old_right_edge;
         let affected_tracks = match ripple_mode {
@@ -817,17 +805,16 @@ pub(super) fn move_clips(
     moves: Vec<crate::state::MoveClipPayload>,
     move_linked_params: Option<bool>,
 ) -> models::TimelineStatePayload {
-    // 【为什么缺省值取**当前设置**而不是 false】「锁定参数线」是用户偏好，不是每次
-    // 命令的一次性意图。前端不再传这一维（它曾经是一个会漂移的偏好快照：多选拖动
-    // 时被放在批次层、后端却按每条 move 去读，于是永远回落），由后端在此现读设置，
-    // 与插件侧 `ParameterAtlas::anchor_is_locked` 同一个事实源。
+    // The default is the CURRENT setting, not false: "lock param lines" is a user preference, not
+    // a per-command intent. The frontend no longer sends it; the backend reads the setting here,
+    // the same source of truth as the plugin's `ParameterAtlas::anchor_is_locked`.
     let move_linked_params =
         move_linked_params.unwrap_or_else(|| state.ui_settings_snapshot().lock_param_lines);
     let payload = {
         let mut tl = state.timeline.lock_or_recover();
         state.checkpoint_timeline(&tl, crate::state::HistoryOp::MoveClip);
 
-        // 波纹编辑：记录被编辑剪辑的移动前状态（起点 / 右边缘 / 原轨道）。
+        // Ripple edit: record the pre-move state of the edited clip (start / right edge / track).
         let (ripple_mode, ripple_link) = ripple_settings(&state);
         let mut affected_root_tracks: HashSet<String> = HashSet::new();
         let before: HashMap<String, (String, f64, f64)> = moves
@@ -842,7 +829,7 @@ pub(super) fn move_clips(
             })
             .collect();
 
-        // 移动前轨道所属 root（换轨时旧 root 也需要重分析音高）。
+        // Root of the track before the move (a track change also re-analyzes the old root).
         for (track_id, _, _) in before.values() {
             if let Some(root_id) = tl.resolve_root_track_id(track_id) {
                 affected_root_tracks.insert(root_id);
@@ -851,9 +838,9 @@ pub(super) fn move_clips(
 
         tl.move_clips(&moves, move_linked_params);
 
-        // 自动交叉淡化的目标值随**同一次 move** 提交：几何 + auto fade 是同一个
-        // checkpoint。此前它靠几何提交之后的第二条 checkpoint:false 命令，那条路
-        // 在时序/宿主撤销块上有三个洞（见 autoCrossfade.ts 的说明）。
+        // The auto-crossfade target is committed with the SAME move: geometry + auto fade share one
+        // checkpoint (a second checkpoint:false command after the geometry had timing / host
+        // undo-block holes, see autoCrossfade.ts).
         let auto_fade_updates: Vec<crate::state::BulkClipStatePatch> = moves
             .iter()
             .filter(|m| m.auto_fade_in_sec.is_some() || m.auto_fade_out_sec.is_some())
@@ -870,7 +857,7 @@ pub(super) fn move_clips(
             tl.patch_clips_state(&auto_fade_updates);
         }
 
-        // 波纹编辑：以“编辑区右边缘的变化量”平移后续剪辑。
+        // Ripple edit: shift later clips by the change of the edited region's right edge.
         if ripple_mode != crate::state::RippleMode::Off && !before.is_empty() {
             let origin = before
                 .values()
@@ -918,7 +905,7 @@ pub(super) fn move_clips(
             }
         }
 
-        // 移动后的新 root 也应重分析。
+        // The new root after the move must be re-analyzed too.
         for m in &moves {
             if let Some(clip) = tl.clips.iter().find(|c| c.id == m.clip_id) {
                 if let Some(root_id) = tl.resolve_root_track_id(&clip.track_id) {
@@ -977,8 +964,8 @@ pub(super) fn set_clip_state(
     name: Option<String>,
     start_sec: Option<f64>,
     length_sec: Option<f64>,
-    // Take 级增益（take 属性面板）。与 `item_gain` 分开：REAPER 里它们是两个
-    // 旋钮，合成一个数就再也分不回去（见 `ClipStatePatch::take_gain`）。
+    // Take-level gain (take property panel). Kept apart from `item_gain`: they are two knobs in
+    // REAPER; merged into one number they cannot be separated (see `ClipStatePatch::take_gain`).
     take_gain: Option<f32>,
     muted: Option<bool>,
     source_start_sec: Option<f64>,
@@ -999,17 +986,18 @@ pub(super) fn set_clip_state(
     color: Option<String>,
     formant_morph: Option<crate::state::ClipFormantMorph>,
     checkpoint: Option<bool>,
-    // 淡变 S 轴：REAPER ≥7.81 的宿主专有轴。独立 App 没有这根轴（它用自己的曲率
-    // 轴），前端在独立模式下也不会发送，这里只做透传以保持两端命令签名一致。
+    // Fade S axis: a host-only axis of REAPER >= 7.81. The standalone app has none (it uses its
+    // own curvature axis) and the frontend does not send it there; pass-through only, to keep the
+    // command signatures of both ends equal.
     fade_in_s: Option<f64>,
     fade_out_s: Option<f64>,
-    // Item 级增益（时间轴旋钮；REAPER 的 D_VOL）。追加在末尾，见命令层说明。
+    // Item-level gain (timeline knob; REAPER D_VOL). Appended last, see the command layer note.
     item_gain: Option<f32>,
 ) -> models::TimelineStatePayload {
     let mut tl = state.timeline.lock_or_recover();
     let previous_clip = tl.clips.iter().find(|clip| clip.id == clip_id).cloned();
-    // checkpoint 默认为 true，但可以通过传递 false 来抑制 undo checkpoint
-    // 这在 undo group 内进行多次操作时很有用
+    // checkpoint defaults to true; pass false to suppress the undo checkpoint (useful for several
+    // operations inside one undo group)
     let do_checkpoint = checkpoint.unwrap_or(true);
     if do_checkpoint {
         state.checkpoint_timeline(&tl, crate::state::HistoryOp::EditClip);
@@ -1036,21 +1024,23 @@ pub(super) fn set_clip_state(
             fade_out_shape,
             fade_in_dir,
             fade_out_dir,
-            // S 参数是 REAPER 7.81+ 的宿主轴；独立 App 用自己的曲率轴，不涉及它。
+            // The S parameter is a REAPER 7.81+ host axis; the standalone app uses its own
+            // curvature axis.
             fade_in_s,
             fade_out_s,
             auto_fade_in_sec,
             auto_fade_out_sec,
             color,
             formant_morph,
-            // 单 Clip 的声道模式走 `set_clip_take_channel_mode`（可靶向具体
-            // Take）；批量场景走 `set_clips_state_bulk` 的 patch 字段。
+            // Single-Clip channel mode goes through `set_clip_take_channel_mode` (can target a
+            // specific Take); bulk goes through the patch field of `set_clips_state_bulk`.
             channel_mode: None,
-            // 宿主item编组字段仅用于插件桥；独立App保留原有编组语义，不发送宿主group ID。
+            // Host item grouping fields are for the plugin bridge only; the standalone app keeps
+            // its own grouping semantics and sends no host group ID.
             host_group_id: None,
         },
     );
-    // 波纹编辑（自动跟进）：当起点/长度改变（右边缘位移）时，平移后续剪辑。
+    // Ripple edit (auto-follow): when start/length changes (right-edge shift), shift later clips.
     let mut ripple_root_track_ids: HashSet<String> = HashSet::new();
     if start_sec.is_some() || length_sec.is_some() {
         let (ripple_mode, ripple_link) = ripple_settings(&state);
@@ -1124,16 +1114,17 @@ pub(super) fn set_clips_state_bulk(
     if checkpoint.unwrap_or(true) {
         state.checkpoint_timeline(&tl, crate::state::HistoryOp::EditClip);
     } else if !state.history_step_is_open() {
-        // 【硬约束】checkpoint:false 的契约是「并入当前尚未封口的那一步」。没有
-        // 这么一步时若照常写入，这次改动就永远无法撤销 —— 属于静默的数据丢失。
-        // 拒绝而不是悄悄补一步：补一步会让调用方以为自己在合并，撤销边界却变了。
+        // Hard constraint: checkpoint:false means "merge into the current unsealed step". Without
+        // one, writing anyway makes the change permanently un-undoable (silent data loss). Reject
+        // rather than quietly add a step: that would change the undo boundary behind the caller.
         return crate::commands::common::timeline_error_payload(
             "checkpoint:false without an open step",
         );
     }
-    // 波纹编辑（自动跟进，防御性）：批量更新可能携带起点/长度（尺寸）变更时生效。
-    // 前端当前的 set_clips_state_bulk 只传 gain/muted/fades，不会触发；该路径用于覆盖
-    // 未来“多选尺寸调整”类调用。每个被改尺寸的剪辑按“右边缘位移”独立平移后续剪辑。
+    // Ripple edit (auto-follow, defensive): applies when a bulk update carries start/length
+    // changes. The frontend's set_clips_state_bulk sends only gain/muted/fades today and never
+    // triggers it; this covers future "multi-select resize" calls. Each resized clip shifts later
+    // clips by its own right-edge displacement.
     let resized_before: Vec<(String, String, f64, f64)> = updates
         .iter()
         .filter(|u| u.patch.start_sec.is_some() || u.patch.length_sec.is_some())
@@ -1151,9 +1142,10 @@ pub(super) fn set_clips_state_bulk(
 
     tl.patch_clips_state(&updates);
 
-    // 声道模式变更改变渲染输入语义（渲染哈希 / formant 键 / HNSEP 声道位），
-    // 与 `set_clip_take_channel_mode` 同口径整体失效相关缓存，并重调度分析。
-    // 其余字段（gain / fade / 位置…）不影响这些缓存，跳过以免无谓重算。
+    // A channel-mode change alters the render input semantics (render hash / formant key / HNSEP
+    // channel bit): invalidate the related caches wholesale and reschedule analysis, as in
+    // `set_clip_take_channel_mode`. Other fields (gain / fade / position...) do not affect these
+    // caches; skip them to avoid recomputation.
     for update in &updates {
         if update.patch.channel_mode.is_some() {
             invalidate_take_related_caches(&update.clip_id);
@@ -1173,9 +1165,9 @@ pub(super) fn set_clips_state_bulk(
     let (ripple_mode, ripple_link) = ripple_settings(state);
     let mut ripple_roots: HashSet<String> = HashSet::new();
     if ripple_mode != crate::state::RippleMode::Off && !resized_before.is_empty() {
-        // 区域化波纹：把被批量重设尺寸的剪辑视为一个“编辑区域”，以区域最左起点
-        // 为原点、区域右缘净位移为平移量，一次平移后续剪辑；避免多个成员各自波纹
-        // 时后置跟随剪辑被重复平移（与 move/delete 的“单次波纹”语义一致）。
+        // Region ripple: treat the batch-resized clips as one "edit region": origin = its leftmost
+        // start, shift = net displacement of its right edge, applied once to later clips so
+        // followers are not shifted repeatedly (same single-ripple semantics as move/delete).
         let origin = resized_before
             .iter()
             .map(|(_, _, s, _)| *s)
@@ -1227,8 +1219,9 @@ pub(super) fn set_clips_state_bulk(
     if let Some(gesture_id) = preview_gesture_id {
         state.audio_engine.clear_gain_preview(gesture_id);
     }
-    // 作用域载荷：只回被改过的那几条。Slip 松手时的整份工程回包（含每条 clip
-    // 的完整 MIDI 音符数组）要在 WebView 主线程上反序列化，工程越大停顿越久。
+    // Scoped payload: return only the changed clips. A whole-project reply on Slip release
+    // (every clip's full MIDI note array) is deserialized on the WebView main thread, and the
+    // stall grows with project size.
     let touched: Vec<String> = updates.iter().map(|u| u.clip_id.clone()).collect();
     let mut payload = state.timeline_payload_scoped(&tl, &touched);
     payload.project = Some(state.project_meta_payload());
@@ -1248,12 +1241,12 @@ pub(crate) fn invalidate_take_related_caches(clip_id: &str) {
     if let Ok(mut mgr) = clip_rendering_state::global_clip_rendering_state().lock() {
         mgr.remove_state(clip_id);
     }
-    // HNSEP 分离缓存按 clip_id+长度哈希，无法感知 Take 切换（等长 Take 会
-    // 命中旧 Take 的 harmonic/noise stem）。Take 级操作低频，整体清空重建。
+    // The HNSEP cache is hashed by clip_id+length and cannot see a Take switch (an equal-length
+    // Take would hit the old Take's harmonic/noise stems). Take ops are rare: clear it wholesale.
     hifishifter_kernel::hnsep_onnx::clear_separation_cache();
 }
 
-/// take 命令的统一错误载荷（可附带真实缺失文件列表）。
+/// Common error payload of the take commands (may carry a real missing-file list).
 fn take_error_payload(
     state: &AppState,
     message: impl Into<String>,
@@ -1289,7 +1282,8 @@ fn take_error_payload_with_missing(
         redo_depth: None,
         notes_markdown: None,
         param_selection_restore: None,
-        // 合成载荷（错误/占位）：不带版本号，前端不会拿它去覆盖真实状态。
+        // Synthetic payload (error / placeholder): carries no version, so the frontend never
+        // overwrites real state with it.
         revision: None,
         params_revision: None,
         scope_clip_ids: None,
@@ -1298,9 +1292,9 @@ fn take_error_payload_with_missing(
     payload
 }
 
-/// 若 clip 启用了 formant morph，则在其内容变化（如切换 Take）后调度后台
-/// 预重建 —— 否则下一次 snapshot 构建会在渲染线程内同步执行整段 formant
-/// 计算，表现为切 take 后首次播放卡顿。
+/// If the clip has formant morph enabled, schedules a background pre-rebuild after its content
+/// changes (e.g. a Take switch); otherwise the next snapshot build runs the whole formant
+/// computation on the render thread and the first playback after a take switch stutters.
 pub(crate) fn maybe_schedule_formant_rebuild(
     state: &AppState,
     tl: &crate::state::TimelineState,
@@ -1320,7 +1314,7 @@ pub(super) fn set_clip_active_take(
     checkpoint: Option<bool>,
 ) -> models::TimelineStatePayload {
     let mut tl = state.timeline.lock_or_recover();
-    // 先校验、后 checkpoint：失败路径不留“空 undo 步”。
+    // Validate first, checkpoint after: a failure path leaves no empty undo step.
     {
         let Some(clip) = tl.clips.iter().find(|c| c.id == clip_id) else {
             drop(tl);
@@ -1375,7 +1369,7 @@ pub(super) fn cycle_clip_takes(
         .clips
         .iter()
         .any(|c| target_ids.contains(c.id.as_str()) && c.takes.len() > 1);
-    // 全部目标都是单 take 时为 no-op：不写 checkpoint、不刷引擎。
+    // A no-op when every target has a single take: no checkpoint, no engine refresh.
     if will_change && checkpoint.unwrap_or(true) {
         state.checkpoint_timeline(&tl, crate::state::HistoryOp::TakeSwitch);
     }
@@ -1389,8 +1383,8 @@ pub(super) fn cycle_clip_takes(
         }
     }
     if changed.is_empty() {
-        // 纯 no-op（选区全是单 take）：保持既有“静默无操作”语义，
-        // 不写 checkpoint、不刷新引擎，返回当前状态即可。
+        // Pure no-op (all selected clips have one take): keep the existing silent no-op semantics,
+        // no checkpoint, no engine refresh, just return the current state.
         let mut payload = state.timeline_payload(&tl);
         payload.project = Some(state.project_meta_payload());
         drop(tl);
@@ -1432,8 +1426,8 @@ pub(super) fn pack_clips_into_takes(
         return take_error_payload(&state, "pack clips into takes failed");
     };
     invalidate_take_related_caches(&clip_id);
-    // 打包产生全新 clip id：为所在 root track 重新调度音高分析，
-    // 并在启用 formant morph 时预重建缓存。
+    // Packing creates fresh clip ids: reschedule pitch analysis for the root track and pre-rebuild
+    // the cache when formant morph is enabled.
     let root_track_id = tl
         .clips
         .iter()
@@ -1464,11 +1458,12 @@ pub(super) fn explode_clip_takes(
     let created = tl.explode_clip_takes(&clip_id);
     for id in &created {
         invalidate_take_related_caches(id);
-        // 新 clip 继承了源 clip 的 formant_morph：内容已随 take 物化，
-        // 预重建可避免首播在渲染线程内同步计算共振峰（一次性卡顿）。
+        // The new clip inherits the source clip's formant_morph: content is already materialized
+        // with the take, and pre-rebuilding avoids a one-off stall computing formants on the render
+        // thread at first playback.
         maybe_schedule_formant_rebuild(&state, &tl, id);
     }
-    // 展开产生的每个新 clip 都需要各自的音高分析调度。
+    // Every new clip produced by unpacking needs its own pitch-analysis scheduling.
     let mut roots: HashSet<String> = HashSet::new();
     for id in &created {
         if let Some(clip) = tl.clips.iter().find(|c| c.id == *id) {
@@ -1497,7 +1492,7 @@ pub(super) fn duplicate_clip_take(
     checkpoint: Option<bool>,
 ) -> models::TimelineStatePayload {
     let mut tl = state.timeline.lock_or_recover();
-    // 先校验再 checkpoint。
+    // Validate first, then checkpoint.
     {
         let Some(clip) = tl.clips.iter().find(|c| c.id == clip_id) else {
             drop(tl);
@@ -1538,7 +1533,7 @@ pub(super) fn remove_clip_take(
     checkpoint: Option<bool>,
 ) -> models::TimelineStatePayload {
     let mut tl = state.timeline.lock_or_recover();
-    // 先校验再 checkpoint；失败必须显式反馈而不是返回 ok:true 的空操作。
+    // Validate first, then checkpoint; report a failure instead of returning an ok:true no-op.
     let removing_active = match tl.clips.iter().find(|c| c.id == clip_id) {
         Some(clip) => {
             if clip.takes.len() <= 1 {
@@ -1560,7 +1555,8 @@ pub(super) fn remove_clip_take(
         state.checkpoint_timeline(&tl, crate::state::HistoryOp::TakeRemove);
     }
     if let Some(clip) = tl.clips.iter_mut().find(|c| c.id == clip_id) {
-        // 校验已通过，唯一可能失败的是并发竞争；失败只降级为 debug 日志。
+        // Validation passed, so only a concurrent race can fail; a failure only degrades to a
+        // debug log.
         if let Err(error) = clip.remove_take(&take_id) {
             log::debug!("[timeline] remove_take({clip_id}, {take_id}) rejected: {error}");
         }
@@ -1572,8 +1568,8 @@ pub(super) fn remove_clip_take(
         .find(|c| c.id == clip_id)
         .map(|c| c.track_id.clone())
         .and_then(|t| tl.resolve_root_track_id(&t));
-    // 删除 active take 会切换到首个 take：内容实际变化，需要重调度分析；
-    // 删除 inactive take 不改变可听内容，跳过以免无谓重算。
+    // Removing the active take switches to the first take: content really changes, reschedule
+    // analysis. Removing an inactive take changes nothing audible; skip to avoid recomputation.
     let schedule_pitch = removing_active;
     if removing_active {
         maybe_schedule_formant_rebuild(&state, &tl, &clip_id);
@@ -1622,11 +1618,11 @@ pub(super) fn rename_clip_take(
     payload
 }
 
-/// 翻转**单个 Take** 的播放方向（倒放 ↔ 正放）。
+/// Flips the playback direction of a SINGLE Take (reverse <-> forward).
 ///
-/// 与 Clip 级“倒放”不同：这是针对单个 Take 的内容操作，不受
-/// “同步编辑所有 Take”设置影响；方向翻转时按该 Take 的消费窗口换算
-/// 源窗口/Loop 锚点（见 `flip_take_playback_direction`）。
+/// Unlike Clip-level "reverse" this is a content operation on one Take, unaffected by the "edit
+/// all Takes in sync" setting; on a flip the source window / Loop anchor are converted by that
+/// Take's consumed window (see `flip_take_playback_direction`).
 pub(super) fn set_clip_take_reversed(
     state: State<'_, AppState>,
     clip_id: String,
@@ -1635,7 +1631,7 @@ pub(super) fn set_clip_take_reversed(
     checkpoint: Option<bool>,
 ) -> models::TimelineStatePayload {
     let mut tl = state.timeline.lock_or_recover();
-    // 先校验、后 checkpoint：失败路径不留“空 undo 步”。
+    // Validate first, checkpoint after: a failure path leaves no empty undo step.
     {
         let Some(clip) = tl.clips.iter().find(|c| c.id == clip_id) else {
             drop(tl);
@@ -1659,8 +1655,8 @@ pub(super) fn set_clip_take_reversed(
         .find(|c| c.id == clip_id)
         .map(|c| c.track_id.clone())
         .and_then(|t| tl.resolve_root_track_id(&t));
-    // active take 的翻转改变可听内容，需要重调度分析；inactive take 的
-    // 翻转不改变当前可听内容，跳过以免无谓重算（与 remove_clip_take 同模式）。
+    // Flipping the active take changes audible content: reschedule analysis. An inactive take
+    // changes nothing audible: skip (same as remove_clip_take).
     if flipped_active {
         maybe_schedule_formant_rebuild(&state, &tl, &clip_id);
     }
@@ -1684,7 +1680,7 @@ pub(super) fn set_clip_take_channel_mode(
     checkpoint: Option<bool>,
 ) -> models::TimelineStatePayload {
     let mut tl = state.timeline.lock_or_recover();
-    // 先校验、后 checkpoint：失败路径不留“空 undo 步”。
+    // Validate first, checkpoint after: a failure path leaves no empty undo step.
     {
         let Some(clip) = tl.clips.iter().find(|c| c.id == clip_id) else {
             drop(tl);
@@ -1701,8 +1697,8 @@ pub(super) fn set_clip_take_channel_mode(
     let active_changed = tl
         .set_clip_take_channel_mode(&clip_id, &take_id, channel_mode)
         .unwrap_or(false);
-    // 模式改变渲染输入语义（渲染哈希/拉伸键/formant 键均含模式），
-    // 与 reversed 同口径整体失效相关缓存。
+    // A mode change alters the render input semantics (render hash / stretch key / formant key all
+    // include the mode): invalidate related caches wholesale, as for reversed.
     invalidate_take_related_caches(&clip_id);
     let root_track_id = tl
         .clips
@@ -1710,8 +1706,8 @@ pub(super) fn set_clip_take_channel_mode(
         .find(|c| c.id == clip_id)
         .map(|c| c.track_id.clone())
         .and_then(|t| tl.resolve_root_track_id(&t));
-    // active take 的模式改变条件化后的分析输入，需要重调度分析；
-    // inactive take 不改变当前可听内容，跳过以免无谓重算。
+    // An active take's mode change alters the conditioned analysis input: reschedule analysis. An
+    // inactive take changes nothing audible: skip.
     if active_changed {
         maybe_schedule_formant_rebuild(&state, &tl, &clip_id);
     }
@@ -1727,36 +1723,38 @@ pub(super) fn set_clip_take_channel_mode(
     payload
 }
 
-/// 扫描并（可选）把"假立体声"Take 折叠为单声道。
+/// Scans and (optionally) folds "fake stereo" Takes to mono.
 ///
-/// `clip_ids = None` 表示整个工程；`dry_run = true` 只报告不修改，供 UI
-/// 先展示扫描结果再让用户确认。
+/// `clip_ids = None` means the whole project; `dry_run = true` only reports so the UI can show the
+/// result before the user confirms.
 ///
-/// 与后台扫描共用 `channel_scan` 的三阶段内核（持锁快照 → 锁外判定 → 持锁
-/// 写回），差别只有三点：
-/// - **连已定论的 Take 也重判**（用户显式要求重新扫描，而不是补漏）；
-/// - **按检测语义执行**，不受导入策略 `off`/`alwaysMono` 影响
-///   （见 `ChannelImportPolicy::for_explicit_scan`）—— 前者会让命令静默失效，
-///   后者会无差别折叠真立体声；
-/// - **留一个撤销步**（用户的显式操作要可撤销；后台迁移不留）。
+/// Shares the three-phase kernel of `channel_scan` with the background scan (locked snapshot,
+/// unlocked decision, locked write-back), with three differences:
+/// - Takes with a settled verdict are re-judged too (an explicit rescan, not gap filling);
+/// - it runs with detection semantics, ignoring the import policy `off`/`alwaysMono` (see
+///   `ChannelImportPolicy::for_explicit_scan`): `off` would make the command silently do nothing,
+///   `alwaysMono` would fold true stereo indiscriminately;
+/// - it leaves one undo step (an explicit user action must be undoable; background migration not).
 ///
-/// 带着**可信**用户封印的 Take（用户显式选过声道模式并记录了选择）在
-/// `collect_targets` 里被排除，重扫也不会覆盖用户的选择。
+/// Takes with a TRUSTED user seal (the user explicitly chose a channel mode and it was recorded)
+/// are excluded in `collect_targets`, so a rescan never overrides the user's choice.
 pub(super) fn scan_and_convert_fake_stereo(
     state: State<'_, AppState>,
     clip_ids: Option<Vec<String>>,
     dry_run: Option<bool>,
 ) -> models::FakeStereoScanPayload {
     let dry_run = dry_run.unwrap_or(false);
-    // 显式命令：沿用用户调好的窗口/容差/目标模式，但强制"检测"语义。
+    // Explicit command: keep the user's tuned window / tolerance / target mode but force
+    // "detection" semantics.
     let policy = config::channel_import_policy().for_explicit_scan();
 
-    // ── 阶段 1（短暂持锁）：取候选快照 ──
+    // -- Phase 1 (short lock): take the candidate snapshot --
     let (targets, eligibility) = {
         let tl = state.timeline.lock_or_recover();
         let filter: Option<std::collections::HashSet<String>> =
             clip_ids.as_ref().map(|ids| ids.iter().cloned().collect());
-        // 显式命令：用户的声道模式选择不否决本次扫描（见 `collect_targets`）。
+        // Explicit command: the user's channel-mode choice does not veto this scan (see
+        // `collect_targets`).
         let selection = crate::commands::channel_scan::collect_targets(
             &tl,
             filter.as_ref(),
@@ -1767,11 +1765,11 @@ pub(super) fn scan_and_convert_fake_stereo(
         (selection.targets, selection.eligibility)
     };
 
-    // ── 阶段 2（锁外）：判定 + 收集报告 ──
+    // -- Phase 2 (outside the lock): decide + collect reports --
     let planned = crate::commands::channel_scan::plan(targets, &policy, true);
     let scanned = planned.len();
 
-    // 待重试的源文件（去重）：这些不是"无事可做"，而是"这次没读到"。
+    // Source files to retry (deduped): not "nothing to do" but "could not be read this time".
     let mut pending_files: Vec<String> = Vec::new();
     let mut entries: Vec<models::FakeStereoScanEntry> = Vec::with_capacity(scanned);
     for item in &planned {
@@ -1799,14 +1797,15 @@ pub(super) fn scan_and_convert_fake_stereo(
         .iter()
         .filter(|item| item.outcome.is_pending())
         .count();
-    // `dry_run` 时为"将会被折叠"的数量；实际写回路径以阶段 3 的真实改动数为准。
+    // On `dry_run`: the number that "would be folded"; the real write-back path uses the actual
+    // change count of phase 3.
     let will_convert = planned
         .iter()
         .filter(|item| item.resolution.changes_mode())
         .count();
 
-    // 逐条回填 `applied_mode`：判定说"该折叠"不等于"这次改了"（Take 可能已是
-    // 目标模式，写回是 no-op），报成"已应用"会误导扫描报告。
+    // Backfill `applied_mode` per item: "should fold" is not "changed this time" (the Take may
+    // already be in the target mode and the write-back a no-op); reporting "applied" would mislead.
     let fill_applied = |entries: &mut [models::FakeStereoScanEntry],
                         applied: &[(String, String, i32)]| {
         for (clip_id, take_id, mode) in applied {
@@ -1841,12 +1840,12 @@ pub(super) fn scan_and_convert_fake_stereo(
         }
     };
 
-    // `dry_run` 到此为止：只报告，不触碰时间轴（也不产生撤销步）。
+    // `dry_run` ends here: report only, no timeline change (no undo step).
     if dry_run {
         return payload_of(entries, will_convert);
     }
 
-    // ── 阶段 3（短暂持锁）：一次性写回，整批一个撤销步 ──
+    // -- Phase 3 (short lock): write back at once, one undo step for the whole batch --
     let stats = crate::commands::channel_scan::apply_planned(&state, &planned, None, true);
     let (converted_actual, applied) = match stats {
         Some(stats) => (stats.folded, stats.applied),
@@ -1854,8 +1853,8 @@ pub(super) fn scan_and_convert_fake_stereo(
     };
     fill_applied(&mut entries, &applied);
 
-    // active take 的模式改变条件化后的分析输入 → 重调度音高分析（锁外）。
-    // 一次持锁同时算出"哪些是 active"与它们所属的根轨，避免逐条加锁。
+    // An active take's mode change alters the conditioned analysis input: reschedule pitch
+    // analysis (outside the lock). One lock yields both "which are active" and their root tracks.
     let root_tracks: std::collections::HashSet<String> = {
         let tl = state.timeline.lock_or_recover();
         applied
@@ -1887,8 +1886,8 @@ pub(super) fn add_clip_take_from_media(
     name: Option<String>,
     checkpoint: Option<bool>,
 ) -> models::TimelineStatePayload {
-    // 文件探测在锁外完成（与 import_audio_item 同模式）：header 解码在慢盘 /
-    // 网络盘上会阻塞全局 timeline 锁，卡住所有命令与 UI 轮询。
+    // File probing happens outside the lock (same as import_audio_item): header decoding on slow
+    // or network drives would block the global timeline lock and stall all commands and UI polling.
     let trimmed_path = source_path.trim().to_string();
     let info = if trimmed_path.is_empty() {
         None
@@ -1896,7 +1895,7 @@ pub(super) fn add_clip_take_from_media(
         audio_utils::try_read_audio_header_only(Path::new(&trimmed_path))
     };
 
-    // 导入声道策略判定：同样在锁外完成（智能模式会解码音频）。
+    // Import channel-policy decision: also outside the lock (smart mode decodes audio).
     let channel_decision = channel_policy::precompute_decision(
         Some(Path::new(&trimmed_path)),
         info.as_ref().map(|i| i.channels),
@@ -1909,8 +1908,8 @@ pub(super) fn add_clip_take_from_media(
         drop(tl);
         return take_error_payload(&state, format!("clip not found: {clip_id}"));
     };
-    // 读不出 header（文件缺失/不支持）时不再静默加入“死 take”：
-    // 走 missing_files 反馈并放弃本次添加。
+    // When the header cannot be read (missing / unsupported file), do not silently add a "dead
+    // take": report via missing_files and abandon the add.
     let Some(info) = info else {
         drop(tl);
         return take_error_payload(
@@ -1986,10 +1985,9 @@ pub(super) fn import_media_files_as_takes(
     track_id: Option<String>,
     start_sec: Option<f64>,
 ) -> models::TimelineStatePayload {
-    // ── 阶段 1（锁外）：全部文件探测 / header 解码 ──
-    // 这些 IO 在慢盘/网络盘上可能耗时数百毫秒以上，绝不能持有全局 timeline
-    // 锁执行 —— 该锁是所有命令与 UI 轮询的串行点（同文件 import_audio_item
-    // 已遵循此模式，本命令此前在锁内做整段多文件解码属于回归）。
+    // -- Phase 1 (outside the lock): all file probing / header decoding --
+    // This IO can take hundreds of ms on slow or network drives and must never run under the
+    // global timeline lock, the serialization point of all commands and UI polling.
     let mut takes = Vec::<crate::state::ClipTake>::new();
     let mut missing: Vec<String> = Vec::new();
     for path in paths {
@@ -2050,13 +2048,13 @@ pub(super) fn import_media_files_as_takes(
 
             midi_take: None,
         };
-        // 声道判定不在本循环里逐条做：同一文件被多次拖入时那会把解码量按引用
-        // 数放大，而这条路径用户正在等进度。改为下面的**分组一次性判定**。
+        // Channel decisions are not made per item here (a file dropped several times would
+        // multiply the decode volume while the user waits): see the grouped decision below.
         takes.push(take);
     }
 
-    // ── 阶段 1b（锁外，按路径分组）：一次性算出所有 take 的声道落点 ──
-    // 与上面的 header 探测同理必须在锁外；分组让同一路径只解码一次。
+    // -- Phase 1b (outside the lock, grouped by path): compute every take's channel landing at
+    // once. Must be outside the lock like the header probing; grouping decodes each path once.
     if !takes.is_empty() {
         let policy = config::channel_import_policy();
         let requests: Vec<channel_policy::ScanRequest<'_>> = takes
@@ -2081,11 +2079,11 @@ pub(super) fn import_media_files_as_takes(
         );
     }
 
-    // ── 阶段 2（短暂持锁）：装配 ──
+    // -- Phase 2 (short lock): assemble --
     let mut tl = state.timeline.lock_or_recover();
 
-    // checkpoint 在任何变更（含可能的新建轨道）之前：撤销应把本次导入
-    // 产生的一切（clip + 自动新建的 track）一并回退。
+    // Checkpoint before any change (incl. a possible new track): undo must revert everything this
+    // import produced (clips + auto-created tracks).
     state.checkpoint_timeline(&tl, crate::state::HistoryOp::ImportMedia);
 
     let target_track_id = track_id
@@ -2093,8 +2091,8 @@ pub(super) fn import_media_files_as_takes(
         .or_else(|| tl.selected_track_id.clone())
         .or_else(|| tl.tracks.first().map(|t| t.id.clone()))
         .unwrap_or_else(|| tl.add_track(Some("Track".to_string()), None, None));
-    // 新导入的 take 需要音高分析（与其它导入路径一致），锁外调度；
-    // target_track_id 随后移入 Clip，先解析根轨道。
+    // Newly imported takes need pitch analysis (like other import paths), scheduled outside the
+    // lock; target_track_id is moved into the Clip later, so resolve the root track first.
     let root_for_pitch = tl.resolve_root_track_id(&target_track_id);
     let start = start_sec.unwrap_or(tl.playhead_sec).max(0.0);
 
@@ -2205,7 +2203,7 @@ pub(super) fn replace_clip_source(
     let mut tl = state.timeline.lock_or_recover();
     state.checkpoint_timeline(&tl, crate::state::HistoryOp::ReplaceClipSource);
 
-    // 收集被替换 clip 的旧源路径
+    // Collect the old source paths of the replaced clips
     let old_paths: Vec<String> = tl
         .clips
         .iter()
@@ -2213,9 +2211,9 @@ pub(super) fn replace_clip_source(
         .map(|c| c.source_path.clone().unwrap())
         .collect();
 
-    // ★ 关键：先发送缓存失效命令到引擎，再发送 update_timeline。
-    // 引擎按 FIFO 顺序处理，确保 build_snapshot 之前解码/拉伸缓存已被清空，
-    // 避免 snapshot 中使用旧文件的解码数据。
+    // Key: send the cache-invalidation commands to the engine BEFORE update_timeline. The engine
+    // processes in FIFO order, so decode/stretch caches are cleared before build_snapshot and the
+    // snapshot never uses decoded data of the old file.
     state.audio_engine.evict_source_path(&new_source_path);
     for old_path in &old_paths {
         if old_path != &new_source_path {
@@ -2230,7 +2228,7 @@ pub(super) fn replace_clip_source(
     );
     state.audio_engine.update_timeline(tl.clone());
 
-    // 使波形峰值内存缓存失效：新路径和所有旧路径都需要清理
+    // Invalidate the in-memory waveform peak cache: the new path and all old paths
     state.invalidate_waveform_cache_for_path(&new_source_path);
     for old_path in &old_paths {
         if old_path != &new_source_path {
@@ -2240,9 +2238,9 @@ pub(super) fn replace_clip_source(
 
     let mut payload = state.timeline_payload(&tl);
     payload.project = Some(state.project_meta_payload());
-    // 重链后的 Take 判定档案已在 `replace_clip_sources` 里作废（旧结论属于旧
-    // 文件、旧声道数）。**必须在锁释放之后**才请求扫描：判定要解码音频，而
-    // 该锁是所有命令与 UI 轮询的串行点。
+    // After relinking, the Take verdict records were voided in `replace_clip_sources` (old
+    // conclusions belong to the old file / channel count). Request the scan only AFTER the lock is
+    // released: the decision decodes audio and that lock serializes all commands and UI polling.
     drop(tl);
     if let Some(handle) = state.app_handle.get() {
         crate::commands::channel_scan::request_channel_scan(handle);
@@ -2250,12 +2248,11 @@ pub(super) fn replace_clip_source(
     payload
 }
 
-/// 检查所有已导入的媒体源文件是否被外部修改或删除。
-/// 前端在窗口重新获得焦点时调用此命令，以便提示用户做出相应处理。
+/// Checks whether any imported media source file was modified or deleted externally. The
+/// frontend calls it when the window regains focus so the user can be prompted.
 ///
-/// 两段式：锁内仅克隆待检查的元数据清单，存在性/元数据/指纹的磁盘 IO
-/// 全部放在锁外 —— 网络盘或冷缓存上这些 IO 可能极慢，不能占着全局
-/// timeline 锁。
+/// Two phases: clone only the metadata list to check under the lock; existence / metadata /
+/// fingerprint disk IO all runs outside it (slow on network drives or cold caches).
 pub(super) fn check_source_files_changed(
     state: State<'_, AppState>,
 ) -> models::CheckSourceFilesChangedPayload {
@@ -2268,7 +2265,7 @@ pub(super) fn check_source_files_changed(
 
 const MAX_SOURCE_MATCH_CANDIDATES_PER_CLIP: usize = 200;
 
-/// 取路径的小写扩展名（不含点）。
+/// Lower-case extension of a path (without the dot).
 fn path_extension_key(path: &Path) -> Option<String> {
     path.extension()
         .and_then(|ext| ext.to_str())
@@ -2326,7 +2323,8 @@ fn collect_source_file_match_candidates(
             }
         };
 
-        // 同一文件只计算一次指纹；哈希逻辑与“重新捕获缺失媒体”检测完全一致。
+        // Fingerprint each file once; the hash logic is identical to the "recapture missing media"
+        // detection.
         let actual_fingerprint = audio_utils::compute_file_fingerprint(&path);
         let candidate_path = path.display().to_string();
 
@@ -2348,7 +2346,7 @@ fn collect_source_file_match_candidates(
                     });
                 }
                 models::SearchSourceFileMode::ByExtensionHash => {
-                    // 扩展名 + 哈希模式只展示内容指纹完全一致的候选。
+                    // Extension + hash mode only shows candidates with an identical fingerprint.
                     let exact_hash = match (expected_fingerprint, actual_fingerprint) {
                         (Some(expected), Some(actual)) => *expected == actual,
                         _ => false,
@@ -2369,16 +2367,16 @@ fn collect_source_file_match_candidates(
     }
 }
 
-/// 在指定文件夹及其子文件夹中搜索候选源文件。
+/// Searches the given folder and its subfolders for candidate source files.
 ///
-/// - `ByFileName`：按源文件的完整文件名精确匹配每个候选文件，并使用与
-///   “重新捕获缺失媒体”检测完全相同的 `compute_file_fingerprint` 逻辑计算
-///   指纹；哈希完全一致的候选会标为 `exact_hash = true` 且排在前面。
-/// - `ByExtensionHash`：遍历文件夹中所有扩展名与源文件一致的候选文件，逐个
-///   计算内容指纹，只把指纹与 clip 记录的源文件指纹完全一致的候选展示出来
-///   （可能较慢，适合文件被改名但内容未变的情形）。
+/// - `ByFileName`: match each candidate by the source's full file name and compute the fingerprint
+///   with the same `compute_file_fingerprint` as the "recapture missing media" detection;
+///   identical-hash candidates are marked `exact_hash = true` and sorted first.
+/// - `ByExtensionHash`: walk all candidates with the source's extension and fingerprint each; only
+///   candidates whose fingerprint equals the clip's recorded one are shown (slower; for renamed
+///   files with unchanged content).
 ///
-/// 文件夹遍历和指纹计算放在 blocking task 中执行，避免阻塞前端 IPC 线程。
+/// Folder walking and fingerprinting run in a blocking task so the IPC thread is not blocked.
 pub(super) async fn search_source_file_replacements(
     state: State<'_, AppState>,
     folder_path: String,
@@ -2458,12 +2456,10 @@ pub(super) fn split_clip(
     split_sec: f64,
 ) -> models::TimelineStatePayload {
     let mut tl = state.timeline.lock_or_recover();
-    // 【先判后打点】在片段边界（或片段外）分割**不改变任何字节**：
-    // 旧实现先 `checkpoint_timeline` 再调用 `split_clip`，后者返回 None，
-    // 于是每按一次「分割」就往撤销栈里塞一个空步 —— 用户按了五次就得多按
-    // 五次撤销才能回到真正的上一步，这正是「撤销几乎不可用」的一半来源。
-    // 判据只有一份：`TimelineState::can_split_at`（与前端 `splitTargets.ts`
-    // 共用同一个 1e-6 边沿约定）。
+    // Decide BEFORE checkpointing: splitting at (or outside) a clip boundary changes nothing, and
+    // a checkpoint first would push an empty undo step per press. The test has a single source:
+    // `TimelineState::can_split_at` (shares the 1e-6 edge convention with the frontend
+    // `splitTargets.ts`).
     if !tl.can_split_at(&clip_id, split_sec) {
         let mut payload = state.timeline_payload(&tl);
         payload.project = Some(state.project_meta_payload());
@@ -2477,8 +2473,9 @@ pub(super) fn split_clip(
         .map(|c| c.track_id.clone())
         .and_then(|tid| tl.resolve_root_track_id(&tid));
     let options = split_transition_options(&state);
-    // DAW 惯例：分割后选中右段（左段继承原 clip id，右段为新建 clip）。
-    // 单选权威在后端这里更新；多选的精确调整由前端 fulfilled 完成。
+    // DAW convention: select the right part after a split (the left keeps the original clip id,
+    // the right is a new clip). The backend owns the single selection; multi-select fine-tuning
+    // is done by the frontend on fulfilled.
     let right_id = tl.split_clip_with_transition(&clip_id, split_sec, &options);
     if let Some(right_id) = &right_id {
         tl.selected_clip_id = Some(right_id.clone());
@@ -2502,8 +2499,9 @@ pub(super) fn split_clips_at(
     split_sec: f64,
 ) -> models::TimelineStatePayload {
     let mut tl = state.timeline.lock_or_recover();
-    // 【先判后打点】同 `split_clip`：全部目标都切不动时直接返回当前快照，
-    // 不产生撤销步。多选分割里只要**有一个**能切，就正常打点。
+    // Decide BEFORE checkpointing, as in `split_clip`: if no target can be split return the current
+    // snapshot with no undo step. In a multi-select split a single splittable target is enough to
+    // checkpoint.
     let eligible: Vec<String> = clip_ids
         .iter()
         .filter(|cid| tl.can_split_at(cid, split_sec))
@@ -2526,7 +2524,7 @@ pub(super) fn split_clips_at(
     let options = split_transition_options(&state);
     let before_ids: HashSet<String> = tl.clips.iter().map(|c| c.id.clone()).collect();
     tl.split_clips_at_with_transition(&eligible, split_sec, &options);
-    // 新建的右段按创建顺序收集（分割按输入顺序处理，故与输入顺序一致）。
+    // Collect the new right parts in creation order (splits run in input order, so it matches).
     let right_ids: Vec<String> = tl
         .clips
         .iter()
@@ -2534,7 +2532,8 @@ pub(super) fn split_clips_at(
         .filter(|id| !before_ids.contains(id))
         .collect();
     if let Some(first_right) = right_ids.first() {
-        // DAW 惯例：分割后选中右段。多选的精确调整由前端 fulfilled 完成。
+        // DAW convention: select the right part after a split; multi-select tuning is done by the
+        // frontend on fulfilled.
         tl.selected_clip_id = Some(first_right.clone());
     }
     state.audio_engine.update_timeline(tl.clone());
@@ -2550,12 +2549,13 @@ pub(super) fn split_clips_at(
     payload
 }
 
-/// 关闭间隙（Close Gaps）：把 `track_id` 轨道上 `from_sec`（右键点击位置）
-/// 之后的所有 Clip 左移闭合相互间隙。
+/// Close Gaps: shifts all Clips on `track_id` after `from_sec` (the right-click position) left to
+/// close the gaps between them.
 ///
-/// 与涟漪编辑共用 `move_clips` 搬运原语；参数线是否随 Clip 平移读取全局
-/// “锁定参数线”设置（`ripple_settings`，与拖拽移动的 `moveLinkedParams`
-/// 语义一致）。位移完全在后端计算，前端只传轨道 + 时间，保证原子性。
+/// Shares the `move_clips` primitive with ripple editing; whether param lines follow the Clips
+/// reads the global "lock param lines" setting (`ripple_settings`, same as the drag-move
+/// `moveLinkedParams`). The shift is computed entirely in the backend (the frontend sends track +
+/// time), which keeps it atomic.
 pub(super) fn close_track_gaps(
     state: State<'_, AppState>,
     track_id: String,
@@ -2564,7 +2564,7 @@ pub(super) fn close_track_gaps(
     let mut tl = state.timeline.lock_or_recover();
     let moves = tl.close_track_gaps_moves(&track_id, from_sec);
     if moves.is_empty() {
-        // 无需移动：不打撤销检查点，直接返回当前快照。
+        // Nothing to move: no undo checkpoint, return the current snapshot.
         let mut payload = state.timeline_payload(&tl);
         payload.project = Some(state.project_meta_payload());
         return payload;
@@ -2583,18 +2583,18 @@ pub(super) fn close_track_gaps(
     payload
 }
 
-/// 读取波纹编辑（自动跟进）模式与“参数线是否随剪辑一起平移”的设置。
+/// Reads the ripple-edit (auto-follow) mode and the "param lines move with the clips" setting.
 ///
-/// 返回 `(模式, 是否平移参数线)`。参数线跟随开关读取全局“锁定参数线”
-/// 设置，与前端拖拽移动时传入的 `moveLinkedParams` 语义保持一致。
+/// Returns `(mode, whether param lines move)`. The follow switch reads the global "lock param
+/// lines" setting, matching the frontend's drag-move `moveLinkedParams`.
 ///
-/// 走 AppState 的进程内缓存：本函数在持有 timeline 锁的每个拖拽 tick 里
-/// 被调用，直接读盘会在全局锁内做慢 IO。
+/// Goes through the AppState in-process cache: this runs on every drag tick while the timeline
+/// lock is held, and reading the disk would do slow IO under the global lock.
 fn ripple_settings(state: &AppState) -> (crate::state::RippleMode, bool) {
     let settings = state.ui_settings_snapshot();
-    // 开关与方向是两根轴：关闭时无论方向是什么都折算成 Off。`ripple_enabled` 在
-    // normalize 之后总是 `Some`，`unwrap_or(false)` 只是给"未规范化"的调用路径兜底
-    // （宁可波纹不生效，也不要在配置半读成功时意外推动整轨）。
+    // Switch and direction are two axes: when off, any direction maps to Off. `ripple_enabled` is
+    // always `Some` after normalize; `unwrap_or(false)` only covers un-normalized callers (better
+    // no ripple than accidentally shifting a whole track on a half-read config).
     let mode = if settings.ripple_enabled.unwrap_or(false) {
         crate::state::RippleMode::from_persisted(&settings.ripple_mode)
     } else {
@@ -2622,8 +2622,8 @@ fn split_transition_options(state: &State<'_, AppState>) -> SplitTransitionOptio
         },
         duration_sec: settings.split_transition_duration_sec,
         duration_percent: settings.split_transition_duration_percent,
-        // "keep"（默认）= 分割后保留原 Clip 的淡化曲线类型，不修改；
-        // 其余为新版 REAPER 预设 id（normalize 已迁移旧命名曲线）。
+        // "keep" (default) = keep the original Clip's fade curve type after a split, unchanged;
+        // anything else is a new REAPER preset id (normalize migrated old named curves).
         curve: if settings.split_transition_curve == "keep" {
             None
         } else {
@@ -2639,8 +2639,8 @@ pub(super) fn glue_clips(
     clip_ids: Vec<String>,
 ) -> models::TimelineStatePayload {
     let mut tl = state.timeline.lock_or_recover();
-    // 【先判后打点】不足两片时 `glue_clips` 什么都不做，而打点已经发生 ——
-    // 空操作在历史里留一步，撤销要按两次才退到真正的上一步。
+    // Decide BEFORE checkpointing: with fewer than two pieces `glue_clips` does nothing, but the
+    // checkpoint would already have left an empty history step.
     let glueable = {
         let live = clip_ids
             .iter()
@@ -2667,11 +2667,11 @@ pub(super) fn glue_clips(
         .collect::<std::collections::HashSet<_>>()
         .into_iter()
         .collect();
-    // 已知债务：glue_clips / convert_clips_to_pitch_reference 内部做整段
-    // 离线混音 / 音高分析，当前在全局 timeline 锁内执行 —— 长选区会阻塞
-    // 所有命令与 UI 轮询数秒。改进方向与 import_media_files_as_takes 的
-    // 两阶段模式一致（锁内克隆子时间线 → 锁外渲染 → 短锁写回），属
-    // 结构性重构，未随本次 take 层加固一并处理。
+    // Known debt: glue_clips / convert_clips_to_pitch_reference run a whole offline mix / pitch
+    // analysis under the global timeline lock, blocking all commands and UI polling for seconds on
+    // long selections. The fix is the two-phase pattern of import_media_files_as_takes (clone the
+    // sub-timeline under the lock, render outside, short lock to write back), a structural
+    // refactor not done here.
     tl.glue_clips(&clip_ids);
     state.audio_engine.update_timeline(tl.clone());
     let mut payload = state.timeline_payload(&tl);
@@ -2689,7 +2689,7 @@ pub(super) fn convert_clips_to_pitch_reference(
 ) -> models::TimelineStatePayload {
     let mut tl = state.timeline.lock_or_recover();
     state.checkpoint_timeline(&tl, crate::state::HistoryOp::PitchReference);
-    // 收集 root track IDs 用于后续 pitch 分析调度
+    // Collect root track IDs for the later pitch-analysis scheduling
     let root_ids: Vec<String> = clip_ids
         .iter()
         .filter_map(|clip_id| {
@@ -2719,7 +2719,7 @@ pub(super) fn update_pitch_reference(
 ) -> models::TimelineStatePayload {
     let mut tl = state.timeline.lock_or_recover();
     state.checkpoint_timeline(&tl, crate::state::HistoryOp::PitchReference);
-    // 收集 root track IDs 用于后续 pitch 分析调度
+    // Collect root track IDs for the later pitch-analysis scheduling
     let root_ids: Vec<String> = clip_ids
         .iter()
         .filter_map(|clip_id| {
@@ -2776,16 +2776,17 @@ pub(super) fn get_track_summary(
     })
 }
 
-/// 设置工程 Tempo Map（None = 清除）。
+/// Sets the project Tempo Map (None = clear).
 ///
-/// 前端是 Tempo Map 的唯一编辑入口；本命令：
-/// - 校验并规范化变化点（排序、钳制、确保 0 位置点）；
-/// - 幂等：载荷规范化后与当前 Tempo Map 完全一致时不产生撤销快照、
-///   不更新引擎、不失效缓存、不触发后台预渲染；
-/// - 同步工程基准 BPM / 每小节拍数（与 0 位置点一致）；
-/// - 实际生效音阶发生变化时失效渲染缓存并触发后台预渲染
-///   （子轨道“度数差”等依赖音阶的渲染需要重建）；Tempo / 拍号变化
-///   或创建/清除仅含工程基准初始点的 Tempo Map 不会触发重渲染。
+/// The frontend is the only editing entry for the Tempo Map; this command:
+/// - validates and normalizes the change points (sort, clamp, ensure a 0 point);
+/// - is idempotent: when the normalized payload equals the current Tempo Map it makes no undo
+///   snapshot, no engine update, no cache invalidation and no background pre-render;
+/// - syncs the project base BPM / beats per bar (equal to the 0 point);
+/// - when the effective scale changes, invalidates render caches and triggers a background
+///   pre-render (scale-dependent renders such as sub-track degree offsets must be rebuilt);
+///   Tempo / time-signature changes, or creating/clearing a Tempo Map holding only the project
+///   base point, do not re-render.
 pub(super) fn set_timeline_tempo_map(
     state: State<'_, AppState>,
     tempo_map: Option<Vec<models::TempoPointPayload>>,
@@ -2793,12 +2794,12 @@ pub(super) fn set_timeline_tempo_map(
     let mut tl = state.timeline.lock_or_recover();
     let had_map = tl.tempo_map.is_some();
 
-    // 比较“实际生效音阶”签名（仅音阶变化才需要失效渲染缓存；
-    // 创建/清除仅含工程基准初始点的 Tempo Map 不会触发重新渲染）。
+    // Compare the "effective scale" signature (only a scale change invalidates render caches;
+    // creating/clearing a Tempo Map with only the project base point does not re-render).
     let scale_signature_before = tl.render_scale_signature();
 
-    // 先在候选副本上应用载荷与规范化，便于与当前状态做幂等比较
-    // （此时不产生撤销快照、不修改真实状态）。
+    // Apply the payload and normalization to a candidate copy first, for the idempotent
+    // comparison (no undo snapshot, real state untouched).
     let mut incoming = tl.clone();
     incoming.tempo_map = tempo_map.map(|points| {
         points
@@ -2819,7 +2820,8 @@ pub(super) fn set_timeline_tempo_map(
     });
     incoming.normalize_tempo_map();
 
-    // 首次创建 Tempo Map：初始点即工程基准记录，音阶为空时物化为工程音阶。
+    // First creation of a Tempo Map: the initial point is the project base record; materialize the
+    // project scale if empty.
     if !had_map {
         if let Some(points) = incoming.tempo_map.as_mut() {
             if let Some(first) = points.first_mut() {
@@ -2831,9 +2833,9 @@ pub(super) fn set_timeline_tempo_map(
         }
     }
 
-    // ★ 幂等提交：内容与当前完全一致时不产生撤销快照。
-    // 典型场景：内联编辑/对话框确认时内容未修改 —— 若每次都无条件
-    // checkpoint，一次编辑会产生两个撤销步，用户需要按两次撤销。
+    // Idempotent commit: no undo snapshot when the content equals the current one (typical: an
+    // inline edit / dialog confirm without changes); an unconditional checkpoint would make one
+    // edit two undo steps.
     if incoming.tempo_map == tl.tempo_map {
         let mut payload = state.timeline_payload(&tl);
         payload.project = Some(state.project_meta_payload());
@@ -2843,8 +2845,9 @@ pub(super) fn set_timeline_tempo_map(
     state.checkpoint_timeline(&tl, crate::state::HistoryOp::EditTempo);
     *tl = incoming;
 
-    // 同步工程基准 BPM / 拍号 / 音阶（与 0 位置点一致，初始点即工程基准记录）。
-    // 音阶同步回写会更新 tl.project_scale_notes，因此引擎快照必须在其后获取。
+    // Sync project base BPM / time signature / scale (equal to the 0 point; the initial point is
+    // the project base record). The scale write-back updates tl.project_scale_notes, so the engine
+    // snapshot must be taken AFTER it.
     {
         let mut p = state.project.lock_or_recover();
         state.sync_project_record_from_tempo_map(&mut tl, &mut p);
@@ -2864,14 +2867,13 @@ pub(super) fn set_timeline_tempo_map(
     let mut payload = state.timeline_payload(&tl);
     payload.project = Some(state.project_meta_payload());
 
-    // ★ 触发后台预渲染前必须先释放时间线锁：
-    // `request_background_render` → `start_background_render` 内部会再次锁定
-    // `state.timeline`（克隆时间线以收集待渲染 clip）。std Mutex 不可重入，
-    // 若此处仍持有 `tl`，命令线程会在自己的锁上自我死锁，整个应用
-    // “未响应”（后台预渲染开启时必现）。
+    // Release the timeline lock BEFORE triggering the background pre-render:
+    // `request_background_render` -> `start_background_render` locks `state.timeline` again (it
+    // clones the timeline to collect clips). A std Mutex is not reentrant, so holding `tl` here
+    // self-deadlocks the command thread and hangs the app (always, with background pre-render on).
     drop(tl);
 
-    // Tempo Map 变化（BPM / 拍号）改变节拍器响点表，重建之。
+    // A Tempo Map change (BPM / time signature) alters the metronome click table: rebuild it.
     crate::commands::playback::refresh_metronome_schedule(&state);
 
     if scale_changed {
@@ -2887,31 +2889,31 @@ pub(super) fn set_timeline_tempo_map(
 mod tests {
     use super::import_file_extension;
 
-    /// **不变量：拖放导入永远不会落成一个"双击即执行"的文件。**
+    /// Invariant: a drag-drop import never lands as a double-click-to-run file.
     ///
-    /// 守的是这条链：渲染进程给出 `file_name` → 我们写进路径可预测的
-    /// `imported_media/` → 另一个命令可以用系统默认程序打开它。
+    /// It guards the chain: the renderer gives `file_name`, we write into the path-predictable
+    /// `imported_media/`, another command can open it with the system default program.
     #[test]
     fn dropped_imports_never_land_with_an_executable_extension() {
         assert_eq!(import_file_extension("song.wav"), "wav");
         assert_eq!(import_file_extension("SONG.MP3"), "mp3");
         assert_eq!(import_file_extension("track.flac"), "flac");
-        // 危险扩展名一律降级。
+        // Dangerous extensions are always downgraded.
         for name in ["evil.bat", "evil.EXE", "evil.lnk", "evil.ps1", "evil.hta"] {
             assert_eq!(import_file_extension(name), "bin", "{name}");
         }
-        // 双扩展名只看最后一段：`evil.wav.exe` 仍是可执行文件。
+        // Only the last segment of a double extension counts: `evil.wav.exe` is still executable.
         assert_eq!(import_file_extension("evil.wav.exe"), "bin");
-        // 没有扩展名 / 非法字符都不该原样落盘。
+        // No extension / illegal characters must not be written as is.
         assert_eq!(import_file_extension("noext"), "bin");
         assert_eq!(import_file_extension("a.b:c"), "bc");
     }
 
-    /// 【硬约束】`checkpoint:false` 必须并入一个尚未封口的步。
+    /// Hard constraint: `checkpoint:false` must merge into an unsealed step.
     ///
-    /// 没有这样的步时若照常写入，这次改动就永远撤不回来 —— `set_clips_state_bulk`
-    /// 必须拒绝而不是静默改掉时间线。这条护栏把「第二条 checkpoint:false 写回」
-    /// 的时序洞变成立刻可见的错误（WP-3）。
+    /// Without such a step the change could never be undone, so `set_clips_state_bulk` must reject
+    /// rather than silently edit the timeline. This guard turns the timing hole of a "second
+    /// checkpoint:false write-back" into an immediately visible error (WP-3).
     #[test]
     fn checkpoint_false_without_an_open_step_is_rejected() {
         use super::set_clips_state_bulk;
@@ -2944,7 +2946,7 @@ mod tests {
                 .fade_in_sec
         };
 
-        // 还没有任何打点 → 没有可并入的步 → 拒绝，且时间线一字不改。
+        // No checkpoint yet means no step to merge into: reject and leave the timeline untouched.
         let rejected = set_clips_state_bulk(&state, updates(), Some(false), None);
         assert!(!rejected.ok);
         assert_eq!(
@@ -2953,14 +2955,14 @@ mod tests {
         );
         assert_eq!(fade_in(&state), 0.0, "被拒绝的写入不得改到时间线");
 
-        // checkpoint:true 打开一步；之后 checkpoint:false 才是合法的「并入」。
+        // checkpoint:true opens a step; only then is checkpoint:false a legal merge.
         assert!(set_clips_state_bulk(&state, updates(), Some(true), None).ok);
         assert_eq!(fade_in(&state), 0.25);
         let merged = set_clips_state_bulk(&state, updates(), Some(false), None);
         assert!(merged.ok);
 
-        // 撤销一次回到打点前（0.0）：证明 false 那次确实并入了同一个步，
-        // 而不是自己偷偷开了一步。
+        // One undo returns to before the checkpoint (0.0): proves the false write merged into the
+        // same step instead of secretly opening its own.
         let undo = state.undo_timeline();
         assert!(undo.ok);
         assert_eq!(fade_in(&state), 0.0);

@@ -1,14 +1,12 @@
-// 启动参数解析模块。
-//
-// 目标：识别系统通过启动参数传入的可导入文件路径，
-// 并在应用启动后触发对应打开/导入流程。
+// Launch argument parsing: recognise importable file paths passed by the OS and trigger
+// the matching open/import flow after startup.
 
 use std::ffi::OsString;
 use std::path::Path;
 
 fn normalize_candidate(arg: &str) -> String {
     let trimmed = arg.trim();
-    // 某些启动器会保留外层引号，这里做一次轻量归一化。
+    // Some launchers keep the outer quotes; strip them.
     if trimmed.len() >= 2 && trimmed.starts_with('"') && trimmed.ends_with('"') {
         return trimmed[1..trimmed.len() - 1].to_string();
     }
@@ -21,9 +19,9 @@ pub fn is_project_file_path(path: &Path) -> bool {
         .map(|ext| {
             ext.eq_ignore_ascii_case("hshp")
                 || ext.eq_ignore_ascii_case("hsp")
-                // 备份后缀：前端 dnd / 文件浏览器接受 hshp-bak、hsp-bak，
-                // 启动参数必须用同一份白名单，否则从文件管理器双击备份工程
-                // 会静默打开空白工程。
+                // Backup suffixes: the frontend dnd / file browser accept hshp-bak and
+                // hsp-bak; launch args must use the same whitelist, otherwise double-clicking
+                // a backup project silently opens a blank project.
                 || ext.eq_ignore_ascii_case("hshp-bak")
                 || ext.eq_ignore_ascii_case("hsp-bak")
                 || ext.eq_ignore_ascii_case("json")
@@ -62,7 +60,7 @@ where
     S: Into<OsString>,
 {
     let mut iter = args.into_iter();
-    // 跳过 argv[0]（可执行文件路径）。
+    // Skip argv[0] (the executable path).
     let _ = iter.next();
 
     for arg in iter {
@@ -86,11 +84,11 @@ where
     None
 }
 
-/// 把 macOS LaunchServices 的 file:// URL 转成受支持的本地路径。
+/// Converts a macOS LaunchServices `file://` URL into a supported local path.
 #[cfg(any(target_os = "macos", test))]
 ///
-/// 只接受 file scheme，并复用启动参数白名单（工程 / Reaper / VocalShifter /
-/// 媒体）。Apple Event 也可能送来 http 等 URL；不允许任意 scheme 进入打开流程。
+/// Only the file scheme is accepted, with the launch-arg whitelist (project / Reaper /
+/// VocalShifter / media). Apple Events may deliver http URLs; other schemes are rejected.
 pub fn path_from_open_url(url: &tauri::Url) -> Option<std::path::PathBuf> {
     if url.scheme() != "file" {
         return None;
@@ -99,10 +97,10 @@ pub fn path_from_open_url(url: &tauri::Url) -> Option<std::path::PathBuf> {
     is_supported_launch_file_path(&path).then_some(path)
 }
 
-/// 从一组 Opened URL 中取第一个受支持的本地路径。
+/// Takes the first supported local path from a set of Opened URLs.
 #[cfg(any(target_os = "macos", test))]
 ///
-/// 当前产品一次只打开一个工程；多个文件的情况由调用方记录 warn（不静默丢弃）。
+/// The product opens one project at a time; the caller logs a warning for extra files.
 pub fn pick_supported_open_url(urls: &[tauri::Url]) -> Option<std::path::PathBuf> {
     urls.iter().find_map(path_from_open_url)
 }
@@ -132,8 +130,8 @@ mod tests {
 
     #[test]
     fn open_url_decodes_spaces_and_unicode() {
-        // 用 from_file_path 构造 URL：Windows 的 file:// URL 需要盘符，
-        // 手写 /tmp 会在 Windows 上被 url crate 拒绝。
+        // Build the URL with from_file_path: Windows file:// URLs need a drive letter, and a
+        // hand-written /tmp is rejected by the url crate there.
         let original = std::env::temp_dir().join("My Project 测试.hshp");
         let url = tauri::Url::from_file_path(&original).unwrap();
         let path = path_from_open_url(&url).expect("supported file url");

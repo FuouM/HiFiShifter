@@ -1,40 +1,17 @@
-//! Linux 桌面会话的启动前准备：逃生开关、会话诊断、EGL 预检。
+//! Pre-launch preparation of the Linux desktop session: escape switches, session
+//! diagnostics and the EGL pre-check.
 //!
-//! 【为什么需要它】Linux 上的启动失败几乎从来不会留下线索：WebKitGTK 在 EGL 初始化
-//! 失败时直接 abort（打印一句 `Could not create default EGL display:
-//! EGL_BAD_PARAMETER. Aborting...` 就没了），用户看到的是"双击没反应"。而这一类
-//! 故障多半与"哪个后端在跑、哪一份 libEGL 被加载"有关 —— 恰恰是日志里从来没有的
-//! 信息。0.1.0-beta.13 的用户反馈（Arch/CachyOS + AMD RX560）就是这样：只能靠
-//! 用户自己在终端里反复试 LD_PRELOAD 才定位到 Wayland 库上。
-//!
-//! 所以这里做三件不侵入的事：
-//!
-//! 1. 把两个逃生开关翻译成 GTK / WebKit 认的环境变量：
-//!    * `HIFISHIFTER_GDK_BACKEND=x11|wayland` —— 覆盖 AppImage 里写死的
-//!      `GDK_BACKEND=x11`（它会强制 Wayland 会话走 XWayland）；
-//!    * `HIFISHIFTER_SAFE_GL=1` —— 关掉 WebKit 的合成器并强制软件 GL，
-//!      用于 GPU 驱动有问题时"先让界面出来"。
-//!
-//! 2. 启动时打一行会话摘要（后端、DISPLAY、WAYLAND_DISPLAY、是否 AppImage）。
-//!    下一次有人报"起不来"，这一行就能把范围缩到后端/驱动上。
-//!
-//! 3. 预检 EGL：能拿到 vendor/version 就打一行 Info；拿不到就打 Warn 并给出
-//!    `HIFISHIFTER_SAFE_GL=1` 的提示；如果连 `libEGL.so.1` 都加载不了（WebKit
-//!    必然 abort），则直接降级为软件合成，让界面先出来。
-//!
-//! 【为什么预检不 dlclose】探针之后 WebKit 立刻要用同一个库；卸载再加载会把 Mesa
-//! 的全局状态多折腾一遍，收益为零。探针创建的 EGLDisplay 也保持存活：它等价于
-//! WebKit 自己那条 surfaceless 路径，重复初始化是幂等的。
+//! Design notes: docs/backend/src-tauri/linux_desktop.md
 
 use std::ffi::{CStr, CString};
 use std::os::raw::{c_char, c_void};
 use std::ptr;
 
-/// 覆盖 `GDK_BACKEND`（`x11` / `wayland`）。
+/// Overrides `GDK_BACKEND` (`x11` / `wayland`).
 pub const ENV_GDK_BACKEND: &str = "HIFISHIFTER_GDK_BACKEND";
-/// 强制软件渲染：关掉 WebKit 合成器 + `LIBGL_ALWAYS_SOFTWARE`。
+/// Forces software rendering: disables the WebKit compositor and sets `LIBGL_ALWAYS_SOFTWARE`.
 pub const ENV_SAFE_GL: &str = "HIFISHIFTER_SAFE_GL";
-/// 置 0 可跳过 EGL 预检（探针本身出问题时的后备）。
+/// Set to 0 to skip the EGL pre-check (fallback when the probe itself misbehaves).
 pub const ENV_EGL_PREFLIGHT: &str = "HIFISHIFTER_EGL_PREFLIGHT";
 
 const EGL_PLATFORM_SURFACELESS_MESA: u32 = 0x31DD;
@@ -48,7 +25,7 @@ type EglInitialize = unsafe extern "C" fn(*mut c_void, *mut i32, *mut i32) -> u3
 type EglQueryString = unsafe extern "C" fn(*mut c_void, u32) -> *const c_char;
 type EglGetError = unsafe extern "C" fn() -> i32;
 
-/// `true` / `1` / `yes` / `on` 视为开；空值与其他一律视为关。
+/// `true` / `1` / `yes` / `on` mean on; empty and anything else mean off.
 fn truthy(raw: Option<&str>) -> bool {
     matches!(
         raw.map(str::trim).map(str::to_ascii_lowercase).as_deref(),
@@ -56,7 +33,7 @@ fn truthy(raw: Option<&str>) -> bool {
     )
 }
 
-/// `0` / `false` / `no` / `off` 视为显式关闭。
+/// `0` / `false` / `no` / `off` mean explicitly disabled.
 fn falsy(raw: Option<&str>) -> bool {
     matches!(
         raw.map(str::trim).map(str::to_ascii_lowercase).as_deref(),
@@ -68,7 +45,7 @@ fn env_nonempty(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|v| !v.trim().is_empty())
 }
 
-/// 会话摘要：全部字段在 `prepare()` 里一次性采样，便于测试与日志复现。
+/// Session summary: all fields are sampled once in `prepare()` for tests and log replay.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct SessionFacts {
     gdk_backend: Option<String>,
@@ -97,7 +74,7 @@ impl SessionFacts {
     }
 }
 
-/// 启动前调用一次（`main` 里、日志初始化之后、GTK 初始化之前）。
+/// Call once at startup (in `main`, after logging init and before GTK init).
 pub fn prepare() {
     let gdk_backend_source = apply_gdk_backend_override();
     let safe_gl = apply_safe_gl();
@@ -122,7 +99,7 @@ pub fn prepare() {
     check_egl(safe_gl);
 }
 
-/// 处理 [`ENV_GDK_BACKEND`]，返回 `GDK_BACKEND` 的来源，供日志标注。
+/// Handles [`ENV_GDK_BACKEND`] and returns where `GDK_BACKEND` came from, for the log.
 fn apply_gdk_backend_override() -> &'static str {
     let Some(raw) = env_nonempty(ENV_GDK_BACKEND) else {
         return if env_nonempty("GDK_BACKEND").is_some() {
@@ -152,7 +129,7 @@ fn apply_gdk_backend_override() -> &'static str {
     "override"
 }
 
-/// 处理 [`ENV_SAFE_GL`]，返回是否要求软件渲染。
+/// Handles [`ENV_SAFE_GL`] and returns whether software rendering is requested.
 fn apply_safe_gl() -> bool {
     if !truthy(std::env::var(ENV_SAFE_GL).ok().as_deref()) {
         return false;
@@ -169,7 +146,7 @@ struct EglReport {
 
 fn check_egl(safe_gl: bool) {
     if safe_gl {
-        // 已经按用户要求降级，再探一次没有意义。
+        // Already downgraded on user request; probing again is pointless.
         return;
     }
     if falsy(std::env::var(ENV_EGL_PREFLIGHT).ok().as_deref()) {
@@ -183,7 +160,7 @@ fn check_egl(safe_gl: bool) {
         }
         Err(reason) => {
             if reason.lib_missing {
-                // WebKit 拿不到 libEGL 必然 abort；这里先降级，让界面能出来。
+                // WebKit aborts without libEGL; downgrade first so the UI can appear.
                 std::env::set_var("WEBKIT_DISABLE_COMPOSITING_MODE", "1");
                 log::warn!(
                     "[linux] egl: {} —— 已自动降级为软件合成（WEBKIT_DISABLE_COMPOSITING_MODE=1）",
@@ -201,19 +178,19 @@ fn check_egl(safe_gl: bool) {
 
 struct EglFailure {
     message: String,
-    /// 连 `libEGL.so.1` 都加载不了：WebKit 没有任何活路，必须降级。
+    /// Even `libEGL.so.1` fails to load: WebKit cannot survive, so downgrade.
     lib_missing: bool,
 }
 
 fn probe_egl() -> Result<EglReport, EglFailure> {
-    // SAFETY：见 unsafe_probe_egl 的说明 —— 全部指针都由 libc 提供，失败即返回。
+    // SAFETY: see unsafe_probe_egl; all pointers come from libc and failure returns early.
     unsafe { unsafe_probe_egl() }
 }
 
-/// 真正干活的部分：dlopen 一份 libEGL，建一个 surfaceless display 并初始化。
+/// The real work: dlopen libEGL, create a surfaceless display and initialise it.
 ///
-/// SAFETY：所有指针都来自 libc 的 dlopen/dlsym，函数指针只在非空时解引用；
-/// 字符串在返回前复制成 `String`，不越过库的生命周期。
+/// SAFETY: all pointers come from libc dlopen/dlsym and function pointers are dereferenced
+/// only when non-null; strings are copied into `String` before returning.
 unsafe fn unsafe_probe_egl() -> Result<EglReport, EglFailure> {
     let lib_name = CString::new("libEGL.so.1").expect("static string");
     let handle = libc::dlopen(lib_name.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL);
@@ -246,7 +223,7 @@ unsafe fn unsafe_probe_egl() -> Result<EglReport, EglFailure> {
         }
     };
 
-    // 优先走 surfaceless：它不需要 X11/Wayland 连接，能单独回答"驱动这一层通不通"。
+    // Prefer surfaceless: it needs no X11/Wayland connection and tests the driver layer alone.
     let display = match get_platform_display {
         Some(f) => f(
             EGL_PLATFORM_SURFACELESS_MESA,
@@ -297,10 +274,10 @@ unsafe fn unsafe_probe_egl() -> Result<EglReport, EglFailure> {
     })
 }
 
-/// 从已加载的库里取一个函数指针。
+/// Looks up a function pointer in a loaded library.
 ///
-/// SAFETY：调用方保证 `handle` 来自 `dlopen`；`transmute_copy` 的前提是目标类型与
-/// `*mut c_void` 同为指针宽度（下面用到的 EGL 入口都是）。
+/// SAFETY: the caller guarantees `handle` comes from `dlopen`; `transmute_copy` requires the
+/// target type to have the same pointer width as `*mut c_void` (all EGL entries below do).
 unsafe fn load_symbol<T>(handle: *mut c_void, name: &str) -> Option<T> {
     let cname = CString::new(name).ok()?;
     let symbol = libc::dlsym(handle, cname.as_ptr());

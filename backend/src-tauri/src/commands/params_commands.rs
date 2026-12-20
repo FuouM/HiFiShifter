@@ -1,5 +1,4 @@
-// 本文件由 commands.rs 门面按域迁出：命令包装保持逐字不变，
-// 具体实现仍在 commands/params.rs。
+// Command wrappers split out of the `commands.rs` facade; logic stays in commands/params.rs.
 use super::*;
 use crate::state::AppState;
 use tauri::{Manager, State};
@@ -15,16 +14,10 @@ pub async fn get_param_frames(
     binary: Option<bool>,
     with_sentinel: Option<bool>,
 ) -> hifishifter_kernel::models::ParamFramesPayload {
-    /*
-     * 【为什么必须 async】同步命令在 WebView 的 IPC 回调里**内联**执行，而那条回调
-     * 就跑在窗口消息泵线程上。本命令在 Slip 拖拽期间被前端以 19~30 Hz 请求（现场
-     * 日志：同一窗口 60 秒 1137 次），每次都要取时间线锁、按 `frame_count` 逐帧填充
-     * 三个数组，dyn/pitch 上还要顺带投递后台分析。泵线程于是长时间不回去泵消息 ——
-     * 用户看到的正是"窗口未响应"。
-     *
-     * 任务边界同时把 panic 收成 `JoinError`（与 `guard_command` 同语义）；`guarded`
-     * 留在阻塞线程里，panic 仍然只影响这一条命令。
-     */
+    // Must be async: the frontend requests this at 19-30 Hz during a Slip drag, and each call
+    // locks the timeline and fills three arrays per frame; inline on the message-pump thread
+    // that shows as "window not responding". The task boundary also turns a panic into
+    // `JoinError`, and `guarded` inside the blocking thread keeps it to this one command.
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
         common::guarded("get_param_frames", || {
@@ -58,8 +51,7 @@ pub fn set_param_frames(
     present: Option<Vec<bool>>,
 ) -> serde_json::Value {
     {
-        // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
-        // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
+        // Panic guard: a panic across the Win32 FFI boundary would abort the app.
         common::guard_command(
             "set_param_frames",
             serde_json::json!({ "ok": false, "error": "panic in command: set_param_frames" }),
@@ -88,8 +80,7 @@ pub fn restore_param_frames(
     checkpoint: Option<bool>,
 ) -> serde_json::Value {
     {
-        // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
-        // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
+        // Panic guard: a panic across the Win32 FFI boundary would abort the app.
         common::guard_command(
             "restore_param_frames",
             serde_json::json!({ "ok": false, "error": "panic in command: restore_param_frames" }),
@@ -107,10 +98,11 @@ pub fn restore_param_frames(
     }
 }
 
-/// 音量 ↔ 动态 曲线互转（后端单事务：基线补偿换算 + 源归位 + 单撤销点）。
+/// Convert between volume and dynamics curves (one backend transaction: baseline-compensated
+/// conversion, source reset, single undo point).
 ///
-/// 语义与正确性推导见 `commands/params.rs::convert_mix_param`。前端不做任何
-/// 换算 —— 逐帧基线与曲线存在性只有后端权威。
+/// Semantics and correctness derivation: `commands/params.rs::convert_mix_param`. The
+/// frontend does no conversion: per-frame baselines and curve existence are backend-only.
 #[tauri::command(rename_all = "camelCase")]
 pub fn convert_mix_param(
     state: State<'_, AppState>,
@@ -119,8 +111,7 @@ pub fn convert_mix_param(
     ranges: Vec<ConvertRange>,
 ) -> serde_json::Value {
     {
-        // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
-        // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
+        // Panic guard: a panic across the Win32 FFI boundary would abort the app.
         common::guard_command(
             "convert_mix_param",
             serde_json::json!({ "ok": false, "error": "panic in command: convert_mix_param" }),
@@ -149,8 +140,7 @@ pub fn set_static_param(
     checkpoint: Option<bool>,
 ) -> serde_json::Value {
     {
-        // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
-        // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
+        // Panic guard: a panic across the Win32 FFI boundary would abort the app.
         common::guard_command(
             "set_static_param",
             serde_json::json!({ "ok": false, "error": "panic in command: set_static_param" }),
@@ -167,8 +157,7 @@ pub fn stretch_track_linked_params(
     checkpoint: Option<bool>,
 ) -> serde_json::Value {
     {
-        // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
-        // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
+        // Panic guard: a panic across the Win32 FFI boundary would abort the app.
         common::guard_command(
             "stretch_track_linked_params",
             serde_json::json!({ "ok": false, "error": "panic in command: stretch_track_linked_params" }),

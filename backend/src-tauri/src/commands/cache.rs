@@ -1,18 +1,13 @@
-//! 渲染缓存管理命令。
+//! Render-cache management commands: stats, cleanup and reveal-directory.
 //!
-//! 提供前端可调用的统计 / 清理 / 打开目录三个入口。清理与统计都需要扫描缓存
-//! 目录并读取文件头，属于低频但可能耗时的 I/O，命令层用 `spawn_blocking`
-//! 投递到阻塞线程池执行（见 `commands.rs`），不占用 UI 主线程。
-//!
-//! 历史背景：本模块曾提供 `clear_cache`（清内存合成缓存 + 删除
-//! `<exe_dir>/cache/synth/`），但该目录从未有代码写入，前端也从未调用过。
-//! 该命令已随本功能一并移除，避免留下"看起来能清缓存、实际清不掉"的死入口。
+//! Scanning the cache directory is slow I/O, so the command layer runs it via
+//! `spawn_blocking` (see `commands.rs`).
 
 use crate::state::AppState;
 use hifishifter_kernel::render_cache::{self, ClearScope};
 use tauri::State;
 
-/// 渲染缓存统计（占用 / 条目 / 分类 / 会话命中率）。
+/// Render-cache stats (usage / entries / categories / session hit rate).
 pub(super) fn get_render_cache_stats() -> serde_json::Value {
     let stats = render_cache::stats();
     serde_json::json!({
@@ -37,13 +32,13 @@ pub(super) fn get_render_cache_stats() -> serde_json::Value {
     })
 }
 
-/// 清理渲染缓存。
+/// Clean the render cache.
 ///
-/// `scope`：`"all"`（默认）/ `"currentProject"` / `"olderThan"` /
-/// `"otherSampleRates"`。`days` 仅在 `olderThan` 时有意义（缺省 30 天）。
+/// `scope`: `"all"` (default) / `"currentProject"` / `"olderThan"` / `"otherSampleRates"`.
+/// `days` only matters for `olderThan` (default 30).
 ///
-/// 说明：清理只删除磁盘文件，**不动内存缓存** —— 正在播放/等待渲染的片段
-/// 仍持有内存 PCM，清缓存不会造成播放中断；下一次真正重渲染时会重新落盘。
+/// Only disk files are deleted; the in-memory cache is untouched, so playing or pending
+/// clips keep their PCM and are re-persisted on the next real re-render.
 pub(super) fn clear_render_cache(
     state: State<'_, AppState>,
     scope: String,
@@ -63,7 +58,7 @@ pub(super) fn clear_render_cache(
     }))
 }
 
-/// 在系统文件管理器中打开渲染缓存目录。
+/// Open the render-cache directory in the system file manager.
 pub(super) fn open_render_cache_dir(app: tauri::AppHandle) -> serde_json::Value {
     use tauri_plugin_opener::OpenerExt;
 
@@ -83,12 +78,11 @@ pub(super) fn open_render_cache_dir(app: tauri::AppHandle) -> serde_json::Value 
     }
 }
 
-/// 在系统文件管理器中定位导出音频的产物：优先**选中所有已渲染的文件**（多选），
-/// 没有任何现存文件时退化为打开目标文件夹。
+/// Reveal exported audio in the system file manager: selects all rendered files, or opens
+/// the target folder when none exist.
 ///
-/// 实现已下沉到 `common::reveal_paths_in_file_manager` —— 文件浏览器右键菜单的
-/// 「在文件管理器中显示」要的是同一件事，两处不该各写一遍：过滤缺失项与
-/// "多选失败退回打开父目录"的降级策略都是有细节的。这里只负责本场景的空结果文案。
+/// Implemented in `common::reveal_paths_in_file_manager` (shared with the file browser);
+/// this only supplies the empty-result message.
 pub(super) fn reveal_export_paths(app: tauri::AppHandle, paths: Vec<String>) -> serde_json::Value {
     crate::commands::common::reveal_paths_in_file_manager(&app, paths, "no export paths found")
 }

@@ -23,27 +23,19 @@ use time_stretch::time_stretch_interleaved;
 /// Maximum stretch cache entries to prevent unbounded RAM growth.
 const MAX_STRETCH_CACHE_ENTRIES: usize = 128;
 
-/// 总线停滞多久后把瞬时电平归零回落。播放时音频块每 ~10-20ms 前进一次
-/// 总线 generation，此阈值远大于块周期、远小于人的感知；暂停 / 流停止后
-/// 用它触发电平条回落（见 meter 线程内的注释）。
+/// How long the bus may stall before the instantaneous level falls back to zero. While playing
+/// the bus generation advances every ~10-20 ms block; this threshold is far above the block
+/// period and far below perception (see the meter thread comment).
 const METER_STALL_FALLBACK: Duration = Duration::from_millis(150);
 
-/// 电平表总线槽位数 = 电平表可覆盖的轨道上限（见 TrackMeterBus）。
-/// 每槽 4 字节，取宽裕值让"死表"远离现实工程规模；越界时 meter 线程告警一次。
+/// Meter bus slot count = the track limit the meter covers (see TrackMeterBus), 4 bytes per
+/// slot; the meter thread warns once on overflow.
 const METER_BUS_CAPACITY: usize = 512;
 
-/// 引擎 worker 命令处理层的 panic 隔离。
-///
-/// 【为什么命令层也要接住】音频回调与 Tauri 命令边界各有一层 catch_unwind
-/// （`output_stream` 的渲染回调、`common::guard_command`），但 worker 的
-/// `handle_*` 恰好裸奔在两者之外：worker 线程一旦 panic 就整体消失，而发送侧
-/// 对 SendError 静默 —— 之后每一条播放/停止/seek 都无声丢弃，传输永久失灵且
-/// 无从察觉。接住 panic、保住线程，同一条纪律在这里补齐。
-///
-/// 【为什么 AssertUnwindSafe】worker 的 `EngineWorkerState` 借用大量循环局部
-/// 可变状态；panic 后这些状态可能不一致（半更新的快照、半清空的缓存），但
-/// 这份风险与"线程死亡、传输无声失灵"相比是明确的净收益 —— 与互斥锁
-/// `lock_or_recover` 对毒锁的取舍是同一条原则。
+/// Panic isolation for the engine worker's command handlers: a worker panic would kill the
+/// thread and silently disable the transport, so the panic is caught and the thread kept (same
+/// discipline as the audio callback and `common::guard_command`). `AssertUnwindSafe` accepts
+/// possibly inconsistent state, a clear net win over a dead thread. See the design notes.
 fn contain_command_panic<F: FnOnce()>(what: &'static str, run: F) {
     if std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)).is_err() {
         log::error!(
@@ -52,8 +44,8 @@ fn contain_command_panic<F: FnOnce()>(what: &'static str, run: F) {
     }
 }
 
-/// 同 [`contain_command_panic`]，但 handler 有自己的 `Result`：panic 映射成
-/// `Err`，让调用方的失败重试路径照常接管（设备切换失败会排定退避重试）。
+/// Like [`contain_command_panic`], but the handler has its own `Result`: a panic maps to `Err`
+/// so the caller's retry path takes over (a failed device switch schedules a backoff retry).
 fn contain_command_panic_result<T, F>(what: &'static str, run: F) -> Result<T, String>
 where
     F: FnOnce() -> Result<T, String>,
@@ -88,15 +80,15 @@ use pitch_clip::schedule_clip_pitch_jobs;
 
 use tauri::{Emitter, Manager};
 
-// debug_eprintln! 宏现定义于 crate 根（lib.rs），全 crate 热路径可用。
+// The debug_eprintln! macro is defined at the crate root (lib.rs), usable on hot paths crate-wide.
 
-/// 拉伸进度推送给前端的事件 payload。
+/// Event payload pushing stretch progress to the frontend.
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StretchProgressPayload {
-    /// 是否正在拉伸
+    /// Whether a stretch is running
     pub active: bool,
-    /// 当前正在拉伸的 clip 名称
+    /// Name of the clip being stretched
     pub clip_name: Option<String>,
 }
 
@@ -115,18 +107,18 @@ pub struct TrackMeterPayload {
     pub tracks: Vec<TrackMeterEntryPayload>,
 }
 
-/// 音高检测完成后推送给前端的事件 payload。
+/// Event payload pushed to the frontend when pitch detection finishes.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct ClipPitchDataPayload {
-    /// clip 的唯一 ID
+    /// Unique clip ID
     pub clip_id: String,
-    /// MIDI 曲线第 0 帧对应的 timeline 绝对时间（秒）
+    /// Absolute timeline time (s) of MIDI curve frame 0
     pub curve_start_sec: f64,
-    /// MIDI 音高曲线（每帧一个 MIDI 值，0 表示无声）
+    /// MIDI pitch curve (one MIDI value per frame, 0 = silent)
     pub midi_curve: Vec<f32>,
-    /// 帧周期（毫秒），用于前端将帧索引转换为时间
+    /// Frame period (ms), used by the frontend to convert frame indices to time
     pub frame_period_ms: f64,
-    /// 这份曲线描述的是哪一段源（前端据此判断它是否仍属于当前窗口）。
+    /// Source range this curve describes (the frontend checks it matches the current window).
     pub source_window_sec: [f64; 2],
 }
 
@@ -134,32 +126,29 @@ pub struct AudioEngine {
     tx: mpsc::Sender<EngineCommand>,
 
     snapshot: Arc<ArcSwap<EngineSnapshot>>,
-    /// 拖动增益的瞬时试听帧（无锁读；worker 写）。与 snapshot 一样按 Arc 换代，
-    /// 音频回调用 Arc::ptr_eq 确认它属于当前快照。
+    /// Transient gain-drag preview frame (lock-free read; the worker writes). Swapped by Arc;
+    /// the audio callback checks it belongs to the current snapshot via Arc::ptr_eq.
     live_gain: Arc<ArcSwap<LiveGainFrame>>,
 
     is_playing: Arc<AtomicBool>,
-    /// "传输层原地等待渲染"标志（RT 回调动态判定）：后台渲染进行中遇到
-    /// 未渲染窗口（起播位置落在其中，或播放途中推进到其开头）时置位 ——
-    /// 保持播放态、位置冻结、静音输出，直到覆盖该窗口的 Clip 全部就绪
-    /// （后台渲染入库 + 快照重建）后自动开始/继续播放。就绪块 / 停止 /
-    /// 暂停判定清除。后台渲染线程据它决定是否重建快照解锁等待。
+    /// "Transport waits in place for render" flag (set dynamically by the RT callback): playing
+    /// state kept, position frozen, silent output until the Clips covering the unrendered window
+    /// are ready, then playback continues. Cleared by a ready block / stop / pause.
     play_start_wait: Arc<AtomicBool>,
     target: Arc<Mutex<Option<String>>>,
     base_frames: Arc<AtomicU64>,
     position_frames: Arc<AtomicU64>,
     duration_frames: Arc<AtomicU64>,
     sample_rate: Arc<AtomicU32>,
-    /// worker 线程已把 sample_rate 初始化为输出设备真实值的标志。
-    /// 初始 AtomicU32 为 44100：真实设备就是 44100 时无法用“值变化”判断
-    /// 就绪（此前 play_original 由此固定白等 200ms）。
+    /// The worker has initialized sample_rate to the real output device value. The initial
+    /// AtomicU32 is 44100, so a real 44100 device cannot be detected by "value changed".
     worker_ready: Arc<AtomicBool>,
     /// Shutdown flag shared with the meter thread.
     meter_shutdown: Arc<AtomicBool>,
     /// Shutdown flag for the default-output watcher.
     device_watch_shutdown: Arc<AtomicBool>,
-    /// `send` 遇到 SendError 只告警一次的闸（跨 Clone 共享；worker 线程消失后
-    /// 每条命令都会失败，闸住避免日志被刷爆）。
+    /// Gate so `send` warns about a SendError only once (shared across Clones; after the worker
+    /// is gone every command fails, so the gate avoids flooding the log).
     send_failed_logged: Arc<AtomicBool>,
 }
 
@@ -189,22 +178,17 @@ impl AudioEngine {
         Self::with_app_handle(None)
     }
 
-    /// 把一条引擎命令投递给 worker。
-    ///
-    /// 【为什么需要它】内核侧的宿主回调（`app_events::AppHostCallbacks`）拿不到
-    /// `AudioEngine` 的私有 channel，只能经由这个入口 —— 它取代了原来的
-    /// `set_app_handle`：句柄不再经命令通道传递（那条通道现在是纯数据的内核类型）。
-    ///
-    /// 【SendError 为什么只静默到第一次】worker 线程活着时 send 不会失败；失败
-    /// 意味着 worker 已经消失（正常 Shutdown 之后，或异常死亡）。前者是退出流程
-    /// 的正常噪音（shutdown 已置位，保持静默），后者是"传输从此无声失灵"的唯一
-    /// 现场证据 —— 所以只把第一次落进日志，之后照旧静默（闸住，别把日志刷爆）。
+    /// Posts one engine command to the worker. The kernel-side host callback
+    /// (`app_events::AppHostCallbacks`) cannot reach the private channel, so it comes through
+    /// here; the app handle no longer travels over the (pure-data) command channel. A SendError
+    /// means the worker is gone (after a normal Shutdown, or died): only the first one is
+    /// logged, as the sole evidence of "transport silently dead". See the design notes.
     pub fn send(&self, command: EngineCommand) {
         self.dispatch(command);
     }
 
-    /// 所有命令入口共用的投递通道：`send`（宿主回调入口）与各公开方法
-    /// （`play_original` / `stop` / `update_timeline` …）走同一条告警纪律。
+    /// Shared posting path of all command entries: `send` and the public methods
+    /// (`play_original` / `stop` / `update_timeline` ...) follow the same warning discipline.
     fn dispatch(&self, command: EngineCommand) {
         if self.tx.send(command).is_err()
             && !self.device_watch_shutdown.load(Ordering::Relaxed)
@@ -243,14 +227,13 @@ impl AudioEngine {
         let meter_shutdown_for_thread = meter_shutdown.clone();
         let device_watch_shutdown = Arc::new(AtomicBool::new(false));
         // Lock-free per-track peak handoff between the audio callback and the
-        // meter thread (see mix::TrackMeterBus). 槽位数即电平表可覆盖的轨道上限：
-        // 超出容量的轨道混音与播放完全正常，但电平表恒为 0（静默失效），因此容量
-        // 取宽裕值（每槽 4 字节，512 槽仅 2 KB），并在 meter 线程对越界做一次性告警
-        // （见下方 meter loop）。
+        // meter thread (see mix::TrackMeterBus). The slot count is the track limit of the meter:
+        // tracks beyond it mix and play normally but the meter stays 0 (silent failure), hence the
+        // generous capacity (512 slots = 2 KB) and a one-shot warning (see meter loop).
         let meter_bus = Arc::new(TrackMeterBus::with_capacity(METER_BUS_CAPACITY));
         let meter_bus_for_meter = meter_bus.clone();
 
-        // 节拍器：命令线程写配置/响点表，音频回调无锁读取（见 metronome.rs）。
+        // Metronome: the command thread writes config / click table; the callback reads lock-free.
         let metro = Arc::new(metronome::MetronomeRt::new());
         let metro_for_worker = metro.clone();
         let metro_for_cb = metro.clone();
@@ -274,8 +257,8 @@ impl AudioEngine {
             let meter_shutdown = meter_shutdown_for_thread.clone();
             let snapshot_for_meter = snapshot_for_thread.clone();
             let meter_bus = meter_bus_for_meter.clone();
-            // 传输层心跳所需的原子量（只读观测，用于让日志能验证"播放是否在推进、
-            // 是否反复进入等待"——光标是否应当前进由此可判定）。
+            // Atomics for the transport heartbeat (read-only observation, so logs can verify
+            // whether playback advances and whether it repeatedly enters the wait).
             let hb_is_playing = is_playing_thread.clone();
             let hb_position = position_frames_thread.clone();
             let hb_waiting = play_start_wait_thread.clone();
@@ -284,21 +267,20 @@ impl AudioEngine {
                 // stderr logging, map rebuilds and event emission all live on
                 // this thread so the audio callback stays lock-free.
                 //
-                // 本线程**只做观测**（日志 / 电平发布）：等待的解除由渲染线程
-                // 推送 `RenderedClipsChanged` 驱动，不依赖此处的采样或判定，
-                // 因而没有任何观测窗口或时序竞态。
+                // This thread **only observes** (logging / meter publishing): releasing the wait is
+                // driven by the render thread's `RenderedClipsChanged`.
                 let debug_pending = hifishifter_kernel::log_policy::probes_enabled();
                 let mut last_bus_generation = u64::MAX;
                 let mut last_map_generation = u64::MAX;
                 let mut last_pending_log_sec = u64::MAX;
-                // 上一次记录的等待位置（去重等待日志：回调每个块都上报，
-                // 同一位置只记一次；位置变化 / 新一轮等待重新记录）。
+                // Last logged wait position (dedups the wait log: the callback reports every block;
+                // one log per position, re-logged on a position change / new wait).
                 let mut last_wait_log_pos = u64::MAX;
-                // 传输层心跳计时（见下方 heartbeat）。
+                // Transport heartbeat timer (see heartbeat below).
                 let mut last_transport_heartbeat = Instant::now();
-                // 总线最后一次前进的时刻（播放中每块都前进）。
+                // Last time the bus advanced (every block while playing).
                 let mut last_bus_advance = Instant::now();
-                // 越界告警只发一次的标志（meter 线程私有，无需跨线程）。
+                // One-shot overflow warning flag (private to the meter thread).
                 let meter_over_capacity_warned = AtomicBool::new(false);
                 loop {
                     if meter_shutdown.load(Ordering::Relaxed) {
@@ -307,7 +289,7 @@ impl AudioEngine {
                     thread::sleep(Duration::from_millis(33));
 
                     // Drain RT-side reports and log them here, not in the callback.
-                    // 仅用于诊断：等待中的音频回调每块上报一次冻结位置。
+                    // Diagnostics only: the waiting callback reports its frozen position per block.
                     let transport_wait_pos = meter_bus.take_transport_wait_pos();
                     if transport_wait_pos > 0 && transport_wait_pos != last_wait_log_pos {
                         log::warn!(
@@ -317,9 +299,9 @@ impl AudioEngine {
                     }
                     last_wait_log_pos = transport_wait_pos;
 
-                    // ── 传输层心跳（每 5s，仅播放/等待期间）──────────────────
-                    // 排查"音频在响但光标不动"时唯一可靠的观测：能直接看出
-                    // 播放是否在推进、是否在反复进入原地等待（音频被静音冻结）。
+                    // -- transport heartbeat (every 5 s, only while playing / waiting) --
+                    // The reliable observation for "audio plays but the cursor is stuck": shows
+                    // whether playback advances and whether it repeatedly waits in place.
                     if last_transport_heartbeat.elapsed() >= Duration::from_secs(5) {
                         let playing = hb_is_playing.load(Ordering::Relaxed);
                         let waiting = hb_waiting.load(Ordering::Relaxed);
@@ -356,8 +338,8 @@ impl AudioEngine {
                         }
                     }
 
-                    // RT 侧登记的音频线程故障（panic / 流错误）在这里落地成日志：
-                    // 回调里只做了一次原子写（见 `mix::RtFault`）。
+                    // Audio-thread faults (panic / stream error) registered on the RT side become
+                    // logs here; the callback only did one atomic write (see `mix::RtFault`).
                     if let Some(fault) = meter_bus.take_rt_fault() {
                         log::error!("{}", fault.log_message());
                     }
@@ -367,17 +349,11 @@ impl AudioEngine {
                     let bus_advanced = bus_generation != last_bus_generation;
                     let map_changed = map_generation != last_map_generation;
                     if !bus_advanced && !map_changed {
-                        // ── 总线停滞回落（暂停 / 流停止）──────────────────
-                        // RT 回调在 is_playing=false 时静音返回、不再
-                        // publish，总线 generation 冻结。若冻结前最后一块的
-                        // 峰值尚未被本线程消费，上面的 bus_advanced 合并会把
-                        // slot 里保留的非零块峰值重新写进刚被 idle 清零的
-                        // meter_state，随后 generation 永不再前进 —— 电平计
-                        // 就冻结在最后一次峰值上（“暂停不回落”）。这里在
-                        // 停滞超过 METER_STALL_FALLBACK 后把瞬时峰值归零并
-                        // 重发一次：无论最后一块与 idle 的先后时序如何都会
-                        // 自愈；峰值保持（max）与削波标志保留不动。正常播放
-                        // 时总线每块都前进，此分支不会触发。
+                        // -- bus stall fallback (pause / stream stop) --
+                        // The RT callback does not publish while paused, so the generation freezes
+                        // and the meter could stick on the last peak. After METER_STALL_FALLBACK
+                        // the instantaneous peak is zeroed and resent once; peak hold and the clip
+                        // flag stay. Never fires during normal playback.
                         if last_bus_advance.elapsed() < METER_STALL_FALLBACK {
                             continue;
                         }
@@ -399,9 +375,8 @@ impl AudioEngine {
                     if bus_advanced {
                         last_bus_advance = Instant::now();
                         let snap = snapshot_for_meter.load_full();
-                        // 轨道数超出总线容量：电平表对越界轨道静默失效（slot_peak
-                        // 返回 0）。这是"看不见的半失效"，必须至少说一次——否则
-                        // 用户只会报告"轨道 65+ 的电平表不动了"而无人能归因。
+                        // Track count exceeds the bus capacity: the meter silently fails for the
+                        // overflow tracks (slot_peak returns 0); warn once.
                         if snap.track_ids.len() > METER_BUS_CAPACITY
                             && !meter_over_capacity_warned.swap(true, Ordering::Relaxed)
                         {
@@ -445,11 +420,8 @@ impl AudioEngine {
                         }
                     };
 
-                    // 【为什么在这里惰性取全局句柄】引擎在 `AppState::default()` 里创建，
-                    // 早于 Tauri setup 注册进程级 `app_events` 句柄；原 `SetAppHandle`
-                    // 命令已随内核命令通道纯数据化被删除，worker 改为惰性读取全局句柄，
-                    // 但 meter 线程仍只认创建时的 `None`，导致 `track_meter` 事件永远
-                    // 不发射（音频正常、所有轨道电平恒为 -inf）。
+                    // Fetch the global handle lazily: the engine is created before Tauri setup
+                    // registers the process-wide `app_events` handle (see the design notes).
                     let app = {
                         let mut guard = meter_app_handle.lock_or_recover();
                         if guard.is_none() {
@@ -464,13 +436,13 @@ impl AudioEngine {
                 }
             });
         }
-        // watcher 的通道与关停标志要在 worker 线程里用，先把句柄带进闭包。
+        // The watcher's channel and shutdown flag are used in the worker thread.
         let tx_for_device_watch = tx.clone();
         let device_watch_shutdown_for_thread = device_watch_shutdown.clone();
         thread::spawn(move || {
-            // 【顺序】先等出一个真正能播的 stream，再拿它的身份启动 watcher。
-            // 反过来（watcher 先自己猜基线）会让两者基线不同步：worker 用了
-            // 另一个设备建流，而 watcher 认为"没变"，真正的切换永远被漏掉。
+            // Order matters: first wait for a stream that can really play, then start the watcher
+            // from its identity. Letting the watcher guess a baseline first desynchronizes the two
+            // baselines and a real switch is missed forever.
             let startup =
                 match wait_for_output_stream(&rx, &worker_ready_thread, |device, config| {
                     let channels = config.channels() as usize;
@@ -499,7 +471,7 @@ impl AudioEngine {
             let mut stream = Some(startup.stream);
             let mut sr = startup.sample_rate;
             let mut current_output = Some(startup.identity.clone());
-            // 等待期缓冲下来的命令（按原序）在进入主循环后先处理。
+            // Commands buffered during the wait (in order) are handled first in the main loop.
             let mut pending_commands: VecDeque<EngineCommand> = startup.buffered;
             sample_rate_thread.store(sr, Ordering::Relaxed);
             worker_ready_thread.store(true, Ordering::Release);
@@ -511,17 +483,10 @@ impl AudioEngine {
 
             // Re-initialize the shared snapshot to the actual output sample rate.
             //
-            // 用 `swap` 取回旧值而不是 `store`：此刻音频回调可能已经在跑并持有
-            // 旧快照，若在这里就地丢弃，回调稍后的释放就成了最后一次 —— 析构会
-            // 落到实时线程上（见 `crate::rt_retirement`）。
-            //
-            // 【为什么是 8 而不是 3】后台渲染会**按 clip** 换入快照（现已节流到
-            // 200ms 一次，见 `SNAPSHOT_REFRESH_MIN_MS`），但一次编辑风暴仍可能在
-            // 两个音频回调之间产生多次换代。`keep` 小于"两次回调之间的换代数"时，
-            // 最旧的已退休值会在发布线程上被丢弃 —— 而实时线程可能仍持有它，
-            // 于是析构重新落回实时线程，正是这套机制要避免的爆音。
-            // 8 给实时线程留出一个宽裕的释放窗口；代价很小：退休快照与
-            // `RenderedClipCache` **共享**同一批 PCM 的 `Arc`，多留几代并不复制音频。
+            // Use `swap` to take back the old value instead of `store`: the audio callback may
+            // already hold the old snapshot, and dropping it here would make the callback's later
+            // release the last one, running the destructor on the RT thread (see
+            // `crate::rt_retirement`). Retire keep = 8, see the design notes.
             let mut retired_snapshots = RetirementKeeper::<Arc<EngineSnapshot>>::new(8);
             retired_snapshots.retire(snapshot_for_thread.swap(Arc::new(EngineSnapshot::empty(sr))));
 
@@ -552,13 +517,9 @@ impl AudioEngine {
                 let tx_ready = tx_for_worker.clone();
                 thread::spawn(move || {
                     while let Ok(job) = stretch_rx.recv() {
-                        // 【每个任务一层 panic 隔离】任务中途 panic 若不处理，
-                        // inflight 里的 key 就永远摘不掉 —— 这个 clip 从此再也不会
-                        // 排队拉伸，界面停在"拉伸中"。catch_unwind 之后补摘 key、
-                        // 补发完成事件：worker 与命令队列都活着。与音频回调的
-                        // catch_unwind（output_stream）同一条纪律。
-                        // （源路径与 key 在闭包外先取出来：闭包的成功路径会把 key
-                        // 移进 StretchReady，panic 分支还要用它摘 inflight、落日志。）
+                        // Per-task panic isolation: after catch_unwind the inflight key is removed
+                        // and the done event sent, so the clip can stretch again. The source path
+                        // and key are taken outside the closure (its success path moves the key).
                         let inflight_key = job.key.clone();
                         let job_source_path = job.key.path.clone();
                         let job_result =
@@ -623,7 +584,7 @@ impl AudioEngine {
                                     ((loop_in_frames as f64) / playback_rate).round().max(2.0)
                                         as usize;
 
-                                // 向前端推送拉伸开始事件
+                                // Push the stretch-start event to the frontend
                                 if let Some(ref app) = job.app_handle {
                                     let _ = app.emit(
                                         "stretch_progress",
@@ -657,7 +618,7 @@ impl AudioEngine {
                                     pcm_bytes,
                                 );
 
-                                // 向前端推送拉伸完成事件
+                                // Push the stretch-done event to the frontend
                                 if let Some(ref app) = job.app_handle {
                                     let _ = app.emit(
                                         "stretch_progress",
@@ -695,23 +656,22 @@ impl AudioEngine {
             let mut live_gain_targets: Option<GainPreviewState> = None;
             let mut retired_live_gains = RetirementKeeper::<Arc<LiveGainFrame>>::new(8);
             let mut app_handle_for_worker: Option<tauri::AppHandle> = app_handle;
-            // 合并连发推送时被 try_recv 取出的下一条命令：渲染线程可能以远快
-            // 于本线程消费的速度逐 clip 推送 RenderedClipsChanged，排水时取到
-            // 的其他命令必须原序保留、下一轮优先处理（FIFO 语义不变）。
-            // 启动期缓冲下来的命令同样排在这个队列的前面。
+            // Commands pulled by try_recv while coalescing bursts: the render thread can push
+            // RenderedClipsChanged per clip much faster than consumed, so other commands drained
+            // must keep their order and be handled first next round (FIFO). Startup-buffered
+            // commands are queued in front.
             let mut stashed_cmd: Option<EngineCommand> = None;
-            // 设备重建失败后的重试时刻（见 `next_command`）。
+            // Retry time after a failed device rebuild (see `next_command`).
             let mut device_retry: Option<Instant> = None;
             let mut device_retry_backoff = Duration::from_millis(250);
-            // 最近一次**成功**的强制重建时刻（风暴节流判据，见下方 force 分支）。
+            // Time of the latest **successful** forced rebuild (storm throttle criterion).
             let mut last_forced_rebuild_ok: Option<Instant> = None;
 
             loop {
-                // 宿主句柄改为**惰性**获取：worker 可能早于 Tauri setup 启动
-                // （`AudioEngine::new()` 在 `AppState::default()` 里就跑起来了），
-                // 而句柄是 setup 时注册到 `app_events` 的进程级出口。
-                // 之前它靠 `EngineCommand::SetAppHandle` 送进来，而那条命令通道
-                // 现在是内核的纯数据类型，不能塞 `AppHandle`。
+                // The host handle is fetched **lazily**: the worker may start before Tauri setup
+                // (`AudioEngine::new()` runs in `AppState::default()`), while the handle is the
+                // process-wide sink registered to `app_events` at setup; the kernel command channel
+                // is pure data and cannot carry an `AppHandle`.
                 if app_handle_for_worker.is_none() {
                     app_handle_for_worker = crate::app_events::app_handle().cloned();
                 }
@@ -725,11 +685,10 @@ impl AudioEngine {
                         },
                     },
                 };
-                // 合并连发的 RenderedClipsChanged：每条推送的处理都是一次全量
-                // 快照重建（O(clips)），而重建按当前 last_timeline 整体换入、
-                // 天然幂等 —— 排空队列中紧随其后的重复推送，一次重建即可。
-                // 不合并时，缓存命中的渲染 pass 会以远快于消费的速度把队列
-                // 塞满冗余重建，排在后面的用户命令（stop/seek）被拖延。
+                // Coalesce bursts of RenderedClipsChanged: each is a full snapshot rebuild
+                // (O(clips)) from the current last_timeline, naturally idempotent, so draining the
+                // duplicates right behind it needs one rebuild; otherwise redundant rebuilds
+                // delay user commands (stop/seek).
                 if matches!(cmd, EngineCommand::RenderedClipsChanged) {
                     loop {
                         match rx.try_recv() {
@@ -742,8 +701,8 @@ impl AudioEngine {
                         }
                     }
                 }
-                // Shutdown 无论直接收到还是经排水暂存，都统一在此退出；
-                // 下方 match 的 Shutdown 分支因此保持 unreachable 不变。
+                // Shutdown exits here whether received directly or via the drain stash; the
+                // Shutdown arm of the match below stays unreachable.
                 if matches!(cmd, EngineCommand::Shutdown) {
                     break;
                 }
@@ -794,14 +753,10 @@ impl AudioEngine {
                         contain_command_panic("PlayFrom", || handle_play_from(&mut state, sec))
                     }
                     EngineCommand::DefaultOutputDeviceChanged { force } => {
-                        // 【风暴节流】err_fn 对每一次流错误都发一条 force，而一次
-                        // 成功的重建并不证明故障结束 —— 驱动重协商会"建好又立刻
-                        // 坏"循环，每圈都是一次全量 build_snapshot + 流churn，退避
-                        // 却在每次成功时被复位成 250ms，形成无节流的热循环。
-                        // 判据只有一条：上一次成功的强制重建**存活满
-                        // STREAM_STORM_QUIET** 才算故障结束、退避才复位。
-                        // 风暴内到达的 force：已有排定重试就是冗余，丢弃；否则按
-                        // 当前退避排一次 —— 与失败重试共用同一节奏。
+                        // Storm throttle: a successful rebuild does not prove the fault is over;
+                        // the backoff resets only after the last forced rebuild **survived
+                        // STREAM_STORM_QUIET**. A force inside a storm is dropped if a retry is
+                        // already scheduled, else scheduled at the current backoff.
                         if force
                             && last_forced_rebuild_ok
                                 .is_some_and(|at| at.elapsed() < STREAM_STORM_QUIET)
@@ -835,21 +790,18 @@ impl AudioEngine {
                             )
                         }) {
                             Ok(()) => {
-                                // 成功：回到最短重试间隔，下次失败仍能快速恢复。
+                                // Success: back to the shortest retry interval.
                                 device_retry = None;
                                 device_retry_backoff = Duration::from_millis(250);
-                                // 强制重建的成功时间戳是风暴判据；非强制的
-                                // watcher 切换不改变风暴状态。
+                                // The forced rebuild's success time is the storm criterion; a
+                                // non-forced watcher switch leaves the storm state alone.
                                 if force {
                                     last_forced_rebuild_ok = Some(Instant::now());
                                 }
                             }
                             Err(error) => {
-                                // 【失败必须可重试】旧实现只打一条日志就 return，
-                                // 此时旧 stream 已丢、新 stream 为 None、身份已提交
-                                // 成新设备 —— watcher 之后永远判"没变"，用户永久
-                                // 静音且无自愈路径。这里安排一次强制重试（指数退避
-                                // 上限 2s），期间所有命令照常处理。
+                                // A failure must be retryable: schedule a forced retry (exponential
+                                // backoff capped at 2 s); commands are handled meanwhile.
                                 log::warn!(
                                     "AudioEngine: output device switch failed: {error}; retrying in {:?}",
                                     device_retry_backoff
@@ -895,8 +847,8 @@ impl AudioEngine {
                             handle_clip_pitch_ready(&mut state, clip_id)
                         })
                     }
-                    // 动态（DYN）的后台电平分析：不受 compose_enabled 门控，
-                    // 由参数面板请求 dyn 参数时驱动（见 commands::params）。
+                    // Background level analysis for dynamics (DYN): not gated by compose_enabled,
+                    // driven by the parameter panel requesting dyn params (see commands::params).
                     EngineCommand::ScheduleDynLevelAnalysis => {
                         if let Some(tl) = state.last_timeline.clone() {
                             schedule_clip_pitch_jobs(&tl, state.tx, state.sr);
@@ -917,8 +869,8 @@ impl AudioEngine {
                     } => contain_command_panic("PlayFile", || {
                         handle_play_file(&mut state, path, offset_sec, target)
                     }),
-                    // 两个入口（recv 与排水暂存）都已在上方对 Shutdown break；
-                    // 若未来新增路径漏掉预过滤，这里降级为跳过而不是 abort。
+                    // Both entries (recv and drain stash) already break on Shutdown above; a future
+                    // path missing the pre-filter degrades to a skip here, not an abort.
                     EngineCommand::Shutdown => {
                         log::error!(
                             "engine command loop received an unfiltered Shutdown; skipping it"
@@ -950,12 +902,12 @@ impl AudioEngine {
         self.sample_rate.load(Ordering::Relaxed).max(1)
     }
 
-    /// 更新节拍器配置（开关 / 音量 / 细分模式 / 重音 / 音色）。
+    /// Updates the metronome config (on/off / volume / subdivision / accent / timbre).
     pub fn set_metronome(&self, config: metronome::MetronomeConfig) {
         self.dispatch(EngineCommand::SetMetronome { config });
     }
 
-    /// 换入节拍器响点表（升序，输出设备采样率域）。
+    /// Swaps in the metronome click table (ascending, output-device sample-rate domain).
     pub fn set_metronome_schedule(&self, clicks: Arc<Vec<metronome::MetronomeClick>>) {
         self.dispatch(EngineCommand::SetMetronomeSchedule { clicks });
     }
@@ -966,10 +918,8 @@ impl AudioEngine {
         self.dispatch(EngineCommand::Shutdown);
     }
 
-    /// 使指定源路径的解码缓存和拉伸缓存失效。
-    ///
-    /// 在 `replace_clip_source` 中被调用，早于 `update_timeline` 发送，
-    /// 确保引擎在重建 snapshot 时不会使用旧文件的解码/拉伸数据。
+    /// Invalidates the decode and stretch caches of a source path. Called in `replace_clip_source`
+    /// before `update_timeline`, so snapshot rebuilds never use the old file's data.
     pub fn evict_source_path(&self, path: &str) {
         self.dispatch(EngineCommand::EvictSourcePath {
             path: path.to_string(),
@@ -980,15 +930,14 @@ impl AudioEngine {
         self.dispatch(EngineCommand::UpdateTimeline(timeline));
     }
 
-    /// 请求 worker 为当前时间线提交缺失的逐 clip 音高分析任务。
-    ///
-    /// 仅供需要主动补调度的入口使用（MCP wait 的 trigger_analysis）；普通编辑
-    /// 已经通过 `update_timeline` 同一命令序列触发调度。
+    /// Asks the worker to submit the missing per-clip pitch analysis jobs for the current timeline.
+    /// Only for entries that must reschedule actively (MCP wait's trigger_analysis); normal edits
+    /// already trigger scheduling through `update_timeline`.
     pub fn schedule_pitch_analysis(&self) {
         self.dispatch(EngineCommand::SchedulePitchAnalysis);
     }
 
-    /// 拖动增益的瞬时试听。轻量命令：不取时间线锁、不写 undo、不返回 payload。
+    /// Transient gain-drag preview. Lightweight command: no timeline lock, no undo, no payload.
     pub fn set_gain_preview(&self, gesture_id: String, seq: u64, targets: Vec<GainPreviewTarget>) {
         self.dispatch(EngineCommand::SetGainPreview {
             gesture_id,
@@ -997,7 +946,7 @@ impl AudioEngine {
         });
     }
 
-    /// 手势结束/取消：只清同名试听（迟到 clear 不会误伤新手势）。
+    /// Gesture end/cancel: clears only the same-named preview (a late clear spares a new gesture).
     pub fn clear_gain_preview(&self, gesture_id: String) {
         self.dispatch(EngineCommand::ClearGainPreview { gesture_id });
     }
@@ -1006,16 +955,10 @@ impl AudioEngine {
         self.dispatch(EngineCommand::SeekSec { sec });
     }
 
-    /// 引擎当前的**绝对**播放位置（秒）。
-    ///
-    /// 【为什么它是唯一权威】播放位置本来有两个候选来源：引擎的
-    /// `base_frames + position_frames` 与前端 Redux 里的 `playheadSec`。后者
-    /// 由 30Hz 轮询外推得到（含 IPC 往返时延），与真实可听位置天然差一拍；
-    /// 把它再传回后端当起播锚点，等于把这份误差固化进每次播放。因此
-    /// `play_original` 一律读这里，前端不再参与起播决策。
-    ///
-    /// 时间线播放的 `base_frames` 恒为 0（位置一律用绝对帧表达），文件预览
-    /// 的 `base_frames` 才是 offset，两者相加即"当前听到的那一刻"。
+    /// The engine's current **absolute** playback position (s): the single authority (the
+    /// frontend's `playheadSec` is extrapolated from 30 Hz polling and lags the audible position),
+    /// so `play_original` always reads this. Timeline playback's `base_frames` is always 0; file
+    /// preview's `base_frames` is the offset, and their sum is the moment currently heard.
     pub fn position_sec(&self) -> f64 {
         let sr = self.sample_rate.load(Ordering::Relaxed).max(1) as f64;
         let base = self.base_frames.load(Ordering::Relaxed);
@@ -1023,15 +966,11 @@ impl AudioEngine {
         (base.saturating_add(pos)) as f64 / sr
     }
 
-    /// 原子地从绝对秒开始播放时间线。
-    /// 从引擎**在命令序里的真实位置**起播。
-    ///
-    /// 【为什么不用 position_sec() 的读数】那个读数绕过命令序：worker 队列里
-    /// 还没应用的 SeekSec / UpdateTimeline 对它不可见，按它起播会覆盖在途的
-    /// seek 并把光标拖回去。`PlayFrom { sec: None }` 让位置在 worker 应用完
-    /// 此前所有命令之后才解析 —— 起播点因此只来自引擎事实（见
-    /// `handle_play_from`，`Some` 分支由 worker 级测试覆盖）。
-    /// 调用方负责确认当前会话目标是时间线；文件预览的 base 是文件域偏移。
+    /// Atomically starts timeline playback from absolute seconds, from the engine's **real
+    /// position in command order**. position_sec() bypasses the command order (queued SeekSec /
+    /// UpdateTimeline are invisible to it) and would override an in-flight seek; `PlayFrom { sec:
+    /// None }` resolves the position after the worker applied all earlier commands (see
+    /// `handle_play_from`). The caller must ensure the session target is the timeline.
     pub fn play_from_current(&self) {
         self.dispatch(EngineCommand::PlayFrom { sec: None });
     }
@@ -1044,13 +983,10 @@ impl AudioEngine {
         });
     }
 
-    /// 引擎侧"单文件预览播放"入口。
-    ///
-    /// 【为什么保留 allow(dead_code)】整条 `PlayFile` 命令通路仍完整保留 —— 变体
-    /// `EngineCommand::PlayFile` 定义在**内核的命令词汇表**里、`handle_play_file` 与
-    /// 分派臂都在位，只差这一个 UI 调用方。删掉入口而不动词汇表会让分派 `match` 变成
-    /// 非穷尽；而删词汇表是内核 API 变更，超出"清理死代码"的范围。等预览功能重新接上
-    /// 时无需重建这条通路。
+    /// Engine-side single-file preview playback entry. `allow(dead_code)` stays: the whole
+    /// `PlayFile` path (kernel command vocabulary variant, `handle_play_file`, dispatch arm) is
+    /// kept and only this UI caller is missing; removing the entry alone would make the dispatch
+    /// `match` non-exhaustive, and removing the variant is a kernel API change.
     #[allow(dead_code)]
     pub fn play_file(&self, path: &Path, offset_sec: f64, target: &str) {
         self.dispatch(EngineCommand::PlayFile {
@@ -1084,8 +1020,8 @@ impl AudioEngine {
         let dur = self.duration_frames.load(Ordering::Relaxed);
         AudioEngineStateSnapshot {
             is_playing: self.is_playing(),
-            // 原地等待渲染：is_playing=true 但引擎未推进（等待后台渲染完成
-            // 后自动开始/继续播放），前端轮询据此冻结光标、不做时延外推。
+            // Waiting in place for render: is_playing=true but the engine does not advance; the
+            // frontend poll freezes the cursor and skips latency extrapolation.
             waiting_for_render: self.play_start_wait.load(Ordering::Relaxed),
             target: self.target.lock_or_recover().clone(),
             base_sec: base as f64 / sr as f64,
@@ -1094,20 +1030,18 @@ impl AudioEngine {
         }
     }
 
-    /// 渲染线程在完成一个 Clip 的渲染（或命中缓存并注册 key）后调用：
-    /// 通知 worker 换入反映最新渲染结果的快照。
-    ///
-    /// 这是"原地等待渲染"解除的唯一入口 —— 由**产出者**主动推送，
-    /// 无需任何轮询、版本号比对或等待状态上报。
+    /// Called by the render thread after finishing a Clip (or hitting the cache and registering
+    /// its key): tells the worker to swap in a snapshot with the latest render result. The only
+    /// way "wait in place for render" is released, pushed by the **producer**.
     pub fn refresh_rendered_snapshot(&self) {
         self.dispatch(EngineCommand::RenderedClipsChanged);
     }
 }
 
-// ─── Worker 状态结构体 ────────────────────────────────────────────────────────
+// --- Worker state structs ---
 
-/// 启动时无输出设备：保持命令通道存活并每秒重试，设备插入后直接返回。
-/// 启动成功的产物：可播放的 stream + 它的采样率/身份 + 等待期缓冲的命令。
+/// Product of a successful start: a playable stream, its sample rate / identity, and the
+/// commands buffered while waiting.
 struct StartupStream {
     stream: cpal::Stream,
     sample_rate: u32,
@@ -1115,18 +1049,16 @@ struct StartupStream {
     buffered: VecDeque<EngineCommand>,
 }
 
-/// 一次成功的强制重建要"存活"多久才承认故障结束（风暴节流判据）。
-///
-/// 【为什么是 5 秒】驱动重协商风暴里，坏流会在重建后的几百毫秒内再次报错；
-/// 正常使用中一次重建之后 5 秒内又坏的场景几乎不存在。5 秒让风暴期的重建
-/// 节奏收敛到约 2s 上限的退避链，而不是每个错误一次全量重建。
+/// How long a successful forced rebuild must survive before the fault counts as over (storm
+/// throttle criterion). 5 s: in a driver renegotiation storm a bad stream errors again within
+/// hundreds of ms, while in normal use a stream breaking within 5 s of a rebuild is almost
+/// unknown; 5 s converges the storm rebuild rhythm to the ~2 s backoff chain.
 const STREAM_STORM_QUIET: std::time::Duration = std::time::Duration::from_secs(5);
 
-/// 取下一条要处理的命令；设备重建的重试到点时**合成**一条强制重建命令。
-///
-/// 【为什么重试要合成命令，而不是在失败处 sleep】worker 是命令通道的唯一
-/// 消费者，阻塞在那里会连用户按下的 Stop 都收不到（表现为"卡住几秒才有反应"）。
-/// 用 `recv_timeout` 把等待让给通道：到期前到达的命令照常处理，到期后再重试。
+/// Takes the next command to handle; when a device-rebuild retry is due, **synthesizes** a
+/// forced rebuild command. No sleep at the failure site: the worker is the only consumer of the
+/// command channel, and blocking there would even miss the user's Stop. Waiting uses
+/// `recv_timeout`: commands arriving before the deadline are handled, then the retry runs.
 fn next_command(
     rx: &mpsc::Receiver<EngineCommand>,
     device_retry: &mut Option<Instant>,
@@ -1152,17 +1084,13 @@ fn next_command(
     }
 }
 
-/// 启动期：等到"设备 + 配置 + 可播放的 stream"三者齐备，期间命令全部缓冲。
-///
-/// 【为什么不是"等到设备就返回"】设备枚举成功不等于能建流：被独占、格式协商
-/// 失败、USB 瞬态都可能在 `build_output_stream` / `play` 这一步失败。旧实现
-/// 在那种情况下直接 `return`（线程结束、命令通道断开、整个音频子系统到重启
-/// 前不可用）。这里把"建流成功"也并进等待条件。
-///
-/// 【为什么命令必须缓冲而不是丢弃】冷启动时默认设备可能还没出现（HDMI 握手、
-/// 蓝牙连接），此时前端已经在发 `UpdateTimeline` / `PlayFrom`/`SeekSec`。
-/// 旧实现把它们统统吃掉并把 `is_playing` 复位，设备就绪后引擎既没有时间线也
-/// 不在播放位置 —— 用户按播放没声，再按一次才有声。
+/// Startup: waits until "device + config + playable stream" are all ready, buffering all commands
+/// meanwhile. Device enumeration succeeding does not mean a stream can be built (exclusive access,
+/// format negotiation, USB transients can fail at `build_output_stream` / `play`), so stream
+/// success is part of the wait condition. Commands are buffered, not dropped: a cold-start default
+/// device may not exist yet while the frontend already sends `UpdateTimeline` / `PlayFrom` /
+/// `SeekSec`. With no output device the command channel stays alive and the retry backs off
+/// from 250 ms to 2 s. See the design notes.
 fn wait_for_output_stream<F>(
     rx: &mpsc::Receiver<EngineCommand>,
     worker_ready: &AtomicBool,
@@ -1171,7 +1099,7 @@ fn wait_for_output_stream<F>(
 where
     F: FnMut(cpal::Device, cpal::SupportedStreamConfig) -> Result<cpal::Stream, String>,
 {
-    // 无输出路径也能"就绪"：调用方要等的是 worker 起来，而不是有声音。
+    // Ready even without an output path: the caller waits for the worker to be up, not for sound.
     worker_ready.store(true, Ordering::Release);
     let mut buffered: VecDeque<EngineCommand> = VecDeque::new();
     let mut backoff = Duration::from_millis(250);
@@ -1199,7 +1127,7 @@ where
                 }
             }
         }
-        // 失败（或暂时没设备）：把等待时间让给命令通道，期间命令进缓冲，Shutdown 退出。
+        // Failure (or no device yet): wait on the command channel; commands are buffered.
         match rx.recv_timeout(backoff) {
             Ok(EngineCommand::Shutdown) | Err(mpsc::RecvTimeoutError::Disconnected) => return None,
             Ok(cmd) => {
@@ -1213,7 +1141,6 @@ where
     }
 }
 
-/// Worker 线程的所有可变状态，按命令处理函数传递。
 fn reset_track_meter_state(
     meter_state: &Arc<Mutex<HashMap<String, TrackMeterValue>>>,
     meter_generation: &Arc<AtomicU64>,
@@ -1234,11 +1161,12 @@ fn idle_track_meter_state(
     meter_generation.fetch_add(1, Ordering::Relaxed);
 }
 
+/// All mutable state of the worker thread, passed through the command handlers.
 struct EngineWorkerState<'a> {
     sr: u32,
     is_playing: &'a Arc<AtomicBool>,
-    /// 播放起点等待渲染标志（RT 原子的 worker 侧引用，见
-    /// [`AudioEngine::play_start_wait`]）。
+    /// Play-start wait-for-render flag (worker-side reference of the RT atomic, see
+    /// [`AudioEngine::play_start_wait`]).
     play_start_wait: &'a Arc<AtomicBool>,
     target: &'a Arc<Mutex<Option<String>>>,
     base_frames: &'a Arc<AtomicU64>,
@@ -1246,9 +1174,9 @@ struct EngineWorkerState<'a> {
     duration_frames: &'a Arc<AtomicU64>,
     snapshot: &'a Arc<ArcSwap<EngineSnapshot>>,
     live_gain: &'a Arc<ArcSwap<LiveGainFrame>>,
-    /// 当前手势的试听目标（只由 worker 线程读写）。
+    /// Preview target of the current gesture (read/written by the worker thread only).
     live_gain_targets: &'a mut Option<GainPreviewState>,
-    /// 被换下的试听帧暂存区：析构绝不能在音频线程上发生。
+    /// Retirement stage for swapped-out preview frames (never destroy on the audio thread).
     retired_live_gains: &'a mut RetirementKeeper<Arc<LiveGainFrame>>,
     cache: &'a Arc<Mutex<ByteBudgetCache<(PathBuf, u32), ResampledStereo>>>,
     stretch_cache: &'a Arc<Mutex<ByteBudgetCache<StretchKey, ResampledStereo>>>,
@@ -1256,44 +1184,36 @@ struct EngineWorkerState<'a> {
     stretch_tx: &'a mpsc::Sender<StretchJob>,
     resources: &'a ResourceManager,
     tx: &'a mpsc::Sender<EngineCommand>,
-    /// 上一份时间轴。
-    ///
-    /// 【为什么是 `Arc`】它要被整份克隆的场合有两处，都是热路径：
-    /// `handle_rendered_clips_changed`（渲染线程**每完成一个 clip** 就推一次）
-    /// 与 `ScheduleDynLevelAnalysis`。存 `Arc` 后这些克隆退化成引用计数 +1，
-    /// 而 `TimelineState` 含全部 clips/takes 与 `params_by_root_track` 的
-    /// 音高/曲线向量，可达 MB 级 —— 原来每次都要深拷贝一份。
+    /// The previous timeline. An `Arc` because it is cloned whole on two hot paths
+    /// (`handle_rendered_clips_changed`, once per finished clip, and `ScheduleDynLevelAnalysis`);
+    /// the clone becomes a refcount bump instead of an MB-sized deep copy.
     last_timeline: &'a mut Option<Arc<TimelineState>>,
     last_play_file: &'a mut Option<(PathBuf, f64, String)>,
-    /// 被换下的快照暂存区（见 [`crate::rt_retirement`]）。换快照时必须把旧值交给
-    /// 它，而不是让 `ArcSwap::store` 就地丢弃 —— 否则析构会落到音频回调上。
+    /// Retirement stage for swapped-out snapshots (see [`crate::rt_retirement`]): hand the old
+    /// value to it, never let `ArcSwap::store` drop it (the destructor would run on the RT thread).
     retired_snapshots: &'a mut RetirementKeeper<Arc<EngineSnapshot>>,
-    /// 可选的 Tauri app handle，用于向前端推送事件
+    /// Optional Tauri app handle, used to push events to the frontend
     app_handle: Option<tauri::AppHandle>,
     meter_state: &'a Arc<Mutex<HashMap<String, TrackMeterValue>>>,
     meter_generation: &'a Arc<AtomicU64>,
 }
 
-// ─── 命令处理函数 ─────────────────────────────────────────────────────────────
+// --- Command handlers ---
 
 fn handle_stop(s: &mut EngineWorkerState) {
     s.is_playing.store(false, Ordering::Relaxed);
-    // 清除起点等待：等待中的用户停止立即生效，不再自动起播。
+    // Clear the start wait: a user stop during the wait takes effect immediately, no auto start.
     s.play_start_wait.store(false, Ordering::Relaxed);
     *s.target.lock_or_recover() = None;
-    // 【停止 ≠ 归零】`position_frames` 保留真实停止点，下一次 `play_original`
-    // 直接从这里起播。此前这里把位置清零，而自然结束（`advance_playback_position`）
-    // 冻结位置 —— 同一个"停止"在引擎里于是有了两种互斥状态：一种答得出真实
-    // 停止点，一种答 0。引擎因此不可能是可靠权威，前端只好另带一个锚点，
-    // 于是锚点与实际起播点继续分裂。
-    //
-    // 文件预览是唯一例外：它的位置是"文件内偏移 + 已播放"（`base_frames` 非 0），
-    // 停止后没有"下次从哪继续"的语义，归零更诚实。
+    // Stop is not reset-to-zero: `position_frames` keeps the real stop point and the next
+    // `play_original` starts from there (natural end freezes the position too, so one "stop"
+    // must not have two exclusive states). File preview is the one exception: its position is
+    // "offset in file + played" (`base_frames` non-zero), with no "continue later" semantics.
     if s.last_play_file.is_some() {
         s.base_frames.store(0, Ordering::Relaxed);
         s.position_frames.store(0, Ordering::Relaxed);
     } else {
-        // 时间线播放：base 恒为 0（绝对帧口径），位置保持不动。
+        // Timeline playback: base is always 0 (absolute frames), position unchanged.
         s.base_frames.store(0, Ordering::Relaxed);
     }
     *s.last_play_file = None;
@@ -1301,22 +1221,19 @@ fn handle_stop(s: &mut EngineWorkerState) {
     let snap = s.snapshot.load_full();
     publish_live_gain_frame(s, &snap);
     idle_track_meter_state(s.meter_state, s.meter_generation);
-    // ★ 起播等待期的垫音抑制随播放会话结束而清空：抑制集合表达的是"本次
-    // 起播时哪些 clip 未就绪"（见 synth_clip_cache 的垫音抑制说明），跨会话
-    // 残留会让下一次播放中段的参数编辑被错误地禁止垫音。下一次 play_original
-    // 会按当时的渲染状态整体重新登记。
+    // Start-wait pad suppression is cleared when the playback session ends: the set means "which
+    // clips were not ready at this start" (see synth_clip_cache); leftovers would wrongly forbid
+    // padding in the next session. The next play_original re-registers it.
     synth_clip_cache::clear_pad_suppressed_clips();
-    // ★ 不再在停止时清空 pending_rendered_keys：key 在渲染失效处按需移除
-    //（见 invalidate_clip_all_caches），始终与缓存条目一致；清空只会让下一次
-    // 播放的首个快照把已渲染 clip 判为未渲染 —— 无谓的"起播即静音等待"。
+    // pending_rendered_keys is not cleared on stop: keys are removed on render invalidation (see
+    // invalidate_clip_all_caches) and stay consistent with cache entries; clearing would make the
+    // next first snapshot judge rendered clips unrendered, a pointless silent start wait.
 }
 
-/// 原子起播：写入绝对位置后立即置 playing，避免“is_playing=true 但位置还是旧值”的窗口。
-///
-/// `sec = None`（`PlayFromCurrent` 语义）在**这里**才解析位置：worker 已把
-/// 此前排队的 SeekSec / UpdateTimeline 全部应用完，`base + position` 就是
-/// 真实的起播点。IPC 线程直接读原子做不到这一点 —— 它读到的是命令序之外的
-/// 旧值。
+/// Atomic start: sets playing right after writing the absolute position, avoiding a window of
+/// "is_playing=true but the position is still old". `sec = None` (`PlayFromCurrent`) resolves the
+/// position **here**, after the worker applied all earlier SeekSec / UpdateTimeline, so
+/// `base + position` is the true start point (an IPC thread would read a stale value).
 fn handle_play_from(s: &mut EngineWorkerState, sec: Option<f64>) {
     let sec = match sec {
         Some(sec) => sec,
@@ -1339,20 +1256,16 @@ fn handle_play_from(s: &mut EngineWorkerState, sec: Option<f64>) {
     reset_track_meter_state(s.meter_state, s.meter_generation);
 }
 
-/// 采样率变化后必须整体失效的资源。
-///
-/// 【为什么必须全部清空，而不是"让它们自然过期"】
-/// - 解码/重采样缓存按 `(path, out_rate)` 索引：旧 sr 的条目永远命不中，只会
-///   白占预算；
-/// - 拉伸缓存同理（`StretchKey.out_rate`）；
-/// - 整 clip 渲染缓存按 `clip_id` 索引，但内容是**按输出采样率渲染的 PCM**，
-///   留着旧条目就会被当成命中 —— 播放出变速变调的结果。
+/// Resources that must be invalidated wholesale after a sample-rate change: decode/resample
+/// caches (indexed by `(path, out_rate)`, old entries never hit) and stretch caches (same), and
+/// the whole-clip render cache (indexed by `clip_id` but holding PCM **rendered at the output
+/// rate**, so leftovers would count as hits and play at a wrong speed and pitch).
 fn invalidate_sample_rate_bound_caches(s: &EngineWorkerState, old_sr: u32, new_sr: u32) {
     if old_sr == new_sr {
         return;
     }
-    // 中毒锁也要清：跳过清理只会把旧采样率的 PCM 留在缓存里 —— 正是这条
-    // 函数要消灭的"切换设备后变速变调"。与全仓的 lock 约定一致。
+    // Clear poisoned locks too: skipping would leave old-rate PCM in the caches, exactly the
+    // "wrong speed/pitch after a device switch" this function exists to prevent.
     s.cache.lock_or_recover().clear();
     s.stretch_cache.lock_or_recover().clear();
     s.stretch_inflight.lock_or_recover().clear();
@@ -1362,18 +1275,14 @@ fn invalidate_sample_rate_bound_caches(s: &EngineWorkerState, old_sr: u32, new_s
     synth_clip_cache::clear_pending_rendered_keys();
 }
 
-/// 切换默认输出设备：**事务式** —— 新 stream 建好且播放成功之前，旧 stream 一直活着。
-///
-/// 【为什么必须事务式】旧实现先 `stream.take()` 丢掉旧流、再提交新采样率与
-/// 新身份、最后才建流。任何一步失败（USB 枚举瞬态、设备被独占、格式协商失败）
-/// 都会留下"旧流已丢、新流为 None、身份已指向新设备"的状态：watcher 之后恒判
-/// "没变"，没有任何自愈路径 —— 用户看到的是界面在播、声音永久消失。
-///
-/// 顺序（任何失败都保持现状并让调用方安排重试）：
-/// 1. 预构建新采样率下的快照（不发布）；
-/// 2. 预构建新 stream（旧 stream 仍在出声）；
-/// 3. 暂停旧流 → 播放新流；失败则恢复旧流并返回错误；
-/// 4. 全部成功后才提交原子量 / 快照 / 身份，并丢弃旧流。
+/// Switches the default output device **transactionally**: the old stream stays alive until the
+/// new one is built and playing (the old code dropped the old stream first, leaving "old stream
+/// gone, new stream None, identity already new" on any failure, with no self-healing).
+/// Order (any failure keeps the status quo and lets the caller schedule a retry):
+/// 1. prebuild the snapshot at the new rate (unpublished);
+/// 2. prebuild the new stream (the old one still sounds);
+/// 3. pause the old stream and play the new one; on failure restore the old and return an error;
+/// 4. only after full success commit atomics / snapshot / identity and drop the old stream.
 fn handle_default_output_device_changed(
     s: &mut EngineWorkerState,
     stream: &mut Option<cpal::Stream>,
@@ -1397,8 +1306,8 @@ fn handle_default_output_device_changed(
         .default_output_config()
         .map_err(|error| format!("default_output_config failed: {error}"))?;
     let identity = OutputDeviceIdentity::from_device(&device, &supported);
-    // `force` 跳过身份判等：RT 侧流错误与失败重试都必须能重建，
-    // 即使新设备身份与旧值完全相同（回退到同一台设备是常态）。
+    // `force` skips the identity comparison: RT stream errors and retries must rebuild even when
+    // the identity is unchanged (falling back to the same device is common).
     if !force && !output_device_changed(current_output.as_ref(), Some(&identity)) {
         return Ok(());
     }
@@ -1410,7 +1319,7 @@ fn handle_default_output_device_changed(
     let audible_sec = (old_base + old_position) as f64 / old_sr as f64;
     let new_sr = supported.sample_rate().max(1);
 
-    // 1) 预构建快照（尚未发布）。
+    // 1) Prebuild the snapshot (unpublished).
     let new_snapshot = if let Some(timeline) = s.last_timeline.as_ref() {
         build_snapshot(
             timeline,
@@ -1420,16 +1329,15 @@ fn handle_default_output_device_changed(
             gain::GainScope::AppOwned,
         )
     } else if let Some((path, _offset, _target)) = s.last_play_file.as_ref() {
-        // 【偏移不能重复累加】`handle_play_file` 把 `base_frames` 设成
-        // `offset * sr`，因此 `audible_sec` 里已经包含 offset；这里再 `+offset`
-        // 就是 2×，表现为"切设备后预览位置跳到两倍处"。
+        // Do not add the offset twice: `handle_play_file` sets `base_frames` to `offset * sr`, so
+        // `audible_sec` already includes it; adding it again doubles the preview position.
         build_snapshot_for_file(path, new_sr, audible_sec.max(0.0), s.cache)
     } else {
         EngineSnapshot::empty(new_sr)
     };
     let new_duration_frames = new_snapshot.duration_frames;
 
-    // 2) 预构建 stream（旧 stream 未动）。
+    // 2) Prebuild the stream (the old stream is untouched).
     let channels = supported.channels() as usize;
     let sample_format = supported.sample_format();
     let config: cpal::StreamConfig = supported.into();
@@ -1449,13 +1357,10 @@ fn handle_default_output_device_changed(
         tx: tx.clone(),
     })?;
 
-    // 3) 切换播放：先停旧流；新流起不来就把它恢复，保持"切换失败等于没发生"。
-    //
-    // 【为什么先压住 is_playing】`play()` 一返回，新流的回调就可能跑起来读共享
-    // 原子量 —— 而提交（第 4 步）之前它们还是旧采样率域的值：is_playing 为真时
-    // 首个回调块会按旧快照 + 旧位置出声，表现为切设备瞬间的杂音/爆点。先置 false
-    // 让新流的头几个块走回调的"未播放"分支（数字静音、不推进位置），提交完成
-    // 后由第 4 步末尾按 was_playing 恢复播放。
+    // 3) Switch playback: stop the old stream first; if the new one cannot start, restore the old
+    // ("a failed switch equals none"). Hold is_playing false first: once `play()` returns the new
+    // stream's callback may read atomics still in the old-rate domain and sound at the old position
+    // (a pop); false makes its first blocks take the not-playing branch; step 4 restores playback.
     let was_audible = was_playing;
     if was_audible {
         is_playing.store(false, Ordering::Relaxed);
@@ -1473,7 +1378,7 @@ fn handle_default_output_device_changed(
         return Err(format!("new output stream play failed: {error}"));
     }
 
-    // 4) 提交。
+    // 4) Commit.
     let (new_base, new_position) =
         super::device_watch::rescale_position_frames(old_base, old_position, old_sr, new_sr);
     *sr = new_sr;
@@ -1494,9 +1399,10 @@ fn handle_default_output_device_changed(
     }
     is_playing.store(was_playing, Ordering::Relaxed);
 
-    // 5) 采样率变了：sr 绑定资源全部失效（节拍器响点表由命令层按新 sr 重建）。
+    // 5) Sample rate changed: sr-bound resources are invalidated (the command layer rebuilds the
+    // metronome click table).
     invalidate_sample_rate_bound_caches(s, old_sr, new_sr);
-    // 整 clip 渲染结果被清空后必须重新渲染，否则本次播放会停在"等待渲染"。
+    // Whole-clip renders were cleared and must be re-rendered, or playback parks waiting.
     if old_sr != new_sr {
         synth_clip_cache::clear_pad_suppressed_clips();
     }
@@ -1513,8 +1419,8 @@ fn handle_seek_sec(s: &mut EngineWorkerState, sec: f64) {
 
 fn handle_set_playing(s: &mut EngineWorkerState, playing: bool, target: Option<String>) {
     s.is_playing.store(playing, Ordering::Relaxed);
-    // 等待标志由音频回调动态判定（未就绪块置位 / 就绪块清除），命令侧
-    // 一律复位：新播放会话 / 停止都从"非等待"开始，避免残留等待态。
+    // The wait flag is decided dynamically by the audio callback; the command side always resets
+    // it, so a new session / stop starts from "not waiting".
     s.play_start_wait.store(false, Ordering::Relaxed);
     *s.target.lock_or_recover() = target;
     if playing {
@@ -1524,16 +1430,12 @@ fn handle_set_playing(s: &mut EngineWorkerState, playing: bool, target: Option<S
     }
 }
 
-/// 渲染结果已变更 → 按当前 last_timeline 重建快照并换入。
-///
-/// 这是"原地等待渲染"得以解除的唯一机制（见
-/// [`EngineCommand::RenderedClipsChanged`]）：
-/// 渲染线程每处理完一个 Clip 就推送一次，worker 换入包含最新 rendered_pcm
-/// 的快照；音频回调在下一个块重新判定窗口就绪性 —— 就绪即自动开始/继续播放。
-///
-/// 刻意保持**最小路径**：不执行 `handle_update_timeline` 的播放暂停判定与
-/// pitch 分析调度副作用 —— 本命令在渲染 pass 期间会被高频发送（每 Clip 一次），
-/// 必须幂等、无副作用、无反馈循环。
+/// Render results changed: rebuilds the snapshot from the current last_timeline and swaps it in.
+/// The only mechanism that releases "wait in place for render" (see
+/// [`EngineCommand::RenderedClipsChanged`]): pushed once per finished Clip, and the audio callback
+/// re-judges readiness in the next block. Deliberately the **minimal path** (no play/pause
+/// decision or pitch scheduling side effects of `handle_update_timeline`): it is sent at high
+/// frequency during a render pass, so it must be idempotent, side-effect free, feedback-loop free.
 fn handle_rendered_clips_changed(s: &mut EngineWorkerState) {
     let Some(tl) = s.last_timeline.clone() else {
         return;
@@ -1551,15 +1453,10 @@ fn handle_rendered_clips_changed(s: &mut EngineWorkerState) {
     idle_track_meter_state(s.meter_state, s.meter_generation);
 }
 
-/// `TimelineState::resolve_root_track_id` 的**查表版**。
-///
-/// 【为什么需要】原函数每次调用都要沿 parent 链走一遍，每跳一次分配一个
-/// `String` 并对 `tracks` 线性扫描；而它在**按 clip** 的循环里被反复调用。
-/// 预先建好 `root_track_map` 之后查询是 O(1)。
-///
-/// 【为什么这样写才是等价】`resolve_root_track_id` 对未知 track_id 返回的是
-/// 它自己，因此这里用 `unwrap_or(track_id)` 补齐；空 id 返回 `None`。等价性由
-/// `hifishifter-kernel/tests/root_track_map.rs` 逐例对拍守住。
+/// Table-lookup version of `TimelineState::resolve_root_track_id`: the original walks the parent
+/// chain with a `String` allocation per hop in per-clip loops, while the prebuilt `root_track_map`
+/// is O(1). Equivalent: unknown track ids return themselves (`unwrap_or(track_id)`), an empty id
+/// returns `None`; pinned by `hifishifter-kernel/tests/root_track_map.rs`.
 fn root_of(roots: &HashMap<&str, &str>, track_id: &str) -> Option<String> {
     if track_id.trim().is_empty() {
         return None;
@@ -1567,11 +1464,11 @@ fn root_of(roots: &HashMap<&str, &str>, track_id: &str) -> Option<String> {
     Some(roots.get(track_id).copied().unwrap_or(track_id).to_string())
 }
 
-/// 轨道参数变化是否会影响**底层合成输出**。
-///
-/// 共通混音级曲线（volume / pan / dyn，含旧 `hifigan_volume`）被显式排除：
-/// 它们由 mix 阶段实时应用，改动只应换入新快照，**不得**失效合成缓存、
-/// 不得触发后台重渲染 —— 否则拖动音量/动态会持续打断渲染线程并让播放卡顿。
+/// Whether a track parameter change affects the **underlying synthesis output**. The common
+/// mix-level curves (volume / pan / dyn, incl. the old `hifigan_volume`) are excluded: they are
+/// applied live at mix time, so a change only swaps in a snapshot and must **not** invalidate
+/// synthesis caches or trigger a background re-render (it would interrupt the render thread
+/// while dragging volume/dynamics).
 fn track_params_affect_render(
     old: &crate::state::TrackParamsState,
     new: &crate::state::TrackParamsState,
@@ -1584,7 +1481,7 @@ fn track_params_affect_render(
         || old.extra_params != new.extra_params
 }
 
-/// 比较两组 extra_curves，忽略只在混音阶段消费的共通曲线。
+/// Compares two sets of extra_curves, ignoring the common curves consumed only at mix time.
 fn extra_curves_affect_render(
     old: &std::collections::HashMap<String, Vec<f32>>,
     new: &std::collections::HashMap<String, Vec<f32>>,
@@ -1600,22 +1497,17 @@ fn extra_curves_affect_render(
     })
 }
 
-/// 轨道级**渲染设置**是否变化 —— 合成算法与 Compose 都直接进入渲染键
-/// （见 `build_rendered_hash_input`：算法决定 `renderer_id`，Compose 决定是否
-/// 走声码器链路），任一项变化都必须让该轨道组重新渲染。
-///
-/// 【为什么单独成函数】这两项是 `Track` 上的字段，**不在** clip 级比较口径里
-/// （`render_shape_changed` 只看 clip，`track_params_affect_render` 只看
-/// `TrackParamsState`）。判定一旦漏项，切换算法就会被当成"无变化"：缓存不失效、
-/// 后台预渲染不启动，用户感知为"切了合成算法音频没变"。
+/// Whether a track-level **render setting** changed: synth algorithm and Compose both enter the
+/// render key (see `build_rendered_hash_input`), so either change must re-render the track group.
+/// A separate function because both are `Track` fields **outside** the clip-level comparison
+/// (`render_shape_changed` looks at clips, `track_params_affect_render` at `TrackParamsState`);
+/// missing one makes switching the algorithm look like "no change".
 fn track_render_settings_differ(old: &crate::state::Track, new: &crate::state::Track) -> bool {
     old.pitch_analysis_algo != new.pitch_analysis_algo || old.compose_enabled != new.compose_enabled
 }
 
-/// 使某个根轨道组下**所有** clip 的合成缓存失效。
-///
-/// 返回是否确有 clip 被失效：空轨道组返回 `false`，调用方据此决定是否需要请求
-/// 后台重渲染 —— 没有 clip 就没有可渲染的工作，不该空转一轮渲染 pass。
+/// Invalidates the synthesis cache of **all** clips under a root track group. Returns whether any
+/// clip was invalidated: an empty group returns `false`, so callers skip an idle render pass.
 fn invalidate_root_group_clips(tl: &TimelineState, root_id: Option<&str>) -> bool {
     let mut invalidated = false;
     for clip in &tl.clips {
@@ -1627,7 +1519,7 @@ fn invalidate_root_group_clips(tl: &TimelineState, root_id: Option<&str>) -> boo
     invalidated
 }
 
-/// 当前试听手势的目标。seq 单调：迟到包不会覆盖新值。
+/// Target of the current preview gesture. seq is monotonic: a late packet cannot override it.
 struct GainPreviewState {
     gesture_id: String,
     seq: u64,
@@ -1709,7 +1601,8 @@ fn build_live_fade(
     }
 }
 
-/// 把一段窗口覆盖叠到基准曲线上。复制只发生在 worker 线程；RT 只读 Arc。
+/// Overlays a window override onto the base curve. Copying happens on the worker thread only;
+/// RT only reads the Arc.
 fn build_live_curve(
     base: Option<&[f32]>,
     window: Option<&VolumeCurveWindow>,
@@ -1822,7 +1715,7 @@ fn build_live_gain_frame(s: &EngineWorkerState, snap: &Arc<EngineSnapshot>) -> L
     let frame_period_ms = tl.frame_period_ms();
     let target_frames = tl.target_param_frames(frame_period_ms);
 
-    // 只有 item/take 改变才会改变 dyn_orig；track 推子不在基线里。
+    // Only an item/take change changes dyn_orig; the track fader is not in the baseline.
     let mut affected_roots: HashSet<String> = HashSet::new();
     for (clip_id, target) in &clip_targets {
         if target.item_gain.is_none() && target.take_gain.is_none() {
@@ -2021,7 +1914,7 @@ fn handle_clear_gain_preview(s: &mut EngineWorkerState, gesture_id: String) {
 }
 
 fn handle_update_timeline(s: &mut EngineWorkerState, tl: TimelineState) {
-    // DYN 的原声电平基线组装需要对 timeline 的可变借用（见下方"动态"段）。
+    // Assembling the DYN original-level baseline needs a mutable borrow of the timeline.
     let mut tl = tl;
     debug_eprintln!(
         "[engine] handle_update_timeline: tracks={}, clips={}",
@@ -2029,26 +1922,22 @@ fn handle_update_timeline(s: &mut EngineWorkerState, tl: TimelineState) {
         tl.clips.len()
     );
 
-    // ── 1. 合成缓存失效 ──────────────────────────────────────────────────
-    // 当某个 root_track 的 pitch_edit 曲线发生变化时，
-    // 使该 track 上所有 clip 的合成缓存失效，触发下次播放时重新合成。
-    // WORLD 和 ONNX 共享同一个 synth_clip_cache。
-    // 用于后台预渲染自动触发：仅当本次 update 确实使缓存失效时才触发。
+    // -- 1. synthesis cache invalidation --
+    // When a root_track's pitch_edit curve changes, invalidate the synthesis cache of all its
+    // clips so the next playback re-synthesizes. WORLD and ONNX share one synth_clip_cache. Used
+    // for the background pre-render trigger: only when this update really invalidated a cache.
     let mut any_cache_invalidated = false;
 
-    // 轨道级渲染设置（合成算法 / Compose）是否变化。见 `track_render_settings_differ`
-    // 与下方"轨道级渲染设置变更"段：这两项决定渲染键，但不在 clip 级比较口径里。
-    // 无 last_timeline（首次更新）时按"全变"处理，与下方 `needs_pitch_schedule`
-    // 原先的 `is_none_or` 语义一致 —— 该结论在函数末尾复用，两处判定不会漂移。
+    // Whether track-level render settings (synth algorithm / Compose) changed; see
+    // `track_render_settings_differ`. With no last_timeline (first update) treat it as "all
+    // changed", as `needs_pitch_schedule`'s `is_none_or` did; reused at the end so the two
+    // decisions cannot drift.
     let mut track_render_settings_changed = s.last_timeline.is_none();
 
-    // ── 0. 旧时间轴的索引 ────────────────────────────────────────────────
-    //
-    // 【为什么必须在最前面建】下面三处都要按 id 找旧值：删除 clip 的判定、
-    // clip 级参数比较、轨道级渲染设置比较。原实现用 `old_tl.clips.iter().find()`
-    // / `old_tl.tracks.iter().find()` 就地线性扫描，于是整个函数是 O(clips²) +
-    // O(tracks²)；而函数中段其实**已经**建过一份 `old_clips_map` 并注明"把后续
-    // 查询从 O(N²) 降维到 O(N)"，只是没覆盖到那两个循环。这里一次建好、全程复用。
+    // -- 0. index of the old timeline --
+    // Built first because three places look up old values by id (deleted-clip test, clip-level
+    // param comparison, track-level render-setting comparison); inline linear scans made the whole
+    // function O(clips^2) + O(tracks^2). Build once and reuse.
     let old_clips_map: HashMap<&str, &crate::state::Clip> = s
         .last_timeline
         .as_ref()
@@ -2059,15 +1948,14 @@ fn handle_update_timeline(s: &mut EngineWorkerState, tl: TimelineState) {
         .as_ref()
         .map(|old_tl| old_tl.tracks.iter().map(|t| (t.id.as_str(), t)).collect())
         .unwrap_or_default();
-    // `track_id -> root_track_id` 的两份表（旧 / 新），供下面的按 clip 循环查表。
+    // Two `track_id -> root_track_id` tables (old / new) for the per-clip loop below.
     let old_root_by_track: HashMap<&str, &str> = s
         .last_timeline
         .as_ref()
         .map(|old_tl| old_tl.root_track_map())
         .unwrap_or_default();
-    // 只供下面这个"合成缓存失效"循环使用。它的借用必须在 DYN 段对 `tl` 的
-    // 可变借用之前结束（NLL 按最后一次使用判定），因此 DYN 段之后会另建一份
-    // 绑定到 `Arc` 上的同名表。
+    // Used only by the synthesis-cache invalidation loop below. Its borrow must end before the DYN
+    // section's mutable borrow of `tl` (NLL); a same-named table bound to the `Arc` is built later.
     let new_root_by_track: HashMap<&str, &str> = tl.root_track_map();
 
     if let Some(old_tl) = s.last_timeline.as_ref() {
@@ -2075,7 +1963,7 @@ fn handle_update_timeline(s: &mut EngineWorkerState, tl: TimelineState) {
 
         let new_clip_ids: HashSet<&str> = tl.clips.iter().map(|c| c.id.as_str()).collect();
 
-        // 删除的 clip 立即全量失效缓存，避免残留 pending key / 旧渲染结果。
+        // A deleted clip's caches are fully invalidated (no leftover pending keys / old renders).
         for old_clip in &old_tl.clips {
             if !new_clip_ids.contains(old_clip.id.as_str()) {
                 synth_clip_cache::invalidate_clip_all_caches(&old_clip.id);
@@ -2086,9 +1974,9 @@ fn handle_update_timeline(s: &mut EngineWorkerState, tl: TimelineState) {
         for clip in &tl.clips {
             let old_clip = old_clips_map.get(clip.id.as_str()).copied();
 
-            // 检查该 clip 所在 track 的 pitch_edit 是否发生变化
+            // Check whether the pitch_edit of the clip's track changed
             let pitch_changed = {
-                // 先解析 root_track_id，否则子轨道中的 clip 无法正确失效缓存
+                // Resolve root_track_id first, or clips on child tracks cannot invalidate correctly
                 let old_root = root_of(&old_root_by_track, &clip.track_id);
                 let new_root = root_of(&new_root_by_track, &clip.track_id);
 
@@ -2098,7 +1986,7 @@ fn handle_update_timeline(s: &mut EngineWorkerState, tl: TimelineState) {
                 match (old_params, new_params) {
                     (Some(old), Some(new)) => track_params_affect_render(old, new),
                     (None, Some(new)) => track_params_affect_render(&Default::default(), new),
-                    (Some(_), None) => true, // track params 被删除
+                    (Some(_), None) => true, // track params removed
                     (None, None) => false,
                 }
             };
@@ -2112,36 +2000,31 @@ fn handle_update_timeline(s: &mut EngineWorkerState, tl: TimelineState) {
                         || (old.playback_rate - clip.playback_rate).abs() > 1e-6
                         || old.reversed != clip.reversed
                         || old.loop_enabled != clip.loop_enabled
-                        // 声道模式改变条件化语义（渲染输入/扇出/引擎读取映射），
-                        // 与 reversed 同级 —— 不进比较会让引擎层感知不到变化，
-                        // 不触发主动重渲染（用户感知：改了模式音频没变）。
+                        // A channel-mode change alters the conditioning semantics (render input /
+                        // fan-out / engine read mapping), like `reversed`: without it the engine
+                        // sees no change and does not re-render.
                         || old.channel_mode != clip.channel_mode
                         || (old.length_sec - clip.length_sec).abs() > 1e-6
-                        // 检测同路径文件替换：
-                        // - duration_frames / source_sample_rate：文件长度或采样率变化
-                        // - source_file_mtime：文件修改时间变化（最可靠的检测信号，
-                        //   replace_clip_sources 每次都会更新此字段，即使文件长度未变也能检测到替换）
-                        // clip 在时间轴上的位置改变同样改变渲染窗口：`start_frame`
-                        // 参与按键、且 pitch 曲线窗口随之平移。漏掉这一项会让
-                        // 移动后的精确键 miss，而 miss 又会退回"同 clip_id 的最近
-                        // 一次渲染"垫音 —— 播的正是移动前那个窗口的 PCM。
+                        // Same-path file replacement: duration_frames / source_sample_rate and
+                        // source_file_mtime (most reliable, set by replace_clip_sources). A moved
+                        // position also changes the render window (`start_frame` is in the key);
+                        // missing it pads with the PCM of the pre-move window.
                         || (old.start_sec - clip.start_sec).abs() > 1e-9
                         || old.duration_frames != clip.duration_frames
                         || old.source_sample_rate != clip.source_sample_rate
                         || old.source_file_mtime != clip.source_file_mtime
                         || old.active_take_id != clip.active_take_id
                         || old.source_file_fingerprint != clip.source_file_fingerprint
-                        // Clip 级覆盖率（extra_curves / extra_params）走
-                        // `unwrap_or(&track)` 的二选一语义：它的出现/消失会让
-                        // 整份 track 级参数被替换，而 track 参数本身毫无变化 ——
-                        // 不比对就会拿着旧的有效参数继续命中缓存。
+                        // Clip-level overrides (extra_curves / extra_params) replace the whole
+                        // track-level params (`unwrap_or(&track)`), so compare them or stale
+                        // effective params keep hitting the cache.
                         || old.extra_curves != clip.extra_curves
                         || old.extra_params != clip.extra_params
                         || old.formant_morph != clip.formant_morph
                 })
                 .unwrap_or(false);
 
-            // 收集需要清理旧源文件缓存的路径（源文件发生变更时）
+            // Collect paths whose old source-file caches need cleaning (when the source changed)
             let mut stale_source_paths: Vec<String> = Vec::new();
             if let Some(old) = old_clip {
                 let source_changed = old.source_path != clip.source_path
@@ -2149,13 +2032,13 @@ fn handle_update_timeline(s: &mut EngineWorkerState, tl: TimelineState) {
                     || old.source_sample_rate != clip.source_sample_rate
                     || old.source_file_mtime != clip.source_file_mtime;
                 if source_changed {
-                    // 旧的源路径（如果与新路径不同，旧的也需要清理）
+                    // Old source path (also cleaned when it differs from the new one)
                     if let Some(ref old_path) = old.source_path {
                         if old.source_path != clip.source_path {
                             stale_source_paths.push(old_path.clone());
                         }
                     }
-                    // 当前源路径（即使是同一路径，文件内容也可能已变）
+                    // Current source path (even the same path may hold changed content)
                     if let Some(ref cur_path) = clip.source_path {
                         stale_source_paths.push(cur_path.clone());
                     }
@@ -2163,22 +2046,22 @@ fn handle_update_timeline(s: &mut EngineWorkerState, tl: TimelineState) {
             }
 
             if render_shape_changed {
-                // 片段源范围/轨道归属/速率/长度等变化后，旧渲染结果不可安全复用。
+                // After source range / track / rate / length changes old renders cannot be reused.
                 synth_clip_cache::invalidate_clip_all_caches(&clip.id);
-                // 同时使 formant 缓存失效（formant 缓存按 clip_id + source_path 双重 key）
+                // Also invalidate the formant cache (keyed by clip_id + source_path)
                 hifishifter_kernel::formant_cache::invalidate_formant_cache_for_clip(&clip.id);
                 any_cache_invalidated = true;
             } else if pitch_changed {
-                // 仅 pitch 曲线变化时保留最近一次完整渲染，允许短时无缝垫音。
+                // On a pitch-curve-only change keep the latest full render (short seamless pad).
                 synth_clip_cache::invalidate_clip_for_pitch_edit(&clip.id);
                 any_cache_invalidated = true;
             }
 
-            // ── 清理路径级缓存（解码缓存 + stretch 缓存 + inflight）──────────
-            // 当源文件变更时（包括同路径替换），必须使所有以文件路径为 key 的缓存失效。
-            // 使用字符串比较（与 handle_evict_source_path 保持一致），兼容不同 PathBuf 表示形式。
+            // -- clean path-level caches (decode + stretch + inflight) --
+            // When a source changed (incl. same-path replacement) all path-keyed caches must be
+            // invalidated; compare as strings (as handle_evict_source_path does).
             for stale_path in &stale_source_paths {
-                // 1. 解码缓存（解码 LRU，按字节预算）
+                // 1. Decode cache (LRU by byte budget)
                 {
                     let mut cache = s.cache.lock_or_recover();
                     cache.invalidate_where(|(p, _)| {
@@ -2186,7 +2069,7 @@ fn handle_update_timeline(s: &mut EngineWorkerState, tl: TimelineState) {
                     });
                 }
 
-                // 2. Stretch 缓存
+                // 2. Stretch cache
                 {
                     let mut sc = s.stretch_cache.lock_or_recover();
                     sc.invalidate_where(|k| {
@@ -2209,11 +2092,10 @@ fn handle_update_timeline(s: &mut EngineWorkerState, tl: TimelineState) {
             }
         }
 
-        // ── extra_params 变更检测 ──────────────────────────────────────────
-        // 当 track 级别的 extra_params（如 breath_enabled、synth_mode 等）发生变化时，
-        // 使该 root track 及其子轨道上所有 clip 的合成缓存失效，并触发后台预渲染。
-        // 场景：用户切换"气声"功能开关，或更改其他静态声码器参数。
-        // 此检测必须放在 clip 循环之后，以确保每个 root track 只检查一次。
+        // -- extra_params change detection --
+        // When track-level extra_params (breath_enabled, synth_mode, ...) change, invalidate the
+        // synthesis cache of all clips under that root and its children and trigger pre-render.
+        // Must come after the clip loop so each root is checked once.
         for (root_id, new_params) in &tl.params_by_root_track {
             let old_extra_params = old_tl
                 .params_by_root_track
@@ -2228,18 +2110,14 @@ fn handle_update_timeline(s: &mut EngineWorkerState, tl: TimelineState) {
             }
         }
 
-        // ── 轨道级渲染设置变更（合成算法 / Compose）────────────────────────
-        // 与 extra_params 同属"轨道级、影响底层合成输出"的变更：使整组缓存失效，
-        // 让本次编辑立刻进入后台渲染。场景：用户切换轨道的合成算法
-        // （WORLD ↔ NSF-HiFiGAN ↔ vslib），或开关 Compose。
-        //
-        // 判据见 `track_render_settings_differ`：这两项都参与渲染键，但不在
-        // clip 级比较口径里 —— 不在此单独判定，切换算法时 `any_cache_invalidated`
-        // 会保持 false，后台预渲染根本不会启动。
+        // -- track render-setting changes (synth algorithm / Compose) --
+        // Like extra_params: invalidate the whole group so the edit enters background rendering
+        // (algorithm switch or Compose). Criterion: `track_render_settings_differ`; without this
+        // check `any_cache_invalidated` stays false and pre-render never starts.
         for track in &tl.tracks {
             let changed = match old_tracks_map.get(track.id.as_str()) {
                 Some(old_track) => track_render_settings_differ(old_track, track),
-                // 新增轨道没有旧值可比，按"已变化"处理（与旧判定一致）。
+                // A new track has no old value: treat as changed (as before).
                 None => true,
             };
             if !changed {
@@ -2255,24 +2133,23 @@ fn handle_update_timeline(s: &mut EngineWorkerState, tl: TimelineState) {
         }
     }
 
-    // ── 后台预渲染触发 ──────────────────────────────────────────────────────
-    // 仅当本次 update_timeline 确实使缓存失效时才触发（避免形成反馈循环）。
-    // any_cache_invalidated 由上方的 clip 变化检测代码设置。
-    //
-    // 触发时机与后台预渲染开关的关系（开关只决定"编辑是否自动触发"）：
-    // - 已有渲染 pass 在跑 → 无论开关如何都**合流重启**：失效必须反映进
-    //   重渲染，否则等待中的传输层永远拿不到正确参数的结果；
-    // - 没有 pass 在跑 → 仅当开关启用，**或传输层正在播放**（播放中的等待
-    //   需要渲染结果来解除，见原地等待契约）时启动。
+    // -- background pre-render trigger --
+    // Only when this update_timeline really invalidated a cache (no feedback loop);
+    // any_cache_invalidated is set by the clip change detection above. The switch only decides
+    // "whether edits trigger automatically":
+    // - a render pass already running -> **coalesced restart** regardless of the switch (the
+    //   invalidation must reach the re-render, or a waiting transport never gets correct results);
+    // - no pass running -> start only when the switch is on, **or the transport is playing**
+    //   (waiting playback needs render results to be released, see the wait-in-place contract).
     if any_cache_invalidated {
         use std::sync::atomic::Ordering;
         let enabled = crate::commands::playback::AUTO_BG_RENDER_ENABLED.load(Ordering::Relaxed);
         let running = crate::commands::playback::BG_RENDER_ACTIVE.load(Ordering::Relaxed);
         let transport_playing = s.is_playing.load(Ordering::Relaxed);
         if running {
-            // 渲染已在运行 → 合流地请求重启（不再立即取消在途渲染，
-            // 避免加载 / 连续编辑期间的失效风暴反复打断渲染）。
-            // 渲染循环会在 clip 边界按静默窗口决定是否升级为取消。
+            // A render is already running: request a coalesced restart (no immediate cancel, so
+            // invalidation storms do not keep interrupting it); the render loop decides at a clip
+            // boundary whether to upgrade to a cancel.
             debug_eprintln!("[engine] bg render already running, requesting coalesced restart ({} clips invalidated)", tl.clips.len());
             crate::commands::playback::request_bg_render_restart();
         } else if (enabled || transport_playing) && !tl.clips.is_empty() {
@@ -2287,22 +2164,18 @@ fn handle_update_timeline(s: &mut EngineWorkerState, tl: TimelineState) {
         }
     }
 
-    // 旧 Clip 的 Hash 表已在函数开头建好（见"0. 旧时间轴的索引"），全程复用。
-
-    // ── 动态（DYN）原声电平基线的组装/调度 ────────────────────────────────
-    // 动态是**混音级**参数：即使未开 Compose 也要生效，因此它的分析触发条件
-    // 与音高不同 —— 只要根轨道组存在有效的 dyn 曲线，就必须保证基线就绪
-    // （否则增益会一直退化为 1.0，用户画的曲线"没声音"）。
-    //
-    // 这里改的是即将换入的 `tl`，因此本次 snapshot 直接带上新基线；
-    // 缓存未命中时并入下面的 `needs_pitch_schedule` 一起提交后台分析。
-    //
-    // 【位置】必须在 `moved_clip_ids` 等共享借用建立之前完成对 `tl` 的可变借用。
+    // -- DYN original-level baseline assembly / scheduling --
+    // Dynamics is a **mix-level** parameter that works even without Compose, so its analysis
+    // trigger differs from pitch: whenever a root group has a valid dyn curve the baseline must be
+    // ready (else gain stays 1.0 and the drawn curve "does nothing"). This edits the `tl` about to
+    // be swapped in, so the snapshot carries the new baseline at once; on a cache miss it joins
+    // `needs_pitch_schedule` below. Position: the mutable borrow of `tl` must finish before shared
+    // borrows such as `moved_clip_ids` are created.
     let mut dyn_needs_analysis = false;
     {
-        // 收集需要基线的根轨道：**已画过 dyn**，或**动态面板正打开**（前端登记，
-        // 见 `pitch_clip::dyn_needs_level_analysis`）。两者都不看 compose_enabled
-        // —— 动态是混音级参数，未开启合成的轨道同样要算。
+        // Collect root tracks needing a baseline: **dyn already drawn**, or the **dynamics panel
+        // open** (registered by the frontend, see `pitch_clip::dyn_needs_level_analysis`). Neither
+        // looks at compose_enabled: dynamics is mix-level, tracks without synthesis need it too.
         let panel_open = match pitch_clip::dyn_panel_open_roots().lock() {
             Ok(roots) => roots.clone(),
             Err(e) => e.into_inner().clone(),
@@ -2327,33 +2200,29 @@ fn handle_update_timeline(s: &mut EngineWorkerState, tl: TimelineState) {
         }
     }
 
-    // `tl` 的可变借用到此结束（上方 DYN 段是最后一位写者）。包进 `Arc` 之后，
-    // "存入 last_timeline" 与后面所有 `&tl` 的读取共享同一份数据，`tl.clone()`
-    // 退化成引用计数 +1；而 `handle_rendered_clips_changed` 里那次
-    // `last_timeline.clone()` 也从"每个渲染完成的 clip 深拷贝整份时间轴"
-    // 变成同样的 +1。见字段说明。
+    // The mutable borrow of `tl` ends here (the DYN section is the last writer). Wrapped in an
+    // `Arc`, "store into last_timeline" and all later `&tl` reads share one copy, and `tl.clone()`
+    // becomes a refcount bump (see the field comment).
     let tl = Arc::new(tl);
-    // 绑定到 `Arc` 上的 root 表：后面的按 clip 循环查它（借用 `Arc` 的目标，
-    // 与 `&tl.tracks` 等读取共存无碍）。
+    // Root table bound to the `Arc`: the later per-clip loop looks it up (borrowing the Arc's
+    // target coexists with `&tl.tracks` reads).
     let new_root_by_track: HashMap<&str, &str> = tl.root_track_map();
 
-    // ── 3. 需要重发 clip_pitch_data 的 clip ────────────────────────────────
-    //
-    // 判据收口在 `clip_pitch_data_needs_emit`：曲线是按 `[start_sec, start_sec + length_sec)`
-    // 截取 + resample 后推送的，所以**任何**改变"播放哪段内容 / 在哪一刻播放"的编辑
-    // 都必须重发（含**新建**）。旧实现分三路内联判据，漏了两类：新建 clip（分割出的
-    // 右半）与"只改 `length_sec` 的编辑"（Loop 分割）。漏发就会在参数编辑器里留下
-    // 一条过期的旧曲线 —— 用户看到的"音高线残影"。
+    // -- 3. clips whose clip_pitch_data must be resent --
+    // The criterion is centralized in `clip_pitch_data_needs_emit`: the curve is cut to
+    // `[start_sec, start_sec + length_sec)` and resampled before pushing, so **any** edit changing
+    // "what plays / when" (incl. **new** clips) must resend; missed cases left stale curves
+    // ("pitch-line ghosts") in the parameter editor.
     let pitch_emit_clip_ids: std::collections::HashSet<&str> = tl
         .clips
         .iter()
         .filter(|clip| {
             clip_pitch_data_needs_emit(old_clips_map.get(clip.id.as_str()).copied(), clip)
         })
-        .map(|clip| clip.id.as_str()) // 零拷贝
+        .map(|clip| clip.id.as_str()) // zero-copy
         .collect();
 
-    // ── 4. 检测音高相关变化（必须在 last_timeline 更新之前）──────────────────
+    // -- 4. detect pitch-related changes (must happen before last_timeline is updated) --
     // Detect changes at both clip level AND track level (pitch_edit lives in params_by_root_track).
     let track_pitch_edit_changed = s.last_timeline.as_ref().is_some_and(|old_tl| {
         tl.params_by_root_track.iter().any(|(root_id, new_params)| {
@@ -2367,16 +2236,13 @@ fn handle_update_timeline(s: &mut EngineWorkerState, tl: TimelineState) {
     let clip_changed = track_pitch_edit_changed
         || tl.clips.iter().any(|clip| {
             match old_clips_map.get(clip.id.as_str()) {
-                None => true, // 新增 clip
+                None => true, // new clip
                 Some(old) => clip_pitch_params_changed(old, clip),
             }
         });
 
-    // 检测 track 级别的变化。
-    //
-    // 复用函数开头算出的 `track_render_settings_changed`（同一份"算法 / Compose
-    // 是否变化"的结论）：那里已经遍历过 tracks 并据此失效了缓存，这里再算一遍
-    // 只会多一次 O(tracks²) 查找，且两处判定可能漂移。
+    // Detect track-level changes. Reuse `track_render_settings_changed` computed at the function
+    // start (same conclusion; recomputing costs another O(tracks^2) lookup and may drift).
     let has_last_timeline = s.last_timeline.is_some();
 
     if !has_last_timeline {
@@ -2385,11 +2251,10 @@ fn handle_update_timeline(s: &mut EngineWorkerState, tl: TimelineState) {
         );
     }
 
-    // ── 动态（DYN）原声电平基线的组装/调度 ────────────────────────────────
-    // 实际组装已在上方（`pitch_emit_clip_ids` 建立之前）完成，此处只并入调度判定。
-    //
-    // 【它只回答"要不要重跑音频分析"】与"要不要重发曲线"是两件事：移动 / 裁剪 /
-    // 分割都不需要重新分析（内容缓存命中），但都必须重发曲线（见下方的唯一发射点）。
+    // -- DYN baseline assembly / scheduling --
+    // The actual assembly was done above; only the scheduling decision joins here. It only answers
+    // "re-run the audio analysis?", separate from "resend the curve?": move / trim / split need no
+    // re-analysis (content cache hit) but must resend the curve (see the single emit point below).
     let needs_pitch_schedule = clip_changed || track_render_settings_changed || dyn_needs_analysis;
 
     *s.last_timeline = Some(tl.clone());
@@ -2398,7 +2263,7 @@ fn handle_update_timeline(s: &mut EngineWorkerState, tl: TimelineState) {
     // Pre-request decoded PCM for all audible clips (async, non-blocking).
     {
         let track_gain = super::snapshot::compute_track_gains(&tl.tracks);
-        // 消除高频循环中的 String 堆分配，直接使用 &str
+        // Avoid String heap allocations in the hot loop, use &str directly
         let mut audible_tracks: std::collections::HashSet<&str> = std::collections::HashSet::new();
         for (&tid, (_gain, muted, solo_ok)) in &track_gain {
             if !*muted && *solo_ok {
@@ -2435,24 +2300,17 @@ fn handle_update_timeline(s: &mut EngineWorkerState, tl: TimelineState) {
         );
     }
 
-    // 异步预计算所有可见 clip 的 pitch MIDI（缓存未命中时后台计算，
-    // 完成后发送 ClipPitchReady 触发 snapshot rebuild，不阻塞当前构建）。
-    // 若 clip 已有拉伸后 PCM，优先使用拉伸后 PCM 作为分析输入。
-    //
-    // 优化：只有当存在 pitch-relevant 参数变化的 clip 或新增 clip 时，
-    // 才调用 schedule_clip_pitch_jobs。clip 仅移动（start_sec 变化）时跳过，
-    // 避免对所有 clip 做不必要的文件系统 I/O 和缓存查询。
-    // 注意：检测逻辑已在 last_timeline 更新之前完成（见上方）
+    // Asynchronously precompute pitch MIDI of all visible clips (computed in the background on a
+    // cache miss; ClipPitchReady triggers a snapshot rebuild without blocking this build). A
+    // stretched PCM is preferred as analysis input. Optimization: call schedule_clip_pitch_jobs
+    // only when a pitch-relevant change or a new clip exists (skip on pure moves, avoiding useless
+    // file-system I/O and cache lookups). The detection ran before last_timeline was updated.
     if needs_pitch_schedule {
         schedule_clip_pitch_jobs(&tl, s.tx, s.sr);
     }
 
-    // 曲线推送（唯一发射点）。
-    //
-    // 【为什么独立于 `needs_pitch_schedule`】那个标志回答的是"要不要重跑音频分析"，
-    // 与"要不要重发曲线"是两件事：移动 / 裁剪 / 分割都不需要重新分析（内容缓存
-    // 命中），但都必须重发曲线。此前移动走一条支路、参数变化走另一条、MIDI 再走
-    // 第三条，新建 clip 与"只改长度"两类正好落在三条路的缝里 —— 那正是残影。
+    // Curve push (the single emit point). Independent of `needs_pitch_schedule` (which only
+    // says "re-run the analysis"): move / trim / split need no re-analysis but must resend.
     if !pitch_emit_clip_ids.is_empty() {
         if let Some(app) = s.app_handle.as_ref() {
             for clip in tl
@@ -2465,15 +2323,14 @@ fn handle_update_timeline(s: &mut EngineWorkerState, tl: TimelineState) {
         }
     }
 
-    // ── pitch_orig 组装收敛卫兵 ────────────────────────────────────────────
-    // 任何 clip 编辑都会使根曲线组装键（`pitch_orig_key`）失效；但把它重新
-    // 组装收敛的触发点只有两个：① 某个 clip 的音高分析完成回调 —— 同源文件
-    // 已分析过时不会再来；② 前端拉取「音高」参数帧时顺带调度 —— 参数面板
-    // 停留在音量/声像等其他参数时不会发生。两条路都断时组装永不收敛，后台
-    // 渲染的"输入稳定性卫兵"会把该根所有 clip 判为未就绪跳过，播放中的
-    // 传输层原地冻结、永不解除（用户感知：切走参数后编辑不触发渲染，切回
-    // 音高才恢复）。此处作为 UpdateTimeline 的必经收口补一次调度：未收敛的
-    // 根当场重组，已收敛的根是纯键比较，开销可忽略。
+    // -- pitch_orig assembly convergence guard --
+    // Any clip edit invalidates the root-curve assembly key (`pitch_orig_key`), but only two
+    // triggers reconverge it: (1) a clip's pitch-analysis-done callback (not coming again for an
+    // already-analyzed source), (2) the frontend fetching the pitch parameter frame (not happening
+    // while the panel sits on volume/pan). If both are cut the assembly never converges, the
+    // background render's input-stability guard skips all clips of that root and a waiting
+    // transport freezes forever. This mandatory UpdateTimeline exit schedules once: unconverged
+    // roots are rebuilt on the spot, converged ones are a cheap key comparison.
     if let Some(app) = s.app_handle.as_ref() {
         let state = app.state::<crate::state::AppState>();
         let mut guarded_roots: std::collections::HashSet<String> = std::collections::HashSet::new();
@@ -2502,10 +2359,9 @@ fn handle_update_timeline(s: &mut EngineWorkerState, tl: TimelineState) {
 fn handle_stretch_ready(s: &mut EngineWorkerState, key: StretchKey) {
     s.stretch_inflight.lock_or_recover().remove(&key);
 
-    // 拉伸完成后，pitch 分析不再依赖拉伸 PCM（始终分析原始源音频），
-    // 所以不需要 invalidate pitch 缓存或重新调度分析。
-    // 但需要从全量缓存重新截取+resample 推送 clip_pitch_data（因为 rate 可能变了），
-    // 并重新触发 pitch_orig 组装（因为组装也需要根据 rate 做 resample）。
+    // After stretching, pitch analysis does not depend on the stretched PCM (it analyses the
+    // source), so no invalidation or rescheduling. But clip_pitch_data must be re-cut and
+    // resampled from the full cache (the rate may have changed) and pitch_orig re-assembled.
     if let Some(tl) = s.last_timeline.as_ref() {
         if let Some(app) = s.app_handle.as_ref() {
             let state = app.state::<crate::state::AppState>();
@@ -2515,7 +2371,7 @@ fn handle_stretch_ready(s: &mut EngineWorkerState, key: StretchKey) {
             for clip in &tl.clips {
                 if let Some(src) = clip.source_path.as_deref() {
                     if std::path::Path::new(src) == key.path.as_path() {
-                        // 重新推送该 clip 的 pitch data（使用全量缓存截取+resample）
+                        // Push this clip's pitch data again (cut + resample from the full cache)
                         emit_clip_pitch_data_for_clip(app, tl, clip);
                         if let Some(rt) = root_of(&root_by_track, &clip.track_id) {
                             root_track_ids.insert(rt);
@@ -2523,7 +2379,7 @@ fn handle_stretch_ready(s: &mut EngineWorkerState, key: StretchKey) {
                     }
                 }
             }
-            // 重新触发 pitch_orig 组装推送
+            // Re-trigger the pitch_orig assembly push
             for rt in &root_track_ids {
                 pitch_analysis::maybe_schedule_pitch_orig(&state.timeline, rt);
             }
@@ -2547,8 +2403,8 @@ fn handle_stretch_ready(s: &mut EngineWorkerState, key: StretchKey) {
 
 fn handle_clip_pitch_ready(s: &mut EngineWorkerState, clip_id: String) {
     debug_eprintln!("[engine] handle_clip_pitch_ready: clip_id={}", clip_id);
-    // clip pitch MIDI 异步预计算完成（全量源音频），缓存已就绪。
-    // 向前端推送 ClipPitchData 事件（rate==1 全量传送，rate!=1 截取+resample）。
+    // The async clip pitch MIDI precompute finished (full source audio), the cache is ready. Push a
+    // ClipPitchData event to the frontend (rate==1 sends all, rate!=1 cuts + resamples).
     if let Some(app) = s.app_handle.as_ref() {
         if let Some(tl) = s.last_timeline.as_ref() {
             if let Some(clip) = tl.clips.iter().find(|c| c.id == clip_id) {
@@ -2561,8 +2417,8 @@ fn handle_clip_pitch_ready(s: &mut EngineWorkerState, clip_id: String) {
         }
     }
 
-    // 每当一个 clip 分析完成，尝试重新组装整体音高线（pitch_orig）
-    // 使用"最上方 clip 为准"的覆盖策略，直接从缓存读取，不重新分析音频
+    // Whenever a clip's analysis finishes, try to reassemble the overall pitch line (pitch_orig)
+    // with the "topmost clip wins" strategy, read from the cache without re-analysis.
     debug_eprintln!("[engine] Calling maybe_schedule_pitch_orig");
     if let Some(app) = s.app_handle.as_ref() {
         if let Some(tl) = s.last_timeline.as_ref() {
@@ -2596,14 +2452,12 @@ fn handle_clip_pitch_ready(s: &mut EngineWorkerState, clip_id: String) {
         idle_track_meter_state(s.meter_state, s.meter_generation);
         debug_eprintln!("[engine] Snapshot stored, handle_clip_pitch_ready done");
 
-        // 若此前后台预渲染因为音高分析未完成而跳过了一些 clip，
-        // 现在缓存已经就绪，补触发一次渲染，避免用户等待进度结束后
-        // 首次播放时仍要重新渲染。
-        // 触发规则与 handle_update_timeline 的"开关启用 || 传输层播放"一致：
-        // 后台预渲染关闭时，播放触发的按需渲染同样依赖这些 clip 的结果 ——
-        // 分析完成前被跳过的 clip 若不补渲染，原地等待中的传输层会一直冻结
-        //（直到用户再按一次播放）。标志先消费再分流：无动作可做时不复原
-        // 旧标记，避免后续开启 AUTO 时被陈旧标记触发多余渲染。
+        // If background pre-render skipped some clips because pitch analysis was unfinished, the
+        // cache is ready now: trigger a render so the first play does not need to re-render. Same
+        // rule as handle_update_timeline ("switch on || transport playing"): on-demand renders rely
+        // on these clips too, or a waiting transport freezes until the user presses play again. The
+        // flag is consumed before branching, and not restored when there is nothing to do (a stale
+        // flag would trigger an extra render once AUTO is enabled later).
         if crate::commands::playback::BG_RENDER_PITCH_PENDING
             .swap(false, std::sync::atomic::Ordering::AcqRel)
         {
@@ -2620,12 +2474,11 @@ fn handle_clip_pitch_ready(s: &mut EngineWorkerState, clip_id: String) {
     }
 }
 
-/// 使指定源路径的所有解码缓存和拉伸缓存条目失效。
-///
-/// 在源文件被替换（`replace_clip_source`）时由 command handler 直接发送到引擎，
-/// 确保在 `UpdateTimeline` 处理之前缓存已被清空，避免 `build_snapshot` 使用旧数据。
+/// Invalidates all decode and stretch cache entries of a source path. Sent straight to the engine
+/// by the command handler when a source is replaced (`replace_clip_source`), so the caches are
+/// cleared before `UpdateTimeline` is handled and `build_snapshot` never uses old data.
 fn handle_evict_source_path(s: &mut EngineWorkerState, path: &str) {
-    // 1. 解码缓存（解码 LRU，按字节预算）—— 使用字符串比较以兼容不同 PathBuf 表示
+    // 1. Decode cache (LRU by byte budget), compared as strings for differing PathBuf forms
     {
         let mut cache = s.cache.lock_or_recover();
         let before = cache.len();
@@ -2640,7 +2493,7 @@ fn handle_evict_source_path(s: &mut EngineWorkerState, path: &str) {
         }
     }
 
-    // 2. 拉伸缓存
+    // 2. Stretch cache
     {
         let mut sc = s.stretch_cache.lock_or_recover();
         let before = sc.len();
@@ -2655,7 +2508,7 @@ fn handle_evict_source_path(s: &mut EngineWorkerState, path: &str) {
         }
     }
 
-    // 3. 拉伸 inflight
+    // 3. Stretch inflight
     {
         let mut si = s.stretch_inflight.lock_or_recover();
         let inflight_keys: Vec<StretchKey> = si
@@ -2726,19 +2579,16 @@ fn handle_play_file(s: &mut EngineWorkerState, path: PathBuf, offset_sec: f64, t
     let base = (offset_sec.max(0.0) * s.sr as f64).round().max(0.0) as u64;
     s.base_frames.store(base, Ordering::Relaxed);
     s.position_frames.store(0, Ordering::Relaxed);
-    // 经 handle_set_playing 进入播放：同步复位停止意图标志（直接 store
-    // is_playing 会绕过它，文件播放之后的前台预渲染完成会被历史停止误拒）。
+    // Enter playback via handle_set_playing: it also resets the stop-intent flag (storing
+    // is_playing directly would bypass it).
     handle_set_playing(s, true, Some(target));
 }
 
-// ─── 辅助函数 ───────────────────────────────────────────────────────────────
+// --- Helpers ---
 
-/// 统一的 clip pitch data 推送辅助函数。
-///
-/// 【为什么只剩这几行】曲线的构造（按窗口截取 + 重采样、MIDI 参考块、倒放翻转）与
-/// "要不要重发"的判据都住在内核（`pitch_clip::build_clip_pitch_curve` /
-/// `pitch_clip::clip_pitch_data_needs_emit`）—— 插件要发同一份曲线，两份实现
-/// 迟早漂移，而漂移的症状是"App 里对、插件里不对"这种最难查的一类。
+/// Unified helper pushing clip pitch data. Curve construction and the resend criterion live in
+/// the kernel (`pitch_clip::build_clip_pitch_curve` / `pitch_clip::clip_pitch_data_needs_emit`)
+/// because the plugin must emit the same curve; two copies would drift.
 pub(crate) fn build_clip_pitch_data_payload(
     tl: &crate::state::TimelineState,
     clip: &crate::state::Clip,
@@ -2764,37 +2614,22 @@ fn emit_clip_pitch_data_for_clip(
     }
 }
 
-/// 判断 clip 的 pitch 分析相关参数是否发生变化。
-/// 全量分析策略：只有源文件变化才需要重新分析。
-/// trim/rate 变化时不触发重新分析（全量缓存不会 miss），
-/// 而是由 `clip_pitch_data_needs_emit` 重新推送 trim+resample 后的 pitch 数据。
+/// Whether a clip's pitch-analysis-related parameters changed. Full-analysis strategy: only a
+/// source change needs re-analysis; trim/rate changes do not (the full cache does not miss) and
+/// `clip_pitch_data_needs_emit` resends the trimmed + resampled pitch data instead.
 fn clip_pitch_params_changed(old: &crate::state::Clip, new: &crate::state::Clip) -> bool {
     old.source_path != new.source_path
-        // 同路径文件替换：mtime 变化说明文件内容已变，必须重新分析 pitch
+        // Same-path replacement: a changed mtime means changed content, so re-analyse pitch
         || old.source_file_mtime != new.source_file_mtime
 }
 
-/// 这个 clip 的 `clip_pitch_data` 是否必须重发。
-///
-/// 【为什么判据是"可见窗口"而不是"源文件"】曲线按
-/// `[start_sec, start_sec + length_sec)` 截取 + resample 后推送（见
-/// `emit_clip_pitch_data_for_clip`）；窗口任何一项变了，旧曲线就不再对应这个 clip。
-///
-/// 旧实现把这件事拆成三处内联判据，漏了两类：
-///
-/// - **新建**（分割出的右半）：`old_clips_map.get(..)` 为 `None` 时一律跳过，
-///   而内容缓存命中又不会走 `ClipPitchReady` 回调 —— 它永远拿不到曲线；
-/// - **只改 `length_sec`**（Loop 分割：左侧"不修改 source 窗口"）：四个比较项里
-///   没有它 —— 左半保留着分割前那条**比 clip 更长**的曲线。
-///
-/// 两类漏发都会让前端缓存里留着一条过长的旧曲线；参数编辑器不按 clip 裁剪，于是把
-/// 旧内容画到了 clip 外面（用户报的"音高线残影"）。
-///
-/// 【为什么用位相等而不是容差】这里回答的是"用户有没有动它"，不是"数值是否可视为
-/// 相同"：落库的值是精确的，中间帧的乐观值不经过这条路。
+/// Whether this clip's `clip_pitch_data` must be resent. The criterion is the **visible window**
+/// (the curve is cut to `[start_sec, start_sec + length_sec)` and resampled, see
+/// `emit_clip_pitch_data_for_clip`), not the source file; and it compares bit-equal rather than
+/// with a tolerance because it answers "did the user touch it". See the design notes.
 fn clip_pitch_data_needs_emit(old: Option<&crate::state::Clip>, new: &crate::state::Clip) -> bool {
-    // 【判据只有一份】见 `pitch_clip::clip_pitch_data_needs_emit`：插件要发同一份曲线，
-    // 两边各写一份比较清单，漏项的那一边就是"移动后参考线不更新"的那一边。
+    // One criterion only: see `pitch_clip::clip_pitch_data_needs_emit`; the plugin emits the same
+    // curve; two comparison lists let one side miss an item.
     pitch_clip::clip_pitch_data_needs_emit(old, new)
 }
 

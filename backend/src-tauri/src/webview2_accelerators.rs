@@ -1,29 +1,18 @@
-//! webview2_accelerators.rs — 禁用 WebView2 的浏览器级快捷键（仅 Windows）。
+//! Disables WebView2's browser-level accelerator keys (Windows only).
 //!
-//! WebView2 默认把一批按键当作「浏览器快捷键」处理（
-//! `ICoreWebView2Settings3::AreBrowserAcceleratorKeysEnabled`，默认 TRUE），
-//! 其中包括 Ctrl+Plus / Ctrl+Minus（页面缩放）、Ctrl+F（查找）、Ctrl+P
-//! （打印）、Ctrl+R / F5（刷新）等。这类按键不会作为可取消的 keydown
-//! 交给页面 —— 浏览器行为直接生效，会抢占应用自身的快捷键（例如参数线
-//! 微调的 Ctrl+= / Ctrl+- 会被页面缩放吃掉）。
-//!
-//! wry 提供 `with_browser_accelerator_keys(false)`，但 Tauri 2 的
-//! WebviewWindowBuilder 未透传该选项，因此在窗口创建后经 `with_webview`
-//! 取出 WebView2 控制器，把该设置置为 FALSE（与 wry 的做法一致，且在
-//! 首次导航前生效）。禁用后这些按键作为普通输入交给页面，由前端的
-//! 全局 keydown 路由（useKeybindings）正常处理。
+//! Design notes: docs/backend/src-tauri/webview2_accelerators.md
 
 use tauri::WebviewWindow;
 use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Settings3;
 use windows_core::Interface;
 
-/// 禁用主窗口 WebView2 的浏览器级快捷键。失败仅记录警告，不影响启动。
+/// Disables the main window's WebView2 browser accelerator keys. Failure only logs a warning.
 pub fn disable_browser_accelerator_keys(win: &WebviewWindow) {
     let dispatched = win.with_webview(|webview| {
         let outcome = (|| -> windows_core::Result<()> {
             let controller = webview.controller();
-            // SAFETY: COM 调用均在 WebView2 控制器存活期内执行；
-            // with_webview 的闭包在 UI 线程上运行，满足 WebView2 线程模型。
+            // SAFETY: the COM calls run while the WebView2 controller is alive, and the
+            // `with_webview` closure runs on the UI thread, as WebView2 requires.
             unsafe {
                 let core = controller.CoreWebView2()?;
                 let settings = core.Settings()?;

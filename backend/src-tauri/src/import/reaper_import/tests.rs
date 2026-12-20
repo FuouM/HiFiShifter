@@ -2,7 +2,7 @@ use super::*;
 use crate::reaper_parser::ReaperSource;
 use crate::reaper_parser::ReaperStretchMarker;
 
-// ─── 包络适配测试辅助（自编简洁数值，不引用真实工程样例） ───
+// ─── envelope adaptation test helpers (hand-made values, no real project samples) ───
 
 fn wave_source(path: &str) -> ReaperSource {
     let mut src = ReaperSource::new();
@@ -71,9 +71,9 @@ fn curve_value_at(curves: &CurveAccum, key: &str, frame: usize) -> f64 {
 
 #[test]
 fn loop_source_window_extends_to_media_end() {
-    // 这些用例的 take 速率是 1.0（`ReaperTake::default()`），所以"消耗量"
-    // 直接由 item 长度表达 —— 与旧 API 的 `consumed_sec` 参数一一对应。
-    // 正向 LOOP：窗口 = [SOFFS, 媒体末尾]，不被 LENGTH 钳制。
+    // These cases use take rate 1.0 (`ReaperTake::default()`), so the consumed amount is
+    // expressed directly by the item length.
+    // Forward LOOP: window = [SOFFS, media end], not clamped by LENGTH.
     let take = ReaperTake {
         s_offs: 1.0,
         ..ReaperTake::default()
@@ -89,11 +89,11 @@ fn loop_source_window_extends_to_media_end() {
     assert!((start - 1.0).abs() < 1e-9);
     assert!((end - 4.0).abs() < 1e-9);
 
-    // 非 LOOP：窗口被消耗量钳制。
+    // Non-LOOP: the window is clamped by the consumed amount.
     let (start2, end2) = window(1.5, Some(4.0), false, false);
     assert!((end2 - start2 - 1.5).abs() < 1e-9);
 
-    // 反向 LOOP：窗口 = [区间起点, 锚点]，锚点 = max_bound − SOFFS。
+    // Reverse LOOP: window = [range start, anchor], anchor = max_bound - SOFFS.
     let (start3, end3) = window(10.0, Some(4.0), true, true);
     assert!(start3.abs() < 1e-9);
     assert!((end3 - 3.0).abs() < 1e-9);
@@ -101,16 +101,15 @@ fn loop_source_window_extends_to_media_end() {
 
 #[test]
 fn chanmode_import_maps_standard_and_degrades_multichannel() {
-    // 标准五模式：default_take 携带 item 级 CHANMODE（解析器约定），
-    // 显式 take 携带 <TAKE> 级 CHANMODE —— build_audio_clip_take 均取
-    // `take.chan_mode` 映射。
+    // Standard five modes: default_take carries the item-level CHANMODE (parser convention),
+    // explicit takes the <TAKE>-level one; build_audio_clip_take maps `take.chan_mode`.
     let mut item = ReaperItem::default();
     item.default_take.source = Some(wave_source("C:/missing/vocal.wav"));
     item.default_take.chan_mode = 3; // Mono (left)
     let (clips, _, _, _) = run_process_item(&item);
     assert_eq!(clips[0].channel_mode, 3);
 
-    // 显式 take 自带 CHANMODE 1（swap）。
+    // The explicit take carries its own CHANMODE 1 (swap).
     let mut item2 = ReaperItem::default();
     item2.default_take.source = Some(wave_source("C:/missing/a.wav"));
     let mut explicit = ReaperTake::default();
@@ -118,12 +117,12 @@ fn chanmode_import_maps_standard_and_degrades_multichannel() {
     explicit.chan_mode = 1;
     item2.takes.push(explicit);
     let (clips2, _, _, _) = run_process_item(&item2);
-    // 活跃 take 选择：default 有 source → idx 0。
+    // Active take selection: default has a source, so idx 0.
     assert_eq!(clips2[0].channel_mode, 0);
-    // inactive take 保留自身模式。
+    // The inactive take keeps its own mode.
     assert_eq!(clips2[0].takes[1].channel_mode, 1);
 
-    // ≥5 的多声道 mono 编码降级为 MonoMix（2）。
+    // Multi-channel mono encodings >= 5 degrade to MonoMix (2).
     let mut item3 = ReaperItem::default();
     item3.default_take.source = Some(wave_source("C:/missing/vocal.wav"));
     item3.default_take.chan_mode = 5;
@@ -142,7 +141,7 @@ fn chanmode_export_writes_raw_value() {
 #[test]
 fn reaper_take_volume_reads_explicit_takevolpan_layout() {
     let mut item = ReaperItem::default();
-    // 显式 take 的 TAKEVOLPAN：<pan> <volume> <pan law> → volume = [1]。
+    // Explicit take TAKEVOLPAN: <pan> <volume> <pan law> => volume = [1].
     let explicit = ReaperTake {
         vol_pan: vec![0.0, 1.25, -1.0],
         ..ReaperTake::default()
@@ -151,7 +150,7 @@ fn reaper_take_volume_reads_explicit_takevolpan_layout() {
     assert!((reaper_take_volume(&item.takes[0].vol_pan, true) - 1.25).abs() < 1e-9);
     assert!((take_linear_gain(&item, &item.takes[0], false) - 1.25).abs() < 1e-9);
 
-    // Item 默认 take 的 VOLPAN：<trim> <pan> <volume> <pan law> → volume = [2]。
+    // Item default take VOLPAN: <trim> <pan> <volume> <pan law> => volume = [2].
     let mut item2 = ReaperItem::default();
     item2.default_take.vol_pan = vec![1.0, 0.0, 0.8, -1.0];
     assert!((reaper_take_volume(&item2.default_take.vol_pan, false) - 0.8).abs() < 1e-9);
@@ -160,22 +159,21 @@ fn reaper_take_volume_reads_explicit_takevolpan_layout() {
 
 #[test]
 fn take_linear_gain_and_item_trim_are_layered() {
-    // REAPER 可听增益 = item trim（VOLPAN[0]）× take volume（VOLPAN[2]），
-    // 但新模型里两者**分层承载**：trim 进 item 层（`Clip::clip_gain`），
-    // take volume 进 take 层。`take_linear_gain` 只负责后者 —— 它若再乘一次
-    // trim，导入后的可听增益就会被平方（旧断言正是按单层模型写的）。
+    // REAPER audible gain = item trim x take volume, but the two are carried in separate layers:
+    // trim in the item layer (`Clip::clip_gain`), take volume in the take layer.
+    // `take_linear_gain` only handles the latter, or the audible gain would be squared.
     let mut item = ReaperItem::default();
-    item.default_take.vol_pan = vec![0.5, 0.0, 1.0, -1.0]; // trim -6dB，take 0dB
+    item.default_take.vol_pan = vec![0.5, 0.0, 1.0, -1.0]; // trim -6 dB, take 0 dB
     assert!((take_linear_gain(&item, &item.default_take, false) - 1.0).abs() < 1e-9);
     assert!((item_trim_gain(&item) - 0.5).abs() < 1e-9);
 
-    // 提升：trim 与 volume 都 >1（+6dB × +6dB = +12dB，分两层）。
+    // Boost: trim and volume both > 1 (+6 dB x +6 dB = +12 dB, in two layers).
     let mut boost = ReaperItem::default();
     boost.default_take.vol_pan = vec![2.0, 0.0, 2.0, -1.0];
     assert!((take_linear_gain(&boost, &boost.default_take, false) - 2.0).abs() < 1e-9);
     assert!((item_trim_gain(&boost) - 2.0).abs() < 1e-9);
 
-    // 负 volume（REAPER 反相）：响度取绝对值保留。
+    // Negative volume (REAPER phase inversion): the absolute value keeps loudness.
     let mut inverted = ReaperItem::default();
     inverted.default_take.vol_pan = vec![1.0, 0.0, -0.8, -1.0];
     assert!((take_linear_gain(&inverted, &inverted.default_take, false) - -0.8).abs() < 1e-9);
@@ -184,7 +182,7 @@ fn take_linear_gain_and_item_trim_are_layered() {
             < 1e-6
     );
 
-    // 显式 take 音量写 0 时回退主 take 音量（多 take 兼容）。
+    // An explicit take volume of 0 falls back to the main take volume (multi-take compatibility).
     let mut multi = ReaperItem::default();
     multi.default_take.vol_pan = vec![1.0, 0.0, 0.9, -1.0];
     multi.takes.push(ReaperTake {
@@ -193,7 +191,7 @@ fn take_linear_gain_and_item_trim_are_layered() {
     });
     assert!((take_linear_gain(&multi, &multi.takes[0], false) - 0.9).abs() < 1e-9);
 
-    // 显式 take 的 TAKEVOLPAN 音量照常返回；item trim 由 item 层单独承载。
+    // The explicit take TAKEVOLPAN volume is returned as usual; item trim is in the item layer.
     let mut explicit_trim = ReaperItem::default();
     explicit_trim.default_take.vol_pan = vec![0.5, 0.0, 1.0, -1.0];
     explicit_trim.takes.push(ReaperTake {
@@ -207,24 +205,22 @@ fn take_linear_gain_and_item_trim_are_layered() {
     assert!((item_trim_gain(&explicit_trim) - 0.5).abs() < 1e-9);
 }
 
-/// **REAPER 的 +24 dB 必须被如实导入**，而不是被压到 +12。
+/// REAPER's +24 dB must be imported faithfully, not clamped to +12.
 ///
-/// 【为什么这条是回归】`convert_volume` 的上界此前是 4.0（+12 dB），而它自己的
-/// 注释已经写明"item trim 与 take volume 相乘后最高可达 +24 dB（16x）" ——
-/// 注释承认的上界与钳制不一致，于是 REAPER 工程里一切超过 +12 dB 的 item
-/// 在导入后都被静默压小 12 dB（听感上"导入之后变小声了"，且没有任何提示）。
+/// Regression: the `convert_volume` upper bound used to be 4.0 (+12 dB), contradicting its own
+/// comment, so every item above +12 dB silently came in 12 dB quieter.
 #[test]
 fn convert_volume_keeps_the_full_reaper_boost_range() {
     assert!((convert_volume(16.0) - 16.0).abs() < 1e-6);
     assert!((convert_volume(8.0) - 8.0).abs() < 1e-6);
-    // 超出 REAPER 自己的上限（trim x take 可能超过 16）才截断。
+    // Only values beyond REAPER's own limit (trim x take may exceed 16) are clamped.
     assert!((convert_volume(64.0) - 16.0).abs() < 1e-6);
 }
 
 #[test]
 fn convert_volume_keeps_boost_and_inverts_phase_to_amplitude() {
-    // HiFiShifter 增益范围 [0, 4]：0 dB → 1.0、+6 dB → 2.0 原样保留；
-    // 负值（REAPER 相位反转）取绝对值保留响度；超出 +12 dB（4×）截断。
+    // HiFiShifter gain range [0, 4]: 0 dB = 1.0 and +6 dB = 2.0 are kept; negative values (REAPER
+    // phase inversion) take the absolute value; beyond +12 dB (4x) is clamped.
     assert!((convert_volume(1.0) - 1.0).abs() < 1e-6);
     assert!((convert_volume(0.5) - 0.5).abs() < 1e-6);
     assert!((convert_volume(2.0) - 2.0).abs() < 1e-6);
@@ -358,15 +354,15 @@ fn stretch_marker_item_splits_with_leading_segment_at_base_rate() {
 
     assert_eq!(clips.len(), 6, "前导段 + 4 个标记段 + 尾段");
 
-    // 前导段：落在 item 起点，基准速率，源从 SOFFS 起；
-    // 源终点 = 首标记源位置 + 0.05s 段间重叠。
+    // Leading segment: at the item start, base rate, source from SOFFS; source end = first marker
+    // source position + 0.05 s overlap.
     let lead = &clips[0];
     assert!((lead.start_sec - 10.0).abs() < 1e-9);
     assert!((lead.playback_rate - 1.0).abs() < 1e-6);
     assert!((lead.source_start_sec - 0.0).abs() < 1e-9);
     assert!((lead.source_end_sec - 2.10).abs() < 1e-6);
 
-    // 首个标记段：速率 = Δ源/Δtake媒体 ≈ 2.01，源窗口覆盖标记锚点区间。
+    // First marker segment: rate = delta source / delta take media ~ 2.01, covering the anchors.
     let second = &clips[1];
     let expected_rate = (3.902_976_3 - 2.05) / (2.971_878_8 - 2.05);
     assert!((second.playback_rate - expected_rate).abs() < 1e-6);
@@ -375,21 +371,20 @@ fn stretch_marker_item_splits_with_leading_segment_at_base_rate() {
         "源窗口必须锚定标记的绝对源位置（允许段间重叠外扩）"
     );
 
-    // 中间段抽查：压缩段速率 < 1。
+    // Middle segment spot check: a compressed segment has rate < 1.
     let compressed = &clips[2];
     assert!(
         (compressed.playback_rate - (6.240_799_4 - 3.902_976_3) / (8.142_757 - 2.971_878_8)).abs()
             < 1e-6
     );
 
-    // 尾段：基准速率外推，且 clips 链一直铺到 item 末端
-    //（旧实现丢失末标记之后的 25s）。
+    // Tail segment: base rate extrapolated, and the clip chain reaches the item end.
     let tail = clips.last().unwrap();
     assert!((tail.playback_rate - 1.0).abs() < 1e-6);
     let tail_end = tail.start_sec + tail.length_sec;
     assert!((tail_end - (10.0 + 53.18616059322192)).abs() < 1e-9);
 
-    // 段间时间线连续（重叠只发生在相邻段的共享边界上）。
+    // The timeline is continuous between segments (overlap only at shared boundaries).
     for pair in clips.windows(2) {
         let prev_end = pair[0].start_sec + pair[0].length_sec;
         assert!(
@@ -399,14 +394,12 @@ fn stretch_marker_item_splits_with_leading_segment_at_base_rate() {
     }
 }
 
-// ─── Take 包络 → HiFiShifter 参数线 ───
+// ─── Take envelope to HiFiShifter parameter lines ───
 
 #[test]
 fn take_pitch_envelope_samples_in_u_domain_scaled_by_play_rate() {
-    // item length 4s、take rate 0.5 → u 域 0..2。
-    // PITCHENV: (u=0, +1) (u=2, −1) → t=0 → +1、t=2s → 0、t=4s → −1
-    //（u→t 斜率 = 1/rate；旧实现把包络坐标直接当 timeline 时间会挤在
-    // 前 2s 内）。
+    // item length 4 s, take rate 0.5 => u domain 0..2. PITCHENV: (u=0, +1) (u=2, -1) gives
+    // t=0: +1, t=2 s: 0, t=4 s: -1 (u to t slope = 1/rate).
     let mut item = audio_item(0.0, 4.0);
     item.default_take.play_rate = vec![0.5, 1.0, 0.0, -1.0, 0.0, 0.0025];
     item.default_take
@@ -422,9 +415,8 @@ fn take_pitch_envelope_samples_in_u_domain_scaled_by_play_rate() {
 
 #[test]
 fn only_active_take_envelope_is_imported() {
-    // 两个 take 各带 PITCHENV（数值刻意区分：default +1、Alt +5）。
-    // 无 TAKE SEL → 活跃 take = default take → 偏移 +1；
-    // TAKE SEL → 活跃 take = Alt → 偏移 +5。
+    // Two takes each with a PITCHENV (values differ on purpose: default +1, Alt +5). No TAKE SEL:
+    // active = default take, offset +1; TAKE SEL: active = Alt, offset +5.
     let mut item = audio_item(0.0, 2.0);
     item.default_take
         .envelopes
@@ -455,8 +447,8 @@ fn only_active_take_envelope_is_imported() {
 
 #[test]
 fn take_volume_envelope_neutralizes_knob_and_promotes_curve() {
-    // take volume 钮 = 2.0 + 激活 VOLENV（0.5 → 1.5）：
-    // 绝对包络语义 → 钮被取代（gain = trim × 1.0），包络晋升为音量曲线。
+    // take volume knob = 2.0 + active VOLENV (0.5 to 1.5): absolute envelope semantics replace the
+    // knob (gain = trim x 1.0) and the envelope is promoted to the volume curve.
     let mut item = audio_item(0.0, 2.0);
     item.default_take.vol_pan = vec![1.0, 0.0, 2.0, -1.0];
     item.default_take
@@ -474,8 +466,8 @@ fn take_volume_envelope_neutralizes_knob_and_promotes_curve() {
 
 #[test]
 fn inactive_envelopes_are_ignored() {
-    // ACT 0 的 PITCHENV / VOLENV 均忽略：无 pitch 偏移、无音量曲线，
-    // 音量钮照常生效（gain = trim × 钮值）。
+    // PITCHENV / VOLENV with ACT 0 are ignored: no pitch offset, no volume curve; the volume knob
+    // applies as usual (gain = trim x knob).
     let mut item = audio_item(0.0, 2.0);
     item.default_take.vol_pan = vec![1.0, 0.0, 2.0, -1.0];
     item.default_take.envelopes.push(ReaperEnvelope {
@@ -505,20 +497,18 @@ fn take_pan_envelope_promotes_to_pan_curve() {
         .push(env("PANENV", vec![(0.0, -1.0), (2.0, 1.0)]));
 
     let (_, _, curves, _) = run_process_item(&item);
-    // PANENV 输入 -1 → +1（REAPER 语义）→ HS 曲线 +1 → -1。
+    // PANENV input -1 is +1 in REAPER semantics, so the HS curve goes +1 to -1.
     assert!((curve_value_at(&curves, "pan", 0) - 1.0).abs() < 1e-6);
     assert!((curve_value_at(&curves, "pan", 400) + 1.0).abs() < 1e-6);
 }
 
-// ─── 轨道包络（.rpp / TRACK 块）→ 曲线 ───
+// ─── track envelope (.rpp / TRACK block) to curves ───
 
 #[test]
 fn track_envelopes_override_take_and_neutralize_fader() {
-    // 轨道：VOLPAN [0.5, 0.8] + VOLENV2 (2.0 → 1.0) + PANENV2 (0.5)
-    // + MUTEENV 方波门控（1s..3s 静音）。
-    // - VOLENV2 绝对语义 → Track.volume 中性化为 1.0（推子被取代）；
-    // - PANENV2 取代声像钮 → 静态 0.8 抑制，曲线 = -0.5（REAPER 0.5 → HS -0.5）；
-    // - MUTEENV 乘入门控。
+    // Track: VOLPAN [0.5, 0.8] + VOLENV2 (2.0 to 1.0) + PANENV2 (0.5) + MUTEENV square gate (mute
+    // 1 s..3 s). VOLENV2 absolute: Track.volume neutralised to 1.0; PANENV2 replaces the pan knob
+    // (static 0.8 suppressed, curve = -0.5); MUTEENV is multiplied in as a gate.
     let mut data = ReaperData::default();
     data.is_track_data = true;
     let mut track = ReaperTrack::default();
@@ -554,19 +544,19 @@ fn track_envelopes_override_take_and_neutralize_fader() {
     let volume = params.extra_curves.get("volume").unwrap();
     let pan = params.extra_curves.get("pan").unwrap();
     let fp = FRAME_PERIOD;
-    // 音量：包络绝对值（非推子 0.5 的乘积）；末端 = 包络末值 1.0。
+    // Volume: absolute envelope value (not multiplied by fader 0.5); end = last envelope value 1.0.
     assert!((volume[0] - 2.0).abs() < 1e-3);
     assert!((volume[(4.0 / fp) as usize] - 1.0).abs() < 1e-3);
-    // 声像：PANENV2 抑制静态 0.8；REAPER 0.5 在 HS 中是 -0.5。
+    // Pan: PANENV2 suppresses the static 0.8; REAPER 0.5 is -0.5 in HS.
     assert!((pan[0] + 0.5).abs() < 1e-3);
-    // MUTEENV 方波：t∈[1s,3s) 门控 0；t=3s 起恢复。
-    // t=3s 处音量包络本身为 1.25（2→1 线性），门控恢复后 = 1.25。
+    // MUTEENV square: gate 0 for t in [1 s, 3 s), restored from t=3 s, where the volume envelope
+    // itself is 1.25 (2 to 1 linear).
     assert!((volume[(1.0 / fp) as usize] - 0.0).abs() < 1e-3);
     assert!((volume[(2.0 / fp) as usize] - 0.0).abs() < 1e-3);
     assert!((volume[(3.0 / fp) as usize] - 1.25).abs() < 1e-3);
 }
 
-// ─── ENVSEG 轨道包络段（item 剪贴板） ───
+// ─── ENVSEG track envelope segments (item clipboard) ───
 
 fn envseg_data(seg_start: f64, seg_len: f64, points: Vec<(f64, f64)>) -> ReaperData {
     let mut data = ReaperData::default();
@@ -606,21 +596,21 @@ fn run_envseg_import(data: ReaperData) -> crate::state::TrackParamsState {
 
 #[test]
 fn envseg_clipboard_segment_imports_to_target_track_curves() {
-    // <ENVSEG VOLENV2 SEG_RANGE 10 2 ...>，段内相对点 (0, 0.8) (2, 0.4)。
-    // M1（段内相对）：项目位置 = seg_range[0] + PT → t=10..12s。
+    // <ENVSEG VOLENV2 SEG_RANGE 10 2 ...> with segment-relative points (0, 0.8) (2, 0.4).
+    // M1 (segment-relative): project position = seg_range[0] + PT, t=10..12 s.
     let params = run_envseg_import(envseg_data(10.0, 2.0, vec![(0.0, 0.8), (2.0, 0.4)]));
     let volume = params.extra_curves.get("volume").unwrap();
     let fp = FRAME_PERIOD;
     assert!((volume[(10.0 / fp) as usize] - 0.8).abs() < 1e-3);
     assert!((volume[(12.0 / fp) as usize] - 0.4).abs() < 1e-3);
-    // 段外为默认（1.0）。
+    // Outside the segment: default (1.0).
     assert!((volume[(5.0 / fp) as usize] - 1.0).abs() < 1e-6);
 }
 
 #[test]
 fn envseg_absolute_points_fall_back_to_absolute_interpretation() {
-    // seg_range[0]=10 且所有点 ≥ 10（相对解释下不可能出现的形态）→
-    // M2 判别：点为绝对工程秒，相对化后段同样落在 t=10..12s。
+    // seg_range[0]=10 with all points >= 10 (impossible under the relative reading): M2 picks
+    // absolute project seconds, and the segment lands at t=10..12 s after relativising.
     let params = run_envseg_import(envseg_data(10.0, 2.0, vec![(10.0, 0.8), (12.0, 0.4)]));
     let volume = params.extra_curves.get("volume").unwrap();
     let fp = FRAME_PERIOD;
@@ -630,12 +620,10 @@ fn envseg_absolute_points_fall_back_to_absolute_interpretation() {
 
 #[test]
 fn envseg_native_dual_timebase_multitrack_imports_aligned() {
-    // 原生多轨形态（ClipboardData/20260908-025849）：
-    // - SEG_RANGE = [起秒, 终秒, 起QN, 终QN]（第二字段为终点）；
-    // - PT 为工程绝对秒；
-    // - 各轨 clip 位置不共享时间范围（轨 1 在 0、轨 2 在 77）。
-    // 粘贴对齐（首个位置 → 光标 10s）后：轨 2 的包络必须仍与其 item
-    // 同步（87..90.824），不得被相对解释拉回光标附近。
+    // Native multi-track form: SEG_RANGE = [start s, end s, start QN, end QN] (second field is the
+    // end), PT in project-absolute seconds, clips of different tracks do not share a time range
+    // (track 1 at 0, track 2 at 77). After paste alignment (first position to cursor 10 s) the
+    // track 2 envelope must still follow its item (87..90.824), not be pulled to the cursor.
     let mut data = ReaperData::default();
     data.is_track_data = false;
     data.track_offsets = vec![0, 1];
@@ -686,7 +674,7 @@ fn envseg_native_dual_timebase_multitrack_imports_aligned() {
     )
     .unwrap();
     let fp = FRAME_PERIOD;
-    // item 落点：轨 1 → 10..12；轨 2 → 87..90.824（首个位置对齐光标）。
+    // Item landing: track 1 at 10..12; track 2 at 87..90.824 (first position aligned to cursor).
     let clip_t1 = result
         .timeline
         .clips
@@ -707,15 +695,14 @@ fn envseg_native_dual_timebase_multitrack_imports_aligned() {
     assert!((volume_t1[(10.0 / fp) as usize] - 0.5).abs() < 1e-3);
     assert!((volume_t1[(12.0 / fp) as usize] - 1.5).abs() < 1e-3);
 
-    // 关键：轨 2 的包络必须落在 item 范围内（87..90.824），而不是被
-    // 相对解释拉到光标附近。
+    // Key: the track 2 envelope must land inside the item range (87..90.824), not near the cursor.
     let params_t2 = result.timeline.params_by_root_track.get("track_2").unwrap();
     let volume_t2 = params_t2.extra_curves.get("volume").unwrap();
     assert!(
         (volume_t2[(87.0 / fp) as usize] - 0.5).abs() < 1e-3,
         "轨 2 包络起点 = item 起点"
     );
-    // 段末（80.824+10 = 90.824s）为端点值 1.5；t=90 处为线性中间值 ≈1.284。
+    // Segment end (80.824+10 = 90.824 s) has endpoint value 1.5; t=90 is a linear middle ~1.284.
     let end_frame = (90.824479166667f64 / fp).floor() as usize;
     assert!(
         (volume_t2[end_frame] - 1.5).abs() < 5e-3,

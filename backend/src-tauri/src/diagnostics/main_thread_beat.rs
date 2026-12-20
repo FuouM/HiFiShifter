@@ -1,39 +1,6 @@
-//! 主线程心跳与「当前同步命令」。
+//! Main-thread heartbeat and the current synchronous command, reported when the pump hangs.
 //!
-//! # 它解决什么
-//!
-//! 崩溃现场（2026-12-05）能证明的只有一件事：日志在 `[collect_clips_needing_render]`
-//! 之后**整整齐齐地断掉**，之后 23 秒没有任何输出。但「最后一条日志是谁打的」
-//! 不等于「主线程当时在跑什么」—— 后者可能是：
-//!
-//! - 一条同步 Tauri 命令（在 WebView IPC 线程内联执行，而那条线程就是消息泵）；
-//! - 一次锁等待（自死锁）；
-//! - 一次 O(clips) 的同步遍历。
-//!
-//! 三者的处置完全不同，而日志一个字都没说。本模块补上这一句：**主线程停止
-//! 响应时，它在跑哪条命令、停了多久、当时的日志尾巴是什么**。
-//!
-//! # 为什么用 `run_on_main_thread` 而不是定时器
-//!
-//! 后端没有"主线程定时器"这种东西，但 `run_on_main_thread` 会把一个闭包投递到
-//! 事件循环：主线程在跑消息泵，闭包就会被执行；主线程被占住，闭包就**排在那里不动**。
-//! 「投递了却没执行」因此是一个精确的、不需要任何协作的存活判据。
-//!
-//! # 为什么落盘
-//!
-//! 主线程永久阻塞之后进程会被任务管理器杀掉。只打一行 `log::error!` 依赖 tee 线程
-//! 及时刷盘；而一份独立的 `hang-<时间戳>.txt` 把日志尾巴一起抄走，即使之后日志被
-//! 轮转覆盖，现场也还在。
-//!
-//! # 与前端看门狗的分工
-//!
-//! | `ui.hang.forensic`（前端） | `[main-thread] unresponsive`（本模块） | 结论 |
-//! |---|---|---|
-//! | 有 | 无 | 前端 JS 卡死，Rust 主线程健康 |
-//! | 无 | 有 | Rust 主线程卡死（IPC 线程被业务代码占住 / 死锁） |
-//! | 有 | 有 | 两边互相等 |
-//!
-//! 2026-12-05 那次**无法区分**前两种 —— 这正是本模块存在的理由。
+//! Design notes: docs/backend/src-tauri/diagnostics/main_thread_beat.md
 
 use hifishifter_kernel::sync::{MutexExt, RwLockExt};
 use std::cell::Cell;
@@ -42,31 +9,23 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::RwLock;
 use std::time::{Duration, Instant};
 
-/// 心跳投递间隔：主线程每 250 ms 应该跑掉一个闭包。
+/// Heartbeat interval: the main thread should run one posted closure every 250 ms.
 const BEAT_INTERVAL: Duration = Duration::from_millis(250);
 
-/// 判定窗口：投递之后等这么久还没执行，就认为主线程没在跑消息泵。
+/// Verdict window: a posted beat still unexecuted after this long means the pump is stuck.
 ///
-/// 【为什么是 1.5 s 而不是 5 s】Windows 判定「停止与 Windows 交互」大约在 5 s；
-/// 本仓对单次同步工作的纪律是「单片 ≤ 8 ms」。1.5 s 比任何合法任务高两个数量级，
-/// 又比系统阈值低三倍 —— 落在这个窗口里的记录一定是真事件。
-///
-/// 【为什么不是 250 ms】系统文件对话框、GPU 驱动首次初始化等路径会让事件循环
-/// 短暂停顿。1.5 s 把这类正常停顿挡在外面，避免「诊断信息说谎」。
+/// Why 1.5 s: see "`HANG_GRACE`" in the design notes.
 const HANG_GRACE: Duration = Duration::from_millis(1500);
 
-/// 启动期的判定窗口：进程启动后的前 10 秒用 6 秒，之后回到 1.5 秒。
+/// Startup verdict window: 6 s during the first 10 s of the process, 1.5 s afterwards.
 ///
-/// 【为什么启动期要单独一档】启动时会同时建三个模型会话并做一次 ARA 异步源读取
-/// （现场 2.0–2.3 s），这些是**已知的**长任务，不是挂起。旧实现用固定的 1.5 s，
-/// 于是正常启动也会写一份 hang-*.txt —— 那份文件描述的是一件正常的事，却让
-/// "有没有真的挂起"这个判据失效。
+/// Startup runs known long tasks (model sessions, ARA source read); see the design notes.
 const STARTUP_GRACE: Duration = Duration::from_millis(6000);
 
-/// 进程启动后的启动期长度。
+/// Length of the startup period after process start.
 const STARTUP_WINDOW_MS: u64 = 10_000;
 
-/// 本轮 watchdog 该等多久（见 STARTUP_GRACE）。
+/// How long this watchdog round waits (see `STARTUP_GRACE`).
 fn grace() -> Duration {
     if elapsed_ms() < STARTUP_WINDOW_MS {
         STARTUP_GRACE
@@ -75,45 +34,27 @@ fn grace() -> Duration {
     }
 }
 
-/// 恢复后的静默间隔：给主线程一点时间把手上的活收尾，再继续下一轮监控。
+/// Quiet interval after recovery, so the main thread can finish its work before the next round.
 const RECOVER_SETTLE: Duration = Duration::from_millis(500);
 
-/// 存活心跳的打印间隔。
-///
-/// 【为什么需要它】上一轮现场最要命的一点是**无法区分**两种沉默：
-///
-/// - Rust 消息泵停了（真的挂起）⇒ 心跳消失，转储文件出现；
-/// - Rust 好好的，只是前端不再发命令（WebView 侧卡住）⇒ 心跳继续。
-///
-/// 两者在日志里都表现为"日志断掉"。每 30 秒一行的 `alive` 读数让这两者立刻可分，
-/// 而它的代价是每分钟两行 —— 比一次无法归因的崩溃便宜得多。
+/// Interval of the `alive` log line, which tells a stopped pump from a silent frontend.
 const ALIVE_LOG_INTERVAL: Duration = Duration::from_secs(30);
 
-/// 落盘时抄走的日志尾巴长度（字节）。
+/// Length of the log tail copied into the dump file (bytes).
 const LOG_TAIL_BYTES: u64 = 64 * 1024;
 
-/// 主线程已执行的心跳数。
+/// Beats executed by the main thread.
 static MAIN_BEAT: AtomicU64 = AtomicU64::new(0);
-/// 已投递的心跳数（含尚未执行的）。
+/// Beats posted so far (including unexecuted ones).
 static MAIN_BEAT_TARGET: AtomicU64 = AtomicU64::new(0);
 
-/// 当前正在执行的**同步**命令（`None` = 没有命令在跑）。
+/// The synchronous command currently running (`None` = no command running).
 ///
-/// 【为什么是 `RwLock<Option<String>>` 而不是一个原子 id】命令名是 `&str` 入参，
-/// 要变成跨线程可读的整数就得先做一张名字表 —— 那张表要么手工维护（迟早与
-/// 命令清单分叉），要么在热路径上加锁。直接存名字、并且**只在名字变化时**分配，
-/// 既没有表也没有持续分配。
+/// Stores the name and allocates only when it changes; see the design notes.
 static CURRENT_COMMAND: RwLock<Option<String>> = RwLock::new(None);
 
-// ── 消息泵线程的"步骤"信标 ───────────────────────────────────────────
-//
-// 【为什么命令名还不够】`CURRENT_COMMAND` 只回答"哪条命令"，回答不了"卡在这条命令的
-// 哪一步"。而现场最常见的一步恰恰是**等一把锁**：那时命令名一直不变，命令名本身
-// 没有信息量。下面这组原子量把"我现在走到哪一步了"记下来，转储时就能直接读出
-// "卡在 wait.timeline 已经 12.3 秒"。
-//
-// 【为什么只认消息泵线程】`mark_stage` 由多个命令调用，而 `handle_update_timeline`
-// 之类跑在别的线程上。用安装时记下的线程 id 过滤，信标才不会被别的线程改写。
+// Stage beacon of the message pump thread: records which step the pump is in.
+// Only the pump thread may write it (filtered by thread id); see the design notes.
 pub const STAGE_IDLE: u64 = 0;
 pub const STAGE_COMMAND: u64 = 1;
 pub const STAGE_LOG_FLUSH: u64 = 2;
@@ -133,17 +74,15 @@ fn on_main_thread() -> bool {
         .is_some_and(|id| *id == std::thread::current().id())
 }
 
-/// 把"当前线程就是消息泵"装进进程级状态（**仅测试**）。
+/// Marks the current thread as the message pump (tests only).
 ///
-/// 【为什么需要】`enter_command` / `mark_stage` 只认泵线程，而测试进程里从未
-/// `install` 过 —— 没有这个入口，那两条路径在单测里永远是空操作，等于没测。
-/// `OnceLock` 只能写一次，因此**只有一个测试**可以使用它（见下面的合并说明）。
+/// `OnceLock` is write-once, so only one test may use it.
 #[cfg(test)]
 pub(crate) fn install_pump_thread_for_tests() {
     let _ = MAIN_THREAD.set(std::thread::current().id());
 }
 
-/// 记录消息泵线程当前所处的步骤（其它线程调用是空操作）。
+/// Records the step the pump thread is in (no-op on other threads).
 pub fn mark_stage(stage: u64) {
     if !on_main_thread() {
         return;
@@ -152,8 +91,8 @@ pub fn mark_stage(stage: u64) {
     STAGE.store(stage, Ordering::Release);
 }
 
-/// 步骤 id 的可读名字。表是**手写**的：新增一个步骤而忘记起名，转储里会出现
-/// `unknown`，那比悄悄错位要好。
+/// Readable name of a stage id. The table is hand-written: a stage without a name shows
+/// up as `unknown` in the dump.
 pub fn stage_name(stage: u64) -> &'static str {
     match stage {
         STAGE_IDLE => "idle",
@@ -163,34 +102,24 @@ pub fn stage_name(stage: u64) -> &'static str {
     }
 }
 
-/// 单条同步命令的"单片预算"。超过它就是"窗口这一帧没画出来"。
-///
-/// 【为什么是 8 ms】仓库对同步工作的纪律是"单片 ≤ 8 ms"（见 [`HANG_GRACE`] 的说明：
-/// 1.5 s 的判定窗口比任何合法任务高两个数量级）。8 ms 是 60 fps 的一帧。
+/// Per-slice budget of one synchronous command: 8 ms, one frame at 60 fps.
 const SLOW_COMMAND: Duration = Duration::from_millis(8);
 
-/// 同一条命令的慢读数最短重复间隔。
-///
-/// 【为什么要限流】`get_param_frames` 这类命令在拖拽期间每秒跑 30 次，逐次告警会
-/// 把现场淹掉 —— 而这条读数的用途恰恰是"在淹没之前找到那一条"。
+/// Minimum repeat interval of the slow reading for one command (rate limit; commands
+/// like `get_param_frames` run 30 times per second while dragging).
 const SLOW_REPORT_INTERVAL: Duration = Duration::from_secs(1);
 
-/// 上一条慢读数（按命令名去重）。只在真的超预算时才会被取到，属于冷路径。
+/// Last slow reading (deduplicated by command name). Cold path: only taken when over budget.
 static SLOW_REPORT: std::sync::Mutex<Option<(String, Instant)>> = std::sync::Mutex::new(None);
 
 thread_local! {
-    /// 本线程累计花在“等用户”的模态对话框上的纳秒数。
-    ///
-    /// 【为什么按线程】`guard_command` 的计时是线程局部的；`spawn_blocking` 的
-    /// 对话框守卫也只影响它自己那条阻塞线程。
+    /// Nanoseconds this thread spent in modal dialogs waiting for the user.
+    /// Per thread because `guard_command` timing is thread-local.
     static EXTERNAL_WAIT_NS: Cell<u64> = const { Cell::new(0) };
 }
 
-/// 一次“等用户”的 RAII 作用域（模态文件对话框）。
-///
-/// 【为什么要把这段从慢命令计时里扣掉】`open_vocalshifter_dialog` 的 6505 ms
-/// 不是主线程被占，而是对话框开着等用户选文件。把它记成 `[main-thread] slow
-/// sync command` 是一条假读数（它甚至不在主线程：命令跑在 spawn_blocking）。
+/// RAII scope of a "waiting for the user" period (modal file dialog). Its duration is
+/// subtracted from slow-command timing; see the design notes.
 pub struct ExternalWaitScope {
     started: Instant,
 }
@@ -210,19 +139,14 @@ impl Drop for ExternalWaitScope {
     }
 }
 
-/// 本线程累计的外部等待（纳秒）。`guard_command` 用调用前后的差值扣掉。
+/// External wait accumulated on this thread (ns); `guard_command` subtracts the delta.
 pub(crate) fn external_wait_nanos() -> u64 {
     EXTERNAL_WAIT_NS.with(Cell::get)
 }
 
-/// 记录一条"同步命令超过了单片预算"的读数。
-///
-/// 【为什么值得一条读数】同步命令内联跑在窗口消息泵线程上，而"它到底花了多久"
-/// 此前完全没有观测：现场只看到日志断掉，看不到是哪一条把泵按住了。
+/// Logs a reading when a synchronous command exceeded the per-slice budget.
 pub fn note_slow_command(name: &str, elapsed: Duration) {
-    // 【只报真正的消息泵线程】`guard_command` 也包着 `spawn_blocking` 里的命令
-    // （例如模态文件对话框 `open_vocalshifter_dialog` 6505 ms）。那条线程不是主
-    // 线程，把它写成 `[main-thread] slow sync command` 是一条假读数。
+    // Report only the real pump thread: `guard_command` also wraps `spawn_blocking` commands.
     if !on_main_thread() {
         return;
     }
@@ -246,27 +170,25 @@ pub fn note_slow_command(name: &str, elapsed: Duration) {
     );
 }
 
-/// 当前步骤与它已经持续了多久（毫秒）。
+/// Current stage and how long it has lasted (ms).
 fn current_stage() -> (u64, u64) {
     let stage = STAGE.load(Ordering::Acquire);
     let started = STAGE_STARTED_MS.load(Ordering::Relaxed);
     (stage, elapsed_ms().saturating_sub(started))
 }
 
-/// 记录「一条同步命令开始执行」。
+/// Records that a synchronous command started.
 ///
-/// 由 `commands::common::guard_command` 在进入命令体之前调用 —— 那里是全仓同步
-/// 命令的唯一入口，因此「当前命令」这件事只有一处写入者。
+/// Called by `commands::common::guard_command` before the command body: the single
+/// entry of all synchronous commands, so "current command" has one writer.
 pub fn enter_command(name: &str) {
-    // 【为什么只认消息泵线程】`async` 命令把命令体交给阻塞线程池，但 `guarded` 仍然
-    // 会走到这里。若不加过滤，一条后台命令会把泵线程上**真正**正在跑的那条覆盖掉，
-    // 挂起转储就会指错命令。泵线程以外的进入/离开一律忽略。
+    // Pump thread only: a background command must not overwrite the one really running.
     if !on_main_thread() {
         return;
     }
     {
         let guard = CURRENT_COMMAND.read_or_recover();
-        // 连续的同一条命令（30 Hz 的 get_playback_state）一次分配都不做。
+        // Repeated identical command (30 Hz `get_playback_state`): no allocation.
         if guard.as_deref() == Some(name) {
             return;
         }
@@ -277,7 +199,7 @@ pub fn enter_command(name: &str) {
     mark_stage(STAGE_COMMAND);
 }
 
-/// 记录「一条同步命令执行完毕」（panic 路径也必须调用）。
+/// Records that a synchronous command finished (must also be called on the panic path).
 pub fn leave_command() {
     if !on_main_thread() {
         return;
@@ -290,18 +212,16 @@ pub fn leave_command() {
     mark_stage(STAGE_IDLE);
 }
 
-/// 当前命令名；没有命令在跑时返回 `idle`。
+/// Current command name, or `idle` when none is running.
 pub fn current_command_name() -> String {
     let guard = CURRENT_COMMAND.read_or_recover();
     guard.clone().unwrap_or_else(|| "idle".to_string())
 }
 
-/// 安装主线程监控线程。
-///
-/// 【为什么是 `&AppHandle` 而不是全局单例】监控线程要投递闭包，必须持有可克隆的
-/// 句柄；把它藏在全局里会让测试无法构造，也会让「只装一次」变成一条不成文的约定。
+/// Installs the main-thread watchdog thread. Takes `&AppHandle` instead of a global so it
+/// can be constructed in tests.
 pub fn install(app: &tauri::AppHandle) {
-    // 安装发生在 `setup` 里，也就是消息泵线程上 —— 这正是我们要盯的那条线程。
+    // Runs inside `setup`, i.e. on the pump thread, which is the thread to watch.
     let _ = MAIN_THREAD.set(std::thread::current().id());
     let handle = app.clone();
     match std::thread::Builder::new()
@@ -314,17 +234,14 @@ pub fn install(app: &tauri::AppHandle) {
             HANG_GRACE.as_millis(),
             STARTUP_GRACE.as_millis()
         ),
-        // 装不上不该影响启动：没有监控的后果是"下次崩溃仍然没有证据"，
-        // 而不是"程序不能跑"。
+        // A failed install must not block startup: the cost is only missing evidence.
         Err(error) => log::warn!("[main-thread] watchdog not installed: {error}"),
     }
 }
 
 fn watch_loop(app: tauri::AppHandle) {
     let mut last_alive = Instant::now();
-    // 【为什么连续三次才写】单次未推进可能是事件循环正在处理一个合法的长任务
-    // （模型会话构建、一次大的 IPC）；连续三轮（约 3 个 grace 窗口）仍未推进，
-    // 才是"卡住"的证据。转储是给人看的现场，宁可晚两个窗口，也不要多一份假文件。
+    // Write a dump only after three consecutive stalled rounds, to avoid false files.
     let mut stalled_since: Option<Instant> = None;
     let mut stalled_rounds = 0u32;
     loop {
@@ -333,15 +250,14 @@ fn watch_loop(app: tauri::AppHandle) {
             MAIN_BEAT.fetch_add(1, Ordering::Release);
         });
         if posted.is_err() {
-            // 事件循环已经关掉了（正常退出路径）：监控到此为止。
+            // Event loop closed (normal exit): stop watching.
             return;
         }
         std::thread::sleep(grace());
         if MAIN_BEAT.load(Ordering::Acquire) >= target {
             stalled_since = None;
             stalled_rounds = 0;
-            // 主线程活着：每 [`ALIVE_LOG_INTERVAL`] 留一行读数。日志里这一行的**消失**
-            // 与 `hang-*.txt` 的**出现**是两种完全不同的故障，而此前它们同形。
+            // Main thread alive: leave one reading every `ALIVE_LOG_INTERVAL`.
             if last_alive.elapsed() >= ALIVE_LOG_INTERVAL {
                 last_alive = Instant::now();
                 let (stage, stage_ms) = current_stage();
@@ -369,10 +285,8 @@ fn watch_loop(app: tauri::AppHandle) {
         let started = stalled_since.unwrap_or_else(Instant::now);
         let command = current_command_name();
         let (stage, stage_ms) = current_stage();
-        // 【顺序不可交换：先落盘，后写日志】日志系统本身可能就是凶手 —— 一条
-        // `log::error!` 阻塞在写入器上，会让这份唯一的现场永远写不出来。
-        // 2026-12-05 03:48 那次就是这样：`hang-*.txt` 0 份、`[main-thread]` 0 行，
-        // 而进程确实被 Windows 判定为 Application Hang。
+        // Do not reorder: write the dump first, log second. The logger itself may be the
+        // culprit, and a blocked `log::error!` would keep the dump from ever being written.
         let dumped = write_hang_dump(&command, stage, stage_ms);
         log::error!(
             "[main-thread] unresponsive for >{}ms while command={} stage={} ({}ms){}",
@@ -383,7 +297,7 @@ fn watch_loop(app: tauri::AppHandle) {
             if dumped { "" } else { " [dump failed]" }
         );
 
-        // 等它恢复：每秒看一眼，不刷屏（一次 30 s 的挂起只留两行）。
+        // Wait for recovery, polling once per second so a long hang leaves only two lines.
         while MAIN_BEAT.load(Ordering::Acquire) < target {
             std::thread::sleep(Duration::from_secs(1));
         }
@@ -396,16 +310,13 @@ fn watch_loop(app: tauri::AppHandle) {
     }
 }
 
-/// 把「主线程挂了 + 当时在跑什么 + 日志尾巴」写成一份独立文件。
-///
-/// 【为什么要抄日志尾巴】日志文件会在下次启动时轮转、会被 5 份上限挤掉；
-/// 而这份 dump 与日志同目录、文件名带时间戳，用户报 bug 时可以直接带走。
+/// Writes "main thread hung + what it was running + log tail" to a standalone file that
+/// outlives log rotation.
 fn write_hang_dump(command: &str, stage: u64, stage_ms: u64) -> bool {
     let Some(dir) = crate::logging::log_dir() else {
         return false;
     };
-    // 【为什么是 try_flush 而不是 flush】写入器可能正被某个卡住的线程持有 ——
-    // 而"写入器被卡住"恰恰是我们要报告的情形之一。等它等于永远不写。
+    // try_flush, not flush: the writer may be held by the stuck thread itself.
     crate::logging::try_flush_logs();
     let now = chrono::Local::now();
     let path = dir.join(format!("hang-{}.txt", now.format("%Y%m%d-%H%M%S")));
@@ -419,7 +330,7 @@ fn write_hang_dump(command: &str, stage: u64, stage_ms: u64) -> bool {
     body.push_str(&format!("at: {}\n", now.format("%Y-%m-%d %H:%M:%S%.3f")));
     body.push_str(&format!("pid: {}\n", std::process::id()));
     body.push_str(&format!("command: {command}\n"));
-    // 这一行是本次调查的**主要产出**：命令名回答"哪条命令"，步骤回答"卡在哪一步"。
+    // The main product of the investigation: the command names which command, the stage which step.
     body.push_str(&format!(
         "stage: {stage} ({}) for {stage_ms}ms\n",
         stage_name(stage)
@@ -434,8 +345,7 @@ fn write_hang_dump(command: &str, stage: u64, stage_ms: u64) -> bool {
         MAIN_BEAT.load(Ordering::Acquire),
         MAIN_BEAT_TARGET.load(Ordering::Acquire)
     ));
-    // 队列顶在上限、丢弃计数还在涨 ⇒ "日志系统跟不上"本身就是现场的一部分；
-    // 队列是空的 ⇒ 日志写入没有积压，问题在别处。这一行是这两者的唯一分界。
+    // Queue at cap and drops growing: logging could not keep up. Empty queue: look elsewhere.
     let (queue_depth, dropped) = crate::logging::queue_stats();
     body.push_str(&format!(
         "log queue: depth={queue_depth} dropped={dropped}\n"
@@ -456,8 +366,7 @@ fn write_hang_dump(command: &str, stage: u64, stage_ms: u64) -> bool {
     }
 }
 
-/// 读当前日志文件的最后 `limit` 字节（可能从一行的中间开始，这是有意的：
-/// 半行也比丢掉整段强）。
+/// Reads the last `limit` bytes of the current log file (may start mid-line on purpose).
 fn read_log_tail(limit: u64) -> std::io::Result<String> {
     let Some(path) = crate::logging::log_file() else {
         return Ok("<file logging disabled>\n".to_string());
@@ -476,29 +385,26 @@ fn read_log_tail(limit: u64) -> std::io::Result<String> {
 mod tests {
     use super::*;
 
-    /// 命令归因与步骤信标**只认消息泵线程**。
+    /// Command attribution and stage beacon only accept the message pump thread.
     ///
-    /// 【为什么合成一个测试】`MAIN_THREAD` 是进程级 `OnceLock`，只能写一次；
-    /// 而测试默认并行跑。拆成两个测试就会互相把对方的"泵线程"判成后台线程。
+    /// One test only: `MAIN_THREAD` is a write-once process-wide `OnceLock`.
     #[test]
     fn commands_and_stages_are_tracked_only_on_the_pump_thread() {
         install_pump_thread_for_tests();
         enter_command("set_clip_state");
         assert_eq!(current_command_name(), "set_clip_state");
         assert_eq!(current_stage().0, STAGE_COMMAND);
-        // 同一条命令重复进入不改变结果（也避免持续分配）。
+        // Re-entering the same command changes nothing.
         enter_command("set_clip_state");
         assert_eq!(current_command_name(), "set_clip_state");
         leave_command();
         assert_eq!(current_command_name(), "idle");
         assert_eq!(current_stage().0, STAGE_IDLE);
-        // 重复离开是幂等的：panic 路径与正常路径都可能各调一次。
+        // Leaving twice is idempotent: the panic and normal paths may each call it.
         leave_command();
         assert_eq!(current_command_name(), "idle");
 
-        // 【关键的一半】别的线程不得改写这两样。`async` 命令把命令体交给阻塞线程池，
-        // 但 `guarded` 仍然会走 `enter_command` —— 不过滤就会把泵线程上真正在跑的
-        // 那条命令覆盖掉，挂起转储于是指向一个从未在泵线程上发生过的命令。
+        // Other threads must not overwrite the command or stage.
         std::thread::spawn(|| {
             enter_command("from_a_worker");
             mark_stage(STAGE_LOG_FLUSH);
@@ -509,8 +415,7 @@ mod tests {
         assert_eq!(current_command_name(), "idle");
         assert_eq!(current_stage().0, STAGE_IDLE);
 
-        // 【不要再把阻塞池上的命令写成主线程慢命令】async 命令的 guard_command 在
-        // spawn_blocking 线程里跑；note_slow_command 必须先判 on_main_thread。
+        // Blocking-pool commands must not be reported as main-thread slow commands.
         if let Some((_, at)) = SLOW_REPORT.lock_or_recover().take() {
             let _ = at;
         }
@@ -523,7 +428,7 @@ mod tests {
         );
     }
 
-    /// 步骤 id 必须都有名字。新增步骤而忘记起名，转储里会出现 `unknown`。
+    /// Every stage id must have a name.
     #[test]
     fn every_stage_has_a_name() {
         for stage in [STAGE_IDLE, STAGE_COMMAND, STAGE_LOG_FLUSH] {

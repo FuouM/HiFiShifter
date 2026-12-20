@@ -34,9 +34,9 @@ fn multi_take_export_preserves_combined_rates_and_nonzero_active_index() {
             .iter_mut()
             .find(|clip| clip.id == clip_id)
             .unwrap();
-        // takes = [Rates(1.0), Second(1.0)]；随后把 Clip 级倍率设为 2.0，
-        // 并给第二个 take 自身速率 1.5（组合有效速率 3.0），再把 active
-        // 切到第二个 take —— 覆盖“active 非首位 + 非 1 速率”的导出路径。
+        // takes = [Rates(1.0), Second(1.0)]; then clip rate 2.0, second take rate 1.5
+        // (combined 3.0), and active switched to the second take: covers the export path
+        // "active not first + non-1 rate".
         let mut second = clip.active_take().clone();
         second.id = "test_take_second".to_string();
         second.name = "Second".to_string();
@@ -56,16 +56,16 @@ fn multi_take_export_preserves_combined_rates_and_nonzero_active_index() {
     assert_eq!(export.exported_clip_count, 1);
     let parsed = parse_clipboard_bytes(&export.bytes).expect("parse exported clipboard");
     let item = &parsed.tracks[0].items[0];
-    // active take（Second）作为 default take：PLAYRATE = clip 级 × take 自身。
+    // The active take (Second) is the default take: PLAYRATE = clip rate x take rate.
     assert_eq!(item.default_take.name, "Second");
     assert!((item.default_take.play_rate[0] - 3.0).abs() < 1e-9);
-    // 显式 TAKE 块只含非 active 的第一个 take，且不打 SEL 标记。
+    // The explicit TAKE block holds only the first non-active take, without a SEL mark.
     assert_eq!(item.takes.len(), 1);
     assert_eq!(item.takes[0].name, "Rates");
     assert!((item.takes[0].play_rate[0] - 2.0).abs() < 1e-9);
     assert!(!item.takes[0].selected);
 
-    // ── 往返：重新导入后 take 集合、active 选择与组合速率保持一致 ──
+    // -- round trip: after re-import the take set, active choice and combined rate match --
     let active_default_rate = item.default_take.play_rate[0];
     let explicit_names: Vec<&str> = item.takes.iter().map(|t| t.name.as_str()).collect();
     assert_eq!(explicit_names, vec!["Rates"]);

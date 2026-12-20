@@ -42,16 +42,15 @@ fn explicit_save_format_validates_and_completes_extensions() {
 
 #[test]
 fn a_missing_save_format_offers_every_project_format() {
-    // 普通保存 / 另存为不预设格式：对话框必须列出全部可保存类型。
-    // macOS 的 NSSavePanel 没有"文件类型"下拉框，但 rfd 会把所有过滤器的扩展名
-    // 合并进 allowedFileTypes，因此三项都可达。
+    // Plain save / save-as presets no format: the dialog must list every savable type
+    // (rfd merges all filter extensions into allowedFileTypes, so all three are reachable).
     let filters = project_save_filters(None);
     assert_eq!(filters.len(), 3);
     assert_eq!(filters[0], ("HiFiShifter Project", &["hshp", "hsp"][..]));
     assert_eq!(filters[1], ("JSON Project", &["json"][..]));
     assert_eq!(filters[2], ("Archive Zip", &["zip"][..]));
 
-    // 缺省 = 不锁定格式，最终由所选路径的扩展名决定。
+    // Default = format not locked; the chosen path's extension decides.
     assert_eq!(resolve_save_dialog_format(None), Ok(None));
     assert_eq!(
         resolve_save_dialog_format(Some("json")),
@@ -61,7 +60,7 @@ fn a_missing_save_format_offers_every_project_format() {
         resolve_save_dialog_format(Some(" ZIP ")),
         Ok(Some(ProjectSaveFormat::Zip))
     );
-    // 未知格式仍是硬错误，不能悄悄退化成 `.hshp`。
+    // An unknown format stays a hard error; it must not silently fall back to `.hshp`.
     assert_eq!(resolve_save_dialog_format(Some("wav")), Err(()));
 }
 
@@ -75,10 +74,11 @@ fn an_explicit_save_format_keeps_a_single_filter() {
 
 #[test]
 fn zip_archive_embeds_undo_history_next_to_the_project_file() {
-    // 另存为 zip 时，操作记录必须打进压缩包内、与内嵌工程文件同级
-    // （`<工程名>.hshp-UNDO`），而不是留在压缩包外面。
+    // Save-as zip: the undo history goes inside the archive next to the embedded project file
+    // (`<name>.hshp-UNDO`), not outside it.
     let state = AppState::default();
-    // 工程级开关（默认开启；显式置位以锁定语义）决定是否写出 UNDO 数据。
+    // The per-project switch (default on; set explicitly to pin the semantics) decides whether
+    // UNDO data is written.
     {
         let mut p = state.project.lock_or_recover();
         p.save_undo_history = true;
@@ -97,8 +97,8 @@ fn zip_archive_embeds_undo_history_next_to_the_project_file() {
     let file = std::fs::File::open(&zip_path).expect("open zip");
     let mut archive = zip::ZipArchive::new(file).expect("zip archive");
     let names: Vec<String> = (0..archive.len())
-        // zip 9 起 `ZipFile::name()` 返回 `Result<Cow<str>, ZipError>`
-        // （文件名解码可能失败），不再是无条件 `&str`。
+        // Since zip 9, `ZipFile::name()` returns `Result<Cow<str>, ZipError>` (name decoding
+        // can fail), not a plain `&str`.
         .filter_map(|index| {
             archive
                 .by_index(index)

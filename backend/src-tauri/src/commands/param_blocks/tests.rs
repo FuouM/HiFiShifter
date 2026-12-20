@@ -29,7 +29,7 @@ fn analysis(source_digest: String) -> TakeSyllableAnalysis {
     }
 }
 
-/// 一条 root 轨道 + 一条带源路径的 Clip，**还没有**音节分析。
+/// One root track plus one clip with a source path and **no** syllable analysis yet.
 fn state_without_analysis() -> (AppState, String, String, String) {
     let state = AppState::default();
     let root = {
@@ -55,7 +55,8 @@ fn state_without_analysis() -> (AppState, String, String, String) {
     (state, root, clip_id, take_id)
 }
 
-/// 同上，并把分析结果写进 active take（摘要按真实素材算，与命令层同源）。
+/// Same, with the analysis written into the active take (digest from real material, as in
+/// the command layer).
 fn state_with_clip() -> (AppState, String, String, String) {
     let (state, root, clip_id, take_id) = state_without_analysis();
     {
@@ -72,7 +73,7 @@ fn state_with_clip() -> (AppState, String, String, String) {
     (state, root, clip_id, take_id)
 }
 
-/// 打一个撤销点（快照 = 当前时间线）。
+/// Push an undo point (snapshot = current timeline).
 fn checkpoint(state: &AppState) {
     let timeline = state.timeline.lock().unwrap();
     state.checkpoint_block_layout(&timeline);
@@ -86,7 +87,7 @@ fn param_block_view_of(state: &AppState, root: &str) -> Option<ParamBlockView> {
         .and_then(|params| params.param_block_view.clone())
 }
 
-/// 一个覆盖 [source_start, source_end] 的用户块。
+/// A user block covering [source_start, source_end].
 fn user_block(clip_id: &str, take_id: &str, source_start: f64, source_end: f64) -> UserParamBlock {
     UserParamBlock {
         id: "manual".into(),
@@ -190,10 +191,8 @@ fn app_block_edit_is_atomic_and_survives_undo() {
 }
 
 /*
- * 【一次提交 = 一个撤销步】曲线补丁与块布局必须在同一个 `set` 里落地。
- *
- * 前端的一次块拖拽同时改块中心（`edits`）与曲线（`patches`）；拆成两次写
- * 就会产生两步历史，用户要按两次撤销才能回到原样。
+ * One commit = one undo step: curve patches and block layout must land in the same `set`
+ * (a block drag changes both `edits` and `patches`; two writes would need two undos).
  */
 #[test]
 fn one_set_with_edits_and_patches_is_one_history_step() {
@@ -230,7 +229,7 @@ fn one_set_with_edits_and_patches_is_one_history_step() {
         Some(&[61.0f32, 61.0][..]),
     );
 
-    // 撤销一次：块与曲线同时回退。
+    // Undo once: blocks and curves roll back together.
     assert!(state.undo_timeline().ok);
     assert_eq!(state.history_position(), 0);
     assert_eq!(
@@ -249,18 +248,18 @@ fn one_set_with_edits_and_patches_is_one_history_step() {
 }
 
 /*
- * 【撤销不得删除分析结果】音节分析不进撤销栈（它是素材派生物），但历史快照
- * 存的是整份时间线。于是"记录里还没有分析、实时时间线已经有了"这个中间态
- * 会让一次撤销把分析一起回退 —— 块整片消失，而前端已经记下"分析过了"，
- * 不会自己补回来。
+ * Undo must not delete the analysis: syllable analysis is outside the undo stack (it is
+ * derived from the material) but history snapshots hold the whole timeline, so the state
+ * "record has no analysis, live timeline has" would make one undo drop the analysis too:
+ * the blocks vanish and the frontend, believing analysis is done, never restores them.
  */
 #[test]
 fn undo_does_not_delete_syllable_analysis() {
     let (state, root, clip_id, _take_id) = state_without_analysis();
-    // 分析完成之前的两个撤销点：两条记录的快照里都没有分析。
+    // Two undo points before analysis completes: neither snapshot has the analysis.
     checkpoint(&state);
     checkpoint(&state);
-    // 分析完成（不进撤销栈）。
+    // Analysis completes (not pushed to the undo stack).
     {
         let mut timeline = state.timeline.lock().unwrap();
         let frame_period_ms = timeline.frame_period_ms();
@@ -272,7 +271,8 @@ fn undo_does_not_delete_syllable_analysis() {
         let digest = hifishifter_kernel::param_blocks::source_digest(clip, frame_period_ms);
         clip.takes[0].syllable_analysis = Some(analysis(digest));
     }
-    // `get` 会顺手把派生视图写进缓存 —— 正好用来验证"缓存不得随快照恢复"。
+    // `get` writes the derived view into the cache, which lets us verify the cache is not
+    // restored with the snapshot.
     assert_eq!(
         get(&state, &root).unwrap()["blocks"]
             .as_array()
@@ -302,8 +302,8 @@ fn undo_does_not_delete_syllable_analysis() {
 }
 
 /*
- * 负例：撤销一次"替换素材"不能把**新素材**的分段贴到旧素材上。
- * 判据是 `source_digest`，所以只要分析摘要对不上就不搬运。
+ * Negative case: undoing a "replace material" must not graft the **new** material's
+ * segmentation onto the old one. The criterion is `source_digest`; a mismatch means no transfer.
  */
 #[test]
 fn analysis_is_not_carried_across_a_source_swap() {

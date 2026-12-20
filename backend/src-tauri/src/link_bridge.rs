@@ -1,27 +1,6 @@
-//! 宿主链接的**接收侧**：打开一个工作区，把编辑写回去。
+//! Receiving side of the host link: open a workspace and write edits back.
 //!
-//! # 它与管道时代那份「连接」的差别
-//!
-//! 旧实现要「连接到一个活着的实例」：`ara_list_instances` 扫心跳目录、
-//! `ara_connect` 走 hello + snapshot 两次往返、会话只在内存里、断开即失去一切。
-//! 现在只需要一个**目录**：它可能在宿主里刚被导出，也可能是上一个星期留下的 ——
-//! 对接收侧来说没有区别。所以这里没有「在线/离线」，只有「打开」和「提交」。
-//!
-//! # 音频**不再复制一份**
-//!
-//! 旧实现把宿主 PCM 解到 `%TEMP%\hifishifter-ara-<uuid>\` 里，随会话一起删。
-//! 现在工作区里的 `audio/*.wav` 本来就是物化后的形态（内容寻址、可校验），
-//! 所以 `materialize` 的目标目录就是**工作区自己的**音频目录：文件名与内容都命中，
-//! 于是一个字节都不用重写（见 `host_pcm::matches_authorized_pcm`）。
-//! 这消掉了临时目录、`owned_dirs`、以及「提交时把私有 WAV 路径换回宿主身份」的
-//! 反向表 —— 因为回写载荷里根本不再有路径。
-//!
-//! # 几何归属判据现在在**生产者**侧
-//!
-//! 消费者只把「我打开时宿主几何长什么样」原样交回去
-//! （[`hifishifter_host_link::EditManifest::host_geometry`]），由生产者比对。
-//! 消费者自己的活状态（后台的假立体声折叠扫描、波形/音高回填都在写它）
-//! 因此再也不可能打穿判据 —— 那个用来压制后台子系统的进程级全局开关也随之删除。
+//! Design notes: docs/backend/src-tauri/link_bridge.md
 
 use crate::state::AppState;
 use hifishifter_host_link::{
@@ -40,7 +19,7 @@ use std::sync::atomic::Ordering;
 use std::sync::Mutex;
 use tauri::Manager;
 
-/// 宿主链接的会话状态。
+/// Session state of the host link.
 pub(crate) struct LinkBridge {
     inner: Mutex<Option<LinkSession>>,
 }
@@ -59,29 +38,26 @@ impl LinkBridge {
     }
 }
 
-/// 一次打开的工作区。
+/// One opened workspace.
 struct LinkSession {
     workspace: Workspace,
     identity: String,
-    /// 打开时的清单读数：代次与能力都从这里取，不重新推导。
+    /// Manifest reading at open time: revisions and capabilities come from here.
     manifest: LinkManifest,
-    /// 打开时采集的宿主几何基线。提交时原样送回；生产者用它判断宿主有没有变过。
+    /// Host geometry baseline captured at open; sent back unchanged for the producer's drift check.
     host_geometry: serde_json::Value,
-    /// 打开时的本地工程读数（用于判断"提交之后本地有没有又变了"）。
+    /// Local project reading at open time (to tell whether the project changed after submit).
     project_baseline: serde_json::Value,
-    /// 本次导入的逐条降级报告（"跳过了什么、为什么"）。
+    /// Per-item degradation report of this import (what was skipped and why).
     report: SanitizeReport,
-    /// 工作区的打开标记。持有它 = 声明"这个目录正被这个窗口编辑"；
-    /// `Drop` 释放（且只释放自己写下的那一份，见 `WorkspaceLock`）。
+    /// Open mark of the workspace: holding it claims "this window is editing this directory".
+    /// Released on `Drop` (only the mark it wrote itself, see `WorkspaceLock`).
     _mark: Option<WorkspaceLock>,
 }
 
-// ─── 打开 ─────────────────────────────────────────────────────────────────────
+// ─── open ─────────────────────────────────────────────────────────────────────
 
-/// 列出可打开的工作区。
-///
-/// 【为什么不再需要"刷新实例"】工作区在磁盘上，不随宿主进程生灭。
-/// 列表就是一次目录扫描，没有心跳、没有幽灵记录、没有"插件窗口开着吗"。
+/// Lists the workspaces that can be opened (one directory scan; see the design notes).
 pub(crate) fn list(directory: Option<String>) -> Result<serde_json::Value, String> {
     let root = match directory {
         Some(directory) => std::path::PathBuf::from(directory),
@@ -90,8 +66,7 @@ pub(crate) fn list(directory: Option<String>) -> Result<serde_json::Value, Strin
     };
     let mut items = Vec::new();
     for workspace in hifishifter_host_link::workspace::workspaces_under(&root) {
-        // 单个目录读不出来不该让整个列表失败：用户会看到"有东西在那里，但读不了"，
-        // 而不是"什么都没有"。
+        // One unreadable directory must not fail the whole list.
         match workspace.read_manifest() {
             Ok(manifest) => {
                 let (complete, partial, external) = manifest.audio_summary();
@@ -124,8 +99,8 @@ pub(crate) fn open(
 ) -> Result<serde_json::Value, String> {
     let state = app.state::<AppState>();
     guard_replace(&state, force)?;
-    // 作废在途的假立体声折叠扫描：clip/take id 在会话之间会复用，旧工程的折叠结论
-    // 若落进刚导入的宿主时间线，会改写 `take.channel_mode`（宿主拥有的字段）。
+    // Invalidate the in-flight fake-stereo fold scan: clip/take ids are reused between
+    // sessions and a stale result would rewrite the host-owned `take.channel_mode`.
     crate::commands::channel_scan::bump_generation();
     let version = state.timeline_version.load(Ordering::Acquire);
 
@@ -133,23 +108,22 @@ pub(crate) fn open(
     let manifest = workspace.read_manifest()?;
     let mark = match workspace.acquire_open_mark(Some("HiFiShifter"), 12 * 60 * 60 * 1000) {
         Ok(mark) => Some(mark),
-        // 已有窗口开着它：**这不是错误**，但两个窗口同时写 `edits.hfsedit` 会让
-        // 后一次提交覆盖前一次。如实说出来，让用户自己决定。
+        // Another window holds it: two windows writing `edits.hfsedit` would overwrite each other.
         Err(error) => return Err(format!("this workspace is already open: {error}")),
     };
 
-    // 准入策略由**来源**决定，`prepare_import` 内部按 `source_kind` 取用。
+    // The admission policy is decided by the source; `prepare_import` picks it by `source_kind`.
     let prepared = prepare_import(&manifest, &workspace, MAX_HOST_PCM_BYTES as u64)?;
     if !prepared.report.is_clean() {
-        // 用户报障时最需要的一行事实：跳过了什么、为什么。
+        // The fact a bug report needs most: what was skipped and why.
         log::warn!("[host-link] import degraded: {}", prepared.report.summary());
     }
     let mut timeline = prepared.timeline;
     timeline.playhead_sec = 0.0;
     timeline.selected_track_id = timeline.tracks.first().map(|track| track.id.clone());
     timeline.selected_clip_id = timeline.clips.first().map(|clip| clip.id.clone());
-    // 【为什么不在这里重算】基线由生产者算好放进清单，消费者**原样回送**。
-    // 自己重算会让任何浮点归一化差异变成一次假漂移（见 `LinkManifest::host_geometry`）。
+    // Do not recompute: the producer's baseline is sent back unchanged (see
+    // `LinkManifest::host_geometry`), otherwise float normalisation causes false drift.
     let host_geometry = manifest.host_geometry.clone();
 
     let bridge = app.state::<LinkBridge>();
@@ -210,7 +184,7 @@ pub(crate) fn open(
         hifishifter_kernel::pitch_analysis::maybe_schedule_pitch_orig(&state.timeline, &root);
     }
     let mut payload = {
-        // 版本号必须在**持锁期间**取：见 `AppState::timeline_payload` 的调用约定。
+        // Take the version while holding the lock: see the `AppState::timeline_payload` convention.
         let tl = state.timeline.lock_or_recover();
         state.timeline_payload(&tl)
     };
@@ -234,10 +208,8 @@ fn prefix_for(source_kind: SourceKind) -> &'static str {
     }
 }
 
-/// 导入的**纯数据**部分：读音频、摘掉没有音频的片段、准入校验、物化。
-///
-/// 【为什么单独抽出来】它不碰 `AppState`，因此可以独立单测 —— 而这一层恰恰是最
-/// 容易出错的一层（素材状态、准入策略、摘要校验都在这儿）。
+/// Pure-data part of an import: read audio, drop clips without audio, admission checks,
+/// materialise. Does not touch `AppState`, so it is unit-testable.
 fn prepare_import(
     manifest: &LinkManifest,
     workspace: &Workspace,
@@ -247,15 +219,9 @@ fn prepare_import(
         .map_err(|error| format!("decode host timeline: {error}"))?;
     let mut report = SanitizeReport::default();
 
-    // 1) 有音频的素材：读进来并**逐字节校验摘要**（工作区侧的 `read_audio_bounded`
-    //    负责）。摘要不符是明确失败，绝不"凑合读" —— 否则会把别的音频当成用户的
-    //    编辑存进工程。
-    //
-    // 【为什么每个源带体量上限 + 循环里累计】预算检查（`sanitize_host_timeline` 的
-    // `max_bytes`）原本发生在**全部读完之后**：一份把 `sources[].file` 指向巨型文件
-    // 的恶意/损坏清单，能在任何校验发生之前把整个文件读进内存再解码成 f32 平面，
-    // 且逐源累计、上不封顶。现在读取前先按文件大小挡掉单源超限，循环里再按已解码
-    // 的字节数挡掉累计超限 —— 预算从此在读取路径上生效，而不是事后审计。
+    // 1) Sources with audio: read and verify the digest byte for byte (`read_audio_bounded`).
+    //    A mismatch is a hard failure. Each source has a size limit checked before reading,
+    //    and decoded bytes are accumulated in the loop, so the budget acts on the read path.
     let mut pending: Vec<(String, u32, Vec<Vec<f32>>)> = Vec::new();
     let mut decoded_bytes: u64 = 0;
     for entry in &manifest.sources {
@@ -279,14 +245,9 @@ fn prepare_import(
     let known: std::collections::HashSet<&str> =
         pending.iter().map(|(key, _, _)| key.as_str()).collect();
 
-    // 2) 音频暂缺的素材 ⇒ 引用它的片段本次进不来。
-    //
-    // 【为什么不是静默丢弃】`SanitizeReport` 会带上 clip id 与原因，面板据此说清
-    // **是什么**没进来。旧实现只报一个条数，用户无法据以行动。
-    //
-    // 【为什么不做成"保留几何、只空着音频槽"】那样需要渲染管线接受
-    // "已声明但无音频"的片段；今天它只有"有源"与"无源占位"两种表示，
-    // 而后者正是倒放隔离用的那条路。这一项记在方案的实施记录里，是**有意留下**的边界。
+    // 2) Sources with missing audio: clips referencing them cannot come in. They are reported
+    //    (clip id + reason) in `SanitizeReport`, not dropped silently. Keeping the geometry with
+    //    an empty audio slot is a deliberate non-goal; see the design notes.
     let mut kept = Vec::with_capacity(timeline.clips.len());
     for clip in std::mem::take(&mut timeline.clips) {
         let references: Vec<&str> = std::iter::once(clip.source_path.as_deref())
@@ -304,7 +265,7 @@ fn prepare_import(
     }
     timeline.clips = kept;
 
-    // 3) 准入校验（规则与插件侧同源）。
+    // 3) Admission checks (same rules as the plugin side).
     let mut views: Vec<PcmView<'_>> = pending
         .iter()
         .map(|(key, rate, planes)| PcmView {
@@ -321,18 +282,15 @@ fn prepare_import(
     )?;
     merge_report(&mut report, sanitize);
 
-    // 4) 物化**进工作区自己的音频目录**。
-    //
-    // 【为什么目标就是工作区】那里的文件已经是同一份音频（内容寻址、名字里带着
-    // persistent_id + 采样率 + 声道 + 每个采样），`materialize` 一看就命中并跳过写出。
-    // 于是"导入"不再复制任何音频，也不再需要随会话删除的临时目录。
+    // 4) Materialise into the workspace's own audio directory: the files there are already the
+    //    same content-addressed audio, so `materialize` hits and skips the write.
     let (timeline, _reverse) = materialize_with_byte_limit(
         timeline,
         &views,
         &workspace.audio_dir(),
         MAX_HOST_PCM_BYTES,
-        // 【为什么 ARA 也用 `Materialize` 而不是 `Reject`】倒放隔离是插件侧渲染路径的
-        // 需要；接收侧拿到的是宿主已经表达过的方向，交给下游消费即可。
+        // ARA also uses `Materialize`, not `Reject`: reverse isolation is a plugin-side render
+        // need; the receiver passes on the direction the host already expressed.
         ReversePolicy::Materialize,
     )?;
     Ok(PreparedImport { timeline, report })
@@ -357,20 +315,15 @@ fn merge_report(into: &mut SanitizeReport, extra: SanitizeReport) {
     into.remapped_clips.extend(extra.remapped_clips);
 }
 
-// ─── 提交 ─────────────────────────────────────────────────────────────────────
+// ─── submit ───────────────────────────────────────────────────────────────────
 
-/// 把当前的参数编辑写成 `edits.hfsedit`，并**尽力**当场拿到回答。
-///
-/// 【为什么不只是"发出去就完事"】宿主开着的时候用户期望点一下就得到反馈。
-/// 所以在写完之后短暂轮询状态文件（宿主侧 actor 最多 100 ms 一轮），
-/// 拿到了就如实报告；没拿到就说"已提交，等宿主接收" —— 而不是假装成功。
+/// Writes the current parameter edits as `edits.hfsedit` and polls briefly for the host's
+/// answer; without one it reports "submitted, waiting for the host".
 pub(crate) fn submit(app: &tauri::AppHandle) -> Result<serde_json::Value, String> {
     let state = app.state::<AppState>();
     let bridge = app.state::<LinkBridge>();
-    //
-    // 【为什么分三段持锁】旧实现把 bridge 锁横跨 write_edit + 20×100ms 状态轮询
-    // （最长 2 秒）持有 —— 并发的 refresh / release 全被串到 2 秒后。锁内只取
-    // 构建编辑所需字段；文件 IO 与轮询放锁外；最后短暂拿锁把回执落进会话。
+    // The bridge lock is taken in three stages (read fields, IO + polling outside, record the
+    // receipt) so refresh/release are not blocked behind the poll.
     let (identity, base_revisions, host_geometry, root, project_baseline_before) = {
         let inner = bridge.lock();
         let session = inner.as_ref().ok_or("no host workspace is open")?;
@@ -406,8 +359,7 @@ pub(crate) fn submit(app: &tauri::AppHandle) -> Result<serde_json::Value, String
         params,
         tracks,
     };
-    // 锁外的文件 IO：记录提交前状态（判断"回答是不是针对这一次提交的"），
-    // 写编辑，再短暂轮询宿主回执。
+    // File IO outside the lock: record the pre-submit state, write the edit, poll the receipt.
     let workspace = hifishifter_host_link::Workspace::at(root);
     let before_stamp = workspace
         .read_status()
@@ -441,13 +393,13 @@ pub(crate) fn submit(app: &tauri::AppHandle) -> Result<serde_json::Value, String
         && project_baseline == project_baseline_before
         && params_sent == edit.params
     {
-        // 只有"送出去的就是现在的"才清 dirty（与旧实现同一条纪律：
-        // 不能依赖撤销版本，必须在时间轴锁内确认）。
+        // Clear dirty only when what was sent equals the current state (confirmed inside the
+        // timeline lock, not via the undo version).
         let mut project = state.project.lock_or_recover();
         project.dirty = false;
     }
-    // 回执落账必须确认会话没有被并发的 refresh/release 换掉：identity 一致
-    // 才把新代次写回（否则就是把旧会话的回执记到新会话头上）。
+    // Record the receipt only if the session was not replaced by a concurrent refresh/release
+    // (same identity), otherwise an old receipt lands on a new session.
     let mut inner = bridge.lock();
     let session = inner.as_mut().ok_or("no host workspace is open")?;
     if session.identity != edit.link_id {
@@ -455,7 +407,7 @@ pub(crate) fn submit(app: &tauri::AppHandle) -> Result<serde_json::Value, String
     }
     if let Some(status) = status.as_ref().filter(|status| status.ok) {
         session.manifest.revisions = status.revisions;
-        // 宿主接受了这次编辑：代次前进了，所以下一次提交要拿新的代次做基线。
+        // The host accepted the edit: revisions advanced, so the next submit uses them as baseline.
     }
     let mut payload = session_payload(session);
     payload["applied"] = serde_json::json!(status.as_ref().is_some_and(|status| status.ok));
@@ -472,11 +424,8 @@ pub(crate) fn submit(app: &tauri::AppHandle) -> Result<serde_json::Value, String
     Ok(payload)
 }
 
-/// 重新读一次工作区的清单（宿主里改过东西之后）。
-///
-/// 【为什么保留本地的参数编辑】宿主改的是几何，用户改的是曲线。重新导入几何时把
-/// **仍然存在于新时间轴上的**轨道参数搬过去，用户就不用因为"在宿主里挪了一个片段"
-/// 而丢掉全部曲线。搬不过去的（轨道没了）如实报出来。
+/// Re-reads the workspace manifest (after the host changed something), carrying local
+/// parameter edits over to the tracks that still exist; see the design notes.
 pub(crate) fn refresh(app: &tauri::AppHandle, force: bool) -> Result<serde_json::Value, String> {
     let state = app.state::<AppState>();
     let bridge = app.state::<LinkBridge>();
@@ -527,16 +476,12 @@ pub(crate) fn refresh(app: &tauri::AppHandle, force: bool) -> Result<serde_json:
         (carried_params, carried_tracks)
     };
     state.bump_timeline_version();
-    // 【搬回了用户编辑就要置脏】refresh 的 open() 已把工程重置成 clean 的默认态，
-    // 随后搬回的参数曲线与轨道增益/静音/独奏是**未提交给宿主的内容**：不清这条
-    // 脏标记，关窗时"未保存修改"提示不会出现，搬回的编辑随进程退出静默丢失。
-    // 与 submit 的语义对齐（宿主接受提交后才清 dirty）；零搬运（宿主工程与本地
-    // 完全一致）不置脏。
+    // Carried-over user edits are not yet submitted to the host, so mark the project dirty
+    // (otherwise they are lost silently on exit). Carrying nothing leaves it clean.
     if carried_params > 0 || carried_tracks > 0 {
         state.mark_project_dirty_and_retitle();
     }
-    // 【为什么要如实报出"搬过去了多少"】重新导入会重建时间轴，用户最怕的是
-    // "我的曲线是不是没了"。搬过去的条数是**事实**，说出来比让他自己数可靠。
+    // Report how many edits were carried over: the user's main fear is "are my curves gone".
     result["carriedParams"] = serde_json::json!(carried_params);
     result["carriedTracks"] = serde_json::json!(carried_tracks);
     Ok(result)
@@ -548,7 +493,7 @@ pub(crate) fn release(app: &tauri::AppHandle) -> serde_json::Value {
     serde_json::json!({ "ok": true, "attached": false })
 }
 
-// ─── 载荷 ─────────────────────────────────────────────────────────────────────
+// ─── payload ──────────────────────────────────────────────────────────────────
 
 fn session_payload(session: &LinkSession) -> serde_json::Value {
     let manifest = &session.manifest;
@@ -584,7 +529,7 @@ fn session_payload(session: &LinkSession) -> serde_json::Value {
     })
 }
 
-/// 拒绝替换一个还有未保存改动的本地工程。
+/// Refuses to replace a local project that still has unsaved changes.
 fn guard_replace(state: &AppState, force: bool) -> Result<(), String> {
     if force {
         return Ok(());
@@ -596,7 +541,7 @@ fn guard_replace(state: &AppState, force: bool) -> Result<(), String> {
     Ok(())
 }
 
-/// 本地工程读数；提交时用它确认"提交之后本地有没有又变了"。
+/// Local project reading; used at submit to tell whether the project changed afterwards.
 fn project_projection(project: &crate::state::ProjectState) -> serde_json::Value {
     serde_json::json!({
         "name": project.name, "path": project.path,
@@ -604,12 +549,9 @@ fn project_projection(project: &crate::state::ProjectState) -> serde_json::Value
     })
 }
 
-/// 工程内容指纹：name/path 之外的工程读数。
+/// Project content fingerprint: the project readings other than name/path.
 ///
-/// 【为什么单独存在】保存路径也要问"快照之后内容有没有又变"，但**保存本身就是
-/// 改 name/path 的地方** —— 把这两个字段算进去，刚完成的保存会永远"看起来变了"，
-/// dirty 永远清不掉。此处的字段与工程文件实际写入的内容一一对应（同
-/// `commands::project` 快照构建的读数）；字段增减时两处要一起改。
+/// Keep in sync with the snapshot build in `commands::project`; fields change in both places.
 pub(crate) fn project_content_fingerprint(
     project: &crate::state::ProjectState,
 ) -> serde_json::Value {

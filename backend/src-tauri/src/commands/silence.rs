@@ -1,12 +1,13 @@
-// 静音检测（Silence Detection）命令实现。
+// Silence detection commands.
 //
-// - `analyze_clip_silence`：干跑分析，供设置对话框实时预览，不修改状态；
-// - `remove_clip_silence`：执行切除——分析（不持锁）→ 一次撤销检查点内
-//   完成"切分 → 删除 → 闭合 → 切边淡化"（`TimelineState::apply_silence_removal`），
-//   引擎更新 + 受影响根轨道音高重分析调度。
+// - `analyze_clip_silence`: dry-run analysis for the live preview in the settings dialog;
+//   changes no state.
+// - `remove_clip_silence`: analyze (lock-free), then within one undo checkpoint split, delete,
+//   close the gaps and fade the cut edges (`TimelineState::apply_silence_removal`), update the
+//   engine and schedule pitch re-analysis for the affected root tracks.
 //
-// 分析在**不持有时间线锁**的情况下进行（解码是慢 IO）；命令入口先在短锁内
-// 抓取所需 Clip/Take 元数据快照，再逐 Take 解码分析。
+// Analysis runs WITHOUT the timeline lock (decoding is slow IO): the entry point snapshots the
+// needed Clip/Take metadata under a short lock, then decodes each Take.
 
 use hifishifter_kernel::sync::MutexExt;
 use std::collections::HashSet;
@@ -19,7 +20,7 @@ use hifishifter_kernel::models::{
     SilenceDetectOptionsPayload, SilenceRegionPayload, TimelineStatePayload,
 };
 
-/// 检测选项载荷 → 分析选项。
+/// Detection options payload -> analysis options.
 fn detect_options(p: &SilenceDetectOptionsPayload) -> crate::silence_detect::SilenceDetectOptions {
     crate::silence_detect::SilenceDetectOptions {
         use_peak: p.method == "peak",
@@ -32,7 +33,7 @@ fn detect_options(p: &SilenceDetectOptionsPayload) -> crate::silence_detect::Sil
     }
 }
 
-/// 待分析 Clip 的元数据快照（避免在解码期间持锁）。
+/// Metadata snapshot of a Clip to analyze (avoids holding the lock while decoding).
 struct ClipMeta {
     clip_id: String,
     clip: crate::state::Clip,
@@ -98,7 +99,7 @@ fn snapshot_clips(tl: &TimelineState, clip_ids: &[String], all_takes: bool) -> V
     metas
 }
 
-/// 合并两个升序区间列表（并集，交叠/贴合区间合并）。
+/// Merges two ascending interval lists (union; overlapping/touching intervals are merged).
 fn merge_region_lists(a: Vec<(f64, f64)>, b: Vec<(f64, f64)>) -> Vec<(f64, f64)> {
     let mut all: Vec<(f64, f64)> = a.into_iter().chain(b).collect();
     all.sort_by(|x, y| x.0.partial_cmp(&y.0).unwrap_or(std::cmp::Ordering::Equal));
@@ -112,7 +113,7 @@ fn merge_region_lists(a: Vec<(f64, f64)>, b: Vec<(f64, f64)>) -> Vec<(f64, f64)>
     merged
 }
 
-/// 对一批 Clip 做静音分析（不持锁、不修改状态）。
+/// Runs silence analysis on a batch of Clips (lock-free, no state change).
 fn analyze_clips(
     state: &State<'_, AppState>,
     clip_ids: &[String],
@@ -188,8 +189,8 @@ fn analyze_clips(
             continue;
         }
         let total = union.iter().map(|(s, e)| (e - s).max(0.0)).sum();
-        // padding 把整段静音的区间两端各内缩 pad 秒，判定"全静音"必须
-        // 把 pad 计入容差，否则带 padding 时 fully_silent 永远为 false。
+        // Padding shrinks a fully silent interval by pad seconds at both ends, so the "fully
+        // silent" test must include pad in the tolerance or fully_silent is never true.
         let pad = (opts.padding_ms / 1000.0).max(0.0);
         reports.push(ClipSilenceReportPayload {
             clip_id: meta.clip_id.clone(),
@@ -211,8 +212,8 @@ fn analyze_clips(
                 .collect(),
         });
     }
-    // 找不到的 clip id（并发编辑中被删除等）：补报，保证 reports 与
-    // clip_ids 一一对应，前端不至于静默少一条。
+    // Clip ids that cannot be found (e.g. deleted by a concurrent edit): add a report so reports
+    // match clip_ids one to one and the frontend never silently misses one.
     for clip_id in clip_ids {
         if reported.insert(clip_id.clone()) {
             reports.push(ClipSilenceReportPayload {
@@ -228,7 +229,7 @@ fn analyze_clips(
     reports
 }
 
-/// 静音检测（干跑）：返回每个 Clip 的静音区间报告，不修改任何状态。
+/// Silence detection (dry run): returns a silent-interval report per Clip, changes no state.
 pub(super) fn analyze_clip_silence(
     state: State<'_, AppState>,
     clip_ids: Vec<String>,
@@ -240,13 +241,13 @@ pub(super) fn analyze_clip_silence(
     }
 }
 
-/// 静音切除：分析 + 一次撤销检查点内完成"切分 → 删除 → 闭合 → 切边淡化"。
+/// Silence removal: analyze, then split, delete, close gaps and fade edges in one undo checkpoint.
 pub(super) fn remove_clip_silence(
     state: State<'_, AppState>,
     clip_ids: Vec<String>,
     options: SilenceDetectOptionsPayload,
 ) -> RemoveSilenceResultPayload {
-    // 1) 先分析（不持锁）。
+    // 1) Analyze first (lock-free).
     let reports = analyze_clips(&state, &clip_ids, &options);
 
     let action = match options.action.as_str() {
@@ -256,7 +257,7 @@ pub(super) fn remove_clip_silence(
     };
     let link = state.ui_settings_snapshot().lock_param_lines;
 
-    // 2) 组装待变换计划（只包含分析成功且有静音区的 Clip）。
+    // 2) Build the transform plan (only Clips that analyzed fine and have silent regions).
     let per_clip: Vec<(String, Vec<(f64, f64)>)> = reports
         .iter()
         .filter(|r| r.ok && !r.regions.is_empty())
@@ -268,7 +269,7 @@ pub(super) fn remove_clip_silence(
         })
         .collect();
 
-    // 3) 一次检查点内完成全部几何变换。
+    // 3) Do all geometry transforms within one checkpoint.
     let mut tl = state.timeline.lock_or_recover();
     state.checkpoint_timeline(&tl, crate::state::HistoryOp::DeleteSilence);
     let outcome = tl.apply_silence_removal(
@@ -283,7 +284,7 @@ pub(super) fn remove_clip_silence(
     timeline_payload.project = Some(state.project_meta_payload());
     drop(tl);
 
-    // 4) 受影响根轨道调度音高重分析。
+    // 4) Schedule pitch re-analysis for the affected root tracks.
     for root_id in &outcome.touched_root_track_ids {
         hifishifter_kernel::pitch_analysis::maybe_schedule_pitch_orig(&state.timeline, root_id);
     }

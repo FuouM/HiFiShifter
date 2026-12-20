@@ -1,5 +1,4 @@
-// 本文件由 commands.rs 门面按域迁出：命令包装保持逐字不变，
-// 具体实现仍在 commands/midi.rs。
+// Command wrappers split out of the `commands.rs` facade; logic stays in commands/midi.rs.
 use super::*;
 use crate::state::AppState;
 use tauri::State;
@@ -11,8 +10,7 @@ pub fn get_midi_tracks(
     clipboard_guid: Option<String>,
 ) -> serde_json::Value {
     {
-        // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
-        // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
+        // Panic guard: a panic across the Win32 FFI boundary would abort the app.
         common::guard_command(
             "get_midi_tracks",
             serde_json::json!({ "ok": false, "error": "panic in command: get_midi_tracks" }),
@@ -24,8 +22,7 @@ pub fn get_midi_tracks(
 #[tauri::command(rename_all = "camelCase")]
 pub fn read_midi_clipboard_to_memory(state: State<'_, AppState>) -> serde_json::Value {
     {
-        // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
-        // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
+        // Panic guard: a panic across the Win32 FFI boundary would abort the app.
         common::guard_command(
             "read_midi_clipboard_to_memory",
             serde_json::json!({ "ok": false, "error": "panic in command: read_midi_clipboard_to_memory" }),
@@ -34,8 +31,9 @@ pub fn read_midi_clipboard_to_memory(state: State<'_, AppState>) -> serde_json::
     }
 }
 
-/// 导入 MIDI 到参数线（pitch）。`selectionRanges` 为参数编辑器多选区：
-/// 音符对齐首段起点，且只写入落在任一段内的帧（断层保持原值）。
+/// Import MIDI into the parameter line (pitch). `selectionRanges` are the parameter editor's
+/// multi-selection: notes align to the first range start and only frames inside any range are
+/// written (gaps keep their value).
 #[tauri::command(rename_all = "camelCase")]
 pub fn import_midi_to_pitch(
     state: State<'_, AppState>,
@@ -50,8 +48,7 @@ pub fn import_midi_to_pitch(
     close_leading_gap: Option<bool>,
 ) -> serde_json::Value {
     {
-        // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
-        // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
+        // Panic guard: a panic across the Win32 FFI boundary would abort the app.
         common::guard_command(
             "import_midi_to_pitch",
             serde_json::json!({ "ok": false, "error": "panic in command: import_midi_to_pitch" }),
@@ -93,8 +90,7 @@ pub fn import_midi_as_clip(
     import_midi_key_signature: Option<bool>,
 ) -> hifishifter_kernel::models::TimelineStatePayload {
     {
-        // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
-        // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
+        // Panic guard: a panic across the Win32 FFI boundary would abort the app.
         common::guard_command(
             "import_midi_as_clip",
             common::timeline_error_payload("panic in command: import_midi_as_clip"),
@@ -136,8 +132,7 @@ pub fn replace_midi_clip_data(
     close_leading_gap: Option<bool>,
 ) -> hifishifter_kernel::models::TimelineStatePayload {
     {
-        // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
-        // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
+        // Panic guard: a panic across the Win32 FFI boundary would abort the app.
         common::guard_command(
             "replace_midi_clip_data",
             common::timeline_error_payload("panic in command: replace_midi_clip_data"),
@@ -175,8 +170,7 @@ pub fn import_midi_as_take(
     midi_pitch_source: Option<bool>,
 ) -> hifishifter_kernel::models::TimelineStatePayload {
     {
-        // 【panic 守卫】同步命令在 WebView IPC 线程内联执行：panic 越过
-        // Win32 消息循环的 FFI 边界 = abort 整个 App。拦成明确的失败值。
+        // Panic guard: a panic across the Win32 FFI boundary would abort the app.
         common::guard_command(
             "import_midi_as_take",
             common::timeline_error_payload("panic in command: import_midi_as_take"),

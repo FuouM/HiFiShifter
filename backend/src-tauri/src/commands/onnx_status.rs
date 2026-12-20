@@ -34,7 +34,7 @@ pub(super) fn get_onnx_status() -> OnnxStatusPayload {
     }
 }
 
-/// 获取ONNX诊断信息（详细版本）
+/// Get detailed ONNX diagnostics.
 pub(super) fn get_onnx_diagnostic_info() -> hifishifter_kernel::nsf_hifigan_onnx::OnnxDiagnosticInfo
 {
     hifishifter_kernel::nsf_hifigan_onnx::diagnose_onnx_availability()

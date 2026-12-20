@@ -1,20 +1,12 @@
-//! 系统剪贴板命令：纯文本写入 + HiFiShifter 私有对象格式读写。
+//! System clipboard commands: plain-text write plus HiFiShifter private object format.
 //!
-//! 【为什么纯文本要单独一条命令】`write_system_clipboard_object` 写的是私有对象
-//! 格式 + 一句英文摘要，会把用户剪贴板换成应用内部载荷；而「复制路径」
-//! 「复制仓库链接」要的是能直接贴进 issue 的纯文本。两者共用
-//! `hifishifter-clipboard` 的进程锁与争用退避，但格式语义不同。
-//!
-//! 【为什么走原生】`navigator.clipboard.writeText` 需要 transient user
-//! activation 与剪贴板权限；菜单动作排在动态 import + 若干 IPC 之后，手势早已
-//! 过期，Tauri 的自定义协议也不保证权限。原生通道无需手势，外部短暂独占由
-//! 共享层的退避吸收。
+//! Design notes: docs/backend/src-tauri/commands/clipboard.md
 
 use serde_json::{json, Value};
 
 use super::common;
 
-/// 纯文本剪贴板写入：供「复制路径 / 复制链接」共用。
+/// Plain-text clipboard write, shared by "copy path" / "copy link".
 #[tauri::command(rename_all = "camelCase")]
 pub fn write_clipboard_text(text: String) -> Value {
     common::guard_command(
@@ -43,13 +35,14 @@ pub fn write_system_clipboard_object(payload: String, text_summary: Option<Strin
             let summary = text_summary
                 .filter(|value| !value.trim().is_empty())
                 .unwrap_or_else(|| "HiFiShifter data copied. Paste in HiFiShifter.".to_string());
-            // 单剪贴板纪律：本次写入替换整个逻辑剪贴板（时间轴 Clip 载荷随
-            // empty() 一并清除），最后复制的获胜。
+            // Single-clipboard rule: this write replaces the whole logical clipboard
+            // (the timeline clip payload goes with `empty()`); last copy wins.
             match hifishifter_clipboard::system_clipboard::write_bytes(payload.as_bytes(), &summary)
             {
                 Ok(()) => {
-                    // 记录缓存（clipboard_kind 探测与可用性轮询的快速路径）：
-                    // 参数线载荷占据槽位，时间轴可用性判定为不可用（counts 0）。
+                    // Record the cache (fast path for clipboard_kind probing and availability
+                    // polling): the param-line payload holds the slot, so timeline
+                    // availability is unavailable (counts 0).
                     if let Some(seq) = hifishifter_clipboard::system_clipboard::clipboard_seq_num()
                     {
                         hifishifter_clipboard::system_clipboard::write_clipboard_cache(
@@ -59,7 +52,7 @@ pub fn write_system_clipboard_object(payload: String, text_summary: Option<Strin
                                 hifi_clip_count: 0,
                                 hifi_track_count: 0,
                                 hifi_source_project: None,
-                                // write_contents 的 empty() 清除了 REAPERMedia。
+                                // `empty()` in write_contents cleared REAPERMedia.
                                 reaper_available: false,
                             },
                         );
@@ -80,8 +73,8 @@ pub fn read_system_clipboard_object() -> Value {
         || match hifishifter_clipboard::system_clipboard::read_bytes() {
             Ok(Some(bytes)) => match String::from_utf8(bytes) {
                 Ok(text) => json!({ "ok": true, "available": true, "payload": text }),
-                // 二进制载荷（如时间轴 MessagePack）对本读取方等价于
-                // "没有可用的参数线数据"，由前端回退内部剪贴板。
+                // A binary payload (e.g. timeline MessagePack) means "no param-line data"
+                // for this reader; the frontend falls back to its internal clipboard.
                 Err(_) => json!({ "ok": true, "available": false }),
             },
             Ok(None) => json!({ "ok": true, "available": false }),

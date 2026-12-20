@@ -1,19 +1,12 @@
-// 命令门面（Facade）
-//
-// 本文件只保留三件事：
-// - 模块声明：实现按域在 `commands/*.rs`，命令包装在 `commands/*_commands.rs`；
-// - 宿主链接 glue：`host_link_*` 直接转 `crate::link_bridge`，没有领域模块；
-// - `generate_handler!` 在 `lib.rs` 统一注册，命令名是唯一对外契约。
+// Command facade. Only three things live here:
+// - module declarations (logic in `commands/*.rs`, wrappers in `commands/*_commands.rs`);
+// - `host_link_*` glue forwarding straight to `crate::link_bridge`;
+// - `generate_handler!` registration happens in `lib.rs`; command names are the public contract.
 
-/// 宿主链接：把一台宿主导出的**工作区**打开成一份可编辑的工程。
+/// Host link: open the **workspace** exported by a host as an editable project.
 ///
-/// 【为什么不再有"连接"】工作区是磁盘上的目录，不随宿主进程生灭。
-/// 旧的一组命令（`ara_list_instances` / `ara_connect` / `ara_refresh` /
-/// `ara_submit` / `ara_disconnect`）在此之上多出了一整套生命周期：
-/// 发现目录、心跳、令牌、单客户端上限 —— 那些都是把文件内容塞进命名管道带来的，
-/// 写在文件里就都不需要了。
-///
-/// 全部在阻塞池上跑：它们要读/写音频文件，不能在 WebView 的消息泵上做。
+/// Runs on the blocking pool (audio file I/O must stay off the WebView message pump).
+/// Why there is no "connection": docs/backend/src-tauri/commands.md
 #[tauri::command]
 pub async fn host_link_list(directory: Option<String>) -> Result<serde_json::Value, String> {
     tauri::async_runtime::spawn_blocking(move || crate::link_bridge::list(directory))
@@ -56,7 +49,8 @@ pub async fn host_link_release(app: tauri::AppHandle) -> Result<serde_json::Valu
         .map_err(|e| e.to_string())?
 }
 
-/// 互转选区段由共享编辑内核定义，独立 app 命令形状保持不变。
+/// Convert-range selection is defined by the shared editor kernel; the standalone app
+/// command shape is unchanged.
 pub use hifishifter_kernel::editor::ConvertRange;
 
 mod cache;
@@ -71,10 +65,10 @@ mod json_export;
 mod log_settings;
 mod midi;
 pub mod render_stats;
-// MIDI 导出已搬进内核（`hifishifter_kernel::midi_export`）：整条链路是纯粹的
-// "读音高曲线 → 写文件"，ARA 插件侧要共用同一份实现，不能再留在 app 里。
+// MIDI export lives in the kernel (`hifishifter_kernel::midi_export`) so the ARA plugin
+// side shares one implementation.
 pub(crate) use hifishifter_kernel::midi_export;
-// REAPER 工程导出（`import/reaper_export.rs`）沿用同一套 Tempo Map 积分换算。
+// REAPER project export (`import/reaper_export.rs`) reuses the same tempo-map integration.
 pub(crate) use hifishifter_kernel::midi_export::TempoTickConverter;
 mod formant;
 pub(crate) mod gain_preview;
@@ -82,11 +76,12 @@ mod notebook;
 mod onnx_status;
 mod param_blocks;
 mod syllable;
-// 多选区帧窗口已搬进内核（`hifishifter_kernel::editor::selection`）：MIDI 导入在
-// ARA 插件侧也要用同一套语义，不能只在 App 里成立。别名保留原模块路径，调用点不动。
+// Multi-selection frame window moved into the kernel (`hifishifter_kernel::editor::selection`)
+// so MIDI import shares it with the ARA plugin. The alias keeps the old module path.
 pub(crate) use hifishifter_kernel::editor::selection as param_selection_window;
 mod params;
-// 无GUI回归直接调用同一参数命令实现，避免伪造Tauri State或替换写入行为。
+// GUI-less regression tests call the same parameter command implementation directly,
+// avoiding a faked Tauri State or a replaced write path.
 mod pitch_cache;
 mod pitch_progress;
 pub(crate) mod playback;
@@ -113,8 +108,7 @@ mod waveform;
 
 use tauri::Manager;
 
-// 命令包装按域拆到 `commands/<domain>_commands.rs`；本门面只保留
-// 模块声明、host-link glue 与对 `generate_handler!` 的导出。
+// Command wrappers live in `commands/<domain>_commands.rs`.
 pub(crate) mod cache_commands;
 pub(crate) mod core_commands;
 pub(crate) mod diagnostics_commands;

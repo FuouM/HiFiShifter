@@ -1,13 +1,13 @@
-//! macOS 原生菜单：只保留 App 与最小 Edit 标准角色。
+//! Native macOS menu: only the App and minimal Edit standard roles.
 //!
-//! 项目完整菜单由窗口内的 React MenuBar 提供；这里不复制任何项目命令。
-//! 关闭 Tauri 默认菜单后，Cmd+Q / Hide / About 与文本框复制粘贴仍需要
-//! 这些标准角色。
+//! The full project menu is the in-window React MenuBar; no project commands are duplicated
+//! here. Without the Tauri default menu, Cmd+Q / Hide / About and text-field copy/paste
+//! still need these standard roles.
 
 use tauri::menu::{Menu, MenuBuilder, SubmenuBuilder};
 use tauri::{AppHandle, Runtime};
 
-/// 原生菜单允许出现的顶层角色（测试用清单）。
+/// Top-level roles allowed in the native menu (test list).
 pub(crate) const NATIVE_TOP_LEVEL_ROLES: &[&str] = &["app", "edit"];
 
 pub(crate) fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {

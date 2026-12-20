@@ -1,8 +1,6 @@
-// Reaper 工程文件导入命令
-//
-// 提供两个操作：
-// - open_reaper_dialog: 打开文件选择对话框（.rpp）
-// - import_reaper_project: 解析并导入 .rpp 工程
+// Reaper project import commands:
+// - open_reaper_dialog: file picker for .rpp
+// - import_reaper_project: parse and import a .rpp project
 
 use crate::reaper_import;
 use crate::state::AppState;
@@ -19,10 +17,11 @@ fn update_window_title(window: &Window, name: &str, dirty: bool) {
     let _ = window.set_title(&title);
 }
 
-/// 弹出文件选择对话框，选择 .rpp / .rpp-bak 文件。
+/// Shows a file picker for .rpp / .rpp-bak files.
 pub(super) fn open_reaper_dialog(app: &tauri::AppHandle) -> serde_json::Value {
     let picked = {
-        // 等用户选文件不算主线程被占：把这段从慢命令计时里扣掉（见 ExternalWaitScope）。
+        // Waiting for the user is not main-thread work: exclude it from slow-command timing
+        // (see ExternalWaitScope).
         let _wait = crate::diagnostics::main_thread_beat::ExternalWaitScope::enter();
         crate::platform::dialog::FileDialog::new()
             .add_filter("Reaper Project", &["rpp"])
@@ -39,7 +38,7 @@ pub(super) fn open_reaper_dialog(app: &tauri::AppHandle) -> serde_json::Value {
     }
 }
 
-/// 解析 Reaper 工程并导入到 HiFiShifter。
+/// Parses a Reaper project and imports it into HiFiShifter.
 pub(super) fn import_reaper_project(
     state: &AppState,
     window: &Window,
@@ -47,8 +46,8 @@ pub(super) fn import_reaper_project(
 ) -> serde_json::Value {
     let path = Path::new(&rpp_path);
 
-    // MIDI item 落到哪种角色由 UI 设置决定（默认音高参考，与既有行为一致）。
-    // 设置读取可能触发一次磁盘 IO，放在取时间线锁之前。
+    // The role of MIDI items comes from the UI setting (default: pitch reference). Reading the
+    // setting may hit the disk, so do it before taking the timeline lock.
     let midi_role = state
         .ui_settings_snapshot()
         .timeline_snap
@@ -65,25 +64,25 @@ pub(super) fn import_reaper_project(
         }
     };
 
-    // 逐 take 的指纹 / 头探测是磁盘 IO：在取 timeline 锁**之前**完成，
-    // 避免导入大工程时持锁做 O(takes) 次 IO、冻结其他命令与 UI 轮询。
+    // Per-take fingerprint / header probing is disk IO: do it BEFORE taking the timeline lock
+    // so a big import does not hold the lock for O(takes) IO calls.
     for clip in &mut result.timeline.clips {
         crate::state::TimelineState::populate_clip_file_metadata(clip);
     }
 
-    // 应用到 AppState —— 合并到现有工程（不替换）
+    // Apply to AppState: merge into the existing project (no replace).
     state.begin_undo_group(Some(
         crate::state::HistoryOp::ImportProject.key().to_string(),
     ));
     {
         let mut tl = state.timeline.lock_or_recover();
 
-        // 应用工程 BPM（如果现有工程为空则直接应用；否则覆盖写入）
-        // 与 Tempo Map 规范化一致：钳制到 10-960，避免非法 BPM 写入工程。
+        // Apply the project BPM (overwrite). Clamp to 10-960 like Tempo Map normalization so
+        // an invalid BPM never reaches the project.
         if result.timeline.bpm != 120.0 || tl.tracks.is_empty() {
             tl.bpm = result.timeline.bpm.clamp(10.0, 960.0);
         }
-        // 导入文件不含 Tempo Map 时，保持工程现有 Tempo Map 与工程 BPM 一致。
+        // If the import has no Tempo Map, keep the existing Tempo Map consistent with the BPM.
         if result.tempo_map.is_none() {
             let project_bpm = tl.bpm;
             if let Some(points) = tl.tempo_map.as_mut() {
@@ -93,13 +92,13 @@ pub(super) fn import_reaper_project(
             }
         }
 
-        // 导入的 .rpp 包含 Tempo Map（变速/变拍）时替换工程现有 Tempo Map。
-        // 工程级 TEMPO/TEMPOENVEX 数据才是 Tempo Map 的来源；REAPER MIDI item
-        // 内部的变速（IGNTEMPO）不参与。
+        // A .rpp with a Tempo Map (tempo/meter changes) replaces the existing one. Only the
+        // project-level TEMPO/TEMPOENVEX data is a source; tempo changes inside REAPER MIDI
+        // items (IGNTEMPO) do not count.
         if result.tempo_map.is_some() {
             tl.tempo_map = result.tempo_map.clone();
             tl.normalize_tempo_map();
-            // 初始点即工程基准记录：音阶为空时物化为工程音阶。
+            // The initial point is the project base record: materialize the project scale if empty.
             {
                 let p = state.project.lock_or_recover();
                 if let Some(points) = tl.tempo_map.as_mut() {
@@ -113,7 +112,7 @@ pub(super) fn import_reaper_project(
             if let Some(first) = tl.tempo_map.as_ref().and_then(|p| p.first()) {
                 tl.bpm = first.bpm.clamp(10.0, 960.0);
             }
-            // 失效渲染缓存（音阶部分可能变化，且时间轴结构变化）。
+            // Invalidate render caches (scale parts may change, and the timeline structure did).
             for clip in &tl.clips {
                 hifishifter_kernel::synth_clip_cache::invalidate_clip_all_caches(&clip.id);
             }
@@ -122,21 +121,21 @@ pub(super) fn import_reaper_project(
             }
         }
 
-        // 合并轨道（排在现有轨道之后）+ 重写同级序号（共用入口见
-        // append_imported_tracks）。
+        // Merge tracks (after the existing ones) + rewrite sibling order (shared entry:
+        // append_imported_tracks).
         tl.append_imported_tracks(result.timeline.tracks);
 
-        // 合并 clips（文件元数据已在锁外补齐）
+        // Merge clips (file metadata was filled outside the lock)
         for clip in result.timeline.clips {
             tl.clips.push(clip);
         }
 
-        // 合并 pitch params
+        // Merge pitch params
         for (track_id, params) in result.timeline.params_by_root_track {
             tl.params_by_root_track.insert(track_id, params);
         }
 
-        // 更新工程时长
+        // Update the project length
         let max_end = tl
             .clips
             .iter()
@@ -146,7 +145,7 @@ pub(super) fn import_reaper_project(
 
         state.audio_engine.update_timeline(tl.clone());
 
-        // 为导入的 MIDI 音高参考块触发 pitch 分析
+        // Trigger pitch analysis for imported MIDI pitch-reference clips
         let midi_root_tracks: Vec<String> = tl
             .clips
             .iter()
@@ -162,7 +161,7 @@ pub(super) fn import_reaper_project(
     }
     let _ = state.end_undo_group();
 
-    // 更新工程元信息
+    // Update project meta
     {
         let p = &mut *state.project.lock_or_recover();
         if let Some(first) = result.tempo_map.as_ref().and_then(|points| points.first()) {
@@ -178,8 +177,8 @@ pub(super) fn import_reaper_project(
     let mut json = serde_json::to_value(&payload).unwrap_or_default();
 
     if !result.skipped_files.is_empty() {
-        // 多 take item 的每个 take 都可能引用同一缺失文件；按导入端约定
-        // "同一提示只报一次"，在命令边界去重后返回（保持首次出现顺序）。
+        // Each take of a multi-take item may reference the same missing file; per the importer's
+        // "report each hint once" rule, dedupe at the command boundary (first-seen order).
         let mut seen = std::collections::HashSet::new();
         let deduped: Vec<String> = result
             .skipped_files

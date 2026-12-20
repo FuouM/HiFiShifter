@@ -1,8 +1,6 @@
-// Reaper 剪贴板粘贴命令
-//
-// 从系统剪贴板读取 Reaper 的 "REAPERMedia" 自定义格式数据，
-// 解析并导入到当前时间线。
-// 平台读取在共享剪贴板 crate（`hifishifter_clipboard::reaper_media`）。
+// Reaper clipboard paste commands: read Reaper's "REAPERMedia" custom format from the system
+// clipboard, parse it and import into the current timeline. The platform read lives in the
+// shared clipboard crate (`hifishifter_clipboard::reaper_media`).
 
 use crate::reaper_import;
 use crate::state::AppState;
@@ -11,11 +9,12 @@ use hifishifter_kernel::sync::MutexExt;
 
 use super::core::get_timeline_state_from_ref;
 
-/// 将导入曲线按其"非默认跨度"覆写合并进既有 root entry。
+/// Merges an imported curve into the existing root entry by overwriting its "non-default span".
 ///
-/// - `imported` 为时间线全局帧数组（与 root entry 同帧基，5ms）；
-/// - 跨度 = 首个/末个偏离默认值的帧；跨度内覆写，跨度外保持既有数据不动；
-/// - 曲线不足处用参数默认值补齐（volume=1.0、pan=0.0）。
+/// - `imported` is a timeline-global frame array (same frame base as the root entry, 5 ms);
+/// - span = first..last frame that deviates from the default; overwrite inside the span and
+///   leave existing data outside it untouched;
+/// - where the curve is too short, fill with the parameter default (volume=1.0, pan=0.0).
 fn merge_extra_curve_entry(
     existing: &mut crate::state::TrackParamsState,
     key: &str,
@@ -48,29 +47,27 @@ fn merge_extra_curve_entry(
 }
 
 // ---------------------------------------------------------------------------
-// MIDI 剪贴板读取 ("Standard MIDI File")
+// MIDI clipboard read ("Standard MIDI File")
 // ---------------------------------------------------------------------------
 
-/// 读系统剪贴板的 "Standard MIDI File"。
-///
-/// 实现已搬进共享剪贴板 crate（`hifishifter_clipboard::read_standard_midi_file`）：
-/// ARA 插件里"粘贴 MIDI"要和独立 App 读到同一份字节，平台格式名与平台分支因此
-/// 只能有一份。这里只保留原函数名，免得调用点跟着改。
+/// Reads "Standard MIDI File" from the system clipboard. The implementation lives in the shared
+/// clipboard crate (`hifishifter_clipboard::read_standard_midi_file`) so the app and the ARA
+/// plugin read the same bytes; this wrapper keeps the old name for call sites.
 pub(crate) fn read_midi_clipboard() -> Result<Vec<u8>, String> {
     hifishifter_clipboard::read_standard_midi_file()
 }
 
-/// 把一段 Standard MIDI File 写进系统剪贴板（"复制 MIDI"）。
-///
-/// 与读路径对称：平台格式名与平台分支只存在于共享剪贴板 crate 里，
-/// App 与插件复制出去的字节因此能被对方/宿主原样读回。
+/// Writes a Standard MIDI File to the system clipboard ("copy MIDI"). Symmetric to the read
+/// path: platform format names and branches exist only in the shared clipboard crate, so bytes
+/// copied by the app and the plugin read back unchanged on the other side.
 pub(crate) fn write_midi_clipboard(bytes: &[u8]) -> Result<(), String> {
     hifishifter_clipboard::write_standard_midi_file(bytes)
 }
 
-/// 系统剪贴板中是否存在可解析的 "REAPERMedia" 数据。
+/// Whether the system clipboard holds parseable "REAPERMedia" data.
 pub(super) fn has_reaper_clipboard() -> bool {
-    // 序列号未变化时用缓存应答，避免重复打开系统剪贴板。
+    // Answer from the cache while the sequence number is unchanged, to avoid reopening the
+    // clipboard.
     if let Some(cache) = hifishifter_clipboard::system_clipboard::read_clipboard_cache_if_current()
     {
         return cache.reaper_available;
@@ -78,16 +75,15 @@ pub(super) fn has_reaper_clipboard() -> bool {
     hifishifter_clipboard::reaper_media::read_reaper_media().is_ok()
 }
 
-/// 粘贴 Reaper 剪贴板数据到当前选中的轨道。
-///
-/// 不再自动处理 MIDI 剪贴板；前端应先通过 `read_midi_clipboard_to_memory` 检测
-/// Standard MIDI File 并弹出统一导入弹窗。
+/// Pastes Reaper clipboard data into the selected track. The MIDI clipboard is no longer
+/// handled automatically; the frontend should first detect a Standard MIDI File via
+/// `read_midi_clipboard_to_memory` and show the unified import dialog.
 pub(super) fn paste_reaper_clipboard(
     state: &AppState,
     _selection_start_frame: Option<usize>,
     _selection_max_frames: Option<usize>,
 ) -> serde_json::Value {
-    // REAPERMedia 剪贴板
+    // REAPERMedia clipboard
     let data = match hifishifter_clipboard::reaper_media::read_reaper_media() {
         Ok(d) => d,
         Err(e) => {
@@ -95,7 +91,7 @@ pub(super) fn paste_reaper_clipboard(
         }
     };
 
-    // 从当前 timeline 读取光标位置、选中轨道、轨道顺序、BPM
+    // Read playhead, selected track, track order and BPM from the current timeline
     let (
         playhead_sec,
         selected_track_idx,
@@ -106,26 +102,26 @@ pub(super) fn paste_reaper_clipboard(
     ) = {
         let tl = state.timeline.lock_or_recover();
 
-        // 轨道显示顺序 = Vec 顺序（normalize_track_vec 不变式，DFS）。
-        // TRACKSKIP 偏移按此映射到"选中轨道及其下方"的显示序列。
+        // Track display order = Vec order (normalize_track_vec invariant, DFS). TRACKSKIP
+        // offsets map onto the "selected track and below" display sequence.
         let ordered: Vec<String> = tl.tracks.iter().map(|t| t.id.clone()).collect();
-        // ENVSEG VOLENV2 的相对化除法基准 = 链式有效推子增益（根轨×父×子，
-        // 与渲染端 compute_track_gains 同款），不是子轨自身推子。
+        // ENVSEG VOLENV2 relativization divisor = chained effective fader gain (root x parent x
+        // child, as in the render-side compute_track_gains), not the child's own fader.
         let volumes: Vec<f32> = tl
             .tracks
             .iter()
             .map(|t| tl.effective_track_volume(&t.id))
             .collect();
 
-        // 选中轨道的下标
+        // Index of the selected track
         let sel_idx = tl
             .selected_track_id
             .as_ref()
             .and_then(|sel| ordered.iter().position(|id| id == sel))
             .unwrap_or(0);
 
-        // 自动新建轨道的起始 order：order 允许稀疏，取「单调计数器」与
-        // 「现有最大 order + 1」的较大值，保证新建轨道排在显示序列末尾。
+        // Start order for auto-created tracks: order may be sparse, so take the larger of the
+        // monotonic counter and (max existing order + 1); new tracks land at the end.
         let next_track_order = tl
             .next_track_order
             .max(tl.tracks.iter().map(|t| t.order).max().unwrap_or(0) + 1);
@@ -140,7 +136,7 @@ pub(super) fn paste_reaper_clipboard(
         )
     };
 
-    // 解析并转换
+    // Parse and convert
     let midi_role = state
         .ui_settings_snapshot()
         .timeline_snap
@@ -161,7 +157,7 @@ pub(super) fn paste_reaper_clipboard(
         }
     };
 
-    // 需要开启 compose_enabled 的轨道
+    // Tracks that need compose_enabled
     let tracks_needing_compose: Vec<String> = result
         .timeline
         .params_by_root_track
@@ -178,8 +174,8 @@ pub(super) fn paste_reaper_clipboard(
         .cloned()
         .collect();
 
-    // 逐 take 的指纹 / 头探测是磁盘 IO：在取 timeline 锁**之前**克隆并补齐，
-    // 避免持锁做 O(takes) 次 IO、冻结其他命令与 UI 轮询。
+    // Per-take fingerprint / header probing is disk IO: clone and fill BEFORE taking the
+    // timeline lock so no O(takes) IO happens under it.
     let prepared_clips: Vec<_> = result
         .timeline
         .clips
@@ -191,36 +187,36 @@ pub(super) fn paste_reaper_clipboard(
         })
         .collect();
 
-    // 应用到 AppState
+    // Apply to AppState
     state.begin_undo_group(Some(
         crate::state::HistoryOp::PasteObjects.key().to_string(),
     ));
     {
         let mut tl = state.timeline.lock_or_recover();
 
-        // 有新轨道：合并到现有 timeline（order 置为"现有根级数量"）+
-        // 重写同级序号（共用入口见 append_imported_tracks）。
+        // New tracks: merge into the existing timeline (order = existing root count) and
+        // rewrite sibling order (shared entry: append_imported_tracks).
         tl.append_imported_tracks(result.timeline.tracks.clone());
 
-        // 合并 clips（文件元数据已在锁外补齐）
+        // Merge clips (file metadata was filled outside the lock)
         for c in prepared_clips {
             tl.clips.push(c);
         }
 
-        // 合并 pitch params（pending_pitch_offset 需要合并到已有的 entry）。
-        // 曲线 key（volume/pan）按"非默认跨度覆写"合并进既有 root entry；
-        // 粘贴目标可能是子轨道，曲线/pending 一律重定向到其根轨道。
+        // Merge pitch params (pending_pitch_offset merges into an existing entry). Curve keys
+        // (volume/pan) merge into the existing root entry by non-default-span overwrite; the
+        // paste target may be a child track, so curves/pending always go to its root track.
         for (track_id, new_params) in &result.timeline.params_by_root_track {
             let root_id = tl
                 .resolve_root_track_id(track_id)
                 .unwrap_or_else(|| track_id.clone());
             if let Some(existing) = tl.params_by_root_track.get_mut(&root_id) {
-                // 轨道已有 pitch 数据 → 只设置 pending offset
+                // Track already has pitch data: only set the pending offset
                 if let Some(ref offsets) = new_params.pending_pitch_offset {
                     existing.pending_pitch_offset = Some(offsets.clone());
                 }
-                // 包络晋升 / ENVSEG 段曲线：按导入数据非默认跨度覆写
-                //（跨度外保持用户既有自动化不动）。
+                // Envelope promotion / ENVSEG segment curves: overwrite the imported non-default
+                // span (existing user automation outside it is untouched).
                 for (key, imported) in &new_params.extra_curves {
                     merge_extra_curve_entry(existing, key, imported);
                 }
@@ -229,14 +225,14 @@ pub(super) fn paste_reaper_clipboard(
             }
         }
 
-        // 为含音高偏移的轨道开启 compose_enabled
+        // Enable compose_enabled for tracks with a pitch offset
         for track in &mut tl.tracks {
             if tracks_needing_compose.contains(&track.id) && !track.compose_enabled {
                 track.compose_enabled = true;
             }
         }
 
-        // 更新工程时长（如果需要）
+        // Update the project length (if needed)
         let max_end = tl
             .clips
             .iter()
@@ -246,7 +242,7 @@ pub(super) fn paste_reaper_clipboard(
 
         state.audio_engine.update_timeline(tl.clone());
 
-        // 为导入的 MIDI 音高参考块触发 pitch 分析
+        // Trigger pitch analysis for imported MIDI pitch-reference clips
         let midi_root_tracks: Vec<String> = tl
             .clips
             .iter()
@@ -265,11 +261,11 @@ pub(super) fn paste_reaper_clipboard(
     let payload = get_timeline_state_from_ref(state);
     let mut json = serde_json::to_value(&payload).unwrap_or_default();
 
-    // 粘贴需求 3/4：前端依据 created_clip_ids 完成整体替换选区（选中本次
-    // 导入的全部 Clip）并把播放光标跳到其中最靠右的结束位置。导入产生的
-    // Clip/轨道 id 全部为新生成，因此 result.timeline 即"新建集合"。
-    // 该字段同时覆盖两条前端路径：剪贴板回退（paste_timeline_clipboard
-    // 无 HiFiShifter 数据时转走本命令）与钢琴卷帘的 REAPERMedia 直接粘贴。
+    // The frontend uses created_clip_ids to replace the selection with all imported Clips and
+    // move the playhead to the rightmost end. All imported clip/track ids are freshly generated,
+    // so result.timeline is the "created set". It serves two frontend paths: the clipboard
+    // fallback (paste_timeline_clipboard forwards here without HiFiShifter data) and the piano
+    // roll's direct REAPERMedia paste.
     json["created_clip_ids"] = serde_json::json!(result
         .timeline
         .clips

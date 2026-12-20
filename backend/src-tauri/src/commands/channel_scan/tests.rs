@@ -3,7 +3,7 @@ use crate::state::ClipTake;
 use hifishifter_kernel::channel_decision::ChannelDecisionRecord;
 use hifishifter_kernel::config::ChannelImportPolicy;
 
-/// 写一个临时 WAV；`identical` 为 true 时 L == R（假立体声）。
+/// Write a temporary WAV; `identical = true` gives L == R (fake stereo).
 fn write_wav(name: &str, identical: bool, seconds: u32) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join("hifishifter_channel_scan_test");
     std::fs::create_dir_all(&dir).expect("temp dir");
@@ -26,7 +26,7 @@ fn write_wav(name: &str, identical: bool, seconds: u32) -> std::path::PathBuf {
     path
 }
 
-/// 造一个单 Clip 单 Take 的时间线，Take 指向 `source`。
+/// Build a one-clip, one-take timeline whose take points at `source`.
 fn timeline_with_take(source: Option<&std::path::Path>) -> crate::state::TimelineState {
     let mut tl = crate::state::TimelineState::default();
     let track = tl.tracks[0].id.clone();
@@ -46,7 +46,7 @@ fn timeline_with_take(source: Option<&std::path::Path>) -> crate::state::Timelin
     tl
 }
 
-/// 走一遍"收集 → 判定 → 写回"，返回写回统计。
+/// Run collect, decide, write back; returns the write-back stats.
 fn run_once(
     state: &AppState,
     policy: &ChannelImportPolicy,
@@ -67,13 +67,12 @@ fn take0(state: &AppState) -> ClipTake {
 
 #[test]
 fn an_active_take_without_its_own_path_uses_the_clip_projection() {
-    // 回归（"有声但扫不到"）：渲染/引擎一律读 `Clip.source_path`，而扫描过去
-    // 只读 Take 自己的字段。两者一旦不同步（旧版序列化、归档快照、派生路径），
-    // 就会出现最坏的不一致 —— 用户听得到声音，扫描却认为这个 Take 没有音频源，
-    // 于是"扫描假立体声并转换"静默地什么都不做，状态栏永远 0 个 Take。
+    // Regression ("audible but unscannable"): render/engine read `Clip.source_path` while the
+    // scan used to read only the take's own fields; when they drift apart the scan sees no
+    // source and silently does nothing.
     let policy = ChannelImportPolicy::default();
     let mut tl = timeline_with_take(Some(std::path::Path::new("C:/audio/x.wav")));
-    // Take 侧的路径缺位，而 Clip 投影（= 渲染路径读的那份）仍在。
+    // The take-side path is missing but the clip projection (what render reads) remains.
     tl.clips[0].takes[0].source_path = None;
     assert_eq!(
         tl.clips[0].source_path.as_deref(),
@@ -93,8 +92,8 @@ fn an_active_take_without_its_own_path_uses_the_clip_projection() {
 
 #[test]
 fn an_inactive_take_without_its_own_path_is_not_borrowed_from_the_active_one() {
-    // 反方向同样重要：inactive Take 不能退回投影 —— 投影是 active Take 的
-    // 路径，借用它会把两个完全不同的素材混为一谈（对错误的文件下折叠结论）。
+    // The reverse matters too: an inactive take must not fall back to the projection (it is
+    // the active take's path; borrowing it would decide folds on the wrong file).
     let policy = ChannelImportPolicy::default();
     let mut tl = timeline_with_take(Some(std::path::Path::new("C:/audio/active.wav")));
     let active_id = {
@@ -118,8 +117,8 @@ fn an_inactive_take_without_its_own_path_is_not_borrowed_from_the_active_one() {
 
 #[test]
 fn a_clip_with_no_take_records_is_still_scannable_and_folds() {
-    // `takes` 为空时，投影本身就是那个唯一的 Take（与 `sync_take_from_flat`
-    // 的物化规则一致）。不能当作"没有音频"：渲染路径照样用它出声。
+    // With empty `takes` the projection is the only take (same rule as
+    // `sync_take_from_flat`); it is not "no audio" since render still plays it.
     let policy = ChannelImportPolicy::default();
     let path = write_wav("projected_only.wav", true, 1);
     let state = AppState::default();
@@ -152,8 +151,8 @@ fn a_clip_with_no_take_records_is_still_scannable_and_folds() {
 
 #[test]
 fn a_blank_source_path_counts_as_having_no_source() {
-    // 空白路径不是"不可读"，而是"没有源"：过去它通过了 `is_none()` 检查，
-    // 会被判成 Pending 反复重试，报告里也读不出真正的原因。
+    // A blank path means "no source", not "unreadable": it used to pass `is_none()`, get
+    // retried as Pending forever and hide the real reason in the report.
     let policy = ChannelImportPolicy::default();
     let mut tl = timeline_with_take(Some(std::path::Path::new("C:/audio/z.wav")));
     tl.clips[0].takes[0].source_path = Some("   ".into());
@@ -165,8 +164,8 @@ fn a_blank_source_path_counts_as_having_no_source() {
 
 #[test]
 fn eligibility_explains_a_zero_candidate_result() {
-    // "0 个 Take" 必须可解释：选区对不上 / 没有音频源 / 用户封印，三者在
-    // 界面上曾经长得一模一样。
+    // "0 takes" must be explainable: selection mismatch, no audio source and user seal used
+    // to look identical in the UI.
     let policy = ChannelImportPolicy::default();
     let mut tl = timeline_with_take(Some(std::path::Path::new("C:/audio/a.wav")));
     let track = tl.tracks[0].id.clone();
@@ -193,7 +192,7 @@ fn eligibility_explains_a_zero_candidate_result() {
     assert_eq!(selection.eligibility.skipped_user_seal, 1);
     assert_eq!(selection.targets.len(), 1, "只有一个真正可扫的 Take");
 
-    // 选区与后端对不上时，matched_clips 为 0 —— 另一种完全不同的原因。
+    // A selection that does not match the backend gives matched_clips == 0, a different cause.
     let none: std::collections::HashSet<String> =
         ["does_not_exist".to_string()].into_iter().collect();
     let unmatched = collect_targets(&tl, Some(&none), &policy, true, true);
@@ -207,9 +206,9 @@ fn eligibility_explains_a_zero_candidate_result() {
 
 #[test]
 fn the_explicit_scan_overrides_a_user_seal_but_the_automatic_one_does_not() {
-    // 用户此刻点的是"扫描假立体声并转换"—— 那是一条更新的、更具体的指令，
-    // 不该被一条旧的声道模式设置挡掉（否则命令会一声不吭地什么都不做）。
-    // 而自动扫描（打开工程时的补漏）绝不该悄悄推翻用户的选择。
+    // An explicit "scan fake stereo and convert" is a newer, more specific instruction and
+    // must not be blocked by an old channel-mode setting; automatic scans must never
+    // silently overturn the user's choice.
     let policy = ChannelImportPolicy::default();
     let path = write_wav("sealed_explicit.wav", true, 1);
     let state = AppState::default();
@@ -235,7 +234,7 @@ fn the_explicit_scan_overrides_a_user_seal_but_the_automatic_one_does_not() {
     assert_eq!(explicit.eligibility.overrode_user_seal, 1);
     assert_eq!(explicit.eligibility.skipped_user_seal, 0);
 
-    // 而且折叠真的落地（一条撤销步可回退）。
+    // And the fold really lands (one undo step reverts it).
     let planned = plan(explicit.targets, &policy, true);
     let stats = apply_planned(&state, &planned, None, true).expect("apply");
     assert_eq!(stats.folded, 1);
@@ -250,7 +249,7 @@ fn sealed_user_choice_is_never_a_candidate() {
     tl.clips[0].takes[0].channel_decision = Some(ChannelDecisionRecord::user(0));
     let targets = collect_targets(&tl, None, &policy, false, true).targets;
     assert!(targets.is_empty(), "用户封印的 Take 不得进入候选");
-    // 手动重扫（include_settled）也照样跳过。
+    // A manual re-scan (include_settled) skips it as well.
     assert!(collect_targets(&tl, None, &policy, true, true)
         .targets
         .is_empty());
@@ -258,8 +257,8 @@ fn sealed_user_choice_is_never_a_candidate() {
 
 #[test]
 fn the_explicit_scan_detects_even_when_the_import_policy_is_off() {
-    // 回归：显式命令（右键"扫描假立体声并转换"）曾直接套用导入策略的 mode，
-    // 于是"不自动转换声道"会把命令静默变成空操作 —— 用户点了却没有反应。
+    // Regression: the explicit command used to apply the import policy's mode directly, so
+    // "do not auto-convert" silently turned it into a no-op.
     let path = write_wav("explicit_off.wav", true, 1);
     let tl = timeline_with_take(Some(&path));
     let stored = ChannelImportPolicy {
@@ -267,7 +266,7 @@ fn the_explicit_scan_detects_even_when_the_import_policy_is_off() {
         ..Default::default()
     };
 
-    // 自动路径：off 就是不判定（符合"不自动转换"的语义）。
+    // Automatic path: off means no decision ("do not auto-convert").
     let auto = plan(
         collect_targets(&tl, None, &stored, false, true).targets,
         &stored,
@@ -278,7 +277,7 @@ fn the_explicit_scan_detects_even_when_the_import_policy_is_off() {
         "off 时自动扫描不得折叠"
     );
 
-    // 显式命令：强制检测语义 ⇒ 假立体声必须被识别并折叠。
+    // Explicit command: forced-detection semantics, so fake stereo must be detected and folded.
     let scan_policy = stored.for_explicit_scan();
     let explicit = plan(
         collect_targets(&tl, None, &scan_policy, true, true).targets,
@@ -292,8 +291,8 @@ fn the_explicit_scan_detects_even_when_the_import_policy_is_off() {
 
 #[test]
 fn the_explicit_scan_never_folds_true_stereo_under_always_mono() {
-    // 回归：导入策略设为"全部转换为单声道"时，显式扫描曾跟着无差别折叠 ——
-    // 一个叫"扫描假立体声"的命令不该有折叠真立体声的破坏力。
+    // Regression: with the import policy "convert all to mono" the explicit scan used to fold
+    // indiscriminately; a "scan fake stereo" command must not fold true stereo.
     let path = write_wav("explicit_forced.wav", false, 1);
     let tl = timeline_with_take(Some(&path));
     let stored = ChannelImportPolicy {
@@ -328,8 +327,8 @@ fn source_less_takes_are_out_of_scope() {
 
 #[test]
 fn a_take_that_could_not_be_read_is_retried_on_the_next_pass() {
-    // 这是"漏判不再永久化"的核心：第一次读不到 ⇒ 记 pending ⇒ 下一轮
-    // 仍在候选里。旧实现会把这种 Take 永久留在 channel_mode = 0。
+    // Core of "misses are no longer permanent": unreadable once means pending, so the take
+    // stays a candidate next round (the old code left it at channel_mode = 0 forever).
     let policy = ChannelImportPolicy::default();
     let missing = std::path::Path::new("C:/definitely/missing.wav");
     let state = AppState::default();
@@ -344,7 +343,7 @@ fn a_take_that_could_not_be_read_is_retried_on_the_next_pass() {
     assert_eq!(take0(&state).channel_mode, 0);
     assert!(take0(&state).channel_decision.expect("record").is_pending());
 
-    // 第二轮：仍然进候选（对比"已定论"的真立体声会被跳过）。
+    // Second round: still a candidate (unlike a settled true-stereo take, which is skipped).
     let tl = state.timeline.lock_or_recover();
     assert_eq!(
         collect_targets(&tl, None, &policy, false, true)
@@ -357,7 +356,7 @@ fn a_take_that_could_not_be_read_is_retried_on_the_next_pass() {
 
 #[test]
 fn a_settled_verdict_is_not_rejudged() {
-    // 已定论且上下文未变 ⇒ 零解码直接采用（跨会话复用）。
+    // Settled with unchanged context: adopt without decoding (reuse across sessions).
     let policy = ChannelImportPolicy::default();
     let path = write_wav("settled_true.wav", false, 1);
     let state = AppState::default();
@@ -402,7 +401,7 @@ fn a_fake_stereo_file_is_folded_and_recorded() {
 
 #[test]
 fn a_stale_generation_discards_the_whole_batch() {
-    // 工程切换后，在途扫描不得把结论写进新工程的同 id Take。
+    // After a project switch, an in-flight scan must not write into same-id takes.
     let policy = ChannelImportPolicy::default();
     let path = write_wav("stale_gen.wav", true, 1);
     let state = AppState::default();
@@ -424,8 +423,8 @@ fn a_stale_generation_discards_the_whole_batch() {
 
 #[test]
 fn trimming_the_consumption_region_invalidates_the_verdict() {
-    // 判定只对消费区间负责：区间变了必须重判（否则 trim 出来的新片段
-    // 会沿用旧区间得出的结论）。
+    // A verdict covers only the consumed range: a changed range must be re-decided (else a
+    // trimmed clip would reuse the old range's conclusion).
     let policy = ChannelImportPolicy::default();
     let path = write_wav("region_stale.wav", true, 1);
     let state = AppState::default();
@@ -461,8 +460,9 @@ fn trimming_the_consumption_region_invalidates_the_verdict() {
 
 #[test]
 fn manual_rescan_leaves_exactly_one_undo_step() {
-    // 手动扫描是用户显式操作，必须可撤销；后台迁移则不留撤销步。这里覆盖
-    // 撤销步路径本身（它要在**持有 timeline 锁**时快照，写错就是自我死锁）。
+    // Manual scans must be undoable (background migration leaves no step). This covers the
+    // undo path itself, which snapshots while **holding the timeline lock** (a mistake
+    // self-deadlocks).
     let policy = ChannelImportPolicy::default();
     let path = write_wav("manual_undo.wav", true, 1);
     let state = AppState::default();
@@ -475,7 +475,7 @@ fn manual_rescan_leaves_exactly_one_undo_step() {
 
     let targets = {
         let tl = state.timeline.lock_or_recover();
-        // 手动重扫连"已定论"的 Take 也一并重判。
+        // A manual re-scan re-decides settled takes too.
         collect_targets(&tl, None, &policy, true, true).targets
     };
     let planned = plan(targets, &policy, true);
@@ -492,8 +492,8 @@ fn manual_rescan_leaves_exactly_one_undo_step() {
 
 #[test]
 fn a_noop_pass_leaves_no_empty_undo_step() {
-    // 撤销点是惰性的：判定说"该折叠"但 Take 已是目标模式时，写回是 no-op，
-    // 不该因此多出一个空的撤销步（用户按撤销会发现"什么都没变"）。
+    // The undo point is lazy: when the verdict says "fold" but the take is already in the
+    // target mode the write is a no-op and must not leave an empty undo step.
     let policy = ChannelImportPolicy::default();
     let path = write_wav("noop_undo.wav", true, 1);
     let state = AppState::default();
@@ -501,7 +501,7 @@ fn a_noop_pass_leaves_no_empty_undo_step() {
         let mut tl = state.timeline.lock_or_recover();
         *tl = timeline_with_take(Some(&path));
         crate::state::TimelineState::populate_clip_file_metadata(&mut tl.clips[0]);
-        // 已经是目标模式 + 档案已定论。
+        // Already in the target mode, record settled.
         tl.clips[0].takes[0].channel_mode = 2;
         tl.clips[0].channel_mode = 2;
     }
@@ -526,7 +526,7 @@ fn a_noop_pass_leaves_no_empty_undo_step() {
 fn collect_targets_honours_a_clip_filter() {
     let policy = ChannelImportPolicy::default();
     let mut tl = timeline_with_take(Some(std::path::Path::new("C:/x.wav")));
-    // 再加一个 Clip。
+    // Add one more clip.
     let track = tl.tracks[0].id.clone();
     tl.add_clip(
         Some(track),

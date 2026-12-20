@@ -27,10 +27,10 @@ pub(crate) struct ResourceManager {
 impl ResourceManager {
     pub(crate) fn new(engine_tx: mpsc::Sender<EngineCommand>) -> Self {
         let cache: Arc<Mutex<DecodeCache>> = Arc::new(Mutex::new(
-            // 逐出时保护"在用"条目：DecodeCache 与引擎快照共享同一个
-            // `Arc<Vec<f32>>`（见 `ResampledStereo::pcm`）。`strong_count > 1`
-            // 表示仍被快照 / 拉伸任务引用——逐出它账面字节会降，但内存并未释放，
-            // 且下次快照重建还要再解码一份。详见 `ByteBudgetCache::with_pin`。
+            // Eviction pins in-use entries: DecodeCache and engine snapshots share one
+            // `Arc<Vec<f32>>` (see `ResampledStereo::pcm`). `strong_count > 1` means a
+            // snapshot / stretch task still holds it, so evicting frees no memory and forces a
+            // re-decode. See `ByteBudgetCache::with_pin`.
             ByteBudgetCache::from_env(MAX_CACHE_ENTRIES)
                 .with_pin(|_, v: &ResampledStereo| Arc::strong_count(&v.pcm) > 1),
         ));
@@ -42,7 +42,7 @@ impl ResourceManager {
             let cache_for_worker = cache.clone();
             let inflight_for_worker = inflight.clone();
             thread::spawn(move || {
-                // 在进入循环前只读取一次环境变量
+                // Read the env var once before entering the loop
                 let debug_commands = hifishifter_kernel::log_policy::probes_enabled();
 
                 while let Ok(key) = request_rx.recv() {
@@ -61,7 +61,7 @@ impl ResourceManager {
                         })
                         .is_some();
 
-                    // 直接使用布尔值判断，消除系统调用
+                    // Plain boolean check, no system call
                     if !ok && debug_commands {
                         log::error!(
                             "AudioEngine: ResourceManager decode failed: path={} out_rate={} ",
@@ -92,17 +92,17 @@ impl ResourceManager {
     }
 
     pub(crate) fn get_or_request(&self, path: &Path, out_rate: u32) -> Option<ResampledStereo> {
-        // 先生成 key
+        // Build the key first
         let key: AudioKey = (PathBuf::from(path), out_rate);
 
-        // 1. 优先查询内存缓存，纯内存操作
+        // 1. In-memory cache first (memory only)
         if let Ok(mut m) = self.cache.lock() {
             if let Some(v) = m.get(&key) {
                 return Some(v.clone());
             }
         }
 
-        // 2. 只有在缓存未命中时，才去执行硬盘状态查询
+        // 2. Only on a cache miss, check the disk
         if !path.exists() {
             return None;
         }

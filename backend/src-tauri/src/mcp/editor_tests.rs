@@ -21,9 +21,9 @@ fn write_sine_wav(path: &std::path::Path, freq_hz: f64, duration_sec: f64) {
     writer.finalize().unwrap();
 }
 
-/// 复现：冷缓存时 wait(pitch_analysis) 在后台逐 clip 分析完成前误报 ready，
-/// 紧随的 query 读到旧的占位零曲线。用不可变缓存内容的可控 fixture：
-/// 让 clip 的内容身份不依赖真实 WAV，以便补上「该分析已完成」的缓存条目。
+/// Repro: on a cold cache `wait(pitch_analysis)` reported ready before the background per-clip
+/// analysis finished, and the next query read the stale zero placeholder curve. The fixture
+/// makes clip identity independent of a real WAV so the "analysis done" cache entry can be added.
 #[test]
 fn wait_pitch_analysis_stays_pending_until_live_curve_is_published() {
     let host = HeadlessMcpHost::default();
@@ -48,7 +48,7 @@ fn wait_pitch_analysis_stays_pending_until_live_curve_is_published() {
         root
     };
 
-    // 用内核的键函数取得真实 clip 缓存键，不复制内部哈希。
+    // Get the real clip cache key from the kernel key function, without copying its hash.
     let clip_cache_key = {
         let tl = host.app_state.timeline.lock().unwrap();
         let clip = &tl.clips[0];
@@ -58,7 +58,7 @@ fn wait_pitch_analysis_stays_pending_until_live_curve_is_published() {
             .expect("fixture clip must have a pitch key")
     };
 
-    // 先验证真实 wait 不会提前 ready。给足时间让修复前的旧路径立即误报。
+    // First verify the real wait does not become ready early (time enough for the old misreport).
     let wait: WaitRequest = serde_json::from_value(json!({
         "targets": ["pitch_analysis"],
         "track_ids": [root],
@@ -82,7 +82,7 @@ fn wait_pitch_analysis_stays_pending_until_live_curve_is_published() {
         "wait must enqueue the real per-clip analysis work"
     );
 
-    // 在真正发布根原线前立即 query：仍为 pending，且不能把占位零当作分析结果。
+    // Query before the root curve is published: still pending, placeholder zeros are no result.
     let query: QueryRequest = serde_json::from_value(json!({
         "kind": "curve",
         "track_id": root,
@@ -99,8 +99,8 @@ fn wait_pitch_analysis_stays_pending_until_live_curve_is_published() {
         .iter()
         .all(|v| v == 0.0));
 
-    // 补上分析完成的缓存条目，模拟后台 worker 已产出结果；此时 wait 应自行
-    // 组装 live 根原线并且紧接着的 query 读取同一版本，不再是 pending。
+    // Add the finished-analysis cache entry (simulating the worker); wait must now assemble the
+    // live root curve itself and the next query reads the same version, no longer pending.
     {
         let midi = vec![60.0f32; 100];
         let level = vec![0.25f32; 100];
@@ -138,7 +138,7 @@ fn wait_pitch_analysis_stays_pending_until_live_curve_is_published() {
         "wait and immediate query see same revision"
     );
 
-    // 热缓存复读：直接 ready，结果与刚发布时的版本和曲线一致。
+    // Hot cache re-read: ready at once, same version and curve as when just published.
     let wait_hot: WaitRequest = serde_json::from_value(json!({
         "targets": ["pitch_analysis"],
         "track_ids": [root],
@@ -151,8 +151,8 @@ fn wait_pitch_analysis_stays_pending_until_live_curve_is_published() {
     let again = execute_with_host(&host, EditorRequest::Query(query.clone()));
     assert_eq!(again["data"]["orig"], immediate["data"]["orig"]);
 
-    // 读取本身也可能成为第一次收敛：清掉根轨的发布标记但缓存仍全命中，
-    // query 必须重读刚组装好的 entry，而不是把调用前的占位零原样返回。
+    // A read can itself be the first convergence: with the root publish mark cleared but the
+    // cache still fully hit, query must re-read the just assembled entry, not return old zeros.
     {
         let mut tl = host.app_state.timeline.lock().unwrap();
         let entry = tl.params_by_root_track.get_mut(&root).unwrap();

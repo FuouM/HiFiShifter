@@ -22,27 +22,27 @@ fn project_switch_controls_undo_persistence_not_the_global_default() {
         state.checkpoint_timeline(&tl, HistoryOp::AddClip);
     }
 
-    // 工程级开关默认关闭（= 全局「新建工程默认值」的新默认）：不写出。
+    // The per-project switch defaults to off (the new global default for new projects): no write.
     assert!(
         super::serialize_undo_history(&state).is_none(),
         "默认应不写出 UNDO 数据"
     );
 
-    // 打开工程级开关 → 有历史就有内容可写。
+    // Switch on: with history there is content to write.
     state.set_project_save_undo_history(true);
     assert!(
         super::serialize_undo_history(&state).is_some(),
         "工程级开关开启后应能序列化 UNDO 数据"
     );
 
-    // 关闭工程级开关 → 不再写出 UNDO 数据。
+    // Switch off: no more UNDO data.
     state.set_project_save_undo_history(false);
     assert!(
         super::serialize_undo_history(&state).is_none(),
         "工程级开关关闭后不应写出 UNDO 数据"
     );
 
-    // 全局默认只决定新工程的初值，不影响当前工程。
+    // The global default only sets the initial value of new projects, not the current one.
     let mut settings = hifishifter_kernel::config::UiSettings::default();
     settings.save_undo_history_by_default = true;
     state.store_ui_settings_cache(&settings);
@@ -51,12 +51,12 @@ fn project_switch_controls_undo_persistence_not_the_global_default() {
         "全局默认不应覆盖当前工程的开关"
     );
 
-    // 重新打开工程级开关 → 恢复写出。
+    // Switch on again: writing resumes.
     state.set_project_save_undo_history(true);
     assert!(super::serialize_undo_history(&state).is_some());
 }
 
-/// 同一进程的自动保存与手动保存可能并发：临时名必须逐次唯一。
+/// Auto-save and manual save in one process may run concurrently: temp names must be unique.
 #[test]
 fn concurrent_saves_use_distinct_temp_paths() {
     use crate::state::{AppState, HistoryOp};
@@ -111,8 +111,8 @@ fn lookup_is_case_insensitive_for_the_undo_suffix() {
         std::fs::write(&project, b"{}").expect("write project");
         let companion = dir.join(format!("1.hshp{variant}"));
         std::fs::write(&companion, b"{}").expect("write companion");
-        // 大小写不敏感的文件系统（Windows）上，命中的路径名可能与写入时
-        // 的大小写不同：只断言“找得到且确实存在”。
+        // On case-insensitive file systems (Windows) the matched path may differ in case from
+        // the written one: only assert "found and exists".
         let found = find_undo_file(&project)
             .unwrap_or_else(|| panic!("variant {variant} should be found in {}", dir.display()));
         assert!(
@@ -128,7 +128,7 @@ fn missing_companion_file_is_not_found() {
     let dir = temp_dir("missing");
     let project = dir.join("2.hshp");
     std::fs::write(&project, b"{}").expect("write project");
-    // 同目录下另一个工程的伴生文件不应被误匹配。
+    // A companion file of another project in the same directory must not match.
     std::fs::write(dir.join("other.hshp-UNDO"), b"{}").expect("write other");
     assert_eq!(find_undo_file(&project), None);
     let _ = std::fs::remove_dir_all(&dir);
@@ -149,7 +149,8 @@ fn exact_uppercase_name_wins() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// 选区注记（帧制）必须随伴生文件往返：重新打开工程后撤销那一步仍能恢复选区。
+/// Selection annotations (frames) must round-trip through the companion file, so undoing the
+/// step after reopening restores the selection.
 #[test]
 fn param_selection_survives_the_undo_file_round_trip() {
     use crate::state::{AppState, HistoryOp};
@@ -158,7 +159,7 @@ fn param_selection_survives_the_undo_file_round_trip() {
     let project = dir.join("4.hshp");
     std::fs::write(&project, b"{}").expect("write project");
 
-    // 一步参数曲线编辑，并把该步的选区快照登记上去（帧制）。
+    // One parameter-curve edit, with its selection snapshot registered (frames).
     let state = AppState::default();
     {
         let tl = state.timeline.lock_or_recover();
@@ -175,7 +176,7 @@ fn param_selection_survives_the_undo_file_round_trip() {
     let bytes = super::serialize_undo_history(&state).expect("serialize undo history");
     std::fs::write(dir.join("4.hshp-UNDO"), &bytes).expect("write companion");
 
-    // 全新状态读回：注记原样回来，且**不做任何单位换算**（写进去是帧，读出来还是帧）。
+    // Read back into a fresh state: annotations return unchanged, with NO unit conversion.
     let restored = AppState::default();
     assert!(
         super::load_undo_history(
@@ -198,11 +199,9 @@ fn param_selection_survives_the_undo_file_round_trip() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// v1 文件（选区注记存的是**拍**）读入时：历史照常恢复，只丢弃那一个注记。
-///
-/// 【为什么不是整份拒绝】撤销历史是用户资产（"能撤多远"），不该因为一个附属
-/// 注记换了单位而全部作废；而拍制注记与帧制注记在数值上无法区分，也没有
-/// BPM 可供换算，因此只能丢弃。
+/// A v1 file (selection annotation in beats) restores its history; only that annotation is
+/// dropped. Not rejected wholesale: the history is a user asset, and beat vs frame values are
+/// indistinguishable and there is no BPM to convert, so the annotation can only be dropped.
 #[test]
 fn v1_files_keep_the_history_but_drop_the_beat_selection_annotation() {
     use crate::state::AppState;
@@ -211,7 +210,7 @@ fn v1_files_keep_the_history_but_drop_the_beat_selection_annotation() {
     let project = dir.join("5.hshp");
     std::fs::write(&project, b"{}").expect("write project");
 
-    // 手写一份 v1 文件：一条记录，带拍制选区注记，无状态快照。
+    // Hand-written v1 file: one record with a beat-based selection annotation, no snapshot.
     let v1 = serde_json::json!({
         "version": 1,
         "saved_at_ms": 1,
@@ -254,7 +253,7 @@ fn v1_files_keep_the_history_but_drop_the_beat_selection_annotation() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// 未来版本（高于当前）仍然拒绝：那是新程序写出的、本程序读不懂的形态。
+/// A future version (above current) is still rejected: written by a newer program, unreadable here.
 #[test]
 fn future_versions_are_rejected() {
     use crate::state::AppState;

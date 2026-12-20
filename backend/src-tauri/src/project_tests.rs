@@ -1,19 +1,14 @@
-//! 工程文件策略与通道扫描的集成测试。
+//! Integration tests for project-file policy and the channel scan.
 //!
-//! 【为什么它们住在 app 而不是内核】这几条测试断言的是"打开工程时的通道扫描"——
-//! 而扫描的实现 `commands::channel_scan` 属于 app 层（IPC 包装一侧）。
-//! 它们原先写在 `project.rs` 的 `#[cfg(test)] mod tests` 里，`project.rs` 搬进内核后
-//! 那层引用就断了。搬到 app 来是**顺理成章**的：测试跨的正是 app 与内核的边界，
-//! 所以它本来就该住在能同时看见两边的那一侧。
-//!
-//! 其余不依赖扫描的工程文件测试（序列化、迁移、紧凑 JSON 等）留在内核的
-//! `project.rs` 里 —— 它们只测内核自己的行为。
+//! They live in the app (not the kernel) because they assert the channel scan on project open,
+//! implemented by `commands::channel_scan` (app layer) and crossing the app/kernel boundary.
+//! Project-file tests that do not need the scan stay in the kernel's `project.rs`.
 
 use crate::state::TimelineState;
 use hifishifter_kernel::project::*;
 use std::path::Path;
 
-/// 写一个临时 WAV；`identical` 为 true 时 L == R（假立体声）。
+/// Writes a temporary WAV; with `identical` true, L == R (fake stereo).
 fn write_test_wav(name: &str, identical: bool) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join("hifishifter_project_policy_test");
     std::fs::create_dir_all(&dir).expect("temp dir");
@@ -34,7 +29,7 @@ fn write_test_wav(name: &str, identical: bool) -> std::path::PathBuf {
     path
 }
 
-/// 造一个"v4 形态"的工程：Take 存在但没有 channel_mode 字段。
+/// Builds a "v4-shaped" project: a Take exists but has no channel_mode field.
 fn timeline_with_legacy_take(source: &std::path::Path) -> TimelineState {
     let mut tl = TimelineState::default();
     let root = tl.tracks[0].id.clone();
@@ -65,9 +60,9 @@ fn legacy_project_takes_stay_eligible_for_the_resumable_scan() {
 
     let (finalized, _missing) = finalize_timeline_for_session(tl, Path::new("C:/proj/t.hshp"), 4);
 
-    // v4 的 Take **不再在打开时同步折叠**（那会让大工程冻结分钟级，且任何
-    // 一次读不到都会因工程随即存成 v5 而永久漏判）。打开只负责把它标成
-    // "从未判定"，折叠交给可恢复扫描。
+    // A v4 Take is **not folded synchronously on open** (that freezes big projects for minutes,
+    // and any failed read would be missed permanently once the project is saved as v5). Open only
+    // marks it "never judged"; folding is left to the recoverable scan.
     assert_eq!(
         finalized.clips[0].takes[0].channel_mode, 0,
         "打开阶段不得改写模式"
@@ -81,8 +76,8 @@ fn legacy_project_takes_stay_eligible_for_the_resumable_scan() {
 
 #[test]
 fn legacy_take_is_actually_folded_by_the_resumable_scan() {
-    // 端到端：打开（不折叠）→ 可恢复扫描（折叠）。这是"漏判不再永久化"
-    // 的主链路。
+    // End to end: open (no folding), then recoverable scan (folding): the main path of
+    // "a missed judgement is no longer permanent".
     let _guard = hifishifter_kernel::config::channel_policy_test_guard();
     hifishifter_kernel::config::set_channel_import_policy(
         &hifishifter_kernel::config::ChannelImportPolicy::default(),
@@ -109,7 +104,7 @@ fn legacy_take_is_actually_folded_by_the_resumable_scan() {
     );
     assert!(applied.mode_changed, "假立体声应被折叠");
     assert_eq!(finalized.clips[0].takes[0].channel_mode, 2);
-    // 折叠后档案权威 ⇒ 下一次打开不必再判（零解码）。
+    // After folding the record is authoritative, so the next open need not judge again.
     let ctx = hifishifter_kernel::channel_policy::DecisionContext::for_take(
         &finalized.clips[0].takes[0],
         &policy.detect_options(),
@@ -148,8 +143,8 @@ fn legacy_project_keeps_true_stereo_takes() {
 
 #[test]
 fn a_trusted_user_seal_survives_the_load_boundary() {
-    // 用户在 v5 工程里显式把某 Take 设为 Normal(0)（= 明确不要折叠）：
-    // 档案里记着"选了什么"，加载边界必须原样保留，扫描也不得碰它。
+    // The user explicitly set a Take to Normal(0) (= no folding) in a v5 project: the record keeps
+    // the choice, the load boundary must preserve it, and the scan must not touch it.
     let _guard = hifishifter_kernel::config::channel_policy_test_guard();
     hifishifter_kernel::config::set_channel_import_policy(
         &hifishifter_kernel::config::ChannelImportPolicy::default(),
@@ -182,17 +177,17 @@ fn a_trusted_user_seal_survives_the_load_boundary() {
 
 #[test]
 fn a_fabricated_user_seal_is_cleared_so_the_scan_can_fold_again() {
-    // 回归：历史上加载边界把"没有档案"批量伪造成"用户决定"，而本程序写出的
-    // 每个工程都是 v5 —— 于是保存过一次的工程里**所有** Take 都带着伪造封印，
-    // 折叠功能（含右键"扫描假立体声并转换"）对所有工程彻底失效。
-    // 这类档案没有 `chosen_mode`（没记用户选了什么），必须清回"未判定"。
+    // Regression: the load boundary used to forge "no record" into "user decided", and every
+    // project this program writes is v5, so after one save **all** Takes carried a forged seal
+    // and folding (incl. the context-menu "scan fake stereo and convert") was dead everywhere.
+    // Such records have no `chosen_mode` and must be reset to "undecided".
     let _guard = hifishifter_kernel::config::channel_policy_test_guard();
     hifishifter_kernel::config::set_channel_import_policy(
         &hifishifter_kernel::config::ChannelImportPolicy::default(),
     );
     let path = write_test_wav("v5_fabricated.wav", true);
     let mut tl = timeline_with_legacy_take(&path);
-    // 伪造封印：标着 ORIGIN_USER，但没有任何"选了啥"的记录。
+    // Forged seal: marked ORIGIN_USER but with no record of what was chosen.
     tl.clips[0].takes[0].channel_decision = Some(
         hifishifter_kernel::channel_decision::ChannelDecisionRecord {
             origin: hifishifter_kernel::channel_decision::ORIGIN_USER,
@@ -212,8 +207,8 @@ fn a_fabricated_user_seal_is_cleared_so_the_scan_can_fold_again() {
         "伪造的用户封印必须被清除（否则该 Take 永久免疫于折叠）"
     );
 
-    // 清除之后，同一文件里的假立体声必须能被重新判定并折叠 —— 这就是
-    // "右键菜单什么都没转换"的修复点。
+    // After clearing, fake stereo in the same file must be judged and folded again (the fix for
+    // "the context menu converted nothing").
     let policy = hifishifter_kernel::config::channel_import_policy();
     let targets =
         crate::commands::channel_scan::collect_targets(&finalized, None, &policy, true, true);
@@ -234,8 +229,8 @@ fn a_fabricated_user_seal_is_cleared_so_the_scan_can_fold_again() {
 
 #[test]
 fn a_v5_take_with_no_record_stays_eligible_for_the_scan() {
-    // 回归：v5 工程里"没有档案"就是"从未判定"，绝不是"用户决定"。
-    // 曾经版本号 ≥ 5 被当作"用户已决定"，把整个功能锁死。
+    // Regression: in a v5 project "no record" means "never judged", never "user decided"
+    // (version >= 5 used to be read as "user decided", which locked the whole feature).
     let _guard = hifishifter_kernel::config::channel_policy_test_guard();
     hifishifter_kernel::config::set_channel_import_policy(
         &hifishifter_kernel::config::ChannelImportPolicy::default(),

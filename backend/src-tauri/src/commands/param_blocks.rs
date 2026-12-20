@@ -1,8 +1,9 @@
-//! 参数块命令：源域编辑集 + 派生视图。
+//! Parameter block commands: source-domain edit set plus derived view.
 //!
-//! 职责：App 侧唯一的参数块读写入口。曲线补丁与块布局在同一事务提交。
-//! 关系：内核 `param_blocks` 负责投影/合成/编辑；本文件只做锁、CAS、历史与事件。
-//! 维护约束：绝不把 `ParamBlockView` 写进工程文件；它只是传输缓存。
+//! The only app-side entry for reading/writing parameter blocks; curve patches and block
+//! layout commit in one transaction. The kernel `param_blocks` does projection/synthesis/
+//! editing; this file only does locking, CAS, history and events.
+//! Never write `ParamBlockView` into the project file: it is a transport cache.
 
 use crate::state::AppState;
 use hifishifter_kernel::param_blocks::{
@@ -102,11 +103,9 @@ pub(super) fn set(
             .unwrap_or_default();
         let next = current.replace(expected_edit_revision, edits)?;
         let frame_period_ms = timeline.frame_period_ms();
-        // 【块级编辑不克隆整条时间线】patches 为空时唯一要写的是目标根的块表与
-        // 重组视图 —— 此前先在全局时间线锁内 `timeline.clone()`（含全部 clip /
-        // take / 参数曲线，MB 级），再把克隆整体换回。拖动块期间每次 `set` 都付
-        // 一次 O(工程) 深拷贝，而这条锁是所有命令与 30Hz 轮询的串行点。曲线补丁
-        // 需要候选副本（`apply_curve_patches` 的返回值就是它），保留原路径。
+        // Block-only edits must not clone the whole timeline: with empty patches only the
+        // target root's block table and view are written. Curve patches need a candidate
+        // copy (the return value of `apply_curve_patches`) and keep the clone path.
         let audio;
         let view;
         if patches.is_empty() {

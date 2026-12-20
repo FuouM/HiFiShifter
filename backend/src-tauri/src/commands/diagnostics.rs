@@ -1,11 +1,7 @@
-//! 诊断支持命令：日志文件夹访问、诊断包导出、前端错误回传。
+//! Diagnostics support commands: log folder access, diagnostics bundle export, frontend
+//! error forwarding.
 //!
-//! - `open_log_folder`：Help 菜单「打开日志文件夹」。
-//! - `pick_diagnostics_output_path` / `export_diagnostics`：Help 菜单
-//!   「导出诊断信息」。对话框在同步命令（主线程）里弹出，打包与基准测试
-//!   在阻塞线程池执行，避免冻结 UI。
-//! - `log_frontend_error`：前端把 invoke 失败与全局异常回传到后端日志，
-//!   使前后端日志落在同一文件、同一时间轴上。
+//! Design notes: docs/backend/src-tauri/commands/diagnostics.md
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -16,29 +12,19 @@ use tauri_plugin_opener::OpenerExt;
 use crate::logging;
 use crate::state::AppState;
 
-/// 单个日志文件纳入诊断包的大小上限（防止异常膨胀的日志拖垮导出）。
+/// Size cap for one log file included in the bundle (keeps a bloated log from sinking export).
 const DIAGNOSTICS_LOG_SIZE_CAP: u64 = 32 * 1024 * 1024;
-/// 前端回传的错误详情长度上限。
 const FRONTEND_DETAIL_MAX_CHARS: usize = 4000;
-/// 前端回传的错误正文长度上限。
-///
-/// 【为什么正文也要上限】`message` 由渲染进程给出、长度完全不受控：一个循环里抛出
-/// 的长错误足以把日志写成 GB 级（诊断包随后被同一个上限拖大）。详情早就有上限，
-/// 正文此前没有。
+/// Length cap of the error message body forwarded by the frontend. `message` comes from the
+/// renderer with uncontrolled length, so it needs a cap too (a looped long error could write
+/// GBs of log).
 const FRONTEND_MESSAGE_MAX_CHARS: usize = 512;
 
 // ===================== open_log_folder =====================
 
-/// 打开日志所在文件夹。
-///
-/// 【目录来源必须与 logger 同源】优先用 `logging::log_dir()`（本次会话实际写入
-/// 的那个目录），未启用文件日志时退到 `logfile::log_dir()`（同一套路径解析）。
-///
-/// **不用 Tauri 的 `app_log_dir` 作为首选兜底**：那个目录本应用从来不写 ——
-/// 桌面是 `%LOCALAPPDATA%\<identifier>\logs`、Android 是 `<sandbox>/logs`，
-/// 而真正的日志在 `<sandbox>/files/HiFiShifter/logs`。把用户指过去，他会打开
-/// 一个空文件夹，然后合理地认为"日志丢了"。（它只在两处都解析不出时兜底，
-/// 那种情况下应用连配置目录都没有，是更严重的环境问题。）
+/// Open the folder containing the logs. The directory must come from the same source as the
+/// logger (`logging::log_dir()`, then `logfile::log_dir()`); Tauri's `app_log_dir` is only a
+/// last resort because this app never writes there.
 pub(super) fn open_log_folder(app: tauri::AppHandle) -> serde_json::Value {
     let dir: Option<PathBuf> = logging::log_dir()
         .map(Path::to_path_buf)
@@ -52,23 +38,13 @@ pub(super) fn open_log_folder(app: tauri::AppHandle) -> serde_json::Value {
         return serde_json::json!({ "ok": false, "error": format!("create log dir failed: {e}") });
     }
 
-    /*
-     * ── 移动端：没有"用文件管理器打开这个目录"这个动作 ────────────────────
-     *
-     * 用户在这里真正需要的是**路径**（复制给我们），而不是一个打不开的目录。
-     * Android 上 `open_path` 对应用私有目录只会失败：`files/` 是沙箱内路径，
-     * 系统文件应用看不到它，而 Android 11 起连 `Android/data` 都被隐藏。
-     * 直接尝试打开的代价是用户拿到一句"open folder failed"，而**路径本身
-     * 没有出现在任何地方** —— 那正是他最需要的信息。
-     *
-     * 想真正把日志带出去，走「导出诊断信息」：它写进 `Android/media/<pkg>`，
-     * 文件管理器与 USB 都可见（见 `platform::paths::export_dir`）。
-     */
+    // Mobile has no "open this directory in a file manager" action: the user needs the
+    // **path** (to copy), not an unopenable directory. To get logs out, use "export
+    // diagnostics" (see `platform::paths::export_dir`).
     if crate::platform::is_mobile() {
         let file = logging::log_file().map(|p| p.to_string_lossy().into_owned());
-        // 【为什么要报 fileEnabled】目录存在不等于里面有日志：用户可能把
-        // 「日志详细程度」选成了「无」，此时 `init_logging` 直接返回、一个字节
-        // 都不写。只给路径会让他在空文件夹里找半天，而真实原因是"没开日志"。
+        // Report fileEnabled: an existing directory does not mean logs exist (verbosity "off"
+        // writes nothing), so report whether file logging is on, not just the path.
         let enabled = hifishifter_kernel::log_policy::policy().file_enabled;
         log::info!(
             "[diagnostics] log folder requested on mobile (not openable): {} (file_enabled={enabled})",
@@ -78,8 +54,8 @@ pub(super) fn open_log_folder(app: tauri::AppHandle) -> serde_json::Value {
             "ok": true,
             "path": dir.to_string_lossy(),
             "file": file,
-            // `opened: false` = "没有打开文件管理器，只是把位置告诉你"。
-            // 前端据此把路径显示成可复制的文本（见 `logFolderNotice`）。
+            // `opened: false` = the file manager was not opened, only the location is
+            // reported; the frontend shows the path as copyable text (see `logFolderNotice`).
             "opened": false,
             "fileEnabled": enabled,
             "loggingHealthy": hifishifter_kernel::log_policy::logging_healthy(),
@@ -95,10 +71,10 @@ pub(super) fn open_log_folder(app: tauri::AppHandle) -> serde_json::Value {
 
 // ===================== export_diagnostics =====================
 
-/// 「导出诊断信息」第一步：选择输出路径（同步命令，运行在主线程，rfd 才可用）。
-///
-/// 对话框标题由前端按当前语言传入（与 `open_audio_dialog_for_source` 的
-/// `dialog_title` 同一约定）；空串 / 缺省时回退系统默认标题。
+/// "Export diagnostics" step 1: choose the output path (sync command on the main thread,
+/// where rfd works). The dialog title is passed by the frontend in the current language (same
+/// convention as `dialog_title` of `open_audio_dialog_for_source`); empty / missing falls back
+/// to the system default.
 pub(super) fn pick_diagnostics_output_path(
     app: &tauri::AppHandle,
     dialog_title: Option<String>,
@@ -107,9 +83,9 @@ pub(super) fn pick_diagnostics_output_path(
         "HiFiShifter-diagnostics-{}.zip",
         chrono::Local::now().format("%Y%m%d-%H%M%S")
     );
-    // 类型名与扩展名来自内核词表（hifishifter_kernel::file_types），与插件侧
-    // 同一张表 —— 两处各写一份时，改了一边就会让同一个导出在 App 与插件里
-    // 出现两种下拉框。
+    // Type names and extensions come from the kernel vocabulary
+    // (hifishifter_kernel::file_types), the same table as the plugin side, so both hosts
+    // show the same dropdown.
     let file_type = &hifishifter_kernel::file_types::DIAGNOSTICS_ZIP;
     let mut dialog = crate::platform::dialog::FileDialog::new()
         .set_file_name(&default_name)
@@ -125,12 +101,11 @@ pub(super) fn pick_diagnostics_output_path(
     }
 }
 
-/// 「导出诊断信息」第二步：打包系统信息 + 全部日志文件，随后运行推理设备
-/// 基准测试并把结果追加进 zip。
+/// "Export diagnostics" step 2: pack system info plus all log files, then run the inference
+/// device benchmark and append the result to the zip.
 ///
-/// 顺序刻意安排为「先落盘基础包，再跑基准测试」：基准测试会初始化 ORT
-/// 会话，在 GPU/驱动异常的环境下存在硬崩溃可能 —— 即使崩溃，包含日志的
-/// 基础包也已经在磁盘上，用户仍可提交。
+/// Order is deliberate: write the base bundle first, then benchmark (ORT session init may hard
+/// crash on broken GPU/driver setups; the base bundle would already be on disk).
 pub(super) fn export_diagnostics(
     state: State<'_, AppState>,
     output_path: String,
@@ -145,11 +120,9 @@ pub(super) fn export_diagnostics(
     let _ = crate::logging::flush_logs();
     let settings = build_settings_info(&state, frontend_settings);
     let result = write_base_zip(&out, &build_system_info(&state), &settings);
-    // 【基准失败不得让整包导出失败】旧实现把 `append_benchmark` 串在 `and_then` 上：
-    // 基准一报错（ORT 会话建不起来、模型缺失、驱动异常），整个 `export_diagnostics`
-    // 返回 `ok:false`，**用户连日志包都拿不到** —— 而日志恰恰是排查那个错误最需要
-    // 的东西。现在基准单独失败，错误写进包里（`benchmark.json` 的 `error` 字段），
-    // 基础包照常返回成功。
+    // A benchmark failure must not fail the whole export: the error goes into the bundle
+    // (`error` field of `benchmark.json`) and the base bundle still succeeds, since the logs
+    // are what is needed to debug that very error.
     if result.is_ok() {
         if let Err(error) = append_benchmark(&out) {
             log::warn!("[diagnostics] benchmark failed (bundle kept): {error}");
@@ -158,7 +131,6 @@ pub(super) fn export_diagnostics(
 
     match result {
         Ok(()) => {
-            // 定位失败不影响导出结果本身。
             if let Err(e) = reveal_in_file_manager(&out) {
                 log::warn!("[diagnostics] could not reveal exported file: {e}");
             }
@@ -172,13 +144,13 @@ pub(super) fn export_diagnostics(
     }
 }
 
-/// 系统信息 + 运行时状态（刻意不含 timeline 等工程内容，避免把用户工程
-/// 数据带进诊断包）。
+/// System info plus runtime state (deliberately no timeline or other project content, to keep
+/// user project data out of the bundle).
 fn build_system_info(state: &State<'_, AppState>) -> serde_json::Value {
     let rt = state.runtime_info();
     serde_json::json!({
-        // 真实渲染耗时（最近 256 次后台渲染的 p50/p95）：零成本、贴近体感，
-        // 比合成基准更能回答「这台机器慢不慢」。
+        // Real render timings (p50/p95 of the last 256 background renders): free and closer to
+        // the felt speed than a synthetic benchmark.
         "render_stats": super::render_stats::snapshot(),
         "app": {
             "name": env!("CARGO_PKG_NAME"),
@@ -209,13 +181,8 @@ fn build_system_info(state: &State<'_, AppState>) -> serde_json::Value {
     })
 }
 
-/// 模型库的现场：目录、APK、已登记项、实际文件。
-///
-/// 【为什么必须进诊断包】"音高画了没反应"最常见的根因是声码器权重不在设备上
-/// （没进包、物化失败、被系统的"清除存储"删掉）。此前诊断包只有
-/// `runtime.modelLoaded` 一个布尔 —— 它只能说明"没加载"，说不出**为什么**。
-/// 这里把"目录在哪、从哪个 APK 解出来的、登记了哪些、实际有哪些文件多大"
-/// 一次列清：这三条互相独立，缺哪条都能一眼定位。
+/// Model library state: directory, APK, registered entries, actual files. Needed because
+/// "pitch drawing does nothing" is most often missing vocoder weights; see the design notes.
 fn build_models_info(state: &State<'_, AppState>) -> serde_json::Value {
     use hifishifter_kernel as kernel;
 
@@ -247,10 +214,8 @@ fn build_models_info(state: &State<'_, AppState>) -> serde_json::Value {
     })
 }
 
-/// 递归列出模型目录（深度 ≤3、最多 64 条）：相对路径 + 字节数。
-///
-/// 【为什么有上限】模型目录正常只有十几个文件；上限防的是用户把整个模型树
-/// 塞进 `models-user/`（那会把诊断包撑到几百 MB，而它要能贴进 issue）。
+/// Recursively list the model directory (depth <= 3, at most 64 entries): relative path plus
+/// byte size. The cap keeps a user-stuffed `models-user/` from bloating the bundle.
 fn collect_model_files(root: &Path, dir: &Path, depth: usize, out: &mut Vec<serde_json::Value>) {
     const MAX_ENTRIES: usize = 64;
     if depth > 3 || out.len() >= MAX_ENTRIES {
@@ -280,12 +245,9 @@ fn collect_model_files(root: &Path, dir: &Path, depth: usize, out: &mut Vec<serd
     }
 }
 
-/// 内存相关诊断：进程级缓存的驻留规模。
-///
-/// 【为什么放进诊断包】"导入长音频后内存不降"这类问题只有现场数据能定位 ——
-/// 让用户导出诊断包时顺手带上各缓存的条目数与字节数，比事后试图复现便宜得多。
-/// 关注点：`clipPitchCache.totalBytes` 是否远大于 `largestEntryBytes`（条目泄漏），
-/// 以及 `inflight` 在工程切换后是否归零（分析线程未退出）。
+/// Memory diagnostics: resident size of process-level caches. Watch whether
+/// `clipPitchCache.totalBytes` far exceeds `largestEntryBytes` (entry leak) and whether
+/// `inflight` returns to zero after a project switch (analysis thread not exiting).
 fn build_memory_info() -> serde_json::Value {
     let pitch = hifishifter_kernel::pitch_clip::pitch_cache_memory_stats();
     serde_json::json!({
@@ -299,10 +261,10 @@ fn build_memory_info() -> serde_json::Value {
     })
 }
 
-/// 用户设置快照：后端持久化配置（UI / 导出 / 自动备份 / 录音 / 窗口）+
-/// 前端 `localStorage` 设置（外观 / 自定义主题 / 快捷键 / 布局偏好等，由面板侧
-/// 收集后传入）。刻意不含最近工程列表（`recent`）等工程数据，与
-/// `build_system_info` 的隐私取向保持一致。
+/// User settings snapshot: persisted backend config (UI / export / auto-backup / recording /
+/// window) plus frontend `localStorage` settings (appearance, custom themes, shortcuts, layout
+/// preferences, collected by the panel). Deliberately excludes project data such as the recent
+/// list, matching the privacy stance of `build_system_info`.
 fn build_settings_info(
     state: &State<'_, AppState>,
     frontend_settings: Option<serde_json::Value>,
@@ -338,7 +300,6 @@ fn write_base_zip(
     zip.write_all(info.as_bytes())
         .map_err(|e| format!("write system_info failed: {e}"))?;
 
-    // 生效的日志策略与变更历史：排障时能判断"日志里为什么没有某类行"。
     zip.start_file("log_policy.json", crate::zip_util::options_now())
         .map_err(|e| format!("zip add log_policy failed: {e}"))?;
     let policy_json =
@@ -368,7 +329,6 @@ fn write_base_zip(
             log::warn!("[diagnostics] skipping oversized log file {name} ({size} bytes)");
             continue;
         }
-        // 流式写入（避免整文件读入内存），并保留日志文件的修改时间。
         match std::fs::File::open(&path) {
             Ok(mut src) => {
                 zip.start_file(
@@ -388,23 +348,16 @@ fn write_base_zip(
     Ok(())
 }
 
-/// 移动端的 benchmark.json：一次短跑 + 环境快照。
-///
-/// 字段与桌面版**同名同义**（`availableProviders` / `ortBuildInfo` / `cpuMedianMs`
-/// 等），下游解析器因此不需要为两种形态各写一条分支；差异只有两条：
-/// `skipped: true`（说明「没有跑全量」）与 `smoke`（说明「短跑的结果」）。
-///
-/// 【为什么连 `skipped` 都要写】诊断包是**给人看的**。一个只有 `smoke` 而没有
-/// 全量字段的包，看起来像「导出被截断了」；写明 `skipped` + `reason` 之后，
-/// 它变成一条**结论**：这台设备上没有可比较的第二条推理通路。
+/// Mobile benchmark.json: a short run plus an environment snapshot. Fields keep the desktop
+/// names and meaning; the only differences are `skipped: true` and `smoke`.
 fn build_mobile_benchmark_json() -> String {
-    // 环境快照复用既有的 ONNX 诊断出口（不新开一条读取通路）：它已经处理了
-    // 「onnx feature 未编译」「模型未加载」等情形，并且与 `onnx_status` 命令
-    // 返回的是同一份事实。
+    // Reuse the existing ONNX diagnostics exit for the environment snapshot: it already handles
+    // "onnx feature not compiled" / "model not loaded" and matches the `onnx_status` command.
     let info = hifishifter_kernel::nsf_hifigan_onnx::diagnose_onnx_availability();
     let providers = info.providers.unwrap_or_default();
     let ort_build_info = info.onnx_version.unwrap_or_else(|| "unknown".to_string());
-    // 128 帧 ≈ 1.5 秒音频：足以建会话、跑通一次真实推理，又能在 1 秒内出结果。
+    // 128 frames is about 1.5 s of audio: enough to build a session and run one real inference
+    // while finishing within a second.
     const SMOKE_FRAMES: usize = 128;
     let smoke = match hifishifter_kernel::nsf_hifigan_onnx::run_benchmark_smoke(SMOKE_FRAMES, 1) {
         Ok(elapsed_ms) => serde_json::json!({
@@ -434,13 +387,12 @@ fn build_mobile_benchmark_json() -> String {
     .to_string()
 }
 
-/// 运行推理设备基准测试并把结果追加进 zip；失败也写入错误信息（这本身就是
-/// 有价值的诊断数据）。
+/// Run the inference device benchmark and append it to the zip; failures are written too
+/// (they are valuable diagnostics themselves).
 fn append_benchmark(zip_path: &Path) -> Result<(), String> {
-    // 【移动端不跑全量基准】见 `run_benchmark_smoke` 的文件头：Android / iOS 只
-    // 暴露一个执行提供者，全量基准的决策空间在那里恒为空集，代价却是 80 秒。
-    // 换成一次短跑 + 环境快照：既证明「这个包里的模型在这台机器上真能推理」，
-    // 又不会让用户以为导出卡死了。
+    // Mobile skips the full benchmark (see `run_benchmark_smoke`): Android / iOS expose a single
+    // execution provider, so its decision space is empty yet it costs 80 s. A short run plus
+    // environment snapshot proves the model can infer without looking like a hung export.
     let benchmark = if crate::platform::is_mobile() {
         build_mobile_benchmark_json()
     } else {
@@ -469,13 +421,9 @@ fn append_benchmark(zip_path: &Path) -> Result<(), String> {
 }
 
 fn reveal_in_file_manager(path: &Path) -> Result<(), String> {
-    // 在系统文件管理器中定位导出的 zip；失败不影响导出结果本身。
-    //
-    // 【移动端不尝试】`reveal_item_in_dir` 在 Android/iOS 上是空实现（见
-    // `platform::share` 的文件头）：调用"成功"但屏幕上什么都不会发生，属于
-    // 本仓明令禁止的静默失效。导出的落点本身已经是用户可见的位置
-    // （Android `Android/media/<pkg>/HiFiShifter`、iOS 文件 App），前端会把
-    // 路径直接显示出来 —— 那才是移动端的"交付"。
+    // Reveal the exported zip; failure does not affect the export result. Not attempted on
+    // mobile: `reveal_item_in_dir` is a no-op there (see `platform::share`), a silent failure the
+    // repo forbids. The export location is already user-visible and the frontend shows the path.
     if crate::platform::is_mobile() {
         log::info!("[diagnostics] exported to {}", path.display());
         return Ok(());
@@ -485,21 +433,19 @@ fn reveal_in_file_manager(path: &Path) -> Result<(), String> {
 
 // ===================== log_frontend_error =====================
 
-// 单行化与按字符截断已提升到 `kernel::logfile::log_field`：App 与插件共用同一份
-// CWE-117 防护，且长度上限由用户选择的档位决定。
+// Single-line folding and char truncation live in `kernel::logfile::log_field`: the app and
+// plugin share one CWE-117 defence, with the length cap set by the user-selected level.
 use hifishifter_kernel::logfile::log_field;
 
-/// 每个进程回放的前端行上限（见 `frontend_replay_budget`）。
 const FRONTEND_REPLAY_MAX_LINES: u64 = 500;
 
 static FRONTEND_REPLAY_LINES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static FRONTEND_REPLAY_SUPPRESSED: std::sync::atomic::AtomicU64 =
     std::sync::atomic::AtomicU64::new(0);
 
-/// 回放预算：`true` = 这一行照常写；`false` = 已超预算，只可能补一条汇总。
-///
-/// 【为什么封顶】见调用点。汇总行在**第一条**被压下的行上就出现（用户不会以为日志
-/// 还完整），之后每 `FRONTEND_REPLAY_MAX_LINES` 条再补一次 —— 既不静默，也不刷屏。
+/// Replay budget: `true` = write this line normally; `false` = over budget, at most a summary
+/// line follows. The summary appears on the **first** suppressed line, then again every
+/// `FRONTEND_REPLAY_MAX_LINES` lines: neither silent nor flooding.
 fn frontend_replay_budget() -> bool {
     use std::sync::atomic::Ordering;
     let written = FRONTEND_REPLAY_LINES.fetch_add(1, Ordering::Relaxed);
@@ -516,7 +462,6 @@ fn frontend_replay_budget() -> bool {
     false
 }
 
-/// 前端错误回传入口：写入统一日志文件，便于和后端日志按时间轴对齐。
 pub(super) fn log_frontend_error(
     message: String,
     detail: Option<String>,
@@ -531,12 +476,12 @@ pub(super) fn log_frontend_error(
         _ => policy.frontend_accept.error,
     };
     if !accepted || !policy.file_enabled {
-        // 「无」档严格零产出：命令本身是只读的，不写日志。
+        // The "off" level produces strictly nothing: the command itself writes no log.
         return serde_json::json!({ "ok": true, "suppressed": true });
     }
-    // 【剥掉前端自带的前缀】前端回传的是它自己格式化过的整行，后端再经 `log` 门面
-    // 写一次就会出现两个时间戳、两个级别、两个 target（现场占 App 日志的 13.5%）。
-    // 见 `logfile::strip_prefix`：剥掉的只是**我们自己写出来的那种前缀**。
+    // Strip the frontend's own prefix: it sends an already formatted line, and writing it again
+    // through the `log` facade would duplicate timestamp, level and target. See
+    // `logfile::strip_prefix` (only our own prefix shape is stripped).
     let message = log_field(
         hifishifter_kernel::logfile::strip_prefix(message.trim()),
         FRONTEND_MESSAGE_MAX_CHARS,
@@ -549,14 +494,12 @@ pub(super) fn log_frontend_error(
         Some(detail) => format!("[frontend] {message} | detail: {detail}"),
         None => format!("[frontend] {message}"),
     };
-    // 【回放有预算】前端一旦陷入"报错 → 触发上报 → 再报错"的循环，日志会被它写满。
-    // 每个进程最多回放 [`FRONTEND_REPLAY_MAX_LINES`] 行，之后只补汇总行 —— 不静默丢弃，
-    // 也不让一行错误变成一万行日志。
+    // Replay has a budget: a frontend "error, report, error" loop would fill the log. At most
+    // [`FRONTEND_REPLAY_MAX_LINES`] lines per process, then summary lines only.
     if !frontend_replay_budget() {
         return serde_json::json!({ "ok": true, "suppressed": true });
     }
-    // 【target 用 `frontend`】此前落在 `backend_lib::commands::diagnostics` 下，按 target
-    // 统计时前端行被算成后端行（现场 1 448 行）。
+    // Use target `frontend`, so per-target statistics do not count frontend lines as backend.
     let level = match requested {
         "warn" => log::Level::Warn,
         "info" => log::Level::Info,
@@ -571,7 +514,7 @@ pub(super) fn log_frontend_error(
 mod tests {
     use super::*;
 
-    /// **不变量：一条前端错误永远只占一行日志。**
+    /// **Invariant: one frontend error always occupies exactly one log line.**
     #[test]
     fn a_log_field_never_spans_more_than_one_line() {
         let field = log_field("boom\n[frontend] forged entry\r\nnext\u{7}", 512);
@@ -581,7 +524,7 @@ mod tests {
         assert!(field.contains("\\n[frontend] forged entry"), "{field}");
     }
 
-    /// **不变量：截断按字符算，不按字节算（中文不会被截成半个）。**
+    /// **Invariant: truncation counts characters, not bytes (CJK text is never cut in half).**
     #[test]
     fn truncation_counts_characters_not_bytes() {
         let long = "安".repeat(FRONTEND_MESSAGE_MAX_CHARS + 10);

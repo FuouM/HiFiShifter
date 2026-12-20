@@ -47,7 +47,7 @@ pub(super) fn get_recording_state(state: State<'_, AppState>) -> recording::Reco
 }
 
 pub(super) fn stop_recording(state: State<'_, AppState>) -> serde_json::Value {
-    // 停止录音后立即停止时间轴播放（录音导入前保持安静状态）。
+    // Stop timeline playback right after recording stops (stay quiet until the import).
     state.audio_engine.stop();
 
     let finished = match recording::stop(state.inner()) {
@@ -76,8 +76,8 @@ fn import_finished_recording(
     state: &AppState,
     finished: &RecordingFinishedInfo,
 ) -> Result<TimelineStatePayload, String> {
-    // 导入声道策略判定：必须在取 timeline 锁之前完成（智能模式会解码音频）。
-    // 单声道录音（channels < 2）直接返回 Keep，不产生任何解码开销。
+    // Import channel-policy decision: do it before taking the timeline lock (smart mode decodes
+    // audio). Mono recordings (channels < 2) return Keep with no decode cost.
     let channel_decision = hifishifter_kernel::channel_policy::precompute_decision(
         Some(std::path::Path::new(&finished.output_path)),
         Some(finished.channels),
@@ -93,7 +93,8 @@ fn import_finished_recording(
     let selected_track_id = timeline.selected_track_id.clone();
     let recording_track_name = recording_track_name(state);
 
-    // 选中轨在录音范围内完全为空时，直接使用选中轨；否则在选中轨正下方新建轨道。
+    // If the selected track is completely empty over the recorded range, use it; otherwise
+    // create a new track right below it.
     let selected_is_empty = selected_track_id.as_ref().is_some_and(|track_id| {
         timeline.tracks.iter().any(|track| &track.id == track_id)
             && !timeline.clips.iter().any(|clip| {
@@ -151,8 +152,8 @@ fn import_finished_recording(
             .and_then(|id| timeline.clips.iter_mut().find(|clip| &clip.id == id))
         {
             if finished.peak.is_finite() && finished.peak > 0.0001 {
-                // 归一化写 item 层（与菜单/导入同层）；分母要含 take 幅度，
-                // 否则 take 0.5 时“推到 0 dBFS”实际只有 −6 dB。
+                // Normalize on the item layer (same as menu/import); the divisor must include
+                // the take gain, or at take 0.5 "push to 0 dBFS" only reaches -6 dB.
                 let mut take_magnitude = clip.take_gain().abs();
                 if !take_magnitude.is_finite() || take_magnitude <= 1e-6 {
                     take_magnitude = 1.0;
@@ -162,15 +163,15 @@ fn import_finished_recording(
         }
     }
 
-    // 将轨道选择自动切到新录音所在的轨道，并选中新导入的 clip。
+    // Switch the track selection to the new recording's track and select the imported clip.
     if let Some(clip_id) = imported_clip_id {
         timeline.select_clip(Some(clip_id));
     } else {
         timeline.select_track(&target_track_id);
     }
 
-    // 录音完成后把播放光标定位到录音末尾：随 payload 返回给前端，
-    // 前端再通过 pendingPlayheadRevealSec 机制在超出画面时滚动视图。
+    // After recording, move the playhead to the recording end: it is returned in the payload and
+    // the frontend scrolls via pendingPlayheadRevealSec when it is off-screen.
     timeline.playhead_sec = end_sec.max(0.0);
 
     state.audio_engine.update_timeline(timeline.clone());

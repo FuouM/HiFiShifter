@@ -1,8 +1,5 @@
-//! 接收侧的可单测部分：导入的**纯数据**转换。
-//!
-//! 这里不构造 `AppState`：真正容易出错的是「素材状态怎么读」「缺音频的片段怎么办」
-//! 「摘要不符怎么办」「导入有没有偷偷复制一份音频」—— 全都在 [`super::prepare_import`]
-//! 这一层里，而它不碰任何应用状态。
+//! Unit-testable receiving side: the pure-data import conversion in [`super::prepare_import`].
+//! No `AppState` is built here.
 
 use super::*;
 use hifishifter_host_link::{
@@ -23,7 +20,7 @@ fn temp_root(tag: &str) -> std::path::PathBuf {
     root
 }
 
-/// 一份工作区：一条轨、一个片段、一份素材。
+/// A workspace: one track, one clip, one source.
 fn fixture(tag: &str, with_audio: bool) -> (Workspace, LinkManifest, Option<AudioRef>) {
     let workspace = Workspace::at(temp_root(tag));
     let key = "ara://source";
@@ -48,7 +45,7 @@ fn fixture(tag: &str, with_audio: bool) -> (Workspace, LinkManifest, Option<Audi
             sample_rate: 48_000,
             channels: 2,
             frames: 4,
-            // 几何有效、音频暂缺：宿主还没授权这份素材。
+            // Valid geometry, audio missing: the host has not authorised this source yet.
             state: AudioState::Partial,
             file: None,
             blake3: None,
@@ -79,7 +76,7 @@ fn fixture(tag: &str, with_audio: bool) -> (Workspace, LinkManifest, Option<Audi
                 "playback_rate": 1.0,
             }],
         }),
-        // 基线由生产者算；夹具直接给一份与时间轴同形的投影。
+        // The producer computes the baseline; the fixture gives a timeline-shaped projection
         host_geometry: serde_json::json!({"clips": [], "tracks": []}),
         sources: vec![source],
         granted: vec![Capability::Commit, Capability::Audio],
@@ -91,7 +88,7 @@ fn fixture(tag: &str, with_audio: bool) -> (Workspace, LinkManifest, Option<Audi
     (workspace, manifest, audio)
 }
 
-/// 导入**不复制音频**：素材直接指向工作区里那份内容寻址的文件。
+/// Import does not copy audio: the source points at the content-addressed file in the workspace.
 #[test]
 fn importing_adopts_the_workspace_audio_instead_of_copying_it() {
     let (workspace, manifest, audio) = fixture("adopt", true);
@@ -104,7 +101,7 @@ fn importing_adopts_the_workspace_audio_instead_of_copying_it() {
         .source_path
         .as_deref()
         .expect("clip must keep a source");
-    // 按**文件**比较：Windows 下同一个路径会因分隔符写成两种字符串。
+    // Compare by file: on Windows one path can be written with two separator styles.
     let expected = workspace.resolve(&audio.file);
     assert_eq!(
         std::fs::canonicalize(adopted).unwrap(),
@@ -112,16 +109,13 @@ fn importing_adopts_the_workspace_audio_instead_of_copying_it() {
         "{adopted}"
     );
 
-    // 目录里应当**只有一个**文件：物化命中已有文件并跳过了写出。
+    // The directory must hold exactly one file: materialize hit the existing one (no write).
     let files = std::fs::read_dir(workspace.audio_dir()).unwrap().count();
     assert_eq!(files, 1, "导入不得在音频目录里多写一份");
     let _ = std::fs::remove_dir_all(workspace.root());
 }
 
-/// 音频暂缺的素材 ⇒ 引用它的片段本次进不来，但**指名字段地**报出来。
-///
-/// 【为什么这条重要】旧实现只报一个条数（"跳过了 1 项"），用户无法据此行动。
-/// 这条测试钉住「是什么」和「为什么」都要在报告里。
+/// A source with missing audio: its clips do not come in, and the report names what and why.
 #[test]
 fn a_clip_whose_audio_is_missing_is_dropped_with_a_named_reason() {
     let (workspace, manifest, _) = fixture("partial", false);
@@ -140,13 +134,13 @@ fn a_clip_whose_audio_is_missing_is_dropped_with_a_named_reason() {
     let _ = std::fs::remove_dir_all(workspace.root());
 }
 
-/// 被换过的音频必须让导入**失败**，绝不"凑合读"。
+/// Replaced audio must make the import fail, never "read it anyway".
 #[test]
 fn tampered_audio_fails_the_import() {
     let (workspace, manifest, audio) = fixture("tamper", true);
     let audio = audio.unwrap();
     let path = workspace.resolve(&audio.file);
-    // 换成**同样的头、同样的帧数**、不同的采样内容：只有摘要能发现它。
+    // Same header and frame count but different samples: only the digest can detect it.
     let fake = {
         let mut buffer = std::io::Cursor::new(Vec::new());
         let mut writer = hound::WavWriter::new(
@@ -172,29 +166,28 @@ fn tampered_audio_fails_the_import() {
     let _ = std::fs::remove_dir_all(workspace.root());
 }
 
-/// 体量预算在**读取前**生效：单个源超限时一个字节都不进内存。
+/// The size budget acts before reading: an oversized source never enters memory.
 ///
-/// 回归：预算检查原本发生在全部读完之后 —— 把 `sources[].file` 指向巨型文件的
-/// 恶意/损坏清单，能在任何校验发生之前把内存吃光。这里用一个小预算让合法的
-/// 小文件也"超限"，钉住拒绝发生在读取之前（错误消息带的是文件大小，不是解码后的
-/// 内容描述）。
+/// Regression: the check used to run after everything was read. A small budget makes a
+/// legitimate small file "oversized"; the error carries the file size, not a decoded description.
 #[test]
 fn a_source_over_the_byte_budget_is_refused_before_reading() {
     let (workspace, manifest, _) = fixture("budget", true);
-    // 夹具的 WAV 约 90 字节：预算 8 字节必然超限，且与内容是否合法无关。
+    // The fixture WAV is about 90 bytes: a budget of 8 always overflows, regardless of content.
     let error = prepare_import(&manifest, &workspace, 8).unwrap_err();
     assert!(error.contains("over the 8 byte limit"), "{error}");
     let _ = std::fs::remove_dir_all(workspace.root());
 }
 
-/// 累计预算在循环里生效：多个各自合法的源加起来超限时，导入立即失败。
+/// The accumulated budget acts inside the loop: sources legal alone fail together.
 #[test]
 fn cumulative_audio_bytes_over_the_budget_fail_the_import() {
     let (workspace, mut manifest, _) = fixture("cumulative", true);
     let source = manifest.sources[0].clone();
-    // 同一份合法素材重复登记四次（键相同，摘要因此仍然成立）：单独看都在预算内
-    // （文件 100 字节 ≤ 预算 100），解码后每份 32 字节（4 帧 × 2 声道 × f32），
-    // 累计到第四份超过 100 字节的预算 —— 拒绝必须来自累计判据，而不是单源判据。
+    // The same legal source registered four times (same key, so digests still hold): each is
+    // within budget alone (file 100 bytes <= budget 100), decodes to 32 bytes (4 frames x
+    // 2 channels x f32), and the fourth exceeds 100: the rejection must come from the
+    // accumulated check, not the per-source one.
     for _ in 0..3 {
         manifest.sources.push(source.clone());
     }
@@ -206,7 +199,7 @@ fn cumulative_audio_bytes_over_the_budget_fail_the_import() {
     let _ = std::fs::remove_dir_all(workspace.root());
 }
 
-/// 清单声明的字节数与真实文件不符 ⇒ 读取前拒绝（文件被替换/截断的廉价信号）。
+/// Manifest byte count differs from the real file: rejected before reading.
 #[test]
 fn a_declared_size_mismatch_refuses_the_read() {
     let (workspace, mut manifest, _) = fixture("declared", true);
@@ -217,7 +210,7 @@ fn a_declared_size_mismatch_refuses_the_read() {
     let _ = std::fs::remove_dir_all(workspace.root());
 }
 
-/// 准入策略由**来源**决定：处置方向相反，不能由能力位推导。
+/// The admission policy is decided by the source (opposite dispositions, not by capability bits).
 #[test]
 fn admission_follows_the_source_kind() {
     assert_eq!(admission_of(SourceKind::Ara), Admission::Strict);
@@ -228,7 +221,7 @@ fn admission_follows_the_source_kind() {
     assert_eq!(prefix_for(SourceKind::Bridge), "Host");
 }
 
-/// 一个普通目录不是工作区 —— 用户拖错东西时必须说清楚。
+/// A plain directory is not a workspace; say so clearly when the user drops the wrong thing.
 #[test]
 fn a_plain_directory_is_not_openable() {
     let root = temp_root("plain");
@@ -238,7 +231,7 @@ fn a_plain_directory_is_not_openable() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// 清单的 `link_id` 会进入每一个提交载荷；空身份必须被拒。
+/// The manifest `link_id` goes into every submit payload; an empty identity must be rejected.
 #[test]
 fn a_manifest_without_an_identity_is_rejected() {
     let (workspace, mut manifest, _) = fixture("identity", false);
