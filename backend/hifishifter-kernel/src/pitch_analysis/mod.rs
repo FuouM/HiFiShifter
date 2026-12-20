@@ -8,8 +8,13 @@ use serde::Serialize;
 use std::path::Path;
 
 pub mod analysis;
+pub mod clip_analysis;
+pub mod batch_progress;
+pub mod cache;
+pub mod curve;
 pub mod dyn_analysis;
 pub mod schedule;
+pub mod clip_jobs;
 pub mod syllable;
 
 // Public API for other modules in this crate.
@@ -218,8 +223,8 @@ pub fn build_root_pitch_key(tl: &TimelineState, root_track_id: &str) -> String {
         if let Some(identity) = clip.resolved_content_identity() {
             hasher.update(b"(identity)");
             hasher.update(identity.token().as_bytes());
-            // Generation comes from the registry: `pitch_clip::content_generation`.
-            hasher.update(&crate::pitch_clip::content_generation(identity.token()).to_le_bytes());
+            // Generation comes from the registry: `cache::content_generation`.
+            hasher.update(&cache::content_generation(identity.token()).to_le_bytes());
         } else if let Some(content_id) = clip.content_id.as_deref() {
             hasher.update(b"(content)");
             hasher.update(content_id.as_bytes());

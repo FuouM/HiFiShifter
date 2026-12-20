@@ -59,7 +59,7 @@ audio". Compose affects four "synthesis" parameter classes (pitch, formant, brea
 pitch is handled by existing decisions (no pitch_edit dispatch / no synthesis trigger) and this
 set covers the other three. Volume / pan / dynamics are **mix-level** parameters and
 **deliberately not limited by Compose** (plain audio tracks without Compose support them too,
-see the DYN note "deliberately does not check compose_enabled" in `pitch_clip.rs`); putting
+see the DYN note "deliberately does not check compose_enabled" in `pitch_analysis/clip_jobs.rs`); putting
 them here would break that. `HIFIGAN_COMPOSE_GATED_GROWL` is a separate constant so the
 existing three-curve contract is not changed unintentionally while growl has one searchable
 home.
@@ -235,7 +235,7 @@ to debug.
 - The fan-out is serial on purpose (do not turn it into rayon parallelism). It was evaluated to
   parallelize L/R to shorten true-stereo render time, but the precondition did not hold: the
   inference sessions of all three ONNX models are **one shared `Arc<Mutex<Session>>`**
-  (`SHARED_SESSION` in `nsf_hifigan_onnx.rs` / `hnsep_onnx.rs` / `fcpe_onnx.rs`), and the
+  (`SHARED_SESSION` in `nsf_hifigan_onnx/session.rs` / `hnsep_onnx.rs` / `fcpe_onnx.rs`), and the
   HiFiGAN chunk cache and the HNSEP separation cache are global `Mutex`es. ONNX inference is
   the bulk of this chain's time, so two lanes only contend on the same session lock and the
   wall-clock gain is near zero or negative. More importantly the risk is asymmetric: the WORLD

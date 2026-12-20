@@ -1359,7 +1359,7 @@ fn transform_curve(
                 && c.start_sec + c.length_sec > start
                 && detached.resolve_root_track_id(&c.track_id).as_deref() == Some(root.as_str())
         }) {
-            hifishifter_kernel::pitch_clip::prepare_draft_pitch(&mut detached, &root);
+            hifishifter_kernel::pitch_analysis::clip_analysis::prepare_draft_pitch(&mut detached, &root);
         }
     }
     let fp = lock(draft).frame_period_ms();

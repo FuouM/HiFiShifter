@@ -1,10 +1,8 @@
 use std::sync::Arc;
 
-use super::smooth_tail_then_align;
-use super::{
-    formant_shifts_for_frames, mel_frame_count, quantize_key_shift, shift_n_fft,
-    KEY_SHIFT_QUANTUM_SEMITONES,
-};
+use super::chunking::smooth_tail_then_align;
+use super::mel::KEY_SHIFT_QUANTUM_SEMITONES;
+use super::{formant_shifts_for_frames, mel_frame_count, quantize_key_shift, shift_n_fft};
 
 /// The model digest must be cached lazily and equal a fresh file read. It enters the whole-clip
 /// render key: uncached it re-reads all weights on command/snapshot paths; decoupled from the
@@ -17,8 +15,9 @@ fn model_digest_is_cached_and_matches_the_files() {
 
     // The model normally exists in the dev tree; if not, the digest is None (a legal degradation).
     if let Some(cached) = first {
-        let (onnx, cfg) = super::resolve_model_paths().expect("digest implies paths resolve");
-        let expected = super::digest_model_files(&onnx, &cfg)
+        let (onnx, cfg) =
+            super::config::resolve_model_paths().expect("digest implies paths resolve");
+        let expected = super::session::digest_model_files(&onnx, &cfg)
             .expect("digest implies files are readable")
             .to_hex()
             .to_string();
@@ -30,13 +29,13 @@ fn model_digest_is_cached_and_matches_the_files() {
 /// the TLS load path's job.
 #[test]
 fn availability_query_does_not_start_model_prewarm() {
-    let started = super::PREWARM.started();
-    let session_exists = super::SESSION.is_initialized();
+    let started = super::prewarm::PREWARM.started();
+    let session_exists = super::session::SESSION.is_initialized();
     for _ in 0..1000 {
         let _ = super::is_available();
     }
-    assert_eq!(super::PREWARM.started(), started);
-    assert_eq!(super::SESSION.is_initialized(), session_exists);
+    assert_eq!(super::prewarm::PREWARM.started(), started);
+    assert_eq!(super::session::SESSION.is_initialized(), session_exists);
 }
 
 #[test]
@@ -48,13 +47,16 @@ fn model_cache_digest_changes_for_equal_length_middle_bytes_and_configuration() 
     let mut bytes = vec![3_u8; 1024];
     std::fs::write(&model, &bytes).unwrap();
     std::fs::write(&config, b"config-a").unwrap();
-    let before = super::digest_model_files(&model, &config).unwrap();
+    let before = super::session::digest_model_files(&model, &config).unwrap();
     bytes[512] = 4;
     std::fs::write(&model, &bytes).unwrap();
-    let changed = super::digest_model_files(&model, &config).unwrap();
+    let changed = super::session::digest_model_files(&model, &config).unwrap();
     assert_ne!(before, changed);
     std::fs::write(&config, b"config-b").unwrap();
-    assert_ne!(changed, super::digest_model_files(&model, &config).unwrap());
+    assert_ne!(
+        changed,
+        super::session::digest_model_files(&model, &config).unwrap()
+    );
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -64,7 +66,7 @@ fn model_cache_digest_changes_for_equal_length_middle_bytes_and_configuration() 
 fn bounded_chunks_cover_all_samples_and_never_collect_an_unbounded_batch() {
     let calls = std::cell::RefCell::new(Vec::new());
     let saved = std::cell::RefCell::new(Vec::new());
-    let out = super::assemble_bounded_chunks(
+    let out = super::chunking::assemble_bounded_chunks(
         19,
         2,
         3,
@@ -108,7 +110,7 @@ fn bounded_chunks_cover_all_samples_and_never_collect_an_unbounded_batch() {
 #[test]
 fn bounded_chunks_rebuild_corrupt_cache_and_do_not_store_invalid_model_output() {
     let writes = std::cell::Cell::new(0);
-    let err = super::assemble_bounded_chunks(
+    let err = super::chunking::assemble_bounded_chunks(
         6,
         2,
         3,
@@ -121,7 +123,7 @@ fn bounded_chunks_rebuild_corrupt_cache_and_do_not_store_invalid_model_output() 
     .unwrap_err();
     assert!(err.contains("invalid HiFiGAN chunk"));
     assert_eq!(writes.get(), 0);
-    let out = super::assemble_bounded_chunks(
+    let out = super::chunking::assemble_bounded_chunks(
         1,
         2,
         3,
@@ -142,7 +144,7 @@ fn bounded_chunks_rebuild_corrupt_cache_and_do_not_store_invalid_model_output() 
 #[test]
 fn overlapping_chunks_reconstruct_a_constant_without_level_bump() {
     let (frames, hop, chunk, overlap) = (64usize, 4usize, 16usize, 8usize);
-    let out = super::assemble_bounded_chunks(
+    let out = super::chunking::assemble_bounded_chunks(
         frames,
         hop,
         chunk,
@@ -172,7 +174,7 @@ fn overlapping_chunks_reconstruct_a_constant_without_level_bump() {
 #[test]
 fn zero_overlap_matches_the_legacy_direct_splice() {
     let (frames, hop, chunk) = (19usize, 2usize, 3usize);
-    let out = super::assemble_bounded_chunks(
+    let out = super::chunking::assemble_bounded_chunks(
         frames,
         hop,
         chunk,
@@ -201,7 +203,7 @@ fn zero_overlap_matches_the_legacy_direct_splice() {
 fn oversized_overlap_terminates_and_covers_every_sample() {
     let (frames, hop, chunk) = (40usize, 2usize, 4usize);
     // overlap > chunk: clamped to chunk-1 internally, or step becomes 0 -> endless loop
-    let out = super::assemble_bounded_chunks(
+    let out = super::chunking::assemble_bounded_chunks(
         frames,
         hop,
         chunk,
@@ -266,19 +268,21 @@ fn real_model_long_chunks_and_warm_cache_cover_the_complete_clip() {
     assert_eq!(writes.borrow().len(), chunks.len());
     assert_eq!(cold.len(), samples);
     assert!(cold.iter().all(|v| v.is_finite()));
-    assert!(chunks.len() > super::CHUNK_BATCH_MAX);
+    assert!(chunks.len() > super::chunking::CHUNK_BATCH_MAX);
     // Chunks advance by `step = chunk - overlap` (neighbors overlap, no longer end to end).
-    let step = super::chunk_max_frames()
-        - super::chunk_overlap_frames().min(super::chunk_max_frames() - 1);
+    let step = super::chunking::chunk_max_frames()
+        - super::chunking::chunk_overlap_frames().min(super::chunking::chunk_max_frames() - 1);
     for (index, (start, end, c0, c1)) in chunks.iter().copied().enumerate() {
-        assert!(end - start <= super::chunk_max_frames());
+        assert!(end - start <= super::chunking::chunk_max_frames());
         if index > 0 {
             assert_eq!(start, chunks[index - 1].0 + step);
         }
         assert!((c0 - (3. + start as f64 * 512. / 44100.)).abs() < 1e-10);
         assert!((c1 - (3. + end as f64 * 512. / 44100.)).abs() < 1e-10);
     }
-    assert!(chunks.last().unwrap().1 - chunks.last().unwrap().0 < super::chunk_max_frames());
+    assert!(
+        chunks.last().unwrap().1 - chunks.last().unwrap().0 < super::chunking::chunk_max_frames()
+    );
     for second in 0..seconds {
         let lo = second * rate as usize;
         let rms = (cold[lo..lo + rate as usize]
@@ -309,14 +313,14 @@ fn real_model_long_chunks_and_warm_cache_cover_the_complete_clip() {
         "异常接缝: max={boundary_max}, p99={p99}"
     );
     println!("HIFIGAN_LONG rate={rate} seconds={seconds} chunks={} batch_limit={} tail_frames={} cold_ms={cold_ms} warm_ms={warm_ms} warm_extra_runs=0 boundary_max={boundary_max:e} sample_jump_p99={p99:e}",
-            chunks.len(),super::CHUNK_BATCH_MAX,chunks.last().unwrap().1-chunks.last().unwrap().0);
+            chunks.len(),super::chunking::CHUNK_BATCH_MAX,chunks.last().unwrap().1-chunks.last().unwrap().0);
 }
 
 // -- gender / formant shift (PitchAdjustableMelSpectrogram port) --
 
 /// Test config, same as resources/models/nsf_hifigan/config.json.
-fn test_cfg() -> super::NsfHifiganConfig {
-    super::NsfHifiganConfig {
+fn test_cfg() -> super::config::NsfHifiganConfig {
+    super::config::NsfHifiganConfig {
         sampling_rate: 44_100,
         num_mels: 128,
         hop_size: 512,
@@ -327,8 +331,8 @@ fn test_cfg() -> super::NsfHifiganConfig {
     }
 }
 
-fn test_basis(cfg: &super::NsfHifiganConfig) -> ndarray::Array2<f32> {
-    super::mel_filterbank_slaney(
+fn test_basis(cfg: &super::config::NsfHifiganConfig) -> ndarray::Array2<f32> {
+    super::dsp::mel_filterbank_slaney(
         cfg.sampling_rate,
         cfg.n_fft,
         cfg.num_mels,
@@ -374,7 +378,8 @@ fn shifted_mel_moves_spectral_peak() {
     let run = |key_shift: f32| -> usize {
         let mut plans = std::collections::HashMap::new();
         let shifts = vec![super::quantize_key_shift(key_shift); frames];
-        let mel = super::compute_shifted_mel(&audio, &shifts, &cfg, &basis, &mut plans).unwrap();
+        let mel =
+            super::mel::compute_shifted_mel(&audio, &shifts, &cfg, &basis, &mut plans).unwrap();
         peak_bin(&mel, cfg.num_mels, mid)
     };
 
@@ -416,21 +421,22 @@ fn zero_shift_matches_fast_path() {
 
     let mut plans = std::collections::HashMap::new();
     let shifts = vec![0.0f32; frames];
-    let shifted = super::compute_shifted_mel(&audio, &shifts, &cfg, &basis, &mut plans).unwrap();
+    let shifted =
+        super::mel::compute_shifted_mel(&audio, &shifts, &cfg, &basis, &mut plans).unwrap();
 
     // Hand-written equivalent of the fast path (no ORT session needed).
     let pad_left = ((cfg.win_size as isize - cfg.hop_size as isize) / 2).max(0) as usize;
     let pad_right = ((cfg.win_size as isize - cfg.hop_size as isize + 1) / 2).max(0) as usize;
     let mut padded = Vec::with_capacity(pad_left + n + pad_right);
     for i in -(pad_left as isize)..0 {
-        padded.push(audio[super::reflect_index(i, n)]);
+        padded.push(audio[super::dsp::reflect_index(i, n)]);
     }
     padded.extend_from_slice(&audio);
     for i in n..(n + pad_right) {
-        padded.push(audio[super::reflect_index(i as isize, n)]);
+        padded.push(audio[super::dsp::reflect_index(i as isize, n)]);
     }
 
-    let window = super::hann_window(cfg.win_size);
+    let window = super::dsp::hann_window(cfg.win_size);
     let mut planner = rustfft::FftPlanner::<f32>::new();
     let fft = planner.plan_fft_forward(cfg.n_fft);
     let n_freqs = cfg.n_fft / 2 + 1;
@@ -452,7 +458,7 @@ fn zero_shift_matches_fast_path() {
             for k in 0..n_freqs {
                 sum += row[k] * col[k];
             }
-            expected[m * frames + frame] = super::dynamic_range_compression_ln(sum);
+            expected[m * frames + frame] = super::dsp::dynamic_range_compression_ln(sum);
         }
     }
 
@@ -482,7 +488,7 @@ fn shifted_and_fast_paths_agree_on_frame_count() {
             let shifts = vec![super::quantize_key_shift(key_shift); want];
             let mut plans = std::collections::HashMap::new();
             let mel =
-                super::compute_shifted_mel(&audio, &shifts, &cfg, &basis, &mut plans).unwrap();
+                super::mel::compute_shifted_mel(&audio, &shifts, &cfg, &basis, &mut plans).unwrap();
             assert_eq!(
                 mel.len(),
                 cfg.num_mels * want,
@@ -498,7 +504,7 @@ fn shift_plan_window_equals_fft_length() {
     for step in -48i32..=48 {
         let k = step as f32 * KEY_SHIFT_QUANTUM_SEMITONES;
         let n_fft = shift_n_fft(k, 2048, 2048);
-        let plan = super::ShiftPlan::new(k, n_fft, 2048, 512).unwrap();
+        let plan = super::mel::ShiftPlan::new(k, n_fft, 2048, 512).unwrap();
         assert_eq!(
             plan.window.len(),
             plan.n_fft,
@@ -517,7 +523,7 @@ fn shifted_mel_rejects_wrong_shift_count() {
     let audio = sine(8192, 440.0, 44_100.0);
     let mut plans = std::collections::HashMap::new();
     let wrong = vec![0.0f32; 3];
-    assert!(super::compute_shifted_mel(&audio, &wrong, &cfg, &basis, &mut plans).is_err());
+    assert!(super::mel::compute_shifted_mel(&audio, &wrong, &cfg, &basis, &mut plans).is_err());
 }
 
 /// keyShift quantization must land on finite steps with a bounded step count; an exploding
@@ -748,7 +754,7 @@ fn align_tiny_ramp_degrades_gracefully() {
 /// (nsf_hifigan_onnx.md); the default must be in [256, 1024] and never return to 4096.
 #[test]
 fn default_chunk_frames_stay_in_the_measured_sweet_spot() {
-    let d = super::CHUNK_MAX_FRAMES_DEFAULT;
+    let d = super::chunking::CHUNK_MAX_FRAMES_DEFAULT;
     assert!(
         (256..=1024).contains(&d),
         "default chunk {d} frames is outside the measured sweet spot [256, 1024]"
@@ -777,7 +783,7 @@ fn default_chunk_frames_stay_in_the_measured_sweet_spot() {
 fn vocoder_smoke_probe_matches_the_render_chunk() {
     assert_eq!(
         crate::vocoder_ort_session::smoke_test::VOCODER_SMOKE_FRAMES,
-        super::CHUNK_MAX_FRAMES_DEFAULT,
+        super::chunking::CHUNK_MAX_FRAMES_DEFAULT,
         "the vocoder smoke probe must be exactly one production chunk",
     );
 }
@@ -796,7 +802,7 @@ fn chunk_time_span_uses_model_domain_then_converts_through_seconds() {
     let hop_sec = hop as f64 / model_sr;
 
     // Absolute time window of mel frames [512, 1024)
-    let (lo, hi) = super::chunk_time_span(0.0, hop_sec, 512, 1024);
+    let (lo, hi) = super::chunking::chunk_time_span(0.0, hop_sec, 512, 1024);
     assert!((lo - 512.0 * hop_sec).abs() < 1e-12, "lo={lo}");
     assert!((hi - 1024.0 * hop_sec).abs() < 1e-12, "hi={hi}");
 
@@ -816,6 +822,241 @@ fn chunk_time_span_uses_model_domain_then_converts_through_seconds() {
     assert!(rel > 0.05, "expected a large (>5%) discrepancy, got {rel}");
 
     // Also holds when start_sec is not 0 (the clip is not at the timeline origin).
-    let (lo2, _) = super::chunk_time_span(3.0, hop_sec, 512, 1024);
+    let (lo2, _) = super::chunking::chunk_time_span(3.0, hop_sec, 512, 1024);
     assert!((lo2 - (3.0 + 512.0 * hop_sec)).abs() < 1e-12);
+}
+
+// -- NSF-private mel DSP vs `mel_utils` --
+//
+// NSF-HiFiGAN keeps its own copies of the mel helpers. Reading shows them op-for-op equal to
+// `mel_utils` except two documented differences, both pinned below:
+//   * `mel_filterbank_slaney` clamps `fmax` to `max(fmin)` here but `max(fmin + 1.0)` in
+//     `mel_utils` (only differs when `fmax < fmin + 1`, never for a real config);
+//   * `linear_resample_mono` holds the last input sample past the end, `mel_utils` extrapolates.
+// Until the tail behavior is reconciled, NSF must not switch to `mel_utils` (it would change the
+// rendered tail of every non-44.1k clip).
+
+fn lcg_noise(n: usize, seed: u64) -> Vec<f32> {
+    let mut x = seed;
+    (0..n)
+        .map(|_| {
+            x = x
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            ((x >> 40) as f32 / (1u64 << 24) as f32) * 2.0 - 1.0
+        })
+        .collect()
+}
+
+fn chirp(n: usize, f0: f64, f1: f64, sr: f64) -> Vec<f32> {
+    let dur = n as f64 / sr;
+    (0..n)
+        .map(|i| {
+            let t = i as f64 / sr;
+            let phase = 2.0 * std::f64::consts::PI * (f0 * t + (f1 - f0) * t * t / (2.0 * dur));
+            phase.sin() as f32
+        })
+        .collect()
+}
+
+fn parity_cfgs() -> Vec<super::config::NsfHifiganConfig> {
+    let make =
+        |sampling_rate, num_mels, hop_size, n_fft, fmin, fmax| super::config::NsfHifiganConfig {
+            sampling_rate,
+            num_mels,
+            hop_size,
+            n_fft,
+            win_size: n_fft,
+            fmin,
+            fmax,
+        };
+    vec![
+        make(44_100, 128, 512, 2048, 40.0, 16_000.0),
+        make(22_050, 80, 256, 1024, 0.0, 8_000.0),
+        make(48_000, 128, 480, 2048, 20.0, 20_000.0),
+    ]
+}
+
+fn max_abs_diff(a: &[f32], b: &[f32]) -> f32 {
+    assert_eq!(a.len(), b.len());
+    a.iter()
+        .zip(b)
+        .fold(0.0f32, |acc, (x, y)| acc.max((x - y).abs()))
+}
+
+/// Log-mel built only from `mel_utils` helpers (+ the shared log floor and `rustfft`), with the
+/// same op order as the NSF zero-shift path.
+fn mel_via_mel_utils(audio: &[f32], cfg: &super::config::NsfHifiganConfig) -> Vec<f32> {
+    use crate::mel_utils;
+    let (hop, win) = (cfg.hop_size, cfg.win_size);
+    let padded = mel_utils::reflect_pad(audio, (win - hop) / 2, (win - hop).div_ceil(2));
+    let window = mel_utils::hann_window(win);
+    let basis = mel_utils::mel_filterbank_slaney(
+        cfg.sampling_rate,
+        cfg.n_fft,
+        cfg.num_mels,
+        cfg.fmin,
+        cfg.fmax,
+    );
+    let n_freqs = cfg.n_fft / 2 + 1;
+    let frames = 1 + (padded.len() - win) / hop;
+    let fft = rustfft::FftPlanner::<f32>::new().plan_fft_forward(cfg.n_fft);
+    let mut mag = ndarray::Array2::<f32>::zeros((n_freqs, frames));
+    for frame in 0..frames {
+        let mut buf = vec![num_complex::Complex32::new(0.0, 0.0); cfg.n_fft];
+        for i in 0..win {
+            buf[i] = num_complex::Complex32::new(padded[frame * hop + i] * window[i], 0.0);
+        }
+        fft.process(&mut buf);
+        for k in 0..n_freqs {
+            let c = buf[k];
+            mag[[k, frame]] = (c.re * c.re + c.im * c.im).sqrt();
+        }
+    }
+    basis
+        .dot(&mag)
+        .into_iter()
+        .map(|x| x.max(1e-9).ln())
+        .collect()
+}
+
+/// Mel filterbank, Hann window and reflect padding are identical to `mel_utils` for every real
+/// config shape (fmax well above fmin).
+#[test]
+fn nsf_mel_building_blocks_match_mel_utils() {
+    use crate::mel_utils;
+    for cfg in parity_cfgs() {
+        let ours = super::dsp::mel_filterbank_slaney(
+            cfg.sampling_rate,
+            cfg.n_fft,
+            cfg.num_mels,
+            cfg.fmin,
+            cfg.fmax,
+        );
+        let theirs = mel_utils::mel_filterbank_slaney(
+            cfg.sampling_rate,
+            cfg.n_fft,
+            cfg.num_mels,
+            cfg.fmin,
+            cfg.fmax,
+        );
+        assert_eq!(ours.dim(), theirs.dim());
+        let diff = max_abs_diff(ours.as_slice().unwrap(), theirs.as_slice().unwrap());
+        assert!(
+            diff <= 1e-6,
+            "filterbank diff {diff} for sr {}",
+            cfg.sampling_rate
+        );
+    }
+    for len in [0usize, 1, 2, 3, 512, 1000, 2048] {
+        assert_eq!(
+            super::dsp::hann_window(len),
+            mel_utils::hann_window(len),
+            "hann len {len}"
+        );
+    }
+    for len in [0usize, 1, 2, 3, 7, 100] {
+        for i in -250isize..250 {
+            assert_eq!(
+                super::dsp::reflect_index(i, len),
+                mel_utils::reflect_index(i, len),
+                "reflect_index({i}, {len})"
+            );
+        }
+    }
+    let y = lcg_noise(50, 7);
+    for (left, right) in [(0usize, 0usize), (768, 768), (3, 120), (120, 3)] {
+        let mut ours = Vec::new();
+        super::dsp::reflect_pad_into(&y, left, right, &mut ours);
+        assert_eq!(
+            ours,
+            mel_utils::reflect_pad(&y, left, right),
+            "pad {left}/{right}"
+        );
+    }
+    let mut empty = Vec::new();
+    super::dsp::reflect_pad_into(&[], 4, 5, &mut empty);
+    assert_eq!(empty, mel_utils::reflect_pad(&[], 4, 5));
+}
+
+/// End to end: the NSF zero-shift mel equals a mel assembled purely from `mel_utils` pieces,
+/// for several signals and three sample rates.
+#[test]
+fn nsf_mel_matches_mel_utils_pipeline() {
+    for cfg in parity_cfgs() {
+        let sr = cfg.sampling_rate as f64;
+        let n = 6000;
+        let signals: Vec<(&str, Vec<f32>)> = vec![
+            ("sine", sine(n, 1000.0, sr)),
+            ("chirp", chirp(n, 100.0, sr * 0.4, sr)),
+            ("noise", lcg_noise(n, 0x5eed)),
+            ("silence", vec![0.0; n]),
+        ];
+        let basis = test_basis(&cfg);
+        for (name, audio) in signals {
+            let frames = mel_frame_count(n, cfg.hop_size);
+            let shifts = vec![0.0f32; frames];
+            let mut plans = std::collections::HashMap::new();
+            let ours =
+                super::mel::compute_shifted_mel(&audio, &shifts, &cfg, &basis, &mut plans).unwrap();
+            let reference = mel_via_mel_utils(&audio, &cfg);
+            let diff = max_abs_diff(&ours, &reference);
+            assert!(
+                diff <= 1e-6,
+                "{name} @ {} Hz: mel differs from the mel_utils pipeline by {diff}",
+                cfg.sampling_rate
+            );
+            if name == "sine" {
+                let (lo, hi) = ours
+                    .iter()
+                    .fold((f32::MAX, f32::MIN), |(lo, hi), &v| (lo.min(v), hi.max(v)));
+                assert!(hi - lo > 1.0, "sine mel must not be flat");
+            }
+        }
+    }
+}
+
+/// Away from the end of the input NSF and `mel_utils` resample identically; the allocating and
+/// the `_into` NSF variants agree exactly.
+#[test]
+fn nsf_resampling_matches_mel_utils_inside_the_signal() {
+    for (in_rate, out_rate) in [
+        (44_100u32, 48_000u32),
+        (48_000, 44_100),
+        (44_100, 22_050),
+        (22_050, 44_100),
+    ] {
+        let input = sine(3000, 440.0, in_rate as f64);
+        let ours = super::dsp::linear_resample_mono(&input, in_rate, out_rate);
+        let theirs = crate::mel_utils::linear_resample_mono(&input, in_rate, out_rate);
+        assert_eq!(ours.len(), theirs.len());
+        let ratio = out_rate as f64 / in_rate as f64;
+        let last = (input.len() - 1) as f64;
+        let inside = (0..ours.len())
+            .take_while(|&i| i as f64 / ratio <= last)
+            .count();
+        assert!(inside > ours.len() - 4);
+        let diff = max_abs_diff(&ours[..inside], &theirs[..inside]);
+        assert!(diff <= 1e-6, "{in_rate}->{out_rate}: interior diff {diff}");
+
+        let mut into = Vec::new();
+        super::dsp::linear_resample_mono_into(&input, in_rate, out_rate, &mut into);
+        assert_eq!(into, ours);
+    }
+}
+
+/// Pins the tail difference: when rounding makes the last output sample map past the final input
+/// sample, NSF holds the last value while `mel_utils` extrapolates the final segment.
+#[test]
+fn nsf_resampling_holds_the_tail_where_mel_utils_extrapolates() {
+    let ramp: Vec<f32> = (0..100).map(|i| i as f32).collect();
+    let ours = super::dsp::linear_resample_mono(&ramp, 44_100, 48_000);
+    let theirs = crate::mel_utils::linear_resample_mono(&ramp, 44_100, 48_000);
+    assert_eq!(ours.len(), 109);
+    assert_eq!(*ours.last().unwrap(), 99.0);
+    assert!(
+        *theirs.last().unwrap() > 99.1,
+        "mel_utils tail {}",
+        theirs.last().unwrap()
+    );
 }

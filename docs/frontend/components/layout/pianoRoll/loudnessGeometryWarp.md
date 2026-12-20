@@ -14,7 +14,7 @@ During a timeline drag the geometry is only updated optimistically in Redux (not
 
 The previous version expressed the mapping as an affine resampling "old timeline range → new timeline range". It could express moving and stretching, but not Slip (source window shift) nor extend/trim (content reveal); moreover, when applying a stretch it used the backend `resample_curve` convention `(oldLen−1)/(newLen−1)` rather than the **audio content consumption** convention — the two coincide only under Alt-stretch.
 
-The backend truth is in `pitch_clip::assemble_nonloop_pitch_from_window`:
+The backend truth is in `pitch_analysis::curve::assemble_nonloop_pitch_from_window`:
 
 ```text
 src_f = win_start_frame_f + i · rate      // i = timeline frame index within the clip

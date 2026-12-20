@@ -46,13 +46,17 @@ fn assembly_gate_open(tl: &TimelineState, root_track_id: &str) -> bool {
 
 /// Whether the root's original pitch line can still actually be produced.
 ///
-/// Delegates to [`crate::pitch_clip::clip_pitch_analysis_can_be_produced`], the same predicate
+/// Delegates to [`crate::pitch_analysis::clip_jobs::clip_pitch_analysis_can_be_produced`], the same predicate
 /// the scheduler uses, so "waiting" and "will produce" cannot disagree.
 pub fn pitch_analysis_can_run(tl: &TimelineState, root_track_id: &str) -> bool {
     let frame_period_ms = tl.frame_period_ms();
     tl.clips.iter().any(|clip| {
         tl.resolve_root_track_id(&clip.track_id).as_deref() == Some(root_track_id)
-            && crate::pitch_clip::clip_pitch_analysis_can_be_produced(tl, clip, frame_period_ms)
+            && crate::pitch_analysis::clip_jobs::clip_pitch_analysis_can_be_produced(
+                tl,
+                clip,
+                frame_period_ms,
+            )
     })
 }
 

@@ -4,6 +4,7 @@
 //! Design notes: docs/backend/hifishifter-plugin/editor/session/analysis.md
 
 use super::*;
+use hifishifter_kernel::pitch_analysis::{clip_jobs, curve};
 use hifishifter_plugin_core::sync;
 
 enum BeginSyllableAnalysis {
@@ -1163,7 +1164,7 @@ impl EditorSession {
         &self,
         clip: &hifishifter_kernel::state::Clip,
     ) -> (u64, u64) {
-        let key = hifishifter_kernel::pitch_clip::clip_pitch_emit_key(clip);
+        let key = curve::clip_pitch_emit_key(clip);
         let mut emitted = self.emitted_clip_pitch.lock_or_recover();
         if let Some(entry) = emitted.get(&clip.id) {
             if entry.key == key {
@@ -1195,7 +1196,7 @@ impl EditorSession {
             let mut seq = self.clip_pitch_emit_seq.load(Ordering::Acquire);
             let (payloads, next, misses) =
                 plan_clip_pitch_emit(&timeline, &previous, fp, &mut seq, |clip| {
-                    hifishifter_kernel::pitch_clip::build_clip_pitch_curve(&timeline, clip, fp)
+                    curve::build_clip_pitch_curve(&timeline, clip, fp)
                 });
             self.clip_pitch_emit_seq.store(seq, Ordering::Release);
             *previous = next;
@@ -1252,13 +1253,11 @@ impl EditorSession {
                 pending.push(worker);
             }
         }
-        pending.extend(
-            hifishifter_kernel::pitch_clip::schedule_clip_pitch_jobs_scoped(
-                &self.analysis_timeline(),
-                &self.analysis_sender,
-                self.analysis_cancel.clone(),
-            ),
-        );
+        pending.extend(clip_jobs::schedule_clip_pitch_jobs_scoped(
+            &self.analysis_timeline(),
+            &self.analysis_sender,
+            self.analysis_cancel.clone(),
+        ));
         *workers = pending;
     }
 
@@ -1520,7 +1519,7 @@ impl EditorSession {
     }
 }
 /// Reference curves to push this round: (curve, geometry fingerprint, push sequence).
-type ClipPitchPayload = (hifishifter_kernel::pitch_clip::ClipPitchCurve, u64, u64);
+type ClipPitchPayload = (curve::ClipPitchCurve, u64, u64);
 
 /// Plan one `clip_pitch_data` push. Pure so it can be asserted without a real session. A cache
 /// miss does not count as sent: `next` is only advanced for curves actually built, so the next
@@ -1537,15 +1536,13 @@ fn plan_clip_pitch_emit<F>(
     usize,
 )
 where
-    F: FnMut(
-        &hifishifter_kernel::state::Clip,
-    ) -> Option<hifishifter_kernel::pitch_clip::ClipPitchCurve>,
+    F: FnMut(&hifishifter_kernel::state::Clip) -> Option<curve::ClipPitchCurve>,
 {
     let mut payloads = Vec::new();
     let mut next = HashMap::with_capacity(timeline.clips.len());
     let mut misses = 0usize;
     for clip in &timeline.clips {
-        let key = hifishifter_kernel::pitch_clip::clip_pitch_emit_key(clip);
+        let key = curve::clip_pitch_emit_key(clip);
         if let Some(entry) = previous.get(&clip.id).copied() {
             if entry.key == key {
                 // Unchanged: do not send, but keep the identity.

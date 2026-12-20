@@ -52,9 +52,10 @@ fn wait_pitch_analysis_stays_pending_until_live_curve_is_published() {
     let clip_cache_key = {
         let tl = host.app_state.timeline.lock().unwrap();
         let clip = &tl.clips[0];
-        let key_result = hifishifter_kernel::pitch_clip::get_clip_pitch_midi_global(clip, 5.0);
+        let key_result =
+            hifishifter_kernel::pitch_analysis::cache::get_clip_pitch_midi_global(clip, 5.0);
         assert!(key_result.is_none(), "cold cache starts empty");
-        hifishifter_kernel::pitch_clip::clip_pitch_cache_key(clip, 5.0)
+        hifishifter_kernel::pitch_analysis::cache::clip_pitch_cache_key(clip, 5.0)
             .expect("fixture clip must have a pitch key")
     };
 
@@ -106,12 +107,12 @@ fn wait_pitch_analysis_stays_pending_until_live_curve_is_published() {
         let level = vec![0.25f32; 100];
         let weight = ((midi.len() + level.len()) * std::mem::size_of::<f32>()) as u64
             + clip_cache_key.len() as u64;
-        let mut cache = hifishifter_kernel::pitch_clip::global_cache()
+        let mut cache = hifishifter_kernel::pitch_analysis::cache::global_cache()
             .lock()
             .unwrap();
         cache.insert(
             clip_cache_key.clone(),
-            hifishifter_kernel::pitch_clip::CachedClipPitch {
+            hifishifter_kernel::pitch_analysis::cache::CachedClipPitch {
                 key: clip_cache_key,
                 midi,
                 level,
@@ -1657,7 +1658,7 @@ fn arrangement_automation_and_partial_replacement_preserve_other_units() {
         "source_path":wav
     }))
     .unwrap();
-    use hifishifter_kernel::pitch_clip::{
+    use hifishifter_kernel::pitch_analysis::cache::{
         clip_pitch_cache_key, store_clip_pitch_cache, CachedClipPitch,
     };
     store_clip_pitch_cache(CachedClipPitch {

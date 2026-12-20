@@ -2,6 +2,7 @@
 //!
 //! Design notes: docs/backend/hifishifter-kernel/pitch_editing.md
 
+use crate::pitch_analysis::{cache, curve};
 use crate::state::{PitchAnalysisAlgo, SynthPipelineKind, TimelineState};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -1109,11 +1110,11 @@ pub fn build_clip_input_pitch_curve(
     let timeline_midi_raw: Vec<f32> = if is_vslib {
         Vec::new()
     } else {
-        let clip_pitch = crate::pitch_clip::get_clip_pitch_midi_global(clip, frame_period_ms)?;
+        let clip_pitch = cache::get_clip_pitch_midi_global(clip, frame_period_ms)?;
 
         // Non-Loop reverse: pass the real consumption window [se-len*r, se].
         let (trim_src_start, trim_src_end) = crate::state::clip_pitch_trim_window_sec(clip);
-        let mut tm = crate::pitch_clip::trim_and_resample_midi(
+        let mut tm = curve::trim_and_resample_midi(
             &clip_pitch,
             frame_period_ms,
             trim_src_start,

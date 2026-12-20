@@ -249,14 +249,14 @@ fn collect_model_files(root: &Path, dir: &Path, depth: usize, out: &mut Vec<serd
 /// `clipPitchCache.totalBytes` far exceeds `largestEntryBytes` (entry leak) and whether
 /// `inflight` returns to zero after a project switch (analysis thread not exiting).
 fn build_memory_info() -> serde_json::Value {
-    let pitch = hifishifter_kernel::pitch_clip::pitch_cache_memory_stats();
+    let pitch = hifishifter_kernel::pitch_analysis::cache::pitch_cache_memory_stats();
     serde_json::json!({
         "clipPitchCache": {
             "entries": pitch.entries,
             "totalBytes": pitch.total_bytes,
             "largestEntryBytes": pitch.largest_entry_bytes,
             "inflight": pitch.inflight,
-            "entryLimit": hifishifter_kernel::pitch_clip::clip_pitch_cache_entry_limit(),
+            "entryLimit": hifishifter_kernel::pitch_analysis::cache::clip_pitch_cache_entry_limit(),
         },
     })
 }

@@ -368,7 +368,7 @@ pub fn get_param_frames(
     // draws (dashed baseline and dB waveform need it), independent of `compose_enabled`:
     // dynamics is a mix-level parameter.
     let dyn_analysis_pending = if param == "dyn" {
-        if let Ok(mut roots) = crate::pitch_clip::dyn_panel_open_roots().lock() {
+        if let Ok(mut roots) = crate::pitch_analysis::clip_jobs::dyn_panel_open_roots().lock() {
             roots.insert(root.clone());
         }
         Some(crate::pitch_analysis::maybe_schedule_dyn_orig(

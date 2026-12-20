@@ -543,9 +543,9 @@ impl EditorSession {
                 continue;
             };
             clip.source_file_fingerprint = Some(stamp);
-            // The generation goes to the registry, not the clip (`pitch_clip::content_generation`).
+            // The generation goes to the registry, not the clip (`pitch_analysis::cache::content_generation`).
             for token in [format!("capture://{content_id}"), content_id.clone()] {
-                hifishifter_kernel::pitch_clip::note_content_generation(&token, stamp);
+                hifishifter_kernel::pitch_analysis::cache::note_content_generation(&token, stamp);
             }
             let identity = clip.content_identity.clone().unwrap_or_else(|| {
                 hifishifter_kernel::state::ClipContentIdentity::from_published_token(&content_id)
@@ -1064,18 +1064,19 @@ impl EditorSession {
         let assembly_pending = self.pitch_assembly_pending.lock_or_recover().len();
         let queued_updates = self.analysis_updates.lock_or_recover().try_iter().count();
         // Third divider: batch progress itself (`3/52` moving is normal, a stuck number is not).
-        let analysis_progress = hifishifter_kernel::pitch_clip::get_clip_pitch_batch_progress()
-            .map_or_else(
-                || "none".to_owned(),
-                |batch| {
-                    format!(
-                        "{}/{} ({:.0}%)",
-                        batch.completed_clips,
-                        batch.total_clips,
-                        batch.progress * 100.0,
-                    )
-                },
-            );
+        let analysis_progress =
+            hifishifter_kernel::pitch_analysis::batch_progress::get_clip_pitch_batch_progress()
+                .map_or_else(
+                    || "none".to_owned(),
+                    |batch| {
+                        format!(
+                            "{}/{} ({:.0}%)",
+                            batch.completed_clips,
+                            batch.total_clips,
+                            batch.progress * 100.0,
+                        )
+                    },
+                );
         hifishifter_kernel::log_limiter::emit_limited_key(
             level,
             "state.pending.stuck",

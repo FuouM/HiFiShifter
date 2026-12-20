@@ -406,7 +406,7 @@ previous round blamed 24 version bumps on pitch analysis when analysis had run o
 ## `EditorSession::emitted_clip_pitch`
 
 Identity of the reference curve last pushed to the frontend: clip id -> fingerprint (see
-`pitch_clip::clip_pitch_emit_key`). It is stored per session because the curve is a function of
+`pitch_analysis::curve::clip_pitch_emit_key`). It is stored per session because the curve is a function of
 "what this clip's window looks like" and the window belongs to the session's own timeline
 (namespaced ids). When the session swaps timelines the table is invalidated, which is the
 intended semantics: every clip on the new timeline must be sent again.

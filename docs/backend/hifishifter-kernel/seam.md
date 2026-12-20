@@ -15,7 +15,7 @@ Historically each chain had its own, incomplete joining:
 
 - WORLD (`world_vocoder.rs`) used an equal-power window but "overwrote then faded" the overlap, so
   the same span was rendered three times rather than added;
-- the main HiFiGAN path (`nsf_hifigan_onnx.rs::assemble_bounded_chunks`) **overwrote with
+- the main HiFiGAN path (`nsf_hifigan_onnx/chunking.rs::assemble_bounded_chunks`) **overwrote with
   `copy_from_slice`**, neither overlapping nor fading;
 - the HiFiGAN mel-stretch path (`infer_from_audio_and_midi_mel_stretch`) used a linear window plus
   `wsum` normalisation, the only correct implementation.

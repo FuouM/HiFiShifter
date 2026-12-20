@@ -2181,14 +2181,14 @@ impl ModelHandle {
         }
         self.source_content_version_bump(persistent_id);
         let generation = self.source_content_version(persistent_id);
-        // Bump and invalidate together (see `pitch_clip::content_generation`).
+        // Bump and invalidate together (see `pitch_analysis::cache::content_generation`).
         for token in [
             format!("ara://{persistent_id}"),
             format!("file://{persistent_id}"),
             format!("file://ara://{persistent_id}"),
         ] {
-            hifishifter_kernel::pitch_clip::note_content_generation(&token, generation);
-            hifishifter_kernel::pitch_clip::invalidate_content_token(&token);
+            hifishifter_kernel::pitch_analysis::cache::note_content_generation(&token, generation);
+            hifishifter_kernel::pitch_analysis::cache::invalidate_content_token(&token);
         }
         // No geometry moved: the assembly dirty flag is not set.
         true

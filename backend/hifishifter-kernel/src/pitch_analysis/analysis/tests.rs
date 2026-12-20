@@ -191,7 +191,7 @@ fn a_root_whose_line_can_never_be_produced_stops_blocking_the_render() {
         "前提：这条根确实在等原线（手绘曲线 + 渲染门禁为真）"
     );
     let (tx, _rx) = std::sync::mpsc::channel();
-    crate::pitch_clip::schedule_clip_pitch_jobs_scoped(
+    crate::pitch_analysis::clip_jobs::schedule_clip_pitch_jobs_scoped(
         &tl,
         &tx,
         std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),

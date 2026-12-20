@@ -1,5 +1,12 @@
-use super::*;
+use super::{
+    create_block, delete_blocks, group_blocks, place_user_block, resize_block,
+    restore_deleted_blocks, set_transition, split_block, ungroup_user_block,
+};
 use crate::param_blocks::compose::compose_param_block_view;
+use crate::param_blocks::types::{
+    BlockGeometry, BlockLabel, ParamBlockEditSet, ProjectedBlockKind, ProjectedParamBlock,
+    RootSpan, TakeSpan, UserParamBlock,
+};
 use crate::param_blocks::ParamBlockView;
 use crate::state::TimelineState;
 

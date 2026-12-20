@@ -264,6 +264,6 @@ MIDI 音符编辑器（`components/layout/midiEditor/`）不是"又一个类似�
 - 任何新增持久化字段都不得是绝对工程帧。
 - Loop 源域片段**不得**在 `normalize_loop_span` 里把跨 anchor 的 head 写成 `cycle + 1`；投影层必须对未 normalize 的 span 也正确拆分，否则左裁越过音符起点后首个参数块会在投影阶段被丢弃。
 - 纯块边界编辑不得 bump 音频版本。
-- Clip 源音高曲线与 `pv.orig` 的**逐帧相等**是不变量（`pitch_clip.rs` 的 `rate_one_slice_matches_the_point_mapping_of_pv_orig` / `emitted_clip_curve_matches_the_composite_baseline`）。改动 `trim_and_resample_midi` 的切片或 `assemble_nonloop_pitch_from_window` 的窗口边界前先跑这两条。
+- Clip 源音高曲线与 `pv.orig` 的**逐帧相等**是不变量（`pitch_analysis/curve.rs` 的 `rate_one_slice_matches_the_point_mapping_of_pv_orig` / `emitted_clip_curve_matches_the_composite_baseline`）。改动 `trim_and_resample_midi` 的切片或 `assemble_nonloop_pitch_from_window` 的窗口边界前先跑这两条。
 
 - 值轴手感常量只有一份：`kernel/valueAxisEdgeScroller.ts`（带宽 / 满带速度 / 软启动指数 / 单帧上限）。文档与代码冲突时以该文件为准。

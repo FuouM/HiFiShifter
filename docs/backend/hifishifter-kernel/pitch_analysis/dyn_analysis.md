@@ -55,7 +55,7 @@ weighted mean and underestimated the baseline in overlaps by sqrt(N); both were 
 
 ## Relationship to other modules
 
-- Reuses the per-clip cache of `pitch_clip` (`CachedClipPitch::level`); no extra decoding.
+- Reuses the per-clip cache of `pitch_analysis::cache` (`CachedClipPitch::level`); no extra decoding.
 - Reuses the scheduling entry of `pitch_analysis::schedule` (the same background jobs produce
   pitch and level).
 - The product is written to `TrackParamsState::dyn_orig`, exposed to the mix layer by

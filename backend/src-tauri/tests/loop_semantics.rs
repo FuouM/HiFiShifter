@@ -7,7 +7,7 @@
 //! cargo test --test loop_semantics
 //! ```
 //!
-//! Equivalent unit tests also live in `#[cfg(test)]` modules (pitch_clip.rs /
+//! Equivalent unit tests also live in `#[cfg(test)]` modules (pitch_analysis/curve.rs /
 //! state.rs) and keep running on every platform.
 
 use backend_lib::__test_internals::{

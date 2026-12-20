@@ -1,5 +1,5 @@
 use super::*;
-use hifishifter_kernel::pitch_clip::ClipPitchCurve;
+use hifishifter_kernel::pitch_analysis::curve::ClipPitchCurve;
 use hifishifter_kernel::state::{Clip, TimelineState};
 
 fn clip(id: &str, start: f64, length: f64) -> Clip {

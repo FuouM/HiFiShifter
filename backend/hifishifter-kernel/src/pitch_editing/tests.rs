@@ -161,7 +161,7 @@ fn timeline_with_curve(compose: bool, drawn: bool) -> (TimelineState, String) {
 /// its fallback predicate (`does_clip_need_processor_render`, true for hand-drawn curves) while
 /// the scheduler only accepted compose/dyn, so no task would produce the original line and
 /// rendering stayed pending with a never-converging status error. Both sides now share
-/// [`crate::pitch_clip::clip_is_analysis_candidate`] and this test pins it: **every combination
+/// [`crate::pitch_analysis::clip_jobs::clip_is_analysis_candidate`] and this test pins it: **every combination
 /// the gate waits for must be run by the scheduler.**
 #[test]
 fn the_render_gate_and_the_analysis_scheduler_agree() {
@@ -170,10 +170,9 @@ fn the_render_gate_and_the_analysis_scheduler_agree() {
             let (timeline, root) = timeline_with_curve(compose, drawn);
             let waiting =
                 crate::pitch_analysis::analysis::root_pitch_assembly_pending(&timeline, &root);
-            let will_run = timeline
-                .clips
-                .iter()
-                .any(|clip| crate::pitch_clip::clip_is_analysis_candidate(&timeline, clip, true));
+            let will_run = timeline.clips.iter().any(|clip| {
+                crate::pitch_analysis::clip_jobs::clip_is_analysis_candidate(&timeline, clip, true)
+            });
             if waiting {
                 assert!(
                     will_run,
@@ -192,7 +191,7 @@ fn without_fcpe_nothing_waits_for_the_original_pitch_line() {
     let (timeline, _root) = timeline_with_curve(true, true);
     let clip = &timeline.clips[0];
     assert!(
-        !crate::pitch_clip::clip_is_analysis_candidate(&timeline, clip, false),
+        !crate::pitch_analysis::clip_jobs::clip_is_analysis_candidate(&timeline, clip, false),
         "没有可产出的数据 ⇒ 这个 clip 不该入选分析"
     );
     // The gate side uses the same function to judge "can it produce" (`pitch_analysis_can_run`),

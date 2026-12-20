@@ -120,7 +120,7 @@ pub(super) fn apply_host_pitch_edit(
     // `entry.pitch_orig` is a project-domain array invalidated by any host edit (split / move /
     // trim) and cleared by the plugin on model updates; sampling the cleared array gives a
     // non-empty all-zero curve that bypasses the vocoder `is_empty` guard and renders silence.
-    // The per-clip content cache (`pitch_clip::get_clip_pitch_midi_global`) is keyed by source
+    // The per-clip content cache (`pitch_analysis::cache::get_clip_pitch_midi_global`) is keyed by source
     // path + file signature + frame period and survives such edits (see docs page).
     let mut clip_midi: Vec<f32> = crate::pitch_editing::build_clip_input_pitch_curve(
         timeline,
@@ -165,9 +165,9 @@ pub(super) fn apply_host_pitch_edit(
                     .resolved_content_identity()
                     .map(|identity| identity.token().to_owned())
                     .unwrap_or_else(|| "<none>".to_string());
-                let key = crate::pitch_clip::clip_pitch_cache_key(clip, fp)
+                let key = crate::pitch_analysis::cache::clip_pitch_cache_key(clip, fp)
                     .unwrap_or_else(|| "<no-key>".to_string());
-                let cached = crate::pitch_clip::clip_pitch_cache_contains(&key);
+                let cached = crate::pitch_analysis::cache::clip_pitch_cache_contains(&key);
                 crate::log_limiter::emit_limited_key(
                     log::Level::Warn,
                     "ara.render.f0-key",

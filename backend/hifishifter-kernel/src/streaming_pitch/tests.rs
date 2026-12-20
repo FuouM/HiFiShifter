@@ -136,7 +136,7 @@ fn reference_level_and_f0(samples: &[f32], rate: u32, channels: u16) -> (Vec<f32
     let scale = if max_abs > 1.0 { 1.0 / max_abs } else { 1.0 };
 
     let dc_removed: Vec<f32> = mono.iter().map(|&v| (v as f64 - mean) as f32).collect();
-    let level = crate::pitch_clip::compute_frame_levels(&dc_removed, rate, 5.0);
+    let level = crate::pitch_analysis::clip_analysis::compute_frame_levels(&dc_removed, rate, 5.0);
 
     let normalized: Vec<f32> = mono
         .iter()

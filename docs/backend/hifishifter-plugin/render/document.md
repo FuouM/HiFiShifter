@@ -1462,7 +1462,7 @@ content cache is keyed by the real path, so assembly always yields zeros, and re
 means allocating a full-length array every frame. The right thing is to wait for the analysis side
 (which has the real path) to publish a baseline with the new layout key.
 
-Assemble only from readable sources, see `pitch_clip::source_path_is_readable`: in the render view
+Assemble only from readable sources, see `pitch_analysis::cache::source_path_is_readable`: in the render view
 `source_path` is the host's source handle and not a file, so assembling the original line from it
 only gives a column of zeros. Once that column is marked "ready" the render gate would start the
 first render with an empty reference. The criterion is now an explicit predicate (the old

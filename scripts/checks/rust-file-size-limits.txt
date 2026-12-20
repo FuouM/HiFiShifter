@@ -10,10 +10,7 @@ prod 1304 backend/hifishifter-kernel/src/hfspeaks_v2.rs
 prod 1203 backend/hifishifter-kernel/src/media.rs
 prod 1314 backend/hifishifter-kernel/src/midi_export.rs
 prod 1311 backend/hifishifter-kernel/src/midi_import.rs
-prod 2766 backend/hifishifter-kernel/src/nsf_hifigan_onnx.rs
-prod 2301 backend/hifishifter-kernel/src/param_blocks/editing.rs
-prod 2008 backend/hifishifter-kernel/src/pitch_clip.rs
-prod 2044 backend/hifishifter-kernel/src/pitch_editing.rs
+prod 2045 backend/hifishifter-kernel/src/pitch_editing.rs
 prod 2941 backend/hifishifter-kernel/src/state/clips.rs
 prod 3428 backend/hifishifter-kernel/src/state/model.rs
 prod 1426 backend/hifishifter-mcp/src/contract.rs

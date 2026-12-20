@@ -2316,13 +2316,13 @@ impl DocumentSession {
             content_key: stored.as_ref().and_then(|base| base.content_key.clone()),
             ..Default::default()
         };
-        // Assemble only from readable sources (`pitch_clip::source_path_is_readable`): a host
+        // Assemble only from readable sources (`pitch_analysis::cache::source_path_is_readable`): a host
         // source handle yields a column of zeros, which must not be marked ready.
         let analysis_capable = timeline
             .clips
             .iter()
             .filter_map(|clip| clip.source_path.as_deref())
-            .any(hifishifter_kernel::pitch_clip::source_path_is_readable);
+            .any(hifishifter_kernel::pitch_analysis::cache::source_path_is_readable);
         // All zeros is not ready (it would defeat the `is_empty` guard of `mixdown` and give
         // silence / pure breath); at least one non-zero sample is required.
         if let Some((pitch, _, _)) = analysis_capable

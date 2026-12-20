@@ -203,7 +203,7 @@ pub fn assemble_pitch_orig_from_cache(
         }
 
         // -- Audio clip path: take the FCPE analysis result from the cache --
-        let midi_curve = match crate::pitch_clip::get_clip_pitch_midi_global(clip, fp) {
+        let midi_curve = match crate::pitch_analysis::cache::get_clip_pitch_midi_global(clip, fp) {
             Some(c) => c,
             None => {
                 all_cache_hit = false;
@@ -259,7 +259,7 @@ pub fn assemble_pitch_orig_from_cache(
                 // silent outside, flipped after mapping.
                 let pr_valid = if pr.is_finite() && pr > 0.0 { pr } else { 1.0 };
                 let (win_start_sec, win_end_sec) = crate::state::clip_pitch_trim_window_sec(clip);
-                let mut mapped = crate::pitch_clip::assemble_nonloop_pitch_from_window(
+                let mut mapped = crate::pitch_analysis::curve::assemble_nonloop_pitch_from_window(
                     &midi_curve,
                     fp,
                     win_start_sec,
@@ -288,7 +288,7 @@ pub fn assemble_pitch_orig_from_cache(
             let pr_valid = if pr.is_finite() && pr > 0.0 { pr } else { 1.0 };
             // Non-Loop reverse: pass the real consumption window [se-len*r, se].
             let (trim_src_start, trim_src_end) = crate::state::clip_pitch_trim_window_sec(clip);
-            let mut resampled = crate::pitch_clip::trim_and_resample_midi(
+            let mut resampled = crate::pitch_analysis::curve::trim_and_resample_midi(
                 &midi_curve,
                 fp,
                 trim_src_start,

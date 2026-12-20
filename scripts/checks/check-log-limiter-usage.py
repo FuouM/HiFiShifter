@@ -33,7 +33,11 @@ REPO_ROOT = os.path.abspath(os.path.join(CHECKS_DIR, '..', '..'))
 
 # 被 per-clip / per-item / per-block 代码反复走到的文件。
 HOT_FILES = (
-    'backend/hifishifter-kernel/src/pitch_clip.rs',
+    'backend/hifishifter-kernel/src/pitch_analysis/batch_progress.rs',
+    'backend/hifishifter-kernel/src/pitch_analysis/clip_jobs.rs',
+    'backend/hifishifter-kernel/src/pitch_analysis/clip_analysis.rs',
+    'backend/hifishifter-kernel/src/pitch_analysis/cache.rs',
+    'backend/hifishifter-kernel/src/pitch_analysis/curve.rs',
     'backend/hifishifter-kernel/src/mixdown/decode.rs',
     'backend/hifishifter-kernel/src/mixdown/host_pcm.rs',
     'backend/hifishifter-kernel/src/mixdown/mix_clip.rs',

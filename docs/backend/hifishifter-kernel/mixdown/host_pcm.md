@@ -37,7 +37,7 @@ clear, sampling by absolute time gives a non-empty all-zero curve, which bypasse
 `is_empty` guard and renders silence; together with breath separation's "mix the noise branch
 back at unit gain" that was the field report of "only breath remains".
 
-The content-addressed per-clip cache (`pitch_clip::get_clip_pitch_midi_global`) is keyed only by
+The content-addressed per-clip cache (`pitch_analysis::cache::get_clip_pitch_midi_global`) is keyed only by
 source path + file signature + frame period and is independent of clip geometry, so split / move
 / trim never invalidate it. The App path (`maybe_apply_pitch_edit_to_clip_segment`) has always
 used it.

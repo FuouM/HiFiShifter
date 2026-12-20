@@ -1,7 +1,6 @@
 //! Exports edited pitch curves (and MIDI takes) as MIDI files (SMF).
 //!
 //! Design notes: docs/backend/hifishifter-kernel/midi_export.md
-use crate::pitch_clip;
 use crate::pitch_editing::transpose_midi_by_scale_steps;
 use crate::state::TimelineState;
 use crate::sync::MutexExt;
@@ -1112,7 +1111,7 @@ fn read_pitch_for_clip(
         return Ok((midi_curve, fp));
     }
 
-    let full_midi = pitch_clip::compute_clip_pitch_midi(clip, fp)
+    let full_midi = crate::pitch_analysis::clip_analysis::compute_clip_pitch_midi(clip, fp)
         .ok_or_else(|| format!("fcpe_failed_for_clip: {clip_id}"))?;
 
     let pr = clip.playback_rate as f64;
@@ -1120,7 +1119,7 @@ fn read_pitch_for_clip(
 
     // Non-Loop reverse: pass the real consumption window [se−len·r, se] (reversed below).
     let (trim_src_start, trim_src_end) = crate::state::clip_pitch_trim_window_sec(clip);
-    let mut curve = pitch_clip::trim_and_resample_midi(
+    let mut curve = crate::pitch_analysis::curve::trim_and_resample_midi(
         &full_midi,
         fp,
         trim_src_start,

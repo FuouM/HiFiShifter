@@ -88,7 +88,7 @@ keys, with one slot written alternately by two projections.
 Content identity first: see `crate::state::ClipContentIdentity`, the only view-independent
 content identity (render view and editor view read the same value). When it is missing, fall
 back to path + file signature; that path only serves legacy projects without a publisher and
-external drag-ins. The generation comes from the registry: `pitch_clip::content_generation`
+external drag-ins. The generation comes from the registry: `pitch_analysis::cache::content_generation`
 is the single authority.
 
 ## `PitchJob`

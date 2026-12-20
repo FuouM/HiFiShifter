@@ -141,7 +141,7 @@ pub(crate) fn open(
         for clip in &current.clips {
             hifishifter_kernel::synth_clip_cache::invalidate_clip_all_caches(&clip.id);
         }
-        hifishifter_kernel::pitch_clip::clear_pitch_analysis_state();
+        hifishifter_kernel::pitch_analysis::clip_jobs::clear_pitch_analysis_state();
         *current = timeline;
         let recent = std::mem::take(&mut project.recent);
         *project = crate::state::ProjectState::default();

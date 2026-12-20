@@ -7,7 +7,7 @@ analysis + pitch fusion" pipeline (`build_timeline_snapshot`, `compare_snapshots
 `determine_clips_to_analyze`, `analyze_clip_with_cache`, `process_single_clip`,
 `compute_pitch_curve_parallel`, `compute_pitch_curve_with_incremental_refresh`,
 `fuse_clip_pitches_optimized`, `compute_pitch_curve`). Pitch analysis later became "per-clip
-full analysis + global cache + on-demand slicing at assembly time" (`pitch_clip` +
+full analysis + global cache + on-demand slicing at assembly time" (`cache` + `scheduler` +
 `schedule`), leaving those functions without callers. They were still in the file and made the
 `clip_pitch_cache` / `pitch_progress` modules and the `AppState` fields `clip_pitch_cache` /
 `pitch_timeline_snapshot` look "in use", pointing memory investigations at the wrong cache.
@@ -47,7 +47,7 @@ forever for something that will not come (user report: the status bar stuck on
 "applying automatically", drawn parameter lines never took effect). "Still possible" subtracts,
 from the static predicate, what the scheduler has already proven cannot be produced (source
 file missing / analysis finished with no data). It directly reuses
-`crate::pitch_clip::clip_pitch_analysis_can_be_produced`, the same function as the scheduler,
+`crate::pitch_analysis::clip_jobs::clip_pitch_analysis_can_be_produced`, the same function as the scheduler,
 so "waiting" and "will produce" structurally cannot disagree.
 
 ## `root_pitch_assembly_pending`

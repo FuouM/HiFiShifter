@@ -452,8 +452,11 @@ impl ChunkAnalyzer<'_> {
                 .iter()
                 .map(|&v| (v as f64 - self.mean) as f32)
                 .collect();
-            let lv =
-                crate::pitch_clip::compute_frame_levels(&dc_removed, self.analysis_rate, self.fp);
+            let lv = crate::pitch_analysis::clip_analysis::compute_frame_levels(
+                &dc_removed,
+                self.analysis_rate,
+                self.fp,
+            );
             let end = local_end.min(lv.len());
             if local_start < end {
                 self.level.extend_from_slice(&lv[local_start..end]);

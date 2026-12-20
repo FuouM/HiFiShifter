@@ -210,7 +210,7 @@ directly; on a cache miss it joins the `needs_pitch_schedule` below for backgrou
 mutable borrow of `tl` must finish before shared borrows such as `moved_clip_ids` are created.
 
 Root tracks needing a baseline are those with **dyn already drawn** or the **dynamics panel open**
-(registered by the frontend, see `pitch_clip::dyn_needs_level_analysis`); neither looks at
+(registered by the frontend, see `pitch_analysis::clip_jobs::dyn_needs_level_analysis`); neither looks at
 `compose_enabled`.
 
 After the mutable borrow ends, the timeline is wrapped in an `Arc`: "store into last_timeline" and
@@ -274,7 +274,7 @@ through this path.
 
 Why only a few lines are left: curve construction (cut by window + resample, MIDI reference
 blocks, reverse flip) and the "should resend" criterion both live in the kernel
-(`pitch_clip::build_clip_pitch_curve` / `pitch_clip::clip_pitch_data_needs_emit`). The plugin must
+(`pitch_analysis::curve::build_clip_pitch_curve` / `pitch_analysis::curve::clip_pitch_data_needs_emit`). The plugin must
 emit the same curve, and two implementations would sooner or later drift; the symptom of drift
 ("right in the app, wrong in the plugin") is the hardest kind to track down.
 

@@ -227,7 +227,7 @@ root-track composite. The root track's `pitch_orig` is a **single-valued composi
 overlap only one value wins per frame and a pitch reference block covers the original voice
 completely, while the param editor wants exactly "each clip's own line", the only information under
 overlap and cover. The payload shape matches the App's `build_clip_pitch_data_payload` field for field
-(same constructor `pitch_clip::build_clip_pitch_curve`). A clip with no analysed data is not returned:
+(same constructor `pitch_analysis::curve::build_clip_pitch_curve`). A clip with no analysed data is not returned:
 while analysis is unfinished the curve would be all zeros and handing it to the frontend lets it cache
 "not computed yet" as "there is none", and the reference line never fetches a second time; no payload
 equals the App's cache miss. `MAX_FRAMES_PER_CLIP` (120 000 frames, 5 ms each: 10 minutes) and

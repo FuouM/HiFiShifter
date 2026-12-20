@@ -304,7 +304,7 @@ Invoke-Gate 'Host callback O(1) gate' { python scripts/checks/check-host-callbac
 # 逐 clip 打点，而被它冲掉的正是事故现场本身。这类缺陷编译不出来、测试也过。
 Invoke-Gate 'Per-entity log budget gate' { python scripts/checks/check-log-budget.py }
 
-# 热路径文件（pitch_clip / mixdown / render::extension::ara / binding）里的 Warn / Error
+# 热路径文件（pitch_analysis / mixdown / render::extension::ara / binding）里的 Warn / Error
 # 必须走限流或边沿触发入口：那里逐 clip、逐 owner 地走，直接 log::warn! 会让 WARN 渠道
 # 变成"全部输出"，于是"需要人看一眼"这件事不再有信号。
 Invoke-Gate 'Hot-path log limiter gate' { python scripts/checks/check-log-limiter-usage.py }

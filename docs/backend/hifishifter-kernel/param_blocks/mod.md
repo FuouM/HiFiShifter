@@ -35,7 +35,7 @@ source-domain derivative, so deciding whether it still belongs to the current Ta
 same identity as the content key. Otherwise the same clip yields two digests depending on
 whether it has been materialized (observed symptom: GAME re-ran on every reload).
 
-Why the generation is read from the registry: `pitch_clip::content_generation` is the single
+Why the generation is read from the registry: `pitch_analysis::cache::content_generation` is the single
 authority.
 
 ## `timeline_equal_except_blocks`

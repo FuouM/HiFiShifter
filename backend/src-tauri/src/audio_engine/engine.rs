@@ -1,7 +1,6 @@
 use hifishifter_kernel::sync::MutexExt;
 use hifishifter_kernel::{
-    fade_curves, gain, pitch_analysis, pitch_clip, pitch_editing, renderer, synth_clip_cache,
-    time_stretch,
+    fade_curves, gain, pitch_analysis, pitch_editing, renderer, synth_clip_cache, time_stretch,
 };
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -76,7 +75,7 @@ use super::types::{
     ResampledStereo, StretchJob, StretchKey, TrackMeterValue,
 };
 use hifishifter_kernel::engine_command::{GainPreviewTarget, VolumeCurveWindow};
-use pitch_clip::schedule_clip_pitch_jobs;
+use pitch_analysis::clip_jobs::schedule_clip_pitch_jobs;
 
 use tauri::{Emitter, Manager};
 
@@ -2174,16 +2173,16 @@ fn handle_update_timeline(s: &mut EngineWorkerState, tl: TimelineState) {
     let mut dyn_needs_analysis = false;
     {
         // Collect root tracks needing a baseline: **dyn already drawn**, or the **dynamics panel
-        // open** (registered by the frontend, see `pitch_clip::dyn_needs_level_analysis`). Neither
+        // open** (registered by the frontend, see `pitch_analysis::clip_jobs::dyn_needs_level_analysis`). Neither
         // looks at compose_enabled: dynamics is mix-level, tracks without synthesis need it too.
-        let panel_open = match pitch_clip::dyn_panel_open_roots().lock() {
+        let panel_open = match pitch_analysis::clip_jobs::dyn_panel_open_roots().lock() {
             Ok(roots) => roots.clone(),
             Err(e) => e.into_inner().clone(),
         };
         let roots_using_dyn: Vec<String> = tl
             .params_by_root_track
             .keys()
-            .filter(|root| pitch_clip::dyn_needs_level_analysis(&tl, root))
+            .filter(|root| pitch_analysis::clip_jobs::dyn_needs_level_analysis(&tl, root))
             .cloned()
             .chain(panel_open)
             .collect::<std::collections::HashSet<String>>()
@@ -2587,13 +2586,13 @@ fn handle_play_file(s: &mut EngineWorkerState, path: PathBuf, offset_sec: f64, t
 // --- Helpers ---
 
 /// Unified helper pushing clip pitch data. Curve construction and the resend criterion live in
-/// the kernel (`pitch_clip::build_clip_pitch_curve` / `pitch_clip::clip_pitch_data_needs_emit`)
+/// the kernel (`pitch_analysis::curve::build_clip_pitch_curve` / `pitch_analysis::curve::clip_pitch_data_needs_emit`)
 /// because the plugin must emit the same curve; two copies would drift.
 pub(crate) fn build_clip_pitch_data_payload(
     tl: &crate::state::TimelineState,
     clip: &crate::state::Clip,
 ) -> Option<ClipPitchDataPayload> {
-    let curve = pitch_clip::build_clip_pitch_curve(tl, clip, 5.0)?;
+    let curve = pitch_analysis::curve::build_clip_pitch_curve(tl, clip, 5.0)?;
     Some(ClipPitchDataPayload {
         clip_id: curve.clip_id,
         curve_start_sec: curve.curve_start_sec,
@@ -2628,9 +2627,9 @@ fn clip_pitch_params_changed(old: &crate::state::Clip, new: &crate::state::Clip)
 /// `emit_clip_pitch_data_for_clip`), not the source file; and it compares bit-equal rather than
 /// with a tolerance because it answers "did the user touch it". See the design notes.
 fn clip_pitch_data_needs_emit(old: Option<&crate::state::Clip>, new: &crate::state::Clip) -> bool {
-    // One criterion only: see `pitch_clip::clip_pitch_data_needs_emit`; the plugin emits the same
+    // One criterion only: see `pitch_analysis::curve::clip_pitch_data_needs_emit`; the plugin emits the same
     // curve; two comparison lists let one side miss an item.
-    pitch_clip::clip_pitch_data_needs_emit(old, new)
+    pitch_analysis::curve::clip_pitch_data_needs_emit(old, new)
 }
 
 #[cfg(test)]

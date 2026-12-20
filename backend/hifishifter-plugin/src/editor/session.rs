@@ -700,7 +700,7 @@ pub struct EditorSession {
     revision_bumps_dirty: AtomicU64,
     revision_bumps_publish: AtomicU64,
     /// Reference-curve identity last pushed to the frontend: clip id -> fingerprint (see
-    /// `pitch_clip::clip_pitch_emit_key`). Stored per session, so a new timeline resends all.
+    /// `pitch_analysis::curve::clip_pitch_emit_key`). Stored per session, so a new timeline resends all.
     emitted_clip_pitch: Mutex<HashMap<String, EmittedClipPitch>>,
     /// Start of "original line awaiting re-assembly" (root track id -> process-monotonic ms).
     /// Kept on the session, not the parameter entry, which is rebuilt every round.

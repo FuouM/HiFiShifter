@@ -6,7 +6,7 @@ use hifishifter_plugin_core::sync;
 /// make the frontend cache "not computed yet" as "none" (see `useClipPitchHydration`).
 #[test]
 fn the_pitch_reference_curve_comes_from_the_clip_content_cache() {
-    use hifishifter_kernel::pitch_clip::{
+    use hifishifter_kernel::pitch_analysis::cache::{
         clip_pitch_cache_key, store_clip_pitch_cache, CachedClipPitch,
     };
     let (_model, owner, _id) = crate::test_support::fixture();
@@ -90,7 +90,7 @@ fn seed_pitch_reference_clip(
     start_sec: f64,
     length_sec: f64,
 ) -> (String, f64) {
-    use hifishifter_kernel::pitch_clip::{
+    use hifishifter_kernel::pitch_analysis::cache::{
         clip_pitch_cache_key, store_clip_pitch_cache, CachedClipPitch,
     };
     let (clip_id, clip, period) = {

@@ -178,7 +178,7 @@ condition could not even be reached (not even constructed in a test).
   the content-hash fingerprint is written again so that "same take number, different content"
   always misses and "same content, another take" always hits. ARA fingerprints are handled by
   `refresh_source_fingerprints`; this only serves Capture. The generation goes into the registry,
-  not into the clip (`pitch_clip::content_generation`): the generation is a property of the
+  not into the clip (`pitch_analysis::cache::content_generation`): the generation is a property of the
   **content**, written once and read from one copy by every view, whereas writing it into the clip
   would require each view to copy it and views diverge.
 - Only curves of roots still on the current timeline are carried over (deleted ones leave no

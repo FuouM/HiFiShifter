@@ -192,7 +192,6 @@ pub mod dml_adapters;
 pub mod dml_adapters;
 
 pub mod pitch_analysis;
-pub mod pitch_clip;
 pub mod pitch_editing;
 pub mod streaming_pitch;
 

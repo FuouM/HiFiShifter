@@ -18,7 +18,7 @@ use hifishifter_kernel::render_key::{
 };
 use hifishifter_kernel::sync::MutexExt;
 use hifishifter_kernel::{
-    channel_mode, clip_rendering_state, config, formant_cache, hnsep_onnx, mixdown, pitch_clip,
+    channel_mode, clip_rendering_state, config, formant_cache, hnsep_onnx, mixdown, pitch_analysis,
     pitch_editing, render_cache, renderer, seam, synth_clip_cache,
 };
 use tauri::Emitter;
@@ -135,8 +135,8 @@ fn is_clip_pitch_analysis_ready(
     let Some(entry) = timeline.params_by_root_track.get(&clip_root) else {
         return false;
     };
-    let clip_pitch = pitch_clip::get_clip_pitch_midi_global(clip, entry.frame_period_ms.max(0.1));
-    clip_pitch.is_some()
+    pitch_analysis::cache::get_clip_pitch_midi_global(clip, entry.frame_period_ms.max(0.1))
+        .is_some()
 }
 
 /// Whether this root's `pitch_orig` assembly has not converged (see the kernel helper).
@@ -1439,7 +1439,7 @@ fn schedule_settled_render_cache_summary(app: tauri::AppHandle) {
                 continue;
             }
             // Pitch analysis still running: loading has not converged, keep waiting.
-            if pitch_clip::get_clip_pitch_batch_progress().is_some() {
+            if pitch_analysis::batch_progress::get_clip_pitch_batch_progress().is_some() {
                 continue;
             }
             break;

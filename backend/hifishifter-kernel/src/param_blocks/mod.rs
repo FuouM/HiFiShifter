@@ -40,8 +40,10 @@ pub fn source_digest(clip: &crate::state::Clip, frame_period_ms: f64) -> String 
     // Use the same content identity as the content key (`crate::state::ClipContentIdentity`).
     if let Some(identity) = clip.resolved_content_identity() {
         hasher.update(identity.token().as_bytes());
-        // Generation comes from the registry: `pitch_clip::content_generation`.
-        hasher.update(&crate::pitch_clip::content_generation(identity.token()).to_le_bytes());
+        // Generation comes from the registry: `pitch_analysis::cache::content_generation`.
+        hasher.update(
+            &crate::pitch_analysis::cache::content_generation(identity.token()).to_le_bytes(),
+        );
     } else {
         hasher.update(clip.source_path.as_deref().unwrap_or("").as_bytes());
         hasher.update(&clip.source_file_fingerprint.unwrap_or(0).to_le_bytes());

@@ -453,7 +453,8 @@ fn fallback_vad_spans(
         total_clips: None,
     }));
     let (level, pitch) =
-        hifishifter_kernel::pitch_clip::analyze_clip_for_syllables(clip, fp).unwrap_or_default();
+        hifishifter_kernel::pitch_analysis::clip_analysis::analyze_clip_for_syllables(clip, fp)
+            .unwrap_or_default();
     let window = hifishifter_kernel::param_blocks::projection::clip_audible_source_window(clip);
     let spans = if level.is_empty() {
         Vec::new()

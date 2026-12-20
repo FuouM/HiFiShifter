@@ -171,7 +171,7 @@ mod webview2_accelerators;
 /// these helpers are only needed by the tests/ integration targets.
 #[doc(hidden)]
 pub mod __test_internals {
-    pub use hifishifter_kernel::pitch_clip::trim_and_resample_midi;
+    pub use hifishifter_kernel::pitch_analysis::curve::trim_and_resample_midi;
     // REAPER export round-trips: rate/multi-take export regressions run via
     // the integration targets (loop_semantics / reaper_export_rates).
     pub use crate::reaper_export::build_reaper_clipboard;

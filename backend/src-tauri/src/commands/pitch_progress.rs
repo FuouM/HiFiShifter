@@ -6,8 +6,10 @@ use hifishifter_kernel::sync::{MutexExt, RwLockExt};
 pub(super) fn get_pitch_analysis_progress(
     state: tauri::State<AppState>,
 ) -> Result<Option<PitchProgressPayload>, String> {
-    // Prefer the pitch_clip batch progress (includes the clip name).
-    if let Some(batch) = hifishifter_kernel::pitch_clip::get_clip_pitch_batch_progress() {
+    // Prefer the pitch_analysis batch progress (includes the clip name).
+    if let Some(batch) =
+        hifishifter_kernel::pitch_analysis::batch_progress::get_clip_pitch_batch_progress()
+    {
         return Ok(Some(PitchProgressPayload {
             root_track_id: String::new(),
             progress: batch.progress,

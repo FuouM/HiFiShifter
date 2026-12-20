@@ -75,7 +75,8 @@ pub fn assemble_dyn_orig_from_cache_with_gains(
     let mut all_cache_hit = true;
 
     for clip in ordered_clips {
-        let Some(level_curve) = crate::pitch_clip::get_clip_level_global(clip, fp) else {
+        let Some(level_curve) = crate::pitch_analysis::cache::get_clip_level_global(clip, fp)
+        else {
             all_cache_hit = false;
             continue;
         };
@@ -188,7 +189,7 @@ fn map_clip_curve(
     let rate_near_one = (pr_valid - 1.0).abs() <= 0.01;
     if rate_near_one && !clip.loop_enabled {
         let (win_start_sec, win_end_sec) = crate::state::clip_pitch_trim_window_sec(clip);
-        let mut mapped = crate::pitch_clip::assemble_nonloop_pitch_from_window(
+        let mut mapped = crate::pitch_analysis::curve::assemble_nonloop_pitch_from_window(
             full,
             fp,
             win_start_sec,
@@ -203,7 +204,7 @@ fn map_clip_curve(
     }
 
     let (trim_src_start, trim_src_end) = crate::state::clip_pitch_trim_window_sec(clip);
-    let mut resampled = crate::pitch_clip::trim_and_resample_curve(
+    let mut resampled = crate::pitch_analysis::curve::trim_and_resample_curve(
         full,
         fp,
         trim_src_start,

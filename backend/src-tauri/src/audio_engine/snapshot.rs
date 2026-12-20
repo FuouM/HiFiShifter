@@ -910,7 +910,7 @@ pub(crate) fn build_snapshot(
                                 .as_ref()
                                 .and_then(|root| {
                                     timeline.params_by_root_track.get(root).map(|entry| {
-                                        hifishifter_kernel::pitch_clip::get_clip_pitch_midi_global(
+                                        hifishifter_kernel::pitch_analysis::cache::get_clip_pitch_midi_global(
                                             clip,
                                             entry.frame_period_ms.max(0.1),
                                         )

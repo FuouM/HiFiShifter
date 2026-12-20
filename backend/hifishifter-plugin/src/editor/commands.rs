@@ -438,12 +438,13 @@ fn vad_fallback_spans(
             total_clips: None,
         },
     ));
-    let (level, pitch) = hifishifter_kernel::pitch_clip::analyze_clip_for_syllables_isolated(
-        clip,
-        request.frame_period_ms,
-        &hifishifter_kernel::pitch_analysis::syllable_analysis_cancelled,
-    )
-    .ok_or("source_missing")?;
+    let (level, pitch) =
+        hifishifter_kernel::pitch_analysis::clip_analysis::analyze_clip_for_syllables_isolated(
+            clip,
+            request.frame_period_ms,
+            &hifishifter_kernel::pitch_analysis::syllable_analysis_cancelled,
+        )
+        .ok_or("source_missing")?;
     let spans = hifishifter_kernel::pitch_analysis::estimate_syllable_spans(
         &level,
         &pitch,
@@ -1149,10 +1150,10 @@ fn clip_pitch_data(session: &EditorSession, input: &Value) -> Result<Value, Stri
             continue;
         };
         // The curve comes from the per-clip content cache, not the root-track composite
-        // (same constructor as the App: `pitch_clip::build_clip_pitch_curve`).
-        let Some(curve) =
-            hifishifter_kernel::pitch_clip::build_clip_pitch_curve(&timeline, clip, period)
-        else {
+        // (same constructor as the App: `pitch_analysis::curve::build_clip_pitch_curve`).
+        let Some(curve) = hifishifter_kernel::pitch_analysis::curve::build_clip_pitch_curve(
+            &timeline, clip, period,
+        ) else {
             missing.push(clip_id);
             continue;
         };
@@ -1968,20 +1969,19 @@ pub(super) fn dispatch(
         }
         // Long-analysis progress for polling (events may fire before the window mounts);
         // `null` = nothing to report.
-        "get_pitch_analysis_progress" => {
-            return Ok(
-                match hifishifter_kernel::pitch_clip::get_clip_pitch_batch_progress() {
-                    Some(batch) => json!({
-                        "rootTrackId": "",
-                        "progress": batch.progress,
-                        "currentClipName": batch.current_clip_name,
-                        "completedClips": batch.completed_clips,
-                        "totalClips": batch.total_clips,
-                    }),
-                    None => Value::Null,
-                },
-            )
-        }
+        "get_pitch_analysis_progress" => return Ok(
+            match hifishifter_kernel::pitch_analysis::batch_progress::get_clip_pitch_batch_progress(
+            ) {
+                Some(batch) => json!({
+                    "rootTrackId": "",
+                    "progress": batch.progress,
+                    "currentClipName": batch.current_clip_name,
+                    "completedClips": batch.completed_clips,
+                    "totalClips": batch.total_clips,
+                }),
+                None => Value::Null,
+            },
+        ),
         "cancel_clip_syllable_analysis" => {
             // Layer closed / root switched: stop in-flight GAME inference at its next checkpoint.
             hifishifter_kernel::pitch_analysis::cancel_syllable_analysis();

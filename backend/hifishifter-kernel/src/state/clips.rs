@@ -2171,11 +2171,11 @@ impl TimelineState {
                 continue;
             }
 
-            let pitch_midi: Vec<f32> = match crate::pitch_clip::compute_clip_pitch_midi(clip, fp_ms)
-            {
-                Some(curve) if !curve.is_empty() => curve,
-                _ => continue,
-            };
+            let pitch_midi: Vec<f32> =
+                match crate::pitch_analysis::clip_analysis::compute_clip_pitch_midi(clip, fp_ms) {
+                    Some(curve) if !curve.is_empty() => curve,
+                    _ => continue,
+                };
 
             // Convert the pitch curve to midiNoteData (merging adjacent equal notes).
             //

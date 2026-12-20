@@ -666,7 +666,7 @@ for durations and must not be borrowed to hold a version. The version is folded 
 persistentID, new content) and the diagnostic/test path that replaces published PCM must also advance
 the generation; letting each edit a private vector would produce paths that did and paths that did
 not, the kind of divergence this round removes. Generation and invalidation go together (see
-`pitch_clip::content_generation`): generation into the registry changes the key, evicting the old key
+`pitch_analysis::cache::content_generation`): generation into the registry changes the key, evicting the old key
 releases slot and byte budget; both are facts only the publisher knows. The assembly dirty flag is not
 set because identity is a fact of content, not of geometry; triggering a re-assembly would rebuild the
 whole timeline for nothing.
