@@ -1921,20 +1921,11 @@ pub(crate) fn on_message(state: &Rc<RefCell<EditorClient>>, text: &str) {
                 };
                 base.pitch_source=current_source;
                 if let Some(preview)=current_preview{base.preview=preview;}
-                if let Some(expected)=update.expected_content_hash.as_deref().filter(|hash|!hash.is_empty()){
-                    if base.content_hash!=expected{
-                        return Ok(HostReply {editor,document:document.as_ref().map(Arc::downgrade).unwrap_or_else(std::sync::Weak::new),lease:lease.unwrap_or(0),until:std::time::Instant::now()+std::time::Duration::from_secs(30),attempts:0,next_attempt:std::time::Instant::now(),value:Some(serde_json::json!({"ok":false,"error":"midi_pitch_source_stale"})),jump:None,imported:None,geometry:None,split:None,media:None,action:None});
-                    }
-                }
+                // Shared with the app (`editor::edit_ops`): CAS and index checks, then mutes,
+                // switch and rules. The plugin then normalizes the host content it writes back.
                 let mut next=base.clone();
-                if let Some(enabled)=update.enabled{next.pitch_source.enabled=enabled;}
-                if let Some(options)=update.options{next.pitch_source.options=options;}
-                if let Some(keep)=update.keep_indices.as_deref(){
-                    if keep.iter().any(|index|*index>=next.notes.len()){
-                        return Ok(HostReply {editor,document:document.as_ref().map(Arc::downgrade).unwrap_or_else(std::sync::Weak::new),lease:lease.unwrap_or(0),until:std::time::Instant::now()+std::time::Duration::from_secs(30),attempts:0,next_attempt:std::time::Instant::now(),value:Some(serde_json::json!({"ok":false,"error":"midi_pitch_source_invalid_index"})),jump:None,imported:None,geometry:None,split:None,media:None,action:None});
-                    }
-                    let keep:std::collections::BTreeSet<usize>=keep.iter().copied().collect();
-                    for (index,note) in next.notes.iter_mut().enumerate(){note.muted = !keep.contains(&index);}
+                if let Err(code)=hifishifter_kernel::editor::edit_ops::apply_pitch_source_update(&mut next,&update){
+                    return Ok(HostReply {editor,document:document.as_ref().map(Arc::downgrade).unwrap_or_else(std::sync::Weak::new),lease:lease.unwrap_or(0),until:std::time::Instant::now()+std::time::Duration::from_secs(30),attempts:0,next_attempt:std::time::Instant::now(),value:Some(code.failure()),jump:None,imported:None,geometry:None,split:None,media:None,action:None});
                 }
                 next.normalize();
                 next.refresh_hash();

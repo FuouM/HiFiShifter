@@ -704,22 +704,15 @@ impl TimelineState {
         name: Option<String>,
     ) {
         if let Some(t) = self.tracks.iter_mut().find(|t| t.id == track_id) {
-            if let Some(v) = muted {
-                t.muted = v;
+            // Shared with the plugin (`editor::edit_ops`); the app's volume policy is to clamp.
+            crate::editor::edit_ops::TrackMixPatch {
+                muted,
+                solo,
+                volume: volume.map(crate::gain::clamp_gain),
+                compose_enabled,
+                pitch_analysis_algo,
             }
-            if let Some(v) = solo {
-                t.solo = v;
-            }
-            if let Some(v) = volume {
-                t.volume = crate::gain::clamp_gain(v);
-            }
-
-            if let Some(v) = compose_enabled {
-                t.compose_enabled = v;
-            }
-            if let Some(v) = pitch_analysis_algo {
-                t.pitch_analysis_algo = v;
-            }
+            .apply(t);
             if let Some(v) = color {
                 t.color = v;
             }

@@ -160,21 +160,8 @@ impl TimelineState {
         update: &crate::state::PitchSourceUpdate,
     ) -> Result<(), String> {
         let data = self.midi_take_content(clip_id, take_id)?;
-        if let Some(expected) = update
-            .expected_content_hash
-            .as_deref()
-            .filter(|hash| !hash.is_empty())
-        {
-            if data.content_hash != expected {
-                return Err(ErrorCode::MidiPitchSourceStale.code().into());
-            }
-        }
-        if let Some(keep) = update.keep_indices.as_deref() {
-            if keep.iter().any(|index| *index >= data.notes.len()) {
-                return Err(ErrorCode::MidiPitchSourceInvalidIndex.code().into());
-            }
-        }
-        Ok(())
+        crate::editor::edit_ops::check_pitch_source_update(data, update)
+            .map_err(|code| code.code().to_string())
     }
 
     /// Checks whether baking a pitch source would succeed, changing no state. Mirrors

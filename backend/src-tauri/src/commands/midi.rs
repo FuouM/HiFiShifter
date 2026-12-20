@@ -1293,18 +1293,13 @@ pub(super) fn set_midi_preview(
 ) -> hifishifter_kernel::models::TimelineStatePayload {
     let mut tl = state.timeline.lock_or_recover();
     // Patch semantics: only the passed fields change; timbre/polyphony etc. are kept.
-    let patch = hifishifter_kernel::midi_take::MidiPreviewPatch {
-        enabled: Some(enabled),
-        gain_db: gain_db.filter(|gain| gain.is_finite()),
-        timbre: timbre.as_deref().and_then(|value| match value {
-            "triangle" => Some(hifishifter_kernel::midi_take::MidiPreviewTimbre::Triangle),
-            "saw" => Some(hifishifter_kernel::midi_take::MidiPreviewTimbre::Saw),
-            "soft_sine" => Some(hifishifter_kernel::midi_take::MidiPreviewTimbre::SoftSine),
-            _ => None,
-        }),
-        polyphony: polyphony.map(|value| value.clamp(1, 64)),
+    let patch = hifishifter_kernel::editor::edit_ops::preview_patch_from_wire(
+        enabled,
+        gain_db,
+        timbre.as_deref(),
+        polyphony.map(u64::from),
         channels,
-    };
+    );
     if let Err(error) = tl.set_midi_preview_patch(&clip_id, take_id.as_deref(), patch) {
         return error_payload(&error);
     }

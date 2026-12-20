@@ -2692,24 +2692,13 @@ pub(super) fn dispatch(
             } else {
                 // Patch semantics: only fields the user touched change; omitted fields (timbre,
                 // polyphony, ...) keep their values instead of `MidiPreviewSettings::default()`.
-                let patch = hifishifter_kernel::midi_take::MidiPreviewPatch {
-                    enabled: Some(enabled),
-                    gain_db: gain_db.filter(|value| value.is_finite()),
-                    timbre: input["timbre"].as_str().and_then(|value| match value {
-                        "triangle" => {
-                            Some(hifishifter_kernel::midi_take::MidiPreviewTimbre::Triangle)
-                        }
-                        "saw" => Some(hifishifter_kernel::midi_take::MidiPreviewTimbre::Saw),
-                        "soft_sine" => {
-                            Some(hifishifter_kernel::midi_take::MidiPreviewTimbre::SoftSine)
-                        }
-                        _ => None,
-                    }),
-                    polyphony: input["polyphony"]
-                        .as_u64()
-                        .map(|value| value.clamp(1, 64) as u16),
-                    channels: input["channels"].as_u64().map(|value| value as u16),
-                };
+                let patch = hifishifter_kernel::editor::edit_ops::preview_patch_from_wire(
+                    enabled,
+                    gain_db,
+                    input["timbre"].as_str(),
+                    input["polyphony"].as_u64(),
+                    input["channels"].as_u64().map(|value| value as u16),
+                );
                 tl.set_midi_preview_patch(&mutable_id, take_id.as_deref(), patch)
                     .map_err(|error| error.to_string())?;
                 // EditState stores the whole settings: read back what was just written instead of
@@ -2882,21 +2871,15 @@ pub(super) fn dispatch(
                 .lock_or_recover_ranked(sync::LockRank::Timeline);
             let mut candidate = timeline.clone();
             let track = candidate.tracks.iter_mut().find(|t| t.id == id).unwrap();
-            if let Some(volume) = patch.volume {
-                track.volume = volume;
+            // Shared with the app (`editor::edit_ops`); the volume range was checked above.
+            hifishifter_kernel::editor::edit_ops::TrackMixPatch {
+                muted: patch.muted,
+                solo: patch.solo,
+                volume: patch.volume,
+                compose_enabled: patch.compose_enabled,
+                pitch_analysis_algo: patch.pitch_analysis_algo,
             }
-            if let Some(value) = patch.muted {
-                track.muted = value;
-            }
-            if let Some(value) = patch.solo {
-                track.solo = value;
-            }
-            if let Some(value) = patch.compose_enabled {
-                track.compose_enabled = value;
-            }
-            if let Some(value) = patch.pitch_analysis_algo {
-                track.pitch_analysis_algo = value;
-            }
+            .apply(track);
             session.checkpoint_timeline(&timeline, HistoryOp::EditTrack);
             *timeline = candidate;
             session.mark_dirty();
@@ -2961,11 +2944,8 @@ pub(super) fn dispatch(
                     timeline.params_by_root_track = next.params_by_root_track;
                     for track in &mut timeline.tracks {
                         if let Some(old) = next.tracks.iter().find(|old| old.id == track.id) {
-                            track.volume = old.volume;
-                            track.muted = old.muted;
-                            track.solo = old.solo;
-                            track.compose_enabled = old.compose_enabled;
-                            track.pitch_analysis_algo = old.pitch_analysis_algo.clone();
+                            hifishifter_kernel::editor::edit_ops::TrackMixPatch::from_track(old)
+                                .apply(track);
                         }
                     }
                 } else {

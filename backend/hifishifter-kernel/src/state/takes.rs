@@ -4,7 +4,6 @@
 //! Design notes: docs/backend/hifishifter-kernel/state/takes.md
 
 use super::model::*;
-use crate::error_code::ErrorCode;
 use crate::midi_take::{
     MidiPreviewPatch, MidiPreviewSettings, PitchSourceOptions, PitchSourceState, PitchSourceTarget,
 };
@@ -199,35 +198,10 @@ impl TimelineState {
             .midi_take
             .as_mut()
             .ok_or_else(|| "not_a_midi_take".to_string())?;
-        // The CAS check must come before any write, or a hash mismatch is reported after
-        // the content is half edited.
-        if let Some(expected) = update
-            .expected_content_hash
-            .as_deref()
-            .filter(|hash| !hash.is_empty())
-        {
-            if data.content_hash != expected {
-                return Err(ErrorCode::MidiPitchSourceStale.code().into());
-            }
-        }
-        if let Some(keep) = update.keep_indices.as_deref() {
-            if keep.iter().any(|index| *index >= data.notes.len()) {
-                return Err(ErrorCode::MidiPitchSourceInvalidIndex.code().into());
-            }
-            let wanted: std::collections::HashSet<usize> = keep.iter().copied().collect();
-            for (index, note) in data.notes.iter_mut().enumerate() {
-                note.muted = !wanted.contains(&index);
-            }
-        }
-        // Patch semantics: only the supplied fields change; the switch is not the rules.
-        if let Some(enabled) = update.enabled {
-            data.pitch_source.enabled = enabled;
-        }
-        if let Some(options) = update.options {
-            data.pitch_source.options = options;
-        }
-        // Muting changes content (it is part of content_hash), so the hash must be recomputed.
-        data.refresh_hash();
+        // Shared with the plugin (`editor::edit_ops`): CAS and index checks before any write,
+        // then mutes, switch, rules and the content hash.
+        crate::editor::edit_ops::apply_pitch_source_update(data, &update)
+            .map_err(|code| code.code().to_string())?;
         // The legacy mirror must follow the source: the old timeline read path still draws
         // curves from it.
         take.sync_legacy_midi_mirror();

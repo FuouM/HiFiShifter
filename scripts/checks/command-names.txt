@@ -395,7 +395,6 @@ plugin restore_param_frames
 plugin run_vocoder_benchmark
 plugin save_synthesized
 plugin save_ui_settings
-plugin saw
 plugin seal_project_notes_history
 plugin select_clip
 plugin set_clip_take_channel_mode
@@ -415,7 +414,6 @@ plugin set_timeline_tempo_map
 plugin set_track_state
 plugin set_transport
 plugin set_ui_locale
-plugin soft_sine
 plugin specified
 plugin split_clip
 plugin split_clips_at
@@ -424,7 +422,6 @@ plugin stop_audio
 plugin stretch_track_linked_params
 plugin synthesized
 plugin transliterate
-plugin triangle
 plugin ui_kv_delete
 plugin ui_kv_dump
 plugin ui_kv_put

@@ -4,6 +4,7 @@ pub mod assembly;
 pub mod capabilities;
 pub mod clip_commands;
 pub mod clipboard_paste;
+pub mod edit_ops;
 pub mod glue;
 pub mod history;
 pub mod host;
