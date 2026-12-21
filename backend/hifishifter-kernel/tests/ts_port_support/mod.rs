@@ -16,7 +16,12 @@ pub fn fixtures_dir() -> PathBuf {
     if manifest.ends_with("hifishifter-kernel") {
         manifest.join("tests/fixtures")
     } else {
-        manifest.join("../hifishifter-kernel/tests/fixtures")
+        // A sibling crate (the app): no `..` in the path, or the paths the code under test
+        // normalizes no longer start with it and escape the `<fixtures>` rename.
+        manifest
+            .parent()
+            .unwrap()
+            .join("hifishifter-kernel/tests/fixtures")
     }
 }
 

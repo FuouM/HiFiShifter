@@ -125,6 +125,11 @@ export interface SessionHost {
      */
     scheduleDynOrig?(rootTrackId: string): void;
     /**
+     * VocalShifter's clipboard folder (`std::env::temp_dir()/vocalshifter_tmp`), where it
+     * leaves `.clb` parameter lines and `.clb.vshp` projects.
+     */
+    vocalShifterClipboardDir?: string;
+    /**
      * `channel_policy::apply_policy_to_clips`: the import channel policy on freshly imported
      * clips (it decodes audio). Returns how many takes it rewrote.
      */

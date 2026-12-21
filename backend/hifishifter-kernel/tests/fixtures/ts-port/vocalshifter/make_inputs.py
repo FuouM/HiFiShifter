@@ -154,4 +154,36 @@ open("clip_tracks.vshp", "wb").write(project([
     itmp("media/notes.txt", 2, 0.1 * SR), ext(1),
     itmp("media/vox16.wav", -1, 0), ext(0, points(20, 6000)),
 ]))
+# Audio-only selected items for the app's paste (vocalshifter-clb-trace.json): a MIDI item would
+# make the app run the pitch assembly (stage F), which writes params the TS port leaves alone.
+open("clip_paste.vshp", "wb").write(project([
+    prjp(SR, 3, 0.0), trkp("Zero"), trkp("One", sel=1), trkp("Two"),
+    itmp("media/vox16.wav", 1, 0.4 * SR, sel=1), ext(8, points(150, 6100, 2), [(0, 0), (8000, 6000)]),
+    itmp("media/st24.wav", 2, 0.9 * SR, sel=1), ext(1, points(100, 6300, -1)),
+    itmp("media/missing.wav", 0, 0.2 * SR, sel=1), ext(2),
+    itmp("media/f32.wav", 4, 1.2 * SR, sel=1), ext(2, points(40, 6500)),
+    itmp("media/i32.wav", 0, 0, sel=0), ext(0, points(30, 6000)),
+]))
 open("clip_none.vshp", "wb").write(project([prjp(SR, 4, 120.0), trkp("a"), itmp("media/vox16.wav", 0, 0), ext(0)]))
+
+# .clb parameter-line clipboards (commands/vocalshifter_clipboard.rs, the TS clb.ts): 0x80-byte
+# records of 16 little-endian f64: time, disabled, pitch cents, FRM, VOL, PAN, DYN, -, BRE.
+import os
+os.makedirs("clb", exist_ok=True)
+def rec(t, dis=0, cents=0.0, frm=0.0, vol=1.0, pan=0.0, dyn=1.0, bre=0.0):
+    return struct.pack("<16d", t, dis, cents, frm, vol, pan, dyn, 0, bre, 0, 0, 0, 0, 0, 0, 0)
+open("clb/pitch.clb", "wb").write(b"".join([
+    rec(0.100, cents=6000, frm=10, vol=0.5, pan=-0.5, dyn=0.8, bre=100),
+    rec(0.150, cents=6200, frm=20, vol=0.75, pan=0.25, dyn=1.2, bre=-200),
+    rec(0.152, cents=6250, frm=30, vol=0.8, pan=0.3, dyn=1.3, bre=300),  # same frame: wins
+    rec(0.200, dis=1, cents=6400, frm=40, vol=1.5, pan=1.0, dyn=0.5, bre=400),
+    rec(0.260, cents=6600, frm=-50, vol=0.25, pan=-1.0, dyn=2.0, bre=-500),
+    rec(0.300, cents=0, vol=0.1),  # unvoiced: no fill up to it
+    rec(0.3125, cents=50, vol=0.2),  # 0.5 -> clamped to 1; frame 62.5 rounds half away
+    rec(0.400, cents=20000, vol=2.0),  # 200 -> clamped to 127
+    rec(float("nan"), cents=6000),
+    rec(-1.0, cents=6000),
+    rec(1e300, cents=6000),
+]))
+open("clb/bad.clb", "wb").write(bytes(100))
+open("clb/empty.clb", "wb").write(b"")

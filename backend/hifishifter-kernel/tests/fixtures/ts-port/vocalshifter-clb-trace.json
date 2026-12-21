@@ -1,0 +1,818 @@
+{
+  "script": [
+    {
+      "op": "select",
+      "playhead": 0.0,
+      "track": "track_vox2"
+    },
+    {
+      "file": "pitch.clb",
+      "op": "clb",
+      "param": null,
+      "window": null
+    },
+    {
+      "file": "pitch.clb",
+      "op": "clb",
+      "param": "pitch",
+      "window": {
+        "ranges": [
+          {
+            "frameCount": 5,
+            "startFrame": 400
+          },
+          {
+            "frameCount": 3,
+            "startFrame": 408
+          },
+          {
+            "frameCount": 4,
+            "startFrame": 403
+          }
+        ]
+      }
+    },
+    {
+      "file": "pitch.clb",
+      "op": "clb",
+      "param": "pitch",
+      "window": {
+        "max": 2,
+        "start": 600
+      }
+    },
+    {
+      "file": "pitch.clb",
+      "op": "clb",
+      "param": "pitch",
+      "window": {
+        "max": null,
+        "start": 700
+      }
+    },
+    {
+      "file": "pitch.clb",
+      "op": "clb",
+      "param": "pitch",
+      "window": {
+        "ranges": [
+          {
+            "frameCount": 0,
+            "startFrame": 900
+          }
+        ]
+      }
+    },
+    {
+      "file": "pitch.clb",
+      "op": "clb",
+      "param": "volume",
+      "window": null
+    },
+    {
+      "file": "pitch.clb",
+      "op": "clb",
+      "param": "hifigan_volume",
+      "window": {
+        "max": 50,
+        "start": 1000
+      }
+    },
+    {
+      "file": "pitch.clb",
+      "op": "clb",
+      "param": "pan",
+      "window": {
+        "ranges": [
+          {
+            "frameCount": 8,
+            "startFrame": 1100
+          },
+          {
+            "frameCount": 30,
+            "startFrame": 1112
+          }
+        ]
+      }
+    },
+    {
+      "file": "pitch.clb",
+      "op": "clb",
+      "param": "dyn",
+      "window": null
+    },
+    {
+      "file": "pitch.clb",
+      "op": "clb",
+      "param": "breathiness",
+      "window": null
+    },
+    {
+      "file": "pitch.clb",
+      "op": "clb",
+      "param": "formant_shift_cents",
+      "window": null
+    },
+    {
+      "algo": "vslib",
+      "op": "algo",
+      "track": "track_bus"
+    },
+    {
+      "file": "pitch.clb",
+      "op": "clb",
+      "param": "breathiness",
+      "window": null
+    },
+    {
+      "file": "pitch.clb",
+      "op": "clb",
+      "param": "formant_shift_cents",
+      "window": {
+        "max": null,
+        "start": 1300
+      }
+    },
+    {
+      "file": "pitch.clb",
+      "op": "clb",
+      "param": "tension",
+      "window": null
+    },
+    {
+      "algo": "nsf_hifigan_onnx",
+      "op": "algo",
+      "track": "track_bus"
+    },
+    {
+      "file": "pitch.clb",
+      "op": "clb",
+      "param": "formant_shift_cents",
+      "window": null
+    },
+    {
+      "file": "pitch.clb",
+      "op": "clb",
+      "param": "breathiness",
+      "window": null
+    },
+    {
+      "op": "select",
+      "playhead": 0.0,
+      "track": null
+    },
+    {
+      "file": "pitch.clb",
+      "op": "clb",
+      "param": null,
+      "window": null
+    },
+    {
+      "op": "select",
+      "playhead": 0.0,
+      "track": "nope"
+    },
+    {
+      "file": "pitch.clb",
+      "op": "clb",
+      "param": null,
+      "window": null
+    },
+    {
+      "op": "select",
+      "playhead": 0.0,
+      "track": "track_orphan"
+    },
+    {
+      "file": "pitch.clb",
+      "op": "clb",
+      "param": null,
+      "window": {
+        "max": 400,
+        "start": 5
+      }
+    },
+    {
+      "file": "bad.clb",
+      "op": "clb",
+      "param": null,
+      "window": null
+    },
+    {
+      "file": "empty.clb",
+      "op": "clb",
+      "param": null,
+      "window": null
+    },
+    {
+      "file": "missing.clb",
+      "op": "clb",
+      "param": null,
+      "window": null
+    },
+    {
+      "op": "drop_pitch_sources"
+    },
+    {
+      "op": "select",
+      "playhead": 1.5,
+      "track": "track_vox"
+    },
+    {
+      "file": "clip_paste.vshp",
+      "op": "vsp"
+    },
+    {
+      "file": "clip_none.vshp",
+      "op": "vsp"
+    },
+    {
+      "file": "bad_magic.vshp",
+      "op": "vsp"
+    },
+    {
+      "file": "missing.vshp",
+      "op": "vsp"
+    }
+  ],
+  "trace": [
+    {
+      "result": {
+        "history": 0,
+        "label": null,
+        "result": null
+      },
+      "state_blake3": "1a25be088e2bacc017d011ee6713baa739900591f1a56d3fb10fb41bb6b04661",
+      "summary": {
+        "clips": 6,
+        "roots": [
+          "track_bus",
+          "track_ref"
+        ],
+        "selected": "track_vox2",
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0 compose=false algo=\"nsf_hifigan_onnx\"",
+          "track_bus 'Bus' parent= order=1 compose=false algo=\"nsf_hifigan_onnx\"",
+          "track_vox 'Vox' parent=track_bus order=0 compose=false algo=\"unknown\"",
+          "track_vox2 'Vox 2' parent=track_bus order=1 compose=false algo=\"nsf_hifigan_onnx\"",
+          "track_ref 'Ref' parent= order=2 compose=false algo=\"vslib\""
+        ]
+      }
+    },
+    {
+      "result": {
+        "history": 2,
+        "label": "param_paste",
+        "result": {
+          "filled": 25,
+          "ok": true,
+          "updated": 7
+        }
+      },
+      "state_blake3": "0c6b4aaf23bb07340a183f51d0fca4afe24051c76f878b7681ebdc00c752605f",
+      "summary": null
+    },
+    {
+      "result": {
+        "history": 3,
+        "label": "param_paste",
+        "result": {
+          "filled": 8,
+          "ok": true,
+          "updated": 2
+        }
+      },
+      "state_blake3": "f1d0b83ae03467d32be90918a1ee81a31591c00507c0bf0d2ce278fe3b99bfe3",
+      "summary": null
+    },
+    {
+      "result": {
+        "history": 4,
+        "label": "param_paste",
+        "result": {
+          "filled": 0,
+          "ok": true,
+          "updated": 1
+        }
+      },
+      "state_blake3": "da2aea634cd454b6eea93770a9d954974385e179978333523911699157c38887",
+      "summary": null
+    },
+    {
+      "result": {
+        "history": 5,
+        "label": "param_paste",
+        "result": {
+          "filled": 25,
+          "ok": true,
+          "updated": 7
+        }
+      },
+      "state_blake3": "62e9d1395d9efa2f86ef2d5be6f7c05adf7e1438f6b14415f071fe838d41fd22",
+      "summary": null
+    },
+    {
+      "result": {
+        "history": 6,
+        "label": "param_paste",
+        "result": {
+          "filled": 0,
+          "ok": true,
+          "updated": 1
+        }
+      },
+      "state_blake3": "2982ce3a8a1985eb9108def17b631fc37ca3b2a2db81ff1676b55064d3e32a21",
+      "summary": null
+    },
+    {
+      "result": {
+        "history": 7,
+        "label": "param_paste",
+        "result": {
+          "filled": 54,
+          "ok": true,
+          "updated": 7
+        }
+      },
+      "state_blake3": "87db3d3d79fd8ea2b021c2b1d162f609ae78728107529ef41f20d241cba31427",
+      "summary": null
+    },
+    {
+      "result": {
+        "history": 8,
+        "label": "param_paste",
+        "result": {
+          "filled": 38,
+          "ok": true,
+          "updated": 6
+        }
+      },
+      "state_blake3": "e6546c5227f074381e59a27d476d335bf866e0d22aedef0f71f0c2c015c67931",
+      "summary": null
+    },
+    {
+      "result": {
+        "history": 9,
+        "label": "param_paste",
+        "result": {
+          "filled": 33,
+          "ok": true,
+          "updated": 4
+        }
+      },
+      "state_blake3": "a4ce7b38aed4eb500b8a82a4c43315335964b74da2dfabca59cce6f586194403",
+      "summary": null
+    },
+    {
+      "result": {
+        "history": 10,
+        "label": "param_paste",
+        "result": {
+          "filled": 54,
+          "ok": true,
+          "updated": 7
+        }
+      },
+      "state_blake3": "c175d3f7052a1408936017fe3e84e6e4dbb9d2d2bfa5e2ff50f468bcd8d608a6",
+      "summary": null
+    },
+    {
+      "result": {
+        "history": 11,
+        "label": "param_paste",
+        "result": {
+          "error": "param_not_applicable",
+          "ok": false
+        }
+      },
+      "state_blake3": "c175d3f7052a1408936017fe3e84e6e4dbb9d2d2bfa5e2ff50f468bcd8d608a6",
+      "summary": null
+    },
+    {
+      "result": {
+        "history": 12,
+        "label": "param_paste",
+        "result": {
+          "filled": 55,
+          "ok": true,
+          "updated": 6
+        }
+      },
+      "state_blake3": "5d37a8150b041497ea4c0bc1951b43d53c541c16259ff6333f9f907c1866dd42",
+      "summary": null
+    },
+    {
+      "result": {
+        "history": 12,
+        "label": "param_paste",
+        "result": null
+      },
+      "state_blake3": "9be379a716fc1c13723497b4e9f36ed85f4970ef2657a5964d7d134ee7a480c8",
+      "summary": {
+        "clips": 6,
+        "roots": [
+          "track_bus",
+          "track_ref"
+        ],
+        "selected": "track_vox2",
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0 compose=false algo=\"nsf_hifigan_onnx\"",
+          "track_bus 'Bus' parent= order=1 compose=false algo=\"vslib\"",
+          "track_vox 'Vox' parent=track_bus order=0 compose=false algo=\"unknown\"",
+          "track_vox2 'Vox 2' parent=track_bus order=1 compose=false algo=\"nsf_hifigan_onnx\"",
+          "track_ref 'Ref' parent= order=2 compose=false algo=\"vslib\""
+        ]
+      }
+    },
+    {
+      "result": {
+        "history": 13,
+        "label": "param_paste",
+        "result": {
+          "filled": 54,
+          "ok": true,
+          "updated": 7
+        }
+      },
+      "state_blake3": "3f1476604188589181d9498bda11cc6ead53d07341b14bbaa4f3781662928de9",
+      "summary": null
+    },
+    {
+      "result": {
+        "history": 14,
+        "label": "param_paste",
+        "result": {
+          "filled": 55,
+          "ok": true,
+          "updated": 6
+        }
+      },
+      "state_blake3": "d4d575e5762da5f9d59a37e766a55ea3c6d20b0b55f15bfcb87236de503b2b71",
+      "summary": null
+    },
+    {
+      "result": {
+        "history": 15,
+        "label": "param_paste",
+        "result": {
+          "filled": 0,
+          "ok": true,
+          "updated": 0
+        }
+      },
+      "state_blake3": "ae2f147aebe23767fae657881ac5ae95685a9fc5c155cb2581c9e5798831f1bd",
+      "summary": null
+    },
+    {
+      "result": {
+        "history": 15,
+        "label": "param_paste",
+        "result": null
+      },
+      "state_blake3": "24c470617bc643d0dcf78ed7ea46468590b06677a6bed9fc11875d0d92bc59ca",
+      "summary": {
+        "clips": 6,
+        "roots": [
+          "track_bus",
+          "track_ref"
+        ],
+        "selected": "track_vox2",
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0 compose=false algo=\"nsf_hifigan_onnx\"",
+          "track_bus 'Bus' parent= order=1 compose=false algo=\"nsf_hifigan_onnx\"",
+          "track_vox 'Vox' parent=track_bus order=0 compose=false algo=\"unknown\"",
+          "track_vox2 'Vox 2' parent=track_bus order=1 compose=false algo=\"nsf_hifigan_onnx\"",
+          "track_ref 'Ref' parent= order=2 compose=false algo=\"vslib\""
+        ]
+      }
+    },
+    {
+      "result": {
+        "history": 16,
+        "label": "param_paste",
+        "result": {
+          "filled": 55,
+          "ok": true,
+          "updated": 6
+        }
+      },
+      "state_blake3": "24c470617bc643d0dcf78ed7ea46468590b06677a6bed9fc11875d0d92bc59ca",
+      "summary": null
+    },
+    {
+      "result": {
+        "history": 17,
+        "label": "param_paste",
+        "result": {
+          "error": "param_not_applicable",
+          "ok": false
+        }
+      },
+      "state_blake3": "24c470617bc643d0dcf78ed7ea46468590b06677a6bed9fc11875d0d92bc59ca",
+      "summary": null
+    },
+    {
+      "result": {
+        "history": 17,
+        "label": "param_paste",
+        "result": null
+      },
+      "state_blake3": "ef5003ad4123718850f5eeb3fcf5805f79859fe1442a0bf1b5424c6089d4ed69",
+      "summary": {
+        "clips": 6,
+        "roots": [
+          "track_bus",
+          "track_ref"
+        ],
+        "selected": null,
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0 compose=false algo=\"nsf_hifigan_onnx\"",
+          "track_bus 'Bus' parent= order=1 compose=false algo=\"nsf_hifigan_onnx\"",
+          "track_vox 'Vox' parent=track_bus order=0 compose=false algo=\"unknown\"",
+          "track_vox2 'Vox 2' parent=track_bus order=1 compose=false algo=\"nsf_hifigan_onnx\"",
+          "track_ref 'Ref' parent= order=2 compose=false algo=\"vslib\""
+        ]
+      }
+    },
+    {
+      "result": {
+        "history": 17,
+        "label": "param_paste",
+        "result": {
+          "error": "no_pitch_line_selected",
+          "ok": false
+        }
+      },
+      "state_blake3": "ef5003ad4123718850f5eeb3fcf5805f79859fe1442a0bf1b5424c6089d4ed69",
+      "summary": null
+    },
+    {
+      "result": {
+        "history": 17,
+        "label": "param_paste",
+        "result": null
+      },
+      "state_blake3": "588658edba1627d994126ef525df87982552e75f5a11934ae03f78e4bc3f17d4",
+      "summary": {
+        "clips": 6,
+        "roots": [
+          "track_bus",
+          "track_ref"
+        ],
+        "selected": "nope",
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0 compose=false algo=\"nsf_hifigan_onnx\"",
+          "track_bus 'Bus' parent= order=1 compose=false algo=\"nsf_hifigan_onnx\"",
+          "track_vox 'Vox' parent=track_bus order=0 compose=false algo=\"unknown\"",
+          "track_vox2 'Vox 2' parent=track_bus order=1 compose=false algo=\"nsf_hifigan_onnx\"",
+          "track_ref 'Ref' parent= order=2 compose=false algo=\"vslib\""
+        ]
+      }
+    },
+    {
+      "result": {
+        "history": 18,
+        "label": "param_paste",
+        "result": {
+          "filled": 25,
+          "ok": true,
+          "updated": 7
+        }
+      },
+      "state_blake3": "f413b2c7641038dd40765d41498816f4571dd3a4f829bd57dadf6c4f37c2ae32",
+      "summary": {
+        "clips": 6,
+        "roots": [
+          "nope",
+          "track_bus",
+          "track_ref"
+        ],
+        "selected": "nope",
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0 compose=false algo=\"nsf_hifigan_onnx\"",
+          "track_bus 'Bus' parent= order=1 compose=false algo=\"nsf_hifigan_onnx\"",
+          "track_vox 'Vox' parent=track_bus order=0 compose=false algo=\"unknown\"",
+          "track_vox2 'Vox 2' parent=track_bus order=1 compose=false algo=\"nsf_hifigan_onnx\"",
+          "track_ref 'Ref' parent= order=2 compose=false algo=\"vslib\""
+        ]
+      }
+    },
+    {
+      "result": {
+        "history": 18,
+        "label": "param_paste",
+        "result": null
+      },
+      "state_blake3": "f9970c081f159ac18f15675421646bd86d1eb5c381dfe4b1cc5da0f44b1470a0",
+      "summary": {
+        "clips": 6,
+        "roots": [
+          "nope",
+          "track_bus",
+          "track_ref"
+        ],
+        "selected": "track_orphan",
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0 compose=false algo=\"nsf_hifigan_onnx\"",
+          "track_bus 'Bus' parent= order=1 compose=false algo=\"nsf_hifigan_onnx\"",
+          "track_vox 'Vox' parent=track_bus order=0 compose=false algo=\"unknown\"",
+          "track_vox2 'Vox 2' parent=track_bus order=1 compose=false algo=\"nsf_hifigan_onnx\"",
+          "track_ref 'Ref' parent= order=2 compose=false algo=\"vslib\""
+        ]
+      }
+    },
+    {
+      "result": {
+        "history": 19,
+        "label": "param_paste",
+        "result": {
+          "filled": 25,
+          "ok": true,
+          "updated": 7
+        }
+      },
+      "state_blake3": "449b7ab758c4d42a4adb816eab626e0cb269ccfd583cd787d01ebab6d1eaa015",
+      "summary": {
+        "clips": 6,
+        "roots": [
+          "nope",
+          "track_bus",
+          "track_orphan",
+          "track_ref"
+        ],
+        "selected": "track_orphan",
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0 compose=false algo=\"nsf_hifigan_onnx\"",
+          "track_bus 'Bus' parent= order=1 compose=false algo=\"nsf_hifigan_onnx\"",
+          "track_vox 'Vox' parent=track_bus order=0 compose=false algo=\"unknown\"",
+          "track_vox2 'Vox 2' parent=track_bus order=1 compose=false algo=\"nsf_hifigan_onnx\"",
+          "track_ref 'Ref' parent= order=2 compose=false algo=\"vslib\""
+        ]
+      }
+    },
+    {
+      "result": {
+        "history": 19,
+        "label": "param_paste",
+        "result": {
+          "error": "clipboard_invalid_format",
+          "ok": false
+        }
+      },
+      "state_blake3": "449b7ab758c4d42a4adb816eab626e0cb269ccfd583cd787d01ebab6d1eaa015",
+      "summary": null
+    },
+    {
+      "result": {
+        "history": 20,
+        "label": "param_paste",
+        "result": {
+          "filled": 0,
+          "ok": true,
+          "updated": 0
+        }
+      },
+      "state_blake3": "449b7ab758c4d42a4adb816eab626e0cb269ccfd583cd787d01ebab6d1eaa015",
+      "summary": null
+    },
+    {
+      "result": {
+        "history": 20,
+        "label": "param_paste",
+        "result": {
+          "error": "clipboard_io_error",
+          "ok": false
+        }
+      },
+      "state_blake3": "449b7ab758c4d42a4adb816eab626e0cb269ccfd583cd787d01ebab6d1eaa015",
+      "summary": null
+    },
+    {
+      "result": {
+        "history": 20,
+        "label": "param_paste",
+        "result": null
+      },
+      "state_blake3": "fa55f12d801c58d96f23b98861b429c37375df9a6ad45ba747fccf9d8d4ecc3c",
+      "summary": {
+        "clips": 3,
+        "roots": [
+          "nope",
+          "track_bus",
+          "track_orphan",
+          "track_ref"
+        ],
+        "selected": "track_orphan",
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0 compose=false algo=\"nsf_hifigan_onnx\"",
+          "track_bus 'Bus' parent= order=1 compose=false algo=\"nsf_hifigan_onnx\"",
+          "track_vox 'Vox' parent=track_bus order=0 compose=false algo=\"unknown\"",
+          "track_vox2 'Vox 2' parent=track_bus order=1 compose=false algo=\"nsf_hifigan_onnx\"",
+          "track_ref 'Ref' parent= order=2 compose=false algo=\"vslib\""
+        ]
+      }
+    },
+    {
+      "result": {
+        "history": 20,
+        "label": "param_paste",
+        "result": null
+      },
+      "state_blake3": "cc5e334375c7d93747f983e53e0d17e552d6a807c70b8a4b1f63205d635801be",
+      "summary": {
+        "clips": 3,
+        "roots": [
+          "nope",
+          "track_bus",
+          "track_orphan",
+          "track_ref"
+        ],
+        "selected": "track_vox",
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0 compose=false algo=\"nsf_hifigan_onnx\"",
+          "track_bus 'Bus' parent= order=1 compose=false algo=\"nsf_hifigan_onnx\"",
+          "track_vox 'Vox' parent=track_bus order=0 compose=false algo=\"unknown\"",
+          "track_vox2 'Vox 2' parent=track_bus order=1 compose=false algo=\"nsf_hifigan_onnx\"",
+          "track_ref 'Ref' parent= order=2 compose=false algo=\"vslib\""
+        ]
+      }
+    },
+    {
+      "result": {
+        "history": 21,
+        "label": "import_vocalshifter",
+        "result": {
+          "created_clip_ids": [
+            "clip#1",
+            "clip#2",
+            "clip#3"
+          ],
+          "created_track_ids": [
+            "group#1"
+          ],
+          "ok": true,
+          "skipped_files": [
+            "media/missing.wav"
+          ]
+        }
+      },
+      "state_blake3": "c7cae46ed163135cb776db8a7dd83c8b086d84d8a0235e7e3a3fe46221a4b657",
+      "summary": {
+        "clips": 6,
+        "roots": [
+          "group#1",
+          "nope",
+          "track_bus",
+          "track_orphan",
+          "track_ref",
+          "track_vox2"
+        ],
+        "selected": "track_vox",
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0 compose=false algo=\"nsf_hifigan_onnx\"",
+          "track_bus 'Bus' parent= order=1 compose=false algo=\"nsf_hifigan_onnx\"",
+          "track_vox 'Vox' parent=track_bus order=0 compose=false algo=\"unknown\"",
+          "track_vox2 'Vox 2' parent=track_bus order=1 compose=true algo=\"nsf_hifigan_onnx\"",
+          "track_ref 'Ref' parent= order=2 compose=true algo=\"vslib\"",
+          "group#1 'Track 7' parent= order=3 compose=true algo=\"vslib\""
+        ]
+      }
+    },
+    {
+      "result": {
+        "history": 21,
+        "label": "import_vocalshifter",
+        "result": {
+          "error": "clipboard_parse_failed: no_selected_items",
+          "ok": false
+        }
+      },
+      "state_blake3": "c7cae46ed163135cb776db8a7dd83c8b086d84d8a0235e7e3a3fe46221a4b657",
+      "summary": null
+    },
+    {
+      "result": {
+        "history": 21,
+        "label": "import_vocalshifter",
+        "result": {
+          "error": "clipboard_parse_failed: Invalid file header: expected VSPD magic bytes",
+          "ok": false
+        }
+      },
+      "state_blake3": "c7cae46ed163135cb776db8a7dd83c8b086d84d8a0235e7e3a3fe46221a4b657",
+      "summary": null
+    },
+    {
+      "result": {
+        "history": 21,
+        "label": "import_vocalshifter",
+        "result": {
+          "error": "clipboard_io_error",
+          "ok": false
+        }
+      },
+      "state_blake3": "c7cae46ed163135cb776db8a7dd83c8b086d84d8a0235e7e3a3fe46221a4b657",
+      "summary": null
+    }
+  ]
+}

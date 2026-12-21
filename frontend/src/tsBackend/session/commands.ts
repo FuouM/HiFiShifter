@@ -33,6 +33,7 @@ import * as settings from "./projectSettingsCommands.ts";
 import * as edit from "./editCommands.ts";
 import * as interchange from "./interchangeCommands.ts";
 import * as clipboard from "./timelineClipboardCommands.ts";
+import * as vsPaste from "./vocalshifterPasteCommands.ts";
 import type { Session } from "./session.ts";
 
 export type { CommandArgs } from "./args.ts";
@@ -215,4 +216,7 @@ export const COMMAND_HANDLERS: Record<string, CommandHandler> = {
             str(args?.textSummary),
         ),
     read_system_clipboard_object: (s) => clipboard.readSystemClipboardObject(s),
+
+    // Stage E5d: the VocalShifter clipboard (vocalshifterPasteCommands.ts).
+    paste_vocalshifter_clipboard: (s, args) => vsPaste.pasteVocalShifterClipboard(s, args),
 };
