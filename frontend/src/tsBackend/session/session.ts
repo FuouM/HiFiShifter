@@ -174,6 +174,12 @@ export interface HostClipboard {
     readReaperMedia(): Promise<{ ok: true; value: Uint8Array } | { ok: false; error: string }>;
     /** `has_reaper_clipboard`: whether the clipboard holds REAPERMedia data. */
     hasReaperMedia(): Promise<boolean>;
+    /** `read_standard_midi_file`: the "Standard MIDI File" bytes, or the platform's error. */
+    readStandardMidiFile?(): Promise<
+        { ok: true; value: Uint8Array } | { ok: false; error: string }
+    >;
+    /** `write_standard_midi_file`: replaces the clipboard with a Standard MIDI File. */
+    writeStandardMidiFile?(bytes: Uint8Array): Promise<{ ok: true } | { ok: false; error: string }>;
 }
 
 export type SessionEventHandler = (payload: unknown) => void;
@@ -194,6 +200,13 @@ export class Session {
     /** `suppress_checkpoints`: inside an undo group. */
     private suppressCheckpoints = false;
     private readonly listeners = new Map<string, Set<SessionEventHandler>>();
+    /**
+     * `clipboard_midi_cache`: clipboard MIDI payloads by GUID, oldest first (at most
+     * `CLIPBOARD_MIDI_CACHE_MAX`, see `midiFileCommands.ts`).
+     */
+    clipboardMidi: Array<[string, Uint8Array]> = [];
+    /** The MIDI file summary cache, keyed by path, modification time and size, oldest first. */
+    midiSummaryCache: Array<[string, unknown]> = [];
 
     constructor(host: SessionHost, settings: Partial<SessionSettings> = {}) {
         this.host = host;

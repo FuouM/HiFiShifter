@@ -1,0 +1,2898 @@
+{
+  "script": [
+    {
+      "guid": null,
+      "op": "tracks",
+      "path": ""
+    },
+    {
+      "guid": null,
+      "op": "tracks",
+      "path": "/missing/file.mid"
+    },
+    {
+      "guid": "",
+      "op": "tracks",
+      "path": ""
+    },
+    {
+      "guid": "nope",
+      "op": "tracks",
+      "path": "/missing/file.mid"
+    },
+    {
+      "error": "clipboard locked",
+      "op": "read_clipboard"
+    },
+    {
+      "input": "empty",
+      "op": "read_clipboard"
+    },
+    {
+      "input": "err_not_midi",
+      "op": "read_clipboard"
+    },
+    {
+      "input": "rich",
+      "op": "read_clipboard"
+    },
+    {
+      "guid": "rich",
+      "input": "rich",
+      "op": "put"
+    },
+    {
+      "guid": "bend",
+      "input": "bend_range",
+      "op": "put"
+    },
+    {
+      "guid": "slow",
+      "input": "no_tempo",
+      "op": "put"
+    },
+    {
+      "guid": "smpte",
+      "input": "smpte",
+      "op": "put"
+    },
+    {
+      "guid": "silent",
+      "input": "empty_tracks",
+      "op": "put"
+    },
+    {
+      "guid": "rich",
+      "op": "tracks",
+      "path": ""
+    },
+    {
+      "guid": "bend",
+      "op": "tracks",
+      "path": ""
+    },
+    {
+      "guid": "silent",
+      "op": "tracks",
+      "path": ""
+    },
+    {
+      "op": "import",
+      "request": {
+        "clipboardGuid": "rich"
+      }
+    },
+    {
+      "op": "select",
+      "track": null
+    },
+    {
+      "op": "import",
+      "request": {
+        "clipboardGuid": "rich"
+      }
+    },
+    {
+      "op": "select",
+      "track": "track_orphan"
+    },
+    {
+      "algo": "world",
+      "compose": false,
+      "op": "track",
+      "track": "track_orphan"
+    },
+    {
+      "op": "import",
+      "request": {
+        "clipboardGuid": "rich"
+      }
+    },
+    {
+      "algo": "none",
+      "compose": true,
+      "op": "track",
+      "track": "track_orphan"
+    },
+    {
+      "op": "import",
+      "request": {
+        "clipboardGuid": "rich"
+      }
+    },
+    {
+      "op": "select",
+      "track": "track_vox"
+    },
+    {
+      "algo": "world",
+      "compose": true,
+      "op": "track",
+      "track": "track_bus"
+    },
+    {
+      "op": "import",
+      "request": {
+        "clipboardGuid": "silent"
+      }
+    },
+    {
+      "op": "import",
+      "request": {
+        "clipboardGuid": "rich",
+        "trackIndices": [
+          7,
+          9
+        ]
+      }
+    },
+    {
+      "op": "import",
+      "request": {
+        "clipboardGuid": "nope"
+      }
+    },
+    {
+      "op": "import",
+      "request": {
+        "midiPath": "/missing/file.mid"
+      }
+    },
+    {
+      "guid": "rich",
+      "input": "rich",
+      "op": "put"
+    },
+    {
+      "op": "import",
+      "request": {
+        "clipboardGuid": "rich"
+      }
+    },
+    {
+      "op": "playhead",
+      "sec": 1.0
+    },
+    {
+      "guid": "bend",
+      "input": "bend_range",
+      "op": "put"
+    },
+    {
+      "op": "import",
+      "request": {
+        "clipboardGuid": "bend",
+        "closeLeadingGap": false
+      }
+    },
+    {
+      "op": "playhead",
+      "sec": -0.25
+    },
+    {
+      "guid": "slow",
+      "input": "no_tempo",
+      "op": "put"
+    },
+    {
+      "op": "import",
+      "request": {
+        "clipboardGuid": "slow",
+        "fillGaps": true
+      }
+    },
+    {
+      "op": "playhead",
+      "sec": 1000.0
+    },
+    {
+      "guid": "slow",
+      "input": "no_tempo",
+      "op": "put"
+    },
+    {
+      "op": "import",
+      "request": {
+        "clipboardGuid": "slow"
+      }
+    },
+    {
+      "op": "playhead",
+      "sec": 2.0
+    },
+    {
+      "guid": "rich",
+      "input": "rich",
+      "op": "put"
+    },
+    {
+      "op": "import",
+      "request": {
+        "clipboardGuid": "rich",
+        "noteBpmMode": "project"
+      }
+    },
+    {
+      "guid": "rich",
+      "input": "rich",
+      "op": "put"
+    },
+    {
+      "op": "import",
+      "request": {
+        "clipboardGuid": "rich",
+        "noteBpmMode": "specified",
+        "specifiedBpm": 60.0
+      }
+    },
+    {
+      "guid": "rich",
+      "input": "rich",
+      "op": "put"
+    },
+    {
+      "op": "import",
+      "request": {
+        "clipboardGuid": "rich",
+        "noteBpmMode": "specified",
+        "specifiedBpm": -5.0
+      }
+    },
+    {
+      "guid": "slow",
+      "input": "no_tempo",
+      "op": "put"
+    },
+    {
+      "op": "import",
+      "request": {
+        "clipboardGuid": "slow",
+        "importMidiBpmAsProject": true,
+        "noteBpmMode": "project",
+        "trackIndices": [
+          0
+        ]
+      }
+    },
+    {
+      "guid": "rich",
+      "input": "rich",
+      "op": "put"
+    },
+    {
+      "op": "import",
+      "request": {
+        "clipboardGuid": "rich",
+        "noteBpmMode": "other"
+      }
+    },
+    {
+      "guid": "rich2",
+      "input": "rich",
+      "op": "put"
+    },
+    {
+      "op": "import",
+      "request": {
+        "clipboardGuid": "rich2",
+        "importMidiBpmAsProject": true
+      }
+    },
+    {
+      "first": 300,
+      "key": "pitch_edit",
+      "op": "draw",
+      "root": "track_bus",
+      "values": [
+        50.0,
+        51.0,
+        0.0,
+        52.0,
+        53.0,
+        54.0,
+        0.0,
+        0.0,
+        55.0,
+        56.0
+      ]
+    },
+    {
+      "guid": "smpte",
+      "input": "smpte",
+      "op": "put"
+    },
+    {
+      "op": "import",
+      "request": {
+        "clipboardGuid": "smpte",
+        "selectionRanges": [
+          {
+            "frameCount": 3,
+            "startFrame": 300
+          },
+          {
+            "frameCount": 2,
+            "startFrame": 306
+          }
+        ]
+      }
+    },
+    {
+      "guid": "smpte",
+      "input": "smpte",
+      "op": "put"
+    },
+    {
+      "op": "import",
+      "request": {
+        "clipboardGuid": "smpte",
+        "fillGaps": true,
+        "selectionRanges": [
+          {
+            "frameCount": 0,
+            "startFrame": 320
+          },
+          {
+            "frameCount": 80,
+            "startFrame": 330
+          }
+        ]
+      }
+    },
+    {
+      "guid": "bend",
+      "input": "bend_range",
+      "op": "put"
+    },
+    {
+      "op": "import",
+      "request": {
+        "clipboardGuid": "bend",
+        "closeLeadingGap": false,
+        "selectionRanges": [
+          {
+            "frameCount": 50,
+            "startFrame": 2000
+          }
+        ]
+      }
+    },
+    {
+      "guid": "bend",
+      "input": "bend_range",
+      "op": "put"
+    },
+    {
+      "op": "import",
+      "request": {
+        "clipboardGuid": "bend",
+        "selectionRanges": []
+      }
+    },
+    {
+      "guid": "bend",
+      "input": "bend_range",
+      "op": "put"
+    },
+    {
+      "op": "import",
+      "request": {
+        "clipboardGuid": "bend",
+        "selectionRanges": [
+          {
+            "frameCount": 5,
+            "startFrame": 999999
+          }
+        ]
+      }
+    },
+    {
+      "first": 4000,
+      "key": "pitch_edit",
+      "op": "draw",
+      "root": "track_bus",
+      "values": [
+        70.0,
+        0.0,
+        0.0,
+        0.0,
+        71.0
+      ]
+    },
+    {
+      "op": "playhead",
+      "sec": 20.5
+    },
+    {
+      "guid": "bend",
+      "input": "bend_range",
+      "op": "put"
+    },
+    {
+      "op": "import",
+      "request": {
+        "clipboardGuid": "bend",
+        "fillGaps": true,
+        "trackIndices": [
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "guid": "late",
+      "hex": "4d546864000000060001000201e04d54726b0000001800ff51030927c000ff0309436f6e647563746f7200ff2f004d54726b0000003000ff03044d4944498620903e6450803e0082409040645046648120804600812040008620903264831080320000ff2f00",
+      "op": "put"
+    },
+    {
+      "guid": "late",
+      "op": "tracks",
+      "path": ""
+    },
+    {
+      "op": "playhead",
+      "sec": 30.0
+    },
+    {
+      "op": "import",
+      "request": {
+        "clipboardGuid": "late",
+        "fillGaps": true
+      }
+    },
+    {
+      "guid": "late",
+      "hex": "4d546864000000060001000201e04d54726b0000001800ff51030927c000ff0309436f6e647563746f7200ff2f004d54726b0000003000ff03044d4944498620903e6450803e0082409040645046648120804600812040008620903264831080320000ff2f00",
+      "op": "put"
+    },
+    {
+      "op": "playhead",
+      "sec": 40.0
+    },
+    {
+      "op": "import",
+      "request": {
+        "clipboardGuid": "late",
+        "closeLeadingGap": false
+      }
+    },
+    {
+      "guid": "late",
+      "hex": "4d546864000000060001000201e04d54726b0000001800ff51030927c000ff0309436f6e647563746f7200ff2f004d54726b0000003000ff03044d4944498620903e6450803e0082409040645046648120804600812040008620903264831080320000ff2f00",
+      "op": "put"
+    },
+    {
+      "first": 4500,
+      "key": "pitch_edit",
+      "op": "draw",
+      "root": "track_bus",
+      "values": [
+        66.0,
+        66.0,
+        66.0,
+        66.0,
+        66.0,
+        66.0,
+        66.0,
+        66.0,
+        66.0,
+        66.0,
+        66.0,
+        66.0,
+        66.0,
+        66.0,
+        66.0,
+        66.0,
+        66.0,
+        66.0,
+        66.0,
+        66.0,
+        66.0,
+        66.0,
+        66.0,
+        66.0,
+        66.0,
+        66.0,
+        66.0,
+        66.0,
+        66.0,
+        66.0,
+        66.0,
+        66.0,
+        66.0,
+        66.0,
+        66.0,
+        66.0,
+        66.0,
+        66.0,
+        66.0,
+        66.0,
+        66.0,
+        66.0,
+        66.0,
+        66.0,
+        66.0,
+        66.0,
+        66.0,
+        66.0,
+        66.0,
+        66.0,
+        66.0,
+        66.0,
+        66.0,
+        66.0,
+        66.0,
+        66.0,
+        66.0,
+        66.0,
+        66.0,
+        66.0
+      ]
+    },
+    {
+      "op": "import",
+      "request": {
+        "clipboardGuid": "late",
+        "selectionRanges": [
+          {
+            "frameCount": 60,
+            "startFrame": 4500
+          }
+        ]
+      }
+    },
+    {
+      "guid": "late",
+      "hex": "4d546864000000060001000201e04d54726b0000001800ff51030927c000ff0309436f6e647563746f7200ff2f004d54726b0000003000ff03044d4944498620903e6450803e0082409040645046648120804600812040008620903264831080320000ff2f00",
+      "op": "put"
+    },
+    {
+      "op": "import",
+      "request": {
+        "clipboardGuid": "late",
+        "closeLeadingGap": false,
+        "selectionRanges": [
+          {
+            "frameCount": 1000,
+            "startFrame": 5000
+          }
+        ]
+      }
+    },
+    {
+      "guid": "late",
+      "hex": "4d546864000000060001000201e04d54726b0000001800ff51030927c000ff0309436f6e647563746f7200ff2f004d54726b0000003000ff03044d4944498620903e6450803e0082409040645046648120804600812040008620903264831080320000ff2f00",
+      "op": "put"
+    },
+    {
+      "op": "import",
+      "request": {
+        "clipboardGuid": "late",
+        "importMidiBpmAsProject": true,
+        "noteBpmMode": "project"
+      }
+    },
+    {
+      "first": 150,
+      "key": "pitch_edit",
+      "op": "draw",
+      "root": "track_bus",
+      "values": [
+        55.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "op": "playhead",
+      "sec": -2.0
+    },
+    {
+      "guid": "late",
+      "hex": "4d546864000000060001000201e04d54726b0000001800ff51030927c000ff0309436f6e647563746f7200ff2f004d54726b0000003000ff03044d4944498620903e6450803e0082409040645046648120804600812040008620903264831080320000ff2f00",
+      "op": "put"
+    },
+    {
+      "op": "import",
+      "request": {
+        "clipboardGuid": "late",
+        "closeLeadingGap": false,
+        "fillGaps": true
+      }
+    },
+    {
+      "op": "project_frames"
+    },
+    {
+      "frames": 120,
+      "op": "playhead_frames_before_end"
+    },
+    {
+      "guid": "late",
+      "hex": "4d546864000000060001000201e04d54726b0000001800ff51030927c000ff0309436f6e647563746f7200ff2f004d54726b0000003000ff03044d4944498620903e6450803e0082409040645046648120804600812040008620903264831080320000ff2f00",
+      "op": "put"
+    },
+    {
+      "op": "import",
+      "request": {
+        "clipboardGuid": "late",
+        "fillGaps": true
+      }
+    },
+    {
+      "guid": "g0",
+      "input": "no_tempo",
+      "op": "put"
+    },
+    {
+      "guid": "g1",
+      "input": "no_tempo",
+      "op": "put"
+    },
+    {
+      "guid": "g2",
+      "input": "no_tempo",
+      "op": "put"
+    },
+    {
+      "guid": "g3",
+      "input": "no_tempo",
+      "op": "put"
+    },
+    {
+      "guid": "g4",
+      "input": "no_tempo",
+      "op": "put"
+    },
+    {
+      "guid": "g5",
+      "input": "no_tempo",
+      "op": "put"
+    },
+    {
+      "guid": "g6",
+      "input": "no_tempo",
+      "op": "put"
+    },
+    {
+      "guid": "g7",
+      "input": "no_tempo",
+      "op": "put"
+    },
+    {
+      "guid": "g8",
+      "input": "no_tempo",
+      "op": "put"
+    },
+    {
+      "guid": "g9",
+      "input": "no_tempo",
+      "op": "put"
+    },
+    {
+      "guid": "g10",
+      "input": "no_tempo",
+      "op": "put"
+    },
+    {
+      "guid": "g11",
+      "input": "no_tempo",
+      "op": "put"
+    },
+    {
+      "guid": "g12",
+      "input": "no_tempo",
+      "op": "put"
+    },
+    {
+      "guid": "g13",
+      "input": "no_tempo",
+      "op": "put"
+    },
+    {
+      "guid": "g14",
+      "input": "no_tempo",
+      "op": "put"
+    },
+    {
+      "guid": "g15",
+      "input": "no_tempo",
+      "op": "put"
+    },
+    {
+      "guid": "g16",
+      "input": "no_tempo",
+      "op": "put"
+    },
+    {
+      "guid": "g5",
+      "input": "rich",
+      "op": "put"
+    },
+    {
+      "guid": "g0",
+      "op": "tracks",
+      "path": ""
+    },
+    {
+      "guid": "g1",
+      "op": "tracks",
+      "path": ""
+    },
+    {
+      "guid": "g5",
+      "op": "tracks",
+      "path": ""
+    }
+  ],
+  "trace": [
+    {
+      "result": {
+        "cache": [],
+        "history": [],
+        "result": {
+          "error": "no_source_specified",
+          "ok": false
+        }
+      },
+      "state_blake3": "900e746192de7d23e90e3a6616d92fb01aec975dc79739539ac1a07bc61fae52",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [],
+        "history": [],
+        "result": {
+          "error": "file_not_found",
+          "ok": false
+        }
+      },
+      "state_blake3": "900e746192de7d23e90e3a6616d92fb01aec975dc79739539ac1a07bc61fae52",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [],
+        "history": [],
+        "result": {
+          "error": "invalid_guid",
+          "ok": false
+        }
+      },
+      "state_blake3": "900e746192de7d23e90e3a6616d92fb01aec975dc79739539ac1a07bc61fae52",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [],
+        "history": [],
+        "result": {
+          "error": "midi_clipboard_guid_not_found",
+          "ok": false
+        }
+      },
+      "state_blake3": "900e746192de7d23e90e3a6616d92fb01aec975dc79739539ac1a07bc61fae52",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [],
+        "history": [],
+        "result": {
+          "error": "midi_clipboard_empty",
+          "ok": false
+        }
+      },
+      "state_blake3": "900e746192de7d23e90e3a6616d92fb01aec975dc79739539ac1a07bc61fae52",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [],
+        "history": [],
+        "result": {
+          "error": "midi_clipboard_empty",
+          "ok": false
+        }
+      },
+      "state_blake3": "900e746192de7d23e90e3a6616d92fb01aec975dc79739539ac1a07bc61fae52",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [],
+        "history": [],
+        "result": {
+          "error": "midi_parse_error: midi_parse_error: invalid midi: not a midi file",
+          "ok": false
+        }
+      },
+      "state_blake3": "900e746192de7d23e90e3a6616d92fb01aec975dc79739539ac1a07bc61fae52",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85"
+        ],
+        "history": [],
+        "result": {
+          "guid": "7e1e10a783f0ca85",
+          "has_bpm": true,
+          "has_key_signature": true,
+          "has_time_signature": true,
+          "initial_bpm": 120.0,
+          "key_signature_count": 1,
+          "ok": true,
+          "tempo_point_count": 2,
+          "time_signature_count": 2,
+          "tracks": [
+            {
+              "channel_mask": 2,
+              "has_cc": true,
+              "has_pitch_bend": true,
+              "has_sysex": true,
+              "index": 1,
+              "key_signature_count": 1,
+              "length_sec": 1.19375,
+              "max_note": 84,
+              "min_note": 60,
+              "name": "  Lead� ",
+              "note_count": 9,
+              "program": 5,
+              "tempo_event_count": 2,
+              "time_signature_count": 2
+            },
+            {
+              "channel_mask": 4,
+              "has_cc": false,
+              "has_pitch_bend": false,
+              "has_sysex": false,
+              "index": 2,
+              "key_signature_count": 1,
+              "length_sec": 0.6041666666666666,
+              "max_note": 52,
+              "min_note": 48,
+              "name": "Second",
+              "note_count": 3,
+              "program": null,
+              "tempo_event_count": 2,
+              "time_signature_count": 2
+            }
+          ]
+        }
+      },
+      "state_blake3": "900e746192de7d23e90e3a6616d92fb01aec975dc79739539ac1a07bc61fae52",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "rich"
+        ],
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "900e746192de7d23e90e3a6616d92fb01aec975dc79739539ac1a07bc61fae52",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "rich",
+          "bend"
+        ],
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "900e746192de7d23e90e3a6616d92fb01aec975dc79739539ac1a07bc61fae52",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "rich",
+          "bend",
+          "slow"
+        ],
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "900e746192de7d23e90e3a6616d92fb01aec975dc79739539ac1a07bc61fae52",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "rich",
+          "bend",
+          "slow",
+          "smpte"
+        ],
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "900e746192de7d23e90e3a6616d92fb01aec975dc79739539ac1a07bc61fae52",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "rich",
+          "bend",
+          "slow",
+          "smpte",
+          "silent"
+        ],
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "900e746192de7d23e90e3a6616d92fb01aec975dc79739539ac1a07bc61fae52",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "rich",
+          "bend",
+          "slow",
+          "smpte",
+          "silent"
+        ],
+        "history": [],
+        "result": {
+          "has_bpm": true,
+          "has_key_signature": true,
+          "has_time_signature": true,
+          "initial_bpm": 120.0,
+          "key_signature_count": 1,
+          "ok": true,
+          "tempo_point_count": 2,
+          "time_signature_count": 2,
+          "tracks": [
+            {
+              "channel_mask": 2,
+              "has_cc": true,
+              "has_pitch_bend": true,
+              "has_sysex": true,
+              "index": 1,
+              "key_signature_count": 1,
+              "length_sec": 1.19375,
+              "max_note": 84,
+              "min_note": 60,
+              "name": "  Lead� ",
+              "note_count": 9,
+              "program": 5,
+              "tempo_event_count": 2,
+              "time_signature_count": 2
+            },
+            {
+              "channel_mask": 4,
+              "has_cc": false,
+              "has_pitch_bend": false,
+              "has_sysex": false,
+              "index": 2,
+              "key_signature_count": 1,
+              "length_sec": 0.6041666666666666,
+              "max_note": 52,
+              "min_note": 48,
+              "name": "Second",
+              "note_count": 3,
+              "program": null,
+              "tempo_event_count": 2,
+              "time_signature_count": 2
+            }
+          ]
+        }
+      },
+      "state_blake3": "900e746192de7d23e90e3a6616d92fb01aec975dc79739539ac1a07bc61fae52",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "rich",
+          "bend",
+          "slow",
+          "smpte",
+          "silent"
+        ],
+        "history": [],
+        "result": {
+          "has_bpm": false,
+          "has_key_signature": false,
+          "has_time_signature": false,
+          "initial_bpm": 120.0,
+          "key_signature_count": 0,
+          "ok": true,
+          "tempo_point_count": 1,
+          "time_signature_count": 0,
+          "tracks": [
+            {
+              "channel_mask": 1,
+              "has_cc": true,
+              "has_pitch_bend": true,
+              "has_sysex": false,
+              "index": 0,
+              "key_signature_count": 0,
+              "length_sec": 0.625,
+              "max_note": 60,
+              "min_note": 59,
+              "name": "",
+              "note_count": 3,
+              "program": null,
+              "tempo_event_count": 1,
+              "time_signature_count": 0
+            }
+          ]
+        }
+      },
+      "state_blake3": "900e746192de7d23e90e3a6616d92fb01aec975dc79739539ac1a07bc61fae52",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "rich",
+          "bend",
+          "slow",
+          "smpte",
+          "silent"
+        ],
+        "history": [],
+        "result": {
+          "has_bpm": false,
+          "has_key_signature": false,
+          "has_time_signature": false,
+          "initial_bpm": 120.0,
+          "key_signature_count": 0,
+          "ok": true,
+          "tempo_point_count": 1,
+          "time_signature_count": 0,
+          "tracks": []
+        }
+      },
+      "state_blake3": "900e746192de7d23e90e3a6616d92fb01aec975dc79739539ac1a07bc61fae52",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "rich",
+          "bend",
+          "slow",
+          "smpte",
+          "silent"
+        ],
+        "history": [],
+        "result": {
+          "error": "pitch_requires_compose",
+          "ok": false
+        }
+      },
+      "state_blake3": "900e746192de7d23e90e3a6616d92fb01aec975dc79739539ac1a07bc61fae52",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "rich",
+          "bend",
+          "slow",
+          "smpte",
+          "silent"
+        ],
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "a9a4edc053c4d2a510ce3f837426610cced9fc715157f803ba3a53a2296d1a92",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "rich",
+          "bend",
+          "slow",
+          "smpte",
+          "silent"
+        ],
+        "history": [],
+        "result": {
+          "error": "no_pitch_line_selected",
+          "ok": false
+        }
+      },
+      "state_blake3": "a9a4edc053c4d2a510ce3f837426610cced9fc715157f803ba3a53a2296d1a92",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "rich",
+          "bend",
+          "slow",
+          "smpte",
+          "silent"
+        ],
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "adf09baeeea6e811716395123bbc17fa7636a8b9fcb57feeafa4f73add55d240",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "rich",
+          "bend",
+          "slow",
+          "smpte",
+          "silent"
+        ],
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "f34631e7a4cfc23da616a86f40c52adb9f2ac7d766ffa652ea11a3683a5b8d2b",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "rich",
+          "bend",
+          "slow",
+          "smpte",
+          "silent"
+        ],
+        "history": [],
+        "result": {
+          "error": "pitch_requires_compose",
+          "ok": false
+        }
+      },
+      "state_blake3": "f34631e7a4cfc23da616a86f40c52adb9f2ac7d766ffa652ea11a3683a5b8d2b",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "rich",
+          "bend",
+          "slow",
+          "smpte",
+          "silent"
+        ],
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "20822dccd3e2b9efb6c57e56a8dc94c2edbace247c983ba7a917bae6b33fbaa7",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "rich",
+          "bend",
+          "slow",
+          "smpte",
+          "silent"
+        ],
+        "history": [],
+        "result": {
+          "error": "pitch_requires_algo",
+          "ok": false
+        }
+      },
+      "state_blake3": "20822dccd3e2b9efb6c57e56a8dc94c2edbace247c983ba7a917bae6b33fbaa7",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "rich",
+          "bend",
+          "slow",
+          "smpte",
+          "silent"
+        ],
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "732f9ca781ce6e4bf85c7c98d12ebd611555876e38d74a18af3f5b3de586875d",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "rich",
+          "bend",
+          "slow",
+          "smpte",
+          "silent"
+        ],
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "4722494d0f1b52937d6d2aedcc881f756161fdbbcc4f695c2a2aba3d6e75204d",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "rich",
+          "bend",
+          "slow",
+          "smpte",
+          "silent"
+        ],
+        "history": [],
+        "result": {
+          "error": "no_notes_in_track",
+          "ok": false
+        }
+      },
+      "state_blake3": "4722494d0f1b52937d6d2aedcc881f756161fdbbcc4f695c2a2aba3d6e75204d",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "rich",
+          "bend",
+          "slow",
+          "smpte",
+          "silent"
+        ],
+        "history": [],
+        "result": {
+          "error": "no_notes_in_track",
+          "ok": false
+        }
+      },
+      "state_blake3": "4722494d0f1b52937d6d2aedcc881f756161fdbbcc4f695c2a2aba3d6e75204d",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "rich",
+          "bend",
+          "slow",
+          "smpte",
+          "silent"
+        ],
+        "history": [],
+        "result": {
+          "error": "midi_clipboard_guid_not_found",
+          "ok": false
+        }
+      },
+      "state_blake3": "4722494d0f1b52937d6d2aedcc881f756161fdbbcc4f695c2a2aba3d6e75204d",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "rich",
+          "bend",
+          "slow",
+          "smpte",
+          "silent"
+        ],
+        "history": [],
+        "result": {
+          "error": "file_not_found",
+          "ok": false
+        }
+      },
+      "state_blake3": "4722494d0f1b52937d6d2aedcc881f756161fdbbcc4f695c2a2aba3d6e75204d",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "bend",
+          "slow",
+          "smpte",
+          "silent",
+          "rich"
+        ],
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "4722494d0f1b52937d6d2aedcc881f756161fdbbcc4f695c2a2aba3d6e75204d",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "bend",
+          "slow",
+          "smpte",
+          "silent"
+        ],
+        "history": [
+          "import_midi",
+          "publish"
+        ],
+        "result": {
+          "frames_touched": 317,
+          "notes_imported": 12,
+          "ok": true
+        }
+      },
+      "state_blake3": "ffa5285a764c3b6f7dfaddb077a1724757a03925e0ba23ed586bad09ab4ad114",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "bend",
+          "slow",
+          "smpte",
+          "silent"
+        ],
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "33636f1f98fd79ce58198a3f3ee5e92b5d530b7e45ba6663b0a0dfc73e6e5dbc",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "slow",
+          "smpte",
+          "silent",
+          "bend"
+        ],
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "33636f1f98fd79ce58198a3f3ee5e92b5d530b7e45ba6663b0a0dfc73e6e5dbc",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "slow",
+          "smpte",
+          "silent"
+        ],
+        "history": [
+          "import_midi",
+          "publish"
+        ],
+        "result": {
+          "frames_touched": 117,
+          "notes_imported": 3,
+          "ok": true
+        }
+      },
+      "state_blake3": "d1b5145e2b55f8578225bf47e7637834a4497a56f63fd6b074c85cf66903b42e",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "slow",
+          "smpte",
+          "silent"
+        ],
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "6b8fadeeb87be47dc2a9edb9622cc70a1d4474a4e1b9e9759f4fceff3e80be32",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "smpte",
+          "silent",
+          "slow"
+        ],
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "6b8fadeeb87be47dc2a9edb9622cc70a1d4474a4e1b9e9759f4fceff3e80be32",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "smpte",
+          "silent"
+        ],
+        "history": [
+          "import_midi",
+          "publish"
+        ],
+        "result": {
+          "frames_touched": 93,
+          "notes_imported": 2,
+          "ok": true
+        }
+      },
+      "state_blake3": "346cd4cd7fc3c51d733192dc2f5684bbce24fe59acc8fdf27d3530effebd62c0",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "smpte",
+          "silent"
+        ],
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "5472fdb687a0e48afb5712fc89a6ebff90216a6701af13885bac6592b69a3cd2",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "smpte",
+          "silent",
+          "slow"
+        ],
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "5472fdb687a0e48afb5712fc89a6ebff90216a6701af13885bac6592b69a3cd2",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "smpte",
+          "silent",
+          "slow"
+        ],
+        "history": [
+          "import_midi"
+        ],
+        "result": {
+          "error": "no_frames_touched",
+          "ok": false
+        }
+      },
+      "state_blake3": "5472fdb687a0e48afb5712fc89a6ebff90216a6701af13885bac6592b69a3cd2",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "smpte",
+          "silent",
+          "slow"
+        ],
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "1d9569e5086ec2d6af516fd99a687773598368ce04a626d5c768a31e2052aa97",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "smpte",
+          "silent",
+          "slow",
+          "rich"
+        ],
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "1d9569e5086ec2d6af516fd99a687773598368ce04a626d5c768a31e2052aa97",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "smpte",
+          "silent",
+          "slow"
+        ],
+        "history": [
+          "import_midi",
+          "publish"
+        ],
+        "result": {
+          "frames_touched": 297,
+          "notes_imported": 12,
+          "ok": true
+        }
+      },
+      "state_blake3": "6c3922c927949b7d4687c1103f08230d9d70acd33961858dbc48a8d73a08263e",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "smpte",
+          "silent",
+          "slow",
+          "rich"
+        ],
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "6c3922c927949b7d4687c1103f08230d9d70acd33961858dbc48a8d73a08263e",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "smpte",
+          "silent",
+          "slow"
+        ],
+        "history": [
+          "import_midi",
+          "publish"
+        ],
+        "result": {
+          "frames_touched": 635,
+          "notes_imported": 12,
+          "ok": true
+        }
+      },
+      "state_blake3": "4f5e4c6d26a9e140454baa1615fd54dbf1091905b1b71e13192c8fda63d19524",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "smpte",
+          "silent",
+          "slow",
+          "rich"
+        ],
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "4f5e4c6d26a9e140454baa1615fd54dbf1091905b1b71e13192c8fda63d19524",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "smpte",
+          "silent",
+          "slow"
+        ],
+        "history": [
+          "import_midi",
+          "publish"
+        ],
+        "result": {
+          "frames_touched": 317,
+          "notes_imported": 12,
+          "ok": true
+        }
+      },
+      "state_blake3": "111c900fd1c2e4308ee48da78dbe1ce94870e5738580adb5f1ec24dca714f263",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "smpte",
+          "silent",
+          "slow"
+        ],
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "111c900fd1c2e4308ee48da78dbe1ce94870e5738580adb5f1ec24dca714f263",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "smpte",
+          "silent"
+        ],
+        "history": [
+          "import_midi",
+          "publish"
+        ],
+        "result": {
+          "frames_touched": 187,
+          "notes_imported": 2,
+          "ok": true
+        }
+      },
+      "state_blake3": "a584da1452bc36a7d3606fe8b958d4ef676b8b7d4b40aa9c175d7a99825bc645",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "smpte",
+          "silent",
+          "rich"
+        ],
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "a584da1452bc36a7d3606fe8b958d4ef676b8b7d4b40aa9c175d7a99825bc645",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "smpte",
+          "silent"
+        ],
+        "history": [
+          "import_midi",
+          "publish"
+        ],
+        "result": {
+          "frames_touched": 317,
+          "notes_imported": 12,
+          "ok": true
+        }
+      },
+      "state_blake3": "111c900fd1c2e4308ee48da78dbe1ce94870e5738580adb5f1ec24dca714f263",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "smpte",
+          "silent",
+          "rich2"
+        ],
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "111c900fd1c2e4308ee48da78dbe1ce94870e5738580adb5f1ec24dca714f263",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "smpte",
+          "silent"
+        ],
+        "history": [
+          "import_midi",
+          "publish"
+        ],
+        "result": {
+          "frames_touched": 317,
+          "notes_imported": 12,
+          "ok": true
+        }
+      },
+      "state_blake3": "60ac1e04436538fb21eb9ab2b7e552bff5ce0cb7743604ee0efa1312819040b1",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "smpte",
+          "silent"
+        ],
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "fdfb89f940d0578f3345b380dddda6adc470510522a972e26fdbf66ecebbe1cb",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "silent",
+          "smpte"
+        ],
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "fdfb89f940d0578f3345b380dddda6adc470510522a972e26fdbf66ecebbe1cb",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "silent"
+        ],
+        "history": [
+          "import_midi",
+          "publish"
+        ],
+        "result": {
+          "frames_touched": 8,
+          "notes_imported": 2,
+          "ok": true
+        }
+      },
+      "state_blake3": "5f529701311972bd872ac39c48f64d50e97b365f8e0d2e20bf03d58a8f2bd7a0",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "silent",
+          "smpte"
+        ],
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "5f529701311972bd872ac39c48f64d50e97b365f8e0d2e20bf03d58a8f2bd7a0",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "silent"
+        ],
+        "history": [
+          "import_midi",
+          "publish"
+        ],
+        "result": {
+          "frames_touched": 90,
+          "notes_imported": 2,
+          "ok": true
+        }
+      },
+      "state_blake3": "2b49418cb0ed08136c263a693cbd8909838d9cf053f00fc873d4cf98133f5072",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "silent",
+          "bend"
+        ],
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "2b49418cb0ed08136c263a693cbd8909838d9cf053f00fc873d4cf98133f5072",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "silent"
+        ],
+        "history": [
+          "import_midi",
+          "publish"
+        ],
+        "result": {
+          "frames_touched": 50,
+          "notes_imported": 3,
+          "ok": true
+        }
+      },
+      "state_blake3": "5305bb99cd36fd65f2b3a6d1865605a32e34651fa84a14e4bc10ce57ce46fe88",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "silent",
+          "bend"
+        ],
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "5305bb99cd36fd65f2b3a6d1865605a32e34651fa84a14e4bc10ce57ce46fe88",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "silent"
+        ],
+        "history": [
+          "import_midi",
+          "publish"
+        ],
+        "result": {
+          "frames_touched": 125,
+          "notes_imported": 3,
+          "ok": true
+        }
+      },
+      "state_blake3": "f73cabf8f70e704f201e323a7d4567d5f229e04b48cc7e5a7f6564c29a90019f",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "silent",
+          "bend"
+        ],
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "f73cabf8f70e704f201e323a7d4567d5f229e04b48cc7e5a7f6564c29a90019f",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "silent",
+          "bend"
+        ],
+        "history": [
+          "import_midi"
+        ],
+        "result": {
+          "error": "no_frames_touched",
+          "ok": false
+        }
+      },
+      "state_blake3": "f73cabf8f70e704f201e323a7d4567d5f229e04b48cc7e5a7f6564c29a90019f",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "silent",
+          "bend"
+        ],
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "34cb8361641c646ca019f2b4610e4cb85dcf1c78afa2adbd476045a649bb200e",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "silent",
+          "bend"
+        ],
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "eacc72f77f4f373e9b8453486a5a94d85bd97b0989642795831b25a68aff453e",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "silent",
+          "bend"
+        ],
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "eacc72f77f4f373e9b8453486a5a94d85bd97b0989642795831b25a68aff453e",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "silent"
+        ],
+        "history": [
+          "import_midi",
+          "publish"
+        ],
+        "result": {
+          "frames_touched": 125,
+          "notes_imported": 6,
+          "ok": true
+        }
+      },
+      "state_blake3": "c29f584d28e76a6d67d009c38e116ac933e3de1ff9d88451b0e035fadf8b191e",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "silent",
+          "late"
+        ],
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "c29f584d28e76a6d67d009c38e116ac933e3de1ff9d88451b0e035fadf8b191e",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "silent",
+          "late"
+        ],
+        "history": [],
+        "result": {
+          "has_bpm": true,
+          "has_key_signature": false,
+          "has_time_signature": false,
+          "initial_bpm": 100.0,
+          "key_signature_count": 0,
+          "ok": true,
+          "tempo_point_count": 1,
+          "time_signature_count": 0,
+          "tracks": [
+            {
+              "channel_mask": 1,
+              "has_cc": false,
+              "has_pitch_bend": false,
+              "has_sysex": false,
+              "index": 1,
+              "key_signature_count": 0,
+              "length_sec": 3.4999999999999996,
+              "max_note": 70,
+              "min_note": 50,
+              "name": "MIDI",
+              "note_count": 4,
+              "program": null,
+              "tempo_event_count": 1,
+              "time_signature_count": 0
+            }
+          ]
+        }
+      },
+      "state_blake3": "c29f584d28e76a6d67d009c38e116ac933e3de1ff9d88451b0e035fadf8b191e",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "silent",
+          "late"
+        ],
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "338ef9669387225395c1ad0fa0246836396178336e32e84c0ad475c002e9a257",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "silent"
+        ],
+        "history": [
+          "import_midi",
+          "publish"
+        ],
+        "result": {
+          "frames_touched": 260,
+          "notes_imported": 4,
+          "ok": true
+        }
+      },
+      "state_blake3": "b4bd0b3731bf45f6885ead7606e00ee69f72cd4db5e624769f0069bf4217e8e1",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "silent",
+          "late"
+        ],
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "b4bd0b3731bf45f6885ead7606e00ee69f72cd4db5e624769f0069bf4217e8e1",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "silent",
+          "late"
+        ],
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "d3f9070e6992337c4c8b10d50f062d0c773252381f56e0e99abb50043d6c561d",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "silent"
+        ],
+        "history": [
+          "import_midi",
+          "publish"
+        ],
+        "result": {
+          "frames_touched": 260,
+          "notes_imported": 4,
+          "ok": true
+        }
+      },
+      "state_blake3": "a178c1f8d14ff800cfd45be1e02e8aa74ebf58bc49de60ab3b3d728acae6e33f",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "silent",
+          "late"
+        ],
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "a178c1f8d14ff800cfd45be1e02e8aa74ebf58bc49de60ab3b3d728acae6e33f",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "silent",
+          "late"
+        ],
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "752cffe7a29e443db21540ebdce8190cf892930385c1b5769691382c5541baf8",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "silent"
+        ],
+        "history": [
+          "import_midi",
+          "publish"
+        ],
+        "result": {
+          "frames_touched": 20,
+          "notes_imported": 4,
+          "ok": true
+        }
+      },
+      "state_blake3": "0a87dd0a9424514f5329d5c8843dfbea81129d84f92920310c79cf42e60ca59d",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "silent",
+          "late"
+        ],
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "0a87dd0a9424514f5329d5c8843dfbea81129d84f92920310c79cf42e60ca59d",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "silent"
+        ],
+        "history": [
+          "import_midi",
+          "publish"
+        ],
+        "result": {
+          "frames_touched": 260,
+          "notes_imported": 4,
+          "ok": true
+        }
+      },
+      "state_blake3": "20d7f40034c96845544b540d0c2bbd32ca9a390e8d6ce00405a09bcd1b0696df",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "silent",
+          "late"
+        ],
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "20d7f40034c96845544b540d0c2bbd32ca9a390e8d6ce00405a09bcd1b0696df",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "silent"
+        ],
+        "history": [
+          "import_midi",
+          "publish"
+        ],
+        "result": {
+          "frames_touched": 260,
+          "notes_imported": 4,
+          "ok": true
+        }
+      },
+      "state_blake3": "d71672ae3bad56c7352b20e1aa54af4efa89341133712b02247196cc9959a30a",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "silent"
+        ],
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "0983ea0deac3d0ab0f5a0d084307795347031e620797dc250170478c0a49125d",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "silent"
+        ],
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "ec6b205a7a988960fff433a9a9c91b57cdc55235a6a8a50d378858cfa359ac9a",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "silent",
+          "late"
+        ],
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "ec6b205a7a988960fff433a9a9c91b57cdc55235a6a8a50d378858cfa359ac9a",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "silent"
+        ],
+        "history": [
+          "import_midi",
+          "publish"
+        ],
+        "result": {
+          "frames_touched": 100,
+          "notes_imported": 4,
+          "ok": true
+        }
+      },
+      "state_blake3": "3c5eeac9450f92798cdeca98019f016e86eb8e7ea168d4f4e1cefed97d5957b4",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "silent"
+        ],
+        "history": [],
+        "result": 12800
+      },
+      "state_blake3": "3c5eeac9450f92798cdeca98019f016e86eb8e7ea168d4f4e1cefed97d5957b4",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "silent"
+        ],
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "a9b9c32c567bda7575fecda96857081f3be3ba031b4e6dc9638f28428670f50b",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "silent",
+          "late"
+        ],
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "a9b9c32c567bda7575fecda96857081f3be3ba031b4e6dc9638f28428670f50b",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "silent"
+        ],
+        "history": [
+          "import_midi",
+          "publish"
+        ],
+        "result": {
+          "frames_touched": 40,
+          "notes_imported": 4,
+          "ok": true
+        }
+      },
+      "state_blake3": "06c2b049b2bb7bff3f7c4d53139c33a0b23293b8f7b99c0085d6348faf8cfa97",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "silent",
+          "g0"
+        ],
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "06c2b049b2bb7bff3f7c4d53139c33a0b23293b8f7b99c0085d6348faf8cfa97",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "silent",
+          "g0",
+          "g1"
+        ],
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "06c2b049b2bb7bff3f7c4d53139c33a0b23293b8f7b99c0085d6348faf8cfa97",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "silent",
+          "g0",
+          "g1",
+          "g2"
+        ],
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "06c2b049b2bb7bff3f7c4d53139c33a0b23293b8f7b99c0085d6348faf8cfa97",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "silent",
+          "g0",
+          "g1",
+          "g2",
+          "g3"
+        ],
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "06c2b049b2bb7bff3f7c4d53139c33a0b23293b8f7b99c0085d6348faf8cfa97",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "silent",
+          "g0",
+          "g1",
+          "g2",
+          "g3",
+          "g4"
+        ],
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "06c2b049b2bb7bff3f7c4d53139c33a0b23293b8f7b99c0085d6348faf8cfa97",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "silent",
+          "g0",
+          "g1",
+          "g2",
+          "g3",
+          "g4",
+          "g5"
+        ],
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "06c2b049b2bb7bff3f7c4d53139c33a0b23293b8f7b99c0085d6348faf8cfa97",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "silent",
+          "g0",
+          "g1",
+          "g2",
+          "g3",
+          "g4",
+          "g5",
+          "g6"
+        ],
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "06c2b049b2bb7bff3f7c4d53139c33a0b23293b8f7b99c0085d6348faf8cfa97",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "silent",
+          "g0",
+          "g1",
+          "g2",
+          "g3",
+          "g4",
+          "g5",
+          "g6",
+          "g7"
+        ],
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "06c2b049b2bb7bff3f7c4d53139c33a0b23293b8f7b99c0085d6348faf8cfa97",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "silent",
+          "g0",
+          "g1",
+          "g2",
+          "g3",
+          "g4",
+          "g5",
+          "g6",
+          "g7",
+          "g8"
+        ],
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "06c2b049b2bb7bff3f7c4d53139c33a0b23293b8f7b99c0085d6348faf8cfa97",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "silent",
+          "g0",
+          "g1",
+          "g2",
+          "g3",
+          "g4",
+          "g5",
+          "g6",
+          "g7",
+          "g8",
+          "g9"
+        ],
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "06c2b049b2bb7bff3f7c4d53139c33a0b23293b8f7b99c0085d6348faf8cfa97",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "silent",
+          "g0",
+          "g1",
+          "g2",
+          "g3",
+          "g4",
+          "g5",
+          "g6",
+          "g7",
+          "g8",
+          "g9",
+          "g10"
+        ],
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "06c2b049b2bb7bff3f7c4d53139c33a0b23293b8f7b99c0085d6348faf8cfa97",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "silent",
+          "g0",
+          "g1",
+          "g2",
+          "g3",
+          "g4",
+          "g5",
+          "g6",
+          "g7",
+          "g8",
+          "g9",
+          "g10",
+          "g11"
+        ],
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "06c2b049b2bb7bff3f7c4d53139c33a0b23293b8f7b99c0085d6348faf8cfa97",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "silent",
+          "g0",
+          "g1",
+          "g2",
+          "g3",
+          "g4",
+          "g5",
+          "g6",
+          "g7",
+          "g8",
+          "g9",
+          "g10",
+          "g11",
+          "g12"
+        ],
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "06c2b049b2bb7bff3f7c4d53139c33a0b23293b8f7b99c0085d6348faf8cfa97",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "7e1e10a783f0ca85",
+          "silent",
+          "g0",
+          "g1",
+          "g2",
+          "g3",
+          "g4",
+          "g5",
+          "g6",
+          "g7",
+          "g8",
+          "g9",
+          "g10",
+          "g11",
+          "g12",
+          "g13"
+        ],
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "06c2b049b2bb7bff3f7c4d53139c33a0b23293b8f7b99c0085d6348faf8cfa97",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "silent",
+          "g0",
+          "g1",
+          "g2",
+          "g3",
+          "g4",
+          "g5",
+          "g6",
+          "g7",
+          "g8",
+          "g9",
+          "g10",
+          "g11",
+          "g12",
+          "g13",
+          "g14"
+        ],
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "06c2b049b2bb7bff3f7c4d53139c33a0b23293b8f7b99c0085d6348faf8cfa97",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "g0",
+          "g1",
+          "g2",
+          "g3",
+          "g4",
+          "g5",
+          "g6",
+          "g7",
+          "g8",
+          "g9",
+          "g10",
+          "g11",
+          "g12",
+          "g13",
+          "g14",
+          "g15"
+        ],
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "06c2b049b2bb7bff3f7c4d53139c33a0b23293b8f7b99c0085d6348faf8cfa97",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "g1",
+          "g2",
+          "g3",
+          "g4",
+          "g5",
+          "g6",
+          "g7",
+          "g8",
+          "g9",
+          "g10",
+          "g11",
+          "g12",
+          "g13",
+          "g14",
+          "g15",
+          "g16"
+        ],
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "06c2b049b2bb7bff3f7c4d53139c33a0b23293b8f7b99c0085d6348faf8cfa97",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "g1",
+          "g2",
+          "g3",
+          "g4",
+          "g6",
+          "g7",
+          "g8",
+          "g9",
+          "g10",
+          "g11",
+          "g12",
+          "g13",
+          "g14",
+          "g15",
+          "g16",
+          "g5"
+        ],
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "06c2b049b2bb7bff3f7c4d53139c33a0b23293b8f7b99c0085d6348faf8cfa97",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "g1",
+          "g2",
+          "g3",
+          "g4",
+          "g6",
+          "g7",
+          "g8",
+          "g9",
+          "g10",
+          "g11",
+          "g12",
+          "g13",
+          "g14",
+          "g15",
+          "g16",
+          "g5"
+        ],
+        "history": [],
+        "result": {
+          "error": "midi_clipboard_guid_not_found",
+          "ok": false
+        }
+      },
+      "state_blake3": "06c2b049b2bb7bff3f7c4d53139c33a0b23293b8f7b99c0085d6348faf8cfa97",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "g1",
+          "g2",
+          "g3",
+          "g4",
+          "g6",
+          "g7",
+          "g8",
+          "g9",
+          "g10",
+          "g11",
+          "g12",
+          "g13",
+          "g14",
+          "g15",
+          "g16",
+          "g5"
+        ],
+        "history": [],
+        "result": {
+          "has_bpm": false,
+          "has_key_signature": false,
+          "has_time_signature": false,
+          "initial_bpm": 120.0,
+          "key_signature_count": 0,
+          "ok": true,
+          "tempo_point_count": 1,
+          "time_signature_count": 0,
+          "tracks": [
+            {
+              "channel_mask": 1,
+              "has_cc": false,
+              "has_pitch_bend": false,
+              "has_sysex": false,
+              "index": 0,
+              "key_signature_count": 0,
+              "length_sec": 1.25,
+              "max_note": 67,
+              "min_note": 60,
+              "name": "",
+              "note_count": 2,
+              "program": null,
+              "tempo_event_count": 1,
+              "time_signature_count": 0
+            }
+          ]
+        }
+      },
+      "state_blake3": "06c2b049b2bb7bff3f7c4d53139c33a0b23293b8f7b99c0085d6348faf8cfa97",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "g1",
+          "g2",
+          "g3",
+          "g4",
+          "g6",
+          "g7",
+          "g8",
+          "g9",
+          "g10",
+          "g11",
+          "g12",
+          "g13",
+          "g14",
+          "g15",
+          "g16",
+          "g5"
+        ],
+        "history": [],
+        "result": {
+          "has_bpm": true,
+          "has_key_signature": true,
+          "has_time_signature": true,
+          "initial_bpm": 120.0,
+          "key_signature_count": 1,
+          "ok": true,
+          "tempo_point_count": 2,
+          "time_signature_count": 2,
+          "tracks": [
+            {
+              "channel_mask": 2,
+              "has_cc": true,
+              "has_pitch_bend": true,
+              "has_sysex": true,
+              "index": 1,
+              "key_signature_count": 1,
+              "length_sec": 1.19375,
+              "max_note": 84,
+              "min_note": 60,
+              "name": "  Lead� ",
+              "note_count": 9,
+              "program": 5,
+              "tempo_event_count": 2,
+              "time_signature_count": 2
+            },
+            {
+              "channel_mask": 4,
+              "has_cc": false,
+              "has_pitch_bend": false,
+              "has_sysex": false,
+              "index": 2,
+              "key_signature_count": 1,
+              "length_sec": 0.6041666666666666,
+              "max_note": 52,
+              "min_note": 48,
+              "name": "Second",
+              "note_count": 3,
+              "program": null,
+              "tempo_event_count": 2,
+              "time_signature_count": 2
+            }
+          ]
+        }
+      },
+      "state_blake3": "06c2b049b2bb7bff3f7c4d53139c33a0b23293b8f7b99c0085d6348faf8cfa97",
+      "summary": null
+    }
+  ]
+}

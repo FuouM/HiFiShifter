@@ -21,7 +21,10 @@ import {
 import {
     bool,
     index,
+    num,
     optionalBools,
+    optionalIndices,
+    requireIndices,
     requireFloats,
     requireIndex,
     requireNumber,
@@ -40,6 +43,7 @@ import * as edit from "./editCommands.ts";
 import * as interchange from "./interchangeCommands.ts";
 import * as clipboard from "./timelineClipboardCommands.ts";
 import * as vsPaste from "./vocalshifterPasteCommands.ts";
+import * as midiFiles from "./midiFileCommands.ts";
 import type { Session } from "./session.ts";
 
 export type { CommandArgs } from "./args.ts";
@@ -286,4 +290,42 @@ export const COMMAND_HANDLERS: Record<string, CommandHandler> = {
 
     // Stage E5d: the VocalShifter clipboard (vocalshifterPasteCommands.ts).
     paste_vocalshifter_clipboard: (s, args) => vsPaste.pasteVocalShifterClipboard(s, args),
+
+    // Stage E7b: MIDI files and the MIDI clipboard (midiFileCommands.ts).
+    get_midi_tracks: (s, args) =>
+        midiFiles.getMidiTracks(s, requireString(args, "midiPath"), str(args?.clipboardGuid)),
+    read_midi_clipboard_to_memory: (s) => midiFiles.readMidiClipboardToMemory(s),
+    import_midi_to_pitch: (s, args) =>
+        midiFiles.importMidiToPitch(s, {
+            midiPath: requireString(args, "midiPath"),
+            trackIndices: requireIndices(args, "trackIndices"),
+            selectionRanges: vsPaste.selectionRanges(args?.selectionRanges),
+            fillGaps: bool(args?.fillGaps),
+            noteBpmMode: str(args?.noteBpmMode),
+            specifiedBpm: num(args?.specifiedBpm),
+            importMidiBpmAsProject: bool(args?.importMidiBpmAsProject),
+            clipboardGuid: str(args?.clipboardGuid),
+            closeLeadingGap: bool(args?.closeLeadingGap),
+        }),
+    read_midi_file_notes: (s, args) =>
+        midiFiles.readMidiFileNotes(s, requireString(args, "path"), num(args?.fallbackBpm)),
+    read_midi_file_summary: (s, args) =>
+        midiFiles.readMidiFileSummary(s, requireString(args, "path"), num(args?.fallbackBpm)),
+    export_midi_take: (s, args) =>
+        midiFiles.exportMidiTake(
+            s,
+            requireString(args, "clipId"),
+            requireString(args, "outputPath"),
+            optionalIndices(args, "noteIndices"),
+        ),
+    copy_midi_take: (s, args) =>
+        midiFiles.copyMidiTake(s, requireString(args, "clipId"), str(args?.takeId)),
+    copy_midi_notes: (s, args) =>
+        midiFiles.copyMidiNotes(
+            s,
+            requireString(args, "clipId"),
+            str(args?.takeId),
+            requireIndices(args, "indices"),
+        ),
+    paste_midi_notes: (s, args) => midiFiles.pasteMidiNotes(s, num(args?.fallbackBpm)),
 };
