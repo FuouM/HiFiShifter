@@ -33,7 +33,7 @@ fn local_base() -> Option<PathBuf> {
 
 // Android is excluded: it uses the `TMPDIR` anchor (see `android_sandbox`) and would get a
 // "function is never used" warning.
-#[cfg(all(not(windows), not(target_os = "android")))]
+#[cfg(all(not(windows), not(target_os = "android"), not(target_family = "wasm")))]
 fn home_dir() -> Option<PathBuf> {
     std::env::var_os("HOME").map(PathBuf::from)
 }
@@ -190,6 +190,11 @@ pub fn config_dir() -> Option<PathBuf> {
     {
         Some(xdg_base("XDG_CONFIG_HOME", ".config")?.join(PRODUCT_DIR))
     }
+    // wasm32 has no per-user directories: the TS backend owns storage.
+    #[cfg(target_family = "wasm")]
+    {
+        None
+    }
 }
 
 /// Local data directory (PCM staging, captures, transfers, the plugin notepad ...). Never
@@ -229,6 +234,11 @@ pub fn local_data_dir() -> Option<PathBuf> {
     {
         Some(xdg_base("XDG_DATA_HOME", ".local/share")?.join(PRODUCT_DIR))
     }
+    // wasm32 has no per-user directories: the TS backend owns storage.
+    #[cfg(target_family = "wasm")]
+    {
+        None
+    }
 }
 
 /// Cache directory (waveform peaks, whole-clip rendered PCM): derived data, safe to delete.
@@ -260,6 +270,11 @@ pub fn cache_dir() -> Option<PathBuf> {
     ))]
     {
         Some(xdg_base("XDG_CACHE_HOME", ".cache")?.join(PRODUCT_DIR))
+    }
+    // wasm32 has no per-user directories: the TS backend owns storage.
+    #[cfg(target_family = "wasm")]
+    {
+        None
     }
 }
 
@@ -299,6 +314,11 @@ pub fn log_dir() -> Option<PathBuf> {
                 .join(PRODUCT_DIR)
                 .join("logs"),
         )
+    }
+    // wasm32 has no per-user directories: the TS backend owns storage.
+    #[cfg(target_family = "wasm")]
+    {
+        None
     }
 }
 
@@ -356,6 +376,11 @@ pub fn shared_data_dirs() -> Vec<PathBuf> {
         dirs.push(PathBuf::from("/usr/local/share").join(PRODUCT_DIR));
         dirs.push(PathBuf::from("/usr/share").join(PRODUCT_DIR));
         dirs
+    }
+    // wasm32 has no per-user directories: the TS backend owns storage.
+    #[cfg(target_family = "wasm")]
+    {
+        Vec::new()
     }
 }
 

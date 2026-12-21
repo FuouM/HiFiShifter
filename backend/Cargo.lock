@@ -2163,6 +2163,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "hifishifter-dsp-wasm"
+version = "0.2.0-beta"
+dependencies = [
+ "hifishifter-kernel",
+ "serde_json",
+]
+
+[[package]]
 name = "hifishifter-host-link"
 version = "0.2.0-beta"
 dependencies = [

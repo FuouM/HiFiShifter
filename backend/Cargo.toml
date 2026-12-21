@@ -11,6 +11,7 @@ resolver = "2"
 members = [
     "src-tauri",
     "hifishifter-kernel",
+    "hifishifter-dsp-wasm",
     "hifishifter-plugin",
     "hifishifter-plugin-core",
     "hifishifter-ara",

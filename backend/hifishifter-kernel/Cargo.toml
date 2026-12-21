@@ -26,8 +26,6 @@ chrono.workspace = true
 hound.workspace = true
 arc-swap.workspace = true
 symphonia.workspace = true
-symphonia-adapter-fdk-aac.workspace = true
-symphonia-adapter-libopus.workspace = true
 blake3.workspace = true
 rayon = "1.7"
 encoding_rs.workspace = true
@@ -75,6 +73,18 @@ soundtouch = []
 # ── ONNX Runtime 的平台差异 ──────────────────────────────────────────────────
 # 与 app 的 Cargo.toml 逐字一致：两边各自声明同一份 spec，cargo 会做特性统一，
 # 结果与搬迁前相同。注释见 app 的 Cargo.toml（GPU 策略：Windows→DirectML 等）。
+
+# AAC / Opus decoders wrap C libraries (fdk-aac, libopus) whose build scripts cannot target
+# wasm32. Native builds keep them exactly as before; the wasm32 DSP build (TS port, see
+# docs/plans/2026-12-20-ts-port.md) leaves decoding to the TS side.
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+symphonia-adapter-fdk-aac.workspace = true
+symphonia-adapter-libopus.workspace = true
+
+# wasm32 has no OS randomness for `Uuid::new_v4`; `js` takes it from `crypto.getRandomValues`
+# (WASI builds get it from `random_get`).
+[target.'cfg(target_family = "wasm")'.dependencies]
+uuid = { workspace = true, features = ["js"] }
 
 # `render_cache::available_disk_bytes` 在 `#[cfg(unix)]` 下用 `libc::statvfs`
 # 取可用磁盘空间。此前 kernel 从未声明 libc —— 内核搬进本 crate（88dfa760）

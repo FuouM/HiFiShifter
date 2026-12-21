@@ -26,7 +26,13 @@ pub enum ReversePolicy {
 }
 
 /// Cumulative byte cap for host PCM. A sanity line, not a transport limit (see design notes).
-pub const MAX_HOST_PCM_BYTES: usize = 16 * 1024 * 1024 * 1024;
+/// 16 GiB on 64-bit targets; 2 GiB on 32-bit ones (wasm32), where 16 GiB does not fit in
+/// `usize` and a wasm32 memory tops out at 4 GiB.
+pub const MAX_HOST_PCM_BYTES: usize = if usize::BITS >= 64 {
+    (16u64 * 1024 * 1024 * 1024) as usize
+} else {
+    1 << 31
+};
 
 /// After all source/geometry checks pass, writes WAVs used only for waveform and analysis and
 /// returns a path -> host ID reverse map. Audio rendering still injects ARA-authorized PCM;
