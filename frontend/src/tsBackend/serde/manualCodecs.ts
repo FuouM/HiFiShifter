@@ -18,6 +18,7 @@ import type {
     UserParamBlock,
     UserParamBlockWire,
 } from "./kernelSchema.gen.ts";
+import { SETTINGS_DEFAULTS } from "./settingsDefaults.ts";
 
 /** `PitchSourceOptions::default()` (midi_take.rs). */
 export function defaultPitchSourceOptions(): PitchSourceOptions {
@@ -38,6 +39,7 @@ export const MANUAL_DEFAULTS: Record<string, () => unknown> = {
     PitchSourceOptions: (): PitchSourceOptions => defaultPitchSourceOptions(),
     /** `ParamBlockEditSet::default()` (param_blocks/types.rs). */
     ParamBlockEditSet: (): ParamBlockEditSet => ({ schema_version: 2, revision: 0, blocks: [] }),
+    ...SETTINGS_DEFAULTS,
 };
 
 function sameOptions(a: PitchSourceOptions, b: PitchSourceOptions): boolean {

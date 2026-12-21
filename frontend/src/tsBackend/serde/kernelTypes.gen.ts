@@ -124,6 +124,17 @@ export interface CreateClipsBulkPayload {
     select_created_clips: boolean;
 }
 
+/** `config/store.rs` */
+export interface AppConfig {
+    recent: Array<string>;
+    ui: UiSettings;
+    export: ExportSettings;
+    auto_backup: AutoBackupSettings;
+    recording: RecordingSettings;
+    window: WindowState;
+    frontend_prefs: Record<string, string>;
+}
+
 /** `midi_edit.rs` */
 export interface MidiEditPatch {
     expected_hash: string;
@@ -368,6 +379,167 @@ export interface CreateClipTemplatePayload {
     linked_params: LinkedParamCurvesPayload | null;
     midi_note_data: Array<MidiNoteEvent> | null;
     midi_fill_gaps: boolean | null;
+}
+
+/** `config/ui_settings.rs` */
+export interface UiSettings {
+    auto_crossfade: boolean;
+    show_all_takes: boolean;
+    split_transition_enabled: boolean;
+    split_transition_mode: string;
+    split_transition_duration_unit: string;
+    split_transition_duration_sec: number;
+    split_transition_duration_percent: number;
+    split_transition_curve: string;
+    split_transition_overlap_crossfade: string;
+    snap_enabled: boolean;
+    grid_size: string;
+    timeline_snap: TimelineSnapSettings;
+    midi_editor: MidiEditorSettings;
+    tempo_map_visible: boolean;
+    primary_time_unit: string;
+    secondary_time_unit: string;
+    ruler_label_spacing_px: number;
+    show_playhead_time_in_track_header: boolean;
+    playhead_time_placement: string | null;
+    param_editor_sync_timeline: boolean;
+    param_editor_timeline_click_select_track: boolean;
+    pitch_snap: boolean;
+    pitch_snap_unit: string;
+    pitch_snap_tolerance_cents: number;
+    pitch_snap_scale: string;
+    param_block_follow_pitch: boolean;
+    param_blocks_visible: boolean;
+    playhead_zoom: boolean;
+    auto_scroll: boolean;
+    auto_scroll_mode: string;
+    param_editor_seek_playhead: boolean;
+    show_clipboard_preview: boolean;
+    show_param_value_popup: boolean;
+    show_clip_pitch_overlay: boolean;
+    reaper_auto_take_pitch_write: boolean;
+    param_axis_units: Record<string, string>;
+    param_axis_directions: Record<string, string>;
+    lock_param_lines: boolean;
+    metronome_enabled: boolean;
+    metronome_gain: number;
+    metronome_mode: string;
+    metronome_accent: boolean;
+    metronome_sound: string;
+    silence_detect_options: SilenceDetectSettings;
+    search: SearchSettings;
+    file_browser: FileBrowserViewSettings;
+    file_browser_favorites: Array<string>;
+    folder_import: FolderImportSettings;
+    quick_search_auto_normalize: boolean;
+    save_undo_history_by_default: boolean;
+    visible_reference_root_track_ids: Array<string>;
+    default_stretch_algorithm: UserStretchAlgorithm;
+    default_hifigan_mel_stretch: boolean;
+    drag_direction: string;
+    select_drag_direction: string;
+    draw_drag_direction: string;
+    line_vibrato_drag_direction: string;
+    param_editor_tool: string | null;
+    param_editor_selection_mode: string | null;
+    smoothness_percent: number;
+    scale_highlight_mode: string;
+    custom_scale_presets: Array<CustomScale>;
+    vibrato_presets: Array<VibratoPreset>;
+    active_vibrato_preset_id: string | null;
+    disabled_vibrato_preset_ids: Array<string>;
+    builtin_vibrato_preset_order: Array<string>;
+    ignore_grouping: boolean;
+    ripple_enabled: boolean | null;
+    ripple_mode: string;
+    midi_import_position: string;
+    midi_fill_gaps: boolean;
+    midi_multi_track_merge: boolean;
+    midi_import_bpm_as_project: boolean;
+    midi_note_bpm_mode: string;
+    midi_specified_bpm: number | null;
+    midi_close_leading_gap: boolean;
+    midi_import_target_menu: string;
+    midi_import_target_drag_drop: string;
+    midi_import_target_param_editor: string;
+    midi_import_target_reaper_clipboard: string;
+    midi_import_as_tempo_map: boolean;
+    midi_import_tempo_map_tempo: boolean;
+    midi_import_tempo_map_time_signature: boolean;
+    midi_import_tempo_map_key_signature: boolean;
+    ort_ep: string;
+    ort_device_key: string | null;
+    gpu_device_id: number;
+    auto_background_render: boolean;
+    auto_reload_modified_media: boolean;
+    loop_new_clips: boolean;
+    sync_edits_across_takes: boolean;
+    render_cache: RenderCacheSettings;
+    channel_import_policy: ChannelImportPolicy;
+    unvoiced_pitch_policy: string;
+    notebook: unknown;
+    dock: unknown;
+    dock_plugin: unknown;
+    dock_mobile: unknown;
+    plugin_musical_context: PluginMusicalContext;
+    pen_input: unknown;
+}
+
+/** `config/settings/export.rs` */
+export interface ExportSettings {
+    project_output_dir: string | null;
+    project_file_name: string | null;
+    separated_output_dir: string | null;
+    separated_file_name_pattern: string | null;
+    sample_rate: number;
+    bit_depth: number;
+    format: string | null;
+    channel_mode: string | null;
+    dither: string | null;
+    mp3_mode: string | null;
+    mp3_bitrate_kbps: number | null;
+    mp3_vbr_quality_index: number | null;
+    mp3_tags: Mp3Tags | null;
+    flac_bit_depth: string | null;
+    flac_compression_level: number | null;
+}
+
+/** `config/settings/auto_backup.rs` */
+export interface AutoBackupSettings {
+    save_on_save_enabled: boolean;
+    timed_backup_enabled: boolean;
+    timed_backup_interval_sec: number;
+    timed_backup_path_template: string;
+}
+
+/** `config/settings/recording.rs` */
+export interface RecordingSettings {
+    source_device: string;
+    capture_mode: string;
+    loopback_device: string;
+    capture_app_id: string;
+    capture_app_name: string;
+    capture_app_process: string;
+    sample_rate: number;
+    bit_depth: number;
+    channels: number;
+    input_gain_db: number;
+    monitor_enabled: boolean;
+    monitor_gain_db: number;
+    countdown_sec: number;
+    auto_normalize: boolean;
+    auto_stop_at_selection_end: boolean;
+    path_template: string;
+}
+
+/** `config/window_state.rs` */
+export interface WindowState {
+    x: number | null;
+    y: number | null;
+    width: number | null;
+    height: number | null;
+    maximized: boolean | null;
+    fullscreen: boolean | null;
 }
 
 /** `midi_edit.rs` */
@@ -636,6 +808,187 @@ export interface MidiPitchReferencePayload {
     source_name: string | null;
 }
 
+/** `config/settings/timeline_snap.rs` */
+export interface TimelineSnapSettings {
+    grid_visible: boolean;
+    grid_min_spacing_px: number;
+    swing_enabled: boolean;
+    swing_percent: number;
+    adjust_clips_on_swing_change: boolean;
+    enabled: boolean;
+    snap_distance_px: number;
+    snap_relative_to_grid: boolean;
+    snap_highlight_enabled: boolean;
+    snap_clips_to_selection_markers_cursor: boolean;
+    snap_clips_to_grid: boolean;
+    snap_selection_to_selection_markers_cursor: boolean;
+    snap_selection_to_grid: boolean;
+    snap_cursor_to_selection_markers_cursor: boolean;
+    snap_cursor_to_grid: boolean;
+    snap_follows_grid_visibility: boolean;
+    snap_to_grid_any_distance: boolean;
+    use_independent_snap_spacing: boolean;
+    snap_spacing: string;
+    snap_spacing_min_px: number;
+    snap_clip_edges: boolean;
+    snap_clip_snap_offset: boolean;
+    snap_across_tracks: boolean;
+    snap_track_distance: number;
+    snap_razor_edits: boolean;
+    snap_to_project_sample_rate: boolean;
+    snap_clips_to_source_media: boolean;
+    force_selections_to_multiples: boolean;
+    selection_multiple: string;
+    double_click_midi_clip_opens_editor: boolean;
+    show_midi_notes_in_param_editor: boolean;
+    midi_pitch_snap_scope: string;
+    reaper_midi_import_pitch_source: boolean;
+    legacy_reaper_midi_import_role: string | null;
+}
+
+/** `config/settings/midi_editor.rs` */
+export interface MidiEditorSettings {
+    grid: string;
+    snap_enabled: boolean;
+    swing_enabled: boolean;
+    swing_percent: number;
+    note_length: string;
+    default_velocity: number;
+    default_channel: number;
+    show_ghosts: boolean;
+    follow_arrange_grid: boolean;
+    audition_enabled: boolean;
+    audition_while_editing: boolean;
+    follow_selection: boolean;
+    lanes: unknown | null;
+    lane_visible: boolean;
+    scale_snap: boolean;
+    highlight_take_diff: boolean;
+    note_color_mode: string;
+    note_labels: string;
+    last_audible_channels: number;
+    visible_channels: number;
+    preview_follows_channel_filter: boolean;
+    snap_targets: unknown | null;
+    ruler_unit: string;
+    palette_recent: Array<string>;
+    extra: Record<string, unknown>;
+}
+
+/** `config/settings/silence.rs` */
+export interface SilenceDetectSettings {
+    method: string;
+    threshold_db: number;
+    adaptive: boolean;
+    min_silence_ms: number;
+    min_sound_ms: number;
+    padding_ms: number;
+    cut_fade_ms: number;
+    action: string;
+    delete_silent_clips: boolean;
+    sync_all_takes: boolean;
+}
+
+/** `config/settings/search.rs` */
+export interface SearchSettings {
+    translit: boolean;
+    mode: string;
+    heteronym: boolean;
+    japanese_long_vowel: boolean;
+    korean_choseong: boolean;
+    show_match_reason: boolean;
+}
+
+/** `config/settings/file_browser.rs` */
+export interface FileBrowserViewSettings {
+    density: string;
+    sort_mode: string;
+    sort_descending: boolean;
+    folders_first: boolean;
+    show_hidden_files: boolean;
+    details_column: string;
+    show_path_hint: boolean;
+    media_only: boolean;
+    preview_on_click: boolean;
+    preview_on_navigate: boolean;
+    status_bar_visible: boolean;
+}
+
+/** `config/settings/file_browser.rs` */
+export interface FolderImportSettings {
+    mode: string;
+    recursive: boolean;
+    create_folder_tracks: boolean;
+}
+
+/** `vibrato.rs` */
+export interface VibratoPreset {
+    id: string;
+    name: string;
+    builtin: boolean;
+    cycle: unknown;
+    depth_cents: number;
+    rate_mode: string;
+    rate_hz: number;
+    cycles: number;
+    rate_ramp_end: number;
+    start_phase_deg: number;
+    attack_ms: number;
+    attack_curve: string;
+    release_ms: number;
+    release_curve: string;
+    depth_ramp: unknown;
+    align_cycles: boolean;
+    irregularity: number;
+    bias_cents: number;
+    baseline: string;
+    blend: number;
+}
+
+/** `config/settings/render_cache.rs` */
+export interface RenderCacheSettings {
+    enabled: boolean;
+    max_size_mb: number;
+    max_age_days: number;
+    min_clip_secs: number;
+    min_entry_kb: number;
+    max_entry_mb: number;
+    write_mode: string;
+    location: string;
+    custom_dir: string | null;
+    verify_checksum: boolean;
+    min_free_disk_mb: number;
+    show_hit_stats: boolean;
+    export_reuse_enabled: boolean;
+    policy_version: number;
+}
+
+/** `config/settings/channel_import.rs` */
+export interface ChannelImportPolicy {
+    mode: string;
+    window_sec: number;
+    window_count: number;
+    tolerance: number;
+    mono_target_mode: number;
+    tolerance_version: number;
+}
+
+/** `state/model/plugin_musical.rs` */
+export interface PluginMusicalContext {
+    base_scale: string;
+    use_custom_scale: boolean;
+    custom_scale: CustomScale | null;
+    scale_points: Array<PluginScalePoint>;
+}
+
+/** `encode/mod.rs` */
+export interface Mp3Tags {
+    title: string | null;
+    artist: string | null;
+    album: string | null;
+    comment: string | null;
+}
+
 /** `midi_edit.rs` */
 export interface MidiNoteUpdate {
     index: number;
@@ -783,6 +1136,14 @@ export interface GameBlockBaseline {
     algorithm_version: number;
     source_spans_sec: Array<SyllableSpan>;
     analyzed_window_sec: Array<number>;
+}
+
+/** `state/model/plugin_musical.rs` */
+export interface PluginScalePoint {
+    position_sec: number;
+    key: string | null;
+    name: string | null;
+    notes: Array<number> | null;
 }
 
 /** `midi_take.rs` */

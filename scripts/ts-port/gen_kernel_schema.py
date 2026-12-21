@@ -47,6 +47,8 @@ ROOTS = [
     "LinkedParamCurvesPayload",
     "DuplicateClipsBulkPayload",
     "CreateClipsBulkPayload",
+    # Settings (stage G).
+    "AppConfig",
     "MidiEditPatch",
     "MidiTakeSnapshot",
     "MidiTakeInit",
@@ -74,6 +76,19 @@ FROM_CONVERSIONS = {
 # Types with a hand-written `impl Default`; the TS defaults live in manualDefaults.ts and are
 # pinned against Rust by kernel/tests/ts_port_defaults.rs.
 MANUAL_DEFAULTS = {
+    "UiSettings",
+    "TimelineSnapSettings",
+    "SilenceDetectSettings",
+    "SearchSettings",
+    "RenderCacheSettings",
+    "RecordingSettings",
+    "PluginMusicalContext",
+    "MidiEditorSettings",
+    "FolderImportSettings",
+    "FileBrowserViewSettings",
+    "ExportSettings",
+    "ChannelImportPolicy",
+    "AutoBackupSettings",
     "MidiPreviewSettings",
     "PitchSourceOptions",
     "ParamBlockEditSet",
@@ -112,6 +127,91 @@ DEFAULT_FNS = {
     "default_preview_polyphony": "32",
     "default_pitch_bend_ranges": "Array.from({ length: 16 }, () => 2)",
     "default_true_value": "true",
+    # Settings (stage G).
+    "default_vibrato_attack_ms": "90",
+    "default_vibrato_baseline": "\"line\"",
+    "default_vibrato_curve": "\"exp\"",
+    "default_vibrato_cycles": "6",
+    "default_vibrato_hundred": "100",
+    "default_vibrato_one": "1",
+    "default_vibrato_rate_hz": "5.5",
+    "default_vibrato_rate_mode": "\"hz\"",
+    "default_vibrato_release_ms": "90",
+    "default_auto_scroll_mode": "\"scroll\"",
+    "default_channel_import_mode": "\"smart\"",
+    "default_channel_mask": "0xffff",
+    "default_detect_tolerance": "Math.fround(0.01)",
+    "default_detect_window_count": "12",
+    "default_detect_window_sec": "0.25",
+    "default_drag_direction": "\"y-only\"",
+    "default_draw_drag_direction": "\"free\"",
+    "default_export_bit_depth": "32",
+    "default_export_sample_rate": "48000",
+    "default_false_value": "false",
+    "default_file_browser_density": "\"compact\"",
+    "default_file_browser_details_column": "\"size\"",
+    "default_file_browser_sort_mode": "\"name\"",
+    "default_folder_import_mode": "\"across-tracks\"",
+    "default_grid_min_spacing_px": "8",
+    "default_hifigan_mel_stretch": "true",
+    "default_metronome_gain": "0.5",
+    "default_metronome_mode": "\"grid\"",
+    "default_metronome_sound": "\"click\"",
+    "default_midi_editor_grid": "\"1/16\"",
+    "default_midi_editor_velocity": "100",
+    "default_midi_import_position": "\"selection\"",
+    "default_midi_import_target_param_editor": "\"pitchParam\"",
+    "default_midi_import_target_timeline": "\"pitchRef\"",
+    "default_midi_note_bpm_mode": "\"midi\"",
+    "default_midi_note_color_mode": "\"channel\"",
+    "default_midi_note_labels": "\"both\"",
+    "default_midi_pitch_snap_scope": "\"root\"",
+    "default_midi_ruler_unit": "\"barBeats\"",
+    "default_midi_specified_bpm": "120",
+    "default_mono_target_mode": "2",
+    "default_ort_ep": "\"auto\"",
+    "default_pitch_snap_scale": "\"C\"",
+    "default_pitch_snap_unit": "\"semitone\"",
+    "default_primary_time_unit": "\"barBeats\"",
+    "default_reaper_midi_import_pitch_source": "true",
+    "default_recording_bit_depth": "24",
+    "default_recording_capture_mode": "\"device\"",
+    "default_recording_channels": "2",
+    "default_recording_gain_db": "0",
+    "default_recording_loopback_device": "\"default\"",
+    "default_recording_path_template": "\"<ProjectFolder>/HiFiShifter Record/%Y-%m-%d-%H-%M-%S.wav\"",
+    "default_recording_sample_rate": "48000",
+    "default_recording_source_device": "\"default\"",
+    "default_render_cache_location": "\"system\"",
+    "default_render_cache_max_age_days": "90",
+    "default_render_cache_max_entry_mb": "512",
+    "default_render_cache_max_size_mb": "4096",
+    "default_render_cache_min_clip_secs": "0",
+    "default_render_cache_min_entry_kb": "4",
+    "default_render_cache_min_free_disk_mb": "512",
+    "default_render_cache_write_mode": "\"manual\"",
+    "default_ripple_mode": "\"track\"",
+    "default_ruler_label_spacing_px": "110",
+    "default_scale_highlight_mode": "\"off\"",
+    "default_search_mode": "\"smart\"",
+    "default_secondary_time_unit": "\"clock\"",
+    "default_silence_action": "\"close\"",
+    "default_silence_cut_fade": "5",
+    "default_silence_method": "\"rms\"",
+    "default_silence_min_silence": "120",
+    "default_silence_padding": "10",
+    "default_silence_threshold": "-50",
+    "default_snap_distance_px": "4",
+    "default_split_transition_curve": "\"keep\"",
+    "default_split_transition_duration_percent": "1",
+    "default_split_transition_duration_sec": "0.01",
+    "default_split_transition_duration_unit": "\"seconds\"",
+    "default_split_transition_mode": "\"overlap\"",
+    "default_split_transition_overlap_crossfade": "\"auto\"",
+    "default_timed_backup_interval_sec": "300",
+    "default_timed_backup_path_template": "\"<ProjectFolder>/HiFiShifter Backup/<ProjectName>_%Y-%m-%d-%H-%M-%S.hshp\"",
+    "default_true": "true",
+    "default_unvoiced_pitch_policy": "\"bridge\"",
 }
 
 # Serde skip_serializing_if predicates -> name of a TS predicate in serde/runtime.ts.
@@ -398,6 +498,9 @@ def parse_type(ty: str) -> dict:
             return parse_type(args[0])
         if head in ("HashMap", "BTreeMap"):
             return {"t": "map", "of": parse_type(args[1]), "sorted": head == "BTreeMap"}
+        if head == "Map" and len(args) == 2 and args[1].split("::")[-1] == "Value":
+            # serde_json::Map without `preserve_order`: a BTreeMap of JSON values.
+            return {"t": "map", "of": {"t": "json"}, "sorted": True}
         if head in ("HashSet", "BTreeSet"):
             return {"t": "set", "of": parse_type(args[0]), "sorted": head == "BTreeSet"}
         raise SystemExit(f"unsupported generic type {ty}")
@@ -478,6 +581,12 @@ def field_schema(owner: str, f: Field, rename_all: str | None) -> dict:
             if fn not in DEFAULT_FNS:
                 raise SystemExit(f"{owner}.{f.name}: unknown default fn {fn!r}; add it to DEFAULT_FNS")
             out["default"] = {"k": "fn", "fn": fn}
+    if "flatten" in keys:
+        # Only the "keep unknown keys" form: a JSON map that takes every key the other fields
+        # don't, written back after them.
+        if t != {"t": "map", "of": {"t": "json"}, "sorted": True}:
+            raise SystemExit(f"{owner}.{f.name}: flatten is supported only on serde_json::Map")
+        out["flatten"] = True
     if "with" in keys:
         mod = vals["with"]
         if mod not in WITH_MODULES:
@@ -493,6 +602,7 @@ def field_schema(owner: str, f: Field, rename_all: str | None) -> dict:
         "skip_serializing_if",
         "default",
         "with",
+        "flatten",
     }:
         raise SystemExit(f"{owner}.{f.name}: unsupported serde field attribute {k!r}")
     return out

@@ -219,7 +219,12 @@ function decodeFields(
 ): Obj {
     const out: Obj = {};
     const known = new Set(opts.extraKeys ?? []);
+    let flatten: FieldSchema | null = null;
     for (const f of fields) {
+        if (f.flatten) {
+            flatten = f;
+            continue;
+        }
         if (f.skip || f.skipDe) {
             out[f.name] = missingField(owner, f, opts.containerDefault, path);
             continue;
@@ -232,10 +237,52 @@ function decodeFields(
                 ? missingField(owner, f, opts.containerDefault, `${path}.${f.key}`)
                 : decodeType(f.ty, obj[key], `${path}.${f.key}`);
     }
+    if (flatten !== null) {
+        // `#[serde(flatten)]` JSON map: every key the other fields didn't take.
+        const extra: Obj = {};
+        for (const k of Object.keys(obj)) if (!known.has(k)) extra[k] = wireToJson(obj[k]);
+        out[flatten.name] = extra;
+        return out;
+    }
     if (opts.denyUnknown) {
         const unknown = Object.keys(obj).find((k) => !known.has(k));
         if (unknown !== undefined) throw new SerdeError(path, `unknown field \`${unknown}\``);
     }
+    return out;
+}
+
+/**
+ * A struct from a sequence (`visit_seq`): one element per read field, in declaration order. A
+ * missing trailing element takes the field's `default`, else the container default, else it
+ * is an error (an `Option` field too); leftover elements are an error.
+ */
+function decodeSeqFields(
+    owner: string,
+    fields: FieldSchema[],
+    seq: Wire[],
+    containerDefault: boolean,
+    path: string,
+): Obj {
+    const out: Obj = {};
+    let next = 0;
+    const read = fields.filter((f) => !f.skip && !f.skipDe).length;
+    for (const f of fields) {
+        if (f.skip || f.skipDe) {
+            out[f.name] = missingField(owner, f, containerDefault, path);
+        } else if (next < seq.length) {
+            out[f.name] = decodeType(f.ty, seq[next], `${path}[${next}]`);
+            next++;
+        } else if (f.default !== undefined || containerDefault) {
+            out[f.name] = missingField(owner, f, containerDefault, path);
+        } else {
+            throw new SerdeError(
+                path,
+                `invalid length ${next}, expected struct ${owner} with ${read} elements`,
+            );
+        }
+    }
+    if (next < seq.length)
+        throw new SerdeError(path, `invalid length ${seq.length}, expected ${read} elements`);
     return out;
 }
 
@@ -310,6 +357,11 @@ export function decode(name: string, w: Wire, path = ""): unknown {
         return FROM_WIRE[name](wire as never);
     }
     if (e.kind === "enum") return decodeEnum(name, e, w, path);
+    const containerDefault = e.containerDefault === true;
+    // serde's derived `visit_seq`: a struct also reads from a sequence of its fields in order,
+    // unless a flattened field makes it map-only.
+    if (Array.isArray(w) && !e.fields.some((f) => f.flatten))
+        return decodeSeqFields(name, e.fields, w, containerDefault, path);
     if (!isWireObject(w)) throw new SerdeError(path, `expected a map for ${name}`);
     return decodeFields(
         name,
@@ -393,6 +445,12 @@ export function jsonToSer(v: unknown): Ser {
 function encodeFields(fields: FieldSchema[], obj: Obj): Array<readonly [string, Ser]> {
     const out: Array<readonly [string, Ser]> = [];
     for (const f of fields) {
+        if (f.flatten) {
+            // A BTreeMap of JSON values, written in place of the field, sorted by key.
+            const extra = obj[f.name] as Obj;
+            for (const k of sortedKeys(Object.keys(extra))) out.push([k, jsonToSer(extra[k])]);
+            continue;
+        }
         if (f.skip || f.skipSer) continue;
         const value = obj[f.name];
         if (f.skipIf && (SKIP_PREDICATES[f.skipIf] as (x: unknown) => boolean)(value)) continue;

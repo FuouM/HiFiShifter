@@ -47,6 +47,7 @@ import * as midiFiles from "./midiFileCommands.ts";
 import * as midiTakes from "./midiTakeImportCommands.ts";
 import * as midiClips from "./midiClipImportCommands.ts";
 import * as clipCreate from "./clipCreateCommands.ts";
+import * as appSettings from "./settingsCommands.ts";
 import type { Session } from "./session.ts";
 
 export type { CommandArgs } from "./args.ts";
@@ -197,6 +198,17 @@ export const COMMAND_HANDLERS: Record<string, CommandHandler> = {
         timeline(await clipCreate.createClipsBulkCommand(s, args)),
     import_audio_item: async (s, args) =>
         timeline(await clipCreate.importAudioItemCommand(s, args)),
+
+    // Settings (stage G).
+    get_ui_settings: (s) => appSettings.getUiSettings(s),
+    save_ui_settings: (s, args) => appSettings.saveUiSettings(s, args),
+    ui_kv_dump: (s) => appSettings.uiKvDump(s),
+    ui_kv_put: (s, args) => appSettings.uiKvPut(s, args),
+    ui_kv_delete: (s, args) => appSettings.uiKvDelete(s, args),
+    get_auto_backup_settings: (s) => appSettings.getAutoBackupSettings(s),
+    save_auto_backup_settings: (s, args) => appSettings.saveAutoBackupSettings(s, args),
+    get_recording_settings: (s) => appSettings.getRecordingSettings(s),
+    save_recording_settings: (s, args) => appSettings.saveRecordingSettings(s, args),
     get_midi_take: (s, args) => midi.getMidiTakeCommand(s, args),
     edit_midi_take: (s, args) => midi.editMidiTakeCommand(s, args),
     create_midi_clip: (s, args) => midi.createMidiClipCommand(s, args),

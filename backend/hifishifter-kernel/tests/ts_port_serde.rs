@@ -15,10 +15,17 @@
 //! `HFS_UPDATE_TS_PORT_FIXTURES=1 cargo test -p hifishifter-kernel --test ts_port_serde`.
 
 use base64::Engine as _;
+use hifishifter_kernel::config::{
+    AutoBackupSettings, ChannelImportPolicy, ExportSettings, FileBrowserViewSettings,
+    FolderImportSettings, MidiEditorSettings, RecordingSettings, RenderCacheSettings,
+    SearchSettings, SilenceDetectSettings, TimelineSnapSettings, UiSettings,
+};
 use hifishifter_kernel::midi_take::{MidiPreviewSettings, MidiTakeData, PitchSourceOptions};
 use hifishifter_kernel::param_blocks::ParamBlockEditSet;
 use hifishifter_kernel::project::ProjectFile;
-use hifishifter_kernel::state::{Clip, ClipTake, TimelineState, Track, TrackParamsState};
+use hifishifter_kernel::state::{
+    Clip, ClipTake, PluginMusicalContext, TimelineState, Track, TrackParamsState,
+};
 use serde::{de::DeserializeOwned, Serialize};
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -260,6 +267,21 @@ fn defaults() -> Value {
         "MidiPreviewSettings": serde_json::to_string(&MidiPreviewSettings::default()).unwrap(),
         "ParamBlockEditSet": serde_json::to_string(&ParamBlockEditSet::default()).unwrap(),
         "PitchSourceOptions": serde_json::to_string(&PitchSourceOptions::default()).unwrap(),
+        // Settings (stage G).
+        "AutoBackupSettings": serde_json::to_string(&AutoBackupSettings::default()).unwrap(),
+        "ChannelImportPolicy": serde_json::to_string(&ChannelImportPolicy::default()).unwrap(),
+        "ExportSettings": serde_json::to_string(&ExportSettings::default()).unwrap(),
+        "FileBrowserViewSettings":
+            serde_json::to_string(&FileBrowserViewSettings::default()).unwrap(),
+        "FolderImportSettings": serde_json::to_string(&FolderImportSettings::default()).unwrap(),
+        "MidiEditorSettings": serde_json::to_string(&MidiEditorSettings::default()).unwrap(),
+        "PluginMusicalContext": serde_json::to_string(&PluginMusicalContext::default()).unwrap(),
+        "RecordingSettings": serde_json::to_string(&RecordingSettings::default()).unwrap(),
+        "RenderCacheSettings": serde_json::to_string(&RenderCacheSettings::default()).unwrap(),
+        "SearchSettings": serde_json::to_string(&SearchSettings::default()).unwrap(),
+        "SilenceDetectSettings": serde_json::to_string(&SilenceDetectSettings::default()).unwrap(),
+        "TimelineSnapSettings": serde_json::to_string(&TimelineSnapSettings::default()).unwrap(),
+        "UiSettings": serde_json::to_string(&UiSettings::default()).unwrap(),
     })
 }
 

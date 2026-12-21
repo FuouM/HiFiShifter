@@ -150,6 +150,7 @@ function summary(tl: TimelineState, names: Names): unknown {
 }
 
 describe("clip creation commands", () => {
+    // Channel detection over the WAVs takes seconds; the default 5 s timeout flakes under load.
     it("replays the kernel's clip creation with media", async () => {
         const session = new Session({ fs });
         session.timeline = await seed();
@@ -169,5 +170,5 @@ describe("clip creation commands", () => {
             const text = stateText(names, session.timeline);
             expect(blake3Hex(new TextEncoder().encode(text)), label).toBe(expected.state_blake3);
         }
-    });
+    }, 60_000);
 });

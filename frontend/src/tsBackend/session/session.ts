@@ -165,6 +165,11 @@ export interface SessionHost {
     requestChannelScan?(): void;
     /** The system code page's encoding label (VocalShifter text); Shift-JIS when absent. */
     systemEncoding?: string;
+    /**
+     * The app config directory holding `app_config.json` (`AppState::config_dir`); without
+     * one the settings commands use defaults and persist nothing.
+     */
+    configDir?: string;
 }
 
 /** `hifishifter_clipboard`: the platform clipboard. */
