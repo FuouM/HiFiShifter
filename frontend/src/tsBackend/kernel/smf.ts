@@ -32,7 +32,8 @@ export type MidiMessage =
 
 export type TrackEventKind =
     | { type: "Midi"; channel: number; message: MidiMessage }
-    | { type: "SysEx" | "Escape"; data: Uint8Array }
+    | { type: "SysEx"; data: Uint8Array }
+    | { type: "Escape"; data: Uint8Array }
     | { type: "Meta"; meta: MetaMessage };
 
 export interface TrackEvent {
@@ -58,10 +59,12 @@ const invalid = (msg: string): never => {
 
 /** A byte cursor with `split_checked` semantics. */
 class Cursor {
-    constructor(
-        public bytes: Uint8Array,
-        public pos = 0,
-    ) {}
+    bytes: Uint8Array;
+    pos: number;
+    constructor(bytes: Uint8Array, pos = 0) {
+        this.bytes = bytes;
+        this.pos = pos;
+    }
     get remaining(): number {
         return this.bytes.length - this.pos;
     }
