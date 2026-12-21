@@ -104,6 +104,16 @@ export function getTimelineState(session: Session): TimelineStatePayload {
     return withProject(session);
 }
 
+/**
+ * `core::get_timeline_state_lite`: the polling payload (no waveform previews, pitch ranges or
+ * take-level MIDI notes) with the project meta.
+ */
+export function getTimelineStateLite(session: Session): TimelineStatePayload {
+    const payload = session.timelinePayloadLite();
+    payload.project = session.projectMetaPayload();
+    return payload;
+}
+
 /** `new_project`. */
 export function newProject(session: Session): TimelineStatePayload {
     session.timeline = defaultTimelineState();

@@ -65,6 +65,10 @@ describe("TS session", () => {
         expect((a.project as { name: string }).name).toBe("Untitled");
         // History depths are only on history replies.
         expect("undo_depth" in a).toBe(false);
+        const lite = await call("get_timeline_state_lite");
+        expect(lite.revision).toBe((b.revision ?? 0) + 1);
+        expect((lite.project as { name: string }).name).toBe("Untitled");
+        expect(lite.tracks?.map((t) => t.name)).toEqual(["Main"]);
     });
 
     it("undoes, redoes and refuses steps past either end", async () => {
@@ -90,6 +94,13 @@ describe("TS session", () => {
         };
         expect(history.position).toBe(0);
         expect(history.records.map((r) => r.label)).toEqual([null, "add_track", "add_track"]);
+        // The older command names move the same history.
+        expect((await call("redo_timeline")).tracks?.map((t) => t.name)).toEqual(["Main", "A"]);
+        expect((await call("undo_timeline")).tracks?.map((t) => t.name)).toEqual(["Main"]);
+        const jump = await call("set_history_position", { position: 2 });
+        expect(jump.tracks?.map((t) => t.name)).toEqual(["Main", "A", "B"]);
+        await expect(call("set_history_position", { position: 0.5 })).rejects.toThrow();
+        await call("set_history_position", { position: 0 });
         // A new edit after the jump drops the redo branch.
         addTrack(backend, "C");
         const after = (await call("get_history_state")) as unknown as { records: unknown[] };

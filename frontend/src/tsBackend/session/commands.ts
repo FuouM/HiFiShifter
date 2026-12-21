@@ -10,6 +10,7 @@ import { toIpcValue } from "../serde/ipcValue.ts";
 import type { TimelineStatePayload } from "../serde/kernelSchema.gen.ts";
 import {
     getTimelineState,
+    getTimelineStateLite,
     newProject,
     openProject,
     saveProject,
@@ -105,6 +106,12 @@ export const COMMAND_HANDLERS: Record<string, CommandHandler> = {
     },
     history_seek: (s, args) =>
         timeline(s.setHistoryPosition(requireNumber(args, "position"), "jump")),
+    // The older names of the same history moves, still registered by the app.
+    undo_timeline: (s) => timeline(s.undoTimeline()),
+    redo_timeline: (s) => timeline(s.redoTimeline()),
+    set_history_position: (s, args) =>
+        timeline(s.setHistoryPosition(requireIndex(args, "position"), "jump")),
+    get_timeline_state_lite: (s) => timeline(getTimelineStateLite(s)),
     begin_undo_group: (s, args) => timeline(s.beginUndoGroup(str(args?.label))),
     end_undo_group: (s) => s.endUndoGroup(),
     record_param_selection_step: (s, args) =>
