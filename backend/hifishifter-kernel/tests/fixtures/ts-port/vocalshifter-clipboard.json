@@ -1,0 +1,375 @@
+{
+  "script": [
+    {
+      "file": "ts-port/vocalshifter/clip_items.vshp",
+      "next_track_order": 1,
+      "op": "clipboard",
+      "ordered": [
+        "trk-a",
+        "trk-b",
+        "trk-c"
+      ],
+      "playhead_sec": 3.0,
+      "selected_track_idx": 0
+    },
+    {
+      "file": "ts-port/vocalshifter/clip_items.vshp",
+      "next_track_order": 7,
+      "op": "clipboard",
+      "ordered": [
+        "trk-a",
+        "trk-b",
+        "trk-c"
+      ],
+      "playhead_sec": 0.0,
+      "selected_track_idx": 2
+    },
+    {
+      "file": "ts-port/vocalshifter/clip_items.vshp",
+      "next_track_order": 0,
+      "op": "clipboard",
+      "ordered": [],
+      "playhead_sec": 10.5,
+      "selected_track_idx": 5
+    },
+    {
+      "op": "loop",
+      "value": false
+    },
+    {
+      "file": "ts-port/vocalshifter/clip_items.vshp",
+      "next_track_order": 3,
+      "op": "clipboard",
+      "ordered": [
+        "trk-a",
+        "trk-b"
+      ],
+      "playhead_sec": 0.25,
+      "selected_track_idx": 1
+    },
+    {
+      "op": "loop",
+      "value": true
+    },
+    {
+      "file": "ts-port/vocalshifter/clip_tracks.vshp",
+      "next_track_order": 4,
+      "op": "clipboard",
+      "ordered": [
+        "trk-a"
+      ],
+      "playhead_sec": 7.0,
+      "selected_track_idx": 0
+    },
+    {
+      "file": "ts-port/vocalshifter/clip_tracks.vshp",
+      "next_track_order": 2,
+      "op": "clipboard",
+      "ordered": [
+        "a",
+        "b",
+        "c",
+        "d",
+        "e"
+      ],
+      "playhead_sec": 0.0,
+      "selected_track_idx": 3
+    },
+    {
+      "file": "ts-port/vocalshifter/main.vshp",
+      "next_track_order": 0,
+      "op": "clipboard",
+      "ordered": [
+        "trk-a",
+        "trk-b"
+      ],
+      "playhead_sec": 2.0,
+      "selected_track_idx": 1
+    },
+    {
+      "file": "ts-port/vocalshifter/clip_none.vshp",
+      "next_track_order": 0,
+      "op": "clipboard",
+      "ordered": [
+        "trk-a",
+        "trk-b",
+        "trk-c"
+      ],
+      "playhead_sec": 0.0,
+      "selected_track_idx": 0
+    },
+    {
+      "file": "ts-port/vocalshifter/minimal.vshp",
+      "next_track_order": 0,
+      "op": "clipboard",
+      "ordered": [],
+      "playhead_sec": 0.0,
+      "selected_track_idx": 0
+    },
+    {
+      "file": "ts-port/vocalshifter/bad_magic.vshp",
+      "next_track_order": 0,
+      "op": "clipboard",
+      "ordered": [],
+      "playhead_sec": 0.0,
+      "selected_track_idx": 0
+    }
+  ],
+  "trace": [
+    {
+      "result": {
+        "beats_per_bar": 5,
+        "skipped_files": [
+          "media/missing.wav",
+          "media/notes.txt"
+        ]
+      },
+      "state_blake3": "b15cd2b4482cfe06cd89225e2483a1e8e135367489700a445fea873f0ead9deb",
+      "summary": {
+        "bpm": 1.0,
+        "clips": [
+          "clip#1 'vox16' track=trk-c start=3.9 length=0.75 rate=1.3333334 src=0..1 fades=0/0",
+          "clip#2 'st24 (1)' track=trk-b start=3.5 length=0.3 rate=0.8 src=0..0.24000000059604645 fades=0/0.09999999999999998",
+          "clip#3 'st24 (2)' track=trk-b start=3.7 length=0.3 rate=1 src=0.15000000000000002..0.45 fades=0.09999999999999998/0.09999999999999998",
+          "clip#4 'st24 (3)' track=trk-b start=3.9000000000000004 length=0.15 rate=2 src=0.30000000000000004..0.6 fades=0.09999999999999998/0",
+          "clip#5 'f32' track=trk-c start=4.3 length=0.4 rate=1 src=0..0.4 fades=0/0",
+          "clip#6 'melody' track=trk-a start=3.7 length=0.625 rate=2 src=0..1.25 fades=0/0",
+          "clip#7 'notempo' track=trk-b start=5.4 length=1.25 rate=1 src=0..1.25 fades=0/0",
+          "clip#8 'vox16' track=group#1 start=4.9 length=1 rate=1 src=0..1 fades=0/0"
+        ],
+        "next_track_order": 4,
+        "project_sec": 32.0,
+        "roots": [
+          "trk-b frames=6400 nan=0 extra={\"synth_mode\": 2.0}",
+          "trk-c frames=6400 nan=0 extra={\"synth_mode\": 0.0}"
+        ],
+        "tracks": [
+          "group#1 'Track 4' vol=1 muted=false solo=false order=3 algo=VocalShifterVslib compose=false"
+        ]
+      }
+    },
+    {
+      "result": {
+        "beats_per_bar": 5,
+        "skipped_files": [
+          "media/missing.wav",
+          "media/notes.txt"
+        ]
+      },
+      "state_blake3": "e7d9062e20a5994b2c7d9cfbf5be081b3ec9f8d349c2799374cec5e9f63c34a0",
+      "summary": {
+        "bpm": 1.0,
+        "clips": [
+          "clip#9 'vox16' track=group#2 start=0.9 length=0.75 rate=1.3333334 src=0..1 fades=0/0",
+          "clip#10 'st24 (1)' track=group#3 start=0.5 length=0.3 rate=0.8 src=0..0.24000000059604645 fades=0/0.09999999999999998",
+          "clip#11 'st24 (2)' track=group#3 start=0.7 length=0.3 rate=1 src=0.15000000000000002..0.45 fades=0.09999999999999998/0.09999999999999998",
+          "clip#12 'st24 (3)' track=group#3 start=0.8999999999999999 length=0.15 rate=2 src=0.30000000000000004..0.6 fades=0.09999999999999998/0",
+          "clip#13 'f32' track=group#2 start=1.2999999999999998 length=0.4 rate=1 src=0..0.4 fades=0/0",
+          "clip#14 'melody' track=trk-c start=0.7000000000000001 length=0.625 rate=2 src=0..1.25 fades=0/0",
+          "clip#15 'notempo' track=group#3 start=2.4 length=1.25 rate=1 src=0..1.25 fades=0/0",
+          "clip#16 'vox16' track=group#4 start=1.9 length=1 rate=1 src=0..1 fades=0/0"
+        ],
+        "next_track_order": 10,
+        "project_sec": 32.0,
+        "roots": [
+          "group#2 frames=6400 nan=0 extra={\"synth_mode\": 0.0}",
+          "group#3 frames=6400 nan=0 extra={\"synth_mode\": 2.0}"
+        ],
+        "tracks": [
+          "group#2 'Three' vol=1 muted=false solo=false order=7 algo=WorldDll compose=true",
+          "group#3 'One' vol=1 muted=false solo=false order=8 algo=VocalShifterVslib compose=true",
+          "group#4 'Track 10' vol=1 muted=false solo=false order=9 algo=VocalShifterVslib compose=false"
+        ]
+      }
+    },
+    {
+      "result": {
+        "beats_per_bar": 5,
+        "skipped_files": [
+          "media/missing.wav",
+          "media/notes.txt"
+        ]
+      },
+      "state_blake3": "560a09c14ea729212cefb87c90a921c90f0723db2e1f412c3ec16ec5ae2c8cc7",
+      "summary": {
+        "bpm": 1.0,
+        "clips": [
+          "clip#17 'vox16' track=group#5 start=11.4 length=0.75 rate=1.3333334 src=0..1 fades=0/0",
+          "clip#18 'st24 (1)' track=group#6 start=11 length=0.3 rate=0.8 src=0..0.24000000059604645 fades=0/0.09999999999999998",
+          "clip#19 'st24 (2)' track=group#6 start=11.2 length=0.3 rate=1 src=0.15000000000000002..0.45 fades=0.09999999999999998/0.09999999999999998",
+          "clip#20 'st24 (3)' track=group#6 start=11.399999999999999 length=0.15 rate=2 src=0.30000000000000004..0.6 fades=0.09999999999999998/0",
+          "clip#21 'f32' track=group#5 start=11.8 length=0.4 rate=1 src=0..0.4 fades=0/0",
+          "clip#22 'melody' track=group#7 start=11.200000000000001 length=0.625 rate=2 src=0..1.25 fades=0/0",
+          "clip#23 'notempo' track=group#6 start=12.9 length=1.25 rate=1 src=0..1.25 fades=0/0",
+          "clip#24 'vox16' track=group#8 start=12.4 length=1 rate=1 src=0..1 fades=0/0"
+        ],
+        "next_track_order": 4,
+        "project_sec": 32.0,
+        "roots": [
+          "group#5 frames=6400 nan=0 extra={\"synth_mode\": 0.0}",
+          "group#6 frames=6400 nan=0 extra={\"synth_mode\": 2.0}"
+        ],
+        "tracks": [
+          "group#5 'Three' vol=1 muted=false solo=false order=0 algo=WorldDll compose=true",
+          "group#6 'One' vol=1 muted=false solo=false order=1 algo=VocalShifterVslib compose=true",
+          "group#7 'Track 3' vol=1 muted=false solo=false order=2 algo=VocalShifterVslib compose=false",
+          "group#8 'Track 4' vol=1 muted=false solo=false order=3 algo=VocalShifterVslib compose=false"
+        ]
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "560a09c14ea729212cefb87c90a921c90f0723db2e1f412c3ec16ec5ae2c8cc7",
+      "summary": null
+    },
+    {
+      "result": {
+        "beats_per_bar": 5,
+        "skipped_files": [
+          "media/missing.wav",
+          "media/notes.txt"
+        ]
+      },
+      "state_blake3": "a81e37a9a3d91bad4caf3d50683d0560f5421f9e12692d42dc79b82959c1795f",
+      "summary": {
+        "bpm": 1.0,
+        "clips": [
+          "clip#25 'vox16' track=group#9 start=1.15 length=0.75 rate=1.3333334 src=0..1 fades=0/0",
+          "clip#26 'st24 (1)' track=group#10 start=0.75 length=0.3 rate=0.8 src=0..0.24000000059604645 fades=0/0.09999999999999998",
+          "clip#27 'st24 (2)' track=group#10 start=0.95 length=0.3 rate=1 src=0.15000000000000002..0.45 fades=0.09999999999999998/0.09999999999999998",
+          "clip#28 'st24 (3)' track=group#10 start=1.15 length=0.15 rate=2 src=0.30000000000000004..0.6 fades=0.09999999999999998/0",
+          "clip#29 'f32' track=group#9 start=1.5499999999999998 length=0.4 rate=1 src=0..0.4 fades=0/0",
+          "clip#30 'melody' track=trk-b start=0.9500000000000001 length=0.625 rate=2 src=0..1.25 fades=0/0",
+          "clip#31 'notempo' track=group#10 start=2.65 length=1.25 rate=1 src=0..1.25 fades=0/0",
+          "clip#32 'vox16' track=group#11 start=2.15 length=1 rate=1 src=0..1 fades=0/0"
+        ],
+        "next_track_order": 6,
+        "project_sec": 32.0,
+        "roots": [
+          "group#10 frames=6400 nan=0 extra={\"synth_mode\": 2.0}",
+          "group#9 frames=6400 nan=0 extra={\"synth_mode\": 0.0}"
+        ],
+        "tracks": [
+          "group#9 'Three' vol=1 muted=false solo=false order=3 algo=WorldDll compose=true",
+          "group#10 'One' vol=1 muted=false solo=false order=4 algo=VocalShifterVslib compose=true",
+          "group#11 'Track 6' vol=1 muted=false solo=false order=5 algo=VocalShifterVslib compose=false"
+        ]
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "a81e37a9a3d91bad4caf3d50683d0560f5421f9e12692d42dc79b82959c1795f",
+      "summary": null
+    },
+    {
+      "result": {
+        "beats_per_bar": 7,
+        "skipped_files": [
+          "media/missing.wav",
+          "media/notes.txt"
+        ]
+      },
+      "state_blake3": "96f437dea063140129067eb3bdf58faa387454dcf27ca96310be930414ea6191",
+      "summary": {
+        "bpm": 95.0,
+        "clips": [
+          "clip#33 'vox16' track=group#13 start=0.5 length=1 rate=1 src=0..1 fades=0/0",
+          "clip#34 'f32' track=group#12 start=0.2 length=0.4 rate=1 src=0..0.4 fades=0/0",
+          "clip#35 'i32' track=group#13 start=3 length=0.3 rate=1 src=0..0.3 fades=0/0",
+          "clip#36 'st24 (1)' track=group#15 start=1 length=0.42500000000000004 rate=0.8 src=0..0.34000000059604646 fades=0/0.10000000000000003",
+          "clip#37 'st24 (2)' track=group#15 start=1.325 length=0.325 rate=1.0909091 src=0.24545454382896423..0.6 fades=0.10000000000000003/0",
+          "clip#38 'melody' track=group#15 start=4 length=1.875 rate=0.6666667 src=0..1.25 fades=0/0"
+        ],
+        "next_track_order": 9,
+        "project_sec": 32.0,
+        "roots": [
+          "group#12 frames=6400 nan=46 extra={\"synth_mode\": 2.0}",
+          "group#13 frames=6400 nan=516 extra={\"synth_mode\": 0.0}",
+          "group#15 frames=6400 nan=212 extra={\"synth_mode\": 1.0}"
+        ],
+        "tracks": [
+          "group#12 'Sel A' vol=0.5 muted=true solo=false order=4 algo=VocalShifterVslib compose=true",
+          "group#13 'Sel A' vol=0.5 muted=true solo=false order=5 algo=WorldDll compose=true",
+          "group#14 'Sel B' vol=1 muted=false solo=true order=6 algo=VocalShifterVslib compose=false",
+          "group#15 'Sel B' vol=1 muted=false solo=true order=7 algo=VocalShifterVslib compose=true",
+          "group#16 'Empty sel' vol=1 muted=false solo=false order=8 algo=VocalShifterVslib compose=false"
+        ]
+      }
+    },
+    {
+      "result": {
+        "beats_per_bar": 7,
+        "skipped_files": [
+          "media/missing.wav",
+          "media/notes.txt"
+        ]
+      },
+      "state_blake3": "f3a5660d3fb74b4d2762dda8134b4887e2ff21be4d8a5dc4c16fbd698c1bd808",
+      "summary": {
+        "bpm": 95.0,
+        "clips": [
+          "clip#39 'vox16' track=group#18 start=0.5 length=1 rate=1 src=0..1 fades=0/0",
+          "clip#40 'f32' track=group#17 start=0.2 length=0.4 rate=1 src=0..0.4 fades=0/0",
+          "clip#41 'i32' track=group#18 start=3 length=0.3 rate=1 src=0..0.3 fades=0/0",
+          "clip#42 'st24 (1)' track=group#20 start=1 length=0.42500000000000004 rate=0.8 src=0..0.34000000059604646 fades=0/0.10000000000000003",
+          "clip#43 'st24 (2)' track=group#20 start=1.325 length=0.325 rate=1.0909091 src=0.24545454382896423..0.6 fades=0.10000000000000003/0",
+          "clip#44 'melody' track=group#20 start=4 length=1.875 rate=0.6666667 src=0..1.25 fades=0/0"
+        ],
+        "next_track_order": 10,
+        "project_sec": 32.0,
+        "roots": [
+          "group#17 frames=6400 nan=46 extra={\"synth_mode\": 2.0}",
+          "group#18 frames=6400 nan=516 extra={\"synth_mode\": 0.0}",
+          "group#20 frames=6400 nan=212 extra={\"synth_mode\": 1.0}"
+        ],
+        "tracks": [
+          "group#17 'Sel A' vol=0.5 muted=true solo=false order=5 algo=VocalShifterVslib compose=true",
+          "group#18 'Sel A' vol=0.5 muted=true solo=false order=6 algo=WorldDll compose=true",
+          "group#19 'Sel B' vol=1 muted=false solo=true order=7 algo=VocalShifterVslib compose=false",
+          "group#20 'Sel B' vol=1 muted=false solo=true order=8 algo=VocalShifterVslib compose=true",
+          "group#21 'Empty sel' vol=1 muted=false solo=false order=9 algo=VocalShifterVslib compose=false"
+        ]
+      }
+    },
+    {
+      "result": {
+        "beats_per_bar": 3,
+        "skipped_files": []
+      },
+      "state_blake3": "c42ed942ac26e1836ec44e66d4305a3cc887baa86644ab9c8673ec0b1aef67c2",
+      "summary": {
+        "bpm": 100.0,
+        "clips": [
+          "clip#45 'vox16' track=trk-b start=2 length=1.25 rate=0.8 src=0..1 fades=0/0"
+        ],
+        "next_track_order": 2,
+        "project_sec": 32.0,
+        "roots": [
+          "trk-b frames=6400 nan=0 extra={\"synth_mode\": 0.0}"
+        ],
+        "tracks": []
+      }
+    },
+    {
+      "result": {
+        "error": "no_selected_items"
+      },
+      "state_blake3": "c42ed942ac26e1836ec44e66d4305a3cc887baa86644ab9c8673ec0b1aef67c2",
+      "summary": null
+    },
+    {
+      "result": {
+        "error": "no_selected_items"
+      },
+      "state_blake3": "c42ed942ac26e1836ec44e66d4305a3cc887baa86644ab9c8673ec0b1aef67c2",
+      "summary": null
+    },
+    {
+      "result": {
+        "error": "Invalid file header: expected VSPD magic bytes"
+      },
+      "state_blake3": "c42ed942ac26e1836ec44e66d4305a3cc887baa86644ab9c8673ec0b1aef67c2",
+      "summary": null
+    }
+  ]
+}

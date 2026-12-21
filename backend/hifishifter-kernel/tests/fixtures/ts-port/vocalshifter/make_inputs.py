@@ -1,4 +1,5 @@
-# Writes the VocalShifter import inputs for tests/ts_port_vocalshifter_import.rs: synthetic
+# Writes the VocalShifter inputs for tests/ts_port_vocalshifter_import.rs and
+# tests/ts_port_vocalshifter_clipboard.rs (the clip_*.vshp clipboard projects): synthetic
 # .vshp projects (VSPD block layout, see interchange/vocalshifter/format.rs) and tiny media.
 # Run from this folder: python3 make_inputs.py
 # Only hound-readable WAVs (16/24/32-bit int, 32-bit float): the TS port has no media probe
@@ -29,8 +30,9 @@ def vl(n):
     while n: out.insert(0, (n & 0x7F) | 0x80); n >>= 7
     return bytes(out)
 
-def midi(path):
-    ev = [(0, b"\xff\x51\x03\x07\xa1\x20"), (0, b"\x90\x3c\x64"), (240, b"\x80\x3c\x00"), (0, b"\x90\x3e\x64"),
+def midi(path, tempo=True):
+    ev = [(0, b"\xff\x51\x03\x07\xa1\x20")] if tempo else []
+    ev += [(0, b"\x90\x3c\x64"), (240, b"\x80\x3c\x00"), (0, b"\x90\x3e\x64"),
           (240, b"\xe0\x00\x50"), (240, b"\x80\x3e\x00"), (120, b"\x90\x40\x50"), (360, b"\x80\x40\x00"), (0, b"\xff\x2f\x00")]
     trk = b"".join(vl(d) + e for d, e in ev)
     open(path, "wb").write(b"MThd" + struct.pack(">IHHH", 6, 0, 1, 480) + b"MTrk" + struct.pack(">I", len(trk)) + trk)
@@ -85,6 +87,7 @@ wav("media/st24.wav", SR, 2, "int", 24, 4800, 330)
 wav("media/f32.wav", SR, 1, "float", 32, 3200, 440)
 wav("media/i32.wav", SR, 1, "int", 32, 2400, 550)
 midi("media/melody.mid")
+midi("media/notempo.mid", tempo=False)
 open("media/notes.txt", "w").write("not media\n")
 
 main = project([
@@ -117,3 +120,38 @@ open("stretch.vshp", "wb").write(project([
     b"ABCD", trkp("lost"), itmp("media/vox16.wav", 0, 0),
 ]))
 open("zero_rate.vshp", "wb").write(project([prjp(0, 0, 0.0), trkp("z"), itmp("media/i32.wav", 0, 2), ext(0, points(10, 6000))]))
+
+# Clipboard: selected items on tracks -1, 1, 3 and 5 (offsets 0..3); a missing item whose
+# algorithm precedes its track's real one (the clipboard records the synth mode before the file
+# checks); world first on track 3; an unselected item; bpm 0 (a MIDI file without a tempo is
+# read at 120, the timeline gets 1).
+open("clip_items.vshp", "wb").write(project([
+    prjp(SR, 5, 0.0), trkp("Zero"), trkp("One"), trkp("Two", sel=1), trkp("Three"),
+    itmp("media/vox16.wav", 3, 1.0 * SR, sel=1), ext(8, points(150, 6100, 2), [(0, 0), (8000, 6000)]),
+    itmp("media/missing.wav", 1, 0.1 * SR, sel=1), ext(2),
+    itmp("media/st24.wav", 1, 0.6 * SR, sel=1), ext(1, points(100, 6300, -1), [(0, 0), (1600, 2000), (3200, 3600), (4800, 4400)]),
+    itmp("media/f32.wav", 3, 1.4 * SR, sel=1), ext(2, points(40, 6500)),
+    itmp("media/melody.mid", -1, 0.8 * SR, sel=1), ext(1, (), [(0, 0), (4000, 2000)]),
+    itmp("media/i32.wav", 0, 0, sel=0), ext(0, points(30, 6000)),
+    itmp("media/notes.txt", 3, 0.3 * SR, sel=1), ext(0),
+    itmp("media/notempo.mid", 1, 2.5 * SR, sel=1), ext(1),
+    itmp("media/vox16.wav", 5, 2.0 * SR, sel=1),
+]))
+# No selected item: the selected tracks 0, 2 and 3 are imported in place. Track 0 mixes world
+# and P (split, P first by start) with a gap between two world items (NaN pitch_edit frames);
+# track 3 has no item; items of track 1 and of track -1 are left out. (No two algorithms of a
+# track start together: the kernel breaks that tie by HashSet order.)
+open("clip_tracks.vshp", "wb").write(project([
+    prjp(SR, 7, 95.0), trkp("Sel A", vol=0.5, muted=1, sel=1), trkp("Unsel"), trkp("Sel B", vol=2.0, solo=1, sel=1),
+    trkp("Empty sel", sel=1),
+    itmp("media/vox16.wav", 0, 0.5 * SR), ext(8, points(100, 6000, 1)),
+    itmp("media/f32.wav", 0, 0.2 * SR), ext(2, points(50, 6400)),
+    itmp("media/i32.wav", 0, 3.0 * SR), ext(8, points(40, 6200)),
+    itmp("media/st24.wav", 1, 0), ext(1, points(80, 6100)),
+    itmp("media/missing.wav", 2, 0), ext(0),
+    itmp("media/st24.wav", 2, 1.0 * SR), ext(1, points(130, 6300, -1), [(0, 0), (2400, 3000), (4800, 5200)]),
+    itmp("media/melody.mid", 2, 4.0 * SR), ext(1, (), [(0, 0), (4000, 6000)]),
+    itmp("media/notes.txt", 2, 0.1 * SR), ext(1),
+    itmp("media/vox16.wav", -1, 0), ext(0, points(20, 6000)),
+]))
+open("clip_none.vshp", "wb").write(project([prjp(SR, 4, 120.0), trkp("a"), itmp("media/vox16.wav", 0, 0), ext(0)]))
