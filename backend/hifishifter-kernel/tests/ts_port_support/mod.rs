@@ -233,8 +233,13 @@ pub fn check_trace(
             "state_blake3": blake3::hash(text.as_bytes()).to_hex().to_string(),
         }));
     }
-    let actual = json!({ "script": script, "trace": trace });
-    let rendered = format!("{}\n", serde_json::to_string_pretty(&actual).unwrap());
+    check_fixture(fixture, &json!({ "script": script, "trace": trace }));
+}
+
+/// Compares `actual` with `tests/fixtures/ts-port/<fixture>`, or rewrites the file when
+/// `HFS_UPDATE_TS_PORT_FIXTURES=1`.
+pub fn check_fixture(fixture: &str, actual: &Value) {
+    let rendered = format!("{}\n", serde_json::to_string_pretty(actual).unwrap());
     let path = fixtures_dir().join("ts-port").join(fixture);
     if std::env::var("HFS_UPDATE_TS_PORT_FIXTURES").as_deref() == Ok("1") {
         std::fs::write(&path, &rendered).unwrap();
@@ -244,7 +249,7 @@ pub fn check_trace(
     assert_eq!(
         on_disk.replace("\r\n", "\n"),
         rendered,
-        "the {fixture} trace changed; if intended, regenerate with HFS_UPDATE_TS_PORT_FIXTURES=1 \
+        "the {fixture} fixture changed; if intended, regenerate with HFS_UPDATE_TS_PORT_FIXTURES=1 \
          and run the TS parity test"
     );
 }
