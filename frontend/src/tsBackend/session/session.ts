@@ -95,7 +95,26 @@ export interface SessionSettings {
     unvoicedPitchPolicy: UnvoicedFill;
     /** `ui.channelImportPolicy`: folding of fake-stereo sources on import. */
     channelImportPolicy: ChannelImportPolicy;
+    /** `UiSettings::metronome_*` as the in-process cache holds them (`set_metronome`). */
+    metronome: MetronomeSettings;
 }
+
+/** The metronome's settings: `gain` in 0..1, `mode` and `sound` among their names. */
+export interface MetronomeSettings {
+    enabled: boolean;
+    gain: number;
+    mode: "beat" | "bar" | "grid";
+    accent: boolean;
+    sound: "woodblock" | "beep" | "click";
+}
+
+export const DEFAULT_METRONOME_SETTINGS: MetronomeSettings = {
+    enabled: false,
+    gain: 0.5,
+    mode: "grid",
+    accent: true,
+    sound: "click",
+};
 
 export const DEFAULT_SESSION_SETTINGS: SessionSettings = {
     saveUndoHistoryByDefault: false,
@@ -109,6 +128,7 @@ export const DEFAULT_SESSION_SETTINGS: SessionSettings = {
     reaperMidiImportPitchSource: true,
     unvoicedPitchPolicy: "bridge",
     channelImportPolicy: DEFAULT_CHANNEL_IMPORT_POLICY,
+    metronome: DEFAULT_METRONOME_SETTINGS,
 };
 
 /** The parts of the machine the session talks to. */
@@ -123,6 +143,13 @@ export interface SessionHost {
      * publishes. The DSP stage connects playback here.
      */
     onTimelinePublished?(tl: TimelineState): void;
+    /**
+     * Stand-in for `sync_metronome_config` + `refresh_metronome_schedule`: the engine's click
+     * settings changed. The DSP stage connects playback here.
+     */
+    onMetronomeChanged?(metronome: MetronomeSettings): void;
+    /** `pitch_analysis::cancel_syllable_analysis`: stop a running syllable analysis (stage F). */
+    cancelSyllableAnalysis?(): void;
     /**
      * `pitch_analysis::maybe_schedule_pitch_orig` for a root track whose pitch line may need
      * (re)analysis. The DSP stage connects the analysis here. Returning `true` means analysis is

@@ -30,6 +30,13 @@ if (import.meta.env.DEV && new URLSearchParams(window.location.search).has("mock
     installMockBackend();
 }
 
+// dev-only: `?tsbackend=1` routes every command to the TypeScript port of the backend
+// (`src/tsBackend`) over an in-memory file system, so the port can be tried in a browser.
+if (import.meta.env.DEV && new URLSearchParams(window.location.search).has("tsbackend")) {
+    const { installDevTsBackend, wantsTsBackend } = await import("./dev/tsBackendSwitch");
+    if (wantsTsBackend(window.location.search)) installDevTsBackend();
+}
+
 // 写入是去抖的：关窗前的最后一次变更必须在 `pagehide` 补交。
 installUiStorageFlushHooks();
 

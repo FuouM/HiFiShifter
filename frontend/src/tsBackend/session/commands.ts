@@ -389,6 +389,11 @@ export const COMMAND_HANDLERS: Record<string, CommandHandler> = {
     ui_kv_dump: (s) => appSettings.uiKvDump(s),
     ui_kv_put: (s, args) => appSettings.uiKvPut(s, args),
     ui_kv_delete: (s, args) => appSettings.uiKvDelete(s, args),
+    set_metronome: (s, args) => appSettings.setMetronome(s, args),
+    cancel_clip_syllable_analysis: (s) => {
+        s.host.cancelSyllableAnalysis?.();
+        return { ok: true };
+    },
     get_auto_backup_settings: (s) => appSettings.getAutoBackupSettings(s),
     save_auto_backup_settings: (s, args) => appSettings.saveAutoBackupSettings(s, args),
     // Stage G5b.
