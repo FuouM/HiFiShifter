@@ -18,7 +18,15 @@ import {
     type OpenProjectPayload,
     type SaveProjectReply,
 } from "./projectCommands.ts";
-import { bool, requireNumber, requireString, str, type CommandArgs } from "./args.ts";
+import {
+    bool,
+    requireNumber,
+    requireString,
+    requireStrings,
+    str,
+    type CommandArgs,
+} from "./args.ts";
+import * as clip from "./clipCommands.ts";
 import * as edit from "./editCommands.ts";
 import type { Session } from "./session.ts";
 
@@ -147,4 +155,17 @@ export const COMMAND_HANDLERS: Record<string, CommandHandler> = {
     set_clip_take_channel_mode: (s, args) => timeline(edit.setClipTakeChannelModeCommand(s, args)),
     set_midi_pitch_source: (s, args) => timeline(edit.setMidiPitchSourceCommand(s, args)),
     set_midi_preview: (s, args) => timeline(edit.setMidiPreviewCommand(s, args)),
+
+    // Stage D2: clip moves, removal, gaps, linked params, groups (clipCommands.ts).
+    remove_clip: (s, args) => timeline(clip.removeClipsCommand(s, [requireString(args, "clipId")])),
+    remove_clips: (s, args) =>
+        timeline(clip.removeClipsCommand(s, requireStrings(args, "clipIds"))),
+    move_clip: (s, args) => timeline(clip.moveClipCommand(s, args)),
+    move_clips: (s, args) => timeline(clip.moveClipsListCommand(s, args)),
+    get_clip_linked_params: (s, args) => clip.getClipLinkedParamsCommand(s, args),
+    apply_clip_linked_params: (s, args) => timeline(clip.applyClipLinkedParamsCommand(s, args)),
+    close_track_gaps: (s, args) => timeline(clip.closeTrackGapsCommand(s, args)),
+    group_clips: (s, args) => timeline(clip.groupClipsCommand(s, args)),
+    ungroup_clips: (s, args) => timeline(clip.ungroupClipsCommand(s, args)),
+    toggle_group_disabled: (s, args) => timeline(clip.toggleGroupDisabledCommand(s, args)),
 };

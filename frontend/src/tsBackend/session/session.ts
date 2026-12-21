@@ -17,6 +17,7 @@ import type {
     TrackParamsState,
     UserStretchAlgorithm,
 } from "../serde/kernelSchema.gen.ts";
+import type { RippleMode } from "../kernel/clipMoves.ts";
 import { DEFAULT_FRAME_PERIOD_MS, defaultTimelineState } from "../kernel/defaults.ts";
 import {
     checkpoint,
@@ -58,6 +59,13 @@ export interface SessionSettings {
     defaultHifiganMelStretch: boolean;
     /** `config::loop_new_clips_default`: how pre-v4 clips open. */
     loopNewClipsDefault: boolean;
+    /**
+     * `UiSettings::ripple_enabled` + `ripple_mode` folded into one (`ripple_settings`):
+     * which clips follow a move or removal.
+     */
+    rippleMode: RippleMode;
+    /** `UiSettings::lock_param_lines`: parameter edits move with their clips. */
+    lockParamLines: boolean;
 }
 
 export const DEFAULT_SESSION_SETTINGS: SessionSettings = {
@@ -65,6 +73,8 @@ export const DEFAULT_SESSION_SETTINGS: SessionSettings = {
     defaultStretchAlgorithm: "Signalsmith",
     defaultHifiganMelStretch: true,
     loopNewClipsDefault: true,
+    rippleMode: "off",
+    lockParamLines: true,
 };
 
 /** The parts of the machine the session talks to. */

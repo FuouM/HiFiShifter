@@ -1,0 +1,117 @@
+/**
+ * Shared by the kernel parity tests that replay a Rust trace (`tests/ts_port_*.rs`): the id
+ * renaming, the state snapshot that is hashed, and the `v4-midi-legacy` seed. Mirrors the
+ * helpers of the Rust tests.
+ */
+
+import v4 from "../../../../../backend/hifishifter-kernel/tests/fixtures/projects/v4-midi-legacy.json?raw";
+import { encode } from "../../serde/codec.ts";
+import type { TimelineState } from "../../serde/kernelSchema.gen.ts";
+import { ser, type Ser } from "../../serde/ser.ts";
+import { memoryFs } from "../memoryFs.ts";
+import { loadProjectFile } from "../project/format.ts";
+import { finalizeTimelineForSession } from "../project/migrate.ts";
+
+export const FIXTURES = "/hfs/fixtures";
+
+/** Created ids get stable names in order of first appearance (see the Rust test). */
+export class Names {
+    private toName = new Map<string, string>();
+    private toId = new Map<string, string>();
+    private counts = new Map<string, number>();
+
+    private static prefixOf(id: string): string | null {
+        if (
+            /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(id)
+        )
+            return "group";
+        const at = id.indexOf("_");
+        if (at < 0) return null;
+        return /^[0-9a-fA-F]{32}$/.test(id.slice(at + 1)) ? id.slice(0, at) : null;
+    }
+
+    note(id: string): void {
+        const prefix = Names.prefixOf(id);
+        if (prefix === null || this.toName.has(id)) return;
+        const n = (this.counts.get(prefix) ?? 0) + 1;
+        this.counts.set(prefix, n);
+        this.toName.set(id, `${prefix}#${n}`);
+        this.toId.set(`${prefix}#${n}`, id);
+    }
+
+    noteTimeline(tl: TimelineState): void {
+        for (const t of tl.tracks) this.note(t.id);
+        for (const c of tl.clips) {
+            this.note(c.id);
+            for (const t of c.takes) this.note(t.id);
+            if (c.group_id !== null) this.note(c.group_id);
+        }
+    }
+
+    name = (id: string): string => this.toName.get(id) ?? id;
+    id = (name: string): string => this.toId.get(name) ?? name;
+
+    /** Renames created ids (strings and keys) and scrubs the fixture folder. */
+    rename(s: Ser): Ser {
+        if (typeof s === "string") {
+            const normalized = s.replace(/\\/g, "/");
+            return normalized.includes(FIXTURES)
+                ? normalized.split(FIXTURES).join("<fixtures>")
+                : this.name(s);
+        }
+        if (Array.isArray(s)) return s.map((x) => this.rename(x));
+        if (s !== null && typeof s === "object" && "entries" in s)
+            return ser.map(s.entries.map(([k, v]) => [this.name(k), this.rename(v)] as const));
+        return s;
+    }
+
+    renameJson(v: unknown): unknown {
+        if (typeof v === "string") return this.name(v);
+        if (Array.isArray(v)) return v.map((x) => this.renameJson(x));
+        if (v !== null && typeof v === "object")
+            return Object.fromEntries(
+                Object.entries(v).map(([k, x]) => [this.name(k), this.renameJson(x)]),
+            );
+        return v;
+    }
+}
+
+/** `state_value`: persisted fields plus the projection serde skips. */
+export function stateValue(tl: TimelineState): Ser {
+    const optF64 = (v: number | null): Ser => (v === null ? null : ser.f64(v));
+    return ser.map([
+        ["timeline", encode("TimelineState", tl)],
+        [
+            "clip_projections",
+            tl.clips.map((clip) =>
+                ser.map([
+                    ["id", clip.id],
+                    ["source_path", clip.source_path],
+                    ["duration_sec", optF64(clip.duration_sec)],
+                    ["gain", ser.f32(clip.gain)],
+                    ["muted", clip.muted],
+                    ["source_start_sec", ser.f64(clip.source_start_sec)],
+                    ["source_end_sec", ser.f64(clip.source_end_sec)],
+                    ["playback_rate", ser.f32(clip.playback_rate)],
+                    ["reversed", clip.reversed],
+                    ["channel_mode", ser.int(clip.channel_mode)],
+                    ["loop_enabled", clip.loop_enabled],
+                    [
+                        "midi_take",
+                        clip.midi_take === null ? null : encode("MidiTakeData", clip.midi_take),
+                    ],
+                ]),
+            ),
+        ],
+    ]);
+}
+
+export async function seed(): Promise<TimelineState> {
+    const path = `${FIXTURES}/projects/v4-midi-legacy.json`;
+    const pf = loadProjectFile(new TextEncoder().encode(v4));
+    const fs = memoryFs({ flavor: "posix", cwd: "/" });
+    const { timeline } = await finalizeTimelineForSession(fs, pf.timeline, path, pf.version, {
+        loopNewClipsDefault: true,
+    });
+    return timeline;
+}
