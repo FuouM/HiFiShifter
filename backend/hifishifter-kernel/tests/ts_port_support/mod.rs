@@ -31,15 +31,15 @@ pub struct Names {
 }
 
 impl Names {
-    /// `prefix_<32 hex>` ids, and dashed UUIDs (clip groups).
+    /// `prefix_<32 hex>` and `prefix_<dashed UUID>` ids (the importers' clips and takes), and
+    /// bare dashed UUIDs (clip groups, imported tracks).
     fn is_created(id: &str) -> Option<&str> {
         let hex = |s: &str| s.bytes().all(|b| b.is_ascii_hexdigit());
-        let dashed: Vec<&str> = id.split('-').collect();
-        if dashed.iter().map(|p| p.len()).eq([8, 4, 4, 4, 12]) && dashed.iter().all(|p| hex(p)) {
+        if is_dashed_uuid(id) {
             return Some("group");
         }
         let (prefix, rest) = id.split_once('_')?;
-        (rest.len() == 32 && hex(rest)).then_some(prefix)
+        ((rest.len() == 32 && hex(rest)) || is_dashed_uuid(rest)).then_some(prefix)
     }
 
     pub fn note(&mut self, id: &str) {
@@ -77,10 +77,12 @@ impl Names {
         }
         // Ids derived from a created id, such as `clip_<hex>_take_1`.
         if let Some((prefix, _)) = id.split_once('_') {
-            let head = prefix.len() + 1 + 32;
-            if id.len() > head && id.as_bytes()[head] == b'_' {
-                if let Some(name) = self.to_name.get(&id[..head]) {
-                    return format!("{name}{}", &id[head..]);
+            for len in [32, 36] {
+                let head = prefix.len() + 1 + len;
+                if id.len() > head && id.as_bytes()[head] == b'_' {
+                    if let Some(name) = self.to_name.get(&id[..head]) {
+                        return format!("{name}{}", &id[head..]);
+                    }
                 }
             }
         }
@@ -116,6 +118,15 @@ impl Names {
             other => other,
         }
     }
+}
+
+/// `8-4-4-4-12` hex digits.
+pub fn is_dashed_uuid(s: &str) -> bool {
+    let parts: Vec<&str> = s.split('-').collect();
+    parts.iter().map(|p| p.len()).eq([8, 4, 4, 4, 12])
+        && parts
+            .iter()
+            .all(|p| p.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
 // ── snapshots ───────────────────────────────────────────────────────────────────────────

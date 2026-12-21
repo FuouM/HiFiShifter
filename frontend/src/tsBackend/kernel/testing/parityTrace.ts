@@ -14,6 +14,8 @@ import { loadProjectFile } from "../project/format.ts";
 import { finalizeTimelineForSession } from "../project/migrate.ts";
 
 export const FIXTURES = "/hfs/fixtures";
+export const DASHED_UUID =
+    /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 
 /** Created ids get stable names in order of first appearance (see the Rust test). */
 export class Names {
@@ -21,14 +23,13 @@ export class Names {
     private toId = new Map<string, string>();
     private counts = new Map<string, number>();
 
+    /** `prefix_<32 hex>` and `prefix_<dashed UUID>` ids, and bare dashed UUIDs. */
     private static prefixOf(id: string): string | null {
-        if (
-            /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(id)
-        )
-            return "group";
+        if (DASHED_UUID.test(id)) return "group";
         const at = id.indexOf("_");
         if (at < 0) return null;
-        return /^[0-9a-fA-F]{32}$/.test(id.slice(at + 1)) ? id.slice(0, at) : null;
+        const rest = id.slice(at + 1);
+        return /^[0-9a-fA-F]{32}$/.test(rest) || DASHED_UUID.test(rest) ? id.slice(0, at) : null;
     }
 
     note(id: string): void {
@@ -54,10 +55,12 @@ export class Names {
         if (known !== undefined) return known;
         // Ids derived from a created id, such as `clip_<hex>_take_1`.
         const at = id.indexOf("_");
-        const head = at + 1 + 32;
-        if (at >= 0 && id.length > head && id[head] === "_") {
-            const name = this.toName.get(id.slice(0, head));
-            if (name !== undefined) return `${name}${id.slice(head)}`;
+        for (const len of [32, 36]) {
+            const head = at + 1 + len;
+            if (at >= 0 && id.length > head && id[head] === "_") {
+                const name = this.toName.get(id.slice(0, head));
+                if (name !== undefined) return `${name}${id.slice(head)}`;
+            }
         }
         return id;
     };
@@ -78,7 +81,12 @@ export class Names {
     }
 
     renameJson(v: unknown): unknown {
-        if (typeof v === "string") return this.name(v);
+        if (typeof v === "string") {
+            const normalized = v.replace(/\\/g, "/");
+            return normalized.includes(FIXTURES)
+                ? normalized.split(FIXTURES).join("<fixtures>")
+                : this.name(v);
+        }
         if (Array.isArray(v)) return v.map((x) => this.renameJson(x));
         if (v !== null && typeof v === "object")
             return Object.fromEntries(
@@ -153,4 +161,20 @@ export function draw(
     }
     while (curve.length < first + values.length) curve.push(pad);
     values.forEach((v, i) => (curve[first + i] = f32(v)));
+}
+
+/** `runs`: frames whose value differs from `pad`, as `first..last` runs. */
+export function runs(values: readonly number[], pad: number): string {
+    const out: string[] = [];
+    let start: number | null = null;
+    values.forEach((v, i) => {
+        const hit = v !== pad;
+        if (start === null && hit) start = i;
+        else if (start !== null && !hit) {
+            out.push(`${start}..${i - 1}`);
+            start = null;
+        }
+    });
+    if (start !== null) out.push(`${start}..${values.length - 1}`);
+    return out.join(",");
 }

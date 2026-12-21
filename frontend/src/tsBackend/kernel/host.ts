@@ -4,6 +4,8 @@
  * backend receives a `HostFs` instead (Tauri, browser or in-memory for tests).
  */
 
+import type { AudioHeader } from "./wavHeader.ts";
+
 export type PathFlavor = "posix" | "windows";
 
 export interface FileStat {
@@ -21,6 +23,11 @@ export interface HostFs {
     stat(path: string): Promise<FileStat | null>;
     /** Up to `length` bytes from `offset`; `null` if the file can't be read. */
     readRange(path: string, offset: number, length: number): Promise<Uint8Array | null>;
+    /**
+     * `try_read_audio_header_only`: sample rate, length and channels from the media header
+     * (no decode); `null` when the file can't be probed.
+     */
+    audioHeader?(path: string): Promise<AudioHeader | null>;
     /** Channel count from the audio header (`try_read_audio_header_only`), if known. */
     audioChannels?(path: string): Promise<number | null>;
     /** `app_paths::remap_legacy_app_path`: an old app-data path moved by a layout migration. */

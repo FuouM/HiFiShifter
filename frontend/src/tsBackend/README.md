@@ -46,18 +46,19 @@ f32 fields hold `Math.fround` values and f32 arithmetic is rounded once per oper
 - Fixtures: each stage has a Rust test that pins JSON fixtures and a vitest file here that must
   produce the same bytes.
 
-| Rust test (`backend/hifishifter-kernel/tests/`)                | Fixture                                                            | TS test                                                        |
-| -------------------------------------------------------------- | ------------------------------------------------------------------ | -------------------------------------------------------------- |
-| `ts_port_serde.rs`                                             | `fixtures/ts-port/serde-samples.json`                              | `serde/serdeSamples.parity.test.ts`, `kernel/midiTake.test.ts` |
-| `project_file_golden.rs`                                       | `fixtures/projects/*.{opened,resaved}.json`                        | `kernel/project/projectFile.golden.test.ts`                    |
-| `project_file_golden.rs` (`projects_saved_by_the_ts_port_...`) | `fixtures/ts-port/ts-saved-projects.json` (written by the TS test) | same                                                           |
-| `ipc_payload_golden.rs`                                        | `fixtures/ipc/timeline_state.json`                                 | `kernel/payload.golden.test.ts`                                |
-| `ts_port_history.rs`                                           | `fixtures/ts-port/history-trace.json`                              | `kernel/history.parity.test.ts`                                |
-| `ts_port_edit_ops.rs`                                          | `fixtures/ts-port/edit-ops-trace.json`                             | `kernel/editOps.parity.test.ts`                                |
-| `ts_port_clip_edits.rs`                                        | `fixtures/ts-port/clip-edits-trace.json`                           | `kernel/clipMoves.parity.test.ts`                              |
-| `ts_port_clip_state.rs`                                        | `fixtures/ts-port/clip-state-trace.json`                           | `kernel/clipState.parity.test.ts`                              |
-| `ts_port_midi_edit.rs`                                         | `fixtures/ts-port/midi-edit-trace.json`                            | `kernel/midiEdit.parity.test.ts`                               |
-| `ts_port_reaper_parser.rs`                                     | `fixtures/ts-port/reaper-parser.json`                              | `kernel/interchange/reaper/parser.parity.test.ts`              |
+| Rust test (`backend/hifishifter-kernel/tests/`)                | Fixture                                                                      | TS test                                                        |
+| -------------------------------------------------------------- | ---------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `ts_port_serde.rs`                                             | `fixtures/ts-port/serde-samples.json`                                        | `serde/serdeSamples.parity.test.ts`, `kernel/midiTake.test.ts` |
+| `project_file_golden.rs`                                       | `fixtures/projects/*.{opened,resaved}.json`                                  | `kernel/project/projectFile.golden.test.ts`                    |
+| `project_file_golden.rs` (`projects_saved_by_the_ts_port_...`) | `fixtures/ts-port/ts-saved-projects.json` (written by the TS test)           | same                                                           |
+| `ipc_payload_golden.rs`                                        | `fixtures/ipc/timeline_state.json`                                           | `kernel/payload.golden.test.ts`                                |
+| `ts_port_history.rs`                                           | `fixtures/ts-port/history-trace.json`                                        | `kernel/history.parity.test.ts`                                |
+| `ts_port_edit_ops.rs`                                          | `fixtures/ts-port/edit-ops-trace.json`                                       | `kernel/editOps.parity.test.ts`                                |
+| `ts_port_clip_edits.rs`                                        | `fixtures/ts-port/clip-edits-trace.json`                                     | `kernel/clipMoves.parity.test.ts`                              |
+| `ts_port_clip_state.rs`                                        | `fixtures/ts-port/clip-state-trace.json`                                     | `kernel/clipState.parity.test.ts`                              |
+| `ts_port_midi_edit.rs`                                         | `fixtures/ts-port/midi-edit-trace.json`                                      | `kernel/midiEdit.parity.test.ts`                               |
+| `ts_port_reaper_parser.rs`                                     | `fixtures/ts-port/reaper-parser.json`                                        | `kernel/interchange/reaper/parser.parity.test.ts`              |
+| `ts_port_reaper_import.rs`                                     | `fixtures/ts-port/reaper-import.json` (inputs in `fixtures/ts-port/reaper/`) | `kernel/interchange/reaper/import.parity.test.ts`              |
 
 Regenerate fixtures after an intended change: `HFS_UPDATE_TS_PORT_FIXTURES=1` for the Rust
 test and for `projectFile.golden.test.ts`, `HFS_UPDATE_PROJECT_GOLDENS=1` for the project
