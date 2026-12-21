@@ -1,0 +1,835 @@
+{
+  "cases": [
+    {
+      "dir": "<files>/Root",
+      "options": null,
+      "query": ""
+    },
+    {
+      "dir": "<files>/Root",
+      "options": {
+        "includeDirs": true,
+        "includeHidden": true
+      },
+      "query": "   "
+    },
+    {
+      "dir": "<files>/Root",
+      "options": {
+        "mode": "off"
+      },
+      "query": "VOCAL"
+    },
+    {
+      "dir": "<files>/Root",
+      "options": {
+        "mode": "off"
+      },
+      "query": " vocal"
+    },
+    {
+      "dir": "<files>/Root",
+      "options": null,
+      "query": "vocal"
+    },
+    {
+      "dir": "<files>/Root",
+      "options": {
+        "includeHidden": true
+      },
+      "query": "vocal"
+    },
+    {
+      "dir": "<files>/Root",
+      "options": null,
+      "query": "cx"
+    },
+    {
+      "dir": "<files>/Root",
+      "options": null,
+      "query": "zhong"
+    },
+    {
+      "dir": "<files>/Root",
+      "options": {
+        "heteronym": false
+      },
+      "query": "zhong"
+    },
+    {
+      "dir": "<files>/Root",
+      "options": null,
+      "query": "luse"
+    },
+    {
+      "dir": "<files>/Root",
+      "options": null,
+      "query": "bokaru"
+    },
+    {
+      "dir": "<files>/Root",
+      "options": {
+        "japaneseLongVowel": false
+      },
+      "query": "bokaru"
+    },
+    {
+      "dir": "<files>/Root",
+      "options": null,
+      "query": "hg"
+    },
+    {
+      "dir": "<files>/Root",
+      "options": {
+        "koreanChoseong": false
+      },
+      "query": "hg"
+    },
+    {
+      "dir": "<files>/Root",
+      "options": {
+        "mode": "fuzzy"
+      },
+      "query": "vcl"
+    },
+    {
+      "dir": "<files>/Root",
+      "options": null,
+      "query": "fgypk"
+    },
+    {
+      "dir": "<files>/Root",
+      "options": {
+        "includeDirs": true
+      },
+      "query": "a.b"
+    },
+    {
+      "dir": "<files>/Root",
+      "options": {
+        "includeDirs": true
+      },
+      "query": "shengyin"
+    },
+    {
+      "dir": "<files>/Root",
+      "options": null,
+      "query": "wav"
+    },
+    {
+      "dir": "<files>/Root",
+      "options": {
+        "maxResults": 4
+      },
+      "query": ""
+    },
+    {
+      "dir": "<files>/Root",
+      "options": {
+        "includeDirs": true,
+        "maxResults": 4
+      },
+      "query": ""
+    },
+    {
+      "dir": "<files>/Root",
+      "options": null,
+      "query": "σ"
+    },
+    {
+      "dir": "<files>/Root/声音",
+      "options": null,
+      "query": "zz"
+    },
+    {
+      "dir": "<files>/Root/noext",
+      "options": null,
+      "query": "x"
+    },
+    {
+      "dir": "<files>/Missing",
+      "options": null,
+      "query": "x"
+    }
+  ],
+  "results": [
+    {
+      "entries": [
+        {
+          "extension": "wav",
+          "isDir": false,
+          "name": "inner.wav",
+          "path": "<files>/Root/a.b/inner.wav",
+          "size": 18
+        },
+        {
+          "extension": null,
+          "isDir": false,
+          "name": "noext",
+          "path": "<files>/Root/noext",
+          "size": 10
+        },
+        {
+          "extension": "wav",
+          "isDir": false,
+          "name": "vocal01.wav",
+          "path": "<files>/Root/vocal01.wav",
+          "size": 16
+        },
+        {
+          "extension": "flac",
+          "isDir": false,
+          "name": "Vocal_Lead.flac",
+          "path": "<files>/Root/Vocal_Lead.flac",
+          "size": 20
+        },
+        {
+          "extension": "wav",
+          "isDir": false,
+          "name": "zz.wav",
+          "path": "<files>/Root/声音/zz.wav",
+          "size": 18
+        },
+        {
+          "extension": "txt",
+          "isDir": false,
+          "name": "Σ final ΣΣ.txt",
+          "path": "<files>/Root/Σ final ΣΣ.txt",
+          "size": 22
+        },
+        {
+          "extension": "wav",
+          "isDir": false,
+          "name": "ボーカル.wav",
+          "path": "<files>/Root/ボーカル.wav",
+          "size": 21
+        },
+        {
+          "extension": "wav",
+          "isDir": false,
+          "name": "分割音频块.wav",
+          "path": "<files>/Root/声音/分割音频块.wav",
+          "size": 31
+        },
+        {
+          "extension": "wav",
+          "isDir": false,
+          "name": "撤销.wav",
+          "path": "<files>/Root/撤销.wav",
+          "size": 15
+        },
+        {
+          "extension": "wav",
+          "isDir": false,
+          "name": "绿色.wav",
+          "path": "<files>/Root/绿色.wav",
+          "size": 15
+        },
+        {
+          "extension": "mp3",
+          "isDir": false,
+          "name": "重庆火锅.mp3",
+          "path": "<files>/Root/重庆火锅.mp3",
+          "size": 21
+        },
+        {
+          "extension": "wav",
+          "isDir": false,
+          "name": "한글.wav",
+          "path": "<files>/Root/한글.wav",
+          "size": 15
+        }
+      ]
+    },
+    {
+      "entries": [
+        {
+          "extension": null,
+          "isDir": true,
+          "name": ".dot",
+          "path": "<files>/Root/.dot",
+          "size": null
+        },
+        {
+          "extension": null,
+          "isDir": true,
+          "name": "a.b",
+          "path": "<files>/Root/a.b",
+          "size": null
+        },
+        {
+          "extension": null,
+          "isDir": true,
+          "name": "Empty",
+          "path": "<files>/Root/Empty",
+          "size": null
+        },
+        {
+          "extension": null,
+          "isDir": true,
+          "name": "声音",
+          "path": "<files>/Root/声音",
+          "size": null
+        },
+        {
+          "extension": "wav",
+          "isDir": false,
+          "name": ".hidden vocal.wav",
+          "path": "<files>/Root/.hidden vocal.wav",
+          "size": 22
+        },
+        {
+          "extension": "wav",
+          "isDir": false,
+          "name": "inner.wav",
+          "path": "<files>/Root/a.b/inner.wav",
+          "size": 18
+        },
+        {
+          "extension": null,
+          "isDir": false,
+          "name": "noext",
+          "path": "<files>/Root/noext",
+          "size": 10
+        },
+        {
+          "extension": "wav",
+          "isDir": false,
+          "name": "vocal.wav",
+          "path": "<files>/Root/.dot/vocal.wav",
+          "size": 19
+        },
+        {
+          "extension": "wav",
+          "isDir": false,
+          "name": "vocal01.wav",
+          "path": "<files>/Root/vocal01.wav",
+          "size": 16
+        },
+        {
+          "extension": "flac",
+          "isDir": false,
+          "name": "Vocal_Lead.flac",
+          "path": "<files>/Root/Vocal_Lead.flac",
+          "size": 20
+        },
+        {
+          "extension": "wav",
+          "isDir": false,
+          "name": "zz.wav",
+          "path": "<files>/Root/声音/zz.wav",
+          "size": 18
+        },
+        {
+          "extension": "txt",
+          "isDir": false,
+          "name": "Σ final ΣΣ.txt",
+          "path": "<files>/Root/Σ final ΣΣ.txt",
+          "size": 22
+        },
+        {
+          "extension": "wav",
+          "isDir": false,
+          "name": "ボーカル.wav",
+          "path": "<files>/Root/ボーカル.wav",
+          "size": 21
+        },
+        {
+          "extension": "wav",
+          "isDir": false,
+          "name": "分割音频块.wav",
+          "path": "<files>/Root/声音/分割音频块.wav",
+          "size": 31
+        },
+        {
+          "extension": "wav",
+          "isDir": false,
+          "name": "撤销.wav",
+          "path": "<files>/Root/撤销.wav",
+          "size": 15
+        },
+        {
+          "extension": "wav",
+          "isDir": false,
+          "name": "绿色.wav",
+          "path": "<files>/Root/绿色.wav",
+          "size": 15
+        },
+        {
+          "extension": "mp3",
+          "isDir": false,
+          "name": "重庆火锅.mp3",
+          "path": "<files>/Root/重庆火锅.mp3",
+          "size": 21
+        },
+        {
+          "extension": "wav",
+          "isDir": false,
+          "name": "한글.wav",
+          "path": "<files>/Root/한글.wav",
+          "size": 15
+        }
+      ]
+    },
+    {
+      "entries": [
+        {
+          "extension": "wav",
+          "isDir": false,
+          "name": "vocal01.wav",
+          "path": "<files>/Root/vocal01.wav",
+          "size": 16
+        },
+        {
+          "extension": "flac",
+          "isDir": false,
+          "name": "Vocal_Lead.flac",
+          "path": "<files>/Root/Vocal_Lead.flac",
+          "size": 20
+        }
+      ]
+    },
+    {
+      "entries": []
+    },
+    {
+      "entries": [
+        {
+          "extension": "wav",
+          "isDir": false,
+          "matchInfo": {
+            "form": "vocal",
+            "kind": "literal",
+            "score": 8
+          },
+          "name": "vocal01.wav",
+          "path": "<files>/Root/vocal01.wav",
+          "size": 16
+        },
+        {
+          "extension": "flac",
+          "isDir": false,
+          "matchInfo": {
+            "form": "vocal",
+            "kind": "literal",
+            "score": 8
+          },
+          "name": "Vocal_Lead.flac",
+          "path": "<files>/Root/Vocal_Lead.flac",
+          "size": 20
+        }
+      ]
+    },
+    {
+      "entries": [
+        {
+          "extension": "wav",
+          "isDir": false,
+          "matchInfo": {
+            "form": "vocal",
+            "kind": "literal",
+            "score": 8
+          },
+          "name": ".hidden vocal.wav",
+          "path": "<files>/Root/.hidden vocal.wav",
+          "size": 22
+        },
+        {
+          "extension": "wav",
+          "isDir": false,
+          "matchInfo": {
+            "form": "vocal",
+            "kind": "literal",
+            "score": 8
+          },
+          "name": "vocal.wav",
+          "path": "<files>/Root/.dot/vocal.wav",
+          "size": 19
+        },
+        {
+          "extension": "wav",
+          "isDir": false,
+          "matchInfo": {
+            "form": "vocal",
+            "kind": "literal",
+            "score": 8
+          },
+          "name": "vocal01.wav",
+          "path": "<files>/Root/vocal01.wav",
+          "size": 16
+        },
+        {
+          "extension": "flac",
+          "isDir": false,
+          "matchInfo": {
+            "form": "vocal",
+            "kind": "literal",
+            "score": 8
+          },
+          "name": "Vocal_Lead.flac",
+          "path": "<files>/Root/Vocal_Lead.flac",
+          "size": 20
+        }
+      ]
+    },
+    {
+      "entries": [
+        {
+          "extension": "wav",
+          "isDir": false,
+          "matchInfo": {
+            "form": "cx",
+            "kind": "pinyin",
+            "score": 5
+          },
+          "name": "撤销.wav",
+          "path": "<files>/Root/撤销.wav",
+          "size": 15
+        }
+      ]
+    },
+    {
+      "entries": [
+        {
+          "extension": "mp3",
+          "isDir": false,
+          "matchInfo": {
+            "form": "zhong",
+            "kind": "pinyin",
+            "score": 7
+          },
+          "name": "重庆火锅.mp3",
+          "path": "<files>/Root/重庆火锅.mp3",
+          "size": 21
+        }
+      ]
+    },
+    {
+      "entries": [
+        {
+          "extension": "mp3",
+          "isDir": false,
+          "matchInfo": {
+            "form": "zhong",
+            "kind": "pinyin",
+            "score": 7
+          },
+          "name": "重庆火锅.mp3",
+          "path": "<files>/Root/重庆火锅.mp3",
+          "size": 21
+        }
+      ]
+    },
+    {
+      "entries": [
+        {
+          "extension": "wav",
+          "isDir": false,
+          "matchInfo": {
+            "form": "luse",
+            "kind": "pinyin",
+            "score": 7
+          },
+          "name": "绿色.wav",
+          "path": "<files>/Root/绿色.wav",
+          "size": 15
+        }
+      ]
+    },
+    {
+      "entries": [
+        {
+          "extension": "wav",
+          "isDir": false,
+          "matchInfo": {
+            "form": "bokaru",
+            "kind": "romaji",
+            "score": 7
+          },
+          "name": "ボーカル.wav",
+          "path": "<files>/Root/ボーカル.wav",
+          "size": 21
+        }
+      ]
+    },
+    {
+      "entries": [
+        {
+          "extension": "wav",
+          "isDir": false,
+          "matchInfo": {
+            "form": "bokaru",
+            "kind": "romaji",
+            "score": 7
+          },
+          "name": "ボーカル.wav",
+          "path": "<files>/Root/ボーカル.wav",
+          "size": 21
+        }
+      ]
+    },
+    {
+      "entries": [
+        {
+          "extension": "wav",
+          "isDir": false,
+          "matchInfo": {
+            "form": "hg",
+            "kind": "choseong",
+            "score": 5
+          },
+          "name": "한글.wav",
+          "path": "<files>/Root/한글.wav",
+          "size": 15
+        },
+        {
+          "extension": "mp3",
+          "isDir": false,
+          "matchInfo": {
+            "form": "hg",
+            "kind": "pinyin",
+            "score": 3
+          },
+          "name": "重庆火锅.mp3",
+          "path": "<files>/Root/重庆火锅.mp3",
+          "size": 21
+        }
+      ]
+    },
+    {
+      "entries": [
+        {
+          "extension": "mp3",
+          "isDir": false,
+          "matchInfo": {
+            "form": "hg",
+            "kind": "pinyin",
+            "score": 3
+          },
+          "name": "重庆火锅.mp3",
+          "path": "<files>/Root/重庆火锅.mp3",
+          "size": 21
+        }
+      ]
+    },
+    {
+      "entries": [
+        {
+          "extension": "wav",
+          "isDir": false,
+          "matchInfo": {
+            "form": "vcl",
+            "kind": "fuzzy",
+            "score": 2
+          },
+          "name": "vocal01.wav",
+          "path": "<files>/Root/vocal01.wav",
+          "size": 16
+        },
+        {
+          "extension": "flac",
+          "isDir": false,
+          "matchInfo": {
+            "form": "vcl",
+            "kind": "fuzzy",
+            "score": 2
+          },
+          "name": "Vocal_Lead.flac",
+          "path": "<files>/Root/Vocal_Lead.flac",
+          "size": 20
+        }
+      ]
+    },
+    {
+      "entries": [
+        {
+          "extension": "wav",
+          "isDir": false,
+          "matchInfo": {
+            "form": "fgypk",
+            "kind": "pinyin",
+            "score": 5
+          },
+          "name": "分割音频块.wav",
+          "path": "<files>/Root/声音/分割音频块.wav",
+          "size": 31
+        }
+      ]
+    },
+    {
+      "entries": [
+        {
+          "extension": null,
+          "isDir": true,
+          "matchInfo": {
+            "form": "a.b",
+            "kind": "literal",
+            "score": 8
+          },
+          "name": "a.b",
+          "path": "<files>/Root/a.b",
+          "size": null
+        }
+      ]
+    },
+    {
+      "entries": [
+        {
+          "extension": null,
+          "isDir": true,
+          "matchInfo": {
+            "form": "shengyin",
+            "kind": "pinyin",
+            "score": 7
+          },
+          "name": "声音",
+          "path": "<files>/Root/声音",
+          "size": null
+        }
+      ]
+    },
+    {
+      "entries": []
+    },
+    {
+      "entries": [
+        {
+          "extension": "wav",
+          "isDir": false,
+          "name": "inner.wav",
+          "path": "<files>/Root/a.b/inner.wav",
+          "size": 18
+        },
+        {
+          "extension": null,
+          "isDir": false,
+          "name": "noext",
+          "path": "<files>/Root/noext",
+          "size": 10
+        },
+        {
+          "extension": "wav",
+          "isDir": false,
+          "name": "vocal01.wav",
+          "path": "<files>/Root/vocal01.wav",
+          "size": 16
+        },
+        {
+          "extension": "flac",
+          "isDir": false,
+          "name": "Vocal_Lead.flac",
+          "path": "<files>/Root/Vocal_Lead.flac",
+          "size": 20
+        }
+      ]
+    },
+    {
+      "entries": [
+        {
+          "extension": null,
+          "isDir": true,
+          "name": "a.b",
+          "path": "<files>/Root/a.b",
+          "size": null
+        },
+        {
+          "extension": null,
+          "isDir": true,
+          "name": "Empty",
+          "path": "<files>/Root/Empty",
+          "size": null
+        },
+        {
+          "extension": null,
+          "isDir": true,
+          "name": "声音",
+          "path": "<files>/Root/声音",
+          "size": null
+        },
+        {
+          "extension": "wav",
+          "isDir": false,
+          "name": "inner.wav",
+          "path": "<files>/Root/a.b/inner.wav",
+          "size": 18
+        },
+        {
+          "extension": null,
+          "isDir": false,
+          "name": "noext",
+          "path": "<files>/Root/noext",
+          "size": 10
+        },
+        {
+          "extension": "wav",
+          "isDir": false,
+          "name": "vocal01.wav",
+          "path": "<files>/Root/vocal01.wav",
+          "size": 16
+        },
+        {
+          "extension": "flac",
+          "isDir": false,
+          "name": "Vocal_Lead.flac",
+          "path": "<files>/Root/Vocal_Lead.flac",
+          "size": 20
+        }
+      ]
+    },
+    {
+      "entries": [
+        {
+          "extension": "txt",
+          "isDir": false,
+          "matchInfo": {
+            "form": "σ",
+            "kind": "literal",
+            "score": 8
+          },
+          "name": "Σ final ΣΣ.txt",
+          "path": "<files>/Root/Σ final ΣΣ.txt",
+          "size": 22
+        }
+      ]
+    },
+    {
+      "entries": [
+        {
+          "extension": "wav",
+          "isDir": false,
+          "matchInfo": {
+            "form": "zz",
+            "kind": "literal",
+            "score": 8
+          },
+          "name": "zz.wav",
+          "path": "<files>/Root/声音/zz.wav",
+          "size": 18
+        }
+      ]
+    },
+    {
+      "error": "Not a directory: <files>/Root/noext"
+    },
+    {
+      "error": "Not a directory: <files>/Missing"
+    }
+  ],
+  "tree": [
+    "Root/vocal01.wav",
+    "Root/Vocal_Lead.flac",
+    "Root/撤销.wav",
+    "Root/重庆火锅.mp3",
+    "Root/绿色.wav",
+    "Root/ボーカル.wav",
+    "Root/한글.wav",
+    "Root/noext",
+    "Root/.hidden vocal.wav",
+    "Root/a.b/inner.wav",
+    "Root/声音/分割音频块.wav",
+    "Root/声音/zz.wav",
+    "Root/.dot/vocal.wav",
+    "Root/Empty/",
+    "Root/Σ final ΣΣ.txt"
+  ]
+}

@@ -56,6 +56,7 @@ import * as paramBlocks from "./paramBlockCommands.ts";
 import * as platform from "./platformCommands.ts";
 import * as dialogs from "./dialogCommands.ts";
 import * as fileBrowser from "./fileBrowserCommands.ts";
+import { searchFilesRecursive, transliterate } from "./searchCommands.ts";
 import { importProject, importProjectDialog } from "./projectImportCommands.ts";
 import type { Session } from "./session.ts";
 
@@ -289,6 +290,15 @@ export const COMMAND_HANDLERS: Record<string, CommandHandler> = {
         );
     },
     stat_paths: (s, args) => fileBrowser.statPaths(s, requireStrings(args, "paths")),
+    // Search (stage G4b).
+    search_files_recursive: (s, args) =>
+        searchFilesRecursive(
+            s,
+            requireString(args, "dirPath"),
+            requireString(args, "query"),
+            args?.options,
+        ),
+    transliterate: (_s, args) => transliterate(requireStrings(args, "texts"), args?.options),
     collect_folder_media: (s, args) => {
         const o = args?.options as Record<string, unknown> | null | undefined;
         return fileBrowser.collectFolderMediaCommand(

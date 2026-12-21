@@ -1,0 +1,3762 @@
+{
+  "batch": {
+    "options": {
+      "heteronym": false,
+      "koreanChoseong": false
+    },
+    "result": [
+      {
+        "compact": "",
+        "initials": "",
+        "latin": "",
+        "variants": []
+      },
+      {
+        "compact": "vocal01wav",
+        "initials": "",
+        "latin": "vocal01.wav",
+        "variants": []
+      },
+      {
+        "compact": "mysongfinal2wav",
+        "initials": "",
+        "latin": "my_song-final (2).wav",
+        "variants": []
+      },
+      {
+        "compact": "fengeyinpinkuai",
+        "initials": "fgypk",
+        "latin": "分割音频块",
+        "variants": []
+      },
+      {
+        "compact": "chexiao",
+        "initials": "cx",
+        "latin": "撤销",
+        "variants": []
+      },
+      {
+        "compact": "lvse",
+        "initials": "ls",
+        "latin": "绿色",
+        "variants": [
+          "luse"
+        ]
+      },
+      {
+        "compact": "nvshenglead",
+        "initials": "ns",
+        "latin": "女声_lead",
+        "variants": [
+          "nushenglead"
+        ]
+      },
+      {
+        "compact": "zhongqing",
+        "initials": "zq",
+        "latin": "重庆",
+        "variants": []
+      },
+      {
+        "compact": "zhangzhangzhangzhang",
+        "initials": "zzzz",
+        "latin": "长长长长",
+        "variants": []
+      },
+      {
+        "compact": "xingxingxingxingxing",
+        "initials": "xxxxx",
+        "latin": "行行行行行",
+        "variants": []
+      },
+      {
+        "compact": "cha",
+        "initials": "c",
+        "latin": "差",
+        "variants": []
+      },
+      {
+        "compact": "hecha",
+        "initials": "hc",
+        "latin": "和差",
+        "variants": []
+      }
+    ],
+    "texts": [
+      "",
+      "vocal01.wav",
+      "My_Song-Final (2).WAV",
+      "分割音频块",
+      "撤销",
+      "绿色",
+      "女声_lead",
+      "重庆",
+      "长长长长",
+      "行行行行行",
+      "差",
+      "和差"
+    ]
+  },
+  "folds": [
+    [
+      "",
+      ""
+    ],
+    [
+      "vocal01.wav",
+      "vocal01.wav"
+    ],
+    [
+      "My_Song-Final (2).WAV",
+      "my_song-final (2).wav"
+    ],
+    [
+      "分割音频块",
+      "分割音频块"
+    ],
+    [
+      "撤销",
+      "撤销"
+    ],
+    [
+      "绿色",
+      "绿色"
+    ],
+    [
+      "女声_lead",
+      "女声_lead"
+    ],
+    [
+      "重庆",
+      "重庆"
+    ],
+    [
+      "长长长长",
+      "长长长长"
+    ],
+    [
+      "行行行行行",
+      "行行行行行"
+    ],
+    [
+      "差",
+      "差"
+    ],
+    [
+      "和差",
+      "和差"
+    ],
+    [
+      "ボーカル",
+      "ホーカル"
+    ],
+    [
+      "ボーーカル",
+      "ホーーカル"
+    ],
+    [
+      "オーディオ",
+      "オーティオ"
+    ],
+    [
+      "スーパー",
+      "スーハー"
+    ],
+    [
+      "ーカル",
+      "ーカル"
+    ],
+    [
+      "らーめん",
+      "らーめん"
+    ],
+    [
+      "ひらがな",
+      "ひらかな"
+    ],
+    [
+      "カタカナ",
+      "カタカナ"
+    ],
+    [
+      "がっこう",
+      "かっこう"
+    ],
+    [
+      "きゃりーぱみゅぱみゅ",
+      "きゃりーはみゅはみゅ"
+    ],
+    [
+      "ｶﾀｶﾅ",
+      "カタカナ"
+    ],
+    [
+      "ｽｰﾊﾟｰ",
+      "スーハー"
+    ],
+    [
+      "ヴァイオリン",
+      "ウァイオリン"
+    ],
+    [
+      "ゔぁ",
+      "うぁ"
+    ],
+    [
+      "ゔ",
+      "う"
+    ],
+    [
+      "っゔ",
+      "っう"
+    ],
+    [
+      "ヷヸヹヺ",
+      "ワヰヱヲ"
+    ],
+    [
+      "ヽヾヿ゠ㇰㇱ",
+      "ヽヽコト゠ㇰㇱ"
+    ],
+    [
+      "ケヶヵ",
+      "ケヶヵ"
+    ],
+    [
+      "ナ・カ",
+      "ナ・カ"
+    ],
+    [
+      "ん",
+      "ん"
+    ],
+    [
+      "んあ",
+      "んあ"
+    ],
+    [
+      "っ",
+      "っ"
+    ],
+    [
+      "日本語の歌",
+      "日本語の歌"
+    ],
+    [
+      "初音ミク_v4x",
+      "初音ミク_v4x"
+    ],
+    [
+      "한글",
+      "한글"
+    ],
+    [
+      "닭갈비 맛집",
+      "닭갈비 맛집"
+    ],
+    [
+      "ＦＵＬＬ　ｗｉｄｔｈ",
+      "full width"
+    ],
+    [
+      "ﬁle Ⅻ ①",
+      "file xii 1"
+    ],
+    [
+      "Café Ü résumé",
+      "cafe u resume"
+    ],
+    [
+      "ΣΊΣΥΦΟΣ",
+      "σισυφοσ"
+    ],
+    [
+      "İstanbul",
+      "istanbul"
+    ],
+    [
+      "Straße",
+      "straße"
+    ],
+    [
+      "emoji🎵track",
+      "emoji🎵track"
+    ],
+    [
+      "𠀀𠀁",
+      "𠀀𠀁"
+    ],
+    [
+      "㐀㐁",
+      "㐀㐁"
+    ],
+    [
+      "豈更",
+      "豈更"
+    ],
+    [
+      "á",
+      "a"
+    ]
+  ],
+  "matches": [
+    {
+      "mode": "off",
+      "options": "default",
+      "query": "vocal",
+      "result": {
+        "form": "vocal",
+        "kind": "literal",
+        "score": 8
+      },
+      "text": "vocal01.wav"
+    },
+    {
+      "mode": "off",
+      "options": "default",
+      "query": "VOCAL01",
+      "result": {
+        "form": "vocal01",
+        "kind": "literal",
+        "score": 8
+      },
+      "text": "vocal01.wav"
+    },
+    {
+      "mode": "off",
+      "options": "default",
+      "query": "voc01",
+      "result": null,
+      "text": "vocal01.wav"
+    },
+    {
+      "mode": "off",
+      "options": "default",
+      "query": "vcl",
+      "result": null,
+      "text": "vocal01.wav"
+    },
+    {
+      "mode": "off",
+      "options": "default",
+      "query": "v",
+      "result": {
+        "form": "v",
+        "kind": "literal",
+        "score": 8
+      },
+      "text": "vocal01.wav"
+    },
+    {
+      "mode": "off",
+      "options": "default",
+      "query": "songfinal",
+      "result": null,
+      "text": "My_Song-Final (2).WAV"
+    },
+    {
+      "mode": "off",
+      "options": "default",
+      "query": "msf",
+      "result": null,
+      "text": "My_Song-Final (2).WAV"
+    },
+    {
+      "mode": "off",
+      "options": "default",
+      "query": "fenge",
+      "result": null,
+      "text": "分割音频块"
+    },
+    {
+      "mode": "off",
+      "options": "default",
+      "query": "yinpin",
+      "result": null,
+      "text": "分割音频块"
+    },
+    {
+      "mode": "off",
+      "options": "default",
+      "query": "fgypk",
+      "result": null,
+      "text": "分割音频块"
+    },
+    {
+      "mode": "off",
+      "options": "default",
+      "query": "fgy",
+      "result": null,
+      "text": "分割音频块"
+    },
+    {
+      "mode": "off",
+      "options": "default",
+      "query": "fyk",
+      "result": null,
+      "text": "分割音频块"
+    },
+    {
+      "mode": "off",
+      "options": "default",
+      "query": "f",
+      "result": null,
+      "text": "分割音频块"
+    },
+    {
+      "mode": "off",
+      "options": "default",
+      "query": "音频",
+      "result": {
+        "form": "音频",
+        "kind": "literal",
+        "score": 8
+      },
+      "text": "分割音频块"
+    },
+    {
+      "mode": "off",
+      "options": "default",
+      "query": "fenyinkuai",
+      "result": null,
+      "text": "分割音频块"
+    },
+    {
+      "mode": "off",
+      "options": "default",
+      "query": "cx",
+      "result": null,
+      "text": "撤销"
+    },
+    {
+      "mode": "off",
+      "options": "default",
+      "query": "chexiao",
+      "result": null,
+      "text": "撤销"
+    },
+    {
+      "mode": "off",
+      "options": "default",
+      "query": "撤销",
+      "result": {
+        "form": "撤销",
+        "kind": "literal",
+        "score": 8
+      },
+      "text": "撤销"
+    },
+    {
+      "mode": "off",
+      "options": "default",
+      "query": "lvse",
+      "result": null,
+      "text": "绿色"
+    },
+    {
+      "mode": "off",
+      "options": "default",
+      "query": "luse",
+      "result": null,
+      "text": "绿色"
+    },
+    {
+      "mode": "off",
+      "options": "default",
+      "query": "ls",
+      "result": null,
+      "text": "绿色"
+    },
+    {
+      "mode": "off",
+      "options": "default",
+      "query": "chongqing",
+      "result": null,
+      "text": "重庆"
+    },
+    {
+      "mode": "off",
+      "options": "default",
+      "query": "zhongqing",
+      "result": null,
+      "text": "重庆"
+    },
+    {
+      "mode": "off",
+      "options": "default",
+      "query": "cq",
+      "result": null,
+      "text": "重庆"
+    },
+    {
+      "mode": "off",
+      "options": "default",
+      "query": "bokaru",
+      "result": null,
+      "text": "ボーカル"
+    },
+    {
+      "mode": "off",
+      "options": "default",
+      "query": "bookaru",
+      "result": null,
+      "text": "ボーカル"
+    },
+    {
+      "mode": "off",
+      "options": "default",
+      "query": "bkr",
+      "result": null,
+      "text": "ボーカル"
+    },
+    {
+      "mode": "off",
+      "options": "default",
+      "query": "ボーカル",
+      "result": {
+        "form": "ホーカル",
+        "kind": "literal",
+        "score": 8
+      },
+      "text": "ボーカル"
+    },
+    {
+      "mode": "off",
+      "options": "default",
+      "query": "bkaru",
+      "result": null,
+      "text": "ボーカル"
+    },
+    {
+      "mode": "off",
+      "options": "default",
+      "query": "ボカル",
+      "result": null,
+      "text": "ボーカル"
+    },
+    {
+      "mode": "off",
+      "options": "default",
+      "query": "hangeul",
+      "result": null,
+      "text": "한글"
+    },
+    {
+      "mode": "off",
+      "options": "default",
+      "query": "hg",
+      "result": null,
+      "text": "한글"
+    },
+    {
+      "mode": "off",
+      "options": "default",
+      "query": "hge",
+      "result": null,
+      "text": "한글"
+    },
+    {
+      "mode": "off",
+      "options": "default",
+      "query": "dg",
+      "result": null,
+      "text": "닭갈비 맛집"
+    },
+    {
+      "mode": "off",
+      "options": "default",
+      "query": "galbi",
+      "result": null,
+      "text": "닭갈비 맛집"
+    },
+    {
+      "mode": "off",
+      "options": "default",
+      "query": "chuyin",
+      "result": null,
+      "text": "初音ミク_v4x"
+    },
+    {
+      "mode": "off",
+      "options": "default",
+      "query": "miku",
+      "result": null,
+      "text": "初音ミク_v4x"
+    },
+    {
+      "mode": "off",
+      "options": "default",
+      "query": "cym",
+      "result": null,
+      "text": "初音ミク_v4x"
+    },
+    {
+      "mode": "off",
+      "options": "default",
+      "query": "cafe",
+      "result": {
+        "form": "cafe",
+        "kind": "literal",
+        "score": 8
+      },
+      "text": "Café Ü résumé"
+    },
+    {
+      "mode": "off",
+      "options": "default",
+      "query": "resume",
+      "result": {
+        "form": "resume",
+        "kind": "literal",
+        "score": 8
+      },
+      "text": "Café Ü résumé"
+    },
+    {
+      "mode": "off",
+      "options": "default",
+      "query": "full width",
+      "result": {
+        "form": "full width",
+        "kind": "literal",
+        "score": 8
+      },
+      "text": "ＦＵＬＬ　ｗｉｄｔｈ"
+    },
+    {
+      "mode": "off",
+      "options": "default",
+      "query": "fullwidth",
+      "result": null,
+      "text": "ＦＵＬＬ　ｗｉｄｔｈ"
+    },
+    {
+      "mode": "off",
+      "options": "default",
+      "query": "vaiorin",
+      "result": null,
+      "text": "ヴァイオリン"
+    },
+    {
+      "mode": "off",
+      "options": "default",
+      "query": "vuaiorin",
+      "result": null,
+      "text": "ヴァイオリン"
+    },
+    {
+      "mode": "off",
+      "options": "plain",
+      "query": "vocal",
+      "result": {
+        "form": "vocal",
+        "kind": "literal",
+        "score": 8
+      },
+      "text": "vocal01.wav"
+    },
+    {
+      "mode": "off",
+      "options": "plain",
+      "query": "VOCAL01",
+      "result": {
+        "form": "vocal01",
+        "kind": "literal",
+        "score": 8
+      },
+      "text": "vocal01.wav"
+    },
+    {
+      "mode": "off",
+      "options": "plain",
+      "query": "voc01",
+      "result": null,
+      "text": "vocal01.wav"
+    },
+    {
+      "mode": "off",
+      "options": "plain",
+      "query": "vcl",
+      "result": null,
+      "text": "vocal01.wav"
+    },
+    {
+      "mode": "off",
+      "options": "plain",
+      "query": "v",
+      "result": {
+        "form": "v",
+        "kind": "literal",
+        "score": 8
+      },
+      "text": "vocal01.wav"
+    },
+    {
+      "mode": "off",
+      "options": "plain",
+      "query": "songfinal",
+      "result": null,
+      "text": "My_Song-Final (2).WAV"
+    },
+    {
+      "mode": "off",
+      "options": "plain",
+      "query": "msf",
+      "result": null,
+      "text": "My_Song-Final (2).WAV"
+    },
+    {
+      "mode": "off",
+      "options": "plain",
+      "query": "fenge",
+      "result": null,
+      "text": "分割音频块"
+    },
+    {
+      "mode": "off",
+      "options": "plain",
+      "query": "yinpin",
+      "result": null,
+      "text": "分割音频块"
+    },
+    {
+      "mode": "off",
+      "options": "plain",
+      "query": "fgypk",
+      "result": null,
+      "text": "分割音频块"
+    },
+    {
+      "mode": "off",
+      "options": "plain",
+      "query": "fgy",
+      "result": null,
+      "text": "分割音频块"
+    },
+    {
+      "mode": "off",
+      "options": "plain",
+      "query": "fyk",
+      "result": null,
+      "text": "分割音频块"
+    },
+    {
+      "mode": "off",
+      "options": "plain",
+      "query": "f",
+      "result": null,
+      "text": "分割音频块"
+    },
+    {
+      "mode": "off",
+      "options": "plain",
+      "query": "音频",
+      "result": {
+        "form": "音频",
+        "kind": "literal",
+        "score": 8
+      },
+      "text": "分割音频块"
+    },
+    {
+      "mode": "off",
+      "options": "plain",
+      "query": "fenyinkuai",
+      "result": null,
+      "text": "分割音频块"
+    },
+    {
+      "mode": "off",
+      "options": "plain",
+      "query": "cx",
+      "result": null,
+      "text": "撤销"
+    },
+    {
+      "mode": "off",
+      "options": "plain",
+      "query": "chexiao",
+      "result": null,
+      "text": "撤销"
+    },
+    {
+      "mode": "off",
+      "options": "plain",
+      "query": "撤销",
+      "result": {
+        "form": "撤销",
+        "kind": "literal",
+        "score": 8
+      },
+      "text": "撤销"
+    },
+    {
+      "mode": "off",
+      "options": "plain",
+      "query": "lvse",
+      "result": null,
+      "text": "绿色"
+    },
+    {
+      "mode": "off",
+      "options": "plain",
+      "query": "luse",
+      "result": null,
+      "text": "绿色"
+    },
+    {
+      "mode": "off",
+      "options": "plain",
+      "query": "ls",
+      "result": null,
+      "text": "绿色"
+    },
+    {
+      "mode": "off",
+      "options": "plain",
+      "query": "chongqing",
+      "result": null,
+      "text": "重庆"
+    },
+    {
+      "mode": "off",
+      "options": "plain",
+      "query": "zhongqing",
+      "result": null,
+      "text": "重庆"
+    },
+    {
+      "mode": "off",
+      "options": "plain",
+      "query": "cq",
+      "result": null,
+      "text": "重庆"
+    },
+    {
+      "mode": "off",
+      "options": "plain",
+      "query": "bokaru",
+      "result": null,
+      "text": "ボーカル"
+    },
+    {
+      "mode": "off",
+      "options": "plain",
+      "query": "bookaru",
+      "result": null,
+      "text": "ボーカル"
+    },
+    {
+      "mode": "off",
+      "options": "plain",
+      "query": "bkr",
+      "result": null,
+      "text": "ボーカル"
+    },
+    {
+      "mode": "off",
+      "options": "plain",
+      "query": "ボーカル",
+      "result": {
+        "form": "ホーカル",
+        "kind": "literal",
+        "score": 8
+      },
+      "text": "ボーカル"
+    },
+    {
+      "mode": "off",
+      "options": "plain",
+      "query": "bkaru",
+      "result": null,
+      "text": "ボーカル"
+    },
+    {
+      "mode": "off",
+      "options": "plain",
+      "query": "ボカル",
+      "result": null,
+      "text": "ボーカル"
+    },
+    {
+      "mode": "off",
+      "options": "plain",
+      "query": "hangeul",
+      "result": null,
+      "text": "한글"
+    },
+    {
+      "mode": "off",
+      "options": "plain",
+      "query": "hg",
+      "result": null,
+      "text": "한글"
+    },
+    {
+      "mode": "off",
+      "options": "plain",
+      "query": "hge",
+      "result": null,
+      "text": "한글"
+    },
+    {
+      "mode": "off",
+      "options": "plain",
+      "query": "dg",
+      "result": null,
+      "text": "닭갈비 맛집"
+    },
+    {
+      "mode": "off",
+      "options": "plain",
+      "query": "galbi",
+      "result": null,
+      "text": "닭갈비 맛집"
+    },
+    {
+      "mode": "off",
+      "options": "plain",
+      "query": "chuyin",
+      "result": null,
+      "text": "初音ミク_v4x"
+    },
+    {
+      "mode": "off",
+      "options": "plain",
+      "query": "miku",
+      "result": null,
+      "text": "初音ミク_v4x"
+    },
+    {
+      "mode": "off",
+      "options": "plain",
+      "query": "cym",
+      "result": null,
+      "text": "初音ミク_v4x"
+    },
+    {
+      "mode": "off",
+      "options": "plain",
+      "query": "cafe",
+      "result": {
+        "form": "cafe",
+        "kind": "literal",
+        "score": 8
+      },
+      "text": "Café Ü résumé"
+    },
+    {
+      "mode": "off",
+      "options": "plain",
+      "query": "resume",
+      "result": {
+        "form": "resume",
+        "kind": "literal",
+        "score": 8
+      },
+      "text": "Café Ü résumé"
+    },
+    {
+      "mode": "off",
+      "options": "plain",
+      "query": "full width",
+      "result": {
+        "form": "full width",
+        "kind": "literal",
+        "score": 8
+      },
+      "text": "ＦＵＬＬ　ｗｉｄｔｈ"
+    },
+    {
+      "mode": "off",
+      "options": "plain",
+      "query": "fullwidth",
+      "result": null,
+      "text": "ＦＵＬＬ　ｗｉｄｔｈ"
+    },
+    {
+      "mode": "off",
+      "options": "plain",
+      "query": "vaiorin",
+      "result": null,
+      "text": "ヴァイオリン"
+    },
+    {
+      "mode": "off",
+      "options": "plain",
+      "query": "vuaiorin",
+      "result": null,
+      "text": "ヴァイオリン"
+    },
+    {
+      "mode": "smart",
+      "options": "default",
+      "query": "vocal",
+      "result": {
+        "form": "vocal",
+        "kind": "literal",
+        "score": 8
+      },
+      "text": "vocal01.wav"
+    },
+    {
+      "mode": "smart",
+      "options": "default",
+      "query": "VOCAL01",
+      "result": {
+        "form": "vocal01",
+        "kind": "literal",
+        "score": 8
+      },
+      "text": "vocal01.wav"
+    },
+    {
+      "mode": "smart",
+      "options": "default",
+      "query": "voc01",
+      "result": null,
+      "text": "vocal01.wav"
+    },
+    {
+      "mode": "smart",
+      "options": "default",
+      "query": "vcl",
+      "result": null,
+      "text": "vocal01.wav"
+    },
+    {
+      "mode": "smart",
+      "options": "default",
+      "query": "v",
+      "result": {
+        "form": "v",
+        "kind": "literal",
+        "score": 8
+      },
+      "text": "vocal01.wav"
+    },
+    {
+      "mode": "smart",
+      "options": "default",
+      "query": "songfinal",
+      "result": {
+        "form": "songfinal",
+        "kind": "literal",
+        "score": 6
+      },
+      "text": "My_Song-Final (2).WAV"
+    },
+    {
+      "mode": "smart",
+      "options": "default",
+      "query": "msf",
+      "result": null,
+      "text": "My_Song-Final (2).WAV"
+    },
+    {
+      "mode": "smart",
+      "options": "default",
+      "query": "fenge",
+      "result": {
+        "form": "fenge",
+        "kind": "pinyin",
+        "score": 7
+      },
+      "text": "分割音频块"
+    },
+    {
+      "mode": "smart",
+      "options": "default",
+      "query": "yinpin",
+      "result": {
+        "form": "yinpin",
+        "kind": "pinyin",
+        "score": 6
+      },
+      "text": "分割音频块"
+    },
+    {
+      "mode": "smart",
+      "options": "default",
+      "query": "fgypk",
+      "result": {
+        "form": "fgypk",
+        "kind": "pinyin",
+        "score": 5
+      },
+      "text": "分割音频块"
+    },
+    {
+      "mode": "smart",
+      "options": "default",
+      "query": "fgy",
+      "result": {
+        "form": "fgy",
+        "kind": "pinyin",
+        "score": 4
+      },
+      "text": "分割音频块"
+    },
+    {
+      "mode": "smart",
+      "options": "default",
+      "query": "fyk",
+      "result": {
+        "form": "fyk",
+        "kind": "pinyin",
+        "score": 3
+      },
+      "text": "分割音频块"
+    },
+    {
+      "mode": "smart",
+      "options": "default",
+      "query": "f",
+      "result": null,
+      "text": "分割音频块"
+    },
+    {
+      "mode": "smart",
+      "options": "default",
+      "query": "音频",
+      "result": {
+        "form": "音频",
+        "kind": "literal",
+        "score": 8
+      },
+      "text": "分割音频块"
+    },
+    {
+      "mode": "smart",
+      "options": "default",
+      "query": "fenyinkuai",
+      "result": null,
+      "text": "分割音频块"
+    },
+    {
+      "mode": "smart",
+      "options": "default",
+      "query": "cx",
+      "result": {
+        "form": "cx",
+        "kind": "pinyin",
+        "score": 5
+      },
+      "text": "撤销"
+    },
+    {
+      "mode": "smart",
+      "options": "default",
+      "query": "chexiao",
+      "result": {
+        "form": "chexiao",
+        "kind": "pinyin",
+        "score": 7
+      },
+      "text": "撤销"
+    },
+    {
+      "mode": "smart",
+      "options": "default",
+      "query": "撤销",
+      "result": {
+        "form": "撤销",
+        "kind": "literal",
+        "score": 8
+      },
+      "text": "撤销"
+    },
+    {
+      "mode": "smart",
+      "options": "default",
+      "query": "lvse",
+      "result": {
+        "form": "lvse",
+        "kind": "pinyin",
+        "score": 7
+      },
+      "text": "绿色"
+    },
+    {
+      "mode": "smart",
+      "options": "default",
+      "query": "luse",
+      "result": {
+        "form": "luse",
+        "kind": "pinyin",
+        "score": 7
+      },
+      "text": "绿色"
+    },
+    {
+      "mode": "smart",
+      "options": "default",
+      "query": "ls",
+      "result": {
+        "form": "ls",
+        "kind": "pinyin",
+        "score": 5
+      },
+      "text": "绿色"
+    },
+    {
+      "mode": "smart",
+      "options": "default",
+      "query": "chongqing",
+      "result": {
+        "form": "chongqing",
+        "kind": "pinyin",
+        "score": 7
+      },
+      "text": "重庆"
+    },
+    {
+      "mode": "smart",
+      "options": "default",
+      "query": "zhongqing",
+      "result": {
+        "form": "zhongqing",
+        "kind": "pinyin",
+        "score": 7
+      },
+      "text": "重庆"
+    },
+    {
+      "mode": "smart",
+      "options": "default",
+      "query": "cq",
+      "result": null,
+      "text": "重庆"
+    },
+    {
+      "mode": "smart",
+      "options": "default",
+      "query": "bokaru",
+      "result": {
+        "form": "bokaru",
+        "kind": "romaji",
+        "score": 7
+      },
+      "text": "ボーカル"
+    },
+    {
+      "mode": "smart",
+      "options": "default",
+      "query": "bookaru",
+      "result": {
+        "form": "bookaru",
+        "kind": "romaji",
+        "score": 7
+      },
+      "text": "ボーカル"
+    },
+    {
+      "mode": "smart",
+      "options": "default",
+      "query": "bkr",
+      "result": {
+        "form": "bkr",
+        "kind": "romaji",
+        "score": 5
+      },
+      "text": "ボーカル"
+    },
+    {
+      "mode": "smart",
+      "options": "default",
+      "query": "ボーカル",
+      "result": {
+        "form": "ホーカル",
+        "kind": "literal",
+        "score": 8
+      },
+      "text": "ボーカル"
+    },
+    {
+      "mode": "smart",
+      "options": "default",
+      "query": "bkaru",
+      "result": null,
+      "text": "ボーカル"
+    },
+    {
+      "mode": "smart",
+      "options": "default",
+      "query": "ボカル",
+      "result": {
+        "form": "bokaru",
+        "kind": "romaji",
+        "score": 7
+      },
+      "text": "ボーカル"
+    },
+    {
+      "mode": "smart",
+      "options": "default",
+      "query": "hangeul",
+      "result": {
+        "form": "hangeul",
+        "kind": "romaji",
+        "score": 7
+      },
+      "text": "한글"
+    },
+    {
+      "mode": "smart",
+      "options": "default",
+      "query": "hg",
+      "result": {
+        "form": "hg",
+        "kind": "choseong",
+        "score": 5
+      },
+      "text": "한글"
+    },
+    {
+      "mode": "smart",
+      "options": "default",
+      "query": "hge",
+      "result": null,
+      "text": "한글"
+    },
+    {
+      "mode": "smart",
+      "options": "default",
+      "query": "dg",
+      "result": {
+        "form": "dg",
+        "kind": "choseong",
+        "score": 4
+      },
+      "text": "닭갈비 맛집"
+    },
+    {
+      "mode": "smart",
+      "options": "default",
+      "query": "galbi",
+      "result": {
+        "form": "galbi",
+        "kind": "romaji",
+        "score": 6
+      },
+      "text": "닭갈비 맛집"
+    },
+    {
+      "mode": "smart",
+      "options": "default",
+      "query": "chuyin",
+      "result": {
+        "form": "chuyin",
+        "kind": "romaji",
+        "score": 7
+      },
+      "text": "初音ミク_v4x"
+    },
+    {
+      "mode": "smart",
+      "options": "default",
+      "query": "miku",
+      "result": {
+        "form": "miku",
+        "kind": "romaji",
+        "score": 6
+      },
+      "text": "初音ミク_v4x"
+    },
+    {
+      "mode": "smart",
+      "options": "default",
+      "query": "cym",
+      "result": {
+        "form": "cym",
+        "kind": "romaji",
+        "score": 4
+      },
+      "text": "初音ミク_v4x"
+    },
+    {
+      "mode": "smart",
+      "options": "default",
+      "query": "cafe",
+      "result": {
+        "form": "cafe",
+        "kind": "literal",
+        "score": 8
+      },
+      "text": "Café Ü résumé"
+    },
+    {
+      "mode": "smart",
+      "options": "default",
+      "query": "resume",
+      "result": {
+        "form": "resume",
+        "kind": "literal",
+        "score": 8
+      },
+      "text": "Café Ü résumé"
+    },
+    {
+      "mode": "smart",
+      "options": "default",
+      "query": "full width",
+      "result": {
+        "form": "full width",
+        "kind": "literal",
+        "score": 8
+      },
+      "text": "ＦＵＬＬ　ｗｉｄｔｈ"
+    },
+    {
+      "mode": "smart",
+      "options": "default",
+      "query": "fullwidth",
+      "result": {
+        "form": "fullwidth",
+        "kind": "literal",
+        "score": 7
+      },
+      "text": "ＦＵＬＬ　ｗｉｄｔｈ"
+    },
+    {
+      "mode": "smart",
+      "options": "default",
+      "query": "vaiorin",
+      "result": null,
+      "text": "ヴァイオリン"
+    },
+    {
+      "mode": "smart",
+      "options": "default",
+      "query": "vuaiorin",
+      "result": null,
+      "text": "ヴァイオリン"
+    },
+    {
+      "mode": "smart",
+      "options": "plain",
+      "query": "vocal",
+      "result": {
+        "form": "vocal",
+        "kind": "literal",
+        "score": 8
+      },
+      "text": "vocal01.wav"
+    },
+    {
+      "mode": "smart",
+      "options": "plain",
+      "query": "VOCAL01",
+      "result": {
+        "form": "vocal01",
+        "kind": "literal",
+        "score": 8
+      },
+      "text": "vocal01.wav"
+    },
+    {
+      "mode": "smart",
+      "options": "plain",
+      "query": "voc01",
+      "result": null,
+      "text": "vocal01.wav"
+    },
+    {
+      "mode": "smart",
+      "options": "plain",
+      "query": "vcl",
+      "result": null,
+      "text": "vocal01.wav"
+    },
+    {
+      "mode": "smart",
+      "options": "plain",
+      "query": "v",
+      "result": {
+        "form": "v",
+        "kind": "literal",
+        "score": 8
+      },
+      "text": "vocal01.wav"
+    },
+    {
+      "mode": "smart",
+      "options": "plain",
+      "query": "songfinal",
+      "result": {
+        "form": "songfinal",
+        "kind": "literal",
+        "score": 6
+      },
+      "text": "My_Song-Final (2).WAV"
+    },
+    {
+      "mode": "smart",
+      "options": "plain",
+      "query": "msf",
+      "result": null,
+      "text": "My_Song-Final (2).WAV"
+    },
+    {
+      "mode": "smart",
+      "options": "plain",
+      "query": "fenge",
+      "result": {
+        "form": "fenge",
+        "kind": "pinyin",
+        "score": 7
+      },
+      "text": "分割音频块"
+    },
+    {
+      "mode": "smart",
+      "options": "plain",
+      "query": "yinpin",
+      "result": {
+        "form": "yinpin",
+        "kind": "pinyin",
+        "score": 6
+      },
+      "text": "分割音频块"
+    },
+    {
+      "mode": "smart",
+      "options": "plain",
+      "query": "fgypk",
+      "result": {
+        "form": "fgypk",
+        "kind": "pinyin",
+        "score": 5
+      },
+      "text": "分割音频块"
+    },
+    {
+      "mode": "smart",
+      "options": "plain",
+      "query": "fgy",
+      "result": {
+        "form": "fgy",
+        "kind": "pinyin",
+        "score": 4
+      },
+      "text": "分割音频块"
+    },
+    {
+      "mode": "smart",
+      "options": "plain",
+      "query": "fyk",
+      "result": {
+        "form": "fyk",
+        "kind": "pinyin",
+        "score": 3
+      },
+      "text": "分割音频块"
+    },
+    {
+      "mode": "smart",
+      "options": "plain",
+      "query": "f",
+      "result": null,
+      "text": "分割音频块"
+    },
+    {
+      "mode": "smart",
+      "options": "plain",
+      "query": "音频",
+      "result": {
+        "form": "音频",
+        "kind": "literal",
+        "score": 8
+      },
+      "text": "分割音频块"
+    },
+    {
+      "mode": "smart",
+      "options": "plain",
+      "query": "fenyinkuai",
+      "result": null,
+      "text": "分割音频块"
+    },
+    {
+      "mode": "smart",
+      "options": "plain",
+      "query": "cx",
+      "result": {
+        "form": "cx",
+        "kind": "pinyin",
+        "score": 5
+      },
+      "text": "撤销"
+    },
+    {
+      "mode": "smart",
+      "options": "plain",
+      "query": "chexiao",
+      "result": {
+        "form": "chexiao",
+        "kind": "pinyin",
+        "score": 7
+      },
+      "text": "撤销"
+    },
+    {
+      "mode": "smart",
+      "options": "plain",
+      "query": "撤销",
+      "result": {
+        "form": "撤销",
+        "kind": "literal",
+        "score": 8
+      },
+      "text": "撤销"
+    },
+    {
+      "mode": "smart",
+      "options": "plain",
+      "query": "lvse",
+      "result": {
+        "form": "lvse",
+        "kind": "pinyin",
+        "score": 7
+      },
+      "text": "绿色"
+    },
+    {
+      "mode": "smart",
+      "options": "plain",
+      "query": "luse",
+      "result": {
+        "form": "luse",
+        "kind": "pinyin",
+        "score": 7
+      },
+      "text": "绿色"
+    },
+    {
+      "mode": "smart",
+      "options": "plain",
+      "query": "ls",
+      "result": {
+        "form": "ls",
+        "kind": "pinyin",
+        "score": 5
+      },
+      "text": "绿色"
+    },
+    {
+      "mode": "smart",
+      "options": "plain",
+      "query": "chongqing",
+      "result": null,
+      "text": "重庆"
+    },
+    {
+      "mode": "smart",
+      "options": "plain",
+      "query": "zhongqing",
+      "result": {
+        "form": "zhongqing",
+        "kind": "pinyin",
+        "score": 7
+      },
+      "text": "重庆"
+    },
+    {
+      "mode": "smart",
+      "options": "plain",
+      "query": "cq",
+      "result": null,
+      "text": "重庆"
+    },
+    {
+      "mode": "smart",
+      "options": "plain",
+      "query": "bokaru",
+      "result": null,
+      "text": "ボーカル"
+    },
+    {
+      "mode": "smart",
+      "options": "plain",
+      "query": "bookaru",
+      "result": {
+        "form": "bookaru",
+        "kind": "romaji",
+        "score": 7
+      },
+      "text": "ボーカル"
+    },
+    {
+      "mode": "smart",
+      "options": "plain",
+      "query": "bkr",
+      "result": {
+        "form": "bkr",
+        "kind": "romaji",
+        "score": 5
+      },
+      "text": "ボーカル"
+    },
+    {
+      "mode": "smart",
+      "options": "plain",
+      "query": "ボーカル",
+      "result": {
+        "form": "ホーカル",
+        "kind": "literal",
+        "score": 8
+      },
+      "text": "ボーカル"
+    },
+    {
+      "mode": "smart",
+      "options": "plain",
+      "query": "bkaru",
+      "result": null,
+      "text": "ボーカル"
+    },
+    {
+      "mode": "smart",
+      "options": "plain",
+      "query": "ボカル",
+      "result": {
+        "form": "bkr",
+        "kind": "romaji",
+        "score": 5
+      },
+      "text": "ボーカル"
+    },
+    {
+      "mode": "smart",
+      "options": "plain",
+      "query": "hangeul",
+      "result": {
+        "form": "hangeul",
+        "kind": "romaji",
+        "score": 7
+      },
+      "text": "한글"
+    },
+    {
+      "mode": "smart",
+      "options": "plain",
+      "query": "hg",
+      "result": null,
+      "text": "한글"
+    },
+    {
+      "mode": "smart",
+      "options": "plain",
+      "query": "hge",
+      "result": null,
+      "text": "한글"
+    },
+    {
+      "mode": "smart",
+      "options": "plain",
+      "query": "dg",
+      "result": null,
+      "text": "닭갈비 맛집"
+    },
+    {
+      "mode": "smart",
+      "options": "plain",
+      "query": "galbi",
+      "result": {
+        "form": "galbi",
+        "kind": "romaji",
+        "score": 6
+      },
+      "text": "닭갈비 맛집"
+    },
+    {
+      "mode": "smart",
+      "options": "plain",
+      "query": "chuyin",
+      "result": {
+        "form": "chuyin",
+        "kind": "romaji",
+        "score": 7
+      },
+      "text": "初音ミク_v4x"
+    },
+    {
+      "mode": "smart",
+      "options": "plain",
+      "query": "miku",
+      "result": {
+        "form": "miku",
+        "kind": "romaji",
+        "score": 6
+      },
+      "text": "初音ミク_v4x"
+    },
+    {
+      "mode": "smart",
+      "options": "plain",
+      "query": "cym",
+      "result": {
+        "form": "cym",
+        "kind": "romaji",
+        "score": 4
+      },
+      "text": "初音ミク_v4x"
+    },
+    {
+      "mode": "smart",
+      "options": "plain",
+      "query": "cafe",
+      "result": {
+        "form": "cafe",
+        "kind": "literal",
+        "score": 8
+      },
+      "text": "Café Ü résumé"
+    },
+    {
+      "mode": "smart",
+      "options": "plain",
+      "query": "resume",
+      "result": {
+        "form": "resume",
+        "kind": "literal",
+        "score": 8
+      },
+      "text": "Café Ü résumé"
+    },
+    {
+      "mode": "smart",
+      "options": "plain",
+      "query": "full width",
+      "result": {
+        "form": "full width",
+        "kind": "literal",
+        "score": 8
+      },
+      "text": "ＦＵＬＬ　ｗｉｄｔｈ"
+    },
+    {
+      "mode": "smart",
+      "options": "plain",
+      "query": "fullwidth",
+      "result": {
+        "form": "fullwidth",
+        "kind": "literal",
+        "score": 7
+      },
+      "text": "ＦＵＬＬ　ｗｉｄｔｈ"
+    },
+    {
+      "mode": "smart",
+      "options": "plain",
+      "query": "vaiorin",
+      "result": null,
+      "text": "ヴァイオリン"
+    },
+    {
+      "mode": "smart",
+      "options": "plain",
+      "query": "vuaiorin",
+      "result": null,
+      "text": "ヴァイオリン"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "default",
+      "query": "vocal",
+      "result": {
+        "form": "vocal",
+        "kind": "literal",
+        "score": 8
+      },
+      "text": "vocal01.wav"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "default",
+      "query": "VOCAL01",
+      "result": {
+        "form": "vocal01",
+        "kind": "literal",
+        "score": 8
+      },
+      "text": "vocal01.wav"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "default",
+      "query": "voc01",
+      "result": {
+        "form": "voc01",
+        "kind": "fuzzy",
+        "score": 2
+      },
+      "text": "vocal01.wav"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "default",
+      "query": "vcl",
+      "result": {
+        "form": "vcl",
+        "kind": "fuzzy",
+        "score": 2
+      },
+      "text": "vocal01.wav"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "default",
+      "query": "v",
+      "result": {
+        "form": "v",
+        "kind": "literal",
+        "score": 8
+      },
+      "text": "vocal01.wav"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "default",
+      "query": "songfinal",
+      "result": {
+        "form": "songfinal",
+        "kind": "literal",
+        "score": 6
+      },
+      "text": "My_Song-Final (2).WAV"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "default",
+      "query": "msf",
+      "result": {
+        "form": "msf",
+        "kind": "fuzzy",
+        "score": 2
+      },
+      "text": "My_Song-Final (2).WAV"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "default",
+      "query": "fenge",
+      "result": {
+        "form": "fenge",
+        "kind": "pinyin",
+        "score": 7
+      },
+      "text": "分割音频块"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "default",
+      "query": "yinpin",
+      "result": {
+        "form": "yinpin",
+        "kind": "pinyin",
+        "score": 6
+      },
+      "text": "分割音频块"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "default",
+      "query": "fgypk",
+      "result": {
+        "form": "fgypk",
+        "kind": "pinyin",
+        "score": 5
+      },
+      "text": "分割音频块"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "default",
+      "query": "fgy",
+      "result": {
+        "form": "fgy",
+        "kind": "pinyin",
+        "score": 4
+      },
+      "text": "分割音频块"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "default",
+      "query": "fyk",
+      "result": {
+        "form": "fyk",
+        "kind": "pinyin",
+        "score": 3
+      },
+      "text": "分割音频块"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "default",
+      "query": "f",
+      "result": null,
+      "text": "分割音频块"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "default",
+      "query": "音频",
+      "result": {
+        "form": "音频",
+        "kind": "literal",
+        "score": 8
+      },
+      "text": "分割音频块"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "default",
+      "query": "fenyinkuai",
+      "result": {
+        "form": "fenyinkuai",
+        "kind": "fuzzy",
+        "score": 2
+      },
+      "text": "分割音频块"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "default",
+      "query": "cx",
+      "result": {
+        "form": "cx",
+        "kind": "pinyin",
+        "score": 5
+      },
+      "text": "撤销"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "default",
+      "query": "chexiao",
+      "result": {
+        "form": "chexiao",
+        "kind": "pinyin",
+        "score": 7
+      },
+      "text": "撤销"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "default",
+      "query": "撤销",
+      "result": {
+        "form": "撤销",
+        "kind": "literal",
+        "score": 8
+      },
+      "text": "撤销"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "default",
+      "query": "lvse",
+      "result": {
+        "form": "lvse",
+        "kind": "pinyin",
+        "score": 7
+      },
+      "text": "绿色"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "default",
+      "query": "luse",
+      "result": {
+        "form": "luse",
+        "kind": "pinyin",
+        "score": 7
+      },
+      "text": "绿色"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "default",
+      "query": "ls",
+      "result": {
+        "form": "ls",
+        "kind": "pinyin",
+        "score": 5
+      },
+      "text": "绿色"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "default",
+      "query": "chongqing",
+      "result": {
+        "form": "chongqing",
+        "kind": "pinyin",
+        "score": 7
+      },
+      "text": "重庆"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "default",
+      "query": "zhongqing",
+      "result": {
+        "form": "zhongqing",
+        "kind": "pinyin",
+        "score": 7
+      },
+      "text": "重庆"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "default",
+      "query": "cq",
+      "result": null,
+      "text": "重庆"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "default",
+      "query": "bokaru",
+      "result": {
+        "form": "bokaru",
+        "kind": "romaji",
+        "score": 7
+      },
+      "text": "ボーカル"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "default",
+      "query": "bookaru",
+      "result": {
+        "form": "bookaru",
+        "kind": "romaji",
+        "score": 7
+      },
+      "text": "ボーカル"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "default",
+      "query": "bkr",
+      "result": {
+        "form": "bkr",
+        "kind": "romaji",
+        "score": 5
+      },
+      "text": "ボーカル"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "default",
+      "query": "ボーカル",
+      "result": {
+        "form": "ホーカル",
+        "kind": "literal",
+        "score": 8
+      },
+      "text": "ボーカル"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "default",
+      "query": "bkaru",
+      "result": {
+        "form": "bkaru",
+        "kind": "fuzzy",
+        "score": 2
+      },
+      "text": "ボーカル"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "default",
+      "query": "ボカル",
+      "result": {
+        "form": "bokaru",
+        "kind": "romaji",
+        "score": 7
+      },
+      "text": "ボーカル"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "default",
+      "query": "hangeul",
+      "result": {
+        "form": "hangeul",
+        "kind": "romaji",
+        "score": 7
+      },
+      "text": "한글"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "default",
+      "query": "hg",
+      "result": {
+        "form": "hg",
+        "kind": "choseong",
+        "score": 5
+      },
+      "text": "한글"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "default",
+      "query": "hge",
+      "result": {
+        "form": "hge",
+        "kind": "fuzzy",
+        "score": 2
+      },
+      "text": "한글"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "default",
+      "query": "dg",
+      "result": {
+        "form": "dg",
+        "kind": "choseong",
+        "score": 4
+      },
+      "text": "닭갈비 맛집"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "default",
+      "query": "galbi",
+      "result": {
+        "form": "galbi",
+        "kind": "romaji",
+        "score": 6
+      },
+      "text": "닭갈비 맛집"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "default",
+      "query": "chuyin",
+      "result": {
+        "form": "chuyin",
+        "kind": "romaji",
+        "score": 7
+      },
+      "text": "初音ミク_v4x"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "default",
+      "query": "miku",
+      "result": {
+        "form": "miku",
+        "kind": "romaji",
+        "score": 6
+      },
+      "text": "初音ミク_v4x"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "default",
+      "query": "cym",
+      "result": {
+        "form": "cym",
+        "kind": "romaji",
+        "score": 4
+      },
+      "text": "初音ミク_v4x"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "default",
+      "query": "cafe",
+      "result": {
+        "form": "cafe",
+        "kind": "literal",
+        "score": 8
+      },
+      "text": "Café Ü résumé"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "default",
+      "query": "resume",
+      "result": {
+        "form": "resume",
+        "kind": "literal",
+        "score": 8
+      },
+      "text": "Café Ü résumé"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "default",
+      "query": "full width",
+      "result": {
+        "form": "full width",
+        "kind": "literal",
+        "score": 8
+      },
+      "text": "ＦＵＬＬ　ｗｉｄｔｈ"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "default",
+      "query": "fullwidth",
+      "result": {
+        "form": "fullwidth",
+        "kind": "literal",
+        "score": 7
+      },
+      "text": "ＦＵＬＬ　ｗｉｄｔｈ"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "default",
+      "query": "vaiorin",
+      "result": {
+        "form": "vaiorin",
+        "kind": "fuzzy",
+        "score": 2
+      },
+      "text": "ヴァイオリン"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "default",
+      "query": "vuaiorin",
+      "result": null,
+      "text": "ヴァイオリン"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "plain",
+      "query": "vocal",
+      "result": {
+        "form": "vocal",
+        "kind": "literal",
+        "score": 8
+      },
+      "text": "vocal01.wav"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "plain",
+      "query": "VOCAL01",
+      "result": {
+        "form": "vocal01",
+        "kind": "literal",
+        "score": 8
+      },
+      "text": "vocal01.wav"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "plain",
+      "query": "voc01",
+      "result": {
+        "form": "voc01",
+        "kind": "fuzzy",
+        "score": 2
+      },
+      "text": "vocal01.wav"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "plain",
+      "query": "vcl",
+      "result": {
+        "form": "vcl",
+        "kind": "fuzzy",
+        "score": 2
+      },
+      "text": "vocal01.wav"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "plain",
+      "query": "v",
+      "result": {
+        "form": "v",
+        "kind": "literal",
+        "score": 8
+      },
+      "text": "vocal01.wav"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "plain",
+      "query": "songfinal",
+      "result": {
+        "form": "songfinal",
+        "kind": "literal",
+        "score": 6
+      },
+      "text": "My_Song-Final (2).WAV"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "plain",
+      "query": "msf",
+      "result": {
+        "form": "msf",
+        "kind": "fuzzy",
+        "score": 2
+      },
+      "text": "My_Song-Final (2).WAV"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "plain",
+      "query": "fenge",
+      "result": {
+        "form": "fenge",
+        "kind": "pinyin",
+        "score": 7
+      },
+      "text": "分割音频块"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "plain",
+      "query": "yinpin",
+      "result": {
+        "form": "yinpin",
+        "kind": "pinyin",
+        "score": 6
+      },
+      "text": "分割音频块"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "plain",
+      "query": "fgypk",
+      "result": {
+        "form": "fgypk",
+        "kind": "pinyin",
+        "score": 5
+      },
+      "text": "分割音频块"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "plain",
+      "query": "fgy",
+      "result": {
+        "form": "fgy",
+        "kind": "pinyin",
+        "score": 4
+      },
+      "text": "分割音频块"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "plain",
+      "query": "fyk",
+      "result": {
+        "form": "fyk",
+        "kind": "pinyin",
+        "score": 3
+      },
+      "text": "分割音频块"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "plain",
+      "query": "f",
+      "result": null,
+      "text": "分割音频块"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "plain",
+      "query": "音频",
+      "result": {
+        "form": "音频",
+        "kind": "literal",
+        "score": 8
+      },
+      "text": "分割音频块"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "plain",
+      "query": "fenyinkuai",
+      "result": {
+        "form": "fenyinkuai",
+        "kind": "fuzzy",
+        "score": 2
+      },
+      "text": "分割音频块"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "plain",
+      "query": "cx",
+      "result": {
+        "form": "cx",
+        "kind": "pinyin",
+        "score": 5
+      },
+      "text": "撤销"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "plain",
+      "query": "chexiao",
+      "result": {
+        "form": "chexiao",
+        "kind": "pinyin",
+        "score": 7
+      },
+      "text": "撤销"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "plain",
+      "query": "撤销",
+      "result": {
+        "form": "撤销",
+        "kind": "literal",
+        "score": 8
+      },
+      "text": "撤销"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "plain",
+      "query": "lvse",
+      "result": {
+        "form": "lvse",
+        "kind": "pinyin",
+        "score": 7
+      },
+      "text": "绿色"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "plain",
+      "query": "luse",
+      "result": {
+        "form": "luse",
+        "kind": "pinyin",
+        "score": 7
+      },
+      "text": "绿色"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "plain",
+      "query": "ls",
+      "result": {
+        "form": "ls",
+        "kind": "pinyin",
+        "score": 5
+      },
+      "text": "绿色"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "plain",
+      "query": "chongqing",
+      "result": null,
+      "text": "重庆"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "plain",
+      "query": "zhongqing",
+      "result": {
+        "form": "zhongqing",
+        "kind": "pinyin",
+        "score": 7
+      },
+      "text": "重庆"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "plain",
+      "query": "cq",
+      "result": null,
+      "text": "重庆"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "plain",
+      "query": "bokaru",
+      "result": {
+        "form": "bokaru",
+        "kind": "fuzzy",
+        "score": 2
+      },
+      "text": "ボーカル"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "plain",
+      "query": "bookaru",
+      "result": {
+        "form": "bookaru",
+        "kind": "romaji",
+        "score": 7
+      },
+      "text": "ボーカル"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "plain",
+      "query": "bkr",
+      "result": {
+        "form": "bkr",
+        "kind": "romaji",
+        "score": 5
+      },
+      "text": "ボーカル"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "plain",
+      "query": "ボーカル",
+      "result": {
+        "form": "ホーカル",
+        "kind": "literal",
+        "score": 8
+      },
+      "text": "ボーカル"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "plain",
+      "query": "bkaru",
+      "result": {
+        "form": "bkaru",
+        "kind": "fuzzy",
+        "score": 2
+      },
+      "text": "ボーカル"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "plain",
+      "query": "ボカル",
+      "result": {
+        "form": "bkr",
+        "kind": "romaji",
+        "score": 5
+      },
+      "text": "ボーカル"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "plain",
+      "query": "hangeul",
+      "result": {
+        "form": "hangeul",
+        "kind": "romaji",
+        "score": 7
+      },
+      "text": "한글"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "plain",
+      "query": "hg",
+      "result": null,
+      "text": "한글"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "plain",
+      "query": "hge",
+      "result": {
+        "form": "hge",
+        "kind": "fuzzy",
+        "score": 2
+      },
+      "text": "한글"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "plain",
+      "query": "dg",
+      "result": null,
+      "text": "닭갈비 맛집"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "plain",
+      "query": "galbi",
+      "result": {
+        "form": "galbi",
+        "kind": "romaji",
+        "score": 6
+      },
+      "text": "닭갈비 맛집"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "plain",
+      "query": "chuyin",
+      "result": {
+        "form": "chuyin",
+        "kind": "romaji",
+        "score": 7
+      },
+      "text": "初音ミク_v4x"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "plain",
+      "query": "miku",
+      "result": {
+        "form": "miku",
+        "kind": "romaji",
+        "score": 6
+      },
+      "text": "初音ミク_v4x"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "plain",
+      "query": "cym",
+      "result": {
+        "form": "cym",
+        "kind": "romaji",
+        "score": 4
+      },
+      "text": "初音ミク_v4x"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "plain",
+      "query": "cafe",
+      "result": {
+        "form": "cafe",
+        "kind": "literal",
+        "score": 8
+      },
+      "text": "Café Ü résumé"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "plain",
+      "query": "resume",
+      "result": {
+        "form": "resume",
+        "kind": "literal",
+        "score": 8
+      },
+      "text": "Café Ü résumé"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "plain",
+      "query": "full width",
+      "result": {
+        "form": "full width",
+        "kind": "literal",
+        "score": 8
+      },
+      "text": "ＦＵＬＬ　ｗｉｄｔｈ"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "plain",
+      "query": "fullwidth",
+      "result": {
+        "form": "fullwidth",
+        "kind": "literal",
+        "score": 7
+      },
+      "text": "ＦＵＬＬ　ｗｉｄｔｈ"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "plain",
+      "query": "vaiorin",
+      "result": {
+        "form": "vaiorin",
+        "kind": "fuzzy",
+        "score": 2
+      },
+      "text": "ヴァイオリン"
+    },
+    {
+      "mode": "fuzzy",
+      "options": "plain",
+      "query": "vuaiorin",
+      "result": null,
+      "text": "ヴァイオリン"
+    }
+  ],
+  "translits": [
+    {
+      "compact": "",
+      "initials": "",
+      "latin": "",
+      "options": "default",
+      "script": "latin",
+      "source": "",
+      "variants": []
+    },
+    {
+      "compact": "vocal01wav",
+      "initials": "",
+      "latin": "vocal01.wav",
+      "options": "default",
+      "script": "latin",
+      "source": "vocal01.wav",
+      "variants": []
+    },
+    {
+      "compact": "mysongfinal2wav",
+      "initials": "",
+      "latin": "my_song-final (2).wav",
+      "options": "default",
+      "script": "latin",
+      "source": "My_Song-Final (2).WAV",
+      "variants": []
+    },
+    {
+      "compact": "fengeyinpinkuai",
+      "initials": "fgypk",
+      "latin": "分割音频块",
+      "options": "default",
+      "script": "han",
+      "source": "分割音频块",
+      "variants": [
+        "fengeyinpinyue"
+      ]
+    },
+    {
+      "compact": "chexiao",
+      "initials": "cx",
+      "latin": "撤销",
+      "options": "default",
+      "script": "han",
+      "source": "撤销",
+      "variants": []
+    },
+    {
+      "compact": "lvse",
+      "initials": "ls",
+      "latin": "绿色",
+      "options": "default",
+      "script": "han",
+      "source": "绿色",
+      "variants": [
+        "luse",
+        "lvshai",
+        "lushai"
+      ]
+    },
+    {
+      "compact": "nvshenglead",
+      "initials": "ns",
+      "latin": "女声_lead",
+      "options": "default",
+      "script": "han",
+      "source": "女声_lead",
+      "variants": [
+        "nushenglead",
+        "nvqinglead",
+        "nuqinglead",
+        "rushenglead",
+        "ruqinglead"
+      ]
+    },
+    {
+      "compact": "zhongqing",
+      "initials": "zq",
+      "latin": "重庆",
+      "options": "default",
+      "script": "han",
+      "source": "重庆",
+      "variants": [
+        "chongqing",
+        "tongqing"
+      ]
+    },
+    {
+      "compact": "zhangzhangzhangzhang",
+      "initials": "zzzz",
+      "latin": "长长长长",
+      "options": "default",
+      "script": "han",
+      "source": "长长长长",
+      "variants": [
+        "zhangzhangzhangchang",
+        "zhangzhangchangzhang",
+        "zhangzhangchangchang",
+        "zhangchangzhangzhang",
+        "zhangchangzhangchang",
+        "zhangchangchangzhang",
+        "zhangchangchangchang"
+      ]
+    },
+    {
+      "compact": "xingxingxingxingxing",
+      "initials": "xxxxx",
+      "latin": "行行行行行",
+      "options": "default",
+      "script": "han",
+      "source": "行行行行行",
+      "variants": [
+        "xingxingxingxinghang",
+        "xingxingxingxingheng",
+        "xingxingxinghangxing",
+        "xingxingxinghanghang",
+        "xingxingxinghangheng",
+        "xingxingxinghengxing",
+        "xingxingxinghenghang"
+      ]
+    },
+    {
+      "compact": "cha",
+      "initials": "c",
+      "latin": "差",
+      "options": "default",
+      "script": "han",
+      "source": "差",
+      "variants": [
+        "chai",
+        "ci"
+      ]
+    },
+    {
+      "compact": "hecha",
+      "initials": "hc",
+      "latin": "和差",
+      "options": "default",
+      "script": "han",
+      "source": "和差",
+      "variants": [
+        "hechai",
+        "heci",
+        "hucha",
+        "huchai",
+        "huci",
+        "huocha",
+        "huochai"
+      ]
+    },
+    {
+      "compact": "bookaru",
+      "initials": "bkr",
+      "latin": "ホーカル",
+      "options": "default",
+      "script": "kana",
+      "source": "ボーカル",
+      "variants": [
+        "bokaru"
+      ]
+    },
+    {
+      "compact": "boookaru",
+      "initials": "bkr",
+      "latin": "ホーーカル",
+      "options": "default",
+      "script": "kana",
+      "source": "ボーーカル",
+      "variants": [
+        "bokaru"
+      ]
+    },
+    {
+      "compact": "oodeio",
+      "initials": "d",
+      "latin": "オーティオ",
+      "options": "default",
+      "script": "kana",
+      "source": "オーディオ",
+      "variants": [
+        "odeio"
+      ]
+    },
+    {
+      "compact": "suupaa",
+      "initials": "sp",
+      "latin": "スーハー",
+      "options": "default",
+      "script": "kana",
+      "source": "スーパー",
+      "variants": [
+        "supa"
+      ]
+    },
+    {
+      "compact": "karu",
+      "initials": "kr",
+      "latin": "ーカル",
+      "options": "default",
+      "script": "kana",
+      "source": "ーカル",
+      "variants": []
+    },
+    {
+      "compact": "ramen",
+      "initials": "rmn",
+      "latin": "らーめん",
+      "options": "default",
+      "script": "kana",
+      "source": "らーめん",
+      "variants": []
+    },
+    {
+      "compact": "hiragana",
+      "initials": "hrgn",
+      "latin": "ひらかな",
+      "options": "default",
+      "script": "kana",
+      "source": "ひらがな",
+      "variants": []
+    },
+    {
+      "compact": "katakana",
+      "initials": "ktkn",
+      "latin": "カタカナ",
+      "options": "default",
+      "script": "kana",
+      "source": "カタカナ",
+      "variants": []
+    },
+    {
+      "compact": "gakkou",
+      "initials": "gkk",
+      "latin": "かっこう",
+      "options": "default",
+      "script": "kana",
+      "source": "がっこう",
+      "variants": [
+        "gakou"
+      ]
+    },
+    {
+      "compact": "kyaripamyupamyu",
+      "initials": "kyrpmypmy",
+      "latin": "きゃりーはみゅはみゅ",
+      "options": "default",
+      "script": "kana",
+      "source": "きゃりーぱみゅぱみゅ",
+      "variants": [
+        "kiyaripamiyupamiyu"
+      ]
+    },
+    {
+      "compact": "katakana",
+      "initials": "ktkn",
+      "latin": "カタカナ",
+      "options": "default",
+      "script": "kana",
+      "source": "ｶﾀｶﾅ",
+      "variants": []
+    },
+    {
+      "compact": "suuha",
+      "initials": "sh",
+      "latin": "スーハー",
+      "options": "default",
+      "script": "kana",
+      "source": "ｽｰﾊﾟｰ",
+      "variants": [
+        "suha"
+      ]
+    },
+    {
+      "compact": "voaiorin",
+      "initials": "vrn",
+      "latin": "ウァイオリン",
+      "options": "default",
+      "script": "kana",
+      "source": "ヴァイオリン",
+      "variants": []
+    },
+    {
+      "compact": "voa",
+      "initials": "v",
+      "latin": "うぁ",
+      "options": "default",
+      "script": "kana",
+      "source": "ゔぁ",
+      "variants": []
+    },
+    {
+      "compact": "vo",
+      "initials": "v",
+      "latin": "う",
+      "options": "default",
+      "script": "kana",
+      "source": "ゔ",
+      "variants": []
+    },
+    {
+      "compact": "vvo",
+      "initials": "vv",
+      "latin": "っう",
+      "options": "default",
+      "script": "kana",
+      "source": "っゔ",
+      "variants": [
+        "vo"
+      ]
+    },
+    {
+      "compact": "wawiwewo",
+      "initials": "wwww",
+      "latin": "ワヰヱヲ",
+      "options": "default",
+      "script": "kana",
+      "source": "ヷヸヹヺ",
+      "variants": []
+    },
+    {
+      "compact": "ヽヾkotoㇰㇱ",
+      "initials": "kt",
+      "latin": "ヽヽコト゠ㇰㇱ",
+      "options": "default",
+      "script": "kana",
+      "source": "ヽヾヿ゠ㇰㇱ",
+      "variants": []
+    },
+    {
+      "compact": "keヶヵ",
+      "initials": "k",
+      "latin": "ケヶヵ",
+      "options": "default",
+      "script": "kana",
+      "source": "ケヶヵ",
+      "variants": []
+    },
+    {
+      "compact": "naka",
+      "initials": "nk",
+      "latin": "ナ・カ",
+      "options": "default",
+      "script": "kana",
+      "source": "ナ・カ",
+      "variants": []
+    },
+    {
+      "compact": "n",
+      "initials": "n",
+      "latin": "ん",
+      "options": "default",
+      "script": "kana",
+      "source": "ん",
+      "variants": []
+    },
+    {
+      "compact": "na",
+      "initials": "n",
+      "latin": "んあ",
+      "options": "default",
+      "script": "kana",
+      "source": "んあ",
+      "variants": []
+    },
+    {
+      "compact": "",
+      "initials": "",
+      "latin": "っ",
+      "options": "default",
+      "script": "kana",
+      "source": "っ",
+      "variants": []
+    },
+    {
+      "compact": "ribenyunoge",
+      "initials": "rbyng",
+      "latin": "日本語の歌",
+      "options": "default",
+      "script": "kana",
+      "source": "日本語の歌",
+      "variants": []
+    },
+    {
+      "compact": "chuyinmikuv4x",
+      "initials": "cymk",
+      "latin": "初音ミク_v4x",
+      "options": "default",
+      "script": "kana",
+      "source": "初音ミク_v4x",
+      "variants": []
+    },
+    {
+      "compact": "hangeul",
+      "initials": "hg",
+      "latin": "한글",
+      "options": "default",
+      "script": "hangul",
+      "source": "한글",
+      "variants": []
+    },
+    {
+      "compact": "dalggalbimasjib",
+      "initials": "dgbmj",
+      "latin": "닭갈비 맛집",
+      "options": "default",
+      "script": "hangul",
+      "source": "닭갈비 맛집",
+      "variants": []
+    },
+    {
+      "compact": "fullwidth",
+      "initials": "",
+      "latin": "full width",
+      "options": "default",
+      "script": "latin",
+      "source": "ＦＵＬＬ　ｗｉｄｔｈ",
+      "variants": []
+    },
+    {
+      "compact": "filexii1",
+      "initials": "",
+      "latin": "file xii 1",
+      "options": "default",
+      "script": "latin",
+      "source": "ﬁle Ⅻ ①",
+      "variants": []
+    },
+    {
+      "compact": "cafeuresume",
+      "initials": "",
+      "latin": "cafe u resume",
+      "options": "default",
+      "script": "latin",
+      "source": "Café Ü résumé",
+      "variants": []
+    },
+    {
+      "compact": "σισυφοσ",
+      "initials": "",
+      "latin": "σισυφοσ",
+      "options": "default",
+      "script": "latin",
+      "source": "ΣΊΣΥΦΟΣ",
+      "variants": []
+    },
+    {
+      "compact": "istanbul",
+      "initials": "",
+      "latin": "istanbul",
+      "options": "default",
+      "script": "latin",
+      "source": "İstanbul",
+      "variants": []
+    },
+    {
+      "compact": "straße",
+      "initials": "",
+      "latin": "straße",
+      "options": "default",
+      "script": "latin",
+      "source": "Straße",
+      "variants": []
+    },
+    {
+      "compact": "emojitrack",
+      "initials": "",
+      "latin": "emoji🎵track",
+      "options": "default",
+      "script": "latin",
+      "source": "emoji🎵track",
+      "variants": []
+    },
+    {
+      "compact": "heqi",
+      "initials": "hq",
+      "latin": "𠀀𠀁",
+      "options": "default",
+      "script": "han",
+      "source": "𠀀𠀁",
+      "variants": []
+    },
+    {
+      "compact": "qiutian",
+      "initials": "qt",
+      "latin": "㐀㐁",
+      "options": "default",
+      "script": "han",
+      "source": "㐀㐁",
+      "variants": []
+    },
+    {
+      "compact": "qigeng",
+      "initials": "qg",
+      "latin": "豈更",
+      "options": "default",
+      "script": "han",
+      "source": "豈更",
+      "variants": [
+        "kaigeng"
+      ]
+    },
+    {
+      "compact": "a",
+      "initials": "",
+      "latin": "a",
+      "options": "default",
+      "script": "latin",
+      "source": "á",
+      "variants": []
+    },
+    {
+      "compact": "",
+      "initials": "",
+      "latin": "",
+      "options": "plain",
+      "script": "latin",
+      "source": "",
+      "variants": []
+    },
+    {
+      "compact": "vocal01wav",
+      "initials": "",
+      "latin": "vocal01.wav",
+      "options": "plain",
+      "script": "latin",
+      "source": "vocal01.wav",
+      "variants": []
+    },
+    {
+      "compact": "mysongfinal2wav",
+      "initials": "",
+      "latin": "my_song-final (2).wav",
+      "options": "plain",
+      "script": "latin",
+      "source": "My_Song-Final (2).WAV",
+      "variants": []
+    },
+    {
+      "compact": "fengeyinpinkuai",
+      "initials": "fgypk",
+      "latin": "分割音频块",
+      "options": "plain",
+      "script": "han",
+      "source": "分割音频块",
+      "variants": []
+    },
+    {
+      "compact": "chexiao",
+      "initials": "cx",
+      "latin": "撤销",
+      "options": "plain",
+      "script": "han",
+      "source": "撤销",
+      "variants": []
+    },
+    {
+      "compact": "lvse",
+      "initials": "ls",
+      "latin": "绿色",
+      "options": "plain",
+      "script": "han",
+      "source": "绿色",
+      "variants": [
+        "luse"
+      ]
+    },
+    {
+      "compact": "nvshenglead",
+      "initials": "ns",
+      "latin": "女声_lead",
+      "options": "plain",
+      "script": "han",
+      "source": "女声_lead",
+      "variants": [
+        "nushenglead"
+      ]
+    },
+    {
+      "compact": "zhongqing",
+      "initials": "zq",
+      "latin": "重庆",
+      "options": "plain",
+      "script": "han",
+      "source": "重庆",
+      "variants": []
+    },
+    {
+      "compact": "zhangzhangzhangzhang",
+      "initials": "zzzz",
+      "latin": "长长长长",
+      "options": "plain",
+      "script": "han",
+      "source": "长长长长",
+      "variants": []
+    },
+    {
+      "compact": "xingxingxingxingxing",
+      "initials": "xxxxx",
+      "latin": "行行行行行",
+      "options": "plain",
+      "script": "han",
+      "source": "行行行行行",
+      "variants": []
+    },
+    {
+      "compact": "cha",
+      "initials": "c",
+      "latin": "差",
+      "options": "plain",
+      "script": "han",
+      "source": "差",
+      "variants": []
+    },
+    {
+      "compact": "hecha",
+      "initials": "hc",
+      "latin": "和差",
+      "options": "plain",
+      "script": "han",
+      "source": "和差",
+      "variants": []
+    },
+    {
+      "compact": "bookaru",
+      "initials": "bkr",
+      "latin": "ホーカル",
+      "options": "plain",
+      "script": "kana",
+      "source": "ボーカル",
+      "variants": []
+    },
+    {
+      "compact": "boookaru",
+      "initials": "bkr",
+      "latin": "ホーーカル",
+      "options": "plain",
+      "script": "kana",
+      "source": "ボーーカル",
+      "variants": []
+    },
+    {
+      "compact": "oodeio",
+      "initials": "d",
+      "latin": "オーティオ",
+      "options": "plain",
+      "script": "kana",
+      "source": "オーディオ",
+      "variants": []
+    },
+    {
+      "compact": "suupaa",
+      "initials": "sp",
+      "latin": "スーハー",
+      "options": "plain",
+      "script": "kana",
+      "source": "スーパー",
+      "variants": []
+    },
+    {
+      "compact": "karu",
+      "initials": "kr",
+      "latin": "ーカル",
+      "options": "plain",
+      "script": "kana",
+      "source": "ーカル",
+      "variants": []
+    },
+    {
+      "compact": "ramen",
+      "initials": "rmn",
+      "latin": "らーめん",
+      "options": "plain",
+      "script": "kana",
+      "source": "らーめん",
+      "variants": []
+    },
+    {
+      "compact": "hiragana",
+      "initials": "hrgn",
+      "latin": "ひらかな",
+      "options": "plain",
+      "script": "kana",
+      "source": "ひらがな",
+      "variants": []
+    },
+    {
+      "compact": "katakana",
+      "initials": "ktkn",
+      "latin": "カタカナ",
+      "options": "plain",
+      "script": "kana",
+      "source": "カタカナ",
+      "variants": []
+    },
+    {
+      "compact": "gakkou",
+      "initials": "gkk",
+      "latin": "かっこう",
+      "options": "plain",
+      "script": "kana",
+      "source": "がっこう",
+      "variants": []
+    },
+    {
+      "compact": "kyaripamyupamyu",
+      "initials": "kyrpmypmy",
+      "latin": "きゃりーはみゅはみゅ",
+      "options": "plain",
+      "script": "kana",
+      "source": "きゃりーぱみゅぱみゅ",
+      "variants": []
+    },
+    {
+      "compact": "katakana",
+      "initials": "ktkn",
+      "latin": "カタカナ",
+      "options": "plain",
+      "script": "kana",
+      "source": "ｶﾀｶﾅ",
+      "variants": []
+    },
+    {
+      "compact": "suuha",
+      "initials": "sh",
+      "latin": "スーハー",
+      "options": "plain",
+      "script": "kana",
+      "source": "ｽｰﾊﾟｰ",
+      "variants": []
+    },
+    {
+      "compact": "voaiorin",
+      "initials": "vrn",
+      "latin": "ウァイオリン",
+      "options": "plain",
+      "script": "kana",
+      "source": "ヴァイオリン",
+      "variants": []
+    },
+    {
+      "compact": "voa",
+      "initials": "v",
+      "latin": "うぁ",
+      "options": "plain",
+      "script": "kana",
+      "source": "ゔぁ",
+      "variants": []
+    },
+    {
+      "compact": "vo",
+      "initials": "v",
+      "latin": "う",
+      "options": "plain",
+      "script": "kana",
+      "source": "ゔ",
+      "variants": []
+    },
+    {
+      "compact": "vvo",
+      "initials": "vv",
+      "latin": "っう",
+      "options": "plain",
+      "script": "kana",
+      "source": "っゔ",
+      "variants": []
+    },
+    {
+      "compact": "wawiwewo",
+      "initials": "wwww",
+      "latin": "ワヰヱヲ",
+      "options": "plain",
+      "script": "kana",
+      "source": "ヷヸヹヺ",
+      "variants": []
+    },
+    {
+      "compact": "ヽヾkotoㇰㇱ",
+      "initials": "kt",
+      "latin": "ヽヽコト゠ㇰㇱ",
+      "options": "plain",
+      "script": "kana",
+      "source": "ヽヾヿ゠ㇰㇱ",
+      "variants": []
+    },
+    {
+      "compact": "keヶヵ",
+      "initials": "k",
+      "latin": "ケヶヵ",
+      "options": "plain",
+      "script": "kana",
+      "source": "ケヶヵ",
+      "variants": []
+    },
+    {
+      "compact": "naka",
+      "initials": "nk",
+      "latin": "ナ・カ",
+      "options": "plain",
+      "script": "kana",
+      "source": "ナ・カ",
+      "variants": []
+    },
+    {
+      "compact": "n",
+      "initials": "n",
+      "latin": "ん",
+      "options": "plain",
+      "script": "kana",
+      "source": "ん",
+      "variants": []
+    },
+    {
+      "compact": "na",
+      "initials": "n",
+      "latin": "んあ",
+      "options": "plain",
+      "script": "kana",
+      "source": "んあ",
+      "variants": []
+    },
+    {
+      "compact": "",
+      "initials": "",
+      "latin": "っ",
+      "options": "plain",
+      "script": "kana",
+      "source": "っ",
+      "variants": []
+    },
+    {
+      "compact": "ribenyunoge",
+      "initials": "rbyng",
+      "latin": "日本語の歌",
+      "options": "plain",
+      "script": "kana",
+      "source": "日本語の歌",
+      "variants": []
+    },
+    {
+      "compact": "chuyinmikuv4x",
+      "initials": "cymk",
+      "latin": "初音ミク_v4x",
+      "options": "plain",
+      "script": "kana",
+      "source": "初音ミク_v4x",
+      "variants": []
+    },
+    {
+      "compact": "hangeul",
+      "initials": "",
+      "latin": "한글",
+      "options": "plain",
+      "script": "hangul",
+      "source": "한글",
+      "variants": []
+    },
+    {
+      "compact": "dalggalbimasjib",
+      "initials": "",
+      "latin": "닭갈비 맛집",
+      "options": "plain",
+      "script": "hangul",
+      "source": "닭갈비 맛집",
+      "variants": []
+    },
+    {
+      "compact": "fullwidth",
+      "initials": "",
+      "latin": "full width",
+      "options": "plain",
+      "script": "latin",
+      "source": "ＦＵＬＬ　ｗｉｄｔｈ",
+      "variants": []
+    },
+    {
+      "compact": "filexii1",
+      "initials": "",
+      "latin": "file xii 1",
+      "options": "plain",
+      "script": "latin",
+      "source": "ﬁle Ⅻ ①",
+      "variants": []
+    },
+    {
+      "compact": "cafeuresume",
+      "initials": "",
+      "latin": "cafe u resume",
+      "options": "plain",
+      "script": "latin",
+      "source": "Café Ü résumé",
+      "variants": []
+    },
+    {
+      "compact": "σισυφοσ",
+      "initials": "",
+      "latin": "σισυφοσ",
+      "options": "plain",
+      "script": "latin",
+      "source": "ΣΊΣΥΦΟΣ",
+      "variants": []
+    },
+    {
+      "compact": "istanbul",
+      "initials": "",
+      "latin": "istanbul",
+      "options": "plain",
+      "script": "latin",
+      "source": "İstanbul",
+      "variants": []
+    },
+    {
+      "compact": "straße",
+      "initials": "",
+      "latin": "straße",
+      "options": "plain",
+      "script": "latin",
+      "source": "Straße",
+      "variants": []
+    },
+    {
+      "compact": "emojitrack",
+      "initials": "",
+      "latin": "emoji🎵track",
+      "options": "plain",
+      "script": "latin",
+      "source": "emoji🎵track",
+      "variants": []
+    },
+    {
+      "compact": "heqi",
+      "initials": "hq",
+      "latin": "𠀀𠀁",
+      "options": "plain",
+      "script": "han",
+      "source": "𠀀𠀁",
+      "variants": []
+    },
+    {
+      "compact": "qiutian",
+      "initials": "qt",
+      "latin": "㐀㐁",
+      "options": "plain",
+      "script": "han",
+      "source": "㐀㐁",
+      "variants": []
+    },
+    {
+      "compact": "qigeng",
+      "initials": "qg",
+      "latin": "豈更",
+      "options": "plain",
+      "script": "han",
+      "source": "豈更",
+      "variants": []
+    },
+    {
+      "compact": "a",
+      "initials": "",
+      "latin": "a",
+      "options": "plain",
+      "script": "latin",
+      "source": "á",
+      "variants": []
+    }
+  ]
+}
