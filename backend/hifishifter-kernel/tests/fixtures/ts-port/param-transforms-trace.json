@@ -1,0 +1,1146 @@
+{
+  "script": [
+    {
+      "first": 100,
+      "key": "pitch_edit",
+      "op": "draw",
+      "root": "track_bus",
+      "values": [
+        60.0,
+        60.17391304347826,
+        60.34782608695652,
+        60.52173913043478,
+        60.69565217391305,
+        0.0,
+        0.0,
+        61.21739130434783,
+        61.391304347826086,
+        61.56521739130435,
+        61.73913043478261,
+        61.91304347826087,
+        62.08695652173913,
+        0.0,
+        62.434782608695656,
+        62.608695652173914,
+        62.78260869565217,
+        62.95652173913044,
+        63.130434782608695,
+        63.30434782608695,
+        63.47826086956522,
+        63.65217391304348,
+        63.82608695652174,
+        64.0
+      ]
+    },
+    {
+      "first": 110,
+      "key": "pitch_edit",
+      "op": "draw",
+      "root": "track_bus",
+      "values": [
+        "nan",
+        -3.0
+      ]
+    },
+    {
+      "first": 90,
+      "op": "pitch_orig",
+      "root": "track_bus",
+      "values": [
+        50.0,
+        50.08474576271186,
+        50.16949152542373,
+        50.25423728813559,
+        50.33898305084746,
+        50.42372881355932,
+        50.50847457627118,
+        50.59322033898305,
+        50.67796610169491,
+        50.76271186440678,
+        50.847457627118644,
+        50.932203389830505,
+        51.016949152542374,
+        51.101694915254235,
+        51.186440677966104,
+        51.271186440677965,
+        51.35593220338983,
+        51.440677966101696,
+        51.52542372881356,
+        51.610169491525426,
+        51.69491525423729,
+        51.779661016949156,
+        51.86440677966102,
+        51.94915254237288,
+        52.03389830508475,
+        52.11864406779661,
+        52.20338983050848,
+        52.28813559322034,
+        52.3728813559322,
+        52.45762711864407,
+        52.54237288135593,
+        52.6271186440678,
+        52.71186440677966,
+        52.79661016949152,
+        52.88135593220339,
+        52.96610169491525,
+        53.05084745762712,
+        53.13559322033898,
+        53.220338983050844,
+        53.30508474576271,
+        53.389830508474574,
+        53.47457627118644,
+        53.559322033898304,
+        53.64406779661017,
+        53.728813559322035,
+        53.813559322033896,
+        53.898305084745765,
+        53.983050847457626,
+        54.067796610169495,
+        54.152542372881356,
+        54.23728813559322,
+        54.32203389830509,
+        54.40677966101695,
+        54.49152542372882,
+        54.57627118644068,
+        54.66101694915254,
+        54.74576271186441,
+        54.83050847457627,
+        54.91525423728814,
+        55.0
+      ]
+    },
+    {
+      "first": 100,
+      "key": "tension_edit",
+      "op": "draw",
+      "root": "track_bus",
+      "values": [
+        -50.0,
+        -45.65217391304348,
+        -41.30434782608695,
+        -36.95652173913044,
+        -32.608695652173914,
+        -28.26086956521739,
+        -23.91304347826087,
+        -19.565217391304348,
+        -15.217391304347828,
+        -10.869565217391305,
+        -6.521739130434781,
+        -2.173913043478258,
+        2.173913043478258,
+        6.521739130434781,
+        10.869565217391305,
+        15.217391304347828,
+        19.565217391304344,
+        23.913043478260875,
+        28.26086956521739,
+        32.60869565217391,
+        36.95652173913044,
+        41.30434782608695,
+        45.652173913043484,
+        50.0
+      ]
+    },
+    {
+      "first": 100,
+      "key": "extra:volume",
+      "op": "draw",
+      "root": "track_bus",
+      "values": [
+        0.5,
+        0.5434782608695652,
+        0.5869565217391304,
+        0.6304347826086957,
+        0.6739130434782609,
+        0.717391304347826,
+        0.7608695652173914,
+        0.8043478260869565,
+        0.8478260869565217,
+        0.8913043478260869,
+        0.9347826086956521,
+        0.9782608695652174,
+        1.0217391304347827,
+        1.0652173913043477,
+        1.108695652173913,
+        1.1521739130434783,
+        1.1956521739130435,
+        1.2391304347826086,
+        1.2826086956521738,
+        1.3260869565217392,
+        1.3695652173913042,
+        1.4130434782608696,
+        1.4565217391304348,
+        1.5
+      ]
+    },
+    {
+      "first": 100,
+      "key": "extra:dyn",
+      "op": "draw",
+      "root": "track_bus",
+      "values": [
+        0.2,
+        0.3,
+        -1.0,
+        -1.0,
+        0.6,
+        -1.0,
+        0.8,
+        0.9,
+        -1.0,
+        0.4,
+        0.5,
+        -1.0
+      ]
+    },
+    {
+      "first": 104,
+      "key": "extra:breath_gain",
+      "op": "draw",
+      "root": "track_bus",
+      "values": [
+        0.25,
+        0.5,
+        0.75
+      ]
+    },
+    {
+      "mappings": [
+        {
+          "newLengthSec": 0.2,
+          "newStartSec": 0.5,
+          "oldLengthSec": 0.12,
+          "oldStartSec": 0.5
+        }
+      ],
+      "op": "stretch",
+      "track": "track_vox"
+    },
+    {
+      "checkpoint": true,
+      "mappings": [
+        {
+          "newLengthSec": 0.05,
+          "newStartSec": 0.55,
+          "oldLengthSec": 0.2,
+          "oldStartSec": 0.5
+        }
+      ],
+      "op": "stretch",
+      "track": "track_bus"
+    },
+    {
+      "mappings": [
+        {
+          "newLengthSec": 0.45,
+          "newStartSec": 0.0,
+          "oldLengthSec": 0.5,
+          "oldStartSec": 0.0
+        },
+        {
+          "newLengthSec": 0.3,
+          "newStartSec": 0.45,
+          "oldLengthSec": 0.2,
+          "oldStartSec": 0.5
+        }
+      ],
+      "op": "stretch",
+      "track": "track_bus"
+    },
+    {
+      "mappings": [
+        {
+          "newLengthSec": 0.2,
+          "newStartSec": 0.5,
+          "oldLengthSec": 0.2,
+          "oldStartSec": 0.5
+        }
+      ],
+      "op": "stretch",
+      "track": "track_bus"
+    },
+    {
+      "checkpoint": true,
+      "mappings": [],
+      "op": "stretch",
+      "track": "track_bus"
+    },
+    {
+      "first": 10,
+      "key": "extra:volume",
+      "op": "draw",
+      "root": "track_ref",
+      "values": [
+        0.5,
+        0.6,
+        0.7
+      ]
+    },
+    {
+      "mappings": [
+        {
+          "newLengthSec": 0.03,
+          "newStartSec": 0.1,
+          "oldLengthSec": 0.015,
+          "oldStartSec": 0.05
+        },
+        {
+          "newLengthSec": 0.001,
+          "newStartSec": 0.2,
+          "oldLengthSec": 0.0,
+          "oldStartSec": -1.0
+        }
+      ],
+      "op": "stretch",
+      "track": "track_ref"
+    },
+    {
+      "mappings": [
+        {
+          "newLengthSec": 2.0,
+          "newStartSec": 0.0,
+          "oldLengthSec": 1.0,
+          "oldStartSec": 0.0
+        }
+      ],
+      "op": "stretch",
+      "track": " "
+    },
+    {
+      "first": 400,
+      "key": "pitch_edit",
+      "op": "draw",
+      "root": "track_bus",
+      "values": [
+        62.0,
+        0.0,
+        63.0
+      ]
+    },
+    {
+      "first": 400,
+      "key": "extra:dyn",
+      "op": "draw",
+      "root": "track_bus",
+      "values": [
+        0.5,
+        -1.0,
+        0.25
+      ]
+    },
+    {
+      "mappings": [
+        {
+          "newLengthSec": 0.025,
+          "newStartSec": 2.0,
+          "oldLengthSec": 0.015,
+          "oldStartSec": 2.0
+        }
+      ],
+      "op": "stretch",
+      "track": "track_bus"
+    },
+    {
+      "first": 1000,
+      "key": "tension_edit",
+      "op": "draw",
+      "root": "track_bus",
+      "values": [
+        10.0,
+        10.808080808080808,
+        11.616161616161616,
+        12.424242424242424,
+        13.232323232323232,
+        14.040404040404042,
+        14.848484848484848,
+        15.656565656565657,
+        16.464646464646464,
+        17.272727272727273,
+        18.080808080808083,
+        18.88888888888889,
+        19.696969696969695,
+        20.505050505050505,
+        21.313131313131315,
+        22.12121212121212,
+        22.929292929292927,
+        23.737373737373737,
+        24.545454545454547,
+        25.353535353535353,
+        26.161616161616163,
+        26.96969696969697,
+        27.77777777777778,
+        28.585858585858585,
+        29.393939393939394,
+        30.2020202020202,
+        31.01010101010101,
+        31.818181818181817,
+        32.62626262626263,
+        33.43434343434343,
+        34.24242424242424,
+        35.05050505050505,
+        35.858585858585855,
+        36.66666666666667,
+        37.474747474747474,
+        38.282828282828284,
+        39.09090909090909,
+        39.898989898989896,
+        40.707070707070706,
+        41.515151515151516,
+        42.323232323232325,
+        43.13131313131313,
+        43.93939393939394,
+        44.74747474747475,
+        45.55555555555556,
+        46.36363636363637,
+        47.17171717171717,
+        47.97979797979798,
+        48.78787878787879,
+        49.5959595959596,
+        50.4040404040404,
+        51.21212121212121,
+        52.02020202020202,
+        52.82828282828283,
+        53.63636363636363,
+        54.44444444444444,
+        55.25252525252525,
+        56.06060606060606,
+        56.86868686868687,
+        57.676767676767675,
+        58.484848484848484,
+        59.292929292929294,
+        60.101010101010104,
+        60.90909090909091,
+        61.717171717171716,
+        62.525252525252526,
+        63.333333333333336,
+        64.14141414141415,
+        64.94949494949495,
+        65.75757575757575,
+        66.56565656565657,
+        67.37373737373738,
+        68.18181818181819,
+        68.98989898989899,
+        69.79797979797979,
+        70.60606060606061,
+        71.41414141414141,
+        72.22222222222223,
+        73.03030303030303,
+        73.83838383838383,
+        74.64646464646465,
+        75.45454545454545,
+        76.26262626262626,
+        77.07070707070707,
+        77.87878787878788,
+        78.68686868686869,
+        79.4949494949495,
+        80.3030303030303,
+        81.11111111111111,
+        81.91919191919192,
+        82.72727272727273,
+        83.53535353535354,
+        84.34343434343434,
+        85.15151515151516,
+        85.95959595959596,
+        86.76767676767676,
+        87.57575757575758,
+        88.38383838383838,
+        89.1919191919192,
+        90.0
+      ]
+    },
+    {
+      "mappings": [
+        {
+          "newLengthSec": 0.3,
+          "newStartSec": 5.0,
+          "oldLengthSec": 0.5,
+          "oldStartSec": 5.0
+        },
+        {
+          "newLengthSec": 0.05,
+          "newStartSec": 5.05,
+          "oldLengthSec": 0.05,
+          "oldStartSec": 5.75
+        }
+      ],
+      "op": "stretch",
+      "track": "track_bus"
+    },
+    {
+      "first": 600,
+      "op": "pitch_orig",
+      "root": "track_bus",
+      "values": [
+        70.0,
+        70.5,
+        71.0
+      ]
+    },
+    {
+      "mappings": [
+        {
+          "newLengthSec": 0.015,
+          "newStartSec": 3.0,
+          "oldLengthSec": 0.015,
+          "oldStartSec": 3.0
+        }
+      ],
+      "op": "stretch",
+      "track": "track_bus"
+    },
+    {
+      "first": 0,
+      "key": "tension_edit",
+      "op": "draw",
+      "root": "track_ref",
+      "values": [
+        1.0,
+        2.0,
+        3.0,
+        4.0,
+        5.0,
+        6.0,
+        7.0,
+        8.0,
+        9.0,
+        10.0,
+        11.0,
+        12.0,
+        13.0,
+        14.0,
+        15.0,
+        16.0,
+        17.0,
+        18.0,
+        19.0,
+        20.0,
+        21.0,
+        22.0,
+        23.0,
+        24.0,
+        25.0,
+        26.0,
+        27.0,
+        28.0,
+        29.0,
+        30.0,
+        31.0,
+        32.0,
+        33.0,
+        34.0,
+        35.0,
+        36.0,
+        37.0,
+        38.0,
+        39.0,
+        40.0
+      ]
+    },
+    {
+      "mappings": [
+        {
+          "newLengthSec": 0.05,
+          "newStartSec": 0.3,
+          "oldLengthSec": 0.1,
+          "oldStartSec": -0.5
+        }
+      ],
+      "op": "stretch",
+      "track": "track_ref"
+    },
+    {
+      "first": 0,
+      "key": "pitch_edit",
+      "op": "draw",
+      "root": "track_orphan",
+      "values": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "mappings": [
+        {
+          "newLengthSec": 0.02,
+          "newStartSec": 0.0,
+          "oldLengthSec": 0.01,
+          "oldStartSec": 0.0
+        }
+      ],
+      "op": "stretch",
+      "track": "track_orphan"
+    },
+    {
+      "first": 200,
+      "op": "baseline",
+      "track": "track_bus",
+      "values": [
+        0.5,
+        0.0005,
+        0.0008,
+        0.00001,
+        0.2,
+        "nan",
+        -0.1,
+        0.0,
+        1.5,
+        0.05,
+        0.3,
+        0.3,
+        0.3,
+        0.3,
+        0.3,
+        0.3
+      ]
+    },
+    {
+      "first": 200,
+      "key": "extra:volume",
+      "op": "draw",
+      "root": "track_bus",
+      "values": [
+        0.5,
+        1.0,
+        2.0,
+        0.8,
+        "nan",
+        1.0,
+        1.0,
+        1.0,
+        1.5,
+        0.0,
+        1.2,
+        1.2
+      ]
+    },
+    {
+      "from": "volume",
+      "op": "convert",
+      "ranges": [
+        {
+          "frameCount": 5,
+          "startFrame": 200
+        },
+        {
+          "frameCount": 5,
+          "startFrame": 205
+        }
+      ],
+      "track": "track_vox"
+    },
+    {
+      "from": "dyn",
+      "op": "convert",
+      "ranges": [
+        {
+          "frameCount": 3,
+          "startFrame": 200
+        },
+        {
+          "frameCount": 0,
+          "startFrame": 208
+        },
+        {
+          "frameCount": 4,
+          "startFrame": 211
+        }
+      ],
+      "track": "track_bus"
+    },
+    {
+      "first": 212,
+      "key": "extra:dyn",
+      "op": "draw",
+      "root": "track_bus",
+      "values": [
+        0.0,
+        0.9,
+        0.0001,
+        2.0
+      ]
+    },
+    {
+      "from": "dyn",
+      "op": "convert",
+      "ranges": [
+        {
+          "frameCount": 6,
+          "startFrame": 210
+        },
+        {
+          "frameCount": 100,
+          "startFrame": 12795
+        }
+      ],
+      "track": "track_bus"
+    },
+    {
+      "from": "pan",
+      "op": "convert",
+      "ranges": [
+        {
+          "frameCount": 1,
+          "startFrame": 200
+        }
+      ],
+      "track": "track_bus"
+    },
+    {
+      "from": "volume",
+      "op": "convert",
+      "ranges": [],
+      "track": "track_bus"
+    },
+    {
+      "from": "volume",
+      "op": "convert",
+      "ranges": [
+        {
+          "frameCount": 1,
+          "startFrame": 0
+        }
+      ],
+      "track": ""
+    },
+    {
+      "first": 1,
+      "op": "baseline",
+      "track": "track_orphan",
+      "values": [
+        0.4,
+        0.4
+      ]
+    },
+    {
+      "first": 0,
+      "key": "extra:hifigan_volume",
+      "op": "draw",
+      "root": "track_orphan",
+      "values": [
+        0.5,
+        0.5,
+        1.5
+      ]
+    },
+    {
+      "from": "volume",
+      "op": "convert",
+      "ranges": [
+        {
+          "frameCount": 3,
+          "startFrame": 1
+        }
+      ],
+      "track": "track_orphan"
+    }
+  ],
+  "trace": [
+    {
+      "result": {
+        "dirty": 0,
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "64d74ad25d3d41c37e7b0e90bd393c8f8320a1e68cfd29d74ea42a3a94b8e5ec",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 0,
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "834c37654a85e65db278fefe3b2fa93e37604912b899fd2180f2c52ea1edc53a",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 0,
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "e491200005642222d14b7110a18d8c65136ff38991e87603985a47b2543a2fe6",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 0,
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "aa64a77cb153486508de5927de2ddac90cb1f707904ac5254b5805bf8f9bd0d4",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 0,
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "8ba8fa50d55cdb571e6d95be70549b77e10b9e15a96404932837efa92a036eb0",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 0,
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "9cef09e2b838684fd85d060d2e1f556d13cd376a3402f583c8b2246901166e36",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 0,
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "d279d2601870ed56917fe75ebabaf508253335efb9b759f5eeece68ca275f5cb",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 1,
+        "history": [],
+        "result": {
+          "ok": true
+        }
+      },
+      "state_blake3": "9beabd666c9761820442eec23f2d6c3f86e75f824b866ad02eb2d852180e74ad",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 1,
+        "history": [
+          "param_stretch"
+        ],
+        "result": {
+          "ok": true
+        }
+      },
+      "state_blake3": "5e92b695c89cb86c7f18af6a50b3dfcaf0dd08b478b98664129233d2c8734146",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 1,
+        "history": [],
+        "result": {
+          "ok": true
+        }
+      },
+      "state_blake3": "51b0156ca3d41de928ecb6327d8a0d4c94df302fe9136829e9a14e3168c3af2f",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 1,
+        "history": [],
+        "result": {
+          "ok": true
+        }
+      },
+      "state_blake3": "51b0156ca3d41de928ecb6327d8a0d4c94df302fe9136829e9a14e3168c3af2f",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 1,
+        "history": [
+          "param_stretch"
+        ],
+        "result": {
+          "ok": true
+        }
+      },
+      "state_blake3": "51b0156ca3d41de928ecb6327d8a0d4c94df302fe9136829e9a14e3168c3af2f",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 0,
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "88f614f7160f8e2254f84f73b14ca45fe52f6c665f7de7abdd985c42dbbb5b11",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 1,
+        "history": [],
+        "result": {
+          "ok": true
+        }
+      },
+      "state_blake3": "2c9553a630fa0ed92f683f46757b519b136db2830752d992963796ed866034e8",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 0,
+        "history": [],
+        "result": {
+          "ok": false
+        }
+      },
+      "state_blake3": "2c9553a630fa0ed92f683f46757b519b136db2830752d992963796ed866034e8",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 0,
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "1403df49b392afb66f9458008bad824bb2696bb56e44cffe3b40a7996101541c",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 0,
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "a44d918c2c1234815544a43a9aa497f2b859c2cac0b25f21ea43ddac40ff430e",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 1,
+        "history": [],
+        "result": {
+          "ok": true
+        }
+      },
+      "state_blake3": "ad241f47a5514ae0ebade295fcec68f407d2dd2c39fd6661ebff08dd37bc1027",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 0,
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "ff2e07826f6eb024ad563d374191c8bf698b9ebc2557c463c86d7f8ddf656a13",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 1,
+        "history": [],
+        "result": {
+          "ok": true
+        }
+      },
+      "state_blake3": "3b53ef3cdb68d11d9c36e955020d66ff7d3f414fa5553dcbee3c310e13265fbe",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 0,
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "ae6c1e68ff49083cd68f44d8c8a7a12d855ee9c986fad3d328aac42cf4581389",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 1,
+        "history": [],
+        "result": {
+          "ok": true
+        }
+      },
+      "state_blake3": "ae6c1e68ff49083cd68f44d8c8a7a12d855ee9c986fad3d328aac42cf4581389",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 0,
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "310ede021674a5b3fb3d35e7dc5615ec93bfbd3205a2de5ceae67a76744cca4f",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 1,
+        "history": [],
+        "result": {
+          "ok": true
+        }
+      },
+      "state_blake3": "b02b2bebbb6842a77dfd39e535fe7697b698f97f2c7424bcae772019c88545f5",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 0,
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "646d39beaed221f650cadf41712d239d4ee836cfe4e851813f73432f456e4947",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 1,
+        "history": [],
+        "result": {
+          "ok": true
+        }
+      },
+      "state_blake3": "80cf06ee53d8b57eef996cfa6e27057b951564120298e975a0bba782ae68ffe6",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 0,
+        "history": [],
+        "result": {
+          "key": "c209fb689fe719cd465fd44a47bca6ee772fffb404e49905011b7fc2a2811397"
+        }
+      },
+      "state_blake3": "80cf06ee53d8b57eef996cfa6e27057b951564120298e975a0bba782ae68ffe6",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 0,
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "7e20b25ec01f68c7182cf1940fe1c50cbcbf03e07a7cbe828fd46206b5f82224",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 0,
+        "history": [
+          "param_curve"
+        ],
+        "result": {
+          "convertedFrames": 7,
+          "ok": true,
+          "skippedFrames": 3
+        }
+      },
+      "state_blake3": "3333e5907d574328f31b8c28e7d0945a691fb05ece81dd23f06155eccb03d2c3",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 0,
+        "history": [
+          "param_curve"
+        ],
+        "result": {
+          "convertedFrames": 8,
+          "ok": true,
+          "skippedFrames": 0
+        }
+      },
+      "state_blake3": "1267da9b965d65e4436cbe8081a36eae076a25c17af61f6039869dea054595bc",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 0,
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "7b1e0b94897915491c18d544f913e7839ac1bf829328504db12768ccbcd31552",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 0,
+        "history": [
+          "param_curve"
+        ],
+        "result": {
+          "convertedFrames": 6,
+          "ok": true,
+          "skippedFrames": 5
+        }
+      },
+      "state_blake3": "bf402be6e461a9957acc03c90d63d077a3c81c69ea2589edcf46d805b152cfb3",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 0,
+        "history": [],
+        "result": {
+          "ok": false,
+          "reason": "unsupported_param"
+        }
+      },
+      "state_blake3": "bf402be6e461a9957acc03c90d63d077a3c81c69ea2589edcf46d805b152cfb3",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 0,
+        "history": [],
+        "result": {
+          "ok": false,
+          "reason": "empty_selection"
+        }
+      },
+      "state_blake3": "bf402be6e461a9957acc03c90d63d077a3c81c69ea2589edcf46d805b152cfb3",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 0,
+        "history": [],
+        "result": {
+          "ok": false,
+          "reason": "no_root"
+        }
+      },
+      "state_blake3": "bf402be6e461a9957acc03c90d63d077a3c81c69ea2589edcf46d805b152cfb3",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 0,
+        "history": [],
+        "result": {
+          "key": "d4e6247235150d13b54e1e2d0a25a9f724e58d0fc30f3815a8c302c33631edd0"
+        }
+      },
+      "state_blake3": "bf402be6e461a9957acc03c90d63d077a3c81c69ea2589edcf46d805b152cfb3",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 0,
+        "history": [],
+        "result": null
+      },
+      "state_blake3": "dbc68fde831c8c609000769f0193275c36d74b5f4af0c0e16681f3ee1d631d95",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 0,
+        "history": [
+          "param_curve"
+        ],
+        "result": {
+          "convertedFrames": 2,
+          "ok": true,
+          "skippedFrames": 1
+        }
+      },
+      "state_blake3": "226353cad4584cf07f141afdb1595095488ee4928d97070b57f8e7f7112ee1eb",
+      "summary": null
+    }
+  ]
+}
