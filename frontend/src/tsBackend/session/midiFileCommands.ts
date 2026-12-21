@@ -57,30 +57,52 @@ function peekClipboardMidi(session: Session, guid: string): Uint8Array | null {
 }
 
 /** `take_clipboard_midi`. */
-function takeClipboardMidi(session: Session, guid: string): void {
+export function takeClipboardMidi(session: Session, guid: string): void {
     const pos = session.clipboardMidi.findIndex(([key]) => key === guid);
     if (pos >= 0) session.clipboardMidi.splice(pos, 1);
 }
 
+/** A parsed MIDI source and the file stem (a clipboard payload has none). */
+export interface MidiSource {
+    parsed: MidiParseResult;
+    stem: string | null;
+}
+
 /** `resolve_midi_source`: a clipboard GUID wins over a file path. */
+export async function resolveMidiSourceWithStem(
+    session: Session,
+    midiPath: string | null,
+    clipboardGuid: string | null,
+    fallbackBpm: number | null,
+): Promise<Result<MidiSource>> {
+    let parsed: Result<MidiParseResult>;
+    let stem: string | null = null;
+    if (clipboardGuid !== null) {
+        if (clipboardGuid.length === 0) return { ok: false, error: "invalid_guid" };
+        const bytes = peekClipboardMidi(session, clipboardGuid);
+        if (bytes === null) return { ok: false, error: "midi_clipboard_guid_not_found" };
+        parsed = parseMidiBytes(bytes, fallbackBpm);
+    } else {
+        if (midiPath === null) return { ok: false, error: "no_source_specified" };
+        if (midiPath.length === 0 || !(await session.host.fs.exists(midiPath)))
+            return { ok: false, error: "file_not_found" };
+        stem = new PathOps(session.host.fs.flavor).fileStem(midiPath);
+        const bytes = await readWholeFile(session.host.fs, midiPath);
+        if (bytes === null) return { ok: false, error: "io_error: read failed" };
+        parsed = parseMidiBytes(bytes, fallbackBpm);
+    }
+    return parsed.ok ? { ok: true, value: { parsed: parsed.value, stem } } : parsed;
+}
+
+/** `resolve_midi_source` without the stem. */
 async function resolveMidiSource(
     session: Session,
     midiPath: string | null,
     clipboardGuid: string | null,
     fallbackBpm: number | null,
 ): Promise<Result<MidiParseResult>> {
-    if (clipboardGuid !== null) {
-        if (clipboardGuid.length === 0) return { ok: false, error: "invalid_guid" };
-        const bytes = peekClipboardMidi(session, clipboardGuid);
-        if (bytes === null) return { ok: false, error: "midi_clipboard_guid_not_found" };
-        return parseMidiBytes(bytes, fallbackBpm);
-    }
-    if (midiPath === null) return { ok: false, error: "no_source_specified" };
-    if (midiPath.length === 0 || !(await session.host.fs.exists(midiPath)))
-        return { ok: false, error: "file_not_found" };
-    const bytes = await readWholeFile(session.host.fs, midiPath);
-    if (bytes === null) return { ok: false, error: "io_error: read failed" };
-    return parseMidiBytes(bytes, fallbackBpm);
+    const source = await resolveMidiSourceWithStem(session, midiPath, clipboardGuid, fallbackBpm);
+    return source.ok ? { ok: true, value: source.value.parsed } : source;
 }
 
 /** The dialog fields `get_midi_tracks` and `read_midi_clipboard_to_memory` share. */

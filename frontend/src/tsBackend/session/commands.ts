@@ -44,6 +44,7 @@ import * as interchange from "./interchangeCommands.ts";
 import * as clipboard from "./timelineClipboardCommands.ts";
 import * as vsPaste from "./vocalshifterPasteCommands.ts";
 import * as midiFiles from "./midiFileCommands.ts";
+import * as midiTakes from "./midiTakeImportCommands.ts";
 import type { Session } from "./session.ts";
 
 export type { CommandArgs } from "./args.ts";
@@ -328,4 +329,44 @@ export const COMMAND_HANDLERS: Record<string, CommandHandler> = {
             requireIndices(args, "indices"),
         ),
     paste_midi_notes: (s, args) => midiFiles.pasteMidiNotes(s, num(args?.fallbackBpm)),
+
+    // Stage E7c: MIDI files as MIDI-take clips (midiTakeImportCommands.ts).
+    import_midi_as_take: async (s, args) =>
+        timeline(
+            await midiTakes.importMidiAsTake(s, {
+                midiPath: requireString(args, "midiPath"),
+                trackIndices: requireIndices(args, "trackIndices"),
+                trackId: str(args?.trackId),
+                startSec: requireNumber(args, "startSec"),
+                multiTrackMerge: bool(args?.multiTrackMerge),
+                noteBpmMode: str(args?.noteBpmMode),
+                specifiedBpm: num(args?.specifiedBpm),
+                importMidiBpmAsProject: bool(args?.importMidiBpmAsProject),
+                clipboardGuid: str(args?.clipboardGuid),
+                closeLeadingGap: bool(args?.closeLeadingGap),
+                midiPitchSource: bool(args?.midiPitchSource),
+            }),
+        ),
+    replace_midi_take: async (s, args) =>
+        timeline(
+            await midiTakes.replaceMidiTake(s, {
+                clipId: requireString(args, "clipId"),
+                midiPath: requireString(args, "midiPath"),
+                trackIndices: requireIndices(args, "trackIndices"),
+                noteBpmMode: str(args?.noteBpmMode),
+                specifiedBpm: num(args?.specifiedBpm),
+                importMidiBpmAsProject: bool(args?.importMidiBpmAsProject),
+                clipboardGuid: str(args?.clipboardGuid),
+                closeLeadingGap: bool(args?.closeLeadingGap),
+                multiTrackMerge: bool(args?.multiTrackMerge),
+            }),
+        ),
+    split_midi_clip_tracks: async (s, args) =>
+        timeline(
+            await midiTakes.splitMidiClipTracks(
+                s,
+                requireString(args, "clipId"),
+                requireIndices(args, "trackIndices"),
+            ),
+        ),
 };
