@@ -51,6 +51,7 @@ import * as clipCreate from "./clipCreateCommands.ts";
 import * as appSettings from "./settingsCommands.ts";
 import * as media from "./mediaTakeCommands.ts";
 import * as pitchRef from "./pitchReferenceCommands.ts";
+import { glueClipsCommand } from "./glueCommands.ts";
 import { scanAndConvertFakeStereo } from "./channelScanCommands.ts";
 import * as paramBlocks from "./paramBlockCommands.ts";
 import * as platform from "./platformCommands.ts";
@@ -232,6 +233,7 @@ export const COMMAND_HANDLERS: Record<string, CommandHandler> = {
     convert_clips_to_pitch_reference: async (s, args) =>
         timeline(await pitchRef.convertClipsToPitchReferenceCommand(s, args)),
     update_pitch_reference: (s, args) => timeline(pitchRef.updatePitchReferenceCommand(s, args)),
+    glue_clips: async (s, args) => timeline(await glueClipsCommand(s, args)),
     scan_and_convert_fake_stereo: (s, args) => scanAndConvertFakeStereo(s, args),
     get_param_block_view: (s, args) => paramBlocks.getParamBlockView(s, args),
     set_param_block_edits: (s, args) => paramBlocks.setParamBlockEdits(s, args),
