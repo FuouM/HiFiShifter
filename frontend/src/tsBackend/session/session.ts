@@ -8,6 +8,7 @@
  * counterpart; their order rules become "no await between reading and writing state".
  */
 
+import type { HostPlatform } from "./platformCommands.ts";
 import { frontendLog } from "../../services/frontendLog.ts";
 import { typeDefault } from "../serde/codec.ts";
 import type {
@@ -188,6 +189,11 @@ export interface SessionHost {
     localDataDir?: string;
     /** The system temp directory, the last resort for dropped media. */
     tempDir?: string;
+    /**
+     * The machine and windowing side of the core commands: build identity, engine state,
+     * safe-area insets, the logger (`platformCommands.ts`).
+     */
+    platform?: HostPlatform;
 }
 
 /** `hifishifter_clipboard`: the platform clipboard. */
@@ -245,6 +251,11 @@ export class Session {
     clipboardMidi: Array<[string, Uint8Array]> = [];
     /** The MIDI file summary cache, keyed by path, modification time and size, oldest first. */
     midiSummaryCache: Array<[string, unknown]> = [];
+    /** `AppState::ui_locale`, as `set_ui_locale` normalized it. */
+    uiLocale = "en-US";
+    /** `FRONTEND_REPLAY_LINES` / `FRONTEND_REPLAY_SUPPRESSED`: the frontend log budget. */
+    frontendLogLines = 0;
+    frontendLogSuppressed = 0;
 
     constructor(host: SessionHost, settings: Partial<SessionSettings> = {}) {
         this.host = host;

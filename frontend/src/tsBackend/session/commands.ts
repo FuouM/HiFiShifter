@@ -52,6 +52,7 @@ import * as media from "./mediaTakeCommands.ts";
 import * as pitchRef from "./pitchReferenceCommands.ts";
 import { scanAndConvertFakeStereo } from "./channelScanCommands.ts";
 import * as paramBlocks from "./paramBlockCommands.ts";
+import * as platform from "./platformCommands.ts";
 import type { Session } from "./session.ts";
 
 export type { CommandArgs } from "./args.ts";
@@ -219,6 +220,21 @@ export const COMMAND_HANDLERS: Record<string, CommandHandler> = {
     get_param_block_view: (s, args) => paramBlocks.getParamBlockView(s, args),
     set_param_block_edits: (s, args) => paramBlocks.setParamBlockEdits(s, args),
     restore_game_param_blocks: (s, args) => paramBlocks.restoreGameParamBlocks(s, args),
+    ping: () => platform.ping(),
+    get_about_info: (s) => platform.getAboutInfo(s),
+    get_runtime_info: (s) => platform.getRuntimeInfo(s),
+    consume_startup_project_path: (s) => platform.consumeStartupProjectPath(s),
+    mark_frontend_ready: (s) => platform.markFrontendReady(s),
+    close_window: (s) => platform.closeWindow(s),
+    set_ui_locale: (s, args) => platform.setUiLocale(s, args),
+    set_transport: (s, args) => platform.setTransport(s, args),
+    get_surface_profile: (s) => platform.getSurfaceProfile(s),
+    get_surface_insets: (s) => platform.getSurfaceInsets(s),
+    set_system_bars: (s, args) => platform.setSystemBars(s, args),
+    get_log_settings: (s) => platform.getLogSettings(s),
+    set_log_settings: (s, args) => platform.setLogSettings(s, args),
+    log_frontend_error: (s, args) => platform.logFrontendError(s, args),
+    open_log_folder: (s) => platform.openLogFolder(s),
 
     // Settings (stage G).
     get_ui_settings: (s) => appSettings.getUiSettings(s),
