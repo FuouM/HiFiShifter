@@ -18,9 +18,11 @@ import {
     type OpenProjectPayload,
     type SaveProjectReply,
 } from "./projectCommands.ts";
+import { bool, requireNumber, requireString, str, type CommandArgs } from "./args.ts";
+import * as edit from "./editCommands.ts";
 import type { Session } from "./session.ts";
 
-export type CommandArgs = Record<string, unknown> | undefined;
+export type { CommandArgs } from "./args.ts";
 export type CommandHandler = (session: Session, args: CommandArgs) => unknown;
 
 const timeline = (payload: TimelineStatePayload) => toIpcValue("TimelineStatePayload", payload);
@@ -60,22 +62,6 @@ function timelineErrorPayload(error: string): unknown {
         missing_files: [error],
         tempo_map: null,
     };
-}
-
-const str = (v: unknown): string | null => (typeof v === "string" ? v : null);
-const bool = (v: unknown): boolean | null => (typeof v === "boolean" ? v : null);
-
-function requireString(args: CommandArgs, key: string): string {
-    const v = args?.[key];
-    if (typeof v !== "string") throw new Error(`invalid args: \`${key}\` must be a string`);
-    return v;
-}
-
-function requireNumber(args: CommandArgs, key: string): number {
-    const v = args?.[key];
-    if (typeof v !== "number" || !Number.isFinite(v))
-        throw new Error(`invalid args: \`${key}\` must be a number`);
-    return v;
 }
 
 function ranges(v: unknown, key: string): Array<[number, number]> {
@@ -131,4 +117,34 @@ export const COMMAND_HANDLERS: Record<string, CommandHandler> = {
                 str(args?.format),
             ),
         ),
+
+    // Stage D: tracks, takes, MIDI-take settings (editCommands.ts).
+    add_track: (s, args) => timeline(edit.addTrackCommand(s, args)),
+    add_track_tree: (s, args) => {
+        const { timeline: payload, createdTrackIds } = edit.addTrackTreeCommand(s, args);
+        // `json!` widens f32 before Tauri writes the text.
+        return {
+            timeline: toIpcValue("TimelineStatePayload", payload, true),
+            createdTrackIds,
+        };
+    },
+    remove_track: (s, args) => timeline(edit.removeTrackCommand(s, args)),
+    duplicate_track: (s, args) => timeline(edit.duplicateTrackCommand(s, args)),
+    move_track: (s, args) => timeline(edit.moveTrackCommand(s, args)),
+    set_track_state: (s, args) => timeline(edit.setTrackStateCommand(s, args)),
+    select_track: (s, args) => timeline(edit.selectTrackCommand(s, args)),
+    set_project_length: (s, args) => timeline(edit.setProjectLengthCommand(s, args)),
+    get_track_summary: (s, args) => edit.getTrackSummaryCommand(s, args),
+    select_clip: (s, args) => timeline(edit.selectClipCommand(s, args)),
+    set_clip_active_take: (s, args) => timeline(edit.setClipActiveTakeCommand(s, args)),
+    cycle_clip_takes: (s, args) => timeline(edit.cycleClipTakesCommand(s, args)),
+    pack_clips_into_takes: (s, args) => timeline(edit.packClipsIntoTakesCommand(s, args)),
+    explode_clip_takes: (s, args) => timeline(edit.explodeClipTakesCommand(s, args)),
+    duplicate_clip_take: (s, args) => timeline(edit.duplicateClipTakeCommand(s, args)),
+    remove_clip_take: (s, args) => timeline(edit.removeClipTakeCommand(s, args)),
+    rename_clip_take: (s, args) => timeline(edit.renameClipTakeCommand(s, args)),
+    set_clip_take_reversed: (s, args) => timeline(edit.setClipTakeReversedCommand(s, args)),
+    set_clip_take_channel_mode: (s, args) => timeline(edit.setClipTakeChannelModeCommand(s, args)),
+    set_midi_pitch_source: (s, args) => timeline(edit.setMidiPitchSourceCommand(s, args)),
+    set_midi_preview: (s, args) => timeline(edit.setMidiPreviewCommand(s, args)),
 };

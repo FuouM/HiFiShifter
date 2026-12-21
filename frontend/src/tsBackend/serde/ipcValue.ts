@@ -15,21 +15,25 @@
 import { encode } from "./codec.ts";
 import { formatFloat, type Ser } from "./ser.ts";
 
-/** `JSON.parse(serde_json::to_string(v))`, built from the typed tree. */
-export function serToIpcValue(s: Ser): unknown {
+/**
+ * `JSON.parse(serde_json::to_string(v))`, built from the typed tree. With `widened`, f32
+ * values arrive as their exact f64 value, as when the reply went through
+ * `serde_json::to_value` / `json!` first (replies such as `{ timeline, createdTrackIds }`).
+ */
+export function serToIpcValue(s: Ser, widened = false): unknown {
     if (s === null || typeof s === "boolean" || typeof s === "string") return s;
-    if (Array.isArray(s)) return s.map(serToIpcValue);
+    if (Array.isArray(s)) return s.map((x) => serToIpcValue(x, widened));
     if ("f" in s) {
         if (!Number.isFinite(s.v)) return null;
-        return s.f === "f32" ? Number(formatFloat(s.v, "f32")) : s.v;
+        return s.f === "f32" && !widened ? Number(formatFloat(s.v, "f32")) : s.v;
     }
     if ("i" in s) return typeof s.i === "bigint" ? Number(s.i) : s.i;
     const out: Record<string, unknown> = {};
-    for (const [key, value] of s.entries) out[key] = serToIpcValue(value);
+    for (const [key, value] of s.entries) out[key] = serToIpcValue(value, widened);
     return out;
 }
 
 /** The reply value of a kernel type, as the frontend receives it over Tauri. */
-export function toIpcValue<T = unknown>(typeName: string, value: unknown): T {
-    return serToIpcValue(encode(typeName, value)) as T;
+export function toIpcValue<T = unknown>(typeName: string, value: unknown, widened = false): T {
+    return serToIpcValue(encode(typeName, value), widened) as T;
 }
