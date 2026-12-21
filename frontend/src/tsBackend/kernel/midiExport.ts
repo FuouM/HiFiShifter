@@ -20,7 +20,7 @@ import type { Result } from "./takes.ts";
 import { TempoTickConverter } from "./tempoIntegration.ts";
 
 /** One event of a track before delta encoding. */
-type Ev =
+export type Ev =
     | { t: "midi"; status: number; data: number[] }
     | { t: "sysex"; data: number[] }
     | { t: "meta"; kind: number; data: number[] };
@@ -76,35 +76,65 @@ function pushVarlen(out: number[], value: number): void {
     out.push(value & 0x7f);
 }
 
-/** `build_track`: the track name first among tick-0 priority-1 events, then `EndOfTrack`. */
-function buildTrack(name: string, events: Timed[]): number[] {
-    events.push([0, 1, { t: "meta", kind: 0x03, data: Array.from(utf8.encode(name)) }]);
-    events.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+/** One delta-timed event list as `midly` encodes it (running status for channel messages). */
+export function encodeTrack(events: readonly (readonly [number, Ev])[]): number[] {
     const out: number[] = [];
     let running: number | null = null;
-    let previous = 0;
-    const write = (delta: number, ev: Ev) => {
+    for (const [delta, ev] of events) {
         pushVarlen(out, delta);
         if (ev.t === "midi") {
             if (ev.status !== running) out.push(ev.status);
             running = ev.status;
             out.push(...ev.data);
-            return;
+            continue;
         }
         running = null;
         if (ev.t === "sysex") out.push(0xf0);
         else out.push(0xff, ev.kind);
         pushVarlen(out, ev.data.length);
         for (const b of ev.data) out.push(b);
-    };
+    }
+    return out;
+}
+
+/** An `Smf` as `midly` writes it: `MThd` (format, track count, ticks per beat), then `MTrk`s. */
+export function smfBytes(
+    format: number,
+    ticksPerBeat: number,
+    tracks: readonly number[][],
+): Uint8Array {
+    const tpb = ticksPerBeat & 0x7fff;
+    const out: number[] = [0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6];
+    out.push(
+        0,
+        format,
+        (tracks.length >> 8) & 0xff,
+        tracks.length & 0xff,
+        (tpb >> 8) & 0xff,
+        tpb & 0xff,
+    );
+    for (const track of tracks) {
+        const n = track.length;
+        out.push(0x4d, 0x54, 0x72, 0x6b, (n >>> 24) & 0xff, (n >> 16) & 0xff, (n >> 8) & 0xff);
+        out.push(n & 0xff);
+        for (const b of track) out.push(b);
+    }
+    return Uint8Array.from(out);
+}
+
+/** `build_track`: the track name first among tick-0 priority-1 events, then `EndOfTrack`. */
+function buildTrack(name: string, events: Timed[]): number[] {
+    events.push([0, 1, { t: "meta", kind: 0x03, data: Array.from(utf8.encode(name)) }]);
+    events.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const timed: [number, Ev][] = [];
+    let previous = 0;
     for (const [tick, , ev] of events) {
         // `saturating_sub`, then capped to a u28 delta.
-        const delta = tick <= previous ? 0 : Math.min(tick - previous, 0x0fff_ffff);
+        timed.push([tick <= previous ? 0 : Math.min(tick - previous, 0x0fff_ffff), ev]);
         previous = tick;
-        write(delta, ev);
     }
-    write(0, { t: "meta", kind: 0x2f, data: [] });
-    return out;
+    timed.push([0, { t: "meta", kind: 0x2f, data: [] }]);
+    return encodeTrack(timed);
 }
 
 /** `build_midi_take_bytes`. */
@@ -205,17 +235,7 @@ export function buildMidiTakeBytes(data: MidiTakeData, fallbackBpm: number): Uin
     if (hasConductor) tracks.push(buildTrack("Conductor", conductor));
     tracks.push(buildTrack(data.name.trim().length === 0 ? "MIDI" : data.name, music));
 
-    const format = hasConductor ? 1 : 0;
-    const tpb = ticksPerBeat & 0x7fff;
-    const out: number[] = [0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6];
-    out.push(0, format, 0, tracks.length, (tpb >> 8) & 0xff, tpb & 0xff);
-    for (const track of tracks) {
-        const n = track.length;
-        out.push(0x4d, 0x54, 0x72, 0x6b, (n >>> 24) & 0xff, (n >> 16) & 0xff, (n >> 8) & 0xff);
-        out.push(n & 0xff);
-        for (const b of track) out.push(b);
-    }
-    return Uint8Array.from(out);
+    return smfBytes(hasConductor ? 1 : 0, ticksPerBeat, tracks);
 }
 
 /** `selection_to_smf`: the selected notes (and expression in their span) moved to time 0. */

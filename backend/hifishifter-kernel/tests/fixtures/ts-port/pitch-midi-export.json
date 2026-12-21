@@ -1,0 +1,1949 @@
+{
+  "script": [
+    {
+      "map": null,
+      "op": "tempo"
+    },
+    {
+      "op": "export",
+      "request": {
+        "baseScale": "C",
+        "beatsPerBar": 4,
+        "bpm": 120.0,
+        "outputPath": "",
+        "projectScaleNotes": [
+          0,
+          2,
+          4,
+          5,
+          7,
+          9,
+          11
+        ],
+        "tracks": []
+      }
+    },
+    {
+      "op": "export",
+      "request": {
+        "baseScale": "C",
+        "beatsPerBar": 4,
+        "bpm": 120.0,
+        "outputPath": "",
+        "projectScaleNotes": [
+          0,
+          2,
+          4,
+          5,
+          7,
+          9,
+          11
+        ],
+        "tracks": [
+          {
+            "endSec": 2.0,
+            "name": "Bus",
+            "rootTrackId": "track_bus",
+            "startSec": 0.0,
+            "trackId": "track_bus"
+          }
+        ]
+      }
+    },
+    {
+      "field": "pitch_edit",
+      "first": 20,
+      "op": "pitch",
+      "root": "track_bus",
+      "runs": [
+        [
+          30,
+          60.0
+        ],
+        [
+          10,
+          60.3
+        ],
+        [
+          10,
+          60.6
+        ],
+        [
+          25,
+          62.0
+        ],
+        [
+          4,
+          0.0
+        ],
+        [
+          6,
+          64.0
+        ],
+        [
+          3,
+          0.0
+        ],
+        [
+          12,
+          65.04
+        ],
+        [
+          12,
+          64.96
+        ],
+        [
+          12,
+          65.08
+        ],
+        [
+          20,
+          67.0
+        ],
+        [
+          20,
+          67.02
+        ],
+        [
+          5,
+          0.0
+        ],
+        [
+          40,
+          69.5
+        ]
+      ]
+    },
+    {
+      "field": "pitch_orig",
+      "first": 0,
+      "op": "pitch",
+      "root": "track_bus",
+      "runs": [
+        [
+          20,
+          57.0
+        ],
+        [
+          300,
+          58.25
+        ]
+      ]
+    },
+    {
+      "op": "export",
+      "request": {
+        "baseScale": "F#m",
+        "beatsPerBar": 3,
+        "bpm": 132.5,
+        "outputPath": "",
+        "projectScaleNotes": [
+          0,
+          2,
+          4,
+          5,
+          7,
+          9,
+          11
+        ],
+        "tracks": [
+          {
+            "endSec": 2.0,
+            "name": "Bus",
+            "rootTrackId": "track_bus",
+            "startSec": 0.0,
+            "trackId": "track_bus"
+          }
+        ]
+      }
+    },
+    {
+      "field": "child_pitch_offset_cents@{vox}",
+      "first": 40,
+      "op": "pitch",
+      "root": "track_bus",
+      "runs": [
+        [
+          60,
+          35.0
+        ]
+      ]
+    },
+    {
+      "field": "child_pitch_offset_degrees@{vox}",
+      "first": 120,
+      "op": "pitch",
+      "root": "track_bus",
+      "runs": [
+        [
+          80,
+          2.0
+        ],
+        [
+          40,
+          -1.5
+        ]
+      ]
+    },
+    {
+      "op": "export",
+      "request": {
+        "baseScale": "Ebm",
+        "beatsPerBar": 7,
+        "bpm": 90.0,
+        "outputPath": "",
+        "projectScaleNotes": [
+          0,
+          2,
+          4,
+          5,
+          7,
+          9,
+          11
+        ],
+        "tracks": [
+          {
+            "endSec": 1.9,
+            "name": "Vox 声",
+            "rootTrackId": "track_bus",
+            "startSec": 0.1,
+            "trackId": "track_vox"
+          },
+          {
+            "endSec": 1.0,
+            "name": "Bus",
+            "rootTrackId": "track_bus",
+            "startSec": 1.0,
+            "trackId": "track_bus"
+          },
+          {
+            "endSec": 1.0,
+            "name": "Orphan",
+            "rootTrackId": "track_gone",
+            "startSec": 0.0,
+            "trackId": "track_orphan"
+          },
+          {
+            "endSec": 1.75,
+            "name": "Bus",
+            "rootTrackId": "track_bus",
+            "startSec": 0.5,
+            "trackId": "track_bus"
+          }
+        ]
+      }
+    },
+    {
+      "map": [
+        {
+          "bpm": 100.0,
+          "denominator": 8,
+          "id": "t0",
+          "numerator": 6,
+          "positionSec": 0.0
+        },
+        {
+          "bpm": 100.0,
+          "id": "t1",
+          "positionSec": 0.5,
+          "scale": {
+            "key": "Bb"
+          }
+        },
+        {
+          "bpm": 150.0,
+          "denominator": 8,
+          "id": "t2",
+          "numerator": 6,
+          "positionSec": 0.9
+        },
+        {
+          "bpm": 150.0,
+          "denominator": 3,
+          "id": "t3",
+          "numerator": 5,
+          "positionSec": 1.2
+        },
+        {
+          "bpm": 75.25,
+          "id": "t4",
+          "positionSec": 1.4,
+          "scale": {
+            "key": "G#m"
+          }
+        },
+        {
+          "bpm": 75.25,
+          "id": "t5",
+          "positionSec": 1.6,
+          "scale": {
+            "notes": [
+              0,
+              3,
+              7
+            ]
+          }
+        }
+      ],
+      "op": "tempo"
+    },
+    {
+      "op": "export",
+      "request": {
+        "baseScale": "A",
+        "beatsPerBar": 4,
+        "bpm": 120.0,
+        "outputPath": "",
+        "projectScaleNotes": [
+          0,
+          2,
+          4,
+          5,
+          7,
+          9,
+          11
+        ],
+        "tracks": [
+          {
+            "endSec": 2.0,
+            "name": "Vox",
+            "rootTrackId": "track_bus",
+            "startSec": 0.0,
+            "trackId": "track_vox"
+          }
+        ]
+      }
+    },
+    {
+      "map": [
+        {
+          "bpm": 2000.0,
+          "id": "t0",
+          "positionSec": 0.0,
+          "scale": {
+            "key": "Db"
+          }
+        }
+      ],
+      "op": "tempo"
+    },
+    {
+      "op": "export",
+      "request": {
+        "baseScale": "nonsense",
+        "beatsPerBar": 4,
+        "bpm": 120.0,
+        "outputPath": "",
+        "projectScaleNotes": [
+          0,
+          2,
+          4,
+          5,
+          7,
+          9,
+          11
+        ],
+        "tracks": [
+          {
+            "endSec": 2.0,
+            "name": "Bus",
+            "rootTrackId": "track_bus",
+            "startSec": 0.0,
+            "trackId": "track_bus"
+          }
+        ]
+      }
+    },
+    {
+      "map": null,
+      "op": "tempo"
+    },
+    {
+      "op": "export",
+      "request": {
+        "baseScale": "C",
+        "beatsPerBar": 4,
+        "bpm": 120.0,
+        "outputPath": "",
+        "projectScaleNotes": [
+          0,
+          2,
+          4,
+          5,
+          7,
+          9,
+          11
+        ],
+        "tracks": [
+          {
+            "clipId": "clip_ref",
+            "endSec": 4.0,
+            "name": "Ref",
+            "rootTrackId": "track_ref",
+            "startSec": 0.0,
+            "trackId": "track_ref"
+          },
+          {
+            "clipId": "clip_bend",
+            "endSec": 6.0,
+            "name": "Bend",
+            "rootTrackId": "track_ref",
+            "startSec": 4.0,
+            "trackId": "track_ref"
+          },
+          {
+            "clipId": "clip_audio",
+            "endSec": 2.0,
+            "name": "Audio",
+            "rootTrackId": "track_bus",
+            "startSec": 1.0,
+            "trackId": "track_vox"
+          },
+          {
+            "clipId": "no_such",
+            "endSec": 1.0,
+            "name": "Gone",
+            "rootTrackId": "track_ref",
+            "startSec": 0.0,
+            "trackId": "track_ref"
+          }
+        ]
+      }
+    },
+    {
+      "enabled": true,
+      "op": "compose",
+      "track": "track_bus"
+    },
+    {
+      "ms": 10.0,
+      "op": "frame_period",
+      "root": "track_bus"
+    },
+    {
+      "op": "export",
+      "request": {
+        "baseScale": "C",
+        "beatsPerBar": 4,
+        "bpm": 120.0,
+        "outputPath": "",
+        "projectScaleNotes": [
+          0,
+          2,
+          4,
+          5,
+          7,
+          9,
+          11
+        ],
+        "tracks": [
+          {
+            "clipId": "clip_audio",
+            "endSec": 3.0,
+            "name": "Composed",
+            "rootTrackId": "track_bus",
+            "startSec": 0.0,
+            "trackId": "track_vox"
+          }
+        ]
+      }
+    },
+    {
+      "op": "clear",
+      "root": "track_ref"
+    },
+    {
+      "field": "pitch_edit",
+      "first": 0,
+      "op": "pitch",
+      "root": "track_ref",
+      "runs": [
+        [
+          20,
+          70.0
+        ],
+        [
+          20,
+          70.896
+        ],
+        [
+          5,
+          0.0
+        ],
+        [
+          30,
+          72.03
+        ],
+        [
+          5,
+          0.0
+        ],
+        [
+          30,
+          130.0
+        ]
+      ]
+    },
+    {
+      "field": "pitch_edit",
+      "first": 120,
+      "op": "pitch",
+      "root": "track_ref",
+      "runs": [
+        [
+          1,
+          61.0577
+        ],
+        [
+          1,
+          61.2057
+        ],
+        [
+          1,
+          61.3537
+        ],
+        [
+          1,
+          61.1017
+        ],
+        [
+          1,
+          61.2497
+        ],
+        [
+          1,
+          61.3977
+        ],
+        [
+          1,
+          61.1457
+        ],
+        [
+          1,
+          61.2937
+        ],
+        [
+          1,
+          61.0417
+        ],
+        [
+          1,
+          61.1897
+        ],
+        [
+          1,
+          61.3377
+        ],
+        [
+          1,
+          61.0857
+        ],
+        [
+          1,
+          61.2337
+        ],
+        [
+          1,
+          61.3817
+        ],
+        [
+          1,
+          61.1297
+        ],
+        [
+          1,
+          61.2777
+        ],
+        [
+          1,
+          61.0257
+        ],
+        [
+          1,
+          61.1737
+        ],
+        [
+          1,
+          61.3217
+        ],
+        [
+          1,
+          61.0697
+        ],
+        [
+          1,
+          61.2177
+        ],
+        [
+          1,
+          61.3657
+        ],
+        [
+          1,
+          61.1137
+        ],
+        [
+          1,
+          61.2617
+        ],
+        [
+          1,
+          61.4097
+        ],
+        [
+          1,
+          61.1577
+        ],
+        [
+          1,
+          61.3057
+        ],
+        [
+          1,
+          61.0537
+        ],
+        [
+          1,
+          61.2017
+        ],
+        [
+          1,
+          61.3497
+        ],
+        [
+          1,
+          61.0977
+        ],
+        [
+          1,
+          61.2457
+        ],
+        [
+          1,
+          61.3937
+        ],
+        [
+          1,
+          61.1417
+        ],
+        [
+          1,
+          61.2897
+        ],
+        [
+          1,
+          61.0377
+        ],
+        [
+          1,
+          61.1857
+        ],
+        [
+          1,
+          61.3337
+        ],
+        [
+          1,
+          61.0817
+        ],
+        [
+          1,
+          61.2297
+        ],
+        [
+          1,
+          61.3777
+        ],
+        [
+          1,
+          61.1257
+        ],
+        [
+          1,
+          61.2737
+        ],
+        [
+          1,
+          61.0217
+        ],
+        [
+          1,
+          61.1697
+        ],
+        [
+          1,
+          61.3177
+        ],
+        [
+          1,
+          61.0657
+        ],
+        [
+          1,
+          61.2137
+        ],
+        [
+          1,
+          61.3617
+        ],
+        [
+          1,
+          61.1097
+        ],
+        [
+          1,
+          61.2577
+        ],
+        [
+          1,
+          61.4057
+        ],
+        [
+          1,
+          61.1537
+        ],
+        [
+          1,
+          61.3017
+        ],
+        [
+          1,
+          61.0497
+        ],
+        [
+          1,
+          61.1977
+        ],
+        [
+          1,
+          61.3457
+        ],
+        [
+          1,
+          61.0937
+        ],
+        [
+          1,
+          61.2417
+        ],
+        [
+          1,
+          61.3897
+        ],
+        [
+          1,
+          61.1377
+        ],
+        [
+          1,
+          61.2857
+        ],
+        [
+          1,
+          61.0337
+        ],
+        [
+          1,
+          61.1817
+        ],
+        [
+          1,
+          61.3297
+        ],
+        [
+          1,
+          61.0777
+        ],
+        [
+          1,
+          61.2257
+        ],
+        [
+          1,
+          61.3737
+        ],
+        [
+          1,
+          61.1217
+        ],
+        [
+          1,
+          61.2697
+        ],
+        [
+          1,
+          61.0177
+        ],
+        [
+          1,
+          61.1657
+        ],
+        [
+          1,
+          61.3137
+        ],
+        [
+          1,
+          61.0617
+        ],
+        [
+          1,
+          61.2097
+        ],
+        [
+          1,
+          61.3577
+        ],
+        [
+          1,
+          61.1057
+        ],
+        [
+          1,
+          61.2537
+        ],
+        [
+          1,
+          61.4017
+        ],
+        [
+          1,
+          61.1497
+        ],
+        [
+          1,
+          61.2977
+        ],
+        [
+          1,
+          61.0457
+        ],
+        [
+          1,
+          61.1937
+        ],
+        [
+          1,
+          61.3417
+        ],
+        [
+          1,
+          61.0897
+        ],
+        [
+          1,
+          61.2377
+        ],
+        [
+          1,
+          61.3857
+        ],
+        [
+          1,
+          61.1337
+        ],
+        [
+          1,
+          61.2817
+        ],
+        [
+          1,
+          61.0297
+        ],
+        [
+          1,
+          61.1777
+        ],
+        [
+          1,
+          61.3257
+        ],
+        [
+          1,
+          61.0737
+        ],
+        [
+          1,
+          61.2217
+        ],
+        [
+          1,
+          61.3697
+        ],
+        [
+          1,
+          61.1177
+        ],
+        [
+          1,
+          61.2657
+        ],
+        [
+          1,
+          61.0137
+        ],
+        [
+          1,
+          61.1617
+        ],
+        [
+          1,
+          61.3097
+        ],
+        [
+          1,
+          61.0577
+        ],
+        [
+          1,
+          61.2057
+        ],
+        [
+          1,
+          61.3537
+        ],
+        [
+          1,
+          61.1017
+        ],
+        [
+          1,
+          61.2497
+        ],
+        [
+          1,
+          61.3977
+        ],
+        [
+          1,
+          61.1457
+        ],
+        [
+          1,
+          61.2937
+        ],
+        [
+          1,
+          61.0417
+        ],
+        [
+          1,
+          61.1897
+        ],
+        [
+          1,
+          61.3377
+        ],
+        [
+          1,
+          61.0857
+        ],
+        [
+          1,
+          61.2337
+        ],
+        [
+          1,
+          61.3817
+        ],
+        [
+          1,
+          61.1297
+        ],
+        [
+          1,
+          61.2777
+        ],
+        [
+          1,
+          61.0257
+        ],
+        [
+          1,
+          61.1737
+        ],
+        [
+          1,
+          61.3217
+        ],
+        [
+          1,
+          61.0697
+        ],
+        [
+          1,
+          61.2177
+        ],
+        [
+          1,
+          61.3657
+        ],
+        [
+          1,
+          61.1137
+        ],
+        [
+          1,
+          61.2617
+        ],
+        [
+          1,
+          61.4097
+        ],
+        [
+          1,
+          61.1577
+        ],
+        [
+          1,
+          61.3057
+        ],
+        [
+          1,
+          61.0537
+        ],
+        [
+          1,
+          61.2017
+        ],
+        [
+          1,
+          61.3497
+        ],
+        [
+          1,
+          61.0977
+        ],
+        [
+          1,
+          61.2457
+        ],
+        [
+          1,
+          61.3937
+        ],
+        [
+          1,
+          61.1417
+        ],
+        [
+          1,
+          61.2897
+        ],
+        [
+          1,
+          61.0377
+        ],
+        [
+          1,
+          61.1857
+        ],
+        [
+          1,
+          61.3337
+        ],
+        [
+          1,
+          61.0817
+        ],
+        [
+          1,
+          61.2297
+        ],
+        [
+          1,
+          61.3777
+        ],
+        [
+          1,
+          61.1257
+        ],
+        [
+          1,
+          61.2737
+        ],
+        [
+          1,
+          61.0217
+        ],
+        [
+          1,
+          61.1697
+        ],
+        [
+          1,
+          61.3177
+        ],
+        [
+          1,
+          61.0657
+        ],
+        [
+          1,
+          61.2137
+        ],
+        [
+          1,
+          61.3617
+        ],
+        [
+          1,
+          61.1097
+        ],
+        [
+          1,
+          61.2577
+        ],
+        [
+          1,
+          61.4057
+        ],
+        [
+          1,
+          61.1537
+        ],
+        [
+          1,
+          61.3017
+        ],
+        [
+          1,
+          61.0497
+        ],
+        [
+          1,
+          61.1977
+        ],
+        [
+          1,
+          61.3457
+        ],
+        [
+          1,
+          61.0937
+        ],
+        [
+          1,
+          61.2417
+        ],
+        [
+          1,
+          61.3897
+        ],
+        [
+          1,
+          61.1377
+        ],
+        [
+          1,
+          61.2857
+        ],
+        [
+          1,
+          61.0337
+        ],
+        [
+          1,
+          61.1817
+        ],
+        [
+          1,
+          61.3297
+        ],
+        [
+          1,
+          61.0777
+        ],
+        [
+          1,
+          61.2257
+        ],
+        [
+          1,
+          61.3737
+        ],
+        [
+          1,
+          61.1217
+        ],
+        [
+          1,
+          61.2697
+        ],
+        [
+          1,
+          61.0177
+        ],
+        [
+          1,
+          61.1657
+        ],
+        [
+          1,
+          61.3137
+        ],
+        [
+          1,
+          61.0617
+        ],
+        [
+          1,
+          61.2097
+        ],
+        [
+          1,
+          61.3577
+        ],
+        [
+          1,
+          61.1057
+        ],
+        [
+          1,
+          61.2537
+        ],
+        [
+          1,
+          61.4017
+        ],
+        [
+          1,
+          61.1497
+        ],
+        [
+          1,
+          61.2977
+        ],
+        [
+          1,
+          61.0457
+        ],
+        [
+          1,
+          61.1937
+        ],
+        [
+          1,
+          61.3417
+        ],
+        [
+          1,
+          61.0897
+        ],
+        [
+          1,
+          61.2377
+        ],
+        [
+          1,
+          61.3857
+        ],
+        [
+          1,
+          61.1337
+        ],
+        [
+          1,
+          61.2817
+        ],
+        [
+          1,
+          61.0297
+        ],
+        [
+          1,
+          61.1777
+        ],
+        [
+          1,
+          61.3257
+        ],
+        [
+          1,
+          61.0737
+        ],
+        [
+          1,
+          61.2217
+        ],
+        [
+          1,
+          61.3697
+        ],
+        [
+          1,
+          61.1177
+        ],
+        [
+          1,
+          61.2657
+        ],
+        [
+          1,
+          61.0137
+        ],
+        [
+          1,
+          61.1617
+        ],
+        [
+          1,
+          61.3097
+        ]
+      ]
+    },
+    {
+      "field": "pitch_edit",
+      "first": 330,
+      "op": "pitch",
+      "root": "track_ref",
+      "runs": [
+        [
+          3,
+          61.0001220703125
+        ],
+        [
+          3,
+          61.0008544921875
+        ],
+        [
+          3,
+          61.0015869140625
+        ],
+        [
+          3,
+          61.0023193359375
+        ],
+        [
+          3,
+          61.0030517578125
+        ],
+        [
+          3,
+          61.0037841796875
+        ],
+        [
+          3,
+          61.0045166015625
+        ],
+        [
+          3,
+          61.0052490234375
+        ],
+        [
+          3,
+          61.0059814453125
+        ],
+        [
+          3,
+          61.0067138671875
+        ],
+        [
+          3,
+          61.0074462890625
+        ],
+        [
+          3,
+          61.0081787109375
+        ],
+        [
+          3,
+          61.0089111328125
+        ],
+        [
+          3,
+          61.0096435546875
+        ],
+        [
+          3,
+          61.0103759765625
+        ],
+        [
+          3,
+          61.0111083984375
+        ],
+        [
+          3,
+          61.0118408203125
+        ],
+        [
+          3,
+          61.0125732421875
+        ],
+        [
+          3,
+          61.0133056640625
+        ],
+        [
+          3,
+          61.0140380859375
+        ],
+        [
+          3,
+          61.0147705078125
+        ],
+        [
+          3,
+          61.0155029296875
+        ],
+        [
+          3,
+          61.0162353515625
+        ],
+        [
+          3,
+          61.0169677734375
+        ],
+        [
+          3,
+          61.0177001953125
+        ],
+        [
+          3,
+          61.0184326171875
+        ],
+        [
+          3,
+          61.0191650390625
+        ],
+        [
+          3,
+          61.0198974609375
+        ],
+        [
+          3,
+          61.0206298828125
+        ],
+        [
+          3,
+          61.0213623046875
+        ],
+        [
+          3,
+          61.0220947265625
+        ],
+        [
+          3,
+          61.0228271484375
+        ],
+        [
+          3,
+          61.0235595703125
+        ],
+        [
+          3,
+          61.0242919921875
+        ],
+        [
+          3,
+          61.0250244140625
+        ],
+        [
+          3,
+          61.0257568359375
+        ],
+        [
+          3,
+          61.0264892578125
+        ],
+        [
+          3,
+          61.0272216796875
+        ],
+        [
+          3,
+          61.0279541015625
+        ],
+        [
+          3,
+          61.0286865234375
+        ],
+        [
+          3,
+          61.0294189453125
+        ],
+        [
+          3,
+          61.0301513671875
+        ],
+        [
+          3,
+          61.0308837890625
+        ],
+        [
+          3,
+          61.0316162109375
+        ],
+        [
+          3,
+          61.0323486328125
+        ],
+        [
+          3,
+          61.0330810546875
+        ],
+        [
+          3,
+          61.0338134765625
+        ],
+        [
+          3,
+          61.0345458984375
+        ],
+        [
+          3,
+          61.0352783203125
+        ],
+        [
+          3,
+          61.0360107421875
+        ],
+        [
+          3,
+          61.0367431640625
+        ],
+        [
+          3,
+          61.0374755859375
+        ],
+        [
+          3,
+          61.0382080078125
+        ],
+        [
+          3,
+          61.0389404296875
+        ],
+        [
+          3,
+          61.0396728515625
+        ],
+        [
+          3,
+          61.0404052734375
+        ],
+        [
+          3,
+          61.0411376953125
+        ],
+        [
+          3,
+          61.0418701171875
+        ],
+        [
+          3,
+          61.0426025390625
+        ],
+        [
+          3,
+          61.0433349609375
+        ]
+      ]
+    },
+    {
+      "field": "pitch_edit",
+      "first": 540,
+      "op": "pitch",
+      "root": "track_ref",
+      "runs": [
+        [
+          20,
+          61.2
+        ],
+        [
+          1,
+          61.24141311645508
+        ],
+        [
+          1,
+          61.168582916259766
+        ],
+        [
+          1,
+          61.041534423828125
+        ],
+        [
+          10,
+          61.2
+        ],
+        [
+          1,
+          61.13425064086914
+        ],
+        [
+          1,
+          61.28083419799805
+        ],
+        [
+          1,
+          61.37555694580078
+        ],
+        [
+          20,
+          61.2
+        ]
+      ]
+    },
+    {
+      "op": "export",
+      "request": {
+        "baseScale": "C",
+        "beatsPerBar": 4,
+        "bpm": 120.0,
+        "outputPath": "",
+        "projectScaleNotes": [
+          0,
+          2,
+          4,
+          5,
+          7,
+          9,
+          11
+        ],
+        "tracks": [
+          {
+            "endSec": 3.0,
+            "name": "Smooth",
+            "rootTrackId": "track_ref",
+            "startSec": 2.7,
+            "trackId": "track_ref"
+          },
+          {
+            "endSec": 2.6,
+            "name": "Dyadic",
+            "rootTrackId": "track_ref",
+            "startSec": 1.65,
+            "trackId": "track_ref"
+          },
+          {
+            "endSec": 0.225,
+            "name": "Near",
+            "rootTrackId": "track_ref",
+            "startSec": 0.0,
+            "trackId": "track_ref"
+          },
+          {
+            "endSec": 0.4,
+            "name": "Flat",
+            "rootTrackId": "track_ref",
+            "startSec": 0.225,
+            "trackId": "track_ref"
+          },
+          {
+            "endSec": 0.6,
+            "name": "High",
+            "rootTrackId": "track_ref",
+            "startSec": 0.4,
+            "trackId": "track_ref"
+          },
+          {
+            "endSec": 1.6,
+            "name": "Noisy",
+            "rootTrackId": "track_ref",
+            "startSec": 0.6,
+            "trackId": "track_ref"
+          }
+        ]
+      }
+    },
+    {
+      "map": [
+        {
+          "bpm": 120.0,
+          "denominator": 32,
+          "id": "t0",
+          "numerator": 7,
+          "positionSec": 0.0
+        },
+        {
+          "bpm": 120.0,
+          "denominator": 16,
+          "id": "t1",
+          "numerator": 3,
+          "positionSec": 0.3
+        },
+        {
+          "bpm": 120.0,
+          "denominator": 1,
+          "id": "t2",
+          "numerator": 3,
+          "positionSec": 0.6
+        }
+      ],
+      "op": "tempo"
+    },
+    {
+      "op": "export",
+      "request": {
+        "baseScale": "C",
+        "beatsPerBar": 4,
+        "bpm": 120.0,
+        "outputPath": "",
+        "projectScaleNotes": [
+          0,
+          2,
+          4,
+          5,
+          7,
+          9,
+          11
+        ],
+        "tracks": [
+          {
+            "endSec": 0.4,
+            "name": "Meter",
+            "rootTrackId": "track_ref",
+            "startSec": 0.0,
+            "trackId": "track_ref"
+          }
+        ]
+      }
+    },
+    {
+      "map": null,
+      "op": "tempo"
+    },
+    {
+      "clip": "clip_ref",
+      "fill_gaps": true,
+      "notes": [
+        [
+          0.0,
+          0.5,
+          60.0
+        ],
+        [
+          1.0,
+          1.5,
+          64.0
+        ],
+        [
+          2.25,
+          3.0,
+          67.0
+        ]
+      ],
+      "op": "ref_notes"
+    },
+    {
+      "clip": "clip_bend",
+      "fill_gaps": false,
+      "notes": [
+        [
+          0.1,
+          0.4,
+          70.0
+        ],
+        [
+          0.6,
+          1.1,
+          71.5
+        ]
+      ],
+      "op": "ref_notes"
+    },
+    {
+      "clip": "clip_ref",
+      "op": "geom",
+      "set": {
+        "playback_rate": 0.5,
+        "reversed": true,
+        "source_end_sec": 3.5,
+        "source_start_sec": 0.0
+      }
+    },
+    {
+      "clip": "clip_bend",
+      "op": "geom",
+      "set": {
+        "duration_sec": 0.7,
+        "loop_enabled": true,
+        "loop_period_sec": 0.8,
+        "playback_rate": 1.25,
+        "reversed": true,
+        "source_end_sec": 0.8,
+        "source_start_sec": 0.0
+      }
+    },
+    {
+      "op": "clear",
+      "root": "track_ref"
+    },
+    {
+      "enabled": true,
+      "op": "compose",
+      "track": "track_ref"
+    },
+    {
+      "op": "export",
+      "request": {
+        "baseScale": "C",
+        "beatsPerBar": 4,
+        "bpm": 120.0,
+        "outputPath": "",
+        "projectScaleNotes": [
+          0,
+          2,
+          4,
+          5,
+          7,
+          9,
+          11
+        ],
+        "tracks": [
+          {
+            "clipId": "clip_ref",
+            "endSec": 4.0,
+            "name": "Rev",
+            "rootTrackId": "track_ref",
+            "startSec": 0.0,
+            "trackId": "track_ref"
+          },
+          {
+            "clipId": "clip_bend",
+            "endSec": 6.0,
+            "name": "Loop",
+            "rootTrackId": "track_ref",
+            "startSec": 4.0,
+            "trackId": "track_ref"
+          }
+        ]
+      }
+    },
+    {
+      "clip": "clip_bend",
+      "op": "geom",
+      "set": {
+        "loop_period_sec": 1.4,
+        "source_end_sec": 1.4
+      }
+    },
+    {
+      "op": "export",
+      "request": {
+        "baseScale": "C",
+        "beatsPerBar": 4,
+        "bpm": 120.0,
+        "outputPath": "",
+        "projectScaleNotes": [
+          0,
+          2,
+          4,
+          5,
+          7,
+          9,
+          11
+        ],
+        "tracks": [
+          {
+            "clipId": "clip_bend",
+            "endSec": 6.0,
+            "name": "Loop",
+            "rootTrackId": "track_ref",
+            "startSec": 4.0,
+            "trackId": "track_ref"
+          }
+        ]
+      }
+    }
+  ],
+  "trace": [
+    null,
+    {
+      "reply": {
+        "error": "no_pitch_data",
+        "ok": false
+      },
+      "smf": null
+    },
+    {
+      "reply": {
+        "ok": true
+      },
+      "smf": "TVRoZAAAAAYAAQACAeBNVHJrAAAAJgD/AwlDb25kdWN0b3IA/1EDB6EgAP9YBAQCGAgA/1kCAAAA/y8ATVRyawAAAA4A/wMDQnVzAMBQAP8vAA=="
+    },
+    null,
+    null,
+    {
+      "reply": {
+        "ok": true
+      },
+      "smf": "TVRoZAAAAAYAAQACAeBNVHJrAAAAJgD/AwlDb25kdWN0b3IA/1EDBujeAP9YBAMCGAgA/1kCAwEA/y8ATVRyawAAALoA/wMDQnVzAMBQALBlAABkAAAGAgAmAACQOmQA4AAgZQBABYA6AACQPGQA4AAgBQBAgRWAPAAAkD1kAOAaIwUzJgVNKStmLAUAMAUaMysRQgWAPQAAkD5kAOAJMQUAQHqAPgBQkEFkAOAkQTU3QAVJPwVcPjUAQAYkQQVIQjUFVwWAQQAAkENkAOBDKwYAQF8bQAU3QAZSQF+AQwAlkEZkAOAAMIFJgEYAC5A6ZADgAEiDXYA6AAD/LwA="
+    },
+    null,
+    null,
+    {
+      "reply": {
+        "ok": true
+      },
+      "smf": "TVRoZAAAAAYAAQAFAeBNVHJrAAAAJgD/AwlDb25kdWN0b3IA/1EDCiwrAP9YBAcCGAgA/1kC+gEA/y8ATVRyawAAAJsA/wMHVm94IOWjsADAUACwZQAAZAAABgIAJgBIkDxkAOAAQEReQwQ8RwQaSxwzTgRNUQRmVBwAWAQaWwSAPAAkkD5kAOAaS1KAPgBikEVkAOA4PSQTPwNtQARIQiQFVwOARQAAkEdkAOBDKwQAQEEOQAMbQAQpQEGARwBBkENkAOAAMGGAQwArkDpkAOAAKAQASIIcgDoAAP8vAE1UcmsAAAALAP8DA0J1cwD/LwBNVHJrAAAADgD/AwZPcnBoYW4A/y8ATVRyawAAAG8A/wMDQnVzAMNQALNlAABkAAAGAgAmAIMIk0FkAOMkQSQ3QARJPwRcPiQAQAMkQQRIQiQFVwODQQAAk0NkAONDKwQAQEEbQAM3QARSQEGDQwAZk0ZkAOMAMIEJg0YAB5M6ZADjAEiCRIM6AAD/LwA="
+    },
+    null,
+    {
+      "reply": {
+        "ok": true
+      },
+      "smf": "TVRoZAAAAAYAAQACAeBNVHJrAAAATAD/AwlDb25kdWN0b3IA/1EDCSfAAP9YBAYDGAgA/1kCAwCDEP9ZAv4AgkD/UQMGGoCCaP9YBAUCGAiBcP9RAwwqngD/WQIFAQD/LwBNVHJrAAAArQD/AwNWb3gAwFAAsGUAAGQAAAYCACYAAJA6ZADgACBMAEAEgDoATJA9ZADgXiMEPCcEGisgMy4ETTEEZjQgADgEGjsEMz4ggD0AAJA+ZADgKy0EIjwEGktcgD4AbJBFZADgXD4oST8EN0AEJEEoQ0sEYVUEgEUAAJBGZADgAEBIG0AEN0AEUkBOgEYAbJBDZADgAECBIoBDAEiQOmQA4AAyBgBIgmKAOgAA/y8A"
+    },
+    null,
+    {
+      "reply": {
+        "ok": true
+      },
+      "smf": "TVRoZAAAAAYAAQACAeBNVHJrAAAAJgD/AwlDb25kdWN0b3IA/1EDAPQkAP9YBAQCGAgA/1kC+wAA/y8ATVRyawAAAMUA/wMDQnVzAMBQALBlAABkAAAGAgAmAACQOmQA4AAghVoAQCaAOgAAkDxkAOAAICYAQIg0gDwAAJA9ZADgGiMmMyYmTSmCNGYsJgAwJhozgjQRQiaAPQAAkD5kAOAJMSYAQIZ0gD4AhECQQWQA4CRBgwA3QCZJPyZcPoMAAEAnJEEmSEKDAAVXJ4BBAACQQ2QA4EMrJgBAhTMbQCc3QCZSQIUzgEMAgg2QRmQA4AAwizOARgBNkDpkAOAASJsAgDoAAP8vAA=="
+    },
+    null,
+    {
+      "reply": {
+        "ok": true
+      },
+      "smf": "TVRoZAAAAAYAAQAFAeBNVHJrAAAAJgD/AwlDb25kdWN0b3IA/1EDB6EgAP9YBAQCGAgA/1kCAAAA/y8ATVRyawAAADsA/wMDUmVmAMBQALBlAABkAAAGAgAmAACQPGQA4ABAhztVWgWAPAAAkD5kAOArNQUAUIsbgD4AAP8vAE1UcmsAAABXAP8DBEJlbmQAwVAAsWUAAGQAAAYCACYAngCRQWQA4QBAgWuBQQAKkTVkAOEAQIFmK1UFgTUAAJE3ZADhVSoFAECBZoE3AAqRSWQA4QBAhUuBSQAA/y8ATVRyawAAADsA/wMFQXVkaW8AwlAAsmUAAGQAAAYCACYAh0CSQ2QA4gAwgQaCQwA6kjpkAOIAKAUASIJ7gjoAAP8vAE1UcmsAAAAPAP8DBEdvbmUAw1AA/y8A"
+    },
+    null,
+    null,
+    {
+      "reply": {
+        "ok": true
+      },
+      "smf": "TVRoZAAAAAYAAQACAeBNVHJrAAAAJgD/AwlDb25kdWN0b3IA/1EDB6EgAP9YBAQCGAgA/1kCAAAA/y8ATVRyawAAAOMA/wMIQ29tcG9zZWQAwFAAsGUAAGQAAAYCACYAAJA6ZADgACCBNgBACoA6AACQPGQA4AAgCgBAgSyAPAAAkD1kAOBeIwo8JwoaK0wzLgpNMQpmNEwAOAoaOwozPkyAPQAAkD5kAOArLQoiPAoaS4FcgD4AgRCQQWQA4CRBYIBBABSQRWQA4Dg9YBM/CW1ACkhCYAVXCYBFAACQR2QA4EMrCgBAgS0OQAkbQAopQIEtgEcAgS2QQ2QA4AAwggOAQwATkDhkAOAAKFYASAqAOAAAkDpkAOAAKAoASIQ2gDoAAP8vAA=="
+    },
+    null,
+    null,
+    null,
+    null,
+    null,
+    {
+      "reply": {
+        "ok": true
+      },
+      "smf": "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"
+    },
+    null,
+    {
+      "reply": {
+        "ok": true
+      },
+      "smf": "TVRoZAAAAAYAAQACAeBNVHJrAAAAOAD/AwlDb25kdWN0b3IA/1EDB6EgAP9YBAcFGAgA/1kCAACCIP9YBAMEGAiCIP9YBAMAGAgA/y8ATVRyawAAAD8A/wMFTWV0ZXIAwFAAsGUAAGQAAAYCACYAAJBGZADgAEBbR0kFD1MFVlxbgEYAGJBIZADge0CBEIBIAAD/LwA="
+    },
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    {
+      "reply": {
+        "ok": true
+      },
+      "smf": "TVRoZAAAAAYAAQADAeBNVHJrAAAAJgD/AwlDb25kdWN0b3IA/1EDB6EgAP9YBAQCGAgA/1kCAAAA/y8ATVRyawAAABgA/wMDUmV2AMBQh0CQQ2SLIIBDAAD/LwBNVHJrAAAAVAD/AwRMb29wAMFQALFlAABkAAAGAgAmAJ4AkUhkAOEAMIEagUgAgWuRSGQA4QAwgnuBSACBa5FIZADhADCCe4FIAIFskUhkAOEAMIIugUgAAP8vAA=="
+    },
+    null,
+    {
+      "reply": {
+        "ok": true
+      },
+      "smf": "TVRoZAAAAAYAAQACAeBNVHJrAAAAJgD/AwlDb25kdWN0b3IA/1EDB6EgAP9YBAQCGAgA/1kCAAAA/y8ATVRyawAAAFQA/wMETG9vcADAUACwZQAAZAAABgIAJgCeAJBIZADgADCDAIBIAIEakEZkAOAAQIFmgEYAgjOQSGQA4AAwgwCASACBGpBGZADgAECBZoBGAAD/LwA="
+    }
+  ]
+}

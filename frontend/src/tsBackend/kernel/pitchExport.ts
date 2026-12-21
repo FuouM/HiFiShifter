@@ -51,7 +51,7 @@ export function scaleSegments(tl: TimelineState): [number, number[]][] {
 }
 
 /** `ScaleSegmentsCursor`: scale lookups for increasing times. */
-class ScaleCursor {
+export class ScaleCursor {
     private index = 0;
     private readonly segments: [number, number[]][];
     constructor(segments: [number, number[]][]) {

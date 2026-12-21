@@ -53,6 +53,7 @@ import * as media from "./mediaTakeCommands.ts";
 import * as pitchRef from "./pitchReferenceCommands.ts";
 import { glueClipsCommand } from "./glueCommands.ts";
 import * as diagnostics from "./diagnosticsCommands.ts";
+import { exportPitchToMidi } from "./pitchMidiExportCommands.ts";
 import { scanAndConvertFakeStereo } from "./channelScanCommands.ts";
 import * as paramBlocks from "./paramBlockCommands.ts";
 import * as platform from "./platformCommands.ts";
@@ -393,6 +394,13 @@ export const COMMAND_HANDLERS: Record<string, CommandHandler> = {
     // Stage G5b.
     run_timed_auto_backup: (s, args) => runTimedAutoBackup(s, requireString(args, "pathTemplate")),
     // Stage G6.
+    export_pitch_to_midi: (s, args) => exportPitchToMidi(s, args),
+    emit_ui_event: (s, args) => {
+        const event = args?.event;
+        if (typeof event !== "string") throw new Error("event missing");
+        s.emit(event, args?.payload ?? null);
+        return null;
+    },
     export_layout_json: (s, args) => diagnostics.exportLayoutJson(s, requireString(args, "json")),
     export_theme_json: (s, args) =>
         diagnostics.exportThemeJson(
