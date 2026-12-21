@@ -46,6 +46,15 @@ ROOTS = [
     "MoveClipPayload",
     "LinkedParamCurvesPayload",
     "DuplicateClipsBulkPayload",
+    "MidiEditPatch",
+    "MidiTakeSnapshot",
+    "MidiTakeInit",
+    "BakePitchSourceRequest",
+    "BakePitchSourceOutcome",
+    "AttachPitchSourceRequest",
+    "AttachPitchSourceOutcome",
+    "TempoPointPayload",
+    "CustomScale",
 ]
 
 # Types with a hand-written `impl Deserialize`; the TS side hand-writes the decoder too

@@ -49,7 +49,18 @@ export class Names {
         }
     }
 
-    name = (id: string): string => this.toName.get(id) ?? id;
+    name = (id: string): string => {
+        const known = this.toName.get(id);
+        if (known !== undefined) return known;
+        // Ids derived from a created id, such as `clip_<hex>_take_1`.
+        const at = id.indexOf("_");
+        const head = at + 1 + 32;
+        if (at >= 0 && id.length > head && id[head] === "_") {
+            const name = this.toName.get(id.slice(0, head));
+            if (name !== undefined) return `${name}${id.slice(head)}`;
+        }
+        return id;
+    };
     id = (name: string): string => this.toId.get(name) ?? name;
 
     /** Renames created ids (strings and keys) and scrubs the fixture folder. */

@@ -28,6 +28,8 @@ import {
 } from "./args.ts";
 import * as clip from "./clipCommands.ts";
 import * as clipState from "./clipStateCommands.ts";
+import * as midi from "./midiCommands.ts";
+import * as settings from "./projectSettingsCommands.ts";
 import * as edit from "./editCommands.ts";
 import type { Session } from "./session.ts";
 
@@ -174,4 +176,14 @@ export const COMMAND_HANDLERS: Record<string, CommandHandler> = {
     split_clip: (s, args) => timeline(clipState.splitClipCommand(s, args)),
     split_clips_at: (s, args) => timeline(clipState.splitClipsAtCommand(s, args)),
     duplicate_clips_bulk: (s, args) => timeline(clipState.duplicateClipsBulkCommand(s, args)),
+    get_midi_take: (s, args) => midi.getMidiTakeCommand(s, args),
+    edit_midi_take: (s, args) => midi.editMidiTakeCommand(s, args),
+    create_midi_clip: (s, args) => midi.createMidiClipCommand(s, args),
+    attach_midi_pitch_source: (s, args) => timeline(midi.attachMidiPitchSourceCommand(s, args)),
+    bake_midi_pitch_source: (s, args) => timeline(midi.bakeMidiPitchSourceCommand(s, args)),
+    set_project_base_scale: (s, args) => settings.setProjectBaseScaleCommand(s, args),
+    set_project_custom_scale: (s, args) => settings.setProjectCustomScaleCommand(s, args),
+    set_project_timeline_settings: (s, args) => settings.setProjectTimelineSettingsCommand(s, args),
+    set_project_stretch_settings: (s, args) => settings.setProjectStretchSettingsCommand(s, args),
+    set_timeline_tempo_map: (s, args) => timeline(settings.setTimelineTempoMapCommand(s, args)),
 };

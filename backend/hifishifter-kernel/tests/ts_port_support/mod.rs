@@ -72,10 +72,19 @@ impl Names {
     }
 
     pub fn name(&self, id: &str) -> String {
-        self.to_name
-            .get(id)
-            .cloned()
-            .unwrap_or_else(|| id.to_string())
+        if let Some(name) = self.to_name.get(id) {
+            return name.clone();
+        }
+        // Ids derived from a created id, such as `clip_<hex>_take_1`.
+        if let Some((prefix, _)) = id.split_once('_') {
+            let head = prefix.len() + 1 + 32;
+            if id.len() > head && id.as_bytes()[head] == b'_' {
+                if let Some(name) = self.to_name.get(&id[..head]) {
+                    return format!("{name}{}", &id[head..]);
+                }
+            }
+        }
+        id.to_string()
     }
 
     pub fn id(&self, name: &str) -> String {
@@ -206,6 +215,11 @@ pub fn check_trace(
         names.note_timeline(&tl);
         let state = names.rename(state_value(&tl));
         let text = serde_json::to_string(&state).unwrap();
+        // Debug aid: `HFS_TS_PORT_DUMP=<dir>` writes every step's hashed state text.
+        if let Ok(dir) = std::env::var("HFS_TS_PORT_DUMP") {
+            let step = trace.len();
+            std::fs::write(format!("{dir}/{fixture}.{step}.json"), &text).unwrap();
+        }
         let summary = summary(&tl, &names);
         let shown = if summary == last_summary {
             Value::Null
