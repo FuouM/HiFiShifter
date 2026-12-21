@@ -11,6 +11,7 @@
 import { frontendLog } from "../../services/frontendLog.ts";
 import { typeDefault } from "../serde/codec.ts";
 import type {
+    Clip,
     ProjectMetaPayload,
     TimelineState,
     TimelineStatePayload,
@@ -74,6 +75,11 @@ export interface SessionSettings {
     syncEditsAcrossTakes: boolean;
     /** `UiSettings::split_transition_*` and `auto_crossfade`: what a split leaves at the cut. */
     splitTransition: SplitTransitionSettings;
+    /**
+     * `TimelineSnapSettings::reaper_midi_import_pitch_source`: REAPER MIDI items import as
+     * pitch references (else as MIDI takes).
+     */
+    reaperMidiImportPitchSource: boolean;
 }
 
 export const DEFAULT_SESSION_SETTINGS: SessionSettings = {
@@ -85,6 +91,7 @@ export const DEFAULT_SESSION_SETTINGS: SessionSettings = {
     lockParamLines: true,
     syncEditsAcrossTakes: true,
     splitTransition: DEFAULT_SPLIT_TRANSITION_SETTINGS,
+    reaperMidiImportPitchSource: true,
 };
 
 /** The parts of the machine the session talks to. */
@@ -99,6 +106,30 @@ export interface SessionHost {
      * publishes. The DSP stage connects playback here.
      */
     onTimelinePublished?(tl: TimelineState): void;
+    /**
+     * `pitch_analysis::maybe_schedule_pitch_orig` for a root track whose pitch line may need
+     * (re)analysis. The DSP stage connects the analysis here.
+     */
+    schedulePitchOrig?(rootTrackId: string): void;
+    /** A native "open file" dialog; `null` when the user cancels. */
+    pickFile?(filter: { name: string; extensions: string[] }): Promise<string | null>;
+    /** The system clipboard formats the interchange commands read. */
+    clipboard?: HostClipboard;
+    /**
+     * `channel_policy::apply_policy_to_clips`: the import channel policy on freshly imported
+     * clips (it decodes audio). Returns how many takes it rewrote.
+     */
+    applyChannelPolicy?(clips: Clip[]): Promise<number>;
+    /** The system code page's encoding label (VocalShifter text); Shift-JIS when absent. */
+    systemEncoding?: string;
+}
+
+/** `hifishifter_clipboard`: the platform clipboard. */
+export interface HostClipboard {
+    /** `reaper_media::read_reaper_media`: the REAPERMedia bytes, or the platform's error code. */
+    readReaperMedia(): Promise<{ ok: true; value: Uint8Array } | { ok: false; error: string }>;
+    /** `has_reaper_clipboard`: whether the clipboard holds REAPERMedia data. */
+    hasReaperMedia(): Promise<boolean>;
 }
 
 export type SessionEventHandler = (payload: unknown) => void;

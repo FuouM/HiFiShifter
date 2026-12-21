@@ -57,7 +57,7 @@ function sameTempoMap(a: TempoPointData[] | null, b: TempoPointData[] | null): b
 }
 
 /** `tempo_scale_data_from_project`. */
-function tempoScaleDataFromProject(session: Session): TempoScaleData {
+export function tempoScaleDataFromProject(session: Session): TempoScaleData {
     const p = session.project;
     if (p.useCustomScale && p.customScale !== null)
         return { key: null, name: p.customScale.name, notes: [...p.customScale.notes] };

@@ -31,6 +31,7 @@ import * as clipState from "./clipStateCommands.ts";
 import * as midi from "./midiCommands.ts";
 import * as settings from "./projectSettingsCommands.ts";
 import * as edit from "./editCommands.ts";
+import * as interchange from "./interchangeCommands.ts";
 import type { Session } from "./session.ts";
 
 export type { CommandArgs } from "./args.ts";
@@ -186,4 +187,14 @@ export const COMMAND_HANDLERS: Record<string, CommandHandler> = {
     set_project_timeline_settings: (s, args) => settings.setProjectTimelineSettingsCommand(s, args),
     set_project_stretch_settings: (s, args) => settings.setProjectStretchSettingsCommand(s, args),
     set_timeline_tempo_map: (s, args) => timeline(settings.setTimelineTempoMapCommand(s, args)),
+
+    // Stage E5a: REAPER / VocalShifter import and REAPER paste (interchangeCommands.ts).
+    open_reaper_dialog: (s) => interchange.openReaperDialog(s),
+    import_reaper_project: (s, args) =>
+        interchange.importReaperProject(s, requireString(args, "rppPath")),
+    paste_reaper_clipboard: (s) => interchange.pasteReaperClipboard(s),
+    has_reaper_clipboard: (s) => interchange.hasReaperClipboard(s),
+    open_vocalshifter_dialog: (s) => interchange.openVocalShifterDialog(s),
+    import_vocalshifter_project: (s, args) =>
+        interchange.importVocalShifterProject(s, requireString(args, "vspPath")),
 };
