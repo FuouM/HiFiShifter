@@ -97,6 +97,12 @@ export function isMediaExtension(path: string, paths: PathOps): boolean {
     return AUDIO_EXTENSIONS.includes(lower) || VIDEO_EXTENSIONS.includes(lower);
 }
 
+/** `media::is_video_extension` (ASCII case-insensitive). */
+export function isVideoExtension(path: string, paths: PathOps): boolean {
+    const ext = paths.extension(path);
+    return ext !== null && VIDEO_EXTENSIONS.includes(asciiLower(ext));
+}
+
 /** `is_audio_supported`: whether the app can open the file (by extension). */
 export function isAudioSupported(path: string, paths: PathOps): boolean {
     return isMediaExtension(path, paths);

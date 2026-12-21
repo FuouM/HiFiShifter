@@ -74,6 +74,7 @@ f32 fields hold `Math.fround` values and f32 arithmetic is rounded once per oper
 | `src-tauri/src/commands/midi/ts_port.rs` (app crate)                   | `fixtures/ts-port/midi-take-import-trace.json` (inputs in `fixtures/ts-port/midi/`)         | `session/midiTakeImportCommands.parity.test.ts`                |
 | `src-tauri/src/commands/midi/ts_port.rs` (app crate)                   | `fixtures/ts-port/midi-clip-import-trace.json` (inputs in `fixtures/ts-port/midi/`)         | `session/midiTakeImportCommands.parity.test.ts`                |
 | `hifishifter-kernel/tests/ts_port_midi_clip_import.rs`                 | `fixtures/ts-port/midi-clip-import.json`                                                    | `kernel/midiClipImport.parity.test.ts`                         |
+| `hifishifter-kernel/tests/ts_port_clip_create.rs`                      | `fixtures/ts-port/clip-create-trace.json` (inputs copied from `fixtures/ts-port/channel/`)  | `session/clipCreateCommands.parity.test.ts`                    |
 
 The app crate's test runs from `backend/src-tauri` with `cargo test --no-default-features --lib
 project_fragment::ts_port` and writes into the kernel's fixture folder. The traces hash

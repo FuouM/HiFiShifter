@@ -46,6 +46,7 @@ ROOTS = [
     "MoveClipPayload",
     "LinkedParamCurvesPayload",
     "DuplicateClipsBulkPayload",
+    "CreateClipsBulkPayload",
     "MidiEditPatch",
     "MidiTakeSnapshot",
     "MidiTakeInit",

@@ -20,6 +20,7 @@ import type {
     MidiTakeData,
     MidiTakeInit,
     MidiTakeSnapshot,
+    PitchRange,
     PitchSourceOptions,
     TimelineState,
 } from "../serde/kernelSchema.gen.ts";
@@ -433,9 +434,25 @@ export function editMidiTake(
     return next;
 }
 
+/** The media fields `add_clip` reads (or inherits) before building the clip. */
+export interface NewClipMedia {
+    source_path: string;
+    duration_sec: number | null;
+    duration_frames: number | null;
+    source_sample_rate: number | null;
+    source_file_mtime: number | null;
+    source_file_size: number | null;
+    source_file_fingerprint: bigint | null;
+    waveform_preview: number[] | null;
+    /** Inherited from a clip of the same source; `null` gives the default range. */
+    pitch_range: PitchRange | null;
+    source_channels: number | null;
+}
+
 /**
- * `add_clip` for a clip without media (`source_path: None`): the track (selected, first, or a
- * new "Main"; an unknown id is created), the clip at the playhead by default, selected.
+ * `add_clip`'s state change: the track (selected, first, or a new "Main"; an unknown id is
+ * created), the clip at the playhead by default, selected. `media` carries what the kernel
+ * reads from disk for a source path (`kernel/clipCreate.ts`); `null` is a clip without media.
  */
 export function addClip(
     tl: TimelineState,
@@ -444,6 +461,7 @@ export function addClip(
     startSec: number | null,
     lengthSec: number | null,
     policy: ClipPolicy,
+    media: NewClipMedia | null = null,
 ): string {
     const track =
         trackId ?? tl.selected_track_id ?? tl.tracks[0]?.id ?? addTrack(tl, "Main", null, null);
@@ -477,28 +495,28 @@ export function addClip(
         start_sec: ss,
         length_sec: ls,
         color: "emerald",
-        source_path: null,
+        source_path: media?.source_path ?? null,
         source_path_relative: null,
-        duration_sec: null,
-        duration_frames: null,
-        source_sample_rate: null,
-        source_file_mtime: null,
-        source_file_size: null,
-        source_file_fingerprint: null,
+        duration_sec: media?.duration_sec ?? null,
+        duration_frames: media?.duration_frames ?? null,
+        source_sample_rate: media?.source_sample_rate ?? null,
+        source_file_mtime: media?.source_file_mtime ?? null,
+        source_file_size: media?.source_file_size ?? null,
+        source_file_fingerprint: media?.source_file_fingerprint ?? null,
         content_id: null,
         content_identity: null,
-        waveform_preview: null,
-        pitch_range: { min: -24, max: 24 },
+        waveform_preview: media?.waveform_preview ?? null,
+        pitch_range: media?.pitch_range ?? { min: -24, max: 24 },
         gain: 1,
         clip_gain: 1,
         muted: false,
         source_start_sec: 0,
-        source_end_sec: ls,
+        source_end_sec: media?.duration_sec ?? ls,
         playback_rate: 1,
         clip_playback_rate: 1,
         reversed: false,
         channel_mode: 0,
-        source_channels: null,
+        source_channels: media?.source_channels ?? null,
         loop_enabled: policy.loopNewClips,
         snap_offset_sec: 0,
         fade_in_sec: 0,

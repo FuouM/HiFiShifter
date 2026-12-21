@@ -118,6 +118,12 @@ export interface DuplicateClipsBulkPayload {
     rename_copies: boolean | null;
 }
 
+/** `state/model/payloads.rs` */
+export interface CreateClipsBulkPayload {
+    templates: Array<CreateClipTemplatePayload>;
+    select_created_clips: boolean;
+}
+
 /** `midi_edit.rs` */
 export interface MidiEditPatch {
     expected_hash: string;
@@ -333,6 +339,36 @@ export type DuplicateClipsTrackMode =
     | { variant: "OffsetTracks"; offset: number }
     | { variant: "ExplicitMapping"; mapping: Record<string, string> }
     | "NewTracks";
+
+/** `state/model/payloads.rs` */
+export interface CreateClipTemplatePayload {
+    track_id: string;
+    name: string;
+    start_sec: number;
+    length_sec: number;
+    source_clip_id: string | null;
+    source_path: string | null;
+    gain: number | null;
+    clip_gain: number | null;
+    muted: boolean | null;
+    source_start_sec: number | null;
+    source_end_sec: number | null;
+    playback_rate: number | null;
+    reversed: boolean | null;
+    loop_enabled: boolean | null;
+    snap_offset_sec: number | null;
+    fade_in_sec: number | null;
+    fade_out_sec: number | null;
+    fade_in_shape: number | null;
+    fade_out_shape: number | null;
+    fade_in_dir: number | null;
+    fade_out_dir: number | null;
+    auto_fade_in_sec: number | null;
+    auto_fade_out_sec: number | null;
+    linked_params: LinkedParamCurvesPayload | null;
+    midi_note_data: Array<MidiNoteEvent> | null;
+    midi_fill_gaps: boolean | null;
+}
 
 /** `midi_edit.rs` */
 export type MidiEditOp =
