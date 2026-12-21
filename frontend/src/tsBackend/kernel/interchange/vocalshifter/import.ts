@@ -219,7 +219,6 @@ function forSegmentFrames(
         // Fades are always 0 at the import's call sites: the weight is 1.
         visit(frame, point, 1.0);
     }
-    return true;
 }
 
 /** `write_pitch_data_for_segment`. */
