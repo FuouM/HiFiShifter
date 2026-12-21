@@ -1,0 +1,1387 @@
+{
+  "script": [
+    {
+      "clip": "clip_ref",
+      "op": "snapshot",
+      "take": null
+    },
+    {
+      "clip": "clip_bend",
+      "op": "snapshot",
+      "take": "take_pure"
+    },
+    {
+      "clip": "clip_bend",
+      "op": "snapshot",
+      "take": "missing"
+    },
+    {
+      "clip": "clip_audio",
+      "op": "snapshot",
+      "take": null
+    },
+    {
+      "clip": "missing",
+      "op": "snapshot",
+      "take": null
+    },
+    {
+      "clip": "clip_follow",
+      "op": "snapshot",
+      "take": ""
+    },
+    {
+      "clip": "clip_bend",
+      "op": "flatten",
+      "options": {
+        "channels": 65535,
+        "fill_gaps": false,
+        "flatten": "lowest"
+      },
+      "take": "take_bend"
+    },
+    {
+      "clip": "clip_ref",
+      "op": "flatten",
+      "options": {
+        "channels": 2,
+        "fill_gaps": true,
+        "flatten": "highest"
+      },
+      "take": null
+    },
+    {
+      "clip": "clip_ref",
+      "op": "flatten",
+      "options": {
+        "channels": 65535,
+        "fill_gaps": false,
+        "flatten": "lowest"
+      },
+      "take": null
+    },
+    {
+      "clip": "clip_ref",
+      "op": "edit",
+      "patch": {
+        "expectedHash": "current",
+        "ops": [
+          {
+            "notes": [
+              {
+                "channel": 2,
+                "end_sec": 3.5,
+                "note": 70.0,
+                "start_sec": 2.5,
+                "velocity": 100
+              },
+              {
+                "channel": 0,
+                "end_sec": 0.5,
+                "note": 48.0,
+                "start_sec": 0.25,
+                "velocity": 100
+              }
+            ],
+            "type": "insert_notes"
+          }
+        ],
+        "step": "notes"
+      },
+      "take": null
+    },
+    {
+      "clip": "clip_ref",
+      "op": "edit",
+      "patch": {
+        "expectedHash": "stale",
+        "ops": [
+          {
+            "name": "x",
+            "type": "set_name"
+          }
+        ]
+      },
+      "take": null
+    },
+    {
+      "clip": "clip_ref",
+      "op": "edit",
+      "patch": {
+        "ops": [
+          {
+            "indices": [
+              99
+            ],
+            "type": "remove_notes"
+          }
+        ]
+      },
+      "take": null
+    },
+    {
+      "clip": "clip_ref",
+      "op": "edit",
+      "patch": {
+        "ops": [
+          {
+            "notes": [],
+            "type": "replace_notes"
+          },
+          {
+            "indices": [
+              0
+            ],
+            "type": "remove_notes"
+          }
+        ]
+      },
+      "take": null
+    },
+    {
+      "clip": "clip_ref",
+      "op": "edit",
+      "patch": {
+        "ops": [
+          {
+            "notes": [],
+            "type": "replace_notes"
+          },
+          {
+            "notes": [],
+            "type": "replace_notes"
+          }
+        ]
+      },
+      "take": null
+    },
+    {
+      "clip": "clip_ref",
+      "op": "edit",
+      "patch": {
+        "ops": [
+          {
+            "notes": [
+              {
+                "channel": 0,
+                "end_sec": 1.0,
+                "note": 60.0,
+                "start_sec": 1.0,
+                "velocity": 100
+              }
+            ],
+            "type": "insert_notes"
+          }
+        ]
+      },
+      "take": null
+    },
+    {
+      "clip": "clip_ref",
+      "op": "edit",
+      "patch": {
+        "ops": [
+          {
+            "notes": [
+              {
+                "channel": 0,
+                "end_sec": 2.0,
+                "note": 128.0,
+                "start_sec": 1.0,
+                "velocity": 100
+              }
+            ],
+            "type": "insert_notes"
+          }
+        ]
+      },
+      "take": null
+    },
+    {
+      "clip": "clip_ref",
+      "op": "edit",
+      "patch": {
+        "ops": [
+          {
+            "indices": [
+              0,
+              0
+            ],
+            "type": "remove_notes"
+          },
+          {
+            "type": "update_notes",
+            "updates": [
+              {
+                "index": 2,
+                "note": {
+                  "channel": 1,
+                  "end_sec": 2.75,
+                  "note": 63.5,
+                  "start_sec": 1.25,
+                  "velocity": 100
+                }
+              }
+            ]
+          },
+          {
+            "length_sec": 1.5,
+            "type": "set_length"
+          }
+        ],
+        "step": "velocity"
+      },
+      "take": null
+    },
+    {
+      "clip": "clip_bend",
+      "op": "edit",
+      "patch": {
+        "ops": [
+          {
+            "lengthSec": 6.0,
+            "type": "set_length"
+          },
+          {
+            "name": "pure 2",
+            "type": "set_name"
+          },
+          {
+            "notes": [
+              {
+                "channel": 0,
+                "end_sec": 5.5,
+                "note": 74.0,
+                "start_sec": 4.0,
+                "velocity": 100
+              }
+            ],
+            "type": "insert_notes"
+          }
+        ],
+        "step": "transform"
+      },
+      "take": "take_pure"
+    },
+    {
+      "clip": "clip_bend",
+      "op": "edit",
+      "patch": {
+        "ops": [
+          {
+            "expression": [
+              {
+                "kind": {
+                  "channel": 3,
+                  "type": "pitch_bend",
+                  "value": 2048
+                },
+                "time_sec": 0.5
+              },
+              {
+                "kind": {
+                  "channel": 0,
+                  "controller": 1,
+                  "type": "control_change",
+                  "value": 64
+                },
+                "time_sec": 0.2
+              }
+            ],
+            "type": "set_expression"
+          }
+        ],
+        "step": "expression"
+      },
+      "take": null
+    },
+    {
+      "clip": "clip_bend",
+      "op": "snapshot",
+      "take": null
+    },
+    {
+      "clip": "clip_follow",
+      "op": "edit",
+      "patch": {
+        "ops": [
+          {
+            "notes": [
+              {
+                "channel": 0,
+                "end_sec": 0.5,
+                "note": 61.0,
+                "start_sec": 0.0,
+                "velocity": 100
+              },
+              {
+                "channel": 0,
+                "end_sec": 1.0,
+                "note": 65.0,
+                "start_sec": 0.25,
+                "velocity": 100
+              }
+            ],
+            "type": "replace_notes"
+          }
+        ]
+      },
+      "take": null
+    },
+    {
+      "clip": "clip_audio",
+      "op": "edit",
+      "patch": {
+        "ops": []
+      },
+      "take": null
+    },
+    {
+      "clip": "clip_ref",
+      "op": "edit",
+      "patch": {
+        "ops": []
+      },
+      "take": "take_none"
+    },
+    {
+      "init": null,
+      "length": 2.0,
+      "name": "",
+      "op": "create",
+      "pitch_source": false,
+      "start": 10.0,
+      "track": "track_ref"
+    },
+    {
+      "init": {
+        "expression": [
+          {
+            "kind": {
+              "channel": 0,
+              "type": "pitch_bend",
+              "value": -4096
+            },
+            "time_sec": 0.75
+          }
+        ],
+        "notes": [
+          {
+            "channel": 0,
+            "end_sec": 1.5,
+            "note": 67.0,
+            "start_sec": 0.5,
+            "velocity": 100
+          }
+        ]
+      },
+      "length": 0.001,
+      "name": "Lead",
+      "op": "create",
+      "pitch_source": true,
+      "start": 3.0,
+      "track": null
+    },
+    {
+      "init": null,
+      "length": 1.0,
+      "name": "N",
+      "op": "create",
+      "pitch_source": false,
+      "start": 1.0,
+      "track": "track_new"
+    },
+    {
+      "init": null,
+      "length": 1.0,
+      "name": "x",
+      "op": "create",
+      "pitch_source": false,
+      "start": -1.0,
+      "track": null
+    },
+    {
+      "init": null,
+      "length": 0.0,
+      "name": "x",
+      "op": "create",
+      "pitch_source": false,
+      "start": 1.0,
+      "track": null
+    },
+    {
+      "clip": "clip#2",
+      "op": "snapshot",
+      "take": null
+    },
+    {
+      "clip": "clip#1",
+      "op": "edit",
+      "patch": {
+        "ops": [
+          {
+            "lengthSec": 3.5,
+            "type": "set_length"
+          }
+        ]
+      },
+      "take": null
+    },
+    {
+      "op": "bake",
+      "request": {
+        "sourceClipId": "clip_ref",
+        "target": "new_track_above"
+      }
+    },
+    {
+      "op": "bake",
+      "request": {
+        "name": "  ",
+        "sourceClipId": "clip_follow",
+        "target": "same_track"
+      }
+    },
+    {
+      "op": "bake",
+      "request": {
+        "sourceClipId": "clip_bend",
+        "takeId": "take_pure"
+      }
+    },
+    {
+      "op": "bake",
+      "request": {
+        "expectedContentHash": "stale",
+        "sourceClipId": "clip_ref"
+      }
+    },
+    {
+      "op": "bake",
+      "request": {
+        "name": "Baked",
+        "sourceClipId": "clip#2",
+        "target": "new_track_below"
+      }
+    },
+    {
+      "op": "bake",
+      "request": {
+        "sourceClipId": "clip_audio"
+      }
+    },
+    {
+      "op": "attach",
+      "request": {
+        "clipId": "clip_audio",
+        "sourceClipId": "clip_bend",
+        "takeId": "take_bend"
+      }
+    },
+    {
+      "op": "attach",
+      "request": {
+        "clipId": "clip_ref",
+        "sourceClipId": "clip_ref"
+      }
+    },
+    {
+      "op": "attach",
+      "request": {
+        "clipId": "clip_loop",
+        "sourceClipId": "clip_collapsed"
+      }
+    },
+    {
+      "op": "attach",
+      "request": {
+        "clipId": "missing",
+        "sourceClipId": "clip_ref"
+      }
+    },
+    {
+      "op": "attach",
+      "request": {
+        "clipId": "clip_loop",
+        "options": {
+          "channels": 1,
+          "flatten": "lowest"
+        },
+        "sourceClipId": "clip_ref"
+      }
+    },
+    {
+      "clip": "clip_audio",
+      "op": "snapshot",
+      "take": null
+    },
+    {
+      "clip": "clip_loop",
+      "op": "snapshot",
+      "take": null
+    }
+  ],
+  "trace": [
+    {
+      "result": {
+        "content_hash": "c26e51f4b2c15b1aedc922ff7258c278d047cab73d045bc36794d3e967857dab",
+        "notes": 2,
+        "pitch_source_notes": [
+          {
+            "channel": 0,
+            "end_sec": 1.0,
+            "muted": false,
+            "note": 60.0,
+            "release_velocity": 0,
+            "start_sec": 0.0,
+            "velocity": 100
+          },
+          {
+            "channel": 1,
+            "end_sec": 2.5,
+            "muted": false,
+            "note": 62.5,
+            "release_velocity": 0,
+            "start_sec": 1.0,
+            "velocity": 90
+          }
+        ],
+        "take_id": "clip_ref_take_1"
+      },
+      "state_blake3": "900e746192de7d23e90e3a6616d92fb01aec975dc79739539ac1a07bc61fae52",
+      "summary": {
+        "clips": [
+          "clip_ref 'melody.mid' track=track_ref start=0 length=4 color=emerald [clip_ref_take_1:2n/0e len=2.5 src=true*]",
+          "clip_bend 'bend' track=track_ref start=4 length=2 color=emerald [take_bend:2n/2e len=1.5 src=true* take_pure:1n/0e len=0.5 src=false]",
+          "clip_follow 'follow' track=track_vox start=6 length=1 color=emerald [take_follow:1n/0e len=1 src=true*]",
+          "clip_audio 'vox.wav' track=track_vox start=1 length=3 color=emerald [take_a:- take_b:-]",
+          "clip_loop 'loop.wav' track=track_vox2 start=0 length=8 color=emerald [take_loop:-]",
+          "clip_collapsed 'c.wav' track=track_orphan start=9 length=2 color=emerald [take_c:-]"
+        ],
+        "playhead_sec": 3.5,
+        "project_sec": 64.0,
+        "selected": [
+          "track_vox",
+          "clip_audio"
+        ],
+        "tracks": [
+          "track_orphan 'Orphan'",
+          "track_bus 'Bus'",
+          "track_vox 'Vox'",
+          "track_vox2 'Vox 2'",
+          "track_ref 'Ref'"
+        ]
+      }
+    },
+    {
+      "result": {
+        "content_hash": "dc4e067e485e33be5d674545f939fb7e3283fd8549686d0c4e49819ae473d996",
+        "notes": 1,
+        "pitch_source_notes": [],
+        "take_id": "take_pure"
+      },
+      "state_blake3": "900e746192de7d23e90e3a6616d92fb01aec975dc79739539ac1a07bc61fae52",
+      "summary": null
+    },
+    {
+      "result": {
+        "error": "take_not_found: missing"
+      },
+      "state_blake3": "900e746192de7d23e90e3a6616d92fb01aec975dc79739539ac1a07bc61fae52",
+      "summary": null
+    },
+    {
+      "result": {
+        "error": "not_a_midi_take"
+      },
+      "state_blake3": "900e746192de7d23e90e3a6616d92fb01aec975dc79739539ac1a07bc61fae52",
+      "summary": null
+    },
+    {
+      "result": {
+        "error": "clip_not_found: missing"
+      },
+      "state_blake3": "900e746192de7d23e90e3a6616d92fb01aec975dc79739539ac1a07bc61fae52",
+      "summary": null
+    },
+    {
+      "result": {
+        "content_hash": "2afeecfeb0f96b22f1f7f208bd2fe87ac2686821500d0dd21813a07818c0c626",
+        "notes": 1,
+        "pitch_source_notes": [
+          {
+            "channel": 0,
+            "end_sec": 1.0,
+            "muted": false,
+            "note": 60.0,
+            "release_velocity": 0,
+            "start_sec": 0.0,
+            "velocity": 64
+          }
+        ],
+        "take_id": "take_follow"
+      },
+      "state_blake3": "900e746192de7d23e90e3a6616d92fb01aec975dc79739539ac1a07bc61fae52",
+      "summary": null
+    },
+    {
+      "result": [
+        {
+          "channel": 3,
+          "end_sec": 0.25,
+          "muted": false,
+          "note": 65.0,
+          "release_velocity": 0,
+          "start_sec": 0.0,
+          "velocity": 70
+        },
+        {
+          "channel": 3,
+          "end_sec": 0.75,
+          "muted": false,
+          "note": 53.0,
+          "release_velocity": 0,
+          "start_sec": 0.25,
+          "velocity": 70
+        },
+        {
+          "channel": 3,
+          "end_sec": 1.0,
+          "muted": false,
+          "note": 71.0,
+          "release_velocity": 0,
+          "start_sec": 0.75,
+          "velocity": 70
+        },
+        {
+          "channel": 3,
+          "end_sec": 1.5,
+          "muted": false,
+          "note": 73.0,
+          "release_velocity": 0,
+          "start_sec": 1.0,
+          "velocity": 70
+        }
+      ],
+      "state_blake3": "900e746192de7d23e90e3a6616d92fb01aec975dc79739539ac1a07bc61fae52",
+      "summary": null
+    },
+    {
+      "result": [
+        {
+          "channel": 1,
+          "end_sec": 2.5,
+          "muted": false,
+          "note": 62.5,
+          "release_velocity": 0,
+          "start_sec": 1.0,
+          "velocity": 90
+        }
+      ],
+      "state_blake3": "900e746192de7d23e90e3a6616d92fb01aec975dc79739539ac1a07bc61fae52",
+      "summary": null
+    },
+    {
+      "result": [
+        {
+          "channel": 0,
+          "end_sec": 1.0,
+          "muted": false,
+          "note": 60.0,
+          "release_velocity": 0,
+          "start_sec": 0.0,
+          "velocity": 100
+        },
+        {
+          "channel": 1,
+          "end_sec": 2.5,
+          "muted": false,
+          "note": 62.5,
+          "release_velocity": 0,
+          "start_sec": 1.0,
+          "velocity": 90
+        }
+      ],
+      "state_blake3": "900e746192de7d23e90e3a6616d92fb01aec975dc79739539ac1a07bc61fae52",
+      "summary": null
+    },
+    {
+      "result": {
+        "hash": "fea77e7741e7e2749f7e54d07ba971d7e4273f0b04043326620b9dfff5c2ab13",
+        "notes": 4
+      },
+      "state_blake3": "f1a0ea121dd3cda8f5d7b0ea31fee15bfd51a61ef11b14b3908aca39a39793d2",
+      "summary": {
+        "clips": [
+          "clip_ref 'melody.mid' track=track_ref start=0 length=4 color=emerald [clip_ref_take_1:4n/0e len=3.5 src=true*]",
+          "clip_bend 'bend' track=track_ref start=4 length=2 color=emerald [take_bend:2n/2e len=1.5 src=true* take_pure:1n/0e len=0.5 src=false]",
+          "clip_follow 'follow' track=track_vox start=6 length=1 color=emerald [take_follow:1n/0e len=1 src=true*]",
+          "clip_audio 'vox.wav' track=track_vox start=1 length=3 color=emerald [take_a:- take_b:-]",
+          "clip_loop 'loop.wav' track=track_vox2 start=0 length=8 color=emerald [take_loop:-]",
+          "clip_collapsed 'c.wav' track=track_orphan start=9 length=2 color=emerald [take_c:-]"
+        ],
+        "playhead_sec": 3.5,
+        "project_sec": 64.0,
+        "selected": [
+          "track_vox",
+          "clip_audio"
+        ],
+        "tracks": [
+          "track_orphan 'Orphan'",
+          "track_bus 'Bus'",
+          "track_vox 'Vox'",
+          "track_vox2 'Vox 2'",
+          "track_ref 'Ref'"
+        ]
+      }
+    },
+    {
+      "result": {
+        "error": "midi_take_conflict"
+      },
+      "state_blake3": "f1a0ea121dd3cda8f5d7b0ea31fee15bfd51a61ef11b14b3908aca39a39793d2",
+      "summary": null
+    },
+    {
+      "result": {
+        "error": "invalid_patch: note index 99 out of range"
+      },
+      "state_blake3": "f1a0ea121dd3cda8f5d7b0ea31fee15bfd51a61ef11b14b3908aca39a39793d2",
+      "summary": null
+    },
+    {
+      "result": {
+        "error": "invalid_patch: replace_notes is exclusive"
+      },
+      "state_blake3": "f1a0ea121dd3cda8f5d7b0ea31fee15bfd51a61ef11b14b3908aca39a39793d2",
+      "summary": null
+    },
+    {
+      "result": {
+        "error": "invalid_patch: replace_notes appears more than once"
+      },
+      "state_blake3": "f1a0ea121dd3cda8f5d7b0ea31fee15bfd51a61ef11b14b3908aca39a39793d2",
+      "summary": null
+    },
+    {
+      "result": {
+        "error": "invalid_patch: note time"
+      },
+      "state_blake3": "f1a0ea121dd3cda8f5d7b0ea31fee15bfd51a61ef11b14b3908aca39a39793d2",
+      "summary": null
+    },
+    {
+      "result": {
+        "error": "invalid_patch: note pitch"
+      },
+      "state_blake3": "f1a0ea121dd3cda8f5d7b0ea31fee15bfd51a61ef11b14b3908aca39a39793d2",
+      "summary": null
+    },
+    {
+      "result": {
+        "hash": "c425ca3092d43176e084920ded1662c622a1d25f9ec15e631b0962cae490b424",
+        "notes": 3
+      },
+      "state_blake3": "0a7fa6ca498e9878d7b3bae8a1756b47a4a332545514fc03492ac8f4c7a391e2",
+      "summary": {
+        "clips": [
+          "clip_ref 'melody.mid' track=track_ref start=0 length=4 color=emerald [clip_ref_take_1:3n/0e len=3.5 src=true*]",
+          "clip_bend 'bend' track=track_ref start=4 length=2 color=emerald [take_bend:2n/2e len=1.5 src=true* take_pure:1n/0e len=0.5 src=false]",
+          "clip_follow 'follow' track=track_vox start=6 length=1 color=emerald [take_follow:1n/0e len=1 src=true*]",
+          "clip_audio 'vox.wav' track=track_vox start=1 length=3 color=emerald [take_a:- take_b:-]",
+          "clip_loop 'loop.wav' track=track_vox2 start=0 length=8 color=emerald [take_loop:-]",
+          "clip_collapsed 'c.wav' track=track_orphan start=9 length=2 color=emerald [take_c:-]"
+        ],
+        "playhead_sec": 3.5,
+        "project_sec": 64.0,
+        "selected": [
+          "track_vox",
+          "clip_audio"
+        ],
+        "tracks": [
+          "track_orphan 'Orphan'",
+          "track_bus 'Bus'",
+          "track_vox 'Vox'",
+          "track_vox2 'Vox 2'",
+          "track_ref 'Ref'"
+        ]
+      }
+    },
+    {
+      "result": {
+        "hash": "7cf7921024c6f9cbb215de14706a697f4e8a27b3fbe04a353da204c7c8268035",
+        "notes": 2
+      },
+      "state_blake3": "9dd31104db40cf00f2b55d7858a302f1222b30fac42e489a2e92b2ca2417c5f3",
+      "summary": {
+        "clips": [
+          "clip_ref 'melody.mid' track=track_ref start=0 length=4 color=emerald [clip_ref_take_1:3n/0e len=3.5 src=true*]",
+          "clip_bend 'bend' track=track_ref start=4 length=2 color=emerald [take_bend:2n/2e len=1.5 src=true* take_pure:2n/0e len=6 src=false]",
+          "clip_follow 'follow' track=track_vox start=6 length=1 color=emerald [take_follow:1n/0e len=1 src=true*]",
+          "clip_audio 'vox.wav' track=track_vox start=1 length=3 color=emerald [take_a:- take_b:-]",
+          "clip_loop 'loop.wav' track=track_vox2 start=0 length=8 color=emerald [take_loop:-]",
+          "clip_collapsed 'c.wav' track=track_orphan start=9 length=2 color=emerald [take_c:-]"
+        ],
+        "playhead_sec": 3.5,
+        "project_sec": 64.0,
+        "selected": [
+          "track_vox",
+          "clip_audio"
+        ],
+        "tracks": [
+          "track_orphan 'Orphan'",
+          "track_bus 'Bus'",
+          "track_vox 'Vox'",
+          "track_vox2 'Vox 2'",
+          "track_ref 'Ref'"
+        ]
+      }
+    },
+    {
+      "result": {
+        "hash": "8baf25501e68998983f6f9776888f06ebec2715f711ca177967e7f6c442f03da",
+        "notes": 2
+      },
+      "state_blake3": "3bdf609ff08091bbcd0d0073d793b939c81b1e5dbaf3a0d47a343e1ffbfaa527",
+      "summary": null
+    },
+    {
+      "result": {
+        "content_hash": "8baf25501e68998983f6f9776888f06ebec2715f711ca177967e7f6c442f03da",
+        "notes": 2,
+        "pitch_source_notes": [
+          {
+            "channel": 3,
+            "end_sec": 0.5,
+            "muted": false,
+            "note": 65.0,
+            "release_velocity": 0,
+            "start_sec": 0.0,
+            "velocity": 70
+          },
+          {
+            "channel": 3,
+            "end_sec": 1.5,
+            "muted": false,
+            "note": 70.0,
+            "release_velocity": 0,
+            "start_sec": 0.5,
+            "velocity": 70
+          }
+        ],
+        "take_id": "take_bend"
+      },
+      "state_blake3": "3bdf609ff08091bbcd0d0073d793b939c81b1e5dbaf3a0d47a343e1ffbfaa527",
+      "summary": null
+    },
+    {
+      "result": {
+        "hash": "bb7eb4f2faa8610afc300ff0eaed4e1ac558a0449c97dbdf81bb17cdafb8267d",
+        "notes": 2
+      },
+      "state_blake3": "8b1a687a27aff596bb5a41bf9a572ae09ec4028be2dcc2af2551e7dd2d7adba6",
+      "summary": {
+        "clips": [
+          "clip_ref 'melody.mid' track=track_ref start=0 length=4 color=emerald [clip_ref_take_1:3n/0e len=3.5 src=true*]",
+          "clip_bend 'bend' track=track_ref start=4 length=2 color=emerald [take_bend:2n/2e len=1.5 src=true* take_pure:2n/0e len=6 src=false]",
+          "clip_follow 'follow' track=track_vox start=6 length=1 color=emerald [take_follow:2n/0e len=1 src=true*]",
+          "clip_audio 'vox.wav' track=track_vox start=1 length=3 color=emerald [take_a:- take_b:-]",
+          "clip_loop 'loop.wav' track=track_vox2 start=0 length=8 color=emerald [take_loop:-]",
+          "clip_collapsed 'c.wav' track=track_orphan start=9 length=2 color=emerald [take_c:-]"
+        ],
+        "playhead_sec": 3.5,
+        "project_sec": 64.0,
+        "selected": [
+          "track_vox",
+          "clip_audio"
+        ],
+        "tracks": [
+          "track_orphan 'Orphan'",
+          "track_bus 'Bus'",
+          "track_vox 'Vox'",
+          "track_vox2 'Vox 2'",
+          "track_ref 'Ref'"
+        ]
+      }
+    },
+    {
+      "result": {
+        "error": "not_a_midi_take"
+      },
+      "state_blake3": "8b1a687a27aff596bb5a41bf9a572ae09ec4028be2dcc2af2551e7dd2d7adba6",
+      "summary": null
+    },
+    {
+      "result": {
+        "error": "take_not_found: take_none"
+      },
+      "state_blake3": "8b1a687a27aff596bb5a41bf9a572ae09ec4028be2dcc2af2551e7dd2d7adba6",
+      "summary": null
+    },
+    {
+      "result": "clip#1",
+      "state_blake3": "618340b9f91768497980d09239505eba56cba9cbe99438b28f7fde7595d3c301",
+      "summary": {
+        "clips": [
+          "clip_ref 'melody.mid' track=track_ref start=0 length=4 color=emerald [clip_ref_take_1:3n/0e len=3.5 src=true*]",
+          "clip_bend 'bend' track=track_ref start=4 length=2 color=emerald [take_bend:2n/2e len=1.5 src=true* take_pure:2n/0e len=6 src=false]",
+          "clip_follow 'follow' track=track_vox start=6 length=1 color=emerald [take_follow:2n/0e len=1 src=true*]",
+          "clip_audio 'vox.wav' track=track_vox start=1 length=3 color=emerald [take_a:- take_b:-]",
+          "clip_loop 'loop.wav' track=track_vox2 start=0 length=8 color=emerald [take_loop:-]",
+          "clip_collapsed 'c.wav' track=track_orphan start=9 length=2 color=emerald [take_c:-]",
+          "clip#1 'MIDI' track=track_ref start=10 length=2 color=blue [clip#1_take_1:0n/0e len=2 src=false*]"
+        ],
+        "playhead_sec": 10.0,
+        "project_sec": 64.0,
+        "selected": [
+          "track_vox",
+          "clip#1"
+        ],
+        "tracks": [
+          "track_orphan 'Orphan'",
+          "track_bus 'Bus'",
+          "track_vox 'Vox'",
+          "track_vox2 'Vox 2'",
+          "track_ref 'Ref'"
+        ]
+      }
+    },
+    {
+      "result": "clip#2",
+      "state_blake3": "cf15650ca05a648d918559b3aea15e920f2c82be5c21b71fb102d72868e04092",
+      "summary": {
+        "clips": [
+          "clip_ref 'melody.mid' track=track_ref start=0 length=4 color=emerald [clip_ref_take_1:3n/0e len=3.5 src=true*]",
+          "clip_bend 'bend' track=track_ref start=4 length=2 color=emerald [take_bend:2n/2e len=1.5 src=true* take_pure:2n/0e len=6 src=false]",
+          "clip_follow 'follow' track=track_vox start=6 length=1 color=emerald [take_follow:2n/0e len=1 src=true*]",
+          "clip_audio 'vox.wav' track=track_vox start=1 length=3 color=emerald [take_a:- take_b:-]",
+          "clip_loop 'loop.wav' track=track_vox2 start=0 length=8 color=emerald [take_loop:-]",
+          "clip_collapsed 'c.wav' track=track_orphan start=9 length=2 color=emerald [take_c:-]",
+          "clip#1 'MIDI' track=track_ref start=10 length=2 color=blue [clip#1_take_1:0n/0e len=2 src=false*]",
+          "clip#2 'Lead' track=track_vox start=3 length=0.01 color=cyan [clip#2_take_1:1n/1e len=1.5 src=true*]"
+        ],
+        "playhead_sec": 3.0,
+        "project_sec": 64.0,
+        "selected": [
+          "track_vox",
+          "clip#2"
+        ],
+        "tracks": [
+          "track_orphan 'Orphan'",
+          "track_bus 'Bus'",
+          "track_vox 'Vox'",
+          "track_vox2 'Vox 2'",
+          "track_ref 'Ref'"
+        ]
+      }
+    },
+    {
+      "result": "clip#3",
+      "state_blake3": "c78e127b777e9915529d16da12835711a7b0305ba2f264ae4669e0e3375a9a89",
+      "summary": {
+        "clips": [
+          "clip_ref 'melody.mid' track=track_ref start=0 length=4 color=emerald [clip_ref_take_1:3n/0e len=3.5 src=true*]",
+          "clip_bend 'bend' track=track_ref start=4 length=2 color=emerald [take_bend:2n/2e len=1.5 src=true* take_pure:2n/0e len=6 src=false]",
+          "clip_follow 'follow' track=track_vox start=6 length=1 color=emerald [take_follow:2n/0e len=1 src=true*]",
+          "clip_audio 'vox.wav' track=track_vox start=1 length=3 color=emerald [take_a:- take_b:-]",
+          "clip_loop 'loop.wav' track=track_vox2 start=0 length=8 color=emerald [take_loop:-]",
+          "clip_collapsed 'c.wav' track=track_orphan start=9 length=2 color=emerald [take_c:-]",
+          "clip#1 'MIDI' track=track_ref start=10 length=2 color=blue [clip#1_take_1:0n/0e len=2 src=false*]",
+          "clip#2 'Lead' track=track_vox start=3 length=0.01 color=cyan [clip#2_take_1:1n/1e len=1.5 src=true*]",
+          "clip#3 'N' track=track_new start=1 length=1 color=blue [clip#3_take_1:0n/0e len=1 src=false*]"
+        ],
+        "playhead_sec": 1.0,
+        "project_sec": 64.0,
+        "selected": [
+          "track_vox",
+          "clip#3"
+        ],
+        "tracks": [
+          "track_orphan 'Orphan'",
+          "track_bus 'Bus'",
+          "track_vox 'Vox'",
+          "track_vox2 'Vox 2'",
+          "track_ref 'Ref'",
+          "track_new 'Track'"
+        ]
+      }
+    },
+    {
+      "result": {
+        "error": "invalid_start_sec"
+      },
+      "state_blake3": "c78e127b777e9915529d16da12835711a7b0305ba2f264ae4669e0e3375a9a89",
+      "summary": null
+    },
+    {
+      "result": {
+        "error": "invalid_length_sec"
+      },
+      "state_blake3": "c78e127b777e9915529d16da12835711a7b0305ba2f264ae4669e0e3375a9a89",
+      "summary": null
+    },
+    {
+      "result": {
+        "content_hash": "9d8336471a02b69eeb9e798f28c9bec175b94df2fbf26b54d613e9cdd39d1711",
+        "notes": 1,
+        "pitch_source_notes": [
+          {
+            "channel": 0,
+            "end_sec": 0.75,
+            "muted": false,
+            "note": 67.0,
+            "release_velocity": 0,
+            "start_sec": 0.5,
+            "velocity": 100
+          },
+          {
+            "channel": 0,
+            "end_sec": 1.5,
+            "muted": false,
+            "note": 66.0,
+            "release_velocity": 0,
+            "start_sec": 0.75,
+            "velocity": 100
+          }
+        ],
+        "take_id": "clip#2_take_1"
+      },
+      "state_blake3": "c78e127b777e9915529d16da12835711a7b0305ba2f264ae4669e0e3375a9a89",
+      "summary": null
+    },
+    {
+      "result": {
+        "hash": "1a61de9713ff96750175316a888b4feec60786b0e5ab3696ef4c64d28b52996a",
+        "notes": 0
+      },
+      "state_blake3": "9a1e1c32b922d2174066af49a64881e88d8d6b7e185d53b3db3673e65d25e4e8",
+      "summary": {
+        "clips": [
+          "clip_ref 'melody.mid' track=track_ref start=0 length=4 color=emerald [clip_ref_take_1:3n/0e len=3.5 src=true*]",
+          "clip_bend 'bend' track=track_ref start=4 length=2 color=emerald [take_bend:2n/2e len=1.5 src=true* take_pure:2n/0e len=6 src=false]",
+          "clip_follow 'follow' track=track_vox start=6 length=1 color=emerald [take_follow:2n/0e len=1 src=true*]",
+          "clip_audio 'vox.wav' track=track_vox start=1 length=3 color=emerald [take_a:- take_b:-]",
+          "clip_loop 'loop.wav' track=track_vox2 start=0 length=8 color=emerald [take_loop:-]",
+          "clip_collapsed 'c.wav' track=track_orphan start=9 length=2 color=emerald [take_c:-]",
+          "clip#1 'MIDI' track=track_ref start=10 length=2 color=blue [clip#1_take_1:0n/0e len=3.5 src=false*]",
+          "clip#2 'Lead' track=track_vox start=3 length=0.01 color=cyan [clip#2_take_1:1n/1e len=1.5 src=true*]",
+          "clip#3 'N' track=track_new start=1 length=1 color=blue [clip#3_take_1:0n/0e len=1 src=false*]"
+        ],
+        "playhead_sec": 1.0,
+        "project_sec": 64.0,
+        "selected": [
+          "track_vox",
+          "clip#3"
+        ],
+        "tracks": [
+          "track_orphan 'Orphan'",
+          "track_bus 'Bus'",
+          "track_vox 'Vox'",
+          "track_vox2 'Vox 2'",
+          "track_ref 'Ref'",
+          "track_new 'Track'"
+        ]
+      }
+    },
+    {
+      "result": {
+        "clips": [
+          "clip#4"
+        ],
+        "notes": 3,
+        "tracks": [
+          "track#1"
+        ]
+      },
+      "state_blake3": "854b9c5f7d2951393741bd67ce0afd71929b1eb1be5c2121024d225895d4f7a4",
+      "summary": {
+        "clips": [
+          "clip_ref 'melody.mid' track=track_ref start=0 length=4 color=emerald [clip_ref_take_1:3n/0e len=3.5 src=true*]",
+          "clip_bend 'bend' track=track_ref start=4 length=2 color=emerald [take_bend:2n/2e len=1.5 src=true* take_pure:2n/0e len=6 src=false]",
+          "clip_follow 'follow' track=track_vox start=6 length=1 color=emerald [take_follow:2n/0e len=1 src=true*]",
+          "clip_audio 'vox.wav' track=track_vox start=1 length=3 color=emerald [take_a:- take_b:-]",
+          "clip_loop 'loop.wav' track=track_vox2 start=0 length=8 color=emerald [take_loop:-]",
+          "clip_collapsed 'c.wav' track=track_orphan start=9 length=2 color=emerald [take_c:-]",
+          "clip#1 'MIDI' track=track_ref start=10 length=2 color=blue [clip#1_take_1:0n/0e len=3.5 src=false*]",
+          "clip#2 'Lead' track=track_vox start=3 length=0.01 color=cyan [clip#2_take_1:1n/1e len=1.5 src=true*]",
+          "clip#3 'N' track=track_new start=1 length=1 color=blue [clip#3_take_1:0n/0e len=1 src=false*]",
+          "clip#4 'melody.mid · Pitch Source' track=track#1 start=0 length=4 color=cyan [clip#4_take_1:3n/0e len=4 src=true*]"
+        ],
+        "playhead_sec": 0.0,
+        "project_sec": 64.0,
+        "selected": [
+          "track#1",
+          "clip#4"
+        ],
+        "tracks": [
+          "track_orphan 'Orphan'",
+          "track_bus 'Bus'",
+          "track_vox 'Vox'",
+          "track_vox2 'Vox 2'",
+          "track#1 'melody.mid · Pitch Source'",
+          "track_ref 'Ref'",
+          "track_new 'Track'"
+        ]
+      }
+    },
+    {
+      "result": {
+        "clips": [
+          "clip#5"
+        ],
+        "notes": 2,
+        "tracks": []
+      },
+      "state_blake3": "5b96972d52f839e40040e3e5a53a1d3200f7b2224c7faabe0955e89b3e77a213",
+      "summary": {
+        "clips": [
+          "clip_ref 'melody.mid' track=track_ref start=0 length=4 color=emerald [clip_ref_take_1:3n/0e len=3.5 src=true*]",
+          "clip_bend 'bend' track=track_ref start=4 length=2 color=emerald [take_bend:2n/2e len=1.5 src=true* take_pure:2n/0e len=6 src=false]",
+          "clip_follow 'follow' track=track_vox start=6 length=1 color=emerald [take_follow:2n/0e len=1 src=true*]",
+          "clip_audio 'vox.wav' track=track_vox start=1 length=3 color=emerald [take_a:- take_b:-]",
+          "clip_loop 'loop.wav' track=track_vox2 start=0 length=8 color=emerald [take_loop:-]",
+          "clip_collapsed 'c.wav' track=track_orphan start=9 length=2 color=emerald [take_c:-]",
+          "clip#1 'MIDI' track=track_ref start=10 length=2 color=blue [clip#1_take_1:0n/0e len=3.5 src=false*]",
+          "clip#2 'Lead' track=track_vox start=3 length=0.01 color=cyan [clip#2_take_1:1n/1e len=1.5 src=true*]",
+          "clip#3 'N' track=track_new start=1 length=1 color=blue [clip#3_take_1:0n/0e len=1 src=false*]",
+          "clip#4 'melody.mid · Pitch Source' track=track#1 start=0 length=4 color=cyan [clip#4_take_1:3n/0e len=4 src=true*]",
+          "clip#5 'follow · Pitch Source' track=track_vox start=6 length=1 color=cyan [clip#5_take_1:2n/0e len=1 src=true*]"
+        ],
+        "playhead_sec": 6.0,
+        "project_sec": 64.0,
+        "selected": [
+          "track#1",
+          "clip#5"
+        ],
+        "tracks": [
+          "track_orphan 'Orphan'",
+          "track_bus 'Bus'",
+          "track_vox 'Vox'",
+          "track_vox2 'Vox 2'",
+          "track#1 'melody.mid · Pitch Source'",
+          "track_ref 'Ref'",
+          "track_new 'Track'"
+        ]
+      }
+    },
+    {
+      "result": {
+        "error": "midi_pitch_source_missing",
+        "validate": "midi_pitch_source_missing"
+      },
+      "state_blake3": "5b96972d52f839e40040e3e5a53a1d3200f7b2224c7faabe0955e89b3e77a213",
+      "summary": null
+    },
+    {
+      "result": {
+        "error": "midi_pitch_source_stale",
+        "validate": "midi_pitch_source_stale"
+      },
+      "state_blake3": "5b96972d52f839e40040e3e5a53a1d3200f7b2224c7faabe0955e89b3e77a213",
+      "summary": null
+    },
+    {
+      "result": {
+        "clips": [
+          "clip#6"
+        ],
+        "notes": 2,
+        "tracks": [
+          "track#2"
+        ]
+      },
+      "state_blake3": "99d798c618e7548093aa2b058f7c071a4c6cfdc9538b98c66669fb2596e0039c",
+      "summary": {
+        "clips": [
+          "clip_ref 'melody.mid' track=track_ref start=0 length=4 color=emerald [clip_ref_take_1:3n/0e len=3.5 src=true*]",
+          "clip_bend 'bend' track=track_ref start=4 length=2 color=emerald [take_bend:2n/2e len=1.5 src=true* take_pure:2n/0e len=6 src=false]",
+          "clip_follow 'follow' track=track_vox start=6 length=1 color=emerald [take_follow:2n/0e len=1 src=true*]",
+          "clip_audio 'vox.wav' track=track_vox start=1 length=3 color=emerald [take_a:- take_b:-]",
+          "clip_loop 'loop.wav' track=track_vox2 start=0 length=8 color=emerald [take_loop:-]",
+          "clip_collapsed 'c.wav' track=track_orphan start=9 length=2 color=emerald [take_c:-]",
+          "clip#1 'MIDI' track=track_ref start=10 length=2 color=blue [clip#1_take_1:0n/0e len=3.5 src=false*]",
+          "clip#2 'Lead' track=track_vox start=3 length=0.01 color=cyan [clip#2_take_1:1n/1e len=1.5 src=true*]",
+          "clip#3 'N' track=track_new start=1 length=1 color=blue [clip#3_take_1:0n/0e len=1 src=false*]",
+          "clip#4 'melody.mid · Pitch Source' track=track#1 start=0 length=4 color=cyan [clip#4_take_1:3n/0e len=4 src=true*]",
+          "clip#5 'follow · Pitch Source' track=track_vox start=6 length=1 color=cyan [clip#5_take_1:2n/0e len=1 src=true*]",
+          "clip#6 'Baked' track=track#2 start=3 length=0.01 color=cyan [clip#6_take_1:2n/0e len=1.5 src=true*]"
+        ],
+        "playhead_sec": 3.0,
+        "project_sec": 64.0,
+        "selected": [
+          "track#2",
+          "clip#6"
+        ],
+        "tracks": [
+          "track_orphan 'Orphan'",
+          "track_bus 'Bus'",
+          "track_vox 'Vox'",
+          "track#2 'Baked'",
+          "track_vox2 'Vox 2'",
+          "track#1 'melody.mid · Pitch Source'",
+          "track_ref 'Ref'",
+          "track_new 'Track'"
+        ]
+      }
+    },
+    {
+      "result": {
+        "error": "not_a_midi_take",
+        "validate": "not_a_midi_take"
+      },
+      "state_blake3": "99d798c618e7548093aa2b058f7c071a4c6cfdc9538b98c66669fb2596e0039c",
+      "summary": null
+    },
+    {
+      "result": {
+        "notes": 2,
+        "source": "bend"
+      },
+      "state_blake3": "1a0b23219dde8785925c6019926469807c5a28ca0a1d13bdaad16e426a8e4b2f",
+      "summary": {
+        "clips": [
+          "clip_ref 'melody.mid' track=track_ref start=0 length=4 color=emerald [clip_ref_take_1:3n/0e len=3.5 src=true*]",
+          "clip_bend 'bend' track=track_ref start=4 length=2 color=emerald [take_bend:2n/2e len=1.5 src=true* take_pure:2n/0e len=6 src=false]",
+          "clip_follow 'follow' track=track_vox start=6 length=1 color=emerald [take_follow:2n/0e len=1 src=true*]",
+          "clip_audio 'vox.wav' track=track_vox start=1 length=3 color=emerald [take_a:2n/2e len=1.5 src=true* take_b:-]",
+          "clip_loop 'loop.wav' track=track_vox2 start=0 length=8 color=emerald [take_loop:-]",
+          "clip_collapsed 'c.wav' track=track_orphan start=9 length=2 color=emerald [take_c:-]",
+          "clip#1 'MIDI' track=track_ref start=10 length=2 color=blue [clip#1_take_1:0n/0e len=3.5 src=false*]",
+          "clip#2 'Lead' track=track_vox start=3 length=0.01 color=cyan [clip#2_take_1:1n/1e len=1.5 src=true*]",
+          "clip#3 'N' track=track_new start=1 length=1 color=blue [clip#3_take_1:0n/0e len=1 src=false*]",
+          "clip#4 'melody.mid · Pitch Source' track=track#1 start=0 length=4 color=cyan [clip#4_take_1:3n/0e len=4 src=true*]",
+          "clip#5 'follow · Pitch Source' track=track_vox start=6 length=1 color=cyan [clip#5_take_1:2n/0e len=1 src=true*]",
+          "clip#6 'Baked' track=track#2 start=3 length=0.01 color=cyan [clip#6_take_1:2n/0e len=1.5 src=true*]"
+        ],
+        "playhead_sec": 3.0,
+        "project_sec": 64.0,
+        "selected": [
+          "track#2",
+          "clip#6"
+        ],
+        "tracks": [
+          "track_orphan 'Orphan'",
+          "track_bus 'Bus'",
+          "track_vox 'Vox'",
+          "track#2 'Baked'",
+          "track_vox2 'Vox 2'",
+          "track#1 'melody.mid · Pitch Source'",
+          "track_ref 'Ref'",
+          "track_new 'Track'"
+        ]
+      }
+    },
+    {
+      "result": {
+        "error": "midi_pitch_reference_self",
+        "validate": "midi_pitch_reference_self"
+      },
+      "state_blake3": "1a0b23219dde8785925c6019926469807c5a28ca0a1d13bdaad16e426a8e4b2f",
+      "summary": null
+    },
+    {
+      "result": {
+        "error": "not_a_midi_take",
+        "validate": "not_a_midi_take"
+      },
+      "state_blake3": "1a0b23219dde8785925c6019926469807c5a28ca0a1d13bdaad16e426a8e4b2f",
+      "summary": null
+    },
+    {
+      "result": {
+        "error": "clip_not_found: missing",
+        "validate": "clip_not_found: missing"
+      },
+      "state_blake3": "1a0b23219dde8785925c6019926469807c5a28ca0a1d13bdaad16e426a8e4b2f",
+      "summary": null
+    },
+    {
+      "result": {
+        "notes": 3,
+        "source": "melody.mid"
+      },
+      "state_blake3": "b9d38bd3889eca441efacd55163208b040821e553d96ba412ba5b3b4b092fbdc",
+      "summary": {
+        "clips": [
+          "clip_ref 'melody.mid' track=track_ref start=0 length=4 color=emerald [clip_ref_take_1:3n/0e len=3.5 src=true*]",
+          "clip_bend 'bend' track=track_ref start=4 length=2 color=emerald [take_bend:2n/2e len=1.5 src=true* take_pure:2n/0e len=6 src=false]",
+          "clip_follow 'follow' track=track_vox start=6 length=1 color=emerald [take_follow:2n/0e len=1 src=true*]",
+          "clip_audio 'vox.wav' track=track_vox start=1 length=3 color=emerald [take_a:2n/2e len=1.5 src=true* take_b:-]",
+          "clip_loop 'loop.wav' track=track_vox2 start=0 length=8 color=emerald [take_loop:3n/0e len=3.5 src=true*]",
+          "clip_collapsed 'c.wav' track=track_orphan start=9 length=2 color=emerald [take_c:-]",
+          "clip#1 'MIDI' track=track_ref start=10 length=2 color=blue [clip#1_take_1:0n/0e len=3.5 src=false*]",
+          "clip#2 'Lead' track=track_vox start=3 length=0.01 color=cyan [clip#2_take_1:1n/1e len=1.5 src=true*]",
+          "clip#3 'N' track=track_new start=1 length=1 color=blue [clip#3_take_1:0n/0e len=1 src=false*]",
+          "clip#4 'melody.mid · Pitch Source' track=track#1 start=0 length=4 color=cyan [clip#4_take_1:3n/0e len=4 src=true*]",
+          "clip#5 'follow · Pitch Source' track=track_vox start=6 length=1 color=cyan [clip#5_take_1:2n/0e len=1 src=true*]",
+          "clip#6 'Baked' track=track#2 start=3 length=0.01 color=cyan [clip#6_take_1:2n/0e len=1.5 src=true*]"
+        ],
+        "playhead_sec": 3.0,
+        "project_sec": 64.0,
+        "selected": [
+          "track#2",
+          "clip#6"
+        ],
+        "tracks": [
+          "track_orphan 'Orphan'",
+          "track_bus 'Bus'",
+          "track_vox 'Vox'",
+          "track#2 'Baked'",
+          "track_vox2 'Vox 2'",
+          "track#1 'melody.mid · Pitch Source'",
+          "track_ref 'Ref'",
+          "track_new 'Track'"
+        ]
+      }
+    },
+    {
+      "result": {
+        "content_hash": "8baf25501e68998983f6f9776888f06ebec2715f711ca177967e7f6c442f03da",
+        "notes": 2,
+        "pitch_source_notes": [
+          {
+            "channel": 3,
+            "end_sec": 0.5,
+            "muted": false,
+            "note": 65.0,
+            "release_velocity": 0,
+            "start_sec": 0.0,
+            "velocity": 70
+          },
+          {
+            "channel": 3,
+            "end_sec": 1.5,
+            "muted": false,
+            "note": 70.0,
+            "release_velocity": 0,
+            "start_sec": 0.5,
+            "velocity": 70
+          }
+        ],
+        "take_id": "take_a"
+      },
+      "state_blake3": "b9d38bd3889eca441efacd55163208b040821e553d96ba412ba5b3b4b092fbdc",
+      "summary": null
+    },
+    {
+      "result": {
+        "content_hash": "c425ca3092d43176e084920ded1662c622a1d25f9ec15e631b0962cae490b424",
+        "notes": 3,
+        "pitch_source_notes": [
+          {
+            "channel": 0,
+            "end_sec": 0.5,
+            "muted": false,
+            "note": 48.0,
+            "release_velocity": 0,
+            "start_sec": 0.25,
+            "velocity": 100
+          }
+        ],
+        "take_id": "take_loop"
+      },
+      "state_blake3": "b9d38bd3889eca441efacd55163208b040821e553d96ba412ba5b3b4b092fbdc",
+      "summary": null
+    }
+  ]
+}

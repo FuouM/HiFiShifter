@@ -118,6 +118,77 @@ export interface DuplicateClipsBulkPayload {
     rename_copies: boolean | null;
 }
 
+/** `midi_edit.rs` */
+export interface MidiEditPatch {
+    expected_hash: string;
+    ops: Array<MidiEditOp>;
+    step: MidiEditStep | null;
+}
+
+/** `state/midi.rs` */
+export interface MidiTakeSnapshot {
+    clip_id: string;
+    take_id: string;
+    pitch_source: PitchSourceState;
+    pitch_source_notes: Array<MidiNoteEvent>;
+    content_hash: string;
+    expression_round_trip: ExpressionRoundTrip;
+    data: MidiTakeData;
+}
+
+/** `state/midi.rs` */
+export interface MidiTakeInit {
+    notes: Array<MidiNoteEvent>;
+    expression: Array<MidiExpressionEvent>;
+}
+
+/** `state/midi.rs` */
+export interface BakePitchSourceRequest {
+    source_clip_id: string;
+    take_id: string | null;
+    target: BakeTarget;
+    name: string | null;
+    expected_content_hash: string;
+}
+
+/** `state/midi.rs` */
+export interface BakePitchSourceOutcome {
+    created_clip_ids: Array<string>;
+    created_track_ids: Array<string>;
+    note_count: number;
+}
+
+/** `state/midi.rs` */
+export interface AttachPitchSourceRequest {
+    clip_id: string;
+    source_clip_id: string;
+    take_id: string | null;
+    options: PitchSourceOptions | null;
+}
+
+/** `state/midi.rs` */
+export interface AttachPitchSourceOutcome {
+    note_count: number;
+    source_name: string;
+}
+
+/** `models.rs` */
+export interface TempoPointPayload {
+    id: string;
+    position_sec: number;
+    bpm: number;
+    numerator: number | null;
+    denominator: number | null;
+    scale: TempoScalePayload | null;
+}
+
+/** `project/scale.rs` */
+export interface CustomScale {
+    id: string;
+    name: string;
+    notes: Array<number>;
+}
+
 /** `notebook_assets.rs` */
 export interface NotebookAsset {
     kind: NotebookAssetKind;
@@ -144,13 +215,6 @@ export interface TimelineState {
     tempo_map: Array<TempoPointData> | null;
     next_track_order: number;
     disabled_group_ids: Set<string>;
-}
-
-/** `project/scale.rs` */
-export interface CustomScale {
-    id: string;
-    name: string;
-    notes: Array<number>;
 }
 
 /** `project/format.rs` */
@@ -255,16 +319,6 @@ export interface ProjectMetaPayload {
     hifigan_mel_stretch_override: boolean | null;
 }
 
-/** `models.rs` */
-export interface TempoPointPayload {
-    id: string;
-    position_sec: number;
-    bpm: number;
-    numerator: number | null;
-    denominator: number | null;
-    scale: TempoScalePayload | null;
-}
-
 /** `state/model/track_params.rs` */
 export interface ClipFormantMorph {
     enabled: boolean;
@@ -279,6 +333,94 @@ export type DuplicateClipsTrackMode =
     | { variant: "OffsetTracks"; offset: number }
     | { variant: "ExplicitMapping"; mapping: Record<string, string> }
     | "NewTracks";
+
+/** `midi_edit.rs` */
+export type MidiEditOp =
+    | { variant: "InsertNotes"; notes: Array<MidiNoteEvent> }
+    | { variant: "RemoveNotes"; indices: Array<number> }
+    | { variant: "UpdateNotes"; updates: Array<MidiNoteUpdate> }
+    | { variant: "ReplaceNotes"; notes: Array<MidiNoteEvent> }
+    | { variant: "SetExpression"; expression: Array<MidiExpressionEvent> }
+    | { variant: "SetLength"; length_sec: number }
+    | { variant: "SetName"; name: string };
+
+/** `midi_edit.rs` */
+export type MidiEditStep =
+    | "Notes"
+    | "Velocity"
+    | "Expression"
+    | "Transform"
+    | "Quantize"
+    | "PitchSource";
+
+/** `midi_take.rs` */
+export interface PitchSourceState {
+    enabled: boolean;
+    options: PitchSourceOptions;
+}
+
+/** `midi_import.rs` */
+export interface MidiNoteEvent {
+    start_sec: number;
+    end_sec: number;
+    note: number;
+    velocity: number;
+    channel: number;
+    muted: boolean;
+    release_velocity: number;
+}
+
+/** `midi_take.rs` */
+export type ExpressionRoundTrip =
+    | "Full"
+    | "NotesAndControllersOnly";
+
+/** `midi_take.rs` */
+export interface MidiTakeData {
+    pitch_source: PitchSourceState;
+    pitch_target: PitchSourceTarget;
+    legacy_role: MidiTakeRole | null;
+    legacy_pitch_reference: LegacyPitchReferenceOptions | null;
+    notes: Array<MidiNoteEvent>;
+    expression: Array<MidiExpressionEvent>;
+    length_sec: number;
+    source_bpm: number;
+    ticks_per_beat: number;
+    pitch_bend_ranges: Array<number>;
+    tempo_map: Array<MidiTempoEvent>;
+    time_signatures: Array<MidiTimeSignatureEvent>;
+    key_signatures: Array<MidiKeySignatureEvent>;
+    name: string;
+    source_path: string;
+    content_hash: string;
+    preview: MidiPreviewSettings;
+}
+
+/** `midi_take.rs` */
+export interface MidiExpressionEvent {
+    time_sec: number;
+    kind: MidiExpressionKind;
+}
+
+/** `state/midi.rs` */
+export type BakeTarget =
+    | "SameTrack"
+    | "NewTrackAbove"
+    | "NewTrackBelow";
+
+/** `midi_take.rs` */
+export interface PitchSourceOptions {
+    channels: number;
+    flatten: MidiFlattenMode;
+    fill_gaps: boolean;
+}
+
+/** `models.rs` */
+export interface TempoScalePayload {
+    key: string | null;
+    name: string | null;
+    notes: Array<number> | null;
+}
 
 /** `notebook_assets.rs` */
 export type NotebookAssetKind =
@@ -451,23 +593,6 @@ export interface ClipFormantMorphPayload {
     strength: number;
 }
 
-/** `midi_import.rs` */
-export interface MidiNoteEvent {
-    start_sec: number;
-    end_sec: number;
-    note: number;
-    velocity: number;
-    channel: number;
-    muted: boolean;
-    release_velocity: number;
-}
-
-/** `midi_take.rs` */
-export interface PitchSourceState {
-    enabled: boolean;
-    options: PitchSourceOptions;
-}
-
 /** `models.rs` */
 export interface MidiPitchReferencePayload {
     clip_id: string;
@@ -475,12 +600,72 @@ export interface MidiPitchReferencePayload {
     source_name: string | null;
 }
 
-/** `models.rs` */
-export interface TempoScalePayload {
-    key: string | null;
-    name: string | null;
-    notes: Array<number> | null;
+/** `midi_edit.rs` */
+export interface MidiNoteUpdate {
+    index: number;
+    note: MidiNoteEvent;
 }
+
+/** `midi_take.rs` */
+export type PitchSourceTarget =
+    | "Own"
+    | { variant: "Clip"; clip_id: string; take_id: string | null };
+
+/** `midi_take.rs` */
+export type MidiTakeRole =
+    | "MidiTake"
+    | "PitchReference";
+
+/** `midi_take.rs` */
+export interface LegacyPitchReferenceOptions {
+    fill_gaps: boolean;
+    flatten: MidiFlattenModeLegacy;
+}
+
+/** `midi_take.rs` */
+export interface MidiTempoEvent {
+    time_sec: number;
+    bpm: number;
+}
+
+/** `midi_take.rs` */
+export interface MidiTimeSignatureEvent {
+    time_sec: number;
+    numerator: number;
+    denominator: number;
+}
+
+/** `midi_take.rs` */
+export interface MidiKeySignatureEvent {
+    time_sec: number;
+    sharps_flats: number;
+    minor: boolean;
+}
+
+/** `midi_take.rs` */
+export interface MidiPreviewSettings {
+    enabled: boolean;
+    gain_db: number;
+    timbre: MidiPreviewTimbre;
+    polyphony: number;
+    channels: number;
+}
+
+/** `midi_take.rs` */
+export type MidiExpressionKind =
+    | { variant: "ControlChange"; channel: number; controller: number; value: number }
+    | { variant: "PitchBend"; channel: number; value: number }
+    | { variant: "ProgramChange"; channel: number; program: number }
+    | { variant: "ChannelAftertouch"; channel: number; value: number }
+    | { variant: "PolyAftertouch"; channel: number; key: number; value: number }
+    | { variant: "SysEx"; data: Array<number> }
+    | { variant: "Meta"; kind: number; data: Array<number> }
+    | { variant: "Raw"; data: Array<number> };
+
+/** `midi_take.rs` */
+export type MidiFlattenMode =
+    | "Highest"
+    | "Lowest";
 
 /** `state/model/kinds.rs` */
 export type PitchAnalysisAlgo =
@@ -529,27 +714,6 @@ export interface ClipContentIdentity {
     token: string;
 }
 
-/** `midi_take.rs` */
-export interface MidiTakeData {
-    pitch_source: PitchSourceState;
-    pitch_target: PitchSourceTarget;
-    legacy_role: MidiTakeRole | null;
-    legacy_pitch_reference: LegacyPitchReferenceOptions | null;
-    notes: Array<MidiNoteEvent>;
-    expression: Array<MidiExpressionEvent>;
-    length_sec: number;
-    source_bpm: number;
-    ticks_per_beat: number;
-    pitch_bend_ranges: Array<number>;
-    tempo_map: Array<MidiTempoEvent>;
-    time_signatures: Array<MidiTimeSignatureEvent>;
-    key_signatures: Array<MidiKeySignatureEvent>;
-    name: string;
-    source_path: string;
-    content_hash: string;
-    preview: MidiPreviewSettings;
-}
-
 /** `param_blocks/types.rs` */
 export interface ParamBlockEditSet {
     schema_version: number;
@@ -586,11 +750,16 @@ export interface GameBlockBaseline {
 }
 
 /** `midi_take.rs` */
-export interface PitchSourceOptions {
-    channels: number;
-    flatten: MidiFlattenMode;
-    fill_gaps: boolean;
-}
+export type MidiFlattenModeLegacy =
+    | "Highest"
+    | "Lowest"
+    | { variant: "Channel"; value: number };
+
+/** `midi_take.rs` */
+export type MidiPreviewTimbre =
+    | "SoftSine"
+    | "Triangle"
+    | "Saw";
 
 /** `channel_decision.rs` */
 export interface ChannelDecisionRecord {
@@ -622,57 +791,6 @@ export interface ClipStretchMarker {
 export interface ClipTakeEnvelopeSet {
     frame_period_ms: number;
     curves: Record<string, Array<number>>;
-}
-
-/** `midi_take.rs` */
-export type PitchSourceTarget =
-    | "Own"
-    | { variant: "Clip"; clip_id: string; take_id: string | null };
-
-/** `midi_take.rs` */
-export type MidiTakeRole =
-    | "MidiTake"
-    | "PitchReference";
-
-/** `midi_take.rs` */
-export interface LegacyPitchReferenceOptions {
-    fill_gaps: boolean;
-    flatten: MidiFlattenModeLegacy;
-}
-
-/** `midi_take.rs` */
-export interface MidiExpressionEvent {
-    time_sec: number;
-    kind: MidiExpressionKind;
-}
-
-/** `midi_take.rs` */
-export interface MidiTempoEvent {
-    time_sec: number;
-    bpm: number;
-}
-
-/** `midi_take.rs` */
-export interface MidiTimeSignatureEvent {
-    time_sec: number;
-    numerator: number;
-    denominator: number;
-}
-
-/** `midi_take.rs` */
-export interface MidiKeySignatureEvent {
-    time_sec: number;
-    sharps_flats: number;
-    minor: boolean;
-}
-
-/** `midi_take.rs` */
-export interface MidiPreviewSettings {
-    enabled: boolean;
-    gain_db: number;
-    timbre: MidiPreviewTimbre;
-    polyphony: number;
-    channels: number;
 }
 
 /** `param_blocks/types.rs` */
@@ -719,34 +837,6 @@ export interface SyllableSpan {
     midi_note: number | null;
     event_id: string | null;
 }
-
-/** `midi_take.rs` */
-export type MidiFlattenMode =
-    | "Highest"
-    | "Lowest";
-
-/** `midi_take.rs` */
-export type MidiFlattenModeLegacy =
-    | "Highest"
-    | "Lowest"
-    | { variant: "Channel"; value: number };
-
-/** `midi_take.rs` */
-export type MidiExpressionKind =
-    | { variant: "ControlChange"; channel: number; controller: number; value: number }
-    | { variant: "PitchBend"; channel: number; value: number }
-    | { variant: "ProgramChange"; channel: number; program: number }
-    | { variant: "ChannelAftertouch"; channel: number; value: number }
-    | { variant: "PolyAftertouch"; channel: number; key: number; value: number }
-    | { variant: "SysEx"; data: Array<number> }
-    | { variant: "Meta"; kind: number; data: Array<number> }
-    | { variant: "Raw"; data: Array<number> };
-
-/** `midi_take.rs` */
-export type MidiPreviewTimbre =
-    | "SoftSine"
-    | "Triangle"
-    | "Saw";
 
 /** `param_blocks/types.rs` */
 export interface UserParamBlockWire {

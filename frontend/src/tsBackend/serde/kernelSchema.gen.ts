@@ -163,6 +163,102 @@ export const KERNEL_SCHEMA: SchemaTable = {
             {"name": "rename_copies", "key": "renameCopies", "ty": {"t": "option", "of": {"t": "prim", "p": "bool"}}},
         ],
     },
+    MidiEditPatch: {
+        kind: "struct",
+        rust: "midi_edit.rs",
+        derivedDefault: true,
+        fields: [
+            {"name": "expected_hash", "key": "expectedHash", "ty": {"t": "prim", "p": "string"}, "default": {"k": "type"}},
+            {"name": "ops", "key": "ops", "ty": {"t": "vec", "of": {"t": "ref", "name": "MidiEditOp"}}, "default": {"k": "type"}},
+            {"name": "step", "key": "step", "ty": {"t": "option", "of": {"t": "ref", "name": "MidiEditStep"}}, "skipIf": "isNone", "default": {"k": "type"}},
+        ],
+    },
+    MidiTakeSnapshot: {
+        kind: "struct",
+        rust: "state/midi.rs",
+        fields: [
+            {"name": "clip_id", "key": "clipId", "ty": {"t": "prim", "p": "string"}},
+            {"name": "take_id", "key": "takeId", "ty": {"t": "prim", "p": "string"}},
+            {"name": "pitch_source", "key": "pitchSource", "ty": {"t": "ref", "name": "PitchSourceState"}},
+            {"name": "pitch_source_notes", "key": "pitchSourceNotes", "ty": {"t": "vec", "of": {"t": "ref", "name": "MidiNoteEvent"}}},
+            {"name": "content_hash", "key": "contentHash", "ty": {"t": "prim", "p": "string"}},
+            {"name": "expression_round_trip", "key": "expressionRoundTrip", "ty": {"t": "ref", "name": "ExpressionRoundTrip"}},
+            {"name": "data", "key": "data", "ty": {"t": "ref", "name": "MidiTakeData"}},
+        ],
+    },
+    MidiTakeInit: {
+        kind: "struct",
+        rust: "state/midi.rs",
+        containerDefault: true,
+        derivedDefault: true,
+        fields: [
+            {"name": "notes", "key": "notes", "ty": {"t": "vec", "of": {"t": "ref", "name": "MidiNoteEvent"}}},
+            {"name": "expression", "key": "expression", "ty": {"t": "vec", "of": {"t": "ref", "name": "MidiExpressionEvent"}}},
+        ],
+    },
+    BakePitchSourceRequest: {
+        kind: "struct",
+        rust: "state/midi.rs",
+        fields: [
+            {"name": "source_clip_id", "key": "sourceClipId", "ty": {"t": "prim", "p": "string"}},
+            {"name": "take_id", "key": "takeId", "ty": {"t": "option", "of": {"t": "prim", "p": "string"}}, "default": {"k": "type"}},
+            {"name": "target", "key": "target", "ty": {"t": "ref", "name": "BakeTarget"}, "default": {"k": "type"}},
+            {"name": "name", "key": "name", "ty": {"t": "option", "of": {"t": "prim", "p": "string"}}, "default": {"k": "type"}},
+            {"name": "expected_content_hash", "key": "expectedContentHash", "ty": {"t": "prim", "p": "string"}, "default": {"k": "type"}},
+        ],
+    },
+    BakePitchSourceOutcome: {
+        kind: "struct",
+        rust: "state/midi.rs",
+        derivedDefault: true,
+        fields: [
+            {"name": "created_clip_ids", "key": "createdClipIds", "ty": {"t": "vec", "of": {"t": "prim", "p": "string"}}},
+            {"name": "created_track_ids", "key": "createdTrackIds", "ty": {"t": "vec", "of": {"t": "prim", "p": "string"}}},
+            {"name": "note_count", "key": "noteCount", "ty": {"t": "prim", "p": "u64"}},
+        ],
+    },
+    AttachPitchSourceRequest: {
+        kind: "struct",
+        rust: "state/midi.rs",
+        containerDefault: true,
+        derivedDefault: true,
+        fields: [
+            {"name": "clip_id", "key": "clipId", "ty": {"t": "prim", "p": "string"}},
+            {"name": "source_clip_id", "key": "sourceClipId", "ty": {"t": "prim", "p": "string"}},
+            {"name": "take_id", "key": "takeId", "ty": {"t": "option", "of": {"t": "prim", "p": "string"}}},
+            {"name": "options", "key": "options", "ty": {"t": "option", "of": {"t": "ref", "name": "PitchSourceOptions"}}},
+        ],
+    },
+    AttachPitchSourceOutcome: {
+        kind: "struct",
+        rust: "state/midi.rs",
+        derivedDefault: true,
+        fields: [
+            {"name": "note_count", "key": "noteCount", "ty": {"t": "prim", "p": "u64"}},
+            {"name": "source_name", "key": "sourceName", "ty": {"t": "prim", "p": "string"}},
+        ],
+    },
+    TempoPointPayload: {
+        kind: "struct",
+        rust: "models.rs",
+        fields: [
+            {"name": "id", "key": "id", "ty": {"t": "prim", "p": "string"}},
+            {"name": "position_sec", "key": "positionSec", "ty": {"t": "prim", "p": "f64"}},
+            {"name": "bpm", "key": "bpm", "ty": {"t": "prim", "p": "f64"}},
+            {"name": "numerator", "key": "numerator", "ty": {"t": "option", "of": {"t": "prim", "p": "u32"}}},
+            {"name": "denominator", "key": "denominator", "ty": {"t": "option", "of": {"t": "prim", "p": "u32"}}},
+            {"name": "scale", "key": "scale", "ty": {"t": "option", "of": {"t": "ref", "name": "TempoScalePayload"}}},
+        ],
+    },
+    CustomScale: {
+        kind: "struct",
+        rust: "project/scale.rs",
+        fields: [
+            {"name": "id", "key": "id", "ty": {"t": "prim", "p": "string"}},
+            {"name": "name", "key": "name", "ty": {"t": "prim", "p": "string"}},
+            {"name": "notes", "key": "notes", "ty": {"t": "vec", "of": {"t": "prim", "p": "u8"}}},
+        ],
+    },
     NotebookAsset: {
         kind: "struct",
         rust: "notebook_assets.rs",
@@ -194,15 +290,6 @@ export const KERNEL_SCHEMA: SchemaTable = {
             {"name": "tempo_map", "key": "tempo_map", "ty": {"t": "option", "of": {"t": "vec", "of": {"t": "ref", "name": "TempoPointData"}}}, "skipIf": "isNone", "default": {"k": "type"}},
             {"name": "next_track_order", "key": "next_track_order", "ty": {"t": "prim", "p": "i32"}, "default": {"k": "fn", "fn": "default_next_track_order"}},
             {"name": "disabled_group_ids", "key": "disabled_group_ids", "ty": {"t": "set", "of": {"t": "prim", "p": "string"}, "sorted": false}, "skipIf": "isEmptySet", "default": {"k": "type"}},
-        ],
-    },
-    CustomScale: {
-        kind: "struct",
-        rust: "project/scale.rs",
-        fields: [
-            {"name": "id", "key": "id", "ty": {"t": "prim", "p": "string"}},
-            {"name": "name", "key": "name", "ty": {"t": "prim", "p": "string"}},
-            {"name": "notes", "key": "notes", "ty": {"t": "vec", "of": {"t": "prim", "p": "u8"}}},
         ],
     },
     MediaEntry: {
@@ -318,18 +405,6 @@ export const KERNEL_SCHEMA: SchemaTable = {
             {"name": "hifigan_mel_stretch_override", "key": "hifigan_mel_stretch_override", "ty": {"t": "option", "of": {"t": "prim", "p": "bool"}}, "skipIf": "isNone"},
         ],
     },
-    TempoPointPayload: {
-        kind: "struct",
-        rust: "models.rs",
-        fields: [
-            {"name": "id", "key": "id", "ty": {"t": "prim", "p": "string"}},
-            {"name": "position_sec", "key": "positionSec", "ty": {"t": "prim", "p": "f64"}},
-            {"name": "bpm", "key": "bpm", "ty": {"t": "prim", "p": "f64"}},
-            {"name": "numerator", "key": "numerator", "ty": {"t": "option", "of": {"t": "prim", "p": "u32"}}},
-            {"name": "denominator", "key": "denominator", "ty": {"t": "option", "of": {"t": "prim", "p": "u32"}}},
-            {"name": "scale", "key": "scale", "ty": {"t": "option", "of": {"t": "ref", "name": "TempoScalePayload"}}},
-        ],
-    },
     ClipFormantMorph: {
         kind: "struct",
         rust: "state/model/track_params.rs",
@@ -350,6 +425,124 @@ export const KERNEL_SCHEMA: SchemaTable = {
             {"name": "OffsetTracks", "key": "offset_tracks", "shape": "struct", "fields": [{"name": "offset", "key": "offset", "ty": {"t": "prim", "p": "i32"}}]},
             {"name": "ExplicitMapping", "key": "explicit_mapping", "shape": "struct", "fields": [{"name": "mapping", "key": "mapping", "ty": {"t": "map", "of": {"t": "prim", "p": "string"}, "sorted": false}}]},
             {"name": "NewTracks", "key": "new_tracks", "shape": "unit"},
+        ],
+    },
+    MidiEditOp: {
+        kind: "enum",
+        rust: "midi_edit.rs",
+        tag: "type",
+        variants: [
+            {"name": "InsertNotes", "key": "insert_notes", "shape": "struct", "fields": [{"name": "notes", "key": "notes", "ty": {"t": "vec", "of": {"t": "ref", "name": "MidiNoteEvent"}}}]},
+            {"name": "RemoveNotes", "key": "remove_notes", "shape": "struct", "fields": [{"name": "indices", "key": "indices", "ty": {"t": "vec", "of": {"t": "prim", "p": "u64"}}}]},
+            {"name": "UpdateNotes", "key": "update_notes", "shape": "struct", "fields": [{"name": "updates", "key": "updates", "ty": {"t": "vec", "of": {"t": "ref", "name": "MidiNoteUpdate"}}}]},
+            {"name": "ReplaceNotes", "key": "replace_notes", "shape": "struct", "fields": [{"name": "notes", "key": "notes", "ty": {"t": "vec", "of": {"t": "ref", "name": "MidiNoteEvent"}}}]},
+            {"name": "SetExpression", "key": "set_expression", "shape": "struct", "fields": [{"name": "expression", "key": "expression", "ty": {"t": "vec", "of": {"t": "ref", "name": "MidiExpressionEvent"}}}]},
+            {"name": "SetLength", "key": "set_length", "shape": "struct", "fields": [{"name": "length_sec", "key": "lengthSec", "ty": {"t": "prim", "p": "f64"}, "aliases": ["length_sec"]}]},
+            {"name": "SetName", "key": "set_name", "shape": "struct", "fields": [{"name": "name", "key": "name", "ty": {"t": "prim", "p": "string"}}]},
+        ],
+    },
+    MidiEditStep: {
+        kind: "enum",
+        rust: "midi_edit.rs",
+        variants: [
+            {"name": "Notes", "key": "notes", "shape": "unit"},
+            {"name": "Velocity", "key": "velocity", "shape": "unit"},
+            {"name": "Expression", "key": "expression", "shape": "unit"},
+            {"name": "Transform", "key": "transform", "shape": "unit"},
+            {"name": "Quantize", "key": "quantize", "shape": "unit"},
+            {"name": "PitchSource", "key": "pitch_source", "shape": "unit"},
+        ],
+    },
+    PitchSourceState: {
+        kind: "struct",
+        rust: "midi_take.rs",
+        manual: "untagged: legacy plain options (= enabled) or {enabled, options}",
+        derivedDefault: true,
+        fields: [
+            {"name": "enabled", "key": "enabled", "ty": {"t": "prim", "p": "bool"}},
+            {"name": "options", "key": "options", "ty": {"t": "ref", "name": "PitchSourceOptions"}},
+        ],
+    },
+    MidiNoteEvent: {
+        kind: "struct",
+        rust: "midi_import.rs",
+        fields: [
+            {"name": "start_sec", "key": "start_sec", "ty": {"t": "prim", "p": "f64"}, "aliases": ["startSec"]},
+            {"name": "end_sec", "key": "end_sec", "ty": {"t": "prim", "p": "f64"}, "aliases": ["endSec"]},
+            {"name": "note", "key": "note", "ty": {"t": "prim", "p": "f32"}},
+            {"name": "velocity", "key": "velocity", "ty": {"t": "prim", "p": "u8"}, "aliases": ["velocity"]},
+            {"name": "channel", "key": "channel", "ty": {"t": "prim", "p": "u8"}, "aliases": ["channel"]},
+            {"name": "muted", "key": "muted", "ty": {"t": "prim", "p": "bool"}, "default": {"k": "type"}},
+            {"name": "release_velocity", "key": "release_velocity", "ty": {"t": "prim", "p": "u8"}, "default": {"k": "type"}},
+        ],
+    },
+    ExpressionRoundTrip: {
+        kind: "enum",
+        rust: "midi_take.rs",
+        variants: [
+            {"name": "Full", "key": "full", "shape": "unit"},
+            {"name": "NotesAndControllersOnly", "key": "notesAndControllersOnly", "shape": "unit"},
+        ],
+    },
+    MidiTakeData: {
+        kind: "struct",
+        rust: "midi_take.rs",
+        manualDefault: true,
+        fields: [
+            {"name": "pitch_source", "key": "pitch_source", "ty": {"t": "ref", "name": "PitchSourceState"}, "skipIf": "isDefaultPitchSourceState", "default": {"k": "type"}},
+            {"name": "pitch_target", "key": "pitch_target", "ty": {"t": "ref", "name": "PitchSourceTarget"}, "skipIf": "isOwnPitchTarget", "default": {"k": "type"}},
+            {"name": "legacy_role", "key": "role", "ty": {"t": "option", "of": {"t": "ref", "name": "MidiTakeRole"}}, "skipSer": true, "default": {"k": "type"}},
+            {"name": "legacy_pitch_reference", "key": "pitch_reference", "ty": {"t": "option", "of": {"t": "ref", "name": "LegacyPitchReferenceOptions"}}, "skipSer": true, "default": {"k": "type"}},
+            {"name": "notes", "key": "notes", "ty": {"t": "vec", "of": {"t": "ref", "name": "MidiNoteEvent"}}, "default": {"k": "type"}},
+            {"name": "expression", "key": "expression", "ty": {"t": "vec", "of": {"t": "ref", "name": "MidiExpressionEvent"}}, "skipIf": "isEmptyArray", "default": {"k": "type"}},
+            {"name": "length_sec", "key": "length_sec", "ty": {"t": "prim", "p": "f64"}, "default": {"k": "type"}},
+            {"name": "source_bpm", "key": "source_bpm", "ty": {"t": "prim", "p": "f64"}, "default": {"k": "type"}},
+            {"name": "ticks_per_beat", "key": "ticks_per_beat", "ty": {"t": "prim", "p": "u16"}, "default": {"k": "type"}},
+            {"name": "pitch_bend_ranges", "key": "pitch_bend_ranges", "ty": {"t": "array", "of": {"t": "prim", "p": "f32"}, "len": 16}, "default": {"k": "fn", "fn": "default_pitch_bend_ranges"}},
+            {"name": "tempo_map", "key": "tempo_map", "ty": {"t": "vec", "of": {"t": "ref", "name": "MidiTempoEvent"}}, "skipIf": "isEmptyArray", "default": {"k": "type"}},
+            {"name": "time_signatures", "key": "time_signatures", "ty": {"t": "vec", "of": {"t": "ref", "name": "MidiTimeSignatureEvent"}}, "skipIf": "isEmptyArray", "default": {"k": "type"}},
+            {"name": "key_signatures", "key": "key_signatures", "ty": {"t": "vec", "of": {"t": "ref", "name": "MidiKeySignatureEvent"}}, "skipIf": "isEmptyArray", "default": {"k": "type"}},
+            {"name": "name", "key": "name", "ty": {"t": "prim", "p": "string"}, "default": {"k": "type"}},
+            {"name": "source_path", "key": "source_path", "ty": {"t": "prim", "p": "string"}, "skipIf": "isEmptyString", "default": {"k": "type"}},
+            {"name": "content_hash", "key": "content_hash", "ty": {"t": "prim", "p": "string"}, "skipSer": true, "default": {"k": "type"}},
+            {"name": "preview", "key": "preview", "ty": {"t": "ref", "name": "MidiPreviewSettings"}, "default": {"k": "type"}},
+        ],
+    },
+    MidiExpressionEvent: {
+        kind: "struct",
+        rust: "midi_take.rs",
+        fields: [
+            {"name": "time_sec", "key": "time_sec", "ty": {"t": "prim", "p": "f64"}},
+            {"name": "kind", "key": "kind", "ty": {"t": "ref", "name": "MidiExpressionKind"}},
+        ],
+    },
+    BakeTarget: {
+        kind: "enum",
+        rust: "state/midi.rs",
+        derivedDefault: true,
+        variants: [
+            {"name": "SameTrack", "key": "same_track", "shape": "unit"},
+            {"name": "NewTrackAbove", "key": "new_track_above", "shape": "unit"},
+            {"name": "NewTrackBelow", "key": "new_track_below", "shape": "unit", "isDefault": true},
+        ],
+    },
+    PitchSourceOptions: {
+        kind: "struct",
+        rust: "midi_take.rs",
+        manualDefault: true,
+        fields: [
+            {"name": "channels", "key": "channels", "ty": {"t": "prim", "p": "u16"}, "default": {"k": "fn", "fn": "default_pitch_source_channels"}},
+            {"name": "flatten", "key": "flatten", "ty": {"t": "ref", "name": "MidiFlattenMode"}, "default": {"k": "type"}},
+            {"name": "fill_gaps", "key": "fill_gaps", "ty": {"t": "prim", "p": "bool"}, "default": {"k": "type"}},
+        ],
+    },
+    TempoScalePayload: {
+        kind: "struct",
+        rust: "models.rs",
+        fields: [
+            {"name": "key", "key": "key", "ty": {"t": "option", "of": {"t": "prim", "p": "string"}}},
+            {"name": "name", "key": "name", "ty": {"t": "option", "of": {"t": "prim", "p": "string"}}},
+            {"name": "notes", "key": "notes", "ty": {"t": "option", "of": {"t": "vec", "of": {"t": "prim", "p": "u8"}}}},
         ],
     },
     NotebookAssetKind: {
@@ -549,29 +742,6 @@ export const KERNEL_SCHEMA: SchemaTable = {
             {"name": "strength", "key": "strength", "ty": {"t": "prim", "p": "f64"}},
         ],
     },
-    MidiNoteEvent: {
-        kind: "struct",
-        rust: "midi_import.rs",
-        fields: [
-            {"name": "start_sec", "key": "start_sec", "ty": {"t": "prim", "p": "f64"}, "aliases": ["startSec"]},
-            {"name": "end_sec", "key": "end_sec", "ty": {"t": "prim", "p": "f64"}, "aliases": ["endSec"]},
-            {"name": "note", "key": "note", "ty": {"t": "prim", "p": "f32"}},
-            {"name": "velocity", "key": "velocity", "ty": {"t": "prim", "p": "u8"}, "aliases": ["velocity"]},
-            {"name": "channel", "key": "channel", "ty": {"t": "prim", "p": "u8"}, "aliases": ["channel"]},
-            {"name": "muted", "key": "muted", "ty": {"t": "prim", "p": "bool"}, "default": {"k": "type"}},
-            {"name": "release_velocity", "key": "release_velocity", "ty": {"t": "prim", "p": "u8"}, "default": {"k": "type"}},
-        ],
-    },
-    PitchSourceState: {
-        kind: "struct",
-        rust: "midi_take.rs",
-        manual: "untagged: legacy plain options (= enabled) or {enabled, options}",
-        derivedDefault: true,
-        fields: [
-            {"name": "enabled", "key": "enabled", "ty": {"t": "prim", "p": "bool"}},
-            {"name": "options", "key": "options", "ty": {"t": "ref", "name": "PitchSourceOptions"}},
-        ],
-    },
     MidiPitchReferencePayload: {
         kind: "struct",
         rust: "models.rs",
@@ -581,13 +751,102 @@ export const KERNEL_SCHEMA: SchemaTable = {
             {"name": "source_name", "key": "source_name", "ty": {"t": "option", "of": {"t": "prim", "p": "string"}}, "skipIf": "isNone"},
         ],
     },
-    TempoScalePayload: {
+    MidiNoteUpdate: {
         kind: "struct",
-        rust: "models.rs",
+        rust: "midi_edit.rs",
         fields: [
-            {"name": "key", "key": "key", "ty": {"t": "option", "of": {"t": "prim", "p": "string"}}},
-            {"name": "name", "key": "name", "ty": {"t": "option", "of": {"t": "prim", "p": "string"}}},
-            {"name": "notes", "key": "notes", "ty": {"t": "option", "of": {"t": "vec", "of": {"t": "prim", "p": "u8"}}}},
+            {"name": "index", "key": "index", "ty": {"t": "prim", "p": "u64"}},
+            {"name": "note", "key": "note", "ty": {"t": "ref", "name": "MidiNoteEvent"}},
+        ],
+    },
+    PitchSourceTarget: {
+        kind: "enum",
+        rust: "midi_take.rs",
+        derivedDefault: true,
+        tag: "kind",
+        variants: [
+            {"name": "Own", "key": "own", "shape": "unit", "isDefault": true},
+            {"name": "Clip", "key": "clip", "shape": "struct", "fields": [{"name": "clip_id", "key": "clip_id", "ty": {"t": "prim", "p": "string"}}, {"name": "take_id", "key": "take_id", "ty": {"t": "option", "of": {"t": "prim", "p": "string"}}, "skipIf": "isNone", "default": {"k": "type"}}]},
+        ],
+    },
+    MidiTakeRole: {
+        kind: "enum",
+        rust: "midi_take.rs",
+        derivedDefault: true,
+        variants: [
+            {"name": "MidiTake", "key": "midi_take", "shape": "unit", "isDefault": true},
+            {"name": "PitchReference", "key": "pitch_reference", "shape": "unit"},
+        ],
+    },
+    LegacyPitchReferenceOptions: {
+        kind: "struct",
+        rust: "midi_take.rs",
+        derivedDefault: true,
+        fields: [
+            {"name": "fill_gaps", "key": "fill_gaps", "ty": {"t": "prim", "p": "bool"}, "default": {"k": "type"}},
+            {"name": "flatten", "key": "flatten", "ty": {"t": "ref", "name": "MidiFlattenModeLegacy"}, "default": {"k": "type"}},
+        ],
+    },
+    MidiTempoEvent: {
+        kind: "struct",
+        rust: "midi_take.rs",
+        fields: [
+            {"name": "time_sec", "key": "time_sec", "ty": {"t": "prim", "p": "f64"}},
+            {"name": "bpm", "key": "bpm", "ty": {"t": "prim", "p": "f64"}},
+        ],
+    },
+    MidiTimeSignatureEvent: {
+        kind: "struct",
+        rust: "midi_take.rs",
+        fields: [
+            {"name": "time_sec", "key": "time_sec", "ty": {"t": "prim", "p": "f64"}},
+            {"name": "numerator", "key": "numerator", "ty": {"t": "prim", "p": "u32"}},
+            {"name": "denominator", "key": "denominator", "ty": {"t": "prim", "p": "u32"}},
+        ],
+    },
+    MidiKeySignatureEvent: {
+        kind: "struct",
+        rust: "midi_take.rs",
+        fields: [
+            {"name": "time_sec", "key": "time_sec", "ty": {"t": "prim", "p": "f64"}},
+            {"name": "sharps_flats", "key": "sharps_flats", "ty": {"t": "prim", "p": "i8"}},
+            {"name": "minor", "key": "minor", "ty": {"t": "prim", "p": "bool"}, "default": {"k": "type"}},
+        ],
+    },
+    MidiPreviewSettings: {
+        kind: "struct",
+        rust: "midi_take.rs",
+        manualDefault: true,
+        fields: [
+            {"name": "enabled", "key": "enabled", "ty": {"t": "prim", "p": "bool"}, "default": {"k": "fn", "fn": "default_preview_enabled"}},
+            {"name": "gain_db", "key": "gain_db", "ty": {"t": "prim", "p": "f32"}, "default": {"k": "fn", "fn": "default_preview_gain_db"}},
+            {"name": "timbre", "key": "timbre", "ty": {"t": "ref", "name": "MidiPreviewTimbre"}, "default": {"k": "type"}},
+            {"name": "polyphony", "key": "polyphony", "ty": {"t": "prim", "p": "u16"}, "default": {"k": "fn", "fn": "default_preview_polyphony"}},
+            {"name": "channels", "key": "channels", "ty": {"t": "prim", "p": "u16"}, "default": {"k": "fn", "fn": "default_preview_channels"}},
+        ],
+    },
+    MidiExpressionKind: {
+        kind: "enum",
+        rust: "midi_take.rs",
+        tag: "type",
+        variants: [
+            {"name": "ControlChange", "key": "control_change", "shape": "struct", "fields": [{"name": "channel", "key": "channel", "ty": {"t": "prim", "p": "u8"}}, {"name": "controller", "key": "controller", "ty": {"t": "prim", "p": "u8"}}, {"name": "value", "key": "value", "ty": {"t": "prim", "p": "u8"}}]},
+            {"name": "PitchBend", "key": "pitch_bend", "shape": "struct", "fields": [{"name": "channel", "key": "channel", "ty": {"t": "prim", "p": "u8"}}, {"name": "value", "key": "value", "ty": {"t": "prim", "p": "i16"}}]},
+            {"name": "ProgramChange", "key": "program_change", "shape": "struct", "fields": [{"name": "channel", "key": "channel", "ty": {"t": "prim", "p": "u8"}}, {"name": "program", "key": "program", "ty": {"t": "prim", "p": "u8"}}]},
+            {"name": "ChannelAftertouch", "key": "channel_aftertouch", "shape": "struct", "fields": [{"name": "channel", "key": "channel", "ty": {"t": "prim", "p": "u8"}}, {"name": "value", "key": "value", "ty": {"t": "prim", "p": "u8"}}]},
+            {"name": "PolyAftertouch", "key": "poly_aftertouch", "shape": "struct", "fields": [{"name": "channel", "key": "channel", "ty": {"t": "prim", "p": "u8"}}, {"name": "key", "key": "key", "ty": {"t": "prim", "p": "u8"}}, {"name": "value", "key": "value", "ty": {"t": "prim", "p": "u8"}}]},
+            {"name": "SysEx", "key": "sys_ex", "shape": "struct", "fields": [{"name": "data", "key": "data", "ty": {"t": "vec", "of": {"t": "prim", "p": "u8"}}}]},
+            {"name": "Meta", "key": "meta", "shape": "struct", "fields": [{"name": "kind", "key": "kind", "ty": {"t": "prim", "p": "u8"}}, {"name": "data", "key": "data", "ty": {"t": "vec", "of": {"t": "prim", "p": "u8"}}}]},
+            {"name": "Raw", "key": "raw", "shape": "struct", "fields": [{"name": "data", "key": "data", "ty": {"t": "vec", "of": {"t": "prim", "p": "u8"}}}]},
+        ],
+    },
+    MidiFlattenMode: {
+        kind: "enum",
+        rust: "midi_take.rs",
+        derivedDefault: true,
+        variants: [
+            {"name": "Highest", "key": "highest", "shape": "unit", "isDefault": true},
+            {"name": "Lowest", "key": "lowest", "shape": "unit"},
         ],
     },
     PitchAnalysisAlgo: {
@@ -645,30 +904,6 @@ export const KERNEL_SCHEMA: SchemaTable = {
             {"name": "token", "key": "token", "ty": {"t": "prim", "p": "string"}},
         ],
     },
-    MidiTakeData: {
-        kind: "struct",
-        rust: "midi_take.rs",
-        manualDefault: true,
-        fields: [
-            {"name": "pitch_source", "key": "pitch_source", "ty": {"t": "ref", "name": "PitchSourceState"}, "skipIf": "isDefaultPitchSourceState", "default": {"k": "type"}},
-            {"name": "pitch_target", "key": "pitch_target", "ty": {"t": "ref", "name": "PitchSourceTarget"}, "skipIf": "isOwnPitchTarget", "default": {"k": "type"}},
-            {"name": "legacy_role", "key": "role", "ty": {"t": "option", "of": {"t": "ref", "name": "MidiTakeRole"}}, "skipSer": true, "default": {"k": "type"}},
-            {"name": "legacy_pitch_reference", "key": "pitch_reference", "ty": {"t": "option", "of": {"t": "ref", "name": "LegacyPitchReferenceOptions"}}, "skipSer": true, "default": {"k": "type"}},
-            {"name": "notes", "key": "notes", "ty": {"t": "vec", "of": {"t": "ref", "name": "MidiNoteEvent"}}, "default": {"k": "type"}},
-            {"name": "expression", "key": "expression", "ty": {"t": "vec", "of": {"t": "ref", "name": "MidiExpressionEvent"}}, "skipIf": "isEmptyArray", "default": {"k": "type"}},
-            {"name": "length_sec", "key": "length_sec", "ty": {"t": "prim", "p": "f64"}, "default": {"k": "type"}},
-            {"name": "source_bpm", "key": "source_bpm", "ty": {"t": "prim", "p": "f64"}, "default": {"k": "type"}},
-            {"name": "ticks_per_beat", "key": "ticks_per_beat", "ty": {"t": "prim", "p": "u16"}, "default": {"k": "type"}},
-            {"name": "pitch_bend_ranges", "key": "pitch_bend_ranges", "ty": {"t": "array", "of": {"t": "prim", "p": "f32"}, "len": 16}, "default": {"k": "fn", "fn": "default_pitch_bend_ranges"}},
-            {"name": "tempo_map", "key": "tempo_map", "ty": {"t": "vec", "of": {"t": "ref", "name": "MidiTempoEvent"}}, "skipIf": "isEmptyArray", "default": {"k": "type"}},
-            {"name": "time_signatures", "key": "time_signatures", "ty": {"t": "vec", "of": {"t": "ref", "name": "MidiTimeSignatureEvent"}}, "skipIf": "isEmptyArray", "default": {"k": "type"}},
-            {"name": "key_signatures", "key": "key_signatures", "ty": {"t": "vec", "of": {"t": "ref", "name": "MidiKeySignatureEvent"}}, "skipIf": "isEmptyArray", "default": {"k": "type"}},
-            {"name": "name", "key": "name", "ty": {"t": "prim", "p": "string"}, "default": {"k": "type"}},
-            {"name": "source_path", "key": "source_path", "ty": {"t": "prim", "p": "string"}, "skipIf": "isEmptyString", "default": {"k": "type"}},
-            {"name": "content_hash", "key": "content_hash", "ty": {"t": "prim", "p": "string"}, "skipSer": true, "default": {"k": "type"}},
-            {"name": "preview", "key": "preview", "ty": {"t": "ref", "name": "MidiPreviewSettings"}, "default": {"k": "type"}},
-        ],
-    },
     ParamBlockEditSet: {
         kind: "struct",
         rust: "param_blocks/types.rs",
@@ -717,14 +952,24 @@ export const KERNEL_SCHEMA: SchemaTable = {
             {"name": "analyzed_window_sec", "key": "analyzedWindowSec", "ty": {"t": "array", "of": {"t": "prim", "p": "f64"}, "len": 2}},
         ],
     },
-    PitchSourceOptions: {
-        kind: "struct",
+    MidiFlattenModeLegacy: {
+        kind: "enum",
         rust: "midi_take.rs",
-        manualDefault: true,
-        fields: [
-            {"name": "channels", "key": "channels", "ty": {"t": "prim", "p": "u16"}, "default": {"k": "fn", "fn": "default_pitch_source_channels"}},
-            {"name": "flatten", "key": "flatten", "ty": {"t": "ref", "name": "MidiFlattenMode"}, "default": {"k": "type"}},
-            {"name": "fill_gaps", "key": "fill_gaps", "ty": {"t": "prim", "p": "bool"}, "default": {"k": "type"}},
+        derivedDefault: true,
+        variants: [
+            {"name": "Highest", "key": "highest", "shape": "unit", "isDefault": true},
+            {"name": "Lowest", "key": "lowest", "shape": "unit"},
+            {"name": "Channel", "key": "channel", "shape": "newtype", "ty": {"t": "prim", "p": "u8"}},
+        ],
+    },
+    MidiPreviewTimbre: {
+        kind: "enum",
+        rust: "midi_take.rs",
+        derivedDefault: true,
+        variants: [
+            {"name": "SoftSine", "key": "soft_sine", "shape": "unit", "isDefault": true},
+            {"name": "Triangle", "key": "triangle", "shape": "unit"},
+            {"name": "Saw", "key": "saw", "shape": "unit"},
         ],
     },
     ChannelDecisionRecord: {
@@ -765,80 +1010,6 @@ export const KERNEL_SCHEMA: SchemaTable = {
         fields: [
             {"name": "frame_period_ms", "key": "frame_period_ms", "ty": {"t": "prim", "p": "f64"}},
             {"name": "curves", "key": "curves", "ty": {"t": "map", "of": {"t": "vec", "of": {"t": "prim", "p": "f32"}}, "sorted": true}},
-        ],
-    },
-    PitchSourceTarget: {
-        kind: "enum",
-        rust: "midi_take.rs",
-        derivedDefault: true,
-        tag: "kind",
-        variants: [
-            {"name": "Own", "key": "own", "shape": "unit", "isDefault": true},
-            {"name": "Clip", "key": "clip", "shape": "struct", "fields": [{"name": "clip_id", "key": "clip_id", "ty": {"t": "prim", "p": "string"}}, {"name": "take_id", "key": "take_id", "ty": {"t": "option", "of": {"t": "prim", "p": "string"}}, "skipIf": "isNone", "default": {"k": "type"}}]},
-        ],
-    },
-    MidiTakeRole: {
-        kind: "enum",
-        rust: "midi_take.rs",
-        derivedDefault: true,
-        variants: [
-            {"name": "MidiTake", "key": "midi_take", "shape": "unit", "isDefault": true},
-            {"name": "PitchReference", "key": "pitch_reference", "shape": "unit"},
-        ],
-    },
-    LegacyPitchReferenceOptions: {
-        kind: "struct",
-        rust: "midi_take.rs",
-        derivedDefault: true,
-        fields: [
-            {"name": "fill_gaps", "key": "fill_gaps", "ty": {"t": "prim", "p": "bool"}, "default": {"k": "type"}},
-            {"name": "flatten", "key": "flatten", "ty": {"t": "ref", "name": "MidiFlattenModeLegacy"}, "default": {"k": "type"}},
-        ],
-    },
-    MidiExpressionEvent: {
-        kind: "struct",
-        rust: "midi_take.rs",
-        fields: [
-            {"name": "time_sec", "key": "time_sec", "ty": {"t": "prim", "p": "f64"}},
-            {"name": "kind", "key": "kind", "ty": {"t": "ref", "name": "MidiExpressionKind"}},
-        ],
-    },
-    MidiTempoEvent: {
-        kind: "struct",
-        rust: "midi_take.rs",
-        fields: [
-            {"name": "time_sec", "key": "time_sec", "ty": {"t": "prim", "p": "f64"}},
-            {"name": "bpm", "key": "bpm", "ty": {"t": "prim", "p": "f64"}},
-        ],
-    },
-    MidiTimeSignatureEvent: {
-        kind: "struct",
-        rust: "midi_take.rs",
-        fields: [
-            {"name": "time_sec", "key": "time_sec", "ty": {"t": "prim", "p": "f64"}},
-            {"name": "numerator", "key": "numerator", "ty": {"t": "prim", "p": "u32"}},
-            {"name": "denominator", "key": "denominator", "ty": {"t": "prim", "p": "u32"}},
-        ],
-    },
-    MidiKeySignatureEvent: {
-        kind: "struct",
-        rust: "midi_take.rs",
-        fields: [
-            {"name": "time_sec", "key": "time_sec", "ty": {"t": "prim", "p": "f64"}},
-            {"name": "sharps_flats", "key": "sharps_flats", "ty": {"t": "prim", "p": "i8"}},
-            {"name": "minor", "key": "minor", "ty": {"t": "prim", "p": "bool"}, "default": {"k": "type"}},
-        ],
-    },
-    MidiPreviewSettings: {
-        kind: "struct",
-        rust: "midi_take.rs",
-        manualDefault: true,
-        fields: [
-            {"name": "enabled", "key": "enabled", "ty": {"t": "prim", "p": "bool"}, "default": {"k": "fn", "fn": "default_preview_enabled"}},
-            {"name": "gain_db", "key": "gain_db", "ty": {"t": "prim", "p": "f32"}, "default": {"k": "fn", "fn": "default_preview_gain_db"}},
-            {"name": "timbre", "key": "timbre", "ty": {"t": "ref", "name": "MidiPreviewTimbre"}, "default": {"k": "type"}},
-            {"name": "polyphony", "key": "polyphony", "ty": {"t": "prim", "p": "u16"}, "default": {"k": "fn", "fn": "default_preview_polyphony"}},
-            {"name": "channels", "key": "channels", "ty": {"t": "prim", "p": "u16"}, "default": {"k": "fn", "fn": "default_preview_channels"}},
         ],
     },
     ParamBlockEditSetWire: {
@@ -894,50 +1065,6 @@ export const KERNEL_SCHEMA: SchemaTable = {
             {"name": "end_sec", "key": "endSec", "ty": {"t": "prim", "p": "f64"}},
             {"name": "midi_note", "key": "midiNote", "ty": {"t": "option", "of": {"t": "prim", "p": "f32"}}, "skipIf": "isNone", "default": {"k": "type"}},
             {"name": "event_id", "key": "eventId", "ty": {"t": "option", "of": {"t": "prim", "p": "string"}}, "skipIf": "isNone", "default": {"k": "type"}},
-        ],
-    },
-    MidiFlattenMode: {
-        kind: "enum",
-        rust: "midi_take.rs",
-        derivedDefault: true,
-        variants: [
-            {"name": "Highest", "key": "highest", "shape": "unit", "isDefault": true},
-            {"name": "Lowest", "key": "lowest", "shape": "unit"},
-        ],
-    },
-    MidiFlattenModeLegacy: {
-        kind: "enum",
-        rust: "midi_take.rs",
-        derivedDefault: true,
-        variants: [
-            {"name": "Highest", "key": "highest", "shape": "unit", "isDefault": true},
-            {"name": "Lowest", "key": "lowest", "shape": "unit"},
-            {"name": "Channel", "key": "channel", "shape": "newtype", "ty": {"t": "prim", "p": "u8"}},
-        ],
-    },
-    MidiExpressionKind: {
-        kind: "enum",
-        rust: "midi_take.rs",
-        tag: "type",
-        variants: [
-            {"name": "ControlChange", "key": "control_change", "shape": "struct", "fields": [{"name": "channel", "key": "channel", "ty": {"t": "prim", "p": "u8"}}, {"name": "controller", "key": "controller", "ty": {"t": "prim", "p": "u8"}}, {"name": "value", "key": "value", "ty": {"t": "prim", "p": "u8"}}]},
-            {"name": "PitchBend", "key": "pitch_bend", "shape": "struct", "fields": [{"name": "channel", "key": "channel", "ty": {"t": "prim", "p": "u8"}}, {"name": "value", "key": "value", "ty": {"t": "prim", "p": "i16"}}]},
-            {"name": "ProgramChange", "key": "program_change", "shape": "struct", "fields": [{"name": "channel", "key": "channel", "ty": {"t": "prim", "p": "u8"}}, {"name": "program", "key": "program", "ty": {"t": "prim", "p": "u8"}}]},
-            {"name": "ChannelAftertouch", "key": "channel_aftertouch", "shape": "struct", "fields": [{"name": "channel", "key": "channel", "ty": {"t": "prim", "p": "u8"}}, {"name": "value", "key": "value", "ty": {"t": "prim", "p": "u8"}}]},
-            {"name": "PolyAftertouch", "key": "poly_aftertouch", "shape": "struct", "fields": [{"name": "channel", "key": "channel", "ty": {"t": "prim", "p": "u8"}}, {"name": "key", "key": "key", "ty": {"t": "prim", "p": "u8"}}, {"name": "value", "key": "value", "ty": {"t": "prim", "p": "u8"}}]},
-            {"name": "SysEx", "key": "sys_ex", "shape": "struct", "fields": [{"name": "data", "key": "data", "ty": {"t": "vec", "of": {"t": "prim", "p": "u8"}}}]},
-            {"name": "Meta", "key": "meta", "shape": "struct", "fields": [{"name": "kind", "key": "kind", "ty": {"t": "prim", "p": "u8"}}, {"name": "data", "key": "data", "ty": {"t": "vec", "of": {"t": "prim", "p": "u8"}}}]},
-            {"name": "Raw", "key": "raw", "shape": "struct", "fields": [{"name": "data", "key": "data", "ty": {"t": "vec", "of": {"t": "prim", "p": "u8"}}}]},
-        ],
-    },
-    MidiPreviewTimbre: {
-        kind: "enum",
-        rust: "midi_take.rs",
-        derivedDefault: true,
-        variants: [
-            {"name": "SoftSine", "key": "soft_sine", "shape": "unit", "isDefault": true},
-            {"name": "Triangle", "key": "triangle", "shape": "unit"},
-            {"name": "Saw", "key": "saw", "shape": "unit"},
         ],
     },
     UserParamBlockWire: {

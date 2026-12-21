@@ -177,8 +177,9 @@ fn ids(names: &Names, v: &Value) -> Vec<String> {
 
 fn summary(tl: &TimelineState, names: &Names) -> Value {
     let n = |id: &str| names.name(id);
+    // Sorted by their trace names: created ids are random.
     let mut roots: Vec<&String> = tl.params_by_root_track.keys().collect();
-    roots.sort();
+    roots.sort_by_key(|root| names.name(root));
     json!({
         "clips": tl.clips.iter().map(|c| format!(
             "{} '{}' track={} start={} length={} group={} fade=[{}, {}] src=[{}, {}] rate={} \
