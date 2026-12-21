@@ -55,6 +55,7 @@ import { scanAndConvertFakeStereo } from "./channelScanCommands.ts";
 import * as paramBlocks from "./paramBlockCommands.ts";
 import * as platform from "./platformCommands.ts";
 import * as dialogs from "./dialogCommands.ts";
+import * as fileBrowser from "./fileBrowserCommands.ts";
 import { importProject, importProjectDialog } from "./projectImportCommands.ts";
 import type { Session } from "./session.ts";
 
@@ -277,6 +278,53 @@ export const COMMAND_HANDLERS: Record<string, CommandHandler> = {
     save_project_as: async (s, args) =>
         saveReply(await dialogs.saveProjectAs(s, str(args?.format), str(args?.notesMarkdown))),
     list_projects: (s) => dialogs.listProjects(s),
+
+    // File browser (stage G4a).
+    list_directory: (s, args) => {
+        const options = args?.options as { includeHidden?: unknown } | null | undefined;
+        return fileBrowser.listDirectory(
+            s,
+            requireString(args, "dirPath"),
+            options?.includeHidden === true,
+        );
+    },
+    stat_paths: (s, args) => fileBrowser.statPaths(s, requireStrings(args, "paths")),
+    collect_folder_media: (s, args) => {
+        const o = args?.options as Record<string, unknown> | null | undefined;
+        return fileBrowser.collectFolderMediaCommand(
+            s,
+            requireStrings(args, "dirs"),
+            o === null || o === undefined
+                ? null
+                : {
+                      recursive: o.recursive === true,
+                      includeHidden: o.includeHidden === true,
+                      maxFiles: typeof o.maxFiles === "number" ? o.maxFiles : null,
+                  },
+        );
+    },
+    create_directory: (s, args) =>
+        fileBrowser.createDirectory(
+            s,
+            requireString(args, "parentDir"),
+            requireString(args, "name"),
+        ),
+    rename_path: (s, args) =>
+        fileBrowser.renamePath(s, requireString(args, "path"), requireString(args, "newName")),
+    delete_paths: (s, args) =>
+        fileBrowser.deletePaths(s, requireStrings(args, "paths"), requireBool(args, "permanent")),
+    get_audio_file_info: (s, args) =>
+        fileBrowser.getAudioFileInfo(s, requireString(args, "filePath")),
+    get_media_audio_streams: (s, args) =>
+        fileBrowser.getMediaAudioStreams(s, requireString(args, "filePath")),
+    read_audio_preview: (s, args) =>
+        fileBrowser.readAudioPreview(s, requireString(args, "filePath"), num(args?.maxFrames)),
+    open_path_with_default_app: (s, args) =>
+        fileBrowser.openPathWithDefaultApp(s, requireString(args, "path")),
+    reveal_paths_in_file_manager: (s, args) =>
+        fileBrowser.revealPaths(s, requireStrings(args, "paths"), "no paths given"),
+    reveal_export_paths: (s, args) =>
+        fileBrowser.revealPaths(s, requireStrings(args, "paths"), "no export paths found"),
     import_project: (s, args) =>
         importProject(
             s,

@@ -1,0 +1,384 @@
+{
+  "cases": [
+    {
+      "counts": false,
+      "dirs": [
+        "<files>/Root"
+      ],
+      "options": null
+    },
+    {
+      "counts": false,
+      "dirs": [
+        "<files>/Root"
+      ],
+      "options": {
+        "recursive": true
+      }
+    },
+    {
+      "counts": false,
+      "dirs": [
+        "<files>/Root"
+      ],
+      "options": {
+        "includeHidden": true,
+        "recursive": true
+      }
+    },
+    {
+      "counts": true,
+      "dirs": [
+        "<files>/Many"
+      ],
+      "options": {
+        "maxFiles": 2,
+        "recursive": true
+      }
+    },
+    {
+      "counts": true,
+      "dirs": [
+        "<files>/Many"
+      ],
+      "options": {
+        "maxFiles": 0,
+        "recursive": true
+      }
+    },
+    {
+      "counts": false,
+      "dirs": [
+        "<files>/Many"
+      ],
+      "options": {
+        "maxFiles": 4,
+        "recursive": true
+      }
+    },
+    {
+      "counts": false,
+      "dirs": [
+        "",
+        "  ",
+        "computer://",
+        "<files>/missing",
+        "<files>/Root/a.wav",
+        "/",
+        " <files>/Root/Sub "
+      ],
+      "options": null
+    },
+    {
+      "counts": false,
+      "dirs": [
+        "<files>/Root/Sub",
+        "<files>/Root/Sub"
+      ],
+      "options": {
+        "recursive": true
+      }
+    }
+  ],
+  "results": [
+    {
+      "groups": [
+        {
+          "dir": "<fixtures>/ts-port/folder-scan/files/Root",
+          "hasSubdirs": true,
+          "label": "Root",
+          "paths": [
+            "<fixtures>/ts-port/folder-scan/files/Root/a.wav",
+            "<fixtures>/ts-port/folder-scan/files/Root/b.MP3"
+          ]
+        }
+      ],
+      "rejected": [],
+      "totalFiles": 2,
+      "truncated": false
+    },
+    {
+      "groups": [
+        {
+          "dir": "<fixtures>/ts-port/folder-scan/files/Root",
+          "hasSubdirs": true,
+          "label": "Root",
+          "paths": [
+            "<fixtures>/ts-port/folder-scan/files/Root/a.wav",
+            "<fixtures>/ts-port/folder-scan/files/Root/b.MP3"
+          ]
+        },
+        {
+          "dir": "<fixtures>/ts-port/folder-scan/files/Root/Alpha",
+          "hasSubdirs": false,
+          "label": "Root/Alpha",
+          "paths": [
+            "<fixtures>/ts-port/folder-scan/files/Root/Alpha/x.ogg"
+          ]
+        },
+        {
+          "dir": "<fixtures>/ts-port/folder-scan/files/Root/beta",
+          "hasSubdirs": false,
+          "label": "Root/beta",
+          "paths": [
+            "<fixtures>/ts-port/folder-scan/files/Root/beta/b.wav"
+          ]
+        },
+        {
+          "dir": "<fixtures>/ts-port/folder-scan/files/Root/Empty",
+          "hasSubdirs": false,
+          "label": "Root/Empty",
+          "paths": []
+        },
+        {
+          "dir": "<fixtures>/ts-port/folder-scan/files/Root/Sub",
+          "hasSubdirs": true,
+          "label": "Root/Sub",
+          "paths": [
+            "<fixtures>/ts-port/folder-scan/files/Root/Sub/c.flac"
+          ]
+        },
+        {
+          "dir": "<fixtures>/ts-port/folder-scan/files/Root/Sub/Deep",
+          "hasSubdirs": false,
+          "label": "Root/Sub/Deep",
+          "paths": [
+            "<fixtures>/ts-port/folder-scan/files/Root/Sub/Deep/d.wav"
+          ]
+        },
+        {
+          "dir": "<fixtures>/ts-port/folder-scan/files/Root/zeta",
+          "hasSubdirs": false,
+          "label": "Root/zeta",
+          "paths": [
+            "<fixtures>/ts-port/folder-scan/files/Root/zeta/z.mkv"
+          ]
+        }
+      ],
+      "rejected": [],
+      "totalFiles": 7,
+      "truncated": false
+    },
+    {
+      "groups": [
+        {
+          "dir": "<fixtures>/ts-port/folder-scan/files/Root",
+          "hasSubdirs": true,
+          "label": "Root",
+          "paths": [
+            "<fixtures>/ts-port/folder-scan/files/Root/.hidden.wav",
+            "<fixtures>/ts-port/folder-scan/files/Root/a.wav",
+            "<fixtures>/ts-port/folder-scan/files/Root/b.MP3"
+          ]
+        },
+        {
+          "dir": "<fixtures>/ts-port/folder-scan/files/Root/.dotdir",
+          "hasSubdirs": false,
+          "label": "Root/.dotdir",
+          "paths": [
+            "<fixtures>/ts-port/folder-scan/files/Root/.dotdir/f.wav"
+          ]
+        },
+        {
+          "dir": "<fixtures>/ts-port/folder-scan/files/Root/Alpha",
+          "hasSubdirs": false,
+          "label": "Root/Alpha",
+          "paths": [
+            "<fixtures>/ts-port/folder-scan/files/Root/Alpha/x.ogg"
+          ]
+        },
+        {
+          "dir": "<fixtures>/ts-port/folder-scan/files/Root/beta",
+          "hasSubdirs": false,
+          "label": "Root/beta",
+          "paths": [
+            "<fixtures>/ts-port/folder-scan/files/Root/beta/b.wav"
+          ]
+        },
+        {
+          "dir": "<fixtures>/ts-port/folder-scan/files/Root/Empty",
+          "hasSubdirs": false,
+          "label": "Root/Empty",
+          "paths": []
+        },
+        {
+          "dir": "<fixtures>/ts-port/folder-scan/files/Root/Sub",
+          "hasSubdirs": true,
+          "label": "Root/Sub",
+          "paths": [
+            "<fixtures>/ts-port/folder-scan/files/Root/Sub/c.flac"
+          ]
+        },
+        {
+          "dir": "<fixtures>/ts-port/folder-scan/files/Root/Sub/.secret",
+          "hasSubdirs": false,
+          "label": "Root/Sub/.secret",
+          "paths": [
+            "<fixtures>/ts-port/folder-scan/files/Root/Sub/.secret/e.wav"
+          ]
+        },
+        {
+          "dir": "<fixtures>/ts-port/folder-scan/files/Root/Sub/Deep",
+          "hasSubdirs": false,
+          "label": "Root/Sub/Deep",
+          "paths": [
+            "<fixtures>/ts-port/folder-scan/files/Root/Sub/Deep/d.wav"
+          ]
+        },
+        {
+          "dir": "<fixtures>/ts-port/folder-scan/files/Root/zeta",
+          "hasSubdirs": false,
+          "label": "Root/zeta",
+          "paths": [
+            "<fixtures>/ts-port/folder-scan/files/Root/zeta/z.mkv"
+          ]
+        }
+      ],
+      "rejected": [],
+      "totalFiles": 10,
+      "truncated": false
+    },
+    {
+      "groups": [
+        {
+          "dir": "<fixtures>/ts-port/folder-scan/files/Many",
+          "hasSubdirs": true,
+          "label": "Many",
+          "paths": 2
+        }
+      ],
+      "rejected": [],
+      "totalFiles": 2,
+      "truncated": true
+    },
+    {
+      "groups": [
+        {
+          "dir": "<fixtures>/ts-port/folder-scan/files/Many",
+          "hasSubdirs": true,
+          "label": "Many",
+          "paths": 1
+        }
+      ],
+      "rejected": [],
+      "totalFiles": 1,
+      "truncated": true
+    },
+    {
+      "groups": [
+        {
+          "dir": "<fixtures>/ts-port/folder-scan/files/Many",
+          "hasSubdirs": true,
+          "label": "Many",
+          "paths": [
+            "<fixtures>/ts-port/folder-scan/files/Many/1.wav",
+            "<fixtures>/ts-port/folder-scan/files/Many/2.wav",
+            "<fixtures>/ts-port/folder-scan/files/Many/3.wav"
+          ]
+        },
+        {
+          "dir": "<fixtures>/ts-port/folder-scan/files/Many/In",
+          "hasSubdirs": false,
+          "label": "Many/In",
+          "paths": [
+            "<fixtures>/ts-port/folder-scan/files/Many/In/4.wav"
+          ]
+        }
+      ],
+      "rejected": [],
+      "totalFiles": 4,
+      "truncated": false
+    },
+    {
+      "groups": [
+        {
+          "dir": "<fixtures>/ts-port/folder-scan/files/Root/Sub",
+          "hasSubdirs": true,
+          "label": "Sub",
+          "paths": [
+            "<fixtures>/ts-port/folder-scan/files/Root/Sub/c.flac"
+          ]
+        }
+      ],
+      "rejected": [
+        {
+          "path": "computer://",
+          "reason": "virtual_path"
+        },
+        {
+          "path": "<fixtures>/ts-port/folder-scan/files/missing",
+          "reason": "not_found"
+        },
+        {
+          "path": "<fixtures>/ts-port/folder-scan/files/Root/a.wav",
+          "reason": "not_a_directory"
+        },
+        {
+          "path": "/",
+          "reason": "drive_root"
+        }
+      ],
+      "totalFiles": 1,
+      "truncated": false
+    },
+    {
+      "groups": [
+        {
+          "dir": "<fixtures>/ts-port/folder-scan/files/Root/Sub",
+          "hasSubdirs": true,
+          "label": "Sub",
+          "paths": [
+            "<fixtures>/ts-port/folder-scan/files/Root/Sub/c.flac"
+          ]
+        },
+        {
+          "dir": "<fixtures>/ts-port/folder-scan/files/Root/Sub/Deep",
+          "hasSubdirs": false,
+          "label": "Sub/Deep",
+          "paths": [
+            "<fixtures>/ts-port/folder-scan/files/Root/Sub/Deep/d.wav"
+          ]
+        },
+        {
+          "dir": "<fixtures>/ts-port/folder-scan/files/Root/Sub",
+          "hasSubdirs": true,
+          "label": "Sub",
+          "paths": [
+            "<fixtures>/ts-port/folder-scan/files/Root/Sub/c.flac"
+          ]
+        },
+        {
+          "dir": "<fixtures>/ts-port/folder-scan/files/Root/Sub/Deep",
+          "hasSubdirs": false,
+          "label": "Sub/Deep",
+          "paths": [
+            "<fixtures>/ts-port/folder-scan/files/Root/Sub/Deep/d.wav"
+          ]
+        }
+      ],
+      "rejected": [],
+      "totalFiles": 4,
+      "truncated": false
+    }
+  ],
+  "tree": [
+    "Root/a.wav",
+    "Root/b.MP3",
+    "Root/notes.txt",
+    "Root/.hidden.wav",
+    "Root/noext",
+    "Root/Sub/c.flac",
+    "Root/Sub/Deep/d.wav",
+    "Root/Sub/.secret/e.wav",
+    "Root/Empty/",
+    "Root/zeta/z.mkv",
+    "Root/Alpha/x.ogg",
+    "Root/Alpha/y.txt",
+    "Root/beta/b.wav",
+    "Root/.dotdir/f.wav",
+    "Many/1.wav",
+    "Many/2.wav",
+    "Many/3.wav",
+    "Many/In/4.wav"
+  ]
+}
