@@ -18,6 +18,11 @@ import type {
     TrackParamsState,
     UserStretchAlgorithm,
 } from "../serde/kernelSchema.gen.ts";
+import {
+    applyPolicyToClips,
+    type ChannelImportPolicy,
+    DEFAULT_CHANNEL_IMPORT_POLICY,
+} from "../kernel/channelPolicy.ts";
 import type { RippleMode } from "../kernel/clipMoves.ts";
 import { DEFAULT_FRAME_PERIOD_MS, defaultTimelineState } from "../kernel/defaults.ts";
 import {
@@ -83,6 +88,8 @@ export interface SessionSettings {
     reaperMidiImportPitchSource: boolean;
     /** `config::unvoiced_pitch_policy`: how unvoiced frames are filled in exported pitch. */
     unvoicedPitchPolicy: UnvoicedFill;
+    /** `ui.channelImportPolicy`: folding of fake-stereo sources on import. */
+    channelImportPolicy: ChannelImportPolicy;
 }
 
 export const DEFAULT_SESSION_SETTINGS: SessionSettings = {
@@ -96,6 +103,7 @@ export const DEFAULT_SESSION_SETTINGS: SessionSettings = {
     splitTransition: DEFAULT_SPLIT_TRANSITION_SETTINGS,
     reaperMidiImportPitchSource: true,
     unvoicedPitchPolicy: "bridge",
+    channelImportPolicy: DEFAULT_CHANNEL_IMPORT_POLICY,
 };
 
 /** The parts of the machine the session talks to. */
@@ -130,8 +138,8 @@ export interface SessionHost {
      */
     vocalShifterClipboardDir?: string;
     /**
-     * `channel_policy::apply_policy_to_clips`: the import channel policy on freshly imported
-     * clips (it decodes audio). Returns how many takes it rewrote.
+     * Overrides the port of `channel_policy::apply_policy_to_clips` (`Session.applyChannelPolicy`),
+     * e.g. to let the native kernel decode. Returns how many takes it rewrote.
      */
     applyChannelPolicy?(clips: Clip[]): Promise<number>;
     /** The system code page's encoding label (VocalShifter text); Shift-JIS when absent. */
@@ -184,6 +192,15 @@ export class Session {
     constructor(host: SessionHost, settings: Partial<SessionSettings> = {}) {
         this.host = host;
         this.settings = { ...DEFAULT_SESSION_SETTINGS, ...settings };
+    }
+
+    /**
+     * `channel_policy::apply_policy_to_clips`: the import channel policy on freshly imported
+     * clips without channel authority (it decodes audio). Returns how many takes changed mode.
+     */
+    async applyChannelPolicy(clips: Clip[]): Promise<number> {
+        if (this.host.applyChannelPolicy !== undefined) return this.host.applyChannelPolicy(clips);
+        return applyPolicyToClips({ fs: this.host.fs }, clips, this.settings.channelImportPolicy);
     }
 
     now(): number {

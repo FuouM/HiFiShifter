@@ -1,0 +1,2377 @@
+{
+  "script": [
+    {
+      "op": "sig",
+      "opts": {}
+    },
+    {
+      "op": "sig",
+      "opts": {
+        "containerBudgetSec": 1000000000.0,
+        "tolerance": 2.0,
+        "windowCount": 300,
+        "windowSec": 0.01
+      }
+    },
+    {
+      "op": "sig",
+      "opts": {
+        "containerBudgetSec": "-inf",
+        "tolerance": "inf",
+        "windowCount": 0,
+        "windowSec": "NaN"
+      }
+    },
+    {
+      "op": "sig",
+      "opts": {
+        "containerBudgetSec": 30.0,
+        "tolerance": 0.001,
+        "windowSec": 0.3
+      }
+    },
+    {
+      "op": "quantize",
+      "regions": [
+        null,
+        [
+          0.0005,
+          1.2345
+        ],
+        [
+          -0.0005,
+          -0.0025
+        ],
+        [
+          "NaN",
+          "inf"
+        ]
+      ]
+    },
+    {
+      "file": "fake16.wav",
+      "op": "verdicts",
+      "opts": {},
+      "regions": [
+        null,
+        [
+          0.1,
+          0.2
+        ],
+        [
+          0.3,
+          0.5
+        ],
+        [
+          5.9,
+          7.0
+        ],
+        [
+          -1.0,
+          0.5
+        ],
+        [
+          0.5,
+          0.4
+        ],
+        [
+          0.0,
+          0.0
+        ]
+      ]
+    },
+    {
+      "file": "true16.wav",
+      "op": "verdicts",
+      "opts": {},
+      "regions": [
+        null,
+        [
+          0.1,
+          0.2
+        ],
+        [
+          0.3,
+          0.5
+        ],
+        [
+          5.9,
+          7.0
+        ],
+        [
+          -1.0,
+          0.5
+        ],
+        [
+          0.5,
+          0.4
+        ],
+        [
+          0.0,
+          0.0
+        ]
+      ]
+    },
+    {
+      "file": "near24.wav",
+      "op": "verdicts",
+      "opts": {},
+      "regions": [
+        null
+      ]
+    },
+    {
+      "file": "near24.wav",
+      "op": "verdicts",
+      "opts": {
+        "tolerance": 0.001
+      },
+      "regions": [
+        null
+      ]
+    },
+    {
+      "file": "burst16.wav",
+      "op": "verdicts",
+      "opts": {},
+      "regions": [
+        null,
+        [
+          0.1,
+          0.2
+        ],
+        [
+          0.3,
+          0.5
+        ],
+        [
+          5.9,
+          7.0
+        ],
+        [
+          -1.0,
+          0.5
+        ],
+        [
+          0.5,
+          0.4
+        ],
+        [
+          0.0,
+          0.0
+        ]
+      ]
+    },
+    {
+      "file": "burst16.wav",
+      "op": "verdicts",
+      "opts": {
+        "windowCount": 0
+      },
+      "regions": [
+        null,
+        [
+          0.3,
+          0.5
+        ]
+      ]
+    },
+    {
+      "file": "burst16.wav",
+      "op": "verdicts",
+      "opts": {
+        "windowCount": 1
+      },
+      "regions": [
+        null
+      ]
+    },
+    {
+      "file": "burst16.wav",
+      "op": "verdicts",
+      "opts": {
+        "windowCount": 256,
+        "windowSec": 0.01
+      },
+      "regions": [
+        null
+      ]
+    },
+    {
+      "file": "burst16.wav",
+      "op": "verdicts",
+      "opts": {
+        "windowCount": 256,
+        "windowSec": 0.01
+      },
+      "regions": [
+        [
+          0.0,
+          0.0625
+        ]
+      ]
+    },
+    {
+      "file": "fake32.wav",
+      "op": "verdicts",
+      "opts": {},
+      "regions": [
+        null,
+        [
+          0.25,
+          0.75
+        ]
+      ]
+    },
+    {
+      "file": "truef32.wav",
+      "op": "verdicts",
+      "opts": {
+        "tolerance": 0.0
+      },
+      "regions": [
+        null
+      ]
+    },
+    {
+      "file": "truef32.wav",
+      "op": "verdicts",
+      "opts": {
+        "tolerance": 1.0
+      },
+      "regions": [
+        null
+      ]
+    },
+    {
+      "file": "badf16.wav",
+      "op": "verdicts",
+      "opts": {},
+      "regions": [
+        null
+      ]
+    },
+    {
+      "file": "mono16.wav",
+      "op": "verdicts",
+      "opts": {},
+      "regions": [
+        null
+      ]
+    },
+    {
+      "file": "three16.wav",
+      "op": "verdicts",
+      "opts": {},
+      "regions": [
+        null
+      ]
+    },
+    {
+      "file": "ext24.wav",
+      "op": "verdicts",
+      "opts": {},
+      "regions": [
+        null
+      ]
+    },
+    {
+      "file": "list16.wav",
+      "op": "verdicts",
+      "opts": {},
+      "regions": [
+        null
+      ]
+    },
+    {
+      "file": "empty16.wav",
+      "op": "verdicts",
+      "opts": {},
+      "regions": [
+        null
+      ]
+    },
+    {
+      "file": "missing.wav",
+      "op": "verdicts",
+      "opts": {},
+      "regions": [
+        null
+      ]
+    },
+    {
+      "file": "fake8.wav",
+      "op": "verdicts",
+      "opts": {},
+      "regions": [
+        null,
+        [
+          0.2,
+          0.9
+        ]
+      ]
+    },
+    {
+      "file": "fake8.wav",
+      "op": "verdicts",
+      "opts": {
+        "containerBudgetSec": 0.5
+      },
+      "regions": [
+        null
+      ]
+    },
+    {
+      "file": "fake8.wav",
+      "op": "verdicts",
+      "opts": {
+        "windowCount": 0
+      },
+      "regions": [
+        null
+      ]
+    },
+    {
+      "file": "mono8.wav",
+      "op": "verdicts",
+      "opts": {},
+      "regions": [
+        null
+      ]
+    },
+    {
+      "op": "scan",
+      "opts": {},
+      "requests": [
+        {
+          "channels": 2,
+          "file": "fake16.wav",
+          "region": null
+        },
+        {
+          "channels": null,
+          "file": "fake16.wav",
+          "region": [
+            0.1,
+            0.4
+          ]
+        },
+        {
+          "channels": 0,
+          "file": "fake16.wav",
+          "region": [
+            0.1,
+            0.4
+          ]
+        },
+        {
+          "channels": null,
+          "file": "true16.wav",
+          "region": null
+        },
+        {
+          "channels": null,
+          "file": "mono16.wav",
+          "region": null
+        },
+        {
+          "channels": 1,
+          "file": "mono16.wav",
+          "region": null
+        },
+        {
+          "channels": 2,
+          "file": null,
+          "region": null
+        },
+        {
+          "channels": null,
+          "file": "missing.wav",
+          "region": null
+        },
+        {
+          "channels": 2,
+          "file": "missing.wav",
+          "region": null
+        },
+        {
+          "channels": 2,
+          "file": "burst16.wav",
+          "region": null
+        },
+        {
+          "channels": 2,
+          "file": "burst16.wav",
+          "region": [
+            0.3,
+            0.5
+          ]
+        },
+        {
+          "channels": 2,
+          "file": "burst16.wav",
+          "region": [
+            0.0,
+            0.0
+          ]
+        },
+        {
+          "channels": 2,
+          "file": "burst16.wav",
+          "region": null
+        },
+        {
+          "channels": null,
+          "file": "fake8.wav",
+          "region": null
+        }
+      ]
+    },
+    {
+      "op": "scan",
+      "opts": {
+        "windowCount": 0
+      },
+      "requests": [
+        {
+          "channels": 2,
+          "file": "fake16.wav",
+          "region": null
+        },
+        {
+          "channels": null,
+          "file": "fake16.wav",
+          "region": [
+            0.1,
+            0.4
+          ]
+        },
+        {
+          "channels": 0,
+          "file": "fake16.wav",
+          "region": [
+            0.1,
+            0.4
+          ]
+        },
+        {
+          "channels": null,
+          "file": "true16.wav",
+          "region": null
+        },
+        {
+          "channels": null,
+          "file": "mono16.wav",
+          "region": null
+        },
+        {
+          "channels": 1,
+          "file": "mono16.wav",
+          "region": null
+        },
+        {
+          "channels": 2,
+          "file": null,
+          "region": null
+        },
+        {
+          "channels": null,
+          "file": "missing.wav",
+          "region": null
+        },
+        {
+          "channels": 2,
+          "file": "missing.wav",
+          "region": null
+        },
+        {
+          "channels": 2,
+          "file": "burst16.wav",
+          "region": null
+        },
+        {
+          "channels": 2,
+          "file": "burst16.wav",
+          "region": [
+            0.3,
+            0.5
+          ]
+        },
+        {
+          "channels": 2,
+          "file": "burst16.wav",
+          "region": [
+            0.0,
+            0.0
+          ]
+        },
+        {
+          "channels": 2,
+          "file": "burst16.wav",
+          "region": null
+        },
+        {
+          "channels": null,
+          "file": "fake8.wav",
+          "region": null
+        }
+      ]
+    },
+    {
+      "op": "grouped",
+      "policy": {},
+      "requests": [
+        {
+          "channels": 2,
+          "file": "fake16.wav",
+          "region": null
+        },
+        {
+          "channels": null,
+          "file": "fake16.wav",
+          "region": [
+            0.1,
+            0.4
+          ]
+        },
+        {
+          "channels": 0,
+          "file": "fake16.wav",
+          "region": [
+            0.1,
+            0.4
+          ]
+        },
+        {
+          "channels": null,
+          "file": "true16.wav",
+          "region": null
+        },
+        {
+          "channels": null,
+          "file": "mono16.wav",
+          "region": null
+        },
+        {
+          "channels": 1,
+          "file": "mono16.wav",
+          "region": null
+        },
+        {
+          "channels": 2,
+          "file": null,
+          "region": null
+        },
+        {
+          "channels": null,
+          "file": "missing.wav",
+          "region": null
+        },
+        {
+          "channels": 2,
+          "file": "missing.wav",
+          "region": null
+        },
+        {
+          "channels": 2,
+          "file": "burst16.wav",
+          "region": null
+        },
+        {
+          "channels": 2,
+          "file": "burst16.wav",
+          "region": [
+            0.3,
+            0.5
+          ]
+        },
+        {
+          "channels": 2,
+          "file": "burst16.wav",
+          "region": [
+            0.0,
+            0.0
+          ]
+        },
+        {
+          "channels": 2,
+          "file": "burst16.wav",
+          "region": null
+        },
+        {
+          "channels": null,
+          "file": "fake8.wav",
+          "region": null
+        }
+      ]
+    },
+    {
+      "op": "grouped",
+      "policy": {
+        "mode": "alwaysMono",
+        "monoTargetMode": 3
+      },
+      "requests": [
+        {
+          "channels": 2,
+          "file": "fake16.wav",
+          "region": null
+        },
+        {
+          "channels": null,
+          "file": "fake16.wav",
+          "region": [
+            0.1,
+            0.4
+          ]
+        },
+        {
+          "channels": 0,
+          "file": "fake16.wav",
+          "region": [
+            0.1,
+            0.4
+          ]
+        },
+        {
+          "channels": null,
+          "file": "true16.wav",
+          "region": null
+        },
+        {
+          "channels": null,
+          "file": "mono16.wav",
+          "region": null
+        },
+        {
+          "channels": 1,
+          "file": "mono16.wav",
+          "region": null
+        },
+        {
+          "channels": 2,
+          "file": null,
+          "region": null
+        },
+        {
+          "channels": null,
+          "file": "missing.wav",
+          "region": null
+        },
+        {
+          "channels": 2,
+          "file": "missing.wav",
+          "region": null
+        },
+        {
+          "channels": 2,
+          "file": "burst16.wav",
+          "region": null
+        },
+        {
+          "channels": 2,
+          "file": "burst16.wav",
+          "region": [
+            0.3,
+            0.5
+          ]
+        },
+        {
+          "channels": 2,
+          "file": "burst16.wav",
+          "region": [
+            0.0,
+            0.0
+          ]
+        },
+        {
+          "channels": 2,
+          "file": "burst16.wav",
+          "region": null
+        },
+        {
+          "channels": null,
+          "file": "fake8.wav",
+          "region": null
+        }
+      ]
+    },
+    {
+      "op": "grouped",
+      "policy": {
+        "mode": "off"
+      },
+      "requests": [
+        {
+          "channels": 2,
+          "file": "fake16.wav",
+          "region": null
+        },
+        {
+          "channels": null,
+          "file": "fake16.wav",
+          "region": [
+            0.1,
+            0.4
+          ]
+        },
+        {
+          "channels": 0,
+          "file": "fake16.wav",
+          "region": [
+            0.1,
+            0.4
+          ]
+        },
+        {
+          "channels": null,
+          "file": "true16.wav",
+          "region": null
+        },
+        {
+          "channels": null,
+          "file": "mono16.wav",
+          "region": null
+        },
+        {
+          "channels": 1,
+          "file": "mono16.wav",
+          "region": null
+        },
+        {
+          "channels": 2,
+          "file": null,
+          "region": null
+        },
+        {
+          "channels": null,
+          "file": "missing.wav",
+          "region": null
+        },
+        {
+          "channels": 2,
+          "file": "missing.wav",
+          "region": null
+        },
+        {
+          "channels": 2,
+          "file": "burst16.wav",
+          "region": null
+        },
+        {
+          "channels": 2,
+          "file": "burst16.wav",
+          "region": [
+            0.3,
+            0.5
+          ]
+        },
+        {
+          "channels": 2,
+          "file": "burst16.wav",
+          "region": [
+            0.0,
+            0.0
+          ]
+        },
+        {
+          "channels": 2,
+          "file": "burst16.wav",
+          "region": null
+        },
+        {
+          "channels": null,
+          "file": "fake8.wav",
+          "region": null
+        }
+      ]
+    },
+    {
+      "op": "grouped",
+      "policy": {
+        "mode": "bogus",
+        "monoTargetMode": 9,
+        "windowCount": 0
+      },
+      "requests": [
+        {
+          "channels": 2,
+          "file": "fake16.wav",
+          "region": null
+        },
+        {
+          "channels": null,
+          "file": "fake16.wav",
+          "region": [
+            0.1,
+            0.4
+          ]
+        },
+        {
+          "channels": 0,
+          "file": "fake16.wav",
+          "region": [
+            0.1,
+            0.4
+          ]
+        },
+        {
+          "channels": null,
+          "file": "true16.wav",
+          "region": null
+        },
+        {
+          "channels": null,
+          "file": "mono16.wav",
+          "region": null
+        },
+        {
+          "channels": 1,
+          "file": "mono16.wav",
+          "region": null
+        },
+        {
+          "channels": 2,
+          "file": null,
+          "region": null
+        },
+        {
+          "channels": null,
+          "file": "missing.wav",
+          "region": null
+        },
+        {
+          "channels": 2,
+          "file": "missing.wav",
+          "region": null
+        },
+        {
+          "channels": 2,
+          "file": "burst16.wav",
+          "region": null
+        },
+        {
+          "channels": 2,
+          "file": "burst16.wav",
+          "region": [
+            0.3,
+            0.5
+          ]
+        },
+        {
+          "channels": 2,
+          "file": "burst16.wav",
+          "region": [
+            0.0,
+            0.0
+          ]
+        },
+        {
+          "channels": 2,
+          "file": "burst16.wav",
+          "region": null
+        },
+        {
+          "channels": null,
+          "file": "fake8.wav",
+          "region": null
+        }
+      ]
+    },
+    {
+      "op": "takes",
+      "policy": {},
+      "takes": [
+        {
+          "channels": 2,
+          "end": 1.0,
+          "file": "fake16.wav",
+          "fingerprint": "12345678901234567890",
+          "mode": 0,
+          "start": 0.0
+        },
+        {
+          "channels": null,
+          "end": 0.6,
+          "file": "true16.wav",
+          "fingerprint": null,
+          "mode": 0,
+          "start": 0.2
+        },
+        {
+          "channels": null,
+          "end": 0.5,
+          "file": "fake16.wav",
+          "fingerprint": null,
+          "mode": 1,
+          "start": 0.5
+        },
+        {
+          "channels": 1,
+          "end": 1.0,
+          "file": "mono16.wav",
+          "fingerprint": null,
+          "mode": 0,
+          "start": 0.0
+        },
+        {
+          "channels": null,
+          "end": 1.0,
+          "file": null,
+          "fingerprint": null,
+          "mode": 0,
+          "start": 0.0
+        },
+        {
+          "channels": null,
+          "end": 1.0,
+          "file": "missing.wav",
+          "fingerprint": null,
+          "mode": 0,
+          "start": 0.0
+        },
+        {
+          "channels": 2,
+          "end": 6.0,
+          "file": "burst16.wav",
+          "fingerprint": null,
+          "mode": 2,
+          "start": 0.0
+        }
+      ]
+    },
+    {
+      "op": "takes",
+      "policy": {
+        "mode": "alwaysMono",
+        "monoTargetMode": 4
+      },
+      "takes": [
+        {
+          "channels": 2,
+          "end": 1.0,
+          "file": "fake16.wav",
+          "fingerprint": "12345678901234567890",
+          "mode": 0,
+          "start": 0.0
+        },
+        {
+          "channels": null,
+          "end": 0.6,
+          "file": "true16.wav",
+          "fingerprint": null,
+          "mode": 0,
+          "start": 0.2
+        },
+        {
+          "channels": null,
+          "end": 0.5,
+          "file": "fake16.wav",
+          "fingerprint": null,
+          "mode": 1,
+          "start": 0.5
+        },
+        {
+          "channels": 1,
+          "end": 1.0,
+          "file": "mono16.wav",
+          "fingerprint": null,
+          "mode": 0,
+          "start": 0.0
+        },
+        {
+          "channels": null,
+          "end": 1.0,
+          "file": null,
+          "fingerprint": null,
+          "mode": 0,
+          "start": 0.0
+        },
+        {
+          "channels": null,
+          "end": 1.0,
+          "file": "missing.wav",
+          "fingerprint": null,
+          "mode": 0,
+          "start": 0.0
+        },
+        {
+          "channels": 2,
+          "end": 6.0,
+          "file": "burst16.wav",
+          "fingerprint": null,
+          "mode": 2,
+          "start": 0.0
+        }
+      ]
+    },
+    {
+      "op": "takes",
+      "policy": {
+        "mode": "off"
+      },
+      "takes": [
+        {
+          "channels": 2,
+          "end": 1.0,
+          "file": "fake16.wav",
+          "fingerprint": "12345678901234567890",
+          "mode": 0,
+          "start": 0.0
+        },
+        {
+          "channels": null,
+          "end": 0.6,
+          "file": "true16.wav",
+          "fingerprint": null,
+          "mode": 0,
+          "start": 0.2
+        },
+        {
+          "channels": null,
+          "end": 0.5,
+          "file": "fake16.wav",
+          "fingerprint": null,
+          "mode": 1,
+          "start": 0.5
+        },
+        {
+          "channels": 1,
+          "end": 1.0,
+          "file": "mono16.wav",
+          "fingerprint": null,
+          "mode": 0,
+          "start": 0.0
+        },
+        {
+          "channels": null,
+          "end": 1.0,
+          "file": null,
+          "fingerprint": null,
+          "mode": 0,
+          "start": 0.0
+        },
+        {
+          "channels": null,
+          "end": 1.0,
+          "file": "missing.wav",
+          "fingerprint": null,
+          "mode": 0,
+          "start": 0.0
+        },
+        {
+          "channels": 2,
+          "end": 6.0,
+          "file": "burst16.wav",
+          "fingerprint": null,
+          "mode": 2,
+          "start": 0.0
+        }
+      ]
+    },
+    {
+      "op": "takes",
+      "policy": {
+        "tolerance": "NaN",
+        "windowCount": 0
+      },
+      "takes": [
+        {
+          "channels": 2,
+          "end": 1.0,
+          "file": "fake16.wav",
+          "fingerprint": "12345678901234567890",
+          "mode": 0,
+          "start": 0.0
+        },
+        {
+          "channels": null,
+          "end": 0.6,
+          "file": "true16.wav",
+          "fingerprint": null,
+          "mode": 0,
+          "start": 0.2
+        },
+        {
+          "channels": null,
+          "end": 0.5,
+          "file": "fake16.wav",
+          "fingerprint": null,
+          "mode": 1,
+          "start": 0.5
+        },
+        {
+          "channels": 1,
+          "end": 1.0,
+          "file": "mono16.wav",
+          "fingerprint": null,
+          "mode": 0,
+          "start": 0.0
+        },
+        {
+          "channels": null,
+          "end": 1.0,
+          "file": null,
+          "fingerprint": null,
+          "mode": 0,
+          "start": 0.0
+        },
+        {
+          "channels": null,
+          "end": 1.0,
+          "file": "missing.wav",
+          "fingerprint": null,
+          "mode": 0,
+          "start": 0.0
+        },
+        {
+          "channels": 2,
+          "end": 6.0,
+          "file": "burst16.wav",
+          "fingerprint": null,
+          "mode": 2,
+          "start": 0.0
+        }
+      ]
+    }
+  ],
+  "trace": [
+    {
+      "normalized": [
+        0.25,
+        12,
+        0.009999999776482582,
+        1800.0
+      ],
+      "sig": "15814786815805823004"
+    },
+    {
+      "normalized": [
+        0.05,
+        256,
+        1.0,
+        1800.0
+      ],
+      "sig": "1293417581089051826"
+    },
+    {
+      "normalized": [
+        0.25,
+        0,
+        0.009999999776482582,
+        1800.0
+      ],
+      "sig": "15345491570788575288"
+    },
+    {
+      "normalized": [
+        0.3,
+        12,
+        0.0010000000474974513,
+        30.0
+      ],
+      "sig": "11540929179720363571"
+    },
+    [
+      null,
+      [
+        1,
+        1235
+      ],
+      [
+        -1,
+        -3
+      ],
+      [
+        0,
+        0
+      ]
+    ],
+    [
+      [
+        "fake_stereo",
+        24000,
+        0,
+        0.0
+      ],
+      [
+        "fake_stereo",
+        800,
+        0,
+        0.0
+      ],
+      [
+        "fake_stereo",
+        1600,
+        0,
+        0.0
+      ],
+      [
+        "unknown",
+        0,
+        0,
+        0.0
+      ],
+      [
+        "fake_stereo",
+        24000,
+        0,
+        0.0
+      ],
+      [
+        "unknown",
+        0,
+        0,
+        0.0
+      ],
+      [
+        "unknown",
+        0,
+        0,
+        0.0
+      ]
+    ],
+    [
+      [
+        "true_stereo",
+        24000,
+        23582,
+        0.9529709815979004
+      ],
+      [
+        "true_stereo",
+        800,
+        786,
+        0.9529709815979004
+      ],
+      [
+        "true_stereo",
+        1600,
+        1572,
+        0.9529709815979004
+      ],
+      [
+        "unknown",
+        0,
+        0,
+        0.0
+      ],
+      [
+        "true_stereo",
+        24000,
+        23576,
+        0.9529709815979004
+      ],
+      [
+        "unknown",
+        0,
+        0,
+        0.0
+      ],
+      [
+        "unknown",
+        0,
+        0,
+        0.0
+      ]
+    ],
+    [
+      [
+        "fake_stereo",
+        24000,
+        0,
+        0.004000067710876465
+      ]
+    ],
+    [
+      [
+        "true_stereo",
+        24000,
+        20140,
+        0.004000067710876465
+      ]
+    ],
+    [
+      [
+        "fake_stereo",
+        24000,
+        0,
+        0.0
+      ],
+      [
+        "fake_stereo",
+        800,
+        0,
+        0.0
+      ],
+      [
+        "true_stereo",
+        1600,
+        500,
+        0.3000274896621704
+      ],
+      [
+        "fake_stereo",
+        800,
+        0,
+        0.0
+      ],
+      [
+        "true_stereo",
+        24000,
+        2316,
+        0.3000274896621704
+      ],
+      [
+        "unknown",
+        0,
+        0,
+        0.0
+      ],
+      [
+        "unknown",
+        0,
+        0,
+        0.0
+      ]
+    ],
+    [
+      [
+        "true_stereo",
+        48000,
+        500,
+        0.3000274896621704
+      ],
+      [
+        "true_stereo",
+        1600,
+        500,
+        0.3000274896621704
+      ]
+    ],
+    [
+      [
+        "true_stereo",
+        48000,
+        500,
+        0.3000274896621704
+      ]
+    ],
+    [
+      [
+        "true_stereo",
+        102400,
+        1066,
+        0.3000274896621704
+      ]
+    ],
+    [
+      [
+        "fake_stereo",
+        40400,
+        0,
+        0.0
+      ]
+    ],
+    [
+      [
+        "fake_stereo",
+        24000,
+        0,
+        0.0
+      ],
+      [
+        "fake_stereo",
+        24000,
+        0,
+        0.0
+      ]
+    ],
+    [
+      [
+        "true_stereo",
+        24000,
+        23999,
+        0.25
+      ]
+    ],
+    [
+      [
+        "fake_stereo",
+        24000,
+        0,
+        0.25
+      ]
+    ],
+    [
+      [
+        "unknown",
+        0,
+        0,
+        0.0
+      ]
+    ],
+    [
+      [
+        "mono",
+        0,
+        0,
+        0.0
+      ]
+    ],
+    [
+      [
+        "fake_stereo",
+        24000,
+        0,
+        0.0
+      ]
+    ],
+    [
+      [
+        "fake_stereo",
+        24000,
+        0,
+        0.0
+      ]
+    ],
+    [
+      [
+        "fake_stereo",
+        24000,
+        0,
+        0.0
+      ]
+    ],
+    [
+      [
+        "unknown",
+        0,
+        0,
+        0.0
+      ]
+    ],
+    [
+      [
+        "unknown",
+        0,
+        0,
+        0.0
+      ]
+    ],
+    [
+      [
+        "fake_stereo",
+        24000,
+        0,
+        0.0
+      ],
+      [
+        "fake_stereo",
+        24000,
+        0,
+        0.0
+      ]
+    ],
+    [
+      [
+        "unknown",
+        0,
+        0,
+        0.0
+      ]
+    ],
+    [
+      [
+        "fake_stereo",
+        8000,
+        0,
+        0.0
+      ]
+    ],
+    [
+      [
+        "mono",
+        0,
+        0,
+        0.0
+      ]
+    ],
+    [
+      "fakeStereo",
+      "fakeStereo",
+      "fakeStereo",
+      "trueStereo",
+      "mono",
+      "mono",
+      "noSource",
+      "pending",
+      "pending",
+      "fakeStereo",
+      "trueStereo",
+      "fakeStereo",
+      "fakeStereo",
+      "fakeStereo"
+    ],
+    [
+      "fakeStereo",
+      "fakeStereo",
+      "fakeStereo",
+      "trueStereo",
+      "mono",
+      "mono",
+      "noSource",
+      "pending",
+      "pending",
+      "trueStereo",
+      "trueStereo",
+      "trueStereo",
+      "trueStereo",
+      "fakeStereo"
+    ],
+    [
+      {
+        "mode": 2,
+        "record": [
+          0,
+          2,
+          null,
+          null,
+          "14198183662927937582",
+          null
+        ]
+      },
+      {
+        "mode": 2,
+        "record": [
+          0,
+          2,
+          null,
+          null,
+          "14198183662927937582",
+          [
+            100,
+            400
+          ]
+        ]
+      },
+      {
+        "mode": 2,
+        "record": [
+          0,
+          2,
+          null,
+          null,
+          "14198183662927937582",
+          [
+            100,
+            400
+          ]
+        ]
+      },
+      {
+        "mode": null,
+        "record": [
+          0,
+          1,
+          null,
+          null,
+          "14198183662927937582",
+          null
+        ]
+      },
+      {
+        "mode": null,
+        "record": [
+          0,
+          0,
+          null,
+          null,
+          "14198183662927937582",
+          null
+        ]
+      },
+      {
+        "mode": null,
+        "record": [
+          0,
+          0,
+          null,
+          null,
+          "14198183662927937582",
+          null
+        ]
+      },
+      {
+        "mode": null,
+        "record": null
+      },
+      {
+        "mode": null,
+        "record": [
+          0,
+          3,
+          null,
+          null,
+          "14198183662927937582",
+          null
+        ]
+      },
+      {
+        "mode": null,
+        "record": [
+          0,
+          3,
+          null,
+          null,
+          "14198183662927937582",
+          null
+        ]
+      },
+      {
+        "mode": 2,
+        "record": [
+          0,
+          2,
+          null,
+          null,
+          "14198183662927937582",
+          null
+        ]
+      },
+      {
+        "mode": null,
+        "record": [
+          0,
+          1,
+          null,
+          null,
+          "14198183662927937582",
+          [
+            300,
+            500
+          ]
+        ]
+      },
+      {
+        "mode": 2,
+        "record": [
+          0,
+          2,
+          null,
+          null,
+          "14198183662927937582",
+          [
+            0,
+            0
+          ]
+        ]
+      },
+      {
+        "mode": 2,
+        "record": [
+          0,
+          2,
+          null,
+          null,
+          "14198183662927937582",
+          null
+        ]
+      },
+      {
+        "mode": 2,
+        "record": [
+          0,
+          2,
+          null,
+          null,
+          "14198183662927937582",
+          null
+        ]
+      }
+    ],
+    [
+      {
+        "mode": 3,
+        "record": [
+          0,
+          5,
+          null,
+          null,
+          "14198183662927937582",
+          null
+        ]
+      },
+      {
+        "mode": 3,
+        "record": [
+          0,
+          5,
+          null,
+          null,
+          "14198183662927937582",
+          [
+            100,
+            400
+          ]
+        ]
+      },
+      {
+        "mode": 3,
+        "record": [
+          0,
+          5,
+          null,
+          null,
+          "14198183662927937582",
+          [
+            100,
+            400
+          ]
+        ]
+      },
+      {
+        "mode": 3,
+        "record": [
+          0,
+          5,
+          null,
+          null,
+          "14198183662927937582",
+          null
+        ]
+      },
+      {
+        "mode": 3,
+        "record": [
+          0,
+          5,
+          null,
+          null,
+          "14198183662927937582",
+          null
+        ]
+      },
+      {
+        "mode": 3,
+        "record": [
+          0,
+          5,
+          null,
+          null,
+          "14198183662927937582",
+          null
+        ]
+      },
+      {
+        "mode": null,
+        "record": null
+      },
+      {
+        "mode": 3,
+        "record": [
+          0,
+          5,
+          null,
+          null,
+          "14198183662927937582",
+          null
+        ]
+      },
+      {
+        "mode": 3,
+        "record": [
+          0,
+          5,
+          null,
+          null,
+          "14198183662927937582",
+          null
+        ]
+      },
+      {
+        "mode": 3,
+        "record": [
+          0,
+          5,
+          null,
+          null,
+          "14198183662927937582",
+          null
+        ]
+      },
+      {
+        "mode": 3,
+        "record": [
+          0,
+          5,
+          null,
+          null,
+          "14198183662927937582",
+          [
+            300,
+            500
+          ]
+        ]
+      },
+      {
+        "mode": 3,
+        "record": [
+          0,
+          5,
+          null,
+          null,
+          "14198183662927937582",
+          [
+            0,
+            0
+          ]
+        ]
+      },
+      {
+        "mode": 3,
+        "record": [
+          0,
+          5,
+          null,
+          null,
+          "14198183662927937582",
+          null
+        ]
+      },
+      {
+        "mode": 3,
+        "record": [
+          0,
+          5,
+          null,
+          null,
+          "14198183662927937582",
+          null
+        ]
+      }
+    ],
+    [
+      {
+        "mode": null,
+        "record": null
+      },
+      {
+        "mode": null,
+        "record": null
+      },
+      {
+        "mode": null,
+        "record": null
+      },
+      {
+        "mode": null,
+        "record": null
+      },
+      {
+        "mode": null,
+        "record": null
+      },
+      {
+        "mode": null,
+        "record": null
+      },
+      {
+        "mode": null,
+        "record": null
+      },
+      {
+        "mode": null,
+        "record": null
+      },
+      {
+        "mode": null,
+        "record": null
+      },
+      {
+        "mode": null,
+        "record": null
+      },
+      {
+        "mode": null,
+        "record": null
+      },
+      {
+        "mode": null,
+        "record": null
+      },
+      {
+        "mode": null,
+        "record": null
+      },
+      {
+        "mode": null,
+        "record": null
+      }
+    ],
+    [
+      {
+        "mode": 2,
+        "record": [
+          0,
+          2,
+          null,
+          null,
+          "16782117864303432842",
+          null
+        ]
+      },
+      {
+        "mode": 2,
+        "record": [
+          0,
+          2,
+          null,
+          null,
+          "16782117864303432842",
+          [
+            100,
+            400
+          ]
+        ]
+      },
+      {
+        "mode": 2,
+        "record": [
+          0,
+          2,
+          null,
+          null,
+          "16782117864303432842",
+          [
+            100,
+            400
+          ]
+        ]
+      },
+      {
+        "mode": null,
+        "record": [
+          0,
+          1,
+          null,
+          null,
+          "16782117864303432842",
+          null
+        ]
+      },
+      {
+        "mode": null,
+        "record": [
+          0,
+          0,
+          null,
+          null,
+          "16782117864303432842",
+          null
+        ]
+      },
+      {
+        "mode": null,
+        "record": [
+          0,
+          0,
+          null,
+          null,
+          "16782117864303432842",
+          null
+        ]
+      },
+      {
+        "mode": null,
+        "record": null
+      },
+      {
+        "mode": null,
+        "record": [
+          0,
+          3,
+          null,
+          null,
+          "16782117864303432842",
+          null
+        ]
+      },
+      {
+        "mode": null,
+        "record": [
+          0,
+          3,
+          null,
+          null,
+          "16782117864303432842",
+          null
+        ]
+      },
+      {
+        "mode": null,
+        "record": [
+          0,
+          1,
+          null,
+          null,
+          "16782117864303432842",
+          null
+        ]
+      },
+      {
+        "mode": null,
+        "record": [
+          0,
+          1,
+          null,
+          null,
+          "16782117864303432842",
+          [
+            300,
+            500
+          ]
+        ]
+      },
+      {
+        "mode": null,
+        "record": [
+          0,
+          1,
+          null,
+          null,
+          "16782117864303432842",
+          [
+            0,
+            0
+          ]
+        ]
+      },
+      {
+        "mode": null,
+        "record": [
+          0,
+          1,
+          null,
+          null,
+          "16782117864303432842",
+          null
+        ]
+      },
+      {
+        "mode": 2,
+        "record": [
+          0,
+          2,
+          null,
+          null,
+          "16782117864303432842",
+          null
+        ]
+      }
+    ],
+    {
+      "changed": 2,
+      "takes": [
+        [
+          2,
+          [
+            0,
+            2,
+            null,
+            "12345678901234567890",
+            "15814786815805823004",
+            [
+              0,
+              1000
+            ]
+          ]
+        ],
+        [
+          0,
+          [
+            0,
+            1,
+            null,
+            null,
+            "15814786815805823004",
+            [
+              200,
+              600
+            ]
+          ]
+        ],
+        [
+          2,
+          [
+            0,
+            2,
+            null,
+            null,
+            "15814786815805823004",
+            null
+          ]
+        ],
+        [
+          0,
+          [
+            0,
+            0,
+            null,
+            null,
+            "15814786815805823004",
+            [
+              0,
+              1000
+            ]
+          ]
+        ],
+        [
+          0,
+          null
+        ],
+        [
+          0,
+          [
+            0,
+            3,
+            null,
+            null,
+            "15814786815805823004",
+            [
+              0,
+              1000
+            ]
+          ]
+        ],
+        [
+          2,
+          [
+            0,
+            2,
+            null,
+            null,
+            "15814786815805823004",
+            [
+              0,
+              6000
+            ]
+          ]
+        ]
+      ]
+    },
+    {
+      "changed": 4,
+      "takes": [
+        [
+          4,
+          [
+            0,
+            5,
+            null,
+            "12345678901234567890",
+            "15814786815805823004",
+            [
+              0,
+              1000
+            ]
+          ]
+        ],
+        [
+          4,
+          [
+            0,
+            5,
+            null,
+            null,
+            "15814786815805823004",
+            [
+              200,
+              600
+            ]
+          ]
+        ],
+        [
+          4,
+          [
+            0,
+            5,
+            null,
+            null,
+            "15814786815805823004",
+            null
+          ]
+        ],
+        [
+          0,
+          [
+            0,
+            0,
+            null,
+            null,
+            "15814786815805823004",
+            [
+              0,
+              1000
+            ]
+          ]
+        ],
+        [
+          0,
+          null
+        ],
+        [
+          0,
+          [
+            0,
+            3,
+            null,
+            null,
+            "15814786815805823004",
+            [
+              0,
+              1000
+            ]
+          ]
+        ],
+        [
+          4,
+          [
+            0,
+            5,
+            null,
+            null,
+            "15814786815805823004",
+            [
+              0,
+              6000
+            ]
+          ]
+        ]
+      ]
+    },
+    {
+      "changed": 0,
+      "takes": [
+        [
+          0,
+          null
+        ],
+        [
+          0,
+          null
+        ],
+        [
+          1,
+          null
+        ],
+        [
+          0,
+          null
+        ],
+        [
+          0,
+          null
+        ],
+        [
+          0,
+          null
+        ],
+        [
+          2,
+          null
+        ]
+      ]
+    },
+    {
+      "changed": 2,
+      "takes": [
+        [
+          2,
+          [
+            0,
+            2,
+            null,
+            "12345678901234567890",
+            "15345491570788575288",
+            [
+              0,
+              1000
+            ]
+          ]
+        ],
+        [
+          0,
+          [
+            0,
+            1,
+            null,
+            null,
+            "15345491570788575288",
+            [
+              200,
+              600
+            ]
+          ]
+        ],
+        [
+          2,
+          [
+            0,
+            2,
+            null,
+            null,
+            "15345491570788575288",
+            null
+          ]
+        ],
+        [
+          0,
+          [
+            0,
+            0,
+            null,
+            null,
+            "15345491570788575288",
+            [
+              0,
+              1000
+            ]
+          ]
+        ],
+        [
+          0,
+          null
+        ],
+        [
+          0,
+          [
+            0,
+            3,
+            null,
+            null,
+            "15345491570788575288",
+            [
+              0,
+              1000
+            ]
+          ]
+        ],
+        [
+          2,
+          [
+            0,
+            1,
+            null,
+            null,
+            "15345491570788575288",
+            [
+              0,
+              6000
+            ]
+          ]
+        ]
+      ]
+    }
+  ]
+}

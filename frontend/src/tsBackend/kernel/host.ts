@@ -4,6 +4,7 @@
  * backend receives a `HostFs` instead (Tauri, browser or in-memory for tests).
  */
 
+import type { ReadAudioWindows } from "./stereoDetect.ts";
 import type { AudioHeader, WavInfo } from "./wavHeader.ts";
 
 export type PathFlavor = "posix" | "windows";
@@ -33,6 +34,12 @@ export interface HostFs {
      * `.wav`, else the media probe); `null` when the file can't be read.
      */
     audioInfo?(path: string, previewPoints: number): Promise<WavInfo | null>;
+    /**
+     * `media::visit_media_audio_windows{,_by_seek}`: decoded PCM windows of a non-WAV
+     * container, for fake-stereo detection (`stereoDetect.ts`). Without it such sources stay
+     * undecided.
+     */
+    readAudioWindows?: ReadAudioWindows;
     /** Channel count from the audio header (`try_read_audio_header_only`), if known. */
     audioChannels?(path: string): Promise<number | null>;
     /** `app_paths::remap_legacy_app_path`: an old app-data path moved by a layout migration. */
