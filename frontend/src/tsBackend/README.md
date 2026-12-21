@@ -61,6 +61,7 @@ f32 fields hold `Math.fround` values and f32 arithmetic is rounded once per oper
 | `ts_port_reaper_import.rs`                                     | `fixtures/ts-port/reaper-import.json` (inputs in `fixtures/ts-port/reaper/`) | `kernel/interchange/reaper/import.parity.test.ts`              |
 | `ts_port_reaper_export.rs`                                     | `fixtures/ts-port/reaper-export-trace.json`                                  | `kernel/interchange/reaper/export.parity.test.ts`              |
 | `ts_port_interchange_merge.rs`                                 | `fixtures/ts-port/interchange-merge-trace.json`                              | `kernel/interchange/merge.parity.test.ts`                      |
+| `ts_port_midi_import.rs`                                       | `fixtures/ts-port/midi-import.json` (inputs in `fixtures/ts-port/midi/`)     | `kernel/midiImport.parity.test.ts`                             |
 
 Regenerate fixtures after an intended change: `HFS_UPDATE_TS_PORT_FIXTURES=1` for the Rust
 test and for `projectFile.golden.test.ts`, `HFS_UPDATE_PROJECT_GOLDENS=1` for the project
