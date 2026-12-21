@@ -17,7 +17,13 @@ use hifishifter_kernel::project::{
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
-const FIXTURES: [&str; 4] = ["v3-flat", "v5-takes", "v7-takes", "v8-current"];
+const FIXTURES: [&str; 5] = [
+    "v3-flat",
+    "v4-midi-legacy",
+    "v5-takes",
+    "v7-takes",
+    "v8-current",
+];
 
 fn fixtures_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/projects")
@@ -208,6 +214,45 @@ fn finalizing_an_opened_timeline_again_changes_nothing() {
             snapshot(&refinalized, &missing_again),
             snapshot(&opened, &missing),
             "{name}: a second finalize must not migrate again"
+        );
+    }
+}
+
+/// Projects saved by the TypeScript port (`frontend/src/tsBackend`, see
+/// docs/plans/2026-12-20-ts-port.md) open in the kernel exactly like the kernel's own saves.
+/// `fixtures/ts-port/ts-saved-projects.json` holds the `.hfs` bytes the TS port writes for
+/// each fixture after one open (written by `projectFile.golden.test.ts` with
+/// `HFS_UPDATE_TS_PORT_FIXTURES=1`); each must reopen to `<fixture>.resaved.json`.
+/// The folder the TS test pretends the fixtures live in (`DIR` in projectFile.golden.test.ts).
+const TS_PORT_FIXTURE_DIR: &str = "/hfs/fixtures/projects";
+
+#[test]
+fn projects_saved_by_the_ts_port_reopen_to_the_resaved_golden() {
+    use base64::Engine as _;
+    pin_process_settings();
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/ts-port/ts-saved-projects.json");
+    let saved: serde_json::Map<String, Value> =
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(saved.len(), FIXTURES.len(), "one TS save per fixture");
+    for name in FIXTURES {
+        let b64 = saved[name].as_str().unwrap();
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(b64)
+            .unwrap();
+        let (pf, missing) = open(&bytes, &project_path(name, "hfs"));
+        // The TS test saves from a pretend folder; media paths it stored absolute embed it.
+        let rendered = format!(
+            "{}\n",
+            serde_json::to_string_pretty(&snapshot(&pf, &missing)).unwrap()
+        )
+        .replace(TS_PORT_FIXTURE_DIR, "<fixtures>");
+        let golden =
+            std::fs::read_to_string(fixtures_dir().join(format!("{name}.resaved.json"))).unwrap();
+        assert_eq!(
+            golden.replace("\r\n", "\n"),
+            rendered,
+            "{name}: the kernel reads the TS port's save differently from its own"
         );
     }
 }

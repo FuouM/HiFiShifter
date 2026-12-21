@@ -1,0 +1,46 @@
+# TypeScript backend
+
+The standalone app's backend, ported from Rust to TypeScript. Plan, decisions and stages:
+[`docs/plans/2026-12-20-ts-port.md`](../../../docs/plans/2026-12-20-ts-port.md). The DSP stays
+Rust, compiled to WebAssembly (`backend/hifishifter-dsp-wasm`); everything else moves here and
+is checked against the Rust kernel on shared fixtures.
+
+## Layout
+
+| Folder            | Mirrors                          | Contents                                                                                                                                                                                                                                                                                                                            |
+| ----------------- | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `serde/`          | serde + the kernel's types       | Generated schema of every kernel type the backend reads or writes (`kernelSchema.gen.ts`, interfaces in `kernelTypes.gen.ts`), readers for JSON and MessagePack (`wire.ts`), the schema-driven reader/writer (`codec.ts`), writers with serde_json / rmp-serde output (`ser.ts`), the hand-written serde impls (`manualCodecs.ts`). |
+| `kernel/`         | `backend/hifishifter-kernel/src` | Model operations, one file per Rust module (`clip.ts` = `state/model/clip.rs` ...). Function names follow the Rust methods in camelCase.                                                                                                                                                                                            |
+| `kernel/project/` | `src/project/`                   | Project file load, version migrations, save preparation, media paths.                                                                                                                                                                                                                                                               |
+
+The kernel reaches the machine through `HostFs` (`kernel/host.ts`): file metadata and bytes,
+and the platform's path rules (`PathOps`, Rust `std::path` semantics for POSIX and Windows).
+`memoryFs.ts` is the in-memory implementation used by tests.
+
+## Values
+
+Kernel values are plain objects keyed by Rust field names (`clip.source_start_sec`), typed by
+the interfaces in `kernelTypes.gen.ts`. `Option<T>` is `T | null`; unit enum variants are the
+Rust variant name (`"NsfHifiganOnnx"`), other variants `{ variant, ... }`; `HashMap` /
+`BTreeMap` are plain objects, sets are `Set`s. Numbers keep Rust's widths where it matters:
+f32 fields hold `Math.fround` values and f32 arithmetic is rounded once per operator
+(`kernel/numeric.ts`); 64-bit hashes are `bigint`.
+
+## Keeping parity
+
+- Generated schema: after changing a serde type in the kernel, run
+  `python3 scripts/ts-port/gen_kernel_schema.py`. The fast gate `check-ts-port-schema.py`
+  fails while it is stale. A type with a hand-written serde impl or `Default` must be listed
+  in the script's tables and implemented in `serde/manualCodecs.ts`.
+- Fixtures: each stage has a Rust test that pins JSON fixtures and a vitest file here that must
+  produce the same bytes.
+
+| Rust test (`backend/hifishifter-kernel/tests/`)                | Fixture                                                            | TS test                                                        |
+| -------------------------------------------------------------- | ------------------------------------------------------------------ | -------------------------------------------------------------- |
+| `ts_port_serde.rs`                                             | `fixtures/ts-port/serde-samples.json`                              | `serde/serdeSamples.parity.test.ts`, `kernel/midiTake.test.ts` |
+| `project_file_golden.rs`                                       | `fixtures/projects/*.{opened,resaved}.json`                        | `kernel/project/projectFile.golden.test.ts`                    |
+| `project_file_golden.rs` (`projects_saved_by_the_ts_port_...`) | `fixtures/ts-port/ts-saved-projects.json` (written by the TS test) | same                                                           |
+
+Regenerate fixtures after an intended change: `HFS_UPDATE_TS_PORT_FIXTURES=1` for the Rust
+test and for `projectFile.golden.test.ts`, `HFS_UPDATE_PROJECT_GOLDENS=1` for the project
+goldens.

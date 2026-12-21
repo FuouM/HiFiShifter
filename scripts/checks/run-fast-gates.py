@@ -32,6 +32,7 @@ STATIC_GATES = [
     ("Source UTF-8 integrity gate", "check-utf8.py"),
     ("SoundTouch CMake generator gate", "check-soundtouch-generator.py"),
     ("Rust test-skip registry gate", "check-test-skips.py"),
+    ("TS port kernel schema gate", "check-ts-port-schema.py"),
 ]
 
 
