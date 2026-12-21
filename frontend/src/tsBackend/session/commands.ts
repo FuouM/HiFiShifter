@@ -50,6 +50,7 @@ import * as clipCreate from "./clipCreateCommands.ts";
 import * as appSettings from "./settingsCommands.ts";
 import * as media from "./mediaTakeCommands.ts";
 import * as pitchRef from "./pitchReferenceCommands.ts";
+import { scanAndConvertFakeStereo } from "./channelScanCommands.ts";
 import type { Session } from "./session.ts";
 
 export type { CommandArgs } from "./args.ts";
@@ -213,6 +214,7 @@ export const COMMAND_HANDLERS: Record<string, CommandHandler> = {
     convert_clips_to_pitch_reference: async (s, args) =>
         timeline(await pitchRef.convertClipsToPitchReferenceCommand(s, args)),
     update_pitch_reference: (s, args) => timeline(pitchRef.updatePitchReferenceCommand(s, args)),
+    scan_and_convert_fake_stereo: (s, args) => scanAndConvertFakeStereo(s, args),
 
     // Settings (stage G).
     get_ui_settings: (s) => appSettings.getUiSettings(s),

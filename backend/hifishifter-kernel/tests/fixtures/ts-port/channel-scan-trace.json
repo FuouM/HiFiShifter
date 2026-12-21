@@ -1,0 +1,1002 @@
+{
+  "script": [
+    {
+      "files": {
+        "ext.wav": "ext24.wav",
+        "fake.wav": "fake16.wav",
+        "float.wav": "truef32.wav",
+        "mono.wav": "mono16.wav",
+        "three.wav": "three16.wav",
+        "true.wav": "true16.wav"
+      },
+      "op": "files"
+    },
+    {
+      "lengthSec": 1.0,
+      "name": "Fake",
+      "op": "add",
+      "sourcePath": "<media>/fake.wav",
+      "startSec": 10.0,
+      "trackId": "track_ref"
+    },
+    {
+      "lengthSec": 1.0,
+      "name": "True",
+      "op": "add",
+      "sourcePath": "<media>/true.wav",
+      "startSec": 12.0,
+      "trackId": "track_vox"
+    },
+    {
+      "lengthSec": 0.5,
+      "name": "Mono",
+      "op": "add",
+      "sourcePath": "<media>/mono.wav",
+      "startSec": 14.0,
+      "trackId": "track_vox"
+    },
+    {
+      "lengthSec": 1.0,
+      "name": "Ext",
+      "op": "add",
+      "sourcePath": "<media>/ext.wav",
+      "startSec": 16.0,
+      "trackId": "track_orphan"
+    },
+    {
+      "lengthSec": 1.0,
+      "name": "Three",
+      "op": "add",
+      "sourcePath": "<media>/three.wav",
+      "startSec": 18.0,
+      "trackId": "track_ref"
+    },
+    {
+      "channels": 2,
+      "clip": "clip#1",
+      "name": "true take",
+      "op": "take",
+      "sourcePath": "<media>/true.wav"
+    },
+    {
+      "clip": "clip#2",
+      "name": "fake take",
+      "op": "take",
+      "sourcePath": "<media>/fake.wav"
+    },
+    {
+      "channels": 2,
+      "clip": "clip#3",
+      "name": "missing take",
+      "op": "take",
+      "sourcePath": "<media>/gone.wav"
+    },
+    {
+      "dryRun": true,
+      "op": "scan"
+    },
+    {
+      "clipIds": [
+        "clip#1",
+        "clip_audio",
+        "no_such"
+      ],
+      "op": "scan"
+    },
+    {
+      "mode": "off",
+      "monoTargetMode": 3,
+      "op": "policy"
+    },
+    {
+      "clip": "clip#4",
+      "op": "seal",
+      "record": {
+        "chosenMode": 0,
+        "origin": 1,
+        "policySig": 0,
+        "verdict": 4
+      },
+      "take": 0
+    },
+    {
+      "clipIds": [
+        "clip#4",
+        "clip#2",
+        "clip#5"
+      ],
+      "op": "scan"
+    },
+    {
+      "clipIds": [],
+      "op": "scan"
+    },
+    {
+      "mode": "smart",
+      "monoTargetMode": 2,
+      "op": "policy"
+    },
+    {
+      "clip": "clip#1",
+      "op": "flatten"
+    },
+    {
+      "clipIds": [
+        "clip#1"
+      ],
+      "op": "scan"
+    },
+    {
+      "op": "scan"
+    },
+    {
+      "lengthSec": 1.0,
+      "name": "Float",
+      "op": "add",
+      "sourcePath": "<media>/float.wav",
+      "startSec": 20.0,
+      "trackId": "track_vox"
+    },
+    {
+      "lengthSec": 1.0,
+      "name": "Fake 2",
+      "op": "add",
+      "sourcePath": "<media>/fake.wav",
+      "startSec": 22.0,
+      "trackId": "track_vox2"
+    },
+    {
+      "clip": "clip#7",
+      "op": "seal",
+      "record": {
+        "chosenMode": 1,
+        "origin": 1,
+        "policySig": 0,
+        "verdict": 4
+      },
+      "take": 0
+    },
+    {
+      "op": "background"
+    },
+    {
+      "op": "background"
+    },
+    {
+      "mode": "off",
+      "op": "policy"
+    },
+    {
+      "lengthSec": 1.0,
+      "name": "Late",
+      "op": "add",
+      "sourcePath": "<media>/ext.wav",
+      "startSec": 24.0,
+      "trackId": "track_vox"
+    },
+    {
+      "op": "background"
+    }
+  ],
+  "trace": [
+    {
+      "result": null,
+      "state_blake3": "900e746192de7d23e90e3a6616d92fb01aec975dc79739539ac1a07bc61fae52",
+      "summary": {
+        "clips": [
+          "clip_ref mode=0 takes=[clip_ref_take_1:0:]",
+          "clip_bend mode=0 takes=[take_bend:0:, take_pure:0:]",
+          "clip_follow mode=0 takes=[take_follow:0:]",
+          "clip_audio mode=0 takes=[take_a:0:, take_b:0:]",
+          "clip_loop mode=0 takes=[take_loop:0:]",
+          "clip_collapsed mode=0 takes=[take_c:0:]"
+        ]
+      }
+    },
+    {
+      "result": {
+        "clip": "clip#1"
+      },
+      "state_blake3": "975df35d9165f2af95c977ef1d8eeeac7eaafc8463be5b2ab975113d26e099f0",
+      "summary": {
+        "clips": [
+          "clip_ref mode=0 takes=[clip_ref_take_1:0:]",
+          "clip_bend mode=0 takes=[take_bend:0:, take_pure:0:]",
+          "clip_follow mode=0 takes=[take_follow:0:]",
+          "clip_audio mode=0 takes=[take_a:0:, take_b:0:]",
+          "clip_loop mode=0 takes=[take_loop:0:]",
+          "clip_collapsed mode=0 takes=[take_c:0:]",
+          "clip#1 mode=0 takes=[clip#1_take_1:0:]"
+        ]
+      }
+    },
+    {
+      "result": {
+        "clip": "clip#2"
+      },
+      "state_blake3": "e3c4bda5f36d9363a6c51f4ec8d49d300ba54481b285ca35ea4758c975043889",
+      "summary": {
+        "clips": [
+          "clip_ref mode=0 takes=[clip_ref_take_1:0:]",
+          "clip_bend mode=0 takes=[take_bend:0:, take_pure:0:]",
+          "clip_follow mode=0 takes=[take_follow:0:]",
+          "clip_audio mode=0 takes=[take_a:0:, take_b:0:]",
+          "clip_loop mode=0 takes=[take_loop:0:]",
+          "clip_collapsed mode=0 takes=[take_c:0:]",
+          "clip#1 mode=0 takes=[clip#1_take_1:0:]",
+          "clip#2 mode=0 takes=[clip#2_take_1:0:]"
+        ]
+      }
+    },
+    {
+      "result": {
+        "clip": "clip#3"
+      },
+      "state_blake3": "2cc57582bb7d445bc667dfeee26f92a338c3dafd928545cd1df05a7b6d00f3a1",
+      "summary": {
+        "clips": [
+          "clip_ref mode=0 takes=[clip_ref_take_1:0:]",
+          "clip_bend mode=0 takes=[take_bend:0:, take_pure:0:]",
+          "clip_follow mode=0 takes=[take_follow:0:]",
+          "clip_audio mode=0 takes=[take_a:0:, take_b:0:]",
+          "clip_loop mode=0 takes=[take_loop:0:]",
+          "clip_collapsed mode=0 takes=[take_c:0:]",
+          "clip#1 mode=0 takes=[clip#1_take_1:0:]",
+          "clip#2 mode=0 takes=[clip#2_take_1:0:]",
+          "clip#3 mode=0 takes=[clip#3_take_1:0:]"
+        ]
+      }
+    },
+    {
+      "result": {
+        "clip": "clip#4"
+      },
+      "state_blake3": "a5ff9a58fdea64e94ca8739ec5dd156510d5f9d0bb0b436b9acce39f544d2c07",
+      "summary": {
+        "clips": [
+          "clip_ref mode=0 takes=[clip_ref_take_1:0:]",
+          "clip_bend mode=0 takes=[take_bend:0:, take_pure:0:]",
+          "clip_follow mode=0 takes=[take_follow:0:]",
+          "clip_audio mode=0 takes=[take_a:0:, take_b:0:]",
+          "clip_loop mode=0 takes=[take_loop:0:]",
+          "clip_collapsed mode=0 takes=[take_c:0:]",
+          "clip#1 mode=0 takes=[clip#1_take_1:0:]",
+          "clip#2 mode=0 takes=[clip#2_take_1:0:]",
+          "clip#3 mode=0 takes=[clip#3_take_1:0:]",
+          "clip#4 mode=0 takes=[clip#4_take_1:0:]"
+        ]
+      }
+    },
+    {
+      "result": {
+        "clip": "clip#5"
+      },
+      "state_blake3": "7744937f274cf3a5fad925a880279e556e859b5941608780cb4d247247724767",
+      "summary": {
+        "clips": [
+          "clip_ref mode=0 takes=[clip_ref_take_1:0:]",
+          "clip_bend mode=0 takes=[take_bend:0:, take_pure:0:]",
+          "clip_follow mode=0 takes=[take_follow:0:]",
+          "clip_audio mode=0 takes=[take_a:0:, take_b:0:]",
+          "clip_loop mode=0 takes=[take_loop:0:]",
+          "clip_collapsed mode=0 takes=[take_c:0:]",
+          "clip#1 mode=0 takes=[clip#1_take_1:0:]",
+          "clip#2 mode=0 takes=[clip#2_take_1:0:]",
+          "clip#3 mode=0 takes=[clip#3_take_1:0:]",
+          "clip#4 mode=0 takes=[clip#4_take_1:0:]",
+          "clip#5 mode=0 takes=[clip#5_take_1:0:]"
+        ]
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "752fc72357b4c02c4710592a95d267f56a4e509020bde524fb40d5eec21da3c1",
+      "summary": {
+        "clips": [
+          "clip_ref mode=0 takes=[clip_ref_take_1:0:]",
+          "clip_bend mode=0 takes=[take_bend:0:, take_pure:0:]",
+          "clip_follow mode=0 takes=[take_follow:0:]",
+          "clip_audio mode=0 takes=[take_a:0:, take_b:0:]",
+          "clip_loop mode=0 takes=[take_loop:0:]",
+          "clip_collapsed mode=0 takes=[take_c:0:]",
+          "clip#1 mode=0 takes=[clip#1_take_1:0:, clip#1_take_2:0:]",
+          "clip#2 mode=0 takes=[clip#2_take_1:0:]",
+          "clip#3 mode=0 takes=[clip#3_take_1:0:]",
+          "clip#4 mode=0 takes=[clip#4_take_1:0:]",
+          "clip#5 mode=0 takes=[clip#5_take_1:0:]"
+        ]
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "8c1d63b3a5ff8c0505b29de15153de39087dba15090157bb23ade7a1243f291c",
+      "summary": {
+        "clips": [
+          "clip_ref mode=0 takes=[clip_ref_take_1:0:]",
+          "clip_bend mode=0 takes=[take_bend:0:, take_pure:0:]",
+          "clip_follow mode=0 takes=[take_follow:0:]",
+          "clip_audio mode=0 takes=[take_a:0:, take_b:0:]",
+          "clip_loop mode=0 takes=[take_loop:0:]",
+          "clip_collapsed mode=0 takes=[take_c:0:]",
+          "clip#1 mode=0 takes=[clip#1_take_1:0:, clip#1_take_2:0:]",
+          "clip#2 mode=0 takes=[clip#2_take_1:0:, clip#2_take_2:0:]",
+          "clip#3 mode=0 takes=[clip#3_take_1:0:]",
+          "clip#4 mode=0 takes=[clip#4_take_1:0:]",
+          "clip#5 mode=0 takes=[clip#5_take_1:0:]"
+        ]
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "4d90a50b16ca22d3af5342a87df8d133a0276d97621567bbd4cfe34251207002",
+      "summary": {
+        "clips": [
+          "clip_ref mode=0 takes=[clip_ref_take_1:0:]",
+          "clip_bend mode=0 takes=[take_bend:0:, take_pure:0:]",
+          "clip_follow mode=0 takes=[take_follow:0:]",
+          "clip_audio mode=0 takes=[take_a:0:, take_b:0:]",
+          "clip_loop mode=0 takes=[take_loop:0:]",
+          "clip_collapsed mode=0 takes=[take_c:0:]",
+          "clip#1 mode=0 takes=[clip#1_take_1:0:, clip#1_take_2:0:]",
+          "clip#2 mode=0 takes=[clip#2_take_1:0:, clip#2_take_2:0:]",
+          "clip#3 mode=0 takes=[clip#3_take_1:0:, clip#3_take_2:0:]",
+          "clip#4 mode=0 takes=[clip#4_take_1:0:]",
+          "clip#5 mode=0 takes=[clip#5_take_1:0:]"
+        ]
+      }
+    },
+    {
+      "result": {
+        "checkpointed": false,
+        "payload": {
+          "converted": 4,
+          "eligibility": {
+            "matched_clips": 11,
+            "overrode_user_seal": 0,
+            "project_clips": 11,
+            "skipped_no_source": 4,
+            "skipped_user_seal": 0,
+            "takes_seen": 16
+          },
+          "entries": [
+            {
+              "clip_id": "clip_audio",
+              "name": "a.wav",
+              "take_id": "take_a",
+              "verdict": "pending"
+            },
+            {
+              "clip_id": "clip_audio",
+              "name": "b.wav",
+              "take_id": "take_b",
+              "verdict": "pending"
+            },
+            {
+              "clip_id": "clip_loop",
+              "name": "loop.wav",
+              "take_id": "take_loop",
+              "verdict": "pending"
+            },
+            {
+              "clip_id": "clip_collapsed",
+              "name": "c.wav",
+              "take_id": "take_c",
+              "verdict": "pending"
+            },
+            {
+              "clip_id": "clip#1",
+              "name": "Fake",
+              "take_id": "clip#1_take_1",
+              "verdict": "fakeStereo"
+            },
+            {
+              "clip_id": "clip#1",
+              "max_abs_diff": 0.952971,
+              "name": "true take",
+              "take_id": "clip#1_take_2",
+              "verdict": "trueStereo",
+              "violating_ratio": 0.9825833333333334
+            },
+            {
+              "clip_id": "clip#2",
+              "max_abs_diff": 0.952971,
+              "name": "True",
+              "take_id": "clip#2_take_1",
+              "verdict": "trueStereo",
+              "violating_ratio": 0.9825833333333334
+            },
+            {
+              "clip_id": "clip#2",
+              "name": "fake take",
+              "take_id": "clip#2_take_2",
+              "verdict": "fakeStereo"
+            },
+            {
+              "clip_id": "clip#3",
+              "name": "Mono",
+              "take_id": "clip#3_take_1",
+              "verdict": "mono"
+            },
+            {
+              "clip_id": "clip#3",
+              "name": "missing take",
+              "take_id": "clip#3_take_2",
+              "verdict": "pending"
+            },
+            {
+              "clip_id": "clip#4",
+              "name": "Ext",
+              "take_id": "clip#4_take_1",
+              "verdict": "fakeStereo"
+            },
+            {
+              "clip_id": "clip#5",
+              "name": "Three",
+              "take_id": "clip#5_take_1",
+              "verdict": "fakeStereo"
+            }
+          ],
+          "ok": true,
+          "pending": 5,
+          "pending_files": [
+            "<fixtures>/projects/hfs-fixture-media/a.wav",
+            "<fixtures>/projects/hfs-fixture-media/b.wav",
+            "<fixtures>/projects/hfs-fixture-media/loop.wav",
+            "<fixtures>/projects/media/c.wav",
+            "<media>/gone.wav"
+          ],
+          "scanned": 12
+        },
+        "roots": []
+      },
+      "state_blake3": "4d90a50b16ca22d3af5342a87df8d133a0276d97621567bbd4cfe34251207002",
+      "summary": null
+    },
+    {
+      "result": {
+        "checkpointed": true,
+        "payload": {
+          "converted": 1,
+          "eligibility": {
+            "matched_clips": 2,
+            "overrode_user_seal": 0,
+            "project_clips": 11,
+            "skipped_no_source": 0,
+            "skipped_user_seal": 0,
+            "takes_seen": 4
+          },
+          "entries": [
+            {
+              "clip_id": "clip_audio",
+              "name": "a.wav",
+              "take_id": "take_a",
+              "verdict": "pending"
+            },
+            {
+              "clip_id": "clip_audio",
+              "name": "b.wav",
+              "take_id": "take_b",
+              "verdict": "pending"
+            },
+            {
+              "applied_mode": 2,
+              "clip_id": "clip#1",
+              "name": "Fake",
+              "take_id": "clip#1_take_1",
+              "verdict": "fakeStereo"
+            },
+            {
+              "clip_id": "clip#1",
+              "max_abs_diff": 0.952971,
+              "name": "true take",
+              "take_id": "clip#1_take_2",
+              "verdict": "trueStereo",
+              "violating_ratio": 0.9825833333333334
+            }
+          ],
+          "ok": true,
+          "pending": 2,
+          "pending_files": [
+            "<fixtures>/projects/hfs-fixture-media/a.wav",
+            "<fixtures>/projects/hfs-fixture-media/b.wav"
+          ],
+          "scanned": 4
+        },
+        "roots": [
+          "track_ref"
+        ]
+      },
+      "state_blake3": "721d77115778f11398c50b3ea8f8e1d5c65fedff94ff267e89c2838af0054a83",
+      "summary": {
+        "clips": [
+          "clip_ref mode=0 takes=[clip_ref_take_1:0:]",
+          "clip_bend mode=0 takes=[take_bend:0:, take_pure:0:]",
+          "clip_follow mode=0 takes=[take_follow:0:]",
+          "clip_audio mode=0 takes=[take_a:0:0/3/None, take_b:0:0/3/None]",
+          "clip_loop mode=0 takes=[take_loop:0:]",
+          "clip_collapsed mode=0 takes=[take_c:0:]",
+          "clip#1 mode=2 takes=[clip#1_take_1:2:0/2/None, clip#1_take_2:0:0/1/None]",
+          "clip#2 mode=0 takes=[clip#2_take_1:0:, clip#2_take_2:0:]",
+          "clip#3 mode=0 takes=[clip#3_take_1:0:, clip#3_take_2:0:]",
+          "clip#4 mode=0 takes=[clip#4_take_1:0:]",
+          "clip#5 mode=0 takes=[clip#5_take_1:0:]"
+        ]
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "721d77115778f11398c50b3ea8f8e1d5c65fedff94ff267e89c2838af0054a83",
+      "summary": null
+    },
+    {
+      "result": null,
+      "state_blake3": "1300a8d15d2f69ff68a7cc50f60698f058f3c3b43030d78602b799978b9d57f0",
+      "summary": {
+        "clips": [
+          "clip_ref mode=0 takes=[clip_ref_take_1:0:]",
+          "clip_bend mode=0 takes=[take_bend:0:, take_pure:0:]",
+          "clip_follow mode=0 takes=[take_follow:0:]",
+          "clip_audio mode=0 takes=[take_a:0:0/3/None, take_b:0:0/3/None]",
+          "clip_loop mode=0 takes=[take_loop:0:]",
+          "clip_collapsed mode=0 takes=[take_c:0:]",
+          "clip#1 mode=2 takes=[clip#1_take_1:2:0/2/None, clip#1_take_2:0:0/1/None]",
+          "clip#2 mode=0 takes=[clip#2_take_1:0:, clip#2_take_2:0:]",
+          "clip#3 mode=0 takes=[clip#3_take_1:0:, clip#3_take_2:0:]",
+          "clip#4 mode=0 takes=[clip#4_take_1:0:1/4/Some(0)]",
+          "clip#5 mode=0 takes=[clip#5_take_1:0:]"
+        ]
+      }
+    },
+    {
+      "result": {
+        "checkpointed": true,
+        "payload": {
+          "converted": 3,
+          "eligibility": {
+            "matched_clips": 3,
+            "overrode_user_seal": 1,
+            "project_clips": 11,
+            "skipped_no_source": 0,
+            "skipped_user_seal": 0,
+            "takes_seen": 4
+          },
+          "entries": [
+            {
+              "clip_id": "clip#2",
+              "max_abs_diff": 0.952971,
+              "name": "True",
+              "take_id": "clip#2_take_1",
+              "verdict": "trueStereo",
+              "violating_ratio": 0.9825833333333334
+            },
+            {
+              "applied_mode": 3,
+              "clip_id": "clip#2",
+              "name": "fake take",
+              "take_id": "clip#2_take_2",
+              "verdict": "fakeStereo"
+            },
+            {
+              "applied_mode": 3,
+              "clip_id": "clip#4",
+              "name": "Ext",
+              "take_id": "clip#4_take_1",
+              "verdict": "fakeStereo"
+            },
+            {
+              "applied_mode": 3,
+              "clip_id": "clip#5",
+              "name": "Three",
+              "take_id": "clip#5_take_1",
+              "verdict": "fakeStereo"
+            }
+          ],
+          "ok": true,
+          "pending": 0,
+          "scanned": 4
+        },
+        "roots": [
+          "track_orphan",
+          "track_ref"
+        ]
+      },
+      "state_blake3": "51fd86d2f86bf11f31b48cabd9f3f03896ed9ad1a1cc09b9c3881a24d6470347",
+      "summary": {
+        "clips": [
+          "clip_ref mode=0 takes=[clip_ref_take_1:0:]",
+          "clip_bend mode=0 takes=[take_bend:0:, take_pure:0:]",
+          "clip_follow mode=0 takes=[take_follow:0:]",
+          "clip_audio mode=0 takes=[take_a:0:0/3/None, take_b:0:0/3/None]",
+          "clip_loop mode=0 takes=[take_loop:0:]",
+          "clip_collapsed mode=0 takes=[take_c:0:]",
+          "clip#1 mode=2 takes=[clip#1_take_1:2:0/2/None, clip#1_take_2:0:0/1/None]",
+          "clip#2 mode=0 takes=[clip#2_take_1:0:0/1/None, clip#2_take_2:3:0/2/None]",
+          "clip#3 mode=0 takes=[clip#3_take_1:0:, clip#3_take_2:0:]",
+          "clip#4 mode=3 takes=[clip#4_take_1:3:0/2/None]",
+          "clip#5 mode=3 takes=[clip#5_take_1:3:0/2/None]"
+        ]
+      }
+    },
+    {
+      "result": {
+        "checkpointed": false,
+        "payload": {
+          "converted": 0,
+          "eligibility": {
+            "matched_clips": 0,
+            "overrode_user_seal": 0,
+            "project_clips": 11,
+            "skipped_no_source": 0,
+            "skipped_user_seal": 0,
+            "takes_seen": 0
+          },
+          "entries": [],
+          "ok": true,
+          "pending": 0,
+          "scanned": 0
+        },
+        "roots": []
+      },
+      "state_blake3": "51fd86d2f86bf11f31b48cabd9f3f03896ed9ad1a1cc09b9c3881a24d6470347",
+      "summary": null
+    },
+    {
+      "result": null,
+      "state_blake3": "51fd86d2f86bf11f31b48cabd9f3f03896ed9ad1a1cc09b9c3881a24d6470347",
+      "summary": null
+    },
+    {
+      "result": null,
+      "state_blake3": "7dd51e2621657d58a8e4e20036efca7d249cb16fef8c595f50eef98558ef3b2a",
+      "summary": {
+        "clips": [
+          "clip_ref mode=0 takes=[clip_ref_take_1:0:]",
+          "clip_bend mode=0 takes=[take_bend:0:, take_pure:0:]",
+          "clip_follow mode=0 takes=[take_follow:0:]",
+          "clip_audio mode=0 takes=[take_a:0:0/3/None, take_b:0:0/3/None]",
+          "clip_loop mode=0 takes=[take_loop:0:]",
+          "clip_collapsed mode=0 takes=[take_c:0:]",
+          "clip#1 mode=2 takes=[]",
+          "clip#2 mode=0 takes=[clip#2_take_1:0:0/1/None, clip#2_take_2:3:0/2/None]",
+          "clip#3 mode=0 takes=[clip#3_take_1:0:, clip#3_take_2:0:]",
+          "clip#4 mode=3 takes=[clip#4_take_1:3:0/2/None]",
+          "clip#5 mode=3 takes=[clip#5_take_1:3:0/2/None]"
+        ]
+      }
+    },
+    {
+      "result": {
+        "checkpointed": false,
+        "payload": {
+          "converted": 0,
+          "eligibility": {
+            "matched_clips": 1,
+            "overrode_user_seal": 0,
+            "project_clips": 11,
+            "skipped_no_source": 0,
+            "skipped_user_seal": 0,
+            "takes_seen": 1
+          },
+          "entries": [
+            {
+              "clip_id": "clip#1",
+              "name": "Fake",
+              "take_id": "clip#1_take_1",
+              "verdict": "fakeStereo"
+            }
+          ],
+          "ok": true,
+          "pending": 0,
+          "scanned": 1
+        },
+        "roots": []
+      },
+      "state_blake3": "ddc62830ab1cee7f948298146e89296281c6602b919944541996a0249f030a1f",
+      "summary": {
+        "clips": [
+          "clip_ref mode=0 takes=[clip_ref_take_1:0:]",
+          "clip_bend mode=0 takes=[take_bend:0:, take_pure:0:]",
+          "clip_follow mode=0 takes=[take_follow:0:]",
+          "clip_audio mode=0 takes=[take_a:0:0/3/None, take_b:0:0/3/None]",
+          "clip_loop mode=0 takes=[take_loop:0:]",
+          "clip_collapsed mode=0 takes=[take_c:0:]",
+          "clip#1 mode=2 takes=[clip#1_take_1:2:0/2/None]",
+          "clip#2 mode=0 takes=[clip#2_take_1:0:0/1/None, clip#2_take_2:3:0/2/None]",
+          "clip#3 mode=0 takes=[clip#3_take_1:0:, clip#3_take_2:0:]",
+          "clip#4 mode=3 takes=[clip#4_take_1:3:0/2/None]",
+          "clip#5 mode=3 takes=[clip#5_take_1:3:0/2/None]"
+        ]
+      }
+    },
+    {
+      "result": {
+        "checkpointed": true,
+        "payload": {
+          "converted": 3,
+          "eligibility": {
+            "matched_clips": 11,
+            "overrode_user_seal": 0,
+            "project_clips": 11,
+            "skipped_no_source": 4,
+            "skipped_user_seal": 0,
+            "takes_seen": 15
+          },
+          "entries": [
+            {
+              "clip_id": "clip_audio",
+              "name": "a.wav",
+              "take_id": "take_a",
+              "verdict": "pending"
+            },
+            {
+              "clip_id": "clip_audio",
+              "name": "b.wav",
+              "take_id": "take_b",
+              "verdict": "pending"
+            },
+            {
+              "clip_id": "clip_loop",
+              "name": "loop.wav",
+              "take_id": "take_loop",
+              "verdict": "pending"
+            },
+            {
+              "clip_id": "clip_collapsed",
+              "name": "c.wav",
+              "take_id": "take_c",
+              "verdict": "pending"
+            },
+            {
+              "clip_id": "clip#1",
+              "name": "Fake",
+              "take_id": "clip#1_take_1",
+              "verdict": "fakeStereo"
+            },
+            {
+              "clip_id": "clip#2",
+              "max_abs_diff": 0.952971,
+              "name": "True",
+              "take_id": "clip#2_take_1",
+              "verdict": "trueStereo",
+              "violating_ratio": 0.9825833333333334
+            },
+            {
+              "applied_mode": 2,
+              "clip_id": "clip#2",
+              "name": "fake take",
+              "take_id": "clip#2_take_2",
+              "verdict": "fakeStereo"
+            },
+            {
+              "clip_id": "clip#3",
+              "name": "Mono",
+              "take_id": "clip#3_take_1",
+              "verdict": "mono"
+            },
+            {
+              "clip_id": "clip#3",
+              "name": "missing take",
+              "take_id": "clip#3_take_2",
+              "verdict": "pending"
+            },
+            {
+              "applied_mode": 2,
+              "clip_id": "clip#4",
+              "name": "Ext",
+              "take_id": "clip#4_take_1",
+              "verdict": "fakeStereo"
+            },
+            {
+              "applied_mode": 2,
+              "clip_id": "clip#5",
+              "name": "Three",
+              "take_id": "clip#5_take_1",
+              "verdict": "fakeStereo"
+            }
+          ],
+          "ok": true,
+          "pending": 5,
+          "pending_files": [
+            "<fixtures>/projects/hfs-fixture-media/a.wav",
+            "<fixtures>/projects/hfs-fixture-media/b.wav",
+            "<fixtures>/projects/hfs-fixture-media/loop.wav",
+            "<fixtures>/projects/media/c.wav",
+            "<media>/gone.wav"
+          ],
+          "scanned": 11
+        },
+        "roots": [
+          "track_orphan",
+          "track_ref"
+        ]
+      },
+      "state_blake3": "5f9539106d9d573bcdeeb7f7e5ab03e2ad98f31ab00447686b640ff34f10884e",
+      "summary": {
+        "clips": [
+          "clip_ref mode=0 takes=[clip_ref_take_1:0:]",
+          "clip_bend mode=0 takes=[take_bend:0:, take_pure:0:]",
+          "clip_follow mode=0 takes=[take_follow:0:]",
+          "clip_audio mode=0 takes=[take_a:0:0/3/None, take_b:0:0/3/None]",
+          "clip_loop mode=0 takes=[take_loop:0:0/3/None]",
+          "clip_collapsed mode=0 takes=[take_c:0:0/3/None]",
+          "clip#1 mode=2 takes=[clip#1_take_1:2:0/2/None]",
+          "clip#2 mode=0 takes=[clip#2_take_1:0:0/1/None, clip#2_take_2:2:0/2/None]",
+          "clip#3 mode=0 takes=[clip#3_take_1:0:0/0/None, clip#3_take_2:0:0/3/None]",
+          "clip#4 mode=2 takes=[clip#4_take_1:2:0/2/None]",
+          "clip#5 mode=2 takes=[clip#5_take_1:2:0/2/None]"
+        ]
+      }
+    },
+    {
+      "result": {
+        "clip": "clip#6"
+      },
+      "state_blake3": "d7a7646f2ccd558fa4f7e2782d3106a82e77b064832085d64da1334acc08ab74",
+      "summary": {
+        "clips": [
+          "clip_ref mode=0 takes=[clip_ref_take_1:0:]",
+          "clip_bend mode=0 takes=[take_bend:0:, take_pure:0:]",
+          "clip_follow mode=0 takes=[take_follow:0:]",
+          "clip_audio mode=0 takes=[take_a:0:0/3/None, take_b:0:0/3/None]",
+          "clip_loop mode=0 takes=[take_loop:0:0/3/None]",
+          "clip_collapsed mode=0 takes=[take_c:0:0/3/None]",
+          "clip#1 mode=2 takes=[clip#1_take_1:2:0/2/None]",
+          "clip#2 mode=0 takes=[clip#2_take_1:0:0/1/None, clip#2_take_2:2:0/2/None]",
+          "clip#3 mode=0 takes=[clip#3_take_1:0:0/0/None, clip#3_take_2:0:0/3/None]",
+          "clip#4 mode=2 takes=[clip#4_take_1:2:0/2/None]",
+          "clip#5 mode=2 takes=[clip#5_take_1:2:0/2/None]",
+          "clip#6 mode=0 takes=[clip#6_take_1:0:]"
+        ]
+      }
+    },
+    {
+      "result": {
+        "clip": "clip#7"
+      },
+      "state_blake3": "8a76eb552800b5b74b346c8dca13e774900b4dfe7180eb04028cae19c456bbc4",
+      "summary": {
+        "clips": [
+          "clip_ref mode=0 takes=[clip_ref_take_1:0:]",
+          "clip_bend mode=0 takes=[take_bend:0:, take_pure:0:]",
+          "clip_follow mode=0 takes=[take_follow:0:]",
+          "clip_audio mode=0 takes=[take_a:0:0/3/None, take_b:0:0/3/None]",
+          "clip_loop mode=0 takes=[take_loop:0:0/3/None]",
+          "clip_collapsed mode=0 takes=[take_c:0:0/3/None]",
+          "clip#1 mode=2 takes=[clip#1_take_1:2:0/2/None]",
+          "clip#2 mode=0 takes=[clip#2_take_1:0:0/1/None, clip#2_take_2:2:0/2/None]",
+          "clip#3 mode=0 takes=[clip#3_take_1:0:0/0/None, clip#3_take_2:0:0/3/None]",
+          "clip#4 mode=2 takes=[clip#4_take_1:2:0/2/None]",
+          "clip#5 mode=2 takes=[clip#5_take_1:2:0/2/None]",
+          "clip#6 mode=0 takes=[clip#6_take_1:0:]",
+          "clip#7 mode=0 takes=[clip#7_take_1:0:]"
+        ]
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "29df7ea7670666cf72db9d0a0837991abdc33510506b9569ae243f7c1318dbde",
+      "summary": {
+        "clips": [
+          "clip_ref mode=0 takes=[clip_ref_take_1:0:]",
+          "clip_bend mode=0 takes=[take_bend:0:, take_pure:0:]",
+          "clip_follow mode=0 takes=[take_follow:0:]",
+          "clip_audio mode=0 takes=[take_a:0:0/3/None, take_b:0:0/3/None]",
+          "clip_loop mode=0 takes=[take_loop:0:0/3/None]",
+          "clip_collapsed mode=0 takes=[take_c:0:0/3/None]",
+          "clip#1 mode=2 takes=[clip#1_take_1:2:0/2/None]",
+          "clip#2 mode=0 takes=[clip#2_take_1:0:0/1/None, clip#2_take_2:2:0/2/None]",
+          "clip#3 mode=0 takes=[clip#3_take_1:0:0/0/None, clip#3_take_2:0:0/3/None]",
+          "clip#4 mode=2 takes=[clip#4_take_1:2:0/2/None]",
+          "clip#5 mode=2 takes=[clip#5_take_1:2:0/2/None]",
+          "clip#6 mode=0 takes=[clip#6_take_1:0:]",
+          "clip#7 mode=0 takes=[clip#7_take_1:0:1/4/Some(1)]"
+        ]
+      }
+    },
+    {
+      "result": [
+        {
+          "done": 0,
+          "finished": false,
+          "folded": 0,
+          "pending": 0,
+          "total": 6
+        },
+        {
+          "done": 6,
+          "finished": true,
+          "folded": 0,
+          "pending": 5,
+          "total": 6
+        }
+      ],
+      "state_blake3": "6eb3960d9c11269ba5b231c79016a0c5437dab4a828751f1f8f4da069480a525",
+      "summary": {
+        "clips": [
+          "clip_ref mode=0 takes=[clip_ref_take_1:0:]",
+          "clip_bend mode=0 takes=[take_bend:0:, take_pure:0:]",
+          "clip_follow mode=0 takes=[take_follow:0:]",
+          "clip_audio mode=0 takes=[take_a:0:0/3/None, take_b:0:0/3/None]",
+          "clip_loop mode=0 takes=[take_loop:0:0/3/None]",
+          "clip_collapsed mode=0 takes=[take_c:0:0/3/None]",
+          "clip#1 mode=2 takes=[clip#1_take_1:2:0/2/None]",
+          "clip#2 mode=0 takes=[clip#2_take_1:0:0/1/None, clip#2_take_2:2:0/2/None]",
+          "clip#3 mode=0 takes=[clip#3_take_1:0:0/0/None, clip#3_take_2:0:0/3/None]",
+          "clip#4 mode=2 takes=[clip#4_take_1:2:0/2/None]",
+          "clip#5 mode=2 takes=[clip#5_take_1:2:0/2/None]",
+          "clip#6 mode=0 takes=[clip#6_take_1:0:0/1/None]",
+          "clip#7 mode=0 takes=[clip#7_take_1:0:1/4/Some(1)]"
+        ]
+      }
+    },
+    {
+      "result": [
+        {
+          "done": 0,
+          "finished": false,
+          "folded": 0,
+          "pending": 0,
+          "total": 5
+        },
+        {
+          "done": 5,
+          "finished": true,
+          "folded": 0,
+          "pending": 5,
+          "total": 5
+        }
+      ],
+      "state_blake3": "6eb3960d9c11269ba5b231c79016a0c5437dab4a828751f1f8f4da069480a525",
+      "summary": null
+    },
+    {
+      "result": null,
+      "state_blake3": "6eb3960d9c11269ba5b231c79016a0c5437dab4a828751f1f8f4da069480a525",
+      "summary": null
+    },
+    {
+      "result": {
+        "clip": "clip#8"
+      },
+      "state_blake3": "9e135de3f52489f43e4d916b162c704d8cfba0764547130152bc19a780c73b32",
+      "summary": {
+        "clips": [
+          "clip_ref mode=0 takes=[clip_ref_take_1:0:]",
+          "clip_bend mode=0 takes=[take_bend:0:, take_pure:0:]",
+          "clip_follow mode=0 takes=[take_follow:0:]",
+          "clip_audio mode=0 takes=[take_a:0:0/3/None, take_b:0:0/3/None]",
+          "clip_loop mode=0 takes=[take_loop:0:0/3/None]",
+          "clip_collapsed mode=0 takes=[take_c:0:0/3/None]",
+          "clip#1 mode=2 takes=[clip#1_take_1:2:0/2/None]",
+          "clip#2 mode=0 takes=[clip#2_take_1:0:0/1/None, clip#2_take_2:2:0/2/None]",
+          "clip#3 mode=0 takes=[clip#3_take_1:0:0/0/None, clip#3_take_2:0:0/3/None]",
+          "clip#4 mode=2 takes=[clip#4_take_1:2:0/2/None]",
+          "clip#5 mode=2 takes=[clip#5_take_1:2:0/2/None]",
+          "clip#6 mode=0 takes=[clip#6_take_1:0:0/1/None]",
+          "clip#7 mode=0 takes=[clip#7_take_1:0:1/4/Some(1)]",
+          "clip#8 mode=0 takes=[clip#8_take_1:0:]"
+        ]
+      }
+    },
+    {
+      "result": [
+        {
+          "done": 0,
+          "finished": false,
+          "folded": 0,
+          "pending": 0,
+          "total": 6
+        },
+        {
+          "done": 6,
+          "finished": true,
+          "folded": 0,
+          "pending": 0,
+          "total": 6
+        }
+      ],
+      "state_blake3": "9e135de3f52489f43e4d916b162c704d8cfba0764547130152bc19a780c73b32",
+      "summary": null
+    }
+  ]
+}
