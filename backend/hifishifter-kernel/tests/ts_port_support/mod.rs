@@ -1,0 +1,236 @@
+//! Helpers shared by the TS-port trace tests: the `v4-midi-legacy` seed, the id renaming,
+//! the hashed state snapshot, the test-only `draw` op and the trace recorder. The TS side
+//! mirrors them in `frontend/src/tsBackend/kernel/testing/parityTrace.ts`.
+#![allow(dead_code)]
+
+use hifishifter_kernel::project::{finalize_timeline_for_session, load_project_file};
+use hifishifter_kernel::state::TimelineState;
+use serde_json::{json, Map, Value};
+use std::collections::HashMap;
+use std::path::PathBuf;
+
+pub fn fixtures_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures")
+}
+
+pub fn seed() -> TimelineState {
+    hifishifter_kernel::config::set_loop_new_clips_default(true);
+    let path = fixtures_dir().join("projects/v4-midi-legacy.json");
+    let bytes = std::fs::read(&path).unwrap();
+    let pf = load_project_file(&bytes).unwrap();
+    finalize_timeline_for_session(pf.timeline, &path, pf.version).0
+}
+
+// ── ids ─────────────────────────────────────────────────────────────────────────────────
+
+#[derive(Default)]
+pub struct Names {
+    to_name: HashMap<String, String>,
+    to_id: HashMap<String, String>,
+    counts: HashMap<String, usize>,
+}
+
+impl Names {
+    /// `prefix_<32 hex>` ids, and dashed UUIDs (clip groups).
+    fn is_created(id: &str) -> Option<&str> {
+        let hex = |s: &str| s.bytes().all(|b| b.is_ascii_hexdigit());
+        let dashed: Vec<&str> = id.split('-').collect();
+        if dashed.iter().map(|p| p.len()).eq([8, 4, 4, 4, 12]) && dashed.iter().all(|p| hex(p)) {
+            return Some("group");
+        }
+        let (prefix, rest) = id.split_once('_')?;
+        (rest.len() == 32 && hex(rest)).then_some(prefix)
+    }
+
+    pub fn note(&mut self, id: &str) {
+        let Some(prefix) = Self::is_created(id) else {
+            return;
+        };
+        if self.to_name.contains_key(id) {
+            return;
+        }
+        let n = self.counts.entry(prefix.to_string()).or_insert(0);
+        *n += 1;
+        let name = format!("{prefix}#{n}");
+        self.to_name.insert(id.to_string(), name.clone());
+        self.to_id.insert(name, id.to_string());
+    }
+
+    pub fn note_timeline(&mut self, tl: &TimelineState) {
+        for track in &tl.tracks {
+            self.note(&track.id);
+        }
+        for clip in &tl.clips {
+            self.note(&clip.id);
+            for take in &clip.takes {
+                self.note(&take.id);
+            }
+            if let Some(group) = &clip.group_id {
+                self.note(group);
+            }
+        }
+    }
+
+    pub fn name(&self, id: &str) -> String {
+        self.to_name
+            .get(id)
+            .cloned()
+            .unwrap_or_else(|| id.to_string())
+    }
+
+    pub fn id(&self, name: &str) -> String {
+        self.to_id
+            .get(name)
+            .cloned()
+            .unwrap_or_else(|| name.to_string())
+    }
+
+    pub fn rename(&self, value: Value) -> Value {
+        match value {
+            Value::String(s) => {
+                let dir = fixtures_dir().to_string_lossy().replace('\\', "/");
+                let normalized = s.replace('\\', "/");
+                if normalized.contains(&dir) {
+                    Value::String(normalized.replace(&dir, "<fixtures>"))
+                } else {
+                    Value::String(self.name(&s))
+                }
+            }
+            Value::Array(items) => {
+                Value::Array(items.into_iter().map(|v| self.rename(v)).collect())
+            }
+            Value::Object(map) => Value::Object(
+                map.into_iter()
+                    .map(|(k, v)| (self.name(&k), self.rename(v)))
+                    .collect::<Map<_, _>>(),
+            ),
+            other => other,
+        }
+    }
+}
+
+// ── snapshots ───────────────────────────────────────────────────────────────────────────
+
+pub fn state_value(tl: &TimelineState) -> Value {
+    let projections: Vec<Value> = tl
+        .clips
+        .iter()
+        .map(|clip| {
+            json!({
+                "id": clip.id,
+                "source_path": clip.source_path(),
+                "duration_sec": clip.duration_sec(),
+                "gain": clip.gain(),
+                "muted": clip.muted,
+                "source_start_sec": clip.source_start_sec(),
+                "source_end_sec": clip.source_end_sec(),
+                "playback_rate": clip.playback_rate(),
+                "reversed": clip.reversed(),
+                "channel_mode": clip.channel_mode(),
+                "loop_enabled": clip.loop_enabled(),
+                "midi_take": clip.midi_take(),
+            })
+        })
+        .collect();
+    json!({
+        "timeline": serde_json::to_value(tl).unwrap(),
+        "clip_projections": projections,
+    })
+}
+
+/// Frames whose value differs from `pad`, as `first..last` runs.
+pub fn runs(values: &[f32], pad: f32) -> String {
+    let mut out = Vec::new();
+    let mut start: Option<usize> = None;
+    for (i, v) in values.iter().enumerate() {
+        let hit = *v != pad;
+        match (start, hit) {
+            (None, true) => start = Some(i),
+            (Some(s), false) => {
+                out.push(format!("{s}..{}", i - 1));
+                start = None;
+            }
+            _ => {}
+        }
+    }
+    if let Some(s) = start {
+        out.push(format!("{s}..{}", values.len() - 1));
+    }
+    out.join(",")
+}
+
+/// Test-only: writes values into a root's curve (growing it with the curve's pad), as a
+/// drawing stroke would leave them. `pitch_edit` marks the curve user-modified.
+pub fn draw(tl: &mut TimelineState, root: &str, key: &str, first: usize, values: &[f32]) {
+    let entry = tl.params_by_root_track.entry(root.to_string()).or_default();
+    let (curve, pad) = match key {
+        "pitch_edit" => {
+            entry.pitch_edit_user_modified = true;
+            (&mut entry.pitch_edit, 0.0)
+        }
+        "tension_edit" => (&mut entry.tension_edit, 0.0),
+        other => {
+            let param = other.strip_prefix("extra:").unwrap();
+            let pad = match param {
+                "volume" | "breath_gain" => 1.0,
+                "dyn" => -1.0,
+                _ => 0.0,
+            };
+            (
+                entry.extra_curves.entry(param.to_string()).or_default(),
+                pad,
+            )
+        }
+    };
+    if curve.len() < first + values.len() {
+        curve.resize(first + values.len(), pad);
+    }
+    curve[first..first + values.len()].copy_from_slice(values);
+}
+
+/// Runs the script, records `{result, summary, state_blake3}` per step and compares the trace
+/// with the fixture (or rewrites it when `HFS_UPDATE_TS_PORT_FIXTURES=1`).
+pub fn check_trace(
+    fixture: &str,
+    script: Vec<Value>,
+    mut tl: TimelineState,
+    mut run: impl FnMut(&mut TimelineState, &Names, &Value) -> Value,
+    summary: impl Fn(&TimelineState, &Names) -> Value,
+) {
+    let mut names = Names::default();
+    names.note_timeline(&tl);
+    let mut trace = Vec::new();
+    let mut last_summary = Value::Null;
+    for op in &script {
+        let result = run(&mut tl, &names, op);
+        names.note_timeline(&tl);
+        let state = names.rename(state_value(&tl));
+        let text = serde_json::to_string(&state).unwrap();
+        let summary = summary(&tl, &names);
+        let shown = if summary == last_summary {
+            Value::Null
+        } else {
+            summary.clone()
+        };
+        last_summary = summary;
+        trace.push(json!({
+            "result": names.rename(result),
+            "summary": shown,
+            "state_blake3": blake3::hash(text.as_bytes()).to_hex().to_string(),
+        }));
+    }
+    let actual = json!({ "script": script, "trace": trace });
+    let rendered = format!("{}\n", serde_json::to_string_pretty(&actual).unwrap());
+    let path = fixtures_dir().join("ts-port").join(fixture);
+    if std::env::var("HFS_UPDATE_TS_PORT_FIXTURES").as_deref() == Ok("1") {
+        std::fs::write(&path, &rendered).unwrap();
+        return;
+    }
+    let on_disk = std::fs::read_to_string(&path).unwrap_or_default();
+    assert_eq!(
+        on_disk.replace("\r\n", "\n"),
+        rendered,
+        "the {fixture} trace changed; if intended, regenerate with HFS_UPDATE_TS_PORT_FIXTURES=1 \
+         and run the TS parity test"
+    );
+}

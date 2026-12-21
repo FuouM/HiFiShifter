@@ -5,40 +5,41 @@
  * clips follow an edit.
  */
 
-import type { TimelineState } from "../serde/kernelSchema.gen.ts";
+import { decode } from "../serde/codec.ts";
+import type {
+    LinkedParamCurvesPayload,
+    MoveClipPayload,
+    TimelineState,
+} from "../serde/kernelSchema.gen.ts";
+import type { Wire } from "../serde/wire.ts";
 import { normalizeSourceWindow, syncTakeFromFlat } from "./clip.ts";
 import { newUuid } from "./ids.ts";
 import {
     applyLinkedParamsToRootRange,
     clearLinkedParamsInRootRange,
     extractLinkedParamsFromRootRange,
-    type LinkedParamCurvesPayload,
 } from "./linkedParams.ts";
 import { fmax, fmin, partialCmp } from "./numeric.ts";
 import { ensureProjectEndSec, removeClips } from "./takes.ts";
 import { resolveRootTrackId } from "./timeline.ts";
 
-/** `MoveClipPayload` (camelCase on the wire; see `moveClipPayloadFromWire`). */
-export interface MoveClipPayload {
-    clip_id: string;
-    start_sec: number;
-    track_id?: string | null;
-    auto_fade_in_sec?: number | null;
-    auto_fade_out_sec?: number | null;
+/** `MoveClipPayload` from the wire (`{ clipId, startSec, trackId?, autoFade*Sec? }`). */
+export function moveClipPayloadFromWire(raw: unknown): MoveClipPayload {
+    return decode("MoveClipPayload", raw as Wire, "moves") as MoveClipPayload;
 }
 
-/** `MoveClipPayload` from the wire: `{ clipId, startSec, trackId?, autoFadeInSec?, autoFadeOutSec? }`. */
-export function moveClipPayloadFromWire(raw: unknown): MoveClipPayload {
-    const o = (raw ?? {}) as Record<string, unknown>;
-    if (typeof o.clipId !== "string" || typeof o.startSec !== "number")
-        throw new Error("invalid args: a move needs `clipId` and `startSec`");
-    const optNum = (v: unknown) => (typeof v === "number" ? v : null);
+/** A plain move: no track change, no auto fades. */
+export function plainMove(
+    clipId: string,
+    startSec: number,
+    trackId: string | null = null,
+): MoveClipPayload {
     return {
-        clip_id: o.clipId,
-        start_sec: o.startSec,
-        track_id: typeof o.trackId === "string" ? o.trackId : null,
-        auto_fade_in_sec: optNum(o.autoFadeInSec),
-        auto_fade_out_sec: optNum(o.autoFadeOutSec),
+        clip_id: clipId,
+        start_sec: startSec,
+        track_id: trackId,
+        auto_fade_in_sec: null,
+        auto_fade_out_sec: null,
     };
 }
 
@@ -96,7 +97,7 @@ export function moveClips(
         const oldStartSec = clip.start_sec;
         const clipLengthSec = fmax(clip.length_sec, 0);
         const newStartSec = fmax(move.start_sec, 0);
-        const requested = move.track_id ?? null;
+        const requested = move.track_id;
         const newTrackId =
             requested !== null && tl.tracks.some((t) => t.id === requested)
                 ? requested
@@ -182,7 +183,7 @@ export function rippleShiftClips(
         if (edited.has(clip.id)) continue;
         if (affectedTracks !== null && !affectedTracks.has(clip.track_id)) continue;
         if (!originOk || clip.start_sec + 1e-9 < origin) continue;
-        moves.push({ clip_id: clip.id, start_sec: fmax(clip.start_sec + deltaSec, 0) });
+        moves.push(plainMove(clip.id, fmax(clip.start_sec + deltaSec, 0)));
         shifted.push(clip.id);
     }
     if (moves.length === 0) return [];
@@ -220,7 +221,7 @@ export function closeTrackGapsMoves(
         const delta = !Number.isFinite(prevEnd) || origGap > 1e-9 ? cursor - start : prevDelta;
         if (Math.abs(delta) > 1e-9) {
             const target = fmax(start + delta, 0);
-            moves.push({ clip_id: id, start_sec: target });
+            moves.push(plainMove(id, target));
             prevDelta = target - start;
         } else {
             prevDelta = 0;
@@ -238,8 +239,8 @@ export function closeTrackGapsMoves(
  */
 function patchAutoFades(tl: TimelineState, moves: readonly MoveClipPayload[]): void {
     for (const m of moves) {
-        const fadeIn = m.auto_fade_in_sec ?? null;
-        const fadeOut = m.auto_fade_out_sec ?? null;
+        const fadeIn = m.auto_fade_in_sec;
+        const fadeOut = m.auto_fade_out_sec;
         if (fadeIn === null && fadeOut === null) continue;
         const clip = tl.clips.find((c) => c.id === m.clip_id);
         if (clip === undefined) continue;
@@ -402,3 +403,5 @@ export function toggleGroupDisabled(tl: TimelineState, groupId: string): boolean
     tl.disabled_group_ids.add(groupId);
     return true;
 }
+
+export type { MoveClipPayload } from "../serde/kernelSchema.gen.ts";

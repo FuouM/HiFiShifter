@@ -29,13 +29,13 @@ const ok = <T>(value: T): Result<T> => ({ ok: true, value });
 const err = <T>(error: string): Result<T> => ({ ok: false, error });
 
 /** Rust `f64::rem_euclid`. */
-function remEuclid(a: number, b: number): number {
+export function remEuclid(a: number, b: number): number {
     const r = a % b;
     return r < 0 ? r + Math.abs(b) : r;
 }
 
 /** A finite rate above 1e-6, else 1. */
-function rateOr1(rate: number): number {
+export function rateOr1(rate: number): number {
     return Number.isFinite(rate) && rate > 1e-6 ? rate : 1;
 }
 

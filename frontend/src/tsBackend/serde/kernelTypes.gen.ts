@@ -58,6 +58,66 @@ export interface PlaybackStatePayload {
     duration_sec: number;
 }
 
+/** `state/model/payloads.rs` */
+export interface ClipStatePatch {
+    name: string | null;
+    start_sec: number | null;
+    length_sec: number | null;
+    take_gain: number | null;
+    item_gain: number | null;
+    muted: boolean | null;
+    source_start_sec: number | null;
+    source_end_sec: number | null;
+    playback_rate: number | null;
+    clip_playback_rate: number | null;
+    reversed: boolean | null;
+    loop_enabled: boolean | null;
+    snap_offset_sec: number | null;
+    fade_in_sec: number | null;
+    fade_out_sec: number | null;
+    fade_in_shape: number | null;
+    fade_out_shape: number | null;
+    fade_in_dir: number | null;
+    fade_out_dir: number | null;
+    fade_in_s: number | null;
+    fade_out_s: number | null;
+    auto_fade_in_sec: number | null;
+    auto_fade_out_sec: number | null;
+    color: string | null;
+    formant_morph: ClipFormantMorph | null;
+    channel_mode: number | null;
+    host_group_id: number | null;
+}
+
+/** `state/model/payloads.rs` */
+export interface MoveClipPayload {
+    clip_id: string;
+    start_sec: number;
+    track_id: string | null;
+    auto_fade_in_sec: number | null;
+    auto_fade_out_sec: number | null;
+}
+
+/** `state/model/track_params.rs` */
+export interface LinkedParamCurvesPayload {
+    frame_period_ms: number;
+    pitch_edit: Array<number>;
+    tension_edit: Array<number>;
+    extra_curves: Record<string, Array<number>>;
+}
+
+/** `state/model/payloads.rs` */
+export interface DuplicateClipsBulkPayload {
+    source_clip_ids: Array<string>;
+    delta_sec: number;
+    track_mode: DuplicateClipsTrackMode;
+    copy_linked_params: boolean;
+    select_created_clips: boolean;
+    apply_auto_crossfade: boolean;
+    place_on_selected_track: boolean;
+    rename_copies: boolean | null;
+}
+
 /** `notebook_assets.rs` */
 export interface NotebookAsset {
     kind: NotebookAssetKind;
@@ -204,6 +264,21 @@ export interface TempoPointPayload {
     denominator: number | null;
     scale: TempoScalePayload | null;
 }
+
+/** `state/model/track_params.rs` */
+export interface ClipFormantMorph {
+    enabled: boolean;
+    target_f1_hz: number;
+    target_f2_hz: number;
+    strength: number;
+}
+
+/** `state/model/payloads.rs` */
+export type DuplicateClipsTrackMode =
+    | "SameTrack"
+    | { variant: "OffsetTracks"; offset: number }
+    | { variant: "ExplicitMapping"; mapping: Record<string, string> }
+    | "NewTracks";
 
 /** `notebook_assets.rs` */
 export type NotebookAssetKind =
@@ -452,14 +527,6 @@ export interface ClipTake {
 /** `state/model/take.rs` */
 export interface ClipContentIdentity {
     token: string;
-}
-
-/** `state/model/track_params.rs` */
-export interface ClipFormantMorph {
-    enabled: boolean;
-    target_f1_hz: number;
-    target_f2_hz: number;
-    strength: number;
 }
 
 /** `midi_take.rs` */

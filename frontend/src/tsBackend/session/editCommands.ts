@@ -79,7 +79,7 @@ const OP = {
  * A synthetic failure payload (`take_error_payload` / `midi::error_payload`): no revision,
  * so the frontend never takes it over real state; the message rides in `missing_files`.
  */
-function errorPayload(
+export function errorPayload(
     session: Session,
     message: string,
     withProject: boolean,

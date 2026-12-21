@@ -9,47 +9,26 @@
  * when it counts as an edit, and the pad otherwise.
  */
 
-import { typeDefault } from "../serde/codec.ts";
+import { decode, typeDefault } from "../serde/codec.ts";
 import { formatFloat } from "../serde/ser.ts";
-import type { TimelineState, TrackParamsState } from "../serde/kernelSchema.gen.ts";
+import type {
+    LinkedParamCurvesPayload,
+    TimelineState,
+    TrackParamsState,
+} from "../serde/kernelSchema.gen.ts";
+import type { Wire } from "../serde/wire.ts";
 import { DEFAULT_FRAME_PERIOD_MS } from "./defaults.ts";
 import { clipFrameCover, clipFrameWindow, frameAtTime } from "./frameGrid.ts";
 import { f32, fmax } from "./numeric.ts";
 import { migrateLegacyCommonCurvesInEntry, resolveRootTrackId } from "./timeline.ts";
 
-/** `LinkedParamCurvesPayload` (f32 arrays; empty arrays and maps are skipped on the wire). */
-export interface LinkedParamCurvesPayload {
-    frame_period_ms: number;
-    pitch_edit: number[];
-    tension_edit: number[];
-    extra_curves: Record<string, number[]>;
-}
-
-/** `LinkedParamCurvesPayload` from the wire (camelCase; serde defaults for absent fields). */
+/** `LinkedParamCurvesPayload` from the wire (serde: camelCase, defaults for absent fields). */
 export function linkedParamsFromWire(raw: unknown): LinkedParamCurvesPayload {
-    if (raw === null || typeof raw !== "object" || Array.isArray(raw))
-        throw new Error("invalid args: `linkedParams` must be an object");
-    const o = raw as Record<string, unknown>;
-    const floats = (v: unknown, field: string): number[] => {
-        if (v === undefined || v === null) return [];
-        if (!Array.isArray(v) || v.some((x) => typeof x !== "number"))
-            throw new Error(`invalid args: \`linkedParams.${field}\` must be a number array`);
-        return v.map((x: number) => f32(x));
-    };
-    const extra: Record<string, number[]> = {};
-    if (o.extraCurves !== undefined && o.extraCurves !== null) {
-        if (typeof o.extraCurves !== "object" || Array.isArray(o.extraCurves))
-            throw new Error("invalid args: `linkedParams.extraCurves` must be an object");
-        for (const [key, values] of Object.entries(o.extraCurves as Record<string, unknown>))
-            extra[key] = floats(values, `extraCurves.${key}`);
-    }
-    return {
-        frame_period_ms:
-            typeof o.framePeriodMs === "number" ? o.framePeriodMs : DEFAULT_FRAME_PERIOD_MS,
-        pitch_edit: floats(o.pitchEdit, "pitchEdit"),
-        tension_edit: floats(o.tensionEdit, "tensionEdit"),
-        extra_curves: extra,
-    };
+    return decode(
+        "LinkedParamCurvesPayload",
+        raw as Wire,
+        "linkedParams",
+    ) as LinkedParamCurvesPayload;
 }
 
 /**
