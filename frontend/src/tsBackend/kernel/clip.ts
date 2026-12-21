@@ -58,7 +58,7 @@ export function reconcileLegacyFadeFields(clip: Clip): void {
 }
 
 /** `synthesize_content_identity`: fallback identity from the published id or the file path. */
-function synthesizeContentIdentity(clip: Clip): ClipContentIdentity | null {
+export function synthesizeContentIdentity(clip: Clip): ClipContentIdentity | null {
     if (clip.content_id !== null && clip.content_id.length > 0) return { token: clip.content_id };
     if (clip.source_path === null || clip.source_path.length === 0) return null;
     return { token: `file://${clip.source_path}` };
@@ -222,4 +222,11 @@ export function normalizeNonloopAllTakeWindows(clip: Clip): void {
         if (take.reversed) take.source_start_sec = take.source_end_sec - span;
         else take.source_end_sec = take.source_start_sec + span;
     }
+}
+
+/** `resolved_content_identity`: the published identity, else the derived fallback. */
+export function resolvedContentIdentity(clip: Clip): ClipContentIdentity | null {
+    return clip.content_identity !== null
+        ? { ...clip.content_identity }
+        : synthesizeContentIdentity(clip);
 }

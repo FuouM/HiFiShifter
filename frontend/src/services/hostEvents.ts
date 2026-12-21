@@ -1,4 +1,5 @@
 // 原GUI统一事件口：插件使用实例内消息，独立app保留Tauri事件实现。
+import { installedTsBackend } from "./ipc/transport.tsBackend";
 import { getPluginHost, type HostEvent } from "./pluginHost";
 
 /**
@@ -25,6 +26,14 @@ export async function listen<T>(
 ): Promise<() => void> {
     const host = getPluginHost();
     if (host) return host.listen(event, handler);
+    // The TS backend emits its events in the page; ids only need to be unique per listener.
+    const backend = installedTsBackend();
+    if (backend) {
+        let id = 0;
+        return backend.listen(event, (payload) =>
+            handler({ event, id: ++id, payload: payload as T }),
+        );
+    }
     if (!hasTauriInternals()) return () => {};
     const tauri = await import("@tauri-apps/api/event");
     return tauri.listen<T>(event, handler);

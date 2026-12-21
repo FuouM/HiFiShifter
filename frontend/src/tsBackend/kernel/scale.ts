@@ -41,3 +41,13 @@ export function keyForScaleNotes(notes: readonly number[]): string | null {
     }
     return null;
 }
+
+/** `normalize_scale_key`: anything outside [`SCALE_KEYS`] falls back to `C`. */
+export function normalizeScaleKey(raw: string): string {
+    return (SCALE_KEYS as readonly string[]).includes(raw) ? raw : "C";
+}
+
+/** `base_scale_notes` (commands/project.rs): the built-in notes of a normalized key. */
+export function baseScaleNotes(key: string): number[] {
+    return scaleNotesForKey(normalizeScaleKey(key))!;
+}

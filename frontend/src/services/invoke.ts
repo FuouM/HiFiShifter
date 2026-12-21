@@ -2,7 +2,7 @@
 //
 // Commands and their argument mapping live in `ipc/registry.ts`; each backend is a
 // transport (`ipc/transport.*.ts`): the plugin's WebView2 bridge, Tauri, or the dev
-// mock. A TypeScript backend would be one more transport behind the same registry.
+// mock, plus the TypeScript port of the backend (`src/tsBackend`) when it is installed.
 
 import { BackendInvokeError } from "./ipc/errors";
 import type { CommandName } from "./ipc/registry";
@@ -10,6 +10,7 @@ import type { Transport } from "./ipc/transport";
 import { mockTransport } from "./ipc/transport.mock";
 import { pluginTransport } from "./ipc/transport.plugin";
 import { tauriTransport } from "./ipc/transport.tauri";
+import { tsBackendTransport } from "./ipc/transport.tsBackend";
 
 export {
     BackendInvokeError,
@@ -20,9 +21,13 @@ export {
 } from "./ipc/errors";
 export { buildTauriArgs, type BuildArgsResult, type CommandName } from "./ipc/registry";
 
-/** The transport for this page: plugin bridge, then Tauri, then an installed mock. */
+/**
+ * The transport for this page: plugin bridge, then an installed TS backend, then Tauri, then
+ * an installed mock. The TS backend comes before Tauri so that, once installed, it answers
+ * inside the Tauri app too.
+ */
 export function activeTransport(): Transport | null {
-    return pluginTransport() ?? tauriTransport() ?? mockTransport();
+    return pluginTransport() ?? tsBackendTransport() ?? tauriTransport() ?? mockTransport();
 }
 
 /**

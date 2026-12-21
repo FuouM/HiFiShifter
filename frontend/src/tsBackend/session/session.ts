@@ -1,0 +1,534 @@
+/**
+ * The TS backend's application state: port of `AppState` (src-tauri `state/app.rs`) and its
+ * commit tail (`state/commit.rs`), without the audio engine, caches and windows.
+ *
+ * One session holds the open timeline, the project record, the undo history and the payload
+ * revisions. Edit commands go through `commitTimeline` (checkpoint -> mutate -> publish), the
+ * same tail every Rust edit command uses. JS is single-threaded, so the Rust locks have no
+ * counterpart; their order rules become "no await between reading and writing state".
+ */
+
+import { frontendLog } from "../../services/frontendLog.ts";
+import { typeDefault } from "../serde/codec.ts";
+import type {
+    ProjectMetaPayload,
+    TimelineState,
+    TimelineStatePayload,
+    TrackParamsState,
+    UserStretchAlgorithm,
+} from "../serde/kernelSchema.gen.ts";
+import { DEFAULT_FRAME_PERIOD_MS, defaultTimelineState } from "../kernel/defaults.ts";
+import {
+    checkpoint,
+    emptyHistory,
+    historyDepths,
+    historyStateJson,
+    paramSelectionRestoreFor,
+    type HistoryJumpIntent,
+    type HistoryStatePayload,
+    type TimelineHistory,
+} from "../kernel/history.ts";
+import type { HostFs, HostFsWrite } from "../kernel/host.ts";
+import { newId } from "../kernel/ids.ts";
+import { sourceDigest, timelineEqualExceptBlocks } from "../kernel/paramBlocks.ts";
+import { toPayload, toPayloadLite, toPayloadScoped } from "../kernel/payload.ts";
+import {
+    defaultProjectState,
+    isValidDenominator,
+    projectMetaPayload,
+    type ProjectState,
+} from "../kernel/projectState.ts";
+import { scaleNotesForKey } from "../kernel/scale.ts";
+
+/** `HistoryOp::key` values the session itself uses. */
+export const HISTORY_OP = {
+    batch: "batch",
+    editNotes: "edit_notes",
+    paramCurve: "param_curve",
+    paramBlockEdit: "param_block_edit",
+} as const;
+
+/** The global settings the session reads (`UiSettings` / `config` in the Rust app). */
+export interface SessionSettings {
+    /** `UiSettings::save_undo_history_by_default`: the switch new projects start with. */
+    saveUndoHistoryByDefault: boolean;
+    /** `UiSettings::default_stretch_algorithm`: pinned into project files on save. */
+    defaultStretchAlgorithm: UserStretchAlgorithm;
+    /** `UiSettings::default_hifigan_mel_stretch`. */
+    defaultHifiganMelStretch: boolean;
+    /** `config::loop_new_clips_default`: how pre-v4 clips open. */
+    loopNewClipsDefault: boolean;
+}
+
+export const DEFAULT_SESSION_SETTINGS: SessionSettings = {
+    saveUndoHistoryByDefault: false,
+    defaultStretchAlgorithm: "Signalsmith",
+    defaultHifiganMelStretch: true,
+    loopNewClipsDefault: true,
+};
+
+/** The parts of the machine the session talks to. */
+export interface SessionHost {
+    fs: HostFs & HostFsWrite;
+    /** `window.set_title`; absent in tests and headless use. */
+    setWindowTitle?(title: string): void;
+    /** Milliseconds since the Unix epoch (`now_unix_ms`); a clock is injectable for tests. */
+    nowMs?(): number;
+    /**
+     * Stand-in for `AudioEngine::update_timeline`: called with every timeline the session
+     * publishes. The DSP stage connects playback here.
+     */
+    onTimelinePublished?(tl: TimelineState): void;
+}
+
+export type SessionEventHandler = (payload: unknown) => void;
+
+export class Session {
+    timeline: TimelineState = defaultTimelineState();
+    project: ProjectState = defaultProjectState();
+    history: TimelineHistory = emptyHistory();
+    settings: SessionSettings;
+    readonly host: SessionHost;
+
+    /** `timeline_version`: advances on every checkpoint (save compares it). */
+    timelineVersion = 0;
+    /** `payload_revision`: one monotonic sequence for every payload sent. */
+    private payloadRevision = 0;
+    /** `param_curve_revision`: advances only when parameters or geometry may have changed. */
+    private paramCurveRevision = 0;
+    /** `suppress_checkpoints`: inside an undo group. */
+    private suppressCheckpoints = false;
+    private readonly listeners = new Map<string, Set<SessionEventHandler>>();
+
+    constructor(host: SessionHost, settings: Partial<SessionSettings> = {}) {
+        this.host = host;
+        this.settings = { ...DEFAULT_SESSION_SETTINGS, ...settings };
+    }
+
+    now(): number {
+        return this.host.nowMs ? this.host.nowMs() : Date.now();
+    }
+
+    // ── events ────────────────────────────────────────────────────────────────────────
+
+    /** Subscribe to a backend event; returns the unsubscribe function. */
+    listen(event: string, handler: SessionEventHandler): () => void {
+        let set = this.listeners.get(event);
+        if (!set) {
+            set = new Set();
+            this.listeners.set(event, set);
+        }
+        set.add(handler);
+        return () => set.delete(handler);
+    }
+
+    emit(event: string, payload: unknown): void {
+        for (const handler of [...(this.listeners.get(event) ?? [])]) handler(payload);
+    }
+
+    // ── payloads ──────────────────────────────────────────────────────────────────────
+
+    /** `bump_timeline_version`. */
+    bumpTimelineVersion(): number {
+        this.paramCurveRevision += 1;
+        this.timelineVersion += 1;
+        return this.timelineVersion;
+    }
+
+    /** `next_payload_revision`. */
+    nextPayloadRevision(): number {
+        this.payloadRevision += 1;
+        return this.payloadRevision;
+    }
+
+    private stamp(payload: TimelineStatePayload): TimelineStatePayload {
+        payload.revision = this.nextPayloadRevision();
+        payload.params_revision = this.paramCurveRevision;
+        return payload;
+    }
+
+    /** `timeline_payload`: the versioned full payload. */
+    timelinePayload(): TimelineStatePayload {
+        return this.stamp(toPayload(this.timeline));
+    }
+
+    /** `timeline_payload_scoped`. */
+    timelinePayloadScoped(clipIds: readonly string[]): TimelineStatePayload {
+        return this.stamp(toPayloadScoped(this.timeline, clipIds));
+    }
+
+    /** `timeline_payload_lite`. */
+    timelinePayloadLite(): TimelineStatePayload {
+        return this.stamp(toPayloadLite(this.timeline));
+    }
+
+    /** `project_meta_payload`. */
+    projectMetaPayload(): ProjectMetaPayload {
+        return projectMetaPayload(this.project);
+    }
+
+    /** `publish_edit`: hand the timeline to playback and build its payload. */
+    publishEdit(): TimelineStatePayload {
+        this.host.onTimelinePublished?.(this.timeline);
+        return this.timelinePayload();
+    }
+
+    /** `publish_edit_with_project`. */
+    publishEditWithProject(): TimelineStatePayload {
+        const payload = this.publishEdit();
+        payload.project = this.projectMetaPayload();
+        return payload;
+    }
+
+    /**
+     * `commit_timeline`: checkpoint `op` -> `mutate` -> publish with the project meta.
+     * Returns the payload and what `mutate` returned.
+     */
+    commitTimeline<R>(op: string, mutate: (tl: TimelineState) => R): [TimelineStatePayload, R] {
+        this.checkpointTimeline(op);
+        const out = mutate(this.timeline);
+        return [this.publishEditWithProject(), out];
+    }
+
+    // ── window title and dirty flag ───────────────────────────────────────────────────
+
+    /** `update_window_title`. */
+    updateWindowTitle(): void {
+        this.host.setWindowTitle?.(
+            `HiFiShifter - ${this.project.name}${this.project.dirty ? "*" : ""}`,
+        );
+    }
+
+    /** `mark_project_dirty_and_retitle`. */
+    markProjectDirtyAndRetitle(): void {
+        const wasClean = !this.project.dirty;
+        this.project.dirty = true;
+        if (wasClean) this.updateWindowTitle();
+    }
+
+    // ── undo history ──────────────────────────────────────────────────────────────────
+
+    /** `checkpoint_timeline`: call before modifying the timeline. */
+    checkpointTimeline(op: string): void {
+        this.pushCheckpoint(op, null);
+    }
+
+    /** `checkpoint_block_layout`: a boundary-only step that invalidates no audio or curves. */
+    checkpointBlockLayout(): void {
+        if (this.suppressCheckpoints) return;
+        checkpoint(
+            this.history,
+            this.timeline,
+            HISTORY_OP.paramBlockEdit,
+            () => this.project.notesMarkdown,
+            this.now(),
+        );
+        this.emitHistoryState();
+    }
+
+    /** `push_checkpoint_with_notes`: `notes` is the notes text before this operation. */
+    private pushCheckpoint(label: string, notes: string | null): void {
+        if (this.suppressCheckpoints) {
+            this.markProjectDirtyAndRetitle();
+            return;
+        }
+        let supplied = notes;
+        checkpoint(
+            this.history,
+            this.timeline,
+            label,
+            () => {
+                const out = supplied ?? this.project.notesMarkdown;
+                supplied = null;
+                return out;
+            },
+            this.now(),
+        );
+        this.bumpTimelineVersion();
+        this.emitHistoryState();
+        this.markProjectDirtyAndRetitle();
+    }
+
+    /** `clear_history`: new / opened project. */
+    clearHistory(): void {
+        this.history.records = [];
+        this.history.position = 0;
+        this.history.startedAtMs = this.now();
+        this.emitHistoryState();
+    }
+
+    historyDepths(): [number, number] {
+        return historyDepths(this.history);
+    }
+
+    /** `history_step_is_open`: the current position is a step whose snapshot is pending. */
+    historyStepIsOpen(): boolean {
+        const record = this.history.records[this.history.position];
+        return record !== undefined && record.state === null;
+    }
+
+    historyStateJson(): HistoryStatePayload {
+        return historyStateJson(this.history, this.now());
+    }
+
+    /** `emit_history_state`. */
+    emitHistoryState(): void {
+        this.emit("history_state", this.historyStateJson());
+    }
+
+    /** `begin_undo_group`: one checkpoint now, none until `endUndoGroup`. */
+    beginUndoGroup(label: string | null): TimelineStatePayload {
+        if (this.suppressCheckpoints) {
+            frontendLog("warn", "[undo] begin_undo_group while a previous group never ended");
+        }
+        this.suppressCheckpoints = false;
+        this.pushCheckpoint(label ?? HISTORY_OP.batch, null);
+        this.suppressCheckpoints = true;
+        const payload = this.timelinePayload();
+        payload.project = this.projectMetaPayload();
+        const [undo, redo] = this.historyDepths();
+        payload.undo_depth = undo;
+        payload.redo_depth = redo;
+        return payload;
+    }
+
+    /** `end_undo_group`. */
+    endUndoGroup(): { ok: true } {
+        if (!this.suppressCheckpoints)
+            frontendLog("warn", "[undo] end_undo_group without an open group");
+        this.suppressCheckpoints = false;
+        return { ok: true };
+    }
+
+    /** `history_top_is_notes_edit`: the frontier step is an unsealed notes edit. */
+    private historyTopIsNotesEdit(): boolean {
+        if (this.project.notesHistorySealed) return false;
+        return this.history.records[this.history.position]?.label === HISTORY_OP.editNotes;
+    }
+
+    /** `set_notes_markdown`: consecutive writes merge into one "edit notes" step. */
+    setNotesMarkdown(markdown: string): void {
+        if (!this.historyTopIsNotesEdit()) {
+            this.pushCheckpoint(HISTORY_OP.editNotes, this.project.notesMarkdown);
+        }
+        if (this.project.notesMarkdown !== markdown) {
+            this.project.notesMarkdown = markdown;
+            this.project.dirty = true;
+        }
+        this.project.notesHistorySealed = false;
+        this.emitHistoryState();
+    }
+
+    /** `seal_notes_history`: the next notes write starts a new step. */
+    sealNotesHistory(): void {
+        this.project.notesHistorySealed = true;
+        this.emitHistoryState();
+    }
+
+    /** `set_project_save_undo_history`. */
+    setProjectSaveUndoHistory(enabled: boolean): ProjectMetaPayload {
+        if (this.project.saveUndoHistory !== enabled) {
+            this.project.saveUndoHistory = enabled;
+            this.markProjectDirtyAndRetitle();
+        }
+        return this.projectMetaPayload();
+    }
+
+    /** `record_param_selection_step`: frames, rounded; only on a parameter-curve step. */
+    recordParamSelectionStep(
+        before: Array<[number, number]>,
+        after: Array<[number, number]>,
+    ): { ok: true } | { ok: false; reason: string } {
+        const record = this.history.records[this.history.position];
+        if (!record) return { ok: false, reason: "no-step" };
+        if (record.label !== HISTORY_OP.paramCurve)
+            return { ok: false, reason: "step-is-not-param-curve" };
+        const filtered = (ranges: Array<[number, number]>) =>
+            ranges
+                .map(([a, b]) => [Math.fround(a), Math.fround(b)] as [number, number])
+                .filter(([a, b]) => Number.isFinite(a) && Number.isFinite(b))
+                .map(
+                    ([a, b]) =>
+                        [roundHalfAway(a), roundHalfAway(Math.max(b, 0))] as [number, number],
+                );
+        record.paramSelection = { before: filtered(before), after: filtered(after) };
+        return { ok: true };
+    }
+
+    /** `undo_timeline`. */
+    undoTimeline(): TimelineStatePayload {
+        return this.setHistoryPosition(Math.max(0, this.history.position - 1), "undo");
+    }
+
+    /** `redo_timeline`. */
+    redoTimeline(): TimelineStatePayload {
+        return this.setHistoryPosition(this.history.position + 1, "redo");
+    }
+
+    private refusedJump(): TimelineStatePayload {
+        const [undo, redo] = this.historyDepths();
+        const payload = this.timelinePayload();
+        payload.project = this.projectMetaPayload();
+        payload.ok = false;
+        payload.undo_depth = undo;
+        payload.redo_depth = redo;
+        return payload;
+    }
+
+    /**
+     * `set_history_position`: undo, redo and "jump to step N" share this entry. Out of range
+     * or no movement answers `ok = false` with the authoritative depths.
+     */
+    setHistoryPosition(target: number, intent: HistoryJumpIntent): TimelineStatePayload {
+        const h = this.history;
+        if (target >= h.records.length || target === h.position) return this.refusedJump();
+        const current = h.records[h.position];
+        if (current) {
+            current.state = structuredClone(this.timeline);
+            if (current.notesMarkdown === null) current.notesMarkdown = this.project.notesMarkdown;
+        }
+        const targetState = h.records[target]?.state;
+        if (!targetState) return this.refusedJump();
+        const next = structuredClone(targetState);
+        const live = this.timeline;
+        // Analysis results are not undoable: carry the live ones into the restored snapshot.
+        carryAnalysisForward(live, next, DEFAULT_FRAME_PERIOD_MS);
+        // Block-edit revisions stay monotonic across both sides' roots.
+        const roots = new Set([
+            ...Object.keys(live.params_by_root_track),
+            ...Object.keys(next.params_by_root_track),
+        ]);
+        for (const root of [...roots].sort()) {
+            if (!next.tracks.some((t) => t.id === root)) continue;
+            const targetRev = next.params_by_root_track[root]?.param_block_edits.revision ?? 0;
+            const liveRev = live.params_by_root_track[root]?.param_block_edits.revision ?? 0;
+            const entry = (next.params_by_root_track[root] ??= defaultTrackParams());
+            entry.param_block_edits.revision =
+                Math.max(entry.param_block_edits.revision, targetRev, liveRev) + 1;
+        }
+        // Block views are derived caches valid only where they were made.
+        for (const params of Object.values(next.params_by_root_track))
+            params.param_block_view = null;
+        const layoutOnly = timelineEqualExceptBlocks(live, next);
+        this.timeline = next;
+        h.position = target;
+        const targetNotes = h.records[target]?.notesMarkdown ?? null;
+        if (targetNotes !== null) this.project.notesMarkdown = targetNotes;
+        const selection = paramSelectionRestoreFor(h, target, intent);
+        const [undo, redo] = historyDepths(h);
+        if (!layoutOnly) this.bumpTimelineVersion();
+        this.emitHistoryState();
+        this.syncProjectRecordFromTempoMap();
+        if (!layoutOnly) this.host.onTimelinePublished?.(this.timeline);
+        const payload = this.timelinePayload();
+        payload.project = this.projectMetaPayload();
+        payload.undo_depth = undo;
+        payload.redo_depth = redo;
+        payload.notes_markdown = targetNotes;
+        payload.param_selection_restore = selection;
+        return payload;
+    }
+
+    /**
+     * `sync_project_record_from_tempo_map`: the tempo map's first point is the project's BPM,
+     * time signature and scale. Writes (and marks dirty) only on a change.
+     */
+    syncProjectRecordFromTempoMap(): void {
+        const tl = this.timeline;
+        const p = this.project;
+        const first = tl.tempo_map?.[0];
+        if (!first) return;
+        let changed = false;
+        const bpm = Math.min(Math.max(first.bpm, 10), 960);
+        if (Math.abs(tl.bpm - bpm) > 1e-9) {
+            tl.bpm = bpm;
+            changed = true;
+        }
+        const beats = Math.min(Math.max(first.numerator ?? 4, 1), 32);
+        if (p.beatsPerBar !== beats) {
+            p.beatsPerBar = beats;
+            changed = true;
+        }
+        const denominator =
+            first.denominator !== null && isValidDenominator(first.denominator)
+                ? first.denominator
+                : p.timeSignatureDenominator;
+        if (p.timeSignatureDenominator !== denominator) {
+            p.timeSignatureDenominator = denominator;
+            changed = true;
+        }
+        const scale = first.scale;
+        if (scale !== null) {
+            if (scale.key !== null) {
+                if (p.baseScale !== scale.key || p.useCustomScale) {
+                    p.baseScale = scale.key;
+                    p.useCustomScale = false;
+                    p.customScale = null;
+                    changed = true;
+                }
+                const notes = scaleNotesForKey(scale.key);
+                if (notes !== null) tl.project_scale_notes = notes;
+            } else if (scale.notes !== null) {
+                const normalized = [...new Set(scale.notes.map((n) => n % 12))].sort(
+                    (a, b) => a - b,
+                );
+                if (normalized.length > 0) {
+                    const name =
+                        scale.name !== null && scale.name.trim().length > 0
+                            ? scale.name
+                            : "Custom Scale";
+                    const same =
+                        p.useCustomScale &&
+                        p.customScale !== null &&
+                        p.customScale.name === name &&
+                        p.customScale.notes.join(",") === normalized.join(",");
+                    if (!same) {
+                        p.customScale = {
+                            id: p.customScale !== null ? p.customScale.id : newId("cs"),
+                            name,
+                            notes: [...normalized],
+                        };
+                        p.useCustomScale = true;
+                        changed = true;
+                    }
+                    tl.project_scale_notes = normalized;
+                }
+            }
+        }
+        if (changed) p.dirty = true;
+    }
+}
+
+/** Rust `f32::round`: half away from zero. */
+function roundHalfAway(v: number): number {
+    return Math.fround(Math.sign(v) * Math.round(Math.abs(v)));
+}
+
+function defaultTrackParams(): TrackParamsState {
+    return typeDefault("TrackParamsState") as TrackParamsState;
+}
+
+/**
+ * `carry_analysis_forward`: syllable analysis is derived from the media, not an edit, so a
+ * restored snapshot keeps the live analysis wherever the source still matches.
+ */
+function carryAnalysisForward(
+    live: TimelineState,
+    restored: TimelineState,
+    framePeriodMs: number,
+): void {
+    for (const clip of restored.clips) {
+        const liveClip = live.clips.find((c) => c.id === clip.id);
+        if (!liveClip) continue;
+        const digest = sourceDigest(clip, framePeriodMs);
+        for (const take of clip.takes) {
+            const liveTake = liveClip.takes.find((t) => t.id === take.id);
+            const analysis = liveTake?.syllable_analysis;
+            if (!liveTake || !analysis) continue;
+            if (analysis.source_digest !== digest) continue;
+            take.syllable_analysis = structuredClone(analysis);
+            if (take.game_block_baseline === null)
+                take.game_block_baseline = structuredClone(liveTake.game_block_baseline);
+        }
+    }
+}

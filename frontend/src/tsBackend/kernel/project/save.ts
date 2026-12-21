@@ -3,25 +3,12 @@
 import type { TimelineState } from "../../serde/kernelSchema.gen.ts";
 import { computeFileFingerprint } from "../fileMeta.ts";
 import type { HostFs } from "../host.ts";
+import { isEmptyProjectData } from "../paramBlocks.ts";
 import { applyTakeToClip, normalizeMidiTake } from "../take.ts";
 import { syncClipTakesFromFlat } from "../timeline.ts";
 import { prepareSourcePathsForSave } from "./paths.ts";
 
 const curveIsAllZero = (curve: number[]) => curve.every((v) => v === 0);
-
-/** `TrackParamsState::is_empty_project_data`. */
-function isEmptyProjectData(p: TimelineState["params_by_root_track"][string]): boolean {
-    return (
-        p.pitch_orig.length === 0 &&
-        p.pitch_edit.length === 0 &&
-        !p.pitch_edit_user_modified &&
-        p.tension_orig.length === 0 &&
-        p.tension_edit.length === 0 &&
-        Object.keys(p.extra_curves).length === 0 &&
-        Object.keys(p.extra_params).length === 0 &&
-        p.param_block_edits.blocks.length === 0
-    );
-}
 
 /**
  * `prepare_timeline_for_project_save`: derived data emptied (fields kept), all-zero curves

@@ -1,6 +1,6 @@
 /** An in-memory `HostFs`, for tests and for documents that never touch a disk. */
 
-import type { FileStat, HostFs, PathFlavor } from "./host.ts";
+import type { FileStat, HostFs, HostFsWrite, PathFlavor } from "./host.ts";
 
 export interface MemoryFsOptions {
     flavor: PathFlavor;
@@ -9,7 +9,7 @@ export interface MemoryFsOptions {
     files?: Record<string, Uint8Array>;
 }
 
-export interface MemoryFs extends HostFs {
+export interface MemoryFs extends HostFs, HostFsWrite {
     writeFile(path: string, bytes: Uint8Array, mtimeSec?: number): void;
 }
 
@@ -42,6 +42,9 @@ export function memoryFs(options: MemoryFsOptions): MemoryFs {
         },
         writeFile: (path, bytes, mtimeSec = 0) => {
             files.set(path, { bytes, mtimeSec });
+        },
+        writeFileAtomic: async (path, bytes) => {
+            files.set(path, { bytes: bytes.slice(), mtimeSec: 0 });
         },
     };
 }
