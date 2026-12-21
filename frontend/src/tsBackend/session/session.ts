@@ -124,6 +124,17 @@ export interface SessionHost {
      * still pending (a parameter read reports it as `analysis_pending`).
      */
     schedulePitchOrig?(rootTrackId: string): unknown;
+    /**
+     * `compute_clip_pitch_midi`: a clip's analysed pitch curve (MIDI per frame at
+     * `framePeriodMs`), or `null` when it can't be analysed. The DSP stage connects the
+     * analysis here; without it no clip converts to a pitch reference.
+     */
+    clipPitchMidi?(clip: Clip, framePeriodMs: number): Promise<readonly number[] | null>;
+    /**
+     * `pitch_ledger::assemble` + `apply_assembled_pitch` for a root: its original pitch line
+     * re-assembled from the analysis cache after its pitch-reference notes changed (stage F).
+     */
+    assembleRootPitch?(tl: TimelineState, rootTrackId: string): void;
     /** A native "open file" dialog; `null` when the user cancels. */
     pickFile?(filter: { name: string; extensions: string[] }): Promise<string | null>;
     /** The system clipboard formats the interchange commands read. */
