@@ -63,16 +63,21 @@ function jsonObject(bytes: Uint8Array): Record<string, unknown> | null {
     }
 }
 
-/** `is_param_payload`: JSON with `kind: "param"` and a known version. */
-export function isParamPayload(bytes: Uint8Array): boolean {
+/** `param_payload_value`: the JSON object when it is a param line of a known version. */
+export function paramPayloadValue(bytes: Uint8Array): Record<string, unknown> | null {
     const value = jsonObject(bytes);
-    if (value === null || value.kind !== "param") return false;
+    if (value === null || value.kind !== "param") return null;
     const version = value.version;
-    return (
-        typeof version === "number" &&
+    return typeof version === "number" &&
         Number.isInteger(version) &&
         PARAM_PAYLOAD_VERSIONS.includes(version)
-    );
+        ? value
+        : null;
+}
+
+/** `is_param_payload`: JSON with `kind: "param"` and a known version. */
+export function isParamPayload(bytes: Uint8Array): boolean {
+    return paramPayloadValue(bytes) !== null;
 }
 
 /** `is_plugin_host_clip_payload`. */

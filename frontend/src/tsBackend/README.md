@@ -85,6 +85,7 @@ f32 fields hold `Math.fround` values and f32 arithmetic is rounded once per oper
 | `hifishifter-kernel/tests/ts_port_folder_scan.rs`                      | `fixtures/ts-port/folder-scan.json`                                                         | `kernel/folderScan.parity.test.ts`                             |
 | `hifishifter-kernel/tests/ts_port_translit.rs`                         | `fixtures/ts-port/translit.json`, `kernel/search/pinyinTable.gen.ts`                        | `kernel/search/search.parity.test.ts`                          |
 | `src-tauri/src/commands/file_browser/ts_port.rs`                       | `fixtures/ts-port/file-search.json`                                                         | `session/searchCommands.parity.test.ts`                        |
+| `hifishifter-kernel/tests/ts_port_notebook_assets.rs`                  | `fixtures/ts-port/notebook-assets.json`                                                     | `kernel/notebookAssets.parity.test.ts`                         |
 
 The app crate's test runs from `backend/src-tauri` with `cargo test --no-default-features --lib
 project_fragment::ts_port` and writes into the kernel's fixture folder. The traces hash

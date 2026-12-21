@@ -57,6 +57,7 @@ import * as platform from "./platformCommands.ts";
 import * as dialogs from "./dialogCommands.ts";
 import * as fileBrowser from "./fileBrowserCommands.ts";
 import { searchFilesRecursive, transliterate } from "./searchCommands.ts";
+import * as notebook from "./notebookCommands.ts";
 import { importProject, importProjectDialog } from "./projectImportCommands.ts";
 import type { Session } from "./session.ts";
 
@@ -290,6 +291,40 @@ export const COMMAND_HANDLERS: Record<string, CommandHandler> = {
         );
     },
     stat_paths: (s, args) => fileBrowser.statPaths(s, requireStrings(args, "paths")),
+    // Notebook (stage G5a).
+    notebook_put_asset: (s, args) =>
+        notebook.putAsset(
+            s,
+            requireString(args, "assetId"),
+            requireString(args, "kind"),
+            requireString(args, "ext"),
+            str(args?.mime),
+            requireString(args, "dataBase64"),
+            args?.meta ?? null,
+        ),
+    notebook_read_asset: (s, args) => notebook.readAsset(s, requireString(args, "assetId")),
+    notebook_list_assets: (s) => notebook.listAssets(s),
+    notebook_remove_asset: (s, args) => notebook.removeAsset(s, requireString(args, "assetId")),
+    notebook_prune_assets: (s) => notebook.pruneAssets(s),
+    notebook_read_file_base64: (s, args) =>
+        notebook.readFileBase64(s, requireString(args, "path"), index(args?.maxBytes)),
+    notebook_read_clipboard_payload: (s) => notebook.readClipboardPayload(s),
+    notebook_write_clipboard_payload: (s, args) =>
+        notebook.writeClipboardPayload(
+            s,
+            requireString(args, "payloadBase64"),
+            str(args?.textSummary),
+        ),
+    notebook_read_clipboard_image: (s) => notebook.readClipboardImage(s),
+    notebook_export_document: (s, args) =>
+        notebook.exportDocument(
+            s,
+            requireString(args, "suggestedName"),
+            requireString(args, "extension"),
+            requireString(args, "content"),
+        ),
+    notebook_save_asset_as: (s, args) =>
+        notebook.saveAssetAs(s, requireString(args, "assetId"), str(args?.suggestedName)),
     // Search (stage G4b).
     search_files_recursive: (s, args) =>
         searchFilesRecursive(

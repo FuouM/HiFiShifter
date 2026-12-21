@@ -228,6 +228,22 @@ export interface HostClipboard {
     readStandardMidiFile?(): Promise<
         { ok: true; value: Uint8Array } | { ok: false; error: string }
     >;
+    /**
+     * `system_clipboard::read_bitmap_dib`: the clipboard bitmap (Windows `CF_DIB`), `null` when
+     * there is none. Absent: Rust off Windows, which never has one.
+     */
+    readBitmap?(): Promise<
+        | {
+              ok: true;
+              value: {
+                  width: number;
+                  height: number;
+                  bitsPerPixel: number;
+                  bytes: Uint8Array;
+              } | null;
+          }
+        | { ok: false; error: string }
+    >;
     /** `write_standard_midi_file`: replaces the clipboard with a Standard MIDI File. */
     writeStandardMidiFile?(bytes: Uint8Array): Promise<{ ok: true } | { ok: false; error: string }>;
 }
