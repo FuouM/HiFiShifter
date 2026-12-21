@@ -58,6 +58,7 @@ import * as dialogs from "./dialogCommands.ts";
 import * as fileBrowser from "./fileBrowserCommands.ts";
 import { searchFilesRecursive, transliterate } from "./searchCommands.ts";
 import * as notebook from "./notebookCommands.ts";
+import { runTimedAutoBackup } from "./autoBackupCommands.ts";
 import { importProject, importProjectDialog } from "./projectImportCommands.ts";
 import type { Session } from "./session.ts";
 
@@ -386,6 +387,8 @@ export const COMMAND_HANDLERS: Record<string, CommandHandler> = {
     ui_kv_delete: (s, args) => appSettings.uiKvDelete(s, args),
     get_auto_backup_settings: (s) => appSettings.getAutoBackupSettings(s),
     save_auto_backup_settings: (s, args) => appSettings.saveAutoBackupSettings(s, args),
+    // Stage G5b.
+    run_timed_auto_backup: (s, args) => runTimedAutoBackup(s, requireString(args, "pathTemplate")),
     get_recording_settings: (s) => appSettings.getRecordingSettings(s),
     save_recording_settings: (s, args) => appSettings.saveRecordingSettings(s, args),
     get_midi_take: (s, args) => midi.getMidiTakeCommand(s, args),
