@@ -14,7 +14,10 @@
 //! replays the script. Regenerate with `HFS_UPDATE_TS_PORT_FIXTURES=1 cargo test
 //! --no-default-features --lib midi::ts_port` from `backend/src-tauri`.
 
-use super::{import_midi_as_take, replace_midi_take, shared, split_midi_clip_tracks};
+use super::{
+    import_midi_as_clip, import_midi_as_take, replace_midi_clip_data, replace_midi_take, shared,
+    split_midi_clip_tracks,
+};
 use crate::state::{AppState, TimelineState};
 use crate::ts_port_support::{check_trace, fixtures_dir, seed, Names};
 use hifishifter_kernel::midi_export::build_midi_take_bytes;
@@ -70,6 +73,29 @@ fn tiny_hex() -> String {
     take_hex(json!({
         "source_bpm": 120.0, "ticks_per_beat": 480, "name": "Tiny",
         "notes": [note(0.3, 0.35, 66.0)],
+    }))
+}
+
+/// Tempo, a 6/8 meter and D major, all at 0 only: the tempo map import applies them to the
+/// project without keeping a map.
+fn meter_hex() -> String {
+    take_hex(json!({
+        "source_bpm": 120.0, "ticks_per_beat": 480, "name": "Meter",
+        "tempo_map": [{ "time_sec": 0.0, "bpm": 120.0 }],
+        "time_signatures": [{ "time_sec": 0.0, "numerator": 6, "denominator": 8 }],
+        "key_signatures": [{ "time_sec": 0.0, "sharps_flats": 2 }],
+        "notes": [note(0.75, 1.0, 62.0), note(1.0, 1.5, 66.0)],
+    }))
+}
+
+/// As `meter_hex` in 6/4: only the denominator differs.
+fn meter_quarter_hex() -> String {
+    take_hex(json!({
+        "source_bpm": 120.0, "ticks_per_beat": 480, "name": "Meter",
+        "tempo_map": [{ "time_sec": 0.0, "bpm": 120.0 }],
+        "time_signatures": [{ "time_sec": 0.0, "numerator": 6, "denominator": 4 }],
+        "key_signatures": [{ "time_sec": 0.0, "sharps_flats": 2 }],
+        "notes": [note(0.75, 1.0, 62.0)],
     }))
 }
 
@@ -230,6 +256,7 @@ fn outcome(p: TimelineStatePayload) -> Value {
 
 fn run(state: &AppState, tl: &mut TimelineState, names: &Names, op: &Value) -> Value {
     *state.timeline.lock_or_recover() = tl.clone();
+    let params_before = tl.params_by_root_track.clone();
     let id = |v: &Value| names.id(v.as_str().unwrap());
     let req = &op["req"];
     let result = match op["op"].as_str().unwrap() {
@@ -251,6 +278,10 @@ fn run(state: &AppState, tl: &mut TimelineState, names: &Names, op: &Value) -> V
                 None => op["hex"].as_str().unwrap().to_string(),
             };
             shared::put_clipboard_midi(state, op["guid"].as_str().unwrap().into(), unhex(&hex));
+            Value::Null
+        }
+        "clean" => {
+            state.project.lock_or_recover().dirty = false;
             Value::Null
         }
         "select_clip" => {
@@ -308,8 +339,41 @@ fn run(state: &AppState, tl: &mut TimelineState, names: &Names, op: &Value) -> V
             id(&op["clip"]),
             indices(&op["indices"]),
         )),
+        "clip" => outcome(import_midi_as_clip(
+            state,
+            path(&req["midiPath"]),
+            indices(&req["trackIndices"]),
+            req["trackId"].as_str().map(|t| names.id(t)),
+            req["startSec"].as_f64().unwrap_or(0.0),
+            req["fillGaps"].as_bool(),
+            req["multiTrackMerge"].as_bool(),
+            opt_str(&req["noteBpmMode"]),
+            req["specifiedBpm"].as_f64(),
+            req["importMidiBpmAsProject"].as_bool(),
+            opt_str(&req["clipboardGuid"]),
+            req["closeLeadingGap"].as_bool(),
+            req["importMidiAsTempoMap"].as_bool(),
+            req["importMidiTempo"].as_bool(),
+            req["importMidiTimeSignature"].as_bool(),
+            req["importMidiKeySignature"].as_bool(),
+        )),
+        "replace_data" => outcome(replace_midi_clip_data(
+            state,
+            id(&req["clipId"]),
+            path(&req["midiPath"]),
+            indices(&req["trackIndices"]),
+            req["fillGaps"].as_bool(),
+            opt_str(&req["noteBpmMode"]),
+            req["specifiedBpm"].as_f64(),
+            req["importMidiBpmAsProject"].as_bool(),
+            opt_str(&req["clipboardGuid"]),
+            req["closeLeadingGap"].as_bool(),
+        )),
         other => panic!("unknown op {other}"),
     };
+    if matches!(op["op"].as_str(), Some("clip" | "replace_data")) {
+        state.timeline.lock_or_recover().params_by_root_track = params_before;
+    }
     *tl = state.timeline.lock_or_recover().clone();
     let history = state.timeline_history.lock_or_recover();
     let cache: Vec<String> = state
@@ -318,8 +382,14 @@ fn run(state: &AppState, tl: &mut TimelineState, names: &Names, op: &Value) -> V
         .iter()
         .map(|(guid, _)| guid.clone())
         .collect();
+    let p = state.project.lock_or_recover();
     json!({
         "result": result,
+        "project": format!(
+            "{}/{} scale={} custom={} dirty={}",
+            p.beats_per_bar, p.time_signature_denominator, p.base_scale, p.use_custom_scale,
+            p.dirty,
+        ),
         "history": history.records.len(),
         "label": history.records.last().and_then(|r| r.label.clone()),
         "cache": cache,
@@ -349,6 +419,184 @@ fn midi_take_import_trace_matches_fixture() {
     check_trace(
         "midi-take-import-trace.json",
         script(),
+        seed(),
+        |tl, names, op| run(&state, tl, names, op),
+        summary,
+    );
+}
+
+/// The MIDI-as-clip commands (stage E7d): `import_midi_as_clip` (sources and errors, merged and
+/// per-group clips, the BPM modes, the leading gap, gap filling, the tempo map from the file's
+/// tempo, meter and key events, clipboard payloads) and `replace_midi_clip_data`. Same files,
+/// ops and recording as the take trace; each step also records the project's meter, scale and
+/// dirty flag. The commands end by scheduling the pitch analysis of the clips' roots, which
+/// assembles the roots' curves at once here (stage F; `SessionHost.schedulePitchOrig` on the
+/// TS side, absent in the TS test): `run` puts the parameter curves back after these two ops.
+/// The commands themselves never write them, so a TS change to them still shows.
+fn clip_script() -> Vec<Value> {
+    let clip = |req: Value| json!({"op": "clip", "req": req});
+    let replace = |req: Value| json!({"op": "replace_data", "req": req});
+    let put = |guid: &str, input: &str| json!({"op": "put", "guid": guid, "input": input});
+    let put_late = json!({"op": "put", "guid": "late", "hex": late_hex()});
+    vec![
+        json!({"op": "files", "files": {
+            "rich.mid": {"input": "rich"}, "bend.mid": {"input": "bend_range"},
+            "silent.mid": {"input": "empty_tracks"}, "late.mid": {"hex": late_hex()},
+            "notempo.mid": {"input": "no_tempo"}, "smpte.mid": {"input": "smpte"},
+            "tiny.mid": {"hex": tiny_hex()}, "meter.mid": {"hex": meter_hex()},
+            "meter4.mid": {"hex": meter_quarter_hex()},
+        }}),
+        // ── sources ──
+        clip(json!({"midiPath": "<midi>/missing.mid"})),
+        clip(json!({"midiPath": "", "clipboardGuid": "nope"})),
+        clip(json!({"midiPath": "<midi>/silent.mid"})),
+        clip(json!({"midiPath": "<midi>/silent.mid", "multiTrackMerge": false})),
+        clip(json!({"midiPath": "<midi>/rich.mid", "trackIndices": [0]})),
+        clip(json!({"midiPath": "<midi>/rich.mid", "trackIndices": [9],
+                    "multiTrackMerge": false})),
+        // ── merged ──
+        clip(json!({"midiPath": "<midi>/rich.mid", "startSec": 1.0})),
+        clip(
+            json!({"midiPath": "<midi>/late.mid", "startSec": 2.0, "trackId": "track_ref",
+                    "closeLeadingGap": false, "fillGaps": true, "noteBpmMode": "project"}),
+        ),
+        put_late.clone(),
+        // A merged import keeps the clipboard payload.
+        clip(
+            json!({"midiPath": "", "clipboardGuid": "late", "trackId": "track_new",
+                    "noteBpmMode": "specified", "specifiedBpm": 50.0, "startSec": -2.0}),
+        ),
+        clip(
+            json!({"midiPath": "<midi>/rich.mid", "trackIndices": [2, 1, 2, 7],
+                    "startSec": 3.0}),
+        ),
+        // ── per group ──
+        clip(
+            json!({"midiPath": "<midi>/rich.mid", "multiTrackMerge": false,
+                    "trackId": "track_bus", "fillGaps": true, "startSec": 0.5}),
+        ),
+        clip(
+            json!({"midiPath": "<midi>/rich.mid", "multiTrackMerge": false,
+                    "trackIndices": [2, 0, 1], "closeLeadingGap": false}),
+        ),
+        clip(
+            json!({"midiPath": "", "clipboardGuid": "late", "multiTrackMerge": false,
+                    "trackId": "track_vox2", "noteBpmMode": "project"}),
+        ),
+        clip(
+            json!({"midiPath": "<midi>/bend.mid", "multiTrackMerge": false,
+                    "trackId": "track_orphan"}),
+        ),
+        // ── tempo map ──
+        clip(json!({"midiPath": "<midi>/rich.mid", "importMidiAsTempoMap": true})),
+        clip(
+            json!({"midiPath": "<midi>/rich.mid", "importMidiAsTempoMap": true,
+                    "importMidiKeySignature": true, "startSec": 4.0}),
+        ),
+        clip(
+            json!({"midiPath": "<midi>/rich.mid", "importMidiAsTempoMap": true,
+                    "importMidiTempo": false, "importMidiTimeSignature": false,
+                    "importMidiKeySignature": true, "startSec": 5.0}),
+        ),
+        clip(json!({"midiPath": "<midi>/late.mid", "importMidiAsTempoMap": true})),
+        clip(json!({"midiPath": "<midi>/late.mid", "importMidiAsTempoMap": true})),
+        clip(json!({"midiPath": "<midi>/notempo.mid", "importMidiAsTempoMap": true})),
+        clip(
+            json!({"midiPath": "<midi>/rich.mid", "importMidiAsTempoMap": true,
+                    "importMidiBpmAsProject": true, "noteBpmMode": "project",
+                    "multiTrackMerge": false}),
+        ),
+        clip(
+            json!({"midiPath": "<midi>/notempo.mid", "importMidiAsTempoMap": true,
+                    "importMidiTempo": false, "importMidiTimeSignature": false}),
+        ),
+        clip(
+            json!({"midiPath": "<midi>/smpte.mid", "importMidiAsTempoMap": true,
+                    "importMidiBpmAsProject": true}),
+        ),
+        // The point at 0 alone sets the project's BPM, meter and key; then nothing changes.
+        clip(
+            json!({"midiPath": "<midi>/meter.mid", "importMidiAsTempoMap": true,
+                    "importMidiKeySignature": true, "startSec": 6.0}),
+        ),
+        clip(
+            json!({"midiPath": "<midi>/meter.mid", "importMidiAsTempoMap": true,
+                    "importMidiKeySignature": true, "startSec": 6.5}),
+        ),
+        clip(
+            json!({"midiPath": "<midi>/meter.mid", "importMidiAsTempoMap": true,
+                    "importMidiTempo": false, "startSec": 7.0}),
+        ),
+        // Only the denominator changes; a saved project turns dirty.
+        json!({"op": "clean"}),
+        clip(
+            json!({"midiPath": "<midi>/meter4.mid", "importMidiAsTempoMap": true,
+                    "importMidiKeySignature": true, "startSec": 7.0}),
+        ),
+        // No tempo, meter or key events and no map: nothing to checkpoint for the map.
+        clip(
+            json!({"midiPath": "<midi>/notempo.mid", "importMidiAsTempoMap": true,
+                    "startSec": 7.2}),
+        ),
+        clip(
+            json!({"midiPath": "<midi>/late.mid", "importMidiBpmAsProject": true,
+                    "startSec": 7.5}),
+        ),
+        clip(json!({"midiPath": "<midi>/tiny.mid", "startSec": 8.0})),
+        clip(
+            json!({"midiPath": "<midi>/tiny.mid", "startSec": 8.5, "closeLeadingGap": false,
+                    "multiTrackMerge": false}),
+        ),
+        // The point at 0 alone sets the project's BPM, meter and key; then nothing changes.
+        clip(
+            json!({"midiPath": "<midi>/meter.mid", "importMidiAsTempoMap": true,
+                    "importMidiKeySignature": true, "startSec": 6.0}),
+        ),
+        clip(
+            json!({"midiPath": "<midi>/meter.mid", "importMidiAsTempoMap": true,
+                    "importMidiKeySignature": true, "startSec": 6.5}),
+        ),
+        clip(
+            json!({"midiPath": "<midi>/meter.mid", "importMidiAsTempoMap": true,
+                    "importMidiTempo": false, "startSec": 7.0}),
+        ),
+        clip(
+            json!({"midiPath": "<midi>/late.mid", "importMidiBpmAsProject": true,
+                    "startSec": 7.5}),
+        ),
+        clip(json!({"midiPath": "<midi>/tiny.mid", "startSec": 8.0})),
+        clip(
+            json!({"midiPath": "<midi>/tiny.mid", "startSec": 8.5, "closeLeadingGap": false,
+                    "multiTrackMerge": false}),
+        ),
+        // ── replace ──
+        replace(json!({"clipId": "nope", "midiPath": "<midi>/late.mid"})),
+        replace(json!({"clipId": "clip#1", "midiPath": "<midi>/missing.mid"})),
+        replace(json!({"clipId": "clip#1", "midiPath": "<midi>/silent.mid"})),
+        replace(json!({"clipId": "clip#1", "midiPath": "<midi>/late.mid",
+                       "closeLeadingGap": false, "fillGaps": true})),
+        json!({"op": "clip_fields", "clip": "clip#2", "source_start_sec": 0.5,
+               "playback_rate": 2.0, "clip_playback_rate": 0.75, "reversed": true}),
+        replace(json!({"clipId": "clip#2", "midiPath": "<midi>/rich.mid",
+                       "trackIndices": [1], "noteBpmMode": "specified",
+                       "specifiedBpm": 240.0})),
+        put("rich", "rich"),
+        replace(
+            json!({"clipId": "clip_audio", "midiPath": "", "clipboardGuid": "rich",
+                       "importMidiBpmAsProject": true, "noteBpmMode": "project"}),
+        ),
+        replace(json!({"clipId": "clip_ref", "midiPath": "", "clipboardGuid": "rich"})),
+        replace(json!({"clipId": "clip_ref", "midiPath": "<midi>/late.mid", "fillGaps": true})),
+        replace(json!({"clipId": "clip_follow", "midiPath": "<midi>/tiny.mid"})),
+    ]
+}
+
+#[test]
+fn midi_clip_import_trace_matches_fixture() {
+    let state = AppState::default();
+    check_trace(
+        "midi-clip-import-trace.json",
+        clip_script(),
         seed(),
         |tl, names, op| run(&state, tl, names, op),
         summary,

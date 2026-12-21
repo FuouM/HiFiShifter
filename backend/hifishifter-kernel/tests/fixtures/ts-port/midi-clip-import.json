@@ -1,0 +1,1624 @@
+{
+  "groups": [
+    {
+      "case": "empty",
+      "groups": [],
+      "notes": []
+    },
+    {
+      "case": "sequential",
+      "groups": [
+        [
+          {
+            "channel": 0,
+            "end_sec": 1.0,
+            "muted": false,
+            "note": 60.0,
+            "release_velocity": 0,
+            "start_sec": 0.0,
+            "velocity": 100
+          },
+          {
+            "channel": 0,
+            "end_sec": 2.0,
+            "muted": false,
+            "note": 62.0,
+            "release_velocity": 0,
+            "start_sec": 1.0,
+            "velocity": 100
+          }
+        ]
+      ],
+      "notes": [
+        {
+          "channel": 0,
+          "end_sec": 1.0,
+          "muted": false,
+          "note": 60.0,
+          "release_velocity": 0,
+          "start_sec": 0.0,
+          "velocity": 100
+        },
+        {
+          "channel": 0,
+          "end_sec": 2.0,
+          "muted": false,
+          "note": 62.0,
+          "release_velocity": 0,
+          "start_sec": 1.0,
+          "velocity": 100
+        }
+      ]
+    },
+    {
+      "case": "chord",
+      "groups": [
+        [
+          {
+            "channel": 0,
+            "end_sec": 1.0,
+            "muted": false,
+            "note": 67.0,
+            "release_velocity": 0,
+            "start_sec": 0.0,
+            "velocity": 100
+          }
+        ],
+        [
+          {
+            "channel": 0,
+            "end_sec": 1.0,
+            "muted": false,
+            "note": 64.0,
+            "release_velocity": 0,
+            "start_sec": 0.0,
+            "velocity": 100
+          }
+        ],
+        [
+          {
+            "channel": 0,
+            "end_sec": 1.0,
+            "muted": false,
+            "note": 60.0,
+            "release_velocity": 0,
+            "start_sec": 0.0,
+            "velocity": 100
+          }
+        ]
+      ],
+      "notes": [
+        {
+          "channel": 0,
+          "end_sec": 1.0,
+          "muted": false,
+          "note": 60.0,
+          "release_velocity": 0,
+          "start_sec": 0.0,
+          "velocity": 100
+        },
+        {
+          "channel": 0,
+          "end_sec": 1.0,
+          "muted": false,
+          "note": 67.0,
+          "release_velocity": 0,
+          "start_sec": 0.0,
+          "velocity": 100
+        },
+        {
+          "channel": 0,
+          "end_sec": 1.0,
+          "muted": false,
+          "note": 64.0,
+          "release_velocity": 0,
+          "start_sec": 0.0,
+          "velocity": 100
+        }
+      ]
+    },
+    {
+      "case": "touching_within_epsilon",
+      "groups": [
+        [
+          {
+            "channel": 0,
+            "end_sec": 1.0,
+            "muted": false,
+            "note": 60.0,
+            "release_velocity": 0,
+            "start_sec": 0.0,
+            "velocity": 100
+          },
+          {
+            "channel": 0,
+            "end_sec": 2.0,
+            "muted": false,
+            "note": 62.0,
+            "release_velocity": 0,
+            "start_sec": 0.9999999995,
+            "velocity": 100
+          }
+        ]
+      ],
+      "notes": [
+        {
+          "channel": 0,
+          "end_sec": 1.0,
+          "muted": false,
+          "note": 60.0,
+          "release_velocity": 0,
+          "start_sec": 0.0,
+          "velocity": 100
+        },
+        {
+          "channel": 0,
+          "end_sec": 2.0,
+          "muted": false,
+          "note": 62.0,
+          "release_velocity": 0,
+          "start_sec": 0.9999999995,
+          "velocity": 100
+        }
+      ]
+    },
+    {
+      "case": "barely_overlapping",
+      "groups": [
+        [
+          {
+            "channel": 0,
+            "end_sec": 1.0,
+            "muted": false,
+            "note": 60.0,
+            "release_velocity": 0,
+            "start_sec": 0.0,
+            "velocity": 100
+          }
+        ],
+        [
+          {
+            "channel": 0,
+            "end_sec": 2.0,
+            "muted": false,
+            "note": 62.0,
+            "release_velocity": 0,
+            "start_sec": 0.999999998,
+            "velocity": 100
+          }
+        ]
+      ],
+      "notes": [
+        {
+          "channel": 0,
+          "end_sec": 1.0,
+          "muted": false,
+          "note": 60.0,
+          "release_velocity": 0,
+          "start_sec": 0.0,
+          "velocity": 100
+        },
+        {
+          "channel": 0,
+          "end_sec": 2.0,
+          "muted": false,
+          "note": 62.0,
+          "release_velocity": 0,
+          "start_sec": 0.999999998,
+          "velocity": 100
+        }
+      ]
+    },
+    {
+      "case": "long_note_holds_group",
+      "groups": [
+        [
+          {
+            "channel": 0,
+            "end_sec": 4.0,
+            "muted": false,
+            "note": 72.0,
+            "release_velocity": 0,
+            "start_sec": 0.0,
+            "velocity": 100
+          },
+          {
+            "channel": 0,
+            "end_sec": 4.5,
+            "muted": false,
+            "note": 67.0,
+            "release_velocity": 0,
+            "start_sec": 4.0,
+            "velocity": 100
+          }
+        ],
+        [
+          {
+            "channel": 0,
+            "end_sec": 1.0,
+            "muted": false,
+            "note": 60.0,
+            "release_velocity": 0,
+            "start_sec": 0.5,
+            "velocity": 100
+          },
+          {
+            "channel": 0,
+            "end_sec": 1.5,
+            "muted": false,
+            "note": 62.0,
+            "release_velocity": 0,
+            "start_sec": 1.0,
+            "velocity": 100
+          },
+          {
+            "channel": 0,
+            "end_sec": 3.0,
+            "muted": false,
+            "note": 64.0,
+            "release_velocity": 0,
+            "start_sec": 2.0,
+            "velocity": 100
+          },
+          {
+            "channel": 0,
+            "end_sec": 5.0,
+            "muted": false,
+            "note": 66.0,
+            "release_velocity": 0,
+            "start_sec": 3.0,
+            "velocity": 100
+          }
+        ]
+      ],
+      "notes": [
+        {
+          "channel": 0,
+          "end_sec": 4.0,
+          "muted": false,
+          "note": 72.0,
+          "release_velocity": 0,
+          "start_sec": 0.0,
+          "velocity": 100
+        },
+        {
+          "channel": 0,
+          "end_sec": 1.0,
+          "muted": false,
+          "note": 60.0,
+          "release_velocity": 0,
+          "start_sec": 0.5,
+          "velocity": 100
+        },
+        {
+          "channel": 0,
+          "end_sec": 1.5,
+          "muted": false,
+          "note": 62.0,
+          "release_velocity": 0,
+          "start_sec": 1.0,
+          "velocity": 100
+        },
+        {
+          "channel": 0,
+          "end_sec": 3.0,
+          "muted": false,
+          "note": 64.0,
+          "release_velocity": 0,
+          "start_sec": 2.0,
+          "velocity": 100
+        },
+        {
+          "channel": 0,
+          "end_sec": 5.0,
+          "muted": false,
+          "note": 66.0,
+          "release_velocity": 0,
+          "start_sec": 3.0,
+          "velocity": 100
+        },
+        {
+          "channel": 0,
+          "end_sec": 4.5,
+          "muted": false,
+          "note": 67.0,
+          "release_velocity": 0,
+          "start_sec": 4.0,
+          "velocity": 100
+        }
+      ]
+    },
+    {
+      "case": "end_before_start_of_group",
+      "groups": [
+        [
+          {
+            "channel": 0,
+            "end_sec": 3.0,
+            "muted": false,
+            "note": 50.0,
+            "release_velocity": 0,
+            "start_sec": 0.0,
+            "velocity": 100
+          },
+          {
+            "channel": 0,
+            "end_sec": 3.5,
+            "muted": false,
+            "note": 40.0,
+            "release_velocity": 0,
+            "start_sec": 3.0,
+            "velocity": 100
+          }
+        ],
+        [
+          {
+            "channel": 0,
+            "end_sec": 2.0,
+            "muted": false,
+            "note": 70.0,
+            "release_velocity": 0,
+            "start_sec": 1.0,
+            "velocity": 100
+          },
+          {
+            "channel": 0,
+            "end_sec": 2.6,
+            "muted": false,
+            "note": 71.0,
+            "release_velocity": 0,
+            "start_sec": 2.5,
+            "velocity": 100
+          }
+        ]
+      ],
+      "notes": [
+        {
+          "channel": 0,
+          "end_sec": 3.0,
+          "muted": false,
+          "note": 50.0,
+          "release_velocity": 0,
+          "start_sec": 0.0,
+          "velocity": 100
+        },
+        {
+          "channel": 0,
+          "end_sec": 2.0,
+          "muted": false,
+          "note": 70.0,
+          "release_velocity": 0,
+          "start_sec": 1.0,
+          "velocity": 100
+        },
+        {
+          "channel": 0,
+          "end_sec": 2.6,
+          "muted": false,
+          "note": 71.0,
+          "release_velocity": 0,
+          "start_sec": 2.5,
+          "velocity": 100
+        },
+        {
+          "channel": 0,
+          "end_sec": 3.5,
+          "muted": false,
+          "note": 40.0,
+          "release_velocity": 0,
+          "start_sec": 3.0,
+          "velocity": 100
+        }
+      ]
+    },
+    {
+      "case": "unsorted",
+      "groups": [
+        [
+          {
+            "channel": 0,
+            "end_sec": 0.5,
+            "muted": false,
+            "note": 70.0,
+            "release_velocity": 0,
+            "start_sec": 0.0,
+            "velocity": 100
+          },
+          {
+            "channel": 0,
+            "end_sec": 1.5,
+            "muted": false,
+            "note": 65.0,
+            "release_velocity": 0,
+            "start_sec": 1.0,
+            "velocity": 100
+          },
+          {
+            "channel": 0,
+            "end_sec": 3.0,
+            "muted": false,
+            "note": 60.0,
+            "release_velocity": 0,
+            "start_sec": 2.0,
+            "velocity": 100
+          }
+        ],
+        [
+          {
+            "channel": 0,
+            "end_sec": 2.5,
+            "muted": false,
+            "note": 65.0,
+            "release_velocity": 0,
+            "start_sec": 0.0,
+            "velocity": 100
+          }
+        ]
+      ],
+      "notes": [
+        {
+          "channel": 0,
+          "end_sec": 3.0,
+          "muted": false,
+          "note": 60.0,
+          "release_velocity": 0,
+          "start_sec": 2.0,
+          "velocity": 100
+        },
+        {
+          "channel": 0,
+          "end_sec": 2.5,
+          "muted": false,
+          "note": 65.0,
+          "release_velocity": 0,
+          "start_sec": 0.0,
+          "velocity": 100
+        },
+        {
+          "channel": 0,
+          "end_sec": 1.5,
+          "muted": false,
+          "note": 65.0,
+          "release_velocity": 0,
+          "start_sec": 1.0,
+          "velocity": 100
+        },
+        {
+          "channel": 0,
+          "end_sec": 0.5,
+          "muted": false,
+          "note": 70.0,
+          "release_velocity": 0,
+          "start_sec": 0.0,
+          "velocity": 100
+        }
+      ]
+    }
+  ],
+  "tempo": [
+    {
+      "input": {
+        "case": "empty",
+        "fallback": [
+          128.0,
+          4,
+          4
+        ],
+        "flags": [
+          true,
+          true,
+          true
+        ]
+      },
+      "points": null
+    },
+    {
+      "input": {
+        "case": "tempo_at_zero",
+        "fallback": [
+          128.0,
+          4,
+          4
+        ],
+        "flags": [
+          true,
+          true,
+          true
+        ],
+        "tempo": [
+          [
+            0,
+            500000.0
+          ]
+        ]
+      },
+      "points": [
+        {
+          "bpm": 120.0,
+          "denominator": 4,
+          "id": "midi_tp_0",
+          "numerator": 4,
+          "positionSec": 0.0
+        }
+      ]
+    },
+    {
+      "input": {
+        "case": "merged_at_tick",
+        "fallback": [
+          128.0,
+          3,
+          8
+        ],
+        "flags": [
+          true,
+          true,
+          true
+        ],
+        "key": [
+          [
+            960,
+            2
+          ]
+        ],
+        "tempo": [
+          [
+            0,
+            500000.0
+          ],
+          [
+            480,
+            600000.0
+          ]
+        ],
+        "ts": [
+          [
+            960,
+            6,
+            8
+          ]
+        ]
+      },
+      "points": [
+        {
+          "bpm": 120.0,
+          "denominator": 8,
+          "id": "midi_tp_0",
+          "numerator": 3,
+          "positionSec": 0.0
+        },
+        {
+          "bpm": 100.0,
+          "denominator": 8,
+          "id": "midi_tp_1",
+          "numerator": 3,
+          "positionSec": 0.5
+        },
+        {
+          "bpm": 100.0,
+          "denominator": 8,
+          "id": "midi_tp_2",
+          "numerator": 6,
+          "positionSec": 1.1,
+          "scale": {
+            "key": "D"
+          }
+        }
+      ]
+    },
+    {
+      "input": {
+        "case": "bad_tempos",
+        "fallback": [
+          128.0,
+          4,
+          4
+        ],
+        "flags": [
+          true,
+          true,
+          true
+        ],
+        "tempo": [
+          [
+            0,
+            0.0
+          ],
+          [
+            100,
+            -5.0
+          ],
+          [
+            200,
+            10000.0
+          ],
+          [
+            300,
+            100000000.0
+          ],
+          [
+            400,
+            1e+300
+          ]
+        ]
+      },
+      "points": [
+        {
+          "bpm": 960.0,
+          "denominator": 4,
+          "id": "midi_tp_0",
+          "numerator": 4,
+          "positionSec": -1.0416666666666667e-6
+        },
+        {
+          "bpm": 10.0,
+          "denominator": 4,
+          "id": "midi_tp_1",
+          "numerator": 4,
+          "positionSec": 0.0020822916666666668
+        },
+        {
+          "bpm": 10.0,
+          "denominator": 4,
+          "id": "midi_tp_2",
+          "numerator": 4,
+          "positionSec": 20.835415625000003
+        }
+      ]
+    },
+    {
+      "input": {
+        "case": "meters",
+        "fallback": [
+          128.0,
+          4,
+          4
+        ],
+        "flags": [
+          true,
+          true,
+          true
+        ],
+        "ts": [
+          [
+            0,
+            0,
+            3
+          ],
+          [
+            480,
+            64,
+            64
+          ],
+          [
+            960,
+            5,
+            1
+          ],
+          [
+            1440,
+            7,
+            32
+          ],
+          [
+            1920,
+            9,
+            16
+          ],
+          [
+            2400,
+            2,
+            2
+          ]
+        ]
+      },
+      "points": [
+        {
+          "bpm": 128.0,
+          "denominator": 4,
+          "id": "midi_tp_0",
+          "numerator": 1,
+          "positionSec": 0.0
+        },
+        {
+          "bpm": 128.0,
+          "denominator": 4,
+          "id": "midi_tp_1",
+          "numerator": 32,
+          "positionSec": 0.5
+        },
+        {
+          "bpm": 128.0,
+          "denominator": 1,
+          "id": "midi_tp_2",
+          "numerator": 5,
+          "positionSec": 1.0
+        },
+        {
+          "bpm": 128.0,
+          "denominator": 32,
+          "id": "midi_tp_3",
+          "numerator": 7,
+          "positionSec": 1.5
+        },
+        {
+          "bpm": 128.0,
+          "denominator": 16,
+          "id": "midi_tp_4",
+          "numerator": 9,
+          "positionSec": 2.0
+        },
+        {
+          "bpm": 128.0,
+          "denominator": 2,
+          "id": "midi_tp_5",
+          "numerator": 2,
+          "positionSec": 2.5
+        }
+      ]
+    },
+    {
+      "input": {
+        "case": "keys",
+        "fallback": [
+          128.0,
+          4,
+          4
+        ],
+        "flags": [
+          true,
+          true,
+          true
+        ],
+        "key": [
+          [
+            0,
+            -7
+          ],
+          [
+            10,
+            -6
+          ],
+          [
+            20,
+            -5
+          ],
+          [
+            30,
+            -4
+          ],
+          [
+            40,
+            -3
+          ],
+          [
+            50,
+            -2
+          ],
+          [
+            60,
+            -1
+          ],
+          [
+            70,
+            0
+          ],
+          [
+            80,
+            1
+          ],
+          [
+            90,
+            2
+          ],
+          [
+            100,
+            3
+          ],
+          [
+            110,
+            4
+          ],
+          [
+            120,
+            5
+          ],
+          [
+            130,
+            6
+          ],
+          [
+            140,
+            7
+          ],
+          [
+            150,
+            8
+          ],
+          [
+            160,
+            -8
+          ]
+        ]
+      },
+      "points": [
+        {
+          "bpm": 128.0,
+          "denominator": 4,
+          "id": "midi_tp_0",
+          "numerator": 4,
+          "positionSec": 0.0,
+          "scale": {
+            "key": "B"
+          }
+        },
+        {
+          "bpm": 128.0,
+          "denominator": 4,
+          "id": "midi_tp_1",
+          "numerator": 4,
+          "positionSec": 0.010416666666666666,
+          "scale": {
+            "key": "Gb"
+          }
+        },
+        {
+          "bpm": 128.0,
+          "denominator": 4,
+          "id": "midi_tp_2",
+          "numerator": 4,
+          "positionSec": 0.020833333333333332,
+          "scale": {
+            "key": "Db"
+          }
+        },
+        {
+          "bpm": 128.0,
+          "denominator": 4,
+          "id": "midi_tp_3",
+          "numerator": 4,
+          "positionSec": 0.03125,
+          "scale": {
+            "key": "Ab"
+          }
+        },
+        {
+          "bpm": 128.0,
+          "denominator": 4,
+          "id": "midi_tp_4",
+          "numerator": 4,
+          "positionSec": 0.041666666666666664,
+          "scale": {
+            "key": "Eb"
+          }
+        },
+        {
+          "bpm": 128.0,
+          "denominator": 4,
+          "id": "midi_tp_5",
+          "numerator": 4,
+          "positionSec": 0.052083333333333336,
+          "scale": {
+            "key": "Bb"
+          }
+        },
+        {
+          "bpm": 128.0,
+          "denominator": 4,
+          "id": "midi_tp_6",
+          "numerator": 4,
+          "positionSec": 0.0625,
+          "scale": {
+            "key": "F"
+          }
+        },
+        {
+          "bpm": 128.0,
+          "denominator": 4,
+          "id": "midi_tp_7",
+          "numerator": 4,
+          "positionSec": 0.07291666666666667,
+          "scale": {
+            "key": "C"
+          }
+        },
+        {
+          "bpm": 128.0,
+          "denominator": 4,
+          "id": "midi_tp_8",
+          "numerator": 4,
+          "positionSec": 0.08333333333333333,
+          "scale": {
+            "key": "G"
+          }
+        },
+        {
+          "bpm": 128.0,
+          "denominator": 4,
+          "id": "midi_tp_9",
+          "numerator": 4,
+          "positionSec": 0.09375,
+          "scale": {
+            "key": "D"
+          }
+        },
+        {
+          "bpm": 128.0,
+          "denominator": 4,
+          "id": "midi_tp_10",
+          "numerator": 4,
+          "positionSec": 0.10416666666666667,
+          "scale": {
+            "key": "A"
+          }
+        },
+        {
+          "bpm": 128.0,
+          "denominator": 4,
+          "id": "midi_tp_11",
+          "numerator": 4,
+          "positionSec": 0.11458333333333333,
+          "scale": {
+            "key": "E"
+          }
+        },
+        {
+          "bpm": 128.0,
+          "denominator": 4,
+          "id": "midi_tp_12",
+          "numerator": 4,
+          "positionSec": 0.125,
+          "scale": {
+            "key": "B"
+          }
+        },
+        {
+          "bpm": 128.0,
+          "denominator": 4,
+          "id": "midi_tp_13",
+          "numerator": 4,
+          "positionSec": 0.13541666666666666,
+          "scale": {
+            "key": "Gb"
+          }
+        },
+        {
+          "bpm": 128.0,
+          "denominator": 4,
+          "id": "midi_tp_14",
+          "numerator": 4,
+          "positionSec": 0.14583333333333334,
+          "scale": {
+            "key": "Db"
+          }
+        }
+      ]
+    },
+    {
+      "input": {
+        "case": "late_first_event",
+        "fallback": [
+          2000.0,
+          0,
+          12
+        ],
+        "flags": [
+          true,
+          true,
+          true
+        ],
+        "tempo": [
+          [
+            960,
+            400000.0
+          ]
+        ]
+      },
+      "points": [
+        {
+          "bpm": 960.0,
+          "denominator": 4,
+          "id": "midi_tp_0",
+          "numerator": 1,
+          "positionSec": 0.0
+        },
+        {
+          "bpm": 150.0,
+          "denominator": 4,
+          "id": "midi_tp_0",
+          "numerator": 1,
+          "positionSec": 1.0
+        }
+      ]
+    },
+    {
+      "input": {
+        "case": "late_first_event_low",
+        "fallback": [
+          1.0,
+          40,
+          2
+        ],
+        "flags": [
+          true,
+          true,
+          true
+        ],
+        "ts": [
+          [
+            480,
+            3,
+            4
+          ]
+        ]
+      },
+      "points": [
+        {
+          "bpm": 10.0,
+          "denominator": 2,
+          "id": "midi_tp_0",
+          "numerator": 32,
+          "positionSec": 0.0
+        },
+        {
+          "bpm": 10.0,
+          "denominator": 4,
+          "id": "midi_tp_0",
+          "numerator": 3,
+          "positionSec": 0.5
+        }
+      ]
+    },
+    {
+      "input": {
+        "case": "sub_microsecond",
+        "fallback": [
+          128.0,
+          4,
+          4
+        ],
+        "flags": [
+          true,
+          true,
+          true
+        ],
+        "tempo": [
+          [
+            0,
+            500000.0
+          ],
+          [
+            1,
+            400000.0
+          ],
+          [
+            5000,
+            300000.0
+          ]
+        ],
+        "tpb": 1000000000.0,
+        "ts": [
+          [
+            2,
+            2,
+            4
+          ]
+        ]
+      },
+      "points": [
+        {
+          "bpm": 150.0,
+          "denominator": 4,
+          "id": "midi_tp_0",
+          "numerator": 2,
+          "positionSec": 0.0
+        },
+        {
+          "bpm": 200.0,
+          "denominator": 4,
+          "id": "midi_tp_1",
+          "numerator": 2,
+          "positionSec": 2.0000999999999997e-6
+        }
+      ]
+    },
+    {
+      "input": {
+        "case": "same_tick_twice",
+        "fallback": [
+          128.0,
+          4,
+          4
+        ],
+        "flags": [
+          true,
+          true,
+          true
+        ],
+        "key": [
+          [
+            0,
+            1
+          ],
+          [
+            0,
+            3
+          ],
+          [
+            0,
+            9
+          ]
+        ],
+        "tempo": [
+          [
+            0,
+            500000.0
+          ],
+          [
+            0,
+            250000.0
+          ]
+        ],
+        "ts": [
+          [
+            0,
+            3,
+            4
+          ],
+          [
+            0,
+            5,
+            8
+          ]
+        ]
+      },
+      "points": [
+        {
+          "bpm": 240.0,
+          "denominator": 8,
+          "id": "midi_tp_0",
+          "numerator": 5,
+          "positionSec": 0.0,
+          "scale": {
+            "key": "A"
+          }
+        }
+      ]
+    },
+    {
+      "input": {
+        "case": "key_then_close_tempo",
+        "fallback": [
+          128.0,
+          4,
+          4
+        ],
+        "flags": [
+          true,
+          true,
+          true
+        ],
+        "key": [
+          [
+            0,
+            3
+          ]
+        ],
+        "tempo": [
+          [
+            1,
+            400000.0
+          ]
+        ],
+        "tpb": 960000
+      },
+      "points": [
+        {
+          "bpm": 150.0,
+          "denominator": 4,
+          "id": "midi_tp_0",
+          "numerator": 4,
+          "positionSec": 0.0,
+          "scale": {
+            "key": "A"
+          }
+        }
+      ]
+    },
+    {
+      "input": {
+        "case": "carry_forward",
+        "fallback": [
+          90.0,
+          6,
+          16
+        ],
+        "flags": [
+          true,
+          true,
+          true
+        ],
+        "key": [
+          [
+            480,
+            -2
+          ],
+          [
+            2880,
+            4
+          ]
+        ],
+        "tempo": [
+          [
+            0,
+            500000.0
+          ],
+          [
+            1920,
+            750000.0
+          ]
+        ],
+        "ts": [
+          [
+            960,
+            7,
+            8
+          ]
+        ]
+      },
+      "points": [
+        {
+          "bpm": 120.0,
+          "denominator": 16,
+          "id": "midi_tp_0",
+          "numerator": 6,
+          "positionSec": 0.0
+        },
+        {
+          "bpm": 120.0,
+          "denominator": 16,
+          "id": "midi_tp_1",
+          "numerator": 6,
+          "positionSec": 0.5,
+          "scale": {
+            "key": "Bb"
+          }
+        },
+        {
+          "bpm": 120.0,
+          "denominator": 8,
+          "id": "midi_tp_2",
+          "numerator": 7,
+          "positionSec": 1.0
+        },
+        {
+          "bpm": 80.0,
+          "denominator": 8,
+          "id": "midi_tp_3",
+          "numerator": 7,
+          "positionSec": 2.0
+        },
+        {
+          "bpm": 80.0,
+          "denominator": 8,
+          "id": "midi_tp_4",
+          "numerator": 7,
+          "positionSec": 3.5,
+          "scale": {
+            "key": "E"
+          }
+        }
+      ]
+    },
+    {
+      "input": {
+        "case": "tempo_off",
+        "fallback": [
+          128.0,
+          4,
+          4
+        ],
+        "flags": [
+          false,
+          true,
+          true
+        ],
+        "key": [
+          [
+            480,
+            1
+          ]
+        ],
+        "tempo": [
+          [
+            0,
+            500000.0
+          ],
+          [
+            960,
+            600000.0
+          ]
+        ],
+        "ts": [
+          [
+            960,
+            3,
+            4
+          ]
+        ]
+      },
+      "points": [
+        {
+          "bpm": 128.0,
+          "denominator": 4,
+          "id": "midi_tp_0",
+          "numerator": 4,
+          "positionSec": 0.0
+        },
+        {
+          "bpm": 128.0,
+          "denominator": 4,
+          "id": "midi_tp_0",
+          "numerator": 4,
+          "positionSec": 0.5,
+          "scale": {
+            "key": "G"
+          }
+        },
+        {
+          "bpm": 128.0,
+          "denominator": 4,
+          "id": "midi_tp_1",
+          "numerator": 3,
+          "positionSec": 1.0
+        }
+      ]
+    },
+    {
+      "input": {
+        "case": "meter_off",
+        "fallback": [
+          128.0,
+          4,
+          4
+        ],
+        "flags": [
+          true,
+          false,
+          true
+        ],
+        "key": [
+          [
+            480,
+            1
+          ]
+        ],
+        "tempo": [
+          [
+            0,
+            500000.0
+          ],
+          [
+            960,
+            600000.0
+          ]
+        ],
+        "ts": [
+          [
+            960,
+            3,
+            4
+          ]
+        ]
+      },
+      "points": [
+        {
+          "bpm": 120.0,
+          "denominator": 4,
+          "id": "midi_tp_0",
+          "numerator": 4,
+          "positionSec": 0.0
+        },
+        {
+          "bpm": 120.0,
+          "denominator": 4,
+          "id": "midi_tp_1",
+          "numerator": 4,
+          "positionSec": 0.5,
+          "scale": {
+            "key": "G"
+          }
+        },
+        {
+          "bpm": 100.0,
+          "denominator": 4,
+          "id": "midi_tp_2",
+          "numerator": 4,
+          "positionSec": 1.0
+        }
+      ]
+    },
+    {
+      "input": {
+        "case": "key_off",
+        "fallback": [
+          128.0,
+          4,
+          4
+        ],
+        "flags": [
+          true,
+          true,
+          false
+        ],
+        "key": [
+          [
+            480,
+            1
+          ]
+        ],
+        "tempo": [
+          [
+            0,
+            500000.0
+          ],
+          [
+            960,
+            600000.0
+          ]
+        ],
+        "ts": [
+          [
+            960,
+            3,
+            4
+          ]
+        ]
+      },
+      "points": [
+        {
+          "bpm": 120.0,
+          "denominator": 4,
+          "id": "midi_tp_0",
+          "numerator": 4,
+          "positionSec": 0.0
+        },
+        {
+          "bpm": 100.0,
+          "denominator": 4,
+          "id": "midi_tp_1",
+          "numerator": 3,
+          "positionSec": 1.0
+        }
+      ]
+    },
+    {
+      "input": {
+        "case": "all_off",
+        "fallback": [
+          128.0,
+          4,
+          4
+        ],
+        "flags": [
+          false,
+          false,
+          false
+        ],
+        "key": [
+          [
+            0,
+            1
+          ]
+        ],
+        "tempo": [
+          [
+            0,
+            500000.0
+          ]
+        ],
+        "ts": [
+          [
+            0,
+            3,
+            4
+          ]
+        ]
+      },
+      "points": null
+    },
+    {
+      "input": {
+        "case": "smpte",
+        "fallback": [
+          100.0,
+          4,
+          4
+        ],
+        "flags": [
+          true,
+          true,
+          true
+        ],
+        "smpte": true,
+        "tempo": [
+          [
+            500,
+            500000.0
+          ]
+        ],
+        "tpb": 1000.0,
+        "ts": [
+          [
+            1500,
+            3,
+            4
+          ]
+        ]
+      },
+      "points": [
+        {
+          "bpm": 100.0,
+          "denominator": 4,
+          "id": "midi_tp_0",
+          "numerator": 4,
+          "positionSec": 0.0
+        },
+        {
+          "bpm": 120.0,
+          "denominator": 4,
+          "id": "midi_tp_0",
+          "numerator": 4,
+          "positionSec": 0.5
+        },
+        {
+          "bpm": 120.0,
+          "denominator": 4,
+          "id": "midi_tp_1",
+          "numerator": 3,
+          "positionSec": 1.5
+        }
+      ]
+    },
+    {
+      "input": {
+        "case": "key_only_late",
+        "fallback": [
+          128.0,
+          4,
+          4
+        ],
+        "flags": [
+          false,
+          false,
+          true
+        ],
+        "key": [
+          [
+            960,
+            -3
+          ]
+        ]
+      },
+      "points": [
+        {
+          "bpm": 128.0,
+          "denominator": 4,
+          "id": "midi_tp_0",
+          "numerator": 4,
+          "positionSec": 0.0
+        },
+        {
+          "bpm": 128.0,
+          "denominator": 4,
+          "id": "midi_tp_0",
+          "numerator": 4,
+          "positionSec": 1.0,
+          "scale": {
+            "key": "Eb"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -60,7 +60,7 @@ export interface MidiParseResult {
 }
 
 /** `tick_to_sec`. */
-function tickToSec(
+export function tickToSec(
     tick: number,
     tpb: number,
     tempo: readonly [number, number][],
