@@ -64,6 +64,11 @@ f32 fields hold `Math.fround` values and f32 arithmetic is rounded once per oper
 | `ts_port_midi_import.rs`                                       | `fixtures/ts-port/midi-import.json` (inputs in `fixtures/ts-port/midi/`)                    | `kernel/midiImport.parity.test.ts`                             |
 | `ts_port_vocalshifter_import.rs`                               | `fixtures/ts-port/vocalshifter-import.json` (inputs in `fixtures/ts-port/vocalshifter/`)    | `kernel/interchange/vocalshifter/import.parity.test.ts`        |
 | `ts_port_vocalshifter_clipboard.rs`                            | `fixtures/ts-port/vocalshifter-clipboard.json` (inputs in `fixtures/ts-port/vocalshifter/`) | `kernel/interchange/vocalshifter/clipboard.parity.test.ts`     |
+| `src-tauri/src/project_fragment/ts_port.rs` (app crate)        | `fixtures/ts-port/project-fragment-trace.json`                                              | `kernel/projectFragment.parity.test.ts`                        |
+
+The app crate's test runs from `backend/src-tauri` with `cargo test --no-default-features --lib
+project_fragment::ts_port` and writes into the kernel's fixture folder. The traces hash
+`disabled_group_ids` (a Rust `HashSet`) in name order (`stateText` in `kernel/testing/parityTrace.ts`).
 
 Regenerate fixtures after an intended change: `HFS_UPDATE_TS_PORT_FIXTURES=1` for the Rust
 test and for `projectFile.golden.test.ts`, `HFS_UPDATE_PROJECT_GOLDENS=1` for the project

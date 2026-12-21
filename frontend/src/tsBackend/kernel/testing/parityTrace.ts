@@ -7,7 +7,7 @@
 import v4 from "../../../../../backend/hifishifter-kernel/tests/fixtures/projects/v4-midi-legacy.json?raw";
 import { encode, typeDefault } from "../../serde/codec.ts";
 import type { TimelineState, TrackParamsState } from "../../serde/kernelSchema.gen.ts";
-import { ser, type Ser } from "../../serde/ser.ts";
+import { ser, toJsonText, type Ser, type SerMap } from "../../serde/ser.ts";
 import { memoryFs } from "../memoryFs.ts";
 import { f32 } from "../numeric.ts";
 import { loadProjectFile } from "../project/format.ts";
@@ -94,6 +94,24 @@ export class Names {
             );
         return v;
     }
+}
+
+/**
+ * The hashed state text of `check_trace`: the renamed `stateValue`, with
+ * `disabled_group_ids` (a Rust `HashSet`) in name order.
+ */
+export function stateText(names: Names, tl: TimelineState): string {
+    const state = names.rename(stateValue(tl)) as SerMap;
+    const sorted = state.entries.map(([k, v]) => {
+        if (k !== "timeline") return [k, v] as const;
+        const timeline = (v as SerMap).entries.map(([tk, tv]) =>
+            tk === "disabled_group_ids"
+                ? ([tk, [...(tv as string[])].sort()] as const)
+                : ([tk, tv] as const),
+        );
+        return [k, ser.map(timeline)] as const;
+    });
+    return toJsonText(ser.map(sorted), { asValue: true });
 }
 
 /** `state_value`: persisted fields plus the projection serde skips. */

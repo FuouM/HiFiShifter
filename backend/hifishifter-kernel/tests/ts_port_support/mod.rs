@@ -9,8 +9,15 @@ use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 use std::path::PathBuf;
 
+/// The kernel's `tests/fixtures`, also when this module is included by another crate's tests
+/// (the app crate's `project_fragment` trace).
 pub fn fixtures_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures")
+    let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    if manifest.ends_with("hifishifter-kernel") {
+        manifest.join("tests/fixtures")
+    } else {
+        manifest.join("../hifishifter-kernel/tests/fixtures")
+    }
 }
 
 pub fn seed() -> TimelineState {
@@ -224,7 +231,11 @@ pub fn check_trace(
     for op in &script {
         let result = run(&mut tl, &names, op);
         names.note_timeline(&tl);
-        let state = names.rename(state_value(&tl));
+        let mut state = names.rename(state_value(&tl));
+        // `disabled_group_ids` is a `HashSet`: hash it in name order, not iteration order.
+        if let Some(Value::Array(ids)) = state.pointer_mut("/timeline/disabled_group_ids") {
+            ids.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
+        }
         let text = serde_json::to_string(&state).unwrap();
         // Debug aid: `HFS_TS_PORT_DUMP=<dir>` writes every step's hashed state text.
         if let Ok(dir) = std::env::var("HFS_TS_PORT_DUMP") {
