@@ -54,6 +54,9 @@ ROOTS = [
     "SearchSourceFileMatchesPayload",
     "SearchSourceFileMode",
     "FakeStereoScanPayload",
+    # Parameter block commands (stage D2c-5).
+    "ParamBlockCurvePatch",
+    "SelectionFrameRange",
     "MidiEditPatch",
     "MidiTakeSnapshot",
     "MidiTakeInit",

@@ -161,6 +161,19 @@ export interface FakeStereoScanPayload {
     eligibility: FakeStereoScanEligibility;
 }
 
+/** `param_blocks/mod.rs` */
+export interface ParamBlockCurvePatch {
+    param: string;
+    start_frame: number;
+    values: Array<number>;
+}
+
+/** `editor/selection.rs` */
+export interface SelectionFrameRange {
+    start_frame: number;
+    frame_count: number;
+}
+
 /** `midi_edit.rs` */
 export interface MidiEditPatch {
     expected_hash: string;

@@ -305,6 +305,24 @@ export const KERNEL_SCHEMA: SchemaTable = {
             {"name": "eligibility", "key": "eligibility", "ty": {"t": "ref", "name": "FakeStereoScanEligibility"}},
         ],
     },
+    ParamBlockCurvePatch: {
+        kind: "struct",
+        rust: "param_blocks/mod.rs",
+        denyUnknown: true,
+        fields: [
+            {"name": "param", "key": "param", "ty": {"t": "prim", "p": "string"}},
+            {"name": "start_frame", "key": "startFrame", "ty": {"t": "prim", "p": "u32"}},
+            {"name": "values", "key": "values", "ty": {"t": "vec", "of": {"t": "prim", "p": "f32"}}},
+        ],
+    },
+    SelectionFrameRange: {
+        kind: "struct",
+        rust: "editor/selection.rs",
+        fields: [
+            {"name": "start_frame", "key": "startFrame", "ty": {"t": "prim", "p": "u64"}},
+            {"name": "frame_count", "key": "frameCount", "ty": {"t": "prim", "p": "u64"}},
+        ],
+    },
     MidiEditPatch: {
         kind: "struct",
         rust: "midi_edit.rs",
