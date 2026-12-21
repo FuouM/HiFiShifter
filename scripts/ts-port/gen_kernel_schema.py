@@ -37,7 +37,16 @@ OUT = REPO / "frontend/src/tsBackend/serde/kernelSchema.gen.ts"
 OUT_TYPES = REPO / "frontend/src/tsBackend/serde/kernelTypes.gen.ts"
 
 # Types the TS backend (de)serializes, and everything they reach.
-ROOTS = ["ProjectFile", "TimelineStatePayload", "PlaybackStatePayload"]
+ROOTS = [
+    "ProjectFile",
+    "TimelineStatePayload",
+    "PlaybackStatePayload",
+    # Edit-command arguments (stage D).
+    "ClipStatePatch",
+    "MoveClipPayload",
+    "LinkedParamCurvesPayload",
+    "DuplicateClipsBulkPayload",
+]
 
 # Types with a hand-written `impl Deserialize`; the TS side hand-writes the decoder too
 # (frontend/src/tsBackend/serde/manualCodecs.ts). Their `Serialize` is derived and generated.

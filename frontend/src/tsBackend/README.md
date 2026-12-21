@@ -54,6 +54,7 @@ f32 fields hold `Math.fround` values and f32 arithmetic is rounded once per oper
 | `ts_port_history.rs`                                           | `fixtures/ts-port/history-trace.json`                              | `kernel/history.parity.test.ts`                                |
 | `ts_port_edit_ops.rs`                                          | `fixtures/ts-port/edit-ops-trace.json`                             | `kernel/editOps.parity.test.ts`                                |
 | `ts_port_clip_edits.rs`                                        | `fixtures/ts-port/clip-edits-trace.json`                           | `kernel/clipMoves.parity.test.ts`                              |
+| `ts_port_clip_state.rs`                                        | `fixtures/ts-port/clip-state-trace.json`                           | `kernel/clipState.parity.test.ts`                              |
 
 Regenerate fixtures after an intended change: `HFS_UPDATE_TS_PORT_FIXTURES=1` for the Rust
 test and for `projectFile.golden.test.ts`, `HFS_UPDATE_PROJECT_GOLDENS=1` for the project

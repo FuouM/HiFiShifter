@@ -29,6 +29,10 @@ import {
     type HistoryStatePayload,
     type TimelineHistory,
 } from "../kernel/history.ts";
+import {
+    DEFAULT_SPLIT_TRANSITION_SETTINGS,
+    type SplitTransitionSettings,
+} from "../kernel/split.ts";
 import type { HostFs, HostFsWrite } from "../kernel/host.ts";
 import { newId } from "../kernel/ids.ts";
 import { sourceDigest, timelineEqualExceptBlocks } from "../kernel/paramBlocks.ts";
@@ -66,6 +70,10 @@ export interface SessionSettings {
     rippleMode: RippleMode;
     /** `UiSettings::lock_param_lines`: parameter edits move with their clips. */
     lockParamLines: boolean;
+    /** `config::sync_edits_across_takes`: content edits go to every take of a clip. */
+    syncEditsAcrossTakes: boolean;
+    /** `UiSettings::split_transition_*` and `auto_crossfade`: what a split leaves at the cut. */
+    splitTransition: SplitTransitionSettings;
 }
 
 export const DEFAULT_SESSION_SETTINGS: SessionSettings = {
@@ -75,6 +83,8 @@ export const DEFAULT_SESSION_SETTINGS: SessionSettings = {
     loopNewClipsDefault: true,
     rippleMode: "off",
     lockParamLines: true,
+    syncEditsAcrossTakes: true,
+    splitTransition: DEFAULT_SPLIT_TRANSITION_SETTINGS,
 };
 
 /** The parts of the machine the session talks to. */

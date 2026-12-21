@@ -5,10 +5,11 @@
  */
 
 import v4 from "../../../../../backend/hifishifter-kernel/tests/fixtures/projects/v4-midi-legacy.json?raw";
-import { encode } from "../../serde/codec.ts";
-import type { TimelineState } from "../../serde/kernelSchema.gen.ts";
+import { encode, typeDefault } from "../../serde/codec.ts";
+import type { TimelineState, TrackParamsState } from "../../serde/kernelSchema.gen.ts";
 import { ser, type Ser } from "../../serde/ser.ts";
 import { memoryFs } from "../memoryFs.ts";
+import { f32 } from "../numeric.ts";
 import { loadProjectFile } from "../project/format.ts";
 import { finalizeTimelineForSession } from "../project/migrate.ts";
 
@@ -114,4 +115,31 @@ export async function seed(): Promise<TimelineState> {
         loopNewClipsDefault: true,
     });
     return timeline;
+}
+
+/** The test-only `draw` op of the Rust test: values written into a root's curve. */
+export function draw(
+    tl: TimelineState,
+    root: string,
+    key: string,
+    first: number,
+    values: number[],
+) {
+    const entry = (tl.params_by_root_track[root] ??= typeDefault(
+        "TrackParamsState",
+    ) as TrackParamsState);
+    let curve: number[];
+    let pad = 0;
+    if (key === "pitch_edit") {
+        entry.pitch_edit_user_modified = true;
+        curve = entry.pitch_edit;
+    } else if (key === "tension_edit") {
+        curve = entry.tension_edit;
+    } else {
+        const param = key.slice("extra:".length);
+        pad = param === "volume" || param === "breath_gain" ? 1 : param === "dyn" ? -1 : 0;
+        curve = entry.extra_curves[param] ??= [];
+    }
+    while (curve.length < first + values.length) curve.push(pad);
+    values.forEach((v, i) => (curve[first + i] = f32(v)));
 }

@@ -27,6 +27,7 @@ import {
     type CommandArgs,
 } from "./args.ts";
 import * as clip from "./clipCommands.ts";
+import * as clipState from "./clipStateCommands.ts";
 import * as edit from "./editCommands.ts";
 import type { Session } from "./session.ts";
 
@@ -168,4 +169,9 @@ export const COMMAND_HANDLERS: Record<string, CommandHandler> = {
     group_clips: (s, args) => timeline(clip.groupClipsCommand(s, args)),
     ungroup_clips: (s, args) => timeline(clip.ungroupClipsCommand(s, args)),
     toggle_group_disabled: (s, args) => timeline(clip.toggleGroupDisabledCommand(s, args)),
+    set_clip_state: (s, args) => timeline(clipState.setClipStateCommand(s, args)),
+    set_clips_state_bulk: (s, args) => timeline(clipState.setClipsStateBulkCommand(s, args)),
+    split_clip: (s, args) => timeline(clipState.splitClipCommand(s, args)),
+    split_clips_at: (s, args) => timeline(clipState.splitClipsAtCommand(s, args)),
+    duplicate_clips_bulk: (s, args) => timeline(clipState.duplicateClipsBulkCommand(s, args)),
 };

@@ -16,7 +16,7 @@ import {
     removeClipsWithRipple,
     toggleGroupDisabled,
     ungroupClips,
-    type MoveClipPayload,
+    plainMove,
     type RippleSettings,
 } from "../kernel/clipMoves.ts";
 import {
@@ -25,7 +25,7 @@ import {
     linkedParamsFromWire,
     linkedParamsToWire,
 } from "../kernel/linkedParams.ts";
-import type { TimelineStatePayload } from "../serde/kernelSchema.gen.ts";
+import type { MoveClipPayload, TimelineStatePayload } from "../serde/kernelSchema.gen.ts";
 import {
     bool,
     requireNumber,
@@ -78,11 +78,11 @@ export function moveClipCommand(session: Session, args: CommandArgs): TimelineSt
     return moveClipsCommand(
         session,
         [
-            {
-                clip_id: requireString(args, "clipId"),
-                start_sec: requireNumber(args, "startSec"),
-                track_id: str(args?.trackId),
-            },
+            plainMove(
+                requireString(args, "clipId"),
+                requireNumber(args, "startSec"),
+                str(args?.trackId),
+            ),
         ],
         bool(args?.moveLinkedParams),
     );

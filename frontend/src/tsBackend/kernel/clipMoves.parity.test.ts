@@ -7,8 +7,7 @@
 import { describe, expect, it } from "vitest";
 
 import fixtureText from "../../../../backend/hifishifter-kernel/tests/fixtures/ts-port/clip-edits-trace.json?raw";
-import { typeDefault } from "../serde/codec.ts";
-import type { TimelineState, TrackParamsState } from "../serde/kernelSchema.gen.ts";
+import type { TimelineState } from "../serde/kernelSchema.gen.ts";
 import { toJsonText } from "../serde/ser.ts";
 import { blake3Hex } from "./blake3.ts";
 import {
@@ -29,8 +28,7 @@ import {
     linkedParamsFromWire,
     linkedParamsToWire,
 } from "./linkedParams.ts";
-import { f32 } from "./numeric.ts";
-import { Names, seed, stateValue } from "./testing/parityTrace.ts";
+import { draw, Names, seed, stateValue } from "./testing/parityTrace.ts";
 
 type Op = Record<string, unknown> & { op: string };
 interface Step {
@@ -38,27 +36,6 @@ interface Step {
     state_blake3: string;
 }
 const fixture = JSON.parse(fixtureText) as { script: Op[]; trace: Step[] };
-
-/** The test-only `draw` op of the Rust test: values written into a root's curve. */
-function draw(tl: TimelineState, root: string, key: string, first: number, values: number[]) {
-    const entry = (tl.params_by_root_track[root] ??= typeDefault(
-        "TrackParamsState",
-    ) as TrackParamsState);
-    let curve: number[];
-    let pad = 0;
-    if (key === "pitch_edit") {
-        entry.pitch_edit_user_modified = true;
-        curve = entry.pitch_edit;
-    } else if (key === "tension_edit") {
-        curve = entry.tension_edit;
-    } else {
-        const param = key.slice("extra:".length);
-        pad = param === "volume" || param === "breath_gain" ? 1 : param === "dyn" ? -1 : 0;
-        curve = entry.extra_curves[param] ??= [];
-    }
-    while (curve.length < first + values.length) curve.push(pad);
-    values.forEach((v, i) => (curve[first + i] = f32(v)));
-}
 
 function run(tl: TimelineState, names: Names, op: Op): unknown {
     const id = (key: string) => names.id(op[key] as string);
